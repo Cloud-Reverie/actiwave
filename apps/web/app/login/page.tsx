@@ -12,7 +12,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
-import { SiteHeader } from "@/components/site-header";
 import { tokenStore } from "@/lib/token";
 
 export default function LoginPage() {
@@ -37,9 +36,7 @@ export default function LoginPage() {
   });
 
   return (
-    <>
-      <SiteHeader />
-      <main className="auth-page">
+    <main className="auth-page">
         <div className="auth-card">
           <h1>登录千幕</h1>
           <form onSubmit={onSubmit} noValidate>
@@ -67,6 +64,5 @@ export default function LoginPage() {
           </p>
         </div>
       </main>
-    </>
   );
 }
