@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { SiteHeader } from "@/components/site-header";
 import { RequireAuth } from "@/lib/auth-guards";
 import { tokenStore, useToken } from "@/lib/token";
 
@@ -138,13 +139,16 @@ function AccountCard() {
 
 export default function AccountPage() {
   return (
-    <RequireAuth>
-      <main className="auth-page">
-        <div className="auth-card">
-          <h1>我的账号</h1>
-          <AccountCard />
-        </div>
-      </main>
-    </RequireAuth>
+    <>
+      <SiteHeader />
+      <RequireAuth>
+        <main className="auth-page">
+          <div className="auth-card">
+            <h1>我的账号</h1>
+            <AccountCard />
+          </div>
+        </main>
+      </RequireAuth>
+    </>
   );
 }

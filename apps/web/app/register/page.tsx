@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
+import { SiteHeader } from "@/components/site-header";
 import { tokenStore } from "@/lib/token";
 
 const GENDER_LABELS: Record<Gender, string> = {
@@ -53,50 +54,53 @@ export default function RegisterPage() {
   });
 
   return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <h1>注册千幕</h1>
-        <form onSubmit={onSubmit} noValidate>
-          <label>
-            用户名
-            <input {...register("username")} autoComplete="username" autoFocus />
-          </label>
-          {errors.username && <p className="field-error">{errors.username.message}</p>}
+    <>
+      <SiteHeader />
+      <main className="auth-page">
+        <div className="auth-card">
+          <h1>注册千幕</h1>
+          <form onSubmit={onSubmit} noValidate>
+            <label>
+              用户名
+              <input {...register("username")} autoComplete="username" autoFocus />
+            </label>
+            {errors.username && <p className="field-error">{errors.username.message}</p>}
 
-          <label>
-            密码(至少 8 位)
-            <PasswordField {...register("password")} autoComplete="new-password" />
-          </label>
-          {errors.password && <p className="field-error">{errors.password.message}</p>}
+            <label>
+              密码(至少 8 位)
+              <PasswordField {...register("password")} autoComplete="new-password" />
+            </label>
+            {errors.password && <p className="field-error">{errors.password.message}</p>}
 
-          <label>
-            昵称(可选,默认同用户名)
-            <input {...register("nickname")} />
-          </label>
-          {errors.nickname && <p className="field-error">{errors.nickname.message}</p>}
+            <label>
+              昵称(可选,默认同用户名)
+              <input {...register("nickname")} />
+            </label>
+            {errors.nickname && <p className="field-error">{errors.nickname.message}</p>}
 
-          <label>
-            性别
-            <select {...register("gender")}>
-              {GENDER_VALUES.map((g) => (
-                <option key={g} value={g}>
-                  {GENDER_LABELS[g]}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label>
+              性别
+              <select {...register("gender")}>
+                {GENDER_VALUES.map((g) => (
+                  <option key={g} value={g}>
+                    {GENDER_LABELS[g]}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          {formError && <p className="form-error">{formError}</p>}
+            {formError && <p className="form-error">{formError}</p>}
 
-          <button type="submit" disabled={registerMutation.isPending}>
-            {registerMutation.isPending ? "注册中…" : "注册"}
-          </button>
-        </form>
-        <p className="hint">
-          已有账号?
-          <Link href="/login">登录</Link>
-        </p>
-      </div>
-    </main>
+            <button type="submit" disabled={registerMutation.isPending}>
+              {registerMutation.isPending ? "注册中…" : "注册"}
+            </button>
+          </form>
+          <p className="hint">
+            已有账号?
+            <Link href="/login">登录</Link>
+          </p>
+        </div>
+      </main>
+    </>
   );
 }

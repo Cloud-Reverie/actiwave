@@ -234,11 +234,11 @@ body {
 }
 
 .auth-page {
-  min-height: 70vh;
+  min-height: calc(70vh - 60px); /* 头部已占 ~60px */
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 8vh;
+  padding-top: 5vh;
 }
 
 .auth-card {

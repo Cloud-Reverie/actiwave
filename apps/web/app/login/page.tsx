@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
+import { SiteHeader } from "@/components/site-header";
 import { tokenStore } from "@/lib/token";
 
 export default function LoginPage() {
@@ -36,33 +37,36 @@ export default function LoginPage() {
   });
 
   return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <h1>登录千幕</h1>
-        <form onSubmit={onSubmit} noValidate>
-          <label>
-            用户名
-            <input {...register("username")} autoComplete="username" autoFocus />
-          </label>
-          {errors.username && <p className="field-error">{errors.username.message}</p>}
+    <>
+      <SiteHeader />
+      <main className="auth-page">
+        <div className="auth-card">
+          <h1>登录千幕</h1>
+          <form onSubmit={onSubmit} noValidate>
+            <label>
+              用户名
+              <input {...register("username")} autoComplete="username" autoFocus />
+            </label>
+            {errors.username && <p className="field-error">{errors.username.message}</p>}
 
-          <label>
-            密码
-            <PasswordField {...register("password")} autoComplete="current-password" />
-          </label>
-          {errors.password && <p className="field-error">{errors.password.message}</p>}
+            <label>
+              密码
+              <PasswordField {...register("password")} autoComplete="current-password" />
+            </label>
+            {errors.password && <p className="field-error">{errors.password.message}</p>}
 
-          {formError && <p className="form-error">{formError}</p>}
+            {formError && <p className="form-error">{formError}</p>}
 
-          <button type="submit" disabled={login.isPending}>
-            {login.isPending ? "登录中…" : "登录"}
-          </button>
-        </form>
-        <p className="hint">
-          还没有账号?
-          <Link href="/register">注册</Link>
-        </p>
-      </div>
-    </main>
+            <button type="submit" disabled={login.isPending}>
+              {login.isPending ? "登录中…" : "登录"}
+            </button>
+          </form>
+          <p className="hint">
+            还没有账号?
+            <Link href="/register">注册</Link>
+          </p>
+        </div>
+      </main>
+    </>
   );
 }
