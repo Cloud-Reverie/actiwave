@@ -19,14 +19,12 @@ import {
 } from "@qianmu/api";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
-import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { PERMISSIONS } from "../../common/rbac/permissions";
 import { AdminService } from "./admin.service";
 
 /** 管理端用户管理:整组路由要求 admin:user:manage */
 @Controller("admin/users")
-@RequirePermissions(PERMISSIONS.AdminUserManage)
+/** 授权由全局 CasbinGuard 按路由模板判定(策略:/api/admin/* → admin 角色) */
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
 

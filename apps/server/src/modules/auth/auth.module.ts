@@ -3,6 +3,8 @@ import { APP_GUARD } from "@nestjs/core";
 import { JwtModule, type JwtSignOptions } from "@nestjs/jwt";
 import { env } from "../../config";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { CasbinService } from "../../common/casbin/casbin.service";
+import { CasbinModule } from "../../common/casbin/casbin.module";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { UsersModule } from "../users/users.module";
 import { AuthController } from "./auth.controller";
@@ -10,6 +12,7 @@ import { AuthService } from "./auth.service";
 
 @Module({
   imports: [
+    CasbinModule,
     UsersModule,
     JwtModule.register({
       secret: env.JWT_SECRET,

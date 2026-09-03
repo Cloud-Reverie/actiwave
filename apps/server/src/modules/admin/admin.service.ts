@@ -13,12 +13,13 @@ import {
   type AdminUserListQuery,
   type AdminUserPage,
   type PublicUser,
+  type RoleKey,
   type RoleUpdateInput,
   type RoleView,
 } from "@qianmu/api";
 import { users } from "@qianmu/db";
-import { ROLE_KEYS, ROLE_PERMISSIONS, type RoleKey } from "../../common/rbac/permissions";
 import { applyFilters } from "../../infra/db/filters";
+import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersRepository } from "../users/users.repository";
 import { toPublicUser } from "../users/users.service";
 
@@ -32,11 +33,14 @@ const USER_FILTER_COLUMNS = {
 
 /**
  * 管理端用户管理:列表/详情/建号/改档(含角色整体替换)/删除。
- * 权限入口在 controller(@RequirePermissions admin:user:manage)。
+ * 授权入口在 controller(路由模板由全局 CasbinGuard 判定,策略:/api/admin/* → admin)。
  */
 @Injectable()
 export class AdminService {
-  constructor(private readonly usersRepo: UsersRepository) {}
+  constructor(
+    private readonly usersRepo: UsersRepository,
+    private readonly casbin: CasbinService,
+  ) {}
 
   async list(query: AdminUserListQuery): Promise<AdminUserPage> {
     const where = applyFilters(query.filters, USER_FILTER_COLUMNS);
@@ -75,8 +79,9 @@ export class AdminService {
         gender: input.gender,
         status: input.status,
       },
-      input.roles ?? [ROLE_KEYS.User],
+      input.roles ?? ["user"],
     );
+    await this.casbin.reload();
     return toPublicUser(user, roleKeys);
   }
 
@@ -106,18 +111,24 @@ export class AdminService {
 
   // ---------- 角色管理(key/权限为代码事实源,仅显示名可改) ----------
 
-  private toRoleView(row: { key: string; name: string; userCount: number }): RoleView {
+  private async toRoleView(row: {
+    key: string;
+    name: string;
+    userCount: number;
+  }): Promise<RoleView> {
     return {
       key: row.key as RoleKey,
       name: row.name,
       userCount: row.userCount,
-      permissions: [...(ROLE_PERMISSIONS[row.key as RoleKey] ?? [])],
+      rules: await this.casbin.rulesForRole(row.key),
     };
   }
 
   async listRoles(): Promise<RoleView[]> {
     const rows = await this.usersRepo.listRolesWithCounts();
-    return rows.map((row) => this.toRoleView(row));
+    const views: RoleView[] = [];
+    for (const row of rows) views.push(await this.toRoleView(row));
+    return views;
   }
 
   async getRole(key: RoleKey): Promise<RoleView> {
@@ -139,5 +150,6 @@ export class AdminService {
     if (!(await this.usersRepo.deleteById(id))) {
       throw new NotFoundException("用户不存在");
     }
+    await this.casbin.reload();
   }
 }

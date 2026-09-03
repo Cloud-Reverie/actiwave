@@ -6,10 +6,8 @@ import {
   type RoleView,
 } from "@qianmu/api";
 import { z } from "zod";
-import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { PERMISSIONS } from "../../common/rbac/permissions";
-import type { RoleKey } from "../../common/rbac/permissions";
+import type { RoleKey } from "@qianmu/api";
 import { AdminService } from "./admin.service";
 
 /**
@@ -17,7 +15,7 @@ import { AdminService } from "./admin.service";
  * 新增/删除需要权限体系入库(大演进),暂不开放。
  */
 @Controller("admin/roles")
-@RequirePermissions(PERMISSIONS.AdminRoleManage)
+/** 授权由全局 CasbinGuard 按路由模板判定(策略:/api/admin/* → admin 角色) */
 export class AdminRoleController {
   constructor(private readonly admin: AdminService) {}
 

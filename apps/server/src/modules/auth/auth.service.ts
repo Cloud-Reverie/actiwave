@@ -2,6 +2,7 @@ import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/co
 import { JwtService } from "@nestjs/jwt";
 import type { LoginInput, PublicUser, RegisterInput } from "@qianmu/api";
 // DI 注入:必须值导入(import type 会使构造参数元数据退化为 Function,见 docs/pitfalls.md P-05)
+import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersService } from "../users/users.service";
 
 export interface AuthResult {
@@ -15,6 +16,7 @@ export class AuthService {
   constructor(
     private readonly users: UsersService,
     private readonly jwt: JwtService,
+    private readonly casbin: CasbinService,
   ) {}
 
   async register(input: RegisterInput): Promise<AuthResult> {
@@ -29,6 +31,7 @@ export class AuthService {
       avatarUrl: input.avatarUrl ?? null,
       gender: input.gender ?? "undisclosed",
     });
+    await this.casbin.reload(); // 新用户角色绑定进入策略
     return this.issue(user);
   }
 

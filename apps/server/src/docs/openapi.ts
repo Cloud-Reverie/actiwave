@@ -91,9 +91,7 @@ function buildOperation(
   const operation: Record<string, unknown> = {
     summary: route.summary,
     tags: [route.tag],
-    description: route.permission
-      ? `需要权限:${route.permission}(登录后按角色判权)`
-      : undefined,
+    description: route.auth ? "需要登录。授权由路径规则判定(Casbin)。" : undefined,
     responses: {
       [route.successStatus ?? 200]: route.response
         ? {
@@ -104,8 +102,12 @@ function buildOperation(
           }
         : { description: "成功(无响应体)" },
       400: errorResponse("参数校验失败"),
-      ...(route.auth ? { 401: errorResponse("未登录或凭证失效") } : {}),
-      ...(route.permission ? { 403: errorResponse("权限不足") } : {}),
+      ...(route.auth
+        ? {
+            401: errorResponse("未登录或凭证失效"),
+            403: errorResponse("角色不足"),
+          }
+        : {}),
       ...Object.fromEntries(
         Object.entries(route.extraErrors ?? {}).map(([code, desc]) => [
           code,

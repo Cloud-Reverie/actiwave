@@ -51,3 +51,11 @@
 - 决策:表定义/迁移/枚举值元组唯一源头在 `packages/db`(`@qianmu/db`);响应型 schema 用 drizzle-zod 从表派生(`createSelectSchema` + Omit + extend),类型用 InferSelectModel 惰性别名(见 pitfalls.md P-11);请求 DTO(Register/Login/UpdateMe)刻意不派生——它们是接口策略,不是表的镜像;新表工作流:先写表定义 → 响应 schema 派生 → DTO 手写。
 - 备选与否决:zod → drizzle 反向生成(信息不对称:zod 词汇表装不下外键/级联/列类型,无成熟工具);仅靠一致性测试(治标,表多后失效);维持手写(漂移风险随表量增长)。
 - 代价/后果:浏览器 bundle 带上 drizzle-orm 表对象(MVP 可接受,有需要再拆出口);drizzle-zod 0.8.3 × zod v4 × drizzle-orm 0.45 实测兼容,但声明发射必须按惰性别名模式写。
+
+## ADR-008 · 授权迁移 Casbin 路径规则(2026-09-04)
+
+- 背景:权限点命名抽象(`admin:user:manage` 之类)对调用方无信息量;期望"路径规则 + 黑白名单,一处定义、新接口自动继承、全端适用"。
+- 决策:授权引擎迁移 node-casbin(进程内,非独立服务)。请求判定 `enforce(userId, 路由模板, HTTP方法)`,路由模板取 Nest 元数据(非原始 URL,无规范化绕过面);策略 `p, 角色, 路径通配(keyMatch2), 方法, allow/deny`;默认拒绝。角色↔用户绑定继续以 `user_roles` 表为事实源(自定义 Adapter 实时读取),策略文件随代码演进。效果语义:默认拒绝 + deny 优先。
+- 取舍:权限点命名抽象(admin:user:manage 等)整体退役——它对调用方无信息量且是双源隐患;细粒度需求出现时加路径规则而非拆权限点。用户↔角色变更后同步 `enforcer.reload()`(单实例即时生效;多实例需 watcher,未做)。
+- 初始规则:`admin → /api/admin/*`;`* → /api/users/me、/api/users/me/become-creator`(登录即可用);@Public 路由(登录/注册/健康)旁路判定。
+- 后果:新增接口默认继承所在模块的通配规则(模块未覆盖时 403,先补规则);细粒度需求(能看不能删)通过加规则实现,不再拆权限点;多实例部署需引入策略 watcher。

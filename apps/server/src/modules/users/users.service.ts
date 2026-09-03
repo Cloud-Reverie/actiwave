@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { Gender, PublicUser, UpdateMeInput } from "@qianmu/api";
-import { ROLE_KEYS } from "../../common/rbac/permissions";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import type { UserRow } from "@qianmu/db";
+import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersRepository } from "./users.repository";
 
 /** 对外暴露的用户视图 = @qianmu/api 契约定义 */
@@ -31,7 +31,10 @@ export function toPublicUser(user: UserRow, roleKeys: string[]): PublicUser {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly repo: UsersRepository) {}
+  constructor(
+    private readonly repo: UsersRepository,
+    private readonly casbin: CasbinService,
+  ) {}
 
   async isUsernameTaken(username: string): Promise<boolean> {
     return (await this.repo.findByUsername(username)) !== undefined;
@@ -88,7 +91,8 @@ export class UsersService {
   async becomeCreator(id: string): Promise<PublicUser> {
     const user = await this.repo.findById(id);
     if (!user) throw new NotFoundException("用户不存在");
-    const roleKeys = await this.repo.grantRole(id, ROLE_KEYS.Creator);
+    const roleKeys = await this.repo.grantRole(id, "creator");
+    await this.casbin.reload(); // 角色绑定变更 → 策略即时生效
     return toPublicUser(user, roleKeys);
   }
 

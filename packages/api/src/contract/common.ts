@@ -220,8 +220,6 @@ export interface EndpointDef {
   tag: string;
   /** 需要 Bearer 登录 */
   auth?: boolean;
-  /** 需要的权限点(与 server common/rbac 一致) */
-  permission?: string;
   params?: Record<string, z.ZodType>;
   query?: z.ZodType;
   body?: z.ZodType;

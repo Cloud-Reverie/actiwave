@@ -60,16 +60,19 @@ describe("管理端角色管理(e2e)", () => {
       "creator",
       "admin",
     ]);
-    const byKey = new Map(roles.map((r: { key: string; userCount: number }) => [r.key, r]));
+    const byKey = new Map(roles.map((r: { key: string; userCount: number; rules: unknown[] }) => [r.key, r]));
     // 注册即 user:两个账号都持有
     expect(byKey.get("user")!.userCount).toBe(2);
     expect(byKey.get("creator")!.userCount).toBe(0);
-    // 权限点来自代码常量
-    expect(byKey.get("admin")!.permissions).toContain("admin:role:manage");
-    expect(byKey.get("creator")!.permissions).toContain("project:create");
+    // 路径规则来自 Casbin 策略:admin 域一条通配规则覆盖全部管理接口
+    expect(byKey.get("admin")!.rules).toContainEqual({
+      pattern: "/api/admin/*",
+      method: "*",
+      effect: "allow",
+    });
   });
 
-  it("改名:显示名更新,key 与权限不变;非法输入 → 400", async () => {
+  it("改名:显示名更新,key 与规则不变;非法输入 → 400", async () => {
     const newName = `普通用户_${uniqueUsername("n")}`;
     const ok = await app.inject({
       method: "PATCH",

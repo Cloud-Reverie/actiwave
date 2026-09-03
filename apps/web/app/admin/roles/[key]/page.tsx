@@ -52,7 +52,11 @@ export default function EditRolePage() {
               />
             </label>
             <p className="hint">
-              权限点:{role.permissions.length > 0 ? role.permissions.join("、") : "—"}(由系统定义)
+              绑定规则:
+              {role.rules.length > 0
+                ? role.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
+                : "—"}
+              (由系统定义)
             </p>
             {formError && <p className="form-error">{formError}</p>}
             <button type="submit" disabled={updateRole.isPending}>

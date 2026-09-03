@@ -14,9 +14,12 @@ export default function RoleListPage() {
     { key: "name", header: "名称", render: (r) => r.name },
     { key: "userCount", header: "用户数", render: (r) => r.userCount },
     {
-      key: "permissions",
-      header: "权限点",
-      render: (r) => (r.permissions.length > 0 ? r.permissions.join("、") : "—"),
+      key: "rules",
+      header: "路径规则",
+      render: (r) =>
+        r.rules.length > 0
+          ? r.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
+          : "—",
     },
     {
       key: "actions",
