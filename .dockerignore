@@ -1,0 +1,15 @@
+# 构建上下文瘦身 + 防密钥进镜像
+node_modules
+**/node_modules
+.git
+**/dist
+.next
+**/.next
+.turbo
+**/.turbo
+tmp
+coverage
+*.log
+*.tsbuildinfo
+.env
+**/.env

@@ -1,0 +1,54 @@
+# 生产编排:在服务器 /opt/qianmu/src 下使用
+#   docker compose -f docker/docker-compose.prod.yml --env-file /opt/qianmu/.env up -d
+# 端口只绑 127.0.0.1,外部一律经 nginx 反代;postgres 不对宿主机暴露。
+name: qianmu-prod
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: qianmu
+      POSTGRES_PASSWORD: ${PGPASSWORD:?需要在 .env 提供}
+      POSTGRES_DB: qianmu
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qianmu -d qianmu"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://qianmu:${PGPASSWORD}@postgres:5432/qianmu
+      JWT_SECRET: ${JWT_SECRET:?需要在 .env 提供}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      PORT: 3001
+      # seed 用(compose run --rm server node scripts/seed.mjs)
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+    ports:
+      - "127.0.0.1:3002:3002"
+
+volumes:
+  pgdata:

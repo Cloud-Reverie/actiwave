@@ -1,0 +1,30 @@
+# 构建上下文 = monorepo 根(code/):
+#   docker build -f apps/server/Dockerfile .
+FROM node:22-bookworm-slim AS build
+WORKDIR /repo
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/ packages/
+COPY apps/server/package.json apps/server/
+RUN pnpm install --frozen-lockfile --filter @qianmu/server...
+COPY apps/server/ apps/server/
+# 先建依赖包(dsl 的 dist),再建 server(tsc → dist/)
+RUN pnpm --filter @qianmu/server... run build
+
+FROM node:22-bookworm-slim
+WORKDIR /repo
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+ENV NODE_ENV=production
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/ packages/
+COPY apps/server/ apps/server/
+# 构建产物从 build 阶段拿(dockerignore 排除了源 dist)
+COPY --from=build /repo/packages/dsl/dist/ packages/dsl/dist/
+COPY --from=build /repo/apps/server/dist/ apps/server/dist/
+# 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
+RUN pnpm install --frozen-lockfile --filter @qianmu/server... --prod
+WORKDIR /repo/apps/server
+EXPOSE 3001
+CMD ["node", "dist/main.js"]

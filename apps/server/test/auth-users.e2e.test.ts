@@ -25,7 +25,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   let userId: string;
 
   it("health 是公开路由", async () => {
-    const res = await app.inject({ method: "GET", url: "/health" });
+    const res = await app.inject({ method: "GET", url: "/api/health" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ ok: true, service: "qianmu-server" });
   });
@@ -33,7 +33,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("注册成功:返回用户(默认 user 角色)+ token", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/auth/register",
+      url: "/api/auth/register",
       payload: { username, password },
     });
     expect(res.statusCode).toBe(201);
@@ -53,7 +53,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("用户名重复 → 409", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/auth/register",
+      url: "/api/auth/register",
       payload: { username, password },
     });
     expect(res.statusCode).toBe(409);
@@ -62,7 +62,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("参数不合法(密码过短)→ 400 且带 issues", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/auth/register",
+      url: "/api/auth/register",
       payload: { username: uniqueUsername("bad"), password: "123" },
     });
     expect(res.statusCode).toBe(400);
@@ -72,7 +72,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("密码错误登录 → 401,不区分用户名/密码错", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/auth/login",
+      url: "/api/auth/login",
       payload: { username, password: "wrong-password" },
     });
     expect(res.statusCode).toBe(401);
@@ -81,7 +81,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("正确密码登录 → 200 + token", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/auth/login",
+      url: "/api/auth/login",
       payload: { username, password },
     });
     expect(res.statusCode).toBe(200);
@@ -90,13 +90,13 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
 
   it("无 token 访问 /users/me → 401;坏 token → 401", async () => {
     expect(
-      (await app.inject({ method: "GET", url: "/users/me" })).statusCode,
+      (await app.inject({ method: "GET", url: "/api/users/me" })).statusCode,
     ).toBe(401);
     expect(
       (
         await app.inject({
           method: "GET",
-          url: "/users/me",
+          url: "/api/users/me",
           headers: { authorization: "Bearer garbage" },
         })
       ).statusCode,
@@ -106,7 +106,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("带 token 访问 /users/me → 200 返回资料", async () => {
     const res = await app.inject({
       method: "GET",
-      url: "/users/me",
+      url: "/api/users/me",
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
@@ -116,7 +116,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("PATCH /users/me 改昵称/性别 → 200;空 body → 400", async () => {
     const res = await app.inject({
       method: "PATCH",
-      url: "/users/me",
+      url: "/api/users/me",
       headers: { authorization: `Bearer ${token}` },
       payload: { nickname: "新昵称", gender: "female" },
     });
@@ -125,7 +125,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
 
     const empty = await app.inject({
       method: "PATCH",
-      url: "/users/me",
+      url: "/api/users/me",
       headers: { authorization: `Bearer ${token}` },
       payload: {},
     });
@@ -136,7 +136,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     await pg`UPDATE users SET status = 'banned' WHERE id = ${userId}`;
     const res = await app.inject({
       method: "GET",
-      url: "/users/me",
+      url: "/api/users/me",
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(403);

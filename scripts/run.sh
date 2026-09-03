@@ -108,7 +108,7 @@ do_stop() {
 }
 
 is_running() {
-  curl -sf -o /dev/null http://localhost:3001/health
+  curl -sf -o /dev/null http://localhost:3001/api/health
 }
 
 # 轮询某个 URL 直到 2xx/3xx;用 localhost 而非 127.0.0.1 —— vite 6 只绑 IPv6 的 ::1
@@ -136,7 +136,7 @@ do_start() {
   NODE_ENV="$ENV_NAME" nohup pnpm dev >"$DEV_LOG" 2>&1 &
   echo $! > "$PID_FILE"
   local ok=0
-  wait_http http://localhost:3001/health "server(:3001)" && ok=$((ok+1))
+  wait_http http://localhost:3001/api/health "server(:3001)" && ok=$((ok+1))
   wait_http http://localhost:5173/      "studio(:5173)" && ok=$((ok+1))
   wait_http http://localhost:3002/      "web(:3002)"    && ok=$((ok+1))
   if (( ok == 3 )); then
