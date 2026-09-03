@@ -1,89 +1,115 @@
 # 技术坑清单
 
-> 随代码版本化的权威坑单(这里是最全版本)。格式:**症状 → 根因 → 对策**。
-> 项目规则速览见根目录 AGENTS.md;本机环境事实与运维细节不入库(见仓库外 memory/)。
-> 新坑先登记到这里;注释里的守卫写在诱惑现场,叙事写进 docs/decisions.md。
+> 随代码版本化的权威坑单(最全版本)。项目规则速览见根目录 AGENTS.md。
+>
+> **编号规则:ID 即身份,不是位置。** ID 分配后永不变更、永不复用;新条目取下一个号(P-18 起),按分类归入详情区对应小节,并加一行索引。引用一律写 ID(如 `P-06`),不写「第几条」。
+>
+> 注释守卫写在诱惑现场;决策叙事进 docs/decisions.md;本机环境与运维密钥不入库。
 
-## 依赖与构建
+## 索引
 
-### 1. pnpm 10 默认拦截依赖的构建脚本
+| ID | 分类 | 条目 |
+|------|----------|------|
+| P-01 | 依赖与构建 | pnpm 10 拦截依赖构建脚本,需 onlyBuiltDependencies 白名单 |
+| P-02 | 依赖与构建 | exports-only 包与 TS Node10 解析不兼容,库包须有 main/types 兜底 |
+| P-03 | 依赖与构建 | verbatimModuleSyntax 强制 type-only import |
+| P-04 | NestJS 与 DI | tsx(esbuild 系)不发装饰器元数据,NestJS 注入全 undefined |
+| P-05 | NestJS 与 DI | DI 注入的类必须值导入,import type 使元数据退化为 Function |
+| P-06 | 运行时与解析 | Node 22 运行时读 exports,库包默认导出必须纯 Node 安全 |
+| P-07 | 运行时与解析 | 后台 dev 服务留孤儿进程占端口 |
+| P-08 | 运行时与解析 | Next dev 长跑后整站不水合,restart 即愈 |
+| P-09 | 工程纪律 | 管道掩蔽退出码,验证一律 `; echo $?` |
+| P-10 | 工程纪律 | zod v4 的 .options 是数组非元组,枚举以值元组为源头 |
+| P-11 | 声明发射 | TS 对复杂派生表达式的声明发射急切求值(曾劣化成 ZodType<Buffer>) |
+| P-12 | Docker 与部署 | .dockerignore 必须排除 **/.env |
+| P-13 | Docker 与部署 | server 镜像新增 workspace 依赖须补 COPY dist |
+| P-14 | Docker 与部署 | next standalone 的 server.js 在 .next/standalone/apps/web/ 下 |
+| P-15 | Docker 与部署 | pnpm 10 deploy 要求 inject-workspace-packages,不采用 |
+| P-16 | Docker 与部署 | nginx 配置自管 443 ssl 块,防 certbot 配置被覆盖 |
+| P-17 | Docker 与部署 | 服务器拉不到 Docker Hub,走镜像加速 |
+
+## 详情
+
+### 依赖与构建
+
+#### P-01 · pnpm 10 默认拦截依赖的构建脚本
 - 症状:esbuild 装完不跑 postinstall,tsup 直接失败。
 - 根因:pnpm 10 的安全默认。
 - 对策:根 package.json `pnpm.onlyBuiltDependencies` 白名单(现有 esbuild / @tailwindcss/oxide / unrs-resolver);新增被拦截的包要补。
 
-### 2. exports-only 包 + TS Node10 解析不兼容
+#### P-02 · exports-only 包与 TS Node10 解析不兼容
 - 症状:server(CJS, moduleResolution Node10)报 TS2307 找不到库包。
 - 根因:Node10 只认顶层 `main`/`types`,不读 `exports`。
 - 对策:所有库包必须同时有顶层 `main`/`types` 兜底 + `exports` 映射(新建库包照办)。
 
-### 3. verbatimModuleSyntax 强制 type-only import
+#### P-03 · verbatimModuleSyntax 强制 type-only import
 - 症状:next build / tsc 报错。
 - 对策:类型一律 `import type { X }`(server tsconfig 关闭了该选项,可值/类型混写)。
 
-## NestJS 与依赖注入
+### NestJS 与 DI
 
-### 4. tsx(及一切 esbuild 系)不发装饰器元数据
+#### P-04 · tsx(及一切 esbuild 系)不发装饰器元数据
 - 症状:NestJS 构造注入全部 undefined,guard 里 `this.reflector` undefined、500。
 - 根因:esbuild 不产出 `design:paramtypes`。
 - 对策:server dev 用 tsc watch + node watch(`scripts/dev.mjs`);vitest 配 unplugin-swc。**server 禁用 tsx 跑应用**(seed 等无 DI 脚本仍可用)。
 
-### 5. DI 注入的类必须值导入
+#### P-05 · DI 注入的类必须值导入
 - 症状:"Nest can't resolve dependencies ... Function at index [0]"。
 - 根因:`import type { X }` 让该构造参数元数据变成 `Function`。
-- 对策:注入类用值导入(`import { UsersService, type PublicUser } from ...`);先用 tsc 产物排查(坑 4 会把它掩盖成 undefined)。
+- 对策:注入类用值导入(`import { UsersService, type PublicUser } from ...`);先用 tsc 产物排查(P-04 会把它掩盖成 undefined)。
 
-## 运行时与解析
+### 运行时与解析
 
-### 6. Node 22 运行时读 package.json 的 `exports`
+#### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。
 - 对策:**库包默认导出 = 纯 Node 安全内容;浏览器/react 内容走 `./client`、`./react` 子路径**(现例:@qianmu/api)。
 
-### 7. 后台起的 dev 服务留孤儿进程占端口
+#### P-07 · 后台起的 dev 服务留孤儿进程占端口
 - 症状:端口被占,EADDRINUSE。
 - 根因:watch 管理器的子进程杀不干净(尤其父进程被 kill -9)。
 - 对策:`run.sh stop` 按 PID+端口双杀;手动 `lsof -ti :3001 | xargs kill -9`。
 
-### 8. Next dev 长跑后整站不水合
+#### P-08 · Next dev 长跑后整站不水合
 - 症状:页面纯 SSR 壳,连 dev tools 按钮都没有;常出现在连续改多个文件 + 有孤儿进程时。
 - 根因:dev server 水合状态损坏(非代码问题)。
 - 对策:`run.sh --action=restart` 即愈;排查先 reload 对比其他页面,别急着改代码。
 
-## 工程纪律
+### 工程纪律
 
-### 9. 管道掩蔽退出码
+#### P-09 · 管道掩蔽退出码
 - 症状:`pnpm build | tail -2` 失败时链式命令照样继续(曾因此推出坏提交)。
 - 对策:验证一律 `pnpm xxx >/dev/null 2>&1; echo $?`。
 
-### 10. zod v4 的 `.options` 是数组不是元组
+#### P-10 · zod v4 的 `.options` 是数组不是元组
 - 症状:`pgEnum(name, enum.options)` 报 TS2769。
 - 对策:枚举值用 `as const` 值元组作源头(packages/db/src/enums.ts),zod `z.enum(元组)` 与 pgEnum 都从它展开。
 
-## 声明发射
+### 声明发射
 
-### 11. TS 对「export const = 复杂表达式」的声明发射会急切求值
+#### P-11 · TS 对「export const = 复杂表达式」的声明发射会急切求值
 - 症状:运行时与源码层 `z.infer` 推导完全正确,但产出的 d.ts 里派生 schema 变成 `ZodType<Buffer>`(drizzle-zod 条件链对 text 列的分支),下游消费者编译失败。
 - 根因:类型别名原样惰性发射,而 const 表达式的类型在发射时被求值,踩中 drizzle-zod 内部条件类型的分支(与 drizzle-orm 0.44/0.45 版本无关,降级无效)。
 - 对策:导出 schema 一律显式注解 `z.ZodType<T>`,T 用引用导出符号的惰性别名(`Omit<InferSelectModel<typeof users>, ...> & {...}`);现例:@qianmu/api 的 PublicUserSchema。
 
-## Docker 与部署
+### Docker 与部署
 
-### 12. `.dockerignore` 必须排除 `**/.env`
+#### P-12 · `.dockerignore` 必须排除 `**/.env`
 否则 apps/server/.env(密钥)会被 COPY 进镜像。
 
-### 13. server 生产镜像新增 workspace 依赖时,运行层要补 COPY
+#### P-13 · server 生产镜像新增 workspace 依赖时,运行层要补 COPY
 - 根因:dockerignore 排除了所有 dist,运行层自己不构建。
 - 对策:Dockerfile 运行层为每个依赖包加 `COPY --from=build /repo/packages/<pkg>/dist/`(现例:dsl/db/api 三行;漏拷 @qianmu/api 曾致线上 MODULE_NOT_FOUND)。
 
-### 14. pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js`
+#### P-14 · pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js`
 - 对策:web 运行层 WORKDIR 用 `/app/apps/web`。
 
-### 15. pnpm 10 `deploy` 命令要求 inject-workspace-packages
+#### P-15 · pnpm 10 `deploy` 命令要求 inject-workspace-packages
 会破坏本地 symlink 开发体验。对策:运行阶段「上下文源码 + 从 build 阶段拷 dist + `pnpm install --prod --filter`」。
 
-### 16. nginx 配置必须自管 443 ssl 块
+#### P-16 · nginx 配置必须自管 443 ssl 块
 - 症状:deploy 用纯 HTTP 配置覆盖 certbot 生成的 443 块后,HTTPS 断(curl 证书错)。
 - 对策:仓库内的 nginx conf 自带 ssl 块(证书路径固定 /etc/letsencrypt/live/<域名>/,certbot renew 只换文件 + reload,不重写配置)。
 
-### 17. 服务器拉不到 Docker Hub
+#### P-17 · 服务器拉不到 Docker Hub
 - 对策:阿里云 ECS 上用镜像加速(/etc/docker/daemon.json 配 daocloud/1ms.run);get.docker.com 被墙,装 docker 用阿里云内网 apt 源。

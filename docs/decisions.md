@@ -15,7 +15,7 @@
 - 背景:MVP 启动前定工程骨架。
 - 决策:pnpm@10 + Turborepo monorepo;后端 NestJS(Fastify 适配器,装饰器仅限 apps/server 接线层);前端全线 React 19,唯一站点 apps/web(Next.js 15);库包(dsl/runtime-core 等)纯 TS 零框架依赖,tsup 产 esm+cjs+dts;端口 server :3001 / web :3002。
 - 备选与否决:Fastify+TSyringe/TypeDI 自拼(等于手搓 Nest 且维护差)、Ts.ED/Midway/FoalTS(生态小一个量级)、Awilix 函数式 DI(边界强制力回归自觉)。
-- 代价/后果:NestJS 带来装饰器元数据对构建工具的硬约束(见 pitfalls.md 坑 4/5)。
+- 代价/后果:NestJS 带来装饰器元数据对构建工具的硬约束(见 pitfalls.md P-04/P-05)。
 
 ## ADR-003 · DTO 校验用 zod(2026-09-03)
 
@@ -36,7 +36,7 @@
 - 背景:前后端接口类型与校验的一致性。
 - 决策:契约包三层 contract(zod 单源)/ client(ApiClient + ApiError)/ react(TanStack Query hooks);同源策略——dev Next rewrites(/api → :3001)、生产 nginx 同域反代,client 无环境分支;表单 react-hook-form + zodResolver 消费同一份 schema;token 先 localStorage + useSyncExternalStore(401 在 client 层统一清 token 跳登录)。
 - 备选与否决:OpenAPI 代码生成(多一步构建,类型体验差);各端手写类型(必然漂移)。
-- 代价/后果:包出口必须满足 Node22 运行时与 TS Node10 双约束(pitfalls.md 坑 2/6):默认导出纯契约,浏览器内容走子路径。token 换 httpOnly cookie 归 M1。
+- 代价/后果:包出口必须满足 Node22 运行时与 TS Node10 双约束(pitfalls.md P-02/P-06):默认导出纯契约,浏览器内容走子路径。token 换 httpOnly cookie 归 M1。
 
 ## ADR-006 · 一站三区(2026-09-04)
 
@@ -48,6 +48,6 @@
 ## ADR-007 · 数据模型单一源(2026-09-04)
 
 - 背景:Drizzle 表定义与契约 zod schema 手写两遍,字段漂移无机制约束;表量将在 M2 增长。
-- 决策:表定义/迁移/枚举值元组唯一源头在 `packages/db`(`@qianmu/db`);响应型 schema 用 drizzle-zod 从表派生(`createSelectSchema` + Omit + extend),类型用 InferSelectModel 惰性别名(见 pitfalls.md 坑 11);请求 DTO(Register/Login/UpdateMe)刻意不派生——它们是接口策略,不是表的镜像;新表工作流:先写表定义 → 响应 schema 派生 → DTO 手写。
+- 决策:表定义/迁移/枚举值元组唯一源头在 `packages/db`(`@qianmu/db`);响应型 schema 用 drizzle-zod 从表派生(`createSelectSchema` + Omit + extend),类型用 InferSelectModel 惰性别名(见 pitfalls.md P-11);请求 DTO(Register/Login/UpdateMe)刻意不派生——它们是接口策略,不是表的镜像;新表工作流:先写表定义 → 响应 schema 派生 → DTO 手写。
 - 备选与否决:zod → drizzle 反向生成(信息不对称:zod 词汇表装不下外键/级联/列类型,无成熟工具);仅靠一致性测试(治标,表多后失效);维持手写(漂移风险随表量增长)。
 - 代价/后果:浏览器 bundle 带上 drizzle-orm 表对象(MVP 可接受,有需要再拆出口);drizzle-zod 0.8.3 × zod v4 × drizzle-orm 0.45 实测兼容,但声明发射必须按惰性别名模式写。
