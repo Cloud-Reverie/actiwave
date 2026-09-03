@@ -93,7 +93,7 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
   };
 
   return (
-    <main className="auth-page">
+    <main className="admin-content">
       <div className="form-card">
         <p className="back-link">
           <Link href="/admin/users">← 返回用户列表</Link>
