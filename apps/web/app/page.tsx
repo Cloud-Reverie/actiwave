@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from "@qianmu/dsl";
-import Link from "next/link";
+import { SiteHeader } from "@/components/site-header";
 
 /**
  * 消费端首页(公开,SSR)。一站三区:此处人人可访;
@@ -8,14 +8,7 @@ import Link from "next/link";
 export default function HomePage() {
   return (
     <>
-      <nav className="site-nav">
-        <Link className="brand" href="/">
-          千幕
-        </Link>
-        <span className="spacer" />
-        <Link href="/account">我的账号</Link>
-        <Link href="/create">创作端</Link>
-      </nav>
+      <SiteHeader />
       <main className="page">
         <h1>千幕</h1>
         <p className="hint">千块幕布,千种一幕 —— 互动影游(AVG)创作与发布平台</p>
