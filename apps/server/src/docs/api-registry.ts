@@ -1,6 +1,7 @@
 import {
   AdminCreateUserSchema,
   AdminUpdateUserSchema,
+  AdminUserFilterable,
   AdminUserListQuerySchema,
   AdminUserPageSchema,
   AuthResultSchema,
@@ -8,6 +9,7 @@ import {
   PublicUserSchema,
   RegisterSchema,
   UpdateMeSchema,
+  type FieldFilterConfig,
 } from "@qianmu/api";
 import { z } from "zod";
 
@@ -34,6 +36,8 @@ export interface ApiRouteDoc {
   successStatus?: number;
   /** 除 400/401/403 外的额外错误码 → 说明 */
   extraErrors?: Record<number, string>;
+  /** 列表过滤白名单:渲染 filters 参数的字段/操作符文档,并生成组件 schema */
+  filterFields?: { component: string; config: Record<string, FieldFilterConfig> };
 }
 
 const healthResponse = z.object({ ok: z.boolean(), service: z.string() });
@@ -105,6 +109,7 @@ export const API_ROUTES: ApiRouteDoc[] = [
     query: AdminUserListQuerySchema,
     response: AdminUserPageSchema,
     successStatus: 200,
+    filterFields: { component: "AdminUserFilterFields", config: AdminUserFilterable },
   },
   {
     method: "POST",

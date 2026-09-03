@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FieldFilterConfig } from "@qianmu/api";
 import { API_ROUTES, type ApiRouteDoc } from "./api-registry";
 
 /**
@@ -32,7 +33,10 @@ function errorResponse(description: string) {
   };
 }
 
-function buildOperation(route: ApiRouteDoc) {
+function buildOperation(
+  route: ApiRouteDoc,
+  extraSchemas: Record<string, unknown>,
+) {
   const operation: Record<string, unknown> = {
     summary: route.summary,
     tags: [route.tag],
@@ -74,7 +78,12 @@ function buildOperation(route: ApiRouteDoc) {
     for (const [name, schema] of Object.entries(
       (queryJson.properties as Record<string, Record<string, unknown>>) ?? {},
     )) {
+      // filters 参数单独渲染(字段白名单文档),跳过自动展开
+      if (route.filterFields && name === "filters") continue;
       parameters.push({ name, in: "query", required: required.has(name), schema });
+    }
+    if (route.filterFields) {
+      parameters.push(filtersParameter(route.filterFields, extraSchemas));
     }
   }
   if (parameters.length > 0) operation.parameters = parameters;
@@ -93,10 +102,46 @@ function buildOperation(route: ApiRouteDoc) {
   return operation;
 }
 
+/** filters 参数文档:字段/操作符白名单写成描述,并生成可对照的组件 schema */
+function filtersParameter(
+  filterFields: { component: string; config: Record<string, FieldFilterConfig> },
+  extraSchemas: Record<string, unknown>,
+) {
+  const { component, config } = filterFields;
+  const fieldDocs = Object.entries(config)
+    .map(([field, conf]) => `${field}(${conf.ops.join("|")})`)
+    .join("、");
+  extraSchemas[component] = {
+    type: "object",
+    description: "过滤字段白名单;x-operations 为该字段允许的操作符",
+    properties: Object.fromEntries(
+      Object.entries(config).map(([field, conf]) => [
+        field,
+        { ...schemaToJson(conf.value), "x-operations": [...conf.ops] },
+      ]),
+    ),
+  };
+  return {
+    name: "filters",
+    in: "query",
+    required: false,
+    description:
+      `过滤条件 JSON 数组,多条件 AND,最多 10 条。` +
+      `可用字段:${fieldDocs}。` +
+      `字段/操作符对照见 components.schemas.${component}。` +
+      `示例:[{"field":"status","op":"eq","value":"banned"}]`,
+    schema: { type: "string", description: "过滤条件 JSON 数组" },
+  };
+}
+
 export function buildOpenApiSpec() {
   const paths: Record<string, Record<string, unknown>> = {};
+  const extraSchemas: Record<string, unknown> = {};
   for (const route of API_ROUTES) {
-    (paths[route.path] ??= {})[route.method.toLowerCase()] = buildOperation(route);
+    (paths[route.path] ??= {})[route.method.toLowerCase()] = buildOperation(
+      route,
+      extraSchemas,
+    );
   }
   return {
     openapi: "3.1.0",
@@ -112,6 +157,7 @@ export function buildOpenApiSpec() {
       },
       schemas: {
         ErrorModel: schemaToJson(ErrorModelSchema),
+        ...extraSchemas,
       },
     },
     paths,

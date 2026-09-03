@@ -50,6 +50,26 @@ describe("API 文档(/api/docs,e2e)", () => {
     expect(registerBody.properties.password).toBeDefined();
   });
 
+  it("filters 参数文档:字段白名单 + 操作符对照进规范", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/docs/openapi.json",
+    });
+    const spec = res.json();
+    const filtersParam = spec.paths["/api/admin/users"].get.parameters.find(
+      (p: { name: string }) => p.name === "filters",
+    );
+    expect(filtersParam).toBeDefined();
+    expect(filtersParam.description).toContain("username(eq|like)");
+    expect(filtersParam.description).toContain("status(eq|ne|in)");
+
+    const fields = spec.components.schemas.AdminUserFilterFields;
+    expect(fields.properties.username["x-operations"]).toEqual(["eq", "like"]);
+    expect(fields.properties.status["x-operations"]).toEqual(["eq", "ne", "in"]);
+    // 值类型来自契约 schema:status 枚举值可见
+    expect(fields.properties.status.enum).toEqual(["active", "banned"]);
+  });
+
   it("文档 UI 页:HTML + 指向规范地址", async () => {
     const res = await app.inject({ method: "GET", url: "/api/docs" });
     expect(res.statusCode).toBe(200);

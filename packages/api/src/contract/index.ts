@@ -273,20 +273,23 @@ export type AdminUpdateUserInput = z.infer<typeof AdminUpdateUserSchema>;
 
 /**
  * GET /admin/users 查询:列表模板实例(分页 + 字段过滤白名单)。
+ * 白名单同时导出为数据(AdminUserFilterable),供 API 文档自动生成字段/操作符说明。
  * ⚠️ 类型用惰性别名 + 显式注解(见 PublicUserSchema 处的 P-11 说明)。
  */
-export type AdminUserFilterField = "username" | "nickname" | "status" | "gender";
+export const AdminUserFilterable = {
+  username: { ops: ["eq", "like"], value: z.string() },
+  nickname: { ops: ["like"], value: z.string() },
+  status: { ops: ["eq", "ne", "in"], value: UserStatusSchema },
+  gender: { ops: ["eq"], value: GenderSchema },
+} satisfies Record<string, FieldFilterConfig>;
+
+export type AdminUserFilterField = keyof typeof AdminUserFilterable;
 export type AdminUserListQuery = PaginationQuery & {
   filters?: ListFilterCondition<AdminUserFilterField>[];
 };
 
 export const AdminUserListQuerySchema: z.ZodType<AdminUserListQuery> =
-  createListQuerySchema({
-    username: { ops: ["eq", "like"], value: z.string() },
-    nickname: { ops: ["like"], value: z.string() },
-    status: { ops: ["eq", "ne", "in"], value: UserStatusSchema },
-    gender: { ops: ["eq"], value: GenderSchema },
-  });
+  createListQuerySchema(AdminUserFilterable);
 
 /** GET /admin/users 响应 */
 export const AdminUserPageSchema: z.ZodType<Paged<PublicUser>> =
