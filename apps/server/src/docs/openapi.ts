@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { FieldFilterConfig } from "@qianmu/api";
+import {
+  serializeFilterable,
+  type FieldFilterConfig,
+} from "@qianmu/api";
 import { API_ROUTES, type ApiRouteDoc } from "./api-registry";
 
 /**
@@ -108,18 +111,14 @@ function filtersParameter(
   extraSchemas: Record<string, unknown>,
 ) {
   const { component, config } = filterFields;
-  const fieldDocs = Object.entries(config)
-    .map(([field, conf]) => `${field}(${conf.ops.join("|")})`)
+  const serialized = serializeFilterable(config);
+  const fieldDocs = Object.entries(serialized)
+    .map(([field, meta]) => `${field}(${meta.ops.join("|")})`)
     .join("、");
   extraSchemas[component] = {
     type: "object",
-    description: "过滤字段白名单;x-operations 为该字段允许的操作符",
-    properties: Object.fromEntries(
-      Object.entries(config).map(([field, conf]) => [
-        field,
-        { ...schemaToJson(conf.value), "x-operations": [...conf.ops] },
-      ]),
-    ),
+    description: "过滤字段白名单;ops 为该字段允许的操作符,valueSchema 为取值类型",
+    properties: serialized,
   };
   return {
     name: "filters",
@@ -128,7 +127,7 @@ function filtersParameter(
     description:
       `过滤条件 JSON 数组,多条件 AND,最多 10 条。` +
       `可用字段:${fieldDocs}。` +
-      `字段/操作符对照见 components.schemas.${component}。` +
+      `字段/操作符/取值类型对照见 components.schemas.${component}。` +
       `示例:[{"field":"status","op":"eq","value":"banned"}]`,
     schema: { type: "string", description: "过滤条件 JSON 数组" },
   };

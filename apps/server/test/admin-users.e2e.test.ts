@@ -339,11 +339,12 @@ describe("管理端用户列表 · 过滤模板(e2e)", () => {
     expect(res.json().total).toBe(3);
   });
 
-  it("过滤与分页叠加:total 反映过滤后的总数", async () => {
+  it("过滤与分页叠加:total 反映过滤后的总数,响应回显 appliedFilters", async () => {
+    const filters = [{ field: "username", op: "like", value: prefix }];
     const res = await app.inject({
       method: "GET",
       url: `/api/admin/users?page=1&pageSize=2&filters=${encodeURIComponent(
-        JSON.stringify([{ field: "username", op: "like", value: prefix }]),
+        JSON.stringify(filters),
       )}`,
       headers: auth(),
     });
@@ -351,6 +352,24 @@ describe("管理端用户列表 · 过滤模板(e2e)", () => {
     const body = res.json();
     expect(body.items).toHaveLength(2);
     expect(body.total).toBe(3);
+    // Filtered 模板:响应自带过滤元数据,调用方可对照/展示已选条件
+    expect(body.availableFilters.username.ops).toEqual(["eq", "like"]);
+    expect(body.appliedFilters).toEqual(filters);
+  });
+
+  it("不带过滤时 appliedFilters 为空数组,availableFilters 恒在", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/admin/users?page=1&pageSize=1",
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.appliedFilters).toEqual([]);
+    expect(Object.keys(body.availableFilters)).toEqual(
+      expect.arrayContaining(["username", "nickname", "status", "gender"]),
+    );
+    expect(body.availableFilters.status.ops).toEqual(["eq", "ne", "in"]);
   });
 
   it("非法输入 → 400:未知字段 / 未授权操作符 / 值类型错 / JSON 坏", async () => {

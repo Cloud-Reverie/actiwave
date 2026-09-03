@@ -64,10 +64,10 @@ describe("API 文档(/api/docs,e2e)", () => {
     expect(filtersParam.description).toContain("status(eq|ne|in)");
 
     const fields = spec.components.schemas.AdminUserFilterFields;
-    expect(fields.properties.username["x-operations"]).toEqual(["eq", "like"]);
-    expect(fields.properties.status["x-operations"]).toEqual(["eq", "ne", "in"]);
-    // 值类型来自契约 schema:status 枚举值可见
-    expect(fields.properties.status.enum).toEqual(["active", "banned"]);
+    expect(fields.properties.username.ops).toEqual(["eq", "like"]);
+    expect(fields.properties.status.ops).toEqual(["eq", "ne", "in"]);
+    // 值类型来自契约 schema(valueSchema 为 JSON Schema):status 枚举值可见
+    expect(fields.properties.status.valueSchema.enum).toEqual(["active", "banned"]);
   });
 
   it("文档 UI 页:HTML + 指向规范地址", async () => {

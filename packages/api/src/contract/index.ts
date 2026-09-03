@@ -137,7 +137,7 @@ export const PagedSchema = <T extends z.ZodType>(
     pageSize: z.number().int().min(1),
   });
 
-// ---------- 列表过滤(通用件) ----------
+/** 列表过滤(通用件) ---------- */
 
 export const FILTER_OPERATIONS = [
   "eq",
@@ -163,6 +163,24 @@ export interface ListFilterCondition<F extends string = string> {
 export interface FieldFilterConfig {
   ops: readonly FilterOperation[];
   value: z.ZodType;
+}
+
+/** 白名单 → JSON 安全元数据(ops + 值的 JSON Schema);响应元数据与文档共用 */
+export function serializeFilterable<F extends Record<string, FieldFilterConfig>>(
+  filterable: F,
+): Record<keyof F, { ops: FilterOperation[]; valueSchema: Record<string, unknown> }> {
+  return Object.fromEntries(
+    Object.entries(filterable).map(([field, conf]) => [
+      field,
+      {
+        ops: [...conf.ops],
+        valueSchema: z.toJSONSchema(conf.value, {
+          io: "input",
+          unrepresentable: "any",
+        }) as Record<string, unknown>,
+      },
+    ]),
+  ) as Record<keyof F, { ops: FilterOperation[]; valueSchema: Record<string, unknown> }>;
 }
 
 /** 条件数组 schema:field ∈ 白名单、op ∈ 字段允许集、value 按字段 schema 校验 */
@@ -239,6 +257,43 @@ export function createListQuerySchema<
   });
 }
 
+/**
+ * 列表响应模板 Filtered<T> = Paged 信封 + 过滤元数据:
+ * - availableFilters:字段白名单(ops + 值 JSON Schema),调用方据此渲染过滤 UI / 对照;
+ * - appliedFilters:本次实际生效的条件(服务端回显),供客户端展示已选条件。
+ */
+export interface Filtered<T, F extends string = string> extends Paged<T> {
+  availableFilters: Record<
+    F,
+    { ops: FilterOperation[]; valueSchema: Record<string, unknown> }
+  >;
+  appliedFilters: ListFilterCondition<F>[];
+}
+
+export function createFilteredSchema<
+  F extends Record<string, FieldFilterConfig>,
+  T extends z.ZodType,
+>(
+  filterable: F,
+  item: T,
+): z.ZodType<Filtered<z.output<T>, keyof F & string>> {
+  const metaSchema = z.object({
+    ops: z.array(z.enum(FILTER_OPERATIONS)),
+    valueSchema: z.record(z.string(), z.unknown()),
+  });
+  return z.object({
+    items: z.array(item),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+    availableFilters: z.record(
+      z.enum(Object.keys(filterable) as [string, ...string[]]),
+      metaSchema,
+    ),
+    appliedFilters: createFilterConditionsSchema(filterable),
+  });
+}
+
 // ---------- 管理端(admin:user:manage) ----------
 
 /** POST /admin/users:管理员建号,密码必填,roles 缺省 ["user"] */
@@ -291,10 +346,10 @@ export type AdminUserListQuery = PaginationQuery & {
 export const AdminUserListQuerySchema: z.ZodType<AdminUserListQuery> =
   createListQuerySchema(AdminUserFilterable);
 
-/** GET /admin/users 响应 */
-export const AdminUserPageSchema: z.ZodType<Paged<PublicUser>> =
-  PagedSchema(PublicUserSchema);
-export type AdminUserPage = Paged<PublicUser>;
+/** GET /admin/users 响应:Filtered 模板 = 分页信封 + 过滤元数据(可用字段/实际生效) */
+export const AdminUserPageSchema: z.ZodType<Filtered<PublicUser, AdminUserFilterField>> =
+  createFilteredSchema(AdminUserFilterable, PublicUserSchema);
+export type AdminUserPage = Filtered<PublicUser, AdminUserFilterField>;
 
 // ---------- 路径 ----------
 

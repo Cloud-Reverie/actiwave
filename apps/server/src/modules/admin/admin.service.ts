@@ -5,16 +5,18 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { hash } from "@node-rs/argon2";
-import type {
-  AdminCreateUserInput,
-  AdminUpdateUserInput,
-  AdminUserListQuery,
-  AdminUserPage,
-  PublicUser,
+import {
+  AdminUserFilterable,
+  serializeFilterable,
+  type AdminCreateUserInput,
+  type AdminUpdateUserInput,
+  type AdminUserListQuery,
+  type AdminUserPage,
+  type PublicUser,
 } from "@qianmu/api";
+import { users } from "@qianmu/db";
 import { ROLE_KEYS } from "../../common/rbac/permissions";
 import { applyFilters } from "../../infra/db/filters";
-import { users } from "@qianmu/db";
 import { UsersRepository } from "../users/users.repository";
 import { toPublicUser } from "../users/users.service";
 
@@ -47,6 +49,8 @@ export class AdminService {
       total,
       page: query.page,
       pageSize: query.pageSize,
+      availableFilters: serializeFilterable(AdminUserFilterable),
+      appliedFilters: query.filters ?? [],
     };
   }
 
