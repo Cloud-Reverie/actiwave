@@ -3,9 +3,11 @@ import type { InferSelectModel } from "drizzle-orm";
 import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
 import { z } from "zod";
 import {
+  defineEndpoint,
   createFilteredSchema,
   createListQuerySchema,
   optionalText,
+  type EndpointDef,
   type FieldFilterConfig,
   type Filtered,
   type ListFilterCondition,
@@ -158,3 +160,140 @@ export const AdminUserListQuerySchema: z.ZodType<AdminUserListQuery> =
 export const AdminUserPageSchema: z.ZodType<Filtered<PublicUser, AdminUserFilterField>> =
   createFilteredSchema(AdminUserFilterable, PublicUserSchema);
 export type AdminUserPage = Filtered<PublicUser, AdminUserFilterField>;
+
+// ---------- 端点对象(路径 + 方法 + schema 聚合;server 文档/漂移检查与 client 路径均由此取) ----------
+
+export const authRegisterEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/auth/register",
+  summary: "注册(成功即登录,默认 user 角色)",
+  tag: "认证",
+  body: RegisterSchema,
+  response: AuthResultSchema,
+  successStatus: 201,
+  extraErrors: { 409: "用户名已被占用" },
+});
+
+export const authLoginEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/auth/login",
+  summary: "登录",
+  tag: "认证",
+  body: LoginSchema,
+  response: AuthResultSchema,
+  successStatus: 200,
+  extraErrors: { 401: "用户名或密码错误" },
+});
+
+export const meEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/users/me",
+  summary: "当前用户信息",
+  tag: "用户",
+  auth: true,
+  response: PublicUserSchema,
+  successStatus: 200,
+});
+
+export const updateMeEndpoint = defineEndpoint({
+  method: "PATCH",
+  path: "/api/users/me",
+  summary: "修改当前用户资料",
+  tag: "用户",
+  auth: true,
+  body: UpdateMeSchema,
+  response: PublicUserSchema,
+  successStatus: 200,
+});
+
+export const becomeCreatorEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/users/me/become-creator",
+  summary: "自助开通创作者(幂等)",
+  tag: "用户",
+  auth: true,
+  response: PublicUserSchema,
+  successStatus: 201,
+});
+
+export const adminUserListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/admin/users",
+  summary: "用户分页列表",
+  tag: "管理端",
+  auth: true,
+  permission: "admin:user:manage",
+  query: AdminUserListQuerySchema,
+  response: AdminUserPageSchema,
+  successStatus: 200,
+  filterFields: {
+    component: "AdminUserFilterFields",
+    config: AdminUserFilterable,
+  },
+});
+
+export const adminUserCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/admin/users",
+  summary: "新建用户",
+  tag: "管理端",
+  auth: true,
+  permission: "admin:user:manage",
+  body: AdminCreateUserSchema,
+  response: PublicUserSchema,
+  successStatus: 201,
+  extraErrors: { 409: "用户名已被占用" },
+});
+
+export const adminUserGetEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/admin/users/{id}",
+  summary: "用户详情",
+  tag: "管理端",
+  auth: true,
+  permission: "admin:user:manage",
+  params: { id: z.uuid() },
+  response: PublicUserSchema,
+  successStatus: 200,
+  extraErrors: { 404: "用户不存在" },
+});
+
+export const adminUserUpdateEndpoint = defineEndpoint({
+  method: "PATCH",
+  path: "/api/admin/users/{id}",
+  summary: "修改用户(资料/状态/角色整体替换/重置密码)",
+  tag: "管理端",
+  auth: true,
+  permission: "admin:user:manage",
+  params: { id: z.uuid() },
+  body: AdminUpdateUserSchema,
+  response: PublicUserSchema,
+  successStatus: 200,
+  extraErrors: { 404: "用户不存在" },
+});
+
+export const adminUserDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/admin/users/{id}",
+  summary: "删除用户(不可自删)",
+  tag: "管理端",
+  auth: true,
+  permission: "admin:user:manage",
+  params: { id: z.uuid() },
+  successStatus: 200,
+  extraErrors: { 400: "不能删除当前登录的账号", 404: "用户不存在" },
+});
+
+/** 用户域全部端点;新端点在此登记(漂移测试双向比对 server 实际路由) */
+export const userEndpoints: EndpointDef[] = [
+  authRegisterEndpoint,
+  authLoginEndpoint,
+  meEndpoint,
+  updateMeEndpoint,
+  becomeCreatorEndpoint,
+  adminUserListEndpoint,
+  adminUserCreateEndpoint,
+  adminUserGetEndpoint,
+  adminUserUpdateEndpoint,
+  adminUserDeleteEndpoint,
+];

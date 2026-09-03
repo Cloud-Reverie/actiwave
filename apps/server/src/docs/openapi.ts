@@ -1,14 +1,29 @@
 import { z } from "zod";
 import {
   serializeFilterable,
+  type EndpointDef,
   type FieldFilterConfig,
+  userEndpoints,
 } from "@qianmu/api";
-import { API_ROUTES, type ApiRouteDoc } from "./api-registry";
 
 /**
- * OpenAPI 3.1 规范组装:从路由注册表 + zod 契约 schema 自动生成。
+ * OpenAPI 3.1 规范组装:遍历契约端点对象自动生成。
  * zod v4 原生 toJSONSchema,OpenAPI 3.1 的 schema 即 JSON Schema,无需转换库。
+ * 端点的 path/method/schema/权限全部来自 @qianmu/api(单一事实源),此处不再维护路由表。
  */
+
+/** 基础设施路由(健康检查)不属于业务契约,在本模块声明并入文档 */
+const healthEndpoint: EndpointDef = {
+  method: "GET",
+  path: "/api/health",
+  summary: "健康检查",
+  tag: "健康检查",
+  response: z.object({ ok: z.boolean(), service: z.string() }),
+  successStatus: 200,
+};
+
+/** 全量端点(健康检查 + 契约域端点);漂移测试与规范组装共用 */
+export const API_ROUTES: EndpointDef[] = [healthEndpoint, ...userEndpoints];
 
 const ErrorModelSchema = z.object({
   message: z.string(),
@@ -36,8 +51,36 @@ function errorResponse(description: string) {
   };
 }
 
+/** filters 参数文档:字段/操作符白名单写成描述,并生成可对照的组件 schema */
+function filtersParameter(
+  filterFields: { component: string; config: Record<string, FieldFilterConfig> },
+  extraSchemas: Record<string, unknown>,
+) {
+  const { component, config } = filterFields;
+  const serialized = serializeFilterable(config);
+  const fieldDocs = Object.entries(serialized)
+    .map(([field, meta]) => `${field}(${meta.ops.join("|")})`)
+    .join("、");
+  extraSchemas[component] = {
+    type: "object",
+    description: "过滤字段白名单;ops 为该字段允许的操作符,valueSchema 为取值类型",
+    properties: serialized,
+  };
+  return {
+    name: "filters",
+    in: "query",
+    required: false,
+    description:
+      `过滤条件 JSON 数组,多条件 AND,最多 10 条。` +
+      `可用字段:${fieldDocs}。` +
+      `字段/操作符/取值类型对照见 components.schemas.${component}。` +
+      `示例:[{"field":"status","op":"eq","value":"banned"}]`,
+    schema: { type: "string", description: "过滤条件 JSON 数组" },
+  };
+}
+
 function buildOperation(
-  route: ApiRouteDoc,
+  route: EndpointDef,
   extraSchemas: Record<string, unknown>,
 ) {
   const operation: Record<string, unknown> = {
@@ -105,34 +148,6 @@ function buildOperation(
   return operation;
 }
 
-/** filters 参数文档:字段/操作符白名单写成描述,并生成可对照的组件 schema */
-function filtersParameter(
-  filterFields: { component: string; config: Record<string, FieldFilterConfig> },
-  extraSchemas: Record<string, unknown>,
-) {
-  const { component, config } = filterFields;
-  const serialized = serializeFilterable(config);
-  const fieldDocs = Object.entries(serialized)
-    .map(([field, meta]) => `${field}(${meta.ops.join("|")})`)
-    .join("、");
-  extraSchemas[component] = {
-    type: "object",
-    description: "过滤字段白名单;ops 为该字段允许的操作符,valueSchema 为取值类型",
-    properties: serialized,
-  };
-  return {
-    name: "filters",
-    in: "query",
-    required: false,
-    description:
-      `过滤条件 JSON 数组,多条件 AND,最多 10 条。` +
-      `可用字段:${fieldDocs}。` +
-      `字段/操作符/取值类型对照见 components.schemas.${component}。` +
-      `示例:[{"field":"status","op":"eq","value":"banned"}]`,
-    schema: { type: "string", description: "过滤条件 JSON 数组" },
-  };
-}
-
 export function buildOpenApiSpec() {
   const paths: Record<string, Record<string, unknown>> = {};
   const extraSchemas: Record<string, unknown> = {};
@@ -148,7 +163,7 @@ export function buildOpenApiSpec() {
       title: "千幕 API",
       version: "0.1.0",
       description:
-        "由 @qianmu/api zod 契约自动生成(单一事实源),请勿手改本文档内容。",
+        "由 @qianmu/api 契约端点对象自动生成(单一事实源),请勿手改本文档内容。",
     },
     components: {
       securitySchemes: {

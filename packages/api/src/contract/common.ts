@@ -205,3 +205,34 @@ export function createFilteredSchema<
     appliedFilters: createFilterConditionsSchema(filterable),
   });
 }
+
+// ---------- 端点对象(路径 + 方法 + 请求/响应 schema + 文档元数据) ----------
+
+/**
+ * 一个端点的全部契约信息聚合在一处:路由、请求、响应、权限、文档元数据。
+ * server(文档生成/漂移检查)与 client(路径来源)都从这里取,不再各自维护路径。
+ */
+export interface EndpointDef {
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  /** 含 /api 前缀的完整路径;路径参数写 {id} */
+  path: string;
+  summary: string;
+  tag: string;
+  /** 需要 Bearer 登录 */
+  auth?: boolean;
+  /** 需要的权限点(与 server common/rbac 一致) */
+  permission?: string;
+  params?: Record<string, z.ZodType>;
+  query?: z.ZodType;
+  body?: z.ZodType;
+  response?: z.ZodType;
+  successStatus?: number;
+  /** 除 400/401/403 外的额外错误码 → 说明 */
+  extraErrors?: Record<number, string>;
+  /** 列表过滤白名单:文档据此渲染 filters 参数的字段/操作符对照 */
+  filterFields?: { component: string; config: Record<string, FieldFilterConfig> };
+}
+
+export function defineEndpoint(def: EndpointDef): EndpointDef {
+  return def;
+}

@@ -1,8 +1,17 @@
 import {
   AdminUserPageSchema,
-  apiPaths,
   AuthResultSchema,
   PublicUserSchema,
+  adminUserCreateEndpoint,
+  adminUserDeleteEndpoint,
+  adminUserGetEndpoint,
+  adminUserListEndpoint,
+  adminUserUpdateEndpoint,
+  authLoginEndpoint,
+  authRegisterEndpoint,
+  becomeCreatorEndpoint,
+  meEndpoint,
+  updateMeEndpoint,
   type AdminCreateUserInput,
   type AdminUpdateUserInput,
   type AdminUserPage,
@@ -116,34 +125,34 @@ async function request<T>(
 
 export const api = {
   register: (input: RegisterInput): Promise<AuthResult> =>
-    request("POST", apiPaths.register, input).then((d) =>
+    request("POST", authRegisterEndpoint.path, input).then((d) =>
       AuthResultSchema.parse(d),
     ),
   login: (input: LoginInput): Promise<AuthResult> =>
-    request("POST", apiPaths.login, input).then((d) => AuthResultSchema.parse(d)),
-  me: (): Promise<PublicUser> => request("GET", apiPaths.me),
+    request("POST", authLoginEndpoint.path, input).then((d) => AuthResultSchema.parse(d)),
+  me: (): Promise<PublicUser> => request("GET", meEndpoint.path),
   /** 自助开通创作者(幂等) */
   becomeCreator: (): Promise<PublicUser> =>
-    request("POST", apiPaths.becomeCreator).then((d) => PublicUserSchema.parse(d)),
+    request("POST", becomeCreatorEndpoint.path).then((d) => PublicUserSchema.parse(d)),
   updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
-    request("PATCH", apiPaths.me, patch),
+    request("PATCH", updateMeEndpoint.path, patch),
 
   // ---------- 管理端(admin:user:manage) ----------
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
       "GET",
-      `${apiPaths.adminUsers}?page=${query.page}&pageSize=${query.pageSize}`,
+      `${adminUserListEndpoint.path}?page=${query.page}&pageSize=${query.pageSize}`,
     ).then((d) => AdminUserPageSchema.parse(d)),
   adminUser: (id: string): Promise<PublicUser> =>
-    request("GET", apiPaths.adminUser(id)).then((d) => PublicUserSchema.parse(d)),
+    request("GET", adminUserGetEndpoint.path).then((d) => PublicUserSchema.parse(d)),
   adminCreateUser: (input: AdminCreateUserInput): Promise<PublicUser> =>
-    request("POST", apiPaths.adminUsers, input).then((d) =>
+    request("POST", adminUserCreateEndpoint.path, input).then((d) =>
       PublicUserSchema.parse(d),
     ),
   adminUpdateUser: (id: string, patch: AdminUpdateUserInput): Promise<PublicUser> =>
-    request("PATCH", apiPaths.adminUser(id), patch).then((d) =>
+    request("PATCH", adminUserUpdateEndpoint.path, patch).then((d) =>
       PublicUserSchema.parse(d),
     ),
   adminDeleteUser: (id: string): Promise<void> =>
-    request("DELETE", apiPaths.adminUser(id)).then(() => undefined),
+    request("DELETE", adminUserDeleteEndpoint.path).then(() => undefined),
 };

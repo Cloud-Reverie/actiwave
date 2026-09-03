@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
 import { collectedRoutes } from "./app";
 import { env } from "../src/config";
-import { API_ROUTES } from "../src/docs/api-registry";
+import { API_ROUTES } from "../src/docs/openapi";
 
 let app: NestFastifyApplication;
 
@@ -79,7 +79,7 @@ describe("API 文档(/api/docs,e2e)", () => {
 });
 
 describe("API 文档路由漂移检查(新增接口漏登记 → 红)", () => {
-  it("fastify 实际业务路由与 api-registry 双向一致", () => {
+  it("fastify 实际业务路由与契约端点对象双向一致", () => {
     // fastify 参数风格 :id → OpenAPI 风格 {id};docs 自身路由豁免
     const actual = collectedRoutes
       .map((r) => `${r.method} ${r.url.replace(/:([A-Za-z0-9_]+)/g, "{$1}")}`)
@@ -90,7 +90,7 @@ describe("API 文档路由漂移检查(新增接口漏登记 → 红)", () => {
     const unregistered = actual.filter((r) => !registered.has(r));
     expect(
       unregistered,
-      `以下路由未登记进 docs/api-registry.ts: ${unregistered.join(", ")}`,
+      `以下路由未登记进契约端点对象: ${unregistered.join(", ")}`,
     ).toEqual([]);
 
     // 反向:注册表没有死条目(接口下线后应同步移除登记)
@@ -100,7 +100,7 @@ describe("API 文档路由漂移检查(新增接口漏登记 → 红)", () => {
     );
     expect(
       dead,
-      `api-registry.ts 中存在实际不存在的路由: ${dead.join(", ")}`,
+      `契约端点对象中存在实际不存在的路由: ${dead.join(", ")}`,
     ).toEqual([]);
   });
 

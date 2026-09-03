@@ -4,9 +4,8 @@
  * 依赖全部 Node 安全(zod / drizzle-zod / @qianmu/db,无 react)——
  * 默认导出可被 server 生产镜像直接 require(pitfalls.md P-06),浏览器内容只在 client/react 子路径。
  *
- * 文件组织:common = 分页/过滤等通用件;user = 用户域;paths = 路径常量。
- * 本文件只做桶导出,不写业务。
+ * 文件组织:common = 分页/过滤/端点对象等通用件;user = 用户域(含其端点对象);
+ * 本文件只做桶导出,不写业务。新增接口 = 域文件里加 schema + defineEndpoint + 登记进域端点数组。
  */
 export * from "./common";
-export * from "./paths";
 export * from "./user";
