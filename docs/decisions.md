@@ -1,0 +1,53 @@
+# 架构决策记录(ADR)
+
+> 随代码版本化的工程决策权威记录。格式:**背景 → 决策 → 备选与否决 → 代价/后果**。
+> 按时间顺序追加编号;修改既有决策时新增条目并注明取代关系,不回头改写。
+
+## ADR-001 · 项目定名「千幕」(2026-09-03)
+
+- 背景:互动影游(AVG)创作与发布平台选名。
+- 决策:定名「千幕」(qianmu)——千块幕布、千种一幕,平台体量感强。
+- 备选与否决:影戏(影像×戏剧+皮影戏回声,未选)、岐光(稍生僻)、开滑(联想演出票务)、Storyfold(已被桌游占用)、互影(已有互影科技 AltStory,禁用)。
+- 代价/后果:命名避坑共识——行业已有橙光、易次元、闪艺,避开「光」「次元」「艺」等用字。
+
+## ADR-002 · Monorepo 与整体技术栈(2026-09-03,已冻结)
+
+- 背景:MVP 启动前定工程骨架。
+- 决策:pnpm@10 + Turborepo monorepo;后端 NestJS(Fastify 适配器,装饰器仅限 apps/server 接线层);前端全线 React 19,唯一站点 apps/web(Next.js 15);库包(dsl/runtime-core 等)纯 TS 零框架依赖,tsup 产 esm+cjs+dts;端口 server :3001 / web :3002。
+- 备选与否决:Fastify+TSyringe/TypeDI 自拼(等于手搓 Nest 且维护差)、Ts.ED/Midway/FoalTS(生态小一个量级)、Awilix 函数式 DI(边界强制力回归自觉)。
+- 代价/后果:NestJS 带来装饰器元数据对构建工具的硬约束(见 pitfalls.md 坑 4/5)。
+
+## ADR-003 · DTO 校验用 zod(2026-09-03)
+
+- 背景:server 请求校验方案二选一。
+- 决策:zod 全仓单源,schema 推类型,server 模块内 `dto/` 用 zod + 统一校验管道。
+- 备选与否决:class-validator(NestJS 默认)——装饰器风格,且与 dsl 形成双轨。
+- 代价/后果:与 Drizzle 的 zod 集成(schema 推 infer)顺滑;后续演进为数据模型单源(ADR-007)。
+
+## ADR-004 · 用户与权限模块(2026-09-03)
+
+- 背景:第一个业务模块的范围与实现取向。
+- 决策:登录标识 username(全局唯一,email 列留 nullable 备用);密码 argon2id(@node-rs/argon2);RBAC 用 roles + user_roles 两表、权限点为代码常量(common/rbac);主键 UUIDv7 应用侧生成;ORM = Drizzle + postgres.js;令牌单 access JWT(7d,payload 只放 sub,角色每请求查库);测试样板 vitest + unplugin-swc + fastify inject 连真实 Postgres。
+- 备选与否决:email 唯一(架构文档原案,修订);permissions 表(等真需求出现再加);Prisma(已评估,Drizzle 胜出)。
+- 代价/后果:角色变更即时生效但每请求多一次查库;refresh 双令牌与改密码归 M1。
+
+## ADR-005 · 前端契约单源 @qianmu/api(2026-09-04)
+
+- 背景:前后端接口类型与校验的一致性。
+- 决策:契约包三层 contract(zod 单源)/ client(ApiClient + ApiError)/ react(TanStack Query hooks);同源策略——dev Next rewrites(/api → :3001)、生产 nginx 同域反代,client 无环境分支;表单 react-hook-form + zodResolver 消费同一份 schema;token 先 localStorage + useSyncExternalStore(401 在 client 层统一清 token 跳登录)。
+- 备选与否决:OpenAPI 代码生成(多一步构建,类型体验差);各端手写类型(必然漂移)。
+- 代价/后果:包出口必须满足 Node22 运行时与 TS Node10 双约束(pitfalls.md 坑 2/6):默认导出纯契约,浏览器内容走子路径。token 换 httpOnly cookie 归 M1。
+
+## ADR-006 · 一站三区(2026-09-04)
+
+- 背景:「web 与 studio 是同一个网站」——按角色进不同区域,而非两套应用。
+- 决策:唯一站点 apps/web(Next.js),消费端 `/` 公开(SSR 保 SEO)、创作端 `/create`(creator)、管理端 `/admin`(admin),客户端路由守卫;角色正交三身份(user/creator/admin 互不嵌套、可并存、权限并集);注册默认 user,创作者自助开通(`POST /api/users/me/become-creator` 幂等);seed 管理员持全三角色,已存在的管理员幂等补齐;studio(Vite SPA)退役删除。
+- 备选与否决:两种壳(web + studio 两应用)——被一站三区取代;admin 隐含其他角色——正交模型下不隐含。
+- 代价/后果:区域入口统一在头部用户菜单(组件在 apps/web/components,布局层全局挂载);过程坑与解法沉淀于 pitfalls.md 及代码注释守卫。
+
+## ADR-007 · 数据模型单一源(2026-09-04)
+
+- 背景:Drizzle 表定义与契约 zod schema 手写两遍,字段漂移无机制约束;表量将在 M2 增长。
+- 决策:表定义/迁移/枚举值元组唯一源头在 `packages/db`(`@qianmu/db`);响应型 schema 用 drizzle-zod 从表派生(`createSelectSchema` + Omit + extend),类型用 InferSelectModel 惰性别名(见 pitfalls.md 坑 11);请求 DTO(Register/Login/UpdateMe)刻意不派生——它们是接口策略,不是表的镜像;新表工作流:先写表定义 → 响应 schema 派生 → DTO 手写。
+- 备选与否决:zod → drizzle 反向生成(信息不对称:zod 词汇表装不下外键/级联/列类型,无成熟工具);仅靠一致性测试(治标,表多后失效);维持手写(漂移风险随表量增长)。
+- 代价/后果:浏览器 bundle 带上 drizzle-orm 表对象(MVP 可接受,有需要再拆出口);drizzle-zod 0.8.3 × zod v4 × drizzle-orm 0.45 实测兼容,但声明发射必须按惰性别名模式写。
