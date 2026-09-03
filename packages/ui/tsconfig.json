@@ -1,4 +1,0 @@
-{
-  "extends": "@qianmu/tsconfig/react.json",
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tsup.config.ts"]
-}
