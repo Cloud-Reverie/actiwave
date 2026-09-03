@@ -107,6 +107,36 @@ export const UpdateMeSchema = z
   });
 export type UpdateMeInput = z.infer<typeof UpdateMeSchema>;
 
+// ---------- 分页(通用件) ----------
+
+/**
+ * 分页查询参数(query 里是字符串,服务端 coerce;含默认值)。
+ * 列表有筛选条件时用 .extend() 叠加,不另起炉灶。
+ */
+export const PaginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(10),
+});
+export type PaginationQuery = z.infer<typeof PaginationQuerySchema>;
+
+/** 分页响应信封:items 的元素 schema 按列表注入 */
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export const PagedSchema = <T extends z.ZodType>(
+  item: T,
+): z.ZodType<Paged<z.output<T>>> =>
+  z.object({
+    items: z.array(item),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+  });
+
 // ---------- 管理端(admin:user:manage) ----------
 
 /** POST /admin/users:管理员建号,密码必填,roles 缺省 ["user"] */
@@ -139,21 +169,14 @@ export const AdminUpdateUserSchema = z
   });
 export type AdminUpdateUserInput = z.infer<typeof AdminUpdateUserSchema>;
 
-/** GET /admin/users 分页参数(query 里是字符串,服务端 coerce) */
-export const AdminUserListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(10),
-});
-export type AdminUserListQuery = z.infer<typeof AdminUserListQuerySchema>;
+/** GET /admin/users 分页参数:暂无筛选,直接用通用件 */
+export const AdminUserListQuerySchema = PaginationQuerySchema;
+export type AdminUserListQuery = PaginationQuery;
 
 /** GET /admin/users 响应 */
-export const AdminUserPageSchema = z.object({
-  items: z.array(PublicUserSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().min(1),
-  pageSize: z.number().int().min(1),
-});
-export type AdminUserPage = z.infer<typeof AdminUserPageSchema>;
+export const AdminUserPageSchema: z.ZodType<Paged<PublicUser>> =
+  PagedSchema(PublicUserSchema);
+export type AdminUserPage = Paged<PublicUser>;
 
 // ---------- 路径 ----------
 
