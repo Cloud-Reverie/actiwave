@@ -186,6 +186,47 @@ body {
   background: #f3f4f6;
 }
 
+/* ---------- 密码框显隐切换 ---------- */
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  width: 100%;
+  padding-right: 40px;
+}
+
+.eye-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 6px;
+  display: inline-flex;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.eye-toggle:hover {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.eye-toggle:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 1px;
+}
+
+.eye-toggle svg {
+  display: block;
+}
+
 .page {
   max-width: 720px;
   margin: 0 auto;

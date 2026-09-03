@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { PasswordField } from "@/components/password-field";
 import { tokenStore } from "@/lib/token";
 
 export default function LoginPage() {
@@ -47,7 +48,7 @@ export default function LoginPage() {
 
           <label>
             密码
-            <input type="password" {...register("password")} autoComplete="current-password" />
+            <PasswordField {...register("password")} autoComplete="current-password" />
           </label>
           {errors.password && <p className="field-error">{errors.password.message}</p>}
 

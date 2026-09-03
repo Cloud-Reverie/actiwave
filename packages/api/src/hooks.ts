@@ -24,14 +24,19 @@ export function useMe(enabled = true) {
 }
 
 export function useRegister() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: RegisterInput) => api.register(input),
+    // 换了 token 必须同步换 me 缓存,否则账号页短时间内仍显示上一个用户
+    onSuccess: (result) => qc.setQueryData(meQueryKey, result.user),
   });
 }
 
 export function useLogin() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: LoginInput) => api.login(input),
+    onSuccess: (result) => qc.setQueryData(meQueryKey, result.user),
   });
 }
 

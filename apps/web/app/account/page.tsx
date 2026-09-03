@@ -5,7 +5,8 @@ import {
   type Gender,
 } from "@qianmu/api";
 import { ApiError } from "@qianmu/api/client";
-import { useBecomeCreator, useMe, useUpdateMe } from "@qianmu/api/react";
+import { meQueryKey, useBecomeCreator, useMe, useUpdateMe } from "@qianmu/api/react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -29,6 +30,7 @@ function AccountCard() {
   const token = useToken();
   const router = useRouter();
   const { data: me, isLoading, isError } = useMe(!!token);
+  const qc = useQueryClient();
   const updateMe = useUpdateMe();
   const becomeCreator = useBecomeCreator();
   const [formError, setFormError] = useState<string | null>(null);
@@ -41,6 +43,8 @@ function AccountCard() {
 
   const logout = () => {
     tokenStore.clear();
+    // 清 me 缓存:避免下次登录/注册后短暂显示上一个用户
+    qc.removeQueries({ queryKey: meQueryKey });
     router.replace("/login");
   };
 

@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { PasswordField } from "@/components/password-field";
 import { tokenStore } from "@/lib/token";
 
 const GENDER_LABELS: Record<Gender, string> = {
@@ -64,7 +65,7 @@ export default function RegisterPage() {
 
           <label>
             密码(至少 8 位)
-            <input type="password" {...register("password")} autoComplete="new-password" />
+            <PasswordField {...register("password")} autoComplete="new-password" />
           </label>
           {errors.password && <p className="field-error">{errors.password.message}</p>}
 
