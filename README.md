@@ -24,7 +24,7 @@ tools/            # 脚手架与迁移脚本
 ```bash
 corepack enable          # 一次性,启用 pnpm
 pnpm install
-docker compose up -d     # Postgres 17(:5432,qianmu/qianmu/qianmu);需先启动 Docker Desktop
+pnpm db:up               # Postgres 17(:5432,qianmu/qianmu/qianmu);需先启动 Docker Desktop
 pnpm --filter @qianmu/server db:migrate   # 应用数据库迁移
 pnpm --filter @qianmu/server db:seed      # 角色 user/admin + 本地管理员 admin/admin12345
 pnpm build               # 构建全部(turbo 编排,包按依赖序)
@@ -33,6 +33,11 @@ pnpm dev                 # 并行起 server/studio/web
 ```
 
 单独运行:`pnpm --filter @qianmu/server dev` 等。
+
+### Docker(`docker/`)
+
+- `pnpm db:up` / `pnpm db:down` — 起/停 Postgres(compose 文件在 `docker/docker-compose.yml`,项目名固定 `qianmu`,数据卷 `qianmu_qianmu-pgdata` 与文件位置无关)
+- 后续应用的 Dockerfile、本地 MinIO/Redis 等也放这个目录
 
 ### server 常用命令
 
