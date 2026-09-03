@@ -137,6 +137,108 @@ export const PagedSchema = <T extends z.ZodType>(
     pageSize: z.number().int().min(1),
   });
 
+// ---------- 列表过滤(通用件) ----------
+
+export const FILTER_OPERATIONS = [
+  "eq",
+  "ne",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "like",
+  "in",
+  "isNull",
+] as const;
+export type FilterOperation = (typeof FILTER_OPERATIONS)[number];
+
+/** 单条过滤条件;value 由字段白名单里的 schema 在运行时校验 */
+export interface ListFilterCondition<F extends string = string> {
+  field: F;
+  op: FilterOperation;
+  value?: unknown;
+}
+
+/** 字段过滤配置:允许的操作符 + 值的 schema */
+export interface FieldFilterConfig {
+  ops: readonly FilterOperation[];
+  value: z.ZodType;
+}
+
+/** 条件数组 schema:field ∈ 白名单、op ∈ 字段允许集、value 按字段 schema 校验 */
+function createFilterConditionsSchema<
+  F extends Record<string, FieldFilterConfig>,
+>(filterable: F): z.ZodType<ListFilterCondition<keyof F & string>[]> {
+  const keys = Object.keys(filterable) as [string, ...string[]];
+  const condition = z
+    .object({
+      field: z.enum(keys),
+      op: z.enum(FILTER_OPERATIONS),
+      value: z.unknown().optional(),
+    })
+    .superRefine((val, ctx) => {
+      const conf = filterable[val.field];
+      if (!conf) {
+        ctx.addIssue({
+          code: "custom",
+          message: `未知过滤字段:${val.field}`,
+          path: ["field"],
+        });
+        return;
+      }
+      if (!conf.ops.includes(val.op)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `字段 ${val.field} 不支持操作符 ${val.op}`,
+          path: ["op"],
+        });
+        return;
+      }
+      if (val.op === "isNull") return;
+      const valueSchema =
+        val.op === "in" ? z.array(conf.value).min(1).max(1000) : conf.value;
+      const result = valueSchema.safeParse(val.value);
+      if (!result.success) {
+        for (const issue of result.error.issues) {
+          ctx.addIssue({
+            code: "custom",
+            message: `字段 ${val.field} 的值不合法:${issue.message}`,
+            path: ["value"],
+          });
+        }
+      }
+    });
+  return condition.array().max(10, "最多 10 个过滤条件");
+}
+
+/**
+ * 列表查询模板 = 分页 + 过滤(多条件 AND 语义)。
+ * filters 以 JSON 字符串挂在 query 上:
+ *   ?filters=[{"field":"username","op":"like","value":"x"}]
+ * 字段白名单即契约:未声明字段 / 未授权操作符 / 值类型不符全部 400。
+ */
+export function createListQuerySchema<
+  F extends Record<string, FieldFilterConfig>,
+>(
+  filterable: F,
+): z.ZodType<PaginationQuery & { filters?: ListFilterCondition<keyof F & string>[] }> {
+  return PaginationQuerySchema.extend({
+    filters: z
+      .string()
+      .optional()
+      .transform((s, ctx): unknown => {
+        if (s === undefined || s === "") return undefined;
+        try {
+          return JSON.parse(s);
+        } catch {
+          ctx.addIssue({ code: "custom", message: "filters 必须是合法 JSON" });
+          return z.NEVER;
+        }
+      })
+      .pipe(createFilterConditionsSchema(filterable).optional()),
+  });
+}
+
 // ---------- 管理端(admin:user:manage) ----------
 
 /** POST /admin/users:管理员建号,密码必填,roles 缺省 ["user"] */
@@ -169,9 +271,22 @@ export const AdminUpdateUserSchema = z
   });
 export type AdminUpdateUserInput = z.infer<typeof AdminUpdateUserSchema>;
 
-/** GET /admin/users 分页参数:暂无筛选,直接用通用件 */
-export const AdminUserListQuerySchema = PaginationQuerySchema;
-export type AdminUserListQuery = PaginationQuery;
+/**
+ * GET /admin/users 查询:列表模板实例(分页 + 字段过滤白名单)。
+ * ⚠️ 类型用惰性别名 + 显式注解(见 PublicUserSchema 处的 P-11 说明)。
+ */
+export type AdminUserFilterField = "username" | "nickname" | "status" | "gender";
+export type AdminUserListQuery = PaginationQuery & {
+  filters?: ListFilterCondition<AdminUserFilterField>[];
+};
+
+export const AdminUserListQuerySchema: z.ZodType<AdminUserListQuery> =
+  createListQuerySchema({
+    username: { ops: ["eq", "like"], value: z.string() },
+    nickname: { ops: ["like"], value: z.string() },
+    status: { ops: ["eq", "ne", "in"], value: UserStatusSchema },
+    gender: { ops: ["eq"], value: GenderSchema },
+  });
 
 /** GET /admin/users 响应 */
 export const AdminUserPageSchema: z.ZodType<Paged<PublicUser>> =

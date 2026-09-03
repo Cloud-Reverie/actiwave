@@ -255,3 +255,124 @@ describe("管理端用户管理(e2e)", () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe("管理端用户列表 · 过滤模板(e2e)", () => {
+  const auth = () => ({ authorization: `Bearer ${adminToken}` });
+  const prefix = uniqueUsername("flt");
+
+  beforeAll(async () => {
+    // 三个特征用户:同一用户名前缀,状态不同
+    for (const [suffix, status] of [
+      ["one", "active"],
+      ["two", "banned"],
+      ["three", "active"],
+    ] as const) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/admin/users",
+        headers: auth(),
+        payload: { username: `${prefix}${suffix}`, password: "password123", status },
+      });
+      expect(res.statusCode).toBe(201);
+    }
+  });
+
+  it("like:按用户名前缀模糊匹配", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?filters=${encodeURIComponent(
+        JSON.stringify([{ field: "username", op: "like", value: prefix }]),
+      )}`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.total).toBe(3);
+    for (const item of body.items) {
+      expect(item.username.startsWith(prefix)).toBe(true);
+    }
+  });
+
+  it("eq + 组合:like 与 status 两条条件 AND", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?filters=${encodeURIComponent(
+        JSON.stringify([
+          { field: "username", op: "like", value: prefix },
+          { field: "status", op: "eq", value: "banned" },
+        ]),
+      )}`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(1);
+    expect(res.json().items[0].status).toBe("banned");
+  });
+
+  it("ne:排除指定状态", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?filters=${encodeURIComponent(
+        JSON.stringify([
+          { field: "username", op: "like", value: prefix },
+          { field: "status", op: "ne", value: "banned" },
+        ]),
+      )}`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(2);
+  });
+
+  it("in:状态多值命中", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?filters=${encodeURIComponent(
+        JSON.stringify([
+          { field: "username", op: "like", value: prefix },
+          { field: "status", op: "in", value: ["banned", "active"] },
+        ]),
+      )}`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(3);
+  });
+
+  it("过滤与分页叠加:total 反映过滤后的总数", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?page=1&pageSize=2&filters=${encodeURIComponent(
+        JSON.stringify([{ field: "username", op: "like", value: prefix }]),
+      )}`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.items).toHaveLength(2);
+    expect(body.total).toBe(3);
+  });
+
+  it("非法输入 → 400:未知字段 / 未授权操作符 / 值类型错 / JSON 坏", async () => {
+    const cases: Array<[unknown, string]> = [
+      [{ field: "passwordHash", op: "eq", value: "x" }, "未知字段"],
+      [{ field: "username", op: "gt", value: "x" }, "不支持操作符"],
+      [{ field: "status", op: "eq", value: "not-a-status" }, "值不合法"],
+      [{ field: "status", op: "in", value: "banned" }, "值不合法"],
+    ];
+    for (const [filters] of cases) {
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/admin/users?filters=${encodeURIComponent(JSON.stringify([filters]))}`,
+        headers: auth(),
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    const badJson = await app.inject({
+      method: "GET",
+      url: `/api/admin/users?filters=${encodeURIComponent("{oops")}`,
+      headers: auth(),
+    });
+    expect(badJson.statusCode).toBe(400);
+  });
+});

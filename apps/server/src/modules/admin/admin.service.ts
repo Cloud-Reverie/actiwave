@@ -13,8 +13,18 @@ import type {
   PublicUser,
 } from "@qianmu/api";
 import { ROLE_KEYS } from "../../common/rbac/permissions";
+import { applyFilters } from "../../infra/db/filters";
+import { users } from "@qianmu/db";
 import { UsersRepository } from "../users/users.repository";
 import { toPublicUser } from "../users/users.service";
+
+/** 过滤字段白名单 → 存储列映射(与契约 AdminUserFilterField 一致) */
+const USER_FILTER_COLUMNS = {
+  username: users.username,
+  nickname: users.nickname,
+  status: users.status,
+  gender: users.gender,
+} as const;
 
 /**
  * 管理端用户管理:列表/详情/建号/改档(含角色整体替换)/删除。
@@ -25,9 +35,11 @@ export class AdminService {
   constructor(private readonly usersRepo: UsersRepository) {}
 
   async list(query: AdminUserListQuery): Promise<AdminUserPage> {
+    const where = applyFilters(query.filters, USER_FILTER_COLUMNS);
     const { rows, total } = await this.usersRepo.listPaginated(
       query.page,
       query.pageSize,
+      where,
     );
     const roleMap = await this.usersRepo.roleKeysOfMany(rows.map((r) => r.id));
     return {

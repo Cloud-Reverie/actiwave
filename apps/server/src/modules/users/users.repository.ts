@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { roles, userRoles, users, type NewUserRow, type UserRow } from "@qianmu/db";
 
@@ -113,18 +113,21 @@ export class UsersRepository {
     });
   }
 
-  /** 分页列表(createdAt 降序)+ 用户总数 */
+  /** 分页列表(createdAt 降序)+ 用户总数;where 由调用方组装(如过滤模板) */
   async listPaginated(
     page: number,
     pageSize: number,
+    where?: SQL | undefined,
   ): Promise<{ rows: UserRow[]; total: number }> {
     const [countRow] = await db
       .select({ count: sql<number>`count(*)`.mapWith(Number) })
-      .from(users);
+      .from(users)
+      .where(where);
     const total = countRow?.count ?? 0;
     const rows = await db
       .select()
       .from(users)
+      .where(where)
       .orderBy(desc(users.createdAt), asc(users.username))
       .limit(pageSize)
       .offset((page - 1) * pageSize);
