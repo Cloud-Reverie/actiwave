@@ -9,3 +9,5 @@ export const GENDER_VALUES = [
   "undisclosed",
 ] as const;
 export const USER_STATUS_VALUES = ["active", "banned"] as const;
+/** 角色 key 与 roles 表 seed 值一致(server 的角色→权限映射在 common/rbac) */
+export const ROLE_VALUES = ["user", "creator", "admin"] as const;

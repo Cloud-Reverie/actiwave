@@ -1,7 +1,11 @@
 import {
+  AdminUserPageSchema,
   apiPaths,
   AuthResultSchema,
   PublicUserSchema,
+  type AdminCreateUserInput,
+  type AdminUpdateUserInput,
+  type AdminUserPage,
   type AuthResult,
   type LoginInput,
   type PublicUser,
@@ -123,4 +127,23 @@ export const api = {
     request("POST", apiPaths.becomeCreator).then((d) => PublicUserSchema.parse(d)),
   updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
     request("PATCH", apiPaths.me, patch),
+
+  // ---------- 管理端(admin:user:manage) ----------
+  adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
+    request(
+      "GET",
+      `${apiPaths.adminUsers}?page=${query.page}&pageSize=${query.pageSize}`,
+    ).then((d) => AdminUserPageSchema.parse(d)),
+  adminUser: (id: string): Promise<PublicUser> =>
+    request("GET", apiPaths.adminUser(id)).then((d) => PublicUserSchema.parse(d)),
+  adminCreateUser: (input: AdminCreateUserInput): Promise<PublicUser> =>
+    request("POST", apiPaths.adminUsers, input).then((d) =>
+      PublicUserSchema.parse(d),
+    ),
+  adminUpdateUser: (id: string, patch: AdminUpdateUserInput): Promise<PublicUser> =>
+    request("PATCH", apiPaths.adminUser(id), patch).then((d) =>
+      PublicUserSchema.parse(d),
+    ),
+  adminDeleteUser: (id: string): Promise<void> =>
+    request("DELETE", apiPaths.adminUser(id)).then(() => undefined),
 };

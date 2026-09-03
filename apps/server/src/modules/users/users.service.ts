@@ -29,14 +29,6 @@ export function toPublicUser(user: UserRow, roleKeys: string[]): PublicUser {
   };
 }
 
-export interface CreateUserInput {
-  username: string;
-  password: string;
-  nickname: string;
-  avatarUrl: string | null;
-  gender: UserRow["gender"];
-}
-
 @Injectable()
 export class UsersService {
   constructor(private readonly repo: UsersRepository) {}

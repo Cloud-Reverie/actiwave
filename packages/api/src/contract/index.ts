@@ -1,24 +1,27 @@
 import { createSelectSchema } from "drizzle-zod";
 import type { InferSelectModel } from "drizzle-orm";
-import { GENDER_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
+import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
 import { z } from "zod";
 
 /**
  * API 契约层:前后端共享的唯一事实源。
  * server 用她校验请求,前端用她推导类型、校验表单与响应。
  * 依赖全部 Node 安全(zod / drizzle-zod / @qianmu/db,无 react)——
- * 默认导出可被 server 生产镜像直接 require(坑 8),浏览器内容只在 client/react 子路径。
+ * 默认导出可被 server 生产镜像直接 require(pitfalls.md P-06),浏览器内容只在 client/react 子路径。
  */
 
 // ---------- 枚举与基础 ----------
 
 // 值元组源头在 @qianmu/db(表定义同源);此处转发,前端统一只认 @qianmu/api
-export { GENDER_VALUES, USER_STATUS_VALUES };
+export { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES };
 export const GenderSchema = z.enum(GENDER_VALUES);
 export type Gender = z.infer<typeof GenderSchema>;
 
 export const UserStatusSchema = z.enum(USER_STATUS_VALUES);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+export const RoleKeySchema = z.enum(ROLE_VALUES);
+export type RoleKey = z.infer<typeof RoleKeySchema>;
 
 /** 用户名:2-32 位,字母/数字/下划线/中文 */
 export const UsernameSchema = z
@@ -104,6 +107,54 @@ export const UpdateMeSchema = z
   });
 export type UpdateMeInput = z.infer<typeof UpdateMeSchema>;
 
+// ---------- 管理端(admin:user:manage) ----------
+
+/** POST /admin/users:管理员建号,密码必填,roles 缺省 ["user"] */
+export const AdminCreateUserSchema = z.object({
+  username: UsernameSchema,
+  password: z.string().min(8, "密码至少 8 位").max(128),
+  nickname: optionalText(32),
+  avatarUrl: z.url().nullable().optional(),
+  gender: GenderSchema.optional(),
+  status: UserStatusSchema.optional(),
+  roles: z.array(RoleKeySchema).optional(),
+});
+export type AdminCreateUserInput = z.infer<typeof AdminCreateUserSchema>;
+
+/**
+ * PATCH /admin/users/:id:资料 + 状态 + 角色整体替换;
+ * password 提供则重置(留空不发该字段)。至少提供一个字段。
+ */
+export const AdminUpdateUserSchema = z
+  .object({
+    nickname: optionalText(32),
+    avatarUrl: z.url().nullable().optional(),
+    gender: GenderSchema.optional(),
+    status: UserStatusSchema.optional(),
+    roles: z.array(RoleKeySchema).optional(),
+    password: z.string().min(8, "密码至少 8 位").max(128).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: "至少提供一个要更新的字段",
+  });
+export type AdminUpdateUserInput = z.infer<typeof AdminUpdateUserSchema>;
+
+/** GET /admin/users 分页参数(query 里是字符串,服务端 coerce) */
+export const AdminUserListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(10),
+});
+export type AdminUserListQuery = z.infer<typeof AdminUserListQuerySchema>;
+
+/** GET /admin/users 响应 */
+export const AdminUserPageSchema = z.object({
+  items: z.array(PublicUserSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1),
+});
+export type AdminUserPage = z.infer<typeof AdminUserPageSchema>;
+
 // ---------- 路径 ----------
 
 export const API_PREFIX = "/api";
@@ -113,4 +164,6 @@ export const apiPaths = {
   login: `${API_PREFIX}/auth/login`,
   me: `${API_PREFIX}/users/me`,
   becomeCreator: `${API_PREFIX}/users/me/become-creator`,
+  adminUsers: `${API_PREFIX}/admin/users`,
+  adminUser: (id: string) => `${API_PREFIX}/admin/users/${id}`,
 } as const;

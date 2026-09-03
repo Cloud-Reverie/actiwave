@@ -5,12 +5,16 @@ import {
 } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
+  AdminCreateUserInput,
+  AdminUpdateUserInput,
   LoginInput,
   RegisterInput,
   UpdateMeInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
+/** 管理端用户域公共前缀:失效它即同时刷新列表与详情 */
+export const adminUsersQueryRoot = ["admin", "users"] as const;
 
 /** 当前登录用户;enabled 由应用按"是否有 token"控制,避免登出态 401 */
 export function useMe(enabled = true) {
@@ -55,5 +59,52 @@ export function useUpdateMe() {
   return useMutation({
     mutationFn: (patch: UpdateMeInput) => api.updateMe(patch),
     onSuccess: (user) => qc.setQueryData(meQueryKey, user),
+  });
+}
+
+// ---------- 管理端(admin:user:manage) ----------
+
+export function useAdminUsers(page: number, pageSize = 10) {
+  return useQuery({
+    queryKey: [...adminUsersQueryRoot, { page, pageSize }],
+    queryFn: () => api.adminUsers({ page, pageSize }),
+  });
+}
+
+export function useAdminUser(id: string) {
+  return useQuery({
+    queryKey: [...adminUsersQueryRoot, id],
+    queryFn: () => api.adminUser(id),
+    enabled: id.length > 0,
+  });
+}
+
+function useInvalidateAdminUsers() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: adminUsersQueryRoot });
+}
+
+export function useAdminCreateUser() {
+  const invalidate = useInvalidateAdminUsers();
+  return useMutation({
+    mutationFn: (input: AdminCreateUserInput) => api.adminCreateUser(input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAdminUpdateUser() {
+  const invalidate = useInvalidateAdminUsers();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: AdminUpdateUserInput }) =>
+      api.adminUpdateUser(id, patch),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAdminDeleteUser() {
+  const invalidate = useInvalidateAdminUsers();
+  return useMutation({
+    mutationFn: (id: string) => api.adminDeleteUser(id),
+    onSuccess: invalidate,
   });
 }

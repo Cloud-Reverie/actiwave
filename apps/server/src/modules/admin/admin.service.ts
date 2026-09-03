@@ -1,0 +1,97 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { hash } from "@node-rs/argon2";
+import type {
+  AdminCreateUserInput,
+  AdminUpdateUserInput,
+  AdminUserListQuery,
+  AdminUserPage,
+  PublicUser,
+} from "@qianmu/api";
+import { ROLE_KEYS } from "../../common/rbac/permissions";
+import { UsersRepository } from "../users/users.repository";
+import { toPublicUser } from "../users/users.service";
+
+/**
+ * 管理端用户管理:列表/详情/建号/改档(含角色整体替换)/删除。
+ * 权限入口在 controller(@RequirePermissions admin:user:manage)。
+ */
+@Injectable()
+export class AdminService {
+  constructor(private readonly usersRepo: UsersRepository) {}
+
+  async list(query: AdminUserListQuery): Promise<AdminUserPage> {
+    const { rows, total } = await this.usersRepo.listPaginated(
+      query.page,
+      query.pageSize,
+    );
+    const roleMap = await this.usersRepo.roleKeysOfMany(rows.map((r) => r.id));
+    return {
+      items: rows.map((row) => toPublicUser(row, roleMap.get(row.id) ?? [])),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  async get(id: string): Promise<PublicUser> {
+    const user = await this.usersRepo.findById(id);
+    if (!user) throw new NotFoundException("用户不存在");
+    return toPublicUser(user, await this.usersRepo.roleKeysOf(user.id));
+  }
+
+  async create(input: AdminCreateUserInput): Promise<PublicUser> {
+    if (await this.usersRepo.findByUsername(input.username)) {
+      throw new ConflictException("用户名已被占用");
+    }
+    const { user, roleKeys } = await this.usersRepo.createWithRoles(
+      {
+        username: input.username,
+        passwordHash: await hash(input.password),
+        nickname: input.nickname ?? input.username,
+        avatarUrl: input.avatarUrl ?? null,
+        gender: input.gender,
+        status: input.status,
+      },
+      input.roles ?? [ROLE_KEYS.User],
+    );
+    return toPublicUser(user, roleKeys);
+  }
+
+  async update(id: string, patch: AdminUpdateUserInput): Promise<PublicUser> {
+    const existing = await this.usersRepo.findById(id);
+    if (!existing) throw new NotFoundException("用户不存在");
+
+    const fields: Parameters<UsersRepository["adminUpdate"]>[1] = {};
+    if (patch.nickname !== undefined) fields.nickname = patch.nickname;
+    if (patch.avatarUrl !== undefined) fields.avatarUrl = patch.avatarUrl;
+    if (patch.gender !== undefined) fields.gender = patch.gender;
+    if (patch.status !== undefined) fields.status = patch.status;
+    if (patch.password !== undefined) {
+      fields.passwordHash = await hash(patch.password);
+    }
+    const user =
+      Object.keys(fields).length > 0
+        ? await this.usersRepo.adminUpdate(id, fields)
+        : existing;
+    // 角色是整体替换语义(以提交内容为准),与资料补丁分开处理
+    const roleKeys =
+      patch.roles !== undefined
+        ? await this.usersRepo.setRoles(id, patch.roles)
+        : await this.usersRepo.roleKeysOf(id);
+    return toPublicUser(user!, roleKeys);
+  }
+
+  async remove(id: string, currentUserId: string): Promise<void> {
+    if (id === currentUserId) {
+      throw new BadRequestException("不能删除当前登录的账号");
+    }
+    if (!(await this.usersRepo.deleteById(id))) {
+      throw new NotFoundException("用户不存在");
+    }
+  }
+}
