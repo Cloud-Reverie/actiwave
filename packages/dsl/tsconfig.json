@@ -1,0 +1,4 @@
+{
+  "extends": "@qianmu/tsconfig/base.json",
+  "include": ["src/**/*.ts", "tsup.config.ts"]
+}
