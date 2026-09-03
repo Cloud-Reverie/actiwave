@@ -1,11 +1,14 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "./modules/auth/auth.module";
 import { HealthModule } from "./modules/health/health.module";
+import { UsersModule } from "./modules/users/users.module";
 
 /**
  * 模块化单体:模块边界 = 未来拆服务的接缝。
  * 规划模块:auth / users / projects / assets / generation / publishing / play / admin。
+ * 认证与授权为全局 Guard,在 AuthModule 中注册。
  */
 @Module({
-  imports: [HealthModule],
+  imports: [HealthModule, UsersModule, AuthModule],
 })
 export class AppModule {}

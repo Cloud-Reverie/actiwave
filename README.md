@@ -24,12 +24,23 @@ tools/            # 脚手架与迁移脚本
 ```bash
 corepack enable          # 一次性,启用 pnpm
 pnpm install
+docker compose up -d     # Postgres 17(:5432,qianmu/qianmu/qianmu);需先启动 Docker Desktop
+pnpm --filter @qianmu/server db:migrate   # 应用数据库迁移
+pnpm --filter @qianmu/server db:seed      # 角色 user/admin + 本地管理员 admin/admin12345
 pnpm build               # 构建全部(turbo 编排,包按依赖序)
-pnpm test                # vitest
+pnpm test                # vitest(server 的 e2e 需 Postgres 在跑)
 pnpm dev                 # 并行起 server/studio/web
 ```
 
 单独运行:`pnpm --filter @qianmu/server dev` 等。
+
+### server 常用命令
+
+- `pnpm --filter @qianmu/server dev` — tsc watch + node watch(注意:不能用 tsx,见下)
+- `pnpm --filter @qianmu/server db:generate` / `db:migrate` / `db:push` / `db:studio` — Drizzle 迁移工作流,迁移文件在 `apps/server/drizzle/`
+- 测试连独立的 `qianmu_test` 库,每次自动重建,不碰开发库
+
+> 坑:NestJS 构造注入依赖 `design:paramtypes` 元数据,tsx(及裸 vitest/esbuild)不发 → dev 用 tsc watch,vitest 配 unplugin-swc;DI 注入的类必须值导入,不能 `import type`。详见 `../memory/environment.md`。
 
 ## 设计文档
 
@@ -41,4 +52,5 @@ pnpm dev                 # 并行起 server/studio/web
 
 ## 当前状态
 
-M0 进行中:骨架已立,DSL schema v0 与运行时核心待实现。
+- 已落地:monorepo 骨架;Postgres(Docker Compose)+ Drizzle 迁移;auth/users 模块(用户名密码注册登录、JWT、RBAC 基座,zod DTO,31 个测试)
+- 待做:M0 核心(DSL schema v0 + runtime-core + 样例剧本可玩);双令牌 refresh、管理员接口、改密码(后置)

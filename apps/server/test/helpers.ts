@@ -1,0 +1,20 @@
+import postgres from "postgres";
+
+/** 每个测试文件开始前清空用户数据(级联 user_roles);角色保留 */
+export async function truncateUsers(): Promise<void> {
+  const client = postgres(
+    process.env.DATABASE_URL ??
+      "postgres://qianmu:qianmu@localhost:5432/qianmu_test",
+    { max: 1 },
+  );
+  await client`TRUNCATE TABLE users CASCADE`;
+  await client.end();
+}
+
+let counter = 0;
+
+/** 唯一用户名,避免测试间冲突 */
+export function uniqueUsername(prefix = "tester"): string {
+  counter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${counter}`;
+}
