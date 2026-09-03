@@ -78,7 +78,9 @@ describe("api client", () => {
       ],
     });
 
-    const err = await api.register({ username: "x", password: "1" }).catch((e) => e);
+    const err = await api
+      .register({ username: "x", password: "1", nickname: undefined })
+      .catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(400);
     expect((err as ApiError).issues).toEqual([

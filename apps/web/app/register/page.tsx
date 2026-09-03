@@ -7,6 +7,7 @@ import {
   RegisterSchema,
   useRegister,
   type Gender,
+  type RegisterFormValues,
   type RegisterInput,
 } from "@qianmu/api";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default function RegisterPage() {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<RegisterInput>({
+  } = useForm<RegisterFormValues, unknown, RegisterInput>({
     resolver: zodResolver(RegisterSchema),
     defaultValues: { gender: "undisclosed" },
   });

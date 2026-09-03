@@ -55,23 +55,27 @@ export type AuthResult = z.infer<typeof AuthResultSchema>;
 // ---------- 请求 DTO ----------
 
 /**
- * 可选非空文本:表单未填时给的是空串而非 undefined,统一归一为 undefined
- * (否则 z.string().min(1).optional() 会对空串报错)。
+ * 可选非空文本:表单未填时给的是空串而非 undefined,统一归一为 undefined。
+ * 用 transform 而非 preprocess,保证输入/输出类型一致(react-hook-form 泛型友好)。
  */
-const optionalText = (max: number, label: string) =>
-  z.preprocess(
-    (v) => (v === "" ? undefined : v),
-    z.string().trim().min(1, `${label}至少 1 个字符`).max(max).optional(),
-  );
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `最多 ${max} 个字符`)
+    .optional()
+    .transform((v) => (v === "" ? undefined : v));
 
 export const RegisterSchema = z.object({
   username: UsernameSchema,
   password: z.string().min(8, "密码至少 8 位").max(128),
-  nickname: optionalText(32, "昵称"),
+  nickname: optionalText(32),
   avatarUrl: z.url().nullable().optional(),
   gender: GenderSchema.optional(),
 });
 export type RegisterInput = z.infer<typeof RegisterSchema>;
+/** 表单侧字段类型(schema 含 transform 时输入≠输出,react-hook-form 用输入型) */
+export type RegisterFormValues = z.input<typeof RegisterSchema>;
 
 /** 登录只做非空校验,避免泄漏"该用户名存在与否" */
 export const LoginSchema = z.object({
@@ -83,7 +87,7 @@ export type LoginInput = z.infer<typeof LoginSchema>;
 /** PATCH /users/me 请求体:至少提供其中一个字段 */
 export const UpdateMeSchema = z
   .object({
-    nickname: optionalText(32, "昵称"),
+    nickname: optionalText(32),
     avatarUrl: z.url().nullable().optional(),
     gender: GenderSchema.optional(),
   })
