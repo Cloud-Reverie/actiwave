@@ -1,0 +1,122 @@
+import {
+  apiPaths,
+  AuthResultSchema,
+  type AuthResult,
+  type LoginInput,
+  type PublicUser,
+  type RegisterInput,
+  type UpdateMeInput,
+} from "./contract";
+
+// ---------- 错误模型 ----------
+
+export interface ApiIssue {
+  path: string;
+  message: string;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly issues: ApiIssue[];
+
+  constructor(status: number, message: string, issues: ApiIssue[] = []) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.issues = issues;
+  }
+}
+
+// ---------- 配置 ----------
+
+export interface ApiClientConfig {
+  /** "" = 同源(dev 走 vite 代理,生产走 nginx,都是同源 /api) */
+  baseUrl?: string;
+  getToken?: () => string | null;
+  /** 任意请求收到 401 时回调(应用负责清 token 并跳登录) */
+  onUnauthorized?: () => void;
+}
+
+const defaults: ApiClientConfig = { baseUrl: "" };
+let config: ApiClientConfig = defaults;
+
+export function configureApi(cfg: ApiClientConfig): void {
+  config = { ...config, ...cfg };
+}
+
+export function getApiConfig(): Readonly<ApiClientConfig> {
+  return config;
+}
+
+// ---------- 请求 ----------
+
+interface ErrorBody {
+  message?: unknown;
+  issues?: Array<{ path?: unknown; message?: unknown }>;
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const token = config.getToken?.();
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(config.baseUrl + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
+  }
+
+  if (res.status === 401) config.onUnauthorized?.();
+
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // 非 JSON 响应体,保持 null
+    }
+  }
+
+  if (!res.ok) {
+    const obj = (data ?? {}) as ErrorBody;
+    const message =
+      typeof obj.message === "string"
+        ? obj.message
+        : Array.isArray(obj.message)
+          ? obj.message.join("; ")
+          : `请求失败(${res.status})`;
+    const issues: ApiIssue[] = Array.isArray(obj.issues)
+      ? obj.issues.map((i) => ({
+          path: String(i?.path ?? ""),
+          message: String(i?.message ?? ""),
+        }))
+      : [];
+    throw new ApiError(res.status, message, issues);
+  }
+  return data as T;
+}
+
+// ---------- 端点(响应经契约 schema 运行时校验) ----------
+
+export const api = {
+  register: (input: RegisterInput): Promise<AuthResult> =>
+    request("POST", apiPaths.register, input).then((d) =>
+      AuthResultSchema.parse(d),
+    ),
+  login: (input: LoginInput): Promise<AuthResult> =>
+    request("POST", apiPaths.login, input).then((d) => AuthResultSchema.parse(d)),
+  me: (): Promise<PublicUser> => request("GET", apiPaths.me),
+  updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
+    request("PATCH", apiPaths.me, patch),
+};

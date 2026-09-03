@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Patch } from "@nestjs/common";
+import { UpdateMeSchema, type UpdateMeInput } from "@qianmu/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { UpdateMeSchema, type UpdateMeInput } from "./dto/update-me.dto";
 import { UsersService, type PublicUser } from "./users.service";
 
 @Controller("users")

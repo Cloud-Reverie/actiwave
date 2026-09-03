@@ -1,4 +1,5 @@
 import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
+import type { Gender, UserStatus } from "@qianmu/api";
 
 /** 已认证用户(JwtAuthGuard 注入到 request.user) */
 export interface AuthUser {
@@ -6,8 +7,8 @@ export interface AuthUser {
   username: string;
   nickname: string;
   avatarUrl: string | null;
-  gender: "male" | "female" | "other" | "undisclosed";
-  status: "active" | "banned";
+  gender: Gender;
+  status: UserStatus;
   /** 角色键列表,如 ["user"] / ["user","admin"] */
   roles: string[];
 }

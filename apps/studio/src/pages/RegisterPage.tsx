@@ -1,0 +1,96 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  ApiError,
+  GENDER_VALUES,
+  RegisterSchema,
+  useRegister,
+  type Gender,
+  type RegisterInput,
+} from "@qianmu/api";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { Link, useNavigate } from "react-router-dom";
+import { tokenStore } from "../lib/token";
+
+const GENDER_LABELS: Record<Gender, string> = {
+  male: "男",
+  female: "女",
+  other: "其他",
+  undisclosed: "不透露",
+};
+
+export function RegisterPage() {
+  const navigate = useNavigate();
+  const registerMutation = useRegister();
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<RegisterInput>({
+    resolver: zodResolver(RegisterSchema),
+    defaultValues: { gender: "undisclosed" },
+  });
+
+  const onSubmit = handleSubmit(async (values) => {
+    setFormError(null);
+    try {
+      const result = await registerMutation.mutateAsync(values);
+      tokenStore.set(result.accessToken);
+      navigate("/", { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.issues.length > 0) {
+        setFormError(err.issues.map((i) => i.message).join("; "));
+        return;
+      }
+      setFormError(err instanceof ApiError ? err.message : "注册失败,请稍后重试");
+    }
+  });
+
+  return (
+    <main className="auth-page">
+      <div className="auth-card">
+        <h1>注册千幕</h1>
+        <form onSubmit={onSubmit} noValidate>
+          <label>
+            用户名
+            <input {...register("username")} autoComplete="username" autoFocus />
+          </label>
+          {errors.username && <p className="field-error">{errors.username.message}</p>}
+
+          <label>
+            密码(至少 8 位)
+            <input type="password" {...register("password")} autoComplete="new-password" />
+          </label>
+          {errors.password && <p className="field-error">{errors.password.message}</p>}
+
+          <label>
+            昵称(可选,默认同用户名)
+            <input {...register("nickname")} />
+          </label>
+          {errors.nickname && <p className="field-error">{errors.nickname.message}</p>}
+
+          <label>
+            性别
+            <select {...register("gender")}>
+              {GENDER_VALUES.map((g) => (
+                <option key={g} value={g}>
+                  {GENDER_LABELS[g]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {formError && <p className="form-error">{formError}</p>}
+
+          <button type="submit" disabled={registerMutation.isPending}>
+            {registerMutation.isPending ? "注册中…" : "注册"}
+          </button>
+        </form>
+        <p className="hint">
+          已有账号?<Link to="/login">登录</Link>
+        </p>
+      </div>
+    </main>
+  );
+}

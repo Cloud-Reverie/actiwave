@@ -1,8 +1,8 @@
 import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { UsersService, type PublicUser } from "../users/users.service";
-import type { LoginInput } from "./dto/login.dto";
-import type { RegisterInput } from "./dto/register.dto";
+import type { LoginInput, PublicUser, RegisterInput } from "@qianmu/api";
+// DI 注入:必须值导入(import type 会使构造参数元数据退化为 Function,见 memory 坑 6)
+import { UsersService } from "../users/users.service";
 
 export interface AuthResult {
   user: PublicUser;

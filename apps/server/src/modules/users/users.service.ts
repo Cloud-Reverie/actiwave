@@ -1,19 +1,19 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
+import type { Gender, PublicUser, UpdateMeInput } from "@qianmu/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import type { UserRow } from "../../infra/db/schema";
 import { UsersRepository } from "./users.repository";
-import type { UpdateMeInput } from "./dto/update-me.dto";
 
-/** 对外暴露的用户视图(永不含 passwordHash) */
-export interface PublicUser {
-  id: string;
+/** 对外暴露的用户视图 = @qianmu/api 契约定义 */
+export type { PublicUser };
+
+export interface CreateUserInput {
   username: string;
+  password: string;
   nickname: string;
   avatarUrl: string | null;
-  gender: UserRow["gender"];
-  status: UserRow["status"];
-  roles: string[];
+  gender: Gender;
 }
 
 export function toPublicUser(user: UserRow, roleKeys: string[]): PublicUser {

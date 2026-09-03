@@ -9,11 +9,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@hookform/resolvers": "^5.0.0",
+    "@qianmu/api": "workspace:*",
     "@qianmu/dsl": "workspace:*",
     "@qianmu/runtime-react": "workspace:*",
     "@qianmu/ui": "workspace:*",
+    "@tanstack/react-query": "^5.62.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.54.0",
+    "react-router-dom": "^7.1.0"
   },
   "devDependencies": {
     "@qianmu/tsconfig": "workspace:*",

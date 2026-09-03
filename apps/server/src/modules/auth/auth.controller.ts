@@ -1,9 +1,13 @@
 import { Body, Controller, HttpCode, Post } from "@nestjs/common";
+import {
+  LoginSchema,
+  RegisterSchema,
+  type LoginInput,
+  type RegisterInput,
+} from "@qianmu/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { AuthService, type AuthResult } from "./auth.service";
-import { LoginSchema, type LoginInput } from "./dto/login.dto";
-import { RegisterSchema, type RegisterInput } from "./dto/register.dto";
 
 @Public()
 @Controller("auth")

@@ -1,26 +1,25 @@
-import { SCHEMA_VERSION } from "@qianmu/dsl";
-import { Badge } from "@qianmu/ui";
-import { useQianmuRuntime } from "@qianmu/runtime-react";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { useToken } from "./lib/token";
+import { LoginPage } from "./pages/LoginPage";
+import { MePage } from "./pages/MePage";
+import { RegisterPage } from "./pages/RegisterPage";
 
-/**
- * 千幕 Studio 创作端 —— M0 骨架。
- * 规划:分支图画布(@xyflow/react)/ 分镜拍列表 / 设定卡表单 / 生成面板 / 一键试玩。
- */
+function RequireAuth() {
+  const token = useToken();
+  return token ? <Outlet /> : <Navigate to="/login" replace />;
+}
+
 export function App() {
-  const runtime = useQianmuRuntime();
   return (
-    <main style={{ fontFamily: "system-ui", padding: 32, maxWidth: 720 }}>
-      <h1>千幕 Studio</h1>
-      <p>
-        <Badge>M0 骨架</Badge> 互动影游创作平台
-      </p>
-      <ul>
-        <li>DSL schema 版本:v{SCHEMA_VERSION}</li>
-        <li>运行时引擎:{runtime.engineVersion}</li>
-      </ul>
-      <p style={{ color: "#6b7280" }}>
-        编辑器三视图(分支图 / 分镜 / 设定集)将在此落地。
-      </p>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<MePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
