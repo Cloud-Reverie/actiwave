@@ -1,0 +1,160 @@
+import { createSelectSchema } from "drizzle-zod";
+import type { InferSelectModel } from "drizzle-orm";
+import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
+import { z } from "zod";
+import {
+  createFilteredSchema,
+  createListQuerySchema,
+  optionalText,
+  type FieldFilterConfig,
+  type Filtered,
+  type ListFilterCondition,
+  type Paged,
+  type PaginationQuery,
+} from "./common";
+
+/**
+ * 用户域契约:枚举转发、用户视图、认证请求、自助资料、管理端用户管理。
+ */
+
+// ---------- 枚举与基础 ----------
+
+// 值元组源头在 @qianmu/db(表定义同源);此处转发,前端统一只认 @qianmu/api
+export { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES };
+export const GenderSchema = z.enum(GENDER_VALUES);
+export type Gender = z.infer<typeof GenderSchema>;
+
+export const UserStatusSchema = z.enum(USER_STATUS_VALUES);
+export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+export const RoleKeySchema = z.enum(ROLE_VALUES);
+export type RoleKey = z.infer<typeof RoleKeySchema>;
+
+/** 用户名:2-32 位,字母/数字/下划线/中文 */
+export const UsernameSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[A-Za-z0-9_\u4e00-\u9fa5]{2,32}$/,
+    "用户名须为 2-32 位字母、数字、下划线或中文",
+  );
+
+// ---------- 响应模型 ----------
+
+/**
+ * 对外暴露的用户视图:存储行剥掉内部字段,roles 来自 user_roles 关联(service 拼装)。
+ * 运行时 schema 用 drizzle-zod 从表派生(存储改列名/可空性,这里运行/编译期即报错)。
+ * ⚠️ 类型必须走 InferSelectModel + Omit 的「惰性别名」并显式注解 schema:
+ * TS 对「const = 复杂表达式」的声明发射会急切求值 drizzle-zod 的条件类型并劣化成
+ * ZodType<Buffer>(实测,见 pitfalls.md P-11),别名则原样发射、消费方编译期才解析。
+ * 请求 DTO(Register/Login/UpdateMe)不派生:那是接口策略,不是表的镜像。
+ */
+export type PublicUser = Omit<
+  InferSelectModel<typeof users>,
+  "passwordHash" | "email" | "createdAt" | "updatedAt"
+> & { roles: string[] };
+
+export const PublicUserSchema: z.ZodType<PublicUser> = createSelectSchema(users)
+  .omit({
+    passwordHash: true,
+    email: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .extend({ roles: z.array(z.string()) });
+
+export const AuthResultSchema = z.object({
+  user: PublicUserSchema,
+  accessToken: z.string(),
+  tokenType: z.literal("Bearer"),
+});
+export type AuthResult = z.infer<typeof AuthResultSchema>;
+
+// ---------- 请求 DTO ----------
+
+export const RegisterSchema = z.object({
+  username: UsernameSchema,
+  password: z.string().min(8, "密码至少 8 位").max(128),
+  nickname: optionalText(32),
+  avatarUrl: z.url().nullable().optional(),
+  gender: GenderSchema.optional(),
+});
+export type RegisterInput = z.infer<typeof RegisterSchema>;
+/** 表单侧字段类型(schema 含 transform 时输入≠输出,react-hook-form 用输入型) */
+export type RegisterFormValues = z.input<typeof RegisterSchema>;
+
+/** 登录只做非空校验,避免泄漏"该用户名存在与否" */
+export const LoginSchema = z.object({
+  username: z.string().trim().min(1),
+  password: z.string().min(1),
+});
+export type LoginInput = z.infer<typeof LoginSchema>;
+
+/** PATCH /users/me 请求体:至少提供其中一个字段 */
+export const UpdateMeSchema = z
+  .object({
+    nickname: optionalText(32),
+    avatarUrl: z.url().nullable().optional(),
+    gender: GenderSchema.optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: "至少提供一个要更新的字段",
+  });
+export type UpdateMeInput = z.infer<typeof UpdateMeSchema>;
+
+// ---------- 管理端(admin:user:manage) ----------
+
+/** POST /admin/users:管理员建号,密码必填,roles 缺省 ["user"] */
+export const AdminCreateUserSchema = z.object({
+  username: UsernameSchema,
+  password: z.string().min(8, "密码至少 8 位").max(128),
+  nickname: optionalText(32),
+  avatarUrl: z.url().nullable().optional(),
+  gender: GenderSchema.optional(),
+  status: UserStatusSchema.optional(),
+  roles: z.array(RoleKeySchema).optional(),
+});
+export type AdminCreateUserInput = z.infer<typeof AdminCreateUserSchema>;
+
+/**
+ * PATCH /admin/users/:id:资料 + 状态 + 角色整体替换;
+ * password 提供则重置(留空不发该字段)。至少提供一个字段。
+ */
+export const AdminUpdateUserSchema = z
+  .object({
+    nickname: optionalText(32),
+    avatarUrl: z.url().nullable().optional(),
+    gender: GenderSchema.optional(),
+    status: UserStatusSchema.optional(),
+    roles: z.array(RoleKeySchema).optional(),
+    password: z.string().min(8, "密码至少 8 位").max(128).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: "至少提供一个要更新的字段",
+  });
+export type AdminUpdateUserInput = z.infer<typeof AdminUpdateUserSchema>;
+
+/**
+ * GET /admin/users 查询:列表模板实例(分页 + 字段过滤白名单)。
+ * 白名单同时导出为数据(AdminUserFilterable),供 API 文档自动生成字段/操作符说明。
+ * ⚠️ 类型用惰性别名 + 显式注解 schema(P-11,见 PublicUserSchema 处说明)。
+ */
+export const AdminUserFilterable = {
+  username: { ops: ["eq", "like"], value: z.string() },
+  nickname: { ops: ["like"], value: z.string() },
+  status: { ops: ["eq", "ne", "in"], value: UserStatusSchema },
+  gender: { ops: ["eq"], value: GenderSchema },
+} satisfies Record<string, FieldFilterConfig>;
+
+export type AdminUserFilterField = keyof typeof AdminUserFilterable;
+export type AdminUserListQuery = PaginationQuery & {
+  filters?: ListFilterCondition<AdminUserFilterField>[];
+};
+
+export const AdminUserListQuerySchema: z.ZodType<AdminUserListQuery> =
+  createListQuerySchema(AdminUserFilterable);
+
+/** GET /admin/users 响应:Filtered 模板 = 分页信封 + 过滤元数据(可用字段/实际生效) */
+export const AdminUserPageSchema: z.ZodType<Filtered<PublicUser, AdminUserFilterField>> =
+  createFilteredSchema(AdminUserFilterable, PublicUserSchema);
+export type AdminUserPage = Filtered<PublicUser, AdminUserFilterField>;
