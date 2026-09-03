@@ -15,6 +15,7 @@ import { z } from "zod";
  * API 路由注册表:文档的唯一声明处。
  * schema 全部来自 @qianmu/api 契约(单源),这里只描述「路径 × 方法 × 校验」的接线;
  * spec 由 openapi.ts 从本表自动组装,新增接口 = 在契约里加 schema + 在这里加一行。
+ * ⚠️ 漏登记/死条目会被 test/docs.e2e 的路由漂移检查拦下(fastify onRoute 实采比对)。
  */
 export interface ApiRouteDoc {
   method: "GET" | "POST" | "PATCH" | "DELETE";

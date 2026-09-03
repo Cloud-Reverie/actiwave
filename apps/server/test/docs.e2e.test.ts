@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
+import { collectedRoutes } from "./app";
 import { env } from "../src/config";
+import { API_ROUTES } from "../src/docs/api-registry";
 
 let app: NestFastifyApplication;
 
@@ -23,7 +25,6 @@ describe("API 文档(/api/docs,e2e)", () => {
     const spec = res.json();
     expect(spec.openapi).toBe("3.1.0");
 
-    // 注册表里的关键路由都在
     for (const path of [
       "/api/health",
       "/api/auth/register",
@@ -36,16 +37,13 @@ describe("API 文档(/api/docs,e2e)", () => {
       expect(spec.paths[path]).toBeDefined();
     }
 
-    // 管理端:security + 错误响应齐全
     const adminList = spec.paths["/api/admin/users"].get;
     expect(adminList.security).toEqual([{ bearerAuth: [] }]);
     expect(adminList.responses["403"]).toBeDefined();
     expect(adminList.responses["400"]).toBeDefined();
-    // 分页 query 参数由契约 schema 展开
     const queryParams = adminList.parameters.map((p: { name: string }) => p.name);
     expect(queryParams).toEqual(expect.arrayContaining(["page", "pageSize"]));
 
-    // 响应体 schema 来自契约(JSON Schema 形状抽查)
     const registerBody = spec.paths["/api/auth/register"].post.requestBody
       .content["application/json"].schema;
     expect(registerBody.properties.username).toBeDefined();
@@ -58,8 +56,35 @@ describe("API 文档(/api/docs,e2e)", () => {
     expect(res.headers["content-type"]).toContain("text/html");
     expect(res.body).toContain("data-url=\"/api/docs/openapi.json\"");
   });
+});
 
-  it("关闭开关后 → 404(生产默认关闭的行为)", async () => {
+describe("API 文档路由漂移检查(新增接口漏登记 → 红)", () => {
+  it("fastify 实际业务路由与 api-registry 双向一致", () => {
+    // fastify 参数风格 :id → OpenAPI 风格 {id};docs 自身路由豁免
+    const actual = collectedRoutes
+      .map((r) => `${r.method} ${r.url.replace(/:([A-Za-z0-9_]+)/g, "{$1}")}`)
+      .filter((r) => !r.startsWith("GET /api/docs"));
+    const registered = new Set(API_ROUTES.map((r) => `${r.method} ${r.path}`));
+
+    // 正向:每个实际业务路由都已登记(新接口漏登记时此断言红,并列出清单)
+    const unregistered = actual.filter((r) => !registered.has(r));
+    expect(
+      unregistered,
+      `以下路由未登记进 docs/api-registry.ts: ${unregistered.join(", ")}`,
+    ).toEqual([]);
+
+    // 反向:注册表没有死条目(接口下线后应同步移除登记)
+    const actualSet = new Set(actual);
+    const dead = API_ROUTES.map((r) => `${r.method} ${r.path}`).filter(
+      (r) => !actualSet.has(r),
+    );
+    expect(
+      dead,
+      `api-registry.ts 中存在实际不存在的路由: ${dead.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  it("开关关闭后 → 404(生产默认关闭的行为)", async () => {
     const original = env.API_DOCS_ENABLED;
     (env as { API_DOCS_ENABLED: boolean }).API_DOCS_ENABLED = false;
     try {
