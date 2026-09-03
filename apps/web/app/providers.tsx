@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { configureApi } from "@qianmu/api";
+import { configureApi } from "@qianmu/api/client";
 import { useState, type ReactNode } from "react";
 import { tokenStore } from "@/lib/token";
 

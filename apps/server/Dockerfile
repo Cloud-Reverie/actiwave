@@ -22,6 +22,7 @@ COPY packages/ packages/
 COPY apps/server/ apps/server/
 # 构建产物从 build 阶段拿(dockerignore 排除了源 dist)
 COPY --from=build /repo/packages/dsl/dist/ packages/dsl/dist/
+COPY --from=build /repo/packages/api/dist/ packages/api/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
 RUN pnpm install --frozen-lockfile --filter @qianmu/server... --prod

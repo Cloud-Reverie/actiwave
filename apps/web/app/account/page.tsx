@@ -1,13 +1,11 @@
 "use client";
 
 import {
-  ApiError,
   GENDER_VALUES,
-  useBecomeCreator,
-  useMe,
-  useUpdateMe,
   type Gender,
 } from "@qianmu/api";
+import { ApiError } from "@qianmu/api/client";
+import { useBecomeCreator, useMe, useUpdateMe } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";

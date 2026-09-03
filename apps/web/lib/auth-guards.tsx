@@ -1,6 +1,6 @@
 "use client";
 
-import { useMe } from "@qianmu/api";
+import { useMe } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";

@@ -2,14 +2,14 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  ApiError,
   GENDER_VALUES,
   RegisterSchema,
-  useRegister,
   type Gender,
   type RegisterFormValues,
   type RegisterInput,
 } from "@qianmu/api";
+import { ApiError } from "@qianmu/api/client";
+import { useRegister } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";

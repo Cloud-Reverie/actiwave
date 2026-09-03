@@ -1,7 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ApiError, LoginSchema, useLogin, type LoginInput } from "@qianmu/api";
+import {
+  LoginSchema,
+  type LoginInput,
+} from "@qianmu/api";
+import { ApiError } from "@qianmu/api/client";
+import { useLogin } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
