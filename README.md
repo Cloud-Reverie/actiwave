@@ -37,14 +37,15 @@ pnpm dev                 # 并行起 server/studio/web
 ### 本地控制(`scripts/run.sh`)
 
 ```bash
-./scripts/run.sh                              # 默认:location=local env=dev action=restart
-./scripts/run.sh --action=stop                # 停止(按 PID + 端口双保险,防孤儿进程)
-./scripts/run.sh --action=test                # 确保 Postgres 就绪后跑全仓测试
-./scripts/run.sh --location=docker            # 预留:M4 容器化后启用(现在会明确报未支持)
+./scripts/run.sh                                  # 默认:location=local action=restart(开发态,热重载)
+./scripts/run.sh --location=docker                # 本地全容器栈(与生产同镜像 + nginx 入口 localhost:8080)
+./scripts/run.sh --location=docker --action=stop  # 停容器栈(数据卷保留;彻底重置 compose down -v)
+./scripts/run.sh --action=test                    # 确保 Postgres 就绪后跑全仓测试
+./scripts/run.sh --action=deploy                  # 发布到远端生产(转调 scripts/deploy.sh)
 ```
 
-start/restart 自动确保 Docker/Postgres 就绪,服务后台运行,日志在 `tmp/dev.log`。
-目录分工:`scripts/` = 本地运行/编排脚本;`tools/` = 脚手架与数据迁移脚本;`apps/*/scripts/` = 单个应用自己的脚本。
+两种 location 互不占端口,可同时跑;`--action=deploy` 是唯一动远端的动作。
+日志在 `tmp/dev.log`。目录分工:`scripts/` = 运行/编排脚本;`tools/` = 脚手架与数据迁移脚本;`apps/*/scripts/` = 单个应用自己的脚本。
 
 ### Docker(`docker/`)
 

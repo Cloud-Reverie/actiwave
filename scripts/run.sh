@@ -2,19 +2,24 @@
 #
 # 千幕本地控制脚本
 #
-# 用法: ./scripts/run.sh [--location=local|docker] [--env=dev|test|prod] [--action=start|stop|restart|test]
-# 默认: --location=local --env=dev --action=restart
+# 用法: ./scripts/run.sh [--location=local|docker] [--action=start|stop|restart|test|deploy]
+# 默认: --location=local --action=restart
 #
-# 语义:
-#   start    确保 Docker/Postgres 就绪 → 后台启动 pnpm dev(server:3001 studio:5173 web:3002)
-#   stop     杀掉记录的进程,并按端口兜底清理(防孤儿进程)
+# location:
+#   local   应用本机跑(开发态,热重载);基础设施用 docker(开发库 :5432)
+#   docker  本地全容器栈(与生产同镜像 + nginx 入口):http://localhost:8080
+#           用于发布前在本地验证生产形态;与 local 栈互不占端口,可并行
+#
+# action:
+#   start    启动(已在运行则拒绝)
+#   stop     停止(local:杀 PID+端口兜底;docker:compose down,数据卷保留)
 #   restart  stop + start
-#   test     确保 Postgres 就绪 → 跑全仓测试(e2e 自动用独立 qianmu_test 库)
+#   test     跑全仓测试(仅 local;e2e 自动用独立 qianmu_test 开发库)
+#   deploy   发布到远端生产(转调 scripts/deploy.sh,见其头部说明)
 #
 set -euo pipefail
 
 LOCATION="local"
-ENV_NAME="dev"
 ACTION="restart"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,9 +27,10 @@ LOG_DIR="$ROOT/tmp"
 DEV_LOG="$LOG_DIR/dev.log"
 PID_FILE="$LOG_DIR/dev.pids"
 APP_PORTS=(3001 5173 3002)
+LOCAL_COMPOSE="docker/docker-compose.local.yml"
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR>=3 { if ($0 ~ /^#/) { sub(/^# ?/, ""); print } else exit }' "$0"
   exit 1
 }
 
@@ -32,7 +38,6 @@ usage() {
 for arg in "$@"; do
   case "$arg" in
     --location=*) LOCATION="${arg#*=}" ;;
-    --env=*)      ENV_NAME="${arg#*=}" ;;
     --action=*)   ACTION="${arg#*=}" ;;
     -h|--help)    usage ;;
     *)            echo "未知参数: $arg"; usage ;;
@@ -40,20 +45,14 @@ for arg in "$@"; do
 done
 
 [[ "$LOCATION" == "local" || "$LOCATION" == "docker" ]] || { echo "✗ location 只能是 local|docker"; exit 1; }
-[[ "$ENV_NAME" == "dev" || "$ENV_NAME" == "test" || "$ENV_NAME" == "prod" ]] || { echo "✗ env 只能是 dev|test|prod"; exit 1; }
-[[ "$ACTION" == "start" || "$ACTION" == "stop" || "$ACTION" == "restart" || "$ACTION" == "test" ]] || { echo "✗ action 只能是 start|stop|restart|test"; exit 1; }
-
-# ---------- 支持矩阵(空壳参数诚实报错,不假装) ----------
-if [[ "$LOCATION" == "docker" ]]; then
-  echo "✗ location=docker 尚未支持:应用还没有 Dockerfile(按计划 M4 前后容器化,开发态应用本机跑)"
+[[ "$ACTION" == "start" || "$ACTION" == "stop" || "$ACTION" == "restart" || "$ACTION" == "test" || "$ACTION" == "deploy" ]] || { echo "✗ action 只能是 start|stop|restart|test|deploy"; exit 1; }
+if [[ "$ACTION" == "test" && "$LOCATION" == "docker" ]]; then
+  echo "✗ test 仅支持 --location=local(e2e 连的是开发库 qianmu_test,与 docker 栈无关)"
   exit 1
 fi
-if [[ "$ENV_NAME" == "prod" ]]; then
-  echo "✗ env=prod 尚未支持:生产环境与部署配置还不存在"
-  exit 1
-fi
-if [[ "$ENV_NAME" == "test" && "$ACTION" != "test" ]]; then
-  echo "✗ env=test 仅对 --action=test 有意义(测试自动连 qianmu_test 库)"
+# deploy 与 location 无关(目标是远端服务器),为避免歧义只接受 local
+if [[ "$ACTION" == "deploy" && "$LOCATION" == "docker" ]]; then
+  echo "✗ deploy 是远端发布,与本地 docker 栈无关;请用 ./scripts/run.sh --action=deploy"
   exit 1
 fi
 
@@ -75,12 +74,30 @@ ensure_docker() {
 
 ensure_db() {
   ensure_docker
-  echo "… 启动 Postgres"
+  echo "… 启动 Postgres(开发库)"
   pnpm db:up >/dev/null 2>&1
 }
 
-# ---------- 动作 ----------
-do_stop() {
+# 轮询某个 URL 直到 2xx/3xx;用 localhost 而非 127.0.0.1 —— vite 6 只绑 IPv6 的 ::1
+wait_http() {
+  local url="$1" label="$2"
+  for _ in $(seq 1 60); do
+    if curl -sf -o /dev/null "$url"; then
+      echo "  ✓ $label 就绪"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "  ✗ $label 60s 未就绪"
+  return 1
+}
+
+# ---------- local:应用本机跑 ----------
+is_running_local() {
+  curl -sf -o /dev/null http://localhost:3001/api/health
+}
+
+do_stop_local() {
   local killed=()
   if [[ -f "$PID_FILE" ]]; then
     for pid in $(cat "$PID_FILE"); do
@@ -107,55 +124,83 @@ do_stop() {
   fi
 }
 
-is_running() {
-  curl -sf -o /dev/null http://localhost:3001/api/health
-}
-
-# 轮询某个 URL 直到 2xx/3xx;用 localhost 而非 127.0.0.1 —— vite 6 只绑 IPv6 的 ::1
-wait_http() {
-  local url="$1" label="$2"
-  for _ in $(seq 1 60); do
-    if curl -sf -o /dev/null "$url"; then
-      echo "  ✓ $label 就绪"
-      return 0
-    fi
-    sleep 1
-  done
-  echo "  ✗ $label 60s 未就绪,最近日志:"
-  tail -15 "$DEV_LOG" | sed 's/^/    /'
-  return 1
-}
-
-do_start() {
-  if is_running; then
+do_start_local() {
+  if is_running_local; then
     echo "✗ 已有服务在跑(:3001 有响应)。要重启请用 restart,或先 stop"
     exit 1
   fi
   ensure_db
   echo "… 后台启动 pnpm dev(日志: ${DEV_LOG#$ROOT/})"
-  NODE_ENV="$ENV_NAME" nohup pnpm dev >"$DEV_LOG" 2>&1 &
+  nohup pnpm dev >"$DEV_LOG" 2>&1 &
   echo $! > "$PID_FILE"
   local ok=0
   wait_http http://localhost:3001/api/health "server(:3001)" && ok=$((ok+1))
   wait_http http://localhost:5173/      "studio(:5173)" && ok=$((ok+1))
   wait_http http://localhost:3002/      "web(:3002)"    && ok=$((ok+1))
   if (( ok == 3 )); then
-    echo "✓ 全部就绪(env=$ENV_NAME)· 看日志: tail -f ${DEV_LOG#$ROOT/} · 停止: ./scripts/run.sh --action=stop"
+    echo "✓ 全部就绪 · 看日志: tail -f ${DEV_LOG#$ROOT/} · 停止: ./scripts/run.sh --action=stop"
     return 0
   fi
-  do_stop
+  echo "  最近日志:"
+  tail -15 "$DEV_LOG" | sed 's/^/    /'
+  do_stop_local
   exit 1
 }
 
+# ---------- docker:本地全容器栈(与生产同镜像) ----------
+is_running_docker() {
+  curl -sf -o /dev/null http://localhost:8080/api/health
+}
+
+do_stop_docker() {
+  ensure_docker
+  docker compose -f "$LOCAL_COMPOSE" down >/dev/null 2>&1 \
+    && echo "✓ 本地 docker 栈已停止(数据卷保留)" \
+    || echo "– 本来就没在运行"
+}
+
+do_start_docker() {
+  if is_running_docker; then
+    echo "✗ 本地 docker 栈已在跑(:8080 有响应)。要重启请用 restart,或先 stop"
+    exit 1
+  fi
+  ensure_docker
+  echo "… 构建生产镜像(server/web)与 studio 静态(首次较慢)"
+  pnpm --filter @qianmu/studio build >/dev/null
+  docker compose -f "$LOCAL_COMPOSE" build --quiet
+  echo "… 启动容器"
+  docker compose -f "$LOCAL_COMPOSE" up -d >/dev/null
+  echo "… 迁移 + seed(幂等;管理员 admin/admin12345,仅本地栈)"
+  docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/migrate.mjs 2>/dev/null | sed 's/^/    /'
+  docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/seed.mjs 2>/dev/null | sed 's/^/    /'
+  if wait_http http://localhost:8080/api/health "nginx→server→postgres 链路(:8080)"; then
+    echo "✓ 本地 docker 栈就绪:"
+    echo "    web    http://localhost:8080/"
+    echo "    studio http://localhost:8080/studio/"
+    echo "    api    http://localhost:8080/api/health"
+    echo "  停止: ./scripts/run.sh --location=docker --action=stop(数据卷保留,彻底重置加 down -v)"
+    return 0
+  fi
+  echo "  最近的容器日志:"
+  docker compose -f "$LOCAL_COMPOSE" logs --tail 20 server 2>/dev/null | sed 's/^/    /'
+  do_stop_docker
+  exit 1
+}
+
+# ---------- 动作 ----------
 do_test() {
   ensure_db
   echo "… 跑全仓测试"
   pnpm test
 }
 
-case "$ACTION" in
-  start)   do_start ;;
-  stop)    do_stop ;;
-  restart) do_stop; do_start ;;
-  test)    do_test ;;
+case "$LOCATION:$ACTION" in
+  local:start)    do_start_local ;;
+  local:stop)     do_stop_local ;;
+  local:restart)  do_stop_local; do_start_local ;;
+  local:test)     do_test ;;
+  local:deploy)   exec "$ROOT/scripts/deploy.sh" ;;
+  docker:start)   do_start_docker ;;
+  docker:stop)    do_stop_docker ;;
+  docker:restart) do_stop_docker; do_start_docker ;;
 esac
