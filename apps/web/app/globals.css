@@ -227,6 +227,79 @@ body {
   display: block;
 }
 
+/* ---------- 管理端:header + 侧边栏 + 主内容 ---------- */
+
+.admin-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: calc(100vh - 60px); /* header 已占 ~60px */
+}
+
+.admin-sidebar {
+  width: 200px;
+  flex: none;
+  padding: 20px 12px;
+  background: #fff;
+  border-right: 1px solid #e5e7eb;
+}
+
+.admin-menu-title {
+  margin: 0 0 10px;
+  padding: 0 12px;
+  font-size: 12px;
+  color: #9ca3af;
+  letter-spacing: 0.05em;
+}
+
+.admin-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: #4b5563;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+a.admin-menu-item:hover {
+  background: #f3f4f6;
+}
+
+a.admin-menu-item.active {
+  background: #eef2ff;
+  color: #4f46e5;
+  font-weight: 600;
+}
+
+.admin-menu-item.disabled {
+  color: #c7cbd4;
+  cursor: not-allowed;
+}
+
+.admin-menu-item .soon {
+  font-size: 11px;
+  color: #c7cbd4;
+}
+
+.admin-main {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 28px;
+}
+
+.admin-content {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
 /* ---------- 管理端:列表与表单卡片 ---------- */
 
 .admin-bar {

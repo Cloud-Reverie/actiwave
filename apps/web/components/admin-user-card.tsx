@@ -96,7 +96,7 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
     <main className="auth-page">
       <div className="form-card">
         <p className="back-link">
-          <Link href="/admin">← 返回用户列表</Link>
+          <Link href="/admin/users">← 返回用户列表</Link>
         </p>
         <h1>{mode === "create" ? "新建用户" : `编辑:@${user?.username}`}</h1>
         <form onSubmit={submit} noValidate>

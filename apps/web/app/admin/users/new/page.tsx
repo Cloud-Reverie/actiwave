@@ -1,13 +1,8 @@
 "use client";
 
 import { AdminUserCard } from "@/components/admin-user-card";
-import { RequireRole } from "@/lib/auth-guards";
 
-/** 管理端 · 新建用户:与编辑共用 AdminUserCard */
+/** 管理端 · 新建用户:与编辑共用 AdminUserCard(权限由 admin/layout 统一守卫) */
 export default function NewUserPage() {
-  return (
-    <RequireRole role="admin" areaName="平台管理">
-      <AdminUserCard mode="create" />
-    </RequireRole>
-  );
+  return <AdminUserCard mode="create" />;
 }
