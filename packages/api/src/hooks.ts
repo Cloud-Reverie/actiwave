@@ -108,3 +108,31 @@ export function useAdminDeleteUser() {
     onSuccess: invalidate,
   });
 }
+
+// ---------- 管理端角色(admin:role:manage) ----------
+
+export const adminRolesQueryRoot = ["admin", "roles"] as const;
+
+export function useAdminRoles() {
+  return useQuery({
+    queryKey: adminRolesQueryRoot,
+    queryFn: () => api.adminRoles(),
+  });
+}
+
+export function useAdminRole(key: string) {
+  return useQuery({
+    queryKey: [...adminRolesQueryRoot, key],
+    queryFn: () => api.adminRole(key),
+    enabled: key.length > 0,
+  });
+}
+
+export function useAdminUpdateRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, name }: { key: string; name: string }) =>
+      api.adminUpdateRole(key, { name }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}

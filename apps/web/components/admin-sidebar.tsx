@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
  */
 const ITEMS: Array<{ label: string; href?: string; matchPrefix: string; live: boolean }> = [
   { label: "用户管理", href: "/admin/users", matchPrefix: "/admin/users", live: true },
+  { label: "角色管理", href: "/admin/roles", matchPrefix: "/admin/roles", live: true },
   { label: "审核队列", matchPrefix: "/admin/review", live: false },
   { label: "运营工具", matchPrefix: "/admin/ops", live: false },
 ];

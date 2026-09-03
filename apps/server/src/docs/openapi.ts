@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  roleEndpoints,
   serializeFilterable,
   type EndpointDef,
   type FieldFilterConfig,
@@ -22,8 +23,12 @@ const healthEndpoint: EndpointDef = {
   successStatus: 200,
 };
 
-/** 全量端点(健康检查 + 契约域端点);漂移测试与规范组装共用 */
-export const API_ROUTES: EndpointDef[] = [healthEndpoint, ...userEndpoints];
+/** 全量端点(健康检查 + 各契约域端点);漂移测试与规范组装共用 */
+export const API_ROUTES: EndpointDef[] = [
+  healthEndpoint,
+  ...userEndpoints,
+  ...roleEndpoints,
+];
 
 const ErrorModelSchema = z.object({
   message: z.string(),

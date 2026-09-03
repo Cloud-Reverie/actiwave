@@ -94,6 +94,51 @@ export class UsersRepository {
     return row;
   }
 
+  /** 角色列表(含每角色用户数;leftJoin 计数,无用户为 0) */
+  async listRolesWithCounts(): Promise<
+    Array<{ key: string; name: string; userCount: number }>
+  > {
+    return db
+      .select({
+        key: roles.key,
+        name: roles.name,
+        userCount: sql<number>`count(${userRoles.userId})`.mapWith(Number),
+      })
+      .from(roles)
+      .leftJoin(userRoles, eq(userRoles.roleId, roles.id))
+      .groupBy(roles.id, roles.key, roles.name, roles.createdAt)
+      .orderBy(asc(roles.createdAt));
+  }
+
+  async findRoleByKey(key: string): Promise<{ key: string; name: string } | undefined> {
+    const [row] = await db
+      .select({ key: roles.key, name: roles.name })
+      .from(roles)
+      .where(eq(roles.key, key))
+      .limit(1);
+    return row;
+  }
+
+  /** 持有该角色的用户数 */
+  async countUsersOfRole(key: string): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(eq(roles.key, key));
+    return row?.count ?? 0;
+  }
+
+  /** 改角色显示名(key 为代码引用,不可变);返回 undefined 表示角色不存在 */
+  async updateRoleName(key: string, name: string): Promise<{ key: string; name: string } | undefined> {
+    const [row] = await db
+      .update(roles)
+      .set({ name })
+      .where(eq(roles.key, key))
+      .returning({ key: roles.key, name: roles.name });
+    return row;
+  }
+
   /** 整体替换用户的角色集合(事务);角色 key 必须已存在(seed 负责) */
   async setRoles(userId: string, roleKeys: string[]): Promise<string[]> {
     return db.transaction(async (tx) => {

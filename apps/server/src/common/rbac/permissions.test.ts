@@ -27,17 +27,17 @@ describe("RBAC 正交三角色", () => {
     expect(adminOnly.has(PERMISSIONS.ProfileUpdateOwn)).toBe(false);
   });
 
-  it("多角色并存取并集:seed 管理员三角色 = 全部 5 个权限", () => {
+  it("多角色并存取并集:seed 管理员三角色 = 全部权限", () => {
     const perms = permissionsOfRoles([
       ROLE_KEYS.User,
       ROLE_KEYS.Creator,
       ROLE_KEYS.Admin,
     ]);
-    expect(perms.size).toBe(5);
+    expect(perms.size).toBe(Object.keys(PERMISSIONS).length);
   });
 
   it("未知角色被忽略", () => {
     const perms = permissionsOfRoles(["ghost", ROLE_KEYS.Admin]);
-    expect(perms.size).toBe(2);
+    expect(perms.size).toBe(Object.keys(PERMISSIONS).length - 3);
   });
 });

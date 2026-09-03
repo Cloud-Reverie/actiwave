@@ -21,9 +21,9 @@ async function main() {
     await db
       .insert(roles)
       .values(def)
-      .onConflictDoUpdate({ target: roles.key, set: { name: def.name } });
+      .onConflictDoNothing(); // 已存在者保持现名:显示名允许 UI 修改,不回写
   }
-  console.log("[seed] 角色就绪:", ROLE_DEFS.map((r) => r.key).join(", "));
+  console.log("[seed] 角色就绪(已存在者保持现名):", ROLE_DEFS.map((r) => r.key).join(", "));
 
   const username = process.env.SEED_ADMIN_USERNAME ?? "admin";
   const existing = await db

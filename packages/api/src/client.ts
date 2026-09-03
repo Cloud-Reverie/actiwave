@@ -2,6 +2,7 @@ import {
   AdminUserPageSchema,
   AuthResultSchema,
   PublicUserSchema,
+  RoleViewSchema,
   adminUserCreateEndpoint,
   adminUserDeleteEndpoint,
   adminUserGetEndpoint,
@@ -11,6 +12,9 @@ import {
   authRegisterEndpoint,
   becomeCreatorEndpoint,
   meEndpoint,
+  roleGetEndpoint,
+  roleListEndpoint,
+  roleUpdateEndpoint,
   updateMeEndpoint,
   type AdminCreateUserInput,
   type AdminUpdateUserInput,
@@ -19,8 +23,11 @@ import {
   type LoginInput,
   type PublicUser,
   type RegisterInput,
+  type RoleUpdateInput,
+  type RoleView,
   type UpdateMeInput,
 } from "./contract";
+import { z } from "zod";
 
 // ---------- 错误模型 ----------
 
@@ -155,4 +162,18 @@ export const api = {
     ),
   adminDeleteUser: (id: string): Promise<void> =>
     request("DELETE", adminUserDeleteEndpoint.path).then(() => undefined),
+
+  // ---------- 管理端角色(admin:role:manage) ----------
+  adminRoles: (): Promise<RoleView[]> =>
+    request("GET", roleListEndpoint.path).then((d) =>
+      z.array(RoleViewSchema).parse(d),
+    ),
+  adminRole: (key: string): Promise<RoleView> =>
+    request("GET", `/api/admin/roles/${key}`).then((d) =>
+      RoleViewSchema.parse(d),
+    ),
+  adminUpdateRole: (key: string, patch: RoleUpdateInput): Promise<RoleView> =>
+    request("PATCH", `/api/admin/roles/${key}`, patch).then((d) =>
+      RoleViewSchema.parse(d),
+    ),
 };

@@ -13,9 +13,11 @@ import {
   type AdminUserListQuery,
   type AdminUserPage,
   type PublicUser,
+  type RoleUpdateInput,
+  type RoleView,
 } from "@qianmu/api";
 import { users } from "@qianmu/db";
-import { ROLE_KEYS } from "../../common/rbac/permissions";
+import { ROLE_KEYS, ROLE_PERMISSIONS, type RoleKey } from "../../common/rbac/permissions";
 import { applyFilters } from "../../infra/db/filters";
 import { UsersRepository } from "../users/users.repository";
 import { toPublicUser } from "../users/users.service";
@@ -100,6 +102,34 @@ export class AdminService {
         ? await this.usersRepo.setRoles(id, patch.roles)
         : await this.usersRepo.roleKeysOf(id);
     return toPublicUser(user!, roleKeys);
+  }
+
+  // ---------- 角色管理(key/权限为代码事实源,仅显示名可改) ----------
+
+  private toRoleView(row: { key: string; name: string; userCount: number }): RoleView {
+    return {
+      key: row.key as RoleKey,
+      name: row.name,
+      userCount: row.userCount,
+      permissions: [...(ROLE_PERMISSIONS[row.key as RoleKey] ?? [])],
+    };
+  }
+
+  async listRoles(): Promise<RoleView[]> {
+    const rows = await this.usersRepo.listRolesWithCounts();
+    return rows.map((row) => this.toRoleView(row));
+  }
+
+  async getRole(key: RoleKey): Promise<RoleView> {
+    const row = await this.usersRepo.findRoleByKey(key);
+    if (!row) throw new NotFoundException("角色不存在");
+    return this.toRoleView({ ...row, userCount: await this.usersRepo.countUsersOfRole(key) });
+  }
+
+  async updateRoleName(key: RoleKey, input: RoleUpdateInput): Promise<RoleView> {
+    const row = await this.usersRepo.updateRoleName(key, input.name);
+    if (!row) throw new NotFoundException("角色不存在");
+    return this.toRoleView({ ...row, userCount: await this.usersRepo.countUsersOfRole(key) });
   }
 
   async remove(id: string, currentUserId: string): Promise<void> {

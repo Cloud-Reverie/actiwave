@@ -1,0 +1,66 @@
+"use client";
+
+import { useAdminRole, useAdminUpdateRole } from "@qianmu/api/react";
+import { ApiError } from "@qianmu/api/client";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+
+/** 管理端 · 角色改名:key 为代码引用不可改,仅显示名可编辑 */
+export default function EditRolePage() {
+  const params = useParams<{ key: string }>();
+  const key = typeof params?.key === "string" ? params.key : "";
+  const router = useRouter();
+  const { data: role, isLoading, isError } = useAdminRole(key);
+  const updateRole = useAdminUpdateRole();
+  const [name, setName] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!role) return;
+    setFormError(null);
+    try {
+      await updateRole.mutateAsync({ key: role.key, name: name ?? role.name });
+      router.push("/admin/roles");
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "保存失败,请重试");
+    }
+  };
+
+  return (
+    <main className="admin-content">
+      <div className="form-card">
+        <p className="back-link">
+          <Link href="/admin/roles">← 返回角色列表</Link>
+        </p>
+        <h1>角色:{key}</h1>
+        {isLoading && <p className="hint">加载中…</p>}
+        {isError && <p className="form-error">角色不存在或加载失败</p>}
+        {role && (
+          <form onSubmit={submit} noValidate>
+            <label>
+              标识(不可修改)
+              <input value={role.key} disabled />
+            </label>
+            <label>
+              显示名称
+              <input
+                value={name ?? role.name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={32}
+              />
+            </label>
+            <p className="hint">
+              权限点:{role.permissions.length > 0 ? role.permissions.join("、") : "—"}(由系统定义)
+            </p>
+            {formError && <p className="form-error">{formError}</p>}
+            <button type="submit" disabled={updateRole.isPending}>
+              {updateRole.isPending ? "保存中…" : "保存"}
+            </button>
+          </form>
+        )}
+      </div>
+    </main>
+  );
+}

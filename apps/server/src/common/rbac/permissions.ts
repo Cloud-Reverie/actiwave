@@ -9,6 +9,7 @@ export const PERMISSIONS = {
   ProjectCreate: "project:create",
   WorkPublish: "work:publish",
   AdminUserManage: "admin:user:manage",
+  AdminRoleManage: "admin:role:manage",
   AdminReview: "admin:review",
 } as const;
 
@@ -25,7 +26,11 @@ export type RoleKey = (typeof ROLE_KEYS)[keyof typeof ROLE_KEYS];
 export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
   [ROLE_KEYS.User]: [PERMISSIONS.ProfileUpdateOwn],
   [ROLE_KEYS.Creator]: [PERMISSIONS.ProjectCreate, PERMISSIONS.WorkPublish],
-  [ROLE_KEYS.Admin]: [PERMISSIONS.AdminUserManage, PERMISSIONS.AdminReview],
+  [ROLE_KEYS.Admin]: [
+    PERMISSIONS.AdminUserManage,
+    PERMISSIONS.AdminRoleManage,
+    PERMISSIONS.AdminReview,
+  ],
 };
 
 /** 解析一组角色拥有的全部权限(去重) */
