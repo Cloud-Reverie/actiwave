@@ -59,6 +59,30 @@ export class UsersRepository {
     });
   }
 
+  /** 授予角色(幂等);角色 key 必须已存在(seed 负责) */
+  async grantRole(userId: string, roleKey: string): Promise<string[]> {
+    return db.transaction(async (tx) => {
+      const [role] = await tx
+        .select({ id: roles.id })
+        .from(roles)
+        .where(eq(roles.key, roleKey))
+        .limit(1);
+      if (!role) {
+        throw new Error(`角色不存在: ${roleKey}(请先跑 pnpm db:seed)`);
+      }
+      await tx
+        .insert(userRoles)
+        .values({ userId, roleId: role.id })
+        .onConflictDoNothing();
+      const rows = await tx
+        .select({ key: roles.key })
+        .from(userRoles)
+        .innerJoin(roles, eq(roles.id, userRoles.roleId))
+        .where(eq(userRoles.userId, userId));
+      return rows.map((r) => r.key);
+    });
+  }
+
   async updateProfile(
     id: string,
     patch: Partial<Pick<UserRow, "nickname" | "avatarUrl" | "gender">>,

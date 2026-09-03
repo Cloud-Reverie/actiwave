@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { Gender, PublicUser, UpdateMeInput } from "@qianmu/api";
+import { ROLE_KEYS } from "../../common/rbac/permissions";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import type { UserRow } from "../../infra/db/schema";
 import { UsersRepository } from "./users.repository";
@@ -89,6 +90,14 @@ export class UsersService {
     const user = await this.repo.findById(id);
     if (!user) throw new NotFoundException("用户不存在");
     return toPublicUser(user, await this.repo.roleKeysOf(id));
+  }
+
+  /** 自助开通创作者:授予 creator 角色(幂等),返回更新后的用户 */
+  async becomeCreator(id: string): Promise<PublicUser> {
+    const user = await this.repo.findById(id);
+    if (!user) throw new NotFoundException("用户不存在");
+    const roleKeys = await this.repo.grantRole(id, ROLE_KEYS.Creator);
+    return toPublicUser(user, roleKeys);
   }
 
   async updateMe(id: string, patch: UpdateMeInput): Promise<PublicUser> {

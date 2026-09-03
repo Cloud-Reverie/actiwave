@@ -1,12 +1,15 @@
+"use client";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ApiError, LoginSchema, useLogin, type LoginInput } from "@qianmu/api";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
-import { tokenStore } from "../lib/token";
+import { tokenStore } from "@/lib/token";
 
-export function LoginPage() {
-  const navigate = useNavigate();
+export default function LoginPage() {
+  const router = useRouter();
   const login = useLogin();
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -20,7 +23,7 @@ export function LoginPage() {
     try {
       const result = await login.mutateAsync(values);
       tokenStore.set(result.accessToken);
-      navigate("/", { replace: true });
+      router.replace("/");
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "登录失败,请稍后重试");
     }
@@ -50,7 +53,8 @@ export function LoginPage() {
           </button>
         </form>
         <p className="hint">
-          还没有账号?<Link to="/register">注册</Link>
+          还没有账号?
+          <Link href="/register">注册</Link>
         </p>
       </div>
     </main>

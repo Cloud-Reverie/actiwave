@@ -1,6 +1,7 @@
 import {
   apiPaths,
   AuthResultSchema,
+  PublicUserSchema,
   type AuthResult,
   type LoginInput,
   type PublicUser,
@@ -117,6 +118,9 @@ export const api = {
   login: (input: LoginInput): Promise<AuthResult> =>
     request("POST", apiPaths.login, input).then((d) => AuthResultSchema.parse(d)),
   me: (): Promise<PublicUser> => request("GET", apiPaths.me),
+  /** 自助开通创作者(幂等) */
+  becomeCreator: (): Promise<PublicUser> =>
+    request("POST", apiPaths.becomeCreator).then((d) => PublicUserSchema.parse(d)),
   updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
     request("PATCH", apiPaths.me, patch),
 };

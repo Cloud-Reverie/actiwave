@@ -31,9 +31,10 @@ async function prepareTestDb(): Promise<void> {
     migrationsFolder: join(import.meta.dirname, "..", "drizzle"),
   });
 
-  // 种角色(register 依赖 roles 表有 user)
+  // 种角色(register 依赖 roles 表有 user;become-creator 依赖 creator)
   for (const def of [
     { key: "user", name: "普通用户" },
+    { key: "creator", name: "创作者" },
     { key: "admin", name: "管理员" },
   ]) {
     await db.insert(roles).values(def).onConflictDoNothing();

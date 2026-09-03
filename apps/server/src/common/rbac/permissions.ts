@@ -1,7 +1,8 @@
 /**
  * RBAC 权限点定义(代码即事实源,进库的只有角色)。
  * 约定:`资源:动作[:范围]`,小写冒号分隔。
- * 将来角色/权限复杂化时,把此映射迁入 permissions + role_permissions 表,调用方不变。
+ * 角色正交:user(消费)/ creator(创作)/ admin(管理)互不嵌套,
+ * 一个账号可同时持有多个角色,权限取并集;seed 管理员带全部三个。
  */
 export const PERMISSIONS = {
   ProfileUpdateOwn: "profile:update:own",
@@ -15,26 +16,16 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 export const ROLE_KEYS = {
   User: "user",
+  Creator: "creator",
   Admin: "admin",
 } as const;
 
 export type RoleKey = (typeof ROLE_KEYS)[keyof typeof ROLE_KEYS];
 
-const USER_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.ProfileUpdateOwn,
-  PERMISSIONS.ProjectCreate,
-  PERMISSIONS.WorkPublish,
-];
-
-const ADMIN_PERMISSIONS: readonly Permission[] = [
-  ...USER_PERMISSIONS,
-  PERMISSIONS.AdminUserManage,
-  PERMISSIONS.AdminReview,
-];
-
 export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
-  [ROLE_KEYS.User]: USER_PERMISSIONS,
-  [ROLE_KEYS.Admin]: ADMIN_PERMISSIONS,
+  [ROLE_KEYS.User]: [PERMISSIONS.ProfileUpdateOwn],
+  [ROLE_KEYS.Creator]: [PERMISSIONS.ProjectCreate, PERMISSIONS.WorkPublish],
+  [ROLE_KEYS.Admin]: [PERMISSIONS.AdminUserManage, PERMISSIONS.AdminReview],
 };
 
 /** 解析一组角色拥有的全部权限(去重) */

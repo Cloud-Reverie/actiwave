@@ -1,3 +1,5 @@
+"use client";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ApiError,
@@ -7,10 +9,11 @@ import {
   type Gender,
   type RegisterInput,
 } from "@qianmu/api";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
-import { tokenStore } from "../lib/token";
+import { tokenStore } from "@/lib/token";
 
 const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -19,8 +22,8 @@ const GENDER_LABELS: Record<Gender, string> = {
   undisclosed: "不透露",
 };
 
-export function RegisterPage() {
-  const navigate = useNavigate();
+export default function RegisterPage() {
+  const router = useRouter();
   const registerMutation = useRegister();
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -37,7 +40,7 @@ export function RegisterPage() {
     try {
       const result = await registerMutation.mutateAsync(values);
       tokenStore.set(result.accessToken);
-      navigate("/", { replace: true });
+      router.replace("/account");
     } catch (err) {
       if (err instanceof ApiError && err.issues.length > 0) {
         setFormError(err.issues.map((i) => i.message).join("; "));
@@ -88,7 +91,8 @@ export function RegisterPage() {
           </button>
         </form>
         <p className="hint">
-          已有账号?<Link to="/login">登录</Link>
+          已有账号?
+          <Link href="/login">登录</Link>
         </p>
       </div>
     </main>

@@ -54,10 +54,20 @@ export type AuthResult = z.infer<typeof AuthResultSchema>;
 
 // ---------- 请求 DTO ----------
 
+/**
+ * 可选非空文本:表单未填时给的是空串而非 undefined,统一归一为 undefined
+ * (否则 z.string().min(1).optional() 会对空串报错)。
+ */
+const optionalText = (max: number, label: string) =>
+  z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().trim().min(1, `${label}至少 1 个字符`).max(max).optional(),
+  );
+
 export const RegisterSchema = z.object({
   username: UsernameSchema,
   password: z.string().min(8, "密码至少 8 位").max(128),
-  nickname: z.string().trim().min(1).max(32).optional(),
+  nickname: optionalText(32, "昵称"),
   avatarUrl: z.url().nullable().optional(),
   gender: GenderSchema.optional(),
 });
@@ -73,7 +83,7 @@ export type LoginInput = z.infer<typeof LoginSchema>;
 /** PATCH /users/me 请求体:至少提供其中一个字段 */
 export const UpdateMeSchema = z
   .object({
-    nickname: z.string().trim().min(1).max(32).optional(),
+    nickname: optionalText(32, "昵称"),
     avatarUrl: z.url().nullable().optional(),
     gender: GenderSchema.optional(),
   })
@@ -90,4 +100,5 @@ export const apiPaths = {
   register: `${API_PREFIX}/auth/register`,
   login: `${API_PREFIX}/auth/login`,
   me: `${API_PREFIX}/users/me`,
+  becomeCreator: `${API_PREFIX}/users/me/become-creator`,
 } as const;

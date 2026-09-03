@@ -5,28 +5,39 @@ import {
   permissionsOfRoles,
 } from "./permissions";
 
-describe("RBAC 权限映射", () => {
-  it("普通用户拥有创作侧权限,不含管理权限", () => {
+describe("RBAC 正交三角色", () => {
+  it("user 只有消费侧基础权限", () => {
     const perms = permissionsOfRoles([ROLE_KEYS.User]);
     expect(perms.has(PERMISSIONS.ProfileUpdateOwn)).toBe(true);
+    expect(perms.size).toBe(1);
+  });
+
+  it("creator 有创作权限,无管理权限", () => {
+    const perms = permissionsOfRoles([ROLE_KEYS.Creator]);
     expect(perms.has(PERMISSIONS.ProjectCreate)).toBe(true);
     expect(perms.has(PERMISSIONS.WorkPublish)).toBe(true);
     expect(perms.has(PERMISSIONS.AdminReview)).toBe(false);
   });
 
-  it("管理员包含普通用户全部权限 + 管理权限", () => {
-    const userPerms = permissionsOfRoles([ROLE_KEYS.User]);
-    const adminPerms = permissionsOfRoles([ROLE_KEYS.Admin]);
-    for (const p of userPerms) {
-      expect(adminPerms.has(p)).toBe(true);
-    }
-    expect(adminPerms.has(PERMISSIONS.AdminUserManage)).toBe(true);
-    expect(adminPerms.has(PERMISSIONS.AdminReview)).toBe(true);
+  it("角色正交:admin 单独持有不含创作/消费权限", () => {
+    const adminOnly = permissionsOfRoles([ROLE_KEYS.Admin]);
+    expect(adminOnly.has(PERMISSIONS.AdminUserManage)).toBe(true);
+    expect(adminOnly.has(PERMISSIONS.AdminReview)).toBe(true);
+    expect(adminOnly.has(PERMISSIONS.ProjectCreate)).toBe(false);
+    expect(adminOnly.has(PERMISSIONS.ProfileUpdateOwn)).toBe(false);
   });
 
-  it("未知角色被忽略,多角色权限并集", () => {
-    const perms = permissionsOfRoles(["ghost", ROLE_KEYS.Admin]);
-    expect(perms.has(PERMISSIONS.AdminReview)).toBe(true);
+  it("多角色并存取并集:seed 管理员三角色 = 全部 5 个权限", () => {
+    const perms = permissionsOfRoles([
+      ROLE_KEYS.User,
+      ROLE_KEYS.Creator,
+      ROLE_KEYS.Admin,
+    ]);
     expect(perms.size).toBe(5);
+  });
+
+  it("未知角色被忽略", () => {
+    const perms = permissionsOfRoles(["ghost", ROLE_KEYS.Admin]);
+    expect(perms.size).toBe(2);
   });
 });

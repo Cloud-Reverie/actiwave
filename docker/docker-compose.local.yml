@@ -52,8 +52,6 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     volumes:
-      # studio 为纯静态,本机构建(无架构问题)后由 nginx 容器托管
-      - ../apps/studio/dist:/var/www/qianmu/studio:ro
       - ../scripts/nginx-qianmu-local.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - server

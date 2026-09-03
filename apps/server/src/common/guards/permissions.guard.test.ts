@@ -22,7 +22,8 @@ function makeGuard(required: Permission[] | undefined): PermissionsGuard {
 }
 
 const user = { roles: ["user"] } as AuthUser;
-const admin = { roles: ["user", "admin"] } as AuthUser;
+const creator = { roles: ["user", "creator"] } as AuthUser;
+const admin = { roles: ["user", "creator", "admin"] } as AuthUser;
 
 describe("PermissionsGuard", () => {
   it("无 @RequirePermissions 元数据时直接放行", () => {
@@ -41,9 +42,11 @@ describe("PermissionsGuard", () => {
     expect(makeGuard([PERMISSIONS.AdminReview]).canActivate(makeContext(admin))).toBe(true);
   });
 
-  it("多权限要求须全部满足", () => {
+  it("多权限要求须全部满足(跨角色并集)", () => {
     const guard = makeGuard([PERMISSIONS.WorkPublish, PERMISSIONS.AdminUserManage]);
     expect(() => guard.canActivate(makeContext(user))).toThrow(ForbiddenException);
+    // 只有 creator 没有 admin → 缺管理权限
+    expect(() => guard.canActivate(makeContext(creator))).toThrow(/admin:user:manage/);
     expect(guard.canActivate(makeContext(admin))).toBe(true);
   });
 

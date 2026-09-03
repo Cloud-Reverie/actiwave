@@ -7,15 +7,16 @@
 ```
 packages/
   dsl/            # 三层内容格式(设定集/分支图/分镜),zod 单源 schema —— 全仓枢纽
+  api/            # API 契约包:zod DTO 单源 + typed client + Query hooks(server/前端共享)
   runtime-core/   # 运行时核心:图解释器 + 分镜状态机(零框架依赖,纯逻辑)
   runtime-web/    # DOM/音视频渲染器
-  runtime-react/  # React 封装(Studio 预览与播放页共用)
+  runtime-react/  # React 封装
   ui/             # 共享组件库
   config/         # 共享 tsconfig 预设(@qianmu/tsconfig)
 apps/
   server/         # NestJS 模块化单体(Fastify 适配器),端口 3001
-  studio/         # 创作端,Vite + React SPA,端口 5173
-  web/            # 公共站(目录/详情/播放),Next.js,端口 3002
+  web/            # 唯一站点(Next.js):消费端(公开 SSR)+ 创作端 /create(creator)
+                  #  + 管理端 /admin(admin),端口 3002
 tools/            # 脚手架与迁移脚本
 ```
 
@@ -70,5 +71,5 @@ pnpm dev                 # 并行起 server/studio/web
 
 ## 当前状态
 
-- 已落地:monorepo 骨架;Postgres(Docker Compose)+ Drizzle 迁移;auth/users 模块(用户名密码注册登录、JWT、RBAC 基座,zod DTO,31 个测试)
-- 待做:M0 核心(DSL schema v0 + runtime-core + 样例剧本可玩);双令牌 refresh、管理员接口、改密码(后置)
+- 已落地:一站三区架构(web:消费端公开 + /create 创作端 + /admin 管理端,角色路由守卫);auth/users 模块(用户名密码、JWT、正交三角色 RBAC、自助开通创作者);Postgres + Drizzle;部署管线
+- 待做:M0 核心(DSL schema v0 + runtime-core + 样例剧本可玩);refresh 双令牌、管理员功能、改密码(后置)

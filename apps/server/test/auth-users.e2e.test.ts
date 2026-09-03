@@ -132,6 +132,21 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     expect(empty.statusCode).toBe(400);
   });
 
+  it("自助开通创作者:roles 变为 [user, creator],重复调用幂等", async () => {
+    const call = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/users/me/become-creator",
+        headers: { authorization: `Bearer ${token}` },
+      });
+    const first = await call();
+    expect(first.statusCode).toBe(201);
+    expect(first.json().roles).toEqual(["user", "creator"]);
+    const again = await call();
+    expect(again.statusCode).toBe(201);
+    expect(again.json().roles).toEqual(["user", "creator"]);
+  });
+
   it("被封禁用户访问 → 403", async () => {
     await pg`UPDATE users SET status = 'banned' WHERE id = ${userId}`;
     const res = await app.inject({

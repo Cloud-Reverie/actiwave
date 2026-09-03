@@ -35,6 +35,15 @@ export function useLogin() {
   });
 }
 
+/** 自助开通创作者,成功后更新 me 缓存 */
+export function useBecomeCreator() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.becomeCreator(),
+    onSuccess: (user) => qc.setQueryData(meQueryKey, user),
+  });
+}
+
 /** 改资料成功后直接更新 me 缓存,无需失效重取 */
 export function useUpdateMe() {
   const qc = useQueryClient();

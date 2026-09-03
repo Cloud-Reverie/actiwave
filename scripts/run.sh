@@ -26,7 +26,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG_DIR="$ROOT/tmp"
 DEV_LOG="$LOG_DIR/dev.log"
 PID_FILE="$LOG_DIR/dev.pids"
-APP_PORTS=(3001 5173 3002)
+APP_PORTS=(3001 3002)
 LOCAL_COMPOSE="docker/docker-compose.local.yml"
 
 usage() {
@@ -135,10 +135,9 @@ do_start_local() {
   echo $! > "$PID_FILE"
   local ok=0
   wait_http http://localhost:3001/api/health "server(:3001)" && ok=$((ok+1))
-  wait_http http://localhost:5173/      "studio(:5173)" && ok=$((ok+1))
   wait_http http://localhost:3002/      "web(:3002)"    && ok=$((ok+1))
-  if (( ok == 3 )); then
-    echo "✓ 全部就绪 · 看日志: tail -f ${DEV_LOG#$ROOT/} · 停止: ./scripts/run.sh --action=stop"
+  if (( ok == 2 )); then
+    echo "✓ 全部就绪(web 含消费端/创作端/管理端,按角色进入)· 看日志: tail -f ${DEV_LOG#$ROOT/} · 停止: ./scripts/run.sh --action=stop"
     return 0
   fi
   echo "  最近日志:"
@@ -165,8 +164,7 @@ do_start_docker() {
     exit 1
   fi
   ensure_docker
-  echo "… 构建生产镜像(server/web)与 studio 静态(首次较慢)"
-  pnpm --filter @qianmu/studio build >/dev/null
+  echo "… 构建生产镜像(server/web)(首次较慢)"
   docker compose -f "$LOCAL_COMPOSE" build --quiet
   echo "… 启动容器"
   docker compose -f "$LOCAL_COMPOSE" up -d >/dev/null
@@ -175,9 +173,8 @@ do_start_docker() {
   docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/seed.mjs 2>/dev/null | sed 's/^/    /'
   if wait_http http://localhost:8080/api/health "nginx→server→postgres 链路(:8080)"; then
     echo "✓ 本地 docker 栈就绪:"
-    echo "    web    http://localhost:8080/"
-    echo "    studio http://localhost:8080/studio/"
-    echo "    api    http://localhost:8080/api/health"
+    echo "    站点    http://localhost:8080/(消费端 /create /admin 按角色进入)"
+    echo "    api     http://localhost:8080/api/health"
     echo "  停止: ./scripts/run.sh --location=docker --action=stop(数据卷保留,彻底重置加 down -v)"
     return 0
   fi

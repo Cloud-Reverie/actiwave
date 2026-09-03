@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # 千幕部署脚本:rsync 源码 → 服务器构建镜像 → compose up → 迁移/seed
-#   → studio 静态上传 → nginx 配置 → 健康验证(Host 头,不依赖 DNS)
+#   → nginx 配置 → 健康验证(Host 头,不依赖 DNS)
 #
 # 用法: ./scripts/deploy.sh          (默认 root@8.153.149.81)
 #       DEPLOY_HOST=root@x.x.x.x ./scripts/deploy.sh
@@ -32,14 +32,9 @@ ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build && $COMPOSE up -d"
 echo "== 4/6 数据库迁移 + seed(幂等)"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE run --rm server node scripts/migrate.mjs && $COMPOSE run --rm server node scripts/seed.mjs"
 
-echo "== 5/6 studio 静态构建(本机)并上传"
-pnpm --filter @qianmu/studio build >/dev/null
-ssh "$HOST" "mkdir -p /var/www/qianmu"
-rsync -az --delete apps/studio/dist/ "$HOST:/var/www/qianmu/studio/"
-
-echo "== 6/6 nginx 配置 + 重载 + 验证"
+echo "== 5/6 nginx 配置 + 重载 + 验证"
 ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-qianmu.conf /etc/nginx/sites-available/qianmu.conf && ln -sf /etc/nginx/sites-available/qianmu.conf /etc/nginx/sites-enabled/qianmu.conf && nginx -t >/dev/null && systemctl reload nginx && echo '   nginx 已重载'"
-ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health && echo '   ← server OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/ && echo '   ← web OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/studio/ && echo '   ← studio OK'"
+ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health && echo '   ← server OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/ && echo '   ← web OK'"
 
 echo ""
 echo "✓ 部署完成 → https://$DOMAIN"

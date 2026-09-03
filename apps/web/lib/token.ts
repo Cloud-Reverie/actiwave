@@ -2,13 +2,17 @@ import { useSyncExternalStore } from "react";
 
 /**
  * accessToken 存储:localStorage + 订阅通知。
- * MVP 阶段接受 XSS 权衡;M1 上 refresh 双令牌时换 httpOnly cookie,
- * 届时此模块收敛为向 server 侧取态的桥(getToken 注入点不变)。
+ * 三态:undefined = 服务端/水合中(不可决策);null = 确实未登录;string = 已登录。
+ * MVP 阶段接受 XSS 权衡;M1 上 refresh 双令牌时换 httpOnly cookie。
  */
 const KEY = "qianmu.token";
 
-let token: string | null = localStorage.getItem(KEY);
+let token: string | null = null;
 const listeners = new Set<() => void>();
+
+if (typeof window !== "undefined") {
+  token = localStorage.getItem(KEY);
+}
 
 function emit(): void {
   for (const listener of listeners) listener();
@@ -34,6 +38,10 @@ export const tokenStore = {
   },
 };
 
-export function useToken(): string | null {
-  return useSyncExternalStore(tokenStore.subscribe, tokenStore.get, () => null);
+export function useToken(): string | null | undefined {
+  return useSyncExternalStore(
+    tokenStore.subscribe,
+    tokenStore.get,
+    () => undefined,
+  );
 }

@@ -24,6 +24,10 @@ describe("RegisterSchema", () => {
     expect(RegisterSchema.parse(valid)).toEqual(valid);
   });
 
+  it("可选昵称传空串(表单未填)归一为 undefined,通过校验", () => {
+    expect(RegisterSchema.parse({ ...valid, nickname: "" }).nickname).toBeUndefined();
+  });
+
   it("中文用户名合法", () => {
     expect(RegisterSchema.parse({ ...valid, username: "千幕玩家" }).username).toBe("千幕玩家");
   });
