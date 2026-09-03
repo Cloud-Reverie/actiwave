@@ -42,6 +42,4 @@ ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-qianmu.conf /etc/nginx/sites-avail
 ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health && echo '   ← server OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/ && echo '   ← web OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/studio/ && echo '   ← studio OK'"
 
 echo ""
-echo "✓ 部署完成。DNS 生效后(qianmu.softwind.cn → 8.153.149.81)在服务器执行:"
-echo "    certbot --nginx -d $DOMAIN"
-echo "  即可获得 HTTPS(自动改写 nginx 配置,风格同 openclaw.conf)。"
+echo "✓ 部署完成 → https://$DOMAIN"
