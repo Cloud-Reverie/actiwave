@@ -6,7 +6,7 @@ import { join } from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { roles } from "../src/infra/db/schema";
+import { roles } from "@qianmu/db";
 
 process.env.DATABASE_URL = "postgres://qianmu:qianmu@localhost:5432/qianmu_test";
 process.env.JWT_SECRET = "test-secret";
@@ -28,7 +28,7 @@ async function prepareTestDb(): Promise<void> {
   const client = postgres(process.env.DATABASE_URL, { max: 1 });
   const db = drizzle(client);
   await migrate(db, {
-    migrationsFolder: join(import.meta.dirname, "..", "drizzle"),
+    migrationsFolder: join(import.meta.dirname, "..", "..", "..", "packages", "db", "drizzle"),
   });
 
   // 种角色(register 依赖 roles 表有 user;become-creator 依赖 creator)

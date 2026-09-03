@@ -18,8 +18,17 @@ const url =
   "postgres://qianmu:qianmu@localhost:5432/qianmu";
 
 const client = postgres(url, { max: 1 });
+// 迁移文件随表定义住在 packages/db(单一源);相对路径本地与容器几何一致
 await migrate(drizzle(client), {
-  migrationsFolder: join(import.meta.dirname, "..", "drizzle"),
+  migrationsFolder: join(
+    import.meta.dirname,
+    "..",
+    "..",
+    "..",
+    "packages",
+    "db",
+    "drizzle",
+  ),
 });
 await client.end();
 console.log("[migrate] 迁移已应用");

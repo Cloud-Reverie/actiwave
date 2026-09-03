@@ -3,7 +3,7 @@ import { hash, verify } from "@node-rs/argon2";
 import type { Gender, PublicUser, UpdateMeInput } from "@qianmu/api";
 import { ROLE_KEYS } from "../../common/rbac/permissions";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import type { UserRow } from "../../infra/db/schema";
+import type { UserRow } from "@qianmu/db";
 import { UsersRepository } from "./users.repository";
 
 /** 对外暴露的用户视图 = @qianmu/api 契约定义 */

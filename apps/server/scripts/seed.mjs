@@ -5,10 +5,10 @@
 import { hash } from "@node-rs/argon2";
 import { eq } from "drizzle-orm";
 import dbModule from "../dist/infra/db/client.js";
-import schemaModule from "../dist/infra/db/schema.js";
+import * as schema from "@qianmu/db";
 
 const { db, postgresClient } = dbModule;
-const { roles, userRoles, users } = schemaModule;
+const { roles, userRoles, users } = schema;
 
 const ROLE_DEFS = [
   { key: "user", name: "普通用户" },

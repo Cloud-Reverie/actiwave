@@ -1,8 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { roles, userRoles, users } from "../../infra/db/schema";
-import type { NewUserRow, UserRow } from "../../infra/db/schema";
+import { roles, userRoles, users, type NewUserRow, type UserRow } from "@qianmu/db";
 
 export interface UserWithRoleKeys {
   user: UserRow;

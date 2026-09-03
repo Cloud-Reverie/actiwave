@@ -1,24 +1,22 @@
+import { createSelectSchema } from "drizzle-zod";
+import type { InferSelectModel } from "drizzle-orm";
+import { GENDER_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
 import { z } from "zod";
 
 /**
  * API 契约层:前后端共享的唯一事实源。
  * server 用她校验请求,前端用她推导类型、校验表单与响应。
- * 只依赖 zod —— Node 侧(server)可安全引用(@qianmu/api/contract)。
+ * 依赖全部 Node 安全(zod / drizzle-zod / @qianmu/db,无 react)——
+ * 默认导出可被 server 生产镜像直接 require(坑 8),浏览器内容只在 client/react 子路径。
  */
 
 // ---------- 枚举与基础 ----------
 
-// 值元组是枚举的源头(readonly tuple):server 的 pgEnum、前端的选择器都从这里取
-export const GENDER_VALUES = [
-  "male",
-  "female",
-  "other",
-  "undisclosed",
-] as const;
+// 值元组源头在 @qianmu/db(表定义同源);此处转发,前端统一只认 @qianmu/api
+export { GENDER_VALUES, USER_STATUS_VALUES };
 export const GenderSchema = z.enum(GENDER_VALUES);
 export type Gender = z.infer<typeof GenderSchema>;
 
-export const USER_STATUS_VALUES = ["active", "banned"] as const;
 export const UserStatusSchema = z.enum(USER_STATUS_VALUES);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
 
@@ -33,17 +31,27 @@ export const UsernameSchema = z
 
 // ---------- 响应模型 ----------
 
-/** 对外暴露的用户视图(永不含 passwordHash) */
-export const PublicUserSchema = z.object({
-  id: z.uuid(),
-  username: z.string(),
-  nickname: z.string(),
-  avatarUrl: z.url().nullable(),
-  gender: GenderSchema,
-  status: UserStatusSchema,
-  roles: z.array(z.string()),
-});
-export type PublicUser = z.infer<typeof PublicUserSchema>;
+/**
+ * 对外暴露的用户视图:存储行剥掉内部字段,roles 来自 user_roles 关联(service 拼装)。
+ * 运行时 schema 用 drizzle-zod 从表派生(存储改列名/可空性,这里运行/编译期即报错)。
+ * ⚠️ 类型必须走 InferSelectModel + Omit 的「惰性别名」并显式注解 schema:
+ * TS 对「const = 复杂表达式」的声明发射会急切求值 drizzle-zod 的条件类型并劣化成
+ * ZodType<Buffer>(实测),别名则原样发射、消费方编译期才解析(结果正确)。
+ * 请求 DTO(Register/Login/UpdateMe)不派生:那是接口策略,不是表的镜像。
+ */
+export type PublicUser = Omit<
+  InferSelectModel<typeof users>,
+  "passwordHash" | "email" | "createdAt" | "updatedAt"
+> & { roles: string[] };
+
+export const PublicUserSchema: z.ZodType<PublicUser> = createSelectSchema(users)
+  .omit({
+    passwordHash: true,
+    email: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .extend({ roles: z.array(z.string()) });
 
 export const AuthResultSchema = z.object({
   user: PublicUserSchema,

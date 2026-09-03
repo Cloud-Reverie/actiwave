@@ -8,7 +8,7 @@ try {
 
 export default defineConfig({
   dialect: "postgresql",
-  schema: "./src/infra/db/schema.ts",
+  schema: "./src/index.ts",
   out: "./drizzle",
   dbCredentials: {
     url:
