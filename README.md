@@ -34,6 +34,18 @@ pnpm dev                 # 并行起 server/studio/web
 
 单独运行:`pnpm --filter @qianmu/server dev` 等。
 
+### 本地控制(`scripts/run.sh`)
+
+```bash
+./scripts/run.sh                              # 默认:location=local env=dev action=restart
+./scripts/run.sh --action=stop                # 停止(按 PID + 端口双保险,防孤儿进程)
+./scripts/run.sh --action=test                # 确保 Postgres 就绪后跑全仓测试
+./scripts/run.sh --location=docker            # 预留:M4 容器化后启用(现在会明确报未支持)
+```
+
+start/restart 自动确保 Docker/Postgres 就绪,服务后台运行,日志在 `tmp/dev.log`。
+目录分工:`scripts/` = 本地运行/编排脚本;`tools/` = 脚手架与数据迁移脚本;`apps/*/scripts/` = 单个应用自己的脚本。
+
 ### Docker(`docker/`)
 
 - `pnpm db:up` / `pnpm db:down` — 起/停 Postgres(compose 文件在 `docker/docker-compose.yml`,项目名固定 `qianmu`,数据卷 `qianmu_qianmu-pgdata` 与文件位置无关)

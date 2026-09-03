@@ -11,3 +11,6 @@ coverage/
 
 .DS_Store
 *.log
+
+# 本地运行时产物(run.sh 的日志/PID)
+tmp/
