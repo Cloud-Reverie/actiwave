@@ -3,6 +3,7 @@ import { AdminModule } from "./modules/admin/admin.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HealthModule } from "./modules/health/health.module";
 import { UsersModule } from "./modules/users/users.module";
+import { DocsModule } from "./docs/docs.module";
 
 /**
  * 模块化单体:模块边界 = 未来拆服务的接缝。
@@ -10,6 +11,6 @@ import { UsersModule } from "./modules/users/users.module";
  * 认证与授权为全局 Guard,在 AuthModule 中注册。
  */
 @Module({
-  imports: [HealthModule, UsersModule, AuthModule, AdminModule],
+  imports: [HealthModule, UsersModule, AuthModule, AdminModule, DocsModule],
 })
 export class AppModule {}

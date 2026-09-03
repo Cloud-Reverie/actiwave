@@ -23,4 +23,9 @@ export const env = {
     "postgres://qianmu:qianmu@localhost:5432/qianmu",
   JWT_SECRET: jwtSecret,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? "7d",
+  /** API 文档(/api/docs):开发默认开,生产默认关,可用 env 显式覆盖 */
+  API_DOCS_ENABLED:
+    process.env.API_DOCS_ENABLED !== undefined
+      ? process.env.API_DOCS_ENABLED === "true"
+      : !isProduction,
 } as const;
