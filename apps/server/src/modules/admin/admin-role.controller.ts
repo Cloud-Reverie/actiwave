@@ -15,7 +15,6 @@ import {
 } from "@qianmu/api";
 import { z } from "zod";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import type { RoleKey } from "@qianmu/api";
 import { AdminService } from "./admin.service";
 
 /**
@@ -41,14 +40,14 @@ export class AdminRoleController {
 
   @Get(":key")
   get(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
   ): Promise<RoleDetail> {
     return this.admin.getRole(key);
   }
 
   @Patch(":key")
   update(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
     @Body(new ZodValidationPipe(RoleUpdateSchema)) body: RoleUpdateInput,
   ): Promise<RoleDetail> {
     return this.admin.updateRoleName(key, body);
@@ -56,7 +55,7 @@ export class AdminRoleController {
 
   @Delete(":key")
   async remove(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
   ): Promise<void> {
     await this.admin.removeRole(key);
   }
@@ -64,13 +63,13 @@ export class AdminRoleController {
   // ---------- 路径规则 ----------
 
   @Get(":key/rules")
-  listRules(@Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey): Promise<RoleRule[]> {
+  listRules(@Param("key", new ZodValidationPipe(z.string().min(1))) key: string): Promise<RoleRule[]> {
     return this.admin.listRules(key);
   }
 
   @Post(":key/rules")
   createRule(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
     @Body(new ZodValidationPipe(RoleRuleCreateSchema)) input: RoleRuleCreateInput,
   ): Promise<RoleRule> {
     return this.admin.createRule(key, input);
@@ -78,7 +77,7 @@ export class AdminRoleController {
 
   @Put(":key/rules/:ruleId")
   updateRule(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
     @Param("ruleId", new ZodValidationPipe(z.uuid())) ruleId: string,
     @Body(new ZodValidationPipe(RoleRuleUpdateSchema)) body: RoleRuleUpdateInput,
   ): Promise<RoleRule> {
@@ -87,7 +86,7 @@ export class AdminRoleController {
 
   @Delete(":key/rules/:ruleId")
   async deleteRule(
-    @Param("key", new ZodValidationPipe(RoleKeySchema)) key: RoleKey,
+    @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
     @Param("ruleId", new ZodValidationPipe(z.uuid())) ruleId: string,
   ): Promise<void> {
     await this.admin.deleteRule(key, ruleId);

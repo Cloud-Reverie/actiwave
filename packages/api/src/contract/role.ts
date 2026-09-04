@@ -11,7 +11,8 @@ import { RoleKeySchema } from "./user";
  */
 
 export const RoleViewSchema = z.object({
-  key: RoleKeySchema,
+  // 动态 RBAC:角色 key 是数据(含 UI 创建的自定义角色),不再限定系统枚举
+  key: z.string(),
   name: z.string(),
   isSystem: z.boolean(),
   userCount: z.number().int().nonnegative(),
@@ -101,7 +102,7 @@ export const roleGetEndpoint = defineEndpoint({
   summary: "角色详情(含绑定规则)",
   tag: "管理端",
   auth: true,
-  params: { key: RoleKeySchema },
+  params: { key: z.string() },
   response: RoleDetailSchema,
   successStatus: 200,
   extraErrors: { 404: "角色不存在" },
@@ -113,7 +114,7 @@ export const roleUpdateEndpoint = defineEndpoint({
   summary: "修改角色显示名(key 不可改)",
   tag: "管理端",
   auth: true,
-  params: { key: RoleKeySchema },
+  params: { key: z.string() },
   body: RoleUpdateSchema,
   response: RoleDetailSchema,
   successStatus: 200,
@@ -126,7 +127,7 @@ export const roleDeleteEndpoint = defineEndpoint({
   summary: "删除角色(系统角色不可删;须无用户绑定)",
   tag: "管理端",
   auth: true,
-  params: { key: RoleKeySchema },
+  params: { key: z.string() },
   successStatus: 200,
   extraErrors: { 400: "系统角色不可删或仍有用户绑定", 404: "角色不存在" },
 });
@@ -137,7 +138,7 @@ export const roleRulesListEndpoint = defineEndpoint({
   summary: "角色路径规则列表",
   tag: "管理端",
   auth: true,
-  params: { key: RoleKeySchema },
+  params: { key: z.string() },
   response: z.array(RoleRuleSchema),
   successStatus: 200,
   extraErrors: { 404: "角色不存在" },
@@ -149,7 +150,7 @@ export const roleRuleCreateEndpoint = defineEndpoint({
   summary: "新增角色路径规则",
   tag: "管理端",
   auth: true,
-  params: { key: RoleKeySchema },
+  params: { key: z.string() },
   body: RoleRuleCreateSchema,
   response: RoleRuleSchema,
   successStatus: 201,

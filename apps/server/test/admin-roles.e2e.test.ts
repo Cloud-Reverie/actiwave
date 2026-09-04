@@ -106,7 +106,7 @@ describe("管理端角色管理(e2e)", () => {
       headers: { authorization: `Bearer ${adminToken}` },
       payload: { name: "x" },
     });
-    expect(unknownKey.statusCode).toBe(400);
+    expect(unknownKey.statusCode).toBe(404);
   });
 });
 

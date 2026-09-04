@@ -122,7 +122,7 @@ export class AdminService {
     userCount: number;
   }): RoleView {
     return {
-      key: row.key as RoleKey,
+      key: row.key,
       name: row.name,
       isSystem: row.isSystem,
       userCount: row.userCount,
@@ -135,7 +135,7 @@ export class AdminService {
     );
   }
 
-  async getRole(key: RoleKey): Promise<RoleView & { rules: RoleRule[] }> {
+  async getRole(key: string): Promise<RoleView & { rules: RoleRule[] }> {
     const row = await this.usersRepo.findRoleByKey(key);
     if (!row) throw new NotFoundException("角色不存在");
     return {
@@ -156,7 +156,7 @@ export class AdminService {
   }
 
   async updateRoleName(
-    key: RoleKey,
+    key: string,
     input: RoleUpdateInput,
   ): Promise<RoleView & { rules: RoleRule[] }> {
     const row = await this.usersRepo.updateRoleName(key, input.name);
@@ -170,7 +170,7 @@ export class AdminService {
     };
   }
 
-  async removeRole(key: RoleKey): Promise<void> {
+  async removeRole(key: string): Promise<void> {
     const role = await this.usersRepo.findRoleByKey(key);
     if (!role) throw new NotFoundException("角色不存在");
     if (role.isSystem) {
@@ -185,19 +185,19 @@ export class AdminService {
 
   // ---------- 角色路径规则 ----------
 
-  private async assertRoleExists(key: RoleKey): Promise<void> {
+  private async assertRoleExists(key: string): Promise<void> {
     if (!(await this.usersRepo.findRoleByKey(key))) {
       throw new NotFoundException("角色不存在");
     }
   }
 
-  async listRules(key: RoleKey): Promise<RoleRule[]> {
+  async listRules(key: string): Promise<RoleRule[]> {
     await this.assertRoleExists(key);
     return this.usersRepo.listRulesByRole(key);
   }
 
   async createRule(
-    key: RoleKey,
+    key: string,
     input: RoleRuleCreateInput,
   ): Promise<RoleRule> {
     await this.assertRoleExists(key);
@@ -207,7 +207,7 @@ export class AdminService {
   }
 
   async updateRule(
-    key: RoleKey,
+    key: string,
     ruleId: string,
     input: RoleRuleUpdateInput,
   ): Promise<RoleRule> {
@@ -218,7 +218,7 @@ export class AdminService {
     return rule;
   }
 
-  async deleteRule(key: RoleKey, ruleId: string): Promise<void> {
+  async deleteRule(key: string, ruleId: string): Promise<void> {
     await this.assertRoleExists(key);
     if (!(await this.usersRepo.deleteRuleById(ruleId))) {
       throw new NotFoundException("规则不存在");
