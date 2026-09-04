@@ -15,6 +15,13 @@
       "when": 1788504212231,
       "tag": "0001_known_marrow",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788590000000,
+      "tag": "0002_wysiwyg_rbac",
+      "breakpoints": true
     }
   ]
 }

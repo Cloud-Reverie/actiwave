@@ -202,7 +202,7 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
       method: "*",
       effect: "allow",
     });
-    // 继承链自近及远:creator → user(测试库中二者均无自有规则)
+    // 继承链自近及远:creator → user;登录自助规则归 user 角色名下(ADR-010)
     expect(view.inherited.map((b: { key: string }) => b.key)).toEqual([
       "creator",
       "user",
@@ -210,6 +210,13 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
     for (const block of view.inherited) {
       expect(Array.isArray(block.rules)).toBe(true);
     }
+    const userBlock = view.inherited.find((b: { key: string }) => b.key === "user");
+    expect(userBlock.rules).toContainEqual(
+      expect.objectContaining({ pattern: "/api/users/me" }),
+    );
+    expect(userBlock.rules).toContainEqual(
+      expect.objectContaining({ pattern: "/api/users/me/become-creator" }),
+    );
 
     // 上级加一条规则,下级视图立即可见(继承语义)
     const auth = { authorization: `Bearer ${adminToken2}` };
