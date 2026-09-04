@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { UsersRepository } from "../src/modules/users/users.repository";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
 
@@ -111,6 +113,55 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ id: userId, username, roles: ["user"] });
+  });
+
+  it("can 自查(ADR-012):普通用户 /admin=false;授予 admin 后经继承=true", async () => {
+    const auth = { authorization: `Bearer ${token}` };
+    // 无 token → 401(can 需要身份)
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: `/api/users/can?path=${encodeURIComponent("/admin")}`,
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // 普通用户:页面规则未覆盖 → false;自查端点本身(种子 user 规则)→ true
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/users/can?path=${encodeURIComponent("/admin/roles")}`,
+      headers: auth,
+    });
+    expect(denied.statusCode).toBe(200);
+    expect(denied.json()).toEqual({ allowed: false });
+
+    const self = await app.inject({
+      method: "GET",
+      url: `/api/users/can?path=${encodeURIComponent("/api/users/can")}`,
+      headers: auth,
+    });
+    expect(self.json()).toEqual({ allowed: true });
+
+    // 授予 admin(直写仓库需手动 reload)→ 经层级继承,页面与 API 同源放行
+    await app.get(UsersRepository).grantRole(userId, "admin");
+    await app.get(CasbinService).reload();
+    const pageAllowed = await app.inject({
+      method: "GET",
+      url: `/api/users/can?path=${encodeURIComponent("/admin/roles")}`,
+      headers: auth,
+    });
+    expect(pageAllowed.json()).toEqual({ allowed: true });
+    const apiAllowed = await app.inject({
+      method: "GET",
+      url: `/api/users/can?path=${encodeURIComponent("/api/admin/users")}`,
+      headers: auth,
+    });
+    expect(apiAllowed.json()).toEqual({ allowed: true });
+
+    // 回收 admin,避免污染后续用例的角色断言
+    await app.get(UsersRepository).setRoles(userId, ["user"]);
+    await app.get(CasbinService).reload();
   });
 
   it("PATCH /users/me 改昵称/性别 → 200;空 body → 400", async () => {

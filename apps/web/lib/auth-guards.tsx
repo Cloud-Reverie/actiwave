@@ -1,9 +1,10 @@
 "use client";
 
-import { useMe } from "@qianmu/api/react";
+import { useCan } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { useToken } from "@/lib/token";
 
 /**
@@ -24,19 +25,28 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** 需持有指定角色;加载中/权限不足都有明确反馈 */
-export function RequireRole({
-  role,
+/**
+ * 区域访问守卫(ADR-012):按当前路径查 Casbin 策略(useCan),
+ * 与 API 边界同一张规则表——给角色配一条页面路径规则即同时放行页面。
+ * 这只是体验层;数据安全始终由服务端 API 鉴权兜底。
+ */
+export function RequireAccess({
+  area,
   areaName,
+  hint,
   children,
 }: {
-  role: "creator" | "admin";
+  /** 区域根路径(如 /admin、/create);实际按当前 pathname 查询 */
+  area: string;
   areaName: string;
+  /** 无权限时展示的操作引导(如自助开通创作者链接) */
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   const token = useToken();
   const router = useRouter();
-  const me = useMe(typeof token === "string");
+  const pathname = usePathname() ?? area;
+  const can = useCan(pathname || area, typeof token === "string");
 
   useEffect(() => {
     if (token === null) router.replace("/login");
@@ -44,24 +54,15 @@ export function RequireRole({
 
   if (token === undefined) return <p className="hint">加载中…</p>;
   if (token === null) return <p className="hint">请先登录…</p>;
-  if (me.isLoading) return <p className="hint">加载中…</p>;
-  if (me.isError || !me.data) {
-    return <p className="form-error">无法获取用户信息,请重新登录</p>;
+  if (can.isLoading) return <p className="hint">加载中…</p>;
+  if (can.isError || !can.data) {
+    return <p className="form-error">权限校验失败,请刷新重试</p>;
   }
-  if (!me.data.roles.includes(role)) {
+  if (!can.data.allowed) {
     return (
       <div className="auth-card">
         <h1>{areaName}</h1>
-        <p className="hint">
-          需要「{role === "creator" ? "创作者" : "管理员"}」身份。
-          {role === "creator" && (
-            <>
-              可在
-              <Link href="/account">我的账号</Link>
-              页自助开通。
-            </>
-          )}
-        </p>
+        <p className="hint">{hint ?? "当前账号未被授予此区域的访问权限。"}</p>
       </div>
     );
   }

@@ -1,11 +1,13 @@
 import {
   AdminUserPageSchema,
+  AuthCanResponseSchema,
   AuthResultSchema,
   PublicUserSchema,
   RoleDetailSchema,
   RoleRuleSchema,
   RoleRulesViewSchema,
   RoleViewSchema,
+  authCanEndpoint,
   adminUserCreateEndpoint,
   adminUserDeleteEndpoint,
   adminUserGetEndpoint,
@@ -159,6 +161,13 @@ export const api = {
     request("PATCH", updateMeEndpoint.path, patch),
 
   // ---------- 管理端(admin:user:manage) ----------
+  /** 自查:当前用户对给定路径+方法是否放行(页面守卫/菜单显隐用,ADR-012) */
+  can: (path: string, method = "GET"): Promise<{ allowed: boolean }> =>
+    request(
+      "GET",
+      `${authCanEndpoint.path}?path=${encodeURIComponent(path)}&method=${encodeURIComponent(method)}`,
+    ).then((d) => AuthCanResponseSchema.parse(d)),
+
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
       "GET",

@@ -69,10 +69,8 @@ export const HTTP_METHODS = [
 ] as const;
 
 export const RoleRuleCreateSchema = z.object({
-  pattern: z
-    .string()
-    .trim()
-    .regex(/^\/api\//, "路径必须以 /api/ 开头"),
+  // 路径可以是 API(/api/…)也可以是页面(/admin、/create 等,ADR-012:页面访问同表管理)
+  pattern: z.string().trim().regex(/^\//, "路径必须以 / 开头"),
   method: z.enum(HTTP_METHODS),
   effect: z.enum(["allow", "deny"]),
 });

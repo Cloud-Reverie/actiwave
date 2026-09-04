@@ -313,10 +313,10 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
     expect(removed.statusCode).toBe(200);
   });
 
-  it("非法规则 → 400:非 /api/ 前缀 / 未知方法 / 未知效果", async () => {
+  it("非法规则 → 400:非 / 前缀 / 未知方法 / 未知效果;页面路径合法", async () => {
     const auth = { authorization: `Bearer ${adminToken2}` };
     for (const payload of [
-      { pattern: "/web/page", method: "GET", effect: "allow" },
+      { pattern: "webpage", method: "GET", effect: "allow" },
       { pattern: "/api/x", method: "TELEPORT", effect: "allow" },
       { pattern: "/api/x", method: "GET", effect: "maybe" },
     ]) {
@@ -328,5 +328,18 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
       });
       expect(res.statusCode).toBe(400);
     }
+    // 页面路径与 API 路径同表(ADR-012):/web/... 也是合法规则
+    const ok = await app.inject({
+      method: "POST",
+      url: "/api/admin/roles/admin/rules",
+      headers: auth,
+      payload: { pattern: "/web/page", method: "GET", effect: "allow" },
+    });
+    expect(ok.statusCode).toBe(201);
+    await app.inject({
+      method: "DELETE",
+      url: `/api/admin/roles/admin/rules/${ok.json().id}`,
+      headers: auth,
+    });
   });
 });

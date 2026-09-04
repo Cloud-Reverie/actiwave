@@ -218,6 +218,27 @@ export const becomeCreatorEndpoint = defineEndpoint({
   successStatus: 201,
 });
 
+/** 自查单条路径权限(ADR-012):页面守卫/菜单显隐据此渲染,判定本体仍是 Casbin 策略 */
+export const authCanQuerySchema = z.object({
+  path: z.string().trim().regex(/^\//, "path 须以 / 开头"),
+  method: z.string().trim().min(1).default("GET"),
+});
+export type AuthCanQuery = z.infer<typeof authCanQuerySchema>;
+
+export const AuthCanResponseSchema = z.object({ allowed: z.boolean() });
+export type AuthCanResponse = z.infer<typeof AuthCanResponseSchema>;
+
+export const authCanEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/users/can",
+  summary: "自查:当前用户对给定路径+方法是否有权限",
+  tag: "用户",
+  auth: true,
+  query: authCanQuerySchema,
+  response: AuthCanResponseSchema,
+  successStatus: 200,
+});
+
 export const adminUserListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/admin/users",
@@ -288,6 +309,7 @@ export const userEndpoints: EndpointDef[] = [
   meEndpoint,
   updateMeEndpoint,
   becomeCreatorEndpoint,
+  authCanEndpoint,
   adminUserListEndpoint,
   adminUserCreateEndpoint,
   adminUserGetEndpoint,

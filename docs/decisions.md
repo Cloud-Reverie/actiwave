@@ -83,3 +83,11 @@
 - 连带修复:RoleKeySchema 从系统角色枚举放开为 string——枚举状态下自定义角色既无法分配给用户(用户管理 roles 字段 400)也无法增改其路径规则;用户卡的角色候选改为动态(useAdminRoles,候选=roles 表全量)。
 - 备选与否决:保留代码声明 + UI 只读——层级是权限真相的一部分,只读即不完整;独立 role_inheritance 表——casbin_rule g 行本就是 Casbin 的层级事实源,另立表是双源;写操作走 Casbin API 而非业务仓库——自定义 Adapter 本为 no-op 写(ADR-008),业务 API 直写数据库 + reload 是既有模式。
 - 后果:role-hierarchy.ts 退役;层级图不变式 = 无环(校验在写入前);非 admin 实例的多实例场景仍需策略 watcher(未做)。
+
+## ADR-012 · 页面访问纳入策略——一套规则管全端(2026-09-03)
+
+- 背景:页面守卫 RequireRole 按角色名硬编码,与动态 RBAC 冲突——自定义角色无法被授予任何区域访问权;角色页也看不到页面级权限,所见即所得缺了一角。这是用户原始设想「路径规则 + 黑白名单,适用全端」的最后一环。
+- 决策:页面路径与 API 路径同表管理(casbin_rule p 行;页面规则如 `/admin`、`/admin/*`、`/create`,method GET)。自查端点 `GET /api/users/can?path=&method=` → `{allowed}`(user 角色种子规则放行),判定与 API 边界完全同源(同一 enforcer)。前端 RequireRole 退役,改为 RequireAccess:按当前 pathname 经 useCan(缓存 staleTime 60s)查策略;头部「管理端」菜单显隐同样随 can("/admin")。种子(迁移 0004):user→/api/users/can、admin→/admin 与 /admin/*、creator→/create。
+- 修订 ADR-009:「入口可见性属业务限制」部分撤回——管理端菜单显隐改由策略派生;「创作端入口常显」保留为产品决策(引导自助开通,守卫页仍走策略并给开通引导)。账户页 /account 仍仅要求登录(RequireAuth),不入策略。
+- 备选与否决:前端内置路由→角色映射表——与策略表双源,又回到隐形规则;/me 返回派生布尔(isAdmin 等)——派生层遮蔽策略,自定义角色语义无法表达;下发全量策略到前端——泄露面大且需双端判定。
+- 边界与代价:页面守卫仍是体验层(页面壳对谁都可达),数据安全始终由 API 鉴权兜底——本决策统一的是「表达」而非新增防线;每次进入区域多一次 can 查询(缓存共享,量小);策略变更后前端至多 60s 收敛(与 me 缓存一致)。

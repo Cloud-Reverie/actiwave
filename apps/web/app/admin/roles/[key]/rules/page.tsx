@@ -142,13 +142,14 @@ export default function RoleRulesPage() {
             <Link href="/admin/roles">← 返回角色列表</Link>
           </p>
           <p className="hint">
-            命中 allow 放行,命中 deny 直接拒绝(deny 优先,慎用)。路径以 /api/
-            开头,支持 * 通配与 :param 段。规则变更立即生效。
+            命中 allow 放行,命中 deny 直接拒绝(deny 优先,慎用)。路径支持 *
+            通配与 :param 段:API 如 /api/projects/*,页面如 /admin、/admin/*
+            (ADR-012)。规则变更立即生效。
           </p>
           {formOpen && (
             <form onSubmit={save} noValidate className="rule-form">
               <label>
-                路径(以 /api/ 开头,支持 * 与 :param)
+                路径(以 / 开头;API 或页面)
                 <input
                   value={form.pattern}
                   onChange={(e) => setForm({ ...form, pattern: e.target.value })}

@@ -27,6 +27,20 @@ export function useMe(enabled = true) {
   });
 }
 
+/**
+ * 自查单条路径权限(ADR-012):页面守卫与菜单显隐共用,
+ * 同 path+method 共享缓存,策略变更后至多 staleTime 内收敛。
+ */
+export function useCan(path: string, enabled = true) {
+  return useQuery({
+    queryKey: ["can", path],
+    queryFn: () => api.can(path),
+    enabled: enabled && path.length > 0,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 export function useRegister() {
   const qc = useQueryClient();
   return useMutation({

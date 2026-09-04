@@ -1,5 +1,10 @@
-import { Body, Controller, Get, Patch, Post } from "@nestjs/common";
-import { UpdateMeSchema, type UpdateMeInput } from "@qianmu/api";
+import { Body, Controller, Get, Patch, Post, Query } from "@nestjs/common";
+import {
+  authCanQuerySchema,
+  UpdateMeSchema,
+  type AuthCanQuery,
+  type UpdateMeInput,
+} from "@qianmu/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { UsersService, type PublicUser } from "./users.service";
@@ -11,6 +16,15 @@ export class UsersController {
   @Get("me")
   async me(@CurrentUser() user: AuthUser): Promise<PublicUser> {
     return this.users.getMe(user.id);
+  }
+
+  /** 自查权限(ADR-012):页面守卫/菜单显隐据此渲染 */
+  @Get("can")
+  can(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(authCanQuerySchema)) query: AuthCanQuery,
+  ): Promise<{ allowed: boolean }> {
+    return this.users.can(user.id, query.path, query.method).then((allowed) => ({ allowed }));
   }
 
   @Patch("me")

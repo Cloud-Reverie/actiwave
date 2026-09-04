@@ -1,6 +1,6 @@
 "use client";
 
-import { useMe } from "@qianmu/api/react";
+import { useCan, useMe } from "@qianmu/api/react";
 import Link from "next/link";
 import { useToken } from "@/lib/token";
 
@@ -37,12 +37,13 @@ function Avatar({
 
 /**
  * 全站头部:未登录显示 登录/注册;登录后头像 + hover 下拉
- * (创作端 / 管理端[仅 admin] / 账号设置)。
+ * (创作端 / 管理端[按策略 /admin 判定,ADR-012] / 账号设置)。
  * token 三态:undefined=水合中(占位防闪动) / null=未登录 / string=已登录。
  */
 export function SiteHeader() {
   const token = useToken();
   const me = useMe(typeof token === "string");
+  const canAdmin = useCan("/admin", typeof token === "string");
 
   return (
     <nav className="site-nav">
@@ -84,7 +85,7 @@ export function SiteHeader() {
               <Link role="menuitem" href="/create">
                 创作端
               </Link>
-              {me.data.roles.includes("admin") && (
+              {canAdmin.data?.allowed && (
                 <Link role="menuitem" href="/admin">
                   管理端
                 </Link>

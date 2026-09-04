@@ -101,4 +101,12 @@ export class UsersService {
     if (!updated) throw new NotFoundException("用户不存在");
     return toPublicUser(updated, await this.repo.roleKeysOf(id));
   }
+
+  /**
+   * 自查:当前用户对给定路径+方法是否放行(ADR-012 页面访问策略化)。
+   * 判定本体与 API 边界完全同源——同一个 enforcer、同一张策略表。
+   */
+  can(userId: string, path: string, method: string): Promise<boolean> {
+    return this.casbin.enforce(userId, path, method);
+  }
 }
