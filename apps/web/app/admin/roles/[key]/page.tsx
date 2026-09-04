@@ -5,8 +5,9 @@ import { ApiError } from "@qianmu/api/client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { RoleCheckboxGroup } from "@/components/role-checkbox-group";
 
-/** 管理端 · 角色改名:key 为代码引用不可改,仅显示名可编辑 */
+/** 管理端 · 角色编辑:key 不可改;显示名与继承(直接上级)可配置(ADR-011) */
 export default function EditRolePage() {
   const params = useParams<{ key: string }>();
   const key = typeof params?.key === "string" ? params.key : "";
@@ -14,14 +15,29 @@ export default function EditRolePage() {
   const { data: role, isLoading, isError } = useAdminRole(key);
   const updateRole = useAdminUpdateRole();
   const [name, setName] = useState<string | null>(null);
+  const [inherits, setInherits] = useState<string[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const currentInherits = inherits ?? role?.inherits ?? [];
+
+  const toggleInherit = (parentKey: string) => {
+    setInherits(
+      currentInherits.includes(parentKey)
+        ? currentInherits.filter((k) => k !== parentKey)
+        : [...currentInherits, parentKey],
+    );
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!role) return;
     setFormError(null);
     try {
-      await updateRole.mutateAsync({ key: role.key, name: name ?? role.name });
+      await updateRole.mutateAsync({
+        key: role.key,
+        name: name ?? role.name,
+        inherits: currentInherits,
+      });
       router.push("/admin/roles");
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "保存失败,请重试");
@@ -51,8 +67,19 @@ export default function EditRolePage() {
                 maxLength={32}
               />
             </label>
+            <fieldset className="roles-fieldset">
+              <legend>继承自(勾选即获得其全部规则)</legend>
+              <RoleCheckboxGroup
+                value={currentInherits}
+                onToggle={toggleInherit}
+                excludeKey={role.key}
+              />
+            </fieldset>
             <p className="hint">
-              绑定规则:
+              不继承 user 则该角色账号没有自助接口权限(如改资料)。继承关系成环会被拒绝。
+            </p>
+            <p className="hint">
+              自有规则:
               {role.rules.length > 0
                 ? role.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
                 : "无"}

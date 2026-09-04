@@ -76,7 +76,12 @@ export class AdminService {
     if (await this.usersRepo.findByUsername(input.username)) {
       throw new ConflictException("用户名已被占用");
     }
-    const { user, roleKeys } = await this.usersRepo.createWithRoles(
+    const roleKeys = input.roles ?? ["user"];
+    const missing = await this.usersRepo.findMissingRoleKeys(roleKeys);
+    if (missing.length > 0) {
+      throw new BadRequestException(`角色不存在:${missing.join(", ")}`);
+    }
+    const { user, roleKeys: assigned } = await this.usersRepo.createWithRoles(
       {
         username: input.username,
         passwordHash: await hash(input.password),
@@ -85,10 +90,10 @@ export class AdminService {
         gender: input.gender,
         status: input.status,
       },
-      input.roles ?? ["user"],
+      roleKeys,
     );
     await this.casbin.reload();
-    return toPublicUser(user, roleKeys);
+    return toPublicUser(user, assigned);
   }
 
   async update(id: string, patch: AdminUpdateUserInput): Promise<PublicUser> {
@@ -107,11 +112,18 @@ export class AdminService {
       Object.keys(fields).length > 0
         ? await this.usersRepo.adminUpdate(id, fields)
         : existing;
+    if (patch.roles !== undefined) {
+      const missing = await this.usersRepo.findMissingRoleKeys(patch.roles);
+      if (missing.length > 0) {
+        throw new BadRequestException(`角色不存在:${missing.join(", ")}`);
+      }
+    }
     // 角色是整体替换语义(以提交内容为准),与资料补丁分开处理
     const roleKeys =
       patch.roles !== undefined
         ? await this.usersRepo.setRoles(id, patch.roles)
         : await this.usersRepo.roleKeysOf(id);
+    if (patch.roles !== undefined) await this.casbin.reload();
     return toPublicUser(user!, roleKeys);
   }
 
@@ -153,23 +165,76 @@ export class AdminService {
     if (await this.usersRepo.findRoleByKey(input.key)) {
       throw new ConflictException("角色标识已被占用");
     }
+    const parents = await this.resolveInheritance(input.key, input.inherits);
     const row = await this.usersRepo.createRole(input.key, input.name);
+    if (parents.length > 0) {
+      await this.usersRepo.setInheritance(row.key, parents);
+      await this.casbin.reload();
+    }
     return this.toRoleView({ ...row, userCount: 0 });
   }
 
-  async updateRoleName(
+  async updateRole(
     key: string,
     input: RoleUpdateInput,
   ): Promise<RoleView & { rules: RoleRule[] }> {
-    const row = await this.usersRepo.updateRoleName(key, input.name);
+    const row = await this.usersRepo.findRoleByKey(key);
     if (!row) throw new NotFoundException("角色不存在");
+    let name = row.name;
+    if (input.name !== undefined) {
+      const updated = await this.usersRepo.updateRoleName(key, input.name);
+      if (!updated) throw new NotFoundException("角色不存在");
+      name = updated.name;
+    }
+    if (input.inherits !== undefined) {
+      const parents = await this.resolveInheritance(key, input.inherits);
+      await this.usersRepo.setInheritance(key, parents);
+      await this.casbin.reload(); // 层级是 enforcer 图的一部分,变更须重载
+    }
     return {
       ...(await this.toRoleView({
         ...row,
+        name,
         userCount: await this.usersRepo.countUsersOfRole(key),
       })),
       rules: await this.usersRepo.listRulesByRole(key),
     };
+  }
+
+  /**
+   * 校验并规整继承声明:父角色须存在、不得含自身、不得成环
+   * (在剔除该角色现有出边后的图上,自各 parent 向上追溯,能回到该角色即成环)。
+   */
+  private async resolveInheritance(
+    roleKey: string,
+    parents: string[] | undefined,
+  ): Promise<string[]> {
+    if (!parents || parents.length === 0) return [];
+    const unique = [...new Set(parents)];
+    if (unique.includes(roleKey)) {
+      throw new BadRequestException("角色不能继承自身");
+    }
+    for (const parent of unique) {
+      if (!(await this.usersRepo.findRoleByKey(parent))) {
+        throw new BadRequestException(`继承的目标角色不存在:${parent}`);
+      }
+    }
+    const edges = await this.usersRepo.listRoleGraph();
+    const upward = new Map<string, string[]>();
+    for (const { child, parent } of edges) {
+      if (child === roleKey) continue;
+      upward.set(child, [...(upward.get(child) ?? []), parent]);
+    }
+    const stack = [...unique];
+    const seen = new Set<string>();
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (cur === roleKey) throw new BadRequestException("继承关系成环");
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      stack.push(...(upward.get(cur) ?? []));
+    }
+    return unique;
   }
 
   async removeRole(key: string): Promise<void> {

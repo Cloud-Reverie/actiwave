@@ -29,7 +29,9 @@ export type Gender = z.infer<typeof GenderSchema>;
 export const UserStatusSchema = z.enum(USER_STATUS_VALUES);
 export type UserStatus = z.infer<typeof UserStatusSchema>;
 
-export const RoleKeySchema = z.enum(ROLE_VALUES);
+// 动态 RBAC(ADR-008/011):角色 key 是数据(roles 表),不再是封闭枚举;
+// ROLE_VALUES 仅作 UI 初始展示/排序参考,输入与响应位置一律放开为 string
+export const RoleKeySchema = z.string().trim().min(1);
 export type RoleKey = z.infer<typeof RoleKeySchema>;
 
 /** 用户名:2-32 位,字母/数字/下划线/中文 */

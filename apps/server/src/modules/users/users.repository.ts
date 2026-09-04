@@ -105,6 +105,14 @@ export class UsersRepository {
     return row;
   }
 
+  /** 找出不存在于 roles 表的 key(动态 RBAC:角色 key 为数据,调用方须自行校验) */
+  async findMissingRoleKeys(roleKeys: string[]): Promise<string[]> {
+    if (roleKeys.length === 0) return [];
+    const rows = await db.select({ key: roles.key }).from(roles);
+    const known = new Set(rows.map((r) => r.key));
+    return roleKeys.filter((k) => !known.has(k));
+  }
+
   /** 整体替换用户的角色集合(事务);角色 key 必须已存在(seed 负责) */
   async setRoles(userId: string, roleKeys: string[]): Promise<string[]> {
     return db.transaction(async (tx) => {
@@ -228,12 +236,39 @@ export class UsersRepository {
     return row;
   }
 
-  /** 删除角色行及其策略行;返回是否确有删除 */
+  /** 删除角色行及其策略行与层级边(作为子角色/作为父角色);返回是否确有删除 */
   async deleteRole(key: string): Promise<boolean> {
     return db.transaction(async (tx) => {
       await tx.delete(casbinRule).where(eq(casbinRule.v0, key));
+      await tx
+        .delete(casbinRule)
+        .where(and(eq(casbinRule.ptype, "g"), eq(casbinRule.v1, key)));
       const rows = await tx.delete(roles).where(eq(roles.key, key)).returning();
       return rows.length > 0;
+    });
+  }
+
+  // ---------- 角色层级(casbin_rule,仅 g 行;ADR-011) ----------
+
+  /** 全部层级边(child → parent);防环检查用 */
+  async listRoleGraph(): Promise<Array<{ child: string; parent: string }>> {
+    return db
+      .select({ child: casbinRule.v0, parent: casbinRule.v1 })
+      .from(casbinRule)
+      .where(eq(casbinRule.ptype, "g"));
+  }
+
+  /** 整体替换某角色的直接上级(空数组 = 无继承) */
+  async setInheritance(roleKey: string, parents: string[]): Promise<void> {
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(casbinRule)
+        .where(and(eq(casbinRule.ptype, "g"), eq(casbinRule.v0, roleKey)));
+      if (parents.length > 0) {
+        await tx.insert(casbinRule).values(
+          parents.map((parent) => ({ ptype: "g", v0: roleKey, v1: parent, v2: "" })),
+        );
+      }
     });
   }
 

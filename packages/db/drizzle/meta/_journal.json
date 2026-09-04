@@ -22,6 +22,13 @@
       "when": 1788590000000,
       "tag": "0002_wysiwyg_rbac",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1788600000000,
+      "tag": "0003_role_hierarchy",
+      "breakpoints": true
     }
   ]
 }

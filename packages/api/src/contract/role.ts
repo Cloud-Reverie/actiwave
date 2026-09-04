@@ -29,12 +29,19 @@ export const RoleCreateSchema = z.object({
       "标识须为 2-32 位小写字母开头的字母/数字/下划线/连字符",
     ),
   name: z.string().trim().min(1, "名称不能为空").max(32, "最多 32 个字符"),
+  // 直接上级角色(ADR-011 层级入库):创建即声明继承;须为已存在角色,服务端防环
+  inherits: z.array(z.string().trim().min(1)).optional(),
 });
 export type RoleCreateInput = z.infer<typeof RoleCreateSchema>;
 
-export const RoleUpdateSchema = z.object({
-  name: z.string().trim().min(1, "名称不能为空").max(32, "最多 32 个字符"),
-});
+export const RoleUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1, "名称不能为空").max(32, "最多 32 个字符").optional(),
+    inherits: z.array(z.string().trim().min(1)).optional(),
+  })
+  .refine((v) => v.name !== undefined || v.inherits !== undefined, {
+    message: "至少提供 name 或 inherits 之一",
+  });
 export type RoleUpdateInput = z.infer<typeof RoleUpdateSchema>;
 
 /** 一条路径规则(effect=deny 优先于 allow,UI 须标注慎用) */
@@ -103,7 +110,7 @@ export const roleListEndpoint = defineEndpoint({
 export const roleCreateEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/admin/roles",
-  summary: "新建角色(key 不可改)",
+  summary: "新建角色(key 不可改;可声明继承)",
   tag: "管理端",
   auth: true,
   body: RoleCreateSchema,
@@ -127,14 +134,14 @@ export const roleGetEndpoint = defineEndpoint({
 export const roleUpdateEndpoint = defineEndpoint({
   method: "PATCH",
   path: "/api/admin/roles/{key}",
-  summary: "修改角色显示名(key 不可改)",
+  summary: "修改角色显示名/继承(key 不可改)",
   tag: "管理端",
   auth: true,
   params: { key: z.string() },
   body: RoleUpdateSchema,
   response: RoleDetailSchema,
   successStatus: 200,
-  extraErrors: { 404: "角色不存在" },
+  extraErrors: { 400: "继承关系非法(不存在/成环)", 404: "角色不存在" },
 });
 
 export const roleDeleteEndpoint = defineEndpoint({

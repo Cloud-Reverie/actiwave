@@ -2,7 +2,6 @@
 
 import {
   GENDER_VALUES,
-  ROLE_VALUES,
   USER_STATUS_VALUES,
   type Gender,
   type PublicUser,
@@ -14,6 +13,7 @@ import { useAdminCreateUser, useAdminUpdateUser } from "@qianmu/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { RoleCheckboxGroup } from "./role-checkbox-group";
 
 export const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -154,16 +154,7 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
           </label>
           <fieldset className="roles-fieldset">
             <legend>角色</legend>
-            {ROLE_VALUES.map((key) => (
-              <label key={key} className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={roles.includes(key)}
-                  onChange={() => toggleRole(key)}
-                />
-                {ROLE_LABELS[key]}
-              </label>
-            ))}
+            <RoleCheckboxGroup value={roles} onToggle={toggleRole} />
           </fieldset>
 
           {formError && <p className="form-error">{formError}</p>}

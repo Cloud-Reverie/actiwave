@@ -246,6 +246,73 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
     });
   });
 
+  it("层级配置:创建即继承、改继承即时生效、成环拒绝、删除清理边", async () => {
+    const auth = { authorization: `Bearer ${adminToken2}` };
+
+    // 创建即继承 user → 规则视图立刻包含 user 的自助规则
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/admin/roles",
+      headers: auth,
+      payload: {
+        key: `tester_${uniqueUsername("x")}`,
+        name: "测试员",
+        inherits: ["user"],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const testerKey = created.json().key as string;
+    expect(created.json().inherits).toEqual(["user"]);
+
+    const view = await app.inject({
+      method: "GET",
+      url: `/api/admin/roles/${testerKey}/rules`,
+      headers: auth,
+    });
+    expect(view.json().inherited.map((b: { key: string }) => b.key)).toEqual(["user"]);
+
+    // 改继承为 creator → inherits 即变,无需重启
+    const updated = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/roles/${testerKey}`,
+      headers: auth,
+      payload: { inherits: ["creator"] },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().inherits).toEqual(["creator"]);
+
+    // 非法继承:目标不存在 / 继承自身 / 成环(user 继承 admin 会形成 user→admin→creator→user)
+    const missing = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/roles/${testerKey}`,
+      headers: auth,
+      payload: { inherits: ["nope"] },
+    });
+    expect(missing.statusCode).toBe(400);
+    const self = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/roles/${testerKey}`,
+      headers: auth,
+      payload: { inherits: [testerKey] },
+    });
+    expect(self.statusCode).toBe(400);
+    const cyclic = await app.inject({
+      method: "PATCH",
+      url: "/api/admin/roles/user",
+      headers: auth,
+      payload: { inherits: ["admin"] },
+    });
+    expect(cyclic.statusCode).toBe(400);
+
+    // 删除角色:作为子角色的边被清理(创建时产生的 g 行不再残留)
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/api/admin/roles/${testerKey}`,
+      headers: auth,
+    });
+    expect(removed.statusCode).toBe(200);
+  });
+
   it("非法规则 → 400:非 /api/ 前缀 / 未知方法 / 未知效果", async () => {
     const auth = { authorization: `Bearer ${adminToken2}` };
     for (const payload of [

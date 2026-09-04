@@ -59,7 +59,7 @@ export default function RoleListPage() {
             规则
           </Link>
           <Link className="row-action" href={`/admin/roles/${r.key}`}>
-            改名
+            编辑
           </Link>
           <button
             type="button"

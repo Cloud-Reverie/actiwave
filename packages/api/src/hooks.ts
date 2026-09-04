@@ -131,8 +131,8 @@ export function useAdminRole(key: string) {
 export function useAdminUpdateRole() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ key, name }: { key: string; name: string }) =>
-      api.adminUpdateRole(key, { name }),
+    mutationFn: ({ key, ...patch }: { key: string } & { name?: string; inherits?: string[] }) =>
+      api.adminUpdateRole(key, patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
   });
 }
@@ -140,7 +140,8 @@ export function useAdminUpdateRole() {
 export function useAdminCreateRole() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { key: string; name: string }) => api.adminCreateRole(input),
+    mutationFn: (input: { key: string; name: string; inherits?: string[] }) =>
+      api.adminCreateRole(input),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
   });
 }

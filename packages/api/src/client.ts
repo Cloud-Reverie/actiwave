@@ -33,6 +33,7 @@ import {
   type PublicUser,
   type RegisterInput,
   type RoleDetail,
+  type RoleCreateInput,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -196,7 +197,7 @@ export const api = {
     request("PATCH", fillPath(roleUpdateEndpoint.path, { key }), patch).then(
       (d) => RoleDetailSchema.parse(d),
     ),
-  adminCreateRole: (input: { key: string; name: string }): Promise<RoleView> =>
+  adminCreateRole: (input: RoleCreateInput): Promise<RoleView> =>
     request("POST", roleCreateEndpoint.path, input).then((d) =>
       RoleViewSchema.parse(d),
     ),

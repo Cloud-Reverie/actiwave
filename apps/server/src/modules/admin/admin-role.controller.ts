@@ -51,7 +51,7 @@ export class AdminRoleController {
     @Param("key", new ZodValidationPipe(z.string().min(1))) key: string,
     @Body(new ZodValidationPipe(RoleUpdateSchema)) body: RoleUpdateInput,
   ): Promise<RoleDetail> {
-    return this.admin.updateRoleName(key, body);
+    return this.admin.updateRole(key, body);
   }
 
   @Delete(":key")
