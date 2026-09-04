@@ -27,6 +27,7 @@
 | P-15 | Docker 与部署 | pnpm 10 deploy 要求 inject-workspace-packages,不采用 |
 | P-16 | Docker 与部署 | nginx 配置自管 443 ssl 块,防 certbot 配置被覆盖 |
 | P-17 | Docker 与部署 | 服务器拉不到 Docker Hub,走镜像加速 |
+| P-18 | 契约与客户端 | 端点对象 .path 是含 {id} 的模板,客户端拼路径必须 fillPath |
 
 ## 详情
 
@@ -113,3 +114,8 @@
 
 #### P-17 · 服务器拉不到 Docker Hub
 - 对策:阿里云 ECS 上用镜像加速(/etc/docker/daemon.json 配 daocloud/1ms.run);get.docker.com 被墙,装 docker 用阿里云内网 apt 源。
+
+#### P-18 · 端点对象的 path 是模板,客户端不能直接当 URL 用
+- 症状:浏览器控制台请求打到 `/api/xxx/%7Bid%7D`(字面量 {id} 的 URL 编码),服务端 uuid 校验拒为 400;无参数的接口(列表)正常,带路径参数的接口(详情/更新/删除)全坏。
+- 根因:端点聚合重构时把 `apiPaths.adminUser(id)`(函数,填参)误换成 `endpoint.path`(模板字符串 `/api/admin/users/{id}`),id 参数被静默丢弃——签名还在,编译不报错。
+- 对策:契约提供 `fillPath(template, params)`(替换占位 + 编码,缺参即抛),客户端一切带路径参数的请求必须经它;回归测试断言请求 URL 含实际 id 而非 %7B 字面量(packages/api client.test.ts)。
