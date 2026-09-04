@@ -2,7 +2,7 @@ import type { Adapter, Model } from "casbin";
 import { eq } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { roles, userRoles } from "@qianmu/db";
-import { INITIAL_POLICY_RULES } from "./policy-rules";
+import { INITIAL_POLICY_RULES, ROLE_HIERARCHY } from "./policy-rules";
 
 /**
  * 自定义 Adapter:
@@ -18,6 +18,10 @@ export class DbBackedAdapter implements Adapter {
       .innerJoin(roles, eq(roles.id, userRoles.roleId));
     for (const row of gRows) {
       await model.addPolicy("g", "g", [row.userId, row.roleKey]);
+    }
+    // 角色层级(ADR-009):admin ⊇ creator ⊇ user,规则向上继承
+    for (const [child, parent] of ROLE_HIERARCHY) {
+      await model.addPolicy("g", "g", [child, parent]);
     }
     for (const rule of INITIAL_POLICY_RULES) {
       await model.addPolicy("p", "p", [rule.sub, rule.obj, rule.act, rule.eft]);

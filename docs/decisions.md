@@ -59,3 +59,10 @@
 - 取舍:权限点命名抽象(admin:user:manage 等)整体退役——它对调用方无信息量且是双源隐患;细粒度需求出现时加路径规则而非拆权限点。用户↔角色变更后同步 `enforcer.reload()`(单实例即时生效;多实例需 watcher,未做)。
 - 初始规则:`admin → /api/admin/*`;`* → /api/users/me、/api/users/me/become-creator`(登录即可用);@Public 路由(登录/注册/健康)旁路判定。
 - 后果:新增接口默认继承所在模块的通配规则(模块未覆盖时 403,先补规则);细粒度需求(能看不能删)通过加规则实现,不再拆权限点;多实例部署需引入策略 watcher。
+
+## ADR-009 · 权限金字塔:默认拒绝 + 角色层级(2026-09-04)
+
+- 背景:期望明确的目标状态——admin 拥有全部页面与 API;creator 在其下禁用 admin 区;user 再禁用 creator 区(金字塔 admin ⊇ creator ⊇ user)。
+- 决策:**加法实现,不做减法**。① admin 一条全量通配规则(`p, admin, *, *, allow`,新模块自动覆盖);② 显式角色层级 g 链(creator→user、admin→creator),新模块规则挂对应层、上层自动继承;③ 保留默认拒绝——"禁用某区"从未授权中免费获得,无需显式 deny。
+- 否决:减法语义(先给全部再 deny 掉)。两条硬理由:① fail-open——新接口默认对 creator/user 开放,漏配 deny 即事故(默认拒绝体系下漏配 allow 只是 403);② deny-override 与多角色正交冲突——seed 管理员持全部三角色,user 角色的 deny 会把管理员锁在管理端之外,除非再引入优先级语义。
+- 后果:deny 规则降级为"特例豁免"用途(如封禁单项能力),当前无场景;admin 详情页规则显示为通配一条;creator/user 直接规则为空(继承 user 层全局自助规则 + 未来模块规则)。

@@ -12,5 +12,5 @@ g = _, _
 e = some(where (p.eft == allow)) && !some(where (p.eft == deny))
 
 [matchers]
-m = (p.sub == "*" || g(r.sub, p.sub)) && (keyMatch2(r.obj, p.obj) || r.obj == p.obj) && (p.act == "*" || r.act == p.act)
+m = (p.sub == "*" || g(r.sub, p.sub)) && (p.obj == "*" || keyMatch2(r.obj, p.obj) || r.obj == p.obj) && (p.act == "*" || r.act == p.act)
 `;

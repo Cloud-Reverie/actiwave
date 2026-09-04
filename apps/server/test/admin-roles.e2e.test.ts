@@ -64,9 +64,9 @@ describe("管理端角色管理(e2e)", () => {
     // 注册即 user:两个账号都持有
     expect(byKey.get("user")!.userCount).toBe(2);
     expect(byKey.get("creator")!.userCount).toBe(0);
-    // 路径规则来自 Casbin 策略:admin 域一条通配规则覆盖全部管理接口
+    // 路径规则来自 Casbin 策略:admin 一条全量通配(金字塔顶层)
     expect(byKey.get("admin")!.rules).toContainEqual({
-      pattern: "/api/admin/*",
+      pattern: "*",
       method: "*",
       effect: "allow",
     });
