@@ -1,14 +1,14 @@
 import type { Adapter, Model } from "casbin";
 import { eq } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { roles, userRoles } from "@qianmu/db";
+import { casbinRule, roles, userRoles } from "@qianmu/db";
 import { INITIAL_POLICY_RULES, ROLE_HIERARCHY } from "./policy-rules";
 
 /**
  * 自定义 Adapter:
  * - g(用户↔角色)实时读现有表 user_roles(以数据库为事实源,不另建策略表);
- * - p(路径规则)来自代码声明的 INITIAL_POLICY_RULES。
- * 写方法为 no-op:角色绑定走业务 API 写库,策略随版本走代码。
+ * - p(路径规则)读 casbin_rule 表(管理端规则 CRUD 的存储,种子写入初始规则)。
+ * 写方法为 no-op:两个事实源都由业务 API 写库,enforcer.reload() 负责同步。
  */
 export class DbBackedAdapter implements Adapter {
   async loadPolicy(model: Model): Promise<void> {
@@ -23,8 +23,14 @@ export class DbBackedAdapter implements Adapter {
     for (const [child, parent] of ROLE_HIERARCHY) {
       await model.addPolicy("g", "g", [child, parent]);
     }
-    for (const rule of INITIAL_POLICY_RULES) {
-      await model.addPolicy("p", "p", [rule.sub, rule.obj, rule.act, rule.eft]);
+    const pRows = await db.select().from(casbinRule).where(eq(casbinRule.ptype, "p"));
+    for (const row of pRows) {
+      await model.addPolicy("p", "p", [
+        row.v0,
+        row.v1,
+        row.v2,
+        row.v3 ?? "allow",
+      ]);
     }
   }
 

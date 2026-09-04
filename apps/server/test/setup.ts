@@ -31,13 +31,13 @@ async function prepareTestDb(): Promise<void> {
     migrationsFolder: join(import.meta.dirname, "..", "..", "..", "packages", "db", "drizzle"),
   });
 
-  // 种角色(register 依赖 roles 表有 user;become-creator 依赖 creator)
+  // 种角色(register 依赖 roles 表有 user;become-creator 依赖 creator;系统角色标记 is_system)
   for (const def of [
     { key: "user", name: "普通用户" },
     { key: "creator", name: "创作者" },
     { key: "admin", name: "管理员" },
   ]) {
-    await db.insert(roles).values(def).onConflictDoNothing();
+    await db.insert(roles).values({ ...def, isSystem: true }).onConflictDoNothing();
   }
   await client.end();
 

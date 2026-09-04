@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { UsersRepository } from "../src/modules/users/users.repository";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
 
@@ -26,9 +28,8 @@ beforeAll(async () => {
 
   const admin = await register(uniqueUsername("admin"));
   adminToken = admin.token;
-  await app.get(
-    (await import("../src/modules/users/users.repository")).UsersRepository,
-  ).grantRole(admin.userId, "admin");
+  await app.get(UsersRepository).grantRole(admin.userId, "admin");
+  await app.get(CasbinService).reload(); // 直写仓库绕过服务层,需手动同步策略
   const member = await register(uniqueUsername("member"));
   memberToken = member.token;
 });
@@ -47,7 +48,7 @@ describe("管理端角色管理(e2e)", () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it("角色列表:三个系统角色,含用户数与权限点", async () => {
+  it("角色列表:三个系统角色,含用户数与系统标记", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/admin/roles",
@@ -60,16 +61,15 @@ describe("管理端角色管理(e2e)", () => {
       "creator",
       "admin",
     ]);
-    const byKey = new Map(roles.map((r: { key: string; userCount: number; rules: unknown[] }) => [r.key, r]));
+    const byKey = new Map(
+      roles.map((r: { key: string; userCount: number; isSystem: boolean }) => [r.key, r]),
+    );
     // 注册即 user:两个账号都持有
     expect(byKey.get("user")!.userCount).toBe(2);
     expect(byKey.get("creator")!.userCount).toBe(0);
-    // 路径规则来自 Casbin 策略:admin 一条全量通配(金字塔顶层)
-    expect(byKey.get("admin")!.rules).toContainEqual({
-      pattern: "*",
-      method: "*",
-      effect: "allow",
-    });
+    // 三个系统角色带 isSystem 标记
+    expect(byKey.get("user")!.isSystem).toBe(true);
+    expect(byKey.get("admin")!.isSystem).toBe(true);
   });
 
   it("改名:显示名更新,key 与规则不变;非法输入 → 400", async () => {
@@ -107,5 +107,96 @@ describe("管理端角色管理(e2e)", () => {
       payload: { name: "x" },
     });
     expect(unknownKey.statusCode).toBe(400);
+  });
+});
+
+describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
+  let adminToken2: string;
+  let createdRuleId: string;
+
+  beforeAll(async () => {
+    const admin = await register(uniqueUsername("rbacadmin"));
+    adminToken2 = admin.token;
+    await app.get(UsersRepository).grantRole(admin.userId, "admin");
+    await app.get(CasbinService).reload(); // 直写仓库绕过服务层,需手动同步策略
+  });
+
+  it("详情返回角色与绑定规则(含种子全量通配)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/admin/roles/admin",
+      headers: { authorization: `Bearer ${adminToken2}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const detail = res.json();
+    expect(detail.isSystem).toBe(true);
+    expect(detail.rules).toContainEqual({
+      id: expect.any(String),
+      pattern: "*",
+      method: "*",
+      effect: "allow",
+    });
+    createdRuleId = detail.rules[0]!.id;
+  });
+
+  it("规则 CRUD:新增 → 列表可见 → 更新 → 删除,并驱动授权判定", async () => {
+    const auth = { authorization: `Bearer ${adminToken2}` };
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/admin/roles/admin/rules",
+      headers: auth,
+      payload: { pattern: "/api/admin/users", method: "GET", effect: "deny" },
+    });
+    expect(created.statusCode).toBe(201);
+    createdRuleId = created.json().id;
+
+    // deny 即刻生效:admin 访问被自身 deny 规则拒绝
+    const denied = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { authorization: `Bearer ${adminToken2}` },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    // 更新为 allow → 恢复
+    const updated = await app.inject({
+      method: "PUT",
+      url: `/api/admin/roles/admin/rules/${createdRuleId}`,
+      headers: auth,
+      payload: { pattern: "/api/admin/users", method: "GET", effect: "allow" },
+    });
+    expect(updated.statusCode).toBe(200);
+    const allowed = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { authorization: `Bearer ${adminToken2}` },
+    });
+    expect(allowed.statusCode).toBe(200);
+
+    // 删除规则
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/api/admin/roles/admin/rules/${createdRuleId}`,
+      headers: auth,
+    });
+    expect(removed.statusCode).toBe(200);
+  });
+
+  it("非法规则 → 400:非 /api/ 前缀 / 未知方法 / 未知效果", async () => {
+    const auth = { authorization: `Bearer ${adminToken2}` };
+    for (const payload of [
+      { pattern: "/web/page", method: "GET", effect: "allow" },
+      { pattern: "/api/x", method: "TELEPORT", effect: "allow" },
+      { pattern: "/api/x", method: "GET", effect: "maybe" },
+    ]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/admin/roles/admin/rules",
+        headers: auth,
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
   });
 });

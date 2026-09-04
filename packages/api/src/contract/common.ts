@@ -213,7 +213,7 @@ export function createFilteredSchema<
  * server(文档生成/漂移检查)与 client(路径来源)都从这里取,不再各自维护路径。
  */
 export interface EndpointDef {
-  method: "GET" | "POST" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** 含 /api 前缀的完整路径;路径参数写 {id} */
   path: string;
   summary: string;

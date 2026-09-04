@@ -2,6 +2,8 @@ import {
   AdminUserPageSchema,
   AuthResultSchema,
   PublicUserSchema,
+  RoleDetailSchema,
+  RoleRuleSchema,
   RoleViewSchema,
   adminUserCreateEndpoint,
   adminUserDeleteEndpoint,
@@ -12,8 +14,14 @@ import {
   authRegisterEndpoint,
   becomeCreatorEndpoint,
   meEndpoint,
+  roleCreateEndpoint,
+  roleDeleteEndpoint,
   roleGetEndpoint,
   roleListEndpoint,
+  roleRuleCreateEndpoint,
+  roleRuleDeleteEndpoint,
+  roleRuleUpdateEndpoint,
+  roleRulesListEndpoint,
   roleUpdateEndpoint,
   updateMeEndpoint,
   type AdminCreateUserInput,
@@ -23,6 +31,8 @@ import {
   type LoginInput,
   type PublicUser,
   type RegisterInput,
+  type RoleDetail,
+  type RoleRule,
   type RoleUpdateInput,
   type RoleView,
   fillPath,
@@ -173,12 +183,51 @@ export const api = {
     request("GET", roleListEndpoint.path).then((d) =>
       z.array(RoleViewSchema).parse(d),
     ),
-  adminRole: (key: string): Promise<RoleView> =>
+  adminRole: (key: string): Promise<RoleDetail> =>
     request("GET", fillPath(roleGetEndpoint.path, { key })).then((d) =>
+      RoleDetailSchema.parse(d),
+    ),
+  adminUpdateRole: (
+    key: string,
+    patch: RoleUpdateInput,
+  ): Promise<RoleDetail> =>
+    request("PATCH", fillPath(roleUpdateEndpoint.path, { key }), patch).then(
+      (d) => RoleDetailSchema.parse(d),
+    ),
+  adminCreateRole: (input: { key: string; name: string }): Promise<RoleView> =>
+    request("POST", roleCreateEndpoint.path, input).then((d) =>
       RoleViewSchema.parse(d),
     ),
-  adminUpdateRole: (key: string, patch: RoleUpdateInput): Promise<RoleView> =>
-    request("PATCH", fillPath(roleUpdateEndpoint.path, { key }), patch).then(
-      (d) => RoleViewSchema.parse(d),
+  adminDeleteRole: (key: string): Promise<void> =>
+    request("DELETE", fillPath(roleDeleteEndpoint.path, { key })).then(
+      () => undefined,
     ),
+
+  // ---------- 角色路径规则 ----------
+  adminRoleRules: (key: string): Promise<RoleRule[]> =>
+    request("GET", fillPath(roleRulesListEndpoint.path, { key })).then((d) =>
+      z.array(RoleRuleSchema).parse(d),
+    ),
+  adminCreateRoleRule: (
+    key: string,
+    input: { pattern: string; method: string; effect: "allow" | "deny" },
+  ): Promise<RoleRule> =>
+    request("POST", fillPath(roleRuleCreateEndpoint.path, { key }), input).then(
+      (d) => RoleRuleSchema.parse(d),
+    ),
+  adminUpdateRoleRule: (
+    key: string,
+    ruleId: string,
+    input: { pattern: string; method: string; effect: "allow" | "deny" },
+  ): Promise<RoleRule> =>
+    request(
+      "PUT",
+      fillPath(roleRuleUpdateEndpoint.path, { key, ruleId }),
+      input,
+    ).then((d) => RoleRuleSchema.parse(d)),
+  adminDeleteRoleRule: (key: string, ruleId: string): Promise<void> =>
+    request(
+      "DELETE",
+      fillPath(roleRuleDeleteEndpoint.path, { key, ruleId }),
+    ).then(() => undefined),
 };

@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { roles, userRoles, users, type NewUserRow, type UserRow } from "@qianmu/db";
+import { casbinRule, roles, userRoles, users, type NewUserRow, type UserRow } from "@qianmu/db";
 
 export interface UserWithRoleKeys {
   user: UserRow;
@@ -94,48 +94,14 @@ export class UsersRepository {
     return row;
   }
 
-  /** 角色列表(含每角色用户数;leftJoin 计数,无用户为 0) */
-  async listRolesWithCounts(): Promise<
-    Array<{ key: string; name: string; userCount: number }>
-  > {
-    return db
-      .select({
-        key: roles.key,
-        name: roles.name,
-        userCount: sql<number>`count(${userRoles.userId})`.mapWith(Number),
-      })
-      .from(roles)
-      .leftJoin(userRoles, eq(userRoles.roleId, roles.id))
-      .groupBy(roles.id, roles.key, roles.name, roles.createdAt)
-      .orderBy(asc(roles.createdAt));
-  }
-
-  async findRoleByKey(key: string): Promise<{ key: string; name: string } | undefined> {
+  async findRoleByKey(
+    key: string,
+  ): Promise<{ key: string; name: string; isSystem: boolean } | undefined> {
     const [row] = await db
-      .select({ key: roles.key, name: roles.name })
+      .select({ key: roles.key, name: roles.name, isSystem: roles.isSystem })
       .from(roles)
       .where(eq(roles.key, key))
       .limit(1);
-    return row;
-  }
-
-  /** 持有该角色的用户数 */
-  async countUsersOfRole(key: string): Promise<number> {
-    const [row] = await db
-      .select({ count: sql<number>`count(*)`.mapWith(Number) })
-      .from(userRoles)
-      .innerJoin(roles, eq(roles.id, userRoles.roleId))
-      .where(eq(roles.key, key));
-    return row?.count ?? 0;
-  }
-
-  /** 改角色显示名(key 为代码引用,不可变);返回 undefined 表示角色不存在 */
-  async updateRoleName(key: string, name: string): Promise<{ key: string; name: string } | undefined> {
-    const [row] = await db
-      .update(roles)
-      .set({ name })
-      .where(eq(roles.key, key))
-      .returning({ key: roles.key, name: roles.name });
     return row;
   }
 
@@ -210,6 +176,158 @@ export class UsersRepository {
   /** 删除用户;user_roles 由外键级联清除。返回是否确有删除 */
   async deleteById(id: string): Promise<boolean> {
     const rows = await db.delete(users).where(eq(users.id, id)).returning();
+    return rows.length > 0;
+  }
+
+  // ---------- 角色(动态 RBAC) ----------
+
+  async listRolesWithMeta(): Promise<
+    Array<{ key: string; name: string; isSystem: boolean; userCount: number }>
+  > {
+    return db
+      .select({
+        key: roles.key,
+        name: roles.name,
+        isSystem: roles.isSystem,
+        userCount: sql<number>`count(${userRoles.userId})`.mapWith(Number),
+      })
+      .from(roles)
+      .leftJoin(userRoles, eq(userRoles.roleId, roles.id))
+      .groupBy(roles.id, roles.key, roles.name, roles.isSystem, roles.createdAt)
+      .orderBy(asc(roles.createdAt));
+  }
+
+  /** 建号即绑 user,故新角色的 userCount 恒为 0 */
+  async countUsersOfRole(key: string): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(eq(roles.key, key));
+    return row?.count ?? 0;
+  }
+
+  async createRole(key: string, name: string): Promise<{ key: string; name: string; isSystem: boolean }> {
+    const [row] = await db
+      .insert(roles)
+      .values({ key, name, isSystem: false })
+      .returning({ key: roles.key, name: roles.name, isSystem: roles.isSystem });
+    return row!;
+  }
+
+  /** 改角色显示名;返回 undefined 表示角色不存在 */
+  async updateRoleName(
+    key: string,
+    name: string,
+  ): Promise<{ key: string; name: string; isSystem: boolean } | undefined> {
+    const [row] = await db
+      .update(roles)
+      .set({ name })
+      .where(eq(roles.key, key))
+      .returning({ key: roles.key, name: roles.name, isSystem: roles.isSystem });
+    return row;
+  }
+
+  /** 删除角色行及其策略行;返回是否确有删除 */
+  async deleteRole(key: string): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      await tx.delete(casbinRule).where(eq(casbinRule.v0, key));
+      const rows = await tx.delete(roles).where(eq(roles.key, key)).returning();
+      return rows.length > 0;
+    });
+  }
+
+  // ---------- 路径规则(casbin_rule,仅 p 行) ----------
+
+  async listRulesByRole(
+    roleKey: string,
+  ): Promise<Array<{ id: string; pattern: string; method: string; effect: "allow" | "deny" }>> {
+    const rows = await db
+      .select({
+        id: casbinRule.id,
+        pattern: casbinRule.v1,
+        method: casbinRule.v2,
+        effect: casbinRule.v3,
+      })
+      .from(casbinRule)
+      .where(and(eq(casbinRule.ptype, "p"), eq(casbinRule.v0, roleKey)))
+      .orderBy(asc(casbinRule.id));
+    return rows as Array<{
+      id: string;
+      pattern: string;
+      method: string;
+      effect: "allow" | "deny";
+    }>;
+  }
+
+  async findRuleById(ruleId: string): Promise<{
+    id: string;
+    v0: string;
+    pattern: string;
+    method: string;
+    effect: "allow" | "deny";
+  } | undefined> {
+    const [row] = await db
+      .select({
+        id: casbinRule.id,
+        v0: casbinRule.v0,
+        pattern: casbinRule.v1,
+        method: casbinRule.v2,
+        effect: casbinRule.v3,
+      })
+      .from(casbinRule)
+      .where(and(eq(casbinRule.id, ruleId), eq(casbinRule.ptype, "p")))
+      .limit(1);
+    return row as
+      | { id: string; v0: string; pattern: string; method: string; effect: "allow" | "deny" }
+      | undefined;
+  }
+
+  async createRule(
+    roleKey: string,
+    input: { pattern: string; method: string; effect: "allow" | "deny" },
+  ): Promise<{ id: string; pattern: string; method: string; effect: "allow" | "deny" }> {
+    const [row] = await db
+      .insert(casbinRule)
+      .values({
+        ptype: "p",
+        v0: roleKey,
+        v1: input.pattern,
+        v2: input.method,
+        v3: input.effect,
+      })
+      .returning({
+        id: casbinRule.id,
+        pattern: casbinRule.v1,
+        method: casbinRule.v2,
+        effect: casbinRule.v3,
+      });
+    return row as { id: string; pattern: string; method: string; effect: "allow" | "deny" };
+  }
+
+  /** 整体替换规则内容;返回 undefined 表示规则不存在 */
+  async updateRule(
+    ruleId: string,
+    input: { pattern: string; method: string; effect: "allow" | "deny" },
+  ): Promise<{ id: string; pattern: string; method: string; effect: "allow" | "deny" } | undefined> {
+    const [row] = await db
+      .update(casbinRule)
+      .set({ v1: input.pattern, v2: input.method, v3: input.effect })
+      .where(and(eq(casbinRule.id, ruleId), eq(casbinRule.ptype, "p")))
+      .returning({
+        id: casbinRule.id,
+        pattern: casbinRule.v1,
+        method: casbinRule.v2,
+        effect: casbinRule.v3,
+      });
+    return row as { id: string; pattern: string; method: string; effect: "allow" | "deny" } | undefined;
+  }
+
+  async deleteRuleById(ruleId: string): Promise<boolean> {
+    const rows = await db
+      .delete(casbinRule)
+      .where(and(eq(casbinRule.id, ruleId), eq(casbinRule.ptype, "p")))
+      .returning();
     return rows.length > 0;
   }
 }

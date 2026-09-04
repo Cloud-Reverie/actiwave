@@ -136,3 +136,60 @@ export function useAdminUpdateRole() {
     onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
   });
 }
+
+export function useAdminCreateRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { key: string; name: string }) => api.adminCreateRole(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}
+
+export function useAdminDeleteRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api.adminDeleteRole(key),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}
+
+// ---------- 角色路径规则 ----------
+
+export function useAdminRoleRules(key: string) {
+  return useQuery({
+    queryKey: [...adminRolesQueryRoot, key, "rules"],
+    queryFn: () => api.adminRoleRules(key),
+    enabled: key.length > 0,
+  });
+}
+
+export function useAdminCreateRoleRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, ...input }: { key: string; pattern: string; method: string; effect: "allow" | "deny" }) =>
+      api.adminCreateRoleRule(key, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}
+
+export function useAdminUpdateRoleRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      key,
+      ruleId,
+      ...input
+    }: { key: string; ruleId: string } & { pattern: string; method: string; effect: "allow" | "deny" }) =>
+      api.adminUpdateRoleRule(key, ruleId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}
+
+export function useAdminDeleteRoleRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, ruleId }: { key: string; ruleId: string }) =>
+      api.adminDeleteRoleRule(key, ruleId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}

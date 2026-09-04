@@ -55,8 +55,9 @@ export default function EditRolePage() {
               绑定规则:
               {role.rules.length > 0
                 ? role.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
-                : "—"}
-              (由系统定义)
+                : "无"}
+              　
+              <Link href={`/admin/roles/${role.key}/rules`}>管理路径规则 →</Link>
             </p>
             {formError && <p className="form-error">{formError}</p>}
             <button type="submit" disabled={updateRole.isPending}>

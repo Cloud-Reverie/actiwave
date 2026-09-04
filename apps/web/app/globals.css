@@ -610,3 +610,38 @@ button.ghost {
 .profile-facts dd {
   margin: 0;
 }
+
+/* ---------- 角色规则管理 ---------- */
+
+.rule-form {
+  display: grid;
+  grid-template-columns: 1fr 140px 160px;
+  gap: 12px;
+  align-items: end;
+  padding: 16px;
+  margin: 16px 0;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.rule-form label {
+  gap: 4px;
+}
+
+.rule-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.rule-form-actions .ghost {
+  margin-top: 0;
+}
+
+.effect-allow {
+  color: #059669;
+}
+
+.effect-deny {
+  color: #dc2626;
+}

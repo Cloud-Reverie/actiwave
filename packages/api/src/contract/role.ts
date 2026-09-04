@@ -4,50 +4,105 @@ import { defineEndpoint, type EndpointDef } from "./common";
 import { RoleKeySchema } from "./user";
 
 /**
- * 角色域契约。设计边界(ADR-004/ADR-008):授权由 Casbin 路径规则驱动
- * (角色 → keyMatch2 通配规则),角色只开放「查看列表 + 改显示名」;
- * key 不可改、新增/删除不开放,规则管理由策略数据承担(暂以代码初始化)。
+ * 角色域契约(动态 RBAC):角色与路径规则均为数据库数据,支持增删改查。
+ * 不变量:① key 创建后不可改;② 系统角色(user/creator/admin)不可删;
+ * ③ 删除角色前提是 userCount=0;④ 规则 pattern 必须以 /api/ 开头;
+ * ⑤ deny 优先于 allow(UI 需标注慎用);⑥ 用户↔角色绑定在用户管理侧,不在本域。
  */
-
-/** 角色绑定的一条路径规则(keyMatch2 通配模板) */
-export const RoleRuleSchema = z.object({
-  pattern: z.string(),
-  method: z.string(),
-  effect: z.enum(["allow", "deny"]),
-});
-export type RoleRule = z.infer<typeof RoleRuleSchema>;
 
 export const RoleViewSchema = z.object({
   key: RoleKeySchema,
   name: z.string(),
+  isSystem: z.boolean(),
   userCount: z.number().int().nonnegative(),
-  rules: z.array(RoleRuleSchema),
 });
 export type RoleView = z.infer<typeof RoleViewSchema>;
+
+export const RoleCreateSchema = z.object({
+  key: z
+    .string()
+    .regex(
+      /^[a-z][a-z0-9_-]{1,31}$/,
+      "标识须为 2-32 位小写字母开头的字母/数字/下划线/连字符",
+    ),
+  name: z.string().trim().min(1, "名称不能为空").max(32, "最多 32 个字符"),
+});
+export type RoleCreateInput = z.infer<typeof RoleCreateSchema>;
 
 export const RoleUpdateSchema = z.object({
   name: z.string().trim().min(1, "名称不能为空").max(32, "最多 32 个字符"),
 });
 export type RoleUpdateInput = z.infer<typeof RoleUpdateSchema>;
 
+/** 一条路径规则(effect=deny 优先于 allow,UI 须标注慎用) */
+export const RoleRuleSchema = z.object({
+  id: z.uuid(),
+  pattern: z.string(),
+  method: z.string(),
+  effect: z.enum(["allow", "deny"]),
+});
+export type RoleRule = z.infer<typeof RoleRuleSchema>;
+
+/** 角色详情 = 视图 + 绑定的路径规则(含 id,供增删改) */
+export const RoleDetailSchema = RoleViewSchema.extend({
+  rules: z.array(RoleRuleSchema),
+});
+export type RoleDetail = z.infer<typeof RoleDetailSchema>;
+
+export const HTTP_METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "*",
+] as const;
+
+export const RoleRuleCreateSchema = z.object({
+  pattern: z
+    .string()
+    .trim()
+    .regex(/^\/api\//, "路径必须以 /api/ 开头"),
+  method: z.enum(HTTP_METHODS),
+  effect: z.enum(["allow", "deny"]),
+});
+export type RoleRuleCreateInput = z.infer<typeof RoleRuleCreateSchema>;
+
+export const RoleRuleUpdateSchema = RoleRuleCreateSchema;
+export type RoleRuleUpdateInput = RoleRuleCreateInput;
+
+// ---------- 端点对象 ----------
+
 export const roleListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/admin/roles",
-  summary: "角色列表(含用户数与权限点)",
+  summary: "角色列表(含用户数)",
   tag: "管理端",
   auth: true,
   response: z.array(RoleViewSchema),
   successStatus: 200,
 });
 
+export const roleCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/admin/roles",
+  summary: "新建角色(key 不可改)",
+  tag: "管理端",
+  auth: true,
+  body: RoleCreateSchema,
+  response: RoleViewSchema,
+  successStatus: 201,
+  extraErrors: { 409: "角色标识已被占用" },
+});
+
 export const roleGetEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/admin/roles/{key}",
-  summary: "角色详情",
+  summary: "角色详情(含绑定规则)",
   tag: "管理端",
   auth: true,
   params: { key: RoleKeySchema },
-  response: RoleViewSchema,
+  response: RoleDetailSchema,
   successStatus: 200,
   extraErrors: { 404: "角色不存在" },
 });
@@ -55,18 +110,89 @@ export const roleGetEndpoint = defineEndpoint({
 export const roleUpdateEndpoint = defineEndpoint({
   method: "PATCH",
   path: "/api/admin/roles/{key}",
-  summary: "修改角色显示名(key 不可改;新增/删除不开放)",
+  summary: "修改角色显示名(key 不可改)",
   tag: "管理端",
   auth: true,
   params: { key: RoleKeySchema },
   body: RoleUpdateSchema,
-  response: RoleViewSchema,
+  response: RoleDetailSchema,
   successStatus: 200,
   extraErrors: { 404: "角色不存在" },
 });
 
+export const roleDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/admin/roles/{key}",
+  summary: "删除角色(系统角色不可删;须无用户绑定)",
+  tag: "管理端",
+  auth: true,
+  params: { key: RoleKeySchema },
+  successStatus: 200,
+  extraErrors: { 400: "系统角色不可删或仍有用户绑定", 404: "角色不存在" },
+});
+
+export const roleRulesListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/admin/roles/{key}/rules",
+  summary: "角色路径规则列表",
+  tag: "管理端",
+  auth: true,
+  params: { key: RoleKeySchema },
+  response: z.array(RoleRuleSchema),
+  successStatus: 200,
+  extraErrors: { 404: "角色不存在" },
+});
+
+export const roleRuleCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/admin/roles/{key}/rules",
+  summary: "新增角色路径规则",
+  tag: "管理端",
+  auth: true,
+  params: { key: RoleKeySchema },
+  body: RoleRuleCreateSchema,
+  response: RoleRuleSchema,
+  successStatus: 201,
+});
+
+export const roleRuleUpdateEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/admin/roles/{key}/rules/{ruleId}",
+  summary: "更新角色路径规则(整体替换)",
+  tag: "管理端",
+  auth: true,
+  params: {
+    key: RoleKeySchema,
+    ruleId: z.uuid(),
+  },
+  body: RoleRuleUpdateSchema,
+  response: RoleRuleSchema,
+  successStatus: 200,
+  extraErrors: { 404: "规则不存在" },
+});
+
+export const roleRuleDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/admin/roles/{key}/rules/{ruleId}",
+  summary: "删除角色路径规则",
+  tag: "管理端",
+  auth: true,
+  params: {
+    key: RoleKeySchema,
+    ruleId: z.uuid(),
+  },
+  successStatus: 200,
+  extraErrors: { 404: "规则不存在" },
+});
+
 export const roleEndpoints: EndpointDef[] = [
   roleListEndpoint,
+  roleCreateEndpoint,
   roleGetEndpoint,
   roleUpdateEndpoint,
+  roleDeleteEndpoint,
+  roleRulesListEndpoint,
+  roleRuleCreateEndpoint,
+  roleRuleUpdateEndpoint,
+  roleRuleDeleteEndpoint,
 ];

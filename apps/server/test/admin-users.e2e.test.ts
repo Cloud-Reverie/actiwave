@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { UsersRepository } from "../src/modules/users/users.repository";
+import { CasbinService } from "../src/common/casbin/casbin.service";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
 
@@ -35,6 +36,7 @@ beforeAll(async () => {
   adminToken = admin.token;
   adminId = admin.userId;
   await app.get(UsersRepository).grantRole(admin.userId, "admin");
+  await app.get(CasbinService).reload(); // 直写仓库绕过服务层,需手动同步策略
   // 普通用户(用于 403 与删除目标)
   const member = await register(uniqueUsername("member"));
   memberToken = member.token;

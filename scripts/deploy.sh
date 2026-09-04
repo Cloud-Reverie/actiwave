@@ -26,11 +26,14 @@ rsync -az --delete \
 echo "== 2/6 确保服务器 .env(首次生成随机密钥)"
 ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_SECRET=%s\nSEED_ADMIN_PASSWORD=%s\nJWT_EXPIRES_IN=7d\n' \"\$(openssl rand -hex 16)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 8)\" > $REMOTE_DIR/.env; echo '   已生成 .env(随机 PGPASSWORD / JWT_SECRET / SEED_ADMIN_PASSWORD)')"
 
-echo "== 3/6 服务器构建镜像并启动"
-ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build && $COMPOSE up -d"
+echo "== 3/6 服务器构建镜像"
+ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build"
 
-echo "== 4/6 数据库迁移 + seed(幂等)"
+echo "== 4/6 数据库迁移 + seed(先于服务启动;幂等)"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE run --rm server node scripts/migrate.mjs && $COMPOSE run --rm server node scripts/seed.mjs"
+
+echo "== 4.5/6 启动服务"
+ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
 echo "== 5/6 nginx 配置 + 重载 + 验证"
 ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-qianmu.conf /etc/nginx/sites-available/qianmu.conf && ln -sf /etc/nginx/sites-available/qianmu.conf /etc/nginx/sites-enabled/qianmu.conf && nginx -t >/dev/null && systemctl reload nginx && echo '   nginx 已重载'"

@@ -143,7 +143,7 @@ describe("api client · 端点模板路径填充(防 {id} 字面量回归)", () 
   });
 
   it("adminRole:角色 key 填充", async () => {
-    const fetchMock = mockFetchOnce(200, { key: "admin", name: "管理员", userCount: 1, rules: [] });
+    const fetchMock = mockFetchOnce(200, { key: "admin", name: "管理员", isSystem: true, userCount: 1, rules: [] });
     globalThis.fetch = fetchMock;
     await api.adminRole("admin");
     const url = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0];

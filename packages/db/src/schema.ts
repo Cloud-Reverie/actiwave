@@ -1,4 +1,5 @@
 import {
+  boolean,
   pgEnum,
   pgTable,
   primaryKey,
@@ -24,9 +25,26 @@ export const roles = pgTable("roles", {
   id: id(),
   key: text("key").notNull().unique(),
   name: text("name").notNull(),
+  /** 系统角色(user/creator/admin):代码引用其 key,不可删除 */
+  isSystem: boolean("is_system").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+/**
+ * Casbin 策略行(仅 p,路径规则;用户↔角色绑定的事实源是 user_roles 表)。
+ * 列对应模型 p = sub, obj, act, eft。
+ */
+export const casbinRule = pgTable("casbin_rule", {
+  id: id(),
+  ptype: text("ptype").notNull(),
+  v0: text("v0").notNull(),
+  v1: text("v1").notNull(),
+  v2: text("v2").notNull(),
+  v3: text("v3").notNull().default("allow"),
+  v4: text("v4"),
+  v5: text("v5"),
 });
 
 export const users = pgTable("users", {

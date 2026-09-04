@@ -11,9 +11,9 @@ const { db, postgresClient } = dbModule;
 const { roles, userRoles, users } = schema;
 
 const ROLE_DEFS = [
-  { key: "user", name: "普通用户" },
-  { key: "creator", name: "创作者" },
-  { key: "admin", name: "管理员" },
+  { key: "user", name: "普通用户", isSystem: true },
+  { key: "creator", name: "创作者", isSystem: true },
+  { key: "admin", name: "管理员", isSystem: true },
 ];
 
 async function main() {

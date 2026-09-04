@@ -13,7 +13,11 @@ import {
   type AdminUserListQuery,
   type AdminUserPage,
   type PublicUser,
+  type RoleCreateInput,
   type RoleKey,
+  type RoleRuleCreateInput,
+  type RoleRuleUpdateInput,
+  type RoleRule,
   type RoleUpdateInput,
   type RoleView,
 } from "@qianmu/api";
@@ -109,38 +113,117 @@ export class AdminService {
     return toPublicUser(user!, roleKeys);
   }
 
-  // ---------- 角色管理(key/权限为代码事实源,仅显示名可改) ----------
+  // ---------- 角色管理(动态 RBAC:角色与路径规则均为数据) ----------
 
-  private async toRoleView(row: {
+  private toRoleView(row: {
     key: string;
     name: string;
+    isSystem: boolean;
     userCount: number;
-  }): Promise<RoleView> {
+  }): RoleView {
     return {
       key: row.key as RoleKey,
       name: row.name,
+      isSystem: row.isSystem,
       userCount: row.userCount,
-      rules: await this.casbin.rulesForRole(row.key),
     };
   }
 
   async listRoles(): Promise<RoleView[]> {
-    const rows = await this.usersRepo.listRolesWithCounts();
-    const views: RoleView[] = [];
-    for (const row of rows) views.push(await this.toRoleView(row));
-    return views;
+    return (await this.usersRepo.listRolesWithMeta()).map((row) =>
+      this.toRoleView(row),
+    );
   }
 
-  async getRole(key: RoleKey): Promise<RoleView> {
+  async getRole(key: RoleKey): Promise<RoleView & { rules: RoleRule[] }> {
     const row = await this.usersRepo.findRoleByKey(key);
     if (!row) throw new NotFoundException("角色不存在");
-    return this.toRoleView({ ...row, userCount: await this.usersRepo.countUsersOfRole(key) });
+    return {
+      ...this.toRoleView({
+        ...row,
+        userCount: await this.usersRepo.countUsersOfRole(key),
+      }),
+      rules: await this.usersRepo.listRulesByRole(key),
+    };
   }
 
-  async updateRoleName(key: RoleKey, input: RoleUpdateInput): Promise<RoleView> {
+  async createRole(input: RoleCreateInput): Promise<RoleView> {
+    if (await this.usersRepo.findRoleByKey(input.key)) {
+      throw new ConflictException("角色标识已被占用");
+    }
+    const row = await this.usersRepo.createRole(input.key, input.name);
+    return this.toRoleView({ ...row, userCount: 0 });
+  }
+
+  async updateRoleName(
+    key: RoleKey,
+    input: RoleUpdateInput,
+  ): Promise<RoleView & { rules: RoleRule[] }> {
     const row = await this.usersRepo.updateRoleName(key, input.name);
     if (!row) throw new NotFoundException("角色不存在");
-    return this.toRoleView({ ...row, userCount: await this.usersRepo.countUsersOfRole(key) });
+    return {
+      ...this.toRoleView({
+        ...row,
+        userCount: await this.usersRepo.countUsersOfRole(key),
+      }),
+      rules: await this.usersRepo.listRulesByRole(key),
+    };
+  }
+
+  async removeRole(key: RoleKey): Promise<void> {
+    const role = await this.usersRepo.findRoleByKey(key);
+    if (!role) throw new NotFoundException("角色不存在");
+    if (role.isSystem) {
+      throw new BadRequestException("系统角色不可删除");
+    }
+    if ((await this.usersRepo.countUsersOfRole(key)) > 0) {
+      throw new BadRequestException("仍有用户绑定该角色,请先在用户管理中移除绑定");
+    }
+    await this.usersRepo.deleteRole(key);
+    await this.casbin.reload();
+  }
+
+  // ---------- 角色路径规则 ----------
+
+  private async assertRoleExists(key: RoleKey): Promise<void> {
+    if (!(await this.usersRepo.findRoleByKey(key))) {
+      throw new NotFoundException("角色不存在");
+    }
+  }
+
+  async listRules(key: RoleKey): Promise<RoleRule[]> {
+    await this.assertRoleExists(key);
+    return this.usersRepo.listRulesByRole(key);
+  }
+
+  async createRule(
+    key: RoleKey,
+    input: RoleRuleCreateInput,
+  ): Promise<RoleRule> {
+    await this.assertRoleExists(key);
+    const rule = await this.usersRepo.createRule(key, input);
+    await this.casbin.reload(); // 策略变更即时生效
+    return rule;
+  }
+
+  async updateRule(
+    key: RoleKey,
+    ruleId: string,
+    input: RoleRuleUpdateInput,
+  ): Promise<RoleRule> {
+    await this.assertRoleExists(key);
+    const rule = await this.usersRepo.updateRule(ruleId, input);
+    if (!rule) throw new NotFoundException("规则不存在");
+    await this.casbin.reload();
+    return rule;
+  }
+
+  async deleteRule(key: RoleKey, ruleId: string): Promise<void> {
+    await this.assertRoleExists(key);
+    if (!(await this.usersRepo.deleteRuleById(ruleId))) {
+      throw new NotFoundException("规则不存在");
+    }
+    await this.casbin.reload();
   }
 
   async remove(id: string, currentUserId: string): Promise<void> {
