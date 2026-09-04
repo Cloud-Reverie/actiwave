@@ -19,6 +19,8 @@ interface ListViewProps<T> {
   title: ReactNode;
   /** 标题栏右侧区域(新建按钮、筛选器等) */
   toolbar?: ReactNode;
+  /** 标题栏与表格之间的通栏区(返回链接、说明文字、内联表单等) */
+  banner?: ReactNode;
   columns: ListViewColumn<T>[];
   rows: readonly T[] | undefined;
   getRowKey: (row: T) => string;
@@ -31,11 +33,14 @@ interface ListViewProps<T> {
   page?: number;
   pageSize?: number;
   onPageChange?: (page: number) => void;
+  /** 不分页列表的底部信息条(如「共 N 条」),与页标同一样式钉在底部 */
+  footer?: ReactNode;
 }
 
 export function ListView<T>({
   title,
   toolbar,
+  banner,
   columns,
   rows,
   getRowKey,
@@ -46,6 +51,7 @@ export function ListView<T>({
   page,
   pageSize,
   onPageChange,
+  footer,
 }: ListViewProps<T>) {
   const showPager = total !== undefined && page !== undefined && pageSize !== undefined && onPageChange !== undefined;
   const totalPages = showPager ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1))) : 1;
@@ -57,6 +63,8 @@ export function ListView<T>({
         <h1>{title}</h1>
         {toolbar && <div className="admin-toolbar">{toolbar}</div>}
       </div>
+
+      {banner}
 
       {error && <p className="form-error">{error}</p>}
 
@@ -91,7 +99,7 @@ export function ListView<T>({
         )}
       </div>
 
-      {showPager && (
+      {showPager ? (
         <div className="list-pager">
           <button
             type="button"
@@ -111,6 +119,8 @@ export function ListView<T>({
             下一页
           </button>
         </div>
+      ) : (
+        footer && <div className="list-pager">{footer}</div>
       )}
     </div>
   );

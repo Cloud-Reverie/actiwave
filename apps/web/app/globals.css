@@ -629,13 +629,20 @@ button.ghost {
   gap: 4px;
 }
 
+/* 按钮行/错误行是 grid 的额外子元素,须横跨三列,否则掉进 1fr 单元格被拉伸 */
+.rule-form .form-error,
+.rule-form-actions {
+  grid-column: 1 / -1;
+}
+
 .rule-form-actions {
   display: flex;
   gap: 8px;
 }
 
-.rule-form-actions .ghost {
+.rule-form-actions button {
   margin-top: 0;
+  width: auto; /* 全局 button/ghost 是竖排表单卡的 100% 宽,行内按钮须收回自然宽 */
 }
 
 .effect-allow {

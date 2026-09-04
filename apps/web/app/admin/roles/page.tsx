@@ -76,6 +76,10 @@ export default function RoleListPage() {
     },
   ];
 
+  const error = [isError ? "角色列表加载失败,请刷新重试" : null, actionError]
+    .filter(Boolean)
+    .join("; ");
+
   return (
     <ListView
       title="角色管理"
@@ -88,8 +92,9 @@ export default function RoleListPage() {
       rows={data}
       getRowKey={(r) => r.key}
       loading={isLoading}
-      error={isError ? "角色列表加载失败,请刷新重试" : actionError}
+      error={error || null}
       emptyText="暂无角色"
+      footer={<span className="hint">共 {data?.length ?? 0} 条 · 角色为小集合,全量展示不分页</span>}
     />
   );
 }
