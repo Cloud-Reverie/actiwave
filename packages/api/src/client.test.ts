@@ -104,3 +104,49 @@ describe("api client", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("api client · 端点模板路径填充(防 {id} 字面量回归)", () => {
+  const USER = {
+    id: "0192a0aa-2222-7abc-8def-001122334455",
+    username: "bob",
+    nickname: "Bob",
+    avatarUrl: null,
+    gender: "undisclosed",
+    status: "active",
+    roles: ["user"],
+  };
+
+  it("adminUser:URL 含实际 id 而非 {id} 模板", async () => {
+    const fetchMock = mockFetchOnce(200, USER);
+    globalThis.fetch = fetchMock;
+    await api.adminUser(USER.id);
+    const url = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0];
+    expect(String(url)).toContain(`/api/admin/users/${USER.id}`);
+    expect(String(url)).not.toContain("%7B");
+  });
+
+  it("adminUpdateUser / adminDeleteUser:同样填充实际 id", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify(USER), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })),
+      ) as unknown as typeof fetch;
+    globalThis.fetch = fetchMock;
+    await api.adminUpdateUser(USER.id, { nickname: "x" });
+    await api.adminDeleteUser(USER.id);
+    const calls = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(String(calls[0]![0])).toContain(USER.id);
+    expect(String(calls[1]![0])).toContain(USER.id);
+  });
+
+  it("adminRole:角色 key 填充", async () => {
+    const fetchMock = mockFetchOnce(200, { key: "admin", name: "管理员", userCount: 1, rules: [] });
+    globalThis.fetch = fetchMock;
+    await api.adminRole("admin");
+    const url = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0];
+    expect(String(url)).toBe("/api/admin/roles/admin");
+  });
+});

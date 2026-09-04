@@ -234,3 +234,20 @@ export interface EndpointDef {
 export function defineEndpoint(def: EndpointDef): EndpointDef {
   return def;
 }
+
+/**
+ * 端点模板 → 实际请求路径:替换 {param} 占位并编码。
+ * 缺参数直接抛错(宁可炸在调用处,不发 "/api/x/{id}" 这种字面量请求)。
+ */
+export function fillPath(
+  template: string,
+  params: Record<string, string>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => {
+    const value = params[key];
+    if (value === undefined) {
+      throw new Error(`端点路径参数缺失: ${key}(模板 ${template})`);
+    }
+    return encodeURIComponent(value);
+  });
+}

@@ -25,6 +25,7 @@ import {
   type RegisterInput,
   type RoleUpdateInput,
   type RoleView,
+  fillPath,
   type UpdateMeInput,
 } from "./contract";
 import { z } from "zod";
@@ -151,17 +152,21 @@ export const api = {
       `${adminUserListEndpoint.path}?page=${query.page}&pageSize=${query.pageSize}`,
     ).then((d) => AdminUserPageSchema.parse(d)),
   adminUser: (id: string): Promise<PublicUser> =>
-    request("GET", adminUserGetEndpoint.path).then((d) => PublicUserSchema.parse(d)),
+    request("GET", fillPath(adminUserGetEndpoint.path, { id })).then((d) =>
+      PublicUserSchema.parse(d),
+    ),
   adminCreateUser: (input: AdminCreateUserInput): Promise<PublicUser> =>
     request("POST", adminUserCreateEndpoint.path, input).then((d) =>
       PublicUserSchema.parse(d),
     ),
   adminUpdateUser: (id: string, patch: AdminUpdateUserInput): Promise<PublicUser> =>
-    request("PATCH", adminUserUpdateEndpoint.path, patch).then((d) =>
-      PublicUserSchema.parse(d),
+    request("PATCH", fillPath(adminUserUpdateEndpoint.path, { id }), patch).then(
+      (d) => PublicUserSchema.parse(d),
     ),
   adminDeleteUser: (id: string): Promise<void> =>
-    request("DELETE", adminUserDeleteEndpoint.path).then(() => undefined),
+    request("DELETE", fillPath(adminUserDeleteEndpoint.path, { id })).then(
+      () => undefined,
+    ),
 
   // ---------- 管理端角色(admin:role:manage) ----------
   adminRoles: (): Promise<RoleView[]> =>
@@ -169,11 +174,11 @@ export const api = {
       z.array(RoleViewSchema).parse(d),
     ),
   adminRole: (key: string): Promise<RoleView> =>
-    request("GET", `/api/admin/roles/${key}`).then((d) =>
+    request("GET", fillPath(roleGetEndpoint.path, { key })).then((d) =>
       RoleViewSchema.parse(d),
     ),
   adminUpdateRole: (key: string, patch: RoleUpdateInput): Promise<RoleView> =>
-    request("PATCH", `/api/admin/roles/${key}`, patch).then((d) =>
-      RoleViewSchema.parse(d),
+    request("PATCH", fillPath(roleUpdateEndpoint.path, { key }), patch).then(
+      (d) => RoleViewSchema.parse(d),
     ),
 };
