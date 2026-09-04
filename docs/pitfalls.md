@@ -28,6 +28,7 @@
 | P-16 | Docker 与部署 | nginx 配置自管 443 ssl 块,防 certbot 配置被覆盖 |
 | P-17 | Docker 与部署 | 服务器拉不到 Docker Hub,走镜像加速 |
 | P-18 | 契约与客户端 | 端点对象 .path 是含 {id} 的模板,客户端拼路径必须 fillPath |
+| P-19 | Web UI | .admin-content 是表单卡片容器,塞多块内容会被 flex row 横排错乱,列表页一律 ListView |
 
 ## 详情
 
@@ -119,3 +120,10 @@
 - 症状:浏览器控制台请求打到 `/api/xxx/%7Bid%7D`(字面量 {id} 的 URL 编码),服务端 uuid 校验拒为 400;无参数的接口(列表)正常,带路径参数的接口(详情/更新/删除)全坏。
 - 根因:端点聚合重构时把 `apiPaths.adminUser(id)`(函数,填参)误换成 `endpoint.path`(模板字符串 `/api/admin/users/{id}`),id 参数被静默丢弃——签名还在,编译不报错。
 - 对策:契约提供 `fillPath(template, params)`(替换占位 + 编码,缺参即抛),客户端一切带路径参数的请求必须经它;回归测试断言请求 URL 含实际 id 而非 %7B 字面量(packages/api client.test.ts)。
+
+### Web UI
+
+#### P-19 · `.admin-content` 是表单卡片容器,不能当通用页面容器
+- 症状:把返回链接、标题栏、提示、表格等多块内容塞进 `.admin-content` 后,整页被横着排成一行(规则管理页最初的错乱)。
+- 根因:`.admin-content` 为「单个居中表单卡片」设计——flex 默认 `flex-direction: row` + `justify-content: center`,多个块级子元素会并排横排。
+- 对策:列表页一律用 `<ListView>` 模板(标题栏/banner/表格/页标齐全);`.admin-content` 只包单个 `.form-card`(globals.css 有守卫注释)。

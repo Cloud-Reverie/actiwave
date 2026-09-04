@@ -311,7 +311,9 @@ a.admin-menu-item.active {
   margin-top: 16px;
 }
 
-/* 表单卡片页(新建/编辑):整区可滚动,卡片水平居中 */
+/* 表单卡片页(新建/编辑)专用:只允许包单个居中卡片!
+ * flex 默认 row + 水平居中,塞入标题/表格等多块内容会被横排错乱
+ * (列表页一律用 <ListView>,勿拿此类当页面容器,踩过 P-19)。 */
 .admin-content {
   flex: 1;
   min-height: 0;
