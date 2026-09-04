@@ -20,6 +20,8 @@ import {
   type RoleRule,
   type RoleUpdateInput,
   type RoleView,
+  type RoleRulesView,
+  type InheritedRules,
 } from "@qianmu/api";
 import { users } from "@qianmu/db";
 import { applyFilters } from "../../infra/db/filters";
@@ -115,34 +117,34 @@ export class AdminService {
 
   // ---------- 角色管理(动态 RBAC:角色与路径规则均为数据) ----------
 
-  private toRoleView(row: {
+  private async toRoleView(row: {
     key: string;
     name: string;
     isSystem: boolean;
     userCount: number;
-  }): RoleView {
+  }): Promise<RoleView> {
     return {
       key: row.key,
       name: row.name,
       isSystem: row.isSystem,
       userCount: row.userCount,
+      inherits: await this.casbin.parentRolesOf(row.key),
     };
   }
 
   async listRoles(): Promise<RoleView[]> {
-    return (await this.usersRepo.listRolesWithMeta()).map((row) =>
-      this.toRoleView(row),
-    );
+    const rows = await this.usersRepo.listRolesWithMeta();
+    return Promise.all(rows.map((row) => this.toRoleView(row)));
   }
 
   async getRole(key: string): Promise<RoleView & { rules: RoleRule[] }> {
     const row = await this.usersRepo.findRoleByKey(key);
     if (!row) throw new NotFoundException("角色不存在");
     return {
-      ...this.toRoleView({
+      ...(await this.toRoleView({
         ...row,
         userCount: await this.usersRepo.countUsersOfRole(key),
-      }),
+      })),
       rules: await this.usersRepo.listRulesByRole(key),
     };
   }
@@ -162,10 +164,10 @@ export class AdminService {
     const row = await this.usersRepo.updateRoleName(key, input.name);
     if (!row) throw new NotFoundException("角色不存在");
     return {
-      ...this.toRoleView({
+      ...(await this.toRoleView({
         ...row,
         userCount: await this.usersRepo.countUsersOfRole(key),
-      }),
+      })),
       rules: await this.usersRepo.listRulesByRole(key),
     };
   }
@@ -191,9 +193,18 @@ export class AdminService {
     }
   }
 
-  async listRules(key: string): Promise<RoleRule[]> {
+  async listRules(key: string): Promise<RoleRulesView> {
     await this.assertRoleExists(key);
-    return this.usersRepo.listRulesByRole(key);
+    const rules = await this.usersRepo.listRulesByRole(key);
+    // 有效规则 = 自有 + 继承链上各级自有规则(自近及远);继承规则只读,在来源角色页维护
+    const inherited: InheritedRules[] = [];
+    for (const ancestor of await this.casbin.ancestorRolesOf(key)) {
+      inherited.push({
+        key: ancestor,
+        rules: await this.usersRepo.listRulesByRole(ancestor),
+      });
+    }
+    return { rules, inherited };
   }
 
   async createRule(

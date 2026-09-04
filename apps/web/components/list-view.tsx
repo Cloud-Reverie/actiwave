@@ -35,6 +35,8 @@ interface ListViewProps<T> {
   onPageChange?: (page: number) => void;
   /** 不分页列表的底部信息条(如「共 N 条」),与页标同一样式钉在底部 */
   footer?: ReactNode;
+  /** 表格下方的追加内容(如继承规则区),随表格一同滚动;加载中不渲染 */
+  belowTable?: ReactNode;
 }
 
 export function ListView<T>({
@@ -52,6 +54,7 @@ export function ListView<T>({
   pageSize,
   onPageChange,
   footer,
+  belowTable,
 }: ListViewProps<T>) {
   const showPager = total !== undefined && page !== undefined && pageSize !== undefined && onPageChange !== undefined;
   const totalPages = showPager ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1))) : 1;
@@ -97,6 +100,7 @@ export function ListView<T>({
         ) : (
           <p className="hint">{emptyText}</p>
         )}
+        {!loading && belowTable}
       </div>
 
       {showPager ? (

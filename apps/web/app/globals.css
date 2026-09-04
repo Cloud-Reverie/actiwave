@@ -654,3 +654,20 @@ button.ghost {
 .effect-deny {
   color: #dc2626;
 }
+
+/* 规则页:继承链上上级角色的只读规则块 */
+.inherited-rules {
+  margin-top: 24px;
+}
+
+.inherited-block {
+  margin-top: 12px;
+}
+
+.inherited-block h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}

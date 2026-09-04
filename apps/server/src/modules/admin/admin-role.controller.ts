@@ -10,6 +10,7 @@ import {
   type RoleRuleCreateInput,
   type RoleRuleUpdateInput,
   type RoleRule,
+  type RoleRulesView,
   type RoleUpdateInput,
   type RoleView,
 } from "@qianmu/api";
@@ -63,7 +64,7 @@ export class AdminRoleController {
   // ---------- 路径规则 ----------
 
   @Get(":key/rules")
-  listRules(@Param("key", new ZodValidationPipe(z.string().min(1))) key: string): Promise<RoleRule[]> {
+  listRules(@Param("key", new ZodValidationPipe(z.string().min(1))) key: string): Promise<RoleRulesView> {
     return this.admin.listRules(key);
   }
 

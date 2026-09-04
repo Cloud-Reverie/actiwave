@@ -21,21 +21,18 @@ export class CasbinService implements OnModuleInit {
     return this.enforcer.enforce(userId, routePattern, method);
   }
 
-  /** 角色绑定的规则(角色管理详情页展示) */
-  async rulesForRole(
-    roleKey: string,
-  ): Promise<Array<{ pattern: string; method: string; effect: "allow" | "deny" }>> {
-    const policies = await this.enforcer.getFilteredPolicy(0, roleKey);
-    // 行结构含 sub:[sub, obj, act, eft],解构时跳过 sub
-    return policies.map(([, obj, act, eft]) => ({
-      pattern: obj ?? "",
-      method: act ?? "*",
-      effect: (eft as "allow" | "deny") || "allow",
-    }));
-  }
-
   /** 角色绑定/用户角色变更后重载策略(策略量极小,全量加载即可) */
   async reload(): Promise<void> {
     await this.enforcer.loadPolicy();
+  }
+
+  /** 角色的直接上级(角色层级 g 链,ADR-009;空 = 无继承) */
+  async parentRolesOf(roleKey: string): Promise<string[]> {
+    return this.enforcer.getRolesForUser(roleKey);
+  }
+
+  /** 角色的全部上级(含间接,自近及远),供「有效规则」展示 */
+  async ancestorRolesOf(roleKey: string): Promise<string[]> {
+    return this.enforcer.getImplicitRolesForUser(roleKey);
   }
 }

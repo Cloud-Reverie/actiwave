@@ -1,6 +1,7 @@
 "use client";
 
 import { ListView, type ListViewColumn } from "@/components/list-view";
+import { ROLE_LABELS } from "@/components/admin-user-card";
 import { HTTP_METHODS } from "@qianmu/api";
 import type { RoleRule } from "@qianmu/api";
 import {
@@ -23,12 +24,14 @@ interface RuleFormValue {
 
 const EMPTY_FORM: RuleFormValue = { pattern: "/api/", method: "GET", effect: "allow" };
 
-/** 管理端 · 角色路径规则:基于 ListView 模板,增删改查(变更即时生效于授权判定) */
+const roleLabel = (key: string) => ROLE_LABELS[key as keyof typeof ROLE_LABELS] ?? key;
+
+/** 管理端 · 角色路径规则:基于 ListView 模板,自有规则增删改查 + 继承规则只读展示 */
 export default function RoleRulesPage() {
   const params = useParams<{ key: string }>();
   const key = typeof params?.key === "string" ? params.key : "";
   const { data: role, isError: roleError } = useAdminRole(key);
-  const { data: rules, isLoading, isError, refetch } = useAdminRoleRules(key);
+  const { data: view, isLoading, isError, refetch } = useAdminRoleRules(key);
   const createRule = useAdminCreateRoleRule();
   const updateRule = useAdminUpdateRoleRule();
   const deleteRule = useAdminDeleteRoleRule();
@@ -192,12 +195,62 @@ export default function RoleRulesPage() {
         </>
       }
       columns={columns}
-      rows={rules}
+      rows={view?.rules}
       getRowKey={(r) => r.id}
       loading={isLoading}
       error={error || null}
-      emptyText="该角色暂无规则——未命中规则默认拒绝。"
-      footer={<span className="hint">共 {rules?.length ?? 0} 条规则</span>}
+      emptyText="该角色暂无自有规则——未命中规则默认拒绝。"
+      footer={<span className="hint">共 {view?.rules.length ?? 0} 条自有规则</span>}
+      belowTable={
+        view && view.inherited.length > 0 ? (
+          <div className="inherited-rules">
+            <p className="hint">
+              有效规则还包含继承链上各级角色的自有规则(自近及远,deny 优先):
+            </p>
+            {view.inherited.map((block) => (
+              <div key={block.key} className="inherited-block">
+                <h2>
+                  继承自「{roleLabel(block.key)}」({block.key})
+                  <Link
+                    className="row-action"
+                    href={`/admin/roles/${block.key}/rules`}
+                  >
+                    维护
+                  </Link>
+                </h2>
+                {block.rules.length > 0 ? (
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>路径</th>
+                        <th>方法</th>
+                        <th>效果</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rules.map((rule: RoleRule) => (
+                        <tr key={rule.id}>
+                          <td>{rule.pattern}</td>
+                          <td>{rule.method}</td>
+                          <td>
+                            {rule.effect === "deny" ? (
+                              <span className="effect-deny">拒绝</span>
+                            ) : (
+                              <span className="effect-allow">允许</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="hint">该角色无自有规则。</p>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null
+      }
     />
   );
 }

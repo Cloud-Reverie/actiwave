@@ -45,6 +45,11 @@ export default function RoleListPage() {
       render: (r) => (r.isSystem ? "系统" : "自定义"),
     },
     {
+      key: "inherits",
+      header: "继承自",
+      render: (r) => (r.inherits.length > 0 ? r.inherits.join("、") : "—"),
+    },
+    {
       key: "actions",
       header: "操作",
       align: "right",

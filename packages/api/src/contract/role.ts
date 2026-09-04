@@ -16,6 +16,8 @@ export const RoleViewSchema = z.object({
   name: z.string(),
   isSystem: z.boolean(),
   userCount: z.number().int().nonnegative(),
+  // 直接上级角色(ADR-009 角色层级,代码声明;空 = 无继承)。仅展示,层级管理 UI 暂不做
+  inherits: z.array(z.string()),
 });
 export type RoleView = z.infer<typeof RoleViewSchema>;
 
@@ -71,6 +73,20 @@ export type RoleRuleCreateInput = z.infer<typeof RoleRuleCreateSchema>;
 
 export const RoleRuleUpdateSchema = RoleRuleCreateSchema;
 export type RoleRuleUpdateInput = RoleRuleCreateInput;
+
+/** 一个上级角色的规则块(继承而来,只读;规则在该角色页维护) */
+export const InheritedRulesSchema = z.object({
+  key: z.string(),
+  rules: z.array(RoleRuleSchema),
+});
+export type InheritedRules = z.infer<typeof InheritedRulesSchema>;
+
+/** 规则页视图:自有规则(可编辑)+ 沿继承链取得的上级规则(只读,自近及远) */
+export const RoleRulesViewSchema = z.object({
+  rules: z.array(RoleRuleSchema),
+  inherited: z.array(InheritedRulesSchema),
+});
+export type RoleRulesView = z.infer<typeof RoleRulesViewSchema>;
 
 // ---------- 端点对象 ----------
 
@@ -135,11 +151,11 @@ export const roleDeleteEndpoint = defineEndpoint({
 export const roleRulesListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/admin/roles/{key}/rules",
-  summary: "角色路径规则列表",
+  summary: "角色路径规则列表(含继承链上的上级规则)",
   tag: "管理端",
   auth: true,
   params: { key: z.string() },
-  response: z.array(RoleRuleSchema),
+  response: RoleRulesViewSchema,
   successStatus: 200,
   extraErrors: { 404: "角色不存在" },
 });

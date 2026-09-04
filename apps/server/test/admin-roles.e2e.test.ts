@@ -70,6 +70,10 @@ describe("管理端角色管理(e2e)", () => {
     // 三个系统角色带 isSystem 标记
     expect(byKey.get("user")!.isSystem).toBe(true);
     expect(byKey.get("admin")!.isSystem).toBe(true);
+    // 权限金字塔的继承链(ADR-009):admin→creator→user,user 无上级
+    expect(byKey.get("user")!.inherits).toEqual([]);
+    expect(byKey.get("creator")!.inherits).toEqual(["user"]);
+    expect(byKey.get("admin")!.inherits).toEqual(["creator"]);
   });
 
   it("改名:显示名更新,key 与规则不变;非法输入 → 400", async () => {
@@ -181,6 +185,58 @@ describe("管理端角色 · 详情与规则(动态 RBAC)", () => {
       headers: auth,
     });
     expect(removed.statusCode).toBe(200);
+  });
+
+  it("规则视图:自有规则 + 继承链上各级自有规则(只读)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/admin/roles/admin/rules",
+      headers: { authorization: `Bearer ${adminToken2}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const view = res.json();
+    // admin 自有:种子全量通配
+    expect(view.rules).toContainEqual({
+      id: expect.any(String),
+      pattern: "*",
+      method: "*",
+      effect: "allow",
+    });
+    // 继承链自近及远:creator → user(测试库中二者均无自有规则)
+    expect(view.inherited.map((b: { key: string }) => b.key)).toEqual([
+      "creator",
+      "user",
+    ]);
+    for (const block of view.inherited) {
+      expect(Array.isArray(block.rules)).toBe(true);
+    }
+
+    // 上级加一条规则,下级视图立即可见(继承语义)
+    const auth = { authorization: `Bearer ${adminToken2}` };
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/admin/roles/user/rules",
+      headers: auth,
+      payload: { pattern: "/api/users/me", method: "GET", effect: "allow" },
+    });
+    expect(created.statusCode).toBe(201);
+    const after = await app.inject({
+      method: "GET",
+      url: "/api/admin/roles/creator/rules",
+      headers: auth,
+    });
+    const blocks = Object.fromEntries(
+      after.json().inherited.map((b: { key: string; rules: unknown[] }) => [b.key, b.rules]),
+    );
+    expect(blocks.user).toContainEqual(
+      expect.objectContaining({ pattern: "/api/users/me", method: "GET" }),
+    );
+    // 清理,避免影响同文件其他用例的计数/授权
+    await app.inject({
+      method: "DELETE",
+      url: `/api/admin/roles/user/rules/${created.json().id}`,
+      headers: auth,
+    });
   });
 
   it("非法规则 → 400:非 /api/ 前缀 / 未知方法 / 未知效果", async () => {

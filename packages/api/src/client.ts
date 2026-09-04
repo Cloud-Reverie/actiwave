@@ -4,6 +4,7 @@ import {
   PublicUserSchema,
   RoleDetailSchema,
   RoleRuleSchema,
+  RoleRulesViewSchema,
   RoleViewSchema,
   adminUserCreateEndpoint,
   adminUserDeleteEndpoint,
@@ -33,6 +34,7 @@ import {
   type RegisterInput,
   type RoleDetail,
   type RoleRule,
+  type RoleRulesView,
   type RoleUpdateInput,
   type RoleView,
   fillPath,
@@ -204,9 +206,9 @@ export const api = {
     ),
 
   // ---------- 角色路径规则 ----------
-  adminRoleRules: (key: string): Promise<RoleRule[]> =>
+  adminRoleRules: (key: string): Promise<RoleRulesView> =>
     request("GET", fillPath(roleRulesListEndpoint.path, { key })).then((d) =>
-      z.array(RoleRuleSchema).parse(d),
+      RoleRulesViewSchema.parse(d),
     ),
   adminCreateRoleRule: (
     key: string,
