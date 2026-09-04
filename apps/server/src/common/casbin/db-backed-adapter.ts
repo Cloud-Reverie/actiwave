@@ -2,7 +2,7 @@ import type { Adapter, Model } from "casbin";
 import { eq } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { casbinRule, roles, userRoles } from "@qianmu/db";
-import { ROLE_HIERARCHY } from "./policy-rules";
+import { ROLE_HIERARCHY } from "./role-hierarchy";
 
 /**
  * 自定义 Adapter:

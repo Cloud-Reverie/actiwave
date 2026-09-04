@@ -5,8 +5,9 @@ import { DbBackedAdapter } from "./db-backed-adapter";
 
 /**
  * Casbin 授权服务:进程内 Enforcer,鉴权判定 enforcer.enforce(用户id, 路由模板, 方法)。
- * 策略加载 = 自定义 Adapter(用户↔角色读 user_roles 表 + 代码声明的路径规则)。
- * 角色绑定变更后调用 reload() 即时生效(单实例;多实例需策略 watcher,未来事项)。
+ * 策略加载 = 自定义 Adapter(用户↔角色读 user_roles 表,路径规则读 casbin_rule 表,
+ * 角色层级按 role-hierarchy.ts 代码声明注入)。
+ * 角色绑定/规则变更后调用 reload() 即时生效(单实例;多实例需策略 watcher,未来事项)。
  */
 @Injectable()
 export class CasbinService implements OnModuleInit {
