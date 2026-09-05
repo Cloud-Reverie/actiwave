@@ -1009,3 +1009,82 @@ button.ghost {
   font-size: 13px;
   font-weight: 600;
 }
+
+/* 画布连线锚点仅作定位,视觉隐藏(边直接从卡片边缘出发) */
+.graph-page .react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 画布边 label(HTML overlay):空隙中心 + 连线上方,白底胶囊 */
+.graph-edge-label {
+  position: absolute;
+  padding: 2px 8px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #4b5563;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.graph-edge-label.danger {
+  color: #dc2626;
+  border-color: #dc2626;
+}
+
+/* 画布底部操作提示 */
+.graph-hint {
+  padding: 4px 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+/* ---------- 画布:边端点拖拽重连 ---------- */
+
+/* hover 连线:高亮加粗,并亮出两端交互圆圈 */
+.graph-page .react-flow__edge:hover .react-flow__edge-path {
+  stroke: #4f46e5;
+  stroke-width: 3;
+}
+
+.graph-page .react-flow__edgeupdater {
+  fill: #fff;
+  stroke: #4f46e5;
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.graph-page .react-flow__edge:hover .react-flow__edgeupdater {
+  opacity: 1;
+}
+
+/* 圆圈可交互态:实心 */
+.graph-page .react-flow__edgeupdater:hover {
+  fill: #4f46e5;
+}
+
+/* 重连中:源卡片边框高亮,亮出上/下/右吸附锚点 */
+.react-flow__node.graph-node-reconnecting > div {
+  border-color: #4f46e5;
+  border-width: 2px;
+}
+
+.graph-node-reconnecting .react-flow__handle {
+  opacity: 1;
+  pointer-events: none;
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border: 2px solid #4f46e5;
+}
+
+/* 重连拖拽线画在节点之上(虚线),拖拽中始终可见 */
+.graph-reconnect-line {
+  z-index: 1;
+}

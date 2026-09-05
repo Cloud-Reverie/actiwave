@@ -5,7 +5,9 @@ import type { ShotSummary } from "@actiwave/api";
 import type { Condition, Graph, GraphNode, VariableDecl } from "@actiwave/dsl";
 import {
   Background,
+  BaseEdge,
   Controls,
+  EdgeLabelRenderer,
   Handle,
   MarkerType,
   MiniMap,
@@ -13,7 +15,11 @@ import {
   Position,
   ReactFlow,
   applyNodeChanges,
+  getBezierPath,
+  type Connection,
+  type ConnectionLineComponentProps,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeChange,
   type NodeProps,
@@ -21,34 +27,58 @@ import {
 import "@xyflow/react/dist/style.css";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 
 /**
- * 分支图画布:DSL Graph → React Flow 只读可视化,沉浸式全屏
- * (壳由 isImmersivePath 退掉;左上悬浮控件返回作品详情)。
- * 拖动位置存 localStorage(不污染 DSL);「自动布局」按最长路径分层重排(自左向右)。
+ * 分支图画布:DSL Graph → React Flow 可视化,沉浸式全屏(壳由 isImmersivePath 退掉)。
+ * 布局策略(粗排 + 用户掌权,不做全局交叉最小化):
+ * - 首次进入:按拓扑深度自左向右排 x,再跑一次纵向分配(y-only 布局);
+ * - 「自动布局」:x 完全不动(保留手拖的层),只重排 y,让边 label 落在空白处;
+ * - 点击连线循环切换出发点:右 → 上 → 下 → 回到自动,并联动目标节点纵位;偏好持久化;
+ * - 拖动节点位置、纵向布局、边出发点偏好均存 localStorage,不污染 DSL。
  * 编辑(增删节点/边)与保存待编辑器正式立项接入。
  */
 
 type LayoutMap = Record<string, { x: number; y: number }>;
+type EdgePref = "r" | "t" | "b";
 
-// v2:自动布局改为自左向右,旧纵向坐标缓存作废
-const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:v2:${projectId}`;
+const LAYER_GAP = 300;
+const SLOT_GAP = 170;
+/** 视为同列/同行的容差(卡宽 230 / 卡高约 78) */
+const COL_W = 240;
+const ROW_H = 90;
+
+// v4:去掉主线中线特权,改为拓扑初排 + y-only 重排 + 边出发点偏好
+const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:v4:${projectId}`;
+const prefKeyOf = (projectId: string) => `actiwave.graph-edge-pref:v1:${projectId}`;
+const edgeKeyOf = (e: { from: string; to: string }, i: number) => `${e.from}->${e.to}#${i}`;
+
+function loadJson<T>(key: string): T | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
 
 function loadLayout(key: string): LayoutMap {
-  if (typeof window === "undefined") return {};
-  const raw = window.localStorage.getItem(key);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as LayoutMap;
-  } catch {
-    return {};
-  }
+  return loadJson<LayoutMap>(key) ?? {};
 }
 
 function saveLayout(key: string, map: LayoutMap) {
   window.localStorage.setItem(key, JSON.stringify(map));
+}
+
+function loadPrefs(key: string): Record<string, EdgePref> {
+  return loadJson<Record<string, EdgePref>>(key) ?? {};
+}
+
+function savePrefs(key: string, prefs: Record<string, EdgePref>) {
+  window.localStorage.setItem(key, JSON.stringify(prefs));
 }
 
 // ---------- 守卫条件 → 人类可读 ----------
@@ -77,9 +107,10 @@ function edgeLabel(e: { label?: string; guard?: Condition }): string {
   return e.label ?? guard;
 }
 
-// ---------- 自动布局:最长路径分层,自左向右(阅读向),层内按 DSL 声明序纵排 ----------
+// ---------- 布局 ----------
 
-function autoPosition(graph: Graph): LayoutMap {
+/** 拓扑深度(最长路径),初始布局的自左向右分层依据 */
+function computeDepth(graph: Graph): Map<string, number> {
   const depth = new Map<string, number>();
   for (let i = 0; i < graph.nodes.length; i++) {
     for (const e of graph.edges) {
@@ -87,16 +118,83 @@ function autoPosition(graph: Graph): LayoutMap {
       if (d > (depth.get(e.to) ?? 0)) depth.set(e.to, d);
     }
   }
-  const slot = new Map<string, number>();
-  const perLayer = new Map<number, number>();
-  for (const n of graph.nodes) {
-    const layer = depth.get(n.id) ?? 0;
-    slot.set(n.id, perLayer.get(layer) ?? 0);
-    perLayer.set(layer, (perLayer.get(layer) ?? 0) + 1);
-  }
+  return depth;
+}
+
+/**
+ * 纵向分配(x 由调用者给定,不动):
+ * - 用户手调过出发点的边优先:上出 → 目标在父上方一格,下出 → 下方,右出 → 同排;
+ * - 无偏好的边:该节点只有一个后继时直行(同排),多个后继按声明序交替上/下;
+ * - 同列碰撞时向下顺延。目标是 label 与节点不相交,不追求消除全部边交叉(交给手调)。
+ */
+function assignY(
+  graph: Graph,
+  xOf: (id: string) => number,
+  prefs: Record<string, EdgePref>,
+): LayoutMap {
+  const placed: { x: number; y: number }[] = [];
+  const collides = (x: number, y: number) =>
+    placed.some((p) => Math.abs(p.x - x) < COL_W && Math.abs(p.y - y) < ROW_H);
+  const resolve = (x: number, y: number) => {
+    let yy = y;
+    while (collides(x, yy)) yy += SLOT_GAP;
+    return yy;
+  };
+  const place = (id: string, y: number, pos: LayoutMap) => {
+    const x = xOf(id);
+    const yy = resolve(x, y);
+    pos[id] = { x, y: yy };
+    placed.push({ x, y: yy });
+  };
+
+  const outsOf = new Map<string, { from: string; to: string; i: number }[]>();
+  graph.edges.forEach((e, i) => {
+    const list = outsOf.get(e.from) ?? [];
+    list.push({ from: e.from, to: e.to, i });
+    outsOf.set(e.from, list);
+  });
+
   const pos: LayoutMap = {};
+  const root = graph.nodes.find((n) => n.kind === "start") ?? graph.nodes[0];
+  if (root) {
+    place(root.id, 0, pos);
+  }
+
+  const queue: string[] = root ? [root.id] : [];
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head]!;
+    const p = pos[id]!;
+    const outs = outsOf.get(id) ?? [];
+    const prefEdges: { to: string; pref: EdgePref }[] = [];
+    const autoEdges: { to: string }[] = [];
+    for (const e of outs) {
+      const pref = prefs[edgeKeyOf(e, e.i)];
+      if (pref) prefEdges.push({ to: e.to, pref });
+      else autoEdges.push({ to: e.to });
+    }
+    for (const { to, pref } of prefEdges) {
+      if (pos[to]) continue;
+      const dy = pref === "t" ? -SLOT_GAP : pref === "b" ? SLOT_GAP : 0;
+      place(to, p.y + dy, pos);
+      queue.push(to);
+    }
+    const n = autoEdges.length;
+    for (let k = 0; k < n; k++) {
+      const to = autoEdges[k]!.to;
+      if (pos[to]) continue;
+      const step = n === 1 ? 0 : Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
+      place(to, p.y + step * SLOT_GAP, pos);
+      queue.push(to);
+    }
+  }
+
+  // 防御:孤立(不可达)节点按声明序排在画布下方
+  let fallbackRow = 0;
   for (const n of graph.nodes) {
-    pos[n.id] = { x: (depth.get(n.id) ?? 0) * 300, y: (slot.get(n.id) ?? 0) * 170 };
+    if (!pos[n.id]) {
+      place(n.id, 600 + fallbackRow * SLOT_GAP, pos);
+      fallbackRow++;
+    }
   }
   return pos;
 }
@@ -129,12 +227,16 @@ function nodeData(
 }
 
 // ---------- 自定义节点 ----------
+// 多锚点:边可从右(r)/上(t)/下(b)出发,统一从左(l)进入。
+// 锚点仅作连线定位,视觉隐藏(卡片干净)。
 
 function StartNode({ data }: NodeProps) {
   return (
     <div className="graph-node-start">
       ▶ 开始
-      <Handle type="source" position={Position.Right} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <Handle id="t" type="source" position={Position.Top} />
+      <Handle id="b" type="source" position={Position.Bottom} />
     </div>
   );
 }
@@ -143,11 +245,13 @@ function ShotNode({ data }: NodeProps) {
   const d = data as { title: string; intent: string | null; missing?: boolean };
   return (
     <div className={`graph-node-shot${d.missing ? " missing" : ""}`}>
-      <Handle type="target" position={Position.Left} />
+      <Handle id="l" type="target" position={Position.Left} />
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">分镜不存在</p>}
-      <Handle type="source" position={Position.Right} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <Handle id="t" type="source" position={Position.Top} />
+      <Handle id="b" type="source" position={Position.Bottom} />
     </div>
   );
 }
@@ -155,13 +259,71 @@ function ShotNode({ data }: NodeProps) {
 function EndingNode({ data }: NodeProps) {
   return (
     <div className="graph-node-ending">
-      <Handle type="target" position={Position.Left} />
+      <Handle id="l" type="target" position={Position.Left} />
       ◆ {String((data as { label?: string }).label ?? "")}
     </div>
   );
 }
 
 const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
+
+/**
+ * 自定义边:label 用 HTML overlay 渲染,固定放在两节点之间的空隙中心、
+ * 连线上方——内置 SVG label 钉在边中点,直边长文案必然压卡。
+ */
+function GuardEdge(props: EdgeProps) {
+  const [path] = getBezierPath({
+    sourceX: props.sourceX,
+    sourceY: props.sourceY,
+    targetX: props.targetX,
+    targetY: props.targetY,
+    sourcePosition: props.sourcePosition,
+    targetPosition: props.targetPosition,
+  });
+  const x = (props.sourceX + props.targetX) / 2;
+  // 水平直边(右出左进)与弯边同空隙时中点 x 相同,label 会叠:
+  // 直边 label 提到卡片顶上方的空白带;弯边留在弯中点略上方。
+  const straight = props.sourceHandleId === "r" && props.targetHandleId === "l";
+  const y = straight
+    ? Math.min(props.sourceY, props.targetY) - 52
+    : (props.sourceY + props.targetY) / 2 - 14;
+  const danger = Boolean((props.data as { danger?: boolean } | undefined)?.danger);
+  return (
+    <>
+      <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
+      <EdgeLabelRenderer>
+        {props.label && (
+          <div
+            className={`graph-edge-label${danger ? " danger" : ""}`}
+            style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+          >
+            {props.label as string}
+          </div>
+        )}
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const edgeTypes = { guard: GuardEdge };
+
+/**
+ * 重连拖拽线:React Flow 默认把它画在 SVG 边层(节点 HTML 层之下),
+ * 拖拽经过卡片区域时整段被节点盖住,看起来"连线消失"。
+ * 这里借 EdgeLabelRenderer(节点之上的 HTML 层)渲染,拖拽中始终可见。
+ */
+function ReconnectLine({ fromX, fromY, toX, toY }: ConnectionLineComponentProps) {
+  return (
+    <EdgeLabelRenderer>
+      <svg
+        className="graph-reconnect-line"
+        style={{ overflow: "visible", position: "absolute", left: 0, top: 0, width: 1, height: 1, pointerEvents: "none" }}
+      >
+        <line x1={fromX} y1={fromY} x2={toX} y2={toY} stroke="#4f46e5" strokeWidth={2} strokeDasharray="6 4" />
+      </svg>
+    </EdgeLabelRenderer>
+  );
+}
 
 // ---------- 页面 ----------
 
@@ -172,6 +334,18 @@ export default function ProjectGraphPage() {
   const { data, isLoading, isError } = useCreatorProjectGraph(id);
 
   const [nodes, setNodes] = useState<Node[]>([]);
+  /** 布局基准位置(最近一次自动布局/初始布局的结果):边的锚点方位依据它判定 */
+  const [basePos, setBasePos] = useState<LayoutMap>({});
+  const prefsRef = useRef<Record<string, EdgePref>>({});
+  const [prefsVersion, bumpPrefs] = useReducer((n: number) => n + 1, 0);
+  const setPrefs = useCallback(
+    (next: Record<string, EdgePref>) => {
+      prefsRef.current = next;
+      if (id) savePrefs(prefKeyOf(id), next);
+      bumpPrefs();
+    },
+    [id],
+  );
 
   // 声明变量集用于守卫标红;project 未加载时传 null 表示「暂不检测」
   const declaredVars = useMemo(
@@ -180,36 +354,48 @@ export default function ProjectGraphPage() {
   );
 
   const key = layoutKeyOf(id);
+  const graph = data?.graph ?? null;
 
+  // 首次进入(无本地布局缓存):拓扑深度排 x + 一次纵向分配
   useEffect(() => {
-    if (!data?.graph) return;
+    if (!graph) return;
+    prefsRef.current = loadPrefs(prefKeyOf(id));
     const saved = loadLayout(key);
-    setNodes(toFlowNodes(data.graph, data.shots, null, Object.keys(saved).length > 0 ? saved : autoPosition(data.graph)));
-    // graph/shots/布局键 变化时重建;declaredVars 只影响边,不重建节点
-  }, [data, key]);
+    const pos =
+      Object.keys(saved).length > 0
+        ? saved
+        : assignY(graph, (nid) => (computeDepth(graph).get(nid) ?? 0) * LAYER_GAP, prefsRef.current);
+    setBasePos(pos);
+    setNodes(toFlowNodes(graph, data!.shots, null, pos));
+  }, [graph, data, key, id]);
 
   const edges = useMemo<Edge[]>(() => {
-    const graph = data?.graph;
     if (!graph) return [];
+    void prefsVersion; // 出发点偏好变化时重算
     return graph.edges.map((e, i) => {
       const used = new Set<string>();
       if (e.guard) collectVars(e.guard, used);
       const undeclared = declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
       const label = edgeLabel(e);
+      const py = basePos[e.from]?.y;
+      const cy = basePos[e.to]?.y;
+      const auto = py === undefined || cy === undefined ? "r" : cy < py ? "t" : cy > py ? "b" : "r";
+      const sourceHandle = prefsRef.current[edgeKeyOf(e, i)] ?? auto;
       return {
-        id: `${e.from}->${e.to}#${i}`,
+        id: edgeKeyOf(e, i),
+        type: "guard",
         source: e.from,
         target: e.to,
+        sourceHandle,
+        targetHandle: "l",
         label,
+        data: { danger: undeclared },
         style: undeclared ? { stroke: "#dc2626" } : { stroke: "#94a3b8" },
-        labelStyle: { fontSize: 12, fill: undeclared ? "#dc2626" : "#4b5563" },
-        labelBgStyle: { fill: "#ffffff" },
-        labelBgPadding: [6, 2] as [number, number],
-        labelBgBorderRadius: 4,
         markerEnd: { type: MarkerType.ArrowClosed, color: undeclared ? "#dc2626" : "#94a3b8" },
+        reconnectable: true,
       };
     });
-  }, [data, declaredVars]);
+  }, [graph, declaredVars, basePos, prefsVersion]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)),
@@ -225,12 +411,43 @@ export default function ProjectGraphPage() {
     [key],
   );
 
+  /** 自动布局:x 完全不动,只重排 y */
   const autoLayout = useCallback(() => {
-    if (!data?.graph) return;
-    const pos = autoPosition(data.graph);
-    setNodes(toFlowNodes(data.graph, data.shots, null, pos));
+    if (!graph) return;
+    const xById = new Map(nodes.map((n) => [n.id, n.position.x]));
+    const pos = assignY(graph, (nid) => xById.get(nid) ?? 0, prefsRef.current);
+    setBasePos(pos);
+    setNodes(toFlowNodes(graph, data!.shots, null, pos));
     saveLayout(key, pos);
-  }, [data, key]);
+  }, [graph, data, nodes, key]);
+
+  /**
+   * 拖拽边端点重连出发点(React Flow 原生 reconnect 交互):
+   * 松手时校验——只允许改同一节点的 source handle(右/上/下),目标与节点不变;
+   * 校验通过记入偏好并持久化,失败则边保持原样。全程不动节点位置(不触发自动布局)。
+   */
+  const [reconnectSource, setReconnectSource] = useState<string | null>(null);
+  const onReconnectStart = useCallback((_: unknown, edge: Edge) => setReconnectSource(edge.source), []);
+  const onReconnectEnd = useCallback(() => setReconnectSource(null), []);
+  const onReconnect = useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      if (newConnection.source !== oldEdge.source || newConnection.target !== oldEdge.target) return;
+      if (newConnection.targetHandle !== "l") return;
+      const sh = newConnection.sourceHandle;
+      if (sh !== "r" && sh !== "t" && sh !== "b") return;
+      setPrefs({ ...prefsRef.current, [oldEdge.id]: sh });
+    },
+    [setPrefs],
+  );
+
+  /** 重连中给源卡片加高亮 class(node wrapper 级,CSS 显示吸附锚点) */
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((n) =>
+        n.id === reconnectSource ? { ...n, className: "graph-node-reconnecting" } : n,
+      ),
+    [nodes, reconnectSource],
+  );
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
   if (isLoading) return <Loading />;
@@ -246,12 +463,18 @@ export default function ProjectGraphPage() {
       {data.graph ? (
         <div className="graph-canvas">
           <ReactFlow
-            nodes={nodes}
+            nodes={displayNodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            connectionLineComponent={ReconnectLine}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
-            nodesConnectable={false}
+            onReconnectStart={onReconnectStart}
+            onReconnectEnd={onReconnectEnd}
+            onReconnect={onReconnect}
+            nodesConnectable
+            // ↑ 重连拖拽线依赖此开关渲染;handle 已 pointer-events:none,不会真的拖出新连线
             deleteKeyCode={null}
             minZoom={0.15}
             fitView
@@ -269,6 +492,9 @@ export default function ProjectGraphPage() {
               <button type="button" className="graph-autolayout" onClick={autoLayout}>
                 自动布局
               </button>
+            </Panel>
+            <Panel position="bottom-center">
+              <span className="graph-hint">拖动连线端点的圆圈,调整边从分镜卡的上/下/右缘出发(自动记忆)。</span>
             </Panel>
             <Background gap={24} />
             <Controls showInteractive={false} />
