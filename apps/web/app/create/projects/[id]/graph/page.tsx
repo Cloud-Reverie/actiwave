@@ -268,11 +268,12 @@ function EndingNode({ data }: NodeProps) {
 const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
 
 /**
- * 自定义边:label 用 HTML overlay 渲染,固定放在两节点之间的空隙中心、
- * 连线上方——内置 SVG label 钉在边中点,直边长文案必然压卡。
+ * 自定义边:label 用 HTML overlay 渲染在连线上方。
+ * 位置基准取 getBezierPath 返回的曲线实际中点(而非端点均值——
+ * 弯边受锚点方向控制,端点均值会离曲线很远),直边例外(见下)。
  */
 function GuardEdge(props: EdgeProps) {
-  const [path] = getBezierPath({
+  const [path, pathX, pathY] = getBezierPath({
     sourceX: props.sourceX,
     sourceY: props.sourceY,
     targetX: props.targetX,
@@ -280,13 +281,11 @@ function GuardEdge(props: EdgeProps) {
     sourcePosition: props.sourcePosition,
     targetPosition: props.targetPosition,
   });
-  const x = (props.sourceX + props.targetX) / 2;
-  // 水平直边(右出左进)与弯边同空隙时中点 x 相同,label 会叠:
-  // 直边 label 提到卡片顶上方的空白带;弯边留在弯中点略上方。
+  // 水平直边(右出左进)的曲线中点在卡片之间的空隙里,长文案会横向压卡:
+  // 提到卡片顶上方的空白带。弯边则贴曲线中点略上方。
   const straight = props.sourceHandleId === "r" && props.targetHandleId === "l";
-  const y = straight
-    ? Math.min(props.sourceY, props.targetY) - 52
-    : (props.sourceY + props.targetY) / 2 - 14;
+  const x = pathX;
+  const y = straight ? Math.min(props.sourceY, props.targetY) - 52 : pathY - 14;
   const danger = Boolean((props.data as { danger?: boolean } | undefined)?.danger);
   return (
     <>
