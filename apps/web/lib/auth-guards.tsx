@@ -62,7 +62,16 @@ export function RequireAccess({
     return (
       <div className="auth-card">
         <h1>{areaName}</h1>
-        <p className="hint">{hint ?? "当前账号未被授予此区域的访问权限。"}</p>
+        <p className="hint">
+          {hint ?? (
+            <>
+              当前账号未被授予此区域的访问权限。
+              {area === "/create" && (
+                <>需要「创作者」身份,可在<Link href="/account">我的账号</Link>页自助开通。</>
+              )}
+            </>
+          )}
+        </p>
       </div>
     );
   }

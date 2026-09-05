@@ -36,6 +36,20 @@
       "when": 1788610000000,
       "tag": "0004_page_access",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1788610516738,
+      "tag": "0005_clear_blazing_skull",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1788620001000,
+      "tag": "0006_creator_projects",
+      "breakpoints": true
     }
   ]
 }

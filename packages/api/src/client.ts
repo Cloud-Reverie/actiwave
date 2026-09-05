@@ -8,6 +8,14 @@ import {
   RoleRulesViewSchema,
   RoleViewSchema,
   authCanEndpoint,
+  creatorProjectCreateEndpoint,
+  creatorProjectDeleteEndpoint,
+  creatorProjectGetEndpoint,
+  creatorProjectListEndpoint,
+  creatorProjectUpdateEndpoint,
+  ProjectDetailSchema,
+  ProjectSummarySchema,
+  PagedSchema,
   adminUserCreateEndpoint,
   adminUserDeleteEndpoint,
   adminUserGetEndpoint,
@@ -36,6 +44,10 @@ import {
   type RegisterInput,
   type RoleDetail,
   type RoleCreateInput,
+  type ProjectCreateInput,
+  type ProjectDetail,
+  type ProjectSummary,
+  type ProjectUpdateInput,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -46,6 +58,14 @@ import {
 import { z } from "zod";
 
 // ---------- 错误模型 ----------
+
+/** 分页信封(无过滤维度的列表用) */
+export interface AdminUserPageLike<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
 
 export interface ApiIssue {
   path: string;
@@ -167,6 +187,29 @@ export const api = {
       "GET",
       `${authCanEndpoint.path}?path=${encodeURIComponent(path)}&method=${encodeURIComponent(method)}`,
     ).then((d) => AuthCanResponseSchema.parse(d)),
+
+  // ---------- 创作端 · 我的作品 ----------
+  creatorProjects: (query: { page: number; pageSize: number }): Promise<AdminUserPageLike<ProjectSummary>> =>
+    request(
+      "GET",
+      `${creatorProjectListEndpoint.path}?page=${query.page}&pageSize=${query.pageSize}`,
+    ).then((d) => PagedSchema(ProjectSummarySchema).parse(d)),
+  creatorProject: (id: string): Promise<ProjectDetail> =>
+    request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
+      ProjectDetailSchema.parse(d),
+    ),
+  creatorCreateProject: (input: ProjectCreateInput): Promise<ProjectDetail> =>
+    request("POST", creatorProjectCreateEndpoint.path, input).then((d) =>
+      ProjectDetailSchema.parse(d),
+    ),
+  creatorUpdateProject: (id: string, patch: ProjectUpdateInput): Promise<ProjectDetail> =>
+    request("PATCH", fillPath(creatorProjectUpdateEndpoint.path, { id }), patch).then(
+      (d) => ProjectDetailSchema.parse(d),
+    ),
+  creatorDeleteProject: (id: string): Promise<void> =>
+    request("DELETE", fillPath(creatorProjectDeleteEndpoint.path, { id })).then(
+      () => undefined,
+    ),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(

@@ -8,6 +8,8 @@ import type {
   AdminCreateUserInput,
   AdminUpdateUserInput,
   LoginInput,
+  ProjectCreateInput,
+  ProjectUpdateInput,
   RegisterInput,
   UpdateMeInput,
 } from "./contract";
@@ -206,5 +208,49 @@ export function useAdminDeleteRoleRule() {
     mutationFn: ({ key, ruleId }: { key: string; ruleId: string }) =>
       api.adminDeleteRoleRule(key, ruleId),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminRolesQueryRoot }),
+  });
+}
+
+// ---------- 创作端 · 我的作品 ----------
+
+export const creatorProjectsQueryRoot = ["creator", "projects"] as const;
+
+export function useCreatorProjects(page: number, pageSize: number) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, page, pageSize],
+    queryFn: () => api.creatorProjects({ page, pageSize }),
+  });
+}
+
+export function useCreatorProject(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id],
+    queryFn: () => api.creatorProject(id),
+    enabled: id.length > 0,
+  });
+}
+
+export function useCreatorCreateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ProjectCreateInput) => api.creatorCreateProject(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot }),
+  });
+}
+
+export function useCreatorUpdateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...patch }: { id: string } & ProjectUpdateInput) =>
+      api.creatorUpdateProject(id, patch),
+    onSuccess: () => qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot }),
+  });
+}
+
+export function useCreatorDeleteProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.creatorDeleteProject(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot }),
   });
 }

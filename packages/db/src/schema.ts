@@ -1,13 +1,26 @@
 import {
   boolean,
+  index,
+  integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { GENDER_VALUES, USER_STATUS_VALUES } from "./enums";
+import {
+  ASSET_KIND_VALUES,
+  ASSET_STATUS_VALUES,
+  CODEX_ENTITY_TYPE_VALUES,
+  GENDER_VALUES,
+  PROJECT_STATUS_VALUES,
+  PROJECT_VISIBILITY_VALUES,
+  REVISION_SOURCE_VALUES,
+  USER_STATUS_VALUES,
+} from "./enums";
 import { uuidv7 } from "uuidv7";
 
 /** 主键统一 UUIDv7(时间有序,利于索引局部性),由应用侧生成 */
@@ -84,3 +97,142 @@ export const userRoles = pgTable(
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type RoleRow = typeof roles.$inferSelect;
+
+// ---------- 内容域(创作端,c_ 前缀;ADR-015) ----------
+// 设计原则:doc JSONB 是事实源(对应 @actiwave/dsl 子 schema);slug/name/title 是抽取列
+// (列表页/UNIQUE 索引用),CHECK 约束锁两源一致;平台配置(风格/生成参数)是固定列;
+// 玩法变量集整读整写 → variables jsonb 单列,不拆行表。
+
+export const projectStatusEnum = pgEnum("project_status", [...PROJECT_STATUS_VALUES]);
+export const projectVisibilityEnum = pgEnum("project_visibility", [...PROJECT_VISIBILITY_VALUES]);
+export const codexEntityTypeEnum = pgEnum("codex_entity_type", [...CODEX_ENTITY_TYPE_VALUES]);
+export const assetKindEnum = pgEnum("asset_kind", [...ASSET_KIND_VALUES]);
+export const assetStatusEnum = pgEnum("asset_status", [...ASSET_STATUS_VALUES]);
+export const revisionSourceEnum = pgEnum("revision_source", [...REVISION_SOURCE_VALUES]);
+
+/** 项目实体行。premise=叙事根;style_*=视觉锚点;gen_*=生成参数;variables=玩法变量声明集 */
+export const cProjects = pgTable("c_projects", {
+  id: id(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  synopsis: text("synopsis"),
+  coverAssetId: uuid("cover_asset_id"), // 不 FK assets:互相引用成环,应用层校验
+  premise: text("premise").notNull().default(""),
+  stylePrompt: text("style_prompt").notNull().default(""),
+  styleRefAssetId: uuid("style_ref_asset_id"),
+  genResolution: text("gen_resolution"),
+  genMaxShotMs: integer("gen_max_shot_ms"),
+  genModel: text("gen_model"),
+  variables: jsonb("variables").notNull().default([]), // VariableDecl[](DSL schema 校验)
+  status: projectStatusEnum("status").notNull().default("draft"),
+  visibility: projectVisibilityEnum("visibility").notNull().default("private"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 设定集实体卡:一卡一行,type 开放枚举;doc = EntityCard(事实源) */
+export const cCodexEntities = pgTable(
+  "c_codex_entities",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    type: codexEntityTypeEnum("type").notNull(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    doc: jsonb("doc").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_codex_project_slug").on(t.projectId, t.slug)],
+);
+
+/** 分支图:一项目一张(1:1),project_id 即主键;doc = Graph */
+export const cStoryboardMaps = pgTable("c_storyboard_maps", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => cProjects.id, { onDelete: "cascade" }),
+  doc: jsonb("doc").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源) */
+export const cShots = pgTable(
+  "c_shots",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    title: text("title"),
+    doc: jsonb("doc").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_shots_project_slug").on(t.projectId, t.slug)],
+);
+
+/** 资产元数据:文件本体在对象存储;生成状态/provenance 属平台侧(不进 DSL) */
+export const cAssets = pgTable(
+  "c_assets",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    kind: assetKindEnum("kind").notNull(),
+    storageKey: text("storage_key").notNull(),
+    status: assetStatusEnum("status").notNull().default("pending"),
+    provenance: jsonb("provenance"),
+    meta: jsonb("meta"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_assets_project_status").on(t.projectId, t.status)],
+);
+
+/** 编辑历史:整项目快照,append-only;保留策略(每项目 200 条/90 天)由清理任务执行 */
+export const cProjectHistory = pgTable(
+  "c_project_history",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    doc: jsonb("doc").notNull(),
+    source: revisionSourceEnum("source").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_history_project_time").on(t.projectId, t.createdAt)],
+);
+
+/** 发布版本:bundle 快照(自包含),append-only 永不删除 */
+export const cProjectVersions = pgTable(
+  "c_project_versions",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    bundle: jsonb("bundle").notNull(),
+    changelog: text("changelog"),
+    publishedBy: uuid("published_by").references(() => users.id),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_versions_project_version").on(t.projectId, t.version)],
+);
+
+export type CProjectRow = typeof cProjects.$inferSelect;
+export type CCodexEntityRow = typeof cCodexEntities.$inferSelect;
+export type CStoryboardMapRow = typeof cStoryboardMaps.$inferSelect;
+export type CShotRow = typeof cShots.$inferSelect;
+export type CAssetRow = typeof cAssets.$inferSelect;
+export type CProjectHistoryRow = typeof cProjectHistory.$inferSelect;
+export type CProjectVersionRow = typeof cProjectVersions.$inferSelect;

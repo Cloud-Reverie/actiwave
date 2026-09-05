@@ -106,3 +106,12 @@
 - 否决/弃用:与 Dify nginx 共存分流方案(耦合两系统,弃);容器化 nginx 绑 bridge 网关 IP 方案(多一层无谓间接,弃);CF Tunnel(建 tunnel 需额外权限,标准 nginx 足够)。
 - Dify 处置:`docker compose down`(数据保留:/opt/dify 目录与 docker 卷,可恢复);ollama systemctl stop+disable。恢复方式:cd /opt/dify/docker && docker compose up -d。
 - 代价/后果:CF→源站若 zone 处于 Flexible 则该跳为明文 HTTP(与 Dify 时期同等安全水位);收紧需在 CF 面板把 SSL 模式设为 Full (strict)(本 API token 无 zone settings 权限,属用户面板操作)。
+
+## ADR-015 · 创作端内容模型:DSL schema v1 + Postgres JSONB 存储与版本管理(2026-09-05)
+
+- 背景:M0 落地创作端。经多轮评审定稿:三层内容(设定集/分支图/分镜)+ 双轴锚点 + 变量条件树 + 版本管理;存储选型经「Postgres JSONB vs MongoDB」评审(访问模式整读整写、schema 单源纪律、事务/快照需求均倾向前者)。
+- **DSL schema v1**(packages/dsl,SCHEMA_VERSION=1):Project = meta/premise/style/variables/codex/graph/shots;双轴锚点——叙事轴(premise→profile→intent,自动注入;text 开放记录默认不注入)、视觉轴(style.prompt→visual.prompt→镜头 prompt);条件树守卫({all|any|not}+{var,op,value},结构化不做自由表达式);Beat 拍级时间轴(bg/sprite/shot/line/narration/bgm/sfx/choice/wait)带 provenance;实体卡 type 开放枚举;稳定 slug ID(EntityId);文本字段上限校验层设。
+- **存储**:单 Postgres。表:c_projects(平台配置固定列+variables jsonb+premise)、c_codex_entities/c_shots(slug 抽取列+doc jsonb 事实源,CHECK 防漂移)、c_storyboard_maps(1:1)、c_assets(元数据/生成状态/provenance,文件在对象存储)、c_project_history(编辑历史 append-only,保留策略:每项目 200 条/90 天)、c_project_versions(发布快照 append-only 永久,UNIQUE(project_id,version))。内容子表 ON DELETE CASCADE。
+- **版本语义**:当前态小表热路径;恢复=旧快照拷贝为新当前态+source=restore 记录(历史只追加);发布回滚=切 releases 指针(表将来发布功能时加),旧版本永不删。整份快照不做 diff 存储;diff 仅 UI 展示时现算。
+- 否决:MongoDB(文档库优势用不上,第二套运维+双 schema 源);变量行表(整读整写,唯一约束防御过度);settings 大 JSONB(固定形状配置拆列);items 独立表(type 开放枚举一张表);守卫自由表达式字符串(不可校验/不可视化/运行时需解析)。
+- 代价/后果:MVP 单作者,图 JSONB 整文档乐观锁够用;多人协作→拆行表(机械迁移)+ops log 同步层,届时再演进;变量改名靠编辑器一键同步重命名(validate 兜底)。

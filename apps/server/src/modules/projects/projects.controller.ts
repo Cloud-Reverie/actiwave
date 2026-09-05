@@ -1,0 +1,66 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
+import {
+  PaginationQuerySchema,
+  ProjectCreateSchema,
+  ProjectUpdateSchema,
+  type PaginationQuery,
+  type ProjectCreateInput,
+  type ProjectDetail,
+  type ProjectSummary,
+  type ProjectUpdateInput,
+} from "@actiwave/api";
+import { z } from "zod";
+import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { ProjectsService } from "./projects.service";
+
+/**
+ * 创作端 · 我的作品(/api/creator/projects*)。
+ * 授权:全局 CasbinGuard 按路径规则判定(creator 层,迁移 0006);
+ * 资源归属(owner)在 service 层校验——非作者一律 404。
+ */
+@Controller("creator/projects")
+export class ProjectsController {
+  constructor(private readonly projects: ProjectsService) {}
+
+  @Get()
+  list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(PaginationQuerySchema)) query: PaginationQuery,
+  ): Promise<{ items: ProjectSummary[]; total: number; page: number; pageSize: number }> {
+    return this.projects.list(user, query);
+  }
+
+  @Post()
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ProjectCreateSchema)) input: ProjectCreateInput,
+  ): Promise<ProjectDetail> {
+    return this.projects.create(user, input);
+  }
+
+  @Get(":id")
+  get(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<ProjectDetail> {
+    return this.projects.get(user, id);
+  }
+
+  @Patch(":id")
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(ProjectUpdateSchema)) patch: ProjectUpdateInput,
+  ): Promise<ProjectDetail> {
+    return this.projects.update(user, id, patch);
+  }
+
+  @Delete(":id")
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<void> {
+    await this.projects.remove(user, id);
+  }
+}

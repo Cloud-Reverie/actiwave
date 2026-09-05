@@ -8,5 +8,6 @@
  * 本文件只做桶导出,不写业务。新增接口 = 域文件里加 schema + defineEndpoint + 登记进域端点数组。
  */
 export * from "./common";
+export * from "./creator";
 export * from "./role";
 export * from "./user";
