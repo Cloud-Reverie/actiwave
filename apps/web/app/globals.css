@@ -1121,16 +1121,4 @@ button.ghost {
   background: transparent;
 }
 
-/* 自动布局时节点滑向新位置的过渡 */
-.graph-canvas.layout-animating .react-flow__node {
-  transition: transform 450ms ease-in-out;
-}
 
-/* 自动布局时:连线 d 与 label 位置随节点一起过渡(Chromium 支持 d 过渡) */
-.graph-canvas.layout-animating .react-flow__edge-path {
-  transition: d 450ms ease-in-out;
-}
-
-.graph-canvas.layout-animating .graph-edge-label {
-  transition: transform 450ms ease-in-out;
-}

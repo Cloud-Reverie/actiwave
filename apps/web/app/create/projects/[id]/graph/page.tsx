@@ -487,19 +487,36 @@ export default function ProjectGraphPage() {
     [key],
   );
 
-  /** 自动布局:横坐标归位到拓扑层位(纠回历史乱坐标),纵向按规则重排;带滑动动画 */
-  const [animating, setAnimating] = useState(false);
-  const animTimer = useRef<number | null>(null);
+  /** 自动布局:横坐标归位到拓扑层位(纠回历史乱坐标),纵向按规则重排。
+   *  节点位置用 requestAnimationFrame 逐帧插值(450ms ease-in-out)——
+   *  连线与 label 基于节点实时位置重算,全程跟随滑动,与手拖体验一致。 */
   const autoLayout = useCallback(() => {
     if (!graph) return;
     const { pos } = assignY(graph, prefsRef.current);
-    setBasePos(pos);
-    setNodes(toFlowNodes(graph, data!.shots, null, pos));
+    setBasePos(pos); // 锚点方位先切到目标状态,连线随节点插值连续变形
     saveLayout(key, pos);
-    setAnimating(true);
-    if (animTimer.current) window.clearTimeout(animTimer.current);
-    animTimer.current = window.setTimeout(() => setAnimating(false), 550);
-  }, [graph, data, key]);
+    // eslint-disable-next-line
+    (window as any).__dbg = (window as any).__dbg || [];
+    (window as any).__dbg.push({ at: "autoLayout", targetS3: pos["n_s3"] });
+    const startMap = new Map(nodes.map((n) => [n.id, { ...n.position }]));
+    const duration = 450;
+    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / duration);
+      const e = easeInOut(t);
+      setNodes((ns) =>
+        ns.map((n) => {
+          const from = startMap.get(n.id);
+          const to = pos[n.id];
+          if (!from || !to) return n;
+          return { ...n, position: { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e } };
+        }),
+      );
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, [graph, nodes, key]);
 
   /**
    * 拖拽边端点重连出发点(React Flow 原生 reconnect 交互):
@@ -545,7 +562,7 @@ export default function ProjectGraphPage() {
   return (
     <div className="graph-page">
       {data.graph ? (
-        <div className={`graph-canvas${animating ? " layout-animating" : ""}`}>
+        <div className="graph-canvas">
           <ReactFlowProvider>
             <LayerBands layers={layers} />
             <ReactFlow
