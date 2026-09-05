@@ -125,16 +125,19 @@ function computeDepth(graph: Graph): Map<string, number> {
 }
 
 /**
- * 纵向分配(x 由调用者给定,不动):
+ * 纵向分配。横坐标不在此函数职责内——由拓扑深度唯一决定(见 depth),
+ * 这样自动布局能纠回被历史缓存/手调弄乱的层位,节点 extent 也锁在正确列上。
  * - 用户手调过出发点的边优先:上出 → 目标在父上方一格,下出 → 下方,右出 → 同排;
- * - 无偏好的边:该节点只有一个后继时直行(同排),多个后继按声明序交替上/下;
+ * - 无偏好的边:该节点只有一个后继时按层号奇偶上下交替(主链波浪,不产生水平直边),
+ *   多个后继按声明序交替上/下;
  * - 同列碰撞时向下顺延。目标是 label 与节点不相交,不追求消除全部边交叉(交给手调)。
  */
-function assignY(
-  graph: Graph,
-  xOf: (id: string) => number,
-  prefs: Record<string, EdgePref>,
-): LayoutMap {
+function assignY(graph: Graph, prefs: Record<string, EdgePref>): {
+  pos: LayoutMap;
+  depth: Map<string, number>;
+} {
+  const depth = computeDepth(graph);
+  const xOf = (id: string) => (depth.get(id) ?? 0) * LAYER_GAP;
   const placed: { x: number; y: number }[] = [];
   const collides = (x: number, y: number) =>
     placed.some((p) => Math.abs(p.x - x) < COL_W && Math.abs(p.y - y) < ROW_H);
@@ -189,7 +192,7 @@ function assignY(
       // 单后继按层号奇偶上下交替(主链呈波浪);多后继按声明序交替上/下。
       let step: number;
       if (n === 1) {
-        step = Math.round(p.x / LAYER_GAP) % 2 === 0 ? 1 : -1;
+        step = (depth.get(id) ?? 0) % 2 === 0 ? 1 : -1;
       } else {
         step = Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
       }
@@ -206,7 +209,7 @@ function assignY(
       fallbackRow++;
     }
   }
-  return pos;
+  return { pos, depth };
 }
 
 function toFlowNodes(
@@ -415,15 +418,16 @@ export default function ProjectGraphPage() {
   const key = layoutKeyOf(id);
   const graph = data?.graph ?? null;
 
-  // 首次进入(无本地布局缓存):拓扑深度排 x + 一次纵向分配
+  // 首次进入(无本地布局缓存):拓扑深度排 x + 一次纵向分配。
+  // x 恒由拓扑深度决定(缓存里的历史 x 一律纠回正确层位),缓存只认 y。
   useEffect(() => {
     if (!graph) return;
     prefsRef.current = loadPrefs(prefKeyOf(id));
     const saved = loadLayout(key);
-    const pos =
-      Object.keys(saved).length > 0
-        ? saved
-        : assignY(graph, (nid) => (computeDepth(graph).get(nid) ?? 0) * LAYER_GAP, prefsRef.current);
+    const { pos: computed } = assignY(graph, prefsRef.current);
+    const pos = Object.fromEntries(
+      Object.entries(computed).map(([nid, p]) => [nid, { x: p.x, y: saved[nid]?.y ?? p.y }]),
+    );
     setBasePos(pos);
     setNodes(toFlowNodes(graph, data!.shots, null, pos));
   }, [graph, data, key, id]);
@@ -470,20 +474,19 @@ export default function ProjectGraphPage() {
     [key],
   );
 
-  /** 自动布局:x 完全不动,只重排 y;节点带 ease-in-out 滑动动画 */
+  /** 自动布局:横坐标归位到拓扑层位(纠回历史乱坐标),纵向按规则重排;带滑动动画 */
   const [animating, setAnimating] = useState(false);
   const animTimer = useRef<number | null>(null);
   const autoLayout = useCallback(() => {
     if (!graph) return;
-    const xById = new Map(nodes.map((n) => [n.id, n.position.x]));
-    const pos = assignY(graph, (nid) => xById.get(nid) ?? 0, prefsRef.current);
+    const { pos } = assignY(graph, prefsRef.current);
     setBasePos(pos);
     setNodes(toFlowNodes(graph, data!.shots, null, pos));
     saveLayout(key, pos);
     setAnimating(true);
     if (animTimer.current) window.clearTimeout(animTimer.current);
     animTimer.current = window.setTimeout(() => setAnimating(false), 550);
-  }, [graph, data, nodes, key]);
+  }, [graph, data, key]);
 
   /**
    * 拖拽边端点重连出发点(React Flow 原生 reconnect 交互):
