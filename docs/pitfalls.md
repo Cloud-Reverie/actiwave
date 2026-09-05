@@ -153,3 +153,10 @@
 - 症状:dist 里参数装饰器(__param)与 design:paramtypes 整体缺失、装饰器 emit 半截;重启/重建后时好时坏;api tsup watch 报 rollup nullish 错。
 - 根因:run.sh start 失败路径会 do_stop,但极端时序下 `node scripts/dev.mjs`(tsc watch + node watch)与 tsup watch 孤儿残留;多个 watch 同时写同一 dist 目录,产物互相覆盖/截断。ps 里同刻可见 5 个 dev.mjs。
 - 对策:排障先 `ps aux | grep dev.mjs`(连同 tsup),`pkill -9 -f "scripts/dev.mjs"` 清场;然后 rm -rf 全部 dist + .next + .turbo 冷构建(顺序:stop → kill → clean → build → start,勿链式一锅端);验证产物含 `__param`(Nest 参数装饰器)再起栈。run.sh 的 stop 已杀 PID+端口,但不认非本会话孤儿——长会话排障先看进程表。
+
+### 本地开发
+
+#### P-24 · dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢
+- 症状:本地 dev 栈(:3002)运行期间跑 `next build`,之后浏览器访问页面 CSS 全部失效(裸 HTML/黑屏),HMR 也不会自愈;服务端 SSR 输出正常,纯前端资源坏。
+- 根因:`next dev` 与 `next build` 共写 `apps/web/.next`;build 重写产物后,dev server 的 chunk 清单与磁盘不一致,样式/脚本 404。
+- 对策:验证生产构建别在 dev 栈运行时直接 build——用 docker 栈(`./scripts/run.sh --location=docker`,独立端口互不干扰)或先 `--action=stop`;误踩后 `./scripts/run.sh --action=restart` 即恢复。
