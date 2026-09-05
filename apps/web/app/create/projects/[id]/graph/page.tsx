@@ -181,7 +181,14 @@ function assignY(
     for (let k = 0; k < n; k++) {
       const to = autoEdges[k]!.to;
       if (pos[to]) continue;
-      const step = n === 1 ? 0 : Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
+      // 所有子节点都相对父节点错开(不产生水平直边,label 始终落在弯线中点):
+      // 单后继按层号奇偶上下交替(主链呈波浪);多后继按声明序交替上/下。
+      let step: number;
+      if (n === 1) {
+        step = Math.round(p.x / LAYER_GAP) % 2 === 0 ? 1 : -1;
+      } else {
+        step = Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
+      }
       place(to, p.y + step * SLOT_GAP, pos);
       queue.push(to);
     }
