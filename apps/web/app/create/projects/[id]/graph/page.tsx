@@ -291,14 +291,15 @@ function GuardEdge(props: EdgeProps) {
     targetPosition: props.targetPosition,
   });
   // 水平直边(右出左进)的曲线中点在卡片之间的空隙里,长文案会横向压卡:
-  // 提到卡片顶上方的空白带。弯边则贴曲线中点略上方。
+  // 提到卡片顶上方的空白带。弯边 label 中心与曲线中点重合(白底胶囊压线一小段,
+  // 但归属明确——业界通行样式)。
   const straight = props.sourceHandleId === "r" && props.targetHandleId === "l";
   const x = mid?.x ?? props.sourceX;
   const y = !mid
     ? props.sourceY
     : straight
       ? Math.min(props.sourceY, props.targetY) - 52
-      : mid.y - 14;
+      : mid.y;
   const danger = Boolean((props.data as { danger?: boolean } | undefined)?.danger);
   return (
     <>
