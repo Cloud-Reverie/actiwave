@@ -798,11 +798,88 @@ button.ghost {
   font-size: 15px;
 }
 
-/* ---------- 创作端:分支图画布 ---------- */
+/* ---------- 创作端:作品详情(聚合页) ---------- */
+
+.project-detail h2 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  color: #374151;
+}
+
+.project-synopsis {
+  margin: 12px 0 0;
+  color: #374151;
+  line-height: 1.7;
+}
+
+.var-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.var-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #f9fafb;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.var-chip em {
+  font-style: normal;
+  color: #6b7280;
+}
+
+.asset-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.asset-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.asset-card:hover {
+  border-color: #4f46e5;
+  box-shadow: 0 1px 6px rgba(79, 70, 229, 0.15);
+}
+
+.asset-card-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.asset-card-desc {
+  flex: 1;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.asset-card-arrow {
+  color: #4f46e5;
+  font-size: 16px;
+}
+
+/* ---------- 创作端:分支图画布(沉浸式全屏) ---------- */
 
 .graph-page {
-  flex: 1;
-  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -810,11 +887,6 @@ button.ghost {
 .graph-canvas {
   flex: 1;
   min-height: 0;
-  margin-top: 8px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #fafafa;
 }
 
 .graph-empty {
@@ -828,6 +900,65 @@ button.ghost {
 
 .graph-empty h3 {
   margin: 0;
+}
+
+/* 左上悬浮控件:返回详情 + 作品名 */
+.graph-float {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 8px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+}
+
+.graph-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #4f46e5;
+  color: #fff;
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.graph-back:hover {
+  background: #4338ca;
+}
+
+.graph-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右上悬浮:自动布局(覆盖全局按钮主样式:透明胶囊) */
+.graph-autolayout {
+  margin-top: 0;
+  padding: 7px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+.graph-autolayout:hover {
+  background: #fff;
+  border-color: #4f46e5;
+  color: #4f46e5;
 }
 
 .graph-node-start {

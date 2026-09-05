@@ -63,8 +63,8 @@ export default function MyProjectsPage() {
       align: "right",
       render: (p) => (
         <>
-          <Link className="row-action" href={`/create/projects/${p.id}/graph`}>
-            分支图
+          <Link className="row-action" href={`/create/projects/${p.id}`}>
+            详情
           </Link>
           <button
             type="button"

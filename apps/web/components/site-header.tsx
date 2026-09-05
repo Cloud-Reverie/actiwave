@@ -2,6 +2,8 @@
 
 import { useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { isImmersivePath } from "@/lib/immersive";
 import { useToken } from "@/lib/token";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定 */
@@ -44,6 +46,8 @@ export function SiteHeader() {
   const token = useToken();
   const me = useMe(typeof token === "string");
   const canAdmin = useCan("/admin", typeof token === "string");
+  // 沉浸式路由(画布等)隐藏顶部栏,让内容铺满视口
+  if (isImmersivePath(usePathname())) return null;
 
   return (
     <nav className="site-nav">

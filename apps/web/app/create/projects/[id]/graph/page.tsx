@@ -8,6 +8,7 @@ import {
   Handle,
   MarkerType,
   MiniMap,
+  Panel,
   Position,
   ReactFlow,
   applyNodeChanges,
@@ -23,14 +24,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loading } from "@/components/loading";
 
 /**
- * 分支图画布 spike:DSL Graph → React Flow 只读可视化。
- * 拖动位置存 localStorage(不污染 DSL);「自动布局」按最长路径分层重排。
+ * 分支图画布:DSL Graph → React Flow 只读可视化,沉浸式全屏
+ * (壳由 isImmersivePath 退掉;左上悬浮控件返回作品详情)。
+ * 拖动位置存 localStorage(不污染 DSL);「自动布局」按最长路径分层重排(自左向右)。
  * 编辑(增删节点/边)与保存待编辑器正式立项接入。
  */
 
 type LayoutMap = Record<string, { x: number; y: number }>;
 
-const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:${projectId}`;
+// v2:自动布局改为自左向右,旧纵向坐标缓存作废
+const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:v2:${projectId}`;
 
 function loadLayout(key: string): LayoutMap {
   if (typeof window === "undefined") return {};
@@ -73,7 +76,7 @@ function edgeLabel(e: { label?: string; guard?: Condition }): string {
   return e.label ?? guard;
 }
 
-// ---------- 自动布局:最长路径分层,层内按 DSL 声明序横排 ----------
+// ---------- 自动布局:最长路径分层,自左向右(阅读向),层内按 DSL 声明序纵排 ----------
 
 function autoPosition(graph: Graph): LayoutMap {
   const depth = new Map<string, number>();
@@ -92,7 +95,7 @@ function autoPosition(graph: Graph): LayoutMap {
   }
   const pos: LayoutMap = {};
   for (const n of graph.nodes) {
-    pos[n.id] = { x: (slot.get(n.id) ?? 0) * 300, y: (depth.get(n.id) ?? 0) * 190 };
+    pos[n.id] = { x: (depth.get(n.id) ?? 0) * 300, y: (slot.get(n.id) ?? 0) * 170 };
   }
   return pos;
 }
@@ -130,7 +133,7 @@ function StartNode({ data }: NodeProps) {
   return (
     <div className="graph-node-start">
       ▶ 开始
-      <Handle type="source" position={Position.Bottom} />
+      <Handle type="source" position={Position.Right} />
     </div>
   );
 }
@@ -139,11 +142,11 @@ function ShotNode({ data }: NodeProps) {
   const d = data as { title: string; intent: string | null; missing?: boolean };
   return (
     <div className={`graph-node-shot${d.missing ? " missing" : ""}`}>
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Left} />
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">分镜不存在</p>}
-      <Handle type="source" position={Position.Bottom} />
+      <Handle type="source" position={Position.Right} />
     </div>
   );
 }
@@ -151,7 +154,7 @@ function ShotNode({ data }: NodeProps) {
 function EndingNode({ data }: NodeProps) {
   return (
     <div className="graph-node-ending">
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Left} />
       ◆ {String((data as { label?: string }).label ?? "")}
     </div>
   );
@@ -239,18 +242,6 @@ export default function ProjectGraphPage() {
 
   return (
     <div className="graph-page">
-      <div className="admin-bar">
-        <h1>{project?.title ?? "…"} · 分支图</h1>
-        <div className="admin-toolbar">
-          <button type="button" onClick={autoLayout}>
-            自动布局
-          </button>
-        </div>
-      </div>
-      <p className="hint">
-        <Link href="/create/projects">← 返回作品列表</Link>
-        ·拖动节点调整位置(本地记忆);红色连线 = 守卫引用了未声明的变量。编辑能力随编辑器正式立项接入。
-      </p>
       {data.graph ? (
         <div className="graph-canvas">
           <ReactFlow
@@ -264,6 +255,20 @@ export default function ProjectGraphPage() {
             minZoom={0.15}
             fitView
           >
+            {/* 左上悬浮:返回作品详情 + 作品名(全屏画布的唯一导航) */}
+            <Panel position="top-left">
+              <div className="graph-float">
+                <Link className="graph-back" href={`/create/projects/${id}`} aria-label="返回作品详情">
+                  ←
+                </Link>
+                <span className="graph-title">{project?.title ?? "…"}</span>
+              </div>
+            </Panel>
+            <Panel position="top-right">
+              <button type="button" className="graph-autolayout" onClick={autoLayout}>
+                自动布局
+              </button>
+            </Panel>
             <Background gap={24} />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
@@ -271,6 +276,14 @@ export default function ProjectGraphPage() {
         </div>
       ) : (
         <div className="graph-canvas">
+          <Panel position="top-left">
+            <div className="graph-float">
+              <Link className="graph-back" href={`/create/projects/${id}`} aria-label="返回作品详情">
+                ←
+              </Link>
+              <span className="graph-title">{project?.title ?? "…"}</span>
+            </div>
+          </Panel>
           <div className="graph-empty">
             <h3>还没有分支图</h3>
             <p className="hint">该作品尚未搭建剧情流;分镜编辑器上线后可在此创建与编排。</p>
