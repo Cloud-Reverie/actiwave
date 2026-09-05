@@ -14,10 +14,13 @@ import {
   Panel,
   Position,
   ReactFlow,
+  ReactFlowProvider,
   applyNodeChanges,
   getBezierPath,
+  useStore,
   type Connection,
   type ConnectionLineComponentProps,
+  type CoordinateExtent,
   type Edge,
   type EdgeProps,
   type Node,
@@ -27,7 +30,8 @@ import {
 import "@xyflow/react/dist/style.css";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";import { Loading } from "@/components/loading";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Loading } from "@/components/loading";
 
 /**
  * 分支图画布:DSL Graph → React Flow 可视化,沉浸式全屏(壳由 isImmersivePath 退掉)。
@@ -212,12 +216,20 @@ function toFlowNodes(
   layout: LayoutMap,
 ): Node[] {
   const intentOf = new Map(shots.map((s) => [s.id, s]));
-  return graph.nodes.map((n) => ({
-    id: n.id,
-    type: n.kind,
-    position: layout[n.id] ?? { x: 0, y: 0 },
-    data: nodeData(n, intentOf),
-  }));
+  return graph.nodes.map((n) => {
+    const pos = layout[n.id] ?? { x: 0, y: 0 };
+    return {
+      id: n.id,
+      type: n.kind,
+      position: pos,
+      // 横坐标锁死在拓扑层位上,只允许上下拖动
+      extent: [
+        [pos.x, -15000],
+        [pos.x, 15000],
+      ] as CoordinateExtent,
+      data: nodeData(n, intentOf),
+    };
+  });
 }
 
 function nodeData(
@@ -329,6 +341,31 @@ function GuardEdge(props: EdgeProps) {
 
 const edgeTypes = { guard: GuardEdge };
 
+/** 层级色带:按列从左到右渐进着色,随视口平移缩放(取 store 的 transform 同步)。 */
+function LayerBands({ layers }: { layers: number[] }) {
+  const transform = useStore((s) => s.transform);
+  const [tx, ty, zoom] = transform;
+  return (
+    <div className="graph-layerbands" aria-hidden>
+      <div style={{ transform: `translate(${tx}px, ${ty}px) scale(${zoom})`, transformOrigin: "0 0" }}>
+        {layers.map((l) => (
+          <div
+            key={l}
+            className="graph-layerband"
+            style={{
+              left: l * LAYER_GAP - 35,
+              top: -20000,
+              width: LAYER_GAP,
+              height: 40000,
+              background: `hsl(${(215 + l * 26) % 360} 65% 95.5%)`,
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * 重连拖拽线:React Flow 默认把它画在 SVG 边层(节点 HTML 层之下),
  * 拖拽经过卡片区域时整段被节点盖住,看起来"连线消失"。
@@ -433,7 +470,9 @@ export default function ProjectGraphPage() {
     [key],
   );
 
-  /** 自动布局:x 完全不动,只重排 y */
+  /** 自动布局:x 完全不动,只重排 y;节点带 ease-in-out 滑动动画 */
+  const [animating, setAnimating] = useState(false);
+  const animTimer = useRef<number | null>(null);
   const autoLayout = useCallback(() => {
     if (!graph) return;
     const xById = new Map(nodes.map((n) => [n.id, n.position.x]));
@@ -441,6 +480,9 @@ export default function ProjectGraphPage() {
     setBasePos(pos);
     setNodes(toFlowNodes(graph, data!.shots, null, pos));
     saveLayout(key, pos);
+    setAnimating(true);
+    if (animTimer.current) window.clearTimeout(animTimer.current);
+    animTimer.current = window.setTimeout(() => setAnimating(false), 550);
   }, [graph, data, nodes, key]);
 
   /**
@@ -480,11 +522,17 @@ export default function ProjectGraphPage() {
       </main>
     );
 
+  const layers = [
+    ...new Set(displayNodes.map((n) => Math.round(n.position.x / LAYER_GAP))),
+  ].sort((a, b) => a - b);
+
   return (
     <div className="graph-page">
       {data.graph ? (
-        <div className="graph-canvas">
-          <ReactFlow
+        <div className={`graph-canvas${animating ? " layout-animating" : ""}`}>
+          <ReactFlowProvider>
+            <LayerBands layers={layers} />
+            <ReactFlow
             nodes={displayNodes}
             edges={edges}
             nodeTypes={nodeTypes}
@@ -522,6 +570,7 @@ export default function ProjectGraphPage() {
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>
+          </ReactFlowProvider>
         </div>
       ) : (
         <div className="graph-canvas">

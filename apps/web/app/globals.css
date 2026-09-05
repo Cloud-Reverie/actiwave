@@ -1088,3 +1088,34 @@ button.ghost {
 .graph-reconnect-line {
   z-index: 1;
 }
+
+/* 画布层级色带:在 ReactFlow 之下透出;ReactFlow 背景须透明 */
+.graph-layerbands {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.graph-layerbands > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.graph-layerband {
+  position: absolute;
+}
+
+.graph-canvas .react-flow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+}
+
+/* 自动布局时节点滑向新位置的过渡 */
+.graph-canvas.layout-animating .react-flow__node {
+  transition: transform 450ms ease-in-out;
+}
