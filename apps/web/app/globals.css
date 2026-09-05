@@ -293,6 +293,25 @@ body {
   justify-content: center;
 }
 
+/* 收起态:顶部仅 logo(点击展开),无边框无底色,hover 微反馈 */
+.sidebar-logo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sidebar-logo-btn:hover {
+  background: #eef2ff;
+}
+
 .admin-sidebar.collapsed .admin-menu-item {
   justify-content: center;
   padding: 9px 0;
