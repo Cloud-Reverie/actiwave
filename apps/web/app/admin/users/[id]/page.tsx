@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminUserCard } from "@/components/admin-user-card";
+import { Loading } from "@/components/loading";
 import { ApiError } from "@actiwave/api/client";
 import { useAdminUser } from "@actiwave/api/react";
 import { useParams } from "next/navigation";
@@ -25,7 +26,7 @@ export default function EditUserPage() {
   if (isLoading)
     return (
       <main className="admin-content">
-        <p className="hint">加载中…</p>
+        <Loading />
       </main>
     );
   if (isError)

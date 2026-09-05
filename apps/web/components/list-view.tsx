@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Loading } from "@/components/loading";
 
 /**
  * 列表页模板:标题栏 + 可滚动表格 + 底部固定页标。
@@ -73,7 +74,7 @@ export function ListView<T>({
 
       <div className="admin-fill list-scroll">
         {loading ? (
-          <p className="hint">加载中…</p>
+          <Loading inline />
         ) : rows && rows.length > 0 ? (
           <table className="admin-table">
             <thead>

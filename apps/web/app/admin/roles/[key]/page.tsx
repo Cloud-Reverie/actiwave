@@ -5,6 +5,7 @@ import { ApiError } from "@actiwave/api/client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { Loading } from "@/components/loading";
 import { RoleCheckboxGroup } from "@/components/role-checkbox-group";
 
 /** 管理端 · 角色编辑:key 不可改;显示名与继承(直接上级)可配置(ADR-011) */
@@ -51,7 +52,7 @@ export default function EditRolePage() {
           <Link href="/admin/roles">← 返回角色列表</Link>
         </p>
         <h1>角色:{key}</h1>
-        {isLoading && <p className="hint">加载中…</p>}
+        {isLoading && <Loading inline />}
         {isError && <p className="form-error">角色不存在或加载失败</p>}
         {role && (
           <form onSubmit={submit} noValidate>

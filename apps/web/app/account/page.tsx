@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Loading } from "@/components/loading";
 import { RequireAuth } from "@/lib/auth-guards";
 import { tokenStore, useToken } from "@/lib/token";
 
@@ -48,7 +49,7 @@ function AccountCard() {
     router.replace("/login");
   };
 
-  if (isLoading) return <p className="hint">加载中…</p>;
+  if (isLoading) return <Loading />;
   if (isError || !me) return <p className="form-error">无法获取用户信息,请重新登录</p>;
 
   return (

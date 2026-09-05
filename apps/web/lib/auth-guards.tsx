@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { Loading } from "@/components/loading";
 import { useToken } from "@/lib/token";
 
 /**
@@ -20,7 +21,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     if (token === null) router.replace("/login");
   }, [token, router]);
   if (token === undefined || token === null) {
-    return <p className="hint">{token === undefined ? "加载中…" : "请先登录…"}</p>;
+    return token === undefined ? <Loading /> : <p className="hint">请先登录…</p>;
   }
   return <>{children}</>;
 }
@@ -52,9 +53,9 @@ export function RequireAccess({
     if (token === null) router.replace("/login");
   }, [token, router]);
 
-  if (token === undefined) return <p className="hint">加载中…</p>;
+  if (token === undefined) return <Loading />;
   if (token === null) return <p className="hint">请先登录…</p>;
-  if (can.isLoading) return <p className="hint">加载中…</p>;
+  if (can.isLoading) return <Loading />;
   if (can.isError || !can.data) {
     return <p className="form-error">权限校验失败,请刷新重试</p>;
   }
