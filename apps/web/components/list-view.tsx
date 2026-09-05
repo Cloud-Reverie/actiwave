@@ -73,7 +73,11 @@ export function ListView<T>({
       {error && <p className="form-error">{error}</p>}
 
       <div className="admin-fill list-scroll">
-        {loading ? (
+        {loading && rows === undefined ? (
+          // 初次加载(尚无数据):与守卫阶段同一页面级居中位置,避免 loading 从中间跳到表格区
+          <Loading />
+        ) : loading ? (
+          // 已有数据的重取(如删除后刷新):表格区局部提示
           <Loading inline />
         ) : rows && rows.length > 0 ? (
           <table className="admin-table">
