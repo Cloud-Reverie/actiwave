@@ -20,7 +20,6 @@ import {
   useStore,
   type Connection,
   type ConnectionLineComponentProps,
-  type CoordinateExtent,
   type Edge,
   type EdgeProps,
   type Node,
@@ -219,20 +218,12 @@ function toFlowNodes(
   layout: LayoutMap,
 ): Node[] {
   const intentOf = new Map(shots.map((s) => [s.id, s]));
-  return graph.nodes.map((n) => {
-    const pos = layout[n.id] ?? { x: 0, y: 0 };
-    return {
-      id: n.id,
-      type: n.kind,
-      position: pos,
-      // 横坐标锁死在拓扑层位上,只允许上下拖动
-      extent: [
-        [pos.x, -15000],
-        [pos.x, 15000],
-      ] as CoordinateExtent,
-      data: nodeData(n, intentOf),
-    };
-  });
+  return graph.nodes.map((n) => ({
+    id: n.id,
+    type: n.kind,
+    position: layout[n.id] ?? { x: 0, y: 0 },
+    data: nodeData(n, intentOf),
+  }));
 }
 
 function nodeData(
@@ -472,7 +463,18 @@ export default function ProjectGraphPage() {
   }, [graph, declaredVars, basePos, prefsVersion]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)),
+    (changes: NodeChange[]) => {
+      setNodes((ns) => {
+        // 横坐标锁死在拓扑层位上:拖动产生的水平位移一律丢弃,只放行纵向
+        const xById = new Map(ns.map((n) => [n.id, n.position.x]));
+        const fixed = changes.map((c) =>
+          c.type === "position" && c.position
+            ? { ...c, position: { ...c.position, x: xById.get(c.id) ?? c.position.x } }
+            : c,
+        );
+        return applyNodeChanges(fixed, ns);
+      });
+    },
     [],
   );
 
