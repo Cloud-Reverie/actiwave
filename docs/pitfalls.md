@@ -32,6 +32,7 @@
 | P-20 | 运行时与解析 | postgres 包无 require 条件,Node 23.3+/22.13+ 的 require(esm) 解析变化致 default 导入运行时崩溃 |
 | P-21 | 工程纪律 | 大规模改名后必须强制干净重建,增量 tsc/dev watch 会残留坏 emit |
 | P-22 | Docker 与部署 | Rocky/RHEL 部署三件套:SELinux 反代布尔、nginx 1.20 无独立 http2 指令、firewalld 放行 |
+| P-23 | 运行时与解析 | dev 孤儿进程多写者竞争:run.sh 失败残留的 dev.mjs 会互相覆盖 dist,产出发射残缺 |
 
 ## 详情
 
@@ -147,3 +148,8 @@
 - 症状:① nginx 起了但反代全 502;② `nginx -t` 报 unknown directive "http2";③ 服务器本机 curl 通、公网 80/443 不通。
 - 根因(Rocky 9 实测):① SELinux enforcing 默认禁止 httpd 发起对外网络连接(含 127.0.0.1 反代);② Rocky 9 源内 nginx 为 1.20,独立的 `http2 on;` 指令是 1.25+ 语法;③ firewalld 默认只放 ssh/dhcpv6-client。
 - 对策:`setsebool -P httpd_can_network_connect on`;http2 用 `listen 443 ssl http2;` 参数形式;`firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload`。
+
+#### P-23 · dev 孤儿进程多写者竞争,坏 emit 的真凶
+- 症状:dist 里参数装饰器(__param)与 design:paramtypes 整体缺失、装饰器 emit 半截;重启/重建后时好时坏;api tsup watch 报 rollup nullish 错。
+- 根因:run.sh start 失败路径会 do_stop,但极端时序下 `node scripts/dev.mjs`(tsc watch + node watch)与 tsup watch 孤儿残留;多个 watch 同时写同一 dist 目录,产物互相覆盖/截断。ps 里同刻可见 5 个 dev.mjs。
+- 对策:排障先 `ps aux | grep dev.mjs`(连同 tsup),`pkill -9 -f "scripts/dev.mjs"` 清场;然后 rm -rf 全部 dist + .next + .turbo 冷构建(顺序:stop → kill → clean → build → start,勿链式一锅端);验证产物含 `__param`(Nest 参数装饰器)再起栈。run.sh 的 stop 已杀 PID+端口,但不认非本会话孤儿——长会话排障先看进程表。
