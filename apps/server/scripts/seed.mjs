@@ -1,14 +1,16 @@
 /**
- * 幂等 seed:两个 RBAC 角色 + 管理员(生产用 SEED_ADMIN_* 环境变量)。
+ * 幂等 seed:三个 RBAC 角色 + 管理员(生产用 SEED_ADMIN_* 环境变量)
+ * + 演示作品《雾都疑云》(首个管理员名下,结构完整的最小可玩剧本,线上调试用)。
  * 导入编译产物 dist/(生产镜像无 tsx),本地跑前先 pnpm --filter @actiwave/server build。
  */
 import { hash } from "@node-rs/argon2";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import dbModule from "../dist/infra/db/client.js";
 import * as schema from "@actiwave/db";
+import { DEMO_PROJECT } from "./demo-project.mjs";
 
 const { db, postgresClient } = dbModule;
-const { roles, userRoles, users } = schema;
+const { roles, userRoles, users, cProjects, cCodexEntities, cShots, cStoryboardMaps } = schema;
 
 const ROLE_DEFS = [
   { key: "user", name: "普通用户", isSystem: true },
@@ -41,6 +43,7 @@ async function main() {
         .onConflictDoNothing();
     }
     console.log(`[seed] 管理员 "${username}" 已存在,角色已补齐(${roleRows.map((r) => r.key).join(",")})`);
+    await seedDemoProject(existing[0].id);
     await postgresClient.end();
     return;
   }
@@ -67,7 +70,60 @@ async function main() {
     .values(roleRows.map((r) => ({ userId: admin.id, roleId: r.id })));
 
   console.log(`[seed] 已创建管理员 ${username}(user+creator+admin 三角色)`);
+  await seedDemoProject(admin.id);
   await postgresClient.end();
+}
+
+/** 演示作品《雾都疑云》:不存在才建(幂等,不回写用户的修改);三层内容一次入库 */
+async function seedDemoProject(ownerId) {
+  const existing = await db
+    .select({ id: cProjects.id })
+    .from(cProjects)
+    .where(and(eq(cProjects.ownerId, ownerId), eq(cProjects.title, DEMO_PROJECT.meta.title)))
+    .limit(1);
+  if (existing.length > 0) {
+    console.log(`[seed] 演示作品「${DEMO_PROJECT.meta.title}」已存在,跳过`);
+    return;
+  }
+
+  const [project] = await db
+    .insert(cProjects)
+    .values({
+      ownerId,
+      title: DEMO_PROJECT.meta.title,
+      synopsis: DEMO_PROJECT.meta.synopsis ?? null,
+      premise: DEMO_PROJECT.premise,
+      stylePrompt: DEMO_PROJECT.style.prompt,
+      variables: DEMO_PROJECT.variables,
+      visibility: "public",
+    })
+    .returning();
+
+  await db.insert(cCodexEntities).values(
+    DEMO_PROJECT.codex.map((card) => ({
+      projectId: project.id,
+      type: card.type,
+      slug: card.id,
+      name: card.name,
+      doc: card,
+    })),
+  );
+  await db.insert(cStoryboardMaps).values({
+    projectId: project.id,
+    doc: DEMO_PROJECT.graph,
+  });
+  await db.insert(cShots).values(
+    DEMO_PROJECT.shots.map((shot) => ({
+      projectId: project.id,
+      slug: shot.id,
+      title: shot.title ?? null,
+      doc: shot,
+    })),
+  );
+
+  console.log(
+    `[seed] 演示作品「${DEMO_PROJECT.meta.title}」已注入(${DEMO_PROJECT.codex.length} 实体卡 / ${DEMO_PROJECT.shots.length} 分镜 / ${DEMO_PROJECT.graph.nodes.filter((n) => n.kind === "ending").length} 结局)`,
+  );
 }
 
 main().catch((err) => {
