@@ -142,7 +142,7 @@
 #### P-21 · 大规模改名(包名/路径)后必须强制干净重建
 - 症状:改名 + pnpm install 后构建「成功」,但 dist 里仍是坏 emit(装饰器语义错误/旧模块路径),dev watch 反复崩溃。
 - 根因:tsconfig extends 解析与增量构建信息在包更名窗口期不一致,tsc watch 基于旧配置的增量状态继续产出坏文件;node_modules/@actiwave/* 符号链接建立前后的两次构建产物混存。
-- 对策:改名提交里一律 `rm -rf */dist .turbo` 后全量重建;重启前清 turbo daemon(`turbo daemon stop`),否则其缓存的旧包图会按 @qianmu 旧名起任务。**补充(2026-09-06 实测):目录更名后若旧路径残留的是真实目录而非软链,daemon 缓存会让个别任务(如 dsl:build)在旧路径下执行,与新路径产物混存、并发时 dist 写竞争随机失败;`turbo daemon stop` + 清各处 `.turbo` + 确认旧路径处置后重来。**
+- 对策:改名提交里一律 `rm -rf */dist .turbo` 后全量重建;重启前清 turbo daemon(`turbo daemon stop`),否则其缓存的旧包图会按 @qianmu 旧名起任务。**补充(2026-09-06 实测):目录更名且旧路径(或其软链)消失后,长驻的 turbo daemon 仍按旧绝对路径 spawn 任务,而 tsc/tsup 会自动 mkdir 输出目录——于是在旧路径凭空长出只含 `dist/` 的假目录,产物分家、dist 写竞争随机失败(重启 dev 栈时爆发)。处置:`turbo daemon stop` + 清各处 `.turbo` + 删除假目录后重来;软链按 AGENTS.md 约定清理前先确认 daemon 已停。**
 
 #### P-22 · Rocky/RHEL 部署 nginx 反代的三件套
 - 症状:① nginx 起了但反代全 502;② `nginx -t` 报 unknown directive "http2";③ 服务器本机 curl 通、公网 80/443 不通。
