@@ -31,6 +31,7 @@
 | P-19 | Web UI | .admin-content 是表单卡片容器,塞多块内容会被 flex row 横排错乱,列表页一律 ListView |
 | P-20 | 运行时与解析 | postgres 包无 require 条件,Node 23.3+/22.13+ 的 require(esm) 解析变化致 default 导入运行时崩溃 |
 | P-21 | 工程纪律 | 大规模改名后必须强制干净重建,增量 tsc/dev watch 会残留坏 emit |
+| P-22 | Docker 与部署 | Rocky/RHEL 部署三件套:SELinux 反代布尔、nginx 1.20 无独立 http2 指令、firewalld 放行 |
 
 ## 详情
 
@@ -141,3 +142,8 @@
 - 症状:改名 + pnpm install 后构建「成功」,但 dist 里仍是坏 emit(装饰器语义错误/旧模块路径),dev watch 反复崩溃。
 - 根因:tsconfig extends 解析与增量构建信息在包更名窗口期不一致,tsc watch 基于旧配置的增量状态继续产出坏文件;node_modules/@actiwave/* 符号链接建立前后的两次构建产物混存。
 - 对策:改名提交里一律 `rm -rf */dist .turbo` 后全量重建;重启前清 turbo daemon(`turbo daemon stop`),否则其缓存的旧包图会按 @qianmu 旧名起任务。
+
+#### P-22 · Rocky/RHEL 部署 nginx 反代的三件套
+- 症状:① nginx 起了但反代全 502;② `nginx -t` 报 unknown directive "http2";③ 服务器本机 curl 通、公网 80/443 不通。
+- 根因(Rocky 9 实测):① SELinux enforcing 默认禁止 httpd 发起对外网络连接(含 127.0.0.1 反代);② Rocky 9 源内 nginx 为 1.20,独立的 `http2 on;` 指令是 1.25+ 语法;③ firewalld 默认只放 ssh/dhcpv6-client。
+- 对策:`setsebool -P httpd_can_network_connect on`;http2 用 `listen 443 ssl http2;` 参数形式;`firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload`。

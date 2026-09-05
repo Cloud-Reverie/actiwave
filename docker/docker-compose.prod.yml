@@ -1,6 +1,7 @@
 # 生产编排:在服务器 /opt/actiwave/src 下使用
 #   docker compose -f docker/docker-compose.prod.yml --env-file /opt/actiwave/.env up -d
-# 端口只绑 127.0.0.1,外部一律经 nginx 反代;postgres 不对宿主机暴露。
+# 独占服务器拓扑:CF(边缘 TLS)→ 宿主 nginx(80/443,scripts/nginx-actiwave.conf)→ 127.0.0.1 容器端口;
+# postgres 不对宿主机暴露。
 name: actiwave-prod
 
 services:
