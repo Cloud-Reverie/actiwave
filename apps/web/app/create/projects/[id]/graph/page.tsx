@@ -455,7 +455,7 @@ export default function ProjectGraphPage() {
         targetHandle: "l",
         label,
         data: { danger: undeclared },
-        style: undeclared ? { stroke: "#dc2626" } : { stroke: "#94a3b8" },
+        style: undeclared ? { stroke: "#dc2626", strokeWidth: 2 } : { stroke: "#94a3b8", strokeWidth: 2 },
         markerEnd: { type: MarkerType.ArrowClosed, color: undeclared ? "#dc2626" : "#94a3b8" },
         reconnectable: true,
       };
