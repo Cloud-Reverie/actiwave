@@ -3,6 +3,7 @@
 # 凌波本地控制脚本
 #
 # 用法: ./scripts/run.sh [--location=local|docker] [--action=start|stop|restart|test|deploy]
+#       [--server=user@host(deploy 专用,透传给 deploy.sh)]
 # 默认: --location=local --action=restart
 #
 # location:
@@ -15,7 +16,8 @@
 #   stop     停止(local:杀 PID+端口兜底;docker:compose down,数据卷保留)
 #   restart  stop + start
 #   test     跑全仓测试(仅 local;e2e 自动用独立 actiwave_test 开发库)
-#   deploy   发布到远端生产(转调 scripts/deploy.sh,见其头部说明)
+#   deploy   发布到远端生产(转调 scripts/deploy.sh;服务器地址用 --server= 指定,
+#            当前生产地址见 ../memory/production-server.md)
 #
 set -euo pipefail
 
@@ -35,10 +37,12 @@ usage() {
 }
 
 # ---------- 参数解析 ----------
+DEPLOY_SERVER=""
 for arg in "$@"; do
   case "$arg" in
     --location=*) LOCATION="${arg#*=}" ;;
     --action=*)   ACTION="${arg#*=}" ;;
+    --server=*)   DEPLOY_SERVER="${arg#*=}" ;;
     -h|--help)    usage ;;
     *)            echo "未知参数: $arg"; usage ;;
   esac
@@ -196,7 +200,7 @@ case "$LOCATION:$ACTION" in
   local:stop)     do_stop_local ;;
   local:restart)  do_stop_local; do_start_local ;;
   local:test)     do_test ;;
-  local:deploy)   exec "$ROOT/scripts/deploy.sh" ;;
+  local:deploy)   exec "$ROOT/scripts/deploy.sh" ${DEPLOY_SERVER:+--server="$DEPLOY_SERVER"} ;;
   docker:start)   do_start_docker ;;
   docker:stop)    do_stop_docker ;;
   docker:restart) do_stop_docker; do_start_docker ;;

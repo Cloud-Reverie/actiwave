@@ -3,16 +3,32 @@
 # 凌波 ActiWave 部署:rsync 源码 → 服务器构建镜像 → 迁移/seed → compose up
 #   → 安装宿主 nginx 配置 → 端到端验证
 #
-# 拓扑(独占服务器):Cloudflare 代理 actiwave.ai → 源机 198.44.55.217;
+# 拓扑(独占服务器):Cloudflare 代理 actiwave.ai → 源机(地址见 memory/production-server.md);
 #   宿主 nginx 监听 80/443(LE 证书,acme.sh DNS-01 自动续期)→ 反代 127.0.0.1 容器端口。
 # 服务器引导(一次性,见 memory/production-server.md):dnf install nginx;firewalld 放行 http/https;
 #   setsebool -P httpd_can_network_connect on;acme.sh 签发证书。
-# 用法: ./scripts/deploy.sh          (默认 root@198.44.55.217)
-#       DEPLOY_HOST=root@x.x.x.x ./scripts/deploy.sh
+# 服务器引导(一次性,见 memory/production-server.md):dnf install nginx;firewalld 放行 http/https;
+#   setsebool -P httpd_can_network_connect on;acme.sh 签发证书。
+# 用法: ./scripts/deploy.sh --server=root@x.x.x.x   (推荐;地址是环境知识,见 memory/production-server.md)
+#       DEPLOY_HOST=root@x.x.x.x ./scripts/deploy.sh(环境变量等价;--server 优先)
+# 脚本不内嵌任何服务器地址。
 #
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-root@198.44.55.217}"
+SERVER_ARG=""
+for arg in "$@"; do
+  case "$arg" in
+    --server=*) SERVER_ARG="${arg#*=}" ;;
+    *)          echo "未知参数: $arg"; echo "用法: ./scripts/deploy.sh --server=user@host"; exit 1 ;;
+  esac
+done
+HOST="${SERVER_ARG:-${DEPLOY_HOST:-}}"
+if [[ -z "$HOST" ]]; then
+  echo "✗ 未指定目标服务器:用 --server=user@host 或 DEPLOY_HOST 环境变量。"
+  echo "  当前生产地址见 memory/production-server.md(本脚本不内嵌,属环境知识)。"
+  exit 1
+fi
+
 REMOTE_DIR="/opt/actiwave"
 DOMAIN="actiwave.ai"
 COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env"
