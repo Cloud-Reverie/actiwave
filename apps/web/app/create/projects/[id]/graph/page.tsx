@@ -1,7 +1,8 @@
 "use client";
 
 import { useCreatorProject, useCreatorProjectGraph } from "@actiwave/api/react";
-import type { Condition, Graph, GraphNode, ShotSummary, VariableDecl } from "@actiwave/dsl";
+import type { ShotSummary } from "@actiwave/api";
+import type { Condition, Graph, GraphNode, VariableDecl } from "@actiwave/dsl";
 import {
   Background,
   Controls,
