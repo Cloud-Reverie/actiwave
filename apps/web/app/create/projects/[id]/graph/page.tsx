@@ -18,7 +18,6 @@ import {
   applyNodeChanges,
   getBezierPath,
   useStore,
-  type Connection,
   type ConnectionLineComponentProps,
   type Edge,
   type EdgeProps,
@@ -121,6 +120,34 @@ function computeDepth(graph: Graph): Map<string, number> {
     }
   }
   return depth;
+}
+
+/** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform) */
+function screenToCanvas(clientX: number, clientY: number): { x: number; y: number } {
+  const vp = document.querySelector(".react-flow__viewport") as HTMLElement | null;
+  const m = vp ? vp.style.transform.match(/matrix\(([^)]+)\)/) : null;
+  const parts = (m?.[1] ?? "1,0,0,1,0,0").split(",").map(Number);
+  const a = parts[0] ?? 1;
+  const d = parts[3] ?? 1;
+  const e = parts[4] ?? 0;
+  const f = parts[5] ?? 0;
+  return { x: (clientX - e) / a, y: (clientY - f) / d };
+}
+
+/** 源卡矩形上(上/下/右三边)距鼠标最近的点 */
+function closestEdgePoint(
+  rect: { x: number; y: number; w: number; h: number },
+  m: { x: number; y: number },
+): { x: number; y: number; side: "t" | "b" | "r" } {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+  const candidates = [
+    { side: "t" as const, x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y },
+    { side: "b" as const, x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h },
+    { side: "r" as const, x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h) },
+  ];
+  return candidates.reduce((best, c) =>
+    Math.hypot(c.x - m.x, c.y - m.y) < Math.hypot(best.x - m.x, best.y - m.y) ? c : best,
+  );
 }
 
 /**
@@ -283,6 +310,8 @@ const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
  * 自定义边:label 用 HTML overlay 渲染在连线上方。
  * 位置基准取贝塞尔曲线的**真实中点**(渲染隐形路径后用 getPointAtLength 采样,
  * 坐标均值/控制点均值对强弯曲线都会偏离曲线本体),水平直边例外(见下)。
+ * 拖拽换出发点:按下边上任意位置即抓住左端,左端跟随鼠标在源卡边缘滑动
+ * (data.dragAnchor 覆盖锚点),松手吸附到上/下/右锚点并记忆。
  */
 function GuardEdge(props: EdgeProps) {
   const measureRef = useRef<SVGPathElement | null>(null);
@@ -295,30 +324,55 @@ function GuardEdge(props: EdgeProps) {
     const pt = el.getPointAtLength(len / 2);
     setMid({ x: pt.x, y: pt.y });
   }, [props.sourceX, props.sourceY, props.targetX, props.targetY, props.sourceHandleId, props.targetHandleId]);
+  const data = props.data as {
+    danger?: boolean;
+    dragAnchor?: { x: number; y: number; position: Position };
+    onDragStart?: (event: React.PointerEvent) => void;
+  };
+  // 拖拽中:source 锚点被 dragAnchor 覆盖(跟随鼠标在源卡边缘滑动)
+  const dragAnchor = data?.dragAnchor;
+  const sx = dragAnchor ? dragAnchor.x : props.sourceX;
+  const sy = dragAnchor ? dragAnchor.y : props.sourceY;
+  const sPos = dragAnchor
+    ? dragAnchor.position
+    : props.sourceHandleId === "t"
+      ? Position.Top
+      : props.sourceHandleId === "b"
+        ? Position.Bottom
+        : Position.Right;
   const [path] = getBezierPath({
-    sourceX: props.sourceX,
-    sourceY: props.sourceY,
+    sourceX: sx,
+    sourceY: sy,
     targetX: props.targetX,
     targetY: props.targetY,
-    sourcePosition: props.sourcePosition,
-    targetPosition: props.targetPosition,
+    sourcePosition: sPos,
+    targetPosition: props.targetPosition ?? Position.Left,
   });
   // 水平直边(右出左进)的曲线中点在卡片之间的空隙里,长文案会横向压卡:
   // 提到卡片顶上方的空白带。弯边 label 中心与曲线中点重合(白底胶囊压线一小段,
   // 但归属明确——业界通行样式)。
-  const straight = props.sourceHandleId === "r" && props.targetHandleId === "l";
-  const x = mid?.x ?? props.sourceX;
+  const straight = !dragAnchor && sPos === Position.Right;
+  const x = mid?.x ?? sx;
   const y = !mid
-    ? props.sourceY
+    ? sy
     : straight
       ? Math.min(props.sourceY, props.targetY) - 52
       : mid.y;
-  const danger = Boolean((props.data as { danger?: boolean } | undefined)?.danger);
+  const danger = Boolean(data?.danger);
   return (
     <>
       {/* 隐形测量路径:仅用于采样曲线中点 */}
       <path ref={measureRef} d={path} fill="none" stroke="none" />
       <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
+      {/* 宽透明命中区:线上任意位置按下即开始拖拽换出发点 */}
+      <path
+        d={path}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={20}
+        style={{ cursor: "grab", pointerEvents: "all" }}
+        onPointerDown={(event) => data?.onDragStart?.(event)}
+      />
       <EdgeLabelRenderer>
         {props.label && (
           <div
@@ -371,23 +425,6 @@ function LayerBands({ layers }: { layers: number[] }) {
   );
 }
 
-/**
- * 重连拖拽线:React Flow 默认把它画在 SVG 边层(节点 HTML 层之下),
- * 拖拽经过卡片区域时整段被节点盖住,看起来"连线消失"。
- * 这里借 EdgeLabelRenderer(节点之上的 HTML 层)渲染,拖拽中始终可见。
- */
-function ReconnectLine({ fromX, fromY, toX, toY }: ConnectionLineComponentProps) {
-  return (
-    <EdgeLabelRenderer>
-      <svg
-        className="graph-reconnect-line"
-        style={{ overflow: "visible", position: "absolute", left: 0, top: 0, width: 1, height: 1, pointerEvents: "none" }}
-      >
-        <line x1={fromX} y1={fromY} x2={toX} y2={toY} stroke="#4f46e5" strokeWidth={2} strokeDasharray="6 4" />
-      </svg>
-    </EdgeLabelRenderer>
-  );
-}
 
 // ---------- 页面 ----------
 
@@ -434,6 +471,34 @@ export default function ProjectGraphPage() {
     setNodes(toFlowNodes(graph, data!.shots, null, pos));
   }, [graph, data, key, id]);
 
+  /**
+   * 边出发点拖拽:在连线任意位置按下即抓住左端,跟随鼠标在源卡边缘滑动,
+   * 松手吸附到最近锚点(上/下/右)并记忆。右端不可拖。全程不动节点位置。
+   */
+  const [edgeDrag, setEdgeDrag] = useState<{
+    edgeId: string;
+    sourceId: string;
+    anchor: { x: number; y: number };
+    side: "t" | "r" | "b";
+  } | null>(null);
+
+  const startEdgeDrag = useCallback(
+    (edgeId: string, sourceId: string, event: React.PointerEvent) => {
+      const node = nodes.find((n) => n.id === sourceId);
+      if (!node) return;
+      const rect = {
+        x: node.position.x,
+        y: node.position.y,
+        w: node.measured?.width ?? 230,
+        h: node.measured?.height ?? 80,
+      };
+      const canvas = screenToCanvas(event.clientX, event.clientY);
+      const cp = closestEdgePoint(rect, canvas);
+      setEdgeDrag({ edgeId, sourceId, anchor: { x: cp.x, y: cp.y }, side: cp.side });
+    },
+    [nodes],
+  );
+
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     void prefsVersion; // 出发点偏好变化时重算
@@ -446,21 +511,39 @@ export default function ProjectGraphPage() {
       const cy = basePos[e.to]?.y;
       const auto = py === undefined || cy === undefined ? "r" : cy < py ? "t" : cy > py ? "b" : "r";
       const sourceHandle = prefsRef.current[edgeKeyOf(e, i)] ?? auto;
+      const id = edgeKeyOf(e, i);
+      const dragging = edgeDrag?.edgeId === id;
       return {
-        id: edgeKeyOf(e, i),
+        id,
         type: "guard",
         source: e.from,
         target: e.to,
         sourceHandle,
         targetHandle: "l",
         label,
-        data: { danger: undeclared },
-        style: undeclared ? { stroke: "#dc2626", strokeWidth: 2 } : { stroke: "#64748b", strokeWidth: 2 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: undeclared ? "#dc2626" : "#64748b" },
-        reconnectable: true,
+        data: {
+          danger: undeclared,
+          dragAnchor: dragging
+            ? {
+                x: edgeDrag.anchor.x,
+                y: edgeDrag.anchor.y,
+                position: edgeDrag.side === "t" ? Position.Top : edgeDrag.side === "b" ? Position.Bottom : Position.Right,
+              }
+            : undefined,
+          onDragStart: (event: React.PointerEvent) => startEdgeDrag(id, e.from, event),
+        },
+        style: dragging
+          ? { stroke: "#4f46e5", strokeWidth: 3 }
+          : undeclared
+            ? { stroke: "#dc2626", strokeWidth: 2 }
+            : { stroke: "#64748b", strokeWidth: 2 },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: dragging ? "#4f46e5" : undeclared ? "#dc2626" : "#64748b",
+        },
       };
     });
-  }, [graph, declaredVars, basePos, prefsVersion]);
+  }, [graph, declaredVars, basePos, prefsVersion, edgeDrag, startEdgeDrag]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
@@ -495,9 +578,6 @@ export default function ProjectGraphPage() {
     const { pos } = assignY(graph, prefsRef.current);
     setBasePos(pos); // 锚点方位先切到目标状态,连线随节点插值连续变形
     saveLayout(key, pos);
-    // eslint-disable-next-line
-    (window as any).__dbg = (window as any).__dbg || [];
-    (window as any).__dbg.push({ at: "autoLayout", targetS3: pos["n_s3"] });
     const startMap = new Map(nodes.map((n) => [n.id, { ...n.position }]));
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -518,33 +598,32 @@ export default function ProjectGraphPage() {
     requestAnimationFrame(step);
   }, [graph, nodes, key]);
 
-  /**
-   * 拖拽边端点重连出发点(React Flow 原生 reconnect 交互):
-   * 松手时校验——只允许改同一节点的 source handle(右/上/下),目标与节点不变;
-   * 校验通过记入偏好并持久化,失败则边保持原样。全程不动节点位置(不触发自动布局)。
-   */
-  const [reconnectSource, setReconnectSource] = useState<string | null>(null);
-  const onReconnectStart = useCallback((_: unknown, edge: Edge) => setReconnectSource(edge.source), []);
-  const onReconnectEnd = useCallback(() => setReconnectSource(null), []);
-  const onReconnect = useCallback(
-    (oldEdge: Edge, newConnection: Connection) => {
-      if (newConnection.source !== oldEdge.source || newConnection.target !== oldEdge.target) return;
-      if (newConnection.targetHandle !== "l") return;
-      const sh = newConnection.sourceHandle;
-      if (sh !== "r" && sh !== "t" && sh !== "b") return;
-      setPrefs({ ...prefsRef.current, [oldEdge.id]: sh });
-    },
-    [setPrefs],
-  );
-
-  /** 重连中给源卡片加高亮 class(node wrapper 级,CSS 显示吸附锚点) */
-  const displayNodes = useMemo(
-    () =>
-      nodes.map((n) =>
-        n.id === reconnectSource ? { ...n, className: "graph-node-reconnecting" } : n,
-      ),
-    [nodes, reconnectSource],
-  );
+  // 拖拽中:锚点跟随鼠标(限定在源卡的上/下/右三边),松手按锚点所在边提交偏好
+  useEffect(() => {
+    if (!edgeDrag) return;
+    const onMove = (event: PointerEvent) => {
+      const node = nodes.find((n) => n.id === edgeDrag.sourceId);
+      if (!node) return;
+      const rect = {
+        x: node.position.x,
+        y: node.position.y,
+        w: node.measured?.width ?? 230,
+        h: node.measured?.height ?? 80,
+      };
+      const canvas = screenToCanvas(event.clientX, event.clientY);
+      setEdgeDrag((d) => (d ? { ...d, anchor: closestEdgePoint(rect, canvas) } : d));
+    };
+    const onUp = () => {
+      setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
+      setEdgeDrag(null);
+    };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+    };
+  }, [edgeDrag, nodes, setPrefs]);
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
   if (isLoading) return <Loading />;
@@ -556,7 +635,7 @@ export default function ProjectGraphPage() {
     );
 
   const layers = [
-    ...new Set(displayNodes.map((n) => Math.round(n.position.x / LAYER_GAP))),
+    ...new Set(nodes.map((n) => Math.round(n.position.x / LAYER_GAP))),
   ].sort((a, b) => a - b);
 
   return (
@@ -566,18 +645,12 @@ export default function ProjectGraphPage() {
           <ReactFlowProvider>
             <LayerBands layers={layers} />
             <ReactFlow
-            nodes={displayNodes}
+            nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            connectionLineComponent={ReconnectLine}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
-            onReconnectStart={onReconnectStart}
-            onReconnectEnd={onReconnectEnd}
-            onReconnect={onReconnect}
-            nodesConnectable
-            // ↑ 重连拖拽线依赖此开关渲染;handle 已 pointer-events:none,不会真的拖出新连线
             deleteKeyCode={null}
             minZoom={0.15}
             fitView

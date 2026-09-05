@@ -1058,37 +1058,9 @@ button.ghost {
   stroke-width: 3;
 }
 
-.graph-page .react-flow__edgeupdater {
-  fill: #fff;
-  stroke: #4f46e5;
-  stroke-width: 2;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
 
-.graph-page .react-flow__edge:hover .react-flow__edgeupdater {
-  opacity: 1;
-}
 
-/* 圆圈可交互态:实心 */
-.graph-page .react-flow__edgeupdater:hover {
-  fill: #4f46e5;
-}
 
-/* 重连中:源卡片边框高亮,亮出上/下/右吸附锚点 */
-.react-flow__node.graph-node-reconnecting > div {
-  border-color: #4f46e5;
-  border-width: 2px;
-}
-
-.graph-node-reconnecting .react-flow__handle {
-  opacity: 1;
-  pointer-events: none;
-  width: 10px;
-  height: 10px;
-  background: #fff;
-  border: 2px solid #4f46e5;
-}
 
 /* 重连拖拽线画在节点之上(虚线),拖拽中始终可见 */
 .graph-reconnect-line {
