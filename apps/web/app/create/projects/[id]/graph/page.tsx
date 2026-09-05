@@ -27,8 +27,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Loading } from "@/components/loading";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";import { Loading } from "@/components/loading";
 
 /**
  * 分支图画布:DSL Graph → React Flow 可视化,沉浸式全屏(壳由 isImmersivePath 退掉)。
@@ -269,11 +268,21 @@ const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
 
 /**
  * 自定义边:label 用 HTML overlay 渲染在连线上方。
- * 位置基准取 getBezierPath 返回的曲线实际中点(而非端点均值——
- * 弯边受锚点方向控制,端点均值会离曲线很远),直边例外(见下)。
+ * 位置基准取贝塞尔曲线的**真实中点**(渲染隐形路径后用 getPointAtLength 采样,
+ * 坐标均值/控制点均值对强弯曲线都会偏离曲线本体),水平直边例外(见下)。
  */
 function GuardEdge(props: EdgeProps) {
-  const [path, pathX, pathY] = getBezierPath({
+  const measureRef = useRef<SVGPathElement | null>(null);
+  const [mid, setMid] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = measureRef.current;
+    if (!el) return;
+    const len = el.getTotalLength();
+    if (!len) return;
+    const pt = el.getPointAtLength(len / 2);
+    setMid({ x: pt.x, y: pt.y });
+  }, [props.sourceX, props.sourceY, props.targetX, props.targetY, props.sourceHandleId, props.targetHandleId]);
+  const [path] = getBezierPath({
     sourceX: props.sourceX,
     sourceY: props.sourceY,
     targetX: props.targetX,
@@ -284,11 +293,17 @@ function GuardEdge(props: EdgeProps) {
   // 水平直边(右出左进)的曲线中点在卡片之间的空隙里,长文案会横向压卡:
   // 提到卡片顶上方的空白带。弯边则贴曲线中点略上方。
   const straight = props.sourceHandleId === "r" && props.targetHandleId === "l";
-  const x = pathX;
-  const y = straight ? Math.min(props.sourceY, props.targetY) - 52 : pathY - 14;
+  const x = mid?.x ?? props.sourceX;
+  const y = !mid
+    ? props.sourceY
+    : straight
+      ? Math.min(props.sourceY, props.targetY) - 52
+      : mid.y - 14;
   const danger = Boolean((props.data as { danger?: boolean } | undefined)?.danger);
   return (
     <>
+      {/* 隐形测量路径:仅用于采样曲线中点 */}
+      <path ref={measureRef} d={path} fill="none" stroke="none" />
       <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
       <EdgeLabelRenderer>
         {props.label && (
