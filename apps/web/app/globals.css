@@ -962,6 +962,9 @@ button.ghost {
 }
 
 .graph-node-start {
+  width: 230px;
+  box-sizing: border-box;
+  text-align: center;
   background: #4f46e5;
   color: #fff;
   border-radius: 999px;
@@ -1001,6 +1004,9 @@ button.ghost {
 }
 
 .graph-node-ending {
+  width: 230px;
+  box-sizing: border-box;
+  text-align: center;
   background: #fffbeb;
   border: 1px solid #f59e0b;
   color: #92400e;
@@ -1117,5 +1123,14 @@ button.ghost {
 
 /* 自动布局时节点滑向新位置的过渡 */
 .graph-canvas.layout-animating .react-flow__node {
+  transition: transform 450ms ease-in-out;
+}
+
+/* 自动布局时:连线 d 与 label 位置随节点一起过渡(Chromium 支持 d 过渡) */
+.graph-canvas.layout-animating .react-flow__edge-path {
+  transition: d 450ms ease-in-out;
+}
+
+.graph-canvas.layout-animating .graph-edge-label {
   transition: transform 450ms ease-in-out;
 }

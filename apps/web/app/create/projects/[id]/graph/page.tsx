@@ -344,7 +344,18 @@ function GuardEdge(props: EdgeProps) {
 
 const edgeTypes = { guard: GuardEdge };
 
-/** 层级色带:按列从左到右渐进着色,随视口平移缩放(取 store 的 transform 同步)。 */
+/** 层级色带四档色:浅绿 → 深绿 → 蔚蓝 → 深蓝,按 1-2-3-4-3-2-1 循环 */
+const LAYER_BAND_COLORS = [
+  "hsl(130 40% 88%)",
+  "hsl(140 38% 76%)",
+  "hsl(199 62% 82%)",
+  "hsl(214 50% 70%)",
+];
+// 层号(0 起)→ 色档:0,1,2,3,2,1,0,1,2,3,2,1…
+const layerBandColor = (layer: number) =>
+  LAYER_BAND_COLORS[[0, 1, 2, 3, 2, 1][layer % 6] ?? 0];
+
+/** 层级色带:按列从左到右着色,随视口平移缩放(取 store 的 transform 同步)。 */
 function LayerBands({ layers }: { layers: number[] }) {
   const transform = useStore((s) => s.transform);
   const [tx, ty, zoom] = transform;
@@ -360,7 +371,7 @@ function LayerBands({ layers }: { layers: number[] }) {
               top: -20000,
               width: LAYER_GAP,
               height: 40000,
-              background: `hsl(${(215 + l * 26) % 360} 65% 95.5%)`,
+              background: layerBandColor(l),
             }}
           />
         ))}
