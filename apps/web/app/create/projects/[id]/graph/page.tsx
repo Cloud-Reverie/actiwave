@@ -670,7 +670,7 @@ export default function ProjectGraphPage() {
               </button>
             </Panel>
             <Panel position="bottom-center">
-              <span className="graph-hint">拖动连线端点的圆圈,调整边从分镜卡的上/下/右缘出发(自动记忆)。</span>
+              <span className="graph-hint">在连线上按住拖动,调整边从分镜卡的上/下/右缘出发(自动记忆)。</span>
             </Panel>
             <Background gap={24} />
             <Controls showInteractive={false} />
