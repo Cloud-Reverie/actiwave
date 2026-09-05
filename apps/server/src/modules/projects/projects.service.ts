@@ -2,12 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import type {
   ProjectCreateInput,
   ProjectDetail,
+  ProjectGraph,
   ProjectSummary,
   ProjectUpdateInput,
 } from "@actiwave/api";
+import { Graph, validateVariables } from "@actiwave/dsl";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import { validateVariables } from "@actiwave/dsl";
 
 /**
  * 创作端作品服务:归属隔离(只读写自己的;非作者一律 404 不泄露)。
@@ -34,6 +35,22 @@ export class ProjectsService {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return ProjectsRepository.toDetail(row);
+  }
+
+  /** 分支图画布数据:归属校验同 get;doc 经 Graph.parse 兜底(坏数据给 400 而非脏渲染) */
+  async getGraph(user: AuthUser, id: string): Promise<ProjectGraph> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const doc = await this.repo.findGraph(id);
+    let graph: ProjectGraph["graph"] = null;
+    if (doc !== undefined) {
+      const parsed = Graph.safeParse(doc);
+      if (!parsed.success) {
+        throw new BadRequestException("分支图数据不符合 DSL schema,请检查存储内容");
+      }
+      graph = parsed.data;
+    }
+    return { graph, shots: await this.repo.listShotSummaries(id) };
   }
 
   async create(user: AuthUser, input: ProjectCreateInput): Promise<ProjectDetail> {

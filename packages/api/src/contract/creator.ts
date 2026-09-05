@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { VariableDecl, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Graph, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -67,6 +67,21 @@ export const CodexEntitySummarySchema = z.object({
 });
 export type CodexEntitySummary = z.infer<typeof CodexEntitySummarySchema>;
 
+/** 分镜轻表(分支图画布节点卡片用:id/title/intent,正文按需再取) */
+export const ShotSummarySchema = z.object({
+  id: z.string(), // = Shot.id(c_shots.slug)
+  title: z.string().nullable(),
+  intent: z.string().nullable(),
+});
+export type ShotSummary = z.infer<typeof ShotSummarySchema>;
+
+/** 分支图画布数据:graph 为 null 表示项目尚未建图 */
+export const ProjectGraphSchema: z.ZodType<ProjectGraph> = z.object({
+  graph: Graph.nullable(),
+  shots: z.array(ShotSummarySchema),
+});
+export type ProjectGraph = { graph: GraphT | null; shots: ShotSummary[] };
+
 // ---------- 端点 ----------
 
 export const creatorProjectListEndpoint = defineEndpoint({
@@ -127,10 +142,23 @@ export const creatorProjectDeleteEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const creatorProjectGraphEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/graph",
+  summary: "作品分支图(画布数据:graph + 分镜轻表)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: ProjectGraphSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
   creatorProjectGetEndpoint,
+  creatorProjectGraphEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];

@@ -1,11 +1,12 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { cProjects, type CProjectRow } from "@actiwave/db";
+import { cProjects, cShots, cStoryboardMaps, type CProjectRow } from "@actiwave/db";
+import { Shot } from "@actiwave/dsl";
 import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
- * 内容子资源(codex/shots/graph)M0 后续接入,同样挂 projectId CASCADE。
+ * 内容子资源(codex/shots/graph)按 projectId CASCADE 挂靠;graph 一项目一行 1:1。
  */
 export class ProjectsRepository {
   static toSummary = toProjectSummary;
@@ -82,6 +83,34 @@ export class ProjectsRepository {
   async delete(id: string): Promise<boolean> {
     const rows = await db.delete(cProjects).where(eq(cProjects.id, id)).returning();
     return rows.length > 0;
+  }
+
+  /** 分支图 doc(未建图返回 undefined;doc 形状由 service 层 Graph.parse 校验) */
+  async findGraph(projectId: string): Promise<unknown | undefined> {
+    const [row] = await db
+      .select({ doc: cStoryboardMaps.doc })
+      .from(cStoryboardMaps)
+      .where(eq(cStoryboardMaps.projectId, projectId));
+    return row?.doc;
+  }
+
+  /** 分镜轻表(画布节点卡片用;slug = Shot.id;intent 从 doc 提取) */
+  async listShotSummaries(
+    projectId: string,
+  ): Promise<{ id: string; title: string | null; intent: string | null }[]> {
+    const rows = await db
+      .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc })
+      .from(cShots)
+      .where(eq(cShots.projectId, projectId))
+      .orderBy(cShots.createdAt);
+    return rows.map((r) => {
+      const parsed = Shot.safeParse(r.doc);
+      return {
+        id: r.id,
+        title: r.title,
+        intent: parsed.success ? (parsed.data.intent ?? null) : null,
+      };
+    });
   }
 }
 

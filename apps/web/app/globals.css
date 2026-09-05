@@ -797,3 +797,84 @@ button.ghost {
   margin: 0 0 8px;
   font-size: 15px;
 }
+
+/* ---------- 创作端:分支图画布 ---------- */
+
+.graph-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-canvas {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fafafa;
+}
+
+.graph-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.graph-empty h3 {
+  margin: 0;
+}
+
+.graph-node-start {
+  background: #4f46e5;
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-node-shot {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 230px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+}
+
+.graph-node-shot h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.graph-node-shot p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.graph-node-shot .graph-node-warn {
+  color: #dc2626;
+}
+
+.graph-node-shot.missing {
+  border-color: #dc2626;
+}
+
+.graph-node-ending {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}

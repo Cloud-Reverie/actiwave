@@ -4,6 +4,7 @@ import { ListView, type ListViewColumn } from "@/components/list-view";
 import { useCreatorCreateProject, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
 import type { ProjectSummary } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
+import Link from "next/link";
 import { useState } from "react";
 
 const PAGE_SIZE = 10;
@@ -62,6 +63,9 @@ export default function MyProjectsPage() {
       align: "right",
       render: (p) => (
         <>
+          <Link className="row-action" href={`/create/projects/${p.id}/graph`}>
+            分支图
+          </Link>
           <button
             type="button"
             className="row-action danger"

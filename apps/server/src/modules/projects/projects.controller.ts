@@ -6,6 +6,7 @@ import {
   type PaginationQuery,
   type ProjectCreateInput,
   type ProjectDetail,
+  type ProjectGraph,
   type ProjectSummary,
   type ProjectUpdateInput,
 } from "@actiwave/api";
@@ -45,6 +46,15 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<ProjectDetail> {
     return this.projects.get(user, id);
+  }
+
+  /** 分支图画布数据(放在 :id/graph;Nest 路由精确段优先,与 :id 不冲突) */
+  @Get(":id/graph")
+  getGraph(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<ProjectGraph> {
+    return this.projects.getGraph(user, id);
   }
 
   @Patch(":id")

@@ -230,6 +230,15 @@ export function useCreatorProject(id: string) {
   });
 }
 
+/** 分支图画布数据(graph + 分镜轻表) */
+export function useCreatorProjectGraph(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "graph"],
+    queryFn: () => api.creatorProjectGraph(id),
+    enabled: id.length > 0,
+  });
+}
+
 export function useCreatorCreateProject() {
   const qc = useQueryClient();
   return useMutation({

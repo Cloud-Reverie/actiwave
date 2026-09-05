@@ -11,9 +11,11 @@ import {
   creatorProjectCreateEndpoint,
   creatorProjectDeleteEndpoint,
   creatorProjectGetEndpoint,
+  creatorProjectGraphEndpoint,
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
   ProjectDetailSchema,
+  ProjectGraphSchema,
   ProjectSummarySchema,
   PagedSchema,
   adminUserCreateEndpoint,
@@ -46,6 +48,7 @@ import {
   type RoleCreateInput,
   type ProjectCreateInput,
   type ProjectDetail,
+  type ProjectGraph,
   type ProjectSummary,
   type ProjectUpdateInput,
   type RoleRule,
@@ -197,6 +200,10 @@ export const api = {
   creatorProject: (id: string): Promise<ProjectDetail> =>
     request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
       ProjectDetailSchema.parse(d),
+    ),
+  creatorProjectGraph: (id: string): Promise<ProjectGraph> =>
+    request("GET", fillPath(creatorProjectGraphEndpoint.path, { id })).then((d) =>
+      ProjectGraphSchema.parse(d),
     ),
   creatorCreateProject: (input: ProjectCreateInput): Promise<ProjectDetail> =>
     request("POST", creatorProjectCreateEndpoint.path, input).then((d) =>
