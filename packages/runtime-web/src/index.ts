@@ -1,9 +1,9 @@
 /**
- * 千幕运行时 Web 渲染器 —— runtime-core 的 DOM/音视频实现。
+ * 凌波运行时 Web 渲染器 —— runtime-core 的 DOM/音视频实现。
  * 规划:背景/立绘层(DOM/CSS)、媒体层(<video>/<audio> 相邻拍预加载)、字幕与选择 UI、转场。
  * 当前为 M0 占位:Renderer 接口草案。
  */
-import type { EngineLike } from "@qianmu/runtime-core";
+import type { EngineLike } from "@actiwave/runtime-core";
 
 export const RENDERER_WEB_VERSION = "0.0.1";
 
@@ -17,7 +17,7 @@ export interface Renderer {
 
 export class NoopRenderer implements Renderer {
   mount(el: HTMLElement): void {
-    el.textContent = "qianmu renderer: not implemented yet";
+    el.textContent = "actiwave renderer: not implemented yet";
   }
   unmount(): void {}
   attach(_engine: EngineLike): void {}

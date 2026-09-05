@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "display": "qianmu base",
+  "display": "actiwave base",
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022"],

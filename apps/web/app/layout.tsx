@@ -5,8 +5,8 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "千幕 · 互动影游平台",
-  description: "AI 创作互动影游(AVG),千幕千种一幕。",
+  title: "凌波 ActiWave · AI原生互动影游创作平台",
+  description: "凌波逐浪,梦起千章。Act on waves, where stories rise. AI原生互动影游创作平台。",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -5,12 +5,12 @@ import {
   type EndpointDef,
   type FieldFilterConfig,
   userEndpoints,
-} from "@qianmu/api";
+} from "@actiwave/api";
 
 /**
  * OpenAPI 3.1 规范组装:遍历契约端点对象自动生成。
  * zod v4 原生 toJSONSchema,OpenAPI 3.1 的 schema 即 JSON Schema,无需转换库。
- * 端点的 path/method/schema/权限全部来自 @qianmu/api(单一事实源),此处不再维护路由表。
+ * 端点的 path/method/schema/权限全部来自 @actiwave/api(单一事实源),此处不再维护路由表。
  */
 
 /** 基础设施路由(健康检查)不属于业务契约,在本模块声明并入文档 */
@@ -167,10 +167,10 @@ export function buildOpenApiSpec() {
   return {
     openapi: "3.1.0",
     info: {
-      title: "千幕 API",
+      title: "凌波 API",
       version: "0.1.0",
       description:
-        "由 @qianmu/api 契约端点对象自动生成(单一事实源),请勿手改本文档内容。",
+        "由 @actiwave/api 契约端点对象自动生成(单一事实源),请勿手改本文档内容。",
     },
     components: {
       securitySchemes: {

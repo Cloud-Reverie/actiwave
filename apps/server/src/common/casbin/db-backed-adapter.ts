@@ -1,7 +1,7 @@
 import type { Adapter, Model } from "casbin";
 import { eq } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { casbinRule, userRoles, roles } from "@qianmu/db";
+import { casbinRule, userRoles, roles } from "@actiwave/db";
 
 /**
  * 自定义 Adapter:

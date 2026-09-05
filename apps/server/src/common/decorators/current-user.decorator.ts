@@ -1,5 +1,5 @@
 import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
-import type { Gender, UserStatus } from "@qianmu/api";
+import type { Gender, UserStatus } from "@actiwave/api";
 
 /** 已认证用户(JwtAuthGuard 注入到 request.user) */
 export interface AuthUser {

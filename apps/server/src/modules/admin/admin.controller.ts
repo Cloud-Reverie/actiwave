@@ -16,7 +16,7 @@ import {
   type AdminUpdateUserInput,
   type AdminUserListQuery,
   type PublicUser,
-} from "@qianmu/api";
+} from "@actiwave/api";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";

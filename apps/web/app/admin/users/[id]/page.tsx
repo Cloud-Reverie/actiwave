@@ -1,8 +1,8 @@
 "use client";
 
 import { AdminUserCard } from "@/components/admin-user-card";
-import { ApiError } from "@qianmu/api/client";
-import { useAdminUser } from "@qianmu/api/react";
+import { ApiError } from "@actiwave/api/client";
+import { useAdminUser } from "@actiwave/api/react";
 import { useParams } from "next/navigation";
 
 /** 把加载失败翻译成具体原因;404 才是"用户不存在" */

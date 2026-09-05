@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# 千幕部署脚本:rsync 源码 → 服务器构建镜像 → compose up → 迁移/seed
+# 凌波部署脚本:rsync 源码 → 服务器构建镜像 → compose up → 迁移/seed
 #   → nginx 配置 → 健康验证(Host 头,不依赖 DNS)
 #
-# 用法: ./scripts/deploy.sh          (默认 root@8.153.149.81)
+# 用法: ./scripts/deploy.sh          (默认 root@198.44.55.217)
 #       DEPLOY_HOST=root@x.x.x.x ./scripts/deploy.sh
 #
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-root@8.153.149.81}"
-REMOTE_DIR="/opt/qianmu"
-DOMAIN="qianmu.softwind.cn"
+HOST="${DEPLOY_HOST:-root@198.44.55.217}"
+REMOTE_DIR="/opt/actiwave"
+DOMAIN="actiwave.ai"
 COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +36,7 @@ echo "== 4.5/6 启动服务"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
 echo "== 5/6 nginx 配置 + 重载 + 验证"
-ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-qianmu.conf /etc/nginx/sites-available/qianmu.conf && ln -sf /etc/nginx/sites-available/qianmu.conf /etc/nginx/sites-enabled/qianmu.conf && nginx -t >/dev/null && systemctl reload nginx && echo '   nginx 已重载'"
+ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/sites-available/actiwave.conf && ln -sf /etc/nginx/sites-available/actiwave.conf /etc/nginx/sites-enabled/actiwave.conf && nginx -t >/dev/null && systemctl reload nginx && echo '   nginx 已重载'"
 ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health && echo '   ← server OK'; curl -sf -o /dev/null -H 'Host: $DOMAIN' http://127.0.0.1/ && echo '   ← web OK'"
 
 echo ""

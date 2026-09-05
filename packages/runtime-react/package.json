@@ -1,5 +1,5 @@
 {
-  "name": "@qianmu/runtime-react",
+  "name": "@actiwave/runtime-react",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -19,13 +19,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@qianmu/runtime-core": "workspace:*"
+    "@actiwave/runtime-core": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@qianmu/tsconfig": "workspace:*",
+    "@actiwave/tsconfig": "workspace:*",
     "@types/react": "^19.0.0",
     "react": "^19.0.0",
     "tsup": "^8.3.5",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 千幕本地控制脚本
+# 凌波本地控制脚本
 #
 # 用法: ./scripts/run.sh [--location=local|docker] [--action=start|stop|restart|test|deploy]
 # 默认: --location=local --action=restart
@@ -14,7 +14,7 @@
 #   start    启动(已在运行则拒绝)
 #   stop     停止(local:杀 PID+端口兜底;docker:compose down,数据卷保留)
 #   restart  stop + start
-#   test     跑全仓测试(仅 local;e2e 自动用独立 qianmu_test 开发库)
+#   test     跑全仓测试(仅 local;e2e 自动用独立 actiwave_test 开发库)
 #   deploy   发布到远端生产(转调 scripts/deploy.sh,见其头部说明)
 #
 set -euo pipefail
@@ -47,7 +47,7 @@ done
 [[ "$LOCATION" == "local" || "$LOCATION" == "docker" ]] || { echo "✗ location 只能是 local|docker"; exit 1; }
 [[ "$ACTION" == "start" || "$ACTION" == "stop" || "$ACTION" == "restart" || "$ACTION" == "test" || "$ACTION" == "deploy" ]] || { echo "✗ action 只能是 start|stop|restart|test|deploy"; exit 1; }
 if [[ "$ACTION" == "test" && "$LOCATION" == "docker" ]]; then
-  echo "✗ test 仅支持 --location=local(e2e 连的是开发库 qianmu_test,与 docker 栈无关)"
+  echo "✗ test 仅支持 --location=local(e2e 连的是开发库 actiwave_test,与 docker 栈无关)"
   exit 1
 fi
 # deploy 与 location 无关(目标是远端服务器),为避免歧义只接受 local

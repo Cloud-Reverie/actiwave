@@ -1,20 +1,20 @@
-# 生产编排:在服务器 /opt/qianmu/src 下使用
-#   docker compose -f docker/docker-compose.prod.yml --env-file /opt/qianmu/.env up -d
+# 生产编排:在服务器 /opt/actiwave/src 下使用
+#   docker compose -f docker/docker-compose.prod.yml --env-file /opt/actiwave/.env up -d
 # 端口只绑 127.0.0.1,外部一律经 nginx 反代;postgres 不对宿主机暴露。
-name: qianmu-prod
+name: actiwave-prod
 
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: qianmu
+      POSTGRES_USER: actiwave
       POSTGRES_PASSWORD: ${PGPASSWORD:?需要在 .env 提供}
-      POSTGRES_DB: qianmu
+      POSTGRES_DB: actiwave
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qianmu -d qianmu"]
+      test: ["CMD-SHELL", "pg_isready -U actiwave -d actiwave"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://qianmu:${PGPASSWORD}@postgres:5432/qianmu
+      DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
       JWT_SECRET: ${JWT_SECRET:?需要在 .env 提供}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       PORT: 3001

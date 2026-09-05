@@ -1,9 +1,9 @@
 /**
- * 千幕运行时核心 —— 零框架依赖的纯逻辑层。
+ * 凌波运行时核心 —— 零框架依赖的纯逻辑层。
  * 规划:图解释器(变量/条件/端口路由/存档序列化)+ 分镜状态机(拍级推进、确定性回放)。
  * 当前为 M0 占位。
  */
-import { SCHEMA_VERSION } from "@qianmu/dsl";
+import { SCHEMA_VERSION } from "@actiwave/dsl";
 
 export const ENGINE_VERSION = "0.0.1";
 

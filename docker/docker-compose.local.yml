@@ -1,21 +1,21 @@
 # 本地全容器栈:与生产镜像完全一致(同 Dockerfile),外加 nginx 容器统一入口。
 # 与生产的差异:密钥用本地固定值;server/web/postgres 不绑宿主机端口
 # (避免与 location=local 的开发进程/开发库 5432 冲突),只经 nginx :8080 进。
-# 数据卷 qianmu-local_pgdata 跨重启保留;彻底重置:docker compose ... down -v
-name: qianmu-local
+# 数据卷 actiwave-local_pgdata 跨重启保留;彻底重置:docker compose ... down -v
+name: actiwave-local
 
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: qianmu
-      POSTGRES_PASSWORD: qianmu
-      POSTGRES_DB: qianmu
+      POSTGRES_USER: actiwave
+      POSTGRES_PASSWORD: actiwave
+      POSTGRES_DB: actiwave
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qianmu -d qianmu"]
+      test: ["CMD-SHELL", "pg_isready -U actiwave -d actiwave"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://qianmu:qianmu@postgres:5432/qianmu
+      DATABASE_URL: postgres://actiwave:actiwave@postgres:5432/actiwave
       JWT_SECRET: local-docker-secret
       JWT_EXPIRES_IN: 7d
       PORT: 3001
@@ -52,7 +52,7 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     volumes:
-      - ../scripts/nginx-qianmu-local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../scripts/nginx-actiwave-local.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - server
       - web

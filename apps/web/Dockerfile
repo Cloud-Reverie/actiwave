@@ -7,9 +7,9 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ packages/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @qianmu/web...
+RUN pnpm install --frozen-lockfile --filter @actiwave/web...
 COPY apps/web/ apps/web/
-RUN pnpm --filter @qianmu/web... run build
+RUN pnpm --filter @actiwave/web... run build
 
 FROM node:22-bookworm-slim
 # pnpm workspace 下 next standalone 的结构是 <root>/apps/web/server.js,

@@ -1,22 +1,22 @@
-name: qianmu
+name: actiwave
 
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: qianmu-postgres
+    container_name: actiwave-postgres
     environment:
-      POSTGRES_USER: qianmu
-      POSTGRES_PASSWORD: qianmu
-      POSTGRES_DB: qianmu
+      POSTGRES_USER: actiwave
+      POSTGRES_PASSWORD: actiwave
+      POSTGRES_DB: actiwave
     ports:
       - "5432:5432"
     volumes:
-      - qianmu-pgdata:/var/lib/postgresql/data
+      - actiwave-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qianmu -d qianmu"]
+      test: ["CMD-SHELL", "pg_isready -U actiwave -d actiwave"]
       interval: 5s
       timeout: 3s
       retries: 10
 
 volumes:
-  qianmu-pgdata:
+  actiwave-pgdata:

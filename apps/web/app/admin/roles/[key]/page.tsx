@@ -1,7 +1,7 @@
 "use client";
 
-import { useAdminRole, useAdminUpdateRole } from "@qianmu/api/react";
-import { ApiError } from "@qianmu/api/client";
+import { useAdminRole, useAdminUpdateRole } from "@actiwave/api/react";
+import { ApiError } from "@actiwave/api/client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";

@@ -7,9 +7,9 @@ import {
   type Gender,
   type RegisterFormValues,
   type RegisterInput,
-} from "@qianmu/api";
-import { ApiError } from "@qianmu/api/client";
-import { useRegister } from "@qianmu/api/react";
+} from "@actiwave/api";
+import { ApiError } from "@actiwave/api/client";
+import { useRegister } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -55,7 +55,7 @@ export default function RegisterPage() {
   return (
     <main className="auth-page">
         <div className="auth-card">
-          <h1>注册千幕</h1>
+          <h1>注册凌波</h1>
           <form onSubmit={onSubmit} noValidate>
             <label>
               用户名

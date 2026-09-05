@@ -1,11 +1,11 @@
 /**
  * 幂等 seed:两个 RBAC 角色 + 管理员(生产用 SEED_ADMIN_* 环境变量)。
- * 导入编译产物 dist/(生产镜像无 tsx),本地跑前先 pnpm --filter @qianmu/server build。
+ * 导入编译产物 dist/(生产镜像无 tsx),本地跑前先 pnpm --filter @actiwave/server build。
  */
 import { hash } from "@node-rs/argon2";
 import { eq } from "drizzle-orm";
 import dbModule from "../dist/infra/db/client.js";
-import * as schema from "@qianmu/db";
+import * as schema from "@actiwave/db";
 
 const { db, postgresClient } = dbModule;
 const { roles, userRoles, users } = schema;

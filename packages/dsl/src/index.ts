@@ -1,7 +1,7 @@
 /**
- * 千幕内容格式(DSL)包 —— 三层结构:设定集 / 分支图 / 分镜剧本。
+ * 凌波内容格式(DSL)包 —— 三层结构:设定集 / 分支图 / 分镜剧本。
  * 当前为 M0 占位:仅版本常量与资产引用示例 schema。
- * 正式 schema 见 artifact/qianmu-architecture-v0.1.md 与 memory/dsl-design.md。
+ * 正式 schema 见 artifact/actiwave-architecture-v0.1.md 与 memory/dsl-design.md。
  */
 import { z } from "zod";
 

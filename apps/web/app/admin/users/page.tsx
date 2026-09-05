@@ -2,8 +2,8 @@
 
 import { AdminUserCard, GENDER_LABELS, ROLE_LABELS, STATUS_LABELS } from "@/components/admin-user-card";
 import { ListView, type ListViewColumn } from "@/components/list-view";
-import { useAdminDeleteUser, useAdminUsers } from "@qianmu/api/react";
-import type { PublicUser } from "@qianmu/api";
+import { useAdminDeleteUser, useAdminUsers } from "@actiwave/api/react";
+import type { PublicUser } from "@actiwave/api";
 import Link from "next/link";
 import { useState } from "react";
 

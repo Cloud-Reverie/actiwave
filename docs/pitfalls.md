@@ -29,6 +29,8 @@
 | P-17 | Docker 与部署 | 服务器拉不到 Docker Hub,走镜像加速 |
 | P-18 | 契约与客户端 | 端点对象 .path 是含 {id} 的模板,客户端拼路径必须 fillPath |
 | P-19 | Web UI | .admin-content 是表单卡片容器,塞多块内容会被 flex row 横排错乱,列表页一律 ListView |
+| P-20 | 运行时与解析 | postgres 包无 require 条件,Node 23.3+/22.13+ 的 require(esm) 解析变化致 default 导入运行时崩溃 |
+| P-21 | 工程纪律 | 大规模改名后必须强制干净重建,增量 tsc/dev watch 会残留坏 emit |
 
 ## 详情
 
@@ -127,3 +129,15 @@
 - 症状:把返回链接、标题栏、提示、表格等多块内容塞进 `.admin-content` 后,整页被横着排成一行(规则管理页最初的错乱)。
 - 根因:`.admin-content` 为「单个居中表单卡片」设计——flex 默认 `flex-direction: row` + `justify-content: center`,多个块级子元素会并排横排。
 - 对策:列表页一律用 `<ListView>` 模板(标题栏/banner/表格/页标齐全);`.admin-content` 只包单个 `.form-card`(globals.css 有守卫注释)。
+
+### 运行时与解析(续)
+
+#### P-20 · postgres 包无 require 条件,default 导入随 Node 版本崩溃
+- 症状:`postgres_1.default is not a function`,server/seed 一启动即崩;此前同一份代码与编译产物一直正常。
+- 根因:postgres@3.4.9 的 exports 只有 `import`/`default` 条件、无 `require`。Node ≤23.2 的 `require()` 会命中 `import` 条件(require(esm)),拿到带 `default` 的 ESM 命名空间;Node 23.3+/22.13+ 改为只认 `default` 条件,拿到裸 CJS 函数,`.default` 变 undefined。代码与 emit 都没变,是运行时解析变了(本项目即 Node 升到 24.19 后触发)。
+- 对策:CJS 运行时里对「无 require 条件的包」的 default 导入用命名空间兜底:`import * as m from "x"; const fn = m.default ?? m`(apps/server/src/infra/db/client.ts);新增依赖前查其 exports 是否含 require 条件。
+
+#### P-21 · 大规模改名(包名/路径)后必须强制干净重建
+- 症状:改名 + pnpm install 后构建「成功」,但 dist 里仍是坏 emit(装饰器语义错误/旧模块路径),dev watch 反复崩溃。
+- 根因:tsconfig extends 解析与增量构建信息在包更名窗口期不一致,tsc watch 基于旧配置的增量状态继续产出坏文件;node_modules/@actiwave/* 符号链接建立前后的两次构建产物混存。
+- 对策:改名提交里一律 `rm -rf */dist .turbo` 后全量重建;重启前清 turbo daemon(`turbo daemon stop`),否则其缓存的旧包图会按 @qianmu 旧名起任务。

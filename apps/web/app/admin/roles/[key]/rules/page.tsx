@@ -2,16 +2,16 @@
 
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { ROLE_LABELS } from "@/components/admin-user-card";
-import { HTTP_METHODS } from "@qianmu/api";
-import type { RoleRule } from "@qianmu/api";
+import { HTTP_METHODS } from "@actiwave/api";
+import type { RoleRule } from "@actiwave/api";
 import {
   useAdminCreateRoleRule,
   useAdminDeleteRoleRule,
   useAdminRole,
   useAdminRoleRules,
   useAdminUpdateRoleRule,
-} from "@qianmu/api/react";
-import { ApiError } from "@qianmu/api/client";
+} from "@actiwave/api/react";
+import { ApiError } from "@actiwave/api/client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";

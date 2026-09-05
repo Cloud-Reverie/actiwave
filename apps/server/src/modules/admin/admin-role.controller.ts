@@ -13,7 +13,7 @@ import {
   type RoleRulesView,
   type RoleUpdateInput,
   type RoleView,
-} from "@qianmu/api";
+} from "@actiwave/api";
 import { z } from "zod";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { AdminService } from "./admin.service";

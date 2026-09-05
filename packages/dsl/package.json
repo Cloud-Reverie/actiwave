@@ -1,5 +1,5 @@
 {
-  "name": "@qianmu/dsl",
+  "name": "@actiwave/dsl",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -23,7 +23,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@qianmu/tsconfig": "workspace:*",
+    "@actiwave/tsconfig": "workspace:*",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3",
     "vitest": "^3.0.0"

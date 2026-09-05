@@ -1,6 +1,6 @@
 import { createSelectSchema } from "drizzle-zod";
 import type { InferSelectModel } from "drizzle-orm";
-import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@qianmu/db";
+import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@actiwave/db";
 import { z } from "zod";
 import {
   defineEndpoint,
@@ -21,7 +21,7 @@ import {
 
 // ---------- 枚举与基础 ----------
 
-// 值元组源头在 @qianmu/db(表定义同源);此处转发,前端统一只认 @qianmu/api
+// 值元组源头在 @actiwave/db(表定义同源);此处转发,前端统一只认 @actiwave/api
 export { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES };
 export const GenderSchema = z.enum(GENDER_VALUES);
 export type Gender = z.infer<typeof GenderSchema>;

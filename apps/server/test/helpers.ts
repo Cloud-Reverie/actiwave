@@ -4,7 +4,7 @@ import postgres from "postgres";
 export async function truncateUsers(): Promise<void> {
   const client = postgres(
     process.env.DATABASE_URL ??
-      "postgres://qianmu:qianmu@localhost:5432/qianmu_test",
+      "postgres://actiwave:actiwave@localhost:5432/actiwave_test",
     { max: 1 },
   );
   await client`TRUNCATE TABLE users CASCADE`;

@@ -22,8 +22,8 @@ import {
   type RoleView,
   type RoleRulesView,
   type InheritedRules,
-} from "@qianmu/api";
-import { users } from "@qianmu/db";
+} from "@actiwave/api";
+import { users } from "@actiwave/db";
 import { applyFilters } from "../../infra/db/filters";
 import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersRepository } from "../users/users.repository";

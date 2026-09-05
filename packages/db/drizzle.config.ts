@@ -13,6 +13,6 @@ export default defineConfig({
   dbCredentials: {
     url:
       process.env.DATABASE_URL ??
-      "postgres://qianmu:qianmu@localhost:5432/qianmu",
+      "postgres://actiwave:actiwave@localhost:5432/actiwave",
   },
 });

@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { casbinRule, roles, userRoles, users, type NewUserRow, type UserRow } from "@qianmu/db";
+import { casbinRule, roles, userRoles, users, type NewUserRow, type UserRow } from "@actiwave/db";
 
 export interface UserWithRoleKeys {
   user: UserRow;

@@ -20,7 +20,7 @@ export const env = {
   PORT: Number(process.env.PORT ?? 3001),
   DATABASE_URL:
     process.env.DATABASE_URL ??
-    "postgres://qianmu:qianmu@localhost:5432/qianmu",
+    "postgres://actiwave:actiwave@localhost:5432/actiwave",
   JWT_SECRET: jwtSecret,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? "7d",
   /** API 文档(/api/docs):开发默认开,生产默认关,可用 env 显式覆盖 */

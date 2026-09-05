@@ -1,5 +1,5 @@
 {
-  "extends": "@qianmu/tsconfig/react.json",
+  "extends": "@actiwave/tsconfig/react.json",
   "compilerOptions": {
     "module": "ESNext",
     "moduleResolution": "Bundler",

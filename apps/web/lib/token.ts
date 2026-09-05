@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  * 三态:undefined = 服务端/水合中(不可决策);null = 确实未登录;string = 已登录。
  * MVP 阶段接受 XSS 权衡;M1 上 refresh 双令牌时换 httpOnly cookie。
  */
-const KEY = "qianmu.token";
+const KEY = "actiwave.token";
 
 let token: string | null = null;
 const listeners = new Set<() => void>();

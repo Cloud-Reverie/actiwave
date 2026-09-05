@@ -1,6 +1,6 @@
 "use client";
 
-import { useCan, useMe } from "@qianmu/api/react";
+import { useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
 import { useToken } from "@/lib/token";
 
@@ -48,7 +48,7 @@ export function SiteHeader() {
   return (
     <nav className="site-nav">
       <Link className="brand" href="/">
-        千幕
+        凌波
       </Link>
       <span className="spacer" />
       {token === null && (

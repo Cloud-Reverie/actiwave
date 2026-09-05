@@ -29,7 +29,7 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
   it("health 是公开路由", async () => {
     const res = await app.inject({ method: "GET", url: "/api/health" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ ok: true, service: "qianmu-server" });
+    expect(res.json()).toMatchObject({ ok: true, service: "actiwave-server" });
   });
 
   it("注册成功:返回用户(默认 user 角色)+ token", async () => {

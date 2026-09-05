@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "display": "qianmu node",
+  "display": "actiwave node",
   "extends": "./base.json",
   "compilerOptions": {
     "module": "CommonJS",

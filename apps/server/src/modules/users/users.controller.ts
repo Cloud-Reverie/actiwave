@@ -4,7 +4,7 @@ import {
   UpdateMeSchema,
   type AuthCanQuery,
   type UpdateMeInput,
-} from "@qianmu/api";
+} from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { UsersService, type PublicUser } from "./users.service";

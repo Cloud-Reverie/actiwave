@@ -2,8 +2,8 @@
 
 import { ROLE_LABELS } from "@/components/admin-user-card";
 import { ListView, type ListViewColumn } from "@/components/list-view";
-import { useAdminDeleteRole, useAdminRoles } from "@qianmu/api/react";
-import type { RoleView } from "@qianmu/api";
+import { useAdminDeleteRole, useAdminRoles } from "@actiwave/api/react";
+import type { RoleView } from "@actiwave/api";
 import Link from "next/link";
 import { useState } from "react";
 

@@ -1,12 +1,12 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
-import type { Gender, PublicUser, UpdateMeInput } from "@qianmu/api";
+import type { Gender, PublicUser, UpdateMeInput } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import type { UserRow } from "@qianmu/db";
+import type { UserRow } from "@actiwave/db";
 import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersRepository } from "./users.repository";
 
-/** 对外暴露的用户视图 = @qianmu/api 契约定义 */
+/** 对外暴露的用户视图 = @actiwave/api 契约定义 */
 export type { PublicUser };
 
 export interface CreateUserInput {

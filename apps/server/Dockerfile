@@ -7,10 +7,10 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ packages/
 COPY apps/server/package.json apps/server/
-RUN pnpm install --frozen-lockfile --filter @qianmu/server...
+RUN pnpm install --frozen-lockfile --filter @actiwave/server...
 COPY apps/server/ apps/server/
 # 先建依赖包(dsl 的 dist),再建 server(tsc → dist/)
-RUN pnpm --filter @qianmu/server... run build
+RUN pnpm --filter @actiwave/server... run build
 
 FROM node:22-bookworm-slim
 WORKDIR /repo
@@ -26,7 +26,7 @@ COPY --from=build /repo/packages/db/dist/ packages/db/dist/
 COPY --from=build /repo/packages/api/dist/ packages/api/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
-RUN pnpm install --frozen-lockfile --filter @qianmu/server... --prod
+RUN pnpm install --frozen-lockfile --filter @actiwave/server... --prod
 WORKDIR /repo/apps/server
 EXPOSE 3001
 CMD ["node", "dist/main.js"]

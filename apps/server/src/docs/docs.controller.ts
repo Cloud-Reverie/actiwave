@@ -26,7 +26,7 @@ export class DocsController {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>千幕 API 文档</title>
+    <title>凌波 API 文档</title>
   </head>
   <body>
     <script id="api-reference" data-url="/api/docs/openapi.json"></script>

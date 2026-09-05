@@ -1,5 +1,5 @@
 {
-  "extends": "@qianmu/tsconfig/node.json",
+  "extends": "@actiwave/tsconfig/node.json",
   "compilerOptions": {
     "outDir": "dist",
     "types": ["node"]

@@ -29,7 +29,7 @@ describe("RegisterSchema", () => {
   });
 
   it("中文用户名合法", () => {
-    expect(RegisterSchema.parse({ ...valid, username: "千幕玩家" }).username).toBe("千幕玩家");
+    expect(RegisterSchema.parse({ ...valid, username: "凌波玩家" }).username).toBe("凌波玩家");
   });
 
   it("用户名含非法字符或过短 → 拒绝", () => {

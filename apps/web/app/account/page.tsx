@@ -3,9 +3,9 @@
 import {
   GENDER_VALUES,
   type Gender,
-} from "@qianmu/api";
-import { ApiError } from "@qianmu/api/client";
-import { meQueryKey, useBecomeCreator, useMe, useUpdateMe } from "@qianmu/api/react";
+} from "@actiwave/api";
+import { ApiError } from "@actiwave/api/client";
+import { meQueryKey, useBecomeCreator, useMe, useUpdateMe } from "@actiwave/api/react";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";

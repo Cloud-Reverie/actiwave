@@ -1,4 +1,4 @@
 {
-  "extends": "@qianmu/tsconfig/base.json",
+  "extends": "@actiwave/tsconfig/base.json",
   "include": ["src/**/*.ts", "tsup.config.ts", "drizzle.config.ts"]
 }

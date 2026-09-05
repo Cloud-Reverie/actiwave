@@ -1,5 +1,5 @@
 {
-  "name": "@qianmu/runtime-web",
+  "name": "@actiwave/runtime-web",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -19,10 +19,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@qianmu/runtime-core": "workspace:*"
+    "@actiwave/runtime-core": "workspace:*"
   },
   "devDependencies": {
-    "@qianmu/tsconfig": "workspace:*",
+    "@actiwave/tsconfig": "workspace:*",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3"
   },

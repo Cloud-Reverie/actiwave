@@ -7,9 +7,9 @@ import {
   type PublicUser,
   type RoleKey,
   type UserStatus,
-} from "@qianmu/api";
-import { ApiError } from "@qianmu/api/client";
-import { useAdminCreateUser, useAdminUpdateUser } from "@qianmu/api/react";
+} from "@actiwave/api";
+import { ApiError } from "@actiwave/api/client";
+import { useAdminCreateUser, useAdminUpdateUser } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";

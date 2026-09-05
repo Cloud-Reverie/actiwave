@@ -1,5 +1,5 @@
 {
-  "name": "@qianmu/api",
+  "name": "@actiwave/api",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -32,7 +32,7 @@
   "main": "./dist/contract/index.cjs",
   "types": "./dist/contract/index.d.ts",
   "dependencies": {
-    "@qianmu/db": "workspace:*",
+    "@actiwave/db": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "drizzle-zod": "^0.8.3",
     "zod": "^4.0.0"
@@ -42,7 +42,7 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@qianmu/tsconfig": "workspace:*",
+    "@actiwave/tsconfig": "workspace:*",
     "@tanstack/react-query": "^5.0.0",
     "@types/react": "^19.0.0",
     "react": "^19.0.0",

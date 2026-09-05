@@ -1,5 +1,5 @@
 {
-  "name": "@qianmu/server",
+  "name": "@actiwave/server",
   "version": "0.0.1",
   "private": true,
   "scripts": {
@@ -17,9 +17,9 @@
     "@nestjs/jwt": "^12.0.1",
     "@nestjs/platform-fastify": "^11.0.0",
     "@node-rs/argon2": "^2.2.0",
-    "@qianmu/api": "workspace:*",
-    "@qianmu/db": "workspace:*",
-    "@qianmu/dsl": "workspace:*",
+    "@actiwave/api": "workspace:*",
+    "@actiwave/db": "workspace:*",
+    "@actiwave/dsl": "workspace:*",
     "casbin": "^5.51.1",
     "drizzle-orm": "^0.45.2",
     "postgres": "^3.4.9",
@@ -28,7 +28,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@qianmu/tsconfig": "workspace:*",
+    "@actiwave/tsconfig": "workspace:*",
     "@swc/core": "^1.16.1",
     "@types/node": "^22.10.0",
     "tsx": "^4.19.2",

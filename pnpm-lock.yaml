@@ -17,6 +17,15 @@ importers:
 
   apps/server:
     dependencies:
+      '@actiwave/api':
+        specifier: workspace:*
+        version: link:../../packages/api
+      '@actiwave/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@actiwave/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -32,15 +41,6 @@ importers:
       '@node-rs/argon2':
         specifier: ^2.2.0
         version: 2.2.0
-      '@qianmu/api':
-        specifier: workspace:*
-        version: link:../../packages/api
-      '@qianmu/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@qianmu/dsl':
-        specifier: workspace:*
-        version: link:../../packages/dsl
       casbin:
         specifier: ^5.51.1
         version: 5.51.1
@@ -60,7 +60,7 @@ importers:
         specifier: ^4.0.0
         version: 4.5.4
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../../packages/config
       '@swc/core':
@@ -84,15 +84,15 @@ importers:
 
   apps/web:
     dependencies:
+      '@actiwave/api':
+        specifier: workspace:*
+        version: link:../../packages/api
+      '@actiwave/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
       '@hookform/resolvers':
         specifier: ^5.0.0
         version: 5.9.1(ajv@8.20.0)(react-hook-form@7.87.0(react@19.2.8))(zod@4.5.4)
-      '@qianmu/api':
-        specifier: workspace:*
-        version: link:../../packages/api
-      '@qianmu/dsl':
-        specifier: workspace:*
-        version: link:../../packages/dsl
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.102.8(react@19.2.8)
@@ -109,7 +109,7 @@ importers:
         specifier: ^7.54.0
         version: 7.87.0(react@19.2.8)
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../../packages/config
       '@types/node':
@@ -127,7 +127,7 @@ importers:
 
   packages/api:
     dependencies:
-      '@qianmu/db':
+      '@actiwave/db':
         specifier: workspace:*
         version: link:../db
       drizzle-orm:
@@ -140,7 +140,7 @@ importers:
         specifier: ^4.0.0
         version: 4.5.4
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       '@tanstack/react-query':
@@ -173,7 +173,7 @@ importers:
         specifier: ^1.2.1
         version: 1.2.1
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       drizzle-kit:
@@ -192,7 +192,7 @@ importers:
         specifier: ^4.0.0
         version: 4.5.4
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       tsup:
@@ -207,11 +207,11 @@ importers:
 
   packages/runtime-core:
     dependencies:
-      '@qianmu/dsl':
+      '@actiwave/dsl':
         specifier: workspace:*
         version: link:../dsl
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       tsup:
@@ -226,11 +226,11 @@ importers:
 
   packages/runtime-react:
     dependencies:
-      '@qianmu/runtime-core':
+      '@actiwave/runtime-core':
         specifier: workspace:*
         version: link:../runtime-core
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       '@types/react':
@@ -248,11 +248,11 @@ importers:
 
   packages/runtime-web:
     dependencies:
-      '@qianmu/runtime-core':
+      '@actiwave/runtime-core':
         specifier: workspace:*
         version: link:../runtime-core
     devDependencies:
-      '@qianmu/tsconfig':
+      '@actiwave/tsconfig':
         specifier: workspace:*
         version: link:../config
       tsup:

@@ -12,7 +12,7 @@ import {
   type Column,
   type SQL,
 } from "drizzle-orm";
-import type { ListFilterCondition } from "@qianmu/api";
+import type { ListFilterCondition } from "@actiwave/api";
 
 /**
  * 列表过滤引擎:把契约里的过滤条件数组翻译成 Drizzle where 条件。

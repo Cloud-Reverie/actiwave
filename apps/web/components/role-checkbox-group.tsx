@@ -1,7 +1,7 @@
 "use client";
 
 import { ROLE_LABELS } from "@/components/admin-user-card";
-import { useAdminRoles } from "@qianmu/api/react";
+import { useAdminRoles } from "@actiwave/api/react";
 
 /**
  * 角色多选组(动态 RBAC:候选为 roles 表全量,不再是写死的系统三角色)。

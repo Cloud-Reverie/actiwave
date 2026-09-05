@@ -15,7 +15,7 @@ try {
 
 const url =
   process.env.DATABASE_URL ??
-  "postgres://qianmu:qianmu@localhost:5432/qianmu";
+  "postgres://actiwave:actiwave@localhost:5432/actiwave";
 
 const client = postgres(url, { max: 1 });
 // 迁移文件随表定义住在 packages/db(单一源);相对路径本地与容器几何一致

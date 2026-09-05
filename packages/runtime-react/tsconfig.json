@@ -1,4 +1,4 @@
 {
-  "extends": "@qianmu/tsconfig/react.json",
+  "extends": "@actiwave/tsconfig/react.json",
   "include": ["src/**/*.ts", "src/**/*.tsx", "tsup.config.ts"]
 }
