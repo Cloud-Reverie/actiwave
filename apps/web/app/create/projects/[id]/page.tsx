@@ -37,7 +37,7 @@ import {
   VarControls,
   VarsListControls,
 } from "./canvas-panels";
-import { nodeTypes } from "./canvas-parts";
+import { edgeTypes, nodeTypes } from "./canvas-parts";
 import {
   canvasPosKeyOf,
   loadLocalPositions,
@@ -291,7 +291,7 @@ export default function ProjectCanvasPage() {
     return projectCanvasEdges(
       draft.variables.map((v) => v.key),
       positionsOf(nodes),
-    ).map((e) => ({ ...e, deletable: false, focusable: false }));
+    ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
   }, [draft, nodes]);
 
   const editingVar = useMemo(
@@ -318,6 +318,7 @@ export default function ProjectCanvasPage() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
             onPaneContextMenu={(event) => {

@@ -6,7 +6,40 @@
  *      / entry(codex、graph 两个入口卡)。双击卡片 → 右侧 SideSheet 编辑;
  *  graph 入口卡双击 → 方向感知转场下钻分支图画布。
  */
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { BaseEdge, Handle, Position, getBezierPath, type EdgeProps, type NodeProps } from "@xyflow/react";
+
+/**
+ * 流光边:底线之上一条短亮段,stroke-dashoffset 动画沿路径从起点滑向终点。
+ * dasharray "12 128" 与 dashoffset -140/周期 对齐,循环无缝。
+ */
+export function FlowEdge(props: EdgeProps) {
+  const [path] = getBezierPath({
+    sourceX: props.sourceX,
+    sourceY: props.sourceY,
+    targetX: props.targetX,
+    targetY: props.targetY,
+    sourcePosition: props.sourcePosition,
+    targetPosition: props.targetPosition,
+    curvature: props.curvature,
+  });
+  return (
+    <>
+      <BaseEdge id={props.id} path={path} style={props.style} markerEnd={props.markerEnd} />
+      <path
+        d={path}
+        fill="none"
+        stroke="#818cf8"
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeDasharray="12 128"
+        className="canvas-flow-dash"
+        pointerEvents="none"
+      />
+    </>
+  );
+}
+
+export const edgeTypes = { flow: FlowEdge };
 
 /** 作品中心卡:标题 + 状态徽标;双击编辑标题/简介。
  *  连线方向:四周卡片连向本卡,Handle 全是 target(in-*),无出边。 */

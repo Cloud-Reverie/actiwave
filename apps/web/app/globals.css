@@ -1133,6 +1133,23 @@ button.ghost {
   border-color: #6366f1;
 }
 
+/* 作品画布流光边:短亮段沿连线起点→终点循环滑动 */
+.canvas-flow-dash {
+  animation: canvas-flow 2.2s linear infinite;
+}
+
+@keyframes canvas-flow {
+  to {
+    stroke-dashoffset: -140;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-flow-dash {
+    animation: none;
+  }
+}
+
 /* ---------- SideSheet 内的表单补充(textarea/双列输入) ---------- */
 .graph-panel-textarea {
   width: 100%;
