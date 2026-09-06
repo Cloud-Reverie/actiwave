@@ -1482,15 +1482,57 @@ button.ghost {
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
 }
 
-/* ---------- 画布下钻/返回动效(View Transitions) ----------
- * 下钻:旧画布收缩向左上角悬浮球,新画布从被点卡片的位置展开(--vt-x/y 由点击处写入);
+/* ---------- 画布下钻/返回动效(View Transitions, ADR-017) ----------
+ * 只有画布本体动:canvas-stage 组收缩/展开;四角 UI 各自独立组禁动画(钉死);
+ * 根快照走默认交叉淡化(被钉死的 UI 组覆盖其原位像素)。
+ * 下钻:旧画布收缩向左上角,新画布从被点卡片位置展开(--vt-x/y 由点击处写入);
  * 返回:旧画布同样收缩,新画布自中心展开(变量缺省即中心)。 */
-::view-transition-old(root) {
+.graph-canvas {
+  view-transition-name: canvas-stage;
+}
+
+::view-transition-old(canvas-stage) {
   animation: vt-collapse 1.2s cubic-bezier(0.4, 0, 0.2, 1) both; /* 调试期放慢 0.32s */
 }
 
-::view-transition-new(root) {
+::view-transition-new(canvas-stage) {
   animation: vt-expand 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; /* 调试期放慢 0.38s */
+}
+
+/* 四角固定 UI 钉死(各元素唯一名;禁动画+隐藏旧快照,原地内容瞬切) */
+.react-flow__panel.top.right {
+  view-transition-name: graph-topbar;
+}
+.react-flow__panel.bottom.center {
+  view-transition-name: graph-hintbar;
+}
+.react-flow__controls {
+  view-transition-name: graph-controls;
+}
+.react-flow__minimap {
+  view-transition-name: graph-minimap;
+}
+
+::view-transition-group(graph-topbar),
+::view-transition-group(graph-hintbar),
+::view-transition-group(graph-controls),
+::view-transition-group(graph-minimap) {
+  animation: none;
+}
+
+::view-transition-old(graph-topbar),
+::view-transition-old(graph-hintbar),
+::view-transition-old(graph-controls),
+::view-transition-old(graph-minimap) {
+  animation: none;
+  opacity: 0;
+}
+
+::view-transition-new(graph-topbar),
+::view-transition-new(graph-hintbar),
+::view-transition-new(graph-controls),
+::view-transition-new(graph-minimap) {
+  animation: none;
 }
 
 @keyframes vt-collapse {
