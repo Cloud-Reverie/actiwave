@@ -38,7 +38,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
-import { AddNodePanel, EdgeEditPanel } from "./edit-panels";
+import { CanvasSidePanel, EdgeEditPanel } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
@@ -76,7 +76,8 @@ export default function ProjectGraphPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
-  const [addPanel, setAddPanel] = useState<"shot" | "ending" | null>(null);
+  /** 右侧滑入面板(右键空白处打开;自动布局在顶栏) */
+  const [sidePanel, setSidePanel] = useState<"canvas" | null>(null);
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
@@ -200,7 +201,7 @@ export default function ProjectGraphPage() {
     setDirty(false);
     setSaveError(null);
     setEdgePanel(null);
-    setAddPanel(null);
+    setSidePanel(null);
   }, [data, id, localLayoutKey, endingExtras]);
 
   // ---------- 边出发点拖拽(按住连线抓左端;纯点击 → 打开边编辑面板) ----------
@@ -449,7 +450,6 @@ export default function ProjectGraphPage() {
   const pickShot = useCallback(
     (s: ShotSummary) => {
       addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
-      setAddPanel(null);
     },
     [addToGraph, takeDropPos],
   );
@@ -462,7 +462,6 @@ export default function ProjectGraphPage() {
         shotsRef.current = [...shotsRef.current, s]; // 同步镜像:addToGraph 立即可读
         setShots(shotsRef.current);
         addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
-        setAddPanel(null);
       } catch (err) {
         setSaveError(`分镜创建失败:${(err as Error).message}`);
       } finally {
@@ -475,7 +474,6 @@ export default function ProjectGraphPage() {
   const createEnding = useCallback(
     (label: string) => {
       addToGraph({ id: genId("n"), kind: "ending", label }, takeDropPos());
-      setAddPanel(null);
     },
     [addToGraph, takeDropPos],
   );
@@ -549,25 +547,12 @@ export default function ProjectGraphPage() {
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty, layoutDirty]);
 
-  // ---------- 画布右键菜单(增删入口收敛于此;顶栏只留保存) ----------
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; pos: { x: number; y: number } } | null>(null);
-  useEffect(() => {
-    if (!ctxMenu) return;
-    const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest(".graph-contextmenu")) setCtxMenu(null);
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [ctxMenu]);
-
-  const openPaneMenu = useCallback(
+  // ---------- 右键空白处:新节点落点记在右键位置,右侧滑入业务面板 ----------
+  const openSidePanel = useCallback(
     (event: React.MouseEvent | MouseEvent, position?: { x: number; y: number }) => {
       event.preventDefault();
-      setCtxMenu({
-        x: Math.min(event.clientX, window.innerWidth - 190),
-        y: Math.min(event.clientY, window.innerHeight - 170),
-        pos: position ?? viewportCenter(),
-      });
+      dropAtRef.current = position ?? viewportCenter();
+      setSidePanel("canvas");
     },
     [],
   );
@@ -622,7 +607,7 @@ export default function ProjectGraphPage() {
               onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
-              onPaneContextMenu={openPaneMenu}
+              onPaneContextMenu={openSidePanel}
               onNodeContextMenu={(e) => e.preventDefault()}
               onEdgeContextMenu={(e) => e.preventDefault()}
               onNodesDelete={onNodesDelete}
@@ -643,6 +628,9 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
+                  <button type="button" className="graph-btn" onClick={autoLayout}>
+                    自动布局
+                  </button>
                   <button
                     type="button"
                     className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
@@ -657,70 +645,28 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="bottom-center">
                 <span className="graph-hint">
-                  右键画布:添加/布局/放弃 · 点选连线编辑守卫 · 按住拖动换出发点 · 从圆点拉出新连线 · Delete 删除 · 双击结局改名
+                  右键画布:添加分镜/结局、放弃未保存 · 点选连线编辑守卫 · 按住拖动换出发点 · 从圆点拉出新连线 · Delete 删除 · 双击结局改名
                 </span>
               </Panel>
               <Background gap={24} />
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>
-            {ctxMenu && (
-              <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dropAtRef.current = ctxMenu.pos;
-                    setAddPanel("shot");
-                    setCtxMenu(null);
-                  }}
-                >
-                  ➕ 添加分镜
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dropAtRef.current = ctxMenu.pos;
-                    setAddPanel("ending");
-                    setCtxMenu(null);
-                  }}
-                >
-                  ➕ 添加结局
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    autoLayout();
-                    setCtxMenu(null);
-                  }}
-                >
-                  ⤢ 自动布局
-                </button>
-                <button
-                  type="button"
-                  disabled={!dirty}
-                  onClick={() => {
-                    discard();
-                    setCtxMenu(null);
-                  }}
-                >
-                  ↩ 放弃未保存的编辑
-                </button>
-              </div>
-            )}
-            {addPanel && (
-              <div className="graph-panel-wrap">
-                <AddNodePanel
-                  kind={addPanel}
+            <div className={`graph-sidepanel${sidePanel ? " open" : ""}`} aria-hidden={!sidePanel}>
+              {sidePanel === "canvas" && (
+                <CanvasSidePanel
                   shots={shots}
                   usedShotIds={usedShotIds}
                   busy={creatingShot}
+                  dirty={dirty}
                   onPickShot={pickShot}
                   onCreateShot={createShot}
                   onCreateEnding={createEnding}
-                  onClose={() => setAddPanel(null)}
+                  onDiscard={discard}
+                  onClose={() => setSidePanel(null)}
                 />
-              </div>
-            )}
+              )}
+            </div>
             {edgePanel && panelEdge && (
               <div className="graph-panel-wrap">
                 <EdgeEditPanel

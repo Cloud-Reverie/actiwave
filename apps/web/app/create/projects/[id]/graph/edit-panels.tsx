@@ -27,58 +27,43 @@ const OPS_BY_TYPE: Record<string, Array<{ value: string; text: string }>> = {
   ],
 };
 
-/** 添加节点面板:分镜(选已有 / 快速新建)或结局(填称号) */
-export function AddNodePanel({
-  kind,
+/** 画布右侧滑入面板(右键空白处打开):添加分镜/添加结局/放弃未保存,同屏收纳 */
+export function CanvasSidePanel({
   shots,
   usedShotIds,
   busy,
+  dirty,
   onPickShot,
   onCreateShot,
   onCreateEnding,
+  onDiscard,
   onClose,
 }: {
-  kind: "shot" | "ending";
   shots: ShotSummary[];
   usedShotIds: Set<string>;
   busy: boolean;
+  dirty: boolean;
   onPickShot: (s: ShotSummary) => void;
   onCreateShot: (title: string, intent: string) => void;
   onCreateEnding: (label: string) => void;
+  onDiscard: () => void;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [intent, setIntent] = useState("");
   const [ending, setEnding] = useState("");
 
-  if (kind === "ending") {
-    return (
-      <div className="graph-panel">
-        <h4>添加结局</h4>
-        <input
-          autoFocus
-          placeholder="结局称号(如:真相大白)"
-          value={ending}
-          maxLength={30}
-          onChange={(e) => setEnding(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && ending.trim() && onCreateEnding(ending.trim())}
-        />
-        <div className="graph-panel-actions">
-          <button type="button" className="graph-btn primary" disabled={!ending.trim()} onClick={() => onCreateEnding(ending.trim())}>
-            添加
-          </button>
-          <button type="button" className="graph-btn" onClick={onClose}>
-            取消
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const available = shots.filter((s) => !usedShotIds.has(s.id));
   return (
-    <div className="graph-panel">
-      <h4>添加分镜</h4>
+    <div className="graph-sidepanel-body">
+      <div className="graph-sidepanel-head">
+        <h4>画布操作</h4>
+        <button type="button" className="graph-btn ghost" aria-label="关闭面板" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+
+      <h5>添加分镜</h5>
       {available.length === 0 && <p className="graph-panel-hint">所有分镜都已在图中,可在下方新建。</p>}
       <ul className="graph-panel-list">
         {available.map((s) => (
@@ -89,7 +74,6 @@ export function AddNodePanel({
           </li>
         ))}
       </ul>
-      <div className="graph-panel-sep" />
       <input
         placeholder="新建分镜标题"
         value={title}
@@ -111,8 +95,42 @@ export function AddNodePanel({
         >
           {busy ? "创建中…" : "创建并添加"}
         </button>
-        <button type="button" className="graph-btn" onClick={onClose}>
-          取消
+      </div>
+
+      <div className="graph-panel-sep" />
+
+      <h5>添加结局</h5>
+      <input
+        placeholder="结局称号(如:真相大白)"
+        value={ending}
+        maxLength={30}
+        onChange={(e) => setEnding(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && ending.trim()) {
+            onCreateEnding(ending.trim());
+            setEnding("");
+          }
+        }}
+      />
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={!ending.trim()}
+          onClick={() => {
+            onCreateEnding(ending.trim());
+            setEnding("");
+          }}
+        >
+          添加
+        </button>
+      </div>
+
+      <div className="graph-panel-sep" />
+
+      <div className="graph-panel-actions left">
+        <button type="button" className="graph-btn danger" disabled={!dirty} onClick={onDiscard}>
+          放弃未保存的编辑
         </button>
       </div>
     </div>
