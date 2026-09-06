@@ -1439,9 +1439,9 @@ button.ghost {
 }
 
 /* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ----------
- * 独立 view-transition 组:页面切换时悬浮球不参与收缩/展开动效,原地不动 */
+ * 不设独立转场组:根快照交叉淡化本身就原地渐变(高亮切换/出现消失),
+ * 单独开组会与根快照里的球像素叠画造成抖动 */
 .canvas-stack-nav {
-  view-transition-name: canvas-stack-nav;
   position: fixed;
   top: 12px;
   left: 12px;
@@ -1499,42 +1499,6 @@ button.ghost {
   animation: vt-expand 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; /* 调试期放慢 0.38s */
 }
 
-/* 四角固定 UI 钉死(各元素唯一名;禁动画+隐藏旧快照,原地内容瞬切) */
-.react-flow__panel.top.right {
-  view-transition-name: graph-topbar;
-}
-.react-flow__panel.bottom.center {
-  view-transition-name: graph-hintbar;
-}
-.react-flow__controls {
-  view-transition-name: graph-controls;
-}
-.react-flow__minimap {
-  view-transition-name: graph-minimap;
-}
-
-::view-transition-group(graph-topbar),
-::view-transition-group(graph-hintbar),
-::view-transition-group(graph-controls),
-::view-transition-group(graph-minimap) {
-  animation: none;
-}
-
-::view-transition-old(graph-topbar),
-::view-transition-old(graph-hintbar),
-::view-transition-old(graph-controls),
-::view-transition-old(graph-minimap) {
-  animation: none;
-  opacity: 0;
-}
-
-::view-transition-new(graph-topbar),
-::view-transition-new(graph-hintbar),
-::view-transition-new(graph-controls),
-::view-transition-new(graph-minimap) {
-  animation: none;
-}
-
 @keyframes vt-collapse {
   to {
     transform: translate(calc(var(--vt-cx, 76px) - 50vw), calc(var(--vt-cy, 28px) - 50vh)) scale(0.05);
@@ -1550,28 +1514,3 @@ button.ghost {
   }
 }
 
-/* 悬浮球组:原地交叉淡化——两页都有球时=高亮渐变切换;
-   仅一边有球时(进出沉浸层)=出现/消失的淡入淡出。位置恒定不参与位移 */
-::view-transition-group(canvas-stack-nav) {
-  animation: none;
-}
-
-::view-transition-old(canvas-stack-nav) {
-  animation: vt-nav-fade-out 0.25s ease both;
-}
-
-::view-transition-new(canvas-stack-nav) {
-  animation: vt-nav-fade-in 0.25s ease both;
-}
-
-@keyframes vt-nav-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes vt-nav-fade-in {
-  from {
-    opacity: 0;
-  }
-}
