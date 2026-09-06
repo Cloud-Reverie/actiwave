@@ -8,7 +8,6 @@ import {
   cStoryboardMaps,
   type CProjectRow,
 } from "@actiwave/db";
-import { Shot } from "@actiwave/dsl";
 import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
 /**
@@ -245,23 +244,14 @@ export class ProjectsRepository {
     });
   }
 
-  /** 分镜轻表(画布节点卡片用;slug = Shot.id;intent 从 doc 提取) */
-  async listShotSummaries(
-    projectId: string,
-  ): Promise<{ id: string; title: string | null; intent: string | null }[]> {
+  /** 分镜原始行(轻表层之上带 doc;service 层负责旧结构懒迁移后组意图) */
+  async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown }[]> {
     const rows = await db
       .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc })
       .from(cShots)
       .where(eq(cShots.projectId, projectId))
       .orderBy(cShots.createdAt);
-    return rows.map((r) => {
-      const parsed = Shot.safeParse(r.doc);
-      return {
-        id: r.id,
-        title: r.title,
-        intent: parsed.success ? (parsed.data.intent ?? null) : null,
-      };
-    });
+    return rows;
   }
 
   /** 设定集实体卡行(设定集画布;profile/媒体从 doc 提取) */
@@ -308,14 +298,6 @@ export class ProjectsRepository {
     return res.length > 0;
   }
 
-  /** 分镜全量 doc(变量引用计数用:effects + choice 选项效果都在正文里) */
-  async listShotDocs(projectId: string): Promise<unknown[]> {
-    const rows = await db
-      .select({ doc: cShots.doc })
-      .from(cShots)
-      .where(eq(cShots.projectId, projectId));
-    return rows.map((r) => r.doc);
-  }
 }
 
 /** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐) */

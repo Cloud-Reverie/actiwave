@@ -17,6 +17,7 @@ import {
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
+  creatorShotGetEndpoint,
   creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
@@ -75,6 +76,7 @@ import {
   type CodexEntityInfo,
   type CodexEntityCreateInput,
   type CodexEntityUpdateInput,
+  type ShotDetail,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -268,6 +270,9 @@ export const api = {
   /** 变量引用计数(扫守卫/效果;作品画布变量卡徽标) */
   creatorVariableUsage: (id: string): Promise<{ usage: VariableUsage }> =>
     request("GET", fillPath(creatorVariableUsageEndpoint.path, { id })).then((d) => d as { usage: VariableUsage }),
+  /** 分镜全量(分镜画布页:Shot + 实体轻表) */
+  creatorShotGet: (id: string, slug: string): Promise<ShotDetail> =>
+    request("GET", fillPath(creatorShotGetEndpoint.path, { id, slug })).then((d) => d as ShotDetail),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
   creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
     request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>

@@ -124,9 +124,9 @@ export const EntityCard = z.object({
 });
 export type EntityCard = z.infer<typeof EntityCard>;
 
-// ---------- 分镜场景(拍级时间轴) ----------
+// ---------- 分镜场景(拍级分镜表,ADR-018) ----------
 
-/** 生成元素溯源(定向重生成的数据基础) */
+/** 生成元素溯源(定向重生成的数据基础;生成管线接入后挂到拍/资产层) */
 export const Provenance = z.object({
   model: z.string(),
   seed: z.number().int().optional(),
@@ -134,69 +134,66 @@ export const Provenance = z.object({
 });
 export type Provenance = z.infer<typeof Provenance>;
 
-export const Beat = z.discriminatedUnion("kind", [
-  /** 静态背景:引用场景卡(可选 variant) */
-  z.object({
-    kind: z.literal("bg"),
-    scene: EntityId,
-    variant: z.string().optional(),
-  }),
-  /** 立绘:引用角色卡及其视觉槽位 */
-  z.object({
-    kind: z.literal("sprite"),
-    character: EntityId,
-    slot: z.string().optional(),
-    /** enter/exit/换位留给将来;MVP 只要出现/消失 */
-    action: z.enum(["show", "hide"]).default("show"),
-  }),
-  /** 生成视频镜头:prompt 用导演语言描述镜头;一致性由 prompt 组装器拼入场景卡+角色卡 */
-  z.object({
-    kind: z.literal("shot"),
-    prompt: z.string().min(1),
-    durationMs: z.number().int().positive(),
-    scene: EntityId.optional(),
-    characters: z.array(EntityId).default([]),
-    provenance: Provenance.optional(),
-  }),
-  /** 台词 */
-  z.object({
-    kind: z.literal("line"),
-    character: EntityId,
-    text: z.string().min(1).max(2000),
-    emotion: z.string().optional(),
-  }),
-  /** 旁白 */
-  z.object({ kind: z.literal("narration"), text: z.string().min(1).max(2000) }),
-  z.object({ kind: z.literal("bgm"), asset: AssetRef.optional(), prompt: z.string().optional() }),
-  z.object({ kind: z.literal("sfx"), asset: AssetRef.optional(), prompt: z.string().optional() }),
-  /** 风味选择:不影响路由(路由级选择在分支图),可带变量效果 */
-  z.object({
-    kind: z.literal("choice"),
-    prompt: z.string().optional(),
-    options: z
-      .array(
-        z.object({
-          text: z.string().min(1).max(500),
-          effects: z.array(VarEffect).default([]),
-        }),
-      )
-      .min(1),
-  }),
-  z.object({ kind: z.literal("wait"), durationMs: z.number().int().positive() }),
+/** 镜位(景别)受控词表——中文即存储值(导演语言零映射,AI 中文语境直出) */
+export const ShotSize = z.enum([
+  "全景", "大远景", "远景", "中远景", "中景", "中近景", "近景", "特写", "大特写", "全身景", "半身景", "头肩景",
 ]);
+export type ShotSize = z.infer<typeof ShotSize>;
+
+/** 运镜受控词表 */
+export const CameraMove = z.enum(["固定", "推", "拉", "摇", "移", "跟", "升降", "环绕", "手持"]);
+export type CameraMove = z.infer<typeof CameraMove>;
+
+/** 对白/旁白一行:speaker=实体名或「旁白」(@ 解析的锚) */
+export const DialogueLine = z.object({
+  speaker: z.string().min(1).max(100),
+  text: z.string().min(1).max(2000),
+});
+export type DialogueLine = z.infer<typeof DialogueLine>;
+
+/**
+ * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
+ * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
+ */
+export const Beat = z.object({
+  durationMs: z.number().int().positive().default(2000),
+  description: z.string().max(2000).default(""),
+  shotSize: ShotSize.default("中景"),
+  cameraMove: CameraMove.default("固定"),
+  lighting: z.string().max(2000).default(""),
+  dialogue: z.array(DialogueLine).default([]),
+  sfx: z.string().max(500).default(""),
+});
 export type Beat = z.infer<typeof Beat>;
 
-/** 分镜场景:分支图节点的引用目标。自带场景/出场角色,便于 prompt 组装器整取。 */
+/** 提取文本中的 @ 引用 token(@后到下一个空白/标点/另一个@为止) */
+export function extractMentions(text: string): string[] {
+  const out: string[] = [];
+  const re = /@([^\s@,,。;:!?()【】""''\n\r]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const token = m[1]!;
+    if (token && !out.includes(token)) out.push(token);
+  }
+  return out;
+}
+
+/** 分镜场景:分支图节点的引用目标;beats=分镜表;bgm 分镜级;资产引用走 @ 语法 */
 export const Shot = z.object({
   id: EntityId,
   title: z.string().optional(),
   /** 导演意图:本镜要达成什么(一句话)。LLM 改写上下文 / AI 展开种子 / 大纲摘要 */
   intent: z.string().max(2000).default(""),
-  scene: EntityId,
-  characters: z.array(EntityId).default([]),
   beats: z.array(Beat).min(1),
   /** 进入分镜时施加的变量效果 */
   effects: z.array(VarEffect).default([]),
+  /** 本景 BGM(资产或描述) */
+  bgm: z
+    .object({
+      asset: AssetRef.optional(),
+      prompt: z.string().optional(),
+    })
+    .optional(),
 });
 export type Shot = z.infer<typeof Shot>;
 

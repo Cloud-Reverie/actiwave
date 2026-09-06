@@ -29,6 +29,7 @@ import {
   type ShotCreateInput,
   type ShotSummary,
   type ShotUpdateInput,
+  type ShotDetail,
   type VariableUsage,
   CodexEntityCreateSchema,
   CodexEntityUpdateSchema,
@@ -165,6 +166,16 @@ export class ProjectsController {
   }
 
   /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
+/** 分镜详情(分镜画布页:拍平 beats + 实体轻表) */
+  @Get(":id/shots/:slug")
+  getShot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+  ): Promise<ShotDetail> {
+    return this.projects.getShot(user, id, slug);
+  }
+
   @Patch(":id/shots/:shotId")
   updateShot(
     @CurrentUser() user: AuthUser,

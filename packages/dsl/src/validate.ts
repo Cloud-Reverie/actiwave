@@ -2,6 +2,7 @@
  * 跨引用校验(单体结构校验在 types.ts 的 zod schema;本文件管"跨块引用完整性")。
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
+import { extractMentions } from "./types";
 import type { Condition, Graph, Project, VariableDecl } from "./types";
 
 export interface ValidationIssue {
@@ -107,41 +108,25 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
-  // ---------- 3. 分镜引用(场景/角色卡存在 + 效果变量) ----------
+  // ---------- 3. 分镜引用(@ 引用存在 + 效果变量) ----------
+  const entityNames = new Set<string>(project.codex.flatMap((c) => [c.id, c.name]));
   for (const shot of project.shots) {
-    if (!entityIds.has(shot.scene)) {
-      issues.push({ at: `shots.${shot.id}`, message: `场景 "${shot.scene}" 不在设定集中` });
-    }
-    for (const ch of shot.characters) {
-      if (!entityIds.has(ch)) {
-        issues.push({ at: `shots.${shot.id}`, message: `角色 "${ch}" 不在设定集中` });
-      }
-    }
     checkEffects(shot.effects as Array<{ key: string; op: string; value: unknown }>, `shots.${shot.id}.effects`);
-    for (const [i, beat] of shot.beats.entries()) {
+    const checkMentions = (text: string, at: string): void => {
+      for (const token of extractMentions(text)) {
+        if (!entityNames.has(token)) {
+          issues.push({ at, message: `@"${token}" 不在设定集中(引用实体名或 slug)` });
+        }
+      }
+    };
+    shot.beats.forEach((beat, i) => {
       const at = `shots.${shot.id}.beats[${i}]`;
-      if (beat.kind === "bg" && !entityIds.has(beat.scene)) {
-        issues.push({ at, message: `bg 引用场景 "${beat.scene}" 不在设定集中` });
-      }
-      if (beat.kind === "sprite" && !entityIds.has(beat.character)) {
-        issues.push({ at, message: `sprite 引用角色 "${beat.character}" 不在设定集中` });
-      }
-      if (beat.kind === "shot") {
-        if (beat.scene && !entityIds.has(beat.scene)) {
-          issues.push({ at, message: `镜头场景 "${beat.scene}" 不在设定集中` });
-        }
-        for (const ch of beat.characters) {
-          if (!entityIds.has(ch)) {
-            issues.push({ at, message: `镜头角色 "${ch}" 不在设定集中` });
-          }
-        }
-      }
-      if (beat.kind === "choice") {
-        for (const [j, opt] of beat.options.entries()) {
-          checkEffects(opt.effects as Array<{ key: string; op: string; value: unknown }>, `${at}.options[${j}].effects`);
-        }
-      }
-    }
+      checkMentions(beat.description, at);
+      beat.dialogue.forEach((line, j) => {
+        checkMentions(line.speaker, `${at}.dialogue[${j}]`);
+        checkMentions(line.text, `${at}.dialogue[${j}].text`);
+      });
+    });
   }
 
   // ---------- 4. 分支图结构 ----------

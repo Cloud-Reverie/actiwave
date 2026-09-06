@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { Graph, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -113,11 +113,20 @@ export const ShotCreateSchema = z.object({
 export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 
 /** 编辑分镜(画布双击分镜卡):标题/导演意图 */
+/** 拍平分镜表行(ADR-018):同构 Beat,镜位/运镜受控词表 */
 export const ShotUpdateSchema = z.object({
   title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
   intent: z.string().trim().max(2000).optional(),
+  beats: z.array(Beat).min(1).optional(),
+  bgm: z
+    .object({
+      asset: AssetRef.optional(),
+      prompt: z.string().max(2000).optional(),
+    })
+    .optional(),
 });
 export type ShotUpdateInput = z.infer<typeof ShotUpdateSchema>;
+
 
 // ---------- 端点 ----------
 
@@ -254,6 +263,7 @@ export const creatorShotUpdateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
 });
 
+
 export const creatorGraphHistoryEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/graph/history",
@@ -295,6 +305,29 @@ export const CodexEntityInfoSchema = z.object({
   media: z.object({ images: z.number().int().nonnegative(), audio: z.boolean() }),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
+
+/** 分镜画布数据:全量 Shot(懒迁移后)+ 实体轻表(@ 解析与上方资产卡) */
+export const ShotDetailSchema: z.ZodType<ShotDetail> = z.object({
+  shot: ShotT,
+  entities: z.array(CodexEntityInfoSchema),
+});
+export type ShotDetail = {
+  shot: z.infer<typeof ShotT>;
+  entities: CodexEntityInfo[];
+};
+
+/** 分镜全量(分镜画布页:Shot + 实体轻表) */
+export const creatorShotGetEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}",
+  summary: "分镜详情(拍平 beats + 项目实体轻表;旧结构懒迁移)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  response: ShotDetailSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
+});
 
 export const CodexEntityCreateSchema = z.object({
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
@@ -371,6 +404,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectGraphSaveEndpoint,
   creatorProjectLayoutSaveEndpoint,
   creatorShotCreateEndpoint,
+  creatorShotGetEndpoint,
   creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,

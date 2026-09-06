@@ -19,8 +19,8 @@ import type {
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage } from "@actiwave/api";
-import { EntityCard, Graph, Shot, collectConditionVars, validateGraph, validateVariables } from "@actiwave/dsl";
-import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput } from "@actiwave/api";
+import { EntityCard, Graph, Shot, collectConditionVars, extractMentions, validateGraph, validateVariables, type Beat } from "@actiwave/dsl";
+import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, ShotDetail } from "@actiwave/api";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -31,6 +31,96 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 @Injectable()
 export class ProjectsService {
   constructor(private readonly repo: ProjectsRepository) {}
+
+  /**
+   * 旧 beat 判别联合 → 拍平分镜表行(ADR-018 懒迁移;不做向前兼容,读到旧结构即转换)。
+   * 规则:shot→行;line/narration 并入前行 dialogue(speaker=角色 slug/旁白);sfx 并入前行;
+   * choice 选项效果并入 Shot.effects(玩法数据不丢,语义从"选择时"提前为"进场时");
+   * bgm→Shot.bgm;bg/sprite/wait 丢弃;scene/characters 转首行 @ 前缀。
+   */
+  private migrateShotDoc(raw: unknown): Shot {
+    const direct = Shot.safeParse(raw);
+    if (direct.success) return direct.data;
+    const legacy = raw as {
+      id: string; title?: string; intent?: string; scene?: string; characters?: string[];
+      effects?: Shot["effects"]; beats?: Array<Record<string, unknown>>;
+    };
+    const emptyRow = (): Beat => ({ durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
+    const rows: Beat[] = [];
+    const effects: Shot["effects"] = [...(legacy.effects ?? [])];
+    let bgm: Shot["bgm"];
+    const last = () => rows[rows.length - 1] ?? (rows.push(emptyRow()), rows[0]!);
+    for (const b of legacy.beats ?? []) {
+      switch (b.kind) {
+        case "shot":
+          rows.push({ ...emptyRow(), description: String(b.prompt ?? ""), durationMs: Number(b.durationMs) > 0 ? Number(b.durationMs) : 2000 });
+          break;
+        case "line":
+          last().dialogue.push({ speaker: String(b.character ?? ""), text: String(b.text ?? "") });
+          break;
+        case "narration":
+          last().dialogue.push({ speaker: "旁白", text: String(b.text ?? "") });
+          break;
+        case "sfx": {
+          const row = last();
+          const prompt = String(b.prompt ?? "").trim();
+          row.sfx = row.sfx ? `${row.sfx};${prompt}` : prompt;
+          break;
+        }
+        case "bgm":
+          bgm = { prompt: (b.prompt as string | undefined) ?? undefined };
+          break;
+        case "choice":
+          for (const opt of (b.options as Array<{ effects?: Shot["effects"] }> | undefined) ?? []) {
+            effects.push(...(opt.effects ?? []));
+          }
+          break;
+        default:
+          break; // bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,丢弃
+      }
+    }
+    if (rows.length === 0) rows.push(emptyRow());
+    const sceneRefs = [legacy.scene, ...(legacy.characters ?? [])]
+      .filter((x): x is string => Boolean(x))
+      .map((x) => `@${x}`)
+      .join(" ");
+    if (sceneRefs) {
+      const head = rows[0]!;
+      head.description = head.description ? `${sceneRefs} ${head.description}` : sceneRefs;
+    }
+    return Shot.parse({
+      id: legacy.id,
+      title: legacy.title,
+      intent: legacy.intent ?? "",
+      beats: rows,
+      effects,
+      ...(bgm ? { bgm } : {}),
+    });
+  }
+
+  /** 读单条分镜并懒迁移(旧结构转换后回写;幂等收敛) */
+  private async ensureShotDoc(projectId: string, slug: string, raw: unknown): Promise<Shot> {
+    const direct = Shot.safeParse(raw);
+    if (direct.success) return direct.data;
+    const migrated = this.migrateShotDoc(raw);
+    await this.repo.updateShot(projectId, slug, {
+      title: migrated.title ?? null,
+      intent: migrated.intent,
+      doc: migrated,
+    });
+    return migrated;
+  }
+
+  /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
+  private async allShots(projectId: string): Promise<Shot[]> {
+    const rows = await this.repo.listShotRows(projectId);
+    const shots: Shot[] = [];
+    for (const r of rows) {
+      const shot = await this.ensureShotDoc(projectId, r.id, r.doc);
+      shots.push({ ...shot, title: shot.title ?? r.title ?? undefined });
+    }
+    return shots;
+  }
 
   async list(
     user: AuthUser,
@@ -72,7 +162,12 @@ export class ProjectsService {
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
-    return { graph, shots: await this.repo.listShotSummaries(id), layout, version };
+    const shots = (await this.allShots(id)).map((sh) => ({
+      id: sh.id,
+      title: sh.title ?? null,
+      intent: sh.intent,
+    }));
+    return { graph, shots, layout, version };
   }
 
   /** 行/doc → 设定集画布视图(profile + 媒体计数;坏 doc 宽容降级) */
@@ -152,14 +247,8 @@ export class ProjectsService {
         if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
       }
     }
-    for (const doc of await this.repo.listShotDocs(id)) {
-      const shot = Shot.safeParse(doc);
-      if (!shot.success) continue;
-      for (const e of shot.data.effects) bump(e.key);
-      for (const beat of shot.data.beats) {
-        if (beat.kind !== "choice") continue;
-        for (const opt of beat.options) for (const e of opt.effects) bump(e.key);
-      }
+    for (const shot of await this.allShots(id)) {
+      for (const e of shot.effects) bump(e.key);
     }
     return { usage };
   }
@@ -168,7 +257,7 @@ export class ProjectsService {
   async saveGraph(user: AuthUser, id: string, input: GraphSaveInput): Promise<ProjectGraph> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const shots = await this.repo.listShotSummaries(id);
+    const shots = await this.allShots(id);
     const issues = validateGraph(input.graph, {
       variables: (row.variables as ProjectDetail["variables"]) ?? [],
       shotIds: new Set(shots.map((s) => s.id)),
@@ -188,7 +277,18 @@ export class ProjectsService {
     return this.getGraph(user, id);
   }
 
-  /** 编辑分镜(标题/导演意图;intent 改 doc 事实源,title 同步冗余列) */
+  /** 分镜全量(分镜画布页):懒迁移后的 Shot + 项目实体轻表(@ 解析与资产卡) */
+  async getShot(user: AuthUser, id: string, slug: string): Promise<ShotDetail> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findShotDoc(id, slug);
+    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
+    const shot = await this.ensureShotDoc(id, slug, existing);
+    const entities = (await this.repo.listCodex(id)).map((r) => this.toCodexInfo(r));
+    return { shot, entities };
+  }
+
+  /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */
   async updateShot(
     user: AuthUser,
     id: string,
@@ -199,9 +299,27 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, shotId);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = Shot.parse(existing);
+    const shot = await this.ensureShotDoc(id, shotId, existing);
     if (input.title !== undefined) shot.title = input.title;
     if (input.intent !== undefined) shot.intent = input.intent;
+    if (input.beats !== undefined) shot.beats = input.beats;
+    if (input.bgm !== undefined) shot.bgm = input.bgm;
+    // @ 引用校验(ADR-018):description/dialogue 的 @token 必须命中实体名或 slug
+    const entityNames = new Set((await this.repo.listCodex(id)).flatMap((e) => [e.slug, e.name]));
+    const checkText = (text: string, at: string) => {
+      for (const token of extractMentions(text)) {
+        if (!entityNames.has(token)) {
+          throw new BadRequestException(`${at}: @"${token}" 不在设定集中(引用实体名或 slug)`);
+        }
+      }
+    };
+    shot.beats.forEach((b, i) => {
+      checkText(b.description, `beats[${i}]`);
+      b.dialogue.forEach((line, j) => {
+        checkText(line.speaker, `beats[${i}].dialogue[${j}]`);
+        checkText(line.text, `beats[${i}].dialogue[${j}].text`);
+      });
+    });
     const ok = await this.repo.updateShot(id, shotId, {
       title: shot.title ?? null,
       intent: shot.intent,
@@ -259,40 +377,23 @@ export class ProjectsService {
   }
 
   /**
-   * 快速创建分镜(画布"添加分镜节点"):服务端补全最小合法 Shot——
-   * beats 放 narration 占位(正文归分镜编辑器);scene 取项目首个场景实体,
-   * 无场景时自动建「默认场景」实体(设定集 CRUD 上线前可改名)。
+   * 快速创建分镜(画布"添加分镜节点"):最小合法 Shot——首行拍占位
+   * (description=标题,正文归分镜画布编辑;ADR-018 资产引用走 @,不再建默认场景)。
    */
   async createShot(user: AuthUser, id: string, input: ShotCreateInput): Promise<ShotSummary> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    let scene = await this.repo.findFirstScene(id);
-    if (!scene) {
-      scene = "scene_default";
-      await this.repo.createCodexEntity(id, {
-        slug: scene,
-        type: "scene",
-        name: "默认场景",
-        doc: {
-          id: scene,
-          type: "scene",
-          name: "默认场景",
-          visual: { prompt: "(待补充场景视觉描述)" },
-        },
-      });
-    }
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const intent = input.intent ?? "";
     const shotDoc = Shot.parse({
       id: slug,
       title: input.title,
-      intent: input.intent ?? "",
-      scene,
-      characters: [],
-      beats: [{ kind: "narration", text: "(待补:本镜正文)" }],
+      intent,
+      beats: [{ durationMs: 2000, description: input.title }],
       effects: [],
     });
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
-    return { id: slug, title: input.title, intent: input.intent ?? "" };
+    return { id: slug, title: input.title, intent };
   }
 
   async create(user: AuthUser, input: ProjectCreateInput): Promise<ProjectDetail> {

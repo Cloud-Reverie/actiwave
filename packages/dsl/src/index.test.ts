@@ -54,14 +54,17 @@ function validProject(): ProjectT {
         id: "s1",
         title: "开场",
         intent: "建立世界观,主角接到委托。",
-        scene: "office",
-        characters: ["hero"],
         beats: [
-          { kind: "bg", scene: "office" },
-          { kind: "sprite", character: "hero" },
-          { kind: "line", character: "hero", text: "这案子,接了。" },
-          { kind: "choice", options: [{ text: "查看线索", effects: [{ key: "sawClue", op: "set", value: true }] }] },
-          { kind: "shot", prompt: "主角抬头,窗外霓虹", durationMs: 4000, scene: "office", characters: ["hero"] },
+          {
+            durationMs: 4000,
+            description: "@office 外滩晨雾,@主角 接到委托信",
+            shotSize: "中景",
+            cameraMove: "推",
+            lighting: "晨光斜照",
+            dialogue: [{ speaker: "主角", text: "这案子,接了。" }],
+            sfx: "远处汽笛",
+          },
+          { durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
         ],
         effects: [{ key: "affinity", op: "add", value: 5 }],
       },
@@ -108,12 +111,12 @@ describe("dsl schema v1", () => {
     expect(validateProject(p).some((i) => i.message.includes("add 仅适用"))).toBe(true);
   });
 
-  it("分镜引用不存在的场景/角色 → 拒", () => {
+  it("@ 引用不存在的实体 → 拒", () => {
     const p = validProject();
-    p.shots[0]!.scene = "ghost_house";
-    p.shots[0]!.characters = ["ghost"];
+    p.shots[0]!.beats[0]!.description = "@ghost 现身,@主角 后退";
+    p.shots[0]!.beats[0]!.dialogue = [{ speaker: "旁白", text: "雾中传来 @ghost 的低语" }];
     const issues = validateProject(p);
-    expect(issues.filter((i) => i.message.includes("不在设定集")).length).toBeGreaterThanOrEqual(2);
+    expect(issues.filter((i) => i.message.includes("不在设定集中")).length).toBeGreaterThanOrEqual(2);
   });
 
   it("缺 start / 缺 ending / 自环 / 悬空节点引用 → 各自报错", () => {

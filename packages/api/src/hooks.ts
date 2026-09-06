@@ -289,6 +289,16 @@ export function useCreatorCodexUpdate() {
   });
 }
 
+/** 分镜全量(分镜画布页;编辑器同款关聚焦防覆盖)。 */
+export function useCreatorShot(id: string, slug: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "shot", slug],
+    queryFn: () => api.creatorShotGet(id, slug),
+    enabled: id.length > 0 && slug.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useCreatorCreateProject() {
   const qc = useQueryClient();
   return useMutation({
