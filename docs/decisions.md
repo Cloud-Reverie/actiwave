@@ -123,3 +123,12 @@
 - **布局持久化**:同表新列 `layout jsonb`({nodePositions, edgeSourcePrefs}),布局是视图状态绝不进 DSL Graph(内容模型自有);结构与布局分两个端点——结构 `PUT /graph` 手动保存(乐观锁),布局 `PUT /graph/layout` 自动保存(debounce ~1s,后写赢,不 bump version 以免干扰结构乐观锁)。localStorage 降级为迁移源(服务端无布局且本地有缓存→自动上传)。
 - **快速建分镜**:`POST /projects/{id}/shots {title,intent?}` 服务端补全最小合法 Shot(beats=[narration 占位];scene 取项目首个场景实体,无则自动建「默认场景」实体)。守卫编辑 MVP 为单条件(变量/op/值),组合树(且/或/非)后置;保存前自动把同源无守卫边排到守卫边之后(求值按序的兜底边语义)。
 - 授权:Casbin 迁移补 `/api/creator/projects/*` 的 PUT/POST(原仅 GET/PATCH/DELETE)。
+
+## ADR-017 · 画布栈架构:作品→分支图→分镜 三层画布,栈即 URL 函数(2026-09-06)
+
+- 背景:用户提出三层画布(/project/{id}、/graph、/graph/shot/{id})+ 左上角悬浮球栈导航 + "旧画布收缩到左上角、被点卡片展开为新画布"的下钻动效。
+- **栈是 URL 的函数,不设独立栈状态**:层级已编码在路由(/graph/shot/x ⊃ /graph ⊃ /project/id),当前 URL 即可推导栈;点悬浮球=导航,栈自动截断;刷新/分享链接无损重建。否决"历史栈 state"方案(与浏览器历史/多标签语义纠缠)。
+- **路由制而非嵌套挂载**:任何时刻只有一个画布实例挂载(React Flow DOM 开销不叠加),子页面 URL 可直达;性能结论:RF 是 DOM/SVG 无空闲渲染循环,单层几十节点毫秒级,两层画布零压力。
+- **动效**:View Transitions API(next-view-transitions@0.3.5 解 Next App Router 时机),旧画布收缩向左上角球、新画布自被点卡片位置展开(--vt-x/y CSS 变量);不支持的浏览器降级为直切。
+- **交互约定**:双击分镜卡=下钻(高频),编辑分镜移至右键;下钻前 dirty/layoutDirty 拦截并提示先保存(路由卸载即丢)。悬浮球三层字标:作/剧/镜;左→右=后退球+栈层,当前层高亮。
+- 占位与后续:分镜画布暂为标题/意图占位(拍级时间轴编辑器后置);作品详情页保持现有形态(点分支图卡带动效下钻),详情页自身"画布化"(设定集/资产卡自由摆放)留待内容模型细化后立项。
