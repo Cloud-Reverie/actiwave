@@ -9,8 +9,8 @@
 import { BaseEdge, Handle, Position, getBezierPath, type EdgeProps, type NodeProps } from "@xyflow/react";
 
 /**
- * 流光边:底线之上一条短亮段,stroke-dashoffset 动画沿路径从起点滑向终点。
- * dasharray "12 128" 与 dashoffset -140/周期 对齐,循环无缝。
+ * 流光边:底线之上一颗辉光光珠,SVG animateMotion 沿路径从起点滚向终点(原生 SMIL,零 JS)。
+ * 外圈淡光晕 + 内核亮点;路径方向即连线方向(汇向作品卡/变量总述卡)。
  */
 export function FlowEdge(props: EdgeProps) {
   const [path] = getBezierPath({
@@ -25,16 +25,11 @@ export function FlowEdge(props: EdgeProps) {
   return (
     <>
       <BaseEdge id={props.id} path={path} style={props.style} markerEnd={props.markerEnd} />
-      <path
-        d={path}
-        fill="none"
-        stroke="#818cf8"
-        strokeWidth={2.5}
-        strokeLinecap="round"
-        strokeDasharray="12 128"
-        className="canvas-flow-dash"
-        pointerEvents="none"
-      />
+      <g className="canvas-flow-orb" pointerEvents="none">
+        <circle r={6} fill="#818cf8" opacity={0.22} />
+        <circle r={2.6} fill="#6366f1" />
+        <animateMotion dur="2.2s" repeatCount="indefinite" path={path} />
+      </g>
     </>
   );
 }
