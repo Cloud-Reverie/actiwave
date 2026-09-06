@@ -9,7 +9,7 @@
  */
 import { useCreatorProject, useCreatorProjectGraph } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
-import type { GraphLayout, ShotSummary } from "@actiwave/api";
+import type { GraphHistoryItem, GraphLayout, ShotSummary } from "@actiwave/api";
 import {
   ensureEdgeOrder,
   validateGraph,
@@ -39,7 +39,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
-import { EditShotControls, EdgeEditPanel, EndingControls, ShotControls } from "./edit-panels";
+import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
@@ -78,10 +78,14 @@ export default function ProjectGraphPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
   /** 右侧滑入面板(右键菜单点选功能后滑出;双击分镜卡滑出编辑) */
-  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | "edit-ending" | null>(null);
+  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | "edit-ending" | "history" | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
   const [editingShot, setEditingShot] = useState(false);
   const [editEndingNode, setEditEndingNode] = useState<string | null>(null); // 编辑中的结局节点 id
+  /** 历史版本(打开面板时拉取;恢复走乐观锁) */
+  const [history, setHistory] = useState<GraphHistoryItem[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
@@ -538,6 +542,48 @@ export default function ProjectGraphPage() {
     [id, editShot, editingShot],
   );
 
+  /** 打开历史面板:拉取版本列表 */
+  const openHistory = useCallback(async () => {
+    setSidePanel("history");
+    setHistoryLoading(true);
+    try {
+      const res = await api.creatorGraphHistory(id);
+      setHistory(res.items);
+    } catch (err) {
+      setSaveError((err as Error).message || "历史加载失败");
+      setSidePanel(null);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [id]);
+
+  /** 恢复历史版本:服务端拷贝快照为当前态;页面状态整体切到恢复结果 */
+  const restoreHistory = useCallback(
+    async (item: GraphHistoryItem) => {
+      if (restoring) return;
+      setRestoring(true);
+      try {
+        const res = await api.creatorRestoreGraph(id, item.id, versionRef.current);
+        versionRef.current = res.version;
+        const { pos } = assignY(res.graph!, prefsRef.current);
+        setBasePos(pos);
+        setGraph(structuredClone(res.graph));
+        lastSavedRef.current = structuredClone(res.graph);
+        setNodes(toFlowNodes(res.graph!, res.shots, pos, nodeExtras(res.graph!)));
+        setShots(res.shots);
+        setDirty(false);
+        setLayoutDirty(false);
+        setHistory(null);
+        setSidePanel(null);
+      } catch (err) {
+        setSaveError((err as Error).message || "恢复失败");
+      } finally {
+        setRestoring(false);
+      }
+    },
+    [id, restoring, nodeExtras],
+  );
+
   // ---------- 保存 / 放弃 ----------
 
   /** 保存 = 结构 + 布局一并提交(各有未保存标记,失败互不影响、各自报错) */
@@ -748,6 +794,15 @@ export default function ProjectGraphPage() {
                 >
                   ↩ 放弃未保存的编辑
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    void openHistory();
+                  }}
+                >
+                  🕘 历史版本
+                </button>
               </div>
             )}
             <SideSheet
@@ -759,7 +814,9 @@ export default function ProjectGraphPage() {
                     ? "编辑分镜"
                     : sidePanel === "edit-ending"
                       ? "编辑结局"
-                      : "添加结局"
+                      : sidePanel === "history"
+                        ? "历史版本"
+                        : "添加结局"
               }
               onClose={() => setSidePanel(null)}
             >
@@ -773,6 +830,9 @@ export default function ProjectGraphPage() {
                 />
               )}
               {sidePanel === "ending" && <EndingControls onSubmit={createEnding} />}
+              {sidePanel === "history" && (
+                <HistoryControls loading={historyLoading} items={history ?? []} onRestore={restoreHistory} />
+              )}
               {sidePanel === "edit-ending" &&
                 editEndingNode &&
                 (() => {

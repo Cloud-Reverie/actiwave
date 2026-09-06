@@ -1,6 +1,13 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { cCodexEntities, cProjects, cShots, cStoryboardMaps, type CProjectRow } from "@actiwave/db";
+import {
+  cCodexEntities,
+  cProjectHistory,
+  cProjects,
+  cShots,
+  cStoryboardMaps,
+  type CProjectRow,
+} from "@actiwave/db";
 import { Shot } from "@actiwave/dsl";
 import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
@@ -128,6 +135,53 @@ export class ProjectsRepository {
       .where(eq(cStoryboardMaps.projectId, projectId))
       .returning({ projectId: cStoryboardMaps.projectId });
     return rows.length > 0;
+  }
+
+  /** 追加一条编辑历史(append-only)。doc 统一为 { graph } 包装——
+   *  与 ADR-015 的整份 Project 快照形状不同,画布历史只记图(分支图历史/恢复用) */
+  async appendHistory(
+    projectId: string,
+    graph: unknown,
+    input: { source: "autosave" | "manual" | "restore"; createdBy: string },
+  ): Promise<void> {
+    await db.insert(cProjectHistory).values({
+      projectId,
+      doc: { graph },
+      source: input.source,
+      createdBy: input.createdBy,
+    });
+  }
+
+  /** 历史列表(新→旧;截断 50 条;doc 里的图快照 + 时间/来源) */
+  async listHistory(
+    projectId: string,
+  ): Promise<{ id: string; graph: unknown; source: string; createdAt: Date }[]> {
+    const rows = await db
+      .select({
+        id: cProjectHistory.id,
+        doc: cProjectHistory.doc,
+        source: cProjectHistory.source,
+        createdAt: cProjectHistory.createdAt,
+      })
+      .from(cProjectHistory)
+      .where(eq(cProjectHistory.projectId, projectId))
+      .orderBy(desc(cProjectHistory.createdAt))
+      .limit(50);
+    return rows.map((r) => ({
+      id: r.id,
+      graph: (r.doc as { graph?: unknown }).graph ?? null,
+      source: r.source,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  /** 单条历史(恢复用;归属由 projectId 联合过滤) */
+  async findHistoryRow(projectId: string, historyId: string): Promise<{ doc: unknown } | undefined> {
+    const [row] = await db
+      .select({ doc: cProjectHistory.doc })
+      .from(cProjectHistory)
+      .where(and(eq(cProjectHistory.projectId, projectId), eq(cProjectHistory.id, historyId)));
+    return row;
   }
 
   /** 项目首个场景实体 slug(快速建分镜的场景引用;无 → undefined) */

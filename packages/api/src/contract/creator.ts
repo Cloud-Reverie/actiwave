@@ -233,6 +233,14 @@ export const creatorShotCreateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const GraphHistoryItemSchema = z.object({
+  id: z.uuid(),
+  graph: Graph.nullable(),
+  source: z.string(),
+  createdAt: z.string(), // ISO
+});
+export type GraphHistoryItem = z.infer<typeof GraphHistoryItemSchema>;
+
 export const creatorShotUpdateEndpoint = defineEndpoint({
   method: "PATCH",
   path: "/api/creator/projects/{id}/shots/{shotId}",
@@ -246,6 +254,34 @@ export const creatorShotUpdateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
 });
 
+export const creatorGraphHistoryEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/graph/history",
+  summary: "分支图历史版本列表(新→旧,截断 50 条)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: z.object({ items: z.array(GraphHistoryItemSchema) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorGraphRestoreEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/graph/history/{historyId}/restore",
+  summary: "恢复历史版本(整图快照拷贝为当前态;乐观锁沿用 baseVersion)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), historyId: z.uuid() },
+  body: z.object({ baseVersion: z.number().int().min(0) }),
+  response: ProjectGraphSchema,
+  successStatus: 200,
+  extraErrors: {
+    404: "作品或历史记录不存在(或不属于你)",
+    409: "图已被其他会话修改(版本过期),请刷新后重试",
+  },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
@@ -255,6 +291,8 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectLayoutSaveEndpoint,
   creatorShotCreateEndpoint,
   creatorShotUpdateEndpoint,
+  creatorGraphHistoryEndpoint,
+  creatorGraphRestoreEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];

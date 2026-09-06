@@ -18,6 +18,9 @@ import {
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
   creatorShotUpdateEndpoint,
+  creatorGraphHistoryEndpoint,
+  creatorGraphRestoreEndpoint,
+  GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
   ProjectDetailSchema,
@@ -59,6 +62,7 @@ import {
   type ProjectUpdateInput,
   type GraphLayout,
   type GraphSaveInput,
+  type GraphHistoryItem,
   type ShotCreateInput,
   type ShotSummary,
   type ShotUpdateInput,
@@ -228,6 +232,14 @@ export const api = {
   creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
     request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
       ShotSummarySchema.parse(d),
+    ),
+  /** 分支图历史版本列表(新→旧) */
+  creatorGraphHistory: (id: string): Promise<{ items: GraphHistoryItem[] }> =>
+    request("GET", fillPath(creatorGraphHistoryEndpoint.path, { id })).then((d) => d as { items: GraphHistoryItem[] }),
+  /** 恢复历史版本(乐观锁沿用 baseVersion;返回恢复后的画布数据) */
+  creatorRestoreGraph: (id: string, historyId: string, baseVersion: number): Promise<ProjectGraph> =>
+    request("PUT", fillPath(creatorGraphRestoreEndpoint.path, { id, historyId }), { baseVersion }).then(
+      (d) => ProjectGraphSchema.parse(d),
     ),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
   creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>

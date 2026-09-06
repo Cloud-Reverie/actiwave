@@ -4,7 +4,7 @@
  * 分支图画布 · 编辑面板:添加节点(分镜/结局)与边编辑(文案 + 单条件守卫)。
  * 守卫组合树(且/或/非)后置——MVP 单条件(ADR-016)。
  */
-import type { ShotSummary } from "@actiwave/api";
+import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Condition, VariableDecl } from "@actiwave/dsl";
 import { useState } from "react";
 
@@ -79,6 +79,67 @@ export function ShotControls({
           {busy ? "创建中…" : "创建并添加"}
         </button>
       </div>
+    </>
+  );
+}
+
+/** 侧滑面板业务控件 · 历史版本(新→旧列表;选中弹确认,确认后回调恢复) */
+export function HistoryControls({
+  loading,
+  items,
+  onRestore,
+}: {
+  loading: boolean;
+  items: GraphHistoryItem[];
+  onRestore: (item: GraphHistoryItem) => void;
+}) {
+  const [pending, setPending] = useState<GraphHistoryItem | null>(null);
+
+  if (loading) return <p className="graph-panel-hint">加载中…</p>;
+  if (items.length === 0)
+    return <p className="graph-panel-hint">还没有历史版本。每次保存会自动记录当时的图。</p>;
+
+  const fmt = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+  const nodes = (item: GraphHistoryItem) => item.graph?.nodes?.length ?? 0;
+
+  return (
+    <>
+      <ul className="graph-panel-list">
+        {items.map((item) => (
+          <li key={item.id}>
+            <button type="button" onClick={() => setPending(item)}>
+              <span className="graph-history-meta">
+                {fmt(item.createdAt)} · {nodes(item)} 节点
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {pending && (
+        <div className="graph-confirm">
+          <p>
+            恢复到 <b>{fmt(pending.createdAt)}</b> 的版本?当前未保存的修改将丢失(当前图会自动存入历史,可再次恢复回来)。
+          </p>
+          <div className="graph-panel-actions">
+            <button
+              type="button"
+              className="graph-btn danger"
+              onClick={() => {
+                setPending(null);
+                onRestore(pending);
+              }}
+            >
+              恢复
+            </button>
+            <button type="button" className="graph-btn" onClick={() => setPending(null)}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

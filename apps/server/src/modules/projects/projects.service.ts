@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type {
+  GraphHistoryItem,
   GraphLayout,
   GraphSaveInput,
   ProjectCreateInput,
@@ -84,6 +85,11 @@ export class ProjectsService {
     if (issues.length > 0) {
       throw new BadRequestException(issues.map((i) => `${i.at}: ${i.message}`).join("; "));
     }
+    // 保存前把当前态存入历史(manual 源;首建图无可记,直接写)
+    const current = await this.repo.findGraphRow(id);
+    if (current) {
+      await this.repo.appendHistory(id, current.doc, { source: "manual", createdBy: user.id });
+    }
     const saved = await this.repo.saveGraph(id, input.graph, input.baseVersion);
     if (!saved) {
       throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
@@ -112,6 +118,44 @@ export class ProjectsService {
     });
     if (!ok) throw new NotFoundException("分镜不存在(或不属于你)");
     return { id: shotId, title: shot.title ?? null, intent: shot.intent };
+  }
+
+  /** 历史版本列表(新→旧;图的快照取自历史 doc) */
+  async getHistory(user: AuthUser, id: string): Promise<{ items: GraphHistoryItem[] }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const rows = await this.repo.listHistory(id);
+    const items: GraphHistoryItem[] = [];
+    for (const r of rows) {
+      const parsed = r.graph === null ? null : Graph.safeParse(r.graph);
+      items.push({
+        id: r.id,
+        graph: parsed && parsed.success ? parsed.data : null,
+        source: r.source,
+        createdAt: r.createdAt.toISOString(),
+      });
+    }
+    return { items };
+  }
+
+  /** 恢复历史版本:旧当前态记 restore 源历史(可回退),快照拷贝为当前态,version+1。 */
+  async restoreGraph(user: AuthUser, id: string, historyId: string, baseVersion: number): Promise<ProjectGraph> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const current = await this.repo.findGraphRow(id);
+    if (!current) throw new NotFoundException("该作品尚未建图");
+    const history = await this.repo.findHistoryRow(id, historyId);
+    if (!history) throw new NotFoundException("历史记录不存在");
+    // 历史行 doc 是 { graph } 包装(见 appendHistory)
+    const graph = Graph.safeParse((history.doc as { graph?: unknown }).graph);
+    if (!graph.success) throw new BadRequestException("历史快照数据不符合 DSL schema,无法恢复");
+    // 恢复语义(ADR-015):恢复 = 旧快照拷贝为新当前态;旧当前态先入历史(restore 源)可回退
+    await this.repo.appendHistory(id, current.doc, { source: "restore", createdBy: user.id });
+    const saved = await this.repo.saveGraph(id, (history.doc as { graph?: unknown }).graph, baseVersion);
+    if (!saved) {
+      throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
+    }
+    return this.getGraph(user, id);
   }
 
   /** 画布布局保存(视图态,自动保存后写赢;不动 version)。尚未建图 → 404。 */

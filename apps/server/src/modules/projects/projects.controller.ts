@@ -17,6 +17,7 @@ import {
   ProjectUpdateSchema,
   ShotCreateSchema,
   ShotUpdateSchema,
+  type GraphHistoryItem,
   type GraphLayout,
   type GraphSaveInput,
   type PaginationQuery,
@@ -30,6 +31,8 @@ import {
   type ShotUpdateInput,
 } from "@actiwave/api";
 import { z } from "zod";
+
+const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { ProjectsService } from "./projects.service";
@@ -94,6 +97,26 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(GraphLayoutSchema)) layout: GraphLayout,
   ): Promise<{ ok: boolean }> {
     return this.projects.saveLayout(user, id, layout);
+  }
+
+  /** 分支图历史版本列表(画布右键「历史版本」) */
+  @Get(":id/graph/history")
+  getHistory(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<{ items: GraphHistoryItem[] }> {
+    return this.projects.getHistory(user, id);
+  }
+
+  /** 恢复历史版本(乐观锁沿用 baseVersion;旧当前态入 restore 源历史) */
+  @Put(":id/graph/history/:historyId/restore")
+  restoreGraph(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("historyId", new ZodValidationPipe(z.uuid())) historyId: string,
+    @Body(new ZodValidationPipe(restoreSchema)) body: { baseVersion: number },
+  ): Promise<ProjectGraph> {
+    return this.projects.restoreGraph(user, id, historyId, body.baseVersion);
   }
 
   /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
