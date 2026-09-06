@@ -27,109 +27,90 @@ const OPS_BY_TYPE: Record<string, Array<{ value: string; text: string }>> = {
   ],
 };
 
-/** 右侧滑入面板(右键菜单点选功能后滑出):kind 决定业务控件 */
-export function SidePanel({
-  kind,
+/** 侧滑面板业务控件 · 添加分镜(已有列表选点 + 快速新建);容器是通用 SideSheet */
+export function ShotControls({
   shots,
   usedShotIds,
   busy,
   onPickShot,
   onCreateShot,
-  onCreateEnding,
-  onClose,
 }: {
-  kind: "shot" | "ending";
   shots: ShotSummary[];
   usedShotIds: Set<string>;
   busy: boolean;
   onPickShot: (s: ShotSummary) => void;
   onCreateShot: (title: string, intent: string) => void;
-  onCreateEnding: (label: string) => void;
-  onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [intent, setIntent] = useState("");
-  const [ending, setEnding] = useState("");
-
+  const available = shots.filter((s) => !usedShotIds.has(s.id));
   return (
-    <div className="graph-sidepanel-body">
-      <div className="graph-sidepanel-head">
-        <h4>{kind === "shot" ? "添加分镜" : "添加结局"}</h4>
-        <button type="button" className="graph-btn ghost" aria-label="关闭面板" onClick={onClose}>
-          ✕
+    <>
+      {available.length === 0 && <p className="graph-panel-hint">所有分镜都已在图中,可在下方新建。</p>}
+      <ul className="graph-panel-list">
+        {available.map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => onPickShot(s)} title={s.intent ?? ""}>
+              {s.title ?? s.id}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="graph-panel-sep" />
+      <input
+        placeholder="新建分镜标题"
+        value={title}
+        maxLength={100}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <input
+        placeholder="导演意图(可选,一句话)"
+        value={intent}
+        maxLength={200}
+        onChange={(e) => setIntent(e.target.value)}
+      />
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={busy || !title.trim()}
+          onClick={() => onCreateShot(title.trim(), intent.trim())}
+        >
+          {busy ? "创建中…" : "创建并添加"}
         </button>
       </div>
+    </>
+  );
+}
 
-      {kind === "shot" ? (
-        <>
-          {shots.filter((s) => !usedShotIds.has(s.id)).length === 0 && (
-            <p className="graph-panel-hint">所有分镜都已在图中,可在下方新建。</p>
-          )}
-          <ul className="graph-panel-list">
-            {shots
-              .filter((s) => !usedShotIds.has(s.id))
-              .map((s) => (
-                <li key={s.id}>
-                  <button type="button" onClick={() => onPickShot(s)} title={s.intent ?? ""}>
-                    {s.title ?? s.id}
-                  </button>
-                </li>
-              ))}
-          </ul>
-          <input
-            placeholder="新建分镜标题"
-            value={title}
-            maxLength={100}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <input
-            placeholder="导演意图(可选,一句话)"
-            value={intent}
-            maxLength={200}
-            onChange={(e) => setIntent(e.target.value)}
-          />
-          <div className="graph-panel-actions">
-            <button
-              type="button"
-              className="graph-btn primary"
-              disabled={busy || !title.trim()}
-              onClick={() => onCreateShot(title.trim(), intent.trim())}
-            >
-              {busy ? "创建中…" : "创建并添加"}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <input
-            autoFocus
-            placeholder="结局称号(如:真相大白)"
-            value={ending}
-            maxLength={30}
-            onChange={(e) => setEnding(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && ending.trim()) {
-                onCreateEnding(ending.trim());
-                setEnding("");
-              }
-            }}
-          />
-          <div className="graph-panel-actions">
-            <button
-              type="button"
-              className="graph-btn primary"
-              disabled={!ending.trim()}
-              onClick={() => {
-                onCreateEnding(ending.trim());
-                setEnding("");
-              }}
-            >
-              添加
-            </button>
-          </div>
-        </>
-      )}
-    </div>
+/** 侧滑面板业务控件 · 添加结局(称号输入) */
+export function EndingControls({
+  onCreateEnding,
+}: {
+  onCreateEnding: (label: string) => void;
+}) {
+  const [ending, setEnding] = useState("");
+  const submit = () => {
+    if (!ending.trim()) return;
+    onCreateEnding(ending.trim());
+    setEnding("");
+  };
+  return (
+    <>
+      <input
+        autoFocus
+        placeholder="结局称号(如:真相大白)"
+        value={ending}
+        maxLength={30}
+        onChange={(e) => setEnding(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && submit()}
+      />
+      <div className="graph-panel-actions">
+        <button type="button" className="graph-btn primary" disabled={!ending.trim()} onClick={submit}>
+          添加
+        </button>
+      </div>
+    </>
   );
 }
 

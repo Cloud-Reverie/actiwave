@@ -1302,55 +1302,66 @@ button.ghost {
   opacity: 0.9;
 }
 
-/* 画布右侧滑入面板(右键空白处打开;常挂容器 + .open 切换,滑入滑出均带动画) */
-.graph-sidepanel {
+/* 通用右侧滑出面板(标题 + ✕ + 业务控件;上下撑满屏幕) */
+.side-sheet {
   position: fixed;
-  top: 56px;
+  top: 0;
   right: 0;
-  bottom: 12px;
+  bottom: 0;
   width: 300px;
-  z-index: 30;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
   background: #fff;
-  border: 1px solid #e5e7eb;
-  border-right: none;
-  border-radius: 12px 0 0 12px;
-  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.08);
-  overflow-y: auto;
-  padding: 14px;
-  transform: translateX(110%);
+  border-left: 1px solid #e5e7eb;
+  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.1);
+  transform: translateX(100%);
   transition: transform 0.22s ease;
   pointer-events: none;
 }
 
-.graph-sidepanel.open {
+.side-sheet.open {
   transform: translateX(0);
   pointer-events: all;
 }
 
-.graph-sidepanel-head {
+.side-sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #f3f4f6;
+  flex-shrink: 0;
 }
 
-.graph-sidepanel-body h5 {
-  margin: 10px 0 6px;
-  font-size: 12px;
+.side-sheet-head h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #111827;
+}
+
+.side-sheet-close {
+  border: none;
+  background: none;
+  font-size: 14px;
   color: #6b7280;
-  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
 }
 
-.graph-sidepanel-body .graph-panel-list {
-  margin-bottom: 8px;
+.side-sheet-close:hover {
+  background: #f3f4f6;
+  color: #111827;
 }
 
-.graph-panel-actions.left {
-  justify-content: flex-start;
-}
-
-.graph-sidepanel-body input {
-  margin-bottom: 6px;
+.side-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* 画布右键上下文菜单(功能入口;点选后右侧滑出对应面板) */

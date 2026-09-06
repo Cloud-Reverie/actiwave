@@ -38,7 +38,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
-import { SidePanel, EdgeEditPanel } from "./edit-panels";
+import { SideSheet } from "@/components/side-sheet";
+import { EdgeEditPanel, EndingControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
@@ -699,20 +700,22 @@ export default function ProjectGraphPage() {
                 </button>
               </div>
             )}
-            <div className={`graph-sidepanel${sidePanel ? " open" : ""}`} aria-hidden={!sidePanel}>
-              {sidePanel && (
-                <SidePanel
-                  kind={sidePanel}
+            <SideSheet
+              open={sidePanel !== null}
+              title={sidePanel === "shot" ? "添加分镜" : "添加结局"}
+              onClose={() => setSidePanel(null)}
+            >
+              {sidePanel === "shot" && (
+                <ShotControls
                   shots={shots}
                   usedShotIds={usedShotIds}
                   busy={creatingShot}
                   onPickShot={pickShot}
                   onCreateShot={createShot}
-                  onCreateEnding={createEnding}
-                  onClose={() => setSidePanel(null)}
                 />
               )}
-            </div>
+              {sidePanel === "ending" && <EndingControls onCreateEnding={createEnding} />}
+            </SideSheet>
             {edgePanel && panelEdge && (
               <div className="graph-panel-wrap">
                 <EdgeEditPanel
