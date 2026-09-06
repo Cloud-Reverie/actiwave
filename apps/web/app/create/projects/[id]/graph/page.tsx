@@ -76,9 +76,11 @@ export default function ProjectGraphPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
-  /** 右侧滑入面板(右键菜单点选功能后滑出;双击分镜卡滑出编辑) */
-  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | "edit-ending" | "history" | null>(null);
+  /** 右侧滑入面板(右键菜单/双击卡片/右键连线打开) */
+  const [sidePanel, setSidePanel] = useState<
+    "shot" | "ending" | "edit-shot" | "edit-ending" | "history" | "edge" | null
+  >(null);
+  const [editEdge, setEditEdge] = useState<string | null>(null); // 编辑中的边 key
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
   const [editingShot, setEditingShot] = useState(false);
   const [editEndingNode, setEditEndingNode] = useState<string | null>(null); // 编辑中的结局节点 id
@@ -220,7 +222,7 @@ export default function ProjectGraphPage() {
     setShots(data.shots);
     setDirty(false);
     setSaveError(null);
-    setEdgePanel(null);
+    setEditEdge(null);
     setSidePanel(null);
   }, [data, id, localLayoutKey, nodeExtras]);
 
@@ -256,7 +258,7 @@ export default function ProjectGraphPage() {
       const sourceHandle = prefsRef.current[edgeKeys[i]!] ?? auto;
       const key = edgeKeys[i]!;
       const dragging = edgeDrag?.edgeId === key;
-      const highlight = dragging || hoveredEdge === key || edgePanel === key;
+      const highlight = dragging || hoveredEdge === key || editEdge === key;
       return {
         id: key,
         type: "guard",
@@ -294,7 +296,7 @@ export default function ProjectGraphPage() {
         },
       };
     });
-  }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, edgePanel, startEdgeDrag]);
+  }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, editEdge, startEdgeDrag]);
 
   // 拖拽中:锚点跟随鼠标在源卡「上-右-下」缘上的投影;松手按所在边提交偏好,纯点击开编辑面板
   useEffect(() => {
@@ -316,7 +318,9 @@ export default function ProjectGraphPage() {
       if (edgeDrag.anchor) {
         setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
       } else {
-        setEdgePanel(edgeDrag.edgeId); // 未移动 = 点击:打开边编辑面板
+        // 未移动 = 点击:右侧滑出「编辑连线」面板
+        setEditEdge(edgeDrag.edgeId);
+        setSidePanel("edge");
       }
       setEdgeDrag(null);
     };
@@ -610,7 +614,7 @@ export default function ProjectGraphPage() {
         lastSavedRef.current = structuredClone(res.graph);
         setShots(res.shots);
         setDirty(false);
-        setEdgePanel(null);
+        setEditEdge(null);
       } catch (err) {
         setSaveError((err as Error).message || "保存失败");
       }
@@ -633,7 +637,7 @@ export default function ProjectGraphPage() {
     setNodes(origin ? toFlowNodes(origin, shotsRef.current, keepPos, nodeExtras(origin)) : []);
     setDirty(false);
     setSaveError(null);
-    setEdgePanel(null);
+    setEditEdge(null);
   }, [nodeExtras]);
 
   // 未保存离开提醒(结构或布局任一未保存)
@@ -669,10 +673,10 @@ export default function ProjectGraphPage() {
 
   // ---------- 边编辑面板数据 ----------
   const panelEdge = useMemo(() => {
-    if (!edgePanel || !graph) return null;
-    const index = graph.edges.findIndex((e, i) => edgeKeys[i] === edgePanel);
+    if (!editEdge || !graph) return null;
+    const index = graph.edges.findIndex((e, i) => edgeKeys[i] === editEdge);
     return index >= 0 ? { edge: graph.edges[index]!, index } : null;
-  }, [edgePanel, graph, edgeKeys]);
+  }, [editEdge, graph, edgeKeys]);
 
   const nodeTitle = useCallback(
     (nid: string): string => {
@@ -719,7 +723,11 @@ export default function ProjectGraphPage() {
               onConnect={onConnect}
               onPaneContextMenu={openPaneMenu}
               onNodeContextMenu={(e) => e.preventDefault()}
-              onEdgeContextMenu={(e) => e.preventDefault()}
+              onEdgeContextMenu={(event, edge) => {
+                event.preventDefault();
+                setEditEdge(edge ? edge.id : null);
+                setSidePanel("edge");
+              }}
               onNodesDelete={onNodesDelete}
               onEdgesDelete={onEdgesDelete}
               nodesConnectable
@@ -807,17 +815,7 @@ export default function ProjectGraphPage() {
             )}
             <SideSheet
               open={sidePanel !== null}
-              title={
-                sidePanel === "shot"
-                  ? "添加分镜"
-                  : sidePanel === "edit-shot"
-                    ? "编辑分镜"
-                    : sidePanel === "edit-ending"
-                      ? "编辑结局"
-                      : sidePanel === "history"
-                        ? "历史版本"
-                        : "添加结局"
-              }
+              title={sidePanel === "edge" ? "编辑连线" : sidePanel === "history" ? "历史版本" : sidePanel === "edit-shot" ? "编辑分镜" : sidePanel === "edit-ending" ? "编辑结局" : sidePanel === "shot" ? "添加分镜" : "添加结局"}
               onClose={() => setSidePanel(null)}
             >
               {sidePanel === "shot" && (
@@ -832,6 +830,22 @@ export default function ProjectGraphPage() {
               {sidePanel === "ending" && <EndingControls onSubmit={createEnding} />}
               {sidePanel === "history" && (
                 <HistoryControls loading={historyLoading} items={history ?? []} onRestore={restoreHistory} />
+              )}
+              {sidePanel === "edge" && panelEdge && (
+                <EdgeEditPanel
+                  fromTitle={nodeTitle(panelEdge.edge.from)}
+                  toTitle={nodeTitle(panelEdge.edge.to)}
+                  label={panelEdge.edge.label ?? ""}
+                  guard={panelEdge.edge.guard}
+                  variables={variables}
+                  onPatch={(patch) => patchEdge(editEdge!, patch)}
+                  onDelete={() => {
+                    deleteEdgeKeys(new Set([editEdge!]));
+                    setSidePanel(null);
+                    setEditEdge(null);
+                  }}
+                  onClose={() => setSidePanel(null)}
+                />
               )}
               {sidePanel === "edit-ending" &&
                 editEndingNode &&
@@ -859,23 +873,109 @@ export default function ProjectGraphPage() {
                   ) : null;
                 })()}
             </SideSheet>
-            {edgePanel && panelEdge && (
-              <div className="graph-panel-wrap">
+            {ctxMenu && (
+              <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setSidePanel("shot");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加分镜
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setSidePanel("ending");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加结局
+                </button>
+                <button
+                  type="button"
+                  disabled={!dirty}
+                  onClick={() => {
+                    discard();
+                    setCtxMenu(null);
+                  }}
+                >
+                  ↩ 放弃未保存的编辑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    void openHistory();
+                  }}
+                >
+                  🕘 历史版本
+                </button>
+              </div>
+            )}
+            <SideSheet
+              open={sidePanel !== null}
+              title={sidePanel === "edge" ? "编辑连线" : sidePanel === "history" ? "历史版本" : sidePanel === "edit-shot" ? "编辑分镜" : sidePanel === "edit-ending" ? "编辑结局" : sidePanel === "shot" ? "添加分镜" : "添加结局"}
+              onClose={() => setSidePanel(null)}
+            >
+              {sidePanel === "shot" && (
+                <ShotControls
+                  shots={shots}
+                  usedShotIds={usedShotIds}
+                  busy={creatingShot}
+                  onPickShot={pickShot}
+                  onCreateShot={createShot}
+                />
+              )}
+              {sidePanel === "ending" && <EndingControls onSubmit={createEnding} />}
+              {sidePanel === "history" && (
+                <HistoryControls loading={historyLoading} items={history ?? []} onRestore={restoreHistory} />
+              )}
+              {sidePanel === "edge" && panelEdge && (
                 <EdgeEditPanel
                   fromTitle={nodeTitle(panelEdge.edge.from)}
                   toTitle={nodeTitle(panelEdge.edge.to)}
                   label={panelEdge.edge.label ?? ""}
                   guard={panelEdge.edge.guard}
                   variables={variables}
-                  onPatch={(patch) => patchEdge(edgePanel, patch)}
+                  onPatch={(patch) => patchEdge(editEdge!, patch)}
                   onDelete={() => {
-                    deleteEdgeKeys(new Set([edgePanel]));
-                    setEdgePanel(null);
+                    deleteEdgeKeys(new Set([editEdge!]));
+                    setSidePanel(null);
+                    setEditEdge(null);
                   }}
-                  onClose={() => setEdgePanel(null)}
+                  onClose={() => setSidePanel(null)}
                 />
-              </div>
-            )}
+              )}
+              {sidePanel === "edit-ending" &&
+                editEndingNode &&
+                (() => {
+                  const node = graph?.nodes.find((n) => n.id === editEndingNode);
+                  const label = node?.kind === "ending" ? node.label : "";
+                  return (
+                    <EndingControls
+                      nodeId={editEndingNode}
+                      initialLabel={label}
+                      onSubmit={(next) => {
+                        renameEnding(editEndingNode, next);
+                        setSidePanel(null);
+                        setEditEndingNode(null);
+                      }}
+                    />
+                  );
+                })()}
+              {sidePanel === "edit-shot" &&
+                editShot &&
+                (() => {
+                  const shot = shots.find((x) => x.id === editShot);
+                  return shot ? (
+                    <EditShotControls shot={shot} busy={editingShot} onSave={saveShotEdit} />
+                  ) : null;
+                })()}
+            </SideSheet>
             {saveError && (
               <div className="graph-error" role="alert">
                 {saveError}
