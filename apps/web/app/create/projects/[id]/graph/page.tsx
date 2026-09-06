@@ -413,10 +413,12 @@ export default function ProjectGraphPage() {
     [],
   );
 
-  /** 新节点落点:视口中心对齐层格,纵向随机错开防叠卡 */
-  const dropPos = useCallback(() => {
-    const c = viewportCenter();
-    return { x: Math.round(c.x / LAYER_GAP) * LAYER_GAP, y: c.y + (Math.random() * 120 - 60) };
+  /** 新节点落点:右键菜单打开位置优先,兜底视口中心(对齐层格,纵向错开防叠卡) */
+  const dropAtRef = useRef<{ x: number; y: number } | null>(null);
+  const takeDropPos = useCallback(() => {
+    const at = dropAtRef.current ?? viewportCenter();
+    dropAtRef.current = null;
+    return { x: Math.round(at.x / LAYER_GAP) * LAYER_GAP, y: at.y + (Math.random() * 120 - 60) };
   }, []);
 
   const addToGraph = useCallback(
@@ -440,10 +442,10 @@ export default function ProjectGraphPage() {
 
   const pickShot = useCallback(
     (s: ShotSummary) => {
-      addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, dropPos());
+      addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
       setAddPanel(null);
     },
-    [addToGraph, dropPos],
+    [addToGraph, takeDropPos],
   );
 
   const createShot = useCallback(
@@ -453,7 +455,7 @@ export default function ProjectGraphPage() {
         const s = await api.creatorCreateShot(id, { title, intent: intent || undefined });
         shotsRef.current = [...shotsRef.current, s]; // 同步镜像:addToGraph 立即可读
         setShots(shotsRef.current);
-        addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, dropPos());
+        addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
         setAddPanel(null);
       } catch (err) {
         setSaveError(`分镜创建失败:${(err as Error).message}`);
@@ -461,15 +463,15 @@ export default function ProjectGraphPage() {
         setCreatingShot(false);
       }
     },
-    [id, addToGraph, dropPos],
+    [id, addToGraph, takeDropPos],
   );
 
   const createEnding = useCallback(
     (label: string) => {
-      addToGraph({ id: genId("n"), kind: "ending", label }, dropPos());
+      addToGraph({ id: genId("n"), kind: "ending", label }, takeDropPos());
       setAddPanel(null);
     },
-    [addToGraph, dropPos],
+    [addToGraph, takeDropPos],
   );
 
   /** 空态起步:从唯一 start 节点开始搭建 */
@@ -541,6 +543,29 @@ export default function ProjectGraphPage() {
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty, layoutDirty]);
 
+  // ---------- 画布右键菜单(增删入口收敛于此;顶栏只留保存) ----------
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; pos: { x: number; y: number } } | null>(null);
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".graph-contextmenu")) setCtxMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [ctxMenu]);
+
+  const openPaneMenu = useCallback(
+    (event: React.MouseEvent | MouseEvent, position?: { x: number; y: number }) => {
+      event.preventDefault();
+      setCtxMenu({
+        x: Math.min(event.clientX, window.innerWidth - 190),
+        y: Math.min(event.clientY, window.innerHeight - 170),
+        pos: position ?? viewportCenter(),
+      });
+    },
+    [],
+  );
+
   // ---------- 边编辑面板数据 ----------
   const panelEdge = useMemo(() => {
     if (!edgePanel || !graph) return null;
@@ -590,6 +615,9 @@ export default function ProjectGraphPage() {
               onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
+              onPaneContextMenu={openPaneMenu}
+              onNodeContextMenu={(e) => e.preventDefault()}
+              onEdgeContextMenu={(e) => e.preventDefault()}
               onNodesDelete={onNodesDelete}
               onEdgesDelete={onEdgesDelete}
               nodesConnectable
@@ -608,18 +636,6 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
-                  <button type="button" className="graph-btn" onClick={() => setAddPanel(addPanel === "shot" ? null : "shot")}>
-                    + 分镜
-                  </button>
-                  <button type="button" className="graph-btn" onClick={() => setAddPanel(addPanel === "ending" ? null : "ending")}>
-                    + 结局
-                  </button>
-                  <button type="button" className="graph-btn" onClick={autoLayout}>
-                    自动布局
-                  </button>
-                  <button type="button" className="graph-btn" disabled={!dirty || saving} onClick={discard}>
-                    放弃
-                  </button>
                   <button
                     type="button"
                     className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
@@ -634,13 +650,56 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="bottom-center">
                 <span className="graph-hint">
-                  点选连线编辑文案/守卫;按住拖动换出发点;从卡片圆点拖出新连线;Delete 删除选中;双击结局卡改名。
+                  右键画布:添加分镜/结局、自动布局、放弃未保存;点选连线编辑守卫;按住连线拖动换出发点;从卡片圆点拉出新连线;Delete 删除选中;双击结局卡改名。
                 </span>
               </Panel>
               <Background gap={24} />
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>
+            {ctxMenu && (
+              <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setAddPanel("shot");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加分镜
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setAddPanel("ending");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加结局
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    autoLayout();
+                    setCtxMenu(null);
+                  }}
+                >
+                  ⤢ 自动布局
+                </button>
+                <button
+                  type="button"
+                  disabled={!dirty}
+                  onClick={() => {
+                    discard();
+                    setCtxMenu(null);
+                  }}
+                >
+                  ↩ 放弃未保存的编辑
+                </button>
+              </div>
+            )}
             {addPanel && (
               <div className="graph-panel-wrap">
                 <AddNodePanel
