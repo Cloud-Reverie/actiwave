@@ -46,6 +46,8 @@ export class MiniMaxProvider implements LLMProvider {
       max_tokens: req.maxTokens,
       temperature: req.temperature,
       stream,
+      // 流式默认不回 usage;OpenAI 兼容的显式开关(spike:不开则末尾 usage=null,计量拿不到)
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
     };
   }
 

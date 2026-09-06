@@ -1,0 +1,217 @@
+/**
+ * LLM 模块(ADR-019):渠道/模型/路由的 admin CRUD + 创作端 skill 执行。
+ * 密钥 AES-256-GCM 加密落库(APP_SECRET),只写不读(接口永不回传明文)。
+ * skill registry(prompt 模板)在 ./skills.ts——核心资产进 git,admin 只配路由。
+ */
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { BadRequestException, Injectable, Module, NotFoundException } from "@nestjs/common";
+import { MockProvider, MiniMaxProvider, type LLMProvider } from "@actiwave/llm";
+import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { db } from "../../infra/db/client";
+import { and, eq } from "drizzle-orm";
+import { AuthUser } from "../../common/decorators/current-user.decorator";
+
+// ---------- 密钥加密(只写不读:解密仅在 server 内调 provider 时发生) ----------
+
+function secretKey(): Buffer {
+  const secret = process.env.APP_SECRET ?? "";
+  if (!secret) throw new Error("APP_SECRET 未配置,无法加解密 LLM 渠道密钥");
+  return createHash("sha256").update(secret).digest();
+}
+
+export function encryptApiKey(plain: string): string {
+  const iv = randomBytes(12);
+  const enc = createCipheriv("aes-256-gcm", secretKey(), iv);
+  const body = Buffer.concat([enc.update(plain, "utf8"), enc.final()]);
+  return `${iv.toString("base64")}.${enc.getAuthTag().toString("base64")}.${body.toString("base64")}`;
+}
+
+export function decryptApiKey(enc: string): string {
+  const [iv, tag, body] = enc.split(".");
+  if (!iv || !tag || !body) throw new Error("LLM 渠道密钥数据损坏");
+  const dec = createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(iv, "base64"));
+  dec.setAuthTag(Buffer.from(tag, "base64"));
+  return Buffer.concat([dec.update(Buffer.from(body, "base64")), dec.final()]).toString("utf8");
+}
+
+export function maskApiKey(_enc: string): string {
+  return "sk-****(已加密保存)";
+}
+
+// ---------- Service ----------
+
+export interface LlmModelRow {
+  id: string;
+  providerId: string;
+  model: string;
+  modality: "chat" | "image" | "audio" | "video" | "embedding";
+  enabled: boolean;
+  providerName: string;
+  providerType: string;
+  baseUrl: string;
+  apiKeyEnc: string;
+  pricePromptMilli: number | null;
+  priceCompletionMilli: number | null;
+  pricePerImageMilli: number | null;
+}
+
+@Injectable()
+export class LlmService {
+  /** 解析某 skill 的路由 → 实例化 provider(进程内缓存 provider 实例,配置改动即失效重建) */
+  async resolve(skill: string): Promise<{ provider: LLMProvider; model: string; maxTokens?: number; temperature?: number }> {
+    const rows = await db
+      .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmRoutes)
+      .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmProviders.enabled, true), eq(cLlmModels.enabled, true)))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
+    }
+    return {
+      provider: this.instantiate(row.provider.type, row.provider.baseUrl, row.provider.apiKeyEnc),
+      model: row.model.model,
+      maxTokens: row.route.maxTokens ?? undefined,
+      temperature: row.route.temperature !== null ? row.route.temperature / 100 : undefined,
+    };
+  }
+
+  private instantiate(type: string, baseUrl: string, apiKeyEnc: string): LLMProvider {
+    const apiKey = decryptApiKey(apiKeyEnc);
+    switch (type) {
+      case "minimax":
+        return new MiniMaxProvider({ apiKey, baseUrl });
+      case "mock":
+        return new MockProvider();
+      default:
+        throw new BadRequestException(`未知的 LLM 渠道类型 "${type}"`);
+    }
+  }
+
+  /** 用量落库(失败不阻塞主流程;成本=token×单价,毫元) */
+  async recordUsage(input: {
+    userId?: string;
+    projectId?: string;
+    skill: string;
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+  }): Promise<void> {
+    try {
+      // 单价按模型名快照查(模型可能已删,查不到就记 0 成本,token 仍留痕)
+      const m = (
+        await db
+          .select({ model: cLlmModels, provider: cLlmProviders })
+          .from(cLlmModels)
+          .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+          .where(eq(cLlmModels.model, input.model))
+          .limit(1)
+      )[0];
+      const costMilli = m
+        ? Math.ceil(
+            ((input.promptTokens * (m.model.pricePromptMilli ?? 0) +
+              input.completionTokens * (m.model.priceCompletionMilli ?? 0)) /
+              1000),
+          )
+        : 0;
+      await db.insert(cLlmUsage).values({
+        userId: input.userId,
+        projectId: input.projectId,
+        skill: input.skill,
+        model: input.model,
+        promptTokens: input.promptTokens,
+        completionTokens: input.completionTokens,
+        costMilli,
+      });
+    } catch {
+      // 用量记录是旁路,失败不影响主流程
+    }
+  }
+
+  /** admin:渠道列表(key 掩码)/ 新建 / 删除 */
+  async listProviders() {
+    const rows = await db.select().from(cLlmProviders).orderBy(cLlmProviders.createdAt);
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        type: r.type,
+        baseUrl: r.baseUrl,
+        enabled: r.enabled,
+        apiKeyMasked: maskApiKey(r.apiKeyEnc),
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async createProvider(input: { name: string; type: string; baseUrl: string; apiKey: string }) {
+    const apiKeyEnc = encryptApiKey(input.apiKey);
+    const [row] = await db
+      .insert(cLlmProviders)
+      .values({ name: input.name, type: input.type, baseUrl: input.baseUrl, apiKeyEnc })
+      .returning();
+    return { id: row!.id };
+  }
+
+  async deleteProvider(id: string) {
+    const ok = (await db.delete(cLlmProviders).where(eq(cLlmProviders.id, id)).returning()).length > 0;
+    if (!ok) throw new NotFoundException("渠道不存在");
+    return { ok: true };
+  }
+
+  async toggleProvider(id: string, enabled: boolean) {
+    const [row] = await db.update(cLlmProviders).set({ enabled, updatedAt: new Date() }).where(eq(cLlmProviders.id, id)).returning();
+    if (!row) throw new NotFoundException("渠道不存在");
+    return { ok: true };
+  }
+
+  /** admin:模型注册 / 路由配置 */
+  async registerModel(input: { providerId: string; model: string; modality: LlmModelRow["modality"] }) {
+    const [row] = await db.insert(cLlmModels).values(input).returning();
+    return { id: row!.id };
+  }
+
+  async listModels() {
+    const rows = await db
+      .select({ model: cLlmModels, providerName: cLlmProviders.name })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .orderBy(cLlmModels.createdAt);
+    return { items: rows.map((r) => ({ ...r.model, providerName: r.providerName })) };
+  }
+
+  async setRoute(input: { skill: string; modelId: string; maxTokens?: number; temperature?: number }) {
+    await db
+      .insert(cLlmRoutes)
+      .values({
+        skill: input.skill,
+        modelId: input.modelId,
+        maxTokens: input.maxTokens,
+        temperature: input.temperature !== undefined ? Math.round(input.temperature * 100) : undefined,
+      })
+      .onConflictDoUpdate({
+        target: cLlmRoutes.skill,
+        set: { modelId: input.modelId, maxTokens: input.maxTokens, updatedAt: new Date() },
+      });
+    return { ok: true };
+  }
+
+  async listRoutes() {
+    return {
+      items: await db
+        .select({ skill: cLlmRoutes.skill, modelId: cLlmRoutes.modelId, model: cLlmModels.model })
+        .from(cLlmRoutes)
+        .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id)),
+    };
+  }
+
+  /** admin:用量流水(新→旧,截断 100) */
+  async listUsage() {
+    const rows = await db.select().from(cLlmUsage).orderBy(cLlmUsage.createdAt).limit(100);
+    return {
+      items: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })).reverse(),
+    };
+  }
+}

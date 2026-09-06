@@ -57,6 +57,13 @@
       "when": 1788697319514,
       "tag": "0007_shiny_proudstar",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1788732489919,
+      "tag": "0008_normal_screwball",
+      "breakpoints": true
     }
   ]
 }

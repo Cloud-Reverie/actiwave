@@ -26,6 +26,9 @@ importers:
       '@actiwave/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@actiwave/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -69,6 +72,9 @@ importers:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1
+      fastify:
+        specifier: ^5
+        version: 5.11.3
       tsx:
         specifier: ^4.19.2
         version: 4.23.13

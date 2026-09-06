@@ -23,5 +23,7 @@ export const CODEX_ENTITY_TYPE_VALUES = ["character", "scene", "item", "custom"]
 /** 资产类型与生成状态(平台侧,不进 DSL) */
 export const ASSET_KIND_VALUES = ["image", "video", "audio", "other"] as const;
 export const ASSET_STATUS_VALUES = ["pending", "generating", "ready", "failed"] as const;
+/** LLM 模型模态(模型注册;chat=对话/文本,image=图片生成) */
+export const LLM_MODALITY_VALUES = ["chat", "image", "audio", "video", "embedding"] as const;
 /** 编辑历史来源 */
 export const REVISION_SOURCE_VALUES = ["autosave", "manual", "restore"] as const;

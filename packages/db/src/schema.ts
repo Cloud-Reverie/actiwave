@@ -16,6 +16,7 @@ import {
   ASSET_STATUS_VALUES,
   CODEX_ENTITY_TYPE_VALUES,
   GENDER_VALUES,
+  LLM_MODALITY_VALUES,
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
   REVISION_SOURCE_VALUES,
@@ -109,6 +110,7 @@ export const codexEntityTypeEnum = pgEnum("codex_entity_type", [...CODEX_ENTITY_
 export const assetKindEnum = pgEnum("asset_kind", [...ASSET_KIND_VALUES]);
 export const assetStatusEnum = pgEnum("asset_status", [...ASSET_STATUS_VALUES]);
 export const revisionSourceEnum = pgEnum("revision_source", [...REVISION_SOURCE_VALUES]);
+export const llmModalityEnum = pgEnum("llm_modality", [...LLM_MODALITY_VALUES]);
 
 /** 项目实体行。premise=叙事根;style_*=视觉锚点;gen_*=生成参数;variables=玩法变量声明集 */
 export const cProjects = pgTable("c_projects", {
@@ -232,6 +234,77 @@ export const cProjectVersions = pgTable(
   },
   (t) => [uniqueIndex("c_versions_project_version").on(t.projectId, t.version)],
 );
+
+// ---------- LLM 管理面(ADR-019;admin /admin/llm 管"资源与路由",prompt/skill 在代码 registry) ----------
+
+/** LLM 渠道:密钥只写不读(应用层 AES-256-GCM 加密落库,页面永远显示掩码) */
+export const cLlmProviders = pgTable(
+  "c_llm_providers",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    type: text("type").notNull(), // minimax / openai / glm / deepseek…(open set:新厂商零迁移)
+    baseUrl: text("base_url").notNull(),
+    apiKeyEnc: text("api_key_enc").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_llm_providers_name").on(t.name)],
+);
+
+/** LLM 模型注册:挂渠道下,标注模态与单价(计量计费的基础数据;价格单位=毫元/1k tokens 或 毫元/张) */
+export const cLlmModels = pgTable(
+  "c_llm_models",
+  {
+    id: id(),
+    providerId: uuid("provider_id")
+      .notNull()
+      .references(() => cLlmProviders.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    modality: llmModalityEnum("modality").notNull().default("chat"),
+    pricePromptMilli: integer("price_prompt_milli"),
+    priceCompletionMilli: integer("price_completion_milli"),
+    pricePerImageMilli: integer("price_per_image_milli"),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_llm_models_unique").on(t.providerId, t.model)],
+);
+
+/** Skill 路由:skill 清单是代码常量(admin 不改 prompt);这里只配"用哪个模型 + 参数 + 降级" */
+export const cLlmRoutes = pgTable("c_llm_routes", {
+  skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
+  modelId: uuid("model_id")
+    .notNull()
+    .references(() => cLlmModels.id, { onDelete: "cascade" }),
+  fallbackModelId: uuid("fallback_model_id").references(() => cLlmModels.id, { onDelete: "set null" }),
+  temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
+  maxTokens: integer("max_tokens"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** LLM 用量流水:谁/哪个作品/哪个 skill/多少 token/估算成本(毫元);admin 列表 + 预算熔断的数据源 */
+export const cLlmUsage = pgTable(
+  "c_llm_usage",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "set null" }),
+    skill: text("skill").notNull(),
+    model: text("model").notNull(), // 模型名快照(模型记录可能后被删)
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    costMilli: integer("cost_milli").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_llm_usage_user_time").on(t.userId, t.createdAt), index("c_llm_usage_project_time").on(t.projectId, t.createdAt)],
+);
+
+export type CLlmProviderRow = typeof cLlmProviders.$inferSelect;
+export type CLlmModelRow = typeof cLlmModels.$inferSelect;
+export type CLlmRouteRow = typeof cLlmRoutes.$inferSelect;
+export type CLlmUsageRow = typeof cLlmUsage.$inferSelect;
 
 export type CProjectRow = typeof cProjects.$inferSelect;
 export type CCodexEntityRow = typeof cCodexEntities.$inferSelect;

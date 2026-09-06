@@ -1,0 +1,153 @@
+/**
+ * LLM 控制器:admin 管理面(/api/admin/llm/*)+ 创作端 skill 执行(/api/creator/projects/:id/ai/:skill)。
+ * 授权:全局 CasbinGuard(admin 有 `*` 通配;creator 域规则迁移已覆盖 /api/creator/projects/*)。
+ * skill 执行用 SSE 流式(Fastify 原生 reply),文本增量已滤推理段;结束写 usage 流水。
+ */
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Res } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
+import { z } from "zod";
+import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { LlmService } from "./llm.service";
+import { SKILLS } from "./skills";
+
+const ProviderCreateSchema = z.object({
+  name: z.string().min(1).max(50),
+  type: z.enum(["minimax", "mock"]),
+  baseUrl: z.string().min(1),
+  apiKey: z.string().min(1).max(200),
+});
+
+const ModelCreateSchema = z.object({
+  providerId: z.string().uuid(),
+  model: z.string().min(1).max(100),
+  modality: z.enum(["chat", "image", "audio", "video", "embedding"]).default("chat"),
+});
+
+const RouteSetSchema = z.object({
+  skill: z.string().min(1).max(100),
+  modelId: z.string().uuid(),
+  maxTokens: z.number().int().min(16).max(32000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+});
+
+const SkillRunSchema = z.object({
+  input: z.record(z.string(), z.unknown()).default({}),
+});
+
+@Controller("admin/llm")
+export class LlmAdminController {
+  constructor(private readonly llm: LlmService) {}
+
+  @Get("providers")
+  listProviders() {
+    return this.llm.listProviders();
+  }
+
+  @Post("providers")
+  createProvider(@Body(new ZodValidationPipe(ProviderCreateSchema)) input: { name: string; type: string; baseUrl: string; apiKey: string }) {
+    return this.llm.createProvider(input);
+  }
+
+  @Patch("providers/:id")
+  toggleProvider(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(z.object({ enabled: z.boolean() }))) body: { enabled: boolean }) {
+    return this.llm.toggleProvider(id, body.enabled);
+  }
+
+  @Delete("providers/:id")
+  deleteProvider(@Param("id", new ZodValidationPipe(z.uuid())) id: string) {
+    return this.llm.deleteProvider(id);
+  }
+
+  @Get("models")
+  listModels() {
+    return this.llm.listModels();
+  }
+
+  @Post("models")
+  registerModel(@Body(new ZodValidationPipe(ModelCreateSchema)) input: { providerId: string; model: string; modality: "chat" | "image" | "audio" | "video" | "embedding" }) {
+    return this.llm.registerModel(input);
+  }
+
+  @Get("routes")
+  listRoutes() {
+    return this.llm.listRoutes();
+  }
+
+  @Put("routes")
+  setRoute(@Body(new ZodValidationPipe(RouteSetSchema)) input: { skill: string; modelId: string; maxTokens?: number; temperature?: number }) {
+    return this.llm.setRoute(input);
+  }
+
+  @Get("usage")
+  listUsage() {
+    return this.llm.listUsage();
+  }
+
+  @Get("skills")
+  listSkills() {
+    return {
+      items: Object.values(SKILLS).map((s) => ({ key: s.key, summary: s.summary, maxTokens: s.maxTokens, temperature: s.temperature })),
+    };
+  }
+}
+
+@Controller("creator/projects")
+export class LlmSkillController {
+  constructor(private readonly llm: LlmService) {}
+
+  /** skill 列表(创作端展示"AI 助手能做什么") */
+  @Get(":id/ai")
+  listSkills() {
+    return { items: Object.values(SKILLS).map((s) => ({ key: s.key, summary: s.summary })) };
+  }
+
+  /** 执行 skill:SSE 流式返回(滤推理段后的正文增量),结束落 usage 流水 */
+  @Post(":id/ai/:skill")
+  async run(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) projectId: string,
+    @Param("skill") skill: string,
+    @Body(new ZodValidationPipe(SkillRunSchema)) body: { input: Record<string, unknown> },
+    @Res() res: FastifyReply,
+  ) {
+    const def = SKILLS[skill];
+    if (!def) {
+      res.code(404).send({ message: `未知 skill "${skill}"` });
+      return;
+    }
+    const resolved = await this.llm.resolve(skill);
+    const messages = def.build({ ...body.input, projectId });
+    res.raw.setHeader("content-type", "text/event-stream");
+    res.raw.setHeader("cache-control", "no-cache");
+    res.raw.setHeader("connection", "keep-alive");
+    res.raw.flushHeaders?.();
+    try {
+      for await (const ev of resolved.provider.stream({
+        model: resolved.model,
+        messages,
+        maxTokens: resolved.maxTokens ?? def.maxTokens,
+        temperature: resolved.temperature ?? def.temperature,
+      })) {
+        if (ev.type === "delta") {
+          res.raw.write(`data: ${JSON.stringify({ type: "delta", text: ev.text })}\n\n`);
+        } else {
+          res.raw.write(`data: ${JSON.stringify({ type: "done", usage: ev.usage })}\n\n`);
+          if (ev.usage) {
+            void this.llm.recordUsage({
+              userId: user.id,
+              projectId,
+              skill,
+              model: resolved.model,
+              promptTokens: ev.usage.promptTokens,
+              completionTokens: ev.usage.completionTokens,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      res.raw.write(`data: ${JSON.stringify({ type: "error", message: err instanceof Error ? err.message : "生成失败" })}\n\n`);
+    }
+    res.raw.end();
+  }
+}
