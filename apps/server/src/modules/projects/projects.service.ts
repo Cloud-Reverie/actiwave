@@ -13,6 +13,7 @@ import type {
   ProjectSummary,
   ProjectUpdateInput,
   ShotCreateInput,
+  ShotUpdateInput,
   ShotSummary,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
@@ -88,6 +89,29 @@ export class ProjectsService {
       throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
     }
     return this.getGraph(user, id);
+  }
+
+  /** 编辑分镜(标题/导演意图;intent 改 doc 事实源,title 同步冗余列) */
+  async updateShot(
+    user: AuthUser,
+    id: string,
+    shotId: string,
+    input: ShotUpdateInput,
+  ): Promise<ShotSummary> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findShotDoc(id, shotId);
+    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
+    const shot = Shot.parse(existing);
+    if (input.title !== undefined) shot.title = input.title;
+    if (input.intent !== undefined) shot.intent = input.intent;
+    const ok = await this.repo.updateShot(id, shotId, {
+      title: shot.title ?? null,
+      intent: shot.intent,
+      doc: shot,
+    });
+    if (!ok) throw new NotFoundException("分镜不存在(或不属于你)");
+    return { id: shotId, title: shot.title ?? null, intent: shot.intent };
   }
 
   /** 画布布局保存(视图态,自动保存后写赢;不动 version)。尚未建图 → 404。 */

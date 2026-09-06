@@ -16,6 +16,7 @@ import {
   ProjectCreateSchema,
   ProjectUpdateSchema,
   ShotCreateSchema,
+  ShotUpdateSchema,
   type GraphLayout,
   type GraphSaveInput,
   type PaginationQuery,
@@ -26,6 +27,7 @@ import {
   type ProjectUpdateInput,
   type ShotCreateInput,
   type ShotSummary,
+  type ShotUpdateInput,
 } from "@actiwave/api";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -92,6 +94,17 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(GraphLayoutSchema)) layout: GraphLayout,
   ): Promise<{ ok: boolean }> {
     return this.projects.saveLayout(user, id, layout);
+  }
+
+  /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
+  @Patch(":id/shots/:shotId")
+  updateShot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("shotId") shotId: string,
+    @Body(new ZodValidationPipe(ShotUpdateSchema)) input: ShotUpdateInput,
+  ): Promise<ShotSummary> {
+    return this.projects.updateShot(user, id, shotId, input);
   }
 
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */

@@ -83,6 +83,48 @@ export function ShotControls({
   );
 }
 
+/** 侧滑面板业务控件 · 编辑分镜(双击分镜卡打开;标题/导演意图) */
+export function EditShotControls({
+  shot,
+  busy,
+  onSave,
+}: {
+  shot: ShotSummary;
+  busy: boolean;
+  onSave: (title: string, intent: string) => void;
+}) {
+  const [title, setTitle] = useState(shot.title ?? "");
+  const [intent, setIntent] = useState(shot.intent ?? "");
+  return (
+    <>
+      <input
+        autoFocus
+        placeholder="分镜标题"
+        value={title}
+        maxLength={100}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <input
+        placeholder="导演意图(一句话)"
+        value={intent}
+        maxLength={200}
+        onChange={(e) => setIntent(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && title.trim() && onSave(title.trim(), intent.trim())}
+      />
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={busy || !title.trim()}
+          onClick={() => onSave(title.trim(), intent.trim())}
+        >
+          {busy ? "保存中…" : "保存"}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** 侧滑面板业务控件 · 添加结局(称号输入) */
 export function EndingControls({
   onCreateEnding,

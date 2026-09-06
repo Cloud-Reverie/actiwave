@@ -239,7 +239,7 @@ export function nodeData(
 ): Record<string, unknown> {
   if (n.kind === "shot") {
     const s = shots.get(n.shot);
-    return { title: s?.title ?? n.shot, intent: s?.intent ?? null, missing: !s, ...extra };
+    return { title: s?.title ?? n.shot, intent: s?.intent ?? null, missing: !s, shotId: n.shot, ...extra };
   }
   if (n.kind === "ending") return { label: n.label, ...extra };
   return { ...extra };

@@ -39,7 +39,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
-import { EdgeEditPanel, EndingControls, ShotControls } from "./edit-panels";
+import { EditShotControls, EdgeEditPanel, EndingControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
@@ -77,8 +77,10 @@ export default function ProjectGraphPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
-  /** 右侧滑入面板(右键菜单点选功能后滑出) */
-  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | null>(null);
+  /** 右侧滑入面板(右键菜单点选功能后滑出;双击分镜卡滑出编辑) */
+  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | null>(null);
+  const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
+  const [editingShot, setEditingShot] = useState(false);
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
@@ -144,15 +146,22 @@ export default function ProjectGraphPage() {
     setDirty(true);
   }, []);
 
-  const endingExtras = useCallback(
+  const openEditShot = useCallback((shotId: string) => {
+    setEditShot(shotId);
+    setSidePanel("edit-shot");
+  }, []);
+
+  /** 节点交互回调注入:ending 双击改名 inline;shot 双击滑出编辑面板 */
+  const nodeExtras = useCallback(
     (g: Graph): Record<string, Record<string, unknown>> => {
       const map: Record<string, Record<string, unknown>> = {};
       for (const n of g.nodes) {
         if (n.kind === "ending") map[n.id] = { onLabelChange: (label: string) => renameEnding(n.id, label) };
+        if (n.kind === "shot") map[n.id] = { onEdit: () => openEditShot(n.shot) };
       }
       return map;
     },
-    [renameEnding],
+    [renameEnding, openEditShot],
   );
 
   // ---------- 初始加载:graph 副本 + 布局合成(服务端 > localStorage 迁移 > 拓扑计算) ----------
@@ -182,7 +191,7 @@ export default function ProjectGraphPage() {
       );
       setBasePos(pos);
       setGraph(structuredClone(data.graph));
-      setNodes(toFlowNodes(data.graph, data.shots, pos, endingExtras(data.graph)));
+      setNodes(toFlowNodes(data.graph, data.shots, pos, nodeExtras(data.graph)));
       // 服务端无布局而本地缓存有 → 静默迁移上传(一次性,不置 layoutDirty)
       if (
         (!serverNodes || Object.keys(serverNodes).length === 0) &&
@@ -203,7 +212,7 @@ export default function ProjectGraphPage() {
     setSaveError(null);
     setEdgePanel(null);
     setSidePanel(null);
-  }, [data, id, localLayoutKey, endingExtras]);
+  }, [data, id, localLayoutKey, nodeExtras]);
 
   // ---------- 边出发点拖拽(按住连线抓左端;纯点击 → 打开边编辑面板) ----------
   const [edgeDrag, setEdgeDrag] = useState<{
@@ -440,12 +449,20 @@ export default function ProjectGraphPage() {
           type: node.kind,
           position: pos,
           deletable: node.kind !== "start",
-          data: nodeData(node, intentOf, node.kind === "ending" ? { onLabelChange: (label: string) => renameEnding(node.id, label) } : {}),
+          data: nodeData(
+            node,
+            intentOf,
+            node.kind === "ending"
+              ? { onLabelChange: (label: string) => renameEnding(node.id, label) }
+              : node.kind === "shot"
+                ? { onEdit: () => openEditShot(node.shot) }
+                : {},
+          ),
         },
       ]);
       setDirty(true);
     },
-    [renameEnding],
+    [renameEnding, openEditShot],
   );
 
   const pickShot = useCallback(
@@ -487,6 +504,33 @@ export default function ProjectGraphPage() {
     setBasePos({ [startNode.id]: { x: 0, y: 0 } });
     setDirty(true);
   }, []);
+
+  /** 编辑分镜(双击卡):标题/意图即时落库(独立资源,不进结构 dirty),卡片同步刷新 */
+  const saveShotEdit = useCallback(
+    async (title: string, intent: string) => {
+      if (!editShot || editingShot) return;
+      setEditingShot(true);
+      try {
+        const s = await api.creatorUpdateShot(id, editShot, { title, intent });
+        shotsRef.current = shotsRef.current.map((x) => (x.id === s.id ? s : x));
+        setShots(shotsRef.current);
+        setNodes((ns) =>
+          ns.map((n) =>
+            (n.data as { shotId?: string } | undefined)?.shotId === s.id
+              ? { ...n, data: { ...n.data, title: s.title, intent: s.intent } }
+              : n,
+          ),
+        );
+        setSidePanel(null);
+        setEditShot(null);
+      } catch (err) {
+        setSaveError((err as Error).message || "分镜保存失败");
+      } finally {
+        setEditingShot(false);
+      }
+    },
+    [id, editShot, editingShot],
+  );
 
   // ---------- 保存 / 放弃 ----------
 
@@ -534,11 +578,11 @@ export default function ProjectGraphPage() {
     const origin = lastSavedRef.current;
     const keepPos = Object.fromEntries(nodesRef.current.map((n) => [n.id, { ...n.position }]));
     setGraph(origin ? structuredClone(origin) : null);
-    setNodes(origin ? toFlowNodes(origin, shotsRef.current, keepPos, endingExtras(origin)) : []);
+    setNodes(origin ? toFlowNodes(origin, shotsRef.current, keepPos, nodeExtras(origin)) : []);
     setDirty(false);
     setSaveError(null);
     setEdgePanel(null);
-  }, [endingExtras]);
+  }, [nodeExtras]);
 
   // 未保存离开提醒(结构或布局任一未保存)
   useEffect(() => {
@@ -702,7 +746,7 @@ export default function ProjectGraphPage() {
             )}
             <SideSheet
               open={sidePanel !== null}
-              title={sidePanel === "shot" ? "添加分镜" : "添加结局"}
+              title={sidePanel === "shot" ? "添加分镜" : sidePanel === "edit-shot" ? "编辑分镜" : "添加结局"}
               onClose={() => setSidePanel(null)}
             >
               {sidePanel === "shot" && (
@@ -715,6 +759,14 @@ export default function ProjectGraphPage() {
                 />
               )}
               {sidePanel === "ending" && <EndingControls onCreateEnding={createEnding} />}
+              {sidePanel === "edit-shot" &&
+                editShot &&
+                (() => {
+                  const shot = shots.find((x) => x.id === editShot);
+                  return shot ? (
+                    <EditShotControls shot={shot} busy={editingShot} onSave={saveShotEdit} />
+                  ) : null;
+                })()}
             </SideSheet>
             {edgePanel && panelEdge && (
               <div className="graph-panel-wrap">

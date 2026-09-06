@@ -155,6 +155,29 @@ export class ProjectsRepository {
     });
   }
 
+  /** 单分镜 doc(编辑用;不存在返回 undefined) */
+  async findShotDoc(projectId: string, slug: string): Promise<unknown | undefined> {
+    const [row] = await db
+      .select({ doc: cShots.doc })
+      .from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)));
+    return row?.doc;
+  }
+
+  /** 编辑分镜:title 走冗余列,intent 改 doc(事实源);返回更新后的 doc/title 行 */
+  async updateShot(
+    projectId: string,
+    slug: string,
+    input: { title: string | null; intent: string; doc: unknown },
+  ): Promise<boolean> {
+    const rows = await db
+      .update(cShots)
+      .set({ title: input.title, doc: input.doc, updatedAt: new Date() })
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)))
+      .returning({ slug: cShots.slug });
+    return rows.length > 0;
+  }
+
   /** 建分镜(slug = Shot.id;title 冗余列 + doc 事实源) */
   async createShot(
     projectId: string,

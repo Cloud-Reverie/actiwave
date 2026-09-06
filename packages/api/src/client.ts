@@ -17,6 +17,7 @@ import {
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
+  creatorShotUpdateEndpoint,
   GraphLayoutSchema,
   ShotSummarySchema,
   ProjectDetailSchema,
@@ -60,6 +61,7 @@ import {
   type GraphSaveInput,
   type ShotCreateInput,
   type ShotSummary,
+  type ShotUpdateInput,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -225,6 +227,11 @@ export const api = {
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
   creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
     request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
+      ShotSummarySchema.parse(d),
+    ),
+  /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
+  creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
+    request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
       ShotSummarySchema.parse(d),
     ),
   creatorCreateProject: (input: ProjectCreateInput): Promise<ProjectDetail> =>

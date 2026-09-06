@@ -112,6 +112,13 @@ export const ShotCreateSchema = z.object({
 });
 export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 
+/** 编辑分镜(画布双击分镜卡):标题/导演意图 */
+export const ShotUpdateSchema = z.object({
+  title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
+  intent: z.string().trim().max(2000).optional(),
+});
+export type ShotUpdateInput = z.infer<typeof ShotUpdateSchema>;
+
 // ---------- 端点 ----------
 
 export const creatorProjectListEndpoint = defineEndpoint({
@@ -226,6 +233,19 @@ export const creatorShotCreateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const creatorShotUpdateEndpoint = defineEndpoint({
+  method: "PATCH",
+  path: "/api/creator/projects/{id}/shots/{shotId}",
+  summary: "编辑分镜(标题/导演意图;画布双击分镜卡)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), shotId: z.string() },
+  body: ShotUpdateSchema,
+  response: ShotSummarySchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
@@ -234,6 +254,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectGraphSaveEndpoint,
   creatorProjectLayoutSaveEndpoint,
   creatorShotCreateEndpoint,
+  creatorShotUpdateEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];
