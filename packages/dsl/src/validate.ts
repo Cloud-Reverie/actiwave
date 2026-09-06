@@ -2,7 +2,7 @@
  * 跨引用校验(单体结构校验在 types.ts 的 zod schema;本文件管"跨块引用完整性")。
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
-import type { Condition, Project, VariableDecl } from "./types";
+import type { Condition, Graph, Project, VariableDecl } from "./types";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -37,13 +37,34 @@ function walkCondition(
   }
 }
 
+/** 检查一处 var 引用(存在性 + 类型匹配)——模块级:项目校验与图校验共用 */
+function checkVarRef(
+  vars: Map<string, VariableDecl>,
+  issues: ValidationIssue[],
+  varName: string,
+  value: unknown,
+  op: string | undefined,
+  at: string,
+): void {
+  const decl = vars.get(varName);
+  if (!decl) {
+    issues.push({ at, message: `引用了未声明的变量 "${varName}"` });
+    return;
+  }
+  if (typeOf(value) !== decl.type) {
+    issues.push({ at, message: `比较值类型(${typeOf(value)})与变量 "${varName}" 声明(${decl.type})不符` });
+  }
+  if (op && OPS_NUMERIC.has(op) && decl.type !== "number") {
+    issues.push({ at, message: `算子 ${op} 仅适用于 number 变量("${varName}" 是 ${decl.type})` });
+  }
+}
+
 /** 校验入口:返回问题列表(空数组 = 合法)。 */
 export function validateProject(project: Project): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const vars = new Map<string, VariableDecl>();
   const entityIds = new Set(project.codex.map((c) => c.id));
   const shotIds = new Set(project.shots.map((s) => s.id));
-  const nodeIds = new Set(project.graph.nodes.map((n) => n.id));
 
   // ---------- 1. 变量声明自洽 ----------
   for (const v of project.variables) {
@@ -59,26 +80,6 @@ export function validateProject(project: Project): ValidationIssue[] {
       issues.push({ at: `variables.${v.key}`, message: "min/max 仅适用于 number 变量" });
     }
   }
-
-  /** 检查一处 var 引用(存在性 + 类型匹配) */
-  const checkVarRef = (
-    varName: string,
-    value: unknown,
-    op: string | undefined,
-    at: string,
-  ): void => {
-    const decl = vars.get(varName);
-    if (!decl) {
-      issues.push({ at, message: `引用了未声明的变量 "${varName}"` });
-      return;
-    }
-    if (typeOf(value) !== decl.type) {
-      issues.push({ at, message: `比较值类型(${typeOf(value)})与变量 "${varName}" 声明(${decl.type})不符` });
-    }
-    if (op && OPS_NUMERIC.has(op) && decl.type !== "number") {
-      issues.push({ at, message: `算子 ${op} 仅适用于 number 变量("${varName}" 是 ${decl.type})` });
-    }
-  };
 
   /** 检查一组效果(set/add + 类型) */
   const checkEffects = (effects: Array<{ key: string; op: string; value: unknown }>, at: string): void => {
@@ -144,36 +145,48 @@ export function validateProject(project: Project): ValidationIssue[] {
   }
 
   // ---------- 4. 分支图结构 ----------
-  const { nodes, edges } = project.graph;
-  const starts = nodes.filter((n) => n.kind === "start");
+  checkGraph(project.graph, { vars, shotIds }, issues);
+
+  return issues;
+}
+
+/** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在/边端点存在/自环/守卫变量引用/兜底边顺序 */
+function checkGraph(
+  graph: Graph,
+  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
+  issues: ValidationIssue[],
+): void {
+  const { vars, shotIds } = ctx;
+  const nodeIds = new Set(graph.nodes.map((n) => n.id));
+  const starts = graph.nodes.filter((n) => n.kind === "start");
   if (starts.length !== 1) {
     issues.push({ at: "graph", message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)` });
   }
-  if (nodes.length > 0 && !nodes.some((n) => n.kind === "ending")) {
+  if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.kind === "ending")) {
     issues.push({ at: "graph", message: "至少需要一个 ending 节点" });
   }
-  for (const n of nodes) {
+  for (const n of graph.nodes) {
     if (n.kind === "shot" && !shotIds.has(n.shot)) {
       issues.push({ at: `graph.${n.id}`, message: `shot 节点引用的分镜 "${n.shot}" 不存在` });
     }
   }
-  for (const [i, e] of edges.entries()) {
+  for (const [i, e] of graph.edges.entries()) {
     const at = `graph.edges[${i}](${e.from}→${e.to})`;
     if (!nodeIds.has(e.from)) issues.push({ at, message: `from 节点 "${e.from}" 不存在` });
     if (!nodeIds.has(e.to)) issues.push({ at, message: `to 节点 "${e.to}" 不存在` });
     if (e.from === e.to) issues.push({ at, message: "自环边" });
     if (e.guard) {
       walkCondition(e.guard, `${at}.guard`, (leaf, leafPath) => {
-        checkVarRef((leaf as { var: string }).var, leaf.value, leaf.op, leafPath);
+        checkVarRef(vars, issues, (leaf as { var: string }).var, leaf.value, leaf.op, leafPath);
       });
     }
   }
   // 求值按序(首个满足者通行),恒真兜底边之后不得再出现守卫边——否则该守卫永不命中
   const firstUnguarded = new Map<string, number>();
-  for (const [i, e] of edges.entries()) {
+  for (const [i, e] of graph.edges.entries()) {
     if (!e.guard && !firstUnguarded.has(e.from)) firstUnguarded.set(e.from, i);
   }
-  for (const [i, e] of edges.entries()) {
+  for (const [i, e] of graph.edges.entries()) {
     const fu = firstUnguarded.get(e.from);
     if (e.guard && fu !== undefined && i > fu) {
       issues.push({
@@ -182,8 +195,24 @@ export function validateProject(project: Project): ValidationIssue[] {
       });
     }
   }
+}
 
+/** 仅图结构校验(画布保存路径:graph + 变量声明集 + 已有分镜 id 集;空数组 = 合法) */
+export function validateGraph(
+  graph: Graph,
+  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const vars = new Map(ctx.variables.map((v) => [v.key, v]));
+  checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
   return issues;
+}
+
+/** 同源边排序修正:守卫边在前、无守卫(兜底)边在后(稳定排序;求值按序语义)。
+ *  编辑器增改守卫后调用,保证通过 validateGraph;server 保存路径同样兜底。 */
+export function ensureEdgeOrder<T extends { from: string; guard?: unknown }>(edges: T[]): T[] {
+  // 升序:有守卫 → !guard=false → 0(在前);无守卫 → 1(殿后)
+  return [...edges].sort((a, b) => Number(!a.guard) - Number(!b.guard));
 }
 
 /** 仅校验变量声明集(重名/initial 类型/min-max;项目级保存 variables 时用,不检查图/分镜) */

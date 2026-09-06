@@ -150,12 +150,16 @@ export const cCodexEntities = pgTable(
   (t) => [uniqueIndex("c_codex_project_slug").on(t.projectId, t.slug)],
 );
 
-/** 分支图:一项目一张(1:1),project_id 即主键;doc = Graph */
+/** 分支图:一项目一张(1:1),project_id 即主键;doc = Graph。
+ *  layout = 画布视图态(节点坐标/边出发点偏好),与内容(doc)分列(ADR-016);
+ *  version = 乐观锁(仅结构保存 +1;布局自动保存不动它,baseVersion=0 约定"尚无图")。 */
 export const cStoryboardMaps = pgTable("c_storyboard_maps", {
   projectId: uuid("project_id")
     .primaryKey()
     .references(() => cProjects.id, { onDelete: "cascade" }),
   doc: jsonb("doc").notNull(),
+  layout: jsonb("layout"),
+  version: integer("version").notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

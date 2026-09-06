@@ -12,8 +12,13 @@ import {
   creatorProjectDeleteEndpoint,
   creatorProjectGetEndpoint,
   creatorProjectGraphEndpoint,
+  creatorProjectGraphSaveEndpoint,
+  creatorProjectLayoutSaveEndpoint,
   creatorProjectListEndpoint,
   creatorProjectUpdateEndpoint,
+  creatorShotCreateEndpoint,
+  GraphLayoutSchema,
+  ShotSummarySchema,
   ProjectDetailSchema,
   ProjectGraphSchema,
   ProjectSummarySchema,
@@ -51,6 +56,10 @@ import {
   type ProjectGraph,
   type ProjectSummary,
   type ProjectUpdateInput,
+  type GraphLayout,
+  type GraphSaveInput,
+  type ShotCreateInput,
+  type ShotSummary,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -204,6 +213,19 @@ export const api = {
   creatorProjectGraph: (id: string): Promise<ProjectGraph> =>
     request("GET", fillPath(creatorProjectGraphEndpoint.path, { id })).then((d) =>
       ProjectGraphSchema.parse(d),
+    ),
+  /** 保存分支图(整图快照;baseVersion 不匹配服务端 409) */
+  creatorSaveProjectGraph: (id: string, input: GraphSaveInput): Promise<ProjectGraph> =>
+    request("PUT", fillPath(creatorProjectGraphSaveEndpoint.path, { id }), input).then((d) =>
+      ProjectGraphSchema.parse(d),
+    ),
+  /** 保存画布布局(视图态,自动保存;后写赢) */
+  creatorSaveProjectLayout: (id: string, layout: GraphLayout): Promise<{ ok: boolean }> =>
+    request("PUT", fillPath(creatorProjectLayoutSaveEndpoint.path, { id }), layout),
+  /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
+  creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
+    request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
+      ShotSummarySchema.parse(d),
     ),
   creatorCreateProject: (input: ProjectCreateInput): Promise<ProjectDetail> =>
     request("POST", creatorProjectCreateEndpoint.path, input).then((d) =>

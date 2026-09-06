@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Project, SCHEMA_VERSION, validateProject, type Project as ProjectT } from "./index";
+import { Project, SCHEMA_VERSION, ensureEdgeOrder, validateGraph, validateProject, type Project as ProjectT } from "./index";
 
 /** 最小合法项目:start→shot→ending,hp 变量驱动分叉 */
 function validProject(): ProjectT {
@@ -136,5 +136,35 @@ describe("dsl schema v1", () => {
     expect(issues.some((i) => i.message.includes("重复声明"))).toBe(true);
     expect(issues.some((i) => i.message.includes("initial 类型"))).toBe(true);
     expect(issues.some((i) => i.message.includes("min(10) > max(3)"))).toBe(true);
+  });
+});
+
+describe("validateGraph(画布保存路径)", () => {
+  it("合法图 + 正确上下文 → 通过", () => {
+    const p = validProject();
+    expect(
+      validateGraph(p.graph, { variables: p.variables, shotIds: new Set(p.shots.map((s) => s.id)) }),
+    ).toEqual([]);
+  });
+
+  it("shot 节点引用不存在的分镜 / 守卫引用未声明变量 → 各自报错", () => {
+    const p = validProject();
+    const g = structuredClone(p.graph);
+    g.nodes.push({ id: "n_s9", kind: "shot", shot: "s9" });
+    g.edges.push({ from: "n_s1", to: "n_bad", guard: { var: "mana", op: "gte", value: 1 } });
+    const issues = validateGraph(g, { variables: p.variables, shotIds: new Set(["s1"]) });
+    expect(issues.some((i) => i.message.includes('分镜 "s9" 不存在'))).toBe(true);
+    expect(issues.some((i) => i.message.includes('未声明的变量 "mana"'))).toBe(true);
+  });
+});
+
+describe("ensureEdgeOrder", () => {
+  it("守卫边排前、无守卫兜底边殿后(同源求值序)", () => {
+    const edges = ensureEdgeOrder([
+      { from: "a", to: "b" },
+      { from: "a", to: "c", guard: { var: "hp", op: "gte", value: 1 } },
+      { from: "a", to: "d" },
+    ]);
+    expect(edges.map((e) => e.to)).toEqual(["c", "b", "d"]);
   });
 });

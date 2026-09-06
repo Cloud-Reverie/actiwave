@@ -75,12 +75,42 @@ export const ShotSummarySchema = z.object({
 });
 export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 
-/** 分支图画布数据:graph 为 null 表示项目尚未建图 */
+/** 画布布局(视图态,ADR-016):节点坐标 + 边出发点偏好。绝不进 DSL Graph */
+export const GraphLayoutSchema = z.object({
+  nodes: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
+  edgePrefs: z.record(z.string(), z.enum(["t", "r", "b"])),
+});
+export type GraphLayout = z.infer<typeof GraphLayoutSchema>;
+
+/** 分支图画布数据:graph 为 null 表示项目尚未建图;version 供整图保存乐观锁(0=尚无图) */
 export const ProjectGraphSchema: z.ZodType<ProjectGraph> = z.object({
   graph: Graph.nullable(),
   shots: z.array(ShotSummarySchema),
+  layout: GraphLayoutSchema.nullable(),
+  version: z.number().int(),
 });
-export type ProjectGraph = { graph: GraphT | null; shots: ShotSummary[] };
+export type ProjectGraph = {
+  graph: GraphT | null;
+  shots: ShotSummary[];
+  layout: GraphLayout | null;
+  version: number;
+};
+
+// ---------- 输入(画布编辑,ADR-016) ----------
+
+/** 整图快照保存:baseVersion = GET 返回的 version(首建图传 0) */
+export const GraphSaveSchema = z.object({
+  graph: Graph,
+  baseVersion: z.number().int().min(0),
+});
+export type GraphSaveInput = z.infer<typeof GraphSaveSchema>;
+
+/** 快速创建分镜(画布"添加分镜节点"):服务端补全占位 beats 与场景引用 */
+export const ShotCreateSchema = z.object({
+  title: z.string().trim().min(1, "标题不能为空").max(100),
+  intent: z.string().trim().max(2000).optional(),
+});
+export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 
 // ---------- 端点 ----------
 
@@ -145,7 +175,7 @@ export const creatorProjectDeleteEndpoint = defineEndpoint({
 export const creatorProjectGraphEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/graph",
-  summary: "作品分支图(画布数据:graph + 分镜轻表)",
+  summary: "作品分支图(画布数据:graph + 分镜轻表 + 布局 + 版本)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -154,11 +184,56 @@ export const creatorProjectGraphEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const creatorProjectGraphSaveEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/graph",
+  summary: "保存分支图(整图快照;baseVersion 乐观锁,不匹配 409)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: GraphSaveSchema,
+  response: ProjectGraphSchema,
+  successStatus: 200,
+  extraErrors: {
+    404: "作品不存在(或不属于你)",
+    409: "图已被其他会话修改(baseVersion 过期),请刷新后重试",
+  },
+});
+
+export const creatorProjectLayoutSaveEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/graph/layout",
+  summary: "保存画布布局(视图态;拖拽后自动保存,后写赢)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: GraphLayoutSchema,
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或尚未建图)" },
+});
+
+export const creatorShotCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots",
+  summary: "快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: ShotCreateSchema,
+  response: ShotSummarySchema,
+  successStatus: 201,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
   creatorProjectGetEndpoint,
   creatorProjectGraphEndpoint,
+  creatorProjectGraphSaveEndpoint,
+  creatorProjectLayoutSaveEndpoint,
+  creatorShotCreateEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];

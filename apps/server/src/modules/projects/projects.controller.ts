@@ -1,14 +1,31 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from "@nestjs/common";
+import {
+  GraphLayoutSchema,
+  GraphSaveSchema,
   PaginationQuerySchema,
   ProjectCreateSchema,
   ProjectUpdateSchema,
+  ShotCreateSchema,
+  type GraphLayout,
+  type GraphSaveInput,
   type PaginationQuery,
   type ProjectCreateInput,
   type ProjectDetail,
   type ProjectGraph,
   type ProjectSummary,
   type ProjectUpdateInput,
+  type ShotCreateInput,
+  type ShotSummary,
 } from "@actiwave/api";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -55,6 +72,36 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<ProjectGraph> {
     return this.projects.getGraph(user, id);
+  }
+
+  /** 整图快照保存(ADR-016;版本过期 409) */
+  @Put(":id/graph")
+  saveGraph(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(GraphSaveSchema)) input: GraphSaveInput,
+  ): Promise<ProjectGraph> {
+    return this.projects.saveGraph(user, id, input);
+  }
+
+  /** 画布布局保存(视图态;需先于 :id/graph 声明以免被其吞掉多段路径) */
+  @Put(":id/graph/layout")
+  saveLayout(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(GraphLayoutSchema)) layout: GraphLayout,
+  ): Promise<{ ok: boolean }> {
+    return this.projects.saveLayout(user, id, layout);
+  }
+
+  /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
+  @Post(":id/shots")
+  createShot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(ShotCreateSchema)) input: ShotCreateInput,
+  ): Promise<ShotSummary> {
+    return this.projects.createShot(user, id, input);
   }
 
   @Patch(":id")

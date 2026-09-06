@@ -50,6 +50,13 @@
       "when": 1788620001000,
       "tag": "0006_creator_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1788697319514,
+      "tag": "0007_shiny_proudstar",
+      "breakpoints": true
     }
   ]
 }

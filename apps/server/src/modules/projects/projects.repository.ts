@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { cProjects, cShots, cStoryboardMaps, type CProjectRow } from "@actiwave/db";
+import { cCodexEntities, cProjects, cShots, cStoryboardMaps, type CProjectRow } from "@actiwave/db";
 import { Shot } from "@actiwave/dsl";
 import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
@@ -85,13 +85,87 @@ export class ProjectsRepository {
     return rows.length > 0;
   }
 
-  /** 分支图 doc(未建图返回 undefined;doc 形状由 service 层 Graph.parse 校验) */
-  async findGraph(projectId: string): Promise<unknown | undefined> {
+  /** 画布行全量(doc + 布局 + 乐观锁版本;未建图返回 undefined) */
+  async findGraphRow(
+    projectId: string,
+  ): Promise<{ doc: unknown; layout: unknown; version: number } | undefined> {
     const [row] = await db
-      .select({ doc: cStoryboardMaps.doc })
+      .select({ doc: cStoryboardMaps.doc, layout: cStoryboardMaps.layout, version: cStoryboardMaps.version })
       .from(cStoryboardMaps)
       .where(eq(cStoryboardMaps.projectId, projectId));
-    return row?.doc;
+    return row;
+  }
+
+  /**
+   * 整图保存(乐观锁,ADR-016):baseVersion=0 且行不存在 → 插入 version=1;
+   * 行存在且 version 与 baseVersion 相等 → 更新并 +1;否则(过期/误判无图)返回 undefined → service 409。
+   */
+  async saveGraph(
+    projectId: string,
+    doc: unknown,
+    baseVersion: number,
+  ): Promise<{ version: number } | undefined> {
+    const [row] = await db
+      .insert(cStoryboardMaps)
+      .values({ projectId, doc, version: 1 })
+      .onConflictDoUpdate({
+        target: cStoryboardMaps.projectId,
+        set: { doc, version: sql`${cStoryboardMaps.version} + 1`, updatedAt: new Date() },
+        setWhere: and(
+          eq(cStoryboardMaps.projectId, projectId),
+          eq(cStoryboardMaps.version, baseVersion),
+        ),
+      })
+      .returning({ version: cStoryboardMaps.version });
+    return row;
+  }
+
+  /** 布局保存(视图态;不动 version 以免干扰结构乐观锁)。行不存在 → false(尚未建图)。 */
+  async saveLayout(projectId: string, layout: unknown): Promise<boolean> {
+    const rows = await db
+      .update(cStoryboardMaps)
+      .set({ layout, updatedAt: new Date() })
+      .where(eq(cStoryboardMaps.projectId, projectId))
+      .returning({ projectId: cStoryboardMaps.projectId });
+    return rows.length > 0;
+  }
+
+  /** 项目首个场景实体 slug(快速建分镜的场景引用;无 → undefined) */
+  async findFirstScene(projectId: string): Promise<string | undefined> {
+    const [row] = await db
+      .select({ slug: cCodexEntities.slug })
+      .from(cCodexEntities)
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.type, "scene")))
+      .orderBy(cCodexEntities.createdAt)
+      .limit(1);
+    return row?.slug;
+  }
+
+  /** 建实体卡(快速建分镜时自动补「默认场景」) */
+  async createCodexEntity(
+    projectId: string,
+    input: { slug: string; type: "scene"; name: string; doc: unknown },
+  ): Promise<void> {
+    await db.insert(cCodexEntities).values({
+      projectId,
+      type: input.type,
+      slug: input.slug,
+      name: input.name,
+      doc: input.doc,
+    });
+  }
+
+  /** 建分镜(slug = Shot.id;title 冗余列 + doc 事实源) */
+  async createShot(
+    projectId: string,
+    input: { slug: string; title: string | null; doc: unknown },
+  ): Promise<void> {
+    await db.insert(cShots).values({
+      projectId,
+      slug: input.slug,
+      title: input.title,
+      doc: input.doc,
+    });
   }
 
   /** 分镜轻表(画布节点卡片用;slug = Shot.id;intent 从 doc 提取) */

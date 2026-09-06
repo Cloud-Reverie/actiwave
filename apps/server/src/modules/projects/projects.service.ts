@@ -1,12 +1,22 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import type {
+  GraphLayout,
+  GraphSaveInput,
   ProjectCreateInput,
   ProjectDetail,
   ProjectGraph,
   ProjectSummary,
   ProjectUpdateInput,
+  ShotCreateInput,
+  ShotSummary,
 } from "@actiwave/api";
-import { Graph, validateVariables } from "@actiwave/dsl";
+import { GraphLayoutSchema } from "@actiwave/api";
+import { Graph, Shot, validateGraph, validateVariables } from "@actiwave/dsl";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -37,20 +47,93 @@ export class ProjectsService {
     return ProjectsRepository.toDetail(row);
   }
 
-  /** 分支图画布数据:归属校验同 get;doc 经 Graph.parse 兜底(坏数据给 400 而非脏渲染) */
+  /**
+   * 分支图画布数据:归属校验同 get;doc 经 Graph.parse 兜底(坏数据给 400 而非脏渲染)。
+   * version 供整图保存乐观锁(0 = 尚无图);layout 坏数据静默置 null(视图态,不阻塞画布)。
+   */
   async getGraph(user: AuthUser, id: string): Promise<ProjectGraph> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const doc = await this.repo.findGraph(id);
+    const graphRow = await this.repo.findGraphRow(id);
     let graph: ProjectGraph["graph"] = null;
-    if (doc !== undefined) {
-      const parsed = Graph.safeParse(doc);
+    let layout: GraphLayout | null = null;
+    let version = 0;
+    if (graphRow) {
+      version = graphRow.version;
+      const parsed = Graph.safeParse(graphRow.doc);
       if (!parsed.success) {
         throw new BadRequestException("分支图数据不符合 DSL schema,请检查存储内容");
       }
       graph = parsed.data;
+      const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
+      layout = parsedLayout.success ? parsedLayout.data : null;
     }
-    return { graph, shots: await this.repo.listShotSummaries(id) };
+    return { graph, shots: await this.repo.listShotSummaries(id), layout, version };
+  }
+
+  /** 整图快照保存(ADR-016):validateGraph 结构校验 → 乐观锁 upsert;版本过期 409。 */
+  async saveGraph(user: AuthUser, id: string, input: GraphSaveInput): Promise<ProjectGraph> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const shots = await this.repo.listShotSummaries(id);
+    const issues = validateGraph(input.graph, {
+      variables: (row.variables as ProjectDetail["variables"]) ?? [],
+      shotIds: new Set(shots.map((s) => s.id)),
+    });
+    if (issues.length > 0) {
+      throw new BadRequestException(issues.map((i) => `${i.at}: ${i.message}`).join("; "));
+    }
+    const saved = await this.repo.saveGraph(id, input.graph, input.baseVersion);
+    if (!saved) {
+      throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
+    }
+    return this.getGraph(user, id);
+  }
+
+  /** 画布布局保存(视图态,自动保存后写赢;不动 version)。尚未建图 → 404。 */
+  async saveLayout(user: AuthUser, id: string, layout: GraphLayout): Promise<{ ok: boolean }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const ok = await this.repo.saveLayout(id, layout);
+    if (!ok) throw new NotFoundException("该作品尚未建图,布局需在创建分支图后保存");
+    return { ok: true };
+  }
+
+  /**
+   * 快速创建分镜(画布"添加分镜节点"):服务端补全最小合法 Shot——
+   * beats 放 narration 占位(正文归分镜编辑器);scene 取项目首个场景实体,
+   * 无场景时自动建「默认场景」实体(设定集 CRUD 上线前可改名)。
+   */
+  async createShot(user: AuthUser, id: string, input: ShotCreateInput): Promise<ShotSummary> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    let scene = await this.repo.findFirstScene(id);
+    if (!scene) {
+      scene = "scene_default";
+      await this.repo.createCodexEntity(id, {
+        slug: scene,
+        type: "scene",
+        name: "默认场景",
+        doc: {
+          id: scene,
+          type: "scene",
+          name: "默认场景",
+          visual: { prompt: "(待补充场景视觉描述)" },
+        },
+      });
+    }
+    const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const shotDoc = Shot.parse({
+      id: slug,
+      title: input.title,
+      intent: input.intent ?? "",
+      scene,
+      characters: [],
+      beats: [{ kind: "narration", text: "(待补:本镜正文)" }],
+      effects: [],
+    });
+    await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
+    return { id: slug, title: input.title, intent: input.intent ?? "" };
   }
 
   async create(user: AuthUser, input: ProjectCreateInput): Promise<ProjectDetail> {
