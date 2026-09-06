@@ -1550,17 +1550,28 @@ button.ghost {
   }
 }
 
-/* 悬浮球组:无动画 + 只画新快照(旧快照隐藏)——新旧球数不同,
-   两张快照叠加会出现"两组球";隐藏旧图后 = 原地不动、内容瞬切 */
+/* 悬浮球组:原地交叉淡化——两页都有球时=高亮渐变切换;
+   仅一边有球时(进出沉浸层)=出现/消失的淡入淡出。位置恒定不参与位移 */
 ::view-transition-group(canvas-stack-nav) {
   animation: none;
 }
 
 ::view-transition-old(canvas-stack-nav) {
-  animation: none;
-  opacity: 0;
+  animation: vt-nav-fade-out 0.25s ease both;
 }
 
 ::view-transition-new(canvas-stack-nav) {
-  animation: none;
+  animation: vt-nav-fade-in 0.25s ease both;
+}
+
+@keyframes vt-nav-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-nav-fade-in {
+  from {
+    opacity: 0;
+  }
 }
