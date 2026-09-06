@@ -1507,9 +1507,17 @@ button.ghost {
   }
 }
 
-/* 悬浮球组:新旧快照直接切换,无动画 = 视觉上原地不动 */
-::view-transition-group(canvas-stack-nav),
-::view-transition-old(canvas-stack-nav),
+/* 悬浮球组:无动画 + 只画新快照(旧快照隐藏)——新旧球数不同,
+   两张快照叠加会出现"两组球";隐藏旧图后 = 原地不动、内容瞬切 */
+::view-transition-group(canvas-stack-nav) {
+  animation: none;
+}
+
+::view-transition-old(canvas-stack-nav) {
+  animation: none;
+  opacity: 0;
+}
+
 ::view-transition-new(canvas-stack-nav) {
   animation: none;
 }
