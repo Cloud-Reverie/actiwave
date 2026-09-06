@@ -154,9 +154,13 @@ export default function ProjectGraphPage() {
   );
 
   // ---------- 初始加载:graph 副本 + 布局合成(服务端 > localStorage 迁移 > 拓扑计算) ----------
+  // 只在首次拿到数据时初始化编辑状态——画布是编辑器,后台重取不得静默覆盖
+  // 未保存的编辑;要看最新服务器数据就刷新页面或点「放弃」。
+  const initializedRef = useRef(false);
   const localLayoutKey = layoutKeyOf(id);
   useEffect(() => {
-    if (!data) return;
+    if (!data || initializedRef.current) return;
+    initializedRef.current = true;
     versionRef.current = data.version;
     const serverPrefs = data.layout?.edgePrefs;
     const serverNodes = data.layout?.nodes;

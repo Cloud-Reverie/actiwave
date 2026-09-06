@@ -230,12 +230,15 @@ export function useCreatorProject(id: string) {
   });
 }
 
-/** 分支图画布数据(graph + 分镜轻表) */
+/** 分支图画布数据(graph + 分镜轻表)。
+ *  画布是编辑器:关掉聚焦自动重取,防止后台 refetch 后初始化 effect 静默覆盖
+ *  未保存的编辑(要看最新数据刷新页面或点「放弃」)。 */
 export function useCreatorProjectGraph(id: string) {
   return useQuery({
     queryKey: [...creatorProjectsQueryRoot, id, "graph"],
     queryFn: () => api.creatorProjectGraph(id),
     enabled: id.length > 0,
+    refetchOnWindowFocus: false,
   });
 }
 
