@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   roleEndpoints,
   creatorEndpoints,
+  llmEndpoints,
   serializeFilterable,
   type EndpointDef,
   type FieldFilterConfig,
@@ -30,6 +31,7 @@ export const API_ROUTES: EndpointDef[] = [
   ...userEndpoints,
   ...roleEndpoints,
   ...creatorEndpoints,
+  ...llmEndpoints,
 ];
 
 const ErrorModelSchema = z.object({
