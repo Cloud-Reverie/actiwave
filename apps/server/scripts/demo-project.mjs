@@ -1,7 +1,7 @@
 /**
  * 样例作品《雾都疑云》——线上调试用(ADR-015 结构,DSL v1)。
- * 结构完整但体量最小:1 场景卡 + 2 角色卡、3 分镜、守卫分叉(hp/线索)驱动 3 结局,
- * 覆盖全部拍类型(bg/sprite/line/narration/choice/shot/bgm/sfx/wait)。
+ * 结构完整但体量最小:1 场景卡 + 2 角色卡、3 分镜、守卫分叉(hp/线索)驱动 3 结局;
+ * 拍平分镜表(ADR-018):每拍一行,资产引用走 @(实体名),bgm 分镜级。
  * 内容属创作演示,可直接被 runtime 消费(变量改变结局的最小验收件)。
  */
 import { Project, SCHEMA_VERSION, validateProject } from "@actiwave/dsl";
@@ -91,64 +91,74 @@ export const DEMO_PROJECT = Project.parse({
     {
       id: "s1_night_alley",
       title: "雾夜现场",
-      intent: "建立氛围,玩家做出第一个影响信任的选择。",
-      scene: "fog_alley",
-      characters: ["shen_yan", "gu_wanqiu"],
+      intent: "建立氛围,赢得顾晚秋的信任并取得第一条线索。",
       beats: [
-        { kind: "bgm", prompt: "老上海爵士,慢板,雾夜质感" },
-        { kind: "bg", scene: "fog_alley", variant: "night" },
-        { kind: "narration", text: "民国十二年,冬。上海连起了三场大雾,雾里丢了三个人。" },
-        { kind: "sprite", character: "gu_wanqiu" },
-        { kind: "line", character: "gu_wanqiu", text: "沈先生,就是这里。第三个人,就是在这条巷子里没的。", emotion: "急切" },
-        { kind: "sprite", character: "shen_yan" },
-        { kind: "line", character: "shen_yan", text: "案子不说谎,人才会。顾小姐,你还没告诉我,你为什么盯上这件案子。", emotion: "冷淡" },
         {
-          kind: "choice",
-          prompt: "如何回应顾晚秋?",
-          options: [
-            { text: "把烟递过去:「慢慢说,我听着。」", effects: [{ key: "trustWan", op: "set", value: true }, { key: "clues", op: "add", value: 1 }] },
-            { text: "背过身:「查案前,先把你自己摘干净。」", effects: [{ key: "trustWan", op: "set", value: false }] },
+          durationMs: 5000,
+          description: "@雾巷 夜,雾气贴着青石板滚动,@沈砚 与 @顾晚秋 立在巷口,远处路灯忽明忽暗",
+          shotSize: "全景",
+          cameraMove: "固定",
+          lighting: "暖黄路灯光穿透青灰雾色,人物逆光剪影",
+          dialogue: [
+            { speaker: "旁白", text: "民国十二年,冬。上海连起了三场大雾,雾里丢了三个人。" },
+            { speaker: "顾晚秋", text: "沈先生,就是这里。第三个人,就是在这条巷子里没的。" },
+            { speaker: "沈砚", text: "案子不说谎,人才会。顾小姐,你还没告诉我,你为什么盯上这件案子。" },
           ],
+          sfx: "远处金属拖地声,由远及近",
         },
-        { kind: "sfx", prompt: "远处金属拖地声,由远及近" },
-        { kind: "shot", prompt: "巷口雾中一个白衣轮廓缓缓逼近,镜头拉近,沈砚按住帽檐", durationMs: 5000, scene: "fog_alley", characters: ["shen_yan", "gu_wanqiu"] },
-        { kind: "wait", durationMs: 800 },
+        {
+          durationMs: 5000,
+          description: "巷口雾中一个白衣轮廓缓缓逼近,沈砚按住帽檐,把顾晚秋挡在身后",
+          shotSize: "中景",
+          cameraMove: "推",
+          lighting: "雾中泛蓝,白衣轮廓过曝",
+          dialogue: [],
+          sfx: "",
+        },
       ],
-      effects: [],
+      effects: [
+        { key: "trustWan", op: "set", value: true },
+        { key: "clues", op: "add", value: 1 },
+      ],
+      bgm: { prompt: "老上海爵士,慢板,雾夜质感" },
     },
     {
       id: "s2_the_choice",
       title: "雾中追凶",
-      intent: "遭遇战:玩家用血量换线索,数值决定生死走向。",
-      scene: "fog_alley",
-      characters: ["shen_yan"],
+      intent: "遭遇战:用血量换线索,数值决定生死走向。",
       beats: [
-        { kind: "narration", text: "白衣人在雾里穿行,像一条不肯沉底的鱼。" },
-        { kind: "line", character: "shen_yan", text: "想让我跟,就别留活口给雾。", emotion: "低声" },
         {
-          kind: "choice",
-          prompt: "追,还是绕?",
-          options: [
-            { text: "正面追入浓雾(危险)", effects: [{ key: "hp", op: "add", value: -50 }, { key: "clues", op: "add", value: 2 }] },
-            { text: "绕巷包抄(稳妥)", effects: [{ key: "hp", op: "add", value: -10 }, { key: "clues", op: "add", value: 1 }] },
-          ],
+          durationMs: 6000,
+          description: "@雾巷 追逐戏:雾巷中追逐的白衣背影,脚步溅起水花,@沈砚 紧追不舍",
+          shotSize: "远景",
+          cameraMove: "手持",
+          lighting: "频闪的路灯,雾团忽散忽聚",
+          dialogue: [{ speaker: "沈砚", text: "想让我跟,就别留活口给雾。" }],
+          sfx: "急促脚步,心跳声",
         },
-        { kind: "shot", prompt: "追逐戏:雾巷中追逐的白衣背影,脚步溅起水花,镜头晃动", durationMs: 6000, scene: "fog_alley", characters: ["shen_yan"] },
-        { kind: "sfx", prompt: "急促脚步,心跳声" },
       ],
-      effects: [],
+      effects: [
+        { key: "hp", op: "add", value: -10 },
+        { key: "clues", op: "add", value: 1 },
+      ],
     },
     {
       id: "s3_confront",
       title: "对峙",
       intent: "回收伏笔:线索与信任决定能否揭开真相。",
-      scene: "fog_alley",
-      characters: ["shen_yan", "gu_wanqiu"],
       beats: [
-        { kind: "bg", scene: "fog_alley", variant: "dawn" },
-        { kind: "narration", text: "雾要散了。巷子尽头,顾晚秋站在晨光与雾的交界线上。" },
-        { kind: "line", character: "gu_wanqiu", text: "沈先生,现在你可以问了。最后一次机会。", emotion: "平静" },
-        { kind: "shot", prompt: "黎明的雾巷,两人对峙,逆光剪影", durationMs: 4500, scene: "fog_alley", characters: ["shen_yan", "gu_wanqiu"] },
+        {
+          durationMs: 4500,
+          description: "@雾巷 黎明,雾要散了。巷子尽头,@顾晚秋 站在晨光与雾的交界线上,@沈砚 走近",
+          shotSize: "中远景",
+          cameraMove: "移",
+          lighting: "晨光逆光,雾金渐散",
+          dialogue: [
+            { speaker: "旁白", text: "雾要散了。巷子尽头,顾晚秋站在晨光与雾的交界线上。" },
+            { speaker: "顾晚秋", text: "沈先生,现在你可以问了。最后一次机会。" },
+          ],
+          sfx: "",
+        },
       ],
       effects: [],
     },

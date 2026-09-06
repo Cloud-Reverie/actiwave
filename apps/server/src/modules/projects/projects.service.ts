@@ -72,11 +72,8 @@ export class ProjectsService {
         case "bgm":
           bgm = { prompt: (b.prompt as string | undefined) ?? undefined };
           break;
-        case "choice":
-          for (const opt of (b.options as Array<{ effects?: Shot["effects"] }> | undefined) ?? []) {
-            effects.push(...(opt.effects ?? []));
-          }
-          break;
+        default:
+          break; // choice:选项效果互斥,并入进场会全部生效,语义错误 → 丢弃;bg/sprite/wait 同弃
         default:
           break; // bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,丢弃
       }
