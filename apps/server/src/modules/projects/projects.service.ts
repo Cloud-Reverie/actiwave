@@ -19,7 +19,8 @@ import type {
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage } from "@actiwave/api";
-import { Graph, Shot, collectConditionVars, validateGraph, validateVariables } from "@actiwave/dsl";
+import { EntityCard, Graph, Shot, collectConditionVars, validateGraph, validateVariables } from "@actiwave/dsl";
+import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput } from "@actiwave/api";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -72,6 +73,64 @@ export class ProjectsService {
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
     return { graph, shots: await this.repo.listShotSummaries(id), layout, version };
+  }
+
+  /** 行/doc → 设定集画布视图(profile + 媒体计数;坏 doc 宽容降级) */
+  private toCodexInfo(row: { slug: string; type: string; name: string; doc: unknown }): CodexEntityInfo {
+    const parsed = EntityCard.safeParse(row.doc);
+    if (!parsed.success) {
+      return { slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false } };
+    }
+    const card = parsed.data;
+    return {
+      slug: card.id,
+      type: card.type,
+      name: card.name,
+      profile: card.profile ?? "",
+      media: {
+        images: card.visual.slots.length,
+        audio: Boolean(card.audio?.voice || card.audio?.ambience),
+      },
+    };
+  }
+
+  async codexList(user: AuthUser, id: string): Promise<{ entities: CodexEntityInfo[] }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    return { entities: (await this.repo.listCodex(id)).map((r) => this.toCodexInfo(r)) };
+  }
+
+  /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */
+  async codexCreate(user: AuthUser, id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = new Set((await this.repo.listCodex(id)).map((r) => r.slug));
+    let slug = "";
+    do {
+      slug = `ent_${Math.random().toString(36).slice(2, 10)}`;
+    } while (existing.has(slug));
+    const card = {
+      id: slug,
+      type: input.type,
+      name: input.name,
+      profile: input.profile ?? "",
+      visual: { prompt: "", slots: [] },
+    };
+    await this.repo.createCodex(id, { slug, type: input.type, name: input.name, doc: card });
+    return this.toCodexInfo({ slug, type: input.type, name: input.name, doc: card });
+  }
+
+  async codexUpdate(user: AuthUser, id: string, slug: string, input: CodexEntityUpdateInput): Promise<CodexEntityInfo> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findCodexRow(id, slug);
+    if (!existing) throw new NotFoundException("实体卡不存在(或不属于你)");
+    const card = EntityCard.parse(existing.doc);
+    if (input.name !== undefined) card.name = input.name;
+    if (input.profile !== undefined) card.profile = input.profile;
+    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card });
+    if (!ok) throw new NotFoundException("实体卡不存在(或不属于你)");
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card });
   }
 
   /**

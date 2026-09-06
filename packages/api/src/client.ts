@@ -21,6 +21,10 @@ import {
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
+  creatorCodexListEndpoint,
+  creatorCodexCreateEndpoint,
+  creatorCodexUpdateEndpoint,
+  CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
@@ -68,6 +72,9 @@ import {
   type ShotSummary,
   type ShotUpdateInput,
   type VariableUsage,
+  type CodexEntityInfo,
+  type CodexEntityCreateInput,
+  type CodexEntityUpdateInput,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -242,6 +249,21 @@ export const api = {
   creatorRestoreGraph: (id: string, historyId: string, baseVersion: number): Promise<ProjectGraph> =>
     request("PUT", fillPath(creatorGraphRestoreEndpoint.path, { id, historyId }), { baseVersion }).then(
       (d) => ProjectGraphSchema.parse(d),
+    ),
+  /** 设定集实体卡列表(设定集画布) */
+  creatorCodexList: (id: string): Promise<{ entities: CodexEntityInfo[] }> =>
+    request("GET", fillPath(creatorCodexListEndpoint.path, { id })).then((d) =>
+      z.object({ entities: z.array(CodexEntityInfoSchema) }).parse(d),
+    ),
+  /** 新建实体卡 */
+  creatorCodexCreate: (id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> =>
+    request("POST", fillPath(creatorCodexCreateEndpoint.path, { id }), input).then((d) =>
+      CodexEntityInfoSchema.parse(d),
+    ),
+  /** 编辑实体卡(名称/profile) */
+  creatorCodexUpdate: (id: string, slug: string, input: CodexEntityUpdateInput): Promise<CodexEntityInfo> =>
+    request("PATCH", fillPath(creatorCodexUpdateEndpoint.path, { id, slug }), input).then((d) =>
+      CodexEntityInfoSchema.parse(d),
     ),
   /** 变量引用计数(扫守卫/效果;作品画布变量卡徽标) */
   creatorVariableUsage: (id: string): Promise<{ usage: VariableUsage }> =>

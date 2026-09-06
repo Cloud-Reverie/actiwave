@@ -31,7 +31,6 @@ import { CanvasStackNav } from "@/components/canvas-stack";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import {
-  CodexPlaceholder,
   HubControls,
   TextControls,
   VarControls,
@@ -138,11 +137,11 @@ export default function ProjectCanvasPage() {
   }, []);
   const vtRouter = useTransitionRouter();
 
-  /** 双击剧情流卡 → 下钻分支图画布(方向感知转场:新画布自卡片扩散,本画布收进「作」球) */
-  const openGraphCanvas = useCallback(
-    (rect: DOMRect) => {
+  /** 双击入口卡 → 方向感知转场下钻(剧情流/设定集;新画布自卡片扩散,本画布收进「作」球) */
+  const openSubCanvas = useCallback(
+    (branch: "graph" | "codex", rect: DOMRect) => {
       if (dirty) {
-        setSaveError("有未保存的修改,请先「保存」或「放弃」再进入剧情流");
+        setSaveError("有未保存的修改,请先「保存」或「放弃」再进入下级画布");
         return;
       }
       const root = document.documentElement;
@@ -154,13 +153,13 @@ export default function ProjectCanvasPage() {
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
         root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
       }
-      vtRouter.push(`/create/projects/${id}/graph`);
+      vtRouter.push(`/create/projects/${id}/${branch}`);
     },
     [dirty, id, vtRouter],
   );
 
-  const callbacksRef = useRef({ openPanel, openVarEdit, openGraphCanvas });
-  callbacksRef.current = { openPanel, openVarEdit, openGraphCanvas };
+  const callbacksRef = useRef({ openPanel, openVarEdit, openSubCanvas });
+  callbacksRef.current = { openPanel, openVarEdit, openSubCanvas };
 
   // ---------- 草稿变更 → 同步节点(保留现有位置;新变量落自动位) ----------
   useEffect(() => {
@@ -448,7 +447,6 @@ export default function ProjectCanvasPage() {
                 onDelete={deleteVar}
               />
             )}
-            {sidePanel === "codex" && <CodexPlaceholder />}
           </SideSheet>
         </ReactFlowProvider>
       </div>
@@ -461,7 +459,11 @@ function buildNodes(
   d: Draft,
   usage: Record<string, number>,
   _base: LayoutMap,
-  cbs: { openPanel: (p: string) => void; openVarEdit: (k: string | null) => void; openGraphCanvas: (rect: DOMRect) => void },
+  cbs: {
+    openPanel: (p: string) => void;
+    openVarEdit: (k: string | null) => void;
+    openSubCanvas: (branch: "graph" | "codex", rect: DOMRect) => void;
+  },
   pos: LayoutMap,
 ): Node[] {
   const at = (id: string) => pos[id] ?? { x: 0, y: 0 };
@@ -507,8 +509,7 @@ function buildNodes(
         icon: "📖",
         title: "设定集",
         subtitle: "角色 / 场景实体卡",
-        placeholder: true,
-        onEdit: () => cbs.openPanel("codex"),
+        onOpen: (rect: DOMRect) => cbs.openSubCanvas("codex", rect),
       },
     },
     {
@@ -519,7 +520,7 @@ function buildNodes(
         icon: "🧭",
         title: "剧情流",
         subtitle: "分支图画布",
-        onOpen: (rect: DOMRect) => cbs.openGraphCanvas(rect),
+        onOpen: (rect: DOMRect) => cbs.openSubCanvas("graph", rect),
       },
     },
     {

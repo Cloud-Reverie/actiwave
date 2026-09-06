@@ -12,6 +12,8 @@ import type {
   ProjectUpdateInput,
   RegisterInput,
   UpdateMeInput,
+  CodexEntityCreateInput,
+  CodexEntityUpdateInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -252,6 +254,38 @@ export function useCreatorVariableUsage(id: string) {
     queryFn: () => api.creatorVariableUsage(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
+  });
+}
+
+/** 设定集实体卡列表(设定集画布;同款关聚焦防覆盖)。 */
+export function useCreatorCodex(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "codex"],
+    queryFn: () => api.creatorCodexList(id),
+    enabled: id.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 新建实体卡;成功后刷新列表。 */
+export function useCreatorCodexCreate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & CodexEntityCreateInput) =>
+      api.creatorCodexCreate(id, input),
+    onSuccess: (_d, v) =>
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+  });
+}
+
+/** 编辑实体卡(名称/profile);成功后刷新列表。 */
+export function useCreatorCodexUpdate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexEntityUpdateInput) =>
+      api.creatorCodexUpdate(id, slug, input),
+    onSuccess: (_d, v) =>
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
   });
 }
 

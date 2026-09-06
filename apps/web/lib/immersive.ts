@@ -6,5 +6,9 @@
  */
 export function isImmersivePath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
-  return /\/graph(\/shot\/[^/]+)?\/?$/.test(pathname) || /^\/create\/projects\/[^/]+\/?$/.test(pathname);
+  return (
+    /\/graph(\/shot\/[^/]+)?\/?$/.test(pathname) ||
+    /\/codex\/?$/.test(pathname) ||
+    /^\/create\/projects\/[^/]+\/?$/.test(pathname)
+  );
 }

@@ -30,6 +30,11 @@ import {
   type ShotSummary,
   type ShotUpdateInput,
   type VariableUsage,
+  CodexEntityCreateSchema,
+  CodexEntityUpdateSchema,
+  type CodexEntityCreateInput,
+  type CodexEntityInfo,
+  type CodexEntityUpdateInput,
 } from "@actiwave/api";
 import { z } from "zod";
 
@@ -69,6 +74,36 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<ProjectDetail> {
     return this.projects.get(user, id);
+  }
+
+  /** 设定集实体卡列表(设定集画布) */
+  @Get(":id/codex")
+  codexList(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<{ entities: CodexEntityInfo[] }> {
+    return this.projects.codexList(user, id);
+  }
+
+  /** 新建实体卡 */
+  @Post(":id/codex")
+  codexCreate(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(CodexEntityCreateSchema)) input: CodexEntityCreateInput,
+  ): Promise<CodexEntityInfo> {
+    return this.projects.codexCreate(user, id, input);
+  }
+
+  /** 编辑实体卡(名称/profile;slug 是引用锚不可改) */
+  @Patch(":id/codex/:slug")
+  codexUpdate(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(CodexEntityUpdateSchema)) input: CodexEntityUpdateInput,
+  ): Promise<CodexEntityInfo> {
+    return this.projects.codexUpdate(user, id, slug, input);
   }
 
   /** 变量引用计数(多段路径;Nest 精确段优先,与 :id 不冲突) */

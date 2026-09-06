@@ -264,6 +264,50 @@ export class ProjectsRepository {
     });
   }
 
+  /** 设定集实体卡行(设定集画布;profile/媒体从 doc 提取) */
+  async listCodex(projectId: string) {
+    const rows = await db
+      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc })
+      .from(cCodexEntities)
+      .where(eq(cCodexEntities.projectId, projectId))
+      .orderBy(cCodexEntities.createdAt);
+    return rows;
+  }
+
+  async findCodexRow(projectId: string, slug: string) {
+    const [row] = await db
+      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc })
+      .from(cCodexEntities)
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)));
+    return row;
+  }
+
+  async createCodex(
+    projectId: string,
+    input: { slug: string; type: "character" | "scene" | "item" | "custom"; name: string; doc: unknown },
+  ): Promise<void> {
+    await db.insert(cCodexEntities).values({
+      projectId,
+      type: input.type,
+      slug: input.slug,
+      name: input.name,
+      doc: input.doc,
+    });
+  }
+
+  async updateCodex(
+    projectId: string,
+    slug: string,
+    input: { name: string; doc: unknown },
+  ): Promise<boolean> {
+    const res = await db
+      .update(cCodexEntities)
+      .set({ name: input.name, doc: input.doc, updatedAt: new Date() })
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)))
+      .returning({ slug: cCodexEntities.slug });
+    return res.length > 0;
+  }
+
   /** 分镜全量 doc(变量引用计数用:effects + choice 选项效果都在正文里) */
   async listShotDocs(projectId: string): Promise<unknown[]> {
     const rows = await db

@@ -10,7 +10,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback } from "react";
 import { useTransitionRouter } from "next-view-transitions";
 
-export type CanvasKind = "project" | "graph" | "shot";
+export type CanvasKind = "project" | "codex" | "graph" | "shot";
 
 export interface CanvasLayer {
   kind: CanvasKind;
@@ -20,16 +20,17 @@ export interface CanvasLayer {
 
 /** 从路径推导画布栈(仅在沉浸画布路由下非空;栈底是作品层) */
 export function deriveCanvasStack(pathname: string): { layers: CanvasLayer[]; depth: number } {
-  // /create/projects/{id}[/graph][/shot/{shotId}]
-  const m = pathname.match(/^\/create\/projects\/([^/]+)(\/graph)?(\/shot\/([^/]+))?/);
+  // /create/projects/{id}[/graph[/shot/{shotId}] | /codex]
+  const m = pathname.match(/^\/create\/projects\/([^/]+)(\/graph|\/codex)?(\/shot\/([^/]+))?/);
   if (!m) return { layers: [], depth: -1 };
   const projectId = m[1]!;
-  const inGraph = Boolean(m[2]);
+  const branch = m[2]; // "/graph" | "/codex" | undefined
   const shotId = m[4];
   const layers: CanvasLayer[] = [
     { kind: "project", url: `/create/projects/${projectId}`, label: "作品" },
   ];
-  if (inGraph) layers.push({ kind: "graph", url: `/create/projects/${projectId}/graph`, label: "剧情流" });
+  if (branch === "/codex") layers.push({ kind: "codex", url: `/create/projects/${projectId}/codex`, label: "设定集" });
+  if (branch === "/graph") layers.push({ kind: "graph", url: `/create/projects/${projectId}/graph`, label: "剧情流" });
   if (shotId) layers.push({ kind: "shot", url: `/create/projects/${projectId}/graph/shot/${shotId}`, label: "分镜" });
   return { layers, depth: layers.length - 1 };
 }
@@ -111,7 +112,7 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
             });
           }}
         >
-          {layer.kind === "project" ? "作" : layer.kind === "graph" ? "剧" : "镜"}
+          {layer.kind === "project" ? "作" : layer.kind === "codex" ? "设" : layer.kind === "graph" ? "剧" : "镜"}
         </button>
       ))}
     </div>

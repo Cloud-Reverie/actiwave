@@ -286,6 +286,71 @@ export const creatorGraphRestoreEndpoint = defineEndpoint({
 export const VariableUsageSchema = z.record(z.string(), z.number().int().nonnegative());
 export type VariableUsage = z.infer<typeof VariableUsageSchema>;
 
+/** 实体卡视图(设定集画布):类型/名称/profile 固定展示;媒体计数(图/声音;视频未建) */
+export const CodexEntityInfoSchema = z.object({
+  slug: z.string(),
+  type: z.enum(CODEX_ENTITY_TYPE_VALUES),
+  name: z.string(),
+  profile: z.string(),
+  media: z.object({ images: z.number().int().nonnegative(), audio: z.boolean() }),
+});
+export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
+
+export const CodexEntityCreateSchema = z.object({
+  type: z.enum(CODEX_ENTITY_TYPE_VALUES),
+  name: z.string().trim().min(1, "名称不能为空").max(100),
+  profile: z.string().max(20_000).optional(),
+});
+export type CodexEntityCreateInput = z.infer<typeof CodexEntityCreateSchema>;
+
+export const CodexEntityUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    profile: z.string().max(20_000).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: "至少提供一个要更新的字段",
+  });
+export type CodexEntityUpdateInput = z.infer<typeof CodexEntityUpdateSchema>;
+
+export const creatorCodexListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/codex",
+  summary: "设定集实体卡列表(设定集画布数据)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: z.object({ entities: z.array(CodexEntityInfoSchema) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorCodexCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/codex",
+  summary: "新建实体卡(类型/名称/profile;媒体槽后续接资产系统)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: CodexEntityCreateSchema,
+  response: CodexEntityInfoSchema,
+  successStatus: 201,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorCodexUpdateEndpoint = defineEndpoint({
+  method: "PATCH",
+  path: "/api/creator/projects/{id}/codex/{slug}",
+  summary: "编辑实体卡(名称/profile;slug 是分镜引用锚,不可改)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: CodexEntityUpdateSchema,
+  response: CodexEntityInfoSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或实体卡不存在(或不属于你)" },
+});
+
 export const creatorVariableUsageEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/variables/usage",
@@ -310,6 +375,9 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
+  creatorCodexListEndpoint,
+  creatorCodexCreateEndpoint,
+  creatorCodexUpdateEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];
