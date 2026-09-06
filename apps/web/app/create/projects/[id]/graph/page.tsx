@@ -18,7 +18,6 @@ import {
   applyNodeChanges,
   getBezierPath,
   useStore,
-  type ConnectionLineComponentProps,
   type Edge,
   type EdgeProps,
   type Node,
@@ -122,32 +121,35 @@ function computeDepth(graph: Graph): Map<string, number> {
   return depth;
 }
 
-/** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform) */
+/** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform;React Flow 输出 translate+scale,
+ *  而非 matrix,且 translate 相对容器原点,需补容器在视口中的偏移) */
 function screenToCanvas(clientX: number, clientY: number): { x: number; y: number } {
   const vp = document.querySelector(".react-flow__viewport") as HTMLElement | null;
-  const m = vp ? vp.style.transform.match(/matrix\(([^)]+)\)/) : null;
-  const parts = (m?.[1] ?? "1,0,0,1,0,0").split(",").map(Number);
-  const a = parts[0] ?? 1;
-  const d = parts[3] ?? 1;
-  const e = parts[4] ?? 0;
-  const f = parts[5] ?? 0;
-  return { x: (clientX - e) / a, y: (clientY - f) / d };
+  const m = vp?.style.transform.match(
+    /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)(?:\s*scale\((-?[\d.]+)\))?/,
+  );
+  const box = vp?.parentElement?.getBoundingClientRect();
+  const tx = (m ? Number(m[1]) : 0) + (box?.left ?? 0);
+  const ty = (m ? Number(m[2]) : 0) + (box?.top ?? 0);
+  const zoom = m && m[3] !== undefined ? Number(m[3]) : 1;
+  return { x: (clientX - tx) / zoom, y: (clientY - ty) / zoom };
 }
 
-/** 源卡矩形上(上/下/右三边)距鼠标最近的点 */
-function closestEdgePoint(
+/**
+ * 鼠标到源卡「上-右-下」三边折线的正交投影:按鼠标相对卡片的水平带选边
+ * (上方→上边、下方→下边、卡高水平带内→右边),再在该边上取投影点(clamp 边长内)。
+ * 按方位连续换边,锚点沿 上边→右上角→右边→右下角→下边 滑动——
+ * 「最近点」方案拖拽时几乎永远落在同一条边上,选它会卡死在一条边。
+ */
+function projectToEdge(
   rect: { x: number; y: number; w: number; h: number },
   m: { x: number; y: number },
-): { x: number; y: number; side: "t" | "b" | "r" } {
+): { x: number; y: number; side: EdgePref } {
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
-  const candidates = [
-    { side: "t" as const, x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y },
-    { side: "b" as const, x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h },
-    { side: "r" as const, x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h) },
-  ];
-  return candidates.reduce((best, c) =>
-    Math.hypot(c.x - m.x, c.y - m.y) < Math.hypot(best.x - m.x, best.y - m.y) ? c : best,
-  );
+  if (m.y < rect.y) return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y, side: "t" };
+  if (m.y > rect.y + rect.h)
+    return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h, side: "b" };
+  return { x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h), side: "r" };
 }
 
 /**
@@ -310,12 +312,15 @@ const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
  * 自定义边:label 用 HTML overlay 渲染在连线上方。
  * 位置基准取贝塞尔曲线的**真实中点**(渲染隐形路径后用 getPointAtLength 采样,
  * 坐标均值/控制点均值对强弯曲线都会偏离曲线本体),水平直边例外(见下)。
- * 拖拽换出发点:按下边上任意位置即抓住左端,左端跟随鼠标在源卡边缘滑动
- * (data.dragAnchor 覆盖锚点),松手吸附到上/下/右锚点并记忆。
+ * 悬停/拖拽中加粗高亮为交互色(靛蓝,含箭头)。
+ * 拖拽换出发点:按下线上任意位置抓住左端——按下瞬间锚点不动(防点击跳变),
+ * 首次移动后锚点跟随鼠标在源卡「上-右-下」缘上的投影滑动(data.dragAnchor 覆盖),
+ * 松手吸附到所在边并记忆。
  */
 function GuardEdge(props: EdgeProps) {
   const measureRef = useRef<SVGPathElement | null>(null);
   const [mid, setMid] = useState<{ x: number; y: number } | null>(null);
+  const [hover, setHover] = useState(false);
   useEffect(() => {
     const el = measureRef.current;
     if (!el) return;
@@ -326,8 +331,9 @@ function GuardEdge(props: EdgeProps) {
   }, [props.sourceX, props.sourceY, props.targetX, props.targetY, props.sourceHandleId, props.targetHandleId]);
   const data = props.data as {
     danger?: boolean;
+    dragging?: boolean;
     dragAnchor?: { x: number; y: number; position: Position };
-    onDragStart?: (event: React.PointerEvent) => void;
+    onDragStart?: (side: EdgePref) => void;
   };
   // 拖拽中:source 锚点被 dragAnchor 覆盖(跟随鼠标在源卡边缘滑动)
   const dragAnchor = data?.dragAnchor;
@@ -359,19 +365,30 @@ function GuardEdge(props: EdgeProps) {
       ? Math.min(props.sourceY, props.targetY) - 52
       : mid.y;
   const danger = Boolean(data?.danger);
+  // 悬停或拖拽中:加粗并高亮为交互色(拖拽时外部 style 已注入同色,此处兜底覆盖)
+  const active = hover || Boolean(data?.dragging) || Boolean(dragAnchor);
+  const style = active
+    ? { ...(props.style ?? {}), stroke: "#4f46e5", strokeWidth: 3 }
+    : props.style;
+  const markerEnd =
+    active && props.markerEnd && typeof props.markerEnd === "object"
+      ? { ...props.markerEnd, color: "#4f46e5" }
+      : props.markerEnd;
   return (
     <>
       {/* 隐形测量路径:仅用于采样曲线中点 */}
       <path ref={measureRef} d={path} fill="none" stroke="none" />
-      <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
-      {/* 宽透明命中区:线上任意位置按下即开始拖拽换出发点 */}
+      <BaseEdge id={props.id} path={path} markerEnd={markerEnd} style={style} />
+      {/* 宽透明命中区:悬停高亮;线上任意位置按下即开始拖拽换出发点 */}
       <path
         d={path}
         fill="none"
         stroke="transparent"
         strokeWidth={20}
         style={{ cursor: "grab", pointerEvents: "all" }}
-        onPointerDown={(event) => data?.onDragStart?.(event)}
+        onPointerEnter={() => setHover(true)}
+        onPointerLeave={() => setHover(false)}
+        onPointerDown={() => data?.onDragStart?.((props.sourceHandleId as EdgePref | null) ?? "r")}
       />
       <EdgeLabelRenderer>
         {props.label && (
@@ -472,32 +489,20 @@ export default function ProjectGraphPage() {
   }, [graph, data, key, id]);
 
   /**
-   * 边出发点拖拽:在连线任意位置按下即抓住左端,跟随鼠标在源卡边缘滑动,
-   * 松手吸附到最近锚点(上/下/右)并记忆。右端不可拖。全程不动节点位置。
+   * 边出发点拖拽:在连线任意位置按下即抓住左端,跟随鼠标在源卡「上-右-下」缘上
+   * 滑动,松手按所在边提交偏好。右端不可拖。全程不动节点位置。
+   * 按下瞬间锚点不动(anchor=null 沿用 handle 现位),防止点击时左端跳变。
    */
   const [edgeDrag, setEdgeDrag] = useState<{
     edgeId: string;
     sourceId: string;
-    anchor: { x: number; y: number };
-    side: "t" | "r" | "b";
+    anchor: { x: number; y: number } | null;
+    side: EdgePref;
   } | null>(null);
 
-  const startEdgeDrag = useCallback(
-    (edgeId: string, sourceId: string, event: React.PointerEvent) => {
-      const node = nodes.find((n) => n.id === sourceId);
-      if (!node) return;
-      const rect = {
-        x: node.position.x,
-        y: node.position.y,
-        w: node.measured?.width ?? 230,
-        h: node.measured?.height ?? 80,
-      };
-      const canvas = screenToCanvas(event.clientX, event.clientY);
-      const cp = closestEdgePoint(rect, canvas);
-      setEdgeDrag({ edgeId, sourceId, anchor: { x: cp.x, y: cp.y }, side: cp.side });
-    },
-    [nodes],
-  );
+  const startEdgeDrag = useCallback((edgeId: string, sourceId: string, side: EdgePref) => {
+    setEdgeDrag({ edgeId, sourceId, anchor: null, side });
+  }, []);
 
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
@@ -523,14 +528,21 @@ export default function ProjectGraphPage() {
         label,
         data: {
           danger: undeclared,
-          dragAnchor: dragging
-            ? {
-                x: edgeDrag.anchor.x,
-                y: edgeDrag.anchor.y,
-                position: edgeDrag.side === "t" ? Position.Top : edgeDrag.side === "b" ? Position.Bottom : Position.Right,
-              }
-            : undefined,
-          onDragStart: (event: React.PointerEvent) => startEdgeDrag(id, e.from, event),
+          dragging,
+          dragAnchor:
+            dragging && edgeDrag.anchor
+              ? {
+                  x: edgeDrag.anchor.x,
+                  y: edgeDrag.anchor.y,
+                  position:
+                    edgeDrag.side === "t"
+                      ? Position.Top
+                      : edgeDrag.side === "b"
+                        ? Position.Bottom
+                        : Position.Right,
+                }
+              : undefined,
+          onDragStart: (side: EdgePref) => startEdgeDrag(id, e.from, side),
         },
         style: dragging
           ? { stroke: "#4f46e5", strokeWidth: 3 }
@@ -598,7 +610,7 @@ export default function ProjectGraphPage() {
     requestAnimationFrame(step);
   }, [graph, nodes, key]);
 
-  // 拖拽中:锚点跟随鼠标(限定在源卡的上/下/右三边),松手按锚点所在边提交偏好
+  // 拖拽中:锚点跟随鼠标在源卡「上-右-下」缘上的投影;松手按所在边提交偏好
   useEffect(() => {
     if (!edgeDrag) return;
     const onMove = (event: PointerEvent) => {
@@ -611,10 +623,12 @@ export default function ProjectGraphPage() {
         h: node.measured?.height ?? 80,
       };
       const canvas = screenToCanvas(event.clientX, event.clientY);
-      setEdgeDrag((d) => (d ? { ...d, anchor: closestEdgePoint(rect, canvas) } : d));
+      const p = projectToEdge(rect, canvas);
+      setEdgeDrag((d) => (d ? { ...d, anchor: { x: p.x, y: p.y }, side: p.side } : d));
     };
     const onUp = () => {
-      setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
+      // 纯点击(从未移动)不固化偏好,出发点保持原样
+      if (edgeDrag.anchor) setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
       setEdgeDrag(null);
     };
     document.addEventListener("pointermove", onMove);
