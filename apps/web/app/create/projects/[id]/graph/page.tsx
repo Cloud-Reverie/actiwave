@@ -312,7 +312,8 @@ const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
  * 自定义边:label 用 HTML overlay 渲染在连线上方。
  * 位置基准取贝塞尔曲线的**真实中点**(渲染隐形路径后用 getPointAtLength 采样,
  * 坐标均值/控制点均值对强弯曲线都会偏离曲线本体),水平直边例外(见下)。
- * 悬停/拖拽中加粗高亮为交互色(靛蓝,含箭头)。
+ * 悬停(hover)上报给页面层:高亮样式(线色/粗细/箭头)统一在 edges 层注入——
+ * 组件里 markerEnd 已是引擎解析后的 url(#…) 字符串,组件内改不了箭头颜色。
  * 拖拽换出发点:按下线上任意位置抓住左端——按下瞬间锚点不动(防点击跳变),
  * 首次移动后锚点跟随鼠标在源卡「上-右-下」缘上的投影滑动(data.dragAnchor 覆盖),
  * 松手吸附到所在边并记忆。
@@ -320,7 +321,6 @@ const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
 function GuardEdge(props: EdgeProps) {
   const measureRef = useRef<SVGPathElement | null>(null);
   const [mid, setMid] = useState<{ x: number; y: number } | null>(null);
-  const [hover, setHover] = useState(false);
   useEffect(() => {
     const el = measureRef.current;
     if (!el) return;
@@ -331,9 +331,9 @@ function GuardEdge(props: EdgeProps) {
   }, [props.sourceX, props.sourceY, props.targetX, props.targetY, props.sourceHandleId, props.targetHandleId]);
   const data = props.data as {
     danger?: boolean;
-    dragging?: boolean;
     dragAnchor?: { x: number; y: number; position: Position };
     onDragStart?: (side: EdgePref) => void;
+    onHover?: (hovered: boolean) => void;
   };
   // 拖拽中:source 锚点被 dragAnchor 覆盖(跟随鼠标在源卡边缘滑动)
   const dragAnchor = data?.dragAnchor;
@@ -365,29 +365,20 @@ function GuardEdge(props: EdgeProps) {
       ? Math.min(props.sourceY, props.targetY) - 52
       : mid.y;
   const danger = Boolean(data?.danger);
-  // 悬停或拖拽中:加粗并高亮为交互色(拖拽时外部 style 已注入同色,此处兜底覆盖)
-  const active = hover || Boolean(data?.dragging) || Boolean(dragAnchor);
-  const style = active
-    ? { ...(props.style ?? {}), stroke: "#4f46e5", strokeWidth: 3 }
-    : props.style;
-  const markerEnd =
-    active && props.markerEnd && typeof props.markerEnd === "object"
-      ? { ...props.markerEnd, color: "#4f46e5" }
-      : props.markerEnd;
   return (
     <>
       {/* 隐形测量路径:仅用于采样曲线中点 */}
       <path ref={measureRef} d={path} fill="none" stroke="none" />
-      <BaseEdge id={props.id} path={path} markerEnd={markerEnd} style={style} />
-      {/* 宽透明命中区:悬停高亮;线上任意位置按下即开始拖拽换出发点 */}
+      <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
+      {/* 宽透明命中区:悬停上报;线上任意位置按下即开始拖拽换出发点 */}
       <path
         d={path}
         fill="none"
         stroke="transparent"
         strokeWidth={20}
         style={{ cursor: "grab", pointerEvents: "all" }}
-        onPointerEnter={() => setHover(true)}
-        onPointerLeave={() => setHover(false)}
+        onPointerEnter={() => data?.onHover?.(true)}
+        onPointerLeave={() => data?.onHover?.(false)}
         onPointerDown={() => data?.onDragStart?.((props.sourceHandleId as EdgePref | null) ?? "r")}
       />
       <EdgeLabelRenderer>
@@ -504,6 +495,9 @@ export default function ProjectGraphPage() {
     setEdgeDrag({ edgeId, sourceId, anchor: null, side });
   }, []);
 
+  /** 悬停中的边 id(GuardEdge 上报;高亮样式统一在 edges 层注入) */
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
+
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     void prefsVersion; // 出发点偏好变化时重算
@@ -518,6 +512,7 @@ export default function ProjectGraphPage() {
       const sourceHandle = prefsRef.current[edgeKeyOf(e, i)] ?? auto;
       const id = edgeKeyOf(e, i);
       const dragging = edgeDrag?.edgeId === id;
+      const highlight = dragging || hoveredEdge === id;
       return {
         id,
         type: "guard",
@@ -528,7 +523,6 @@ export default function ProjectGraphPage() {
         label,
         data: {
           danger: undeclared,
-          dragging,
           dragAnchor:
             dragging && edgeDrag.anchor
               ? {
@@ -543,19 +537,20 @@ export default function ProjectGraphPage() {
                 }
               : undefined,
           onDragStart: (side: EdgePref) => startEdgeDrag(id, e.from, side),
+          onHover: (h: boolean) => setHoveredEdge(h ? id : null),
         },
-        style: dragging
+        style: highlight
           ? { stroke: "#4f46e5", strokeWidth: 3 }
           : undeclared
             ? { stroke: "#dc2626", strokeWidth: 2 }
             : { stroke: "#64748b", strokeWidth: 2 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: dragging ? "#4f46e5" : undeclared ? "#dc2626" : "#64748b",
+          color: highlight ? "#4f46e5" : undeclared ? "#dc2626" : "#64748b",
         },
       };
     });
-  }, [graph, declaredVars, basePos, prefsVersion, edgeDrag, startEdgeDrag]);
+  }, [graph, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, startEdgeDrag]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
