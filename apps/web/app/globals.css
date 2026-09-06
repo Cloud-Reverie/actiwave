@@ -1352,3 +1352,38 @@ button.ghost {
 .graph-sidepanel-body input {
   margin-bottom: 6px;
 }
+
+/* 画布右键上下文菜单(功能入口;点选后右侧滑出对应面板) */
+.graph-contextmenu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 172px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 4px;
+}
+
+.graph-contextmenu button {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: #374151;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.graph-contextmenu button:hover:not(:disabled) {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.graph-contextmenu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

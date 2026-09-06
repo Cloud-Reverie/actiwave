@@ -38,7 +38,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
-import { CanvasSidePanel, EdgeEditPanel } from "./edit-panels";
+import { SidePanel, EdgeEditPanel } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
@@ -76,8 +76,8 @@ export default function ProjectGraphPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
-  /** 右侧滑入面板(右键空白处打开;自动布局在顶栏) */
-  const [sidePanel, setSidePanel] = useState<"canvas" | null>(null);
+  /** 右侧滑入面板(右键菜单点选功能后滑出) */
+  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | null>(null);
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
@@ -547,12 +547,25 @@ export default function ProjectGraphPage() {
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty, layoutDirty]);
 
-  // ---------- 右键空白处:新节点落点记在右键位置,右侧滑入业务面板 ----------
-  const openSidePanel = useCallback(
+  // ---------- 右键空白处:上下文菜单(功能入口;点选后右侧滑出对应面板) ----------
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; pos: { x: number; y: number } } | null>(null);
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".graph-contextmenu")) setCtxMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [ctxMenu]);
+
+  const openPaneMenu = useCallback(
     (event: React.MouseEvent | MouseEvent, position?: { x: number; y: number }) => {
       event.preventDefault();
-      dropAtRef.current = position ?? viewportCenter();
-      setSidePanel("canvas");
+      setCtxMenu({
+        x: Math.min(event.clientX, window.innerWidth - 190),
+        y: Math.min(event.clientY, window.innerHeight - 130),
+        pos: position ?? viewportCenter(),
+      });
     },
     [],
   );
@@ -607,7 +620,7 @@ export default function ProjectGraphPage() {
               onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
-              onPaneContextMenu={openSidePanel}
+              onPaneContextMenu={openPaneMenu}
               onNodeContextMenu={(e) => e.preventDefault()}
               onEdgeContextMenu={(e) => e.preventDefault()}
               onNodesDelete={onNodesDelete}
@@ -652,17 +665,50 @@ export default function ProjectGraphPage() {
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>
+            {ctxMenu && (
+              <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setSidePanel("shot");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加分镜
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dropAtRef.current = ctxMenu.pos;
+                    setSidePanel("ending");
+                    setCtxMenu(null);
+                  }}
+                >
+                  ➕ 添加结局
+                </button>
+                <button
+                  type="button"
+                  disabled={!dirty}
+                  onClick={() => {
+                    discard();
+                    setCtxMenu(null);
+                  }}
+                >
+                  ↩ 放弃未保存的编辑
+                </button>
+              </div>
+            )}
             <div className={`graph-sidepanel${sidePanel ? " open" : ""}`} aria-hidden={!sidePanel}>
-              {sidePanel === "canvas" && (
-                <CanvasSidePanel
+              {sidePanel && (
+                <SidePanel
+                  kind={sidePanel}
                   shots={shots}
                   usedShotIds={usedShotIds}
                   busy={creatingShot}
-                  dirty={dirty}
                   onPickShot={pickShot}
                   onCreateShot={createShot}
                   onCreateEnding={createEnding}
-                  onDiscard={discard}
                   onClose={() => setSidePanel(null)}
                 />
               )}
