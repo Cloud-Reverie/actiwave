@@ -132,3 +132,16 @@
 - **动效**:View Transitions API(next-view-transitions@0.3.5 解 Next App Router 时机),旧画布收缩向左上角球、新画布自被点卡片位置展开(--vt-x/y CSS 变量);不支持的浏览器降级为直切。
 - **交互约定**:双击分镜卡=下钻(高频),编辑分镜移至右键;下钻前 dirty/layoutDirty 拦截并提示先保存(路由卸载即丢)。悬浮球三层字标:作/剧/镜;左→右=后退球+栈层,当前层高亮。
 - 占位与后续:分镜画布暂为标题/意图占位(拍级时间轴编辑器后置);作品详情页保持现有形态(点分支图卡带动效下钻),详情页自身"画布化"(设定集/资产卡自由摆放)留待内容模型细化后立项。
+
+## ADR-018 · Beat 拍平为分镜表行 + @ 语法资产引用(2026-09-07)
+
+**背景**:分镜详情页立项(画布 + 分镜表);原 beat 判别联合(bg/sprite/shot/line/narration/bgm/sfx/choice/wait)与"每行一拍、行行同构"的分镜表模型不匹配。
+
+**决策**:
+- **Beat 同构行**(8 列):durationMs(默认 2000)/ description / shotSize(12 值中文枚举,默认"中景")/ cameraMove(9 值,默认"固定")/ lighting / dialogue({speaker,text}[])/ sfx;镜号=视图序号不存。
+- **资产引用 = @ 语法**:description 与 dialogue 中 `@名`(实体 name/slug 精确匹配);分镜页自动布局提取 @ 并集为上方资产卡;validateProject 校验未知 @。**Shot.scene/characters 移除**,引用单轨走 @。
+- **类型收敛**:choice/wait 移除;bg/sprite 移除(画面=描述+镜位+运镜+光影,生成时自动拼实体卡);bgm 升分镜级 Shot.bgm。
+- **不做向前兼容**:消费端未上线,v1 内直接重定义;存量 c_shots 懒迁移(读到旧结构即转换回写:shot→行、line/narration 并入前行 dialogue、sfx 并入前行、bgm→Shot.bgm、scene/characters→首行 @ 前缀,其余丢弃)。
+- 镜位/运镜用**中文枚举值直接存储**(受控词表即导演语言,零映射;AI 中文语境生成直出)。
+
+**后果**:runtime/生成管线未落地故无下游改造;beats 编辑 = 表行 CRUD;后续资产系统接入时 @ 解析即关联卡数据源。
