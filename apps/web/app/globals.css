@@ -1544,8 +1544,9 @@ button.ghost {
 
 @keyframes vt-expand {
   from {
-    transform: translate(calc(var(--vt-x, 50vw) - 50vw), calc(var(--vt-y, 50vh) - 50vh)) scale(0.22);
-    opacity: 0;
+    /* 起点即悬浮球大小且不透明:画布 visibly 从球里长出来 */
+    transform: translate(calc(var(--vt-x, 50vw) - 50vw), calc(var(--vt-y, 50vh) - 50vh)) scale(0.045);
+    opacity: 1;
   }
 }
 
