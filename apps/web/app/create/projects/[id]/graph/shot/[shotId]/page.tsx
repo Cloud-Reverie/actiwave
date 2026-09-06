@@ -30,8 +30,9 @@ export default function ShotCanvasPage() {
 
   return (
     <div className="graph-page">
+      {/* 球在画布容器之外:转场组独立于 canvas-stage,不随画布收放 */}
+      <CanvasStackNav titles={{ shot: shot?.title ?? "分镜" }} />
       <div className="graph-canvas">
-        <CanvasStackNav titles={{ shot: shot?.title ?? "分镜" }} />
         <div className="graph-empty">
           <h3>{shot ? shot.title : shotId}</h3>
           {shot?.intent && <p className="hint">{shot.intent}</p>}

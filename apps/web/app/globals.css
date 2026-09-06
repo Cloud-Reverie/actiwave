@@ -1439,9 +1439,10 @@ button.ghost {
 }
 
 /* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ----------
- * 不设独立转场组:根快照交叉淡化本身就原地渐变(高亮切换/出现消失),
- * 单独开组会与根快照里的球像素叠画造成抖动 */
+ * 独立转场组(挂在根组下,DOM 已移出画布容器):
+ * 组不位移/不缩放(钉在左上角),内容交叉淡化(高亮切换渐变、进出沉浸层淡入淡出) */
 .canvas-stack-nav {
+  view-transition-name: canvas-stack-nav;
   position: fixed;
   top: 12px;
   left: 12px;
@@ -1511,6 +1512,31 @@ button.ghost {
     /* 起点即悬浮球大小且不透明:画布 visibly 从球里长出来 */
     transform: translate(calc(var(--vt-x, 50vw) - 50vw), calc(var(--vt-y, 50vh) - 50vh)) scale(0.045);
     opacity: 1;
+  }
+}
+
+/* 悬浮球组:位置恒定(禁位移/缩放),新旧快照交叉淡化 */
+::view-transition-group(canvas-stack-nav) {
+  animation: none;
+}
+
+::view-transition-old(canvas-stack-nav) {
+  animation: vt-nav-fade-out 0.25s ease both;
+}
+
+::view-transition-new(canvas-stack-nav) {
+  animation: vt-nav-fade-in 0.25s ease both;
+}
+
+@keyframes vt-nav-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-nav-fade-in {
+  from {
+    opacity: 0;
   }
 }
 

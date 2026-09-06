@@ -35,7 +35,6 @@ import {
   type NodeChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
@@ -737,6 +736,9 @@ export default function ProjectGraphPage() {
 
   return (
     <div className="graph-page">
+      {/* 画布栈悬浮球:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
+          否则画布收缩会带着球一起跑,ADR-017) */}
+      <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
       {graph ? (
         <div className="graph-canvas">
           <ReactFlowProvider>
@@ -770,10 +772,6 @@ export default function ProjectGraphPage() {
               minZoom={0.15}
               fitView
             >
-              {/* 左上角:画布栈悬浮球(后退 + 各层画布;ADR-017) */}
-              <Panel position="top-left">
-                <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
-              </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
                   <button type="button" className="graph-btn" onClick={autoLayout}>
@@ -1018,14 +1016,6 @@ export default function ProjectGraphPage() {
         </div>
       ) : (
         <div className="graph-canvas">
-          <Panel position="top-left">
-            <div className="graph-float">
-              <Link className="graph-back" href={`/create/projects/${id}`} aria-label="返回作品详情">
-                ←
-              </Link>
-              <span className="graph-title">{project?.title ?? "…"}</span>
-            </div>
-          </Panel>
           <div className="graph-empty">
             <h3>还没有分支图</h3>
             <p className="hint">从 start 节点开始,用「+ 分镜 / + 结局」搭建剧情流。</p>
