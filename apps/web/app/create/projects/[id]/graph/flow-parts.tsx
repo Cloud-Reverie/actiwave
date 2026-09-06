@@ -120,6 +120,12 @@ function GuardEdge(props: EdgeProps) {
       {/* 隐形测量路径:仅用于采样曲线中点 */}
       <path ref={measureRef} d={path} fill="none" stroke="none" />
       <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
+      {/* 流光光珠:沿路径起点→终点滚动(与作品画布同款,SMIL 零 JS) */}
+      <g className="canvas-flow-orb" pointerEvents="none">
+        <circle r={6} fill="#818cf8" opacity={0.22} />
+        <circle r={2.6} fill="#6366f1" />
+        <animateMotion dur="2.2s" repeatCount="indefinite" path={path} />
+      </g>
       {/* 宽透明命中区:悬停上报;线上任意位置按下即开始拖拽换出发点 */}
       <path
         d={path}
