@@ -1486,11 +1486,11 @@ button.ghost {
  * 下钻:旧画布收缩向左上角悬浮球,新画布从被点卡片的位置展开(--vt-x/y 由点击处写入);
  * 返回:旧画布同样收缩,新画布自中心展开(变量缺省即中心)。 */
 ::view-transition-old(root) {
-  animation: vt-collapse 0.32s cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: vt-collapse 1.2s cubic-bezier(0.4, 0, 0.2, 1) both; /* 调试期放慢 0.32s */
 }
 
 ::view-transition-new(root) {
-  animation: vt-expand 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: vt-expand 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; /* 调试期放慢 0.38s */
 }
 
 @keyframes vt-collapse {
