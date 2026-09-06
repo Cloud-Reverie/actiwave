@@ -1537,7 +1537,7 @@ button.ghost {
 
 @keyframes vt-collapse {
   to {
-    transform: translate(calc(-50vw + 76px), calc(-50vh + 28px)) scale(0.06);
+    transform: translate(calc(var(--vt-cx, 76px) - 50vw), calc(var(--vt-cy, 28px) - 50vh)) scale(0.05);
     opacity: 0.4;
   }
 }

@@ -34,7 +34,29 @@ export function deriveCanvasStack(pathname: string): { layers: CanvasLayer[]; de
   return { layers, depth: layers.length - 1 };
 }
 
-/** 左上角悬浮球导航;仅在 graph/shot 沉浸层渲染(作品层是详情页,有自己的壳) */
+/** 写转场坐标对:expand 起点(--vt-x/y)与 collapse 终点(--vt-cx/cy),屏幕像素 */
+function setTransitionPoints(
+  expand?: { x: number; y: number } | null,
+  collapse?: { x: number; y: number } | null,
+) {
+  const root = document.documentElement;
+  if (expand) {
+    root.style.setProperty("--vt-x", `${expand.x}px`);
+    root.style.setProperty("--vt-y", `${expand.y}px`);
+  }
+  if (collapse) {
+    root.style.setProperty("--vt-cx", `${collapse.x}px`);
+    root.style.setProperty("--vt-cy", `${collapse.y}px`);
+  }
+}
+
+const centerOf = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+
+/** 左上角悬浮球导航;仅在 graph/shot 沉浸层渲染(作品层是详情页,有自己的壳)。
+ *  转场方向感:离开的画布收进「后退球」,进入的画布从「目标层的球」扩散出来。 */
 export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind, string>> }) {
   const pathname = usePathname() ?? "";
   const router = useTransitionRouter();
@@ -42,14 +64,15 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
   // 作品层(栈长 1)= 非沉浸详情页,不显示
   if (depth < 1) return null;
 
+  const parent = layers[depth - 1]!;
+
   const go = useCallback(
-    (url: string) => {
+    (url: string, points: { expand?: { x: number; y: number } | null; collapse?: { x: number; y: number } | null }) => {
+      setTransitionPoints(points.expand, points.collapse);
       router.push(url);
     },
     [router],
   );
-
-  const parent = layers[depth - 1]!;
 
   return (
     <div className="canvas-stack-nav">
@@ -58,7 +81,14 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
         className="canvas-ball back"
         aria-label={`返回${parent.label}`}
         title={`返回${parent.label}`}
-        onClick={() => go(parent.url)}
+        onClick={(e) =>
+          go(parent.url, {
+            collapse: centerOf(e.currentTarget), // 当前画布收进后退球
+            expand: document.querySelector(`.canvas-ball[data-layer="${depth - 1}"]`)
+              ? centerOf(document.querySelector(`.canvas-ball[data-layer="${depth - 1}"]`)!)
+              : centerOf(e.currentTarget), // 前一画布从它自己的球扩散
+          })
+        }
       >
         ←
       </button>
@@ -66,10 +96,17 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
         <button
           key={layer.url}
           type="button"
+          data-layer={i}
           className={`canvas-ball${i === depth ? " active" : ""}`}
           aria-label={titles?.[layer.kind] ?? layer.label}
           title={titles?.[layer.kind] ?? layer.label}
-          onClick={() => i !== depth && go(layer.url)}
+          onClick={(e) => {
+            if (i === depth) return;
+            go(layer.url, {
+              expand: centerOf(e.currentTarget), // 进入的画布从被点球扩散
+              collapse: centerOf(document.querySelector('.canvas-ball[data-layer="' + depth + '"]') ?? e.currentTarget), // 当前画布收进自己的球
+            });
+          }}
         >
           {layer.kind === "project" ? "作" : layer.kind === "graph" ? "剧" : "镜"}
         </button>

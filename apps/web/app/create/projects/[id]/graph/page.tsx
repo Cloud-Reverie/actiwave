@@ -162,7 +162,7 @@ export default function ProjectGraphPage() {
 
   /** 双击分镜卡 → 下钻分镜画布(画布栈第三层,ADR-017)。
    *  未保存的结构/布局先拦住(路由切换会卸载本画布,编辑会丢)。
-   *  卡片 rect 写入 CSS 变量供 view-transition 展开动画取起点。 */
+   *  转场方向:新画布自卡片位置扩散,当前画布收进它自己的悬浮球(剧)。 */
   const vtRouter = useTransitionRouter();
   const openShotCanvas = useCallback(
     (shotId: string, rect: DOMRect) => {
@@ -173,6 +173,12 @@ export default function ProjectGraphPage() {
       const root = document.documentElement;
       root.style.setProperty("--vt-x", `${rect.left + rect.width / 2}px`);
       root.style.setProperty("--vt-y", `${rect.top + rect.height / 2}px`);
+      const activeBall = document.querySelector(".canvas-ball.active");
+      if (activeBall) {
+        const r = activeBall.getBoundingClientRect();
+        root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
+        root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
+      }
       vtRouter.push(`/create/projects/${id}/graph/shot/${shotId}`);
     },
     [dirty, layoutDirty, id, vtRouter],
