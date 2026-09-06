@@ -4,8 +4,8 @@
  * 分镜画布(画布栈第三层,ADR-018 分镜表):上方 @ 引用资产卡(复用设定集卡样式,
  * 双击跳设定集画布)、中间分镜卡(title/intent)、下方 beats 大表卡。
  * 拍 = 表行(时长/情节描述/镜位/运镜/光影/对白旁白/音效);镜号 = 行序号。
- * 编辑模型:草稿(双击卡片/表行 → SideSheet)+ 顶栏保存(PATCH);
- * 「自动布局」重排三段并整图入屏(资产卡随 @ 引用实时增删)。
+ * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
+ * 表头加号加一拍(默认行),行尾 ✕ 删拍;「自动布局」重排三段并整图入屏。
  */
 import { useCreatorProject, useCreatorShot } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
@@ -32,6 +32,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { Loading } from "@/components/loading";
+import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
 import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
@@ -39,6 +40,34 @@ import { codexTypeLabel } from "../../../codex/codex-parts";
 
 const SHOT_SIZES = ShotSize.options;
 const CAMERA_MOVES = CameraMove.options;
+
+/** 可编辑的拍字段(单元格列) */
+type BeatField = "durationMs" | "description" | "shotSize" | "cameraMove" | "lighting" | "dialogue" | "sfx";
+const BEAT_FIELD_LABEL: Record<BeatField, string> = {
+  durationMs: "时长",
+  description: "情节描述",
+  shotSize: "镜位",
+  cameraMove: "运镜",
+  lighting: "光影氛围",
+  dialogue: "对白 / 旁白",
+  sfx: "音效",
+};
+
+/**
+ * 布局常量与 globals.css 卡宽同步:hub 260 / 资产卡 230 / 表卡 min(920px,86vw)。
+ * 全图以分镜卡中轴对齐(表卡、资产排中心 = 分镜卡中心),分镜→表的连线才是垂直直线——
+ * 两卡 handle 都在自身中点,左上角对齐会把 260px 的分镜卡和 920px 的表卡错开 300+px。
+ */
+const SHOT_CARD_W = 260;
+const ASSET_CARD_W = 230;
+const beatsTableW = () => Math.min(920, window.innerWidth * 0.86);
+const beatsTablePos = () => ({ x: SHOT_CARD_W / 2 - beatsTableW() / 2, y: 200 });
+
+/** 资产卡横排位(节点 id 是 asset:{slug},布局表 key 必须同源,否则节点落兜底位叠死) */
+const assetRowPos = (i: number, n: number) => ({
+  x: SHOT_CARD_W / 2 + (i - (n - 1) / 2) * 270 - ASSET_CARD_W / 2,
+  y: -360,
+});
 
 /** @ 高亮渲染:命中实体蓝、未命中红(保存会被服务端校验拦) */
 function renderMentions(text: string, entityIndex: Map<string, CodexEntityInfo>) {
@@ -102,21 +131,25 @@ function AssetCardNode({ data }: NodeProps) {
   );
 }
 
-/** beats 大表卡:每行一拍,双击行编辑;表尾加拍 */
+/** beats 大表卡:每行一拍,双击单元格编辑单列;表头加号加拍,行尾 ✕ 删拍 */
 function BeatsTableNode({ data }: NodeProps) {
   const d = data as {
     beats: Beat[];
     entityIndex: Map<string, CodexEntityInfo>;
-    onRowEdit?: (index: number) => void;
+    onCellEdit?: (index: number, field: BeatField) => void;
+    onRemove?: (index: number) => void;
     onAdd?: () => void;
   };
+  const cell = (i: number, field: BeatField) => ({
+    onDoubleClick: () => d.onCellEdit?.(i, field),
+  });
   return (
     <div className="canvas-node beats-table">
       <Handle id="t" type="target" position={Position.Top} />
       <div className="beats-table-head">
-        <h4>分镜表</h4>
-        <button type="button" className="graph-btn ghost" onClick={() => d.onAdd?.()}>
-          ➕ 加一拍
+        <h4>Beats</h4>
+        <button type="button" className="beats-add-btn" title="加一拍" onClick={() => d.onAdd?.()}>
+          ＋
         </button>
       </div>
       <table className="beats-table-grid">
@@ -130,18 +163,29 @@ function BeatsTableNode({ data }: NodeProps) {
             <th className="col-desc">光影氛围</th>
             <th className="col-desc">对白 / 旁白</th>
             <th>音效</th>
+            <th className="col-op" aria-label="操作" />
           </tr>
         </thead>
         <tbody>
           {d.beats.map((b, i) => (
-            <tr key={i} onDoubleClick={() => d.onRowEdit?.(i)} title="双击编辑本拍">
+            <tr key={i}>
               <td className="num">{i + 1}</td>
-              <td className="num">{(b.durationMs / 1000).toFixed(1)}s</td>
-              <td className="col-desc">{renderMentions(b.description, d.entityIndex) || <em>—</em>}</td>
-              <td>{b.shotSize}</td>
-              <td>{b.cameraMove}</td>
-              <td className="col-desc">{b.lighting || <em>—</em>}</td>
-              <td className="col-desc">
+              <td className="num editable" {...cell(i, "durationMs")}>
+                {(b.durationMs / 1000).toFixed(1)}s
+              </td>
+              <td className="col-desc editable" {...cell(i, "description")}>
+                {renderMentions(b.description, d.entityIndex) || <em>—</em>}
+              </td>
+              <td className="editable" {...cell(i, "shotSize")}>
+                {b.shotSize}
+              </td>
+              <td className="editable" {...cell(i, "cameraMove")}>
+                {b.cameraMove}
+              </td>
+              <td className="col-desc editable" {...cell(i, "lighting")}>
+                {b.lighting || <em>—</em>}
+              </td>
+              <td className="col-desc editable" {...cell(i, "dialogue")}>
                 {b.dialogue.length === 0 ? (
                   <em>—</em>
                 ) : (
@@ -153,12 +197,25 @@ function BeatsTableNode({ data }: NodeProps) {
                   ))
                 )}
               </td>
-              <td>{b.sfx || <em>—</em>}</td>
+              <td className="editable" {...cell(i, "sfx")}>
+                {b.sfx || <em>—</em>}
+              </td>
+              <td className="col-op">
+                <button
+                  type="button"
+                  className="beat-del"
+                  title={d.beats.length <= 1 ? "至少保留一拍" : "删除本拍"}
+                  disabled={d.beats.length <= 1}
+                  onClick={() => d.onRemove?.(i)}
+                >
+                  ✕
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="beats-table-foot">双击行编辑 · @实体名 引用资产(自动布局展示关联卡)</p>
+      <p className="beats-table-foot">双击单元格编辑 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡</p>
     </div>
   );
 }
@@ -176,9 +233,9 @@ export default function ShotCanvasPage() {
   const [draft, setDraft] = useState<Shot | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [sidePanel, setSidePanel] = useState<"info" | "beat" | null>(null);
+  const [sidePanel, setSidePanel] = useState<"info" | "cell" | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const [editBeat, setEditBeat] = useState<number | null>(null); // 编辑中的拍下标;null=新拍
+  const [editCell, setEditCell] = useState<{ index: number; field: BeatField } | null>(null); // 正在编辑的单元格
   const [nodes, setNodes] = useState<Node[]>([]);
   const nodesRef = useRef<Node[]>([]);
   useEffect(() => {
@@ -231,10 +288,19 @@ export default function ShotCanvasPage() {
     setSaveError(null);
     setSidePanel("info");
   }, []);
-  const openBeat = useCallback((index: number | null) => {
+  const openCell = useCallback((index: number, field: BeatField) => {
     setSaveError(null);
-    setEditBeat(index);
-    setSidePanel("beat");
+    setEditCell({ index, field });
+    setSidePanel("cell");
+  }, []);
+  /** 加一拍:直接落一行默认拍(再去各列编辑内容) */
+  const addBeat = useCallback(() => {
+    setSaveError(null);
+    setDraft((d) => (d ? { ...d, beats: [...d.beats, emptyBeat()] } : d));
+  }, []);
+  /** 删一拍:至少保留一拍(Shot schema min(1)) */
+  const removeBeat = useCallback((index: number) => {
+    setDraft((d) => (d && d.beats.length > 1 ? { ...d, beats: d.beats.filter((_, i) => i !== index) } : d));
   }, []);
   const contentDirty =
     draft && lastSavedRef.current
@@ -263,20 +329,18 @@ export default function ShotCanvasPage() {
   );
   const contentDirtyRef = useRef(false);
   contentDirtyRef.current = contentDirty;
-  const cbsRef = useRef({ openInfo, openBeat, openCodex });
-  cbsRef.current = { openInfo, openBeat, openCodex };
+  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, openCodex });
+  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, openCodex };
 
   /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方) */
   useEffect(() => {
     if (!draft) return;
     setNodes((prev) => {
       const cur = Object.fromEntries(prev.map((n) => [n.id, { ...n.position }]));
-      const n = referenced.length;
-      const assetPos = (i: number) => ({ x: i * 270 - ((n - 1) * 270) / 2, y: -360 });
       const base: Record<string, { x: number; y: number }> = {
         shot: { x: 0, y: 0 },
-        table: { x: 0, y: 360 },
-        ...Object.fromEntries(referenced.map((_, i) => [`asset:${i}`, assetPos(i)])),
+        table: beatsTablePos(),
+        ...Object.fromEntries(referenced.map((e, i) => [`asset:${e.slug}`, assetRowPos(i, referenced.length)])),
       };
       const mk = (
         nodeId: string,
@@ -306,8 +370,9 @@ export default function ShotCanvasPage() {
         mk("table", "beatsTable", {
           beats: draft.beats,
           entityIndex,
-          onRowEdit: (i: number) => cbsRef.current.openBeat(i),
-          onAdd: () => cbsRef.current.openBeat(null),
+          onCellEdit: (i: number, field: BeatField) => cbsRef.current.openCell(i, field),
+          onRemove: (i: number) => cbsRef.current.removeBeat(i),
+          onAdd: () => cbsRef.current.addBeat(),
         }),
       ];
     });
@@ -319,13 +384,12 @@ export default function ShotCanvasPage() {
   }, []);
   const autoLayout = useCallback(() => {
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
-    const n = referenced.length;
     const to: Record<string, { x: number; y: number }> = {
       shot: { x: 0, y: 0 },
-      table: { x: 0, y: 360 },
+      table: beatsTablePos(),
     };
-    referenced.forEach((_, i) => {
-      to[`asset:${i}`] = { x: i * 270 - ((n - 1) * 270) / 2, y: -360 };
+    referenced.forEach((e, i) => {
+      to[`asset:${e.slug}`] = assetRowPos(i, referenced.length);
     });
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -385,19 +449,12 @@ export default function ShotCanvasPage() {
     setDraft((d) => (d ? { ...d, title, intent } : d));
     setSidePanel(null);
   }, []);
-  const commitBeat = useCallback(
-    (index: number | null, beat: Beat | null) => {
-      setDraft((d) => {
-        if (!d) return d;
-        if (index === null) return { ...d, beats: [...d.beats, beat ?? emptyBeat()] };
-        if (beat === null) return { ...d, beats: d.beats.filter((_, i) => i !== index) };
-        return { ...d, beats: d.beats.map((b, i) => (i === index ? beat : b)) };
-      });
-      setSidePanel(null);
-      setEditBeat(null);
-    },
-    [],
-  );
+  /** 单元格编辑落草稿:只写回该拍该列,其余不动 */
+  const commitCell = useCallback((index: number, field: BeatField, value: Beat[BeatField]) => {
+    setDraft((d) => (d ? { ...d, beats: d.beats.map((b, i) => (i === index ? { ...b, [field]: value } : b)) } : d));
+    setSidePanel(null);
+    setEditCell(null);
+  }, []);
 
   const save = useCallback(async () => {
     const d = draft;
@@ -435,7 +492,7 @@ export default function ShotCanvasPage() {
       </main>
     );
 
-  const editingBeat = editBeat !== null ? (draft?.beats[editBeat] ?? null) : null;
+  const editingBeat = editCell !== null ? (draft?.beats[editCell.index] ?? null) : null;
 
   return (
     <div className="graph-page">
@@ -476,7 +533,7 @@ export default function ShotCanvasPage() {
             </Panel>
             <Panel position="bottom-center">
               <span className="graph-hint">
-                双击表行编辑拍 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
+                双击单元格编辑拍 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
               </span>
             </Panel>
             <Background gap={24} />
@@ -485,7 +542,7 @@ export default function ShotCanvasPage() {
           </ReactFlow>
           {ctxMenu && (
             <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
-              <button type="button" onClick={() => { openBeat(null); setCtxMenu(null); }}>
+              <button type="button" onClick={() => { addBeat(); setCtxMenu(null); }}>
                 ➕ 加一拍
               </button>
               <button
@@ -507,8 +564,11 @@ export default function ShotCanvasPage() {
           )}
           <SideSheet
             open={sidePanel !== null}
-            title={sidePanel === "info" ? "分镜信息" : editBeat !== null ? `编辑第 ${editBeat + 1} 拍` : "添加一拍"}
-            onClose={() => setSidePanel(null)}
+            title={sidePanel === "info" ? "分镜信息" : editCell ? `第 ${editCell.index + 1} 拍 · ${BEAT_FIELD_LABEL[editCell.field]}` : ""}
+            onClose={() => {
+              setSidePanel(null);
+              setEditCell(null);
+            }}
           >
             {sidePanel === "info" && draft && (
               <ShotInfoControls
@@ -518,13 +578,14 @@ export default function ShotCanvasPage() {
                 onCommit={commitInfo}
               />
             )}
-            {sidePanel === "beat" && draft && (
-              <BeatControls
-                key={editBeat ?? "new"}
+            {sidePanel === "cell" && draft && editCell && editingBeat && (
+              <CellControls
+                key={`${editCell.index}:${editCell.field}`}
                 beat={editingBeat}
-                entityNames={[...entityIndex.keys()]}
+                field={editCell.field}
+                entities={entities}
                 busy={saving}
-                onCommit={(beat, remove) => commitBeat(editBeat, remove ? null : beat)}
+                onCommit={(value) => commitCell(editCell.index, editCell.field, value)}
               />
             )}
           </SideSheet>
@@ -577,40 +638,95 @@ function ShotInfoControls({
   );
 }
 
-/** 单拍编辑:时长/描述/镜位/运镜/光影/对白列表/音效;编辑态可删本拍 */
-function BeatControls({
+/** 单元格编辑:只编辑一拍的一列(时长/描述/镜位/运镜/光影/对白/音效) */
+function CellControls({
   beat,
-  entityNames,
+  field,
+  entities,
   busy,
   onCommit,
 }: {
-  beat: Beat | null;
-  entityNames: string[];
+  beat: Beat;
+  field: BeatField;
+  entities: CodexEntityInfo[];
   busy: boolean;
-  onCommit: (beat: Beat, remove?: boolean) => void;
+  onCommit: (value: Beat[BeatField]) => void;
 }) {
-  const [draft, setDraft] = useState<Beat>(beat ?? emptyBeat());
-  const set = <K extends keyof Beat>(k: K, v: Beat[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  const [durationSec, setDurationSec] = useState(beat.durationMs / 1000);
+  const [text, setText] = useState(() =>
+    field === "description" ? beat.description : field === "lighting" ? beat.lighting : field === "sfx" ? beat.sfx : "",
+  );
+  const [enumVal, setEnumVal] = useState<string>(
+    field === "shotSize" ? beat.shotSize : field === "cameraMove" ? beat.cameraMove : "",
+  );
+  const [dialogue, setDialogue] = useState<Beat["dialogue"]>(beat.dialogue);
+
+  const originText =
+    field === "description" ? beat.description : field === "lighting" ? beat.lighting : field === "sfx" ? beat.sfx : "";
+  const entityNames = new Set(entities.flatMap((e) => [e.slug, e.name]));
+  const dirty = (() => {
+    switch (field) {
+      case "durationMs":
+        return Math.round(durationSec * 1000) !== beat.durationMs;
+      case "shotSize":
+      case "cameraMove":
+        return enumVal !== beat[field];
+      case "dialogue":
+        return JSON.stringify(dialogue) !== JSON.stringify(beat.dialogue);
+      default:
+        return text !== originText;
+    }
+  })();
+
+  const invalidDialogue = field === "dialogue" && dialogue.some((l) => !l.text.trim() || !l.speaker.trim());
+  const invalidDuration = field === "durationMs" && !(durationSec >= 0.1);
+
   const unknownMentions = new Set<string>();
-  for (const text of [draft.description, ...draft.dialogue.flatMap((l) => [l.speaker, l.text])]) {
-    for (const t of extractMentions(text)) if (!entityNames.includes(t)) unknownMentions.add(t);
+  if (field === "description") {
+    for (const t of extractMentions(text)) if (!entityNames.has(t)) unknownMentions.add(t);
   }
+  if (field === "dialogue") {
+    for (const line of dialogue) {
+      for (const t of [...extractMentions(line.speaker), ...extractMentions(line.text)])
+        if (!entityNames.has(t)) unknownMentions.add(t);
+    }
+  }
+
+  const commit = () => {
+    switch (field) {
+      case "durationMs":
+        onCommit(Math.max(100, Math.round(durationSec * 1000)));
+        break;
+      case "shotSize":
+      case "cameraMove":
+        onCommit(enumVal as Beat[typeof field]);
+        break;
+      case "dialogue":
+        onCommit(dialogue);
+        break;
+      default:
+        onCommit(text);
+    }
+  };
+
   return (
     <>
-      <div className="graph-panel-row">
+      {field === "durationMs" && (
         <label className="graph-panel-field">
           时长(秒)
           <input
             type="number"
             min={0.1}
             step={0.5}
-            value={draft.durationMs / 1000}
-            onChange={(e) => set("durationMs", Math.max(100, Math.round(Number(e.target.value) * 1000)))}
+            value={durationSec}
+            onChange={(e) => setDurationSec(Number(e.target.value))}
           />
         </label>
+      )}
+      {field === "shotSize" && (
         <label className="graph-panel-field">
           镜位
-          <select value={draft.shotSize} onChange={(e) => set("shotSize", e.target.value as Beat["shotSize"])}>
+          <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
             {SHOT_SIZES.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -618,9 +734,11 @@ function BeatControls({
             ))}
           </select>
         </label>
+      )}
+      {field === "cameraMove" && (
         <label className="graph-panel-field">
           运镜
-          <select value={draft.cameraMove} onChange={(e) => set("cameraMove", e.target.value as Beat["cameraMove"])}>
+          <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
             {CAMERA_MOVES.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -628,55 +746,66 @@ function BeatControls({
             ))}
           </select>
         </label>
-      </div>
-      <textarea
-        className="graph-panel-textarea"
-        rows={3}
-        maxLength={2000}
-        placeholder="情节描述(可 @实体名 引用资产)"
-        value={draft.description}
-        onChange={(e) => set("description", e.target.value)}
-      />
-      <input
-        maxLength={2000}
-        placeholder="光影氛围(如:顶光,硬阴影,雾气泛蓝)"
-        value={draft.lighting}
-        onChange={(e) => set("lighting", e.target.value)}
-      />
-      <input maxLength={500} placeholder="音效(如:远处汽笛,由远及近)" value={draft.sfx} onChange={(e) => set("sfx", e.target.value)} />
-      <div className="graph-panel-sep" />
-      <p className="graph-panel-hint">对白 / 旁白(说话人可 @角色名;旁白填「旁白」)</p>
-      {draft.dialogue.map((line, i) => (
-        <div key={i} className="graph-panel-row beat-line-edit">
-          <input
-            value={line.speaker}
-            maxLength={100}
-            placeholder="说话人"
-            onChange={(e) =>
-              set("dialogue", draft.dialogue.map((l, j) => (j === i ? { ...l, speaker: e.target.value } : l)))
-            }
-          />
-          <input
-            value={line.text}
-            maxLength={2000}
-            placeholder="台词"
-            onChange={(e) => set("dialogue", draft.dialogue.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)))}
-          />
-          <button type="button" className="graph-btn ghost" onClick={() => set("dialogue", draft.dialogue.filter((_, j) => j !== i))}>
-            ✕
-          </button>
-        </div>
-      ))}
-      <div className="graph-panel-actions">
-        <button
-          type="button"
-          className="graph-btn"
-          disabled={draft.dialogue.length >= 8}
-          onClick={() => set("dialogue", [...draft.dialogue, { speaker: "旁白", text: "" }])}
-        >
-          ➕ 加一句
-        </button>
-      </div>
+      )}
+      {field === "description" && (
+        <MentionTextarea
+          rows={6}
+          maxLength={2000}
+          placeholder="情节描述(输入 @ 引用资产;自动布局展示关联卡)"
+          value={text}
+          onChange={setText}
+          entities={entities}
+        />
+      )}
+      {field === "lighting" && (
+        <textarea
+          className="graph-panel-textarea"
+          rows={4}
+          maxLength={2000}
+          placeholder="光影氛围(如:顶光,硬阴影,雾气泛蓝)"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      )}
+      {field === "sfx" && (
+        <input maxLength={500} placeholder="音效(如:远处汽笛,由远及近)" value={text} onChange={(e) => setText(e.target.value)} />
+      )}
+      {field === "dialogue" && (
+        <>
+          {dialogue.map((line, i) => (
+            <div key={i} className="graph-panel-row beat-line-edit">
+              <MentionInput
+                value={line.speaker}
+                maxLength={100}
+                placeholder="说话人"
+                entities={entities}
+                onChange={(speaker) => setDialogue(dialogue.map((l, j) => (j === i ? { ...l, speaker } : l)))}
+              />
+              <MentionInput
+                value={line.text}
+                maxLength={2000}
+                placeholder="台词"
+                entities={entities}
+                onChange={(text) => setDialogue(dialogue.map((l, j) => (j === i ? { ...l, text } : l)))}
+              />
+              <button type="button" className="graph-btn ghost" onClick={() => setDialogue(dialogue.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          ))}
+          <div className="graph-panel-actions">
+            <button
+              type="button"
+              className="graph-btn"
+              disabled={dialogue.length >= 8}
+              onClick={() => setDialogue([...dialogue, { speaker: "旁白", text: "" }])}
+            >
+              ➕ 加一句
+            </button>
+          </div>
+          <p className="graph-panel-hint">说话人可 @角色名;旁白填「旁白」。</p>
+        </>
+      )}
       {unknownMentions.size > 0 && (
         <p className="form-error">未知引用:{[...unknownMentions].map((t) => `@${t}`).join("、")}(不在设定集,保存会被拦截)</p>
       )}
@@ -684,16 +813,11 @@ function BeatControls({
         <button
           type="button"
           className="graph-btn primary"
-          disabled={busy || draft.dialogue.some((l) => !l.text.trim() || !l.speaker.trim())}
-          onClick={() => onCommit(draft)}
+          disabled={busy || !dirty || invalidDialogue || invalidDuration}
+          onClick={commit}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>
-        {beat && (
-          <button type="button" className="graph-btn danger" disabled={busy} onClick={() => onCommit(draft, true)}>
-            🗑 删除本拍
-          </button>
-        )}
       </div>
       <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
     </>

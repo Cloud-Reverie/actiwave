@@ -121,6 +121,49 @@ export class ProjectsService {
     return shots;
   }
 
+  /**
+   * 旧 {kind:"ending",label} → 结局分镜(结局与分镜同构化,懒迁移;不做向前兼容):
+   * 每个旧结局建一行 Shot(slug=图节点 id,唯一且稳定,二次读不再迁移),图节点重写为
+   * {kind:"ending",shot}。非旧结局结构的坏数据按原语义 400。
+   */
+  private async migrateGraphDoc(projectId: string, raw: unknown): Promise<Graph> {
+    const direct = Graph.safeParse(raw);
+    if (direct.success) return direct.data;
+    const legacy = raw as { nodes?: Array<Record<string, unknown>>; edges?: unknown[] } | null;
+    const isLegacyEnding = (legacy?.nodes ?? []).some(
+      (n) => n.kind === "ending" && typeof n.label === "string" && n.shot === undefined,
+    );
+    if (!isLegacyEnding) {
+      throw new BadRequestException("分支图数据不符合 DSL schema,请检查存储内容");
+    }
+    const existingShots = new Set((await this.repo.listShotRows(projectId)).map((r) => r.id));
+    const nodes: Array<Record<string, unknown>> = [];
+    for (const n of legacy?.nodes ?? []) {
+      if (n.kind !== "ending") {
+        nodes.push(n);
+        continue;
+      }
+      const nodeId = String(n.id);
+      const label = String(n.label ?? "结局");
+      let slug = nodeId;
+      while (existingShots.has(slug)) slug = `${nodeId}_${Math.random().toString(36).slice(2, 6)}`;
+      existingShots.add(slug);
+      await this.repo.createShot(projectId, {
+        slug,
+        title: label,
+        doc: Shot.parse({
+          id: slug,
+          title: label,
+          intent: `结局:${label}`,
+          beats: [{ durationMs: 3000, description: `「${label}」结局(待补充正文)` }],
+          effects: [],
+        }),
+      });
+      nodes.push({ id: nodeId, kind: "ending", shot: slug });
+    }
+    return Graph.parse({ nodes, edges: legacy?.edges ?? [] });
+  }
+
   async list(
     user: AuthUser,
     query: { page: number; pageSize: number },
@@ -153,11 +196,13 @@ export class ProjectsService {
     let version = 0;
     if (graphRow) {
       version = graphRow.version;
-      const parsed = Graph.safeParse(graphRow.doc);
-      if (!parsed.success) {
-        throw new BadRequestException("分支图数据不符合 DSL schema,请检查存储内容");
+      const direct = Graph.safeParse(graphRow.doc);
+      if (direct.success) {
+        graph = direct.data;
+      } else {
+        graph = await this.migrateGraphDoc(id, graphRow.doc);
+        await this.repo.saveGraph(id, graph, graphRow.version); // 迁移结果回写
       }
-      graph = parsed.data;
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
@@ -240,10 +285,14 @@ export class ProjectsService {
       usage[key] = (usage[key] ?? 0) + 1;
     };
     const graphRow = await this.repo.findGraphRow(id);
-    const graphParsed = graphRow ? Graph.safeParse(graphRow.doc) : null;
-    if (graphParsed?.success) {
-      for (const edge of graphParsed.data.edges) {
-        if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
+    if (graphRow) {
+      try {
+        const g = await this.migrateGraphDoc(id, graphRow.doc);
+        for (const edge of g.edges) {
+          if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
+        }
+      } catch {
+        // 坏数据:计数是辅助信息,不阻塞画布
       }
     }
     for (const shot of await this.allShots(id)) {
@@ -354,12 +403,11 @@ export class ProjectsService {
     if (!current) throw new NotFoundException("该作品尚未建图");
     const history = await this.repo.findHistoryRow(id, historyId);
     if (!history) throw new NotFoundException("历史记录不存在");
-    // 历史行 doc 是 { graph } 包装(见 appendHistory)
-    const graph = Graph.safeParse((history.doc as { graph?: unknown }).graph);
-    if (!graph.success) throw new BadRequestException("历史快照数据不符合 DSL schema,无法恢复");
+    // 历史行 doc 是 { graph } 包装(见 appendHistory);旧结局结构先迁移成同构结局再恢复
+    const graph = await this.migrateGraphDoc(id, (history.doc as { graph?: unknown }).graph);
     // 恢复语义(ADR-015):恢复 = 旧快照拷贝为新当前态;旧当前态先入历史(restore 源)可回退
     await this.repo.appendHistory(id, current.doc, { source: "restore", createdBy: user.id });
-    const saved = await this.repo.saveGraph(id, (history.doc as { graph?: unknown }).graph, baseVersion);
+    const saved = await this.repo.saveGraph(id, graph, baseVersion);
     if (!saved) {
       throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
     }

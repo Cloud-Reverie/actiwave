@@ -51,13 +51,27 @@ function ShotNode({ data }: NodeProps) {
   );
 }
 
-/** 结局节点:双击卡片 → 右侧滑出编辑面板(与分镜编辑同一交互) */
+/**
+ * 结局节点:与分镜卡同构(ADR-018 结局同构化)——title/intent 卡、双击下钻结局分镜画布,
+ * 唯一区别是没有出边锚点(结局没有后续)。琥珀色描边保留"图鉴感"。
+ */
 function EndingNode({ data }: NodeProps) {
-  const d = data as { label?: string; onEdit?: () => void };
+  const d = data as {
+    title: string;
+    intent: string | null;
+    missing?: boolean;
+    onOpen?: (rect: DOMRect) => void;
+  };
   return (
-    <div className="graph-node-ending" onDoubleClick={() => d.onEdit?.()} title="双击编辑结局">
+    <div
+      className={`graph-node-shot ending${d.missing ? " missing" : ""}`}
+      onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
+      title="双击进入结局分镜画布 · 右键编辑"
+    >
       <Handle id="l" type="target" position={Position.Left} />
-      ◆ {String(d.label ?? "")}
+      <h4>{d.title}</h4>
+      {d.intent && <p>{d.intent}</p>}
+      {d.missing && <p className="graph-node-warn">结局分镜不存在</p>}
     </div>
   );
 }

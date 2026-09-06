@@ -73,9 +73,9 @@ export const DEMO_PROJECT = Project.parse({
       { id: "n_s1", kind: "shot", shot: "s1_night_alley" },
       { id: "n_s2", kind: "shot", shot: "s2_the_choice" },
       { id: "n_s3", kind: "shot", shot: "s3_confront" },
-      { id: "n_true", kind: "ending", label: "真相大白" },
-      { id: "n_half", kind: "ending", label: "雾里看花" },
-      { id: "n_worst", kind: "ending", label: "葬身雾夜" },
+      { id: "n_true", kind: "ending", shot: "end_truth" },
+      { id: "n_half", kind: "ending", shot: "end_haze" },
+      { id: "n_worst", kind: "ending", shot: "end_lost" },
     ],
     edges: [
       { from: "n_start", to: "n_s1" },
@@ -158,6 +158,65 @@ export const DEMO_PROJECT = Project.parse({
             { speaker: "顾晚秋", text: "沈先生,现在你可以问了。最后一次机会。" },
           ],
           sfx: "",
+        },
+      ],
+      effects: [],
+    },
+    {
+      id: "end_truth",
+      title: "真相大白",
+      intent: "好结局:真相随雾散而落地。",
+      beats: [
+        {
+          durationMs: 6000,
+          description: "@雾巷 黎明,雾散。@沈砚 把证据摊在晨光里,@顾晚秋 按下快门",
+          shotSize: "全景",
+          cameraMove: "拉",
+          lighting: "晨光铺满青石板,雾气尽褪",
+          dialogue: [
+            { speaker: "沈砚", text: "案子不说谎。现在,人也不说了。" },
+            { speaker: "旁白", text: "雾散了,失踪案告破,报纸头版只印了四个字:真相大白。" },
+          ],
+          sfx: "相机快门,清晨鸟鸣",
+        },
+      ],
+      effects: [],
+    },
+    {
+      id: "end_haze",
+      title: "雾里看花",
+      intent: "普通结局:拿到真相的一半,另一半留在雾里。",
+      beats: [
+        {
+          durationMs: 5000,
+          description: "@雾巷 雾半散,@顾晚秋 收起采访本转身离去,@沈砚 立在原地",
+          shotSize: "中景",
+          cameraMove: "固定",
+          lighting: "灰白晨雾,光斑斑驳",
+          dialogue: [
+            { speaker: "顾晚秋", text: "沈先生,有些案子,知道一半比知道全部更安全。" },
+            { speaker: "旁白", text: "线索断在雾里。这案子破了,又好像没破。" },
+          ],
+          sfx: "远去的高跟鞋声",
+        },
+      ],
+      effects: [],
+    },
+    {
+      id: "end_lost",
+      title: "葬身雾夜",
+      intent: "坏结局:人没入雾中,成为第四个失踪者。",
+      beats: [
+        {
+          durationMs: 5000,
+          description: "@雾巷 深夜,浓雾合拢。@沈砚 的礼帽落在青石板上,白衣轮廓没入雾中",
+          shotSize: "远景",
+          cameraMove: "移",
+          lighting: "路灯熄灭,只剩雾中微光",
+          dialogue: [
+            { speaker: "旁白", text: "第二天清晨,人们只在巷口找到一顶礼帽。雾都的失踪名单,又添了一行。" },
+          ],
+          sfx: "雾笛低鸣,滴水声渐弱",
         },
       ],
       effects: [],

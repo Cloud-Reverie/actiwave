@@ -135,7 +135,7 @@ export function validateProject(project: Project): ValidationIssue[] {
   return issues;
 }
 
-/** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在/边端点存在/自环/守卫变量引用/兜底边顺序 */
+/** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序 */
 function checkGraph(
   graph: Graph,
   ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
@@ -150,16 +150,28 @@ function checkGraph(
   if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.kind === "ending")) {
     issues.push({ at: "graph", message: "至少需要一个 ending 节点" });
   }
+  // shot/ending 节点都引用分镜:存在性 + 唯一性(一个分镜只挂一个节点)
+  const refBy = new Map<string, string>();
   for (const n of graph.nodes) {
-    if (n.kind === "shot" && !shotIds.has(n.shot)) {
-      issues.push({ at: `graph.${n.id}`, message: `shot 节点引用的分镜 "${n.shot}" 不存在` });
+    if (n.kind !== "shot" && n.kind !== "ending") continue;
+    if (!shotIds.has(n.shot)) {
+      issues.push({ at: `graph.${n.id}`, message: `${n.kind === "ending" ? "结局" : "shot"}节点引用的分镜 "${n.shot}" 不存在` });
+      continue;
+    }
+    const other = refBy.get(n.shot);
+    if (other) {
+      issues.push({ at: `graph.${n.id}`, message: `分镜 "${n.shot}" 已被节点 ${other} 引用(一个分镜只能挂一个图节点)` });
+    } else {
+      refBy.set(n.shot, n.id);
     }
   }
+  const endingIds = new Set(graph.nodes.filter((n) => n.kind === "ending").map((n) => n.id));
   for (const [i, e] of graph.edges.entries()) {
     const at = `graph.edges[${i}](${e.from}→${e.to})`;
     if (!nodeIds.has(e.from)) issues.push({ at, message: `from 节点 "${e.from}" 不存在` });
     if (!nodeIds.has(e.to)) issues.push({ at, message: `to 节点 "${e.to}" 不存在` });
     if (e.from === e.to) issues.push({ at, message: "自环边" });
+    if (endingIds.has(e.from)) issues.push({ at, message: "结局节点不能有出边(结局没有后续)" });
     if (e.guard) {
       walkCondition(e.guard, `${at}.guard`, (leaf, leafPath) => {
         checkVarRef(vars, issues, (leaf as { var: string }).var, leaf.value, leaf.op, leafPath);

@@ -215,8 +215,10 @@ export const GraphNode = z.discriminatedUnion("kind", [
   z.object({
     id: EntityId,
     kind: z.literal("ending"),
-    /** 结局称号(图鉴感) */
-    label: z.string().min(1),
+    /** 结局也是完整分镜(title/intent/beats 同构,双击可下钻编辑);
+     *  与 shot 节点的区别仅在不允许出边(没有后续)。旧 {kind:"ending",label}
+     *  在此 schema 下 parse 失败,逼服务端走懒迁移。 */
+    shot: EntityId,
   }),
 ]);
 export type GraphNode = z.infer<typeof GraphNode>;

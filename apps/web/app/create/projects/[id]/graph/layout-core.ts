@@ -237,11 +237,11 @@ export function nodeData(
   shots: Map<string, ShotSummary>,
   extra: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  if (n.kind === "shot") {
+  // shot / ending 节点都引用分镜(结局同构化):卡片展示 title/intent,缺分镜给警示
+  if (n.kind === "shot" || n.kind === "ending") {
     const s = shots.get(n.shot);
     return { title: s?.title ?? n.shot, intent: s?.intent ?? null, missing: !s, shotId: n.shot, ...extra };
   }
-  if (n.kind === "ending") return { label: n.label, ...extra };
   return { ...extra };
 }
 

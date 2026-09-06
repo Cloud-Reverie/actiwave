@@ -40,8 +40,8 @@ function validProject(): ProjectT {
       nodes: [
         { id: "n_start", kind: "start" },
         { id: "n_s1", kind: "shot", shot: "s1" },
-        { id: "n_good", kind: "ending", label: "真相大白" },
-        { id: "n_bad", kind: "ending", label: "遗憾离场" },
+        { id: "n_good", kind: "ending", shot: "s_end_good" },
+        { id: "n_bad", kind: "ending", shot: "s_end_bad" },
       ],
       edges: [
         { from: "n_start", to: "n_s1" },
@@ -67,6 +67,20 @@ function validProject(): ProjectT {
           { durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
         ],
         effects: [{ key: "affinity", op: "add", value: 5 }],
+      },
+      {
+        id: "s_end_good",
+        title: "真相大白",
+        intent: "好结局:晨光落地。",
+        beats: [{ durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ speaker: "旁白", text: "雾散了。" }], sfx: "" }],
+        effects: [],
+      },
+      {
+        id: "s_end_bad",
+        title: "遗憾离场",
+        intent: "坏结局:人没入雾中。",
+        beats: [{ durationMs: 3000, description: "@主角 的背影消失在雾巷深处。", shotSize: "远景", cameraMove: "拉", lighting: "", dialogue: [], sfx: "" }],
+        effects: [],
       },
     ],
   }) as ProjectT;
@@ -129,6 +143,17 @@ describe("dsl schema v1", () => {
     expect(issues.some((i) => i.message.includes("ending"))).toBe(true);
     expect(issues.some((i) => i.message.includes("自环"))).toBe(true);
     expect(issues.some((i) => i.message.includes("from 节点"))).toBe(true);
+  });
+
+  it("ending 引用不存在的分镜 / 结局有出边 / 分镜被双节点引用 → 各自报错", () => {
+    const p = validProject();
+    p.graph.nodes.push({ id: "n_x", kind: "ending", shot: "s_ghost" });
+    p.graph.edges.push({ from: "n_bad", to: "n_s1", label: "结局回流" });
+    p.graph.nodes.push({ id: "n_s1b", kind: "shot", shot: "s1" });
+    const issues = validateProject(p);
+    expect(issues.some((i) => i.message.includes('分镜 "s_ghost" 不存在'))).toBe(true);
+    expect(issues.some((i) => i.message.includes("结局节点不能有出边"))).toBe(true);
+    expect(issues.some((i) => i.message.includes("只能挂一个图节点"))).toBe(true);
   });
 
   it("守卫边排在兜底边之后 → 拒(求值序规则)", () => {

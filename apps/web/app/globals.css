@@ -1003,17 +1003,18 @@ button.ghost {
   border-color: #dc2626;
 }
 
-.graph-node-ending {
-  width: 230px;
-  box-sizing: border-box;
-  text-align: center;
+/* 结局卡 = 分镜卡同构(仅无出边锚点),琥珀描边保留图鉴感 */
+.graph-node-shot.ending {
   background: #fffbeb;
-  border: 1px solid #f59e0b;
+  border-color: #f59e0b;
+}
+
+.graph-node-shot.ending h4 {
   color: #92400e;
-  border-radius: 10px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
+}
+
+.graph-node-shot.ending p {
+  color: #b45309;
 }
 
 /* ---------- 作品画布节点(ADR-017 栈底:hub + 卫星 + 变量子卡) ---------- */
@@ -1251,7 +1252,66 @@ button.ghost {
 
 .beats-table-grid tbody tr:hover {
   background: #f8fafc;
+}
+
+/* 可编辑单元格:双击弹 SideSheet 单列编辑 */
+.beats-table-grid td.editable {
   cursor: pointer;
+}
+
+.beats-table-grid td.editable:hover {
+  background: #eef2ff;
+}
+
+/* 表头圆形加号(加一拍) */
+.beats-add-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #c7d2fe;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.beats-add-btn:hover {
+  background: #4338ca;
+  border-color: #4338ca;
+  color: #fff;
+}
+
+/* 操作列:删拍(至少保留一拍时禁用) */
+.beats-table-grid .col-op {
+  width: 28px;
+  padding: 4px 2px;
+  text-align: center;
+}
+
+.beat-del {
+  border: none;
+  background: none;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.beat-del:hover:not(:disabled) {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.beat-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .beats-table-grid td.num {
@@ -1298,6 +1358,158 @@ button.ghost {
 .mention.unknown {
   color: #dc2626;
   background: #fef2f2;
+}
+
+/* @ 引用补全弹层(输入框下方,SideSheet 300px 宽内三列紧凑排布;
+   列底色/圆缩略图与设定集页 .canvas-entity-type 四色同源) */
+.mention-box {
+  position: relative;
+  min-width: 0;
+}
+
+.mention-box input,
+.mention-box textarea {
+  width: 100%;
+}
+
+.mention-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  max-height: 216px;
+  overflow-y: auto;
+}
+
+.mention-popover-col {
+  min-width: 0;
+  padding: 5px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.mention-popover-col.t-character {
+  background: #fdf2f8;
+}
+
+.mention-popover-col.t-scene {
+  background: #ecfdf5;
+}
+
+.mention-popover-col.t-item {
+  background: #fffbeb;
+}
+
+.mention-popover-col.t-custom {
+  background: #f1f5f9;
+}
+
+.mention-popover-head {
+  margin: 0 0 5px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  color: #475569;
+}
+
+.mention-popover-col.t-character .mention-popover-head {
+  color: #be185d;
+}
+
+.mention-popover-col.t-scene .mention-popover-head {
+  color: #047857;
+}
+
+.mention-popover-col.t-item .mention-popover-head {
+  color: #b45309;
+}
+
+/* 资产小卡片:圆缩略图 + 名字 */
+.mention-popover-col button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  padding: 3px 4px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.mention-thumb {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  color: #fff;
+  background: #475569;
+}
+
+.mention-thumb.t-character {
+  background: #be185d;
+}
+
+.mention-thumb.t-scene {
+  background: #047857;
+}
+
+.mention-thumb.t-item {
+  background: #b45309;
+}
+
+.mention-thumb.t-custom {
+  background: #475569;
+}
+
+.mention-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mention-popover-col.t-character button:hover {
+  border-color: #f9a8d4;
+  color: #be185d;
+}
+
+.mention-popover-col.t-scene button:hover {
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.mention-popover-col.t-item button:hover {
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.mention-popover-col.t-custom button:hover {
+  border-color: #94a3b8;
+  color: #334155;
+}
+
+.mention-popover-empty {
+  margin: 0;
+  padding: 6px;
+  font-size: 12px;
+  color: #94a3b8;
 }
 
 .canvas-node.hub.shot h3 {

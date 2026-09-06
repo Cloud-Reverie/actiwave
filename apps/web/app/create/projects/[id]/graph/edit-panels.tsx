@@ -186,37 +186,35 @@ export function EditShotControls({
   );
 }
 
-/** 侧滑面板业务控件 · 添加/编辑结局(称号输入;nodeId 缺省=新建,nodeId 有值=编辑回填) */
+/** 侧滑面板业务控件 · 添加结局:结局=完整分镜(同构化,ADR-018),
+ *  输入结局名快速创建一行结局分镜并挂为 ending 节点(正文在结局分镜画布里编辑) */
 export function EndingControls({
-  nodeId,
-  initialLabel,
   busy,
   onSubmit,
 }: {
-  nodeId?: string;
-  initialLabel?: string;
   busy?: boolean;
-  onSubmit: (label: string) => void;
+  onSubmit: (title: string) => void;
 }) {
-  const [ending, setEnding] = useState(initialLabel ?? "");
+  const [title, setTitle] = useState("");
   const submit = () => {
-    if (!ending.trim() || busy) return;
-    onSubmit(ending.trim());
-    if (!nodeId) setEnding(""); // 新建:清空支持连续添加;编辑:由页面层关面板
+    if (!title.trim() || busy) return;
+    onSubmit(title.trim());
+    setTitle(""); // 清空支持连续添加;关面板由页面层负责
   };
   return (
     <>
+      <p className="graph-panel-hint">结局也是一张分镜卡:这里输入结局名,创建后双击卡片进入分镜画布写正文;结局没有出边。</p>
       <input
         autoFocus
-        placeholder="结局称号(如:真相大白)"
-        value={ending}
-        maxLength={30}
-        onChange={(e) => setEnding(e.target.value)}
+        placeholder="结局名(如:真相大白)"
+        value={title}
+        maxLength={100}
+        onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && submit()}
       />
       <div className="graph-panel-actions">
-        <button type="button" className="graph-btn primary" disabled={!ending.trim() || busy} onClick={submit}>
-          {nodeId ? "保存" : busy ? "添加中…" : "添加"}
+        <button type="button" className="graph-btn primary" disabled={!title.trim() || busy} onClick={submit}>
+          {busy ? "添加中…" : "添加"}
         </button>
       </div>
     </>
