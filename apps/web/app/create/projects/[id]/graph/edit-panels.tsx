@@ -125,17 +125,23 @@ export function EditShotControls({
   );
 }
 
-/** 侧滑面板业务控件 · 添加结局(称号输入) */
+/** 侧滑面板业务控件 · 添加/编辑结局(称号输入;nodeId 缺省=新建,nodeId 有值=编辑回填) */
 export function EndingControls({
-  onCreateEnding,
+  nodeId,
+  initialLabel,
+  busy,
+  onSubmit,
 }: {
-  onCreateEnding: (label: string) => void;
+  nodeId?: string;
+  initialLabel?: string;
+  busy?: boolean;
+  onSubmit: (label: string) => void;
 }) {
-  const [ending, setEnding] = useState("");
+  const [ending, setEnding] = useState(initialLabel ?? "");
   const submit = () => {
-    if (!ending.trim()) return;
-    onCreateEnding(ending.trim());
-    setEnding("");
+    if (!ending.trim() || busy) return;
+    onSubmit(ending.trim());
+    if (!nodeId) setEnding(""); // 新建:清空支持连续添加;编辑:由页面层关面板
   };
   return (
     <>
@@ -148,8 +154,8 @@ export function EndingControls({
         onKeyDown={(e) => e.key === "Enter" && submit()}
       />
       <div className="graph-panel-actions">
-        <button type="button" className="graph-btn primary" disabled={!ending.trim()} onClick={submit}>
-          添加
+        <button type="button" className="graph-btn primary" disabled={!ending.trim() || busy} onClick={submit}>
+          {nodeId ? "保存" : busy ? "添加中…" : "添加"}
         </button>
       </div>
     </>

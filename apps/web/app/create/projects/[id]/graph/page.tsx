@@ -78,9 +78,10 @@ export default function ProjectGraphPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [edgePanel, setEdgePanel] = useState<string | null>(null); // 打开编辑面板的边 key
   /** 右侧滑入面板(右键菜单点选功能后滑出;双击分镜卡滑出编辑) */
-  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | null>(null);
+  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | "edit-ending" | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
   const [editingShot, setEditingShot] = useState(false);
+  const [editEndingNode, setEditEndingNode] = useState<string | null>(null); // 编辑中的结局节点 id
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
@@ -151,17 +152,22 @@ export default function ProjectGraphPage() {
     setSidePanel("edit-shot");
   }, []);
 
-  /** 节点交互回调注入:ending 双击改名 inline;shot 双击滑出编辑面板 */
+  const openEditEnding = useCallback((nodeId: string) => {
+    setEditEndingNode(nodeId);
+    setSidePanel("edit-ending");
+  }, []);
+
+  /** 节点交互回调注入:ending/shot 双击 → 右侧滑出对应编辑面板 */
   const nodeExtras = useCallback(
     (g: Graph): Record<string, Record<string, unknown>> => {
       const map: Record<string, Record<string, unknown>> = {};
       for (const n of g.nodes) {
-        if (n.kind === "ending") map[n.id] = { onLabelChange: (label: string) => renameEnding(n.id, label) };
+        if (n.kind === "ending") map[n.id] = { onEdit: () => openEditEnding(n.id) };
         if (n.kind === "shot") map[n.id] = { onEdit: () => openEditShot(n.shot) };
       }
       return map;
     },
-    [renameEnding, openEditShot],
+    [openEditEnding, openEditShot],
   );
 
   // ---------- 初始加载:graph 副本 + 布局合成(服务端 > localStorage 迁移 > 拓扑计算) ----------
@@ -453,7 +459,7 @@ export default function ProjectGraphPage() {
             node,
             intentOf,
             node.kind === "ending"
-              ? { onLabelChange: (label: string) => renameEnding(node.id, label) }
+              ? { onEdit: () => openEditEnding(node.id) }
               : node.kind === "shot"
                 ? { onEdit: () => openEditShot(node.shot) }
                 : {},
@@ -746,7 +752,15 @@ export default function ProjectGraphPage() {
             )}
             <SideSheet
               open={sidePanel !== null}
-              title={sidePanel === "shot" ? "添加分镜" : sidePanel === "edit-shot" ? "编辑分镜" : "添加结局"}
+              title={
+                sidePanel === "shot"
+                  ? "添加分镜"
+                  : sidePanel === "edit-shot"
+                    ? "编辑分镜"
+                    : sidePanel === "edit-ending"
+                      ? "编辑结局"
+                      : "添加结局"
+              }
               onClose={() => setSidePanel(null)}
             >
               {sidePanel === "shot" && (
@@ -758,7 +772,24 @@ export default function ProjectGraphPage() {
                   onCreateShot={createShot}
                 />
               )}
-              {sidePanel === "ending" && <EndingControls onCreateEnding={createEnding} />}
+              {sidePanel === "ending" && <EndingControls onSubmit={createEnding} />}
+              {sidePanel === "edit-ending" &&
+                editEndingNode &&
+                (() => {
+                  const node = graph?.nodes.find((n) => n.id === editEndingNode);
+                  const label = node?.kind === "ending" ? node.label : "";
+                  return (
+                    <EndingControls
+                      nodeId={editEndingNode}
+                      initialLabel={label}
+                      onSubmit={(next) => {
+                        renameEnding(editEndingNode, next);
+                        setSidePanel(null);
+                        setEditEndingNode(null);
+                      }}
+                    />
+                  );
+                })()}
               {sidePanel === "edit-shot" &&
                 editShot &&
                 (() => {

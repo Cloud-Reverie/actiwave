@@ -46,49 +46,13 @@ function ShotNode({ data }: NodeProps) {
   );
 }
 
-/** 结局节点:双击卡片就地改名(inline),回车/失焦提交 */
+/** 结局节点:双击卡片 → 右侧滑出编辑面板(与分镜编辑同一交互) */
 function EndingNode({ data }: NodeProps) {
-  const d = data as { label?: string; onLabelChange?: (label: string) => void };
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(d.label ?? "");
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (editing) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [editing]);
-
-  const commit = () => {
-    setEditing(false);
-    const next = value.trim();
-    if (next && next !== d.label) d.onLabelChange?.(next);
-    else setValue(d.label ?? "");
-  };
-
+  const d = data as { label?: string; onEdit?: () => void };
   return (
-    <div className="graph-node-ending" onDoubleClick={() => setEditing(true)}>
+    <div className="graph-node-ending" onDoubleClick={() => d.onEdit?.()} title="双击编辑结局">
       <Handle id="l" type="target" position={Position.Left} />
-      {editing ? (
-        <input
-          ref={inputRef}
-          className="graph-ending-input"
-          value={value}
-          maxLength={30}
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commit();
-            if (e.key === "Escape") {
-              setValue(d.label ?? "");
-              setEditing(false);
-            }
-          }}
-        />
-      ) : (
-        <>◆ {String(d.label ?? "")}</>
-      )}
+      ◆ {String(d.label ?? "")}
     </div>
   );
 }
