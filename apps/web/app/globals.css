@@ -1493,11 +1493,11 @@ button.ghost {
 }
 
 ::view-transition-old(canvas-stage) {
-  animation: vt-collapse 1.2s cubic-bezier(0.4, 0, 0.2, 1) both; /* 调试期放慢 0.32s */
+  animation: vt-collapse 0.32s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 ::view-transition-new(canvas-stage) {
-  animation: vt-expand 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; /* 调试期放慢 0.38s */
+  animation: vt-expand 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @keyframes vt-collapse {
@@ -1518,6 +1518,17 @@ button.ghost {
 /* 悬浮球组:位置恒定(禁位移/缩放),新旧快照交叉淡化 */
 ::view-transition-group(canvas-stack-nav) {
   animation: none;
+}
+
+/* 快照按捕获时的固有尺寸渲染并钉在左上:
+   球数不同的页面容器宽度不同,组框跳到新尺寸后若快照被拉伸填满,
+   旧快照会先被拉宽再淡出(表现为"先变大再变小") */
+::view-transition-old(canvas-stack-nav),
+::view-transition-new(canvas-stack-nav) {
+  width: auto;
+  height: auto;
+  left: 0;
+  top: 0;
 }
 
 ::view-transition-old(canvas-stack-nav) {
