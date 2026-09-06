@@ -172,3 +172,15 @@
 - 症状:手写 screenToCanvas 用 `/matrix\(...\)/` 解析 `.react-flow__viewport` 的内联 transform,match 永远失败;若静默回退 identity,反算出的"画布坐标"实为视口坐标原样(数百像素),拖拽锚点与鼠标完全对不上、看似"卡死在一条边"。
 - 根因:React Flow 输出 `translate(Xpx, Ypx) scale(z)`,与 CSS matrix 语法无关;且 translate 相对容器原点,clientX/Y 是视口坐标,还要补容器 getBoundingClientRect 偏移。
 - 对策:解析 `/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)(?:\s*scale\((-?[\d.]+)\))?/`,x=(clientX-box.left-tx)/zoom;任何"静默回退默认值"的解析失败都是隐患,宁可抛错。
+
+#### P-27 · View Transitions:组框跳新尺寸时快照被拉伸(悬浮球"先变大再变小")
+
+球数不同的页面,命名容器(canvas-stack-nav)新旧快照宽度不同。组动画已 `animation: none` 后组框直接跳到新尺寸,但 UA 默认让快照拉伸填满组框 → 旧快照(窄)被拉宽显示,视觉上"先变大再淡出"。修:`::view-transition-old/new(name)` 上 `width/height: auto; left/top: 0`,快照按捕获时固有尺寸渲染钉左上,前 N 球位置重合,纯交叉淡化。与 P-26 同属 view transitions 快照机制坑。
+
+#### P-28 · zod 默认 strip 未知键 = schema 演进的静默数据丢失(懒迁移永不触发)
+
+Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍然成功**——zod 默认剥掉未知键,旧行变成全默认值的"合法"新行。依赖 parse 失败触发的懒迁移(ensureShotDoc)永远不执行,旧数据展示成空白行。修:Beat/DialogueLine/Shot 加 `.strict()`,旧结构必须失败走迁移。教训:**schema 演进 + 数据迁移共存时,宽松 strip 是陷阱;strict 才能让"新 schema 认不出的数据"显式失败**。
+
+#### P-29 · EdgeProps 类型上没有 curvature;每批提交前必须 tsc --noEmit
+
+FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构建才炸(next build 的 worker 报 TS)。curvature 是 `getBezierPath` 的参数,不在 `EdgeProps` 上,不传即用默认值(与 RF 引擎渲染一致)。同一教训两次(P-24 同族):**改动跨包(dsl/api/server/web)的批次,提交前逐包 `tsc --noEmit`,别把类型检查留给生产构建**。
