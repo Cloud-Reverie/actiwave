@@ -1,8 +1,10 @@
 /**
- * 沉浸式路由约定:分支图画布(/graph)与分镜画布(/graph/shot/{id})时,
- * 站点顶部栏与创作端侧边栏自动隐藏,页面自身铺满视口。
+ * 沉浸式路由约定:画布栈三层(作品 /create/projects/{id}、分支图 /graph、
+ * 分镜 /graph/shot/{id})时,站点顶部栏与创作端侧边栏自动隐藏,页面自身铺满视口。
  * SSR 同样生效(usePathname 服务端可得),无壳闪烁。
+ * 注意:作品列表 /create/projects(无 id 段)不是画布,不沉浸。
  */
 export function isImmersivePath(pathname: string | null | undefined): boolean {
-  return !!pathname && /\/graph(\/shot\/[^/]+)?\/?$/.test(pathname);
+  if (!pathname) return false;
+  return /\/graph(\/shot\/[^/]+)?\/?$/.test(pathname) || /^\/create\/projects\/[^/]+\/?$/.test(pathname);
 }

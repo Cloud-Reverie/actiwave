@@ -222,11 +222,14 @@ export function useCreatorProjects(page: number, pageSize: number) {
   });
 }
 
+/** 作品详情:画布化后是编辑器(premise/style/variables 就地编辑),
+ *  与 graph hook 同款关聚焦自动重取——后台 refetch 会静默覆盖未保存编辑。 */
 export function useCreatorProject(id: string) {
   return useQuery({
     queryKey: [...creatorProjectsQueryRoot, id],
     queryFn: () => api.creatorProject(id),
     enabled: id.length > 0,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -237,6 +240,16 @@ export function useCreatorProjectGraph(id: string) {
   return useQuery({
     queryKey: [...creatorProjectsQueryRoot, id, "graph"],
     queryFn: () => api.creatorProjectGraph(id),
+    enabled: id.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 变量引用计数(作品画布变量卡徽标;编辑器同款防聚焦覆盖)。 */
+export function useCreatorVariableUsage(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "variable-usage"],
+    queryFn: () => api.creatorVariableUsage(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });

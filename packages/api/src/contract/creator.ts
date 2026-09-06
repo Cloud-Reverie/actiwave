@@ -282,6 +282,22 @@ export const creatorGraphRestoreEndpoint = defineEndpoint({
   },
 });
 
+/** 变量引用计数:key → 在守卫/效果里的出现次数(作品画布变量卡徽标 + 删变量拦截) */
+export const VariableUsageSchema = z.record(z.string(), z.number().int().nonnegative());
+export type VariableUsage = z.infer<typeof VariableUsageSchema>;
+
+export const creatorVariableUsageEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/variables/usage",
+  summary: "变量引用计数(扫分支图守卫 + 分镜效果/风味选择;作品画布用)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: z.object({ usage: VariableUsageSchema }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
@@ -293,6 +309,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
+  creatorVariableUsageEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];

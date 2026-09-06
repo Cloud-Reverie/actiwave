@@ -263,6 +263,15 @@ export class ProjectsRepository {
       };
     });
   }
+
+  /** 分镜全量 doc(变量引用计数用:effects + choice 选项效果都在正文里) */
+  async listShotDocs(projectId: string): Promise<unknown[]> {
+    const rows = await db
+      .select({ doc: cShots.doc })
+      .from(cShots)
+      .where(eq(cShots.projectId, projectId));
+    return rows.map((r) => r.doc);
+  }
 }
 
 /** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐) */

@@ -20,6 +20,7 @@ import {
   creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
+  creatorVariableUsageEndpoint,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
@@ -66,6 +67,7 @@ import {
   type ShotCreateInput,
   type ShotSummary,
   type ShotUpdateInput,
+  type VariableUsage,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -241,6 +243,9 @@ export const api = {
     request("PUT", fillPath(creatorGraphRestoreEndpoint.path, { id, historyId }), { baseVersion }).then(
       (d) => ProjectGraphSchema.parse(d),
     ),
+  /** 变量引用计数(扫守卫/效果;作品画布变量卡徽标) */
+  creatorVariableUsage: (id: string): Promise<{ usage: VariableUsage }> =>
+    request("GET", fillPath(creatorVariableUsageEndpoint.path, { id })).then((d) => d as { usage: VariableUsage }),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
   creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
     request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>

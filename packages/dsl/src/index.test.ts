@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Project, SCHEMA_VERSION, ensureEdgeOrder, validateGraph, validateProject, type Project as ProjectT } from "./index";
+import {
+  Project,
+  SCHEMA_VERSION,
+  collectConditionVars,
+  ensureEdgeOrder,
+  validateGraph,
+  validateProject,
+  type Project as ProjectT,
+} from "./index";
 
 /** 最小合法项目:start→shot→ending,hp 变量驱动分叉 */
 function validProject(): ProjectT {
@@ -166,5 +174,21 @@ describe("ensureEdgeOrder", () => {
       { from: "a", to: "d" },
     ]);
     expect(edges.map((e) => e.to)).toEqual(["c", "b", "d"]);
+  });
+});
+
+describe("collectConditionVars(变量引用计数)", () => {
+  it("递归收集且/或/非,按出现次数累计", () => {
+    const names = collectConditionVars({
+      all: [
+        { var: "trust", op: "gte", value: 2 },
+        { any: [{ var: "trust", op: "eq", value: 1 }, { not: { var: "seen_key", op: "eq", value: true } }] },
+      ],
+    });
+    expect(names.sort()).toEqual(["seen_key", "trust", "trust"]);
+  });
+
+  it("单叶子返回单元素", () => {
+    expect(collectConditionVars({ var: "hp", op: "lt", value: 3 })).toEqual(["hp"]);
   });
 });

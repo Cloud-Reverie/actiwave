@@ -1,0 +1,112 @@
+"use client";
+
+/**
+ * 作品画布 · React Flow 节点组件层(ADR-017 画布栈栈底)。
+ * 卡型:hub(作品)/ premise / style / vars(总述)/ var(单个变量,带引用数徽标)
+ *      / entry(codex、graph 两个入口卡)。双击卡片 → 右侧 SideSheet 编辑;
+ *  graph 入口卡双击 → 方向感知转场下钻分支图画布。
+ */
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+
+/** 作品中心卡:标题 + 状态徽标;双击编辑标题/简介 */
+export function HubNode({ data }: NodeProps) {
+  const d = data as { title: string; status: string; onEdit?: () => void };
+  return (
+    <div
+      className="canvas-node hub"
+      onDoubleClick={() => d.onEdit?.()}
+      title="双击编辑作品信息"
+    >
+      <Handle id="l" type="source" position={Position.Left} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <Handle id="b" type="source" position={Position.Bottom} />
+      <span className="canvas-node-kind">作品</span>
+      <h3>{d.title}</h3>
+      <p className="canvas-node-meta">{d.status}</p>
+    </div>
+  );
+}
+
+/** 长文本信息卡(premise 叙事根 / style 画风):标题 + 摘要 */
+export function InfoNode({ data }: NodeProps) {
+  const d = data as { title: string; text: string; empty: string; onEdit?: () => void };
+  return (
+    <div className="canvas-node info" onDoubleClick={() => d.onEdit?.()} title="双击编辑">
+      <Handle id="r" type="target" position={Position.Right} />
+      <span className="canvas-node-kind">{d.title}</span>
+      <p className="canvas-node-body">{d.text ? d.text : <em>{d.empty}</em>}</p>
+    </div>
+  );
+}
+
+/** 变量总述卡:双击开变量管理面板(列表 + 添加) */
+export function VarsNode({ data }: NodeProps) {
+  const d = data as { count: number; onEdit?: () => void };
+  return (
+    <div className="canvas-node info vars" onDoubleClick={() => d.onEdit?.()} title="双击管理变量">
+      <Handle id="l" type="target" position={Position.Left} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <span className="canvas-node-kind">变量</span>
+      <p className="canvas-node-body">{d.count > 0 ? `${d.count} 个玩法变量` : <em>尚未声明变量</em>}</p>
+    </div>
+  );
+}
+
+/** 单个变量卡:key + 类型/初值 + 引用数徽标;双击编辑该变量 */
+export function VarNode({ data }: NodeProps) {
+  const d = data as {
+    varKey: string;
+    type: string;
+    initial: string;
+    usage: number;
+    onEdit?: () => void;
+  };
+  return (
+    <div className="canvas-node var" onDoubleClick={() => d.onEdit?.()} title="双击编辑变量">
+      <Handle id="l" type="target" position={Position.Left} />
+      <div className="canvas-var-head">
+        <span className="canvas-var-key">{d.varKey}</span>
+        <span className={`canvas-usage-badge${d.usage > 0 ? "" : " zero"}`} title="被守卫/效果引用的次数">
+          {d.usage} 引用
+        </span>
+      </div>
+      <p className="canvas-node-meta">
+        {d.type} · 初值 {d.initial}
+      </p>
+    </div>
+  );
+}
+
+/** 入口卡(codex 设定集 / graph 剧情流):双击进入;codex 未上线时面板内提示 */
+export function EntryNode({ data }: NodeProps) {
+  const d = data as {
+    icon: string;
+    title: string;
+    subtitle: string;
+    onOpen?: (rect: DOMRect) => void;
+    onEdit?: () => void;
+    placeholder?: boolean;
+  };
+  return (
+    <div
+      className={`canvas-node entry${d.placeholder ? " placeholder" : ""}`}
+      onDoubleClick={(e) =>
+        d.placeholder ? d.onEdit?.() : d.onOpen?.(e.currentTarget.getBoundingClientRect())
+      }
+      title={d.placeholder ? "即将上线" : "双击进入"}
+    >
+      <Handle id={d.title === "设定集" ? "t" : "l"} type="target" position={d.title === "设定集" ? Position.Top : Position.Left} />
+      <span className="canvas-node-icon">{d.icon}</span>
+      <h4>{d.title}</h4>
+      <p className="canvas-node-meta">{d.subtitle}</p>
+    </div>
+  );
+}
+
+export const nodeTypes = {
+  hub: HubNode,
+  info: InfoNode,
+  vars: VarsNode,
+  var: VarNode,
+  entry: EntryNode,
+};

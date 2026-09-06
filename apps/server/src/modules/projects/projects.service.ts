@@ -18,7 +18,8 @@ import type {
   ShotSummary,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
-import { Graph, Shot, validateGraph, validateVariables } from "@actiwave/dsl";
+import type { VariableUsage } from "@actiwave/api";
+import { Graph, Shot, collectConditionVars, validateGraph, validateVariables } from "@actiwave/dsl";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -71,6 +72,37 @@ export class ProjectsService {
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
     return { graph, shots: await this.repo.listShotSummaries(id), layout, version };
+  }
+
+  /**
+   * 变量引用计数(作品画布变量卡徽标 + 删变量拦截):
+   * 扫分支图守卫叶子 + 分镜进入效果 + 风味选择(choice)选项效果,出现次数累计。
+   * 坏数据(graph/shot doc 不符 schema)静默跳过——计数是辅助信息,不阻塞画布。
+   */
+  async variableUsage(user: AuthUser, id: string): Promise<{ usage: VariableUsage }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const usage: Record<string, number> = {};
+    const bump = (key: string) => {
+      usage[key] = (usage[key] ?? 0) + 1;
+    };
+    const graphRow = await this.repo.findGraphRow(id);
+    const graphParsed = graphRow ? Graph.safeParse(graphRow.doc) : null;
+    if (graphParsed?.success) {
+      for (const edge of graphParsed.data.edges) {
+        if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
+      }
+    }
+    for (const doc of await this.repo.listShotDocs(id)) {
+      const shot = Shot.safeParse(doc);
+      if (!shot.success) continue;
+      for (const e of shot.data.effects) bump(e.key);
+      for (const beat of shot.data.beats) {
+        if (beat.kind !== "choice") continue;
+        for (const opt of beat.options) for (const e of opt.effects) bump(e.key);
+      }
+    }
+    return { usage };
   }
 
   /** 整图快照保存(ADR-016):validateGraph 结构校验 → 乐观锁 upsert;版本过期 409。 */

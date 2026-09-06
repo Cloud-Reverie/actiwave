@@ -55,16 +55,19 @@ const centerOf = (el: Element) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 };
 
-/** 左上角悬浮球导航;仅在 graph/shot 沉浸层渲染(作品层是详情页,有自己的壳)。
+/** 左上角悬浮球导航;画布栈每一层都渲染(含栈底作品画布)。
  *  转场方向感:离开的画布收进「后退球」,进入的画布从「目标层的球」扩散出来。 */
 export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind, string>> }) {
   const pathname = usePathname() ?? "";
   const router = useTransitionRouter();
   const { layers, depth } = deriveCanvasStack(pathname);
-  // 作品层(栈长 1)= 非沉浸详情页,不显示
-  if (depth < 1) return null;
+  if (depth < 0) return null;
 
-  const parent = layers[depth - 1]!;
+  // 栈底(作品画布)的后退 = 离开画布栈,回作品列表
+  const parent =
+    depth >= 1
+      ? layers[depth - 1]!
+      : { url: "/create/projects", label: "作品列表" };
 
   const go = useCallback(
     (url: string, points: { expand?: { x: number; y: number } | null; collapse?: { x: number; y: number } | null }) => {

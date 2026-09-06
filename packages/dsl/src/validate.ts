@@ -236,3 +236,13 @@ export function validateVariables(
   }
   return issues;
 }
+
+/** 收集守卫条件树里出现的变量名(叶子级、按出现次数;变量引用计数用) */
+export function collectConditionVars(cond: Condition): string[] {
+  const names: string[] = [];
+  walkCondition(cond, "guard", (leaf) => {
+    const varName = (leaf as { var?: string }).var;
+    if (varName) names.push(varName);
+  });
+  return names;
+}

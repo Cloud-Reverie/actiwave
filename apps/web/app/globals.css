@@ -1016,6 +1016,151 @@ button.ghost {
   font-weight: 600;
 }
 
+/* ---------- 作品画布节点(ADR-017 栈底:hub + 卫星 + 变量子卡) ---------- */
+.canvas-node {
+  width: 230px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  font-size: 13px;
+  user-select: none;
+}
+
+.canvas-node .canvas-node-kind {
+  display: inline-block;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.canvas-node .canvas-node-body {
+  margin: 2px 0 0;
+  color: #334155;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.canvas-node .canvas-node-body em,
+.canvas-node .canvas-node-meta em {
+  color: #94a3b8;
+  font-style: normal;
+}
+
+.canvas-node .canvas-node-meta {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.canvas-node.hub {
+  width: 260px;
+  text-align: center;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  border-color: #6366f1;
+}
+
+.canvas-node.hub h3 {
+  margin: 2px 0;
+  font-size: 16px;
+  color: #312e81;
+}
+
+.canvas-node.vars {
+  background: #f8fafc;
+}
+
+.canvas-node.var {
+  width: 210px;
+  padding: 8px 12px;
+}
+
+.canvas-node.var .canvas-var-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.canvas-node.var .canvas-var-key {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.canvas-usage-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #a5b4fc;
+  color: #4338ca;
+}
+
+.canvas-usage-badge.zero {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+.canvas-node.entry {
+  text-align: center;
+  border-style: dashed;
+  border-color: #94a3b8;
+}
+
+.canvas-node.entry.placeholder {
+  opacity: 0.75;
+}
+
+.canvas-node.entry .canvas-node-icon {
+  font-size: 22px;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.canvas-node.entry h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.canvas-node:hover {
+  border-color: #6366f1;
+}
+
+/* ---------- SideSheet 内的表单补充(textarea/双列输入) ---------- */
+.graph-panel-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.graph-panel-textarea:focus {
+  outline: 2px solid rgba(99, 102, 241, 0.35);
+  border-color: #6366f1;
+}
+
+.graph-panel-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.graph-panel-hint.dim {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
 /* 画布连线锚点:默认隐藏,悬停卡片时亮出圆点,可从上/右/下拖出新连线 */
 .graph-page .react-flow__handle {
   width: 10px;

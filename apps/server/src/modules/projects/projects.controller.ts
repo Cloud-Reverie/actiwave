@@ -29,6 +29,7 @@ import {
   type ShotCreateInput,
   type ShotSummary,
   type ShotUpdateInput,
+  type VariableUsage,
 } from "@actiwave/api";
 import { z } from "zod";
 
@@ -68,6 +69,15 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<ProjectDetail> {
     return this.projects.get(user, id);
+  }
+
+  /** 变量引用计数(多段路径;Nest 精确段优先,与 :id 不冲突) */
+  @Get(":id/variables/usage")
+  variableUsage(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<{ usage: VariableUsage }> {
+    return this.projects.variableUsage(user, id);
   }
 
   /** 分支图画布数据(放在 :id/graph;Nest 路由精确段优先,与 :id 不冲突) */
