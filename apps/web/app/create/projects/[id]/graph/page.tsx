@@ -657,7 +657,7 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="bottom-center">
                 <span className="graph-hint">
-                  右键画布:添加分镜/结局、自动布局、放弃未保存;点选连线编辑守卫;按住连线拖动换出发点;从卡片圆点拉出新连线;Delete 删除选中;双击结局卡改名。
+                  右键画布:添加/布局/放弃 · 点选连线编辑守卫 · 按住拖动换出发点 · 从圆点拉出新连线 · Delete 删除 · 双击结局改名
                 </span>
               </Panel>
               <Background gap={24} />
