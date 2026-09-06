@@ -147,3 +147,18 @@
 - 镜位/运镜用**中文枚举值直接存储**(受控词表即导演语言,零映射;AI 中文语境生成直出)。
 
 **后果**:runtime/生成管线未落地故无下游改造;beats 编辑 = 表行 CRUD;后续资产系统接入时 @ 解析即关联卡数据源。
+
+## ADR-019 · 资产生成服务拆分为 apps/agent:队列 + 适配器,MVP 起步(2026-09-07)
+
+**背景**:资产生成(图/声音/视频)由 agent 代替用户完成(调第三方生成 API → 写对象存储 → 落库)。任务形态(分钟级异步、可积压、需重试)与 apps/server 的同步 API 完全不同,用户拍板拆分。方案详见 `docs/agents.md`。
+
+**决策**:
+- 新建 `apps/agent`:**纯 worker 常驻进程**(非第二个 API 服务,不用 NestJS HTTP 那套),MVP 起与 server 同机部署,独立容器可先行分开。
+- **通信只走队列 + 共享库**:server 入队后秒回 assetId;agent 消费 → 生成适配器 → 存储适配器 → 更新 assets 表。**禁止两服务互调 REST**。
+- MVP:pg-boss(Postgres 队列,不引 Redis)+ MinIO(dev 存储 prod 换 OSS/R2,接口隔离)+ Mock 生成适配器先跑通全链路;标准形态(多实例/BullMQ/死信/SSE 推送/成本熔断)按 `docs/agents.md` 触发条件逐项升级。
+- 内部目录 `jobs/`(资产生成 worker)+ `skills/`(将来创作 agent 的 LLM 能力),命名不焊死 agent 唯一职责。
+- 配套地基:`@actiwave/db` 增 assets 表(status pending/running/ready/failed + provenance,DSL `Provenance` 单源);`@actiwave/storage`(dev=MinIO/prod=OSS)、`@actiwave/generation`(LibTV 等,Mock 即契约)两个适配器包。
+
+**备选与否决**:server 内嵌 worker module(同进程双跑,资源隔离落空,否决);NAS(资产要出公网给玩家,否决;仅留作个人冷备)。
+
+**后果**:生成请求异步化,前端以轮询起步;两服务共享 `@actiwave/db` 迁移单源,agent 不得私建表;新 Docker 依赖 minio(MVP)。
