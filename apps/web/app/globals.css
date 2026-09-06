@@ -1437,3 +1437,70 @@ button.ghost {
 .graph-confirm p {
   margin: 0;
 }
+
+/* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ---------- */
+.canvas-stack-nav {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.canvas-ball {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #d1d5db;
+  background: rgba(255, 255, 255, 0.92);
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+  transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.canvas-ball:hover {
+  transform: scale(1.12);
+}
+
+.canvas-ball.back {
+  border: none;
+  background: #111827;
+  color: #fff;
+}
+
+.canvas-ball.active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #fff;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
+}
+
+/* ---------- 画布下钻/返回动效(View Transitions) ----------
+ * 下钻:旧画布收缩向左上角悬浮球,新画布从被点卡片的位置展开(--vt-x/y 由点击处写入);
+ * 返回:旧画布同样收缩,新画布自中心展开(变量缺省即中心)。 */
+::view-transition-old(root) {
+  animation: vt-collapse 0.32s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+::view-transition-new(root) {
+  animation: vt-expand 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes vt-collapse {
+  to {
+    transform: translate(calc(-50vw + 76px), calc(-50vh + 28px)) scale(0.06);
+    opacity: 0.4;
+  }
+}
+
+@keyframes vt-expand {
+  from {
+    transform: translate(calc(var(--vt-x, 50vw) - 50vw), calc(var(--vt-y, 50vh) - 50vh)) scale(0.22);
+    opacity: 0;
+  }
+}

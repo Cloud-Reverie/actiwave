@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ViewTransitions } from "next-view-transitions";
 import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { Providers } from "./providers";
@@ -19,13 +20,15 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="zh-CN">
-      <body>
-        <Providers>
-          <SiteHeader />
-          {children}
-        </Providers>
-      </body>
-    </html>
+    <ViewTransitions>
+      <html lang="zh-CN">
+        <body>
+          <Providers>
+            <SiteHeader />
+            {children}
+          </Providers>
+        </body>
+      </html>
+    </ViewTransitions>
   );
 }

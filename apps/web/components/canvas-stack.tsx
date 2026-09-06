@@ -1,0 +1,79 @@
+"use client";
+
+/**
+ * 画布栈导航(ADR-017 框架):作品 → 分支图 → 分镜 的层级画布,左上角悬浮球可视化。
+ * 关键设计:**栈是 URL 的函数**——层级已编码在路由里(/graph/shot/x ⊃ /graph ⊃ /project/id),
+ * 无需独立栈状态:当前 URL 推导栈,点球=导航,刷新/分享可无损重建。
+ * 左→右:圆形后退(pop 到父画布)+ 每层一个悬浮球,当前层高亮。
+ */
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback } from "react";
+import { useTransitionRouter } from "next-view-transitions";
+
+export type CanvasKind = "project" | "graph" | "shot";
+
+export interface CanvasLayer {
+  kind: CanvasKind;
+  url: string; // 目标路由(点球/后退导航到这里)
+  label: string; // 悬浮球 title
+}
+
+/** 从路径推导画布栈(仅在沉浸画布路由下非空;栈底是作品层) */
+export function deriveCanvasStack(pathname: string): { layers: CanvasLayer[]; depth: number } {
+  // /create/projects/{id}[/graph][/shot/{shotId}]
+  const m = pathname.match(/^\/create\/projects\/([^/]+)(\/graph)?(\/shot\/([^/]+))?/);
+  if (!m) return { layers: [], depth: -1 };
+  const projectId = m[1]!;
+  const inGraph = Boolean(m[2]);
+  const shotId = m[4];
+  const layers: CanvasLayer[] = [
+    { kind: "project", url: `/create/projects/${projectId}`, label: "作品" },
+  ];
+  if (inGraph) layers.push({ kind: "graph", url: `/create/projects/${projectId}/graph`, label: "剧情流" });
+  if (shotId) layers.push({ kind: "shot", url: `/create/projects/${projectId}/graph/shot/${shotId}`, label: "分镜" });
+  return { layers, depth: layers.length - 1 };
+}
+
+/** 左上角悬浮球导航;仅在 graph/shot 沉浸层渲染(作品层是详情页,有自己的壳) */
+export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind, string>> }) {
+  const pathname = usePathname() ?? "";
+  const router = useTransitionRouter();
+  const { layers, depth } = deriveCanvasStack(pathname);
+  // 作品层(栈长 1)= 非沉浸详情页,不显示
+  if (depth < 1) return null;
+
+  const go = useCallback(
+    (url: string) => {
+      router.push(url);
+    },
+    [router],
+  );
+
+  const parent = layers[depth - 1]!;
+
+  return (
+    <div className="canvas-stack-nav">
+      <button
+        type="button"
+        className="canvas-ball back"
+        aria-label={`返回${parent.label}`}
+        title={`返回${parent.label}`}
+        onClick={() => go(parent.url)}
+      >
+        ←
+      </button>
+      {layers.map((layer, i) => (
+        <button
+          key={layer.url}
+          type="button"
+          className={`canvas-ball${i === depth ? " active" : ""}`}
+          aria-label={titles?.[layer.kind] ?? layer.label}
+          title={titles?.[layer.kind] ?? layer.label}
+          onClick={() => i !== depth && go(layer.url)}
+        >
+          {layer.kind === "project" ? "作" : layer.kind === "graph" ? "剧" : "镜"}
+        </button>
+      ))}
+    </div>
+  );
+}

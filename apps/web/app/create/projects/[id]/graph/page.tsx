@@ -8,6 +8,7 @@
  * localStorage v4 缓存仅作首次迁移源。横坐标恒由拓扑深度决定(拖动只放行纵向)。
  */
 import { useCreatorProject, useCreatorProjectGraph } from "@actiwave/api/react";
+import { useTransitionRouter } from "next-view-transitions";
 import { api } from "@actiwave/api/client";
 import type { GraphHistoryItem, GraphLayout, ShotSummary } from "@actiwave/api";
 import {
@@ -39,6 +40,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
+import { CanvasStackNav } from "@/components/canvas-stack";
 import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
@@ -158,22 +160,43 @@ export default function ProjectGraphPage() {
     setSidePanel("edit-shot");
   }, []);
 
+  /** 双击分镜卡 → 下钻分镜画布(画布栈第三层,ADR-017)。
+   *  未保存的结构/布局先拦住(路由切换会卸载本画布,编辑会丢)。
+   *  卡片 rect 写入 CSS 变量供 view-transition 展开动画取起点。 */
+  const vtRouter = useTransitionRouter();
+  const openShotCanvas = useCallback(
+    (shotId: string, rect: DOMRect) => {
+      if (dirty || layoutDirty) {
+        setSaveError("有未保存的修改,请先「保存」或「放弃」再进入分镜画布");
+        return;
+      }
+      const root = document.documentElement;
+      root.style.setProperty("--vt-x", `${rect.left + rect.width / 2}px`);
+      root.style.setProperty("--vt-y", `${rect.top + rect.height / 2}px`);
+      vtRouter.push(`/create/projects/${id}/graph/shot/${shotId}`);
+    },
+    [dirty, layoutDirty, id, vtRouter],
+  );
+
   const openEditEnding = useCallback((nodeId: string) => {
     setEditEndingNode(nodeId);
     setSidePanel("edit-ending");
   }, []);
 
-  /** 节点交互回调注入:ending/shot 双击 → 右侧滑出对应编辑面板 */
+  /** 节点交互回调注入:shot 双击下钻分镜画布;ending 双击/shot 右键 → 编辑面板 */
   const nodeExtras = useCallback(
     (g: Graph): Record<string, Record<string, unknown>> => {
       const map: Record<string, Record<string, unknown>> = {};
       for (const n of g.nodes) {
         if (n.kind === "ending") map[n.id] = { onEdit: () => openEditEnding(n.id) };
-        if (n.kind === "shot") map[n.id] = { onEdit: () => openEditShot(n.shot) };
+        if (n.kind === "shot")
+          map[n.id] = {
+            onOpen: (rect: DOMRect) => openShotCanvas(n.shot, rect),
+          };
       }
       return map;
     },
-    [openEditEnding, openEditShot],
+    [openEditEnding, openShotCanvas],
   );
 
   // ---------- 初始加载:graph 副本 + 布局合成(服务端 > localStorage 迁移 > 拓扑计算) ----------
@@ -469,14 +492,14 @@ export default function ProjectGraphPage() {
             node.kind === "ending"
               ? { onEdit: () => openEditEnding(node.id) }
               : node.kind === "shot"
-                ? { onEdit: () => openEditShot(node.shot) }
+                ? { onOpen: (rect: DOMRect) => openShotCanvas(node.shot, rect) }
                 : {},
           ),
         },
       ]);
       setDirty(true);
     },
-    [renameEnding, openEditShot],
+    [renameEnding, openShotCanvas],
   );
 
   const pickShot = useCallback(
@@ -722,7 +745,13 @@ export default function ProjectGraphPage() {
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
               onPaneContextMenu={openPaneMenu}
-              onNodeContextMenu={(e) => e.preventDefault()}
+              onNodeContextMenu={(event, node) => {
+                event.preventDefault();
+                if (node.type === "shot") {
+                  const shotId = (node.data as { shotId?: string }).shotId;
+                  if (shotId) openEditShot(shotId);
+                }
+              }}
               onEdgeContextMenu={(event, edge) => {
                 event.preventDefault();
                 setEditEdge(edge ? edge.id : null);
@@ -735,14 +764,9 @@ export default function ProjectGraphPage() {
               minZoom={0.15}
               fitView
             >
-              {/* 左上悬浮:返回作品详情 + 作品名(全屏画布的唯一导航) */}
+              {/* 左上角:画布栈悬浮球(后退 + 各层画布;ADR-017) */}
               <Panel position="top-left">
-                <div className="graph-float">
-                  <Link className="graph-back" href={`/create/projects/${id}`} aria-label="返回作品详情">
-                    ←
-                  </Link>
-                  <span className="graph-title">{project?.title ?? "…"}</span>
-                </div>
+                <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
               </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
@@ -763,7 +787,7 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="bottom-center">
                 <span className="graph-hint">
-                  右键画布:添加分镜/结局、放弃未保存 · 点选连线编辑守卫 · 按住拖动换出发点 · 从圆点拉出新连线 · Delete 删除 · 双击结局改名
+                  右键画布:添加/放弃 · 双击分镜卡进分镜画布 · 右键分镜卡编辑 · 右键连线编辑守卫 · 按住连线拖动换出发点 · 从圆点拉出新连线 · Delete 删除 · 双击结局卡改名
                 </span>
               </Panel>
               <Background gap={24} />

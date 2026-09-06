@@ -28,12 +28,17 @@ function StartNode({ data }: NodeProps) {
 }
 
 function ShotNode({ data }: NodeProps) {
-  const d = data as { title: string; intent: string | null; missing?: boolean; onEdit?: () => void };
+  const d = data as {
+    title: string;
+    intent: string | null;
+    missing?: boolean;
+    onOpen?: (rect: DOMRect) => void;
+  };
   return (
     <div
       className={`graph-node-shot${d.missing ? " missing" : ""}`}
-      onDoubleClick={() => d.onEdit?.()}
-      title="双击编辑分镜"
+      onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
+      title="双击进入分镜画布 · 右键编辑"
     >
       <Handle id="l" type="target" position={Position.Left} />
       <h4>{d.title}</h4>

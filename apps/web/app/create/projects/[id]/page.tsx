@@ -71,7 +71,7 @@ export default function ProjectDetailPage() {
 
         <h2>内容元素</h2>
         <div className="asset-cards">
-          <Link className="asset-card" href={`/create/projects/${id}/graph`}>
+          <Link className="asset-card" href={`/create/projects/${id}/graph`} data-vt-card>
             <span className="asset-card-title">分支图</span>
             <span className="asset-card-desc">
               {graph
