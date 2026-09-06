@@ -145,33 +145,41 @@ export const CameraMove = z.enum(["固定", "推", "拉", "摇", "移", "跟", "
 export type CameraMove = z.infer<typeof CameraMove>;
 
 /** 对白/旁白一行:speaker=实体名或「旁白」(@ 解析的锚) */
-export const DialogueLine = z.object({
-  speaker: z.string().min(1).max(100),
-  text: z.string().min(1).max(2000),
-});
+export const DialogueLine = z
+  .object({
+    speaker: z.string().min(1).max(100),
+    text: z.string().min(1).max(2000),
+  })
+  .strict();
 export type DialogueLine = z.infer<typeof DialogueLine>;
 
 /**
  * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
  * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
  */
-export const Beat = z.object({
-  durationMs: z.number().int().positive().default(2000),
-  description: z.string().max(2000).default(""),
-  shotSize: ShotSize.default("中景"),
-  cameraMove: CameraMove.default("固定"),
-  lighting: z.string().max(2000).default(""),
-  dialogue: z.array(DialogueLine).default([]),
-  sfx: z.string().max(500).default(""),
-});
+// strict:旧判别联合 doc(带 kind 等字段)必须 parse 失败,逼服务端走懒迁移
+// (ADR-018);宽松 strip 会静默吞掉旧字段变成默认行。
+export const Beat = z
+  .object({
+    durationMs: z.number().int().positive().default(2000),
+    description: z.string().max(2000).default(""),
+    shotSize: ShotSize.default("中景"),
+    cameraMove: CameraMove.default("固定"),
+    lighting: z.string().max(2000).default(""),
+    dialogue: z.array(DialogueLine).default([]),
+    sfx: z.string().max(500).default(""),
+  })
+  .strict();
 export type Beat = z.infer<typeof Beat>;
 
-/** 提取文本中的 @ 引用 token(@后到下一个空白/标点/另一个@为止) */
+/** @ 引用语法:正文导出正则,校验(extractMentions)与编辑器高亮共用 */
+export const MENTION_RE = /@([^\s@,,。;:!?()【】""''\n\r]+)/g;
+
+/** 提取文本中的 @ 引用 token(去重;@后到下一个空白/标点/另一个@为止) */
 export function extractMentions(text: string): string[] {
   const out: string[] = [];
-  const re = /@([^\s@,,。;:!?()【】""''\n\r]+)/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
+  while ((m = MENTION_RE.exec(text)) !== null) {
     const token = m[1]!;
     if (token && !out.includes(token)) out.push(token);
   }
@@ -179,22 +187,24 @@ export function extractMentions(text: string): string[] {
 }
 
 /** 分镜场景:分支图节点的引用目标;beats=分镜表;bgm 分镜级;资产引用走 @ 语法 */
-export const Shot = z.object({
-  id: EntityId,
-  title: z.string().optional(),
-  /** 导演意图:本镜要达成什么(一句话)。LLM 改写上下文 / AI 展开种子 / 大纲摘要 */
-  intent: z.string().max(2000).default(""),
-  beats: z.array(Beat).min(1),
-  /** 进入分镜时施加的变量效果 */
-  effects: z.array(VarEffect).default([]),
-  /** 本景 BGM(资产或描述) */
-  bgm: z
-    .object({
-      asset: AssetRef.optional(),
-      prompt: z.string().optional(),
-    })
-    .optional(),
-});
+export const Shot = z
+  .object({
+    id: EntityId,
+    title: z.string().optional(),
+    /** 导演意图:本镜要达成什么(一句话)。LLM 改写上下文 / AI 展开种子 / 大纲摘要 */
+    intent: z.string().max(2000).default(""),
+    beats: z.array(Beat).min(1),
+    /** 进入分镜时施加的变量效果 */
+    effects: z.array(VarEffect).default([]),
+    /** 本景 BGM(资产或描述) */
+    bgm: z
+      .object({
+        asset: AssetRef.optional(),
+        prompt: z.string().optional(),
+      })
+      .optional(),
+  })
+  .strict();
 export type Shot = z.infer<typeof Shot>;
 
 // ---------- 分支图 ----------

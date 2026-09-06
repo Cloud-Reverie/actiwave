@@ -1208,6 +1208,122 @@ button.ghost {
   font-size: 11px;
 }
 
+/* ---------- 分镜画布:分镜表大卡 + @ 引用高亮 ---------- */
+.canvas-node.beats-table {
+  width: min(920px, 86vw);
+  padding: 12px 16px 10px;
+}
+
+.canvas-node.beats-table .beats-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.canvas-node.beats-table h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.beats-table-grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.beats-table-grid th {
+  text-align: left;
+  font-weight: 600;
+  color: #64748b;
+  padding: 4px 8px;
+  border-bottom: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.beats-table-grid td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: top;
+  color: #334155;
+}
+
+.beats-table-grid tbody tr:hover {
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.beats-table-grid td.num {
+  text-align: center;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.beats-table-grid .col-desc {
+  min-width: 180px;
+  max-width: 300px;
+}
+
+.beats-table-grid td em {
+  color: #cbd5e1;
+  font-style: normal;
+}
+
+.beat-line {
+  margin: 0 0 2px;
+  line-height: 1.5;
+}
+
+.beat-line strong {
+  color: #4338ca;
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.beats-table-foot {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+/* @ 引用:命中实体蓝、未命中红(保存被服务端拦截) */
+.mention {
+  color: #4338ca;
+  background: #eef2ff;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.mention.unknown {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.canvas-node.hub.shot h3 {
+  font-size: 15px;
+}
+
+/* SideSheet 面板三列(时长/镜位/运镜) */
+.graph-panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #64748b;
+  min-width: 0;
+}
+
+.graph-panel-field input,
+.graph-panel-field select {
+  width: 100%;
+}
+
+.beat-line-edit {
+  grid-template-columns: 100px 1fr 34px;
+  align-items: center;
+}
+
 /* ---------- SideSheet 内的表单补充(textarea/双列输入) ---------- */
 .graph-panel-textarea {
   width: 100%;

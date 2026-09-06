@@ -38,7 +38,7 @@ export class ProjectsService {
    * choice 选项效果并入 Shot.effects(玩法数据不丢,语义从"选择时"提前为"进场时");
    * bgm→Shot.bgm;bg/sprite/wait 丢弃;scene/characters 转首行 @ 前缀。
    */
-  private migrateShotDoc(raw: unknown): Shot {
+  private migrateShotDoc(raw: unknown, nameOf: Map<string, string>): Shot {
     const direct = Shot.safeParse(raw);
     if (direct.success) return direct.data;
     const legacy = raw as {
@@ -55,9 +55,11 @@ export class ProjectsService {
         case "shot":
           rows.push({ ...emptyRow(), description: String(b.prompt ?? ""), durationMs: Number(b.durationMs) > 0 ? Number(b.durationMs) : 2000 });
           break;
-        case "line":
-          last().dialogue.push({ speaker: String(b.character ?? ""), text: String(b.text ?? "") });
+        case "line": {
+          const who = String(b.character ?? "");
+          last().dialogue.push({ speaker: nameOf.get(who) ?? who, text: String(b.text ?? "") });
           break;
+        }
         case "narration":
           last().dialogue.push({ speaker: "旁白", text: String(b.text ?? "") });
           break;
@@ -82,7 +84,7 @@ export class ProjectsService {
     if (rows.length === 0) rows.push(emptyRow());
     const sceneRefs = [legacy.scene, ...(legacy.characters ?? [])]
       .filter((x): x is string => Boolean(x))
-      .map((x) => `@${x}`)
+      .map((x) => `@${nameOf.get(x) ?? x}`) // @ 用实体名(手写/生成语境);slug 兜底
       .join(" ");
     if (sceneRefs) {
       const head = rows[0]!;
@@ -99,10 +101,11 @@ export class ProjectsService {
   }
 
   /** 读单条分镜并懒迁移(旧结构转换后回写;幂等收敛) */
-  private async ensureShotDoc(projectId: string, slug: string, raw: unknown): Promise<Shot> {
+  private async ensureShotDoc(projectId: string, slug: string, raw: unknown, nameOf?: Map<string, string>): Promise<Shot> {
     const direct = Shot.safeParse(raw);
     if (direct.success) return direct.data;
-    const migrated = this.migrateShotDoc(raw);
+    const map = nameOf ?? new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
+    const migrated = this.migrateShotDoc(raw, map);
     await this.repo.updateShot(projectId, slug, {
       title: migrated.title ?? null,
       intent: migrated.intent,
@@ -114,9 +117,10 @@ export class ProjectsService {
   /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
   private async allShots(projectId: string): Promise<Shot[]> {
     const rows = await this.repo.listShotRows(projectId);
+    const nameOf = new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
     const shots: Shot[] = [];
     for (const r of rows) {
-      const shot = await this.ensureShotDoc(projectId, r.id, r.doc);
+      const shot = await this.ensureShotDoc(projectId, r.id, r.doc, nameOf);
       shots.push({ ...shot, title: shot.title ?? r.title ?? undefined });
     }
     return shots;
