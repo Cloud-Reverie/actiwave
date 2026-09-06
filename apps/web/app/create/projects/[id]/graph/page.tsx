@@ -9,7 +9,7 @@
  */
 import { useCreatorProject, useCreatorProjectGraph } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
-import type { ShotSummary } from "@actiwave/api";
+import type { GraphLayout, ShotSummary } from "@actiwave/api";
 import {
   ensureEdgeOrder,
   validateGraph,
@@ -105,28 +105,24 @@ export default function ProjectGraphPage() {
   }, [shots]);
 
   // ---------- 布局自动保存(debounce;视图态后写赢,静默失败) ----------
-  const layoutTimer = useRef<number | undefined>(undefined);
-  const scheduleLayoutSave = useCallback(() => {
-    window.clearTimeout(layoutTimer.current);
-    layoutTimer.current = window.setTimeout(() => {
-      if (!graphRef.current) return; // 尚未建图:布局先于结构无意义,静默跳过
-      const layoutNodes = Object.fromEntries(
-        nodesRef.current.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
-      );
-      api.creatorSaveProjectLayout(id, { nodes: layoutNodes, edgePrefs: prefsRef.current }).catch(
-        () => undefined,
-      );
-    }, 800);
-  }, [id]);
+  /** 布局未保存标记(节点坐标/边出发点偏好;与结构 dirty 分开指示,保存按钮统一提交) */
+  const [layoutDirty, setLayoutDirty] = useState(false);
 
-  const setPrefs = useCallback(
-    (next: Record<string, EdgePref>) => {
-      prefsRef.current = next;
-      bumpPrefs();
-      scheduleLayoutSave(); // 出发点偏好随布局一并落库(服务端为准,不再写 localStorage)
-    },
-    [scheduleLayoutSave],
+  const collectLayout = useCallback(
+    (): GraphLayout => ({
+      nodes: Object.fromEntries(
+        nodesRef.current.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
+      ),
+      edgePrefs: prefsRef.current,
+    }),
+    [],
   );
+
+  const setPrefs = useCallback((next: Record<string, EdgePref>) => {
+    prefsRef.current = next;
+    bumpPrefs();
+    setLayoutDirty(true); // 出发点偏好属布局(视图态),随「保存」统一提交
+  }, []);
 
   /** ending 节点的 inline 改名回调(节点 data 注入) */
   const renameEnding = useCallback((nodeId: string, label: string) => {
@@ -181,12 +177,14 @@ export default function ProjectGraphPage() {
       setBasePos(pos);
       setGraph(structuredClone(data.graph));
       setNodes(toFlowNodes(data.graph, data.shots, pos, endingExtras(data.graph)));
-      // 服务端无布局而本地缓存有 → 静默迁移上传
+      // 服务端无布局而本地缓存有 → 静默迁移上传(一次性,不置 layoutDirty)
       if (
         (!serverNodes || Object.keys(serverNodes).length === 0) &&
         Object.keys(localLayout).length > 0
       ) {
-        scheduleLayoutSave();
+        api.creatorSaveProjectLayout(id, { nodes: pos, edgePrefs: prefsRef.current }).catch(
+          () => undefined,
+        );
       }
     } else {
       setGraph(null);
@@ -197,7 +195,7 @@ export default function ProjectGraphPage() {
     setSaveError(null);
     setEdgePanel(null);
     setAddPanel(null);
-  }, [data, id, localLayoutKey, scheduleLayoutSave, endingExtras]);
+  }, [data, id, localLayoutKey, endingExtras]);
 
   // ---------- 边出发点拖拽(按住连线抓左端;纯点击 → 打开边编辑面板) ----------
   const [edgeDrag, setEdgeDrag] = useState<{
@@ -317,8 +315,8 @@ export default function ProjectGraphPage() {
   }, []);
 
   const onNodeDragStop = useCallback(() => {
-    scheduleLayoutSave();
-  }, [scheduleLayoutSave]);
+    setLayoutDirty(true);
+  }, []);
 
   /** 自动布局:横坐标归位到拓扑层位(纠回历史乱坐标),纵向按规则重排。
    *  节点位置用 requestAnimationFrame 逐帧插值(450ms ease-in-out)——
@@ -344,10 +342,10 @@ export default function ProjectGraphPage() {
         }),
       );
       if (t < 1) requestAnimationFrame(step);
-      else scheduleLayoutSave();
+      else setLayoutDirty(true);
     };
     requestAnimationFrame(step);
-  }, [scheduleLayoutSave]);
+  }, []);
 
   // ---------- 结构编辑原语 ----------
 
@@ -481,34 +479,44 @@ export default function ProjectGraphPage() {
 
   // ---------- 保存 / 放弃 ----------
 
+  /** 保存 = 结构 + 布局一并提交(各有未保存标记,失败互不影响、各自报错) */
   const save = useCallback(async () => {
     const g = graphRef.current;
-    if (!g || saving) return;
-    const ordered: Graph = { ...g, edges: ensureEdgeOrder(g.edges) };
-    const issues = validateGraph(ordered, {
-      variables,
-      shotIds: new Set(shots.map((s) => s.id)),
-    });
-    if (issues.length > 0) {
-      setSaveError(`无法保存:${issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; ")}`);
-      return;
-    }
+    if (saving || (!dirty && !layoutDirty)) return;
     setSaving(true);
     setSaveError(null);
-    try {
-      const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current });
-      versionRef.current = res.version;
-      setGraph(structuredClone(res.graph));
-      setShots(res.shots);
-      setDirty(false);
-      setEdgePanel(null);
-      scheduleLayoutSave(); // 保存结构后顺带把最新布局落库(此前 404 被静默的布局)
-    } catch (err) {
-      setSaveError((err as Error).message || "保存失败");
-    } finally {
-      setSaving(false);
+    if (dirty && g) {
+      const ordered: Graph = { ...g, edges: ensureEdgeOrder(g.edges) };
+      const issues = validateGraph(ordered, {
+        variables,
+        shotIds: new Set(shots.map((s) => s.id)),
+      });
+      if (issues.length > 0) {
+        setSaveError(`无法保存:${issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; ")}`);
+        setSaving(false);
+        return;
+      }
+      try {
+        const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current });
+        versionRef.current = res.version;
+        setGraph(structuredClone(res.graph));
+        setShots(res.shots);
+        setDirty(false);
+        setEdgePanel(null);
+      } catch (err) {
+        setSaveError((err as Error).message || "保存失败");
+      }
     }
-  }, [id, saving, variables, shots, scheduleLayoutSave]);
+    if (layoutDirty && graphRef.current) {
+      try {
+        await api.creatorSaveProjectLayout(id, collectLayout());
+        setLayoutDirty(false);
+      } catch (err) {
+        setSaveError((err as Error).message || "布局保存失败");
+      }
+    }
+    setSaving(false);
+  }, [id, saving, dirty, layoutDirty, variables, shots, collectLayout]);
 
   const discard = useCallback(() => {
     if (!data) return;
@@ -521,13 +529,13 @@ export default function ProjectGraphPage() {
     setEdgePanel(null);
   }, [data, endingExtras]);
 
-  // 未保存离开提醒
+  // 未保存离开提醒(结构或布局任一未保存)
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !layoutDirty) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
-  }, [dirty]);
+  }, [dirty, layoutDirty]);
 
   // ---------- 边编辑面板数据 ----------
   const panelEdge = useMemo(() => {
@@ -610,11 +618,13 @@ export default function ProjectGraphPage() {
                   </button>
                   <button
                     type="button"
-                    className={`graph-btn primary${dirty ? " attention" : ""}`}
-                    disabled={!dirty || saving}
+                    className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
+                    disabled={(!dirty && !layoutDirty) || saving}
                     onClick={save}
                   >
-                    {saving ? "保存中…" : dirty ? "保存 *" : "已保存"}
+                    <span className="save-main">{saving ? "保存中…" : "保存"}</span>
+                    <span className="save-sub">{saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}</span>
+                    <span className="save-sub">{saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}</span>
                   </button>
                 </div>
               </Panel>

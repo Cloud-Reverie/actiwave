@@ -1279,3 +1279,24 @@ button.ghost {
 }
 
 
+
+/* 保存按钮:主行 + 结构/布局两行实时状态(小字号) */
+.graph-btn.save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 14px;
+  min-width: 66px;
+  line-height: 1.25;
+}
+
+.graph-btn.save .save-main {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-btn.save .save-sub {
+  font-size: 10px;
+  opacity: 0.9;
+}
