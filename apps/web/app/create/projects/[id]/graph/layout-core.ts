@@ -1,0 +1,268 @@
+/**
+ * 分支图画布 · 纯函数层:拓扑布局、坐标换算、DSL 文案化、localStorage 读取(迁移源)。
+ * 布局事实源在服务端(c_storyboard_maps.layout,ADR-016);localStorage 只作首次迁移读取。
+ */
+import type { ShotSummary } from "@actiwave/api";
+import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
+import type { Node } from "@xyflow/react";
+
+export type LayoutMap = Record<string, { x: number; y: number }>;
+export type EdgePref = "r" | "t" | "b";
+
+export const LAYER_GAP = 300;
+export const SLOT_GAP = 170;
+/** 视为同列/同行的容差(卡宽 230 / 卡高约 78) */
+const COL_W = 240;
+const ROW_H = 90;
+
+// v4 localStorage 布局缓存(迁移源:服务端无布局且本地有 → 自动上传)
+export const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:v4:${projectId}`;
+export const prefKeyOf = (projectId: string) => `actiwave.graph-edge-pref:v1:${projectId}`;
+
+/**
+ * 稳定边 key:唯一 from→to 对无后缀;重复对按出现序加 #k。
+ * 不用数组序号——ensureEdgeOrder 会重排数组,序号 key 会漂移
+ * (面板丢失/出发点偏好失效);同一逻辑边在重排前后 key 恒定。
+ */
+export function stableEdgeKeys(edges: Array<{ from: string; to: string }>): string[] {
+  const count = new Map<string, number>();
+  const total = new Map<string, number>();
+  for (const e of edges) {
+    const pair = `${e.from}->${e.to}`;
+    total.set(pair, (total.get(pair) ?? 0) + 1);
+  }
+  return edges.map((e) => {
+    const pair = `${e.from}->${e.to}`;
+    const k = count.get(pair) ?? 0;
+    count.set(pair, k + 1);
+    return (total.get(pair) ?? 1) > 1 ? `${pair}#${k}` : pair;
+  });
+}
+
+function loadJson<T>(key: string): T | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLocalLayout(key: string): LayoutMap {
+  return loadJson<LayoutMap>(key) ?? {};
+}
+
+export function loadLocalPrefs(key: string): Record<string, EdgePref> {
+  return loadJson<Record<string, EdgePref>>(key) ?? {};
+}
+
+// ---------- 守卫条件 → 人类可读 ----------
+
+const OP_SYMBOL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
+
+export function conditionText(c: Condition): string {
+  if (c.all) return c.all.map(conditionText).join(" 且 ");
+  if (c.any) return c.any.map(conditionText).join(" 或 ");
+  if (c.not) return `非(${conditionText(c.not)})`;
+  const value = typeof c.value === "boolean" ? (c.value ? "真" : "假") : c.value;
+  return `${c.var} ${OP_SYMBOL[c.op ?? ""] ?? c.op} ${value}`;
+}
+
+/** 递归收集守卫里引用的变量名(对照变量声明表,未声明标红) */
+export function collectVars(c: Condition, acc: Set<string>) {
+  if (c.all) c.all.forEach((x) => collectVars(x, acc));
+  if (c.any) c.any.forEach((x) => collectVars(x, acc));
+  if (c.not) collectVars(c.not, acc);
+  if (c.var) acc.add(c.var);
+}
+
+export function edgeLabel(e: { label?: string; guard?: Condition }): string {
+  const guard = e.guard ? conditionText(e.guard) : "";
+  if (e.label && guard) return `${e.label} · ${guard}`;
+  return e.label ?? guard;
+}
+
+// ---------- 布局 ----------
+
+/** 拓扑深度(最长路径),初始布局的自左向右分层依据 */
+export function computeDepth(graph: Graph): Map<string, number> {
+  const depth = new Map<string, number>();
+  for (let i = 0; i < graph.nodes.length; i++) {
+    for (const e of graph.edges) {
+      const d = (depth.get(e.from) ?? 0) + 1;
+      if (d > (depth.get(e.to) ?? 0)) depth.set(e.to, d);
+    }
+  }
+  return depth;
+}
+
+/** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform;React Flow 输出 translate+scale,
+ *  而非 matrix,且 translate 相对容器原点,需补容器在视口中的偏移——见 pitfalls P-26) */
+export function screenToCanvas(clientX: number, clientY: number): { x: number; y: number } {
+  const vp = document.querySelector(".react-flow__viewport") as HTMLElement | null;
+  const m = vp?.style.transform.match(
+    /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)(?:\s*scale\((-?[\d.]+)\))?/,
+  );
+  const box = vp?.parentElement?.getBoundingClientRect();
+  const tx = (m ? Number(m[1]) : 0) + (box?.left ?? 0);
+  const ty = (m ? Number(m[2]) : 0) + (box?.top ?? 0);
+  const zoom = m && m[3] !== undefined ? Number(m[3]) : 1;
+  return { x: (clientX - tx) / zoom, y: (clientY - ty) / zoom };
+}
+
+/** 画布视口中心(新节点落点) */
+export function viewportCenter(): { x: number; y: number } {
+  const vp = document.querySelector(".react-flow__viewport") as HTMLElement | null;
+  const box = vp?.parentElement?.getBoundingClientRect();
+  if (!box) return { x: 0, y: 0 };
+  return screenToCanvas(box.left + box.width / 2, box.top + box.height / 2);
+}
+
+/**
+ * 鼠标到源卡「上-右-下」三边折线的正交投影:按鼠标相对卡片的水平带选边
+ * (上方→上边、下方→下边、卡高水平带内→右边),再在该边上取投影点(clamp 边长内)。
+ * 按方位连续换边,锚点沿 上边→右上角→右边→右下角→下边 滑动——
+ * 「最近点」方案拖拽时几乎永远落在同一条边上,选它会卡死在一条边。
+ */
+export function projectToEdge(
+  rect: { x: number; y: number; w: number; h: number },
+  m: { x: number; y: number },
+): { x: number; y: number; side: EdgePref } {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+  if (m.y < rect.y) return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y, side: "t" };
+  if (m.y > rect.y + rect.h)
+    return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h, side: "b" };
+  return { x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h), side: "r" };
+}
+
+/**
+ * 纵向分配。横坐标不在此函数职责内——由拓扑深度唯一决定(见 depth)。
+ * - 用户手调过出发点的边优先:上出 → 目标在父上方一格,下出 → 下方,右出 → 同排;
+ * - 无偏好的边:该节点只有一个后继时按层号奇偶上下交替(主链波浪,不产生水平直边),
+ *   多个后继按声明序交替上/下;
+ * - 同列碰撞时向下顺延。目标是 label 与节点不相交,不追求消除全部边交叉(交给手调)。
+ */
+export function assignY(
+  graph: Graph,
+  prefs: Record<string, EdgePref>,
+  edgeKeys?: string[],
+): {
+  pos: LayoutMap;
+  depth: Map<string, number>;
+} {
+  const keys = edgeKeys ?? stableEdgeKeys(graph.edges);
+  const depth = computeDepth(graph);
+  const xOf = (id: string) => (depth.get(id) ?? 0) * LAYER_GAP;
+  const placed: { x: number; y: number }[] = [];
+  const collides = (x: number, y: number) =>
+    placed.some((p) => Math.abs(p.x - x) < COL_W && Math.abs(p.y - y) < ROW_H);
+  const resolve = (x: number, y: number) => {
+    let yy = y;
+    while (collides(x, yy)) yy += SLOT_GAP;
+    return yy;
+  };
+  const place = (id: string, y: number, pos: LayoutMap) => {
+    const x = xOf(id);
+    const yy = resolve(x, y);
+    pos[id] = { x, y: yy };
+    placed.push({ x, y: yy });
+  };
+
+  const outsOf = new Map<string, number[]>();
+  graph.edges.forEach((e, i) => {
+    const list = outsOf.get(e.from) ?? [];
+    list.push(i);
+    outsOf.set(e.from, list);
+  });
+
+  const pos: LayoutMap = {};
+  const root = graph.nodes.find((n) => n.kind === "start") ?? graph.nodes[0];
+  if (root) {
+    place(root.id, 0, pos);
+  }
+
+  const queue: string[] = root ? [root.id] : [];
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head]!;
+    const p = pos[id]!;
+    const outs = outsOf.get(id) ?? [];
+    const prefEdges: { to: string; pref: EdgePref }[] = [];
+    const autoEdges: { to: string }[] = [];
+    for (const i of outs) {
+      const to = graph.edges[i]!.to;
+      const pref = prefs[keys[i]!];
+      if (pref) prefEdges.push({ to, pref });
+      else autoEdges.push({ to });
+    }
+    for (const { to, pref } of prefEdges) {
+      if (pos[to]) continue;
+      const dy = pref === "t" ? -SLOT_GAP : pref === "b" ? SLOT_GAP : 0;
+      place(to, p.y + dy, pos);
+      queue.push(to);
+    }
+    const n = autoEdges.length;
+    for (let k = 0; k < n; k++) {
+      const to = autoEdges[k]!.to;
+      if (pos[to]) continue;
+      // 所有子节点都相对父节点错开(不产生水平直边,label 始终落在弯线中点):
+      // 单后继按层号奇偶上下交替(主链呈波浪);多后继按声明序交替上/下。
+      let step: number;
+      if (n === 1) {
+        step = (depth.get(id) ?? 0) % 2 === 0 ? 1 : -1;
+      } else {
+        step = Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
+      }
+      place(to, p.y + step * SLOT_GAP, pos);
+      queue.push(to);
+    }
+  }
+
+  // 防御:孤立(不可达)节点按声明序排在画布下方
+  let fallbackRow = 0;
+  for (const n of graph.nodes) {
+    if (!pos[n.id]) {
+      place(n.id, 600 + fallbackRow * SLOT_GAP, pos);
+      fallbackRow++;
+    }
+  }
+  return { pos, depth };
+}
+
+// ---------- DSL → React Flow 节点 ----------
+
+export function nodeData(
+  n: GraphNode,
+  shots: Map<string, ShotSummary>,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  if (n.kind === "shot") {
+    const s = shots.get(n.shot);
+    return { title: s?.title ?? n.shot, intent: s?.intent ?? null, missing: !s, ...extra };
+  }
+  if (n.kind === "ending") return { label: n.label, ...extra };
+  return { ...extra };
+}
+
+/** start 节点 deletable=false:入口不可删(有且仅有一个 start 是 DSL 硬约束) */
+export function toFlowNodes(
+  graph: Graph,
+  shots: ShotSummary[],
+  layout: LayoutMap,
+  extraData: Record<string, Record<string, unknown>> = {},
+): Node[] {
+  const intentOf = new Map(shots.map((s) => [s.id, s]));
+  return graph.nodes.map((n) => ({
+    id: n.id,
+    type: n.kind,
+    position: layout[n.id] ?? { x: 0, y: 0 },
+    deletable: n.kind !== "start",
+    data: nodeData(n, intentOf, extraData[n.id] ?? {}),
+  }));
+}
+
+/** 前端生成节点 id(EntityId:^[a-z][a-z0-9_-]{1,63}$) */
+export function genId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}

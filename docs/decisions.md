@@ -115,3 +115,11 @@
 - **版本语义**:当前态小表热路径;恢复=旧快照拷贝为新当前态+source=restore 记录(历史只追加);发布回滚=切 releases 指针(表将来发布功能时加),旧版本永不删。整份快照不做 diff 存储;diff 仅 UI 展示时现算。
 - 否决:MongoDB(文档库优势用不上,第二套运维+双 schema 源);变量行表(整读整写,唯一约束防御过度);settings 大 JSONB(固定形状配置拆列);items 独立表(type 开放枚举一张表);守卫自由表达式字符串(不可校验/不可视化/运行时需解析)。
 - 代价/后果:MVP 单作者,图 JSONB 整文档乐观锁够用;多人协作→拆行表(机械迁移)+ops log 同步层,届时再演进;变量改名靠编辑器一键同步重命名(validate 兜底)。
+
+## ADR-016 · 分支图画布编辑:整图快照保存 + 布局视图态分列(2026-09-06)
+
+- 背景:画布从只读 spike 转正式编辑器(节点/边增删改 + 守卫编辑);同时卡片布局此前仅存 localStorage,跨设备丢失。
+- **保存模型**:整图快照 + 乐观锁——`PUT /graph` 携带 `baseVersion`,c_storyboard_maps 加 `version int`(baseVersion=0 约定"尚无图"),不匹配返回 409(多 tab 覆盖防护)。否决节点/边级 CRUD:分支图是强关联结构,局部校验意义小,单作者场景下十几个端点+级联事务属过度设计,留给多人协作时再演进。
+- **布局持久化**:同表新列 `layout jsonb`({nodePositions, edgeSourcePrefs}),布局是视图状态绝不进 DSL Graph(内容模型自有);结构与布局分两个端点——结构 `PUT /graph` 手动保存(乐观锁),布局 `PUT /graph/layout` 自动保存(debounce ~1s,后写赢,不 bump version 以免干扰结构乐观锁)。localStorage 降级为迁移源(服务端无布局且本地有缓存→自动上传)。
+- **快速建分镜**:`POST /projects/{id}/shots {title,intent?}` 服务端补全最小合法 Shot(beats=[narration 占位];scene 取项目首个场景实体,无则自动建「默认场景」实体)。守卫编辑 MVP 为单条件(变量/op/值),组合树(且/或/非)后置;保存前自动把同源无守卫边排到守卫边之后(求值按序的兜底边语义)。
+- 授权:Casbin 迁移补 `/api/creator/projects/*` 的 PUT/POST(原仅 GET/PATCH/DELETE)。
