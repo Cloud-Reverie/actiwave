@@ -80,6 +80,8 @@ export default function ProjectGraphPage() {
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
+  /** 最近一次保存(或首次加载)的 graph——「放弃」的回滚锚点 */
+  const lastSavedRef = useRef<Graph | null>(null);
   const [prefsVersion, bumpPrefs] = useReducer((n: number) => n + 1, 0);
   const versionRef = useRef(0); // 乐观锁版本(保存响应刷新)
   const graphRef = useRef<Graph | null>(null);
@@ -186,9 +188,11 @@ export default function ProjectGraphPage() {
           () => undefined,
         );
       }
+      lastSavedRef.current = structuredClone(data.graph);
     } else {
       setGraph(null);
       setNodes([]);
+      lastSavedRef.current = null;
     }
     setShots(data.shots);
     setDirty(false);
@@ -500,6 +504,7 @@ export default function ProjectGraphPage() {
         const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current });
         versionRef.current = res.version;
         setGraph(structuredClone(res.graph));
+        lastSavedRef.current = structuredClone(res.graph);
         setShots(res.shots);
         setDirty(false);
         setEdgePanel(null);
@@ -519,15 +524,14 @@ export default function ProjectGraphPage() {
   }, [id, saving, dirty, layoutDirty, variables, shots, collectLayout]);
 
   const discard = useCallback(() => {
-    if (!data) return;
-    const origin = data.graph;
+    const origin = lastSavedRef.current;
     const keepPos = Object.fromEntries(nodesRef.current.map((n) => [n.id, { ...n.position }]));
     setGraph(origin ? structuredClone(origin) : null);
-    setNodes(origin ? toFlowNodes(origin, data.shots, keepPos, endingExtras(origin)) : []);
+    setNodes(origin ? toFlowNodes(origin, shotsRef.current, keepPos, endingExtras(origin)) : []);
     setDirty(false);
     setSaveError(null);
     setEdgePanel(null);
-  }, [data, endingExtras]);
+  }, [endingExtras]);
 
   // 未保存离开提醒(结构或布局任一未保存)
   useEffect(() => {
