@@ -20,7 +20,6 @@ export function FlowEdge(props: EdgeProps) {
     targetY: props.targetY,
     sourcePosition: props.sourcePosition,
     targetPosition: props.targetPosition,
-    curvature: props.curvature,
   });
   return (
     <>
