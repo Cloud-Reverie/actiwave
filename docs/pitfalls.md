@@ -160,3 +160,15 @@
 - 症状:本地 dev 栈(:3002)运行期间跑 `next build`,之后浏览器访问页面 CSS 全部失效(裸 HTML/黑屏),HMR 也不会自愈;服务端 SSR 输出正常,纯前端资源坏。
 - 根因:`next dev` 与 `next build` 共写 `apps/web/.next`;build 重写产物后,dev server 的 chunk 清单与磁盘不一致,样式/脚本 404。
 - 对策:验证生产构建别在 dev 栈运行时直接 build——用 docker 栈(`./scripts/run.sh --location=docker`,独立端口互不干扰)或先 `--action=stop`;误踩后 `./scripts/run.sh --action=restart` 即恢复。
+
+### 前端与 React Flow
+
+#### P-25 · 自定义边组件里 markerEnd 是 string,改箭头颜色必须在 edges 层注入
+- 症状:想给悬停/拖拽中的自定义边换箭头颜色,在组件里 `{...props.markerEnd, color}`——dev 一切正常,`next build` 类型检查炸:TS2698 Spread types may only be created from object types。
+- 根因:React Flow v12 的 `EdgeProps.markerEnd?: string`——引擎把 edge 交给自定义组件前,已把 EdgeMarker 对象解析成 `<defs>` marker + `url(#…)` 引用字符串;组件内拿不到对象,`typeof === "object"` 把 `string` 窄化成 never。dev 模式(swc)不跑类型检查所以本地不报。
+- 对策:边的高亮(线色/粗细/箭头)统一在 edges 数据层注入 style 与 markerEnd 对象(引擎层解析有效),组件只通过 data 回调上报悬停等状态(apps/web graph/page.tsx GuardEdge)。
+
+#### P-26 · React Flow viewport transform 是 translate+scale,不是 matrix
+- 症状:手写 screenToCanvas 用 `/matrix\(...\)/` 解析 `.react-flow__viewport` 的内联 transform,match 永远失败;若静默回退 identity,反算出的"画布坐标"实为视口坐标原样(数百像素),拖拽锚点与鼠标完全对不上、看似"卡死在一条边"。
+- 根因:React Flow 输出 `translate(Xpx, Ypx) scale(z)`,与 CSS matrix 语法无关;且 translate 相对容器原点,clientX/Y 是视口坐标,还要补容器 getBoundingClientRect 偏移。
+- 对策:解析 `/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)(?:\s*scale\((-?[\d.]+)\))?/`,x=(clientX-box.left-tx)/zoom;任何"静默回退默认值"的解析失败都是隐患,宁可抛错。
