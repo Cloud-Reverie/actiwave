@@ -1438,8 +1438,10 @@ button.ghost {
   margin: 0;
 }
 
-/* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ---------- */
+/* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ----------
+ * 独立 view-transition 组:页面切换时悬浮球不参与收缩/展开动效,原地不动 */
 .canvas-stack-nav {
+  view-transition-name: canvas-stack-nav;
   position: fixed;
   top: 12px;
   left: 12px;
@@ -1503,4 +1505,11 @@ button.ghost {
     transform: translate(calc(var(--vt-x, 50vw) - 50vw), calc(var(--vt-y, 50vh) - 50vh)) scale(0.22);
     opacity: 0;
   }
+}
+
+/* 悬浮球组:新旧快照直接切换,无动画 = 视觉上原地不动 */
+::view-transition-group(canvas-stack-nav),
+::view-transition-old(canvas-stack-nav),
+::view-transition-new(canvas-stack-nav) {
+  animation: none;
 }
