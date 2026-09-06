@@ -52,38 +52,38 @@ export function projectCanvasLayout(variableKeys: string[]): LayoutMap {
   return pos;
 }
 
-/** hub 出边的出发点方位:按目标相对位置取主轴(左右为主、正下用底) */
-function hubSideOf(target: { x: number; y: number }): "l" | "r" | "b" {
-  if (Math.abs(target.x) >= Math.abs(target.y)) return target.x < 0 ? "l" : "r";
-  return "b";
+/** hub 接收边的落点方位:按卡片相对位置取主轴(左右为主、正下用底) */
+function hubSideOf(target: { x: number; y: number }): "in-l" | "in-r" | "in-b" {
+  if (Math.abs(target.x) >= Math.abs(target.y)) return target.x < 0 ? "in-l" : "in-r";
+  return "in-b";
 }
 
-/** 五条主干边 + 变量子卡边;箭头收笔,无守卫无 label(结构固定) */
+/** 四周卡片连向作品卡(hub),变量子卡连向变量总述卡;箭头指中心方向 */
 export function projectCanvasEdges(variableKeys: string[], layout: LayoutMap): Edge[] {
-  const satellites: Array<{ id: string; targetHandle: string }> = [
-    { id: "premise", targetHandle: "r" },
-    { id: "style", targetHandle: "r" },
-    { id: "codex", targetHandle: "t" },
-    { id: "graph", targetHandle: "l" },
-    { id: "vars", targetHandle: "l" },
+  const satellites: Array<{ id: string; sourceHandle: string }> = [
+    { id: "premise", sourceHandle: "r" },
+    { id: "style", sourceHandle: "r" },
+    { id: "codex", sourceHandle: "t" },
+    { id: "graph", sourceHandle: "l" },
+    { id: "vars", sourceHandle: "l" },
   ];
   const marker = { type: MarkerType.ArrowClosed, color: "#64748b" };
   const edges: Edge[] = satellites.map((s) => ({
-    id: `hub->${s.id}`,
-    source: "hub",
-    target: s.id,
-    sourceHandle: hubSideOf(layout[s.id] ?? { x: 1, y: 0 }),
-    targetHandle: s.targetHandle,
+    id: `${s.id}->hub`,
+    source: s.id,
+    target: "hub",
+    sourceHandle: s.sourceHandle,
+    targetHandle: hubSideOf(layout[s.id] ?? { x: 1, y: 0 }),
     style: { stroke: "#94a3b8", strokeWidth: 2 },
     markerEnd: marker,
   }));
   for (const k of variableKeys) {
     edges.push({
-      id: `vars->var:${k}`,
-      source: "vars",
-      target: `var:${k}`,
-      sourceHandle: "r",
-      targetHandle: "l",
+      id: `var:${k}->vars`,
+      source: `var:${k}`,
+      target: "vars",
+      sourceHandle: "l",
+      targetHandle: "r",
       style: { stroke: "#cbd5e1", strokeWidth: 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, color: "#cbd5e1" },
     });

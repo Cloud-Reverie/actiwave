@@ -8,7 +8,8 @@
  */
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 
-/** 作品中心卡:标题 + 状态徽标;双击编辑标题/简介 */
+/** 作品中心卡:标题 + 状态徽标;双击编辑标题/简介。
+ *  连线方向:四周卡片连向本卡,Handle 全是 target(in-*),无出边。 */
 export function HubNode({ data }: NodeProps) {
   const d = data as { title: string; status: string; onEdit?: () => void };
   return (
@@ -17,9 +18,9 @@ export function HubNode({ data }: NodeProps) {
       onDoubleClick={() => d.onEdit?.()}
       title="双击编辑作品信息"
     >
-      <Handle id="l" type="source" position={Position.Left} />
-      <Handle id="r" type="source" position={Position.Right} />
-      <Handle id="b" type="source" position={Position.Bottom} />
+      <Handle id="in-l" type="target" position={Position.Left} />
+      <Handle id="in-r" type="target" position={Position.Right} />
+      <Handle id="in-b" type="target" position={Position.Bottom} />
       <span className="canvas-node-kind">作品</span>
       <h3>{d.title}</h3>
       <p className="canvas-node-meta">{d.status}</p>
@@ -27,32 +28,32 @@ export function HubNode({ data }: NodeProps) {
   );
 }
 
-/** 长文本信息卡(premise 叙事根 / style 画风):标题 + 摘要 */
+/** 长文本信息卡(premise 叙事根 / style 画风):标题 + 摘要;发出边连向作品卡 */
 export function InfoNode({ data }: NodeProps) {
   const d = data as { title: string; text: string; empty: string; onEdit?: () => void };
   return (
     <div className="canvas-node info" onDoubleClick={() => d.onEdit?.()} title="双击编辑">
-      <Handle id="r" type="target" position={Position.Right} />
+      <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">{d.title}</span>
       <p className="canvas-node-body">{d.text ? d.text : <em>{d.empty}</em>}</p>
     </div>
   );
 }
 
-/** 变量总述卡:双击开变量管理面板(列表 + 添加) */
+/** 变量总述卡:向左发边连作品卡,向右接收变量子卡;双击开变量管理面板 */
 export function VarsNode({ data }: NodeProps) {
   const d = data as { count: number; onEdit?: () => void };
   return (
     <div className="canvas-node info vars" onDoubleClick={() => d.onEdit?.()} title="双击管理变量">
-      <Handle id="l" type="target" position={Position.Left} />
-      <Handle id="r" type="source" position={Position.Right} />
+      <Handle id="l" type="source" position={Position.Left} />
+      <Handle id="r" type="target" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
       <p className="canvas-node-body">{d.count > 0 ? `${d.count} 个玩法变量` : <em>尚未声明变量</em>}</p>
     </div>
   );
 }
 
-/** 单个变量卡:key + 类型/初值 + 引用数徽标;双击编辑该变量 */
+/** 单个变量卡:key + 类型/初值 + 引用数徽标;发出边连变量总述卡;双击编辑该变量 */
 export function VarNode({ data }: NodeProps) {
   const d = data as {
     varKey: string;
@@ -63,7 +64,7 @@ export function VarNode({ data }: NodeProps) {
   };
   return (
     <div className="canvas-node var" onDoubleClick={() => d.onEdit?.()} title="双击编辑变量">
-      <Handle id="l" type="target" position={Position.Left} />
+      <Handle id="l" type="source" position={Position.Left} />
       <div className="canvas-var-head">
         <span className="canvas-var-key">{d.varKey}</span>
         <span className={`canvas-usage-badge${d.usage > 0 ? "" : " zero"}`} title="被守卫/效果引用的次数">
@@ -77,7 +78,8 @@ export function VarNode({ data }: NodeProps) {
   );
 }
 
-/** 入口卡(codex 设定集 / graph 剧情流):双击进入;codex 未上线时面板内提示 */
+/** 入口卡(codex 设定集 / graph 剧情流):发出边连作品卡;
+ *  双击 graph 下钻分支图画布(方向感知转场),codex 未上线时面板内提示 */
 export function EntryNode({ data }: NodeProps) {
   const d = data as {
     icon: string;
@@ -87,6 +89,7 @@ export function EntryNode({ data }: NodeProps) {
     onEdit?: () => void;
     placeholder?: boolean;
   };
+  const bottom = d.title === "设定集";
   return (
     <div
       className={`canvas-node entry${d.placeholder ? " placeholder" : ""}`}
@@ -95,7 +98,7 @@ export function EntryNode({ data }: NodeProps) {
       }
       title={d.placeholder ? "即将上线" : "双击进入"}
     >
-      <Handle id={d.title === "设定集" ? "t" : "l"} type="target" position={d.title === "设定集" ? Position.Top : Position.Left} />
+      <Handle id={bottom ? "t" : "l"} type="source" position={bottom ? Position.Top : Position.Left} />
       <span className="canvas-node-icon">{d.icon}</span>
       <h4>{d.title}</h4>
       <p className="canvas-node-meta">{d.subtitle}</p>
