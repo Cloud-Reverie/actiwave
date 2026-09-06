@@ -1302,6 +1302,22 @@ button.ghost {
   opacity: 0.9;
 }
 
+/* 侧滑面板蒙层(近透明;点蒙层关面板) */
+.side-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(15, 23, 42, 0.1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.side-sheet-mask.open {
+  opacity: 1;
+  pointer-events: all;
+}
+
 /* 通用右侧滑出面板(标题 + ✕ + 业务控件;上下撑满屏幕) */
 .side-sheet {
   position: fixed;
