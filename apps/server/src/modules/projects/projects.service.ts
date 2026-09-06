@@ -73,9 +73,7 @@ export class ProjectsService {
           bgm = { prompt: (b.prompt as string | undefined) ?? undefined };
           break;
         default:
-          break; // choice:选项效果互斥,并入进场会全部生效,语义错误 → 丢弃;bg/sprite/wait 同弃
-        default:
-          break; // bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,丢弃
+          break; // choice:选项效果互斥,并入进场会全部生效(语义错)→ 丢弃;bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,同弃
       }
     }
     if (rows.length === 0) rows.push(emptyRow());
