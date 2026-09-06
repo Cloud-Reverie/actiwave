@@ -38,6 +38,7 @@ import {
   VarsListControls,
 } from "./canvas-panels";
 import { edgeTypes, nodeTypes } from "./canvas-parts";
+import { FitViewBridge } from "./graph/flow-parts";
 import {
   canvasPosKeyOf,
   loadLocalPositions,
@@ -101,6 +102,8 @@ export default function ProjectCanvasPage() {
   const [sidePanel, setSidePanel] = useState<string | null>(null);
   const [editVarKey, setEditVarKey] = useState<string | null>(null); // 编辑中的变量 key;null=新建
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
+  const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
 
   /** 最近一次保存(或首次加载)的草稿——「放弃」的回滚锚点 */
   const lastSavedRef = useRef<Draft | null>(null);
@@ -238,7 +241,10 @@ export default function ProjectCanvasPage() {
         }),
       );
       if (t < 1) requestAnimationFrame(step);
-      else saveLocalPositions(posKeyRef.current, to);
+      else {
+        saveLocalPositions(posKeyRef.current, to);
+        fitViewRef.current?.({ padding: 0.2, duration: 300 });
+      }
     };
     requestAnimationFrame(step);
   }, [draft]);
@@ -314,6 +320,7 @@ export default function ProjectCanvasPage() {
       <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
       <div className="graph-canvas">
         <ReactFlowProvider>
+          <FitViewBridge fitViewRef={fitViewRef} />
           <ReactFlow
             nodes={nodes}
             edges={edges}
