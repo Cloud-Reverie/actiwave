@@ -39,7 +39,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { AddNodePanel, EdgeEditPanel } from "./edit-panels";
-import { LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
+import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
   assignY,
@@ -109,6 +109,8 @@ export default function ProjectGraphPage() {
   // ---------- 布局自动保存(debounce;视图态后写赢,静默失败) ----------
   /** 布局未保存标记(节点坐标/边出发点偏好;与结构 dirty 分开指示,保存按钮统一提交) */
   const [layoutDirty, setLayoutDirty] = useState(false);
+  /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
+  const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
 
   const collectLayout = useCallback(
     (): GraphLayout => ({
@@ -346,7 +348,11 @@ export default function ProjectGraphPage() {
         }),
       );
       if (t < 1) requestAnimationFrame(step);
-      else setLayoutDirty(true);
+      else {
+        setLayoutDirty(true);
+        // 节点滑动结束后整图入屏(视口带动画,与节点动画衔接)
+        fitViewRef.current?.({ padding: 0.15, duration: 320 });
+      }
     };
     requestAnimationFrame(step);
   }, []);
@@ -607,6 +613,7 @@ export default function ProjectGraphPage() {
         <div className="graph-canvas">
           <ReactFlowProvider>
             <LayerBands layers={layers} layerGap={LAYER_GAP} />
+            <FitViewBridge fitViewRef={fitViewRef} />
             <ReactFlow
               nodes={nodes}
               edges={edges}

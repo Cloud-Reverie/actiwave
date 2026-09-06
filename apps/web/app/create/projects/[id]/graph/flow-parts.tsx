@@ -5,7 +5,7 @@
  * 多锚点:边可从右(r)/上(t)/下(b)出发,统一从左(l)进入;
  * 锚点圆点悬停卡片时显示,可从锚点拖出连线(onConnect)。
  */
-import { useStore, type EdgeProps, type NodeProps } from "@xyflow/react";
+import { useReactFlow, useStore, type EdgeProps, type NodeProps } from "@xyflow/react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -214,4 +214,19 @@ export function LayerBands({ layers, layerGap }: { layers: number[]; layerGap: n
       </div>
     </div>
   );
+}
+
+/** 把 fitView 动作递给 Provider 外的页面层(自动布局完成后整图入屏用) */
+export function FitViewBridge({
+  fitViewRef,
+}: {
+  fitViewRef: React.RefObject<((opts?: { padding?: number; duration?: number }) => void) | null>;
+}) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    fitViewRef.current = (opts) => {
+      fitView(opts);
+    };
+  }, [fitView, fitViewRef]);
+  return null;
 }
