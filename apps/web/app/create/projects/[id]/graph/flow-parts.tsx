@@ -137,16 +137,10 @@ function GuardEdge(props: EdgeProps) {
     sourcePosition: sPos,
     targetPosition: props.targetPosition ?? Position.Left,
   });
-  // 水平直边(右出左进)的曲线中点在卡片之间的空隙里,长文案会横向压卡:
-  // 提到卡片顶上方的空白带。弯边 label 中心与曲线中点重合(白底胶囊压线一小段,
-  // 但归属明确——业界通行样式)。
-  const straight = !dragAnchor && sPos === Position.Right;
+  // label 中心一律与曲线真实中点重合(白底胶囊压线一小段,归属明确——业界通行样式);
+  // 直边同样贴中点(用户拍板:不要上浮例外,长文案压卡由布局错开解决)。
   const x = mid?.x ?? sx;
-  const y = !mid
-    ? sy
-    : straight
-      ? Math.min(props.sourceY, props.targetY) - 52
-      : mid.y;
+  const y = mid?.y ?? sy;
   const danger = Boolean(data?.danger);
   return (
     <>
