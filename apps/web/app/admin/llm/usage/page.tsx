@@ -1,50 +1,27 @@
 "use client";
 
-/** 管理端 · LLM 用量流水:谁/哪个 skill/多少 token/估算成本(预算熔断的数据源,后续接入)。 */
+/** 管理端 · LLM 用量流水:谁/哪个 skill/多少 token/估算成本(预算熔断数据源,后续接入)。 */
 import { useAdminLlmUsage } from "@actiwave/api/react";
+import { ListView } from "@/components/list-view";
 
 export default function AdminLlmUsagePage() {
+  const { data, isLoading } = useAdminLlmUsage();
+  const items = (data?.items ?? []).slice().reverse();
   return (
-    <main className="admin-content">
-      <h1>用量流水</h1>            <UsageSection />
-    </main>
-  );
-}
-
-function UsageSection() {
-  const { data } = useAdminLlmUsage();
-  const items = (data?.items ?? []).slice(0, 20);
-  return (
-    <section className="admin-section">
-      <h2>用量流水(最近 20 条)</h2>
-      {items.length === 0 ? (
-        <p className="admin-page-hint">暂无调用。</p>
-      ) : (
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>Skill</th>
-              <th>模型</th>
-              <th>Prompt tokens</th>
-              <th>Completion tokens</th>
-              <th>估算成本(毫元)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((u) => (
-              <tr key={u.id}>
-                <td>{new Date(u.createdAt).toLocaleString("zh-CN")}</td>
-                <td className="mono">{u.skill}</td>
-                <td className="mono">{u.model}</td>
-                <td>{u.promptTokens}</td>
-                <td>{u.completionTokens}</td>
-                <td>{u.costMilli}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
+    <ListView
+      title="用量流水"
+      columns={[
+        { key: "createdAt", header: "时间", render: (u) => new Date(u.createdAt).toLocaleString("zh-CN") },
+        { key: "skill", header: "Skill", render: (u) => <span className="mono">{u.skill}</span> },
+        { key: "model", header: "模型", render: (u) => <span className="mono">{u.model}</span> },
+        { key: "promptTokens", header: "Prompt tokens", render: (u) => u.promptTokens },
+        { key: "completionTokens", header: "Completion tokens", render: (u) => u.completionTokens },
+        { key: "costMilli", header: "估算成本(毫元)", render: (u) => u.costMilli },
+      ]}
+      rows={items}
+      getRowKey={(u) => u.id}
+      loading={isLoading}
+      emptyText="暂无调用"
+    />
   );
 }

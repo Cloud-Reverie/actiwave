@@ -2150,3 +2150,49 @@ button.ghost {
 .link-btn.danger {
   color: #dc2626;
 }
+
+/* LLM 管理页:ListView 下方插槽小节(渠道管理/新增路由表单) */
+.admin-subsection {
+  margin-top: 24px;
+}
+
+.admin-subsection h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+.admin-inline-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-inline-form input,
+.admin-inline-form select {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  min-width: 0;
+}
+
+.admin-inline-form .button-link {
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.admin-inline-form .button-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.row-sub {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.right {
+  text-align: right;
+}
