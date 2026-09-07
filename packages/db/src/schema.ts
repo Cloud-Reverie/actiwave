@@ -10,9 +10,13 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import {
+  ASSET_FOLDER_KIND_VALUES,
   ASSET_KIND_VALUES,
+  ASSET_SOURCE_VALUES,
   ASSET_STATUS_VALUES,
   CODEX_ENTITY_TYPE_VALUES,
   GENDER_VALUES,
@@ -109,6 +113,8 @@ export const projectVisibilityEnum = pgEnum("project_visibility", [...PROJECT_VI
 export const codexEntityTypeEnum = pgEnum("codex_entity_type", [...CODEX_ENTITY_TYPE_VALUES]);
 export const assetKindEnum = pgEnum("asset_kind", [...ASSET_KIND_VALUES]);
 export const assetStatusEnum = pgEnum("asset_status", [...ASSET_STATUS_VALUES]);
+export const assetSourceEnum = pgEnum("asset_source", [...ASSET_SOURCE_VALUES]);
+export const assetFolderKindEnum = pgEnum("asset_folder_kind", [...ASSET_FOLDER_KIND_VALUES]);
 export const revisionSourceEnum = pgEnum("revision_source", [...REVISION_SOURCE_VALUES]);
 export const llmModalityEnum = pgEnum("llm_modality", [...LLM_MODALITY_VALUES]);
 
@@ -182,6 +188,36 @@ export const cShots = pgTable(
   (t) => [uniqueIndex("c_shots_project_slug").on(t.projectId, t.slug)],
 );
 
+/** 资产库目录(ADR-025):项目内树,顶层=项目根(parentId null);kind=system 的 AI 子树由
+ *  采纳流程自动物化(AI → 实体目录),用户不可改删;兄弟目录同名由表达式唯一索引拦。 */
+export const cAssetFolders = pgTable(
+  "c_asset_folders",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => cAssetFolders.id, {
+      onDelete: "cascade",
+    }),
+    name: text("name").notNull(),
+    kind: assetFolderKindEnum("kind").notNull().default("user"),
+    /** system 实体目录的归属 slug(显示名读时 join 实体表解析;实体删除后目录保留) */
+    entitySlug: text("entity_slug"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // parentId 为 null 的顶层目录用固定 uuid 占位参与唯一约束(Postgres 唯一索引视 NULL 互不相等)
+    uniqueIndex("c_asset_folders_sibling").on(
+      t.projectId,
+      sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      t.name,
+    ),
+    index("c_asset_folders_parent").on(t.parentId),
+  ],
+);
+
 /** 资产元数据:文件本体在对象存储;生成状态/provenance 属平台侧(不进 DSL) */
 export const cAssets = pgTable(
   "c_assets",
@@ -195,11 +231,24 @@ export const cAssets = pgTable(
     status: assetStatusEnum("status").notNull().default("pending"),
     provenance: jsonb("provenance"),
     meta: jsonb("meta"),
+    // ---- 资产库(ADR-025)----
+    folderId: uuid("folder_id").references(() => cAssetFolders.id, { onDelete: "set null" }),
+    /** 库内显示名(上传=原始文件名去扩展名;AI 图组行=实体名,文件级标签由槽位派生) */
+    displayName: text("display_name"),
+    size: integer("size"),
+    mime: text("mime"),
+    /** 来源:ai 子树只读保护;默认 ai(存量与生成流),上传流显式写 upload */
+    source: assetSourceEnum("source").notNull().default("ai"),
+    /** 存储后端 locator(多云预留;URL 解析按资产行记录的后端走) */
+    backend: text("backend").notNull().default("local"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("c_assets_project_status").on(t.projectId, t.status)],
+  (t) => [
+    index("c_assets_project_status").on(t.projectId, t.status),
+    index("c_assets_folder").on(t.folderId),
+  ],
 );
 
 /** 编辑历史:整项目快照,append-only;保留策略(每项目 200 条/90 天)由清理任务执行 */

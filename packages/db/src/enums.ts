@@ -23,6 +23,10 @@ export const CODEX_ENTITY_TYPE_VALUES = ["character", "scene", "item", "custom"]
 /** 资产类型与生成状态(平台侧,不进 DSL) */
 export const ASSET_KIND_VALUES = ["image", "video", "audio", "other"] as const;
 export const ASSET_STATUS_VALUES = ["pending", "generating", "ready", "failed"] as const;
+/** 资产来源:ai=生成产物(库内 AI 子树,不可改删);upload=用户上传 */
+export const ASSET_SOURCE_VALUES = ["ai", "upload"] as const;
+/** 资产库目录类型:user=用户自建;system=AI 子树等系统目录(采纳流程自动物化,只读) */
+export const ASSET_FOLDER_KIND_VALUES = ["user", "system"] as const;
 /** LLM 模型模态(模型注册;chat=对话/文本,image=图片生成) */
 export const LLM_MODALITY_VALUES = ["chat", "image", "audio", "video", "embedding"] as const;
 /** 编辑历史来源 */
