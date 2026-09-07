@@ -84,21 +84,16 @@ function bezierPoints(
 
 type BezierPts = { p0: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; p3: { x: number; y: number } };
 
-/** 混搭方位的「直接弯过去」贝塞尔:
- *  c1 沿源外法线放大(向上/右/下出就先朝那个方向舒展);
- *  c2 在目标锚的**入口反方向**(沿 -nD 退 Kd,从缝隙/空带一侧接近)+ 沿源法线方向再抬 Kc
- *  (让下落发生在两卡之间的缝隙里,而不是贴着/穿过某张卡)。scale 放大弧度直到避卡。 */
+/** 混搭方位的放大贝塞尔:两端控制点沿各自**外法线**延伸(右出上入=c2 在目标顶锚上方,
+ *  从上向下入锚,绝不从卡身内侧接近),base 随 scale 放大使曲线向卡外张开绕开卡片 */
 function scaledBezierPoints(src: RoutingEnd, dst: RoutingEnd, scale: number): BezierPts {
   const nS = SIDE_NORMAL[src.side];
   const nD = SIDE_NORMAL[dst.side];
-  const dist = Math.hypot(dst.x - src.x, dst.y - src.y);
-  const A = Math.max(84, 0.42 * dist) * scale;
-  const Kd = Math.min(56 * Math.max(1, scale * 0.7), dist * 0.45);
-  const Kc = Math.max(44, 0.28 * dist) * scale;
+  const base = Math.max(72, 0.35 * Math.hypot(dst.x - src.x, dst.y - src.y)) * scale;
   return {
     p0: src,
-    c1: { x: src.x + nS.x * A, y: src.y + nS.y * A },
-    c2: { x: dst.x - nD.x * Kd + nS.x * Kc, y: dst.y - nD.y * Kd + nS.y * Kc },
+    c1: { x: src.x + nS.x * base, y: src.y + nS.y * base },
+    c2: { x: dst.x + nD.x * base, y: dst.y + nD.y * base },
     p3: dst,
   };
 }
