@@ -1583,7 +1583,7 @@ button.ghost {
   font-size: 12px;
 }
 
-/* 画布连线锚点:默认隐藏,悬停卡片时亮出圆点,可从上/右/下拖出新连线 */
+/* 画布连线锚点:默认隐藏,悬停卡片时亮出圆点(判定线 4 锚/选择线 8 锚,常显会成点阵),可从上/右/下拖出新连线 */
 .graph-page .react-flow__handle {
   width: 10px;
   height: 10px;
@@ -1595,8 +1595,7 @@ button.ghost {
   transition: opacity 0.12s;
 }
 
-.graph-page .react-flow__node:hover .react-flow__handle,
-.graph-page .react-flow__handle.connectionindicator {
+.graph-page .react-flow__node:hover .react-flow__handle {
   opacity: 1;
   pointer-events: all;
 }
