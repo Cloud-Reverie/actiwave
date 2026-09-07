@@ -1,0 +1,168 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { ListView, type ListViewColumn } from "@/components/list-view";
+import { SideSheet } from "@/components/side-sheet";
+import { useCreatorTasks, type AssetTask } from "@actiwave/api/react";
+import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+
+/**
+ * 任务队列(ADR-019):本用户触发的全部 agent 后台任务,数据源 = c_assets 状态机。
+ * 输入 = provenance(prompt/skill/尺寸),输出 = 产物 URL 或失败原因;
+ * 有进行中任务时 hook 自动轮询(3s),行点击看详情。
+ */
+
+const STATUS_LABEL: Record<AssetTask["status"], string> = {
+  pending: "排队中",
+  generating: "生成中",
+  ready: "已完成",
+  failed: "失败",
+};
+
+const KIND_LABEL: Record<AssetTask["kind"], string> = {
+  image: "图片",
+  video: "视频",
+  audio: "音频",
+  other: "其他",
+};
+
+function StatusBadge({ status }: { status: AssetTask["status"] }) {
+  return <span className={`task-status s-${status}`}>{STATUS_LABEL[status]}</span>;
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  const min = Math.floor((Date.now() - d.getTime()) / 60_000);
+  if (min < 1) return "刚刚";
+  if (min < 60) return `${min} 分钟前`;
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return `${hour} 小时前`;
+  return d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** 槽位中文名(ADR-021 类型模板;自定义槽位显示原名) */
+function slotLabel(slot: string): string {
+  for (const group of Object.values(VISUAL_SLOT_TEMPLATES)) {
+    const hit = group.find((t) => t.slot === slot);
+    if (hit) return hit.label;
+  }
+  return slot;
+}
+
+/** 创作端 · 任务队列:agent 生成任务全量(跨项目),进行中自动刷新 */
+export default function TasksPage() {
+  const { data, isLoading, error } = useCreatorTasks();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const tasks = data?.tasks;
+  const selected = tasks?.find((t) => t.id === selectedId) ?? null;
+  const activeCount = tasks?.filter((t) => t.status === "pending" || t.status === "generating").length ?? 0;
+
+  const columns: ListViewColumn<AssetTask>[] = [
+    { key: "status", header: "状态", render: (t) => <StatusBadge status={t.status} /> },
+    { key: "kind", header: "类型", render: (t) => KIND_LABEL[t.kind] },
+    { key: "project", header: "项目", render: (t) => t.projectTitle },
+    {
+      key: "entity",
+      header: "卡片 · 槽位",
+      render: (t) =>
+        t.entityName ? (
+          <>
+            {t.entityName}
+            {t.slot && <em className="task-slot"> · {slotLabel(t.slot)}</em>}
+          </>
+        ) : (
+          <span className="hint">自由生成</span>
+        ),
+    },
+    {
+      key: "prompt",
+      header: "输入摘要",
+      render: (t) => <span className="task-prompt-cell" title={t.prompt ?? undefined}>{t.prompt ?? "—"}</span>,
+    },
+    {
+      key: "createdAt",
+      header: "创建时间",
+      render: (t) => <span title={new Date(t.createdAt).toLocaleString("zh-CN")}>{formatTime(t.createdAt)}</span>,
+    },
+  ];
+
+  return (
+    <>
+      <ListView
+        title={
+          <>
+            任务队列
+            {activeCount > 0 && <span className="task-active-count">{activeCount} 个进行中 · 自动刷新</span>}
+          </>
+        }
+        banner={
+          <p className="admin-page-hint">
+            创作端触发的 AI 生成任务(agent 后台执行);点击行查看输入与产出,进行中的任务完成后状态自动更新。
+          </p>
+        }
+        columns={columns}
+        rows={tasks}
+        getRowKey={(t) => t.id}
+        loading={isLoading}
+        error={error instanceof Error ? error.message : null}
+        emptyText="还没有生成任务——在设定集实体卡点「AI 生成图」试试"
+        onRowClick={(t) => setSelectedId(t.id)}
+        footer={<span className="hint">最多显示最近 50 条</span>}
+      />
+
+      <SideSheet open={selected !== null} title="任务详情" onClose={() => setSelectedId(null)}>
+        {selected && <TaskDetail task={selected} />}
+      </SideSheet>
+    </>
+  );
+}
+
+function TaskDetail({ task }: { task: AssetTask }) {
+  const rows: [string, ReactNode][] = [
+    ["项目", task.projectTitle],
+    [
+      "卡片 · 槽位",
+      task.entityName
+        ? `${task.entityName}${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`
+        : "自由生成(未挂卡片)",
+    ],
+    ["类型", KIND_LABEL[task.kind]],
+    ["skill", task.skill ?? "—"],
+    ["模型", task.model ?? "—"],
+    ["尺寸", task.width && task.height ? `${task.width} × ${task.height}` : "—"],
+    ["创建时间", new Date(task.createdAt).toLocaleString("zh-CN")],
+    ["更新时间", new Date(task.updatedAt).toLocaleString("zh-CN")],
+  ];
+  return (
+    <div className="task-detail">
+      <section>
+        <h5>输入</h5>
+        <p className="task-prompt-full">{task.prompt ?? "—"}</p>
+      </section>
+      <section>
+        <h5>输出</h5>
+        {task.status === "ready" && task.url ? (
+          <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
+            {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+            <img src={task.url} alt={task.prompt ?? "生成产物"} />
+          </a>
+        ) : task.status === "failed" ? (
+          <p className="form-error">{task.error ?? "生成失败(未记录原因)"}</p>
+        ) : (
+          <p className="hint">{task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
+        )}
+      </section>
+      <section>
+        <h5>任务信息</h5>
+        <dl className="task-meta">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+}

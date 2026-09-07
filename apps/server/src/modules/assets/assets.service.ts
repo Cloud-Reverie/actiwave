@@ -4,11 +4,11 @@
  * 采纳时若 provenance 带 target(实体卡+槽位),把 AssetRef 回填实体卡 visual.slots(ADR-021)。
  */
 import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import { Controller, Get, Param, Post, Body, Res } from "@nestjs/common";
+import { Controller, Get, Param, Post, Body, Res, Query } from "@nestjs/common";
 import { z } from "zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import type { FastifyReply } from "fastify";
-import { cAssets, cCodexEntities } from "@actiwave/db";
+import { cAssets, cCodexEntities, cProjects } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { assetGenerateJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
@@ -109,6 +109,64 @@ export class AssetsService {
     };
   }
 
+  /**
+   * 任务队列(创作端 /create/tasks):本用户的 agent 生成任务全量视图。
+   * c_assets 单源(项目删除会级联删资产,故 projectTitle 必命中);
+   * 项目名/实体名各一次批量查询补齐,避免逐条 N+1。
+   */
+  async listTasks(user: AuthUser, limit: number) {
+    const rows = await db
+      .select()
+      .from(cAssets)
+      .where(eq(cAssets.createdBy, user.id))
+      .orderBy(desc(cAssets.createdAt))
+      .limit(limit);
+
+    const projectIds = [...new Set(rows.map((r) => r.projectId))];
+    const titleOf = new Map<string, string>();
+    const entityNameOf = new Map<string, string>(); // key: `${projectId}/${slug}`
+    if (projectIds.length > 0) {
+      const projects = await db
+        .select({ id: cProjects.id, title: cProjects.title })
+        .from(cProjects)
+        .where(inArray(cProjects.id, projectIds));
+      for (const p of projects) titleOf.set(p.id, p.title);
+      const entities = await db
+        .select({ projectId: cCodexEntities.projectId, slug: cCodexEntities.slug, name: cCodexEntities.name })
+        .from(cCodexEntities)
+        .where(inArray(cCodexEntities.projectId, projectIds));
+      for (const e of entities) entityNameOf.set(`${e.projectId}/${e.slug}`, e.name);
+    }
+
+    const str = (v: unknown) => (typeof v === "string" ? v : null);
+    const num = (v: unknown) => (typeof v === "number" ? v : null);
+    return {
+      tasks: rows.map((row) => {
+        const p = (row.provenance ?? {}) as Record<string, unknown>;
+        const entitySlug = str(p.entitySlug);
+        const meta = (row.meta ?? {}) as Record<string, unknown>;
+        return {
+          id: row.id,
+          kind: row.kind,
+          status: row.status,
+          projectId: row.projectId,
+          projectTitle: titleOf.get(row.projectId) ?? "",
+          entityName: entitySlug ? (entityNameOf.get(`${row.projectId}/${entitySlug}`) ?? entitySlug) : null,
+          slot: str(p.slot),
+          prompt: str(p.prompt),
+          skill: str(p.skill),
+          model: str(p.model),
+          width: num(p.width),
+          height: num(p.height),
+          url: row.status === "ready" && row.storageKey ? storage.publicUrl(row.storageKey) : null,
+          error: str(meta.error),
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        };
+      }),
+    };
+  }
+
   /** 采纳:tmp → 正式 key(脱离生命周期过期);provenance 带 target 时回填实体卡 visual.slots(ADR-021) */
   async adopt(projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
     const row = (
@@ -188,6 +246,21 @@ export class AssetsController {
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
   ) {
     return this.assets.adopt(id, assetId);
+  }
+}
+
+/** 任务队列(跨项目):/api/creator/tasks——本用户视角的 agent 任务全量 */
+@Controller("creator/tasks")
+export class AssetTasksController {
+  constructor(private readonly assets: AssetsService) {}
+
+  @Get()
+  list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) })))
+    query: { limit: number },
+  ) {
+    return this.assets.listTasks(user, query.limit);
   }
 }
 

@@ -271,6 +271,19 @@ export function useCreatorCodex(id: string) {
   });
 }
 
+/** 任务队列(跨项目):有进行中任务时 3s 自动轮询,空闲即停。 */
+export function useCreatorTasks(limit = 50) {
+  return useQuery({
+    queryKey: ["creator", "tasks", limit],
+    queryFn: () => api.creatorTasks(limit),
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => {
+      const tasks = query.state.data?.tasks ?? [];
+      return tasks.some((t) => t.status === "pending" || t.status === "generating") ? 3000 : false;
+    },
+  });
+}
+
 /** 新建实体卡;成功后刷新列表。 */
 export function useCreatorCodexCreate() {
   const qc = useQueryClient();

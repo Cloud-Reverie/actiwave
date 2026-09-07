@@ -26,6 +26,13 @@ const ICONS = {
       <path d="M9 8.5h5M9 11h3.5" />
     </svg>
   ),
+  tasks: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4.5 6.5h9M4.5 12h9M4.5 17.5h6" />
+      <circle cx="17.5" cy="15.5" r="4" />
+      <path d="M17.5 13.7v1.8l1.3.9" />
+    </svg>
+  ),
 };
 
 export function CreateSidebar() {
@@ -34,6 +41,7 @@ export function CreateSidebar() {
       areaName="创作中心"
       items={[
         { label: "我的作品", href: "/create/projects", matchPrefix: "/create/projects", live: true, icon: ICONS.projects },
+        { label: "任务队列", href: "/create/tasks", matchPrefix: "/create/tasks", live: true, icon: ICONS.tasks },
         { label: "资产库", matchPrefix: "/create/assets", live: false, icon: ICONS.assets },
         { label: "设定集模板", matchPrefix: "/create/codex-templates", live: false, icon: ICONS.codex },
       ]}

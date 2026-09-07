@@ -28,6 +28,43 @@ export const AssetGenerateSchema = z.object({
 });
 export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
 
+/**
+ * 任务队列条目(ADR-019 创作端视图):c_assets 单源——
+ * 输入 = provenance(prompt/skill/尺寸/回填目标),输出 = 产物 URL 或失败原因(meta.error)。
+ */
+export const AssetTaskSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["image", "video", "audio", "other"]),
+  status: AssetStatusSchema,
+  projectId: z.string().uuid(),
+  projectTitle: z.string(),
+  /** provenance.entitySlug 对应的实体卡名;实体已删时回退显示 slug */
+  entityName: z.string().nullable(),
+  slot: z.string().nullable(),
+  prompt: z.string().nullable(),
+  skill: z.string().nullable(),
+  /** 生成模型(agent 完成时写入 provenance) */
+  model: z.string().nullable(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  url: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AssetTask = z.infer<typeof AssetTaskSchema>;
+
+export const assetTaskListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/tasks",
+  summary: "我的生成任务队列(进行中/完成/失败;agent 后台任务全量)",
+  tag: "创作端",
+  auth: true,
+  query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }),
+  response: z.object({ tasks: z.array(AssetTaskSchema) }),
+  successStatus: 200,
+});
+
 /** 文件直出(dev local-disk;S3/CDN 后由域名承担)。body 是二进制,契约声明宽容类型 */
 export const filesEndpoint = defineEndpoint({
   method: "GET",
@@ -77,4 +114,10 @@ export const assetAdoptEndpoint = defineEndpoint({
     extraErrors: { 404: "资产不存在或尚未生成完成" },
 });
 
-export const assetEndpoints = [assetGenerateEndpoint, assetGetEndpoint, assetAdoptEndpoint, filesEndpoint] as const;
+export const assetEndpoints = [
+  assetGenerateEndpoint,
+  assetGetEndpoint,
+  assetAdoptEndpoint,
+  assetTaskListEndpoint,
+  filesEndpoint,
+] as const;

@@ -96,13 +96,16 @@ import {
   assetEndpoints,
   AssetInfoSchema,
   AssetGenerateSchema,
+  AssetTaskSchema,
   assetAdoptEndpoint,
   assetGenerateEndpoint,
   assetGetEndpoint,
+  assetTaskListEndpoint,
 } from "./contract";
 import type {
   AssetGenerateInput,
   AssetInfo,
+  AssetTask,
   LlmProviderInfo,
   LlmProviderCreateInput,
   LlmModelInfo,
@@ -403,6 +406,11 @@ export const api = {
   creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
     request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),
+    ),
+  /** 任务队列:本用户的 agent 生成任务全量(进行中/完成/失败) */
+  creatorTasks: (limit = 50): Promise<{ tasks: AssetTask[] }> =>
+    request("GET", `${assetTaskListEndpoint.path}?limit=${limit}`).then((d) =>
+      z.object({ tasks: z.array(AssetTaskSchema) }).parse(d),
     ),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */

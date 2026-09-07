@@ -2239,3 +2239,113 @@ button.ghost {
 .right {
   text-align: right;
 }
+
+/* 任务队列(创作端 /create/tasks)——c_assets 状态机的对外视图 */
+.task-status {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+.task-status.s-pending {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+.task-status.s-generating {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  animation: task-pulse 1.6s ease-in-out infinite;
+}
+.task-status.s-ready {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.task-status.s-failed {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+@keyframes task-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.task-active-count {
+  margin-left: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1d4ed8;
+  vertical-align: 2px;
+}
+
+.task-slot {
+  font-style: normal;
+  color: #64748b;
+}
+.task-prompt-cell {
+  display: inline-block;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* 详情面板(side-sheet-body 内):输入 / 输出 / 任务信息三段 */
+.task-detail section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.task-detail h5 {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.task-prompt-full {
+  margin: 0;
+  padding: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.task-output img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+.task-meta {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.task-meta > div {
+  display: flex;
+  gap: 8px;
+}
+.task-meta dt {
+  flex: 0 0 76px;
+  color: #64748b;
+}
+.task-meta dd {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
