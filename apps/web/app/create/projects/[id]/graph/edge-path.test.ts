@@ -87,10 +87,54 @@ describe("edgePath(选择线路由)", () => {
     expect(endDx * startDx).toBeGreaterThan(0);
   });
 
-  it("正向对进与垂直混搭:返回 null(回落标准贝塞尔)", () => {
-    expect(edgePath(end(546, 444, "r", 546, 404), end(302, 450, "l", 302, 427))).toBeNull();
-    expect(edgePath(end(546, 484, "b", 546, 404), end(302, 427, "t", 302, 427))).toBeNull();
-    expect(edgePath(end(546, 444, "r", 546, 404), end(302, 450, "b", 302, 427))).toBeNull();
-    expect(edgePath(end(546, 404, "t", 546, 404), end(302, 427, "l", 302, 427))).toBeNull();
+  it("正向对进与垂直混搭(净空):返回 null(回落标准贝塞尔)", () => {
+    // 夹具锚点必须落在卡的对应边缘(几何自洽):r 锚=右缘,b 锚=下缘;目标卡水平错开
+    expect(edgePath(end(734, 444, "r", 546, 404), end(782, 444, "l", 782, 404))).toBeNull();
+  });
+
+  it("下出上进垂直反排(默认贝塞尔穿目标卡):从目标卡外侧绕行,不穿卡", () => {
+    // 源卡在右下、目标卡在左上:下出上进的贝塞尔会扫过目标卡
+    const src = end(546, 484, "b", 546, 404);
+    const dst = end(396, 427, "t", 302, 427);
+    const p = edgePath(src, dst)!;
+    expect(p).not.toBeNull();
+    const pts = p!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const rects = [src.rect, dst.rect];
+    const M = 10;
+    for (let i = 2; i + 1 < pts.length; i += 2) {
+      const x = pts[i]!;
+      const y = pts[i + 1]!;
+      if (Math.hypot(x - src.x, y - src.y) <= 48 || Math.hypot(x - dst.x, y - dst.y) <= 48) continue;
+      for (const r of rects) {
+        const inside = x > r.x - M && x < r.x + r.w + M && y > r.y - M && y < r.y + r.h + M;
+        expect(inside, `点(${x},${y}) 落入卡矩形`).toBe(false);
+      }
+    }
+  });
+
+  it("右出下进且默认贝塞尔穿目标卡:走圆角绕行,采样不穿任何卡", () => {
+    // 源卡右上(右缘锚),目标卡左下(底缘锚):右出下进的对角线扫过目标卡
+    const src = end(734, 444, "r", 546, 404);
+    const dst = end(396, 740, "b", 302, 660);
+    const p = edgePath(src, dst)!;
+    expect(p).not.toBeNull();
+    // 采样路径,任一点不得落入两端卡矩形(膨胀 10px,锚点近旁豁免)
+    const pts = p!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const rects = [src.rect, dst.rect];
+    const M = 10;
+    for (let i = 2; i + 1 < pts.length; i += 2) {
+      const x = pts[i]!;
+      const y = pts[i + 1]!;
+      if (Math.hypot(x - src.x, y - src.y) <= 48 || Math.hypot(x - dst.x, y - dst.y) <= 48) continue;
+      for (const r of rects) {
+        const inside = x > r.x - M && x < r.x + r.w + M && y > r.y - M && y < r.y + r.h + M;
+        expect(inside, `点(${x},${y}) 落入卡矩形`).toBe(false);
+      }
+    }
+  });
+
+  it("右出左进净空:返回 null", () => {
+    // 源在左、目标在右(正向):null
+    expect(edgePath(end(490, 450, "r", 302, 427), end(546, 444, "l", 546, 404))).toBeNull();
   });
 });

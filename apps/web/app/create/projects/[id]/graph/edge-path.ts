@@ -52,6 +52,118 @@ function verticalSpansOverlap(a: RoutingRect, b: RoutingRect): boolean {
   return a.y - m < b.y + b.h && b.y - m < a.y + a.h;
 }
 
+// ---------- 默认贝塞尔避卡采样 + 圆角绕行路由(混搭方位的通用兜底,ADR-023 修订) ----------
+
+const SIDE_NORMAL: Record<Side, { x: number; y: number }> = {
+  l: { x: -1, y: 0 },
+  r: { x: 1, y: 0 },
+  t: { x: 0, y: -1 },
+  b: { x: 0, y: 1 },
+};
+
+/** 与 React Flow getBezierPath 同公式的控制点(仅用于穿卡采样;渲染仍由组件回落 getBezierPath) */
+function bezierPoints(
+  src: RoutingEnd,
+  dst: RoutingEnd,
+): { p0: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; p3: { x: number; y: number } } {
+  const nS = SIDE_NORMAL[src.side];
+  const nD = SIDE_NORMAL[dst.side];
+  const dx = Math.abs(dst.x - src.x);
+  const dy = Math.abs(dst.y - src.y);
+  const curv = 0.25;
+  const c1 = {
+    x: src.x + nS.x * curv * (nS.x !== 0 ? dx : dy),
+    y: src.y + nS.y * curv * (nS.y !== 0 ? dy : dx),
+  };
+  const c2 = {
+    x: dst.x + nD.x * curv * (nD.x !== 0 ? dx : dy),
+    y: dst.y + nD.y * curv * (nD.y !== 0 ? dy : dx),
+  };
+  return { p0: src, c1, c2, p3: dst };
+}
+
+/** 贝塞尔采样 25 点:任一点落入膨胀矩形即穿卡;但锚点近旁(≤48px)的采样豁免——
+ *  贴边离开/进入卡片的头部线段天然在膨胀矩形内,不是穿越。 */
+function bezierHitsCards(
+  bez: { p0: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; p3: { x: number; y: number } },
+  rects: RoutingRect[],
+  src: RoutingEnd,
+  dst: RoutingEnd,
+): boolean {
+  const MARGIN = 10;
+  const NEAR = 48;
+  const { p0, c1, c2, p3 } = bez;
+  for (let i = 1; i < 24; i++) {
+    const t = i / 24;
+    const u = 1 - t;
+    const x = u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p3.x;
+    const y = u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p3.y;
+    if (Math.hypot(x - src.x, y - src.y) <= NEAR || Math.hypot(x - dst.x, y - dst.y) <= NEAR) continue;
+    for (const r of rects) {
+      if (x > r.x - MARGIN && x < r.x + r.w + MARGIN && y > r.y - MARGIN && y < r.y + r.h + MARGIN) return true;
+    }
+  }
+  return false;
+}
+
+/** 折线圆角化:每个内部拐点用二次贝塞尔做 r 半径圆角,直角变圆滑弯 */
+function roundedChain(points: { x: number; y: number }[], radius = 26): string {
+  let d = `M ${f(points[0]!.x)},${f(points[0]!.y)}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i - 1]!;
+    const c = points[i]!;
+    const n = points[i + 1]!;
+    const len1 = Math.hypot(c.x - p.x, c.y - p.y);
+    const len2 = Math.hypot(n.x - c.x, n.y - c.y);
+    const r = Math.min(radius, len1 / 2, len2 / 2);
+    const d1 = { x: (c.x - p.x) / len1, y: (c.y - p.y) / len1 };
+    const d2 = { x: (n.x - c.x) / len2, y: (n.y - c.y) / len2 };
+    const a = { x: c.x - d1.x * r, y: c.y - d1.y * r };
+    const b = { x: c.x + d2.x * r, y: c.y + d2.y * r };
+    d += ` L ${f(a.x)},${f(a.y)} Q ${f(c.x)},${f(c.y)} ${f(b.x)},${f(b.y)}`;
+  }
+  const last = points[points.length - 1]!;
+  d += ` L ${f(last.x)},${f(last.y)}`;
+  return d;
+}
+
+/** 通用圆角绕行:沿源锚法线出 → 走安全走廊 → 沿目标锚法线入,折点圆角化。
+ *  走廊固定取**目标进入侧**之外(目标从底缘入=下方走廊、从顶缘入=上方走廊……):
+ *  走廊必然在目标卡进入缘之外,入口段不反向、不穿卡;出口段沿源法线出,亦在源卡之外。 */
+function roundedOrthogonal(src: RoutingEnd, dst: RoutingEnd): string {
+  const nS = SIDE_NORMAL[src.side];
+  const nD = SIDE_NORMAL[dst.side];
+  const K = 48;
+  const S = { x: src.x + nS.x * K, y: src.y + nS.y * K };
+  const T = { x: dst.x + nD.x * K, y: dst.y + nD.y * K };
+  // 目标进入侧走廊
+  const corridor =
+    dst.side === "b"
+      ? { axis: "h" as const, at: Math.max(src.rect.y + src.rect.h, dst.rect.y + dst.rect.h) + LOOP_CLEAR }
+      : dst.side === "t"
+        ? { axis: "h" as const, at: Math.min(src.rect.y, dst.rect.y) - LOOP_CLEAR }
+        : dst.side === "l"
+          ? { axis: "v" as const, at: Math.min(src.rect.x, dst.rect.x) - LOOP_CLEAR }
+          : { axis: "v" as const, at: Math.max(src.rect.x + src.rect.w, dst.rect.x + dst.rect.w) + LOOP_CLEAR };
+
+  const chain: { x: number; y: number }[] = [src, S];
+  if (corridor.axis === "h") {
+    const Y = corridor.at;
+    if (Math.abs(S.y - Y) > 0.5) chain.push({ x: S.x, y: Y });
+    chain.push({ x: T.x, y: Y });
+    if (Math.abs(T.y - Y) > 0.5) chain.push(T);
+  } else {
+    const X = corridor.at;
+    if (Math.abs(S.x - X) > 0.5) chain.push({ x: X, y: S.y });
+    chain.push({ x: X, y: T.y });
+    if (Math.abs(T.x - X) > 0.5) chain.push(T);
+  }
+  chain.push(dst);
+  // 去重相邻重复点
+  const dedup = chain.filter((p, i) => i === 0 || Math.hypot(p.x - chain[i - 1]!.x, p.y - chain[i - 1]!.y) > 0.5);
+  return roundedChain(dedup);
+}
+
 /** 绕环两段:出卡水平 → 走廊平移 → 水平入卡,seg 间 G1 连续。
  *  控制点延伸随几何缩放:落差越大延伸越长(否则钩子又窄又尖);
  *  对峙形(dirS≠dirD)入段上升必须落在**源锚外侧**(kD ≥ 锚距+余量),否则上升段与出口段交叠自交叉。 */
@@ -73,7 +185,8 @@ function loopPath(src: RoutingEnd, dst: RoutingEnd, dirS: number, dirD: number):
   ].join(" ");
 }
 
-/** 返回自定义路径;null = 无专用形态,调用方回落标准贝塞尔(正向对进/垂直混搭) */
+/** 返回自定义路径;null = 无专用形态,调用方回落标准贝塞尔(正向对进/垂直混搭)。
+ *  回落前先做**避卡采样**:默认贝塞尔若穿过任一端点卡(含余量),改走圆角绕行路由。 */
 export function edgePath(src: RoutingEnd, dst: RoutingEnd): string | null {
   const { side: ss, x: sx, y: sy } = src;
   const { side: ds, x: tx, y: ty } = dst;
@@ -101,5 +214,26 @@ export function edgePath(src: RoutingEnd, dst: RoutingEnd): string | null {
     return loopPath(src, dst, -1, 1);
   }
 
-  return null;
+  // 垂直反排(下出上进/上出下进,目标在源的反侧且入口朝向源):从目标卡外侧绕行
+  if ((ss === "b" && ds === "t") || (ss === "t" && ds === "b")) {
+    const dirDown = ss === "b" ? 1 : -1;
+    const wrapX = Math.min(src.rect.x, dst.rect.x) - LOOP_CLEAR;
+    const S = { x: sx, y: sy + dirDown * LOOP_K };
+    const T = { x: tx, y: ty + (ds === "t" ? -LOOP_K : LOOP_K) };
+    const chain = [
+      { x: sx, y: sy },
+      S,
+      { x: wrapX, y: S.y },
+      { x: wrapX, y: T.y },
+      T,
+      { x: tx, y: ty },
+    ];
+    const dedup = chain.filter((p, i) => i === 0 || Math.hypot(p.x - chain[i - 1]!.x, p.y - chain[i - 1]!.y) > 0.5);
+    return roundedChain(dedup);
+  }
+
+  // 默认贝塞尔 + 避卡采样:穿卡(如右出下进斜跨目标卡)→ 圆角绕行路由
+  const bez = bezierPoints(src, dst);
+  if (!bezierHitsCards(bez, [src.rect, dst.rect], src, dst)) return null;
+  return roundedOrthogonal(src, dst);
 }
