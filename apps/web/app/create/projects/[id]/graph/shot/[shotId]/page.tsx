@@ -163,7 +163,7 @@ function ChoiceCardNode({ data }: NodeProps) {
       onDoubleClick={() => d.onEdit?.()}
       title="双击编辑选择卡"
     >
-      <Handle id="l" type="source" position={Position.Left} />
+      <Handle id="l" type="target" position={Position.Left} />
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">选择</span>
       <h4>{d.card.narration || <em>(未写叙述)</em>}</h4>
@@ -196,7 +196,7 @@ function VarCardNode({ data }: NodeProps) {
   const d = data as { decl: VariableDecl; touchedBy: number };
   return (
     <div className="canvas-node var-card" title="派生自选择卡的变量效果;变量在作品设置中声明">
-      <Handle id="l" type="target" position={Position.Left} />
+      <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
       <h4>@{d.decl.key}</h4>
       <p className="canvas-node-body">
@@ -247,9 +247,12 @@ function BeatsTableNode({ data }: NodeProps) {
         <tbody>
           {d.beats.map((b, i) => (
             <tr key={b.id ?? i} className={d.anchoredBeatIds.has(b.id ?? "") ? "beat-anchored" : undefined}>
-              {/* 行级锚点:选择卡连线落在本行(ADR-023) */}
-              <Handle id={`row-${i}`} type="target" position={Position.Left} style={{ position: "absolute", left: -6, top: "50%" }} />
-              <td className="num">{i + 1}</td>
+              <td className="num beat-anchor-cell">
+                {/* 行级锚点:Handle 必须放在 td 内(tr 直下插 div 是无效 HTML,会破坏表结构);
+                    td 相对定位使锚点垂直居中在本行中点(选择卡连线落点) */}
+                <Handle id={`row-${i}`} type="target" position={Position.Left} />
+                {i + 1}
+              </td>
               <td className="num editable" {...cell(i, "durationMs")}>
                 {(b.durationMs / 1000).toFixed(1)}s
               </td>
@@ -652,10 +655,10 @@ export default function ShotCanvasPage() {
         }
         for (const key of [...new Set(card.options.flatMap((o) => o.effects.map((e) => e.key)))]) {
           out.push({
-            id: `choice:${card.id}->var:${key}`,
-            source: `choice:${card.id}`,
-            sourceHandle: "l",
-            target: `var:${key}`,
+            id: `var:${key}->choice:${card.id}`,
+            source: `var:${key}`,
+            sourceHandle: "r",
+            target: `choice:${card.id}`,
             targetHandle: "l",
             style: { stroke: "#94a3b8", strokeWidth: 1.6, strokeDasharray: "2 4" },
             markerEnd: varMarker,

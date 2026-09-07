@@ -44,6 +44,9 @@ function ShotNode({ data }: NodeProps) {
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">分镜不存在</p>}
+      {/* sl:左出锚(选择线回跳左/同列目标);sr:右入锚(左出选择线从目标右侧进入) */}
+      <Handle id="sl" type="source" position={Position.Left} />
+      <Handle id="sr" type="target" position={Position.Right} />
       <Handle id="r" type="source" position={Position.Right} />
       <Handle id="t" type="source" position={Position.Top} />
       <Handle id="b" type="source" position={Position.Bottom} />
@@ -69,6 +72,7 @@ function EndingNode({ data }: NodeProps) {
       title="双击进入结局分镜画布 · 右键编辑"
     >
       <Handle id="l" type="target" position={Position.Left} />
+      <Handle id="sr" type="target" position={Position.Right} />
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">结局分镜不存在</p>}
@@ -115,7 +119,12 @@ function GuardEdge(props: EdgeProps) {
       ? Position.Top
       : props.sourceHandleId === "b"
         ? Position.Bottom
-        : Position.Right;
+        : props.sourceHandleId === "l" || props.sourceHandleId === "sl"
+          ? Position.Left
+          : Position.Right;
+  /** 锚 id → 出发偏好(sl 左出锚对外的偏好值是 "l";守卫线锚 id 与偏好同名) */
+  const sidePref = (): EdgePref =>
+    props.sourceHandleId === "t" ? "t" : props.sourceHandleId === "b" ? "b" : props.sourceHandleId === "l" || props.sourceHandleId === "sl" ? "l" : "r";
   const [path] = getBezierPath({
     sourceX: sx,
     sourceY: sy,
@@ -149,7 +158,7 @@ function GuardEdge(props: EdgeProps) {
         style={{ cursor: "grab", pointerEvents: "all" }}
         onPointerEnter={() => data?.onHover?.(true)}
         onPointerLeave={() => data?.onHover?.(false)}
-        onPointerDown={() => data?.onDragStart?.((props.sourceHandleId as EdgePref | null) ?? "r")}
+        onPointerDown={() => data?.onDragStart?.(sidePref())}
       />
       <EdgeLabelRenderer>
         {props.label && (

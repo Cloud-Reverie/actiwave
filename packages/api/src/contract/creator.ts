@@ -78,12 +78,14 @@ export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 /** 画布布局(视图态,ADR-016):节点坐标 + 边出发点偏好。绝不进 DSL Graph */
 export const GraphLayoutSchema = z.object({
   nodes: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
-  edgePrefs: z.record(z.string(), z.enum(["t", "r", "b"])),
+  edgePrefs: z.record(z.string(), z.enum(["l", "t", "r", "b"])),
 });
 export type GraphLayout = z.infer<typeof GraphLayoutSchema>;
 
 /** 选择线(ADR-023,派生视图):选择卡选项的 goto,图上可视化用;不存 Graph.edges */
 export const ChoiceLineSchema = z.object({
+  /** 选项 id(稳定,出发点偏好的持久化键) */
+  optionId: z.string(),
   fromShot: z.string(),
   toShot: z.string(),
   label: z.string(),

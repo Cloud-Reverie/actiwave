@@ -246,11 +246,16 @@ export default function ProjectGraphPage() {
     sourceId: string;
     anchor: { x: number; y: number } | null; // null = 按下后尚未移动:锚点沿用现位,防点击跳变
     side: EdgePref;
+    family: "right" | "left"; // 左出边(选择线回跳)锚点沿 左-上-下 滑
+    noEdit: boolean; // 派生边(选择线):纯点击不开编辑面板
   } | null>(null);
 
-  const startEdgeDrag = useCallback((edgeId: string, sourceId: string, side: EdgePref) => {
-    setEdgeDrag({ edgeId, sourceId, anchor: null, side });
-  }, []);
+  const startEdgeDrag = useCallback(
+    (edgeId: string, sourceId: string, side: EdgePref, family: "right" | "left" = "right", noEdit = false) => {
+      setEdgeDrag({ edgeId, sourceId, anchor: null, side, family, noEdit });
+    },
+    [],
+  );
 
   /** 悬停中的边 id(GuardEdge 上报;高亮样式统一在 edges 层注入,P-25) */
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
@@ -311,7 +316,7 @@ export default function ProjectGraphPage() {
       };
     });
     // 选择线(ADR-023,派生视图):选择卡选项 goto → 目标分镜节点;琥珀色虚线与判定线区分。
-    // 只读展示(不进布局算法、不可拖拽编辑——编辑入口在分镜画布的选择卡)。
+    // 出发边自动:目标在左/同列 → 左出(从目标右侧进入),在右 → 右/上/下;可拖拽换出发点(偏好持久化)。
     const shotToNode = new Map<string, string>();
     for (const n of graph.nodes) {
       if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot)) shotToNode.set(n.shot, n.id);
@@ -320,23 +325,62 @@ export default function ProjectGraphPage() {
       const from = shotToNode.get(line.fromShot);
       const to = shotToNode.get(line.toShot);
       if (!from || !to) return [];
-      const py = basePos[from]?.y;
-      const cy = basePos[to]?.y;
-      const auto = py === undefined || cy === undefined ? "r" : cy < py ? "t" : cy > py ? "b" : "r";
+      const fx = basePos[from]?.x;
+      const fy = basePos[from]?.y;
+      const tx = basePos[to]?.x;
+      const ty = basePos[to]?.y;
+      const key = `choice:${line.optionId}`;
+      const auto: EdgePref =
+        fx === undefined || tx === undefined
+          ? "r"
+          : tx <= fx + 10
+            ? "l" // 目标在左/同列:左出
+            : fy === undefined || ty === undefined
+              ? "r"
+              : ty < fy
+                ? "t"
+                : ty > fy
+                  ? "b"
+                  : "r";
+      const sourceHandle = prefsRef.current[key] ?? auto;
+      const dragging = edgeDrag?.edgeId === key;
+      const highlight = dragging || hoveredEdge === key;
       return [
         {
-          id: `choiceline:${line.fromShot}:${line.toShot}:${line.label}`,
+          id: key,
           type: "guard",
           source: from,
           target: to,
-          sourceHandle: auto,
-          targetHandle: "l",
+          sourceHandle: sourceHandle === "l" ? "sl" : sourceHandle,
+          targetHandle: sourceHandle === "l" ? "sr" : "l",
           label: `⇄ ${line.label}`,
+          data: {
+            dragAnchor:
+              dragging && edgeDrag.anchor
+                ? {
+                    x: edgeDrag.anchor.x,
+                    y: edgeDrag.anchor.y,
+                    position:
+                      edgeDrag.side === "t"
+                        ? Position.Top
+                        : edgeDrag.side === "b"
+                          ? Position.Bottom
+                          : edgeDrag.side === "l"
+                            ? Position.Left
+                            : Position.Right,
+                  }
+                : undefined,
+            onDragStart: (side: EdgePref) => startEdgeDrag(key, from, side, sourceHandle === "l" ? "left" : "right"),
+            onHover: (h: boolean) => setHoveredEdge(h ? key : null),
+            noEdit: true, // 派生边无守卫可编:纯点击不开编辑面板
+          },
           deletable: false,
           focusable: false,
           selectable: false,
-          style: { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "7 4" },
-          markerEnd: { type: MarkerType.ArrowClosed, color: "#f59e0b" },
+          style: highlight
+            ? { stroke: "#d97706", strokeWidth: 3 }
+            : { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "7 4" },
+          markerEnd: { type: MarkerType.ArrowClosed, color: highlight ? "#d97706" : "#f59e0b" },
         } satisfies Edge,
       ];
     });
@@ -356,14 +400,14 @@ export default function ProjectGraphPage() {
         h: node.measured?.height ?? 80,
       };
       const canvas = screenToCanvas(event.clientX, event.clientY);
-      const p = projectToEdge(rect, canvas);
+      const p = projectToEdge(rect, canvas, edgeDrag.family);
       setEdgeDrag((d) => (d ? { ...d, anchor: { x: p.x, y: p.y }, side: p.side } : d));
     };
     const onUp = () => {
       if (edgeDrag.anchor) {
         setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
-      } else {
-        // 未移动 = 点击:右侧滑出「编辑连线」面板
+      } else if (!edgeDrag.noEdit) {
+        // 未移动 = 点击:右侧滑出「编辑连线」面板(选择线等派生边无守卫可编,点击无动作)
         setEditEdge(edgeDrag.edgeId);
         setSidePanel("edge");
       }

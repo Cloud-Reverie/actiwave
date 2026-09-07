@@ -2493,7 +2493,11 @@ button.ghost {
 }
 
 /* beats 表:锚定行提示 + 行级选择按钮 */
-tr.beat-anchored td:first-child {
+.beats-table-grid td.beat-anchor-cell {
+  position: relative;
+  min-width: 34px;
+}
+tr.beat-anchored td.beat-anchor-cell {
   box-shadow: inset 3px 0 0 #f59e0b;
 }
 .beat-choice-btn {

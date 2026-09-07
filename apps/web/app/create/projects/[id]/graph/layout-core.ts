@@ -7,7 +7,7 @@ import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
 import type { Node } from "@xyflow/react";
 
 export type LayoutMap = Record<string, { x: number; y: number }>;
-export type EdgePref = "r" | "t" | "b";
+export type EdgePref = "l" | "r" | "t" | "b";
 
 export const LAYER_GAP = 300;
 export const SLOT_GAP = 170;
@@ -121,19 +121,21 @@ export function viewportCenter(): { x: number; y: number } {
 }
 
 /**
- * 鼠标到源卡「上-右-下」三边折线的正交投影:按鼠标相对卡片的水平带选边
- * (上方→上边、下方→下边、卡高水平带内→右边),再在该边上取投影点(clamp 边长内)。
- * 按方位连续换边,锚点沿 上边→右上角→右边→右下角→下边 滑动——
- * 「最近点」方案拖拽时几乎永远落在同一条边上,选它会卡死在一条边。
+ * 鼠标到源卡边缘折线的正交投影:按鼠标相对卡片的水平带选边
+ * (上方→上边、下方→下边、卡高水平带内→侧边),再在该边上取投影点(clamp 边长内)。
+ * 按方位连续换边,锚点沿侧边滑动——「最近点」方案拖拽时几乎永远落在同一条边上,选它会卡死在一条边。
+ * family:拖拽中的边族——"right"(默认,上-右-下三边)或 "left"(左出边的锚点滑 左-上-下 三边)。
  */
 export function projectToEdge(
   rect: { x: number; y: number; w: number; h: number },
   m: { x: number; y: number },
+  family: "right" | "left" = "right",
 ): { x: number; y: number; side: EdgePref } {
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
   if (m.y < rect.y) return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y, side: "t" };
   if (m.y > rect.y + rect.h)
     return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h, side: "b" };
+  if (family === "left") return { x: rect.x, y: clamp(m.y, rect.y, rect.y + rect.h), side: "l" };
   return { x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h), side: "r" };
 }
 
