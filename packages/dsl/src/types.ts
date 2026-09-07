@@ -124,6 +124,40 @@ export const EntityCard = z.object({
 });
 export type EntityCard = z.infer<typeof EntityCard>;
 
+/**
+ * 视觉槽位类型模板(ADR-021):按实体类型给「默认槽位集 + 生成构图要点」。
+ * 槽位本身开放(visual.slots 不按类型焊死——不同游戏形态需要的槽位集不同),
+ * 模板只是生成入口的推荐默认,用户可加任意槽位(表情差分/朝向/时段变体…)。
+ * slot 名约定 snake_case 英文(受控词表,跨端一致;label 是 UI 显示名)。
+ */
+export interface VisualSlotTemplate {
+  slot: string;
+  label: string;
+  /** 拼进生成 prompt 的构图要点(不 含实体描述本身) */
+  compositionHint: string;
+}
+
+export const VISUAL_SLOT_TEMPLATES: Record<"character" | "scene" | "item" | "custom", VisualSlotTemplate[]> = {
+  character: [
+    { slot: "portrait", label: "头像特写", compositionHint: "头像特写构图,胸部以上,面部清晰,正面朝向" },
+    { slot: "full_front", label: "全身·正面", compositionHint: "单人全身立绘,正面站姿,全身完整入画,居中" },
+    // 按需追加(不进默认):表情差分 / 侧面 / 背面 / 服装——多角度需以正面照做图生图保持一致性
+  ],
+  scene: [
+    { slot: "establishing", label: "全景定场", compositionHint: "场景全景,广角定场构图,空间完整可见,无人物" },
+    // 按需追加:night/topdown 等变体(AssetRef.variant 表达时段/天气)
+  ],
+  item: [
+    { slot: "main", label: "本体图", compositionHint: "画面中只有该物品本体,居中,轻微投影" },
+  ],
+  custom: [
+    { slot: "main", label: "本体图", compositionHint: "画面中只有该实体本体,居中" },
+  ],
+};
+
+/** 展示用主图槽位优先级(卡面缩略图取第一命中的槽) */
+export const MAIN_IMAGE_SLOT_ORDER = ["portrait", "full_front", "establishing", "main"];
+
 // ---------- 分镜场景(拍级分镜表,ADR-018) ----------
 
 /** 生成元素溯源(定向重生成的数据基础;生成管线接入后挂到拍/资产层) */

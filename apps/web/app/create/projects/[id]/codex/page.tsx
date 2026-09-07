@@ -6,8 +6,10 @@
  * 实体卡是独立资源(逐行 CRUD):双击 SideSheet 编辑,提交即 PATCH,无需画布草稿;
  * 位置视图态(环形自动布局 + localStorage 拖动缓存),右键画布添加实体卡。
  */
-import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate } from "@actiwave/api/react";
+import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate, creatorProjectsQueryRoot } from "@actiwave/api/react";
+import { VISUAL_SLOT_TEMPLATES, MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
 import { api } from "@actiwave/api/client";
+import { useQueryClient } from "@tanstack/react-query";
 import { Background, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, applyNodeChanges, type Edge, type Node, type NodeChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useParams } from "next/navigation";
@@ -130,6 +132,9 @@ export default function CodexCanvasPage() {
           profile: e.profile.length > 72 ? `${e.profile.slice(0, 72)}…` : e.profile,
           images: e.media.images,
           audio: e.media.audio,
+          // 主图(ADR-021):按展示优先级取第一个命中槽位(portrait > 全身 > 定场 > 本体)
+          mainImage: e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ?? e.media.slots.find((s) => s.url)?.url ?? null,
+          slotLabels: e.media.slots.map((s) => s.slot),
           onEdit: () => cbsRef.current.openEdit(e.slug),
         },
       })),
@@ -301,19 +306,19 @@ export default function CodexCanvasPage() {
   );
 }
 
-/** 实体卡生图 prompt 模板:按类型给画面语言;明确"只有主体本身、无文字/边框/水印",
- *  否则模型会把「设定卡立绘」之类的词理解成带字卡片(image-01 实测会渲染汉字)。 */
-function buildEntityImagePrompt(type: string, name: string, profile: string): string {
+/** 实体卡生图 prompt 模板:类型模板(ADR-021)+ 槽位构图要点 + 「只有主体本身、无文字/边框/水印」
+ *  (否则模型会把「设定卡立绘」之类的词理解成带字卡片,image-01 实测会渲染汉字)。 */
+function buildEntityImagePrompt(type: string, name: string, profile: string, slotHint: string): string {
   const brief = profile.trim().slice(0, 300) || "";
   const clean = "画面中不出现任何文字、字母、数字、边框、水印、标签";
   if (type === "scene") {
-    return `游戏场景概念图:${brief ? brief : name}。水彩手绘风,视野开阔,氛围完整,纯画面。${clean}`;
+    return `游戏场景概念图:${brief ? brief : name}。${slotHint}。水彩手绘风,纯画面,无人物。${clean}`;
   }
   if (type === "character") {
-    return `游戏角色立绘:${name}。${brief}。水彩手绘风,单人全身立绘,居中,简洁纯色渐变背景,只画人物本身。${clean}`;
+    return `游戏角色立绘:${name}。${brief}。${slotHint}。水彩手绘风,简洁纯色渐变背景,只画人物本身。${clean}`;
   }
-  // item / custom:物品本体图
-  return `游戏物品设定图:${name}。${brief}。水彩手绘风,画面中只有该物品本体,居中,轻微投影,简洁纯色背景,不要场景不要人物。${clean}`;
+  // item / custom:实体本体图
+  return `游戏物品设定图:${name}。${brief}。${slotHint}。水彩手绘风,轻微投影,简洁纯色背景,不要场景不要人物。${clean}`;
 }
 
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 立绘生成预览)。
@@ -336,11 +341,15 @@ function EntityControls({
   const [type, setType] = useState<string>(initial?.type ?? "character");
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
+  // 生成槽位(ADR-021 类型模板):默认取该类型第一个模板槽,已挂资产的同名槽重生成=覆盖
+  const slotTemplates = VISUAL_SLOT_TEMPLATES[(type as keyof typeof VISUAL_SLOT_TEMPLATES) ?? "custom"] ?? VISUAL_SLOT_TEMPLATES.custom;
+  const [slot, setSlot] = useState<string>(slotTemplates[0]!.slot);
   // AI 简介扩写:SSE 增量进 textarea(可改再存)
   const [expanding, setExpanding] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   // AI 立绘:generate → 轮询 → ready 预览 → adopt
   const [image, setImage] = useState<{ assetId: string; status: string; url: string | null } | null>(null);
+  const queryClient = useQueryClient();
 
   const expandProfile = async () => {
     setExpanding(true);
@@ -365,12 +374,16 @@ function EntityControls({
   const generatePortrait = async () => {
     setAiError(null);
     try {
+      const tpl = slotTemplates.find((t) => t.slot === slot);
       const started = await api.creatorGenerateAsset(projectId, {
         kind: "image",
-        prompt: buildEntityImagePrompt(type, name, profile),
+        prompt: buildEntityImagePrompt(type, name, profile, tpl?.compositionHint ?? "画面中只有主体本身,居中"),
         skill: "image.entity",
         width: 1024,
         height: 1024,
+        // 采纳时 server 据此回填实体卡 visual.slots(同 slot 覆盖旧图)
+        entitySlug: initial?.slug,
+        slot,
       });
       setImage({ assetId: started.id, status: "pending", url: null });
       // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
@@ -392,6 +405,8 @@ function EntityControls({
     try {
       const res = await api.creatorAdoptAsset(projectId, image.assetId);
       setImage({ ...image, url: res.url, status: "adopted" });
+      // 采纳已回填实体卡槽位(server),刷新画布让卡上缩略图立即可见
+      await queryClient.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "采纳失败");
     }
@@ -431,17 +446,26 @@ function EntityControls({
         >
           {expanding ? "AI 扩写中…" : "✨ AI 扩写简介"}
         </button>
-        {initial && (
+      {initial && (
+        <div className="admin-inline-form">
+          <select value={slot} onChange={(e) => setSlot(e.target.value)} title="视觉槽位(ADR-021):采纳后挂到实体卡对应槽">
+            {slotTemplates.map((t) => (
+              <option key={t.slot} value={t.slot}>
+                槽位:{t.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="graph-btn"
             disabled={expanding || !name.trim() || image?.status === "pending" || image?.status === "generating"}
-            title="AI 生成立绘/场景图,预览后采纳"
+            title="AI 生成立绘/场景图,预览后采纳(采纳即挂到所选槽位)"
             onClick={generatePortrait}
           >
-            {image && (image.status === "pending" || image.status === "generating") ? "生成中…" : "🖼 AI 生成立绘"}
+            {image && (image.status === "pending" || image.status === "generating") ? "生成中…" : "🖼 AI 生成图"}
           </button>
-        )}
+        </div>
+      )}
       </div>
       {image && (image.status === "ready" || image.status === "adopted") && image.url && (
         <div className="entity-portrait">

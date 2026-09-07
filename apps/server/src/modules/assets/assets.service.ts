@@ -1,30 +1,22 @@
 /**
  * 资产模块(ADR-019):发起生成(建 pending 记录 + 入队,秒回 assetId)→ 状态查询 → 采纳转正。
- * 生成执行在 apps/agent(队列消费);本模块只管鉴权/校验/入队/读状态——接口形状
- * (POST 发起/GET 状态/POST 采纳)与进程内版本完全一致。
+ * 生成执行在 apps/agent(队列消费);本模块只管鉴权/校验/入队/读状态。
+ * 采纳时若 provenance 带 target(实体卡+槽位),把 AssetRef 回填实体卡 visual.slots(ADR-021)。
  */
 import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Controller, Get, Param, Post, Body, Res } from "@nestjs/common";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
 import type { FastifyReply } from "fastify";
-import { cAssets } from "@actiwave/db";
+import { cAssets, cCodexEntities } from "@actiwave/db";
+import { EntityCard } from "@actiwave/dsl";
 import { assetGenerateJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
+import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { LocalDiskStorage, type StorageAdapter } from "@actiwave/storage";
-import { join } from "node:path";
-
-/**
- * dev 存储:仓库根 var/storage(与 agent 默认一致,dev 同机两进程共享同一目录;
- * 容器部署两容器挂同一 volume)。S3/MinIO 适配器接入时只换这里。
- */
-const storage: StorageAdapter = new LocalDiskStorage(
-  process.env.STORAGE_DIR ?? join(process.cwd(), "..", "..", "var", "storage"),
-);
 
 const GenerateAssetSchema = z.object({
   kind: z.literal("image"),
@@ -33,6 +25,9 @@ const GenerateAssetSchema = z.object({
   skill: z.string().max(100).default("image.entity"),
   width: z.number().int().min(256).max(2048).optional(),
   height: z.number().int().min(256).max(2048).optional(),
+  /** 采纳时回填目标:实体卡 slug + 槽位名(ADR-021;缺省不回填,纯预览型生成) */
+  entitySlug: z.string().min(1).max(64).optional(),
+  slot: z.string().min(1).max(32).optional(),
 });
 
 const EXT_CONTENT_TYPE: Record<string, string> = {
@@ -50,7 +45,15 @@ export class AssetsService {
   async generate(
     user: AuthUser,
     projectId: string,
-    input: { kind: "image"; prompt: string; skill: string; width?: number; height?: number },
+    input: {
+      kind: "image";
+      prompt: string;
+      skill: string;
+      width?: number;
+      height?: number;
+      entitySlug?: string;
+      slot?: string;
+    },
   ): Promise<{ id: string; status: string }> {
     const [row] = await db
       .insert(cAssets)
@@ -58,8 +61,16 @@ export class AssetsService {
         projectId,
         kind: input.kind,
         status: "pending",
-        // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId)
-        provenance: { prompt: input.prompt, skill: input.skill, width: input.width, height: input.height },
+        // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId);
+        // entitySlug/slot 是采纳时的回填目标,生成本身不消费
+        provenance: {
+          prompt: input.prompt,
+          skill: input.skill,
+          width: input.width,
+          height: input.height,
+          entitySlug: input.entitySlug,
+          slot: input.slot,
+        },
         createdBy: user.id,
       })
       .returning();
@@ -98,7 +109,7 @@ export class AssetsService {
     };
   }
 
-  /** 采纳:tmp → 正式 key(脱离生命周期过期;正式 URL 才可挂进 DSL visual.slot) */
+  /** 采纳:tmp → 正式 key(脱离生命周期过期);provenance 带 target 时回填实体卡 visual.slots(ADR-021) */
   async adopt(projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
     const row = (
       await db
@@ -112,7 +123,33 @@ export class AssetsService {
     const finalKey = row.storageKey.replace("/tmp/", "/assets/");
     await storage.move(row.storageKey, finalKey);
     await db.update(cAssets).set({ storageKey: finalKey, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
+    await this.backfillVisualSlot(projectId, row.provenance, assetId);
     return { ok: true, url: storage.publicUrl(finalKey) };
+  }
+
+  /**
+   * 回填实体卡视觉槽位:同 slot 覆盖旧引用(旧资产留在 assets 表,tmp 残稿走生命周期过期),
+   * 其他槽位不动;坏 doc / 实体已删只跳过回填,不阻塞采纳本身。
+   */
+  private async backfillVisualSlot(projectId: string, provenance: unknown, assetId: string): Promise<void> {
+    const target = (provenance ?? {}) as { entitySlug?: string; slot?: string };
+    if (!target.entitySlug || !target.slot) return;
+    const row = (
+      await db
+        .select()
+        .from(cCodexEntities)
+        .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, target.entitySlug)))
+        .limit(1)
+    )[0];
+    if (!row) return;
+    const parsed = EntityCard.safeParse(row.doc);
+    if (!parsed.success) return;
+    const card = parsed.data;
+    card.visual.slots = [
+      ...card.visual.slots.filter((s) => s.slot !== target.slot),
+      { slot: target.slot, asset: { assetId } },
+    ];
+    await db.update(cCodexEntities).set({ doc: card, updatedAt: new Date() }).where(eq(cCodexEntities.id, row.id));
   }
 }
 
@@ -124,7 +161,15 @@ export class AssetsController {
   generate(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateAssetSchema)) input: { kind: "image"; prompt: string; skill: string; width?: number; height?: number },
+    @Body(new ZodValidationPipe(GenerateAssetSchema)) input: {
+      kind: "image";
+      prompt: string;
+      skill: string;
+      width?: number;
+      height?: number;
+      entitySlug?: string;
+      slot?: string;
+    },
   ) {
     return this.assets.generate(user, id, input);
   }

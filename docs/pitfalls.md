@@ -204,3 +204,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:给 packages/db 的 tsup entry 新增 src/client.ts 后构建"成功",dist 里只有 client.d.ts/client.d.cts 没有 client.js;消费方(agent)启动 ERR_MODULE_NOT_FOUND。
 - 根因:clean:true 只在 entry 集合变化时未触发全清(旧 dist 里的 dts 被 dts 阶段复写,js 阶段增量判定跳过)。
 - 对策:改 entry 后先 `rm -rf dist` 全量重建一次;CI/部署镜像层是全新构建不受影响,本地 dev 最容易踩。
+
+#### P-34 · 存量 slug 风格 AssetRef.assetId 会炸 uuid in 查询
+- 症状:codexList 批量查槽位资产 URL,Postgres 22P02(invalid input syntax for uuid)——早期样例 doc 的 assetId 是 `ast_shen_front` 这类 slug 占位,塞进 `c_assets.id`(uuid 列)的 inArray 直接类型错误。
+- 根因:DSL 设计期 AssetRef.assetId 是开放字符串;资产系统落地后 id=uuidv7,两代值域在存量数据里共存。
+- 对策:查询侧过滤(UUID 正则,非 uuid 视为悬空引用 url=null 宽容降级);新数据一律由采纳回填写入真实 uuid。原则:**开放字符串字段喂给强类型列前必须先过滤值域**。

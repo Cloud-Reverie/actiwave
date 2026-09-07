@@ -48,7 +48,7 @@ export function CodexCenterNode({ data }: NodeProps) {
   );
 }
 
-/** 实体卡:类型/名称/profile 摘要 + 媒体徽标;双击编辑 */
+/** 实体卡:类型/名称/profile 摘要 + 主图缩略图(视觉槽位产物)+ 媒体徽标;双击编辑 */
 export function EntityNode({ data }: NodeProps) {
   const d = data as {
     type: string;
@@ -56,6 +56,7 @@ export function EntityNode({ data }: NodeProps) {
     profile: string;
     images: number;
     audio: boolean;
+    mainImage?: string | null;
     onEdit?: () => void;
   };
   return (
@@ -65,14 +66,19 @@ export function EntityNode({ data }: NodeProps) {
         return <Handle id={h.id} type="source" position={h.position} />;
       })()}
       <div className="canvas-entity-head">
-        <span className={`canvas-entity-type t-${d.type}`}>{codexTypeLabel(d.type)}</span>
+        {d.mainImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="canvas-entity-thumb" src={d.mainImage} alt={d.name} />
+        ) : (
+          <span className={`canvas-entity-type t-${d.type}`}>{codexTypeLabel(d.type)}</span>
+        )}
         <h4>{d.name}</h4>
       </div>
       {d.profile && <p className="canvas-node-body">{d.profile}</p>}
       <p className="canvas-entity-media">
         {d.images > 0 ? `🖼 ×${d.images}` : "🖼"}
         {d.audio ? " · 🔊" : ""}
-        <em> 定妆/定场与声音资产生成后出现在这里</em>
+        {d.images > 0 ? <em> 已挂视觉槽位,双击可再生成</em> : <em> 定妆/定场与声音资产生成后出现在这里</em>}
       </p>
     </div>
   );

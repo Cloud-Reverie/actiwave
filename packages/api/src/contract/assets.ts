@@ -22,6 +22,9 @@ export const AssetGenerateSchema = z.object({
   skill: z.string().max(100).default("image.entity"),
   width: z.number().int().min(256).max(2048).optional(),
   height: z.number().int().min(256).max(2048).optional(),
+  /** 采纳时回填实体卡 visual.slots 的目标(ADR-021;缺省纯预览,不回填) */
+  entitySlug: z.string().min(1).max(64).optional(),
+  slot: z.string().min(1).max(32).optional(),
 });
 export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
 

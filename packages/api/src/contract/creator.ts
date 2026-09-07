@@ -296,13 +296,18 @@ export const creatorGraphRestoreEndpoint = defineEndpoint({
 export const VariableUsageSchema = z.record(z.string(), z.number().int().nonnegative());
 export type VariableUsage = z.infer<typeof VariableUsageSchema>;
 
-/** 实体卡视图(设定集画布):类型/名称/profile 固定展示;媒体计数(图/声音;视频未建) */
+/** 实体卡视图(设定集画布):类型/名称/profile 固定展示;媒体计数 + 视觉槽位图 URL(ADR-021) */
 export const CodexEntityInfoSchema = z.object({
   slug: z.string(),
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string(),
   profile: z.string(),
-  media: z.object({ images: z.number().int().nonnegative(), audio: z.boolean() }),
+  media: z.object({
+    images: z.number().int().nonnegative(),
+    audio: z.boolean(),
+    /** 已挂资产槽位(url=null:资产被删或未转正) */
+    slots: z.array(z.object({ slot: z.string(), url: z.string().nullable() })),
+  }),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 

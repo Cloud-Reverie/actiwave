@@ -1181,6 +1181,17 @@ button.ghost {
   border: 1px solid;
 }
 
+/* 实体卡主图缩略图(视觉槽位产物,ADR-021):有图时代替类型徽标位 */
+.canvas-entity-thumb {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
 .canvas-entity-type.t-character {
   background: #fdf2f8;
   border-color: #f9a8d4;

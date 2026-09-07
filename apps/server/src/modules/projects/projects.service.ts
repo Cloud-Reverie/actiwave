@@ -21,6 +21,10 @@ import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage } from "@actiwave/api";
 import { EntityCard, Graph, Shot, collectConditionVars, extractMentions, validateGraph, validateVariables, type Beat } from "@actiwave/dsl";
 import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, ShotDetail } from "@actiwave/api";
+import { cAssets } from "@actiwave/db";
+import { inArray } from "drizzle-orm";
+import { db } from "../../infra/db/client";
+import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -214,11 +218,15 @@ export class ProjectsService {
     return { graph, shots, layout, version };
   }
 
-  /** 行/doc → 设定集画布视图(profile + 媒体计数;坏 doc 宽容降级) */
-  private toCodexInfo(row: { slug: string; type: string; name: string; doc: unknown }): CodexEntityInfo {
+  /** 行/doc → 设定集画布视图(profile + 媒体计数/槽位图 URL;坏 doc 宽容降级)。
+   *  urlOf:assetId → 公开 URL(codexList 批量查表构建;单实体新建/更新时无槽位,可省) */
+  private toCodexInfo(
+    row: { slug: string; type: string; name: string; doc: unknown },
+    urlOf: Map<string, string> = new Map(),
+  ): CodexEntityInfo {
     const parsed = EntityCard.safeParse(row.doc);
     if (!parsed.success) {
-      return { slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false } };
+      return { slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false, slots: [] } };
     }
     const card = parsed.data;
     return {
@@ -229,6 +237,10 @@ export class ProjectsService {
       media: {
         images: card.visual.slots.length,
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
+        slots: card.visual.slots.map((s) => ({
+          slot: s.slot,
+          url: urlOf.get(s.asset.assetId) ?? null,
+        })),
       },
     };
   }
@@ -236,7 +248,24 @@ export class ProjectsService {
   async codexList(user: AuthUser, id: string): Promise<{ entities: CodexEntityInfo[] }> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    return { entities: (await this.repo.listCodex(id)).map((r) => this.toCodexInfo(r)) };
+    const rows = await this.repo.listCodex(id);
+    // 槽位资产 URL 批量补齐(一次 in 查询,避免 N×M 逐条查)。
+    // 早期样例数据的 assetId 是 slug 风格占位(ast_*),非 uuid 一律视为悬空引用(url=null 不炸查询)
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const assetIds = rows.flatMap((r) => {
+      const parsed = EntityCard.safeParse(r.doc);
+      return parsed.success
+        ? parsed.data.visual.slots.map((s) => s.asset.assetId).filter((aid) => UUID_RE.test(aid))
+        : [];
+    });
+    const urlOf = new Map<string, string>();
+    if (assetIds.length > 0) {
+      const assets = await db.select({ id: cAssets.id, storageKey: cAssets.storageKey }).from(cAssets).where(inArray(cAssets.id, assetIds));
+      for (const a of assets) {
+        if (a.storageKey) urlOf.set(a.id, storage.publicUrl(a.storageKey));
+      }
+    }
+    return { entities: rows.map((r) => this.toCodexInfo(r, urlOf)) };
   }
 
   /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */
