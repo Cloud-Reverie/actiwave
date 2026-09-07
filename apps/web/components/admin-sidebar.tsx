@@ -47,7 +47,9 @@ export function AdminSidebar() {
       items={[
         { label: "用户管理", href: "/admin/users", matchPrefix: "/admin/users", live: true, icon: ICONS.users },
         { label: "角色管理", href: "/admin/roles", matchPrefix: "/admin/roles", live: true, icon: ICONS.roles },
-        { label: "LLM 管理", href: "/admin/llm", matchPrefix: "/admin/llm", live: true, icon: ICONS.llm },
+        { label: "模型管理", href: "/admin/llm", matchPrefix: "/admin/llm", live: true, icon: ICONS.llm },
+        { label: "路由管理", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.llm },
+        { label: "用量流水", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.llm },
         { label: "审核队列", matchPrefix: "/admin/review", live: false, icon: ICONS.review },
         { label: "运营工具", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
       ]}
