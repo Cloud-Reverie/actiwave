@@ -10,7 +10,7 @@ import {
   useAdminLlmRegisterModel,
   useAdminLlmToggleProvider,
 } from "@actiwave/api/react";
-import type { LlmProviderInfo } from "@actiwave/api";
+import type { LlmModelCreateInput, LlmProviderInfo } from "@actiwave/api";
 import { ListView } from "@/components/list-view";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
@@ -30,8 +30,81 @@ export default function AdminLlmModelsPage() {
       getRowKey={(m) => m.id}
       loading={isLoading}
       emptyText="还没有注册模型:先在下方添加渠道,再注册模型"
-      belowTable={<ProvidersSection />}
+      belowTable={
+        <>
+          <RegisterModelSection />
+          <ProvidersSection />
+        </>
+      }
     />
+  );
+}
+
+function RegisterModelSection() {
+  const { data, isLoading } = useAdminLlmProviders();
+  const register = useAdminLlmRegisterModel();
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<{ providerId: string; model: string; modality: LlmModelCreateInput["modality"] }>({
+    providerId: "",
+    model: "",
+    modality: "chat",
+  });
+  const [submitting, setSubmitting] = useState(false);
+
+  const providers = data?.items ?? [];
+  // 渠道列表后到时自动选中第一个(含已选渠道被删后的兜底)
+  const providerId = providers.some((p) => p.id === form.providerId) ? form.providerId : (providers[0]?.id ?? "");
+  const modality = form.modality;
+  const setFormSafe = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+
+  const submit = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await register.mutateAsync({ providerId, model: form.model, modality });
+      setFormSafe({ model: "" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "注册失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="admin-subsection">
+      <h2>注册模型</h2>
+      <div className="admin-inline-form">
+        <select value={providerId} onChange={(e) => setFormSafe({ providerId: e.target.value })} disabled={isLoading || providers.length === 0}>
+          {providers.length === 0 && <option value="">暂无渠道</option>}
+          {providers.map((p: LlmProviderInfo) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <input
+          placeholder="模型名(如 MiniMax-M3)"
+          value={form.model}
+          onChange={(e) => setFormSafe({ model: e.target.value })}
+        />
+        <select value={modality} onChange={(e) => setFormSafe({ modality: e.target.value as LlmModelCreateInput["modality"] })}>
+          {(Object.keys(MODALITY_LABEL) as Array<LlmModelCreateInput["modality"]>).map((value) => (
+            <option key={value} value={value}>
+              {MODALITY_LABEL[value]}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="button-link"
+          disabled={submitting || !providerId || !form.model}
+          onClick={submit}
+        >
+          {submitting ? "注册中…" : "注册模型"}
+        </button>
+      </div>
+      {error && <p className="form-error">{error}</p>}
+    </section>
   );
 }
 
