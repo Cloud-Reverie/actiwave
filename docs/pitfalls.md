@@ -211,3 +211,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:codexList 批量查槽位资产 URL,Postgres 22P02(invalid input syntax for uuid)——早期样例 doc 的 assetId 是 `ast_shen_front` 这类 slug 占位,塞进 `c_assets.id`(uuid 列)的 inArray 直接类型错误。
 - 根因:DSL 设计期 AssetRef.assetId 是开放字符串;资产系统落地后 id=uuidv7,两代值域在存量数据里共存。
 - 对策:查询侧过滤(UUID 正则,非 uuid 视为悬空引用 url=null 宽容降级);新数据一律由采纳回填写入真实 uuid。原则:**开放字符串字段喂给强类型列前必须先过滤值域**。
+
+#### P-35 · 服务器 .env 漂移让新增必需键部署失败;管道 tail 吞退出码误判成功
+- 症状:deploy.sh 第 3 步报 `error while interpolating services.xxx.environment.APP_SECRET: required variable APP_SECRET is missing`;且脚本经管道 `| tail` 调用时整体退出码是 tail 的 0,**失败被误报为成功**。
+- 根因:服务器 .env 是老版脚本一次性引导生成的,后续 compose/schema 新增的必需键(APP_SECRET 等)不会自动补进存量 .env;`set -euo pipefail` 只保护脚本内部,防不住外层管道。
+- 对策:①给 compose/schema 加必需键时,同步在 deploy.sh 的 .env 引导段加「存量 .env 补键」逻辑(test -n 判空追加,随机值用 openssl);②部署后必须校验业务探针(如 /api/health 的 ok 字段),不能只看命令退出码;③本地验证部署结果时不要用管道 tail 包脚本。
