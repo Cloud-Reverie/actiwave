@@ -306,19 +306,20 @@ export default function CodexCanvasPage() {
   );
 }
 
-/** 实体卡生图 prompt 模板:类型模板(ADR-021)+ 槽位构图要点 + 「只有主体本身、无文字/边框/水印」
- *  (否则模型会把「设定卡立绘」之类的词理解成带字卡片,image-01 实测会渲染汉字)。 */
+/** 实体卡生图 prompt 模板:类型模板(ADR-021)+ 槽位构图要点 + 统一「白底、无文字」约束。
+ *  措辞纪律(实测):背景必须肯定式写「纯白色背景」——「简洁纯色背景」会被画成彩色底;
+ *  「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。 */
 function buildEntityImagePrompt(type: string, name: string, profile: string, slotHint: string): string {
   const brief = profile.trim().slice(0, 300) || "";
-  const clean = "画面中不出现任何文字、字母、数字、边框、水印、标签";
+  const clean = "画面中绝对不能出现任何文字、字母、数字、水印、签名、边框";
   if (type === "scene") {
     return `游戏场景概念图:${brief ? brief : name}。${slotHint}。水彩手绘风,纯画面,无人物。${clean}`;
   }
   if (type === "character") {
-    return `游戏角色立绘:${name}。${brief}。${slotHint}。水彩手绘风,简洁纯色渐变背景,只画人物本身。${clean}`;
+    return `游戏角色立绘素材:${name}。${brief}。${slotHint}。水彩手绘风,纯白色背景,只画人物本身。${clean}`;
   }
   // item / custom:实体本体图
-  return `游戏物品设定图:${name}。${brief}。${slotHint}。水彩手绘风,轻微投影,简洁纯色背景,不要场景不要人物。${clean}`;
+  return `游戏美术素材:${name}。${brief}。${slotHint}。水彩手绘风,纯白色背景,轻微投影。${clean}`;
 }
 
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 立绘生成预览)。
