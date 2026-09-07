@@ -137,4 +137,41 @@ describe("edgePath(选择线路由)", () => {
     // 源在左、目标在右(正向):null
     expect(edgePath(end(490, 450, "r", 302, 427), end(546, 444, "l", 546, 404))).toBeNull();
   });
+
+  it("上出+左卡左入(垂直出水平入):竖腿在目标左缘外侧,不穿卡", () => {
+    // 用户实报场景:上出左入,竖腿曾落在目标卡身内
+    const src = end(715, -5, "t", 546, -5);
+    const dst = end(295, 74, "l", 302, 24);
+    const p = edgePath(src, dst)!;
+    const pts = p!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const rects = [src.rect, dst.rect];
+    const M = 10;
+    for (let i = 2; i + 1 < pts.length; i += 2) {
+      const x = pts[i]!;
+      const y = pts[i + 1]!;
+      if (Math.hypot(x - src.x, y - src.y) <= 48 || Math.hypot(x - dst.x, y - dst.y) <= 48) continue;
+      for (const r of rects) {
+        const inside = x > r.x - M && x < r.x + r.w + M && y > r.y - M && y < r.y + r.h + M;
+        expect(inside, `点(${x},${y}) 落入卡矩形`).toBe(false);
+      }
+    }
+  });
+
+  it("下出+左卡右入(垂直出水平入):不穿卡", () => {
+    const src = end(715, 75, "b", 546, -5);
+    const dst = end(535, 53, "r", 302, 24);
+    const p = edgePath(src, dst)!;
+    const pts = p!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const rects = [src.rect, dst.rect];
+    const M = 10;
+    for (let i = 2; i + 1 < pts.length; i += 2) {
+      const x = pts[i]!;
+      const y = pts[i + 1]!;
+      if (Math.hypot(x - src.x, y - src.y) <= 48 || Math.hypot(x - dst.x, y - dst.y) <= 48) continue;
+      for (const r of rects) {
+        const inside = x > r.x - M && x < r.x + r.w + M && y > r.y - M && y < r.y + r.h + M;
+        expect(inside, `点(${x},${y}) 落入卡矩形`).toBe(false);
+      }
+    }
+  });
 });
