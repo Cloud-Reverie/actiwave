@@ -14,6 +14,9 @@ import type {
   UpdateMeInput,
   CodexEntityCreateInput,
   CodexEntityUpdateInput,
+  LlmProviderCreateInput,
+  LlmModelCreateInput,
+  LlmRouteSetInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -322,4 +325,70 @@ export function useCreatorDeleteProject() {
     mutationFn: (id: string) => api.creatorDeleteProject(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot }),
   });
+}
+
+// ---------- LLM 管理面(ADR-019;全部关闭窗口聚焦重取,编辑器型页面) ----------
+
+const llmQueryRoot = ["admin", "llm"];
+
+export function useAdminLlmProviders() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "providers"],
+    queryFn: () => api.adminLlmProviders(),
+    refetchOnWindowFocus: false,
+  });
+}
+export function useAdminLlmModels() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "models"],
+    queryFn: () => api.adminLlmModels(),
+    refetchOnWindowFocus: false,
+  });
+}
+export function useAdminLlmRoutes() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "routes"],
+    queryFn: () => api.adminLlmRoutes(),
+    refetchOnWindowFocus: false,
+  });
+}
+export function useAdminLlmUsage() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "usage"],
+    queryFn: () => api.adminLlmUsage(),
+    refetchOnWindowFocus: false,
+  });
+}
+export function useAdminLlmSkills() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "skills"],
+    queryFn: () => api.adminLlmSkills(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+function useInvalidateLlm() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: llmQueryRoot });
+}
+
+export function useAdminLlmCreateProvider() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (input: LlmProviderCreateInput) => api.adminLlmCreateProvider(input), onSuccess: invalidate });
+}
+export function useAdminLlmToggleProvider() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (v: { id: string; enabled: boolean }) => api.adminLlmToggleProvider(v.id, v.enabled), onSuccess: invalidate });
+}
+export function useAdminLlmDeleteProvider() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (id: string) => api.adminLlmDeleteProvider(id), onSuccess: invalidate });
+}
+export function useAdminLlmRegisterModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (input: LlmModelCreateInput) => api.adminLlmRegisterModel(input), onSuccess: invalidate });
+}
+export function useAdminLlmSetRoute() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (input: LlmRouteSetInput) => api.adminLlmSetRoute(input), onSuccess: invalidate });
 }

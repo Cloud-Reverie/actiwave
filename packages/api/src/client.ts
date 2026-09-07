@@ -83,6 +83,28 @@ import {
   type RoleView,
   fillPath,
   type UpdateMeInput,
+  LlmProviderInfoSchema,
+  LlmProviderCreateSchema,
+  LlmModelInfoSchema,
+  LlmModelCreateSchema,
+  LlmRouteInfoSchema,
+  LlmRouteSetSchema,
+  LlmUsageItemSchema,
+  LlmSkillInfoSchema,
+  llmEndpoints,
+  assetEndpoints,
+  AssetInfoSchema,
+  AssetGenerateSchema,
+} from "./contract";
+import type {
+  LlmProviderInfo,
+  LlmProviderCreateInput,
+  LlmModelInfo,
+  LlmModelCreateInput,
+  LlmRouteInfo,
+  LlmRouteSetInput,
+  LlmUsageItem,
+  LlmSkillInfo,
 } from "./contract";
 import { z } from "zod";
 
@@ -337,6 +359,28 @@ export const api = {
     request("DELETE", fillPath(roleDeleteEndpoint.path, { key })).then(
       () => undefined,
     ),
+
+  // ---------- LLM 管理面(ADR-019) ----------
+  adminLlmProviders: (): Promise<{ items: LlmProviderInfo[] }> =>
+    request("GET", "/api/admin/llm/providers").then((d) => z.object({ items: z.array(LlmProviderInfoSchema) }).parse(d)),
+  adminLlmCreateProvider: (input: LlmProviderCreateInput): Promise<{ id: string }> =>
+    request("POST", "/api/admin/llm/providers", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
+  adminLlmToggleProvider: (id: string, enabled: boolean): Promise<{ ok: boolean }> =>
+    request("PATCH", fillPath("/api/admin/llm/providers/{id}", { id }), { enabled }).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminLlmDeleteProvider: (id: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath("/api/admin/llm/providers/{id}", { id })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminLlmModels: (): Promise<{ items: LlmModelInfo[] }> =>
+    request("GET", "/api/admin/llm/models").then((d) => z.object({ items: z.array(LlmModelInfoSchema) }).parse(d)),
+  adminLlmRegisterModel: (input: LlmModelCreateInput): Promise<{ id: string }> =>
+    request("POST", "/api/admin/llm/models", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
+  adminLlmRoutes: (): Promise<{ items: LlmRouteInfo[] }> =>
+    request("GET", "/api/admin/llm/routes").then((d) => z.object({ items: z.array(LlmRouteInfoSchema) }).parse(d)),
+  adminLlmSetRoute: (input: LlmRouteSetInput): Promise<{ ok: boolean }> =>
+    request("PUT", "/api/admin/llm/routes", input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminLlmUsage: (): Promise<{ items: LlmUsageItem[] }> =>
+    request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
+  adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
+    request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>

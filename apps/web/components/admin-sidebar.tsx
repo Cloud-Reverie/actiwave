@@ -25,6 +25,13 @@ const ICONS = {
       <path d="M8 9.5h8M8 12.5h5" />
     </svg>
   ),
+  llm: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 4v3M6.5 6.5l2 2M17.5 6.5l-2 2" />
+      <circle cx="12" cy="13" r="4.5" />
+      <path d="M12 11.2v1.8l1.3 1.2" />
+    </svg>
+  ),
   ops: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <rect x="3.5" y="7" width="12" height="9.5" rx="1.5" />
@@ -40,6 +47,7 @@ export function AdminSidebar() {
       items={[
         { label: "用户管理", href: "/admin/users", matchPrefix: "/admin/users", live: true, icon: ICONS.users },
         { label: "角色管理", href: "/admin/roles", matchPrefix: "/admin/roles", live: true, icon: ICONS.roles },
+        { label: "LLM 管理", href: "/admin/llm", matchPrefix: "/admin/llm", live: true, icon: ICONS.llm },
         { label: "审核队列", matchPrefix: "/admin/review", live: false, icon: ICONS.review },
         { label: "运营工具", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
       ]}
