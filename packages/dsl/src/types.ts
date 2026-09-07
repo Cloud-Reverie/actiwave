@@ -141,7 +141,10 @@ export const VISUAL_SLOT_TEMPLATES: Record<"character" | "scene" | "item" | "cus
   character: [
     { slot: "portrait", label: "头像特写", compositionHint: "头像特写构图,胸部以上,面部清晰,正面朝向" },
     { slot: "full_front", label: "全身·正面", compositionHint: "单人全身立绘,正面站姿,全身完整入画,居中" },
-    // 按需追加(不进默认):表情差分 / 侧面 / 背面 / 服装——多角度需以正面照做图生图保持一致性
+    { slot: "full_back", label: "全身·背面", compositionHint: "单人全身立绘,背面站姿,全身完整入画,居中" },
+    { slot: "full_left", label: "全身·左侧面", compositionHint: "单人全身立绘,左侧面站姿,全身完整入画,居中" },
+    { slot: "full_right", label: "全身·右侧面", compositionHint: "单人全身立绘,右侧面站姿,全身完整入画,居中" },
+    // 按需追加(不进默认):表情差分 / 服装——跨图一致性需以正面照做图生图,agent 后续能力
   ],
   scene: [
     { slot: "establishing", label: "全景定场", compositionHint: "场景全景,广角定场构图,空间完整可见,无人物" },
@@ -156,7 +159,7 @@ export const VISUAL_SLOT_TEMPLATES: Record<"character" | "scene" | "item" | "cus
 };
 
 /** 展示用主图槽位优先级(卡面缩略图取第一命中的槽) */
-export const MAIN_IMAGE_SLOT_ORDER = ["portrait", "full_front", "establishing", "main"];
+export const MAIN_IMAGE_SLOT_ORDER = ["portrait", "full_front", "full_back", "full_left", "full_right", "establishing", "main"];
 
 // ---------- 分镜场景(拍级分镜表,ADR-018) ----------
 

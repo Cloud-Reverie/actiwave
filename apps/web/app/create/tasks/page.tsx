@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
 import { useCreatorTasks, type AssetTask } from "@actiwave/api/react";
+import { api } from "@actiwave/api/client";
+import { useQueryClient } from "@tanstack/react-query";
 import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 
 /**
@@ -111,13 +113,33 @@ export default function TasksPage() {
       />
 
       <SideSheet open={selected !== null} title="任务详情" onClose={() => setSelectedId(null)}>
-        {selected && <TaskDetail task={selected} />}
+        {selected && <TaskDetail key={selected.id} task={selected} />}
       </SideSheet>
     </>
   );
 }
 
 function TaskDetail({ task }: { task: AssetTask }) {
+  const qc = useQueryClient();
+  const [adopting, setAdopting] = useState(false);
+  const [adopted, setAdopted] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const adopt = async () => {
+    setAdopting(true);
+    setActionError(null);
+    try {
+      await api.creatorAdoptAsset(task.projectId, task.id);
+      setAdopted(true);
+      // 采纳转正后 url 换正式地址,刷新列表
+      await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "采纳失败");
+    } finally {
+      setAdopting(false);
+    }
+  };
+
   const rows: [string, ReactNode][] = [
     ["项目", task.projectTitle],
     [
@@ -142,15 +164,23 @@ function TaskDetail({ task }: { task: AssetTask }) {
       <section>
         <h5>输出</h5>
         {task.status === "ready" && task.url ? (
-          <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
-            {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-            <img src={task.url} alt={task.prompt ?? "生成产物"} />
-          </a>
+          <>
+            <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
+              {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+              <img src={task.url} alt={task.prompt ?? "生成产物"} />
+            </a>
+            {task.entityName && (
+              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
+                {adopted ? "已采纳挂卡 ✓" : adopting ? "采纳中…" : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
+              </button>
+            )}
+          </>
         ) : task.status === "failed" ? (
           <p className="form-error">{task.error ?? "生成失败(未记录原因)"}</p>
         ) : (
           <p className="hint">{task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
         )}
+        {actionError && <p className="form-error">{actionError}</p>}
       </section>
       <section>
         <h5>任务信息</h5>

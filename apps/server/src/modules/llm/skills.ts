@@ -65,4 +65,75 @@ export const SKILLS: Record<string, SkillDef> = {
       };
     },
   },
+
+  // ---------- 设定集图组 skill(imageset):userTemplate 渲染结果 = 每槽位一张图的 prompt ----------
+  // systemPrompt 留空(图片模型只收 prompt,不发消息组);compositionHint 由 server 按槽位填(同模板出 N 张)。
+  // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
+  // 「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。
+
+  "codex.entity.character.imageset.generate": {
+    key: "codex.entity.character.imageset.generate",
+    summary: "设定集人物图组:头像特写 + 全身四朝向(每槽位一张,共 5 张)",
+    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    systemPrompt: "",
+    userTemplate:
+      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+    format: "text",
+    maxTokens: 0, // 生图参数不走 LLM 路由的 token/温度,占位 0
+    temperature: 0,
+    variables(input) {
+      return {
+        name: String(input.name ?? "未命名"),
+        profile: String(input.profile ?? ""),
+        visualPrompt: String(input.visualPrompt ?? ""),
+        compositionHint: String(input.compositionHint ?? "画面中只有主体本身,居中"),
+      };
+    },
+  },
+  "codex.entity.scene.imageset.generate": {
+    key: "codex.entity.scene.imageset.generate",
+    summary: "设定集场景图组:全景定场(1 张;场景本体即内容,不留白底)",
+    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    systemPrompt: "",
+    userTemplate:
+      "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+    format: "text",
+    maxTokens: 0,
+    temperature: 0,
+    variables(input) {
+      return {
+        name: String(input.name ?? "未命名"),
+        profile: String(input.profile ?? ""),
+        visualPrompt: String(input.visualPrompt ?? ""),
+        compositionHint: String(input.compositionHint ?? "场景全景,广角定场构图"),
+      };
+    },
+  },
+  "codex.entity.item.imageset.generate": {
+    key: "codex.entity.item.imageset.generate",
+    summary: "设定集物品图组:本体正面图(1 张;item/custom 共用)",
+    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    systemPrompt: "",
+    userTemplate:
+      "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+    format: "text",
+    maxTokens: 0,
+    temperature: 0,
+    variables(input) {
+      return {
+        name: String(input.name ?? "未命名"),
+        profile: String(input.profile ?? ""),
+        visualPrompt: String(input.visualPrompt ?? ""),
+        compositionHint: String(input.compositionHint ?? "画面中只有该物品本体,居中"),
+      };
+    },
+  },
+};
+
+/** 实体类型 → imageset skill key(item/custom 共用 item 的) */
+export const IMAGESET_SKILL_OF_TYPE: Record<"character" | "scene" | "item" | "custom", string> = {
+  character: "codex.entity.character.imageset.generate",
+  scene: "codex.entity.scene.imageset.generate",
+  item: "codex.entity.item.imageset.generate",
+  custom: "codex.entity.item.imageset.generate",
 };

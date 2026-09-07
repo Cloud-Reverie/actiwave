@@ -54,6 +54,23 @@ export const AssetTaskSchema = z.object({
 });
 export type AssetTask = z.infer<typeof AssetTaskSchema>;
 
+export const assetImagesetEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/assets/imageset",
+  summary: "生成设定集图组(按实体类型选 skill:人物=头像+四朝向 5 张,场景=定场 1 张,物品=本体 1 张)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: z.object({
+    entitySlug: z.string().min(1).max(64),
+    /** 指定槽位子集(单槽位重生成);缺省=该类型全套槽位 */
+    slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
+  }),
+  response: z.object({ tasks: z.array(z.object({ id: z.string().uuid(), slot: z.string() })) }),
+  successStatus: 201,
+  extraErrors: { 404: "作品或实体卡不存在" },
+});
+
 export const assetTaskListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/tasks",
@@ -118,6 +135,7 @@ export const assetEndpoints = [
   assetGenerateEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
+  assetImagesetEndpoint,
   assetTaskListEndpoint,
   filesEndpoint,
 ] as const;

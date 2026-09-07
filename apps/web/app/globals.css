@@ -2349,3 +2349,28 @@ button.ghost {
   min-width: 0;
   word-break: break-word;
 }
+
+.task-queue-link {
+  margin-left: 8px;
+  color: #1d4ed8;
+  white-space: nowrap;
+}
+.task-adopt-btn {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+.task-adopt-btn:hover:not(:disabled) {
+  background: #dbeafe;
+}
+.task-adopt-btn:disabled {
+  cursor: default;
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+  color: #047857;
+}

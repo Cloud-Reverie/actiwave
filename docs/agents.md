@@ -126,7 +126,7 @@ web ──HTTP──> server ──enqueue──> queue(Postgres)──> apps/ag
 | 触点 | skill(示例) | 产出 |
 |---|---|---|
 | 设定集实体卡 | 简介/_PROFILE 扩写、视觉描述生成 | 文本回填编辑框(可改再存) |
-| 设定集实体卡 | 立绘/场景图生成(经生成适配器) | 图 → assets 表 → 采纳回填 visual.slots(ADR-021 类型模板槽位) |
+| 设定集实体卡 | imageset 图组生成(ADR-022 三 skill:人物 5 槽位/场景定场/物品本体;prompt 落库 admin 可改) | N 图 → assets 表 → 任务队列页/codex 面板采纳回填 visual.slots |
 | 作品画布 | premise 润色/扩写 | 文本回填 |
 | 剧情流/分镜 | 分镜表 beats 起草(按 intent 生成多拍) | 结构化(JSON schema)→ 预览后写入 |
 | (后续)对话式创作 | 多轮 LLM 循环 | agent skills + server SSE |

@@ -284,6 +284,16 @@ export function useCreatorTasks(limit = 50) {
   });
 }
 
+/** 生成设定集图组(按实体类型展开槽位子任务);成功后刷新任务队列。 */
+export function useCreatorImageset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; entitySlug: string; slots?: string[] }) =>
+      api.creatorImageset(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
+  });
+}
+
 /** 新建实体卡;成功后刷新列表。 */
 export function useCreatorCodexCreate() {
   const qc = useQueryClient();

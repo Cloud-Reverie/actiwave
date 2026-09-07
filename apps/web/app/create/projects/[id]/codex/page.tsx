@@ -6,7 +6,8 @@
  * 实体卡是独立资源(逐行 CRUD):双击 SideSheet 编辑,提交即 PATCH,无需画布草稿;
  * 位置视图态(环形自动布局 + localStorage 拖动缓存),右键画布添加实体卡。
  */
-import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate, creatorProjectsQueryRoot } from "@actiwave/api/react";
+import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate, useCreatorImageset, creatorProjectsQueryRoot } from "@actiwave/api/react";
+import Link from "next/link";
 import { VISUAL_SLOT_TEMPLATES, MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -306,24 +307,9 @@ export default function CodexCanvasPage() {
   );
 }
 
-/** 实体卡生图 prompt 模板:类型模板(ADR-021)+ 槽位构图要点 + 统一「白底、无文字」约束。
- *  措辞纪律(实测):背景必须肯定式写「纯白色背景」——「简洁纯色背景」会被画成彩色底;
- *  「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。 */
-function buildEntityImagePrompt(type: string, name: string, profile: string, slotHint: string): string {
-  const brief = profile.trim().slice(0, 300) || "";
-  const clean = "画面中绝对不能出现任何文字、字母、数字、水印、签名、边框";
-  if (type === "scene") {
-    return `游戏场景概念图:${brief ? brief : name}。${slotHint}。水彩手绘风,纯画面,无人物。${clean}`;
-  }
-  if (type === "character") {
-    return `游戏角色立绘素材:${name}。${brief}。${slotHint}。水彩手绘风,纯白色背景,只画人物本身。${clean}`;
-  }
-  // item / custom:实体本体图
-  return `游戏美术素材:${name}。${brief}。${slotHint}。水彩手绘风,纯白色背景,轻微投影。${clean}`;
-}
-
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 立绘生成预览)。
- *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。 */
+ *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。
+ *  生图 prompt 由 server 端 imageset skill 渲染(ADR-020 配置,admin 可改);前端只选槽位。 */
 function EntityControls({
   projectId,
   initial,
@@ -351,6 +337,25 @@ function EntityControls({
   // AI 立绘:generate → 轮询 → ready 预览 → adopt
   const [image, setImage] = useState<{ assetId: string; status: string; url: string | null } | null>(null);
   const queryClient = useQueryClient();
+  // 设定集图组(imageset skill):单槽位重生成 + 全套生成(任务队列页查看/采纳)
+  const imageset = useCreatorImageset();
+  const [imagesetBusy, setImagesetBusy] = useState(false);
+  const [imagesetNotice, setImagesetNotice] = useState<string | null>(null);
+
+  const generateImagesetAll = async () => {
+    if (!initial?.slug) return;
+    setAiError(null);
+    setImagesetNotice(null);
+    setImagesetBusy(true);
+    try {
+      const res = await imageset.mutateAsync({ id: projectId, entitySlug: initial.slug });
+      setImagesetNotice(`已发起 ${res.tasks.length} 个生成任务(在任务队列查看进度,完成后可采纳挂卡)`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "生成发起失败");
+    } finally {
+      setImagesetBusy(false);
+    }
+  };
 
   const expandProfile = async () => {
     setExpanding(true);
@@ -375,17 +380,10 @@ function EntityControls({
   const generatePortrait = async () => {
     setAiError(null);
     try {
-      const tpl = slotTemplates.find((t) => t.slot === slot);
-      const started = await api.creatorGenerateAsset(projectId, {
-        kind: "image",
-        prompt: buildEntityImagePrompt(type, name, profile, tpl?.compositionHint ?? "画面中只有主体本身,居中"),
-        skill: "image.entity",
-        width: 1024,
-        height: 1024,
-        // 采纳时 server 据此回填实体卡 visual.slots(同 slot 覆盖旧图)
-        entitySlug: initial?.slug,
-        slot,
-      });
+      // 编辑态恒有 slug:走 imageset skill(server 用 skill 配置渲染 prompt,类型模板+槽位构图)
+      const res = await imageset.mutateAsync({ id: projectId, entitySlug: initial!.slug, slots: [slot] });
+      const started = res.tasks[0];
+      if (!started) throw new Error("任务发起失败");
       setImage({ assetId: started.id, status: "pending", url: null });
       // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
       for (let i = 0; i < 20; i++) {
@@ -465,7 +463,24 @@ function EntityControls({
           >
             {image && (image.status === "pending" || image.status === "generating") ? "生成中…" : "🖼 AI 生成图"}
           </button>
+          <button
+            type="button"
+            className="graph-btn"
+            disabled={expanding || imagesetBusy || !name.trim()}
+            title="按类型生成全套槽位(人物=头像特写+前后左右全身 5 张;场景=全景定场;物品=本体图),在任务队列页查看进度与采纳"
+            onClick={generateImagesetAll}
+          >
+            {imagesetBusy ? "已发起…" : "🎞 生成全套设定图"}
+          </button>
         </div>
+      )}
+      {imagesetNotice && (
+        <p className="graph-panel-hint">
+          {imagesetNotice}
+          <Link href="/create/tasks" className="task-queue-link">
+            前往任务队列 →
+          </Link>
+        </p>
       )}
       </div>
       {image && (image.status === "ready" || image.status === "adopted") && image.url && (

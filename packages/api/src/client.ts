@@ -100,6 +100,7 @@ import {
   assetAdoptEndpoint,
   assetGenerateEndpoint,
   assetGetEndpoint,
+  assetImagesetEndpoint,
   assetTaskListEndpoint,
 } from "./contract";
 import type {
@@ -411,6 +412,14 @@ export const api = {
   creatorTasks: (limit = 50): Promise<{ tasks: AssetTask[] }> =>
     request("GET", `${assetTaskListEndpoint.path}?limit=${limit}`).then((d) =>
       z.object({ tasks: z.array(AssetTaskSchema) }).parse(d),
+    ),
+  /** 生成设定集图组:按实体类型展开槽位子任务(人物 5 张/场景 1 张/物品 1 张) */
+  creatorImageset: (
+    id: string,
+    input: { entitySlug: string; slots?: string[] },
+  ): Promise<{ tasks: { id: string; slot: string }[] }> =>
+    request("POST", fillPath(assetImagesetEndpoint.path, { id }), input).then((d) =>
+      z.object({ tasks: z.array(z.object({ id: z.string().uuid(), slot: z.string() })) }).parse(d),
     ),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */

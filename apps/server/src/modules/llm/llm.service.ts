@@ -10,7 +10,6 @@ import { db } from "../../infra/db/client";
 import { and, eq, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS } from "./skills";
-
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -50,6 +49,41 @@ export interface LlmModelRow {
 
 @Injectable()
 export class LlmService {
+  /**
+   * 启动 seed(幂等):
+   * 1) 三个 imageset skill 的 prompt 物化进 c_llm_skills(需求:prompt 落库,admin 打开即见可改)。
+   *    onConflictDoNothing=不动 admin 已改过的值;admin「还原默认」设 NULL 后回落代码默认,语义不变。
+   * 2) 为三个新 skill 复制 image.entity 的模型路由(agent 按精确 skill 匹配路由,缺路由=任务必失败)。
+   */
+  async onModuleInit(): Promise<void> {
+    const imagesetSkills = Object.values(SKILLS).filter((s) => s.key.startsWith("codex.entity."));
+    if (imagesetSkills.length > 0) {
+      await db
+        .insert(cLlmSkills)
+        .values(
+          imagesetSkills.map((s) => ({
+            skill: s.key,
+            systemPrompt: s.systemPrompt,
+            userTemplate: s.userTemplate,
+            format: s.format,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT s.skill, r.model_id
+      FROM c_llm_routes r
+      CROSS JOIN (VALUES
+        ('codex.entity.character.imageset.generate'),
+        ('codex.entity.scene.imageset.generate'),
+        ('codex.entity.item.imageset.generate')
+      ) AS s(skill)
+      WHERE r.skill = 'image.entity'
+      ON CONFLICT (skill) DO NOTHING
+    `);
+  }
+
   /** 解析某 skill 的路由 → 实例化 provider(进程内缓存 provider 实例,配置改动即失效重建) */
   async resolve(skill: string): Promise<{ provider: LLMProvider; model: string; maxTokens?: number; temperature?: number }> {
     const rows = await db
@@ -231,9 +265,10 @@ export class LlmService {
           maxTokens: s.maxTokens,
           temperature: s.temperature,
           overridden: {
-            systemPrompt: o?.systemPrompt != null,
-            userTemplate: o?.userTemplate != null,
-            format: o?.format != null,
+            // 只数「与代码默认有真实差异」的行(seed 物化的行值=默认,不算已自定义)
+            systemPrompt: o?.systemPrompt != null && o.systemPrompt !== s.systemPrompt,
+            userTemplate: o?.userTemplate != null && o.userTemplate !== s.userTemplate,
+            format: o?.format != null && o.format !== s.format,
           },
         };
       }),

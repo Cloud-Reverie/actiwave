@@ -3,13 +3,13 @@
  * 生成执行在 apps/agent(队列消费);本模块只管鉴权/校验/入队/读状态。
  * 采纳时若 provenance 带 target(实体卡+槽位),把 AssetRef 回填实体卡 visual.slots(ADR-021)。
  */
-import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, NotFoundException, ServiceUnavailableException, BadRequestException } from "@nestjs/common";
 import { Controller, Get, Param, Post, Body, Res, Query } from "@nestjs/common";
 import { z } from "zod";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import type { FastifyReply } from "fastify";
 import { cAssets, cCodexEntities, cProjects } from "@actiwave/db";
-import { EntityCard } from "@actiwave/dsl";
+import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
@@ -17,6 +17,8 @@ import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { LlmService } from "../llm/llm.service";
+import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate } from "../llm/skills";
 
 const GenerateAssetSchema = z.object({
   kind: z.literal("image"),
@@ -30,6 +32,13 @@ const GenerateAssetSchema = z.object({
   slot: z.string().min(1).max(32).optional(),
 });
 
+/** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
+function imagesetSizeOf(slot: string): { width: number; height: number } {
+  if (slot.startsWith("full_")) return { width: 1024, height: 1536 };
+  if (slot === "establishing") return { width: 1536, height: 1024 };
+  return { width: 1024, height: 1024 };
+}
+
 const EXT_CONTENT_TYPE: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -41,6 +50,90 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
 
 @Injectable()
 export class AssetsService {
+  constructor(private readonly llm: LlmService) {}
+
+  /**
+   * 生成设定集图组:按实体类型选 imageset skill(codex.entity.*.imageset.generate),
+   * 用 skill 配置(代码默认+admin 覆盖)渲染每槽位 prompt,逐槽位建 pending 资产并入队。
+   * 复用单张生成链路(agent/状态机/任务队列/采纳回填全套);单槽位入队失败标 failed 不拖垮整组。
+   */
+  async generateImageset(
+    user: AuthUser,
+    projectId: string,
+    input: { entitySlug: string; slots?: string[] },
+  ): Promise<{ tasks: { id: string; slot: string }[] }> {
+    const project = (
+      await db
+        .select({ id: cProjects.id })
+        .from(cProjects)
+        .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)))
+        .limit(1)
+    )[0];
+    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    const entity = (
+      await db
+        .select()
+        .from(cCodexEntities)
+        .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, input.entitySlug)))
+        .limit(1)
+    )[0];
+    if (!entity) throw new NotFoundException("实体卡不存在");
+    const parsed = EntityCard.safeParse(entity.doc);
+    if (!parsed.success) throw new NotFoundException("实体卡数据损坏,无法生成");
+    const card = parsed.data;
+
+    const skillKey = IMAGESET_SKILL_OF_TYPE[card.type];
+    const def = SKILLS[skillKey]!;
+    const override = await this.llm.getSkillOverride(skillKey);
+    const userTemplate = override?.userTemplate ?? def.userTemplate;
+
+    const template = VISUAL_SLOT_TEMPLATES[card.type];
+    const hintOf = new Map(template.map((t) => [t.slot, t.compositionHint]));
+    const slots = input.slots?.length ? input.slots : template.map((t) => t.slot);
+    for (const s of slots) {
+      if (!hintOf.has(s)) throw new BadRequestException(`槽位 "${s}" 不在 ${card.type} 类型的默认槽位集内`);
+    }
+
+    const tasks: { id: string; slot: string }[] = [];
+    for (const slot of slots) {
+      const prompt = renderTemplate(userTemplate, {
+        name: card.name,
+        profile: card.profile.trim().slice(0, 300),
+        visualPrompt: card.visual.prompt.trim().slice(0, 500),
+        compositionHint: hintOf.get(slot)!,
+      });
+      const [row] = await db
+        .insert(cAssets)
+        .values({
+          projectId,
+          kind: "image",
+          status: "pending",
+          provenance: {
+            prompt,
+            skill: skillKey,
+            ...imagesetSizeOf(slot),
+            entitySlug: input.entitySlug,
+            slot,
+          },
+          createdBy: user.id,
+        })
+        .returning();
+      const assetId = row!.id;
+      try {
+        const jobId = await queue.send(assetGenerateJob, { assetId });
+        if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
+        tasks.push({ id: assetId, slot });
+      } catch (err) {
+        console.error(`[assets] imageset 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+        await db
+          .update(cAssets)
+          .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
+          .where(eq(cAssets.id, assetId));
+      }
+    }
+    return { tasks };
+  }
+
   /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
   async generate(
     user: AuthUser,
@@ -232,6 +325,23 @@ export class AssetsController {
     },
   ) {
     return this.assets.generate(user, id, input);
+  }
+
+  @Post(":id/assets/imageset")
+  generateImageset(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          entitySlug: z.string().min(1).max(64),
+          slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
+        }),
+      ),
+    )
+    input: { entitySlug: string; slots?: string[] },
+  ) {
+    return this.assets.generateImageset(user, id, input);
   }
 
   @Get(":id/assets/:assetId")

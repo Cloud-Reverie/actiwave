@@ -190,3 +190,15 @@
 - **媒体视图**:CodexEntityInfo.media 加 slots[{slot,url}](codexList 一次 in 查询批量补 URL);实体卡展示主图按 MAIN_IMAGE_SLOT_ORDER 优先级(portrait>全身>定场>本体)。
 
 **后果**:多图角色的一致性生成(图生图参考)成为 agent 将来的明确任务;旧样例数据的 slug 风格 assetId(ast_*)视为悬空引用(url=null,非 uuid 不进查询,P-34)。
+
+## ADR-022 · 设定集图组三 skill 化:prompt 落库 seed + server 端渲染(2026-09-07)
+
+**背景**:实体生图 prompt 原由前端拼(白底/无文字约束措辞两度翻车:纯色被画成彩色底、「设定图」引导出带标注卡片)。用户拍板:出三个类型化 imageset skill,prompt 直接 seed 进数据库,admin 可改;人物默认全家桶=头像特写+前后左右全身 5 张。
+
+**决策**:
+- **三个 imageset skill**(ADR-020 registry 内):`codex.entity.character.imageset.generate`(5 槽位)/`codex.entity.scene.imageset.generate`(定场 1 张)/`codex.entity.item.imageset.generate`(本体 1 张,item/custom 共用)。systemPrompt 留空(图片模型只收 prompt);vars=name/profile/visualPrompt/compositionHint——**同一模板渲染出 N 张图**,compositionHint 由 server 按槽位填。
+- **启动 seed(LlmService.onModuleInit,幂等)**:①三个 skill 的 prompt 物化进 c_llm_skills(onConflictDoNothing,不动 admin 改过的值;「还原默认」设 NULL 后回落代码默认,ADR-020 语义不变);②复制 image.entity 的模型路由到三个新 skill ×3(agent 按精确 skill 匹配路由,缺路由=必失败)。配套:listSkills 的 overridden 标记改为「值≠代码默认」(seed 物化的行=默认,不算已自定义)。
+- **prompt 渲染收敛到 server**:新端点 POST /api/creator/projects/{id}/assets/imageset(entitySlug+可选 slots 子集)→查实体卡→按类型选 skill→读配置(代码默认+admin 覆盖)→逐槽位渲染 prompt→建 pending 资产+入队。**复用单张生成全链路**(agent/状态机/任务队列/采纳回填零改动);单槽位入队失败标 failed 不拖垮整组。槽位尺寸按构图:full_*=1024×1536 竖图,establishing=1536×1024 横图,其余方形。
+- **前端**:codex 面板单槽位生成改走 imageset(删前端 buildEntityImagePrompt);新增「生成全套设定图」按钮;任务队列页详情加「采纳并挂卡」(ready+有挂卡目标时),闭环不依赖 codex 页。
+
+**后果**:人物四朝向从「按需槽位」升级为默认槽位(ADR-021 修订:full_back/full_left/full_right 进 character 模板,MAIN_IMAGE_SLOT_ORDER 同步);5 张图各自独立生成,跨图长相一致性仍是已知缺口(图生图参考,agent 后续);skill 措辞纪律沉淀在 skills.ts 注释(肯定式「纯白色背景」、禁「设定图/设定卡」、文字禁令句尾)。
