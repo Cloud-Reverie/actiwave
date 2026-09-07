@@ -222,7 +222,7 @@ export class ProjectsService {
    *  urlOf:assetId → 公开 URL(codexList 批量查表构建;单实体新建/更新时无槽位,可省) */
   private toCodexInfo(
     row: { slug: string; type: string; name: string; doc: unknown },
-    urlOf: Map<string, string> = new Map(),
+    urlOf: Map<string, Map<string | null, string>> = new Map(),
   ): CodexEntityInfo {
     const parsed = EntityCard.safeParse(row.doc);
     if (!parsed.success) {
@@ -239,7 +239,8 @@ export class ProjectsService {
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
         slots: card.visual.slots.map((s) => ({
           slot: s.slot,
-          url: urlOf.get(s.asset.assetId) ?? null,
+          // 图组:槽位级 URL;旧单张:整行单 URL(null 键)
+          url: urlOf.get(s.asset.assetId)?.get(s.slot) ?? urlOf.get(s.asset.assetId)?.get(null) ?? null,
         })),
       },
     };
@@ -258,11 +259,26 @@ export class ProjectsService {
         ? parsed.data.visual.slots.map((s) => s.asset.assetId).filter((aid) => UUID_RE.test(aid))
         : [];
     });
-    const urlOf = new Map<string, string>();
+    // urlOf: assetId → slot→url(图组:一行资产挂 N 槽,产物文件 {storageKey 目录}/{slot}.{ext});
+    // null 键 = 旧单张任务的整行单 URL(实体卡槽位引用它时兜底)
+    const urlOf = new Map<string, Map<string | null, string>>();
     if (assetIds.length > 0) {
-      const assets = await db.select({ id: cAssets.id, storageKey: cAssets.storageKey }).from(cAssets).where(inArray(cAssets.id, assetIds));
+      const assets = await db
+        .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+        .from(cAssets)
+        .where(inArray(cAssets.id, assetIds));
       for (const a of assets) {
-        if (a.storageKey) urlOf.set(a.id, storage.publicUrl(a.storageKey));
+        if (!a.storageKey) continue;
+        const items = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+        if (Array.isArray(items) && items.length > 0) {
+          const m = new Map<string | null, string>();
+          for (const it of items) {
+            if (it?.slot && it.ext) m.set(it.slot, storage.publicUrl(`${a.storageKey}/${it.slot}.${it.ext}`));
+          }
+          urlOf.set(a.id, m);
+        } else {
+          urlOf.set(a.id, new Map([[null, storage.publicUrl(a.storageKey)]]));
+        }
       }
     }
     return { entities: rows.map((r) => this.toCodexInfo(r, urlOf)) };

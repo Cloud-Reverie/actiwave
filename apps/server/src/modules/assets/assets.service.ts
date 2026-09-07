@@ -39,6 +39,12 @@ function imagesetSizeOf(slot: string): { width: number; height: number } {
   return { width: 1024, height: 1024 };
 }
 
+/** 旧单张任务的回填槽位(顶层 slot 字段;组任务的槽位集合在 provenance.items) */
+function strSlotsOf(provenance: unknown): string[] {
+  const slot = (provenance as { slot?: unknown } | null)?.slot;
+  return typeof slot === "string" && slot ? [slot] : [];
+}
+
 const EXT_CONTENT_TYPE: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -54,14 +60,14 @@ export class AssetsService {
 
   /**
    * 生成设定集图组:按实体类型选 imageset skill(codex.entity.*.imageset.generate),
-   * 用 skill 配置(代码默认+admin 覆盖)渲染每槽位 prompt,逐槽位建 pending 资产并入队。
-   * 复用单张生成链路(agent/状态机/任务队列/采纳回填全套);单槽位入队失败标 failed 不拖垮整组。
+   * 用 skill 配置(代码默认+admin 覆盖)渲染每槽位 prompt。**一个任务一套图**(ADR-022 修订):
+   * 单行 c_assets,provenance.items 携带每槽位 prompt/尺寸,agent 循环生成、整组 ready/failed、采纳整组回填。
    */
   async generateImageset(
     user: AuthUser,
     projectId: string,
     input: { entitySlug: string; slots?: string[] },
-  ): Promise<{ tasks: { id: string; slot: string }[] }> {
+  ): Promise<{ id: string; slots: string[] }> {
     const project = (
       await db
         .select({ id: cProjects.id })
@@ -94,44 +100,42 @@ export class AssetsService {
       if (!hintOf.has(s)) throw new BadRequestException(`槽位 "${s}" 不在 ${card.type} 类型的默认槽位集内`);
     }
 
-    const tasks: { id: string; slot: string }[] = [];
-    for (const slot of slots) {
-      const prompt = renderTemplate(userTemplate, {
-        name: card.name,
-        profile: card.profile.trim().slice(0, 300),
-        visualPrompt: card.visual.prompt.trim().slice(0, 500),
-        compositionHint: hintOf.get(slot)!,
-      });
-      const [row] = await db
-        .insert(cAssets)
-        .values({
-          projectId,
-          kind: "image",
-          status: "pending",
-          provenance: {
-            prompt,
-            skill: skillKey,
-            ...imagesetSizeOf(slot),
-            entitySlug: input.entitySlug,
+    const vars = {
+      name: card.name,
+      profile: card.profile.trim().slice(0, 300),
+      visualPrompt: card.visual.prompt.trim().slice(0, 500),
+    };
+    const [row] = await db
+      .insert(cAssets)
+      .values({
+        projectId,
+        kind: "image",
+        status: "pending",
+        provenance: {
+          skill: skillKey,
+          entitySlug: input.entitySlug,
+          items: slots.map((slot) => ({
             slot,
-          },
-          createdBy: user.id,
-        })
-        .returning();
-      const assetId = row!.id;
-      try {
-        const jobId = await queue.send(assetGenerateJob, { assetId });
-        if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-        tasks.push({ id: assetId, slot });
-      } catch (err) {
-        console.error(`[assets] imageset 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
-        await db
-          .update(cAssets)
-          .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-          .where(eq(cAssets.id, assetId));
-      }
+            prompt: renderTemplate(userTemplate, { ...vars, compositionHint: hintOf.get(slot)! }),
+            ...imagesetSizeOf(slot),
+          })),
+        },
+        createdBy: user.id,
+      })
+      .returning();
+    const assetId = row!.id;
+    try {
+      const jobId = await queue.send(assetGenerateJob, { assetId });
+      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
+    } catch (err) {
+      console.error(`[assets] imageset 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      await db
+        .update(cAssets)
+        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
     }
-    return { tasks };
+    return { id: assetId, slots };
   }
 
   /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
@@ -184,6 +188,26 @@ export class AssetsService {
     return { id: assetId, status: "pending" };
   }
 
+  /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
+  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string }[] {
+    const items = (provenance as { items?: unknown } | null)?.items;
+    return Array.isArray(items)
+      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string }[])
+      : [];
+  }
+
+  private itemUrl(storageKey: string, item: { slot: string; ext?: string }): string | null {
+    return item.ext ? storage.publicUrl(`${storageKey}/${item.slot}.${item.ext}`) : null;
+  }
+
+  /** 首图 URL:组图=第一槽位文件;旧单张=storageKey 本身 */
+  private assetUrl(row: { status: string; storageKey: string | null; provenance: unknown }): string | null {
+    if (row.status !== "ready" || !row.storageKey) return null;
+    const items = this.itemsOf(row.provenance);
+    if (items.length > 0) return this.itemUrl(row.storageKey, items[0]!);
+    return storage.publicUrl(row.storageKey);
+  }
+
   async get(projectId: string, assetId: string) {
     const row = (
       await db
@@ -193,11 +217,22 @@ export class AssetsService {
         .limit(1)
     )[0];
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
+    const items = this.itemsOf(row.provenance);
     return {
       id: row.id,
       kind: row.kind,
       status: row.status,
-      url: row.status === "ready" && row.storageKey ? storage.publicUrl(row.storageKey) : null,
+      url: this.assetUrl(row),
+      ...(items.length > 0
+        ? {
+            items: items.map((it) => ({
+              slot: it.slot,
+              prompt: it.prompt,
+              url: row.status === "ready" && row.storageKey ? this.itemUrl(row.storageKey, it) : null,
+              error: null,
+            })),
+          }
+        : {}),
       provenance: row.provenance,
       meta: row.meta,
       createdAt: row.createdAt.toISOString(),
@@ -240,6 +275,8 @@ export class AssetsService {
         const p = (row.provenance ?? {}) as Record<string, unknown>;
         const entitySlug = str(p.entitySlug);
         const meta = (row.meta ?? {}) as Record<string, unknown>;
+        const items = this.itemsOf(row.provenance);
+        const ready = row.status === "ready" && row.storageKey != null;
         return {
           id: row.id,
           kind: row.kind,
@@ -247,13 +284,25 @@ export class AssetsService {
           projectId: row.projectId,
           projectTitle: titleOf.get(row.projectId) ?? "",
           entityName: entitySlug ? (entityNameOf.get(`${row.projectId}/${entitySlug}`) ?? entitySlug) : null,
-          slot: str(p.slot),
-          prompt: str(p.prompt),
+          // 组任务槽位集合在 items 里(单槽任务也可从中取);旧单张读顶层 slot
+          slot: items.length === 1 ? items[0]!.slot : (str(p.slot) ?? null),
+          prompt: str(p.prompt) ?? (items.length > 0 ? (items[0]?.prompt ?? null) : null),
           skill: str(p.skill),
           model: str(p.model),
-          width: num(p.width),
-          height: num(p.height),
-          url: row.status === "ready" && row.storageKey ? storage.publicUrl(row.storageKey) : null,
+          // 组任务各槽位尺寸不一,不展示单一尺寸
+          width: items.length > 0 ? null : num(p.width),
+          height: items.length > 0 ? null : num(p.height),
+          url: this.assetUrl(row),
+          ...(items.length > 0
+            ? {
+                items: items.map((it) => ({
+                  slot: it.slot,
+                  prompt: it.prompt,
+                  url: ready ? this.itemUrl(row.storageKey!, it) : null,
+                  error: null,
+                })),
+              }
+            : {}),
           error: str(meta.error),
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
@@ -262,7 +311,7 @@ export class AssetsService {
     };
   }
 
-  /** 采纳:tmp → 正式 key(脱离生命周期过期);provenance 带 target 时回填实体卡 visual.slots(ADR-021) */
+  /** 采纳:tmp → 正式 key(脱离生命周期过期);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022) */
   async adopt(projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
     const row = (
       await db
@@ -273,20 +322,32 @@ export class AssetsService {
     )[0];
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
+    const items = this.itemsOf(row.provenance);
     const finalKey = row.storageKey.replace("/tmp/", "/assets/");
+    if (items.length > 0) {
+      // 组图:逐文件转正,storageKey 保持目录前缀语义
+      for (const it of items) {
+        if (it.ext) await storage.move(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
+      }
+      await db.update(cAssets).set({ storageKey: finalKey, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
+      await this.backfillVisualSlots(projectId, row.provenance, assetId, items.map((it) => it.slot));
+      const first = items.find((it) => it.ext);
+      return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
+    }
     await storage.move(row.storageKey, finalKey);
     await db.update(cAssets).set({ storageKey: finalKey, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
-    await this.backfillVisualSlot(projectId, row.provenance, assetId);
+    await this.backfillVisualSlots(projectId, row.provenance, assetId, strSlotsOf(row.provenance));
     return { ok: true, url: storage.publicUrl(finalKey) };
   }
 
   /**
    * 回填实体卡视觉槽位:同 slot 覆盖旧引用(旧资产留在 assets 表,tmp 残稿走生命周期过期),
-   * 其他槽位不动;坏 doc / 实体已删只跳过回填,不阻塞采纳本身。
+   * 其他槽位不动;坏 doc / 实体已删只跳过回填,不阻塞采纳本身。组图=一行资产挂 N 槽(AssetRef 同 assetId)。
    */
-  private async backfillVisualSlot(projectId: string, provenance: unknown, assetId: string): Promise<void> {
-    const target = (provenance ?? {}) as { entitySlug?: string; slot?: string };
-    if (!target.entitySlug || !target.slot) return;
+  private async backfillVisualSlots(projectId: string, provenance: unknown, assetId: string, slots: string[]): Promise<void> {
+    if (slots.length === 0) return;
+    const target = (provenance ?? {}) as { entitySlug?: string };
+    if (!target.entitySlug) return;
     const row = (
       await db
         .select()
@@ -299,8 +360,8 @@ export class AssetsService {
     if (!parsed.success) return;
     const card = parsed.data;
     card.visual.slots = [
-      ...card.visual.slots.filter((s) => s.slot !== target.slot),
-      { slot: target.slot, asset: { assetId } },
+      ...card.visual.slots.filter((s) => !slots.includes(s.slot)),
+      ...slots.map((slot) => ({ slot, asset: { assetId } })),
     ];
     await db.update(cCodexEntities).set({ doc: card, updatedAt: new Date() }).where(eq(cCodexEntities.id, row.id));
   }

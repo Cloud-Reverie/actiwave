@@ -70,7 +70,11 @@ export default function TasksPage() {
         t.entityName ? (
           <>
             {t.entityName}
-            {t.slot && <em className="task-slot"> · {slotLabel(t.slot)}</em>}
+            {t.items && t.items.length > 1 ? (
+              <em className="task-slot"> · {t.items.length} 张全套</em>
+            ) : (
+              t.slot && <em className="task-slot"> · {slotLabel(t.slot)}</em>
+            )}
           </>
         ) : (
           <span className="hint">自由生成</span>
@@ -159,11 +163,48 @@ function TaskDetail({ task }: { task: AssetTask }) {
     <div className="task-detail">
       <section>
         <h5>输入</h5>
-        <p className="task-prompt-full">{task.prompt ?? "—"}</p>
+        {task.items && task.items.length > 1 ? (
+          <dl className="task-prompts">
+            {task.items.map((it) => (
+              <div key={it.slot}>
+                <dt>{slotLabel(it.slot)}</dt>
+                <dd>{it.prompt}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="task-prompt-full">{task.prompt ?? "—"}</p>
+        )}
       </section>
       <section>
         <h5>输出</h5>
-        {task.status === "ready" && task.url ? (
+        {task.status === "ready" && task.items && task.items.length > 0 ? (
+          <>
+            {/* 图组:每槽位一张,槽位中文名标注 */}
+            <div className="task-items">
+              {task.items.map((it) => (
+                <figure key={it.slot} className="task-item">
+                  <a href={it.url ?? undefined} target="_blank" rel="noreferrer" className="task-output">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+                    {it.url && <img src={it.url} alt={it.prompt.slice(0, 30)} />}
+                  </a>
+                  <figcaption>{slotLabel(it.slot)}</figcaption>
+                </figure>
+              ))}
+            </div>
+            {task.entityName && (
+              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
+                {adopted
+                  ? "已整组采纳挂卡 ✓"
+                  : adopting
+                    ? "采纳中…"
+                    : task.items.length > 1
+                      ? `整组采纳(${task.items.length} 张)挂到「${task.entityName}」`
+                      : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
+              </button>
+            )}
+          </>
+        ) : task.status === "ready" && task.url ? (
           <>
             <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
               {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}

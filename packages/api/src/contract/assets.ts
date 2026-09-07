@@ -5,11 +5,23 @@ import { defineEndpoint } from "./common";
 export const AssetStatusSchema = z.enum(["pending", "generating", "ready", "failed"]);
 export type AssetStatus = z.infer<typeof AssetStatusSchema>;
 
+/** 图组任务的槽位产物(ADR-022:人物 5 张一个 task,整组 ready/failed/采纳) */
+export const AssetItemSchema = z.object({
+  slot: z.string(),
+  /** 该槽位的生成 prompt(详情展示用) */
+  prompt: z.string(),
+  url: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type AssetItem = z.infer<typeof AssetItemSchema>;
+
 export const AssetInfoSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["image", "video", "audio", "other"]),
   status: AssetStatusSchema,
   url: z.string().nullable(),
+  /** 图组任务的分槽位产物(旧单张任务无此字段);url 为首个产物,便于简单预览 */
+  items: z.array(AssetItemSchema).optional(),
   provenance: z.record(z.string(), z.unknown()).nullable(),
   meta: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.string(),
@@ -49,6 +61,8 @@ export const AssetTaskSchema = z.object({
   height: z.number().nullable(),
   url: z.string().nullable(),
   error: z.string().nullable(),
+  /** 图组任务的分槽位产物(整组一套;旧单张任务无此字段) */
+  items: z.array(AssetItemSchema).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -57,7 +71,7 @@ export type AssetTask = z.infer<typeof AssetTaskSchema>;
 export const assetImagesetEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/assets/imageset",
-  summary: "生成设定集图组(按实体类型选 skill:人物=头像+四朝向 5 张,场景=定场 1 张,物品=本体 1 张)",
+  summary: "生成设定集图组(一个任务:人物=头像+四朝向 5 张一套,场景=定场,物品=本体;整组 ready/采纳)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -66,7 +80,7 @@ export const assetImagesetEndpoint = defineEndpoint({
     /** 指定槽位子集(单槽位重生成);缺省=该类型全套槽位 */
     slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
   }),
-  response: z.object({ tasks: z.array(z.object({ id: z.string().uuid(), slot: z.string() })) }),
+  response: z.object({ id: z.string().uuid(), slots: z.array(z.string()) }),
   successStatus: 201,
   extraErrors: { 404: "作品或实体卡不存在" },
 });

@@ -202,3 +202,5 @@
 - **前端**:codex 面板单槽位生成改走 imageset(删前端 buildEntityImagePrompt);新增「生成全套设定图」按钮;任务队列页详情加「采纳并挂卡」(ready+有挂卡目标时),闭环不依赖 codex 页。
 
 **后果**:人物四朝向从「按需槽位」升级为默认槽位(ADR-021 修订:full_back/full_left/full_right 进 character 模板,MAIN_IMAGE_SLOT_ORDER 同步);5 张图各自独立生成,跨图长相一致性仍是已知缺口(图生图参考,agent 后续);skill 措辞纪律沉淀在 skills.ts 注释(肯定式「纯白色背景」、禁「设定图/设定卡」、文字禁令句尾)。
+
+**修订(同日晚)· 图组=一个 task**:用户反馈 5 张图实际是一套、不可分——改为**单行 c_assets + provenance.items[](每槽位 prompt/尺寸,agent 回写 ext)**:agent 循环生成、**整组 ready/failed**(任一槽位失败整任务失败,已生成 tmp 留待整组重生成覆盖),产物 key=`{projectId}/tmp/{assetId}/{slot}.{ext}`(storageKey=目录前缀),采纳=整组转正+一行资产挂 N 槽(AssetRef 同 assetId,槽位区分)。旧单张任务(顶层 prompt/slot/storageKey=完整文件 key)全链路兼容读取。侧/背构图提示词强化(严格正侧面 profile view 单眼单肩/完全背面不见面部)。

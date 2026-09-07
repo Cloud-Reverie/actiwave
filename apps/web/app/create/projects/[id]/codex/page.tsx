@@ -349,7 +349,7 @@ function EntityControls({
     setImagesetBusy(true);
     try {
       const res = await imageset.mutateAsync({ id: projectId, entitySlug: initial.slug });
-      setImagesetNotice(`已发起 ${res.tasks.length} 个生成任务(在任务队列查看进度,完成后可采纳挂卡)`);
+      setImagesetNotice(`已发起设定集生成任务(${res.slots.length} 张一套,在任务队列查看进度,完成后可整组采纳)`);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "生成发起失败");
     } finally {
@@ -382,14 +382,12 @@ function EntityControls({
     try {
       // 编辑态恒有 slug:走 imageset skill(server 用 skill 配置渲染 prompt,类型模板+槽位构图)
       const res = await imageset.mutateAsync({ id: projectId, entitySlug: initial!.slug, slots: [slot] });
-      const started = res.tasks[0];
-      if (!started) throw new Error("任务发起失败");
-      setImage({ assetId: started.id, status: "pending", url: null });
+      setImage({ assetId: res.id, status: "pending", url: null });
       // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
       for (let i = 0; i < 20; i++) {
         await new Promise((r) => setTimeout(r, 3000));
-        const st = await api.creatorGetAsset(projectId, started.id);
-        setImage({ assetId: started.id, status: st.status, url: st.url });
+        const st = await api.creatorGetAsset(projectId, res.id);
+        setImage({ assetId: res.id, status: st.status, url: st.url });
         if (st.status === "ready" || st.status === "failed") break;
       }
     } catch (err) {
