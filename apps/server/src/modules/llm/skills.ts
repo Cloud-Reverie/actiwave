@@ -18,7 +18,7 @@ export const SKILLS: Record<string, SkillDef> = {
   "codex.profile.expand": {
     key: "codex.profile.expand",
     summary: "设定集实体卡:扩写人物/场景/物品简介",
-    maxTokens: 800,
+    maxTokens: 4000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
     temperature: 0.8,
     build(input) {
       const name = String(input.name ?? "未命名");

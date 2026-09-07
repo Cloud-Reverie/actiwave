@@ -95,8 +95,13 @@ import {
   assetEndpoints,
   AssetInfoSchema,
   AssetGenerateSchema,
+  assetAdoptEndpoint,
+  assetGenerateEndpoint,
+  assetGetEndpoint,
 } from "./contract";
 import type {
+  AssetGenerateInput,
+  AssetInfo,
   LlmProviderInfo,
   LlmProviderCreateInput,
   LlmModelInfo,
@@ -381,6 +386,56 @@ export const api = {
     request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
+
+  // ---------- 资产(ADR-019 MVP#2) ----------
+  creatorGenerateAsset: (id: string, input: AssetGenerateInput): Promise<{ id: string; status: string }> =>
+    request("POST", fillPath(assetGenerateEndpoint.path, { id }), input).then((d) =>
+      z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
+    ),
+  creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
+    request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
+  creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
+    request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
+      z.object({ ok: z.boolean(), url: z.string() }).parse(d),
+    ),
+
+  /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
+  runSkillStream: async function* (
+    projectId: string,
+    skill: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): AsyncGenerator<{ type: "delta"; text: string } | { type: "done"; usage?: { promptTokens: number; completionTokens: number } } | { type: "error"; message: string }> {
+    const res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/${projectId}/ai/${skill}`, {
+      method: "POST",
+      headers: (() => {
+        const t = config.getToken?.();
+        return { ...(t ? { authorization: `Bearer ${t}` } : {}), "Content-Type": "application/json" };
+      })(),
+      body: JSON.stringify({ input }),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`AI skill 请求失败 ${res.status}: ${text.slice(0, 200)}`);
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += value;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        yield JSON.parse(payload);
+      }
+    }
+  },
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>

@@ -7,6 +7,7 @@
  * 位置视图态(环形自动布局 + localStorage 拖动缓存),右键画布添加实体卡。
  */
 import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate } from "@actiwave/api/react";
+import { api } from "@actiwave/api/client";
 import { Background, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, applyNodeChanges, type Edge, type Node, type NodeChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useParams } from "next/navigation";
@@ -16,7 +17,7 @@ import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import { edgeTypes } from "../canvas-parts";
 import { FitViewBridge } from "../graph/flow-parts";
-import { codexNodeTypes, entityHandleOf } from "./codex-parts";
+import { codexNodeTypes, codexTypeLabel, entityHandleOf } from "./codex-parts";
 
 interface LayoutMap {
   [id: string]: { x: number; y: number };
@@ -262,6 +263,7 @@ export default function CodexCanvasPage() {
           >
             {sidePanel === "create" && (
               <EntityControls
+                projectId={id}
                 allowType
                 busy={createEntity.isPending}
                 error={panelError}
@@ -278,6 +280,7 @@ export default function CodexCanvasPage() {
             {sidePanel === "edit" && editingEntity && (
               <EntityControls
                 key={editingEntity.slug}
+                projectId={id}
                 initial={editingEntity}
                 busy={updateEntity.isPending}
                 error={panelError}
@@ -298,14 +301,17 @@ export default function CodexCanvasPage() {
   );
 }
 
-/** 实体卡表单:新建可选类型;名称/profile(编辑态 slug 只读展示作上下文)。 */
+/** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 立绘生成预览)。
+ *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。 */
 function EntityControls({
+  projectId,
   initial,
   allowType,
   busy,
   error,
   onSubmit,
 }: {
+  projectId: string;
   initial?: { slug: string; type: string; name: string; profile: string };
   allowType?: boolean;
   busy: boolean;
@@ -315,6 +321,67 @@ function EntityControls({
   const [type, setType] = useState<string>(initial?.type ?? "character");
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
+  // AI 简介扩写:SSE 增量进 textarea(可改再存)
+  const [expanding, setExpanding] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  // AI 立绘:generate → 轮询 → ready 预览 → adopt
+  const [image, setImage] = useState<{ assetId: string; status: string; url: string | null } | null>(null);
+
+  const expandProfile = async () => {
+    setExpanding(true);
+    setAiError(null);
+    setProfile("");
+    try {
+      for await (const ev of api.runSkillStream(projectId, "codex.profile.expand", {
+        name,
+        type,
+        profile: initial?.profile ?? "",
+      })) {
+        if (ev.type === "delta") setProfile((p) => p + ev.text);
+        if (ev.type === "error") setAiError(ev.message);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "AI 扩写失败");
+    } finally {
+      setExpanding(false);
+    }
+  };
+
+  const generatePortrait = async () => {
+    setAiError(null);
+    try {
+      const started = await api.creatorGenerateAsset(projectId, {
+        kind: "image",
+        prompt: `互动影游设定卡立绘:${name}。类型:${codexTypeLabel(type)}。设定:${profile.slice(0, 300) || "(暂无简介,按名称合理发挥)"},水彩手绘风,构图干净`,
+        skill: "image.entity",
+        width: 1024,
+        height: 1024,
+      });
+      setImage({ assetId: started.id, status: "pending", url: null });
+      // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const st = await api.creatorGetAsset(projectId, started.id);
+        setImage({ assetId: started.id, status: st.status, url: st.url });
+        if (st.status === "ready" || st.status === "failed") break;
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "立绘生成失败");
+      setImage(null);
+    }
+  };
+
+  const adoptPortrait = async () => {
+    if (!image) return;
+    setAiError(null);
+    try {
+      const res = await api.creatorAdoptAsset(projectId, image.assetId);
+      setImage({ ...image, url: res.url, status: "adopted" });
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "采纳失败");
+    }
+  };
+
   return (
     <>
       {initial && (
@@ -339,8 +406,42 @@ function EntityControls({
         value={profile}
         onChange={(e) => setProfile(e.target.value)}
       />
-      <p className="graph-panel-hint dim">{profile.length} / 20000 · 图/声音/视频槽位等资产系统接入后开放</p>
-      {error && <p className="form-error">{error}</p>}
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn"
+          disabled={expanding || allowType || !name.trim()}
+          title={allowType ? "先创建实体卡后再用 AI 扩写" : "AI 生成简介草稿,可改再存"}
+          onClick={expandProfile}
+        >
+          {expanding ? "AI 扩写中…" : "✨ AI 扩写简介"}
+        </button>
+        {initial && (
+          <button
+            type="button"
+            className="graph-btn"
+            disabled={expanding || !name.trim() || image?.status === "pending" || image?.status === "generating"}
+            title="AI 生成立绘/场景图,预览后采纳"
+            onClick={generatePortrait}
+          >
+            {image && (image.status === "pending" || image.status === "generating") ? "生成中…" : "🖼 AI 生成立绘"}
+          </button>
+        )}
+      </div>
+      {image && (image.status === "ready" || image.status === "adopted") && image.url && (
+        <div className="entity-portrait">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image.url} alt="AI 生成预览" />
+          {image.status === "ready" && (
+            <button type="button" className="graph-btn primary" onClick={adoptPortrait}>
+              采纳这张
+            </button>
+          )}
+          {image.status === "adopted" && <p className="graph-panel-hint">已采纳(转正存储)</p>}
+        </div>
+      )}
+      <p className="graph-panel-hint dim">{profile.length} / 20000 · 修改后点保存落库</p>
+      {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
       <div className="graph-panel-actions">
         <button
           type="button"

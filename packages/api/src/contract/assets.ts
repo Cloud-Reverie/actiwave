@@ -37,8 +37,7 @@ export const filesEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
-export const assetEndpoints = [
-  defineEndpoint({
+export const assetGenerateEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/generate",
     summary: "发起资产生成(入队/后台执行,秒回 assetId)",
@@ -49,8 +48,9 @@ export const assetEndpoints = [
     response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
     successStatus: 201,
     extraErrors: { 404: "作品不存在(或不属于你)" },
-  }),
-  defineEndpoint({
+});
+
+export const assetGetEndpoint = defineEndpoint({
     method: "GET",
     path: "/api/creator/projects/{id}/assets/{assetId}",
     summary: "资产状态(轮询;ready 后带 url)",
@@ -60,8 +60,9 @@ export const assetEndpoints = [
     response: AssetInfoSchema,
     successStatus: 200,
     extraErrors: { 404: "资产不存在(或不属于你)" },
-  }),
-  defineEndpoint({
+});
+
+export const assetAdoptEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/{assetId}/adopt",
     summary: "采纳:tmp 产物转正式(脱离生命周期过期;返回可挂 DSL 的 URL)",
@@ -71,6 +72,6 @@ export const assetEndpoints = [
     response: z.object({ ok: z.boolean(), url: z.string() }),
     successStatus: 200,
     extraErrors: { 404: "资产不存在或尚未生成完成" },
-  }),
-  filesEndpoint,
-] as const;
+});
+
+export const assetEndpoints = [assetGenerateEndpoint, assetGetEndpoint, assetAdoptEndpoint, filesEndpoint] as const;

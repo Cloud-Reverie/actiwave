@@ -2099,3 +2099,54 @@ button.ghost {
   }
 }
 
+
+/* 实体卡编辑面板:AI 立绘预览 */
+.entity-portrait {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.entity-portrait img {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+/* admin 表单行/小按钮 */
+.admin-section {
+  margin: 18px 0;
+}
+
+.admin-page-hint {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.admin-form-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-form-row input,
+.admin-form-row select {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  color: #4338ca;
+  cursor: pointer;
+  padding: 2px 6px;
+  font: inherit;
+}
+
+.link-btn.danger {
+  color: #dc2626;
+}
