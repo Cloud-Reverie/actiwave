@@ -204,3 +204,16 @@
 **后果**:人物四朝向从「按需槽位」升级为默认槽位(ADR-021 修订:full_back/full_left/full_right 进 character 模板,MAIN_IMAGE_SLOT_ORDER 同步);5 张图各自独立生成,跨图长相一致性仍是已知缺口(图生图参考,agent 后续);skill 措辞纪律沉淀在 skills.ts 注释(肯定式「纯白色背景」、禁「设定图/设定卡」、文字禁令句尾)。
 
 **修订(同日晚)· 图组=一个 task**:用户反馈 5 张图实际是一套、不可分——改为**单行 c_assets + provenance.items[](每槽位 prompt/尺寸,agent 回写 ext)**:agent 循环生成、**整组 ready/failed**(任一槽位失败整任务失败,已生成 tmp 留待整组重生成覆盖),产物 key=`{projectId}/tmp/{assetId}/{slot}.{ext}`(storageKey=目录前缀),采纳=整组转正+一行资产挂 N 槽(AssetRef 同 assetId,槽位区分)。旧单张任务(顶层 prompt/slot/storageKey=完整文件 key)全链路兼容读取。侧/背构图提示词强化(严格正侧面 profile view 单眼单肩/完全背面不见面部)。
+
+## ADR-023 · 交互选择卡:beat 级弹出 + 选项效果/跳转 + 选择线派生(2026-09-07)
+
+**背景**:互动影游需要玩家选择。用户拍板的形态:选择卡挂 Beats 表左侧、连到锚定 beat 行(该拍播完弹出);卡=一行叙述+选项×N;每个选项可 @ 项目变量做属性变化;关联变量卡在自动布局时出现并连到选项卡。评审补全:选项可带 goto(属性+可选跳转双语义)、选项显示条件 schema 预留、删除保护、运行时多平台语义。
+
+**决策**:
+- **数据模型**:`Shot.choices: ChoiceCard[]`(锚本镜拍);ChoiceCard={id, anchorBeat(beat.id), narration, options[2..4]};ChoiceOption={id, label(游戏内按钮文案), effects: VarEffect[](复用), goto?(目标 **shotId**,故事层目标而非图节点 id——选择卡存分镜文档,引用故事内容), condition?(预留,MVP 运行时不求值/UI 不开放)}。**Beat 加 optional id**(旧数据 server/编辑器保存时归一化补齐)——锚定不靠数组下标,重排不破坏。
+- **选择线=派生视图,不落 Graph.edges**:getGraph 服务端从 choices 展开 choiceLines{fromShot,toShot,label},分支图画布渲染琥珀色虚线(⇄ 前缀),与判定线(guard 边,灰/靛)视觉区分;不进布局算法、不可拖拽编辑(编辑入口在分镜画布选择卡)。同理**变量卡=派生视图**:从 effects 扫描生成节点+连线,不落库——单一数据源零漂移,变量删除卡自动消失。
+- **校验分层**:硬错误(server 拦保存,dsl/validate.ts validateShotChoices):锚点拍不存在(=删拍保护:拍被删而卡还在)/一拍多卡/goto 分镜不存在/effects 变量未声明或类型不匹配;软警告(画布黄色,dsl choiceWarnings):同卡选项 goto 重复/goto 自环。UI 侧:锚定行的 ✕/⇄ 直接禁用; effects 编辑=变量下拉(@key+类型)+op(set/add)+值(按声明类型),非自由文本——可校验、运行时零解析。
+- **执行语义(runtime 消费契约)**:拍播完→有锚定选择卡则暂停弹出(叙述+当前满足 condition 的选项)→玩家点选→**按序执行该选项 effects**→有 goto 跳目标分镜(同镜后续拍在本路径跳过),无 goto 顺序继续(镜内无下一拍则走分支图判定线:同源多边按序求守卫首个满足者)→玩家所选必须可记录进存档(读档恢复变量与进度一致)。
+- **runtime-core 多平台约束(用户点名)**:核心包保持纯 TS 零依赖——不碰 DOM/window/localStorage,只用纯数据进出;平台差异收进壳(port 接口):渲染(帧/拍/选项 UI)、音频、**存档存储**(web=localStorage/IndexedDB、macOS·win=文件+Steam Cloud、iOS/Android=沙盒文件+云存档)、输入(触屏/键鼠/手柄)。状态机=(state,event)→(state,commands) 纯函数,确定性回放;导出包=runtime-core+平台壳。M0 状态机落地时按此实现。
+
+**后果**:Beat.id 为新增可选字段,旧 shot 文档 parse 通过(可选),保存时归一化;选择卡文案 MVP 纯文本(不支持 @ 实体,叙述场景多为氛围句,后续按需);goto 以 shotId 表达,若一 shot 被多图节点引用,选择线画到首个节点(罕见,运行时取同 shot 不受影响);condition 求值与 UI 编辑留待后续迭代。

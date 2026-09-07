@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, ChoiceCard, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -82,18 +82,28 @@ export const GraphLayoutSchema = z.object({
 });
 export type GraphLayout = z.infer<typeof GraphLayoutSchema>;
 
+/** 选择线(ADR-023,派生视图):选择卡选项的 goto,图上可视化用;不存 Graph.edges */
+export const ChoiceLineSchema = z.object({
+  fromShot: z.string(),
+  toShot: z.string(),
+  label: z.string(),
+});
+export type ChoiceLine = z.infer<typeof ChoiceLineSchema>;
+
 /** 分支图画布数据:graph 为 null 表示项目尚未建图;version 供整图保存乐观锁(0=尚无图) */
 export const ProjectGraphSchema: z.ZodType<ProjectGraph> = z.object({
   graph: Graph.nullable(),
   shots: z.array(ShotSummarySchema),
   layout: GraphLayoutSchema.nullable(),
   version: z.number().int(),
+  choiceLines: z.array(ChoiceLineSchema).default([]),
 });
 export type ProjectGraph = {
   graph: GraphT | null;
   shots: ShotSummary[];
   layout: GraphLayout | null;
   version: number;
+  choiceLines: ChoiceLine[];
 };
 
 // ---------- 输入(画布编辑,ADR-016) ----------
@@ -118,6 +128,8 @@ export const ShotUpdateSchema = z.object({
   title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
   intent: z.string().trim().max(2000).optional(),
   beats: z.array(Beat).min(1).optional(),
+  /** 交互选择卡(ADR-023;锚 beat.id) */
+  choices: z.array(ChoiceCard).optional(),
   bgm: z
     .object({
       asset: AssetRef.optional(),

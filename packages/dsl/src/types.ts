@@ -198,6 +198,8 @@ export type DialogueLine = z.infer<typeof DialogueLine>;
 // (ADR-018);宽松 strip 会静默吞掉旧字段变成默认行。
 export const Beat = z
   .object({
+    /** 拍锚 id(选择卡 anchorBeat 引用;旧数据缺省,server/编辑器保存时归一化补齐) */
+    id: z.string().optional(),
     durationMs: z.number().int().positive().default(2000),
     description: z.string().max(2000).default(""),
     shotSize: ShotSize.default("中景"),
@@ -223,6 +225,33 @@ export function extractMentions(text: string): string[] {
   return out;
 }
 
+// ---------- 交互选择(ADR-023):beat 播完弹出 叙述+选项;选项=变量效果+可选跳转 ----------
+
+/** 选择选项:label 游戏内按钮文案;effects 执行的变量写操作;goto 目标分镜(缺省顺序继续);
+ *  condition 选项显示门槛(schema 预留,MVP 运行时不求值、UI 不开放) */
+export const ChoiceOption = z
+  .object({
+    id: EntityId,
+    label: z.string().min(1).max(200),
+    effects: z.array(VarEffect).default([]),
+    goto: EntityId.optional(),
+    condition: Condition.optional(),
+  })
+  .strict();
+export type ChoiceOption = z.infer<typeof ChoiceOption>;
+
+/** 选择卡:锚定本分镜的一拍,该拍播完弹出;一张卡可含 2~4 个选项 */
+export const ChoiceCard = z
+  .object({
+    id: EntityId,
+    anchorBeat: EntityId,
+    /** 弹卡时显示的一行叙述(纯文本,MVP 不做 @ 引用) */
+    narration: z.string().max(2000).default(""),
+    options: z.array(ChoiceOption).min(2).max(4),
+  })
+  .strict();
+export type ChoiceCard = z.infer<typeof ChoiceCard>;
+
 /** 分镜场景:分支图节点的引用目标;beats=分镜表;bgm 分镜级;资产引用走 @ 语法 */
 export const Shot = z
   .object({
@@ -231,6 +260,8 @@ export const Shot = z
     /** 导演意图:本镜要达成什么(一句话)。LLM 改写上下文 / AI 展开种子 / 大纲摘要 */
     intent: z.string().max(2000).default(""),
     beats: z.array(Beat).min(1),
+    /** 交互选择卡(ADR-023):anchorBeat 指向本镜 beats 的 id */
+    choices: z.array(ChoiceCard).default([]),
     /** 进入分镜时施加的变量效果 */
     effects: z.array(VarEffect).default([]),
     /** 本景 BGM(资产或描述) */

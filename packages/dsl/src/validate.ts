@@ -3,7 +3,7 @@
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
 import { extractMentions } from "./types";
-import type { Condition, Graph, Project, VariableDecl } from "./types";
+import type { ChoiceCard, Condition, Graph, Project, Shot, VariableDecl } from "./types";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -108,7 +108,7 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
-  // ---------- 3. 分镜引用(@ 引用存在 + 效果变量) ----------
+  // ---------- 3. 分镜引用(@ 引用存在 + 效果变量 + 选择卡) ----------
   const entityNames = new Set<string>(project.codex.flatMap((c) => [c.id, c.name]));
   for (const shot of project.shots) {
     checkEffects(shot.effects as Array<{ key: string; op: string; value: unknown }>, `shots.${shot.id}.effects`);
@@ -127,6 +127,9 @@ export function validateProject(project: Project): ValidationIssue[] {
         checkMentions(line.text, `${at}.dialogue[${j}].text`);
       });
     });
+    issues.push(
+      ...checkShotChoices(shot, { vars, shotIds }).map((iss) => ({ ...iss, at: `shots.${shot.id}.${iss.at}` })),
+    );
   }
 
   // ---------- 4. 分支图结构 ----------
@@ -203,6 +206,76 @@ export function validateGraph(
   const vars = new Map(ctx.variables.map((v) => [v.key, v]));
   checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
   return issues;
+}
+
+/**
+ * 选择卡跨引用校验(ADR-023;硬错误:保存拦截):
+ * 锚点 beat 存在、一拍至多一卡、goto 目标分镜存在、effects 变量存在且类型匹配。
+ * 单镜保存路径(server updateShot / 编辑器草稿检查)与项目级 validateProject 共用。
+ */
+export function validateShotChoices(
+  shot: Shot,
+  ctx: { variables: VariableDecl[]; shotIds: Set<string> },
+): ValidationIssue[] {
+  const vars = new Map(ctx.variables.map((v) => [v.key, v]));
+  return checkShotChoices(shot, { vars, shotIds: ctx.shotIds });
+}
+
+function checkShotChoices(
+  shot: Shot,
+  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const beatIds = new Set(shot.beats.map((b) => b.id).filter(Boolean) as string[]);
+  const anchorOwner = new Map<string, string>(); // beatId → choiceId
+  for (const [ci, card] of (shot.choices ?? []).entries()) {
+    const at = `choices[${ci}]`;
+    if (!beatIds.has(card.anchorBeat)) {
+      issues.push({ at, message: `选择卡锚定的拍 "${card.anchorBeat}" 不存在(拍被删时须先删选择卡)` });
+    } else {
+      const other = anchorOwner.get(card.anchorBeat);
+      if (other) issues.push({ at, message: `该拍已被选择卡 ${other} 挂载(一拍至多一张选择卡)` });
+      else anchorOwner.set(card.anchorBeat, card.id);
+    }
+    for (const [oi, opt] of card.options.entries()) {
+      const oat = `${at}.options[${oi}]`;
+      if (opt.goto && !ctx.shotIds.has(opt.goto)) {
+        issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在` });
+      }
+      for (const e of opt.effects) {
+        const decl = ctx.vars.get(e.key);
+        if (!decl) issues.push({ at: oat, message: `效果引用了未声明的变量 "${e.key}"` });
+        else if (e.op === "add" && decl.type !== "number") {
+          issues.push({ at: oat, message: `add 仅适用于 number 变量("${e.key}" 是 ${decl.type})` });
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+/** 选择卡软警告(画布黄色提示,不拦保存):同卡选项 goto 重复、goto 自环 */
+export function choiceWarnings(shot: Shot): ValidationIssue[] {
+  const warnings: ValidationIssue[] = [];
+  for (const [ci, card] of (shot.choices ?? []).entries()) {
+    const byGoto = new Map<string, number>();
+    for (const [oi, opt] of card.options.entries()) {
+      if (!opt.goto) continue;
+      if (opt.goto === shot.id) {
+        warnings.push({ at: `choices[${ci}].options[${oi}]`, message: "跳转目标是自己所在分镜(自环)——确认是否有意循环" });
+      }
+      const prev = byGoto.get(opt.goto);
+      if (prev !== undefined) {
+        warnings.push({
+          at: `choices[${ci}].options[${oi}]`,
+          message: `与选项 ${prev + 1} 跳转目标相同(若效果也不同则合法)`,
+        });
+      } else {
+        byGoto.set(opt.goto, oi);
+      }
+    }
+  }
+  return warnings;
 }
 
 /** 同源边排序修正:守卫边在前、无守卫(兜底)边在后(稳定排序;求值按序语义)。

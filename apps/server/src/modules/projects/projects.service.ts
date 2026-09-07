@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -19,7 +20,7 @@ import type {
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage } from "@actiwave/api";
-import { EntityCard, Graph, Shot, collectConditionVars, extractMentions, validateGraph, validateVariables, type Beat } from "@actiwave/dsl";
+import { EntityCard, Graph, Shot, collectConditionVars, extractMentions, validateGraph, validateShotChoices, validateVariables, type Beat } from "@actiwave/dsl";
 import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, ShotDetail } from "@actiwave/api";
 import { cAssets } from "@actiwave/db";
 import { inArray } from "drizzle-orm";
@@ -210,12 +211,21 @@ export class ProjectsService {
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
-    const shots = (await this.allShots(id)).map((sh) => ({
+    const allShots = await this.allShots(id);
+    const shots = allShots.map((sh) => ({
       id: sh.id,
       title: sh.title ?? null,
       intent: sh.intent,
     }));
-    return { graph, shots, layout, version };
+    // 选择线(ADR-023,派生视图):选项 goto 展开,图上可视化;不进 Graph.edges
+    const choiceLines = allShots.flatMap((sh) =>
+      (sh.choices ?? []).flatMap((card) =>
+        card.options
+          .filter((o) => o.goto)
+          .map((o) => ({ fromShot: sh.id, toShot: o.goto!, label: o.label })),
+      ),
+    );
+    return { graph, shots, layout, version, choiceLines };
   }
 
   /** 行/doc → 设定集画布视图(profile + 媒体计数/槽位图 URL;坏 doc 宽容降级)。
@@ -396,7 +406,12 @@ export class ProjectsService {
     if (input.title !== undefined) shot.title = input.title;
     if (input.intent !== undefined) shot.intent = input.intent;
     if (input.beats !== undefined) shot.beats = input.beats;
+    if (input.choices !== undefined) shot.choices = input.choices;
     if (input.bgm !== undefined) shot.bgm = input.bgm;
+    // 拍锚 id 归一化:选择卡 anchorBeat 依赖拍 id,旧数据/新拍在保存时补齐(EntityId 格式)
+    for (const b of shot.beats) {
+      if (!b.id) b.id = `beat_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    }
     // @ 引用校验(ADR-018):description/dialogue 的 @token 必须命中实体名或 slug
     const entityNames = new Set((await this.repo.listCodex(id)).flatMap((e) => [e.slug, e.name]));
     const checkText = (text: string, at: string) => {
@@ -413,6 +428,13 @@ export class ProjectsService {
         checkText(line.text, `beats[${i}].dialogue[${j}].text`);
       });
     });
+    // 选择卡校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
+    const variables = (row.variables as ProjectDetail["variables"]) ?? [];
+    const shotIds = new Set((await this.repo.listShotRows(id)).map((r) => r.id));
+    const choiceIssues = validateShotChoices(shot, { variables, shotIds });
+    if (choiceIssues.length > 0) {
+      throw new BadRequestException(choiceIssues.map((iss) => iss.message).join(";"));
+    }
     const ok = await this.repo.updateShot(id, shotId, {
       title: shot.title ?? null,
       intent: shot.intent,

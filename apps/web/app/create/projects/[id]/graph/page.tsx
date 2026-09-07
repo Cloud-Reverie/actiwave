@@ -261,7 +261,7 @@ export default function ProjectGraphPage() {
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     void prefsVersion; // 出发点偏好变化时重算
-    return graph.edges.map((e, i) => {
+    const guardEdges: Edge[] = graph.edges.map((e, i) => {
       const used = new Set<string>();
       if (e.guard) collectVars(e.guard, used);
       const undeclared = declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
@@ -310,7 +310,38 @@ export default function ProjectGraphPage() {
         },
       };
     });
-  }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, editEdge, startEdgeDrag]);
+    // 选择线(ADR-023,派生视图):选择卡选项 goto → 目标分镜节点;琥珀色虚线与判定线区分。
+    // 只读展示(不进布局算法、不可拖拽编辑——编辑入口在分镜画布的选择卡)。
+    const shotToNode = new Map<string, string>();
+    for (const n of graph.nodes) {
+      if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot)) shotToNode.set(n.shot, n.id);
+    }
+    const choiceEdges: Edge[] = (data?.choiceLines ?? []).flatMap((line) => {
+      const from = shotToNode.get(line.fromShot);
+      const to = shotToNode.get(line.toShot);
+      if (!from || !to) return [];
+      const py = basePos[from]?.y;
+      const cy = basePos[to]?.y;
+      const auto = py === undefined || cy === undefined ? "r" : cy < py ? "t" : cy > py ? "b" : "r";
+      return [
+        {
+          id: `choiceline:${line.fromShot}:${line.toShot}:${line.label}`,
+          type: "guard",
+          source: from,
+          target: to,
+          sourceHandle: auto,
+          targetHandle: "l",
+          label: `⇄ ${line.label}`,
+          deletable: false,
+          focusable: false,
+          selectable: false,
+          style: { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "7 4" },
+          markerEnd: { type: MarkerType.ArrowClosed, color: "#f59e0b" },
+        } satisfies Edge,
+      ];
+    });
+    return [...guardEdges, ...choiceEdges];
+  }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, editEdge, startEdgeDrag, data]);
 
   // 拖拽中:锚点跟随鼠标在源卡「上-右-下」缘上的投影;松手按所在边提交偏好,纯点击开编辑面板
   useEffect(() => {

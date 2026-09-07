@@ -2,15 +2,15 @@
 
 /**
  * 分镜画布(画布栈第三层,ADR-018 分镜表):上方 @ 引用资产卡(复用设定集卡样式,
- * 双击跳设定集画布)、中间分镜卡(title/intent)、下方 beats 大表卡。
- * 拍 = 表行(时长/情节描述/镜位/运镜/光影/对白旁白/音效);镜号 = 行序号。
+ * 双击跳设定集画布)、中间分镜卡(title/intent)、下方 beats 大表卡、表左侧交互选择卡(ADR-023,
+ * 连到锚定 beat 行)与其派生变量卡。拍 = 表行(时长/情节描述/镜位/运镜/光影/对白旁白/音效);镜号 = 行序号。
  * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
- * 表头加号加一拍(默认行),行尾 ✕ 删拍;「自动布局」重排三段并整图入屏。
+ * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
-import { useCreatorProject, useCreatorShot } from "@actiwave/api/react";
+import { useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
-import { CameraMove, MENTION_RE, ShotSize, extractMentions, type Beat, type Shot } from "@actiwave/dsl";
+import { CameraMove, MENTION_RE, ShotSize, choiceWarnings, extractMentions, validateShotChoices, type Beat, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -68,6 +68,21 @@ const assetRowPos = (i: number, n: number) => ({
   x: SHOT_CARD_W / 2 + (i - (n - 1) / 2) * 270 - ASSET_CARD_W / 2,
   y: -360,
 });
+
+/** 选择卡 / 变量卡列(表左侧向左排开;ADR-023) */
+const CHOICE_CARD_W = 240;
+const VAR_CARD_W = 190;
+const choicePos = (i: number) => ({
+  x: SHOT_CARD_W / 2 - beatsTableW() / 2 - CHOICE_CARD_W - 60,
+  y: 230 + i * 170,
+});
+const varCardPos = (i: number) => ({
+  x: SHOT_CARD_W / 2 - beatsTableW() / 2 - CHOICE_CARD_W - 60 - VAR_CARD_W - 50,
+  y: 230 + i * 110,
+});
+
+/** 新拍/新卡 id(EntityId 格式:小写字母开头) */
+const freshId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 /** @ 高亮渲染:命中实体蓝、未命中红(保存会被服务端校验拦) */
 function renderMentions(text: string, entityIndex: Map<string, CodexEntityInfo>) {
@@ -131,14 +146,77 @@ function AssetCardNode({ data }: NodeProps) {
   );
 }
 
-/** beats 大表卡:每行一拍,双击单元格编辑单列;表头加号加拍,行尾 ✕ 删拍 */
+/**
+ * 交互选择卡(ADR-023):叙述 + 选项列表(效果摘要/跳转);双击编辑。
+ * 挂在 Beats 表左侧,连线指向锚定 beat 行;一拍至多一卡。
+ */
+function ChoiceCardNode({ data }: NodeProps) {
+  const d = data as {
+    card: ChoiceCard;
+    anchored: boolean;
+    warnings: string[];
+    onEdit?: () => void;
+  };
+  return (
+    <div
+      className={`canvas-node choice${d.anchored ? "" : " dangling"}${d.warnings.length > 0 ? " warned" : ""}`}
+      onDoubleClick={() => d.onEdit?.()}
+      title="双击编辑选择卡"
+    >
+      <Handle id="l" type="source" position={Position.Left} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <span className="canvas-node-kind">选择</span>
+      <h4>{d.card.narration || <em>(未写叙述)</em>}</h4>
+      <ul className="choice-options">
+        {d.card.options.map((opt, i) => (
+          <li key={opt.id}>
+            <span className="choice-opt-no">{i + 1}</span>
+            {opt.label}
+            {opt.goto && <em className="choice-goto"> → {opt.goto}</em>}
+            {opt.effects.length > 0 && (
+              <span className="choice-fx">
+                {opt.effects.map((e) => `${e.op === "add" ? "±" : "="}${e.key}${e.op === "add" ? e.value : ""}`).join(" ")}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!d.anchored && <p className="graph-node-warn">锚定的拍不存在</p>}
+      {d.warnings.map((w, i) => (
+        <p key={i} className="graph-node-warn">
+          {w}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** 变量卡(派生视图,ADR-023):从选择卡 effects 扫描生成,不落库;展示声明与当前效果计数 */
+function VarCardNode({ data }: NodeProps) {
+  const d = data as { decl: VariableDecl; touchedBy: number };
+  return (
+    <div className="canvas-node var-card" title="派生自选择卡的变量效果;变量在作品设置中声明">
+      <Handle id="l" type="target" position={Position.Left} />
+      <span className="canvas-node-kind">变量</span>
+      <h4>@{d.decl.key}</h4>
+      <p className="canvas-node-body">
+        {d.decl.type} · 初始 {String(d.decl.initial)}
+        {d.touchedBy > 0 && ` · ${d.touchedBy} 个选项引用`}
+      </p>
+    </div>
+  );
+}
+
+/** beats 大表卡:每行一拍,双击单元格编辑单列;表头加号加拍,行尾 ✕ 删拍(挂选择卡不让删) */
 function BeatsTableNode({ data }: NodeProps) {
   const d = data as {
     beats: Beat[];
     entityIndex: Map<string, CodexEntityInfo>;
+    anchoredBeatIds: Set<string>;
     onCellEdit?: (index: number, field: BeatField) => void;
     onRemove?: (index: number) => void;
     onAdd?: () => void;
+    onAddChoice?: (index: number) => void;
   };
   const cell = (i: number, field: BeatField) => ({
     onDoubleClick: () => d.onCellEdit?.(i, field),
@@ -168,7 +246,9 @@ function BeatsTableNode({ data }: NodeProps) {
         </thead>
         <tbody>
           {d.beats.map((b, i) => (
-            <tr key={i}>
+            <tr key={b.id ?? i} className={d.anchoredBeatIds.has(b.id ?? "") ? "beat-anchored" : undefined}>
+              {/* 行级锚点:选择卡连线落在本行(ADR-023) */}
+              <Handle id={`row-${i}`} type="target" position={Position.Left} style={{ position: "absolute", left: -6, top: "50%" }} />
               <td className="num">{i + 1}</td>
               <td className="num editable" {...cell(i, "durationMs")}>
                 {(b.durationMs / 1000).toFixed(1)}s
@@ -203,9 +283,18 @@ function BeatsTableNode({ data }: NodeProps) {
               <td className="col-op">
                 <button
                   type="button"
+                  className="beat-choice-btn"
+                  title={d.anchoredBeatIds.has(b.id ?? "") ? "该拍已挂选择卡" : "在本拍后加交互选择"}
+                  disabled={d.anchoredBeatIds.has(b.id ?? "")}
+                  onClick={() => d.onAddChoice?.(i)}
+                >
+                  ⇄
+                </button>
+                <button
+                  type="button"
                   className="beat-del"
-                  title={d.beats.length <= 1 ? "至少保留一拍" : "删除本拍"}
-                  disabled={d.beats.length <= 1}
+                  title={d.anchoredBeatIds.has(b.id ?? "") ? "先删除挂在该拍上的选择卡,再删本拍" : d.beats.length <= 1 ? "至少保留一拍" : "删除本拍"}
+                  disabled={d.beats.length <= 1 || d.anchoredBeatIds.has(b.id ?? "")}
                   onClick={() => d.onRemove?.(i)}
                 >
                   ✕
@@ -215,12 +304,12 @@ function BeatsTableNode({ data }: NodeProps) {
           ))}
         </tbody>
       </table>
-      <p className="beats-table-foot">双击单元格编辑 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡</p>
+      <p className="beats-table-foot">双击单元格编辑 · 情节描述/对白用 @实体名 引用资产 · 行尾 ⇄ 加交互选择 · 自动布局展示关联卡</p>
     </div>
   );
 }
 
-const nodeTypes = { shotCard: ShotCardNode, asset: AssetCardNode, beatsTable: BeatsTableNode };
+const nodeTypes = { shotCard: ShotCardNode, asset: AssetCardNode, beatsTable: BeatsTableNode, choice: ChoiceCardNode, varCard: VarCardNode };
 
 export default function ShotCanvasPage() {
   const params = useParams<{ id: string; shotId: string }>();
@@ -228,14 +317,19 @@ export default function ShotCanvasPage() {
   const shotId = typeof params?.shotId === "string" ? params.shotId : "";
   const { data: project } = useCreatorProject(id);
   const { data, isLoading, isError } = useCreatorShot(id, shotId);
+  const { data: graphData } = useCreatorProjectGraph(id);
+  const variables = project?.variables ?? [];
+  /** goto 目标候选:项目全部分镜(含结局分镜;排除自身在面板里标灰提示) */
+  const gotoTargets = graphData?.shots ?? [];
 
   // ---------- 草稿(Shot 副本) ----------
   const [draft, setDraft] = useState<Shot | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [sidePanel, setSidePanel] = useState<"info" | "cell" | null>(null);
+  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [editCell, setEditCell] = useState<{ index: number; field: BeatField } | null>(null); // 正在编辑的单元格
+  const [editChoiceId, setEditChoiceId] = useState<string | null>(null); // 正在编辑的选择卡
   const [nodes, setNodes] = useState<Node[]>([]);
   const nodesRef = useRef<Node[]>([]);
   useEffect(() => {
@@ -260,8 +354,10 @@ export default function ShotCanvasPage() {
   useEffect(() => {
     if (!data || initializedRef.current) return;
     initializedRef.current = true;
-    lastSavedRef.current = structuredClone(data.shot);
-    setDraft(structuredClone(data.shot));
+    // 归一化副本:补拍 id(选择卡锚点依赖)/choices 兜底——基线与草稿同源,不产生假 dirty
+    const normalized = normalizeShot(data.shot);
+    lastSavedRef.current = structuredClone(normalized);
+    setDraft(structuredClone(normalized));
   }, [data]);
 
   /** @ 引用并集(草稿全文扫描)→ 上方资产卡数据 */
@@ -298,9 +394,53 @@ export default function ShotCanvasPage() {
     setSaveError(null);
     setDraft((d) => (d ? { ...d, beats: [...d.beats, emptyBeat()] } : d));
   }, []);
-  /** 删一拍:至少保留一拍(Shot schema min(1)) */
+  /** 删一拍:至少保留一拍;挂选择卡的拍不让删(ADR-023,先删卡再删拍) */
   const removeBeat = useCallback((index: number) => {
-    setDraft((d) => (d && d.beats.length > 1 ? { ...d, beats: d.beats.filter((_, i) => i !== index) } : d));
+    setDraft((d) => {
+      if (!d || d.beats.length <= 1) return d;
+      const beat = d.beats[index];
+      if (beat?.id && d.choices.some((c) => c.anchorBeat === beat.id)) {
+        setSaveError("该拍挂有选择卡:请先双击选择卡删除它,再删本拍");
+        return d;
+      }
+      return { ...d, beats: d.beats.filter((_, i) => i !== index) };
+    });
+  }, []);
+  /** 在某拍后加交互选择:建空卡(2 个空选项)挂到该拍,立即打开编辑面板 */
+  const addChoice = useCallback(
+    (index: number) => {
+      if (!draft) return;
+      const beat = draft.beats[index];
+      if (!beat?.id || draft.choices.some((c) => c.anchorBeat === beat.id)) return;
+      const card: ChoiceCard = {
+        id: freshId("ch"),
+        anchorBeat: beat.id,
+        narration: "",
+        options: [emptyChoiceOption(), emptyChoiceOption()],
+      };
+      setSaveError(null);
+      setEditCell(null);
+      setDraft((d) => (d ? { ...d, choices: [...d.choices, card] } : d));
+      setEditChoiceId(card.id);
+      setSidePanel("choice");
+    },
+    [draft],
+  );
+  const openChoice = useCallback((cardId: string) => {
+    setSaveError(null);
+    setEditChoiceId(cardId);
+    setSidePanel("choice");
+  }, []);
+  /** 面板提交:按 id 替换选择卡 */
+  const commitChoice = useCallback((card: ChoiceCard) => {
+    setDraft((d) => (d ? { ...d, choices: d.choices.map((c) => (c.id === card.id ? card : c)) } : d));
+    setSidePanel(null);
+    setEditChoiceId(null);
+  }, []);
+  const removeChoice = useCallback((cardId: string) => {
+    setDraft((d) => (d ? { ...d, choices: d.choices.filter((c) => c.id !== cardId) } : d));
+    setSidePanel(null);
+    setEditChoiceId(null);
   }, []);
   const contentDirty =
     draft && lastSavedRef.current
@@ -329,10 +469,42 @@ export default function ShotCanvasPage() {
   );
   const contentDirtyRef = useRef(false);
   contentDirtyRef.current = contentDirty;
-  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, openCodex });
-  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, openCodex };
+  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex });
+  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex };
 
-  /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方) */
+  // ---------- 选择卡派生数据(ADR-023) ----------
+  const anchoredBeatIds = useMemo(() => new Set((draft?.choices ?? []).map((c) => c.anchorBeat)), [draft]);
+  /** 锚点 beat id → 行号(选择卡连线落到表行 handle) */
+  const beatRowOf = useMemo(() => {
+    const m = new Map<string, number>();
+    (draft?.beats ?? []).forEach((b, i) => {
+      if (b.id) m.set(b.id, i);
+    });
+    return m;
+  }, [draft]);
+  /** 软警告(重复 goto/自环)按卡归组 */
+  const choiceWarnMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (!draft) return m;
+    for (const w of choiceWarnings(draft)) {
+      const ci = Number(/^choices\[(\d+)\]/.exec(w.at)?.[1] ?? -1);
+      const cardId = draft.choices[ci]?.id;
+      if (cardId) m.set(cardId, [...(m.get(cardId) ?? []), w.message]);
+    }
+    return m;
+  }, [draft]);
+  /** 变量卡(派生视图):全部选项 effects 引用到的变量,不落库 */
+  const varCards = useMemo(() => {
+    const touch = new Map<string, number>();
+    for (const c of draft?.choices ?? []) {
+      for (const o of c.options) {
+        for (const e of o.effects) touch.set(e.key, (touch.get(e.key) ?? 0) + 1);
+      }
+    }
+    return variables.filter((v) => touch.has(v.key)).map((decl) => ({ decl, touchedBy: touch.get(decl.key) ?? 0 }));
+  }, [draft, variables]);
+
+  /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方 / 选择卡·变量卡表左侧) */
   useEffect(() => {
     if (!draft) return;
     setNodes((prev) => {
@@ -341,6 +513,8 @@ export default function ShotCanvasPage() {
         shot: { x: 0, y: 0 },
         table: beatsTablePos(),
         ...Object.fromEntries(referenced.map((e, i) => [`asset:${e.slug}`, assetRowPos(i, referenced.length)])),
+        ...Object.fromEntries(draft.choices.map((c, i) => [`choice:${c.id}`, choicePos(i)])),
+        ...Object.fromEntries(varCards.map((v, i) => [`var:${v.decl.key}`, varCardPos(i)])),
       };
       const mk = (
         nodeId: string,
@@ -370,13 +544,24 @@ export default function ShotCanvasPage() {
         mk("table", "beatsTable", {
           beats: draft.beats,
           entityIndex,
+          anchoredBeatIds,
           onCellEdit: (i: number, field: BeatField) => cbsRef.current.openCell(i, field),
           onRemove: (i: number) => cbsRef.current.removeBeat(i),
           onAdd: () => cbsRef.current.addBeat(),
+          onAddChoice: (i: number) => cbsRef.current.addChoice(i),
         }),
+        ...draft.choices.map((card, i) =>
+          mk(`choice:${card.id}`, "choice", {
+            card,
+            anchored: beatRowOf.has(card.anchorBeat),
+            warnings: choiceWarnMap.get(card.id) ?? [],
+            onEdit: () => cbsRef.current.openChoice(card.id),
+          }),
+        ),
+        ...varCards.map((v, i) => mk(`var:${v.decl.key}`, "varCard", { decl: v.decl, touchedBy: v.touchedBy })),
       ];
     });
-  }, [draft, referenced, entityIndex]);
+  }, [draft, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
 
   // ---------- 拖动 / 自动布局 ----------
   const onNodesChange = useCallback((changes: NodeChange[]) => {
@@ -390,6 +575,12 @@ export default function ShotCanvasPage() {
     };
     referenced.forEach((e, i) => {
       to[`asset:${e.slug}`] = assetRowPos(i, referenced.length);
+    });
+    draft?.choices.forEach((c, i) => {
+      to[`choice:${c.id}`] = choicePos(i);
+    });
+    varCards.forEach((v, i) => {
+      to[`var:${v.decl.key}`] = varCardPos(i);
     });
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -409,12 +600,14 @@ export default function ShotCanvasPage() {
       else fitViewRef.current?.({ padding: 0.15, duration: 300 });
     };
     requestAnimationFrame(step);
-  }, [referenced]);
+  }, [referenced, draft, varCards]);
 
-  // ---------- 边:资产→分镜卡(汇入顶锚),分镜卡→表(底锚出) ----------
+  // ---------- 边:资产→分镜卡(汇入顶锚),分镜卡→表(底锚出),选择卡→beat 行/变量卡(ADR-023) ----------
   const edges = useMemo<Edge[]>(() => {
     void nodes;
     const marker = { type: "arrowclosed" as const, color: "#64748b" };
+    const choiceMarker = { type: "arrowclosed" as const, color: "#f59e0b" };
+    const varMarker = { type: "arrowclosed" as const, color: "#94a3b8" };
     return [
       ...referenced.map((e) => ({
         id: `asset:${e.slug}->shot`,
@@ -440,8 +633,40 @@ export default function ShotCanvasPage() {
         deletable: false,
         focusable: false,
       },
+      ...(draft?.choices ?? []).flatMap((card) => {
+        const out: Edge[] = [];
+        const row = beatRowOf.get(card.anchorBeat);
+        if (row !== undefined) {
+          // 选择线(锚定):琥珀色虚线,落在本拍行
+          out.push({
+            id: `choice:${card.id}->row${row}`,
+            source: `choice:${card.id}`,
+            sourceHandle: "r",
+            target: "table",
+            targetHandle: `row-${row}`,
+            style: { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "6 3" },
+            markerEnd: choiceMarker,
+            deletable: false,
+            focusable: false,
+          });
+        }
+        for (const key of [...new Set(card.options.flatMap((o) => o.effects.map((e) => e.key)))]) {
+          out.push({
+            id: `choice:${card.id}->var:${key}`,
+            source: `choice:${card.id}`,
+            sourceHandle: "l",
+            target: `var:${key}`,
+            targetHandle: "l",
+            style: { stroke: "#94a3b8", strokeWidth: 1.6, strokeDasharray: "2 4" },
+            markerEnd: varMarker,
+            deletable: false,
+            focusable: false,
+          });
+        }
+        return out;
+      }),
     ];
-  }, [referenced, nodes]);
+  }, [referenced, nodes, draft, beatRowOf]);
 
   // ---------- 编辑(写草稿;顶栏保存落库) ----------
 
@@ -466,6 +691,7 @@ export default function ShotCanvasPage() {
         title: d.title ?? "",
         intent: d.intent,
         beats: d.beats,
+        choices: d.choices,
         ...(d.bgm ? { bgm: d.bgm } : {}),
       });
       lastSavedRef.current = structuredClone(d);
@@ -564,10 +790,19 @@ export default function ShotCanvasPage() {
           )}
           <SideSheet
             open={sidePanel !== null}
-            title={sidePanel === "info" ? "分镜信息" : editCell ? `第 ${editCell.index + 1} 拍 · ${BEAT_FIELD_LABEL[editCell.field]}` : ""}
+            title={
+              sidePanel === "info"
+                ? "分镜信息"
+                : editCell
+                  ? `第 ${editCell.index + 1} 拍 · ${BEAT_FIELD_LABEL[editCell.field]}`
+                  : sidePanel === "choice"
+                    ? "交互选择卡"
+                    : ""
+            }
             onClose={() => {
               setSidePanel(null);
               setEditCell(null);
+              setEditChoiceId(null);
             }}
           >
             {sidePanel === "info" && draft && (
@@ -588,6 +823,20 @@ export default function ShotCanvasPage() {
                 onCommit={(value) => commitCell(editCell.index, editCell.field, value)}
               />
             )}
+            {sidePanel === "choice" && draft && editChoiceId && (() => {
+              const editingChoice = draft.choices.find((c) => c.id === editChoiceId);
+              return editingChoice ? (
+                <ChoiceControls
+                  key={editChoiceId}
+                  card={editingChoice}
+                  variables={variables}
+                  shots={gotoTargets}
+                  selfShotId={draft.id}
+                  onCommit={commitChoice}
+                  onDelete={removeChoice}
+                />
+              ) : null;
+            })()}
           </SideSheet>
         </ReactFlowProvider>
       </div>
@@ -595,8 +844,202 @@ export default function ShotCanvasPage() {
   );
 }
 
+/** 旧数据/新副本归一化:拍 id 补齐(选择卡锚点依赖)+ choices 兜底 */
+function normalizeShot(shot: Shot): Shot {
+  return {
+    ...shot,
+    beats: shot.beats.map((b) => ({ ...b, id: b.id ?? freshId("beat") })),
+    choices: shot.choices ?? [],
+  };
+}
+
 function emptyBeat(): Beat {
-  return { durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" };
+  return { id: freshId("beat"), durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" };
+}
+
+function emptyChoiceOption(): ChoiceOption {
+  return { id: freshId("opt"), label: "", effects: [] };
+}
+
+/** 交互选择卡编辑(ADR-023):叙述 + 选项(label/effects/goto);@变量下拉自项目变量声明 */
+function ChoiceControls({
+  card,
+  variables,
+  shots,
+  selfShotId,
+  onCommit,
+  onDelete,
+}: {
+  card: ChoiceCard;
+  variables: VariableDecl[];
+  shots: { id: string; title: string | null }[];
+  selfShotId: string;
+  onCommit: (card: ChoiceCard) => void;
+  onDelete: (cardId: string) => void;
+}) {
+  const [narration, setNarration] = useState(card.narration);
+  const [options, setOptions] = useState<ChoiceOption[]>(structuredClone(card.options));
+  const dirty = narration !== card.narration || JSON.stringify(options) !== JSON.stringify(card.options);
+  const invalid =
+    options.some((o) => !o.label.trim()) ||
+    options.length < 2 ||
+    options.some((o) =>
+      o.effects.some((e) => {
+        const decl = variables.find((v) => v.key === e.key);
+        return !decl || (e.op === "add" && decl.type !== "number") || typeof e.value !== decl.type;
+      }),
+    );
+
+  const patchOption = (id: string, patch: Partial<ChoiceOption>) =>
+    setOptions((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+
+  return (
+    <>
+      <label className="graph-panel-field">
+        弹出叙述(本拍播完显示)
+        <textarea
+          className="graph-panel-textarea"
+          rows={3}
+          maxLength={2000}
+          placeholder="如:雨夜巷口,你握紧了手中的信封……"
+          value={narration}
+          onChange={(e) => setNarration(e.target.value)}
+        />
+      </label>
+
+      {options.map((opt, i) => (
+        <div key={opt.id} className="choice-opt-edit">
+          <div className="graph-panel-row">
+            <span className="choice-opt-no">{i + 1}</span>
+            <input
+              maxLength={200}
+              placeholder={`选项 ${i + 1} 文案(游戏内按钮)`}
+              value={opt.label}
+              onChange={(e) => patchOption(opt.id, { label: e.target.value })}
+            />
+            <button
+              type="button"
+              className="graph-btn ghost"
+              title="删除该选项"
+              disabled={options.length <= 2}
+              onClick={() => setOptions((os) => os.filter((o) => o.id !== opt.id))}
+            >
+              ✕
+            </button>
+          </div>
+          {opt.effects.map((e, ei) => {
+            const decl = variables.find((v) => v.key === e.key);
+            return (
+              <div key={ei} className="graph-panel-row choice-fx-row">
+                <select
+                  value={e.key}
+                  onChange={(ev) => {
+                    const key = ev.target.value;
+                    const d2 = variables.find((v) => v.key === key);
+                    patchOption(opt.id, {
+                      effects: opt.effects.map((fx, j) =>
+                        j === ei ? { ...fx, key, value: d2 ? d2.initial : fx.value } : fx,
+                      ),
+                    });
+                  }}
+                >
+                  <option value="" disabled>
+                    @变量
+                  </option>
+                  {variables.map((v) => (
+                    <option key={v.key} value={v.key}>
+                      @{v.key}({v.type})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={e.op}
+                  onChange={(ev) =>
+                    patchOption(opt.id, {
+                      effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, op: ev.target.value as "set" | "add" } : fx)),
+                    })
+                  }
+                >
+                  <option value="set">设为</option>
+                  <option value="add">增减</option>
+                </select>
+                <input
+                  className="choice-fx-value"
+                  type={decl?.type === "number" ? "number" : "text"}
+                  value={String(e.value)}
+                  onChange={(ev) => {
+                    const raw = ev.target.value;
+                    const value = decl?.type === "number" ? Number(raw) : decl?.type === "boolean" ? raw === "true" : raw;
+                    patchOption(opt.id, { effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, value } : fx)) });
+                  }}
+                />
+                <button
+                  type="button"
+                  className="graph-btn ghost"
+                  onClick={() => patchOption(opt.id, { effects: opt.effects.filter((_, j) => j !== ei) })}
+                >
+                  ✕
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="graph-btn ghost"
+            disabled={variables.length === 0}
+            title={variables.length === 0 ? "先在作品设置里声明变量" : "加一条变量效果"}
+            onClick={() =>
+              patchOption(opt.id, {
+                effects: [...opt.effects, { key: variables[0]!.key, op: "add", value: 1 }],
+              })
+            }
+          >
+            ＠ 加变量效果
+          </button>
+          <label className="graph-panel-field">
+            选后跳转
+            <select value={opt.goto ?? ""} onChange={(ev) => patchOption(opt.id, { goto: ev.target.value || undefined })}>
+              <option value="">顺序继续(不跳转)</option>
+              {shots
+                .filter((s) => s.id !== selfShotId)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title ?? s.id}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
+      ))}
+
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn"
+          disabled={options.length >= 4}
+          onClick={() => setOptions((os) => [...os, emptyChoiceOption()])}
+        >
+          ➕ 加选项(最多 4)
+        </button>
+      </div>
+
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={!dirty || invalid}
+          title={invalid ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配" : undefined}
+          onClick={() => onCommit({ ...card, narration: narration.trim(), options })}
+        >
+          保存到画布
+        </button>
+        <button type="button" className="graph-btn danger" onClick={() => onDelete(card.id)}>
+          删除选择卡
+        </button>
+      </div>
+      <p className="graph-panel-hint dim">选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。</p>
+    </>
+  );
 }
 
 /** 分镜信息(标题/导演意图) */
