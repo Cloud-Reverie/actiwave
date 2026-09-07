@@ -70,7 +70,7 @@ export class AssetsService {
   ): Promise<{ id: string; slots: string[] }> {
     const project = (
       await db
-        .select({ id: cProjects.id })
+        .select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt })
         .from(cProjects)
         .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)))
         .limit(1)
@@ -100,10 +100,14 @@ export class AssetsService {
       if (!hintOf.has(s)) throw new BadRequestException(`槽位 "${s}" 不在 ${card.type} 类型的默认槽位集内`);
     }
 
+    // 尾部标点/空白剥掉:模板占位后自带句读,叠加会出「。。」
+    const tail = (s: string) => s.replace(/[。，,.、;；!！?？\s]+$/u, "");
     const vars = {
       name: card.name,
-      profile: card.profile.trim().slice(0, 300),
-      visualPrompt: card.visual.prompt.trim().slice(0, 500),
+      profile: tail(card.profile.trim().slice(0, 300)),
+      visualPrompt: tail(card.visual.prompt.trim().slice(0, 500)),
+      // 画风从项目继承(ADR-022:skill 不写死画风);空串由 skill variables 兜底
+      stylePrompt: tail(project.stylePrompt.trim()),
     };
     const [row] = await db
       .insert(cAssets)

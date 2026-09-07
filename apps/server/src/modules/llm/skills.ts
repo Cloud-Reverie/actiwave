@@ -70,14 +70,15 @@ export const SKILLS: Record<string, SkillDef> = {
   // systemPrompt 留空(图片模型只收 prompt,不发消息组);compositionHint 由 server 按槽位填(同模板出 N 张)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
   // 「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。
+  // 画风不写死:{{stylePrompt}} 从项目 stylePrompt 继承(空则代码兜底「水彩手绘风」),admin 可调整其在模板中的位置。
 
   "codex.entity.character.imageset.generate": {
     key: "codex.entity.character.imageset.generate",
     summary: "设定集人物图组:头像特写 + 全身四朝向(每槽位一张,共 5 张)",
-    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemPrompt: "",
     userTemplate:
-      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0, // 生图参数不走 LLM 路由的 token/温度,占位 0
     temperature: 0,
@@ -87,16 +88,17 @@ export const SKILLS: Record<string, SkillDef> = {
         profile: String(input.profile ?? ""),
         visualPrompt: String(input.visualPrompt ?? ""),
         compositionHint: String(input.compositionHint ?? "画面中只有主体本身,居中"),
+        stylePrompt: String(input.stylePrompt ?? "") || "水彩手绘风",
       };
     },
   },
   "codex.entity.scene.imageset.generate": {
     key: "codex.entity.scene.imageset.generate",
     summary: "设定集场景图组:全景定场(1 张;场景本体即内容,不留白底)",
-    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemPrompt: "",
     userTemplate:
-      "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0,
     temperature: 0,
@@ -106,16 +108,17 @@ export const SKILLS: Record<string, SkillDef> = {
         profile: String(input.profile ?? ""),
         visualPrompt: String(input.visualPrompt ?? ""),
         compositionHint: String(input.compositionHint ?? "场景全景,广角定场构图"),
+        stylePrompt: String(input.stylePrompt ?? "") || "水彩手绘风",
       };
     },
   },
   "codex.entity.item.imageset.generate": {
     key: "codex.entity.item.imageset.generate",
     summary: "设定集物品图组:本体正面图(1 张;item/custom 共用)",
-    vars: ["name", "profile", "visualPrompt", "compositionHint"],
+    vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
     systemPrompt: "",
     userTemplate:
-      "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。水彩手绘风,纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0,
     temperature: 0,
@@ -125,6 +128,7 @@ export const SKILLS: Record<string, SkillDef> = {
         profile: String(input.profile ?? ""),
         visualPrompt: String(input.visualPrompt ?? ""),
         compositionHint: String(input.compositionHint ?? "画面中只有该物品本体,居中"),
+        stylePrompt: String(input.stylePrompt ?? "") || "水彩手绘风",
       };
     },
   },
