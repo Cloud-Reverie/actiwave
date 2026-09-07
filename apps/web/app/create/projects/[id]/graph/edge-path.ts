@@ -82,6 +82,25 @@ function bezierPoints(
   return { p0: src, c1, c2, p3: dst };
 }
 
+type BezierPts = { p0: { x: number; y: number }; c1: { x: number; y: number }; c2: { x: number; y: number }; p3: { x: number; y: number } };
+
+/** 混搭方位的放大贝塞尔:两端控制点沿各自外法线延伸 base*scale,曲线向卡外张开 */
+function scaledBezierPoints(src: RoutingEnd, dst: RoutingEnd, scale: number): BezierPts {
+  const nS = SIDE_NORMAL[src.side];
+  const nD = SIDE_NORMAL[dst.side];
+  const base = Math.max(72, 0.35 * Math.hypot(dst.x - src.x, dst.y - src.y)) * scale;
+  return {
+    p0: src,
+    c1: { x: src.x + nS.x * base, y: src.y + nS.y * base },
+    c2: { x: dst.x + nD.x * base, y: dst.y + nD.y * base },
+    p3: dst,
+  };
+}
+
+function cubicPath(src: RoutingEnd, c1: { x: number; y: number }, c2: { x: number; y: number }, dst: RoutingEnd): string {
+  return `M ${f(src.x)},${f(src.y)} C ${f(c1.x)},${f(c1.y)} ${f(c2.x)},${f(c2.y)} ${f(dst.x)},${f(dst.y)}`;
+}
+
 /** 贝塞尔采样 25 点:任一点落入膨胀矩形即穿卡;但锚点近旁(≤48px)的采样豁免——
  *  贴边离开/进入卡片的头部线段天然在膨胀矩形内,不是穿越。 */
 function bezierHitsCards(
@@ -232,8 +251,14 @@ export function edgePath(src: RoutingEnd, dst: RoutingEnd): string | null {
     return roundedChain(dedup);
   }
 
-  // 默认贝塞尔 + 避卡采样:穿卡(如右出下进斜跨目标卡)→ 圆角绕行路由
+  // 默认贝塞尔 + 避卡:混搭方位天然是单段贝塞尔(源端沿法线出/目标端沿法线入),
+  // 穿卡的原因只是控制点延伸不足——按倍数放大两端法线控制点直到采样绕开卡片;
+  // 放大到顶仍穿卡才兜底圆角绕行。净空则返回 null 回落标准贝塞尔。
   const bez = bezierPoints(src, dst);
   if (!bezierHitsCards(bez, [src.rect, dst.rect], src, dst)) return null;
+  for (const scale of [1.8, 2.8, 4.2, 6]) {
+    const pts = scaledBezierPoints(src, dst, scale);
+    if (!bezierHitsCards(pts, [src.rect, dst.rect], src, dst)) return cubicPath(src, pts.c1, pts.c2, dst);
+  }
   return roundedOrthogonal(src, dst);
 }
