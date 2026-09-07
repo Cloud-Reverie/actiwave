@@ -4,8 +4,9 @@
  * skill registry(prompt 模板)在 ./skills.ts——核心资产进 git,admin 只配路由。
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { BadRequestException, Injectable, Module, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { MockProvider, MiniMaxProvider, type LLMProvider } from "@actiwave/llm";
+import { MockImageGenerator, MiniMaxImageGenerator, type ImageGenerator } from "@actiwave/generation";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { and, eq } from "drizzle-orm";
@@ -88,6 +89,27 @@ export class LlmService {
       default:
         throw new BadRequestException(`未知的 LLM 渠道类型 "${type}"`);
     }
+  }
+
+  /** 图片生成器(同渠道同 key;image 端点在生成适配器,不在 LLM provider) */
+  async resolveImageGenerator(skill: string): Promise<{ generator: ImageGenerator; model: string }> {
+    const rows = await db
+      .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmRoutes)
+      .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmProviders.enabled, true), eq(cLlmModels.enabled, true)))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
+    }
+    const apiKey = decryptApiKey(row.provider.apiKeyEnc);
+    const generator =
+      row.provider.type === "minimax"
+        ? new MiniMaxImageGenerator({ apiKey, baseUrl: row.provider.baseUrl })
+        : new MockImageGenerator();
+    return { generator, model: row.model.model };
   }
 
   /** 用量落库(失败不阻塞主流程;成本=token×单价,毫元) */

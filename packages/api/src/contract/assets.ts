@@ -1,0 +1,76 @@
+/** 资产契约(ADR-019 MVP#2):生成发起/状态/采纳;文件本体经 /api/files/* 或 CDN 直出 */
+import { z } from "zod";
+import { defineEndpoint } from "./common";
+
+export const AssetStatusSchema = z.enum(["pending", "generating", "ready", "failed"]);
+export type AssetStatus = z.infer<typeof AssetStatusSchema>;
+
+export const AssetInfoSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["image", "video", "audio", "other"]),
+  status: AssetStatusSchema,
+  url: z.string().nullable(),
+  provenance: z.record(z.string(), z.unknown()).nullable(),
+  meta: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: z.string(),
+});
+export type AssetInfo = z.infer<typeof AssetInfoSchema>;
+
+export const AssetGenerateSchema = z.object({
+  kind: z.literal("image"),
+  prompt: z.string().min(1).max(2000),
+  skill: z.string().max(100).default("image.entity"),
+  width: z.number().int().min(256).max(2048).optional(),
+  height: z.number().int().min(256).max(2048).optional(),
+});
+export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
+
+/** 文件直出(dev local-disk;S3/CDN 后由域名承担)。body 是二进制,契约声明宽容类型 */
+export const filesEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/files/*", // fastify 通配路由注册为 *(漂移检查按字符串比对)
+  summary: "存储产物直出(local-disk 开发态;生产走 CDN)",
+  tag: "创作端",
+  auth: false,
+  params: { key: z.string() },
+  response: z.any(),
+  successStatus: 200,
+});
+
+export const assetEndpoints = [
+  defineEndpoint({
+    method: "POST",
+    path: "/api/creator/projects/{id}/assets/generate",
+    summary: "发起资产生成(入队/后台执行,秒回 assetId)",
+    tag: "创作端",
+    auth: true,
+    params: { id: z.uuid() },
+    body: AssetGenerateSchema,
+    response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
+    successStatus: 201,
+    extraErrors: { 404: "作品不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "GET",
+    path: "/api/creator/projects/{id}/assets/{assetId}",
+    summary: "资产状态(轮询;ready 后带 url)",
+    tag: "创作端",
+    auth: true,
+    params: { id: z.uuid(), assetId: z.uuid() },
+    response: AssetInfoSchema,
+    successStatus: 200,
+    extraErrors: { 404: "资产不存在(或不属于你)" },
+  }),
+  defineEndpoint({
+    method: "POST",
+    path: "/api/creator/projects/{id}/assets/{assetId}/adopt",
+    summary: "采纳:tmp 产物转正式(脱离生命周期过期;返回可挂 DSL 的 URL)",
+    tag: "创作端",
+    auth: true,
+    params: { id: z.uuid(), assetId: z.uuid() },
+    response: z.object({ ok: z.boolean(), url: z.string() }),
+    successStatus: 200,
+    extraErrors: { 404: "资产不存在或尚未生成完成" },
+  }),
+  filesEndpoint,
+] as const;

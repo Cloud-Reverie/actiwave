@@ -191,7 +191,7 @@ export const cAssets = pgTable(
       .notNull()
       .references(() => cProjects.id, { onDelete: "cascade" }),
     kind: assetKindEnum("kind").notNull(),
-    storageKey: text("storage_key").notNull(),
+    storageKey: text("storage_key"), // ready 后才有;pending/failed 为空
     status: assetStatusEnum("status").notNull().default("pending"),
     provenance: jsonb("provenance"),
     meta: jsonb("meta"),
