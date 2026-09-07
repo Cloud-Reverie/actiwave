@@ -33,9 +33,11 @@ import {
   type VariableUsage,
   CodexEntityCreateSchema,
   CodexEntityUpdateSchema,
+  CodexSlotSetSchema,
   type CodexEntityCreateInput,
   type CodexEntityInfo,
   type CodexEntityUpdateInput,
+  type CodexSlotSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
 
@@ -105,6 +107,17 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(CodexEntityUpdateSchema)) input: CodexEntityUpdateInput,
   ): Promise<CodexEntityInfo> {
     return this.projects.codexUpdate(user, id, slug, input);
+  }
+
+  /** 槽位图赋值(选图浮层确认后;图组文件经 AssetRef.variant 定位,ADR-025) */
+  @Put(":id/codex/:slug/slots")
+  codexSetSlot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(CodexSlotSetSchema)) input: CodexSlotSetInput,
+  ): Promise<CodexEntityInfo> {
+    return this.projects.codexSetSlot(user, id, slug, input);
   }
 
   /** 变量引用计数(多段路径;Nest 精确段优先,与 :id 不冲突) */

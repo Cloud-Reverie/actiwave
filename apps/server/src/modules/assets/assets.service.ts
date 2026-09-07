@@ -1,14 +1,34 @@
 /**
- * 资产模块(ADR-019):发起生成(建 pending 记录 + 入队,秒回 assetId)→ 状态查询 → 采纳转正。
+ * 资产模块(ADR-019/025):发起生成(建 pending 记录 + 入队,秒回 assetId)→ 状态查询 → 采纳转正
+ * → 资产库(目录树/上传/AI 子树只读)。
  * 生成执行在 apps/agent(队列消费);本模块只管鉴权/校验/入队/读状态。
- * 采纳时若 provenance 带 target(实体卡+槽位),把 AssetRef 回填实体卡 visual.slots(ADR-021)。
+ * 采纳时若 provenance 带 target(实体卡+槽位),把 AssetRef 回填实体卡 visual.slots(ADR-021),
+ * 并把资产物化进 AI/{实体名} 系统目录(ADR-025)。
  */
-import { Injectable, NotFoundException, ServiceUnavailableException, BadRequestException } from "@nestjs/common";
-import { Controller, Get, Param, Post, Body, Res, Query } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  HttpCode,
+  ConflictException,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  Param,
+  PayloadTooLargeException,
+  Post,
+  Query,
+  Req,
+  Res,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { z } from "zod";
-import { eq, and, desc, inArray } from "drizzle-orm";
-import type { FastifyReply } from "fastify";
-import { cAssets, cCodexEntities, cProjects } from "@actiwave/db";
+import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { cAssetFolders, cAssets, cCodexEntities, cProjects } from "@actiwave/db";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
@@ -19,6 +39,21 @@ import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate } from "../llm/skills";
+
+type AssetRow = typeof cAssets.$inferSelect;
+type FolderRow = typeof cAssetFolders.$inferSelect;
+
+/** 上传白名单单源(MVP 仅图片;扩展音视频在此加行,契约 extraErrors 文案同步) */
+const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number }> = {
+  "image/png": { ext: "png", maxBytes: 10 * 1024 * 1024 },
+  "image/jpeg": { ext: "jpg", maxBytes: 10 * 1024 * 1024 },
+  "image/webp": { ext: "webp", maxBytes: 10 * 1024 * 1024 },
+  "image/gif": { ext: "gif", maxBytes: 10 * 1024 * 1024 },
+};
+
+/** AI 子树根目录名(项目顶层保留名,用户目录不可占用) */
+const AI_FOLDER_NAME = "AI";
+const MAX_FOLDER_DEPTH = 5;
 
 const GenerateAssetSchema = z.object({
   kind: z.literal("image"),
@@ -45,6 +80,23 @@ function strSlotsOf(provenance: unknown): string[] {
   return typeof slot === "string" && slot ? [slot] : [];
 }
 
+/** 槽位 → 中文标签(库内文件卡名;不在模板词表的槽位显示原名) */
+function slotLabelOf(slot: string): string {
+  for (const list of Object.values(VISUAL_SLOT_TEMPLATES)) {
+    const hit = list.find((t) => t.slot === slot);
+    if (hit) return hit.label;
+  }
+  return slot;
+}
+
+/** Postgres 唯一约束冲突(23505):并发建同名目录时回落到重查。
+ *  drizzle 会把驱动错误包进 cause,两层都看。 */
+function isUniqueViolation(err: unknown): boolean {
+  const codeOf = (e: unknown): string | undefined =>
+    typeof e === "object" && e !== null ? (e as { code?: string }).code : undefined;
+  return codeOf(err) === "23505" || codeOf((err as { cause?: unknown } | null)?.cause) === "23505";
+}
+
 const EXT_CONTENT_TYPE: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -55,8 +107,65 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
 };
 
 @Injectable()
-export class AssetsService {
+export class AssetsService implements OnModuleInit {
   constructor(private readonly llm: LlmService) {}
+
+  /**
+   * 存量 AI 资产归类(幂等,ADR-025):已 ready 但还没挂目录的历史行(迁移前采纳的)
+   * 补挂 AI/{实体名}。启动时跑一次;行数 = 历史采纳量,量级安全。
+   */
+  async onModuleInit(): Promise<void> {
+    const rows = await db
+      .select({ id: cAssets.id, projectId: cAssets.projectId, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(and(eq(cAssets.source, "ai"), isNull(cAssets.folderId), eq(cAssets.status, "ready")));
+    if (rows.length === 0) return;
+    const entityNames = await this.entityNameMap([...new Set(rows.map((r) => r.projectId))]);
+    let fixed = 0;
+    for (const row of rows) {
+      const entitySlug = (row.provenance as { entitySlug?: string } | null)?.entitySlug ?? null;
+      try {
+        const folder = await this.ensureAiFolder(row.projectId, entitySlug);
+        await db
+          .update(cAssets)
+          .set({
+            folderId: folder.id,
+            displayName: entitySlug ? (entityNames.get(`${row.projectId}/${entitySlug}`) ?? entitySlug) : null,
+            updatedAt: new Date(),
+          })
+          .where(eq(cAssets.id, row.id));
+        fixed++;
+      } catch (err) {
+        console.error(`[assets] 存量归类失败 asset=${row.id}:`, err instanceof Error ? err.message : err);
+      }
+    }
+    console.log(`[assets] 存量 AI 资产归类完成:${fixed}/${rows.length}`);
+  }
+
+  /** 归属校验(所有项目域入口共用):不存在或不属于当前用户一律 404 */
+  private async assertOwnedProject(user: AuthUser, projectId: string): Promise<{ id: string; title: string }> {
+    const row = (
+      await db
+        .select({ id: cProjects.id, title: cProjects.title })
+        .from(cProjects)
+        .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)))
+        .limit(1)
+    )[0];
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    return row;
+  }
+
+  /** projectId + entitySlug → 实体当前名(目录显示名/资产名解析;删除的实体查不到) */
+  private async entityNameMap(projectIds: string[]): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    if (projectIds.length === 0) return map;
+    const rows = await db
+      .select({ projectId: cCodexEntities.projectId, slug: cCodexEntities.slug, name: cCodexEntities.name })
+      .from(cCodexEntities)
+      .where(inArray(cCodexEntities.projectId, projectIds));
+    for (const r of rows) map.set(`${r.projectId}/${r.slug}`, r.name);
+    return map;
+  }
 
   /**
    * 生成设定集图组:按实体类型选 imageset skill(codex.entity.*.imageset.generate),
@@ -156,6 +265,7 @@ export class AssetsService {
       slot?: string;
     },
   ): Promise<{ id: string; status: string }> {
+    await this.assertOwnedProject(user, projectId);
     const [row] = await db
       .insert(cAssets)
       .values({
@@ -242,14 +352,23 @@ export class AssetsService {
     return storage.publicUrl(row.storageKey);
   }
 
-  async get(projectId: string, assetId: string) {
-    const row = (
+  async get(user: AuthUser, projectId: string, assetId: string) {
+    // join 归属校验;select({ a: cAssets }) 投影避免 join 结果嵌套
+    const hit = (
       await db
-        .select()
+        .select({ a: cAssets })
         .from(cAssets)
-        .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)))
+        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
+        .where(
+          and(
+            eq(cAssets.id, assetId),
+            eq(cAssets.projectId, projectId),
+            eq(cProjects.ownerId, user.id),
+          ),
+        )
         .limit(1)
     )[0];
+    const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     const items = this.itemsOf(row.provenance);
     return {
@@ -346,8 +465,404 @@ export class AssetsService {
     };
   }
 
-  /** 采纳:tmp → 正式 key(脱离生命周期过期);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022) */
-  async adopt(projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
+  /** 采纳:tmp → 正式 key(脱离生命周期过期);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
+   *  同时物化 AI/{实体名} 系统目录并挂 folderId(ADR-025 资产库归类)。 */
+  async adopt(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
+    const hit = (
+      await db
+        .select({ a: cAssets })
+        .from(cAssets)
+        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
+        .where(
+          and(
+            eq(cAssets.id, assetId),
+            eq(cAssets.projectId, projectId),
+            eq(cProjects.ownerId, user.id),
+          ),
+        )
+        .limit(1)
+    )[0];
+    const row = hit?.a;
+    if (!row) throw new NotFoundException("资产不存在(或不属于你)");
+    if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
+    const items = this.itemsOf(row.provenance);
+    const finalKey = row.storageKey.replace("/tmp/", "/assets/");
+    // AI 子树目录(幂等 ensure):有 entitySlug → AI/{实体},否则 AI 根
+    const entitySlug = (row.provenance as { entitySlug?: string } | null)?.entitySlug ?? null;
+    const folder = await this.ensureAiFolder(projectId, entitySlug);
+    const entityNames = await this.entityNameMap([projectId]);
+    const displayName = entitySlug ? (entityNames.get(`${projectId}/${entitySlug}`) ?? entitySlug) : null;
+    if (items.length > 0) {
+      // 组图:逐文件转正,storageKey 保持目录前缀语义
+      for (const it of items) {
+        if (it.ext) await storage.move(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
+      }
+      await db
+        .update(cAssets)
+        .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      await this.backfillVisualSlots(projectId, row.provenance, assetId, items.map((it) => it.slot));
+      const first = items.find((it) => it.ext);
+      return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
+    }
+    await storage.move(row.storageKey, finalKey);
+    await db
+      .update(cAssets)
+      .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
+      .where(eq(cAssets.id, assetId));
+    await this.backfillVisualSlots(projectId, row.provenance, assetId, strSlotsOf(row.provenance));
+    return { ok: true, url: storage.publicUrl(finalKey) };
+  }
+
+  // ---------- 资产库(ADR-025) ----------
+
+  /** 目录上下文:项目全部目录行 + 显示名解析(system 实体目录 = 实体当前名,删除后回落 slug) */
+  private async folderContext(projectId: string) {
+    const rows = await db.select().from(cAssetFolders).where(eq(cAssetFolders.projectId, projectId));
+    const entityNames = await this.entityNameMap([projectId]);
+    const byId = new Map(rows.map((f) => [f.id, f]));
+    const displayOf = (f: FolderRow) =>
+      f.kind === "system" && f.entitySlug
+        ? (entityNames.get(`${projectId}/${f.entitySlug}`) ?? f.entitySlug)
+        : f.name;
+    return { rows, byId, displayOf };
+  }
+
+  /** 目录链显示名(自项目根到该目录,不含项目名;用于文件卡 path 前缀) */
+  private chainNames(folderId: string | null, ctx: Awaited<ReturnType<AssetsService["folderContext"]>>): string[] {
+    const names: string[] = [];
+    let cur = folderId ? ctx.byId.get(folderId) : undefined;
+    while (cur) {
+      names.unshift(ctx.displayOf(cur));
+      cur = cur.parentId ? ctx.byId.get(cur.parentId) : undefined;
+    }
+    return names;
+  }
+
+  /** 一行资产 → 库内文件卡(图组=每槽位一张;单张/上传=1 张)。variant=图组文件槽位(引用时写 AssetRef.variant) */
+  private expandAssetFiles(
+    rows: AssetRow[],
+    ctx: Awaited<ReturnType<AssetsService["folderContext"]>>,
+  ) {
+    const out: Array<{
+      assetId: string;
+      variant: string | null;
+      name: string;
+      path: string;
+      source: string;
+      kind: string;
+      url: string | null;
+      size: number | null;
+      createdAt: string;
+    }> = [];
+    for (const row of rows) {
+      const dir = this.chainNames(row.folderId, ctx);
+      const items = this.itemsOf(row.provenance).filter((it) => it.ext);
+      if (items.length > 0 && row.storageKey) {
+        for (const it of items) {
+          const name = slotLabelOf(it.slot);
+          out.push({
+            assetId: row.id,
+            variant: it.slot,
+            name,
+            path: [...dir, name].join("/"),
+            source: row.source,
+            kind: row.kind,
+            url: this.itemUrl(row.storageKey, it),
+            size: row.size,
+            createdAt: row.createdAt.toISOString(),
+          });
+        }
+      } else {
+        const name = row.displayName ?? row.id;
+        out.push({
+          assetId: row.id,
+          variant: null,
+          name,
+          path: [...dir, name].join("/"),
+          source: row.source,
+          kind: row.kind,
+          url: row.storageKey ? storage.publicUrl(row.storageKey) : null,
+          size: row.size,
+          createdAt: row.createdAt.toISOString(),
+        });
+      }
+    }
+    return out;
+  }
+
+  /** 库内可见条件:有产物且已转正(tmp 残稿不进库,未采纳的在任务队列页) */
+  private adoptedFilter(): SQL {
+    return sql`${cAssets.storageKey} is not null and ${cAssets.storageKey} not like '%/tmp/%'`;
+  }
+
+  /** AI 子树目录(幂等 ensure):AI 根(system)+ 可选实体目录(name=slug 稳定键,显示名读时解析) */
+  private async ensureAiFolder(projectId: string, entitySlug?: string | null): Promise<FolderRow> {
+    const findRoot = () =>
+      db
+        .select()
+        .from(cAssetFolders)
+        .where(
+          and(
+            eq(cAssetFolders.projectId, projectId),
+            isNull(cAssetFolders.parentId),
+            eq(cAssetFolders.name, AI_FOLDER_NAME),
+          ),
+        )
+        .limit(1);
+    let root = (await findRoot())[0];
+    if (!root) {
+      try {
+        root = (
+          await db
+            .insert(cAssetFolders)
+            .values({ projectId, parentId: null, name: AI_FOLDER_NAME, kind: "system" })
+            .returning()
+        )[0]!;
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        root = (await findRoot())[0]!;
+      }
+    }
+    if (!entitySlug) return root;
+    const findEntity = () =>
+      db
+        .select()
+        .from(cAssetFolders)
+        .where(
+          and(
+            eq(cAssetFolders.projectId, projectId),
+            eq(cAssetFolders.parentId, root!.id),
+            eq(cAssetFolders.name, entitySlug),
+          ),
+        )
+        .limit(1);
+    let folder = (await findEntity())[0];
+    if (!folder) {
+      try {
+        folder = (
+          await db
+            .insert(cAssetFolders)
+            .values({ projectId, parentId: root.id, name: entitySlug, kind: "system", entitySlug })
+            .returning()
+        )[0]!;
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        folder = (await findEntity())[0]!;
+      }
+    }
+    return folder;
+  }
+
+  /** 目录内容:面包屑 + 子目录 + 文件卡(folderId 缺省=项目根) */
+  async library(user: AuthUser, projectId: string, folderId?: string) {
+    const project = await this.assertOwnedProject(user, projectId);
+    const ctx = await this.folderContext(projectId);
+    const breadcrumb: Array<{ id: string | null; name: string }> = [{ id: null, name: project.title }];
+    let currentId: string | null = null;
+    if (folderId) {
+      const folder = ctx.byId.get(folderId);
+      if (!folder) throw new NotFoundException("目录不存在(或不属于你)");
+      currentId = folderId;
+      // 自当前目录向上走得到「当前 → … → 顶层」链,反转后接在项目根后面
+      const chain: Array<{ id: string | null; name: string }> = [];
+      let cur: FolderRow | undefined = folder;
+      while (cur) {
+        chain.push({ id: cur.id, name: ctx.displayOf(cur) });
+        cur = cur.parentId ? ctx.byId.get(cur.parentId) : undefined;
+      }
+      breadcrumb.push(...chain.reverse());
+    }
+    const folders = ctx.rows
+      .filter((f) => (f.parentId ?? null) === currentId)
+      .sort((a, b) =>
+        a.kind === b.kind ? a.name.localeCompare(b.name, "zh") : a.kind === "system" ? -1 : 1,
+      )
+      .map((f) => ({
+        id: f.id,
+        name: ctx.displayOf(f),
+        kind: f.kind,
+        entitySlug: f.entitySlug,
+        createdAt: f.createdAt.toISOString(),
+      }));
+    const rows = await db
+      .select()
+      .from(cAssets)
+      .where(
+        and(
+          eq(cAssets.projectId, projectId),
+          this.adoptedFilter(),
+          currentId ? eq(cAssets.folderId, currentId) : isNull(cAssets.folderId),
+        ),
+      )
+      .orderBy(desc(cAssets.createdAt));
+    return { breadcrumb, folders, files: this.expandAssetFiles(rows, ctx) };
+  }
+
+  /** 全项目可引用文件扁平列表(实体卡选图浮层) */
+  async listFiles(user: AuthUser, projectId: string, kind: "image" | "video" | "audio" | "other") {
+    await this.assertOwnedProject(user, projectId);
+    const ctx = await this.folderContext(projectId);
+    const rows = await db
+      .select()
+      .from(cAssets)
+      .where(
+        and(
+          eq(cAssets.projectId, projectId),
+          eq(cAssets.kind, kind),
+          eq(cAssets.status, "ready"),
+          this.adoptedFilter(),
+        ),
+      )
+      .orderBy(desc(cAssets.createdAt));
+    return { files: this.expandAssetFiles(rows, ctx) };
+  }
+
+  /** 新建用户目录:顶层保留名 AI;系统目录下不可建;深度 ≤ MAX_FOLDER_DEPTH */
+  async createFolder(user: AuthUser, projectId: string, input: { name: string; parentId?: string }) {
+    await this.assertOwnedProject(user, projectId);
+    const name = input.name.trim();
+    if (!name) throw new BadRequestException("目录名不能为空");
+    let parentId: string | null = null;
+    if (input.parentId) {
+      const ctx = await this.folderContext(projectId);
+      const parent = ctx.byId.get(input.parentId);
+      if (!parent) throw new NotFoundException("父目录不存在(或不属于你)");
+      if (parent.kind === "system") throw new BadRequestException("系统目录下不可创建目录");
+      let depth = 1;
+      let cur: FolderRow | undefined = parent;
+      while (cur?.parentId) {
+        depth++;
+        cur = ctx.byId.get(cur.parentId);
+      }
+      if (depth + 1 > MAX_FOLDER_DEPTH) {
+        throw new BadRequestException(`目录嵌套过深(最多 ${MAX_FOLDER_DEPTH} 层)`);
+      }
+      parentId = parent.id;
+    } else if (name === AI_FOLDER_NAME) {
+      throw new BadRequestException(`顶层目录名 "${AI_FOLDER_NAME}" 为系统保留`);
+    }
+    try {
+      const [row] = await db
+        .insert(cAssetFolders)
+        .values({ projectId, parentId, name, kind: "user" })
+        .returning();
+      return {
+        id: row!.id,
+        name: row!.name,
+        kind: row!.kind,
+        entitySlug: null,
+        createdAt: row!.createdAt.toISOString(),
+      };
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new BadRequestException("同名目录已存在");
+      throw err;
+    }
+  }
+
+  /** 删除空的用户目录(系统目录与非空目录拒绝) */
+  async deleteFolder(user: AuthUser, projectId: string, folderId: string): Promise<{ ok: boolean }> {
+    await this.assertOwnedProject(user, projectId);
+    const row = (
+      await db
+        .select()
+        .from(cAssetFolders)
+        .where(and(eq(cAssetFolders.id, folderId), eq(cAssetFolders.projectId, projectId)))
+        .limit(1)
+    )[0];
+    if (!row) throw new NotFoundException("目录不存在(或不属于你)");
+    if (row.kind === "system") throw new ForbiddenException("系统目录(AI 子树)不可删除");
+    const childFolder = (
+      await db.select({ id: cAssetFolders.id }).from(cAssetFolders).where(eq(cAssetFolders.parentId, folderId)).limit(1)
+    )[0];
+    if (childFolder) throw new ConflictException("目录非空:还有子目录");
+    const childAsset = (
+      await db.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.folderId, folderId)).limit(1)
+    )[0];
+    if (childAsset) throw new ConflictException("目录非空:还有文件,请先删除文件");
+    await db.delete(cAssetFolders).where(and(eq(cAssetFolders.id, folderId), eq(cAssetFolders.projectId, projectId)));
+    return { ok: true };
+  }
+
+  /**
+   * 上传(ADR-025 标准工作流,与存储后端解耦):校验白名单/大小 → 建 pending 行 → storage.put
+   * → ready。物理 key 只含 assetId(不含用户输入);put 失败删行不留脏数据。
+   */
+  async upload(
+    user: AuthUser,
+    projectId: string,
+    parts: Array<{ filename: string; mimetype: string; buffer: Buffer }>,
+    folderId?: string,
+  ) {
+    await this.assertOwnedProject(user, projectId);
+    if (parts.length === 0) throw new BadRequestException("没有收到文件");
+    if (folderId) {
+      const folder = (
+        await db
+          .select()
+          .from(cAssetFolders)
+          .where(and(eq(cAssetFolders.id, folderId), eq(cAssetFolders.projectId, projectId)))
+          .limit(1)
+      )[0];
+      if (!folder) throw new NotFoundException("目标目录不存在(或不属于你)");
+      if (folder.kind === "system") throw new BadRequestException("不能上传到系统目录");
+    }
+    const ctx = await this.folderContext(projectId);
+    const saved: AssetRow[] = [];
+    for (const part of parts) {
+      const rule = UPLOAD_RULES[part.mimetype];
+      if (!rule) {
+        throw new BadRequestException(
+          `不支持的文件类型:${part.mimetype || "未知"}(白名单:PNG/JPG/WebP/GIF)`,
+        );
+      }
+      if (part.buffer.length === 0) throw new BadRequestException(`文件 "${part.filename}" 为空`);
+      if (part.buffer.length > rule.maxBytes) {
+        throw new PayloadTooLargeException(
+          `文件 "${part.filename}" 超过大小上限(${Math.round(rule.maxBytes / 1024 / 1024)}MB)`,
+        );
+      }
+      const base = (part.filename.split(/[\\/]/).pop() ?? part.filename).replace(/\.[^.]+$/, "").trim();
+      const displayName = base.slice(0, 120) || "未命名";
+      const [row] = await db
+        .insert(cAssets)
+        .values({
+          projectId,
+          kind: "image",
+          status: "pending",
+          source: "upload",
+          displayName,
+          size: part.buffer.length,
+          mime: part.mimetype,
+          folderId: folderId ?? null,
+          provenance: { source: "upload", filename: part.filename },
+          createdBy: user.id,
+        })
+        .returning();
+      const assetId = row!.id;
+      const key = `${projectId}/assets/${assetId}.${rule.ext}`;
+      try {
+        await storage.put(key, new Uint8Array(part.buffer), part.mimetype);
+      } catch (err) {
+        console.error(`[assets] 上传落盘失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+        await db.delete(cAssets).where(eq(cAssets.id, assetId));
+        throw new ServiceUnavailableException("文件保存失败,请重试");
+      }
+      const [ready] = await db
+        .update(cAssets)
+        .set({ storageKey: key, status: "ready", updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId))
+        .returning();
+      saved.push(ready!);
+    }
+    return { files: this.expandAssetFiles(saved, ctx) };
+  }
+
+  /**
+   * 删除上传资产(连带存储文件):AI 产物只读;被实体卡槽位/作品封面引用时 409(message 带引用清单)。
+   */
+  async deleteAsset(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
+    await this.assertOwnedProject(user, projectId);
     const row = (
       await db
         .select()
@@ -356,24 +871,45 @@ export class AssetsService {
         .limit(1)
     )[0];
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
-    if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
-    const items = this.itemsOf(row.provenance);
-    const finalKey = row.storageKey.replace("/tmp/", "/assets/");
-    if (items.length > 0) {
-      // 组图:逐文件转正,storageKey 保持目录前缀语义
-      for (const it of items) {
-        if (it.ext) await storage.move(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
+    if (row.source === "ai") throw new ForbiddenException("AI 生成资产不可删除");
+
+    const refs: string[] = [];
+    const entities = await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId));
+    for (const e of entities) {
+      const parsed = EntityCard.safeParse(e.doc);
+      if (!parsed.success) continue;
+      for (const s of parsed.data.visual.slots) {
+        if (s.asset.assetId === assetId) refs.push(`实体「${e.name}」的槽位「${slotLabelOf(s.slot)}」`);
       }
-      await db.update(cAssets).set({ storageKey: finalKey, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
-      await this.backfillVisualSlots(projectId, row.provenance, assetId, items.map((it) => it.slot));
-      const first = items.find((it) => it.ext);
-      return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
     }
-    await storage.move(row.storageKey, finalKey);
-    await db.update(cAssets).set({ storageKey: finalKey, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
-    await this.backfillVisualSlots(projectId, row.provenance, assetId, strSlotsOf(row.provenance));
-    return { ok: true, url: storage.publicUrl(finalKey) };
+    const proj = (
+      await db
+        .select({ cover: cProjects.coverAssetId, styleRef: cProjects.styleRefAssetId })
+        .from(cProjects)
+        .where(eq(cProjects.id, projectId))
+        .limit(1)
+    )[0];
+    if (proj?.cover === assetId) refs.push("作品封面");
+    if (proj?.styleRef === assetId) refs.push("画风参考图");
+    if (refs.length > 0) throw new ConflictException(`资产仍被引用:${refs.join(";")}`);
+
+    const items = this.itemsOf(row.provenance).filter((it) => it.ext);
+    try {
+      if (row.storageKey) {
+        if (items.length > 0) {
+          for (const it of items) await storage.delete(`${row.storageKey}/${it.slot}.${it.ext}`);
+        } else {
+          await storage.delete(row.storageKey);
+        }
+      }
+    } catch (err) {
+      // 文件清理失败不阻塞行删除(孤儿文件由存储生命周期兜底);行删了引用方就已安全
+      console.error(`[assets] 删除文件失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+    }
+    await db.delete(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
+    return { ok: true };
   }
+
 
   /**
    * 回填实体卡视觉槽位:同 slot 覆盖旧引用(旧资产留在 assets 表,tmp 残稿走生命周期过期),
@@ -440,22 +976,102 @@ export class AssetsController {
     return this.assets.generateImageset(user, id, input);
   }
 
+  @Get(":id/assets/library")
+  library(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query(new ZodValidationPipe(z.object({ folderId: z.string().uuid().optional() })))
+    query: { folderId?: string },
+  ) {
+    return this.assets.library(user, id, query.folderId);
+  }
+
+  @Get(":id/assets/files")
+  files(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query(
+      new ZodValidationPipe(
+        z.object({ kind: z.enum(["image", "video", "audio", "other"]).default("image") }),
+      ),
+    )
+    query: { kind: "image" | "video" | "audio" | "other" },
+  ) {
+    return this.assets.listFiles(user, id, query.kind);
+  }
+
+  @Post(":id/assets/folders")
+  createFolder(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({ name: z.string().trim().min(1).max(40), parentId: z.string().uuid().optional() }),
+      ),
+    )
+    input: { name: string; parentId?: string },
+  ) {
+    return this.assets.createFolder(user, id, input);
+  }
+
+  @Delete(":id/assets/folders/:folderId")
+  deleteFolder(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("folderId", new ZodValidationPipe(z.uuid())) folderId: string,
+  ) {
+    return this.assets.deleteFolder(user, id, folderId);
+  }
+
+  /** multipart 上传:控制器只做流→buffer 收集,校验/入库全在 service(标准工作流) */
+  @Post(":id/assets/upload")
+  async upload(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query(new ZodValidationPipe(z.object({ folderId: z.string().uuid().optional() })))
+    query: { folderId?: string },
+    @Req() req: FastifyRequest,
+  ) {
+    const parts: Array<{ filename: string; mimetype: string; buffer: Buffer }> = [];
+    for await (const part of req.files()) {
+      const buffer = await part.toBuffer();
+      if (part.file.truncated) {
+        throw new PayloadTooLargeException(`文件 "${part.filename}" 超过大小上限(10MB)`);
+      }
+      parts.push({ filename: part.filename, mimetype: part.mimetype, buffer });
+    }
+    return this.assets.upload(user, id, parts, query.folderId);
+  }
+
+  @Delete(":id/assets/:assetId")
+  deleteAsset(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
+  ) {
+    return this.assets.deleteAsset(user, id, assetId);
+  }
+
   @Get(":id/assets/:assetId")
   get(
+    @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
   ) {
-    return this.assets.get(id, assetId);
+    return this.assets.get(user, id, assetId);
   }
 
+  @HttpCode(200)
   @Post(":id/assets/:assetId/adopt")
   adopt(
+    @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
   ) {
-    return this.assets.adopt(id, assetId);
+    return this.assets.adopt(user, id, assetId);
   }
 
+  @HttpCode(200)
   @Post(":id/assets/:assetId/retry")
   retry(
     @CurrentUser() user: AuthUser,

@@ -21,9 +21,9 @@ import type {
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage } from "@actiwave/api";
 import { EntityCard, Graph, Shot, collectConditionVars, extractMentions, validateGraph, validateShotChoices, validateVariables, type Beat } from "@actiwave/dsl";
-import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, ShotDetail } from "@actiwave/api";
+import type { CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail } from "@actiwave/api";
 import { cAssets } from "@actiwave/db";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
@@ -249,8 +249,11 @@ export class ProjectsService {
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
         slots: card.visual.slots.map((s) => ({
           slot: s.slot,
-          // 图组:槽位级 URL;旧单张:整行单 URL(null 键)
-          url: urlOf.get(s.asset.assetId)?.get(s.slot) ?? urlOf.get(s.asset.assetId)?.get(null) ?? null,
+          // 图组:AssetRef.variant 优先(跨实体/跨槽位挂图,ADR-025),回落槽位名;旧单张:整行单 URL(null 键)
+          url:
+            urlOf.get(s.asset.assetId)?.get(s.asset.variant ?? s.slot) ??
+            urlOf.get(s.asset.assetId)?.get(null) ??
+            null,
         })),
       },
     };
@@ -325,6 +328,56 @@ export class ProjectsService {
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card });
     if (!ok) throw new NotFoundException("实体卡不存在(或不属于你)");
     return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card });
+  }
+
+  /**
+   * 槽位图赋值(ADR-025 选图浮层确认后调用,立即落库):
+   * 校验资产(ready+image+本项目)→ 写 visual.slots(图组显式写 AssetRef.variant 定位来源文件槽位,
+   * 跨实体/跨槽位挂图解析不悬空);assetId=null 清空该槽位。
+   */
+  async codexSetSlot(user: AuthUser, id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findCodexRow(id, slug);
+    if (!existing) throw new NotFoundException("实体卡不存在(或不属于你)");
+    const card = EntityCard.parse(existing.doc);
+
+    const urlOf = new Map<string, Map<string | null, string>>();
+    if (input.assetId) {
+      const asset = (
+        await db
+          .select()
+          .from(cAssets)
+          .where(and(eq(cAssets.id, input.assetId), eq(cAssets.projectId, id)))
+          .limit(1)
+      )[0];
+      if (!asset) throw new BadRequestException("资产不存在(或不属于本作品)");
+      if (asset.kind !== "image") throw new BadRequestException("槽位图必须是图片资产");
+      if (asset.status !== "ready" || !asset.storageKey) throw new BadRequestException("资产尚未就绪(生成中或已失败)");
+      const items = (asset.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      if (Array.isArray(items) && items.length > 0) {
+        // 图组:来源文件槽位 = variant ?? 目标槽位;必须真实存在且已生成
+        const sourceSlot = input.variant ?? input.slot;
+        const hit = items.find((it) => it?.slot === sourceSlot && it.ext);
+        if (!hit?.ext || !asset.storageKey) throw new BadRequestException("图组资产中不存在该文件槽位");
+        card.visual.slots = [
+          ...card.visual.slots.filter((s) => s.slot !== input.slot),
+          { slot: input.slot, asset: { assetId: input.assetId, variant: sourceSlot } },
+        ];
+        urlOf.set(asset.id, new Map([[sourceSlot, storage.publicUrl(`${asset.storageKey}/${sourceSlot}.${hit.ext}`)]]));
+      } else {
+        card.visual.slots = [
+          ...card.visual.slots.filter((s) => s.slot !== input.slot),
+          { slot: input.slot, asset: { assetId: input.assetId } },
+        ];
+        urlOf.set(asset.id, new Map([[null, storage.publicUrl(asset.storageKey)]]));
+      }
+    } else {
+      card.visual.slots = card.visual.slots.filter((s) => s.slot !== input.slot);
+    }
+    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card });
+    if (!ok) throw new NotFoundException("实体卡不存在(或不属于你)");
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card }, urlOf);
   }
 
   /**
