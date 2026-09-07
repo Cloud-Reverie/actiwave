@@ -301,6 +301,21 @@ export default function CodexCanvasPage() {
   );
 }
 
+/** 实体卡生图 prompt 模板:按类型给画面语言;明确"只有主体本身、无文字/边框/水印",
+ *  否则模型会把「设定卡立绘」之类的词理解成带字卡片(image-01 实测会渲染汉字)。 */
+function buildEntityImagePrompt(type: string, name: string, profile: string): string {
+  const brief = profile.trim().slice(0, 300) || "";
+  const clean = "画面中不出现任何文字、字母、数字、边框、水印、标签";
+  if (type === "scene") {
+    return `游戏场景概念图:${brief ? brief : name}。水彩手绘风,视野开阔,氛围完整,纯画面。${clean}`;
+  }
+  if (type === "character") {
+    return `游戏角色立绘:${name}。${brief}。水彩手绘风,单人全身立绘,居中,简洁纯色渐变背景,只画人物本身。${clean}`;
+  }
+  // item / custom:物品本体图
+  return `游戏物品设定图:${name}。${brief}。水彩手绘风,画面中只有该物品本体,居中,轻微投影,简洁纯色背景,不要场景不要人物。${clean}`;
+}
+
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 立绘生成预览)。
  *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。 */
 function EntityControls({
@@ -352,7 +367,7 @@ function EntityControls({
     try {
       const started = await api.creatorGenerateAsset(projectId, {
         kind: "image",
-        prompt: `互动影游设定卡立绘:${name}。类型:${codexTypeLabel(type)}。设定:${profile.slice(0, 300) || "(暂无简介,按名称合理发挥)"},水彩手绘风,构图干净`,
+        prompt: buildEntityImagePrompt(type, name, profile),
         skill: "image.entity",
         width: 1024,
         height: 1024,
