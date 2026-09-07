@@ -475,6 +475,14 @@ a.admin-menu-item.active {
   border-bottom: 0;
 }
 
+/* 行可点(ListView onRowClick,如 skill 管理点行开编辑面板) */
+.admin-table tbody tr.row-clickable {
+  cursor: pointer;
+}
+.admin-table tbody tr.row-clickable:hover td {
+  background: #f9fafb;
+}
+
 .row-action {
   display: inline-block;
   margin-left: 8px;
@@ -2191,6 +2199,30 @@ button.ghost {
 .row-sub {
   color: #94a3b8;
   font-size: 12px;
+}
+
+/* skill 管理页:已被 admin 覆盖的字段标记 */
+.pill-overridden {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* SideSheet 内小节标题(skill 编辑器:提示词/格式/参数分区) */
+.sheet-label {
+  display: block;
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+.sheet-label .pill-overridden {
+  margin-left: 6px;
+  font-weight: 400;
 }
 
 .right {

@@ -17,6 +17,7 @@ import type {
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
+  LlmSkillSetInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -391,4 +392,11 @@ export function useAdminLlmRegisterModel() {
 export function useAdminLlmSetRoute() {
   const invalidate = useInvalidateLlm();
   return useMutation({ mutationFn: (input: LlmRouteSetInput) => api.adminLlmSetRoute(input), onSuccess: invalidate });
+}
+export function useAdminLlmSetSkill() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({
+    mutationFn: (v: { skill: string; input: LlmSkillSetInput }) => api.adminLlmSetSkill(v.skill, v.input),
+    onSuccess: invalidate,
+  });
 }

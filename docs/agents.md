@@ -108,16 +108,17 @@ web ──HTTP──> server ──enqueue──> queue(Postgres)──> apps/ag
 
 接入 LLM 后,渠道密钥/模型/路由/预算是运营资源,需要一个管理页。底座现成:动态 RBAC(ADR-008~012)+ /admin 页面框架,新开 `/admin/llm` 路径规则即可。
 
-**定位(最重要的边界):admin 管"资源与路由",不管"能力与提示词"。**
+**定位(最重要的边界):admin 管"资源、路由与文案调优",不管"能力定义"。**
 
 - 管:渠道密钥、模型注册、skill→模型路由、预算限额、总开关——运营资源,环境相关、改动频繁,进 admin 合理。
-- 不管:skill 定义与 prompt 文本。提示词是核心资产("内容模型自有"),版本化在 git 走代码评审;页面上贴 prompt 就上线,连"上周改了什么"都查不出来。
+- 管(ADR-020 修订):skill 的 **prompt 文案与输出格式**——代码 registry 仍是默认值单源(有哪些 skill、模板能引用什么变量是代码活),admin 页面按字段覆盖 systemPrompt/userTemplate/format(c_llm_skills 表,NULL=用默认,可一键还原)。
+- 不管:skill 的存在与变量逻辑。新增 skill、改输入输出结构,仍走代码 + git 评审。
 
 四个功能块:
 
 1. **渠道管理**(llm_providers 表):类型(minimax/openai/glm/deepseek…)、base URL、API key(**只写不读**:落库加密,页面永远显示 `sk-****`)、启停。MiniMax-M3 是第一条记录。
 2. **模型注册**(llm_models 表):渠道下挂模型,标模态(text/image/audio)、单价(进/出 token 或按张)、上下文长度——单价是计量计费的基础数据。
-3. **Skill 路由**:skill 清单是**代码常量 registry**(每个 skill 声明:输入 schema/输出 schema/prompt 模板),admin 只配"这个 skill 用哪个渠道哪个模型 + 参数(temperature/maxTokens)+ 降级备选"。换厂商零代码零部署。
+3. **Skill 管理**(c_llm_skills 覆盖表):prompt 文案/输出格式的 admin 覆盖层(ADR-020);参数(temperature/maxTokens)与模型指向在路由页配。换厂商零代码零部署。
 4. **计量与治理**(llm_usage 表):流水(谁/哪个作品/哪个 skill/token 数/按单价估算的成本)+ admin 列表页;按用户/作品的日预算熔断;**全局总开关**(出事一键停 AI)。
 
 ## 3.6 创作端用户触点(网页上哪儿用到 LLM)

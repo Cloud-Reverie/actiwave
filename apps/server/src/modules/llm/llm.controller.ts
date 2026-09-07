@@ -9,7 +9,7 @@ import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "./llm.service";
-import { SKILLS } from "./skills";
+import { SKILLS, buildMessages } from "./skills";
 
 const ProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
@@ -33,6 +33,12 @@ const RouteSetSchema = z.object({
 
 const SkillRunSchema = z.object({
   input: z.record(z.string(), z.unknown()).default({}),
+});
+
+const SkillSetSchema = z.object({
+  systemPrompt: z.string().max(20000).nullable().optional(),
+  userTemplate: z.string().max(20000).nullable().optional(),
+  format: z.enum(["text", "json"]).nullable().optional(),
 });
 
 @Controller("admin/llm")
@@ -86,9 +92,15 @@ export class LlmAdminController {
 
   @Get("skills")
   listSkills() {
-    return {
-      items: Object.values(SKILLS).map((s) => ({ key: s.key, summary: s.summary, maxTokens: s.maxTokens, temperature: s.temperature })),
-    };
+    return this.llm.listSkills();
+  }
+
+  @Put("skills/:skill")
+  setSkill(
+    @Param("skill", new ZodValidationPipe(z.string().min(1).max(100))) skill: string,
+    @Body(new ZodValidationPipe(SkillSetSchema)) input: { systemPrompt?: string | null; userTemplate?: string | null; format?: string | null },
+  ) {
+    return this.llm.setSkillOverride({ skill, ...input });
   }
 }
 
@@ -116,8 +128,8 @@ export class LlmSkillController {
       res.code(404).send({ message: `未知 skill "${skill}"` });
       return;
     }
-    const resolved = await this.llm.resolve(skill);
-    const messages = def.build({ ...body.input, projectId });
+    const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
+    const messages = buildMessages(def, override, { ...body.input, projectId });
     res.raw.setHeader("content-type", "text/event-stream");
     res.raw.setHeader("cache-control", "no-cache");
     res.raw.setHeader("connection", "keep-alive");

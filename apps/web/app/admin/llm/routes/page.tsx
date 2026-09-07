@@ -53,7 +53,7 @@ export default function AdminLlmRoutesPage() {
         <section className="admin-subsection">
           <h2>新增 / 切换路由</h2>
           <p className="admin-page-hint">
-            Skill 清单与提示词在代码库维护(admin 只读);这里只配「skill → 模型」,换厂商/模型零代码。
+            这里配「skill → 模型」与参数,换厂商/模型零代码;提示词与输出格式在 Skill 管理页维护。
           </p>
           <div className="admin-inline-form">
             <select value={form.skill} onChange={(e) => setForm({ ...form, skill: e.target.value })}>

@@ -184,3 +184,13 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 #### P-29 · EdgeProps 类型上没有 curvature;每批提交前必须 tsc --noEmit
 
 FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构建才炸(next build 的 worker 报 TS)。curvature 是 `getBezierPath` 的参数,不在 `EdgeProps` 上,不传即用默认值(与 RF 引擎渲染一致)。同一教训两次(P-24 同族):**改动跨包(dsl/api/server/web)的批次,提交前逐包 `tsc --noEmit`,别把类型检查留给生产构建**。
+
+#### P-30 · 手动改迁移后快照不同步,drizzle-kit generate 会"幽灵重放"
+- 症状:0008 手编 SQL 只含 `DROP NOT NULL`,但 `db:generate` 0009 时自动多生成一条相同的 `ALTER c_assets storage_key DROP NOT NULL`——对已 nullable 的列是无害 no-op,却污染新迁移语义。
+- 根因:0008 是直接写的 SQL(坑单惯例:线上已执行过),`drizzle/meta/*_snapshot.json` 从未记录该列已 nullable;drizzle-kit 对比的是「最新 snapshot vs 当前 schema」,差额被算进下一个迁移。
+- 对策:手编迁移后记得同步 snapshot(diff 太大就接受一次幽灵重放,注释说明);不要把生成的多余 ALTER 手删——下次 generate 还会再吐。
+
+#### P-31 · Next dev 的 .next 缓存会在样式热更后损坏(页面白屏只剩黑背景)
+- 症状:dev 期间页面突然全黑,DOM 只有骨架,浏览器报 CSS 404(`/_next/static/css/app/layout.css` 404)。
+- 根因:Next.js 15 dev 的产物缓存损坏(globals.css 高频编辑时偶发),进程还活但静态资源服务失效。
+- 对策:kill web 进程 + `rm -rf apps/web/.next` + 重启,即恢复。判断依据:curl 页面 200 但 CSS 404 = 缓存坏,不是代码错。

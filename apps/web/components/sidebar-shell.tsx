@@ -45,6 +45,11 @@ export function SidebarShell({
   };
 
   const isCollapsed = collapsed === true;
+
+  // 选中态:前缀命中者取最长(否则 /admin/llm 会与 /admin/llm/routes 等子页同时高亮)
+  const activePrefix = items
+    .filter((i) => i.live && pathname.startsWith(i.matchPrefix))
+    .reduce((best, i) => (i.matchPrefix.length > best.length ? i.matchPrefix : best), "");
   const chevron = (
     <svg
       viewBox="0 0 24 24"
@@ -103,7 +108,7 @@ export function SidebarShell({
               key={item.matchPrefix}
               href={item.href}
               className={`admin-menu-item${
-                pathname.startsWith(item.matchPrefix) ? " active" : ""
+                item.matchPrefix === activePrefix ? " active" : ""
               }`}
               title={item.label}
             >

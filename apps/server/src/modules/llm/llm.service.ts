@@ -1,16 +1,17 @@
 /**
  * LLM 模块(ADR-019):渠道/模型/路由的 admin CRUD + 创作端 skill 执行。
  * 密钥 AES-256-GCM 加密落库(APP_SECRET),只写不读(接口永不回传明文)。
- * skill registry(prompt 模板)在 ./skills.ts——核心资产进 git,admin 只配路由。
+ * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { MockProvider, MiniMaxProvider, type LLMProvider } from "@actiwave/llm";
 import { MockImageGenerator, MiniMaxImageGenerator, type ImageGenerator } from "@actiwave/generation";
-import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage } from "@actiwave/db";
 import { db } from "../../infra/db/client";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
+import { SKILLS } from "./skills";
 
 // ---------- 密钥加密(只写不读:解密仅在 server 内调 provider 时发生) ----------
 
@@ -215,7 +216,13 @@ export class LlmService {
       })
       .onConflictDoUpdate({
         target: cLlmRoutes.skill,
-        set: { modelId: input.modelId, maxTokens: input.maxTokens, updatedAt: new Date() },
+        // excluded.* = 本次 insert 值:切换路由时未传的参数一并清空(旧值残留曾漏掉 temperature)
+        set: {
+          modelId: input.modelId,
+          maxTokens: sql`excluded.max_tokens`,
+          temperature: sql`excluded.temperature`,
+          updatedAt: new Date(),
+        },
       });
     return { ok: true };
   }
@@ -235,5 +242,66 @@ export class LlmService {
     return {
       items: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })).reverse(),
     };
+  }
+
+  /** admin:skill 配置视图 = 代码默认 + DB 覆盖字段级合并(overridden 标记哪些字段被 admin 改过) */
+  async listSkills() {
+    const overrides = await db.select().from(cLlmSkills);
+    const byKey = new Map(overrides.map((r) => [r.skill, r]));
+    return {
+      items: Object.values(SKILLS).map((s) => {
+        const o = byKey.get(s.key);
+        return {
+          key: s.key,
+          summary: s.summary,
+          vars: [...s.vars],
+          systemPrompt: o?.systemPrompt ?? s.systemPrompt,
+          userTemplate: o?.userTemplate ?? s.userTemplate,
+          format: (o?.format ?? s.format) as "text" | "json",
+          maxTokens: s.maxTokens,
+          temperature: s.temperature,
+          overridden: {
+            systemPrompt: o?.systemPrompt != null,
+            userTemplate: o?.userTemplate != null,
+            format: o?.format != null,
+          },
+        };
+      }),
+    };
+  }
+
+  /** admin:保存 skill 覆盖(skill 必须在代码 registry;前端全量提交,值=代码默认的归一化为 null,保证 overridden 只数真实差异) */
+  async setSkillOverride(input: {
+    skill: string;
+    systemPrompt?: string | null;
+    userTemplate?: string | null;
+    format?: string | null;
+  }) {
+    const def = SKILLS[input.skill];
+    if (!def) throw new NotFoundException(`未知 skill "${input.skill}"`);
+    const norm = (v: string | null | undefined, dflt: string) => (v == null || v === dflt ? null : v);
+    await db
+      .insert(cLlmSkills)
+      .values({
+        skill: input.skill,
+        systemPrompt: norm(input.systemPrompt, def.systemPrompt),
+        userTemplate: norm(input.userTemplate, def.userTemplate),
+        format: norm(input.format, def.format),
+      })
+      .onConflictDoUpdate({
+        target: cLlmSkills.skill,
+        set: {
+          systemPrompt: sql`excluded.system_prompt`,
+          userTemplate: sql`excluded.user_template`,
+          format: sql`excluded.format`,
+          updatedAt: new Date(),
+        },
+      });
+    return { ok: true };
+  }
+
+  /** skill 执行时读取覆盖层(无则 null) */
+  async getSkillOverride(skill: string) {
+    return (await db.select().from(cLlmSkills).where(eq(cLlmSkills.skill, skill)).limit(1))[0] ?? null;
   }
 }

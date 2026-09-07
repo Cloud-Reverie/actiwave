@@ -78,10 +78,29 @@ export type LlmUsageItem = z.infer<typeof LlmUsageItemSchema>;
 export const LlmSkillInfoSchema = z.object({
   key: z.string(),
   summary: z.string(),
+  /** user 模板可用变量(渲染逻辑在代码,admin 只引用) */
+  vars: z.array(z.string()),
+  systemPrompt: z.string(),
+  userTemplate: z.string(),
+  format: z.enum(["text", "json"]),
+  /** 代码默认参数(实际生效值可被路由覆盖,见路由管理) */
   maxTokens: z.number().int(),
   temperature: z.number(),
+  overridden: z.object({
+    systemPrompt: z.boolean(),
+    userTemplate: z.boolean(),
+    format: z.boolean(),
+  }),
 });
 export type LlmSkillInfo = z.infer<typeof LlmSkillInfoSchema>;
+
+/** skill 配置覆盖:字段 null=还原代码默认(admin 全量提交三字段) */
+export const LlmSkillSetSchema = z.object({
+  systemPrompt: z.string().max(20000).nullable().optional(),
+  userTemplate: z.string().max(20000).nullable().optional(),
+  format: z.enum(["text", "json"]).nullable().optional(),
+});
+export type LlmSkillSetInput = z.infer<typeof LlmSkillSetSchema>;
 
 /** SSE 流式端点:响应是 text/event-stream,这里声明为宽容类型(客户端按事件流处理) */
 export const LlmSkillStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !== undefined);
@@ -183,11 +202,23 @@ export const llmEndpoints = [
   defineEndpoint({
     method: "GET",
     path: "/api/admin/llm/skills",
-    summary: "skill registry 清单(代码常量,admin 只读)",
+    summary: "skill 配置列表(代码默认 + admin 覆盖合并视图,overridden 标记被改字段)",
     tag: adminTag,
     auth: true,
     response: z.object({ items: z.array(LlmSkillInfoSchema) }),
     successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "PUT",
+    path: "/api/admin/llm/skills/{skill}",
+    summary: "保存 skill 配置覆盖(systemPrompt/userTemplate/format;字段 null=还原代码默认)",
+    tag: adminTag,
+    auth: true,
+    params: { skill: z.string().min(1).max(100) },
+    body: LlmSkillSetSchema,
+    response: z.object({ ok: z.boolean() }),
+    successStatus: 200,
+    extraErrors: { 404: "未知 skill(清单由代码 registry 决定)" },
   }),
   defineEndpoint({
     method: "GET",

@@ -64,6 +64,13 @@
       "when": 1788732489919,
       "tag": "0008_normal_screwball",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1788769083432,
+      "tag": "0009_cute_victor_mancha",
+      "breakpoints": true
     }
   ]
 }

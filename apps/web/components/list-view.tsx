@@ -26,6 +26,8 @@ interface ListViewProps<T> {
   rows: readonly T[] | undefined;
   getRowKey: (row: T) => string;
   loading?: boolean;
+  /** 行点击(如打开编辑面板);设置后行显示指针样式 */
+  onRowClick?: (row: T) => void;
   /** 业务侧错误(加载失败 / 操作失败),多段时自行拼接 */
   error?: string | null;
   emptyText?: string;
@@ -48,6 +50,7 @@ export function ListView<T>({
   rows,
   getRowKey,
   loading,
+  onRowClick,
   error,
   emptyText = "暂无数据",
   total,
@@ -92,7 +95,11 @@ export function ListView<T>({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={getRowKey(row)}>
+                <tr
+                  key={getRowKey(row)}
+                  className={onRowClick ? "row-clickable" : undefined}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                >
                   {columns.map((c) => (
                     <td key={c.key} style={{ textAlign: alignOf(c) }}>
                       {c.render(row)}

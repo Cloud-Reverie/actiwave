@@ -284,6 +284,17 @@ export const cLlmRoutes = pgTable("c_llm_routes", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Skill 配置覆盖:prompt 文案/输出格式的 admin 覆盖层(ADR-020)。
+ *  代码 registry(skills 默认模板/变量逻辑)是单源默认值;这里字段级 NULL = 用代码默认。
+ *  skill 是否存在由代码 registry 决定——本表只覆盖文案,不增删能力。 */
+export const cLlmSkills = pgTable("c_llm_skills", {
+  skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
+  systemPrompt: text("system_prompt"), // NULL=用代码默认
+  userTemplate: text("user_template"), // NULL=用代码默认;{{var}} 占位由代码渲染
+  format: text("format"), // "text" | "json";NULL=用代码默认
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** LLM 用量流水:谁/哪个作品/哪个 skill/多少 token/估算成本(毫元);admin 列表 + 预算熔断的数据源 */
 export const cLlmUsage = pgTable(
   "c_llm_usage",
@@ -304,6 +315,7 @@ export const cLlmUsage = pgTable(
 export type CLlmProviderRow = typeof cLlmProviders.$inferSelect;
 export type CLlmModelRow = typeof cLlmModels.$inferSelect;
 export type CLlmRouteRow = typeof cLlmRoutes.$inferSelect;
+export type CLlmSkillRow = typeof cLlmSkills.$inferSelect;
 export type CLlmUsageRow = typeof cLlmUsage.$inferSelect;
 
 export type CProjectRow = typeof cProjects.$inferSelect;

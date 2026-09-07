@@ -91,6 +91,7 @@ import {
   LlmRouteSetSchema,
   LlmUsageItemSchema,
   LlmSkillInfoSchema,
+  LlmSkillSetSchema,
   llmEndpoints,
   assetEndpoints,
   AssetInfoSchema,
@@ -110,6 +111,7 @@ import type {
   LlmRouteSetInput,
   LlmUsageItem,
   LlmSkillInfo,
+  LlmSkillSetInput,
 } from "./contract";
 import { z } from "zod";
 
@@ -386,6 +388,10 @@ export const api = {
     request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
+  adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>
+    request("PUT", fillPath("/api/admin/llm/skills/{skill}", { skill }), input).then((d) =>
+      z.object({ ok: z.boolean() }).parse(d),
+    ),
 
   // ---------- 资产(ADR-019 MVP#2) ----------
   creatorGenerateAsset: (id: string, input: AssetGenerateInput): Promise<{ id: string; status: string }> =>

@@ -162,3 +162,17 @@
 **备选与否决**:server 内嵌 worker module(同进程双跑,资源隔离落空,否决);NAS(资产要出公网给玩家,否决;仅留作个人冷备)。
 
 **后果**:生成请求异步化,前端以轮询起步;两服务共享 `@actiwave/db` 迁移单源,agent 不得私建表;新 Docker 依赖 minio(MVP)。
+
+## ADR-020 · Skill 配置双层:代码 registry 为默认单源,admin 按字段覆盖 prompt/输出格式(2026-09-07)
+
+**背景**:ADR-019 定过边界"admin 管资源与路由,不管 prompt"。落地后发现该边界偏硬:扩写简介这类文案,调一句话不值得发版;但 skill 的输入输出结构、模板能引用什么变量(name/typeLabel/profileHint…)又是代码逻辑,放页面改必坏。
+
+**决策**:
+- **双层结构**:代码 `skills.ts` 的 SkillDef 从「build() 自由组装」重构为**声明式默认配置**(vars/systemPrompt/userTemplate/format/参数 + `variables()` 变量计算);新表 `c_llm_skills` 存 admin 覆盖(systemPrompt/userTemplate/format,**字段级 NULL=用代码默认**)。执行时 `buildMessages()` 字段级 coalesce。
+- **admin 可改**:三段文案 + 输出格式(text/json,json 时运行时追加「只输出合法 JSON」约束);不可改:skill 是否存在、变量列表、maxTokens/temperature(在路由层)。
+- **写入归一化**:保存时值=代码默认的落 NULL——overridden 计数只数真实差异,「改来改去又改回去」后显示回「代码默认」。
+- skill 清单对 admin 只读:新 skill 立项仍是代码活(进 git 走评审)。
+
+**备选与否决**:prompt 全量搬 DB、代码只留执行器(内容模型自有原则要求默认值在 git,且模板与变量逻辑耦合,全搬出去等于把半个应用逻辑挪进数据库,否决);只加注释式 env 覆盖(运维性差,否决)。
+
+**后果**:创作端体感 prompt 调优零发版;「上周谁改了 prompt」靠 c_llm_skills.updatedAt + 管理端操作可审计(暂不做版本历史,需要时再升级)。
