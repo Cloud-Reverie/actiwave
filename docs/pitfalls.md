@@ -190,10 +190,12 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 根因:0008 是直接写的 SQL(坑单惯例:线上已执行过),`drizzle/meta/*_snapshot.json` 从未记录该列已 nullable;drizzle-kit 对比的是「最新 snapshot vs 当前 schema」,差额被算进下一个迁移。
 - 对策:手编迁移后记得同步 snapshot(diff 太大就接受一次幽灵重放,注释说明);不要把生成的多余 ALTER 手删——下次 generate 还会再吐。
 
-#### P-31 · Next dev 的 .next 缓存会在样式热更后损坏(页面白屏只剩黑背景)
-- 症状:dev 期间页面突然全黑,DOM 只有骨架,浏览器报 CSS 404(`/_next/static/css/app/layout.css` 404)。
-- 根因:Next.js 15 dev 的产物缓存损坏(globals.css 高频编辑时偶发),进程还活但静态资源服务失效。
-- 对策:kill web 进程 + `rm -rf apps/web/.next` + 重启,即恢复。判断依据:curl 页面 200 但 CSS 404 = 缓存坏,不是代码错。
+#### P-31 · Next dev 的 .next 缓存会损坏(白屏/CSS 404/刷新即 500,三种症状同一根因)
+- 症状一:dev 期间页面突然全黑,DOM 只有骨架,浏览器报 CSS 404(`/_next/static/css/app/layout.css` 404)。
+- 症状二:pnpm 重链接后 vendor-chunks 报 `Cannot find module './vendor-chunks/...'`。
+- 症状三(2026-09-07):功能正常跑了一段时间后,一刷新页面 SSR 直接 500,响应里 `err.message: Cannot find module './935.js'`(webpack-runtime 引用的 chunk 丢失)。
+- 根因:Next.js 15 dev 的产物缓存损坏(globals.css 高频编辑/重编译竞态时偶发),进程还活但缓存产物不一致。
+- 对策:kill web 进程 + `rm -rf apps/web/.next` + 重启,即恢复。判断依据:curl 页面报 CSS/JS chunk 404 或 500 带 `Cannot find module './N.js'` = 缓存坏,不是代码错——先清缓存,别去改代码。
 
 #### P-32 · pg-boss v10:未 createQueue 的队列 send 静默返回 null
 - 症状:server `queue.send()` 不抛错、返回 null,job 表 0 行,资产永远 pending;pgboss.queue 表里也查不到该队列。
