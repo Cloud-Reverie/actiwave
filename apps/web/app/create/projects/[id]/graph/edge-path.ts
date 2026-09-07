@@ -239,6 +239,34 @@ export function edgePath(src: RoutingEnd, dst: RoutingEnd): string | null {
     return loopPath(src, dst, -1, 1);
   }
 
+  // 垂直出 + 水平入(上出左入/右入、下出左入/右入):直接弯过去——
+  // 沿源法线竖直走到源外走廊高度,经两卡缝隙中点下落/上升,再水平短入目标锚。
+  // 无缝隙(两卡水平投影重叠)则交由通用绕行兜底。
+  if ((ss === "t" || ss === "b") && (ds === "l" || ds === "r")) {
+    const Y = ss === "t" ? src.rect.y - LOOP_CLEAR : src.rect.y + src.rect.h + LOOP_CLEAR;
+    let lo: number | null = null;
+    let hi: number | null = null;
+    if (dst.x + 4 < src.rect.x - 4) {
+      lo = dst.x + 4;
+      hi = src.rect.x - 4;
+    } else if (src.rect.x + src.rect.w + 4 < dst.x - 4) {
+      lo = src.rect.x + src.rect.w + 4;
+      hi = dst.x - 4;
+    }
+    if (lo !== null && hi !== null) {
+      const descendX = (lo + hi) / 2;
+      const chain = [
+        { x: sx, y: sy },
+        { x: sx, y: Y },
+        { x: descendX, y: Y },
+        { x: descendX, y: ty },
+        { x: tx, y: ty },
+      ];
+      const dedup = chain.filter((p, i) => i === 0 || Math.hypot(p.x - chain[i - 1]!.x, p.y - chain[i - 1]!.y) > 0.5);
+      return roundedChain(dedup);
+    }
+  }
+
   // 垂直反排(下出上进/上出下进,目标在源的反侧且入口朝向源):从目标卡外侧绕行
   if ((ss === "b" && ds === "t") || (ss === "t" && ds === "b")) {
     const dirDown = ss === "b" ? 1 : -1;
