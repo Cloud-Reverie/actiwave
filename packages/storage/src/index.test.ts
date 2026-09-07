@@ -1,30 +1,71 @@
-import { beforeEach, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalDiskStorage } from "./index";
+import { createStorage, FakeStorage, LocalDiskStorage } from "./index";
 
-let root: string;
-let s: LocalDiskStorage;
+/** 两实现跑同一套语义测试:换后端不改业务代码(ADR-025 抽象完整性) */
+const cases: Array<{ name: string; make: () => Promise<LocalDiskStorage | FakeStorage> }> = [
+  {
+    name: "LocalDiskStorage",
+    make: async () => new LocalDiskStorage(await mkdtemp(join(tmpdir(), "actiwave-storage-"))),
+  },
+  { name: "FakeStorage", make: async () => new FakeStorage() },
+];
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "actiwave-storage-"));
-  s = new LocalDiskStorage(root, "/api/files");
+describe("StorageAdapter 通用语义", () => {
+  for (const { name, make } of cases) {
+    describe(name, () => {
+      it("put/get 往返 + publicUrl", async () => {
+        const s = await make();
+        await s.put("p1/assets/a.png", new Uint8Array([1, 2, 3]));
+        expect(await s.get("p1/assets/a.png")).toEqual(new Uint8Array([1, 2, 3]));
+        expect(s.publicUrl("p1/assets/a.png")).toMatch(/a\.png$/);
+      });
+
+      it("get 不存在的 key 报错", async () => {
+        const s = await make();
+        await expect(s.get("nope.bin")).rejects.toThrow();
+      });
+
+      it("move 转正:旧 key 失效,新 key 可读", async () => {
+        const s = await make();
+        await s.put("p1/tmp/x.png", new Uint8Array([9]));
+        await s.move("p1/tmp/x.png", "p1/assets/x.png");
+        expect(await s.get("p1/assets/x.png")).toEqual(new Uint8Array([9]));
+        await expect(s.get("p1/tmp/x.png")).rejects.toThrow();
+      });
+
+      it("delete 幂等:存在则删,不存在不报错", async () => {
+        const s = await make();
+        await s.put("p1/assets/y.png", new Uint8Array([1]));
+        await s.delete("p1/assets/y.png");
+        await expect(s.get("p1/assets/y.png")).rejects.toThrow();
+        await expect(s.delete("p1/assets/y.png")).resolves.toBeUndefined();
+      });
+
+      it("key 含 .. 拒绝(路径穿越防护)", async () => {
+        const s = await make();
+        await expect(s.put("../escape", new Uint8Array())).rejects.toThrow("非法存储 key");
+      });
+    });
+  }
 });
 
-it("put/get 往返 + publicUrl", async () => {
-  await s.put("p1/tmp/a.png", new Uint8Array([1, 2, 3]));
-  expect(await s.get("p1/tmp/a.png")).toEqual(new Uint8Array([1, 2, 3]));
-  expect(s.publicUrl("p1/tmp/a.png")).toBe("/api/files/p1/tmp/a.png");
-});
+describe("createStorage 工厂", () => {
+  it("默认 local 后端,可显式指定目录", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "actiwave-factory-"));
+    await writeFile(join(dir, "probe.txt"), "hi");
+    const s = createStorage({ STORAGE_DIR: dir });
+    expect(s.name).toBe("local-disk");
+    expect(await s.get("probe.txt")).toEqual(new Uint8Array([0x68, 0x69]));
+  });
 
-it("move 转正:旧 key 失效,新 key 可读", async () => {
-  await s.put("p1/tmp/a.png", new Uint8Array([9]));
-  await s.move("p1/tmp/a.png", "p1/assets/a.png");
-  expect(await s.get("p1/assets/a.png")).toEqual(new Uint8Array([9]));
-  await expect(s.get("p1/tmp/a.png")).rejects.toThrow();
-});
+  it("未配置时回落到 cwd 约定目录", () => {
+    expect(createStorage({}).name).toBe("local-disk");
+  });
 
-it("key 含 .. 拒绝(路径穿越防护)", async () => {
-  await expect(s.put("../escape", new Uint8Array())).rejects.toThrow("非法存储 key");
+  it("未知后端报配置错误(S3 系预留尚未接入)", () => {
+    expect(() => createStorage({ STORAGE_BACKEND: "s3" })).toThrow(/S3/);
+  });
 });

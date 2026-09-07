@@ -10,7 +10,7 @@
 import { join } from "node:path";
 import { createDb } from "@actiwave/db/node";
 import { createQueue } from "@actiwave/queue";
-import { LocalDiskStorage } from "@actiwave/storage";
+import { createStorage } from "@actiwave/storage";
 import { registerAssetGenerate } from "./jobs/asset-generate";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL/APP_SECRET 一处配置);
@@ -29,16 +29,16 @@ function requiredEnv(key: string): string {
 
 const connectionString = requiredEnv("DATABASE_URL");
 const appSecret = requiredEnv("APP_SECRET");
-// cwd = apps/agent(dev)或 /repo/apps/agent(容器)→ 仓库根 var/storage,与 server 默认一致
-const storageDir = process.env.STORAGE_DIR ?? join(process.cwd(), "..", "..", "var", "storage");
+// 存储后端与 server 同配(ADR-025 工厂);cwd = apps/agent(dev)或 /repo/apps/agent(容器)
+// → 默认仓库根 var/storage,与 server 默认一致,dev 同机共享
+const storage = createStorage(process.env);
 
 const db = createDb(connectionString, 5); // 小池:worker 逐条消费,不需要 API 侧并发
 const queue = createQueue(connectionString);
-const storage = new LocalDiskStorage(storageDir);
 
 await queue.start();
 await registerAssetGenerate({ db, queue, appSecret, storage });
-console.log(`[agent] workers 就绪:asset.generate · storage=${storageDir}`);
+console.log(`[agent] workers 就绪:asset.generate · storage=${storage.name}`);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
