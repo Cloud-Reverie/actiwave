@@ -381,6 +381,7 @@ export default function ProjectGraphPage() {
           label: `⇄ ${line.label}`,
           data: {
             interaction: EDGE_INTERACTION.choice,
+            routing: "choice", // 分类路由(edge-path.ts):同侧 U/绕环;判定线不走
             dragAnchor: dragOverride(key, "source"),
             dragTargetAnchor: dragOverride(key, "target"),
             onDragStart: (end: "source" | "target") =>

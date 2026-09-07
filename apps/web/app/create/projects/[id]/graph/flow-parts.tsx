@@ -15,6 +15,7 @@ import {
 } from "@xyflow/react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { EDGE_INTERACTION, type EdgeInteraction, type EdgePref } from "./layout-core";
+import { edgePath, type RoutingEnd, type RoutingRect, type Side } from "./edge-path";
 
 function StartNode({ data }: NodeProps) {
   return (
@@ -108,6 +109,7 @@ function GuardEdge(props: EdgeProps) {
   const transform = useStore((s) => s.transform);
   const data = props.data as {
     danger?: boolean;
+    routing?: "choice"; // 选择线:edgePath 分类路由
     dragAnchor?: { x: number; y: number; position: Position }; // 拖拽中的源端锚(覆盖现位)
     dragTargetAnchor?: { x: number; y: number; position: Position }; // 拖拽中的目标端锚
     interaction?: EdgeInteraction;
@@ -162,23 +164,37 @@ function GuardEdge(props: EdgeProps) {
   // 两卡同排时缝隙只有几十像素,曲线被拉成近似直线(视觉太平)。
   // 改用固定外扩控制点的上拱弧线:水平外扩与垂直拱高都有下限,保证肉眼可见的弧度;
   // 两端高度差大时拱向顺坡(目标在下→下拱,在上→上拱),水平同排一律上拱。
-  const [path] = (() => {
-    if (sPos === Position.Left && tPos === Position.Right) {
-      const dy = ty - sy;
-      const bow = Math.abs(dy) <= 60 ? -1 : dy > 0 ? 1 : -1;
-      const ctrl = bow * (90 + Math.min(80, Math.abs(dy) * 0.35));
-      const k = Math.max(80, Math.abs(sx - tx) * 0.45);
-      return [`M ${sx},${sy} C ${sx - k},${sy + ctrl} ${tx + k},${ty + ctrl} ${tx},${ty}`] as const;
-    }
-    return getBezierPath({
-      sourceX: sx,
-      sourceY: sy,
-      targetX: tx,
-      targetY: ty,
-      sourcePosition: sPos,
-      targetPosition: tPos,
-    });
-  })();
+  // 回跳边(左出→右入,如选择线连回左侧分镜):默认贝塞尔控制点与卡缝宽度成正比,
+  // 两卡同排时缝隙只有几十像素,曲线被拉成近似直线(视觉太平)。
+  // 路径选择:选择线(routing="choice")走 edgePath 分类路由(同侧 U/绕环,ADR-023 修订);
+  // 拖拽中锚点坐标/方位实时替换,曲线随手拖动连续变形。
+  const posSide = (p: Position): Side => (p === Position.Left ? "l" : p === Position.Right ? "r" : p === Position.Top ? "t" : "b");
+  // 两端所属卡的实测矩形(edgePath 绕环走廊的间隙依据;顶层取 store,遵守 hooks 规则)
+  const sourceRect = useStore((s) => {
+    const n = s.nodeLookup.get(props.source ?? "");
+    const p = n?.internals.positionAbsolute;
+    return { x: p?.x ?? 0, y: p?.y ?? 0, w: n?.measured?.width ?? 188, h: n?.measured?.height ?? 80 };
+  });
+  const targetRect = useStore((s) => {
+    const n = s.nodeLookup.get(props.target ?? "");
+    const p = n?.internals.positionAbsolute;
+    return { x: p?.x ?? 0, y: p?.y ?? 0, w: n?.measured?.width ?? 188, h: n?.measured?.height ?? 80 };
+  });
+  const defaultPath = getBezierPath({
+    sourceX: sx,
+    sourceY: sy,
+    targetX: tx,
+    targetY: ty,
+    sourcePosition: sPos,
+    targetPosition: tPos,
+  })[0]!;
+  const path =
+    data?.routing === "choice"
+      ? (edgePath(
+          { x: sx, y: sy, side: posSide(sPos), rect: sourceRect } satisfies RoutingEnd,
+          { x: tx, y: ty, side: posSide(tPos), rect: targetRect } satisfies RoutingEnd,
+        ) ?? defaultPath)
+      : defaultPath;
   // label 中心一律与曲线真实中点重合(白底胶囊压线一小段,归属明确——业界通行样式);
   // 直边同样贴中点(用户拍板:不要上浮例外,长文案压卡由布局错开解决)。
   const x = mid?.x ?? sx;
