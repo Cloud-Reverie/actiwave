@@ -133,6 +133,26 @@ describe("edgePath(选择线路由)", () => {
     }
   });
 
+  it("右出左进且目标在源左侧(反向位置):90 度圆角绕行,采样不穿任何卡", () => {
+    // 源=右卡从右缘出,目标=左卡从左缘入:默认贝塞尔会横穿两张卡,须绕行
+    const src = end(734, 444, "r", 546, 404);
+    const dst = end(302, 450, "l", 302, 427);
+    const p = edgePath(src, dst)!;
+    expect((p.match(/Q/g) ?? []).length).toBeGreaterThanOrEqual(3); // 至少 3 个圆角折点
+    const pts = p!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const rects = [src.rect, dst.rect];
+    const M = 10;
+    for (let i = 2; i + 1 < pts.length; i += 2) {
+      const x = pts[i]!;
+      const y = pts[i + 1]!;
+      if (Math.hypot(x - src.x, y - src.y) <= 48 || Math.hypot(x - dst.x, y - dst.y) <= 48) continue;
+      for (const r of rects) {
+        const inside = x > r.x - M && x < r.x + r.w + M && y > r.y - M && y < r.y + r.h + M;
+        expect(inside, `点(${x},${y}) 落入卡矩形`).toBe(false);
+      }
+    }
+  });
+
   it("右出左进净空:返回 null", () => {
     // 源在左、目标在右(正向):null
     expect(edgePath(end(490, 450, "r", 302, 427), end(546, 444, "l", 546, 404))).toBeNull();

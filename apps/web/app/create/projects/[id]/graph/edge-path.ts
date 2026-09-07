@@ -234,6 +234,23 @@ export function edgePath(src: RoutingEnd, dst: RoutingEnd): string | null {
     return loopPath(src, dst, -1, 1);
   }
 
+  // 右出左进且目标在源左侧(反向位置):标准 90 度绕行——
+  // 右出 → 上 → 左(两卡上缘外的走廊) → 下(目标左缘外) → 右入,全程在两卡矩形之外
+  if (ss === "r" && ds === "l" && dst.x + dst.rect.w < src.x) {
+    const S = { x: src.x + 48, y: sy };
+    const upY = Math.min(src.rect.y, dst.rect.y) - LOOP_CLEAR;
+    const leftX = dst.rect.x - LOOP_CLEAR;
+    const chain = [
+      { x: sx, y: sy },
+      S,
+      { x: S.x, y: upY },
+      { x: leftX, y: upY },
+      { x: leftX, y: ty },
+      { x: tx, y: ty },
+    ];
+    return roundedChain(chain);
+  }
+
   // 垂直出 + 水平入(上出左入/右入、下出左入/右入):直接弯过去——
   // 沿源法线竖直走到源外走廊高度,平移到下落竖腿(必须在目标**入口缘外侧**:
   // ds=l → 目标左缘之左;ds=r → 目标右缘与源卡之间),竖直下落/上升后水平短入目标锚。
