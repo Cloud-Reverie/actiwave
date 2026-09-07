@@ -121,22 +121,56 @@ export function viewportCenter(): { x: number; y: number } {
 }
 
 /**
- * 鼠标到源卡边缘折线的正交投影:按鼠标相对卡片的水平带选边
- * (上方→上边、下方→下边、卡高水平带内→侧边),再在该边上取投影点(clamp 边长内)。
- * 按方位连续换边,锚点沿侧边滑动——「最近点」方案拖拽时几乎永远落在同一条边上,选它会卡死在一条边。
- * family:拖拽中的边族——"right"(默认,上-右-下三边)或 "left"(左出边的锚点滑 左-上-下 三边)。
+ * 连线交互配置(ADR-023 抽象):每条边声明两端各自支持的方位与拖拽能力。
+ * 判定线:出发 上/右/下 可拖,目标 仅左(固定);选择线:两端 上/下/左/右 全可拖。
+ * 端点方位数 > 1 即可拖拽(拖拽 = 锚点沿允许边滑动);纯点击行为由 noEdit 决定。
+ */
+export interface EdgeInteraction {
+  sourceSides: readonly EdgePref[];
+  targetSides: readonly EdgePref[];
+  /** 纯点击不开编辑面板(派生边:选择线无守卫可编) */
+  noEdit?: boolean;
+}
+
+/** 判定线 / 选择线的标准交互配置(graph 页 edges 层注入 data.interaction) */
+export const EDGE_INTERACTION = {
+  guard: { sourceSides: ["t", "r", "b"], targetSides: ["l"] } as const satisfies EdgeInteraction,
+  choice: {
+    sourceSides: ["l", "t", "r", "b"],
+    targetSides: ["l", "t", "r", "b"],
+    noEdit: true,
+  } as const satisfies EdgeInteraction,
+};
+
+/** 方位 → 连线两端 handle id(节点上的锚点命名;sl/sr/st/sb 为选择线新增的侧/上下锚) */
+export const SOURCE_HANDLE: Record<EdgePref, string> = { l: "sl", r: "r", t: "t", b: "b" };
+export const TARGET_HANDLE: Record<EdgePref, string> = { l: "l", r: "sr", t: "st", b: "sb" };
+
+/**
+ * 鼠标到源卡边缘的正交投影(限定允许方位集):上方带→上边、下方带→下边、
+ * 卡高水平带→左右中较近的一侧(仅一侧可用则取该侧),再在边上取投影点(clamp 边长内)。
+ * 拖拽时锚点沿允许边连续滑动;「最近点」方案会卡死在一条边,故按方位带选边。
  */
 export function projectToEdge(
   rect: { x: number; y: number; w: number; h: number },
   m: { x: number; y: number },
-  family: "right" | "left" = "right",
+  sides: readonly EdgePref[],
 ): { x: number; y: number; side: EdgePref } {
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
-  if (m.y < rect.y) return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y, side: "t" };
-  if (m.y > rect.y + rect.h)
+  if (sides.includes("t") && m.y < rect.y) return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y, side: "t" };
+  if (sides.includes("b") && m.y > rect.y + rect.h)
     return { x: clamp(m.x, rect.x, rect.x + rect.w), y: rect.y + rect.h, side: "b" };
-  if (family === "left") return { x: rect.x, y: clamp(m.y, rect.y, rect.y + rect.h), side: "l" };
-  return { x: rect.x + rect.w, y: clamp(m.y, rect.y, rect.y + rect.h), side: "r" };
+  const horizontal = sides.filter((s) => s === "l" || s === "r");
+  if (horizontal.length > 0) {
+    const side: EdgePref =
+      horizontal.length === 1 ? horizontal[0]! : m.x <= rect.x + rect.w / 2 ? "l" : "r";
+    const y = clamp(m.y, rect.y, rect.y + rect.h);
+    return side === "l" ? { x: rect.x, y, side } : { x: rect.x + rect.w, y, side };
+  }
+  // 允许集只有上下(现无此形态):按 y 落上/下边
+  const side: EdgePref = m.y <= rect.y + rect.h / 2 ? "t" : "b";
+  const x = clamp(m.x, rect.x, rect.x + rect.w);
+  return side === "t" ? { x, y: rect.y, side } : { x, y: rect.y + rect.h, side };
 }
 
 /**

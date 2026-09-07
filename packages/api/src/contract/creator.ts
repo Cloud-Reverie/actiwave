@@ -75,10 +75,12 @@ export const ShotSummarySchema = z.object({
 });
 export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 
-/** 画布布局(视图态,ADR-016):节点坐标 + 边出发点偏好。绝不进 DSL Graph */
+/** 画布布局(视图态,ADR-016):节点坐标 + 边出发/进入点偏好。绝不进 DSL Graph。
+ *  edgePrefs=源端出发点(t/r/b;选择线扩展 l),targetEdgePrefs=目标端进入点(ADR-023 选择线双端可拖) */
 export const GraphLayoutSchema = z.object({
   nodes: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
   edgePrefs: z.record(z.string(), z.enum(["l", "t", "r", "b"])),
+  targetEdgePrefs: z.record(z.string(), z.enum(["l", "t", "r", "b"])).default({}),
 });
 export type GraphLayout = z.infer<typeof GraphLayoutSchema>;
 

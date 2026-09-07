@@ -13,8 +13,8 @@ import {
   Position,
   getBezierPath,
 } from "@xyflow/react";
-import { useEffect, useRef, useState } from "react";
-import type { EdgePref } from "./layout-core";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { EDGE_INTERACTION, type EdgeInteraction, type EdgePref } from "./layout-core";
 
 function StartNode({ data }: NodeProps) {
   return (
@@ -44,9 +44,11 @@ function ShotNode({ data }: NodeProps) {
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">分镜不存在</p>}
-      {/* sl:左出锚(选择线回跳左/同列目标);sr:右入锚(左出选择线从目标右侧进入) */}
-      <Handle id="sl" type="source" position={Position.Left} />
-      <Handle id="sr" type="target" position={Position.Right} />
+      {/* 选择线四向锚:sl 左出/sr 右入/st 上入/sb 下入(错位偏移避免与守卫线锚点重叠) */}
+      <Handle id="sl" type="source" position={Position.Left} style={{ top: "72%" }} />
+      <Handle id="sr" type="target" position={Position.Right} style={{ top: "30%" }} />
+      <Handle id="st" type="target" position={Position.Top} style={{ left: "30%" }} />
+      <Handle id="sb" type="target" position={Position.Bottom} style={{ left: "30%" }} />
       <Handle id="r" type="source" position={Position.Right} />
       <Handle id="t" type="source" position={Position.Top} />
       <Handle id="b" type="source" position={Position.Bottom} />
@@ -72,7 +74,9 @@ function EndingNode({ data }: NodeProps) {
       title="双击进入结局分镜画布 · 右键编辑"
     >
       <Handle id="l" type="target" position={Position.Left} />
-      <Handle id="sr" type="target" position={Position.Right} />
+      <Handle id="sr" type="target" position={Position.Right} style={{ top: "30%" }} />
+      <Handle id="st" type="target" position={Position.Top} style={{ left: "30%" }} />
+      <Handle id="sb" type="target" position={Position.Bottom} style={{ left: "30%" }} />
       <h4>{d.title}</h4>
       {d.intent && <p>{d.intent}</p>}
       {d.missing && <p className="graph-node-warn">结局分镜不存在</p>}
@@ -83,14 +87,12 @@ function EndingNode({ data }: NodeProps) {
 export const nodeTypes = { start: StartNode, shot: ShotNode, ending: EndingNode };
 
 /**
- * 自定义边:label 用 HTML overlay 渲染在连线上方。
- * 位置基准取贝塞尔曲线的**真实中点**(渲染隐形路径后用 getPointAtLength 采样,
- * 坐标均值/控制点均值对强弯曲线都会偏离曲线本体),水平直边例外(见下)。
- * 悬停(hover)上报给页面层:高亮样式(线色/粗细/箭头)统一在 edges 层注入——
- * 组件里 markerEnd 已是引擎解析后的 url(#…) 字符串,组件内改不了箭头颜色(P-25)。
- * 拖拽换出发点:按下线上任意位置抓住左端——按下瞬间锚点不动(防点击跳变),
- * 首次移动后锚点跟随鼠标在源卡「上-右-下」缘上的投影滑动(data.dragAnchor 覆盖),
- * 松手吸附到所在边并记忆;纯点击(未移动)则通知页面打开边编辑面板。
+ * 通用条件连线(判定线/选择线共用,交互由 data.interaction 配置,见 layout-core EdgeInteraction):
+ * - 按住连线 → 抓**离鼠标较近的一端**(另一端不动);拖动中锚点沿该端允许边滑动(投影);
+ *   松手按所在边提交该端偏好。端点方位数 > 1 才可拖(判定线目标仅左=不可拖)。
+ * - 纯点击:interaction.noEdit 为假时通知页面打开「编辑连线」面板(判定线;选择线派生边无守卫可编)。
+ * - label 用 HTML overlay 渲染,位置取贝塞尔曲线**真实中点**(渲染隐形路径后 getPointAtLength 采样)。
+ * - 悬停高亮样式统一在 edges 层注入(markerEnd 已是引擎解析后的 url(#…),组件内改不了箭头色,P-25)。
  */
 function GuardEdge(props: EdgeProps) {
   const measureRef = useRef<SVGPathElement | null>(null);
@@ -103,35 +105,66 @@ function GuardEdge(props: EdgeProps) {
     const pt = el.getPointAtLength(len / 2);
     setMid({ x: pt.x, y: pt.y });
   }, [props.sourceX, props.sourceY, props.targetX, props.targetY, props.sourceHandleId, props.targetHandleId]);
+  const transform = useStore((s) => s.transform);
   const data = props.data as {
     danger?: boolean;
-    dragAnchor?: { x: number; y: number; position: Position };
-    onDragStart?: (side: EdgePref) => void;
+    dragAnchor?: { x: number; y: number; position: Position }; // 拖拽中的源端锚(覆盖现位)
+    dragTargetAnchor?: { x: number; y: number; position: Position }; // 拖拽中的目标端锚
+    interaction?: EdgeInteraction;
+    onDragStart?: (end: "source" | "target") => void;
     onHover?: (hovered: boolean) => void;
   };
-  // 拖拽中:source 锚点被 dragAnchor 覆盖(跟随鼠标在源卡边缘滑动)
+  const interaction: EdgeInteraction = data?.interaction ?? EDGE_INTERACTION.guard;
+  // 拖拽中:被抓端锚点覆盖现位(跟随鼠标在允许边上的投影)
   const dragAnchor = data?.dragAnchor;
+  const dragTargetAnchor = data?.dragTargetAnchor;
   const sx = dragAnchor ? dragAnchor.x : props.sourceX;
   const sy = dragAnchor ? dragAnchor.y : props.sourceY;
-  const sPos = dragAnchor
-    ? dragAnchor.position
-    : props.sourceHandleId === "t"
+  const tx = dragTargetAnchor ? dragTargetAnchor.x : props.targetX;
+  const ty = dragTargetAnchor ? dragTargetAnchor.y : props.targetY;
+  const sPos =
+    dragAnchor?.position ??
+    (props.sourceHandleId === "t"
       ? Position.Top
       : props.sourceHandleId === "b"
         ? Position.Bottom
         : props.sourceHandleId === "l" || props.sourceHandleId === "sl"
           ? Position.Left
-          : Position.Right;
-  /** 锚 id → 出发偏好(sl 左出锚对外的偏好值是 "l";守卫线锚 id 与偏好同名) */
-  const sidePref = (): EdgePref =>
-    props.sourceHandleId === "t" ? "t" : props.sourceHandleId === "b" ? "b" : props.sourceHandleId === "l" || props.sourceHandleId === "sl" ? "l" : "r";
+          : Position.Right);
+  const tPos =
+    dragTargetAnchor?.position ??
+    (props.targetHandleId === "sr"
+      ? Position.Right
+      : props.targetHandleId === "st"
+        ? Position.Top
+        : props.targetHandleId === "sb"
+          ? Position.Bottom
+          : Position.Left);
+  /** 按下连线:比较两端与鼠标的屏幕距离,抓较近端;较近端不可拖(方位数≤1)则回退另一端 */
+  const grabNearestEnd = (ev: ReactPointerEvent) => {
+    if (!data?.onDragStart) return;
+    const [tX, tY, zoom] = transform;
+    const sxScreen = sx * zoom + tX;
+    const syScreen = sy * zoom + tY;
+    const txScreen = tx * zoom + tX;
+    const tyScreen = ty * zoom + tY;
+    const dSource = Math.hypot(ev.clientX - sxScreen, ev.clientY - syScreen);
+    const dTarget = Math.hypot(ev.clientX - txScreen, ev.clientY - tyScreen);
+    const prefer: "source" | "target" = dSource <= dTarget ? "source" : "target";
+    const sourceDraggable = interaction.sourceSides.length > 1;
+    const targetDraggable = interaction.targetSides.length > 1;
+    if (prefer === "target" && targetDraggable) data.onDragStart("target");
+    else if (prefer === "source" && sourceDraggable) data.onDragStart("source");
+    else if (sourceDraggable) data.onDragStart("source");
+    else if (targetDraggable) data.onDragStart("target");
+  };
   const [path] = getBezierPath({
     sourceX: sx,
     sourceY: sy,
-    targetX: props.targetX,
-    targetY: props.targetY,
+    targetX: tx,
+    targetY: ty,
     sourcePosition: sPos,
-    targetPosition: props.targetPosition ?? Position.Left,
+    targetPosition: tPos,
   });
   // label 中心一律与曲线真实中点重合(白底胶囊压线一小段,归属明确——业界通行样式);
   // 直边同样贴中点(用户拍板:不要上浮例外,长文案压卡由布局错开解决)。
@@ -149,7 +182,7 @@ function GuardEdge(props: EdgeProps) {
         <circle r={2.6} fill="#6366f1" />
         <animateMotion dur="2.2s" repeatCount="indefinite" path={path} />
       </g>
-      {/* 宽透明命中区:悬停上报;线上任意位置按下即开始拖拽换出发点 */}
+      {/* 宽透明命中区:悬停上报;线上任意位置按下即抓较近端 */}
       <path
         d={path}
         fill="none"
@@ -158,7 +191,7 @@ function GuardEdge(props: EdgeProps) {
         style={{ cursor: "grab", pointerEvents: "all" }}
         onPointerEnter={() => data?.onHover?.(true)}
         onPointerLeave={() => data?.onHover?.(false)}
-        onPointerDown={() => data?.onDragStart?.(sidePref())}
+        onPointerDown={grabNearestEnd}
       />
       <EdgeLabelRenderer>
         {props.label && (

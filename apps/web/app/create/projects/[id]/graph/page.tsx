@@ -44,6 +44,9 @@ import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotC
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
 import {
   LAYER_GAP,
+  EDGE_INTERACTION,
+  SOURCE_HANDLE,
+  TARGET_HANDLE,
   assignY,
   collectVars,
   stableEdgeKeys,
@@ -90,6 +93,8 @@ export default function ProjectGraphPage() {
   const [creatingShot, setCreatingShot] = useState(false);
 
   const prefsRef = useRef<Record<string, EdgePref>>({});
+  /** 目标端进入点偏好(ADR-023 选择线双端可拖;判定线目标固定左无此项) */
+  const targetPrefsRef = useRef<Record<string, EdgePref>>({});
   /** 最近一次保存(或首次加载)的 graph——「放弃」的回滚锚点 */
   const lastSavedRef = useRef<Graph | null>(null);
   const [prefsVersion, bumpPrefs] = useReducer((n: number) => n + 1, 0);
@@ -128,6 +133,7 @@ export default function ProjectGraphPage() {
         nodesRef.current.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
       ),
       edgePrefs: prefsRef.current,
+      targetEdgePrefs: targetPrefsRef.current,
     }),
     [],
   );
@@ -205,6 +211,7 @@ export default function ProjectGraphPage() {
       serverPrefs && Object.keys(serverPrefs).length > 0
         ? serverPrefs
         : loadLocalPrefs(prefKeyOf(id));
+    targetPrefsRef.current = data.layout?.targetEdgePrefs ?? {};
     bumpPrefs();
     if (data.graph) {
       const localLayout = loadLocalLayout(localLayoutKey);
@@ -223,7 +230,7 @@ export default function ProjectGraphPage() {
         (!serverNodes || Object.keys(serverNodes).length === 0) &&
         Object.keys(localLayout).length > 0
       ) {
-        api.creatorSaveProjectLayout(id, { nodes: pos, edgePrefs: prefsRef.current }).catch(
+        api.creatorSaveProjectLayout(id, { nodes: pos, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current }).catch(
           () => undefined,
         );
       }
@@ -240,19 +247,20 @@ export default function ProjectGraphPage() {
     setSidePanel(null);
   }, [data, id, localLayoutKey, nodeExtras]);
 
-  // ---------- 边出发点拖拽(按住连线抓左端;纯点击 → 打开边编辑面板) ----------
+  // ---------- 连线端点拖拽(ADR-023 抽象:按住连线抓离鼠标较近的端;纯点击 → 编辑面板) ----------
   const [edgeDrag, setEdgeDrag] = useState<{
     edgeId: string;
-    sourceId: string;
+    end: "source" | "target"; // 正在拖哪一端
+    nodeId: string; // 被拖端所在卡(投影矩形)
     anchor: { x: number; y: number } | null; // null = 按下后尚未移动:锚点沿用现位,防点击跳变
-    side: EdgePref;
-    family: "right" | "left"; // 左出边(选择线回跳)锚点沿 左-上-下 滑
+    side: EdgePref; // 当前吸附的方位
+    sides: readonly EdgePref[]; // 该端允许的方位集(投影约束)
     noEdit: boolean; // 派生边(选择线):纯点击不开编辑面板
   } | null>(null);
 
   const startEdgeDrag = useCallback(
-    (edgeId: string, sourceId: string, side: EdgePref, family: "right" | "left" = "right", noEdit = false) => {
-      setEdgeDrag({ edgeId, sourceId, anchor: null, side, family, noEdit });
+    (edgeId: string, end: "source" | "target", nodeId: string, sides: readonly EdgePref[], noEdit: boolean) => {
+      setEdgeDrag({ edgeId, end, nodeId, anchor: null, side: sides[0]!, sides, noEdit });
     },
     [],
   );
@@ -266,6 +274,12 @@ export default function ProjectGraphPage() {
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     void prefsVersion; // 出发点偏好变化时重算
+    const SIDE_POSITION = { l: Position.Left, r: Position.Right, t: Position.Top, b: Position.Bottom } as const;
+    /** 被拖端的 dragAnchor 覆盖数据 */
+    const dragOverride = (key: string, end: "source" | "target") => {
+      if (edgeDrag?.edgeId !== key || edgeDrag.end !== end || !edgeDrag.anchor) return undefined;
+      return { x: edgeDrag.anchor.x, y: edgeDrag.anchor.y, position: SIDE_POSITION[edgeDrag.side] };
+    };
     const guardEdges: Edge[] = graph.edges.map((e, i) => {
       const used = new Set<string>();
       if (e.guard) collectVars(e.guard, used);
@@ -288,20 +302,16 @@ export default function ProjectGraphPage() {
         label,
         data: {
           danger: undeclared,
-          dragAnchor:
-            dragging && edgeDrag.anchor
-              ? {
-                  x: edgeDrag.anchor.x,
-                  y: edgeDrag.anchor.y,
-                  position:
-                    edgeDrag.side === "t"
-                      ? Position.Top
-                      : edgeDrag.side === "b"
-                        ? Position.Bottom
-                        : Position.Right,
-                }
-              : undefined,
-          onDragStart: (side: EdgePref) => startEdgeDrag(key, e.from, side),
+          interaction: EDGE_INTERACTION.guard,
+          dragAnchor: dragOverride(key, "source"),
+          onDragStart: (end: "source" | "target") =>
+            startEdgeDrag(
+              key,
+              end,
+              end === "source" ? e.from : e.to,
+              end === "source" ? EDGE_INTERACTION.guard.sourceSides : EDGE_INTERACTION.guard.targetSides,
+              false,
+            ),
           onHover: (h: boolean) => setHoveredEdge(h ? key : null),
         },
         style: highlight
@@ -316,7 +326,7 @@ export default function ProjectGraphPage() {
       };
     });
     // 选择线(ADR-023,派生视图):选择卡选项 goto → 目标分镜节点;琥珀色虚线与判定线区分。
-    // 出发边自动:目标在左/同列 → 左出(从目标右侧进入),在右 → 右/上/下;可拖拽换出发点(偏好持久化)。
+    // 两端四向:出发边按目标方位自动(左/同列→左出),进入边按源方位自动;两端均可拖拽换锚。
     const shotToNode = new Map<string, string>();
     for (const n of graph.nodes) {
       if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot)) shotToNode.set(n.shot, n.id);
@@ -330,11 +340,12 @@ export default function ProjectGraphPage() {
       const tx = basePos[to]?.x;
       const ty = basePos[to]?.y;
       const key = `choice:${line.optionId}`;
-      const auto: EdgePref =
+      // 源端:目标在左/同列 → 左出,在右 → 右/上/下
+      const autoSource: EdgePref =
         fx === undefined || tx === undefined
           ? "r"
           : tx <= fx + 10
-            ? "l" // 目标在左/同列:左出
+            ? "l"
             : fy === undefined || ty === undefined
               ? "r"
               : ty < fy
@@ -342,7 +353,21 @@ export default function ProjectGraphPage() {
                 : ty > fy
                   ? "b"
                   : "r";
-      const sourceHandle = prefsRef.current[key] ?? auto;
+      // 目标端:面朝源端(源在左→左入,在右→右入,同列→上/下入)
+      const autoTarget: EdgePref =
+        fx === undefined || tx === undefined
+          ? "l"
+          : fx < tx
+            ? "l"
+            : fx > tx
+              ? "r"
+              : fy === undefined || ty === undefined
+                ? "l"
+                : ty <= fy
+                  ? "t"
+                  : "b";
+      const sourceSide = prefsRef.current[key] ?? autoSource;
+      const targetSide = targetPrefsRef.current[key] ?? autoTarget;
       const dragging = edgeDrag?.edgeId === key;
       const highlight = dragging || hoveredEdge === key;
       return [
@@ -351,28 +376,22 @@ export default function ProjectGraphPage() {
           type: "guard",
           source: from,
           target: to,
-          sourceHandle: sourceHandle === "l" ? "sl" : sourceHandle,
-          targetHandle: sourceHandle === "l" ? "sr" : "l",
+          sourceHandle: SOURCE_HANDLE[sourceSide],
+          targetHandle: TARGET_HANDLE[targetSide],
           label: `⇄ ${line.label}`,
           data: {
-            dragAnchor:
-              dragging && edgeDrag.anchor
-                ? {
-                    x: edgeDrag.anchor.x,
-                    y: edgeDrag.anchor.y,
-                    position:
-                      edgeDrag.side === "t"
-                        ? Position.Top
-                        : edgeDrag.side === "b"
-                          ? Position.Bottom
-                          : edgeDrag.side === "l"
-                            ? Position.Left
-                            : Position.Right,
-                  }
-                : undefined,
-            onDragStart: (side: EdgePref) => startEdgeDrag(key, from, side, sourceHandle === "l" ? "left" : "right"),
+            interaction: EDGE_INTERACTION.choice,
+            dragAnchor: dragOverride(key, "source"),
+            dragTargetAnchor: dragOverride(key, "target"),
+            onDragStart: (end: "source" | "target") =>
+              startEdgeDrag(
+                key,
+                end,
+                end === "source" ? from : to,
+                end === "source" ? EDGE_INTERACTION.choice.sourceSides : EDGE_INTERACTION.choice.targetSides,
+                true,
+              ),
             onHover: (h: boolean) => setHoveredEdge(h ? key : null),
-            noEdit: true, // 派生边无守卫可编:纯点击不开编辑面板
           },
           deletable: false,
           focusable: false,
@@ -387,11 +406,11 @@ export default function ProjectGraphPage() {
     return [...guardEdges, ...choiceEdges];
   }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, editEdge, startEdgeDrag, data]);
 
-  // 拖拽中:锚点跟随鼠标在源卡「上-右-下」缘上的投影;松手按所在边提交偏好,纯点击开编辑面板
+  // 拖拽中:锚点跟随鼠标在被拖端允许边上的投影;松手按所在边提交该端偏好,纯点击开编辑面板
   useEffect(() => {
     if (!edgeDrag) return;
     const onMove = (event: PointerEvent) => {
-      const node = nodesRef.current.find((n) => n.id === edgeDrag.sourceId);
+      const node = nodesRef.current.find((n) => n.id === edgeDrag.nodeId);
       if (!node) return;
       const rect = {
         x: node.position.x,
@@ -400,12 +419,18 @@ export default function ProjectGraphPage() {
         h: node.measured?.height ?? 80,
       };
       const canvas = screenToCanvas(event.clientX, event.clientY);
-      const p = projectToEdge(rect, canvas, edgeDrag.family);
+      const p = projectToEdge(rect, canvas, edgeDrag.sides);
       setEdgeDrag((d) => (d ? { ...d, anchor: { x: p.x, y: p.y }, side: p.side } : d));
     };
     const onUp = () => {
       if (edgeDrag.anchor) {
-        setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
+        if (edgeDrag.end === "source") {
+          setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
+        } else {
+          targetPrefsRef.current = { ...targetPrefsRef.current, [edgeDrag.edgeId]: edgeDrag.side };
+          bumpPrefs();
+          setLayoutDirty(true);
+        }
       } else if (!edgeDrag.noEdit) {
         // 未移动 = 点击:右侧滑出「编辑连线」面板(选择线等派生边无守卫可编,点击无动作)
         setEditEdge(edgeDrag.edgeId);
