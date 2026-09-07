@@ -45,6 +45,22 @@ export interface MiniMaxImageConfig {
   apiKey: string;
   baseUrl?: string;
   model?: string;
+  /** 单次生成请求超时(生产实测单张 1~2.5 分钟,默认 5 分钟;超时抛错由调用方按槽位标注失败) */
+  timeoutMs?: number;
+}
+
+/** 组合调用方 signal 与超时:任一触发即中断(慢/挂死请求不能无限占着任务) */
+function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timer = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timer]) : timer;
+}
+
+/** 中断类错误转可读消息(DOMException 裸 message 对用户不可读) */
+function friendlyAbort(err: unknown, ms: number): Error {
+  if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return new Error(`生成请求超时(${Math.round(ms / 1000)}s),请重试`);
+  }
+  return err instanceof Error ? err : new Error(String(err));
 }
 
 export class MiniMaxImageGenerator implements ImageGenerator {
@@ -55,17 +71,23 @@ export class MiniMaxImageGenerator implements ImageGenerator {
   }
 
   async generate(req: GenerateImageRequest) {
-    const res = await fetch(`${this.base}/image_generation`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: this.cfg.model ?? "image-01",
-        prompt: req.prompt,
-        width: req.width ?? 1024,
-        height: req.height ?? 1024,
-      }),
-      signal: req.signal,
-    });
+    const timeoutMs = this.cfg.timeoutMs ?? 300_000;
+    let res: Response;
+    try {
+      res = await fetch(`${this.base}/image_generation`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.cfg.model ?? "image-01",
+          prompt: req.prompt,
+          width: req.width ?? 1024,
+          height: req.height ?? 1024,
+        }),
+        signal: withTimeout(req.signal, timeoutMs),
+      });
+    } catch (err) {
+      throw friendlyAbort(err, timeoutMs);
+    }
     if (!res.ok) throw new Error(`MiniMax image ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const data = (await res.json()) as {
       data?: { image_urls?: string[] };

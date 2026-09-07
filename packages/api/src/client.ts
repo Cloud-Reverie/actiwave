@@ -101,6 +101,7 @@ import {
   assetGenerateEndpoint,
   assetGetEndpoint,
   assetImagesetEndpoint,
+  assetRetryEndpoint,
   assetTaskListEndpoint,
 } from "./contract";
 import type {
@@ -407,6 +408,11 @@ export const api = {
   creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
     request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),
+    ),
+  /** 重试失败任务:图组只补失败槽位(agent 按 items[].ext 判断),已成功的不重生成 */
+  creatorRetryAsset: (id: string, assetId: string): Promise<{ ok: boolean }> =>
+    request("POST", fillPath(assetRetryEndpoint.path, { id, assetId })).then((d) =>
+      z.object({ ok: z.boolean() }).parse(d),
     ),
   /** 任务队列:本用户的 agent 生成任务全量(进行中/完成/失败) */
   creatorTasks: (limit = 50): Promise<{ tasks: AssetTask[] }> =>

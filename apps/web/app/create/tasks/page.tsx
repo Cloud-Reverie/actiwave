@@ -127,6 +127,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
   const qc = useQueryClient();
   const [adopting, setAdopting] = useState(false);
   const [adopted, setAdopted] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const adopt = async () => {
@@ -143,6 +144,22 @@ function TaskDetail({ task }: { task: AssetTask }) {
       setAdopting(false);
     }
   };
+
+  /** 重试只补失败槽位:已成功的产物不重生成(按槽位失败语义,server /retry + agent 按 items[].ext 跳过) */
+  const retry = async () => {
+    setRetrying(true);
+    setActionError(null);
+    try {
+      await api.creatorRetryAsset(task.projectId, task.id);
+      await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "重试失败");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const failedSlots = task.items?.filter((it) => it.error) ?? [];
 
   const rows: [string, ReactNode][] = [
     ["项目", task.projectTitle],
@@ -217,7 +234,25 @@ function TaskDetail({ task }: { task: AssetTask }) {
             )}
           </>
         ) : task.status === "failed" ? (
-          <p className="form-error">{task.error ?? "生成失败(未记录原因)"}</p>
+          <>
+            <p className="form-error">{task.error ?? "生成失败(未记录原因)"}</p>
+            {failedSlots.length > 0 && (
+              <ul className="task-slot-errors">
+                {failedSlots.map((it) => (
+                  <li key={it.slot}>
+                    {slotLabel(it.slot)}:{it.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="task-adopt-btn" disabled={retrying} onClick={retry}>
+              {retrying
+                ? "重新入队中…"
+                : failedSlots.length > 0
+                  ? `重试(只补失败的 ${failedSlots.length} 张,已成功的不重生成)`
+                  : "重试"}
+            </button>
+          </>
         ) : (
           <p className="hint">{task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
         )}

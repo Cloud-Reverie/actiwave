@@ -6,7 +6,8 @@
  * 两种任务形态(ADR-022):
  * - 旧单张:provenance 顶层 prompt/width/height,产物 key=`{projectId}/tmp/{assetId}.{ext}`;
  * - 图组:provenance.items[] 每槽位 prompt/尺寸,产物 key=`{projectId}/tmp/{assetId}/{slot}.{ext}`,
- *   **整组 ready/failed**(任一槽位失败整任务失败,已生成的 tmp 留待整组重生成覆盖)。
+ *   **按槽位标注失败**(items[].error;已成功槽位保留 ext),任一失败整任务 failed;
+ *   重试(server /retry 置回 pending 再入队)只补没有 ext 的槽位,已生成的直接跳过。
  * 失败自管:MVP 无队列重试,handler 不抛错(抛了也只标记 pg-boss 侧 failed),资产状态自己落。
  */
 import { and, eq } from "drizzle-orm";
@@ -25,13 +26,14 @@ interface AssetGenerateInput {
   height?: number;
 }
 
-/** 图组任务的 provenance 形态(items 每槽位自带 prompt/尺寸;ext 由本 worker 回写) */
+/** 图组任务的 provenance 形态(items 每槽位自带 prompt/尺寸;ext=已成功,error=失败原因,由本 worker 回写) */
 interface ImagesetItem {
   slot: string;
   prompt: string;
   width?: number;
   height?: number;
   ext?: string;
+  error?: string;
 }
 
 /** skill → 图片生成器(路由 join 查询;密钥 AES 解密,APP_SECRET 在进程 env) */
@@ -64,7 +66,8 @@ async function generateOne(
 ): Promise<string> {
   const { images } = await generator.generate({ prompt, width, height });
   if (images.length === 0) throw new Error("生成服务未返回图片");
-  const res = await fetch(images[0]!.url);
+  // 产物下载同样不能无限挂:签名 URL 过期前要完成转存
+  const res = await fetch(images[0]!.url, { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`产物下载失败 ${res.status}`);
   const body = new Uint8Array(await res.arrayBuffer());
   const ext = res.headers.get("content-type")?.includes("png") ? "png" : "jpg";
@@ -93,15 +96,39 @@ export async function registerAssetGenerate(deps: {
       const items = Array.isArray(input.items) ? input.items : [];
 
       if (items.length > 0) {
-        // 图组:循环生成,全部成功才 ready;storageKey 为目录前缀,逐槽位文件 {slot}.{ext}
+        // 图组:逐槽位生成,失败记 items[].error 不中断其他槽位;storageKey 为目录前缀,逐槽位文件 {slot}.{ext}。
+        // 每槽位落一次库:进程被杀/超时后重试只补缺 ext 的槽位,已成功的产物不重生成。
         const dir = `${asset.projectId}/tmp/${assetId}`;
+        let failed = 0;
         for (const it of items) {
-          it.ext = await generateOne(generator, storage, `${dir}/${it.slot}`, it.prompt, it.width, it.height);
-          console.log(`[agent] asset ${assetId} slot=${it.slot} done (${model})`);
+          if (it.ext) continue; // 重试:已成功槽位直接跳过
+          delete it.error;
+          try {
+            it.ext = await generateOne(generator, storage, `${dir}/${it.slot}`, it.prompt, it.width, it.height);
+            console.log(`[agent] asset ${assetId} slot=${it.slot} done (${model})`);
+          } catch (err) {
+            failed++;
+            it.error = err instanceof Error ? err.message : "生成失败";
+            console.error(`[agent] asset ${assetId} slot=${it.slot} failed: ${it.error}`);
+          }
+          await db
+            .update(cAssets)
+            .set({ provenance: { ...input, items, model }, updatedAt: new Date() })
+            .where(eq(cAssets.id, assetId));
+        }
+        if (failed > 0) {
+          const summary = `图组 ${failed}/${items.length} 个槽位失败:` +
+            items.filter((it) => it.error).map((it) => `${it.slot}(${it.error})`).join("; ");
+          await db
+            .update(cAssets)
+            .set({ status: "failed", meta: { error: summary }, updatedAt: new Date() })
+            .where(eq(cAssets.id, assetId));
+          console.error(`[agent] asset ${assetId} imageset failed: ${summary}`);
+          return;
         }
         await db
           .update(cAssets)
-          .set({ status: "ready", storageKey: dir, provenance: { ...input, items, model }, updatedAt: new Date() })
+          .set({ status: "ready", storageKey: dir, provenance: { ...input, items, model }, meta: null, updatedAt: new Date() })
           .where(eq(cAssets.id, assetId));
         console.log(`[agent] asset ${assetId} imageset ready → ${dir} ×${items.length}(${model})`);
         return;
@@ -113,7 +140,7 @@ export async function registerAssetGenerate(deps: {
       const key = `${asset.projectId}/tmp/${assetId}.${ext}`;
       await db
         .update(cAssets)
-        .set({ status: "ready", storageKey: key, provenance: { ...input, model }, updatedAt: new Date() })
+        .set({ status: "ready", storageKey: key, provenance: { ...input, model }, meta: null, updatedAt: new Date() })
         .where(eq(cAssets.id, assetId));
       console.log(`[agent] asset ${assetId} ready → ${key}(${model})`);
     } catch (err) {

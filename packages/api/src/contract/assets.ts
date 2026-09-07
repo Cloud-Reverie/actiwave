@@ -145,10 +145,23 @@ export const assetAdoptEndpoint = defineEndpoint({
     extraErrors: { 404: "资产不存在或尚未生成完成" },
 });
 
+export const assetRetryEndpoint = defineEndpoint({
+    method: "POST",
+    path: "/api/creator/projects/{id}/assets/{assetId}/retry",
+    summary: "重试失败任务(置回 pending 再入队;图组只补失败槽位,已成功的不重生成)",
+    tag: "创作端",
+    auth: true,
+    params: { id: z.uuid(), assetId: z.uuid() },
+    response: z.object({ ok: z.boolean() }),
+    successStatus: 200,
+    extraErrors: { 400: "仅失败的任务可重试", 404: "资产不存在(或不属于你)" },
+});
+
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
+  assetRetryEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,
   filesEndpoint,

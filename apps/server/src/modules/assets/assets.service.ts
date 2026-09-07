@@ -192,11 +192,41 @@ export class AssetsService {
     return { id: assetId, status: "pending" };
   }
 
+  /**
+   * 重试失败任务:置回 pending 再入队。图组任务的 provenance.items 保留着已成功槽位的 ext,
+   * agent 只补缺 ext 的槽位(按槽位失败语义,ADR-022);单张任务整体重生成。
+   */
+  async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
+    const row = (
+      await db
+        .select({ id: cAssets.id, status: cAssets.status })
+        .from(cAssets)
+        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
+        .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId), eq(cProjects.ownerId, user.id)))
+        .limit(1)
+    )[0];
+    if (!row) throw new NotFoundException("资产不存在(或不属于你)");
+    if (row.status !== "failed") throw new BadRequestException("仅失败的任务可重试");
+    await db.update(cAssets).set({ status: "pending", meta: null, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
+    try {
+      const jobId = await queue.send(assetGenerateJob, { assetId });
+      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
+    } catch (err) {
+      console.error(`[assets] 重试入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      await db
+        .update(cAssets)
+        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
+    }
+    return { ok: true };
+  }
+
   /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
-  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string }[] {
+  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string; error?: string }[] {
     const items = (provenance as { items?: unknown } | null)?.items;
     return Array.isArray(items)
-      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string }[])
+      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string; error?: string }[])
       : [];
   }
 
@@ -233,7 +263,7 @@ export class AssetsService {
               slot: it.slot,
               prompt: it.prompt,
               url: row.status === "ready" && row.storageKey ? this.itemUrl(row.storageKey, it) : null,
-              error: null,
+              error: it.error ?? null,
             })),
           }
         : {}),
@@ -302,8 +332,9 @@ export class AssetsService {
                 items: items.map((it) => ({
                   slot: it.slot,
                   prompt: it.prompt,
-                  url: ready ? this.itemUrl(row.storageKey!, it) : null,
-                  error: null,
+                  // 部分失败的任务:已成功槽位可预览产物,失败槽位带原因(重试只补失败的)
+                  url: ready && it.ext ? this.itemUrl(row.storageKey!, it) : null,
+                  error: it.error ?? null,
                 })),
               }
             : {}),
@@ -423,6 +454,15 @@ export class AssetsController {
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
   ) {
     return this.assets.adopt(id, assetId);
+  }
+
+  @Post(":id/assets/:assetId/retry")
+  retry(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
+  ) {
+    return this.assets.retry(user, id, assetId);
   }
 }
 

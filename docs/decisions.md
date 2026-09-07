@@ -219,3 +219,15 @@
 - **runtime-core 多平台约束(用户点名)**:核心包保持纯 TS 零依赖——不碰 DOM/window/localStorage,只用纯数据进出;平台差异收进壳(port 接口):渲染(帧/拍/选项 UI)、音频、**存档存储**(web=localStorage/IndexedDB、macOS·win=文件+Steam Cloud、iOS/Android=沙盒文件+云存档)、输入(触屏/键鼠/手柄)。状态机=(state,event)→(state,commands) 纯函数,确定性回放;导出包=runtime-core+平台壳。M0 状态机落地时按此实现。
 
 **后果**:Beat.id 为新增可选字段,旧 shot 文档 parse 通过(可选),保存时归一化;选择卡文案 MVP 纯文本(不支持 @ 实体,叙述场景多为氛围句,后续按需);goto 以 shotId 表达,若一 shot 被多图节点引用,选择线画到首个节点(罕见,运行时取同 shot 不受影响);condition 求值与 UI 编辑留待后续迭代。
+
+## ADR-024 · 资产生成超时 + 图组按槽位失败标注 + 任务重试(2026-09-08)
+
+**背景**:生产实测图组任务挂死在 generating——第 5 张的 MiniMax 生成请求无限 pending(fetch 无超时),worker 走不到状态回写;后虽自然完成(5 张共 6 分钟,单张 1~2.5 分钟),但慢/挂死请求无限占用任务的问题必须治。用户拍板:单请求加超时;任务可重试;失败按单个请求(槽位)标注,重试只补失败的。
+
+**决策**:
+- **超时**:MiniMaxImageGenerator 单次生成默认 300s(可配 timeoutMs,按实测单张 1~2.5min 留余量);MiniMaxProvider chat/stream 总超时 300s(stream 的 signal 同时管握手与 body 读取);agent 产物下载 fetch 120s。AbortSignal.timeout(+any 组合调用方 signal),DOMException 转可读中文错误。
+- **图组按槽位失败(修订 ADR-022「整组 ready/failed」)**:items[].error 记失败原因、成功槽位保留 ext;**每槽位落一次库**(进程被杀/超时后重试只补缺 ext 槽位,已生成产物不重生成);有失败→整任务 failed,meta.error 汇总「N/M 槽位失败: slot(原因)」。成功 ready 时清 meta。
+- **重试端点**:POST /api/creator/projects/{id}/assets/{assetId}/retry——仅 failed 可重试,置回 pending + 清 meta + 重新入队(入队失败回滚 failed);复用 worker 幂等门(status!=="pending" 跳过),双击安全。任务详情页失败态:重试按钮(图组显示「只补失败的 N 张」)+ 分槽位错误列表;listTasks/get 的 items 透出 per-slot error(部分失败时已成功槽位仍可预览)。
+- **单张任务**:重试=整体重生成(无槽位语义);chat 流式(codex.profile.expand)超时由前端 SSE 断连提示,不自动重试。
+
+**后果**:pg-boss 侧仍无自动重试(ADR-019 MVP 约定不变),重试是用户手动触发;挂死任务现在最坏 5 分钟超时转 failed,可从任务页一键重试。

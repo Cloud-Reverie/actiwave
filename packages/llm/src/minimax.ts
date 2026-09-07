@@ -29,14 +29,31 @@ export function parseSSEChunk(json: string): { content: string; usage?: TokenUsa
 export interface MiniMaxConfig {
   apiKey: string;
   baseUrl?: string;
+  /** 非流式请求整体超时;流式=从发起到读尽的总超时(超时会中断 body 读取)。默认 300s */
+  timeoutMs?: number;
+}
+
+/** 组合调用方 signal 与超时(慢/挂死请求不能无限占着调用方) */
+function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timer = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timer]) : timer;
+}
+
+function friendlyAbort(err: unknown, ms: number): Error {
+  if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return new Error(`模型请求超时(${Math.round(ms / 1000)}s),请重试`);
+  }
+  return err instanceof Error ? err : new Error(String(err));
 }
 
 export class MiniMaxProvider implements LLMProvider {
   readonly name = "minimax";
   private base: string;
+  private timeoutMs: number;
 
   constructor(private cfg: MiniMaxConfig) {
     this.base = (cfg.baseUrl ?? "https://api.minimax.chat/v1").replace(/\/$/, "");
+    this.timeoutMs = cfg.timeoutMs ?? 300_000;
   }
 
   private body(req: ChatRequest, stream: boolean) {
@@ -52,12 +69,17 @@ export class MiniMaxProvider implements LLMProvider {
   }
 
   async chat(req: ChatRequest): Promise<ChatResult> {
-    const res = await fetch(`${this.base}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(this.body(req, false)),
-      signal: req.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.base}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(this.body(req, false)),
+        signal: withTimeout(req.signal, this.timeoutMs),
+      });
+    } catch (err) {
+      throw friendlyAbort(err, this.timeoutMs);
+    }
     if (!res.ok) {
       throw new Error(`MiniMax chat ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
@@ -77,12 +99,18 @@ export class MiniMaxProvider implements LLMProvider {
   }
 
   async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
-    const res = await fetch(`${this.base}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(this.body(req, true)),
-      signal: req.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.base}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(this.body(req, true)),
+        // signal 同时管握手与 body 读取:总时长超时即中断整个流
+        signal: withTimeout(req.signal, this.timeoutMs),
+      });
+    } catch (err) {
+      throw friendlyAbort(err, this.timeoutMs);
+    }
     if (!res.ok || !res.body) {
       throw new Error(`MiniMax stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
