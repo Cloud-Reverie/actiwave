@@ -231,3 +231,17 @@
 - **单张任务**:重试=整体重生成(无槽位语义);chat 流式(codex.profile.expand)超时由前端 SSE 断连提示,不自动重试。
 
 **后果**:pg-boss 侧仍无自动重试(ADR-019 MVP 约定不变),重试是用户手动触发;挂死任务现在最坏 5 分钟超时转 failed,可从任务页一键重试。
+
+## ADR-025 · 资产库:目录树 + 上传工作流抽象 + AI 子树只读 + 槽位换图 variant(2026-09-08)
+
+**背景**:资产此前只能 AI 生成(采纳后平铺),创作者无法上传素材、无法在实体卡上手动换图。用户拍板的形态:资产库按项目组织(项目=根目录,不可操作),项目内自由建目录+上传(MVP 仅图片);AI 生成图自动归类到 `AI/{实体名}` 且只读;实体卡展示全部槽位,SideSheet 内点槽位→浮层选图→确认框切换;上传抽象出「标准工作流+多实现」以备多云。
+
+**决策**:
+- **数据模型**:新表 `c_asset_folders`(projectId/parentId 自引用/kind=`user|system`/entitySlug;兄弟唯一 = `(project_id, coalesce(parent_id,'∅'), name)` 表达式唯一索引);`c_assets` 加列 folderId(FK set null)/displayName/size/mime/**source**(`ai|upload`,存量回填 ai;默认 ai——漏写的行获得只读保护,安全侧倾斜)/backend(默认 'local',多云 locator 预留)。目录深度 ≤5,顶层保留名 `AI`。
+- **AI 子树物化而非虚拟派生**:adopt() 时幂等 ensure `AI → {entitySlug}` 系统目录链并挂 folderId(displayName=实体当前名);存量行 server onModuleInit 幂等回填。系统目录 name 存 entitySlug(稳定键),显示名读时 join 实体表解析(实体改名跟随、删除回落 slug)。库内可见条件:ready 且 storageKey 不含 `/tmp/`(未采纳残稿只活在任务队列页)。
+- **上传标准工作流(server AssetsService.upload,与后端解耦)**:白名单 png/jpg/webp/gif ≤10M(单源 UPLOAD_RULES,扩展音视频只改此表)→ 建 pending 行 → `storage.put({projectId}/assets/{assetId}.{ext})`(物理 key 只含 id,不含用户输入)→ ready;put 失败删行。multipart 在 controller 手动 `req.files()`(truncated → 413),校验/入库全在 service。**多实现**:StorageAdapter 补 `delete()` + `createStorage(env)` 工厂(STORAGE_BACKEND,server/agent 同配);FakeStorage 内存第二实现跑同一套语义测试钉住抽象;S3 系只留 case 位不写死代码。
+- **槽位换图与 variant 语义**:`PUT /codex/{slug}/slots {slot, assetId|null, variant?}` 立即落库(实体卡本就是逐行 CRUD 无草稿)。**图组资产引用显式写 `AssetRef.variant`=来源文件槽位**(DSL 已预留,跨实体/跨槽位挂图解析不悬空);URL 解析统一 `variant ?? 槽位名 → 单张 null 键` 兜底。assetId=null 清空槽位(引用移除,文件保留)。清空/切换确认走应用内 Modal。
+- **删除保护**:source=ai 一律 403;上传资产被实体卡槽位或 cover/styleRef 引用 → 409(message 带引用清单「实体「X」的槽位「Y」」);删行前连带 storage.delete(幂等),文件清理失败不阻塞行删除。目录仅空且 user 可删。归属校验:全部新端点 ownerId join,顺手补齐旧 generate/get/adopt 的归属缺口。
+- **前端**:SideSheet 支持 width 覆盖(CSS `--side-sheet-w`,默认 300;codex 编辑面板 480);新通用 Modal 组件(内嵌 webview 无原生 prompt/confirm,确认文案要带预览);画布实体卡槽位条 = 类型模板槽 ∪ 卡上已有槽,有图缩略/无图虚线+,点击直达面板对应槽;选图浮层 = 全项目扁平文件卡(4 列,带库内路径与 AI 徽标)。
+
+**后果**:移动/重命名、音视频上传、缩略图压缩、库分页、浏览器直传(presign)、封面选择后置(WP-A 收尾项顺延);casbin 顺带修了 creator 只有 `/create` 精确规则导致纯 creator 进不了任何 `/create/*` 深页面的存量缺口(迁移 0011 补 `('creator','/create/*','GET')`,此前只有 admin 账号在用未暴露);adopt/retry 补 @HttpCode(200) 对齐契约 successStatus。

@@ -216,3 +216,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:deploy.sh 第 3 步报 `error while interpolating services.xxx.environment.APP_SECRET: required variable APP_SECRET is missing`;且脚本经管道 `| tail` 调用时整体退出码是 tail 的 0,**失败被误报为成功**。
 - 根因:服务器 .env 是老版脚本一次性引导生成的,后续 compose/schema 新增的必需键(APP_SECRET 等)不会自动补进存量 .env;`set -euo pipefail` 只保护脚本内部,防不住外层管道。
 - 对策:①给 compose/schema 加必需键时,同步在 deploy.sh 的 .env 引导段加「存量 .env 补键」逻辑(test -n 判空追加,随机值用 openssl);②部署后必须校验业务探针(如 /api/health 的 ok 字段),不能只看命令退出码;③本地验证部署结果时不要用管道 tail 包脚本。
+
+#### P-36 · drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code
+- 症状:`insert` 撞唯一索引后 catch 里读 `err.code` 是 undefined,23505 分支永远走不到(表现为本应 400 的重名请求变成 500)。
+- 对策:判冲突要两层都看:`codeOf(err) === "23505" || codeOf(err.cause) === "23505"`(见 assets.service.ts isUniqueViolation)。drizzle 运行时异常普遍有 cause 包装,凡按驱动错误码分支的都要检查 cause 链。
+
+#### P-37 · 内嵌 webview 不支持 window.prompt/confirm:确认类交互一律用应用内 Modal
+- 症状:ZCode IAB(Chromium 内嵌)里 `window.prompt()` 直接抛 "prompt() is not supported" Runtime Error;原生 confirm 同理。普通 Chrome 正常,极易漏测。
+- 对策:新交互用 `components/modal.tsx`(可携带预览图/富文案);存量页面的 window.confirm 在真实 Chrome 可用,暂不强制迁移,但**新代码不要再新增原生对话框依赖**。另:IAB 测试上传可用 DataTransfer 注入 input.files + dispatchEvent('change') 触发真实 React onChange,原生 file chooser 不可用。
