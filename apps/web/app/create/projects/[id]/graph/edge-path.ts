@@ -52,13 +52,18 @@ function verticalSpansOverlap(a: RoutingRect, b: RoutingRect): boolean {
   return a.y - m < b.y + b.h && b.y - m < a.y + a.h;
 }
 
-/** 两段绕环:出卡水平 → 走廊平移 → 水平入卡。seg1 末端与 seg2 始端切线同向(G1 连续)。 */
+/** 绕环两段:出卡水平 → 走廊平移 → 水平入卡,seg 间 G1 连续。
+ *  控制点延伸随几何缩放:落差越大延伸越长(否则钩子又窄又尖);
+ *  对峙形(dirS≠dirD)入段上升必须落在**源锚外侧**(kD ≥ 锚距+余量),否则上升段与出口段交叠自交叉。 */
 function loopPath(src: RoutingEnd, dst: RoutingEnd, dirS: number, dirD: number): string {
   const { x: sx, y: sy } = src;
   const { x: tx, y: ty } = dst;
-  const ex = sx + dirS * LOOP_K;
-  const ix = tx + dirD * LOOP_K;
   const cy = corridorY(src, dst);
+  const drop = (Math.abs(cy - sy) + Math.abs(cy - ty)) / 2;
+  const kS = Math.max(LOOP_K, drop * 0.7);
+  const kD = dirS !== dirD ? Math.max(LOOP_K, Math.abs(tx - sx) + LOOP_CLEAR) : Math.max(LOOP_K, drop * 0.7);
+  const ex = sx + dirS * kS;
+  const ix = tx + dirD * kD;
   const mx = (ex + ix) / 2;
   const s = (ix - mx) / 2; // 续接段起始控制点,方向与 seg1 末端切线一致
   return [

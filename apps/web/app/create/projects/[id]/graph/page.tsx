@@ -341,11 +341,18 @@ export default function ProjectGraphPage() {
       const ty = basePos[to]?.y;
       const key = `choice:${line.optionId}`;
       // 源端:目标在左/同列 → 左出,在右 → 右/上/下
+      // 回跳(目标在左/同列):自动选同侧 U 环(上出上进/下出下进,走卡外空带,参考形态);
+      // 侧出侧进仅在用户手动拖锚后出现(edgePath 绕环兜底)。走廊侧按锚点中点取更近者。
+      const nodeH = (nodeId: string) => nodesRef.current.find((n) => n.id === nodeId)?.measured?.height ?? 80;
+      const corridorTop = Math.min(fy ?? 0, ty ?? 0) - 40;
+      const corridorBottom = Math.max((fy ?? 0) + nodeH(from), (ty ?? 0) + nodeH(to)) + 40;
+      const midAnchorY = (fy !== undefined && ty !== undefined) ? (fy + ty) / 2 : 0;
+      const uSide: EdgePref = Math.abs(midAnchorY - corridorTop) <= Math.abs(corridorBottom - midAnchorY) ? "t" : "b";
       const autoSource: EdgePref =
         fx === undefined || tx === undefined
           ? "r"
           : tx <= fx + 10
-            ? "l"
+            ? uSide
             : fy === undefined || ty === undefined
               ? "r"
               : ty < fy
@@ -353,19 +360,21 @@ export default function ProjectGraphPage() {
                 : ty > fy
                   ? "b"
                   : "r";
-      // 目标端:面朝源端(源在左→左入,在右→右入,同列→上/下入)
+      // 目标端:同侧 U 跟随源端;正向面朝源端(源在左→左入,在右→右入,同列→上/下入)
       const autoTarget: EdgePref =
         fx === undefined || tx === undefined
           ? "l"
-          : fx < tx
-            ? "l"
-            : fx > tx
-              ? "r"
-              : fy === undefined || ty === undefined
-                ? "l"
-                : ty <= fy
-                  ? "t"
-                  : "b";
+          : tx <= fx + 10
+            ? uSide
+            : fx < tx
+              ? "l"
+              : fx > tx
+                ? "r"
+                : fy === undefined || ty === undefined
+                  ? "l"
+                  : ty <= fy
+                    ? "t"
+                    : "b";
       const sourceSide = prefsRef.current[key] ?? autoSource;
       const targetSide = targetPrefsRef.current[key] ?? autoTarget;
       const dragging = edgeDrag?.edgeId === key;
