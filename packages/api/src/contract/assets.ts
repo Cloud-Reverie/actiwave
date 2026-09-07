@@ -157,6 +157,147 @@ export const assetRetryEndpoint = defineEndpoint({
     extraErrors: { 400: "仅失败的任务可重试", 404: "资产不存在(或不属于你)" },
 });
 
+// ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------
+
+export const AssetFolderKindSchema = z.enum(["user", "system"]);
+export type AssetFolderKind = z.infer<typeof AssetFolderKindSchema>;
+
+export const AssetSourceSchema = z.enum(["ai", "upload"]);
+export type AssetSource = z.infer<typeof AssetSourceSchema>;
+
+/** 目录行(库内浏览;system=AI 子树,用户不可改删) */
+export const AssetFolderSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  kind: AssetFolderKindSchema,
+  /** system 实体目录的归属 slug(显示名 server 读时解析;实体删除后目录保留) */
+  entitySlug: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AssetFolder = z.infer<typeof AssetFolderSchema>;
+
+/**
+ * 库内文件卡:一行 c_assets 展开成 N 张(图组=每槽位一张;上传/单张=1 张)。
+ * 引用回写:assetId + variant(图组文件的来源槽位 → AssetRef.variant;单张 null)。
+ */
+export const AssetFileSchema = z.object({
+  assetId: z.string().uuid(),
+  variant: z.string().nullable(),
+  name: z.string(),
+  /** 库内逻辑路径(如「素材/主角.png」「AI/林探长/全身·正面」);顶层为文件名本身 */
+  path: z.string(),
+  source: AssetSourceSchema,
+  kind: z.enum(["image", "video", "audio", "other"]),
+  url: z.string().nullable(),
+  /** 字节(上传时记录;AI 产物缺省 null) */
+  size: z.number().int().nullable(),
+  createdAt: z.string(),
+});
+export type AssetFile = z.infer<typeof AssetFileSchema>;
+
+/** 目录内容(breadcrumb 首项=项目根,id=null) */
+export const AssetLibrarySchema = z.object({
+  breadcrumb: z.array(z.object({ id: z.string().uuid().nullable(), name: z.string() })),
+  folders: z.array(AssetFolderSchema),
+  files: z.array(AssetFileSchema),
+});
+export type AssetLibrary = z.infer<typeof AssetLibrarySchema>;
+
+export const assetLibraryEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/assets/library",
+  summary: "资产库目录内容(子目录+文件卡;folderId 缺省=项目根)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: z.object({ folderId: z.string().uuid().optional() }),
+  response: AssetLibrarySchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或目录不存在(或不属于你)" },
+});
+
+export const assetFileListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/assets/files",
+  summary: "全项目可引用文件扁平列表(实体卡选图浮层;kind 过滤,含 AI 与上传)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: z.object({ kind: z.enum(["image", "video", "audio", "other"]).default("image") }),
+  response: z.object({ files: z.array(AssetFileSchema) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const AssetFolderCreateSchema = z.object({
+  name: z.string().trim().min(1, "目录名不能为空").max(40),
+  parentId: z.string().uuid().optional(),
+});
+export type AssetFolderCreateInput = z.infer<typeof AssetFolderCreateSchema>;
+
+export const assetFolderCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/assets/folders",
+  summary: "新建用户目录(顶层保留名 AI;系统目录下不可建;深度 ≤5)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: AssetFolderCreateSchema,
+  response: AssetFolderSchema,
+  successStatus: 201,
+  extraErrors: {
+    400: "目录名非法/同名冲突/超出嵌套深度/系统目录下不可创建",
+    404: "作品或父目录不存在(或不属于你)",
+  },
+});
+
+export const assetFolderDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/creator/projects/{id}/assets/folders/{folderId}",
+  summary: "删除空的用户目录(系统目录与非空目录拒绝)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), folderId: z.string().uuid() },
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: { 403: "系统目录(AI 子树)不可删除", 409: "目录非空(含子目录或文件)", 404: "目录不存在(或不属于你)" },
+});
+
+export const assetUploadEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/assets/upload",
+  summary: "上传素材(multipart 多文件;MVP 白名单 png/jpg/webp/gif,单个 ≤10M)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: z.object({ folderId: z.string().uuid().optional() }),
+  /** multipart 由 controller 手动解析(同 filesEndpoint 的宽容声明) */
+  body: z.any(),
+  response: z.object({ files: z.array(AssetFileSchema) }),
+  successStatus: 201,
+  extraErrors: {
+    400: "文件类型不在白名单/目标目录是系统目录/文件名为空",
+    413: "文件超过大小上限",
+    404: "作品或目标目录不存在(或不属于你)",
+  },
+});
+
+export const assetDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/creator/projects/{id}/assets/{assetId}",
+  summary: "删除上传资产(连带存储文件;被实体卡槽位/作品封面引用时 409;AI 产物不可删)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), assetId: z.string().uuid() },
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: {
+    403: "AI 生成资产不可删除",
+    409: "资产仍被引用(message 带引用清单)",
+    404: "资产不存在(或不属于你)",
+  },
+});
+
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetGetEndpoint,
@@ -164,5 +305,11 @@ export const assetEndpoints = [
   assetRetryEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,
+  assetLibraryEndpoint,
+  assetFileListEndpoint,
+  assetFolderCreateEndpoint,
+  assetFolderDeleteEndpoint,
+  assetUploadEndpoint,
+  assetDeleteEndpoint,
   filesEndpoint,
 ] as const;

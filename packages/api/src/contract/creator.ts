@@ -405,6 +405,29 @@ export const creatorCodexUpdateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品或实体卡不存在(或不属于你)" },
 });
 
+/** 槽位图赋值(ADR-025):选图浮层确认后调用。assetId=null 清空槽位。 */
+export const CodexSlotSetSchema = z.object({
+  slot: z.string().min(1).max(32),
+  /** 目标资产(须 ready+image+本项目);null=清空该槽位 */
+  assetId: z.string().uuid().nullable(),
+  /** 图组来源文件的槽位(写进 AssetRef.variant;上传/单张省略) */
+  variant: z.string().min(1).max(32).optional(),
+});
+export type CodexSlotSetInput = z.infer<typeof CodexSlotSetSchema>;
+
+export const creatorCodexSlotSetEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/codex/{slug}/slots",
+  summary: "设置/清空实体卡槽位图(立即落库;跨槽位挂 AI 图组文件经 variant 定位)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: CodexSlotSetSchema,
+  response: CodexEntityInfoSchema,
+  successStatus: 200,
+  extraErrors: { 400: "资产不可用(非 ready/非图片/不属于本项目)", 404: "作品或实体卡不存在(或不属于你)" },
+});
+
 export const creatorVariableUsageEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/variables/usage",
@@ -433,6 +456,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexListEndpoint,
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
+  creatorCodexSlotSetEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];

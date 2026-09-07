@@ -14,6 +14,8 @@ import type {
   UpdateMeInput,
   CodexEntityCreateInput,
   CodexEntityUpdateInput,
+  CodexSlotSetInput,
+  AssetFolderCreateInput,
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
@@ -313,6 +315,77 @@ export function useCreatorCodexUpdate() {
       api.creatorCodexUpdate(id, slug, input),
     onSuccess: (_d, v) =>
       qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+  });
+}
+
+/** 槽位图赋值(选图浮层确认后);成功后刷新设定集(卡面槽位条随之更新)。 */
+export function useCreatorCodexSetSlot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexSlotSetInput) =>
+      api.creatorCodexSetSlot(id, slug, input),
+    onSuccess: (_d, v) =>
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+  });
+}
+
+// ---------- 资产库(ADR-025) ----------
+
+/** 目录内容(folderId 缺省=项目根;目录移动/重命名后置,无需跨目录失效) */
+export function useCreatorAssetLibrary(projectId: string, folderId: string | null) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "assets", folderId ?? "root"],
+    queryFn: () => api.creatorAssetLibrary(projectId, folderId ?? undefined),
+    enabled: projectId.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 全项目可引用文件扁平列表(实体卡选图浮层;上传/AI 变动后失效) */
+export function useCreatorAssetFiles(projectId: string, kind: "image" | "video" | "audio" | "other" = "image") {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "asset-files", kind],
+    queryFn: () => api.creatorAssetFiles(projectId, kind),
+    enabled: projectId.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCreatorAssetFolderCreate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & AssetFolderCreateInput) =>
+      api.creatorAssetFolderCreate(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
+  });
+}
+
+export function useCreatorAssetFolderDelete() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, folderId }: { id: string; folderId: string }) =>
+      api.creatorAssetFolderDelete(id, folderId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
+  });
+}
+
+/** 上传后:目录内容 + 选图浮层列表 + 任务页(上传资产同库混排)都失效 */
+export function useCreatorAssetUpload() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, files, folderId }: { id: string; files: File[]; folderId?: string }) =>
+      api.creatorUploadAssets(id, files, folderId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
+  });
+}
+
+/** 删除资产后同上全失效(任务页列表含上传行) */
+export function useCreatorAssetDelete() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      api.creatorDeleteAsset(id, assetId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
   });
 }
 

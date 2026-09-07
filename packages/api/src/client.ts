@@ -25,6 +25,7 @@ import {
   creatorCodexListEndpoint,
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
+  creatorCodexSlotSetEndpoint,
   CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
@@ -76,6 +77,7 @@ import {
   type CodexEntityInfo,
   type CodexEntityCreateInput,
   type CodexEntityUpdateInput,
+  type CodexSlotSetInput,
   type ShotDetail,
   type RoleRule,
   type RoleRulesView,
@@ -103,11 +105,24 @@ import {
   assetImagesetEndpoint,
   assetRetryEndpoint,
   assetTaskListEndpoint,
+  assetLibraryEndpoint,
+  assetFileListEndpoint,
+  assetFolderCreateEndpoint,
+  assetFolderDeleteEndpoint,
+  assetUploadEndpoint,
+  assetDeleteEndpoint,
+  AssetLibrarySchema,
+  AssetFileSchema,
+  AssetFolderSchema,
 } from "./contract";
 import type {
   AssetGenerateInput,
   AssetInfo,
   AssetTask,
+  AssetFile,
+  AssetFolder,
+  AssetFolderCreateInput,
+  AssetLibrary,
   LlmProviderInfo,
   LlmProviderCreateInput,
   LlmModelInfo,
@@ -196,6 +211,11 @@ async function request<T>(
     throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
   }
 
+  return handleResponse<T>(res);
+}
+
+/** 响应 → 数据/ApiError(request 与 multipart 上传共用) */
+async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) config.onUnauthorized?.();
 
   const text = await res.text();
@@ -426,6 +446,58 @@ export const api = {
   ): Promise<{ id: string; slots: string[] }> =>
     request("POST", fillPath(assetImagesetEndpoint.path, { id }), input).then((d) =>
       z.object({ id: z.string().uuid(), slots: z.array(z.string()) }).parse(d),
+    ),
+
+  // ---------- 资产库(ADR-025) ----------
+
+  /** 目录内容(子目录+文件卡;folderId 缺省=项目根) */
+  creatorAssetLibrary: (id: string, folderId?: string): Promise<AssetLibrary> =>
+    request("GET", `${fillPath(assetLibraryEndpoint.path, { id })}${folderId ? `?folderId=${folderId}` : ""}`).then((d) =>
+      AssetLibrarySchema.parse(d),
+    ),
+  /** 全项目可引用文件扁平列表(实体卡选图浮层) */
+  creatorAssetFiles: (
+    id: string,
+    kind: "image" | "video" | "audio" | "other" = "image",
+  ): Promise<{ files: AssetFile[] }> =>
+    request("GET", `${fillPath(assetFileListEndpoint.path, { id })}?kind=${kind}`).then((d) =>
+      z.object({ files: z.array(AssetFileSchema) }).parse(d),
+    ),
+  creatorAssetFolderCreate: (id: string, input: AssetFolderCreateInput): Promise<AssetFolder> =>
+    request("POST", fillPath(assetFolderCreateEndpoint.path, { id }), input).then((d) =>
+      AssetFolderSchema.parse(d),
+    ),
+  creatorAssetFolderDelete: (id: string, folderId: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath(assetFolderDeleteEndpoint.path, { id, folderId })).then((d) =>
+      z.object({ ok: z.boolean() }).parse(d),
+    ),
+  creatorDeleteAsset: (id: string, assetId: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath(assetDeleteEndpoint.path, { id, assetId })).then((d) =>
+      z.object({ ok: z.boolean() }).parse(d),
+    ),
+  /** multipart 上传:FormData 交浏览器设 boundary,不进 request(JSON)管道 */
+  creatorUploadAssets: async (id: string, files: File[], folderId?: string): Promise<{ files: AssetFile[] }> => {
+    const form = new FormData();
+    for (const f of files) form.append("files", f, f.name);
+    const token = config.getToken?.();
+    const qs = folderId ? `?folderId=${folderId}` : "";
+    let res: Response;
+    try {
+      res = await fetch(`${config.baseUrl}${fillPath(assetUploadEndpoint.path, { id })}${qs}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : undefined,
+        body: form,
+      });
+    } catch (err) {
+      throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
+    }
+    const data = await handleResponse(res);
+    return z.object({ files: z.array(AssetFileSchema) }).parse(data);
+  },
+  /** 槽位图赋值(选图浮层确认后调用;assetId=null 清空槽位) */
+  creatorCodexSetSlot: (id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> =>
+    request("PUT", fillPath(creatorCodexSlotSetEndpoint.path, { id, slug }), input).then((d) =>
+      CodexEntityInfoSchema.parse(d),
     ),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
