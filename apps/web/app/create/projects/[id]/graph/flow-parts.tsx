@@ -158,14 +158,27 @@ function GuardEdge(props: EdgeProps) {
     else if (sourceDraggable) data.onDragStart("source");
     else if (targetDraggable) data.onDragStart("target");
   };
-  const [path] = getBezierPath({
-    sourceX: sx,
-    sourceY: sy,
-    targetX: tx,
-    targetY: ty,
-    sourcePosition: sPos,
-    targetPosition: tPos,
-  });
+  // 回跳边(左出→右入,如选择线连回左侧分镜):默认贝塞尔控制点与卡缝宽度成正比,
+  // 两卡同排时缝隙只有几十像素,曲线被拉成近似直线(视觉太平)。
+  // 改用固定外扩控制点的上拱弧线:水平外扩与垂直拱高都有下限,保证肉眼可见的弧度;
+  // 两端高度差大时拱向顺坡(目标在下→下拱,在上→上拱),水平同排一律上拱。
+  const [path] = (() => {
+    if (sPos === Position.Left && tPos === Position.Right) {
+      const dy = ty - sy;
+      const bow = Math.abs(dy) <= 60 ? -1 : dy > 0 ? 1 : -1;
+      const ctrl = bow * (90 + Math.min(80, Math.abs(dy) * 0.35));
+      const k = Math.max(80, Math.abs(sx - tx) * 0.45);
+      return [`M ${sx},${sy} C ${sx - k},${sy + ctrl} ${tx + k},${ty + ctrl} ${tx},${ty}`] as const;
+    }
+    return getBezierPath({
+      sourceX: sx,
+      sourceY: sy,
+      targetX: tx,
+      targetY: ty,
+      sourcePosition: sPos,
+      targetPosition: tPos,
+    });
+  })();
   // label 中心一律与曲线真实中点重合(白底胶囊压线一小段,归属明确——业界通行样式);
   // 直边同样贴中点(用户拍板:不要上浮例外,长文案压卡由布局错开解决)。
   const x = mid?.x ?? sx;
