@@ -14,3 +14,6 @@ coverage/
 
 # 本地运行时产物(run.sh 的日志/PID)
 tmp/
+
+# 本地存储产物(server/agent 共享,见 ADR-019)
+var/

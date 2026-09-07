@@ -163,6 +163,8 @@
 
 **后果**:生成请求异步化,前端以轮询起步;两服务共享 `@actiwave/db` 迁移单源,agent 不得私建表;新 Docker 依赖 minio(MVP)。
 
+**2026-09-07 落地记录**:MVP 全链路完成——`@actiwave/queue`(pg-boss 封装 + job 契约单源)、`apps/agent`(裸 ts worker,`tsx watch` dev / tsup 产物运行,SIGTERM 优雅退出)、server 资产生成从进程内 fire-and-forget 改入队。配套下沉:密钥加解密 `@actiwave/llm`(crypto)、drizzle client 工厂 `@actiwave/db/node` 子路径(仅 ESM,postgres 驱动不污染 api/web 主入口)。存储仍是 LocalDisk(dev=仓库根 var/storage,prod=两容器共享 volume),MinIO 推迟(接口已隔离)。pg-boss v10 的两个坑见 P-32(未声明队列 send 静默 null)/P-33(非本 ADR:tsup 增量漏产物)。
+
 ## ADR-020 · Skill 配置双层:代码 registry 为默认单源,admin 按字段覆盖 prompt/输出格式(2026-09-07)
 
 **背景**:ADR-019 定过边界"admin 管资源与路由,不管 prompt"。落地后发现该边界偏硬:扩写简介这类文案,调一句话不值得发版;但 skill 的输入输出结构、模板能引用什么变量(name/typeLabel/profileHint…)又是代码逻辑,放页面改必坏。

@@ -30,12 +30,32 @@ services:
       DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
       JWT_SECRET: ${JWT_SECRET:?需要在 .env 提供}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      # 渠道密钥 AES 加解密密钥(与 agent 必须同值)
+      APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
       PORT: 3001
       # seed 用(compose run --rm server node scripts/seed.mjs)
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:3001:3001"
+    volumes:
+      - storage:/repo/var/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # 生成 worker(ADR-019):消费队列做资产生成,产物写共享 storage volume;无 HTTP 面,不暴露端口
+  agent:
+    build:
+      context: ..
+      dockerfile: apps/agent/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
+      APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
+    volumes:
+      - storage:/repo/var/storage
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,3 +73,4 @@ services:
 
 volumes:
   pgdata:
+  storage:

@@ -45,7 +45,7 @@ rsync -az --delete \
   ./ "$HOST:$REMOTE_DIR/src/"
 
 echo "== 2/6 确保服务器 .env(首次生成随机密钥)"
-ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_SECRET=%s\nSEED_ADMIN_PASSWORD=%s\nJWT_EXPIRES_IN=7d\n' \"\$(openssl rand -hex 16)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 8)\" > $REMOTE_DIR/.env; echo '   已生成 .env(随机 PGPASSWORD / JWT_SECRET / SEED_ADMIN_PASSWORD)')"
+ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_SECRET=%s\nAPP_SECRET=%s\nSEED_ADMIN_PASSWORD=%s\nJWT_EXPIRES_IN=7d\n' \"\$(openssl rand -hex 16)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 8)\" > $REMOTE_DIR/.env; echo '   已生成 .env(随机 PGPASSWORD / JWT_SECRET / APP_SECRET / SEED_ADMIN_PASSWORD)')"
 
 echo "== 3/6 构建镜像(增量)"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build"

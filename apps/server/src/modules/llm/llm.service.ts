@@ -3,41 +3,32 @@
  * 密钥 AES-256-GCM 加密落库(APP_SECRET),只写不读(接口永不回传明文)。
  * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { MockProvider, MiniMaxProvider, type LLMProvider } from "@actiwave/llm";
-import { MockImageGenerator, MiniMaxImageGenerator, type ImageGenerator } from "@actiwave/generation";
+import { MockProvider, MiniMaxProvider, decryptSecret, encryptSecret, maskSecret, type LLMProvider } from "@actiwave/llm";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { and, eq, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS } from "./skills";
 
-// ---------- 密钥加密(只写不读:解密仅在 server 内调 provider 时发生) ----------
+// ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
-function secretKey(): Buffer {
-  const secret = process.env.APP_SECRET ?? "";
-  if (!secret) throw new Error("APP_SECRET 未配置,无法加解密 LLM 渠道密钥");
-  return createHash("sha256").update(secret).digest();
+function appSecret(): string {
+  const s = process.env.APP_SECRET ?? "";
+  if (!s) throw new Error("APP_SECRET 未配置,无法加解密 LLM 渠道密钥");
+  return s;
 }
 
 export function encryptApiKey(plain: string): string {
-  const iv = randomBytes(12);
-  const enc = createCipheriv("aes-256-gcm", secretKey(), iv);
-  const body = Buffer.concat([enc.update(plain, "utf8"), enc.final()]);
-  return `${iv.toString("base64")}.${enc.getAuthTag().toString("base64")}.${body.toString("base64")}`;
+  return encryptSecret(plain, appSecret());
 }
 
 export function decryptApiKey(enc: string): string {
-  const [iv, tag, body] = enc.split(".");
-  if (!iv || !tag || !body) throw new Error("LLM 渠道密钥数据损坏");
-  const dec = createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(iv, "base64"));
-  dec.setAuthTag(Buffer.from(tag, "base64"));
-  return Buffer.concat([dec.update(Buffer.from(body, "base64")), dec.final()]).toString("utf8");
+  return decryptSecret(enc, appSecret());
 }
 
-export function maskApiKey(_enc: string): string {
-  return "sk-****(已加密保存)";
+export function maskApiKey(enc: string): string {
+  return maskSecret(enc);
 }
 
 // ---------- Service ----------
@@ -90,27 +81,6 @@ export class LlmService {
       default:
         throw new BadRequestException(`未知的 LLM 渠道类型 "${type}"`);
     }
-  }
-
-  /** 图片生成器(同渠道同 key;image 端点在生成适配器,不在 LLM provider) */
-  async resolveImageGenerator(skill: string): Promise<{ generator: ImageGenerator; model: string }> {
-    const rows = await db
-      .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmRoutes)
-      .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmProviders.enabled, true), eq(cLlmModels.enabled, true)))
-      .limit(1);
-    const row = rows[0];
-    if (!row) {
-      throw new NotFoundException(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
-    }
-    const apiKey = decryptApiKey(row.provider.apiKeyEnc);
-    const generator =
-      row.provider.type === "minimax"
-        ? new MiniMaxImageGenerator({ apiKey, baseUrl: row.provider.baseUrl })
-        : new MockImageGenerator();
-    return { generator, model: row.model.model };
   }
 
   /** 用量落库(失败不阻塞主流程;成本=token×单价,毫元) */

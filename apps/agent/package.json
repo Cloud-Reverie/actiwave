@@ -1,0 +1,29 @@
+{
+  "name": "@actiwave/agent",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@actiwave/db": "workspace:*",
+    "@actiwave/generation": "workspace:*",
+    "@actiwave/llm": "workspace:*",
+    "@actiwave/queue": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "@actiwave/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@actiwave/tsconfig": "workspace:*",
+    "@types/node": "^22.0.0",
+    "tsup": "^8.3.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.3",
+    "vitest": "^3.0.0"
+  }
+}

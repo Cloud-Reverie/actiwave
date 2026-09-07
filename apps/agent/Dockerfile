@@ -1,0 +1,33 @@
+# 构建上下文 = monorepo 根(code/):
+#   docker build -f apps/agent/Dockerfile .
+FROM node:22-bookworm-slim AS build
+WORKDIR /repo
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/ packages/
+COPY apps/agent/package.json apps/agent/
+RUN pnpm install --frozen-lockfile --filter @actiwave/agent...
+COPY apps/agent/ apps/agent/
+RUN pnpm --filter @actiwave/agent... run build
+
+FROM node:22-bookworm-slim
+WORKDIR /repo
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+ENV NODE_ENV=production
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/ packages/
+COPY apps/agent/ apps/agent/
+# 构建产物从 build 阶段拿(dockerignore 排除了源 dist)
+COPY --from=build /repo/packages/queue/dist/ packages/queue/dist/
+COPY --from=build /repo/packages/llm/dist/ packages/llm/dist/
+COPY --from=build /repo/packages/generation/dist/ packages/generation/dist/
+COPY --from=build /repo/packages/storage/dist/ packages/storage/dist/
+COPY --from=build /repo/packages/db/dist/ packages/db/dist/
+COPY --from=build /repo/apps/agent/dist/ apps/agent/dist/
+# 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
+RUN pnpm install --frozen-lockfile --filter @actiwave/agent... --prod
+WORKDIR /repo/apps/agent
+# 与 server 挂同一 storage volume(默认 /repo/var/storage)
+CMD ["node", "dist/index.js"]

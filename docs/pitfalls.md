@@ -194,3 +194,13 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:dev 期间页面突然全黑,DOM 只有骨架,浏览器报 CSS 404(`/_next/static/css/app/layout.css` 404)。
 - 根因:Next.js 15 dev 的产物缓存损坏(globals.css 高频编辑时偶发),进程还活但静态资源服务失效。
 - 对策:kill web 进程 + `rm -rf apps/web/.next` + 重启,即恢复。判断依据:curl 页面 200 但 CSS 404 = 缓存坏,不是代码错。
+
+#### P-32 · pg-boss v10:未 createQueue 的队列 send 静默返回 null
+- 症状:server `queue.send()` 不抛错、返回 null,job 表 0 行,资产永远 pending;pgboss.queue 表里也查不到该队列。
+- 根因:v10 引入显式队列声明(可选 QueuePolicy),send 到未声明的队列**不建队列、不落库、不报错**,只回 null——把 null 当成功是隐形数据丢失。
+- 对策:`@actiwave/queue` 的 QueueAdapter 提供 `ensure(spec)`(createQueue 幂等,已存在 catch 掉);server 在 onApplicationBootstrap、agent 在注册 worker 前统一声明全部 JOB_SPECS。判空纪律:send 返回 null 必须当异常处理。
+
+#### P-33 · tsup 增量构建对新增 entry 会漏产物(旧 dist 残留)
+- 症状:给 packages/db 的 tsup entry 新增 src/client.ts 后构建"成功",dist 里只有 client.d.ts/client.d.cts 没有 client.js;消费方(agent)启动 ERR_MODULE_NOT_FOUND。
+- 根因:clean:true 只在 entry 集合变化时未触发全清(旧 dist 里的 dts 被 dts 阶段复写,js 阶段增量判定跳过)。
+- 对策:改 entry 后先 `rm -rf dist` 全量重建一次;CI/部署镜像层是全新构建不受影响,本地 dev 最容易踩。

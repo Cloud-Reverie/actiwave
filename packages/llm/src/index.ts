@@ -12,3 +12,4 @@ export {
 } from "./types";
 export { MiniMaxProvider, parseSSEChunk, type MiniMaxConfig } from "./minimax";
 export { MockProvider, type MockOptions } from "./mock";
+export { encryptSecret, decryptSecret, maskSecret, deriveAesKey } from "./crypto";

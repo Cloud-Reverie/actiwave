@@ -1,25 +1,30 @@
 /**
- * 资产模块(ADR-019 MVP#2):生成立绘/场景图 → storage(tmp 前缀)→ 状态查询 → 采纳转正。
- * MVP 执行形态:进程内后台任务(fire-and-forget),agent+队列(任务链)上线后切换 enqueue;
- * 接口形状(POST 发起/GET 状态/POST 采纳)不变。
+ * 资产模块(ADR-019):发起生成(建 pending 记录 + 入队,秒回 assetId)→ 状态查询 → 采纳转正。
+ * 生成执行在 apps/agent(队列消费);本模块只管鉴权/校验/入队/读状态——接口形状
+ * (POST 发起/GET 状态/POST 采纳)与进程内版本完全一致。
  */
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { Controller, Get, Param, Post, Body, Res, Header } from "@nestjs/common";
+import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { Controller, Get, Param, Post, Body, Res } from "@nestjs/common";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
 import type { FastifyReply } from "fastify";
 import { cAssets } from "@actiwave/db";
+import { assetGenerateJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
+import { queue } from "../../infra/queue";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { LlmService } from "../llm/llm.service";
 import { LocalDiskStorage, type StorageAdapter } from "@actiwave/storage";
 import { join } from "node:path";
-import { mkdir } from "node:fs/promises";
 
-/** dev 存储:server 本地目录(容器部署挂 volume);S3/MinIO 适配器接入时只换这里 */
-const storage: StorageAdapter = new LocalDiskStorage(process.env.STORAGE_DIR ?? join(process.cwd(), "var", "storage"));
+/**
+ * dev 存储:仓库根 var/storage(与 agent 默认一致,dev 同机两进程共享同一目录;
+ * 容器部署两容器挂同一 volume)。S3/MinIO 适配器接入时只换这里。
+ */
+const storage: StorageAdapter = new LocalDiskStorage(
+  process.env.STORAGE_DIR ?? join(process.cwd(), "..", "..", "var", "storage"),
+);
 
 const GenerateAssetSchema = z.object({
   kind: z.literal("image"),
@@ -41,9 +46,7 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
 
 @Injectable()
 export class AssetsService {
-  constructor(private readonly llm: LlmService) {}
-
-  /** 发起生成:建 pending 记录,后台执行,秒回 assetId(接口形状与队列版一致) */
+  /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
   async generate(
     user: AuthUser,
     projectId: string,
@@ -55,53 +58,24 @@ export class AssetsService {
         projectId,
         kind: input.kind,
         status: "pending",
-        provenance: { prompt: input.prompt, skill: input.skill },
+        // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId)
+        provenance: { prompt: input.prompt, skill: input.skill, width: input.width, height: input.height },
         createdBy: user.id,
       })
       .returning();
     const assetId = row!.id;
-    // 后台执行(MVP 进程内;agent 队列上线后此处改 enqueue)
-    void this.runGeneration(projectId, assetId, input).catch(() => undefined);
-    return { id: assetId, status: "pending" };
-  }
-
-  private async runGeneration(
-    projectId: string,
-    assetId: string,
-    input: { prompt: string; skill: string; width?: number; height?: number },
-  ): Promise<void> {
-    await db.update(cAssets).set({ status: "generating", updatedAt: new Date() }).where(eq(cAssets.id, assetId));
     try {
-      const { generator, model } = await this.llm.resolveImageGenerator(input.skill);
-      const { images } = await generator.generate({ prompt: input.prompt, width: input.width, height: input.height });
-      if (images.length === 0) throw new Error("生成服务未返回图片");
-      // 厂商 URL 是临时签名(spike 已证会过期):立即下载转存 tmp 前缀
-      const res = await fetch(images[0]!.url);
-      if (!res.ok) throw new Error(`产物下载失败 ${res.status}`);
-      const body = new Uint8Array(await res.arrayBuffer());
-      const ext = res.headers.get("content-type")?.includes("png") ? "png" : "jpg";
-      const key = `${projectId}/tmp/${assetId}.${ext}`;
-      await storage.put(key, body);
-      await db
-        .update(cAssets)
-        .set({
-          status: "ready",
-          storageKey: key,
-          provenance: { prompt: input.prompt, skill: input.skill, model },
-          updatedAt: new Date(),
-        })
-        .where(eq(cAssets.id, assetId));
+      await queue.send(assetGenerateJob, { assetId });
     } catch (err) {
+      // 入队失败:资产直接标 failed(不悬在 pending),用户重试即可
+      console.error(`[assets] 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
       await db
         .update(cAssets)
-        .set({
-          status: "failed",
-          provenance: { prompt: input.prompt, skill: input.skill },
-          meta: { error: err instanceof Error ? err.message : "生成失败" },
-          updatedAt: new Date(),
-        })
+        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
         .where(eq(cAssets.id, assetId));
+      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
     }
+    return { id: assetId, status: "pending" };
   }
 
   async get(projectId: string, assetId: string) {

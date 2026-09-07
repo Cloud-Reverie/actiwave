@@ -135,18 +135,18 @@ web ──HTTP──> server ──enqueue──> queue(Postgres)──> apps/ag
 
 ## 4. MVP 方案(第一阶段落地清单)
 
-原则:**单机、单实例、最少新基建**。全部新东西只有 pg-boss 和 MinIO 两个 Docker 容器。
+原则:**单机、单实例、最少新基建**。全部新东西只有 pg-boss(复用现有 Postgres)。
 
 > 2026-09-07 更新:用户拍板**首个 LLM 即刻接入(MiniMax-M3,文字/图片产出)**,LLM 有了真实消费方,`@actiwave/llm` 实现从"后置"提进 MVP(下表第 2~3 步)。
 
-1. **队列:pg-boss**(基于现有 Postgres,不引 Redis)。`packages/` 或 server 内包一层 `QueueAdapter`(`enqueue/generate`/`consume`),换实现不动业务。
+1. ✅ **队列:pg-boss**(基于现有 Postgres,不引 Redis)。`@actiwave/queue` 包一层 QueueAdapter(`send/ensure/on`),换实现不动业务。
 2. **`@actiwave/llm` 落地**:Provider 接口(chat/stream/structured)+ **MiniMax-M3 provider**(文本)+ 图片生成走生成适配器(MiniMax 同渠道第二个实现)+ Mock provider(测试/CI,无 key 不烧钱);llm_providers/llm_models/llm_usage 三表迁移。
 3. **admin /admin/llm 最小页**:渠道 CRUD(key 只写不读)+ 模型注册 + skill 路由 + 全局开关;计量流水先只记列表(MVP 不做熔断)。
 4. **首组 skills**:实体卡简介扩写(文本,SSE 流式回填)+ 立绘/场景图生成(图 → assets 表 → 挂 visual.slot,预览确认后采纳);prompt 模板全部在代码 registry。
-5. **assets 表迁移 + API 契约**(`@actiwave/db` + `@actiwave/api`):`POST /api/creator/projects/{id}/assets:generate`(入队,返回 assetId)、`GET /api/creator/projects/{id}/assets/{assetId}`(状态轮询)。
-6. **apps/agent 骨架**:裸 ts 常驻进程(不走 NestJS——控制器/守卫全用不上,不背 HTTP 框架的重量),启动 = 连 DB + 起 pg-boss worker + 优雅退出(SIGTERM 停止取新任务,跑完在途任务)。
-7. **一条最小任务链**:web 设定集实体卡"AI 生成立绘"→ server 入队 → agent 用适配器生成 → 写存储 → assets 转 ready → 前端刷新实体卡缩略图。
-8. **部署**:deploy 脚本加 agent 容器(与 server 同机即可);compose 里加 minio + pg-boss(用的就是 pg)。
+5. ✅ **assets 表迁移 + API 契约**(`@actiwave/db` + `@actiwave/api`):`POST /api/creator/projects/{id}/assets:generate`(入队,返回 assetId)、`GET /api/creator/projects/{id}/assets/{assetId}`(状态轮询)。
+6. ✅ **apps/agent 骨架**:裸 ts 常驻进程(不走 NestJS——控制器/守卫全用不上,不背 HTTP 框架的重量),启动 = 连 DB + 起 pg-boss worker + 优雅退出(SIGTERM 停止取新任务,跑完在途任务)。
+7. ✅ **一条最小任务链**:web 设定集实体卡"AI 生成立绘"→ server 入队 → agent 用适配器生成 → 写存储 → assets 转 ready → 前端刷新实体卡缩略图。
+8. ✅ **部署**:agent Dockerfile + prod compose 加 agent 服务与共享 storage volume(仍是 LocalDisk 共享卷;MinIO 推迟——存储适配器接口已隔离,升级时换实现不动业务);pg-boss 用现有 pg 无新容器。
 
 **前置 spike(✅ 2026-09-07 已完成,key 已入 server/.env,git 外)**:
 - **国内站 `https://api.minimax.chat/v1`**(国际站 .io 对此 key 401);OpenAI 兼容。
@@ -155,6 +155,8 @@ web ──HTTP──> server ──enqueue──> queue(Postgres)──> apps/ag
 - **计费**:chat 按 token(usage 字段);图片按张(metadata.success_count)。
 
 **MVP 明确不做**:多实例、并发上限/预算熔断(流水先记着)、SSE 推送资产状态(资产用 5s 轮询;文本生成走 SSE 流式,两者不冲突)、死信队列、更多 provider。
+
+> **2026-09-07 全链路落地完成**:server `POST assets/generate` 入队(建 pending + send)→ agent 消费(`generating` → 生成 → 下载转存 tmp → `ready`)→ 前端轮询 → adopt 转正,真机验证通过(image-01 出图 119KB,agent SIGTERM 优雅退出)。生成逻辑已从 server 进程内迁出;server 与 agent 只经 `@actiwave/queue` + 共享 DB 通信。密钥加解密下沉 `@actiwave/llm`(crypto),drizzle client 工厂下沉 `@actiwave/db/node`。
 
 ## 5. 标准方案(目标形态)
 

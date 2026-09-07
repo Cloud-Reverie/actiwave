@@ -16,6 +16,7 @@
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/llm": "workspace:*",
+    "@actiwave/queue": "workspace:*",
     "@actiwave/storage": "workspace:*",
     "@actiwave/generation": "workspace:*",
     "@nestjs/common": "^11.0.0",

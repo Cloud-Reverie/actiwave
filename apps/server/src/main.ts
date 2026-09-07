@@ -10,6 +10,8 @@ async function bootstrap(): Promise<void> {
     new FastifyAdapter(),
   );
   configureApp(app);
+  // SIGTERM 优雅停机:走各 provider 的 shutdown 钩子(队列等待在途任务完成)
+  app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 3001);
   await app.listen(port, "0.0.0.0");
   // eslint-disable-next-line no-console

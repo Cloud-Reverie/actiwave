@@ -1,0 +1,60 @@
+/**
+ * apps/agent 入口:编排 worker(ADR-019 / docs/agents.md)。
+ * 纯常驻进程,无 HTTP 面;通信只走队列(入队方 server)+ 共享 DB(状态回写),
+ * 禁止与 server 互调 REST。启动 = 连 DB → 起队列 → 注册 workers;
+ * SIGINT/SIGTERM 优雅退出:停止取新任务,等待在途任务完成后关闭连接。
+ *
+ * env:DATABASE_URL / APP_SECRET(解渠道密钥)必填;STORAGE_DIR 可选
+ * (默认 monorepo 根 var/storage,与 server 同一物理目录,dev 同机共享)。
+ */
+import { join } from "node:path";
+import { createDb } from "@actiwave/db/node";
+import { createQueue } from "@actiwave/queue";
+import { LocalDiskStorage } from "@actiwave/storage";
+import { registerAssetGenerate } from "./jobs/asset-generate";
+
+// dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL/APP_SECRET 一处配置);
+// 生产容器由 compose 注入 env,无文件,catch 跳过。
+try {
+  process.loadEnvFile?.(join(import.meta.dirname, "..", "..", "..", "apps", "server", ".env"));
+} catch {
+  // 无 .env(生产/CI):依赖进程环境变量
+}
+
+function requiredEnv(key: string): string {
+  const v = process.env[key];
+  if (!v) throw new Error(`缺少环境变量 ${key}`);
+  return v;
+}
+
+const connectionString = requiredEnv("DATABASE_URL");
+const appSecret = requiredEnv("APP_SECRET");
+// cwd = apps/agent(dev)或 /repo/apps/agent(容器)→ 仓库根 var/storage,与 server 默认一致
+const storageDir = process.env.STORAGE_DIR ?? join(process.cwd(), "..", "..", "var", "storage");
+
+const db = createDb(connectionString, 5); // 小池:worker 逐条消费,不需要 API 侧并发
+const queue = createQueue(connectionString);
+const storage = new LocalDiskStorage(storageDir);
+
+await queue.start();
+await registerAssetGenerate({ db, queue, appSecret, storage });
+console.log(`[agent] workers 就绪:asset.generate · storage=${storageDir}`);
+
+let stopping = false;
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[agent] ${signal} → 优雅退出(等待在途任务,至多 30s)…`);
+  try {
+    await queue.stop();
+  } finally {
+    await db.$client.end({ timeout: 5 }).catch(() => undefined);
+    process.exit(0);
+  }
+}
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("unhandledRejection", (err) => {
+  // worker handler 内部已自管资产状态;这里的拒绝只打日志,不让进程带崩在途任务
+  console.error("[agent] unhandledRejection:", err);
+});
