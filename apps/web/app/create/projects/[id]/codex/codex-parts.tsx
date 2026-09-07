@@ -48,7 +48,8 @@ export function CodexCenterNode({ data }: NodeProps) {
   );
 }
 
-/** 实体卡:类型/名称/profile 摘要 + 主图缩略图(视觉槽位产物)+ 媒体徽标;双击编辑 */
+/** 实体卡:类型/名称/profile 摘要 + 全槽位缩略条(ADR-025:模板槽 ∪ 已有槽,空槽虚线占位)
+ *  + 媒体徽标;双击编辑,点槽位直接开对应槽的编辑面板。 */
 export function EntityNode({ data }: NodeProps) {
   const d = data as {
     type: string;
@@ -57,10 +58,12 @@ export function EntityNode({ data }: NodeProps) {
     images: number;
     audio: boolean;
     mainImage?: string | null;
+    slots?: Array<{ slot: string; label: string; url: string | null }>;
     onEdit?: () => void;
+    onSlotClick?: (slot: string) => void;
   };
   return (
-    <div className="canvas-node entity" onDoubleClick={() => d.onEdit?.()} title="双击编辑实体卡">
+    <div className="canvas-node entity" onDoubleClick={() => d.onEdit?.()} title="双击编辑实体卡;点击槽位缩略图换图">
       {(() => {
         const h = entityHandleOf(d.type);
         return <Handle id={h.id} type="source" position={h.position} />;
@@ -74,6 +77,29 @@ export function EntityNode({ data }: NodeProps) {
         )}
         <h4>{d.name}</h4>
       </div>
+      {d.slots && d.slots.length > 0 && (
+        <div className="canvas-entity-slots">
+          {d.slots.map((s) => (
+            <button
+              type="button"
+              key={s.slot}
+              className={`canvas-entity-slot${s.url ? "" : " empty"}`}
+              title={`${s.label}${s.url ? "" : "(未设置)"}——点击在面板中换图`}
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onSlotClick?.(s.slot);
+              }}
+            >
+              {s.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={s.url} alt={s.label} />
+              ) : (
+                <span aria-hidden>+</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       {d.profile && <p className="canvas-node-body">{d.profile}</p>}
       <p className="canvas-entity-media">
         {d.images > 0 ? `🖼 ×${d.images}` : "🖼"}

@@ -6,22 +6,31 @@ import type { ReactNode } from "react";
  * 通用右侧滑出面板:第一行「标题 + ✕」,下方依次排业务控件(children)。
  * 常挂 + .open 切换,滑入滑出均带动画;上下撑满屏幕。
  * 滑出时屏幕其余部分蒙一层近透明遮罩,点击遮罩即关闭。
+ * 宽度默认 300(CSS --side-sheet-w 兜底);控件排布复杂的业务面板(如实体卡槽位编辑)
+ * 传 width 覆盖(ADR-025)。
  */
 export function SideSheet({
   open,
   title,
   onClose,
   children,
+  width,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** 面板宽度(px);缺省 300,样式表兜底 */
+  width?: number;
 }) {
   return (
     <>
       <div className={`side-sheet-mask${open ? " open" : ""}`} onClick={onClose} aria-hidden />
-      <div className={`side-sheet${open ? " open" : ""}`} aria-hidden={!open}>
+      <div
+        className={`side-sheet${open ? " open" : ""}`}
+        style={width ? ({ ["--side-sheet-w" as string]: `${width}px` } as React.CSSProperties) : undefined}
+        aria-hidden={!open}
+      >
         <div className="side-sheet-head">
           <h4>{title}</h4>
           <button type="button" className="side-sheet-close" aria-label="关闭面板" onClick={onClose}>

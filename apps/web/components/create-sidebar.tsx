@@ -42,7 +42,7 @@ export function CreateSidebar() {
       items={[
         { label: "我的作品", href: "/create/projects", matchPrefix: "/create/projects", live: true, icon: ICONS.projects },
         { label: "任务队列", href: "/create/tasks", matchPrefix: "/create/tasks", live: true, icon: ICONS.tasks },
-        { label: "资产库", matchPrefix: "/create/assets", live: false, icon: ICONS.assets },
+        { label: "资产库", href: "/create/assets", matchPrefix: "/create/assets", live: true, icon: ICONS.assets },
         { label: "设定集模板", matchPrefix: "/create/codex-templates", live: false, icon: ICONS.codex },
       ]}
     />

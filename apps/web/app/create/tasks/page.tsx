@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { slotLabel } from "@/lib/slot-label";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
 import { useCreatorTasks, type AssetTask } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 
 /**
  * 任务队列(ADR-019):本用户触发的全部 agent 后台任务,数据源 = c_assets 状态机。
@@ -40,15 +40,6 @@ function formatTime(iso: string): string {
   const hour = Math.floor(min / 60);
   if (hour < 24) return `${hour} 小时前`;
   return d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-/** 槽位中文名(ADR-021 类型模板;自定义槽位显示原名) */
-function slotLabel(slot: string): string {
-  for (const group of Object.values(VISUAL_SLOT_TEMPLATES)) {
-    const hit = group.find((t) => t.slot === slot);
-    if (hit) return hit.label;
-  }
-  return slot;
 }
 
 /** 创作端 · 任务队列:agent 生成任务全量(跨项目),进行中自动刷新 */

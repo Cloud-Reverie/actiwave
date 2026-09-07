@@ -7,6 +7,13 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { CodexEntityInfo } from "@actiwave/api";
+import { MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
+
+/** 主图 URL:按展示优先级取首个命中槽(ADR-021;与 codex 卡面同规则) */
+const mainImageOf = (e: CodexEntityInfo): string | null =>
+  e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
+  e.media.slots.find((s) => s.url)?.url ??
+  null;
 
 const TOKEN_CHARS = /^[^\s@,,。;:!?()【】""''\n\r]*$/;
 
@@ -27,7 +34,7 @@ const GROUPS: { type: CodexEntityInfo["type"]; label: string }[] = [
   { type: "custom", label: "其它" },
 ];
 
-/** 缩略图占位字(资产图片接入前用类型色圆 + 字标代替) */
+/** 缩略图占位字(无主图时用类型色圆 + 字标兜底) */
 const THUMB_CHAR: Record<CodexEntityInfo["type"], string> = {
   character: "人",
   scene: "景",
@@ -61,7 +68,12 @@ function MentionPopover({
           <p className="mention-popover-head">{g.label}</p>
           {g.items.map((e) => (
             <button key={e.slug} type="button" role="option" onClick={() => onPick(e.name)} title={e.name}>
-              <span className={`mention-thumb t-${e.type}`}>{THUMB_CHAR[e.type]}</span>
+              {mainImageOf(e) ? (
+                // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
+                <img className="mention-thumb img" src={mainImageOf(e)!} alt={e.name} />
+              ) : (
+                <span className={`mention-thumb t-${e.type}`}>{THUMB_CHAR[e.type]}</span>
+              )}
               <span className="mention-name">{e.name}</span>
             </button>
           ))}

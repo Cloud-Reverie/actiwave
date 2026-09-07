@@ -843,44 +843,432 @@ button.ghost {
   color: #6b7280;
 }
 
-.asset-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* ---------- 资产库(ADR-025:作品选择 → 目录树 + 文件卡网格;AI 子树只读) ---------- */
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
 }
 
-.asset-card {
+.asset-project-card {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
   background: #fff;
-  text-decoration: none;
-  color: inherit;
+  text-align: left;
+  cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.asset-card:hover {
+.asset-project-card:hover {
   border-color: #4f46e5;
   box-shadow: 0 1px 6px rgba(79, 70, 229, 0.15);
 }
 
-.asset-card-title {
-  font-weight: 600;
+.asset-project-card h4 {
   font-size: 14px;
+  font-weight: 600;
 }
 
-.asset-card-desc {
+.asset-project-card p {
   flex: 1;
   color: #6b7280;
+  font-size: 12.5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.asset-crumb-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.asset-crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
   font-size: 13px;
 }
 
-.asset-card-arrow {
+.asset-crumb-item {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  border-radius: 6px;
   color: #4f46e5;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.asset-crumb-item:hover:not(:disabled) {
+  background: #eef2ff;
+}
+
+.asset-crumb-item:disabled {
+  color: #111827;
+  cursor: default;
+}
+
+.asset-crumb-sep {
+  color: #9ca3af;
+}
+
+.asset-ai-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11.5px;
+}
+
+.asset-folder-grid {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 16px;
+}
+
+.asset-folder-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  padding: 8px 8px 8px 12px;
+}
+
+.asset-folder-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13.5px;
+  color: inherit;
+}
+
+.asset-folder-icon {
+  font-size: 18px;
+}
+
+.asset-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-file-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.asset-file-card img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  background: #f3f4f6;
+}
+
+.asset-file-missing {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background: #f3f4f6;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.asset-file-card figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.asset-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #374151;
+}
+
+/* 选图浮层里的文件卡(button 版):hover 可选 */
+.asset-file-card.pickable {
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.asset-file-card.pickable:hover {
+  border-color: #4f46e5;
+  box-shadow: 0 1px 8px rgba(79, 70, 229, 0.25);
+}
+
+.asset-file-card-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-top: 1px solid #f3f4f6;
+  min-width: 0;
+}
+
+.asset-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-picker-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* 选图浮层(实体卡槽位换图,ADR-025):居中大浮层,内容区滚动 */
+.asset-picker-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.35);
+  display: grid;
+  place-items: center;
+}
+
+.asset-picker {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+  padding: 14px 16px 16px;
+}
+
+.asset-picker-hint {
+  margin: 2px 0 10px;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+.asset-picker-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ---------- 通用居中模态(ADR-025) ---------- */
+
+.app-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(15, 23, 42, 0.4);
+  display: grid;
+  place-items: center;
+}
+
+.app-modal {
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.2);
+  padding: 14px 16px 16px;
+}
+
+.app-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.app-modal-head h4 {
+  font-size: 14.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+}
+
+/* 槽位换图确认框内容 */
+.slot-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.slot-confirm img {
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  background: #f3f4f6;
+  border-radius: 8px;
+}
+
+.slot-confirm-path {
+  color: #4f46e5;
+  word-break: break-all;
+}
+
+.slot-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- 实体卡槽位(ADR-025:画布卡槽位条 + 编辑面板槽位列表) ---------- */
+
+/* 画布卡槽位条:一排小方图,空槽虚线 + 号 */
+.canvas-entity-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+
+.canvas-entity-slot {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.canvas-entity-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.canvas-entity-slot.empty {
+  border-style: dashed;
+  color: #c4c9d4;
+}
+
+.canvas-entity-slot:hover {
+  border-color: #4f46e5;
+}
+
+/* 编辑面板槽位列表 */
+.entity-slot-section {
+  border-top: 1px dashed #e5e7eb;
+  padding-top: 10px;
+}
+
+.entity-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.entity-slot-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.entity-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.entity-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.entity-slot-row.focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.18);
+}
+
+.entity-slot-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #f3f4f6;
+  display: block;
+  flex: none;
+}
+
+.entity-slot-thumb.empty {
+  display: grid;
+  place-items: center;
+  color: #c4c9d4;
   font-size: 16px;
+}
+
+.entity-slot-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entity-slot-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.entity-slot-hint {
+  font-size: 11.5px;
+  color: #9ca3af;
+}
+
+.entity-slot-ops {
+  display: flex;
+  gap: 6px;
+  flex: none;
 }
 
 /* ---------- 创作端:分支图画布(沉浸式全屏) ---------- */
@@ -1467,6 +1855,12 @@ button.ghost {
   cursor: pointer;
 }
 
+/* 真主图缩略(ADR-025):圆角小方图,占位保持类型色圆 */
+.mention-thumb.img {
+  border-radius: 4px;
+  object-fit: cover;
+}
+
 .mention-thumb {
   flex: none;
   width: 18px;
@@ -1884,13 +2278,14 @@ button.ghost {
   pointer-events: all;
 }
 
-/* 通用右侧滑出面板(标题 + ✕ + 业务控件;上下撑满屏幕) */
+/* 通用右侧滑出面板(标题 + ✕ + 业务控件;上下撑满屏幕)。
+   宽度默认 300px;业务方传 width 时经 --side-sheet-w 覆盖(ADR-025) */
 .side-sheet {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  width: 300px;
+  width: var(--side-sheet-w, 300px);
   z-index: 40;
   display: flex;
   flex-direction: column;
