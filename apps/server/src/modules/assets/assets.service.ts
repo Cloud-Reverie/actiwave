@@ -76,7 +76,9 @@ export class AssetsService {
       .returning();
     const assetId = row!.id;
     try {
-      await queue.send(assetGenerateJob, { assetId });
+      // send 到未声明的队列会静默返回 null(P-32):ensure 已在启动时声明,这里判空兜底
+      const jobId = await queue.send(assetGenerateJob, { assetId });
+      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
     } catch (err) {
       // 入队失败:资产直接标 failed(不悬在 pending),用户重试即可
       console.error(`[assets] 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
