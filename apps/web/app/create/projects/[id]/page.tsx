@@ -47,6 +47,7 @@ import { PublishModal } from "./publish-modal";
 import { edgeTypes, nodeTypes } from "./canvas-parts";
 import { FitViewBridge, type FitViewAction } from "./graph/flow-parts";
 import {
+  buildVarGroups,
   canvasPosKeyOf,
   loadLocalPositions,
   mergeLayout,
@@ -56,6 +57,8 @@ import {
   saveLocalPositions,
   summarize,
   type LayoutMap,
+  type VarGroupView,
+  type VarRefView,
 } from "./canvas-layout";
 
 interface Draft {
@@ -73,78 +76,6 @@ interface CastRowView {
   avatarUrl: string | null;
   lineSlug: string;
   lineTitle: string | null;
-}
-
-/** 变量卡引用小卡:引用该变量的剧情线(主角头像/名兜底线名) */
-interface VarRefView {
-  lineSlug: string;
-  lineTitle: string;
-  count: number;
-  name: string;
-  avatarUrl: string | null;
-}
-
-/** 变量卡分组(ADR-028 变量卡合卡):全局变量一张卡,同名实体变量合成一张组卡;
- *  全局与实体同名时仍是两张卡(语义不同),组卡引用小卡按线合并(count 相加)。 */
-interface VarGroupView {
-  /** 节点 id / 布局锚:var:g:{key} | var:e:{key} */
-  id: string;
-  displayKey: string;
-  isEntity: boolean;
-  entityCount: number;
-  type: string;
-  /** 各声明初值去重;不同值以 / 连接 */
-  initialText: string;
-  /** 全部声明为 number 且 min/max 一致才显示 */
-  range: string | null;
-  refs: VarRefView[];
-  /** 单声明 → 复合锚(双击直达编辑);多声明 → null(双击开变量列表) */
-  editTarget: string | null;
-}
-
-function buildVarGroups(variables: VariableDecl[], varRefs: Record<string, VarRefView[]>): VarGroupView[] {
-  const map = new Map<string, VariableDecl[]>();
-  for (const v of variables) {
-    const gk = v.entity ? `e:${v.key}` : `g:${v.key}`;
-    const bucket = map.get(gk);
-    if (bucket) bucket.push(v);
-    else map.set(gk, [v]);
-  }
-  const out: VarGroupView[] = [];
-  for (const [gk, decls] of map) {
-    const isEntity = gk.startsWith("e:");
-    // refs 组内合并:同线 count 相加,保持首见顺序
-    const merged = new Map<string, VarRefView>();
-    for (const dcl of decls) {
-      for (const r of varRefs[displayVar(dcl.entity, dcl.key)] ?? []) {
-        const ex = merged.get(r.lineSlug);
-        merged.set(r.lineSlug, ex ? { ...r, count: ex.count + r.count } : { ...r });
-      }
-    }
-    // 初值去重;number 范围仅当全部声明一致才展示
-    const v0 = decls[0];
-    if (!v0) continue;
-    const initials = [...new Set(decls.map((v) => String(v.initial)))];
-    let range: string | null = null;
-    if (decls.every((v) => v.type === "number")) {
-      const bounds = decls.map((v) => `${v.min ?? ""}|${v.max ?? ""}`);
-      if (new Set(bounds).size === 1 && (v0.min !== undefined || v0.max !== undefined)) {
-        range = `${v0.min ?? "-∞"} ~ ${v0.max ?? "∞"}`;
-      }
-    }
-    out.push({
-      id: `var:${gk}`,
-      displayKey: v0.key,
-      isEntity,
-      entityCount: isEntity ? decls.length : 1,
-      type: v0.type,
-      initialText: initials.join("/"),
-      range,
-      refs: [...merged.values()],
-      editTarget: decls.length === 1 ? `${v0.entity ?? ""}.${v0.key}` : null,
-    });
-  }
-  return out;
 }
 
 const STATUS_LABELS: Record<string, string> = { draft: "草稿", published: "已发布" };
@@ -260,7 +191,7 @@ export default function ProjectCanvasPage() {
     const d = draftOf(project);
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
-    const groups = buildVarGroups(d.variables, varRefs);
+    const groups = buildVarGroups(d.variables, varRefs, usage);
     const base = projectCanvasLayout(groups.map((g) => g.id), lineSlugs);
     setNodes(buildNodes(d, usage, lines, castRows, groups, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
@@ -312,7 +243,7 @@ export default function ProjectCanvasPage() {
     if (!draft) return;
     setNodes((prev) => {
       const cur = positionsOf(prev);
-      const groups = buildVarGroups(draft.variables, varRefs);
+      const groups = buildVarGroups(draft.variables, varRefs, usage);
       const base = projectCanvasLayout(groups.map((g) => g.id), lineSlugs);
       return buildNodes(draft, usage, lines, castRows, groups, base, callbacksRef.current, mergeLayout(base, cur));
     });
@@ -336,16 +267,25 @@ export default function ProjectCanvasPage() {
     setDraft((d) => (d ? { ...d, title, synopsis } : d));
     setSidePanel(null);
   }, []);
-  /** 编辑按打开时的旧复合锚(editVarKey)定位替换——改名/改类型都更新原声明;无锚即新增 */
+  const varIdOf = (v: VariableDecl) => `${v.entity ?? ""}.${v.key}`;
+  const editingVar = useMemo(
+    () => draft?.variables.find((v) => varIdOf(v) === editVarKey) ?? null,
+    [draft, editVarKey], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  /** 编辑按打开时的旧复合锚(editVarKey)定位替换——改名/改类型都更新原声明;无锚即追加
+   *  (新建实体变量提交的是全主角多行) */
   const commitVar = useCallback(
-    (decl: VariableDecl) => {
+    (decls: VariableDecl[]) => {
       setDraft((d) => {
         if (!d) return d;
+        const head = decls[0];
+        if (!head) return d;
         const i = editVarKey
           ? d.variables.findIndex((v) => `${v.entity ?? ""}.${v.key}` === editVarKey)
           : -1;
         const variables =
-          i >= 0 ? d.variables.map((v, j) => (j === i ? decl : v)) : [...d.variables, decl];
+          i >= 0 ? d.variables.map((v, j) => (j === i ? head : v)) : [...d.variables, ...decls];
         return { ...d, variables };
       });
       setSidePanel(null);
@@ -353,18 +293,40 @@ export default function ProjectCanvasPage() {
     },
     [editVarKey],
   );
+  /** 编辑态切换归属主角:目标主角尚无同名声明时,按当前声明配置补一行草稿(顶栏保存落库) */
+  const selectVarOwner = useCallback(
+    (slug: string) => {
+      const src = editingVar;
+      if (!src || !slug) return;
+      const targetId = `${slug}.${src.key}`;
+      setDraft((d) => {
+        if (!d) return d;
+        if (d.variables.some((v) => `${v.entity ?? ""}.${v.key}` === targetId)) return d;
+        return { ...d, variables: [...d.variables, { ...structuredClone(src), entity: slug }] };
+      });
+      setEditVarKey(targetId);
+    },
+    [editingVar],
+  );
   const deleteVar = useCallback(
     (varId: string) => {
-      const used = usage[varId] ?? 0;
-      if (used > 0) {
-        setSaveError(`变量 "${varId}" 被 ${used} 处守卫/效果引用,不能删除`);
+      const src = draft?.variables.find((v) => `${v.entity ?? ""}.${v.key}` === varId);
+      if (!draft || !src) return;
+      // 实体变量删除=整组(全主角同名声明);全局删单行。引用合计按 displayVar 键统计
+      const targets = src.entity
+        ? draft.variables.filter((v) => v.key === src.key && v.entity)
+        : draft.variables.filter((v) => `${v.entity ?? ""}.${v.key}` === varId);
+      const total = targets.reduce((sum, v) => sum + (usage[displayVar(v.entity, v.key)] ?? 0), 0);
+      if (total > 0) {
+        setSaveError(`变量 "${src.key}" 被 ${total} 处守卫/效果引用,不能删除`);
         return;
       }
-      setDraft((d) => (d ? { ...d, variables: d.variables.filter((v) => `${v.entity ?? ""}.${v.key}` !== varId) } : d));
+      const ids = new Set(targets.map((v) => `${v.entity ?? ""}.${v.key}`));
+      setDraft((d) => (d ? { ...d, variables: d.variables.filter((v) => !ids.has(`${v.entity ?? ""}.${v.key}`)) } : d));
       setSidePanel(null);
       setEditVarKey(null);
     },
-    [usage],
+    [draft, usage],
   );
 
   // ---------- 节点拖动:自由定位,停手即写 localStorage ----------
@@ -380,7 +342,7 @@ export default function ProjectCanvasPage() {
     const d = draft;
     if (!d) return;
     const to = projectCanvasLayout(
-      buildVarGroups(d.variables, varRefs).map((g) => g.id),
+      buildVarGroups(d.variables, varRefs, usage).map((g) => g.id),
       lineSlugs,
     );
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
@@ -453,18 +415,12 @@ export default function ProjectCanvasPage() {
     if (!draft) return [];
     void nodes; // 出发点方位随节点位置重算
     return projectCanvasEdges(
-      buildVarGroups(draft.variables, varRefs).map((g) => g.id),
+      buildVarGroups(draft.variables, varRefs, usage).map((g) => g.id),
       positionsOf(nodes),
       castEdgeRows,
       lineSlugs,
     ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
   }, [draft, nodes, castEdgeRows, lineSlugs, varRefs]);
-
-  const varIdOf = (v: VariableDecl) => `${v.entity ?? ""}.${v.key}`;
-  const editingVar = useMemo(
-    () => draft?.variables.find((v) => varIdOf(v) === editVarKey) ?? null,
-    [draft, editVarKey], // eslint-disable-line react-hooks/exhaustive-deps
-  );
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
   if (isLoading) return <Loading />;
@@ -624,9 +580,8 @@ export default function ProjectCanvasPage() {
             )}
             {sidePanel === "vars" && draft && (
               <VarsListControls
-                variables={draft.variables}
-                usage={usage}
-                onEdit={(key) => openVarEdit(key)}
+                groups={buildVarGroups(draft.variables, varRefs, usage)}
+                onEdit={(varId) => openVarEdit(varId)}
                 onAdd={() => openVarEdit(null)}
               />
             )}
@@ -634,19 +589,18 @@ export default function ProjectCanvasPage() {
               <VarControls
                 key={editVarKey ?? "new"}
                 existingKeys={draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`)}
-                usage={usage}
-                decl={editingVar}
-                siblings={
+                deleteUsage={
                   editingVar
-                    ? draft.variables.filter(
-                        (v) => v.key === editingVar.key && Boolean(v.entity) === Boolean(editingVar.entity),
-                      )
-                    : []
+                    ? buildVarGroups(draft.variables, varRefs, usage)
+                        .find((g) => g.firstDeclId === editVarKey)?.usageTotal ??
+                      (usage[displayVar(editingVar.entity, editingVar.key)] ?? 0)
+                    : 0
                 }
+                decl={editingVar}
                 entities={codexEntities}
                 onCommit={commitVar}
                 onDelete={deleteVar}
-                onSelectSibling={(varId) => setEditVarKey(varId)}
+                onSelectOwner={selectVarOwner}
               />
             )}
             {sidePanel === "selection" && <SelectionControls id={id} lines={lines} />}
@@ -770,8 +724,8 @@ function buildNodes(
         range: g.range,
         refs: g.refs,
         onFocusLine: (slug: string) => cbs.focusStoryline(slug),
-        // 单声明直达该声明编辑;同名实体组开变量列表逐个编辑
-        onEdit: () => (g.editTarget ? cbs.openVarEdit(g.editTarget) : cbs.openPanel("vars")),
+        // 打开组内第一个声明编辑;实体组内通过归属主角卡切换各主角配置
+        onEdit: () => cbs.openVarEdit(g.firstDeclId),
       },
     });
   }

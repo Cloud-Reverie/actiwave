@@ -5,6 +5,7 @@ import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
 import { Modal } from "@/components/modal";
+import type { VarGroupView } from "./canvas-layout";
 
 /**
  * 作品画布 · SideSheet 业务控件:premise/style 长文本、作品信息(标题/简介)、
@@ -123,29 +124,29 @@ export function CodexPlaceholder() {
   );
 }
 
-/** 变量管理列表:每行 key/类型/引用数,点击行进入编辑;底部「添加变量」 */
+/** 变量管理列表:按变量分组展示(key/种类/引用合计),点击行进组内声明编辑;
+ *  底部「添加变量」。实体变量组一行(不再按主角逐行重复)。 */
 export function VarsListControls({
-  variables,
-  usage,
+  groups,
   onEdit,
   onAdd,
 }: {
-  variables: VariableDecl[];
-  usage: Record<string, number>;
+  groups: VarGroupView[];
   onEdit: (varId: string) => void;
   onAdd: () => void;
 }) {
   return (
     <>
-      {variables.length === 0 && <p className="graph-panel-hint">还没有变量。分支图的守卫和分镜的效果都引用这里声明的变量。</p>}
+      {groups.length === 0 && <p className="graph-panel-hint">还没有变量。分支图的守卫和分镜的效果都引用这里声明的变量。</p>}
       <ul className="graph-panel-list">
-        {variables.map((v) => (
-          <li key={`${v.entity ?? ""}.${v.key}`}>
-            <button type="button" onClick={() => onEdit(`${v.entity ?? ""}.${v.key}`)} title="点击编辑">
+        {groups.map((g) => (
+          <li key={g.id}>
+            <button type="button" onClick={() => onEdit(g.firstDeclId)} title="点击编辑">
               <span className="graph-history-meta">
-                <strong>{displayVar(v.entity, v.key)}</strong> · {TYPE_LABELS[v.type] ?? v.type} ·{" "}
-                {usage[displayVar(v.entity, v.key)] ?? 0} 引用
-                {v.entity ? " · 实体变量" : ""}
+                <strong>{g.displayKey}</strong>
+                {g.isEntity && g.entityCount > 1 ? ` ×${g.entityCount}` : ""}
+                {` · ${TYPE_LABELS[g.type] ?? g.type} · ${g.usageTotal} 引用`}
+                {g.isEntity ? " · 实体变量" : ""}
               </span>
             </button>
           </li>
@@ -162,6 +163,7 @@ export function VarsListControls({
 }
 
 /** 实体卡主图 URL(portrait 优先,与设定集/主角集同序);无图返回 null */
+/** 实体卡主图 URL(portrait 优先,与设定集/主角集同序);无图返回 null */
 function entityAvatar(e: CodexEntityInfo | undefined): string | null {
   if (!e) return null;
   return (
@@ -172,36 +174,36 @@ function entityAvatar(e: CodexEntityInfo | undefined): string | null {
 }
 
 /** 变量编辑/新建(行式布局)。
- *  编辑态「变量种类」只读(不支持全局↔实体切换,避免引用迁移复杂度);
- *  实体变量多一行归属者卡(头像+名+简介):点击弹主角列表,选中即切换编辑
- *  同 key 的该人物声明(页面按 varId 重挂本面板);新建态在此选归属主角。
- *  名字可改,但被引用(usage>0)时拦截改名防断链。提交只写画布草稿,顶栏「保存」才落库。 */
+ *  实体变量语义:创建即每位主角各一份——新建时自动展开(无需选归属主角);
+ *  编辑态归属主角卡列出全部主角,点击切换定义各自配置(该主角尚无同名声明时页面自动补一行)。
+ *  「变量种类」编辑态只读(不支持全局↔实体切换,避免引用迁移复杂度)。
+ *  名字可改,被引用(deleteUsage>0)时拦截改名防断链;删除实体变量=删全主角同名声明。
+ *  提交只写画布草稿,顶栏「保存」才落库。 */
 export function VarControls({
   existingKeys,
-  usage,
+  deleteUsage,
   decl,
-  siblings,
   entities,
   onCommit,
   onDelete,
-  onSelectSibling,
+  onSelectOwner,
 }: {
   existingKeys: string[];
-  usage: Record<string, number>;
+  /** 当前编辑声明所在组的引用合计(删除/改名拦截;新建=0) */
+  deleteUsage: number;
   decl: VariableDecl | null;
-  /** 编辑态:同 key 同组的全部声明(实体变量归属者切换的数据源) */
-  siblings: VariableDecl[];
-  /** 人物实体(归属者头像/名/简介) */
+  /** 全部实体卡(人物=type character;归属列表与新建展开的数据源) */
   entities: CodexEntityInfo[];
-  onCommit: (decl: VariableDecl) => void;
+  /** 新建实体变量传全主角多行,其余单行;页面按打开时的旧锚替换/追加 */
+  onCommit: (decls: VariableDecl[]) => void;
   onDelete: (varId: string) => void;
-  /** 切换编辑同 key 的另一实体声明 */
-  onSelectSibling: (varId: string) => void;
+  /** 编辑态切换归属主角 */
+  onSelectOwner: (entitySlug: string) => void;
 }) {
   const editing = decl !== null;
+  const characters = entities.filter((e) => e.type === "character");
   const [key, setKey] = useState(decl?.key ?? "");
   const [kind, setKind] = useState<"global" | "entity">(decl?.entity ? "entity" : "global");
-  const [entity, setEntity] = useState(decl?.entity ?? "");
   const [type, setType] = useState<string>(decl?.type ?? "number");
   const [initialText, setInitialText] = useState<string>(decl ? valueToText(decl.initial) : "0");
   const [minText, setMinText] = useState(decl?.min !== undefined ? String(decl.min) : "");
@@ -210,40 +212,50 @@ export function VarControls({
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const selfId = decl ? `${decl.entity ?? ""}.${decl.key}` : "";
-  const used = usage[displayVar(decl?.entity, decl?.key ?? "")] ?? 0;
-  const effEntity = editing ? (decl!.entity ?? "") : kind === "entity" ? entity : "";
-  const newId = `${effEntity}.${key}`;
+  // 查重:新建实体按「任意主角同名」判重(展开会撞行);其余按 (entity,key) 精确判重
+  const candidateId =
+    editing || kind === "global" ? `${decl?.entity ?? ""}.${key}` : `*.${key}`;
+  const dupExists =
+    candidateId === "*."
+      ? false
+      : candidateId.startsWith("*.")
+        ? existingKeys.some((id) => id.slice(id.indexOf(".") + 1) === key)
+        : existingKeys.some((id) => id === candidateId && id !== selfId);
 
   const keyError = !VAR_KEY_RE.test(key)
     ? "key 需以小写字母开头的 camelCase"
-    : existingKeys.some((id) => id === newId && id !== selfId)
+    : dupExists
       ? "同名变量已存在"
-      : editing && used > 0 && key !== decl!.key
-        ? `被 ${used} 处引用,改名会断链;先清理引用再改名`
+      : editing && deleteUsage > 0 && key !== decl!.key
+        ? `被 ${deleteUsage} 处引用,改名会断链;先清理引用再改名`
         : null;
+  const noCharacters = !editing && kind === "entity" && characters.length === 0;
   const min = minText.trim() === "" ? undefined : Number(minText);
   const max = maxText.trim() === "" ? undefined : Number(maxText);
   const rangeError =
     type === "number" && min !== undefined && max !== undefined && min > max ? "min 不能大于 max" : null;
-  const needOwner = !editing && kind === "entity" && !entity;
-  const valid = !keyError && !rangeError && key.length > 0 && !needOwner;
+  const valid = !keyError && !rangeError && !noCharacters && key.length > 0;
 
   const commit = () => {
-    const next: VariableDecl = {
+    const base = {
       key,
-      ...(effEntity ? { entity: effEntity } : {}),
       type: type as VariableDecl["type"],
       initial: textToValue(type, initialText),
       ...(type === "number" && min !== undefined && Number.isFinite(min) ? { min } : {}),
       ...(type === "number" && max !== undefined && Number.isFinite(max) ? { max } : {}),
       ...(description.trim() ? { description: description.trim() } : {}),
     };
-    onCommit(next);
+    if (editing) {
+      onCommit([{ ...base, ...(decl!.entity ? { entity: decl!.entity } : {}) }]);
+    } else if (kind === "entity") {
+      onCommit(characters.map((e) => ({ ...base, entity: e.slug }))); // 创建即全主角各一份
+    } else {
+      onCommit([base]);
+    }
   };
 
   const isEntityVar = editing ? Boolean(decl!.entity) : kind === "entity";
-  const ownerSlug = editing ? decl!.entity : entity;
-  const ownerEntity = entities.find((e) => e.slug === ownerSlug);
+  const ownerEntity = entities.find((e) => e.slug === decl?.entity);
   const ownerAvatar = entityAvatar(ownerEntity);
 
   return (
@@ -298,7 +310,7 @@ export function VarControls({
         )}
       </div>
 
-      {isEntityVar && (
+      {isEntityVar && editing && (
         <div className="var-field">
           <label>归属主角</label>
           <button type="button" className="var-owner-card" onClick={() => setPickerOpen(true)}>
@@ -306,17 +318,29 @@ export function VarControls({
               // eslint-disable-next-line @next/next/no-img-element -- 面板小图,不走 next/image 管线
               <img src={ownerAvatar} alt={ownerEntity?.name ?? ""} />
             ) : (
-              <span className="var-owner-avatar">{ownerEntity?.name?.slice(0, 1) ?? "+"}</span>
+              <span className="var-owner-avatar">{ownerEntity?.name?.slice(0, 1) ?? "?"}</span>
             )}
             <span className="var-owner-text">
-              <strong>{ownerEntity?.name ?? ownerSlug ?? "点击选择主角"}</strong>
-              {ownerEntity?.profile && <small>{ownerEntity.profile.replace(/\s+/g, " ").slice(0, 60)}{ownerEntity.profile.length > 60 ? "…" : ""}</small>}
+              <strong>{ownerEntity?.name ?? decl!.entity}</strong>
+              {ownerEntity?.profile && (
+                <small>
+                  {ownerEntity.profile.replace(/\s+/g, " ").slice(0, 60)}
+                  {ownerEntity.profile.length > 60 ? "…" : ""}
+                </small>
+              )}
             </span>
           </button>
-          {editing && siblings.length > 1 && (
-            <p className="graph-panel-hint dim">点卡片切换到同名的其他主角变量(切换未保存的修改会丢弃)。</p>
-          )}
-          {needOwner && <p className="graph-panel-hint dim">点卡片选择归属主角。</p>}
+          <p className="graph-panel-hint dim">点卡片切换到其他主角,分别定义各自的这份变量。</p>
+        </div>
+      )}
+      {isEntityVar && !editing && (
+        <div className="var-field">
+          <label>归属主角</label>
+          <p className="var-kind-readonly">
+            {noCharacters
+              ? "设定集还没有人物实体——先到设定集创建主角,再建实体变量。"
+              : `保存后自动为每位主角各创建一份(共 ${characters.length} 位)。`}
+          </p>
         </div>
       )}
 
@@ -359,63 +383,38 @@ export function VarControls({
           <button
             type="button"
             className="graph-btn danger"
-            disabled={used > 0}
-            title={used > 0 ? `被 ${used} 处守卫/效果引用,先清理引用再删除` : "从画布删除该变量"}
+            disabled={deleteUsage > 0}
+            title={
+              deleteUsage > 0
+                ? `被 ${deleteUsage} 处守卫/效果引用,先清理引用再删除`
+                : isEntityVar
+                  ? "删除该变量的全部主角声明"
+                  : "从画布删除该变量"
+            }
             onClick={() => onDelete(selfId)}
           >
-            删除{used > 0 ? `(被引用 ${used} 处)` : ""}
+            删除{deleteUsage > 0 ? `(被引用 ${deleteUsage} 处)` : ""}
           </button>
         )}
       </div>
       <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
 
-      {pickerOpen && editing && (
+      {pickerOpen && (
         <Modal title="选择归属主角" onClose={() => setPickerOpen(false)} width={360}>
           <ul className="var-owner-list">
-            {siblings.map((s) => {
-              const e = entities.find((x) => x.slug === s.entity);
+            {characters.map((e) => {
               const av = entityAvatar(e);
-              const current = s.entity === decl!.entity;
-              return (
-                <li key={`${s.entity ?? ""}.${s.key}`}>
-                  <button
-                    type="button"
-                    className="var-owner-row"
-                    disabled={current}
-                    title={current ? "当前编辑的声明" : `切换到 ${e?.name ?? s.entity} 的同名变量`}
-                    onClick={() => {
-                      setPickerOpen(false);
-                      if (s.entity) onSelectSibling(`${s.entity}.${s.key}`);
-                    }}
-                  >
-                    {av ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- 面板小图,不走 next/image 管线
-                      <img src={av} alt="" />
-                    ) : (
-                      <span className="var-owner-avatar">{e?.name?.slice(0, 1) ?? "?"}</span>
-                    )}
-                    <span>{e?.name ?? s.entity}</span>
-                    {current && <span className="var-owner-current">当前</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Modal>
-      )}
-      {pickerOpen && !editing && (
-        <Modal title="选择归属主角" onClose={() => setPickerOpen(false)} width={360}>
-          <ul className="var-owner-list">
-            {entities.map((e) => {
-              const av = entityAvatar(e);
+              const current = e.slug === decl!.entity;
               return (
                 <li key={e.slug}>
                   <button
                     type="button"
                     className="var-owner-row"
+                    disabled={current}
+                    title={current ? "当前编辑的声明" : `切换到 ${e.name} 的同名变量`}
                     onClick={() => {
-                      setEntity(e.slug);
                       setPickerOpen(false);
+                      onSelectOwner(e.slug);
                     }}
                   >
                     {av ? (
@@ -425,6 +424,7 @@ export function VarControls({
                       <span className="var-owner-avatar">{e.name.slice(0, 1)}</span>
                     )}
                     <span>{e.name}</span>
+                    {current && <span className="var-owner-current">当前</span>}
                   </button>
                 </li>
               );

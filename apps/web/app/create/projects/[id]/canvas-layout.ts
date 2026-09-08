@@ -6,6 +6,7 @@
  */
 import type { Node, Edge } from "@xyflow/react";
 import { MarkerType } from "@xyflow/react";
+import { displayVar, type VariableDecl } from "@actiwave/dsl";
 
 export type LayoutMap = Record<string, { x: number; y: number }>;
 
@@ -147,4 +148,83 @@ export function positionsOf(nodes: Node[]): LayoutMap {
 export function summarize(text: string, max = 64): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** 变量卡引用小卡:引用该变量的剧情线(主角头像/名兜底线名) */
+export interface VarRefView {
+  lineSlug: string;
+  lineTitle: string;
+  count: number;
+  name: string;
+  avatarUrl: string | null;
+}
+
+/** 变量卡分组(ADR-028 变量卡合卡):全局变量一张卡,同名实体变量合成一张组卡;
+ *  全局与实体同名时仍是两张卡(语义不同),组卡引用小卡按线合并(count 相加)。 */
+export interface VarGroupView {
+  /** 节点 id / 布局锚:var:g:{key} | var:e:{key} */
+  id: string;
+  displayKey: string;
+  isEntity: boolean;
+  entityCount: number;
+  type: string;
+  /** 各声明初值去重;不同值以 / 连接 */
+  initialText: string;
+  /** 全部声明为 number 且 min/max 一致才显示 */
+  range: string | null;
+  refs: VarRefView[];
+  /** 组内各声明引用合计(删除拦截/列表展示) */
+  usageTotal: number;
+  /** 列表/双击编辑打开的声明锚(单声明组;多声明组=第一个声明,归属卡可切换) */
+  firstDeclId: string;
+}
+
+export function buildVarGroups(
+  variables: VariableDecl[],
+  varRefs: Record<string, VarRefView[]>,
+  usage: Record<string, number>,
+): VarGroupView[] {
+  const map = new Map<string, VariableDecl[]>();
+  for (const v of variables) {
+    const gk = v.entity ? `e:${v.key}` : `g:${v.key}`;
+    const bucket = map.get(gk);
+    if (bucket) bucket.push(v);
+    else map.set(gk, [v]);
+  }
+  const out: VarGroupView[] = [];
+  for (const [gk, decls] of map) {
+    const isEntity = gk.startsWith("e:");
+    // refs 组内合并:同线 count 相加,保持首见顺序
+    const merged = new Map<string, VarRefView>();
+    for (const dcl of decls) {
+      for (const r of varRefs[displayVar(dcl.entity, dcl.key)] ?? []) {
+        const ex = merged.get(r.lineSlug);
+        merged.set(r.lineSlug, ex ? { ...r, count: ex.count + r.count } : { ...r });
+      }
+    }
+    // 初值去重;number 范围仅当全部声明一致才展示
+    const v0 = decls[0];
+    if (!v0) continue;
+    const initials = [...new Set(decls.map((v) => String(v.initial)))];
+    let range: string | null = null;
+    if (decls.every((v) => v.type === "number")) {
+      const bounds = decls.map((v) => `${v.min ?? ""}|${v.max ?? ""}`);
+      if (new Set(bounds).size === 1 && (v0.min !== undefined || v0.max !== undefined)) {
+        range = `${v0.min ?? "-∞"} ~ ${v0.max ?? "∞"}`;
+      }
+    }
+    out.push({
+      id: `var:${gk}`,
+      displayKey: v0.key,
+      isEntity,
+      entityCount: isEntity ? decls.length : 1,
+      type: v0.type,
+      initialText: initials.join("/"),
+      range,
+      refs: [...merged.values()],
+      usageTotal: decls.reduce((sum, v) => sum + (usage[displayVar(v.entity, v.key)] ?? 0), 0),
+      firstDeclId: `${v0.entity ?? ""}.${v0.key}`,
+    });
+  }
+  return out;
 }
