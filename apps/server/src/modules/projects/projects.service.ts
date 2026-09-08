@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import {
   BadRequestException,
   ConflictException,
@@ -27,15 +28,27 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
+import { LlmService } from "../llm/llm.service";
+import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
 /**
  * 创作端作品服务:归属隔离(只读写自己的;非作者一律 404 不泄露)。
  * 变量集变更走最小 Project 骨架过 validateProject(声明自洽:重名/类型/范围)。
  */
+
+/** shot.beat.videoprompt skill 的 JSON 输出契约(ADR-026 双提示词) */
+const beatVideoPromptAISchema = z.object({
+  shotPrompt: z.string().min(1).max(20000),
+  motionPrompt: z.string().min(1).max(20000),
+});
+
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly repo: ProjectsRepository) {}
+  constructor(
+    private readonly repo: ProjectsRepository,
+    private readonly llm: LlmService,
+  ) {}
 
   /**
    * 旧 beat 判别联合 → 拍平分镜表行(ADR-018 懒迁移;不做向前兼容,读到旧结构即转换)。
@@ -228,6 +241,49 @@ export class ProjectsService {
     return { graph, shots, layout, version, choiceLines };
   }
 
+  /**
+   * 批量解析实体卡槽位资产 URL(codexList 与 getShot 共用):
+   * urlOf: assetId → slot→url(图组:一行资产挂 N 槽,产物文件 {storageKey 目录}/{slot}.{ext});
+   * null 键 = 旧单张任务的整行单 URL(实体卡槽位引用它时兜底);ast_* 占位 id 视为悬空(url=null)。
+   */
+  private async buildUrlOf(
+    projectId: string,
+    rows: Array<{ doc: unknown }>,
+  ): Promise<Map<string, Map<string | null, string>>> {
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const urlOf = new Map<string, Map<string | null, string>>();
+    const assetIds = [
+      ...new Set(
+        rows.flatMap((r) => {
+          const parsed = EntityCard.safeParse(r.doc);
+          return parsed.success
+            ? parsed.data.visual.slots.map((s) => s.asset.assetId).filter((aid) => UUID_RE.test(aid))
+            : [];
+        }),
+      ),
+    ];
+    if (assetIds.length === 0) return urlOf;
+    const assets = await db
+      .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(and(inArray(cAssets.id, assetIds), eq(cAssets.projectId, projectId)));
+
+    for (const a of assets) {
+      if (!a.storageKey) continue;
+      const items = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      if (Array.isArray(items) && items.length > 0) {
+        const m = new Map<string | null, string>();
+        for (const it of items) {
+          if (it?.slot && it.ext) m.set(it.slot, storage.publicUrl(`${a.storageKey}/${it.slot}.${it.ext}`));
+        }
+        urlOf.set(a.id, m);
+      } else {
+        urlOf.set(a.id, new Map([[null, storage.publicUrl(a.storageKey)]]));
+      }
+    }
+    return urlOf;
+  }
+
   /** 行/doc → 设定集画布视图(profile + 媒体计数/槽位图 URL;坏 doc 宽容降级)。
    *  urlOf:assetId → 公开 URL(codexList 批量查表构建;单实体新建/更新时无槽位,可省) */
   private toCodexInfo(
@@ -263,37 +319,7 @@ export class ProjectsService {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const rows = await this.repo.listCodex(id);
-    // 槽位资产 URL 批量补齐(一次 in 查询,避免 N×M 逐条查)。
-    // 早期样例数据的 assetId 是 slug 风格占位(ast_*),非 uuid 一律视为悬空引用(url=null 不炸查询)
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const assetIds = rows.flatMap((r) => {
-      const parsed = EntityCard.safeParse(r.doc);
-      return parsed.success
-        ? parsed.data.visual.slots.map((s) => s.asset.assetId).filter((aid) => UUID_RE.test(aid))
-        : [];
-    });
-    // urlOf: assetId → slot→url(图组:一行资产挂 N 槽,产物文件 {storageKey 目录}/{slot}.{ext});
-    // null 键 = 旧单张任务的整行单 URL(实体卡槽位引用它时兜底)
-    const urlOf = new Map<string, Map<string | null, string>>();
-    if (assetIds.length > 0) {
-      const assets = await db
-        .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
-        .from(cAssets)
-        .where(inArray(cAssets.id, assetIds));
-      for (const a of assets) {
-        if (!a.storageKey) continue;
-        const items = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
-        if (Array.isArray(items) && items.length > 0) {
-          const m = new Map<string | null, string>();
-          for (const it of items) {
-            if (it?.slot && it.ext) m.set(it.slot, storage.publicUrl(`${a.storageKey}/${it.slot}.${it.ext}`));
-          }
-          urlOf.set(a.id, m);
-        } else {
-          urlOf.set(a.id, new Map([[null, storage.publicUrl(a.storageKey)]]));
-        }
-      }
-    }
+    const urlOf = await this.buildUrlOf(id, rows);
     return { entities: rows.map((r) => this.toCodexInfo(r, urlOf)) };
   }
 
@@ -440,8 +466,88 @@ export class ProjectsService {
     const existing = await this.repo.findShotDoc(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
     const shot = await this.ensureShotDoc(id, slug, existing);
-    const entities = (await this.repo.listCodex(id)).map((r) => this.toCodexInfo(r));
+    const codexRows = await this.repo.listCodex(id);
+    const urlOf = await this.buildUrlOf(id, codexRows);
+    const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
     return { shot, entities };
+  }
+
+  /**
+   * 拍级视频 prompt 生成(ADR-026):8 列+画风+@ 实体锚 → 分镜/运动双提示词。
+   * template=确定性组装秒回;ai=组装结果喂 shot.beat.videoprompt skill(M3 非流式,30~90s)。
+   * **无副作用**:结果由前端写进画布草稿、随保存落库(服务端直写会被未保存草稿覆盖,丢更新)。
+   */
+  async generateBeatVideoPrompt(
+    user: AuthUser,
+    id: string,
+    slug: string,
+    beatId: string,
+    mode: "template" | "ai",
+    beatIndex?: number,
+  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findShotDoc(id, slug);
+    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
+    const shot = await this.ensureShotDoc(id, slug, existing);
+    let index = shot.beats.findIndex((b) => b.id === beatId);
+    // 旧数据从未保存过拍 id(归一化只在前端草稿):按画布行号兜底,与 beats 表行序一致
+    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length) {
+      index = beatIndex;
+    }
+    if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
+    const beat = shot.beats[index]!;
+
+    const cards: EntityCard[] = [];
+    for (const r of await this.repo.listCodex(id)) {
+      const parsed = EntityCard.safeParse(r.doc);
+      if (parsed.success) cards.push(parsed.data);
+    }
+    const assembled = assembleBeatVideoPrompt({ stylePrompt: row.stylePrompt, beat, entities: cards });
+    if (mode === "template") {
+      return {
+        shotPrompt: assembled.text,
+        motionPrompt: assembled.text, // 模板模式同文(照 LibTV 自动拼接行为,快照自包含)
+        warnings: assembled.warnings,
+        durationMs: beat.durationMs,
+      };
+    }
+
+    // ai 模式:@ 命中的实体做摘要 roster(参考图对应这些实体的槽位图)
+    const mentions = new Set([
+      ...extractMentions(beat.description),
+      ...beat.dialogue.flatMap((d) => [...extractMentions(d.speaker), ...extractMentions(d.text)]),
+    ]);
+    const typeLabel: Record<EntityCard["type"], string> = { character: "角色", scene: "场景", item: "道具", custom: "设定" };
+    const roster = cards
+      .filter((c) => mentions.has(c.name) || mentions.has(c.id))
+      .map((c) => {
+        const summary = [c.profile.trim().slice(0, 150), c.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
+        return `- ${c.name}(${typeLabel[c.type]}):${summary || "(无摘要)"}`;
+      })
+      .join("\n");
+    const seconds = Math.round(beat.durationMs / 100) / 10;
+    const { data } = await this.llm.runSkillOnce(
+      "shot.beat.videoprompt",
+      {
+        intent: shot.intent,
+        scene: assembled.segments.scene.replace(/^画面内容:/, ""),
+        lighting: assembled.segments.lighting.replace(/^光影氛围:/, ""),
+        camera: `${beat.shotSize},${seconds}秒,${assembled.segments.camera.replace(/^运镜:|。$/g, "")}`,
+        audio: assembled.segments.audio.replace(/^声音:/, ""),
+        style: row.stylePrompt.trim(),
+        duration: String(seconds),
+        entities: roster,
+        prevBeat: prevBeatSummaryOf(shot.beats, index),
+      },
+      { userId: user.id, projectId: id, schema: beatVideoPromptAISchema },
+    );
+    return {
+      shotPrompt: data.shotPrompt,
+      motionPrompt: data.motionPrompt,
+      warnings: assembled.warnings,
+      durationMs: beat.durationMs,
+    };
   }
 
   /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */

@@ -66,6 +66,64 @@ export const SKILLS: Record<string, SkillDef> = {
     },
   },
 
+  // ---------- 拍级视频 prompt 聚合(ADR-026,对齐 LibTV 双提示词契约) ----------
+  // 输入=assembleBeatVideoPrompt 的 segments + 实体摘要 + 前一拍上下文(调用方在 ProjectsService 组装);
+  // 输出 JSON {shotPrompt, motionPrompt},经 generateStructured 校验。
+  // systemPrompt 三块纪律:产物结构 / 参考图使用规则(对应我们槽位多视图资产)/ 措辞纪律。
+
+  "shot.beat.videoprompt": {
+    key: "shot.beat.videoprompt",
+    summary: "分镜拍级视频 prompt:8 列+画风+实体锚 → 分镜/运动双提示词(对齐 LibTV 契约)",
+    vars: ["intent", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat"],
+    systemPrompt: [
+      "你是互动影游的视频生成 prompt 工程师。把结构化分镜信息改写为两个 prompt,只输出 JSON 对象:{\"shotPrompt\": string, \"motionPrompt\": string},不要 markdown 围栏。",
+      "",
+      "【shotPrompt=分镜提示词】一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
+      "",
+      "【motionPrompt=视频运动提示词】结构化时间轴文档,依次包含以下小节:",
+      "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
+      "背景场景:场景与关键道具的空间关系。",
+      "参考图使用规则(固定样板,逐字保留):",
+      "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
+      "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
+      "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
+      "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
+      "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
+      "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
+      "结尾附「[视觉风格:…]」。",
+      "",
+      "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
+    ].join("\n"),
+    userTemplate: [
+      "镜头意图:{{intent}}",
+      "画面内容:{{scene}}",
+      "景别与运镜:{{camera}}",
+      "光影氛围:{{lighting}}",
+      "声音:{{audio}}",
+      "总时长:{{duration}} 秒",
+      "视觉风格:{{style}}",
+      "出场角色实体摘要(参考图对应这些实体):",
+      "{{entities}}",
+      "前一拍:{{prevBeat}}",
+    ].join("\n"),
+    format: "json",
+    maxTokens: 12000, // M3 推理段计入 token + 两份长文档(实测 800 会在思考段截断,给足)
+    temperature: 0.7,
+    variables(input) {
+      return {
+        intent: String(input.intent ?? "") || "(未填写,按画面内容理解本镜意图)",
+        scene: String(input.scene ?? ""),
+        lighting: String(input.lighting ?? "") || "(未填写,按画面内容与画风自行定夺)",
+        camera: String(input.camera ?? ""),
+        audio: String(input.audio ?? "") || "(无对白与音效)",
+        duration: String(input.duration ?? ""),
+        style: String(input.style ?? "") || "(未配置项目画风,按题材选择统一的影视化画风)",
+        entities: String(input.entities ?? "") || "(本拍无 @ 引用实体)",
+        prevBeat: String(input.prevBeat ?? "") || "本镜首拍,无前一拍上下文",
+      };
+    },
+  },
+
   // ---------- 设定集图组 skill(imageset):userTemplate 渲染结果 = 每槽位一张图的 prompt ----------
   // systemPrompt 留空(图片模型只收 prompt,不发消息组);compositionHint 由 server 按槽位填(同模板出 N 张)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;

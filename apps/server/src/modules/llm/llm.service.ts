@@ -4,12 +4,13 @@
  * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { MockProvider, MiniMaxProvider, decryptSecret, encryptSecret, maskSecret, type LLMProvider } from "@actiwave/llm";
+import { MockProvider, MiniMaxProvider, decryptSecret, encryptSecret, maskSecret, generateStructured, type LLMProvider, type TokenUsage } from "@actiwave/llm";
+import type { ZodType } from "zod";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { and, eq, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
-import { SKILLS } from "./skills";
+import { SKILLS, buildMessages } from "./skills";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -56,7 +57,9 @@ export class LlmService {
    * 2) 为三个新 skill 复制 image.entity 的模型路由(agent 按精确 skill 匹配路由,缺路由=任务必失败)。
    */
   async onModuleInit(): Promise<void> {
-    const imagesetSkills = Object.values(SKILLS).filter((s) => s.key.startsWith("codex.entity."));
+    const imagesetSkills = Object.values(SKILLS).filter(
+      (s) => s.key.startsWith("codex.entity.") || s.key === "shot.beat.videoprompt",
+    );
     if (imagesetSkills.length > 0) {
       await db
         .insert(cLlmSkills)
@@ -80,6 +83,14 @@ export class LlmService {
         ('codex.entity.item.imageset.generate')
       ) AS s(skill)
       WHERE r.skill = 'image.entity'
+      ON CONFLICT (skill) DO NOTHING
+    `);
+    // shot.beat.videoprompt(ADR-026):复制 chat 主路由(profile.expand 是既有 chat skill 的代表)
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
+      SELECT 'shot.beat.videoprompt', r.model_id, r.max_tokens, r.temperature
+      FROM c_llm_routes r
+      WHERE r.skill = 'codex.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
   }
@@ -308,5 +319,43 @@ export class LlmService {
   /** skill 执行时读取覆盖层(无则 null) */
   async getSkillOverride(skill: string) {
     return (await db.select().from(cLlmSkills).where(eq(cLlmSkills.skill, skill)).limit(1))[0] ?? null;
+  }
+
+  /**
+   * 单次(非流式)skill 执行:整体结果返回,不建 SSE(给视频 prompt 生成等需要完整产物/JSON 的调用方)。
+   * text skill → data=正文(chat 已滤推理段);json skill → 传 schema,经 generateStructured 校验解析。
+   */
+  async runSkillOnce<T = string>(
+    skill: string,
+    input: Record<string, unknown>,
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T> } = {},
+  ): Promise<{ data: T; usage?: TokenUsage }> {
+    const def = SKILLS[skill];
+    if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
+    const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
+    const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
+    const req = {
+      model: resolved.model,
+      messages,
+      maxTokens: resolved.maxTokens ?? def.maxTokens,
+      temperature: resolved.temperature ?? def.temperature,
+    };
+    if (opts.schema) {
+      // generateStructured 内部自行调 chat 并做 JSON 抽取+校验;usage 暂不回传(旁路流水)
+      const data = await generateStructured(resolved.provider, req, opts.schema);
+      return { data };
+    }
+    const out = await resolved.provider.chat(req);
+    if (out.usage) {
+      void this.recordUsage({
+        userId: opts.userId,
+        projectId: opts.projectId,
+        skill,
+        model: resolved.model,
+        promptTokens: out.usage.promptTokens,
+        completionTokens: out.usage.completionTokens,
+      });
+    }
+    return { data: out.content as T, usage: out.usage };
   }
 }

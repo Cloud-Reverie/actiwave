@@ -1,5 +1,6 @@
 import {
   Body,
+  HttpCode,
   Controller,
   Delete,
   Get,
@@ -187,6 +188,22 @@ export class ProjectsController {
     @Param("slug") slug: string,
   ): Promise<ShotDetail> {
     return this.projects.getShot(user, id, slug);
+  }
+
+  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果由前端进草稿随保存落库 */
+  @HttpCode(200)
+  @Post(":id/shots/:slug/beats/:beatId/videoprompt/generate")
+  generateBeatVideoPrompt(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Param("beatId") beatId: string,
+    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
+    query: { beatIndex?: number },
+    @Body(new ZodValidationPipe(z.object({ mode: z.enum(["template", "ai"]) })))
+    body: { mode: "template" | "ai" },
+  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
+    return this.projects.generateBeatVideoPrompt(user, id, slug, beatId, body.mode, query.beatIndex);
   }
 
   @Patch(":id/shots/:shotId")
