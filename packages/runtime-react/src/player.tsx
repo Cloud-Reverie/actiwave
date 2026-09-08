@@ -1,0 +1,393 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  deserialize,
+  newGame,
+  serialize,
+  transition,
+  type EngineCommand,
+  type EngineState,
+  type PlayBundle,
+} from "@actiwave/runtime-core";
+import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
+
+/**
+ * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面。
+ * 逻辑全部委托 runtime-core 纯函数状态机;本组件只做指令渲染 + 存档 port 调用 + 输入转发。
+ * 样式内联自包含(不依赖宿主 css);退出语义由 onExit 注入(站内=返回页面,未来原生壳=关闭应用)。
+ */
+export interface ActiwavePlayerProps {
+  bundle: PlayBundle;
+  /** 存档存储 port;缺省 localStorage(key 含 projectId+versionTag) */
+  saveStorage?: SaveStorage;
+  /** 标题画面「结束游戏」/ 结束画面「返回」回调 */
+  onExit?: () => void;
+}
+
+type Screen = "title" | "game" | "ended";
+
+type View =
+  | { kind: "select"; cmd: Extract<EngineCommand, { type: "SELECT_STORYLINE" }> }
+  | { kind: "beat"; cmd: Extract<EngineCommand, { type: "RENDER_BEAT" }> }
+  | { kind: "choices"; cmd: Extract<EngineCommand, { type: "SHOW_CHOICES" }> }
+  | { kind: "end"; cmd: Extract<EngineCommand, { type: "END" }> };
+
+function viewOf(commands: EngineCommand[]): View | null {
+  const last = commands[commands.length - 1];
+  if (!last) return null;
+  if (last.type === "SELECT_STORYLINE") return { kind: "select", cmd: last };
+  if (last.type === "RENDER_BEAT") return { kind: "beat", cmd: last };
+  if (last.type === "SHOW_CHOICES") return { kind: "choices", cmd: last };
+  return { kind: "end", cmd: last };
+}
+
+export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerProps) {
+  const storage = useMemo(
+    () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
+    [saveStorage, bundle.meta.title],
+  );
+  const [screen, setScreen] = useState<Screen>("title");
+  const [state, setState] = useState<EngineState | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [hasSave, setHasSave] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    void Promise.resolve(storage.load()).then((s) => setHasSave(Boolean(s)));
+  }, [storage]);
+
+  const apply = useCallback(
+    (next: { state: EngineState; commands: EngineCommand[] }) => {
+      setState(next.state);
+      setView(viewOf(next.commands));
+      void Promise.resolve(storage.save(serialize(next.state))).then(() => setHasSave(true));
+    },
+    [storage],
+  );
+
+  const start = useCallback(() => {
+    apply(newGame(bundle));
+    setScreen("game");
+  }, [apply, bundle]);
+
+  const load = useCallback(async () => {
+    const save = await Promise.resolve(storage.load());
+    const restored = save ? deserialize(save, bundle) : null;
+    if (!restored) {
+      setBanner("存档无法读取(内容已更新),请重新开始");
+      setHasSave(false);
+      return;
+    }
+    apply(restored);
+    setScreen(restored.state.phase === "ended" ? "ended" : "game");
+  }, [apply, bundle, storage]);
+
+  const send = useCallback(
+    (event: Parameters<typeof transition>[1]) => {
+      if (!state) return;
+      const next = transition(state, event, bundle);
+      apply(next);
+      if (next.state.phase === "ended") setScreen("ended");
+    },
+    [apply, bundle, state],
+  );
+
+  // BGM:bgmUrl 变化时切曲(静音由 muted 控制)
+  const bgmUrl = view?.kind === "beat" ? view.cmd.bgmUrl : undefined;
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !bgmUrl) return;
+    if (el.dataset.url !== bgmUrl) {
+      el.dataset.url = bgmUrl;
+      el.src = bgmUrl;
+      el.play().catch(() => undefined); // 自动播放策略拦截时等用户点击后自然触发
+    }
+  }, [bgmUrl]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.muted = muted;
+  }, [muted]);
+
+  const restart = useCallback(() => {
+    void Promise.resolve(storage.clear()).then(() => setHasSave(false));
+    setState(null);
+    setView(null);
+    setScreen("title");
+  }, [storage]);
+
+  return (
+    <div style={styles.root}>
+      {bgmUrl ? <audio ref={audioRef} loop autoPlay playsInline /> : null}
+      {screen === "title" ? (
+        <TitleScreen
+          bundle={bundle}
+          hasSave={hasSave}
+          onStart={start}
+          onLoad={() => void load()}
+          onExit={onExit}
+        />
+      ) : null}
+      {screen === "game" && view ? (
+        <GameScreen
+          view={view}
+          bundle={bundle}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
+          onExit={onExit}
+          onAdvance={() => send({ type: "ADVANCE" })}
+          onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
+          onPickStoryline={(storylineId) => send({ type: "SELECT_STORYLINE", storylineId })}
+        />
+      ) : null}
+      {screen === "ended" && view?.kind === "end" ? (
+        <EndScreen cmd={view.cmd} onRestart={restart} onExit={onExit} />
+      ) : null}
+      {banner ? (
+        <div style={styles.banner} onClick={() => setBanner(null)}>
+          {banner}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------- 标题画面 ----------
+
+function TitleScreen({
+  bundle,
+  hasSave,
+  onStart,
+  onLoad,
+  onExit,
+}: {
+  bundle: PlayBundle;
+  hasSave: boolean;
+  onStart: () => void;
+  onLoad: () => void;
+  onExit?: () => void;
+}) {
+  return (
+    <div style={{ ...styles.layer, ...styles.titleLayer }}>
+      {bundle.meta.coverUrl ? (
+        <img src={bundle.meta.coverUrl} alt={bundle.meta.title} style={styles.cover} />
+      ) : (
+        <div style={styles.coverFallback} />
+      )}
+      <div style={styles.titlePanel}>
+        <h1 style={styles.gameTitle}>{bundle.meta.title}</h1>
+        {bundle.meta.synopsis ? <p style={styles.synopsis}>{bundle.meta.synopsis}</p> : null}
+        <div style={styles.menu}>
+          <button type="button" style={{ ...styles.menuBtn, ...styles.primaryBtn }} onClick={onStart}>
+            开始游戏
+          </button>
+          {hasSave ? (
+            <button type="button" style={styles.menuBtn} onClick={onLoad}>
+              加载存档
+            </button>
+          ) : null}
+          {onExit ? (
+            <button type="button" style={styles.menuBtn} onClick={onExit}>
+              结束游戏
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 游戏画面(选角 / 拍 / 选择卡) ----------
+
+function GameScreen({
+  view,
+  bundle,
+  muted,
+  onToggleMute,
+  onExit,
+  onAdvance,
+  onSelectOption,
+  onPickStoryline,
+}: {
+  view: View;
+  bundle: PlayBundle;
+  muted: boolean;
+  onToggleMute: () => void;
+  onExit?: () => void;
+  onAdvance: () => void;
+  onSelectOption: (optionId: string) => void;
+  onPickStoryline: (storylineId: string) => void;
+}) {
+  if (view.kind === "select") {
+    return (
+      <div style={{ ...styles.layer, ...styles.selectLayer }}>
+        <div style={styles.hud}>
+          <span style={styles.hint}>选角</span>
+          {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
+        </div>
+        <h2 style={styles.selectPrompt}>{view.cmd.prompt ?? "选择你的角色"}</h2>
+        <div style={styles.candidates}>
+          {view.cmd.candidates.map((c) => (
+            <button type="button" key={c.storylineId} style={styles.candidate} onClick={() => onPickStoryline(c.storylineId)}>
+              <div style={styles.candidatePortrait}>
+                {c.portraitUrl ? <img src={c.portraitUrl} alt={c.name} style={styles.candidateImg} /> : <span style={styles.candidatePlaceholder}>{c.name.slice(0, 1)}</span>}
+              </div>
+              <div style={styles.candidateName}>{c.name}</div>
+              {c.intro ? <div style={styles.candidateIntro}>{c.intro}</div> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const { cmd } = view; // beat | choices
+  const clickable = view.kind === "beat";
+  return (
+    <div style={{ ...styles.layer, ...(clickable ? styles.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
+      {/* 背景层 */}
+      {cmd.type === "RENDER_BEAT" && cmd.bgUrl ? (
+        <img key={cmd.bgUrl} src={cmd.bgUrl} alt="" style={styles.bg} />
+      ) : (
+        <div style={styles.bgFallback} />
+      )}
+      {/* 立绘层 */}
+      {cmd.type === "RENDER_BEAT" && cmd.sprites.length > 0 ? (
+        <div style={styles.sprites}>
+          {cmd.sprites.map((s) =>
+            s.url ? (
+              <img key={s.entityId} src={s.url} alt={s.name} style={styles.sprite} />
+            ) : (
+              <div key={s.entityId} style={styles.spritePlaceholder}>{s.name}</div>
+            ),
+          )}
+        </div>
+      ) : null}
+      {/* HUD */}
+      <div style={styles.hud}>
+        <span style={styles.hint}>{clickable ? "点击继续 ▸" : ""}</span>
+        <span>
+          <button type="button" style={styles.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
+          {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
+        </span>
+      </div>
+      {/* 文本框 */}
+      {cmd.type === "RENDER_BEAT" ? (
+        <div style={styles.textbox}>
+          {cmd.narration ? <p style={styles.narration}>{cmd.narration}</p> : null}
+          {cmd.dialogue.map((line, i) => (
+            <p key={i} style={styles.dialogueLine}>
+              {line.speaker !== "旁白" ? <span style={styles.speaker}>{line.speaker}:</span> : null}
+              {line.text}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {/* 选择卡浮层 */}
+      {cmd.type === "SHOW_CHOICES" ? (
+        <div style={styles.choiceOverlay} onClick={(e) => e.stopPropagation()}>
+          {cmd.narration ? <p style={styles.choiceNarration}>{cmd.narration}</p> : null}
+          <div style={styles.choiceBox}>
+            {cmd.options.map((o) => (
+              <button type="button" key={o.id} style={styles.choiceBtn} onClick={() => onSelectOption(o.id)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <span style={styles.brand}>· {bundle.meta.title} ·</span>
+    </div>
+  );
+}
+
+// ---------- 结束画面 ----------
+
+function EndScreen({
+  cmd,
+  onRestart,
+  onExit,
+}: {
+  cmd: Extract<EngineCommand, { type: "END" }>;
+  onRestart: () => void;
+  onExit?: () => void;
+}) {
+  return (
+    <div style={{ ...styles.layer, ...styles.endLayer }}>
+      <p style={styles.endLabel}>— 结局 —</p>
+      <h1 style={styles.endTitle}>{cmd.title ?? "旅程结束"}</h1>
+      <div style={styles.menu}>
+        <button type="button" style={{ ...styles.menuBtn, ...styles.primaryBtn }} onClick={onRestart}>
+          重新开始
+        </button>
+        {onExit ? (
+          <button type="button" style={styles.menuBtn} onClick={onExit}>
+            返回
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ---------- 样式(内联自包含) ----------
+
+const INK = "#e8ecf1";
+const ACCENT = "#7dd3fc";
+
+const styles: Record<string, React.CSSProperties> = {
+  root: { position: "fixed", inset: 0, background: "#0b0e14", color: INK, fontFamily: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif', userSelect: "none", zIndex: 1000 },
+  layer: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
+  clickable: { cursor: "pointer" },
+
+  // 标题画面
+  titleLayer: { alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg,#0b0e14 0%,#1a2332 60%,#233047 100%)" },
+  cover: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "saturate(0.9)" },
+  coverFallback: { position: "absolute", inset: 0, background: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)" },
+  titlePanel: { position: "relative", textAlign: "center", padding: "32px 40px", background: "rgba(8,10,16,.55)", borderRadius: 16, backdropFilter: "blur(6px)", maxWidth: "80vw" },
+  gameTitle: { margin: "0 0 12px", fontSize: 40, letterSpacing: 6 },
+  synopsis: { margin: "0 0 24px", color: "rgba(232,236,241,.75)", maxWidth: 460, lineHeight: 1.8 },
+  menu: { display: "flex", flexDirection: "column", gap: 12, alignItems: "center" },
+  menuBtn: { minWidth: 220, padding: "12px 24px", fontSize: 16, letterSpacing: 4, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 10, cursor: "pointer" },
+  primaryBtn: { background: `linear-gradient(90deg,rgba(125,211,252,.25),rgba(125,211,252,.08))`, borderColor: ACCENT },
+
+  // 游戏画面
+  bg: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
+  bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141a26,#0b0e14)" },
+  sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
+  sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },
+  spritePlaceholder: { padding: "12px 20px", background: "rgba(255,255,255,.1)", borderRadius: 12, fontSize: 18 },
+  hud: { position: "absolute", top: 12, left: 16, right: 16, display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
+  hint: { fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
+  iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.25)", background: "rgba(8,10,16,.5)", color: INK, cursor: "pointer", fontSize: 14 },
+  brand: { position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2 },
+
+  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "4vh", width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9 },
+  narration: { margin: "0 0 8px", color: "rgba(232,236,241,.85)" },
+  dialogueLine: { margin: "2px 0" },
+  speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
+
+  choiceOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, background: "rgba(5,7,12,.55)", zIndex: 6 },
+  choiceNarration: { margin: 0, fontSize: 18, letterSpacing: 1 },
+  choiceBox: { display: "flex", flexDirection: "column", gap: 12, width: "min(420px,86vw)" },
+  choiceBtn: { padding: "14px 20px", fontSize: 16, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 10, cursor: "pointer", letterSpacing: 2, transition: "background .15s" },
+
+  // 选角画面
+  selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: "linear-gradient(180deg,#101623,#0b0e14)" },
+  selectPrompt: { margin: 0, fontSize: 24, letterSpacing: 6 },
+  candidates: { display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center", padding: "0 24px" },
+  candidate: { width: 220, padding: 16, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", borderRadius: 14, cursor: "pointer", color: INK },
+  candidatePortrait: { width: 150, height: 200, borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center" },
+  candidateImg: { width: "100%", height: "100%", objectFit: "cover" },
+  candidatePlaceholder: { fontSize: 44, color: "rgba(232,236,241,.5)" },
+  candidateName: { fontSize: 19, letterSpacing: 3 },
+  candidateIntro: { fontSize: 13, color: "rgba(232,236,241,.65)", lineHeight: 1.6, textAlign: "center" },
+
+  // 结束画面
+  endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: "linear-gradient(180deg,#0b0e14,#141a26)" },
+  endLabel: { margin: 0, color: "rgba(232,236,241,.5)", letterSpacing: 8 },
+  endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
+
+  banner: { position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", padding: "10px 18px", background: "rgba(120,60,60,.9)", borderRadius: 10, cursor: "pointer", zIndex: 20 },
+};
