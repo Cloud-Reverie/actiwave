@@ -53,8 +53,9 @@ export function projectCanvasLayout(
   lineSlugs.forEach((slug, i) => {
     pos[`line:${slug}`] = { x: 920, y: (i - (lineSlugs.length - 1) / 2) * 170 };
   });
+  // variableKeys 是完整节点 id(var:g:key / var:e:key,与 buildNodes/buildVarGroups 一致)
   variableKeys.forEach((k, i) => {
-    pos[`var:${k}`] = { x: -900, y: -230 + i * 120 };
+    pos[k] = { x: -900, y: -230 + i * 120 };
   });
   return pos;
 }
@@ -119,8 +120,8 @@ export function projectCanvasEdges(
   }
   for (const k of variableKeys) {
     edges.push({
-      id: `var:${k}->vars`,
-      source: `var:${k}`,
+      id: `${k}->vars`,
+      source: k,
       target: "vars",
       sourceHandle: "r",
       targetHandle: "l",

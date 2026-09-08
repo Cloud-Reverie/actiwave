@@ -83,11 +83,13 @@ export function VarsNode({ data }: NodeProps) {
 }
 
 /** 单个变量卡(变量总述卡左侧):三行——名+类型 / 初值+范围 / 引用它的线(主角头像小卡,
- *  超过每行上限自动换行,点击定位画布上该主角的剧情线卡);实体变量与全局变量底色区分。 */
+ *  超过每行上限自动换行,点击定位画布上该主角的剧情线卡);实体变量与全局变量底色区分。
+ *  同名实体变量合成一张组卡(×N 徽标,引用小卡为各实体按线合并)。 */
 export function VarNode({ data }: NodeProps) {
   const d = data as {
     varKey: string;
     isEntity: boolean;
+    entityCount: number;
     type: string;
     initial: string;
     range: string | null;
@@ -104,6 +106,11 @@ export function VarNode({ data }: NodeProps) {
       <Handle id="r" type="source" position={Position.Right} />
       <div className="canvas-var-head">
         <span className="canvas-var-key">{d.varKey}</span>
+        {d.isEntity && d.entityCount > 1 && (
+          <span className="canvas-var-mult" title={`${d.entityCount} 个实体的同名变量组`}>
+            ×{d.entityCount}
+          </span>
+        )}
         <span className="canvas-var-type">{d.type}</span>
       </div>
       <p className="canvas-node-meta">
