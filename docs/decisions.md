@@ -245,3 +245,16 @@
 - **前端**:SideSheet 支持 width 覆盖(CSS `--side-sheet-w`,默认 300;codex 编辑面板 480);新通用 Modal 组件(内嵌 webview 无原生 prompt/confirm,确认文案要带预览);画布实体卡槽位条 = 类型模板槽 ∪ 卡上已有槽,有图缩略/无图虚线+,点击直达面板对应槽;选图浮层 = 全项目扁平文件卡(4 列,带库内路径与 AI 徽标)。
 
 **后果**:移动/重命名、音视频上传、缩略图压缩、库分页、浏览器直传(presign)、封面选择后置(WP-A 收尾项顺延);casbin 顺带修了 creator 只有 `/create` 精确规则导致纯 creator 进不了任何 `/create/*` 深页面的存量缺口(迁移 0011 补 `('creator','/create/*','GET')`,此前只有 admin 账号在用未暴露);adopt/retry 补 @HttpCode(200) 对齐契约 successStatus。
+
+## ADR-026 · 拍级视频 Prompt 聚合:落库快照 + 双提示词对齐 LibTV 契约(2026-09-08)
+
+**背景**:三层剧本到视频生成之间缺「beat → 视频 prompt」的桥接。用户提供 LibTV 两段产物样例反推出契约:①双提示词(分镜提示词=画面定格 / 视频运动提示词=运动时间轴文档,自动拼接模式两者同文);②分段词表(镜头规格/画面内容/光影氛围/运镜/声音/视觉风格)与 Beat 8 列几乎一一对应;③参考图使用规则块(角色多视图不重复/场景只取结构/道具正反面)正好对应我们的槽位多视图资产;④AI 版带「前一拍」跨拍连续性;⑤禁止/约束/分段秒表是 AI 的创作性增值。用户拍板:**落库为快照**(LibTV 同款哲学,源改不追踪),允许手改,origin+edited 状态前端判断。
+
+**决策**:
+- **数据模型**:`Beat.videoprompt?: {shotPrompt, motionPrompt, origin: template|ai, edited}`(可选字段,旧 doc 零迁移,P-28 strict 兼容)。生成置 edited=false;用户一改任一文本即 true(前端写草稿时置位)。beats 行徽标「模/AI ·改」。
+- **聚合两层**:①确定性模板 `assembleBeatVideoPrompt`(server 纯函数):分段命名对齐 LibTV,cameraMove 枚举→导演短语映射表(9 条代码单源),@名→「实体名(视觉摘要=profile 截150+visual.prompt 截200)」,悬空 @/时长>15s 进 warnings,空段省略;模板模式双提示词同文(快照自包含)。②AI 润色 skill `shot.beat.videoprompt`(ADR-020 registry,format=json 输出 {shotPrompt,motionPrompt}):system 内嵌参考图规则固定样板+产物结构指引(出场角色/背景场景/参考图规则/前一拍/分段描述含禁止约束站位/输出约束)+措辞纪律(肯定式/不添新事实/对白原样);vars 含 entities roster(@ 命中实体摘要)与 prevBeat(同镜上一拍;首拍兜底文案)。maxTokens 12000(M3 推理段+双长文档)。
+- **生成无副作用**:`POST …/shots/{slug}/beats/{beatId}/videoprompt/generate?beatIndex=` 返回结果不落库——前端写进画布草稿(beatIndex 兜底旧数据未保存拍 id 的场景),随顶栏「保存」走既有 PUT shot+乐观锁。**原因:画布是草稿模式,服务端直写会被未保存草稿覆盖(丢更新)**,也符合「AI 产先进草稿可改再存」家法。
+- **执行链**:LlmService 补 `runSkillOnce`(非流式 resolve→chat(已滤 think)→可选 zod schema 校验,text 路径记 usage);路由 onModuleInit 自动复制 codex.profile.expand 的路由给新 skill(§8 已拍板的自动 seed 模式)。
+- **前端**:分镜画布 beats 行「🎬」+徽标 → Modal(680):状态行/双 textarea(编辑即草稿+edited)/参考图缩略行(ShotDetail entities 现算,character 取 MAIN_IMAGE_SLOT_ORDER 首个命中)/warnings/复制×2/自动拼接/AI 生成(loading+30~90s 提示)。
+
+**后果与顺手修复**:getShot 的实体轻表此前不解析槽位 URL(toCodexInfo 无 urlOf)——抽 `buildUrlOf` 共享助手(codexList/getShot 两用,顺手加 projectId 过滤),分镜画布资产卡与参考图从此有真图;转录时引入过 UUID 正则多一段的笔误(6 段 vs 正确 5 段,assetIds 恒空),靠最小复现 e2e 定位修复——**长正则转录必须对照原文**。sfx 不进模板文本段(视频模型不吃音频,保留在 segments 供适配器);跨「镜」的 prevBeat(上一镜末拍)未做(需图遍历,首版同镜内连续性);后续接 LibTV/可灵时适配器消费 {shotPrompt, motionPrompt, refs, durationMs} 同构中间表示。
