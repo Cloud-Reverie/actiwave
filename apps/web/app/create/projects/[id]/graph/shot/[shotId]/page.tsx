@@ -80,7 +80,7 @@ const choicePos = (i: number) => ({
 });
 const varCardPos = (i: number) => ({
   x: SHOT_CARD_W / 2 - beatsTableW() / 2 - CHOICE_CARD_W - 60 - VAR_CARD_W - 50,
-  y: 230 + i * 110,
+  y: 230 + i * 96,
 });
 
 /** 新拍/新卡 id(EntityId 格式:小写字母开头) */
@@ -197,7 +197,10 @@ function ChoiceCardNode({ data }: NodeProps) {
 function VarCardNode({ data }: NodeProps) {
   const d = data as { decl: VariableDecl };
   return (
-    <div className="canvas-node var-card" title="派生自选择卡的变量效果;变量在作品设置中声明">
+    <div
+      className="canvas-node var-card"
+      title={d.decl.description?.trim() || "派生自选择卡的变量效果;变量在作品设置中声明"}
+    >
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
       <h4>@{displayVar(d.decl.entity, d.decl.key)}</h4>

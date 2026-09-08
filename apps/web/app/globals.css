@@ -2901,9 +2901,24 @@ button.ghost {
   border-color: #94a3b8;
   border-style: dashed;
   background: #f8fafc;
+  padding: 6px 10px;
+}
+.canvas-node.var-card .canvas-node-kind {
+  margin-bottom: 0;
 }
 .canvas-node.var-card h4 {
   font-size: 12.5px;
+  margin: 2px 0 0;
+  line-height: 1.3;
+}
+.canvas-node.var-card .canvas-node-body {
+  margin: 3px 0 0;
+  line-height: 1.35;
+  /* 注释最多两行,超出省略(悬浮 title 看不到全文时到作品画布变量卡看) */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* beats 表:锚定行提示 + 行级选择按钮 */
