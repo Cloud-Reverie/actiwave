@@ -99,7 +99,8 @@ export default function ProjectCanvasPage() {
   const { data: usageData } = useCreatorVariableUsage(id);
   const usage = useMemo<Record<string, number>>(() => usageData?.usage ?? {}, [usageData]);
   const { data: storylinesView } = useCreatorStorylines(id);
-  const lines = storylinesView?.storylines ?? [];
+  // useMemo 必须有:query 未就绪时 ?? [] 每渲染新引用,会把下游 setNodes effect 拖进无限循环
+  const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
   const { data: codexData } = useCreatorCodex(id);
   const entities = codexData?.entities ?? [];
   const [publishOpen, setPublishOpen] = useState(false);
@@ -136,7 +137,8 @@ export default function ProjectCanvasPage() {
     const d = draftOf(project);
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
-    const base = projectCanvasLayout(d.variables.map((v) => v.key));
+    const varIds = d.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
+    const base = projectCanvasLayout(varIds);
     setNodes(buildNodes(d, usage, lines, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
     setSaveError(null);
@@ -180,7 +182,8 @@ export default function ProjectCanvasPage() {
     if (!draft) return;
     setNodes((prev) => {
       const cur = positionsOf(prev);
-      const base = projectCanvasLayout(draft.variables.map((v) => v.key));
+      const varIds = draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
+      const base = projectCanvasLayout(varIds);
       return buildNodes(draft, usage, lines, base, callbacksRef.current, mergeLayout(base, cur));
     });
   }, [draft, usage, lines]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -238,7 +241,7 @@ export default function ProjectCanvasPage() {
   const autoLayout = useCallback(() => {
     const d = draft;
     if (!d) return;
-    const to = projectCanvasLayout(d.variables.map((v) => v.key));
+    const to = projectCanvasLayout(d.variables.map((v) => `${v.entity ?? ""}.${v.key}`));
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -309,7 +312,7 @@ export default function ProjectCanvasPage() {
     if (!draft) return [];
     void nodes; // 出发点方位随节点位置重算
     return projectCanvasEdges(
-      draft.variables.map((v) => v.key),
+      draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`),
       positionsOf(nodes),
     ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
   }, [draft, nodes]);

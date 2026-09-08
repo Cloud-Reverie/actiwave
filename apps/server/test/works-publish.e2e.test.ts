@@ -248,7 +248,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
 
     const bundle = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` });
     expect(bundle.statusCode).toBe(200);
-    expect(bundle.json().selection.candidates).toHaveLength(2);
+    expect(bundle.json().bundle.selection.candidates).toHaveLength(2); // 信封 {version,bundle}(存档按版本隔离)
     const bundleV1 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` });
     expect(bundleV1.statusCode).toBe(200);
     const bundleV9 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/9/bundle` });
@@ -267,7 +267,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     const v1After = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
     expect(v1After).toEqual(v1);
     const latest = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` });
-    expect(latest.json().meta.title).toBe("双视角测试");
+    expect(latest.json().bundle.meta.title).toBe("双视角测试");
   });
 
   it("offline → works 三端点全 404(列表/详情/bundle)", async () => {

@@ -108,12 +108,17 @@ async function seedDemoProject(ownerId) {
       doc: card,
     })),
   );
-  await db.insert(cStoryboardMaps).values({
-    projectId: project.id,
-    storylineSlug: DEMO_PROJECT.storylines[0].id,
-    title: DEMO_PROJECT.storylines[0].title ?? "主线",
-    doc: DEMO_PROJECT.storylines[0].graph,
-  });
+  await db.insert(cStoryboardMaps).values(
+    DEMO_PROJECT.storylines.map((line) => ({
+      projectId: project.id,
+      storylineSlug: line.id,
+      title: line.title ?? "主线",
+      doc: line.graph,
+    })),
+  );
+  if (DEMO_PROJECT.selection) {
+    await db.update(cProjects).set({ selection: DEMO_PROJECT.selection }).where(eq(cProjects.id, project.id));
+  }
   await db.insert(cShots).values(
     DEMO_PROJECT.shots.map((shot) => ({
       projectId: project.id,
@@ -124,7 +129,7 @@ async function seedDemoProject(ownerId) {
   );
 
   console.log(
-    `[seed] 演示作品「${DEMO_PROJECT.meta.title}」已注入(${DEMO_PROJECT.codex.length} 实体卡 / ${DEMO_PROJECT.shots.length} 分镜 / ${DEMO_PROJECT.storylines.length} 剧情线)`,
+    `[seed] 演示作品「${DEMO_PROJECT.meta.title}」已注入(${DEMO_PROJECT.codex.length} 实体卡 / ${DEMO_PROJECT.shots.length} 分镜 / ${DEMO_PROJECT.storylines.length} 剧情线 / 选角卡 ${DEMO_PROJECT.selection ? DEMO_PROJECT.selection.candidates.length + " 候选" : "无"})`,
   );
 }
 
