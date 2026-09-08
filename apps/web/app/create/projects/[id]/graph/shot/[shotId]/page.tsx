@@ -177,7 +177,15 @@ function ChoiceCardNode({ data }: NodeProps) {
             {opt.goto && <em className="choice-goto"> → {opt.goto}</em>}
             {opt.effects.length > 0 && (
               <span className="choice-fx">
-                {opt.effects.map((e) => `${e.op === "add" ? "±" : "="}${e.key}${e.op === "add" ? e.value : ""}`).join(" ")}
+                {opt.effects
+                  .map((e) => {
+                    if (e.op === "add") {
+                      const n = Number(e.value);
+                      return `${e.key}${n >= 0 ? "+" : ""}${n}`; // clues+1 / clues-1
+                    }
+                    return `${e.key}=${String(e.value)}`;
+                  })
+                  .join(" ")}
               </span>
             )}
           </li>
