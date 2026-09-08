@@ -46,7 +46,7 @@ import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
-import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
+import { FitViewBridge, LayerBands, edgeTypes, nodeTypes, type FitViewAction } from "./flow-parts";
 import {
   LAYER_GAP,
   EDGE_INTERACTION,
@@ -160,7 +160,7 @@ export default function ProjectGraphPage() {
   /** 布局未保存标记(节点坐标/边出发点偏好;与结构 dirty 分开指示,保存按钮统一提交) */
   const [layoutDirty, setLayoutDirty] = useState(false);
   /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
-  const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
+  const fitViewRef = useRef<FitViewAction | null>(null);
 
   const collectLayout = useCallback(
     (): GraphLayout => ({

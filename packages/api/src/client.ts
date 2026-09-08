@@ -90,6 +90,7 @@ import {
   type ShotSummary,
   type ShotUpdateInput,
   type VariableUsage,
+  type VariableUsageByLine,
   type CodexEntityInfo,
   type CodexEntityCreateInput,
   type CodexEntityUpdateInput,
@@ -359,9 +360,11 @@ export const api = {
     request("PATCH", fillPath(creatorCodexUpdateEndpoint.path, { id, slug }), input).then((d) =>
       CodexEntityInfoSchema.parse(d),
     ),
-  /** 变量引用计数(扫守卫/效果;作品画布变量卡徽标) */
-  creatorVariableUsage: (id: string): Promise<{ usage: VariableUsage }> =>
-    request("GET", fillPath(creatorVariableUsageEndpoint.path, { id })).then((d) => d as { usage: VariableUsage }),
+  /** 变量引用计数(扫守卫/效果;usage 总数 + byLine 逐剧情线分解) */
+  creatorVariableUsage: (id: string): Promise<{ usage: VariableUsage; byLine: VariableUsageByLine }> =>
+    request("GET", fillPath(creatorVariableUsageEndpoint.path, { id })).then(
+      (d) => d as { usage: VariableUsage; byLine: VariableUsageByLine },
+    ),
   /** 分镜全量(分镜画布页:Shot + 实体轻表) */
   creatorShotGet: (id: string, slug: string): Promise<ShotDetail> =>
     request("GET", fillPath(creatorShotGetEndpoint.path, { id, slug })).then((d) => d as ShotDetail),

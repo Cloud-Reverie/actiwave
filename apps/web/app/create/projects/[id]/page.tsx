@@ -45,7 +45,7 @@ import {
 } from "./canvas-panels";
 import { PublishModal } from "./publish-modal";
 import { edgeTypes, nodeTypes } from "./canvas-parts";
-import { FitViewBridge } from "./graph/flow-parts";
+import { FitViewBridge, type FitViewAction } from "./graph/flow-parts";
 import {
   canvasPosKeyOf,
   loadLocalPositions,
@@ -73,6 +73,15 @@ interface CastRowView {
   avatarUrl: string | null;
   lineSlug: string;
   lineTitle: string | null;
+}
+
+/** 变量卡引用小卡:引用该变量的剧情线(主角头像/名兜底线名) */
+interface VarRefView {
+  lineSlug: string;
+  lineTitle: string;
+  count: number;
+  name: string;
+  avatarUrl: string | null;
 }
 
 const STATUS_LABELS: Record<string, string> = { draft: "草稿", published: "已发布" };
@@ -106,6 +115,7 @@ export default function ProjectCanvasPage() {
   const { data: project, isLoading, isError } = useCreatorProject(id);
   const { data: usageData } = useCreatorVariableUsage(id);
   const usage = useMemo<Record<string, number>>(() => usageData?.usage ?? {}, [usageData]);
+  const byLine = useMemo<Record<string, Record<string, number>>>(() => usageData?.byLine ?? {}, [usageData]);
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
   const { data: codexView } = useCreatorCodex(id);
@@ -135,6 +145,24 @@ export default function ProjectCanvasPage() {
     [castRows],
   );
   const lineSlugs = useMemo(() => lines.map((l) => l.slug), [lines]);
+  /** 变量 → 引用它的线(带主角头像;变量卡第三行小卡数据源) */
+  const varRefs = useMemo<Record<string, VarRefView[]>>(() => {
+    const out: Record<string, VarRefView[]> = {};
+    for (const [varId, per] of Object.entries(byLine)) {
+      out[varId] = Object.entries(per).map(([slug, count]) => {
+        const line = lines.find((l) => l.slug === slug);
+        const row = castRows.find((r) => r.lineSlug === slug);
+        return {
+          lineSlug: slug,
+          lineTitle: line?.title ?? slug,
+          count,
+          name: row?.name ?? line?.title ?? slug,
+          avatarUrl: row?.avatarUrl ?? null,
+        };
+      });
+    }
+    return out;
+  }, [byLine, castRows, lines]);
   const [publishOpen, setPublishOpen] = useState(false);
 
   // ---------- 状态 ----------
@@ -149,7 +177,7 @@ export default function ProjectCanvasPage() {
   const [editVarKey, setEditVarKey] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
-  const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
+  const fitViewRef = useRef<FitViewAction | null>(null);
 
   /** 最近一次保存(或首次加载)的草稿——「放弃」的回滚锚点 */
   const lastSavedRef = useRef<Draft | null>(null);
@@ -171,7 +199,7 @@ export default function ProjectCanvasPage() {
     setDraft(d);
     const varIds = d.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
     const base = projectCanvasLayout(varIds, lineSlugs);
-    setNodes(buildNodes(d, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
+    setNodes(buildNodes(d, usage, lines, castRows, varRefs, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
     setSaveError(null);
     // usage/主角集/剧情线异步后到:数据就绪后由下方同步 effect 重建
@@ -182,6 +210,10 @@ export default function ProjectCanvasPage() {
   const openVarEdit = useCallback((varId: string | null) => {
     setEditVarKey(varId);
     setSidePanel("var");
+  }, []);
+  /** 变量卡点引用小卡 → 定位到该主角的剧情线卡(单节点聚焦) */
+  const focusStoryline = useCallback((slug: string) => {
+    fitViewRef.current?.({ nodes: [{ id: `line:${slug}` }], padding: 3, duration: 400, maxZoom: 1 });
   }, []);
   const vtRouter = useTransitionRouter();
 
@@ -208,8 +240,8 @@ export default function ProjectCanvasPage() {
     [dirty, id, vtRouter],
   );
 
-  const callbacksRef = useRef({ openPanel, openVarEdit, openSubCanvas });
-  callbacksRef.current = { openPanel, openVarEdit, openSubCanvas };
+  const callbacksRef = useRef({ openPanel, openVarEdit, openSubCanvas, focusStoryline });
+  callbacksRef.current = { openPanel, openVarEdit, openSubCanvas, focusStoryline };
 
   // ---------- 草稿/usage/主角集/剧情线变更 → 同步节点(保留现有位置;新卡落自动位) ----------
   const chainFitRef = useRef(false);
@@ -219,14 +251,14 @@ export default function ProjectCanvasPage() {
       const cur = positionsOf(prev);
       const varIds = draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
       const base = projectCanvasLayout(varIds, lineSlugs);
-      return buildNodes(draft, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, cur));
+      return buildNodes(draft, usage, lines, castRows, varRefs, base, callbacksRef.current, mergeLayout(base, cur));
     });
     // 主角链(行卡/线卡)query 异步后到时首挂载 fitView 已过时——链路就位后重框一次
     if (!chainFitRef.current && castRows.length + lines.length > 0) {
       chainFitRef.current = true;
       requestAnimationFrame(() => fitViewRef.current?.({ padding: 0.2, duration: 300 }));
     }
-  }, [draft, usage, lines, castRows, lineSlugs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, usage, lines, castRows, varRefs, lineSlugs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 面板提交(写画布草稿;顶栏「保存」才落库) ----------
   const commitPremise = useCallback((text: string) => {
@@ -557,11 +589,13 @@ function buildNodes(
   usage: Record<string, number>,
   lines: StorylineSummary[],
   castRows: CastRowView[],
+  varRefs: Record<string, VarRefView[]>,
   _base: LayoutMap,
   cbs: {
     openPanel: (p: string) => void;
     openVarEdit: (k: string | null) => void;
     openSubCanvas: (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => void;
+    focusStoryline: (slug: string) => void;
   },
   pos: LayoutMap,
 ): Node[] {
@@ -647,16 +681,25 @@ function buildNodes(
     });
   }
   for (const v of d.variables) {
+    const varId = `${v.entity ?? ""}.${v.key}`;
     nodes.push({
-      id: `var:${v.entity ?? ""}.${v.key}`,
+      id: `var:${varId}`,
       type: "var",
-      position: at(`var:${v.entity ?? ""}.${v.key}`),
+      position: at(`var:${varId}`),
       data: {
-        varKey: displayVar(v.entity, v.key),
+        varKey: v.key,
+        isEntity: Boolean(v.entity),
         type: v.type,
         initial: typeof v.initial === "boolean" ? String(v.initial) : String(v.initial),
-        usage: usage[displayVar(v.entity, v.key)] ?? 0,
-        onEdit: () => cbs.openVarEdit(`${v.entity ?? ""}.${v.key}`),
+        range:
+          v.type === "number" && (v.min !== undefined || v.max !== undefined)
+            ? `${v.min ?? "-∞"} ~ ${v.max ?? "∞"}`
+            : null,
+        usage: usage[displayVar(v.entity, v.key)] ?? 0, // 删除拦截计数(面板用);卡面展示走 refs
+        // byLine/varRefs 键=displayVar(全局裸 key,实体 slug.key);varId 复合锚带前导点,勿混用
+        refs: varRefs[displayVar(v.entity, v.key)] ?? [],
+        onFocusLine: (slug: string) => cbs.focusStoryline(slug),
+        onEdit: () => cbs.openVarEdit(varId),
       },
     });
   }

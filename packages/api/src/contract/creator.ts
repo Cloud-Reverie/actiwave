@@ -319,9 +319,17 @@ export const creatorGraphRestoreEndpoint = defineEndpoint({
   },
 });
 
-/** 变量引用计数:key → 在守卫/效果里的出现次数(作品画布变量卡徽标 + 删变量拦截) */
+/** 变量引用计数:key → 在守卫/效果里的出现次数(作品画布变量卡 + 删变量拦截) */
 export const VariableUsageSchema = z.record(z.string(), z.number().int().nonnegative());
 export type VariableUsage = z.infer<typeof VariableUsageSchema>;
+
+/** 变量引用逐剧情线分解:key → { storyline slug → 次数 }(镜象 shot 效果按引用线计入;
+ *  变量卡主角头像小卡由此映射线) */
+export const VariableUsageByLineSchema = z.record(
+  z.string(),
+  z.record(z.string(), z.number().int().nonnegative()),
+);
+export type VariableUsageByLine = z.infer<typeof VariableUsageByLineSchema>;
 
 /** 实体卡视图(设定集画布):类型/名称/profile 固定展示;媒体计数 + 视觉槽位图 URL(ADR-021) */
 export const CodexEntityInfoSchema = z.object({
@@ -463,11 +471,11 @@ export const creatorCodexSlotSetEndpoint = defineEndpoint({
 export const creatorVariableUsageEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/variables/usage",
-  summary: "变量引用计数(扫分支图守卫 + 分镜效果/风味选择;作品画布用)",
+  summary: "变量引用计数(扫分支图守卫 + 分镜效果/风味选择;作品画布用;byLine 逐线分解)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
-  response: z.object({ usage: VariableUsageSchema }),
+  response: z.object({ usage: VariableUsageSchema, byLine: VariableUsageByLineSchema }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });

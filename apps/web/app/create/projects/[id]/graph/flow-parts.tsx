@@ -274,12 +274,16 @@ export function LayerBands({ layers, layerGap }: { layers: number[]; layerGap: n
   );
 }
 
-/** 把 fitView 动作递给 Provider 外的页面层(自动布局完成后整图入屏用) */
-export function FitViewBridge({
-  fitViewRef,
-}: {
-  fitViewRef: React.RefObject<((opts?: { padding?: number; duration?: number }) => void) | null>;
-}) {
+/** 把 fitView 动作递给 Provider 外的页面层(整图入屏/单节点定位共用;
+ *  nodes 指定节点子集时仅框选这些节点,如变量卡点主角头像定位剧情线卡) */
+export type FitViewAction = (opts?: {
+  padding?: number;
+  duration?: number;
+  nodes?: Array<{ id: string }>;
+  maxZoom?: number;
+}) => void;
+
+export function FitViewBridge({ fitViewRef }: { fitViewRef: React.RefObject<FitViewAction | null> }) {
   const { fitView } = useReactFlow();
   useEffect(() => {
     fitViewRef.current = (opts) => {

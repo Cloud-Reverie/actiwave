@@ -82,27 +82,58 @@ export function VarsNode({ data }: NodeProps) {
   );
 }
 
-/** 单个变量卡(变量总述卡左侧):向右发边连变量总述卡;双击编辑该变量 */
+/** 单个变量卡(变量总述卡左侧):三行——名+类型 / 初值+范围 / 引用它的线(主角头像小卡,
+ *  超过每行上限自动换行,点击定位画布上该主角的剧情线卡);实体变量与全局变量底色区分。 */
 export function VarNode({ data }: NodeProps) {
   const d = data as {
     varKey: string;
+    isEntity: boolean;
     type: string;
     initial: string;
-    usage: number;
+    range: string | null;
+    refs: Array<{ lineSlug: string; lineTitle: string; count: number; name: string; avatarUrl: string | null }>;
+    onFocusLine?: (slug: string) => void;
     onEdit?: () => void;
   };
   return (
-    <div className="canvas-node var" onDoubleClick={() => d.onEdit?.()} title="双击编辑变量">
+    <div
+      className={`canvas-node var${d.isEntity ? " entity" : ""}`}
+      onDoubleClick={() => d.onEdit?.()}
+      title="双击编辑变量"
+    >
       <Handle id="r" type="source" position={Position.Right} />
       <div className="canvas-var-head">
         <span className="canvas-var-key">{d.varKey}</span>
-        <span className={`canvas-usage-badge${d.usage > 0 ? "" : " zero"}`} title="被守卫/效果引用的次数">
-          {d.usage} 引用
-        </span>
+        <span className="canvas-var-type">{d.type}</span>
       </div>
       <p className="canvas-node-meta">
-        {d.type} · 初值 {d.initial}
+        初值 {d.initial}
+        {d.range ? ` · ${d.range}` : ""}
       </p>
+      {d.refs.length > 0 && (
+        <div className="canvas-var-refs">
+          {d.refs.map((r) => (
+            <button
+              key={r.lineSlug}
+              type="button"
+              className="canvas-var-ref"
+              title={`${r.lineTitle} · ${r.count} 处引用 · 点击定位`}
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onFocusLine?.(r.lineSlug);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {r.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- 画布节点内小图,不走 next/image 管线
+                <img src={r.avatarUrl} alt={r.name} />
+              ) : (
+                <span className="canvas-var-ref-char">{r.name.slice(0, 1) || "?"}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

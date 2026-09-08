@@ -20,7 +20,7 @@ import type {
   ShotSummary,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
-import type { VariableUsage } from "@actiwave/api";
+import type { VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot,
   collectConditionVars, displayVar, extractMentions,
@@ -426,31 +426,45 @@ export class ProjectsService {
   }
 
   /**
-   * 变量引用计数(作品画布变量卡徽标 + 删变量拦截):
+   * 变量引用计数(作品画布变量卡 + 删变量拦截):
    * 扫分支图守卫叶子 + 分镜进入效果 + 风味选择(choice)选项效果,出现次数累计。
+   * usage=总次数;byLine=逐剧情线分解(镜象 shot 的效果按引用它的线各自计入)。
    * 坏数据(graph/shot doc 不符 schema)静默跳过——计数是辅助信息,不阻塞画布。
    */
-  async variableUsage(user: AuthUser, id: string): Promise<{ usage: VariableUsage }> {
+  async variableUsage(user: AuthUser, id: string): Promise<{ usage: VariableUsage; byLine: VariableUsageByLine }> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const usage: Record<string, number> = {};
-    const bump = (key: string) => {
-      usage[key] = (usage[key] ?? 0) + 1;
-    };
+    const byLine: Record<string, Record<string, number>> = {};
+    const shots = await this.allShots(id);
+    const shotById = new Map(shots.map((s) => [s.id, s]));
     for (const line of await this.repo.listStorylineRows(id)) {
+      const bump = (key: string) => {
+        usage[key] = (usage[key] ?? 0) + 1;
+        const per = (byLine[key] ??= {});
+        per[line.storylineSlug] = (per[line.storylineSlug] ?? 0) + 1;
+      };
       try {
         const g = await this.migrateGraphDoc(id, line.doc);
         for (const edge of g.edges) {
           if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
         }
+        for (const node of g.nodes) {
+          if (node.kind === "start") continue;
+          const shot = shotById.get(node.shot);
+          if (!shot) continue;
+          for (const e of shot.effects) bump(displayVar(e.entity, e.key));
+          for (const c of shot.choices) {
+            for (const o of c.options) {
+              for (const e of o.effects) bump(displayVar(e.entity, e.key));
+            }
+          }
+        }
       } catch {
         // 坏数据:计数是辅助信息,不阻塞画布
       }
     }
-    for (const shot of await this.allShots(id)) {
-      for (const e of shot.effects) bump(displayVar(e.entity, e.key));
-    }
-    return { usage };
+    return { usage, byLine };
   }
 
   /** 整图快照保存(ADR-016):validateGraph 结构校验 → 乐观锁 upsert;版本过期 409。 */
