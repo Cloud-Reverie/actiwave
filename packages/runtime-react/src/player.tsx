@@ -62,7 +62,11 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
     (next: { state: EngineState; commands: EngineCommand[] }) => {
       setState(next.state);
       setView(viewOf(next.commands));
-      void Promise.resolve(storage.save(serialize(next.state))).then(() => setHasSave(true));
+      // 选角未完成=游戏未开始,不落盘:避免「选角画面退出→加载存档→又要选人物」,
+      // 也避免误点「开始游戏」把已有真进度覆盖成选角状态
+      if (next.state.phase !== "select_storyline") {
+        void Promise.resolve(storage.save(serialize(next.state))).then(() => setHasSave(true));
+      }
     },
     [storage],
   );
