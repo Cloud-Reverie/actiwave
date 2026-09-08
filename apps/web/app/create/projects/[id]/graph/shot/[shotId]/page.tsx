@@ -537,12 +537,17 @@ export default function ShotCanvasPage() {
   }, [draft]);
   /** 变量卡(派生视图,按需增减):选项 effects 引用到哪条声明,变量卡就显示哪条
    *  (键=复合锚 `${entity ?? ""}.${key}`,实体变量同名 key 不互串);删掉引用卡即消失 */
+  /** 生效中的选择卡集合:编辑中的卡用面板预览替换(变量卡/边实时跟随) */
+  const activeChoices = useMemo(
+    () =>
+      (draft?.choices ?? []).map((c) =>
+        choicePreview && c.id === choicePreview.id ? choicePreview : c,
+      ),
+    [draft, choicePreview],
+  );
   const varCards = useMemo(() => {
     const touch = new Map<string, number>();
-    const choices = (draft?.choices ?? []).map((c) =>
-      choicePreview && c.id === choicePreview.id ? choicePreview : c,
-    );
-    for (const c of choices) {
+    for (const c of activeChoices) {
       for (const o of c.options) {
         for (const e of o.effects) {
           const id = `${e.entity ?? ""}.${e.key}`;
@@ -556,7 +561,7 @@ export default function ShotCanvasPage() {
         return { decl, id, touchedBy: touch.get(id) ?? 0 };
       })
       .filter((x) => x.touchedBy > 0);
-  }, [draft, choicePreview, variables]);
+  }, [activeChoices, variables]);
 
   /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方 / 选择卡·变量卡表左侧) */
   useEffect(() => {
@@ -616,7 +621,7 @@ export default function ShotCanvasPage() {
         ...varCards.map((v, i) => mk(`var:${v.id}`, "varCard", { decl: v.decl, touchedBy: v.touchedBy })),
       ];
     });
-  }, [draft, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
+  }, [activeChoices, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
 
   // ---------- 拖动 / 自动布局 ----------
   const onNodesChange = useCallback((changes: NodeChange[]) => {
@@ -688,7 +693,7 @@ export default function ShotCanvasPage() {
         deletable: false,
         focusable: false,
       },
-      ...(draft?.choices ?? []).flatMap((card) => {
+      ...activeChoices.flatMap((card) => {
         const out: Edge[] = [];
         const row = beatRowOf.get(card.anchorBeat);
         if (row !== undefined) {
@@ -705,10 +710,12 @@ export default function ShotCanvasPage() {
             focusable: false,
           });
         }
-        for (const key of [...new Set(card.options.flatMap((o) => o.effects.map((e) => e.key)))]) {
+        for (const fxId of [
+          ...new Set(card.options.flatMap((o) => o.effects.map((e) => `${e.entity ?? ""}.${e.key}`))),
+        ]) {
           out.push({
-            id: `var:${key}->choice:${card.id}`,
-            source: `var:${key}`,
+            id: `var:${fxId}->choice:${card.id}`,
+            source: `var:${fxId}`,
             sourceHandle: "r",
             target: `choice:${card.id}`,
             targetHandle: "l",
