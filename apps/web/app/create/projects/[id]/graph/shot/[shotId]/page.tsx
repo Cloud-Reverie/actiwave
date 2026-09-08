@@ -10,7 +10,7 @@
 import { useCreatorAssetVideo, useCreatorAssetWatch, useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
-import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
+import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, displayVar, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -200,7 +200,7 @@ function VarCardNode({ data }: NodeProps) {
     <div className="canvas-node var-card" title="派生自选择卡的变量效果;变量在作品设置中声明">
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
-      <h4>@{d.decl.key}</h4>
+      <h4>@{displayVar(d.decl.entity, d.decl.key)}</h4>
       <p className="canvas-node-body">
         {d.decl.type} · 初始 {String(d.decl.initial)}
         {d.touchedBy > 0 && ` · ${d.touchedBy} 个选项引用`}
@@ -350,6 +350,11 @@ export default function ShotCanvasPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | null>(null);
+  /** 选择卡面板的实时预览(未点保存也同步到画布变量卡;面板关闭即清) */
+  const [choicePreview, setChoicePreview] = useState<ChoiceCard | null>(null);
+  useEffect(() => {
+    if (sidePanel !== "choice") setChoicePreview(null);
+  }, [sidePanel]);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [editCell, setEditCell] = useState<{ index: number; field: BeatField } | null>(null); // 正在编辑的单元格
   const [editChoiceId, setEditChoiceId] = useState<string | null>(null); // 正在编辑的选择卡
@@ -530,16 +535,28 @@ export default function ShotCanvasPage() {
     }
     return m;
   }, [draft]);
-  /** 变量卡(派生视图):全部选项 effects 引用到的变量,不落库 */
+  /** 变量卡(派生视图,按需增减):选项 effects 引用到哪条声明,变量卡就显示哪条
+   *  (键=复合锚 `${entity ?? ""}.${key}`,实体变量同名 key 不互串);删掉引用卡即消失 */
   const varCards = useMemo(() => {
     const touch = new Map<string, number>();
-    for (const c of draft?.choices ?? []) {
+    const choices = (draft?.choices ?? []).map((c) =>
+      choicePreview && c.id === choicePreview.id ? choicePreview : c,
+    );
+    for (const c of choices) {
       for (const o of c.options) {
-        for (const e of o.effects) touch.set(e.key, (touch.get(e.key) ?? 0) + 1);
+        for (const e of o.effects) {
+          const id = `${e.entity ?? ""}.${e.key}`;
+          touch.set(id, (touch.get(id) ?? 0) + 1);
+        }
       }
     }
-    return variables.filter((v) => touch.has(v.key)).map((decl) => ({ decl, touchedBy: touch.get(decl.key) ?? 0 }));
-  }, [draft, variables]);
+    return variables
+      .map((decl) => {
+        const id = `${decl.entity ?? ""}.${decl.key}`;
+        return { decl, id, touchedBy: touch.get(id) ?? 0 };
+      })
+      .filter((x) => x.touchedBy > 0);
+  }, [draft, choicePreview, variables]);
 
   /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方 / 选择卡·变量卡表左侧) */
   useEffect(() => {
@@ -551,7 +568,7 @@ export default function ShotCanvasPage() {
         table: beatsTablePos(),
         ...Object.fromEntries(referenced.map((e, i) => [`asset:${e.slug}`, assetRowPos(i, referenced.length)])),
         ...Object.fromEntries(draft.choices.map((c, i) => [`choice:${c.id}`, choicePos(i)])),
-        ...Object.fromEntries(varCards.map((v, i) => [`var:${v.decl.key}`, varCardPos(i)])),
+        ...Object.fromEntries(varCards.map((v, i) => [`var:${v.id}`, varCardPos(i)])),
       };
       const mk = (
         nodeId: string,
@@ -596,7 +613,7 @@ export default function ShotCanvasPage() {
             onEdit: () => cbsRef.current.openChoice(card.id),
           }),
         ),
-        ...varCards.map((v, i) => mk(`var:${v.decl.key}`, "varCard", { decl: v.decl, touchedBy: v.touchedBy })),
+        ...varCards.map((v, i) => mk(`var:${v.id}`, "varCard", { decl: v.decl, touchedBy: v.touchedBy })),
       ];
     });
   }, [draft, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
@@ -618,7 +635,7 @@ export default function ShotCanvasPage() {
       to[`choice:${c.id}`] = choicePos(i);
     });
     varCards.forEach((v, i) => {
-      to[`var:${v.decl.key}`] = varCardPos(i);
+      to[`var:${v.id}`] = varCardPos(i);
     });
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -870,7 +887,8 @@ export default function ShotCanvasPage() {
                   variables={variables}
                   shots={gotoTargets}
                   selfShotId={draft.id}
-                  onCommit={commitChoice}
+                  onPreview={setChoicePreview}
+              onCommit={commitChoice}
                   onDelete={removeChoice}
                 />
               ) : null;
@@ -920,6 +938,7 @@ function ChoiceControls({
   selfShotId,
   onCommit,
   onDelete,
+  onPreview,
 }: {
   card: ChoiceCard;
   variables: VariableDecl[];
@@ -927,10 +946,16 @@ function ChoiceControls({
   selfShotId: string;
   onCommit: (card: ChoiceCard) => void;
   onDelete: (cardId: string) => void;
+  /** 本地编辑实时回传(画布派生变量卡据此按需增减;不写 draft) */
+  onPreview: (card: ChoiceCard) => void;
 }) {
   const [narration, setNarration] = useState(card.narration);
   const [options, setOptions] = useState<ChoiceOption[]>(structuredClone(card.options));
   const dirty = narration !== card.narration || JSON.stringify(options) !== JSON.stringify(card.options);
+  useEffect(() => {
+    onPreview({ ...card, narration, options });
+    // 本地编辑一变就回传,画布变量卡实时增减;card 引用稳定(props),无需进 deps
+  }, [narration, options]); // eslint-disable-line react-hooks/exhaustive-deps
   const invalid =
     options.some((o) => !o.label.trim()) ||
     options.length < 2 ||
@@ -979,17 +1004,26 @@ function ChoiceControls({
             </button>
           </div>
           {opt.effects.map((e, ei) => {
-            const decl = variables.find((v) => v.key === e.key);
+            // 键=复合锚 `${entity ?? ""}.${key}`:同名实体变量(gu.trust/shen.trust)各自可选可回显
+            const decl = variables.find((v) => `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`);
+            const fxId = `${e.entity ?? ""}.${e.key}`;
             return (
               <div key={ei} className="graph-panel-row choice-fx-row">
                 <select
-                  value={e.key}
+                  value={fxId}
                   onChange={(ev) => {
-                    const key = ev.target.value;
-                    const d2 = variables.find((v) => v.key === key);
+                    const picked = variables.find((v) => `${v.entity ?? ""}.${v.key}` === ev.target.value);
+                    if (!picked) return;
                     patchOption(opt.id, {
                       effects: opt.effects.map((fx, j) =>
-                        j === ei ? { ...fx, key, value: d2 ? d2.initial : fx.value } : fx,
+                        j === ei
+                          ? {
+                              ...fx,
+                              key: picked.key,
+                              ...(picked.entity ? { entity: picked.entity } : {}),
+                              value: picked.initial,
+                            }
+                          : fx,
                       ),
                     });
                   }}
@@ -998,8 +1032,8 @@ function ChoiceControls({
                     @变量
                   </option>
                   {variables.map((v) => (
-                    <option key={v.key} value={v.key}>
-                      @{v.key}({v.type})
+                    <option key={`${v.entity ?? ""}.${v.key}`} value={`${v.entity ?? ""}.${v.key}`}>
+                      @{displayVar(v.entity, v.key)}({v.type})
                     </option>
                   ))}
                 </select>
@@ -1041,7 +1075,15 @@ function ChoiceControls({
             title={variables.length === 0 ? "先在作品设置里声明变量" : "加一条变量效果"}
             onClick={() =>
               patchOption(opt.id, {
-                effects: [...opt.effects, { key: variables[0]!.key, op: "add", value: 1 }],
+                effects: [
+                  ...opt.effects,
+                  {
+                    key: variables[0]!.key,
+                    ...(variables[0]!.entity ? { entity: variables[0]!.entity } : {}),
+                    op: "add",
+                    value: variables[0]!.initial,
+                  },
+                ],
               })
             }
           >
