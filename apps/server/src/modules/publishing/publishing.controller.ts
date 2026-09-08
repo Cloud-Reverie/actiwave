@@ -1,7 +1,6 @@
 import { Controller, Get, Header, Param, Query } from "@nestjs/common";
 import { z } from "zod";
-import type { WorksDetail, WorksListItem } from "@actiwave/api";
-import type { PlayBundle } from "@actiwave/runtime-core";
+import type { WorksBundleEnvelope, WorksDetail, WorksListItem } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { WorksService } from "./works.service";
@@ -44,7 +43,7 @@ export class WorksController {
   bundle(
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("version") version: string,
-  ): Promise<PlayBundle> {
+  ): Promise<WorksBundleEnvelope> {
     return this.works.workBundle(id, version);
   }
 }
