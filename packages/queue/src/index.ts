@@ -23,8 +23,17 @@ export const assetGenerateJob: JobSpec<AssetGenerateJobData> = {
   name: "asset.generate",
 };
 
+/** 视频生成(ADR-027):两段式(提交/轮询同一 topic),job 同样只传 assetId;
+ *  轮询等待靠 send 的 delaySec 自我再投递,不占死 worker */
+export interface AssetVideoJobData {
+  assetId: string;
+}
+export const assetVideoJob: JobSpec<AssetVideoJobData> = {
+  name: "asset.video",
+};
+
 /** 现有全部 job(入队侧按需引用;agent 启动时逐个注册 worker) */
-export const JOB_SPECS = [assetGenerateJob] as const;
+export const JOB_SPECS = [assetGenerateJob, assetVideoJob] as const;
 
 // ---------- 适配器 ----------
 
@@ -34,7 +43,7 @@ export interface QueueAdapter {
   stop(): Promise<void>;
   /** 声明队列(v10 必须:未 createQueue 的队列 send 静默返回 null 不落库)。幂等,已存在视为成功 */
   ensure<T extends object>(spec: JobSpec<T>): Promise<void>;
-  send<T extends object>(spec: JobSpec<T>, data: T): Promise<string | null>;
+  send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null>;
   /** 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态) */
   on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void>;
 }
@@ -53,8 +62,9 @@ export function createQueue(connectionString: string): QueueAdapter {
       // v10 对未声明队列 send 静默返回 null(实测),不抛错——必须在两端启动时 createQueue
       await boss.createQueue(spec.name).catch(() => undefined);
     },
-    async send<T extends object>(spec: JobSpec<T>, data: T): Promise<string | null> {
-      return boss.send(spec.name, data);
+    async send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null> {
+      // pg-boss v10 的延迟投递是 startAfter(秒);第三参必传(类型上不接受 undefined)
+      return boss.send(spec.name, data, opts?.delaySec ? { startAfter: opts.delaySec } : {});
     },
     // 实现侧必须自带泛型签名:上下文类型化的方法表达式里显式类型参数不在作用域
     async on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void> {
