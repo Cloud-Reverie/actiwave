@@ -241,3 +241,13 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-41 · turbo run dev 的并发上限:workspace 任务数超配直接全挂
 - 症状:新增 runtime-react 等 dev watch 任务后 `pnpm dev` 退出码 1,提示 "13 persistent tasks but concurrency of 10"。
 - 对策:根 package.json dev 脚本带 `--concurrency=16`(turbo.json 顶层不收 concurrency 字段,会 schema 报错);新增带 dev 脚本的包后若起不来先看任务数。
+
+#### P-42 · drizzle journal 的 when 必须严格递增:手写 when 会让后续迁移在增量库上静默跳过
+- 症状:生产部署日志打印「[migrate] 迁移已应用」,但 0013 的列一个都没建,随后 seed 报 `column "selection" does not exist`。本地 dev 一切正常。
+- 根因:drizzle migrator 判断「有无新迁移」只比较**数据库最后一条记录的 created_at < journal 最后一条 when** 这一个数。0012 的 when 是手写的整齐整数(比真实时间晚),0013 由 drizzle-kit 真实生成,时间反而早于 0012 → 比较不成立 → 0013 被静默跳过(不报错、不记录)。dev 库是空库全量重放,不走该比较,所以没踩。
+- 对策:①手写迁移时 when 必须大于上一条(真实生成则天然递增);②迁移是否真应用**必须验库**(查 information_schema.columns / 迁移表行数),别信「已应用」日志;③生产改 db 包文件后 rsync 无效——migrate 在容器里跑的是**镜像内** COPY 的文件,必须 rebuild server 镜像再跑;④修 journal when 时,已应用该迁移的库要同步 UPDATE `drizzle.__drizzle_migrations.created_at`,否则下次 migrate 会重放报「列已存在」。
+
+#### P-43 · e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build`
+- 症状:本地 e2e 99 全绿,生产 Docker 构建 `tsc -p tsconfig.json` 直接失败(worksBundle 控制器返回类型没跟上信封改造)。
+- 根因:vitest 用 unplugin-swc 不做类型检查,dev 用 tsc watch 增量发射也不阻断;只有干净构建的 tsc 才暴露类型错。
+- 对策:apps/server 源码改动后,提交前跑 `pnpm --filter @actiwave/server... run build`(P-30 的库包版姊妹条,apps 面同样适用)。
