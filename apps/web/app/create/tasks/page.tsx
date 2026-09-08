@@ -214,13 +214,22 @@ function TaskDetail({ task }: { task: AssetTask }) {
           </>
         ) : task.status === "ready" && task.url ? (
           <>
-            <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
-              {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-              <img src={task.url} alt={task.prompt ?? "生成产物"} />
-            </a>
-            {task.entityName && (
+            {task.kind === "video" ? (
+              <video className="task-output task-output-video" src={task.url} controls muted playsInline preload="metadata" />
+            ) : (
+              <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
+                {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+                <img src={task.url} alt={task.prompt ?? "生成产物"} />
+              </a>
+            )}
+            {task.entityName ? (
               <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
                 {adopted ? "已采纳挂卡 ✓" : adopting ? "采纳中…" : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
+              </button>
+            ) : (
+              // 无实体挂点的任务(视频试产/自由生成):采纳进资产库 AI 目录,否则 tmp 产物会随生命周期过期
+              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
+                {adopted ? "已采纳到资产库 ✓" : adopting ? "采纳中…" : "采纳到资产库(AI 目录)"}
               </button>
             )}
           </>

@@ -2722,6 +2722,13 @@ button.ghost {
   border-radius: 8px;
   border: 1px solid #e2e8f0;
 }
+.task-output-video {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #000;
+}
 .task-meta {
   margin: 0;
   display: flex;
@@ -3068,6 +3075,50 @@ tr.beat-anchored td.beat-anchor-cell {
   gap: 8px;
 }
 
+/* 视频试产(ADR-027):首帧先行两段区块 */
+.vp-video {
+  border: 1px dashed #e5e7eb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vp-video-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.vp-video-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 12.5px;
+}
+
+.vp-video-cell > b {
+  font-size: 12px;
+  color: #374151;
+}
+
+.vp-frame {
+  width: 100%;
+  max-height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+}
+
+.vp-player {
+  width: 100%;
+  max-height: 200px;
+  border-radius: 8px;
+  background: #000;
+}
+
 .beat-choice-btn {
   border: none;
   background: none;
@@ -3099,4 +3150,12 @@ tr.beat-anchored td.beat-anchor-cell {
 }
 .choice-fx-value {
   width: 64px;
+}
+/* 资产库视频卡(ADR-027) */
+.asset-file-video {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #000;
+  object-fit: cover;
+  border-radius: 8px 8px 0 0;
 }

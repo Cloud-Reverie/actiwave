@@ -208,11 +208,13 @@ function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: 
               <div className="asset-grid asset-file-grid">
                 {data?.files.map((f) => (
                   <figure key={`${f.assetId}:${f.variant ?? "-"}`} className="asset-file-card">
-                    {f.url ? (
+                    {f.kind === "video" && f.url ? (
+                      <video className="asset-file-video" src={f.url} controls muted playsInline preload="metadata" />
+                    ) : f.url ? (
                       // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
                       <img src={f.url} alt={f.name} loading="lazy" />
                     ) : (
-                      <span className="asset-file-missing">无预览</span>
+                      <span className="asset-file-missing">{f.kind === "video" ? "视频无预览" : "无预览"}</span>
                     )}
                     <figcaption title={f.path}>
                       <span className="asset-file-path">{f.path}</span>

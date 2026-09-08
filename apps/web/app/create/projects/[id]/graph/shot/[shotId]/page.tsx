@@ -7,7 +7,7 @@
  * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
-import { useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
+import { useCreatorAssetVideo, useCreatorAssetWatch, useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
@@ -880,6 +880,7 @@ export default function ShotCanvasPage() {
             <BeatVideoPromptModal
               key={`${draft.id}:${promptBeat}`}
               projectId={id}
+              shotId={draft.id}
               shotSlug={shotId}
               beatIndex={promptBeat}
               beat={draft.beats[promptBeat]!}
@@ -1141,6 +1142,7 @@ function ShotInfoControls({
  */
 function BeatVideoPromptModal({
   projectId,
+  shotId,
   shotSlug,
   beatIndex,
   beat,
@@ -1149,6 +1151,8 @@ function BeatVideoPromptModal({
   onApply,
 }: {
   projectId: string;
+  /** 分镜 id(视频任务溯源 shotId,ADR-027) */
+  shotId: string;
   shotSlug: string;
   beatIndex: number;
   beat: Beat;
@@ -1214,6 +1218,58 @@ function BeatVideoPromptModal({
     }
     return out;
   }, [entities, beat]);
+
+  // ---------- 视频试产(ADR-027):首帧先行(shotPrompt→首帧图→I2V);产物经资产库轮询 ----------
+  const videoGen = useCreatorAssetVideo(projectId);
+  const [frameAssetId, setFrameAssetId] = useState<string | null>(null);
+  const [videoAssetId, setVideoAssetId] = useState<string | null>(null);
+  const [videoErr, setVideoErr] = useState<string | null>(null);
+  const frame = useCreatorAssetWatch(projectId, frameAssetId);
+  const video = useCreatorAssetWatch(projectId, videoAssetId);
+  const frameInfo = frame.data ?? null;
+  const videoInfo = video.data ?? null;
+  const frameReady = frameInfo?.status === "ready" && !!frameInfo.url;
+  const durationSec = Math.max(1, Math.round(beat.durationMs / 1000));
+  // 渠道 prompt 上限 2000 字符(MiniMax);超长给压缩指引而不是直接报错
+  const motionTooLong = motionPrompt.length > 2000;
+
+  const genFrame = async () => {
+    if (!shotPrompt.trim() || frame.isFetching) return;
+    setVideoErr(null);
+    try {
+      const res = await api.creatorGenerateAsset(projectId, {
+        kind: "image",
+        prompt: shotPrompt.slice(0, 2000),
+        skill: "shot.beat.frame",
+        width: 1536,
+        height: 1024,
+        shotId,
+        beatId: beatId ?? undefined,
+        durationSec,
+      });
+      setFrameAssetId(res.id);
+    } catch (err) {
+      setVideoErr(err instanceof Error ? err.message : "首帧生成失败,请重试");
+    }
+  };
+
+  const genVideo = async () => {
+    if (!frameAssetId || !frameReady || motionTooLong) return;
+    setVideoErr(null);
+    try {
+      const res = await videoGen.mutateAsync({
+        prompt: motionPrompt.slice(0, 2000),
+        firstFrameAssetId: frameAssetId,
+        skill: "video.beat",
+        durationSec: durationSec > 6 ? 10 : 6,
+        shotId,
+        beatId: beatId ?? undefined,
+      });
+      setVideoAssetId(res.id);
+    } catch (err) {
+      setVideoErr(err instanceof Error ? err.message : "视频任务创建失败,请重试");
+    }
+  };
 
   return (
     <Modal title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`} onClose={onClose} width={680}>
@@ -1288,6 +1344,63 @@ function BeatVideoPromptModal({
           </ul>
         )}
         {genError && <p className="form-error">{genError}</p>}
+
+        {/* 视频试产(ADR-027):首帧先行两段任务;产物直出资产库 */}
+        <div className="vp-video">
+          <span className="vp-label-inline">视频试产(首帧先行;无声 MP4,随渠道计费)</span>
+          <div className="vp-video-row">
+            <span className="vp-video-cell">
+              <b>① 首帧</b>
+              {!frameAssetId && (
+                <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
+                  用分镜提示词生成首帧
+                </button>
+              )}
+              {frameAssetId && (frameInfo?.status === "pending" || frameInfo?.status === "generating") && (
+                <span className="hint">生成中…(约 1~2 分钟)</span>
+              )}
+              {frameInfo?.status === "failed" && (
+                <>
+                  <span className="form-error">{String(frameInfo.meta?.error ?? "首帧失败")}</span>
+                  <button type="button" className="graph-btn ghost" onClick={() => void genFrame()}>重新生成</button>
+                </>
+              )}
+              {frameReady && (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出 */}
+                  <img className="vp-frame" src={frameInfo.url!} alt="首帧" />
+                  <button type="button" className="graph-btn ghost" onClick={() => void genFrame()}>重生成</button>
+                </>
+              )}
+            </span>
+            <span className="vp-video-cell">
+              <b>② 视频({durationSec > 6 ? 10 : 6}s)</b>
+              {!videoAssetId && (
+                <button
+                  type="button"
+                  className="graph-btn primary"
+                  disabled={!frameReady || motionTooLong || videoGen.isPending}
+                  title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : "首帧就绪后出视频"}
+                  onClick={() => void genVideo()}
+                >
+                  {videoGen.isPending ? "提交中…" : "🎬 生成视频"}
+                </button>
+              )}
+              {motionTooLong && <span className="form-error">运动提示词 {motionPrompt.length} 字,超渠道 2000 上限,请先压缩</span>}
+              {videoAssetId && (videoInfo?.status === "pending" || videoInfo?.status === "generating") && (
+                <span className="hint">生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)</span>
+              )}
+              {videoInfo?.status === "ready" && videoInfo.url && (
+                <>
+                  <video className="vp-player" src={videoInfo.url} controls muted playsInline />
+                  <a className="graph-btn ghost" href={`/create/assets?projectId=${projectId}`} target="_blank" rel="noreferrer">到资产库查看</a>
+                </>
+              )}
+              {videoInfo?.status === "failed" && <span className="form-error">{String(videoInfo.meta?.error ?? "视频生成失败")}</span>}
+            </span>
+          </div>
+          {videoErr && <p className="form-error">{videoErr}</p>}
+        </div>
 
         <div className="vp-actions">
           <span className="hint">修改与生成结果均随顶栏「保存」落库</span>
