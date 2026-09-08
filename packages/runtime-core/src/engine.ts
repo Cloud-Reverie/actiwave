@@ -417,6 +417,9 @@ export function serialize(state: EngineState): SaveData {
 export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | null {
   if (save.schemaVersion !== SUPPORTED_SCHEMA_VERSION) return null;
   if (save.engineVersion !== ENGINE_VERSION) return null;
+  // 历史遗留的选角状态档一律拒读(修复前的自动存档会把 select_storyline 落盘,
+  // 恢复表现为「玩到中间又要选人物」);选角未完成=游戏未开始,无进度可恢复
+  if (save.phase === "select_storyline") return null;
   const state: EngineState = {
     schemaVersion: save.schemaVersion,
     storylineId: save.storylineId,
