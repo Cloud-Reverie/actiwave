@@ -251,3 +251,12 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:本地 e2e 99 全绿,生产 Docker 构建 `tsc -p tsconfig.json` 直接失败(worksBundle 控制器返回类型没跟上信封改造)。
 - 根因:vitest 用 unplugin-swc 不做类型检查,dev 用 tsc watch 增量发射也不阻断;只有干净构建的 tsc 才暴露类型错。
 - 对策:apps/server 源码改动后,提交前跑 `pnpm --filter @actiwave/server... run build`(P-30 的库包版姊妹条,apps 面同样适用)。
+
+#### P-44 · 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵)
+- 症状:`pnpm build` 明明成功,几分钟后 dist 又变回旧内容;消费方(agent/vitest)报「xxx is not a function」,而 .d.ts 却是新的(dts 与 js 产物来自不同次构建)。
+- 根因:`pnpm dev` 的 turbo 常驻给每个库包挂着 `tsup --watch`;用 `git stash` 验证基线(或任何切分支/checkout)时,watcher 在窗口内用旧 src 重建并覆盖 dist;pop 回来后 watcher 未必再触发(touch 不改内容时部分 watcher 不响应)。
+- 对策:①验证基线优先用 `git stash` 以外的方式(如 worktree);②stash/pop 后对涉改库包强制 `pnpm --filter <pkg> build` 并 grep dist 关键符号;③遇到「.d.ts 新、.js 旧」直接判定为 watcher 覆盖,手动重建。
+
+#### P-45 · agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它)
+- 症状:ADR-029 落地时 agent 两个 worker 里 `string | null` 传给 `string | undefined` 参数的 TS2322 一直存在,e2e 99 全绿照跑(swc 转译不做类型检查),直到 ADR-030 才被 agent typecheck 翻出来。
+- 对策:改动 apps/agent 后把它纳入验证环(P-30/P-43 的 agent 面姊妹条);worker 收 loadImageDataUrl 的 `string | null` 一律 `?? undefined` 收敛。

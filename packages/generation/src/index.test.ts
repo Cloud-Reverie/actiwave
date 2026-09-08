@@ -1,5 +1,13 @@
 import { expect, it, vi, afterEach } from "vitest";
-import { MockImageGenerator, MiniMaxImageGenerator, MockVideoGenerator, MiniMaxVideoGenerator } from "./index";
+import {
+  MockImageGenerator,
+  MiniMaxImageGenerator,
+  MockVideoGenerator,
+  MiniMaxVideoGenerator,
+  createVideoGenerator,
+  degradeVideoRequest,
+  type VideoCapabilities,
+} from "./index";
 
 it("Mock 生成返回 data URL 图片", async () => {
   const g = new MockImageGenerator();
@@ -135,4 +143,97 @@ it("MiniMaxVideoGenerator:query Fail 映射 failed 并带原因", async () => {
   const st = await g.query("t-2");
   expect(st.status).toBe("failed");
   expect(st.error).toMatch(/Fail/);
+});
+
+// ---------- 标准化能力声明与降级引擎(ADR-030) ----------
+
+/** 快换单值断言能力表关键字段 */
+function expectCaps(caps: VideoCapabilities, pick: Partial<VideoCapabilities>) {
+  for (const [k, v] of Object.entries(pick)) expect(caps[k as keyof VideoCapabilities]).toEqual(v);
+}
+
+it("MiniMax 能力表:S2V-01 仅主体参考、仅 6s;Hailuo-02 有尾帧;默认(Hailuo-2.3/未知)仅首帧", () => {
+  const s2v = new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "S2V-01" }).capabilities();
+  expectCaps(s2v, { firstFrame: false, lastFrame: false, subjectRefs: 1, durations: [6], resolutions: ["720p"], audio: false });
+  const h02 = new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "MiniMax-Hailuo-02" }).capabilities();
+  expectCaps(h02, { firstFrame: true, lastFrame: true, subjectRefs: 0, durations: [6, 10] });
+  const def = new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "MiniMax-Hailuo-2.3" }).capabilities();
+  expectCaps(def, { firstFrame: true, lastFrame: false, subjectRefs: 0, durations: [6, 10], resolutions: ["768p", "1080p"] });
+  // 缺省与未知模型名都按最保守的默认表(不虚报能力)
+  expect(new MiniMaxVideoGenerator({ apiKey: "sk-test" }).capabilities()).toEqual(def);
+  expect(new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "Something-New" }).capabilities()).toEqual(def);
+  // 全能(区间+互斥)形态的模型由后续 H3 适配声明,当前表不覆盖
+  expectCaps(new MockVideoGenerator().capabilities(), { firstFrame: true, lastFrame: true, subjectRefs: 99, refsExcludeFrames: false, audio: true });
+});
+
+const HAILUO_23_CAPS = new MiniMaxVideoGenerator({ apiKey: "sk" }).capabilities();
+const S2V_CAPS = new MiniMaxVideoGenerator({ apiKey: "sk", model: "S2V-01" }).capabilities();
+
+it("降级:模型不支持主体参考 → fatal(语义级,不静默丢人脸参考)", () => {
+  const r = degradeVideoRequest({ prompt: "x", refDataUrls: ["data:image/jpeg;base64,AA"] }, HAILUO_23_CAPS, { model: "MiniMax-Hailuo-2.3" });
+  expect(r.fatal).toMatch(/MiniMax-Hailuo-2.3 不支持人物主体参考/);
+  expect(r.fatal).toMatch(/admin \/admin\/llm/);
+  expect(r.degradations).toHaveLength(0);
+});
+
+it("降级:参考与首尾帧互斥的模型 → fatal", () => {
+  const caps: VideoCapabilities = { ...HAILUO_23_CAPS, subjectRefs: 9, refsExcludeFrames: true };
+  const r = degradeVideoRequest({ prompt: "x", refDataUrls: ["data:;base64,A"], firstFrameDataUrl: "data:;base64,B" }, caps, { model: "H3" });
+  expect(r.fatal).toMatch(/互斥/);
+});
+
+it("降级:参考图超额自动截断并记录", () => {
+  const caps: VideoCapabilities = { ...HAILUO_23_CAPS, subjectRefs: 1 };
+  const r = degradeVideoRequest({ prompt: "x", refDataUrls: ["data:;base64,A", "data:;base64,B", "data:;base64,C"] }, caps);
+  expect(r.fatal).toBeUndefined();
+  expect(r.request.refDataUrls).toHaveLength(1);
+  expect(r.degradations).toEqual([{ field: "refDataUrls", from: "3 张", to: "1 张(超出模型上限)" }]);
+});
+
+it("降级:S2V 不收首/尾帧 → 丢弃并记录;时长 10s → 就近 6s", () => {
+  const r = degradeVideoRequest(
+    { prompt: "x", firstFrameDataUrl: "data:;base64,F", lastFrameDataUrl: "data:;base64,L", refDataUrls: ["data:;base64,R"], durationSec: 10 },
+    S2V_CAPS,
+  );
+  expect(r.fatal).toBeUndefined();
+  expect(r.request.firstFrameDataUrl).toBeUndefined();
+  expect(r.request.lastFrameDataUrl).toBeUndefined();
+  expect(r.request.durationSec).toBe(6);
+  expect(r.degradations.map((d) => d.field)).toEqual(["firstFrameDataUrl", "lastFrameDataUrl", "durationSec"]);
+  expect(r.degradations[2]).toEqual({ field: "durationSec", from: "10s", to: "6s" });
+});
+
+it("降级:区间时长模型 clamp 进区间;离散档平手取小(省钱)", () => {
+  const rangeCaps: VideoCapabilities = { ...HAILUO_23_CAPS, durations: [], durationRange: { min: 4, max: 15 } };
+  expect(degradeVideoRequest({ prompt: "x", durationSec: 3 }, rangeCaps).request.durationSec).toBe(4);
+  expect(degradeVideoRequest({ prompt: "x", durationSec: 18 }, rangeCaps).request.durationSec).toBe(15);
+  expect(degradeVideoRequest({ prompt: "x", durationSec: 8 }, rangeCaps).degradations).toHaveLength(0);
+  // 离散档平手取小(省钱):8 距 [6,10] 等距 → 6(直接用 Hailuo-2.3 默认表)
+  expect(degradeVideoRequest({ prompt: "x", durationSec: 8 }, HAILUO_23_CAPS).request.durationSec).toBe(6);
+});
+
+it("降级:提示词超长截断;不支持的分辨率/音频丢弃并记录", () => {
+  const r = degradeVideoRequest(
+    { prompt: "长".repeat(2500), resolution: "4k", generateAudio: true },
+    HAILUO_23_CAPS,
+  );
+  expect(r.request.prompt).toHaveLength(2000);
+  expect(r.request.resolution).toBeUndefined();
+  expect(r.request.generateAudio).toBeUndefined();
+  expect(r.degradations.map((d) => d.field)).toEqual(["prompt", "resolution", "generateAudio"]);
+});
+
+it("降级:能力全匹配时原样通过,零记录", () => {
+  const req = { prompt: "运镜", firstFrameDataUrl: "data:;base64,A", durationSec: 6 };
+  const r = degradeVideoRequest(req, HAILUO_23_CAPS);
+  expect(r.request).toEqual(req);
+  expect(r.degradations).toHaveLength(0);
+  expect(r.fatal).toBeUndefined();
+});
+
+it("工厂:minimax/mock 正确映射,未知类型显式抛错", () => {
+  expect(createVideoGenerator("minimax", { apiKey: "sk" })).toBeInstanceOf(MiniMaxVideoGenerator);
+  expect(createVideoGenerator("mock")).toBeInstanceOf(MockVideoGenerator);
+  expect(() => createVideoGenerator("kling")).toThrow(/未知视频渠道类型 "kling"/);
+  expect(() => createVideoGenerator("minimax")).toThrow(/需要配置/);
 });

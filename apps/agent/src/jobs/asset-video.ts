@@ -9,18 +9,20 @@
  *   消费方一次只做一件事(提交 or 查一次),进程被杀后用 server /retry 续传;
  * - 轮询超时(submittedAt+timeoutMs 仍 generating)→ failed,重试走 query 续传不重复扣费;
  * - prompt 上限 2000 字符是渠道约束(server 入口已限,worker 信任 DB 单源不重复校验)。
+ * - submit 前过标准降级引擎(ADR-030):参数级差异(时长档/超长等)按模型能力自动适配并记入
+ *   provenance.degradations;语义级缺失(如 Hailuo 不收主体参考)fail-fast,替代旧 /s2v/i 正则守卫。
  * 失败自管同图片 worker:handler 不抛错,资产状态自己落。
  */
 import { and, eq } from "drizzle-orm";
 import { cAssets, cLlmModels, cLlmProviders, cLlmRoutes } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";
 import { decryptSecret } from "@actiwave/llm";
-import { MiniMaxVideoGenerator, MockVideoGenerator, type VideoGenerator } from "@actiwave/generation";
+import { createVideoGenerator, degradeVideoRequest, type VideoDegradation, type VideoGenerator } from "@actiwave/generation";
 import type { StorageAdapter } from "@actiwave/storage";
 import { assetVideoJob, type QueueAdapter } from "@actiwave/queue";
 import { loadImageDataUrl } from "./asset-ref";
 
-/** 视频任务的 provenance 形态(server 创建 + 本 worker 回写 vendorTaskId/model) */
+/** 视频任务的 provenance 形态(server 创建 + 本 worker 回写 vendorTaskId/model/degradations) */
 interface VideoProvenance {
   prompt: string;
   skill: string;
@@ -36,6 +38,8 @@ interface VideoProvenance {
   /** 提交时刻(worker 回写,轮询超时判定用) */
   submittedAt?: string;
   model?: string;
+  /** 提交时按模型能力做的参数级适配记录(ADR-030;语义级缺失不落此,直接 failed) */
+  degradations?: VideoDegradation[];
 }
 
 export interface AssetVideoDeps {
@@ -49,7 +53,7 @@ export interface AssetVideoDeps {
   timeoutMs?: number;
 }
 
-/** skill → 视频生成器(路由 join;密钥 AES 解密;无 video 路由时任务直接 failed 并指明配置入口) */
+/** skill → 视频生成器(路由 join;密钥 AES 解密;工厂按 provider type 装配;无 video 路由时任务直接 failed 并指明配置入口) */
 async function resolveVideoGenerator(db: ActiwaveDb, appSecret: string, skill: string): Promise<{ generator: VideoGenerator; model: string }> {
   const rows = await db
     .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
@@ -61,10 +65,7 @@ async function resolveVideoGenerator(db: ActiwaveDb, appSecret: string, skill: s
   const row = rows[0];
   if (!row) throw new Error(`skill "${skill}" 未配置视频模型路由(admin /admin/llm 配 modality=video 的模型与 route)`);
   const apiKey = decryptSecret(row.provider.apiKeyEnc, appSecret);
-  const generator =
-    row.provider.type === "minimax"
-      ? new MiniMaxVideoGenerator({ apiKey, baseUrl: row.provider.baseUrl, model: row.model.model })
-      : new MockVideoGenerator();
+  const generator = createVideoGenerator(row.provider.type, { apiKey, baseUrl: row.provider.baseUrl, model: row.model.model });
   return { generator, model: row.model.model };
 }
 
@@ -102,19 +103,35 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
     await db.update(cAssets).set({ status: "generating", updatedAt: new Date() }).where(eq(cAssets.id, assetId));
     try {
       const { generator, model } = await resolveVideoGenerator(db, appSecret, prov.skill);
-      // S2V 守卫:主体参考只有 S2V-01 收;路由配错时给可操作的失败原因而不是渠道 400
-      if (subjectRefDataUrl && !/s2v/i.test(model)) {
-        return fail(`主体参考需 S2V-01 模型:skill "${prov.skill}" 当前路由到 ${model}(admin /admin/llm 增配 S2V-01 路由)`);
+      // 能力降级(ADR-030):参数级差异(时长档位等)自动适配并记录;
+      // 语义级缺失(模型不收主体参考/参考与首尾帧互斥)fail-fast,给可操作的失败原因而不是渠道 400
+      const degraded = degradeVideoRequest(
+        {
+          prompt: prov.prompt,
+          firstFrameDataUrl: firstFrameDataUrl ?? undefined,
+          refDataUrls: subjectRefDataUrl ? [subjectRefDataUrl] : undefined,
+          durationSec: prov.durationSec,
+        },
+        generator.capabilities(),
+        { model },
+      );
+      if (degraded.fatal) return fail(degraded.fatal);
+      if (degraded.degradations.length) {
+        console.warn(`[agent] 视频 asset ${assetId} 按 ${model} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
       }
-      const { taskId } = await generator.submit({
-        prompt: prov.prompt,
-        firstFrameDataUrl,
-        refDataUrls: subjectRefDataUrl ? [subjectRefDataUrl] : undefined,
-        durationSec: prov.durationSec,
-      });
+      const { taskId } = await generator.submit(degraded.request);
       await db
         .update(cAssets)
-        .set({ provenance: { ...prov, vendorTaskId: taskId, submittedAt: new Date().toISOString(), model }, updatedAt: new Date() })
+        .set({
+          provenance: {
+            ...prov,
+            vendorTaskId: taskId,
+            submittedAt: new Date().toISOString(),
+            model,
+            ...(degraded.degradations.length ? { degradations: degraded.degradations } : {}),
+          },
+          updatedAt: new Date(),
+        })
         .where(eq(cAssets.id, assetId));
       await queue.send(assetVideoJob, { assetId }, { delaySec: pollDelaySec });
       console.log(`[agent] 视频 asset ${assetId} submitted → ${taskId}(${model})`);

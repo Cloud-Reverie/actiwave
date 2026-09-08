@@ -147,7 +147,7 @@ export async function registerAssetGenerate(deps: {
       if (input.referenceAssetId && !subjectRefDataUrl) {
         throw new Error("人物参考图资产不可用(已删除或尚无产物)");
       }
-      const ext = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height, subjectRefDataUrl);
+      const ext = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height, subjectRefDataUrl ?? undefined);
       const key = `${asset.projectId}/tmp/${assetId}.${ext}`;
       await db
         .update(cAssets)
