@@ -224,3 +224,20 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-37 · 内嵌 webview 不支持 window.prompt/confirm:确认类交互一律用应用内 Modal
 - 症状:ZCode IAB(Chromium 内嵌)里 `window.prompt()` 直接抛 "prompt() is not supported" Runtime Error;原生 confirm 同理。普通 Chrome 正常,极易漏测。
 - 对策:新交互用 `components/modal.tsx`(可携带预览图/富文案);存量页面的 window.confirm 在真实 Chrome 可用,暂不强制迁移,但**新代码不要再新增原生对话框依赖**。另:IAB 测试上传可用 DataTransfer 注入 input.files + dispatchEvent('change') 触发真实 React onChange,原生 file chooser 不可用。
+
+#### P-38 · NestJS 模块循环依赖:初始化即崩且错误几乎无信息
+- 症状:vitest 全套挂在 NestFactory initialize,只有 Native stack trace + "Channel closed",没有任何 "can't resolve dependencies" 文案,极易误判为测试基建坏了。
+- 根因:ProjectsController(ProjectsModule)注入 PublishingService,而 PublishingModule 又 imports ProjectsModule——模块环。Nest 在初始化期直接 abort,不给出 DI 诊断。
+- 对策:跨模块的能力收进被依赖方(发布/下线逻辑放 ProjectsService,publishing 模块只留 works 匿名查询),模块图保持无环;设计新模块时先画 imports 方向。
+
+#### P-39 · React Query 未就绪时派生数组必须 useMemo,否则下游 setState effect 无限循环
+- 症状:画布页 "Maximum update depth exceeded"。`const lines = data?.storylines ?? []` 在 query loading 期间每次渲染都产生新数组引用,下游 `useEffect(..., [draft, usage, lines])` 里 setNodes(总是新数组)→重渲染→effect 再跑,死循环。
+- 对策:一切会进 effect deps 的 query 派生值包 useMemo(依赖 query data 本身);`?? []` 的兜底字面量是惯犯。写 effect 时对非 state/query-data 的 deps 引用稳定性保持怀疑。
+
+#### P-40 · 实体变量落地后,画布节点/边 key 必须用 `${entity}.${key}` 复合锚
+- 症状:变量子卡 React key 冲突("two children with the same key, var:trust->vars")直接客户端崩溃——两个实体变量同 key(gu.trust/shen.trust)时裸 key 不再唯一。
+- 对策:凡把变量当 map key/React key/编辑锚用的地方(画布 buildNodes、projectCanvasLayout/Edges、编辑态 findIndex),一律 `${v.entity ?? ""}.${v.key}`;server 侧同构键是 dsl 的 varKeyOf(带 $global. 前缀),两端语义一致但字面不同,别混用。
+
+#### P-41 · turbo run dev 的并发上限:workspace 任务数超配直接全挂
+- 症状:新增 runtime-react 等 dev watch 任务后 `pnpm dev` 退出码 1,提示 "13 persistent tasks but concurrency of 10"。
+- 对策:根 package.json dev 脚本带 `--concurrency=16`(turbo.json 顶层不收 concurrency 字段,会 schema 报错);新增带 dev 脚本的包后若起不来先看任务数。
