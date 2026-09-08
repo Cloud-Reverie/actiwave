@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Project,
+  Beat,
   SCHEMA_VERSION,
   collectConditionVars,
   ensureEdgeOrder,
@@ -218,5 +219,48 @@ describe("collectConditionVars(变量引用计数)", () => {
 
   it("单叶子返回单元素", () => {
     expect(collectConditionVars({ var: "hp", op: "lt", value: 3 })).toEqual(["hp"]);
+  });
+});
+
+describe("BeatVideoPrompt(ADR-026)", () => {
+  const full = {
+    id: "b1",
+    durationMs: 3000,
+    description: "测试",
+    shotSize: "特写",
+    cameraMove: "推",
+    lighting: "冷光",
+    dialogue: [],
+    sfx: "心跳",
+    videoprompt: {
+      shotPrompt: "分镜提示词文本",
+      motionPrompt: "运动提示词文本",
+      origin: "template",
+      edited: false,
+    },
+  };
+
+  it("带 videoprompt 的拍往返保留快照", () => {
+    const beat = Beat.parse(full);
+    expect(beat.videoprompt).toEqual(full.videoprompt);
+  });
+
+  it("旧 doc(无 videoprompt)parse 通过,字段缺省 undefined(零迁移)", () => {
+    const { videoprompt: _drop, ...legacy } = full;
+    const beat = Beat.parse(legacy);
+    expect(beat.videoprompt).toBeUndefined();
+    expect(beat.shotSize).toBe("特写");
+  });
+
+  it("strict:videoprompt 内未知字段拒绝", () => {
+    expect(() =>
+      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, extra: 1 } }),
+    ).toThrow();
+  });
+
+  it("origin 受控枚举,非法值拒绝", () => {
+    expect(() =>
+      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, origin: "gpt" } }),
+    ).toThrow();
   });
 });

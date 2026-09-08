@@ -191,6 +191,22 @@ export const DialogueLine = z
 export type DialogueLine = z.infer<typeof DialogueLine>;
 
 /**
+ * 拍级视频生成 prompt 快照(ADR-026,对齐 LibTV 双提示词契约):
+ * - shotPrompt=分镜提示词(画面定格描述);motionPrompt=视频运动提示词(运动/时间轴文档)
+ * - 快照语义:落库即固化,源(8 列/画风/实体卡)变更不追踪(LibTV 同款哲学)
+ * - origin=生成来源;edited=用户是否手动改过(前端判断:生成置 false,一改即 true)
+ */
+export const BeatVideoPrompt = z
+  .object({
+    shotPrompt: z.string().max(20000),
+    motionPrompt: z.string().max(20000),
+    origin: z.enum(["template", "ai"]),
+    edited: z.boolean(),
+  })
+  .strict();
+export type BeatVideoPrompt = z.infer<typeof BeatVideoPrompt>;
+
+/**
  * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
  * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
  */
@@ -207,6 +223,8 @@ export const Beat = z
     lighting: z.string().max(2000).default(""),
     dialogue: z.array(DialogueLine).default([]),
     sfx: z.string().max(500).default(""),
+    /** 视频生成 prompt 快照(ADR-026):缺省=尚未生成;可选字段,旧 doc 零迁移 */
+    videoprompt: BeatVideoPrompt.optional(),
   })
   .strict();
 export type Beat = z.infer<typeof Beat>;
