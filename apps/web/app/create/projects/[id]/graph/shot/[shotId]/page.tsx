@@ -195,16 +195,13 @@ function ChoiceCardNode({ data }: NodeProps) {
 
 /** 变量卡(派生视图,ADR-023):从选择卡 effects 扫描生成,不落库;展示声明与当前效果计数 */
 function VarCardNode({ data }: NodeProps) {
-  const d = data as { decl: VariableDecl; touchedBy: number };
+  const d = data as { decl: VariableDecl };
   return (
     <div className="canvas-node var-card" title="派生自选择卡的变量效果;变量在作品设置中声明">
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
       <h4>@{displayVar(d.decl.entity, d.decl.key)}</h4>
-      <p className="canvas-node-body">
-        {d.decl.type} · 初始 {String(d.decl.initial)}
-        {d.touchedBy > 0 && ` · ${d.touchedBy} 个选项引用`}
-      </p>
+      {d.decl.description?.trim() && <p className="canvas-node-body">{d.decl.description}</p>}
     </div>
   );
 }
@@ -618,7 +615,7 @@ export default function ShotCanvasPage() {
             onEdit: () => cbsRef.current.openChoice(card.id),
           }),
         ),
-        ...varCards.map((v, i) => mk(`var:${v.id}`, "varCard", { decl: v.decl, touchedBy: v.touchedBy })),
+        ...varCards.map((v, i) => mk(`var:${v.id}`, "varCard", { decl: v.decl })),
       ];
     });
   }, [activeChoices, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
