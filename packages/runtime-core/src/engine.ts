@@ -1,0 +1,468 @@
+/**
+ * 凌波运行时核心(ADR-023/028)——零框架依赖的纯逻辑层。
+ *
+ * 状态机 = (state,event,bundle)→(state',commands) 纯函数,确定性回放:
+ * 不碰 DOM/window/localStorage;渲染/音频/存档存储/输入全部收在壳层 port。
+ * 执行语义(ADR-023):进镜先应用 Shot.effects;ADVANCE 推进拍;拍播完若有锚定选择卡
+ * 则弹出等待;选项按序执行 effects 后 goto 跳镜或顺序继续;镜内拍尽走分支图边路由
+ * (同源多边按数组序求守卫,首个满足者通行;无守卫=恒真兜底,由边序保证殿后);
+ * ending 镜播完即 END。多线(ADR-028):开局选角 → 进线,playerCharacter 线内恒定。
+ */
+import {
+  extractMentions,
+  varKeyOf,
+  SCHEMA_VERSION,
+  type Beat,
+  type ChoiceCard,
+  type Condition,
+  type DialogueLine,
+  type Graph,
+  type VarEffect,
+  type VarValue,
+  type VariableDecl,
+} from "@actiwave/dsl";
+
+export const ENGINE_VERSION = "0.1.0";
+export const SUPPORTED_SCHEMA_VERSION = SCHEMA_VERSION;
+
+// ---------- Bundle(组装期产物:资产 URL 已全部解析,核心与播放器零二次解析) ----------
+
+/** 实体(设定集解析后):只保留运行时呈现需要的字段 */
+export interface PlayEntity {
+  id: string;
+  name: string;
+  type: "character" | "scene" | "item" | "custom";
+  /** 主图(MAIN_IMAGE_SLOT_ORDER 首命中;场景实体的此处即 establishing 全景) */
+  portraitUrl?: string;
+  /** 全身正面立绘(优先 full_front 槽,运行时立绘层优先用;缺省回退 portraitUrl) */
+  fullFrontUrl?: string;
+}
+
+export interface SelectCandidateView {
+  storylineId: string;
+  /** 选角卡绑定的人物实体 id(playerCharacter 落此) */
+  character: string;
+  name: string;
+  portraitUrl?: string;
+  intro: string;
+}
+
+export interface PlaySelection {
+  prompt?: string;
+  candidates: SelectCandidateView[];
+}
+
+export interface PlayShot {
+  id: string;
+  title?: string;
+  beats: Beat[];
+  choices: ChoiceCard[];
+  effects: VarEffect[];
+  bgmUrl?: string;
+}
+
+export interface PlayStoryline {
+  id: string;
+  title?: string;
+  graph: Graph;
+}
+
+export interface PlayBundle {
+  schemaVersion: 1;
+  meta: { title: string; synopsis?: string; coverUrl?: string };
+  variables: VariableDecl[];
+  codex: PlayEntity[];
+  selection?: PlaySelection;
+  storylines: PlayStoryline[];
+  shots: Record<string, PlayShot>;
+}
+
+// ---------- 状态 / 指令 / 事件 ----------
+
+export interface SpriteView {
+  entityId: string;
+  name: string;
+  url?: string;
+}
+
+export type EngineCommand =
+  | { type: "SELECT_STORYLINE"; prompt?: string; candidates: SelectCandidateView[] }
+  | {
+      type: "RENDER_BEAT";
+      shot: string;
+      beatIndex: number;
+      bgUrl?: string;
+      sprites: SpriteView[];
+      narration: string;
+      dialogue: DialogueLine[];
+      bgmUrl?: string;
+    }
+  | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: { id: string; label: string }[] }
+  | { type: "END"; endingShot: string; title?: string };
+
+export type EngineEvent =
+  | { type: "START" }
+  | { type: "SELECT_STORYLINE"; storylineId: string }
+  | { type: "ADVANCE" }
+  | { type: "SELECT_OPTION"; optionId: string }
+  | { type: "LOAD"; save: SaveData };
+
+export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended";
+
+export interface EngineState {
+  schemaVersion: 1;
+  storylineId?: string;
+  /** 玩家所选人物实体(选角卡行;线内恒定,仅存档展示用) */
+  playerCharacter?: string;
+  /** 变量表:复合键(实体变量 `${entityId}.${key}`,全局 `${key}`;与 dsl varKeyOf 同构 */
+  vars: Record<string, VarValue>;
+  position: { shot: string; beatIndex: number } | null;
+  phase: EnginePhase;
+  /** phase=choices 时:等待的选择卡 */
+  pendingCardId?: string;
+  /** phase=ended 时:到达的结局镜 */
+  endingShot?: string;
+  /** 沿用中的背景 URL(读档后画面一致) */
+  bgUrl?: string;
+}
+
+export interface SaveData extends EngineState {
+  engineVersion: string;
+}
+
+// ---------- 内部工具(纯函数) ----------
+
+function declMap(bundle: PlayBundle): Map<string, VariableDecl> {
+  return new Map(bundle.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
+}
+
+function initVars(bundle: PlayBundle): Record<string, VarValue> {
+  const vars: Record<string, VarValue> = {};
+  for (const v of bundle.variables) vars[varKeyOf(v.entity, v.key)] = v.initial;
+  return vars;
+}
+
+function applyEffects(vars: Record<string, VarValue>, effects: VarEffect[], decls: Map<string, VariableDecl>): void {
+  for (const e of effects) {
+    const k = varKeyOf(e.entity, e.key);
+    const decl = decls.get(k);
+    if (!decl) continue; // bundle 组装期已校验;防御性跳过
+    if (e.op === "add" && typeof e.value === "number" && typeof vars[k] === "number") {
+      vars[k] = clamp(vars[k] as number + e.value, decl);
+    } else {
+      vars[k] = e.value;
+    }
+  }
+}
+
+function clamp(n: number, decl: VariableDecl): number {
+  let out = n;
+  if (decl.min !== undefined) out = Math.max(decl.min, out);
+  if (decl.max !== undefined) out = Math.min(decl.max, out);
+  return out;
+}
+
+/** 条件树求值:叶子查复合键变量比较;未声明变量恒 false(防御,bundle 已校验) */
+export function evalCondition(cond: Condition, vars: Record<string, VarValue>): boolean {
+  if ("all" in cond && cond.all) return cond.all.every((c) => evalCondition(c, vars));
+  if ("any" in cond && cond.any) return cond.any.some((c) => evalCondition(c, vars));
+  if ("not" in cond && cond.not) return !evalCondition(cond.not, vars);
+  if ("var" in cond && cond.var !== undefined && cond.op !== undefined && "value" in cond) {
+    const cur = vars[varKeyOf(cond.entity, cond.var)];
+    const target = cond.value;
+    switch (cond.op) {
+      case "eq": return cur === target;
+      case "ne": return cur !== target;
+      case "gt": return typeof cur === "number" && typeof target === "number" && cur > target;
+      case "gte": return typeof cur === "number" && typeof target === "number" && cur >= target;
+      case "lt": return typeof cur === "number" && typeof target === "number" && cur < target;
+      case "lte": return typeof cur === "number" && typeof target === "number" && cur <= target;
+      default: return false;
+    }
+  }
+  return false;
+}
+
+// ---------- 呈现推导(ADR-018 无 bg/立绘指令:画面从拍文本 @ 引用派生) ----------
+
+interface EntityIndex {
+  byToken: Map<string, PlayEntity>;
+  byId: Map<string, PlayEntity>;
+}
+
+function entityIndex(bundle: PlayBundle): EntityIndex {
+  const idx: EntityIndex = { byToken: new Map(), byId: new Map() };
+  for (const e of bundle.codex) {
+    idx.byToken.set(e.name, e);
+    idx.byToken.set(e.id, e);
+    idx.byId.set(e.id, e);
+  }
+  return idx;
+}
+
+/** 收集一拍的 @ 引用(描述+对白文本+speaker),按出现顺序去重 */
+function beatMentions(beat: Beat): string[] {
+  const tokens = [beat.description, ...beat.dialogue.flatMap((l) => [l.speaker, l.text])].flatMap(extractMentions);
+  const out: string[] = [];
+  for (const t of tokens) if (!out.includes(t)) out.push(t);
+  return out;
+}
+
+/** 一拍的画面:背景=首个被 @ 的场景实体主图(无=沿用);立绘=被 @ 的人物实体(全身正面优先) */
+function presentBeat(
+  bundle: PlayBundle,
+  beat: Beat,
+  prevBgUrl: string | undefined,
+): { bgUrl?: string; sprites: SpriteView[] } {
+  const idx = entityIndex(bundle);
+  let bgUrl = prevBgUrl;
+  const sprites: SpriteView[] = [];
+  for (const token of beatMentions(beat)) {
+    const ent = idx.byToken.get(token);
+    if (!ent) continue;
+    if (ent.type === "scene") {
+      if (bgUrl === undefined && ent.portraitUrl) bgUrl = ent.portraitUrl; // 场景主图=establishing
+    } else if (ent.type === "character" && !sprites.some((s) => s.entityId === ent.id)) {
+      sprites.push({ entityId: ent.id, name: ent.name, url: ent.fullFrontUrl ?? ent.portraitUrl });
+    }
+  }
+  return { bgUrl, sprites };
+}
+
+// ---------- 状态机 ----------
+
+export interface StepResult {
+  state: EngineState;
+  commands: EngineCommand[];
+}
+
+function emptyState(bundle: PlayBundle): EngineState {
+  return { schemaVersion: 1, vars: initVars(bundle), position: null, phase: "beat" };
+}
+
+/** 开始游戏(标题画面点「开始游戏」):有选角卡先弹选角,单线直接进图 */
+export function newGame(bundle: PlayBundle): StepResult {
+  if (bundle.storylines.length === 0) throw new Error("bundle 无剧情流,无法开始");
+  if (bundle.selection) {
+    const state: EngineState = { ...emptyState(bundle), phase: "select_storyline" };
+    return {
+      state,
+      commands: [{ type: "SELECT_STORYLINE", prompt: bundle.selection.prompt, candidates: bundle.selection.candidates }],
+    };
+  }
+  return enterStoryline(emptyState(bundle), bundle, bundle.storylines[0]!.id);
+}
+
+function findStoryline(bundle: PlayBundle, id: string): PlayStoryline | undefined {
+  return bundle.storylines.find((s) => s.id === id);
+}
+
+/** 进入剧情线:定位 start 节点的出边(按序求守卫)→ 进首镜 */
+function enterStoryline(state: EngineState, bundle: PlayBundle, storylineId: string): StepResult {
+  const line = findStoryline(bundle, storylineId);
+  if (!line) throw new Error(`剧情流 "${storylineId}" 不在 bundle 中`);
+  const start = line.graph.nodes.find((n) => n.kind === "start");
+  if (!start) throw new Error(`剧情线 "${storylineId}" 缺 start 节点`);
+  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
+  const edge = line.graph.edges.find((e) => e.from === start.id && (!e.guard || evalCondition(e.guard, state.vars)));
+  if (!edge || !nodeIds.has(edge.to)) throw new Error(`剧情线 "${storylineId}" 的 start 无可达出边`);
+  const target = line.graph.nodes.find((n) => n.id === edge.to);
+  if (!target || target.kind === "start" || target.kind === undefined) throw new Error("start 出边目标非法");
+  const next: EngineState = { ...state, storylineId, phase: "beat" };
+  return enterShot(next, bundle, storylineId, target.shot);
+}
+
+/** 进镜:应用 Shot.effects → 渲染第 0 拍(进镜即意味着镜内至少一拍,dsl 保证 beats ≥1) */
+function enterShot(state: EngineState, bundle: PlayBundle, storylineId: string, shotId: string): StepResult {
+  const shot = bundle.shots[shotId];
+  if (!shot) throw new Error(`分镜 "${shotId}" 不在 bundle 中`);
+  const vars = { ...state.vars };
+  applyEffects(vars, shot.effects, declMap(bundle));
+  const next: EngineState = { ...state, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat" };
+  return { state: next, commands: [renderBeat(next, bundle, shot, 0)] };
+}
+
+function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beatIndex: number): EngineCommand {
+  const beat = shot.beats[beatIndex]!;
+  const present = presentBeat(bundle, beat, state.bgUrl);
+  state.bgUrl = present.bgUrl; // 状态携带沿用背景,保证读档一致
+  return {
+    type: "RENDER_BEAT",
+    shot: shot.id,
+    beatIndex,
+    bgUrl: present.bgUrl,
+    sprites: present.sprites,
+    narration: beat.description,
+    dialogue: beat.dialogue,
+    bgmUrl: shot.bgmUrl,
+  };
+}
+
+/** 当前镜在指定线图里的节点(镜→节点 反查;镜象镜在每线各有节点) */
+function nodeOfShot(line: PlayStoryline, shotId: string) {
+  return line.graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
+}
+
+/** 拍尽后的出边路由:同源多边按数组序求守卫,首个满足者通行(无守卫=恒真,边序保证殿后) */
+function routeFromShot(
+  state: EngineState,
+  bundle: PlayBundle,
+  storylineId: string,
+  shotId: string,
+): StepResult {
+  const line = findStoryline(bundle, storylineId);
+  if (!line) throw new Error(`剧情流 "${storylineId}" 不在 bundle 中`);
+  const node = nodeOfShot(line, shotId);
+  if (!node) throw new Error(`分镜 "${shotId}" 不在线 "${storylineId}" 图中`);
+  if (node.kind === "ending") {
+    const shot = bundle.shots[shotId];
+    return {
+      state: { ...state, phase: "ended", endingShot: shotId, position: null },
+      commands: [{ type: "END", endingShot: shotId, title: shot?.title }],
+    };
+  }
+  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
+  const deadEnd = (): StepResult => ({
+    state: { ...state, phase: "ended", endingShot: shotId, position: null },
+    commands: [{ type: "END", endingShot: shotId, title: bundle.shots[shotId]?.title }],
+  });
+  const edge = line.graph.edges.find((e) => e.from === node.id && (!e.guard || evalCondition(e.guard, state.vars)));
+  if (!edge || !nodeIds.has(edge.to)) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
+  const target = line.graph.nodes.find((n) => n.id === edge.to)!;
+  if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
+  return enterShot(state, bundle, storylineId, target.shot);
+}
+
+/** 拍播完:若有锚定本拍的选择卡则弹出等待,否则推进下一拍/路由出边 */
+function afterBeat(state: EngineState, bundle: PlayBundle): StepResult {
+  const { shot: shotId, beatIndex } = state.position!;
+  const shot = bundle.shots[shotId]!;
+  const beat = shot.beats[beatIndex]!;
+  const card = (shot.choices ?? []).find((c) => c.anchorBeat === beat.id);
+  if (card) {
+    return {
+      state: { ...state, phase: "choices", pendingCardId: card.id },
+      commands: [
+        {
+          type: "SHOW_CHOICES",
+          shot: shotId,
+          cardId: card.id,
+          narration: card.narration,
+          options: card.options.map((o) => ({ id: o.id, label: o.label })),
+        },
+      ],
+    };
+  }
+  if (beatIndex + 1 < shot.beats.length) {
+    const next: EngineState = { ...state, position: { shot: shotId, beatIndex: beatIndex + 1 }, phase: "beat" };
+    return { state: next, commands: [renderBeat(next, bundle, shot, beatIndex + 1)] };
+  }
+  return routeFromShot(state, bundle, state.storylineId!, shotId);
+}
+
+/**
+ * 状态转移(纯函数;非法事件=原状态+零指令,壳层不会因此卡死)。
+ * 确定性回放:同一 (state,event,bundle) 恒得同一结果,无随机/无时钟。
+ */
+export function transition(state: EngineState, event: EngineEvent, bundle: PlayBundle): StepResult {
+  switch (event.type) {
+    case "START":
+      return newGame(bundle);
+
+    case "SELECT_STORYLINE": {
+      if (state.phase !== "select_storyline") return { state, commands: [] };
+      const cand = bundle.selection?.candidates.find((c) => c.storylineId === event.storylineId);
+      if (!cand) return { state, commands: [] };
+      const picked: EngineState = { ...state, playerCharacter: cand.character };
+      return enterStoryline(picked, bundle, event.storylineId);
+    }
+
+    case "ADVANCE": {
+      if (state.phase !== "beat" || !state.position) return { state, commands: [] };
+      return afterBeat(state, bundle);
+    }
+
+    case "SELECT_OPTION": {
+      if (state.phase !== "choices" || !state.position) return { state, commands: [] };
+      const shot = bundle.shots[state.position.shot]!;
+      const card = (shot.choices ?? []).find((c) => c.id === state.pendingCardId);
+      const option = card?.options.find((o) => o.id === event.optionId);
+      if (!option) return { state, commands: [] };
+      const vars = { ...state.vars };
+      applyEffects(vars, option.effects, declMap(bundle));
+      const next: EngineState = { ...state, vars, phase: "beat" };
+      if (option.goto) return enterShot(next, bundle, state.storylineId!, option.goto);
+      // 无 goto:继续锚定拍之后的下一拍
+      if (state.position.beatIndex + 1 < shot.beats.length) {
+        const cont: EngineState = { ...next, position: { shot: shot.id, beatIndex: state.position.beatIndex + 1 } };
+        return { state: cont, commands: [renderBeat(cont, bundle, shot, state.position.beatIndex + 1)] };
+      }
+      return routeFromShot(next, bundle, state.storylineId!, shot.id);
+    }
+
+    case "LOAD": {
+      const restored = deserialize(event.save, bundle);
+      return restored ?? { state, commands: [] };
+    }
+  }
+}
+
+// ---------- 存档 ----------
+
+export function serialize(state: EngineState): SaveData {
+  return { ...state, engineVersion: ENGINE_VERSION };
+}
+
+/** 读档:版本不符/线或镜已不存在(内容漂移)→ null 拒读;成功则重放当前等待位的指令 */
+export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | null {
+  if (save.schemaVersion !== SUPPORTED_SCHEMA_VERSION) return null;
+  if (save.engineVersion !== ENGINE_VERSION) return null;
+  const state: EngineState = {
+    schemaVersion: save.schemaVersion,
+    storylineId: save.storylineId,
+    playerCharacter: save.playerCharacter,
+    vars: { ...save.vars },
+    position: save.position ? { ...save.position } : null,
+    phase: save.phase,
+    pendingCardId: save.pendingCardId,
+    endingShot: save.endingShot,
+    bgUrl: save.bgUrl,
+  };
+  // 完整性:引用的线/镜必须仍在 bundle 中
+  if (state.storylineId && !findStoryline(bundle, state.storylineId)) return null;
+  if (state.position && !bundle.shots[state.position.shot]) return null;
+
+  switch (state.phase) {
+    case "select_storyline":
+      if (!bundle.selection) return null;
+      return {
+        state,
+        commands: [{ type: "SELECT_STORYLINE", prompt: bundle.selection.prompt, candidates: bundle.selection.candidates }],
+      };
+    case "beat": {
+      const shot = bundle.shots[state.position!.shot]!;
+      const beatIndex = Math.min(state.position!.beatIndex, shot.beats.length - 1);
+      state.position = { shot: shot.id, beatIndex };
+      return { state, commands: [renderBeat(state, bundle, shot, beatIndex)] };
+    }
+    case "choices": {
+      const shot = bundle.shots[state.position!.shot]!;
+      const card = (shot.choices ?? []).find((c) => c.id === state.pendingCardId);
+      if (!card) return null;
+      return {
+        state,
+        commands: [
+          {
+            type: "SHOW_CHOICES",
+            shot: shot.id,
+            cardId: card.id,
+            narration: card.narration,
+            options: card.options.map((o) => ({ id: o.id, label: o.label })),
+          },
+        ],
+      };
+    }
+    case "ended":
+      return { state, commands: [{ type: "END", endingShot: state.endingShot!, title: bundle.shots[state.endingShot!]?.title }] };
+  }
+}

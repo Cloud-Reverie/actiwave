@@ -1,0 +1,320 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Beat } from "@actiwave/dsl";
+import {
+  deserialize,
+  evalCondition,
+  newGame,
+  serialize,
+  transition,
+  ENGINE_VERSION,
+  type EngineState,
+  type PlayBundle,
+} from "./engine";
+
+const beat = (id: string, description: string): Beat => ({
+  id,
+  durationMs: 2000,
+  description,
+  shotSize: "中景",
+  cameraMove: "固定",
+  lighting: "",
+  dialogue: [],
+  sfx: "",
+});
+
+/** 单线 bundle:start→s1(选择卡锚中拍)→[hp≥50→endA | 兜底→s2→endB];实体变量 gu.trust */
+function singleLineBundle(): PlayBundle {
+  return {
+    schemaVersion: 1,
+    meta: { title: "雾巷", synopsis: "测试剧本" },
+    variables: [
+      { key: "hp", type: "number", initial: 100, min: 0, max: 100 },
+      { key: "trust", entity: "gu", type: "number", initial: 0 },
+    ],
+    codex: [
+      { id: "shen", name: "沈砚", type: "character", portraitUrl: "/img/shen.png", fullFrontUrl: "/img/shen_full.png" },
+      { id: "gu", name: "顾晚秋", type: "character", portraitUrl: "/img/gu.png" },
+      { id: "alley", name: "雾巷", type: "scene", portraitUrl: "/img/alley.png" },
+    ],
+    storylines: [
+      {
+        id: "main",
+        graph: {
+          nodes: [
+            { id: "n_start", kind: "start" },
+            { id: "n_s1", kind: "shot", shot: "s1" },
+            { id: "n_s2", kind: "shot", shot: "s2" },
+            { id: "n_endA", kind: "ending", shot: "endA" },
+            { id: "n_endB", kind: "ending", shot: "endB" },
+          ],
+          edges: [
+            { from: "n_start", to: "n_s1" },
+            { from: "n_s1", to: "n_endA", guard: { var: "hp", op: "gte", value: 50 } },
+            { from: "n_s1", to: "n_s2", label: "兜底" },
+            { from: "n_s2", to: "n_endB" },
+          ],
+        },
+      },
+    ],
+    shots: {
+      s1: {
+        id: "s1",
+        title: "开场",
+        beats: [beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"), beat("bt2", "@沈砚 停下脚步。"), beat("bt3", "脚步声逼近。")],
+        choices: [
+          {
+            id: "ch1",
+            anchorBeat: "bt2",
+            narration: "怎么办?",
+            options: [
+              { id: "optA", label: "深入查案", effects: [{ key: "hp", op: "add", value: -200 }, { key: "trust", entity: "gu", op: "add", value: 2 }], goto: "s2" },
+              { id: "optB", label: "谨慎撤退", effects: [{ key: "hp", op: "add", value: -5 }] },
+            ],
+          },
+        ],
+        effects: [],
+      },
+      s2: { id: "s2", beats: [beat("bt4", "@沈砚 潜入密室。")], choices: [], effects: [] },
+      endA: { id: "endA", title: "真相大白", beats: [beat("btA", "晨光。")], choices: [], effects: [] },
+      endB: { id: "endB", title: "遗憾离场", beats: [beat("btB", "入雾。")], choices: [], effects: [] },
+    },
+  };
+}
+
+/** 双线 bundle:选角卡 + 镜象共享镜 s_open(两线播同一份数据) */
+function twoLineBundle(): PlayBundle {
+  const b = singleLineBundle();
+  return {
+    ...b,
+    selection: {
+      prompt: "选择你的视角",
+      candidates: [
+        { storylineId: "line_shen", character: "shen", name: "沈砚", portraitUrl: "/img/shen_full.png", intro: "侦探" },
+        { storylineId: "line_gu", character: "gu", name: "顾晚秋", portraitUrl: "/img/gu.png", intro: "歌女" },
+      ],
+    },
+    storylines: [
+      {
+        id: "line_shen",
+        graph: {
+          nodes: [
+            { id: "st", kind: "start" },
+            { id: "n_open", kind: "shot", shot: "s_open" },
+            { id: "n_a", kind: "ending", shot: "endA" },
+          ],
+          edges: [
+            { from: "st", to: "n_open" },
+            { from: "n_open", to: "n_a" },
+          ],
+        },
+      },
+      {
+        id: "line_gu",
+        graph: {
+          nodes: [
+            { id: "st", kind: "start" },
+            { id: "n_open", kind: "shot", shot: "s_open" },
+            { id: "n_b", kind: "ending", shot: "endB" },
+          ],
+          edges: [
+            { from: "st", to: "n_open" },
+            { from: "n_open", to: "n_b" },
+          ],
+        },
+      },
+    ],
+    shots: {
+      ...b.shots,
+      s_open: { id: "s_open", title: "序", beats: [beat("bt_open", "@雾巷 雨夜。")], choices: [], effects: [] },
+    },
+  };
+}
+
+/** 走到指定 phase 的便利函数 */
+function drive(bundle: PlayBundle, events: Parameters<typeof transition>[1][], start?: EngineState): ReturnType<typeof transition> {
+  let cur = start ?? newGame(bundle).state;
+  let out = { state: cur, commands: [] as ReturnType<typeof newGame>["commands"] };
+  for (const e of events) {
+    out = transition(out.state, e, bundle);
+  }
+  return out;
+}
+
+describe("evalCondition(条件树求值)", () => {
+  const vars = { "$global.hp": 42, "gu.trust": 3 };
+  it("组合节点 all/any/not 递归", () => {
+    expect(evalCondition({ all: [{ var: "hp", op: "gte", value: 40 }, { any: [{ var: "hp", op: "lt", value: 50 }] }] }, vars)).toBe(true);
+    expect(evalCondition({ not: { var: "hp", op: "eq", value: 42 } }, vars)).toBe(false);
+    expect(evalCondition({ any: [{ var: "hp", op: "eq", value: 1 }, { var: "hp", op: "eq", value: 42 }] }, vars)).toBe(true);
+  });
+  it("实体变量经复合键寻址;未声明变量恒 false", () => {
+    expect(evalCondition({ var: "trust", entity: "gu", op: "gte", value: 2 }, vars)).toBe(true);
+    expect(evalCondition({ var: "trust", op: "gte", value: 2 }, vars)).toBe(false); // 全局无 trust
+    expect(evalCondition({ var: "mana", op: "eq", value: 1 }, vars)).toBe(false);
+  });
+  it("ne / 布尔 eq", () => {
+    expect(evalCondition({ var: "hp", op: "ne", value: 0 }, vars)).toBe(true);
+    expect(evalCondition({ var: "hp", op: "eq", value: "42" }, vars)).toBe(false); // 类型严格
+  });
+});
+
+describe("newGame / 拍推进 / 呈现推导", () => {
+  it("单线开始:直接 RENDER_BEAT 第 0 拍;@场景→背景,@人物→立绘(全身正面优先)", () => {
+    const b = singleLineBundle();
+    const { state, commands } = newGame(b);
+    expect(state.phase).toBe("beat");
+    expect(state.position).toEqual({ shot: "s1", beatIndex: 0 });
+    expect(state.vars).toEqual({ "$global.hp": 100, "gu.trust": 0 });
+    const cmd = commands[0]!;
+    expect(cmd.type).toBe("RENDER_BEAT");
+    if (cmd.type !== "RENDER_BEAT") return;
+    expect(cmd.bgUrl).toBe("/img/alley.png");
+    expect(cmd.sprites).toEqual([{ entityId: "shen", name: "沈砚", url: "/img/shen_full.png" }]);
+    expect(cmd.narration).toContain("雾巷");
+  });
+
+  it("背景沿用:后续拍无 @场景 → bgUrl 沿用上一拍", () => {
+    const b = singleLineBundle();
+    const out = drive(b, [{ type: "ADVANCE" }]);
+    const cmd = out.commands[0]!;
+    expect(cmd.type).toBe("RENDER_BEAT");
+    if (cmd.type === "RENDER_BEAT") expect(cmd.bgUrl).toBe("/img/alley.png");
+    expect(out.state.bgUrl).toBe("/img/alley.png");
+  });
+
+  it("多线开始:先弹 SELECT_STORYLINE;选中后 playerCharacter 落定并进线", () => {
+    const b = twoLineBundle();
+    const start = newGame(b);
+    expect(start.state.phase).toBe("select_storyline");
+    expect(start.commands[0]!.type).toBe("SELECT_STORYLINE");
+    const picked = transition(start.state, { type: "SELECT_STORYLINE", storylineId: "line_gu" }, b);
+    expect(picked.state.playerCharacter).toBe("gu");
+    expect(picked.state.storylineId).toBe("line_gu");
+    expect(picked.commands[0]!.type).toBe("RENDER_BEAT");
+  });
+
+  it("镜象:同一共享镜在两条线渲染完全一致的指令", () => {
+    const b = twoLineBundle();
+    const a = transition(newGame(b).state, { type: "SELECT_STORYLINE", storylineId: "line_shen" }, b);
+    const g = transition(newGame(b).state, { type: "SELECT_STORYLINE", storylineId: "line_gu" }, b);
+    expect(a.commands[0]).toEqual(g.commands[0]);
+  });
+
+  it("非法选择(不在候选中的线)→ 原状态零指令", () => {
+    const b = twoLineBundle();
+    const start = newGame(b);
+    const out = transition(start.state, { type: "SELECT_STORYLINE", storylineId: "line_ghost" }, b);
+    expect(out.state).toBe(start.state);
+    expect(out.commands).toEqual([]);
+  });
+});
+
+describe("选择卡(ADR-023 语义)", () => {
+  it("锚定拍播完弹出;选项 effects 按序执行(含实体变量与 min/max 钳制);goto 跳镜", () => {
+    const b = singleLineBundle();
+    // bt1 →(ADVANCE)bt2 →(ADVANCE)bt2 播完 → 弹卡
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const cmd = out.commands[0]!;
+    expect(cmd.type).toBe("SHOW_CHOICES");
+    expect(out.state.phase).toBe("choices");
+    if (cmd.type !== "SHOW_CHOICES") return;
+    expect(cmd.options.map((o) => o.label)).toEqual(["深入查案", "谨慎撤退"]);
+
+    const picked = transition(out.state, { type: "SELECT_OPTION", optionId: "optA" }, b);
+    expect(picked.state.vars["$global.hp"]).toBe(0); // 100-200 → 钳到 min 0
+    expect(picked.state.vars["gu.trust"]).toBe(2);
+    expect(picked.state.position?.shot).toBe("s2"); // goto 跳镜
+    expect(picked.commands[0]!.type).toBe("RENDER_BEAT");
+  });
+
+  it("无 goto 选项:继续锚定拍之后的下一拍", () => {
+    const b = singleLineBundle();
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const picked = transition(out.state, { type: "SELECT_OPTION", optionId: "optB" }, b);
+    expect(picked.state.vars["$global.hp"]).toBe(95);
+    expect(picked.state.position).toEqual({ shot: "s1", beatIndex: 2 }); // bt3
+    expect(picked.commands[0]!.type).toBe("RENDER_BEAT");
+  });
+});
+
+describe("边路由与结局", () => {
+  it("守卫边按序求值:hp≥50 → endA;兜底边 → s2 → endB", () => {
+    const b = singleLineBundle();
+    // 撤退(hp=95)→ bt3 播完 → 路由:守卫命中 → endA
+    const good = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }], undefined);
+    const picked = transition(good.state, { type: "SELECT_OPTION", optionId: "optB" }, b);
+    const routed = transition(picked.state, { type: "ADVANCE" }, b); // bt3 播完 → 路由
+    expect(routed.state.position?.shot).toBe("endA");
+
+    // 深入(hp 钳 0)→ goto s2 → bt4 播完 → 路由 → endB
+    const deep = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const p2 = transition(deep.state, { type: "SELECT_OPTION", optionId: "optA" }, b);
+    const done = transition(p2.state, { type: "ADVANCE" }, b);
+    expect(done.state.position?.shot).toBe("endB");
+  });
+
+  it("ending 镜播完 → END 带结局标题", () => {
+    const b = singleLineBundle();
+    const out = drive(b, [
+      { type: "ADVANCE" }, { type: "ADVANCE" },
+    ]);
+    const picked = transition(out.state, { type: "SELECT_OPTION", optionId: "optB" }, b);
+    const routed = transition(picked.state, { type: "ADVANCE" }, b); // → endA 第 0 拍
+    const ended = transition(routed.state, { type: "ADVANCE" }, b); // endA 拍尽
+    expect(ended.state.phase).toBe("ended");
+    expect(ended.state.endingShot).toBe("endA");
+    const cmd = ended.commands[0]!;
+    expect(cmd.type).toBe("END");
+    if (cmd.type === "END") expect(cmd.title).toBe("真相大白");
+  });
+});
+
+describe("存档(serialize/deserialize)", () => {
+  it("选择等待位往返:JSON 序列化 → 恢复 → 重发 SHOW_CHOICES,变量一致", () => {
+    const b = singleLineBundle();
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const save = JSON.parse(JSON.stringify(serialize(out.state)));
+    const restored = deserialize(save, b);
+    expect(restored).not.toBeNull();
+    expect(restored!.state.vars).toEqual(out.state.vars);
+    expect(restored!.state.phase).toBe("choices");
+    expect(restored!.commands[0]!.type).toBe("SHOW_CHOICES");
+
+    // 从存档继续:选 optB 仍然推进正确
+    const cont = transition(restored!.state, { type: "SELECT_OPTION", optionId: "optB" }, b);
+    expect(cont.state.position).toEqual({ shot: "s1", beatIndex: 2 });
+  });
+
+  it("schemaVersion / engineVersion 不符 → null 拒读", () => {
+    const b = singleLineBundle();
+    const save = serialize(newGame(b).state);
+    expect(deserialize({ ...save, schemaVersion: 99 as never }, b)).toBeNull();
+    expect(deserialize({ ...save, engineVersion: "0.0.0" }, b)).toBeNull();
+  });
+
+  it("内容漂移(存档所在镜已不存在)→ null", () => {
+    const b = singleLineBundle();
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }, { type: "SELECT_OPTION", optionId: "optA" }]);
+    const save = serialize(out.state); // position=s2
+    const drifted: PlayBundle = { ...b, shots: { ...b.shots, s2: undefined } } as never;
+    expect(deserialize(save, drifted)).toBeNull();
+  });
+
+  it("engineVersion 与导出常量一致", () => {
+    expect(ENGINE_VERSION).toBe("0.1.0");
+  });
+});
+
+describe("纯度约束", () => {
+  it("源码无 DOM/window/localStorage 引用(多端复用红线;注释除外)", () => {
+    const dir = join(__dirname);
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))) {
+      const src = readFileSync(join(dir, f), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "") // 块注释里解释红线会提到这些词,剥掉再查
+        .replace(/\/\/.*$/gm, "");
+      expect(src, `${f} 不应引用浏览器/Node 专属 API`).not.toMatch(/\bwindow\b|\bdocument\b|localStorage|sessionStorage/);
+    }
+  });
+});
