@@ -27,6 +27,21 @@ import {
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   beatVideoPromptGenerateEndpoint,
+  creatorStorylinesEndpoint,
+  creatorStorylineCreateEndpoint,
+  creatorStorylineRenameEndpoint,
+  creatorStorylineDeleteEndpoint,
+  creatorSelectionSaveEndpoint,
+  creatorPlaydataEndpoint,
+  creatorPublishEndpoint,
+  creatorOfflineEndpoint,
+  worksListEndpoint,
+  worksDetailEndpoint,
+  worksBundleEndpoint,
+  StorylinesViewSchema,
+  StorylineSummarySchema,
+  WorksListItemSchema,
+  WorksDetailSchema,
   CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
@@ -80,6 +95,13 @@ import {
   type CodexEntityUpdateInput,
   type CodexSlotSetInput,
   type ShotDetail,
+  type StorylineCreateInput,
+  type StorylineRenameInput,
+  type StorylinesView,
+  type StorylineSummary,
+  type ProjectSelection,
+  type WorksDetail,
+  type WorksListItem,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -117,6 +139,7 @@ import {
   AssetFileSchema,
   AssetFolderSchema,
 } from "./contract";
+import type { PlayBundle } from "@actiwave/runtime-core";
 import type {
   AssetGenerateInput,
   AssetVideoGenerateInput,
@@ -284,31 +307,43 @@ export const api = {
     request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
       ProjectDetailSchema.parse(d),
     ),
-  creatorProjectGraph: (id: string): Promise<ProjectGraph> =>
-    request("GET", fillPath(creatorProjectGraphEndpoint.path, { id })).then((d) =>
-      ProjectGraphSchema.parse(d),
-    ),
-  /** 保存分支图(整图快照;baseVersion 不匹配服务端 409) */
-  creatorSaveProjectGraph: (id: string, input: GraphSaveInput): Promise<ProjectGraph> =>
-    request("PUT", fillPath(creatorProjectGraphSaveEndpoint.path, { id }), input).then((d) =>
-      ProjectGraphSchema.parse(d),
-    ),
+  creatorProjectGraph: (id: string, storyline?: string): Promise<ProjectGraph> =>
+    request(
+      "GET",
+      `${fillPath(creatorProjectGraphEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+    ).then((d) => ProjectGraphSchema.parse(d)),
+  /** 保存剧情流分支图(整图快照;baseVersion 不匹配服务端 409) */
+  creatorSaveProjectGraph: (id: string, input: GraphSaveInput, storyline?: string): Promise<ProjectGraph> =>
+    request(
+      "PUT",
+      `${fillPath(creatorProjectGraphSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+      input,
+    ).then((d) => ProjectGraphSchema.parse(d)),
   /** 保存画布布局(视图态,自动保存;后写赢) */
-  creatorSaveProjectLayout: (id: string, layout: GraphLayout): Promise<{ ok: boolean }> =>
-    request("PUT", fillPath(creatorProjectLayoutSaveEndpoint.path, { id }), layout),
+  creatorSaveProjectLayout: (id: string, layout: GraphLayout, storyline?: string): Promise<{ ok: boolean }> =>
+    request(
+      "PUT",
+      `${fillPath(creatorProjectLayoutSaveEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+      layout,
+    ),
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */
   creatorCreateShot: (id: string, input: ShotCreateInput): Promise<ShotSummary> =>
     request("POST", fillPath(creatorShotCreateEndpoint.path, { id }), input).then((d) =>
       ShotSummarySchema.parse(d),
     ),
-  /** 分支图历史版本列表(新→旧) */
-  creatorGraphHistory: (id: string): Promise<{ items: GraphHistoryItem[] }> =>
-    request("GET", fillPath(creatorGraphHistoryEndpoint.path, { id })).then((d) => d as { items: GraphHistoryItem[] }),
+  /** 剧情流历史版本列表(新→旧) */
+  creatorGraphHistory: (id: string, storyline?: string): Promise<{ items: GraphHistoryItem[] }> =>
+    request(
+      "GET",
+      `${fillPath(creatorGraphHistoryEndpoint.path, { id })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+    ).then((d) => d as { items: GraphHistoryItem[] }),
   /** 恢复历史版本(乐观锁沿用 baseVersion;返回恢复后的画布数据) */
-  creatorRestoreGraph: (id: string, historyId: string, baseVersion: number): Promise<ProjectGraph> =>
-    request("PUT", fillPath(creatorGraphRestoreEndpoint.path, { id, historyId }), { baseVersion }).then(
-      (d) => ProjectGraphSchema.parse(d),
-    ),
+  creatorRestoreGraph: (id: string, historyId: string, baseVersion: number, storyline?: string): Promise<ProjectGraph> =>
+    request(
+      "PUT",
+      `${fillPath(creatorGraphRestoreEndpoint.path, { id, historyId })}${storyline ? `?storyline=${encodeURIComponent(storyline)}` : ""}`,
+      { baseVersion },
+    ).then((d) => ProjectGraphSchema.parse(d)),
   /** 设定集实体卡列表(设定集画布) */
   creatorCodexList: (id: string): Promise<{ entities: CodexEntityInfo[] }> =>
     request("GET", fillPath(creatorCodexListEndpoint.path, { id })).then((d) =>
@@ -347,6 +382,52 @@ export const api = {
     request("DELETE", fillPath(creatorProjectDeleteEndpoint.path, { id })).then(
       () => undefined,
     ),
+
+  // ---------- 创作端 · 剧情流/选角/试玩/发布(ADR-028) ----------
+  /** 剧情流列表 + 选角卡(项目画布) */
+  creatorStorylines: (id: string): Promise<StorylinesView> =>
+    request("GET", fillPath(creatorStorylinesEndpoint.path, { id })).then((d) => StorylinesViewSchema.parse(d)),
+  creatorCreateStoryline: (id: string, input: StorylineCreateInput): Promise<StorylineSummary> =>
+    request("POST", fillPath(creatorStorylineCreateEndpoint.path, { id }), input).then((d) =>
+      StorylineSummarySchema.parse(d),
+    ),
+  creatorRenameStoryline: (id: string, slug: string, input: StorylineRenameInput): Promise<StorylineSummary> =>
+    request("PATCH", fillPath(creatorStorylineRenameEndpoint.path, { id, slug }), input).then((d) =>
+      StorylineSummarySchema.parse(d),
+    ),
+  creatorDeleteStoryline: (id: string, slug: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath(creatorStorylineDeleteEndpoint.path, { id, slug })),
+  /** 保存选角卡(null 清除) */
+  creatorSaveSelection: (id: string, selection: ProjectSelection | null): Promise<StorylinesView> =>
+    request("PUT", fillPath(creatorSelectionSaveEndpoint.path, { id }), selection).then((d) =>
+      StorylinesViewSchema.parse(d),
+    ),
+  /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
+  creatorPlaydata: (id: string): Promise<PlayBundle> =>
+    request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),
+  /** 发布(校验→版本快照;返回新版本号) */
+  creatorPublish: (id: string, changelog?: string): Promise<{ version: number; publishedAt: string }> =>
+    request("POST", fillPath(creatorPublishEndpoint.path, { id }), changelog ? { changelog } : {}).then(
+      (d) => d as { version: number; publishedAt: string },
+    ),
+  /** 下线(status=offline;版本保留) */
+  creatorOffline: (id: string): Promise<{ status: string }> =>
+    request("POST", fillPath(creatorOfflineEndpoint.path, { id }), {}),
+
+  // ---------- 消费端 · 作品发现与播放(ADR-028,匿名) ----------
+  worksList: (query: { cursor?: string; limit?: number } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>
+    request(
+      "GET",
+      `${worksListEndpoint.path}?${new URLSearchParams({
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.limit ? { limit: String(query.limit) } : {}),
+      })}`,
+    ).then((d) => z.object({ items: z.array(WorksListItemSchema), nextCursor: z.string().nullable() }).parse(d)),
+  worksDetail: (id: string): Promise<WorksDetail> =>
+    request("GET", fillPath(worksDetailEndpoint.path, { id })).then((d) => WorksDetailSchema.parse(d)),
+  /** 播放数据(version="latest" 或具体版本号) */
+  worksBundle: (id: string, version: string): Promise<PlayBundle> =>
+    request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then((d) => d as PlayBundle),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(

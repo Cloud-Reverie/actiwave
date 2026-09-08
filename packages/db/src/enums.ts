@@ -14,8 +14,8 @@ export const ROLE_VALUES = ["user", "creator", "admin"] as const;
 
 // ---------- 内容域(c_ 表;ADR-015) ----------
 
-/** 项目状态:draft 可编辑;published 已发布(对外只读,经版本快照) */
-export const PROJECT_STATUS_VALUES = ["draft", "published"] as const;
+/** 项目状态(ADR-028 三态):draft 可编辑;published 已发布(对外只读,经版本快照);offline 已下线(版本保留,再发布出新版) */
+export const PROJECT_STATUS_VALUES = ["draft", "published", "offline"] as const;
 /** 可见性:private 仅作者 / unlisted 有链接可访 / public 公开列表 */
 export const PROJECT_VISIBILITY_VALUES = ["private", "unlisted", "public"] as const;
 /** 实体卡类型:开放集合,MVP 消费 character/scene;item/custom 为预留(解析端宽容) */

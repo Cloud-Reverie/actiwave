@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   roleEndpoints,
   creatorEndpoints,
+  worksEndpoints,
   assetEndpoints,
   llmEndpoints,
   serializeFilterable,
@@ -32,6 +33,7 @@ export const API_ROUTES: EndpointDef[] = [
   ...userEndpoints,
   ...roleEndpoints,
   ...creatorEndpoints,
+  ...worksEndpoints,
   ...llmEndpoints,
   ...assetEndpoints,
 ];

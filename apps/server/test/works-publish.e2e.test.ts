@@ -1,0 +1,356 @@
+import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createTestApp } from "./app";
+import { truncateUsers, uniqueUsername } from "./helpers";
+
+/**
+ * 发布与消费域 e2e(ADR-028):剧情流/选角卡管理 → playdata 校验 → publish 版本快照 →
+ * works 匿名三端点 → offline 404 → unlisted 直链 → 权限(纯 user 对 publish 403)。
+ */
+let app: NestFastifyApplication;
+let pg: postgres.Sql;
+
+beforeAll(async () => {
+  await truncateUsers();
+  app = await createTestApp();
+  pg = postgres(process.env.DATABASE_URL!, { max: 1 });
+});
+
+afterAll(async () => {
+  await app.close();
+  await pg.end();
+});
+
+async function registerAndBecomeCreator(username: string) {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { username, password: "password123" },
+  });
+  const token = res.json().accessToken as string;
+  await app.inject({
+    method: "POST",
+    url: "/api/users/me/become-creator",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return token;
+}
+
+describe("发布与消费域(e2e,ADR-028)", () => {
+  const maker = uniqueUsername("pub");
+  let token: string;
+  let projectId: string;
+  const auth = () => ({ authorization: `Bearer ${token}` });
+
+  /** 组装一个可发布的完整项目:2 人物 + 2 线(共享镜象镜 s_open)+ 选择卡 + 实体变量 */
+  async function buildPlayableProject(): Promise<void> {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/creator/projects",
+      headers: auth(),
+      payload: { title: "双视角测试", synopsis: "e2e 发布验证" },
+    });
+    projectId = created.json().id;
+
+    // 实体卡:两个人物 + 一个场景
+    for (const e of [
+      { type: "character", name: "沈砚", profile: "侦探。" },
+      { type: "character", name: "顾晚秋", profile: "歌女。" },
+      { type: "scene", name: "雾巷", profile: "" },
+    ]) {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/creator/projects/${projectId}/codex`,
+        headers: auth(),
+        payload: e,
+      });
+      expect(res.statusCode).toBe(201);
+    }
+
+    // 变量:全局 hp + 实体变量 顾晚秋.信任(ADR-028)
+    const codex = (
+      await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/codex`, headers: auth() })
+    ).json().entities as Array<{ slug: string; name: string; type: string }>;
+    const gu = codex.find((c) => c.name === "顾晚秋")!;
+    const shen = codex.find((c) => c.name === "沈砚")!;
+    const alley = codex.find((c) => c.type === "scene")!;
+    const upd = await app.inject({
+      method: "PATCH",
+      url: `/api/creator/projects/${projectId}`,
+      headers: auth(),
+      payload: {
+        variables: [
+          { key: "hp", type: "number", initial: 100 },
+          { key: "trust", entity: gu.slug, type: "number", initial: 0 },
+        ],
+        visibility: "public",
+      },
+    });
+    expect(upd.statusCode).toBe(200);
+
+    // 分镜:共享镜象镜 + 各线自有镜 + 结局
+    const mkShot = async (slug: string, description: string, extra: Record<string, unknown> = {}) => {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/creator/projects/${projectId}/shots`,
+        headers: auth(),
+        payload: { title: slug },
+      });
+      const realSlug = res.json().id as string;
+      const put = await app.inject({
+        method: "PATCH",
+        url: `/api/creator/projects/${projectId}/shots/${realSlug}`,
+        headers: auth(),
+        payload: {
+          beats: [{ id: `b_${slug}`, durationMs: 2000, description }],
+          ...extra,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      return realSlug;
+    };
+    const sOpen = await mkShot("open", "@雾巷 雨夜,脚步声由远及近。");
+    const sA = await mkShot("a", "@沈砚 查看怀表。", {
+      choices: [
+        {
+          id: "ch_a",
+          anchorBeat: "b_a",
+          narration: "怎么办?",
+          options: [
+            { id: "opt1", label: "追问", effects: [{ key: "trust", entity: gu.slug, op: "add", value: 1 }] },
+            { id: "opt2", label: "沉默", effects: [] },
+          ],
+        },
+      ],
+    });
+    const sB = await mkShot("b", "@顾晚秋 回首。");
+    const endA = await mkShot("end_a", "真相大白。");
+    const endB = await mkShot("end_b", "入雾。");
+
+    // 第二条剧情线
+    const line2 = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/storylines`,
+      headers: auth(),
+      payload: { title: "顾晚秋线" },
+    });
+    expect(line2.statusCode).toBe(201);
+    const line2Slug = line2.json().slug as string;
+    const line2Version = line2.json().version as number;
+
+    // 每线建图:main=沈砚线,line2=顾晚秋线;共享 s_open(镜象)
+    const graphOf = (ownShot: string, endShot: string, guardOnOwn = false) => ({
+      nodes: [
+        { id: "n_start", kind: "start" },
+        { id: "n_open", kind: "shot", shot: sOpen },
+        { id: "n_own", kind: "shot", shot: ownShot },
+        { id: "n_end", kind: "ending", shot: endShot },
+      ],
+      edges: [
+        { from: "n_start", to: "n_open" },
+        { from: "n_open", to: "n_own", ...(guardOnOwn ? { guard: { var: "trust", entity: gu.slug, op: "gte", value: 99 } } : {}) },
+        { from: "n_open", to: "n_end", label: "兜底" },
+        { from: "n_own", to: "n_end" },
+      ],
+    });
+    // main:项目建后无线行,baseVersion=0 走插入;line2:createStoryline 已建行(version=1),乐观锁用其版本
+    for (const [slug, graph, baseVersion] of [
+      ["main", graphOf(sA, endA), 0],
+      [line2Slug, graphOf(sB, endB, true), line2Version],
+    ] as const) {
+      const save = await app.inject({
+        method: "PUT",
+        url: `/api/creator/projects/${projectId}/graph?storyline=${slug}`,
+        headers: auth(),
+        payload: { graph, baseVersion },
+      });
+      expect(save.statusCode).toBe(200);
+    }
+
+    // 选角卡(沈砚→main,顾晚秋→line2)
+    const sel = await app.inject({
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/selection`,
+      headers: auth(),
+      payload: {
+        prompt: "选择你的视角",
+        candidates: [
+          { character: shen.slug, storyline: "main" },
+          { character: gu.slug, storyline: line2Slug },
+        ],
+      },
+    });
+    expect(sel.statusCode).toBe(200);
+    expect(sel.json().storylines).toHaveLength(2);
+  }
+
+  it("前置:建可发布项目", async () => {
+    token = await registerAndBecomeCreator(maker);
+    await buildPlayableProject();
+  });
+
+  it("storylines 视图:两线 + 选角卡", async () => {
+    const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/storylines`, headers: auth() });
+    expect(res.statusCode).toBe(200);
+    const view = res.json();
+    expect(view.storylines.map((s: { title: string }) => s.title)).toContain("顾晚秋线");
+    expect(view.selection?.candidates).toHaveLength(2);
+  });
+
+  it("playdata:选角卡候选已解析(intro 兜底 profile)、镜象镜在两线共享同一份数据", async () => {
+    const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: auth() });
+    expect(res.statusCode).toBe(200);
+    const bundle = res.json();
+    expect(bundle.selection.candidates[1].intro).toBe("歌女。");
+    expect(bundle.storylines).toHaveLength(2);
+    const used = bundle.storylines.flatMap((l: { graph: { nodes: { shot: string }[] } }) =>
+      l.graph.nodes.filter((n: { kind: string }) => n.kind !== "start").map((n: { shot: string }) => n.shot),
+    );
+    expect(used.filter((s: string) => s === used[0]).length).toBeGreaterThanOrEqual(2); // s_open 被两线引用
+    expect(bundle.variables.some((v: { entity?: string }) => v.entity)).toBe(true); // 实体变量
+  });
+
+  it("选角卡非法(候选绑不存在的线)→ 400", async () => {
+    const res = await app.inject({
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/selection`,
+      headers: auth(),
+      payload: {
+        candidates: [
+          { character: "shen_x", storyline: "main" },
+          { character: "gu_x", storyline: "line_ghost" },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("publish → v1;works 列表/详情/Bundle 匿名可访", async () => {
+    const pub = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/publish`,
+      headers: auth(),
+      payload: { changelog: "首版" },
+    });
+    expect(pub.statusCode).toBe(201);
+    expect(pub.json().version).toBe(1);
+
+    const list = await app.inject({ method: "GET", url: "/api/works?limit=10" });
+    expect(list.statusCode).toBe(200);
+    const item = list.json().items.find((w: { id: string }) => w.id === projectId);
+    expect(item).toMatchObject({ title: "双视角测试", latestVersion: 1 });
+    expect(item.author.nickname).toBeTruthy();
+
+    const detail = await app.inject({ method: "GET", url: `/api/works/${projectId}` });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().premise).toBe("");
+
+    const bundle = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` });
+    expect(bundle.statusCode).toBe(200);
+    expect(bundle.json().selection.candidates).toHaveLength(2);
+    const bundleV1 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` });
+    expect(bundleV1.statusCode).toBe(200);
+    const bundleV9 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/9/bundle` });
+    expect(bundleV9.statusCode).toBe(404);
+  });
+
+  it("再 publish → v2;v1 bundle 不变", async () => {
+    const v1 = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
+    const pub = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/publish`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(pub.json().version).toBe(2);
+    const v1After = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
+    expect(v1After).toEqual(v1);
+    const latest = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` });
+    expect(latest.json().meta.title).toBe("双视角测试");
+  });
+
+  it("offline → works 三端点全 404(列表/详情/bundle)", async () => {
+    const off = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/offline`, headers: auth(), payload: {} });
+    expect(off.statusCode).toBe(200);
+    expect(off.json().status).toBe("offline");
+    expect((await app.inject({ method: "GET", url: "/api/works?limit=50" })).json().items).toHaveLength(0);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).statusCode).toBe(404);
+  });
+
+  it("unlisted:直链可玩但不进列表;private:全 404", async () => {
+    // 恢复发布并转 unlisted
+    await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} });
+    await app.inject({
+      method: "PATCH",
+      url: `/api/creator/projects/${projectId}`,
+      headers: auth(),
+      payload: { visibility: "unlisted" },
+    });
+    expect((await app.inject({ method: "GET", url: "/api/works?limit=50" })).json().items).toHaveLength(0);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).statusCode).toBe(200);
+
+    await app.inject({
+      method: "PATCH",
+      url: `/api/creator/projects/${projectId}`,
+      headers: auth(),
+      payload: { visibility: "private" },
+    });
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).statusCode).toBe(404);
+  });
+
+  it("删除剧情流:选角卡绑定行自动摘除;最后一条不可删", async () => {
+    const lines = (
+      await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/storylines`, headers: auth() })
+    ).json().storylines as Array<{ slug: string }>;
+    const second = lines.find((l) => l.slug !== "main")!;
+
+    const del = await app.inject({
+      method: "DELETE",
+      url: `/api/creator/projects/${projectId}/storylines/${second.slug}`,
+      headers: auth(),
+    });
+    expect(del.statusCode).toBe(200);
+    const view = (
+      await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/storylines`, headers: auth() })
+    ).json();
+    expect(view.storylines).toHaveLength(1);
+    expect(view.selection).toBeNull(); // 摘后不足 2 行整卡清除
+
+    const last = await app.inject({
+      method: "DELETE",
+      url: `/api/creator/projects/${projectId}/storylines/main`,
+      headers: auth(),
+    });
+    expect(last.statusCode).toBe(400);
+  });
+
+  it("归属隔离:他人 playdata/publish/offline → 404", async () => {
+    const other = await registerAndBecomeCreator(uniqueUsername("spy"));
+    for (const [method, path] of [
+      ["GET", `/api/creator/projects/${projectId}/playdata`],
+      ["POST", `/api/creator/projects/${projectId}/publish`],
+      ["POST", `/api/creator/projects/${projectId}/offline`],
+    ] as const) {
+      const res = await app.inject({ method, url: path, headers: { authorization: `Bearer ${other}` }, payload: {} });
+      expect(res.statusCode).toBe(404);
+    }
+  });
+
+  it("校验失败内容不可发布(空项目 → 400)", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/creator/projects",
+      headers: auth(),
+      payload: { title: "空壳" },
+    });
+    const emptyId = created.json().id;
+    const pd = await app.inject({ method: "GET", url: `/api/creator/projects/${emptyId}/playdata`, headers: auth() });
+    expect(pd.statusCode).toBe(400);
+    const pub = await app.inject({ method: "POST", url: `/api/creator/projects/${emptyId}/publish`, headers: auth(), payload: {} });
+    expect(pub.statusCode).toBe(400);
+  });
+});

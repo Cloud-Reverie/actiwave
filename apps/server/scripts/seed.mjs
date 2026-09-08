@@ -110,7 +110,9 @@ async function seedDemoProject(ownerId) {
   );
   await db.insert(cStoryboardMaps).values({
     projectId: project.id,
-    doc: DEMO_PROJECT.graph,
+    storylineSlug: DEMO_PROJECT.storylines[0].id,
+    title: DEMO_PROJECT.storylines[0].title ?? "主线",
+    doc: DEMO_PROJECT.storylines[0].graph,
   });
   await db.insert(cShots).values(
     DEMO_PROJECT.shots.map((shot) => ({
@@ -122,7 +124,7 @@ async function seedDemoProject(ownerId) {
   );
 
   console.log(
-    `[seed] 演示作品「${DEMO_PROJECT.meta.title}」已注入(${DEMO_PROJECT.codex.length} 实体卡 / ${DEMO_PROJECT.shots.length} 分镜 / ${DEMO_PROJECT.graph.nodes.filter((n) => n.kind === "ending").length} 结局)`,
+    `[seed] 演示作品「${DEMO_PROJECT.meta.title}」已注入(${DEMO_PROJECT.codex.length} 实体卡 / ${DEMO_PROJECT.shots.length} 分镜 / ${DEMO_PROJECT.storylines.length} 剧情线)`,
   );
 }
 

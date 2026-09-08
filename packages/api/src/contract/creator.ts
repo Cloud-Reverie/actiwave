@@ -4,7 +4,8 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, ChoiceCard, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, ChoiceCard, EntityId, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import type { PlayBundle } from "@actiwave/runtime-core";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -33,6 +34,10 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
   variables: ProjectVariablesSchema,
+  /** 封面资产 id(null=未选;发布弹窗封面选择器回显) */
+  coverAssetId: z.uuid().nullable(),
+  /** 封面公开 URL(null=未选,消费端降级渐变底+标题) */
+  coverUrl: z.string().nullable(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -52,6 +57,7 @@ export const ProjectUpdateSchema = z
     stylePrompt: z.string().max(2000).optional(),
     variables: ProjectVariablesSchema.optional(),
     visibility: z.enum(PROJECT_VISIBILITY_VALUES).optional(),
+    coverAssetId: z.uuid().nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -207,10 +213,11 @@ export const creatorProjectDeleteEndpoint = defineEndpoint({
 export const creatorProjectGraphEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/graph",
-  summary: "作品分支图(画布数据:graph + 分镜轻表 + 布局 + 版本)",
+  summary: "剧情流分支图(画布数据;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
+  query: z.object({ storyline: z.string().trim().min(1).max(64).optional() }),
   response: ProjectGraphSchema,
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
@@ -219,10 +226,11 @@ export const creatorProjectGraphEndpoint = defineEndpoint({
 export const creatorProjectGraphSaveEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/graph",
-  summary: "保存分支图(整图快照;baseVersion 乐观锁,不匹配 409)",
+  summary: "保存剧情流分支图(整图快照;baseVersion 乐观锁,不匹配 409;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
+  query: z.object({ storyline: z.string().trim().min(1).max(64).optional() }),
   body: GraphSaveSchema,
   response: ProjectGraphSchema,
   successStatus: 200,
@@ -235,10 +243,11 @@ export const creatorProjectGraphSaveEndpoint = defineEndpoint({
 export const creatorProjectLayoutSaveEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/graph/layout",
-  summary: "保存画布布局(视图态;拖拽后自动保存,后写赢)",
+  summary: "保存画布布局(视图态;拖拽后自动保存,后写赢;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
+  query: z.object({ storyline: z.string().trim().min(1).max(64).optional() }),
   body: GraphLayoutSchema,
   response: z.object({ ok: z.boolean() }),
   successStatus: 200,
@@ -283,10 +292,11 @@ export const creatorShotUpdateEndpoint = defineEndpoint({
 export const creatorGraphHistoryEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/graph/history",
-  summary: "分支图历史版本列表(新→旧,截断 50 条)",
+  summary: "剧情流历史版本列表(新→旧,截断 50 条;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
+  query: z.object({ storyline: z.string().trim().min(1).max(64).optional() }),
   response: z.object({ items: z.array(GraphHistoryItemSchema) }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
@@ -295,10 +305,11 @@ export const creatorGraphHistoryEndpoint = defineEndpoint({
 export const creatorGraphRestoreEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/graph/history/{historyId}/restore",
-  summary: "恢复历史版本(整图快照拷贝为当前态;乐观锁沿用 baseVersion)",
+  summary: "恢复历史版本(整图快照拷贝为当前态;乐观锁沿用 baseVersion;query.storyline 缺省 main)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), historyId: z.uuid() },
+  query: z.object({ storyline: z.string().trim().min(1).max(64).optional() }),
   body: z.object({ baseVersion: z.number().int().min(0) }),
   response: ProjectGraphSchema,
   successStatus: 200,
@@ -461,6 +472,169 @@ export const creatorVariableUsageEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+// ---------- 剧情流与选角卡(ADR-028) ----------
+
+/** 剧情流视图(项目画布剧情流卡) */
+export const StorylineSummarySchema = z.object({
+  slug: z.string(),
+  title: z.string(),
+  version: z.number().int(),
+});
+export type StorylineSummary = z.infer<typeof StorylineSummarySchema>;
+
+export const StorylineCreateSchema = z.object({
+  title: z.string().trim().min(1, "标题不能为空").max(200),
+});
+export type StorylineCreateInput = z.infer<typeof StorylineCreateSchema>;
+
+export const StorylineRenameSchema = z.object({
+  title: z.string().trim().min(1, "标题不能为空").max(200),
+});
+export type StorylineRenameInput = z.infer<typeof StorylineRenameSchema>;
+
+/** 选角卡视图/保存体(dsl ProjectSelection 同构;null=清除) */
+export const SelectionCandidateSchema = z.object({
+  character: EntityId,
+  intro: z.string().max(2000).optional(),
+  storyline: z.string().min(1).max(64),
+});
+export type SelectionCandidate = z.infer<typeof SelectionCandidateSchema>;
+
+export const ProjectSelectionSchema = z.object({
+  prompt: z.string().max(2000).optional(),
+  candidates: z.array(SelectionCandidateSchema).min(2, "选角卡至少 2 个候选").max(6),
+});
+export type ProjectSelection = z.infer<typeof ProjectSelectionSchema>;
+
+/** 选角卡保存体(null=清除) */
+export const SelectionSaveSchema = ProjectSelectionSchema.nullable();
+
+export const StorylinesViewSchema = z.object({
+  storylines: z.array(StorylineSummarySchema),
+  selection: ProjectSelectionSchema.nullable(),
+});
+export type StorylinesView = z.infer<typeof StorylinesViewSchema>;
+
+// ---------- 发布与试玩(ADR-028) ----------
+
+/** PlayBundle 响应(运行时播放数据;形状权威源=runtime-core,契约层只透传类型) */
+const PlayBundleResponse: z.ZodType<PlayBundle> = z.custom<PlayBundle>();
+
+export const PublishInputSchema = z.object({
+  changelog: z.string().max(2000).optional(),
+});
+export type PublishInput = z.infer<typeof PublishInputSchema>;
+
+export const creatorStorylinesEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/storylines",
+  summary: "剧情流列表 + 选角卡(项目画布;多线时 selection 必配)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: StorylinesViewSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorStorylineCreateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/storylines",
+  summary: "新建剧情流(一视角一张图;slug 服务端生成)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: StorylineCreateSchema,
+  response: StorylineSummarySchema,
+  successStatus: 201,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorStorylineRenameEndpoint = defineEndpoint({
+  method: "PATCH",
+  path: "/api/creator/projects/{id}/storylines/{slug}",
+  summary: "重命名剧情流",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: StorylineRenameSchema,
+  response: StorylineSummarySchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或剧情流不存在(或不属于你)" },
+});
+
+export const creatorStorylineDeleteEndpoint = defineEndpoint({
+  method: "DELETE",
+  path: "/api/creator/projects/{id}/storylines/{slug}",
+  summary: "删除剧情流(至少保留一条;选角卡绑定行自动摘除)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: { 400: "最后一条剧情流不可删除", 404: "作品或剧情流不存在(或不属于你)" },
+});
+
+export const creatorSelectionSaveEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/selection",
+  summary: "保存选角卡(角色↔剧情流绑定;null 清除;多线必须配)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: ProjectSelectionSchema.nullable(),
+  response: StorylinesViewSchema,
+  successStatus: 200,
+  extraErrors: {
+    400: "候选引用不合法(实体不存在/非人物/剧情流不存在/重复绑定/线数不符)",
+    404: "作品不存在(或不属于你)",
+  },
+});
+
+export const creatorPlaydataEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/playdata",
+  summary: "草稿试玩数据(作者;实时读库组装 PlayBundle,校验不过 400)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: PlayBundleResponse,
+  successStatus: 200,
+  extraErrors: {
+    400: "内容校验未通过(issues 列表;发布/试玩前先修复)",
+    404: "作品不存在(或不属于你)",
+  },
+});
+
+export const creatorPublishEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/publish",
+  summary: "发布(校验→快照写 c_project_versions,version=max+1→status=published;重复发布出新版)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: PublishInputSchema,
+  response: z.object({ version: z.number().int(), publishedAt: z.string() }),
+  successStatus: 201,
+  extraErrors: {
+    400: "内容校验未通过(每线 ≥1 结局/选角卡绑定/不可达线等)",
+    404: "作品不存在(或不属于你)",
+  },
+});
+
+export const creatorOfflineEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/offline",
+  summary: "下线作品(status=offline,版本保留;再发布出新版)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: z.object({}).optional(),
+  response: z.object({ status: z.enum(PROJECT_STATUS_VALUES) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
@@ -481,4 +655,12 @@ export const creatorEndpoints: EndpointDef[] = [
   beatVideoPromptGenerateEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
+  creatorStorylinesEndpoint,
+  creatorStorylineCreateEndpoint,
+  creatorStorylineRenameEndpoint,
+  creatorStorylineDeleteEndpoint,
+  creatorSelectionSaveEndpoint,
+  creatorPlaydataEndpoint,
+  creatorPublishEndpoint,
+  creatorOfflineEndpoint,
 ];

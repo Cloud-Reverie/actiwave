@@ -24,6 +24,7 @@ COPY apps/server/ apps/server/
 COPY --from=build /repo/packages/dsl/dist/ packages/dsl/dist/
 COPY --from=build /repo/packages/db/dist/ packages/db/dist/
 COPY --from=build /repo/packages/api/dist/ packages/api/dist/
+COPY --from=build /repo/packages/runtime-core/dist/ packages/runtime-core/dist/
 COPY --from=build /repo/packages/llm/dist/ packages/llm/dist/
 COPY --from=build /repo/packages/queue/dist/ packages/queue/dist/
 COPY --from=build /repo/packages/storage/dist/ packages/storage/dist/

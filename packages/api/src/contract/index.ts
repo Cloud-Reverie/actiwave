@@ -9,6 +9,7 @@
  */
 export * from "./common";
 export * from "./creator";
+export * from "./works";
 export * from "./llm";
 export * from "./assets";
 export * from "./role";

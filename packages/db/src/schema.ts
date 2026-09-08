@@ -134,6 +134,8 @@ export const cProjects = pgTable("c_projects", {
   genMaxShotMs: integer("gen_max_shot_ms"),
   genModel: text("gen_model"),
   variables: jsonb("variables").notNull().default([]), // VariableDecl[](DSL schema 校验)
+  /** 选角卡(ADR-028):dsl ProjectSelection;null=未配置(单线直进/多线校验拦) */
+  selection: jsonb("selection"),
   status: projectStatusEnum("status").notNull().default("draft"),
   visibility: projectVisibilityEnum("visibility").notNull().default("private"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -158,18 +160,26 @@ export const cCodexEntities = pgTable(
   (t) => [uniqueIndex("c_codex_project_slug").on(t.projectId, t.slug)],
 );
 
-/** 分支图:一项目一张(1:1),project_id 即主键;doc = Graph。
+/** 剧情流分支图(ADR-028):一线一行 (project_id, storyline_slug);doc = Graph。
+ *  旧数据(一项目一行)迁移 0013 归一 storyline_slug='main'。
  *  layout = 画布视图态(节点坐标/边出发点偏好),与内容(doc)分列(ADR-016);
  *  version = 乐观锁(仅结构保存 +1;布局自动保存不动它,baseVersion=0 约定"尚无图")。 */
-export const cStoryboardMaps = pgTable("c_storyboard_maps", {
-  projectId: uuid("project_id")
-    .primaryKey()
-    .references(() => cProjects.id, { onDelete: "cascade" }),
-  doc: jsonb("doc").notNull(),
-  layout: jsonb("layout"),
-  version: integer("version").notNull().default(1),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const cStoryboardMaps = pgTable(
+  "c_storyboard_maps",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    /** 剧情流 slug(= dsl Storyline.id;同 shot slug 一样是引用锚) */
+    storylineSlug: text("storyline_slug").notNull().default("main"),
+    title: text("title").notNull().default("主线"),
+    doc: jsonb("doc").notNull(),
+    layout: jsonb("layout"),
+    version: integer("version").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.storylineSlug] })],
+);
 
 /** 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源) */
 export const cShots = pgTable(
@@ -259,6 +269,8 @@ export const cProjectHistory = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => cProjects.id, { onDelete: "cascade" }),
+    /** 图历史所属剧情流(ADR-028;旧数据迁移 0013 归 'main') */
+    storylineSlug: text("storyline_slug").notNull().default("main"),
     doc: jsonb("doc").notNull(),
     source: revisionSourceEnum("source").notNull(),
     createdBy: uuid("created_by").references(() => users.id),

@@ -16,8 +16,18 @@ import {
   PaginationQuerySchema,
   ProjectCreateSchema,
   ProjectUpdateSchema,
+  PublishInputSchema,
+  SelectionSaveSchema,
   ShotCreateSchema,
   ShotUpdateSchema,
+  StorylineCreateSchema,
+  StorylineRenameSchema,
+  type ProjectSelection,
+  type PublishInput,
+  type StorylineCreateInput,
+  type StorylineRenameInput,
+  type StorylinesView,
+  type StorylineSummary,
   type GraphHistoryItem,
   type GraphLayout,
   type GraphSaveInput,
@@ -45,6 +55,7 @@ import { z } from "zod";
 const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import type { PlayBundle } from "@actiwave/runtime-core";
 import { ProjectsService } from "./projects.service";
 
 /**
@@ -54,7 +65,9 @@ import { ProjectsService } from "./projects.service";
  */
 @Controller("creator/projects")
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(
+    private readonly projects: ProjectsService,
+  ) {}
 
   @Get()
   list(
@@ -135,8 +148,9 @@ export class ProjectsController {
   getGraph(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query("storyline") storyline?: string,
   ): Promise<ProjectGraph> {
-    return this.projects.getGraph(user, id);
+    return this.projects.getGraph(user, id, storyline || "main");
   }
 
   /** 整图快照保存(ADR-016;版本过期 409) */
@@ -145,8 +159,9 @@ export class ProjectsController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Body(new ZodValidationPipe(GraphSaveSchema)) input: GraphSaveInput,
+    @Query("storyline") storyline?: string,
   ): Promise<ProjectGraph> {
-    return this.projects.saveGraph(user, id, input);
+    return this.projects.saveGraph(user, id, storyline || "main", input);
   }
 
   /** 画布布局保存(视图态;需先于 :id/graph 声明以免被其吞掉多段路径) */
@@ -155,8 +170,9 @@ export class ProjectsController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Body(new ZodValidationPipe(GraphLayoutSchema)) layout: GraphLayout,
+    @Query("storyline") storyline?: string,
   ): Promise<{ ok: boolean }> {
-    return this.projects.saveLayout(user, id, layout);
+    return this.projects.saveLayout(user, id, storyline || "main", layout);
   }
 
   /** 分支图历史版本列表(画布右键「历史版本」) */
@@ -164,8 +180,9 @@ export class ProjectsController {
   getHistory(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query("storyline") storyline?: string,
   ): Promise<{ items: GraphHistoryItem[] }> {
-    return this.projects.getHistory(user, id);
+    return this.projects.getHistory(user, id, storyline || "main");
   }
 
   /** 恢复历史版本(乐观锁沿用 baseVersion;旧当前态入 restore 源历史) */
@@ -175,8 +192,9 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("historyId", new ZodValidationPipe(z.uuid())) historyId: string,
     @Body(new ZodValidationPipe(restoreSchema)) body: { baseVersion: number },
+    @Query("storyline") storyline?: string,
   ): Promise<ProjectGraph> {
-    return this.projects.restoreGraph(user, id, historyId, body.baseVersion);
+    return this.projects.restoreGraph(user, id, historyId, body.baseVersion, storyline || "main");
   }
 
   /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
@@ -224,6 +242,90 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(ShotCreateSchema)) input: ShotCreateInput,
   ): Promise<ShotSummary> {
     return this.projects.createShot(user, id, input);
+  }
+
+  // ---------- 剧情流与选角卡(ADR-028) ----------
+
+  /** 剧情流列表 + 选角卡(项目画布) */
+  @Get(":id/storylines")
+  storylines(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<StorylinesView> {
+    return this.projects.storylinesView(user, id);
+  }
+
+  /** 新建剧情流 */
+  @Post(":id/storylines")
+  createStoryline(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(StorylineCreateSchema)) input: StorylineCreateInput,
+  ): Promise<StorylineSummary> {
+    return this.projects.createStoryline(user, id, input);
+  }
+
+  /** 重命名剧情流 */
+  @Patch(":id/storylines/:slug")
+  renameStoryline(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(StorylineRenameSchema)) input: StorylineRenameInput,
+  ): Promise<StorylineSummary> {
+    return this.projects.renameStoryline(user, id, slug, input);
+  }
+
+  /** 删除剧情流(至少保留一条;选角卡绑定行自动摘除) */
+  @Delete(":id/storylines/:slug")
+  deleteStoryline(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+  ): Promise<{ ok: boolean }> {
+    return this.projects.deleteStoryline(user, id, slug);
+  }
+
+  /** 保存选角卡(null 清除) */
+  @Put(":id/selection")
+  saveSelection(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(SelectionSaveSchema)) selection: ProjectSelection | null,
+  ): Promise<StorylinesView> {
+    return this.projects.saveSelection(user, id, selection);
+  }
+
+  // ---------- 试玩与发布(ADR-028) ----------
+
+  /** 草稿试玩数据(作者;实时读库) */
+  @Get(":id/playdata")
+  playdata(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<PlayBundle> {
+    return this.projects.playdata(user, id);
+  }
+
+  /** 发布(校验→版本快照→status=published) */
+  @HttpCode(201)
+  @Post(":id/publish")
+  publish(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(PublishInputSchema)) input: PublishInput,
+  ): Promise<{ version: number; publishedAt: string }> {
+    return this.projects.publish(user, id, input.changelog);
+  }
+
+  /** 下线(status=offline;版本保留) */
+  @HttpCode(200)
+  @Post(":id/offline")
+  offline(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<{ status: string }> {
+    return this.projects.offline(user, id);
   }
 
   @Patch(":id")

@@ -5,6 +5,7 @@ import { HealthModule } from "./modules/health/health.module";
 import { UsersModule } from "./modules/users/users.module";
 import { DocsModule } from "./docs/docs.module";
 import { ProjectsModule } from "./modules/projects/projects.module";
+import { PublishingModule } from "./modules/publishing/publishing.module";
 import { LlmModule } from "./modules/llm/llm.module";
 import { AssetsModule } from "./modules/assets/assets.module";
 import { QueueLifecycle } from "./infra/queue";
@@ -16,7 +17,7 @@ import { QueueLifecycle } from "./infra/queue";
  * 生成执行已拆到 apps/agent(ADR-019):server 只入队(QueueLifecycle 管连接起停)。
  */
 @Module({
-  imports: [HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, LlmModule, AssetsModule, DocsModule],
+  imports: [HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, LlmModule, AssetsModule, DocsModule],
   providers: [QueueLifecycle],
 })
 export class AppModule {}

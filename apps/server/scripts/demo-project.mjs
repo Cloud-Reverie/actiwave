@@ -67,7 +67,11 @@ export const DEMO_PROJECT = Project.parse({
       audio: { ambience: "远处黄包车铃声,风声,滴水" },
     },
   ],
-  graph: {
+  storylines: [
+    {
+      id: "main",
+      title: "主线",
+      graph: {
     nodes: [
       { id: "n_start", kind: "start" },
       { id: "n_s1", kind: "shot", shot: "s1_night_alley" },
@@ -86,7 +90,9 @@ export const DEMO_PROJECT = Project.parse({
       { from: "n_s3", to: "n_half", guard: { var: "clues", op: "gte", value: 1 }, label: "线索不足" },
       { from: "n_s3", to: "n_worst", label: "兜底" },
     ],
-  },
+    },
+    },
+  ],
   shots: [
     {
       id: "s1_night_alley",

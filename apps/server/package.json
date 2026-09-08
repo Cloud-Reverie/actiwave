@@ -18,6 +18,7 @@
     "@actiwave/generation": "workspace:*",
     "@actiwave/llm": "workspace:*",
     "@actiwave/queue": "workspace:*",
+    "@actiwave/runtime-core": "workspace:*",
     "@actiwave/storage": "workspace:*",
     "@fastify/multipart": "^10.1.1",
     "@nestjs/common": "^11.0.0",

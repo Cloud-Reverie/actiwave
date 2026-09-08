@@ -3,6 +3,7 @@ import { db } from "../../infra/db/client";
 import {
   cCodexEntities,
   cProjectHistory,
+  cProjectVersions,
   cProjects,
   cShots,
   cStoryboardMaps,
@@ -12,7 +13,7 @@ import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
- * 内容子资源(codex/shots/graph)按 projectId CASCADE 挂靠;graph 一项目一行 1:1。
+ * 内容子资源(codex/shots/storyline 图)按 projectId CASCADE 挂靠;剧情流一线一行(ADR-028)。
  */
 export class ProjectsRepository {
   static toSummary = toProjectSummary;
@@ -76,6 +77,8 @@ export class ProjectsRepository {
       stylePrompt: string;
       variables: unknown;
       visibility: (typeof cProjects.$inferInsert)["visibility"];
+      selection: unknown;
+      coverAssetId: string | null;
     }>,
   ): Promise<CProjectRow | undefined> {
     const [row] = await db
@@ -86,20 +89,88 @@ export class ProjectsRepository {
     return row;
   }
 
+  async setStatus(id: string, status: "draft" | "published" | "offline"): Promise<boolean> {
+    const rows = await db
+      .update(cProjects)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(cProjects.id, id))
+      .returning({ id: cProjects.id });
+    return rows.length > 0;
+  }
+
   async delete(id: string): Promise<boolean> {
     const rows = await db.delete(cProjects).where(eq(cProjects.id, id)).returning();
+    return rows.length > 0;
+  }
+
+  // ---------- 剧情流(ADR-028):一线一行 (project_id, storyline_slug) ----------
+
+  /** 剧情流行全量(createdAt 升序 = 卡片稳定排序) */
+  async listStorylineRows(projectId: string): Promise<
+    { storylineSlug: string; title: string; doc: unknown; layout: unknown; version: number }[]
+  > {
+    return db
+      .select({
+        storylineSlug: cStoryboardMaps.storylineSlug,
+        title: cStoryboardMaps.title,
+        doc: cStoryboardMaps.doc,
+        layout: cStoryboardMaps.layout,
+        version: cStoryboardMaps.version,
+      })
+      .from(cStoryboardMaps)
+      .where(eq(cStoryboardMaps.projectId, projectId))
+      .orderBy(cStoryboardMaps.updatedAt);
+  }
+
+  /** 单条剧情流行(未建返回 undefined) */
+  async findStorylineRow(
+    projectId: string,
+    storylineSlug: string,
+  ): Promise<{ doc: unknown; layout: unknown; title: string; version: number } | undefined> {
+    const [row] = await db
+      .select({ doc: cStoryboardMaps.doc, layout: cStoryboardMaps.layout, title: cStoryboardMaps.title, version: cStoryboardMaps.version })
+      .from(cStoryboardMaps)
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug)));
+    return row;
+  }
+
+  /** 新建剧情流(空图起步;slug 由 service 生成保证唯一) */
+  async createStoryline(
+    projectId: string,
+    input: { slug: string; title: string; doc: unknown },
+  ): Promise<void> {
+    await db.insert(cStoryboardMaps).values({
+      projectId,
+      storylineSlug: input.slug,
+      title: input.title,
+      doc: input.doc,
+      version: 1,
+    });
+  }
+
+  async renameStoryline(projectId: string, slug: string, title: string): Promise<boolean> {
+    const rows = await db
+      .update(cStoryboardMaps)
+      .set({ title, updatedAt: new Date() })
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)))
+      .returning({ slug: cStoryboardMaps.storylineSlug });
+    return rows.length > 0;
+  }
+
+  async deleteStoryline(projectId: string, slug: string): Promise<boolean> {
+    const rows = await db
+      .delete(cStoryboardMaps)
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)))
+      .returning({ slug: cStoryboardMaps.storylineSlug });
     return rows.length > 0;
   }
 
   /** 画布行全量(doc + 布局 + 乐观锁版本;未建图返回 undefined) */
   async findGraphRow(
     projectId: string,
+    storylineSlug: string,
   ): Promise<{ doc: unknown; layout: unknown; version: number } | undefined> {
-    const [row] = await db
-      .select({ doc: cStoryboardMaps.doc, layout: cStoryboardMaps.layout, version: cStoryboardMaps.version })
-      .from(cStoryboardMaps)
-      .where(eq(cStoryboardMaps.projectId, projectId));
-    return row;
+    return this.findStorylineRow(projectId, storylineSlug);
   }
 
   /**
@@ -108,17 +179,19 @@ export class ProjectsRepository {
    */
   async saveGraph(
     projectId: string,
+    storylineSlug: string,
     doc: unknown,
     baseVersion: number,
   ): Promise<{ version: number } | undefined> {
     const [row] = await db
       .insert(cStoryboardMaps)
-      .values({ projectId, doc, version: 1 })
+      .values({ projectId, storylineSlug, title: "主线", doc, version: 1 })
       .onConflictDoUpdate({
-        target: cStoryboardMaps.projectId,
+        target: [cStoryboardMaps.projectId, cStoryboardMaps.storylineSlug],
         set: { doc, version: sql`${cStoryboardMaps.version} + 1`, updatedAt: new Date() },
         setWhere: and(
           eq(cStoryboardMaps.projectId, projectId),
+          eq(cStoryboardMaps.storylineSlug, storylineSlug),
           eq(cStoryboardMaps.version, baseVersion),
         ),
       })
@@ -127,24 +200,25 @@ export class ProjectsRepository {
   }
 
   /** 布局保存(视图态;不动 version 以免干扰结构乐观锁)。行不存在 → false(尚未建图)。 */
-  async saveLayout(projectId: string, layout: unknown): Promise<boolean> {
+  async saveLayout(projectId: string, storylineSlug: string, layout: unknown): Promise<boolean> {
     const rows = await db
       .update(cStoryboardMaps)
       .set({ layout, updatedAt: new Date() })
-      .where(eq(cStoryboardMaps.projectId, projectId))
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug)))
       .returning({ projectId: cStoryboardMaps.projectId });
     return rows.length > 0;
   }
 
-  /** 追加一条编辑历史(append-only)。doc 统一为 { graph } 包装——
-   *  与 ADR-015 的整份 Project 快照形状不同,画布历史只记图(分支图历史/恢复用) */
+  /** 追加一条编辑历史(append-only)。doc 统一为 { graph } 包装(按线记录,ADR-028) */
   async appendHistory(
     projectId: string,
+    storylineSlug: string,
     graph: unknown,
     input: { source: "autosave" | "manual" | "restore"; createdBy: string },
   ): Promise<void> {
     await db.insert(cProjectHistory).values({
       projectId,
+      storylineSlug,
       doc: { graph },
       source: input.source,
       createdBy: input.createdBy,
@@ -154,6 +228,7 @@ export class ProjectsRepository {
   /** 历史列表(新→旧;截断 50 条;doc 里的图快照 + 时间/来源) */
   async listHistory(
     projectId: string,
+    storylineSlug: string,
   ): Promise<{ id: string; graph: unknown; source: string; createdAt: Date }[]> {
     const rows = await db
       .select({
@@ -163,7 +238,7 @@ export class ProjectsRepository {
         createdAt: cProjectHistory.createdAt,
       })
       .from(cProjectHistory)
-      .where(eq(cProjectHistory.projectId, projectId))
+      .where(and(eq(cProjectHistory.projectId, projectId), eq(cProjectHistory.storylineSlug, storylineSlug)))
       .orderBy(desc(cProjectHistory.createdAt))
       .limit(50);
     return rows.map((r) => ({
@@ -180,6 +255,44 @@ export class ProjectsRepository {
       .select({ doc: cProjectHistory.doc })
       .from(cProjectHistory)
       .where(and(eq(cProjectHistory.projectId, projectId), eq(cProjectHistory.id, historyId)));
+    return row;
+  }
+
+  // ---------- 发布版本(ADR-028:c_project_versions append-only) ----------
+
+  async maxVersion(projectId: string): Promise<number> {
+    const [row] = await db
+      .select({ max: sql<number>`coalesce(max(${cProjectVersions.version}), 0)::int` })
+      .from(cProjectVersions)
+      .where(eq(cProjectVersions.projectId, projectId));
+    return row?.max ?? 0;
+  }
+
+  async insertVersion(
+    projectId: string,
+    input: { version: number; bundle: unknown; changelog: string | null; publishedBy: string },
+  ): Promise<{ version: number; publishedAt: Date }> {
+    const [row] = await db
+      .insert(cProjectVersions)
+      .values({
+        projectId,
+        version: input.version,
+        bundle: input.bundle,
+        changelog: input.changelog,
+        publishedBy: input.publishedBy,
+      })
+      .returning({ version: cProjectVersions.version, publishedAt: cProjectVersions.publishedAt });
+    return row!;
+  }
+
+  async findVersion(
+    projectId: string,
+    version: number,
+  ): Promise<{ bundle: unknown; publishedAt: Date } | undefined> {
+    const [row] = await db
+      .select({ bundle: cProjectVersions.bundle, publishedAt: cProjectVersions.publishedAt })
+      .from(cProjectVersions)
+      .where(and(eq(cProjectVersions.projectId, projectId), eq(cProjectVersions.version, version)));
     return row;
   }
 
@@ -319,5 +432,7 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     premise: row.premise,
     stylePrompt: row.stylePrompt,
     variables: (row.variables as ProjectDetail["variables"]) ?? [],
+    coverAssetId: row.coverAssetId ?? null,
+    coverUrl: null, // 服务端 get/update 按需解析覆盖
   };
 }
