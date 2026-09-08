@@ -18,13 +18,17 @@ import { decryptSecret } from "@actiwave/llm";
 import { MiniMaxVideoGenerator, MockVideoGenerator, type VideoGenerator } from "@actiwave/generation";
 import type { StorageAdapter } from "@actiwave/storage";
 import { assetVideoJob, type QueueAdapter } from "@actiwave/queue";
+import { loadImageDataUrl } from "./asset-ref";
 
 /** 视频任务的 provenance 形态(server 创建 + 本 worker 回写 vendorTaskId/model) */
 interface VideoProvenance {
   prompt: string;
   skill: string;
   durationSec: 6 | 10;
-  firstFrameAssetId: string;
+  /** I2V 首帧(与 subjectRefAssetId 至少其一) */
+  firstFrameAssetId?: string;
+  /** 人物主体参考(ADR-029:S2V-01 锁人脸) */
+  subjectRefAssetId?: string;
   shotId?: string;
   beatId?: string;
   /** 渠道任务 ID(submit 后回写;retry 见其存在则只续轮询不重提交) */
@@ -64,17 +68,6 @@ async function resolveVideoGenerator(db: ActiwaveDb, appSecret: string, skill: s
   return { generator, model: row.model.model };
 }
 
-/** 首帧 storage key(与 server 校验同构):单张=完整 key;图组=首槽位文件 */
-function firstFrameKeyOf(frame: { storageKey: string | null; provenance: unknown }): string | null {
-  if (!frame.storageKey) return null;
-  const items = (frame.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
-  if (Array.isArray(items) && items.length > 0) {
-    const first = items.find((it) => it.ext);
-    return first ? `${frame.storageKey}/${first.slot}.${first.ext}` : null;
-  }
-  return frame.storageKey;
-}
-
 /** 一次状态机推进:读 asset → 按 status 做一件事(submit 或 query)→ 落库/再投递 */
 export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Promise<void> {
   const { db, queue, appSecret, storage } = deps;
@@ -97,24 +90,26 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
   // ---------- submit 阶段 ----------
   if (asset.status === "pending") {
     if (!prov.prompt) return fail(`provenance 缺 prompt`);
-    if (!prov.firstFrameAssetId) return fail(`provenance 缺 firstFrameAssetId`);
-    const frame = (
-      await db
-        .select()
-        .from(cAssets)
-        .where(and(eq(cAssets.id, prov.firstFrameAssetId), eq(cAssets.projectId, asset.projectId)))
-        .limit(1)
-    )[0];
-    const frameKey = frame ? firstFrameKeyOf(frame) : null;
-    if (!frameKey) return fail(`首帧资产不可用(已删除或尚无产物)`);
+    if (!prov.firstFrameAssetId && !prov.subjectRefAssetId) return fail(`provenance 缺 firstFrameAssetId/subjectRefAssetId(至少其一)`);
+    const firstFrameDataUrl = prov.firstFrameAssetId
+      ? await loadImageDataUrl(db, storage, asset.projectId, prov.firstFrameAssetId)
+      : undefined;
+    if (prov.firstFrameAssetId && !firstFrameDataUrl) return fail(`首帧资产不可用(已删除或尚无产物)`);
+    const subjectRefDataUrl = prov.subjectRefAssetId
+      ? await loadImageDataUrl(db, storage, asset.projectId, prov.subjectRefAssetId)
+      : undefined;
+    if (prov.subjectRefAssetId && !subjectRefDataUrl) return fail(`人物主体参考图不可用(已删除或尚无产物)`);
     await db.update(cAssets).set({ status: "generating", updatedAt: new Date() }).where(eq(cAssets.id, assetId));
     try {
       const { generator, model } = await resolveVideoGenerator(db, appSecret, prov.skill);
-      const imageBytes = await storage.get(frameKey);
-      const contentType = frameKey.endsWith(".png") ? "image/png" : frameKey.endsWith(".webp") ? "image/webp" : "image/jpeg";
+      // S2V 守卫:主体参考只有 S2V-01 收;路由配错时给可操作的失败原因而不是渠道 400
+      if (subjectRefDataUrl && !/s2v/i.test(model)) {
+        return fail(`主体参考需 S2V-01 模型:skill "${prov.skill}" 当前路由到 ${model}(admin /admin/llm 增配 S2V-01 路由)`);
+      }
       const { taskId } = await generator.submit({
         prompt: prov.prompt,
-        firstFrameDataUrl: `data:${contentType};base64,${Buffer.from(imageBytes).toString("base64")}`,
+        firstFrameDataUrl,
+        refDataUrls: subjectRefDataUrl ? [subjectRefDataUrl] : undefined,
         durationSec: prov.durationSec,
       });
       await db

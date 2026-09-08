@@ -42,6 +42,8 @@ export const AssetGenerateSchema = z.object({
   beatId: z.string().min(1).max(64).optional(),
   /** 拍秒数(首帧竖/横比推导的辅助信息;生成不消费) */
   durationSec: z.number().int().min(1).max(15).optional(),
+  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference,跨分镜锁人脸/人身) */
+  referenceAssetId: z.string().uuid().optional(),
 });
 export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
 
@@ -173,8 +175,10 @@ export const assetRetryEndpoint = defineEndpoint({
  */
 export const AssetVideoGenerateSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  /** 首帧资产(本项目内 ready 的图片任务/上传图) */
-  firstFrameAssetId: z.string().uuid(),
+  /** 首帧资产(I2V 模式必填;S2V 主体参考模式可省) */
+  firstFrameAssetId: z.string().uuid().optional(),
+  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸;与首帧至少其一,server 校验) */
+  subjectRefAssetId: z.string().uuid().optional(),
   /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
   skill: z.string().max(100).default("video.beat"),
   durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
@@ -194,7 +198,7 @@ export const assetVideoGenerateEndpoint = defineEndpoint({
     body: AssetVideoGenerateSchema,
     response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
     successStatus: 201,
-    extraErrors: { 400: "首帧资产不可用或参数非法", 404: "作品或首帧资产不存在(或不属于你)" },
+    extraErrors: { 400: "首帧/主体参考资产不可用或参数非法(两者至少传其一)", 404: "作品或引用资产不存在(或不属于你)" },
 });
 
 // ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------

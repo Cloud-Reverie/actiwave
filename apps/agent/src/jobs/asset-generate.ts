@@ -17,6 +17,7 @@ import { decryptSecret } from "@actiwave/llm";
 import { MiniMaxImageGenerator, MockImageGenerator, type ImageGenerator } from "@actiwave/generation";
 import type { StorageAdapter } from "@actiwave/storage";
 import { assetGenerateJob, type QueueAdapter } from "@actiwave/queue";
+import { loadImageDataUrl } from "./asset-ref";
 
 /** 旧单张任务的 provenance 形态 */
 interface AssetGenerateInput {
@@ -24,6 +25,8 @@ interface AssetGenerateInput {
   skill: string;
   width?: number;
   height?: number;
+  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
+  referenceAssetId?: string;
 }
 
 /** 图组任务的 provenance 形态(items 每槽位自带 prompt/尺寸;ext=已成功,error=失败原因,由本 worker 回写) */
@@ -63,8 +66,9 @@ async function generateOne(
   prompt: string,
   width?: number,
   height?: number,
+  subjectRefDataUrl?: string,
 ): Promise<string> {
-  const { images } = await generator.generate({ prompt, width, height });
+  const { images } = await generator.generate({ prompt, width, height, subjectRefDataUrl });
   if (images.length === 0) throw new Error("生成服务未返回图片");
   // 产物下载同样不能无限挂:签名 URL 过期前要完成转存
   const res = await fetch(images[0]!.url, { signal: AbortSignal.timeout(120_000) });
@@ -136,7 +140,14 @@ export async function registerAssetGenerate(deps: {
 
       // 旧单张
       if (!input.prompt) throw new Error(`asset ${assetId} provenance 缺 prompt`);
-      const ext = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height);
+      // 人物主体参考(ADR-029):定妆照资产 → data URL → 渠道 subject_reference
+      const subjectRefDataUrl = input.referenceAssetId
+        ? await loadImageDataUrl(db, storage, asset.projectId, input.referenceAssetId)
+        : undefined;
+      if (input.referenceAssetId && !subjectRefDataUrl) {
+        throw new Error("人物参考图资产不可用(已删除或尚无产物)");
+      }
+      const ext = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height, subjectRefDataUrl);
       const key = `${asset.projectId}/tmp/${assetId}.${ext}`;
       await db
         .update(cAssets)

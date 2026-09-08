@@ -340,8 +340,8 @@ export const CodexEntityInfoSchema = z.object({
   media: z.object({
     images: z.number().int().nonnegative(),
     audio: z.boolean(),
-    /** 已挂资产槽位(url=null:资产被删或未转正) */
-    slots: z.array(z.object({ slot: z.string(), url: z.string().nullable() })),
+    /** 已挂资产槽位(url=null:资产被删或未转正;assetId 供人物参考/定场图引用,ADR-029) */
+    slots: z.array(z.object({ slot: z.string(), url: z.string().nullable(), assetId: z.string() })),
   }),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;

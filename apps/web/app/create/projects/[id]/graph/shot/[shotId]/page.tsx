@@ -1277,6 +1277,37 @@ function BeatVideoPromptModal({
     return out;
   }, [entities, beat]);
 
+  // 一致性参考(ADR-029):本拍 @ 到的人物定妆照(锁人脸/人身)+ 场景定场图(直接当首帧)
+  const consistencyRefs = useMemo(() => {
+    const byToken = new Map(entities.flatMap((e) => [[e.name, e], [e.slug, e]] as const));
+    const tokens = [
+      ...extractMentions(beat.description),
+      ...beat.dialogue.flatMap((l) => [...extractMentions(l.speaker), ...extractMentions(l.text)]),
+    ];
+    const chars: Array<{ name: string; assetId: string; url: string }> = [];
+    let scene: { name: string; assetId: string; url: string } | null = null;
+    const seen = new Set<string>();
+    for (const t of tokens) {
+      const e = byToken.get(t);
+      if (!e || seen.has(e.slug)) continue;
+      seen.add(e.slug);
+      // 首个有图的主图槽位(url=null 的是占位 ast_*,不可当参考)
+      const ms = e.media.slots.find((m) => m.url && MAIN_IMAGE_SLOT_ORDER.includes(m.slot));
+      if (!ms?.url) continue;
+      if (e.type === "character") chars.push({ name: e.name, assetId: ms.assetId, url: ms.url });
+      else if (e.type === "scene" && !scene) scene = { name: e.name, assetId: ms.assetId, url: ms.url };
+    }
+    return { chars, scene };
+  }, [entities, beat]);
+  // 人物参考选择:"auto"=本拍第一个人物的定妆照;"none"=无参考;否则=指定资产
+  const [refChoice, setRefChoice] = useState<string>("auto");
+  const refAssetId =
+    refChoice === "none"
+      ? undefined
+      : refChoice === "auto"
+        ? consistencyRefs.chars[0]?.assetId
+        : refChoice;
+
   // ---------- 视频试产(ADR-027):首帧先行(shotPrompt→首帧图→I2V);产物经资产库轮询 ----------
   const videoGen = useCreatorAssetVideo(projectId);
   const [frameAssetId, setFrameAssetId] = useState<string | null>(null);
@@ -1288,6 +1319,8 @@ function BeatVideoPromptModal({
   const videoInfo = video.data ?? null;
   const frameReady = frameInfo?.status === "ready" && !!frameInfo.url;
   const durationSec = Math.max(1, Math.round(beat.durationMs / 1000));
+  // 生成方式(ADR-029):i2v=首帧图生视频;s2v=主体参考直出(需人物定妆照 + admin 配 S2V-01 路由)
+  const [videoMode, setVideoMode] = useState<"i2v" | "s2v">("i2v");
   // 渠道 prompt 上限 2000 字符(MiniMax);超长给压缩指引而不是直接报错
   const motionTooLong = motionPrompt.length > 2000;
 
@@ -1304,6 +1337,8 @@ function BeatVideoPromptModal({
         shotId,
         beatId: beatId ?? undefined,
         durationSec,
+        // ADR-029:带上人物定妆照参考(subject_reference),跨分镜锁人脸/人身
+        referenceAssetId: refAssetId,
       });
       setFrameAssetId(res.id);
     } catch (err) {
@@ -1312,12 +1347,16 @@ function BeatVideoPromptModal({
   };
 
   const genVideo = async () => {
-    if (!frameAssetId || !frameReady || motionTooLong) return;
+    // i2v:首帧图生视频(构图准);s2v:主体参考直出(S2V-01 锁人脸,无需首帧)
+    if (videoMode === "i2v" && (!frameAssetId || !frameReady)) return;
+    if (videoMode === "s2v" && !refAssetId) return;
+    if (motionTooLong) return;
     setVideoErr(null);
     try {
       const res = await videoGen.mutateAsync({
         prompt: motionPrompt.slice(0, 2000),
-        firstFrameAssetId: frameAssetId,
+        firstFrameAssetId: videoMode === "i2v" ? frameAssetId ?? undefined : undefined,
+        subjectRefAssetId: videoMode === "s2v" ? refAssetId : undefined,
         skill: "video.beat",
         durationSec: durationSec > 6 ? 10 : 6,
         shotId,
@@ -1410,9 +1449,33 @@ function BeatVideoPromptModal({
             <span className="vp-video-cell">
               <b>① 首帧</b>
               {!frameAssetId && (
-                <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
-                  用分镜提示词生成首帧
-                </button>
+                <>
+                  {consistencyRefs.chars.length > 0 && (
+                    <label className="vp-ref-row" title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)">
+                      人物参考
+                      <select value={refChoice} onChange={(e) => setRefChoice(e.target.value)}>
+                        <option value="auto">自动({consistencyRefs.chars[0]!.name} 定妆照)</option>
+                        {consistencyRefs.chars.map((c) => (
+                          <option key={c.assetId} value={c.assetId}>{c.name} 定妆照</option>
+                        ))}
+                        <option value="none">无参考</option>
+                      </select>
+                    </label>
+                  )}
+                  {consistencyRefs.scene && (
+                    <button
+                      type="button"
+                      className="graph-btn ghost"
+                      title="不消耗生成,直接复用场景定场图当首帧(同场景构图一致)"
+                      onClick={() => setFrameAssetId(consistencyRefs.scene!.assetId)}
+                    >
+                      用「{consistencyRefs.scene.name}」定场图当首帧
+                    </button>
+                  )}
+                  <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
+                    用分镜提示词生成首帧
+                  </button>
+                </>
               )}
               {frameAssetId && (frameInfo?.status === "pending" || frameInfo?.status === "generating") && (
                 <span className="hint">生成中…(约 1~2 分钟)</span>
@@ -1434,11 +1497,36 @@ function BeatVideoPromptModal({
             <span className="vp-video-cell">
               <b>② 视频({durationSec > 6 ? 10 : 6}s)</b>
               {!videoAssetId && (
+                <span className="vp-ref-row" role="radiogroup" aria-label="视频生成方式">
+                  <label className="vp-ref-row" title="以首帧图为底做图生视频,构图准">
+                    <input type="radio" name="video-mode" checked={videoMode === "i2v"} onChange={() => setVideoMode("i2v")} />
+                    首帧 I2V
+                  </label>
+                  <label
+                    className="vp-ref-row"
+                    title="以定妆照为人物参考直出视频(S2V-01,锁人脸;需 admin 配 S2V-01 视频路由)"
+                    style={!refAssetId ? { opacity: 0.5 } : undefined}
+                  >
+                    <input
+                      type="radio"
+                      name="video-mode"
+                      checked={videoMode === "s2v"}
+                      disabled={!refAssetId}
+                      onChange={() => setVideoMode("s2v")}
+                    />
+                    主体参考 S2V
+                  </label>
+                </span>
+              )}
+              {!videoAssetId && videoMode === "s2v" && !refAssetId && (
+                <span className="hint">本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成</span>
+              )}
+              {!videoAssetId && (
                 <button
                   type="button"
                   className="graph-btn primary"
-                  disabled={!frameReady || motionTooLong || videoGen.isPending}
-                  title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : "首帧就绪后出视频"}
+                  disabled={(videoMode === "i2v" ? !frameReady : !refAssetId) || motionTooLong || videoGen.isPending}
+                  title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : videoMode === "i2v" ? "首帧就绪后出视频" : "以定妆照直出视频(锁人脸)"}
                   onClick={() => void genVideo()}
                 >
                   {videoGen.isPending ? "提交中…" : "🎬 生成视频"}

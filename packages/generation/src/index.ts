@@ -8,6 +8,8 @@ export interface GenerateImageRequest {
   prompt: string;
   width?: number;
   height?: number;
+  /** 人物主体参考图(data URL;定妆照)→ MiniMax subject_reference,跨分镜锁人脸/人身(ADR-029) */
+  subjectRefDataUrl?: string;
   signal?: AbortSignal;
 }
 
@@ -149,6 +151,10 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
     };
     if (req.firstFrameDataUrl) body.first_frame_image = req.firstFrameDataUrl;
     if (req.durationSec) body.duration = req.durationSec;
+    // 主体参考(ADR-029,S2V-01 锁人脸):注意视频接口字段是 image 数组,与图片接口的 image_file 不同
+    if (req.refDataUrls?.length) {
+      body.subject_reference = req.refDataUrls.map((u) => ({ type: "character", image: [u] }));
+    }
     let res: Response;
     try {
       res = await fetch(`${this.base}/video_generation`, {
@@ -227,17 +233,22 @@ export class MiniMaxImageGenerator implements ImageGenerator {
 
   async generate(req: GenerateImageRequest) {
     const timeoutMs = this.cfg.timeoutMs ?? 300_000;
+    const body: Record<string, unknown> = {
+      model: this.cfg.model ?? "image-01",
+      prompt: req.prompt,
+      width: req.width ?? 1024,
+      height: req.height ?? 1024,
+    };
+    // 人物主体参考(ADR-029):image_file 收公网 URL 或 base64 data URI
+    if (req.subjectRefDataUrl) {
+      body.subject_reference = [{ type: "character", image_file: req.subjectRefDataUrl }];
+    }
     let res: Response;
     try {
       res = await fetch(`${this.base}/image_generation`, {
         method: "POST",
         headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: this.cfg.model ?? "image-01",
-          prompt: req.prompt,
-          width: req.width ?? 1024,
-          height: req.height ?? 1024,
-        }),
+        body: JSON.stringify(body),
         signal: withTimeout(req.signal, timeoutMs),
       });
     } catch (err) {

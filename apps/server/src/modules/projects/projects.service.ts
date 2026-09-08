@@ -324,6 +324,7 @@ export class ProjectsService {
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
         slots: card.visual.slots.map((s) => ({
           slot: s.slot,
+          assetId: s.asset.assetId,
           // 图组:AssetRef.variant 优先(跨实体/跨槽位挂图,ADR-025),回落槽位名;旧单张:整行单 URL(null 键)
           url:
             urlOf.get(s.asset.assetId)?.get(s.asset.variant ?? s.slot) ??

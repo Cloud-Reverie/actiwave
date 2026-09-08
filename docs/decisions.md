@@ -302,3 +302,16 @@
 **前端**:首页 SSR(API_INTERNAL_URL 内部直连,失败降级空态),卡片直达 /works/[id]/play(标题画面即详情面,独立详情页后置);ActiwavePlayer(runtime-react,全内联样式):标题画面(封面降级渐变+菜单 开始/加载存档(有档才显)/结束游戏→onExit)/选角画面(候选大卡)/AVG 画面(背景/立绘/文本框/点击推进/选择卡浮层/BGM)/结束画面;SaveStorage port+localStorage 默认实现。创作端:graph 页剧情流 tab(切换/新建/双击改名/删除,dirty 拦截;布局/历史/乐观锁随线);项目画布「选角卡」entry 卡+SideSheet(人物↔线绑定+简介,即时落库);发布弹窗(可见性/封面资产网格/changelog/下线);变量编辑实体选择器(复合锚 `${entity}.${key}`);作品列表 ▶ 试玩。
 
 **实测与坑**:demo《雾都疑云》重构为双线全特性验收件(选角卡双候选/镜象共享 s0+end_lost/兄弟镜对峙与结局/双实体变量 gu.trust+shen.trust)。浏览器全流程通过:首页卡片→标题画面→选角→镜象序章两线一致→选择卡(实体变量效果)→守卫双线各自好结局→存档刷新加载恢复到拍→退出。**两个实测抓出的真 bug**:①画布变量子卡边 key 用裸变量名——实体变量同 key 时 React key 冲突崩溃(layout/edges 三处全部复合锚);②query 未就绪时 `lines ?? []` 每渲染新引用——下游 setNodes effect 无限循环(lines 必须 useMemo)。turbo dev 并发需 ≥ 任务数(--concurrency=16)。测试:server 99(新增 works-publish e11)/api 21/core 17/dsl 35。
+
+## ADR-029 · 跨分镜一致性:定妆照/定场图成为生成锚点(subject_reference + S2V-01)(2026-09-09)
+
+**背景**:文生图/文生视频逐拍独立生成 → 同一角色跨分镜人脸漂移、场地构图漂移。关键洞察:「跨镜视频一致性」收敛为「各拍首帧图之间的一致性」——I2V 那一跳是无损的,锚住首帧就锚住视频。
+
+**决策**:
+- **人物**:MiniMax image-01 `subject_reference`(同 `/v1/image_generation` 端点,零新渠道)——首帧生成带定妆照参考;视频侧 S2V-01 `subject_reference`。坑:两个接口字段名不同——图片是 `image_file`,视频是 `image` 数组,适配器两处映射分开。
+- **场地**:不加新渠道。场景拍复用定场图当首帧(零生成消耗);人物+场景同框以人脸锁定为主、场景靠 prompt 文字锚定。多图参考(豆包 Seedream 4.0/即梦,人物+场景同锚)与 MiniMax H3 全能参考评估后置(`VideoSubmitRequest.refDataUrls` 预留字段即为此)。
+- **数据流**:契约 `referenceAssetId`/`subjectRefAssetId`(uuid)→ server 校验(复用「可用图」三类规则:ready 单图/已采纳图组/上传图)→ provenance 落库(DB 单源)→ agent worker 读字节转 dataURL 透传适配器(共享 `jobs/asset-ref.ts`)。`CodexEntityInfo.slots` 增 `assetId` 字段,前端从设定集直接拿到定妆照资产 id。
+- **UI(拍级视频试产弹层)**:①首帧加「人物参考」选择器(默认自动取本拍 @ 到的第一个人物的定妆照,可切无参考/其他人物)+「用场景定场图当首帧」快捷;②视频加生成方式二选一(首帧 I2V 构图准 / 主体参考 S2V-01 锁人脸,两者至少其一,server 校验)。
+- **守卫**:S2V 模式路由模型名不含 "s2v"(不区分大小写)时 fail-fast,文案指向 admin /admin/llm 配 S2V-01 路由——不给渠道 400 猜谜。
+
+**实测(本地真实渠道)**:萧彻定妆照(image-01)→ 走廊夜话首帧带参考生成,人脸特征(五官/额饰/发际)跨图保持;S2V 守卫按预期拦截非 S2V 路由(任务 fail 且文案指明配法)。S2V-01 正向链路待生产配路由后验证。

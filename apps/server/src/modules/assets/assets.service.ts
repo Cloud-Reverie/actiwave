@@ -69,12 +69,17 @@ const GenerateAssetSchema = z.object({
   shotId: z.string().min(1).max(64).optional(),
   beatId: z.string().min(1).max(64).optional(),
   durationSec: z.number().int().min(1).max(15).optional(),
+  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
+  referenceAssetId: z.string().uuid().optional(),
 });
 
 /** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
 const GenerateVideoSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  firstFrameAssetId: z.string().uuid(),
+  /** I2V 模式必填;S2V 主体参考模式可省(与 subjectRefAssetId 至少其一,service 校验) */
+  firstFrameAssetId: z.string().uuid().optional(),
+  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
+  subjectRefAssetId: z.string().uuid().optional(),
   skill: z.string().max(100).default("video.beat"),
   durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
   shotId: z.string().min(1).max(64).optional(),
@@ -265,26 +270,22 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, slots };
   }
 
-  /** 发起视频生成(ADR-027):首帧+运动提示词建 kind=video 任务,agent 两段式执行(提交→自调度轮询) */
+  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务,agent 两段式执行 */
   async generateVideo(
     user: AuthUser,
     projectId: string,
-    input: { prompt: string; firstFrameAssetId: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
+    input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
   ): Promise<{ id: string; status: string }> {
     await this.assertOwnedProject(user, projectId);
-    const frame = (
-      await db.select().from(cAssets).where(and(eq(cAssets.id, input.firstFrameAssetId), eq(cAssets.projectId, projectId))).limit(1)
-    )[0];
-    if (!frame) throw new NotFoundException("首帧资产不存在(或不属于你)");
-    // 首帧来源三类:ready 单图任务(storageKey=完整 key)/采纳过的图组(tmp 残稿不行)/上传图片
-    let frameKey: string | null = null;
-    if (frame.kind === "image" && frame.storageKey) {
-      if (frame.status === "ready" && this.itemsOf(frame.provenance).length === 0) frameKey = frame.storageKey;
-      else if (!frame.storageKey.includes("/tmp/")) frameKey = frame.storageKey;
-    } else if (frame.kind === "image" && frame.source === "upload" && frame.storageKey) {
-      frameKey = frame.storageKey;
+    if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
+      throw new BadRequestException("首帧与人物主体参考至少传其一");
     }
-    if (!frameKey) throw new BadRequestException("首帧资产不可用:需 ready 的图片任务、已采纳的图组或上传图片");
+    const frame = input.firstFrameAssetId
+      ? await this.assertUsableImage(projectId, input.firstFrameAssetId, "首帧资产")
+      : null;
+    const subjectRef = input.subjectRefAssetId
+      ? await this.assertUsableImage(projectId, input.subjectRefAssetId, "人物主体参考图")
+      : null;
     const [row] = await db
       .insert(cAssets)
       .values({
@@ -295,7 +296,8 @@ export class AssetsService implements OnModuleInit {
           prompt: input.prompt,
           skill: input.skill,
           durationSec: input.durationSec,
-          firstFrameAssetId: frame.id,
+          firstFrameAssetId: frame?.id,
+          subjectRefAssetId: subjectRef?.id,
           shotId: input.shotId,
           beatId: input.beatId,
         },
@@ -317,6 +319,23 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, status: "pending" };
   }
 
+  /** 可用图资产校验(视频首帧/人物参考共用):ready 单图任务、已采纳图组(tmp 残稿不行)、上传图片 */
+  private async assertUsableImage(projectId: string, assetId: string, label: string) {
+    const row = (
+      await db.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).limit(1)
+    )[0];
+    if (!row) throw new NotFoundException(`${label}不存在(或不属于你)`);
+    let key: string | null = null;
+    if (row.kind === "image" && row.storageKey) {
+      if (row.status === "ready" && this.itemsOf(row.provenance).length === 0) key = row.storageKey;
+      else if (!row.storageKey.includes("/tmp/")) key = row.storageKey;
+    } else if (row.kind === "image" && row.source === "upload" && row.storageKey) {
+      key = row.storageKey;
+    }
+    if (!key) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
+    return row;
+  }
+
   /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
   async generate(
     user: AuthUser,
@@ -332,9 +351,14 @@ export class AssetsService implements OnModuleInit {
       shotId?: string;
       beatId?: string;
       durationSec?: number;
+      /** 人物主体参考图(ADR-029:定妆照 → MiniMax subject_reference) */
+      referenceAssetId?: string;
     },
   ): Promise<{ id: string; status: string }> {
     await this.assertOwnedProject(user, projectId);
+    if (input.referenceAssetId) {
+      await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
+    }
     const [row] = await db
       .insert(cAssets)
       .values({
@@ -353,6 +377,7 @@ export class AssetsService implements OnModuleInit {
           shotId: input.shotId,
           beatId: input.beatId,
           durationSec: input.durationSec,
+          referenceAssetId: input.referenceAssetId,
         },
         createdBy: user.id,
       })
@@ -1073,19 +1098,20 @@ export class AssetsController {
       height?: number;
       entitySlug?: string;
       slot?: string;
-    },
+    } & { shotId?: string; beatId?: string; durationSec?: number; referenceAssetId?: string },
   ) {
     return this.assets.generate(user, id, input);
   }
 
-  /** 发起视频生成(ADR-027):首帧+运动提示词建 kind=video 任务入队 */
+  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务入队 */
   @Post(":id/assets/video")
   generateVideo(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Body(new ZodValidationPipe(GenerateVideoSchema)) input: {
       prompt: string;
-      firstFrameAssetId: string;
+      firstFrameAssetId?: string;
+      subjectRefAssetId?: string;
       skill: string;
       durationSec: 6 | 10;
       shotId?: string;

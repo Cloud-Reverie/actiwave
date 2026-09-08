@@ -3124,6 +3124,24 @@ tr.beat-anchored td.beat-anchor-cell {
   color: #374151;
 }
 
+/* 人物参考选择(ADR-029):首帧行的定妆照参考下拉 */
+.vp-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.vp-ref-row select {
+  font-size: 12px;
+  padding: 3px 6px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+}
+
 .vp-frame {
   width: 100%;
   max-height: 150px;

@@ -24,6 +24,27 @@ it("MiniMax 生成请求超时:挂死 fetch 被中断并抛可读错误", async 
 
 // ---------- 视频生成器(ADR-027) ----------
 
+it("MiniMaxImageGenerator:subjectRefDataUrl 映射 subject_reference(ADR-029)", async () => {
+  const calls = videoFetchStub([
+    { url: /\/image_generation$/, body: { data: { image_urls: ["https://cdn.minimax.io/a.png"] }, base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxImageGenerator({ apiKey: "sk-test" });
+  const { images } = await g.generate({ prompt: "雪夜长廊", subjectRefDataUrl: "data:image/jpeg;base64,BB" });
+  expect(images[0]!.url).toBe("https://cdn.minimax.io/a.png");
+  expect(calls[0]!.body).toMatchObject({
+    subject_reference: [{ type: "character", image_file: "data:image/jpeg;base64,BB" }],
+  });
+});
+
+it("MiniMaxImageGenerator:无参考图时不带 subject_reference 字段", async () => {
+  const calls = videoFetchStub([
+    { url: /\/image_generation$/, body: { data: { image_urls: ["https://cdn.minimax.io/a.png"] }, base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxImageGenerator({ apiKey: "sk-test" });
+  await g.generate({ prompt: "雪夜长廊" });
+  expect(calls[0]!.body).not.toHaveProperty("subject_reference");
+});
+
 it("MockVideoGenerator:submit 后 query 先 processing 后 succeeded", async () => {
   const g = new MockVideoGenerator({ delayMs: 30 });
   const { taskId } = await g.submit({ prompt: "镜头缓缓推近" });
@@ -68,6 +89,20 @@ it("MiniMaxVideoGenerator:submit 带 first_frame_image/duration,返回 task_id",
     first_frame_image: "data:image/jpeg;base64,AA",
     duration: 10,
   });
+});
+
+it("MiniMaxVideoGenerator:refDataUrls 映射 subject_reference(ADR-029,S2V-01;字段是 image 数组)", async () => {
+  const calls = videoFetchStub([
+    { url: /\/video_generation$/, body: { task_id: "t-200", base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "S2V-01" });
+  const { taskId } = await g.submit({ prompt: "人物转身", refDataUrls: ["data:image/jpeg;base64,CC"] });
+  expect(taskId).toBe("t-200");
+  expect(calls[0]!.body).toMatchObject({
+    model: "S2V-01",
+    subject_reference: [{ type: "character", image: ["data:image/jpeg;base64,CC"] }],
+  });
+  expect(calls[0]!.body).not.toHaveProperty("first_frame_image");
 });
 
 it("MiniMaxVideoGenerator:渠道业务错(base_resp≠0)抛可读错误", async () => {
