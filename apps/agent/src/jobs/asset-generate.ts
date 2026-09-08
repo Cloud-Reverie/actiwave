@@ -14,7 +14,7 @@ import { and, eq } from "drizzle-orm";
 import { cAssets, cLlmModels, cLlmProviders, cLlmRoutes } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";
 import { decryptSecret } from "@actiwave/llm";
-import { MiniMaxImageGenerator, MockImageGenerator, type ImageGenerator } from "@actiwave/generation";
+import { createImageGenerator, degradeImageRequest, type Degradation, type ImageGenerator } from "@actiwave/generation";
 import type { StorageAdapter } from "@actiwave/storage";
 import { assetGenerateJob, type QueueAdapter } from "@actiwave/queue";
 import { loadImageDataUrl } from "./asset-ref";
@@ -27,6 +27,8 @@ interface AssetGenerateInput {
   height?: number;
   /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
   referenceAssetId?: string;
+  /** 生成时按模型能力做的参数级适配记录(ADR-031;语义级缺失不落此,直接 failed) */
+  degradations?: Degradation[];
 }
 
 /** 图组任务的 provenance 形态(items 每槽位自带 prompt/尺寸;ext=已成功,error=失败原因,由本 worker 回写) */
@@ -39,7 +41,7 @@ interface ImagesetItem {
   error?: string;
 }
 
-/** skill → 图片生成器(路由 join 查询;密钥 AES 解密,APP_SECRET 在进程 env) */
+/** skill → 图片生成器(路由 join 查询;密钥 AES 解密,工厂按 provider type 装配;model 透传给适配器供能力表细分) */
 async function resolveImageGenerator(db: ActiwaveDb, appSecret: string, skill: string): Promise<{ generator: ImageGenerator; model: string }> {
   const rows = await db
     .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
@@ -51,14 +53,11 @@ async function resolveImageGenerator(db: ActiwaveDb, appSecret: string, skill: s
   const row = rows[0];
   if (!row) throw new Error(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
   const apiKey = decryptSecret(row.provider.apiKeyEnc, appSecret);
-  const generator =
-    row.provider.type === "minimax"
-      ? new MiniMaxImageGenerator({ apiKey, baseUrl: row.provider.baseUrl })
-      : new MockImageGenerator();
+  const generator = createImageGenerator(row.provider.type, { apiKey, baseUrl: row.provider.baseUrl, model: row.model.model });
   return { generator, model: row.model.model };
 }
 
-/** 生成单张并转存 tmp;返回 ext(厂方 URL 是临时签名,spike 已证会过期)。key 不含扩展名 */
+/** 生成单张并转存 tmp;返回 ext 与降级记录(厂方 URL 是临时签名,spike 已证会过期)。key 不含扩展名 */
 async function generateOne(
   generator: ImageGenerator,
   storage: StorageAdapter,
@@ -67,8 +66,15 @@ async function generateOne(
   width?: number,
   height?: number,
   subjectRefDataUrl?: string,
-): Promise<string> {
-  const { images } = await generator.generate({ prompt, width, height, subjectRefDataUrl });
+  model?: string,
+): Promise<{ ext: string; degradations: Degradation[] }> {
+  // 能力降级(ADR-031):参数级差异自动适配并记录;语义级缺失(模型不收人物参考图)抛错由调用侧落败
+  const degraded = degradeImageRequest({ prompt, width, height, subjectRefDataUrl }, generator.capabilities(), { model });
+  if (degraded.fatal) throw new Error(degraded.fatal);
+  if (degraded.degradations.length) {
+    console.warn(`[agent] 图片生成按${model ? ` ${model}` : ""} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
+  }
+  const { images } = await generator.generate(degraded.request);
   if (images.length === 0) throw new Error("生成服务未返回图片");
   // 产物下载同样不能无限挂:签名 URL 过期前要完成转存
   const res = await fetch(images[0]!.url, { signal: AbortSignal.timeout(120_000) });
@@ -76,7 +82,7 @@ async function generateOne(
   const body = new Uint8Array(await res.arrayBuffer());
   const ext = res.headers.get("content-type")?.includes("png") ? "png" : "jpg";
   await storage.put(`${key}.${ext}`, body);
-  return ext;
+  return { ext, degradations: degraded.degradations };
 }
 
 export async function registerAssetGenerate(deps: {
@@ -104,11 +110,14 @@ export async function registerAssetGenerate(deps: {
         // 每槽位落一次库:进程被杀/超时后重试只补缺 ext 的槽位,已成功的产物不重生成。
         const dir = `${asset.projectId}/tmp/${assetId}`;
         let failed = 0;
+        const taskDegradations: Degradation[] = [];
         for (const it of items) {
           if (it.ext) continue; // 重试:已成功槽位直接跳过
           delete it.error;
           try {
-            it.ext = await generateOne(generator, storage, `${dir}/${it.slot}`, it.prompt, it.width, it.height);
+            const one = await generateOne(generator, storage, `${dir}/${it.slot}`, it.prompt, it.width, it.height, undefined, model);
+            it.ext = one.ext;
+            taskDegradations.push(...one.degradations);
             console.log(`[agent] asset ${assetId} slot=${it.slot} done (${model})`);
           } catch (err) {
             failed++;
@@ -117,7 +126,7 @@ export async function registerAssetGenerate(deps: {
           }
           await db
             .update(cAssets)
-            .set({ provenance: { ...input, items, model }, updatedAt: new Date() })
+            .set({ provenance: { ...input, items, model, ...(taskDegradations.length ? { degradations: taskDegradations } : {}) }, updatedAt: new Date() })
             .where(eq(cAssets.id, assetId));
         }
         if (failed > 0) {
@@ -132,7 +141,7 @@ export async function registerAssetGenerate(deps: {
         }
         await db
           .update(cAssets)
-          .set({ status: "ready", storageKey: dir, provenance: { ...input, items, model }, meta: null, updatedAt: new Date() })
+          .set({ status: "ready", storageKey: dir, provenance: { ...input, items, model, ...(taskDegradations.length ? { degradations: taskDegradations } : {}) }, meta: null, updatedAt: new Date() })
           .where(eq(cAssets.id, assetId));
         console.log(`[agent] asset ${assetId} imageset ready → ${dir} ×${items.length}(${model})`);
         return;
@@ -147,11 +156,17 @@ export async function registerAssetGenerate(deps: {
       if (input.referenceAssetId && !subjectRefDataUrl) {
         throw new Error("人物参考图资产不可用(已删除或尚无产物)");
       }
-      const ext = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height, subjectRefDataUrl ?? undefined);
-      const key = `${asset.projectId}/tmp/${assetId}.${ext}`;
+      const one = await generateOne(generator, storage, `${asset.projectId}/tmp/${assetId}`, input.prompt, input.width, input.height, subjectRefDataUrl ?? undefined, model);
+      const key = `${asset.projectId}/tmp/${assetId}.${one.ext}`;
       await db
         .update(cAssets)
-        .set({ status: "ready", storageKey: key, provenance: { ...input, model }, meta: null, updatedAt: new Date() })
+        .set({
+          status: "ready",
+          storageKey: key,
+          provenance: { ...input, model, ...(one.degradations.length ? { degradations: one.degradations } : {}) },
+          meta: null,
+          updatedAt: new Date(),
+        })
         .where(eq(cAssets.id, assetId));
       console.log(`[agent] asset ${assetId} ready → ${key}(${model})`);
     } catch (err) {

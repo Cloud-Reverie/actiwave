@@ -7,6 +7,7 @@
  * 语义级缺失(模型不收主体参考、参考与首尾帧互斥)返回 fatal 由调用方失败——
  * 防静默丢人脸参考后烧钱产出废片。
  */
+import type { Degradation } from "./degrade";
 
 export interface VideoSubmitRequest {
   /** 运动/时间轴提示词(Beat.videoprompt.motionPrompt);server 入口已限 2000,渠道各自上限由能力表声明 */
@@ -64,11 +65,8 @@ export interface VideoCapabilities {
 }
 
 /** 一次参数级适配的记录(写入任务 provenance,详情可见实际发生的降级) */
-export interface VideoDegradation {
-  field: string;
-  from: string;
-  to: string;
-}
+/** 一次参数级适配的记录(见 degrade.ts 通用形状) */
+export type VideoDegradation = Degradation;
 
 export interface DegradeVideoResult {
   /** 适配能力后的请求(fatal 时原样返回) */

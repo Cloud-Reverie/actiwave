@@ -1,5 +1,5 @@
 /** Mock 生成器(CI/本地无真实渠道):字段宽松接受,能力声明全开(降级引擎对它不触发) */
-import type { GenerateImageRequest, ImageGenerator } from "./image";
+import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import type { VideoCapabilities, VideoGenerator, VideoSubmitRequest, VideoTaskStatus } from "./video";
 
 export interface MockImageOptions {
@@ -11,6 +11,9 @@ export interface MockImageOptions {
 export class MockImageGenerator implements ImageGenerator {
   readonly name = "mock-image";
   constructor(private opts: MockImageOptions = {}) {}
+  capabilities(): ImageCapabilities {
+    return { subjectRefs: 99, maxPromptChars: 100_000 };
+  }
   async generate(req: GenerateImageRequest) {
     if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
     const url =

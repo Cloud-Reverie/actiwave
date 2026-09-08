@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MockProvider, generateStructured, stripThink, ThinkFilter } from "./index";
+import {
+  MockProvider,
+  MiniMaxProvider,
+  createChatProvider,
+  degradeChatRequest,
+  generateStructured,
+  streamOrChat,
+  stripThink,
+  ThinkFilter,
+  type LLMProvider,
+} from "./index";
 import { parseSSEChunk } from "./minimax";
 
 describe("stripThink / ThinkFilter", () => {
@@ -71,5 +81,53 @@ describe("parseSSEChunk(MiniMax 流式协议)", () => {
     expect(
       parseSSEChunk('{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}'),
     ).toEqual({ content: "", usage: { promptTokens: 10, completionTokens: 5 } });
+  });
+});
+
+// ---------- 能力声明与降级(ADR-031) ----------
+
+describe("capabilities + degradeChatRequest + 工厂", () => {
+  it("MiniMax/Mock 能力全开;maxOutputTokens 缺省=不限", () => {
+    expect(new MiniMaxProvider({ apiKey: "sk" }).capabilities()).toEqual({ temperature: true, streaming: true });
+    expect(new MockProvider().capabilities()).toEqual({ temperature: true, streaming: true });
+  });
+
+  it("降级:模型不收 temperature → 丢弃;maxTokens 超上限 → clamp;干净通过零记录", () => {
+    const caps = { temperature: false, streaming: true, maxOutputTokens: 4096 };
+    const r = degradeChatRequest({ model: "r1", messages: [], temperature: 0.7, maxTokens: 12000 }, caps);
+    expect(r.degradations).toEqual([
+      { field: "temperature", from: "0.7", to: "丢弃(模型不支持 temperature)" },
+      { field: "maxTokens", from: "12000", to: "4096(模型上限)" },
+    ]);
+    expect(r.request.temperature).toBeUndefined();
+    expect(r.request.maxTokens).toBe(4096);
+    const openCaps = { temperature: true, streaming: true, maxOutputTokens: 4096 };
+    const pass = degradeChatRequest({ model: "m3", messages: [], temperature: 0.8, maxTokens: 1000 }, openCaps);
+    expect(pass.degradations).toHaveLength(0);
+    expect(pass.request.temperature).toBe(0.8);
+  });
+
+  it("streamOrChat:不支持流式的 provider 降级为 chat 单 delta 流", async () => {
+    const fake: LLMProvider = {
+      name: "no-stream",
+      capabilities: () => ({ temperature: true, streaming: false }),
+      chat: async () => ({ content: "完整正文", usage: { promptTokens: 2, completionTokens: 4 } }),
+      stream: async function* () {
+        throw new Error("不该走到这");
+      },
+    };
+    const events = [];
+    for await (const ev of streamOrChat(fake, { model: "m", messages: [] })) events.push(ev);
+    expect(events).toEqual([
+      { type: "delta", text: "完整正文" },
+      { type: "done", usage: { promptTokens: 2, completionTokens: 4 } },
+    ]);
+  });
+
+  it("工厂:minimax/mock 正确映射,未知类型显式抛错", () => {
+    expect(createChatProvider("minimax", { apiKey: "sk" })).toBeInstanceOf(MiniMaxProvider);
+    expect(createChatProvider("mock")).toBeInstanceOf(MockProvider);
+    expect(() => createChatProvider("openai")).toThrow(/未知的 LLM 渠道类型 "openai"/);
+    expect(() => createChatProvider("minimax")).toThrow(/需要配置/);
   });
 });

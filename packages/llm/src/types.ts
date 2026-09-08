@@ -31,10 +31,62 @@ export interface ChatResult {
 /** 流式事件:delta = 增量正文(已滤推理段);done = 结束(带 usage,可能缺失) */
 export type StreamEvent = { type: "delta"; text: string } | { type: "done"; usage?: TokenUsage };
 
+/** chat 模型能力声明(ADR-031):轴只列真实互操作差异;不发明数字(maxOutputTokens 缺省=不限/未知) */
+export interface LlmCapabilities {
+  /** 是否接受 temperature 参数(部分推理系模型不收) */
+  temperature: boolean;
+  /** 是否支持流式(SSE 消费方据此降级,见 streamOrChat) */
+  streaming: boolean;
+  /** 单请求 max_tokens 上限;undefined=不限 */
+  maxOutputTokens?: number;
+}
+
 export interface LLMProvider {
   readonly name: string;
+  /** 当前渠道的能力声明(调用方降级依据) */
+  capabilities(): LlmCapabilities;
   chat(req: ChatRequest): Promise<ChatResult>;
   stream(req: ChatRequest): AsyncIterable<StreamEvent>;
+}
+
+/** 一次参数级适配的记录(chat 无任务资产,仅日志不留 provenance) */
+export interface LlmDegradation {
+  field: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * chat 降级引擎(纯函数,ADR-031;与 generation 包的视频/图片降级同构):
+ * 两轴都可安全降级,无 fatal——temperature 模型不收 → 丢弃;maxTokens 超上限 → clamp。
+ * 降级仅记录不落库(chat 是同步请求/响应,无任务资产 provenance 可挂),由消费方 warn 留痕。
+ */
+export function degradeChatRequest(
+  req: ChatRequest,
+  caps: LlmCapabilities,
+): { request: ChatRequest; degradations: LlmDegradation[] } {
+  const degradations: LlmDegradation[] = [];
+  const out = { ...req };
+  if (out.temperature !== undefined && !caps.temperature) {
+    degradations.push({ field: "temperature", from: String(out.temperature), to: "丢弃(模型不支持 temperature)" });
+    delete out.temperature;
+  }
+  if (out.maxTokens !== undefined && caps.maxOutputTokens !== undefined && out.maxTokens > caps.maxOutputTokens) {
+    degradations.push({ field: "maxTokens", from: String(out.maxTokens), to: `${caps.maxOutputTokens}(模型上限)` });
+    out.maxTokens = caps.maxOutputTokens;
+  }
+  return { request: out, degradations };
+}
+
+/** 能力感知的流式入口:模型不支持流式时用 chat 包装成单 delta 流(消费方无感) */
+export async function* streamOrChat(provider: LLMProvider, req: ChatRequest): AsyncIterable<StreamEvent> {
+  if (provider.capabilities().streaming) {
+    yield* provider.stream(req);
+    return;
+  }
+  const result = await provider.chat(req);
+  if (result.content) yield { type: "delta", text: result.content };
+  yield { type: "done", usage: result.usage };
 }
 
 /** 剥离内联推理段:<think>…</think>(MiniMax-M3 等推理模型会把思考塞进 content) */

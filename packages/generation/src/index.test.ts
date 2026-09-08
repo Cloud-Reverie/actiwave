@@ -4,7 +4,9 @@ import {
   MiniMaxImageGenerator,
   MockVideoGenerator,
   MiniMaxVideoGenerator,
+  createImageGenerator,
   createVideoGenerator,
+  degradeImageRequest,
   degradeVideoRequest,
   type VideoCapabilities,
 } from "./index";
@@ -236,4 +238,39 @@ it("工厂:minimax/mock 正确映射,未知类型显式抛错", () => {
   expect(createVideoGenerator("mock")).toBeInstanceOf(MockVideoGenerator);
   expect(() => createVideoGenerator("kling")).toThrow(/未知视频渠道类型 "kling"/);
   expect(() => createVideoGenerator("minimax")).toThrow(/需要配置/);
+});
+
+// ---------- 图片能力声明与降级(ADR-031) ----------
+
+it("图片能力表:image-01 家族支持单人物参考;Mock 全开", () => {
+  expect(new MiniMaxImageGenerator({ apiKey: "sk" }).capabilities()).toEqual({ subjectRefs: 1, maxPromptChars: 2000 });
+  expect(new MiniMaxImageGenerator({ apiKey: "sk", model: "Something-New" }).capabilities()).toEqual({ subjectRefs: 1, maxPromptChars: 2000 });
+  expect(new MockImageGenerator().capabilities()).toEqual({ subjectRefs: 99, maxPromptChars: 100_000 });
+});
+
+it("图片降级:模型不支持人物参考图 → fatal(语义级,不静默丢定妆照参考)", () => {
+  const caps = { subjectRefs: 0, maxPromptChars: 2000 };
+  const r = degradeImageRequest({ prompt: "x", subjectRefDataUrl: "data:image/jpeg;base64,AA" }, caps, { model: "img-x" });
+  expect(r.fatal).toMatch(/模型 img-x 不支持人物参考图/);
+  expect(r.fatal).toMatch(/admin \/admin\/llm/);
+  expect(r.degradations).toHaveLength(0);
+});
+
+it("图片降级:提示词超长截断;干净请求原样通过", () => {
+  const caps = { subjectRefs: 1, maxPromptChars: 2000 };
+  const r = degradeImageRequest({ prompt: "景".repeat(2500), subjectRefDataUrl: "data:;base64,A", width: 1024, height: 1536 }, caps);
+  expect(r.request.prompt).toHaveLength(2000);
+  expect(r.degradations).toEqual([{ field: "prompt", from: "2500 字", to: "截断至 2000 字" }]);
+  const clean = { prompt: "雪夜长廊", subjectRefDataUrl: "data:;base64,A" };
+  const pass = degradeImageRequest(clean, caps);
+  expect(pass.request).toEqual(clean);
+  expect(pass.degradations).toHaveLength(0);
+  expect(pass.fatal).toBeUndefined();
+});
+
+it("图片工厂:minimax/mock 正确映射,未知类型显式抛错", () => {
+  expect(createImageGenerator("minimax", { apiKey: "sk" })).toBeInstanceOf(MiniMaxImageGenerator);
+  expect(createImageGenerator("mock")).toBeInstanceOf(MockImageGenerator);
+  expect(() => createImageGenerator("doubao")).toThrow(/未知图片渠道类型 "doubao"/);
+  expect(() => createImageGenerator("minimax")).toThrow(/需要配置/);
 });

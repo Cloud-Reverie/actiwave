@@ -5,6 +5,7 @@
  */
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
+import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -135,12 +136,14 @@ export class LlmSkillController {
     res.raw.setHeader("connection", "keep-alive");
     res.raw.flushHeaders?.();
     try {
-      for await (const ev of resolved.provider.stream({
+      const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
         model: resolved.model,
         messages,
         maxTokens: resolved.maxTokens ?? def.maxTokens,
         temperature: resolved.temperature ?? def.temperature,
-      })) {
+      });
+      // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
+      for await (const ev of streamOrChat(resolved.provider, req)) {
         if (ev.type === "delta") {
           res.raw.write(`data: ${JSON.stringify({ type: "delta", text: ev.text })}\n\n`);
         } else {

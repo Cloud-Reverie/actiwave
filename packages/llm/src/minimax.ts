@@ -7,6 +7,7 @@ import {
   ThinkFilter,
   type ChatRequest,
   type ChatResult,
+  type LlmCapabilities,
   type LLMProvider,
   type StreamEvent,
   type TokenUsage,
@@ -54,6 +55,11 @@ export class MiniMaxProvider implements LLMProvider {
   constructor(private cfg: MiniMaxConfig) {
     this.base = (cfg.baseUrl ?? "https://api.minimax.chat/v1").replace(/\/$/, "");
     this.timeoutMs = cfg.timeoutMs ?? 300_000;
+  }
+
+  capabilities(): LlmCapabilities {
+    // 国内站 chat/completions 全系收 temperature、支持流式;maxOutputTokens 未核实不设
+    return { temperature: true, streaming: true };
   }
 
   private body(req: ChatRequest, stream: boolean) {

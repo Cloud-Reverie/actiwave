@@ -344,3 +344,16 @@
 **明确不做**:图片 worker 工厂对称化(后续);豆包/可灵/Vidu 真实适配器(等有账号;能力轴已为它们预留:多参考上限/互斥/区间时长);server/api 契约不动。
 
 **实测**:generation 19 测(原 10 全保+新增:三张能力表/降级规则全覆盖/工厂映射与未知抛错);server 99 全绿(asset-video e2e 走 mock 路由全链路 submit→poll→ready);agent+server typecheck 通过(顺手修掉 ADR-029 遗留的两处 `string|null` TS 错,坑见 P-45)。本地真实渠道冒烟:S2V 模式路由 Hailuo-2.3 → fail-fast 新文案「模型 MiniMax-Hailuo-2.3 不支持人物主体参考(需 S2V 类模型;admin /admin/llm 调整路由或改用首帧模式)」,零渠道费用;Hailuo I2V 6s 正常路径回归 ready。**坑**:dev 常驻 `tsup --watch` 会在 git stash 窗口用旧 src 覆盖 dist(P-44),stash 验证基线后必须强制重建涉改库包。
+
+## ADR-031 · 能力声明+降级推广:图片生成器与 chat 生成器(2026-09-09,ADR-030 续)
+
+**背景**:ADR-030 在视频侧建立「适配器能力声明 → 纯函数降级引擎 → 工厂」三层后,图片与 chat 两条链路仍各留旧形态:图片 worker 内联三元(未知 provider type 静默当 Mock,视频侧已修的同款毛病)、路由配置的模型名根本没传给图片生成器(永远用适配器默认 image-01);chat 侧 switch 私有在 server `LlmService.instantiate`,参数(maxTokens/temperature)无任何按模型能力的适配。
+
+**决策**:
+- **图片侧(与视频完全同构)**:`ImageCapabilities{subjectRefs, maxPromptChars}` + `degradeImageRequest`(语义级 fatal:模型不收人物参考图——静默丢定妆照=烧钱产废片;参数级:prompt 截断)+ `createImageGenerator` 工厂。**尺寸/宽高比轴明确后置**:image-01 的尺寸边界没有可信官方数据,不发明数字(宁可少降级不虚报)。agent `resolveImageGenerator` 改工厂并 **model 透传**(修正:路由配的模型名此前没进适配器,能力表按模型名细分也无从谈起)。
+- **chat 侧(轻轴但真实)**:`LlmCapabilities{temperature, streaming, maxOutputTokens?}`(可选=不限,同样不发明数字);`degradeChatRequest` 两轴皆可安全降级故 **无 fatal**——temperature 模型不收→丢弃, maxTokens 超上限→clamp;**降级仅 console.warn 留痕**:chat 是同步请求/响应,没有任务资产 provenance 可挂。`streamOrChat` 能力感知流式入口(不支持流式的模型自动降级为 chat 单 delta 流,SSE 消费方无感);`createChatProvider` 工厂下沉 @actiwave/llm,server `instantiate` 委托之(未知类型维持 400 语义)。消费点:controller.run(SSE)与 runSkillOnce(非流式/JSON)统一走 `LlmService.fitRequest`。
+- **共享形状**:generation 包提取 `Degradation{field,from,to}`(视频/图片同源);llm 包独立定义同形 `LlmDegradation`(两包互不依赖的既有边界不动)。
+
+**明确不做**:audio 模态(消费为零);chat 的 context window 轴(prompt 无法可信截断,不做假降级);DB 侧能力覆盖列(代码声明为单源)。
+
+**实测**:generation 23 测(19→23)、llm 18 测(14→18,含 streamOrChat 降级包装)、server 99 全绿、agent/server typecheck、P-43 干净构建。真实渠道冒烟:SSE skill 执行(codex.profile.expand,M3 真渠道)经 fitRequest+streamOrChat 增量流正常;带定妆照参考的图片生成 ready、`provenance.model=image-01`(model 透传生效)、零降级记录。运维注:重启 agent 前留意在途任务——图片 worker 是单发 handler,进程被杀任务卡 generating,需手工置 failed 再 /retry(视频侧有 vendorTaskId 续传,图片侧无)。

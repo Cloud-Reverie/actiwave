@@ -4,7 +4,17 @@
  * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { MockProvider, MiniMaxProvider, decryptSecret, encryptSecret, maskSecret, generateStructured, type LLMProvider, type TokenUsage } from "@actiwave/llm";
+import {
+  createChatProvider,
+  decryptSecret,
+  degradeChatRequest,
+  encryptSecret,
+  maskSecret,
+  generateStructured,
+  type ChatRequest,
+  type LLMProvider,
+  type TokenUsage,
+} from "@actiwave/llm";
 import type { ZodType } from "zod";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage } from "@actiwave/db";
 import { db } from "../../infra/db/client";
@@ -116,16 +126,23 @@ export class LlmService {
     };
   }
 
+  /** 工厂装配(ADR-031:switch 下沉 @actiwave/llm;未知类型维持 400 语义) */
   private instantiate(type: string, baseUrl: string, apiKeyEnc: string): LLMProvider {
     const apiKey = decryptApiKey(apiKeyEnc);
-    switch (type) {
-      case "minimax":
-        return new MiniMaxProvider({ apiKey, baseUrl });
-      case "mock":
-        return new MockProvider();
-      default:
-        throw new BadRequestException(`未知的 LLM 渠道类型 "${type}"`);
+    try {
+      return createChatProvider(type, { apiKey, baseUrl });
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : `未知的 LLM 渠道类型 "${type}"`);
     }
+  }
+
+  /** 按模型能力适配请求参数(ADR-031);chat 无任务资产,降级仅 warn 日志留痕 */
+  fitRequest(provider: LLMProvider, model: string, skill: string, req: ChatRequest): ChatRequest {
+    const { request, degradations } = degradeChatRequest(req, provider.capabilities());
+    if (degradations.length) {
+      console.warn(`[llm] skill "${skill}" 模型 ${model} 参数降级: ${degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
+    }
+    return request;
   }
 
   /** 用量落库(失败不阻塞主流程;成本=token×单价,毫元) */
@@ -334,12 +351,12 @@ export class LlmService {
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
     const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
     const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
-    const req = {
+    const req = this.fitRequest(resolved.provider, resolved.model, skill, {
       model: resolved.model,
       messages,
       maxTokens: resolved.maxTokens ?? def.maxTokens,
       temperature: resolved.temperature ?? def.temperature,
-    };
+    });
     if (opts.schema) {
       // generateStructured 内部自行调 chat 并做 JSON 抽取+校验;usage 暂不回传(旁路流水)
       const data = await generateStructured(resolved.provider, req, opts.schema);

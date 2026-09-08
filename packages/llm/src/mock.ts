@@ -1,5 +1,5 @@
 /** Mock provider:测试/CI/无 key 开发用——契约即实现,不烧钱(docs/agents.md §3) */
-import type { ChatRequest, ChatResult, LLMProvider, StreamEvent } from "./types";
+import type { ChatRequest, ChatResult, LlmCapabilities, LLMProvider, StreamEvent } from "./types";
 
 export interface MockOptions {
   /** 固定回复或按请求生成;缺省回显最后一条 user 消息 */
@@ -11,6 +11,10 @@ export class MockProvider implements LLMProvider {
   readonly name = "mock";
 
   constructor(private opts: MockOptions = {}) {}
+
+  capabilities(): LlmCapabilities {
+    return { temperature: true, streaming: true };
+  }
 
   private resolve(req: ChatRequest): string {
     if (typeof this.opts.reply === "function") return this.opts.reply(req);

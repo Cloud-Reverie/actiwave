@@ -1,6 +1,6 @@
 /** MiniMax 适配器:image-01(同步)+ /v1/video_generation 系(两段式);视频能力按模型名细分(ADR-030) */
 import { friendlyAbort, withTimeout } from "./http";
-import type { GenerateImageRequest, ImageGenerator } from "./image";
+import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import type { VideoCapabilities, VideoGenerator, VideoSubmitRequest, VideoTaskStatus } from "./video";
 
 export interface MiniMaxImageConfig {
@@ -148,6 +148,11 @@ export class MiniMaxImageGenerator implements ImageGenerator {
   private base: string;
   constructor(private cfg: MiniMaxImageConfig) {
     this.base = (cfg.baseUrl ?? "https://api.minimax.chat/v1").replace(/\/$/, "");
+  }
+
+  capabilities(): ImageCapabilities {
+    // image-01 家族:单人物参考;未知模型名同表(按模型名细分预留,原则同视频侧)
+    return { subjectRefs: 1, maxPromptChars: 2000 };
   }
 
   async generate(req: GenerateImageRequest) {
