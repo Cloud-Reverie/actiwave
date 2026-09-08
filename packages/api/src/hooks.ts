@@ -16,6 +16,7 @@ import type {
   CodexEntityUpdateInput,
   CodexSlotSetInput,
   AssetFolderCreateInput,
+  AssetVideoGenerateInput,
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
@@ -349,6 +350,30 @@ export function useCreatorBeatVideoPrompt() {
 }
 
 // ---------- 资产库(ADR-025) ----------
+
+/** 发起视频生成(ADR-027):秒回 assetId,状态用 useCreatorAssetWatch 轮询 */
+export function useCreatorAssetVideo(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AssetVideoGenerateInput) => api.creatorGenerateVideo(projectId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
+  });
+}
+
+/** 资产状态轮询(视频/首帧图共用):assetId 为 null 时不查询;进行中 3s 一次,终态停止 */
+export function useCreatorAssetWatch(projectId: string, assetId: string | null) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "assets", "watch", assetId],
+    queryFn: () => api.creatorGetAsset(projectId, assetId!),
+    enabled: projectId.length > 0 && assetId !== null,
+    refetchInterval: (q) => {
+      const st = q.state.data?.status;
+      return st === "pending" || st === "generating" ? 3_000 : false;
+    },
+    refetchIntervalInBackground: true,
+    staleTime: 0,
+  });
+}
 
 /** 目录内容(folderId 缺省=项目根;目录移动/重命名后置,无需跨目录失效) */
 export function useCreatorAssetLibrary(projectId: string, folderId: string | null) {

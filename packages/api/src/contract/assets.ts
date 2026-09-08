@@ -37,6 +37,11 @@ export const AssetGenerateSchema = z.object({
   /** 采纳时回填实体卡 visual.slots 的目标(ADR-021;缺省纯预览,不回填) */
   entitySlug: z.string().min(1).max(64).optional(),
   slot: z.string().min(1).max(32).optional(),
+  /** 溯源信息(ADR-027 首帧先行:首帧任务记拍/拍号;生成不消费,仅任务列表展示) */
+  shotId: z.string().min(1).max(64).optional(),
+  beatId: z.string().min(1).max(64).optional(),
+  /** 拍秒数(首帧竖/横比推导的辅助信息;生成不消费) */
+  durationSec: z.number().int().min(1).max(15).optional(),
 });
 export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
 
@@ -52,6 +57,11 @@ export const AssetTaskSchema = z.object({
   projectTitle: z.string(),
   /** provenance.entitySlug 对应的实体卡名;实体已删时回退显示 slug */
   entityName: z.string().nullable(),
+  /** 拍级溯源(ADR-027 首帧/视频任务):provenance.shotId/beatId 原样透传 */
+  shotId: z.string().nullable(),
+  beatId: z.string().nullable(),
+  /** 视频任务秒数 */
+  durationSec: z.number().nullable(),
   slot: z.string().nullable(),
   prompt: z.string().nullable(),
   skill: z.string().nullable(),
@@ -148,13 +158,43 @@ export const assetAdoptEndpoint = defineEndpoint({
 export const assetRetryEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/{assetId}/retry",
-    summary: "重试失败任务(置回 pending 再入队;图组只补失败槽位,已成功的不重生成)",
+    summary: "重试失败任务(置回 pending 再入队;图组只补失败槽位;视频任务在途丢失轮询时也可续传)",
     tag: "创作端",
     auth: true,
     params: { id: z.uuid(), assetId: z.uuid() },
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
-    extraErrors: { 400: "仅失败的任务可重试", 404: "资产不存在(或不属于你)" },
+    extraErrors: { 400: "仅失败的任务可重试(视频在途任务需已提交渠道)", 404: "资产不存在(或不属于你)" },
+});
+
+/**
+ * 视频生成任务(ADR-027):首帧+运动提示词 → 渠道 I2V 异步任务。
+ * prompt 是渠道约束(MiniMax ≤2000 字符),与 videoprompt 快照的 20000 上限不同;超长先压缩再生成。
+ */
+export const AssetVideoGenerateSchema = z.object({
+  prompt: z.string().min(1).max(2000),
+  /** 首帧资产(本项目内 ready 的图片任务/上传图) */
+  firstFrameAssetId: z.string().uuid(),
+  /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
+  skill: z.string().max(100).default("video.beat"),
+  durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
+  /** 溯源信息(任务列表展示/按拍过滤用,不参与生成) */
+  shotId: z.string().min(1).max(64).optional(),
+  beatId: z.string().min(1).max(64).optional(),
+});
+export type AssetVideoGenerateInput = z.infer<typeof AssetVideoGenerateSchema>;
+
+export const assetVideoGenerateEndpoint = defineEndpoint({
+    method: "POST",
+    path: "/api/creator/projects/{id}/assets/video",
+    summary: "发起视频生成(首帧先行:建 kind=video 任务入队,agent 提交渠道并轮询;秒回 assetId)",
+    tag: "创作端",
+    auth: true,
+    params: { id: z.uuid() },
+    body: AssetVideoGenerateSchema,
+    response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
+    successStatus: 201,
+    extraErrors: { 400: "首帧资产不可用或参数非法", 404: "作品或首帧资产不存在(或不属于你)" },
 });
 
 // ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------
@@ -300,6 +340,7 @@ export const assetDeleteEndpoint = defineEndpoint({
 
 export const assetEndpoints = [
   assetGenerateEndpoint,
+  assetVideoGenerateEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
   assetRetryEndpoint,
