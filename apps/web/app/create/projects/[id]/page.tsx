@@ -336,20 +336,23 @@ export default function ProjectCanvasPage() {
     setDraft((d) => (d ? { ...d, title, synopsis } : d));
     setSidePanel(null);
   }, []);
-  const commitVar = useCallback((decl: VariableDecl) => {
-    const varId = `${decl.entity ?? ""}.${decl.key}`;
-    setDraft((d) => {
-      if (!d) return d;
-      const i = d.variables.findIndex((v) => `${v.entity ?? ""}.${v.key}` === varId);
-      const variables =
-        i >= 0
-          ? d.variables.map((v) => (`${v.entity ?? ""}.${v.key}` === varId ? decl : v))
-          : [...d.variables, decl];
-      return { ...d, variables };
-    });
-    setSidePanel(null);
-    setEditVarKey(null);
-  }, []);
+  /** 编辑按打开时的旧复合锚(editVarKey)定位替换——改名/改类型都更新原声明;无锚即新增 */
+  const commitVar = useCallback(
+    (decl: VariableDecl) => {
+      setDraft((d) => {
+        if (!d) return d;
+        const i = editVarKey
+          ? d.variables.findIndex((v) => `${v.entity ?? ""}.${v.key}` === editVarKey)
+          : -1;
+        const variables =
+          i >= 0 ? d.variables.map((v, j) => (j === i ? decl : v)) : [...d.variables, decl];
+        return { ...d, variables };
+      });
+      setSidePanel(null);
+      setEditVarKey(null);
+    },
+    [editVarKey],
+  );
   const deleteVar = useCallback(
     (varId: string) => {
       const used = usage[varId] ?? 0;
@@ -629,12 +632,21 @@ export default function ProjectCanvasPage() {
             )}
             {sidePanel === "var" && draft && (
               <VarControls
+                key={editVarKey ?? "new"}
                 existingKeys={draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`)}
                 usage={usage}
                 decl={editingVar}
+                siblings={
+                  editingVar
+                    ? draft.variables.filter(
+                        (v) => v.key === editingVar.key && Boolean(v.entity) === Boolean(editingVar.entity),
+                      )
+                    : []
+                }
                 entities={codexEntities}
                 onCommit={commitVar}
                 onDelete={deleteVar}
+                onSelectSibling={(varId) => setEditVarKey(varId)}
               />
             )}
             {sidePanel === "selection" && <SelectionControls id={id} lines={lines} />}

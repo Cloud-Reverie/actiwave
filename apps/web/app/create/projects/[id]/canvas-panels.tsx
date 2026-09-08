@@ -1,9 +1,10 @@
 "use client";
-import { displayVar } from "@actiwave/dsl";
+import { displayVar, MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
 import { creatorProjectsQueryRoot, useCreatorCodex, useCreatorStorylines, useSaveSelection } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
+import { Modal } from "@/components/modal";
 
 /**
  * 作品画布 · SideSheet 业务控件:premise/style 长文本、作品信息(标题/简介)、
@@ -160,49 +161,77 @@ export function VarsListControls({
   );
 }
 
-/** 变量编辑/新建。新建可填 key;编辑态 key 只读(它是分支图/分镜的引用锚,改名=断链)。
- *  删除:被引用(usage>0)时禁用并提示。提交只写画布草稿,顶栏「保存」才落库。 */
+/** 实体卡主图 URL(portrait 优先,与设定集/主角集同序);无图返回 null */
+function entityAvatar(e: CodexEntityInfo | undefined): string | null {
+  if (!e) return null;
+  return (
+    e.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
+    e.media.slots.find((s) => s.url)?.url ??
+    null
+  );
+}
+
+/** 变量编辑/新建(行式布局)。
+ *  编辑态「变量种类」只读(不支持全局↔实体切换,避免引用迁移复杂度);
+ *  实体变量多一行归属者卡(头像+名+简介):点击弹主角列表,选中即切换编辑
+ *  同 key 的该人物声明(页面按 varId 重挂本面板);新建态在此选归属主角。
+ *  名字可改,但被引用(usage>0)时拦截改名防断链。提交只写画布草稿,顶栏「保存」才落库。 */
 export function VarControls({
   existingKeys,
   usage,
   decl,
+  siblings,
   entities,
   onCommit,
   onDelete,
+  onSelectSibling,
 }: {
   existingKeys: string[];
   usage: Record<string, number>;
   decl: VariableDecl | null;
-  /** 实体选择(实体变量归属;ADR-028) */
+  /** 编辑态:同 key 同组的全部声明(实体变量归属者切换的数据源) */
+  siblings: VariableDecl[];
+  /** 人物实体(归属者头像/名/简介) */
   entities: CodexEntityInfo[];
   onCommit: (decl: VariableDecl) => void;
   onDelete: (varId: string) => void;
+  /** 切换编辑同 key 的另一实体声明 */
+  onSelectSibling: (varId: string) => void;
 }) {
+  const editing = decl !== null;
   const [key, setKey] = useState(decl?.key ?? "");
+  const [kind, setKind] = useState<"global" | "entity">(decl?.entity ? "entity" : "global");
   const [entity, setEntity] = useState(decl?.entity ?? "");
   const [type, setType] = useState<string>(decl?.type ?? "number");
   const [initialText, setInitialText] = useState<string>(decl ? valueToText(decl.initial) : "0");
   const [minText, setMinText] = useState(decl?.min !== undefined ? String(decl.min) : "");
   const [maxText, setMaxText] = useState(decl?.max !== undefined ? String(decl.max) : "");
   const [description, setDescription] = useState(decl?.description ?? "");
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  const editing = decl !== null;
-  const keyError =
-    !editing && !VAR_KEY_RE.test(key)
-      ? "key 需以小写字母开头的 camelCase"
-      : !editing && existingKeys.includes(key)
-        ? "key 已存在"
+  const selfId = decl ? `${decl.entity ?? ""}.${decl.key}` : "";
+  const used = usage[displayVar(decl?.entity, decl?.key ?? "")] ?? 0;
+  const effEntity = editing ? (decl!.entity ?? "") : kind === "entity" ? entity : "";
+  const newId = `${effEntity}.${key}`;
+
+  const keyError = !VAR_KEY_RE.test(key)
+    ? "key 需以小写字母开头的 camelCase"
+    : existingKeys.some((id) => id === newId && id !== selfId)
+      ? "同名变量已存在"
+      : editing && used > 0 && key !== decl!.key
+        ? `被 ${used} 处引用,改名会断链;先清理引用再改名`
         : null;
   const min = minText.trim() === "" ? undefined : Number(minText);
   const max = maxText.trim() === "" ? undefined : Number(maxText);
   const rangeError =
     type === "number" && min !== undefined && max !== undefined && min > max ? "min 不能大于 max" : null;
-  const valid = !keyError && !rangeError && (editing || key.length > 0);
+  const needOwner = !editing && kind === "entity" && !entity;
+  const valid = !keyError && !rangeError && key.length > 0 && !needOwner;
 
   const commit = () => {
     const next: VariableDecl = {
-      key: decl?.key ?? key,
-      ...(entity ? { entity } : {}),
+      key,
+      ...(effEntity ? { entity: effEntity } : {}),
       type: type as VariableDecl["type"],
       initial: textToValue(type, initialText),
       ...(type === "number" && min !== undefined && Number.isFinite(min) ? { min } : {}),
@@ -212,51 +241,119 @@ export function VarControls({
     onCommit(next);
   };
 
-  const used = usage[displayVar(decl?.entity, decl?.key ?? "")] ?? 0;
+  const isEntityVar = editing ? Boolean(decl!.entity) : kind === "entity";
+  const ownerSlug = editing ? decl!.entity : entity;
+  const ownerEntity = entities.find((e) => e.slug === ownerSlug);
+  const ownerAvatar = entityAvatar(ownerEntity);
 
   return (
     <>
-      <input value={decl?.key ?? key} readOnly={editing} maxLength={64} placeholder="变量 key(camelCase)" onChange={(e) => setKey(e.target.value)} />
-      {keyError && <p className="form-error">{keyError}</p>}
-      <select value={entity} onChange={(e) => setEntity(e.target.value)} title="实体变量归属(空=全局变量)">
-        <option value="">全局变量</option>
-        {entities.map((e) => (
-          <option key={e.slug} value={e.slug}>
-            {e.name}({e.slug}) 的变量
-          </option>
-        ))}
-      </select>
-      <select value={type} onChange={(e) => {
-        setType(e.target.value);
-        setInitialText(e.target.value === "number" ? "0" : e.target.value === "boolean" ? "false" : "");
-      }}>
-        <option value="number">数值 number</option>
-        <option value="boolean">布尔 boolean</option>
-        <option value="string">文本 string</option>
-      </select>
-      {type === "boolean" ? (
-        <select value={initialText} onChange={(e) => setInitialText(e.target.value)}>
-          <option value="false">false</option>
-          <option value="true">true</option>
-        </select>
-      ) : (
+      <div className="var-field">
+        <label>名字</label>
         <input
-          value={initialText}
-          placeholder="初值"
-          onChange={(e) => setInitialText(e.target.value)}
+          value={key}
+          maxLength={64}
+          placeholder="变量 key(camelCase)"
+          onChange={(e) => setKey(e.target.value)}
         />
-      )}
-      {type === "number" && (
-        <div className="graph-panel-row">
-          <input value={minText} placeholder="min(可选)" onChange={(e) => setMinText(e.target.value)} />
-          <input value={maxText} placeholder="max(可选)" onChange={(e) => setMaxText(e.target.value)} />
+      </div>
+      {keyError && <p className="form-error">{keyError}</p>}
+
+      <div className="var-field">
+        <label>类型</label>
+        <select
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value);
+            setInitialText(e.target.value === "number" ? "0" : e.target.value === "boolean" ? "false" : "");
+          }}
+        >
+          <option value="number">数值 number</option>
+          <option value="boolean">布尔 boolean</option>
+          <option value="string">文本 string</option>
+        </select>
+      </div>
+
+      <div className="var-field">
+        <label>变量种类</label>
+        {editing ? (
+          <p className="var-kind-readonly">{decl!.entity ? "实体变量" : "全局变量"}</p>
+        ) : (
+          <div className="graph-panel-row" role="radiogroup" aria-label="变量种类">
+            <button
+              type="button"
+              className={`var-kind-opt${kind === "global" ? " active" : ""}`}
+              onClick={() => setKind("global")}
+            >
+              全局变量
+            </button>
+            <button
+              type="button"
+              className={`var-kind-opt${kind === "entity" ? " active" : ""}`}
+              onClick={() => setKind("entity")}
+            >
+              实体变量
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isEntityVar && (
+        <div className="var-field">
+          <label>归属主角</label>
+          <button type="button" className="var-owner-card" onClick={() => setPickerOpen(true)}>
+            {ownerAvatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- 面板小图,不走 next/image 管线
+              <img src={ownerAvatar} alt={ownerEntity?.name ?? ""} />
+            ) : (
+              <span className="var-owner-avatar">{ownerEntity?.name?.slice(0, 1) ?? "+"}</span>
+            )}
+            <span className="var-owner-text">
+              <strong>{ownerEntity?.name ?? ownerSlug ?? "点击选择主角"}</strong>
+              {ownerEntity?.profile && <small>{ownerEntity.profile.replace(/\s+/g, " ").slice(0, 60)}{ownerEntity.profile.length > 60 ? "…" : ""}</small>}
+            </span>
+          </button>
+          {editing && siblings.length > 1 && (
+            <p className="graph-panel-hint dim">点卡片切换到同名的其他主角变量(切换未保存的修改会丢弃)。</p>
+          )}
+          {needOwner && <p className="graph-panel-hint dim">点卡片选择归属主角。</p>}
         </div>
       )}
-      {rangeError && <p className="form-error">{rangeError}</p>}
-      <input value={description} maxLength={200} placeholder="说明(可选)" onChange={(e) => setDescription(e.target.value)} />
+
+      <div className="var-field">
+        <label>初始值</label>
+        {type === "boolean" ? (
+          <select value={initialText} onChange={(e) => setInitialText(e.target.value)}>
+            <option value="false">false</option>
+            <option value="true">true</option>
+          </select>
+        ) : (
+          <input value={initialText} onChange={(e) => setInitialText(e.target.value)} />
+        )}
+      </div>
+
+      {type === "number" && (
+        <>
+          <div className="var-field">
+            <label>最小值(可选)</label>
+            <input value={minText} onChange={(e) => setMinText(e.target.value)} />
+          </div>
+          <div className="var-field">
+            <label>最大值(可选)</label>
+            <input value={maxText} onChange={(e) => setMaxText(e.target.value)} />
+          </div>
+          {rangeError && <p className="form-error">{rangeError}</p>}
+        </>
+      )}
+
+      <div className="var-field">
+        <label>说明(可选)</label>
+        <input value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+
       <div className="graph-panel-actions">
         <button type="button" className="graph-btn primary" disabled={!valid} onClick={commit}>
-          {editing ? "保存到画布" : "添加到画布"}
+          {editing ? "保存" : "添加"}
         </button>
         {editing && (
           <button
@@ -264,13 +361,77 @@ export function VarControls({
             className="graph-btn danger"
             disabled={used > 0}
             title={used > 0 ? `被 ${used} 处守卫/效果引用,先清理引用再删除` : "从画布删除该变量"}
-            onClick={() => onDelete(`${decl.entity ?? ""}.${decl.key}`)}
+            onClick={() => onDelete(selfId)}
           >
-            🗑 删除变量{used > 0 ? `(被引用 ${used} 处)` : ""}
+            删除{used > 0 ? `(被引用 ${used} 处)` : ""}
           </button>
         )}
       </div>
       <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
+
+      {pickerOpen && editing && (
+        <Modal title="选择归属主角" onClose={() => setPickerOpen(false)} width={360}>
+          <ul className="var-owner-list">
+            {siblings.map((s) => {
+              const e = entities.find((x) => x.slug === s.entity);
+              const av = entityAvatar(e);
+              const current = s.entity === decl!.entity;
+              return (
+                <li key={`${s.entity ?? ""}.${s.key}`}>
+                  <button
+                    type="button"
+                    className="var-owner-row"
+                    disabled={current}
+                    title={current ? "当前编辑的声明" : `切换到 ${e?.name ?? s.entity} 的同名变量`}
+                    onClick={() => {
+                      setPickerOpen(false);
+                      if (s.entity) onSelectSibling(`${s.entity}.${s.key}`);
+                    }}
+                  >
+                    {av ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- 面板小图,不走 next/image 管线
+                      <img src={av} alt="" />
+                    ) : (
+                      <span className="var-owner-avatar">{e?.name?.slice(0, 1) ?? "?"}</span>
+                    )}
+                    <span>{e?.name ?? s.entity}</span>
+                    {current && <span className="var-owner-current">当前</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Modal>
+      )}
+      {pickerOpen && !editing && (
+        <Modal title="选择归属主角" onClose={() => setPickerOpen(false)} width={360}>
+          <ul className="var-owner-list">
+            {entities.map((e) => {
+              const av = entityAvatar(e);
+              return (
+                <li key={e.slug}>
+                  <button
+                    type="button"
+                    className="var-owner-row"
+                    onClick={() => {
+                      setEntity(e.slug);
+                      setPickerOpen(false);
+                    }}
+                  >
+                    {av ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- 面板小图,不走 next/image 管线
+                      <img src={av} alt="" />
+                    ) : (
+                      <span className="var-owner-avatar">{e.name.slice(0, 1)}</span>
+                    )}
+                    <span>{e.name}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Modal>
+      )}
     </>
   );
 }
