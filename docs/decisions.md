@@ -357,3 +357,15 @@
 **明确不做**:audio 模态(消费为零);chat 的 context window 轴(prompt 无法可信截断,不做假降级);DB 侧能力覆盖列(代码声明为单源)。
 
 **实测**:generation 23 测(19→23)、llm 18 测(14→18,含 streamOrChat 降级包装)、server 99 全绿、agent/server typecheck、P-43 干净构建。真实渠道冒烟:SSE skill 执行(codex.profile.expand,M3 真渠道)经 fitRequest+streamOrChat 增量流正常;带定妆照参考的图片生成 ready、`provenance.model=image-01`(model 透传生效)、零降级记录。运维注:重启 agent 前留意在途任务——图片 worker 是单发 handler,进程被杀任务卡 generating,需手工置 failed 再 /retry(视频侧有 vendorTaskId 续传,图片侧无)。
+
+## ADR-032 · chat 生成器:非流式语义、流式传输(2026-09-09)
+
+**背景**:`MiniMaxProvider.chat()` 此前用非流式请求等完整响应。长生成(beat-videoprompt 30~90s、M3 推理段计 token)期间连接上没有任何字节流动,两层风险:①provider 侧被网关/中间层当空闲连接掐断;②浏览器侧——nginx 默认 `proxy_read_timeout 60s`,90s 的同步请求(AI 生成 mutation)在生产必被 504。需求拍板:generator 内部流式接收,收完聚合返回;网页不需要流式,等结果即可。
+
+**决策**:
+- **`chat()` 改非流式语义、流式传输**:请求体带 `stream:true + include_usage`,逐 chunk 聚合完整正文(结束统一 `stripThink`,与逐段 ThinkFilter 等价)、收末尾 usage,返回值仍是 `ChatResult`——调用方(`runSkillOnce`/`generateStructured`)与网页零改动,这正是「内部流式保活、外部一次交付」。超时语义不变(withTimeout 管握手+读尽,总时长 300s 上限)。
+- **顺手修既有缺口**:`parseSSEChunk` 此前对 SSE chunk 里的业务错误(`base_resp≠0`,200 状态码)返回 null 静默吞掉——补 `error` 字段,chat 聚合与 stream 增量两条路径遇错误 chunk 都抛可读错误。抽取 `post()`(握手校验)与 `sse()`(data 行遍历)共用。
+- **nginx `/api/`(生产 80/443 + 本地 docker conf)补两行**:`proxy_read_timeout 180s`(长 AI 请求;更外层是 CF free 边缘 ~100s 上限,beat-videoprompt 30~90s 在界内,超过得走任务化)与 `proxy_buffering off`(否则 SSE skill 执行会被 nginx 缓冲攒住,前端逐字渲染失效)。
+- **边界**:视频/图片生成不受影响(本就是异步任务+轮询);mock provider 契约即实现,不动。
+
+**实测**:llm 20 测(18→20:流式聚合含 think 过滤/usage/请求体断言 stream:true、错误 chunk 双路径抛错);server 99 全绿;真实渠道直连 M3 冒烟——`chat()` 3.3s 返回完整正文+usage。nginx conf 待下次部署生效(deploy.sh 安装并 reload)。

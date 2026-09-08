@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import { z } from "zod";
 import {
   MockProvider,
@@ -129,5 +129,54 @@ describe("capabilities + degradeChatRequest + 工厂", () => {
     expect(createChatProvider("mock")).toBeInstanceOf(MockProvider);
     expect(() => createChatProvider("openai")).toThrow(/未知的 LLM 渠道类型 "openai"/);
     expect(() => createChatProvider("minimax")).toThrow(/需要配置/);
+  });
+});
+
+// ---------- chat 非流式语义、流式传输(ADR-032) ----------
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** 构造真实 SSE 响应(ReadableStream,模拟渠道分块下发) */
+function sseResponse(lines: string[]): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      const enc = new TextEncoder();
+      for (const l of lines) c.enqueue(enc.encode(l));
+      c.close();
+    },
+  });
+  return new Response(body, { status: 200 });
+}
+
+describe("MiniMaxProvider.chat 流式传输聚合", () => {
+  it("请求体带 stream:true;聚合完整结果(滤 think、收 usage)", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (_u: unknown, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return sseResponse([
+          `data: {"choices":[{"delta":{"content":"<think>推理段</think>"}}]}\n\n`,
+          `data: {"choices":[{"delta":{"content":"第一"}}]}\n\n`,
+          `data: {"choices":[{"delta":{"content":"段正文"}}]}\n\n`,
+          `data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n`,
+          "data: [DONE]\n\n",
+        ]);
+      },
+    );
+    const p = new MiniMaxProvider({ apiKey: "sk" });
+    const r = await p.chat({ model: "MiniMax-M3", messages: [{ role: "user", content: "x" }] });
+    expect(bodies[0]).toMatchObject({ model: "MiniMax-M3", stream: true, stream_options: { include_usage: true } });
+    expect(r.content).toBe("第一段正文");
+    expect(r.usage).toEqual({ promptTokens: 10, completionTokens: 5 });
+  });
+
+  it("业务错误 chunk(base_resp≠0)抛可读错误——chat 与 stream 都不再静默吞", async () => {
+    vi.stubGlobal("fetch", async () => sseResponse([`data: {"base_resp":{"status_code":1026,"status_msg":"敏感内容"}}\n\n`]));
+    const p = new MiniMaxProvider({ apiKey: "sk" });
+    await expect(p.chat({ model: "m", messages: [] })).rejects.toThrow(/1026.*敏感内容/);
+    await expect(async () => {
+      for await (const _ of p.stream({ model: "m", messages: [] })) void _;
+    }).rejects.toThrow(/1026.*敏感内容/);
   });
 });

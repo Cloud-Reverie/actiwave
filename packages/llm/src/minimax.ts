@@ -13,12 +13,17 @@ import {
   type TokenUsage,
 } from "./types";
 
-/** 解析 SSE 数据行 → { content, usage };返回 null 表示该行不可用,`[DONE]` 由调用方处理 */
-export function parseSSEChunk(json: string): { content: string; usage?: TokenUsage } | null {
+/** 解析 SSE 数据行 → { content, usage, error? };返回 null 表示该行不可用,`[DONE]` 由调用方处理 */
+export function parseSSEChunk(json: string): { content: string; usage?: TokenUsage; error?: string } | null {
   const chunk = JSON.parse(json) as {
     choices?: Array<{ delta?: { content?: string } }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+    base_resp?: { status_code: number; status_msg: string };
   };
+  // 业务错误也可能走 200 + SSE chunk(此前被静默吞掉,ADR-032 修正)
+  if (chunk.base_resp && chunk.base_resp.status_code !== 0) {
+    return { content: "", error: `MiniMax ${chunk.base_resp.status_code}: ${chunk.base_resp.status_msg}` };
+  }
   const content = chunk.choices?.[0]?.delta?.content ?? "";
   const usage = chunk.usage
     ? { promptTokens: chunk.usage.prompt_tokens ?? 0, completionTokens: chunk.usage.completion_tokens ?? 0 }
@@ -74,56 +79,30 @@ export class MiniMaxProvider implements LLMProvider {
     };
   }
 
-  async chat(req: ChatRequest): Promise<ChatResult> {
+  /** 发起 chat/completions 请求并做握手层校验(非 2xx/无 body → 可读错误) */
+  private async post(req: ChatRequest, stream: boolean): Promise<Response> {
     let res: Response;
     try {
       res = await fetch(`${this.base}/chat/completions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(this.body(req, false)),
-        signal: withTimeout(req.signal, this.timeoutMs),
-      });
-    } catch (err) {
-      throw friendlyAbort(err, this.timeoutMs);
-    }
-    if (!res.ok) {
-      throw new Error(`MiniMax chat ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    }
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-      base_resp?: { status_code: number; status_msg: string };
-    };
-    // MiniMax 业务错误也可能 200(base_resp.status_code != 0)
-    if (data.base_resp && data.base_resp.status_code !== 0) {
-      throw new Error(`MiniMax chat ${data.base_resp.status_code}: ${data.base_resp.status_msg}`);
-    }
-    const usage = data.usage
-      ? { promptTokens: data.usage.prompt_tokens ?? 0, completionTokens: data.usage.completion_tokens ?? 0 }
-      : undefined;
-    return { content: stripThink(data.choices?.[0]?.message?.content ?? ""), usage };
-  }
-
-  async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
-    let res: Response;
-    try {
-      res = await fetch(`${this.base}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(this.body(req, true)),
         // signal 同时管握手与 body 读取:总时长超时即中断整个流
+        body: JSON.stringify(this.body(req, stream)),
         signal: withTimeout(req.signal, this.timeoutMs),
       });
     } catch (err) {
       throw friendlyAbort(err, this.timeoutMs);
     }
     if (!res.ok || !res.body) {
-      throw new Error(`MiniMax stream ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      throw new Error(`MiniMax ${stream ? "stream" : "chat"} ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
-    const filter = new ThinkFilter();
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    return res;
+  }
+
+  /** SSE data 行遍历(payload 已剥 data: 前缀,跳过空行与 [DONE];跨 chunk 分裂由行缓冲兜底) */
+  private async *sse(res: Response): AsyncGenerator<string> {
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
-    let usage: TokenUsage | undefined;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -134,13 +113,41 @@ export class MiniMaxProvider implements LLMProvider {
         buf = buf.slice(nl + 1);
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
-        const parsed = parseSSEChunk(payload);
-        if (!parsed) continue;
-        if (parsed.usage) usage = parsed.usage;
-        const text = filter.push(parsed.content);
-        if (text) yield { type: "delta", text };
+        if (payload && payload !== "[DONE]") yield payload;
       }
+    }
+  }
+
+  /**
+   * 非流式语义、流式传输(ADR-032):长生成期间非流式连接上没有任何字节流动,
+   * 会被网关/中间层当空闲连接掐断;流式保活,收完聚合为完整 ChatResult——
+   * 对外契约不变,调用方(runSkillOnce/generateStructured)零感知。
+   */
+  async chat(req: ChatRequest): Promise<ChatResult> {
+    const res = await this.post(req, true);
+    let full = "";
+    let usage: TokenUsage | undefined;
+    for await (const payload of this.sse(res)) {
+      const parsed = parseSSEChunk(payload);
+      if (!parsed) continue;
+      if (parsed.error) throw new Error(parsed.error);
+      if (parsed.usage) usage = parsed.usage;
+      full += parsed.content;
+    }
+    return { content: stripThink(full), usage };
+  }
+
+  async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
+    const res = await this.post(req, true);
+    const filter = new ThinkFilter();
+    let usage: TokenUsage | undefined;
+    for await (const payload of this.sse(res)) {
+      const parsed = parseSSEChunk(payload);
+      if (!parsed) continue;
+      if (parsed.error) throw new Error(parsed.error);
+      if (parsed.usage) usage = parsed.usage;
+      const text = filter.push(parsed.content);
+      if (text) yield { type: "delta", text };
     }
     const tail = filter.end();
     if (tail) yield { type: "delta", text: tail };
