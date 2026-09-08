@@ -272,3 +272,11 @@
 - **admin 配置(手动)**:provider(视频专用 key)→ 模型行 {MiniMax-Hailuo-2.3, modality:video} → route skill=video.beat;首帧路由 shot.beat.frame→image-01。无路由优雅降级 Mock。
 
 **后果与实测**:casbin 存量缺口:keyMatch2 下 `/api/creator/projects/*` 不匹配兄弟路径 `/api/creator/tasks`——该规则从未存在,此前被 admin 伞规则掩盖,迁移 0012 补 `('creator','/api/creator/tasks','GET')`。真实渠道全链路实测通过(本地 dev,同视频 key):弹层生首帧(image-01 真图 481KB)→ 生成视频(Hailuo-2.3,提交→ready 约 85s,862KB MP4,时长 5.875s,首帧构图保持)→ 弹层内播放 → 任务队列采纳 → 资产库 AI 目录视频卡播放。余额边界实测:余额为 0 时 submit 即 1008「insufficient balance」,状态机正确落 failed+meta.error,重试续成语义验证通过(用户充值后同链路成功)。已知待打磨:displayName 拍号是 beat 内部 id 而非拍序号(需 join 图数据,P1);跨拍首尾帧/subject_reference 注入立绘/H3 直出第二路径/整镜批量/音频轨均留 P1。
+
+### ADR-027 后记 · 视频渠道密钥统一到积分账号(2026-09-08 晚)
+
+**计费口径核实**(官方 Token Plan FAQ/视频定价页/迁移公告三处交叉):「已购积分」(1,000 积分=¥7,与按量刊例价 1:1 折算)覆盖文本/图像/语音/**视频部分档位**,排除项仅点名 MiniMax H3——即 Hailuo-2.3 / -Fast / 02 均可积分抵扣,按刊例价 Hailuo-2.3 768P 6s(¥2.00)≈286 积分/条、Fast(¥1.35)≈193 积分/条;此前「积分不覆盖视频」的结论只对 H3 成立,对 Hailuo 系是误读。套餐另含每日/一次性免费视频额度(用户账号送 3 次)。
+
+**决策**:视频生成与 LLM/生图**统一用同一账号(MM3/国内站)的 key**,废弃独立视频专用 provider——两账号并行时按量扣的是无积分账号的现金,统一后视频消费走积分池。`api.minimax.chat/v1` 同域即可调视频接口,无需独立域名。生产 `video.beat` 路由改指 MM3,minimax-video provider 停用留档;切换后生产真任务验证 ready。
+
+**运维坑两条**:①provider/model 表 id 无 DB 默认值,SQL 直插必须显式 `gen_random_uuid()`;②同一逻辑渠道在 dev 叫「MiniMax 国内站」、生产叫「MM3」——按名字操作 provider 的脚本必须先查名再执行,不能跨环境复制。
