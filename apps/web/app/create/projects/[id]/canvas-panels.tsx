@@ -273,7 +273,7 @@ export function VarControls({
   );
 }
 
-/** 选角卡编辑(ADR-028):prompt + 候选行(人物实体 ↔ 剧情流绑定 + 简介覆盖)。
+/** 主角集编辑(ADR-028 主角集改造):prompt + 候选行(人物实体 ↔ 剧情流绑定 + 简介覆盖)。
  *  即时落库(server 跨引用校验);≥2 行才可保存;单线项目禁配(开始游戏直进)。 */
 export function SelectionControls({ id, lines }: { id: string; lines: StorylineSummary[] }) {
   const { data: view } = useCreatorStorylines(id);
@@ -304,9 +304,9 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
     <>
       <p className="graph-panel-hint">
         多视角玩法(ADR-028):每行绑定一个人物实体与一条剧情流,开始游戏后玩家选视角进线。
-        单剧情流时不配选角卡(直接进入)。同一镜可被多线引用(镜象):共享同一份数据。
+        单剧情流时不配主角集(直接进入)。同一镜可被多线引用(镜象):共享同一份数据。
       </p>
-      {!multiLine && <p className="form-error">当前只有一条剧情流,无需选角卡(在剧情流画布 ➕ 新建线后再来配置)。</p>}
+      {!multiLine && <p className="form-error">当前只有一条剧情流,无需主角集(在剧情流画布 ➕ 新建线后再来配置)。</p>}
       <input
         value={prompt ?? ""}
         maxLength={2000}
@@ -356,7 +356,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
         ))}
       </ul>
       {saveSel.error && <p className="form-error">{(saveSel.error as Error).message}</p>}
-      {saveSel.isSuccess && <p className="graph-panel-hint">已保存选角卡。</p>}
+      {saveSel.isSuccess && <p className="graph-panel-hint">已保存主角集。</p>}
       <div className="graph-panel-actions" style={{ display: "flex", gap: 8 }}>
         <button
           type="button"
@@ -369,7 +369,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
             } satisfies ProjectSelection)
           }
         >
-          保存选角卡
+          保存主角集
         </button>
         <button
           type="button"

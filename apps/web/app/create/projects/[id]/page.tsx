@@ -13,10 +13,10 @@ import {
   useCreatorStorylines,
   useCreatorVariableUsage,
 } from "@actiwave/api/react";
-import type { StorylineSummary } from "@actiwave/api";
+import type { CodexEntityInfo, StorylineSummary } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
 import type { ProjectUpdateInput } from "@actiwave/api";
-import { displayVar, validateVariables, type VariableDecl } from "@actiwave/dsl";
+import { displayVar, MAIN_IMAGE_SLOT_ORDER, validateVariables, type VariableDecl } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -67,6 +67,16 @@ interface Draft {
   variables: VariableDecl[];
 }
 
+/** 主角集展示行:候选行 join codex 实体后的画布渲染数据(ADR-028 主角集改造) */
+interface CastRowView {
+  key: string;
+  name: string;
+  avatarUrl: string | null;
+  intro: string;
+  lineSlug: string;
+  lineTitle: string | null;
+}
+
 const STATUS_LABELS: Record<string, string> = { draft: "草稿", published: "已发布" };
 
 function draftOf(p: { status: string; title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: VariableDecl[] }): Draft {
@@ -99,10 +109,37 @@ export default function ProjectCanvasPage() {
   const { data: usageData } = useCreatorVariableUsage(id);
   const usage = useMemo<Record<string, number>>(() => usageData?.usage ?? {}, [usageData]);
   const { data: storylinesView } = useCreatorStorylines(id);
-  // useMemo 必须有:query 未就绪时 ?? [] 每渲染新引用,会把下游 setNodes effect 拖进无限循环
   const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
-  const { data: codexData } = useCreatorCodex(id);
-  const entities = codexData?.entities ?? [];
+  const { data: codexView } = useCreatorCodex(id);
+  const codexEntities = useMemo(() => codexView?.entities ?? [], [codexView]);
+
+  /** 主角集展示行(ADR-028 主角集改造):候选行 join codex 实体(头像特写/名/简介兜底) */
+  const castRows = useMemo<CastRowView[]>(() => {
+    const sel = storylinesView?.selection;
+    if (!sel) return [];
+    return sel.candidates.map((c, i) => {
+      const entity = codexEntities.find((e) => e.slug === c.character);
+      const avatarUrl =
+        entity?.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
+        entity?.media.slots.find((s) => s.url)?.url ??
+        null;
+      const intro = c.intro?.trim() || (entity ? summarize(entity.profile) : "");
+      return {
+        key: `cast:${i}`,
+        name: entity?.name ?? c.character,
+        avatarUrl,
+        intro,
+        lineSlug: c.storyline,
+        lineTitle: lines.find((l) => l.slug === c.storyline)?.title ?? null,
+      };
+    });
+  }, [storylinesView, codexEntities, lines]);
+  /** 边表用的行数据(与 castRows 同源;key→绑线) */
+  const castEdgeRows = useMemo(
+    () => castRows.map((r) => ({ key: r.key, lineSlug: r.lineSlug })),
+    [castRows],
+  );
+  const lineSlugs = useMemo(() => lines.map((l) => l.slug), [lines]);
   const [publishOpen, setPublishOpen] = useState(false);
 
   // ---------- 状态 ----------
@@ -138,12 +175,12 @@ export default function ProjectCanvasPage() {
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
     const varIds = d.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
-    const base = projectCanvasLayout(varIds);
-    setNodes(buildNodes(d, usage, lines, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
+    const base = projectCanvasLayout(varIds, castRows.map((r) => r.key), lineSlugs);
+    setNodes(buildNodes(d, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
     setSaveError(null);
-    // usage 异步后到:节点徽标等 usage 数据就绪后同步一次
-  }, [project, usage]); // eslint-disable-line react-hooks/exhaustive-deps
+    // usage/主角集/剧情线异步后到:数据就绪后由下方同步 effect 重建
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 回调(稳定引用,注入节点 data) ----------
   const openPanel = useCallback((panel: string) => setSidePanel(panel), []);
@@ -153,9 +190,10 @@ export default function ProjectCanvasPage() {
   }, []);
   const vtRouter = useTransitionRouter();
 
-  /** 双击入口卡 → 方向感知转场下钻(剧情流/设定集;新画布自卡片扩散,本画布收进「作」球) */
+  /** 双击入口卡 → 方向感知转场下钻(设定集/剧情线;新画布自卡片扩散,本画布收进「作」球)。
+   *  剧情线可带 slug 直达该线(主角链 storyline 卡下钻)。 */
   const openSubCanvas = useCallback(
-    (branch: "graph" | "codex", rect: DOMRect) => {
+    (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => {
       if (dirty) {
         setSaveError("有未保存的修改,请先「保存」或「放弃」再进入下级画布");
         return;
@@ -169,7 +207,8 @@ export default function ProjectCanvasPage() {
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
         root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
       }
-      vtRouter.push(`/create/projects/${id}/${branch}`);
+      const qs = storyline ? `?storyline=${encodeURIComponent(storyline)}` : "";
+      vtRouter.push(`/create/projects/${id}/${branch}${qs}`);
     },
     [dirty, id, vtRouter],
   );
@@ -177,16 +216,22 @@ export default function ProjectCanvasPage() {
   const callbacksRef = useRef({ openPanel, openVarEdit, openSubCanvas });
   callbacksRef.current = { openPanel, openVarEdit, openSubCanvas };
 
-  // ---------- 草稿变更 → 同步节点(保留现有位置;新变量落自动位) ----------
+  // ---------- 草稿/usage/主角集/剧情线变更 → 同步节点(保留现有位置;新卡落自动位) ----------
+  const chainFitRef = useRef(false);
   useEffect(() => {
     if (!draft) return;
     setNodes((prev) => {
       const cur = positionsOf(prev);
       const varIds = draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
-      const base = projectCanvasLayout(varIds);
-      return buildNodes(draft, usage, lines, base, callbacksRef.current, mergeLayout(base, cur));
+      const base = projectCanvasLayout(varIds, castRows.map((r) => r.key), lineSlugs);
+      return buildNodes(draft, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, cur));
     });
-  }, [draft, usage, lines]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 主角链(行卡/线卡)query 异步后到时首挂载 fitView 已过时——链路就位后重框一次
+    if (!chainFitRef.current && castRows.length + lines.length > 0) {
+      chainFitRef.current = true;
+      requestAnimationFrame(() => fitViewRef.current?.({ padding: 0.2, duration: 300 }));
+    }
+  }, [draft, usage, lines, castRows, lineSlugs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 面板提交(写画布草稿;顶栏「保存」才落库) ----------
   const commitPremise = useCallback((text: string) => {
@@ -241,7 +286,11 @@ export default function ProjectCanvasPage() {
   const autoLayout = useCallback(() => {
     const d = draft;
     if (!d) return;
-    const to = projectCanvasLayout(d.variables.map((v) => `${v.entity ?? ""}.${v.key}`));
+    const to = projectCanvasLayout(
+      d.variables.map((v) => `${v.entity ?? ""}.${v.key}`),
+      castRows.map((r) => r.key),
+      lineSlugs,
+    );
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -264,7 +313,7 @@ export default function ProjectCanvasPage() {
       }
     };
     requestAnimationFrame(step);
-  }, [draft]);
+  }, [draft, castRows, lineSlugs]);
 
   // ---------- 保存 / 放弃 ----------
   const contentDirty = draft && lastSavedRef.current ? !sameContent(draft, lastSavedRef.current) : false;
@@ -314,8 +363,10 @@ export default function ProjectCanvasPage() {
     return projectCanvasEdges(
       draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`),
       positionsOf(nodes),
+      castEdgeRows,
+      lineSlugs,
     ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
-  }, [draft, nodes]);
+  }, [draft, nodes, castEdgeRows, lineSlugs]);
 
   const varIdOf = (v: VariableDecl) => `${v.entity ?? ""}.${v.key}`;
   const editingVar = useMemo(
@@ -447,7 +498,7 @@ export default function ProjectCanvasPage() {
                           ? `编辑变量 ${editVarKey}`
                           : "添加变量"
                         : sidePanel === "selection"
-                          ? "选角卡(开局选角)"
+                          ? "主角集(开局选角)"
                           : "设定集"
             }
             onClose={() => setSidePanel(null)}
@@ -492,7 +543,7 @@ export default function ProjectCanvasPage() {
                 existingKeys={draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`)}
                 usage={usage}
                 decl={editingVar}
-                entities={entities}
+                entities={codexEntities}
                 onCommit={commitVar}
                 onDelete={deleteVar}
               />
@@ -506,20 +557,22 @@ export default function ProjectCanvasPage() {
   );
 }
 
-/** 节点集合构建:固定六卡 + 变量子卡;data 注入回调与显示字段 */
+/** 节点集合构建:固定卡 + 主角链(主角集卡→角色行卡×N→剧情线卡×N) + 变量子卡 */
 function buildNodes(
   d: Draft,
   usage: Record<string, number>,
   lines: StorylineSummary[],
+  castRows: CastRowView[],
   _base: LayoutMap,
   cbs: {
     openPanel: (p: string) => void;
     openVarEdit: (k: string | null) => void;
-    openSubCanvas: (branch: "graph" | "codex", rect: DOMRect) => void;
+    openSubCanvas: (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => void;
   },
   pos: LayoutMap,
 ): Node[] {
   const at = (id: string) => pos[id] ?? { x: 0, y: 0 };
+  const hasSelection = castRows.length > 0;
   const nodes: Node[] = [
     {
       id: "hub",
@@ -567,24 +620,16 @@ function buildNodes(
     },
     {
       id: "selection",
-      type: "entry",
+      type: "cast",
       position: at("selection"),
       data: {
-        icon: "🎭",
-        title: "选角卡",
-        subtitle: lines.length >= 2 ? "开局选角 · 点击编辑" : "多线后启用 · 点击查看",
-        onOpen: () => cbs.openPanel("selection"),
-      },
-    },
-    {
-      id: "graph",
-      type: "entry",
-      position: at("graph"),
-      data: {
-        icon: "🧭",
-        title: "剧情流",
-        subtitle: lines.length >= 2 ? `${lines.length} 条剧情线` : "分支图画布",
-        onOpen: (rect: DOMRect) => cbs.openSubCanvas("graph", rect),
+        title: "主角集",
+        subtitle: hasSelection
+          ? `${castRows.length} 位可选主角`
+          : lines.length >= 2
+            ? `${lines.length} 条剧情线 · 点击配置主角`
+            : "多线后启用 · 点击查看",
+        onEdit: () => cbs.openPanel("selection"),
       },
     },
     {
@@ -597,6 +642,32 @@ function buildNodes(
       },
     },
   ];
+  for (const row of castRows) {
+    nodes.push({
+      id: row.key,
+      type: "castRow",
+      position: at(row.key),
+      data: {
+        name: row.name,
+        avatarUrl: row.avatarUrl,
+        intro: row.intro,
+        lineTitle: row.lineTitle,
+        onEdit: () => cbs.openPanel("selection"),
+      },
+    });
+  }
+  for (const line of lines) {
+    nodes.push({
+      id: `line:${line.slug}`,
+      type: "storyline",
+      position: at(`line:${line.slug}`),
+      data: {
+        title: line.title,
+        shotHint: "双击进入分支图",
+        onOpen: (rect: DOMRect) => cbs.openSubCanvas("graph", rect, line.slug),
+      },
+    });
+  }
   for (const v of d.variables) {
     nodes.push({
       id: `var:${v.entity ?? ""}.${v.key}`,

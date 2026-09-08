@@ -36,7 +36,7 @@ export function FlowEdge(props: EdgeProps) {
 export const edgeTypes = { flow: FlowEdge };
 
 /** 作品中心卡:标题 + 状态徽标;双击编辑标题/简介。
- *  连线方向:四周卡片连向本卡,Handle 全是 target(in-*),无出边。 */
+ *  连线方向:四周卡片连向本卡(target in-*),主角链从本卡发出(source out-*)。 */
 export function HubNode({ data }: NodeProps) {
   const d = data as { title: string; status: string; onEdit?: () => void };
   return (
@@ -48,6 +48,8 @@ export function HubNode({ data }: NodeProps) {
       <Handle id="in-l" type="target" position={Position.Left} />
       <Handle id="in-r" type="target" position={Position.Right} />
       <Handle id="in-b" type="target" position={Position.Bottom} />
+      <Handle id="out-l" type="source" position={Position.Left} style={{ top: "70%" }} />
+      <Handle id="out-b" type="source" position={Position.Bottom} style={{ left: "70%" }} />
       <span className="canvas-node-kind">作品</span>
       <h3>{d.title}</h3>
       <p className="canvas-node-meta">{d.status}</p>
@@ -105,8 +107,8 @@ export function VarNode({ data }: NodeProps) {
   );
 }
 
-/** 入口卡(codex 设定集 / graph 剧情流):发出边连作品卡;
- *  双击 graph 下钻分支图画布(方向感知转场),codex 未上线时面板内提示 */
+/** 入口卡(codex 设定集):发出边连作品卡;
+ *  双击 codex 下钻设定集画布(方向感知转场) */
 export function EntryNode({ data }: NodeProps) {
   const d = data as {
     icon: string;
@@ -133,10 +135,80 @@ export function EntryNode({ data }: NodeProps) {
   );
 }
 
+/** 主角集卡:开局选角(ADR-028 主角集改造)。接收 hub 的边,向角色行卡发出;
+ *  双击开 SideSheet 编辑(prompt + 候选行绑定)。 */
+export function CastNode({ data }: NodeProps) {
+  const d = data as { title: string; subtitle: string; onEdit?: () => void };
+  return (
+    <div className="canvas-node entry cast" onDoubleClick={() => d.onEdit?.()} title="双击编辑主角集">
+      <Handle id="t" type="target" position={Position.Top} />
+      <Handle id="b" type="source" position={Position.Bottom} />
+      <span className="canvas-node-icon">👥</span>
+      <h4>{d.title}</h4>
+      <p className="canvas-node-meta">{d.subtitle}</p>
+    </div>
+  );
+}
+
+/** 角色行卡:头像特写 + 角色名 + 简介(候选行);接收主角集的边,发往绑定的剧情线卡;
+ *  双击开 SideSheet 编辑绑定。 */
+export function CastRowNode({ data }: NodeProps) {
+  const d = data as {
+    name: string;
+    avatarUrl: string | null;
+    intro: string;
+    lineTitle: string | null;
+    onEdit?: () => void;
+  };
+  return (
+    <div className="canvas-node cast-row" onDoubleClick={() => d.onEdit?.()} title="双击编辑主角集">
+      <Handle id="t" type="target" position={Position.Top} />
+      <Handle id="r" type="source" position={Position.Right} />
+      <div className="canvas-cast-head">
+        {d.avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- 画布节点内小图,canvas 卡片不走 next/image 管线
+          <img className="canvas-cast-avatar" src={d.avatarUrl} alt={d.name} />
+        ) : (
+          <span className="canvas-cast-avatar placeholder">{d.name.slice(0, 1) || "?"}</span>
+        )}
+        <div className="canvas-cast-text">
+          <span className="canvas-cast-name">{d.name}</span>
+          <span className="canvas-cast-line">{d.lineTitle ?? "未绑定剧情线"}</span>
+        </div>
+      </div>
+      {d.intro && <p className="canvas-node-meta">{d.intro}</p>}
+    </div>
+  );
+}
+
+/** 剧情线卡:一条视角一张(接角色行卡的边;未被绑定的线无上游);双击进该线分支图。 */
+export function StorylineNode({ data }: NodeProps) {
+  const d = data as {
+    title: string;
+    shotHint: string;
+    onOpen?: (rect: DOMRect) => void;
+  };
+  return (
+    <div
+      className="canvas-node storyline"
+      onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
+      title="双击进入该剧情线分支图"
+    >
+      <Handle id="l" type="target" position={Position.Left} />
+      <span className="canvas-node-icon">🧭</span>
+      <h4>{d.title}</h4>
+      <p className="canvas-node-meta">{d.shotHint}</p>
+    </div>
+  );
+}
+
 export const nodeTypes = {
   hub: HubNode,
   info: InfoNode,
   vars: VarsNode,
   var: VarNode,
   entry: EntryNode,
+  cast: CastNode,
+  castRow: CastRowNode,
+  storyline: StorylineNode,
 };

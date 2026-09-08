@@ -3348,3 +3348,77 @@ tr.beat-anchored td.beat-anchor-cell {
 .site-nav-link:hover {
   color: #7dd3fc;
 }
+
+/* ---------- 项目画布 · 主角链(ADR-028 主角集改造) ---------- */
+
+/* 主角集卡:入口型,虚线框与设定集一致,但有入边(hub)+出边(角色行) */
+.canvas-node.entry.cast {
+  border-color: #818cf8;
+}
+
+/* 角色行卡:头像特写 + 名/绑定线 + 简介 */
+.canvas-node.cast-row {
+  min-width: 220px;
+  max-width: 250px;
+}
+.canvas-node.cast-row .canvas-cast-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.canvas-node.cast-row .canvas-cast-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  color: #94a3b8;
+}
+.canvas-node.cast-row .canvas-cast-avatar.placeholder {
+  font-weight: 600;
+}
+.canvas-node.cast-row .canvas-cast-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.canvas-node.cast-row .canvas-cast-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-node.cast-row .canvas-cast-line {
+  font-size: 12px;
+  color: #6366f1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-node.cast-row .canvas-node-meta {
+  margin-top: 6px;
+}
+
+/* 剧情线卡:入口型实线,右侧列 */
+.canvas-node.storyline {
+  text-align: center;
+  border-color: #64748b;
+}
+.canvas-node.storyline .canvas-node-icon {
+  font-size: 20px;
+  display: block;
+  margin-bottom: 2px;
+}
+.canvas-node.storyline h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #0f172a;
+}

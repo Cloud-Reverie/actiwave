@@ -95,6 +95,17 @@ export default function ProjectGraphPage() {
     createLine.mutate({ title: "主线" }); // 新项目首次进图:自动补一根主线(旧项目迁移已带 main)
   }, [storylinesView, lines.length, createLine]);
 
+  /** ?storyline= 直达该线(项目画布 storyline 卡下钻);只应用一次,且不覆盖手动切线 */
+  const urlLineAppliedRef = useRef(false);
+  useEffect(() => {
+    if (urlLineAppliedRef.current || storyline !== null || lines.length === 0) return;
+    const slug = new URLSearchParams(window.location.search).get("storyline");
+    if (slug && lines.some((l) => l.slug === slug)) {
+      urlLineAppliedRef.current = true;
+      setStoryline(slug);
+    }
+  }, [lines, storyline]);
+
   /** 切线:未保存先拦(编辑态整页随线切换重置) */
   const switchLine = useCallback(
     (slug: string) => {
