@@ -280,3 +280,25 @@
 **决策**:视频生成与 LLM/生图**统一用同一账号(MM3/国内站)的 key**,废弃独立视频专用 provider——两账号并行时按量扣的是无积分账号的现金,统一后视频消费走积分池。`api.minimax.chat/v1` 同域即可调视频接口,无需独立域名。生产 `video.beat` 路由改指 MM3,minimax-video provider 停用留档;切换后生产真任务验证 ready。
 
 **运维坑两条**:①provider/model 表 id 无 DB 默认值,SQL 直插必须显式 `gen_random_uuid()`;②同一逻辑渠道在 dev 叫「MiniMax 国内站」、生产叫「MM3」——按名字操作 provider 的脚本必须先查名再执行,不能跨环境复制。
+
+## ADR-028 · 消费端试玩与发布:多剧情流/选角卡/实体变量 + runtime-core 状态机 + works 公开域(2026-09-08)
+
+**背景**:MVP 收尾计划 WP-R(运行时试玩)+ WP-P(发布消费端)落地。用户五条需求:创作端发布、消费端首页卡片、点击试玩(localStorage 存档)、开局标题画面+选角、运行时核心多端复用。
+
+**多视角内容模型(四轮迭代定稿,核心争论点全记录)**:
+- **选角卡 `Project.selection`**:candidates 行内绑 character↔storyline(2~6 行,人物实体+简介覆盖+绑定的线)。绑定关系长在选角卡上而非 storyline 上——剧情流保持 POV 中性(「讲什么」归线,「以谁身份进」归卡);卡同时是选角画面配置的归宿(引导语/行序/简介)。
+- **剧情流 `Project.storylines[]`**:一视角一张 Graph;`shots` 保持 project 级平铺。**镜象卡=同 shot slug 被多线引用**(数据上就是 node{shot} 出现两次,编辑器派生徽标,不发明引用类型)——单一事实源,同 shot=同拍同资产同视频,跨视角复用不重复生成。**镜象语义收窄**:只共享完全 POV 无无关的镜(开场旁白/公共结局;软校验:共享镜含 choices/effects 提醒)。**视角分歧(POV 视频/选项/对白不同)=兄弟镜**(每线一份,videoprompt 各含视角描述,生成管线零改动)。「幕(act)」层级否决:纯标注复杂度高收益低;图内 select_character 节点方案否决:选角卡+storylines 结构化后节点类型冗余。
+- **实体变量**:VariableDecl/VarEffect/Condition 叶加可选 `entity`(复合键 `$(entity??全局).key` 联合唯一,存量零迁移)——顾晚秋.好感度 类状态。**不做「主角.X」间接引用**:多线结构下 playerCharacter 线内恒定,直接写死实体名;存档/确定性回放因此更干净。运行时不感知 POV 上下文。
+- 兄弟镜参照生成(以另一视角对应镜为参照克隆)、结构化镜位字段、admin /admin/works 运营页后置。
+
+**runtime-core(纯 TS 零依赖,多端复用红线)**:`newGame/transition` 纯函数状态机 (state,event,bundle)→(state',commands),确定性回放;指令流 SELECT_STORYLINE/RENDER_BEAT/SHOW_CHOICES/END;执行语义照 ADR-023(进镜 effects→拍推进→锚定选择卡暂停→选项按序 effects→goto/顺序→边路由数组序求守卫兜边殿后→ending 播完 END)。呈现推导在核心内:拍文本 @mention→场景实体主图为背景(沿用制)/人物实体 full_front 为立绘——导出包无服务端也能跑。存档 serialize/deserialize(版本不符或内容漂移 null 拒读,读档重放等待位指令)。grep 断言源码无 DOM/window/localStorage 进测试。
+
+**发布链路**:状态机三态 draft→published→offline(枚举 append-only,迁移 0013);`POST :id/publish`{changelog?}(全量校验 400 带 issues→不可达线阻断→c_project_versions 快照 version=max+1 append-only→status=published;重复发布出新版);`POST :id/offline` 版本保留。消费语义:offline 一律 404、unlisted 直链可玩不进列表、private 一律 404。**works bundle 信封 {version,bundle}**:玩家存档 key `actiwave.save.{projectId}.v{version}` 按版本隔离,发布新版=开新档;草稿试玩 tag=draft 独立。admin 运营后置(作者侧 offline+visibility 闭环)。
+
+**存储(关系分表,非单 doc)**:c_storyboard_maps 复合主键 (project_id,storyline_slug) 一线一行(存量迁移归 'main');图历史按线;selection 落 c_projects.selection jsonb;casbin 补 creator 对 /api/creator/projects/* 的 POST(0006 只有 GET/PATCH/DELETE)。**旧 doc 归一化**:dsl Project 转 strict——顶层 graph 是未知键 parse 直接拒,逼调用方先走 normalizeProjectDoc(包成单条默认线;ADR-023 beat.id 同款「读时归一化」哲学)。
+
+**PlayBundle 组装(草稿试玩与发布快照共用)**:doc(归一化后)+变量+codex(槽位 URL 解析,ast_* 占位跳过)+storylines+shots+selection(候选立绘/简介全解析)+meta(封面优先级 coverAssetId→首个场景 establishing)。core 呈现推导消费解析后的 codex——播放器零二次解析。发布逻辑收在 ProjectsService(避免 ProjectsModule↔PublishingModule 循环依赖);publishing 模块只留 works 匿名查询(@Public)。
+
+**前端**:首页 SSR(API_INTERNAL_URL 内部直连,失败降级空态),卡片直达 /works/[id]/play(标题画面即详情面,独立详情页后置);ActiwavePlayer(runtime-react,全内联样式):标题画面(封面降级渐变+菜单 开始/加载存档(有档才显)/结束游戏→onExit)/选角画面(候选大卡)/AVG 画面(背景/立绘/文本框/点击推进/选择卡浮层/BGM)/结束画面;SaveStorage port+localStorage 默认实现。创作端:graph 页剧情流 tab(切换/新建/双击改名/删除,dirty 拦截;布局/历史/乐观锁随线);项目画布「选角卡」entry 卡+SideSheet(人物↔线绑定+简介,即时落库);发布弹窗(可见性/封面资产网格/changelog/下线);变量编辑实体选择器(复合锚 `${entity}.${key}`);作品列表 ▶ 试玩。
+
+**实测与坑**:demo《雾都疑云》重构为双线全特性验收件(选角卡双候选/镜象共享 s0+end_lost/兄弟镜对峙与结局/双实体变量 gu.trust+shen.trust)。浏览器全流程通过:首页卡片→标题画面→选角→镜象序章两线一致→选择卡(实体变量效果)→守卫双线各自好结局→存档刷新加载恢复到拍→退出。**两个实测抓出的真 bug**:①画布变量子卡边 key 用裸变量名——实体变量同 key 时 React key 冲突崩溃(layout/edges 三处全部复合锚);②query 未就绪时 `lines ?? []` 每渲染新引用——下游 setNodes effect 无限循环(lines 必须 useMemo)。turbo dev 并发需 ≥ 任务数(--concurrency=16)。测试:server 99(新增 works-publish e11)/api 21/core 17/dsl 35。
