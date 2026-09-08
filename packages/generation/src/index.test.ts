@@ -1,5 +1,5 @@
 import { expect, it, vi, afterEach } from "vitest";
-import { MockImageGenerator, MiniMaxImageGenerator } from "./index";
+import { MockImageGenerator, MiniMaxImageGenerator, MockVideoGenerator, MiniMaxVideoGenerator } from "./index";
 
 it("Mock 生成返回 data URL 图片", async () => {
   const g = new MockImageGenerator();
@@ -20,4 +20,84 @@ it("MiniMax 生成请求超时:挂死 fetch 被中断并抛可读错误", async 
   );
   const g = new MiniMaxImageGenerator({ apiKey: "sk-test", timeoutMs: 20 });
   await expect(g.generate({ prompt: "x" })).rejects.toThrow(/超时/);
+});
+
+// ---------- 视频生成器(ADR-027) ----------
+
+it("MockVideoGenerator:submit 后 query 先 processing 后 succeeded", async () => {
+  const g = new MockVideoGenerator({ delayMs: 30 });
+  const { taskId } = await g.submit({ prompt: "镜头缓缓推近" });
+  expect(taskId).toMatch(/^mock-/);
+  expect((await g.query(taskId)).status).toBe("processing");
+  await new Promise((r) => setTimeout(r, 40));
+  const st = await g.query(taskId);
+  expect(st.status).toBe("succeeded");
+  expect(st.videoUrl).toMatch(/^data:video\/mp4/);
+});
+
+function videoFetchStub(responses: Array<{ url: RegExp; status?: number; body: unknown }>) {
+  const calls: Array<{ url: string; body?: unknown }> = [];
+  vi.stubGlobal(
+    "fetch",
+    (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const hit = responses.find((r) => r.url.test(u));
+      if (!hit) return Promise.reject(new Error(`stub 未覆盖: ${u}`));
+      return Promise.resolve({
+        ok: (hit.status ?? 200) === 200,
+        status: hit.status ?? 200,
+        text: async () => JSON.stringify(hit.body),
+        json: async () => hit.body,
+      } as Response);
+    },
+  );
+  return calls;
+}
+
+it("MiniMaxVideoGenerator:submit 带 first_frame_image/duration,返回 task_id", async () => {
+  const calls = videoFetchStub([
+    { url: /\/video_generation$/, body: { task_id: "t-123", base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxVideoGenerator({ apiKey: "sk-test", model: "MiniMax-Hailuo-2.3" });
+  const { taskId } = await g.submit({ prompt: "运镜", firstFrameDataUrl: "data:image/jpeg;base64,AA", durationSec: 10 });
+  expect(taskId).toBe("t-123");
+  expect(calls[0]!.body).toMatchObject({
+    model: "MiniMax-Hailuo-2.3",
+    prompt: "运镜",
+    first_frame_image: "data:image/jpeg;base64,AA",
+    duration: 10,
+  });
+});
+
+it("MiniMaxVideoGenerator:渠道业务错(base_resp≠0)抛可读错误", async () => {
+  videoFetchStub([{ url: /\/video_generation$/, body: { base_resp: { status_code: 1026, status_msg: "敏感内容" } } }]);
+  const g = new MiniMaxVideoGenerator({ apiKey: "sk-test" });
+  await expect(g.submit({ prompt: "x" })).rejects.toThrow(/1026.*敏感内容/);
+});
+
+it("MiniMaxVideoGenerator:query 三步流 Processing→Success+file_id→download_url", async () => {
+  videoFetchStub([
+    { url: /query\/video_generation/, body: { status: "Processing", base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxVideoGenerator({ apiKey: "sk-test" });
+  expect(await g.query("t-1")).toEqual({ status: "processing" });
+
+  videoFetchStub([
+    { url: /query\/video_generation/, body: { status: "Success", file_id: "f-9", base_resp: { status_code: 0, status_msg: "success" } } },
+    { url: /files\/retrieve/, body: { file: { download_url: "https://cdn.minimax.io/v.mp4" }, base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const st = await g.query("t-1");
+  expect(st.status).toBe("succeeded");
+  expect(st.videoUrl).toBe("https://cdn.minimax.io/v.mp4");
+});
+
+it("MiniMaxVideoGenerator:query Fail 映射 failed 并带原因", async () => {
+  videoFetchStub([
+    { url: /query\/video_generation/, body: { status: "Fail", base_resp: { status_code: 0, status_msg: "success" } } },
+  ]);
+  const g = new MiniMaxVideoGenerator({ apiKey: "sk-test" });
+  const st = await g.query("t-2");
+  expect(st.status).toBe("failed");
+  expect(st.error).toMatch(/Fail/);
 });
