@@ -3160,64 +3160,6 @@ tr.beat-anchored td.beat-anchor-cell {
   border-radius: 8px 8px 0 0;
 }
 
-/* ---------- 剧情流 tab(ADR-028,graph 画布左上) ---------- */
-.storyline-tabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(15, 20, 30, 0.9);
-  border: 1px solid #2b3648;
-  border-radius: 10px;
-  padding: 5px 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  max-width: min(72vw, 760px);
-  flex-wrap: wrap;
-}
-.storyline-tab {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 7px;
-  overflow: hidden;
-  border: 1px solid transparent;
-}
-.storyline-tab.active {
-  border-color: #7dd3fc;
-  background: rgba(125, 211, 252, 0.12);
-}
-.storyline-tab-btn {
-  border: none;
-  background: transparent;
-  color: inherit;
-  padding: 4px 10px;
-  font-size: 13px;
-  cursor: pointer;
-  letter-spacing: 1px;
-}
-.storyline-tab-del {
-  border: none;
-  background: transparent;
-  color: rgba(148, 163, 184, 0.7);
-  padding: 4px 6px 4px 2px;
-  font-size: 11px;
-  cursor: pointer;
-}
-.storyline-tab-del:hover {
-  color: #f87171;
-}
-.storyline-tab-add {
-  border: 1px dashed #3b4759;
-  background: transparent;
-  color: #94a3b8;
-  border-radius: 7px;
-  padding: 3px 10px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.storyline-tab-add:hover {
-  color: #7dd3fc;
-  border-color: #7dd3fc;
-}
-
 /* ---------- 发布弹窗封面网格(ADR-028) ---------- */
 .cover-grid {
   display: grid;

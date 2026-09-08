@@ -917,17 +917,6 @@ export default function ProjectGraphPage() {
               minZoom={0.15}
               fitView
             >
-              <Panel position="top-left">
-                <div className="storyline-tabs">
-                  {lines.map((l) => (
-                    <span key={l.slug} className={`storyline-tab${l.slug === activeLine ? " active" : ""}`}>
-                      <button type="button" className="storyline-tab-btn" title={l.title}>
-                        {l.title}
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
                   <button type="button" className="graph-btn" onClick={autoLayout}>
