@@ -274,8 +274,9 @@ function BeatsTableNode({ data }: NodeProps) {
               <td className="editable" {...cell(i, "shotSize")}>
                 {b.shotSize}
               </td>
-              <td className="editable" {...cell(i, "cameraMove")}>
+              <td className="editable" {...cell(i, "cameraMove")} title={b.cameraMoveNote ?? undefined}>
                 {b.cameraMove}
+                {b.cameraMoveNote ? <span className="beat-cell-sub">{b.cameraMoveNote}</span> : null}
               </td>
               <td className="col-desc editable" {...cell(i, "lighting")}>
                 {b.lighting || <em>—</em>}
@@ -737,8 +738,8 @@ export default function ShotCanvasPage() {
     setSidePanel(null);
   }, []);
   /** 单元格编辑落草稿:只写回该拍该列,其余不动 */
-  const commitCell = useCallback((index: number, field: BeatField, value: Beat[BeatField]) => {
-    setDraft((d) => (d ? { ...d, beats: d.beats.map((b, i) => (i === index ? { ...b, [field]: value } : b)) } : d));
+  const commitCell = useCallback((index: number, field: BeatField, value: Beat[BeatField], extra?: Partial<Beat>) => {
+    setDraft((d) => (d ? { ...d, beats: d.beats.map((b, i) => (i === index ? { ...b, [field]: value, ...extra } : b)) } : d));
     setSidePanel(null);
     setEditCell(null);
   }, []);
@@ -882,7 +883,7 @@ export default function ShotCanvasPage() {
                 field={editCell.field}
                 entities={entities}
                 busy={saving}
-                onCommit={(value) => commitCell(editCell.index, editCell.field, value)}
+                onCommit={(value, extra) => commitCell(editCell.index, editCell.field, value, extra)}
               />
             )}
             {sidePanel === "choice" && draft && editChoiceId && (() => {
@@ -1485,7 +1486,7 @@ function CellControls({
   field: BeatField;
   entities: CodexEntityInfo[];
   busy: boolean;
-  onCommit: (value: Beat[BeatField]) => void;
+  onCommit: (value: Beat[BeatField], extra?: Partial<Beat>) => void;
 }) {
   const [durationSec, setDurationSec] = useState(beat.durationMs / 1000);
   const [text, setText] = useState(() =>
@@ -1494,6 +1495,7 @@ function CellControls({
   const [enumVal, setEnumVal] = useState<string>(
     field === "shotSize" ? beat.shotSize : field === "cameraMove" ? beat.cameraMove : "",
   );
+  const [moveNote, setMoveNote] = useState(beat.cameraMoveNote ?? "");
   const [dialogue, setDialogue] = useState<Beat["dialogue"]>(beat.dialogue);
 
   const originText =
@@ -1504,8 +1506,9 @@ function CellControls({
       case "durationMs":
         return Math.round(durationSec * 1000) !== beat.durationMs;
       case "shotSize":
-      case "cameraMove":
         return enumVal !== beat[field];
+      case "cameraMove":
+        return enumVal !== beat.cameraMove || (moveNote.trim() || undefined) !== beat.cameraMoveNote;
       case "dialogue":
         return JSON.stringify(dialogue) !== JSON.stringify(beat.dialogue);
       default:
@@ -1533,8 +1536,10 @@ function CellControls({
         onCommit(Math.max(100, Math.round(durationSec * 1000)));
         break;
       case "shotSize":
-      case "cameraMove":
         onCommit(enumVal as Beat[typeof field]);
+        break;
+      case "cameraMove":
+        onCommit(enumVal as Beat[typeof field], { cameraMoveNote: moveNote.trim() || undefined });
         break;
       case "dialogue":
         onCommit(dialogue);
@@ -1571,16 +1576,29 @@ function CellControls({
         </label>
       )}
       {field === "cameraMove" && (
-        <label className="graph-panel-field">
-          运镜
-          <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
-            {CAMERA_MOVES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className="graph-panel-field">
+            运镜(受控词表)
+            <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
+              {CAMERA_MOVES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="graph-panel-field">
+            运镜描述(完整表达方向/节奏/目标,进视频 prompt)
+            <textarea
+              className="graph-panel-textarea"
+              rows={3}
+              maxLength={500}
+              placeholder="如:缓推至顾晚秋面部特写,同步轻微右摇,末段定格两秒"
+              value={moveNote}
+              onChange={(e) => setMoveNote(e.target.value)}
+            />
+          </label>
+        </>
       )}
       {field === "description" && (
         <MentionTextarea

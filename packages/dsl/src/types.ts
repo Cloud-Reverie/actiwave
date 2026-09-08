@@ -236,6 +236,8 @@ export const Beat = z
     lighting: z.string().max(2000).default(""),
     dialogue: z.array(DialogueLine).default([]),
     sfx: z.string().max(500).default(""),
+    /** 运镜补充描述:受控词表说不清的方向/节奏/目标,自由文本完整描述(进 videoprompt) */
+    cameraMoveNote: z.string().max(500).optional(),
     /** 视频生成 prompt 快照(ADR-026):缺省=尚未生成;可选字段,旧 doc 零迁移 */
     videoprompt: BeatVideoPrompt.optional(),
   })

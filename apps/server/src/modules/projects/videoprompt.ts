@@ -77,7 +77,8 @@ export function assembleBeatVideoPrompt(input: BeatVideoPromptInput): BeatVideoP
   const spec = `镜头规格:${beat.shotSize},${seconds}秒。`;
   const scene = beat.description.trim() ? `画面内容:${replaceMentions(beat.description.trim())}` : "";
   const lighting = beat.lighting.trim() ? `光影氛围:${beat.lighting.trim()}` : "";
-  const camera = `运镜:${CAMERA_MOVE_PHRASES[beat.cameraMove] ?? beat.cameraMove}。`;
+  const moveNote = beat.cameraMoveNote?.trim();
+  const camera = `运镜:${CAMERA_MOVE_PHRASES[beat.cameraMove] ?? beat.cameraMove}${moveNote ? `,${moveNote}` : ""}。`;
   const soundParts: string[] = [];
   for (const line of beat.dialogue) {
     soundParts.push(`${line.speaker}:「${line.text}」`);
