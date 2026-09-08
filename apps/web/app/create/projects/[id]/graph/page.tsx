@@ -12,8 +12,6 @@ import {
   useCreatorProjectGraph,
   useCreatorStorylines,
   useCreateStoryline,
-  useRenameStoryline,
-  useDeleteStoryline,
 } from "@actiwave/api/react";
 import { useTransitionRouter } from "next-view-transitions";
 import { api } from "@actiwave/api/client";
@@ -46,7 +44,6 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
-import { Modal } from "@/components/modal";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
@@ -83,11 +80,7 @@ export default function ProjectGraphPage() {
   const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
   const [storyline, setStoryline] = useState<string | null>(null);
   const activeLine = storyline ?? lines[0]?.slug ?? "main";
-  const createLine = useCreateStoryline(id);
-  const renameLine = useRenameStoryline(id);
-  const deleteLine = useDeleteStoryline(id);
-  const [lineModal, setLineModal] = useState<{ mode: "create" } | { mode: "rename"; slug: string; title: string } | null>(null);
-  const [lineTitleDraft, setLineTitleDraft] = useState("");
+  const createLine = useCreateStoryline(id); // 仅自动建主线(线管理在项目画布:右键 storyline 卡/画布)
 
   useEffect(() => {
     if (!storylinesView || lines.length > 0) return;
@@ -95,7 +88,7 @@ export default function ProjectGraphPage() {
     createLine.mutate({ title: "主线" }); // 新项目首次进图:自动补一根主线(旧项目迁移已带 main)
   }, [storylinesView, lines.length, createLine]);
 
-  /** ?storyline= 直达该线(项目画布 storyline 卡下钻);只应用一次,且不覆盖手动切线 */
+  /** ?storyline= 直达该线(项目画布 storyline 卡下钻);只应用一次 */
   const urlLineAppliedRef = useRef(false);
   useEffect(() => {
     if (urlLineAppliedRef.current || storyline !== null || lines.length === 0) return;
@@ -105,19 +98,6 @@ export default function ProjectGraphPage() {
       setStoryline(slug);
     }
   }, [lines, storyline]);
-
-  /** 切线:未保存先拦(编辑态整页随线切换重置) */
-  const switchLine = useCallback(
-    (slug: string) => {
-      if (slug === activeLine) return;
-      if (dirtyRef.current || layoutDirtyRef.current) {
-        setSaveError("有未保存的修改,请先「保存」或「放弃」再切换剧情流");
-        return;
-      }
-      setStoryline(slug);
-    },
-    [activeLine],
-  );
 
   const { data, isLoading, isError } = useCreatorProjectGraph(id, activeLine);
 
@@ -941,49 +921,11 @@ export default function ProjectGraphPage() {
                 <div className="storyline-tabs">
                   {lines.map((l) => (
                     <span key={l.slug} className={`storyline-tab${l.slug === activeLine ? " active" : ""}`}>
-                      <button
-                        type="button"
-                        className="storyline-tab-btn"
-                        title={l.slug === activeLine ? "双击重命名" : l.title}
-                        onClick={() => switchLine(l.slug)}
-                        onDoubleClick={() => {
-                          setLineModal({ mode: "rename", slug: l.slug, title: l.title });
-                          setLineTitleDraft(l.title);
-                        }}
-                      >
+                      <button type="button" className="storyline-tab-btn" title={l.title}>
                         {l.title}
                       </button>
-                      {lines.length > 1 ? (
-                        <button
-                          type="button"
-                          className="storyline-tab-del"
-                          title="删除此剧情流"
-                          onClick={() => {
-                            if (dirtyRef.current || layoutDirtyRef.current) {
-                              setSaveError("有未保存的修改,请先「保存」或「放弃」再删除剧情流");
-                              return;
-                            }
-                            deleteLine.mutate(l.slug, {
-                              onSuccess: () => setStoryline((cur) => (cur === l.slug ? null : cur)),
-                            });
-                          }}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
                     </span>
                   ))}
-                  <button
-                    type="button"
-                    className="storyline-tab-add"
-                    title="新建剧情流(一视角一张图)"
-                    onClick={() => {
-                      setLineModal({ mode: "create" });
-                      setLineTitleDraft("");
-                    }}
-                  >
-                    ＋
-                  </button>
                 </div>
               </Panel>
               <Panel position="top-right">
@@ -1119,57 +1061,6 @@ export default function ProjectGraphPage() {
           </div>
         </div>
       )}
-      {lineModal ? (
-        <Modal
-          title={lineModal.mode === "create" ? "新建剧情流" : "重命名剧情流"}
-          onClose={() => setLineModal(null)}
-        >
-          <div className="graph-panel">
-            <label className="graph-panel-hint">标题(一视角一张图;角色绑定在作品画布的选角卡)</label>
-            <input
-              className="graph-panel-textarea"
-              style={{ height: 38 }}
-              value={lineTitleDraft}
-              maxLength={200}
-              onChange={(e) => setLineTitleDraft(e.target.value)}
-            />
-            {lineModal.mode === "create" ? (
-              <p className="graph-panel-hint" style={{ marginTop: 8 }}>
-                同一镜可被多条线引用(镜象):共享同一份数据;视角差异请写各线自己的镜。
-              </p>
-            ) : null}
-            <div className="graph-panel-actions">
-              <button
-                type="button"
-                className="graph-btn primary"
-                disabled={!lineTitleDraft.trim() || createLine.isPending || renameLine.isPending}
-                onClick={() => {
-                  const title = lineTitleDraft.trim();
-                  if (!title) return;
-                  if (lineModal.mode === "create") {
-                    createLine.mutate(
-                      { title },
-                      {
-                        onSuccess: (created) => {
-                          setStoryline(created.slug);
-                          setLineModal(null);
-                        },
-                      },
-                    );
-                  } else {
-                    renameLine.mutate(
-                      { slug: lineModal.slug, title },
-                      { onSuccess: () => setLineModal(null) },
-                    );
-                  }
-                }}
-              >
-                {lineModal.mode === "create" ? "创建" : "保存"}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
     </div>
   );
 }

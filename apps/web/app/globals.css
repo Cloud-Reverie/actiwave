@@ -3349,65 +3349,79 @@ tr.beat-anchored td.beat-anchor-cell {
   color: #7dd3fc;
 }
 
-/* ---------- 项目画布 · 主角链(ADR-028 主角集改造) ---------- */
+/* ---------- 项目画布 · 主角链(ADR-028 主角集改造:大卡行内嵌) ---------- */
 
-/* 主角集卡:入口型,虚线框与设定集一致,但有入边(hub)+出边(角色行) */
-.canvas-node.entry.cast {
+/* 主角集大卡:候选行内嵌,每行右缘发出连到他的剧情线卡 */
+.canvas-node.cast-set {
+  min-width: 240px;
+  max-width: 270px;
+  text-align: left;
   border-color: #818cf8;
 }
-
-/* 角色行卡:头像特写 + 名/绑定线 + 简介 */
-.canvas-node.cast-row {
-  min-width: 220px;
-  max-width: 250px;
+.canvas-node.cast-set .canvas-node-kind {
+  display: block;
+  text-align: center;
 }
-.canvas-node.cast-row .canvas-cast-head {
+.canvas-cast-list {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.canvas-cast-row {
+  position: relative; /* 行内 Handle(row:{i})的定位锚 */
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.canvas-node.cast-row .canvas-cast-avatar {
-  width: 44px;
-  height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
+  background: #f8fafc;
+}
+.canvas-cast-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
   object-fit: cover;
   flex: none;
   background: #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 17px;
   color: #94a3b8;
 }
-.canvas-node.cast-row .canvas-cast-avatar.placeholder {
+.canvas-cast-avatar.placeholder {
   font-weight: 600;
 }
-.canvas-node.cast-row .canvas-cast-text {
+.canvas-cast-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.canvas-node.cast-row .canvas-cast-name {
-  font-size: 14px;
+.canvas-cast-name {
+  font-size: 13px;
   font-weight: 600;
   color: #0f172a;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-node.cast-row .canvas-cast-line {
+.canvas-cast-line {
   font-size: 12px;
   color: #6366f1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-node.cast-row .canvas-node-meta {
-  margin-top: 6px;
+.canvas-node.cast-set .canvas-node-meta {
+  text-align: center;
 }
 
-/* 剧情线卡:入口型实线,右侧列 */
+/* 剧情线卡:最右列,接主角行边 */
 .canvas-node.storyline {
   text-align: center;
   border-color: #64748b;

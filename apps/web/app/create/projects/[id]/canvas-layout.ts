@@ -35,55 +35,45 @@ export function saveLocalPositions(key: string, pos: LayoutMap): void {
   }
 }
 
-/** 中心辐射自动布局:hub 居中,premise/style 左列,codex 正下,vars 右上;
- *  主角链(ADR-028 主角集改造):hub → 主角集卡(左下)→ 角色行卡纵排 → 剧情线卡右列;
- *  变量子卡在 vars 右侧纵向排。 */
+/** 四向布局(ADR-028 主角集改造):叙事根/画风在作品卡上方,设定集正下,
+ *  变量总述卡在左(子卡再往左),主角集大卡在右(候选行内嵌),
+ *  剧情线卡在最右列纵排(随主角增删)。 */
 export function projectCanvasLayout(
   variableKeys: string[],
-  castKeys: string[],
   lineSlugs: string[],
 ): LayoutMap {
   const pos: LayoutMap = {
     hub: { x: 0, y: 0 },
-    premise: { x: -430, y: -170 },
-    style: { x: -430, y: 170 },
+    premise: { x: -280, y: -330 },
+    style: { x: 280, y: -330 },
     codex: { x: 0, y: 340 },
-    selection: { x: -430, y: 340 }, // 主角集(开局选角;双击开 SideSheet)
-    vars: { x: 430, y: -170 },
+    vars: { x: -480, y: 0 },
+    selection: { x: 500, y: 0 },
   };
-  castKeys.forEach((k, i) => {
-    // 行卡放中左列(设定集下方):到右侧线卡的边短且不横穿设定集
-    pos[k] = { x: -100, y: 580 + i * 150 };
-  });
   lineSlugs.forEach((slug, i) => {
-    pos[`line:${slug}`] = { x: 430, y: 170 + i * 150 };
+    pos[`line:${slug}`] = { x: 920, y: (i - (lineSlugs.length - 1) / 2) * 170 };
   });
   variableKeys.forEach((k, i) => {
-    pos[`var:${k}`] = { x: 830, y: -230 + i * 120 };
+    pos[`var:${k}`] = { x: -900, y: -230 + i * 120 };
   });
   return pos;
 }
 
-/** hub 接收边的落点方位:按卡片相对位置取主轴(左右为主、正下用底) */
-function hubSideOf(target: { x: number; y: number }): "in-l" | "in-r" | "in-b" {
-  if (Math.abs(target.x) >= Math.abs(target.y)) return target.x < 0 ? "in-l" : "in-r";
-  return "in-b";
-}
-
-/** hub 发出边的起点方位(主角链:主角集在左下) */
-function hubOutSideOf(target: { x: number; y: number }): "out-l" | "out-b" {
-  return Math.abs(target.x) >= Math.abs(target.y) ? "out-l" : "out-b";
+/** hub 接收边的落点方位:按卡片相对位置取主轴(上下为主、左右次之) */
+function hubSideOf(target: { x: number; y: number }): "in-l" | "in-r" | "in-t" | "in-b" {
+  if (Math.abs(target.y) >= Math.abs(target.x)) return target.y < 0 ? "in-t" : "in-b";
+  return target.x < 0 ? "in-l" : "in-r";
 }
 
 export interface CastEdgeRow {
-  /** 角色行卡节点 id(cast:{i}) */
-  key: string;
+  /** 主角集大卡内的行序(CastNode 行 handle id = row:{i}) */
+  index: number;
   /** 该行绑定的剧情线 slug(空串=未绑定,不发线边) */
   lineSlug: string;
 }
 
-/** 四周卡片连向作品卡(hub),变量子卡连向变量总述卡;主角链:
- *  hub → 主角集 → 角色行卡 → 对应剧情线卡。箭头指下游方向。 */
+/** 四向卫星连向作品卡(premise/style/codex/vars);主角链:
+ *  hub → 主角集 → 每个主角行 → 他的剧情线卡;变量子卡连向变量总述卡。 */
 export function projectCanvasEdges(
   variableKeys: string[],
   layout: LayoutMap,
@@ -91,10 +81,10 @@ export function projectCanvasEdges(
   lineSlugs: string[],
 ): Edge[] {
   const satellites: Array<{ id: string; sourceHandle: string }> = [
-    { id: "premise", sourceHandle: "r" },
-    { id: "style", sourceHandle: "r" },
+    { id: "premise", sourceHandle: "b" },
+    { id: "style", sourceHandle: "b" },
     { id: "codex", sourceHandle: "t" },
-    { id: "vars", sourceHandle: "l" },
+    { id: "vars", sourceHandle: "r" },
   ];
   const marker = { type: MarkerType.ArrowClosed, color: "#64748b" };
   const edges: Edge[] = satellites.map((s) => ({
@@ -102,7 +92,7 @@ export function projectCanvasEdges(
     source: s.id,
     target: "hub",
     sourceHandle: s.sourceHandle,
-    targetHandle: hubSideOf(layout[s.id] ?? { x: 1, y: 0 }),
+    targetHandle: hubSideOf(layout[s.id] ?? { x: 0, y: 1 }),
     style: { stroke: "#94a3b8", strokeWidth: 2 },
     markerEnd: marker,
   }));
@@ -110,40 +100,30 @@ export function projectCanvasEdges(
     id: "hub->selection",
     source: "hub",
     target: "selection",
-    sourceHandle: hubOutSideOf(layout.selection ?? { x: -1, y: 1 }),
-    targetHandle: "t",
+    sourceHandle: "out-r",
+    targetHandle: "l",
     style: { stroke: "#94a3b8", strokeWidth: 2 },
     markerEnd: marker,
   });
   for (const row of castRows) {
+    if (!row.lineSlug || !lineSlugs.includes(row.lineSlug)) continue;
     edges.push({
-      id: `selection->${row.key}`,
+      id: `cast-row-${row.index}->line:${row.lineSlug}`,
       source: "selection",
-      target: row.key,
-      sourceHandle: "b",
-      targetHandle: "t",
+      sourceHandle: `row:${row.index}`,
+      target: `line:${row.lineSlug}`,
+      targetHandle: "l",
       style: { stroke: "#94a3b8", strokeWidth: 2 },
       markerEnd: marker,
     });
-    if (row.lineSlug && lineSlugs.includes(row.lineSlug)) {
-      edges.push({
-        id: `${row.key}->line:${row.lineSlug}`,
-        source: row.key,
-        target: `line:${row.lineSlug}`,
-        sourceHandle: "r",
-        targetHandle: "l",
-        style: { stroke: "#94a3b8", strokeWidth: 2 },
-        markerEnd: marker,
-      });
-    }
   }
   for (const k of variableKeys) {
     edges.push({
       id: `var:${k}->vars`,
       source: `var:${k}`,
       target: "vars",
-      sourceHandle: "l",
-      targetHandle: "r",
+      sourceHandle: "r",
+      targetHandle: "l",
       style: { stroke: "#cbd5e1", strokeWidth: 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, color: "#cbd5e1" },
     });

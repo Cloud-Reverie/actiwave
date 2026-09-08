@@ -67,12 +67,10 @@ interface Draft {
   variables: VariableDecl[];
 }
 
-/** 主角集展示行:候选行 join codex 实体后的画布渲染数据(ADR-028 主角集改造) */
+/** 主角集展示行:候选行 join codex 实体后的渲染数据(内嵌主角集大卡;ADR-028 主角集改造) */
 interface CastRowView {
-  key: string;
   name: string;
   avatarUrl: string | null;
-  intro: string;
   lineSlug: string;
   lineTitle: string | null;
 }
@@ -113,30 +111,27 @@ export default function ProjectCanvasPage() {
   const { data: codexView } = useCreatorCodex(id);
   const codexEntities = useMemo(() => codexView?.entities ?? [], [codexView]);
 
-  /** 主角集展示行(ADR-028 主角集改造):候选行 join codex 实体(头像特写/名/简介兜底) */
+  /** 主角集展示行(ADR-028 主角集改造):候选行 join codex 实体(头像特写/名),内嵌主角集大卡 */
   const castRows = useMemo<CastRowView[]>(() => {
     const sel = storylinesView?.selection;
     if (!sel) return [];
-    return sel.candidates.map((c, i) => {
+    return sel.candidates.map((c) => {
       const entity = codexEntities.find((e) => e.slug === c.character);
       const avatarUrl =
         entity?.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
         entity?.media.slots.find((s) => s.url)?.url ??
         null;
-      const intro = c.intro?.trim() || (entity ? summarize(entity.profile) : "");
       return {
-        key: `cast:${i}`,
         name: entity?.name ?? c.character,
         avatarUrl,
-        intro,
         lineSlug: c.storyline,
         lineTitle: lines.find((l) => l.slug === c.storyline)?.title ?? null,
       };
     });
   }, [storylinesView, codexEntities, lines]);
-  /** 边表用的行数据(与 castRows 同源;key→绑线) */
+  /** 边表用的行数据(行序→绑线;与 castRows 同序) */
   const castEdgeRows = useMemo(
-    () => castRows.map((r) => ({ key: r.key, lineSlug: r.lineSlug })),
+    () => castRows.map((r, i) => ({ index: i, lineSlug: r.lineSlug })),
     [castRows],
   );
   const lineSlugs = useMemo(() => lines.map((l) => l.slug), [lines]);
@@ -175,7 +170,7 @@ export default function ProjectCanvasPage() {
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
     const varIds = d.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
-    const base = projectCanvasLayout(varIds, castRows.map((r) => r.key), lineSlugs);
+    const base = projectCanvasLayout(varIds, lineSlugs);
     setNodes(buildNodes(d, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
     setSaveError(null);
@@ -223,7 +218,7 @@ export default function ProjectCanvasPage() {
     setNodes((prev) => {
       const cur = positionsOf(prev);
       const varIds = draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`);
-      const base = projectCanvasLayout(varIds, castRows.map((r) => r.key), lineSlugs);
+      const base = projectCanvasLayout(varIds, lineSlugs);
       return buildNodes(draft, usage, lines, castRows, base, callbacksRef.current, mergeLayout(base, cur));
     });
     // 主角链(行卡/线卡)query 异步后到时首挂载 fitView 已过时——链路就位后重框一次
@@ -288,7 +283,6 @@ export default function ProjectCanvasPage() {
     if (!d) return;
     const to = projectCanvasLayout(
       d.variables.map((v) => `${v.entity ?? ""}.${v.key}`),
-      castRows.map((r) => r.key),
       lineSlugs,
     );
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
@@ -623,12 +617,10 @@ function buildNodes(
       type: "cast",
       position: at("selection"),
       data: {
-        title: "主角集",
-        subtitle: hasSelection
-          ? `${castRows.length} 位可选主角`
-          : lines.length >= 2
-            ? `${lines.length} 条剧情线 · 点击配置主角`
-            : "多线后启用 · 点击查看",
+        subtitle: hasSelection ? `${castRows.length} 位可选主角` : "开局选视角",
+        rows: castRows.map((r) => ({ name: r.name, avatarUrl: r.avatarUrl, lineTitle: r.lineTitle })),
+        emptyHint:
+          lines.length >= 2 ? `${lines.length} 条剧情线 · 点击配置主角` : "多线后启用 · 点击查看",
         onEdit: () => cbs.openPanel("selection"),
       },
     },
@@ -642,20 +634,6 @@ function buildNodes(
       },
     },
   ];
-  for (const row of castRows) {
-    nodes.push({
-      id: row.key,
-      type: "castRow",
-      position: at(row.key),
-      data: {
-        name: row.name,
-        avatarUrl: row.avatarUrl,
-        intro: row.intro,
-        lineTitle: row.lineTitle,
-        onEdit: () => cbs.openPanel("selection"),
-      },
-    });
-  }
   for (const line of lines) {
     nodes.push({
       id: `line:${line.slug}`,

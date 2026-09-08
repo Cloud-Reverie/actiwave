@@ -1,6 +1,8 @@
 "use client";
 import { displayVar } from "@actiwave/dsl";
-import { useCreatorCodex, useCreatorStorylines, useSaveSelection } from "@actiwave/api/react";
+import { creatorProjectsQueryRoot, useCreatorCodex, useCreatorStorylines, useSaveSelection } from "@actiwave/api/react";
+import { api } from "@actiwave/api/client";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
 
 /**
@@ -273,15 +275,21 @@ export function VarControls({
   );
 }
 
-/** 主角集编辑(ADR-028 主角集改造):prompt + 候选行(人物实体 ↔ 剧情流绑定 + 简介覆盖)。
+/** 主角集编辑(ADR-028 主角集改造):prompt + 候选行(人物实体 + 简介)。
+ *  剧情线生命周期跟随主角:加主角保存时自动建线(标题=实体名),
+ *  删主角保存时连带删除其剧情线;存量行保留既有绑定。
  *  即时落库(server 跨引用校验);≥2 行才可保存;单线项目禁配(开始游戏直进)。 */
 export function SelectionControls({ id, lines }: { id: string; lines: StorylineSummary[] }) {
   const { data: view } = useCreatorStorylines(id);
   const { data: codex } = useCreatorCodex(id);
   const saveSel = useSaveSelection(id);
+  const qc = useQueryClient();
   const [prompt, setPrompt] = useState<string | undefined>(undefined);
   const [rows, setRows] = useState<Array<{ character: string; storyline: string; intro?: string }> | null>(null);
   const [initDone, setInitDone] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkDone, setLinkDone] = useState(false);
 
   const characters = (codex?.entities ?? []).filter((e) => e.type === "character");
   if (view && !initDone) {
@@ -291,22 +299,65 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
   }
 
   const currentRows = rows ?? [];
-  const multiLine = lines.length >= 2;
   const rowError = (r: { character: string; storyline: string }, i: number): string | null => {
     if (!characters.some((c) => c.slug === r.character)) return "请选择人物实体";
-    if (!lines.some((l) => l.slug === r.storyline)) return "请选择剧情流";
-    if (currentRows.some((o, j) => j !== i && o.storyline === r.storyline)) return "剧情流被重复绑定";
+    if (currentRows.some((o, j) => j !== i && o.character === r.character)) return "同一人物已占一行";
     return null;
   };
-  const canSave = multiLine && currentRows.length >= 2 && currentRows.every((r, i) => !rowError(r, i));
+  // 行数 ≥2 即多线(每行一条线,保存时缺线自动建);存量绑定线不存在的行也走自动建
+  const canSave = currentRows.length >= 2 && currentRows.every((r, i) => !rowError(r, i));
+  const busy = saveSel.isPending || linkBusy;
+
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "storylines"] });
+    void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "graph"] });
+    void qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+  };
+
+  /** 保存编排:缺线行自动建线 → 落 selection → 不再被绑定的旧线连带删除(线随主角) */
+  const saveWithLines = async () => {
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkDone(false);
+    try {
+      const next: Array<{ character: string; storyline: string; intro?: string }> = [];
+      for (const r of currentRows) {
+        let slug = r.storyline;
+        if (!slug || !lines.some((l) => l.slug === slug)) {
+          const name = characters.find((c) => c.slug === r.character)?.name ?? "主线";
+          const created = await api.creatorCreateStoryline(id, { title: name });
+          slug = created.slug;
+        }
+        next.push({ ...r, storyline: slug });
+      }
+      await api.creatorSaveSelection(id, {
+        ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
+        candidates: next,
+      } satisfies ProjectSelection);
+      const after = new Set(next.map((r) => r.storyline));
+      const before = view?.selection?.candidates ?? [];
+      for (const c of before) {
+        if (!after.has(c.storyline)) await api.creatorDeleteStoryline(id, c.storyline);
+      }
+      setLinkDone(true);
+      invalidate();
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "保存失败,请重试");
+      invalidate(); // 部分成功(如建了线)时以服务端状态刷新回来
+    } finally {
+      setLinkBusy(false);
+    }
+  };
 
   return (
     <>
       <p className="graph-panel-hint">
-        多视角玩法(ADR-028):每行绑定一个人物实体与一条剧情流,开始游戏后玩家选视角进线。
-        单剧情流时不配主角集(直接进入)。同一镜可被多线引用(镜象):共享同一份数据。
+        多视角玩法:每行一位可选主角(头像取实体卡主图);剧情线跟随主角——加主角自动建线,
+        删主角连带删线。开始游戏后玩家选主角进线;同一镜可被多线引用(镜象)共享数据。
       </p>
-      {!multiLine && <p className="form-error">当前只有一条剧情流,无需主角集(在剧情流画布 ➕ 新建线后再来配置)。</p>}
+      {!view?.selection && currentRows.length === 0 && (
+        <p className="graph-panel-hint dim">尚未配置:点「➕ 主角」添加至少两位可选主角,保存时各自自动建剧情线。</p>
+      )}
       <input
         value={prompt ?? ""}
         maxLength={2000}
@@ -314,78 +365,69 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
         onChange={(e) => setPrompt(e.target.value)}
       />
       <ul className="graph-panel-list">
-        {currentRows.map((r, i) => (
-          <li key={i} className="graph-panel-row" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div className="graph-panel-row">
-              <select
-                value={r.character}
-                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, character: e.target.value } : x)))}
-              >
-                <option value="">选择人物…</option>
-                {characters.map((c) => (
-                  <option key={c.slug} value={c.slug}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={r.storyline}
-                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline: e.target.value } : x)))}
-              >
-                <option value="">选择剧情流…</option>
-                {lines.map((l) => (
-                  <option key={l.slug} value={l.slug}>
-                    {l.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="graph-panel-row">
-              <input
-                value={r.intro ?? ""}
-                maxLength={2000}
-                placeholder="行内简介(可选,缺省用实体卡 profile)"
-                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, intro: e.target.value } : x)))}
-              />
-              <button type="button" className="graph-btn danger" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
-                🗑
-              </button>
-            </div>
-            {rowError(r, i) && <p className="form-error">{rowError(r, i)}</p>}
-          </li>
-        ))}
+        {currentRows.map((r, i) => {
+          const lineTitle = lines.find((l) => l.slug === r.storyline)?.title;
+          return (
+            <li key={i} className="graph-panel-row" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="graph-panel-row">
+                <select
+                  value={r.character}
+                  onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, character: e.target.value } : x)))}
+                >
+                  <option value="">选择人物…</option>
+                  {characters.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="graph-panel-hint" style={{ flex: 1 }}>
+                  {lineTitle ? `剧情线:${lineTitle}` : "保存时自动建线"}
+                </span>
+              </div>
+              <div className="graph-panel-row">
+                <input
+                  value={r.intro ?? ""}
+                  maxLength={2000}
+                  placeholder="行内简介(可选,缺省用实体卡 profile)"
+                  onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, intro: e.target.value } : x)))}
+                />
+                <button type="button" className="graph-btn danger" title="删主角(保存后连带删除其剧情线)" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
+                  🗑
+                </button>
+              </div>
+              {rowError(r, i) && <p className="form-error">{rowError(r, i)}</p>}
+            </li>
+          );
+        })}
       </ul>
-      {saveSel.error && <p className="form-error">{(saveSel.error as Error).message}</p>}
-      {saveSel.isSuccess && <p className="graph-panel-hint">已保存主角集。</p>}
+      {(saveSel.error || linkError) && (
+        <p className="form-error">{linkError ?? (saveSel.error instanceof Error ? saveSel.error.message : String(saveSel.error ?? ""))}</p>
+      )}
+      {linkDone && !linkError && <p className="graph-panel-hint">已保存主角集(剧情线已随主角同步)。</p>}
       <div className="graph-panel-actions" style={{ display: "flex", gap: 8 }}>
-        <button
-          type="button"
-          className="graph-btn primary"
-          disabled={!canSave || saveSel.isPending}
-          onClick={() =>
-            saveSel.mutate({
-              ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
-              candidates: currentRows,
-            } satisfies ProjectSelection)
-          }
-        >
-          保存主角集
+        <button type="button" className="graph-btn primary" disabled={!canSave || busy} onClick={() => void saveWithLines()}>
+          {busy ? "同步中…" : "保存主角集"}
         </button>
         <button
           type="button"
           className="graph-btn"
-          disabled={saveSel.isPending}
-          onClick={() => saveSel.mutate(null)}
+          disabled={busy}
+          title="清除主角配置,剧情线保留"
+          onClick={() => {
+            saveSel.mutate(null, { onSuccess: invalidate });
+            setRows([]);
+          }}
         >
           清除
         </button>
         <button
           type="button"
           className="graph-btn"
-          disabled={currentRows.length >= 6}
+          disabled={currentRows.length >= 6 || busy}
           onClick={() => setRows([...currentRows, { character: "", storyline: "" }])}
         >
-          ➕ 候选行
+          ➕ 主角
         </button>
       </div>
     </>
