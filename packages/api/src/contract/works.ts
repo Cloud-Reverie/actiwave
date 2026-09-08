@@ -55,6 +55,13 @@ export const worksDetailEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在或未公开" },
 });
 
+/** bundle 信封:带版本号(玩家存档按版本隔离,发布新版=开新档) */
+export const WorksBundleEnvelopeSchema = z.object({
+  version: z.number().int(),
+  bundle: PlayBundleResponse,
+});
+export type WorksBundleEnvelope = z.infer<typeof WorksBundleEnvelopeSchema>;
+
 export const worksBundleEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/works/{id}/versions/{version}/bundle",
@@ -62,7 +69,7 @@ export const worksBundleEndpoint = defineEndpoint({
   tag: "消费端",
   auth: false,
   params: { id: z.uuid(), version: z.string() },
-  response: PlayBundleResponse,
+  response: WorksBundleEnvelopeSchema,
   successStatus: 200,
   extraErrors: { 404: "作品不存在/未发布/版本不存在" },
 });

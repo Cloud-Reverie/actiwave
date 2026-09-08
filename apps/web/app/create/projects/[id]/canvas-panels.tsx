@@ -1,4 +1,7 @@
 "use client";
+import { displayVar } from "@actiwave/dsl";
+import { useCreatorCodex, useCreatorStorylines, useSaveSelection } from "@actiwave/api/react";
+import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
 
 /**
  * 作品画布 · SideSheet 业务控件:premise/style 长文本、作品信息(标题/简介)、
@@ -126,7 +129,7 @@ export function VarsListControls({
 }: {
   variables: VariableDecl[];
   usage: Record<string, number>;
-  onEdit: (key: string) => void;
+  onEdit: (varId: string) => void;
   onAdd: () => void;
 }) {
   return (
@@ -134,10 +137,12 @@ export function VarsListControls({
       {variables.length === 0 && <p className="graph-panel-hint">还没有变量。分支图的守卫和分镜的效果都引用这里声明的变量。</p>}
       <ul className="graph-panel-list">
         {variables.map((v) => (
-          <li key={v.key}>
-            <button type="button" onClick={() => onEdit(v.key)} title="点击编辑">
+          <li key={`${v.entity ?? ""}.${v.key}`}>
+            <button type="button" onClick={() => onEdit(`${v.entity ?? ""}.${v.key}`)} title="点击编辑">
               <span className="graph-history-meta">
-                <strong>{v.key}</strong> · {TYPE_LABELS[v.type] ?? v.type} · {usage[v.key] ?? 0} 引用
+                <strong>{displayVar(v.entity, v.key)}</strong> · {TYPE_LABELS[v.type] ?? v.type} ·{" "}
+                {usage[displayVar(v.entity, v.key)] ?? 0} 引用
+                {v.entity ? " · 实体变量" : ""}
               </span>
             </button>
           </li>
@@ -159,16 +164,20 @@ export function VarControls({
   existingKeys,
   usage,
   decl,
+  entities,
   onCommit,
   onDelete,
 }: {
   existingKeys: string[];
   usage: Record<string, number>;
   decl: VariableDecl | null;
+  /** 实体选择(实体变量归属;ADR-028) */
+  entities: CodexEntityInfo[];
   onCommit: (decl: VariableDecl) => void;
-  onDelete: (key: string) => void;
+  onDelete: (varId: string) => void;
 }) {
   const [key, setKey] = useState(decl?.key ?? "");
+  const [entity, setEntity] = useState(decl?.entity ?? "");
   const [type, setType] = useState<string>(decl?.type ?? "number");
   const [initialText, setInitialText] = useState<string>(decl ? valueToText(decl.initial) : "0");
   const [minText, setMinText] = useState(decl?.min !== undefined ? String(decl.min) : "");
@@ -191,6 +200,7 @@ export function VarControls({
   const commit = () => {
     const next: VariableDecl = {
       key: decl?.key ?? key,
+      ...(entity ? { entity } : {}),
       type: type as VariableDecl["type"],
       initial: textToValue(type, initialText),
       ...(type === "number" && min !== undefined && Number.isFinite(min) ? { min } : {}),
@@ -200,12 +210,20 @@ export function VarControls({
     onCommit(next);
   };
 
-  const used = usage[decl?.key ?? ""] ?? 0;
+  const used = usage[displayVar(decl?.entity, decl?.key ?? "")] ?? 0;
 
   return (
     <>
       <input value={decl?.key ?? key} readOnly={editing} maxLength={64} placeholder="变量 key(camelCase)" onChange={(e) => setKey(e.target.value)} />
       {keyError && <p className="form-error">{keyError}</p>}
+      <select value={entity} onChange={(e) => setEntity(e.target.value)} title="实体变量归属(空=全局变量)">
+        <option value="">全局变量</option>
+        {entities.map((e) => (
+          <option key={e.slug} value={e.slug}>
+            {e.name}({e.slug}) 的变量
+          </option>
+        ))}
+      </select>
       <select value={type} onChange={(e) => {
         setType(e.target.value);
         setInitialText(e.target.value === "number" ? "0" : e.target.value === "boolean" ? "false" : "");
@@ -244,13 +262,132 @@ export function VarControls({
             className="graph-btn danger"
             disabled={used > 0}
             title={used > 0 ? `被 ${used} 处守卫/效果引用,先清理引用再删除` : "从画布删除该变量"}
-            onClick={() => onDelete(decl.key)}
+            onClick={() => onDelete(`${decl.entity ?? ""}.${decl.key}`)}
           >
             🗑 删除变量{used > 0 ? `(被引用 ${used} 处)` : ""}
           </button>
         )}
       </div>
       <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
+    </>
+  );
+}
+
+/** 选角卡编辑(ADR-028):prompt + 候选行(人物实体 ↔ 剧情流绑定 + 简介覆盖)。
+ *  即时落库(server 跨引用校验);≥2 行才可保存;单线项目禁配(开始游戏直进)。 */
+export function SelectionControls({ id, lines }: { id: string; lines: StorylineSummary[] }) {
+  const { data: view } = useCreatorStorylines(id);
+  const { data: codex } = useCreatorCodex(id);
+  const saveSel = useSaveSelection(id);
+  const [prompt, setPrompt] = useState<string | undefined>(undefined);
+  const [rows, setRows] = useState<Array<{ character: string; storyline: string; intro?: string }> | null>(null);
+  const [initDone, setInitDone] = useState(false);
+
+  const characters = (codex?.entities ?? []).filter((e) => e.type === "character");
+  if (view && !initDone) {
+    setPrompt(view.selection?.prompt ?? "");
+    setRows(view.selection ? view.selection.candidates.map((c) => ({ character: c.character, storyline: c.storyline, intro: c.intro })) : []);
+    setInitDone(true);
+  }
+
+  const currentRows = rows ?? [];
+  const multiLine = lines.length >= 2;
+  const rowError = (r: { character: string; storyline: string }, i: number): string | null => {
+    if (!characters.some((c) => c.slug === r.character)) return "请选择人物实体";
+    if (!lines.some((l) => l.slug === r.storyline)) return "请选择剧情流";
+    if (currentRows.some((o, j) => j !== i && o.storyline === r.storyline)) return "剧情流被重复绑定";
+    return null;
+  };
+  const canSave = multiLine && currentRows.length >= 2 && currentRows.every((r, i) => !rowError(r, i));
+
+  return (
+    <>
+      <p className="graph-panel-hint">
+        多视角玩法(ADR-028):每行绑定一个人物实体与一条剧情流,开始游戏后玩家选视角进线。
+        单剧情流时不配选角卡(直接进入)。同一镜可被多线引用(镜象):共享同一份数据。
+      </p>
+      {!multiLine && <p className="form-error">当前只有一条剧情流,无需选角卡(在剧情流画布 ➕ 新建线后再来配置)。</p>}
+      <input
+        value={prompt ?? ""}
+        maxLength={2000}
+        placeholder="选角画面引导语(可选,如:选择你在本作的视角)"
+        onChange={(e) => setPrompt(e.target.value)}
+      />
+      <ul className="graph-panel-list">
+        {currentRows.map((r, i) => (
+          <li key={i} className="graph-panel-row" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="graph-panel-row">
+              <select
+                value={r.character}
+                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, character: e.target.value } : x)))}
+              >
+                <option value="">选择人物…</option>
+                {characters.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={r.storyline}
+                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline: e.target.value } : x)))}
+              >
+                <option value="">选择剧情流…</option>
+                {lines.map((l) => (
+                  <option key={l.slug} value={l.slug}>
+                    {l.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="graph-panel-row">
+              <input
+                value={r.intro ?? ""}
+                maxLength={2000}
+                placeholder="行内简介(可选,缺省用实体卡 profile)"
+                onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, intro: e.target.value } : x)))}
+              />
+              <button type="button" className="graph-btn danger" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
+                🗑
+              </button>
+            </div>
+            {rowError(r, i) && <p className="form-error">{rowError(r, i)}</p>}
+          </li>
+        ))}
+      </ul>
+      {saveSel.error && <p className="form-error">{(saveSel.error as Error).message}</p>}
+      {saveSel.isSuccess && <p className="graph-panel-hint">已保存选角卡。</p>}
+      <div className="graph-panel-actions" style={{ display: "flex", gap: 8 }}>
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={!canSave || saveSel.isPending}
+          onClick={() =>
+            saveSel.mutate({
+              ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
+              candidates: currentRows,
+            } satisfies ProjectSelection)
+          }
+        >
+          保存选角卡
+        </button>
+        <button
+          type="button"
+          className="graph-btn"
+          disabled={saveSel.isPending}
+          onClick={() => saveSel.mutate(null)}
+        >
+          清除
+        </button>
+        <button
+          type="button"
+          className="graph-btn"
+          disabled={currentRows.length >= 6}
+          onClick={() => setRows([...currentRows, { character: "", storyline: "" }])}
+        >
+          ➕ 候选行
+        </button>
+      </div>
     </>
   );
 }

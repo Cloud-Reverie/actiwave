@@ -7,10 +7,16 @@
  * + 顶栏手动「保存」(PATCH /projects/:id,validateVariables 前置)+ 右键「放弃」回滚。
  * 卡片位置是视图态:自动布局可算,手动拖动存 localStorage(不落库)。
  */
-import { useCreatorProject, useCreatorVariableUsage } from "@actiwave/api/react";
+import {
+  useCreatorCodex,
+  useCreatorProject,
+  useCreatorStorylines,
+  useCreatorVariableUsage,
+} from "@actiwave/api/react";
+import type { StorylineSummary } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
 import type { ProjectUpdateInput } from "@actiwave/api";
-import { validateVariables, type VariableDecl } from "@actiwave/dsl";
+import { displayVar, validateVariables, type VariableDecl } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -32,10 +38,12 @@ import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import {
   HubControls,
+  SelectionControls,
   TextControls,
   VarControls,
   VarsListControls,
 } from "./canvas-panels";
+import { PublishModal } from "./publish-modal";
 import { edgeTypes, nodeTypes } from "./canvas-parts";
 import { FitViewBridge } from "./graph/flow-parts";
 import {
@@ -90,6 +98,11 @@ export default function ProjectCanvasPage() {
   const { data: project, isLoading, isError } = useCreatorProject(id);
   const { data: usageData } = useCreatorVariableUsage(id);
   const usage = useMemo<Record<string, number>>(() => usageData?.usage ?? {}, [usageData]);
+  const { data: storylinesView } = useCreatorStorylines(id);
+  const lines = storylinesView?.storylines ?? [];
+  const { data: codexData } = useCreatorCodex(id);
+  const entities = codexData?.entities ?? [];
+  const [publishOpen, setPublishOpen] = useState(false);
 
   // ---------- 状态 ----------
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -99,7 +112,8 @@ export default function ProjectCanvasPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   /** 右侧滑入面板:"hub"|"premise"|"style"|"vars"|"var"|"codex" */
   const [sidePanel, setSidePanel] = useState<string | null>(null);
-  const [editVarKey, setEditVarKey] = useState<string | null>(null); // 编辑中的变量 key;null=新建
+  /** 编辑中的变量复合锚 `${entity ?? ""}.${key}`(实体变量后 key 不再全局唯一);null=新建 */
+  const [editVarKey, setEditVarKey] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
   const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
@@ -123,7 +137,7 @@ export default function ProjectCanvasPage() {
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
     const base = projectCanvasLayout(d.variables.map((v) => v.key));
-    setNodes(buildNodes(d, usage, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
+    setNodes(buildNodes(d, usage, lines, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
     setDirty(false);
     setSaveError(null);
     // usage 异步后到:节点徽标等 usage 数据就绪后同步一次
@@ -131,8 +145,8 @@ export default function ProjectCanvasPage() {
 
   // ---------- 回调(稳定引用,注入节点 data) ----------
   const openPanel = useCallback((panel: string) => setSidePanel(panel), []);
-  const openVarEdit = useCallback((key: string | null) => {
-    setEditVarKey(key);
+  const openVarEdit = useCallback((varId: string | null) => {
+    setEditVarKey(varId);
     setSidePanel("var");
   }, []);
   const vtRouter = useTransitionRouter();
@@ -167,9 +181,9 @@ export default function ProjectCanvasPage() {
     setNodes((prev) => {
       const cur = positionsOf(prev);
       const base = projectCanvasLayout(draft.variables.map((v) => v.key));
-      return buildNodes(draft, usage, base, callbacksRef.current, mergeLayout(base, cur));
+      return buildNodes(draft, usage, lines, base, callbacksRef.current, mergeLayout(base, cur));
     });
-  }, [draft, usage]);
+  }, [draft, usage, lines]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 面板提交(写画布草稿;顶栏「保存」才落库) ----------
   const commitPremise = useCallback((text: string) => {
@@ -185,12 +199,13 @@ export default function ProjectCanvasPage() {
     setSidePanel(null);
   }, []);
   const commitVar = useCallback((decl: VariableDecl) => {
+    const varId = `${decl.entity ?? ""}.${decl.key}`;
     setDraft((d) => {
       if (!d) return d;
-      const i = d.variables.findIndex((v) => v.key === decl.key);
+      const i = d.variables.findIndex((v) => `${v.entity ?? ""}.${v.key}` === varId);
       const variables =
         i >= 0
-          ? d.variables.map((v) => (v.key === decl.key ? decl : v))
+          ? d.variables.map((v) => (`${v.entity ?? ""}.${v.key}` === varId ? decl : v))
           : [...d.variables, decl];
       return { ...d, variables };
     });
@@ -198,13 +213,13 @@ export default function ProjectCanvasPage() {
     setEditVarKey(null);
   }, []);
   const deleteVar = useCallback(
-    (key: string) => {
-      const used = usage[key] ?? 0;
+    (varId: string) => {
+      const used = usage[varId] ?? 0;
       if (used > 0) {
-        setSaveError(`变量 "${key}" 被 ${used} 处守卫/效果引用,不能删除`);
+        setSaveError(`变量 "${varId}" 被 ${used} 处守卫/效果引用,不能删除`);
         return;
       }
-      setDraft((d) => (d ? { ...d, variables: d.variables.filter((v) => v.key !== key) } : d));
+      setDraft((d) => (d ? { ...d, variables: d.variables.filter((v) => `${v.entity ?? ""}.${v.key}` !== varId) } : d));
       setSidePanel(null);
       setEditVarKey(null);
     },
@@ -299,9 +314,10 @@ export default function ProjectCanvasPage() {
     ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
   }, [draft, nodes]);
 
+  const varIdOf = (v: VariableDecl) => `${v.entity ?? ""}.${v.key}`;
   const editingVar = useMemo(
-    () => draft?.variables.find((v) => v.key === editVarKey) ?? null,
-    [draft, editVarKey],
+    () => draft?.variables.find((v) => varIdOf(v) === editVarKey) ?? null,
+    [draft, editVarKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
@@ -339,6 +355,34 @@ export default function ProjectCanvasPage() {
           >
             <Panel position="top-right">
               <div className="graph-toolbar">
+                <button
+                  type="button"
+                  className="graph-btn"
+                  title="试玩当前内容(未保存的修改需先保存)"
+                  onClick={() => {
+                    if (dirty) {
+                      setSaveError("有未保存的修改,请先「保存」或「放弃」再试玩");
+                      return;
+                    }
+                    vtRouter.push(`/create/projects/${id}/play`);
+                  }}
+                >
+                  ▶ 试玩
+                </button>
+                <button
+                  type="button"
+                  className="graph-btn"
+                  title="发布到消费端(校验→版本快照)"
+                  onClick={() => {
+                    if (dirty) {
+                      setSaveError("有未保存的修改,请先「保存」或「放弃」再发布");
+                      return;
+                    }
+                    setPublishOpen(true);
+                  }}
+                >
+                  {project.status === "published" ? "发布新版本" : "发布"}
+                </button>
                 <button type="button" className="graph-btn" onClick={autoLayout}>
                   自动布局
                 </button>
@@ -399,7 +443,9 @@ export default function ProjectCanvasPage() {
                         ? editVarKey
                           ? `编辑变量 ${editVarKey}`
                           : "添加变量"
-                        : "设定集"
+                        : sidePanel === "selection"
+                          ? "选角卡(开局选角)"
+                          : "设定集"
             }
             onClose={() => setSidePanel(null)}
           >
@@ -440,14 +486,17 @@ export default function ProjectCanvasPage() {
             )}
             {sidePanel === "var" && draft && (
               <VarControls
-                existingKeys={draft.variables.map((v) => v.key)}
+                existingKeys={draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`)}
                 usage={usage}
                 decl={editingVar}
+                entities={entities}
                 onCommit={commitVar}
                 onDelete={deleteVar}
               />
             )}
+            {sidePanel === "selection" && <SelectionControls id={id} lines={lines} />}
           </SideSheet>
+          <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} id={id} project={project} />
         </ReactFlowProvider>
       </div>
     </div>
@@ -458,6 +507,7 @@ export default function ProjectCanvasPage() {
 function buildNodes(
   d: Draft,
   usage: Record<string, number>,
+  lines: StorylineSummary[],
   _base: LayoutMap,
   cbs: {
     openPanel: (p: string) => void;
@@ -513,13 +563,24 @@ function buildNodes(
       },
     },
     {
+      id: "selection",
+      type: "entry",
+      position: at("selection"),
+      data: {
+        icon: "🎭",
+        title: "选角卡",
+        subtitle: lines.length >= 2 ? "开局选角 · 点击编辑" : "多线后启用 · 点击查看",
+        onOpen: () => cbs.openPanel("selection"),
+      },
+    },
+    {
       id: "graph",
       type: "entry",
       position: at("graph"),
       data: {
         icon: "🧭",
         title: "剧情流",
-        subtitle: "分支图画布",
+        subtitle: lines.length >= 2 ? `${lines.length} 条剧情线` : "分支图画布",
         onOpen: (rect: DOMRect) => cbs.openSubCanvas("graph", rect),
       },
     },
@@ -535,15 +596,15 @@ function buildNodes(
   ];
   for (const v of d.variables) {
     nodes.push({
-      id: `var:${v.key}`,
+      id: `var:${v.entity ?? ""}.${v.key}`,
       type: "var",
-      position: at(`var:${v.key}`),
+      position: at(`var:${v.entity ?? ""}.${v.key}`),
       data: {
-        varKey: v.key,
+        varKey: displayVar(v.entity, v.key),
         type: v.type,
         initial: typeof v.initial === "boolean" ? String(v.initial) : String(v.initial),
-        usage: usage[v.key] ?? 0,
-        onEdit: () => cbs.openVarEdit(v.key),
+        usage: usage[displayVar(v.entity, v.key)] ?? 0,
+        onEdit: () => cbs.openVarEdit(`${v.entity ?? ""}.${v.key}`),
       },
     });
   }

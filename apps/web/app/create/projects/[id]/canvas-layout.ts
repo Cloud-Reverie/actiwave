@@ -43,6 +43,7 @@ export function projectCanvasLayout(variableKeys: string[]): LayoutMap {
     premise: { x: -430, y: -170 },
     style: { x: -430, y: 170 },
     codex: { x: 0, y: 340 },
+    selection: { x: -430, y: 340 }, // 选角卡(ADR-028:开局选角;双击开 SideSheet)
     graph: { x: 430, y: 170 },
     vars: { x: 430, y: -170 },
   };
@@ -64,6 +65,7 @@ export function projectCanvasEdges(variableKeys: string[], layout: LayoutMap): E
     { id: "premise", sourceHandle: "r" },
     { id: "style", sourceHandle: "r" },
     { id: "codex", sourceHandle: "t" },
+    { id: "selection", sourceHandle: "t" },
     { id: "graph", sourceHandle: "l" },
     { id: "vars", sourceHandle: "l" },
   ];

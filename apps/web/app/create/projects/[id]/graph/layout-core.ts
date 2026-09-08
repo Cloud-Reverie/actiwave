@@ -16,8 +16,10 @@ const COL_W = 240;
 const ROW_H = 90;
 
 // v4 localStorage 布局缓存(迁移源:服务端无布局且本地有 → 自动上传)
-export const layoutKeyOf = (projectId: string) => `actiwave.graph-layout:v4:${projectId}`;
-export const prefKeyOf = (projectId: string) => `actiwave.graph-edge-pref:v1:${projectId}`;
+export const layoutKeyOf = (projectId: string, storyline: string) => `actiwave.graph-layout:v4:${projectId}:${storyline}`;
+export const prefKeyOf = (projectId: string, storyline: string) => `actiwave.graph-edge-pref:v1:${projectId}:${storyline}`;
+/** 单线时代(ADR-028 之前)的旧 key,迁移读取用 */
+export const legacyLayoutKeyOf = (projectId: string) => `actiwave.graph-layout:v4:${projectId}`;
 
 /**
  * 稳定边 key:唯一 from→to 对无后缀;重复对按出现序加 #k。

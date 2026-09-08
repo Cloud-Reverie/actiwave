@@ -16,6 +16,7 @@ const VISIBILITY_LABELS: Record<ProjectSummary["visibility"], string> = {
 const STATUS_LABELS: Record<ProjectSummary["status"], string> = {
   draft: "草稿",
   published: "已发布",
+  offline: "已下线",
 };
 
 /** 创作端 · 我的作品:分页列表(新建 + 删除;编辑器入口随 M0 后续接入) */
@@ -65,6 +66,9 @@ export default function MyProjectsPage() {
         <>
           <Link className="row-action" href={`/create/projects/${p.id}`}>
             详情
+          </Link>
+          <Link className="row-action" href={`/create/projects/${p.id}/play`} title="试玩当前草稿(实时读库)">
+            ▶ 试玩
           </Link>
           <button
             type="button"

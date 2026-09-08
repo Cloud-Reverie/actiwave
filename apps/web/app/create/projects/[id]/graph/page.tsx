@@ -7,7 +7,14 @@
  * 布局(节点坐标/边出发点偏好)是视图态:自动 debounce 落库,不进 DSL;
  * localStorage v4 缓存仅作首次迁移源。横坐标恒由拓扑深度决定(拖动只放行纵向)。
  */
-import { useCreatorProject, useCreatorProjectGraph } from "@actiwave/api/react";
+import {
+  useCreatorProject,
+  useCreatorProjectGraph,
+  useCreatorStorylines,
+  useCreateStoryline,
+  useRenameStoryline,
+  useDeleteStoryline,
+} from "@actiwave/api/react";
 import { useTransitionRouter } from "next-view-transitions";
 import { api } from "@actiwave/api/client";
 import type { GraphHistoryItem, GraphLayout, ShotSummary } from "@actiwave/api";
@@ -39,6 +46,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
+import { Modal } from "@/components/modal";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
 import { FitViewBridge, LayerBands, edgeTypes, nodeTypes } from "./flow-parts";
@@ -57,6 +65,7 @@ import {
   nodeData,
   prefKeyOf,
   layoutKeyOf,
+  legacyLayoutKeyOf,
   projectToEdge,
   screenToCanvas,
   toFlowNodes,
@@ -69,7 +78,37 @@ export default function ProjectGraphPage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project } = useCreatorProject(id);
-  const { data, isLoading, isError } = useCreatorProjectGraph(id);
+  // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
+  const { data: storylinesView } = useCreatorStorylines(id);
+  const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
+  const [storyline, setStoryline] = useState<string | null>(null);
+  const activeLine = storyline ?? lines[0]?.slug ?? "main";
+  const createLine = useCreateStoryline(id);
+  const renameLine = useRenameStoryline(id);
+  const deleteLine = useDeleteStoryline(id);
+  const [lineModal, setLineModal] = useState<{ mode: "create" } | { mode: "rename"; slug: string; title: string } | null>(null);
+  const [lineTitleDraft, setLineTitleDraft] = useState("");
+
+  useEffect(() => {
+    if (!storylinesView || lines.length > 0) return;
+    if (createLine.isPending) return;
+    createLine.mutate({ title: "主线" }); // 新项目首次进图:自动补一根主线(旧项目迁移已带 main)
+  }, [storylinesView, lines.length, createLine]);
+
+  /** 切线:未保存先拦(编辑态整页随线切换重置) */
+  const switchLine = useCallback(
+    (slug: string) => {
+      if (slug === activeLine) return;
+      if (dirtyRef.current || layoutDirtyRef.current) {
+        setSaveError("有未保存的修改,请先「保存」或「放弃」再切换剧情流");
+        return;
+      }
+      setStoryline(slug);
+    },
+    [activeLine],
+  );
+
+  const { data, isLoading, isError } = useCreatorProjectGraph(id, activeLine);
 
   // ---------- 状态 ----------
   const [graph, setGraph] = useState<Graph | null>(null); // 编辑副本(保存/放弃的锚是 data.graph)
@@ -92,6 +131,11 @@ export default function ProjectGraphPage() {
   const [restoring, setRestoring] = useState(false);
   const [creatingShot, setCreatingShot] = useState(false);
 
+  /** 当前线 ref:烧进回调闭包(api 调用带线;初始化 effect 会重建节点 data) */
+  const activeLineRef = useRef("main");
+  useEffect(() => {
+    activeLineRef.current = activeLine;
+  }, [activeLine]);
   const prefsRef = useRef<Record<string, EdgePref>>({});
   /** 目标端进入点偏好(ADR-023 选择线双端可拖;判定线目标固定左无此项) */
   const targetPrefsRef = useRef<Record<string, EdgePref>>({});
@@ -199,22 +243,25 @@ export default function ProjectGraphPage() {
   // ---------- 初始加载:graph 副本 + 布局合成(服务端 > localStorage 迁移 > 拓扑计算) ----------
   // 只在首次拿到数据时初始化编辑状态——画布是编辑器,后台重取不得静默覆盖
   // 未保存的编辑;要看最新服务器数据就刷新页面或点「放弃」。
-  const initializedRef = useRef(false);
-  const localLayoutKey = layoutKeyOf(id);
+  const initializedLineRef = useRef<string | null>(null);
+  const localLayoutKey = layoutKeyOf(id, activeLine);
   useEffect(() => {
-    if (!data || initializedRef.current) return;
-    initializedRef.current = true;
+    if (!data || initializedLineRef.current === activeLine) return;
+    initializedLineRef.current = activeLine;
     versionRef.current = data.version;
     const serverPrefs = data.layout?.edgePrefs;
     const serverNodes = data.layout?.nodes;
     prefsRef.current =
       serverPrefs && Object.keys(serverPrefs).length > 0
         ? serverPrefs
-        : loadLocalPrefs(prefKeyOf(id));
+        : loadLocalPrefs(prefKeyOf(id, activeLine));
     targetPrefsRef.current = data.layout?.targetEdgePrefs ?? {};
     bumpPrefs();
     if (data.graph) {
-      const localLayout = loadLocalLayout(localLayoutKey);
+      let localLayout = loadLocalLayout(localLayoutKey);
+      if (Object.keys(localLayout).length === 0 && activeLine === "main") {
+        localLayout = loadLocalLayout(legacyLayoutKeyOf(id)); // 单线时代的本地布局迁移源
+      }
       const { pos: computed } = assignY(data.graph, prefsRef.current);
       const pos = Object.fromEntries(
         Object.entries(computed).map(([nid, p]) => [
@@ -245,7 +292,7 @@ export default function ProjectGraphPage() {
     setSaveError(null);
     setEditEdge(null);
     setSidePanel(null);
-  }, [data, id, localLayoutKey, nodeExtras]);
+  }, [data, id, activeLine, localLayoutKey, nodeExtras]);
 
   // ---------- 连线端点拖拽(ADR-023 抽象:按住连线抓离鼠标较近的端;纯点击 → 编辑面板) ----------
   const [edgeDrag, setEdgeDrag] = useState<{
@@ -684,7 +731,7 @@ export default function ProjectGraphPage() {
     setSidePanel("history");
     setHistoryLoading(true);
     try {
-      const res = await api.creatorGraphHistory(id);
+      const res = await api.creatorGraphHistory(id, activeLineRef.current);
       setHistory(res.items);
     } catch (err) {
       setSaveError((err as Error).message || "历史加载失败");
@@ -700,7 +747,7 @@ export default function ProjectGraphPage() {
       if (restoring) return;
       setRestoring(true);
       try {
-        const res = await api.creatorRestoreGraph(id, item.id, versionRef.current);
+        const res = await api.creatorRestoreGraph(id, item.id, versionRef.current, activeLineRef.current);
         versionRef.current = res.version;
         const { pos } = assignY(res.graph!, prefsRef.current);
         setBasePos(pos);
@@ -741,7 +788,7 @@ export default function ProjectGraphPage() {
         return;
       }
       try {
-        const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current });
+        const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current }, activeLineRef.current);
         versionRef.current = res.version;
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
@@ -754,7 +801,7 @@ export default function ProjectGraphPage() {
     }
     if (layoutDirty && graphRef.current) {
       try {
-        await api.creatorSaveProjectLayout(id, collectLayout());
+        await api.creatorSaveProjectLayout(id, collectLayout(), activeLineRef.current);
         setLayoutDirty(false);
       } catch (err) {
         setSaveError((err as Error).message || "布局保存失败");
@@ -879,6 +926,55 @@ export default function ProjectGraphPage() {
               minZoom={0.15}
               fitView
             >
+              <Panel position="top-left">
+                <div className="storyline-tabs">
+                  {lines.map((l) => (
+                    <span key={l.slug} className={`storyline-tab${l.slug === activeLine ? " active" : ""}`}>
+                      <button
+                        type="button"
+                        className="storyline-tab-btn"
+                        title={l.slug === activeLine ? "双击重命名" : l.title}
+                        onClick={() => switchLine(l.slug)}
+                        onDoubleClick={() => {
+                          setLineModal({ mode: "rename", slug: l.slug, title: l.title });
+                          setLineTitleDraft(l.title);
+                        }}
+                      >
+                        {l.title}
+                      </button>
+                      {lines.length > 1 ? (
+                        <button
+                          type="button"
+                          className="storyline-tab-del"
+                          title="删除此剧情流"
+                          onClick={() => {
+                            if (dirtyRef.current || layoutDirtyRef.current) {
+                              setSaveError("有未保存的修改,请先「保存」或「放弃」再删除剧情流");
+                              return;
+                            }
+                            deleteLine.mutate(l.slug, {
+                              onSuccess: () => setStoryline((cur) => (cur === l.slug ? null : cur)),
+                            });
+                          }}
+                        >
+                          ✕
+                        </button>
+                      ) : null}
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    className="storyline-tab-add"
+                    title="新建剧情流(一视角一张图)"
+                    onClick={() => {
+                      setLineModal({ mode: "create" });
+                      setLineTitleDraft("");
+                    }}
+                  >
+                    ＋
+                  </button>
+                </div>
+              </Panel>
               <Panel position="top-right">
                 <div className="graph-toolbar">
                   <button type="button" className="graph-btn" onClick={autoLayout}>
@@ -1012,6 +1108,57 @@ export default function ProjectGraphPage() {
           </div>
         </div>
       )}
+      {lineModal ? (
+        <Modal
+          title={lineModal.mode === "create" ? "新建剧情流" : "重命名剧情流"}
+          onClose={() => setLineModal(null)}
+        >
+          <div className="graph-panel">
+            <label className="graph-panel-hint">标题(一视角一张图;角色绑定在作品画布的选角卡)</label>
+            <input
+              className="graph-panel-textarea"
+              style={{ height: 38 }}
+              value={lineTitleDraft}
+              maxLength={200}
+              onChange={(e) => setLineTitleDraft(e.target.value)}
+            />
+            {lineModal.mode === "create" ? (
+              <p className="graph-panel-hint" style={{ marginTop: 8 }}>
+                同一镜可被多条线引用(镜象):共享同一份数据;视角差异请写各线自己的镜。
+              </p>
+            ) : null}
+            <div className="graph-panel-actions">
+              <button
+                type="button"
+                className="graph-btn primary"
+                disabled={!lineTitleDraft.trim() || createLine.isPending || renameLine.isPending}
+                onClick={() => {
+                  const title = lineTitleDraft.trim();
+                  if (!title) return;
+                  if (lineModal.mode === "create") {
+                    createLine.mutate(
+                      { title },
+                      {
+                        onSuccess: (created) => {
+                          setStoryline(created.slug);
+                          setLineModal(null);
+                        },
+                      },
+                    );
+                  } else {
+                    renameLine.mutate(
+                      { slug: lineModal.slug, title },
+                      { onSuccess: () => setLineModal(null) },
+                    );
+                  }
+                }}
+              >
+                {lineModal.mode === "create" ? "创建" : "保存"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

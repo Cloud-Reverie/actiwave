@@ -107,8 +107,8 @@ export class WorksService {
     };
   }
 
-  /** 播放数据(发布快照;version="latest" 或具体版本号) */
-  async workBundle(id: string, version: string): Promise<PlayBundle> {
+  /** 播放数据(发布快照;version="latest" 或具体版本号)。信封带版本号供存档隔离。 */
+  async workBundle(id: string, version: string): Promise<{ version: number; bundle: PlayBundle }> {
     const [row] = await db
       .select({ status: cProjects.status, visibility: cProjects.visibility })
       .from(cProjects)
@@ -120,7 +120,7 @@ export class WorksService {
     if (!Number.isFinite(v) || v < 1) throw new NotFoundException("版本不存在");
     const found = await this.repo.findVersion(id, v);
     if (!found) throw new NotFoundException("版本不存在");
-    return found.bundle as PlayBundle;
+    return { version: v, bundle: found.bundle as PlayBundle };
   }
 
   /** 批量解析封面 URL(封面=单文件资产;缺失返回缺项) */

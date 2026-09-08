@@ -151,6 +151,12 @@ importers:
       '@actiwave/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@actiwave/runtime-core':
+        specifier: workspace:*
+        version: link:../../packages/runtime-core
+      '@actiwave/runtime-react':
+        specifier: workspace:*
+        version: link:../../packages/runtime-react
       '@hookform/resolvers':
         specifier: ^5.0.0
         version: 5.9.1(ajv@8.20.0)(react-hook-form@7.87.0(react@19.2.8))(zod@4.5.4)

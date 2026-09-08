@@ -54,6 +54,9 @@ export function SiteHeader() {
       <Link className="brand" href="/">
         凌波
       </Link>
+      <Link href="/" className="site-nav-link">
+        作品
+      </Link>
       <span className="spacer" />
       {token === null && (
         <>

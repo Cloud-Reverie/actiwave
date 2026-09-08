@@ -245,12 +245,87 @@ export function useCreatorProject(id: string) {
 /** 分支图画布数据(graph + 分镜轻表)。
  *  画布是编辑器:关掉聚焦自动重取,防止后台 refetch 后初始化 effect 静默覆盖
  *  未保存的编辑(要看最新数据刷新页面或点「放弃」)。 */
-export function useCreatorProjectGraph(id: string) {
+export function useCreatorProjectGraph(id: string, storyline?: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "graph"],
-    queryFn: () => api.creatorProjectGraph(id),
+    queryKey: [...creatorProjectsQueryRoot, id, "graph", storyline ?? "main"],
+    queryFn: () => api.creatorProjectGraph(id, storyline),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
+  });
+}
+
+/** 剧情流列表 + 选角卡(ADR-028;编辑器防聚焦覆盖同 graph)。 */
+export function useCreatorStorylines(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "storylines"],
+    queryFn: () => api.creatorStorylines(id),
+    enabled: id.length > 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 剧情流/选角卡变更后失效(新增线后 graph 首拉也要重来)。 */
+function invalidateStorylines(qc: ReturnType<typeof useQueryClient>, id: string) {
+  qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "storylines"] });
+  qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "graph"] });
+  qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+}
+
+export function useCreateStoryline(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { title: string }) => api.creatorCreateStoryline(id, input),
+    onSuccess: () => invalidateStorylines(qc, id),
+  });
+}
+
+export function useRenameStoryline(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { slug: string; title: string }) => api.creatorRenameStoryline(id, input.slug, { title: input.title }),
+    onSuccess: () => invalidateStorylines(qc, id),
+  });
+}
+
+export function useDeleteStoryline(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (slug: string) => api.creatorDeleteStoryline(id, slug),
+    onSuccess: () => invalidateStorylines(qc, id),
+  });
+}
+
+/** 保存选角卡(null 清除)。 */
+export function useSaveSelection(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (selection: Parameters<typeof api.creatorSaveSelection>[1]) =>
+      api.creatorSaveSelection(id, selection),
+    onSuccess: () => invalidateStorylines(qc, id),
+  });
+}
+
+/** 发布(成功后刷新项目详情/列表;错误 400 带 issues 文案)。 */
+export function usePublishProject(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (changelog?: string) => api.creatorPublish(id, changelog),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id] });
+      qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+    },
+  });
+}
+
+/** 下线。 */
+export function useOfflineProject(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.creatorOffline(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id] });
+      qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+    },
   });
 }
 

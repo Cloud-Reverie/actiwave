@@ -425,9 +425,11 @@ export const api = {
     ).then((d) => z.object({ items: z.array(WorksListItemSchema), nextCursor: z.string().nullable() }).parse(d)),
   worksDetail: (id: string): Promise<WorksDetail> =>
     request("GET", fillPath(worksDetailEndpoint.path, { id })).then((d) => WorksDetailSchema.parse(d)),
-  /** 播放数据(version="latest" 或具体版本号) */
-  worksBundle: (id: string, version: string): Promise<PlayBundle> =>
-    request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then((d) => d as PlayBundle),
+  /** 播放数据(version="latest" 或具体版本号;信封带版本号供存档隔离) */
+  worksBundle: (id: string, version: string): Promise<{ version: number; bundle: PlayBundle }> =>
+    request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then(
+      (d) => d as { version: number; bundle: PlayBundle },
+    ),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
