@@ -37,9 +37,14 @@ export type VarType = z.infer<typeof VarType>;
 export const VarValue = z.union([z.number(), z.boolean(), z.string()]);
 export type VarValue = z.infer<typeof VarValue>;
 
-/** 变量声明(项目配置;MVP 仅全局作用域) */
+/**
+ * 变量声明(ADR-028):entity 缺省=全局变量;带 entity=实体变量(如 顾晚秋.好感度),
+ * (entity ?? 全局, key) 联合唯一。实体归属的语义由使用方(好感度/信任…)约定。
+ * 不做「主角.X」间接引用——多剧情流结构下玩家角色线内恒定,直接写实体名。
+ */
 export const VariableDecl = z.object({
   key: VarKey,
+  entity: EntityId.optional(),
   type: VarType,
   initial: VarValue,
   min: z.number().optional(),
@@ -47,6 +52,11 @@ export const VariableDecl = z.object({
   description: z.string().optional(),
 });
 export type VariableDecl = z.infer<typeof VariableDecl>;
+
+/** 变量的显示名(实体变量显示为 实体.变量;校验消息/编辑器共用) */
+export function displayVar(entity: string | undefined, key: string): string {
+  return entity ? `${entity}.${key}` : key;
+}
 
 /** 比较算子;布尔用 eq true/false 表达 */
 export const VarOperator = z.enum(["eq", "ne", "gt", "gte", "lt", "lte"]);
@@ -61,6 +71,8 @@ export interface Condition {
   any?: Condition[];
   not?: Condition;
   var?: string;
+  /** 实体变量归属(ADR-028;缺省=全局变量) */
+  entity?: EntityId;
   op?: z.infer<typeof VarOperator>;
   value?: VarValue;
 }
@@ -70,14 +82,15 @@ export const Condition: z.ZodType<Condition> = z.lazy(() =>
     z.object({ all: z.array(Condition) }),
     z.object({ any: z.array(Condition) }),
     z.object({ not: Condition }),
-    z.object({ var: VarKey, op: VarOperator, value: VarValue }),
+    z.object({ var: VarKey, entity: EntityId.optional(), op: VarOperator, value: VarValue }),
   ]),
 );
 
-/** 变量效果(分镜/选项执行时对全局变量的写操作) */
+/** 变量效果(分镜/选项执行时的变量写操作;entity 缺省=全局变量) */
 export const VarEffect = z
   .object({
     key: VarKey,
+    entity: EntityId.optional(),
     op: z.enum(["set", "add"]),
     value: VarValue,
   })
@@ -325,6 +338,39 @@ export const Graph = z.object({
 });
 export type Graph = z.infer<typeof Graph>;
 
+// ---------- 剧情流与选角(ADR-028) ----------
+
+/**
+ * 剧情流:一条完整分支图(一视角一张图)。POV 中性——角色绑定在选角卡 selection 上。
+ * 同一 shot 可被多条剧情流的图引用(镜象):共享的是同一份数据(拍/对白/生成产物跨视角复用),
+ * 仅适用于完全 POV 无关的内容;视角分歧(视频/选项/对白不同)应写成各线自己的兄弟镜。
+ */
+export const Storyline = z.object({
+  id: EntityId,
+  title: z.string().max(200).optional(),
+  graph: Graph,
+});
+export type Storyline = z.infer<typeof Storyline>;
+
+/** 选角卡候选行:人物实体(立绘取 visual 槽位)+ 简介(缺省用实体卡 profile)+ 绑定的剧情流 */
+export const SelectionCandidate = z.object({
+  character: EntityId,
+  intro: z.string().max(2000).optional(),
+  storyline: EntityId,
+});
+export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
+
+/**
+ * 选角卡(开局选角画面):开始游戏后弹出,玩家选视角进对应剧情流。
+ * 仅一条剧情流时不配选角卡(开始游戏直接进入);≥2 条时必须配(校验强制)。
+ */
+export const ProjectSelection = z.object({
+  /** 选角画面引导语,缺省由播放器给默认文案 */
+  prompt: z.string().max(2000).optional(),
+  candidates: z.array(SelectionCandidate).min(2).max(6),
+});
+export type ProjectSelection = z.infer<typeof ProjectSelection>;
+
 // ---------- 项目顶层 ----------
 
 export const ProjectMeta = z.object({
@@ -346,16 +392,22 @@ export type ProjectStyle = z.infer<typeof ProjectStyle>;
 /** 叙事根:世界设定/时代/基调/禁忌(自由长文本)。LLM 生成/改写剧情时注入的最顶层上下文。 */
 export const Premise = z.string().max(20_000);
 
-export const Project: z.ZodType<Project> = z.object({
-  schemaVersion: z.literal(SCHEMA_VERSION),
-  meta: ProjectMeta,
-  premise: Premise.default(""),
-  style: ProjectStyle,
-  variables: z.array(VariableDecl).default([]),
-  codex: z.array(EntityCard).default([]),
-  graph: Graph,
-  shots: z.array(Shot).default([]),
-});
+// strict:旧 doc(顶层 graph,ADR-028 之前)必须 parse 失败,逼调用方先走 normalizeProjectDoc
+// (与 Beat 同款哲学:静默 strip 会把 legacy graph 丢成空 storylines)。
+export const Project: z.ZodType<Project> = z
+  .object({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    meta: ProjectMeta,
+    premise: Premise.default(""),
+    style: ProjectStyle,
+    variables: z.array(VariableDecl).default([]),
+    codex: z.array(EntityCard).default([]),
+    selection: ProjectSelection.optional(),
+    /** 剧情流(ADR-028):旧版顶层 graph 读时归一化包成单条默认线(见 normalize.ts) */
+    storylines: z.array(Storyline).default([]),
+    shots: z.array(Shot).default([]),
+  })
+  .strict();
 export interface Project {
   schemaVersion: 1;
   meta: z.infer<typeof ProjectMeta>;
@@ -363,6 +415,7 @@ export interface Project {
   style: z.infer<typeof ProjectStyle>;
   variables: VariableDecl[];
   codex: EntityCard[];
-  graph: Graph;
+  selection?: ProjectSelection;
+  storylines: Storyline[];
   shots: Shot[];
 }

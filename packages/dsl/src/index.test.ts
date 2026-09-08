@@ -5,12 +5,15 @@ import {
   SCHEMA_VERSION,
   collectConditionVars,
   ensureEdgeOrder,
+  normalizeProjectDoc,
+  projectWarnings,
   validateGraph,
   validateProject,
+  validateVariables,
   type Project as ProjectT,
 } from "./index";
 
-/** 最小合法项目:start→shot→ending,hp 变量驱动分叉 */
+/** 最小合法项目:单剧情线 start→shot→ending,hp 变量驱动分叉 */
 function validProject(): ProjectT {
   return Project.parse({
     schemaVersion: SCHEMA_VERSION,
@@ -37,19 +40,25 @@ function validProject(): ProjectT {
         visual: { prompt: "老式办公室,木质书桌", slots: [] },
       },
     ],
-    graph: {
-      nodes: [
-        { id: "n_start", kind: "start" },
-        { id: "n_s1", kind: "shot", shot: "s1" },
-        { id: "n_good", kind: "ending", shot: "s_end_good" },
-        { id: "n_bad", kind: "ending", shot: "s_end_bad" },
-      ],
-      edges: [
-        { from: "n_start", to: "n_s1" },
-        { from: "n_s1", to: "n_good", guard: { all: [{ var: "hp", op: "gte", value: 20 }, { var: "sawClue", op: "eq", value: true }] } },
-        { from: "n_s1", to: "n_bad", label: "兜底" },
-      ],
-    },
+    storylines: [
+      {
+        id: "main",
+        title: "主线",
+        graph: {
+          nodes: [
+            { id: "n_start", kind: "start" },
+            { id: "n_s1", kind: "shot", shot: "s1" },
+            { id: "n_good", kind: "ending", shot: "s_end_good" },
+            { id: "n_bad", kind: "ending", shot: "s_end_bad" },
+          ],
+          edges: [
+            { from: "n_start", to: "n_s1" },
+            { from: "n_s1", to: "n_good", guard: { all: [{ var: "hp", op: "gte", value: 20 }, { var: "sawClue", op: "eq", value: true }] } },
+            { from: "n_s1", to: "n_bad", label: "兜底" },
+          ],
+        },
+      },
+    ],
     shots: [
       {
         id: "s1",
@@ -57,6 +66,7 @@ function validProject(): ProjectT {
         intent: "建立世界观,主角接到委托。",
         beats: [
           {
+            id: "b_s1_1",
             durationMs: 4000,
             description: "@office 外滩晨雾,@主角 接到委托信",
             shotSize: "中景",
@@ -65,7 +75,7 @@ function validProject(): ProjectT {
             dialogue: [{ speaker: "主角", text: "这案子,接了。" }],
             sfx: "远处汽笛",
           },
-          { durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
+          { id: "b_s1_2", durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
         ],
         effects: [{ key: "affinity", op: "add", value: 5 }],
       },
@@ -73,16 +83,93 @@ function validProject(): ProjectT {
         id: "s_end_good",
         title: "真相大白",
         intent: "好结局:晨光落地。",
-        beats: [{ durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ speaker: "旁白", text: "雾散了。" }], sfx: "" }],
+        beats: [{ id: "b_eg", durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ speaker: "旁白", text: "雾散了。" }], sfx: "" }],
         effects: [],
       },
       {
         id: "s_end_bad",
         title: "遗憾离场",
         intent: "坏结局:人没入雾中。",
-        beats: [{ durationMs: 3000, description: "@主角 的背影消失在雾巷深处。", shotSize: "远景", cameraMove: "拉", lighting: "", dialogue: [], sfx: "" }],
+        beats: [{ id: "b_eb", durationMs: 3000, description: "@主角 的背影消失在雾巷深处。", shotSize: "远景", cameraMove: "拉", lighting: "", dialogue: [], sfx: "" }],
         effects: [],
       },
+    ],
+  }) as ProjectT;
+}
+
+/** 多视角项目(ADR-028):选角卡 + 双剧情线 + 镜象共享镜(s_open)+ 实体变量(gu.trust) */
+function multiPerspectiveProject(): ProjectT {
+  const shot = (id: string, desc: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: id,
+    intent: "",
+    beats: [{ id: `b_${id}`, durationMs: 2000, description: desc, shotSize: "中景", cameraMove: "固定" }],
+    effects: [],
+    ...extra,
+  });
+  return Project.parse({
+    schemaVersion: SCHEMA_VERSION,
+    meta: { title: "双视角", tags: [] },
+    premise: "",
+    style: { prompt: "水彩" },
+    variables: [
+      { key: "hp", type: "number", initial: 100 },
+      { key: "trust", entity: "gu", type: "number", initial: 0 },
+    ],
+    codex: [
+      { id: "shen", type: "character", name: "沈砚", profile: "侦探。", visual: { prompt: "a", slots: [] } },
+      { id: "gu", type: "character", name: "顾晚秋", profile: "歌女。", visual: { prompt: "b", slots: [] } },
+      { id: "alley", type: "scene", name: "雾巷", visual: { prompt: "c", slots: [] } },
+    ],
+    selection: {
+      prompt: "选择你的视角",
+      candidates: [
+        { character: "shen", storyline: "line_shen" },
+        { character: "gu", storyline: "line_gu" },
+      ],
+    },
+    storylines: [
+      {
+        id: "line_shen",
+        title: "沈砚线",
+        graph: {
+          nodes: [
+            { id: "st", kind: "start" },
+            { id: "n_open", kind: "shot", shot: "s_open" },
+            { id: "n_a", kind: "shot", shot: "s2a" },
+            { id: "n_ea", kind: "ending", shot: "s_end" },
+          ],
+          edges: [
+            { from: "st", to: "n_open" },
+            { from: "n_open", to: "n_a", guard: { var: "trust", entity: "gu", op: "gte", value: 1 } },
+            { from: "n_open", to: "n_a", label: "兜底" },
+            { from: "n_a", to: "n_ea" },
+          ],
+        },
+      },
+      {
+        id: "line_gu",
+        title: "顾晚秋线",
+        graph: {
+          nodes: [
+            { id: "st", kind: "start" },
+            { id: "n_open", kind: "shot", shot: "s_open" },
+            { id: "n_b", kind: "shot", shot: "s2b" },
+            { id: "n_eb", kind: "ending", shot: "s_end" },
+          ],
+          edges: [
+            { from: "st", to: "n_open" },
+            { from: "n_open", to: "n_b" },
+            { from: "n_b", to: "n_eb" },
+          ],
+        },
+      },
+    ],
+    shots: [
+      shot("s_open", "@雾巷 深处传来脚步声。"), // 镜象:两线共享,POV 无关
+      { ...shot("s2a", "@沈砚 查看怀表。"), effects: [{ key: "trust", entity: "gu", op: "add", value: 1 }] },
+      shot("s2b", "@顾晚秋 回首。"),
+      shot("s_end", "雾散了。"),
     ],
   }) as ProjectT;
 }
@@ -100,21 +187,21 @@ describe("dsl schema v1", () => {
 
   it("守卫引用未声明变量 → validate 报悬空引用", () => {
     const p = validProject();
-    (p.graph.edges[1]!.guard as { all: Array<{ var: string }> }).all[0]!.var = "mana";
+    (p.storylines[0]!.graph.edges[1]!.guard as { all: Array<{ var: string }> }).all[0]!.var = "mana";
     const issues = validateProject(p);
     expect(issues.some((i) => i.message.includes("mana"))).toBe(true);
   });
 
   it("类型不匹配:number 守卫配字符串值 → 拒", () => {
     const p = validProject();
-    const leaf = (p.graph.edges[1]!.guard as { all: Array<{ value: unknown }> }).all[0]!;
+    const leaf = (p.storylines[0]!.graph.edges[1]!.guard as { all: Array<{ value: unknown }> }).all[0]!;
     leaf.value = "高";
     expect(validateProject(p).some((i) => i.message.includes("类型"))).toBe(true);
   });
 
   it("gt 用于 boolean 变量 → 拒", () => {
     const p = validProject();
-    (p.graph.edges[1]!.guard as { all: Array<{ var: string; op: string; value: unknown }> }).all[0] = {
+    (p.storylines[0]!.graph.edges[1]!.guard as { all: Array<{ var: string; op: string; value: unknown }> }).all[0] = {
       var: "sawClue", op: "gt", value: true,
     };
     expect(validateProject(p).some((i) => i.message.includes("仅适用于 number"))).toBe(true);
@@ -136,9 +223,10 @@ describe("dsl schema v1", () => {
 
   it("缺 start / 缺 ending / 自环 / 悬空节点引用 → 各自报错", () => {
     const p = validProject();
-    p.graph.nodes = p.graph.nodes.filter((n) => n.kind !== "start" && n.kind !== "ending");
-    p.graph.edges.push({ from: "n_s1", to: "n_s1", label: "自环" });
-    p.graph.edges.push({ from: "ghost", to: "n_s1" });
+    const g = p.storylines[0]!.graph;
+    g.nodes = g.nodes.filter((n) => n.kind !== "start" && n.kind !== "ending");
+    g.edges.push({ from: "n_s1", to: "n_s1", label: "自环" });
+    g.edges.push({ from: "ghost", to: "n_s1" });
     const issues = validateProject(p);
     expect(issues.some((i) => i.message.includes("start"))).toBe(true);
     expect(issues.some((i) => i.message.includes("ending"))).toBe(true);
@@ -148,19 +236,21 @@ describe("dsl schema v1", () => {
 
   it("ending 引用不存在的分镜 / 结局有出边 / 分镜被双节点引用 → 各自报错", () => {
     const p = validProject();
-    p.graph.nodes.push({ id: "n_x", kind: "ending", shot: "s_ghost" });
-    p.graph.edges.push({ from: "n_bad", to: "n_s1", label: "结局回流" });
-    p.graph.nodes.push({ id: "n_s1b", kind: "shot", shot: "s1" });
+    const g = p.storylines[0]!.graph;
+    g.nodes.push({ id: "n_x", kind: "ending", shot: "s_ghost" });
+    g.edges.push({ from: "n_bad", to: "n_s1", label: "结局回流" });
+    g.nodes.push({ id: "n_s1b", kind: "shot", shot: "s1" });
     const issues = validateProject(p);
     expect(issues.some((i) => i.message.includes('分镜 "s_ghost" 不存在'))).toBe(true);
     expect(issues.some((i) => i.message.includes("结局节点不能有出边"))).toBe(true);
-    expect(issues.some((i) => i.message.includes("只能挂一个图节点"))).toBe(true);
+    expect(issues.some((i) => i.message.includes("只能挂一个"))).toBe(true);
   });
 
   it("守卫边排在兜底边之后 → 拒(求值序规则)", () => {
     const p = validProject();
+    const g = p.storylines[0]!.graph;
     // 原 [start→s1, s1→good(守卫), s1→bad(兜底)] 合法;把守卫边挪到兜底边之后 → 非法
-    p.graph.edges = [p.graph.edges[0]!, p.graph.edges[2]!, p.graph.edges[1]!];
+    g.edges = [g.edges[0]!, g.edges[2]!, g.edges[1]!];
     expect(validateProject(p).some((i) => i.message.includes("永不命中"))).toBe(true);
   });
 
@@ -176,17 +266,158 @@ describe("dsl schema v1", () => {
   });
 });
 
+describe("剧情流与选角(ADR-028)", () => {
+  it("双线 + 选角卡 + 镜象共享镜 + 实体变量 → validate 全通过", () => {
+    expect(validateProject(multiPerspectiveProject())).toEqual([]);
+  });
+
+  it("旧 doc(顶层 graph):不归一化 parse 拒绝(strict);归一化后包成默认线", () => {
+    const p = validProject() as unknown as Record<string, unknown>;
+    const { storylines, ...rest } = p;
+    const legacy = { ...rest, graph: (storylines as { graph: unknown }[])[0]!.graph };
+    // strict schema 下顶层 graph 是未知键 → parse 直接拒绝,逼调用方先走 normalizeProjectDoc
+    expect(() => Project.parse(legacy)).toThrow();
+    const normalized = normalizeProjectDoc(legacy);
+    const parsed = Project.parse(normalized) as ProjectT;
+    expect(parsed.storylines).toHaveLength(1);
+    expect(parsed.storylines[0]!.id).toBe("main");
+    expect(parsed.storylines[0]!.graph.nodes).toHaveLength((storylines as { graph: { nodes: unknown[] } }[])[0]!.graph.nodes.length);
+    expect(validateProject(parsed)).toEqual([]);
+  });
+
+  it("normalize 幂等:新形状 doc 原样返回", () => {
+    const p = validProject() as unknown as Record<string, unknown>;
+    expect(normalizeProjectDoc(p)).toBe(p);
+  });
+
+  it("多线无选角卡 → 拒;单线配选角卡 → 拒", () => {
+    const p1 = multiPerspectiveProject();
+    p1.selection = undefined;
+    expect(validateProject(p1).some((i) => i.message.includes("必须配选角卡"))).toBe(true);
+
+    const p2 = validProject();
+    p2.selection = { candidates: [{ character: "hero", storyline: "main" }] } as never; // <2 候选,schema 层拒
+    expect(() => Project.parse(JSON.parse(JSON.stringify(p2)))).toThrow();
+  });
+
+  it("候选引用不存在剧情流 / 非人物实体 / 重复绑定 → 各自报错", () => {
+    const p = multiPerspectiveProject();
+    p.selection!.candidates[1]!.storyline = "line_ghost";
+    let issues = validateProject(p);
+    expect(issues.some((i) => i.message.includes('剧情流 "line_ghost" 不存在'))).toBe(true);
+
+    const p2 = multiPerspectiveProject();
+    p2.selection!.candidates[1]!.character = "alley"; // scene 实体
+    issues = validateProject(p2);
+    expect(issues.some((i) => i.message.includes("不是人物实体"))).toBe(true);
+
+    const p3 = multiPerspectiveProject();
+    p3.selection!.candidates[1]!.storyline = "line_shen"; // 与候选 0 重复绑定
+    issues = validateProject(p3);
+    expect(issues.some((i) => i.message.includes("重复绑定"))).toBe(true);
+  });
+
+  it("选择卡 goto 跳到另一线的分镜 → 拒(goto 限本线镜集合)", () => {
+    const p = multiPerspectiveProject();
+    p.shots[1]!.choices = [
+      {
+        id: "ch_test",
+        anchorBeat: "b_s2a",
+        narration: "",
+        options: [{ id: "opt1", label: "去顾晚秋线", effects: [], goto: "s2b" }],
+      },
+    ];
+    // options 至少 2 个
+    p.shots[1]!.choices[0]!.options.push({ id: "opt2", label: "留下", effects: [] });
+    const issues = validateProject(p);
+    expect(issues.some((i) => i.message.includes("不在本剧情流中"))).toBe(true);
+  });
+
+  it("镜象镜在同 shot 被双节点引用(单图内)仍拒;跨图共享合法", () => {
+    const p = multiPerspectiveProject();
+    const g = p.storylines[0]!.graph;
+    g.nodes.push({ id: "n_open2", kind: "shot", shot: "s_open" }); // 同一线内重复引用
+    expect(validateProject(p).some((i) => i.message.includes("只能挂一个"))).toBe(true);
+    // 跨线共享(s_open 本就双线引用)已由「双线全通过」用例覆盖
+  });
+
+  it("storyline id 重复 → 拒", () => {
+    const p = multiPerspectiveProject();
+    p.storylines[1]!.id = "line_shen";
+    const issues = validateProject(p);
+    expect(issues.some((i) => i.message.includes("剧情流 id 重复"))).toBe(true);
+  });
+});
+
+describe("实体变量(ADR-028)", () => {
+  it("实体变量守卫/效果合法解析与校验", () => {
+    const p = multiPerspectiveProject();
+    expect(validateProject(p)).toEqual([]);
+  });
+
+  it("实体变量归属实体不存在 → 拒(validateProject 与 validateVariables 双路径)", () => {
+    const p = multiPerspectiveProject();
+    p.variables[1]!.entity = "ghost";
+    expect(validateProject(p).some((i) => i.message.includes('实体 "ghost" 不在设定集中'))).toBe(true);
+    expect(
+      validateVariables(p.variables, new Set(p.codex.map((c) => c.id))).some((i) =>
+        i.message.includes('实体 "ghost" 不在设定集中'),
+      ),
+    ).toBe(true);
+  });
+
+  it("同 key 全局与实体变量可并存;实体侧重复声明 → 拒", () => {
+    const p = validProject();
+    p.variables.push({ key: "affinity", entity: "hero", type: "number", initial: 0 }); // 与全局 affinity 不同复合键
+    expect(validateProject(p).some((i) => i.message.includes("重复声明"))).toBe(false);
+    p.variables.push({ key: "affinity", entity: "hero", type: "number", initial: 1 });
+    expect(validateProject(p).some((i) => i.message.includes("重复声明"))).toBe(true);
+  });
+
+  it("效果带 entity 但该实体未声明此变量 → 拒(不会回退读全局)", () => {
+    const p = multiPerspectiveProject();
+    p.shots[1]!.effects[0] = { key: "hp", entity: "gu", op: "add", value: 1 }; // hp 只声明在全局
+    expect(validateProject(p).some((i) => i.message.includes('"gu.hp"'))).toBe(true);
+  });
+
+  it("collectConditionVars 实体变量带 实体. 前缀", () => {
+    expect(
+      collectConditionVars({ all: [{ var: "trust", entity: "gu", op: "gte", value: 1 }, { var: "hp", op: "lt", value: 3 }] }),
+    ).toEqual(["gu.trust", "hp"]);
+  });
+});
+
+describe("projectWarnings(软警告)", () => {
+  it("不可达剧情流 + 镜象镜含 effects → 警告", () => {
+    const p = multiPerspectiveProject();
+    // s_open 无 effects → 加一条线共享含 effects 的镜:把 s2b 也挂到 line_gu 已有;直接给 s_open 加 effects 制造镜象含效果
+    p.shots[0]!.effects = [{ key: "hp", op: "set", value: 50 }];
+    p.storylines.push({
+      id: "line_extra",
+      title: "孤线",
+      graph: { nodes: [], edges: [] },
+    });
+    const warns = projectWarnings(p);
+    expect(warns.some((w) => w.message.includes("不可达"))).toBe(true);
+    expect(warns.some((w) => w.message.includes("镜象"))).toBe(true);
+  });
+
+  it("干净项目无警告", () => {
+    expect(projectWarnings(multiPerspectiveProject())).toEqual([]);
+  });
+});
+
 describe("validateGraph(画布保存路径)", () => {
   it("合法图 + 正确上下文 → 通过", () => {
     const p = validProject();
     expect(
-      validateGraph(p.graph, { variables: p.variables, shotIds: new Set(p.shots.map((s) => s.id)) }),
+      validateGraph(p.storylines[0]!.graph, { variables: p.variables, shotIds: new Set(p.shots.map((s) => s.id)) }),
     ).toEqual([]);
   });
 
   it("shot 节点引用不存在的分镜 / 守卫引用未声明变量 → 各自报错", () => {
     const p = validProject();
-    const g = structuredClone(p.graph);
+    const g = structuredClone(p.storylines[0]!.graph);
     g.nodes.push({ id: "n_s9", kind: "shot", shot: "s9" });
     g.edges.push({ from: "n_s1", to: "n_bad", guard: { var: "mana", op: "gte", value: 1 } });
     const issues = validateGraph(g, { variables: p.variables, shotIds: new Set(["s1"]) });

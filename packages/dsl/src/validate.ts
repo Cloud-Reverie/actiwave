@@ -2,8 +2,8 @@
  * 跨引用校验(单体结构校验在 types.ts 的 zod schema;本文件管"跨块引用完整性")。
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
-import { extractMentions } from "./types";
-import type { ChoiceCard, Condition, Graph, Project, Shot, VariableDecl } from "./types";
+import { displayVar, extractMentions } from "./types";
+import type { Condition, Graph, Project, Shot, VariableDecl } from "./types";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -12,6 +12,14 @@ export interface ValidationIssue {
 }
 
 const OPS_NUMERIC = new Set(["gt", "gte", "lt", "lte"]);
+
+/** 变量作用域前缀:全局变量用 "$global"(EntityId 字符集不含 ".",复合键无碰撞) */
+const GLOBAL_SCOPE = "$global";
+
+/** 变量复合键:(entity ?? 全局, key) 联合唯一——声明/效果/条件引用统一经此寻址(ADR-028) */
+export function varKeyOf(entity: string | undefined, key: string): string {
+  return `${entity ?? GLOBAL_SCOPE}.${key}`;
+}
 
 /** 求值类型兼容:守卫比较值与声明类型一致(add 效果仅 number) */
 function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
@@ -22,11 +30,13 @@ function typeOf(v: unknown): "number" | "boolean" | "string" | "unknown" {
 }
 
 /** 遍历条件树,收集叶子(带路径) */
-function walkCondition(
-  cond: Condition,
-  path: string,
-  visit: (leaf: { varName?: string; op?: string; value?: unknown }, path: string) => void,
-): void {
+interface CondLeaf {
+  var?: string;
+  entity?: string;
+  op?: string;
+  value?: unknown;
+}
+function walkCondition(cond: Condition, path: string, visit: (leaf: CondLeaf, path: string) => void): void {
   if ("all" in cond && cond.all) {
     cond.all.forEach((c, i) => walkCondition(c, `${path}.all[${i}]`, visit));
   } else if ("any" in cond && cond.any) {
@@ -34,7 +44,7 @@ function walkCondition(
   } else if ("not" in cond && cond.not) {
     walkCondition(cond.not, `${path}.not`, visit);
   } else if ("var" in cond && cond.var) {
-    visit(cond as { varName?: string; op?: string; value?: unknown }, path);
+    visit(cond as CondLeaf, path);
   }
 }
 
@@ -46,55 +56,60 @@ function checkVarRef(
   value: unknown,
   op: string | undefined,
   at: string,
+  entity?: string,
 ): void {
-  const decl = vars.get(varName);
+  const decl = vars.get(varKeyOf(entity, varName));
   if (!decl) {
-    issues.push({ at, message: `引用了未声明的变量 "${varName}"` });
+    issues.push({ at, message: `引用了未声明的变量 "${displayVar(entity, varName)}"` });
     return;
   }
   if (typeOf(value) !== decl.type) {
-    issues.push({ at, message: `比较值类型(${typeOf(value)})与变量 "${varName}" 声明(${decl.type})不符` });
+    issues.push({ at, message: `比较值类型(${typeOf(value)})与变量 "${displayVar(entity, varName)}" 声明(${decl.type})不符` });
   }
   if (op && OPS_NUMERIC.has(op) && decl.type !== "number") {
-    issues.push({ at, message: `算子 ${op} 仅适用于 number 变量("${varName}" 是 ${decl.type})` });
+    issues.push({ at, message: `算子 ${op} 仅适用于 number 变量("${displayVar(entity, varName)}" 是 ${decl.type})` });
   }
 }
 
 /** 校验入口:返回问题列表(空数组 = 合法)。 */
 export function validateProject(project: Project): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const vars = new Map<string, VariableDecl>();
   const entityIds = new Set(project.codex.map((c) => c.id));
-  const shotIds = new Set(project.shots.map((s) => s.id));
+  const shotById = new Map(project.shots.map((s) => [s.id, s]));
 
-  // ---------- 1. 变量声明自洽 ----------
+  // ---------- 1. 变量声明自洽((entity ?? 全局, key) 联合唯一 + 实体引用存在) ----------
+  const vars = new Map<string, VariableDecl>();
   for (const v of project.variables) {
-    if (vars.has(v.key)) issues.push({ at: `variables.${v.key}`, message: "变量重复声明" });
-    vars.set(v.key, v);
+    const vk = varKeyOf(v.entity, v.key);
+    if (v.entity && !entityIds.has(v.entity)) {
+      issues.push({ at: `variables.${vk}`, message: `实体变量归属的实体 "${v.entity}" 不在设定集中` });
+    }
+    if (vars.has(vk)) issues.push({ at: `variables.${vk}`, message: "变量重复声明" });
+    vars.set(vk, v);
     if (typeOf(v.initial) !== v.type) {
-      issues.push({ at: `variables.${v.key}`, message: `initial 类型(${typeOf(v.initial)})与声明(${v.type})不符` });
+      issues.push({ at: `variables.${vk}`, message: `initial 类型(${typeOf(v.initial)})与声明(${v.type})不符` });
     }
     if (v.min !== undefined && v.max !== undefined && v.min > v.max) {
-      issues.push({ at: `variables.${v.key}`, message: `min(${v.min}) > max(${v.max})` });
+      issues.push({ at: `variables.${vk}`, message: `min(${v.min}) > max(${v.max})` });
     }
     if (v.type !== "number" && (v.min !== undefined || v.max !== undefined)) {
-      issues.push({ at: `variables.${v.key}`, message: "min/max 仅适用于 number 变量" });
+      issues.push({ at: `variables.${vk}`, message: "min/max 仅适用于 number 变量" });
     }
   }
 
-  /** 检查一组效果(set/add + 类型) */
-  const checkEffects = (effects: Array<{ key: string; op: string; value: unknown }>, at: string): void => {
+  /** 检查一组效果(set/add + 类型;实体变量经复合键寻址) */
+  const checkEffects = (effects: Array<{ key: string; entity?: string; op: string; value: unknown }>, at: string): void => {
     for (const e of effects) {
-      const decl = vars.get(e.key);
+      const decl = vars.get(varKeyOf(e.entity, e.key));
       if (!decl) {
-        issues.push({ at, message: `效果引用了未声明的变量 "${e.key}"` });
+        issues.push({ at, message: `效果引用了未声明的变量 "${displayVar(e.entity, e.key)}"` });
         continue;
       }
       if (e.op === "add" && decl.type !== "number") {
-        issues.push({ at, message: `add 仅适用于 number 变量("${e.key}" 是 ${decl.type})` });
+        issues.push({ at, message: `add 仅适用于 number 变量("${displayVar(e.entity, e.key)}" 是 ${decl.type})` });
       }
       if (typeOf(e.value) !== decl.type) {
-        issues.push({ at, message: `效果值类型(${typeOf(e.value)})与变量 "${e.key}" 声明(${decl.type})不符` });
+        issues.push({ at, message: `效果值类型(${typeOf(e.value)})与变量 "${displayVar(e.entity, e.key)}" 声明(${decl.type})不符` });
       }
     }
   };
@@ -108,10 +123,10 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
-  // ---------- 3. 分镜引用(@ 引用存在 + 效果变量 + 选择卡) ----------
+  // ---------- 3. 分镜引用(@ 引用存在 + 效果变量) ----------
   const entityNames = new Set<string>(project.codex.flatMap((c) => [c.id, c.name]));
   for (const shot of project.shots) {
-    checkEffects(shot.effects as Array<{ key: string; op: string; value: unknown }>, `shots.${shot.id}.effects`);
+    checkEffects(shot.effects, `shots.${shot.id}.effects`);
     const checkMentions = (text: string, at: string): void => {
       for (const token of extractMentions(text)) {
         if (!entityNames.has(token)) {
@@ -127,57 +142,106 @@ export function validateProject(project: Project): ValidationIssue[] {
         checkMentions(line.text, `${at}.dialogue[${j}].text`);
       });
     });
-    issues.push(
-      ...checkShotChoices(shot, { vars, shotIds }).map((iss) => ({ ...iss, at: `shots.${shot.id}.${iss.at}` })),
-    );
   }
 
-  // ---------- 4. 分支图结构 ----------
-  checkGraph(project.graph, { vars, shotIds }, issues);
+  // ---------- 4. 剧情流与选角卡(ADR-028) ----------
+  const storylineIds = new Set<string>();
+  for (const s of project.storylines) {
+    if (storylineIds.has(s.id)) issues.push({ at: `storylines.${s.id}`, message: "剧情流 id 重复" });
+    storylineIds.add(s.id);
+  }
+  if (project.storylines.length === 0) {
+    issues.push({ at: "storylines", message: "至少需要一条剧情流" });
+  }
+  if (project.storylines.length >= 2 && !project.selection) {
+    issues.push({ at: "selection", message: "存在多条剧情流,必须配选角卡(指定角色↔剧情流绑定)" });
+  }
+  if (project.selection) {
+    if (project.storylines.length < 2) {
+      issues.push({ at: "selection", message: "仅一条剧情流时不使用选角卡(开始游戏直接进入)" });
+    }
+    const bound = new Set<string>();
+    for (const [i, c] of project.selection.candidates.entries()) {
+      const at = `selection.candidates[${i}]`;
+      const ent = project.codex.find((e) => e.id === c.character);
+      if (!ent) issues.push({ at, message: `候选引用的实体 "${c.character}" 不在设定集中` });
+      else if (ent.type !== "character") {
+        issues.push({ at, message: `候选 "${c.character}" 不是人物实体(是 ${ent.type})` });
+      }
+      if (!storylineIds.has(c.storyline)) {
+        issues.push({ at, message: `候选绑定的剧情流 "${c.storyline}" 不存在` });
+      } else if (bound.has(c.storyline)) {
+        issues.push({ at, message: `剧情流 "${c.storyline}" 被多个候选重复绑定` });
+      } else {
+        bound.add(c.storyline);
+      }
+    }
+  }
+
+  // ---------- 5. 每条剧情流各校验:图结构(存在性用项目全集)+ 线内选择卡(goto 限本线镜集合) ----------
+  const allShotIds = new Set(shotById.keys());
+  for (const line of project.storylines) {
+    checkGraph(line.graph, { vars, shotIds: allShotIds, atPrefix: `storylines.${line.id}` }, issues);
+    const lineShots = new Set(
+      line.graph.nodes.filter((n) => n.kind === "shot" || n.kind === "ending").map((n) => n.shot),
+    );
+    for (const shotId of lineShots) {
+      const shot = shotById.get(shotId);
+      if (!shot) continue;
+      issues.push(
+        ...checkShotChoices(shot, { vars, shotIds: lineShots }).map((iss) => ({
+          ...iss,
+          at: `storylines.${line.id}.shots.${shot.id}.${iss.at}`,
+        })),
+      );
+    }
+  }
 
   return issues;
 }
 
-/** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序 */
+/** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且每图内唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序。
+ *  shotIds = 本图可达的分镜集(每线各自调用;跨线共享分镜=镜象,合法) */
 function checkGraph(
   graph: Graph,
-  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
+  ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string>; atPrefix?: string },
   issues: ValidationIssue[],
 ): void {
   const { vars, shotIds } = ctx;
+  const atPrefix = ctx.atPrefix ?? "graph";
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const starts = graph.nodes.filter((n) => n.kind === "start");
   if (starts.length !== 1) {
-    issues.push({ at: "graph", message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)` });
+    issues.push({ at: atPrefix, message: `必须有且仅有一个 start 节点(当前 ${starts.length} 个)` });
   }
   if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.kind === "ending")) {
-    issues.push({ at: "graph", message: "至少需要一个 ending 节点" });
+    issues.push({ at: atPrefix, message: "至少需要一个 ending 节点" });
   }
-  // shot/ending 节点都引用分镜:存在性 + 唯一性(一个分镜只挂一个节点)
+  // shot/ending 节点都引用分镜:存在性 + 唯一性(一个分镜在本图内只挂一个节点;跨图共享=镜象)
   const refBy = new Map<string, string>();
   for (const n of graph.nodes) {
     if (n.kind !== "shot" && n.kind !== "ending") continue;
     if (!shotIds.has(n.shot)) {
-      issues.push({ at: `graph.${n.id}`, message: `${n.kind === "ending" ? "结局" : "shot"}节点引用的分镜 "${n.shot}" 不存在` });
+      issues.push({ at: `${atPrefix}.${n.id}`, message: `${n.kind === "ending" ? "结局" : "shot"}节点引用的分镜 "${n.shot}" 不存在` });
       continue;
     }
     const other = refBy.get(n.shot);
     if (other) {
-      issues.push({ at: `graph.${n.id}`, message: `分镜 "${n.shot}" 已被节点 ${other} 引用(一个分镜只能挂一个图节点)` });
+      issues.push({ at: `${atPrefix}.${n.id}`, message: `分镜 "${n.shot}" 已被节点 ${other} 引用(一个分镜在本图内只能挂一个节点)` });
     } else {
       refBy.set(n.shot, n.id);
     }
   }
   const endingIds = new Set(graph.nodes.filter((n) => n.kind === "ending").map((n) => n.id));
   for (const [i, e] of graph.edges.entries()) {
-    const at = `graph.edges[${i}](${e.from}→${e.to})`;
+    const at = `${atPrefix}.edges[${i}](${e.from}→${e.to})`;
     if (!nodeIds.has(e.from)) issues.push({ at, message: `from 节点 "${e.from}" 不存在` });
     if (!nodeIds.has(e.to)) issues.push({ at, message: `to 节点 "${e.to}" 不存在` });
     if (e.from === e.to) issues.push({ at, message: "自环边" });
     if (endingIds.has(e.from)) issues.push({ at, message: "结局节点不能有出边(结局没有后续)" });
     if (e.guard) {
       walkCondition(e.guard, `${at}.guard`, (leaf, leafPath) => {
-        checkVarRef(vars, issues, (leaf as { var: string }).var, leaf.value, leaf.op, leafPath);
+        checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
       });
     }
   }
@@ -190,20 +254,20 @@ function checkGraph(
     const fu = firstUnguarded.get(e.from);
     if (e.guard && fu !== undefined && i > fu) {
       issues.push({
-        at: `graph.edges[${i}](${e.from}→${e.to})`,
+        at: `${atPrefix}.edges[${i}](${e.from}→${e.to})`,
         message: "守卫边排在了同源兜底边(无守卫)之后——求值按序,该守卫永不命中;请把兜底边移到末尾",
       });
     }
   }
 }
 
-/** 仅图结构校验(画布保存路径:graph + 变量声明集 + 已有分镜 id 集;空数组 = 合法) */
+/** 仅图结构校验(画布保存路径:一条剧情流的 graph + 变量声明集 + 本线分镜 id 集;空数组 = 合法) */
 export function validateGraph(
   graph: Graph,
   ctx: { variables: VariableDecl[]; shotIds: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const vars = new Map(ctx.variables.map((v) => [v.key, v]));
+  const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
   checkGraph(graph, { vars, shotIds: ctx.shotIds }, issues);
   return issues;
 }
@@ -211,13 +275,14 @@ export function validateGraph(
 /**
  * 选择卡跨引用校验(ADR-023;硬错误:保存拦截):
  * 锚点 beat 存在、一拍至多一卡、goto 目标分镜存在、effects 变量存在且类型匹配。
- * 单镜保存路径(server updateShot / 编辑器草稿检查)与项目级 validateProject 共用。
+ * 单镜保存路径(server updateShot / 编辑器草稿检查)与项目级 validateProject 共用;
+ * shotIds 应传本线镜集合(goto 只能跳本线可达的分镜)。
  */
 export function validateShotChoices(
   shot: Shot,
   ctx: { variables: VariableDecl[]; shotIds: Set<string> },
 ): ValidationIssue[] {
-  const vars = new Map(ctx.variables.map((v) => [v.key, v]));
+  const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
   return checkShotChoices(shot, { vars, shotIds: ctx.shotIds });
 }
 
@@ -240,13 +305,13 @@ function checkShotChoices(
     for (const [oi, opt] of card.options.entries()) {
       const oat = `${at}.options[${oi}]`;
       if (opt.goto && !ctx.shotIds.has(opt.goto)) {
-        issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在` });
+        issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在(或不在本剧情流中)` });
       }
       for (const e of opt.effects) {
-        const decl = ctx.vars.get(e.key);
-        if (!decl) issues.push({ at: oat, message: `效果引用了未声明的变量 "${e.key}"` });
+        const decl = ctx.vars.get(varKeyOf(e.entity, e.key));
+        if (!decl) issues.push({ at: oat, message: `效果引用了未声明的变量 "${displayVar(e.entity, e.key)}"` });
         else if (e.op === "add" && decl.type !== "number") {
-          issues.push({ at: oat, message: `add 仅适用于 number 变量("${e.key}" 是 ${decl.type})` });
+          issues.push({ at: oat, message: `add 仅适用于 number 变量("${displayVar(e.entity, e.key)}" 是 ${decl.type})` });
         }
       }
     }
@@ -285,34 +350,74 @@ export function ensureEdgeOrder<T extends { from: string; guard?: unknown }>(edg
   return [...edges].sort((a, b) => Number(!a.guard) - Number(!b.guard));
 }
 
-/** 仅校验变量声明集(重名/initial 类型/min-max;项目级保存 variables 时用,不检查图/分镜) */
+/** 仅校验变量声明集(重名/initial 类型/min-max/实体引用;项目级保存 variables 时用,不检查图/分镜)。
+ *  entityIds 传入时校验实体变量归属存在(server 保存路径应传 codex id 集)。 */
 export function validateVariables(
   variables: VariableDecl[],
+  entityIds?: Set<string>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const seen = new Set<string>();
   for (const v of variables) {
-    if (seen.has(v.key)) issues.push({ at: `variables.${v.key}`, message: "变量重复声明" });
-    seen.add(v.key);
+    const vk = varKeyOf(v.entity, v.key);
+    if (v.entity && entityIds && !entityIds.has(v.entity)) {
+      issues.push({ at: `variables.${vk}`, message: `实体变量归属的实体 "${v.entity}" 不在设定集中` });
+    }
+    if (seen.has(vk)) issues.push({ at: `variables.${vk}`, message: "变量重复声明" });
+    seen.add(vk);
     if (typeOf(v.initial) !== v.type) {
-      issues.push({ at: `variables.${v.key}`, message: `initial 类型(${typeOf(v.initial)})与声明(${v.type})不符` });
+      issues.push({ at: `variables.${vk}`, message: `initial 类型(${typeOf(v.initial)})与声明(${v.type})不符` });
     }
     if (v.min !== undefined && v.max !== undefined && v.min > v.max) {
-      issues.push({ at: `variables.${v.key}`, message: `min(${v.min}) > max(${v.max})` });
+      issues.push({ at: `variables.${vk}`, message: `min(${v.min}) > max(${v.max})` });
     }
     if (v.type !== "number" && (v.min !== undefined || v.max !== undefined)) {
-      issues.push({ at: `variables.${v.key}`, message: "min/max 仅适用于 number 变量" });
+      issues.push({ at: `variables.${vk}`, message: "min/max 仅适用于 number 变量" });
     }
   }
   return issues;
 }
 
-/** 收集守卫条件树里出现的变量名(叶子级、按出现次数;变量引用计数用) */
+/** 收集守卫条件树里出现的变量(叶子级、按出现次数;实体变量带 实体. 前缀;变量引用计数用) */
 export function collectConditionVars(cond: Condition): string[] {
   const names: string[] = [];
   walkCondition(cond, "guard", (leaf) => {
-    const varName = (leaf as { var?: string }).var;
-    if (varName) names.push(varName);
+    if (leaf.var) names.push(displayVar(leaf.entity, leaf.var));
   });
   return names;
+}
+
+/** 项目级软警告(ADR-028;不拦保存,编辑器黄色提示):不可达剧情流、镜象镜含 choices/effects 的 POV 提醒 */
+export function projectWarnings(project: Project): ValidationIssue[] {
+  const warnings: ValidationIssue[] = [];
+  if (project.selection) {
+    const bound = new Set(project.selection.candidates.map((c) => c.storyline));
+    for (const s of project.storylines) {
+      if (!bound.has(s.id)) {
+        warnings.push({ at: `storylines.${s.id}`, message: "剧情流未被选角卡绑定——玩家无法进入(不可达)" });
+      }
+    }
+  }
+  // 镜象检测:同一分镜被 ≥2 条剧情流引用
+  const linesByShot = new Map<string, string[]>();
+  for (const s of project.storylines) {
+    for (const n of s.graph.nodes) {
+      if (n.kind === "shot" || n.kind === "ending") {
+        const arr = linesByShot.get(n.shot) ?? [];
+        arr.push(s.id);
+        linesByShot.set(n.shot, arr);
+      }
+    }
+  }
+  for (const [shotId, lines] of linesByShot) {
+    if (lines.length < 2) continue;
+    const shot = project.shots.find((sh) => sh.id === shotId);
+    if (shot && ((shot.choices?.length ?? 0) > 0 || (shot.effects?.length ?? 0) > 0)) {
+      warnings.push({
+        at: `shots.${shotId}`,
+        message: `该镜被 ${lines.length} 条剧情流共享(镜象)且含 choices/effects——镜象要求完全 POV 无关,否则拆成各线兄弟镜`,
+      });
+    }
+  }
+  return warnings;
 }
