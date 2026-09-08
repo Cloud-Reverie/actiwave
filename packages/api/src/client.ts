@@ -26,6 +26,7 @@ import {
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
+  beatVideoPromptGenerateEndpoint,
   CodexEntityInfoSchema,
   GraphHistoryItemSchema,
   GraphLayoutSchema,
@@ -498,6 +499,29 @@ export const api = {
   creatorCodexSetSlot: (id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> =>
     request("PUT", fillPath(creatorCodexSlotSetEndpoint.path, { id, slug }), input).then((d) =>
       CodexEntityInfoSchema.parse(d),
+    ),
+
+  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果进画布草稿随保存落库 */
+  creatorBeatVideoPrompt: (
+    id: string,
+    slug: string,
+    beatId: string,
+    mode: "template" | "ai",
+    beatIndex?: number,
+  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> =>
+    request(
+      "POST",
+      `${fillPath(beatVideoPromptGenerateEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
+      { mode },
+    ).then((d) =>
+      z
+        .object({
+          shotPrompt: z.string(),
+          motionPrompt: z.string(),
+          warnings: z.array(z.string()),
+          durationMs: z.number().int().positive(),
+        })
+        .parse(d),
     ),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */

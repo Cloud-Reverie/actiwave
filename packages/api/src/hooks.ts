@@ -329,6 +329,25 @@ export function useCreatorCodexSetSlot() {
   });
 }
 
+/** 拍级视频 prompt 生成(ADR-026):写草稿由页面自行处理,成功后不失效任何 query(草稿是本地态) */
+export function useCreatorBeatVideoPrompt() {
+  return useMutation({
+    mutationFn: ({
+      id,
+      slug,
+      beatId,
+      mode,
+      beatIndex,
+    }: {
+      id: string;
+      slug: string;
+      beatId: string;
+      mode: "template" | "ai";
+      beatIndex?: number;
+    }) => api.creatorBeatVideoPrompt(id, slug, beatId, mode, beatIndex),
+  });
+}
+
 // ---------- 资产库(ADR-025) ----------
 
 /** 目录内容(folderId 缺省=项目根;目录移动/重命名后置,无需跨目录失效) */

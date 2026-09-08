@@ -367,6 +367,27 @@ export const CodexEntityUpdateSchema = z
   });
 export type CodexEntityUpdateInput = z.infer<typeof CodexEntityUpdateSchema>;
 
+/** 拍级视频 prompt 生成(ADR-026):template=确定性组装秒回;ai=skill 双提示词(30~90s)。
+ *  无副作用——结果由前端写进画布草稿,随保存落库(Beat.videoprompt 快照)。 */
+export const beatVideoPromptGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/videoprompt/generate",
+  summary: "拍级视频 prompt 生成(8 列+画风+实体锚 → 分镜/运动双提示词)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), beatId: z.string() },
+  query: z.object({ beatIndex: z.coerce.number().int().min(0).optional() }),
+  body: z.object({ mode: z.enum(["template", "ai"]) }),
+  response: z.object({
+    shotPrompt: z.string(),
+    motionPrompt: z.string(),
+    warnings: z.array(z.string()),
+    durationMs: z.number().int().positive(),
+  }),
+  successStatus: 200,
+  extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
+});
+
 export const creatorCodexListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/codex",
@@ -457,6 +478,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
+  beatVideoPromptGenerateEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
 ];
