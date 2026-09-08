@@ -68,6 +68,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3002
+      # 首页 SSR 内部直连 server(compose 服务名),不走公网绕环
+      API_INTERNAL_URL: http://server:3001
     ports:
       - "127.0.0.1:3002:3002"
 
