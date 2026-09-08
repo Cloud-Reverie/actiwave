@@ -12,6 +12,7 @@ import { createDb } from "@actiwave/db/node";
 import { createQueue } from "@actiwave/queue";
 import { createStorage } from "@actiwave/storage";
 import { registerAssetGenerate } from "./jobs/asset-generate";
+import { registerAssetVideo } from "./jobs/asset-video";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL/APP_SECRET 一处配置);
 // 生产容器由 compose 注入 env,无文件,catch 跳过。
@@ -38,7 +39,8 @@ const queue = createQueue(connectionString);
 
 await queue.start();
 await registerAssetGenerate({ db, queue, appSecret, storage });
-console.log(`[agent] workers 就绪:asset.generate · storage=${storage.name}`);
+await registerAssetVideo({ db, queue, appSecret, storage });
+console.log(`[agent] workers 就绪:asset.generate · asset.video · storage=${storage.name}`);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
