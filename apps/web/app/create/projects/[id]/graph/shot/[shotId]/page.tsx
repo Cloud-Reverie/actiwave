@@ -7,10 +7,10 @@
  * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
-import { useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
+import { useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
-import { CameraMove, MENTION_RE, ShotSize, choiceWarnings, extractMentions, validateShotChoices, type Beat, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
+import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -29,6 +29,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useParams } from "next/navigation";
+import { Modal } from "@/components/modal";
+import { slotLabel } from "@/lib/slot-label";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { Loading } from "@/components/loading";
@@ -217,6 +219,7 @@ function BeatsTableNode({ data }: NodeProps) {
     onRemove?: (index: number) => void;
     onAdd?: () => void;
     onAddChoice?: (index: number) => void;
+    onVideoPrompt?: (index: number) => void;
   };
   const cell = (i: number, field: BeatField) => ({
     onDoubleClick: () => d.onCellEdit?.(i, field),
@@ -252,6 +255,15 @@ function BeatsTableNode({ data }: NodeProps) {
                     td 相对定位使锚点垂直居中在本行中点(选择卡连线落点) */}
                 <Handle id={`row-${i}`} type="target" position={Position.Left} />
                 {i + 1}
+                {b.videoprompt && (
+                  <span
+                    className={`vp-badge o-${b.videoprompt.origin}${b.videoprompt.edited ? " edited" : ""}`}
+                    title={`视频 Prompt:${b.videoprompt.origin === "ai" ? "AI 生成" : "自动拼接"}${b.videoprompt.edited ? " · 已手动编辑" : ""}`}
+                  >
+                    {b.videoprompt.origin === "ai" ? "AI" : "模"}
+                    {b.videoprompt.edited ? "·改" : ""}
+                  </span>
+                )}
               </td>
               <td className="num editable" {...cell(i, "durationMs")}>
                 {(b.durationMs / 1000).toFixed(1)}s
@@ -284,6 +296,14 @@ function BeatsTableNode({ data }: NodeProps) {
                 {b.sfx || <em>—</em>}
               </td>
               <td className="col-op">
+                <button
+                  type="button"
+                  className="beat-vp-btn"
+                  title="视频 Prompt:聚合本拍信息生成分镜/运动双提示词(可编辑,随保存落库)"
+                  onClick={() => d.onVideoPrompt?.(i)}
+                >
+                  🎬
+                </button>
                 <button
                   type="button"
                   className="beat-choice-btn"
@@ -333,6 +353,7 @@ export default function ShotCanvasPage() {
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [editCell, setEditCell] = useState<{ index: number; field: BeatField } | null>(null); // 正在编辑的单元格
   const [editChoiceId, setEditChoiceId] = useState<string | null>(null); // 正在编辑的选择卡
+  const [promptBeat, setPromptBeat] = useState<number | null>(null); // 视频 prompt 弹层(ADR-26 拍索引)
   const [nodes, setNodes] = useState<Node[]>([]);
   const nodesRef = useRef<Node[]>([]);
   useEffect(() => {
@@ -429,6 +450,19 @@ export default function ShotCanvasPage() {
     },
     [draft],
   );
+  /** 视频 prompt 弹层(ADR-026):生成/编辑都写画布草稿 beats[i].videoprompt,顶栏「保存」落库 */
+  const openVideoPrompt = useCallback((index: number) => {
+    setSaveError(null);
+    setPromptBeat(index);
+  }, []);
+  const applyVideoPrompt = useCallback((index: number, next: BeatVideoPrompt | null) => {
+    setDraft((d) => {
+      if (!d) return d;
+      const beats = d.beats.map((b, i) => (i === index ? { ...b, videoprompt: next ?? undefined } : b));
+      return { ...d, beats };
+    });
+  }, []);
+
   const openChoice = useCallback((cardId: string) => {
     setSaveError(null);
     setEditChoiceId(cardId);
@@ -472,8 +506,8 @@ export default function ShotCanvasPage() {
   );
   const contentDirtyRef = useRef(false);
   contentDirtyRef.current = contentDirty;
-  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex });
-  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex };
+  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex, openVideoPrompt });
+  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex, openVideoPrompt };
 
   // ---------- 选择卡派生数据(ADR-023) ----------
   const anchoredBeatIds = useMemo(() => new Set((draft?.choices ?? []).map((c) => c.anchorBeat)), [draft]);
@@ -552,6 +586,7 @@ export default function ShotCanvasPage() {
           onRemove: (i: number) => cbsRef.current.removeBeat(i),
           onAdd: () => cbsRef.current.addBeat(),
           onAddChoice: (i: number) => cbsRef.current.addChoice(i),
+          onVideoPrompt: (i: number) => cbsRef.current.openVideoPrompt(i),
         }),
         ...draft.choices.map((card, i) =>
           mk(`choice:${card.id}`, "choice", {
@@ -841,6 +876,18 @@ export default function ShotCanvasPage() {
               ) : null;
             })()}
           </SideSheet>
+          {draft && promptBeat !== null && draft.beats[promptBeat] && (
+            <BeatVideoPromptModal
+              key={`${draft.id}:${promptBeat}`}
+              projectId={id}
+              shotSlug={shotId}
+              beatIndex={promptBeat}
+              beat={draft.beats[promptBeat]!}
+              entities={entities}
+              onClose={() => setPromptBeat(null)}
+              onApply={applyVideoPrompt}
+            />
+          )}
         </ReactFlowProvider>
       </div>
     </div>
@@ -1085,6 +1132,186 @@ function ShotInfoControls({
 }
 
 /** 单元格编辑:只编辑一拍的一列(时长/描述/镜位/运镜/光影/对白/音效) */
+
+/**
+ * 拍级视频 Prompt 弹层(ADR-026):
+ * - 状态徽标(模板/AI + 已编辑);双 textarea(分镜提示词/运动提示词)编辑即进画布草稿(edited=true)
+ * - 生成走 server(模板秒回 / AI 非流式 30~90s),结果写草稿 edited=false;保存由顶栏「保存」落库
+ * - 参考图行:@ 引用实体的槽位图(character=front/portrait、scene=establishing),对应 LibTV 参考图
+ */
+function BeatVideoPromptModal({
+  projectId,
+  shotSlug,
+  beatIndex,
+  beat,
+  entities,
+  onClose,
+  onApply,
+}: {
+  projectId: string;
+  shotSlug: string;
+  beatIndex: number;
+  beat: Beat;
+  entities: CodexEntityInfo[];
+  onClose: () => void;
+  onApply: (index: number, next: BeatVideoPrompt | null) => void;
+}) {
+  const generate = useCreatorBeatVideoPrompt();
+  // 本地双缓冲:textarea 打字不经过草稿往返;生成完成/首挂载时从 beat 同步
+  const [shotPrompt, setShotPrompt] = useState(beat.videoprompt?.shotPrompt ?? "");
+  const [motionPrompt, setMotionPrompt] = useState(beat.videoprompt?.motionPrompt ?? "");
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [genError, setGenError] = useState<string | null>(null);
+
+  const beatId = beat.id;
+  const origin = beat.videoprompt?.origin;
+  const edited = beat.videoprompt?.edited ?? false;
+
+  // 编辑:直接更新本地 + 草稿(edited=true;origin 保留生成来源,首次手写视为 template 底稿)
+  const edit = (kind: "shotPrompt" | "motionPrompt", text: string) => {
+    if (kind === "shotPrompt") setShotPrompt(text);
+    else setMotionPrompt(text);
+    const base = beat.videoprompt ?? { shotPrompt: "", motionPrompt: "", origin: "template" as const, edited: false };
+    onApply(beatIndex, { ...base, [kind]: text, edited: true });
+  };
+
+  const run = async (mode: "template" | "ai") => {
+    if (!beatId || generate.isPending) return;
+    setGenError(null);
+    try {
+      const res = await generate.mutateAsync({ id: projectId, slug: shotSlug, beatId, mode, beatIndex });
+      setShotPrompt(res.shotPrompt);
+      setMotionPrompt(res.motionPrompt);
+      setWarnings(res.warnings);
+      onApply(beatIndex, { shotPrompt: res.shotPrompt, motionPrompt: res.motionPrompt, origin: mode === "ai" ? "ai" : "template", edited: false });
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : "生成失败,请重试");
+    }
+  };
+
+  const copy = async (kind: "shotPrompt" | "motionPrompt") => {
+    const text = kind === "shotPrompt" ? shotPrompt : motionPrompt;
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setCopied(kind);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
+  // 参考图:@ 引用实体(character 取正面/头像,scene 取定场;MAIN_IMAGE_SLOT_ORDER 同源规则)
+  const refCards = useMemo(() => {
+    const byToken = new Map(entities.flatMap((e) => [[e.name, e], [e.slug, e]] as const));
+    const tokens = new Set([
+      ...extractMentions(beat.description),
+      ...beat.dialogue.flatMap((l) => [...extractMentions(l.speaker), ...extractMentions(l.text)]),
+    ]);
+    const out: Array<{ name: string; type: string; slot: string; url: string | null }> = [];
+    for (const t of tokens) {
+      const e = byToken.get(t);
+      if (!e) continue;
+      const slot = e.media.slots.find((ms) => ms.url && MAIN_IMAGE_SLOT_ORDER.includes(ms.slot));
+      out.push({ name: e.name, type: e.type, slot: slot?.slot ?? "", url: slot?.url ?? null });
+    }
+    return out;
+  }, [entities, beat]);
+
+  return (
+    <Modal title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`} onClose={onClose} width={680}>
+      <div className="vp-modal">
+        <div className="vp-status">
+          <span className={`vp-badge lg o-${origin ?? "none"}${edited ? " edited" : ""}`}>
+            {origin === "ai" ? "AI 生成" : origin === "template" ? "自动拼接" : "未生成"}
+            {edited ? " · 已编辑" : ""}
+          </span>
+          <span className="hint">{(beat.durationMs / 1000).toFixed(1)}s · 快照不随源字段联动,可随时重新生成</span>
+        </div>
+
+        <label className="vp-label">
+          分镜提示词(画面定格描述)
+          <button type="button" className="graph-btn ghost" disabled={!shotPrompt} onClick={() => void copy("shotPrompt")}>
+            {copied === "shotPrompt" ? "已复制" : "复制"}
+          </button>
+        </label>
+        <textarea
+          className="vp-text"
+          rows={5}
+          maxLength={20000}
+          value={shotPrompt}
+          placeholder="点下方「自动拼接」聚合本拍信息生成;或直接手写。"
+          onChange={(e) => edit("shotPrompt", e.target.value)}
+        />
+
+        <label className="vp-label">
+          视频运动提示词(运动/时间轴文档)
+          <button type="button" className="graph-btn ghost" disabled={!motionPrompt} onClick={() => void copy("motionPrompt")}>
+            {copied === "motionPrompt" ? "已复制" : "复制"}
+          </button>
+        </label>
+        <textarea
+          className="vp-text"
+          rows={10}
+          maxLength={20000}
+          value={motionPrompt}
+          placeholder="「自动拼接」后两栏同文;「✨ AI 生成」会展开为分段运动文档(含禁止/约束/站位)。"
+          onChange={(e) => edit("motionPrompt", e.target.value)}
+        />
+
+        {refCards.length > 0 && (
+          <div className="vp-refs">
+            <span className="vp-label-inline">参考图(LibTV 参考图对应实体槽位)</span>
+            <div className="vp-ref-row">
+              {refCards.map((r) =>
+                r.url ? (
+                  <figure key={r.name} className="vp-ref" title={`${r.name} · ${slotLabel(r.slot)}`}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+                    <img src={r.url} alt={r.name} />
+                    <figcaption>
+                      {r.name}
+                      <em>{slotLabel(r.slot)}</em>
+                    </figcaption>
+                  </figure>
+                ) : (
+                  <span key={r.name} className="vp-ref empty" title="该实体尚无已采纳图片">
+                    {r.name}:无图
+                  </span>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {warnings.length > 0 && (
+          <ul className="vp-warnings">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+        {genError && <p className="form-error">{genError}</p>}
+
+        <div className="vp-actions">
+          <span className="hint">修改与生成结果均随顶栏「保存」落库</span>
+          <div>
+            <button type="button" className="graph-btn" disabled={generate.isPending} onClick={() => void run("template")}>
+              {generate.isPending && generate.variables?.mode === "template" ? "拼接中…" : "⚙ 自动拼接"}
+            </button>
+            <button
+              type="button"
+              className="graph-btn primary"
+              disabled={generate.isPending}
+              title="M3 生成双提示词(展开分段运动文档),预计 30~90 秒"
+              onClick={() => void run("ai")}
+            >
+              {generate.isPending && generate.variables?.mode === "ai" ? "AI 生成中(30~90s)…" : "✨ AI 生成"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
 function CellControls({
   beat,
   field,
