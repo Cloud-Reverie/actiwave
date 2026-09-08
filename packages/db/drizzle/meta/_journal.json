@@ -85,6 +85,13 @@
       "when": 1788814075251,
       "tag": "0011_creator_create_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1788886800000,
+      "tag": "0012_creator_tasks_rule",
+      "breakpoints": true
     }
   ]
 }

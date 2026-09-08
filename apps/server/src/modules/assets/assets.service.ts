@@ -30,7 +30,7 @@ import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cProjects } from "@actiwave/db";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
-import { assetGenerateJob } from "@actiwave/queue";
+import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { storage } from "../../infra/storage";
@@ -65,6 +65,20 @@ const GenerateAssetSchema = z.object({
   /** 采纳时回填目标:实体卡 slug + 槽位名(ADR-021;缺省不回填,纯预览型生成) */
   entitySlug: z.string().min(1).max(64).optional(),
   slot: z.string().min(1).max(32).optional(),
+  /** 溯源信息(ADR-027 首帧先行:首帧任务记拍/拍号;生成不消费) */
+  shotId: z.string().min(1).max(64).optional(),
+  beatId: z.string().min(1).max(64).optional(),
+  durationSec: z.number().int().min(1).max(15).optional(),
+});
+
+/** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
+const GenerateVideoSchema = z.object({
+  prompt: z.string().min(1).max(2000),
+  firstFrameAssetId: z.string().uuid(),
+  skill: z.string().max(100).default("video.beat"),
+  durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
+  shotId: z.string().min(1).max(64).optional(),
+  beatId: z.string().min(1).max(64).optional(),
 });
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
@@ -251,6 +265,58 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, slots };
   }
 
+  /** 发起视频生成(ADR-027):首帧+运动提示词建 kind=video 任务,agent 两段式执行(提交→自调度轮询) */
+  async generateVideo(
+    user: AuthUser,
+    projectId: string,
+    input: { prompt: string; firstFrameAssetId: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
+  ): Promise<{ id: string; status: string }> {
+    await this.assertOwnedProject(user, projectId);
+    const frame = (
+      await db.select().from(cAssets).where(and(eq(cAssets.id, input.firstFrameAssetId), eq(cAssets.projectId, projectId))).limit(1)
+    )[0];
+    if (!frame) throw new NotFoundException("首帧资产不存在(或不属于你)");
+    // 首帧来源三类:ready 单图任务(storageKey=完整 key)/采纳过的图组(tmp 残稿不行)/上传图片
+    let frameKey: string | null = null;
+    if (frame.kind === "image" && frame.storageKey) {
+      if (frame.status === "ready" && this.itemsOf(frame.provenance).length === 0) frameKey = frame.storageKey;
+      else if (!frame.storageKey.includes("/tmp/")) frameKey = frame.storageKey;
+    } else if (frame.kind === "image" && frame.source === "upload" && frame.storageKey) {
+      frameKey = frame.storageKey;
+    }
+    if (!frameKey) throw new BadRequestException("首帧资产不可用:需 ready 的图片任务、已采纳的图组或上传图片");
+    const [row] = await db
+      .insert(cAssets)
+      .values({
+        projectId,
+        kind: "video",
+        status: "pending",
+        provenance: {
+          prompt: input.prompt,
+          skill: input.skill,
+          durationSec: input.durationSec,
+          firstFrameAssetId: frame.id,
+          shotId: input.shotId,
+          beatId: input.beatId,
+        },
+        createdBy: user.id,
+      })
+      .returning();
+    const assetId = row!.id;
+    try {
+      const jobId = await queue.send(assetVideoJob, { assetId });
+      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
+    } catch (err) {
+      console.error(`[assets] 视频任务入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      await db
+        .update(cAssets)
+        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
+    }
+    return { id: assetId, status: "pending" };
+  }
+
   /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
   async generate(
     user: AuthUser,
@@ -263,6 +329,9 @@ export class AssetsService implements OnModuleInit {
       height?: number;
       entitySlug?: string;
       slot?: string;
+      shotId?: string;
+      beatId?: string;
+      durationSec?: number;
     },
   ): Promise<{ id: string; status: string }> {
     await this.assertOwnedProject(user, projectId);
@@ -281,6 +350,9 @@ export class AssetsService implements OnModuleInit {
           height: input.height,
           entitySlug: input.entitySlug,
           slot: input.slot,
+          shotId: input.shotId,
+          beatId: input.beatId,
+          durationSec: input.durationSec,
         },
         createdBy: user.id,
       })
@@ -305,18 +377,50 @@ export class AssetsService implements OnModuleInit {
   /**
    * 重试失败任务:置回 pending 再入队。图组任务的 provenance.items 保留着已成功槽位的 ext,
    * agent 只补缺 ext 的槽位(按槽位失败语义,ADR-022);单张任务整体重生成。
+   * 视频任务(ADR-027):provenance.vendorTaskId 已在渠道侧的,重试只续传轮询(不重提交,防重复扣费);
+   * 且对「generating 但轮询 job 丢失」的在途任务允许手动续传(status 保持 generating)。
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
     const row = (
       await db
-        .select({ id: cAssets.id, status: cAssets.status })
+        .select({ id: cAssets.id, status: cAssets.status, kind: cAssets.kind, provenance: cAssets.provenance })
         .from(cAssets)
         .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
         .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId), eq(cProjects.ownerId, user.id)))
         .limit(1)
     )[0];
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
-    if (row.status !== "failed") throw new BadRequestException("仅失败的任务可重试");
+    const isVideo = row.kind === "video";
+    const hasVendorTask = Boolean((row.provenance as { vendorTaskId?: string } | null)?.vendorTaskId);
+    if (row.status !== "failed") {
+      // 视频在途任务的轮询 job 丢失(进程被杀/agent 重启瞬间)时手动续传;其余状态不允
+      if (isVideo && hasVendorTask && row.status === "generating") {
+        const jobId = await queue.send(assetVideoJob, { assetId });
+        if (!jobId) throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
+        return { ok: true };
+      }
+      throw new BadRequestException("仅失败的任务可重试");
+    }
+    if (isVideo) {
+      // 提交即失败(未建渠道任务)→ 回到 pending 走完整 submit;已建渠道任务→ 保持 generating 只续轮询
+      // (置回 pending 会被 worker 重新 submit,渠道侧重复扣费)
+      await db
+        .update(cAssets)
+        .set({ status: hasVendorTask ? "generating" : "pending", meta: null, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      try {
+        const jobId = await queue.send(assetVideoJob, { assetId });
+        if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
+      } catch (err) {
+        console.error(`[assets] 视频重试入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+        await db
+          .update(cAssets)
+          .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
+          .where(eq(cAssets.id, assetId));
+        throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
+      }
+      return { ok: true };
+    }
     await db.update(cAssets).set({ status: "pending", meta: null, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
     try {
       const jobId = await queue.send(assetGenerateJob, { assetId });
@@ -437,6 +541,10 @@ export class AssetsService implements OnModuleInit {
           projectId: row.projectId,
           projectTitle: titleOf.get(row.projectId) ?? "",
           entityName: entitySlug ? (entityNameOf.get(`${row.projectId}/${entitySlug}`) ?? entitySlug) : null,
+          // 拍级溯源(ADR-027 首帧/视频任务);video 任务取 durationSec
+          shotId: str(p.shotId),
+          beatId: str(p.beatId),
+          durationSec: row.kind === "video" ? num(p.durationSec) : null,
           // 组任务槽位集合在 items 里(单槽任务也可从中取);旧单张读顶层 slot
           slot: items.length === 1 ? items[0]!.slot : (str(p.slot) ?? null),
           prompt: str(p.prompt) ?? (items.length > 0 ? (items[0]?.prompt ?? null) : null),
@@ -492,6 +600,17 @@ export class AssetsService implements OnModuleInit {
     const folder = await this.ensureAiFolder(projectId, entitySlug);
     const entityNames = await this.entityNameMap([projectId]);
     const displayName = entitySlug ? (entityNames.get(`${projectId}/${entitySlug}`) ?? entitySlug) : null;
+    if (row.kind === "video") {
+      // 视频(ADR-027):单文件转正,无槽位回填;显示名按拍号,落 AI 根
+      const prov = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
+      const label = prov.beatId ? `视频·${prov.shotId ?? "?"} 拍${String(prov.beatId).replace(/^beat[-_]?/i, "")}` : "视频";
+      await storage.move(row.storageKey, finalKey);
+      await db
+        .update(cAssets)
+        .set({ storageKey: finalKey, folderId: folder.id, displayName: label, updatedAt: new Date() })
+        .where(eq(cAssets.id, assetId));
+      return { ok: true, url: storage.publicUrl(finalKey) };
+    }
     if (items.length > 0) {
       // 组图:逐文件转正,storageKey 保持目录前缀语义
       for (const it of items) {
@@ -957,6 +1076,23 @@ export class AssetsController {
     },
   ) {
     return this.assets.generate(user, id, input);
+  }
+
+  /** 发起视频生成(ADR-027):首帧+运动提示词建 kind=video 任务入队 */
+  @Post(":id/assets/video")
+  generateVideo(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(GenerateVideoSchema)) input: {
+      prompt: string;
+      firstFrameAssetId: string;
+      skill: string;
+      durationSec: 6 | 10;
+      shotId?: string;
+      beatId?: string;
+    },
+  ) {
+    return this.assets.generateVideo(user, id, input);
   }
 
   @Post(":id/assets/imageset")
