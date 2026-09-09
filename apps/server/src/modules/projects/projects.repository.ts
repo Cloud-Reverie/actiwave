@@ -413,7 +413,7 @@ export class ProjectsRepository {
 
 }
 
-/** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐) */
+/** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐;coverUrl 默认 null,service 列表/详情按需解析覆盖) */
 function toProjectSummary(row: CProjectRow): ProjectSummary {
   return {
     id: row.id,
@@ -423,6 +423,7 @@ function toProjectSummary(row: CProjectRow): ProjectSummary {
     visibility: row.visibility,
     updatedAt: row.updatedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
+    coverUrl: null,
   };
 }
 
@@ -433,6 +434,5 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     stylePrompt: row.stylePrompt,
     variables: (row.variables as ProjectDetail["variables"]) ?? [],
     coverAssetId: row.coverAssetId ?? null,
-    coverUrl: null, // 服务端 get/update 按需解析覆盖
   };
 }

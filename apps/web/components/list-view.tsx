@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { Loading } from "@/components/loading";
 
 /**
- * 列表页模板:标题栏 + 可滚动表格 + 底部固定页标。
- * 新列表页(审核队列等)喂 columns/rows 配置即可复用;
- * 操作列等自定义内容通过 render 闭包写在页面里,本组件不碰业务。
+ * 列表页模板(双形态):标题栏 + 可滚动内容区 + 底部固定页标。
+ * 共享壳 ListShell(Abs 层:标题栏/toolbar/banner/error/loading/空态/分页条),
+ * 两个对外形态:ListView(表格行,columns/rows 配置)与 CardListView(卡片栅格,renderCard/cardSize)。
+ * 操作列/卡片内容通过 render 闭包写在页面里,本组件不碰业务。
  */
 
 export interface ListViewColumn<T> {
@@ -16,7 +17,126 @@ export interface ListViewColumn<T> {
   align?: "left" | "right";
 }
 
-interface ListViewProps<T> {
+/** 分页 + 每页条数切换(两种形态共用;pageSize 切换器仅在传 onPageSizeChange 时出现) */
+interface PagerProps {
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  onPageChange?: (page: number) => void;
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (size: number) => void;
+  /** 不分页列表的底部信息条(如「共 N 条」),与页标同一样式钉在底部 */
+  footer?: ReactNode;
+}
+
+function ListPager({ total, page, pageSize, onPageChange, pageSizeOptions, onPageSizeChange, footer }: PagerProps) {
+  const showPager = total !== undefined && page !== undefined && pageSize !== undefined && onPageChange !== undefined;
+  if (!showPager && !footer) return null;
+  const totalPages = showPager ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1))) : 1;
+  return (
+    <div className="list-pager">
+      {showPager ? (
+        <>
+          <button type="button" onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page <= 1}>
+            上一页
+          </button>
+          <span className="hint">
+            第 {page} / {totalPages} 页 · 共 {total} 条
+          </span>
+          <button type="button" onClick={() => onPageChange(Math.min(totalPages, page + 1))} disabled={page >= totalPages}>
+            下一页
+          </button>
+          {onPageSizeChange && (
+            <label className="pager-size">
+              每页
+              <select
+                value={pageSizeOptions?.includes(pageSize!) ? String(pageSize) : ""}
+                onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              >
+                {(pageSizeOptions ?? [10, 20, 50]).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+                {/* 当前值不在选项里(如遗留偏好)保底显示 */}
+                {!pageSizeOptions?.includes(pageSize!) && (
+                  <option value="">{pageSize}</option>
+                )}
+              </select>
+              条
+            </label>
+          )}
+        </>
+      ) : (
+        footer
+      )}
+    </div>
+  );
+}
+
+/** 共享壳:标题栏/toolbar/banner/error + 滚动内容区 + 分页条(内容区由形态组件渲染) */
+function ListShell({
+  title,
+  toolbar,
+  banner,
+  error,
+  loading,
+  isEmpty,
+  emptyText,
+  children,
+  below,
+  pager,
+}: {
+  title: ReactNode;
+  toolbar?: ReactNode;
+  banner?: ReactNode;
+  error?: string | null;
+  loading?: boolean;
+  isEmpty: boolean;
+  emptyText: string;
+  /** 滚动内容(表格或卡片栅格);loading/空态由壳统一处理 */
+  children: ReactNode;
+  /** 内容区下方追加(行形态的 belowTable;空态也渲染,加载中不渲染) */
+  below?: ReactNode;
+  pager: ReactNode;
+}) {
+  return (
+    <div className="list-view">
+      <div className="admin-bar">
+        <h1>{title}</h1>
+        {toolbar && <div className="admin-toolbar">{toolbar}</div>}
+      </div>
+
+      {banner}
+
+      {error && <p className="form-error">{error}</p>}
+
+      <div className="admin-fill list-scroll">
+        {loading && isEmpty ? (
+          // 初次加载(尚无数据):与守卫阶段同一页面级居中位置,避免 loading 从中间跳到表格区
+          <Loading />
+        ) : loading ? (
+          // 已有数据的重取(如删除后刷新):内容区局部提示
+          <Loading inline />
+        ) : isEmpty ? (
+          <>
+            <p className="hint">{emptyText}</p>
+            {below}
+          </>
+        ) : (
+          <>
+            {children}
+            {below}
+          </>
+        )}
+      </div>
+
+      {pager}
+    </div>
+  );
+}
+
+interface ListViewProps<T> extends PagerProps {
   title: ReactNode;
   /** 标题栏右侧区域(新建按钮、筛选器等) */
   toolbar?: ReactNode;
@@ -31,17 +151,11 @@ interface ListViewProps<T> {
   /** 业务侧错误(加载失败 / 操作失败),多段时自行拼接 */
   error?: string | null;
   emptyText?: string;
-  /** 提供分页三件套即渲染底部固定页标;不传则无页标 */
-  total?: number;
-  page?: number;
-  pageSize?: number;
-  onPageChange?: (page: number) => void;
-  /** 不分页列表的底部信息条(如「共 N 条」),与页标同一样式钉在底部 */
-  footer?: ReactNode;
   /** 表格下方的追加内容(如继承规则区),随表格一同滚动;加载中不渲染 */
   belowTable?: ReactNode;
 }
 
+/** 行形态:可滚动表格(既有列表页全部沿用,签名不变) */
 export function ListView<T>({
   title,
   toolbar,
@@ -57,87 +171,144 @@ export function ListView<T>({
   page,
   pageSize,
   onPageChange,
+  pageSizeOptions,
+  onPageSizeChange,
   footer,
   belowTable,
 }: ListViewProps<T>) {
-  const showPager = total !== undefined && page !== undefined && pageSize !== undefined && onPageChange !== undefined;
-  const totalPages = showPager ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1))) : 1;
   const alignOf = (c: ListViewColumn<T>) => (c.align === "right" ? "right" : "left");
+  const isEmpty = !rows || rows.length === 0;
 
   return (
-    <div className="list-view">
-      <div className="admin-bar">
-        <h1>{title}</h1>
-        {toolbar && <div className="admin-toolbar">{toolbar}</div>}
-      </div>
-
-      {banner}
-
-      {error && <p className="form-error">{error}</p>}
-
-      <div className="admin-fill list-scroll">
-        {loading && rows === undefined ? (
-          // 初次加载(尚无数据):与守卫阶段同一页面级居中位置,避免 loading 从中间跳到表格区
-          <Loading />
-        ) : loading ? (
-          // 已有数据的重取(如删除后刷新):表格区局部提示
-          <Loading inline />
-        ) : rows && rows.length > 0 ? (
-          <table className="admin-table">
-            <thead>
-              <tr>
+    <ListShell
+      title={title}
+      toolbar={toolbar}
+      banner={banner}
+      error={error}
+      loading={loading}
+      isEmpty={isEmpty}
+      emptyText={emptyText}
+      pager={
+        <ListPager
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={onPageChange}
+          pageSizeOptions={pageSizeOptions}
+          onPageSizeChange={onPageSizeChange}
+          footer={footer}
+        />
+      }
+      below={belowTable}
+    >
+      {rows && (
+        <table className="admin-table">
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c.key} style={{ textAlign: alignOf(c) }}>
+                  {c.header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={getRowKey(row)}
+                className={onRowClick ? "row-clickable" : undefined}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+              >
                 {columns.map((c) => (
-                  <th key={c.key} style={{ textAlign: alignOf(c) }}>
-                    {c.header}
-                  </th>
+                  <td key={c.key} style={{ textAlign: alignOf(c) }}>
+                    {c.render(row)}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={getRowKey(row)}
-                  className={onRowClick ? "row-clickable" : undefined}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                >
-                  {columns.map((c) => (
-                    <td key={c.key} style={{ textAlign: alignOf(c) }}>
-                      {c.render(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="hint">{emptyText}</p>
-        )}
-        {!loading && belowTable}
-      </div>
-
-      {showPager ? (
-        <div className="list-pager">
-          <button
-            type="button"
-            onClick={() => onPageChange(Math.max(1, page - 1))}
-            disabled={page <= 1}
-          >
-            上一页
-          </button>
-          <span className="hint">
-            第 {page} / {totalPages} 页 · 共 {total} 条
-          </span>
-          <button
-            type="button"
-            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-            disabled={page >= totalPages}
-          >
-            下一页
-          </button>
-        </div>
-      ) : (
-        footer && <div className="list-pager">{footer}</div>
+            ))}
+          </tbody>
+        </table>
       )}
-    </div>
+    </ListShell>
+  );
+}
+
+export type CardSize = "lg" | "md" | "sm";
+
+interface CardListViewProps<T> extends PagerProps {
+  title: ReactNode;
+  toolbar?: ReactNode;
+  banner?: ReactNode;
+  /** 卡片内容(封面/标题/角标等;整卡外壳与点击由组件提供) */
+  renderCard: (item: T) => ReactNode;
+  items: readonly T[] | undefined;
+  getItemKey: (item: T) => string;
+  /** 卡片规格:lg/md/sm 对应栅格最小宽度(固定卡宽按行自动换行,容器不横向滚动) */
+  cardSize?: CardSize;
+  loading?: boolean;
+  /** 整卡点击;卡片内的按钮等交互元素自行 stopPropagation */
+  onCardClick?: (item: T) => void;
+  error?: string | null;
+  emptyText?: string;
+}
+
+/** 卡片形态:响应式栅格(repeat(auto-fill, minmax(Npx, 1fr)),按行换行) */
+export function CardListView<T>({
+  title,
+  toolbar,
+  banner,
+  renderCard,
+  items,
+  getItemKey,
+  cardSize = "md",
+  loading,
+  onCardClick,
+  error,
+  emptyText = "暂无数据",
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  pageSizeOptions,
+  onPageSizeChange,
+  footer,
+}: CardListViewProps<T>) {
+  const isEmpty = !items || items.length === 0;
+
+  return (
+    <ListShell
+      title={title}
+      toolbar={toolbar}
+      banner={banner}
+      error={error}
+      loading={loading}
+      isEmpty={isEmpty}
+      emptyText={emptyText}
+      pager={
+        <ListPager
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={onPageChange}
+          pageSizeOptions={pageSizeOptions}
+          onPageSizeChange={onPageSizeChange}
+          footer={footer}
+        />
+      }
+    >
+      {items && (
+        <div className={`card-grid size-${cardSize}`}>
+          {items.map((item) => (
+            <div
+              key={getItemKey(item)}
+              className={`proj-card${onCardClick ? " clickable" : ""}`}
+              onClick={onCardClick ? () => onCardClick(item) : undefined}
+            >
+              {renderCard(item)}
+            </div>
+          ))}
+        </div>
+      )}
+    </ListShell>
   );
 }

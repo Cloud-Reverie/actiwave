@@ -527,6 +527,162 @@ a.admin-menu-item.active {
   cursor: not-allowed;
 }
 
+/* 每页条数切换(分页条内;传 onPageSizeChange 才渲染) */
+.pager-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b7280;
+}
+.pager-size select {
+  padding: 5px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  color: #374151;
+}
+
+/* ---------- 卡片列表(CardListView;亮色,创作端) ---------- */
+
+/* 响应式栅格:规格=卡片最小宽,固定卡宽按行自动换行,容器不横向滚动 */
+.card-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.card-grid.size-md {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+.card-grid.size-sm {
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.proj-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  overflow: hidden;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.proj-card.clickable {
+  cursor: pointer;
+}
+.proj-card.clickable:hover {
+  transform: translateY(-3px);
+  border-color: #a5b4fc;
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.1);
+}
+.proj-card-cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  background: #f3f4f6;
+}
+.proj-card-cover.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 60%, #c7d2fe 100%);
+}
+.proj-card-cover.fallback span {
+  font-size: 30px;
+  font-weight: 700;
+  color: #6366f1;
+  opacity: 0.75;
+  letter-spacing: 2px;
+}
+.proj-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+.proj-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proj-card-synopsis {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #6b7280;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.6em;
+}
+.proj-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #9ca3af;
+  flex-wrap: wrap;
+}
+.proj-card-meta time {
+  margin-left: auto;
+}
+.proj-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.proj-pill.s-published {
+  background: #dcfce7;
+  color: #15803d;
+}
+.proj-pill.s-offline {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.proj-card-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed #eef0f3;
+}
+
+/* 卡片规格切换(toolbar 内按钮组) */
+.card-size-switch {
+  display: inline-flex;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.card-size-switch button {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  color: #6b7280;
+  background: #fff;
+  border: none;
+  cursor: pointer;
+}
+.card-size-switch button + button {
+  border-left: 1px solid #e5e7eb;
+}
+.card-size-switch button.active {
+  background: #4f46e5;
+  color: #fff;
+}
+
 .form-card {
   width: 460px;
   background: #fff;

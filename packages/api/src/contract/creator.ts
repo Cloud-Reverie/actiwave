@@ -27,6 +27,8 @@ export const ProjectSummarySchema = z.object({
   visibility: z.enum(PROJECT_VISIBILITY_VALUES),
   updatedAt: z.string(), // ISO
   createdAt: z.string(),
+  /** 封面公开 URL(null=未选,卡片降级渐变底+标题;列表即返回) */
+  coverUrl: z.string().nullable(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
@@ -36,8 +38,6 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   variables: ProjectVariablesSchema,
   /** 封面资产 id(null=未选;发布弹窗封面选择器回显) */
   coverAssetId: z.uuid().nullable(),
-  /** 封面公开 URL(null=未选,消费端降级渐变底+标题) */
-  coverUrl: z.string().nullable(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 

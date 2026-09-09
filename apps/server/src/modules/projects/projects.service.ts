@@ -196,8 +196,10 @@ export class ProjectsService {
     query: { page: number; pageSize: number },
   ): Promise<{ items: ProjectSummary[]; total: number; page: number; pageSize: number }> {
     const { rows, total } = await this.repo.listByOwner(user.id, query.page, query.pageSize);
+    // 卡片列表需要封面:批量解析(未选封面返回 null,前端降级渐变底+标题)
+    const coverUrlOf = await this.resolveCoverUrls(rows.map((r) => ({ id: r.id, coverAssetId: r.coverAssetId })));
     return {
-      items: rows.map((r) => ProjectsRepository.toSummary(r)),
+      items: rows.map((r) => ({ ...ProjectsRepository.toSummary(r), coverUrl: coverUrlOf.get(r.id) ?? null })),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -218,6 +220,34 @@ export class ProjectsService {
       if (url) detail.coverUrl = url;
     }
     return detail;
+  }
+
+  /** 列表批量封面 URL(跨项目一次查;按行所属项目过滤,解析规则与单资产一致:图组取首槽) */
+  private async resolveCoverUrls(items: Array<{ id: string; coverAssetId: string | null }>): Promise<Map<string, string>> {
+    const pairs = items.filter((x) => x.coverAssetId);
+    const out = new Map<string, string>();
+    if (pairs.length === 0) return out;
+    const assets = await db
+      .select({ id: cAssets.id, projectId: cAssets.projectId, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(
+        and(inArray(cAssets.id, pairs.map((x) => x.coverAssetId!)), inArray(cAssets.projectId, pairs.map((x) => x.id))),
+      );
+    const urlOfAsset = new Map<string, string>();
+    for (const a of assets) {
+      if (!a.storageKey) continue;
+      const slots = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      if (Array.isArray(slots) && slots.length > 0 && slots[0]?.ext) {
+        urlOfAsset.set(a.id, storage.publicUrl(`${a.storageKey}/${slots[0].slot}.${slots[0].ext}`));
+      } else {
+        urlOfAsset.set(a.id, storage.publicUrl(a.storageKey));
+      }
+    }
+    for (const p of pairs) {
+      const url = urlOfAsset.get(p.coverAssetId!);
+      if (url) out.set(p.id, url);
+    }
+    return out;
   }
 
   /**
