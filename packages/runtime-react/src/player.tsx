@@ -307,20 +307,8 @@ function GameScreen({
     };
   }, [videoKey, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
 
-  // 非活跃槽拿到 Blob 后升级 src(blob 秒载,autoPlay=false 不会播,静待就绪)
-  useEffect(() => {
-    if (blobTick < 1) return;
-    setBuffer((b) => {
-      const inactive = (b.active === 0 ? 1 : 0) as 0 | 1;
-      const url = b.slots[inactive]?.url;
-      if (!url) return b;
-      const blobUrl = blobMap.current.get(url);
-      if (!blobUrl || b.slots[inactive]!.url === blobUrl) return b;
-      const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
-      slots[inactive] = { url: blobUrl };
-      return { ...b, slots };
-    });
-  }, [blobTick]);
+  // Blob 就绪后无需改槽:槽内统一存原始 url(kick/翻转匹配才稳定),
+  // 渲染层 src={srcOf(slot.url)} 在 blobTick 驱动的重渲染中自动升级为 blob 秒载。
 
   // pending 槽就绪 → 翻转 active(交叉淡化由 opacity transition 完成)
   const handleCanPlay = (i: 0 | 1) => {
