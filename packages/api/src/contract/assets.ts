@@ -73,6 +73,8 @@ export const AssetTaskSchema = z.object({
   height: z.number().nullable(),
   url: z.string().nullable(),
   error: z.string().nullable(),
+  /** 已采纳(产物已转正脱离 tmp 生命周期;上传资产恒 true)——任务队列按钮状态,不靠前端记忆 */
+  adopted: z.boolean(),
   /** 图组任务的分槽位产物(整组一套;旧单张任务无此字段) */
   items: z.array(AssetItemSchema).optional(),
   createdAt: z.string(),
@@ -106,6 +108,23 @@ export const assetTaskListEndpoint = defineEndpoint({
   query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }),
   response: z.object({ tasks: z.array(AssetTaskSchema) }),
   successStatus: 200,
+});
+
+/**
+ * 拍级产物恢复(ADR-027 补全):按 provenance.shotId+beatId 查该拍历史首帧/视频任务,
+ * 分镜弹层重开时恢复「生成中/已完成」状态与产物,不再依赖弹层本地 state(关掉即丢)。
+ */
+export const assetBeatListEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/beat-assets",
+  summary: "按拍查生成资产(新→旧;首帧 kind=image / 视频 kind=video 各取最新即可)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }),
+  response: z.object({ assets: z.array(AssetInfoSchema) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
 /** 文件直出(dev local-disk;S3/CDN 后由域名承担)。body 是二进制,契约声明宽容类型 */
@@ -350,6 +369,7 @@ export const assetEndpoints = [
   assetRetryEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,
+  assetBeatListEndpoint,
   assetLibraryEndpoint,
   assetFileListEndpoint,
   assetFolderCreateEndpoint,

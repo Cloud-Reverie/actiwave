@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, ChoiceCard, EntityId, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
@@ -407,6 +407,22 @@ export const beatVideoPromptGenerateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
 });
 
+/** 拍级 videoprompt 落库:只写该拍 videoprompt 单字段(不改 beats 其它列),AI 生成结果即刻持久化,
+ *  不再依赖用户记得点顶栏「保存」(画布草稿随页面关闭即丢)。null=清除快照。 */
+export const beatVideopromptSetEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/videoprompt",
+  summary: "写/清该拍视频 prompt 快照(单字段落库;与画布整体保存不冲突)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), beatId: z.string() },
+  query: z.object({ beatIndex: z.coerce.number().int().min(0).optional() }),
+  body: z.object({ videoprompt: BeatVideoPrompt.nullable() }),
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
+});
+
 export const creatorCodexListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/codex",
@@ -661,6 +677,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   beatVideoPromptGenerateEndpoint,
+  beatVideopromptSetEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
   creatorStorylinesEndpoint,

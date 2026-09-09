@@ -315,4 +315,85 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(file.kind).toBe("video");
     expect(file.path).toMatch(/^AI\//);
   });
+
+  it("adopt 幂等:已转正资产再 adopt 直接返回现址(不重复 move)", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/assets/${videoAssetId}/adopt`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().url).toMatch(/^\/api\/files\/.*assets\//);
+  });
+
+  it("tasks.adopted:未采纳(tmp)false,采纳后 true——队列按钮状态服务端判定", async () => {
+    // 造一条 ready 但仍在 tmp 的图任务(SQL 直插;storage 补一个真实文件供 move)
+    const id = randomUUID();
+    const key = `${projectId}/tmp/${id}.png`;
+    const { createStorage } = await import("@actiwave/storage");
+    const storage = createStorage({ STORAGE_BACKEND: "local" });
+    await storage.put(key, PNG, "image/png");
+    await pg`
+      insert into c_assets (id, project_id, kind, status, storage_key, provenance, source, created_by)
+      values (${id}::uuid, ${projectId}::uuid, 'image', 'ready', ${key},
+        ${{ prompt: "p", skill: "shot.beat.frame", shotId: "s1_night_alley", beatId: "beat-1", slot: "front" }},
+        'ai', (select id from users where username = ${maker} limit 1))
+    `;
+    const before = await app.inject({
+      method: "GET",
+      url: "/api/creator/tasks?limit=50",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const rowBefore = before.json().tasks.find((t: { id: string }) => t.id === id);
+    expect(rowBefore).toBeTruthy();
+    expect(rowBefore.adopted).toBe(false);
+    // 已转正的 videoAssetId → true
+    const rowVideo = before.json().tasks.find((t: { id: string }) => t.id === videoAssetId);
+    expect(rowVideo.adopted).toBe(true);
+
+    const adopt = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/assets/${id}/adopt`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(adopt.statusCode).toBe(200);
+    const after = await app.inject({
+      method: "GET",
+      url: "/api/creator/tasks?limit=50",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(after.json().tasks.find((t: { id: string }) => t.id === id).adopted).toBe(true);
+  });
+
+  it("beat-assets:按 shotId+beatId 恢复该拍产物(弹层重开不丢);过滤不匹配为空;他人 404", async () => {
+    const hit = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-1`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(hit.statusCode).toBe(200);
+    const assets = hit.json().assets as Array<{ kind: string; provenance: { shotId?: string; beatId?: string } }>;
+    // 创建用例里带溯源的任务 + 上面直插的 image 任务都命中;返回行必须全部匹配该拍
+    expect(assets.some((a) => a.kind === "video")).toBe(true);
+    expect(assets.some((a) => a.kind === "image")).toBe(true);
+    expect(assets.every((a) => a.provenance?.shotId === "s1_night_alley" && a.provenance?.beatId === "beat-1")).toBe(true);
+
+    const miss = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-other`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(miss.statusCode).toBe(200);
+    expect(miss.json().assets).toEqual([]);
+
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-1`,
+          headers: { authorization: `Bearer ${intruderToken}` },
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
 });

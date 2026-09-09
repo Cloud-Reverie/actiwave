@@ -117,7 +117,8 @@ export default function TasksPage() {
 function TaskDetail({ task }: { task: AssetTask }) {
   const qc = useQueryClient();
   const [adopting, setAdopting] = useState(false);
-  const [adopted, setAdopted] = useState(false);
+  // 已采纳来自服务端判定(storageKey 脱离 /tmp/),本地置 true 只做点击后的即时反馈
+  const [adopted, setAdopted] = useState(task.adopted);
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 

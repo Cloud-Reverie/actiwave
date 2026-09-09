@@ -25,7 +25,7 @@ import {
   EntityCard, Graph, Project as ProjectT, Shot,
   collectConditionVars, displayVar, extractMentions,
   validateGraph, validateProject, validateShotChoices, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type Beat,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
 import type { PlayBundle, PlayEntity, PlayShot, SelectCandidateView } from "@actiwave/runtime-core";
 import type {
@@ -508,7 +508,7 @@ export class ProjectsService {
   /**
    * 拍级视频 prompt 生成(ADR-026):8 列+画风+@ 实体锚 → 分镜/运动双提示词。
    * template=确定性组装秒回;ai=组装结果喂 shot.beat.videoprompt skill(M3 非流式,30~90s)。
-   * **无副作用**:结果由前端写进画布草稿、随保存落库(服务端直写会被未保存草稿覆盖,丢更新)。
+   * 生成本身无副作用;结果由前端写进画布草稿并调 setBeatVideoprompt 即刻落库。
    */
   async generateBeatVideoPrompt(
     user: AuthUser,
@@ -523,13 +523,8 @@ export class ProjectsService {
     const existing = await this.repo.findShotDoc(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
     const shot = await this.ensureShotDoc(id, slug, existing);
-    let index = shot.beats.findIndex((b) => b.id === beatId);
-    // 旧数据从未保存过拍 id(归一化只在前端草稿):按画布行号兜底,与 beats 表行序一致
-    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length) {
-      index = beatIndex;
-    }
-    if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
-    const beat = shot.beats[index]!;
+    const beat = this.locateBeat(shot, beatId, beatIndex);
+    const index = shot.beats.indexOf(beat);
 
     const cards: EntityCard[] = [];
     for (const r of await this.repo.listCodex(id)) {
@@ -581,6 +576,42 @@ export class ProjectsService {
       warnings: assembled.warnings,
       durationMs: beat.durationMs,
     };
+  }
+
+  /** 定位拍:beatId 优先;旧数据从未保存过拍 id(归一化只在前端草稿)时按画布行号兜底 */
+  private locateBeat(shot: Shot, beatId: string, beatIndex?: number): Beat {
+    let index = shot.beats.findIndex((b) => b.id === beatId);
+    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length) {
+      index = beatIndex;
+    }
+    if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
+    return shot.beats[index]!;
+  }
+
+  /**
+   * 拍级 videoprompt 单字段落库:AI 生成/弹层编辑即刻持久化,
+   * 不再依赖用户记得点顶栏「保存」(画布草稿随页面关闭即丢,30~90s 的 AI 结果不能这么存)。
+   * 只写该拍 videoprompt,beats 其余列原样回写,不会卷入画布上的其它未保存草稿。
+   */
+  async setBeatVideoprompt(
+    user: AuthUser,
+    id: string,
+    slug: string,
+    beatId: string,
+    videoprompt: BeatVideoPrompt | null,
+    beatIndex?: number,
+  ): Promise<{ ok: true }> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findShotDoc(id, slug);
+    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
+    const shot = await this.ensureShotDoc(id, slug, existing);
+    const beat = this.locateBeat(shot, beatId, beatIndex);
+    beat.videoprompt = videoprompt ?? undefined;
+    Shot.parse(shot);
+    const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot });
+    if (!ok) throw new NotFoundException("分镜不存在(或不属于你)");
+    return { ok: true };
   }
 
   /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */

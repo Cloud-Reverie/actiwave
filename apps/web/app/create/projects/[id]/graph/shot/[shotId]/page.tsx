@@ -1230,6 +1230,27 @@ function BeatVideoPromptModal({
   const origin = beat.videoprompt?.origin;
   const edited = beat.videoprompt?.edited ?? false;
 
+  // videoprompt 即刻落库:AI 生成完成与关闭弹层时写库(单字段端点,不卷入画布其它草稿),
+  // 不再依赖顶栏「保存」——页面一关草稿就丢,30~90s 的 AI 结果不能这么存
+  const [vpSyncError, setVpSyncError] = useState(false);
+  const syncedRef = useRef(JSON.stringify(beat.videoprompt ?? null));
+  const syncVideoprompt = (vp: BeatVideoPrompt | null) => {
+    if (!beatId) return;
+    const payload = JSON.stringify(vp ?? null);
+    if (payload === syncedRef.current) return;
+    api
+      .creatorSetBeatVideoprompt(projectId, shotSlug, beatId, vp, beatIndex)
+      .then(() => {
+        syncedRef.current = payload;
+        setVpSyncError(false);
+      })
+      .catch(() => setVpSyncError(true));
+  };
+  const closeWithSync = () => {
+    syncVideoprompt(beat.videoprompt ?? null);
+    onClose();
+  };
+
   // 编辑:直接更新本地 + 草稿(edited=true;origin 保留生成来源,首次手写视为 template 底稿)
   const edit = (kind: "shotPrompt" | "motionPrompt", text: string) => {
     if (kind === "shotPrompt") setShotPrompt(text);
@@ -1246,7 +1267,10 @@ function BeatVideoPromptModal({
       setShotPrompt(res.shotPrompt);
       setMotionPrompt(res.motionPrompt);
       setWarnings(res.warnings);
-      onApply(beatIndex, { shotPrompt: res.shotPrompt, motionPrompt: res.motionPrompt, origin: mode === "ai" ? "ai" : "template", edited: false });
+      const next: BeatVideoPrompt = { shotPrompt: res.shotPrompt, motionPrompt: res.motionPrompt, origin: mode === "ai" ? "ai" : "template", edited: false };
+      onApply(beatIndex, next);
+      // 生成结果即刻落库(打字编辑则在关闭弹层时统一落库)
+      syncVideoprompt(next);
     } catch (err) {
       setGenError(err instanceof Error ? err.message : "生成失败,请重试");
     }
@@ -1313,6 +1337,27 @@ function BeatVideoPromptModal({
   const [frameAssetId, setFrameAssetId] = useState<string | null>(null);
   const [videoAssetId, setVideoAssetId] = useState<string | null>(null);
   const [videoErr, setVideoErr] = useState<string | null>(null);
+  // 重开弹层恢复该拍历史任务(首帧/视频各取最新):在途的接着轮询,完成的直出产物——
+  // 按 provenance.shotId+beatId 匹配;拍 id 从未保存过的旧数据不恢复(与提示词一样,本身就没落库)
+  useEffect(() => {
+    if (!beatId) return;
+    let dead = false;
+    api
+      .creatorBeatAssets(projectId, shotId, beatId)
+      .then(({ assets }) => {
+        if (dead) return;
+        const frame = assets.find((a) => a.kind === "image");
+        const video = assets.find((a) => a.kind === "video");
+        if (frame) setFrameAssetId((cur) => cur ?? frame.id);
+        if (video) setVideoAssetId((cur) => cur ?? video.id);
+      })
+      .catch(() => {
+        /* 恢复失败回落初始「未生成」态,不阻塞重新生成 */
+      });
+    return () => {
+      dead = true;
+    };
+  }, [projectId, shotId, beatId]);
   const frame = useCreatorAssetWatch(projectId, frameAssetId);
   const video = useCreatorAssetWatch(projectId, videoAssetId);
   const frameInfo = frame.data ?? null;
@@ -1369,7 +1414,7 @@ function BeatVideoPromptModal({
   };
 
   return (
-    <Modal title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`} onClose={onClose} width={680}>
+    <Modal title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`} onClose={closeWithSync} width={680}>
       <div className="vp-modal">
         <div className="vp-status">
           <span className={`vp-badge lg o-${origin ?? "none"}${edited ? " edited" : ""}`}>
@@ -1549,7 +1594,7 @@ function BeatVideoPromptModal({
         </div>
 
         <div className="vp-actions">
-          <span className="hint">修改与生成结果均随顶栏「保存」落库</span>
+          <span className="hint">生成结果即刻落库,重开弹层可恢复本拍首帧/视频;文本编辑关闭弹层时保存</span>
           <div>
             <button type="button" className="graph-btn" disabled={generate.isPending} onClick={() => void run("template")}>
               {generate.isPending && generate.variables?.mode === "template" ? "拼接中…" : "⚙ 自动拼接"}
@@ -1565,6 +1610,7 @@ function BeatVideoPromptModal({
             </button>
           </div>
         </div>
+        {vpSyncError && <p className="form-error">视频提示词自动落库失败——画布顶栏「保存」可兜底,或稍后重开弹层重试</p>}
       </div>
     </Modal>
   );

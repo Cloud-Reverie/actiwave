@@ -195,4 +195,63 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
       ).statusCode,
     ).toBe(404);
   });
+
+  it("PUT videoprompt:单字段落库即刻持久化(不依赖顶栏保存);null 清除", async () => {
+    const auth = { authorization: `Bearer ${token}` };
+    const put = await app.inject({
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
+      headers: auth,
+      payload: { videoprompt: { shotPrompt: "sp2", motionPrompt: "mp2", origin: "ai", edited: false } },
+    });
+    expect(put.statusCode).toBe(200);
+    expect(put.json().ok).toBe(true);
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/shots/${shotSlug}`,
+      headers: auth,
+    });
+    expect(detail.json().shot.beats[0].videoprompt).toEqual({
+      shotPrompt: "sp2",
+      motionPrompt: "mp2",
+      origin: "ai",
+      edited: false,
+    });
+
+    const clear = await app.inject({
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
+      headers: auth,
+      payload: { videoprompt: null },
+    });
+    expect(clear.statusCode).toBe(200);
+    const again = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/shots/${shotSlug}`,
+      headers: auth,
+    });
+    expect(again.json().shot.beats[0].videoprompt).toBeUndefined();
+
+    // 拍不存在 / 他人视角 → 404(与 generate 同语义)
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/nonexistent/videoprompt`,
+          headers: auth,
+          payload: { videoprompt: null },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
+          headers: { authorization: `Bearer ${intruderToken}` },
+          payload: { videoprompt: null },
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
 });

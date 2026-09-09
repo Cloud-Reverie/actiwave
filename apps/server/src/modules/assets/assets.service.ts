@@ -481,24 +481,8 @@ export class AssetsService implements OnModuleInit {
     return storage.publicUrl(row.storageKey);
   }
 
-  async get(user: AuthUser, projectId: string, assetId: string) {
-    // join 归属校验;select({ a: cAssets }) 投影避免 join 结果嵌套
-    const hit = (
-      await db
-        .select({ a: cAssets })
-        .from(cAssets)
-        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
-        .where(
-          and(
-            eq(cAssets.id, assetId),
-            eq(cAssets.projectId, projectId),
-            eq(cProjects.ownerId, user.id),
-          ),
-        )
-        .limit(1)
-    )[0];
-    const row = hit?.a;
-    if (!row) throw new NotFoundException("资产不存在(或不属于你)");
+  /** 资产行 → AssetInfo 契约形状(get 与按拍恢复共用) */
+  private infoOf(row: AssetRow) {
     const items = this.itemsOf(row.provenance);
     return {
       id: row.id,
@@ -519,6 +503,48 @@ export class AssetsService implements OnModuleInit {
       meta: row.meta,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+
+  async get(user: AuthUser, projectId: string, assetId: string) {
+    // join 归属校验;select({ a: cAssets }) 投影避免 join 结果嵌套
+    const hit = (
+      await db
+        .select({ a: cAssets })
+        .from(cAssets)
+        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
+        .where(
+          and(
+            eq(cAssets.id, assetId),
+            eq(cAssets.projectId, projectId),
+            eq(cProjects.ownerId, user.id),
+          ),
+        )
+        .limit(1)
+    )[0];
+    const row = hit?.a;
+    if (!row) throw new NotFoundException("资产不存在(或不属于你)");
+    return this.infoOf(row);
+  }
+
+  /** 按拍查产物(provenance @> {shotId,beatId};新→旧):分镜弹层重开时恢复首帧/视频任务状态 */
+  async listByBeat(user: AuthUser, projectId: string, shotId: string, beatId: string) {
+    const owned = (
+      await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1)
+    )[0];
+    if (!owned) throw new NotFoundException("作品不存在(或不属于你)");
+    const rows = await db
+      .select({ a: cAssets })
+      .from(cAssets)
+      .where(
+        and(
+          eq(cAssets.projectId, projectId),
+          inArray(cAssets.kind, ["image", "video"]),
+          sql`${cAssets.provenance} @> ${JSON.stringify({ shotId, beatId })}::jsonb`,
+        ),
+      )
+      .orderBy(desc(cAssets.createdAt))
+      .limit(20);
+    return { assets: rows.map((r) => this.infoOf(r.a)) };
   }
 
   /**
@@ -579,6 +605,8 @@ export class AssetsService implements OnModuleInit {
           width: items.length > 0 ? null : num(p.width),
           height: items.length > 0 ? null : num(p.height),
           url: this.assetUrl(row),
+          // 已采纳判定:产物脱离 tmp(转正到 /assets/ 或上传直达);任务队列据此展示按钮状态
+          adopted: ready && !row.storageKey!.includes("/tmp/"),
           ...(items.length > 0
             ? {
                 items: items.map((it) => ({
@@ -618,6 +646,8 @@ export class AssetsService implements OnModuleInit {
     const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
+    // 幂等重放:已转正(不在 tmp)直接返回现址,不重复 move
+    if (!row.storageKey.includes("/tmp/")) return { ok: true, url: this.assetUrl(row) ?? "" };
     const items = this.itemsOf(row.provenance);
     const finalKey = row.storageKey.replace("/tmp/", "/assets/");
     // AI 子树目录(幂等 ensure):有 entitySlug → AI/{实体},否则 AI 根
@@ -1221,6 +1251,17 @@ export class AssetsController {
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
   ) {
     return this.assets.get(user, id, assetId);
+  }
+
+  /** 按拍查产物(分镜弹层恢复):GET /beat-assets?shotId=&beatId= */
+  @Get(":id/beat-assets")
+  listByBeat(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query(new ZodValidationPipe(z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) })))
+    query: { shotId: string; beatId: string },
+  ) {
+    return this.assets.listByBeat(user, id, query.shotId, query.beatId);
   }
 
   @HttpCode(200)

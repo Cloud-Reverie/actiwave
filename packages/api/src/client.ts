@@ -27,6 +27,7 @@ import {
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   beatVideoPromptGenerateEndpoint,
+  beatVideopromptSetEndpoint,
   creatorStorylinesEndpoint,
   creatorStorylineCreateEndpoint,
   creatorStorylineRenameEndpoint,
@@ -124,6 +125,7 @@ import {
   AssetGenerateSchema,
   AssetTaskSchema,
   assetAdoptEndpoint,
+  assetBeatListEndpoint,
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
   assetGetEndpoint,
@@ -141,6 +143,7 @@ import {
   AssetFolderSchema,
 } from "./contract";
 import type { PlayBundle } from "@actiwave/runtime-core";
+import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
   AssetGenerateInput,
   AssetVideoGenerateInput,
@@ -533,6 +536,12 @@ export const api = {
     request("GET", `${assetTaskListEndpoint.path}?limit=${limit}`).then((d) =>
       z.object({ tasks: z.array(AssetTaskSchema) }).parse(d),
     ),
+  /** 按拍查产物(分镜弹层恢复首帧/视频任务;新→旧,首帧=image 视频=video 各取最新) */
+  creatorBeatAssets: (id: string, shotId: string, beatId: string): Promise<{ assets: AssetInfo[] }> =>
+    request(
+      "GET",
+      `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
+    ).then((d) => z.object({ assets: z.array(AssetInfoSchema) }).parse(d)),
   /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
   creatorImageset: (
     id: string,
@@ -616,6 +625,19 @@ export const api = {
         })
         .parse(d),
     ),
+  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化;null=清除) */
+  creatorSetBeatVideoprompt: (
+    id: string,
+    slug: string,
+    beatId: string,
+    videoprompt: BeatVideoPrompt | null,
+    beatIndex?: number,
+  ): Promise<{ ok: boolean }> =>
+    request(
+      "PUT",
+      `${fillPath(beatVideopromptSetEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
+      { videoprompt },
+    ).then((d) => z.object({ ok: z.boolean() }).parse(d)),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
   runSkillStream: async function* (

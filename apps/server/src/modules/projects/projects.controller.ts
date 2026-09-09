@@ -51,6 +51,7 @@ import {
   type CodexSlotSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
+import { BeatVideoPrompt, type BeatVideoPrompt as BeatVideoPromptT } from "@actiwave/dsl";
 
 const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -222,6 +223,22 @@ export class ProjectsController {
     body: { mode: "template" | "ai" },
   ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
     return this.projects.generateBeatVideoPrompt(user, id, slug, beatId, body.mode, query.beatIndex);
+  }
+
+  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化,不依赖顶栏整卡保存) */
+  @HttpCode(200)
+  @Put(":id/shots/:slug/beats/:beatId/videoprompt")
+  setBeatVideoprompt(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Param("beatId") beatId: string,
+    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
+    query: { beatIndex?: number },
+    @Body(new ZodValidationPipe(z.object({ videoprompt: BeatVideoPrompt.nullable() })))
+    body: { videoprompt: BeatVideoPromptT | null },
+  ): Promise<{ ok: boolean }> {
+    return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex);
   }
 
   @Patch(":id/shots/:shotId")

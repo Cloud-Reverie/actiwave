@@ -260,3 +260,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-45 · agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它)
 - 症状:ADR-029 落地时 agent 两个 worker 里 `string | null` 传给 `string | undefined` 参数的 TS2322 一直存在,e2e 99 全绿照跑(swc 转译不做类型检查),直到 ADR-030 才被 agent typecheck 翻出来。
 - 对策:改动 apps/agent 后把它纳入验证环(P-30/P-43 的 agent 面姊妹条);worker 收 loadImageDataUrl 的 `string | null` 一律 `?? undefined` 收敛。
+
+#### P-46 · postgres.js 模板里 `${str}::jsonb` 会 double-encode(存成 jsonb string 而非 object)
+- 症状:e2e 用 postgres.js 直插 `values (..., ${JSON.stringify(obj)}::jsonb, ...)` 后,server(drizzle+node-postgres)按 `provenance @> '{"k":"v"}'::jsonb` 查询命中 0 条;直查列发现 `jsonb_typeof(provenance) = 'string'`——列里存的是 JSON 文本字符串,不是对象。
+- 根因:postgres.js 对后跟 `::jsonb` 上下文的**字符串**绑定参数做了智能序列化(字符串再编码一次成 jsonb string);drizzle/pg 没有这层,同样的 `$1::jsonb` 行为正常。同一测试文件里两种客户端并存时极易误判成「接口查询有 bug」。
+- 对策:postgres.js 里写 jsonb 一律传**对象参数**(`${obj}`,它自动 JSON 序列化为 jsonb),不要 `${JSON.stringify(obj)}::jsonb`;排查此类问题先看 `jsonb_typeof`。
