@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   deserialize,
   newGame,
+  peekNextBeat,
   serialize,
   transition,
   type EngineCommand,
@@ -139,6 +140,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
         <GameScreen
           view={view}
           bundle={bundle}
+          engineState={state}
           muted={muted}
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
@@ -219,9 +221,11 @@ function GameScreen({
   onAdvance,
   onSelectOption,
   onPickStoryline,
+  engineState,
 }: {
   view: View;
   bundle: PlayBundle;
+  engineState: EngineState | null;
   muted: boolean;
   autoPlay: boolean;
   onToggleAuto: () => void;
@@ -240,11 +244,89 @@ function GameScreen({
   useEffect(() => {
     setVideoDone(!beatVideo);
   }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
+
+  // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍预载到另一槽,交叉淡化换拍 ----
+  const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
+  const [buffer, setBuffer] = useState<{
+    slots: [{ url: string } | null, { url: string } | null];
+    active: 0 | 1;
+    /** 想切到但尚未就绪的槽(就绪后翻 active;期间旧画面继续显示,不落黑底) */
+    pending?: 0 | 1;
+  }>({ slots: [null, null], active: 0 });
+
+  // 新拍到来:把当前拍视频安排进槽。命中预载槽 → 就绪立即切,未就绪挂 pending;
+  // 未预载 → 占用非活跃槽(旧画面保持显示)并 pending,等 onCanPlay。
+  useEffect(() => {
+    if (!beatVideo) return;
+    setBuffer((b) => {
+      if (b.slots[b.active]?.url === beatVideo) return b; // 同拍重渲染
+      const other = (b.active === 0 ? 1 : 0) as 0 | 1;
+      if (b.slots[other]?.url === beatVideo) {
+        const el = videoRefs.current[other];
+        return el && el.readyState >= 2 ? { slots: b.slots, active: other } : { ...b, pending: other };
+      }
+      const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
+      slots[other] = { url: beatVideo };
+      return { slots, active: b.active, pending: other };
+    });
+  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
+
+  // 预载下一拍视频/背景(引擎纯读路由;选择卡与结局处 peek 为 null,不预载)
+  useEffect(() => {
+    if (!beatCmd || !engineState) return;
+    const next = peekNextBeat(engineState, bundle);
+    const nextUrl = next?.videoUrl;
+    if (nextUrl) {
+      setBuffer((b) => {
+        if (b.slots.some((s) => s?.url === nextUrl)) return b;
+        const inactive = (b.active === 0 ? 1 : 0) as 0 | 1;
+        const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
+        slots[inactive] = { url: nextUrl };
+        return { ...b, slots };
+      });
+    }
+    if (next?.bgUrl) {
+      const img = new Image();
+      img.src = next.bgUrl; // 预热浏览器缓存
+    }
+  }, [videoKey, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
+
+  // pending 槽就绪 → 翻转 active(交叉淡化由 opacity transition 完成)
+  const handleCanPlay = (i: 0 | 1) => {
+    setBuffer((b) => {
+      if (b.pending !== i) return b;
+      return { slots: b.slots, active: i, pending: undefined };
+    });
+  };
+
+  // 播放驱动:活跃槽承载当前拍时从头播放;预载槽保持静停(不播、不重置)
+  useEffect(() => {
+    if (view.kind !== "beat") return; // choices 等待时保持停帧,不重播
+    const i = buffer.active;
+    const el = videoRefs.current[i];
+    const url = buffer.slots[i]?.url;
+    if (!el || !url || url !== beatVideo) return;
+    if (el.dataset.playingFor === videoKey) return;
+    el.dataset.playingFor = videoKey;
+    try {
+      el.currentTime = 0;
+    } catch {
+      /* 元素未就绪时忽略,preload 会定位到 0 */
+    }
+    el.play().catch(() => undefined); // 自动播放策略拦截时等用户点击后自然触发
+  });
+  // 非活跃槽暂停(画面冻结在最后帧,加载继续)
+  useEffect(() => {
+    const other = (buffer.active === 0 ? 1 : 0) as 0 | 1;
+    const el = videoRefs.current[other];
+    if (el && !el.paused) el.pause();
+  });
+
   useEffect(() => {
     if (!autoPlay || !beatCmd) return;
     if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
     const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
-    const waitMs = beatVideo ? 350 : Math.min(beat?.durationMs ?? 3000, 8000);
+    const waitMs = beatVideo ? 120 : Math.min(beat?.durationMs ?? 3000, 8000); // 视频拍仅留淡入间隙,衔接靠预载
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
@@ -287,20 +369,34 @@ function GameScreen({
       {/* 背景层(有拍视频时由视频层取代) */}
       {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={styles.bg} /> : null}
       {!visualVideo && !visual?.bgUrl ? <div style={styles.bgFallback} /> : null}
-      {/* 拍视频层:自动播放(无声 MP4,muted 为自动播放策略要求),播完停在最后一帧;加载失败也放行,不卡玩家 */}
-      {visualVideo ? (
-        <video
-          key={videoKey}
-          src={visualVideo}
-          autoPlay
-          muted
-          playsInline
-          preload="auto"
-          style={styles.bgVideo}
-          onEnded={() => setVideoDone(true)}
-          onError={() => setVideoDone(true)}
-        />
-      ) : null}
+      {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍;另一槽预载下一拍。
+          交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧,任何时刻不落黑底。 */}
+      {visualVideo
+        ? buffer.slots.map((slot, i) => {
+            if (!slot) return null;
+            const isActive = i === buffer.active;
+            return (
+              <video
+                key={i}
+                ref={(el) => {
+                  videoRefs.current[i] = el;
+                }}
+                src={slot.url}
+                muted
+                playsInline
+                preload="auto"
+                style={{ ...styles.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
+                onCanPlay={() => handleCanPlay(i as 0 | 1)}
+                onEnded={() => {
+                  if (isActive && slot.url === visualVideo) setVideoDone(true);
+                }}
+                onError={() => {
+                  if (isActive && slot.url === visualVideo) setVideoDone(true); // 加载失败也放行,不卡玩家
+                }}
+              />
+            );
+          })
+        : null}
       {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
       {!visualVideo && visual?.sprites && visual.sprites.length > 0 ? (
         <div style={styles.sprites}>

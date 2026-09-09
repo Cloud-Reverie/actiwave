@@ -367,6 +367,45 @@ function afterBeat(state: EngineState, bundle: PlayBundle): StepResult {
 }
 
 /**
+ * 预取下一拍(纯读,不改状态/不应用效果):供壳层提前加载视频与背景,消除换拍空窗。
+ * 锚定选择卡(将停下等待玩家)、结局、死胡同时返回 null。
+ * 与 afterBeat/routeFromShot 的路由判定保持同构:同镜下一拍 → 镜尾按线图守卫路由 → 下镜第 0 拍。
+ */
+export function peekNextBeat(
+  state: EngineState,
+  bundle: PlayBundle,
+): { shotId: string; beatIndex: number; videoUrl?: string; bgUrl?: string } | null {
+  if (state.phase !== "beat" || !state.position) return null;
+  const { shot: shotId, beatIndex } = state.position;
+  const shot = bundle.shots[shotId];
+  const beat = shot?.beats[beatIndex];
+  if (!shot || !beat) return null;
+  if ((shot.choices ?? []).some((c) => c.anchorBeat === beat.id)) return null;
+  if (beatIndex + 1 < shot.beats.length) return beatViewOf(bundle, shotId, beatIndex + 1);
+  const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
+  if (!line) return null;
+  const node = nodeOfShot(line, shotId);
+  if (!node || node.kind === "ending") return null;
+  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
+  const edge = line.graph.edges.find((e) => e.from === node.id && (!e.guard || evalCondition(e.guard, state.vars)));
+  if (!edge || !nodeIds.has(edge.to)) return null;
+  const target = line.graph.nodes.find((n) => n.id === edge.to)!;
+  if (target.kind === "start") return null;
+  return beatViewOf(bundle, target.shot, 0);
+}
+
+function beatViewOf(
+  bundle: PlayBundle,
+  shotId: string,
+  beatIndex: number,
+): { shotId: string; beatIndex: number; videoUrl?: string; bgUrl?: string } | null {
+  const shot = bundle.shots[shotId];
+  const beat = shot?.beats[beatIndex];
+  if (!shot || !beat) return null;
+  return { shotId, beatIndex, videoUrl: beat.videoUrl, bgUrl: presentBeat(bundle, beat, undefined).bgUrl };
+}
+
+/**
  * 状态转移(纯函数;非法事件=原状态+零指令,壳层不会因此卡死)。
  * 确定性回放:同一 (state,event,bundle) 恒得同一结果,无随机/无时钟。
  */

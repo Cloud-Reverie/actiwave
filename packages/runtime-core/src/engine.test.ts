@@ -6,6 +6,7 @@ import {
   deserialize,
   evalCondition,
   newGame,
+  peekNextBeat,
   serialize,
   transition,
   ENGINE_VERSION,
@@ -196,6 +197,59 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     const second = drive(b, [{ type: "ADVANCE" }]).commands[0]!; // bt2 带 videoUrl
     if (second.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
     expect(second.videoUrl).toBe("/vid/bt2.mp4");
+  });
+
+  describe("peekNextBeat(下一拍预取,纯读)", () => {
+    it("同镜下一拍:返回下一拍位置与其 videoUrl;无 @场景时 bgUrl 为 undefined(沿用当前背景)", () => {
+      const b = singleLineBundle();
+      const { state } = newGame(b); // s1 beat0(bt1,无视频)
+      const next = peekNextBeat(state, b);
+      expect(next).toEqual({ shotId: "s1", beatIndex: 1, videoUrl: "/vid/bt2.mp4", bgUrl: undefined });
+    });
+
+    it("锚定选择卡的拍:返回 null(将停下等待玩家)", () => {
+      const b = singleLineBundle();
+      const { state } = drive(b, [{ type: "ADVANCE" }]); // s1 beat1(bt2 锚 ch1)
+      expect(peekNextBeat(state, b)).toBeNull();
+    });
+
+    it("镜尾:按守卫路由预取下镜第 0 拍(hp≥50 → endA)", () => {
+      const b = singleLineBundle();
+      const start = newGame(b).state;
+      start.vars["$global.hp"] = 80; // hp≥50 → 走 endA 边
+      const { state } = drive(
+        b,
+        [
+          { type: "ADVANCE" }, // bt1 → bt2
+          { type: "ADVANCE" }, // bt2 播完 → 弹选择卡 ch1
+          { type: "SELECT_OPTION", optionId: "optB" }, // 谨慎撤退(无 goto)→ bt3
+        ],
+        start,
+      );
+      const next = peekNextBeat(state, b); // bt3 为镜尾
+      expect(next).toMatchObject({ shotId: "endA", beatIndex: 0 });
+    });
+
+    it("结局镜(无出边)与已结束状态:返回 null", () => {
+      const b = singleLineBundle();
+      const start = newGame(b).state;
+      start.vars["$global.hp"] = 80;
+      const atEnding = drive(
+        b,
+        [
+          { type: "ADVANCE" },
+          { type: "ADVANCE" },
+          { type: "SELECT_OPTION", optionId: "optB" },
+          { type: "ADVANCE" }, // bt3 播完 → 路由进 endA(ending 镜 beat0)
+        ],
+        start,
+      );
+      expect(atEnding.state.phase).toBe("beat");
+      expect(peekNextBeat(atEnding.state, b)).toBeNull(); // ending 节点无出边
+      const ended = drive(b, [{ type: "ADVANCE" }], atEnding.state);
+      expect(ended.state.phase).toBe("ended");
+      expect(peekNextBeat(ended.state, b)).toBeNull();
+    });
   });
 
   it("多线开始:先弹 SELECT_STORYLINE;选中后 playerCharacter 落定并进线", () => {
