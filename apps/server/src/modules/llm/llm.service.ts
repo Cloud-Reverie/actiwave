@@ -316,8 +316,8 @@ export class LlmService {
             ? []
             : (s.jsonFields ?? []).map((f) => ({ name: f.name, desc: fieldDescs[f.name] ?? f.desc })),
           systemForbidden: legacy ? "" : (o?.systemForbidden ?? s.systemForbidden),
-          examplePos: o?.examplePos ?? "",
-          exampleNeg: o?.exampleNeg ?? "",
+          examplePos: legacy ? "" : (o?.examplePos ?? s.examplePos ?? ""),
+          exampleNeg: legacy ? "" : (o?.exampleNeg ?? s.exampleNeg ?? ""),
           legacySystem: legacy,
           systemless: !s.systemBackground && !s.systemOutput && !s.systemForbidden && !(s.jsonFields?.length),
           userTemplate: o?.userTemplate ?? s.userTemplate,
@@ -331,8 +331,8 @@ export class LlmService {
             systemOutput: !legacy && o?.systemOutput != null && o.systemOutput !== s.systemOutput,
             jsonFieldDescs: jsonFieldOverridden,
             systemForbidden: !legacy && o?.systemForbidden != null && o.systemForbidden !== s.systemForbidden,
-            examplePos: o?.examplePos != null,
-            exampleNeg: o?.exampleNeg != null,
+            examplePos: !legacy && o?.examplePos != null && o.examplePos !== (s.examplePos ?? ""),
+            exampleNeg: !legacy && o?.exampleNeg != null && o.exampleNeg !== (s.exampleNeg ?? ""),
             userTemplate: o?.userTemplate != null && o.userTemplate !== s.userTemplate,
             format: o?.format != null && o.format !== s.format,
             maxTokens: o?.maxTokens != null,
@@ -361,7 +361,8 @@ export class LlmService {
     const def = SKILLS[input.skill];
     if (!def) throw new NotFoundException(`未知 skill "${input.skill}"`);
     const norm = (v: string | null | undefined, dflt: string) => (v == null || v === dflt ? null : v);
-    const normOptional = (v: string | null | undefined) => (v == null || v === "" ? null : v);
+    // 正反例:NULL=还原默认;空串保留落库=显式清除(默认带反例的 skill 可清掉,如 scene 禁人物示范)
+    const normOptional = (v: string | null | undefined, dflt: string) => (v == null || v === dflt ? null : v);
     const descDefaults = new Map((def.jsonFields ?? []).map((f) => [f.name, f.desc]));
     const fieldDescs =
       input.jsonFieldDescs == null
@@ -379,8 +380,8 @@ export class LlmService {
         systemOutput: norm(input.systemOutput, def.systemOutput),
         systemForbidden: norm(input.systemForbidden, def.systemForbidden),
         jsonFieldDescs: fieldDescs != null && Object.keys(fieldDescs).length > 0 ? fieldDescs : null,
-        examplePos: normOptional(input.examplePos),
-        exampleNeg: normOptional(input.exampleNeg),
+        examplePos: normOptional(input.examplePos, def.examplePos ?? ""),
+        exampleNeg: normOptional(input.exampleNeg, def.exampleNeg ?? ""),
         userTemplate: norm(input.userTemplate, def.userTemplate),
         format: norm(input.format, def.format),
         maxTokens: input.maxTokens == null || input.maxTokens === def.maxTokens ? null : input.maxTokens,

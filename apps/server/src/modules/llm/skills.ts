@@ -22,6 +22,9 @@ export interface SkillDef {
   /** json 格式的字段级产物描述;字段名写死与消费端 schema 一致(generateStructured 的 zod 形状) */
   jsonFields?: readonly { name: string; desc: string }[];
   systemForbidden: string;
+  /** 正例/反例默认(可选;admin 可覆盖。反例对硬纪律 skill 有示范作用,如场景禁人物) */
+  examplePos?: string;
+  exampleNeg?: string;
   /** user 消息模板,{{var}} 占位 */
   userTemplate: string;
   /** 输出格式:json 时运行时拼装字段清单+输出约束 */
@@ -81,8 +84,8 @@ export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | 
     output: override?.systemOutput ?? def.systemOutput,
     jsonFields: def.jsonFields?.map((f) => ({ name: f.name, desc: override?.jsonFieldDescs?.[f.name] ?? f.desc })),
     forbidden: override?.systemForbidden ?? def.systemForbidden,
-    examplePos: override?.examplePos ?? "",
-    exampleNeg: override?.exampleNeg ?? "",
+    examplePos: override?.examplePos ?? def.examplePos ?? "",
+    exampleNeg: override?.exampleNeg ?? def.exampleNeg ?? "",
     format,
   };
   // legacy 兜底(ADR-032 拆分迁移期):老整段覆盖替代背景+产物,admin 在新编辑器保存一次即迁移为分段
@@ -90,6 +93,8 @@ export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | 
     parts.background = override!.systemPrompt!;
     parts.output = "";
     parts.jsonFields = [];
+    parts.examplePos = "";
+    parts.exampleNeg = "";
   }
   return [
     { role: "system", content: assembleSystemPrompt(parts) },
@@ -102,17 +107,26 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
   const TYPE_LABELS = { character: "人物", scene: "场景", item: "物品" } as const;
   // 产物要求与禁止事项分开:场景的「禁人物」是硬约束,单独成段更醒目
   const TYPE_OUTPUT = {
-    character: "保持中文,80~150 字,聚焦人物本身的性格与外观要点",
-    scene: "保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹)",
-    item: "保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示)",
+    character: "在现有简介的基础上重写为更完整的版本:保持中文,80~150 字,聚焦人物的性格、口吻与外观要点。",
+    scene: "在现有简介的基础上重写为更完整的版本:保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹)。",
+    item: "在现有简介的基础上重写为更完整的版本:保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示)。",
   } as const;
   const TYPE_FORBIDDEN = {
-    character: "不写剧情,不使用 markdown",
-    scene: "不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物。不写剧情,不使用 markdown",
-    item: "不要展开人物。不写剧情,不使用 markdown",
+    character: ["不写剧情,不虚构设定集之外的设定", "不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
+    scene: [
+      "不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物",
+      "不写剧情,不使用 markdown(不用标题、列表、加粗)",
+      "直接输出简介正文,不要“扩写:”“简介:”之类前缀",
+    ],
+    item: ["不要展开人物", "不写剧情,不使用 markdown(不用标题、列表、加粗)", "直接输出简介正文,不要“扩写:”“简介:”之类前缀"],
   } as const;
+  // 场景卡预置反例(取材线上事故):人物词进简介会顺带污染定场图生成,用反面示范钉死纪律
+  const SCENE_EXAMPLE_NEG = [
+    "「雪后初晴,她披玄狐大氅立于城头,目光沉若压城之云。」——出现了人物(“她”“立于城头”),违反纯环境纪律;",
+    "应为:「雪后初晴,城头覆一层薄霜,箭楼飞檐被残阳勾出暗金,垛口焦痕犹在。」——只有环境、光线与时代痕迹。",
+  ].join("\n");
   const TYPE_SUMMARIES = {
-    character: "设定集人物卡:扩写简介(性格/外观要点)",
+    character: "设定集人物卡:扩写简介(性格/口吻/外观要点)",
     scene: "设定集场景卡:扩写简介(纯环境氛围,不出现人物)",
     item: "设定集物品卡:扩写简介(本体形态与用途;custom 类型共用)",
   } as const;
@@ -122,7 +136,8 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
     vars: ["name", "profileHint", "synopsisHint", "styleHint"],
     systemBackground: `你是互动影游的编剧助手。帮作者扩写${TYPE_LABELS[type]}卡的简介,贴合作品的世界观与画风。`,
     systemOutput: TYPE_OUTPUT[type],
-    systemForbidden: TYPE_FORBIDDEN[type],
+    systemForbidden: TYPE_FORBIDDEN[type].join(";\n"),
+    ...(type === "scene" ? { exampleNeg: SCENE_EXAMPLE_NEG } : {}),
     userTemplate:
       "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个" +
       TYPE_LABELS[type] +
@@ -167,7 +182,7 @@ export const SKILLS: Record<string, SkillDef> = {
     jsonFields: [
       {
         name: "shotPrompt",
-        desc: "分镜提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
+        desc: "分镜提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。",
       },
       {
         name: "motionPrompt",
@@ -186,8 +201,11 @@ export const SKILLS: Record<string, SkillDef> = {
         ].join("\n"),
       },
     ],
-    systemForbidden:
-      "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
+    systemForbidden: [
+      "以肯定式描述为主(产物「禁止」小节除外)",
+      "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
+      "对白原样保留,不改写",
+    ].join(";\n"),
     userTemplate: [
       "镜头意图:{{intent}}",
       "画面内容:{{scene}}",

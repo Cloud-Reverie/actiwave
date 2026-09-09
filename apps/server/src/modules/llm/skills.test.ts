@@ -28,6 +28,15 @@ describe("codex.entity.*.profile.expand skills", () => {
     expect(sys).toContain("不要出现人物");
     expect(m[1]!.content).toContain("名称「雁门关」");
   });
+
+  it("场景卡预置反例(人物污染的反面示范)默认拼入,admin 清空可去掉", () => {
+    expect(scene.exampleNeg).toContain("违反纯环境纪律");
+    const sys = buildMessages(scene, null, {})[0]!.content;
+    expect(sys).toContain("【反例·不要这样输出】");
+    expect(sys).toContain("违反纯环境纪律");
+    const cleared = buildMessages(scene, { exampleNeg: "" }, {})[0]!.content;
+    expect(cleared).not.toContain("【反例");
+  });
 });
 
 describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
