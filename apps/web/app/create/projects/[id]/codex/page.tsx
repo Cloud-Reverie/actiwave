@@ -362,6 +362,7 @@ function EntityControls({
   const slotTemplates = VISUAL_SLOT_TEMPLATES[(type as keyof typeof VISUAL_SLOT_TEMPLATES) ?? "custom"] ?? VISUAL_SLOT_TEMPLATES.custom;
   // AI 简介扩写:SSE 增量进 textarea(可改再存)
   const [expanding, setExpanding] = useState(false);
+  const [confirmingExpand, setConfirmingExpand] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   // AI 立绘:generate → 轮询 → ready 预览 → adopt(slot 记录发起槽位,便于文案)
   const [image, setImage] = useState<{ assetId: string; status: string; url: string | null; slot?: string } | null>(null);
@@ -409,7 +410,17 @@ function EntityControls({
     }
   };
 
-  const expandProfile = async () => {
+  const expandProfile = () => {
+    // 已有内容(手写或上一轮 AI)时先确认:重生成会整段替换,防误触丢稿
+    if (profile.trim()) {
+      setConfirmingExpand(true);
+      return;
+    }
+    void doExpand();
+  };
+
+  const doExpand = async () => {
+    setConfirmingExpand(false);
     setExpanding(true);
     setAiError(null);
     setProfile("");
@@ -687,6 +698,31 @@ function EntityControls({
                 onClick={() => void submitClearSlot()}
               >
                 {setSlotImage.isPending ? "清空中…" : "确认清空"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {confirmingExpand && (
+        <Modal title="重新生成简介" onClose={() => setConfirmingExpand(false)}>
+          <div className="slot-confirm">
+            <p>
+              当前简介已有内容,重新生成将<strong>整段替换</strong>(以落库版本为底稿)。
+              <br />
+              <span className="hint">生成结果先进草稿,可改再存;不想替换就点取消。</span>
+            </p>
+            {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
+            <div className="slot-confirm-actions">
+              <button type="button" className="graph-btn ghost" onClick={() => setConfirmingExpand(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="graph-btn primary"
+                disabled={expanding}
+                onClick={() => void doExpand()}
+              >
+                {expanding ? "生成中…" : "替换并重新生成"}
               </button>
             </div>
           </div>

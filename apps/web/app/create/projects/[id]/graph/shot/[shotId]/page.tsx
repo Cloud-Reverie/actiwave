@@ -1377,6 +1377,9 @@ function BeatVideoPromptModal({
   const frameInfo = frame.data ?? null;
   const videoInfo = video.data ?? null;
   const frameReady = frameInfo?.status === "ready" && !!frameInfo.url;
+  // 生成中判定:有任务但状态未回(轮询间隙)也按生成中,避免生成控件闪现一瞬又消失
+  const frameBusy = (frameAssetId !== null && frameInfo === null) || frameInfo?.status === "pending" || frameInfo?.status === "generating";
+  const videoBusy = (videoAssetId !== null && videoInfo === null) || videoInfo?.status === "pending" || videoInfo?.status === "generating";
   const durationSec = Math.max(1, Math.round(beat.durationMs / 1000));
   // 生成方式(ADR-029):i2v=首帧图生视频;s2v=主体参考直出(需人物定妆照 + admin 配 S2V-01 路由)
   const [videoMode, setVideoMode] = useState<"i2v" | "s2v">("i2v");
@@ -1507,7 +1510,8 @@ function BeatVideoPromptModal({
           <div className="vp-video-row">
             <span className="vp-video-cell">
               <b>① 首帧</b>
-              {!frameAssetId && (
+              {/* 参考选择常驻(非生成中):已有首帧时也能换参考/改用定场图,再点重生成 */}
+              {!frameBusy && (
                 <>
                   {consistencyRefs.chars.length > 0 && (
                     <label className="vp-ref-row" title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)">
@@ -1531,12 +1535,14 @@ function BeatVideoPromptModal({
                       用「{consistencyRefs.scene.name}」定场图当首帧
                     </button>
                   )}
-                  <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
-                    用分镜提示词生成首帧
-                  </button>
                 </>
               )}
-              {frameAssetId && (frameInfo?.status === "pending" || frameInfo?.status === "generating") && (
+              {!frameAssetId && !frameBusy && (
+                <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
+                  用分镜提示词生成首帧
+                </button>
+              )}
+              {frameBusy && (
                 <span className="hint">生成中…(约 1~2 分钟)</span>
               )}
               {frameInfo?.status === "failed" && (
@@ -1555,46 +1561,46 @@ function BeatVideoPromptModal({
             </span>
             <span className="vp-video-cell">
               <b>② 视频({durationSec > 6 ? 10 : 6}s)</b>
-              {!videoAssetId && (
-                <span className="vp-ref-row" role="radiogroup" aria-label="视频生成方式">
-                  <label className="vp-ref-row" title="以首帧图为底做图生视频,构图准">
-                    <input type="radio" name="video-mode" checked={videoMode === "i2v"} onChange={() => setVideoMode("i2v")} />
-                    首帧 I2V
-                  </label>
-                  <label
-                    className="vp-ref-row"
-                    title="以定妆照为人物参考直出视频(S2V-01,锁人脸;需 admin 配 S2V-01 视频路由)"
-                    style={!refAssetId ? { opacity: 0.5 } : undefined}
+              {/* 生成控件常驻(非生成中):已有产物/失败后也能换方式重出,不困死在一版上 */}
+              {videoBusy ? (
+                <span className="hint">生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)</span>
+              ) : (
+                <>
+                  <span className="vp-ref-row" role="radiogroup" aria-label="视频生成方式">
+                    <label className="vp-ref-row" title="以首帧图为底做图生视频,构图准">
+                      <input type="radio" name="video-mode" checked={videoMode === "i2v"} onChange={() => setVideoMode("i2v")} />
+                      首帧 I2V
+                    </label>
+                    <label
+                      className="vp-ref-row"
+                      title="以定妆照为人物参考直出视频(S2V-01,锁人脸;需 admin 配 S2V-01 视频路由)"
+                      style={!refAssetId ? { opacity: 0.5 } : undefined}
+                    >
+                      <input
+                        type="radio"
+                        name="video-mode"
+                        checked={videoMode === "s2v"}
+                        disabled={!refAssetId}
+                        onChange={() => setVideoMode("s2v")}
+                      />
+                      主体参考 S2V
+                    </label>
+                  </span>
+                  {videoMode === "s2v" && !refAssetId && (
+                    <span className="hint">本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成</span>
+                  )}
+                  <button
+                    type="button"
+                    className="graph-btn primary"
+                    disabled={(videoMode === "i2v" ? !frameReady : !refAssetId) || motionTooLong || videoGen.isPending}
+                    title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : videoMode === "i2v" ? "首帧就绪后出视频" : "以定妆照直出视频(锁人脸)"}
+                    onClick={() => void genVideo()}
                   >
-                    <input
-                      type="radio"
-                      name="video-mode"
-                      checked={videoMode === "s2v"}
-                      disabled={!refAssetId}
-                      onChange={() => setVideoMode("s2v")}
-                    />
-                    主体参考 S2V
-                  </label>
-                </span>
-              )}
-              {!videoAssetId && videoMode === "s2v" && !refAssetId && (
-                <span className="hint">本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成</span>
-              )}
-              {!videoAssetId && (
-                <button
-                  type="button"
-                  className="graph-btn primary"
-                  disabled={(videoMode === "i2v" ? !frameReady : !refAssetId) || motionTooLong || videoGen.isPending}
-                  title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : videoMode === "i2v" ? "首帧就绪后出视频" : "以定妆照直出视频(锁人脸)"}
-                  onClick={() => void genVideo()}
-                >
-                  {videoGen.isPending ? "提交中…" : "🎬 生成视频"}
-                </button>
+                    {videoGen.isPending ? "提交中…" : videoAssetId ? "🎬 重新生成" : "🎬 生成视频"}
+                  </button>
+                </>
               )}
               {motionTooLong && <span className="form-error">运动提示词 {motionPrompt.length} 字,超渠道 2000 上限,请先压缩</span>}
-              {videoAssetId && (videoInfo?.status === "pending" || videoInfo?.status === "generating") && (
-                <span className="hint">生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)</span>
-              )}
               {videoInfo?.status === "ready" && videoInfo.url && (
                 <>
                   <video className="vp-player" src={videoInfo.url} controls muted playsInline />
