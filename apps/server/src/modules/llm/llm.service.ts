@@ -103,15 +103,8 @@ export class LlmService {
       WHERE r.skill = 'codex.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
-    // profile.expand 模板演进(注入作品叙事根/画风):仅当库里的还是旧默认值时才更新,admin 改过的保留
-    await db.execute(sql`
-      UPDATE c_llm_skills
-      SET system_prompt = '你是互动影游的编剧助手。帮作者扩写设定卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,给出人物性格/外观要点或场景氛围要点,不写剧情,不使用 markdown。',
-          user_template = '作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个{{typeLabel}}设定:名称「{{name}}」。现有简介:{{profileHint}}'
-      WHERE skill = 'codex.profile.expand'
-        AND system_prompt = '你是互动影游的编剧助手。帮作者扩写设定卡的简介:保持中文,80~150 字,给出人物性格/外观要点或场景氛围要点,不写剧情,不使用 markdown。'
-        AND user_template = '扩写这个{{typeLabel}}设定:名称「{{name}}」。现有简介:{{profileHint}}'
-    `);
+    // 注:codex.profile.expand 不物化进 c_llm_skills(代码默认即源;admin 编辑时才 upsert 落库,
+    // listSkills 是代码+DB 覆盖合并视图),其模板演进改代码即生效,无需迁移。
   }
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */

@@ -78,6 +78,19 @@ describe("codex.profile.expand skill", () => {
     expect(vars.synopsisHint).toBe("(未填)");
     expect(vars.styleHint).toBe("(未填)");
   });
+
+  it("类型纪律:场景扩写明确禁止人物(定场图要求纯画面无人物);人物/物品各有聚焦", () => {
+    const scene = def.variables({ type: "scene", name: "雁门关" });
+    expect(scene.typeRule).toContain("不要出现人物");
+    expect(scene.typeRule).toContain("定场图");
+    const character = def.variables({ type: "character", name: "X" });
+    expect(character.typeRule).toContain("聚焦人物本身");
+    const item = def.variables({ type: "item", name: "X" });
+    expect(item.typeRule).toContain("聚焦物品本体");
+    // 进 user 消息(不是死变量)
+    const messages = buildMessages(def, null, { type: "scene", name: "雁门关" });
+    expect(messages[1]!.content).toContain("不要出现人物");
+  });
 });
 
 /** tidyPrompt:空变量在拼装模板里留下的连续句读合一(imageset 终稿清理) */

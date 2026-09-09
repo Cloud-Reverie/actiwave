@@ -58,11 +58,11 @@ export const SKILLS: Record<string, SkillDef> = {
   "codex.profile.expand": {
     key: "codex.profile.expand",
     summary: "设定集实体卡:扩写人物/场景/物品简介",
-    vars: ["name", "typeLabel", "profileHint", "synopsisHint", "styleHint"],
+    vars: ["name", "typeLabel", "typeRule", "profileHint", "synopsisHint", "styleHint"],
     systemPrompt:
-      "你是互动影游的编剧助手。帮作者扩写设定卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,给出人物性格/外观要点或场景氛围要点,不写剧情,不使用 markdown。",
+      "你是互动影游的编剧助手。帮作者扩写设定卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,遵守下方类型纪律,不写剧情,不使用 markdown。",
     userTemplate:
-      "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个{{typeLabel}}设定:名称「{{name}}」。现有简介:{{profileHint}}",
+      "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个{{typeLabel}}设定:名称「{{name}}」。{{typeRule}}\n现有简介:{{profileHint}}",
     format: "text",
     maxTokens: 4000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
     temperature: 0.8,
@@ -71,6 +71,13 @@ export const SKILLS: Record<string, SkillDef> = {
       return {
         name: String(input.name ?? "未命名"),
         typeLabel: { character: "人物", scene: "场景", item: "物品", custom: "设定" }[type] ?? "设定",
+        // 类型纪律:场景简介出现人物会污染定场图(imageset 模板要求纯画面无人物,两头打架)
+        typeRule: ({
+          character: "聚焦人物本身:性格与外观要点。",
+          scene: "只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物。",
+          item: "聚焦物品本体:形态、材质、用途与来历暗示,不要展开人物。",
+          custom: "聚焦该设定本体,不要展开人物。",
+        } as Record<string, string>)[type] ?? "聚焦该设定本体。",
         profileHint: String(input.profile ?? "") || "(空白,请结合上方作品设定合理发挥)",
         // 作品上下文(controller 注入;缺省回退「未填」,不阻塞扩写)
         synopsisHint: String(input.synopsis ?? "") || "(未填)",
