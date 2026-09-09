@@ -252,7 +252,7 @@ export const SKILLS: Record<string, SkillDef> = {
     systemOutput: "",
     systemForbidden: "",
     userTemplate:
-      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,单人画面,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。背景必须是纯白色,不得出现任何街景、室内、自然环境、天气或环境光影;画面中只有这一个人物(随身配饰与持物可保留)。{{stylePrompt}} 仅约束人物造型与画风的色调质感,不得据此渲染任何背景环境。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0, // 生图参数不走 LLM 路由的 token/温度,占位 0
     temperature: 0,
