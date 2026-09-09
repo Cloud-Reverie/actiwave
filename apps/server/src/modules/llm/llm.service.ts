@@ -18,9 +18,9 @@ import {
 import type { ZodType } from "zod";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects } from "@actiwave/db";
 import { db } from "../../infra/db/client";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
-import { SKILLS, buildMessages } from "./skills";
+import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS } from "./skills";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -61,28 +61,17 @@ export interface LlmModelRow {
 @Injectable()
 export class LlmService {
   /**
-   * 启动 seed(幂等):
-   * 1) 三个 imageset skill 的 prompt 物化进 c_llm_skills(需求:prompt 落库,admin 打开即见可改)。
-   *    onConflictDoNothing=不动 admin 已改过的值;admin「还原默认」设 NULL 后回落代码默认,语义不变。
-   * 2) 为三个新 skill 复制 image.entity 的模型路由(agent 按精确 skill 匹配路由,缺路由=任务必失败)。
+   * 启动迁移/seed(幂等):
+   * 1) ADR-032 拆分迁移:c_llm_skills 里 system_prompt=拆分前默认(物化未改)的行清 NULL,
+   *    回落新三段代码默认;真改过的保留,由 buildMessages 的 legacy 兜底生效,admin 下次保存即迁移。
+   *    (旧的「物化 seed」已删:listSkills 是代码+覆盖合并视图,admin 打开即见可改,不再落库物化。)
+   * 2) 为 imageset 新 skill 复制 image.entity 的模型路由(agent 按精确 skill 匹配路由,缺路由=任务必失败)。
    */
   async onModuleInit(): Promise<void> {
-    const imagesetSkills = Object.values(SKILLS).filter(
-      (s) => s.key.startsWith("codex.entity.") || s.key === "shot.beat.videoprompt",
-    );
-    if (imagesetSkills.length > 0) {
-      await db
-        .insert(cLlmSkills)
-        .values(
-          imagesetSkills.map((s) => ({
-            skill: s.key,
-            systemPrompt: s.systemPrompt,
-            userTemplate: s.userTemplate,
-            format: s.format,
-          })),
-        )
-        .onConflictDoNothing();
-    }
+    await db
+      .update(cLlmSkills)
+      .set({ systemPrompt: null })
+      .where(inArray(cLlmSkills.systemPrompt, LEGACY_FLAT_SYSTEM_PROMPTS));
     await db.execute(sql`
       INSERT INTO c_llm_routes (skill, model_id)
       SELECT s.skill, r.model_id
@@ -306,57 +295,114 @@ export class LlmService {
     };
   }
 
-  /** admin:skill 配置视图 = 代码默认 + DB 覆盖字段级合并(overridden 标记哪些字段被 admin 改过) */
+  /** admin:skill 配置视图 = 代码默认 + DB 覆盖字段级合并(overridden 标记哪些字段被 admin 改过);
+   *  返回「生效视图」供编辑器直接回填;legacy 行(拆分前整段覆盖仍在生效)标记并整段并入背景展示 */
   async listSkills() {
     const overrides = await db.select().from(cLlmSkills);
     const byKey = new Map(overrides.map((r) => [r.skill, r]));
     return {
       items: Object.values(SKILLS).map((s) => {
         const o = byKey.get(s.key);
+        const legacy = legacySystemOverride(o ?? null);
+        const fieldDescs = o?.jsonFieldDescs ?? {};
+        const jsonFieldOverridden = s.jsonFields?.some((f) => fieldDescs[f.name] != null && fieldDescs[f.name] !== f.desc) ?? false;
         return {
           key: s.key,
           summary: s.summary,
           vars: [...s.vars],
-          systemPrompt: o?.systemPrompt ?? s.systemPrompt,
+          systemBackground: legacy ? o!.systemPrompt! : (o?.systemBackground ?? s.systemBackground),
+          systemOutput: legacy ? "" : (o?.systemOutput ?? s.systemOutput),
+          jsonFields: legacy
+            ? []
+            : (s.jsonFields ?? []).map((f) => ({ name: f.name, desc: fieldDescs[f.name] ?? f.desc })),
+          systemForbidden: legacy ? "" : (o?.systemForbidden ?? s.systemForbidden),
+          examplePos: o?.examplePos ?? "",
+          exampleNeg: o?.exampleNeg ?? "",
+          legacySystem: legacy,
+          systemless: !s.systemBackground && !s.systemOutput && !s.systemForbidden && !(s.jsonFields?.length),
           userTemplate: o?.userTemplate ?? s.userTemplate,
           format: (o?.format ?? s.format) as "text" | "json",
-          maxTokens: s.maxTokens,
-          temperature: s.temperature,
+          // 生效参数 = skill 覆盖 ?? 代码默认(运行时再被路由夹在中间,优先级:skill > 路由 > 代码默认)
+          maxTokens: o?.maxTokens ?? s.maxTokens,
+          temperature: o?.temperature != null ? o.temperature / 100 : s.temperature,
           overridden: {
-            // 只数「与代码默认有真实差异」的行(seed 物化的行值=默认,不算已自定义)
-            systemPrompt: o?.systemPrompt != null && o.systemPrompt !== s.systemPrompt,
+            // 只数「与代码默认有真实差异」(保存时值=默认已归一化为 null,非 null 即差异)
+            systemBackground: !legacy && o?.systemBackground != null && o.systemBackground !== s.systemBackground,
+            systemOutput: !legacy && o?.systemOutput != null && o.systemOutput !== s.systemOutput,
+            jsonFieldDescs: jsonFieldOverridden,
+            systemForbidden: !legacy && o?.systemForbidden != null && o.systemForbidden !== s.systemForbidden,
+            examplePos: o?.examplePos != null,
+            exampleNeg: o?.exampleNeg != null,
             userTemplate: o?.userTemplate != null && o.userTemplate !== s.userTemplate,
             format: o?.format != null && o.format !== s.format,
+            maxTokens: o?.maxTokens != null,
+            temperature: o?.temperature != null,
           },
         };
       }),
     };
   }
 
-  /** admin:保存 skill 覆盖(skill 必须在代码 registry;前端全量提交,值=代码默认的归一化为 null,保证 overridden 只数真实差异) */
+  /** admin:保存 skill 覆盖(skill 必须在代码 registry;前端全量提交,值=代码默认的归一化为 null,保证 overridden 只数真实差异)。
+   *  jsonFieldDescs 只保留代码 jsonFields 内且与默认不同的键(字段名单源在代码);任何保存都清 legacy 整段列(保存即迁移)。 */
   async setSkillOverride(input: {
     skill: string;
-    systemPrompt?: string | null;
+    systemBackground?: string | null;
+    systemOutput?: string | null;
+    systemForbidden?: string | null;
+    jsonFieldDescs?: Record<string, string> | null;
+    examplePos?: string | null;
+    exampleNeg?: string | null;
     userTemplate?: string | null;
     format?: string | null;
+    maxTokens?: number | null;
+    temperature?: number | null;
   }) {
     const def = SKILLS[input.skill];
     if (!def) throw new NotFoundException(`未知 skill "${input.skill}"`);
     const norm = (v: string | null | undefined, dflt: string) => (v == null || v === dflt ? null : v);
+    const normOptional = (v: string | null | undefined) => (v == null || v === "" ? null : v);
+    const descDefaults = new Map((def.jsonFields ?? []).map((f) => [f.name, f.desc]));
+    const fieldDescs =
+      input.jsonFieldDescs == null
+        ? null
+        : Object.fromEntries(
+            Object.entries(input.jsonFieldDescs).filter(([name, desc]) => descDefaults.has(name) && desc !== descDefaults.get(name)),
+          );
     await db
       .insert(cLlmSkills)
       .values({
         skill: input.skill,
-        systemPrompt: norm(input.systemPrompt, def.systemPrompt),
+        // 保存即迁移:整段 legacy 列清空,结构化列接管
+        systemPrompt: null,
+        systemBackground: norm(input.systemBackground, def.systemBackground),
+        systemOutput: norm(input.systemOutput, def.systemOutput),
+        systemForbidden: norm(input.systemForbidden, def.systemForbidden),
+        jsonFieldDescs: fieldDescs != null && Object.keys(fieldDescs).length > 0 ? fieldDescs : null,
+        examplePos: normOptional(input.examplePos),
+        exampleNeg: normOptional(input.exampleNeg),
         userTemplate: norm(input.userTemplate, def.userTemplate),
         format: norm(input.format, def.format),
+        maxTokens: input.maxTokens == null || input.maxTokens === def.maxTokens ? null : input.maxTokens,
+        temperature:
+          input.temperature == null || input.temperature === def.temperature
+            ? null
+            : Math.round(input.temperature * 100),
       })
       .onConflictDoUpdate({
         target: cLlmSkills.skill,
         set: {
-          systemPrompt: sql`excluded.system_prompt`,
+          systemPrompt: sql`NULL`,
+          systemBackground: sql`excluded.system_background`,
+          systemOutput: sql`excluded.system_output`,
+          systemForbidden: sql`excluded.system_forbidden`,
+          jsonFieldDescs: sql`excluded.json_field_descs`,
+          examplePos: sql`excluded.example_pos`,
+          exampleNeg: sql`excluded.example_neg`,
           userTemplate: sql`excluded.user_template`,
           format: sql`excluded.format`,
+          maxTokens: sql`excluded.max_tokens`,
+          temperature: sql`excluded.temperature`,
           updatedAt: new Date(),
         },
       });
@@ -381,11 +427,13 @@ export class LlmService {
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
     const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
     const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
+    // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认——skill 页所见即所得,路由退为渠道默认
     const req = this.fitRequest(resolved.provider, resolved.model, skill, {
       model: resolved.model,
       messages,
-      maxTokens: resolved.maxTokens ?? def.maxTokens,
-      temperature: resolved.temperature ?? def.temperature,
+      maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
+      temperature:
+        override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
     });
     if (opts.schema) {
       // generateStructured 内部自行调 chat 并做 JSON 抽取+校验;usage 暂不回传(旁路流水)

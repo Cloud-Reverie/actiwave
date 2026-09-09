@@ -99,6 +99,13 @@
       "when": 1788886800001,
       "tag": "0013_storylines_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1788973200001,
+      "tag": "0014_llm_skills_structured",
+      "breakpoints": true
     }
   ]
 }

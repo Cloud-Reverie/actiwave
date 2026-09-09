@@ -33,6 +33,7 @@ import { Modal } from "@/components/modal";
 import { slotLabel } from "@/lib/slot-label";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { AutoTextarea } from "@/components/auto-textarea";
 import { Loading } from "@/components/loading";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
@@ -944,20 +945,6 @@ function emptyBeat(): Beat {
 
 function emptyChoiceOption(): ChoiceOption {
   return { id: freshId("opt"), label: "", effects: [] };
-}
-
-/** 自动撑高的 textarea:内容变多即变高,框内永不出现滚动条(滚动交给外层弹层);
- *  rows 充当最小高度(height:auto 时 scrollHeight 不小于 rows 固有高度)。 */
-function AutoTextarea({ value, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    // +2 = 上下 border(border-box 下 clientHeight 不含 border,不补会裁掉最后一行)
-    el.style.height = `${el.scrollHeight + 2}px`;
-  }, [value]);
-  return <textarea {...rest} ref={ref} value={value} />;
 }
 
 /** 交互选择卡编辑(ADR-023):叙述 + 选项(label/effects/goto);@变量下拉自项目变量声明 */

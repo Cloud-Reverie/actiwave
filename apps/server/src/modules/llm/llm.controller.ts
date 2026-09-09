@@ -37,9 +37,16 @@ const SkillRunSchema = z.object({
 });
 
 const SkillSetSchema = z.object({
-  systemPrompt: z.string().max(20000).nullable().optional(),
+  systemBackground: z.string().max(20000).nullable().optional(),
+  systemOutput: z.string().max(20000).nullable().optional(),
+  systemForbidden: z.string().max(20000).nullable().optional(),
+  jsonFieldDescs: z.record(z.string(), z.string().max(20000)).nullable().optional(),
+  examplePos: z.string().max(20000).nullable().optional(),
+  exampleNeg: z.string().max(20000).nullable().optional(),
   userTemplate: z.string().max(20000).nullable().optional(),
   format: z.enum(["text", "json"]).nullable().optional(),
+  maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
 });
 
 @Controller("admin/llm")
@@ -99,7 +106,18 @@ export class LlmAdminController {
   @Put("skills/:skill")
   setSkill(
     @Param("skill", new ZodValidationPipe(z.string().min(1).max(100))) skill: string,
-    @Body(new ZodValidationPipe(SkillSetSchema)) input: { systemPrompt?: string | null; userTemplate?: string | null; format?: string | null },
+    @Body(new ZodValidationPipe(SkillSetSchema)) input: {
+      systemBackground?: string | null;
+      systemOutput?: string | null;
+      systemForbidden?: string | null;
+      jsonFieldDescs?: Record<string, string> | null;
+      examplePos?: string | null;
+      exampleNeg?: string | null;
+      userTemplate?: string | null;
+      format?: string | null;
+      maxTokens?: number | null;
+      temperature?: number | null;
+    },
   ) {
     return this.llm.setSkillOverride({ skill, ...input });
   }
@@ -138,11 +156,13 @@ export class LlmSkillController {
     res.raw.setHeader("connection", "keep-alive");
     res.raw.flushHeaders?.();
     try {
+      // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认
       const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
         model: resolved.model,
         messages,
-        maxTokens: resolved.maxTokens ?? def.maxTokens,
-        temperature: resolved.temperature ?? def.temperature,
+        maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
+        temperature:
+          override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
       });
       // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
       for await (const ev of streamOrChat(resolved.provider, req)) {

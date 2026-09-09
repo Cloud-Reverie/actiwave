@@ -80,27 +80,95 @@ export const LlmSkillInfoSchema = z.object({
   summary: z.string(),
   /** user 模板可用变量(渲染逻辑在代码,admin 只引用) */
   vars: z.array(z.string()),
-  systemPrompt: z.string(),
+  /** 生效视图:代码默认与 admin 覆盖逐字段合并后的值(编辑器直接展示/回填) */
+  systemBackground: z.string(),
+  systemOutput: z.string(),
+  /** json 格式的字段级产物描述(字段名代码写死,与消费端 schema 一致;text 格式为空数组) */
+  jsonFields: z.array(z.object({ name: z.string(), desc: z.string() })),
+  systemForbidden: z.string(),
+  examplePos: z.string(),
+  exampleNeg: z.string(),
+  /** legacy:拆分前的整段 system 覆盖仍在生效(编辑器提示保存后迁移为分段) */
+  legacySystem: z.boolean(),
+  /** 图片类 skill:prompt 只渲染成生图参数,不发消息组(system 配置不参与生图) */
+  systemless: z.boolean(),
   userTemplate: z.string(),
   format: z.enum(["text", "json"]),
-  /** 代码默认参数(实际生效值可被路由覆盖,见路由管理) */
+  /** 生效参数(优先级:skill 覆盖 > 路由 > 代码默认;此处为 skill 覆盖 ?? 代码默认) */
   maxTokens: z.number().int(),
   temperature: z.number(),
   overridden: z.object({
-    systemPrompt: z.boolean(),
+    systemBackground: z.boolean(),
+    systemOutput: z.boolean(),
+    jsonFieldDescs: z.boolean(),
+    systemForbidden: z.boolean(),
+    examplePos: z.boolean(),
+    exampleNeg: z.boolean(),
     userTemplate: z.boolean(),
     format: z.boolean(),
+    maxTokens: z.boolean(),
+    temperature: z.boolean(),
   }),
 });
 export type LlmSkillInfo = z.infer<typeof LlmSkillInfoSchema>;
 
-/** skill 配置覆盖:字段 null=还原代码默认(admin 全量提交三字段) */
+/** skill 配置覆盖:字段 null=还原代码默认(admin 全量提交);jsonFieldDescs 值对象亦整体替换 */
 export const LlmSkillSetSchema = z.object({
-  systemPrompt: z.string().max(20000).nullable().optional(),
+  systemBackground: z.string().max(20000).nullable().optional(),
+  systemOutput: z.string().max(20000).nullable().optional(),
+  systemForbidden: z.string().max(20000).nullable().optional(),
+  jsonFieldDescs: z.record(z.string(), z.string().max(20000)).nullable().optional(),
+  examplePos: z.string().max(20000).nullable().optional(),
+  exampleNeg: z.string().max(20000).nullable().optional(),
   userTemplate: z.string().max(20000).nullable().optional(),
   format: z.enum(["text", "json"]).nullable().optional(),
+  maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
 });
 export type LlmSkillSetInput = z.infer<typeof LlmSkillSetSchema>;
+
+// ---------- System Prompt 拼装(前后端单源:server buildMessages 与 admin 编辑器预览共用) ----------
+
+export interface SystemPromptParts {
+  /** 背景设定:你是谁/现在做什么 */
+  background: string;
+  /** 产物描述(text 格式整段) */
+  output: string;
+  /** json 格式的字段级产物(字段名代码写死) */
+  jsonFields?: readonly { name: string; desc: string }[];
+  /** 禁止事项(拼装时置于尾部突出) */
+  forbidden: string;
+  format: "text" | "json";
+  /** 正例/反例(可选,填了才拼入) */
+  examplePos?: string;
+  exampleNeg?: string;
+}
+
+/** 三段 + json 约束 + 正反例 → 最终 system 文本;空段跳过,块间空行分隔。
+ *  json 格式:输出约束带上字段清单与逐字段要求;text 格式:产物描述整段直出。 */
+export function assembleSystemPrompt(p: SystemPromptParts): string {
+  const blocks: string[] = [];
+  if (p.background.trim()) blocks.push(p.background.trim());
+  if (p.format === "json") {
+    const fields = (p.jsonFields ?? []).filter((f) => f.name.trim());
+    const constraint =
+      fields.length > 0
+        ? `只输出 JSON 对象,仅含字段 {${fields.map((f) => f.name).join(", ")}},不要解释,不要 markdown 围栏。`
+        : `只输出合法 JSON,不要解释,不要 markdown 围栏。`;
+    const block = [
+      constraint,
+      ...(p.output.trim() ? [p.output.trim()] : []),
+      ...fields.map((f) => `${f.name}:${f.desc.trim() || "(要求见上)"}`),
+    ];
+    blocks.push(block.join("\n"));
+  } else if (p.output.trim()) {
+    blocks.push(p.output.trim());
+  }
+  if (p.forbidden.trim()) blocks.push(`禁止事项:\n${p.forbidden.trim()}`);
+  if (p.examplePos?.trim()) blocks.push(`【正例】\n${p.examplePos.trim()}`);
+  if (p.exampleNeg?.trim()) blocks.push(`【反例·不要这样输出】\n${p.exampleNeg.trim()}`);
+  return blocks.join("\n\n");
+}
 
 /** SSE 流式端点:响应是 text/event-stream,这里声明为宽容类型(客户端按事件流处理) */
 export const LlmSkillStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !== undefined);
@@ -211,7 +279,7 @@ export const llmEndpoints = [
   defineEndpoint({
     method: "PUT",
     path: "/api/admin/llm/skills/{skill}",
-    summary: "保存 skill 配置覆盖(systemPrompt/userTemplate/format;字段 null=还原代码默认)",
+    summary: "保存 skill 配置覆盖(三段 system/json 字段描述/正反例/模板/格式/参数;字段 null=还原代码默认)",
     tag: adminTag,
     auth: true,
     params: { skill: z.string().min(1).max(100) },

@@ -2635,6 +2635,56 @@ button.ghost {
   font-weight: 400;
 }
 
+/* skill 编辑器(ADR-032):json 字段级产物描述 / 参数双列 / 拼装预览 */
+.skill-field-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.skill-field-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6d28d9;
+}
+.skill-param-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.skill-param-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: #374151;
+}
+.skill-preview-box {
+  margin-top: 14px;
+  border: 1px dashed #e5e7eb;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.skill-preview-box summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: #6b7280;
+  user-select: none;
+}
+.skill-preview {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  border-radius: 6px;
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #334155;
+}
+
 .right {
   text-align: right;
 }

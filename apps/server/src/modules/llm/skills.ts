@@ -1,10 +1,11 @@
 /**
  * Skill registry(ADR-020):每个 skill = 代码默认配置(消息模板/输出格式/参数)+ 变量计算逻辑。
- * 代码是默认值单源(进 git);admin /admin/llm/skills 可按字段覆盖 systemPrompt/userTemplate/format(c_llm_skills,NULL=用默认)。
+ * 代码是默认值单源(进 git);admin /admin/llm/skills 可按字段覆盖(ADR-032 结构化:
+ * system 三段/json 字段描述/正反例/参数,c_llm_skills,NULL=用默认)。
  * 分工:模板「能引用什么变量」「有哪些 skill」是代码活;文案怎么写、输出格式选什么 admin 可改。
  */
 import type { ChatMessage } from "@actiwave/llm";
-import { PROFILE_EXPAND_SKILL_OF_TYPE } from "@actiwave/api";
+import { PROFILE_EXPAND_SKILL_OF_TYPE, assembleSystemPrompt, type SystemPromptParts } from "@actiwave/api";
 
 // 再导出:server 内部/测试统一从本模块取(单源在 @actiwave/api,前端选 skill 同用)
 export { PROFILE_EXPAND_SKILL_OF_TYPE };
@@ -14,10 +15,16 @@ export interface SkillDef {
   summary: string;
   /** 模板可用变量(admin 编辑页展示;vars() 未提供的按空串渲染) */
   vars: readonly string[];
-  systemPrompt: string;
+  /** System Prompt 三段(ADR-032):背景设定=你是谁/现在做什么;产物描述=期望产出什么;禁止事项=拼装尾部突出 */
+  systemBackground: string;
+  /** text 格式的产物描述(json 格式用 jsonFields 字段级描述) */
+  systemOutput: string;
+  /** json 格式的字段级产物描述;字段名写死与消费端 schema 一致(generateStructured 的 zod 形状) */
+  jsonFields?: readonly { name: string; desc: string }[];
+  systemForbidden: string;
   /** user 消息模板,{{var}} 占位 */
   userTemplate: string;
-  /** 输出格式:json 时运行时在 system 后追加「只输出合法 JSON」约束 */
+  /** 输出格式:json 时运行时拼装字段清单+输出约束 */
   format: "text" | "json";
   maxTokens: number;
   temperature: number;
@@ -25,11 +32,19 @@ export interface SkillDef {
   variables(input: Record<string, unknown>): Record<string, string>;
 }
 
-/** admin 覆盖层(来自 c_llm_skills,字段 null=用默认) */
+/** admin 覆盖层(来自 c_llm_skills,字段 null=用默认);systemPrompt 为拆分前的 legacy 整段 */
 export interface SkillOverride {
   systemPrompt: string | null;
+  systemBackground: string | null;
+  systemOutput: string | null;
+  systemForbidden: string | null;
+  jsonFieldDescs: Record<string, string> | null;
+  examplePos: string | null;
+  exampleNeg: string | null;
   userTemplate: string | null;
   format: string | null;
+  maxTokens: number | null;
+  temperature: number | null;
 }
 
 /** {{var}} 渲染;未知占位原样保留(便于暴露模板笔误) */
@@ -47,36 +62,67 @@ export function tidyPrompt(s: string): string {
     .trim();
 }
 
-/** 组装消息:覆盖层字段级 coalesce 代码默认;format=json 追加输出约束 */
-export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | null, input: Record<string, unknown>): ChatMessage[] {  const system = override?.systemPrompt ?? def.systemPrompt;
-  const user = renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input));
-  const format = override?.format ?? def.format;
-  const systemText = format === "json" ? `${system}\n\n只输出合法 JSON,不要解释,不要 markdown 围栏。` : system;
+/** legacy 判定:拆分前的整段 system 覆盖仍在生效(三段/字段描述全空且老列非空) */
+export function legacySystemOverride(override: Partial<SkillOverride> | null): boolean {
+  if (!override?.systemPrompt) return false;
+  const structured =
+    override.systemBackground ??
+    override.systemOutput ??
+    override.systemForbidden ??
+    (override.jsonFieldDescs && Object.keys(override.jsonFieldDescs).length > 0 ? override.jsonFieldDescs : null);
+  return structured == null;
+}
+
+/** 组装消息:覆盖层字段级 coalesce 代码默认;system 三段+json 约束+正反例拼装(拼装规则单源 @actiwave/api) */
+export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | null, input: Record<string, unknown>): ChatMessage[] {
+  const format = ((override?.format as "text" | "json" | null) ?? def.format) === "json" ? "json" : "text";
+  const parts: SystemPromptParts = {
+    background: override?.systemBackground ?? def.systemBackground,
+    output: override?.systemOutput ?? def.systemOutput,
+    jsonFields: def.jsonFields?.map((f) => ({ name: f.name, desc: override?.jsonFieldDescs?.[f.name] ?? f.desc })),
+    forbidden: override?.systemForbidden ?? def.systemForbidden,
+    examplePos: override?.examplePos ?? "",
+    exampleNeg: override?.exampleNeg ?? "",
+    format,
+  };
+  // legacy 兜底(ADR-032 拆分迁移期):老整段覆盖替代背景+产物,admin 在新编辑器保存一次即迁移为分段
+  if (legacySystemOverride(override)) {
+    parts.background = override!.systemPrompt!;
+    parts.output = "";
+    parts.jsonFields = [];
+  }
   return [
-    { role: "system", content: systemText },
-    { role: "user", content: user },
+    { role: "system", content: assembleSystemPrompt(parts) },
+    { role: "user", content: renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input)) },
   ];
 }
 
 /** 生成三种类型的卡简介扩写 skill(类型纪律直接写进各自模板:admin 页所见即所得,可分别调整) */
 function makeProfileExpandSkills(): Record<string, SkillDef> {
-  const TYPE_RULES = {
-    character: "聚焦人物本身的性格与外观要点",
-    scene:
-      "只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物",
-    item: "聚焦物品本体(形态、材质、用途与来历暗示),不要展开人物",
-  } as const;
   const TYPE_LABELS = { character: "人物", scene: "场景", item: "物品" } as const;
+  // 产物要求与禁止事项分开:场景的「禁人物」是硬约束,单独成段更醒目
+  const TYPE_OUTPUT = {
+    character: "保持中文,80~150 字,聚焦人物本身的性格与外观要点",
+    scene: "保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹)",
+    item: "保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示)",
+  } as const;
+  const TYPE_FORBIDDEN = {
+    character: "不写剧情,不使用 markdown",
+    scene: "不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物。不写剧情,不使用 markdown",
+    item: "不要展开人物。不写剧情,不使用 markdown",
+  } as const;
   const TYPE_SUMMARIES = {
     character: "设定集人物卡:扩写简介(性格/外观要点)",
     scene: "设定集场景卡:扩写简介(纯环境氛围,不出现人物)",
     item: "设定集物品卡:扩写简介(本体形态与用途;custom 类型共用)",
   } as const;
-  const def = (type: keyof typeof TYPE_RULES): SkillDef => ({
+  const def = (type: keyof typeof TYPE_LABELS): SkillDef => ({
     key: PROFILE_EXPAND_SKILL_OF_TYPE[type],
     summary: TYPE_SUMMARIES[type],
     vars: ["name", "profileHint", "synopsisHint", "styleHint"],
-    systemPrompt: `你是互动影游的编剧助手。帮作者扩写${TYPE_LABELS[type]}卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,${TYPE_RULES[type]},不写剧情,不使用 markdown。`,
+    systemBackground: `你是互动影游的编剧助手。帮作者扩写${TYPE_LABELS[type]}卡的简介,贴合作品的世界观与画风。`,
+    systemOutput: TYPE_OUTPUT[type],
+    systemForbidden: TYPE_FORBIDDEN[type],
     userTemplate:
       "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个" +
       TYPE_LABELS[type] +
@@ -109,32 +155,39 @@ export const SKILLS: Record<string, SkillDef> = {
 
   // ---------- 拍级视频 prompt 聚合(ADR-026) ----------
   // 输入=assembleBeatVideoPrompt 的 segments + 实体摘要 + 前一拍上下文(调用方在 ProjectsService 组装);
-  // 输出 JSON {shotPrompt, motionPrompt},经 generateStructured 校验。
-  // systemPrompt 三块纪律:产物结构 / 参考图使用规则(对应我们槽位多视图资产)/ 措辞纪律。
+  // 输出 JSON {shotPrompt, motionPrompt},经 generateStructured 校验(字段名与 jsonFields 单源对齐)。
+  // 纪律三块拆进三段:背景=身份与任务;jsonFields=两个产物的结构要求;禁止=措辞纪律。
 
   "shot.beat.videoprompt": {
     key: "shot.beat.videoprompt",
     summary: "分镜拍级视频 prompt:8 列+画风+实体锚 → 分镜/运动双提示词(生成视频时锁人物/场景一致性)",
     vars: ["intent", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat"],
-    systemPrompt: [
-      "你是互动影游的视频生成 prompt 工程师。把结构化分镜信息改写为两个 prompt,只输出 JSON 对象:{\"shotPrompt\": string, \"motionPrompt\": string},不要 markdown 围栏。",
-      "",
-      "【shotPrompt=分镜提示词】一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
-      "",
-      "【motionPrompt=视频运动提示词】结构化时间轴文档,依次包含以下小节:",
-      "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
-      "背景场景:场景与关键道具的空间关系。",
-      "参考图使用规则(固定样板,逐字保留):",
-      "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
-      "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
-      "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
-      "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
-      "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
-      "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
-      "结尾附「[视觉风格:…]」。",
-      "",
+    systemBackground: "你是互动影游的视频生成 prompt 工程师,把结构化分镜信息改写为分镜与运动两个提示词。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "shotPrompt",
+        desc: "【shotPrompt=分镜提示词】一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
+      },
+      {
+        name: "motionPrompt",
+        desc: [
+          "【motionPrompt=视频运动提示词】结构化时间轴文档,依次包含以下小节:",
+          "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
+          "背景场景:场景与关键道具的空间关系。",
+          "参考图使用规则(固定样板,逐字保留):",
+          "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
+          "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
+          "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
+          "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
+          "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
+          "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
+          "结尾附「[视觉风格:…]」。",
+        ].join("\n"),
+      },
+    ],
+    systemForbidden:
       "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
-    ].join("\n"),
     userTemplate: [
       "镜头意图:{{intent}}",
       "画面内容:{{scene}}",
@@ -166,7 +219,7 @@ export const SKILLS: Record<string, SkillDef> = {
   },
 
   // ---------- 设定集图组 skill(imageset):userTemplate 渲染结果 = 每槽位一张图的 prompt ----------
-  // systemPrompt 留空(图片模型只收 prompt,不发消息组);compositionHint 由 server 按槽位填(同模板出 N 张)。
+  // system 三段全空:图片模型只收 prompt 不发消息组,system 配置不参与生图(admin 编辑器会注明)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
   // 「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。
   // 画风不写死:{{stylePrompt}} 从项目 stylePrompt 继承(空则代码兜底「水彩手绘风」),admin 可调整其在模板中的位置。
@@ -175,7 +228,9 @@ export const SKILLS: Record<string, SkillDef> = {
     key: "codex.entity.character.imageset.generate",
     summary: "设定集人物图组:头像特写 + 全身四朝向(每槽位一张,共 5 张)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
-    systemPrompt: "",
+    systemBackground: "",
+    systemOutput: "",
+    systemForbidden: "",
     userTemplate:
       "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
@@ -195,7 +250,9 @@ export const SKILLS: Record<string, SkillDef> = {
     key: "codex.entity.scene.imageset.generate",
     summary: "设定集场景图组:全景定场(1 张;场景本体即内容,不留白底)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
-    systemPrompt: "",
+    systemBackground: "",
+    systemOutput: "",
+    systemForbidden: "",
     userTemplate:
       "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
@@ -215,7 +272,9 @@ export const SKILLS: Record<string, SkillDef> = {
     key: "codex.entity.item.imageset.generate",
     summary: "设定集物品图组:本体正面图(1 张;item/custom 共用)",
     vars: ["name", "profile", "visualPrompt", "compositionHint", "stylePrompt"],
-    systemPrompt: "",
+    systemBackground: "",
+    systemOutput: "",
+    systemForbidden: "",
     userTemplate:
       "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
@@ -240,3 +299,32 @@ export const IMAGESET_SKILL_OF_TYPE: Record<"character" | "scene" | "item" | "cu
   item: "codex.entity.item.imageset.generate",
   custom: "codex.entity.item.imageset.generate",
 };
+
+/** [legacy] 拆分前(ADR-032 之前)物化/默认过的整段 system_prompt 集合,仅迁移比对用,勿改:
+ *  onModuleInit 把等于这些值的行清 NULL(回落新三段代码默认),真改过的保留走 legacy 兜底。
+ *  除拆分前的 videoprompt 整段与空串外,还含 profile.expand 拆三键时物化的三个旧默认整段(语义=新三段拼装)。 */
+export const LEGACY_FLAT_SYSTEM_PROMPTS: readonly string[] = [
+  "",
+  "你是互动影游的编剧助手。帮作者扩写人物卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,聚焦人物本身的性格与外观要点,不写剧情,不使用 markdown。",
+  "你是互动影游的编剧助手。帮作者扩写场景卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物,不写剧情,不使用 markdown。",
+  "你是互动影游的编剧助手。帮作者扩写物品卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示),不要展开人物,不写剧情,不使用 markdown。",
+  [
+    "你是互动影游的视频生成 prompt 工程师。把结构化分镜信息改写为两个 prompt,只输出 JSON 对象:{\"shotPrompt\": string, \"motionPrompt\": string},不要 markdown 围栏。",
+    "",
+    "【shotPrompt=分镜提示词】一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
+    "",
+    "【motionPrompt=视频运动提示词】结构化时间轴文档,依次包含以下小节:",
+    "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
+    "背景场景:场景与关键道具的空间关系。",
+    "参考图使用规则(固定样板,逐字保留):",
+    "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
+    "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
+    "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
+    "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
+    "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
+    "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
+    "结尾附「[视觉风格:…]」。",
+    "",
+    "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
+  ].join("\n"),
+];

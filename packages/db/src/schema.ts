@@ -345,14 +345,22 @@ export const cLlmRoutes = pgTable("c_llm_routes", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Skill 配置覆盖:prompt 文案/输出格式的 admin 覆盖层(ADR-020)。
+/** Skill 配置覆盖:prompt 文案/输出格式/正反例/参数的 admin 覆盖层(ADR-020,ADR-032 结构化)。
  *  代码 registry(skills 默认模板/变量逻辑)是单源默认值;这里字段级 NULL = 用代码默认。
  *  skill 是否存在由代码 registry 决定——本表只覆盖文案,不增删能力。 */
 export const cLlmSkills = pgTable("c_llm_skills", {
   skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
-  systemPrompt: text("system_prompt"), // NULL=用代码默认
+  systemPrompt: text("system_prompt"), // [legacy] 拆分前的整段覆盖:三段/字段描述全空时兜底生效,admin 保存即迁移为分段
   userTemplate: text("user_template"), // NULL=用代码默认;{{var}} 占位由代码渲染
   format: text("format"), // "text" | "json";NULL=用代码默认
+  systemBackground: text("system_background"), // 背景设定:你是谁/现在做什么
+  systemOutput: text("system_output"), // 产物描述(text 格式整段;json 格式走 jsonFieldDescs 字段级)
+  systemForbidden: text("system_forbidden"), // 禁止事项(拼装时置于尾部突出)
+  jsonFieldDescs: jsonb("json_field_descs").$type<Record<string, string>>(), // json 产物字段级描述(字段名代码写死,与消费端 schema 一致)
+  examplePos: text("example_pos"), // 正例(可选,填了才拼进 system)
+  exampleNeg: text("example_neg"), // 反例(可选)
+  maxTokens: integer("max_tokens"), // 参数覆盖(优先级:skill 覆盖 > 路由 > 代码默认)
+  temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
