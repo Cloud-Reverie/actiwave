@@ -239,7 +239,9 @@ export const SKILLS: Record<string, SkillDef> = {
   // ---------- 设定集图组 skill(imageset):userTemplate 渲染结果 = 每槽位一张图的 prompt ----------
   // system 三段全空:图片模型只收 prompt 不发消息组,system 配置不参与生图(admin 编辑器会注明)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
-  // 「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;文字禁令放句尾强调。
+  // 主体唯一用正面强调(只画人物本身/环境本身/物品本体)+ 关键负面强化(场景「不出现任何人物」,
+  // 人物多视图加「单人画面」防镜像双人);「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;
+  // 文字禁令放句尾强调。
   // 画风不写死:{{stylePrompt}} 从项目 stylePrompt 继承(空则代码兜底「水彩手绘风」),admin 可调整其在模板中的位置。
 
   "codex.entity.character.imageset.generate": {
@@ -250,7 +252,7 @@ export const SKILLS: Record<string, SkillDef> = {
     systemOutput: "",
     systemForbidden: "",
     userTemplate:
-      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,单人画面,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0, // 生图参数不走 LLM 路由的 token/温度,占位 0
     temperature: 0,
@@ -272,7 +274,7 @@ export const SKILLS: Record<string, SkillDef> = {
     systemOutput: "",
     systemForbidden: "",
     userTemplate:
-      "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯环境空景,只画环境本身,不出现任何人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0,
     temperature: 0,
@@ -294,7 +296,7 @@ export const SKILLS: Record<string, SkillDef> = {
     systemOutput: "",
     systemForbidden: "",
     userTemplate:
-      "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏道具素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影,只画物品本体。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0,
     temperature: 0,
@@ -345,4 +347,12 @@ export const LEGACY_FLAT_SYSTEM_PROMPTS: readonly string[] = [
     "",
     "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
   ].join("\n"),
+];
+
+/** [legacy] userTemplate 的历史代码默认(imageset 第一轮措辞修正所替换),仅迁移比对用,勿改:
+ *  物化时代落库的行会盖住代码新默认,onModuleInit 把等于当前/历史默认的 user_template 清 NULL。 */
+export const LEGACY_FLAT_USER_TEMPLATES: readonly string[] = [
+  "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+  "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+  "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
 ];

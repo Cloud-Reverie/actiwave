@@ -20,7 +20,7 @@ import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects
 import { db } from "../../infra/db/client";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
-import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS } from "./skills";
+import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -72,6 +72,12 @@ export class LlmService {
       .update(cLlmSkills)
       .set({ systemPrompt: null })
       .where(inArray(cLlmSkills.systemPrompt, LEGACY_FLAT_SYSTEM_PROMPTS));
+    // user_template 旧物化清理:值=当前或历史代码默认的行清 NULL(代码是默认单源;admin 真改过的保留)。
+    // 不做的话,每次改模板默认都会被库里物化的旧默认盖住(等值时无害,默认一变即成隐藏覆盖)。
+    const knownTemplates = [
+      ...new Set([...Object.values(SKILLS).map((s) => s.userTemplate), ...LEGACY_FLAT_USER_TEMPLATES]),
+    ];
+    await db.update(cLlmSkills).set({ userTemplate: null }).where(inArray(cLlmSkills.userTemplate, knownTemplates));
     await db.execute(sql`
       INSERT INTO c_llm_routes (skill, model_id)
       SELECT s.skill, r.model_id
