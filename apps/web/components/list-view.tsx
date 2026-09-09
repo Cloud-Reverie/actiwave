@@ -93,7 +93,7 @@ function ListShell({
   error?: string | null;
   loading?: boolean;
   isEmpty: boolean;
-  emptyText: string;
+  emptyText: ReactNode;
   /** 滚动内容(表格或卡片栅格);loading/空态由壳统一处理 */
   children: ReactNode;
   /** 内容区下方追加(行形态的 belowTable;空态也渲染,加载中不渲染) */
@@ -150,7 +150,8 @@ interface ListViewProps<T> extends PagerProps {
   onRowClick?: (row: T) => void;
   /** 业务侧错误(加载失败 / 操作失败),多段时自行拼接 */
   error?: string | null;
-  emptyText?: string;
+  /** 空态文案(可含链接等 ReactNode) */
+  emptyText?: ReactNode;
   /** 表格下方的追加内容(如继承规则区),随表格一同滚动;加载中不渲染 */
   belowTable?: ReactNode;
 }
@@ -249,7 +250,8 @@ interface CardListViewProps<T> extends PagerProps {
   /** 整卡点击;卡片内的按钮等交互元素自行 stopPropagation */
   onCardClick?: (item: T) => void;
   error?: string | null;
-  emptyText?: string;
+  /** 空态文案(可含链接等 ReactNode) */
+  emptyText?: ReactNode;
 }
 
 /** 卡片形态:响应式栅格(repeat(auto-fill, minmax(Npx, 1fr)),按行换行) */

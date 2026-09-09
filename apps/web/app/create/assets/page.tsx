@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { CardListView } from "@/components/list-view";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ApiError } from "@actiwave/api/client";
@@ -20,22 +21,17 @@ const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 const AI_ROOT = "AI";
 
 /**
- * 创作端 · 资产库(ADR-025):两层视图——顶层=作品卡(项目=根目录,不可操作);
- * 进入后=目录树浏览(面包屑/新建目录/上传图片;AI 子树只读,采纳的生成图自动归类)。
+ * 创作端 · 资产库(ADR-025):两层视图——顶层=作品卡(项目=根目录,不可操作;
+ * 复用 CardListView 封面卡片);进入后=目录树浏览(面包屑/新建目录/上传图片;AI 子树只读,采纳的生成图自动归类)。
  */
 export default function AssetLibraryPage() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
-  return (
+  return project ? (
     <div className="list-view">
-      <div className="admin-bar">
-        <h1>资产库</h1>
-      </div>
-      {project ? (
-        <LibraryBrowser project={project} onExit={() => setProject(null)} />
-      ) : (
-        <ProjectPicker onPick={setProject} />
-      )}
+      <LibraryBrowser project={project} onExit={() => setProject(null)} />
     </div>
+  ) : (
+    <ProjectPicker onPick={setProject} />
   );
 }
 
@@ -43,25 +39,43 @@ export default function AssetLibraryPage() {
 function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
   const { data, isLoading } = useCreatorProjects(1, 50);
   return (
-    <div className="admin-fill list-scroll">
-      {isLoading ? (
-        <Loading />
-      ) : data && data.items.length > 0 ? (
-        <div className="asset-grid">
-          {data.items.map((p) => (
-            <button type="button" key={p.id} className="asset-project-card" onClick={() => onPick(p)}>
-              <h4>{p.title}</h4>
-              <p>{p.synopsis || "—"}</p>
-              <span className="hint">
-                更新于 {new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="hint">还没有作品;<Link href="/create/projects">先去创建一个</Link>,再回来管理它的素材。</p>
+    <CardListView
+      title="资产库"
+      banner={
+        <p className="admin-page-hint">选择作品进入它的素材目录;AI 生成的图经「任务队列」采纳后,会自动归到作品内的 AI 目录。</p>
+      }
+      renderCard={(p) => (
+        <>
+          {p.coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
+            <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
+          ) : (
+            <div className="proj-card-cover fallback">
+              <span>{p.title.slice(0, 2)}</span>
+            </div>
+          )}
+          <div className="proj-card-body">
+            <h4 className="proj-card-title">{p.title}</h4>
+            <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
+            <p className="proj-card-meta">
+              <span>更新于 {new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</span>
+            </p>
+          </div>
+        </>
       )}
-    </div>
+      items={data?.items}
+      getItemKey={(p) => p.id}
+      cardSize="md"
+      loading={isLoading}
+      onCardClick={onPick}
+      emptyText={
+        <>
+          还没有作品;
+          <Link href="/create/projects">先去创建一个</Link>
+          ,再回来管理它的素材。
+        </>
+      }
+    />
   );
 }
 
