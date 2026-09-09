@@ -265,3 +265,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:e2e 用 postgres.js 直插 `values (..., ${JSON.stringify(obj)}::jsonb, ...)` 后,server(drizzle+node-postgres)按 `provenance @> '{"k":"v"}'::jsonb` 查询命中 0 条;直查列发现 `jsonb_typeof(provenance) = 'string'`——列里存的是 JSON 文本字符串,不是对象。
 - 根因:postgres.js 对后跟 `::jsonb` 上下文的**字符串**绑定参数做了智能序列化(字符串再编码一次成 jsonb string);drizzle/pg 没有这层,同样的 `$1::jsonb` 行为正常。同一测试文件里两种客户端并存时极易误判成「接口查询有 bug」。
 - 对策:postgres.js 里写 jsonb 一律传**对象参数**(`${obj}`,它自动 JSON 序列化为 jsonb),不要 `${JSON.stringify(obj)}::jsonb`;排查此类问题先看 `jsonb_typeof`。
+
+#### P-47 · generateStructured 对空响应未防护:模型偶发空 content → JSON.parse("") → 500,UI 静默失败
+- 症状:拍级「✨ AI 生成」连续两次无任何填充也无报错提示;server 日志 `ExceptionsHandler SyntaxError: Unexpected end of JSON input at generateStructured`(packages/llm/src/types.ts)。同 skill 同模板其他拍全部正常,纯渠道偶发(MM3 chat 空输出)。
+- 根因:`raw.slice(start, end + 1)` 在无 `{}` 时得到 `""`,`JSON.parse("")` 抛裸 SyntaxError;路由层把它当未知异常 500,前端 SSE/请求失败后不展示错误。
+- 对策(待修):`start === -1 || end <= start` 时抛带语义的 Error(「LLM 未返回可解析 JSON,请重试」),路由映射 502/503 + 前端 toast;调用侧可一次自动重试。临时绕过:换用「⚙ 自动拼接」或再点一次。
