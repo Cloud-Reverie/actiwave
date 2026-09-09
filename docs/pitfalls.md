@@ -275,3 +275,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:部署后全站 502;`docker ps` 见 postgres unhealthy + server/agent Restarting 循环;postgres 日志 `PANIC: could not write to file "pg_logical/replorigin_checkpoint.tmp": No space left on device`。df 看 `/var/lib/docker` 仅 716M 极具迷惑性——`docker system df` 才见真相:190 个镜像 81.5GB(每次 deploy build 的旧镜像全量留存,89% 可回收)。
 - 根因:deploy.sh 每次构建三层镜像(server/web/agent)但从不清理旧 tag;8 个月十几次部署累积打满 97G 盘。postgres 先炸(写 checkpoint 需要临时空间),server 连 DB 57P03 跟着循环。
 - 对策:`docker image prune -a -f`(只影响未使用镜像,活跃容器无感)回收 76GB;deploy.sh 后续加清理步骤;磁盘水位纳入部署后检查(df 用量 >80% 告警)。
+
+#### P-49 · 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute
+- 症状:播放器视频元素 `readyState=4`、`play()` promise 成功,`playing` 事件后 ~1ms 被 `pause`——且调用不经 JS(prototype 补丁抓不到栈),元素不重建。手动 `autoplay=true + load()` 却能正常播。
+- 根因:ZCode IAB/部分嵌入式 Chromium 对「非 autoplay 属性发起的无手势播放」执行强制暂停(muted property 与 attribute 均为 true 也拦);另有 React 两个属性坑叠加——`muted` 与已挂载元素的 `autoPlay` 更新都**不写 DOM attribute/property**。
+- 对策:①video 元素始终带 `autoPlay` 属性挂载(原生自动播,政策信任);②ref 回调里 `el.setAttribute("muted","")` 补 attribute;③需要「稍后自动播」时置 `el.autoplay = true` 后调 `el.load()`(load 算法末尾按 flag 自动播放);④下一拍预载用 `fetch→Blob→objectURL` 而非预挂 video 元素,换拍秒开且无预载槽误播问题。
