@@ -280,3 +280,9 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:播放器视频元素 `readyState=4`、`play()` promise 成功,`playing` 事件后 ~1ms 被 `pause`——且调用不经 JS(prototype 补丁抓不到栈),元素不重建。手动 `autoplay=true + load()` 却能正常播。
 - 根因:ZCode IAB/部分嵌入式 Chromium 对「非 autoplay 属性发起的无手势播放」执行强制暂停(muted property 与 attribute 均为 true 也拦);另有 React 两个属性坑叠加——`muted` 与已挂载元素的 `autoPlay` 更新都**不写 DOM attribute/property**。
 - 对策:①video 元素始终带 `autoPlay` 属性挂载(原生自动播,政策信任);②ref 回调里 `el.setAttribute("muted","")` 补 attribute;③需要「稍后自动播」时置 `el.autoplay = true` 后调 `el.load()`(load 算法末尾按 flag 自动播放);④下一拍预载用 `fetch→Blob→objectURL` 而非预挂 video 元素,换拍秒开且无预载槽误播问题。
+- 2026-09-10 修正与补充:⑤muted attribute + autoplay flag 的 `load()` 路径**不受**该政策拦截(修复 P-50 竞态后,连 IAB 内也全程无手势三拍连播成功)——政策只拦 JS `play()`;⑥kick 后挂 500ms 停摆看门狗(仍停 0 帧则放行点击推进),兜底 iOS 低电量等更严场景。
+
+#### P-50 · 双缓冲槽内存原始 url,不可被 Blob 升级改写——否则 kick 比对永不匹配(换拍卡死)
+- 症状:《雨停之前》自动连播第二拍起视频停在 0 帧永不播,`videoDone` 不置位→点击也不放行,死锁;且时序相关(网络快慢决定是否复现)。
+- 根因:blob 预载完成时,「Blob 升级 effect」把非活跃槽 `slots[i].url` 从原始 url 改写成 blob objectURL;而 kick/槽翻转的匹配用 `slots[i].url === beatVideo`(原始 url)——blob 先于翻转就绪的时序下永不相等,kick(autoplay+load)不执行。
+- 对策:槽内统一只存**原始 url**(匹配语义稳定),blob 仅在渲染层 `src={srcOf(slot.url)}` 动态解析,`blobTick` state 变化本身驱动重渲染完成 src 升级——不存在「改写槽」的 effect。
