@@ -270,3 +270,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:拍级「✨ AI 生成」连续两次无任何填充也无报错提示;server 日志 `ExceptionsHandler SyntaxError: Unexpected end of JSON input at generateStructured`(packages/llm/src/types.ts)。同 skill 同模板其他拍全部正常,纯渠道偶发(MM3 chat 空输出)。
 - 根因:`raw.slice(start, end + 1)` 在无 `{}` 时得到 `""`,`JSON.parse("")` 抛裸 SyntaxError;路由层把它当未知异常 500,前端 SSE/请求失败后不展示错误。
 - 对策(待修):`start === -1 || end <= start` 时抛带语义的 Error(「LLM 未返回可解析 JSON,请重试」),路由映射 502/503 + 前端 toast;调用侧可一次自动重试。临时绕过:换用「⚙ 自动拼接」或再点一次。
+
+#### P-48 · 生产磁盘被 docker 镜像堆积打满 → postgres PANIC 重启循环(全站 502)
+- 症状:部署后全站 502;`docker ps` 见 postgres unhealthy + server/agent Restarting 循环;postgres 日志 `PANIC: could not write to file "pg_logical/replorigin_checkpoint.tmp": No space left on device`。df 看 `/var/lib/docker` 仅 716M 极具迷惑性——`docker system df` 才见真相:190 个镜像 81.5GB(每次 deploy build 的旧镜像全量留存,89% 可回收)。
+- 根因:deploy.sh 每次构建三层镜像(server/web/agent)但从不清理旧 tag;8 个月十几次部署累积打满 97G 盘。postgres 先炸(写 checkpoint 需要临时空间),server 连 DB 57P03 跟着循环。
+- 对策:`docker image prune -a -f`(只影响未使用镜像,活跃容器无感)回收 76GB;deploy.sh 后续加清理步骤;磁盘水位纳入部署后检查(df 用量 >80% 告警)。
