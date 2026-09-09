@@ -380,6 +380,9 @@ function GameScreen({
                 key={i}
                 ref={(el) => {
                   videoRefs.current[i] = el;
+                  // React 不写 muted attribute(只写 property),而 Chromium autoplay 政策按
+                  // attribute 判定:缺失时视为有声自动播放,播放开始后会被浏览器强制暂停。
+                  el?.setAttribute("muted", "");
                 }}
                 src={slot.url}
                 muted
