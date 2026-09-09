@@ -343,7 +343,7 @@ function SkillEditor({
           </div>
 
           <details className="skill-preview-box">
-            <summary>最终 System Prompt(实时拼装预览,与运行时一致)</summary>
+            <summary>最终 System Prompt(实时拼装预览,与运行时一致)· {preview.length} 字符</summary>
             <pre className="skill-preview">{preview || "(空——此 skill 不发 system 消息)"}</pre>
           </details>
 
