@@ -1470,7 +1470,7 @@ function BeatVideoPromptModal({
 
         {refCards.length > 0 && (
           <div className="vp-refs">
-            <span className="vp-label-inline">参考图(LibTV 参考图对应实体槽位)</span>
+            <span className="vp-label-inline">参考图 · 本拍 @ 引用实体的已采纳图(人物参考/场景首帧取自这里)</span>
             <div className="vp-ref-row">
               {refCards.map((r) =>
                 r.url ? (
