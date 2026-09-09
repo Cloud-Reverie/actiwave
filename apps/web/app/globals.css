@@ -2635,7 +2635,20 @@ button.ghost {
   font-weight: 400;
 }
 
-/* skill 编辑器(ADR-032):json 字段级产物描述 / 参数双列 / 拼装预览 */
+/* skill 编辑器(ADR-032):json 字段级产物描述 / 参数双列 / 拼装预览 / 图片类 skill 说明块 */
+.skill-systemless-note {
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #eff6ff;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #1e40af;
+}
+.skill-systemless-note b {
+  display: block;
+  margin-bottom: 2px;
+}
 .skill-field-desc {
   display: flex;
   flex-direction: column;

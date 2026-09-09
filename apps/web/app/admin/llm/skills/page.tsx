@@ -129,11 +129,14 @@ function SkillEditor({
   };
   const maxTokens = parseNum(maxTokensText);
   const temperature = parseNum(temperatureText);
+  /** 参数域校验(与契约一致);systemless(图片类)不消费 chat 参数,跳过——否则占位 0 会常驻报错并卡死保存 */
   const paramsInvalid =
-    maxTokens === "invalid" ||
-    temperature === "invalid" ||
-    (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 16 || maxTokens > 32000)) ||
-    (temperature !== null && (temperature < 0 || temperature > 2));
+    !!skill &&
+    !skill.systemless &&
+    (maxTokens === "invalid" ||
+      temperature === "invalid" ||
+      (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 16 || maxTokens > 32000)) ||
+      (temperature !== null && (temperature < 0 || temperature > 2)));
 
   /** json 且代码声明了字段 → 字段级产物编辑(字段名写死);否则产物描述为整段文本框 */
   const jsonMode = format === "json" && skill !== null && skill.jsonFields.length > 0;
@@ -192,103 +195,107 @@ function SkillEditor({
               此 skill 存在拆分前的整段 system 覆盖,现整段生效(展示在「背景设定」);保存一次即迁移为分段结构。
             </p>
           )}
-          {skill.systemless && (
-            <p className="graph-panel-hint dim">
-              图片类 skill:user 模板渲染为生图 prompt,不发消息组——system 三段与正反例不参与生图。
-            </p>
-          )}
-
-          <label className="sheet-label">
-            背景设定(你是谁,现在做什么)
-            {skill.overridden.systemBackground && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <AutoTextarea
-            className="graph-panel-textarea"
-            rows={2}
-            maxLength={20000}
-            value={systemBackground}
-            placeholder="如:你是互动影游的编剧助手,帮作者扩写人物卡的简介。"
-            onChange={(e) => setSystemBackground(e.target.value)}
-          />
-
-          {jsonMode ? (
-            <>
-              <label className="sheet-label">
-                产物描述(JSON 字段级;字段名由代码写死,与消费端校验一致)
-                {skill.overridden.jsonFieldDescs && <span className="pill-overridden">已自定义</span>}
-              </label>
-              {skill.jsonFields.map((f) => (
-                <div key={f.name} className="skill-field-desc">
-                  <span className="skill-field-name mono">{f.name}</span>
-                  <AutoTextarea
-                    className="graph-panel-textarea"
-                    rows={2}
-                    maxLength={20000}
-                    value={fieldDescs[f.name] ?? ""}
-                    placeholder="该字段的产物要求(空=用代码默认)"
-                    onChange={(e) => setFieldDescs((d) => ({ ...d, [f.name]: e.target.value }))}
-                  />
-                </div>
-              ))}
-            </>
+          {skill.systemless ? (
+            <div className="skill-systemless-note">
+              <b>图片类 skill</b>
+              <p>User 模板就是生图 prompt:server 按槽位逐张渲染({`{{compositionHint}}`} 每槽不同)后交给图模型。</p>
+              <p>不发消息组——system 三段、正反例、输出格式与参数(maxTokens/temperature)均不参与生图,故不展示。</p>
+            </div>
           ) : (
             <>
               <label className="sheet-label">
-                产物描述(期望 LLM 产出什么)
-                {skill.overridden.systemOutput && <span className="pill-overridden">已自定义</span>}
+                背景设定(你是谁,现在做什么)
+                {skill.overridden.systemBackground && <span className="pill-overridden">已自定义</span>}
               </label>
               <AutoTextarea
                 className="graph-panel-textarea"
                 rows={2}
                 maxLength={20000}
-                value={systemOutput}
-                placeholder="如:保持中文,80~150 字,聚焦人物本身的性格与外观要点。"
-                onChange={(e) => setSystemOutput(e.target.value)}
+                value={systemBackground}
+                placeholder="如:你是互动影游的编剧助手,帮作者扩写人物卡的简介。"
+                onChange={(e) => setSystemBackground(e.target.value)}
+              />
+
+              {jsonMode ? (
+                <>
+                  <label className="sheet-label">
+                    产物描述(JSON 字段级;字段名由代码写死,与消费端校验一致)
+                    {skill.overridden.jsonFieldDescs && <span className="pill-overridden">已自定义</span>}
+                  </label>
+                  {skill.jsonFields.map((f) => (
+                    <div key={f.name} className="skill-field-desc">
+                      <span className="skill-field-name mono">{f.name}</span>
+                      <AutoTextarea
+                        className="graph-panel-textarea"
+                        rows={2}
+                        maxLength={20000}
+                        value={fieldDescs[f.name] ?? ""}
+                        placeholder="该字段的产物要求(空=用代码默认)"
+                        onChange={(e) => setFieldDescs((d) => ({ ...d, [f.name]: e.target.value }))}
+                      />
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <label className="sheet-label">
+                    产物描述(期望 LLM 产出什么)
+                    {skill.overridden.systemOutput && <span className="pill-overridden">已自定义</span>}
+                  </label>
+                  <AutoTextarea
+                    className="graph-panel-textarea"
+                    rows={2}
+                    maxLength={20000}
+                    value={systemOutput}
+                    placeholder="如:保持中文,80~150 字,聚焦人物本身的性格与外观要点。"
+                    onChange={(e) => setSystemOutput(e.target.value)}
+                  />
+                </>
+              )}
+
+              <label className="sheet-label">
+                禁止事项(拼装时置于 system 尾部突出)
+                {skill.overridden.systemForbidden && <span className="pill-overridden">已自定义</span>}
+              </label>
+              <AutoTextarea
+                className="graph-panel-textarea"
+                rows={2}
+                maxLength={20000}
+                value={systemForbidden}
+                placeholder="如:不写剧情,不使用 markdown。"
+                onChange={(e) => setSystemForbidden(e.target.value)}
+              />
+
+              <label className="sheet-label">
+                正例(可选)
+                {skill.overridden.examplePos && <span className="pill-overridden">已自定义</span>}
+              </label>
+              <AutoTextarea
+                className="graph-panel-textarea"
+                rows={2}
+                maxLength={20000}
+                value={examplePos}
+                placeholder="期望输出的样例;填了才会拼进 system。"
+                onChange={(e) => setExamplePos(e.target.value)}
+              />
+
+              <label className="sheet-label">
+                反例(可选)
+                {skill.overridden.exampleNeg && <span className="pill-overridden">已自定义</span>}
+              </label>
+              <AutoTextarea
+                className="graph-panel-textarea"
+                rows={2}
+                maxLength={20000}
+                value={exampleNeg}
+                placeholder="不要这样输出的样例;填了才会拼进 system。"
+                onChange={(e) => setExampleNeg(e.target.value)}
               />
             </>
           )}
 
           <label className="sheet-label">
-            禁止事项(拼装时置于 system 尾部突出)
-            {skill.overridden.systemForbidden && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <AutoTextarea
-            className="graph-panel-textarea"
-            rows={2}
-            maxLength={20000}
-            value={systemForbidden}
-            placeholder="如:不写剧情,不使用 markdown。"
-            onChange={(e) => setSystemForbidden(e.target.value)}
-          />
-
-          <label className="sheet-label">
-            正例(可选)
-            {skill.overridden.examplePos && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <AutoTextarea
-            className="graph-panel-textarea"
-            rows={2}
-            maxLength={20000}
-            value={examplePos}
-            placeholder="期望输出的样例;填了才会拼进 system。"
-            onChange={(e) => setExamplePos(e.target.value)}
-          />
-
-          <label className="sheet-label">
-            反例(可选)
-            {skill.overridden.exampleNeg && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <AutoTextarea
-            className="graph-panel-textarea"
-            rows={2}
-            maxLength={20000}
-            value={exampleNeg}
-            placeholder="不要这样输出的样例;填了才会拼进 system。"
-            onChange={(e) => setExampleNeg(e.target.value)}
-          />
-
-          <label className="sheet-label">
-            User 模板
+            {skill.systemless ? "User 模板(生图 prompt;每槽位渲染一张,{{compositionHint}} 按槽位变化)" : "User 模板"}
             {skill.overridden.userTemplate && <span className="pill-overridden">已自定义</span>}
           </label>
           <AutoTextarea
@@ -302,52 +309,58 @@ function SkillEditor({
             可用变量:{skill.vars.map((v) => `{{${v}}}`).join(" ")}(执行时代码填入,未知占位会原样保留)
           </p>
 
-          <label className="sheet-label">
-            输出格式
-            {skill.overridden.format && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <select value={format} onChange={(e) => setFormat(e.target.value as "text" | "json")}>
-            <option value="text">自由文本</option>
-            <option value="json">JSON(运行时拼装字段清单与输出约束)</option>
-          </select>
+          {!skill.systemless && (
+            <>
+              <label className="sheet-label">
+                输出格式
+                {skill.overridden.format && <span className="pill-overridden">已自定义</span>}
+              </label>
+              <select value={format} onChange={(e) => setFormat(e.target.value as "text" | "json")}>
+                <option value="text">自由文本</option>
+                <option value="json">JSON(运行时拼装字段清单与输出约束)</option>
+              </select>
 
-          <label className="sheet-label">
-            参数覆盖(留空=还原;优先级:此处 &gt; 路由 &gt; 代码默认)
-            {(skill.overridden.maxTokens || skill.overridden.temperature) && <span className="pill-overridden">已自定义</span>}
-          </label>
-          <div className="skill-param-row">
-            <label>
-              maxTokens(代码默认 {skill.maxTokens})
-              <input
-                type="number"
-                min={16}
-                max={32000}
-                step={1}
-                value={maxTokensText}
-                placeholder={String(skill.maxTokens)}
-                onChange={(e) => setMaxTokensText(e.target.value)}
-              />
-            </label>
-            <label>
-              temperature(代码默认 {skill.temperature})
-              <input
-                type="number"
-                min={0}
-                max={2}
-                step={0.1}
-                value={temperatureText}
-                placeholder={String(skill.temperature)}
-                onChange={(e) => setTemperatureText(e.target.value)}
-              />
-            </label>
-          </div>
+              <label className="sheet-label">
+                参数覆盖(留空=还原;优先级:此处 &gt; 路由 &gt; 代码默认)
+                {(skill.overridden.maxTokens || skill.overridden.temperature) && <span className="pill-overridden">已自定义</span>}
+              </label>
+              <div className="skill-param-row">
+                <label>
+                  maxTokens(代码默认 {skill.maxTokens})
+                  <input
+                    type="number"
+                    min={16}
+                    max={32000}
+                    step={1}
+                    value={maxTokensText}
+                    placeholder={String(skill.maxTokens)}
+                    onChange={(e) => setMaxTokensText(e.target.value)}
+                  />
+                </label>
+                <label>
+                  temperature(代码默认 {skill.temperature})
+                  <input
+                    type="number"
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    value={temperatureText}
+                    placeholder={String(skill.temperature)}
+                    onChange={(e) => setTemperatureText(e.target.value)}
+                  />
+                </label>
+              </div>
 
-          <details className="skill-preview-box">
-            <summary>最终 System Prompt(实时拼装预览,与运行时一致)· {preview.length} 字符</summary>
-            <pre className="skill-preview">{preview || "(空——此 skill 不发 system 消息)"}</pre>
-          </details>
+              <details className="skill-preview-box">
+                <summary>最终 System Prompt(实时拼装预览,与运行时一致)· {preview.length} 字符</summary>
+                <pre className="skill-preview">{preview || "(空——此 skill 不发 system 消息)"}</pre>
+              </details>
+            </>
+          )}
 
-          {paramsInvalid && <p className="form-error">参数无效:maxTokens 需 16~32000 的整数,temperature 需 0~2。</p>}
+          {paramsInvalid && !skill.systemless && (
+            <p className="form-error">参数无效:maxTokens 需 16~32000 的整数,temperature 需 0~2。</p>
+          )}
           {error && <p className="form-error">{error}</p>}
           <div className="graph-panel-actions">
             {Object.values(skill.overridden).some(Boolean) || skill.legacySystem ? (
