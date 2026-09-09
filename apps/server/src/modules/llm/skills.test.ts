@@ -54,3 +54,28 @@ describe("shot.beat.videoprompt skill", () => {
     expect(m2[1]!.content).toBe("自定义:X");
   });
 });
+
+/** codex.profile.expand:作品上下文注入(叙事根/画风)与空白简介兜底 */
+describe("codex.profile.expand skill", () => {
+  const def = SKILLS["codex.profile.expand"]!;
+
+  it("注入 synopsis/stylePrompt 时进入 user 消息;空白简介兜底指向作品设定", () => {
+    const messages = buildMessages(def, null, {
+      name: "谢明玦",
+      type: "character",
+      profile: "",
+      synopsis: "大胤王朝末年,权谋与战争交织的双线叙事",
+      stylePrompt: "水墨工笔混合,冷青与暗金色调",
+    });
+    const user = messages[1]!.content;
+    expect(user).toContain("作品简介:大胤王朝末年,权谋与战争交织的双线叙事");
+    expect(user).toContain("画风:水墨工笔混合,冷青与暗金色调");
+    expect(user).toContain("结合上方作品设定合理发挥");
+  });
+
+  it("无作品上下文时占位「(未填)」,不阻塞扩写", () => {
+    const vars = def.variables({ name: "X", type: "scene" });
+    expect(vars.synopsisHint).toBe("(未填)");
+    expect(vars.styleHint).toBe("(未填)");
+  });
+});

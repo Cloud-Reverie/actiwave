@@ -129,8 +129,10 @@ export class LlmSkillController {
       res.code(404).send({ message: `未知 skill "${skill}"` });
       return;
     }
+    // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
+    const project = await this.llm.ownedProjectContext(user, projectId);
     const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
-    const messages = buildMessages(def, override, { ...body.input, projectId });
+    const messages = buildMessages(def, override, { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined });
     res.raw.setHeader("content-type", "text/event-stream");
     res.raw.setHeader("cache-control", "no-cache");
     res.raw.setHeader("connection", "keep-alive");

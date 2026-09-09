@@ -49,10 +49,11 @@ export const SKILLS: Record<string, SkillDef> = {
   "codex.profile.expand": {
     key: "codex.profile.expand",
     summary: "设定集实体卡:扩写人物/场景/物品简介",
-    vars: ["name", "typeLabel", "profileHint"],
+    vars: ["name", "typeLabel", "profileHint", "synopsisHint", "styleHint"],
     systemPrompt:
-      "你是互动影游的编剧助手。帮作者扩写设定卡的简介:保持中文,80~150 字,给出人物性格/外观要点或场景氛围要点,不写剧情,不使用 markdown。",
-    userTemplate: "扩写这个{{typeLabel}}设定:名称「{{name}}」。现有简介:{{profileHint}}",
+      "你是互动影游的编剧助手。帮作者扩写设定卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,给出人物性格/外观要点或场景氛围要点,不写剧情,不使用 markdown。",
+    userTemplate:
+      "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个{{typeLabel}}设定:名称「{{name}}」。现有简介:{{profileHint}}",
     format: "text",
     maxTokens: 4000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
     temperature: 0.8,
@@ -61,7 +62,10 @@ export const SKILLS: Record<string, SkillDef> = {
       return {
         name: String(input.name ?? "未命名"),
         typeLabel: { character: "人物", scene: "场景", item: "物品", custom: "设定" }[type] ?? "设定",
-        profileHint: String(input.profile ?? "") || "(空白,请根据名称合理发挥,民国悬疑基调可选)",
+        profileHint: String(input.profile ?? "") || "(空白,请结合上方作品设定合理发挥)",
+        // 作品上下文(controller 注入;缺省回退「未填」,不阻塞扩写)
+        synopsisHint: String(input.synopsis ?? "") || "(未填)",
+        styleHint: String(input.stylePrompt ?? "") || "(未填)",
       };
     },
   },
