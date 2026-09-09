@@ -8,6 +8,7 @@ import {
   type EngineCommand,
   type EngineState,
   type PlayBundle,
+  type SpriteView,
 } from "@actiwave/runtime-core";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 
@@ -247,6 +248,9 @@ function GameScreen({
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
+  // 画面保留:选择卡弹出时沿用当前拍画面(视频停在最后一帧),不黑屏
+  const lastBeatRef = useRef<{ bgUrl?: string; sprites: SpriteView[]; videoUrl?: string } | null>(null);
+  if (beatCmd) lastBeatRef.current = { bgUrl: beatCmd.bgUrl, sprites: beatCmd.sprites, videoUrl: beatCmd.videoUrl };
 
   if (view.kind === "select") {
     return (
@@ -273,18 +277,19 @@ function GameScreen({
 
   const { cmd } = view; // beat | choices
   const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone);
+  // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
+  const visual = beatCmd ?? lastBeatRef.current;
+  const visualVideo = visual?.videoUrl;
   return (
     <div style={{ ...styles.layer, ...(clickable ? styles.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       {/* 背景层(有拍视频时由视频层取代) */}
-      {cmd.type === "RENDER_BEAT" && !beatVideo && cmd.bgUrl ? (
-        <img key={cmd.bgUrl} src={cmd.bgUrl} alt="" style={styles.bg} />
-      ) : null}
-      {cmd.type === "RENDER_BEAT" && !beatVideo ? <div style={styles.bgFallback} /> : null}
+      {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={styles.bg} /> : null}
+      {!visualVideo && !visual?.bgUrl ? <div style={styles.bgFallback} /> : null}
       {/* 拍视频层:自动播放(无声 MP4,muted 为自动播放策略要求),播完停在最后一帧;加载失败也放行,不卡玩家 */}
-      {cmd.type === "RENDER_BEAT" && beatVideo ? (
+      {visualVideo ? (
         <video
           key={videoKey}
-          src={beatVideo}
+          src={visualVideo}
           autoPlay
           muted
           playsInline
@@ -295,9 +300,9 @@ function GameScreen({
         />
       ) : null}
       {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
-      {cmd.type === "RENDER_BEAT" && !beatVideo && cmd.sprites.length > 0 ? (
+      {!visualVideo && visual?.sprites && visual.sprites.length > 0 ? (
         <div style={styles.sprites}>
-          {cmd.sprites.map((s) =>
+          {visual.sprites.map((s) =>
             s.url ? (
               <img key={s.entityId} src={s.url} alt={s.name} style={styles.sprite} />
             ) : (
@@ -334,16 +339,19 @@ function GameScreen({
           ))}
         </div>
       ) : null}
-      {/* 选择卡浮层 */}
+      {/* 选择卡:右下角整卡(叙述+选项小卡片),当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
       {cmd.type === "SHOW_CHOICES" ? (
         <div style={styles.choiceOverlay} onClick={(e) => e.stopPropagation()}>
-          {cmd.narration ? <p style={styles.choiceNarration}>{cmd.narration}</p> : null}
-          <div style={styles.choiceBox}>
-            {cmd.options.map((o) => (
-              <button type="button" key={o.id} style={styles.choiceBtn} onClick={() => onSelectOption(o.id)}>
-                {o.label}
-              </button>
-            ))}
+          <div style={styles.choiceCard}>
+            {cmd.narration ? <p style={styles.choiceNarration}>{cmd.narration}</p> : null}
+            <div style={styles.choiceBox}>
+              {cmd.options.map((o) => (
+                <button type="button" key={o.id} style={styles.choiceBtn} onClick={() => onSelectOption(o.id)}>
+                  <span style={styles.choiceBullet}>▸</span>
+                  {o.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
@@ -420,10 +428,12 @@ const styles: Record<string, React.CSSProperties> = {
   dialogueLine: { margin: "2px 0" },
   speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
 
-  choiceOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, background: "rgba(5,7,12,.55)", zIndex: 6 },
-  choiceNarration: { margin: 0, fontSize: 18, letterSpacing: 1 },
-  choiceBox: { display: "flex", flexDirection: "column", gap: 12, width: "min(420px,86vw)" },
-  choiceBtn: { padding: "14px 20px", fontSize: 16, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.28)", borderRadius: 10, cursor: "pointer", letterSpacing: 2, transition: "background .15s" },
+  choiceOverlay: { position: "absolute", right: 24, bottom: "12vh", width: "min(430px, 86vw)", zIndex: 6 },
+  choiceCard: { padding: "14px 14px 12px", background: "rgba(8,10,16,.88)", border: "1px solid rgba(255,255,255,.18)", borderRadius: 14, backdropFilter: "blur(10px)", boxShadow: "0 12px 40px rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: 12 },
+  choiceNarration: { margin: 0, padding: "0 4px", fontSize: 14.5, lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
+  choiceBox: { display: "flex", flexDirection: "column", gap: 8 },
+  choiceBtn: { display: "flex", alignItems: "flex-start", gap: 8, padding: "11px 13px", fontSize: 14.5, textAlign: "left", lineHeight: 1.55, color: INK, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 9, cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
+  choiceBullet: { color: ACCENT, flexShrink: 0 },
 
   // 选角画面
   selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: "linear-gradient(180deg,#101623,#0b0e14)" },
