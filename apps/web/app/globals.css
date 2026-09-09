@@ -2985,6 +2985,11 @@ tr.beat-anchored td.beat-anchor-cell {
   text-align: left;
 }
 
+/* flex 子项不收缩:textarea/视频区保持固有高度,内容超高由 .vp-modal 整体滚动(不被挤压) */
+.vp-modal > * {
+  flex-shrink: 0;
+}
+
 .vp-status {
   display: flex;
   align-items: center;
@@ -3012,7 +3017,9 @@ tr.beat-anchored td.beat-anchor-cell {
   padding: 8px 10px;
   font-size: 13px;
   line-height: 1.7;
-  resize: vertical;
+  /* 高度由 AutoTextarea 随内容接管:框内不出滚动条(亚像素差也不出),手柄去掉防手动拉小裁字 */
+  resize: none;
+  overflow-y: hidden;
   font-family: inherit;
 }
 
