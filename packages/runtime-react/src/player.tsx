@@ -241,8 +241,12 @@ function GameScreen({
   const beatVideo = beatCmd?.videoUrl;
   const videoKey = beatVideo ?? "";
   const [videoDone, setVideoDone] = useState(!beatVideo);
+  // 受限 autoplay 环境(嵌入式浏览器/iOS 低电量等)会把无手势自动播放强制暂停在 0 帧,
+  // 届时放行点击推进(自动连播停住,降级手动模式);正常环境视频 500ms 内已起播,不会触发。
+  const [stalled, setStalled] = useState(false);
   useEffect(() => {
     setVideoDone(!beatVideo);
+    setStalled(false);
   }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
 
   // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍 fetch 为 Blob 预载到另一槽,交叉淡化换拍 ----
@@ -336,6 +340,11 @@ function GameScreen({
     if (!el.paused || el.currentTime > 0.1 || el.ended) return; // 已在播/已播过
     el.autoplay = true;
     el.load();
+    // 停摆看门狗:起播被环境拒绝(仍停 0 帧)则放行点击,避免受限政策下卡死在这一拍
+    const watchdog = setTimeout(() => {
+      if (el.paused && el.currentTime < 0.05) setStalled(true);
+    }, 500);
+    return () => clearTimeout(watchdog);
   });
   // 非活跃槽暂停(画面冻结在最后帧)
   useEffect(() => {
@@ -382,7 +391,7 @@ function GameScreen({
   }
 
   const { cmd } = view; // beat | choices
-  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone);
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled);
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
@@ -437,7 +446,7 @@ function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={styles.hud}>
-        <span style={styles.hint}>{clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
+        <span style={styles.hint}>{stalled ? "点击继续 ▸" : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
         <span>
           <button
             type="button"
