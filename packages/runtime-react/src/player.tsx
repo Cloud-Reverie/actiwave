@@ -53,7 +53,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
   const [view, setView] = useState<View | null>(null);
   const [hasSave, setHasSave] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [autoPlay, setAutoPlay] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
