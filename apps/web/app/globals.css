@@ -530,6 +530,7 @@ a.admin-menu-item.active {
 /* 每页条数切换(分页条内;传 onPageSizeChange 才渲染) */
 .pager-size {
   display: inline-flex;
+  flex-direction: row; /* 覆盖全局 label 的 column(否则「每页/下拉/条」纵向堆叠) */
   align-items: center;
   gap: 6px;
   font-size: 13px;
