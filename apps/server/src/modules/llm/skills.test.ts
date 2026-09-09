@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SKILLS, buildMessages } from "./skills";
+import { SKILLS, buildMessages, tidyPrompt } from "./skills";
 
 /** shot.beat.videoprompt(ADR-026):AI 分支的确定性部分——变量兜底与消息组装。
  *  真模型调用(30~90s)不入单测;JSON 抽取/校验由 @actiwave/llm generateStructured 自测覆盖。 */
@@ -77,5 +77,21 @@ describe("codex.profile.expand skill", () => {
     const vars = def.variables({ name: "X", type: "scene" });
     expect(vars.synopsisHint).toBe("(未填)");
     expect(vars.styleHint).toBe("(未填)");
+  });
+});
+
+/** tidyPrompt:空变量在拼装模板里留下的连续句读合一(imageset 终稿清理) */
+describe("tidyPrompt", () => {
+  it("「。。 ,」「。 。」等连续句读归一,空白合一", () => {
+    expect(tidyPrompt("游戏角色立绘素材:萧彻。 。全身正面。水彩手绘风,纯白色背景")).toBe(
+      "游戏角色立绘素材:萧彻。全身正面。水彩手绘风,纯白色背景",
+    );
+    expect(tidyPrompt("素材:X。 ,纯白色背景")).toBe("素材:X,纯白色背景");
+    expect(tidyPrompt("a ,  b")).toBe("a , b");
+  });
+
+  it("正常 prompt 原样通过(仅去多余空白)", () => {
+    const p = "游戏角色立绘素材:萧彻。古风青年,月白长袍。全身·正面。水墨工笔,纯白色背景,只画人物本身。";
+    expect(tidyPrompt(p)).toBe(p);
   });
 });

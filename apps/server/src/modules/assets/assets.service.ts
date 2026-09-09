@@ -38,7 +38,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
-import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate } from "../llm/skills";
+import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
@@ -248,7 +248,8 @@ export class AssetsService implements OnModuleInit {
           entitySlug: input.entitySlug,
           items: slots.map((slot) => ({
             slot,
-            prompt: renderTemplate(userTemplate, { ...vars, compositionHint: hintOf.get(slot)! }),
+            // tidyPrompt:空 visualPrompt/profile 的实体卡会渲染出「。。 ,」类连续句读,污染图片 prompt
+            prompt: tidyPrompt(renderTemplate(userTemplate, { ...vars, compositionHint: hintOf.get(slot)! })),
             ...imagesetSizeOf(slot),
           })),
         },

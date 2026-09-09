@@ -33,9 +33,18 @@ export function renderTemplate(tpl: string, vars: Record<string, string>): strin
   return tpl.replace(/\{\{(\w+)\}\}/g, (m, k: string) => (k in vars ? vars[k]! : m));
 }
 
+/** 渲染后清理:空变量在拼装模板里留下的连续句读/空白合一(imageset 的 prompt 终稿必过) */
+export function tidyPrompt(s: string): string {
+  return s
+    .replace(/(?:。\s*){2,}/g, "。")
+    .replace(/。\s*,/g, ",")
+    .replace(/(?:,\s*){2,}/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /** 组装消息:覆盖层字段级 coalesce 代码默认;format=json 追加输出约束 */
-export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | null, input: Record<string, unknown>): ChatMessage[] {
-  const system = override?.systemPrompt ?? def.systemPrompt;
+export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | null, input: Record<string, unknown>): ChatMessage[] {  const system = override?.systemPrompt ?? def.systemPrompt;
   const user = renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input));
   const format = override?.format ?? def.format;
   const systemText = format === "json" ? `${system}\n\n只输出合法 JSON,不要解释,不要 markdown 围栏。` : system;
@@ -77,7 +86,7 @@ export const SKILLS: Record<string, SkillDef> = {
 
   "shot.beat.videoprompt": {
     key: "shot.beat.videoprompt",
-    summary: "分镜拍级视频 prompt:8 列+画风+实体锚 → 分镜/运动双提示词(对齐 LibTV 契约)",
+    summary: "分镜拍级视频 prompt:8 列+画风+实体锚 → 分镜/运动双提示词(生成视频时锁人物/场景一致性)",
     vars: ["intent", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat"],
     systemPrompt: [
       "你是互动影游的视频生成 prompt 工程师。把结构化分镜信息改写为两个 prompt,只输出 JSON 对象:{\"shotPrompt\": string, \"motionPrompt\": string},不要 markdown 围栏。",
