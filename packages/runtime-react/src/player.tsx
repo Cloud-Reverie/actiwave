@@ -51,6 +51,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
   const [view, setView] = useState<View | null>(null);
   const [hasSave, setHasSave] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -138,6 +139,8 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
           view={view}
           bundle={bundle}
           muted={muted}
+          autoPlay={autoPlay}
+          onToggleAuto={() => setAutoPlay((a) => !a)}
           onToggleMute={() => setMuted((m) => !m)}
           onExit={onExit}
           onAdvance={() => send({ type: "ADVANCE" })}
@@ -208,6 +211,8 @@ function GameScreen({
   view,
   bundle,
   muted,
+  autoPlay,
+  onToggleAuto,
   onToggleMute,
   onExit,
   onAdvance,
@@ -217,12 +222,32 @@ function GameScreen({
   view: View;
   bundle: PlayBundle;
   muted: boolean;
+  autoPlay: boolean;
+  onToggleAuto: () => void;
   onToggleMute: () => void;
   onExit?: () => void;
   onAdvance: () => void;
   onSelectOption: (optionId: string) => void;
   onPickStoryline: (storylineId: string) => void;
 }) {
+  // 拍视频状态与自动播放(hooks 置顶:select 分支 early return 前后 hooks 数量须稳定):
+  // 视频拍播完自动接续;无视频拍按分镜时长定时走(上限 8s);选择卡永远停下等玩家。
+  const beatCmd = view.kind === "beat" && view.cmd.type === "RENDER_BEAT" ? view.cmd : null;
+  const beatVideo = beatCmd?.videoUrl;
+  const videoKey = beatVideo ?? "";
+  const [videoDone, setVideoDone] = useState(!beatVideo);
+  useEffect(() => {
+    setVideoDone(!beatVideo);
+  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
+  useEffect(() => {
+    if (!autoPlay || !beatCmd) return;
+    if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
+    const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
+    const waitMs = beatVideo ? 350 : Math.min(beat?.durationMs ?? 3000, 8000);
+    const timer = setTimeout(onAdvance, waitMs);
+    return () => clearTimeout(timer);
+  }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
+
   if (view.kind === "select") {
     return (
       <div style={{ ...styles.layer, ...styles.selectLayer }}>
@@ -247,14 +272,6 @@ function GameScreen({
   }
 
   const { cmd } = view; // beat | choices
-  // 拍级视频(影闭环):有视频时视频即画面(盖住背景/立绘),播完才放行点击推进
-  const beatVideo =
-    cmd.type === "RENDER_BEAT" ? cmd.videoUrl : undefined;
-  const [videoDone, setVideoDone] = useState(!beatVideo);
-  const videoKey = beatVideo ?? "";
-  useEffect(() => {
-    setVideoDone(!beatVideo);
-  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- beat 切换即重置
   const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone);
   return (
     <div style={{ ...styles.layer, ...(clickable ? styles.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
@@ -263,7 +280,7 @@ function GameScreen({
         <img key={cmd.bgUrl} src={cmd.bgUrl} alt="" style={styles.bg} />
       ) : null}
       {cmd.type === "RENDER_BEAT" && !beatVideo ? <div style={styles.bgFallback} /> : null}
-      {/* 拍视频层:自动播放(无声 MP4,muted 为自动播放策略要求),播完停在最后一帧 */}
+      {/* 拍视频层:自动播放(无声 MP4,muted 为自动播放策略要求),播完停在最后一帧;加载失败也放行,不卡玩家 */}
       {cmd.type === "RENDER_BEAT" && beatVideo ? (
         <video
           key={videoKey}
@@ -274,6 +291,7 @@ function GameScreen({
           preload="auto"
           style={styles.bgVideo}
           onEnded={() => setVideoDone(true)}
+          onError={() => setVideoDone(true)}
         />
       ) : null}
       {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
@@ -290,8 +308,16 @@ function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={styles.hud}>
-        <span style={styles.hint}>{clickable ? "点击继续 ▸" : beatVideo ? "▶ 视频播放中…" : ""}</span>
+        <span style={styles.hint}>{clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
         <span>
+          <button
+            type="button"
+            style={{ ...styles.iconBtn, ...(autoPlay ? styles.iconBtnActive : {}) }}
+            title={autoPlay ? "自动播放:开(点击关闭)" : "自动播放:关(视频连播,图文拍按节奏推进)"}
+            onClick={onToggleAuto}
+          >
+            {autoPlay ? "⏭" : "⏵"}
+          </button>
           <button type="button" style={styles.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
           {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
         </span>
@@ -386,6 +412,7 @@ const styles: Record<string, React.CSSProperties> = {
   hud: { position: "absolute", top: 12, left: 16, right: 16, display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
   hint: { fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
   iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.25)", background: "rgba(8,10,16,.5)", color: INK, cursor: "pointer", fontSize: 14 },
+  iconBtnActive: { borderColor: ACCENT, color: ACCENT, background: "rgba(125,211,252,.15)" },
   brand: { position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2 },
 
   textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "4vh", width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9 },
