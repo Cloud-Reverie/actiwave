@@ -62,7 +62,11 @@ function singleLineBundle(): PlayBundle {
       s1: {
         id: "s1",
         title: "开场",
-        beats: [beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"), beat("bt2", "@沈砚 停下脚步。"), beat("bt3", "脚步声逼近。")],
+        beats: [
+          beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"),
+          { ...beat("bt2", "@沈砚 停下脚步。"), videoUrl: "/vid/bt2.mp4" },
+          beat("bt3", "脚步声逼近。"),
+        ],
         choices: [
           {
             id: "ch1",
@@ -182,6 +186,16 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(cmd.type).toBe("RENDER_BEAT");
     if (cmd.type === "RENDER_BEAT") expect(cmd.bgUrl).toBe("/img/alley.png");
     expect(out.state.bgUrl).toBe("/img/alley.png");
+  });
+
+  it("拍视频透传:bundle 拍上的 videoUrl 进 RENDER_BEAT;无视频拍不帶该字段", () => {
+    const b = singleLineBundle();
+    const first = newGame(b).commands[0]!;
+    if (first.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(first.videoUrl).toBeUndefined();
+    const second = drive(b, [{ type: "ADVANCE" }]).commands[0]!; // bt2 带 videoUrl
+    if (second.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(second.videoUrl).toBe("/vid/bt2.mp4");
   });
 
   it("多线开始:先弹 SELECT_STORYLINE;选中后 playerCharacter 落定并进线", () => {

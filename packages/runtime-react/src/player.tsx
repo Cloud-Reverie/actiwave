@@ -247,17 +247,37 @@ function GameScreen({
   }
 
   const { cmd } = view; // beat | choices
-  const clickable = view.kind === "beat";
+  // 拍级视频(影闭环):有视频时视频即画面(盖住背景/立绘),播完才放行点击推进
+  const beatVideo =
+    cmd.type === "RENDER_BEAT" ? cmd.videoUrl : undefined;
+  const [videoDone, setVideoDone] = useState(!beatVideo);
+  const videoKey = beatVideo ?? "";
+  useEffect(() => {
+    setVideoDone(!beatVideo);
+  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- beat 切换即重置
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone);
   return (
     <div style={{ ...styles.layer, ...(clickable ? styles.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
-      {/* 背景层 */}
-      {cmd.type === "RENDER_BEAT" && cmd.bgUrl ? (
+      {/* 背景层(有拍视频时由视频层取代) */}
+      {cmd.type === "RENDER_BEAT" && !beatVideo && cmd.bgUrl ? (
         <img key={cmd.bgUrl} src={cmd.bgUrl} alt="" style={styles.bg} />
-      ) : (
-        <div style={styles.bgFallback} />
-      )}
-      {/* 立绘层 */}
-      {cmd.type === "RENDER_BEAT" && cmd.sprites.length > 0 ? (
+      ) : null}
+      {cmd.type === "RENDER_BEAT" && !beatVideo ? <div style={styles.bgFallback} /> : null}
+      {/* 拍视频层:自动播放(无声 MP4,muted 为自动播放策略要求),播完停在最后一帧 */}
+      {cmd.type === "RENDER_BEAT" && beatVideo ? (
+        <video
+          key={videoKey}
+          src={beatVideo}
+          autoPlay
+          muted
+          playsInline
+          preload="auto"
+          style={styles.bgVideo}
+          onEnded={() => setVideoDone(true)}
+        />
+      ) : null}
+      {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
+      {cmd.type === "RENDER_BEAT" && !beatVideo && cmd.sprites.length > 0 ? (
         <div style={styles.sprites}>
           {cmd.sprites.map((s) =>
             s.url ? (
@@ -270,7 +290,7 @@ function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={styles.hud}>
-        <span style={styles.hint}>{clickable ? "点击继续 ▸" : ""}</span>
+        <span style={styles.hint}>{clickable ? "点击继续 ▸" : beatVideo ? "▶ 视频播放中…" : ""}</span>
         <span>
           <button type="button" style={styles.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
           {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
@@ -358,6 +378,7 @@ const styles: Record<string, React.CSSProperties> = {
 
   // 游戏画面
   bg: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
+  bgVideo: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", background: "#000" },
   bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141a26,#0b0e14)" },
   sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
   sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },

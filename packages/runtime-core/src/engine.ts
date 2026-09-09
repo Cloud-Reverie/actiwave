@@ -52,10 +52,13 @@ export interface PlaySelection {
   candidates: SelectCandidateView[];
 }
 
+/** 拍运行时视图:dsl Beat + 组装期解析的拍级视频 URL(影闭环,ADR-028 补) */
+export type PlayBeat = Beat & { videoUrl?: string };
+
 export interface PlayShot {
   id: string;
   title?: string;
-  beats: Beat[];
+  beats: PlayBeat[];
   choices: ChoiceCard[];
   effects: VarEffect[];
   bgmUrl?: string;
@@ -96,6 +99,8 @@ export type EngineCommand =
       narration: string;
       dialogue: DialogueLine[];
       bgmUrl?: string;
+      /** 拍级视频(组装期解析;存在时壳层播视频,播完才可推进) */
+      videoUrl?: string;
     }
   | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: { id: string; label: string }[] }
   | { type: "END"; endingShot: string; title?: string };
@@ -295,6 +300,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     narration: beat.description,
     dialogue: beat.dialogue,
     bgmUrl: shot.bgmUrl,
+    videoUrl: beat.videoUrl,
   };
 }
 

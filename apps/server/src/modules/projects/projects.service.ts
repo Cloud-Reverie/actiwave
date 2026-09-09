@@ -33,7 +33,7 @@ import type {
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
 import { cAssets } from "@actiwave/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
@@ -871,6 +871,33 @@ export class ProjectsService {
   }
 
   /**
+   * 拍级视频 URL 批量解析(bundle 影闭环):一次查该项目全部 ready 视频资产,
+   * 按 `${shotId}/${beatId}` 取最新一条(重生成后旧视频自然被盖住)。
+   */
+  private async resolveBeatVideoUrls(projectId: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const rows = await db
+      .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance, createdAt: cAssets.createdAt })
+      .from(cAssets)
+      .where(
+        and(
+          eq(cAssets.projectId, projectId),
+          eq(cAssets.kind, "video"),
+          eq(cAssets.status, "ready"),
+          sql`${cAssets.provenance} ? 'beatId'`,
+        ),
+      )
+      .orderBy(desc(cAssets.createdAt));
+    for (const a of rows) {
+      const p = a.provenance as { shotId?: string; beatId?: string } | null;
+      if (!a.storageKey || !p?.shotId || !p?.beatId) continue;
+      const key = `${p.shotId}/${p.beatId}`;
+      if (!out.has(key)) out.set(key, storage.publicUrl(a.storageKey));
+    }
+    return out;
+  }
+
+  /**
    * 组装 PlayBundle(实时读库;发布与草稿试玩共用):
    * 全量 validateProject(含选角卡/每线图结构/实体变量)→ 资产 URL 全解析 → runtime-core 可直接消费。
    * 校验不过抛 400(首个 issue 起拼)。
@@ -946,11 +973,12 @@ export class ProjectsService {
     const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
+    const videoUrls = await this.resolveBeatVideoUrls(projectId);
     for (const s of shots) {
       playShots[s.id] = {
         id: s.id,
         title: s.title,
-        beats: s.beats,
+        beats: s.beats.map((b) => (b.id && videoUrls.has(`${s.id}/${b.id}`) ? { ...b, videoUrl: videoUrls.get(`${s.id}/${b.id}`) } : b)),
         choices: s.choices ?? [],
         effects: s.effects ?? [],
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,
