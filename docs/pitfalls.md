@@ -286,3 +286,13 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:《雨停之前》自动连播第二拍起视频停在 0 帧永不播,`videoDone` 不置位→点击也不放行,死锁;且时序相关(网络快慢决定是否复现)。
 - 根因:blob 预载完成时,「Blob 升级 effect」把非活跃槽 `slots[i].url` 从原始 url 改写成 blob objectURL;而 kick/槽翻转的匹配用 `slots[i].url === beatVideo`(原始 url)——blob 先于翻转就绪的时序下永不相等,kick(autoplay+load)不执行。
 - 对策:槽内统一只存**原始 url**(匹配语义稳定),blob 仅在渲染层 `src={srcOf(slot.url)}` 动态解析,`blobTick` state 变化本身驱动重渲染完成 src 升级——不存在「改写槽」的 effect。
+
+#### P-51 · Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10)
+PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端全流程闭环,Flutter 路线可行。
+1. **flutter_js 胶水层入参约定**:Dart 侧 `__aw.send(${jsonEncode(event)})` 把对象字面量直接内联进 JS,胶水层若签名收 `eventJson` 再 `JSON.parse` 会把对象字符串化成 `[object Object]` 炸 JSON Parse error。对策:胶水层兼容两种入参(`typeof x === 'string' ? JSON.parse(x) : x`);Node 验证时必须用与 Dart 相同的「对象直传」调用约定,否则测不出。
+2. **flutter_js API**:`JsEvalResult` 取值是 `.stringResult` 不是 `.string`(旧文档/教程常见错误);macOS/iOS 默认后端是 JavaScriptCore(非 QuickJS),本 PoC 引擎代码纯 JS 无兼容问题。
+3. **media_kit 包族按 audio/video 分,不按平台分**:没有 `media_kit_libs_macos`(pub 上不存在);视频用 `media_kit + media_kit_video + media_kit_libs_video`,音频-only 才用 `media_kit_libs_audio`,两者不可混装。macOS 需在两个 entitlements 里开 `com.apple.security.network.client`。
+4. **引擎桥资产**:runtime-core 的 CJS dist external 依赖 `@actiwave/dsl` 不能直接用;须 esbuild `--bundle --format=iife --global-name=xxx` 打成单文件(784KB,含 zod+dsl),QuickJS/JSC 直接 eval,init 1ms、事件桥 0~1ms。
+5. **SelectCandidateView 字段是 `storylineId` 不是 `id`**(runtime-core/engine.ts);写错引擎返回空 commands(不报错),UI 再 `firstWhere` 无 orElse 就红屏 "Bad state: No element"。壳层对空 commands 应视为引擎 no-op 保持现画面。
+6. **flutter run 热重载在后台进程**:无法向 stdin 敲 r/R;对 flutter_tools dart 进程发 `kill -USR1`(hot reload)/`USR2`(hot restart)等效。
+7. **本机 Flutter 环境**:`.zshrc` 写的是 `/Users/softwind/SDK/flutter`(大写),实际目录 `/Users/softwind/sdk/flutter`(小写)——非交互 shell(工具链)不读 .zshrc 且 macOS 大小写不敏感会掩盖问题;AI 协作时在命令里显式 `export PATH=/Users/softwind/sdk/flutter/bin:$PATH`。Xcode 需 `sudo xcode-select --switch /Applications/Xcode.app` + `sudo xcodebuild -runFirstLaunch`(一次性)。
