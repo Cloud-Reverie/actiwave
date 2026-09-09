@@ -15,6 +15,7 @@ import {
   creatorProjectsQueryRoot,
 } from "@actiwave/api/react";
 import type { AssetFile, CodexEntityInfo } from "@actiwave/api";
+import { PROFILE_EXPAND_SKILL_OF_TYPE } from "@actiwave/api";
 import Link from "next/link";
 import { VISUAL_SLOT_TEMPLATES, MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
 import { api } from "@actiwave/api/client";
@@ -355,7 +356,7 @@ function EntityControls({
   error: string | null;
   onSubmit: (input: { type: "character" | "scene" | "item" | "custom"; name: string; profile: string }) => void;
 }) {
-  const [type, setType] = useState<string>(initial?.type ?? "character");
+  const [type, setType] = useState<CodexEntityInfo["type"]>(initial?.type ?? "character");
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
   const slotTemplates = VISUAL_SLOT_TEMPLATES[(type as keyof typeof VISUAL_SLOT_TEMPLATES) ?? "custom"] ?? VISUAL_SLOT_TEMPLATES.custom;
@@ -413,9 +414,9 @@ function EntityControls({
     setAiError(null);
     setProfile("");
     try {
-      for await (const ev of api.runSkillStream(projectId, "codex.profile.expand", {
+      // skill 按实体类型拆分(character/scene/item 各自模板,类型纪律所见即所得)
+      for await (const ev of api.runSkillStream(projectId, PROFILE_EXPAND_SKILL_OF_TYPE[type], {
         name,
-        type,
         profile: initial?.profile ?? "",
       })) {
         if (ev.type === "delta") setProfile((p) => p + ev.text);
@@ -499,7 +500,7 @@ function EntityControls({
         </p>
       )}
       {allowType && (
-        <select value={type} onChange={(e) => setType(e.target.value)}>
+        <select value={type} onChange={(e) => setType(e.target.value as CodexEntityInfo["type"])}>
           <option value="character">角色 character</option>
           <option value="scene">场景 scene</option>
           <option value="item">物品 item</option>

@@ -4,6 +4,10 @@
  * 分工:模板「能引用什么变量」「有哪些 skill」是代码活;文案怎么写、输出格式选什么 admin 可改。
  */
 import type { ChatMessage } from "@actiwave/llm";
+import { PROFILE_EXPAND_SKILL_OF_TYPE } from "@actiwave/api";
+
+// 再导出:server 内部/测试统一从本模块取(单源在 @actiwave/api,前端选 skill 同用)
+export { PROFILE_EXPAND_SKILL_OF_TYPE };
 
 export interface SkillDef {
   key: string;
@@ -54,39 +58,56 @@ export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | 
   ];
 }
 
-export const SKILLS: Record<string, SkillDef> = {
-  "codex.profile.expand": {
-    key: "codex.profile.expand",
-    summary: "设定集实体卡:扩写人物/场景/物品简介",
-    vars: ["name", "typeLabel", "typeRule", "profileHint", "synopsisHint", "styleHint"],
-    systemPrompt:
-      "你是互动影游的编剧助手。帮作者扩写设定卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,遵守下方类型纪律,不写剧情,不使用 markdown。",
+/** 生成三种类型的卡简介扩写 skill(类型纪律直接写进各自模板:admin 页所见即所得,可分别调整) */
+function makeProfileExpandSkills(): Record<string, SkillDef> {
+  const TYPE_RULES = {
+    character: "聚焦人物本身的性格与外观要点",
+    scene:
+      "只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物",
+    item: "聚焦物品本体(形态、材质、用途与来历暗示),不要展开人物",
+  } as const;
+  const TYPE_LABELS = { character: "人物", scene: "场景", item: "物品" } as const;
+  const TYPE_SUMMARIES = {
+    character: "设定集人物卡:扩写简介(性格/外观要点)",
+    scene: "设定集场景卡:扩写简介(纯环境氛围,不出现人物)",
+    item: "设定集物品卡:扩写简介(本体形态与用途;custom 类型共用)",
+  } as const;
+  const def = (type: keyof typeof TYPE_RULES): SkillDef => ({
+    key: PROFILE_EXPAND_SKILL_OF_TYPE[type],
+    summary: TYPE_SUMMARIES[type],
+    vars: ["name", "profileHint", "synopsisHint", "styleHint"],
+    systemPrompt: `你是互动影游的编剧助手。帮作者扩写${TYPE_LABELS[type]}卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,${TYPE_RULES[type]},不写剧情,不使用 markdown。`,
     userTemplate:
-      "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个{{typeLabel}}设定:名称「{{name}}」。{{typeRule}}\n现有简介:{{profileHint}}",
+      "作品简介:{{synopsisHint}}\n画风:{{styleHint}}\n扩写这个" +
+      TYPE_LABELS[type] +
+      "设定:名称「{{name}}」。现有简介:{{profileHint}}",
     format: "text",
     maxTokens: 4000, // M3 是推理模型:think 段也计 token,预算给足(实测 800 会在思考段截断)
     temperature: 0.8,
     variables(input) {
-      const type = String(input.type ?? "character");
       return {
         name: String(input.name ?? "未命名"),
-        typeLabel: { character: "人物", scene: "场景", item: "物品", custom: "设定" }[type] ?? "设定",
-        // 类型纪律:场景简介出现人物会污染定场图(imageset 模板要求纯画面无人物,两头打架)
-        typeRule: ({
-          character: "聚焦人物本身:性格与外观要点。",
-          scene: "只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物。",
-          item: "聚焦物品本体:形态、材质、用途与来历暗示,不要展开人物。",
-          custom: "聚焦该设定本体,不要展开人物。",
-        } as Record<string, string>)[type] ?? "聚焦该设定本体。",
         profileHint: String(input.profile ?? "") || "(空白,请结合上方作品设定合理发挥)",
         // 作品上下文(controller 注入;缺省回退「未填」,不阻塞扩写)
         synopsisHint: String(input.synopsis ?? "") || "(未填)",
         styleHint: String(input.stylePrompt ?? "") || "(未填)",
       };
     },
-  },
+  });
+  return {
+    [PROFILE_EXPAND_SKILL_OF_TYPE.character]: def("character"),
+    [PROFILE_EXPAND_SKILL_OF_TYPE.scene]: def("scene"),
+    [PROFILE_EXPAND_SKILL_OF_TYPE.item]: def("item"),
+  };
+}
 
-  // ---------- 拍级视频 prompt 聚合(ADR-026,对齐 LibTV 双提示词契约) ----------
+export const SKILLS: Record<string, SkillDef> = {
+  // ---------- 设定集卡简介扩写:按类型拆三个 skill(prompt 模板所见即所得,admin 可分别调整;
+  // custom 类型共用 item 的。类型纪律写死在各自模板里——场景简介出现人物会污染定场图,
+  // imageset 模板要求纯画面无人物,两头打架) ----------
+  ...makeProfileExpandSkills(),
+
+  // ---------- 拍级视频 prompt 聚合(ADR-026) ----------
   // 输入=assembleBeatVideoPrompt 的 segments + 实体摘要 + 前一拍上下文(调用方在 ProjectsService 组装);
   // 输出 JSON {shotPrompt, motionPrompt},经 generateStructured 校验。
   // systemPrompt 三块纪律:产物结构 / 参考图使用规则(对应我们槽位多视图资产)/ 措辞纪律。

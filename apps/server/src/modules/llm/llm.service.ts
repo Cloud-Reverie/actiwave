@@ -95,16 +95,30 @@ export class LlmService {
       WHERE r.skill = 'image.entity'
       ON CONFLICT (skill) DO NOTHING
     `);
-    // shot.beat.videoprompt(ADR-026):复制 chat 主路由(profile.expand 是既有 chat skill 的代表)
+    // profile.expand 按类型拆分(2026-09-09):旧单键路由复制到三个新键后删除;
+    // skill 模板不物化进 c_llm_skills(代码默认即源,admin 编辑时才 upsert 落库,演进改代码即生效)
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
+      SELECT s.skill, r.model_id, r.max_tokens, r.temperature
+      FROM c_llm_routes r
+      CROSS JOIN (VALUES
+        ('codex.entity.character.profile.expand'),
+        ('codex.entity.scene.profile.expand'),
+        ('codex.entity.item.profile.expand')
+      ) AS s(skill)
+      WHERE r.skill = 'codex.profile.expand'
+      ON CONFLICT (skill) DO NOTHING
+    `);
+    await db.execute(sql`DELETE FROM c_llm_routes WHERE skill = 'codex.profile.expand'`);
+    // shot.beat.videoprompt(ADR-026):复制 chat 主路由(character.profile.expand 是 chat skill 的代表;
+    // 须排在上一段之后——新键路由刚从旧键复制而来)
     await db.execute(sql`
       INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
       SELECT 'shot.beat.videoprompt', r.model_id, r.max_tokens, r.temperature
       FROM c_llm_routes r
-      WHERE r.skill = 'codex.profile.expand'
+      WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
-    // 注:codex.profile.expand 不物化进 c_llm_skills(代码默认即源;admin 编辑时才 upsert 落库,
-    // listSkills 是代码+DB 覆盖合并视图),其模板演进改代码即生效,无需迁移。
   }
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */

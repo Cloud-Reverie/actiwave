@@ -388,6 +388,14 @@ export type CodexEntityUpdateInput = z.infer<typeof CodexEntityUpdateSchema>;
 
 /** 拍级视频 prompt 生成(ADR-026):template=确定性组装秒回;ai=skill 双提示词(30~90s)。
  *  无副作用——结果由前端写进画布草稿,随保存落库(Beat.videoprompt 快照)。 */
+/** 实体类型 → 卡简介扩写 skill key(server skills.ts 同名映射的共享副本;custom 共用 item 的) */
+export const PROFILE_EXPAND_SKILL_OF_TYPE: Record<(typeof CODEX_ENTITY_TYPE_VALUES)[number], string> = {
+  character: "codex.entity.character.profile.expand",
+  scene: "codex.entity.scene.profile.expand",
+  item: "codex.entity.item.profile.expand",
+  custom: "codex.entity.item.profile.expand",
+};
+
 export const beatVideoPromptGenerateEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/videoprompt/generate",

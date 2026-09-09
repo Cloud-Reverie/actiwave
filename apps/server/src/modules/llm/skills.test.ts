@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SKILLS, buildMessages, tidyPrompt } from "./skills";
+import { PROFILE_EXPAND_SKILL_OF_TYPE, SKILLS, buildMessages, tidyPrompt } from "./skills";
 
 /** shot.beat.videoprompt(ADR-026):AI 分支的确定性部分——变量兜底与消息组装。
  *  真模型调用(30~90s)不入单测;JSON 抽取/校验由 @actiwave/llm generateStructured 自测覆盖。 */
@@ -55,14 +55,31 @@ describe("shot.beat.videoprompt skill", () => {
   });
 });
 
-/** codex.profile.expand:作品上下文注入(叙事根/画风)与空白简介兜底 */
-describe("codex.profile.expand skill", () => {
-  const def = SKILLS["codex.profile.expand"]!;
+/** codex.entity.*.profile.expand:按类型拆分后的三个 skill(模板所见即所得 + 作品上下文注入) */
+describe("codex.entity.*.profile.expand skills", () => {
+  const character = SKILLS["codex.entity.character.profile.expand"]!;
+  const scene = SKILLS["codex.entity.scene.profile.expand"]!;
+  const item = SKILLS["codex.entity.item.profile.expand"]!;
+
+  it("三个 skill 注册齐全,custom 映射共用 item 的", () => {
+    expect(character).toBeTruthy();
+    expect(scene).toBeTruthy();
+    expect(item).toBeTruthy();
+    expect(PROFILE_EXPAND_SKILL_OF_TYPE.custom).toBe("codex.entity.item.profile.expand");
+  });
+
+  it("场景模板所见即所得:类型纪律(禁止人物/定场图无人物)直接写进模板,不靠运行时分支", () => {
+    expect(scene.systemPrompt).toContain("不要出现人物");
+    expect(scene.systemPrompt).toContain("定场图");
+    expect(scene.userTemplate).toContain("扩写这个场景设定");
+    expect(character.systemPrompt).not.toContain("不要出现人物");
+    expect(character.systemPrompt).toContain("性格与外观");
+    expect(item.systemPrompt).toContain("形态、材质");
+  });
 
   it("注入 synopsis/stylePrompt 时进入 user 消息;空白简介兜底指向作品设定", () => {
-    const messages = buildMessages(def, null, {
+    const messages = buildMessages(character, null, {
       name: "谢明玦",
-      type: "character",
       profile: "",
       synopsis: "大胤王朝末年,权谋与战争交织的双线叙事",
       stylePrompt: "水墨工笔混合,冷青与暗金色调",
@@ -71,25 +88,17 @@ describe("codex.profile.expand skill", () => {
     expect(user).toContain("作品简介:大胤王朝末年,权谋与战争交织的双线叙事");
     expect(user).toContain("画风:水墨工笔混合,冷青与暗金色调");
     expect(user).toContain("结合上方作品设定合理发挥");
+    expect(user).toContain("扩写这个人物设定:名称「谢明玦」");
   });
 
   it("无作品上下文时占位「(未填)」,不阻塞扩写", () => {
-    const vars = def.variables({ name: "X", type: "scene" });
+    const vars = scene.variables({ name: "X" });
     expect(vars.synopsisHint).toBe("(未填)");
     expect(vars.styleHint).toBe("(未填)");
   });
 
-  it("类型纪律:场景扩写明确禁止人物(定场图要求纯画面无人物);人物/物品各有聚焦", () => {
-    const scene = def.variables({ type: "scene", name: "雁门关" });
-    expect(scene.typeRule).toContain("不要出现人物");
-    expect(scene.typeRule).toContain("定场图");
-    const character = def.variables({ type: "character", name: "X" });
-    expect(character.typeRule).toContain("聚焦人物本身");
-    const item = def.variables({ type: "item", name: "X" });
-    expect(item.typeRule).toContain("聚焦物品本体");
-    // 进 user 消息(不是死变量)
-    const messages = buildMessages(def, null, { type: "scene", name: "雁门关" });
-    expect(messages[1]!.content).toContain("不要出现人物");
+  it("旧单键 skill 已删除(调用方应改走类型键)", () => {
+    expect(SKILLS["codex.profile.expand"]).toBeUndefined();
   });
 });
 
