@@ -245,14 +245,19 @@ function GameScreen({
     setVideoDone(!beatVideo);
   }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
 
-  // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍预载到另一槽,交叉淡化换拍 ----
+  // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍 fetch 为 Blob 预载到另一槽,交叉淡化换拍 ----
+  // 播放一律靠 autoPlay 属性原生触发(本环境的 Chromium 对无手势 JS play() 会强制暂停),翻转后以 load() kick。
   const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
+  const blobMap = useRef<Map<string, string>>(new Map()); // 原始 url → objectURL
+  const blobFetching = useRef<Set<string>>(new Set());
+  const [blobTick, setBlobTick] = useState(0);
   const [buffer, setBuffer] = useState<{
     slots: [{ url: string } | null, { url: string } | null];
     active: 0 | 1;
     /** 想切到但尚未就绪的槽(就绪后翻 active;期间旧画面继续显示,不落黑底) */
     pending?: 0 | 1;
   }>({ slots: [null, null], active: 0 });
+  const srcOf = (url: string) => blobMap.current.get(url) ?? url;
 
   // 新拍到来:把当前拍视频安排进槽。命中预载槽 → 就绪立即切,未就绪挂 pending;
   // 未预载 → 占用非活跃槽(旧画面保持显示)并 pending,等 onCanPlay。
@@ -263,7 +268,7 @@ function GameScreen({
       const other = (b.active === 0 ? 1 : 0) as 0 | 1;
       if (b.slots[other]?.url === beatVideo) {
         const el = videoRefs.current[other];
-        return el && el.readyState >= 2 ? { slots: b.slots, active: other } : { ...b, pending: other };
+        return el && el.readyState >= 2 ? { slots: b.slots, active: other, pending: undefined } : { ...b, pending: other };
       }
       const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
       slots[other] = { url: beatVideo };
@@ -271,25 +276,47 @@ function GameScreen({
     });
   }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
 
-  // 预载下一拍视频/背景(引擎纯读路由;选择卡与结局处 peek 为 null,不预载)
+  // 预载下一拍(fetch 为 Blob,换拍即秒开)/背景图(引擎纯读路由;选择卡与结局处 peek 为 null)
   useEffect(() => {
     if (!beatCmd || !engineState) return;
     const next = peekNextBeat(engineState, bundle);
     const nextUrl = next?.videoUrl;
-    if (nextUrl) {
-      setBuffer((b) => {
-        if (b.slots.some((s) => s?.url === nextUrl)) return b;
-        const inactive = (b.active === 0 ? 1 : 0) as 0 | 1;
-        const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
-        slots[inactive] = { url: nextUrl };
-        return { ...b, slots };
-      });
+    const cancelled = { v: false };
+    if (nextUrl && !blobMap.current.has(nextUrl) && !blobFetching.current.has(nextUrl)) {
+      blobFetching.current.add(nextUrl);
+      fetch(nextUrl)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((blob) => {
+          if (cancelled.v) return;
+          blobMap.current.set(nextUrl, URL.createObjectURL(blob));
+          setBlobTick((x) => x + 1);
+        })
+        .catch(() => undefined) // 预载失败:换拍时回退原 url 网络加载
+        .finally(() => blobFetching.current.delete(nextUrl));
     }
     if (next?.bgUrl) {
       const img = new Image();
       img.src = next.bgUrl; // 预热浏览器缓存
     }
+    return () => {
+      cancelled.v = true;
+    };
   }, [videoKey, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
+
+  // 非活跃槽拿到 Blob 后升级 src(blob 秒载,autoPlay=false 不会播,静待就绪)
+  useEffect(() => {
+    if (blobTick < 1) return;
+    setBuffer((b) => {
+      const inactive = (b.active === 0 ? 1 : 0) as 0 | 1;
+      const url = b.slots[inactive]?.url;
+      if (!url) return b;
+      const blobUrl = blobMap.current.get(url);
+      if (!blobUrl || b.slots[inactive]!.url === blobUrl) return b;
+      const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
+      slots[inactive] = { url: blobUrl };
+      return { ...b, slots };
+    });
+  }, [blobTick]);
 
   // pending 槽就绪 → 翻转 active(交叉淡化由 opacity transition 完成)
   const handleCanPlay = (i: 0 | 1) => {
@@ -299,23 +326,18 @@ function GameScreen({
     });
   };
 
-  // 播放驱动:活跃槽承载当前拍时从头播放;预载槽保持静停(不播、不重置)
+  // 翻转/换拍后 kick:对承载当前拍却还没播的 active 槽置 autoplay 并 load() 重载,原生自动开播。
+  // (React 对已挂载元素的 autoPlay property 更新不写 DOM,必须手动置位;load 算法末尾按 flag 自动播放)
   useEffect(() => {
-    if (view.kind !== "beat") return; // choices 等待时保持停帧,不重播
-    const i = buffer.active;
-    const el = videoRefs.current[i];
-    const url = buffer.slots[i]?.url;
+    if (view.kind !== "beat") return; // choices 等待时保持停帧
+    const el = videoRefs.current[buffer.active];
+    const url = buffer.slots[buffer.active]?.url;
     if (!el || !url || url !== beatVideo) return;
-    if (el.dataset.playingFor === videoKey) return;
-    el.dataset.playingFor = videoKey;
-    try {
-      el.currentTime = 0;
-    } catch {
-      /* 元素未就绪时忽略,preload 会定位到 0 */
-    }
-    el.play().catch(() => undefined); // 自动播放策略拦截时等用户点击后自然触发
+    if (!el.paused || el.currentTime > 0.1 || el.ended) return; // 已在播/已播过
+    el.autoplay = true;
+    el.load();
   });
-  // 非活跃槽暂停(画面冻结在最后帧,加载继续)
+  // 非活跃槽暂停(画面冻结在最后帧)
   useEffect(() => {
     const other = (buffer.active === 0 ? 1 : 0) as 0 | 1;
     const el = videoRefs.current[other];
@@ -369,8 +391,8 @@ function GameScreen({
       {/* 背景层(有拍视频时由视频层取代) */}
       {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={styles.bg} /> : null}
       {!visualVideo && !visual?.bgUrl ? <div style={styles.bgFallback} /> : null}
-      {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍;另一槽预载下一拍。
-          交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧,任何时刻不落黑底。 */}
+      {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);
+          另一槽持有下一拍 Blob 预载。交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧。 */}
       {visualVideo
         ? buffer.slots.map((slot, i) => {
             if (!slot) return null;
@@ -384,7 +406,8 @@ function GameScreen({
                   // attribute 判定:缺失时视为有声自动播放,播放开始后会被浏览器强制暂停。
                   el?.setAttribute("muted", "");
                 }}
-                src={slot.url}
+                autoPlay={isActive}
+                src={srcOf(slot.url)}
                 muted
                 playsInline
                 preload="auto"
