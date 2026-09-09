@@ -251,6 +251,8 @@ function GameScreen({
   // 画面保留:选择卡弹出时沿用当前拍画面(视频停在最后一帧),不黑屏
   const lastBeatRef = useRef<{ bgUrl?: string; sprites: SpriteView[]; videoUrl?: string } | null>(null);
   if (beatCmd) lastBeatRef.current = { bgUrl: beatCmd.bgUrl, sprites: beatCmd.sprites, videoUrl: beatCmd.videoUrl };
+  // 选项悬停高亮(内联样式无 :hover,以状态记当前悬停项)
+  const [hoverOptionId, setHoverOptionId] = useState<string | null>(null);
 
   if (view.kind === "select") {
     return (
@@ -346,7 +348,14 @@ function GameScreen({
             {cmd.narration ? <p style={styles.choiceNarration}>{cmd.narration}</p> : null}
             <div style={styles.choiceBox}>
               {cmd.options.map((o) => (
-                <button type="button" key={o.id} style={styles.choiceBtn} onClick={() => onSelectOption(o.id)}>
+                <button
+                  type="button"
+                  key={o.id}
+                  style={hoverOptionId === o.id ? styles.choiceBtnHover : styles.choiceBtn}
+                  onMouseEnter={() => setHoverOptionId(o.id)}
+                  onMouseLeave={() => setHoverOptionId((cur) => (cur === o.id ? null : cur))}
+                  onClick={() => onSelectOption(o.id)}
+                >
                   <span style={styles.choiceBullet}>▸</span>
                   {o.label}
                 </button>
@@ -433,6 +442,7 @@ const styles: Record<string, React.CSSProperties> = {
   choiceNarration: { margin: 0, padding: "0 4px", fontSize: 14.5, lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
   choiceBox: { display: "flex", flexDirection: "column", gap: 8 },
   choiceBtn: { display: "flex", alignItems: "flex-start", gap: 8, padding: "11px 13px", fontSize: 14.5, textAlign: "left", lineHeight: 1.55, color: INK, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 9, cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
+  choiceBtnHover: { display: "flex", alignItems: "flex-start", gap: 8, padding: "11px 13px", fontSize: 14.5, textAlign: "left", lineHeight: 1.55, color: "#fff", background: "rgba(125,211,252,.14)", border: `1px solid ${ACCENT}`, borderRadius: 9, cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
   choiceBullet: { color: ACCENT, flexShrink: 0 },
 
   // 选角画面
