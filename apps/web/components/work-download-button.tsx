@@ -1,0 +1,91 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import type { WorkDownload } from "@actiwave/api";
+
+/**
+ * 消费端「下载 App」按钮 + 平台弹层:每平台一行,有产物(最新 done 导出)点亮可下载,
+ * 未上线平台置灰「敬请期待」。现阶段仅 macos-app 有产物;后续 target 上线即自动点亮。
+ * 消费端是深色主题,弹层自带深色样式(不走创作端浅色 Modal)。
+ * 弹层必须 portal 到 body:.work-card:hover 带 transform,会让卡内 fixed 元素
+ * 以卡片为 containing block(弹层被钉进卡片里),portal 挂 body 才能真正全屏居中。
+ */
+
+const PLATFORMS = [
+  { target: "macos-app", label: "macOS", desc: "Mac 应用(.app.zip)" },
+  { target: "windows-app", label: "Windows", desc: "exe 安装包" },
+  { target: "steam", label: "Steam", desc: "Steam 版" },
+  { target: "ios", label: "iOS", desc: "App Store" },
+  { target: "android", label: "Android", desc: "APK 安装包" },
+] as const;
+
+function formatMB(bytes: number): string {
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+export function WorkDownloadButton({ title, downloads }: { title: string; downloads: WorkDownload[] }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const mac = downloads.find((d) => d.target === "macos-app");
+
+  return (
+    <>
+      <button type="button" className="work-card-btn" onClick={() => setOpen(true)}>
+        下载 App
+      </button>
+      {open &&
+        createPortal(
+          <div className="dl-mask" role="presentation" onClick={() => setOpen(false)}>
+            <div
+              className="dl-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`下载《${title}》`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="dl-modal-head">
+                <h4>下载《{title}》</h4>
+                <button type="button" className="dl-close" aria-label="关闭" onClick={() => setOpen(false)}>
+                  ✕
+                </button>
+              </div>
+              <ul className="dl-list">
+                {PLATFORMS.map((p) => {
+                  const d = downloads.find((x) => x.target === p.target);
+                  return (
+                    <li key={p.target} className={d ? "dl-row" : "dl-row off"}>
+                      <div className="dl-row-info">
+                        <span className="dl-row-label">{p.label}</span>
+                        <span className="dl-row-desc">{d ? `v${d.version} · ${p.desc}` : p.desc}</span>
+                      </div>
+                      {d ? (
+                        <a className="dl-row-action" href={d.url} download>
+                          下载{d.sizeBytes != null ? ` · ${formatMB(d.sizeBytes)}` : ""}
+                        </a>
+                      ) : (
+                        <span className="dl-row-action dim">敬请期待</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {mac && (
+                <p className="dl-note">macOS 应用为 ad-hoc 签名:首次打开需右键 → 打开(或先执行 xattr -cr 清除隔离)。</p>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

@@ -398,3 +398,5 @@
 - **代价/后果**:builder 是第三进程(server/agent/builder),生产需 mac 构建机连回 Postgres;engine.js 是构建产物不进 git(改动 runtime-core 需重跑 build:engine);Flutter 侧坑(P-51)全量带入正式工程。
 
 **远程模式(2026-09-10 补)**:builder 不连 DB,改为纯出站 HTTP 轮询线上 server——领任务(`GET /api/builder/tasks/next`)/心跳(`POST /tasks/heartbeat`)/交产物(`POST /tasks/result`,multipart zip)。鉴权=BUILDER_TOKEN Bearer(环境注入,不落库;@Public() 旁路用户 JWT)。bundle/资产经 server 转发(`/tasks/:jobId/bundle` + `/api/files/*`),产物落线上 storage。本地模式(连本机 Postgres+storage)保留作 dev 全链路验证。**构建机与线上解耦**:mac 构建机偶尔在线时任务在线上堆着,开机后 builder 自动续跑;生产 compose 只传 BUILDER_TOKEN,builder 不在 compose 里(是外部常驻进程)。
+
+**队列收尾与产物体积(2026-09-10 补二)**:① pg-boss job 的 id 直接用 c_export_jobs 行 id,交产物端按同一 id `complete`;claim 端见终态/缺行就地 complete(幂等清历史重投)——fetch 抢占式消费不 complete 会被 maintenance 过期重投,无限重跑已完成构建(P-53)。builder 断联未交产物的,靠过期重投自动重试(与 30 分钟僵尸清理并存双保险)。② `totalBytes` 语义=产物 zip 实际字节(下载体积),不是资产合计——远程/本地两模式一致;消费端 `/api/works` 列表与详情内嵌 `downloads` 投影(每 target 最新 done 导出:url/sizeBytes/version),下载弹层按平台点亮,后续 Windows/Steam/iOS/Android target 上线即自动亮。

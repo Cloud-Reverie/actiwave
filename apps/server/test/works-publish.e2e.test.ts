@@ -255,6 +255,31 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(bundleV9.statusCode).toBe(404);
   });
 
+  it("导出产物 done → works 列表/详情带 downloads(下载弹层数据源)", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(created.statusCode).toBe(201);
+    const jobId = created.json().id as string;
+    // 模拟 builder 交产物:置 done + storageKey + 产物大小(跳过真实 flutter 构建)
+    await pg`update c_export_jobs set status = 'done', storage_key = ${`${projectId}/exports/${jobId}.app.zip`}, file_count = 3, total_bytes = 108550966, updated_at = now() where id = ${jobId}`;
+
+    const list = await app.inject({ method: "GET", url: "/api/works?limit=10" });
+    expect(list.statusCode).toBe(200);
+    const items = list.json().items as Array<{ id: string; downloads: unknown[] }>;
+    expect(items.every((w) => Array.isArray(w.downloads))).toBe(true); // 无产物项目=空数组
+    const item = items.find((w) => w.id === projectId)!;
+    expect(item.downloads).toHaveLength(1);
+    expect(item.downloads[0]).toMatchObject({ target: "macos-app", version: 1, sizeBytes: 108550966 });
+    expect((item.downloads[0] as { url: string }).url).toContain("/api/files/");
+
+    const detail = await app.inject({ method: "GET", url: `/api/works/${projectId}` });
+    expect(detail.json().downloads).toHaveLength(1);
+  });
+
   it("再 publish → v2;v1 bundle 不变", async () => {
     const v1 = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
     const pub = await app.inject({

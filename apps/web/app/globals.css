@@ -3478,13 +3478,15 @@ tr.beat-anchored td.beat-anchor-cell {
   overflow: hidden;
   background: #131a26;
   border: 1px solid #263247;
-  text-decoration: none;
-  color: inherit;
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 .work-card:hover {
   transform: translateY(-3px);
   border-color: #7dd3fc;
+}
+.work-card-media {
+  display: block;
+  text-decoration: none;
 }
 .work-card-cover {
   aspect-ratio: 16 / 9;
@@ -3511,6 +3513,13 @@ tr.beat-anchored td.beat-anchor-cell {
   margin: 0;
   font-size: 16px;
 }
+.work-card-body h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.work-card-body h3 a:hover {
+  color: #7dd3fc;
+}
 .work-card-synopsis {
   margin: 0;
   font-size: 13px;
@@ -3524,6 +3533,135 @@ tr.beat-anchored td.beat-anchor-cell {
 .work-card-meta {
   margin: 0;
   font-size: 12px;
+  color: rgba(232, 236, 241, 0.45);
+}
+.work-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.work-card-btn {
+  flex: 1;
+  text-align: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #33415c;
+  background: #1b2536;
+  color: rgba(232, 236, 241, 0.85);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.work-card-btn:hover {
+  border-color: #7dd3fc;
+}
+.work-card-btn.primary {
+  background: #7dd3fc;
+  border-color: #7dd3fc;
+  color: #0b1220;
+  font-weight: 600;
+}
+.work-card-btn.primary:hover {
+  background: #a5e3fc;
+  border-color: #a5e3fc;
+}
+
+/* 消费端下载弹层(深色主题;平台行,无产物置灰) */
+.dl-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(8, 12, 20, 0.62);
+  display: grid;
+  place-items: center;
+}
+.dl-modal {
+  width: min(400px, calc(100vw - 32px));
+  background: #101825;
+  border: 1px solid #2c3a52;
+  border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  padding: 14px 16px 16px;
+}
+.dl-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dl-modal-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.dl-close {
+  border: none;
+  background: none;
+  color: rgba(232, 236, 241, 0.55);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.dl-close:hover {
+  color: #e8ecf1;
+  background: rgba(232, 236, 241, 0.08);
+}
+.dl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #263247;
+  border-radius: 10px;
+  background: #131a26;
+}
+.dl-row.off {
+  opacity: 0.45;
+}
+.dl-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dl-row-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.dl-row-desc {
+  font-size: 12px;
+  color: rgba(232, 236, 241, 0.5);
+}
+.dl-row-action {
+  font-size: 13px;
+  color: #7dd3fc;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dl-row-action:hover {
+  text-decoration: underline;
+}
+.dl-row-action.dim {
+  color: rgba(232, 236, 241, 0.45);
+  cursor: default;
+}
+.dl-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
   color: rgba(232, 236, 241, 0.45);
 }
 .works-empty {

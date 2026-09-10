@@ -1,9 +1,9 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { cAssets, cProjects, cProjectVersions, users } from "@actiwave/db";
+import { cAssets, cExportJobs, cProjects, cProjectVersions, users } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
-import type { WorksDetail, WorksListItem } from "@actiwave/api";
+import type { WorkDownload, WorksDetail, WorksListItem } from "@actiwave/api";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { ProjectsRepository } from "../projects/projects.repository";
 
@@ -54,6 +54,7 @@ export class WorksService {
       if (!cur || v.version > cur.version) latestByProject.set(v.projectId, { version: v.version, publishedAt: v.publishedAt });
     }
     const coverUrlOf = await this.resolveCovers(page.map((r) => ({ id: r.id, coverAssetId: r.coverAssetId })));
+    const downloadsOf = await this.resolveDownloads(page.map((r) => r.id));
 
     const items: WorksListItem[] = page.map((r) => {
       const latest = latestByProject.get(r.id);
@@ -65,6 +66,7 @@ export class WorksService {
         author: { id: r.ownerId, nickname: r.authorNickname },
         latestVersion: latest?.version ?? 0,
         publishedAt: (latest?.publishedAt ?? new Date(0)).toISOString(),
+        downloads: downloadsOf.get(r.id) ?? [],
       };
     });
     return { items, nextCursor: hasMore ? (offset + query.limit).toString(36) : null };
@@ -95,6 +97,7 @@ export class WorksService {
       ? (await db.select({ publishedAt: cProjectVersions.publishedAt }).from(cProjectVersions).where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.version, version))))
       : [];
     const coverUrlOf = await this.resolveCovers([{ id: row.id, coverAssetId: row.coverAssetId }]);
+    const downloadsOf = await this.resolveDownloads([row.id]);
     return {
       id: row.id,
       title: row.title,
@@ -104,6 +107,7 @@ export class WorksService {
       latestVersion: version,
       publishedAt: (publishedAt?.publishedAt ?? new Date(0)).toISOString(),
       premise: row.premise,
+      downloads: downloadsOf.get(row.id) ?? [],
     };
   }
 
@@ -145,6 +149,39 @@ export class WorksService {
     for (const x of withCover) {
       const url = x.coverAssetId ? urlByAsset.get(x.coverAssetId) : undefined;
       if (url) out.set(x.id, url);
+    }
+    return out;
+  }
+
+  /** 批量解析可下载产物(每个 projectId+target 取最新 done 导出;下载弹层按平台点亮) */
+  private async resolveDownloads(projectIds: string[]): Promise<Map<string, WorkDownload[]>> {
+    const out = new Map<string, WorkDownload[]>();
+    if (projectIds.length === 0) return out;
+    const rows = await db
+      .select({
+        projectId: cExportJobs.projectId,
+        target: cExportJobs.target,
+        version: cExportJobs.version,
+        storageKey: cExportJobs.storageKey,
+        totalBytes: cExportJobs.totalBytes,
+        createdAt: cExportJobs.createdAt,
+      })
+      .from(cExportJobs)
+      .where(and(inArray(cExportJobs.projectId, projectIds), eq(cExportJobs.status, "done")));
+    // 同 target 多版本(或重复导出)取最新:version 大者优先,再比 createdAt
+    const latest = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const key = `${r.projectId}:${r.target}`;
+      const cur = latest.get(key);
+      if (!cur || r.version > cur.version || (r.version === cur.version && r.createdAt > cur.createdAt)) {
+        latest.set(key, r);
+      }
+    }
+    for (const r of latest.values()) {
+      if (!r.storageKey) continue; // done 态必有 storageKey,防御性跳过
+      const list = out.get(r.projectId) ?? [];
+      list.push({ target: r.target, url: storage.publicUrl(r.storageKey), sizeBytes: r.totalBytes, version: r.version });
+      out.set(r.projectId, list);
     }
     return out;
   }

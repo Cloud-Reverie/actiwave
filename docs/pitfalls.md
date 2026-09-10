@@ -33,6 +33,8 @@
 | P-21 | 工程纪律 | 大规模改名后必须强制干净重建,增量 tsc/dev watch 会残留坏 emit |
 | P-22 | Docker 与部署 | Rocky/RHEL 部署三件套:SELinux 反代布尔、nginx 1.20 无独立 http2 指令、firewalld 放行 |
 | P-23 | 运行时与解析 | dev 孤儿进程多写者竞争:run.sh 失败残留的 dev.mjs 会互相覆盖 dist,产出发射残缺 |
+| P-53 | 队列 | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑已完成任务 |
+| P-54 | Web UI | hover transform 卡片内的 fixed 弹层会被钉在卡片里,弹层一律 portal 到 body |
 
 ## 详情
 
@@ -303,3 +305,13 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 根因:非交互子进程不读 .zshrc;`-l`(login)读 .zprofile 不读 .zshrc;`-i`(interactive)读 .zshrc 但参数数组在 spawn 里被错误拼接。
 - 对策:builder 内 `spawn("zsh", ["-ic", "flutter build macos --release"])`——命令与参数拼成一个字符串(内部安全,cmd 来自代码常量);启动检测 `zsh -ic "command -v flutter"`。`-i` 会打 gitstatus 告警(无害,exit=0)。
 - 附带:`.zshrc` 里 flutter 路径大小写(`/Users/softwind/SDK/flutter` vs 实际 `/Users/softwind/sdk/flutter`)在 macOS 大小写不敏感下被掩盖,非交互 shell 不读 .zshrc 时暴露——AI 协作/CI 显式 `export PATH` 最稳(见 P-51 #7)。
+
+#### P-53 · pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务(2026-09-10)
+- 症状:builder 交产物后任务行已 done,但每次 builder 重启都「领取」同一批旧任务重新 flutter build + 重传 100MB 产物;任务队列页反复闪「flutter 构建中…」。
+- 根因:`boss.fetch()` 抢占式取走 job 后进入 active 态,业务侧(`c_export_jobs`)终态≠pg-boss 终态;从不 `boss.complete()` 的 job 到期后被 pg-boss maintenance 判超时,从 active 退回 retry 重投——形成「已完成任务无限重跑」循环。
+- 对策(ADR-034 补):入队 `send` 用业务主键当 boss job id(`{ id: row.id }`),交产物端按同一 id `complete`;claim 端见终态/缺行就就地 complete(幂等清历史重投);complete 失败只告警,残留 job 靠重投后 claim 自愈。崩溃恢复语义保留:builder 领取后死掉 → job 过期重投重试。
+
+#### P-54 · 带 hover transform 的卡片内不能直接渲染 fixed 弹层,须 portal 到 body(2026-09-10)
+- 症状:消费端卡片「下载 App」弹层被钉死在卡片盒内(遮罩只有卡片大小、弹层溢出错位),且行为随鼠标是否悬停变化。
+- 根因:`.work-card:hover { transform: translateY(-3px) }`——任何祖先的 transform(哪怕是 hover 才出现)都会成为 `position: fixed` 后代的 containing block,fixed 退化成相对该祖先定位;点按钮时指针必然悬停在卡片上,transform 必然生效。
+- 对策:组件内弹层用 `createPortal(<overlay/>, document.body)` 挂到 body;今后任何「卡片 hover 有 transform + 卡内有 Modal/浮层」的组合都走 portal。

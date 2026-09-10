@@ -1,11 +1,24 @@
 import { z } from "zod";
 import type { PlayBundle } from "@actiwave/runtime-core";
+import { EXPORT_TARGET_VALUES } from "@actiwave/db";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**
  * 消费域契约(ADR-028):/api/works*——全部匿名(@Public),作品发现与播放。
  * 状态语义:offline 一律 404;unlisted 直链可玩(不进列表);private 一律 404。
  */
+
+/** 可下载产物(每个 target 取最新 done 的导出;消费端下载弹层按平台点亮) */
+export const WorkDownloadSchema = z.object({
+  target: z.enum(EXPORT_TARGET_VALUES),
+  /** 产物下载路径(/api/files 直出) */
+  url: z.string(),
+  /** 产物 zip 实际大小(字节;展示下载体积) */
+  sizeBytes: z.number().int().nullable(),
+  /** 产物对应的发布版本号 */
+  version: z.number().int(),
+});
+export type WorkDownload = z.infer<typeof WorkDownloadSchema>;
 
 export const WorksListItemSchema = z.object({
   id: z.uuid(),
@@ -15,6 +28,7 @@ export const WorksListItemSchema = z.object({
   author: z.object({ id: z.uuid(), nickname: z.string() }),
   latestVersion: z.number().int(),
   publishedAt: z.string(), // 最新版本发布时间(ISO)
+  downloads: z.array(WorkDownloadSchema), // 各平台可下载产物(无则空数组)
 });
 export type WorksListItem = z.infer<typeof WorksListItemSchema>;
 
