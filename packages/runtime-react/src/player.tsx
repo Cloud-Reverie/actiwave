@@ -549,9 +549,10 @@ const styles: Record<string, React.CSSProperties> = {
   hint: { fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
   iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.25)", background: "rgba(8,10,16,.5)", color: INK, cursor: "pointer", fontSize: 14 },
   iconBtnActive: { borderColor: ACCENT, color: ACCENT, background: "rgba(125,211,252,.15)" },
-  brand: { position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2 },
+  brand: { position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2, zIndex: 5 },
 
-  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "4vh", width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9 },
+  // z 层序:视频槽 z=2/1,文本框与底部水印必须压在视频上(否则拍级视频盖住字幕),低于 HUD(5)/选择卡(6)
+  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "4vh", width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9, zIndex: 5 },
   narration: { margin: "0 0 8px", color: "rgba(232,236,241,.85)" },
   dialogueLine: { margin: "2px 0" },
   speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
