@@ -382,8 +382,8 @@ export function useCreatorTasks(limit = 50) {
     queryFn: () => api.creatorTasks(limit),
     refetchOnWindowFocus: false,
     refetchInterval: (query) => {
-      const tasks = query.state.data?.tasks ?? [];
-      return tasks.some((t) => t.status === "pending" || t.status === "generating") ? 3000 : false;
+      const items = query.state.data?.items ?? [];
+      return items.some((t) => t.status === "pending" || t.status === "running") ? 3000 : false;
     },
   });
 }

@@ -52,6 +52,12 @@ export const creatorExportsCreateEndpoint = defineEndpoint({
   },
 });
 
+/** 任务队列页的导出任务行(c_export_jobs + 项目名;跨项目) */
+export const ExportQueueItemSchema = ExportJobSchema.extend({
+  projectTitle: z.string(),
+});
+export type ExportQueueItem = z.infer<typeof ExportQueueItemSchema>;
+
 export const creatorExportsListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/exports",

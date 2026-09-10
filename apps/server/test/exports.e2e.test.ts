@@ -211,4 +211,31 @@ describe("导出域(e2e,ADR-034)", () => {
     expect(list[1].status).toBe("failed"); // 僵尸被清理
     expect(list[1].error).toContain("超时");
   });
+
+  it("任务队列统一视图:导出任务进 /api/creator/tasks(kind=export,归属过滤)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/creator/tasks?limit=50",
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const items = res.json().items as Array<{
+      id: string;
+      kind: string;
+      status: string;
+      title: string;
+      projectTitle: string;
+      assetTask: unknown | null;
+      exportJob: { version: number } | null;
+    }>;
+    const mine = items.filter((x) => x.kind === "export");
+    expect(mine.length).toBeGreaterThanOrEqual(1);
+    expect(mine[0].exportJob).not.toBeNull();
+    expect(mine[0].title).toContain("v1");
+    expect(mine[0].projectTitle).toBe("导出测试");
+    expect(mine[0].assetTask).toBeNull();
+    // 资产任务同样在列且归一状态(pending 停留态)
+    const assetItem = items.find((x) => x.kind === "asset");
+    if (assetItem) expect(assetItem.exportJob).toBeNull();
+  });
 });

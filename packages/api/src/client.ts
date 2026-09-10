@@ -129,6 +129,8 @@ import {
   AssetInfoSchema,
   AssetGenerateSchema,
   AssetTaskSchema,
+  TaskQueueItemSchema,
+  type TaskQueueItem,
   assetAdoptEndpoint,
   assetBeatListEndpoint,
   assetGenerateEndpoint,
@@ -550,9 +552,9 @@ export const api = {
       z.object({ ok: z.boolean() }).parse(d),
     ),
   /** 任务队列:本用户的 agent 生成任务全量(进行中/完成/失败) */
-  creatorTasks: (limit = 50): Promise<{ tasks: AssetTask[] }> =>
+  creatorTasks: (limit = 50): Promise<{ items: TaskQueueItem[] }> =>
     request("GET", `${assetTaskListEndpoint.path}?limit=${limit}`).then((d) =>
-      z.object({ tasks: z.array(AssetTaskSchema) }).parse(d),
+      z.object({ items: z.array(TaskQueueItemSchema) }).parse(d),
     ),
   /** 按拍查产物(分镜弹层恢复首帧/视频任务;新→旧,首帧=image 视频=video 各取最新) */
   creatorBeatAssets: (id: string, shotId: string, beatId: string): Promise<{ assets: AssetInfo[] }> =>

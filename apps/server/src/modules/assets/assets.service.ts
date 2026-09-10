@@ -28,7 +28,8 @@ import {
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cProjects } from "@actiwave/db";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects } from "@actiwave/db";
+import type { AssetTask, TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
@@ -551,8 +552,8 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 任务队列(创作端 /create/tasks):本用户的 agent 生成任务全量视图。
-   * c_assets 单源(项目删除会级联删资产,故 projectTitle 必命中);
+   * 任务队列(创作端 /create/tasks):统一视图 = AI 生成(c_assets) + 导出构建
+   * (c_export_jobs)按 createdAt 归并。c_assets 单源(项目删除会级联删资产);
    * 项目名/实体名各一次批量查询补齐,避免逐条 N+1。
    */
   async listTasks(user: AuthUser, limit: number) {
@@ -581,8 +582,7 @@ export class AssetsService implements OnModuleInit {
 
     const str = (v: unknown) => (typeof v === "string" ? v : null);
     const num = (v: unknown) => (typeof v === "number" ? v : null);
-    return {
-      tasks: rows.map((row) => {
+    const assetTasks: AssetTask[] = rows.map((row) => {
         const p = (row.provenance ?? {}) as Record<string, unknown>;
         const entitySlug = str(p.entitySlug);
         const meta = (row.meta ?? {}) as Record<string, unknown>;
@@ -625,8 +625,91 @@ export class AssetsService implements OnModuleInit {
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         };
-      }),
+      });
+
+    // ---- 导出构建任务(c_export_jobs,归属=项目 owner;倒序 20 条) ----
+    const exportRows = await db
+      .select({ job: cExportJobs, projectTitle: cProjects.title })
+      .from(cExportJobs)
+      .innerJoin(cProjects, eq(cExportJobs.projectId, cProjects.id))
+      .where(eq(cProjects.ownerId, user.id))
+      .orderBy(desc(cExportJobs.createdAt))
+      .limit(20);
+
+    // ---- 统一投影归并(按 createdAt 新→旧,截 limit) ----
+    const KIND_LABEL: Record<string, string> = { image: "图片生成", video: "视频生成", audio: "音频生成", other: "生成" };
+    const STATUS_MAP: Record<string, "pending" | "running" | "done" | "failed"> = {
+      pending: "pending",
+      generating: "running",
+      ready: "done",
+      failed: "failed",
     };
+    const items = [
+      ...assetTasks.map((t): TaskQueueItem => {
+        const title = `${KIND_LABEL[t.kind] ?? "生成"}${t.entityName ? ` · ${t.entityName}` : ""}`;
+        const summary = (t.prompt ?? "").replace(/\s+/g, " ").slice(0, 60) || "—";
+        return {
+          id: t.id,
+          kind: "asset" as const,
+          status: STATUS_MAP[t.status] ?? "pending",
+          title,
+          summary,
+          projectId: t.projectId,
+          projectTitle: t.projectTitle,
+          resultUrl: t.url,
+          error: t.error,
+          createdAt: t.createdAt,
+          updatedAt: t.updatedAt,
+          assetTask: t,
+          exportJob: null,
+        };
+      }),
+      ...exportRows.map(({ job, projectTitle }): TaskQueueItem => {
+        const exportJob = {
+          id: job.id,
+          projectId: job.projectId,
+          version: job.version,
+          target: job.target,
+          status: job.status,
+          storageKey: job.storageKey,
+          downloadUrl: job.storageKey ? storage.publicUrl(job.storageKey) : null,
+          fileCount: job.fileCount,
+          totalBytes: job.totalBytes,
+          error: job.error,
+          createdAt: job.createdAt.toISOString(),
+          updatedAt: job.updatedAt.toISOString(),
+          projectTitle,
+        };
+        const mb = exportJob.totalBytes != null ? `${(exportJob.totalBytes / 1048576).toFixed(1)}MB` : null;
+        const summary =
+          exportJob.status === "done"
+            ? `${exportJob.fileCount ?? 0} 个资产${mb ? ` · ${mb}` : ""}`
+            : exportJob.status === "failed"
+              ? (job.error ?? "构建失败").slice(0, 60)
+              : exportJob.status === "running"
+                ? "flutter 构建中…"
+                : "排队等待构建机…";
+        return {
+          id: job.id,
+          kind: "export" as const,
+          status: job.status,
+          title: `Mac 应用导出 v${job.version}`,
+          summary,
+          projectId: job.projectId,
+          projectTitle,
+          resultUrl: exportJob.downloadUrl,
+          error: job.error,
+          createdAt: job.createdAt.toISOString(),
+          updatedAt: job.updatedAt.toISOString(),
+          assetTask: null,
+          exportJob,
+        };
+      }),
+    ]
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .slice(0, limit);
+
+    return { items };
   }
 
   /** 采纳:tmp → 正式 key(脱离生命周期过期);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。

@@ -4,20 +4,20 @@ import { useState, type ReactNode } from "react";
 import { slotLabel } from "@/lib/slot-label";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
-import { useCreatorTasks, type AssetTask } from "@actiwave/api/react";
+import { useCreatorTasks, type AssetTask, type ExportQueueItem, type TaskQueueItem } from "@actiwave/api/react";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 
 /**
- * 任务队列(ADR-019):本用户触发的全部 agent 后台任务,数据源 = c_assets 状态机。
- * 输入 = provenance(prompt/skill/尺寸),输出 = 产物 URL 或失败原因;
- * 有进行中任务时 hook 自动轮询(3s),行点击看详情。
+ * 任务队列(统一视图):AI 生成任务(agent)与导出构建任务(builder)一个列表。
+ * 状态归一四态(pending/running/done/failed),行点击按 kind 开对应详情;
+ * 有进行中任务时 hook 自动轮询(3s)。
  */
 
-const STATUS_LABEL: Record<AssetTask["status"], string> = {
+const STATUS_LABEL: Record<TaskQueueItem["status"], string> = {
   pending: "排队中",
-  generating: "生成中",
-  ready: "已完成",
+  running: "进行中",
+  done: "已完成",
   failed: "失败",
 };
 
@@ -28,7 +28,7 @@ const KIND_LABEL: Record<AssetTask["kind"], string> = {
   other: "其他",
 };
 
-function StatusBadge({ status }: { status: AssetTask["status"] }) {
+function StatusBadge({ status }: { status: TaskQueueItem["status"] }) {
   return <span className={`task-status s-${status}`}>{STATUS_LABEL[status]}</span>;
 }
 
@@ -42,39 +42,32 @@ function formatTime(iso: string): string {
   return d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-/** 创作端 · 任务队列:agent 生成任务全量(跨项目),进行中自动刷新 */
+/** 创作端 · 任务队列:生成 + 构建统一列表(跨项目),进行中自动刷新 */
 export default function TasksPage() {
   const { data, isLoading, error } = useCreatorTasks();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const tasks = data?.tasks;
-  const selected = tasks?.find((t) => t.id === selectedId) ?? null;
-  const activeCount = tasks?.filter((t) => t.status === "pending" || t.status === "generating").length ?? 0;
+  const items = data?.items;
+  const selected = items?.find((t) => t.id === selectedId) ?? null;
+  const activeCount = items?.filter((t) => t.status === "pending" || t.status === "running").length ?? 0;
 
-  const columns: ListViewColumn<AssetTask>[] = [
+  const columns: ListViewColumn<TaskQueueItem>[] = [
     { key: "status", header: "状态", render: (t) => <StatusBadge status={t.status} /> },
-    { key: "kind", header: "类型", render: (t) => KIND_LABEL[t.kind] },
+    {
+      key: "kind",
+      header: "类型",
+      render: (t) =>
+        t.kind === "export" ? "构建 · Mac 应用" : `生成 · ${KIND_LABEL[t.assetTask?.kind ?? "other"]}`,
+    },
     { key: "project", header: "项目", render: (t) => t.projectTitle },
     {
-      key: "entity",
-      header: "卡片 · 槽位",
-      render: (t) =>
-        t.entityName ? (
-          <>
-            {t.entityName}
-            {t.items && t.items.length > 1 ? (
-              <em className="task-slot"> · {t.items.length} 张全套</em>
-            ) : (
-              t.slot && <em className="task-slot"> · {slotLabel(t.slot)}</em>
-            )}
-          </>
-        ) : (
-          <span className="hint">自由生成</span>
-        ),
-    },
-    {
-      key: "prompt",
-      header: "输入摘要",
-      render: (t) => <span className="task-prompt-cell" title={t.prompt ?? undefined}>{t.prompt ?? "—"}</span>,
+      key: "title",
+      header: "任务 · 摘要",
+      render: (t) => (
+        <>
+          {t.title}
+          <em className="task-slot"> · {t.summary}</em>
+        </>
+      ),
     },
     {
       key: "createdAt",
@@ -94,23 +87,70 @@ export default function TasksPage() {
         }
         banner={
           <p className="admin-page-hint">
-            创作端触发的 AI 生成任务(agent 后台执行);点击行查看输入与产出,进行中的任务完成后状态自动更新。
+            创作端触发的后台任务(AI 生成 · agent / 导出构建 · builder);点击行查看输入与产出,进行中的任务完成后状态自动更新。
           </p>
         }
         columns={columns}
-        rows={tasks}
+        rows={items}
         getRowKey={(t) => t.id}
         loading={isLoading}
         error={error instanceof Error ? error.message : null}
-        emptyText="还没有生成任务——在设定集实体卡点「AI 生成图」试试"
+        emptyText="还没有任务——在设定集实体卡点「AI 生成图」,或发布后导出 Mac 应用"
         onRowClick={(t) => setSelectedId(t.id)}
-        footer={<span className="hint">最多显示最近 50 条</span>}
+        footer={<span className="hint">最多显示最近 50 条(生成 + 构建)</span>}
       />
 
       <SideSheet open={selected !== null} title="任务详情" onClose={() => setSelectedId(null)}>
-        {selected && <TaskDetail key={selected.id} task={selected} />}
+        {selected?.kind === "asset" && selected.assetTask && <TaskDetail key={selected.id} task={selected.assetTask} />}
+        {selected?.kind === "export" && selected.exportJob && <ExportDetail job={selected.exportJob} />}
       </SideSheet>
     </>
+  );
+}
+
+/** 导出构建任务详情(ADR-034):元信息 + 产物下载 + 失败原因 */
+function ExportDetail({ job }: { job: ExportQueueItem }) {
+  const mb = job.totalBytes != null ? `${(job.totalBytes / 1048576).toFixed(1)}MB` : "—";
+  const rows: [string, ReactNode][] = [
+    ["项目", job.projectTitle],
+    ["目标", "Mac 应用(.app.zip)"],
+    ["版本", `v${job.version}`],
+    ["状态", <StatusBadge key="s" status={job.status} />],
+    ["资产 / 大小", `${job.fileCount ?? 0} 个 · ${mb}`],
+    ["创建时间", new Date(job.createdAt).toLocaleString("zh-CN")],
+    ["更新时间", new Date(job.updatedAt).toLocaleString("zh-CN")],
+  ];
+  return (
+    <div className="task-detail">
+      <section>
+        <h5>产物</h5>
+        {job.status === "done" && job.downloadUrl ? (
+          <p>
+            <a href={job.downloadUrl} download>
+              下载 .app.zip({mb})
+            </a>
+            <span className="hint" style={{ display: "block", marginTop: 6 }}>
+              ad-hoc 签名:首次打开需右键 → 打开(或终端 xattr -cr 清除隔离)
+            </span>
+          </p>
+        ) : job.status === "failed" ? (
+          <p className="form-error">{job.error ?? "构建失败(未记录原因)"}</p>
+        ) : (
+          <p className="hint">{job.status === "pending" ? "排队等待构建机领取…" : "构建机正在 flutter build…"}</p>
+        )}
+      </section>
+      <section>
+        <h5>任务信息</h5>
+        <dl className="task-meta">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
   );
 }
 

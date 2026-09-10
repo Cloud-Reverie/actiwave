@@ -1,6 +1,7 @@
 /** 资产契约(ADR-019 MVP#2):生成发起/状态/采纳;文件本体经 /api/files/* 或 CDN 直出 */
 import { z } from "zod";
 import { defineEndpoint } from "./common";
+import { ExportQueueItemSchema } from "./exports";
 
 export const AssetStatusSchema = z.enum(["pending", "generating", "ready", "failed"]);
 export type AssetStatus = z.infer<typeof AssetStatusSchema>;
@@ -82,6 +83,32 @@ export const AssetTaskSchema = z.object({
 });
 export type AssetTask = z.infer<typeof AssetTaskSchema>;
 
+/**
+ * 任务队列统一投影(生成 + 构建一个视图):status 归一四态
+ * (asset: generating→running / ready→done;export 原生四态)。
+ * assetTask/exportJob 二选一携带全量详情(侧栏按 kind 分支渲染)。
+ */
+export const TaskQueueItemSchema = z.object({
+  /** 排重 key:原始任务 id(assetId / export jobId) */
+  id: z.string().uuid(),
+  kind: z.enum(["asset", "export"]),
+  status: z.enum(["pending", "running", "done", "failed"]),
+  /** 一行标题(如「图片生成·林晚」「Mac 应用导出 v3」) */
+  title: z.string(),
+  /** 输入/产物摘要(一行) */
+  summary: z.string(),
+  projectId: z.string().uuid(),
+  projectTitle: z.string(),
+  /** 产物直链(asset 图/视频;export zip 下载) */
+  resultUrl: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  assetTask: AssetTaskSchema.nullable(),
+  exportJob: ExportQueueItemSchema.nullable(),
+});
+export type TaskQueueItem = z.infer<typeof TaskQueueItemSchema>;
+
 export const assetImagesetEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/assets/imageset",
@@ -102,11 +129,11 @@ export const assetImagesetEndpoint = defineEndpoint({
 export const assetTaskListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/tasks",
-  summary: "我的生成任务队列(进行中/完成/失败;agent 后台任务全量)",
+  summary: "任务队列(统一视图:AI 生成 + 导出构建;进行中自动轮询)",
   tag: "创作端",
   auth: true,
   query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }),
-  response: z.object({ tasks: z.array(AssetTaskSchema) }),
+  response: z.object({ items: z.array(TaskQueueItemSchema) }),
   successStatus: 200,
 });
 

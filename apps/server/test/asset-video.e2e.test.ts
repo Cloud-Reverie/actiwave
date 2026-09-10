@@ -141,8 +141,9 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(tasks.statusCode).toBe(200);
-    const t = tasks.json().tasks.find((x: { id: string }) => x.id === res.json().id);
-    expect(t).toMatchObject({ kind: "video", status: "pending", shotId: "s1_night_alley", beatId: "beat-1", durationSec: 6 });
+    const t = tasks.json().items.find((x: { id: string }) => x.id === res.json().id);
+    expect(t.kind).toBe("asset");
+    expect(t.assetTask).toMatchObject({ kind: "video", status: "pending", shotId: "s1_night_alley", beatId: "beat-1", durationSec: 6 });
   });
 
   it("首帧资产不存在 → 404;跨项目首帧 → 404;prompt>2000 → 400", async () => {
@@ -344,12 +345,12 @@ describe("视频生成 e2e(ADR-027)", () => {
       url: "/api/creator/tasks?limit=50",
       headers: { authorization: `Bearer ${token}` },
     });
-    const rowBefore = before.json().tasks.find((t: { id: string }) => t.id === id);
+    const rowBefore = before.json().items.find((t: { id: string }) => t.id === id);
     expect(rowBefore).toBeTruthy();
-    expect(rowBefore.adopted).toBe(false);
+    expect(rowBefore.assetTask.adopted).toBe(false);
     // 已转正的 videoAssetId → true
-    const rowVideo = before.json().tasks.find((t: { id: string }) => t.id === videoAssetId);
-    expect(rowVideo.adopted).toBe(true);
+    const rowVideo = before.json().items.find((t: { id: string }) => t.id === videoAssetId);
+    expect(rowVideo.assetTask.adopted).toBe(true);
 
     const adopt = await app.inject({
       method: "POST",
@@ -362,7 +363,7 @@ describe("视频生成 e2e(ADR-027)", () => {
       url: "/api/creator/tasks?limit=50",
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(after.json().tasks.find((t: { id: string }) => t.id === id).adopted).toBe(true);
+    expect(after.json().items.find((t: { id: string }) => t.id === id).assetTask.adopted).toBe(true);
   });
 
   it("beat-assets:按 shotId+beatId 恢复该拍产物(弹层重开不丢);过滤不匹配为空;他人 404", async () => {
