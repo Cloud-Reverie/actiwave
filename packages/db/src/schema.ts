@@ -67,6 +67,28 @@ export const casbinRule = pgTable("casbin_rule", {
   v5: text("v5"),
 });
 
+/**
+ * 服务心跳(服务监控,ADR-036):一实例一行 upsert 当前态(无历史堆积)。
+ * 通道按各服务约束:agent 直写共享 DB;builder 经 server HTTP ping 代写;
+ * server 实时自采 / web 被 server 探活,均不落此表。
+ * host/proc 形状权威源 = @actiwave/api contract/monitor.ts(HostMetrics/ProcMetrics)。
+ */
+export const serviceHeartbeats = pgTable(
+  "service_heartbeats",
+  {
+    id: id(),
+    /** 服务名:agent / builder */
+    app: text("app").notNull(),
+    /** 实例名(默认 os.hostname();未来多实例区分) */
+    instance: text("instance").notNull(),
+    host: jsonb("host").notNull(),
+    proc: jsonb("proc").notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("service_heartbeats_app_instance").on(t.app, t.instance)],
+);
+
 export const users = pgTable("users", {
   id: id(),
   /** 登录标识,全局唯一;email 后续启用(找回密码/通知) */

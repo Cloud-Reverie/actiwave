@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import type { BuilderTask } from "@actiwave/api";
 import { runJobRemote } from "./jobs/export-macos-app-remote";
+import { createPingThrottle } from "./heartbeat";
 
 /**
  * 远程模式:builder 纯出站轮询线上 server 领任务/交产物(ADR-034)。
@@ -24,6 +25,7 @@ const HEARTBEAT_MS = 30_000; // 构建中每 30s 心跳(防线上僵尸清理误
 export async function runRemoteLoop(cfg: RemoteConfig): Promise<void> {
   const pollMs = cfg.pollIntervalMs ?? DEFAULT_POLL_MS;
   const uploadBase = (cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "");
+  const maybePing = createPingThrottle(); // 监控心跳(ADR-036):空闲轮询循环内 30s 节流上报
   console.log(`[builder] 远程轮询启动(${pollMs / 1000}s;心跳 ${HEARTBEAT_MS / 1000}s;上传经 ${uploadBase})`);
   let stopping = false;
   process.on("SIGTERM", () => { stopping = true; });
@@ -31,6 +33,7 @@ export async function runRemoteLoop(cfg: RemoteConfig): Promise<void> {
 
   for (;;) {
     if (stopping) break;
+    void maybePing(cfg); // 不 await:监控上报不阻塞领任务
     try {
       const task = await claimTask(cfg);
       if (!task) {

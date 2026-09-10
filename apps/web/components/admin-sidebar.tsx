@@ -38,6 +38,11 @@ const ICONS = {
       <path d="M15.5 10.5 20.5 8v7.5l-5-2.5" />
     </svg>
   ),
+  monitor: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3.5 12.5h3l2.5-6 3 12 2.5-6h6" />
+    </svg>
+  ),
 };
 
 export function AdminSidebar() {
@@ -51,6 +56,7 @@ export function AdminSidebar() {
         { label: "Skill 管理", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.llm },
         { label: "路由管理", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.llm },
         { label: "用量流水", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.llm },
+        { label: "服务监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
         { label: "审核队列", matchPrefix: "/admin/review", live: false, icon: ICONS.review },
         { label: "运营工具", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
       ]}

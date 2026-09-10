@@ -16,7 +16,8 @@
     "@actiwave/llm": "workspace:*",
     "@actiwave/queue": "workspace:*",
     "drizzle-orm": "^0.45.2",
-    "@actiwave/storage": "workspace:*"
+    "@actiwave/storage": "workspace:*",
+    "@actiwave/api": "workspace:*"
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",

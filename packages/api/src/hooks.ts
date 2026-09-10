@@ -613,6 +613,20 @@ export function useAdminLlmUsage() {
     refetchOnWindowFocus: false,
   });
 }
+
+// ---------- 服务监控(ADR-036):1 分钟自动刷新,后台标签页也刷 ----------
+
+const monitorQueryRoot = ["admin", "monitor"];
+
+export function useAdminMonitorServices() {
+  return useQuery({
+    queryKey: [...monitorQueryRoot, "services"],
+    queryFn: () => api.adminMonitorServices(),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: false,
+  });
+}
 export function useAdminLlmSkills() {
   return useQuery({
     queryKey: [...llmQueryRoot, "skills"],

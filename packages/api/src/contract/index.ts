@@ -14,5 +14,6 @@ export * from "./builder";
 export * from "./works";
 export * from "./llm";
 export * from "./assets";
+export * from "./monitor";
 export * from "./role";
 export * from "./user";

@@ -1,7 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
+  Header,
+  HttpCode,
   Param,
   Post,
   Req,
@@ -10,13 +13,15 @@ import {
 import type { FastifyRequest } from "fastify";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../infra/db/client";
-import { cExportJobs, cProjectVersions, cProjects } from "@actiwave/db";
+import { cExportJobs, cProjectVersions, cProjects, serviceHeartbeats } from "@actiwave/db";
 import { exportMacAppJob } from "@actiwave/queue";
 import { queue } from "../../infra/queue";
 import { storage } from "../../infra/storage";
 import { env } from "../../config";
 import { Public } from "../../common/decorators/public.decorator";
-import type { BuilderTaskClaim } from "@actiwave/api";
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import type { BuilderPingInput, BuilderTaskClaim } from "@actiwave/api";
+import { BuilderPingSchema } from "@actiwave/api";
 
 /**
  * builder 域(ADR-034 远程模式):构建机出站轮询,不开端口不连 DB。
@@ -93,6 +98,24 @@ export class BuilderController {
       .where(and(eq(cExportJobs.id, jobId), inArray(cExportJobs.status, ["pending", "running"])))
       .returning({ id: cExportJobs.id });
     if (rows.length === 0) throw new BadRequestException("任务不存在或已终态");
+    return { ok: true };
+  }
+
+  /** 监控心跳(ADR-036):builder 空闲轮询循环内定期上报,server 代写心跳表(一实例一行 upsert) */
+  @Post("ping")
+  @HttpCode(200)
+  async ping(
+    @Req() req: FastifyRequest,
+    @Body(new ZodValidationPipe(BuilderPingSchema)) body: BuilderPingInput,
+  ): Promise<{ ok: boolean }> {
+    assertBuilderToken(req);
+    await db
+      .insert(serviceHeartbeats)
+      .values({ app: "builder", instance: body.instance, host: body.host, proc: body.proc })
+      .onConflictDoUpdate({
+        target: [serviceHeartbeats.app, serviceHeartbeats.instance],
+        set: { host: body.host, proc: body.proc, seenAt: new Date(), updatedAt: new Date() },
+      });
     return { ok: true };
   }
 

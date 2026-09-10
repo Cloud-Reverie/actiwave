@@ -10,6 +10,7 @@ import { ExportsModule } from "./modules/exports/export.module";
 import { BuilderModule } from "./modules/builder/builder.module";
 import { LlmModule } from "./modules/llm/llm.module";
 import { AssetsModule } from "./modules/assets/assets.module";
+import { MonitorModule } from "./modules/monitor/monitor.module";
 import { QueueLifecycle } from "./infra/queue";
 
 /**
@@ -20,7 +21,7 @@ import { QueueLifecycle } from "./infra/queue";
  * 构建执行已拆到 apps/builder(ADR-034):导出打包/平台构建在构建机 worker。
  */
 @Module({
-  imports: [HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, DocsModule],
+  imports: [HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule],
   providers: [QueueLifecycle],
 })
 export class AppModule {}

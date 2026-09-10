@@ -128,6 +128,11 @@ import {
   LlmSkillInfoSchema,
   LlmSkillSetSchema,
   llmEndpoints,
+  monitorServicesEndpoint,
+  MonitorSnapshotSchema,
+  builderPingEndpoint,
+  type BuilderPingInput,
+  type MonitorSnapshot,
   assetEndpoints,
   AssetInfoSchema,
   AssetGenerateSchema,
@@ -536,6 +541,12 @@ export const api = {
     request("PUT", fillPath("/api/admin/llm/skills/{skill}", { skill }), input).then((d) =>
       z.object({ ok: z.boolean() }).parse(d),
     ),
+  /** 服务监控快照(ADR-036) */
+  adminMonitorServices: (): Promise<MonitorSnapshot> =>
+    request("GET", monitorServicesEndpoint.path).then((d) => MonitorSnapshotSchema.parse(d)),
+  /** builder 心跳上报(监控;builder 专用,前端不用) */
+  builderPing: (input: BuilderPingInput): Promise<{ ok: boolean }> =>
+    request("POST", builderPingEndpoint.path, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
 
   // ---------- 资产(ADR-019 MVP#2) ----------
   creatorGenerateAsset: (id: string, input: AssetGenerateInput): Promise<{ id: string; status: string }> =>

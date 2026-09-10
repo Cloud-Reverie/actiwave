@@ -7,6 +7,7 @@ import {
   exportEndpoints,
   builderEndpoints,
   llmEndpoints,
+  monitorEndpoints,
   serializeFilterable,
   type EndpointDef,
   type FieldFilterConfig,
@@ -40,6 +41,7 @@ export const API_ROUTES: EndpointDef[] = [
   ...assetEndpoints,
   ...exportEndpoints,
   ...builderEndpoints,
+  ...monitorEndpoints,
 ];
 
 const ErrorModelSchema = z.object({

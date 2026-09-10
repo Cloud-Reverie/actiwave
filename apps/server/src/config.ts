@@ -30,4 +30,8 @@ export const env = {
       : !isProduction,
   /** builder 构建机鉴权 token(ADR-034 远程模式;无则 builder 端点 401) */
   BUILDER_TOKEN: process.env.BUILDER_TOKEN ?? (isProduction ? "" : "dev-builder-token"),
+  /** 服务监控(ADR-036):实例标识(同宿主多容器时区分部署) */
+  SERVICE_INSTANCE: process.env.SERVICE_INSTANCE ?? "default",
+  /** 服务监控:web 探活地址(生产=compose 内网服务名,本地=localhost) */
+  WEB_PROBE_URL: process.env.WEB_PROBE_URL ?? (isProduction ? "http://web:3002" : "http://localhost:3002"),
 } as const;

@@ -440,6 +440,117 @@ a.admin-menu-item.active {
   margin: 0;
 }
 
+/* 服务监控页(ADR-036):section=admin-subsection(复用),节内卡片网格 */
+.admin-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.monitor-card {
+  border: 1px solid #e2e5ec;
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.monitor-card.down {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+.monitor-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.monitor-pill {
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.monitor-pill.on {
+  background: #dcfce7;
+  color: #15803d;
+}
+.monitor-pill.off {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.monitor-instance {
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-latency {
+  margin-left: auto;
+  font-size: 12px;
+  color: #6366f1;
+  white-space: nowrap;
+}
+.monitor-host {
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.monitor-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #475569;
+}
+.monitor-meter-val {
+  color: #94a3b8;
+}
+.monitor-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #eef0f4;
+  overflow: hidden;
+}
+.monitor-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+.monitor-bar-fill.ok {
+  background: #34d399;
+}
+.monitor-bar-fill.warm {
+  background: #fbbf24;
+}
+.monitor-bar-fill.hot {
+  background: #f87171;
+}
+.monitor-proc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: #64748b;
+  border-top: 1px dashed #eef0f4;
+  padding-top: 8px;
+}
+.monitor-seen {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
 .button-link {
   display: inline-block;
   padding: 9px 14px;

@@ -2,6 +2,7 @@
  * 鉴权=BUILDER_TOKEN Bearer(环境注入,不落库);casbin 放行 /api/builder/*。 */
 import { z } from "zod";
 import { defineEndpoint } from "./common";
+import { HostMetricsSchema, ProcMetricsSchema } from "./monitor";
 
 /** server 返回的待构建任务(从队列 fetch;jobId 锚定 c_export_jobs 行) */
 export const BuilderTaskSchema = z.object({
@@ -80,9 +81,30 @@ export const builderResultEndpoint = defineEndpoint({
   extraErrors: { 400: "参数非法/产物缺失", 404: "任务不存在" },
 });
 
+/** builder 心跳上报(服务监控 ADR-036):空闲轮询循环内定期 ping,server 代写 service_heartbeats */
+export const BuilderPingSchema = z.object({
+  instance: z.string().min(1).max(100),
+  host: HostMetricsSchema,
+  proc: ProcMetricsSchema,
+});
+export type BuilderPingInput = z.infer<typeof BuilderPingSchema>;
+
+export const builderPingEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/builder/ping",
+  summary: "builder 心跳上报(监控;server 代写心跳表)",
+  tag: "构建",
+  auth: false, // BUILDER_TOKEN 鉴权在 controller
+  body: BuilderPingSchema,
+  response: z.object({ ok: z.boolean() }),
+  successStatus: 200,
+  extraErrors: { 401: "builder token 缺失或无效" },
+});
+
 export const builderEndpoints = [
   builderTaskClaimEndpoint,
   builderHeartbeatEndpoint,
   builderBundleEndpoint,
   builderResultEndpoint,
+  builderPingEndpoint,
 ] as const;
