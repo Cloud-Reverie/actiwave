@@ -45,7 +45,11 @@ export function PublishModal({
     queryFn: () => api.creatorAssetFiles(id),
     enabled: open,
   });
-  const images = (files?.files ?? []).filter((f) => f.kind === "image" && f.url);
+  // 图组只出首槽位代表图(封面解析只认 items[0],见 works.service resolveCovers;
+  // 若按槽位全展示,高亮按 assetId 匹配会整组同亮,且选非首槽位实际不生效)
+  const images = (files?.files ?? [])
+    .filter((f) => f.kind === "image" && f.url)
+    .filter((f, i, arr) => arr.findIndex((x) => x.assetId === f.assetId) === i);
 
   const patchProject = async (patch: { visibility?: typeof visibility; coverAssetId?: string | null }) => {
     try {
