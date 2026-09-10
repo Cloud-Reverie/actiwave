@@ -1,0 +1,32 @@
+{
+  "name": "@actiwave/builder",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:engine": "tsx scripts/build-engine.ts"
+  },
+  "dependencies": {
+    "@actiwave/db": "workspace:*",
+    "@actiwave/queue": "workspace:*",
+    "@actiwave/runtime-core": "workspace:*",
+    "@actiwave/storage": "workspace:*",
+    "archiver": "^7.0.1",
+    "drizzle-orm": "^0.45.2",
+    "esbuild": "^0.24.0"
+  },
+  "devDependencies": {
+    "@actiwave/tsconfig": "workspace:*",
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.6.3",
+    "vitest": "^3.0.0"
+  }
+}

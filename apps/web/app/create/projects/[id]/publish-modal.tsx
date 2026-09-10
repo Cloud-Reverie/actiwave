@@ -2,11 +2,18 @@
 /**
  * 发布弹窗(ADR-028):changelog + 可见性 + 封面选择(项目图片资产) + 发布/下线。
  * 发布 = 校验(不过 400 展示 issues 文案)→ 版本快照 → status=published;重复发布出新版。
+ * 离线产物(ADR-034):导出 Mac 应用——入队构建 worker,轮询到终态给下载链接(后续接 Steam)。
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, usePublishProject, useOfflineProject } from "@actiwave/api/react";
-import type { ProjectDetail } from "@actiwave/api";
+import {
+  api,
+  usePublishProject,
+  useOfflineProject,
+  useCreateProjectExport,
+  useProjectExports,
+} from "@actiwave/api/react";
+import type { ExportJob, ProjectDetail } from "@actiwave/api";
 import { Modal } from "@/components/modal";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
@@ -145,7 +152,65 @@ export function PublishModal({
         <p className="graph-panel-hint" style={{ marginTop: 10 }}>
           发布即快照:此后编辑不影响已发布版本;再次发布生成新版本。
         </p>
+
+        <ExportSection id={id} project={project} />
       </div>
     </Modal>
+  );
+}
+
+/** 导出 Mac 应用(ADR-034):入队 → 轮询 → 下载链接。重导出=新建任务(失败/完成都可再导)。 */
+function ExportSection({ id, project }: { id: string; project: ProjectDetail }) {
+  const createExport = useCreateProjectExport(id);
+  const { data } = useProjectExports(id);
+  const latest: ExportJob | undefined = data?.items[0];
+  const neverPublished = project.status === "draft";
+
+  return (
+    <div style={{ marginTop: 18, borderTop: "1px solid var(--line, #2a3340)", paddingTop: 14 }}>
+      <label className="graph-panel-hint">离线产物 · Mac 应用(.app)</label>
+      {neverPublished ? (
+        <p className="graph-panel-hint">发布后可将版本快照导出为可分发的 Mac 应用。</p>
+      ) : (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+          <button
+            type="button"
+            className="graph-btn"
+            disabled={createExport.isPending || latest?.status === "pending" || latest?.status === "running"}
+            onClick={() => createExport.mutate(undefined, { onError: () => undefined })}
+          >
+            导出 Mac 应用
+          </button>
+          {latest ? <ExportStatus job={latest} /> : <span className="graph-panel-hint">尚未导出过</span>}
+        </div>
+      )}
+      {createExport.error ? <p className="form-error">{(createExport.error as Error).message}</p> : null}
+    </div>
+  );
+}
+
+function ExportStatus({ job }: { job: ExportJob }) {
+  if (job.status === "pending" || job.status === "running") {
+    return (
+      <span className="graph-panel-hint">
+        v{job.version} 构建中…(打包资产 + Flutter 构建,首次约数分钟)
+      </span>
+    );
+  }
+  if (job.status === "failed") {
+    return <span className="form-error">v{job.version} 导出失败:{job.error ?? "未知原因"}</span>;
+  }
+  const mb = job.totalBytes != null ? ` · ${(job.totalBytes / 1048576).toFixed(1)}MB 资产` : "";
+  return (
+    <span className="graph-panel-hint">
+      v{job.version} 就绪 ·{" "}
+      <a href={job.downloadUrl ?? ""} download>
+        下载 .app.zip
+      </a>
+      {mb}
+      <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>
+        ad-hoc 签名:首次打开需右键 → 打开(或在终端 xattr -cr 清除隔离)
+      </span>
+    </span>
   );
 }
