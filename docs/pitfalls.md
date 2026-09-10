@@ -36,6 +36,7 @@
 | P-53 | 队列 | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑已完成任务 |
 | P-54 | Web UI | hover transform 卡片内的 fixed 弹层会被钉在卡片里,弹层一律 portal 到 body |
 | P-55 | Web UI | 给覆盖层新增 z-index 时必须审计全部既有无 z-index 的定位层(视频层曾盖死字幕) |
+| P-56 | 数据拷贝 | 跨项目复制带 schema 校验的 doc 时,引用 remap 失败不能删字段(delete 会破 schema),须置占位符保持合法 |
 
 ## 详情
 
@@ -318,6 +319,10 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 根因:`.work-card:hover { transform: translateY(-3px) }`——任何祖先的 transform(哪怕是 hover 才出现)都会成为 `position: fixed` 后代的 containing block,fixed 退化成相对该祖先定位;点按钮时指针必然悬停在卡片上,transform 必然生效。
 - 对策:组件内弹层用 `createPortal(<overlay/>, document.body)` 挂到 body;今后任何「卡片 hover 有 transform + 卡内有 Modal/浮层」的组合都走 portal。
 
+#### P-56 · 跨项目复制带 schema 校验的 doc:引用 remap 失败不能删字段,须置占位符(2026-09-11)
+- 症状:「我要改编」复制《雨停之前》后,改编作品 playdata 400:「实体变量归属的实体不在设定集中 / @"江声" 不在设定集中」——实体明明在,却报不存在。
+- 根因:remix 拷贝实体卡 doc 时,槽位 `visual.slots[].asset.assetId` 引用 remap 失败用了 `delete slot.asset`(「清空引用」的直觉);而 `EntityCard` schema 里 `slots[].asset.assetId` 是必填,删了 asset 键 → `EntityCard.safeParse(doc)` 失败 → assemblePlayBundle 用 `.filter(p.success)` **静默过滤**该实体 → 后续 validate 报「不在设定集」,离因很远。
+- 对策:带 schema 校验的 doc 跨项目复制,引用 remap 失败时**置占位符**(如 `__remix_pending__`)保持 schema 合法,而不是删字段;「删除可选引用」只在 schema 允许 optional 时才能 delete。验证手法:复制后立刻对新项目跑一遍源项目能过的校验(playdata 200/400),不一致即数据拷贝丢了 schema 合法性。
 #### P-55 · 给兄弟覆盖层新增 z-index 时必须审计既有无 z-index 的定位层(2026-09-10)
 - 症状:线上试玩《雨停之前》(全部拍有视频),底部旁白/对话文字框"消失";无视频的作品(雾都疑云/长夜烬明)正常——只影响有拍级视频的播放。
 - 根因:视频双缓冲槽上线时带内联 `zIndex: 2/1`(player.tsx),而底部文本框 `styles.textbox` 一直没有 z-index(auto≈0);同为 absolute 兄弟节点,视频层全屏(objectFit cover)盖住文本框。此前无视频时背景图也无 z-index,按 DOM 顺序文字在上层,问题被掩盖——**新增 z-index 改变的是整个 stacking context 的相对次序,不只新旧元素之间**。
