@@ -144,27 +144,35 @@ export default function MyProjectsPage() {
       }
       renderCard={(p) => (
         <>
-          {p.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
-            <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
-          ) : (
-            <div className="proj-card-cover fallback">
-              <span>{p.title.slice(0, 2)}</span>
-            </div>
-          )}
-          <div className="proj-card-body">
-            <h4 className="proj-card-title">{p.title}</h4>
+          <div className="proj-card-cover-wrap">
+            {p.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
+              <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
+            ) : (
+              <div className="proj-card-cover fallback">
+                <span>{p.title.slice(0, 2)}</span>
+              </div>
+            )}
             {p.remixSource ? (
-              <p className="remix-line">
+              <span
+                className="proj-remix-badge"
+                title={`改编自《${p.remixSource.title}》—— @${p.remixSource.authorNickname}`}
+              >
                 改编自
-                <a href={`/works/${p.remixSource.projectId}/play`} target="_blank" rel="noreferrer">
+                <a href={`/works/${p.remixSource.projectId}/play`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
                   《{p.remixSource.title}》
                 </a>
-                <a href={`/creator/${p.remixSource.authorId ?? p.remixSource.projectId}?name=${encodeURIComponent(p.remixSource.authorNickname)}`}>
+                <a
+                  href={`/creator/${p.remixSource.authorId ?? p.remixSource.projectId}?name=${encodeURIComponent(p.remixSource.authorNickname)}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   @{p.remixSource.authorNickname}
                 </a>
-              </p>
+              </span>
             ) : null}
+          </div>
+          <div className="proj-card-body">
+            <h4 className="proj-card-title">{p.title}</h4>
             <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
             <p className="proj-card-meta">
               <span className={`proj-pill s-${p.status}`}>{STATUS_LABELS[p.status]}</span>

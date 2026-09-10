@@ -42,29 +42,31 @@ export default async function HomePage() {
         <div className="works-grid">
           {works.map((w) => (
             <article key={w.id} className="work-card">
-              <Link href={`/works/${w.id}/play`} className="work-card-media" aria-label={`在线体验《${w.title}》`}>
-                {w.coverUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img className="work-card-cover" src={w.coverUrl} alt={w.title} />
-                ) : (
-                  <div className="work-card-cover fallback">
-                    <span>{w.title.slice(0, 2)}</span>
-                  </div>
-                )}
-              </Link>
-              <div className="work-card-body">
-                <h3>
-                  <Link href={`/works/${w.id}/play`}>{w.title}</Link>
-                </h3>
+              <div className="work-card-media">
+                <Link href={`/works/${w.id}/play`} className="work-card-media-link" aria-label={`在线体验《${w.title}》`}>
+                  {w.coverUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="work-card-cover" src={w.coverUrl} alt={w.title} />
+                  ) : (
+                    <div className="work-card-cover fallback">
+                      <span>{w.title.slice(0, 2)}</span>
+                    </div>
+                  )}
+                </Link>
                 {w.remixSource ? (
-                  <p className="remix-line">
+                  <span className="work-remix-badge" title={`改编自《${w.remixSource.title}》—— @${w.remixSource.authorNickname}`}>
                     改编自
                     <Link href={`/works/${w.remixSource.projectId}/play`}>《{w.remixSource.title}》</Link>
                     <Link href={`/creator/${w.remixSource.authorId ?? w.remixSource.projectId}?name=${encodeURIComponent(w.remixSource.authorNickname)}`}>
                       @{w.remixSource.authorNickname}
                     </Link>
-                  </p>
+                  </span>
                 ) : null}
+              </div>
+              <div className="work-card-body">
+                <h3>
+                  <Link href={`/works/${w.id}/play`}>{w.title}</Link>
+                </h3>
                 <p className="work-card-synopsis">{w.synopsis ?? "尚无简介"}</p>
                 <p className="work-card-meta">
                   {w.author.nickname} · v{w.latestVersion}
