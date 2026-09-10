@@ -3505,6 +3505,7 @@ tr.beat-anchored td.beat-anchor-cell {
   overflow: hidden;
   background: #131a26;
   border: 1px solid #263247;
+  color: #e8ecf1; /* 深色卡面须显式浅字,否则继承页面深色文字,标题不可读 */
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 .work-card:hover {
@@ -3563,9 +3564,13 @@ tr.beat-anchored td.beat-anchor-cell {
   color: rgba(232, 236, 241, 0.45);
 }
 .work-card-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* 主按钮占整行,下载/改编第二行各半,窄卡不挤压 */
   gap: 8px;
   margin-top: 6px;
+}
+.work-card-actions > :first-child {
+  grid-column: 1 / -1;
 }
 .work-card-btn {
   flex: 1;
@@ -3583,6 +3588,16 @@ tr.beat-anchored td.beat-anchor-cell {
 }
 .work-card-btn:hover {
   border-color: #7dd3fc;
+}
+.work-card-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #2a3348;
+  background: #16202f;
+  color: rgba(232, 236, 241, 0.4);
+}
+.work-card-btn:disabled:hover {
+  border-color: #2a3348; /* 置灰按钮 hover 不点亮 */
 }
 .work-card-btn.primary {
   background: #7dd3fc;

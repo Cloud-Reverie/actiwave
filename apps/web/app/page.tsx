@@ -70,7 +70,7 @@ export default async function HomePage() {
                     在线体验
                   </Link>
                   <WorkDownloadButton title={w.title} downloads={w.downloads} />
-                  {w.remixable ? <WorkRemixButton workId={w.id} /> : null}
+                  <WorkRemixButton workId={w.id} disabled={!w.remixable} />
                 </div>
               </div>
             </article>
