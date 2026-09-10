@@ -12,6 +12,7 @@
     "build:engine": "tsx scripts/build-engine.ts"
   },
   "dependencies": {
+    "@actiwave/api": "workspace:^",
     "@actiwave/db": "workspace:*",
     "@actiwave/queue": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",
@@ -24,8 +25,8 @@
     "@actiwave/tsconfig": "workspace:*",
     "@types/archiver": "^6.0.3",
     "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
     "tsup": "^8.3.5",
+    "tsx": "^4.19.0",
     "typescript": "^5.6.3",
     "vitest": "^3.0.0"
   }

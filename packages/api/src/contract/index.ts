@@ -10,6 +10,7 @@
 export * from "./common";
 export * from "./creator";
 export * from "./exports";
+export * from "./builder";
 export * from "./works";
 export * from "./llm";
 export * from "./assets";

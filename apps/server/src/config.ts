@@ -28,4 +28,6 @@ export const env = {
     process.env.API_DOCS_ENABLED !== undefined
       ? process.env.API_DOCS_ENABLED === "true"
       : !isProduction,
+  /** builder 构建机鉴权 token(ADR-034 远程模式;无则 builder 端点 401) */
+  BUILDER_TOKEN: process.env.BUILDER_TOKEN ?? (isProduction ? "" : "dev-builder-token"),
 } as const;

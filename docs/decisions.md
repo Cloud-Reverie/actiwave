@@ -396,3 +396,5 @@
   - **并发与僵尸**:存在进行中任务 409;创建时把超 30 分钟无心跳的 pending/running 置 failed(builder 崩溃兜底);失败重试=重新发起(无独立 retry)。
 - **备选与否决**:worker 塞 agent(部署平台锁死,将来还得拆)/ 手写字段清单扫 URL(bundle 加字段即漏资产)/ 裸 .awpkg 先作 UI 交付物(本期聚焦 Mac app,zip 内部产出留作扩展)/ 正式 Apple 签名(本期 ad-hoc + 右键打开,正式签名接 Apple Developer 账号后补)。
 - **代价/后果**:builder 是第三进程(server/agent/builder),生产需 mac 构建机连回 Postgres;engine.js 是构建产物不进 git(改动 runtime-core 需重跑 build:engine);Flutter 侧坑(P-51)全量带入正式工程。
+
+**远程模式(2026-09-10 补)**:builder 不连 DB,改为纯出站 HTTP 轮询线上 server——领任务(`GET /api/builder/tasks/next`)/心跳(`POST /tasks/heartbeat`)/交产物(`POST /tasks/result`,multipart zip)。鉴权=BUILDER_TOKEN Bearer(环境注入,不落库;@Public() 旁路用户 JWT)。bundle/资产经 server 转发(`/tasks/:jobId/bundle` + `/api/files/*`),产物落线上 storage。本地模式(连本机 Postgres+storage)保留作 dev 全链路验证。**构建机与线上解耦**:mac 构建机偶尔在线时任务在线上堆着,开机后 builder 自动续跑;生产 compose 只传 BUILDER_TOKEN,builder 不在 compose 里(是外部常驻进程)。

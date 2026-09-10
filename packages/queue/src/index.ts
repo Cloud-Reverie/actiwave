@@ -55,6 +55,8 @@ export interface QueueAdapter {
   send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null>;
   /** 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态) */
   on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void>;
+  /** 抢占式取一批任务(builder 远程模式:server 从队列捞出交给远程构建机);返回即标记 active,handler 完成/失败需业务层自管 */
+  fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ data: T }[]>;
 }
 
 export function createQueue(connectionString: string): QueueAdapter {
@@ -86,6 +88,10 @@ export function createQueue(connectionString: string): QueueAdapter {
           }
         },
       );
+    },
+    async fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ data: T }[]> {
+      const jobs = await boss.fetch<T>(spec.name, { batchSize: opts?.batchSize ?? 1 });
+      return (jobs ?? []).map((j) => ({ data: j.data }));
     },
   };
 }

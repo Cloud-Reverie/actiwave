@@ -1,12 +1,6 @@
-import { spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { resolvePlayerDir } from "../player-path";
-import { readdir } from "node:fs/promises";
-import archiver from "archiver";
-import { createWriteStream } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { cExportJobs, cProjects, cProjectVersions } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";
@@ -21,6 +15,8 @@ import {
   storageKeyOf,
 } from "../export/awpkg";
 import { buildPlayerEngine } from "../export/build-engine";
+import { resolvePlayerDir } from "../player-path";
+import { run, zipDirectory, templateFilter } from "./shared";
 
 /**
  * Mac 应用导出(ADR-034 构建域):发布快照 → awpkg content 目录 → apps/player 模板
@@ -131,12 +127,11 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
     const storageKey = `${row.job.projectId}/exports/${jobId}.app.zip`;
     await storage.put(storageKey, zipBody, "application/zip");
 
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
     await setJob(db, jobId, {
       status: "done",
       storageKey,
       fileCount: files.length,
-      totalBytes,
+      totalBytes: zipBody.byteLength, // 产物大小(不是资产合计)
     });
     console.log(
       `[builder] 导出完成 ${jobId}: ${files.length} 个资产, zip ${(zipBody.byteLength / 1048576).toFixed(1)}MB → ${storageKey}`,
@@ -161,41 +156,4 @@ async function setJob(
     .update(cExportJobs)
     .set({ ...fields, error: fields.error ?? null, updatedAt: new Date() })
     .where(eq(cExportJobs.id, jobId));
-}
-
-/** player 模板复制过滤:本机构建产物/依赖缓存不进副本 */
-function templateFilter(src: string): boolean {
-  const exclude = ["/.dart_tool", "/build", "/.git", "/Pods", "/ephemeral", "/.flutter-plugins"];
-  return !exclude.some((seg) => src.includes(seg));
-}
-
-function run(cmd: string, args: string[], cwd: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    // login+interactive zsh 取全量 PATH(flutter/brew 在 ~/.zshrc;-l 只读 .zprofile 不含)
-    // 命令与参数拼成一行(cmd 来自代码常量;args 为平台参数,内部安全)
-    const line = [cmd, ...args].join(" ");
-    const child = spawn("zsh", ["-ic", line], {
-      cwd,
-      stdio: ["ignore", "inherit", "inherit"],
-    });
-    child.on("error", reject);
-    child.on("exit", (code) =>
-      code === 0
-        ? resolve()
-        : reject(new Error(`${cmd} 构建失败(退出码 ${code});确认构建机已装 ${cmd === "flutter" ? "Flutter+Xcode" : cmd}`)),
-    );
-  });
-}
-
-/** 目录打 zip(store 不压缩),顶层保留目录名(解压即得 XXX.app) */
-function zipDirectory(dir: string, topName: string, outPath: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const output = createWriteStream(outPath);
-    const archive = archiver("zip", { store: true });
-    output.on("close", () => resolve());
-    archive.on("error", reject);
-    archive.pipe(output);
-    archive.directory(dir, topName);
-    void archive.finalize();
-  });
 }

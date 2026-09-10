@@ -5,6 +5,7 @@ import {
   worksEndpoints,
   assetEndpoints,
   exportEndpoints,
+  builderEndpoints,
   llmEndpoints,
   serializeFilterable,
   type EndpointDef,
@@ -38,6 +39,7 @@ export const API_ROUTES: EndpointDef[] = [
   ...llmEndpoints,
   ...assetEndpoints,
   ...exportEndpoints,
+  ...builderEndpoints,
 ];
 
 const ErrorModelSchema = z.object({

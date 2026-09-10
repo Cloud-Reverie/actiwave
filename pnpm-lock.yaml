@@ -57,6 +57,9 @@ importers:
 
   apps/builder:
     dependencies:
+      '@actiwave/api':
+        specifier: workspace:^
+        version: link:../../packages/api
       '@actiwave/db':
         specifier: workspace:*
         version: link:../../packages/db
