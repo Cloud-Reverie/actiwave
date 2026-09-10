@@ -177,7 +177,6 @@ export default function MyProjectsPage() {
             <p className="proj-card-meta">
               <span className={`proj-pill s-${p.status}`}>{STATUS_LABELS[p.status]}</span>
               <span className="proj-pill dim">{VISIBILITY_LABELS[p.visibility]}</span>
-              {p.allowRemix ? <span className="proj-pill remix-on">开放改编</span> : null}
               <time>{new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</time>
             </p>
             <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
