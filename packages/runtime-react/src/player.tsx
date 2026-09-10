@@ -523,12 +523,12 @@ const INK = "#e8ecf1";
 const ACCENT = "#7dd3fc";
 
 const styles: Record<string, React.CSSProperties> = {
-  root: { position: "fixed", inset: 0, background: "#0b0e14", color: INK, fontFamily: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif', userSelect: "none", zIndex: 1000 },
+  root: { position: "fixed", inset: 0, background: "#070d16", color: INK, fontFamily: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif', userSelect: "none", zIndex: 1000 },
   layer: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
   clickable: { cursor: "pointer" },
 
   // 标题画面
-  titleLayer: { alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg,#0b0e14 0%,#1a2332 60%,#233047 100%)" },
+  titleLayer: { alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg,#101a2e 0%,#0a1120 55%,#070d16 100%)" },
   cover: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "saturate(0.9)" },
   coverFallback: { position: "absolute", inset: 0, background: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)" },
   titlePanel: { position: "relative", textAlign: "center", padding: "32px 40px", background: "rgba(8,10,16,.55)", borderRadius: 16, backdropFilter: "blur(6px)", maxWidth: "80vw" },
@@ -541,7 +541,7 @@ const styles: Record<string, React.CSSProperties> = {
   // 游戏画面
   bg: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
   bgVideo: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", background: "#000" },
-  bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141a26,#0b0e14)" },
+  bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141e30,#070d16)" },
   sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
   sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },
   spritePlaceholder: { padding: "12px 20px", background: "rgba(255,255,255,.1)", borderRadius: 12, fontSize: 18 },

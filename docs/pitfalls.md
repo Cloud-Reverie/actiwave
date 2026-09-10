@@ -37,6 +37,7 @@
 | P-54 | Web UI | hover transform 卡片内的 fixed 弹层会被钉在卡片里,弹层一律 portal 到 body |
 | P-55 | Web UI | 给覆盖层新增 z-index 时必须审计全部既有无 z-index 的定位层(视频层曾盖死字幕) |
 | P-56 | 数据拷贝 | 跨项目复制带 schema 校验的 doc 时,引用 remap 失败不能删字段(delete 会破 schema),须置占位符保持合法 |
+| P-57 | 样式迁移 | 批量 sed 色值→CSS 变量替换时,`:root` token 定义行会被同名单色值命中成自引用循环(`--x: var(--x)`),整块主题静默失效 |
 
 ## 详情
 
@@ -327,3 +328,10 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 症状:线上试玩《雨停之前》(全部拍有视频),底部旁白/对话文字框"消失";无视频的作品(雾都疑云/长夜烬明)正常——只影响有拍级视频的播放。
 - 根因:视频双缓冲槽上线时带内联 `zIndex: 2/1`(player.tsx),而底部文本框 `styles.textbox` 一直没有 z-index(auto≈0);同为 absolute 兄弟节点,视频层全屏(objectFit cover)盖住文本框。此前无视频时背景图也无 z-index,按 DOM 顺序文字在上层,问题被掩盖——**新增 z-index 改变的是整个 stacking context 的相对次序,不只新旧元素之间**。
 - 对策:textbox/brand 补 `zIndex: 5`(低于 HUD 5/选择卡 6 同层约定);今后任何定位层引入或抬高 z-index,先枚举同容器内全部 absolute/fixed 兄弟的 z 值再落笔。取证手法:数据端 curl bundle 确认字段在 → DOM `elementFromPoint(文字中心)` 看最顶层元素是谁,一击定位。
+
+#### P-57 · 批量 sed 色值替换:token 定义行被自命中成自引用循环(2026-09-11,ADR-037 落地)
+
+- 现象:全站 hex→`var(--*)` 批量替换后,渐变标题/主按钮整块消失,正文文字变黑(深色底上近乎不可见),且无报错。
+- 根因:sed 全文替换把 `:root` 里的定义行也替了——`--ink: #e8ecf1` 变成 `--ink: var(--ink)`。CSS 自定义属性自引用构成循环,computed 时按 **guaranteed-invalid** 处理 → 属性=unset,连带 `--grad-brand` 等引用它的表达式一起失效。共 5 个变量中招(wave-bright/ink/success/danger/warning)。
+- 规避:批量替换前先把 `:root` 定义块摘出来(或替换后 `grep -E '(--[\w-]+):\s*var\(\s*\1\s*\)'` 扫自引用);更稳的做法是 sed 只跑定义块之外的行(tail -n +N)。
+- 取证法:computed style 里变量解析失败时 background/color 静默回退——见到「该有颜色的地方整块消失」优先怀疑 token 循环,而不是 background-clip 兼容性。

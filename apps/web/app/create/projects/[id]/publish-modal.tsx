@@ -77,7 +77,7 @@ export function PublishModal({
   if (!open) return null;
   if (!project) {
     return (
-      <Modal title="发布作品" onClose={onClose} width={520}>
+      <Modal title="发布作品" titleClassName="modal-title-brand" onClose={onClose} width={520}>
         <div className="graph-panel">
           <p className="graph-panel-hint">{detailQuery.error ? `加载失败:${(detailQuery.error as Error).message}` : "加载作品信息…"}</p>
         </div>
@@ -85,7 +85,7 @@ export function PublishModal({
     );
   }
   return (
-    <Modal title="发布作品" onClose={onClose} width={520}>
+    <Modal title="发布作品" titleClassName="modal-title-brand" onClose={onClose} width={520}>
       <div className="graph-panel">
         <label className="graph-panel-hint">可见性</label>
         <select
@@ -150,9 +150,10 @@ export function PublishModal({
 
         {publish.error ? <p className="form-error">{(publish.error as Error).message}</p> : null}
         {publish.isSuccess ? (
-          <p className="graph-panel-hint" style={{ color: "var(--ok, #34d399)" }}>
-            已发布 v{publish.data.version};玩家存档按版本隔离,重开会开新档。
-          </p>
+          <div className="publish-celebrate">
+            <span className="celebrate-title">梦起千章</span>
+            <span className="celebrate-sub">已发布 v{publish.data.version},作品涌入公开之海;玩家存档按版本隔离,重开会开新档。</span>
+          </div>
         ) : null}
         {metaMsg ? <p className="graph-panel-hint">{metaMsg}</p> : null}
 

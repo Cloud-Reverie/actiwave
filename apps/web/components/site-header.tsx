@@ -3,11 +3,12 @@
 import { useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath } from "@/lib/immersive";
 import { useToken } from "@/lib/token";
 
-/** 头像底色:按用户名稳定取色,同一用户恒定 */
-const AVATAR_COLORS = ["#4f46e5", "#0d9488", "#b45309", "#be185d", "#7c3aed"];
+/** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
+const AVATAR_COLORS = ["#0e7490", "#7c66e8", "#b45309", "#be185d", "#0d9488"];
 
 function pickColor(seed: string): string {
   let hash = 0;
@@ -51,8 +52,11 @@ export function SiteHeader() {
 
   return (
     <nav className="site-nav">
-      <Link className="brand" href="/">
-        凌波
+      <Link className="brand" href="/" aria-label="凌波 ActiWave 首页">
+        <BrandLogo size={26} />
+        <span className="brand-word">
+          凌波 <em>ActiWave</em>
+        </span>
       </Link>
       <Link href="/" className="site-nav-link">
         作品

@@ -207,8 +207,8 @@ function GuardEdge(props: EdgeProps) {
       <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
       {/* 流光光珠:沿路径起点→终点滚动(与作品画布同款,SMIL 零 JS) */}
       <g className="canvas-flow-orb" pointerEvents="none">
-        <circle r={6} fill="#818cf8" opacity={0.22} />
-        <circle r={2.6} fill="#6366f1" />
+        <circle r={6} fill="#7dd3fc" opacity={0.22} />
+        <circle r={2.6} fill="#22d3ee" />
         <animateMotion dur="2.2s" repeatCount="indefinite" path={path} />
       </g>
       {/* 宽透明命中区:悬停上报;线上任意位置按下即抓较近端 */}
@@ -238,12 +238,13 @@ function GuardEdge(props: EdgeProps) {
 
 export const edgeTypes = { guard: GuardEdge };
 
-/** 层级色带四档色:浅绿 → 深绿 → 蔚蓝 → 深蓝,按 1-2-3-4-3-2-1 循环 */
+/** 层级色带四档色(深水剧场):浪青淡染 → 浪青 → 过渡 → 梦紫,按 1-2-3-4-3-2-1 循环;
+ *  列向深处推进即「浪成于微澜、渐入梦境」的波涛意象(ADR-037 §6 境二) */
 const LAYER_BAND_COLORS = [
-  "hsl(130 40% 88%)",
-  "hsl(140 38% 76%)",
-  "hsl(199 62% 82%)",
-  "hsl(214 50% 70%)",
+  "rgba(34, 211, 238, 0.045)",
+  "rgba(34, 211, 238, 0.075)",
+  "rgba(96, 181, 244, 0.08)",
+  "rgba(167, 139, 250, 0.09)",
 ];
 // 层号(0 起)→ 色档:0,1,2,3,2,1,0,1,2,3,2,1…
 const layerBandColor = (layer: number) =>

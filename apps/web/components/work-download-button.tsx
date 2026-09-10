@@ -40,7 +40,7 @@ export function WorkDownloadButton({ title, downloads }: { title: string; downlo
 
   return (
     <>
-      <button type="button" className="work-card-btn" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
         下载 App
       </button>
       {open &&

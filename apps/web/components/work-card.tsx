@@ -52,7 +52,7 @@ export function WorkCard({ work }: { work: WorksListItem }) {
           </p>
         ) : null}
         <div className="work-card-actions">
-          <Link className="work-card-btn primary" href={`/works/${work.id}/play`}>
+          <Link className="btn btn-primary" href={`/works/${work.id}/play`}>
             在线体验
           </Link>
           <WorkDownloadButton title={work.title} downloads={work.downloads} />

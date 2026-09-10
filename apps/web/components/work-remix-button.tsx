@@ -44,7 +44,7 @@ export function WorkRemixButton({ workId, disabled = false }: { workId: string; 
 
   if (disabled) {
     return (
-      <button type="button" className="work-card-btn" disabled title="作者未开放改编">
+      <button type="button" className="btn btn-violet" disabled title="作者未开放改编">
         我要改编
       </button>
     );
@@ -53,7 +53,7 @@ export function WorkRemixButton({ workId, disabled = false }: { workId: string; 
   const busy = remix.isPending || token === undefined;
   return (
     <span className="remix-wrap">
-      <button type="button" className="work-card-btn" disabled={busy} onClick={onClick} title="复制到你的作品库,自由改编">
+      <button type="button" className="btn btn-violet" disabled={busy} onClick={onClick} title="复制到你的作品库,自由改编">
         {remix.isPending ? "复制中…" : "我要改编"}
       </button>
       {hint ? <span className="remix-hint">{hint}</span> : null}

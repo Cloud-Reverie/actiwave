@@ -12,12 +12,15 @@ export function Modal({
   onClose,
   children,
   width = 420,
+  titleClassName,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   /** 内容卡宽度(px),缺省 420 */
   width?: number;
+  /** 标题附加类(如发布弹窗的渐变字 modal-title-brand,ADR-037 境四) */
+  titleClassName?: string;
 }) {
   return (
     <div className="app-modal-mask" onClick={onClose} role="presentation">
@@ -30,7 +33,7 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="app-modal-head">
-          <h4>{title}</h4>
+          <h4 className={titleClassName}>{title}</h4>
           <button type="button" className="side-sheet-close" aria-label="关闭" onClick={onClose}>
             ✕
           </button>

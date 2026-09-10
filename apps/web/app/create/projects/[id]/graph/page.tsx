@@ -353,10 +353,10 @@ export default function ProjectGraphPage() {
           onHover: (h: boolean) => setHoveredEdge(h ? key : null),
         },
         style: highlight
-          ? { stroke: "#4f46e5", strokeWidth: 3 }
+          ? { stroke: "#22d3ee", strokeWidth: 3 }
           : undeclared
-            ? { stroke: "#dc2626", strokeWidth: 2 }
-            : { stroke: "#64748b", strokeWidth: 2 },
+            ? { stroke: "#f87171", strokeWidth: 2 }
+            : { stroke: "#5c6f8c", strokeWidth: 2 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color: highlight ? "#4f46e5" : undeclared ? "#dc2626" : "#64748b",
@@ -445,8 +445,8 @@ export default function ProjectGraphPage() {
           focusable: false,
           selectable: false,
           style: highlight
-            ? { stroke: "#d97706", strokeWidth: 3 }
-            : { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "7 4" },
+            ? { stroke: "#f0d98c", strokeWidth: 3 }
+            : { stroke: "#d9bd6a", strokeWidth: 2, strokeDasharray: "7 4" },
           markerEnd: { type: MarkerType.ArrowClosed, color: highlight ? "#d97706" : "#f59e0b" },
         } satisfies Edge,
       ];
@@ -880,7 +880,7 @@ export default function ProjectGraphPage() {
   );
 
   return (
-    <div className="graph-page">
+    <div className="graph-page realm-surge">
       {/* 画布栈悬浮球:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
           否则画布收缩会带着球一起跑,ADR-017) */}
       <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
@@ -939,7 +939,7 @@ export default function ProjectGraphPage() {
                   右键画布:添加/放弃 · 双击分镜/结局卡进分镜画布 · 右键卡片编辑 · 右键连线编辑守卫 · 按住连线拖动换出发点 · 从圆点拉出新连线 · Delete 删除
                 </span>
               </Panel>
-              <Background gap={24} />
+              <Background gap={24} color="#22304a" />
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>

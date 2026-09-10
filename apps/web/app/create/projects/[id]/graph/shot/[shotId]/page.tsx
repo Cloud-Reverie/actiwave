@@ -686,7 +686,7 @@ export default function ShotCanvasPage() {
         target: "shot",
         sourceHandle: "b",
         targetHandle: "in-b",
-        style: { stroke: "#94a3b8", strokeWidth: 2 },
+        style: { stroke: "#93a4bd", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -698,7 +698,7 @@ export default function ShotCanvasPage() {
         target: "table",
         sourceHandle: "out-b",
         targetHandle: "t",
-        style: { stroke: "#6366f1", strokeWidth: 2 },
+        style: { stroke: "#7dd3fc", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -714,7 +714,7 @@ export default function ShotCanvasPage() {
             sourceHandle: "r",
             target: "table",
             targetHandle: `row-${row}`,
-            style: { stroke: "#f59e0b", strokeWidth: 2, strokeDasharray: "6 3" },
+            style: { stroke: "#d9bd6a", strokeWidth: 2, strokeDasharray: "6 3" },
             markerEnd: choiceMarker,
             deletable: false,
             focusable: false,
@@ -729,7 +729,7 @@ export default function ShotCanvasPage() {
             sourceHandle: "r",
             target: `choice:${card.id}`,
             targetHandle: "l",
-            style: { stroke: "#94a3b8", strokeWidth: 1.6, strokeDasharray: "2 4" },
+            style: { stroke: "#93a4bd", strokeWidth: 1.6, strokeDasharray: "2 4" },
             markerEnd: varMarker,
             deletable: false,
             focusable: false,
@@ -793,7 +793,7 @@ export default function ShotCanvasPage() {
   const editingBeat = editCell !== null ? (draft?.beats[editCell.index] ?? null) : null;
 
   return (
-    <div className="graph-page">
+    <div className="graph-page realm-crest">
       <CanvasStackNav titles={{ project: project?.title ?? "作品", shot: draft?.title ?? shotId }} />
       <div className="graph-canvas">
         <ReactFlowProvider>
@@ -834,7 +834,7 @@ export default function ShotCanvasPage() {
                 双击单元格编辑拍 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
               </span>
             </Panel>
-            <Background gap={24} />
+            <Background gap={24} color="#22304a" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

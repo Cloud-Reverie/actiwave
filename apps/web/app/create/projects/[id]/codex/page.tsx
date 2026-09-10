@@ -216,7 +216,7 @@ export default function CodexCanvasPage() {
         target: "hub",
         sourceHandle: h.id,
         targetHandle,
-        style: { stroke: "#94a3b8", strokeWidth: 2 },
+        style: { stroke: "#93a4bd", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -236,7 +236,7 @@ export default function CodexCanvasPage() {
     );
 
   return (
-    <div className="graph-page">
+    <div className="graph-page realm-ripple">
       {/* 画布栈悬浮球:必须在画布容器之外(ADR-017) */}
       <CanvasStackNav />
       <div className="graph-canvas">
@@ -270,7 +270,7 @@ export default function CodexCanvasPage() {
                 双击实体卡编辑 · 双击中心卡添加实体卡 · 右键画布:添加实体卡 · 拖动卡片自由布局
               </span>
             </Panel>
-            <Background gap={24} />
+            <Background gap={24} color="#22304a" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

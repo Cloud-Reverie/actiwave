@@ -25,8 +25,21 @@ export default async function HomePage() {
   const works = await fetchWorks();
   return (
     <main className="page works-page">
-      <h1>凌波 ActiWave</h1>
-      <p className="hint">凌波逐浪,梦起千章 —— AI 原生互动影游创作平台</p>
+      <div className="works-hero">
+        <div className="hero-kicker">Act on waves, where stories rise</div>
+        <h1>凌波逐浪,梦起千章</h1>
+        <p className="hint">AI原生互动影游创作平台</p>
+        <svg className="hero-wave" width="640" height="28" viewBox="0 0 640 28" fill="none" aria-hidden>
+          <path d="M0 14 Q 80 2 160 14 T 320 14 T 480 14 T 640 14" stroke="url(#heroWaveGrad)" strokeWidth="2" />
+          <defs>
+            <linearGradient id="heroWaveGrad" x1="0" x2="1">
+              <stop offset="0" stopColor="#22d3ee" stopOpacity="0" />
+              <stop offset=".5" stopColor="#22d3ee" />
+              <stop offset="1" stopColor="#a78bfa" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
 
       {works.length === 0 ? (
         <div className="works-empty">

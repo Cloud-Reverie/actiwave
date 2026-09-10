@@ -95,7 +95,7 @@ export function projectCanvasEdges(
     target: "hub",
     sourceHandle: s.sourceHandle,
     targetHandle: hubSideOf(layout[s.id] ?? { x: 0, y: 1 }),
-    style: { stroke: "#94a3b8", strokeWidth: 2 },
+    style: { stroke: "#93a4bd", strokeWidth: 2 },
     markerEnd: marker,
   }));
   edges.push({
@@ -104,7 +104,7 @@ export function projectCanvasEdges(
     target: "selection",
     sourceHandle: "out-r",
     targetHandle: "l",
-    style: { stroke: "#94a3b8", strokeWidth: 2 },
+    style: { stroke: "#93a4bd", strokeWidth: 2 },
     markerEnd: marker,
   });
   for (const row of castRows) {
@@ -115,7 +115,7 @@ export function projectCanvasEdges(
       sourceHandle: `row:${row.index}`,
       target: `line:${row.lineSlug}`,
       targetHandle: "l",
-      style: { stroke: "#94a3b8", strokeWidth: 2 },
+      style: { stroke: "#93a4bd", strokeWidth: 2 },
       markerEnd: marker,
     });
   }
@@ -126,7 +126,7 @@ export function projectCanvasEdges(
       target: "vars",
       sourceHandle: "r",
       targetHandle: "l",
-      style: { stroke: "#cbd5e1", strokeWidth: 1.5 },
+      style: { stroke: "#93a4bd", strokeWidth: 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, color: "#cbd5e1" },
     });
   }

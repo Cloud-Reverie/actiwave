@@ -25,8 +25,8 @@ export function FlowEdge(props: EdgeProps) {
     <>
       <BaseEdge id={props.id} path={path} style={props.style} markerEnd={props.markerEnd} />
       <g className="canvas-flow-orb" pointerEvents="none">
-        <circle r={6} fill="#818cf8" opacity={0.22} />
-        <circle r={2.6} fill="#6366f1" />
+        <circle r={6} fill="#7dd3fc" opacity={0.22} />
+        <circle r={2.6} fill="#22d3ee" />
         <animateMotion dur="2.2s" repeatCount="indefinite" path={path} />
       </g>
     </>

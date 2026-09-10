@@ -430,7 +430,7 @@ export default function ProjectCanvasPage() {
     );
 
   return (
-    <div className="graph-page">
+    <div className="graph-page realm-hub">
       {/* 画布栈悬浮球:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017) */}
       <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
       <div className="graph-canvas">
@@ -488,7 +488,7 @@ export default function ProjectCanvasPage() {
                 双击卡片编辑 · 双击「剧情流」进入分支图画布 · 拖动卡片自由布局 · 右键画布:放弃未保存的修改
               </span>
             </Panel>
-            <Background gap={24} />
+            <Background gap={24} color="#22304a" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

@@ -12,6 +12,15 @@ import { useTransitionRouter } from "next-view-transitions";
 
 export type CanvasKind = "project" | "codex" | "graph" | "shot";
 
+/** 画布四境(ADR-037 §6):创作过程即「凌波逐浪,梦起千章」的生长曲线。
+ *  微澜=设定集(纯浪青)→ 波涛=剧情流(浪青→梦紫)→ 潮头=分镜(月金点睛);发布=千章在发布弹层。 */
+const REALM: Record<CanvasKind, { name: string; sub: string } | null> = {
+  project: null,
+  codex: { name: "微澜", sub: "设定集" },
+  graph: { name: "波涛", sub: "剧情流" },
+  shot: { name: "潮头", sub: "分镜" },
+};
+
 export interface CanvasLayer {
   kind: CanvasKind;
   url: string; // 目标路由(点球/后退导航到这里)
@@ -101,6 +110,7 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
           key={layer.url}
           type="button"
           data-layer={i}
+          data-kind={layer.kind}
           className={`canvas-ball${i === depth ? " active" : ""}`}
           aria-label={titles?.[layer.kind] ?? layer.label}
           title={titles?.[layer.kind] ?? layer.label}
@@ -115,6 +125,12 @@ export function CanvasStackNav({ titles }: { titles?: Partial<Record<CanvasKind,
           {layer.kind === "project" ? "作" : layer.kind === "codex" ? "设" : layer.kind === "graph" ? "剧" : "镜"}
         </button>
       ))}
+      {REALM[layers[depth]!.kind] ? (
+        <span className={`canvas-realm realm-${layers[depth]!.kind}`} aria-hidden>
+          {REALM[layers[depth]!.kind]!.name}
+          <em>{REALM[layers[depth]!.kind]!.sub}</em>
+        </span>
+      ) : null}
     </div>
   );
 }
