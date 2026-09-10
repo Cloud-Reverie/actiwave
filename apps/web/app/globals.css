@@ -689,11 +689,18 @@ a.admin-menu-item.active {
   color: #6d28d9;
 }
 .proj-card-actions {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* 四按钮 2×2:试玩|发布 / 开放改编|删除,窄卡不竖排挤压 */
+  gap: 8px;
   margin-top: 2px;
   padding-top: 8px;
   border-top: 1px dashed #eef0f3;
+}
+.proj-card-actions .row-action {
+  margin-left: 0;
+  text-align: center;
+  white-space: nowrap;
+  padding: 6px 10px;
 }
 
 /* 卡片规格切换(toolbar 内按钮组) */
