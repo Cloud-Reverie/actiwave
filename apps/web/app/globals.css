@@ -2,6 +2,15 @@
   box-sizing: border-box;
 }
 
+/* 表单元素统一继承页面字体:button/textarea 默认不继承(UA 回退 Arial/monospace),
+   与 a 类按钮并排时高度/字形不一致(如作品卡「试玩」a vs「发布」button 差 6px 高) */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
 body {
   margin: 0;
   font-family:
@@ -701,6 +710,8 @@ a.admin-menu-item.active {
   text-align: center;
   white-space: nowrap;
   padding: 6px 10px;
+  height: 32px; /* 统一定高:a 与 button 混排(符号字符 fallback emoji 字体会撑高行盒),定高保证齐平 */
+  line-height: 18px;
 }
 
 /* 卡片规格切换(toolbar 内按钮组) */

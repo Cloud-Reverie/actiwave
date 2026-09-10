@@ -182,7 +182,7 @@ export default function MyProjectsPage() {
             </p>
             <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
               <Link className="row-action" href={`/create/projects/${p.id}/play`} title="试玩当前草稿(实时读库)">
-                ▶ 试玩
+                ▸ 试玩
               </Link>
               <button
                 type="button"
