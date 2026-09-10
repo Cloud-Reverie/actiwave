@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdir, writeFile, readdir, cp, rm } from "node:fs/promises";
+import { mkdir, writeFile, readdir, cp, rm, stat } from "node:fs/promises";
 import { buildManifest, dataPathOf, rewriteBundleUrls, scanBundleUrls, sha256Hex, storageKeyOf } from "../export/awpkg";
 import { buildPlayerEngine } from "../export/build-engine";
 import { resolvePlayerDir } from "../player-path";
@@ -78,8 +78,9 @@ export async function runJobRemote(
 
     // ---- 5) zip(store 不压缩)→ 交产物(remote.ts 负责 POST 回线上) ----
     await zipDirectory(appDir, app, zipPath);
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    return { fileCount: files.length, totalBytes };
+    // totalBytes=产物 zip 实际大小(不是资产合计;与本地模式一致)
+    const zipStat = await stat(zipPath);
+    return { fileCount: files.length, totalBytes: zipStat.size };
   } finally {
     await rm(workdir, { recursive: true, force: true }).catch(() => undefined);
   }

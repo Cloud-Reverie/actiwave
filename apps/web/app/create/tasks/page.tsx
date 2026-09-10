@@ -116,7 +116,8 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
     ["目标", "Mac 应用(.app.zip)"],
     ["版本", `v${job.version}`],
     ["状态", <StatusBadge key="s" status={job.status} />],
-    ["资产 / 大小", `${job.fileCount ?? 0} 个 · ${mb}`],
+    ["资产数", `${job.fileCount ?? 0} 个`],
+    ["下载体积", mb],
     ["创建时间", new Date(job.createdAt).toLocaleString("zh-CN")],
     ["更新时间", new Date(job.updatedAt).toLocaleString("zh-CN")],
   ];

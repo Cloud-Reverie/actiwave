@@ -45,7 +45,8 @@ export class ExportsService {
       target: input.target,
       createdBy: user.id,
     });
-    const jobId = await queue.send(exportMacAppJob, { jobId: row.id });
+    // boss job id=任务行 id:builder 交产物时 server 按它 complete,断联未交则 boss 过期重投兜底
+    const jobId = await queue.send(exportMacAppJob, { jobId: row.id }, { id: row.id });
     if (!jobId) throw new Error("导出任务入队失败(队列不可用),请稍后重试");
     return toJobView(row);
   }

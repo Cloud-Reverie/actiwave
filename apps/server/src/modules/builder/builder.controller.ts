@@ -35,22 +35,33 @@ function assertBuilderToken(req: FastifyRequest): void {
 @Public()
 @Controller("builder")
 export class BuilderController {
-  /** 领取下一个待构建任务:从 pg-boss 队列 fetch(抢占式),无则 task=null */
+  /**
+   * 领取下一个待构建任务:从 pg-boss 队列 fetch(抢占式),无则 task=null。
+   * boss job 只在交产物端(result)complete;builder 断联未交 → job 过期重投重试。
+   * 历史遗留:boss job 曾从不 complete,过期后反复重投已完成任务 → 此处见终态行就地
+   * complete 清掉(幂等),永不把 done/failed 行重新拉回 running。
+   */
   @Get("tasks/next")
   async claimTask(@Req() req: FastifyRequest): Promise<BuilderTaskClaim> {
     assertBuilderToken(req);
-    const jobs = await queue.fetch(exportMacAppJob, { batchSize: 1 });
-    const job = jobs[0];
-    if (!job) return { task: null };
-    const jobId = (job.data as { jobId: string }).jobId;
-    const [row] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, jobId));
-    if (!row) return { task: null }; // 队列里 job 对应行已删(脏数据),丢弃
-    // 抢占即标记 running(心跳续期;断联由创建端僵尸清理兜底)
-    await db
-      .update(cExportJobs)
-      .set({ status: "running", updatedAt: new Date() })
-      .where(eq(cExportJobs.id, row.id));
-    return { task: { jobId: row.id, projectId: row.projectId, version: row.version } };
+    for (let i = 0; i < 10; i++) {
+      const jobs = await queue.fetch(exportMacAppJob, { batchSize: 1 });
+      const job = jobs[0];
+      if (!job) return { task: null };
+      const jobId = job.data.jobId;
+      const [row] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, jobId));
+      if (!row || row.status === "done" || row.status === "failed") {
+        await queue.complete(exportMacAppJob, job.id); // 行已删或已终态:清掉重投的 boss job
+        continue;
+      }
+      // 抢占即标记 running(心跳续期;断联由创建端僵尸清理兜底)
+      await db
+        .update(cExportJobs)
+        .set({ status: "running", updatedAt: new Date() })
+        .where(eq(cExportJobs.id, row.id));
+      return { task: { jobId: row.id, projectId: row.projectId, version: row.version } };
+    }
+    return { task: null };
   }
 
   /** builder 拿发布快照 bundle(远程模式:不连 DB,经 server 转发) */
@@ -122,6 +133,7 @@ export class BuilderController {
           updatedAt: new Date(),
         })
         .where(eq(cExportJobs.id, jobId));
+      await settleQueueJob(jobId); // boss job 完成,断过期重投循环
       return { ok: true, storageKey };
     }
     // failed
@@ -129,6 +141,17 @@ export class BuilderController {
       .update(cExportJobs)
       .set({ status: "failed", error: fields.error ?? "构建失败", updatedAt: new Date() })
       .where(eq(cExportJobs.id, jobId));
+    await settleQueueJob(jobId);
     return { ok: true };
   }
+}
+
+/**
+ * 交产物后 complete boss job(入队时 id=任务行 id)。失败只告警:
+ * DB 已是终态,残留 boss job 过期重投时 claimTask 会就地 complete,自愈。
+ */
+async function settleQueueJob(jobId: string): Promise<void> {
+  await queue.complete(exportMacAppJob, jobId).catch((e) =>
+    console.warn(`[builder] complete 队列 job ${jobId} 失败(等待重投自愈):`, e instanceof Error ? e.message : e),
+  );
 }

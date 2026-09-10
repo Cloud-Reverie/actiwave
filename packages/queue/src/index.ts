@@ -52,11 +52,24 @@ export interface QueueAdapter {
   stop(): Promise<void>;
   /** 声明队列(v10 必须:未 createQueue 的队列 send 静默返回 null 不落库)。幂等,已存在视为成功 */
   ensure(spec: JobSpec<object>): Promise<void>;
-  send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null>;
+  /**
+   * 入队;opts.id 用业务主键当 boss job id(如 c_export_jobs.id)——
+   * 交产物端只知业务 id,凭它 complete,免存 boss id 映射。
+   */
+  send<T extends object>(
+    spec: JobSpec<T>,
+    data: T,
+    opts?: { delaySec?: number; id?: string },
+  ): Promise<string | null>;
   /** 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态) */
   on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void>;
-  /** 抢占式取一批任务(builder 远程模式:server 从队列捞出交给远程构建机);返回即标记 active,handler 完成/失败需业务层自管 */
-  fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ data: T }[]>;
+  /**
+   * 抢占式取一批任务(builder 远程模式:server 从队列捞出交给远程构建机);返回即标记 active。
+   * 必须由业务层在终态时 complete(id),否则 boss job 过期会反复重投(重跑已完成的构建)。
+   */
+  fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ id: string; data: T }[]>;
+  /** 标记 boss job 完成(fetch 抢占式的收尾;幂等清理重投用) */
+  complete(spec: JobSpec<object>, id: string): Promise<void>;
 }
 
 export function createQueue(connectionString: string): QueueAdapter {
@@ -73,9 +86,15 @@ export function createQueue(connectionString: string): QueueAdapter {
       // v10 对未声明队列 send 静默返回 null(实测),不抛错——必须在两端启动时 createQueue
       await boss.createQueue(spec.name).catch(() => undefined);
     },
-    async send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null> {
+    async send<T extends object>(
+      spec: JobSpec<T>,
+      data: T,
+      opts?: { delaySec?: number; id?: string },
+    ): Promise<string | null> {
       // pg-boss v10 的延迟投递是 startAfter(秒);第三参必传(类型上不接受 undefined)
-      return boss.send(spec.name, data, opts?.delaySec ? { startAfter: opts.delaySec } : {});
+      const options: PgBoss.SendOptions = opts?.delaySec ? { startAfter: opts.delaySec } : {};
+      if (opts?.id) options.id = opts.id;
+      return boss.send(spec.name, data, options);
     },
     // 实现侧必须自带泛型签名:上下文类型化的方法表达式里显式类型参数不在作用域
     async on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void> {
@@ -89,9 +108,12 @@ export function createQueue(connectionString: string): QueueAdapter {
         },
       );
     },
-    async fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ data: T }[]> {
+    async fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ id: string; data: T }[]> {
       const jobs = await boss.fetch<T>(spec.name, { batchSize: opts?.batchSize ?? 1 });
-      return (jobs ?? []).map((j) => ({ data: j.data }));
+      return (jobs ?? []).map((j) => ({ id: j.id, data: j.data }));
+    },
+    async complete(spec: JobSpec<object>, id: string): Promise<void> {
+      await boss.complete(spec.name, id);
     },
   };
 }

@@ -683,7 +683,7 @@ export class AssetsService implements OnModuleInit {
         const mb = exportJob.totalBytes != null ? `${(exportJob.totalBytes / 1048576).toFixed(1)}MB` : null;
         const summary =
           exportJob.status === "done"
-            ? `${exportJob.fileCount ?? 0} 个资产${mb ? ` · ${mb}` : ""}`
+            ? `${exportJob.fileCount ?? 0} 个资产 · 下载 ${mb ?? "—"}`
             : exportJob.status === "failed"
               ? (job.error ?? "构建失败").slice(0, 60)
               : exportJob.status === "running"
