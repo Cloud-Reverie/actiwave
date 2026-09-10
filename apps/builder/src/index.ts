@@ -42,8 +42,10 @@ const remoteUrl = process.env.BUILDER_REMOTE_URL;
 if (remoteUrl) {
   // 远程模式:纯出站轮询线上 server;任务/产物都走 HTTP,不连本地 DB
   const token = requiredEnv("BUILDER_TOKEN");
-  console.log(`[builder] 远程模式:轮询 ${remoteUrl}(token 已配置)`);
-  await runRemoteLoop({ baseUrl: remoteUrl, token });
+  // 产物上传可直连源站(BUILDER_UPLOAD_URL)绕过 CF ~100MB 上传限制;缺省走域名
+  const uploadUrl = process.env.BUILDER_UPLOAD_URL;
+  console.log(`[builder] 远程模式:轮询 ${remoteUrl}(token 已配置${uploadUrl ? `,产物上传直连 ${uploadUrl}` : ""})`);
+  await runRemoteLoop({ baseUrl: remoteUrl, token, uploadUrl });
   // runRemoteLoop 是常驻循环,不返回;SIGTERM 由循环内部处理
 } else {
   // 本地模式:dev 全链路(连本机 DB/queue/storage)

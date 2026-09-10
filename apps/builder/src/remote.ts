@@ -14,6 +14,8 @@ export interface RemoteConfig {
   baseUrl: string; // 如 https://actiwave.ai
   token: string; // BUILDER_TOKEN
   pollIntervalMs?: number; // 空闲轮询间隔(默认 10s)
+  /** 产物上传直连源站(绕过 CF ~100MB 上传限制);缺省同 baseUrl */
+  uploadUrl?: string;
 }
 
 const DEFAULT_POLL_MS = 10_000;
@@ -21,7 +23,8 @@ const HEARTBEAT_MS = 30_000; // 构建中每 30s 心跳(防线上僵尸清理误
 
 export async function runRemoteLoop(cfg: RemoteConfig): Promise<void> {
   const pollMs = cfg.pollIntervalMs ?? DEFAULT_POLL_MS;
-  console.log(`[builder] 远程轮询启动(${pollMs / 1000}s;心跳 ${HEARTBEAT_MS / 1000}s)`);
+  const uploadBase = (cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "");
+  console.log(`[builder] 远程轮询启动(${pollMs / 1000}s;心跳 ${HEARTBEAT_MS / 1000}s;上传经 ${uploadBase})`);
   let stopping = false;
   process.on("SIGTERM", () => { stopping = true; });
   process.on("SIGINT", () => { stopping = true; });
@@ -106,7 +109,7 @@ async function submitResult(
     // zip 大小=产物文件实际字节(totalBytes 语义=产物大小,不是资产合计)
     if (extra.totalBytes === undefined) form.append("totalBytes", String(body.byteLength));
   }
-  const res = await fetch(`${cfg.baseUrl}/api/builder/tasks/result`, {
+  const res = await fetch(`${(cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "")}/api/builder/tasks/result`, {
     method: "POST",
     headers: { authorization: `Bearer ${cfg.token}` },
     body: form,
