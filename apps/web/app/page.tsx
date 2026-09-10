@@ -69,8 +69,19 @@ export default async function HomePage() {
                 </h3>
                 <p className="work-card-synopsis">{w.synopsis ?? "尚无简介"}</p>
                 <p className="work-card-meta">
-                  {w.author.nickname} · v{w.latestVersion}
+                  <Link
+                    className="work-card-author"
+                    href={`/creator/${w.author.id}?name=${encodeURIComponent(w.author.nickname)}`}
+                  >
+                    @{w.author.nickname}
+                  </Link>
+                  <span> · v{w.latestVersion}</span>
                 </p>
+                {w.latestVersion > 0 ? (
+                  <p className="work-card-time">
+                    发布于 {new Date(w.publishedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}
+                  </p>
+                ) : null}
                 <div className="work-card-actions">
                   <Link className="work-card-btn primary" href={`/works/${w.id}/play`}>
                     在线体验

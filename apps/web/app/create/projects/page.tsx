@@ -177,7 +177,6 @@ export default function MyProjectsPage() {
             <p className="proj-card-meta">
               <span className={`proj-pill s-${p.status}`}>{STATUS_LABELS[p.status]}</span>
               <span className="proj-pill dim">{VISIBILITY_LABELS[p.visibility]}</span>
-              <time>{new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</time>
             </p>
             <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
               <Link className="row-action" href={`/create/projects/${p.id}/play`} title="试玩当前草稿(实时读库)">
@@ -209,6 +208,7 @@ export default function MyProjectsPage() {
                 删除
               </button>
             </div>
+            <p className="proj-card-time">最后修改:{new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</p>
           </div>
         </>
       )}
