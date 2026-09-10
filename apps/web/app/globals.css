@@ -706,7 +706,7 @@ a.admin-menu-item.active {
   border-top: 1px dashed #eef0f3;
 }
 .proj-card-actions .row-action {
-  margin-left: 0;
+  margin: 0; /* 全局 button 规则带 margin-top:6px,与 a 类按钮混排 grid 会错位,网格间距一律交给 gap */
   text-align: center;
   white-space: nowrap;
   padding: 6px 10px;
