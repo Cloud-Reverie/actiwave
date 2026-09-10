@@ -43,7 +43,6 @@ import {
   VarControls,
   VarsListControls,
 } from "./canvas-panels";
-import { PublishModal } from "./publish-modal";
 import { edgeTypes, nodeTypes } from "./canvas-parts";
 import { FitViewBridge, type FitViewAction } from "./graph/flow-parts";
 import {
@@ -157,7 +156,6 @@ export default function ProjectCanvasPage() {
     }
     return out;
   }, [byLine, castRows, lines]);
-  const [publishOpen, setPublishOpen] = useState(false);
 
   // ---------- 状态 ----------
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -471,20 +469,6 @@ export default function ProjectCanvasPage() {
                 >
                   ▶ 试玩
                 </button>
-                <button
-                  type="button"
-                  className="graph-btn"
-                  title="发布到消费端(校验→版本快照)"
-                  onClick={() => {
-                    if (dirty) {
-                      setSaveError("有未保存的修改,请先「保存」或「放弃」再发布");
-                      return;
-                    }
-                    setPublishOpen(true);
-                  }}
-                >
-                  {project.status === "published" ? "发布新版本" : "发布"}
-                </button>
                 <button type="button" className="graph-btn" onClick={autoLayout}>
                   自动布局
                 </button>
@@ -605,7 +589,6 @@ export default function ProjectCanvasPage() {
             )}
             {sidePanel === "selection" && <SelectionControls id={id} lines={lines} />}
           </SideSheet>
-          <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} id={id} project={project} />
         </ReactFlowProvider>
       </div>
     </div>

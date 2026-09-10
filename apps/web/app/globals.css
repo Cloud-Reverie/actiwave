@@ -655,6 +655,33 @@ a.admin-menu-item.active {
   background: #fee2e2;
   color: #b91c1c;
 }
+.proj-pill.remix-on {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+/* 改编角标(创作端亮色系;压在封面底部) */
+.proj-card-cover-wrap {
+  position: relative;
+}
+.proj-remix-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 5px 10px 6px;
+  background: linear-gradient(transparent, rgba(30, 27, 75, 0.72) 40%);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.row-action.remix-on {
+  border-color: #8b5cf6;
+  color: #6d28d9;
+}
 .proj-card-actions {
   display: flex;
   gap: 10px;
@@ -3566,6 +3593,40 @@ tr.beat-anchored td.beat-anchor-cell {
 .work-card-btn.primary:hover {
   background: #a5e3fc;
   border-color: #a5e3fc;
+}
+
+/* 消费端「改编自」角标(压在封面底部渐变上)与「我要改编」按钮包装 */
+.work-card-media {
+  position: relative; /* 角标锚点(原 block 语义不变) */
+}
+.work-remix-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 10px 7px;
+  background: linear-gradient(transparent, rgba(8, 10, 16, 0.82) 35%);
+  color: rgba(232, 236, 241, 0.85);
+  font-size: 11.5px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none; /* 不挡封面跳转 */
+}
+.remix-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.remix-wrap .work-card-btn {
+  width: 100%;
+}
+.remix-hint {
+  font-size: 11px;
+  color: #fca5a5;
+  line-height: 1.3;
 }
 
 /* 消费端下载弹层(深色主题;平台行,无产物置灰) */

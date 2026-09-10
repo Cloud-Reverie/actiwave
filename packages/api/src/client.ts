@@ -44,6 +44,8 @@ import {
   worksListEndpoint,
   worksDetailEndpoint,
   worksBundleEndpoint,
+  worksRemixEndpoint,
+  WorksRemixResponseSchema,
   StorylinesViewSchema,
   StorylineSummarySchema,
   WorksListItemSchema,
@@ -109,6 +111,7 @@ import {
   type ProjectSelection,
   type WorksDetail,
   type WorksListItem,
+  type WorksRemixResponse,
   type RoleRule,
   type RoleRulesView,
   type RoleUpdateInput,
@@ -456,6 +459,9 @@ export const api = {
     request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then(
       (d) => d as { version: number; bundle: PlayBundle },
     ),
+  /** 我要改编:复制公开作品到自己的作品库(需创作者) */
+  worksRemix: (id: string): Promise<WorksRemixResponse> =>
+    request("POST", fillPath(worksRemixEndpoint.path, { id })).then((d) => WorksRemixResponseSchema.parse(d)),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(

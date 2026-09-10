@@ -3,6 +3,8 @@
  * 发布弹窗(ADR-028):changelog + 可见性 + 封面选择(项目图片资产) + 发布/下线。
  * 发布 = 校验(不过 400 展示 issues 文案)→ 版本快照 → status=published;重复发布出新版。
  * 离线产物(ADR-034):导出 Mac 应用——入队构建 worker,轮询到终态给下载链接(后续接 Steam)。
+ * 2026-09-11 起入口迁移到「我的作品」列表页(画布页不再放发布按钮):
+ * project 可省——缺省内部按 id 拉 detail(列表页无现成 detail;画布页传现有 detail 零额外请求)。
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -12,6 +14,7 @@ import {
   useOfflineProject,
   useCreateProjectExport,
   useProjectExports,
+  useCreatorProject,
 } from "@actiwave/api/react";
 import type { ExportJob, ProjectDetail } from "@actiwave/api";
 import { Modal } from "@/components/modal";
@@ -26,19 +29,30 @@ export function PublishModal({
   open,
   onClose,
   id,
-  project,
+  project: projectProp,
 }: {
   open: boolean;
   onClose: () => void;
   id: string;
-  project: ProjectDetail;
+  project?: ProjectDetail;
 }) {
+  // project 缺省时按 id 拉 detail(「我的作品」列表页用法);画布页传入则零请求
+  const detailQuery = useCreatorProject(id);
+  const project = projectProp ?? detailQuery.data;
+
   const publish = usePublishProject(id);
   const offline = useOfflineProject(id);
   const [changelog, setChangelog] = useState("");
-  const [visibility, setVisibility] = useState(project.visibility);
-  const [coverAssetId, setCoverAssetId] = useState<string | null>(project.coverAssetId);
+  const [visibility, setVisibility] = useState(projectProp?.visibility);
+  const [coverAssetId, setCoverAssetId] = useState<string | null | undefined>(projectProp?.coverAssetId);
   const [metaMsg, setMetaMsg] = useState<string | null>(null);
+  // detail 异步到达时回填本地态(只回填一次,用户已改则不覆盖)
+  const [hydrated, setHydrated] = useState(Boolean(projectProp));
+  if (!hydrated && project) {
+    setVisibility(project.visibility);
+    setCoverAssetId(project.coverAssetId);
+    setHydrated(true);
+  }
 
   const { data: files } = useQuery({
     queryKey: ["creator", "projects", id, "cover-assets"],
@@ -61,6 +75,15 @@ export function PublishModal({
   };
 
   if (!open) return null;
+  if (!project) {
+    return (
+      <Modal title="发布作品" onClose={onClose} width={520}>
+        <div className="graph-panel">
+          <p className="graph-panel-hint">{detailQuery.error ? `加载失败:${(detailQuery.error as Error).message}` : "加载作品信息…"}</p>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="发布作品" onClose={onClose} width={520}>
       <div className="graph-panel">
@@ -68,9 +91,9 @@ export function PublishModal({
         <select
           className="graph-panel-textarea"
           style={{ height: 38 }}
-          value={visibility}
+          value={visibility ?? project.visibility}
           onChange={(e) => {
-            const next = e.target.value as typeof visibility;
+            const next = e.target.value as NonNullable<typeof visibility>;
             setVisibility(next);
             void patchProject({ visibility: next });
           }}
@@ -88,7 +111,7 @@ export function PublishModal({
         <div className="cover-grid">
           <button
             type="button"
-            className={`cover-cell${coverAssetId === null ? " selected" : ""}`}
+            className={`cover-cell${(coverAssetId ?? project.coverAssetId) === null ? " selected" : ""}`}
             onClick={() => {
               setCoverAssetId(null);
               void patchProject({ coverAssetId: null });
@@ -100,7 +123,7 @@ export function PublishModal({
             <button
               type="button"
               key={`${f.assetId}:${f.variant ?? ""}`}
-              className={`cover-cell${coverAssetId === f.assetId ? " selected" : ""}`}
+              className={`cover-cell${(coverAssetId ?? project.coverAssetId) === f.assetId ? " selected" : ""}`}
               title={f.path}
               onClick={() => {
                 setCoverAssetId(f.assetId);

@@ -29,6 +29,10 @@ export const ProjectSummarySchema = z.object({
   createdAt: z.string(),
   /** 封面公开 URL(null=未选,卡片降级渐变底+标题;列表即返回) */
   coverUrl: z.string().nullable(),
+  /** 开放改编开关(true=消费端可见「我要改编」,他人可复制本作品) */
+  allowRemix: z.boolean(),
+  /** 改编来源快照(改编品非空;与 works.ts 的 RemixSource 同构) */
+  remixSource: z.object({ projectId: z.uuid(), title: z.string(), authorNickname: z.string() }).nullable(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
@@ -58,6 +62,8 @@ export const ProjectUpdateSchema = z
     variables: ProjectVariablesSchema.optional(),
     visibility: z.enum(PROJECT_VISIBILITY_VALUES).optional(),
     coverAssetId: z.uuid().nullable().optional(),
+    /** 开放改编开关(创作端「我的作品」卡片切换) */
+    allowRemix: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: "至少提供一个要更新的字段",

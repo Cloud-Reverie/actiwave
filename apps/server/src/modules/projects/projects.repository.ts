@@ -79,6 +79,7 @@ export class ProjectsRepository {
       visibility: (typeof cProjects.$inferInsert)["visibility"];
       selection: unknown;
       coverAssetId: string | null;
+      allowRemix: boolean;
     }>,
   ): Promise<CProjectRow | undefined> {
     const [row] = await db
@@ -424,6 +425,8 @@ function toProjectSummary(row: CProjectRow): ProjectSummary {
     updatedAt: row.updatedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     coverUrl: null,
+    allowRemix: row.allowRemix,
+    remixSource: (row.remixSource as ProjectSummary["remixSource"]) ?? null,
   };
 }
 

@@ -4,8 +4,9 @@ import { EXPORT_TARGET_VALUES } from "@actiwave/db";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**
- * 消费域契约(ADR-028):/api/works*——全部匿名(@Public),作品发现与播放。
+ * 消费域契约(ADR-028):/api/works*——作品发现与播放。
  * 状态语义:offline 一律 404;unlisted 直链可玩(不进列表);private 一律 404。
+ * 改编(2026-09-11):GET 匿名;POST /api/works/{id}/remix 需创作者(casbin works/* POST)。
  */
 
 /** 可下载产物(每个 target 取最新 done 的导出;消费端下载弹层按平台点亮) */
@@ -20,6 +21,14 @@ export const WorkDownloadSchema = z.object({
 });
 export type WorkDownload = z.infer<typeof WorkDownloadSchema>;
 
+/** 改编来源快照(入库时落 c_projects.remix_source;源作品改名/删除不影响展示) */
+export const RemixSourceSchema = z.object({
+  projectId: z.uuid(),
+  title: z.string(),
+  authorNickname: z.string(),
+});
+export type RemixSource = z.infer<typeof RemixSourceSchema>;
+
 export const WorksListItemSchema = z.object({
   id: z.uuid(),
   title: z.string(),
@@ -29,6 +38,10 @@ export const WorksListItemSchema = z.object({
   latestVersion: z.number().int(),
   publishedAt: z.string(), // 最新版本发布时间(ISO)
   downloads: z.array(WorkDownloadSchema), // 各平台可下载产物(无则空数组)
+  /** 作者已开放改编(消费端显示「我要改编」入口) */
+  remixable: z.boolean(),
+  /** 改编来源(本作品是改编品时非空;封面角标「改编自《…》—— @昵称」) */
+  remixSource: RemixSourceSchema.nullable(),
 });
 export type WorksListItem = z.infer<typeof WorksListItemSchema>;
 
@@ -88,4 +101,29 @@ export const worksBundleEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在/未发布/版本不存在" },
 });
 
-export const worksEndpoints: EndpointDef[] = [worksListEndpoint, worksDetailEndpoint, worksBundleEndpoint];
+/** 「我要改编」响应:复制产出的新项目(回执即跳转目标) */
+export const WorksRemixResponseSchema = z.object({ projectId: z.uuid() });
+export type WorksRemixResponse = z.infer<typeof WorksRemixResponseSchema>;
+
+export const worksRemixEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/works/{id}/remix",
+  summary: "我要改编:复制公开作品到调用者作品库(内容表+资产行共享引用)",
+  tag: "消费端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: WorksRemixResponseSchema,
+  successStatus: 201,
+  extraErrors: {
+    403: "未开放改编/需创作者身份",
+    404: "作品不存在或未公开",
+  },
+});
+
+export const worksEndpoints: EndpointDef[] = [
+  worksListEndpoint,
+  worksDetailEndpoint,
+  worksBundleEndpoint,
+  worksRemixEndpoint,
+];
+

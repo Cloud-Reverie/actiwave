@@ -1,12 +1,15 @@
 "use client";
 
 import { CardListView, type CardSize } from "@/components/list-view";
-import { useCreatorCreateProject, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
+import { api, useCreatorCreateProject, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
 import type { ProjectSummary } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { creatorProjectsQueryRoot } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { PublishModal } from "./[id]/publish-modal";
 
 const VISIBILITY_LABELS: Record<ProjectSummary["visibility"], string> = {
   private: "私有",
@@ -45,9 +48,11 @@ function saveViewPref(pref: ViewPref): void {
   }
 }
 
-/** 创作端 · 我的作品:卡片列表(封面/状态角标;规格与每页条数本地记忆;新建 + 试玩 + 删除) */
+/** 创作端 · 我的作品:卡片列表(封面/状态角标;规格与每页条数本地记忆;新建 + 试玩 + 发布 + 开放改编 + 删除)
+ *  发布弹窗(画布页迁出,2026-09-11)在此统一承载:PublishModal project 缺省自拉 detail。 */
 export default function MyProjectsPage() {
   const router = useRouter();
+  const qc = useQueryClient();
   const [page, setPage] = useState(1);
   // 视图偏好合一 state(函数式更新,避免连续操作时闭包旧值覆盖偏好)
   const [view, setView] = useState<ViewPref>({ size: "md", pageSize: 20 });
@@ -61,6 +66,8 @@ export default function MyProjectsPage() {
   const createProject = useCreatorCreateProject();
   const deleteProject = useCreatorDeleteProject();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(null); // 「发布」弹窗目标(传 id,project 自拉)
+  const [remixBusy, setRemixBusy] = useState<string | null>(null); // 正在切换开放改编的项目 id
 
   const updateView = (patch: Partial<ViewPref>) =>
     setView((v) => {
@@ -95,10 +102,25 @@ export default function MyProjectsPage() {
     }
   };
 
+  /** 开放改编开关(点击即 PATCH;成功刷新列表 pill) */
+  const toggleRemix = async (p: ProjectSummary) => {
+    setActionError(null);
+    setRemixBusy(p.id);
+    try {
+      await api.creatorUpdateProject(p.id, { allowRemix: !p.allowRemix });
+      await qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "保存失败,请重试");
+    } finally {
+      setRemixBusy(null);
+    }
+  };
+
   const error = [isError ? "作品列表加载失败,请刷新重试" : null, actionError].filter(Boolean).join("; ");
 
   return (
-    <CardListView
+    <>
+      <CardListView
       title="我的作品"
       toolbar={
         <>
@@ -122,26 +144,51 @@ export default function MyProjectsPage() {
       }
       renderCard={(p) => (
         <>
-          {p.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
-            <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
-          ) : (
-            <div className="proj-card-cover fallback">
-              <span>{p.title.slice(0, 2)}</span>
-            </div>
-          )}
+          <div className="proj-card-cover-wrap">
+            {p.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
+              <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
+            ) : (
+              <div className="proj-card-cover fallback">
+                <span>{p.title.slice(0, 2)}</span>
+              </div>
+            )}
+            {p.remixSource ? (
+              <span className="proj-remix-badge" title={`改编自《${p.remixSource.title}》`}>
+                改编自《{p.remixSource.title}》—— @{p.remixSource.authorNickname}
+              </span>
+            ) : null}
+          </div>
           <div className="proj-card-body">
             <h4 className="proj-card-title">{p.title}</h4>
             <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
             <p className="proj-card-meta">
               <span className={`proj-pill s-${p.status}`}>{STATUS_LABELS[p.status]}</span>
               <span className="proj-pill dim">{VISIBILITY_LABELS[p.visibility]}</span>
+              {p.allowRemix ? <span className="proj-pill remix-on">开放改编</span> : null}
               <time>{new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</time>
             </p>
             <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
               <Link className="row-action" href={`/create/projects/${p.id}/play`} title="试玩当前草稿(实时读库)">
                 ▶ 试玩
               </Link>
+              <button
+                type="button"
+                className="row-action"
+                onClick={() => setPublishTarget(p)}
+                title={p.status === "published" ? "发布新版本(快照)" : "发布(校验+快照+可见性/封面)"}
+              >
+                {p.status === "published" ? "发布新版" : "发布"}
+              </button>
+              <button
+                type="button"
+                className={`row-action${p.allowRemix ? " remix-on" : ""}`}
+                disabled={remixBusy === p.id}
+                onClick={() => toggleRemix(p)}
+                title="开放改编:开=消费端作品卡出现「我要改编」,他人可复制本作品"
+              >
+                {remixBusy === p.id ? "…" : p.allowRemix ? "改编:开" : "开放改编"}
+              </button>
               <button
                 type="button"
                 className="row-action danger"
@@ -168,5 +215,12 @@ export default function MyProjectsPage() {
       pageSizeOptions={PAGE_SIZE_OPTIONS}
       onPageSizeChange={changePageSize}
     />
+      {/* 发布弹窗(画布页迁出):列表页承载,project 缺省由弹窗自拉 detail */}
+      <PublishModal
+        open={Boolean(publishTarget)}
+        onClose={() => setPublishTarget(null)}
+        id={publishTarget?.id ?? ""}
+      />
+    </>
   );
 }

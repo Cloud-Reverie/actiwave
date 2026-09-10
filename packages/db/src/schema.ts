@@ -142,6 +142,10 @@ export const cProjects = pgTable("c_projects", {
   selection: jsonb("selection"),
   status: projectStatusEnum("status").notNull().default("draft"),
   visibility: projectVisibilityEnum("visibility").notNull().default("private"),
+  /** 开放改编开关:true=消费端可见「我要改编」,他人可复制本作品 */
+  allowRemix: boolean("allow_remix").notNull().default(false),
+  /** 改编来源快照 { projectId, title, authorNickname };快照而非 FK:源改名/删除不影响展示,查询零 join */
+  remixSource: jsonb("remix_source"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

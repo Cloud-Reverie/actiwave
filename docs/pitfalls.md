@@ -249,6 +249,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:生产部署日志打印「[migrate] 迁移已应用」,但 0013 的列一个都没建,随后 seed 报 `column "selection" does not exist`。本地 dev 一切正常。
 - 根因:drizzle migrator 判断「有无新迁移」只比较**数据库最后一条记录的 created_at < journal 最后一条 when** 这一个数。0012 的 when 是手写的整齐整数(比真实时间晚),0013 由 drizzle-kit 真实生成,时间反而早于 0012 → 比较不成立 → 0013 被静默跳过(不报错、不记录)。dev 库是空库全量重放,不走该比较,所以没踩。
 - 对策:①手写迁移时 when 必须大于上一条(真实生成则天然递增);②迁移是否真应用**必须验库**(查 information_schema.columns / 迁移表行数),别信「已应用」日志;③生产改 db 包文件后 rsync 无效——migrate 在容器里跑的是**镜像内** COPY 的文件,必须 rebuild server 镜像再跑;④修 journal when 时,已应用该迁移的库要同步 UPDATE `drizzle.__drizzle_migrations.created_at`,否则下次 migrate 会重放报「列已存在」。
+- 变体(2026-09-10 二踩,remix 0017):手写迁移把 when 抄成**未来整数**(0016=1789070400000),之后 drizzle-kit 真实生成的 0017(1789053565839)反而早于它 → 在已有 0016 的库(dev/生产)上被静默跳过,报错点却在远处的 `column allow_remix does not exist`(works 查询),离因很远。修法同上:后到的 journal 条目 when 必须调到大于前一条(0017→1789070400001)再重跑 migrate,并验列。教训:**每次手写迁移落 journal 后,下一条 kit 生成的迁移都要复查 when 顺序**;「迁移已应用」日志 ≠ 真应用。
 
 #### P-43 · e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build`
 - 症状:本地 e2e 99 全绿,生产 Docker 构建 `tsc -p tsconfig.json` 直接失败(worksBundle 控制器返回类型没跟上信封改造)。

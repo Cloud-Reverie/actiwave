@@ -1,11 +1,13 @@
 import Link from "next/link";
 import type { WorksListItem } from "@actiwave/api";
 import { WorkDownloadButton } from "../components/work-download-button";
+import { WorkRemixButton } from "../components/work-remix-button";
 
 /**
  * 消费端首页(公开 SSR,ADR-008):已发布公开作品卡片目录。
  * SSR 直连 server 内部地址(dev=本机 3001,生产=compose 服务名,env API_INTERNAL_URL);
- * 空态引导创作。卡片双动作:在线体验(直达播放页)+ 下载 App(平台弹层,ADR-034)。
+ * 空态引导创作。卡片动作:在线体验(直达播放页)+ 下载 App(平台弹层,ADR-034)
+ * + 我要改编(仅 remixable 作品,client 组件按登录态分路)。改编品封面叠「改编自」角标。
  */
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,11 @@ export default async function HomePage() {
                     <span>{w.title.slice(0, 2)}</span>
                   </div>
                 )}
+                {w.remixSource ? (
+                  <span className="work-remix-badge" title={`改编自《${w.remixSource.title}》`}>
+                    改编自《{w.remixSource.title}》—— @{w.remixSource.authorNickname}
+                  </span>
+                ) : null}
               </Link>
               <div className="work-card-body">
                 <h3>
@@ -63,6 +70,7 @@ export default async function HomePage() {
                     在线体验
                   </Link>
                   <WorkDownloadButton title={w.title} downloads={w.downloads} />
+                  {w.remixable ? <WorkRemixButton workId={w.id} /> : null}
                 </div>
               </div>
             </article>

@@ -329,6 +329,18 @@ export function useOfflineProject(id: string) {
   });
 }
 
+/** 我要改编:复制公开作品到我的作品库(成功返回新 projectId,由调用方跳转)。 */
+export function useRemixWork() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (workId: string) => api.worksRemix(workId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+      qc.invalidateQueries({ queryKey: ["works"] }); // 首页列表允许改编状态/新增改编品
+    },
+  });
+}
+
 // ---------- 导出 · 构建域(ADR-034) ----------
 
 /** 发起导出(入队秒回;状态用 useProjectExports 轮询) */

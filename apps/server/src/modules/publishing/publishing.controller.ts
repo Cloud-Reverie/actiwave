@@ -1,21 +1,23 @@
-import { Controller, Get, Header, Param, Query } from "@nestjs/common";
+import { Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
-import type { WorksBundleEnvelope, WorksDetail, WorksListItem } from "@actiwave/api";
+import type { WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
+import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { WorksService } from "./works.service";
 
 /**
  * 消费域 · 作品发现与播放(/api/works*;ADR-028)。
- * 全部 @Public 匿名可访:offline 一律 404、unlisted 直链可玩、private 一律 404。
+ * GET 全部 @Public 匿名可访:offline 一律 404、unlisted 直链可玩、private 一律 404。
+ * POST /:id/remix(「我要改编」)需登录+创作者(casbin 0017 规则 works/* POST)。
  * 发布/下线端点在 ProjectsController(creator/projects 域,归属校验同域)。
  */
-@Public()
 @Controller("works")
 export class WorksController {
   constructor(private readonly works: WorksService) {}
 
   /** 公开列表(SSR 首页;不透明游标分页) */
+  @Public()
   @Get()
   list(
     @Query(
@@ -32,12 +34,14 @@ export class WorksController {
   }
 
   /** 作品详情 */
+  @Public()
   @Get(":id")
   detail(@Param("id", new ZodValidationPipe(z.uuid())) id: string): Promise<WorksDetail> {
     return this.works.workDetail(id);
   }
 
   /** 播放数据(发布快照,不可变;long cache 友好) */
+  @Public()
   @Get(":id/versions/:version/bundle")
   @Header("Cache-Control", "public, max-age=300")
   bundle(
@@ -45,5 +49,12 @@ export class WorksController {
     @Param("version") version: string,
   ): Promise<WorksBundleEnvelope> {
     return this.works.workBundle(id, version);
+  }
+
+  /** 我要改编:复制公开作品到调用者作品库(创作者;casbin works/* POST) */
+  @Post(":id/remix")
+  @HttpCode(201)
+  remix(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @CurrentUser() user: AuthUser): Promise<WorksRemixResponse> {
+    return this.works.remix(id, user);
   }
 }

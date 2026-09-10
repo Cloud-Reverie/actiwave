@@ -1087,6 +1087,7 @@ export class ProjectsService {
     if (patch.stylePrompt !== undefined) fields.stylePrompt = patch.stylePrompt;
     if (patch.variables !== undefined) fields.variables = patch.variables;
     if (patch.visibility !== undefined) fields.visibility = patch.visibility;
+    if (patch.allowRemix !== undefined) fields.allowRemix = patch.allowRemix;
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {
         const asset = (
