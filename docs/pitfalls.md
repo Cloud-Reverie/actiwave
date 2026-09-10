@@ -35,6 +35,7 @@
 | P-23 | 运行时与解析 | dev 孤儿进程多写者竞争:run.sh 失败残留的 dev.mjs 会互相覆盖 dist,产出发射残缺 |
 | P-53 | 队列 | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑已完成任务 |
 | P-54 | Web UI | hover transform 卡片内的 fixed 弹层会被钉在卡片里,弹层一律 portal 到 body |
+| P-55 | Web UI | 给覆盖层新增 z-index 时必须审计全部既有无 z-index 的定位层(视频层曾盖死字幕) |
 
 ## 详情
 
@@ -315,3 +316,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 症状:消费端卡片「下载 App」弹层被钉死在卡片盒内(遮罩只有卡片大小、弹层溢出错位),且行为随鼠标是否悬停变化。
 - 根因:`.work-card:hover { transform: translateY(-3px) }`——任何祖先的 transform(哪怕是 hover 才出现)都会成为 `position: fixed` 后代的 containing block,fixed 退化成相对该祖先定位;点按钮时指针必然悬停在卡片上,transform 必然生效。
 - 对策:组件内弹层用 `createPortal(<overlay/>, document.body)` 挂到 body;今后任何「卡片 hover 有 transform + 卡内有 Modal/浮层」的组合都走 portal。
+
+#### P-55 · 给兄弟覆盖层新增 z-index 时必须审计既有无 z-index 的定位层(2026-09-10)
+- 症状:线上试玩《雨停之前》(全部拍有视频),底部旁白/对话文字框"消失";无视频的作品(雾都疑云/长夜烬明)正常——只影响有拍级视频的播放。
+- 根因:视频双缓冲槽上线时带内联 `zIndex: 2/1`(player.tsx),而底部文本框 `styles.textbox` 一直没有 z-index(auto≈0);同为 absolute 兄弟节点,视频层全屏(objectFit cover)盖住文本框。此前无视频时背景图也无 z-index,按 DOM 顺序文字在上层,问题被掩盖——**新增 z-index 改变的是整个 stacking context 的相对次序,不只新旧元素之间**。
+- 对策:textbox/brand 补 `zIndex: 5`(低于 HUD 5/选择卡 6 同层约定);今后任何定位层引入或抬高 z-index,先枚举同容器内全部 absolute/fixed 兄弟的 z 值再落笔。取证手法:数据端 curl bundle 确认字段在 → DOM `elementFromPoint(文字中心)` 看最顶层元素是谁,一击定位。
