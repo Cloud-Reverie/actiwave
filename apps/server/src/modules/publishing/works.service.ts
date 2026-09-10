@@ -145,7 +145,7 @@ export class WorksService {
    * 版本表从空开始(首次发布=v1)。remixSource 快照落库,改编品封面角标持久可示。
    */
   async remix(workId: string, user: AuthUser): Promise<{ projectId: string }> {
-    // 源作品与作者昵称(join users)
+    // 源作品与作者(join users:昵称进快照展示,ownerId 供 @作者 链接)
     const [src] = await db
       .select({
         id: cProjects.id,
@@ -163,6 +163,7 @@ export class WorksService {
         status: cProjects.status,
         visibility: cProjects.visibility,
         allowRemix: cProjects.allowRemix,
+        ownerId: cProjects.ownerId,
         authorNickname: users.nickname,
       })
       .from(cProjects)
@@ -177,6 +178,7 @@ export class WorksService {
       projectId: src.id,
       title: src.title,
       authorNickname: src.authorNickname,
+      authorId: src.ownerId,
     };
 
     // 源内容(实体卡 / 分镜 / 分支图)与 ready 资产行:全部在同一事务内拷入新项目

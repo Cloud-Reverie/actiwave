@@ -31,8 +31,8 @@ export const ProjectSummarySchema = z.object({
   coverUrl: z.string().nullable(),
   /** 开放改编开关(true=消费端可见「我要改编」,他人可复制本作品) */
   allowRemix: z.boolean(),
-  /** 改编来源快照(改编品非空;与 works.ts 的 RemixSource 同构) */
-  remixSource: z.object({ projectId: z.uuid(), title: z.string(), authorNickname: z.string() }).nullable(),
+  /** 改编来源快照(改编品非空;与 works.ts 的 RemixSource 同构,authorId 存量可缺) */
+  remixSource: z.object({ projectId: z.uuid(), title: z.string(), authorNickname: z.string(), authorId: z.uuid().optional() }).nullable(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 

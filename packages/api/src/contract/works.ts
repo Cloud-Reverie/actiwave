@@ -21,11 +21,13 @@ export const WorkDownloadSchema = z.object({
 });
 export type WorkDownload = z.infer<typeof WorkDownloadSchema>;
 
-/** 改编来源快照(入库时落 c_projects.remix_source;源作品改名/删除不影响展示) */
+/** 改编来源快照(入库时落 c_projects.remix_source;源作品改名/删除不影响展示)。
+ *  authorId optional:存量快照(2026-09-11 前)无此字段,前端链接降级到占位页 */
 export const RemixSourceSchema = z.object({
   projectId: z.uuid(),
   title: z.string(),
   authorNickname: z.string(),
+  authorId: z.uuid().optional(),
 });
 export type RemixSource = z.infer<typeof RemixSourceSchema>;
 

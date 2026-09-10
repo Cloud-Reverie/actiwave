@@ -51,16 +51,20 @@ export default async function HomePage() {
                     <span>{w.title.slice(0, 2)}</span>
                   </div>
                 )}
-                {w.remixSource ? (
-                  <span className="work-remix-badge" title={`改编自《${w.remixSource.title}》`}>
-                    改编自《{w.remixSource.title}》—— @{w.remixSource.authorNickname}
-                  </span>
-                ) : null}
               </Link>
               <div className="work-card-body">
                 <h3>
                   <Link href={`/works/${w.id}/play`}>{w.title}</Link>
                 </h3>
+                {w.remixSource ? (
+                  <p className="remix-line">
+                    改编自
+                    <Link href={`/works/${w.remixSource.projectId}/play`}>《{w.remixSource.title}》</Link>
+                    <Link href={`/creator/${w.remixSource.authorId ?? w.remixSource.projectId}?name=${encodeURIComponent(w.remixSource.authorNickname)}`}>
+                      @{w.remixSource.authorNickname}
+                    </Link>
+                  </p>
+                ) : null}
                 <p className="work-card-synopsis">{w.synopsis ?? "尚无简介"}</p>
                 <p className="work-card-meta">
                   {w.author.nickname} · v{w.latestVersion}
