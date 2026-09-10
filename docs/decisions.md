@@ -383,3 +383,16 @@
 - **UI**:SideSheet 680px;`AutoTextarea` 抽共享组件(shot 页移出),内联 `overflowY:hidden + resize:none + flexShrink:0` 兜底——flex 容器会压缩直接子级 textarea 到一行高(side-sheet-body 实测),flexShrink:0 是结构性修复;图片类 skill 打 `systemless` 标注(不发消息组,system 配置不参与生图)。
 
 **实测**:server 111 测(skills.test 重写:三段拼装顺序/json 字段约束文本/字段级 coalesce/legacy 兜底/正反例)、web/api 全绿;本地迁移+onModuleInit 清理后 legacy 全 NULL;浏览器全链路:编辑(字段描述/正例/参数)→预览联动→保存(归一化只存差异:json_field_descs 仅 motionPrompt、maxTokens 8000、temperature=默认归 NULL)→重开回显+「已自定义 3 项」→还原默认全 NULL。
+
+## ADR-034 · 离线产物导出:builder worker + .awpkg 内容包 + Flutter player(2026-09-10)
+
+- **背景**:创作端需要把已发布作品导出为可分发产物(第一期=Mac 应用),供 Steam 上架/本地分发;此前 Flutter PoC(tmp/awplayer-poc)已验证引擎桥(flutter_js 跑 runtime-core IIFE)与视频双缓冲可行。
+- **决策**:
+  - **构建域独立 worker `apps/builder`**:与 agent(AI 生成域,跑 LLM/视频 API)分治。构建任务(打包/平台构建/将来 Steam 上传)必须在构建机上跑——`flutter build macos` 需要 macOS+Xcode,不能锁死在 Linux 服务器的 agent 里。通信只走 pg-boss 队列 + 共享 DB(同 ADR-019:server 只入队,禁止互调 REST)。
+  - **`.awpkg` 内容包(平台核心资产,不绑定任何生成后端)**:目录形态 `content/{manifest.json, bundle.json, data/{key}}`;bundle 内全部 `/api/files/{key}` 深遍历重写为 `awpkg://{key}`(抗字段演进,比手写字段清单可靠);manifest 带 sha256/size(将来 Steam depot 增量更新可直接用)。分发两形态:目录内嵌 Mac app Resources(零解压)/zip 封装(Steam/热更单元)。
+  - **导出源=发布版本快照**(c_project_versions,append-only):导出=正式版本语义,产物可追溯;草稿不导出(草稿试玩已有 playdata)。缺省导最新版,body 可指定 version。
+  - **Flutter player 正式工程 `apps/player`**:从 PoC 结构化迁移(engine/bridge + content/source 双模式 + player/dual_buffer)。**无 package.json**——pnpm workspace/turbo 只认含 package.json 的目录,零配置自动忽略;Flutter 单工程多平台(将来 Windows/Linux 是同工程平台子目录,builder 加 job 即可,不新建工程)。
+  - **引擎单源**:builder 用 esbuild 把 runtime-core 打成 IIFE(BigInt shim 补 QuickJS 全局)+ __aw 胶水(init/send/peek/serialize),注入 player assets;TS 引擎不重写,Dart 只发事件收命令。
+  - **并发与僵尸**:存在进行中任务 409;创建时把超 30 分钟无心跳的 pending/running 置 failed(builder 崩溃兜底);失败重试=重新发起(无独立 retry)。
+- **备选与否决**:worker 塞 agent(部署平台锁死,将来还得拆)/ 手写字段清单扫 URL(bundle 加字段即漏资产)/ 裸 .awpkg 先作 UI 交付物(本期聚焦 Mac app,zip 内部产出留作扩展)/ 正式 Apple 签名(本期 ad-hoc + 右键打开,正式签名接 Apple Developer 账号后补)。
+- **代价/后果**:builder 是第三进程(server/agent/builder),生产需 mac 构建机连回 Postgres;engine.js 是构建产物不进 git(改动 runtime-core 需重跑 build:engine);Flutter 侧坑(P-51)全量带入正式工程。
