@@ -20,8 +20,8 @@ export class WorksService {
 
   // ---------- 消费端(/api/works*) ----------
 
-  /** 公开作品列表(published+public;不透明游标=偏移量 base36) */
-  async listWorks(query: { cursor?: string; limit: number }): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
+  /** 公开作品列表(published+public;不透明游标=偏移量 base36;authorId 过滤=创作者主页) */
+  async listWorks(query: { cursor?: string; limit: number; authorId?: string }): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
     const offset = query.cursor ? Number.parseInt(query.cursor, 36) : 0;
     if (!Number.isFinite(offset) || offset < 0) throw new BadRequestException("游标不合法");
     const rows = await db
@@ -38,7 +38,13 @@ export class WorksService {
       })
       .from(cProjects)
       .innerJoin(users, eq(users.id, cProjects.ownerId))
-      .where(and(eq(cProjects.status, "published"), eq(cProjects.visibility, "public")))
+      .where(
+        and(
+          eq(cProjects.status, "published"),
+          eq(cProjects.visibility, "public"),
+          ...(query.authorId ? [eq(cProjects.ownerId, query.authorId)] : []),
+        ),
+      )
       .orderBy(desc(cProjects.updatedAt))
       .limit(query.limit + 1)
       .offset(offset);

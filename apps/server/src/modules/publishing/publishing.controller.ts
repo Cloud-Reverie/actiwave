@@ -25,10 +25,11 @@ export class WorksController {
         z.object({
           cursor: z.string().max(64).optional(),
           limit: z.coerce.number().int().min(1).max(50).default(12),
+          authorId: z.uuid().optional(), // 创作者主页:按作者过滤公开作品
         }),
       ),
     )
-    query: { cursor?: string; limit: number },
+    query: { cursor?: string; limit: number; authorId?: string },
   ): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
     return this.works.listWorks(query);
   }

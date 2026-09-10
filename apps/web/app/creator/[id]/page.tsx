@@ -1,10 +1,24 @@
 import Link from "next/link";
+import type { WorksListItem } from "@actiwave/api";
+import { WorkCard } from "@/components/work-card";
 
 /**
- * 创作者主页 · 占位页(2026-09-11):改编品卡片「@作者」链接的落点。
- * 仅展示昵称(searchParams.name,可选)与即将上线文案;正式主页(作品列表/关注)后续立项。
+ * 创作者主页(公开 SSR,2026-09-11):展示该作者的已发布公开作品,卡片与首页共用 WorkCard。
+ * 入口:作品卡 @作者 链接(改编角标/meta 行)。昵称优先取作品数据;无公开作品时用 name 参数兜底。
  */
 export const dynamic = "force-dynamic";
+
+async function fetchCreatorWorks(id: string): Promise<WorksListItem[]> {
+  const base = process.env.API_INTERNAL_URL ?? "http://localhost:3001";
+  try {
+    const res = await fetch(`${base}/api/works?authorId=${encodeURIComponent(id)}&limit=50`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items: WorksListItem[] };
+    return data.items ?? [];
+  } catch {
+    return []; // server 未起/网络故障/非法 id(400):降级空态,不 500
+  }
+}
 
 export default async function CreatorHomePage({
   params,
@@ -15,18 +29,28 @@ export default async function CreatorHomePage({
 }) {
   const { id } = await params;
   const { name } = await searchParams;
+  const works = await fetchCreatorWorks(id);
+  const displayName = works[0]?.author.nickname ?? name ?? "创作者";
+
   return (
     <main className="page works-page">
-      <h1>@{name ?? "创作者"}</h1>
-      <p className="hint">创作者主页即将上线,敬请期待。</p>
-      <p className="hint" style={{ fontSize: 12, opacity: 0.6 }}>
-        主页标识:{id}
-      </p>
-      <p style={{ marginTop: 24 }}>
-        <Link className="works-empty-cta" href="/">
-          ← 返回作品列表
-        </Link>
-      </p>
+      <h1>@{displayName}</h1>
+      <p className="hint">创作者主页 · 公开作品 {works.length > 0 ? `(${works.length})` : ""}</p>
+
+      {works.length === 0 ? (
+        <div className="works-empty">
+          <p>还没有公开作品。</p>
+          <Link className="works-empty-cta" href="/">
+            ← 返回作品列表
+          </Link>
+        </div>
+      ) : (
+        <div className="works-grid">
+          {works.map((w) => (
+            <WorkCard key={w.id} work={w} />
+          ))}
+        </div>
+      )}
     </main>
   );
 }

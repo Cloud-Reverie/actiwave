@@ -444,12 +444,13 @@ export const api = {
 
 
   // ---------- 消费端 · 作品发现与播放(ADR-028,匿名) ----------
-  worksList: (query: { cursor?: string; limit?: number } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>
+  worksList: (query: { cursor?: string; limit?: number; authorId?: string } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>
     request(
       "GET",
       `${worksListEndpoint.path}?${new URLSearchParams({
         ...(query.cursor ? { cursor: query.cursor } : {}),
         ...(query.limit ? { limit: String(query.limit) } : {}),
+        ...(query.authorId ? { authorId: query.authorId } : {}),
       })}`,
     ).then((d) => z.object({ items: z.array(WorksListItemSchema), nextCursor: z.string().nullable() }).parse(d)),
   worksDetail: (id: string): Promise<WorksDetail> =>
