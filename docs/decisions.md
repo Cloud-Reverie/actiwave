@@ -400,3 +400,15 @@
 **远程模式(2026-09-10 补)**:builder 不连 DB,改为纯出站 HTTP 轮询线上 server——领任务(`GET /api/builder/tasks/next`)/心跳(`POST /tasks/heartbeat`)/交产物(`POST /tasks/result`,multipart zip)。鉴权=BUILDER_TOKEN Bearer(环境注入,不落库;@Public() 旁路用户 JWT)。bundle/资产经 server 转发(`/tasks/:jobId/bundle` + `/api/files/*`),产物落线上 storage。本地模式(连本机 Postgres+storage)保留作 dev 全链路验证。**构建机与线上解耦**:mac 构建机偶尔在线时任务在线上堆着,开机后 builder 自动续跑;生产 compose 只传 BUILDER_TOKEN,builder 不在 compose 里(是外部常驻进程)。
 
 **队列收尾与产物体积(2026-09-10 补二)**:① pg-boss job 的 id 直接用 c_export_jobs 行 id,交产物端按同一 id `complete`;claim 端见终态/缺行就地 complete(幂等清历史重投)——fetch 抢占式消费不 complete 会被 maintenance 过期重投,无限重跑已完成构建(P-53)。builder 断联未交产物的,靠过期重投自动重试(与 30 分钟僵尸清理并存双保险)。② `totalBytes` 语义=产物 zip 实际字节(下载体积),不是资产合计——远程/本地两模式一致;消费端 `/api/works` 列表与详情内嵌 `downloads` 投影(每 target 最新 done 导出:url/sizeBytes/version),下载弹层按平台点亮,后续 Windows/Steam/iOS/Android target 上线即自动亮。
+
+## ADR-036 · 服务监控:按通信约束分通道采集,server 聚合(2026-09-11)
+
+- 背景:管理端 /admin/monitor 需要展示 apps/ 四服务(server/web/agent/builder)所在服务器的实时指标。四服务通信约束各异,不存在统一的上报通道。
+- 决策:**采集通道按各服务既有纪律分治**,不做统一 agent:
+  - server:监控端点进程内实时自采(node:os + fs.statfs);
+  - web:无采集面(Next 容器),由 server 内网探活(WEB_PROBE_URL,生产=http://web:3002)——同宿主三件套(server/web/agent)的宿主指标以 server 自采为真值;
+  - agent:禁与 server 互调 REST、共享 DB 状态回写是合法通道 → 30s upsert `service_heartbeats`(0018,一实例一行无历史);
+  - builder:远程模式不连 DB、HTTP 是其原生通道 → 轮询循环内 30s 节流 POST /api/builder/ping(BUILDER_TOKEN),server 代写心跳表。
+- 聚合:GET /api/admin/monitor/services(admin 通配自动放行)统一投影 MonitorSnapshot;心跳 90s 阈值(3×30s)判离线。前端 1 分钟 refetchInterval + 手动刷新。
+- 采集形状单源:contract/monitor.ts(HostMetrics/ProcMetrics);三处各自维护 ~30 行同款实现(跨 app 共享需新包,重复优于新包)。
+- 后果:心跳表容量恒定(实例数行);未来多实例/历史趋势(采样表+保留窗口)在此基础上扩展。
