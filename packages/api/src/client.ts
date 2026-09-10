@@ -36,6 +36,11 @@ import {
   creatorPlaydataEndpoint,
   creatorPublishEndpoint,
   creatorOfflineEndpoint,
+  creatorExportsCreateEndpoint,
+  creatorExportsListEndpoint,
+  ExportJobSchema,
+  type ExportJob,
+  type ExportTarget,
   worksListEndpoint,
   worksDetailEndpoint,
   worksBundleEndpoint,
@@ -419,6 +424,19 @@ export const api = {
   /** 下线(status=offline;版本保留) */
   creatorOffline: (id: string): Promise<{ status: string }> =>
     request("POST", fillPath(creatorOfflineEndpoint.path, { id }), {}),
+
+  // ---------- 导出 · 构建域(ADR-034;入队秒回,轮询到终态) ----------
+  /** 发起导出(缺省 version=最新发布版本;秒回任务行) */
+  projectExportCreate: (id: string, input?: { version?: number; target?: ExportTarget }): Promise<ExportJob> =>
+    request("POST", fillPath(creatorExportsCreateEndpoint.path, { id }), input ?? {}).then((d) =>
+      ExportJobSchema.parse(d),
+    ),
+  /** 导出任务列表(新→旧;轮询最新一条) */
+  projectExportList: (id: string): Promise<{ items: ExportJob[] }> =>
+    request("GET", fillPath(creatorExportsListEndpoint.path, { id })).then(
+      (d) => z.object({ items: z.array(ExportJobSchema) }).parse(d),
+    ),
+
 
   // ---------- 消费端 · 作品发现与播放(ADR-028,匿名) ----------
   worksList: (query: { cursor?: string; limit?: number } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>

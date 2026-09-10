@@ -329,6 +329,32 @@ export function useOfflineProject(id: string) {
   });
 }
 
+// ---------- 导出 · 构建域(ADR-034) ----------
+
+/** 发起导出(入队秒回;状态用 useProjectExports 轮询) */
+export function useCreateProjectExport(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input?: { version?: number; target?: "macos-app" }) =>
+      api.projectExportCreate(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "exports"] }),
+  });
+}
+
+/** 导出任务列表(新→旧):最新一条进行中时 3s 轮询,终态停止;轮询仅发生在挂载它的 UI 存续期间 */
+export function useProjectExports(id: string, enabled = true) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "exports"],
+    queryFn: () => api.projectExportList(id),
+    enabled: enabled && id.length > 0,
+    refetchInterval: (q) => {
+      const latest = q.state.data?.items[0]?.status;
+      return latest === "pending" || latest === "running" ? 3_000 : false;
+    },
+    staleTime: 0,
+  });
+}
+
 /** 变量引用计数(作品画布变量卡徽标;编辑器同款防聚焦覆盖)。 */
 export function useCreatorVariableUsage(id: string) {
   return useQuery({

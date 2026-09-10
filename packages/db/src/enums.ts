@@ -31,3 +31,7 @@ export const ASSET_FOLDER_KIND_VALUES = ["user", "system"] as const;
 export const LLM_MODALITY_VALUES = ["chat", "image", "audio", "video", "embedding"] as const;
 /** 编辑历史来源 */
 export const REVISION_SOURCE_VALUES = ["autosave", "manual", "restore"] as const;
+/** 导出任务状态(构建域 worker 推进):pending 已入队 / running 构建中 / done 产物就绪 / failed 失败 */
+export const EXPORT_STATUS_VALUES = ["pending", "running", "done", "failed"] as const;
+/** 导出目标形态(追加式):macos-app=Mac 应用包;后续 steam / windows-app 等 */
+export const EXPORT_TARGET_VALUES = ["macos-app"] as const;

@@ -19,6 +19,8 @@ import {
   ASSET_SOURCE_VALUES,
   ASSET_STATUS_VALUES,
   CODEX_ENTITY_TYPE_VALUES,
+  EXPORT_STATUS_VALUES,
+  EXPORT_TARGET_VALUES,
   GENDER_VALUES,
   LLM_MODALITY_VALUES,
   PROJECT_STATUS_VALUES,
@@ -108,6 +110,8 @@ export type RoleRow = typeof roles.$inferSelect;
 // (列表页/UNIQUE 索引用),CHECK 约束锁两源一致;平台配置(风格/生成参数)是固定列;
 // 玩法变量集整读整写 → variables jsonb 单列,不拆行表。
 
+export const exportStatusEnum = pgEnum("export_status", [...EXPORT_STATUS_VALUES]);
+export const exportTargetEnum = pgEnum("export_target", [...EXPORT_TARGET_VALUES]);
 export const projectStatusEnum = pgEnum("project_status", [...PROJECT_STATUS_VALUES]);
 export const projectVisibilityEnum = pgEnum("project_visibility", [...PROJECT_VISIBILITY_VALUES]);
 export const codexEntityTypeEnum = pgEnum("codex_entity_type", [...CODEX_ENTITY_TYPE_VALUES]);
@@ -296,8 +300,34 @@ export const cProjectVersions = pgTable(
   (t) => [uniqueIndex("c_versions_project_version").on(t.projectId, t.version)],
 );
 
-// ---------- LLM 管理面(ADR-019;admin /admin/llm 管"资源与路由",prompt/skill 在代码 registry) ----------
+/** 导出任务(构建域):server 入队,builder worker 消费;产物落对象存储。
+ *  导出源=发布版本快照(append-only),导出内容不可变可追溯。 */
+export const cExportJobs = pgTable(
+  "c_export_jobs",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    /** 导出的发布版本号(c_project_versions.version) */
+    version: integer("version").notNull(),
+    /** 目标形态:macos-app 等(见 EXPORT_TARGET_VALUES;追加式) */
+    target: exportTargetEnum("target").notNull(),
+    status: exportStatusEnum("status").notNull().default("pending"),
+    /** 产物 storage key(done 后才有;zip 包) */
+    storageKey: text("storage_key"),
+    error: text("error"),
+    /** 内容包资产文件数/总字节数(done 后统计,展示用) */
+    fileCount: integer("file_count"),
+    totalBytes: integer("total_bytes"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_export_jobs_project_status").on(t.projectId, t.status)],
+);
 
+// ---------- LLM 管理面(ADR-019;admin /admin/llm 管"资源与路由",prompt/skill 在代码 registry) ----------
 /** LLM 渠道:密钥只写不读(应用层 AES-256-GCM 加密落库,页面永远显示掩码) */
 export const cLlmProviders = pgTable(
   "c_llm_providers",
@@ -394,3 +424,4 @@ export type CShotRow = typeof cShots.$inferSelect;
 export type CAssetRow = typeof cAssets.$inferSelect;
 export type CProjectHistoryRow = typeof cProjectHistory.$inferSelect;
 export type CProjectVersionRow = typeof cProjectVersions.$inferSelect;
+export type CExportJobRow = typeof cExportJobs.$inferSelect;

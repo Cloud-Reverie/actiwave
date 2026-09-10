@@ -32,8 +32,17 @@ export const assetVideoJob: JobSpec<AssetVideoJobData> = {
   name: "asset.video",
 };
 
-/** 现有全部 job(入队侧按需引用;agent 启动时逐个注册 worker) */
-export const JOB_SPECS = [assetGenerateJob, assetVideoJob] as const;
+/** Mac 应用导出(ADR-034 构建域):builder worker 消费。
+ *  拿 jobId 从 DB 读导出任务行(项目/版本/状态),bundle 从发布快照取,DB 单源。 */
+export interface ExportMacAppJobData {
+  jobId: string;
+}
+export const exportMacAppJob: JobSpec<ExportMacAppJobData> = {
+  name: "export.macos-app",
+};
+
+/** 现有全部 job(入队侧按需引用;worker 启动时逐个注册) */
+export const JOB_SPECS = [assetGenerateJob, assetVideoJob, exportMacAppJob] as const;
 
 // ---------- 适配器 ----------
 
@@ -42,7 +51,7 @@ export interface QueueAdapter {
   /** 优雅退出:不取新任务,在途任务等待完成 */
   stop(): Promise<void>;
   /** 声明队列(v10 必须:未 createQueue 的队列 send 静默返回 null 不落库)。幂等,已存在视为成功 */
-  ensure<T extends object>(spec: JobSpec<T>): Promise<void>;
+  ensure(spec: JobSpec<object>): Promise<void>;
   send<T extends object>(spec: JobSpec<T>, data: T, opts?: { delaySec?: number }): Promise<string | null>;
   /** 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态) */
   on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void>;
@@ -58,7 +67,7 @@ export function createQueue(connectionString: string): QueueAdapter {
       // graceful: 停止取新任务并等在途完成(超时则强制)
       await boss.stop({ graceful: true, timeout: 30 });
     },
-    async ensure<T extends object>(spec: JobSpec<T>): Promise<void> {
+    async ensure(spec: JobSpec<object>): Promise<void> {
       // v10 对未声明队列 send 静默返回 null(实测),不抛错——必须在两端启动时 createQueue
       await boss.createQueue(spec.name).catch(() => undefined);
     },

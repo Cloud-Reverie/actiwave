@@ -1,0 +1,214 @@
+import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createTestApp } from "./app";
+import { truncateUsers, uniqueUsername } from "./helpers";
+
+/**
+ * 导出域 e2e(ADR-034):未发布 400 → 发布后创建 201(入队秒回) →
+ * 进行中 409 → 列表新→旧 → 归属 404 → 指定版本不存在 404。
+ * 打包本身在 apps/builder(单测覆盖 awpkg 纯函数;全链路手验走真实 worker)。
+ */
+let app: NestFastifyApplication;
+let pg: postgres.Sql;
+
+beforeAll(async () => {
+  await truncateUsers();
+  app = await createTestApp();
+  pg = postgres(process.env.DATABASE_URL!, { max: 1 });
+});
+
+afterAll(async () => {
+  await app.close();
+  await pg.end();
+});
+
+async function registerAndBecomeCreator(username: string) {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { username, password: "password123" },
+  });
+  const token = res.json().accessToken as string;
+  await app.inject({
+    method: "POST",
+    url: "/api/users/me/become-creator",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return token;
+}
+
+describe("导出域(e2e,ADR-034)", () => {
+  const maker = uniqueUsername("exp");
+  let token: string;
+  let otherToken: string;
+  let projectId: string;
+  const auth = () => ({ authorization: `Bearer ${token}` });
+
+  /** 最小可发布项目:1 场景 1 人物 + 单线 start→open→end + 结局图(无选角:单线自动进) */
+  async function buildPublishableProject(): Promise<void> {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/creator/projects",
+      headers: auth(),
+      payload: { title: "导出测试", synopsis: "e2e" },
+    });
+    projectId = created.json().id;
+    for (const e of [
+      { type: "character", name: "沈砚", profile: "侦探。" },
+      { type: "scene", name: "雾巷", profile: "" },
+    ]) {
+      await app.inject({
+        method: "POST",
+        url: `/api/creator/projects/${projectId}/codex`,
+        headers: auth(),
+        payload: e,
+      });
+    }
+    const mkShot = async (description: string) => {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/creator/projects/${projectId}/shots`,
+        headers: auth(),
+        payload: { title: description.slice(0, 8) },
+      });
+      const slug = res.json().id as string;
+      await app.inject({
+        method: "PATCH",
+        url: `/api/creator/projects/${projectId}/shots/${slug}`,
+        headers: auth(),
+        payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description }] },
+      });
+      return slug;
+    };
+    const sOpen = await mkShot("@雾巷 雨夜。");
+    const sEnd = await mkShot("真相大白。");
+    const save = await app.inject({
+      method: "PUT",
+      url: `/api/creator/projects/${projectId}/graph`,
+      headers: auth(),
+      payload: {
+        graph: {
+          nodes: [
+            { id: "n_start", kind: "start" },
+            { id: "n_open", kind: "shot", shot: sOpen },
+            { id: "n_end", kind: "ending", shot: sEnd },
+          ],
+          edges: [
+            { from: "n_start", to: "n_open" },
+            { from: "n_open", to: "n_end" },
+          ],
+        },
+        baseVersion: 0,
+      },
+    });
+    expect(save.statusCode).toBe(200);
+  }
+
+  it("前置:建项目并发布 v1", async () => {
+    token = await registerAndBecomeCreator(maker);
+    otherToken = await registerAndBecomeCreator(uniqueUsername("oth"));
+    await buildPublishableProject();
+    const pub = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/publish`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(pub.statusCode).toBe(201);
+    expect(pub.json().version).toBe(1);
+  });
+
+  it("未发布项目创建导出 → 400", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/creator/projects",
+      headers: auth(),
+      payload: { title: "未发布" },
+    });
+    expect(created.statusCode).toBe(201);
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${created.json().id}/exports`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(res.statusCode, JSON.stringify(res.json())).toBe(400);
+    expect(res.json().message).toContain("发布");
+  });
+
+  it("创建导出 → 201 秒回 pending(pending 态无 downloadUrl)", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(res.statusCode).toBe(201);
+    const job = res.json();
+    expect(job.status).toBe("pending");
+    expect(job.version).toBe(1); // 缺省=最新发布版本
+    expect(job.target).toBe("macos-app");
+    expect(job.downloadUrl).toBeNull();
+  });
+
+  it("已有进行中任务 → 409", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(res.statusCode).toBe(409);
+  });
+
+  it("列表:新→旧,归属校验(他人 404)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const items = res.json().items;
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+
+    const other = await app.inject({
+      method: "GET",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect(other.statusCode).toBe(404);
+  });
+
+  it("指定不存在的版本 → 404;僵尸清理后可重新导出", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: { version: 99 },
+    });
+    expect(res.statusCode).toBe(404);
+
+    // 把 pending 任务置成僵尸(updatedAt 拨回 31 分钟前)→ 创建应成功且旧任务 failed
+    await pg`update c_export_jobs set updated_at = now() - interval '31 minutes' where project_id = ${projectId}`;
+    const again = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(again.statusCode).toBe(201);
+    const list = (
+      await app.inject({
+        method: "GET",
+        url: `/api/creator/projects/${projectId}/exports`,
+        headers: auth(),
+      })
+    ).json().items;
+    expect(list).toHaveLength(2);
+    expect(list[0].status).toBe("pending"); // 新任务
+    expect(list[1].status).toBe("failed"); // 僵尸被清理
+    expect(list[1].error).toContain("超时");
+  });
+});

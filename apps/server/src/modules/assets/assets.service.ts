@@ -123,6 +123,8 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".gif": "image/gif",
+  // 导出产物(ADR-034):Mac 应用 zip 经 /api/files 直出
+  ".zip": "application/zip",
 };
 
 @Injectable()
