@@ -5,7 +5,9 @@
  * 结构编辑(ADR-016):graph 为内存副本(增删节点/边、守卫、结局改名),手动「保存」
  * 整图快照 + baseVersion 乐观锁(409 提示刷新);「放弃」回滚到服务端版本。
  * 布局(节点坐标/边出发点偏好)是视图态:自动 debounce 落库,不进 DSL;
- * localStorage v4 缓存仅作首次迁移源。横坐标恒由拓扑深度决定(拖动只放行纵向)。
+ * localStorage v4 缓存仅作首次迁移源。
+ * 节点位置(ADR-040):拖动全程自由,松手吸附最近列中心(列距 LAYER_GAP);
+ * 自动布局只整理纵向(y),横向(x)保留用户手调的列分配。
  */
 import {
   useCreatorProject,
@@ -269,11 +271,21 @@ export default function ProjectGraphPage() {
         localLayout = loadLocalLayout(legacyLayoutKeyOf(id)); // 单线时代的本地布局迁移源
       }
       const { pos: computed } = assignY(data.graph, prefsRef.current);
+      // ADR-040:x/y 都优先服务端布局(用户手调的列分配要留住);缺省用 assignY/深度;
+      // 服务端 x 经吸附归整(幂等——存量本就落在列位;本地缓存只当迁移源)
+      const snapCol = (x: number) => Math.round(x / LAYER_GAP) * LAYER_GAP;
       const pos = Object.fromEntries(
-        Object.entries(computed).map(([nid, p]) => [
-          nid,
-          { x: p.x, y: serverNodes?.[nid]?.y ?? localLayout[nid]?.y ?? p.y },
-        ]),
+        Object.entries(computed).map(([nid, p]) => {
+          const serverP = serverNodes?.[nid];
+          const localP = localLayout[nid];
+          return [
+            nid,
+            {
+              x: serverP ? snapCol(serverP.x) : localP ? snapCol(localP.x) : p.x,
+              y: serverP?.y ?? localP?.y ?? p.y,
+            },
+          ];
+        }),
       );
       setBasePos(pos);
       setGraph(structuredClone(data.graph));
@@ -509,32 +521,54 @@ export default function ProjectGraphPage() {
     };
   }, [edgeDrag, setPrefs]);
 
-  // ---------- 节点位置:横坐标锁死拓扑层位,纵向自由 ----------
+  // ---------- 节点位置:拖动全程自由,松手吸附到最近列中心(ADR-040) ----------
+  /** 列中心吸附:卡宽 230/列距 LAYER_GAP=300,左上坐标 round 到 k*300 即等价卡中心贴列中心 */
+  const snapToColumn = (x: number): number => Math.round(x / LAYER_GAP) * LAYER_GAP;
+
   const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setNodes((ns) => {
-      const xById = new Map(ns.map((n) => [n.id, n.position.x]));
-      const fixed = changes.map((c) =>
-        c.type === "position" && c.position
-          ? { ...c, position: { ...c.position, x: xById.get(c.id) ?? c.position.x } }
-          : c,
-      );
-      return applyNodeChanges(fixed, ns);
-    });
+    setNodes((ns) => applyNodeChanges(changes, ns));
   }, []);
 
-  const onNodeDragStop = useCallback(() => {
-    setLayoutDirty(true);
-  }, []);
+  /** 松手:x 吸附最近列 + basePos 同步吸附后坐标(选择线 U 环/侧向判定以真实列关系为准) */
+  const onNodeDragStop = useCallback(
+    (_event: unknown, draggedNode: Node, draggedNodes: Node[]) => {
+      const ids = new Set((draggedNodes.length > 0 ? draggedNodes : [draggedNode]).map((n) => n.id));
+      setNodes((ns) => {
+        const snapped = ns.map((n) => {
+          if (!ids.has(n.id)) return n;
+          const sx = snapToColumn(n.position.x);
+          return sx === n.position.x ? n : { ...n, position: { ...n.position, x: sx } };
+        });
+        // basePos 只在被拖动节点上更新(其余保持;连线的自动锚点方位跟手)
+        setBasePos((bp) => {
+          const next = { ...bp };
+          for (const n of snapped) {
+            if (ids.has(n.id)) next[n.id] = { ...n.position };
+          }
+          return next;
+        });
+        return snapped;
+      });
+      setLayoutDirty(true);
+    },
+    [],
+  );
 
-  /** 自动布局:横坐标归位到拓扑层位(纠回历史乱坐标),纵向按规则重排。
+  /** 自动布局(ADR-040 起只动 y):x 保留用户手调的列分配(松手已吸附列中心),
+   *  纵向按拓扑深度分层规则重排(assignY 的 y 分量)。
    *  节点位置用 requestAnimationFrame 逐帧插值(450ms ease-in-out)——
    *  连线与 label 基于节点实时位置重算,全程跟随滑动,与手拖体验一致。 */
   const autoLayout = useCallback(() => {
     const g = graphRef.current;
     if (!g) return;
     const { pos } = assignY(g, prefsRef.current);
-    setBasePos(pos); // 锚点方位先切到目标状态,连线随节点插值连续变形
+    // 目标态:x=节点当前列位(不动),y=assignY 结果
     const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
+    setBasePos(
+      Object.fromEntries(
+        Object.entries(pos).map(([nid, p]) => [nid, { x: startMap.get(nid)?.x ?? p.x, y: p.y }]),
+      ) as LayoutMap,
+    ); // 锚点方位先切到目标状态,连线随节点插值连续变形
     const duration = 450;
     const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
     const t0 = performance.now();
@@ -546,7 +580,8 @@ export default function ProjectGraphPage() {
           const from = startMap.get(n.id);
           const to = pos[n.id];
           if (!from || !to) return n;
-          return { ...n, position: { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e } };
+          // x 不动(from.x 原样),只插值 y
+          return { ...n, position: { x: from.x, y: from.y + (to.y - from.y) * e } };
         }),
       );
       if (t < 1) requestAnimationFrame(step);
@@ -621,7 +656,7 @@ export default function ProjectGraphPage() {
     [],
   );
 
-  /** 新节点落点:右键菜单打开位置优先,兜底视口中心(对齐层格,纵向错开防叠卡) */
+  /** 新节点落点:右键菜单打开位置优先,兜底视口中心(x 吸附列中心,与拖拽松手同一语义;纵向错开防叠卡) */
   const dropAtRef = useRef<{ x: number; y: number } | null>(null);
   const takeDropPos = useCallback(() => {
     const at = dropAtRef.current ?? viewportCenter();
