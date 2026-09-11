@@ -1,7 +1,7 @@
 "use client";
 
 import { CardListView, type CardSize } from "@/components/list-view";
-import { api, useCreatorCreateProject, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
+import { api, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
 import type { ProjectSummary } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -63,7 +63,6 @@ export default function MyProjectsPage() {
   }, []);
 
   const { data, isLoading, isError } = useCreatorProjects(page, view.pageSize);
-  const createProject = useCreatorCreateProject();
   const deleteProject = useCreatorDeleteProject();
   const [actionError, setActionError] = useState<string | null>(null);
   const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(null); // 「发布」弹窗目标(传 id,project 自拉)
@@ -79,17 +78,6 @@ export default function MyProjectsPage() {
   const changePageSize = (pageSize: number) => {
     setPage(1); // 条数变化回到第 1 页
     updateView({ pageSize });
-  };
-
-  const create = async () => {
-    const title = window.prompt("作品标题:");
-    if (!title) return;
-    setActionError(null);
-    try {
-      await createProject.mutateAsync({ title });
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "创建失败,请重试");
-    }
   };
 
   const remove = async (p: ProjectSummary) => {
@@ -137,9 +125,9 @@ export default function MyProjectsPage() {
               </button>
             ))}
           </div>
-          <button type="button" className="button-link" onClick={create} disabled={createProject.isPending}>
-            {createProject.isPending ? "创建中…" : "新建作品"}
-          </button>
+          <Link type="button" className="btn btn-primary btn-sm" href="/create/new">
+            + 新建作品
+          </Link>
         </>
       }
       renderCard={(p) => (

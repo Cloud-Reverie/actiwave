@@ -310,6 +310,158 @@ export const SKILLS: Record<string, SkillDef> = {
       };
     },
   },
+
+  // ---------- 新建向导 skill(ADR-038):三段式 AI 能力,与既有 skill 同权管理 ----------
+  // 产物字段与 @actiwave/api contract/wizard.ts 的 zod schema 单源对齐(videoprompt 范式);
+  // 语义产物(中文实体名/自由景别文本)由 server assemble 阶段修正为合法 DSL,纪律不依赖模型自觉。
+
+  "wizard.polish": {
+    key: "wizard.polish",
+    summary: "新建向导:润色叙事根与画风,附作品名建议",
+    vars: ["narrativeRoot", "stylePrompt"],
+    systemBackground: "你是互动影游的创意策划,帮作者把粗略的故事灵感打磨成可执行的创作基底。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "narrativeRoot",
+        desc: "润色后的叙事根——一段 150~400 字中文:故事的核心冲突、主角与处境、悬念走向;保留作者原意,只做补全与提炼,不改设定。",
+      },
+      {
+        name: "stylePrompt",
+        desc: "画风描述——30~120 字中文:画面风格、色调、光影质感、时代与地域质感(可作美术生成的统一风格锚)。",
+      },
+      {
+        name: "titleSuggestions",
+        desc: "3~5 个作品名建议(字符串数组):贴合故事气质,长短皆可,避免与常见游戏名重复。",
+      },
+    ],
+    systemForbidden: [
+      "不改变作者的核心设定与故事走向",
+      "不使用 markdown;所有字段用中文(作品名可含少量英文)",
+      "JSON 字符串值内不要出现英文双引号——引用对白/词语一律用中文引号「」",
+    ].join("\n"),
+    userTemplate: "我的叙事根:{{narrativeRoot}}\n我想要的画风:{{stylePrompt}}",
+    format: "json",
+    maxTokens: 8000, // M3 推理模型 think 段计 token,预算给足
+    temperature: 0.8,
+    variables(input) {
+      return {
+        narrativeRoot: String(input.narrativeRoot ?? ""),
+        stylePrompt: String(input.stylePrompt ?? "") || "(未填,请依据叙事根给出匹配的画风)",
+      };
+    },
+  },
+
+  "wizard.design": {
+    key: "wizard.design",
+    summary: "新建向导:世界观定稿(叙事根/画风/简介+设定集 4~6 实体+1 变量)",
+    vars: ["narrativeRoot", "stylePrompt", "styleTemplate"],
+    systemBackground: "你是互动影游的世界观设计师,为新作品搭建最小而完整的设定集。",
+    systemOutput: "",
+    jsonFields: [
+      { name: "premise", desc: "定稿叙事根——150~400 字中文:核心冲突、主角与处境、悬念走向。" },
+      { name: "stylePrompt", desc: "定稿画风——30~120 字中文,兼容作者给的画风与所选风格模板的气质。" },
+      { name: "synopsis", desc: "作品简介——50~120 字中文(作品卡片展示用),吊起好奇心,不剧透结局。" },
+      {
+        name: "entities",
+        desc: "设定集实体数组,恰好 4~6 张:2~4 张 character(主角与关键配角)、1~2 张 scene(故事发生的关键场景)、0~1 张 item(关键道具)。每张:{type, name(中文,2~6 字), profile(80~200 字中文设定), visualPrompt(30~100 字中文画面描述;scene 只写环境氛围,严禁出现人物)}。",
+      },
+      {
+        name: "variable",
+        desc: "一个数值变量:{key(英文 camelCase,如 trust/courage/clue), name(中文名,2~6 字), initial(初始值,通常 0), min, max}(整数;min<max,initial 在两者之间)。语义=玩家的关键抉择会增减它,并在结局处分流。",
+      },
+    ],
+    systemForbidden: [
+      "实体数量必须 4~6 张;variable.key 只能是英文与数字(camelCase)",
+      "scene 的 profile 与 visualPrompt 不得出现人物或人物动作",
+      "不使用 markdown;除 variable.key 外全部中文",
+      "JSON 字符串值内不要出现英文双引号——引用词语一律用中文引号「」",
+    ].join("\n"),
+    userTemplate: "叙事根:{{narrativeRoot}}\n画风:{{stylePrompt}}\n风格模板:{{styleTemplate}}",
+    format: "json",
+    maxTokens: 28000,
+    temperature: 0.8,
+    variables(input) {
+      return {
+        narrativeRoot: String(input.narrativeRoot ?? ""),
+        stylePrompt: String(input.stylePrompt ?? "") || "(未填,请依据叙事根给出匹配的画风)",
+        styleTemplate: String(input.styleTemplate ?? "") || "(未选择,自由发挥)",
+      };
+    },
+  },
+
+  "wizard.story.shots": {
+    key: "wizard.story.shots",
+    summary: "新建向导:故事线前段(5 剧情分镜+1 选择卡),拍描述用 @实体名 引用",
+    vars: ["title", "premise", "stylePrompt", "entities", "variableDesc"],
+    systemBackground: "你是互动影游的编剧,写一条 5 分镜单线故事的前段(不含结局)。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "shots",
+        desc: "恰好 5 个剧情分镜,按播放顺序。每个:{title(2~6 字中文), intent(一句话导演意图,可省), beats(1~3 拍;每拍:{description(40~150 字中文画面与动作描述,出场实体用「@实体名」引用), shotSize(从 全景/大远景/远景/中远景/中景/中近景/近景/特写/大特写/全身景/半身景/头肩景 中选), cameraMove(从 固定/推/拉/摇/移/跟/升降/环绕/手持 中选), lighting(光影一句,可省), dialogue(0~3 行 {speaker(实体名或「旁白」), text};对白精炼,推动剧情), sfx(音效一句,可省)})}。故事在第 5 镜留下悬念,不要写结局。",
+      },
+      {
+        name: "choice",
+        desc: "一张选择卡,挂在第 atShotIndex(0~3,填整数;其后的分镜仍在两个结局之前)个分镜的最后一拍:{atShotIndex, narration(选择时的叙述,20~60 字,点明抉择张力), options(2~3 个选项,每个 {label(10~25 字,有情感重量), effect(对变量的整数增减,如 1 或 -1)})}。",
+      },
+    ],
+    systemForbidden: [
+      "description 里的 @引用只能使用设定集实体名单中的名字;对白 speaker 只能是实体名或「旁白」",
+      "剧情分镜恰好 5 个;每镜 beats 不超过 3 拍;不要写结局",
+      "不使用 markdown;全部中文",
+      "JSON 字符串值内不要出现英文双引号——对白/引用一律用中文引号「」",
+    ].join("\n"),
+    userTemplate:
+      "作品名:{{title}}\n叙事根:{{premise}}\n画风:{{stylePrompt}}\n设定集实体(仅可引用这些名字):{{entities}}\n变量:{{variableDesc}}\n(只写 5 个剧情分镜与 1 张选择卡,结局另写)",
+    format: "json",
+    maxTokens: 20000,
+    temperature: 0.8,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        premise: String(input.premise ?? ""),
+        stylePrompt: String(input.stylePrompt ?? ""),
+        entities: String(input.entities ?? ""),
+        variableDesc: String(input.variableDesc ?? ""),
+      };
+    },
+  },
+
+  "wizard.story.endings": {
+    key: "wizard.story.endings",
+    summary: "新建向导:故事线双结局(正向收束/负向落点,与前段选择呼应)",
+    vars: ["title", "premise", "shotsSummary", "choiceSummary", "variableDesc", "entities"],
+    systemBackground: "你是互动影游的编剧,为已写好前段(5 分镜+选择卡)的故事写两个结局分镜。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "endings",
+        desc: "恰好 2 个结局分镜:{tone(第一个 \"good\"、第二个 \"bad\"), title(2~6 字), beats(1~2 拍;每拍结构同分镜拍:{description(40~150 字中文,@实体名 引用), shotSize(从 全景/远景/中景/近景/特写 等词表选), cameraMove(从 固定/推/拉/摇/移/跟/升降/环绕/手持 中选), lighting(可省), dialogue(0~2 行 {speaker(实体名或「旁白」), text}), sfx(可省)})}。good=玩家正向选择累积后的收束(释然/真相/和解),bad=负向累积后的落点(遗憾/失去/悬置);两个结局画面与余韵须实质不同。",
+      },
+    ],
+    systemForbidden: [
+      "结局恰好 2 个(good 在前 bad 在后);每个结局 beats 不超过 2 拍",
+      "description 里的 @引用只能使用设定集实体名单中的名字;对白 speaker 只能是实体名或「旁白」",
+      "不使用 markdown;除 tone 外全部中文",
+      "JSON 字符串值内不要出现英文双引号——对白/引用一律用中文引号「」",
+    ].join("\n"),
+    userTemplate:
+      "作品名:{{title}}\n叙事根:{{premise}}\n前段分镜:{{shotsSummary}}\n玩家抉择:{{choiceSummary}}\n设定集实体(仅可引用这些名字):{{entities}}\n变量:{{variableDesc}}\n(写 good/bad 两个结局分镜)",
+    format: "json",
+    maxTokens: 16000,
+    temperature: 0.8,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        premise: String(input.premise ?? ""),
+        shotsSummary: String(input.shotsSummary ?? ""),
+        choiceSummary: String(input.choiceSummary ?? ""),
+        entities: String(input.entities ?? ""),
+        variableDesc: String(input.variableDesc ?? ""),
+      };
+    },
+  },
 };
 
 /** 实体类型 → imageset skill key(item/custom 共用 item 的) */

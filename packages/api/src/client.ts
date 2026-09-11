@@ -36,6 +36,15 @@ import {
   creatorPlaydataEndpoint,
   creatorPublishEndpoint,
   creatorOfflineEndpoint,
+  wizardPolishEndpoint,
+  wizardCreateEndpoint,
+  WizardPolishResultSchema,
+  WizardTemplateSchema,
+  type WizardTemplate,
+  type WizardPolishResult,
+  type WizardPolishInput,
+  type WizardGenerateInput,
+  type WizardCreateInput,
   creatorExportsCreateEndpoint,
   creatorExportsListEndpoint,
   ExportJobSchema,
@@ -391,6 +400,59 @@ export const api = {
     request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
       ShotSummarySchema.parse(d),
     ),
+  // ---------- 新建向导(ADR-038) ----------
+
+  /** 向导·润色叙事根/画风(同步,30~60s;结果填回表单可再编辑) */
+  wizardPolish: (input: WizardPolishInput): Promise<WizardPolishResult> =>
+    request("POST", wizardPolishEndpoint.path, input).then((d) => WizardPolishResultSchema.parse(d)),
+
+  /** 向导·SSE 生成完整模板:两段 skill 顺序(design→story),阶段事件+心跳;失败不自动重试 */
+  wizardGenerateStream: async function* (
+    input: WizardGenerateInput,
+    signal?: AbortSignal,
+  ): AsyncGenerator<
+    | { type: "stage"; stage: "design" | "shots" | "endings"; label: string }
+    | { type: "ping" }
+    | { type: "done"; result: WizardTemplate }
+    | { type: "error"; message: string }
+  > {
+    const res = await fetch(`${getApiConfig().baseUrl}/api/creator/projects/wizard/generate`, {
+      method: "POST",
+      headers: (() => {
+        const t = config.getToken?.();
+        return { ...(t ? { authorization: `Bearer ${t}` } : {}), "Content-Type": "application/json" };
+      })(),
+      body: JSON.stringify(input),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`向导生成请求失败 ${res.status}: ${text.slice(0, 200)}`);
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += value;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        const ev = JSON.parse(payload);
+        if (ev.type === "done") ev.result = WizardTemplateSchema.parse(ev.result);
+        yield ev;
+      }
+    }
+  },
+
+  /** 向导·从模板创建作品(事务),返回新作品 id */
+  wizardCreateProject: (input: WizardCreateInput): Promise<{ id: string }> =>
+    request("POST", wizardCreateEndpoint.path, input).then((d) => z.object({ id: z.uuid() }).parse(d)),
+
   creatorCreateProject: (input: ProjectCreateInput): Promise<ProjectDetail> =>
     request("POST", creatorProjectCreateEndpoint.path, input).then((d) =>
       ProjectDetailSchema.parse(d),

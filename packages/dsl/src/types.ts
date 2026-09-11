@@ -244,8 +244,12 @@ export const Beat = z
   .strict();
 export type Beat = z.infer<typeof Beat>;
 
-/** @ 引用语法:正文导出正则,校验(extractMentions)与编辑器高亮共用 */
-export const MENTION_RE = /@([^\s@,,。;:!?()【】""''\n\r]+)/g;
+/**
+ * @ 引用语法:正文导出正则,校验(extractMentions)与编辑器高亮共用。
+ * 截断集含全角标点(,;:?!()——AI 生成的中文正文用全角逗号紧接引用
+ * (如「@航海日志，指腹…」),半角集不截会把后续整句吞进 token 导致校验误报。
+ */
+export const MENTION_RE = /@([^\s@,\uFF0C。;\uFF1B:\uFF1A!\uFF01?\uFF1F()\uFF08\uFF09\u3010\u3011\u201C\u201D\u2018\u2019\n\r]+)/g;
 
 /** 提取文本中的 @ 引用 token(去重;@后到下一个空白/标点/另一个@为止) */
 export function extractMentions(text: string): string[] {

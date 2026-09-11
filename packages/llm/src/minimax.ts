@@ -137,6 +137,27 @@ export class MiniMaxProvider implements LLMProvider {
     return { content: stripThink(full), usage };
   }
 
+  /**
+   * 非流式直取:结构化生成(generateStructured)优先走这里。
+   * 流式聚合在长思考输出(M3 大 JSON)上偶发断流/内容缺失(候选 0、随机时长截断);
+   * 非流式一次性返回完整 choices,实测稳定。仅 server 内部消费——不经网关,无空闲掐断问题。
+   */
+  async chatDirect(req: ChatRequest): Promise<ChatResult> {
+    const res = await this.post(req, false);
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string }; finish_reason?: string }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      base_resp?: { status_msg?: string };
+    };
+    if (data.base_resp?.status_msg) throw new Error(data.base_resp.status_msg);
+    const choice = data.choices?.[0];
+    const usage =
+      data.usage && (data.usage.prompt_tokens !== undefined || data.usage.completion_tokens !== undefined)
+        ? { promptTokens: data.usage.prompt_tokens ?? 0, completionTokens: data.usage.completion_tokens ?? 0 }
+        : undefined;
+    return { content: stripThink(choice?.message?.content ?? ""), usage, finishReason: choice?.finish_reason };
+  }
+
   async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
     const res = await this.post(req, true);
     const filter = new ThinkFilter();

@@ -114,6 +114,27 @@ export class LlmService {
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 新建向导 skill(ADR-038):复制 chat 主路由的模型指向,但**不带 max_tokens/temperature**——
+    // 参数三级优先(路由>代码默认)下,继承 profile.expand 的 4000 会把向导大 JSON 的生成在
+    // 思考段掐死(finish=length,实测教训);向导各 skill 的 token 预算差异大,以代码默认为单源。
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT s.skill, r.model_id
+      FROM c_llm_routes r
+      CROSS JOIN (VALUES
+        ('wizard.polish'),
+        ('wizard.design'),
+        ('wizard.story.shots'),
+        ('wizard.story.endings')
+      ) AS s(skill)
+      WHERE r.skill = 'codex.entity.character.profile.expand'
+      ON CONFLICT (skill) DO NOTHING
+    `);
+    // 清理:首版复制误带 max_tokens=4000 的行回落代码默认;wizard.story 已拆两键,旧路由行删除
+    await db.execute(sql`DELETE FROM c_llm_routes WHERE skill = 'wizard.story'`);
+    await db.execute(
+      sql`UPDATE c_llm_routes SET max_tokens = NULL, temperature = NULL WHERE skill LIKE 'wizard.%'`,
+    );
   }
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */

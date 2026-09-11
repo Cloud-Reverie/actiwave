@@ -26,6 +26,8 @@ export interface ChatResult {
   /** 已剥离推理段(<think>)的最终正文 */
   content: string;
   usage?: TokenUsage;
+  /** 终止原因(stop=自然结束/length=token 上限;非流式直取才有,流式聚合缺省) */
+  finishReason?: string;
 }
 
 /** 流式事件:delta = 增量正文(已滤推理段);done = 结束(带 usage,可能缺失) */
@@ -47,6 +49,8 @@ export interface LLMProvider {
   capabilities(): LlmCapabilities;
   chat(req: ChatRequest): Promise<ChatResult>;
   stream(req: ChatRequest): AsyncIterable<StreamEvent>;
+  /** 非流式直取(可选):结构化生成优先——流式聚合对长思考输出偶发断流(见 MiniMaxProvider 注释) */
+  chatDirect?(req: ChatRequest): Promise<ChatResult>;
 }
 
 /** 一次参数级适配的记录(chat 无任务资产,仅日志不留 provenance) */
@@ -89,9 +93,17 @@ export async function* streamOrChat(provider: LLMProvider, req: ChatRequest): As
   yield { type: "done", usage: result.usage };
 }
 
-/** 剥离内联推理段:<think>…</think>(MiniMax-M3 等推理模型会把思考塞进 content) */
+/**
+ * 剥离内联推理段:<think>…</think>(MiniMax-M3 等推理模型会把思考塞进 content)。
+ * 未闭合的尾部 <think>…(长思考被 max_tokens 截断时出现)也一并剥除——
+ * 与 ThinkFilter.end() 的流式语义对齐(截断在思考内=正文为空),否则思考文本
+ * 混进 generateStructured 的候选扫描,报出「JSON 非法」的误导性错误。
+ */
 export function stripThink(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/g, "").trimStart();
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .replace(/<think>[\s\S]*$/g, "")
+    .trimStart();
 }
 
 /**
@@ -140,15 +152,52 @@ export class ThinkFilter {
 }
 
 /**
+ * 字符串感知扫描:提取 raw 中所有顶层平衡的 JSON 对象文本(按出现顺序)。
+ * 取代「首个 { 到末个 }」切片——模型输出多对象/对象后带尾随文本时,旧切片跨对象必坏
+ * (实测 M3 在长 JSON 场景偶发输出前导小结对象;position ~196 处 `}{` 相接即此症状)。
+ */
+export function extractJsonObjects(raw: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (inStr) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) out.push(raw.slice(start, i + 1));
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * 结构化产出:要求模型只输出 JSON,取回后 zod 校验。
- * MVP 单次尝试;标准形态加「校验失败带错误回喂重试」(见 agents.md 标准方案#3)。
+ * 候选=全部顶层 JSON 对象,首个过 schema 的胜出(多对象/尾随文本容忍);
+ * 无候选(截断)或全部不符 → 报错带原文头部,便于排查。
  */
 export async function generateStructured<T>(
   provider: LLMProvider,
   req: ChatRequest,
   schema: ZodType<T>,
 ): Promise<T> {
-  const result = await provider.chat({
+  const call: ChatRequest = {
     ...req,
     messages: [
       ...req.messages,
@@ -157,16 +206,34 @@ export async function generateStructured<T>(
         content: "只输出一个符合要求的 JSON 对象,不要 markdown 代码块、不要解释。",
       },
     ],
-  });
+  };
+  const result = await (provider.chatDirect?.(call) ?? provider.chat(call));
   const raw = stripThink(result.content)
     .replace(/^```(?:json)?\s*/m, "")
     .replace(/```\s*$/m, "")
     .trim();
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  const parsed = schema.safeParse(JSON.parse(raw.slice(start, end + 1)));
-  if (!parsed.success) {
-    throw new Error(`LLM 结构化输出不符 schema: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  const failures: string[] = [];
+  let balanced = 0; // 平衡但 JSON.parse 失败的候选数(典型:字符串内未转义英文引号)
+  for (const candidate of extractJsonObjects(raw)) {
+    let json: unknown;
+    try {
+      json = JSON.parse(candidate);
+    } catch {
+      balanced++;
+      continue; // 平衡但非法:跳到下一候选
+    }
+    const parsed = schema.safeParse(json);
+    if (parsed.success) return parsed.data;
+    failures.push(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   }
-  return parsed.data;
+  const total = extractJsonObjects(raw).length;
+  const cause =
+    failures.length > 0
+      ? `首候选 schema 问题: ${failures[0]}`
+      : balanced > 0
+        ? "候选平衡但 JSON 非法(典型:字符串内未转义英文双引号)"
+        : "疑似截断,无完整对象";
+  throw new Error(
+    `LLM 结构化输出不符 schema(候选 ${total} 个;${cause};finish=${result.finishReason ?? "?"} completion_tokens=${result.usage?.completionTokens ?? "?"})原文头 200 字: ${raw.slice(0, 200)}`,
+  );
 }

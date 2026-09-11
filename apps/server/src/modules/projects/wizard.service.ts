@@ -1,0 +1,265 @@
+import { BadRequestException, Injectable } from "@nestjs/common";
+import {
+  WizardDesignSchema,
+  WizardPolishInput,
+  WizardPolishResultSchema,
+  WizardStoryShotsSchema,
+  WizardStoryEndingsSchema,
+  WizardGenerateInput,
+  WizardCreateInput,
+  type WizardPolishResult,
+  type WizardTemplate,
+} from "@actiwave/api";
+import type { AuthUser } from "../../common/decorators/current-user.decorator";
+import { LlmService } from "../llm/llm.service";
+import { cCodexEntities, cProjects, cShots, cStoryboardMaps } from "@actiwave/db";
+import { db } from "../../infra/db/client";
+import {
+  CameraMove,
+  EntityCard,
+  Shot,
+  ShotSize,
+  validateProject,
+  Beat,
+  type Graph,
+  type Project,
+  type Shot as ShotT,
+  type VariableDecl,
+} from "@actiwave/dsl";
+
+/**
+ * 新建项目 AI 引导向导(ADR-038)。
+ * AI 能力全部经 skill 体系(wizard.polish/design/story,runSkillOnce + generateStructured);
+ * 语义产物(中文实体名/自由文本景别)在本层 assemble 成合法 DSL(补 id、受控词表映射、
+ * guard 合成、变量 clamp),validateProject 先行校验后单事务落库(remix 事务同款)。
+ * 生成失败不自动重试——error 事件带回原因,用户手动重试。
+ */
+
+/** generate SSE 事件(controller 直写 data: 行);story 拆两段防推理模型思考段挤爆正文 */
+export type WizardGenerateEvent =
+  | { type: "stage"; stage: "design" | "shots" | "endings"; label: string }
+  | { type: "ping" }
+  | { type: "done"; result: WizardTemplate }
+  | { type: "error"; message: string };
+
+const SHOT_SIZE_WORDS = new Set<string>(ShotSize.options);
+const CAMERA_MOVE_WORDS = new Set<string>(CameraMove.options);
+
+/** 自由文本 → 受控词表(不在词表回落默认;DSL strict 校验的守门修正) */
+const mapShotSize = (raw?: string): string => (raw && SHOT_SIZE_WORDS.has(raw) ? raw : "中景");
+const mapCameraMove = (raw?: string): string => (raw && CAMERA_MOVE_WORDS.has(raw) ? raw : "固定");
+
+const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
+
+/** 语义拍 → DSL Beat(补 id/durationMs/词表映射) */
+function toBeat(shotSlug: string, b: { description: string; shotSize?: string; cameraMove?: string; lighting?: string; dialogue?: { speaker: string; text: string }[]; sfx?: string }, j: number): Beat {
+  return Beat.parse({
+    id: `b_${shotSlug}_${j + 1}`,
+    durationMs: 4000,
+    description: b.description,
+    shotSize: mapShotSize(b.shotSize),
+    cameraMove: mapCameraMove(b.cameraMove),
+    lighting: b.lighting ?? "",
+    dialogue: b.dialogue ?? [],
+    sfx: b.sfx ?? "",
+  });
+}
+
+type StoryShotLike = {
+  title: string;
+  intent?: string;
+  beats: Array<{ description: string; shotSize?: string; cameraMove?: string; lighting?: string; dialogue?: { speaker: string; text: string }[]; sfx?: string }>;
+};
+
+/** 语义分镜 → DSL Shot */
+function toShot(slug: string, s: StoryShotLike): ShotT {
+  return Shot.parse({
+    id: slug,
+    title: s.title,
+    intent: s.intent ?? "",
+    beats: s.beats.map((b, j) => toBeat(slug, b, j)),
+  });
+}
+
+/** 向导模板 → DSL Project 骨架(校验与落库共用;id/slug 全部 server 生成,不依赖模型输出) */
+export function buildProjectSkeleton(input: WizardCreateInput): Project {
+  const { design, story } = input.template;
+  const v = design.variable;
+  const variable: VariableDecl = {
+    key: v.key,
+    type: "number",
+    initial: clamp(Math.round(v.initial), v.min, v.max),
+    min: v.min,
+    max: v.max,
+    description: v.name,
+  };
+
+  const codex = design.entities.map((e, i) =>
+    EntityCard.parse({
+      id: `ent_wiz_${i + 1}`,
+      type: e.type,
+      name: e.name,
+      profile: e.profile,
+      visual: { prompt: e.visualPrompt, slots: [] },
+    }),
+  );
+
+  const shots: ShotT[] = story.shots.map((s, i) => toShot(`s${i + 1}`, s));
+
+  // 选择卡:挂在 atShotIndex 镜的最后一拍,选项效果写变量(add ±N)
+  const choiceHost = shots[story.choice.atShotIndex]!;
+  choiceHost.choices = [
+    {
+      id: "ch_wiz",
+      anchorBeat: choiceHost.beats[choiceHost.beats.length - 1]!.id!,
+      narration: story.choice.narration,
+      options: story.choice.options.map((o, j) => ({
+        id: `opt_wiz_${j + 1}`,
+        label: o.label,
+        effects: [{ key: variable.key, op: "add" as const, value: o.effect }],
+      })),
+    },
+  ];
+
+  // 双结局(tone 兜底:缺 good/bad 时按数组序)
+  const good = story.endings.find((e) => e.tone === "good") ?? story.endings[0]!;
+  const bad = story.endings.find((e) => e.tone === "bad") ?? story.endings[1]!;
+  shots.push(toShot("end_good", good));
+  shots.push(toShot("end_bad", bad));
+
+  // 单线图:start → s1→…→s5 →(守卫)end_good /(兜底,殿后)end_bad。
+  // 守卫刻度无关:变量 > 初值=净正向进展→good(阈值不写死数值,AI 生成的变量刻度任意 0~100/±1 都成立)
+  const nodeIds = story.shots.map((_, i) => `n_s${i + 1}`);
+  const guardValue = variable.initial;
+  const graph: Graph = {
+    nodes: [
+      { id: "n_start", kind: "start" },
+      ...nodeIds.map((id, i) => ({ id, kind: "shot" as const, shot: `s${i + 1}` })),
+      { id: "n_end_good", kind: "ending", shot: "end_good" },
+      { id: "n_end_bad", kind: "ending", shot: "end_bad" },
+    ],
+    edges: [
+      { from: "n_start", to: nodeIds[0]! },
+      ...nodeIds.slice(1).map((id, i) => ({ from: nodeIds[i]!, to: id })),
+      { from: nodeIds[4]!, to: "n_end_good", guard: { var: variable.key, op: "gt" as const, value: guardValue }, label: `${v.name}>${guardValue}` },
+      { from: nodeIds[4]!, to: "n_end_bad", label: "否则" },
+    ],
+  };
+
+  return {
+    schemaVersion: 1,
+    meta: { title: input.title, synopsis: design.synopsis, tags: [] },
+    premise: design.premise,
+    style: { prompt: design.stylePrompt },
+    variables: [variable],
+    codex,
+    storylines: [{ id: "main", title: "主线", graph }],
+    shots,
+    selection: undefined,
+  };
+}
+
+/** 画布开箱布局:主链横排,双结局上下分叉(LayoutMap = Record<nodeId, {x,y}>) */
+export function computeLayout(): Record<string, { x: number; y: number }> {
+  const pos: Record<string, { x: number; y: number }> = { n_start: { x: 40, y: 240 } };
+  for (let i = 0; i < 5; i++) pos[`n_s${i + 1}`] = { x: 300 + i * 280, y: 240 };
+  pos.n_end_good = { x: 300 + 5 * 280, y: 100 };
+  pos.n_end_bad = { x: 300 + 5 * 280, y: 380 };
+  return pos;
+}
+
+@Injectable()
+export class WizardService {
+  constructor(private readonly llm: LlmService) {}
+
+  /** 第 1 步「让 AI 润色」:单次同步调用,结果填回表单可再编辑 */
+  async polish(user: AuthUser, input: WizardPolishInput): Promise<WizardPolishResult> {
+    const { data } = await this.llm.runSkillOnce("wizard.polish", input, {
+      userId: user.id,
+      schema: WizardPolishResultSchema,
+    });
+    return data;
+  }
+
+  /**
+   * 第 4 步生成:SSE 编排三段 skill(design → story.shots → story.endings),write 由 controller 提供。
+   * story 拆两段:单次任务小,推理模型的思考段才不会把正文挤出 token 预算(实测教训)。
+   * 失败即 error 事件中断(不自动重试);心跳由 controller 定时发。
+   */
+  async generate(user: AuthUser, input: WizardGenerateInput, write: (ev: WizardGenerateEvent) => void): Promise<void> {
+    write({ type: "stage", stage: "design", label: "构思设定集(世界观/实体/变量)…" });
+    const design = (
+      await this.llm.runSkillOnce(
+        "wizard.design",
+        { narrativeRoot: input.narrativeRoot, stylePrompt: input.stylePrompt ?? "", styleTemplate: input.styleTemplate ?? "" },
+        { userId: user.id, schema: WizardDesignSchema },
+      )
+    ).data;
+
+    const entities = design.entities.map((e) => `${e.name}(${e.type === "character" ? "人物" : e.type === "scene" ? "场景" : "道具"})`).join("、");
+    const variableDesc = `${design.variable.name}(key=${design.variable.key},数值 ${design.variable.min}~${design.variable.max},初始 ${design.variable.initial};正向选择增加、负向减少,结局按其高低分流)`;
+
+    write({ type: "stage", stage: "shots", label: "编排故事前段(5 分镜+抉择)…" });
+    const shots = (
+      await this.llm.runSkillOnce(
+        "wizard.story.shots",
+        { title: input.title, premise: design.premise, stylePrompt: design.stylePrompt, entities, variableDesc },
+        { userId: user.id, schema: WizardStoryShotsSchema },
+      )
+    ).data;
+
+    write({ type: "stage", stage: "endings", label: "写双结局(正向收束/负向落点)…" });
+    const shotsSummary = shots.shots.map((s, i) => `${i + 1}.${s.title}`).join(" → ");
+    const choiceSummary = `${shots.choice.narration}(选项:${shots.choice.options.map((o) => `${o.label} ${o.effect > 0 ? "+" : ""}${o.effect}`).join(" / ")})`;
+    const endings = (
+      await this.llm.runSkillOnce(
+        "wizard.story.endings",
+        { title: input.title, premise: design.premise, shotsSummary, choiceSummary, entities, variableDesc },
+        { userId: user.id, schema: WizardStoryEndingsSchema },
+      )
+    ).data;
+
+    write({ type: "done", result: { design, story: { ...shots, endings: endings.endings } } });
+  }
+
+  /** 第 5 步落库:DSL 化 → validateProject 先行校验 → 单事务写四张表(remix 事务同款) */
+  async create(user: AuthUser, input: WizardCreateInput): Promise<{ id: string }> {
+    const skeleton = buildProjectSkeleton(input);
+    const issues = validateProject(skeleton);
+    if (issues.length > 0) {
+      throw new BadRequestException(`模板未通过结构校验,请重新生成:${issues.slice(0, 3).map((i) => i.message).join(";")}`);
+    }
+
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(cProjects)
+        .values({
+          ownerId: user.id,
+          title: skeleton.meta.title,
+          synopsis: skeleton.meta.synopsis ?? null,
+          premise: skeleton.premise,
+          stylePrompt: skeleton.style.prompt,
+          variables: skeleton.variables,
+          // status=draft / visibility=private 走列默认
+        })
+        .returning({ id: cProjects.id });
+      const projectId = row!.id;
+
+      for (const card of skeleton.codex) {
+        await tx.insert(cCodexEntities).values({ projectId, type: card.type, slug: card.id, name: card.name, doc: card });
+      }
+      for (const shot of skeleton.shots) {
+        await tx.insert(cShots).values({ projectId, slug: shot.id, title: shot.title ?? "", doc: shot });
+      }
+      const line = skeleton.storylines[0]!;
+      await tx.insert(cStoryboardMaps).values({
+        projectId,
+        storylineSlug: line.id,
+        title: line.title ?? "主线",
+        doc: line.graph,
+        layout: computeLayout(),
+      });
+      return { id: projectId };
+    });
+  }
+}

@@ -112,3 +112,21 @@ describe("tidyPrompt", () => {
     expect(tidyPrompt("甲。乙。。 丙。,丁  戊")).toBe("甲。乙。丙,丁 戊");
   });
 });
+
+describe("wizard.* skills(ADR-038 新建向导)", () => {
+  it("四键注册齐全:polish/design/story.shots/story.endings,均 json 格式", () => {
+    for (const key of ["wizard.polish", "wizard.design", "wizard.story.shots", "wizard.story.endings"]) {
+      const def = SKILLS[key]!;
+      expect(def).toBeDefined();
+      expect(def.format).toBe("json");
+      expect(def.jsonFields!.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("design:实体数量纪律进禁止段;story 两段:@引用与引号纪律进禁止段", () => {
+    expect(SKILLS["wizard.design"]!.systemForbidden).toContain("4~6");
+    expect(SKILLS["wizard.story.shots"]!.systemForbidden).toContain("@引用只能使用设定集实体名单");
+    expect(SKILLS["wizard.story.shots"]!.systemForbidden).toContain("英文双引号");
+    expect(SKILLS["wizard.story.endings"]!.systemForbidden).toContain("英文双引号");
+  });
+});

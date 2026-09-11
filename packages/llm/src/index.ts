@@ -7,6 +7,7 @@ import type { LLMProvider } from "./types";
 export {
   stripThink,
   ThinkFilter,
+  extractJsonObjects,
   generateStructured,
   degradeChatRequest,
   streamOrChat,

@@ -5,6 +5,7 @@ import {
   MiniMaxProvider,
   createChatProvider,
   degradeChatRequest,
+  extractJsonObjects,
   generateStructured,
   streamOrChat,
   stripThink,
@@ -178,5 +179,38 @@ describe("MiniMaxProvider.chat 流式传输聚合", () => {
     await expect(async () => {
       for await (const _ of p.stream({ model: "m", messages: [] })) void _;
     }).rejects.toThrow(/1026.*敏感内容/);
+  });
+});
+
+describe("extractJsonObjects + generateStructured 候选制(P-58 前身)", () => {
+  it("多对象/尾随文本:提取全部顶层对象,首个过 schema 者胜出", async () => {
+    const p = new MockProvider({ reply: '{"note":"小结"} 正式产物:{"name":"沈砚","age":32} 以上。' });
+    const out = await generateStructured(
+      p,
+      { model: "m", messages: [] },
+      z.object({ name: z.string(), age: z.number() }),
+    );
+    expect(out).toEqual({ name: "沈砚", age: 32 });
+  });
+
+  it("字符串内的花括号不计深度", () => {
+    const objs = extractJsonObjects('前置 {"a":"{x}"} 尾 {"b":1}');
+    expect(objs).toEqual(['{"a":"{x}"}', '{"b":1}']);
+  });
+
+  it("截断(无完整对象)→ 报错带原文头", async () => {
+    const p = new MockProvider({ reply: '{"name":"沈砚","age":' });
+    await expect(
+      generateStructured(p, { model: "m", messages: [] }, z.object({ name: z.string() })),
+    ).rejects.toThrow("截断");
+  });
+});
+
+describe("stripThink 未闭合尾段(M3 长思考截断)", () => {
+  it("未闭合 <think>(截断在思考内)→ 全部剥除为空", () => {
+    expect(stripThink("<think>The user wants a JSON with \"quotes\" and {braces}")).toBe("");
+  });
+  it("成对剥除后正文保留;多个成对段全剥", () => {
+    expect(stripThink("<think>a</think>正文<think>b</think>尾")).toBe("正文尾");
   });
 });
