@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProjectSkeleton, computeLayout } from "./wizard.service";
+import { buildProjectSkeleton, computeLayout, stripTitleWrappers } from "./wizard.service";
 import { validateProject } from "@actiwave/dsl";
 import type { WizardCreateInput } from "@actiwave/api";
 
@@ -153,5 +153,21 @@ describe("wizard @引用粘连纠错(线上实测:LLM 引用后无空格拼正�
     bad.template.story.shots[0]!.beats[0]!.description = "@完全无关的名字出现";
     const issues = validateProject(buildProjectSkeleton(bad));
     expect(issues.some((i) => i.message.includes("完全无关"))).toBe(true);
+  });
+});
+
+describe("stripTitleWrappers 标题剥包裹符(线上实测:AI 建议带《》)", () => {
+  it("剥书名号/引号对,内部同名保留", () => {
+    expect(stripTitleWrappers("《云深未央》")).toBe("云深未央");
+    expect(stripTitleWrappers("「长安灯影」")).toBe("长安灯影");
+    expect(stripTitleWrappers("  雨停之前 ")).toBe("雨停之前");
+    expect(stripTitleWrappers("云深《未央》录")).toBe("云深《未央》录"); // 只剥首尾包裹
+  });
+
+  it("create 入参带书名号:落库标题已剥", () => {
+    const tainted = structuredClone(input);
+    tainted.title = "《雾起江城》";
+    const s = buildProjectSkeleton({ ...tainted, title: stripTitleWrappers(tainted.title) });
+    expect(s.meta.title).toBe("雾起江城");
   });
 });

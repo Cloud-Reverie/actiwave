@@ -53,6 +53,19 @@ const mapCameraMove = (raw?: string): string => (raw && CAMERA_MOVE_WORDS.has(ra
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
 
 /**
+ * 标题剥包裹符:AI 标题建议常带书名号(《云深未央》)或引号,用户点选 chip 原样落库;
+ * 标题在卡片/播放器/分享文案里自带展示层包裹,存储层一律纯名字(线上实测)。
+ */
+export function stripTitleWrappers(title: string): string {
+  return title
+    .trim()
+    // 首剥左开符(《「『及引号),尾剥右闭符(》」』及引号);Unicode 转义写死(P-58 教训)
+    .replace(/^[\u300A\u300C\u300E"'\u201C]+/, "")
+    .replace(/[\u300B\u300D\u300F"'\u201D]+$/, "")
+    .trim();
+}
+
+/**
  * @引用粘连纠错(线上实测):LLM 常把引用与后续描述直接相连——「@乾清宫朱红宫门在暮色中半启」,
  * mention token 吞掉正文导致校验误报。策略=最长实体名前缀匹配:token 以实体名开头且更长时,
  * 正文里截为「@实体名 」(空格隔开,后续描述保留);带 @ 的 speaker 直接归一为纯实体名。
@@ -214,7 +227,7 @@ export class WizardService {
       userId: user.id,
       schema: WizardPolishResultSchema,
     });
-    return data;
+    return { ...data, titleSuggestions: data.titleSuggestions.map(stripTitleWrappers).filter(Boolean) };
   }
 
   /**
@@ -260,7 +273,7 @@ export class WizardService {
 
   /** 第 5 步落库:DSL 化 → validateProject 先行校验 → 单事务写四张表(remix 事务同款) */
   async create(user: AuthUser, input: WizardCreateInput): Promise<{ id: string }> {
-    const skeleton = buildProjectSkeleton(input);
+    const skeleton = buildProjectSkeleton({ ...input, title: stripTitleWrappers(input.title) });
     const issues = validateProject(skeleton);
     if (issues.length > 0) {
       throw new BadRequestException(`模板未通过结构校验,请重新生成:${issues.slice(0, 3).map((i) => i.message).join(";")}`);

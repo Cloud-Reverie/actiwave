@@ -332,7 +332,7 @@ export const SKILLS: Record<string, SkillDef> = {
       },
       {
         name: "titleSuggestions",
-        desc: "3~5 个作品名建议(字符串数组):贴合故事气质,长短皆可,避免与常见游戏名重复。",
+        desc: "3~5 个作品名建议(字符串数组):贴合故事气质,长短皆可,避免与常见游戏名重复;纯名字本身,不要带书名号《》或任何引号。",
       },
     ],
     systemForbidden: [
