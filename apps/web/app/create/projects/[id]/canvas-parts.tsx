@@ -179,7 +179,7 @@ export function EntryNode({ data }: NodeProps) {
 export function CastNode({ data }: NodeProps) {
   const d = data as {
     subtitle: string;
-    rows: Array<{ name: string; avatarUrl: string | null; lineTitle: string | null }>;
+    rows: Array<{ name: string; avatarUrl: string | null; intro: string | null }>;
     emptyHint: string;
     onEdit?: () => void;
   };
@@ -204,7 +204,11 @@ export function CastNode({ data }: NodeProps) {
               )}
               <div className="canvas-cast-text">
                 <span className="canvas-cast-name">{r.name}</span>
-                <span className="canvas-cast-line">{r.lineTitle ?? "未绑定剧情线"}</span>
+                {r.intro && (
+                  <span className="canvas-cast-intro" title={r.intro}>
+                    {r.intro}
+                  </span>
+                )}
               </div>
             </li>
           ))}

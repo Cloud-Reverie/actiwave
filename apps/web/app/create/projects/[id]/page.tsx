@@ -74,7 +74,9 @@ interface CastRowView {
   name: string;
   avatarUrl: string | null;
   lineSlug: string;
-  lineTitle: string | null;
+  /** 玩家在选角画面看到的介绍:行内 intro,缺省回落实体卡 profile(与 assemblePlayBundle 同优先级);卡面截断展示。
+   *  绑定线名不展示——连线已表达(用户拍板 2026-09-13)。 */
+  intro: string | null;
 }
 
 const STATUS_LABELS: Record<string, string> = { draft: "草稿", published: "已发布" };
@@ -128,7 +130,7 @@ export default function ProjectCanvasPage() {
         name: entity?.name ?? c.character,
         avatarUrl,
         lineSlug: c.storyline,
-        lineTitle: lines.find((l) => l.slug === c.storyline)?.title ?? null,
+        intro: (c.intro?.trim() || entity?.profile?.trim() || "").slice(0, 300) || null,
       };
     });
   }, [storylinesView, codexEntities, lines]);
@@ -664,7 +666,7 @@ function buildNodes(
       position: at("selection"),
       data: {
         subtitle: hasSelection ? `${castRows.length} 位可选主角` : "开局选视角",
-        rows: castRows.map((r) => ({ name: r.name, avatarUrl: r.avatarUrl, lineTitle: r.lineTitle })),
+        rows: castRows.map((r) => ({ name: r.name, avatarUrl: r.avatarUrl, intro: r.intro })),
         emptyHint: castRows.length > 0 ? undefined : `${lines.length} 条剧情线 · 点击配置主角`,
         onEdit: () => cbs.openPanel("selection"),
       },

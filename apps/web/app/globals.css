@@ -4208,10 +4208,10 @@ tr.beat-anchored td.beat-anchor-cell {
 
 /* ---------- 项目画布 · 主角链(ADR-028 主角集改造:大卡行内嵌) ---------- */
 
-/* 主角集大卡:候选行内嵌,每行右缘发出连到他的剧情线卡 */
+/* 主角集大卡:候选行内嵌,每行右缘发出连到他的剧情线卡(线名不展示,连线已表达) */
 .canvas-node.cast-set {
-  min-width: 240px;
-  max-width: 270px;
+  min-width: 280px;
+  max-width: 330px;
   text-align: left;
   border-color: var(--wave-bright);
 }
@@ -4221,33 +4221,33 @@ tr.beat-anchored td.beat-anchor-cell {
 }
 .canvas-cast-list {
   list-style: none;
-  margin: 8px 0 4px;
+  margin: 10px 0 4px;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .canvas-cast-row {
   position: relative; /* 行内 Handle(row:{i})的定位锚 */
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
+  gap: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-deep);
 }
 .canvas-cast-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 9px;
+  width: 56px;
+  height: 56px;
+  border-radius: 11px;
   object-fit: cover;
   flex: none;
   background: var(--line);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 17px;
+  font-size: 22px;
   color: var(--ink-dim);
 }
 .canvas-cast-avatar.placeholder {
@@ -4256,23 +4256,27 @@ tr.beat-anchored td.beat-anchor-cell {
 .canvas-cast-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 .canvas-cast-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-cast-line {
+
+/* 候选行简介:玩家选角画面所见文案(intro,缺省实体卡 profile);卡面三行截断,悬停看全文 */
+.canvas-cast-intro {
   font-size: 12px;
-  color: var(--wave-bright);
-  white-space: nowrap;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .canvas-node.cast-set .canvas-node-meta {
   text-align: center;
