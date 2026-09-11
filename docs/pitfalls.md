@@ -38,6 +38,9 @@
 | P-55 | Web UI | 给覆盖层新增 z-index 时必须审计全部既有无 z-index 的定位层(视频层曾盖死字幕) |
 | P-56 | 数据拷贝 | 跨项目复制带 schema 校验的 doc 时,引用 remap 失败不能删字段(delete 会破 schema),须置占位符保持合法 |
 | P-57 | 样式迁移 | 批量 sed 色值→CSS 变量替换时,`:root` token 定义行会被同名单色值命中成自引用循环(`--x: var(--x)`),整块主题静默失效 |
+| P-58 | DSL 解析 | MENTION_RE 截断集缺全角标点(,;:? !()——AI 中文正文「@实体名,后续句」把整句吞进引用 token,validateProject 误报;字符集一律 Unicode 转义写死 |
+| P-59 | LLM 路由 | onModuleInit 复制 skill 路由时带 max_tokens 会压过新 skill 的代码默认(参数三级优先:路由>代码),大 JSON 生成被掐死在思考段;复制只带 model_id,参数留代码单源 |
+| P-60 | LLM 结构化 | 推理模型(M3)三连坑:思考段与正文共享 max_tokens(任务大→正文空);`<think>` 可能不闭合(stripThink 需剥未闭合尾段);流式聚合对长输出偶发断流——generateStructured 走候选制+chatDirect 非流式直取 |
 
 ## 详情
 
@@ -335,3 +338,23 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 根因:sed 全文替换把 `:root` 里的定义行也替了——`--ink: #e8ecf1` 变成 `--ink: var(--ink)`。CSS 自定义属性自引用构成循环,computed 时按 **guaranteed-invalid** 处理 → 属性=unset,连带 `--grad-brand` 等引用它的表达式一起失效。共 5 个变量中招(wave-bright/ink/success/danger/warning)。
 - 规避:批量替换前先把 `:root` 定义块摘出来(或替换后 `grep -E '(--[\w-]+):\s*var\(\s*\1\s*\)'` 扫自引用);更稳的做法是 sed 只跑定义块之外的行(tail -n +N)。
 - 取证法:computed style 里变量解析失败时 background/color 静默回退——见到「该有颜色的地方整块消失」优先怀疑 token 循环,而不是 background-clip 兼容性。
+
+#### P-58 · MENTION_RE 截断集缺全角标点(2026-09-12,ADR-038 落地)
+
+- 症状:向导生成的项目 validateProject 报 `@"航海日志，指腹轻抚封面…" 不在设定集中`——引用 token 把全角逗号后的整句吞了。
+- 根因:正则字符类靠手打全角字符,「,」等未真正进集合(手打不可靠)。AI 中文正文大量使用全角标点紧接 @引用。
+- 修复:字符集一律 Unicode 转义写死(\uFF0C 等);dsl 37 测补回归(全角逗号/分号/问叹/括号截断)。
+
+#### P-59 · skill 路由复制带 max_tokens 压过代码默认(2026-09-12,ADR-038 落地)
+
+- 症状:向导 design 段反复 `finish=length completion_tokens=4000` 截断——请求的 28000 没生效。
+- 根因:参数三级优先(skill 覆盖>**路由**>代码默认);onModuleInit 复制路由时把 profile.expand 的 max_tokens=4000 一并带了过去,压过向导 skill 的代码默认 28000。
+- 修复:复制只带 model_id(max_tokens/temperature 置 NULL);排查手段:generateStructured 错误消息带 finish_reason+completion_tokens,一眼定位。
+
+#### P-60 · 推理模型(M3)结构化生成三连坑(2026-09-12,ADR-038 落地)
+
+- ①思考段与正文共享 max_tokens:单次大 JSON 任务(wizard.story 未拆段时)思考吃满预算,正文为空;拆成 shots/endings 两段后稳定。
+- ②`<think>` 可能不闭合:stripThink 原正则只剥成对标签,未闭合(截断在思考内)时思考文本混进 JSON 候选扫描,报出「JSON 非法」误导;补未闭合尾段剥除,与 ThinkFilter.end() 流式语义对齐。
+- ③流式聚合偶发断流:chat() 的 stream:true 聚合在长思考输出上随机时长截断(候选 0);新增 MiniMaxProvider.chatDirect 非流式直取,generateStructured 优先走(内层出站连接不过 CF,无空闲掐断顾虑)。
+- 另:generateStructured 从「首{末}切片」改为**候选制**(字符串感知顶层括号平衡扫描,首个过 schema 者胜出)——多对象/尾随文本下旧切片必坏。
+
