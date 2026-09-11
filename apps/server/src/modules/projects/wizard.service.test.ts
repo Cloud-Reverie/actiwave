@@ -116,3 +116,42 @@ describe("wizard buildProjectSkeleton(ADR-038 assemble)", () => {
     expect(layout.n_end_bad!.y).toBeGreaterThan(layout.n_s1!.y);
   });
 });
+
+describe("wizard @引用粘连纠错(线上实测:LLM 引用后无空格拼正文)", () => {
+  const sticky = structuredClone(input);
+  sticky.template.story.shots[0]!.beats[0]!.description = "@直播间午夜,电平表跳动,@沈雾 接起热线";
+  sticky.template.story.shots[0]!.beats[0]!.dialogue = [{ speaker: "@沈雾", text: "@求救磁带里是七年前的自己" }];
+  // 实体名「沈雾」存在;「沈雾儿」不存在——验证不误伤无法前缀匹配的引用仍被校验拦截
+
+  it("正文粘连:@实体名+正文 → @实体名 + 空格,正文保留且校验通过", () => {
+    const s = buildProjectSkeleton(sticky);
+    const b = s.shots[0]!.beats[0]!;
+    expect(b.description).toContain("@直播间 午夜,电平表跳动");
+    expect(validateProject(s)).toEqual([]);
+  });
+
+  it("speaker 带 @:归一为纯实体名;对白内粘连同样修正", () => {
+    const s = buildProjectSkeleton(sticky);
+    const d = s.shots[0]!.beats[0]!.dialogue[0]!;
+    expect(d.speaker).toBe("沈雾");
+    expect(d.text).toContain("@求救磁带 里是七年前的自己");
+  });
+
+  it("最长前缀:实体名互为前缀时取最长(命中更具体的那个)", () => {
+    const twin = structuredClone(input);
+    twin.template.design.entities[0]!.name = "沈雾";
+    twin.template.design.entities.push({ type: "character", name: "沈", profile: "另一位。", visualPrompt: "测试" });
+    twin.template.design.entities = twin.template.design.entities.slice(0, 6);
+    const t = structuredClone(twin);
+    t.template.story.shots[1]!.beats[0]!.description = "@沈雾翻出磁带";
+    const s = buildProjectSkeleton(t);
+    expect(s.shots[1]!.beats[0]!.description).toContain("@沈雾 翻出磁带");
+  });
+
+  it("无法前缀匹配的引用不硬纠,仍由校验拦截(create 400 兜底语义不变)", () => {
+    const bad = structuredClone(input);
+    bad.template.story.shots[0]!.beats[0]!.description = "@完全无关的名字出现";
+    const issues = validateProject(buildProjectSkeleton(bad));
+    expect(issues.some((i) => i.message.includes("完全无关"))).toBe(true);
+  });
+});

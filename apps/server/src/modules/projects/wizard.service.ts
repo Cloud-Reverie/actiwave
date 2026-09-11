@@ -17,6 +17,7 @@ import { db } from "../../infra/db/client";
 import {
   CameraMove,
   EntityCard,
+  MENTION_RE,
   Shot,
   ShotSize,
   validateProject,
@@ -51,16 +52,50 @@ const mapCameraMove = (raw?: string): string => (raw && CAMERA_MOVE_WORDS.has(ra
 
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
 
-/** 语义拍 → DSL Beat(补 id/durationMs/词表映射) */
-function toBeat(shotSlug: string, b: { description: string; shotSize?: string; cameraMove?: string; lighting?: string; dialogue?: { speaker: string; text: string }[]; sfx?: string }, j: number): Beat {
+/**
+ * @引用粘连纠错(线上实测):LLM 常把引用与后续描述直接相连——「@乾清宫朱红宫门在暮色中半启」,
+ * mention token 吞掉正文导致校验误报。策略=最长实体名前缀匹配:token 以实体名开头且更长时,
+ * 正文里截为「@实体名 」(空格隔开,后续描述保留);带 @ 的 speaker 直接归一为纯实体名。
+ */
+function makeMentionFixer(names: readonly string[]) {
+  const exact = new Set(names);
+  // 前缀候选按长度降序:同前缀取最长实体名(「林」与「林恪」都命中时取「林恪」)
+  const prefixes = [...exact].filter((n) => n.length > 0).sort((a, b) => b.length - a.length);
+  const prefixHit = (token: string): string | null => {
+    if (exact.has(token)) return token;
+    for (const n of prefixes) {
+      if (token.length > n.length && token.startsWith(n)) return n;
+    }
+    return null;
+  };
+  return {
+    /** 正文(description/dialogue text):@token → @实体名 + 空格 + token 尾部正文(粘连的描述拼回引用之后) */
+    fixText(text: string): string {
+      return text.replace(MENTION_RE, (m, token: string) => {
+        const hit = prefixHit(token);
+        return hit ? `@${hit} ${token.slice(hit.length)}` : m;
+      });
+    },
+    /** speaker:带 @ 的归一为纯实体名(speaker 约定=实体名或「旁白」,不带 @) */
+    fixSpeaker(speaker: string): string {
+      const m = speaker.match(/^@(.+)$/);
+      if (!m) return speaker;
+      const hit = prefixHit(m[1]!);
+      return hit ?? speaker;
+    },
+  };
+}
+
+/** 语义拍 → DSL Beat(补 id/durationMs/词表映射;@引用粘连纠错) */
+function toBeat(shotSlug: string, b: { description: string; shotSize?: string; cameraMove?: string; lighting?: string; dialogue?: { speaker: string; text: string }[]; sfx?: string }, j: number, fix: ReturnType<typeof makeMentionFixer>): Beat {
   return Beat.parse({
     id: `b_${shotSlug}_${j + 1}`,
     durationMs: 4000,
-    description: b.description,
+    description: fix.fixText(b.description),
     shotSize: mapShotSize(b.shotSize),
     cameraMove: mapCameraMove(b.cameraMove),
-    lighting: b.lighting ?? "",
-    dialogue: b.dialogue ?? [],
+    lighting: fix.fixText(b.lighting ?? ""),
+    dialogue: (b.dialogue ?? []).map((d) => ({ speaker: fix.fixSpeaker(d.speaker), text: fix.fixText(d.text) })),
     sfx: b.sfx ?? "",
   });
 }
@@ -72,12 +107,12 @@ type StoryShotLike = {
 };
 
 /** 语义分镜 → DSL Shot */
-function toShot(slug: string, s: StoryShotLike): ShotT {
+function toShot(slug: string, s: StoryShotLike, fix: ReturnType<typeof makeMentionFixer>): ShotT {
   return Shot.parse({
     id: slug,
     title: s.title,
     intent: s.intent ?? "",
-    beats: s.beats.map((b, j) => toBeat(slug, b, j)),
+    beats: s.beats.map((b, j) => toBeat(slug, b, j, fix)),
   });
 }
 
@@ -104,7 +139,8 @@ export function buildProjectSkeleton(input: WizardCreateInput): Project {
     }),
   );
 
-  const shots: ShotT[] = story.shots.map((s, i) => toShot(`s${i + 1}`, s));
+  const fix = makeMentionFixer(design.entities.map((e) => e.name));
+  const shots: ShotT[] = story.shots.map((s, i) => toShot(`s${i + 1}`, s, fix));
 
   // 选择卡:挂在 atShotIndex 镜的最后一拍,选项效果写变量(add ±N)
   const choiceHost = shots[story.choice.atShotIndex]!;
@@ -124,8 +160,8 @@ export function buildProjectSkeleton(input: WizardCreateInput): Project {
   // 双结局(tone 兜底:缺 good/bad 时按数组序)
   const good = story.endings.find((e) => e.tone === "good") ?? story.endings[0]!;
   const bad = story.endings.find((e) => e.tone === "bad") ?? story.endings[1]!;
-  shots.push(toShot("end_good", good));
-  shots.push(toShot("end_bad", bad));
+  shots.push(toShot("end_good", good, fix));
+  shots.push(toShot("end_bad", bad, fix));
 
   // 单线图:start → s1→…→s5 →(守卫)end_good /(兜底,殿后)end_bad。
   // 守卫刻度无关:变量 > 初值=净正向进展→good(阈值不写死数值,AI 生成的变量刻度任意 0~100/±1 都成立)
