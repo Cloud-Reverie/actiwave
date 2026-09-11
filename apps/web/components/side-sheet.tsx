@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
  * 通用右侧滑出面板:第一行「标题 + ✕」,下方依次排业务控件(children)。
  * 常挂 + .open 切换,滑入滑出均带动画;上下撑满屏幕。
  * 滑出时屏幕其余部分蒙一层近透明遮罩,点击遮罩即关闭。
- * 宽度默认 300(CSS --side-sheet-w 兜底);控件排布复杂的业务面板(如实体卡槽位编辑)
+ * 宽度默认 360(CSS --side-sheet-w 兜底,2026-09-13 统一加宽);控件排布复杂的业务面板(如实体卡槽位编辑)
  * 传 width 覆盖(ADR-025)。
  */
 export function SideSheet({
@@ -20,7 +20,7 @@ export function SideSheet({
   title: string;
   onClose: () => void;
   children: ReactNode;
-  /** 面板宽度(px);缺省 300,样式表兜底 */
+  /** 面板宽度(px);缺省 360,样式表兜底 */
   width?: number;
 }) {
   return (
