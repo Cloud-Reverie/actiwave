@@ -2541,6 +2541,39 @@ button.ghost {
   gap: 6px;
 }
 
+/* 右上工具条纵列:布局/保存按钮 + 当前剧情流 chip(改名入口)在其下方 */
+.graph-toolbar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* 分支图画布:当前剧情流名 chip(内联改名入口) */
+.graph-line-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(20, 30, 48, 0.92);
+}
+
+.graph-line-chip .graph-line-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-line-chip input {
+  width: 170px;
+}
+
 .graph-btn {
   padding: 6px 12px;
   border-radius: 8px;

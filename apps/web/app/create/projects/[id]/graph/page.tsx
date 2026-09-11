@@ -12,6 +12,7 @@ import {
   useCreatorProjectGraph,
   useCreatorStorylines,
   useCreateStoryline,
+  useRenameStoryline,
 } from "@actiwave/api/react";
 import { useTransitionRouter } from "next-view-transitions";
 import { api } from "@actiwave/api/client";
@@ -80,7 +81,21 @@ export default function ProjectGraphPage() {
   const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
   const [storyline, setStoryline] = useState<string | null>(null);
   const activeLine = storyline ?? lines[0]?.slug ?? "main";
+  const activeLineTitle = lines.find((l) => l.slug === activeLine)?.title ?? activeLine;
   const createLine = useCreateStoryline(id); // 仅自动建主线(线管理在项目画布:右键 storyline 卡/画布)
+  const renameLine = useRenameStoryline(id); // 画布左上 chip 内联改名(成功后 hook 自动失效 storylines 查询)
+  const [lineRename, setLineRename] = useState<string | null>(null); // null=非改名态;字符串=输入框值
+  const commitLineRename = () => {
+    const title = lineRename?.trim() ?? "";
+    if (!title || title === activeLineTitle) {
+      setLineRename(null);
+      return;
+    }
+    renameLine.mutate(
+      { slug: activeLine, title },
+      { onSuccess: () => setLineRename(null) },
+    );
+  };
 
   useEffect(() => {
     if (!storylinesView || lines.length > 0) return;
@@ -918,20 +933,71 @@ export default function ProjectGraphPage() {
               fitView
             >
               <Panel position="top-right">
-                <div className="graph-toolbar">
-                  <button type="button" className="graph-btn" onClick={autoLayout}>
-                    自动布局
-                  </button>
-                  <button
-                    type="button"
-                    className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
-                    disabled={(!dirty && !layoutDirty) || saving}
-                    onClick={save}
-                  >
-                    <span className="save-main">{saving ? "保存中…" : "保存"}</span>
-                    <span className="save-sub">{saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}</span>
-                    <span className="save-sub">{saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}</span>
-                  </button>
+                <div className="graph-toolbar-col">
+                  <div className="graph-toolbar">
+                    <button type="button" className="graph-btn" onClick={autoLayout}>
+                      自动布局
+                    </button>
+                    <button
+                      type="button"
+                      className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
+                      disabled={(!dirty && !layoutDirty) || saving}
+                      onClick={save}
+                    >
+                      <span className="save-main">{saving ? "保存中…" : "保存"}</span>
+                      <span className="save-sub">{saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}</span>
+                      <span className="save-sub">{saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}</span>
+                    </button>
+                  </div>
+                  {/* 当前剧情流名 chip(内联改名入口;置于工具条下方,用户拍板) */}
+                  <div className="graph-line-chip">
+                    {lineRename === null ? (
+                      <>
+                        <span className="graph-line-name" title="当前剧情流">
+                          🧭 {activeLineTitle}
+                        </span>
+                        <button
+                          type="button"
+                          className="graph-btn"
+                          title="重命名剧情流"
+                          disabled={renameLine.isPending}
+                          onClick={() => setLineRename(activeLineTitle)}
+                        >
+                          ✏️ 改名
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <input
+                          autoFocus
+                          value={lineRename}
+                          maxLength={200}
+                          placeholder="剧情流名称"
+                          onChange={(e) => setLineRename(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitLineRename();
+                            if (e.key === "Escape") setLineRename(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="graph-btn primary"
+                          disabled={renameLine.isPending || !lineRename.trim()}
+                          onClick={commitLineRename}
+                        >
+                          {renameLine.isPending ? "…" : "保存"}
+                        </button>
+                        <button type="button" className="graph-btn" onClick={() => setLineRename(null)}>
+                          取消
+                        </button>
+                      </>
+                    )}
+                    {renameLine.error && (
+                      <span className="form-error">
+                        {renameLine.error instanceof Error ? renameLine.error.message : "改名失败,请重试"}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </Panel>
               <Panel position="bottom-center">

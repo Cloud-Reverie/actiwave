@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
   cCodexEntities,
@@ -106,7 +106,7 @@ export class ProjectsRepository {
 
   // ---------- 剧情流(ADR-028):一线一行 (project_id, storyline_slug) ----------
 
-  /** 剧情流行全量(createdAt 升序 = 卡片稳定排序) */
+  /** 剧情流行全量(storylineSlug 升序 = 稳定排序;按 updatedAt 会随改名/保存漂移致画布跳线) */
   async listStorylineRows(projectId: string): Promise<
     { storylineSlug: string; title: string; doc: unknown; layout: unknown; version: number }[]
   > {
@@ -120,7 +120,7 @@ export class ProjectsRepository {
       })
       .from(cStoryboardMaps)
       .where(eq(cStoryboardMaps.projectId, projectId))
-      .orderBy(cStoryboardMaps.updatedAt);
+      .orderBy(asc(cStoryboardMaps.storylineSlug));
   }
 
   /** 单条剧情流行(未建返回 undefined) */
