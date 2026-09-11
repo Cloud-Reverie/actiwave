@@ -368,12 +368,13 @@ export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
 
 /**
  * 选角卡(开局选角画面):开始游戏后弹出,玩家选视角进对应剧情流。
- * 仅一条剧情流时不配选角卡(开始游戏直接进入);≥2 条时必须配(校验强制)。
+ * 单主角也配完整结构(1 个候选照常走选角画面,ADR-039);无 selection 时开始游戏直接进第一条线;
+ * ≥2 条剧情流时必须配(校验强制)。配了 selection 后每条线都必须被绑定,否则不可达(校验拦截)。
  */
 export const ProjectSelection = z.object({
   /** 选角画面引导语,缺省由播放器给默认文案 */
   prompt: z.string().max(2000).optional(),
-  candidates: z.array(SelectionCandidate).min(2).max(6),
+  candidates: z.array(SelectionCandidate).min(1).max(6),
 });
 export type ProjectSelection = z.infer<typeof ProjectSelection>;
 

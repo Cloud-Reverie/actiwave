@@ -343,7 +343,8 @@ describe("发布与消费域(e2e,ADR-028)", () => {
       await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/storylines`, headers: auth() })
     ).json();
     expect(view.storylines).toHaveLength(1);
-    expect(view.selection).toBeNull(); // 摘后不足 2 行整卡清除
+    // 摘后剩 1 行卡保留(ADR-039:单主角也走选角画面;仅摘空才整卡清除)
+    expect(view.selection).toMatchObject({ candidates: [{ storyline: "main" }] });
 
     const last = await app.inject({
       method: "DELETE",

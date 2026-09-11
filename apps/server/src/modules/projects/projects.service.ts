@@ -776,7 +776,17 @@ export class ProjectsService {
     const rows = await this.repo.listStorylineRows(projectId);
     const parsed = selectionRaw ? ProjectSelectionT.safeParse(selectionRaw) : null;
     return {
-      storylines: rows.map((r) => ({ slug: r.storylineSlug, title: r.title, version: r.version })),
+      // shotCount(shot/ending 节点数)供主角集面板识别空线(ADR-039:未绑定线可删可绑)
+      storylines: rows.map((r) => {
+        const parsedGraph = Graph.safeParse(r.doc);
+        const nodes = parsedGraph.success ? parsedGraph.data.nodes : [];
+        return {
+          slug: r.storylineSlug,
+          title: r.title,
+          version: r.version,
+          shotCount: nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
+        };
+      }),
       selection: parsed?.success ? parsed.data : null,
     };
   }
@@ -791,7 +801,7 @@ export class ProjectsService {
       slug = `line_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     } while (existing.has(slug));
     await this.repo.createStoryline(id, { slug, title: input.title, doc: { nodes: [], edges: [] } });
-    return { slug, title: input.title, version: 1 };
+    return { slug, title: input.title, version: 1, shotCount: 0 };
   }
 
   async renameStoryline(user: AuthUser, id: string, slug: string, input: { title: string }): Promise<StorylineSummary> {
@@ -800,10 +810,17 @@ export class ProjectsService {
     const target = (await this.repo.listStorylineRows(id)).find((r) => r.storylineSlug === slug);
     if (!target) throw new NotFoundException("剧情流不存在(或不属于你)");
     await this.repo.renameStoryline(id, slug, input.title);
-    return { slug, title: input.title, version: target.version };
+    const parsedGraph = Graph.safeParse(target.doc);
+    const nodes = parsedGraph.success ? parsedGraph.data.nodes : [];
+    return {
+      slug,
+      title: input.title,
+      version: target.version,
+      shotCount: nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
+    };
   }
 
-  /** 删除剧情流(至少保留一条);选角卡绑定行自动摘除,摘后不足 2 行则整卡清除 */
+  /** 删除剧情流(至少保留一条);选角卡绑定行自动摘除,摘后无候选则整卡清除 */
   async deleteStoryline(user: AuthUser, id: string, slug: string): Promise<{ ok: boolean }> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
@@ -814,18 +831,18 @@ export class ProjectsService {
     const parsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
     if (parsed?.success) {
       const kept = parsed.data.candidates.filter((c) => c.storyline !== slug);
-      await this.repo.update(id, { selection: kept.length >= 2 ? { ...parsed.data, candidates: kept } : null });
+      await this.repo.update(id, { selection: kept.length >= 1 ? { ...parsed.data, candidates: kept } : null });
     }
     return { ok: true };
   }
 
-  /** 保存选角卡(角色↔剧情流绑定;null 清除)。跨引用校验:实体存在且为人物/线存在/不重复绑定。 */
+  /** 保存选角卡(角色↔剧情流绑定;null 清除)。跨引用校验:实体存在且为人物/线存在/不重复绑定。
+   *  单主角也可配(ADR-039,1 个候选照常走选角画面);≥2 条线不配在 validateProject 拦。 */
   async saveSelection(user: AuthUser, id: string, selection: ProjectSelection | null): Promise<StorylinesView> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     if (selection) {
       const lines = await this.repo.listStorylineRows(id);
-      if (lines.length < 2) throw new BadRequestException("仅一条剧情流时不使用选角卡(开始游戏直接进入)");
       const lineIds = new Set(lines.map((l) => l.storylineSlug));
       const codex = await this.repo.listCodex(id);
       const bySlug = new Map(codex.map((c) => [c.slug, c]));

@@ -160,7 +160,7 @@ export const cProjects = pgTable("c_projects", {
   genMaxShotMs: integer("gen_max_shot_ms"),
   genModel: text("gen_model"),
   variables: jsonb("variables").notNull().default([]), // VariableDecl[](DSL schema 校验)
-  /** 选角卡(ADR-028):dsl ProjectSelection;null=未配置(单线直进/多线校验拦) */
+  /** 选角卡(ADR-028/039):dsl ProjectSelection;null=未配置(直进第一条线;多线时校验拦);单主角也可配(1 候选) */
   selection: jsonb("selection"),
   status: projectStatusEnum("status").notNull().default("draft"),
   visibility: projectVisibilityEnum("visibility").notNull().default("private"),

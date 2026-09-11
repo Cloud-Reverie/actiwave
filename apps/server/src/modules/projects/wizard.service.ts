@@ -195,6 +195,11 @@ export function buildProjectSkeleton(input: WizardCreateInput): Project {
     ],
   };
 
+  // 主角集(ADR-039):单主角也建完整结构——首个 character 绑 main 线,
+  // 后续加主角在主角集面板手选剧情流或新建,不再产生孤儿线
+  const protagonist = codex.find((c) => c.type === "character");
+  const selection = protagonist ? { candidates: [{ character: protagonist.id, storyline: "main" }] } : undefined;
+
   return {
     schemaVersion: 1,
     meta: { title: input.title, synopsis: design.synopsis, tags: [] },
@@ -204,7 +209,7 @@ export function buildProjectSkeleton(input: WizardCreateInput): Project {
     codex,
     storylines: [{ id: "main", title: "主线", graph }],
     shots,
-    selection: undefined,
+    selection,
   };
 }
 
@@ -289,6 +294,7 @@ export class WizardService {
           premise: skeleton.premise,
           stylePrompt: skeleton.style.prompt,
           variables: skeleton.variables,
+          selection: skeleton.selection ?? null,
           // status=draft / visibility=private 走列默认
         })
         .returning({ id: cProjects.id });

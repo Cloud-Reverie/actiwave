@@ -245,7 +245,7 @@ function emptyState(bundle: PlayBundle): EngineState {
   return { schemaVersion: 1, vars: initVars(bundle), position: null, phase: "beat" };
 }
 
-/** 开始游戏(标题画面点「开始游戏」):有选角卡先弹选角,单线直接进图 */
+/** 开始游戏(标题画面点「开始游戏」):有选角卡先弹选角(单主角照弹,ADR-039),无选角卡直接进第一条线 */
 export function newGame(bundle: PlayBundle): StepResult {
   if (bundle.storylines.length === 0) throw new Error("bundle 无剧情流,无法开始");
   if (bundle.selection) {

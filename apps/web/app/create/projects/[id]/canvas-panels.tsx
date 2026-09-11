@@ -436,10 +436,10 @@ export function VarControls({
   );
 }
 
-/** 主角集编辑(ADR-028 主角集改造):prompt + 候选行(人物实体 + 简介)。
- *  剧情线生命周期跟随主角:加主角保存时自动建线(标题=实体名),
- *  删主角保存时连带删除其剧情线;存量行保留既有绑定。
- *  即时落库(server 跨引用校验);≥2 行才可保存;单线项目禁配(开始游戏直进)。 */
+/** 主角集编辑(ADR-039):prompt + 候选行(人物实体 + 手选剧情线 + 简介)。
+ *  剧情线独立存在,主角集只是绑定:每行手选已有剧情线,或选「自动新建」;
+ *  移除主角只解绑不删线;未绑定线在下方显式管理(删除或绑给主角)——不再有隐式孤儿线。
+ *  单主角也配完整结构(≥1 行可保存);即时落库(server 跨引用校验)。 */
 export function SelectionControls({ id, lines }: { id: string; lines: StorylineSummary[] }) {
   const { data: view } = useCreatorStorylines(id);
   const { data: codex } = useCreatorCodex(id);
@@ -451,6 +451,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkDone, setLinkDone] = useState(false);
+  const [delBusy, setDelBusy] = useState<string | null>(null);
 
   const characters = (codex?.entities ?? []).filter((e) => e.type === "character");
   if (view && !initDone) {
@@ -463,10 +464,11 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
   const rowError = (r: { character: string; storyline: string }, i: number): string | null => {
     if (!characters.some((c) => c.slug === r.character)) return "请选择人物实体";
     if (currentRows.some((o, j) => j !== i && o.character === r.character)) return "同一人物已占一行";
+    if (r.storyline && currentRows.some((o, j) => j !== i && o.storyline === r.storyline)) return "该剧情流已绑给其他主角";
     return null;
   };
-  // 行数 ≥2 即多线(每行一条线,保存时缺线自动建);存量绑定线不存在的行也走自动建
-  const canSave = currentRows.length >= 2 && currentRows.every((r, i) => !rowError(r, i));
+  // ≥1 行即可保存(单主角照常走选角画面);storyline 留空 = 保存时自动新建(以人物名命名)
+  const canSave = currentRows.length >= 1 && currentRows.every((r, i) => !rowError(r, i));
   const busy = saveSel.isPending || linkBusy;
 
   const invalidate = () => {
@@ -475,7 +477,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
     void qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
   };
 
-  /** 保存编排:缺线行自动建线 → 落 selection → 不再被绑定的旧线连带删除(线随主角) */
+  /** 保存编排:留空行先自动建线(标题=人物名)→ 落 selection。不做隐式删线——孤儿线由下方显式管理 */
   const saveWithLines = async () => {
     setLinkBusy(true);
     setLinkError(null);
@@ -495,11 +497,6 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
         ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
         candidates: next,
       } satisfies ProjectSelection);
-      const after = new Set(next.map((r) => r.storyline));
-      const before = view?.selection?.candidates ?? [];
-      for (const c of before) {
-        if (!after.has(c.storyline)) await api.creatorDeleteStoryline(id, c.storyline);
-      }
       setLinkDone(true);
       invalidate();
     } catch (err) {
@@ -510,14 +507,34 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
     }
   };
 
+  /** 删未绑定线(至少保留一条由 server 拦);有内容的线二次确认 */
+  const deleteUnbound = async (line: StorylineSummary) => {
+    if (line.shotCount > 0 && !window.confirm(`剧情流「${line.title}」含 ${line.shotCount} 个分镜节点,确定删除?(分镜本身保留,剧情图结构将清空)`)) return;
+    setDelBusy(line.slug);
+    try {
+      await api.creatorDeleteStoryline(id, line.slug);
+      invalidate();
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "删除失败,请重试");
+    } finally {
+      setDelBusy(null);
+    }
+  };
+
+  const unbound = lines.filter((l) => !currentRows.some((r) => r.storyline === l.slug));
+  const addRow = () => {
+    // 反孤儿默认值:有未绑定的已有线则优先绑定,否则留空(保存时新建)
+    setRows([...currentRows, { character: "", storyline: unbound[0]?.slug ?? "", intro: undefined }]);
+  };
+
   return (
     <>
       <p className="graph-panel-hint">
-        多视角玩法:每行一位可选主角(头像取实体卡主图);剧情线跟随主角——加主角自动建线,
-        删主角连带删线。开始游戏后玩家选主角进线;同一镜可被多线引用(镜象)共享数据。
+        开局选角:每行一位可选主角并绑定其剧情线——可手选已有剧情流,或留「自动新建」;
+        移除主角只解绑不删线。单主角也走选角画面;未配置选角卡时开始游戏直接进入第一条线。
       </p>
       {!view?.selection && currentRows.length === 0 && (
-        <p className="graph-panel-hint dim">尚未配置:点「➕ 主角」添加至少两位可选主角,保存时各自自动建剧情线。</p>
+        <p className="graph-panel-hint dim">尚未配置:点「➕ 主角」添加主角——已有剧情流(如 AI 生成的主线)可直接绑给主角,不必新建。</p>
       )}
       <input
         value={prompt ?? ""}
@@ -527,7 +544,6 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
       />
       <ul className="graph-panel-list">
         {currentRows.map((r, i) => {
-          const lineTitle = lines.find((l) => l.slug === r.storyline)?.title;
           return (
             <li key={i} className="graph-panel-row" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div className="graph-panel-row">
@@ -542,9 +558,22 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
                     </option>
                   ))}
                 </select>
-                <span className="graph-panel-hint" style={{ flex: 1 }}>
-                  {lineTitle ? `剧情线:${lineTitle}` : "保存时自动建线"}
-                </span>
+                <select
+                  value={r.storyline}
+                  title="该主角开局进入的剧情流"
+                  onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline: e.target.value } : x)))}
+                >
+                  <option value="">➕ 自动新建(以人物名命名)</option>
+                  {lines.map((l) => (
+                    <option
+                      key={l.slug}
+                      value={l.slug}
+                      disabled={currentRows.some((o, j) => j !== i && o.storyline === l.slug)}
+                    >
+                      {l.title}{l.shotCount > 0 ? ` · ${l.shotCount}镜` : " · 空线"}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="graph-panel-row">
                 <input
@@ -553,7 +582,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
                   placeholder="行内简介(可选,缺省用实体卡 profile)"
                   onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, intro: e.target.value } : x)))}
                 />
-                <button type="button" className="graph-btn danger" title="删主角(保存后连带删除其剧情线)" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
+                <button type="button" className="graph-btn danger" title="移除该主角(只解绑剧情流,不删线)" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
                   🗑
                 </button>
               </div>
@@ -565,7 +594,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
       {(saveSel.error || linkError) && (
         <p className="form-error">{linkError ?? (saveSel.error instanceof Error ? saveSel.error.message : String(saveSel.error ?? ""))}</p>
       )}
-      {linkDone && !linkError && <p className="graph-panel-hint">已保存主角集(剧情线已随主角同步)。</p>}
+      {linkDone && !linkError && <p className="graph-panel-hint">已保存主角集。</p>}
       <div className="graph-panel-actions" style={{ display: "flex", gap: 8 }}>
         <button type="button" className="graph-btn primary" disabled={!canSave || busy} onClick={() => void saveWithLines()}>
           {busy ? "同步中…" : "保存主角集"}
@@ -574,7 +603,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
           type="button"
           className="graph-btn"
           disabled={busy}
-          title="清除主角配置,剧情线保留"
+          title="清除主角配置(开始游戏直接进入第一条线;剧情线保留)"
           onClick={() => {
             saveSel.mutate(null, { onSuccess: invalidate });
             setRows([]);
@@ -586,11 +615,36 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
           type="button"
           className="graph-btn"
           disabled={currentRows.length >= 6 || busy}
-          onClick={() => setRows([...currentRows, { character: "", storyline: "" }])}
+          onClick={addRow}
         >
           ➕ 主角
         </button>
       </div>
+      {unbound.length > 0 && (
+        <>
+          <p className="graph-panel-hint dim" style={{ marginTop: 12 }}>
+            未绑定主角的剧情流(玩家无法进入)——绑给主角或删除:
+          </p>
+          <ul className="graph-panel-list">
+            {unbound.map((l) => (
+              <li key={l.slug} className="graph-panel-row">
+                <span style={{ flex: 1 }}>
+                  {l.title}
+                  <span className="graph-panel-hint"> · {l.shotCount > 0 ? `${l.shotCount} 个分镜节点` : "空线"}</span>
+                </span>
+                <button
+                  type="button"
+                  className="graph-btn danger"
+                  disabled={delBusy === l.slug || busy}
+                  onClick={() => void deleteUnbound(l)}
+                >
+                  {delBusy === l.slug ? "删除中…" : "删除"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </>
   );
 }

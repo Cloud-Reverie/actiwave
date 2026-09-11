@@ -58,7 +58,15 @@ describe("wizard buildProjectSkeleton(ADR-038 assemble)", () => {
     expect(issues).toEqual([]);
     expect(skeleton.meta.title).toBe("雾起江城");
     expect(skeleton.storylines).toHaveLength(1);
-    expect(skeleton.selection).toBeUndefined();
+  });
+
+  it("主角集(ADR-039):首个 character 绑 main 线,单主角也建完整结构", () => {
+    const s = buildProjectSkeleton(input);
+    expect(s.selection).toEqual({ candidates: [{ character: "ent_wiz_1", storyline: "main" }] });
+    // 无 character 实体的极端模板不硬造选角卡(交由主角集面板补配)
+    const noChar = structuredClone(input);
+    noChar.template.design.entities = input.template.design.entities.filter((e) => e.type !== "character");
+    expect(buildProjectSkeleton(noChar).selection).toBeUndefined();
   });
 
   it("结构常数:7 个分镜(5 剧情+2 结局)、单线图、变量含 clamp 后初值", () => {

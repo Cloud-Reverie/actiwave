@@ -512,11 +512,12 @@ export const creatorVariableUsageEndpoint = defineEndpoint({
 
 // ---------- 剧情流与选角卡(ADR-028) ----------
 
-/** 剧情流视图(项目画布剧情流卡) */
+/** 剧情流视图(项目画布剧情流卡;shotCount=图中 shot/ending 节点数,主角集面板用于识别空线) */
 export const StorylineSummarySchema = z.object({
   slug: z.string(),
   title: z.string(),
   version: z.number().int(),
+  shotCount: z.number().int().min(0),
 });
 export type StorylineSummary = z.infer<typeof StorylineSummarySchema>;
 
@@ -540,7 +541,7 @@ export type SelectionCandidate = z.infer<typeof SelectionCandidateSchema>;
 
 export const ProjectSelectionSchema = z.object({
   prompt: z.string().max(2000).optional(),
-  candidates: z.array(SelectionCandidateSchema).min(2, "选角卡至少 2 个候选").max(6),
+  candidates: z.array(SelectionCandidateSchema).min(1, "选角卡至少 1 个候选").max(6),
 });
 export type ProjectSelection = z.infer<typeof ProjectSelectionSchema>;
 
@@ -566,7 +567,7 @@ export type PublishInput = z.infer<typeof PublishInputSchema>;
 export const creatorStorylinesEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/storylines",
-  summary: "剧情流列表 + 选角卡(项目画布;多线时 selection 必配)",
+  summary: "剧情流列表 + 选角卡(项目画布;多线时 selection 必配,单主角也可配)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -604,7 +605,7 @@ export const creatorStorylineRenameEndpoint = defineEndpoint({
 export const creatorStorylineDeleteEndpoint = defineEndpoint({
   method: "DELETE",
   path: "/api/creator/projects/{id}/storylines/{slug}",
-  summary: "删除剧情流(至少保留一条;选角卡绑定行自动摘除)",
+  summary: "删除剧情流(至少保留一条;选角卡绑定行自动摘除,摘后无候选则整卡清除)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), slug: z.string() },
@@ -616,7 +617,7 @@ export const creatorStorylineDeleteEndpoint = defineEndpoint({
 export const creatorSelectionSaveEndpoint = defineEndpoint({
   method: "PUT",
   path: "/api/creator/projects/{id}/selection",
-  summary: "保存选角卡(角色↔剧情流绑定;null 清除;多线必须配)",
+  summary: "保存选角卡(角色↔剧情流绑定;null 清除;多线必须配,单主角亦可)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -624,7 +625,7 @@ export const creatorSelectionSaveEndpoint = defineEndpoint({
   response: StorylinesViewSchema,
   successStatus: 200,
   extraErrors: {
-    400: "候选引用不合法(实体不存在/非人物/剧情流不存在/重复绑定/线数不符)",
+    400: "候选引用不合法(实体不存在/非人物/剧情流不存在/重复绑定)",
     404: "作品不存在(或不属于你)",
   },
 });

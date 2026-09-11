@@ -665,8 +665,7 @@ function buildNodes(
       data: {
         subtitle: hasSelection ? `${castRows.length} 位可选主角` : "开局选视角",
         rows: castRows.map((r) => ({ name: r.name, avatarUrl: r.avatarUrl, lineTitle: r.lineTitle })),
-        emptyHint:
-          lines.length >= 2 ? `${lines.length} 条剧情线 · 点击配置主角` : "多线后启用 · 点击查看",
+        emptyHint: castRows.length > 0 ? undefined : `${lines.length} 条剧情线 · 点击配置主角`,
         onEdit: () => cbs.openPanel("selection"),
       },
     },

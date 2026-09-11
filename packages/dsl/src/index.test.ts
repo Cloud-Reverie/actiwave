@@ -290,14 +290,20 @@ describe("剧情流与选角(ADR-028)", () => {
     expect(normalizeProjectDoc(p)).toBe(p);
   });
 
-  it("多线无选角卡 → 拒;单线配选角卡 → 拒", () => {
+  it("多线无选角卡 → 拒;单主角选角卡(1 候选)→ 过(ADR-039 无单主角特例)", () => {
     const p1 = multiPerspectiveProject();
     p1.selection = undefined;
     expect(validateProject(p1).some((i) => i.message.includes("必须配选角卡"))).toBe(true);
 
     const p2 = validProject();
-    p2.selection = { candidates: [{ character: "hero", storyline: "main" }] } as never; // <2 候选,schema 层拒
-    expect(() => Project.parse(JSON.parse(JSON.stringify(p2)))).toThrow();
+    p2.selection = { candidates: [{ character: "hero", storyline: "main" }] };
+    expect(validateProject(p2)).toEqual([]);
+  });
+
+  it("配了选角卡但剧情流未被绑定 → 拒(孤儿线;原为软警告,ADR-039 升硬错)", () => {
+    const p = multiPerspectiveProject();
+    p.storylines.push({ id: "line_extra", title: "孤线", graph: { nodes: [], edges: [] } });
+    expect(validateProject(p).some((i) => i.message.includes("未被选角卡绑定"))).toBe(true);
   });
 
   it("候选引用不存在剧情流 / 非人物实体 / 重复绑定 → 各自报错", () => {
@@ -388,18 +394,13 @@ describe("实体变量(ADR-028)", () => {
 });
 
 describe("projectWarnings(软警告)", () => {
-  it("不可达剧情流 + 镜象镜含 effects → 警告", () => {
+  it("镜象镜含 effects → 警告(不可达剧情流已升为 validateProject 硬错,不在此处)", () => {
     const p = multiPerspectiveProject();
-    // s_open 无 effects → 加一条线共享含 effects 的镜:把 s2b 也挂到 line_gu 已有;直接给 s_open 加 effects 制造镜象含效果
+    // s_open 双线共享:直接给 s_open 加 effects 制造镜象含效果
     p.shots[0]!.effects = [{ key: "hp", op: "set", value: 50 }];
-    p.storylines.push({
-      id: "line_extra",
-      title: "孤线",
-      graph: { nodes: [], edges: [] },
-    });
     const warns = projectWarnings(p);
-    expect(warns.some((w) => w.message.includes("不可达"))).toBe(true);
     expect(warns.some((w) => w.message.includes("镜象"))).toBe(true);
+    expect(warns.some((w) => w.message.includes("不可达"))).toBe(false);
   });
 
   it("干净项目无警告", () => {

@@ -157,9 +157,6 @@ export function validateProject(project: Project): ValidationIssue[] {
     issues.push({ at: "selection", message: "存在多条剧情流,必须配选角卡(指定角色↔剧情流绑定)" });
   }
   if (project.selection) {
-    if (project.storylines.length < 2) {
-      issues.push({ at: "selection", message: "仅一条剧情流时不使用选角卡(开始游戏直接进入)" });
-    }
     const bound = new Set<string>();
     for (const [i, c] of project.selection.candidates.entries()) {
       const at = `selection.candidates[${i}]`;
@@ -174,6 +171,12 @@ export function validateProject(project: Project): ValidationIssue[] {
         issues.push({ at, message: `剧情流 "${c.storyline}" 被多个候选重复绑定` });
       } else {
         bound.add(c.storyline);
+      }
+    }
+    // 配了选角卡后入口只有选角画面:未被绑定的线玩家永远进不去(孤儿线,ADR-039 硬拦)
+    for (const s of project.storylines) {
+      if (!bound.has(s.id)) {
+        issues.push({ at: `storylines.${s.id}`, message: `剧情流 "${s.id}" 未被选角卡绑定——玩家无法进入(绑定主角或删除该线)` });
       }
     }
   }
@@ -387,17 +390,10 @@ export function collectConditionVars(cond: Condition): string[] {
   return names;
 }
 
-/** 项目级软警告(ADR-028;不拦保存,编辑器黄色提示):不可达剧情流、镜象镜含 choices/effects 的 POV 提醒 */
+/** 项目级软警告(ADR-028;不拦保存,编辑器黄色提示):镜象镜含 choices/effects 的 POV 提醒。
+ *  (不可达剧情流原在此处,ADR-039 起升级为 validateProject 硬 issue——孤儿线直接拦发布/试玩) */
 export function projectWarnings(project: Project): ValidationIssue[] {
   const warnings: ValidationIssue[] = [];
-  if (project.selection) {
-    const bound = new Set(project.selection.candidates.map((c) => c.storyline));
-    for (const s of project.storylines) {
-      if (!bound.has(s.id)) {
-        warnings.push({ at: `storylines.${s.id}`, message: "剧情流未被选角卡绑定——玩家无法进入(不可达)" });
-      }
-    }
-  }
   // 镜象检测:同一分镜被 ≥2 条剧情流引用
   const linesByShot = new Map<string, string[]>();
   for (const s of project.storylines) {

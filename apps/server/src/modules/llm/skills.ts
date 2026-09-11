@@ -364,7 +364,7 @@ export const SKILLS: Record<string, SkillDef> = {
       { name: "synopsis", desc: "作品简介——50~120 字中文(作品卡片展示用),吊起好奇心,不剧透结局。" },
       {
         name: "entities",
-        desc: "设定集实体数组,恰好 4~6 张:2~4 张 character(主角与关键配角)、1~2 张 scene(故事发生的关键场景)、0~1 张 item(关键道具)。每张:{type, name(中文,2~6 字), profile(80~200 字中文设定), visualPrompt(30~100 字中文画面描述;scene 只写环境氛围,严禁出现人物)}。",
+        desc: "设定集实体数组,恰好 4~6 张:2~4 张 character(第一张 character 必须是本作主角,其余为关键配角)、1~2 张 scene(故事发生的关键场景)、0~1 张 item(关键道具)。每张:{type, name(中文,2~6 字), profile(80~200 字中文设定), visualPrompt(30~100 字中文画面描述;scene 只写环境氛围,严禁出现人物)}。",
       },
       {
         name: "variable",

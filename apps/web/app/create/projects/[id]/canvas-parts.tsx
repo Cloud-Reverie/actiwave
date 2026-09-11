@@ -173,9 +173,9 @@ export function EntryNode({ data }: NodeProps) {
   );
 }
 
-/** 主角集大卡(ADR-028 主角集改造):开局选角候选内嵌为行(头像特写+名+绑定线名),
+/** 主角集大卡(ADR-028/039):开局选角候选内嵌为行(头像特写+名+绑定线名),
  *  接收 hub 的入边,每个主角行各自向右发出一条边连到他的剧情线卡;
- *  双击开 SideSheet 编辑(加/删主角时联动新建/删除剧情线)。 */
+ *  双击开 SideSheet 编辑(剧情线独立存在,主角行手选绑定/新建;移除主角只解绑)。 */
 export function CastNode({ data }: NodeProps) {
   const d = data as {
     subtitle: string;
@@ -215,7 +215,7 @@ export function CastNode({ data }: NodeProps) {
   );
 }
 
-/** 剧情线卡:一条视角一张(接主角行的边);双击进该线分支图(线随主角增删,画布无独立建删)。 */
+/** 剧情线卡:一条视角一张(接主角行的边);双击进该线分支图(线独立存在,建删/绑定在主角集面板)。 */
 export function StorylineNode({ data }: NodeProps) {
   const d = data as {
     title: string;
