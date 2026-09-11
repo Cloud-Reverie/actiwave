@@ -35,6 +35,36 @@ const TYPE_LABEL = { character: "人物", scene: "场景", item: "道具" } as c
 
 const STEPS = ["故事灵感", "故事风格", "作品命名", "AI 生成", "完成"] as const;
 
+/** 生成三段(与 server wizard.service 的 stage 事件一一对应) */
+const GEN_STAGES = [
+  { key: "design", label: "构思设定集" },
+  { key: "shots", label: "编排故事前段" },
+  { key: "endings", label: "写双结局" },
+] as const;
+
+/**
+ * 生成进度轨道:三节点从左到右,完成一段点亮一段(连线渐变填充),
+ * 当前段呼吸动画;失败时停在断点、当前段标红。
+ */
+function WizardProgress({ activeKey, failed = false }: { activeKey: string | null; failed?: boolean }) {
+  const activeIdx = GEN_STAGES.findIndex((g) => g.key === activeKey);
+  return (
+    <ol className="wz-progress" aria-label="生成进度">
+      {GEN_STAGES.map((g, i) => {
+        const state =
+          activeIdx > i ? "done" : activeIdx === i ? (failed ? "fail" : "active") : "todo";
+        return (
+          <li key={g.key} className={`wz-pr-${state}`}>
+            <span className="wz-pr-dot">{state === "done" ? "✓" : i + 1}</span>
+            <span className="wz-pr-label">{g.label}</span>
+            {i < GEN_STAGES.length - 1 && <span className="wz-pr-link" aria-hidden />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function WizardPage() {
   const router = useRouter();
   const qc = useQueryClient();
@@ -54,6 +84,7 @@ export default function WizardPage() {
 
   // 生成:stage=进行中阶段;template=产物预览;genError=失败(不自动重试)
   const [stage, setStage] = useState<string | null>(null);
+  const [failedStage, setFailedStage] = useState<string | null>(null);
   const [template, setTemplate] = useState<WizardTemplate | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -88,8 +119,10 @@ export default function WizardPage() {
 
   const doGenerate = async () => {
     setStage("design");
+    setFailedStage(null);
     setTemplate(null);
     setGenError(null);
+    let cur = "design"; // 断点段记录(error 时 stage 即将清空,进度轨道需知道停在哪)
     const abort = new AbortController();
     abortRef.current = abort;
     try {
@@ -102,12 +135,18 @@ export default function WizardPage() {
         },
         abort.signal,
       )) {
-        if (ev.type === "stage") setStage(ev.stage);
-        else if (ev.type === "done") setTemplate(ev.result);
-        else if (ev.type === "error") setGenError(ev.message);
+        if (ev.type === "stage") {
+          cur = ev.stage;
+          setStage(ev.stage);
+        } else if (ev.type === "done") setTemplate(ev.result);
+        else if (ev.type === "error") {
+          setFailedStage(cur);
+          setGenError(ev.message);
+        }
       }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setFailedStage(cur);
         setGenError(err instanceof Error ? err.message : "生成失败,请重试");
       }
     } finally {
@@ -260,12 +299,14 @@ export default function WizardPage() {
               <p className="wz-gen-stage">
                 {stage === "design" ? "构思设定集(世界观/实体/变量)…" : stage === "shots" ? "编排故事前段(5 分镜+抉择)…" : "写双结局(正向收束/负向落点)…"}
               </p>
+              <WizardProgress activeKey={stage} />
               <p className="wz-gen-sub">三段生成各约 1 分钟,请稍候;失败可手动重试。</p>
             </div>
           )}
           {genError && (
             <div className="wz-gen-error">
               <p className="wz-error">{genError}</p>
+              <WizardProgress activeKey={stage ?? failedStage} failed />
               <div className="wz-actions">
                 <button type="button" className="btn btn-primary" onClick={() => void doGenerate()}>
                   重试
