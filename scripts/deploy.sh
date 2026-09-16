@@ -58,6 +58,10 @@ ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE run --rm server node scripts/migrate
 echo "== 4.5/6 启动服务"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
+echo "== 4.7/6 Docker 清理 + 磁盘水位检查(P-48:旧镜像不清理曾打满磁盘致 postgres PANIC)"
+# 镜像 prune -a 只删未被运行容器引用的旧构建(回滚走 git 重建);死容器一并清
+ssh "$HOST" "docker image prune -a -f >/dev/null && docker container prune -f >/dev/null; df -h / | awk 'NR==2 {gsub(/%/,\"\",\$5); print \"   磁盘使用 \" \$5 \"%\"; if (\$5+0 > 80) print \"   ⚠️ 磁盘超 80%,请人工检查大文件\"}'"
+
 echo "== 5/6 宿主 nginx 配置 + 备份 cron + 重载"
 ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'; cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   备份 cron 已安装(每日 03:30)'"
 

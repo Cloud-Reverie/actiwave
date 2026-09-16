@@ -84,7 +84,8 @@ services:
       APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
     volumes:
       - storage:/repo/var/storage
-    # 无 HTTP 面:探 DB 连通(经 @actiwave/db/node 建一次性连接);进程级心跳由 monitor 面覆盖
+    # No HTTP interface: probe DB connectivity (one-time connection via @actiwave/db/node); process-level heartbeat covered by monitor panel
+    # Note $$client is compose escaping ($client would be interpolated as a variable into empty, healthcheck always failing—verified in production 2026-09-16)
     healthcheck:
       test:
         - CMD
@@ -92,7 +93,7 @@ services:
         - -e
         - >-
           import('@actiwave/db/node').then(async (m) => { const c =
-          m.createDb(process.env.DATABASE_URL, 1).$client; await
+          m.createDb(process.env.DATABASE_URL, 1).$$client; await
           c.unsafe('select 1'); await c.end(); process.exit(0);
           }).catch(() => process.exit(1));
       interval: 60s

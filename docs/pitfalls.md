@@ -284,6 +284,8 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:部署后全站 502;`docker ps` 见 postgres unhealthy + server/agent Restarting 循环;postgres 日志 `PANIC: could not write to file "pg_logical/replorigin_checkpoint.tmp": No space left on device`。df 看 `/var/lib/docker` 仅 716M 极具迷惑性——`docker system df` 才见真相:190 个镜像 81.5GB(每次 deploy build 的旧镜像全量留存,89% 可回收)。
 - 根因:deploy.sh 每次构建三层镜像(server/web/agent)但从不清理旧 tag;8 个月十几次部署累积打满 97G 盘。postgres 先炸(写 checkpoint 需要临时空间),server 连 DB 57P03 跟着循环。
 - 对策:`docker image prune -a -f`(只影响未使用镜像,活跃容器无感)回收 76GB;deploy.sh 后续加清理步骤;磁盘水位纳入部署后检查(df 用量 >80% 告警)。
+- **2026-09-16 二次发生并已固化**:ADR-041 部署数日后磁盘又到 94%(180 镜像 72.9GB)——清理步骤落地前 prune 只靠人工。现已固化进 deploy.sh(4.7 步:每次部署 `image prune -a -f` + `container prune -f` + df 水位 >80% 告警),镜像回滚能力放弃(回滚走 git 重建)。
+- 同场连带坑:compose healthcheck 命令里的 `$client` 被 compose 当**变量插值**替换成空串(`).$client;`→`).;`,SyntaxError 永远 unhealthy;部署日志里 `The "client" variable is not set` 警告即此)。compose 文件里字面 `$` 一律写 `$$`。
 
 #### P-49 · 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute
 - 症状:播放器视频元素 `readyState=4`、`play()` promise 成功,`playing` 事件后 ~1ms 被 `pause`——且调用不经 JS(prototype 补丁抓不到栈),元素不重建。手动 `autoplay=true + load()` 却能正常播。
