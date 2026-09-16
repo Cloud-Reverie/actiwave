@@ -66,15 +66,20 @@ export function Select<T extends string>({
     const menu = menuRef.current;
     if (!trigger || !menu) return;
     const rect = trigger.getBoundingClientRect();
-    // 翻转判定用行高估算(实际高度随后用 offsetHeight 精确落位)
-    const estHeight = Math.min(280, options.length * 32 + 12);
+    // 翻转判定用行高估算(选项可换行,按偏高的单行估计;实际高度随后用 offsetHeight 精确落位)
+    const estHeight = Math.min(280, options.length * 36 + 12);
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
     const flip = below < Math.min(estHeight, 200) && above > below;
     const maxHeight = Math.min(280, flip ? above : below);
     menu.style.maxHeight = `${Math.max(maxHeight, 80)}px`;
-    menu.style.left = `${rect.left}px`;
-    menu.style.width = `${rect.width}px`;
+    // 宽度策略(业界惯例):菜单 max-content 自适应最长选项、不窄于触发钮,
+    // 上限在 CSS(max-width)——菜单可以比触发钮宽,长选项靠换行看全
+    menu.style.minWidth = `${rect.width}px`;
+    const width = menu.offsetWidth;
+    // 左对齐触发钮;右缘将溢出视口时整体左移,不贴死 8px 边距
+    const maxLeft = window.innerWidth - width - 8;
+    menu.style.left = `${Math.max(Math.min(rect.left, maxLeft), 8)}px`;
     // 先按向下占位测出实际高度,再决定贴上还是贴下
     const height = menu.offsetHeight;
     menu.style.top = `${flip ? rect.top - height - 6 : rect.bottom + 6}px`;
@@ -181,6 +186,8 @@ export function Select<T extends string>({
   };
 
   const triggerLabel = selected ? selected.label : (placeholder ?? value);
+  // 触发钮内 label 省略是常态,悬停补全文(仅当 label 是纯文本;显式 title 优先)
+  const labelTitle = typeof triggerLabel === "string" ? triggerLabel : undefined;
   const optionId = (i: number) => `${listboxId}-opt-${i}`;
 
   return (
@@ -189,7 +196,7 @@ export function Select<T extends string>({
         type="button"
         className={`select-trigger${open ? " open" : ""}`}
         disabled={disabled}
-        title={title}
+        title={title ?? labelTitle}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}

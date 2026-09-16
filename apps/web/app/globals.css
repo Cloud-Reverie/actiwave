@@ -1243,6 +1243,10 @@ select:focus {
   margin: 0;
   padding: 4px;
   list-style: none;
+  /* 宽度策略:自适应最长选项(max-content),JS 保证不窄于触发钮(minWidth 内联);
+     上限兜底超长选项,超出部分靠选项换行(见 .select-option) */
+  width: max-content;
+  max-width: min(480px, calc(100vw - 16px));
   background: var(--bg-deep);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
@@ -1259,12 +1263,16 @@ select:focus {
   font-size: 13.5px;
   color: var(--ink);
   cursor: pointer;
-  white-space: nowrap;
+  /* 换行而非截断:下拉里用户就是要看全文(触发钮才做省略) */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .select-option-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* flex item 默认 min-width:auto 不肯收缩,长文本会把菜单撑破 max-width;
+     显式 0 + break-word 才能按菜单宽度换行 */
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .select-option.active {
