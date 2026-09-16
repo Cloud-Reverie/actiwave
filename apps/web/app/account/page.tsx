@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loading } from "@/components/loading";
+import { Select } from "@/components/select";
 import { RequireAuth } from "@/lib/auth-guards";
 import { tokenStore, useToken } from "@/lib/token";
 
@@ -88,16 +89,11 @@ function AccountCard() {
           </label>
           <label>
             性别
-            <select
+            <Select<Gender>
               value={form.gender}
-              onChange={(e) => setForm({ ...form, gender: e.target.value as Gender })}
-            >
-              {GENDER_VALUES.map((g) => (
-                <option key={g} value={g}>
-                  {GENDER_LABELS[g]}
-                </option>
-              ))}
-            </select>
+              onChange={(gender) => setForm({ ...form, gender })}
+              options={GENDER_VALUES.map((g) => ({ value: g, label: GENDER_LABELS[g] }))}
+            />
           </label>
           {formError && <p className="form-error">{formError}</p>}
           {saved && <p className="form-ok">已保存</p>}

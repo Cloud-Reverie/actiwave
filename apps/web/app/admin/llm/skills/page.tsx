@@ -11,6 +11,7 @@ import { useAdminLlmSkills, useAdminLlmSetSkill, type LlmSkillInfo } from "@acti
 import { AutoTextarea } from "@/components/auto-textarea";
 import { ListView } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
+import { Select } from "@/components/select";
 import { useEffect, useMemo, useState } from "react";
 
 const FORMAT_LABEL: Record<string, string> = { text: "自由文本", json: "JSON" };
@@ -315,10 +316,14 @@ function SkillEditor({
                 输出格式
                 {skill.overridden.format && <span className="pill-overridden">已自定义</span>}
               </label>
-              <select value={format} onChange={(e) => setFormat(e.target.value as "text" | "json")}>
-                <option value="text">自由文本</option>
-                <option value="json">JSON(运行时拼装字段清单与输出约束)</option>
-              </select>
+              <Select<"text" | "json">
+                value={format}
+                onChange={setFormat}
+                options={[
+                  { value: "text", label: "自由文本" },
+                  { value: "json", label: "JSON(运行时拼装字段清单与输出约束)" },
+                ]}
+              />
 
               <label className="sheet-label">
                 参数覆盖(留空=还原;优先级:此处 &gt; 路由 &gt; 代码默认)

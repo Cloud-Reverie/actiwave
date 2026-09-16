@@ -855,13 +855,9 @@ a.admin-menu-item.active {
   white-space: nowrap; /* 「每页 [n] 条」整体一行,不随分页条折行 */
   flex-shrink: 0;
 }
-.pager-size select {
+.pager-size .select-field .select-trigger {
   padding: 5px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--bg-island);
   font-size: 13px;
-  color: var(--ink);
 }
 
 /* ---------- 卡片列表(CardListView;亮色,创作端) ---------- */
@@ -1158,6 +1154,140 @@ input:focus,
 select:focus {
   outline: 2px solid rgba(34, 211, 238, 0.45);
   outline-offset: 1px;
+}
+
+/* ---------- 统一下拉选择(components/select.tsx;原生 <select> 弹层不吃深水主题,弃用) ----------
+   尺寸约定:md 对齐 input 基础款(padding 8/10、字号 14);sm 为面板内紧凑款(12px)。
+   弹层为 body portal + fixed(z 高于模态 z-70,模态内的下拉也要浮在遮罩之上)。 */
+.select-field {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-abyss);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.select-trigger:hover {
+  border-color: var(--wave);
+}
+
+.select-trigger:focus-visible,
+.select-trigger.open {
+  outline: 2px solid rgba(34, 211, 238, 0.45);
+  outline-offset: 1px;
+}
+
+.select-trigger:disabled {
+  background: var(--bg-island-2);
+  color: var(--ink-faint);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+
+.select-trigger:disabled .select-trigger-chevron {
+  color: var(--ink-faint);
+}
+
+.select-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-placeholder {
+  color: var(--ink-faint);
+}
+
+.select-trigger-chevron {
+  flex: 0 0 auto;
+  color: var(--ink-dim);
+  transition: transform var(--dur-fast) var(--ease-wave), color var(--dur-fast);
+}
+
+.select-trigger.open .select-trigger-chevron {
+  transform: rotate(180deg);
+  color: var(--wave-bright);
+}
+
+.select-field.size-sm .select-trigger {
+  gap: 4px;
+  padding: 3px 6px;
+  border-color: var(--line);
+  border-radius: 6px;
+  background: var(--bg-island);
+  font-size: 12px;
+}
+
+.select-menu {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  font-size: 13.5px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-option.active {
+  background: var(--bg-island-2);
+}
+
+.select-option.selected {
+  color: var(--wave-bright);
+}
+
+.select-option.selected.active {
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.select-option.disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.select-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--ink-faint);
 }
 
 /* 过渡期遗留:裸 button 规则仍在(各旧页面依赖),已重定义为深水主按钮;
@@ -2476,8 +2606,11 @@ button.ghost {
   min-width: 0;
 }
 
-.graph-panel-field input,
-.graph-panel-field select {
+.graph-panel-field input {
+  width: 100%;
+}
+
+.graph-panel-field .select-field {
   width: 100%;
 }
 
@@ -2678,14 +2811,22 @@ button.ghost {
   color: var(--ink);
 }
 
-.graph-panel input,
-.graph-panel select {
+.graph-panel input {
   padding: 6px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   font-size: 13px;
   width: 100%;
   box-sizing: border-box;
+}
+
+.graph-panel .select-field {
+  width: 100%;
+}
+
+.graph-panel .select-field .select-trigger {
+  padding: 6px 8px;
+  font-size: 13px;
 }
 
 .graph-panel-list {
@@ -3150,12 +3291,15 @@ button.ghost {
   flex-wrap: wrap;
 }
 
-.admin-form-row input,
-.admin-form-row select {
+.admin-form-row input {
   padding: 6px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   font: inherit;
+}
+
+.admin-form-row .select-field .select-trigger {
+  padding: 6px 10px;
 }
 
 .link-btn {
@@ -3188,12 +3332,15 @@ button.ghost {
   flex-wrap: wrap;
 }
 
-.admin-inline-form input,
-.admin-inline-form select {
+.admin-inline-form input {
   padding: 8px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   font: inherit;
+  min-width: 0;
+}
+
+.admin-inline-form .select-field {
   min-width: 0;
 }
 
@@ -3807,14 +3954,7 @@ tr.beat-anchored td.beat-anchor-cell {
   color: var(--ink-dim);
 }
 
-.vp-ref-row select {
-  font-size: 12px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg-island);
-  color: var(--ink);
-}
+/* 人物参考下拉用统一组件的 size-sm(尺寸即旧规则),此处仅保留布局 */
 
 .vp-frame {
   width: 100%;
@@ -3853,11 +3993,11 @@ tr.beat-anchored td.beat-anchor-cell {
   flex-direction: column;
   gap: 6px;
 }
-.choice-fx-row select {
+.choice-fx-row .select-field {
   flex: 0 0 auto;
   min-width: 0;
 }
-.choice-fx-row select:first-child {
+.choice-fx-row .select-field:first-child {
   flex: 1 1 auto;
 }
 .choice-fx-value {

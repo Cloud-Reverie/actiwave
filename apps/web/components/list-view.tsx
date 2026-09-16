@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Loading } from "@/components/loading";
+import { Select } from "@/components/select";
 
 /**
  * 列表页模板(双形态):标题栏 + 可滚动内容区 + 底部固定页标。
@@ -49,20 +50,11 @@ function ListPager({ total, page, pageSize, onPageChange, pageSizeOptions, onPag
           {onPageSizeChange && (
             <label className="pager-size">
               每页
-              <select
-                value={pageSizeOptions?.includes(pageSize!) ? String(pageSize) : ""}
-                onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              >
-                {(pageSizeOptions ?? [10, 20, 50]).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-                {/* 当前值不在选项里(如遗留偏好)保底显示 */}
-                {!pageSizeOptions?.includes(pageSize!) && (
-                  <option value="">{pageSize}</option>
-                )}
-              </select>
+              <Select
+                value={String(pageSize)}
+                onChange={(v) => onPageSizeChange(Number(v))}
+                options={(pageSizeOptions ?? [10, 20, 50]).map((n) => ({ value: String(n), label: String(n) }))}
+              />
               条
             </label>
           )}

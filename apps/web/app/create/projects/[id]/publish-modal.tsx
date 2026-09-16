@@ -18,6 +18,7 @@ import {
 } from "@actiwave/api/react";
 import type { ExportJob, ProjectDetail } from "@actiwave/api";
 import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   private: "私有(仅作者)",
@@ -88,22 +89,17 @@ export function PublishModal({
     <Modal title="发布作品" titleClassName="modal-title-brand" onClose={onClose} width={520}>
       <div className="graph-panel">
         <label className="graph-panel-hint">可见性</label>
-        <select
-          className="graph-panel-textarea"
-          style={{ height: 38 }}
+        <Select<NonNullable<typeof visibility>>
           value={visibility ?? project.visibility}
-          onChange={(e) => {
-            const next = e.target.value as NonNullable<typeof visibility>;
+          onChange={(next) => {
             setVisibility(next);
             void patchProject({ visibility: next });
           }}
-        >
-          {Object.entries(VISIBILITY_LABELS).map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(VISIBILITY_LABELS).map(([v, label]) => ({
+            value: v as NonNullable<typeof visibility>,
+            label,
+          }))}
+        />
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
           封面(从项目图片资产选;未选时播放器用首个场景图或渐变底)

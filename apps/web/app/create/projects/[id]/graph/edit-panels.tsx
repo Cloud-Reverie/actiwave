@@ -6,6 +6,7 @@
  */
 import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Condition, VariableDecl } from "@actiwave/dsl";
+import { Select } from "@/components/select";
 import { useState } from "react";
 
 const OPS_BY_TYPE: Record<string, Array<{ value: string; text: string }>> = {
@@ -276,27 +277,16 @@ export function EdgeEditPanel({
         <span>守卫{leaf ? "" : "(可选)"}</span>
         {leaf ? (
           <div className="graph-guard-row">
-            <select value={leaf.var} onChange={(e) => setGuard(e.target.value)}>
-              {variables.map((v) => (
-                <option key={v.key} value={v.key}>
-                  {v.key}
-                </option>
-              ))}
-            </select>
-            <select
+            <Select value={leaf.var ?? ""} onChange={setGuard} options={variables.map((v) => ({ value: v.key, label: v.key }))} />
+            <Select<NonNullable<typeof leaf.op>>
               value={leaf.op ?? "eq"}
-              onChange={(e) =>
+              onChange={(op) =>
                 onPatch({
-                  guard: { var: leaf.var, op: e.target.value as typeof leaf.op, value: leaf.value },
+                  guard: { var: leaf.var, op, value: leaf.value },
                 })
               }
-            >
-              {ops.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.text}
-                </option>
-              ))}
-            </select>
+              options={ops.map((o) => ({ value: o.value as NonNullable<typeof leaf.op>, label: o.text }))}
+            />
             {varType === "number" && (
               <input
                 type="number"
@@ -331,14 +321,12 @@ export function EdgeEditPanel({
           </div>
         ) : variables.length > 0 ? (
           <div className="graph-guard-row">
-            <select value="" onChange={(e) => e.target.value && setGuard(e.target.value)}>
-              <option value="">选择变量添加条件…</option>
-              {variables.map((v) => (
-                <option key={v.key} value={v.key}>
-                  {v.key}({v.type})
-                </option>
-              ))}
-            </select>
+            <Select
+              value=""
+              placeholder="选择变量添加条件…"
+              onChange={(key) => key && setGuard(key)}
+              options={variables.map((v) => ({ value: v.key, label: `${v.key}(${v.type})` }))}
+            />
           </div>
         ) : (
           <p className="graph-panel-hint">作品还没有声明变量,先在作品详情里添加。</p>

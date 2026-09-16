@@ -3,6 +3,7 @@
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { ROLE_LABELS } from "@/components/admin-user-card";
 import { HTTP_METHODS } from "@actiwave/api";
+import { Select } from "@/components/select";
 import type { RoleRule } from "@actiwave/api";
 import {
   useAdminCreateRoleRule,
@@ -159,28 +160,22 @@ export default function RoleRulesPage() {
               </label>
               <label>
                 方法
-                <select
+                <Select
                   value={form.method}
-                  onChange={(e) => setForm({ ...form, method: e.target.value })}
-                >
-                  {HTTP_METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(method) => setForm({ ...form, method })}
+                  options={HTTP_METHODS.map((m) => ({ value: m, label: m }))}
+                />
               </label>
               <label>
                 效果
-                <select
+                <Select<"allow" | "deny">
                   value={form.effect}
-                  onChange={(e) =>
-                    setForm({ ...form, effect: e.target.value as "allow" | "deny" })
-                  }
-                >
-                  <option value="allow">允许(allow)</option>
-                  <option value="deny">拒绝(deny,优先于允许,慎用)</option>
-                </select>
+                  onChange={(effect) => setForm({ ...form, effect })}
+                  options={[
+                    { value: "allow", label: "允许(allow)" },
+                    { value: "deny", label: "拒绝(deny,优先于允许,慎用)" },
+                  ]}
+                />
               </label>
               {formError && <p className="form-error">{formError}</p>}
               <div className="rule-form-actions">

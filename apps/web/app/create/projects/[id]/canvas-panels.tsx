@@ -5,6 +5,7 @@ import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ProjectSelection, StorylineSummary, CodexEntityInfo } from "@actiwave/api";
 import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
 import type { VarGroupView } from "./canvas-layout";
 
 /**
@@ -273,17 +274,18 @@ export function VarControls({
 
       <div className="var-field">
         <label>类型</label>
-        <select
+        <Select
           value={type}
-          onChange={(e) => {
-            setType(e.target.value);
-            setInitialText(e.target.value === "number" ? "0" : e.target.value === "boolean" ? "false" : "");
+          onChange={(next) => {
+            setType(next);
+            setInitialText(next === "number" ? "0" : next === "boolean" ? "false" : "");
           }}
-        >
-          <option value="number">数值 number</option>
-          <option value="boolean">布尔 boolean</option>
-          <option value="string">文本 string</option>
-        </select>
+          options={[
+            { value: "number", label: "数值 number" },
+            { value: "boolean", label: "布尔 boolean" },
+            { value: "string", label: "文本 string" },
+          ]}
+        />
       </div>
 
       <div className="var-field">
@@ -347,10 +349,14 @@ export function VarControls({
       <div className="var-field">
         <label>初始值</label>
         {type === "boolean" ? (
-          <select value={initialText} onChange={(e) => setInitialText(e.target.value)}>
-            <option value="false">false</option>
-            <option value="true">true</option>
-          </select>
+          <Select
+            value={initialText}
+            onChange={setInitialText}
+            options={[
+              { value: "false", label: "false" },
+              { value: "true", label: "true" },
+            ]}
+          />
         ) : (
           <input value={initialText} onChange={(e) => setInitialText(e.target.value)} />
         )}
@@ -547,33 +553,25 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
           return (
             <li key={i} className="graph-panel-row" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div className="graph-panel-row">
-                <select
+                <Select
                   value={r.character}
-                  onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, character: e.target.value } : x)))}
-                >
-                  <option value="">选择人物…</option>
-                  {characters.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  placeholder="选择人物…"
+                  onChange={(character) => setRows(currentRows.map((x, j) => (j === i ? { ...x, character } : x)))}
+                  options={characters.map((c) => ({ value: c.slug, label: c.name }))}
+                />
+                <Select
                   value={r.storyline}
                   title="该主角开局进入的剧情流"
-                  onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline: e.target.value } : x)))}
-                >
-                  <option value="">➕ 自动新建(以人物名命名)</option>
-                  {lines.map((l) => (
-                    <option
-                      key={l.slug}
-                      value={l.slug}
-                      disabled={currentRows.some((o, j) => j !== i && o.storyline === l.slug)}
-                    >
-                      {l.title}{l.shotCount > 0 ? ` · ${l.shotCount}镜` : " · 空线"}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(storyline) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline } : x)))}
+                  options={[
+                    { value: "", label: "➕ 自动新建(以人物名命名)" },
+                    ...lines.map((l) => ({
+                      value: l.slug,
+                      label: `${l.title}${l.shotCount > 0 ? ` · ${l.shotCount}镜` : " · 空线"}`,
+                      disabled: currentRows.some((o, j) => j !== i && o.storyline === l.slug),
+                    })),
+                  ]}
+                />
               </div>
               <div className="graph-panel-row">
                 <input

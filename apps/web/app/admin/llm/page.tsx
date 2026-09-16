@@ -12,6 +12,7 @@ import {
 } from "@actiwave/api/react";
 import type { LlmModelCreateInput, LlmProviderInfo } from "@actiwave/api";
 import { ListView } from "@/components/list-view";
+import { Select } from "@/components/select";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
 
@@ -74,26 +75,26 @@ function RegisterModelSection() {
     <section className="admin-subsection">
       <h2>注册模型</h2>
       <div className="admin-inline-form">
-        <select value={providerId} onChange={(e) => setFormSafe({ providerId: e.target.value })} disabled={isLoading || providers.length === 0}>
-          {providers.length === 0 && <option value="">暂无渠道</option>}
-          {providers.map((p: LlmProviderInfo) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={providerId}
+          onChange={(providerId) => setFormSafe({ providerId })}
+          placeholder="暂无渠道"
+          disabled={isLoading || providers.length === 0}
+          options={providers.map((p: LlmProviderInfo) => ({ value: p.id, label: p.name }))}
+        />
         <input
           placeholder="模型名(如 MiniMax-M3)"
           value={form.model}
           onChange={(e) => setFormSafe({ model: e.target.value })}
         />
-        <select value={modality} onChange={(e) => setFormSafe({ modality: e.target.value as LlmModelCreateInput["modality"] })}>
-          {(Object.keys(MODALITY_LABEL) as Array<LlmModelCreateInput["modality"]>).map((value) => (
-            <option key={value} value={value}>
-              {MODALITY_LABEL[value]}
-            </option>
-          ))}
-        </select>
+        <Select<LlmModelCreateInput["modality"]>
+          value={modality}
+          onChange={(modality) => setFormSafe({ modality })}
+          options={(Object.keys(MODALITY_LABEL) as Array<LlmModelCreateInput["modality"]>).map((value) => ({
+            value,
+            label: MODALITY_LABEL[value],
+          }))}
+        />
         <button
           type="button"
           className="button-link"
@@ -183,10 +184,14 @@ function ProvidersSection() {
       </table>
       <div className="admin-inline-form">
         <input placeholder="渠道名称" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "minimax" | "mock" })}>
-          <option value="minimax">minimax</option>
-          <option value="mock">mock(测试)</option>
-        </select>
+        <Select<"minimax" | "mock">
+          value={form.type}
+          onChange={(type) => setForm({ ...form, type })}
+          options={[
+            { value: "minimax", label: "minimax" },
+            { value: "mock", label: "mock(测试)" },
+          ]}
+        />
         <input placeholder="Base URL" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
         <input
           placeholder="API Key(只写,不回显)"

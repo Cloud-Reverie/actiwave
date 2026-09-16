@@ -370,3 +370,9 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 
 - pino-http v11 的 TS 类型无 `autoLogging.ignorePaths`,用 `ignore: (req) => req.url === …` 谓词替代(运行时行为一致)。
 - pg-boss v10 `work()` 无 teamSize(v9 概念):并发消费 = 对同一队列**多次注册 worker**(多次 `boss.work(name, …)`),queue 包 `on(spec, handler, { teamSize })` 封装了该差异。
+
+#### P-63 · 自定义弹层内联渲染在 `<label>` 内:点击冒泡触发 label 转发,造成「选完又弹开」(2026-09-16,统一 Select 组件)
+
+- 症状:register 表单(`<label>性别 <Select/></label>`)里点选项,值更新但菜单不关;事件插桩可见同一毫秒两条 trusted click——先落选项 li,再直接落触发钮(button)。账号页同结构却「偶尔」正常,纯时序race,极易误判。
+- 根因:自定义下拉菜单若**内联渲染**(未走 createPortal),选项在 DOM 上是 label 的后代;原生 click 冒泡穿过 `<label>` 时,浏览器执行 label 激活行为——向 label 关联控件(label 内第一个 labelable 元素=触发钮)转发一次点击,把刚被 commit 关掉的菜单又打开。
+- 对策:弹层一律 `createPortal(…, document.body)`(components/select.tsx)。除本坑外同时解决 overflow:auto 面板裁剪;定位用触发钮 rect + fixed,scroll/resize 捕获监听重排。判别手段:`e.isTrusted` 同为 true 的成对 click + 第二条的目标是 label 关联控件,即可断定 label 转发而非代码双绑。

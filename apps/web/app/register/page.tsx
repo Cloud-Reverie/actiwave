@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
+import { Select } from "@/components/select";
 import { tokenStore } from "@/lib/token";
 
 const GENDER_LABELS: Record<Gender, string> = {
@@ -31,6 +32,8 @@ export default function RegisterPage() {
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<RegisterFormValues, unknown, RegisterInput>({
     resolver: zodResolver(RegisterSchema),
@@ -77,13 +80,11 @@ export default function RegisterPage() {
 
             <label>
               性别
-              <select {...register("gender")}>
-                {GENDER_VALUES.map((g) => (
-                  <option key={g} value={g}>
-                    {GENDER_LABELS[g]}
-                  </option>
-                ))}
-              </select>
+              <Select<Gender>
+                value={watch("gender") ?? "undisclosed"}
+                onChange={(v) => setValue("gender", v, { shouldValidate: true })}
+                options={GENDER_VALUES.map((g) => ({ value: g, label: GENDER_LABELS[g] }))}
+              />
             </label>
 
             {formError && <p className="form-error">{formError}</p>}

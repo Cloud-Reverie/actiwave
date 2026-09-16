@@ -28,6 +28,7 @@ import { CanvasStackNav } from "@/components/canvas-stack";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { SideSheet } from "@/components/side-sheet";
+import { Select } from "@/components/select";
 import { slotLabel } from "@/lib/slot-label";
 import { edgeTypes } from "../canvas-parts";
 import { FitViewBridge } from "../graph/flow-parts";
@@ -511,12 +512,16 @@ function EntityControls({
         </p>
       )}
       {allowType && (
-        <select value={type} onChange={(e) => setType(e.target.value as CodexEntityInfo["type"])}>
-          <option value="character">角色 character</option>
-          <option value="scene">场景 scene</option>
-          <option value="item">物品 item</option>
-          <option value="custom">自定义 custom</option>
-        </select>
+        <Select<CodexEntityInfo["type"]>
+          value={type}
+          onChange={setType}
+          options={[
+            { value: "character", label: "角色 character" },
+            { value: "scene", label: "场景 scene" },
+            { value: "item", label: "物品 item" },
+            { value: "custom", label: "自定义 custom" },
+          ]}
+        />
       )}
       <input value={name} maxLength={100} placeholder="资产名称" onChange={(e) => setName(e.target.value)} />
       <textarea

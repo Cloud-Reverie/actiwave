@@ -3,6 +3,7 @@
 /** 管理端 · LLM 路由管理:skill 清单(代码 registry,只读)+ skill→模型 路由配置。 */
 import { useAdminLlmModels, useAdminLlmRoutes, useAdminLlmSetRoute, useAdminLlmSkills } from "@actiwave/api/react";
 import { ListView } from "@/components/list-view";
+import { Select } from "@/components/select";
 import { useState } from "react";
 import { MODALITY_LABEL } from "../labels";
 
@@ -56,22 +57,21 @@ export default function AdminLlmRoutesPage() {
             这里配「skill → 模型」与参数,换厂商/模型零代码;提示词与输出格式在 Skill 管理页维护。
           </p>
           <div className="admin-inline-form">
-            <select value={form.skill} onChange={(e) => setForm({ ...form, skill: e.target.value })}>
-              <option value="">选择 skill…</option>
-              {(skills.data?.items ?? []).map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.key}({s.summary})
-                </option>
-              ))}
-            </select>
-            <select value={form.modelId} onChange={(e) => setForm({ ...form, modelId: e.target.value })}>
-              <option value="">路由到模型…</option>
-              {(models.data?.items ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.model}({MODALITY_LABEL[m.modality] ?? m.modality})
-                </option>
-              ))}
-            </select>
+            <Select
+              value={form.skill}
+              onChange={(skill) => setForm({ ...form, skill })}
+              placeholder="选择 skill…"
+              options={(skills.data?.items ?? []).map((s) => ({ value: s.key, label: `${s.key}(${s.summary})` }))}
+            />
+            <Select
+              value={form.modelId}
+              onChange={(modelId) => setForm({ ...form, modelId })}
+              placeholder="路由到模型…"
+              options={(models.data?.items ?? []).map((m) => ({
+                value: m.id,
+                label: `${m.model}(${MODALITY_LABEL[m.modality] ?? m.modality})`,
+              }))}
+            />
             <button type="button" className="button-link" disabled={!form.skill || !form.modelId} onClick={submit}>
               保存路由
             </button>

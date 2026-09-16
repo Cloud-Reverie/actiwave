@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RoleCheckboxGroup } from "./role-checkbox-group";
+import { Select } from "./select";
 
 export const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -138,23 +139,19 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
           </label>
           <label>
             性别
-            <select value={gender} onChange={(e) => setGender(e.target.value as Gender)}>
-              {GENDER_VALUES.map((g) => (
-                <option key={g} value={g}>
-                  {GENDER_LABELS[g]}
-                </option>
-              ))}
-            </select>
+            <Select<Gender>
+              value={gender}
+              onChange={setGender}
+              options={GENDER_VALUES.map((g) => ({ value: g, label: GENDER_LABELS[g] }))}
+            />
           </label>
           <label>
             状态
-            <select value={status} onChange={(e) => setStatus(e.target.value as UserStatus)}>
-              {SELECTABLE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
+            <Select<UserStatus>
+              value={status}
+              onChange={setStatus}
+              options={SELECTABLE_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+            />
           </label>
           <fieldset className="roles-fieldset">
             <legend>角色</legend>

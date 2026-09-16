@@ -37,6 +37,7 @@ import { AutoTextarea } from "@/components/auto-textarea";
 import { Loading } from "@/components/loading";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
+import { Select } from "@/components/select";
 import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
 import { codexTypeLabel } from "../../../codex/codex-parts";
@@ -1026,10 +1027,10 @@ function ChoiceControls({
             const fxId = `${e.entity ?? ""}.${e.key}`;
             return (
               <div key={ei} className="graph-panel-row choice-fx-row">
-                <select
+                <Select
                   value={fxId}
-                  onChange={(ev) => {
-                    const picked = variables.find((v) => `${v.entity ?? ""}.${v.key}` === ev.target.value);
+                  onChange={(pickedId) => {
+                    const picked = variables.find((v) => `${v.entity ?? ""}.${v.key}` === pickedId);
                     if (!picked) return;
                     patchOption(opt.id, {
                       effects: opt.effects.map((fx, j) =>
@@ -1044,27 +1045,23 @@ function ChoiceControls({
                       ),
                     });
                   }}
-                >
-                  <option value="" disabled>
-                    @变量
-                  </option>
-                  {variables.map((v) => (
-                    <option key={`${v.entity ?? ""}.${v.key}`} value={`${v.entity ?? ""}.${v.key}`}>
-                      @{displayVar(v.entity, v.key)}({v.type})
-                    </option>
-                  ))}
-                </select>
-                <select
+                  options={variables.map((v) => ({
+                    value: `${v.entity ?? ""}.${v.key}`,
+                    label: `@${displayVar(v.entity, v.key)}(${v.type})`,
+                  }))}
+                />
+                <Select<"set" | "add">
                   value={e.op}
-                  onChange={(ev) =>
+                  onChange={(op) =>
                     patchOption(opt.id, {
-                      effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, op: ev.target.value as "set" | "add" } : fx)),
+                      effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, op } : fx)),
                     })
                   }
-                >
-                  <option value="set">设为</option>
-                  <option value="add">增减</option>
-                </select>
+                  options={[
+                    { value: "set", label: "设为" },
+                    { value: "add", label: "增减" },
+                  ]}
+                />
                 <input
                   className="choice-fx-value"
                   type={decl?.type === "number" ? "number" : "text"}
@@ -1108,16 +1105,16 @@ function ChoiceControls({
           </button>
           <label className="graph-panel-field">
             选后跳转
-            <select value={opt.goto ?? ""} onChange={(ev) => patchOption(opt.id, { goto: ev.target.value || undefined })}>
-              <option value="">顺序继续(不跳转)</option>
-              {shots
-                .filter((s) => s.id !== selfShotId)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title ?? s.id}
-                  </option>
-                ))}
-            </select>
+            <Select
+              value={opt.goto ?? ""}
+              onChange={(goto) => patchOption(opt.id, { goto: goto || undefined })}
+              options={[
+                { value: "", label: "顺序继续(不跳转)" },
+                ...shots
+                  .filter((s) => s.id !== selfShotId)
+                  .map((s) => ({ value: s.id, label: s.title ?? s.id })),
+              ]}
+            />
           </label>
         </div>
       ))}
@@ -1503,13 +1500,16 @@ function BeatVideoPromptModal({
                   {consistencyRefs.chars.length > 0 && (
                     <label className="vp-ref-row" title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)">
                       人物参考
-                      <select value={refChoice} onChange={(e) => setRefChoice(e.target.value)}>
-                        <option value="auto">自动({consistencyRefs.chars[0]!.name} 定妆照)</option>
-                        {consistencyRefs.chars.map((c) => (
-                          <option key={c.assetId} value={c.assetId}>{c.name} 定妆照</option>
-                        ))}
-                        <option value="none">无参考</option>
-                      </select>
+                      <Select
+                        size="sm"
+                        value={refChoice}
+                        onChange={setRefChoice}
+                        options={[
+                          { value: "auto", label: `自动(${consistencyRefs.chars[0]!.name} 定妆照)` },
+                          ...consistencyRefs.chars.map((c) => ({ value: c.assetId, label: `${c.name} 定妆照` })),
+                          { value: "none", label: "无参考" },
+                        ]}
+                      />
                     </label>
                   )}
                   {consistencyRefs.scene && (
@@ -1715,26 +1715,14 @@ function CellControls({
       {field === "shotSize" && (
         <label className="graph-panel-field">
           镜位
-          <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
-            {SHOT_SIZES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <Select value={enumVal} onChange={setEnumVal} options={SHOT_SIZES.map((s) => ({ value: s, label: s }))} />
         </label>
       )}
       {field === "cameraMove" && (
         <>
           <label className="graph-panel-field">
             运镜(受控词表)
-            <select value={enumVal} onChange={(e) => setEnumVal(e.target.value)}>
-              {CAMERA_MOVES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+            <Select value={enumVal} onChange={setEnumVal} options={CAMERA_MOVES.map((s) => ({ value: s, label: s }))} />
           </label>
           <label className="graph-panel-field">
             运镜描述(完整表达方向/节奏/目标,进视频 prompt)
