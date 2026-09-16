@@ -61,8 +61,11 @@ export interface QueueAdapter {
     data: T,
     opts?: { delaySec?: number; id?: string },
   ): Promise<string | null>;
-  /** 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态) */
-  on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void>;
+  /**
+   * 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态)。
+   * teamSize=并行消费组数(ADR-041 并发控制:图 2 / 视频 1),缺省 1(串行)。
+   */
+  on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>, opts?: { teamSize?: number }): Promise<void>;
   /**
    * 抢占式取一批任务(builder 远程模式:server 从队列捞出交给远程构建机);返回即标记 active。
    * 必须由业务层在终态时 complete(id),否则 boss job 过期会反复重投(重跑已完成的构建)。
@@ -97,8 +100,11 @@ export function createQueue(connectionString: string): QueueAdapter {
       return boss.send(spec.name, data, options);
     },
     // 实现侧必须自带泛型签名:上下文类型化的方法表达式里显式类型参数不在作用域
-    async on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>): Promise<void> {
-      await boss.work<T>(
+    async on<T extends object>(spec: JobSpec<T>, handler: (data: T) => Promise<void>, opts?: { teamSize?: number }): Promise<void> {
+      // v10 无 teamSize:并发=注册 N 个同队列 worker(官方 scaling 方式)
+      const workers = Math.max(1, opts?.teamSize ?? 1);
+      await Promise.all(
+        Array.from({ length: workers }, () => boss.work<T>(
         spec.name,
         { batchSize: 1, pollingIntervalSeconds: 2 },
         async (jobs) => {
@@ -106,6 +112,7 @@ export function createQueue(connectionString: string): QueueAdapter {
             await handler(job.data);
           }
         },
+        )),
       );
     },
     async fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ id: string; data: T }[]> {

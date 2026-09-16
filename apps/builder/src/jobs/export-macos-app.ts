@@ -1,3 +1,4 @@
+import { log } from "../log";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -40,7 +41,7 @@ export async function registerExportMacApp(ctx: Ctx): Promise<void> {
       await runJob(ctx, jobId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error(`[builder] 导出失败 ${jobId}: ${message}`);
+      log.error(`导出失败 ${jobId}: ${message}`);
       await setJob(ctx.db, jobId, { status: "failed", error: message.slice(0, 2000) });
     }
   });
@@ -70,7 +71,7 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
   }
 
   await setJob(db, jobId, { status: "running" });
-  console.log(`[builder] 导出开始 ${row.job.projectId} v${row.job.version} → macOS app`);
+  log.info(`导出开始 ${row.job.projectId} v${row.job.version} → macOS app`);
 
   const workdir = await mkdtemp(join(tmpdir(), "aw-export-"));
   try {
@@ -133,8 +134,9 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
       fileCount: files.length,
       totalBytes: zipBody.byteLength, // 产物大小(不是资产合计)
     });
-    console.log(
-      `[builder] 导出完成 ${jobId}: ${files.length} 个资产, zip ${(zipBody.byteLength / 1048576).toFixed(1)}MB → ${storageKey}`,
+    log.info(
+      `导出完成: ${files.length} 个资产, zip ${(zipBody.byteLength / 1048576).toFixed(1)}MB → ${storageKey}`,
+      { jobId, fileCount: files.length },
     );
   } finally {
     await rm(workdir, { recursive: true, force: true }).catch(() => undefined);

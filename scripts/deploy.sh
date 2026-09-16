@@ -50,18 +50,20 @@ ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_
 echo "== 3/6 构建镜像(增量)"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build"
 
-echo "== 4/6 迁移 + seed(先于服务启动;幂等)"
+echo "== 4/6 迁移前快照 + 迁移 + seed(先于服务启动;幂等)"
+# 迁移前快照只留最新 1 份(ADR-041);首次部署库未起则跳过
+ssh "$HOST" "$REMOTE_DIR/src/scripts/backup.sh predeploy || echo '   (库未运行,跳过预部署快照——首次部署属正常)'"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE run --rm server node scripts/migrate.mjs && $COMPOSE run --rm server node scripts/seed.mjs"
 
 echo "== 4.5/6 启动服务"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
-echo "== 5/6 宿主 nginx 配置 + 重载"
-ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'"
+echo "== 5/6 宿主 nginx 配置 + 备份 cron + 重载"
+ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'; cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   备份 cron 已安装(每日 03:30)'"
 
 echo "== 6/6 验证"
-ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health >/dev/null && echo '   ← 源站 80 OK'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health >/dev/null && echo '   ← 源站 443 OK'"
-curl -sf "https://$DOMAIN/api/health" && echo "   ← https://$DOMAIN 端到端 OK"
+ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health/deep >/dev/null && echo '   ← 源站 80 OK(deep)'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health/deep >/dev/null && echo '   ← 源站 443 OK(deep)'"
+curl -sf "https://$DOMAIN/api/health/deep" && echo "   ← https://$DOMAIN 端到端 OK(deep)"
 
 echo ""
 echo "✓ 部署完成 → https://$DOMAIN"

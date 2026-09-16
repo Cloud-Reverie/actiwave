@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { Gender, PublicUser, UpdateMeInput } from "@actiwave/api";
+import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import type { UserRow } from "@actiwave/db";
 import { CasbinService } from "../../common/casbin/casbin.service";
@@ -25,6 +26,8 @@ export function toPublicUser(user: UserRow, roleKeys: string[]): PublicUser {
     avatarUrl: user.avatarUrl,
     gender: user.gender,
     status: user.status,
+    loginFailures: user.loginFailures,
+    lockedUntil: user.lockedUntil,
     roles: roleKeys,
   };
 }
@@ -65,6 +68,53 @@ export class UsersService {
     return ok ? user : null;
   }
 
+  // ---------- 登录防爆破(ADR-041):账号锁定 ----------
+
+  /** 连续失败锁定阈值与锁定期 */
+  static readonly MAX_LOGIN_FAILURES = 5;
+  static readonly LOCK_DURATION_MS = 15 * 60_000;
+
+  /** 锁定检查:锁定中的账号无论密码对错都回 429(否则失败路径永远 401,提示误导) */
+  assertLoginNotLocked(user: { status: string; lockedUntil: Date | null }): void {
+    if (user.status !== "locked") return;
+    const until = user.lockedUntil?.getTime() ?? 0;
+    if (until > Date.now()) {
+      const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60_000));
+      throw new HttpException(
+        `账号因连续登录失败被锁定,请约 ${minutes} 分钟后再试,或联系管理员解锁`,
+        429,
+      );
+    }
+  }
+
+  /** 登录失败计数:连续 ≥5 次置 locked(15 分钟);未知用户名/已锁窗口内不累加 */
+  async registerLoginFailure(username: string): Promise<void> {
+    const user = await this.repo.findByUsername(username);
+    if (!user || user.status === "banned") return;
+    this.assertLoginNotLocked(user); // 已锁窗口内直接 429,不再累加(防恶意续锁)
+    const failures = user.loginFailures + 1;
+    if (failures >= UsersService.MAX_LOGIN_FAILURES) {
+      await this.repo.updateLockout(user.id, {
+        loginFailures: failures,
+        status: "locked",
+        lockedUntil: new Date(Date.now() + UsersService.LOCK_DURATION_MS),
+      });
+      log.warn(`用户连续登录失败触发锁定`, { username, failures, lockMinutes: 15 });
+    } else {
+      await this.repo.updateLockout(user.id, { loginFailures: failures });
+    }
+  }
+
+  /** 成功登录:清零计数;若处于已过期的锁定则顺带懒解锁回 active */
+  async clearLoginFailures(user: UserRow): Promise<void> {
+    if (user.loginFailures === 0 && user.status !== "locked") return;
+    await this.repo.updateLockout(user.id, {
+      loginFailures: 0,
+      lockedUntil: null,
+      status: user.status === "locked" ? "active" : user.status,
+    });
+  }
+
   /** JWT Guard 回调:查用户 + 角色;不存在返回 null(不抛,由 Guard 决定 401) */
   async findAuthUserById(id: string): Promise<AuthUser | null> {
     const user = await this.repo.findById(id);
@@ -99,6 +149,24 @@ export class UsersService {
   async updateMe(id: string, patch: UpdateMeInput): Promise<PublicUser> {
     const updated = await this.repo.updateProfile(id, patch);
     if (!updated) throw new NotFoundException("用户不存在");
+    return toPublicUser(updated, await this.repo.roleKeysOf(id));
+  }
+
+  /** 自助改密(ADR-041):旧密码错抛 400;成功后旧 token 不失效(取舍见 ADR-041) */
+  async changePassword(
+    id: string,
+    oldPassword: string,
+    newPassword: string,
+  ): Promise<PublicUser> {
+    const user = await this.repo.findById(id);
+    if (!user) throw new NotFoundException("用户不存在");
+    const ok = await verify(user.passwordHash, oldPassword);
+    if (!ok) throw new BadRequestException("原密码不正确");
+    const updated = await this.repo.adminUpdate(id, {
+      passwordHash: await hash(newPassword),
+    });
+    if (!updated) throw new NotFoundException("用户不存在");
+    log.warn(`用户自助修改了密码`, { userId: user.id, username: user.username });
     return toPublicUser(updated, await this.repo.roleKeysOf(id));
   }
 

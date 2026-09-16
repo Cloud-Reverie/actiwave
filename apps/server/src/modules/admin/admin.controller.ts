@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  HttpCode,
   Delete,
   Get,
   Param,
@@ -56,6 +57,15 @@ export class AdminController {
     @CurrentUser() user: AuthUser,
   ): Promise<PublicUser> {
     return this.admin.update(id, patch);
+  }
+
+  /** 解锁账号(ADR-041 防爆破配套):清失败计数与锁定期 */
+  @Post(":id/unlock")
+  @HttpCode(200)
+  unlock(
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<PublicUser> {
+    return this.admin.unlock(id);
   }
 
   @Delete(":id")

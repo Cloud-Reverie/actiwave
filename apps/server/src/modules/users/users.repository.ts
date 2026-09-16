@@ -166,11 +166,33 @@ export class UsersRepository {
     return map;
   }
 
+  /** 登录失败计数/锁定补丁(ADR-041 防爆破);返回 undefined 表示用户不存在 */
+  async updateLockout(
+    id: string,
+    patch: Partial<Pick<UserRow, "loginFailures" | "lockedUntil" | "status">>,
+  ): Promise<UserRow | undefined> {
+    const [row] = await db
+      .update(users)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    return row;
+  }
+
   /** 管理端资料/状态/密码补丁;返回 undefined 表示用户不存在 */
   async adminUpdate(
     id: string,
     patch: Partial<
-      Pick<UserRow, "nickname" | "avatarUrl" | "gender" | "status" | "passwordHash">
+      Pick<
+        UserRow,
+        | "nickname"
+        | "avatarUrl"
+        | "gender"
+        | "status"
+        | "passwordHash"
+        | "loginFailures"
+        | "lockedUntil"
+      >
     >,
   ): Promise<UserRow | undefined> {
     const [row] = await db

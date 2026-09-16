@@ -34,6 +34,8 @@ describe("api client", () => {
         avatarUrl: null,
         gender: "undisclosed",
         status: "active",
+        loginFailures: 0,
+        lockedUntil: null,
         roles: ["user"],
       },
       accessToken: "tok",
@@ -57,7 +59,9 @@ describe("api client", () => {
   });
 
   it("有 token 时注入 Bearer 头", async () => {
-    const fetchMock = mockFetchOnce(200, { username: "alice", nickname: "a", avatarUrl: null, gender: "undisclosed", status: "active", roles: [], id: "0192a0aa-1111-7abc-8def-001122334455" });
+    const fetchMock = mockFetchOnce(200, { username: "alice", nickname: "a", avatarUrl: null, gender: "undisclosed", status: "active",
+        loginFailures: 0,
+        lockedUntil: null, roles: [], id: "0192a0aa-1111-7abc-8def-001122334455" });
     globalThis.fetch = fetchMock;
     configureApi({ getToken: () => "tok-1", baseUrl: "http://localhost:3001" });
 
@@ -113,6 +117,8 @@ describe("api client · 端点模板路径填充(防 {id} 字面量回归)", () 
     avatarUrl: null,
     gender: "undisclosed",
     status: "active",
+        loginFailures: 0,
+        lockedUntil: null,
     roles: ["user"],
   };
 

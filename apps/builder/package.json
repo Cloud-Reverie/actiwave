@@ -19,7 +19,8 @@
     "@actiwave/storage": "workspace:*",
     "archiver": "^7.0.1",
     "drizzle-orm": "^0.45.2",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "pino": "^10.3.1"
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",

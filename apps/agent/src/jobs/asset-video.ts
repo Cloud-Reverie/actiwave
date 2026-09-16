@@ -13,6 +13,8 @@
  *   provenance.degradations;语义级缺失(如 Hailuo 不收主体参考)fail-fast,替代旧 /s2v/i 正则守卫。
  * 失败自管同图片 worker:handler 不抛错,资产状态自己落。
  */
+import { log } from "../log";
+import { recordPerCallUsage } from "./usage";
 import { and, eq } from "drizzle-orm";
 import { cAssets, cLlmModels, cLlmProviders, cLlmRoutes } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";
@@ -81,7 +83,7 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
   if (asset.status !== "pending" && asset.status !== "generating") return;
   const prov = (asset.provenance ?? {}) as VideoProvenance;
   const fail = async (message: string) => {
-    console.error(`[agent] 视频 asset ${assetId} failed: ${message}`);
+    log.error(`视频 asset ${assetId} failed: ${message}`);
     await db
       .update(cAssets)
       .set({ status: "failed", meta: { error: message }, updatedAt: new Date() })
@@ -117,7 +119,7 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
       );
       if (degraded.fatal) return fail(degraded.fatal);
       if (degraded.degradations.length) {
-        console.warn(`[agent] 视频 asset ${assetId} 按 ${model} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
+        log.warn(`视频 asset ${assetId} 按 ${model} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
       }
       const { taskId } = await generator.submit(degraded.request);
       await db
@@ -134,7 +136,7 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
         })
         .where(eq(cAssets.id, assetId));
       await queue.send(assetVideoJob, { assetId }, { delaySec: pollDelaySec });
-      console.log(`[agent] 视频 asset ${assetId} submitted → ${taskId}(${model})`);
+      log.info(`视频 asset ${assetId} submitted → ${taskId}(${model})`);
     } catch (err) {
       await fail(err instanceof Error ? err.message : "视频任务提交失败");
     }
@@ -172,7 +174,9 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
       .update(cAssets)
       .set({ status: "ready", storageKey: key, provenance: { ...prov, model }, meta: null, updatedAt: new Date() })
       .where(eq(cAssets.id, assetId));
-    console.log(`[agent] 视频 asset ${assetId} ready → ${key}(${model})`);
+    // ADR-041:视频按次计费(1 次/条),记流水
+    await recordPerCallUsage(db, { projectId: asset.projectId, skill: prov.skill, model, units: 1, kind: "call" });
+    log.info(`视频 asset ${assetId} ready → ${key}(${model})`);
   } catch (err) {
     await fail(err instanceof Error ? err.message : "视频任务查询失败");
   }

@@ -2,6 +2,7 @@
  * 图资产 → data URL(人物参考/首帧等「引用另一资产产物」的场景共用,ADR-029):
  * 单张=完整 storageKey;图组=首个已生成槽位的文件(ext 存在的槽位)。
  */
+import { log } from "../log";
 import { and, eq } from "drizzle-orm";
 import { cAssets } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";

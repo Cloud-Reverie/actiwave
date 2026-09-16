@@ -797,6 +797,32 @@ a.admin-menu-item.active {
   color: var(--danger);
 }
 
+/* 已锁定状态徽标(ADR-041 防爆破):琥珀警示色,悬停可见锁定期 */
+.status-pill.locked {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid rgba(240, 217, 140, 0.55);
+  border-radius: 999px;
+  color: var(--moon);
+  font-size: 12px;
+  cursor: help;
+}
+
+/* /account 自助改密卡片与上方内容分隔 */
+.change-password-form {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.change-password-form h2 {
+  font-size: 15px;
+  margin: 0;
+}
+
 .list-pager {
   display: flex;
   align-items: center;

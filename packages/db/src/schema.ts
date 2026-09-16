@@ -23,6 +23,8 @@ import {
   EXPORT_TARGET_VALUES,
   GENDER_VALUES,
   LLM_MODALITY_VALUES,
+  LLM_BUDGET_SCOPE_VALUES,
+  LLM_BUDGET_PERIOD_VALUES,
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
   REVISION_SOURCE_VALUES,
@@ -99,6 +101,10 @@ export const users = pgTable("users", {
   gender: genderEnum("gender").notNull().default("undisclosed"),
   email: text("email"),
   status: userStatusEnum("status").notNull().default("active"),
+  /** 连续登录失败次数(ADR-041 防爆破;成功登录清零) */
+  loginFailures: integer("login_failures").notNull().default(0),
+  /** 锁定期限(ADR-041):status=locked 时有值;到期后下次登录懒解锁 */
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -143,6 +149,8 @@ export const assetSourceEnum = pgEnum("asset_source", [...ASSET_SOURCE_VALUES]);
 export const assetFolderKindEnum = pgEnum("asset_folder_kind", [...ASSET_FOLDER_KIND_VALUES]);
 export const revisionSourceEnum = pgEnum("revision_source", [...REVISION_SOURCE_VALUES]);
 export const llmModalityEnum = pgEnum("llm_modality", [...LLM_MODALITY_VALUES]);
+export const llmBudgetScopeEnum = pgEnum("llm_budget_scope", [...LLM_BUDGET_SCOPE_VALUES]);
+export const llmBudgetPeriodEnum = pgEnum("llm_budget_period", [...LLM_BUDGET_PERIOD_VALUES]);
 
 /** 项目实体行。premise=叙事根;style_*=视觉锚点;gen_*=生成参数;variables=玩法变量声明集 */
 export const cProjects = pgTable("c_projects", {
@@ -383,6 +391,8 @@ export const cLlmModels = pgTable(
     pricePromptMilli: integer("price_prompt_milli"),
     priceCompletionMilli: integer("price_completion_milli"),
     pricePerImageMilli: integer("price_per_image_milli"),
+    /** 通用按次价(ADR-041:视频/音频等按次计费;图片仍用 pricePerImageMilli) */
+    pricePerCallMilli: integer("price_per_call_milli"),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -435,6 +445,27 @@ export const cLlmUsage = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("c_llm_usage_user_time").on(t.userId, t.createdAt), index("c_llm_usage_project_time").on(t.projectId, t.createdAt)],
+);
+
+/**
+ * LLM 配额窗口(ADR-041 成本闸门):平台/会员档/单用户 × 日/周/月。
+ * 求值顺序 user 覆盖 > tier 默认 > platform 兜底;同主体可并存多周期窗口,任一超限即拒。
+ * scopeKey 约定:'' = platform(唯一);tier = 档位名(如 free/creator,会员体系接入时生效);
+ * user = 用户 id。会员体系立项时只需在 users 加 tier 字段 + 插配置行,检查代码零改动。
+ */
+export const cLlmBudgets = pgTable(
+  "c_llm_budgets",
+  {
+    id: id(),
+    scope: llmBudgetScopeEnum("scope").notNull(),
+    scopeKey: text("scope_key").notNull().default(""),
+    period: llmBudgetPeriodEnum("period").notNull(),
+    limitMilli: integer("limit_milli").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_llm_budgets_unique").on(t.scope, t.scopeKey, t.period)],
 );
 
 export type CLlmProviderRow = typeof cLlmProviders.$inferSelect;

@@ -1,3 +1,4 @@
+import { log } from "./log";
 import { hostname, loadavg, platform, cpus, totalmem, freemem } from "node:os";
 import { statfs } from "node:fs/promises";
 import type { HostMetrics, ProcMetrics } from "@actiwave/api";
@@ -57,7 +58,7 @@ export function startHeartbeat(client: { unsafe: (query: string, params?: string
       const q = heartbeatUpsert("agent", hostname(), host, proc);
       await client.unsafe(q.text, q.values);
     } catch (err) {
-      console.warn("[agent] 心跳失败(下轮重试):", err instanceof Error ? err.message : err);
+      log.warn(`心跳失败(下轮重试)`, { err: err instanceof Error ? err.message : String(err) });
     }
   };
   void beat(); // 启动立即一跳,不等首个 30s

@@ -1,7 +1,9 @@
 /**
  * 环境配置:启动时读 .env(存在则),开发默认值保证 `pnpm dev` 开箱即跑;
- * 生产(NODE_ENV=production)缺关键项直接 fail-fast。
+ * zod 全量校验(ADR-041),失败时一次性报全所有问题再退出(不再一个一个炸)。
  */
+import { z } from "zod";
+
 try {
   process.loadEnvFile?.();
 } catch {
@@ -10,28 +12,78 @@ try {
 
 const isProduction = process.env.NODE_ENV === "production";
 
-const jwtSecret = process.env.JWT_SECRET ?? "dev-secret-change-me";
-if (isProduction && jwtSecret === "dev-secret-change-me") {
-  throw new Error("[config] 生产环境必须设置 JWT_SECRET");
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(3001),
+  DATABASE_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(1),
+  JWT_EXPIRES_IN: z.string().default("7d"),
+  /** 生产必填:LLM 渠道密钥加密根钥(compose 侧同强制的运行值校验) */
+  APP_SECRET: z.string().min(1).optional(),
+  /** API 文档(/api/docs):开发默认开,生产默认关,可用 env 显式覆盖 */
+  API_DOCS_ENABLED: z.string().optional(),
+  /** builder 构建机鉴权 token(ADR-034 远程模式;无则 builder 端点 401) */
+  BUILDER_TOKEN: z.string().optional(),
+  /** 服务监控(ADR-036):实例标识(同宿主多容器时区分部署) */
+  SERVICE_INSTANCE: z.string().default("default"),
+  /** 服务监控:web 探活地址(生产=compose 内网服务名,本地=localhost) */
+  WEB_PROBE_URL: z
+    .string()
+    .default(isProduction ? "http://web:3002" : "http://localhost:3002"),
+  /** CORS allowlist,逗号分隔(ADR-041:dev/prod 分环境;空=不注册跨域) */
+  CORS_ORIGINS: z.string().optional(),
+  /** 日志级别(pino,ADR-041;默认 info) */
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace"])
+    .optional(),
+});
+
+const raw: Record<string, string | undefined> = { ...process.env };
+// 开发默认值(prod 不给:缺项走统一报错退出)
+if (!isProduction) {
+  raw.DATABASE_URL ??= "postgres://actiwave:actiwave@localhost:5432/actiwave";
+  raw.JWT_SECRET ??= "dev-secret-change-me";
+}
+
+const parsed = EnvSchema.safeParse(raw);
+if (!parsed.success) {
+  const issues = parsed.error.issues
+    .map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`)
+    .join("\n");
+  console.error(`[config] 环境变量校验失败(${parsed.error.issues.length} 项):\n${issues}`);
+  process.exit(1);
+}
+const e = parsed.data;
+if (isProduction) {
+  const missing: string[] = [];
+  if (e.JWT_SECRET === "dev-secret-change-me") missing.push("JWT_SECRET 不能用开发默认值");
+  if (!e.APP_SECRET) missing.push("APP_SECRET(渠道密钥加密根钥)");
+  if (missing.length) {
+    console.error(`[config] 生产环境配置不合规:\n${missing.map((m) => `  - ${m}`).join("\n")}`);
+    process.exit(1);
+  }
 }
 
 export const env = {
-  NODE_ENV: process.env.NODE_ENV ?? "development",
-  PORT: Number(process.env.PORT ?? 3001),
-  DATABASE_URL:
-    process.env.DATABASE_URL ??
-    "postgres://actiwave:actiwave@localhost:5432/actiwave",
-  JWT_SECRET: jwtSecret,
-  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? "7d",
+  NODE_ENV: e.NODE_ENV,
+  PORT: e.PORT,
+  DATABASE_URL: e.DATABASE_URL,
+  JWT_SECRET: e.JWT_SECRET,
+  JWT_EXPIRES_IN: e.JWT_EXPIRES_IN,
   /** API 文档(/api/docs):开发默认开,生产默认关,可用 env 显式覆盖 */
   API_DOCS_ENABLED:
-    process.env.API_DOCS_ENABLED !== undefined
-      ? process.env.API_DOCS_ENABLED === "true"
-      : !isProduction,
+    e.API_DOCS_ENABLED !== undefined ? e.API_DOCS_ENABLED === "true" : !isProduction,
   /** builder 构建机鉴权 token(ADR-034 远程模式;无则 builder 端点 401) */
-  BUILDER_TOKEN: process.env.BUILDER_TOKEN ?? (isProduction ? "" : "dev-builder-token"),
+  BUILDER_TOKEN: e.BUILDER_TOKEN ?? (isProduction ? "" : "dev-builder-token"),
   /** 服务监控(ADR-036):实例标识(同宿主多容器时区分部署) */
-  SERVICE_INSTANCE: process.env.SERVICE_INSTANCE ?? "default",
+  SERVICE_INSTANCE: e.SERVICE_INSTANCE,
   /** 服务监控:web 探活地址(生产=compose 内网服务名,本地=localhost) */
-  WEB_PROBE_URL: process.env.WEB_PROBE_URL ?? (isProduction ? "http://web:3002" : "http://localhost:3002"),
+  WEB_PROBE_URL: e.WEB_PROBE_URL,
+  /** CORS allowlist(已去空白/去空项;空数组=不注册跨域——dev rewrites 与 prod nginx 均同源) */
+  CORS_ORIGINS: (e.CORS_ORIGINS ?? (isProduction ? "https://actiwave.ai" : "http://localhost:3002"))
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+  /** 日志级别(pino;默认 info) */
+  LOG_LEVEL: e.LOG_LEVEL ?? "info",
 } as const;

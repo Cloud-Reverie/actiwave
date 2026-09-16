@@ -31,9 +31,30 @@ const healthEndpoint: EndpointDef = {
   successStatus: 200,
 };
 
+const healthDeepEndpoint: EndpointDef = {
+  method: "GET",
+  path: "/api/health/deep",
+  summary: "深度健康检查(DB/队列/存储探针,任一失败整体 503;ADR-041)",
+  tag: "健康检查",
+  response: z.object({
+    ok: z.boolean(),
+    service: z.string(),
+    probes: z.array(
+      z.object({
+        name: z.enum(["database", "queue", "storage"]),
+        ok: z.boolean(),
+        latencyMs: z.number().int(),
+      }),
+    ),
+  }),
+  successStatus: 200,
+  extraErrors: { 503: "依赖探针失败(DB/队列/存储)" },
+};
+
 /** 全量端点(健康检查 + 各契约域端点);漂移测试与规范组装共用 */
 export const API_ROUTES: EndpointDef[] = [
   healthEndpoint,
+  healthDeepEndpoint,
   ...userEndpoints,
   ...roleEndpoints,
   ...creatorEndpoints,

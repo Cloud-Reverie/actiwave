@@ -17,10 +17,12 @@ import {
 } from "@actiwave/llm";
 import type { ZodType } from "zod";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects } from "@actiwave/db";
+import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
+import { QuotaService } from "./quota.service";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -60,6 +62,7 @@ export interface LlmModelRow {
 
 @Injectable()
 export class LlmService {
+  constructor(private readonly quota: QuotaService) {}
   /**
    * 启动迁移/seed(幂等):
    * 1) ADR-032 拆分迁移:c_llm_skills 里 system_prompt=拆分前默认(物化未改)的行清 NULL,
@@ -135,6 +138,17 @@ export class LlmService {
     await db.execute(
       sql`UPDATE c_llm_routes SET max_tokens = NULL, temperature = NULL WHERE skill LIKE 'wizard.%'`,
     );
+    // 3) 配额默认行(ADR-041):platform/daily 全平台兜底 + tier/free/daily 即「每人限额」
+    //    (无 creator 角色者命中 free 档;creator 档将来插行即差异化)。env 可调,已存在行不覆盖。
+    const platformDaily = Number(process.env.LLM_PLATFORM_DAILY_MILLI ?? 50_000); // 50 元/日
+    const userDaily = Number(process.env.LLM_USER_DAILY_MILLI ?? 5_000); // 5 元/日/人
+    await db.execute(sql`
+      INSERT INTO c_llm_budgets (id, scope, scope_key, period, limit_milli, enabled)
+      VALUES
+        (gen_random_uuid(), 'platform', '', 'daily', ${platformDaily}, true),
+        (gen_random_uuid(), 'tier', 'free', 'daily', ${userDaily}, true)
+      ON CONFLICT (scope, scope_key, period) DO NOTHING
+    `);
   }
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */
@@ -186,12 +200,12 @@ export class LlmService {
   fitRequest(provider: LLMProvider, model: string, skill: string, req: ChatRequest): ChatRequest {
     const { request, degradations } = degradeChatRequest(req, provider.capabilities());
     if (degradations.length) {
-      console.warn(`[llm] skill "${skill}" 模型 ${model} 参数降级: ${degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
+      log.warn(`skill "${skill}" 模型 ${model} 参数降级: ${degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`, { skill, model });
     }
     return request;
   }
 
-  /** 用量落库(失败不阻塞主流程;成本=token×单价,毫元) */
+  /** 用量落库(失败不阻塞主流程;成本=token×单价 或 按次×单价,毫元) */
   async recordUsage(input: {
     userId?: string;
     projectId?: string;
@@ -199,6 +213,8 @@ export class LlmService {
     model: string;
     promptTokens: number;
     completionTokens: number;
+    /** 按次计费(ADR-041):图/视频等按次模型传次数;kind 决定用哪个价格列 */
+    perCall?: { units: number; kind: "image" | "call" };
   }): Promise<void> {
     try {
       // 单价按模型名快照查(模型可能已删,查不到就记 0 成本,token 仍留痕)
@@ -210,13 +226,20 @@ export class LlmService {
           .where(eq(cLlmModels.model, input.model))
           .limit(1)
       )[0];
-      const costMilli = m
-        ? Math.ceil(
-            ((input.promptTokens * (m.model.pricePromptMilli ?? 0) +
-              input.completionTokens * (m.model.priceCompletionMilli ?? 0)) /
-              1000),
-          )
+      const perCallPrice = m
+        ? (input.perCall?.kind === "image"
+            ? m.model.pricePerImageMilli
+            : m.model.pricePerCallMilli) ?? 0
         : 0;
+      const costMilli = input.perCall
+        ? input.perCall.units * perCallPrice
+        : m
+          ? Math.ceil(
+              ((input.promptTokens * (m.model.pricePromptMilli ?? 0) +
+                input.completionTokens * (m.model.priceCompletionMilli ?? 0)) /
+                1000),
+            )
+          : 0;
       await db.insert(cLlmUsage).values({
         userId: input.userId,
         projectId: input.projectId,
@@ -453,6 +476,8 @@ export class LlmService {
   ): Promise<{ data: T; usage?: TokenUsage }> {
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
+    // 成本闸门(ADR-041):超限抛 403(个人)/503(平台),由调用方转错误事件
+    await this.quota.assertAllowed(opts.userId);
     const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
     const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
     // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认——skill 页所见即所得,路由退为渠道默认
@@ -464,9 +489,19 @@ export class LlmService {
         override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
     });
     if (opts.schema) {
-      // generateStructured 内部自行调 chat 并做 JSON 抽取+校验;usage 暂不回传(旁路流水)
-      const data = await generateStructured(resolved.provider, req, opts.schema);
-      return { data };
+      // ADR-041:structured 路径同样落 usage(此前旁路不记,JSON skill 成本缺失)
+      const { data, usage } = await generateStructured(resolved.provider, req, opts.schema);
+      if (usage) {
+        void this.recordUsage({
+          userId: opts.userId,
+          projectId: opts.projectId,
+          skill,
+          model: resolved.model,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+        });
+      }
+      return { data, usage };
     }
     const out = await resolved.provider.chat(req);
     if (out.usage) {

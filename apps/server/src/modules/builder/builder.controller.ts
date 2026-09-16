@@ -11,7 +11,9 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
+import { timingSafeEqual } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { cExportJobs, cProjectVersions, cProjects, serviceHeartbeats } from "@actiwave/db";
 import { exportMacAppJob } from "@actiwave/queue";
@@ -32,7 +34,11 @@ import { BuilderPingSchema } from "@actiwave/api";
 function assertBuilderToken(req: FastifyRequest): void {
   const header = req.headers.authorization;
   const [scheme, token] = (header ?? "").split(" ");
-  if (scheme?.toLowerCase() !== "bearer" || !token || token !== env.BUILDER_TOKEN) {
+  // 时序安全比较(ADR-041):防按字节侧信道探测 token
+  const expected = Buffer.from(env.BUILDER_TOKEN, "utf8");
+  const actual = Buffer.from(token ?? "", "utf8");
+  const tokenOk = expected.length === actual.length && timingSafeEqual(expected, actual);
+  if (scheme?.toLowerCase() !== "bearer" || !token || !tokenOk) {
     throw new UnauthorizedException("builder token 缺失或无效");
   }
 }
@@ -175,6 +181,6 @@ export class BuilderController {
  */
 async function settleQueueJob(jobId: string): Promise<void> {
   await queue.complete(exportMacAppJob, jobId).catch((e) =>
-    console.warn(`[builder] complete 队列 job ${jobId} 失败(等待重投自愈):`, e instanceof Error ? e.message : e),
+    log.warn(`complete 队列 job ${jobId} 失败(等待重投自愈)`, { jobId, err: e instanceof Error ? e.message : e }),
   );
 }

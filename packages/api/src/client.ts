@@ -71,10 +71,12 @@ import {
   adminUserDeleteEndpoint,
   adminUserGetEndpoint,
   adminUserListEndpoint,
+  adminUserUnlockEndpoint,
   adminUserUpdateEndpoint,
   authLoginEndpoint,
   authRegisterEndpoint,
   becomeCreatorEndpoint,
+  changePasswordEndpoint,
   meEndpoint,
   roleCreateEndpoint,
   roleDeleteEndpoint,
@@ -90,6 +92,7 @@ import {
   type AdminUpdateUserInput,
   type AdminUserPage,
   type AuthResult,
+  type ChangePasswordInput,
   type LoginInput,
   type PublicUser,
   type RegisterInput,
@@ -133,6 +136,7 @@ import {
   LlmModelCreateSchema,
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
+  LlmBudgetWindowSchema,
   LlmUsageItemSchema,
   LlmSkillInfoSchema,
   LlmSkillSetSchema,
@@ -183,6 +187,7 @@ import type {
   LlmModelCreateInput,
   LlmRouteInfo,
   LlmRouteSetInput,
+  LlmBudgetWindow,
   LlmUsageItem,
   LlmSkillInfo,
   LlmSkillSetInput,
@@ -316,6 +321,9 @@ export const api = {
     request("POST", becomeCreatorEndpoint.path).then((d) => PublicUserSchema.parse(d)),
   updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
     request("PATCH", updateMeEndpoint.path, patch),
+  /** 自助改密(ADR-041):旧密码错 400 */
+  changePassword: (input: ChangePasswordInput): Promise<PublicUser> =>
+    request("POST", changePasswordEndpoint.path, input),
 
   // ---------- 管理端(admin:user:manage) ----------
   /** 自查:当前用户对给定路径+方法是否放行(页面守卫/菜单显隐用,ADR-012) */
@@ -548,6 +556,11 @@ export const api = {
     request("PATCH", fillPath(adminUserUpdateEndpoint.path, { id }), patch).then(
       (d) => PublicUserSchema.parse(d),
     ),
+  /** 解锁账号(ADR-041 防爆破配套):清失败计数与锁定期 */
+  adminUnlockUser: (id: string): Promise<PublicUser> =>
+    request("POST", fillPath(adminUserUnlockEndpoint.path, { id })).then((d) =>
+      PublicUserSchema.parse(d),
+    ),
   adminDeleteUser: (id: string): Promise<void> =>
     request("DELETE", fillPath(adminUserDeleteEndpoint.path, { id })).then(
       () => undefined,
@@ -597,6 +610,9 @@ export const api = {
     request("PUT", "/api/admin/llm/routes", input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmUsage: (): Promise<{ items: LlmUsageItem[] }> =>
     request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
+  /** 配额面板(ADR-041):启用窗口 + 平台当前消耗 */
+  adminLlmBudgets: (): Promise<{ items: Array<LlmBudgetWindow> }> =>
+    request("GET", "/api/admin/llm/budgets").then((d) => z.object({ items: z.array(LlmBudgetWindowSchema) }).parse(d)),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
   adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>

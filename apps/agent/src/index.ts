@@ -7,6 +7,7 @@
  * env:DATABASE_URL / APP_SECRET(解渠道密钥)必填;STORAGE_DIR 可选
  * (默认 monorepo 根 var/storage,与 server 同一物理目录,dev 同机共享)。
  */
+import { log } from "./log";
 import { join } from "node:path";
 import { createDb } from "@actiwave/db/node";
 import { createQueue } from "@actiwave/queue";
@@ -42,13 +43,13 @@ await queue.start();
 await registerAssetGenerate({ db, queue, appSecret, storage });
 await registerAssetVideo({ db, queue, appSecret, storage });
 const stopHeartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB
-console.log(`[agent] workers 就绪:asset.generate · asset.video · storage=${storage.name}`);
+log.info(`workers 就绪:asset.generate · asset.video · storage=${storage.name}`);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
-  console.log(`[agent] ${signal} → 优雅退出(等待在途任务,至多 30s)…`);
+  log.info(`${signal} → 优雅退出(等待在途任务,至多 30s)…`);
   stopHeartbeat();
   try {
     await queue.stop();
@@ -61,5 +62,5 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("unhandledRejection", (err) => {
   // worker handler 内部已自管资产状态;这里的拒绝只打日志,不让进程带崩在途任务
-  console.error("[agent] unhandledRejection:", err);
+  log.error("unhandledRejection", { err: err instanceof Error ? err.message : String(err) });
 });

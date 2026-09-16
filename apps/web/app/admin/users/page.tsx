@@ -2,7 +2,7 @@
 
 import { AdminUserCard, GENDER_LABELS, ROLE_LABELS, STATUS_LABELS } from "@/components/admin-user-card";
 import { ListView, type ListViewColumn } from "@/components/list-view";
-import { useAdminDeleteUser, useAdminUsers } from "@actiwave/api/react";
+import { useAdminDeleteUser, useAdminUnlockUser, useAdminUsers } from "@actiwave/api/react";
 import type { PublicUser } from "@actiwave/api";
 import Link from "next/link";
 import { useState } from "react";
@@ -14,6 +14,7 @@ export default function UserListPage() {
   const [page, setPage] = useState(1);
   const { data, isLoading, isError } = useAdminUsers(page, PAGE_SIZE);
   const deleteUser = useAdminDeleteUser();
+  const unlockUser = useAdminUnlockUser();
   const [actionError, setActionError] = useState<string | null>(null);
 
   const remove = async (id: string, username: string) => {
@@ -26,6 +27,16 @@ export default function UserListPage() {
     }
   };
 
+  /** 解锁(ADR-041 防爆破配套):清失败计数与锁定期 */
+  const unlock = async (id: string) => {
+    setActionError(null);
+    try {
+      await unlockUser.mutateAsync(id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "解锁失败,请重试");
+    }
+  };
+
   const columns: ListViewColumn<PublicUser>[] = [
     { key: "username", header: "用户名", render: (u) => u.username },
     { key: "nickname", header: "昵称", render: (u) => u.nickname },
@@ -34,7 +45,18 @@ export default function UserListPage() {
       header: "角色",
       render: (u) => u.roles.map((r) => ROLE_LABELS[r as keyof typeof ROLE_LABELS] ?? r).join("、"),
     },
-    { key: "status", header: "状态", render: (u) => STATUS_LABELS[u.status] },
+    {
+      key: "status",
+      header: "状态",
+      render: (u) =>
+        u.status === "locked" ? (
+          <span className="status-pill locked" title={u.lockedUntil ? `锁至 ${new Date(u.lockedUntil).toLocaleString("zh-CN")}` : undefined}>
+            {STATUS_LABELS[u.status]}
+          </span>
+        ) : (
+          STATUS_LABELS[u.status]
+        ),
+    },
     { key: "gender", header: "性别", render: (u) => GENDER_LABELS[u.gender] },
     {
       key: "actions",
@@ -42,6 +64,16 @@ export default function UserListPage() {
       align: "right",
       render: (u) => (
         <>
+          {u.status === "locked" && (
+            <button
+              type="button"
+              className="row-action"
+              disabled={unlockUser.isPending}
+              onClick={() => unlock(u.id)}
+            >
+              解锁
+            </button>
+          )}
           <Link className="row-action" href={`/admin/users/${u.id}`}>
             修改
           </Link>

@@ -11,7 +11,11 @@ import {
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { Semaphore } from "../../common/semaphore";
 import { WizardService, type WizardGenerateEvent } from "./wizard.service";
+
+/** 向导 SSE 并发上限(ADR-041):与 skill SSE 共用 4 槽上限(wizard 内部串行 3 段 skill) */
+const wizardSlots = new Semaphore(4, 30_000);
 
 /**
  * 新建项目 AI 引导向导(ADR-038):/api/creator/projects/wizard*。
@@ -44,6 +48,14 @@ export class WizardController {
     const write = (ev: WizardGenerateEvent): void => {
       res.raw.write(`data: ${JSON.stringify(ev)}\n\n`);
     };
+    // 并发上限(ADR-041):拿不到槽位 429(不进 SSE,前端按普通失败处理)
+    let release: () => void;
+    try {
+      release = await wizardSlots.acquire();
+    } catch (err) {
+      res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限,请稍后重试" });
+      return;
+    }
     const heartbeat = setInterval(() => write({ type: "ping" }), 15_000);
     try {
       await this.wizard.generate(user, input, write);
@@ -52,6 +64,7 @@ export class WizardController {
     } finally {
       clearInterval(heartbeat);
       res.raw.end();
+      release();
     }
   }
 

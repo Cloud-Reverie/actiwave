@@ -46,18 +46,27 @@ export const MonitoredServiceSchema = z.object({
 });
 export type MonitoredService = z.infer<typeof MonitoredServiceSchema>;
 
+/** 依赖探针(ADR-041):DB/队列/存储,与 /api/health/deep 同源 */
+export const DependencyProbeSchema = z.object({
+  name: z.enum(["database", "queue", "storage"]),
+  ok: z.boolean(),
+  latencyMs: z.number().int().min(0),
+});
+export type DependencyProbe = z.infer<typeof DependencyProbeSchema>;
+
 export const MonitorSnapshotSchema = z.object({
   updatedAt: z.string(),
   /** server 进程所在宿主实时指标(= server/web/agent 三服务的同宿主真值) */
   host: HostMetricsSchema,
   services: z.array(MonitoredServiceSchema),
+  probes: z.array(DependencyProbeSchema),
 });
 export type MonitorSnapshot = z.infer<typeof MonitorSnapshotSchema>;
 
 export const monitorServicesEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/admin/monitor/services",
-  summary: "服务监控快照(server 自采+web 探活+agent/builder 心跳聚合)",
+  summary: "服务监控快照(server 自采+web 探活+agent/builder 心跳聚合+依赖探针)",
   tag: "管理端",
   auth: true,
   response: MonitorSnapshotSchema,

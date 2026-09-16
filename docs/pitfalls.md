@@ -358,3 +358,13 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - ③流式聚合偶发断流:chat() 的 stream:true 聚合在长思考输出上随机时长截断(候选 0);新增 MiniMaxProvider.chatDirect 非流式直取,generateStructured 优先走(内层出站连接不过 CF,无空闲掐断顾虑)。
 - 另:generateStructured 从「首{末}切片」改为**候选制**(字符串感知顶层括号平衡扫描,首个过 schema 者胜出)——多对象/尾随文本下旧切片必坏。
 
+
+#### P-61 · 全局异常过滤器两坑:content-type 未重置 + Fastify 原生错误(2026-09-16,ADR-041)
+
+- ①路由带 `@Header("Content-Type", "text/html")`(如 docs UI 页)时,过滤器 `res.status(404).send(json对象)` 会被 Fastify 按 text/html 序列化失败 → 实际 500。**过滤器发错误响应前必须显式 `.header("content-type","application/json; charset=utf-8")`**。
+- ②过滤器只认 `instanceof HttpException` 会把 Fastify 原生错误误 500:multipart 超限(PayloadTooLargeError,413)、body 解析错误(400)等带 `statusCode` 属性但不是 Nest 异常。兜底读取 `err.statusCode`(400-599 区间)透传。
+
+#### P-62 · 日志/队列依赖的两处版本形态(2026-09-16,ADR-041)
+
+- pino-http v11 的 TS 类型无 `autoLogging.ignorePaths`,用 `ignore: (req) => req.url === …` 谓词替代(运行时行为一致)。
+- pg-boss v10 `work()` 无 teamSize(v9 概念):并发消费 = 对同一队列**多次注册 worker**(多次 `boss.work(name, …)`),queue 包 `on(spec, handler, { teamSize })` 封装了该差异。

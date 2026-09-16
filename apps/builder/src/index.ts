@@ -6,6 +6,7 @@
  *    构建机(mac/win/linux)与线上服务解耦,不开端口不连 DB
  * 与 agent(AI 生成域)分治:构建任务必须跑在构建机上(flutter/xcode),不能锁死服务器。
  */
+import { log } from "./log";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createDb } from "@actiwave/db/node";
@@ -35,7 +36,7 @@ const hasFlutter = await new Promise<boolean>((resolve) => {
   p.on("exit", (code) => resolve(code === 0));
 });
 if (!hasFlutter) {
-  console.warn("[builder] ⚠️ PATH 中未找到可用的 flutter:export.macos-app 任务将失败(本机仅限非构建 job)");
+  log.warn("[builder] ⚠️ PATH 中未找到可用的 flutter:export.macos-app 任务将失败(本机仅限非构建 job)");
 }
 
 const remoteUrl = process.env.BUILDER_REMOTE_URL;
@@ -44,7 +45,7 @@ if (remoteUrl) {
   const token = requiredEnv("BUILDER_TOKEN");
   // 产物上传可直连源站(BUILDER_UPLOAD_URL)绕过 CF ~100MB 上传限制;缺省走域名
   const uploadUrl = process.env.BUILDER_UPLOAD_URL;
-  console.log(`[builder] 远程模式:轮询 ${remoteUrl}(token 已配置${uploadUrl ? `,产物上传直连 ${uploadUrl}` : ""})`);
+  log.info(`远程模式:轮询 ${remoteUrl}(token 已配置${uploadUrl ? `,产物上传直连 ${uploadUrl}` : ""})`);
   await runRemoteLoop({ baseUrl: remoteUrl, token, uploadUrl });
   // runRemoteLoop 是常驻循环,不返回;SIGTERM 由循环内部处理
 } else {
@@ -56,13 +57,13 @@ if (remoteUrl) {
 
   await queue.start();
   await registerExportMacApp({ db, queue, storage });
-  console.log(`[builder] 本地模式 · workers 就绪:export.macos-app · storage=${storage.name}`);
+  log.info(`本地模式 · workers 就绪:export.macos-app · storage=${storage.name}`);
 
   let stopping = false;
   async function shutdown(signal: string): Promise<void> {
     if (stopping) return;
     stopping = true;
-    console.log(`[builder] ${signal} → 优雅退出(等待在途任务,至多 30s)…`);
+    log.info(`${signal} → 优雅退出(等待在途任务,至多 30s)…`);
     try {
       await queue.stop();
     } finally {
@@ -73,6 +74,6 @@ if (remoteUrl) {
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("unhandledRejection", (err) => {
-    console.error("[builder] unhandledRejection:", err);
+    log.error("unhandledRejection", { err: err instanceof Error ? err.message : String(err) });
   });
 }

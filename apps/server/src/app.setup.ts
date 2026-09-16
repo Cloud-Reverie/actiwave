@@ -1,16 +1,41 @@
 import multipart from "@fastify/multipart";
+import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
+import { requestContext } from "./common/log";
+import { env } from "./config";
 
 /** 上传单文件上限(multipart 层;AssetsService.UPLOAD_RULES 的逐类型上限不高于它) */
 export const UPLOAD_SIZE_LIMIT = 10 * 1024 * 1024;
 
 /** 应用级配置:main.ts 与测试共用,保证行为一致 */
 export function configureApp(app: NestFastifyApplication): void {
-  app.enableCors();
+  // CORS(ADR-041):allowlist 收紧——dev rewrites 与 prod nginx 实际都是同源,
+  // 这里只为防「第三方页面借用户浏览器跨域调 API」;空列表=完全不注册跨域
+  if (env.CORS_ORIGINS.length > 0) {
+    app.enableCors({ origin: env.CORS_ORIGINS, credentials: false });
+  }
   // 上传(ADR-025):multipart 解析在 controller 手动 req.files(),Nest 侧无管道
   app.register(multipart, {
     limits: { fileSize: UPLOAD_SIZE_LIMIT, files: 10 },
   });
   // 生产经 nginx 反代挂 /api 前缀,与本地保持同一路径结构
   app.setGlobalPrefix("api");
+  // 全局异常过滤器(ADR-041):统一错误形状,5xx 留痕不外泄堆栈
+  app.useGlobalFilters(new AllExceptionsFilter());
+  // 响应回写 reqId(ADR-041):客户端/日志互相对照
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addHook("onRequest", (req, reply, done) => {
+    reply.header("x-request-id", req.id);
+    done();
+  });
+  // reqId 上下文贯穿(ADR-041):Fastify genReqId 已把 req.id 归一,
+  // 此中间件把后续整条挂起链路包进 ALS,业务 log.* 自动携带
+  app.use((req: { id?: unknown }, _res: unknown, next: () => void) => {
+    const id = req.id;
+    requestContext.run(
+      { reqId: typeof id === "string" && id ? id : randomUUID() },
+      next,
+    );
+  });
 }

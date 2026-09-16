@@ -191,12 +191,13 @@ export function extractJsonObjects(raw: string): string[] {
  * 结构化产出:要求模型只输出 JSON,取回后 zod 校验。
  * 候选=全部顶层 JSON 对象,首个过 schema 的胜出(多对象/尾随文本容忍);
  * 无候选(截断)或全部不符 → 报错带原文头部,便于排查。
+ * ADR-041:回传 usage(此前旁路不记流水,成本账本缺 JSON skill 一大块)。
  */
 export async function generateStructured<T>(
   provider: LLMProvider,
   req: ChatRequest,
   schema: ZodType<T>,
-): Promise<T> {
+): Promise<{ data: T; usage?: TokenUsage }> {
   const call: ChatRequest = {
     ...req,
     messages: [
@@ -223,7 +224,7 @@ export async function generateStructured<T>(
       continue; // 平衡但非法:跳到下一候选
     }
     const parsed = schema.safeParse(json);
-    if (parsed.success) return parsed.data;
+    if (parsed.success) return { data: parsed.data, usage: result.usage };
     failures.push(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   }
   const total = extractJsonObjects(raw).length;

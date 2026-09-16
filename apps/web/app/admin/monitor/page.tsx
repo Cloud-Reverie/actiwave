@@ -89,6 +89,12 @@ function ServiceCard({ svc, snapshotHost }: { svc: MonitoredService; snapshotHos
   );
 }
 
+const PROBE_LABELS: Record<string, string> = {
+  database: "Postgres(select 1)",
+  queue: "pg-boss 队列",
+  storage: "存储卷(写读删)",
+};
+
 export default function AdminMonitorPage() {
   const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useAdminMonitorServices();
   return (
@@ -108,8 +114,26 @@ export default function AdminMonitorPage() {
       <div className="admin-fill">
         {isLoading ? <p className="admin-page-hint">加载中…</p> : null}
         {isError ? <p className="form-error">监控数据获取失败,请刷新重试。</p> : null}
-        {data
-          ? APP_SECTIONS.map((sec) => {
+        {data ? (
+          <>
+            <section className="admin-subsection">
+              <h2>依赖探针</h2>
+              <p className="admin-page-hint" style={{ margin: "0 0 10px" }}>
+                server 关键依赖实时探活(与 /api/health/deep 同源;任一失败部署检查即红)。
+              </p>
+              <div className="monitor-grid">
+                {data.probes.map((p) => (
+                  <div className={`monitor-card${p.ok ? "" : " down"}`} key={p.name}>
+                    <div className="monitor-card-head">
+                      <span className={`monitor-pill ${p.ok ? "on" : "off"}`}>{p.ok ? "正常" : "异常"}</span>
+                      <span className="monitor-instance">{PROBE_LABELS[p.name] ?? p.name}</span>
+                      <span className="monitor-latency">{p.latencyMs}ms</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+            {APP_SECTIONS.map((sec) => {
               const instances = data.services.filter((s) => s.app === sec.app);
               return (
                 <section className="admin-subsection" key={sec.app}>
@@ -125,9 +149,10 @@ export default function AdminMonitorPage() {
                     </div>
                   )}
                 </section>
-              );
-            })
-          : null}
+                  );
+                })}
+              </>
+            ) : null}
       </div>
     </div>
   );

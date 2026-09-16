@@ -7,6 +7,7 @@ import { api } from "./client";
 import type {
   AdminCreateUserInput,
   AdminUpdateUserInput,
+  ChangePasswordInput,
   LoginInput,
   ProjectCreateInput,
   ProjectUpdateInput,
@@ -87,6 +88,15 @@ export function useUpdateMe() {
   });
 }
 
+/** 自助改密(ADR-041):成功后更新 me 缓存(资料面无变化,仅保一致) */
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ChangePasswordInput) => api.changePassword(input),
+    onSuccess: (user) => qc.setQueryData(meQueryKey, user),
+  });
+}
+
 // ---------- 管理端(admin:user:manage) ----------
 
 export function useAdminUsers(page: number, pageSize = 10) {
@@ -122,6 +132,15 @@ export function useAdminUpdateUser() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: AdminUpdateUserInput }) =>
       api.adminUpdateUser(id, patch),
+    onSuccess: invalidate,
+  });
+}
+
+/** 解锁账号(ADR-041 防爆破配套) */
+export function useAdminUnlockUser() {
+  const invalidate = useInvalidateAdminUsers();
+  return useMutation({
+    mutationFn: (id: string) => api.adminUnlockUser(id),
     onSuccess: invalidate,
   });
 }
@@ -610,6 +629,15 @@ export function useAdminLlmUsage() {
   return useQuery({
     queryKey: [...llmQueryRoot, "usage"],
     queryFn: () => api.adminLlmUsage(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 配额面板(ADR-041 成本闸门) */
+export function useAdminLlmBudgets() {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "budgets"],
+    queryFn: () => api.adminLlmBudgets(),
     refetchOnWindowFocus: false,
   });
 }

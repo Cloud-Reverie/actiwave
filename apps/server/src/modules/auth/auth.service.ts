@@ -1,4 +1,8 @@
-import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import type { LoginInput, PublicUser, RegisterInput } from "@actiwave/api";
 // DI 注入:必须值导入(import type 会使构造参数元数据退化为 Function,见 docs/pitfalls.md P-05)
@@ -41,11 +45,16 @@ export class AuthService {
       input.password,
     );
     if (!row) {
+      // ADR-041 防爆破:失败计数(内部含锁定检查——已锁窗口内直接 429,未知用户名空操作)
+      await this.users.registerLoginFailure(input.username);
       throw new UnauthorizedException("用户名或密码错误");
     }
     if (row.status === "banned") {
       throw new UnauthorizedException("账号已被封禁");
     }
+    // 锁定中 → 429;锁定期已过则不抛,走下方懒解锁
+    this.users.assertLoginNotLocked(row);
+    await this.users.clearLoginFailures(row);
     const user = await this.users.getMe(row.id);
     return this.issue(user);
   }

@@ -134,6 +134,20 @@
       "when": 1789070400002,
       "tag": "0018_service_heartbeats",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1789558804001,
+      "tag": "0019_user_lockout",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1789558804002,
+      "tag": "0020_llm_cost_gate",
+      "breakpoints": true
     }
   ]
 }

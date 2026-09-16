@@ -36,6 +36,8 @@ export const LlmModelInfoSchema = z.object({
   pricePromptMilli: z.number().int().nullable(),
   priceCompletionMilli: z.number().int().nullable(),
   pricePerImageMilli: z.number().int().nullable(),
+  /** 通用按次价(ADR-041:视频/音频等;图片仍用 pricePerImageMilli) */
+  pricePerCallMilli: z.number().int().nullable(),
   enabled: z.boolean(),
 });
 export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;
@@ -177,6 +179,17 @@ export const LlmSkillStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !
 
 const adminTag = "管理端";
 
+/** 配额窗口(ADR-041 成本闸门):scope×period 任一超限即熔断 */
+export const LlmBudgetWindowSchema = z.object({
+  scope: z.enum(["platform", "tier", "user"]),
+  scopeKey: z.string(),
+  period: z.enum(["daily", "weekly", "monthly"]),
+  limitMilli: z.number().int(),
+  /** 平台窗口的当前周期消耗;tier/user 行为每人限额语义,无单值消耗 */
+  spentMilli: z.number().int().nullable(),
+});
+export type LlmBudgetWindow = z.infer<typeof LlmBudgetWindowSchema>;
+
 export const llmEndpoints = [
   defineEndpoint({
     method: "GET",
@@ -265,6 +278,15 @@ export const llmEndpoints = [
     tag: adminTag,
     auth: true,
     response: z.object({ items: z.array(LlmUsageItemSchema) }),
+    successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET",
+    path: "/api/admin/llm/budgets",
+    summary: "配额窗口面板(ADR-041:启用窗口 + 当前消耗;platform 汇总,tier/user 为每人限额)",
+    tag: adminTag,
+    auth: true,
+    response: z.object({ items: z.array(LlmBudgetWindowSchema) }),
     successStatus: 200,
   }),
   defineEndpoint({

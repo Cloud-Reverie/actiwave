@@ -8,7 +8,8 @@ export const GENDER_VALUES = [
   "other",
   "undisclosed",
 ] as const;
-export const USER_STATUS_VALUES = ["active", "banned"] as const;
+/** locked=连续登录失败被锁(ADR-041 防爆破;懒自动解锁 + admin 可提前解锁) */
+export const USER_STATUS_VALUES = ["active", "banned", "locked"] as const;
 /** 角色 key 与 roles 表 seed 值一致(server 的角色→权限映射在 common/rbac) */
 export const ROLE_VALUES = ["user", "creator", "admin"] as const;
 
@@ -29,6 +30,10 @@ export const ASSET_SOURCE_VALUES = ["ai", "upload"] as const;
 export const ASSET_FOLDER_KIND_VALUES = ["user", "system"] as const;
 /** LLM 模型模态(模型注册;chat=对话/文本,image=图片生成) */
 export const LLM_MODALITY_VALUES = ["chat", "image", "audio", "video", "embedding"] as const;
+/** 配额作用域(ADR-041 成本闸门):platform 全平台 / tier 会员档 / user 单用户覆盖 */
+export const LLM_BUDGET_SCOPE_VALUES = ["platform", "tier", "user"] as const;
+/** 配额周期(ADR-041):自然日历对齐(日=UTC 0 点 / 周=周一 / 月=月初) */
+export const LLM_BUDGET_PERIOD_VALUES = ["daily", "weekly", "monthly"] as const;
 /** 编辑历史来源 */
 export const REVISION_SOURCE_VALUES = ["autosave", "manual", "restore"] as const;
 /** 导出任务状态(构建域 worker 推进):pending 已入队 / running 构建中 / done 产物就绪 / failed 失败 */

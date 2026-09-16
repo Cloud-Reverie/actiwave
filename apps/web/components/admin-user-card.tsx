@@ -2,7 +2,6 @@
 
 import {
   GENDER_VALUES,
-  USER_STATUS_VALUES,
   type Gender,
   type PublicUser,
   type RoleKey,
@@ -25,7 +24,12 @@ export const GENDER_LABELS: Record<Gender, string> = {
 export const STATUS_LABELS: Record<UserStatus, string> = {
   active: "正常",
   banned: "封禁",
+  /** ADR-041 防爆破:系统触发锁定,非人工指派状态 */
+  locked: "已锁定",
 };
+
+/** 状态下拉只暴露人工指派值;locked 由登录失败计数触发,用列表「解锁」操作恢复 */
+export const SELECTABLE_STATUSES: UserStatus[] = ["active", "banned"];
 
 export const ROLE_LABELS: Record<RoleKey, string> = {
   user: "普通用户",
@@ -145,7 +149,7 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
           <label>
             状态
             <select value={status} onChange={(e) => setStatus(e.target.value as UserStatus)}>
-              {USER_STATUS_VALUES.map((s) => (
+              {SELECTABLE_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
                 </option>

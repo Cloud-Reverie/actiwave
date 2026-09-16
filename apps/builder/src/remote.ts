@@ -1,3 +1,4 @@
+import { log } from "./log";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ export async function runRemoteLoop(cfg: RemoteConfig): Promise<void> {
   const pollMs = cfg.pollIntervalMs ?? DEFAULT_POLL_MS;
   const uploadBase = (cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "");
   const maybePing = createPingThrottle(); // 监控心跳(ADR-036):空闲轮询循环内 30s 节流上报
-  console.log(`[builder] 远程轮询启动(${pollMs / 1000}s;心跳 ${HEARTBEAT_MS / 1000}s;上传经 ${uploadBase})`);
+  log.info(`远程轮询启动(${pollMs / 1000}s;心跳 ${HEARTBEAT_MS / 1000}s;上传经 ${uploadBase})`);
   let stopping = false;
   process.on("SIGTERM", () => { stopping = true; });
   process.on("SIGINT", () => { stopping = true; });
@@ -40,14 +41,14 @@ export async function runRemoteLoop(cfg: RemoteConfig): Promise<void> {
         await sleep(pollMs);
         continue;
       }
-      console.log(`[builder] 领取任务 ${task.jobId}(项目 ${task.projectId} v${task.version})`);
+      log.info(`领取任务 ${task.jobId}(项目 ${task.projectId} v${task.version})`);
       await executeTask(cfg, task);
     } catch (err) {
-      console.error("[builder] 轮询异常:", err instanceof Error ? err.message : err);
+      log.error(`轮询异常`, { err: err instanceof Error ? err.message : String(err) });
       await sleep(pollMs * 2); // 出错退避,不打爆线上
     }
   }
-  console.log("[builder] 远程轮询退出");
+  log.info("[builder] 远程轮询退出");
 }
 
 async function claimTask(cfg: RemoteConfig): Promise<BuilderTask | null> {
@@ -65,19 +66,19 @@ async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> 
   // 心跳循环:构建中定期续期,防线上僵尸清理
   const heartbeat = setInterval(() => {
     void heartbeatOnce(cfg, task.jobId).catch((e) =>
-      console.warn("[builder] 心跳失败:", e instanceof Error ? e.message : e),
+      log.warn(`心跳失败`, { jobId: task.jobId, err: e instanceof Error ? e.message : e }),
     );
   }, HEARTBEAT_MS);
   try {
     await heartbeatOnce(cfg, task.jobId); // 立即续一次(任务刚领取)
     const result = await runJobRemote(task, zipPath);
     await submitResult(cfg, task.jobId, "done", zipPath, result);
-    console.log(`[builder] 任务 ${task.jobId} 完成:${result.fileCount} 个资产, zip ${(result.totalBytes / 1048576).toFixed(1)}MB`);
+    log.info(`任务 ${task.jobId} 完成:${result.fileCount} 个资产, zip ${(result.totalBytes / 1048576).toFixed(1)}MB`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error(`[builder] 任务 ${task.jobId} 失败: ${message}`);
+    log.error(`任务 ${task.jobId} 失败: ${message}`);
     await submitResult(cfg, task.jobId, "failed", null, { error: message.slice(0, 2000) }).catch((e) =>
-      console.error("[builder] 提交失败也失败:", e),
+      log.error(`提交失败结果时再次失败`, { jobId: task.jobId, err: e instanceof Error ? e.message : e }),
     );
   } finally {
     clearInterval(heartbeat);

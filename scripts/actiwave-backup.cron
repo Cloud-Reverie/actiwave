@@ -1,0 +1,3 @@
+# 凌波 ActiWave 备份 cron(ADR-041 上线简版):每日 03:30 一份,只留最新
+# 安装: cp /opt/actiwave/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup
+30 3 * * * root /opt/actiwave/src/scripts/backup.sh daily >> /var/log/actiwave-backup.log 2>&1

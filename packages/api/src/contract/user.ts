@@ -65,6 +65,14 @@ export const PublicUserSchema: z.ZodType<PublicUser> = createSelectSchema(users)
     createdAt: true,
     updatedAt: true,
   })
+  // 时间列经 JSON 变 ISO 字符串,而 drizzle-zod 派生 z.date():preprocess 归一回 Date
+  // (锁定用户的 lockedUntil 有值时才触发,admin 本人恒 null 故登录路径此前未暴露)
+  .extend({
+    lockedUntil: z.preprocess(
+      (v) => (typeof v === "string" ? new Date(v) : v),
+      z.date().nullable(),
+    ),
+  })
   .extend({ roles: z.array(z.string()) });
 
 export const AuthResultSchema = z.object({
@@ -179,12 +187,15 @@ export const authRegisterEndpoint = defineEndpoint({
 export const authLoginEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/auth/login",
-  summary: "登录",
+  summary: "登录(连续失败 5 次锁 15 分钟,ADR-041)",
   tag: "认证",
   body: LoginSchema,
   response: AuthResultSchema,
   successStatus: 200,
-  extraErrors: { 401: "用户名或密码错误" },
+  extraErrors: {
+    401: "用户名或密码错误",
+    429: "连续失败过多,账号已锁定",
+  },
 });
 
 export const meEndpoint = defineEndpoint({
@@ -216,6 +227,25 @@ export const becomeCreatorEndpoint = defineEndpoint({
   auth: true,
   response: PublicUserSchema,
   successStatus: 201,
+});
+
+/** POST /users/me/password:自助改密(ADR-041;旧 token 不失效,7 天自然过期) */
+export const ChangePasswordSchema = z.object({
+  oldPassword: z.string().min(1),
+  newPassword: z.string().min(8, "密码至少 8 位").max(128),
+});
+export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
+
+export const changePasswordEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/users/me/password",
+  summary: "修改自己的密码(验旧密码)",
+  tag: "用户",
+  auth: true,
+  body: ChangePasswordSchema,
+  response: PublicUserSchema,
+  successStatus: 200,
+  extraErrors: { 400: "原密码不正确" },
 });
 
 /** 自查单条路径权限(ADR-012):页面守卫/菜单显隐据此渲染,判定本体仍是 Casbin 策略 */
@@ -291,6 +321,18 @@ export const adminUserUpdateEndpoint = defineEndpoint({
   extraErrors: { 404: "用户不存在" },
 });
 
+export const adminUserUnlockEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/admin/users/{id}/unlock",
+  summary: "解锁账号(清失败计数与锁定期;ADR-041 防爆破配套)",
+  tag: "管理端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: PublicUserSchema,
+  successStatus: 200,
+  extraErrors: { 404: "用户不存在" },
+});
+
 export const adminUserDeleteEndpoint = defineEndpoint({
   method: "DELETE",
   path: "/api/admin/users/{id}",
@@ -309,10 +351,12 @@ export const userEndpoints: EndpointDef[] = [
   meEndpoint,
   updateMeEndpoint,
   becomeCreatorEndpoint,
+  changePasswordEndpoint,
   authCanEndpoint,
   adminUserListEndpoint,
   adminUserCreateEndpoint,
   adminUserGetEndpoint,
   adminUserUpdateEndpoint,
+  adminUserUnlockEndpoint,
   adminUserDeleteEndpoint,
 ];

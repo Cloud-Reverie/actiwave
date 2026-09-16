@@ -32,6 +32,7 @@ import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects } from "
 import type { AssetTask, TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
+import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { storage } from "../../infra/storage";
@@ -39,6 +40,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
+import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 
 type AssetRow = typeof cAssets.$inferSelect;
@@ -130,7 +132,10 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
 
 @Injectable()
 export class AssetsService implements OnModuleInit {
-  constructor(private readonly llm: LlmService) {}
+  constructor(
+    private readonly llm: LlmService,
+    private readonly quota: QuotaService,
+  ) {}
 
   /**
    * 存量 AI 资产归类(幂等,ADR-025):已 ready 但还没挂目录的历史行(迁移前采纳的)
@@ -158,10 +163,10 @@ export class AssetsService implements OnModuleInit {
           .where(eq(cAssets.id, row.id));
         fixed++;
       } catch (err) {
-        console.error(`[assets] 存量归类失败 asset=${row.id}:`, err instanceof Error ? err.message : err);
+        log.error(`存量归类失败`, { assetId: row.id, err: err instanceof Error ? err.message : err });
       }
     }
-    console.log(`[assets] 存量 AI 资产归类完成:${fixed}/${rows.length}`);
+    log.info(`存量 AI 资产归类完成`, { fixed, total: rows.length });
   }
 
   /** 归属校验(所有项目域入口共用):不存在或不属于当前用户一律 404 */
@@ -196,9 +201,12 @@ export class AssetsService implements OnModuleInit {
    */
   async generateImageset(
     user: AuthUser,
+
     projectId: string,
     input: { entitySlug: string; slots?: string[] },
   ): Promise<{ id: string; slots: string[] }> {
+    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
+    await this.quota.assertAllowed(user.id);
     const project = (
       await db
         .select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt })
@@ -264,7 +272,7 @@ export class AssetsService implements OnModuleInit {
       const jobId = await queue.send(assetGenerateJob, { assetId });
       if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
     } catch (err) {
-      console.error(`[assets] imageset 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      log.error(`imageset 入队失败`, { assetId, err: err instanceof Error ? err.message : err });
       await db
         .update(cAssets)
         .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
@@ -277,9 +285,12 @@ export class AssetsService implements OnModuleInit {
   /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务,agent 两段式执行 */
   async generateVideo(
     user: AuthUser,
+
     projectId: string,
     input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
   ): Promise<{ id: string; status: string }> {
+    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
+    await this.quota.assertAllowed(user.id);
     await this.assertOwnedProject(user, projectId);
     if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
       throw new BadRequestException("首帧与人物主体参考至少传其一");
@@ -313,7 +324,7 @@ export class AssetsService implements OnModuleInit {
       const jobId = await queue.send(assetVideoJob, { assetId });
       if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
     } catch (err) {
-      console.error(`[assets] 视频任务入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      log.error(`视频任务入队失败`, { assetId, err: err instanceof Error ? err.message : err });
       await db
         .update(cAssets)
         .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
@@ -343,6 +354,7 @@ export class AssetsService implements OnModuleInit {
   /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
   async generate(
     user: AuthUser,
+
     projectId: string,
     input: {
       kind: "image";
@@ -359,6 +371,8 @@ export class AssetsService implements OnModuleInit {
       referenceAssetId?: string;
     },
   ): Promise<{ id: string; status: string }> {
+    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
+    await this.quota.assertAllowed(user.id);
     await this.assertOwnedProject(user, projectId);
     if (input.referenceAssetId) {
       await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
@@ -393,7 +407,7 @@ export class AssetsService implements OnModuleInit {
       if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
     } catch (err) {
       // 入队失败:资产直接标 failed(不悬在 pending),用户重试即可
-      console.error(`[assets] 入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      log.error(`入队失败`, { assetId, err: err instanceof Error ? err.message : err });
       await db
         .update(cAssets)
         .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
@@ -410,6 +424,8 @@ export class AssetsService implements OnModuleInit {
    * 且对「generating 但轮询 job 丢失」的在途任务允许手动续传(status 保持 generating)。
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
+    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
+    await this.quota.assertAllowed(user.id);
     const row = (
       await db
         .select({ id: cAssets.id, status: cAssets.status, kind: cAssets.kind, provenance: cAssets.provenance })
@@ -441,7 +457,7 @@ export class AssetsService implements OnModuleInit {
         const jobId = await queue.send(assetVideoJob, { assetId });
         if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
       } catch (err) {
-        console.error(`[assets] 视频重试入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+        log.error(`视频重试入队失败`, { assetId, err: err instanceof Error ? err.message : err });
         await db
           .update(cAssets)
           .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
@@ -455,7 +471,7 @@ export class AssetsService implements OnModuleInit {
       const jobId = await queue.send(assetGenerateJob, { assetId });
       if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
     } catch (err) {
-      console.error(`[assets] 重试入队失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      log.error(`重试入队失败`, { assetId, err: err instanceof Error ? err.message : err });
       await db
         .update(cAssets)
         .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
@@ -1104,7 +1120,7 @@ export class AssetsService implements OnModuleInit {
       try {
         await storage.put(key, new Uint8Array(part.buffer), part.mimetype);
       } catch (err) {
-        console.error(`[assets] 上传落盘失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+        log.error(`上传落盘失败`, { assetId, err: err instanceof Error ? err.message : err });
         await db.delete(cAssets).where(eq(cAssets.id, assetId));
         throw new ServiceUnavailableException("文件保存失败,请重试");
       }
@@ -1164,7 +1180,7 @@ export class AssetsService implements OnModuleInit {
       }
     } catch (err) {
       // 文件清理失败不阻塞行删除(孤儿文件由存储生命周期兜底);行删了引用方就已安全
-      console.error(`[assets] 删除文件失败 asset=${assetId}:`, err instanceof Error ? err.message : err);
+      log.error(`删除文件失败`, { assetId, err: err instanceof Error ? err.message : err });
     }
     await db.delete(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
     return { ok: true };

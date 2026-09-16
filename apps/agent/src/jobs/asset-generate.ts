@@ -10,6 +10,7 @@
  *   重试(server /retry 置回 pending 再入队)只补没有 ext 的槽位,已生成的直接跳过。
  * 失败自管:MVP 无队列重试,handler 不抛错(抛了也只标记 pg-boss 侧 failed),资产状态自己落。
  */
+import { log } from "../log";
 import { and, eq } from "drizzle-orm";
 import { cAssets, cLlmModels, cLlmProviders, cLlmRoutes } from "@actiwave/db";
 import type { ActiwaveDb } from "@actiwave/db/node";
@@ -18,6 +19,7 @@ import { createImageGenerator, degradeImageRequest, type Degradation, type Image
 import type { StorageAdapter } from "@actiwave/storage";
 import { assetGenerateJob, type QueueAdapter } from "@actiwave/queue";
 import { loadImageDataUrl } from "./asset-ref";
+import { recordPerCallUsage } from "./usage";
 
 /** 旧单张任务的 provenance 形态 */
 interface AssetGenerateInput {
@@ -72,7 +74,7 @@ async function generateOne(
   const degraded = degradeImageRequest({ prompt, width, height, subjectRefDataUrl }, generator.capabilities(), { model });
   if (degraded.fatal) throw new Error(degraded.fatal);
   if (degraded.degradations.length) {
-    console.warn(`[agent] 图片生成按${model ? ` ${model}` : ""} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
+    log.warn(`图片生成按${model ? ` ${model}` : ""} 能力降级: ${degraded.degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`);
   }
   const { images } = await generator.generate(degraded.request);
   if (images.length === 0) throw new Error("生成服务未返回图片");
@@ -118,11 +120,11 @@ export async function registerAssetGenerate(deps: {
             const one = await generateOne(generator, storage, `${dir}/${it.slot}`, it.prompt, it.width, it.height, undefined, model);
             it.ext = one.ext;
             taskDegradations.push(...one.degradations);
-            console.log(`[agent] asset ${assetId} slot=${it.slot} done (${model})`);
+            log.info(`asset ${assetId} slot=${it.slot} done (${model})`);
           } catch (err) {
             failed++;
             it.error = err instanceof Error ? err.message : "生成失败";
-            console.error(`[agent] asset ${assetId} slot=${it.slot} failed: ${it.error}`);
+            log.error(`asset ${assetId} slot=${it.slot} failed: ${it.error}`);
           }
           await db
             .update(cAssets)
@@ -136,14 +138,19 @@ export async function registerAssetGenerate(deps: {
             .update(cAssets)
             .set({ status: "failed", meta: { error: summary }, updatedAt: new Date() })
             .where(eq(cAssets.id, assetId));
-          console.error(`[agent] asset ${assetId} imageset failed: ${summary}`);
+          log.error(`asset ${assetId} imageset failed: ${summary}`);
           return;
         }
         await db
           .update(cAssets)
           .set({ status: "ready", storageKey: dir, provenance: { ...input, items, model, ...(taskDegradations.length ? { degradations: taskDegradations } : {}) }, meta: null, updatedAt: new Date() })
           .where(eq(cAssets.id, assetId));
-        console.log(`[agent] asset ${assetId} imageset ready → ${dir} ×${items.length}(${model})`);
+        // ADR-041:按成功槽位次数记流水(重试补生成时已成功槽位被跳过,不重复计费)
+        const succeededNow = items.length - failed;
+        if (succeededNow > 0) {
+          await recordPerCallUsage(db, { projectId: asset.projectId, skill: input.skill, model, units: succeededNow, kind: "image" });
+        }
+        log.info(`asset ${assetId} imageset ready → ${dir} ×${items.length}(${model})`);
         return;
       }
 
@@ -168,14 +175,15 @@ export async function registerAssetGenerate(deps: {
           updatedAt: new Date(),
         })
         .where(eq(cAssets.id, assetId));
-      console.log(`[agent] asset ${assetId} ready → ${key}(${model})`);
+      await recordPerCallUsage(db, { projectId: asset.projectId, skill: input.skill, model, units: 1, kind: "image" });
+      log.info(`asset ${assetId} ready → ${key}(${model})`);
     } catch (err) {
       const message = err instanceof Error ? err.message : "生成失败";
-      console.error(`[agent] asset ${assetId} failed: ${message}`);
+      log.error(`asset ${assetId} failed: ${message}`);
       await db
         .update(cAssets)
         .set({ status: "failed", meta: { error: message }, updatedAt: new Date() })
         .where(eq(cAssets.id, assetId));
     }
-  });
+  }, { teamSize: 2 });
 }

@@ -61,7 +61,9 @@ describe("generateStructured", () => {
       { model: "m", messages: [{ role: "user", content: "出个人物" }] },
       z.object({ name: z.string(), age: z.number() }),
     );
-    expect(out).toEqual({ name: "沈砚", age: 32 });
+    // ADR-041:回传 {data, usage}(此前旁路不记流水)
+    expect(out.data).toEqual({ name: "沈砚", age: 32 });
+    expect(out.usage).toBeDefined();
   });
 
   it("输出不符 schema → 报错含路径", async () => {
@@ -190,7 +192,9 @@ describe("extractJsonObjects + generateStructured 候选制(P-58 前身)", () =>
       { model: "m", messages: [] },
       z.object({ name: z.string(), age: z.number() }),
     );
-    expect(out).toEqual({ name: "沈砚", age: 32 });
+    // ADR-041:回传 {data, usage}(此前旁路不记流水)
+    expect(out.data).toEqual({ name: "沈砚", age: 32 });
+    expect(out.usage).toBeDefined();
   });
 
   it("字符串内的花括号不计深度", () => {

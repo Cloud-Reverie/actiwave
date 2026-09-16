@@ -3,14 +3,19 @@
  * 授权:全局 CasbinGuard(admin 有 `*` 通配;creator 域规则迁移已覆盖 /api/creator/projects/*)。
  * skill 执行用 SSE 流式(Fastify 原生 reply),文本增量已滤推理段;结束写 usage 流水。
  */
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpException, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "./llm.service";
+import { QuotaService } from "./quota.service";
 import { SKILLS, buildMessages } from "./skills";
+import { Semaphore } from "../../common/semaphore";
+
+/** SSE 生成并发上限(ADR-041):LLM 并发取决于前端触发量,进程内限流兜底 */
+const sseSlots = new Semaphore(4, 30_000);
 
 const ProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
@@ -51,7 +56,10 @@ const SkillSetSchema = z.object({
 
 @Controller("admin/llm")
 export class LlmAdminController {
-  constructor(private readonly llm: LlmService) {}
+  constructor(
+    private readonly llm: LlmService,
+    private readonly quota: QuotaService,
+  ) {}
 
   @Get("providers")
   listProviders() {
@@ -98,6 +106,12 @@ export class LlmAdminController {
     return this.llm.listUsage();
   }
 
+  /** 配额面板(ADR-041):启用窗口 + 平台窗口当前消耗 */
+  @Get("budgets")
+  async budgets() {
+    return { items: await this.quota.snapshot() };
+  }
+
   @Get("skills")
   listSkills() {
     return this.llm.listSkills();
@@ -125,7 +139,10 @@ export class LlmAdminController {
 
 @Controller("creator/projects")
 export class LlmSkillController {
-  constructor(private readonly llm: LlmService) {}
+  constructor(
+    private readonly llm: LlmService,
+    private readonly quota: QuotaService,
+  ) {}
 
   /** skill 列表(创作端展示"AI 助手能做什么") */
   @Get(":id/ai")
@@ -147,6 +164,24 @@ export class LlmSkillController {
       res.code(404).send({ message: `未知 skill "${skill}"` });
       return;
     }
+    // 成本闸门(ADR-041):超限直接 403/503(不是 SSE 错误事件,前端按普通失败处理)
+    try {
+      await this.quota.assertAllowed(user.id);
+    } catch (err) {
+      res.code(err instanceof HttpException ? err.getStatus() : 500).send({
+        message: err instanceof Error ? err.message : "额度检查失败",
+      });
+      return;
+    }
+    // 并发上限(ADR-041):拿不到槽位排队 30s,超时拒绝(仍走 SSE error 事件语义)
+    let release: () => void;
+    try {
+      release = await sseSlots.acquire();
+    } catch (err) {
+      res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
+      return;
+    }
+    try {
     // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
     const project = await this.llm.ownedProjectContext(user, projectId);
     const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
@@ -186,5 +221,8 @@ export class LlmSkillController {
       res.raw.write(`data: ${JSON.stringify({ type: "error", message: err instanceof Error ? err.message : "生成失败" })}\n\n`);
     }
     res.raw.end();
+    } finally {
+      release();
+    }
   }
 }

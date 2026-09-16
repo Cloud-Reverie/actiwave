@@ -458,3 +458,45 @@
   - **自动布局只动 y**:插值目标 x=节点当前列位(from.x),只插值 y;不再「纠回历史乱坐标」。历史版本恢复仍按 assignY 全量重排(语义不变)。
   - 连线锚点/走廊/MiniMap/fitView/服务端零改动——边每帧按 handle 实测矩形重算,节点任意移动自动跟随。
 - 后果:用户手调的列分配被服务端真正记住;拖到另一列后连线方位立即正确(回跳 U 环/正向侧出随列关系自动切换);存量布局首次加载被吸附归整到列位(存量本就落列,视觉上无感)。
+
+## ADR-041 · 上线前加固:备份/防爆破/日志/健康检查/成本闸门/改密/CORS(2026-09-16)
+
+> 触发:架构复盘(memory/research/architecture-review-2026-09.md)判定六项上线必改 + 用户反馈修订(备份只留 1 天、锁定为账号状态、日志消费端=SSH grep、探针并入监控页、配额可扩展、CORS 分环境)。方案全文 memory/research/launch-hardening-plan-2026-09.md(v2)。
+
+### ① 备份(简版)
+- `scripts/backup.sh`:每日 03:30 一份 `db-latest.sql.gz`(固定名永远只留最新)+ `deploy.sh` 迁移前 `db-predeploy.sql.gz`(各留 1 份);cron 由 deploy.sh 装 `/etc/cron.d/actiwave-backup`。**正式上线后升级规范流程**(多份滚动/异地/对象存储,与 S3 阶段合并)。
+- 取舍:不做 storage 卷备份与异地副本(上线简版),但保留一次性恢复演练要求。
+
+### ② 登录防爆破:双层
+- nginx 层:`CF-Connecting-IP` 限流键(map 兜底 remote_addr),login/register 精确 location 10r/m burst=5,其余 `/api/` 30r/s burst=60,超限 429(SSE 长连接不受影响)。
+- 应用层:`USER_STATUS_VALUES` 加 `locked` 账号状态(users 表加 login_failures/locked_until,迁移 0019),连续 5 次失败锁 15 分钟,**懒自动解锁**(过期后下次登录正确密码即恢复)——防「恶意锁他人账号」DoS;`/admin/users` 列表锁定徽标 + 解锁按钮(POST /api/admin/users/:id/unlock)。
+- 取舍:locked 只拦登录不踢 JWT 会话(已登录用户输错密码不该被踢出);guard 仍只硬拦 banned。
+
+### ③ 日志 + trace-id + 异常过滤器
+- pino + nestjs-pino(server)、裸 pino(agent/builder):JSON 单一格式,`LOG_LEVEL` 可调;compose 三服务 + postgres 统一 json-file 50m×3 轮转(防 P-48 磁盘重演)。
+- reqId:尊重入站 `x-request-id` 并回写响应头;ALS 中间件贯穿后续链路,业务 `log.*`(common/log)自动携带——wizard 三段 skill 链路可按同一 reqId grep。
+- 全局异常过滤器(AllExceptionsFilter):HttpException 透传;**Fastify 原生错误按 statusCode 透传**(multipart 413 等);未知异常 500 统一文案 + 堆栈仅入日志;错误响应恒 JSON(见 P-60)。
+- 消费端(一期明确不建日志系统):SSH `docker compose logs` 跟流/按 reqId grep/拉 5xx,命令入 memory/environment.md;多实例或检索需求出现时再加 Loki(否决 ELK)。
+
+### ④ 深度健康检查 + env zod
+- `GET /api/health/deep`(Public):DB select 1 / pgboss.version / storage 写读删三探针,任一失败整体 503;机器面给 deploy.sh(curl 升级为 deep),人看的入口在 /admin/monitor「依赖探针」区(与探针同源,随 1 分钟轮询)。
+- compose healthcheck:server=fetch /api/health(bookworm-slim 无 curl,用 node fetch)、web=fetch /、agent=DB 连通探针(`@actiwave/db/node` 一次性连接);均 start_period 兜底启动期。
+- env:config.ts 改 zod 全量校验,失败一次性报全部问题退出;生产强校验 JWT_SECRET 非默认 + APP_SECRET 必填。
+
+### ⑤ 成本闸门(可扩展配额模型)
+- `c_llm_budgets`(迁移 0020):scope(platform/tier/user)× period(daily/weekly/monthly)自然日历对齐(UTC);求值 user 覆盖 > tier > platform,多窗口并存任一超限即拒(平台 503/个人 403);配置行缓存 60s。**会员体系接缝 = QuotaService.tierKeyOf 一个函数**(现映射 creator 角色,会员表上线只改它+插配置行)。
+- 默认 seed(onModuleInit 幂等,env LLM_PLATFORM_DAILY_MILLI/LLM_USER_DAILY_MILLI 可调):platform/daily 50 元 + tier/free/daily 5 元/人。
+- 检查点:runSkillOnce(wizard 覆盖)、skill SSE 入口、assets 四个生成入口(单张/图组/视频/重试)。
+- usage 补齐(成本黑洞封口):agent 图(按成功槽位数)/视频(1 次)生成成功直插 c_llm_usage(按次价:c_llm_models.price_per_image_milli / 新列 price_per_call_milli——**价格配置暂走 SQL,UI 属 P1**);generateStructured 回传 usage 并落流水(此前 JSON skill 旁路不记)。
+- 并发:agent 图片队列 2 worker(pg-boss v10 无 teamSize,多注册 worker 实现)、SSE/wizard 各 4 槽信号量(排队 30s 超时 429)。
+- 面板:/admin/llm/usage 顶部配额卡片(GET /api/admin/llm/budgets,平台窗口带消耗进度条)。
+
+### ⑥ 改密码
+- `POST /api/users/me/password`(验旧密码,casbin 迁移 0019 插 `* /api/users/me/password *` 放行)+ /account 改密卡片;admin 重置沿用既有 PATCH /api/admin/users/:id 的 password 字段。**一期不做全 token 失效**:JWT 无版本号,旧 token ≤7 天自然过期,refresh 双令牌立项时一并解决。
+
+### ⑦ CORS 收紧 + builder 令牌
+- `enableCors({origin: allowlist})`,env CORS_ORIGINS(dev=localhost:3002,prod=actiwave.ai),空列表不注册——dev rewrites 与 prod nginx 实际均同源,收紧只为防第三方页面借浏览器跨域调 API;credentials 恒 false(Authorization 头方案)。
+- BUILDER_TOKEN 比较换 crypto.timingSafeEqual(防时序侧信道);全站 API 签名评估结论=不加(公开读无意义/登录靠限流锁定/业务靠 JWT+TLS),HMAC 防重放与 Turnstile 列 P1。
+
+### 验证
+- 全仓 vitest(含新增断言)+ 11 包 tsc 全绿;本地 dev 栈浏览器走查锁定/解锁/改密/deep/监控探针/配额面板;生产部署后逐项复核。

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { LoggerModule } from "nestjs-pino";
 import { AdminModule } from "./modules/admin/admin.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HealthModule } from "./modules/health/health.module";
@@ -12,6 +13,7 @@ import { LlmModule } from "./modules/llm/llm.module";
 import { AssetsModule } from "./modules/assets/assets.module";
 import { MonitorModule } from "./modules/monitor/monitor.module";
 import { QueueLifecycle } from "./infra/queue";
+import { env } from "./config";
 
 /**
  * 模块化单体:模块边界 = 未来拆服务的接缝。
@@ -21,7 +23,22 @@ import { QueueLifecycle } from "./infra/queue";
  * 构建执行已拆到 apps/builder(ADR-034):导出打包/平台构建在构建机 worker。
  */
 @Module({
-  imports: [HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule],
+  imports: [
+    // pino 请求/应用日志(ADR-041):JSON 输出,reqId 尊重入站 x-request-id 并回写响应头;
+    // /api/health 不记(容器 healthcheck 30s 一探会刷屏);鉴权头脱敏
+    LoggerModule.forRoot({
+      pinoHttp: {
+        level: env.LOG_LEVEL,
+        redact: {
+          paths: ["req.headers.authorization", "req.headers.cookie"],
+          censor: "[REDACTED]",
+        },
+        autoLogging: { ignore: (req) => req.url === "/api/health" },
+        customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
+      },
+    }),
+    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule,
+  ],
   providers: [QueueLifecycle],
 })
 export class AppModule {}

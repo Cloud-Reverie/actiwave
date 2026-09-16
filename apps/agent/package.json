@@ -11,13 +11,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@actiwave/api": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/generation": "workspace:*",
     "@actiwave/llm": "workspace:*",
     "@actiwave/queue": "workspace:*",
-    "drizzle-orm": "^0.45.2",
     "@actiwave/storage": "workspace:*",
-    "@actiwave/api": "workspace:*"
+    "drizzle-orm": "^0.45.2",
+    "pino": "^10.3.1"
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",

@@ -5,7 +5,7 @@ import {
   type Gender,
 } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
-import { meQueryKey, useBecomeCreator, useMe, useUpdateMe } from "@actiwave/api/react";
+import { meQueryKey, useBecomeCreator, useChangePassword, useMe, useUpdateMe } from "@actiwave/api/react";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -130,10 +130,85 @@ function AccountCard() {
         </p>
       )}
 
+      <ChangePasswordCard />
+
       <button className="ghost" onClick={logout}>
         退出登录
       </button>
     </>
+  );
+}
+
+/** 自助改密(ADR-041):旧密码 + 新密码 ×2,成功后原地提示 */
+function ChangePasswordCard() {
+  const changePassword = useChangePassword();
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwOk, setPwOk] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const invalid =
+    newPassword.length < 8 ||
+    newPassword !== confirmPassword ||
+    oldPassword.length === 0;
+
+  return (
+    <form
+      className="change-password-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setPwError(null);
+        setPwOk(false);
+        if (newPassword !== confirmPassword) {
+          setPwError("两次输入的新密码不一致");
+          return;
+        }
+        try {
+          await changePassword.mutateAsync({ oldPassword, newPassword });
+          setPwOk(true);
+          setOldPassword("");
+          setNewPassword("");
+          setConfirmPassword("");
+        } catch (err) {
+          setPwError(err instanceof ApiError ? err.message : "修改失败,请重试");
+        }
+      }}
+    >
+      <h2>修改密码</h2>
+      <label>
+        原密码
+        <input
+          type="password"
+          value={oldPassword}
+          onChange={(e) => setOldPassword(e.target.value)}
+          autoComplete="current-password"
+        />
+      </label>
+      <label>
+        新密码(至少 8 位)
+        <input
+          type="password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+      </label>
+      <label>
+        确认新密码
+        <input
+          type="password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+      </label>
+      {pwError && <p className="form-error">{pwError}</p>}
+      {pwOk && <p className="form-ok">密码已修改,下次登录请使用新密码</p>}
+      <button type="submit" className="ghost" disabled={changePassword.isPending || invalid}>
+        {changePassword.isPending ? "提交中…" : "修改密码"}
+      </button>
+    </form>
   );
 }
 

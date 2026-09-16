@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Patch, Post, Query } from "@nestjs/common";
 import {
   authCanQuerySchema,
+  ChangePasswordSchema,
   UpdateMeSchema,
   type AuthCanQuery,
+  type ChangePasswordInput,
   type UpdateMeInput,
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -39,5 +41,15 @@ export class UsersController {
   @Post("me/become-creator")
   async becomeCreator(@CurrentUser() user: AuthUser): Promise<PublicUser> {
     return this.users.becomeCreator(user.id);
+  }
+
+  /** 自助改密(ADR-041):验旧密码后更新;旧 token 不主动失效(≤7 天自然过期) */
+  @Post("me/password")
+  @HttpCode(200)
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ChangePasswordSchema)) input: ChangePasswordInput,
+  ): Promise<PublicUser> {
+    return this.users.changePassword(user.id, input.oldPassword, input.newPassword);
   }
 }

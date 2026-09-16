@@ -24,6 +24,7 @@ import {
   type InheritedRules,
 } from "@actiwave/api";
 import { users } from "@actiwave/db";
+import { log } from "../../common/log";
 import { applyFilters } from "../../infra/db/filters";
 import { CasbinService } from "../../common/casbin/casbin.service";
 import { UsersRepository } from "../users/users.repository";
@@ -125,6 +126,18 @@ export class AdminService {
         : await this.usersRepo.roleKeysOf(id);
     if (patch.roles !== undefined) await this.casbin.reload();
     return toPublicUser(user!, roleKeys);
+  }
+
+  /** 解锁账号(ADR-041):置回 active 并清失败计数/锁定期;对未锁定用户幂等无害 */
+  async unlock(id: string): Promise<PublicUser> {
+    const user = await this.usersRepo.adminUpdate(id, {
+      status: "active",
+      loginFailures: 0,
+      lockedUntil: null,
+    });
+    if (!user) throw new NotFoundException("用户不存在");
+    log.warn(`管理员解锁用户`, { userId: id, username: user.username });
+    return toPublicUser(user, await this.usersRepo.roleKeysOf(id));
   }
 
   // ---------- 角色管理(动态 RBAC:角色与路径规则均为数据) ----------

@@ -14,6 +14,8 @@ const validUser = {
   avatarUrl: null,
   gender: "undisclosed",
   status: "active",
+  loginFailures: 0,
+  lockedUntil: null,
   roles: ["user"],
 } as const;
 
