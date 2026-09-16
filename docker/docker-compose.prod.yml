@@ -73,6 +73,9 @@ services:
     build:
       context: ..
       dockerfile: apps/agent/Dockerfile
+    # 固定 hostname:心跳表按 (app, instance) 唯一,默认容器 ID 每次重建都变 →
+    # 每次部署积压一行"离线 agent"(2026-09-16 线上实测);固定后 upsert 同一行
+    hostname: agent
     restart: unless-stopped
     logging: *default-logging
     environment:

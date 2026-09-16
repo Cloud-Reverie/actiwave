@@ -57,6 +57,11 @@ export function startHeartbeat(client: { unsafe: (query: string, params?: string
       const proc = collectProc();
       const q = heartbeatUpsert("agent", hostname(), host, proc);
       await client.unsafe(q.text, q.values);
+      // 自清理:删除长期未见的心跳行(所有 app)——实例名变化(容器重建/换机)不再积压离线行;
+      // 7 天远宽于 90s 离线判定,正常实例不受影响。表恒为个位数行,每跳一次顺序扫描无成本
+      await client.unsafe(
+        `delete from service_heartbeats where seen_at < now() - interval '7 days'`,
+      );
     } catch (err) {
       log.warn(`心跳失败(下轮重试)`, { err: err instanceof Error ? err.message : String(err) });
     }
