@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>凌波 ActiWave · 投资人介绍 — AI 原生互动影游创作平台</title>
+<meta name="description" content="凌波 ActiWave:把一句故事种子,变成一部有影像、有分支、有选择的互动影游。游戏创作 Agent 全链路已上线。" />
+<style>
+  /* 与产品同一套「深水剧场」色板 */
+  :root{
+    --bg-abyss:#070d16; --bg-deep:#0d1523; --bg-island:#141e30; --bg-island-2:#1a2740;
+    --line:#22304a; --line-strong:#31435f;
+    --wave:#22d3ee; --wave-bright:#7dd3fc; --dream:#a78bfa; --dream-deep:#7c66e8; --moon:#f0d98c;
+    --ink:#e8ecf1; --ink-dim:#93a4bd; --ink-faint:#5c6f8c;
+    --grad-brand:linear-gradient(100deg,var(--wave-bright),var(--wave) 45%,var(--dream));
+    --r-md:12px; --r-lg:16px;
+    --shadow-pop:0 18px 60px rgba(0,0,0,.55);
+    --ease:cubic-bezier(.22,.9,.28,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg-abyss); color:var(--ink);
+    font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75; -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  ::selection{background:rgba(34,211,238,.3)}
+  a{color:var(--wave-bright);text-decoration:none}
+  img,video{display:block;max-width:100%}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 32px}
+
+  /* ---------- 顶部导航 ---------- */
+  .nav{
+    position:fixed;inset:0 0 auto;z-index:50;
+    backdrop-filter:blur(14px);background:rgba(7,13,22,.72);
+    border-bottom:1px solid rgba(34,48,74,.6);
+  }
+  .nav-inner{max-width:1120px;margin:0 auto;padding:14px 32px;display:flex;align-items:center;gap:20px}
+  .nav-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;color:var(--ink)}
+  .nav-brand img{width:30px;height:30px}
+  .nav-brand em{font-style:normal;font-size:12px;color:var(--wave-bright);font-weight:500;margin-left:2px}
+  .nav-links{margin-left:auto;display:flex;gap:22px;font-size:13px}
+  .nav-links a{color:var(--ink-dim);transition:color .2s}
+  .nav-links a:hover{color:var(--wave-bright)}
+  @media(max-width:860px){.nav-links{display:none}}
+
+  /* ---------- 入场与滚动动效 ---------- */
+  .rise{opacity:0;transform:translateY(26px);transition:opacity .8s var(--ease),transform .8s var(--ease)}
+  .rise.in{opacity:1;transform:none}
+  @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.25}}
+  @keyframes flow{to{stroke-dashoffset:-24}}
+  @keyframes gradmove{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+  @media(prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+    .rise{opacity:1;transform:none}
+    html{scroll-behavior:auto}
+  }
+
+  /* ---------- Hero ---------- */
+  .hero{position:relative;min-height:100svh;display:flex;align-items:center;overflow:hidden}
+  .hero-media{position:absolute;inset:0;z-index:0}
+  .hero-media video{width:100%;height:100%;object-fit:cover;opacity:.5}
+  .hero-media::after{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(70% 60% at 30% 40%,transparent,rgba(7,13,22,.5) 70%),
+      linear-gradient(180deg,rgba(7,13,22,.55),rgba(7,13,22,.35) 45%,var(--bg-abyss) 96%);
+  }
+  .hero-inner{position:relative;z-index:1;padding:140px 0 100px;width:100%}
+  .hero-badge{
+    display:inline-flex;align-items:center;gap:8px;
+    border:1px solid rgba(34,211,238,.35);border-radius:999px;
+    padding:6px 16px;font-size:12.5px;color:var(--wave-bright);
+    background:rgba(13,21,35,.55);backdrop-filter:blur(6px);
+  }
+  .hero-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--wave);animation:pulse-dot 2.2s infinite}
+  .hero h1{
+    margin:26px 0 8px;font-size:clamp(38px,5.6vw,64px);line-height:1.28;font-weight:800;letter-spacing:.01em;
+    max-width:16em;
+  }
+  .hero h1 .grad{
+    background:linear-gradient(100deg,var(--wave-bright),var(--wave),var(--dream),var(--wave-bright));
+    background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:gradmove 7s ease-in-out infinite;
+  }
+  .hero-sub{font-size:17px;color:var(--ink-dim);max-width:34em;margin:18px 0 34px}
+  .hero-sub b{color:var(--ink);font-weight:600}
+  .hero-cta{display:flex;gap:14px;flex-wrap:wrap}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;padding:12px 26px;border-radius:10px;
+    font-size:15px;font-weight:600;transition:transform .2s var(--ease),box-shadow .2s,filter .2s;cursor:pointer;
+  }
+  .btn-primary{background:var(--grad-brand);color:#062030;box-shadow:0 4px 24px rgba(34,211,238,.3)}
+  .btn-primary:hover{filter:brightness(1.1);transform:translateY(-2px)}
+  .btn-ghost{border:1px solid var(--line-strong);color:var(--ink);background:rgba(13,21,35,.5)}
+  .btn-ghost:hover{border-color:var(--wave);color:var(--wave-bright)}
+  .hero-meta{margin-top:26px;font-size:12px;color:var(--ink-faint)}
+  .hero-scroll{
+    position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:2;
+    font-size:12px;color:var(--ink-faint);text-align:center;animation:floaty 3.2s ease-in-out infinite;
+  }
+
+  /* ---------- 通用 section ---------- */
+  section{padding:96px 0}
+  .sec-kicker{font-size:13px;letter-spacing:.22em;color:var(--wave);font-weight:600;margin-bottom:12px}
+  .sec-title{font-size:clamp(26px,3.2vw,36px);font-weight:800;line-height:1.4;margin-bottom:14px}
+  .sec-desc{color:var(--ink-dim);max-width:44em;font-size:15.5px}
+  .sec-head{margin-bottom:44px}
+  .card{
+    background:linear-gradient(160deg,var(--bg-island),var(--bg-deep));
+    border:1px solid var(--line);border-radius:var(--r-lg);padding:26px;
+    transition:border-color .25s,transform .25s var(--ease);
+  }
+  .card:hover{border-color:rgba(34,211,238,.4);transform:translateY(-3px)}
+  .card h3{font-size:17px;margin:12px 0 8px}
+  .card p{font-size:14px;color:var(--ink-dim)}
+  .icon-chip{
+    width:42px;height:42px;border-radius:11px;display:grid;place-items:center;font-size:21px;
+    background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.25);
+  }
+
+  /* ---------- 一句话/三问题 ---------- */
+  .pitch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .pitch-grid .num{font-size:13px;color:var(--wave);font-weight:700;letter-spacing:.1em}
+  @media(max-width:860px){.pitch-grid{grid-template-columns:1fr}}
+
+  /* ---------- 创作 Agent 管线 ---------- */
+  #agent{background:linear-gradient(180deg,transparent,rgba(20,30,48,.5) 12%,rgba(20,30,48,.5) 88%,transparent)}
+  .pipeline{margin:40px 0 8px;display:flex;flex-direction:column;gap:0}
+  .stage{
+    position:relative;display:grid;grid-template-columns:120px 1fr;gap:24px;
+    padding:26px 28px;border:1px solid var(--line);border-radius:var(--r-lg);
+    background:linear-gradient(160deg,var(--bg-island),var(--bg-deep));
+  }
+  .stage + .stage{margin-top:34px}
+  .stage + .stage::before{
+    content:"";position:absolute;left:88px;top:-35px;height:34px;width:2px;
+    background:repeating-linear-gradient(180deg,var(--wave) 0 6px,transparent 6px 12px);
+    animation:flowline 1.6s linear infinite;
+  }
+  @keyframes flowline{to{background-position:0 24px}}
+  .stage-tag{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+  .stage-tag .big{font-size:30px}
+  .stage-tag .tag{
+    font-size:12px;color:var(--wave-bright);border:1px solid rgba(34,211,238,.3);
+    padding:2px 10px;border-radius:999px;white-space:nowrap;
+  }
+  .stage h3{font-size:19px;margin-bottom:8px}
+  .stage h3 small{font-size:12.5px;color:var(--ink-faint);font-weight:400;margin-left:10px}
+  .stage p{font-size:14px;color:var(--ink-dim);max-width:46em}
+  .stage .proof{
+    margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;
+  }
+  .chip{
+    font-size:12px;color:var(--ink-dim);background:rgba(26,39,64,.7);
+    border:1px solid var(--line);padding:3px 11px;border-radius:7px;
+  }
+  .chip b{color:var(--moon);font-weight:600}
+  @media(max-width:640px){.stage{grid-template-columns:1fr}.stage-tag{flex-direction:row;align-items:center}.stage+.stage::before{left:60px}}
+
+  .cap-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px}
+  @media(max-width:960px){.cap-grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.cap-grid{grid-template-columns:1fr}}
+  .cap{background:var(--bg-deep);border:1px solid var(--line);border-radius:var(--r-md);padding:20px}
+  .cap h4{font-size:14.5px;margin:10px 0 6px;color:var(--ink)}
+  .cap p{font-size:12.5px;color:var(--ink-dim)}
+
+  /* ---------- 内容资产 ---------- */
+  .asset-demo{display:grid;grid-template-columns:340px 1fr;gap:26px;align-items:stretch;margin-top:40px}
+  @media(max-width:860px){.asset-demo{grid-template-columns:1fr}}
+  .figure{position:relative;border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--line-strong)}
+  .figure img,.figure video{width:100%;height:100%;object-fit:cover}
+  .figure figcaption{
+    position:absolute;left:0;right:0;bottom:0;padding:26px 16px 12px;font-size:12px;color:var(--ink-dim);
+    background:linear-gradient(transparent,rgba(7,13,22,.9));
+  }
+  .figure .tag-float{
+    position:absolute;top:12px;left:12px;font-size:11px;color:var(--wave-bright);
+    background:rgba(7,13,22,.7);border:1px solid rgba(34,211,238,.3);padding:3px 10px;border-radius:999px;
+    backdrop-filter:blur(4px);
+  }
+
+  /* ---------- 运行时与交互 ---------- */
+  .runtime-demo{display:grid;grid-template-columns:1fr 400px;gap:26px;align-items:center;margin-top:36px}
+  @media(max-width:900px){.runtime-demo{grid-template-columns:1fr}}
+  .choice-panel{
+    background:linear-gradient(160deg,var(--bg-island-2),var(--bg-island));
+    border:1px solid var(--line-strong);border-radius:var(--r-lg);padding:22px;box-shadow:var(--shadow-pop);
+  }
+  .choice-panel .narr{font-size:13px;color:var(--ink-dim);margin-bottom:16px;line-height:1.8}
+  .choice-opt{
+    display:flex;gap:10px;align-items:center;width:100%;text-align:left;
+    background:rgba(13,21,35,.65);border:1px solid var(--line);border-radius:10px;
+    padding:12px 14px;color:var(--ink);font-size:13.5px;cursor:pointer;margin-top:10px;
+    transition:border-color .2s,transform .2s var(--ease),background .2s;
+  }
+  .choice-opt:hover{border-color:var(--wave);background:rgba(34,211,238,.08);transform:translateX(4px)}
+  .choice-opt .caret{color:var(--wave)}
+  .choice-opt small{display:block;color:var(--ink-faint);font-size:11.5px;margin-top:2px}
+  .play-log{
+    margin-top:16px;border-top:1px dashed var(--line);padding-top:14px;
+    font-size:12px;color:var(--moon);min-height:58px;line-height:1.9;
+  }
+  .play-log .dim{color:var(--ink-faint)}
+
+  /* ---------- 作品 ---------- */
+  .works-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  @media(max-width:900px){.works-grid{grid-template-columns:1fr}}
+  .work-card{overflow:hidden;padding:0;display:flex;flex-direction:column}
+  .work-cover{aspect-ratio:16/10;position:relative;overflow:hidden;background:var(--bg-island-2)}
+  .work-cover img,.work-cover video{width:100%;height:100%;object-fit:cover;transition:transform .6s var(--ease)}
+  .work-card:hover .work-cover img,.work-card:hover .work-cover video{transform:scale(1.045)}
+  .work-body{padding:20px 22px}
+  .work-body h3{font-size:18px;margin-bottom:6px}
+  .work-body p{font-size:13px;color:var(--ink-dim)}
+  .work-tags{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .cover-fallback{
+    width:100%;height:100%;display:grid;place-items:center;font-size:34px;
+    background:radial-gradient(120% 120% at 30% 20%,var(--bg-island-2),var(--bg-abyss));color:var(--ink-faint);
+  }
+
+  /* ---------- 架构 ---------- */
+  .arch{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:36px}
+  @media(max-width:960px){.arch{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.arch{grid-template-columns:1fr}}
+  .arch-layer{border:1px solid var(--line);border-radius:var(--r-md);padding:18px;background:var(--bg-deep)}
+  .arch-layer h4{font-size:14px;color:var(--wave-bright);margin-bottom:10px}
+  .arch-layer li{font-size:12.5px;color:var(--ink-dim);list-style:none;padding:5px 0;border-bottom:1px dashed rgba(34,48,74,.5)}
+  .arch-layer li:last-child{border-bottom:none}
+  .arch-layer li b{color:var(--ink);font-weight:500}
+  .principles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:30px}
+  @media(max-width:860px){.principles{grid-template-columns:1fr}}
+
+  /* ---------- 数据条 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:8px}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{
+    text-align:center;padding:26px 12px;border:1px solid var(--line);border-radius:var(--r-md);
+    background:linear-gradient(160deg,var(--bg-island),var(--bg-deep));
+  }
+  .stat .v{font-size:34px;font-weight:800;background:var(--grad-brand);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .stat .k{font-size:12.5px;color:var(--ink-dim);margin-top:4px}
+
+  /* ---------- 结尾 ---------- */
+  .finale{text-align:center;padding:110px 0 90px}
+  .finale h2{font-size:clamp(26px,3.4vw,38px);font-weight:800;max-width:20em;margin:0 auto 18px;line-height:1.5}
+  .finale p{color:var(--ink-dim);max-width:36em;margin:0 auto 32px;font-size:15px}
+  footer{border-top:1px solid var(--line);padding:26px 0;font-size:12px;color:var(--ink-faint)}
+  .foot-inner{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .foot-inner img{width:22px;height:22px;opacity:.8}
+  .foot-inner .sp{flex:1}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a class="nav-brand" href="#top"><img src="investor-assets/logo.svg" alt="ActiWave" />凌波<em>ActiWave</em></a>
+    <div class="nav-links">
+      <a href="#agent">创作 Agent</a>
+      <a href="#assets">内容管线</a>
+      <a href="#runtime">互动运行时</a>
+      <a href="#works">已上线作品</a>
+      <a href="#arch">技术架构</a>
+      <a href="https://actiwave.ai" target="_blank" rel="noopener">在线体验 ↗</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ================= HERO ================= -->
+<header class="hero" id="top">
+  <div class="hero-media">
+    <video autoplay muted loop playsinline poster="investor-assets/video-frame.jpg" aria-hidden="true">
+      <source src="investor-assets/rainstop-beat.mp4" type="video/mp4" />
+    </video>
+  </div>
+  <div class="hero-inner wrap">
+    <span class="hero-badge"><span class="dot"></span>已上线运营 · actiwave.ai · 真实作品可试玩</span>
+    <h1>把一句故事种子,<br />变成一部<span class="grad">有影像、有分支、<br />有选择的互动影游</span>。</h1>
+    <p class="hero-sub">
+      凌波 ActiWave 是 AI 原生的互动影游创作平台。<b>游戏创作 Agent</b> 从世界观、剧本、
+      角色定妆到分镜视频全链路生成;自研互动运行时把生成的内容直接变成
+      <b>可玩、可发布、可打包成独立 App</b> 的作品。
+    </p>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="#agent">看创作 Agent 怎么工作 ↓</a>
+      <a class="btn btn-ghost" href="https://actiwave.ai/works/01a08c24-470c-79f4-aa0f-5a7493c29b26/play" target="_blank" rel="noopener">在线试玩《雨停之前》↗</a>
+    </div>
+    <p class="hero-meta">本页背景视频 = 平台 AI 生成的真实分镜片段(非概念演示)。</p>
+  </div>
+  <div class="hero-scroll">向下探索<br />⌄</div>
+</header>
+
+<!-- ================= 一句话与三问题 ================= -->
+<section id="pitch">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">WHY ACTIWAVE</div>
+      <h2 class="sec-title">互动内容的需求一直在,缺的是「生产关系」的重构。</h2>
+      <p class="sec-desc">
+        互动影游(交互式电影/分支叙事游戏)同时吃「影视表达力」与「游戏参与感」两块需求,
+        但传统做法需要编剧 + 分镜 + 美术 + 视频 + 程序五工种协同。ActiWave 把这五件事
+        收敛到一个 Agent 工作流里,创作者只需要会讲故事。
+      </p>
+    </div>
+    <div class="pitch-grid">
+      <div class="card rise">
+        <span class="num">01 / 创作门槛</span>
+        <h3>从团队到一个人</h3>
+        <p>传统互动影游是多工种项目制;ActiWave 的创作者用自然语言驱动 Agent,画布上只做导演式微调——剧本、画面、视频、交互逻辑全部由平台产出。</p>
+      </div>
+      <div class="card rise">
+        <span class="num">02 / AI 视频的一致性</span>
+        <h3>从抽卡到工业管线</h3>
+        <p>AI 视频单看惊艳,连起来就「换脸换场景」。平台用<b>设定集锚点 + 视觉槽位 + 风格锚点</b>三层约束,把生成从「开盲盒」变成可复现、可定向重生成的生产流程。</p>
+      </div>
+      <div class="card rise">
+        <span class="num">03 / 内容与引擎解耦</span>
+        <h3>内容是自己的资产</h3>
+        <p>剧本不是某家大模型的私有输出,而是平台自有的三层 DSL。生成后端可插拔(MiniMax 已接入,更多厂商在适配),内容资产与运行时永久归平台与创作者。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 游戏创作 Agent(核心) ================= -->
+<section id="agent">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">THE GAME CREATION AGENT</div>
+      <h2 class="sec-title">游戏创作 Agent:从故事种子到可玩游戏的全链路。</h2>
+      <p class="sec-desc">
+        这不是「接个聊天框」式的 AI 功能,而是一条有确定产物、可回放、可干预的生产管线。
+        每个环节的输出都是结构化资产(设定卡 / 分支图 / 分镜 / 图片 / 视频),
+        进入同一套运行时即可游玩;任何一层不满意,都可以定向重生成而不推翻其他层。
+      </p>
+    </div>
+
+    <div class="pipeline">
+      <div class="stage rise">
+        <div class="stage-tag"><span class="big">🌱</span><span class="tag">剧本 Agent · 文本</span></div>
+        <div>
+          <h3>叙事向导:一句话 → 完整互动剧本<small>wizard.* 技能族</small></h3>
+          <p>创作者输入故事种子,Agent 依次完成:润色叙事根与画风 → 定稿世界观(自动生成 4~6 张设定集实体卡 + 游戏变量)→ 生成故事线前段(5 个剧情分镜 + 1 张交互选择卡)→ 补写正负双结局。剧本直接落在自研三层 DSL 上,而非散文文本。</p>
+          <div class="proof">
+            <span class="chip">产物 = <b>可运行的剧本</b>,不是聊天文本</span>
+            <span class="chip">设定集 → 分支图 → 分镜 <b>三层模型</b></span>
+            <span class="chip">选择卡 / 变量 / 守卫 <b>原生支持</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage rise">
+        <div class="stage-tag"><span class="big">🎭</span><span class="tag">设定 Agent · 一致性</span></div>
+        <div>
+          <h3>实体卡与定妆:给 AI 世界钉上锚点<small>codex.entity.* 技能族</small></h3>
+          <p>角色、场景、物品都是一等「实体卡」。Agent 先扩写人设/氛围(profile.expand),再为每张卡生成视觉锚点:人物 = 头像特写 + 全身四朝向共 5 张图组;场景 = 全景定场图。后续所有镜头自动拼装这些锚点,保证同一个角色在任何镜头里都长一个样。</p>
+          <div class="proof">
+            <span class="chip">人物图组 <b>5 槽位</b>,场景/物品 <b>独立槽位</b></span>
+            <span class="chip">风格锚点 <b>跨镜头锁画风</b></span>
+            <span class="chip">定向重生成 <b>单卡单槽位可重做</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage rise">
+        <div class="stage-tag"><span class="big">🎬</span><span class="tag">影像 Agent · 视频</span></div>
+        <div>
+          <h3>分镜到影像:每一拍都是生成的电影镜头<small>shot.beat.videoprompt + 生成 Worker</small></h3>
+          <p>影像 Agent 把每一拍(beats)的镜位、运镜、光影、对白转成「画面定格 + 运动时间轴」双提示词,走「首帧先行 → 图生视频」两段式管线。生成由独立 Worker 异步执行:自我再投递轮询不占死等、按模型能力自动降级、按槽位标注失败可断点重试。</p>
+          <div class="proof">
+            <span class="chip">MiniMax <b>image-01 / 海螺视频</b> 真实渠道</span>
+            <span class="chip">任务队列 + <b>状态机容错</b></span>
+            <span class="chip">真实作品 <b>15 个分镜视频全量生成</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage rise">
+        <div class="stage-tag"><span class="big">🕹️</span><span class="tag">运行时 · 可玩</span></div>
+        <div>
+          <h3>生成即游戏:同一套引擎跑站内与独立 App<small>runtime-core · Web / Flutter</small></h3>
+          <p>所有产物汇进自研状态机运行时:视频拍自动连播、双缓冲换拍零卡顿、选择卡停驻等玩家决策、变量与守卫驱动分支与多结局。引擎一份 TS 单源,浏览器里走 React 壳,独立 App 里经 JS 桥跑在 Flutter 壳内——创作一次,两处可玩。</p>
+          <div class="proof">
+            <span class="chip">浏览器 <b>免安装试玩</b></span>
+            <span class="chip">一键导出 <b>macOS 独立 App</b>(已上线)</span>
+            <span class="chip">iOS / Android 引擎桥 <b>已验证</b></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cap-grid">
+      <div class="cap rise"><span class="icon-chip">🧩</span><h4>技能注册表,运营可改</h4><p>10 个生成技能全部配置化:提示词三段结构、输出格式、正反例、参数三层覆盖,管理员在后台即可调优,不改代码。</p></div>
+      <div class="cap rise"><span class="icon-chip">🔌</span><h4>生成后端可插拔</h4><p>适配器层隔离厂商差异,模型按能力表自动降级;换厂商/换模型零业务代码,内容资产与引擎不受绑定。</p></div>
+      <div class="cap rise"><span class="icon-chip">💰</span><h4>成本有闸门</h4><p>逐笔用量流水 + 日/周/月配额(平台/创作者档位/个人),超额熔断;并发信号量与全局限流,账单不失控。</p></div>
+      <div class="cap rise"><span class="icon-chip">🔭</span><h4>全链路可观测</h4><p>结构化日志 + 请求级 trace-id 贯穿 API/Worker,健康探针覆盖 DB/队列/存储;上线加固(备份/防爆破/锁定)已完成。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 内容资产与一致性 ================= -->
+<section id="assets">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">CONSISTENCY BY DESIGN</div>
+      <h2 class="sec-title">为什么 ActiWave 的 AI 影像能「连成一部戏」。</h2>
+      <p class="sec-desc">
+        单帧精美不难,难的是整部戏同一个人、同一个场景、同一种画风。
+        以下素材全部来自平台真实作品《雨停之前》的生产管线,未经人工修图。
+      </p>
+    </div>
+    <div class="asset-demo">
+      <figure class="figure rise">
+        <span class="tag-float">角色卡 · 定妆锚点</span>
+        <img src="investor-assets/character-portrait.jpg" alt="AI 生成的角色定妆照(实习医生)" />
+        <figcaption>人物图组之「头像特写」:后续每个镜头的人物一致性参考</figcaption>
+      </figure>
+      <figure class="figure rise">
+        <span class="tag-float">分镜视频 · 首帧先行 → 图生视频</span>
+        <video controls muted loop playsinline poster="investor-assets/video-frame.jpg">
+          <source src="investor-assets/rainstop-beat-2.mp4" type="video/mp4" />
+        </video>
+        <figcaption>真实分镜片段:场景、人物、光影由设定锚点 + 双提示词共同约束</figcaption>
+      </figure>
+    </div>
+    <figure class="figure rise" style="margin-top:26px;max-height:380px">
+      <span class="tag-float">场景卡 · 定场锚点</span>
+      <img src="investor-assets/scene-establishing.jpg" alt="AI 生成的场景定场图(雨夜站台)" style="max-height:380px" />
+      <figcaption>场景定场图:同一地点在不同分镜中复用同一视觉锚点</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= 互动运行时 ================= -->
+<section id="runtime">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">PLAYABLE BY DEFAULT</div>
+      <h2 class="sec-title">生成的终点不是视频文件,而是「可以玩」。</h2>
+      <p class="sec-desc">
+        运行时是一台确定性状态机:SELECT_STORYLINE(选角)→ RENDER_BEAT(逐拍演出)→
+        SHOW_CHOICES(交互抉择)→ 变量结算 → 分支路由 → END(结局)。
+        点击下面这张选择卡,体验一次真实的分支逻辑。
+      </p>
+    </div>
+    <div class="runtime-demo">
+      <figure class="figure rise" style="min-height:280px">
+        <video autoplay muted loop playsinline poster="investor-assets/video-frame.jpg" aria-label="分镜演出">
+          <source src="investor-assets/rainstop-beat.mp4" type="video/mp4" />
+        </video>
+        <figcaption>演出层:视频拍自动连播 · 选择卡出现时画面停驻保留</figcaption>
+      </figure>
+      <div class="choice-panel rise" id="choice-demo">
+        <p class="narr">便利店的灯还亮着。你把湿透的琴盒靠在门边,听见她对电话里说「我今晚不回去了」。雨没有要停的意思。</p>
+        <button class="choice-opt" data-fx="trust">
+          <span class="caret">▸</span>
+          <span>把伞递给她,问一句「你也睡不着吗」<small>效果:trust +1 → 解锁「共撑一把伞」分支</small></span>
+        </button>
+        <button class="choice-opt" data-fx="clues">
+          <span class="caret">▸</span>
+          <span>注意到她胸前的工作牌,默默记下医院名字<small>效果:clues +1 → 通向「再次相遇」分支</small></span>
+        </button>
+        <button class="choice-opt" data-fx="none">
+          <span class="caret">▸</span>
+          <span>什么也不说,等雨停<small>无变量变更 → 默认线,剧情继续</small></span>
+        </button>
+        <div class="play-log" id="play-log"><span class="dim">引擎待命:SELECT_OPTION(optionId) → 结算变量 → 路由下一镜…</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 已上线作品 ================= -->
+<section id="works">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">SHIPPED, NOT PROMISED</div>
+      <h2 class="sec-title">已上线的真实作品:今天就能玩。</h2>
+      <p class="sec-desc">平台不是 Demo。三部完整作品已在 actiwave.ai 公开,浏览器直接试玩,其中《雨停之前》全 15 个分镜视频由 Agent 真实生成(另两部封面为 AI 宣传示意图)。</p>
+    </div>
+    <div class="works-grid">
+      <a class="card work-card rise" href="https://actiwave.ai/works/01a08c24-470c-79f4-aa0f-5a7493c29b26/play" target="_blank" rel="noopener">
+        <div class="work-cover">
+          <video muted loop playsinline preload="metadata" poster="investor-assets/video-frame.jpg" onmouseenter="this.play()" onmouseleave="this.pause()">
+            <source src="investor-assets/rainstop-beat.mp4" type="video/mp4" />
+          </video>
+        </div>
+        <div class="work-body">
+          <h3>雨停之前</h3>
+          <p>失业的大提琴手 × 急诊科实习医生。同一个台风夜,同一家亮着灯的便利店——两个人都在等雨停,等的东西却不一样。</p>
+          <div class="work-tags"><span class="chip">双线叙事</span><span class="chip">7 镜 15 拍</span><span class="chip">全视频生成</span><span class="chip">多结局</span></div>
+        </div>
+      </a>
+      <a class="card work-card rise" href="https://actiwave.ai/works/01a0829d-a758-761a-a52a-96756c907433" target="_blank" rel="noopener">
+        <div class="work-cover"><img src="investor-assets/cover-changye.jpg" alt="《长夜烬明》宣传封面(AI 示意)" /></div>
+        <div class="work-body">
+          <h3>长夜烬明</h3>
+          <p>质胤十年的北狄王子 × 满门战死的女将军。宫变前夜,两个最不可能联手的人决定赌一次。28 个分镜、五次抉择、六个结局,含守卫条件触发的真结局。</p>
+          <div class="work-tags"><span class="chip">双主角权谋</span><span class="chip">28 分镜</span><span class="chip">6 结局</span><span class="chip">变量守卫</span></div>
+        </div>
+      </a>
+      <a class="card work-card rise" href="https://actiwave.ai/works/01a081c1-0e4d-7864-90cb-28cd69622ce6" target="_blank" rel="noopener">
+        <div class="work-cover"><img src="investor-assets/cover-wudu.jpg" alt="《雾都疑云》宣传封面(AI 示意)" /></div>
+        <div class="work-body">
+          <h3>雾都疑云</h3>
+          <p>民国上海,一桩委托把侦探与记者先后卷入雾夜疑案。选择你的视角——线索与信任决定三种结局。平台引擎的完整验证剧本。</p>
+          <div class="work-tags"><span class="chip">双视角</span><span class="chip">3 实体卡</span><span class="chip">3 结局</span><span class="chip">线索变量</span></div>
+        </div>
+      </a>
+    </div>
+
+    <div class="stats" style="margin-top:44px">
+      <div class="stat rise"><div class="v">3</div><div class="k">已上线完整作品</div></div>
+      <div class="stat rise"><div class="v">10</div><div class="k">创作 Agent 技能(可配置)</div></div>
+      <div class="stat rise"><div class="v">2</div><div class="k">运行时形态(Web / 独立 App)</div></div>
+      <div class="stat rise"><div class="v">100%</div><div class="k">展示影像均为平台真实生成</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 技术架构 ================= -->
+<section id="arch">
+  <div class="wrap">
+    <div class="sec-head rise">
+      <div class="sec-kicker">ARCHITECTURE</div>
+      <h2 class="sec-title">为「内容平台」而非「一次性 Demo」而建的架构。</h2>
+    </div>
+    <div class="arch">
+      <div class="arch-layer rise"><h4>体验层</h4><ul><li><b>创作端</b> 画布栈 + 向导</li><li><b>消费端</b> 公开试玩 / 下载</li><li><b>管理端</b> 角色/技能/成本</li><li>一站三区 · Next.js</li></ul></div>
+      <div class="arch-layer rise"><h4>领域服务层</h4><ul><li><b>NestJS 模块化单体</b></li><li>LLM 网关(路由/配额)</li><li>发布快照 · 版本化</li><li>RBAC 动态权限(Casbin)</li></ul></div>
+      <div class="arch-layer rise"><h4>Agent 执行层</h4><ul><li><b>生成 Worker</b>(图/视频)</li><li><b>导出 Builder</b>(Flutter 构建)</li><li>pg-boss 队列 + 心跳</li><li>状态机容错 · 断点重试</li></ul></div>
+      <div class="arch-layer rise"><h4>内容与引擎层</h4><ul><li><b>三层剧本 DSL</b>(自研)</li><li><b>runtime-core</b> TS 单源</li><li>PostgreSQL 一库三用</li><li>产物可打包 .awpkg</li></ul></div>
+    </div>
+    <div class="principles">
+      <div class="card rise"><h3>① 内容模型自有</h3><p>设定集 → 分支图 → 分镜的三层剧本格式是平台核心资产,不绑定任何生成后端。作品可版本化、可快照、可独立分发。</p></div>
+      <div class="card rise"><h3>② 一套运行时,多种壳</h3><p>站内试玩与独立导出共用同一引擎,TS 单源经 JS 桥复用到 Flutter。不为单一壳写死逻辑,新平台 = 新壳而非新引擎。</p></div>
+      <div class="card rise"><h3>③ 生成后端可插拔</h3><p>MiniMax 已接入,LibTV 等候选在适配器层评估。模型能力差异由降级引擎吸收,核心创作流不被任何厂商绑架。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 结尾 ================= -->
+<section class="finale">
+  <div class="wrap rise">
+    <div class="sec-kicker">THE WAVE AHEAD</div>
+    <h2>影视的表达力 × 游戏的参与感,<br />由 Agent 把创作权交还给讲故事的人。</h2>
+    <p>ActiWave 已完成从「故事种子」到「可玩作品」的全链路闭环并上线运营。下一步:更多生成后端、更长的叙事、移动双端正式发行,以及面向创作者的模板与资产市场。</p>
+    <a class="btn btn-primary" href="https://actiwave.ai" target="_blank" rel="noopener">现在就去体验 actiwave.ai ↗</a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <img src="investor-assets/logo.svg" alt="" />
+    <span>凌波 ActiWave · AI 原生互动影游创作平台</span>
+    <span class="sp"></span>
+    <span>凌波逐浪,梦起千章</span>
+    <span>2026</span>
+  </div>
+</footer>
+
+<script>
+  // 滚动入场
+  const io = new IntersectionObserver(
+    (entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("in")),
+    { threshold: 0.12 }
+  );
+  document.querySelectorAll(".rise").forEach((el, i) => {
+    el.style.transitionDelay = (i % 4) * 60 + "ms";
+    io.observe(el);
+  });
+
+  // 选择卡交互演示:真实模拟引擎的变量结算与路由
+  const logs = {
+    trust: '✓ SELECT_OPTION → trust +1<br>✓ 守卫 {trust ≥ 1} 满足 → 路由「共撑一把伞」<br><span class="dim">该分支通向温暖结局线</span>',
+    clues: '✓ SELECT_OPTION → clues +1<br>✓ 记录线索实体 → 路由「再次相遇」<br><span class="dim">线索将在后续分镜被引用</span>',
+    none: '✓ SELECT_OPTION → 无变量变更<br>✓ 走默认边 → 剧情顺序推进<br><span class="dim">沉默也是一种选择</span>',
+  };
+  document.querySelectorAll("#choice-demo .choice-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const log = document.getElementById("play-log");
+      log.style.opacity = 0;
+      setTimeout(() => {
+        log.innerHTML = logs[btn.dataset.fx];
+        log.style.transition = "opacity .3s";
+        log.style.opacity = 1;
+      }, 160);
+    });
+  });
+
+  // Hero 视频兜底:个别浏览器策略拦截自动播放时静默回退到封面帧
+  document.querySelectorAll("video[autoplay]").forEach((v) => {
+    v.play().catch(() => {});
+  });
+</script>
+</body>
+</html>
