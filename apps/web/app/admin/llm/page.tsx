@@ -10,9 +10,11 @@ import {
   useAdminLlmRegisterModel,
   useAdminLlmToggleProvider,
 } from "@actiwave/api/react";
-import type { LlmModelCreateInput, LlmProviderInfo } from "@actiwave/api";
+import type { LlmModelCreateInput, LlmProviderInfo, LlmModelInfo } from "@actiwave/api";
 import { ListView } from "@/components/list-view";
 import { Select } from "@/components/select";
+import { api } from "@actiwave/api/client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
 
@@ -25,6 +27,7 @@ export default function AdminLlmModelsPage() {
         { key: "model", header: "模型", render: (m) => <span className="mono">{m.model}</span> },
         { key: "modality", header: "模态", render: (m) => MODALITY_LABEL[m.modality] ?? m.modality },
         { key: "providerName", header: "渠道", render: (m) => m.providerName },
+        { key: "pricing", header: "价格(毫元;token 价按千 tokens)", render: m => <ModelPricing key={m.id} model={m} /> },
         { key: "enabled", header: "状态", render: (m) => (m.enabled ? "启用" : "停用") },
       ]}
       rows={data?.items}
@@ -206,4 +209,15 @@ function ProvidersSection() {
       {error && <p className="form-error">{error}</p>}
     </section>
   );
+}
+
+function ModelPricing({ model }: { model: LlmModelInfo }) {
+  const qc = useQueryClient(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const fields = model.modality === 'chat' ? ['pricePromptMilli', 'priceCompletionMilli'] as const : model.modality === 'image' ? ['pricePerImageMilli'] as const : model.modality === 'video' ? ['pricePerCallMilli', 'priceVideo6Milli', 'priceVideo10Milli'] as const : ['pricePerCallMilli'] as const;
+  const labels = { pricePromptMilli: '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: '统一按次(覆盖全部规格)', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
+  return <form className="admin-inline-form" onSubmit={async e => {
+    e.preventDefault(); if (busy) return; setBusy(true); setError(''); const form = new FormData(e.currentTarget);
+    try { await api.adminLlmModelPricing(model.id, Object.fromEntries(fields.map(f => [f, form.get(f) === '' ? null : Number(form.get(f))]))); await qc.invalidateQueries({ queryKey: ['admin', 'llm', 'models'] }); }
+    catch (e) { setError(e instanceof Error ? e.message : '保存失败'); } finally { setBusy(false); }
+  }}>{fields.map(f => <label key={f}>{labels[f]} <input name={f} type="number" min="0" max="2000000000" defaultValue={model[f] ?? ''} placeholder="未配置" style={{ width: 90 }} /></label>)}<button disabled={busy}>保存价格</button>{error && <span role="alert">{error}</span>}</form>;
 }

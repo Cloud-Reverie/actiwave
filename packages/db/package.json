@@ -17,6 +17,11 @@
       "types": "./dist/jobs.d.ts",
       "import": "./dist/jobs.js",
       "require": "./dist/jobs.cjs"
+    },
+    "./budget": {
+      "types": "./dist/budget.d.ts",
+      "import": "./dist/budget.js",
+      "require": "./dist/budget.cjs"
     }
   },
   "files": [
@@ -48,6 +53,9 @@
     "*": {
       "jobs": [
         "./dist/jobs.d.ts"
+      ],
+      "budget": [
+        "./dist/budget.d.ts"
       ]
     }
   }

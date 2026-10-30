@@ -136,7 +136,8 @@ import {
   LlmModelCreateSchema,
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
-  LlmBudgetWindowSchema,
+  BudgetSnapshotSchema, BudgetReservationSchema, BudgetAdjustmentSchema,
+  type BudgetSnapshot, type BudgetReservation,
   LlmUsageItemSchema,
   LlmSkillInfoSchema,
   LlmSkillSetSchema,
@@ -611,8 +612,13 @@ export const api = {
   adminLlmUsage: (): Promise<{ items: LlmUsageItem[] }> =>
     request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
   /** 配额面板(ADR-041):启用窗口 + 平台当前消耗 */
-  adminLlmBudgets: (): Promise<{ items: Array<LlmBudgetWindow> }> =>
-    request("GET", "/api/admin/llm/budgets").then((d) => z.object({ items: z.array(LlmBudgetWindowSchema) }).parse(d)),
+  adminLlmBudgets: (): Promise<BudgetSnapshot> =>
+    request("GET", "/api/admin/llm/budgets").then(d => BudgetSnapshotSchema.parse(d)),
+  creatorQuota: (): Promise<BudgetSnapshot> => request('GET', '/api/creator/tasks/quota').then(d => BudgetSnapshotSchema.parse(d)),
+  adminLlmReconciliation: (): Promise<{ items: BudgetReservation[] }> => request('GET', '/api/admin/llm/reconciliation').then(d => z.object({ items: z.array(BudgetReservationSchema) }).parse(d)),
+  adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
+  adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
+  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
   adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>

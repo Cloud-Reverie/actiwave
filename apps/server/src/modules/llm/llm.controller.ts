@@ -3,8 +3,9 @@
  * 授权:全局 CasbinGuard(admin 有 `*` 通配;creator 域规则迁移已覆盖 /api/creator/projects/*)。
  * skill 执行用 SSE 流式(Fastify 原生 reply),文本增量已滤推理段;结束写 usage 流水。
  */
-import { Body, Controller, Delete, Get, HttpException, Param, Patch, Post, Put, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpException, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
+import { BudgetControlInputSchema, BudgetReconcileSchema, ModelPricingSchema } from "@actiwave/api";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -106,7 +107,22 @@ export class LlmAdminController {
   /** 配额面板(ADR-041):启用窗口 + 平台窗口当前消耗 */
   @Get("budgets")
   async budgets() {
-    return { items: await this.quota.snapshot() };
+    return this.quota.snapshot();
+  }
+
+  @Get('reconciliation')
+  reconciliation() { return this.quota.unresolved(); }
+  @Post('reconciliation/:operationId')
+  @HttpCode(200)
+  reconcile(@CurrentUser() user: AuthUser, @Param('operationId', new ZodValidationPipe(z.uuid())) operationId: string,
+    @Body(new ZodValidationPipe(BudgetReconcileSchema)) body: z.infer<typeof BudgetReconcileSchema>) {
+    return this.quota.reconcile({ ...body, operationId, actorId: user.id });
+  }
+  @Put('budget-control')
+  budgetControl(@Body(new ZodValidationPipe(BudgetControlInputSchema)) body: z.infer<typeof BudgetControlInputSchema>) { return this.quota.control(body); }
+  @Patch('models/:id/pricing')
+  modelPricing(@Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(ModelPricingSchema)) body: z.infer<typeof ModelPricingSchema>) {
+    return this.llm.setPricing(id, body);
   }
 
   @Get("skills")
@@ -149,6 +165,7 @@ export class LlmSkillController {
 
   /** 执行 skill:SSE 流式返回(滤推理段后的正文增量),结束落 usage 流水 */
   @Post(":id/ai/:skill")
+  @HttpCode(200)
   async run(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) projectId: string,
@@ -159,15 +176,6 @@ export class LlmSkillController {
     const def = SKILLS[skill];
     if (!def) {
       res.code(404).send({ message: `未知 skill "${skill}"` });
-      return;
-    }
-    // 成本闸门(ADR-041):超限直接 403/503(不是 SSE 错误事件,前端按普通失败处理)
-    try {
-      await this.quota.assertAllowed(user.id);
-    } catch (err) {
-      res.code(err instanceof HttpException ? err.getStatus() : 500).send({
-        message: err instanceof Error ? err.message : "额度检查失败",
-      });
       return;
     }
     // 并发上限(ADR-041):拿不到槽位排队 30s,超时在 SSE 响应头发出前返回 429
@@ -186,7 +194,6 @@ export class LlmSkillController {
       const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
       const messages = buildMessages(def, override, { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined });
       if (stream.signal.aborted) return;
-      stream.open();
       try {
         // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认
         const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
@@ -197,30 +204,32 @@ export class LlmSkillController {
           temperature:
             override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
         });
+        const operationId = await this.quota.beginChat(resolved, req, { userId: user.id, projectId, skill });
+        const provider = this.quota.meteredProvider(resolved, { userId: user.id, projectId, skill }, operationId);
+        stream.open();
         // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
-        for await (const ev of streamOrChat(resolved.provider, req)) {
+        for await (const ev of streamOrChat(provider, req)) {
           if (ev.type === "delta") {
             stream.write({ type: "delta", text: ev.text });
           } else {
             stream.write({ type: "done", usage: ev.usage });
-            if (ev.usage) {
-              void this.llm.recordUsage({
-                userId: user.id,
-                projectId,
-                skill,
-                model: resolved.model,
-                promptTokens: ev.usage.promptTokens,
-                completionTokens: ev.usage.completionTokens,
-              });
-            }
+
           }
         }
       } catch (err) {
-        stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败" });
+        if (!res.raw.headersSent) res.code(err instanceof HttpException ? err.getStatus() : 500).send({ message: err instanceof Error ? err.message : '生成失败' });
+        else stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败" });
       }
     } finally {
       stream.finish();
       release();
     }
   }
+}
+
+@Controller('creator/tasks')
+export class CreatorQuotaController {
+  constructor(private readonly quota: QuotaService) {}
+  @Get('quota')
+  quotaSnapshot(@CurrentUser() user: AuthUser) { return this.quota.snapshot(user.id); }
 }

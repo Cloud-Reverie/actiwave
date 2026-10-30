@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { cAssets, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
+import { cLlmModels, cLlmProviders, cLlmRoutes, cBudgetReservations, cAssets, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
 import { queue } from '../src/infra/queue';
 import { storage } from '../src/infra/storage';
@@ -58,10 +58,15 @@ it('二十次并发导出受理只有一个任务,其余明确 409', async () =>
 
 it('资产/执行记录/导出记录在入队异常或 null 时全部回滚', async () => {
   const f = await fixture();
+  const [provider] = await db.insert(cLlmProviders).values({ name: randomUUID(), type: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: 'unused-before-call' }).returning();
+  const [model] = await db.insert(cLlmModels).values({ providerId: provider!.id, model: randomUUID(), modality: 'image', pricePerImageMilli: 0 }).returning();
+  await db.insert(cLlmRoutes).values({ skill: 'test', modelId: model!.id }).onConflictDoUpdate({ target: cLlmRoutes.skill, set: { modelId: model!.id } });
   const send = vi.spyOn(queue, 'send').mockRejectedValueOnce(new Error('injected queue outage'));
   const image = await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/assets/generate`, headers: f.auth,
     payload: { kind: 'image', prompt: 'p', skill: 'test' } });
   expect(image.statusCode).toBe(503);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await db.select().from(cBudgetReservations)).toHaveLength(0);
   expect(await db.select().from(cAssets).where(eq(cAssets.projectId, f.projectId))).toHaveLength(0);
   expect(await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.projectId, f.projectId))).toHaveLength(0);
   send.mockResolvedValueOnce(null);

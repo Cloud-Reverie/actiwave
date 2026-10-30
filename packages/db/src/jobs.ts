@@ -1,8 +1,9 @@
 /** 任务持久化协议(ADR-042/W2)。纯数据库函数,server/agent/builder 共用。 */
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
+import { BudgetError, generationActual, markReservation, reserveGeneration, settle } from './budget';
 import type { ActiwaveDb } from './client';
-import { cAssets, cExportJobs, cGenerationExecutions, cLlmUsage, cProjects } from './schema';
+import { cAssets, cExportJobs, cGenerationExecutions, cBudgetReservations } from './schema';
 
 export type JobTransaction = Parameters<Parameters<ActiwaveDb['transaction']>[0]>[0];
 export type GenerationExecution = typeof cGenerationExecutions.$inferSelect;
@@ -104,19 +105,23 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
   return db.transaction(async tx => {
     const [run] = await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id));
     if (!run) return null;
-    if (run.assetId) await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, run.assetId)).for('update');
+    const asset = run.assetId ? (await tx.select({ kind: cAssets.kind }).from(cAssets).where(eq(cAssets.id, run.assetId)).for('update'))[0] : null;
     const [updated] = await tx.update(cGenerationExecutions).set({ ...fields, updatedAt: new Date() })
       .where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.leaseToken, token),
         inArray(cGenerationExecutions.status, ['running', 'calling', 'submitted', 'materializing']),
         sql`${cGenerationExecutions.leaseExpiresAt} > now()`)).returning();
     if (updated?.result?.url && updated.context) {
-      // 成功调用与费用身份一并持久化,下载/转存失败也不能抹掉已发生的费用。
-      const [project] = await tx.select({ id: cProjects.id, ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, updated.projectId));
-      const isVideo = !!updated.vendorTaskId;
-      await tx.insert(cLlmUsage).values({ operationId: updated.id, userId: project?.ownerId ?? null,
-        projectId: project?.id ?? null, skill: String(updated.input.skill ?? ''), model: updated.context.model,
-        costMilli: (isVideo ? updated.context.pricePerCallMilli : updated.context.pricePerImageMilli) ?? 0,
-      }).onConflictDoNothing({ target: cLlmUsage.operationId });
+      await reserveGeneration(tx, updated, asset?.kind === 'video' ? 'video' : 'image');
+      const [reservation] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, updated.id));
+      if (reservation?.pricing && reservation.heldMilli !== null) {
+        try { await settle(tx, updated.id, generationActual(reservation.pricing, asset?.kind === 'video' ? 'video' : 'image', updated.input)); }
+        catch (error) { if (!(error instanceof BudgetError)) throw error; await markReservation(tx, updated.id, 'needs_reconciliation', error.message); }
+      }
+      else await markReservation(tx, updated.id, 'needs_reconciliation', '旧调用价格缺失,产物可取回但费用需人工核对');
+    } else if (updated?.status === 'needs_reconciliation' || updated?.status === 'failed' && (run.status === 'calling' || run.vendorTaskId)) {
+      await markReservation(tx, updated.id, 'needs_reconciliation', updated.error ?? '渠道结果和费用待核对');
+    } else if (updated?.status === 'failed') {
+      await markReservation(tx, updated.id, 'released', '渠道调用前失败,确认未发生费用');
     }
     if (updated?.assetId) await syncGenerationAsset(tx, updated.assetId);
     return updated ?? null;

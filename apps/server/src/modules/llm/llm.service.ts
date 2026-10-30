@@ -22,7 +22,7 @@ import { db } from "../../infra/db/client";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
-import { QuotaService } from "./quota.service";
+import { QuotaService, type MeteredRoute } from "./quota.service";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -166,7 +166,7 @@ export class LlmService {
   }
 
   /** 解析某 skill 的路由 → 实例化 provider(进程内缓存 provider 实例,配置改动即失效重建) */
-  async resolve(skill: string): Promise<{ provider: LLMProvider; model: string; maxTokens?: number; temperature?: number }> {
+  async resolve(skill: string): Promise<MeteredRoute & { model: string; maxTokens?: number; temperature?: number }> {
     const rows = await db
       .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
       .from(cLlmRoutes)
@@ -180,6 +180,11 @@ export class LlmService {
     }
     return {
       provider: this.instantiate(row.provider.type, row.provider.baseUrl, row.provider.apiKeyEnc),
+      providerId: row.provider.id, modelId: row.model.id,
+      context: { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model,
+        pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
+        pricePromptMilli: row.model.pricePromptMilli, priceCompletionMilli: row.model.priceCompletionMilli,
+        priceVersion: `${row.model.id}:${row.model.pricePromptMilli}:${row.model.priceCompletionMilli}` },
       model: row.model.model,
       maxTokens: row.route.maxTokens ?? undefined,
       temperature: row.route.temperature !== null ? row.route.temperature / 100 : undefined,
@@ -203,55 +208,6 @@ export class LlmService {
       log.warn(`skill "${skill}" 模型 ${model} 参数降级: ${degradations.map((d) => `${d.field} ${d.from}→${d.to}`).join("; ")}`, { skill, model });
     }
     return request;
-  }
-
-  /** 用量落库(失败不阻塞主流程;成本=token×单价 或 按次×单价,毫元) */
-  async recordUsage(input: {
-    userId?: string;
-    projectId?: string;
-    skill: string;
-    model: string;
-    promptTokens: number;
-    completionTokens: number;
-    /** 按次计费(ADR-041):图/视频等按次模型传次数;kind 决定用哪个价格列 */
-    perCall?: { units: number; kind: "image" | "call" };
-  }): Promise<void> {
-    try {
-      // 单价按模型名快照查(模型可能已删,查不到就记 0 成本,token 仍留痕)
-      const m = (
-        await db
-          .select({ model: cLlmModels, provider: cLlmProviders })
-          .from(cLlmModels)
-          .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-          .where(eq(cLlmModels.model, input.model))
-          .limit(1)
-      )[0];
-      const perCallPrice = m
-        ? (input.perCall?.kind === "image"
-            ? m.model.pricePerImageMilli
-            : m.model.pricePerCallMilli) ?? 0
-        : 0;
-      const costMilli = input.perCall
-        ? input.perCall.units * perCallPrice
-        : m
-          ? Math.ceil(
-              ((input.promptTokens * (m.model.pricePromptMilli ?? 0) +
-                input.completionTokens * (m.model.priceCompletionMilli ?? 0)) /
-                1000),
-            )
-          : 0;
-      await db.insert(cLlmUsage).values({
-        userId: input.userId,
-        projectId: input.projectId,
-        skill: input.skill,
-        model: input.model,
-        promptTokens: input.promptTokens,
-        completionTokens: input.completionTokens,
-        costMilli,
-      });
-    } catch {
-      // 用量记录是旁路,失败不影响主流程
-    }
   }
 
   /** admin:渠道列表(key 掩码)/ 新建 / 删除 */
@@ -301,6 +257,12 @@ export class LlmService {
   async registerModel(input: { providerId: string; model: string; modality: LlmModelRow["modality"] }) {
     const [row] = await db.insert(cLlmModels).values(input).returning();
     return { id: row!.id };
+  }
+
+  async setPricing(id: string, input: Partial<Pick<typeof cLlmModels.$inferInsert, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) {
+    const rows = await db.update(cLlmModels).set(input).where(eq(cLlmModels.id, id)).returning();
+    if (!rows.length) throw new NotFoundException('模型不存在');
+    return { ok: true };
   }
 
   async listModels() {
@@ -483,8 +445,7 @@ export class LlmService {
     opts.signal?.throwIfAborted();
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
-    // 成本闸门(ADR-041):超限抛 403(个人)/503(平台),由调用方转错误事件
-    await this.quota.assertAllowed(opts.userId);
+
     const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
     const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
     // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认——skill 页所见即所得,路由退为渠道默认
@@ -496,32 +457,9 @@ export class LlmService {
       temperature:
         override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
     });
-    if (opts.schema) {
-      // ADR-041:structured 路径同样落 usage(此前旁路不记,JSON skill 成本缺失)
-      const { data, usage } = await generateStructured(resolved.provider, req, opts.schema);
-      if (usage) {
-        void this.recordUsage({
-          userId: opts.userId,
-          projectId: opts.projectId,
-          skill,
-          model: resolved.model,
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-        });
-      }
-      return { data, usage };
-    }
-    const out = await resolved.provider.chat(req);
-    if (out.usage) {
-      void this.recordUsage({
-        userId: opts.userId,
-        projectId: opts.projectId,
-        skill,
-        model: resolved.model,
-        promptTokens: out.usage.promptTokens,
-        completionTokens: out.usage.completionTokens,
-      });
-    }
+    const provider = this.quota.meteredProvider(resolved, { ...opts, skill });
+    if (opts.schema) return generateStructured(provider, req, opts.schema);
+    const out = await provider.chat(req);
     return { data: out.content as T, usage: out.usage };
   }
 }

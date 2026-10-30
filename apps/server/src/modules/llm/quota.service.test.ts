@@ -1,31 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
-vi.mock('../../infra/db/client', () => ({ db: {} }));
-import { QuotaService, type BudgetRow } from './quota.service';
-
-function quota(rows: BudgetRow[], spent = 150) {
-  const q = new QuotaService();
-  const internals = q as unknown as {
-    enabledBudgets(): Promise<BudgetRow[]>;
-    tierKeyOf(id: string): Promise<string>;
-    spentMilli(row: BudgetRow): Promise<number>;
-  };
-  vi.spyOn(internals, 'enabledBudgets').mockResolvedValue(rows);
-  vi.spyOn(internals, 'tierKeyOf').mockResolvedValue('free');
-  vi.spyOn(internals, 'spentMilli').mockResolvedValue(spent);
-  return q;
-}
-const tier: BudgetRow = { scope: 'tier', scopeKey: 'free', period: 'daily', limitMilli: 100 };
-const user: BudgetRow = { scope: 'user', scopeKey: 'u', period: 'daily', limitMilli: 1000 };
-describe('QuotaService overrides', () => {
-  it('个人日特批覆盖档位日限额', async () => {
-    await expect(quota([tier, user]).assertAllowed('u')).resolves.toBeUndefined();
+import { describe, expect, it } from 'vitest';
+import { chatActual, quoteCost, windowStart } from '@actiwave/db/budget';
+const context = { providerType: 'mock', baseUrl: '', model: 'm', priceVersion: 'v1', pricePerImageMilli: 100, pricePerCallMilli: 200, pricePromptMilli: 10, priceCompletionMilli: 20 };
+describe('预算报价与 UTC 窗口', () => {
+  it('日周月起点跨年对齐', () => {
+    const at = new Date('2027-01-03T23:59:59Z');
+    expect(windowStart('daily', at).toISOString()).toBe('2027-01-03T00:00:00.000Z');
+    expect(windowStart('weekly', at).toISOString()).toBe('2026-12-28T00:00:00.000Z');
+    expect(windowStart('monthly', at).toISOString()).toBe('2027-01-01T00:00:00.000Z');
   });
-  it('个人特批仍受平台总额约束', async () => {
-    await expect(quota([tier, user, { ...tier, scope: 'platform', scopeKey: '*' }]).assertAllowed('u'))
-      .rejects.toMatchObject({ status: 503 });
+  it('缺少价格和输出上限拒绝,显式零价可接受', () => {
+    expect(() => quoteCost({ ...context, pricePerImageMilli: null }, 'image')).toThrow(/价格/);
+    expect(() => quoteCost(context, 'chat', { inputBytes: 100 })).toThrow(/上限/);
+    expect(quoteCost({ ...context, pricePerImageMilli: 0 }, 'image')).toBe(0);
   });
-  it('按周期覆盖,不会绕过档位月限额', async () => {
-    await expect(quota([user, { ...tier, period: 'monthly' }]).assertAllowed('u'))
-      .rejects.toMatchObject({ status: 403 });
+  it('输入上界/输出上限报价,按实际 token 结算;缺 usage 不是零', () => {
+    expect(quoteCost(context, 'chat', { inputBytes: 1000, maxTokens: 2000 })).toBe(50);
+    expect(chatActual(context, { promptTokens: 100, completionTokens: 200 })).toBe(5);
+    expect(chatActual(context)).toBeNull();
   });
 });

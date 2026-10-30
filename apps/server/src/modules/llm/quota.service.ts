@@ -1,131 +1,99 @@
-/**
- * 配额服务(ADR-041 成本闸门):c_llm_budgets 窗口求值 + 消耗统计 + 熔断判定。
- *
- * 设计要点(可扩展性约束):
- * - 周期是数据(daily/weekly/monthly 枚举),自然日历对齐(date_trunc,UTC);
- * - 作用域三级:platform(兜底) < tier(会员档) < user(覆盖/特批);求值平台行独立约束;个人窗口逐周期取 user 命中行 >
- *   tier 命中行,多窗口并存时任一超限即拒;
- * - tierKeyOf 是会员体系唯一接缝:现在以角色映射(creator=高配档),将来会员表上线
- *   只改这一个函数 + 插配置行,检查逻辑零改动;
- * - 配置行缓存 60s:配额不追求强一致,防的是刷爆不是精确计费。
- */
-import { HttpException, Injectable } from "@nestjs/common";
-import { and, eq, gte, sql } from "drizzle-orm";
-import { cLlmBudgets, cLlmUsage, roles, userRoles } from "@actiwave/db";
-import { db } from "../../infra/db/client";
-import { log } from "../../common/log";
-
-export interface BudgetRow {
-  scope: "platform" | "tier" | "user";
-  scopeKey: string;
-  period: "daily" | "weekly" | "monthly";
-  limitMilli: number;
-}
-
-const PERIOD_LABEL: Record<BudgetRow["period"], string> = {
-  daily: "今日",
-  weekly: "本周",
-  monthly: "本月",
-};
+/** 预占/结算统一门面。HTTP 映射留接线层,金额逻辑由 server/agent 共用 @actiwave/db/budget。 */
+import { HttpException, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { cGenerationExecutions, cBudgetReservations, cBudgetControl, type GenerationContext } from '@actiwave/db';
+import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle } from '@actiwave/db/budget';
+import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
+import type { ChatRequest, ChatResult, LLMProvider, TokenUsage } from '@actiwave/llm';
+import { db } from '../../infra/db/client';
+export { windowStart } from '@actiwave/db/budget';
+export interface MeteredRoute { provider: LLMProvider; providerId: string; modelId: string; context: GenerationContext }
+export interface CallOwner { userId?: string; projectId?: string; skill: string }
 
 @Injectable()
 export class QuotaService {
-  private cache: { at: number; rows: BudgetRow[] } | null = null;
-  private static readonly CACHE_MS = 60_000;
-
-  /** 熔断判定:任一适用窗口超限抛 403(个人/tier)或 503(平台);全部未超静默返回 */
-  async assertAllowed(userId?: string): Promise<void> {
-    const rows = await this.enabledBudgets();
-    if (rows.length === 0) return;
-    const tier = userId ? await this.tierKeyOf(userId) : null;
-    // 平台总额独立生效;个人规则按周期选择 user > tier。
-    const applicable = rows.filter(
-      (r) =>
-        (userId && r.scope === "user" && r.scopeKey === userId) ||
-        (tier && r.scope === "tier" && r.scopeKey === tier &&
-          !rows.some((u) => u.scope === 'user' && u.scopeKey === userId && u.period === r.period)) ||
-        r.scope === "platform",
-    );
-    for (const row of applicable) {
-      const spent = await this.spentMilli(row, userId ?? null);
-      if (spent >= row.limitMilli) {
-        const isPlatform = row.scope === "platform";
-        log.warn(`配额熔断`, { scope: row.scope, period: row.period, spent, limit: row.limitMilli, userId: userId ?? null });
-        throw new HttpException(
-          isPlatform
-            ? `平台${PERIOD_LABEL[row.period]}生成额度已用完,请额度重置后再试`
-            : `你的${PERIOD_LABEL[row.period]}生成额度已用完,请额度重置后再试或升级会员`,
-          isPlatform ? 503 : 403,
-        );
+  async reserveGeneration(tx: JobTransaction, run: GenerationExecution, kind: 'image' | 'video') {
+    try { return await reserveGeneration(tx, run, kind); } catch (e) { this.rethrow(e); }
+  }
+  private rethrow(e: unknown): never { if (e instanceof BudgetError) throw new HttpException(e.message, e.status); throw e; }
+  async control(input: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) {
+    await db.transaction(async tx => { await lockBudget(tx); await tx.update(cBudgetControl).set(input).where(eq(cBudgetControl.id, 'global')); });
+    return { ok: true };
+  }
+  snapshot(userId?: string) { return db.transaction(tx => budgetSnapshot(tx, userId)); }
+  async unresolved() {
+    const rows = await db.select().from(cBudgetReservations).orderBy(cBudgetReservations.acceptedAt);
+    return { items: rows.filter(r => r.status === 'needs_reconciliation' || r.status === 'held' && r.acceptedAt.getTime() < Date.now() - 30 * 60_000).map(r => ({ ...r, acceptedAt: r.acceptedAt.toISOString(), updatedAt: r.updatedAt.toISOString() })) };
+  }
+  async reconcile(input: { operationId: string; actorId: string; actualMilli: number; reason: string; idempotencyKey: string }) {
+    try { const r = await db.transaction(tx => reconcile(tx, input)); return { ...r, createdAt: r.createdAt.toISOString() }; } catch (e) { this.rethrow(e); }
+  }
+  /** SSE 可先预占再写响应头;structured 则由包装器按最终补充后的请求预占。 */
+  async beginChat(route: MeteredRoute, req: ChatRequest, owner: CallOwner) {
+    req.signal?.throwIfAborted();
+    const inputBytes = req.messages.reduce((n, m) => n + Buffer.byteLength(m.content, 'utf8') + 256, 0);
+    try {
+      return await db.transaction(async tx => {
+        const [op] = await tx.insert(cGenerationExecutions).values({ projectId: owner.projectId ?? '', status: 'running', providerId: route.providerId, modelId: route.modelId,
+          context: route.context, input: { skill: owner.skill, inputBytes, maxTokens: req.maxTokens,
+            promptSha256: createHash('sha256').update(JSON.stringify(req.messages)).digest('hex') },
+          leaseExpiresAt: new Date(Date.now() + 180_000), nextDispatchAt: new Date(Date.now() + 180_000) }).returning();
+        await reserve(tx, { operationId: op!.id, userId: owner.userId, projectId: owner.projectId, kind: 'chat', quote: quoteCost(route.context, 'chat', { inputBytes, maxTokens: req.maxTokens }), pricing: route.context });
+        return op!.id;
+      });
+    } catch (e) { this.rethrow(e); }
+  }
+  meteredProvider(route: MeteredRoute, owner: CallOwner, prepared?: string): LLMProvider {
+    const service = this, raw = route.provider;
+    let usedPrepared = false;
+    const begin = async (req: ChatRequest) => {
+      if (prepared && usedPrepared) throw new Error('一次预占不能复用为第二次渠道调用');
+      if (prepared) { usedPrepared = true; return prepared; }
+      return service.beginChat(route, req, owner);
+    };
+    const track = async (id: string, usage?: TokenUsage) => {
+      const cost = chatActual(route.context, usage);
+      await db.transaction(async tx => {
+        await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)).for('update');
+        if (cost === null) await markReservation(tx, id, 'needs_reconciliation', '渠道已返回但缺少 token 用量,费用待核对');
+        else await settle(tx, id, cost, usage);
+        await tx.update(cGenerationExecutions).set({ status: cost === null ? 'needs_reconciliation' : 'succeeded', leaseExpiresAt: null, updatedAt: new Date() }).where(eq(cGenerationExecutions.id, id));
+      });
+    };
+    const start = async (id: string, req: ChatRequest) => {
+      if (req.signal?.aborted) {
+        await db.transaction(async tx => { await markReservation(tx, id, 'released', '取消发生在渠道调用前'); await tx.update(cGenerationExecutions).set({ status: 'failed', leaseExpiresAt: null }).where(eq(cGenerationExecutions.id, id)); });
+        req.signal.throwIfAborted();
       }
-    }
+      const claimed = await db.update(cGenerationExecutions).set({ status: 'calling' }).where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.status, 'running'), sql`${cGenerationExecutions.leaseExpiresAt} > now()`)).returning({ id: cGenerationExecutions.id });
+      if (!claimed.length) throw new HttpException('调用预占已过期,请重新发起', 409);
+      const timer = setInterval(() => { void db.update(cGenerationExecutions).set({ leaseExpiresAt: new Date(Date.now() + 180_000), heartbeatAt: new Date() })
+        .where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.status, 'calling'))).catch(() => {}); }, 10_000);
+      return () => clearInterval(timer);
+    };
+    const uncertain = (id: string) => db.transaction(async tx => {
+      await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)).for('update');
+      await markReservation(tx, id, 'needs_reconciliation', '调用中断或响应/结算未确认,保留预占等待核对');
+      await tx.update(cGenerationExecutions).set({ status: 'needs_reconciliation', leaseExpiresAt: null, updatedAt: new Date() })
+        .where(eq(cGenerationExecutions.id, id));
+    });
+    const chat = async (req: ChatRequest, direct = false): Promise<ChatResult> => {
+      const id = await begin(req), stop = await start(id, req);
+      try { const out = await (direct && raw.chatDirect ? raw.chatDirect(req) : raw.chat(req)); await track(id, out.usage); return out; }
+      catch (e) { await uncertain(id); throw e; } finally { stop(); }
+    };
+    return { name: raw.name, capabilities: () => raw.capabilities(), chat: req => chat(req),
+      ...(raw.chatDirect ? { chatDirect: (req: ChatRequest) => chat(req, true) } : {}),
+      async *stream(req) {
+        const id = await begin(req), stop = await start(id, req); let done = false;
+        try {
+          for await (const event of raw.stream(req)) {
+            if (event.type === 'done') { await track(id, event.usage); done = true; }
+            yield event;
+          }
+        } finally { stop(); if (!done) await uncertain(id); }
+      },
+    };
   }
-
-  /** 各启用窗口的当前消耗(admin 预算面板用;platform 汇总,其余行给配置值) */
-  async snapshot(): Promise<Array<BudgetRow & { spentMilli: number | null }>> {
-    const rows = await this.enabledBudgets();
-    return Promise.all(
-      rows.map(async (r) => ({
-        ...r,
-        // 平台窗口给全平台消耗;user/tier 行是「每人限额」语义,单值消耗无意义
-        spentMilli: r.scope === "platform" ? await this.spentMilli(r, null) : null,
-      })),
-    );
-  }
-
-  private async enabledBudgets(): Promise<BudgetRow[]> {
-    if (this.cache && Date.now() - this.cache.at < QuotaService.CACHE_MS) {
-      return this.cache.rows;
-    }
-    const rows = await db
-      .select({
-        scope: cLlmBudgets.scope,
-        scopeKey: cLlmBudgets.scopeKey,
-        period: cLlmBudgets.period,
-        limitMilli: cLlmBudgets.limitMilli,
-      })
-      .from(cLlmBudgets)
-      .where(eq(cLlmBudgets.enabled, true));
-    this.cache = { at: Date.now(), rows };
-    return rows;
-  }
-
-  /** 窗口内消耗(毫元):平台行=全量 sum,user/tier 行=该用户 sum */
-  private async spentMilli(row: BudgetRow, userId: string | null): Promise<number> {
-    const since = windowStart(row.period);
-    const conditions = [gte(cLlmUsage.createdAt, since)];
-    if (row.scope !== "platform") {
-      if (!userId) return 0;
-      conditions.push(eq(cLlmUsage.userId, userId));
-    }
-    const [agg] = await db
-      .select({ total: sql<number>`coalesce(sum(${cLlmUsage.costMilli}), 0)`.mapWith(Number) })
-      .from(cLlmUsage)
-      .where(and(...conditions));
-    return agg?.total ?? 0;
-  }
-
-  /** 会员体系接缝(ADR-041):tier 档位键。现为角色映射(有 creator 角色=高配档);
-   *  会员表上线后改为查会员档位,配置行与检查逻辑均不动。 */
-  private async tierKeyOf(userId: string): Promise<string> {
-    const rows = await db
-      .select({ key: roles.key })
-      .from(userRoles)
-      .innerJoin(roles, eq(roles.id, userRoles.roleId))
-      .where(eq(userRoles.userId, userId));
-    return rows.some((r) => r.key === "creator") ? "creator" : "free";
-  }
-}
-
-/** 周期窗口起点(自然日历,UTC):daily=日初 / weekly=周一初 / monthly=月初 */
-export function windowStart(period: BudgetRow["period"]): Date {
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const d = now.getUTCDate();
-  if (period === "daily") return new Date(Date.UTC(y, m, d));
-  if (period === "monthly") return new Date(Date.UTC(y, m, 1));
-  // weekly:周一为周初(getUTCDay 周日=0 → 回退 6 天)
-  const day = (now.getUTCDay() + 6) % 7;
-  return new Date(Date.UTC(y, m, d - day));
 }

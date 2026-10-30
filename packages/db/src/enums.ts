@@ -43,3 +43,5 @@ export const EXPORT_TARGET_VALUES = ["macos-app"] as const;
 
 /** 计费调用身份:calling 后结果不明不能自动重提,materializing 可续传已返回产物。 */
 export const GENERATION_EXECUTION_STATUS_VALUES = ["queued", "running", "calling", "submitted", "materializing", "succeeded", "failed", "needs_reconciliation"] as const;
+export const BUDGET_MODE_VALUES = ['shadow', 'enforce'] as const;
+export const RESERVATION_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation'] as const;

@@ -27,6 +27,14 @@ beforeAll(async () => {
   await truncateUsers();
   app = await createTestApp();
   pg = postgres(process.env.DATABASE_URL!, { max: 1 });
+  const providerId = randomUUID(), modelId = randomUUID();
+  await pg`insert into c_llm_providers (id,name,type,base_url,api_key_enc) values (${providerId},'w3-video-seed','mock','https://mock.local',${encryptSecret('mock', process.env.APP_SECRET!)}) on conflict(name) do nothing`;
+  const [provider] = await pg`select id from c_llm_providers where name='w3-video-seed'`;
+  await pg`update c_llm_providers set enabled=true where id=${provider!.id}`;
+  await pg`insert into c_llm_models (id,provider_id,model,modality,price_per_call_milli) values (${modelId},${provider!.id},'seed-video','video',0) on conflict(provider_id,model) do nothing`;
+  const [model] = await pg`select id from c_llm_models where provider_id=${provider!.id} and model='seed-video'`;
+  await pg`insert into c_llm_routes(skill,model_id) values ('video.beat',${model!.id}) on conflict(skill) do update set model_id=excluded.model_id`;
+
 });
 
 afterAll(async () => {
@@ -186,14 +194,19 @@ describe("视频生成 e2e(ADR-027)", () => {
   const appSecret = process.env.APP_SECRET ?? "test-app-secret";
   let videoAssetId: string;
 
-  it("worker:无视频路由 → failed 且文案指向 admin 配置入口", async () => {
+  it("受理需有效路由;受理后渠道禁用在调用前失败并释放预占", async () => {
     const res = await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/assets/video`,
       headers: { authorization: `Bearer ${token}` },
       payload: { prompt: "镜头推近", firstFrameAssetId: frameAssetId, skill: "video.beat" },
     });
+    expect(res.statusCode).toBe(201);
+    const missing = await app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/assets/video`, headers: { authorization: `Bearer ${token}` }, payload: { prompt: 'p', firstFrameAssetId: frameAssetId, skill: 'video.missing' } });
+    expect(missing.statusCode).toBe(503);
     videoAssetId = res.json().id;
+    await pg`update c_llm_providers set enabled=false where name='w3-video-seed'`;
+
     // server 存储落 local-disk(dev 共享目录),worker 用同款根推导 FakeStorage 不行——用真实 storage 目录。
     // 但 e2e 里 server 上传走 storage infra(local-disk),processVideoJob 的 storage 必须读得到首帧:
     // 用 LocalDiskStorage 同一默认目录(cwd=apps/server → code/var/storage)。
@@ -204,7 +217,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     await processVideoJob(videoAssetId, { db, queue, appSecret, storage, pollDelaySec: 1 });
     const rows = await pg`select status, meta from c_assets where id = ${videoAssetId}`;
     expect(rows[0]!.status).toBe("failed");
-    expect((rows[0]!.meta as { error?: string })?.error).toMatch(/未配置视频模型路由/);
+    expect((rows[0]!.meta as { error?: string })?.error).toMatch(/渠道已禁用/);
     await db.$client.end({ timeout: 2 });
   });
 
@@ -218,8 +231,8 @@ describe("视频生成 e2e(ADR-027)", () => {
     `;
     const provider = await pg`select id from c_llm_providers where name = 'video-mock'`;
     await pg`
-      insert into c_llm_models (id, provider_id, model, modality, enabled)
-      values (${randomUUID()}::uuid, ${provider[0]!.id}::uuid, 'mock-video-1', 'video', true)
+      insert into c_llm_models (id, provider_id, model, modality, enabled, price_per_call_milli)
+      values (${randomUUID()}::uuid, ${provider[0]!.id}::uuid, 'mock-video-1', 'video', true, 0)
       on conflict (provider_id, model) do nothing
     `;
     const model = await pg`select id from c_llm_models where provider_id = ${provider[0]!.id}::uuid and model = 'mock-video-1'`;

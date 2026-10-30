@@ -695,3 +695,6 @@ export function useAdminLlmSetSkill() {
     onSuccess: invalidate,
   });
 }
+
+export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
+export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }

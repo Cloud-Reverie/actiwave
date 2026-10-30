@@ -4,6 +4,7 @@
  * 密钥只写不读:任何响应只有 apiKeyMasked。
  */
 import { z } from "zod";
+import { BudgetSnapshotSchema } from "./budget";
 import { defineEndpoint } from "./common";
 
 // ---------- schema ----------
@@ -38,6 +39,8 @@ export const LlmModelInfoSchema = z.object({
   pricePerImageMilli: z.number().int().nullable(),
   /** 通用按次价(ADR-041:视频/音频等;图片仍用 pricePerImageMilli) */
   pricePerCallMilli: z.number().int().nullable(),
+  priceVideo6Milli: z.number().int().nullable(),
+  priceVideo10Milli: z.number().int().nullable(),
   enabled: z.boolean(),
 });
 export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;
@@ -180,16 +183,6 @@ export const LlmSkillStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !
 const adminTag = "管理端";
 
 /** 配额窗口(ADR-041 成本闸门):scope×period 任一超限即熔断 */
-export const LlmBudgetWindowSchema = z.object({
-  scope: z.enum(["platform", "tier", "user"]),
-  scopeKey: z.string(),
-  period: z.enum(["daily", "weekly", "monthly"]),
-  limitMilli: z.number().int(),
-  /** 平台窗口的当前周期消耗;tier/user 行为每人限额语义,无单值消耗 */
-  spentMilli: z.number().int().nullable(),
-});
-export type LlmBudgetWindow = z.infer<typeof LlmBudgetWindowSchema>;
-
 export const llmEndpoints = [
   defineEndpoint({
     method: "GET",
@@ -286,7 +279,7 @@ export const llmEndpoints = [
     summary: "配额窗口面板(ADR-041:启用窗口 + 当前消耗;platform 汇总,tier/user 为每人限额)",
     tag: adminTag,
     auth: true,
-    response: z.object({ items: z.array(LlmBudgetWindowSchema) }),
+    response: BudgetSnapshotSchema,
     successStatus: 200,
   }),
   defineEndpoint({

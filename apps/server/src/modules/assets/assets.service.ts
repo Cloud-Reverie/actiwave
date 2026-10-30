@@ -9,6 +9,7 @@ import {
   BadRequestException,
   Body,
   HttpCode,
+  HttpException,
   ConflictException,
   Controller,
   Delete,
@@ -36,6 +37,7 @@ import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { ensureGenerationExecutions, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
+import { BudgetError, reserveGeneration } from '@actiwave/db/budget';
 import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
@@ -206,8 +208,7 @@ export class AssetsService implements OnModuleInit {
     projectId: string,
     input: { entitySlug: string; slots?: string[] },
   ): Promise<{ id: string; slots: string[] }> {
-    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
-    await this.quota.assertAllowed(user.id);
+
     const project = (
       await db
         .select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt })
@@ -277,8 +278,7 @@ export class AssetsService implements OnModuleInit {
     projectId: string,
     input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
   ): Promise<{ id: string; status: string }> {
-    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
-    await this.quota.assertAllowed(user.id);
+
     await this.assertOwnedProject(user, projectId);
     if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
       throw new BadRequestException("首帧与人物主体参考至少传其一");
@@ -345,8 +345,7 @@ export class AssetsService implements OnModuleInit {
       referenceAssetId?: string;
     },
   ): Promise<{ id: string; status: string }> {
-    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
-    await this.quota.assertAllowed(user.id);
+
     await this.assertOwnedProject(user, projectId);
     if (input.referenceAssetId) {
       await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
@@ -383,10 +382,6 @@ export class AssetsService implements OnModuleInit {
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
     await this.assertOwnedProject(user, projectId);
-    const [before] = await db.select({ kind: cAssets.kind, provenance: cAssets.provenance }).from(cAssets)
-      .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
-    const prior = (before?.provenance ?? {}) as Record<string, unknown>;
-    if (before?.kind !== 'video' || typeof prior.vendorTaskId !== 'string') await this.quota.assertAllowed(user.id);
     return db.transaction(async tx => {
       const [asset] = await tx.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).for('update');
       if (!asset) throw new NotFoundException("资产不存在(或不属于你)");
@@ -409,6 +404,9 @@ export class AssetsService implements OnModuleInit {
           }).where(eq(cGenerationExecutions.id, run.id));
         }
       }
+      for (const run of await latestExecutions(tx, assetId)) {
+        if (run.status !== 'succeeded') await this.quota.reserveGeneration(tx, run, asset.kind as 'image' | 'video');
+      }
       await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
         provenance: { ...p, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
       }).where(eq(cAssets.id, assetId));
@@ -423,12 +421,14 @@ export class AssetsService implements OnModuleInit {
       return await db.transaction(async tx => {
         const [asset] = await tx.insert(cAssets).values(input).returning();
         if (!asset) throw new Error('资产受理失败');
-        await ensureGenerationExecutions(tx, asset);
+        const runs = await ensureGenerationExecutions(tx, asset);
+        for (const run of runs) await reserveGeneration(tx, run, asset.kind as 'image' | 'video');
         const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
         if (!sent) throw new Error('queue.send returned null');
         return asset;
       });
     } catch (error) {
+      if (error instanceof BudgetError) throw new HttpException(error.message, error.status);
       log.error('生成任务受理回滚', { error: error instanceof Error ? error.message : String(error) });
       throw new ServiceUnavailableException("生成服务暂时不可用,任务未受理,请稍后重试");
     }

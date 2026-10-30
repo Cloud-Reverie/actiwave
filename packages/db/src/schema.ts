@@ -1,5 +1,6 @@
 import {
   boolean,
+  bigint,
   index,
   integer,
   jsonb,
@@ -15,6 +16,8 @@ import {
 import { sql } from "drizzle-orm";
 import {
   ASSET_FOLDER_KIND_VALUES,
+  BUDGET_MODE_VALUES,
+  RESERVATION_STATUS_VALUES,
   ASSET_KIND_VALUES,
   ASSET_SOURCE_VALUES,
   ASSET_STATUS_VALUES,
@@ -42,6 +45,8 @@ const id = () =>
 // 枚举值以本包 enums.ts 为唯一源头
 export const genderEnum = pgEnum("gender", [...GENDER_VALUES]);
 export const generationExecutionStatusEnum = pgEnum("generation_execution_status", [...GENERATION_EXECUTION_STATUS_VALUES]);
+export const budgetModeEnum = pgEnum('budget_mode', [...BUDGET_MODE_VALUES]);
+export const reservationStatusEnum = pgEnum('reservation_status', [...RESERVATION_STATUS_VALUES]);
 export const userStatusEnum = pgEnum("user_status", [...USER_STATUS_VALUES]);
 
 /** RBAC 角色。角色→权限的映射在 server 的 common/rbac,不在存储层 */
@@ -403,6 +408,8 @@ export const cLlmModels = pgTable(
     pricePerImageMilli: integer("price_per_image_milli"),
     /** 通用按次价(ADR-041:视频/音频等按次计费;图片仍用 pricePerImageMilli) */
     pricePerCallMilli: integer("price_per_call_milli"),
+    priceVideo6Milli: integer("price_video_6_milli"),
+    priceVideo10Milli: integer("price_video_10_milli"),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -417,6 +424,10 @@ export interface GenerationContext {
   pricePerImageMilli: number | null;
   pricePerCallMilli: number | null;
   priceVersion: string;
+  pricePromptMilli?: number | null;
+  priceCompletionMilli?: number | null;
+  priceVideo6Milli?: number | null;
+  priceVideo10Milli?: number | null;
 }
 export interface GenerationResult {
   sha256?: string;
@@ -523,6 +534,43 @@ export const cLlmBudgets = pgTable(
   },
   (t) => [uniqueIndex("c_llm_budgets_unique").on(t.scope, t.scopeKey, t.period)],
 );
+
+/** 所有受理/结算先锁此单行,跨 server/worker 串行化金额决策。上线先 shadow 核对,显式切 enforce。 */
+export const cBudgetControl = pgTable('c_budget_control', {
+  id: text('id').primaryKey().default('global'),
+  mode: budgetModeEnum('mode').notNull().default('shadow'),
+  inflightLimitMilli: bigint('inflight_limit_milli', { mode: 'number' }).notNull().default(50_000),
+});
+/** 所有周期都建窗,未启用的周期也记账;之后启用/降额不会漏掉已受理调用。 */
+export const cBudgetWindows = pgTable('c_budget_windows', {
+  id: id(), scope: llmBudgetScopeEnum('scope').notNull(), scopeKey: text('scope_key').notNull(),
+  period: llmBudgetPeriodEnum('period').notNull(), start: timestamp('start', { withTimezone: true }).notNull(),
+  spentMilli: bigint('spent_milli', { mode: 'number' }).notNull().default(0),
+  heldMilli: bigint('held_milli', { mode: 'number' }).notNull().default(0),
+  unknownCount: integer('unknown_count').notNull().default(0),
+}, t => [uniqueIndex('c_budget_windows_identity').on(t.scope, t.scopeKey, t.period, t.start)]);
+export const cBudgetReservations = pgTable('c_budget_reservations', {
+  operationId: uuid('operation_id').primaryKey().references(() => cGenerationExecutions.id, { onDelete: 'restrict' }),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  projectId: uuid('project_id').references(() => cProjects.id, { onDelete: 'set null' }),
+  kind: llmModalityEnum('kind').notNull(),
+  status: reservationStatusEnum('status').notNull().default('held'),
+  heldMilli: bigint('held_milli', { mode: 'number' }),
+  actualMilli: bigint('actual_milli', { mode: 'number' }),
+  windowIds: jsonb('window_ids').$type<string[]>().notNull(),
+  mode: budgetModeEnum('mode').notNull(), wouldReject: boolean('would_reject').notNull().default(false),
+  pricing: jsonb('pricing').$type<GenerationContext>(),
+  reason: text('reason'), acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('c_budget_reservations_status').on(t.status, t.acceptedAt)]);
+/** 人工对账只能追加,不可覆盖审计记录;幂等键防止网络重试重复调整。 */
+export const cBudgetAdjustments = pgTable('c_budget_adjustments', {
+  id: id(), operationId: uuid('operation_id').notNull().references(() => cBudgetReservations.operationId, { onDelete: 'restrict' }),
+  actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  idempotencyKey: uuid('idempotency_key').notNull().unique(), reason: text('reason').notNull(),
+  previousMilli: bigint('previous_milli', { mode: 'number' }), actualMilli: bigint('actual_milli', { mode: 'number' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export type CLlmProviderRow = typeof cLlmProviders.$inferSelect;
 export type CLlmModelRow = typeof cLlmModels.$inferSelect;

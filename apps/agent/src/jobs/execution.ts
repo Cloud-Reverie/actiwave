@@ -5,6 +5,7 @@ import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes }
 import type { ActiwaveDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
   latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
+import { reserveGeneration } from '@actiwave/db/budget';
 import { decryptSecret } from '@actiwave/llm';
 import { createImageGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest } from '@actiwave/generation';
 import type { StorageAdapter } from '@actiwave/storage';
@@ -24,6 +25,7 @@ async function freezeContext(run: GenerationExecution, kind: 'image' | 'video', 
   if (run.context && run.providerId) {
     const [provider] = await deps.db.select().from(cLlmProviders).where(eq(cLlmProviders.id, run.providerId));
     if (!provider) throw new Error('原提交渠道不存在,请核对任务');
+    if (!run.vendorTaskId && !run.result && !provider.enabled) throw new Error('渠道已禁用,未提交生成');
     return { run, apiKey: decryptSecret(provider.apiKeyEnc, deps.appSecret) };
   }
   const route = () => deps.db.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
@@ -97,6 +99,10 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       await materialize(run, asset, deps, abort.signal);
       return;
     }
+    run = await deps.db.transaction(async tx => {
+      await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, asset.id)).for('update');
+      return reserveGeneration(tx, run, asset.kind as 'image' | 'video');
+    });
     const frozen = await freezeContext(run, asset.kind as 'image' | 'video', deps);
     run = frozen.run;
     const context = run.context!;
@@ -192,7 +198,9 @@ export async function processGenerationJob(assetId: string, deps: ExecutionDeps,
     const [asset] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
     if (!asset || asset.kind !== kind || asset.status === 'ready') return null;
     await ensureGenerationExecutions(tx, asset);
-    return { asset, runs: await latestExecutions(tx, assetId) };
+    const runs = await latestExecutions(tx, assetId);
+    for (const run of runs) if (run.status === 'succeeded' || run.status === 'needs_reconciliation' || run.vendorTaskId || run.result) await reserveGeneration(tx, run, kind);
+    return { asset, runs };
   });
   if (!prepared) return;
   for (const candidate of prepared.runs) {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { cBudgetReservations, cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage, cProjects, users } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, updateExecution } from '@actiwave/db/jobs';
 import { createQueue, JOB_SPECS } from '@actiwave/queue';
@@ -104,6 +104,7 @@ it('安全阶段的恢复与队列入队同事务,入队失败不留下半次恢
 
 it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原任务', async () => {
   const f = await fixture('video', { firstFrameAssetId: randomUUID(), durationSec: 6 });
+  await db.update(cLlmModels).set({ priceVideo6Milli: 200, priceVideo10Milli: 300 }).where(eq(cLlmModels.id, f.model.id));
   const frameId = String((f.asset.provenance as Record<string, unknown>).firstFrameAssetId);
   await db.insert(cAssets).values({ id: frameId, projectId: f.project.id, kind: 'image', status: 'ready', source: 'upload', storageKey: 'frame.png' });
   await storage.put('frame.png', new Uint8Array([1, 2, 3]));
@@ -114,7 +115,8 @@ it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原�
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });
   const submitted = await readRun(f.execution.id);
   expect(submitted.vendorTaskId).toBeTruthy();
-  await db.update(cLlmModels).set({ pricePerCallMilli: 999 }).where(eq(cLlmModels.id, f.model.id));
+  expect((await db.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, f.execution.id)))[0]!.heldMilli).toBe(300);
+  await db.update(cLlmModels).set({ pricePerCallMilli: 999, priceVideo6Milli: 999, priceVideo10Milli: 999 }).where(eq(cLlmModels.id, f.model.id));
   await db.update(cLlmProviders).set({ enabled: false, baseUrl: 'https://wrong.local' }).where(eq(cLlmProviders.id, f.provider.id));
   await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, f.model.model));
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });

@@ -396,3 +396,7 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - server 使用 Node10 类型解析，新增 `@actiwave/db/jobs` 除 exports 的 types 外还要补 typesVersions；不能为方便解析擅自更改冻结的模块体系。
 - 0019/0020 是已有手写迁移，旧 snapshot 未反映它们。0021 的生成 SQL 曾重复建预算表/枚举与登录锁定列；保留完整新 snapshot，实际 SQL 只包含增量，并以空库和旧基线升级测试守住。
 - pg-boss v10 stop.timeout 单位是毫秒，`timeout: 30` 会被内部钳制为 1000ms，不是 30 秒。封装改为 30_000；生成/导出租约、心跳、job 过期与容器停机宽限见 task-protocol.md。
+
+### P-67 · 原始 Drizzle SQL 参数没有列编码器(2026-10-30)
+
+`tx.execute(sql\`... >= ${date}\`)` 不等价于 `gte(timestampColumn, date)`:postgres-js 可能拿到 Date/Object 后在 Bind 阶段报 string 类型错误。原始 SQL 的时间值显式用 `toISOString()`;直接 postgres 模板写 JSON 时用 `JSON.stringify(value)::jsonb`。金额并发测试必须用真实 Postgres,替身不会暴露此类编码失败。派生 bigint 响应 schema 同样遵循 P-11:导出显式 `z.ZodType<InferSelectModel 别名>` 防止声明变为 Buffer。

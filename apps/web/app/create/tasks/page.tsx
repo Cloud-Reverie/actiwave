@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { slotLabel } from "@/lib/slot-label";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
-import { useCreatorTasks, type AssetTask, type ExportQueueItem, type TaskQueueItem } from "@actiwave/api/react";
+import { useCreatorTasks, useCreatorQuota, type AssetTask, type ExportQueueItem, type TaskQueueItem } from "@actiwave/api/react";
+import { BudgetPanel } from "@/components/budget-panel";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -45,6 +46,7 @@ function formatTime(iso: string): string {
 /** 创作端 · 任务队列:生成 + 构建统一列表(跨项目),进行中自动刷新 */
 export default function TasksPage() {
   const { data, isLoading, error } = useCreatorTasks();
+  const { data: quota } = useCreatorQuota();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const items = data?.items;
   const selected = items?.find((t) => t.id === selectedId) ?? null;
@@ -86,9 +88,9 @@ export default function TasksPage() {
           </>
         }
         banner={
-          <p className="admin-page-hint">
+          <><BudgetPanel data={quota} /><p className="admin-page-hint">
             创作端触发的后台任务(AI 生成 · agent / 导出构建 · builder);点击行查看输入与产出,进行中的任务完成后状态自动更新。
-          </p>
+          </p></>
         }
         columns={columns}
         rows={items}

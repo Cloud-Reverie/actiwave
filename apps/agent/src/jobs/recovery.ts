@@ -2,6 +2,7 @@
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { cAssets, cExportJobs, cGenerationExecutions } from '@actiwave/db';
 import { ensureGenerationExecutions, queueTransaction, syncGenerationAsset, RECOVERY_INTERVAL_MS } from '@actiwave/db/jobs';
+import { markReservation } from '@actiwave/db/budget';
 import { assetGenerateJob, assetVideoJob, exportMacAppJob } from '@actiwave/queue';
 import type { ExecutionDeps } from './execution';
 import { log } from '../log';
@@ -28,12 +29,15 @@ export async function recoverJobs(deps: Pick<ExecutionDeps, 'db' | 'queue'>): Pr
     if (!run || !['queued', 'running', 'calling', 'submitted', 'materializing'].includes(run.status)) return;
     if (run.leaseExpiresAt && run.leaseExpiresAt.getTime() > Date.now()) return;
     if (!run.leaseExpiresAt && run.nextDispatchAt.getTime() > Date.now()) return;
-    const uncertain = !run.assetId || (run.status === 'calling' && !run.vendorTaskId && !run.result);
-    const status = uncertain ? 'needs_reconciliation' : run.result ? 'materializing' : run.vendorTaskId ? 'submitted' : 'queued';
+    const uncalledChat = !run.assetId && run.status === 'running';
+    const uncertain = !run.assetId && !uncalledChat || (run.status === 'calling' && !run.vendorTaskId && !run.result);
+    const status = uncalledChat ? 'failed' : uncertain ? 'needs_reconciliation' : run.result ? 'materializing' : run.vendorTaskId ? 'submitted' : 'queued';
     await tx.update(cGenerationExecutions).set({ status, leaseToken: null, leaseExpiresAt: null,
       nextDispatchAt: new Date(Date.now() + 30_000), updatedAt: new Date(),
       error: uncertain ? '进程中断后无法确认渠道是否受理,请核对结果和费用,不会自动重提' : run.error,
     }).where(eq(cGenerationExecutions.id, run.id));
+    if (uncalledChat) await markReservation(tx, run.id, 'released', '进程在渠道调用前中断,确认未发生费用');
+    if (uncertain) await markReservation(tx, run.id, 'needs_reconciliation', '进程中断,调用结果和费用待核对');
     if (run.assetId) await syncGenerationAsset(tx, run.assetId);
     if (uncertain || !run.assetId) return;
     const [asset] = await tx.select({ kind: cAssets.kind }).from(cAssets).where(eq(cAssets.id, run.assetId));
