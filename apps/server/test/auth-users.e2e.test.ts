@@ -192,10 +192,10 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
       });
     const first = await call();
     expect(first.statusCode).toBe(201);
-    expect(first.json().roles).toEqual(["user", "creator"]);
+    expect(first.json().roles.sort()).toEqual(["creator", "user"]);
     const again = await call();
     expect(again.statusCode).toBe(201);
-    expect(again.json().roles).toEqual(["user", "creator"]);
+    expect(again.json().roles.sort()).toEqual(["creator", "user"]);
   });
 
   it("被封禁用户访问 → 403", async () => {

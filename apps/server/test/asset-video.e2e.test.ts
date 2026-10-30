@@ -196,7 +196,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     // 但 e2e 里 server 上传走 storage infra(local-disk),processVideoJob 的 storage 必须读得到首帧:
     // 用 LocalDiskStorage 同一默认目录(cwd=apps/server → code/var/storage)。
     const { createStorage } = await import("@actiwave/storage");
-    const storage = createStorage({ STORAGE_BACKEND: "local" });
+    const storage = createStorage();
     const db = createDb(process.env.DATABASE_URL!, 1);
     const { queue } = recordingQueue();
     await processVideoJob(videoAssetId, { db, queue, appSecret, storage, pollDelaySec: 1 });
@@ -235,7 +235,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(retry.statusCode).toBe(200);
 
     const { createStorage } = await import("@actiwave/storage");
-    const storage = createStorage({ STORAGE_BACKEND: "local" });
+    const storage = createStorage();
     const db = createDb(process.env.DATABASE_URL!, 1);
     const { queue, sent } = recordingQueue();
 
@@ -290,7 +290,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(rows[0]!.status).toBe("generating");
     // worker poll:Mock 立即 succeeded → ready(续传链路完整)
     const { createStorage } = await import("@actiwave/storage");
-    const storage = createStorage({ STORAGE_BACKEND: "local" });
+    const storage = createStorage();
     const db = createDb(process.env.DATABASE_URL!, 1);
     await processVideoJob(id, { db, queue: recordingQueue().queue, appSecret, storage, pollDelaySec: 1 });
     const after = await pg`select status from c_assets where id = ${id}`;
@@ -332,7 +332,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     const id = randomUUID();
     const key = `${projectId}/tmp/${id}.png`;
     const { createStorage } = await import("@actiwave/storage");
-    const storage = createStorage({ STORAGE_BACKEND: "local" });
+    const storage = createStorage();
     await storage.put(key, PNG, "image/png");
     await pg`
       insert into c_assets (id, project_id, kind, status, storage_key, provenance, source, created_by)

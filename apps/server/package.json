@@ -9,7 +9,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:migrate": "node scripts/migrate.mjs",
-    "db:seed": "pnpm build >/dev/null && node scripts/seed.mjs"
+    "db:seed": "pnpm build >/dev/null && node scripts/seed.mjs",
+    "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",

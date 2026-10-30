@@ -376,3 +376,16 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 症状:register 表单(`<label>性别 <Select/></label>`)里点选项,值更新但菜单不关;事件插桩可见同一毫秒两条 trusted click——先落选项 li,再直接落触发钮(button)。账号页同结构却「偶尔」正常,纯时序race,极易误判。
 - 根因:自定义下拉菜单若**内联渲染**(未走 createPortal),选项在 DOM 上是 label 的后代;原生 click 冒泡穿过 `<label>` 时,浏览器执行 label 激活行为——向 label 关联控件(label 内第一个 labelable 元素=触发钮)转发一次点击,把刚被 commit 关掉的菜单又打开。
 - 对策:弹层一律 `createPortal(…, document.body)`(components/select.tsx)。除本坑外同时解决 overflow:auto 面板裁剪;定位用触发钮 rect + fixed,scroll/resize 捕获监听重排。判别手段:`e.isTrusted` 同为 true 的成对 click + 第二条的目标是 label 关联控件,即可断定 label 转发而非代码双绑。
+
+
+#### P-64 · pg-boss v10 共用 Drizzle 事务的参数编码(2026-10-30,ADR-042/W0)
+
+- `drizzle(postgresTransactionSql)` 在当前驱动会因事务连接没有 `options.parsers` 报错；不要在 postgres-js 的 begin 回调里直接重新实例化 Drizzle。
+- 使用现有 `db.transaction(tx => …)`，让 pg-boss 的 `SendOptions.db.executeSql` 通过 `tx.execute` 执行。适配器在 `apps/server/src/infra/db/queue-transaction.ts`，SQL 值保持参数绑定。
+- pg-boss send 传入的 `undefined` 应编码为 SQL NULL；Drizzle 裸 SQL 模板若直接插入 undefined 会丢掉 chunk，生成无参数的 `::int`。对象参数需编码成 JSON(Drizzle 已禁用 postgres-js 默认 JSON serializer)。
+- 真实 Postgres 集成回归覆盖：提交前 worker 不可见；回滚业务行与 job 一起消失；提交后一个任务可领取。不能用“send 没抛错”代替此验证。
+
+#### P-65 · 集成测试不得重建固定库(2026-10-30,ADR-042/W0)
+
+- server 默认 `test`/`test:unit` 是无数据库单测；`test:integration` 必须显式提供本机 `/postgres` 管理连接。
+- globalSetup 只创建 `actiwave_test_<随机 UUID>`，迁移到随机库并隔离存储；teardown 只删除本次创建的库。禁止恢复旧的固定 `actiwave_test` DROP/CREATE 或业务库 fallback。

@@ -7,10 +7,8 @@ export default defineConfig({
   plugins: [swc.vite()],
   test: {
     include: ["test/**/*.test.ts", "src/**/*.test.ts"],
-    // e2e 共享一个 Postgres 测试库,文件级并行会互相踩,先串行
-    fileParallelism: false,
+    exclude: ['test/**/*.e2e.test.ts', 'test/**/*.integration.test.ts'],
     hookTimeout: 30_000,
     testTimeout: 30_000,
-    setupFiles: ["test/setup.ts"],
   },
 });

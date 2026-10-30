@@ -44,6 +44,9 @@ export const exportMacAppJob: JobSpec<ExportMacAppJobData> = {
 /** 现有全部 job(入队侧按需引用;worker 启动时逐个注册) */
 export const JOB_SPECS = [assetGenerateJob, assetVideoJob, exportMacAppJob] as const;
 
+/** 必须由当前业务事务的连接实现,不可回退到全局连接池。 */
+export type QueueTransaction = PgBoss.Db;
+
 // ---------- 适配器 ----------
 
 export interface QueueAdapter {
@@ -59,7 +62,7 @@ export interface QueueAdapter {
   send<T extends object>(
     spec: JobSpec<T>,
     data: T,
-    opts?: { delaySec?: number; id?: string },
+    opts?: { delaySec?: number; id?: string; db?: QueueTransaction },
   ): Promise<string | null>;
   /**
    * 消费(batchSize=1 逐条);handler 抛错 → job 标记 failed(MVP 无自动重试,业务层自管状态)。
@@ -87,16 +90,17 @@ export function createQueue(connectionString: string): QueueAdapter {
     },
     async ensure(spec: JobSpec<object>): Promise<void> {
       // v10 对未声明队列 send 静默返回 null(实测),不抛错——必须在两端启动时 createQueue
-      await boss.createQueue(spec.name).catch(() => undefined);
+      await boss.createQueue(spec.name);
     },
     async send<T extends object>(
       spec: JobSpec<T>,
       data: T,
-      opts?: { delaySec?: number; id?: string },
+      opts?: { delaySec?: number; id?: string; db?: QueueTransaction },
     ): Promise<string | null> {
       // pg-boss v10 的延迟投递是 startAfter(秒);第三参必传(类型上不接受 undefined)
       const options: PgBoss.SendOptions = opts?.delaySec ? { startAfter: opts.delaySec } : {};
       if (opts?.id) options.id = opts.id;
+      if (opts?.db) options.db = opts.db;
       return boss.send(spec.name, data, options);
     },
     // 实现侧必须自带泛型签名:上下文类型化的方法表达式里显式类型参数不在作用域

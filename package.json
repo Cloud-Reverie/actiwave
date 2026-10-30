@@ -11,7 +11,9 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "db:up": "docker compose -f docker/docker-compose.yml up -d",
-    "db:down": "docker compose -f docker/docker-compose.yml down"
+    "db:down": "docker compose -f docker/docker-compose.yml down",
+    "test:unit": "turbo run test",
+    "test:integration": "pnpm --filter @actiwave/server test:integration"
   },
   "devDependencies": {
     "turbo": "^2.3.0",
