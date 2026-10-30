@@ -1,5 +1,6 @@
 /** builder 域契约(ADR-034 远程模式):builder 构建机出站轮询,不开端口不连 DB。
  * 鉴权=BUILDER_TOKEN Bearer(环境注入,不落库);casbin 放行 /api/builder/*。 */
+import { FileManifestEntrySchema } from "./files";
 import { z } from "zod";
 import { ExportStatusSchema } from "./exports";
 import { defineEndpoint } from "./common";
@@ -69,7 +70,7 @@ export const builderBundleEndpoint = defineEndpoint({
   auth: false,
   params: { jobId: z.string().uuid() },
   query: z.object({ leaseToken: z.string().uuid() }),
-  response: z.object({ bundle: z.any(), title: z.string() }),
+  response: z.object({ bundle: z.any(), title: z.string(), fileManifest: z.array(FileManifestEntrySchema).nullable() }),
   successStatus: 200,
   extraErrors: { 400: "任务或发布版本不存在" },
 });

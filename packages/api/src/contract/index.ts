@@ -20,3 +20,5 @@ export * from "./role";
 export * from "./user";
 
 export * from "./budget";
+
+export * from "./files";

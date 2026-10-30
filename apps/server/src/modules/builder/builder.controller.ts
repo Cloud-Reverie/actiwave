@@ -56,11 +56,11 @@ export class BuilderController {
   async bundle(@Req() req: FastifyRequest, @Param('jobId') jobId: string, @Query('leaseToken') token?: string) {
     assertBuilderToken(req);
     const job = await leasedJob(jobId, token, true);
-    const [version] = await db.select({ bundle: cProjectVersions.bundle }).from(cProjectVersions)
+    const [version] = await db.select({ bundle: cProjectVersions.bundle, fileManifest: cProjectVersions.fileManifest }).from(cProjectVersions)
       .where(and(eq(cProjectVersions.projectId, job.projectId), eq(cProjectVersions.version, job.version)));
     if (!version) throw new BadRequestException('发布版本不存在');
     const title = (version.bundle as { meta?: { title?: string } }).meta?.title ?? '未命名作品';
-    return { bundle: version.bundle, title };
+    return { bundle: version.bundle, title, fileManifest: version.fileManifest };
   }
 
   @Get('tasks/:jobId/status')

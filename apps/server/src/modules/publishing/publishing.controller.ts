@@ -1,5 +1,6 @@
-import { Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
+import { RemixInputSchema } from "@actiwave/api";
 import type { WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -55,7 +56,7 @@ export class WorksController {
   /** 我要改编:复制公开作品到调用者作品库(创作者;casbin works/* POST) */
   @Post(":id/remix")
   @HttpCode(201)
-  remix(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @CurrentUser() user: AuthUser): Promise<WorksRemixResponse> {
-    return this.works.remix(id, user);
+  remix(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(RemixInputSchema)) input: { sourceVersion: number }): Promise<WorksRemixResponse> {
+    return this.works.remix(id, user, input.sourceVersion);
   }
 }

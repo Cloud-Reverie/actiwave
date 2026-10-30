@@ -540,3 +540,7 @@ W2 实现：`c_generation_executions` 保存每次实际调用身份、槽位、
 ### ADR-042 · W5 实施补充(2026-10-30)
 
 采用c_blobs物理身份、c_asset_files槽位引用、c_version_files历史URL引用及导出blobId。新文件唯一key并校验,采纳只改显式状态与引用。旧URL/Bundle兼容,回填扫描全部历史版本与遗留副本,缺文件阻断完成。GC默认关闭,全量回填/恢复演练/观察期/无引用保留期与备份租约共同约束,blob行锁和deleting状态防止回收时新增悬空引用。见[file-references.md](file-references.md)。
+
+### ADR-042 · W6 实施补充(2026-10-30)
+
+发布采用Repeatable Read整事务有限重试、项目锁计数、请求UUID幂等键；同时保存PlayBundle、格式版本1源快照、manifest及blob引用并更新发布指针。公开内容来自发布版本，ACL实时检查。改编显式sourceVersion，只复制快照允许的内容与文件，重映射标识并完整校验后提交。历史无源版本继续播放/导出，重新发布后恢复改编。builder标题及文件校验固定到选定版本。见[publication-protocol.md](publication-protocol.md)。

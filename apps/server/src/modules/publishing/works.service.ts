@@ -1,190 +1,112 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { cAssets, cExportJobs, cProjects, cProjectVersions, users } from "@actiwave/db";
-import { db } from "../../infra/db/client";
-import { storage } from "../../infra/storage";
-import type { RemixSource, WorkDownload, WorksDetail, WorksListItem } from "@actiwave/api";
-import type { PlayBundle } from "@actiwave/runtime-core";
-import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import { ProjectsRepository } from "../projects/projects.repository";
-
-/**
- * 消费域服务(ADR-028):/api/works* 匿名查询。
- * 状态语义:offline 一律 404;unlisted 直链可玩(不进列表);private 一律 404。
- * 发布/下线写路径在 ProjectsService(同 controller,避免模块循环依赖)。
- * 「我要改编」(2026-09-11):POST works/:id/remix 在此域(消费语义),复制语义如下。
- */
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Project, validateProject } from '@actiwave/dsl';
+import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
+import { bindAssetFile } from '@actiwave/db/files';
+import { db } from '../../infra/db/client';
+import { repeatableRead } from '../../infra/db/transactions';
+import { storage } from '../../infra/storage';
+import type { RemixSource, WorkDownload, WorksDetail, WorksListItem } from '@actiwave/api';
+import type { PlayBundle } from '@actiwave/runtime-core';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { ProjectsRepository } from '../projects/projects.repository';
+import { remixIdentifiers } from './remix-source';
+const publicFields = {
+  id: cProjects.id, ownerId: cProjects.ownerId, authorNickname: users.nickname, allowRemix: cProjects.allowRemix,
+  status: cProjects.status, visibility: cProjects.visibility, remixSource: cProjects.remixSource,
+  version: cProjectVersions.version, publishedAt: cProjectVersions.publishedAt,
+  title: sql<string>`coalesce(${cProjectVersions.sourceSnapshot}->'project'->>'title', ${cProjectVersions.bundle}->'meta'->>'title', '未命名作品')`,
+  synopsis: sql<string | null>`coalesce(${cProjectVersions.sourceSnapshot}->'project'->>'synopsis', ${cProjectVersions.bundle}->'meta'->>'synopsis')`,
+  premise: sql<string>`coalesce(${cProjectVersions.sourceSnapshot}->'project'->>'premise', '')`,
+  coverUrl: sql<string | null>`${cProjectVersions.bundle}->'meta'->>'coverUrl'`,
+  hasSource: sql<boolean>`${cProjectVersions.sourceSnapshot} is not null`,
+};
 @Injectable()
 export class WorksService {
   constructor(private readonly repo: ProjectsRepository) {}
-
-  // ---------- 消费端(/api/works*) ----------
-
-  /** 公开作品列表(published+public;不透明游标=偏移量 base36;authorId 过滤=创作者主页) */
+  private publicQuery() {
+    return db.select(publicFields).from(cProjects).innerJoin(users, eq(users.id, cProjects.ownerId))
+      .innerJoin(cProjectVersions, and(eq(cProjectVersions.projectId, cProjects.id), eq(cProjectVersions.version, cProjects.publishedVersion)));
+  }
   async listWorks(query: { cursor?: string; limit: number; authorId?: string }): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
     const offset = query.cursor ? Number.parseInt(query.cursor, 36) : 0;
-    if (!Number.isFinite(offset) || offset < 0) throw new BadRequestException("游标不合法");
-    const rows = await db
-      .select({
-        id: cProjects.id,
-        title: cProjects.title,
-        synopsis: cProjects.synopsis,
-        coverAssetId: cProjects.coverAssetId,
-        premise: cProjects.premise,
-        ownerId: cProjects.ownerId,
-        authorNickname: users.nickname,
-        allowRemix: cProjects.allowRemix,
-        remixSource: cProjects.remixSource,
-      })
-      .from(cProjects)
-      .innerJoin(users, eq(users.id, cProjects.ownerId))
-      .where(
-        and(
-          eq(cProjects.status, "published"),
-          eq(cProjects.visibility, "public"),
-          ...(query.authorId ? [eq(cProjects.ownerId, query.authorId)] : []),
-        ),
-      )
-      .orderBy(desc(cProjects.updatedAt))
-      .limit(query.limit + 1)
-      .offset(offset);
-
-    const hasMore = rows.length > query.limit;
-    const page = rows.slice(0, query.limit);
-    if (page.length === 0) return { items: [], nextCursor: null };
-
-    // 版本摘要(最新版本号+发布时间)与封面 URL:按本页项目批量补
-    const versions = await db
-      .select({ projectId: cProjectVersions.projectId, version: cProjectVersions.version, publishedAt: cProjectVersions.publishedAt })
-      .from(cProjectVersions)
-      .where(inArray(cProjectVersions.projectId, page.map((r) => r.id)));
-    const latestByProject = new Map<string, { version: number; publishedAt: Date }>();
-    for (const v of versions) {
-      const cur = latestByProject.get(v.projectId);
-      if (!cur || v.version > cur.version) latestByProject.set(v.projectId, { version: v.version, publishedAt: v.publishedAt });
-    }
-    const coverUrlOf = await this.resolveCovers(page.map((r) => ({ id: r.id, coverAssetId: r.coverAssetId })));
-    const downloadsOf = await this.resolveDownloads(page.map((r) => r.id));
-
-    const items: WorksListItem[] = page.map((r) => {
-      const latest = latestByProject.get(r.id);
-      return {
-        id: r.id,
-        title: r.title,
-        synopsis: r.synopsis,
-        coverUrl: coverUrlOf.get(r.id) ?? null,
-        author: { id: r.ownerId, nickname: r.authorNickname },
-        latestVersion: latest?.version ?? 0,
-        publishedAt: (latest?.publishedAt ?? new Date(0)).toISOString(),
-        downloads: downloadsOf.get(r.id) ?? [],
-        remixable: false,
-        remixSource: (r.remixSource as RemixSource | null) ?? null,
-      };
-    });
-    return { items, nextCursor: hasMore ? (offset + query.limit).toString(36) : null };
+    if (!Number.isFinite(offset) || offset < 0) throw new BadRequestException('游标不合法');
+    const rows = await this.publicQuery().where(and(eq(cProjects.status, 'published'), eq(cProjects.visibility, 'public'), query.authorId ? eq(cProjects.ownerId, query.authorId) : undefined))
+      .orderBy(desc(cProjectVersions.publishedAt)).limit(query.limit + 1).offset(offset);
+    const page = rows.slice(0, query.limit), downloads = await this.resolveDownloads(page.map(r => r.id));
+    return { items: page.map(r => ({ id: r.id, title: r.title, synopsis: r.synopsis, coverUrl: r.coverUrl,
+      author: { id: r.ownerId, nickname: r.authorNickname }, latestVersion: r.version, publishedAt: r.publishedAt.toISOString(),
+      downloads: downloads.get(r.id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null })),
+      nextCursor: rows.length > query.limit ? (offset + query.limit).toString(36) : null };
   }
-
-  /** 作品详情(未发布/offline/private 404;unlisted 直链可访问) */
   async workDetail(id: string): Promise<WorksDetail> {
-    const [row] = await db
-      .select({
-        id: cProjects.id,
-        title: cProjects.title,
-        synopsis: cProjects.synopsis,
-        coverAssetId: cProjects.coverAssetId,
-        premise: cProjects.premise,
-        ownerId: cProjects.ownerId,
-        authorNickname: users.nickname,
-        status: cProjects.status,
-        visibility: cProjects.visibility,
-        allowRemix: cProjects.allowRemix,
-        remixSource: cProjects.remixSource,
-      })
-      .from(cProjects)
-      .innerJoin(users, eq(users.id, cProjects.ownerId))
-      .where(eq(cProjects.id, id));
-    if (!row || row.status !== "published" || row.visibility === "private") {
-      throw new NotFoundException("作品不存在或未公开");
-    }
-    const version = await this.repo.maxVersion(id);
-    const [publishedAt] = version > 0
-      ? (await db.select({ publishedAt: cProjectVersions.publishedAt }).from(cProjectVersions).where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.version, version))))
-      : [];
-    const coverUrlOf = await this.resolveCovers([{ id: row.id, coverAssetId: row.coverAssetId }]);
-    const downloadsOf = await this.resolveDownloads([row.id]);
-    return {
-      id: row.id,
-      title: row.title,
-      synopsis: row.synopsis,
-      coverUrl: coverUrlOf.get(row.id) ?? null,
-      author: { id: row.ownerId, nickname: row.authorNickname },
-      latestVersion: version,
-      publishedAt: (publishedAt?.publishedAt ?? new Date(0)).toISOString(),
-      premise: row.premise,
-      downloads: downloadsOf.get(row.id) ?? [],
-      remixable: false,
-      remixSource: (row.remixSource as RemixSource | null) ?? null,
-    };
+    const [r] = await this.publicQuery().where(eq(cProjects.id, id));
+    if (!r || r.status !== 'published' || r.visibility === 'private') throw new NotFoundException('作品不存在或未公开');
+    return { id: r.id, title: r.title, synopsis: r.synopsis, premise: r.premise, coverUrl: r.coverUrl,
+      author: { id: r.ownerId, nickname: r.authorNickname }, latestVersion: r.version, publishedAt: r.publishedAt.toISOString(),
+      downloads: (await this.resolveDownloads([id])).get(id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null };
   }
-
-  /** 播放数据(发布快照;version="latest" 或具体版本号)。信封带版本号供存档隔离。 */
   async workBundle(id: string, version: string): Promise<{ version: number; bundle: PlayBundle }> {
-    const [row] = await db
-      .select({ status: cProjects.status, visibility: cProjects.visibility })
-      .from(cProjects)
-      .where(eq(cProjects.id, id));
-    if (!row || row.status !== "published" || row.visibility === "private") {
-      throw new NotFoundException("作品不存在或未公开");
-    }
-    const v = version === "latest" ? await this.repo.maxVersion(id) : Number.parseInt(version, 10);
-    if (!Number.isFinite(v) || v < 1) throw new NotFoundException("版本不存在");
-    const found = await this.repo.findVersion(id, v);
-    if (!found) throw new NotFoundException("版本不存在");
-    return { version: v, bundle: found.bundle as PlayBundle };
+    const [project] = await db.select().from(cProjects).where(eq(cProjects.id, id));
+    if (!project || project.status !== 'published' || project.visibility === 'private') throw new NotFoundException('作品不存在或未公开');
+    const v = version === 'latest' ? project.publishedVersion : /^[1-9]\d*$/.test(version) ? Number(version) : NaN;
+    if (!Number.isSafeInteger(v) || v < 1 || v > project.publishedVersion) throw new NotFoundException('版本不存在');
+    const row = await this.repo.findVersion(id, v); if (!row) throw new NotFoundException('版本不存在');
+    return { version: v, bundle: row.bundle as PlayBundle };
   }
-
-  /** W1 迁移期暂停改编;W6 只允许从发布源快照复制。 */
-  async remix(workId: string, user: AuthUser): Promise<{ projectId: string }> {
-    const [src] = await db
-      .select({ status: cProjects.status, visibility: cProjects.visibility, allowRemix: cProjects.allowRemix })
-      .from(cProjects)
-      .where(eq(cProjects.id, workId));
-    if (!src || src.status !== "published" || src.visibility !== "public") {
-      throw new NotFoundException("作品不存在或未公开");
-    }
-    if (!src.allowRemix) throw new ForbiddenException("作者未开放改编");
-
-    // ADR-042/W1:当前版本没有可编辑源快照,禁止从实时草稿复制。
-    // W6 上线 sourceSnapshot + 固定文件引用后再对合格版本恢复。
-    throw new ConflictException("作者重新发布并生成创作快照后可改编;安全改编功能升级中");
-  }
-
-  /** 批量解析封面 URL(封面=单文件资产;缺失返回缺项) */
-  private async resolveCovers(items: Array<{ id: string; coverAssetId: string | null }>): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
-    const withCover = items.filter((x) => x.coverAssetId);
-    if (withCover.length === 0) return out;
-    const assets = await db
-      .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
-      .from(cAssets)
-      .where(inArray(cAssets.id, withCover.map((x) => x.coverAssetId!)));
-    const urlByAsset = new Map<string, string>();
-    for (const a of assets) {
-      if (!a.storageKey) continue;
-      const files = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
-      if (Array.isArray(files) && files.length > 0 && files[0]?.ext) {
-        urlByAsset.set(a.id, storage.publicUrl(`${a.storageKey}/${files[0].slot}.${files[0].ext}`));
-      } else {
-        urlByAsset.set(a.id, storage.publicUrl(a.storageKey));
+  async remix(workId: string, user: AuthUser, sourceVersion: number): Promise<{ projectId: string }> {
+    return repeatableRead(async tx => {
+      const [src] = await tx.select().from(cProjects).where(eq(cProjects.id, workId)).for('share');
+      if (!src || src.status !== 'published' || src.visibility !== 'public') throw new NotFoundException('作品不存在或未公开');
+      if (!src.allowRemix) throw new ForbiddenException('作者未开放改编');
+      if (sourceVersion > src.publishedVersion) throw new NotFoundException('指定源版本不存在');
+      const [version] = await tx.select().from(cProjectVersions).where(and(eq(cProjectVersions.projectId, workId), eq(cProjectVersions.version, sourceVersion)));
+      const source = version?.sourceSnapshot;
+      if (!source || source.formatVersion !== 1 || !version.fileManifest) throw new ConflictException('该版本没有可编辑源快照,作者重新发布后可改编');
+      const [author] = await tx.select({ nickname: users.nickname }).from(users).where(eq(users.id, src.ownerId));
+      const assets = new Map(source.assets.map(a => [a.id, newId()]));
+      const transform = remixIdentifiers(source, assets), projectId = newId();
+      const checkReferences = (value: unknown) => {
+        if (Array.isArray(value)) value.forEach(checkReferences);
+        else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
+          if ((key === 'assetId' || key === 'coverAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) throw new ConflictException('源快照含未绑定资产');
+          checkReferences(v);
+        }
+      };
+      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => checkReferences(s.doc));
+      const project = transform.rewrite(source.project);
+      const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
+        style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
+        codex: source.codex.map(c => transform.rewrite(c.doc)), shots: source.shots.map(s => transform.rewrite(s.doc)),
+        storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })) });
+      const issues = validateProject(checked);
+      if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
+      await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
+        premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
+        coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false,
+        remixSource: { projectId: workId, sourceVersion, title: source.project.title, authorId: src.ownerId, authorNickname: author?.nickname ?? '' } });
+      for (const a of source.assets) {
+        const refs = source.files.filter(f => f.assetId === a.id);
+        if (!refs.length) throw new ConflictException('源快照缺少资产文件引用');
+        const files = refs.map(ref => { const file = version.fileManifest!.find(f => f.blobId === ref.blobId); if (!file || file.backend !== a.backend) throw new ConflictException('源快照文件清单不完整'); return { ...ref, file }; });
+        const single = files.find(f => f.slot === '');
+        const provenance = transform.rewrite(a.provenance ?? {});
+        if (!single) provenance.items = files.map(f => ({ slot: f.slot, ext: f.file.storageKey.split('.').pop(), storageKey: f.file.storageKey }));
+        await tx.insert(cAssets).values({ id: assets.get(a.id)!, projectId, kind: a.kind, source: a.source, backend: a.backend,
+          displayName: a.displayName, adopted: true, status: 'ready', storageKey: single?.file.storageKey ?? `group/${assets.get(a.id)}`,
+          size: single?.file.size ?? null, mime: single?.file.mime ?? null, provenance, createdBy: user.id });
+        for (const ref of files) {
+          const [blob] = await tx.select().from(cBlobs).where(eq(cBlobs.id, ref.blobId));
+          if (!blob || blob.sha256 !== ref.file.sha256 || blob.size !== ref.file.size || blob.state !== 'ready') throw new ConflictException('源版本文件校验信息不一致或不可用');
+          await bindAssetFile(tx, assets.get(a.id)!, ref.slot, ref.blobId);
+        }
       }
-    }
-    for (const x of withCover) {
-      const url = x.coverAssetId ? urlByAsset.get(x.coverAssetId) : undefined;
-      if (url) out.set(x.id, url);
-    }
-    return out;
+      for (const card of source.codex) await tx.insert(cCodexEntities).values({ projectId, slug: transform.idOf(card.slug), type: card.type, name: card.name, doc: transform.rewrite(card.doc) });
+      for (const shot of source.shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: transform.rewrite(shot.doc) });
+      for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1 });
+      return { projectId };
+    });
   }
-
   /** 批量解析可下载产物(每个 projectId+target 取最新 done 导出;下载弹层按平台点亮) */
   private async resolveDownloads(projectIds: string[]): Promise<Map<string, WorkDownload[]>> {
     const out = new Map<string, WorkDownload[]>();

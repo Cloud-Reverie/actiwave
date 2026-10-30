@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { randomUUID } from "node:crypto";
 import { assertTestDatabase } from "./database-safety";
 
 /** 每个测试文件开始前清空业务数据(用户级联 user_roles 与内容域 c_*);角色保留 */
@@ -20,6 +21,8 @@ export function uniqueUsername(prefix = "tester"): string {
 /** 旧回归夹具模拟「刚读取后编辑」的客户端;并发/缺版本协议测试直接使用 app.inject。 */
 export async function freshEditRequest(app: { inject: (input: any) => Promise<any> }, input: any): Promise<any> {
   const method = String(input.method).toUpperCase(), path = String(input.url).split('?')[0];
+  if (method === 'POST' && path.endsWith('/publish')) return { ...input, payload: { idempotencyKey: randomUUID(), ...input.payload } };
+  if (method === 'POST' && path.startsWith('/api/works/') && path.endsWith('/remix')) return { ...input, payload: { sourceVersion: 1, ...input.payload } };
   if (!path.startsWith('/api/creator/projects/') || !['PATCH', 'PUT'].includes(method) || path.endsWith('/graph') || path.endsWith('/layout')) return input;
   const project = path.match(/^\/api\/creator\/projects\/[^/]+/)![0];
   let revision = 1;

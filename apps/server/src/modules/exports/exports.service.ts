@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { ExportJob } from "@actiwave/api";
 import { exportMacAppJob } from "@actiwave/queue";
-import { cExportJobs, cProjects, type CExportJobRow } from "@actiwave/db";
+import { cExportJobs, cProjects, cProjectVersions, type CExportJobRow } from "@actiwave/db";
 import { queue } from "../../infra/queue";
 import { db } from "../../infra/db/client";
 import { queueTransaction } from "@actiwave/db/jobs";
@@ -25,22 +25,15 @@ export class ExportsService {
     projectId: string,
     input: { version?: number; target: "macos-app" },
   ): Promise<ExportJob> {
-    const owned = await this.repo.findOwnedProject(projectId, user.id);
-    if (!owned) throw new NotFoundException("作品不存在(或不属于你)");
-
-    let version = input.version;
-    if (version === undefined) {
-      version = await this.repo.maxVersion(projectId);
-      if (version <= 0) throw new BadRequestException("作品尚未发布:导出基于发布版本快照,请先发布");
-    } else if (!(await this.repo.versionExists(projectId, version))) {
-      throw new NotFoundException("指定发布版本不存在(或不属于你)");
-    }
-
     const row = await db.transaction(async tx => {
       // 与部分唯一索引共同守住并发受理;旧任务由租约恢复器处理,不由创建端删弃。
-      const [project] = await tx.select({ id: cProjects.id }).from(cProjects)
+      const [project] = await tx.select({ id: cProjects.id, publishedVersion: cProjects.publishedVersion }).from(cProjects)
         .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).for('update');
       if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+      const version = input.version ?? project.publishedVersion;
+      if (version <= 0) throw new BadRequestException('作品尚未发布:导出基于发布版本快照,请先发布');
+      const [published] = await tx.select({ id: cProjectVersions.id }).from(cProjectVersions).where(and(eq(cProjectVersions.projectId, projectId), eq(cProjectVersions.version, version)));
+      if (!published) throw new NotFoundException('指定发布版本不存在');
       const active = await tx.select({ id: cExportJobs.id }).from(cExportJobs)
         .where(and(eq(cExportJobs.projectId, projectId), inArray(cExportJobs.status, ['pending', 'running'])));
       if (active.length) throw new ConflictException("已有导出任务进行中,请等待完成后再发起");

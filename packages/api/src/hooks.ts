@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   useMutation,
   useQuery,
@@ -327,9 +328,11 @@ export function useSaveSelection(id: string) {
 /** 发布(成功后刷新项目详情/列表;错误 400 带 issues 文案)。 */
 export function usePublishProject(id: string) {
   const qc = useQueryClient();
+  const key = useRef<string | null>(null);
   return useMutation({
-    mutationFn: (changelog?: string) => api.creatorPublish(id, changelog),
+    mutationFn: (changelog?: string) => api.creatorPublish(id, key.current ??= crypto.randomUUID(), changelog),
     onSuccess: () => {
+      key.current = null;
       qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id] });
       qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
     },
@@ -352,7 +355,7 @@ export function useOfflineProject(id: string) {
 export function useRemixWork() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (workId: string) => api.worksRemix(workId),
+    mutationFn: ({ workId, sourceVersion }: { workId: string; sourceVersion: number }) => api.worksRemix(workId, sourceVersion),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
       qc.invalidateQueries({ queryKey: ["works"] }); // 首页列表允许改编状态/新增改编品

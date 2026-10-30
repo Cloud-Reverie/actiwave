@@ -166,6 +166,7 @@ export const llmBudgetPeriodEnum = pgEnum("llm_budget_period", [...LLM_BUDGET_PE
 export const cProjects = pgTable("c_projects", {
   id: id(),
     revision: integer("revision").notNull().default(1),
+    publishedVersion: integer("published_version").notNull().default(0),
   ownerId: uuid("owner_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
@@ -313,6 +314,15 @@ export const cAssets = pgTable(
   ],
 );
 
+export interface PublicationSource {
+  formatVersion: 1;
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null };
+  codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
+  shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
+  storylines: Array<{ slug: string; title: string; doc: unknown; version: number }>;
+  assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
+  files: Array<{ assetId: string; slot: string; blobId: string }>;
+}
 export interface FileManifestEntry { blobId: string; backend: string; storageKey: string; url: string; sha256: string; size: number; mime: string }
 /** 物理文件不可变,资产/版本/导出只持有引用。missing 不能伪造校验值。 */
 export const cBlobs = pgTable('c_blobs', {
@@ -365,11 +375,13 @@ export const cProjectVersions = pgTable(
     version: integer("version").notNull(),
     bundle: jsonb("bundle").notNull(),
     fileManifest: jsonb("file_manifest").$type<FileManifestEntry[]>(),
+    sourceSnapshot: jsonb("source_snapshot").$type<PublicationSource>(),
+    requestKey: uuid("request_key"),
     changelog: text("changelog"),
     publishedBy: uuid("published_by").references(() => users.id),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("c_versions_project_version").on(t.projectId, t.version)],
+  (t) => [uniqueIndex("c_versions_project_version").on(t.projectId, t.version), uniqueIndex("c_versions_request").on(t.projectId, t.requestKey)],
 );
 
 /** 导出任务(构建域):server 入队,builder worker 消费;产物落对象存储。

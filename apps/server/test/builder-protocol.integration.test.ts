@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { cLlmModels, cLlmProviders, cLlmRoutes, cBudgetReservations, cAssets, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
+import { cLlmModels, cLlmProviders, cLlmRoutes, cBudgetReservations, cAssets, cProjects, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
 import { queue } from '../src/infra/queue';
 import { storage } from '../src/infra/storage';
@@ -29,6 +29,7 @@ async function fixture() {
   expect(p.statusCode).toBe(201);
   const projectId = p.json().id as string;
   await db.insert(cProjectVersions).values({ projectId, version: 1, bundle: { meta: { title: '发布快照标题' } } });
+  await db.update(cProjects).set({ publishedVersion: 1 }).where(eq(cProjects.id, projectId));
   return { projectId, auth };
 }
 async function create(projectId: string, headers: Record<string, string>) {

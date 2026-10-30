@@ -33,10 +33,12 @@ import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
-import { hydrateAssetFiles } from "@actiwave/db/files";
-import { cAssets } from "@actiwave/db";
+import type { JobTransaction } from "@actiwave/db/jobs";
+import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles } from "@actiwave/db/files";
+import { cAssets, cBlobs, cProjects, cProjectVersions, type FileManifestEntry, type PublicationSource } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
+import { repeatableRead } from "../../infra/db/transactions";
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
 import { LlmService } from "../llm/llm.service";
@@ -1092,11 +1094,19 @@ export class ProjectsService {
   async publish(
     user: AuthUser,
     id: string,
-    changelog?: string,
+    changelog: string | undefined,
+    requestKey: string,
   ): Promise<{ version: number; publishedAt: string }> {
+    if (!this.repo.inTransaction) return repeatableRead(tx => new ProjectsService(new ProjectsRepository(tx as unknown as ProjectsRepository['conn'], true), this.llm).publish(user, id, changelog, requestKey));
     const owned = await this.repo.findOwned(id, user.id);
     if (!owned) throw new NotFoundException("作品不存在(或不属于你)");
 
+    const [previous] = await this.repo.conn.select().from(cProjectVersions).where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.requestKey, requestKey)));
+    if (previous) {
+      if (previous.changelog !== (changelog?.trim() || null)) throw new ConflictException('幂等键已用于不同发布请求');
+      return { version: previous.version, publishedAt: previous.publishedAt.toISOString() };
+    }
+    await this.repo.conn.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, id)).for('update');
     const bundle = await this.assemblePlayBundle(id); // 校验不过抛 400(带 issues)
 
     // 不可达线阻断:选角卡存在时,每条剧情流必须被候选行绑定
@@ -1110,14 +1120,54 @@ export class ProjectsService {
       }
     }
 
-    const version = (await this.repo.maxVersion(id)) + 1;
-    const inserted = await this.repo.insertVersion(id, {
-      version,
-      bundle,
-      changelog: changelog?.trim() ? changelog.trim() : null,
-      publishedBy: user.id,
-    });
-    await this.repo.setStatus(id, "published");
+    const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
+    const allAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
+    const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
+    const urls = new Set(fileUrls(bundle));
+    const requested: Array<{ id: string; slot?: string }> = [];
+    const scan = (value: unknown, slot?: string) => {
+      if (Array.isArray(value)) value.forEach(v => scan(v, slot));
+      else if (value && typeof value === 'object') {
+        const object = value as Record<string, unknown>;
+        if (typeof object.assetId === 'string') requested.push({ id: object.assetId, slot: typeof object.variant === 'string' ? object.variant : slot });
+        for (const v of Object.values(object)) scan(v, typeof object.slot === 'string' ? object.slot : slot);
+      }
+    };
+    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
+    const usedIds = new Set<string>();
+    for (const request of requested) {
+      if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
+      const refs = allReferences.filter(f => f.assetId === request.id);
+      const file = refs.find(f => f.slot === (request.slot ?? '')) ?? refs.find(f => f.slot === '') ?? (request.slot ? undefined : refs[0]);
+      if (!file || file.blob.state !== 'ready') throw new ConflictException('作品引用了未采纳、缺失或未完成回填的资产,请先核对');
+      usedIds.add(request.id); urls.add(storage.publicUrl(file.blob.storageKey));
+    }
+    const manifest: FileManifestEntry[] = [];
+    for (const url of urls) {
+      const [blob] = await this.repo.conn.select().from(cBlobs).where(and(eq(cBlobs.backend, 'local'), eq(cBlobs.storageKey, localKeyOf(url)!)));
+      if (!blob || blob.state !== 'ready' || !blob.sha256 || blob.size === null) throw new ConflictException('发布资产尚未完成文件目录校验,请先回填并核对缺失文件');
+      if (!allReferences.some(ref => ref.blob.id === blob.id)) throw new ConflictException('发布文件不属于当前作品的已采纳引用');
+      manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: blob.storageKey, url, sha256: blob.sha256, size: blob.size, mime: blob.mime });
+    }
+    const keys = new Set(manifest.map(f => f.storageKey));
+    const references = allReferences.filter(f => f.blob.state === 'ready' && keys.has(f.blob.storageKey));
+    for (const asset of allAssets) if (asset.kind === 'video' && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
+    const selectedRefs = references.filter(f => usedIds.has(f.assetId));
+    const source: PublicationSource = { formatVersion: 1,
+      project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId },
+      codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
+      storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version })),
+      assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
+        const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
+        return { id: a.id, kind: a.kind, source: a.source, displayName: a.displayName, backend: a.backend,
+          provenance: a.kind === 'video' ? { shotId: p.shotId, beatId: p.beatId, durationSec: p.durationSec } : group.length ? { items: group.filter(i => selectedRefs.some(f => f.assetId === a.id && f.slot === i.slot)).map(i => ({ slot: i.slot, ext: i.ext })) } : {} };
+      }), files: selectedRefs.map(f => ({ assetId: f.assetId, slot: f.slot, blobId: f.blob.id })) };
+    const version = owned.publishedVersion + 1;
+    const inserted = await this.repo.insertVersion(id, { version, bundle, sourceSnapshot: source, fileManifest: manifest, requestKey,
+      changelog: changelog?.trim() || null, publishedBy: user.id });
+    const [saved] = await this.repo.conn.select({ id: cProjectVersions.id }).from(cProjectVersions).where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.version, version)));
+    for (const file of manifest) await bindVersionFile(this.repo.conn as unknown as JobTransaction, saved!.id, file.url, file.blobId);
+    await this.repo.conn.update(cProjects).set({ publishedVersion: version, status: 'published', updatedAt: new Date() }).where(eq(cProjects.id, id));
     return { version: inserted.version, publishedAt: inserted.publishedAt.toISOString() };
   }
 

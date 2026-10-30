@@ -56,7 +56,7 @@ export function WorkCard({ work }: { work: WorksListItem }) {
             在线体验
           </Link>
           <WorkDownloadButton title={work.title} downloads={work.downloads} />
-          <WorkRemixButton workId={work.id} disabled={!work.remixable} />
+          <WorkRemixButton workId={work.id} sourceVersion={work.latestVersion} disabled={!work.remixable} />
         </div>
       </div>
     </article>

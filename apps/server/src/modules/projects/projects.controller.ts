@@ -345,7 +345,7 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Body(new ZodValidationPipe(PublishInputSchema)) input: PublishInput,
   ): Promise<{ version: number; publishedAt: string }> {
-    return this.projects.publish(user, id, input.changelog);
+    return this.projects.publish(user, id, input.changelog, input.idempotencyKey);
   }
 
   /** 下线(status=offline;版本保留) */

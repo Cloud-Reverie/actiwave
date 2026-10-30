@@ -110,12 +110,12 @@ describe("导出域(e2e,ADR-034)", () => {
     token = await registerAndBecomeCreator(maker);
     otherToken = await registerAndBecomeCreator(uniqueUsername("oth"));
     await buildPublishableProject();
-    const pub = await app.inject({
+    const pub = await app.inject(await freshEditRequest(app, {
       method: "POST",
       url: `/api/creator/projects/${projectId}/publish`,
       headers: auth(),
       payload: {},
-    });
+    }));
     expect(pub.statusCode).toBe(201);
     expect(pub.json().version).toBe(1);
   });

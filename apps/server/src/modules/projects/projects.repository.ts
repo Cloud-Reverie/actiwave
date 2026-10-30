@@ -7,7 +7,7 @@ import {
   cProjects,
   cShots,
   cStoryboardMaps,
-  type CProjectRow,
+  type CProjectRow, type FileManifestEntry, type PublicationSource,
 } from "@actiwave/db";
 import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
 
@@ -285,7 +285,7 @@ export class ProjectsRepository {
 
   async insertVersion(
     projectId: string,
-    input: { version: number; bundle: unknown; changelog: string | null; publishedBy: string },
+    input: { version: number; bundle: unknown; changelog: string | null; publishedBy: string; sourceSnapshot?: PublicationSource; fileManifest?: FileManifestEntry[]; requestKey?: string },
   ): Promise<{ version: number; publishedAt: Date }> {
     const [row] = await this.conn
       .insert(cProjectVersions)
@@ -295,6 +295,7 @@ export class ProjectsRepository {
         bundle: input.bundle,
         changelog: input.changelog,
         publishedBy: input.publishedBy,
+        sourceSnapshot: input.sourceSnapshot, fileManifest: input.fileManifest, requestKey: input.requestKey,
       })
       .returning({ version: cProjectVersions.version, publishedAt: cProjectVersions.publishedAt });
     return row!;

@@ -5,3 +5,5 @@
  */
 export * from "./enums";
 export * from "./schema";
+
+export { uuidv7 as newId } from 'uuidv7';

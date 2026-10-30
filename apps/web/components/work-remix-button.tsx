@@ -11,7 +11,7 @@ import { useToken } from "@/lib/token";
  * 按钮常驻:作者未开放改编时置灰不可点(title 说明),与可改编作品保持同一卡面骨架。
  * 卡片在首页 SSR 内,本组件 client 边界:token 三态(undefined 水合中)期间禁用,避免水合抖动。
  */
-export function WorkRemixButton({ workId, disabled = false }: { workId: string; disabled?: boolean }) {
+export function WorkRemixButton({ workId, sourceVersion, disabled = false }: { workId: string; sourceVersion: number; disabled?: boolean }) {
   const router = useRouter();
   const token = useToken();
   const loggedIn = typeof token === "string";
@@ -30,7 +30,7 @@ export function WorkRemixButton({ workId, disabled = false }: { workId: string; 
       router.push("/account"); // 未开通创作者:账号页自助开通
       return;
     }
-    remix.mutate(workId, {
+    remix.mutate({ workId, sourceVersion }, {
       onSuccess: (r) => router.push(`/create/projects/${r.projectId}`),
       onError: (err) => {
         if (err instanceof ApiError && err.status === 403) {
@@ -44,7 +44,7 @@ export function WorkRemixButton({ workId, disabled = false }: { workId: string; 
 
   if (disabled) {
     return (
-      <button type="button" className="btn btn-violet" disabled title="安全改编功能升级中;作者重新发布并生成创作快照后可改编">
+      <button type="button" className="btn btn-violet" disabled title="作者未开放此版本改编,或此版本缺少创作快照">
         我要改编
       </button>
     );

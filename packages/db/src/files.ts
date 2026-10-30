@@ -69,7 +69,7 @@ export function localKeyOf(url: string): string | null {
 }
 export function fileUrls(value: unknown): string[] {
   const found = new Set<string>();
-  const walk = (v: unknown) => { if (typeof v === 'string' && localKeyOf(v)) found.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  const walk = (v: unknown) => { if (typeof v === 'string' && (v.startsWith('/api/files/') || /^https?:\/\//.test(v)) && localKeyOf(v)) found.add(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
   walk(value); return [...found];
 }
 export async function backfillFiles(db: ActiwaveDb, storage: CatalogStorage) {

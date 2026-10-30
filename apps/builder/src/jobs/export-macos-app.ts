@@ -1,3 +1,4 @@
+import { verifyPublishedFile } from "../export/verify-file";
 import { log } from "../log";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -59,7 +60,7 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
   const [row] = await db
     .select({
       job: cExportJobs,
-      bundle: cProjectVersions.bundle,
+      bundle: cProjectVersions.bundle, fileManifest: cProjectVersions.fileManifest,
     })
     .from(cExportJobs)
     .innerJoin(
@@ -88,6 +89,7 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
     for (const url of scanBundleUrls(bundle)) {
       const key = storageKeyOf(url);
       const body = await storage.get(key); // buffer 模式(与全仓一致;超大项目再扩流式)
+      verifyPublishedFile(row.fileManifest, key, sha256Hex(body), body.byteLength);
       const filePath = join(contentDir, dataPathOf(key));
       await mkdir(dirname(filePath), { recursive: true });
       await writeFile(filePath, body);

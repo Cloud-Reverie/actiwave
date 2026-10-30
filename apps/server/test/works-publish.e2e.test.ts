@@ -228,12 +228,12 @@ describe("发布与消费域(e2e,ADR-028)", () => {
   });
 
   it("publish → v1;works 列表/详情/Bundle 匿名可访", async () => {
-    const pub = await app.inject({
+    const pub = await app.inject(await freshEditRequest(app, {
       method: "POST",
       url: `/api/creator/projects/${projectId}/publish`,
       headers: auth(),
       payload: { changelog: "首版" },
-    });
+    }));
     expect(pub.statusCode).toBe(201);
     expect(pub.json().version).toBe(1);
 
@@ -256,19 +256,20 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(bundleV9.statusCode).toBe(404);
   });
 
-  it("发布后新增秘密草稿:改编 API 拒绝,不创建副本,公开入口禁用按钮", async () => {
+  it("发布后新增秘密草稿:指定v1改编仅复制发布源,公开入口按快照开放", async () => {
     await pg`update c_projects set allow_remix = true where id = ${projectId}`;
     await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: auth(),
       payload: { type: "character", name: "未发布秘密人物", profile: "不可泄露" } });
     const other = await registerAndBecomeCreator(uniqueUsername("remixer"));
     const before = await pg`select count(*)::int as n from c_projects`;
-    const remix = await app.inject({ method: "POST", url: `/api/works/${projectId}/remix`, headers: { authorization: `Bearer ${other}` }, payload: {} });
-    expect(remix.statusCode).toBe(409);
-    expect(remix.json().message).toContain("创作快照");
-    expect((await pg`select count(*)::int as n from c_projects`)[0]!.n).toBe(before[0]!.n);
-    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(false);
+    const remix = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/works/${projectId}/remix`, headers: { authorization: `Bearer ${other}` }, payload: {} }));
+    expect(remix.statusCode).toBe(201);
+    const cards = await pg`select name from c_codex_entities where project_id=${remix.json().projectId}`;
+    expect(cards.map(c=>c.name)).not.toContain("未发布秘密人物");
+    expect((await pg`select count(*)::int as n from c_projects`)[0]!.n).toBe(before[0]!.n+1);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(true);
     const list = (await app.inject({ method: "GET", url: "/api/works?limit=50" })).json();
-    expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(false);
+    expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(true);
   });
 
   it("导出产物 done → works 列表/详情带 downloads(下载弹层数据源)", async () => {
@@ -298,12 +299,12 @@ describe("发布与消费域(e2e,ADR-028)", () => {
 
   it("再 publish → v2;v1 bundle 不变", async () => {
     const v1 = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
-    const pub = await app.inject({
+    const pub = await app.inject(await freshEditRequest(app, {
       method: "POST",
       url: `/api/creator/projects/${projectId}/publish`,
       headers: auth(),
       payload: {},
-    });
+    }));
     expect(pub.json().version).toBe(2);
     const v1After = (await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` })).json();
     expect(v1After).toEqual(v1);
@@ -322,7 +323,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
 
   it("unlisted:直链可玩但不进列表;private:全 404", async () => {
     // 恢复发布并转 unlisted
-    await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} });
+    await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} }));
     await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
@@ -377,7 +378,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
       ["POST", `/api/creator/projects/${projectId}/publish`],
       ["POST", `/api/creator/projects/${projectId}/offline`],
     ] as const) {
-      const res = await app.inject({ method, url: path, headers: { authorization: `Bearer ${other}` }, payload: {} });
+      const res = await app.inject(await freshEditRequest(app, { method, url: path, headers: { authorization: `Bearer ${other}` }, payload: {} }));
       expect(res.statusCode).toBe(404);
     }
   });
@@ -392,7 +393,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     const emptyId = created.json().id;
     const pd = await app.inject({ method: "GET", url: `/api/creator/projects/${emptyId}/playdata`, headers: auth() });
     expect(pd.statusCode).toBe(400);
-    const pub = await app.inject({ method: "POST", url: `/api/creator/projects/${emptyId}/publish`, headers: auth(), payload: {} });
+    const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${emptyId}/publish`, headers: auth(), payload: {} }));
     expect(pub.statusCode).toBe(400);
   });
 });

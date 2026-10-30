@@ -1,3 +1,5 @@
+import type { FileManifestEntry } from "@actiwave/db";
+import { verifyPublishedFile } from "../export/verify-file";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -31,7 +33,7 @@ export async function runJobRemote(
     headers: { authorization: `Bearer ${token}` },
   });
   if (!bundleRes.ok) throw new Error(`取 bundle 失败 ${bundleRes.status}: ${await bundleRes.text()}`);
-  const { bundle, title } = (await bundleRes.json()) as { bundle: Record<string, unknown>; title: string };
+  const { bundle, title, fileManifest } = (await bundleRes.json()) as { bundle: Record<string, unknown>; title: string; fileManifest: FileManifestEntry[] | null };
 
   const workdir = await mkdtemp(join(tmpdir(), "aw-remote-build-"));
   try {
@@ -45,6 +47,7 @@ export async function runJobRemote(
       const fileRes = await fetch(`${baseUrl}/api/files/${key}`);
       if (!fileRes.ok) throw new Error(`拉资产失败 ${key} ${fileRes.status}`);
       const body = new Uint8Array(await fileRes.arrayBuffer());
+      verifyPublishedFile(fileManifest, key, sha256Hex(body), body.byteLength);
       const filePath = join(contentDir, dataPathOf(key));
       await mkdir(join(filePath, ".."), { recursive: true });
       await writeFile(filePath, body);

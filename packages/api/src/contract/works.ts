@@ -28,6 +28,7 @@ export const RemixSourceSchema = z.object({
   title: z.string(),
   authorNickname: z.string(),
   authorId: z.uuid().optional(),
+  sourceVersion: z.number().int().positive().optional(),
 });
 export type RemixSource = z.infer<typeof RemixSourceSchema>;
 
@@ -64,7 +65,8 @@ export const worksListEndpoint = defineEndpoint({
   query: z.object({
     cursor: z.string().optional(), // 不透明游标(偏移量 base36)
     limit: z.coerce.number().int().min(1).max(50).default(12),
-    authorId: z.uuid().optional(), // 创作者主页:按作者过滤公开作品
+    authorId: z.uuid().optional(),
+  sourceVersion: z.number().int().positive().optional(), // 创作者主页:按作者过滤公开作品
   }),
   response: z.object({
     items: z.array(WorksListItemSchema),
@@ -108,6 +110,8 @@ export const worksBundleEndpoint = defineEndpoint({
 export const WorksRemixResponseSchema = z.object({ projectId: z.uuid() });
 export type WorksRemixResponse = z.infer<typeof WorksRemixResponseSchema>;
 
+export const RemixInputSchema = z.object({ sourceVersion: z.number().int().min(1).max(2147483647) });
+
 export const worksRemixEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/works/{id}/remix",
@@ -115,6 +119,7 @@ export const worksRemixEndpoint = defineEndpoint({
   tag: "消费端",
   auth: true,
   params: { id: z.uuid() },
+  body: RemixInputSchema,
   response: WorksRemixResponseSchema,
   successStatus: 201,
   extraErrors: {

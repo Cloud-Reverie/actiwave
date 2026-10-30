@@ -500,8 +500,8 @@ export const api = {
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),
   /** 发布(校验→版本快照;返回新版本号) */
-  creatorPublish: (id: string, changelog?: string): Promise<{ version: number; publishedAt: string }> =>
-    request("POST", fillPath(creatorPublishEndpoint.path, { id }), changelog ? { changelog } : {}).then(
+  creatorPublish: (id: string, idempotencyKey: string, changelog?: string): Promise<{ version: number; publishedAt: string }> =>
+    request("POST", fillPath(creatorPublishEndpoint.path, { id }), { idempotencyKey, ...(changelog ? { changelog } : {}) }).then(
       (d) => d as { version: number; publishedAt: string },
     ),
   /** 下线(status=offline;版本保留) */
@@ -539,8 +539,8 @@ export const api = {
       (d) => d as { version: number; bundle: PlayBundle },
     ),
   /** 我要改编:复制公开作品到自己的作品库(需创作者) */
-  worksRemix: (id: string): Promise<WorksRemixResponse> =>
-    request("POST", fillPath(worksRemixEndpoint.path, { id })).then((d) => WorksRemixResponseSchema.parse(d)),
+  worksRemix: (id: string, sourceVersion: number): Promise<WorksRemixResponse> =>
+    request("POST", fillPath(worksRemixEndpoint.path, { id }), { sourceVersion }).then((d) => WorksRemixResponseSchema.parse(d)),
 
   adminUsers: (query: { page: number; pageSize: number }): Promise<AdminUserPage> =>
     request(
