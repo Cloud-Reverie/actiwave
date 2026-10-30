@@ -74,6 +74,8 @@ export const AssetTaskSchema = z.object({
   height: z.number().nullable(),
   url: z.string().nullable(),
   error: z.string().nullable(),
+  /** 可能已被渠道受理,须核对费用/结果,不能直接重试提交。 */
+  requiresReconciliation: z.boolean().optional(),
   /** 已采纳(产物已转正脱离 tmp 生命周期;上传资产恒 true)——任务队列按钮状态,不靠前端记忆 */
   adopted: z.boolean(),
   /** 图组任务的分槽位产物(整组一套;旧单张任务无此字段) */

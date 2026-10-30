@@ -61,48 +61,69 @@ async function claimTask(cfg: RemoteConfig): Promise<BuilderTask | null> {
 }
 
 async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> {
+  if (!task.leaseToken) throw new Error("server 缺少租约协议,请先升级 server");
   const workdir = await mkdtemp(join(tmpdir(), "aw-remote-"));
   const zipPath = join(workdir, "app.zip");
-  // 心跳循环:构建中定期续期,防线上僵尸清理
   const heartbeat = setInterval(() => {
-    void heartbeatOnce(cfg, task.jobId).catch((e) =>
-      log.warn(`心跳失败`, { jobId: task.jobId, err: e instanceof Error ? e.message : e }),
-    );
+    void heartbeatOnce(cfg, task).catch(error => log.warn("构建心跳失败", { jobId: task.jobId, error: String(error) }));
   }, HEARTBEAT_MS);
   try {
-    await heartbeatOnce(cfg, task.jobId); // 立即续一次(任务刚领取)
-    const result = await runJobRemote(task, zipPath);
-    await submitResult(cfg, task.jobId, "done", zipPath, result);
-    log.info(`任务 ${task.jobId} 完成:${result.fileCount} 个资产, zip ${(result.totalBytes / 1048576).toFixed(1)}MB`);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    log.error(`任务 ${task.jobId} 失败: ${message}`);
-    await submitResult(cfg, task.jobId, "failed", null, { error: message.slice(0, 2000) }).catch((e) =>
-      log.error(`提交失败结果时再次失败`, { jobId: task.jobId, err: e instanceof Error ? e.message : e }),
-    );
+    await heartbeatOnce(cfg, task);
+    let result;
+    try {
+      result = await runJobRemote(task, zipPath);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await submitResult(cfg, task, "failed", null, { error: message.slice(0, 2000) });
+      return;
+    }
+    // 交付失败不能冒充构建失败,尤其不能在成功响应丢失后再发 failed。
+    await deliverResult(cfg, task, zipPath, result);
+    log.info(`任务 ${task.jobId} 完成`, { ...result });
+  } catch (error) {
+    log.error("构建/交付尚未确认,保留本地产物等待核对", { jobId: task.jobId, workdir, error: String(error) });
   } finally {
     clearInterval(heartbeat);
   }
 }
 
-async function heartbeatOnce(cfg: RemoteConfig, jobId: string): Promise<void> {
+export async function deliverResult(cfg: RemoteConfig, task: BuilderTask, zipPath: string, extra: { fileCount: number; totalBytes: number }): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await submitResult(cfg, task, "done", zipPath, extra);
+      return;
+    } catch (error) {
+      const status = await fetch(`${cfg.baseUrl}/api/builder/tasks/${task.jobId}/status?leaseToken=${encodeURIComponent(task.leaseToken)}`, {
+        headers: { authorization: `Bearer ${cfg.token}` },
+      });
+      if (!status.ok) throw new Error(`交付状态无法确认或租约失效 ${status.status}: ${String(error)}`);
+      const data = await status.json() as { status: string };
+      if (data.status === 'done') return;
+      if (data.status !== 'running') throw new Error(`交付任务已变为 ${data.status}`);
+      if (attempt === 2) throw error;
+    }
+  }
+}
+
+async function heartbeatOnce(cfg: RemoteConfig, task: BuilderTask): Promise<void> {
   const res = await fetch(`${cfg.baseUrl}/api/builder/tasks/heartbeat`, {
     method: "POST",
     headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ jobId }),
+    body: JSON.stringify({ jobId: task.jobId, leaseToken: task.leaseToken }),
   });
   if (!res.ok) throw new Error(`心跳 ${res.status}: ${await res.text()}`);
 }
 
 async function submitResult(
   cfg: RemoteConfig,
-  jobId: string,
+  task: BuilderTask,
   status: "done" | "failed",
   zipPath: string | null,
   extra: { fileCount?: number; totalBytes?: number; error?: string },
 ): Promise<void> {
   const form = new FormData();
-  form.append("jobId", jobId);
+  form.append("jobId", task.jobId);
+  form.append("leaseToken", task.leaseToken);
   form.append("status", status);
   if (extra.fileCount !== undefined) form.append("fileCount", String(extra.fileCount));
   if (extra.totalBytes !== undefined) form.append("totalBytes", String(extra.totalBytes));

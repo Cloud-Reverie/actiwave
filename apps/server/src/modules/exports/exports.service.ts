@@ -1,14 +1,15 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { ExportJob } from "@actiwave/api";
 import { exportMacAppJob } from "@actiwave/queue";
-import type { CExportJobRow } from "@actiwave/db";
+import { cExportJobs, cProjects, type CExportJobRow } from "@actiwave/db";
 import { queue } from "../../infra/queue";
+import { db } from "../../infra/db/client";
+import { queueTransaction } from "@actiwave/db/jobs";
+import { eq, and, inArray } from "drizzle-orm";
 import { storage } from "../../infra/storage";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { ExportsRepository } from "./exports.repository";
 
-/** 僵尸任务阈值:pending/running 超此时长且无心跳(updatedAt)视为 worker 失联 */
-const STALE_JOB_MS = 30 * 60 * 1000;
 
 /**
  * 导出域 service(ADR-034 构建域):server 只入队,构建在 apps/builder worker。
@@ -35,19 +36,25 @@ export class ExportsService {
       throw new NotFoundException("指定发布版本不存在(或不属于你)");
     }
 
-    await this.repo.failStaleJobs(projectId, new Date(Date.now() - STALE_JOB_MS));
-    const active = await this.repo.findActiveJob(projectId);
-    if (active) throw new ConflictException("已有导出任务进行中,请等待完成后再发起");
-
-    const row = await this.repo.insertJob({
-      projectId,
-      version,
-      target: input.target,
-      createdBy: user.id,
+    const row = await db.transaction(async tx => {
+      // 与部分唯一索引共同守住并发受理;旧任务由租约恢复器处理,不由创建端删弃。
+      const [project] = await tx.select({ id: cProjects.id }).from(cProjects)
+        .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).for('update');
+      if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+      const active = await tx.select({ id: cExportJobs.id }).from(cExportJobs)
+        .where(and(eq(cExportJobs.projectId, projectId), inArray(cExportJobs.status, ['pending', 'running'])));
+      if (active.length) throw new ConflictException("已有导出任务进行中,请等待完成后再发起");
+      const [created] = await tx.insert(cExportJobs).values({ projectId, version: version!, target: input.target, createdBy: user.id }).returning();
+      let jobId: string | null;
+      try {
+        jobId = await queue.send(exportMacAppJob, { jobId: created!.id }, { id: created!.id, db: queueTransaction(tx) });
+        if (!jobId) throw new Error('queue.send returned null');
+      } catch {
+        throw new ServiceUnavailableException("导出任务入队失败,已回滚,请稍后重试");
+      }
+      const [accepted] = await tx.update(cExportJobs).set({ queueJobId: jobId }).where(eq(cExportJobs.id, created!.id)).returning();
+      return accepted!;
     });
-    // boss job id=任务行 id:builder 交产物时 server 按它 complete,断联未交则 boss 过期重投兜底
-    const jobId = await queue.send(exportMacAppJob, { jobId: row.id }, { id: row.id });
-    if (!jobId) throw new Error("导出任务入队失败(队列不可用),请稍后重试");
     return toJobView(row);
   }
 

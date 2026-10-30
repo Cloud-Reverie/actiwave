@@ -389,3 +389,10 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 
 - server 默认 `test`/`test:unit` 是无数据库单测；`test:integration` 必须显式提供本机 `/postgres` 管理连接。
 - globalSetup 只创建 `actiwave_test_<随机 UUID>`，迁移到随机库并隔离存储；teardown 只删除本次创建的库。禁止恢复旧的固定 `actiwave_test` DROP/CREATE 或业务库 fallback。
+
+
+#### P-66 · 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位(2026-10-30,ADR-042/W2)
+
+- server 使用 Node10 类型解析，新增 `@actiwave/db/jobs` 除 exports 的 types 外还要补 typesVersions；不能为方便解析擅自更改冻结的模块体系。
+- 0019/0020 是已有手写迁移，旧 snapshot 未反映它们。0021 的生成 SQL 曾重复建预算表/枚举与登录锁定列；保留完整新 snapshot，实际 SQL 只包含增量，并以空库和旧基线升级测试守住。
+- pg-boss v10 stop.timeout 单位是毫秒，`timeout: 30` 会被内部钳制为 1000ms，不是 30 秒。封装改为 30_000；生成/导出租约、心跳、job 过期与容器停机宽限见 task-protocol.md。

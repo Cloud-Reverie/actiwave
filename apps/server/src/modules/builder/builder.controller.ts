@@ -1,186 +1,133 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Header,
-  HttpCode,
-  Param,
-  Post,
-  Req,
-  UnauthorizedException,
-} from "@nestjs/common";
-import type { FastifyRequest } from "fastify";
-import { timingSafeEqual } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { log } from "../../common/log";
-import { db } from "../../infra/db/client";
-import { cExportJobs, cProjectVersions, cProjects, serviceHeartbeats } from "@actiwave/db";
-import { exportMacAppJob } from "@actiwave/queue";
-import { queue } from "../../infra/queue";
-import { storage } from "../../infra/storage";
-import { env } from "../../config";
-import { Public } from "../../common/decorators/public.decorator";
-import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import type { BuilderPingInput, BuilderTaskClaim } from "@actiwave/api";
-import { BuilderPingSchema } from "@actiwave/api";
-
-/**
- * builder 域(ADR-034 远程模式):构建机出站轮询,不开端口不连 DB。
- * 鉴权=BUILDER_TOKEN Bearer(config 注入;生产必填,dev 默认 dev-builder-token)。
- * casbin 放行 /api/builder/*(迁移 0016);JwtAuthGuard 被跳过(token 即身份)。
- */
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
+import { claimExport, finishExport, heartbeatExport } from '@actiwave/db/jobs';
+import { exportMacAppJob } from '@actiwave/queue';
+import { db } from '../../infra/db/client';
+import { queue } from '../../infra/queue';
+import { storage } from '../../infra/storage';
+import { env } from '../../config';
+import { Public } from '../../common/decorators/public.decorator';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { BuilderPingSchema, type BuilderPingInput, type BuilderTaskClaim } from '@actiwave/api';
+import { log } from '../../common/log';
 
 function assertBuilderToken(req: FastifyRequest): void {
-  const header = req.headers.authorization;
-  const [scheme, token] = (header ?? "").split(" ");
-  // 时序安全比较(ADR-041):防按字节侧信道探测 token
-  const expected = Buffer.from(env.BUILDER_TOKEN, "utf8");
-  const actual = Buffer.from(token ?? "", "utf8");
-  const tokenOk = expected.length === actual.length && timingSafeEqual(expected, actual);
-  if (scheme?.toLowerCase() !== "bearer" || !token || !tokenOk) {
-    throw new UnauthorizedException("builder token 缺失或无效");
+  const [scheme, token] = (req.headers.authorization ?? '').split(' ');
+  const expected = Buffer.from(env.BUILDER_TOKEN), actual = Buffer.from(token ?? '');
+  if (scheme?.toLowerCase() !== 'bearer' || !token || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    throw new UnauthorizedException('builder token 缺失或无效');
   }
+}
+async function leasedJob(jobId: string, token: string | undefined, active = false) {
+  if (!token) throw new ConflictException('缺少执行租约,请升级 builder 并重新领取');
+  const [row] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, jobId));
+  if (!row) throw new BadRequestException('任务不存在');
+  if (row.leaseToken !== token || ((active || row.status === 'running') && (row.status !== 'running' || !row.leaseExpiresAt || row.leaseExpiresAt.getTime() <= Date.now()))) {
+    throw new ConflictException('执行租约已失效,旧结果不会覆盖当前任务');
+  }
+  return row;
 }
 
 @Public()
-@Controller("builder")
+@Controller('builder')
 export class BuilderController {
-  /**
-   * 领取下一个待构建任务:从 pg-boss 队列 fetch(抢占式),无则 task=null。
-   * boss job 只在交产物端(result)complete;builder 断联未交 → job 过期重投重试。
-   * 历史遗留:boss job 曾从不 complete,过期后反复重投已完成任务 → 此处见终态行就地
-   * complete 清掉(幂等),永不把 done/failed 行重新拉回 running。
-   */
-  @Get("tasks/next")
+  @Get('tasks/next')
   async claimTask(@Req() req: FastifyRequest): Promise<BuilderTaskClaim> {
     assertBuilderToken(req);
     for (let i = 0; i < 10; i++) {
-      const jobs = await queue.fetch(exportMacAppJob, { batchSize: 1 });
-      const job = jobs[0];
+      const [job] = await queue.fetch(exportMacAppJob, { batchSize: 1 });
       if (!job) return { task: null };
-      const jobId = job.data.jobId;
-      const [row] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, jobId));
-      if (!row || row.status === "done" || row.status === "failed") {
-        await queue.complete(exportMacAppJob, job.id); // 行已删或已终态:清掉重投的 boss job
+      const [existing] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, job.data.jobId));
+      if (!existing || ['done', 'failed'].includes(existing.status) || (existing.queueJobId && existing.queueJobId !== job.id)) {
+        await queue.complete(exportMacAppJob, job.id);
         continue;
       }
-      // 抢占即标记 running(心跳续期;断联由创建端僵尸清理兜底)
-      await db
-        .update(cExportJobs)
-        .set({ status: "running", updatedAt: new Date() })
-        .where(eq(cExportJobs.id, row.id));
-      return { task: { jobId: row.id, projectId: row.projectId, version: row.version } };
+      const row = await claimExport(db, existing.id, job.id);
+      if (!row) continue;
+      return { task: { jobId: row.id, projectId: row.projectId, version: row.version, leaseToken: row.leaseToken! } };
     }
     return { task: null };
   }
 
-  /** builder 拿发布快照 bundle(远程模式:不连 DB,经 server 转发) */
-  @Get("tasks/:jobId/bundle")
-  async bundle(@Req() req: FastifyRequest, @Param("jobId") jobId: string): Promise<{ bundle: unknown; title: string }> {
+  @Get('tasks/:jobId/bundle')
+  async bundle(@Req() req: FastifyRequest, @Param('jobId') jobId: string, @Query('leaseToken') token?: string) {
     assertBuilderToken(req);
-    const [row] = await db
-      .select({ job: cExportJobs, bundle: cProjectVersions.bundle, title: cProjects.title })
-      .from(cExportJobs)
-      .innerJoin(
-        cProjectVersions,
-        and(eq(cProjectVersions.projectId, cExportJobs.projectId), eq(cProjectVersions.version, cExportJobs.version)),
-      )
-      .innerJoin(cProjects, eq(cProjects.id, cExportJobs.projectId))
-      .where(eq(cExportJobs.id, jobId));
-    if (!row) throw new BadRequestException("任务或发布版本不存在");
-    return { bundle: row.bundle, title: row.title };
+    const job = await leasedJob(jobId, token, true);
+    const [version] = await db.select({ bundle: cProjectVersions.bundle }).from(cProjectVersions)
+      .where(and(eq(cProjectVersions.projectId, job.projectId), eq(cProjectVersions.version, job.version)));
+    if (!version) throw new BadRequestException('发布版本不存在');
+    const title = (version.bundle as { meta?: { title?: string } }).meta?.title ?? '未命名作品';
+    return { bundle: version.bundle, title };
   }
 
-  /** 心跳:builder 仍在构建(刷新 updatedAt,防僵尸清理误杀) */
-  @Post("tasks/heartbeat")
-  async heartbeat(@Req() req: FastifyRequest): Promise<{ ok: boolean }> {
+  @Get('tasks/:jobId/status')
+  async status(@Req() req: FastifyRequest, @Param('jobId') jobId: string, @Query('leaseToken') token?: string) {
     assertBuilderToken(req);
-    const jobId = (req.body as { jobId?: string })?.jobId;
-    if (!jobId) throw new BadRequestException("缺少 jobId");
-    const rows = await db
-      .update(cExportJobs)
-      .set({ updatedAt: new Date() })
-      .where(and(eq(cExportJobs.id, jobId), inArray(cExportJobs.status, ["pending", "running"])))
-      .returning({ id: cExportJobs.id });
-    if (rows.length === 0) throw new BadRequestException("任务不存在或已终态");
-    return { ok: true };
+    const job = await leasedJob(jobId, token);
+    return { status: job.status, storageKey: job.storageKey };
   }
 
-  /** 监控心跳(ADR-036):builder 空闲轮询循环内定期上报,server 代写心跳表(一实例一行 upsert) */
-  @Post("ping")
+  @Post('tasks/heartbeat')
   @HttpCode(200)
-  async ping(
-    @Req() req: FastifyRequest,
-    @Body(new ZodValidationPipe(BuilderPingSchema)) body: BuilderPingInput,
-  ): Promise<{ ok: boolean }> {
+  async heartbeat(@Req() req: FastifyRequest) {
     assertBuilderToken(req);
-    await db
-      .insert(serviceHeartbeats)
-      .values({ app: "builder", instance: body.instance, host: body.host, proc: body.proc })
-      .onConflictDoUpdate({
-        target: [serviceHeartbeats.app, serviceHeartbeats.instance],
-        set: { host: body.host, proc: body.proc, seenAt: new Date(), updatedAt: new Date() },
-      });
+    const body = req.body as { jobId?: string; leaseToken?: string };
+    if (!body?.jobId || !body.leaseToken) throw new ConflictException('缺少 jobId/leaseToken,请升级 builder');
+    if (!await heartbeatExport(db, body.jobId, body.leaseToken)) throw new ConflictException('执行租约已失效');
     return { ok: true };
   }
 
-  /** 交产物:multipart(file=zip)+ jobId/status/error/fileCount/totalBytes;
-   *  产物 zip 可能超默认 10MB multipart 上限,这里按字段覆盖(2GB 顶) */
-  @Post("tasks/result")
+  @Post('ping')
+  @HttpCode(200)
+  async ping(@Req() req: FastifyRequest, @Body(new ZodValidationPipe(BuilderPingSchema)) body: BuilderPingInput) {
+    assertBuilderToken(req);
+    await db.insert(serviceHeartbeats).values({ app: 'builder', instance: body.instance, host: body.host, proc: body.proc })
+      .onConflictDoUpdate({ target: [serviceHeartbeats.app, serviceHeartbeats.instance],
+        set: { host: body.host, proc: body.proc, seenAt: new Date(), updatedAt: new Date() } });
+    return { ok: true };
+  }
+
+  @Post('tasks/result')
+  @HttpCode(200)
   async result(@Req() req: FastifyRequest): Promise<{ ok: boolean; storageKey?: string }> {
     assertBuilderToken(req);
-    const parts = req.parts({ limits: { fileSize: 2 * 1024 * 1024 * 1024 } });
-    let file: Buffer | null = null;
     const fields: Record<string, string> = {};
-    for await (const part of parts) {
-      if (part.type === "file") {
-        file = await part.toBuffer();
-      } else {
-        fields[part.fieldname] = part.value as string;
-      }
+    let file: Buffer | null = null;
+    for await (const part of req.parts({ limits: { fileSize: 2 * 1024 * 1024 * 1024 } })) {
+      if (part.type === 'file') file = await part.toBuffer();
+      else fields[part.fieldname] = String(part.value);
     }
-    const jobId = fields.jobId;
-    const status = fields.status as "done" | "failed" | undefined;
-    if (!jobId || !status) throw new BadRequestException("缺少 jobId/status");
-
-    const [job] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, jobId));
-    if (!job) throw new BadRequestException("任务不存在");
-
-    if (status === "done") {
-      if (!file || file.length === 0) throw new BadRequestException("done 必须带 zip 产物");
-      const storageKey = `${job.projectId}/exports/${jobId}.app.zip`;
-      await storage.put(storageKey, new Uint8Array(file), "application/zip");
-      await db
-        .update(cExportJobs)
-        .set({
-          status: "done",
-          storageKey,
-          fileCount: Number(fields.fileCount ?? 0) || null,
-          totalBytes: Number(fields.totalBytes ?? 0) || null,
-          error: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(cExportJobs.id, jobId));
-      await settleQueueJob(jobId); // boss job 完成,断过期重投循环
-      return { ok: true, storageKey };
+    const { jobId, leaseToken, status } = fields;
+    if (!jobId || !['done', 'failed'].includes(status ?? '')) throw new BadRequestException('缺少或非法 jobId/status');
+    const job = await leasedJob(jobId, leaseToken);
+    if (job.status === 'done' && status === 'done') {
+      await settle(job.queueJobId ?? job.id);
+      return { ok: true, storageKey: job.storageKey! };
     }
-    // failed
-    await db
-      .update(cExportJobs)
-      .set({ status: "failed", error: fields.error ?? "构建失败", updatedAt: new Date() })
-      .where(eq(cExportJobs.id, jobId));
-    await settleQueueJob(jobId);
-    return { ok: true };
+    if (job.status === 'failed' && status === 'failed') return { ok: true };
+    await leasedJob(jobId, leaseToken, true);
+    let key: string | undefined;
+    if (status === 'done') {
+      if (!file?.length) throw new BadRequestException('done 必须带 zip 产物');
+      // 每次交付独立 key,同租约并发重传也不能覆盖已经提交的文件。
+      key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}.app.zip`;
+      await storage.put(key, new Uint8Array(file), 'application/zip');
+    }
+    const finished = await finishExport(db, jobId, leaseToken!, status === 'done' ? {
+      status: 'done', storageKey: key!, error: null, fileCount: Number(fields.fileCount) || null, totalBytes: file!.length,
+    } : { status: 'failed', error: (fields.error ?? '构建失败').slice(0, 2000) });
+    if (!finished) {
+      const current = await leasedJob(jobId, leaseToken);
+      if (current.status === 'done' && status === 'done') return { ok: true, storageKey: current.storageKey! };
+      throw new ConflictException('执行租约已失效或任务已终态');
+    }
+    await settle(finished.queueJobId ?? finished.id);
+    return { ok: true, ...(finished.storageKey ? { storageKey: finished.storageKey } : {}) };
   }
 }
-
-/**
- * 交产物后 complete boss job(入队时 id=任务行 id)。失败只告警:
- * DB 已是终态,残留 boss job 过期重投时 claimTask 会就地 complete,自愈。
- */
-async function settleQueueJob(jobId: string): Promise<void> {
-  await queue.complete(exportMacAppJob, jobId).catch((e) =>
-    log.warn(`complete 队列 job ${jobId} 失败(等待重投自愈)`, { jobId, err: e instanceof Error ? e.message : e }),
-  );
+async function settle(id: string) {
+  await queue.complete(exportMacAppJob, id).catch(error => log.warn('导出队列收尾失败,终态保持不变', { id, error: String(error) }));
 }

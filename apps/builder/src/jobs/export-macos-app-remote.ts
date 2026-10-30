@@ -21,13 +21,13 @@ export interface RemoteJobResult {
 const GENERATOR = "actiwave-builder 0.1";
 
 export async function runJobRemote(
-  task: { jobId: string; projectId: string; version: number },
+  task: { jobId: string; projectId: string; version: number; leaseToken: string },
   zipPath: string,
 ): Promise<RemoteJobResult> {
   const baseUrl = process.env.BUILDER_REMOTE_URL!;
   const token = process.env.BUILDER_TOKEN!;
   // bundle 来源:线上 builder 接口(发布快照,带鉴权;作品可 private——builder 视为可信构建机)
-  const bundleRes = await fetch(`${baseUrl}/api/builder/tasks/${task.jobId}/bundle`, {
+  const bundleRes = await fetch(`${baseUrl}/api/builder/tasks/${task.jobId}/bundle?leaseToken=${encodeURIComponent(task.leaseToken)}`, {
     headers: { authorization: `Bearer ${token}` },
   });
   if (!bundleRes.ok) throw new Error(`取 bundle 失败 ${bundleRes.status}: ${await bundleRes.text()}`);

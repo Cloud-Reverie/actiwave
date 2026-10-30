@@ -22,6 +22,7 @@ import {
   EXPORT_STATUS_VALUES,
   EXPORT_TARGET_VALUES,
   GENDER_VALUES,
+  GENERATION_EXECUTION_STATUS_VALUES,
   LLM_MODALITY_VALUES,
   LLM_BUDGET_SCOPE_VALUES,
   LLM_BUDGET_PERIOD_VALUES,
@@ -40,6 +41,7 @@ const id = () =>
 
 // 枚举值以本包 enums.ts 为唯一源头
 export const genderEnum = pgEnum("gender", [...GENDER_VALUES]);
+export const generationExecutionStatusEnum = pgEnum("generation_execution_status", [...GENERATION_EXECUTION_STATUS_VALUES]);
 export const userStatusEnum = pgEnum("user_status", [...USER_STATUS_VALUES]);
 
 /** RBAC 角色。角色→权限的映射在 server 的 common/rbac,不在存储层 */
@@ -348,6 +350,11 @@ export const cExportJobs = pgTable(
     /** 目标形态:macos-app 等(见 EXPORT_TARGET_VALUES;追加式) */
     target: exportTargetEnum("target").notNull(),
     status: exportStatusEnum("status").notNull().default("pending"),
+    /** 同一次领取的写入栅栏;旧 builder 不能覆盖新租约结果。 */
+    leaseToken: uuid("lease_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    attempt: integer("attempt").notNull().default(0),
+    queueJobId: uuid("queue_job_id"),
     /** 产物 storage key(done 后才有;zip 包) */
     storageKey: text("storage_key"),
     error: text("error"),
@@ -358,7 +365,10 @@ export const cExportJobs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("c_export_jobs_project_status").on(t.projectId, t.status)],
+  (t) => [
+    index("c_export_jobs_project_status").on(t.projectId, t.status),
+    uniqueIndex("c_export_jobs_one_active").on(t.projectId).where(sql`${t.status} in ('pending', 'running')`),
+  ],
 );
 
 // ---------- LLM 管理面(ADR-019;admin /admin/llm 管"资源与路由",prompt/skill 在代码 registry) ----------
@@ -399,6 +409,50 @@ export const cLlmModels = pgTable(
   (t) => [uniqueIndex("c_llm_models_unique").on(t.providerId, t.model)],
 );
 
+/** 冻结的执行上下文不含密钥;已有任务允许通过 providerId 读取轮换后的凭据。 */
+export interface GenerationContext {
+  providerType: string;
+  baseUrl: string;
+  model: string;
+  pricePerImageMilli: number | null;
+  pricePerCallMilli: number | null;
+  priceVersion: string;
+}
+export interface GenerationResult {
+  sha256?: string;
+  size?: number;
+  url: string;
+  storageKey?: string;
+  ext?: string;
+}
+/** 一行=一次实际可能计费的调用。视频续查和产物转存沿用 id,图组按槽位分行。 */
+export const cGenerationExecutions = pgTable("c_generation_executions", {
+  id: id(),
+  assetId: uuid("asset_id").references(() => cAssets.id, { onDelete: "set null" }),
+  projectId: text("project_id").notNull(),
+  slot: text("slot").notNull().default(""),
+  attempt: integer("attempt").notNull().default(1),
+  status: generationExecutionStatusEnum("status").notNull().default("queued"),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+  providerId: uuid("provider_id").references(() => cLlmProviders.id, { onDelete: "restrict" }),
+  modelId: uuid("model_id").references(() => cLlmModels.id, { onDelete: "restrict" }),
+  context: jsonb("context").$type<GenerationContext>(),
+  vendorTaskId: text("vendor_task_id"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  pollStartedAt: timestamp("poll_started_at", { withTimezone: true }),
+  result: jsonb("result").$type<GenerationResult>(),
+  leaseToken: uuid("lease_token"),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+  nextDispatchAt: timestamp("next_dispatch_at", { withTimezone: true }).notNull().defaultNow(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("c_generation_executions_asset_slot_attempt").on(t.assetId, t.slot, t.attempt),
+  index("c_generation_executions_recovery").on(t.status, t.nextDispatchAt, t.leaseExpiresAt),
+]);
+
 /** Skill 路由:skill 清单是代码常量(admin 不改 prompt);这里只配"用哪个模型 + 参数 + 降级" */
 export const cLlmRoutes = pgTable("c_llm_routes", {
   skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
@@ -435,6 +489,8 @@ export const cLlmUsage = pgTable(
   "c_llm_usage",
   {
     id: id(),
+    /** 同一次实际生成调用只记一次;普通历史 LLM 流水暂为空。 */
+    operationId: uuid("operation_id").references(() => cGenerationExecutions.id, { onDelete: "restrict" }).unique(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "set null" }),
     skill: text("skill").notNull(),

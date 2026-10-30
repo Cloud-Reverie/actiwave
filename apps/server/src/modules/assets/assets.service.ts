@@ -28,13 +28,14 @@ import {
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects } from "@actiwave/db";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions } from "@actiwave/db";
 import type { AssetTask, TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
-import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
+import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
+import { ensureGenerationExecutions, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
 import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
@@ -235,6 +236,7 @@ export class AssetsService implements OnModuleInit {
     const template = VISUAL_SLOT_TEMPLATES[card.type];
     const hintOf = new Map(template.map((t) => [t.slot, t.compositionHint]));
     const slots = input.slots?.length ? input.slots : template.map((t) => t.slot);
+    if (new Set(slots).size !== slots.length) throw new BadRequestException("槽位不可重复");
     for (const s of slots) {
       if (!hintOf.has(s)) throw new BadRequestException(`槽位 "${s}" 不在 ${card.type} 类型的默认槽位集内`);
     }
@@ -248,9 +250,7 @@ export class AssetsService implements OnModuleInit {
       // 画风从项目继承(ADR-022:skill 不写死画风);空串由 skill variables 兜底
       stylePrompt: tail(project.stylePrompt.trim()),
     };
-    const [row] = await db
-      .insert(cAssets)
-      .values({
+    const row = await this.acceptAsset({
         projectId,
         kind: "image",
         status: "pending",
@@ -265,20 +265,8 @@ export class AssetsService implements OnModuleInit {
           })),
         },
         createdBy: user.id,
-      })
-      .returning();
-    const assetId = row!.id;
-    try {
-      const jobId = await queue.send(assetGenerateJob, { assetId });
-      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-    } catch (err) {
-      log.error(`imageset 入队失败`, { assetId, err: err instanceof Error ? err.message : err });
-      await db
-        .update(cAssets)
-        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
-    }
+      }, assetGenerateJob);
+    const assetId = row.id;
     return { id: assetId, slots };
   }
 
@@ -301,9 +289,7 @@ export class AssetsService implements OnModuleInit {
     const subjectRef = input.subjectRefAssetId
       ? await this.assertUsableImage(projectId, input.subjectRefAssetId, "人物主体参考图")
       : null;
-    const [row] = await db
-      .insert(cAssets)
-      .values({
+    const row = await this.acceptAsset({
         projectId,
         kind: "video",
         status: "pending",
@@ -317,20 +303,8 @@ export class AssetsService implements OnModuleInit {
           beatId: input.beatId,
         },
         createdBy: user.id,
-      })
-      .returning();
-    const assetId = row!.id;
-    try {
-      const jobId = await queue.send(assetVideoJob, { assetId });
-      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-    } catch (err) {
-      log.error(`视频任务入队失败`, { assetId, err: err instanceof Error ? err.message : err });
-      await db
-        .update(cAssets)
-        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
-    }
+      }, assetVideoJob);
+    const assetId = row.id;
     return { id: assetId, status: "pending" };
   }
 
@@ -377,9 +351,7 @@ export class AssetsService implements OnModuleInit {
     if (input.referenceAssetId) {
       await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
     }
-    const [row] = await db
-      .insert(cAssets)
-      .values({
+    const row = await this.acceptAsset({
         projectId,
         kind: input.kind,
         status: "pending",
@@ -398,22 +370,8 @@ export class AssetsService implements OnModuleInit {
           referenceAssetId: input.referenceAssetId,
         },
         createdBy: user.id,
-      })
-      .returning();
-    const assetId = row!.id;
-    try {
-      // send 到未声明的队列会静默返回 null(P-32):ensure 已在启动时声明,这里判空兜底
-      const jobId = await queue.send(assetGenerateJob, { assetId });
-      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-    } catch (err) {
-      // 入队失败:资产直接标 failed(不悬在 pending),用户重试即可
-      log.error(`入队失败`, { assetId, err: err instanceof Error ? err.message : err });
-      await db
-        .update(cAssets)
-        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
-    }
+      }, assetGenerateJob);
+    const assetId = row.id;
     return { id: assetId, status: "pending" };
   }
 
@@ -424,66 +382,56 @@ export class AssetsService implements OnModuleInit {
    * 且对「generating 但轮询 job 丢失」的在途任务允许手动续传(status 保持 generating)。
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
-    const row = (
-      await db
-        .select({ id: cAssets.id, status: cAssets.status, kind: cAssets.kind, provenance: cAssets.provenance })
-        .from(cAssets)
-        .innerJoin(cProjects, eq(cAssets.projectId, cProjects.id))
-        .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId), eq(cProjects.ownerId, user.id)))
-        .limit(1)
-    )[0];
-    if (!row) throw new NotFoundException("资产不存在(或不属于你)");
-    const isVideo = row.kind === "video";
-    const hasVendorTask = Boolean((row.provenance as { vendorTaskId?: string } | null)?.vendorTaskId);
-    // 续查已提交视频不产生新的生成费用;额度不足不能阻止取回已付费产物。
-    if (!isVideo || !hasVendorTask) await this.quota.assertAllowed(user.id);
-    const resumedProvenance = {
-      ...(row.provenance as Record<string, unknown> | null),
-      pollStartedAt: new Date().toISOString(),
-    };
-    if (row.status !== "failed") {
-      // 视频在途任务的轮询 job 丢失(进程被杀/agent 重启瞬间)时手动续传;其余状态不允
-      if (isVideo && hasVendorTask && row.status === "generating") {
-        await db.update(cAssets).set({ provenance: resumedProvenance, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
-        const jobId = await queue.send(assetVideoJob, { assetId });
-        if (!jobId) throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
-        return { ok: true };
+    await this.assertOwnedProject(user, projectId);
+    const [before] = await db.select({ kind: cAssets.kind, provenance: cAssets.provenance }).from(cAssets)
+      .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
+    const prior = (before?.provenance ?? {}) as Record<string, unknown>;
+    if (before?.kind !== 'video' || typeof prior.vendorTaskId !== 'string') await this.quota.assertAllowed(user.id);
+    return db.transaction(async tx => {
+      const [asset] = await tx.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).for('update');
+      if (!asset) throw new NotFoundException("资产不存在(或不属于你)");
+      const p = (asset.provenance ?? {}) as Record<string, unknown>;
+      const videoResume = asset.kind === 'video' && typeof p.vendorTaskId === 'string';
+      if (asset.status !== 'failed' && !(videoResume && asset.status === 'generating')) throw new BadRequestException("仅失败的任务或已提交的视频可续查");
+      await ensureGenerationExecutions(tx, asset);
+      const runs = await latestExecutions(tx, assetId);
+      if (runs.some(r => r.status === 'needs_reconciliation')) throw new ConflictException("渠道结果和费用待核对,请勿直接重试;确认后使用重新生成创建新任务");
+      if (runs.some(r => r.status === 'running' || r.status === 'calling')) throw new ConflictException("任务仍在执行或等待恢复,请稍后刷新");
+      for (const run of runs) {
+        if (run.status === 'succeeded') continue;
+        if (run.status === 'failed' && !run.vendorTaskId && !run.result) {
+          await tx.insert(cGenerationExecutions).values({ assetId, projectId, slot: run.slot, attempt: run.attempt + 1, input: run.input });
+        } else {
+          await tx.update(cGenerationExecutions).set({
+            status: run.result ? 'materializing' : run.vendorTaskId ? 'submitted' : 'queued',
+            pollStartedAt: new Date(), error: null, leaseToken: null, leaseExpiresAt: null,
+            nextDispatchAt: new Date(Date.now() + 30_000), updatedAt: new Date(),
+          }).where(eq(cGenerationExecutions.id, run.id));
+        }
       }
-      throw new BadRequestException("仅失败的任务可重试");
-    }
-    if (isVideo) {
-      // 提交即失败(未建渠道任务)→ 回到 pending 走完整 submit;已建渠道任务→ 保持 generating 只续轮询
-      // (置回 pending 会被 worker 重新 submit,渠道侧重复扣费)
-      await db
-        .update(cAssets)
-        .set({ status: hasVendorTask ? "generating" : "pending", provenance: resumedProvenance, meta: null, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      try {
-        const jobId = await queue.send(assetVideoJob, { assetId });
-        if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-      } catch (err) {
-        log.error(`视频重试入队失败`, { assetId, err: err instanceof Error ? err.message : err });
-        await db
-          .update(cAssets)
-          .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-          .where(eq(cAssets.id, assetId));
-        throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
-      }
+      await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
+        provenance: { ...p, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
+      }).where(eq(cAssets.id, assetId));
+      const sent = await queue.send(asset.kind === 'video' ? assetVideoJob : assetGenerateJob, { assetId }, { db: queueTransaction(tx) });
+      if (!sent) throw new ServiceUnavailableException("生成服务暂时不可用,状态未改变,请稍后重试");
       return { ok: true };
-    }
-    await db.update(cAssets).set({ status: "pending", meta: null, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
+    });
+  }
+
+  private async acceptAsset(input: typeof cAssets.$inferInsert, spec: JobSpec<{ assetId: string }>): Promise<AssetRow> {
     try {
-      const jobId = await queue.send(assetGenerateJob, { assetId });
-      if (!jobId) throw new Error("queue.send returned null(队列未声明?)");
-    } catch (err) {
-      log.error(`重试入队失败`, { assetId, err: err instanceof Error ? err.message : err });
-      await db
-        .update(cAssets)
-        .set({ status: "failed", meta: { error: "任务入队失败,请稍后重试" }, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
+      return await db.transaction(async tx => {
+        const [asset] = await tx.insert(cAssets).values(input).returning();
+        if (!asset) throw new Error('资产受理失败');
+        await ensureGenerationExecutions(tx, asset);
+        const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
+        if (!sent) throw new Error('queue.send returned null');
+        return asset;
+      });
+    } catch (error) {
+      log.error('生成任务受理回滚', { error: error instanceof Error ? error.message : String(error) });
+      throw new ServiceUnavailableException("生成服务暂时不可用,任务未受理,请稍后重试");
     }
-    return { ok: true };
   }
 
   /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
@@ -643,6 +591,7 @@ export class AssetsService implements OnModuleInit {
               }
             : {}),
           error: str(meta.error),
+          requiresReconciliation: meta.requiresReconciliation === true,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         };

@@ -181,7 +181,7 @@ describe("导出域(e2e,ADR-034)", () => {
     expect(other.statusCode).toBe(404);
   });
 
-  it("指定不存在的版本 → 404;僵尸清理后可重新导出", async () => {
+  it("指定不存在的版本 → 404;旧任务超时仍由恢复器续跑,不自动丢弃", async () => {
     const res = await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/exports`,
@@ -190,7 +190,7 @@ describe("导出域(e2e,ADR-034)", () => {
     });
     expect(res.statusCode).toBe(404);
 
-    // 把 pending 任务置成僵尸(updatedAt 拨回 31 分钟前)→ 创建应成功且旧任务 failed
+    // 旧任务不能由新建端擅自丢弃;恢复器重新派发仍沿用原任务。
     await pg`update c_export_jobs set updated_at = now() - interval '31 minutes' where project_id = ${projectId}`;
     const again = await app.inject({
       method: "POST",
@@ -198,7 +198,7 @@ describe("导出域(e2e,ADR-034)", () => {
       headers: auth(),
       payload: {},
     });
-    expect(again.statusCode).toBe(201);
+    expect(again.statusCode).toBe(409);
     const list = (
       await app.inject({
         method: "GET",
@@ -206,10 +206,9 @@ describe("导出域(e2e,ADR-034)", () => {
         headers: auth(),
       })
     ).json().items;
-    expect(list).toHaveLength(2);
-    expect(list[0].status).toBe("pending"); // 新任务
-    expect(list[1].status).toBe("failed"); // 僵尸被清理
-    expect(list[1].error).toContain("超时");
+    expect(list).toHaveLength(1);
+    expect(list[0].status).toBe("pending");
+    expect(list[0].error).toBeNull();
   });
 
   it("任务队列统一视图:导出任务进 /api/creator/tasks(kind=export,归属过滤)", async () => {

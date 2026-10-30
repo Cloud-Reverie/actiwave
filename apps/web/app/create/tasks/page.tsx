@@ -28,8 +28,8 @@ const KIND_LABEL: Record<AssetTask["kind"], string> = {
   other: "其他",
 };
 
-function StatusBadge({ status }: { status: TaskQueueItem["status"] }) {
-  return <span className={`task-status s-${status}`}>{STATUS_LABEL[status]}</span>;
+function StatusBadge({ status, reconcile }: { status: TaskQueueItem["status"]; reconcile?: boolean }) {
+  return <span className={`task-status s-${status}`}>{reconcile ? "待核对" : STATUS_LABEL[status]}</span>;
 }
 
 function formatTime(iso: string): string {
@@ -51,7 +51,7 @@ export default function TasksPage() {
   const activeCount = items?.filter((t) => t.status === "pending" || t.status === "running").length ?? 0;
 
   const columns: ListViewColumn<TaskQueueItem>[] = [
-    { key: "status", header: "状态", render: (t) => <StatusBadge status={t.status} /> },
+    { key: "status", header: "状态", render: (t) => <StatusBadge status={t.status} reconcile={t.assetTask?.requiresReconciliation} /> },
     {
       key: "kind",
       header: "类型",
@@ -287,8 +287,8 @@ function TaskDetail({ task }: { task: AssetTask }) {
                 ))}
               </ul>
             )}
-            <button type="button" className="task-adopt-btn" disabled={retrying} onClick={retry}>
-              {retrying
+            <button type="button" className="task-adopt-btn" disabled={retrying || task.requiresReconciliation} onClick={retry}>
+              {task.requiresReconciliation ? "待核对渠道结果和费用" : retrying
                 ? "重新入队中…"
                 : failedSlots.length > 0
                   ? `重试(只补失败的 ${failedSlots.length} 张,已成功的不重生成)`
@@ -296,7 +296,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
             </button>
           </>
         ) : (
-          <p className="hint">{task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
+          <p className="hint">{task.error ? `恢复处理中：${task.error}` : task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
         )}
         {actionError && <p className="form-error">{actionError}</p>}
       </section>

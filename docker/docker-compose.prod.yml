@@ -29,6 +29,7 @@ services:
       retries: 10
 
   server:
+    stop_grace_period: 60s
     build:
       context: ..
       dockerfile: apps/server/Dockerfile
@@ -70,6 +71,7 @@ services:
 
   # 生成 worker(ADR-019):消费队列做资产生成,产物写共享 storage volume;无 HTTP 面,不暴露端口
   agent:
+    stop_grace_period: 60s
     build:
       context: ..
       dockerfile: apps/agent/Dockerfile

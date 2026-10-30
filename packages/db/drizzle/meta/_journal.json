@@ -148,6 +148,20 @@
       "when": 1789558804002,
       "tag": "0020_llm_cost_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1793346548951,
+      "tag": "0021_generation_execution_protocol",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1793346864566,
+      "tag": "0022_generation_usage_identity",
+      "breakpoints": true
     }
   ]
 }

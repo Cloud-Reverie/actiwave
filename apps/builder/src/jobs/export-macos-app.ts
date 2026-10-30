@@ -3,7 +3,8 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { cExportJobs, cProjects, cProjectVersions } from "@actiwave/db";
+import { cExportJobs, cProjectVersions } from "@actiwave/db";
+import { claimExport, finishExport, heartbeatExport } from "@actiwave/db/jobs";
 import type { ActiwaveDb } from "@actiwave/db/node";
 import { exportMacAppJob, type QueueAdapter } from "@actiwave/queue";
 import type { StorageAdapter } from "@actiwave/storage";
@@ -37,23 +38,28 @@ export async function registerExportMacApp(ctx: Ctx): Promise<void> {
   // v10:未声明的队列 send/消费都不生效,worker 自持声明
   await ctx.queue.ensure(exportMacAppJob);
   await ctx.queue.on(exportMacAppJob, async ({ jobId }) => {
+    const claimed = await claimExport(ctx.db, jobId);
+    if (!claimed) return;
+    const token = claimed.leaseToken!;
+    const heartbeat = setInterval(() => { void heartbeatExport(ctx.db, jobId, token).catch(error => log.warn('构建心跳失败', { jobId, error: String(error) })); }, 30_000);
     try {
-      await runJob(ctx, jobId);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      await runJob(ctx, jobId, token);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       log.error(`导出失败 ${jobId}: ${message}`);
-      await setJob(ctx.db, jobId, { status: "failed", error: message.slice(0, 2000) });
+      await finishExport(ctx.db, jobId, token, { status: 'failed', error: message.slice(0, 2000) });
+    } finally {
+      clearInterval(heartbeat);
     }
   });
 }
 
-async function runJob(ctx: Ctx, jobId: string): Promise<void> {
+async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
   const { db, storage } = ctx;
   const [row] = await db
     .select({
       job: cExportJobs,
       bundle: cProjectVersions.bundle,
-      title: cProjects.title,
     })
     .from(cExportJobs)
     .innerJoin(
@@ -63,14 +69,12 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
         eq(cProjectVersions.version, cExportJobs.version),
       ),
     )
-    .innerJoin(cProjects, eq(cProjects.id, cExportJobs.projectId))
     .where(eq(cExportJobs.id, jobId));
   if (!row) throw new Error("导出任务不存在(或发布版本已丢失)");
   if (row.job.status !== "pending" && row.job.status !== "running") {
     throw new Error(`导出任务状态异常:${row.job.status},仅 pending/running 可执行`);
   }
 
-  await setJob(db, jobId, { status: "running" });
   log.info(`导出开始 ${row.job.projectId} v${row.job.version} → macOS app`);
 
   const workdir = await mkdtemp(join(tmpdir(), "aw-export-"));
@@ -92,7 +96,7 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
     const manifest = buildManifest({
       projectId: row.job.projectId,
       version: row.job.version,
-      title: meta.title ?? row.title,
+      title: meta.title ?? "未命名作品",
       files,
       generator: GENERATOR,
     });
@@ -125,15 +129,16 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
     const zipPath = join(workdir, "app.zip");
     await zipDirectory(appDir, app, zipPath);
     const zipBody = new Uint8Array(await readFile(zipPath));
-    const storageKey = `${row.job.projectId}/exports/${jobId}.app.zip`;
+    const storageKey = `${row.job.projectId}/exports/${jobId}/${token}.app.zip`;
     await storage.put(storageKey, zipBody, "application/zip");
 
-    await setJob(db, jobId, {
+    const finished = await finishExport(db, jobId, token, {
       status: "done",
       storageKey,
       fileCount: files.length,
       totalBytes: zipBody.byteLength, // 产物大小(不是资产合计)
     });
+    if (!finished) throw new Error("构建租约已失效,产物未采纳");
     log.info(
       `导出完成: ${files.length} 个资产, zip ${(zipBody.byteLength / 1048576).toFixed(1)}MB → ${storageKey}`,
       { jobId, fileCount: files.length },
@@ -141,21 +146,4 @@ async function runJob(ctx: Ctx, jobId: string): Promise<void> {
   } finally {
     await rm(workdir, { recursive: true, force: true }).catch(() => undefined);
   }
-}
-
-async function setJob(
-  db: ActiwaveDb,
-  jobId: string,
-  fields: Partial<{
-    status: "pending" | "running" | "done" | "failed";
-    storageKey: string;
-    error: string | null;
-    fileCount: number;
-    totalBytes: number;
-  }>,
-): Promise<void> {
-  await db
-    .update(cExportJobs)
-    .set({ ...fields, error: fields.error ?? null, updatedAt: new Date() })
-    .where(eq(cExportJobs.id, jobId));
 }

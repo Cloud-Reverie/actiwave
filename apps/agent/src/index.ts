@@ -14,6 +14,7 @@ import { createQueue } from "@actiwave/queue";
 import { createStorage } from "@actiwave/storage";
 import { registerAssetGenerate } from "./jobs/asset-generate";
 import { registerAssetVideo } from "./jobs/asset-video";
+import { startRecovery } from "./jobs/recovery";
 import { startHeartbeat } from "./heartbeat";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL/APP_SECRET 一处配置);
@@ -42,6 +43,7 @@ const queue = createQueue(connectionString);
 await queue.start();
 await registerAssetGenerate({ db, queue, appSecret, storage });
 await registerAssetVideo({ db, queue, appSecret, storage });
+const stopRecovery = startRecovery({ db, queue });
 const stopHeartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB
 log.info(`workers 就绪:asset.generate · asset.video · storage=${storage.name}`);
 
@@ -51,6 +53,7 @@ async function shutdown(signal: string): Promise<void> {
   stopping = true;
   log.info(`${signal} → 优雅退出(等待在途任务,至多 30s)…`);
   stopHeartbeat();
+  await stopRecovery();
   try {
     await queue.stop();
   } finally {

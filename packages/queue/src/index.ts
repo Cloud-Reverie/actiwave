@@ -49,6 +49,10 @@ export type QueueTransaction = PgBoss.Db;
 
 // ---------- 适配器 ----------
 
+/** 与业务租约(2/3 分钟)、10 秒心跳/恢复扫描、容器停机宽限配套。 */
+export const QUEUE_JOB_EXPIRATION_SECONDS = 15 * 60;
+export const QUEUE_STOP_TIMEOUT_MS = 30_000;
+
 export interface QueueAdapter {
   start(): Promise<void>;
   /** 优雅退出:不取新任务,在途任务等待完成 */
@@ -86,7 +90,7 @@ export function createQueue(connectionString: string): QueueAdapter {
     },
     async stop() {
       // graceful: 停止取新任务并等在途完成(超时则强制)
-      await boss.stop({ graceful: true, timeout: 30 });
+      await boss.stop({ graceful: true, timeout: QUEUE_STOP_TIMEOUT_MS });
     },
     async ensure(spec: JobSpec<object>): Promise<void> {
       // v10 对未声明队列 send 静默返回 null(实测),不抛错——必须在两端启动时 createQueue
@@ -98,7 +102,8 @@ export function createQueue(connectionString: string): QueueAdapter {
       opts?: { delaySec?: number; id?: string; db?: QueueTransaction },
     ): Promise<string | null> {
       // pg-boss v10 的延迟投递是 startAfter(秒);第三参必传(类型上不接受 undefined)
-      const options: PgBoss.SendOptions = opts?.delaySec ? { startAfter: opts.delaySec } : {};
+      const options: PgBoss.SendOptions = { expireInSeconds: QUEUE_JOB_EXPIRATION_SECONDS, retryLimit: 0,
+        ...(opts?.delaySec ? { startAfter: opts.delaySec } : {}) };
       if (opts?.id) options.id = opts.id;
       if (opts?.db) options.db = opts.db;
       return boss.send(spec.name, data, options);

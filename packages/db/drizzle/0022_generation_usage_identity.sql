@@ -1,0 +1,3 @@
+ALTER TABLE "c_llm_usage" ADD COLUMN "operation_id" uuid;--> statement-breakpoint
+ALTER TABLE "c_llm_usage" ADD CONSTRAINT "c_llm_usage_operation_id_c_generation_executions_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."c_generation_executions"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "c_llm_usage" ADD CONSTRAINT "c_llm_usage_operation_id_unique" UNIQUE("operation_id");

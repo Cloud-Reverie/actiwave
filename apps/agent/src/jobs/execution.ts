@@ -1,0 +1,202 @@
+/** 生成执行协议:一次计费调用一个 execution,所有回写受租约保护。 */
+import { createHash } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes } from '@actiwave/db';
+import type { ActiwaveDb } from '@actiwave/db/node';
+import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
+  latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
+import { decryptSecret } from '@actiwave/llm';
+import { createImageGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest } from '@actiwave/generation';
+import type { StorageAdapter } from '@actiwave/storage';
+import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/queue';
+import { loadImageDataUrl } from './asset-ref';
+import { log } from '../log';
+
+export interface ExecutionDeps {
+  db: ActiwaveDb; queue: QueueAdapter; appSecret: string; storage: StorageAdapter;
+  pollDelaySec?: number; timeoutMs?: number;
+  imageFactory?: typeof createImageGenerator;
+  videoFactory?: typeof createVideoGenerator;
+}
+
+async function freezeContext(run: GenerationExecution, kind: 'image' | 'video', deps: ExecutionDeps) {
+  let row: { model: typeof cLlmModels.$inferSelect; provider: typeof cLlmProviders.$inferSelect } | undefined;
+  if (run.context && run.providerId) {
+    const [provider] = await deps.db.select().from(cLlmProviders).where(eq(cLlmProviders.id, run.providerId));
+    if (!provider) throw new Error('原提交渠道不存在,请核对任务');
+    return { run, apiKey: decryptSecret(provider.apiKeyEnc, deps.appSecret) };
+  }
+  const route = () => deps.db.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
+    .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
+    .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+    .where(and(eq(cLlmRoutes.skill, String(run.input.skill)), eq(cLlmModels.modality, kind),
+      eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true))).limit(1);
+  if (run.vendorTaskId) {
+    // 旧任务缺上下文时只允许唯一模型身份回填,不能拿当前路由猜历史渠道。
+    const candidates = typeof run.input.model === 'string' ? await deps.db.select({ model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+      .where(and(eq(cLlmModels.model, run.input.model), eq(cLlmModels.modality, kind))) : [];
+    if (candidates.length === 1) row = candidates[0];
+    else {
+      const [mock] = await route();
+      if (run.vendorTaskId.startsWith('mock-') && mock?.provider.type === 'mock') row = mock;
+      else throw new Error('历史渠道身份缺失或不唯一,需核对原 provider/model 后续查');
+    }
+  } else [row] = await route();
+  if (!row) throw new Error(`skill "${run.input.skill}" 未配置${kind === 'video' ? '视频' : '图片'}模型路由(admin /admin/llm)`);
+  const prices = { pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli };
+  const context = { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model, ...prices,
+    priceVersion: createHash('sha256').update(JSON.stringify({ modelId: row.model.id, ...prices })).digest('hex') };
+  const frozen = await updateExecution(deps.db, run.id, run.leaseToken!, { providerId: row.provider.id, modelId: row.model.id, context });
+  if (!frozen) throw new Error('执行租约已失效');
+  return { run: frozen, apiKey: decryptSecret(row.provider.apiKeyEnc, deps.appSecret) };
+}
+
+class ExpiredArtifactError extends Error {}
+
+async function materialize(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps, signal: AbortSignal) {
+  if (!run.result?.url) throw new Error('已完成调用缺少产物地址,需核对渠道');
+  // 文件写入与数据库终态之间崩溃时,用事先保存的摘要验证已有文件,不依赖临时 URL 仍有效。
+  if (run.result.storageKey && run.result.sha256 && run.result.size != null) {
+    let existing: Uint8Array | undefined;
+    try { existing = await deps.storage.get(run.result.storageKey); } catch { /* 文件不存在或未写完时重新转存。 */ }
+    if (existing && existing.byteLength === run.result.size && createHash('sha256').update(existing).digest('hex') === run.result.sha256) {
+      await updateExecution(deps.db, run.id, run.leaseToken!, { status: 'succeeded', error: null, leaseExpiresAt: null });
+      return;
+    }
+  }
+  const response = await fetch(run.result.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });
+  if (response.status === 403 || response.status === 404) throw new ExpiredArtifactError('产物地址已失效,已发生费用保留,请核对渠道取回产物');
+  if (!response.ok) throw new Error(`产物下载失败 ${response.status},可继续转存,不会重新生成`);
+  const body = new Uint8Array(await response.arrayBuffer());
+  const mime = response.headers.get('content-type')?.split(';')[0] ?? '';
+  const imageExt: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
+  const ext = asset.kind === 'video' ? 'mp4' : imageExt[mime] ?? 'jpg';
+  const key = run.slot ? `${asset.projectId}/tmp/${asset.id}/${run.slot}.${ext}` : `${asset.projectId}/tmp/${asset.id}.${ext}`;
+  if (!await heartbeatExecution(deps.db, run.id, run.leaseToken!)) return;
+  const result = { ...run.result, storageKey: key, ext, size: body.byteLength, sha256: createHash('sha256').update(body).digest('hex') };
+  const intent = await updateExecution(deps.db, run.id, run.leaseToken!, { result });
+  if (!intent) return;
+  await deps.storage.put(key, body, asset.kind === 'video' ? 'video/mp4' : mime || `image/${ext}`);
+  await updateExecution(deps.db, run.id, run.leaseToken!, {
+    status: 'succeeded', result, error: null, leaseExpiresAt: null,
+  });
+}
+
+async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps) {
+  const token = run.leaseToken!;
+  const abort = new AbortController();
+  const timer = setInterval(() => {
+    void heartbeatExecution(deps.db, run.id, token).then(ok => {
+      if (!ok) abort.abort(new Error('执行租约已失效'));
+    }).catch(err => { log.warn('执行心跳失败', { operationId: run.id, error: String(err) }); abort.abort(err); });
+  }, JOB_HEARTBEAT_MS);
+  let phase = run.status;
+  try {
+    if (run.status === 'materializing') {
+      await materialize(run, asset, deps, abort.signal);
+      return;
+    }
+    const frozen = await freezeContext(run, asset.kind as 'image' | 'video', deps);
+    run = frozen.run;
+    const context = run.context!;
+    const cfg = { apiKey: frozen.apiKey, baseUrl: context.baseUrl, model: context.model };
+    const input = run.input;
+    if (run.vendorTaskId) {
+      phase = 'submitted';
+      const start = run.pollStartedAt ?? run.submittedAt ?? run.createdAt;
+      if (Date.now() - start.getTime() > (deps.timeoutMs ?? 15 * 60_000)) {
+        await updateExecution(deps.db, run.id, token, { status: 'failed', error: '视频生成超时,可点重试继续等待原渠道任务', leaseExpiresAt: null });
+        return;
+      }
+      const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
+      const status = await generator.query(run.vendorTaskId);
+      if (status.status === 'processing') {
+        const updated = await updateExecution(deps.db, run.id, token, { leaseExpiresAt: null, error: null,
+          nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000) });
+        if (updated) await deps.queue.send(assetVideoJob, { assetId: asset.id }, { delaySec: deps.pollDelaySec ?? 10 });
+        return;
+      }
+      if (status.status === 'failed') {
+        await updateExecution(deps.db, run.id, token, { status: 'failed', error: status.error ?? '渠道任务失败', leaseExpiresAt: null });
+        return;
+      }
+      if (!status.videoUrl) throw new Error('渠道成功但没有产物地址,需核对渠道');
+      const paid = await updateExecution(deps.db, run.id, token, { status: 'materializing', result: { url: status.videoUrl } });
+      if (!paid) return;
+      phase = 'materializing'; run = paid;
+      await materialize(run, asset, deps, abort.signal);
+      return;
+    }
+    const prompt = typeof input.prompt === 'string' ? input.prompt : '';
+    if (!prompt) throw new Error('执行记录缺少 prompt');
+    if (asset.kind === 'image') {
+      const generator = (deps.imageFactory ?? createImageGenerator)(context.providerType, cfg);
+      const ref = typeof input.referenceAssetId === 'string' ? await loadImageDataUrl(deps.db, deps.storage, asset.projectId, input.referenceAssetId) : undefined;
+      if (input.referenceAssetId && !ref) throw new Error('人物参考图资产不可用');
+      const degraded = degradeImageRequest({ prompt, width: input.width as number | undefined, height: input.height as number | undefined,
+        subjectRefDataUrl: ref ?? undefined, signal: abort.signal }, generator.capabilities(), { model: context.model });
+      if (degraded.fatal) throw new Error(degraded.fatal);
+      const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
+        promptSha256: createHash('sha256').update(degraded.request.prompt).digest('hex'),
+        promptChars: degraded.request.prompt.length, width: degraded.request.width, height: degraded.request.height,
+        degradations: degraded.degradations,
+      } } });
+      if (!calling) return;
+      phase = 'calling';
+      const output = await generator.generate(degraded.request);
+      if (!output.images[0]?.url) throw new Error('渠道响应未包含图片,调用结果需核对');
+      const paid = await updateExecution(deps.db, run.id, token, { status: 'materializing', result: { url: output.images[0].url } });
+      if (!paid) return;
+      phase = 'materializing'; run = paid;
+      await materialize(run, asset, deps, abort.signal);
+    } else {
+      const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
+      const image = async (id: unknown) => typeof id === 'string' ? loadImageDataUrl(deps.db, deps.storage, asset.projectId, id) : undefined;
+      const first = await image(input.firstFrameAssetId), ref = await image(input.subjectRefAssetId);
+      if ((!first && !ref) || (input.firstFrameAssetId && !first) || (input.subjectRefAssetId && !ref)) throw new Error('首帧或人物主体参考资产不可用');
+      const degraded = degradeVideoRequest({ prompt, durationSec: input.durationSec as 6 | 10,
+        firstFrameDataUrl: first ?? undefined, refDataUrls: ref ? [ref] : undefined, signal: abort.signal }, generator.capabilities(), { model: context.model });
+      if (degraded.fatal) throw new Error(degraded.fatal);
+      const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
+        promptSha256: createHash('sha256').update(degraded.request.prompt).digest('hex'),
+        promptChars: degraded.request.prompt.length, durationSec: degraded.request.durationSec,
+        degradations: degraded.degradations,
+      } } });
+      if (!calling) return;
+      phase = 'calling';
+      const { taskId } = await generator.submit(degraded.request);
+      if (!taskId) throw new Error('渠道未返回任务 ID,提交结果需核对');
+      const submitted = await updateExecution(deps.db, run.id, token, { status: 'submitted', vendorTaskId: taskId,
+        submittedAt: new Date(), pollStartedAt: new Date(), leaseExpiresAt: null,
+        nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000) });
+      if (submitted) { phase = 'submitted'; run = submitted; }
+      if (submitted) await deps.queue.send(assetVideoJob, { assetId: asset.id }, { delaySec: deps.pollDelaySec ?? 10 });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.error('生成执行失败', { operationId: run.id, assetId: asset.id, phase, error: message });
+    // 已返回的产物只重试下载;已提交视频只 query;可能发出的请求绝不自动重新 submit。
+    const status = error instanceof ExpiredArtifactError || (phase === 'materializing' && Date.now() - run.createdAt.getTime() > 24 * 60 * 60_000) ? 'needs_reconciliation'
+      : phase === 'calling' ? 'needs_reconciliation' : phase === 'materializing' ? 'materializing'
+      : phase === 'submitted' && run.context ? 'submitted' : phase === 'submitted' ? 'needs_reconciliation' : 'failed';
+    await updateExecution(deps.db, run.id, token, { status, error: message, leaseExpiresAt: null,
+      nextDispatchAt: new Date(Date.now() + 30_000) });
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+export async function processGenerationJob(assetId: string, deps: ExecutionDeps, kind: 'image' | 'video'): Promise<void> {
+  const prepared = await deps.db.transaction(async tx => {
+    const [asset] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
+    if (!asset || asset.kind !== kind || asset.status === 'ready') return null;
+    await ensureGenerationExecutions(tx, asset);
+    return { asset, runs: await latestExecutions(tx, assetId) };
+  });
+  if (!prepared) return;
+  for (const candidate of prepared.runs) {
+    const claimed = await claimExecution(deps.db, candidate.id);
+    if (claimed) await advance(claimed, prepared.asset, deps);
+  }
+}

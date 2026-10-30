@@ -3,7 +3,7 @@
  * 密钥 AES-256-GCM 加密落库(APP_SECRET),只写不读(接口永不回传明文)。
  * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   createChatProvider,
   decryptSecret,
@@ -280,9 +280,15 @@ export class LlmService {
   }
 
   async deleteProvider(id: string) {
-    const ok = (await db.delete(cLlmProviders).where(eq(cLlmProviders.id, id)).returning()).length > 0;
-    if (!ok) throw new NotFoundException("渠道不存在");
-    return { ok: true };
+    try {
+      const ok = (await db.delete(cLlmProviders).where(eq(cLlmProviders.id, id)).returning()).length > 0;
+      if (!ok) throw new NotFoundException("渠道不存在");
+      return { ok: true };
+    } catch (error) {
+      const code = (error as { code?: string; cause?: { code?: string } });
+      if (code.code === '23503' || code.cause?.code === '23503') throw new ConflictException("渠道已被生成执行记录引用,可禁用新提交但不能删除");
+      throw error;
+    }
   }
 
   async toggleProvider(id: string, enabled: boolean) {
