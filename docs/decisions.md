@@ -536,3 +536,7 @@ W2 实现：`c_generation_executions` 保存每次实际调用身份、槽位、
 ### ADR-042 · W4 实施补充(2026-10-30)
 
 配置/实体/分镜各自revision,CAS必须有客户端基础版本;分支图沿用version。项目行锁与显式绑定tx的仓库统一多行编辑,图历史/新线与主角绑定均原子提交。GET不回写旧内容,显式迁移可重跑。409保留草稿,用户比较后选择重新加载或继续编辑,不自动重放写请求。见[editing-protocol.md](editing-protocol.md)。
+
+### ADR-042 · W5 实施补充(2026-10-30)
+
+采用c_blobs物理身份、c_asset_files槽位引用、c_version_files历史URL引用及导出blobId。新文件唯一key并校验,采纳只改显式状态与引用。旧URL/Bundle兼容,回填扫描全部历史版本与遗留副本,缺文件阻断完成。GC默认关闭,全量回填/恢复演练/观察期/无引用保留期与备份租约共同约束,blob行锁和deleting状态防止回收时新增悬空引用。见[file-references.md](file-references.md)。

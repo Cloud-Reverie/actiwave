@@ -1,17 +1,25 @@
 /**
  * 存储适配器(ADR-019 / docs/agents.md §3):产物落地统一接口。
  * dev=LocalDiskStorage(server 本地目录 + 静态路由);prod=S3Storage(MinIO/OSS/R2,S3 协议)。
- * key 语义:`{projectId}/tmp/{...}` 为待采纳稿(生命周期过期),转正 = move 出 tmp。
+ * 文件 key 不可变;采纳只改变数据库引用/状态,不移动文件。旧路径保持兼容。
  *
  * 多后端(ADR-025):实现经 createStorage(env) 工厂选择(STORAGE_BACKEND,默认 local);
  * server 与 agent 必须同配,否则产物与元数据落进不同存储。FakeStorage 为单测第二实现,
  * 同时钉住「换后端不需要改业务代码」的抽象完整性。
  */
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { copyFile, mkdir, readFile, rename, rm, writeFile, link, unlink, opendir } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { dirname, join, extname } from "node:path";
 
+export interface FileMetadata { sha256: string; size: number; mime: string }
+export function mimeOf(key: string): string {
+  return ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' } as Record<string,string>)[extname(key).toLowerCase()] ?? 'application/octet-stream';
+}
 export interface StorageAdapter {
   readonly name: string;
+  inspect(key: string): Promise<FileMetadata>;
+  listKeys(): AsyncIterable<string>;
   put(key: string, body: Uint8Array, contentType?: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
   /** 保留源 key 的复制,用于引用迁移前的安全采纳。 */
@@ -26,7 +34,7 @@ export interface StorageAdapter {
 
 /** 路径穿越守卫:所有实现必须执行(/api/files 直出路由依赖 get 对非法 key 抛错) */
 function assertSafeKey(key: string): string {
-  if (key.includes("..")) throw new Error(`非法存储 key: ${key}`);
+  if (!key || key.startsWith("/") || key.includes("..") || key.includes("\\") || key.includes("\0")) throw new Error(`非法存储 key: ${key}`);
   return key;
 }
 
@@ -45,7 +53,34 @@ export class LocalDiskStorage implements StorageAdapter {
   async put(key: string, body: Uint8Array): Promise<void> {
     const p = this.path(key);
     await mkdir(dirname(p), { recursive: true });
-    await writeFile(p, body);
+    const tmp = `${p}.${randomUUID()}.partial`;
+    try {
+      await writeFile(tmp, body, { flag: 'wx' });
+      try { await link(tmp, p); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        const old = await this.inspect(key);
+        if (old.size !== body.byteLength || old.sha256 !== createHash('sha256').update(body).digest('hex')) throw new Error('不可变文件不能覆盖已有内容');
+      }
+    } finally { await unlink(tmp).catch(() => {}); }
+
+  }
+
+  async inspect(key: string): Promise<FileMetadata> {
+    const digest = createHash('sha256'); let size = 0;
+    for await (const chunk of createReadStream(this.path(key))) { digest.update(chunk); size += chunk.length; }
+    return { sha256: digest.digest('hex'), size, mime: mimeOf(key) };
+  }
+  async *listKeys(): AsyncIterable<string> {
+    const walk = async function*(path: string, prefix: string): AsyncIterable<string> {
+      let dir; try { dir = await opendir(path); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; throw e; }
+      for await (const entry of dir) {
+        if (entry.isSymbolicLink()) continue;
+        const key = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) yield* walk(join(path, entry.name), key);
+        else if (entry.isFile() && !entry.name.endsWith('.partial')) yield key;
+      }
+    };
+    yield* walk(this.root, '');
   }
 
   async get(key: string): Promise<Uint8Array> {
@@ -53,15 +88,21 @@ export class LocalDiskStorage implements StorageAdapter {
   }
 
   async copy(fromKey: string, toKey: string): Promise<void> {
-    const to = this.path(toKey);
+    const to = this.path(toKey), tmp = `${to}.${randomUUID()}.partial`;
     await mkdir(dirname(to), { recursive: true });
-    await copyFile(this.path(fromKey), to);
+    try {
+      await copyFile(this.path(fromKey), tmp);
+      try { await link(tmp, to); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        const [source, target] = await Promise.all([this.inspect(fromKey), this.inspect(toKey)]);
+        if (source.sha256 !== target.sha256 || source.size !== target.size) throw new Error('不可变文件不能覆盖已有内容');
+      }
+    } finally { await unlink(tmp).catch(() => {}); }
   }
 
   async move(fromKey: string, toKey: string): Promise<void> {
-    const to = this.path(toKey);
-    await mkdir(dirname(to), { recursive: true });
-    await rename(this.path(fromKey), to);
+    await this.copy(fromKey, toKey);
+    await this.delete(fromKey);
   }
 
   async delete(key: string): Promise<void> {
@@ -80,26 +121,25 @@ export class FakeStorage implements StorageAdapter {
 
   async put(key: string, body: Uint8Array): Promise<void> {
     assertSafeKey(key);
-    this.files.set(key, body);
+    const old = this.files.get(key);
+    if (old && (old.length !== body.length || old.some((v, i) => v !== body[i]))) throw new Error('不可变文件不能覆盖已有内容');
+    this.files.set(key, body.slice());
   }
+
+  async inspect(key: string): Promise<FileMetadata> {
+    const body = await this.get(key);
+    return { sha256: createHash('sha256').update(body).digest('hex'), size: body.length, mime: mimeOf(key) };
+  }
+  async *listKeys(): AsyncIterable<string> { yield* this.files.keys(); }
 
   async get(key: string): Promise<Uint8Array> {
     const body = this.files.get(assertSafeKey(key));
     if (!body) throw new Error(`存储 key 不存在: ${key}`);
-    return body;
+    return body.slice();
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
-    const body = await this.get(fromKey);
-    this.files.set(assertSafeKey(toKey), body.slice());
-  }
-
-  async move(fromKey: string, toKey: string): Promise<void> {
-    const body = this.files.get(fromKey);
-    if (!body) throw new Error(`存储 key 不存在: ${fromKey}`);
-    this.files.set(toKey, body);
-    this.files.delete(fromKey);
-  }
+  async copy(fromKey: string, toKey: string): Promise<void> { await this.put(toKey, await this.get(fromKey)); }
+  async move(fromKey: string, toKey: string): Promise<void> { await this.copy(fromKey, toKey); await this.delete(fromKey); }
 
   async delete(key: string): Promise<void> {
     this.files.delete(key);

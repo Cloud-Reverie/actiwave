@@ -33,6 +33,7 @@ import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
+import { hydrateAssetFiles } from "@actiwave/db/files";
 import { cAssets } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
@@ -250,11 +251,11 @@ export class ProjectsService {
         and(inArray(cAssets.id, pairs.map((x) => x.coverAssetId!)), inArray(cAssets.projectId, pairs.map((x) => x.id))),
       );
     const urlOfAsset = new Map<string, string>();
-    for (const a of assets) {
+    for (const a of await hydrateAssetFiles(this.repo.conn, assets)) {
       if (!a.storageKey) continue;
-      const slots = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      const slots = (a.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
       if (Array.isArray(slots) && slots.length > 0 && slots[0]?.ext) {
-        urlOfAsset.set(a.id, storage.publicUrl(`${a.storageKey}/${slots[0].slot}.${slots[0].ext}`));
+        urlOfAsset.set(a.id, storage.publicUrl(slots[0].storageKey ?? `${a.storageKey}/${slots[0].slot}.${slots[0].ext}`));
       } else {
         urlOfAsset.set(a.id, storage.publicUrl(a.storageKey));
       }
@@ -333,13 +334,13 @@ export class ProjectsService {
       .from(cAssets)
       .where(and(inArray(cAssets.id, assetIds), eq(cAssets.projectId, projectId)));
 
-    for (const a of assets) {
+    for (const a of await hydrateAssetFiles(this.repo.conn, assets)) {
       if (!a.storageKey) continue;
-      const items = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      const items = (a.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
       if (Array.isArray(items) && items.length > 0) {
         const m = new Map<string | null, string>();
         for (const it of items) {
-          if (it?.slot && it.ext) m.set(it.slot, storage.publicUrl(`${a.storageKey}/${it.slot}.${it.ext}`));
+          if (it?.slot && it.ext) m.set(it.slot, storage.publicUrl(it.storageKey ?? `${a.storageKey}/${it.slot}.${it.ext}`));
         }
         urlOf.set(a.id, m);
       } else {
@@ -440,7 +441,7 @@ export class ProjectsService {
 
     const urlOf = new Map<string, Map<string | null, string>>();
     if (input.assetId) {
-      const asset = (
+      let asset = (
         await this.repo.conn
           .select()
           .from(cAssets)
@@ -448,9 +449,10 @@ export class ProjectsService {
           .limit(1)
       )[0];
       if (!asset) throw new BadRequestException("资产不存在(或不属于本作品)");
+      asset = (await hydrateAssetFiles(this.repo.conn, [asset]))[0]!;
       if (asset.kind !== "image") throw new BadRequestException("槽位图必须是图片资产");
       if (asset.status !== "ready" || !asset.storageKey) throw new BadRequestException("资产尚未就绪(生成中或已失败)");
-      const items = (asset.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      const items = (asset.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
       if (Array.isArray(items) && items.length > 0) {
         // 图组:来源文件槽位 = variant ?? 目标槽位;必须真实存在且已生成
         const sourceSlot = input.variant ?? input.slot;
@@ -460,7 +462,7 @@ export class ProjectsService {
           ...card.visual.slots.filter((s) => s.slot !== input.slot),
           { slot: input.slot, asset: { assetId: input.assetId, variant: sourceSlot } },
         ];
-        urlOf.set(asset.id, new Map([[sourceSlot, storage.publicUrl(`${asset.storageKey}/${sourceSlot}.${hit.ext}`)]]));
+        urlOf.set(asset.id, new Map([[sourceSlot, storage.publicUrl(hit.storageKey ?? `${asset.storageKey}/${sourceSlot}.${hit.ext}`)]]));
       } else {
         card.visual.slots = [
           ...card.visual.slots.filter((s) => s.slot !== input.slot),
@@ -922,11 +924,11 @@ export class ProjectsService {
       .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
       .from(cAssets)
       .where(and(inArray(cAssets.id, ids), eq(cAssets.projectId, projectId)));
-    for (const a of assets) {
+    for (const a of await hydrateAssetFiles(this.repo.conn, assets)) {
       if (!a.storageKey) continue;
-      const items = (a.provenance as { items?: { slot: string; ext?: string }[] } | null)?.items;
+      const items = (a.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
       if (Array.isArray(items) && items.length > 0 && items[0]?.ext) {
-        out.set(a.id, storage.publicUrl(`${a.storageKey}/${items[0].slot}.${items[0].ext}`));
+        out.set(a.id, storage.publicUrl(items[0].storageKey ?? `${a.storageKey}/${items[0].slot}.${items[0].ext}`));
       } else {
         out.set(a.id, storage.publicUrl(a.storageKey));
       }
@@ -947,6 +949,7 @@ export class ProjectsService {
         and(
           eq(cAssets.projectId, projectId),
           eq(cAssets.kind, "video"),
+          eq(cAssets.adopted, true),
           eq(cAssets.status, "ready"),
           sql`${cAssets.provenance} ? 'beatId'`,
         ),

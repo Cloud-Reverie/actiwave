@@ -1,5 +1,6 @@
 import {
   boolean,
+  check,
   bigint,
   index,
   integer,
@@ -17,6 +18,7 @@ import { sql } from "drizzle-orm";
 import {
   ASSET_FOLDER_KIND_VALUES,
   BUDGET_MODE_VALUES,
+  BLOB_STATE_VALUES,
   RESERVATION_STATUS_VALUES,
   ASSET_KIND_VALUES,
   ASSET_SOURCE_VALUES,
@@ -45,6 +47,7 @@ const id = () =>
 // 枚举值以本包 enums.ts 为唯一源头
 export const genderEnum = pgEnum("gender", [...GENDER_VALUES]);
 export const generationExecutionStatusEnum = pgEnum("generation_execution_status", [...GENERATION_EXECUTION_STATUS_VALUES]);
+export const blobStateEnum = pgEnum('blob_state', [...BLOB_STATE_VALUES]);
 export const budgetModeEnum = pgEnum('budget_mode', [...BUDGET_MODE_VALUES]);
 export const reservationStatusEnum = pgEnum('reservation_status', [...RESERVATION_STATUS_VALUES]);
 export const userStatusEnum = pgEnum("user_status", [...USER_STATUS_VALUES]);
@@ -285,7 +288,8 @@ export const cAssets = pgTable(
       .notNull()
       .references(() => cProjects.id, { onDelete: "cascade" }),
     kind: assetKindEnum("kind").notNull(),
-    storageKey: text("storage_key"), // ready 后才有;pending/failed 为空
+    storageKey: text("storage_key"), // 兼容投影;物理身份由 c_asset_files→c_blobs 固定
+    adopted: boolean("adopted").notNull().default(false),
     status: assetStatusEnum("status").notNull().default("pending"),
     provenance: jsonb("provenance"),
     meta: jsonb("meta"),
@@ -308,6 +312,29 @@ export const cAssets = pgTable(
     index("c_assets_folder").on(t.folderId),
   ],
 );
+
+export interface FileManifestEntry { blobId: string; backend: string; storageKey: string; url: string; sha256: string; size: number; mime: string }
+/** 物理文件不可变,资产/版本/导出只持有引用。missing 不能伪造校验值。 */
+export const cBlobs = pgTable('c_blobs', {
+  id: id(), backend: text('backend').notNull(), storageKey: text('storage_key').notNull(),
+  sha256: text('sha256'), size: bigint('size', { mode: 'number' }), mime: text('mime').notNull(),
+  state: blobStateEnum('state').notNull().default('ready'), unreferencedAt: timestamp('unreferenced_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex('c_blobs_locator').on(t.backend, t.storageKey), check('c_blobs_ready_integrity', sql`${t.state} <> 'ready' OR (${t.sha256} ~ '^[a-f0-9]{64}$' AND ${t.size} >= 0 AND ${t.sha256} IS NOT NULL AND ${t.size} IS NOT NULL)`)]);
+export const cAssetFiles = pgTable('c_asset_files', {
+  assetId: uuid('asset_id').notNull().references(() => cAssets.id, { onDelete: 'cascade' }),
+  slot: text('slot').notNull().default(''), blobId: uuid('blob_id').notNull().references(() => cBlobs.id, { onDelete: 'restrict' }),
+}, t => [primaryKey({ columns: [t.assetId, t.slot] }), index('c_asset_files_blob').on(t.blobId)]);
+export const cVersionFiles = pgTable('c_version_files', {
+  versionId: uuid('version_id').notNull().references(() => cProjectVersions.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(), blobId: uuid('blob_id').notNull().references(() => cBlobs.id, { onDelete: 'restrict' }),
+}, t => [primaryKey({ columns: [t.versionId, t.url] }), index('c_version_files_blob').on(t.blobId)]);
+export const cFileControl = pgTable('c_file_control', {
+  id: text('id').primaryKey().default('global'), gcEnabled: boolean('gc_enabled').notNull().default(false),
+  backfillCompletedAt: timestamp('backfill_completed_at', { withTimezone: true }),
+  restoreVerifiedAt: timestamp('restore_verified_at', { withTimezone: true }),
+  backupLeaseUntil: timestamp('backup_lease_until', { withTimezone: true }), backupToken: uuid('backup_token'),
+});
 
 /** 编辑历史:整项目快照,append-only;保留策略(每项目 200 条/90 天)由清理任务执行 */
 export const cProjectHistory = pgTable(
@@ -337,6 +364,7 @@ export const cProjectVersions = pgTable(
       .references(() => cProjects.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     bundle: jsonb("bundle").notNull(),
+    fileManifest: jsonb("file_manifest").$type<FileManifestEntry[]>(),
     changelog: text("changelog"),
     publishedBy: uuid("published_by").references(() => users.id),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
@@ -363,6 +391,7 @@ export const cExportJobs = pgTable(
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     attempt: integer("attempt").notNull().default(0),
     queueJobId: uuid("queue_job_id"),
+    blobId: uuid("blob_id").references(() => cBlobs.id, { onDelete: "restrict" }),
     /** 产物 storage key(done 后才有;zip 包) */
     storageKey: text("storage_key"),
     error: text("error"),

@@ -26,6 +26,8 @@ import {
   Res,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from "@actiwave/db/files";
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -311,14 +313,15 @@ export class AssetsService implements OnModuleInit {
 
   /** 可用图资产校验(视频首帧/人物参考共用):ready 单图任务、已采纳图组(tmp 残稿不行)、上传图片 */
   private async assertUsableImage(projectId: string, assetId: string, label: string) {
-    const row = (
+    let row = (
       await db.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).limit(1)
     )[0];
     if (!row) throw new NotFoundException(`${label}不存在(或不属于你)`);
+    row = (await hydrateAssetFiles(db, [row]))[0]!;
     let key: string | null = null;
     if (row.kind === "image" && row.storageKey) {
       if (row.status === "ready" && this.itemsOf(row.provenance).length === 0) key = row.storageKey;
-      else if (!row.storageKey.includes("/tmp/")) key = row.storageKey;
+      else if (row.adopted) key = row.storageKey;
     } else if (row.kind === "image" && row.source === "upload" && row.storageKey) {
       key = row.storageKey;
     }
@@ -436,15 +439,15 @@ export class AssetsService implements OnModuleInit {
   }
 
   /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
-  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string; error?: string }[] {
+  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[] {
     const items = (provenance as { items?: unknown } | null)?.items;
     return Array.isArray(items)
-      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string; error?: string }[])
+      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[])
       : [];
   }
 
-  private itemUrl(storageKey: string, item: { slot: string; ext?: string }): string | null {
-    return item.ext ? storage.publicUrl(`${storageKey}/${item.slot}.${item.ext}`) : null;
+  private itemUrl(storageKey: string, item: { slot: string; ext?: string; storageKey?: string }): string | null {
+    return item.ext ? storage.publicUrl(item.storageKey ?? `${storageKey}/${item.slot}.${item.ext}`) : null;
   }
 
   /** 首图 URL:组图=第一槽位文件;旧单张=storageKey 本身 */
@@ -497,7 +500,7 @@ export class AssetsService implements OnModuleInit {
     )[0];
     const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
-    return this.infoOf(row);
+    return this.infoOf((await hydrateAssetFiles(db, [row]))[0]!);
   }
 
   /** 按拍查产物(provenance @> {shotId,beatId};新→旧):分镜弹层重开时恢复首帧/视频任务状态 */
@@ -518,7 +521,7 @@ export class AssetsService implements OnModuleInit {
       )
       .orderBy(desc(cAssets.createdAt))
       .limit(20);
-    return { assets: rows.map((r) => this.infoOf(r.a)) };
+    return { assets: (await hydrateAssetFiles(db, rows.map(r => r.a))).map(r => this.infoOf(r)) };
   }
 
   /**
@@ -552,7 +555,7 @@ export class AssetsService implements OnModuleInit {
 
     const str = (v: unknown) => (typeof v === "string" ? v : null);
     const num = (v: unknown) => (typeof v === "number" ? v : null);
-    const assetTasks: AssetTask[] = rows.map((row) => {
+    const assetTasks: AssetTask[] = (await hydrateAssetFiles(db, rows)).map((row) => {
         const p = (row.provenance ?? {}) as Record<string, unknown>;
         const entitySlug = str(p.entitySlug);
         const meta = (row.meta ?? {}) as Record<string, unknown>;
@@ -578,8 +581,8 @@ export class AssetsService implements OnModuleInit {
           width: items.length > 0 ? null : num(p.width),
           height: items.length > 0 ? null : num(p.height),
           url: this.assetUrl(row),
-          // 已采纳判定:产物脱离 tmp(转正到 /assets/ 或上传直达);任务队列据此展示按钮状态
-          adopted: ready && !row.storageKey!.includes("/tmp/"),
+          // 已采纳判定来自显式状态,与物理文件路径无关
+          adopted: ready && row.adopted,
           ...(items.length > 0
             ? {
                 items: items.map((it) => ({
@@ -703,52 +706,23 @@ export class AssetsService implements OnModuleInit {
     const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
-    // 幂等重放:已转正(不在 tmp)直接返回现址,不重复 move
-    if (!row.storageKey.includes("/tmp/")) return { ok: true, url: this.assetUrl(row) ?? "" };
-    const items = this.itemsOf(row.provenance);
-    const finalKey = row.storageKey.replace("/tmp/", "/assets/");
-    // AI 子树目录(幂等 ensure):有 entitySlug → AI/{实体},否则 AI 根
+    if (row.adopted) return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [row]))[0]!) ?? '' };
+    try { await ensureAssetFiles(db, storage, row); } catch (e) { log.warn("采纳文件校验失败", { assetId, error: String(e) }); throw new ConflictException("文件目录校验未通过,请核对缺失文件后再采纳"); }
     const entitySlug = (row.provenance as { entitySlug?: string } | null)?.entitySlug ?? null;
     const folder = await this.ensureAiFolder(projectId, entitySlug);
-    const entityNames = await this.entityNameMap([projectId]);
-    const displayName = entitySlug ? (entityNames.get(`${projectId}/${entitySlug}`) ?? entitySlug) : null;
-    if (row.kind === "video") {
-      // 视频(ADR-027):单文件转正,无槽位回填;显示名按拍号,落 AI 根
-      const prov = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
-      const label = prov.beatId ? `视频·${prov.shotId ?? "?"} 拍${String(prov.beatId).replace(/^beat[-_]?/i, "")}` : "视频";
-      await storage.copy(row.storageKey, finalKey);
-      await db
-        .update(cAssets)
-        .set({ storageKey: finalKey, folderId: folder.id, displayName: label, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      return { ok: true, url: storage.publicUrl(finalKey) };
-    }
-    if (items.length > 0) {
-      // 组图:逐文件转正,storageKey 保持目录前缀语义
-      for (const it of items) {
-        if (it.ext) await storage.copy(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
-      }
-      await db.transaction(async tx => {
-        await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for("update");
-        await tx
-        .update(cAssets)
-        .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId));
-      await this.backfillVisualSlots(tx, projectId, row.provenance, assetId, items.map((it) => it.slot));
-      });
-      const first = items.find((it) => it.ext);
-      return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
-    }
-    await storage.copy(row.storageKey, finalKey);
-    await db.transaction(async tx => {
-      await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for("update");
-      await tx
-      .update(cAssets)
-      .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
-      .where(eq(cAssets.id, assetId));
-    await this.backfillVisualSlots(tx, projectId, row.provenance, assetId, strSlotsOf(row.provenance));
+    const names = await this.entityNameMap([projectId]);
+    const items = this.itemsOf(row.provenance);
+    const video = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
+    const videoName = video.beatId ? `视频·${video.shotId ?? '?'} 拍${video.beatId.replace(/^beat[-_]?/i, '')}` : '视频';
+    const adopted = await db.transaction(async tx => {
+      await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
+      const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
+      if (!current || current.status !== 'ready') throw new ConflictException('资产已改变,请刷新');
+      const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : null, updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
+      if (!current.adopted && row.kind === 'image') await this.backfillVisualSlots(tx, projectId, current.provenance, assetId, items.length ? items.filter(i => i.ext).map(i => i.slot) : strSlotsOf(current.provenance));
+      return updated!;
     });
-    return { ok: true, url: storage.publicUrl(finalKey) };
+    return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [adopted]))[0]!) ?? '' };
   }
 
   // ---------- 资产库(ADR-025) ----------
@@ -830,7 +804,7 @@ export class AssetsService implements OnModuleInit {
 
   /** 库内可见条件:有产物且已转正(tmp 残稿不进库,未采纳的在任务队列页) */
   private adoptedFilter(): SQL {
-    return sql`${cAssets.storageKey} is not null and ${cAssets.storageKey} not like '%/tmp/%'`;
+    return and(eq(cAssets.adopted, true), sql`${cAssets.storageKey} is not null`)!;
   }
 
   /** AI 子树目录(幂等 ensure):AI 根(system)+ 可选实体目录(name=slug 稳定键,显示名读时解析) */
@@ -933,7 +907,7 @@ export class AssetsService implements OnModuleInit {
         ),
       )
       .orderBy(desc(cAssets.createdAt));
-    return { breadcrumb, folders, files: this.expandAssetFiles(rows, ctx) };
+    return { breadcrumb, folders, files: this.expandAssetFiles(await hydrateAssetFiles(db, rows), ctx) };
   }
 
   /** 全项目可引用文件扁平列表(实体卡选图浮层) */
@@ -952,7 +926,7 @@ export class AssetsService implements OnModuleInit {
         ),
       )
       .orderBy(desc(cAssets.createdAt));
-    return { files: this.expandAssetFiles(rows, ctx) };
+    return { files: this.expandAssetFiles(await hydrateAssetFiles(db, rows), ctx) };
   }
 
   /** 新建用户目录:顶层保留名 AI;系统目录下不可建;深度 ≤ MAX_FOLDER_DEPTH */
@@ -1085,23 +1059,25 @@ export class AssetsService implements OnModuleInit {
         await db.delete(cAssets).where(eq(cAssets.id, assetId));
         throw new ServiceUnavailableException("文件保存失败,请重试");
       }
-      const [ready] = await db
-        .update(cAssets)
-        .set({ storageKey: key, status: "ready", updatedAt: new Date() })
-        .where(eq(cAssets.id, assetId))
-        .returning();
+      const ready = await db.transaction(async tx => {
+        const blob = await registerBlob(tx, { backend: row!.backend, storageKey: key, sha256: createHash('sha256').update(part.buffer).digest('hex'), size: part.buffer.length, mime: part.mimetype });
+        await bindAssetFile(tx, assetId, '', blob.id);
+        return (await tx.update(cAssets).set({ storageKey: key, status: 'ready', adopted: true, updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning())[0]!;
+      });
       saved.push(ready!);
     }
-    return { files: this.expandAssetFiles(saved, ctx) };
+    return { files: this.expandAssetFiles(await hydrateAssetFiles(db, saved), ctx) };
   }
 
   /**
    * 删除上传资产的逻辑记录(迁移期保留物理文件):AI 产物只读;被实体卡槽位/作品封面引用时 409(message 带引用清单)。
    */
   async deleteAsset(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
-    await this.assertOwnedProject(user, projectId);
+    return db.transaction(async tx => {
+      const [owned] = await tx.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).for('update');
+      if (!owned) throw new NotFoundException('作品不存在');
     const row = (
-      await db
+      await tx
         .select()
         .from(cAssets)
         .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)))
@@ -1111,7 +1087,7 @@ export class AssetsService implements OnModuleInit {
     if (row.source === "ai") throw new ForbiddenException("AI 生成资产不可删除");
 
     const refs: string[] = [];
-    const entities = await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId));
+    const entities = await tx.select().from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId));
     for (const e of entities) {
       const parsed = EntityCard.safeParse(e.doc);
       if (!parsed.success) continue;
@@ -1120,7 +1096,7 @@ export class AssetsService implements OnModuleInit {
       }
     }
     const proj = (
-      await db
+      await tx
         .select({ cover: cProjects.coverAssetId, styleRef: cProjects.styleRefAssetId })
         .from(cProjects)
         .where(eq(cProjects.id, projectId))
@@ -1132,8 +1108,9 @@ export class AssetsService implements OnModuleInit {
 
     // ADR-042/W1:共享文件和历史快照尚无完整引用表,只删逻辑记录。
     // W5 回填/校验和备份演练完成前禁止物理清理(包括 tmp 旧地址)。
-    await db.delete(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
+    await tx.delete(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
     return { ok: true };
+    });
   }
 
 

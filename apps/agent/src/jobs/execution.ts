@@ -1,5 +1,5 @@
 /** 生成执行协议:一次计费调用一个 execution,所有回写受租约保护。 */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes } from '@actiwave/db';
 import type { ActiwaveDb } from '@actiwave/db/node';
@@ -74,7 +74,7 @@ async function materialize(run: GenerationExecution, asset: typeof cAssets.$infe
   const mime = response.headers.get('content-type')?.split(';')[0] ?? '';
   const imageExt: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
   const ext = asset.kind === 'video' ? 'mp4' : imageExt[mime] ?? 'jpg';
-  const key = run.slot ? `${asset.projectId}/tmp/${asset.id}/${run.slot}.${ext}` : `${asset.projectId}/tmp/${asset.id}.${ext}`;
+  const key = run.result.storageKey ?? `blobs/${randomUUID()}.${ext}`;
   if (!await heartbeatExecution(deps.db, run.id, run.leaseToken!)) return;
   const result = { ...run.result, storageKey: key, ext, size: body.byteLength, sha256: createHash('sha256').update(body).digest('hex') };
   const intent = await updateExecution(deps.db, run.id, run.leaseToken!, { result });

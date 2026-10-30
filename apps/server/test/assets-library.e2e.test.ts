@@ -308,7 +308,7 @@ describe("资产库 e2e(ADR-025)", () => {
     expect(bad.statusCode).toBe(400);
   });
 
-  it("采纳复制失败不改资产地址,原文件仍保留", async () => {
+  it("采纳缺文件时整体拒绝,原地址与文件仍保留", async () => {
     const id = randomUUID();
     const key = `${projectId}/tmp/${id}`;
     const { createStorage } = await import("@actiwave/storage");
@@ -318,7 +318,7 @@ describe("资产库 e2e(ADR-025)", () => {
       values (${id}::uuid, ${projectId}::uuid, 'image', 'ready', 'ai', ${key},
         ${pg.json({ items: [{ slot: "full_front", prompt: "p", ext: "png" }, { slot: "full_back", prompt: "p", ext: "png" }] })})`;
     const adopt = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${id}/adopt`, headers: { authorization: `Bearer ${token}` } });
-    expect(adopt.statusCode).toBe(500);
+    expect(adopt.statusCode).toBe(409);
     expect((await pg`select storage_key from c_assets where id = ${id}`)[0]!.storage_key).toBe(key);
     expect(await storage.get(`${key}/full_front.png`)).toEqual(new Uint8Array(PNG));
   });

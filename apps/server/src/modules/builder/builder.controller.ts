@@ -1,6 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
 import { claimExport, finishExport, heartbeatExport } from '@actiwave/db/jobs';
@@ -117,7 +117,7 @@ export class BuilderController {
       await storage.put(key, new Uint8Array(file), 'application/zip');
     }
     const finished = await finishExport(db, jobId, leaseToken!, status === 'done' ? {
-      status: 'done', storageKey: key!, error: null, fileCount: Number(fields.fileCount) || null, totalBytes: file!.length,
+      status: 'done', storageKey: key!, file: { sha256: createHash('sha256').update(file!).digest('hex'), size: file!.length, mime: 'application/zip' }, error: null, fileCount: Number(fields.fileCount) || null, totalBytes: file!.length,
     } : { status: 'failed', error: (fields.error ?? '构建失败').slice(0, 2000) });
     if (!finished) {
       const current = await leasedJob(jobId, leaseToken);

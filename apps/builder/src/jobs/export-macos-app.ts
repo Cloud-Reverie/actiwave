@@ -135,6 +135,7 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
     const finished = await finishExport(db, jobId, token, {
       status: "done",
       storageKey,
+      file: { sha256: sha256Hex(zipBody), size: zipBody.length, mime: "application/zip" },
       fileCount: files.length,
       totalBytes: zipBody.byteLength, // 产物大小(不是资产合计)
     });

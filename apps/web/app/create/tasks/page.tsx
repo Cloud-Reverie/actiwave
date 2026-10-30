@@ -160,7 +160,7 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
 function TaskDetail({ task }: { task: AssetTask }) {
   const qc = useQueryClient();
   const [adopting, setAdopting] = useState(false);
-  // 已采纳来自服务端判定(storageKey 脱离 /tmp/),本地置 true 只做点击后的即时反馈
+  // 已采纳来自服务端显式状态,本地置 true 只做点击后的即时反馈
   const [adopted, setAdopted] = useState(task.adopted);
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);

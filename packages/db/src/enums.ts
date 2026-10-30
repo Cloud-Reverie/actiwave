@@ -45,3 +45,5 @@ export const EXPORT_TARGET_VALUES = ["macos-app"] as const;
 export const GENERATION_EXECUTION_STATUS_VALUES = ["queued", "running", "calling", "submitted", "materializing", "succeeded", "failed", "needs_reconciliation"] as const;
 export const BUDGET_MODE_VALUES = ['shadow', 'enforce'] as const;
 export const RESERVATION_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation'] as const;
+
+export const BLOB_STATE_VALUES = ['ready', 'deleting', 'deleted', 'missing'] as const;

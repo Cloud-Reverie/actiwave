@@ -183,6 +183,13 @@
       "when": 1793353035546,
       "tag": "0025_abnormal_anthem",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1793354222317,
+      "tag": "0026_curious_supreme_intelligence",
+      "breakpoints": true
     }
   ]
 }

@@ -267,7 +267,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     await processVideoJob(videoAssetId, { db, queue, appSecret, storage, pollDelaySec: 7 });
     rows = await pg`select status, storage_key from c_assets where id = ${videoAssetId}`;
     expect(rows[0]!.status).toBe("ready");
-    expect(String(rows[0]!.storage_key)).toMatch(new RegExp(`^${projectId}/tmp/${videoAssetId}\\.mp4$`));
+    expect(String(rows[0]!.storage_key)).toMatch(/^blobs\/[a-f0-9-]+\.mp4$/);
     // ready 后再投递是幂等空操作,不会重复 submit
     await processVideoJob(videoAssetId, { db, queue, appSecret, storage, pollDelaySec: 7 });
     rows = await pg`select status from c_assets where id = ${videoAssetId}`;
@@ -347,7 +347,7 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json().url).toMatch(/^\/api\/files\/.*assets\//);
+    expect(res.json().url).toBe(originalVideoUrl);
     const lib = await app.inject({
       method: "GET",
       url: `/api/creator/projects/${projectId}/assets/files?kind=video`,
@@ -367,7 +367,7 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json().url).toMatch(/^\/api\/files\/.*assets\//);
+    expect(res.json().url).toBe(originalVideoUrl);
   });
 
   it("tasks.adopted:未采纳(tmp)false,采纳后 true——队列按钮状态服务端判定", async () => {

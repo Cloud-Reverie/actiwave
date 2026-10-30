@@ -23,6 +23,13 @@ describe("StorageAdapter 通用语义", () => {
         expect(s.publicUrl("p1/assets/a.png")).toMatch(/a\.png$/);
       });
 
+      it("不可变 put 可幂等重写相同内容,拒绝覆盖不同内容;目录与摘要准确", async () => {
+        const s = await make(); await s.put('immutable.png', new Uint8Array([1,2])); await s.put('immutable.png', new Uint8Array([1,2]));
+        await expect(s.put('immutable.png', new Uint8Array([3]))).rejects.toThrow(/不可变/);
+        expect(await s.inspect('immutable.png')).toMatchObject({size:2,mime:'image/png'});
+        const keys=[];for await(const key of s.listKeys())keys.push(key);expect(keys).toEqual(['immutable.png']);
+      });
+
       it("get 不存在的 key 报错", async () => {
         const s = await make();
         await expect(s.get("nope.bin")).rejects.toThrow();

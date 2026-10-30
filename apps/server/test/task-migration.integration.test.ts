@@ -31,6 +31,8 @@ it('存量库升级:重复导出阻断并整体回滚,核对后升级不丢在�
     await pg`insert into users (id, username, password_hash, nickname) values (${user}, ${user}, 'not-for-login', 'upgrade')`;
     await pg`insert into c_projects (id, owner_id, title) values (${project}, ${user}, 'upgrade')`;
     for (const id of [first, extra]) await pg`insert into c_export_jobs (id, project_id, version, target, status) values (${id}, ${project}, 1, 'macos-app', 'running')`;
+    const legacyAssets = [randomUUID(),randomUUID(),randomUUID()];
+    for (const [i,asset] of legacyAssets.entries()) await pg`insert into c_assets(id,project_id,kind,status,source,storage_key) values (${asset},${project},'image','ready',${i===2?'upload':'ai'},${i===0?`${project}/tmp/old.png`:`${project}/assets/${i}.png`})`;
     let message = '';
     try { await migrate(db, { migrationsFolder: migrations }); }
     catch (error) { message = (error as { cause?: Error }).cause?.message ?? String(error); }
@@ -40,6 +42,7 @@ it('存量库升级:重复导出阻断并整体回滚,核对后升级不丢在�
     // 仅处置本测试显式创建的重复夹具;迁移本身禁止擅自丢任务。
     await pg`delete from c_export_jobs where id = ${extra}`;
     await migrate(db, { migrationsFolder: migrations });
+    expect((await pg`select adopted from c_assets order by storage_key`).map(r=>r.adopted).sort()).toEqual([false,true,true]);
     const rows = await pg`select id, status, lease_expires_at from c_export_jobs`;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: first, status: 'running' });

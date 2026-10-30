@@ -1,6 +1,7 @@
 /** 任务持久化协议(ADR-042/W2)。纯数据库函数,server/agent/builder 共用。 */
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
+import { registerBlob, bindAssetFile } from './files';
 import { BudgetError, generationActual, markReservation, reserveGeneration, settle } from './budget';
 import type { ActiwaveDb } from './client';
 import { cAssets, cExportJobs, cGenerationExecutions, cBudgetReservations } from './schema';
@@ -87,7 +88,7 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
     ...(single?.vendorTaskId ? { vendorTaskId: single.vendorTaskId, submittedAt: single.submittedAt?.toISOString(), pollStartedAt: single.pollStartedAt?.toISOString() } : {}),
     ...(items ? { items: items.map(item => {
       const run = runs.find(r => r.slot === item.slot);
-      return run ? { ...item, ...(run.result?.ext ? { ext: run.result.ext } : {}), error: run.error ?? undefined } : item;
+      return run ? { ...item, ...(run.result?.ext ? { ext: run.result.ext, storageKey: run.result.storageKey } : {}), error: run.error ?? undefined } : item;
     }) } : {}),
   };
   await tx.update(cAssets).set({
@@ -122,6 +123,11 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
       await markReservation(tx, updated.id, 'needs_reconciliation', updated.error ?? '渠道结果和费用待核对');
     } else if (updated?.status === 'failed') {
       await markReservation(tx, updated.id, 'released', '渠道调用前失败,确认未发生费用');
+    }
+    if (updated?.status === 'succeeded' && updated.assetId && updated.result?.storageKey && updated.result.sha256 && updated.result.size != null) {
+      const blob = await registerBlob(tx, { backend: 'local', storageKey: updated.result.storageKey, sha256: updated.result.sha256,
+        size: updated.result.size, mime: updated.result.ext === 'mp4' ? 'video/mp4' : updated.result.ext === 'svg' ? 'image/svg+xml' : `image/${updated.result.ext === 'jpg' ? 'jpeg' : updated.result.ext}` });
+      await bindAssetFile(tx, updated.assetId, updated.slot, blob.id);
     }
     if (updated?.assetId) await syncGenerationAsset(tx, updated.assetId);
     return updated ?? null;
@@ -171,9 +177,16 @@ export async function heartbeatExport(db: ActiwaveDb, id: string, token: string)
 }
 export async function finishExport(db: ActiwaveDb, id: string, token: string, fields: {
   status: 'done' | 'failed'; storageKey?: string; error?: string | null; fileCount?: number | null; totalBytes?: number | null;
+  file?: { sha256: string; size: number; mime: string; backend?: string };
 }) {
-  const [row] = await db.update(cExportJobs).set({ ...fields, updatedAt: new Date(), leaseExpiresAt: null })
-    .where(and(eq(cExportJobs.id, id), eq(cExportJobs.leaseToken, token), eq(cExportJobs.status, 'running'),
-      sql`${cExportJobs.leaseExpiresAt} > now()`)).returning();
-  return row ?? null;
+  return db.transaction(async tx => {
+    const [job] = await tx.select().from(cExportJobs).where(eq(cExportJobs.id, id)).for('update');
+    if (!job || job.status !== 'running' || job.leaseToken !== token || !job.leaseExpiresAt || job.leaseExpiresAt.getTime() <= Date.now()) return null;
+    const { file, ...values } = fields;
+    const blob = file && values.storageKey ? await registerBlob(tx, { ...file, backend: file.backend ?? 'local', storageKey: values.storageKey }) : null;
+    if (values.status === 'done' && !blob) throw new Error('导出成功必须绑定已校验文件');
+    const [row] = await tx.update(cExportJobs).set({ ...values, ...(blob ? { blobId: blob.id } : {}), updatedAt: new Date(), leaseExpiresAt: null })
+      .where(and(eq(cExportJobs.id, id), eq(cExportJobs.leaseToken, token), eq(cExportJobs.status, 'running'), sql`${cExportJobs.leaseExpiresAt} > now()`)).returning();
+    return row ?? null;
+  });
 }
