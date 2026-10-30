@@ -11,6 +11,7 @@ import {
   Query,
 } from "@nestjs/common";
 import {
+  BaseRevisionSchema, CastSaveSchema, type CastSaveInput,
   GraphLayoutSchema,
   GraphSaveSchema,
   PaginationQuerySchema,
@@ -235,10 +236,10 @@ export class ProjectsController {
     @Param("beatId") beatId: string,
     @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
     query: { beatIndex?: number },
-    @Body(new ZodValidationPipe(z.object({ videoprompt: BeatVideoPrompt.nullable() })))
-    body: { videoprompt: BeatVideoPromptT | null },
+    @Body(new ZodValidationPipe(z.object({ videoprompt: BeatVideoPrompt.nullable(), baseRevision: BaseRevisionSchema })))
+    body: { videoprompt: BeatVideoPromptT | null; baseRevision: number },
   ): Promise<{ ok: boolean }> {
-    return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex);
+    return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex, body.baseRevision);
   }
 
   @Patch(":id/shots/:shotId")
@@ -303,14 +304,26 @@ export class ProjectsController {
     return this.projects.deleteStoryline(user, id, slug);
   }
 
+  @Post(':id/migrate-content')
+  @HttpCode(200)
+  migrateContent(@CurrentUser() user: AuthUser, @Param('id', new ZodValidationPipe(z.uuid())) id: string) {
+    return this.projects.migrateContent(user, id);
+  }
+
+  @Post(':id/cast')
+  @HttpCode(200)
+  saveCast(@CurrentUser() user: AuthUser, @Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(CastSaveSchema)) input: CastSaveInput) {
+    return this.projects.saveCast(user, id, input);
+  }
+
   /** 保存选角卡(null 清除) */
   @Put(":id/selection")
   saveSelection(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(SelectionSaveSchema)) selection: ProjectSelection | null,
+    @Body(new ZodValidationPipe(SelectionSaveSchema)) body: { selection: ProjectSelection | null; baseRevision: number },
   ): Promise<StorylinesView> {
-    return this.projects.saveSelection(user, id, selection);
+    return this.projects.saveSelection(user, id, body.selection, body.baseRevision);
   }
 
   // ---------- 试玩与发布(ADR-028) ----------

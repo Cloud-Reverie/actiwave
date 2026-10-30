@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type {
+  CastSaveInput,
   GraphHistoryItem,
   GraphLayout,
   GraphSaveInput,
@@ -34,7 +35,7 @@ import type {
 } from "@actiwave/api";
 import { cAssets } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { db } from "../../infra/db/client";
+
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
 import { LlmService } from "../llm/llm.service";
@@ -58,6 +59,10 @@ export class ProjectsService {
     private readonly repo: ProjectsRepository,
     private readonly llm: LlmService,
   ) {}
+
+  private editConflict(currentRevision: number): never {
+    throw new ConflictException({ message: '内容已被其他会话修改,本地草稿已保留,请比较最新内容后再应用', currentRevision });
+  }
 
   /**
    * 旧 beat 判别联合 → 拍平分镜表行(ADR-018 懒迁移;不做向前兼容,读到旧结构即转换)。
@@ -128,22 +133,17 @@ export class ProjectsService {
     if (direct.success) return direct.data;
     const map = nameOf ?? new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
     const migrated = this.migrateShotDoc(raw, map);
-    await this.repo.updateShot(projectId, slug, {
-      title: migrated.title ?? null,
-      intent: migrated.intent,
-      doc: migrated,
-    });
     return migrated;
   }
 
   /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
-  private async allShots(projectId: string): Promise<Shot[]> {
+  private async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
     const rows = await this.repo.listShotRows(projectId);
     const nameOf = new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
-    const shots: Shot[] = [];
+    const shots: Array<Shot & { revision: number }> = [];
     for (const r of rows) {
       const shot = await this.ensureShotDoc(projectId, r.id, r.doc, nameOf);
-      shots.push({ ...shot, title: shot.title ?? r.title ?? undefined });
+      shots.push({ ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined });
     }
     return shots;
   }
@@ -191,6 +191,22 @@ export class ProjectsService {
     return Graph.parse({ nodes, edges: legacy?.edges ?? [] });
   }
 
+  async migrateContent(user: AuthUser, id: string): Promise<{ ok: boolean }> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).migrateContent(user, id));
+    if (!await this.repo.findOwned(id, user.id)) throw new NotFoundException('作品不存在');
+    const names = new Map((await this.repo.listCodex(id)).map(e => [e.slug, e.name]));
+    for (const row of await this.repo.listShotRows(id)) if (!Shot.safeParse(row.doc).success) {
+      const doc = this.migrateShotDoc(row.doc, names);
+      if (!await this.repo.updateShot(id, row.id, { title: doc.title ?? null, intent: doc.intent, doc }, row.revision)) this.editConflict(row.revision);
+    }
+    for (const line of await this.repo.listStorylineRows(id)) if (!Graph.safeParse(line.doc).success) {
+      const graph = await this.migrateGraphDoc(id, line.doc);
+      await this.repo.appendHistory(id, line.storylineSlug, line.doc, { source: 'manual', createdBy: user.id });
+      if (!await this.repo.saveGraph(id, line.storylineSlug, graph, line.version)) this.editConflict(line.version);
+    }
+    return { ok: true };
+  }
+
   async list(
     user: AuthUser,
     query: { page: number; pageSize: number },
@@ -227,7 +243,7 @@ export class ProjectsService {
     const pairs = items.filter((x) => x.coverAssetId);
     const out = new Map<string, string>();
     if (pairs.length === 0) return out;
-    const assets = await db
+    const assets = await this.repo.conn
       .select({ id: cAssets.id, projectId: cAssets.projectId, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
       .from(cAssets)
       .where(
@@ -267,8 +283,7 @@ export class ProjectsService {
       if (direct.success) {
         graph = direct.data;
       } else {
-        graph = await this.migrateGraphDoc(id, graphRow.doc);
-        await this.repo.saveGraph(id, storyline, graph, graphRow.version); // 迁移结果回写
+        throw new ConflictException("旧剧情流需要显式内容迁移,读取不会修改作品");
       }
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
@@ -276,6 +291,7 @@ export class ProjectsService {
     const allShots = await this.allShots(id);
     const shots = allShots.map((sh) => ({
       id: sh.id,
+      revision: sh.revision,
       title: sh.title ?? null,
       intent: sh.intent,
     }));
@@ -312,7 +328,7 @@ export class ProjectsService {
       ),
     ];
     if (assetIds.length === 0) return urlOf;
-    const assets = await db
+    const assets = await this.repo.conn
       .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
       .from(cAssets)
       .where(and(inArray(cAssets.id, assetIds), eq(cAssets.projectId, projectId)));
@@ -336,16 +352,17 @@ export class ProjectsService {
   /** 行/doc → 设定集画布视图(profile + 媒体计数/槽位图 URL;坏 doc 宽容降级)。
    *  urlOf:assetId → 公开 URL(codexList 批量查表构建;单实体新建/更新时无槽位,可省) */
   private toCodexInfo(
-    row: { slug: string; type: string; name: string; doc: unknown },
+    row: { slug: string; type: string; name: string; doc: unknown; revision?: number },
     urlOf: Map<string, Map<string | null, string>> = new Map(),
   ): CodexEntityInfo {
     const parsed = EntityCard.safeParse(row.doc);
     if (!parsed.success) {
-      return { slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false, slots: [] } };
+      return { revision: row.revision ?? 1, slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false, slots: [] } };
     }
     const card = parsed.data;
     return {
       slug: card.id,
+      revision: row.revision ?? 1,
       type: card.type,
       name: card.name,
       profile: card.profile ?? "",
@@ -375,6 +392,7 @@ export class ProjectsService {
 
   /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */
   async codexCreate(user: AuthUser, id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexCreate(user, id, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = new Set((await this.repo.listCodex(id)).map((r) => r.slug));
@@ -394,6 +412,7 @@ export class ProjectsService {
   }
 
   async codexUpdate(user: AuthUser, id: string, slug: string, input: CodexEntityUpdateInput): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexUpdate(user, id, slug, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findCodexRow(id, slug);
@@ -401,9 +420,9 @@ export class ProjectsService {
     const card = EntityCard.parse(existing.doc);
     if (input.name !== undefined) card.name = input.name;
     if (input.profile !== undefined) card.profile = input.profile;
-    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card });
-    if (!ok) throw new NotFoundException("实体卡不存在(或不属于你)");
-    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card });
+    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
+    if (!ok) this.editConflict(existing.revision);
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision });
   }
 
   /**
@@ -412,6 +431,7 @@ export class ProjectsService {
    * 跨实体/跨槽位挂图解析不悬空);assetId=null 清空该槽位。
    */
   async codexSetSlot(user: AuthUser, id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexSetSlot(user, id, slug, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findCodexRow(id, slug);
@@ -421,7 +441,7 @@ export class ProjectsService {
     const urlOf = new Map<string, Map<string | null, string>>();
     if (input.assetId) {
       const asset = (
-        await db
+        await this.repo.conn
           .select()
           .from(cAssets)
           .where(and(eq(cAssets.id, input.assetId), eq(cAssets.projectId, id)))
@@ -451,9 +471,9 @@ export class ProjectsService {
     } else {
       card.visual.slots = card.visual.slots.filter((s) => s.slot !== input.slot);
     }
-    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card });
-    if (!ok) throw new NotFoundException("实体卡不存在(或不属于你)");
-    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card }, urlOf);
+    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
+    if (!ok) this.editConflict(existing.revision);
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, urlOf);
   }
 
   /**
@@ -476,7 +496,7 @@ export class ProjectsService {
         per[line.storylineSlug] = (per[line.storylineSlug] ?? 0) + 1;
       };
       try {
-        const g = await this.migrateGraphDoc(id, line.doc);
+        const g = Graph.parse(line.doc);
         for (const edge of g.edges) {
           if (edge.guard) for (const v of collectConditionVars(edge.guard)) bump(v);
         }
@@ -500,6 +520,7 @@ export class ProjectsService {
 
   /** 整图快照保存(ADR-016):validateGraph 结构校验 → 乐观锁 upsert;版本过期 409。 */
   async saveGraph(user: AuthUser, id: string, storyline: string, input: GraphSaveInput): Promise<ProjectGraph> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).saveGraph(user, id, storyline, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const shots = await this.allShots(id);
@@ -517,7 +538,7 @@ export class ProjectsService {
     }
     const saved = await this.repo.saveGraph(id, storyline, input.graph, input.baseVersion);
     if (!saved) {
-      throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
+      throw new ConflictException({ message: "分支图已被其他会话修改,本地草稿已保留,请比较后再应用", currentVersion: (await this.repo.findGraphRow(id, storyline))?.version ?? 0 });
     }
     return this.getGraph(user, id, storyline);
   }
@@ -526,13 +547,13 @@ export class ProjectsService {
   async getShot(user: AuthUser, id: string, slug: string): Promise<ShotDetail> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, slug);
+    const existing = await this.repo.findShotRow(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing);
+    const shot = await this.ensureShotDoc(id, slug, existing.doc);
     const codexRows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, codexRows);
     const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
-    return { shot, entities };
+    return { shot, entities, revision: existing.revision };
   }
 
   /**
@@ -611,7 +632,7 @@ export class ProjectsService {
   /** 定位拍:beatId 优先;旧数据从未保存过拍 id(归一化只在前端草稿)时按画布行号兜底 */
   private locateBeat(shot: Shot, beatId: string, beatIndex?: number): Beat {
     let index = shot.beats.findIndex((b) => b.id === beatId);
-    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length) {
+    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length && !shot.beats[beatIndex]?.id) {
       index = beatIndex;
     }
     if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
@@ -629,8 +650,10 @@ export class ProjectsService {
     slug: string,
     beatId: string,
     videoprompt: BeatVideoPrompt | null,
-    beatIndex?: number,
-  ): Promise<{ ok: true }> {
+    beatIndex: number | undefined,
+    baseRevision: number,
+  ): Promise<{ ok: true; revision: number }> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).setBeatVideoprompt(user, id, slug, beatId, videoprompt, beatIndex, baseRevision));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, slug);
@@ -639,9 +662,9 @@ export class ProjectsService {
     const beat = this.locateBeat(shot, beatId, beatIndex);
     beat.videoprompt = videoprompt ?? undefined;
     Shot.parse(shot);
-    const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot });
-    if (!ok) throw new NotFoundException("分镜不存在(或不属于你)");
-    return { ok: true };
+    const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot }, baseRevision);
+    if (!ok) this.editConflict((await this.repo.findShotRow(id, slug))!.revision);
+    return { ok: true, revision: ok!.revision };
   }
 
   /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */
@@ -651,6 +674,7 @@ export class ProjectsService {
     shotId: string,
     input: ShotUpdateInput,
   ): Promise<ShotSummary> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).updateShot(user, id, shotId, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, shotId);
@@ -692,9 +716,9 @@ export class ProjectsService {
       title: shot.title ?? null,
       intent: shot.intent,
       doc: shot,
-    });
-    if (!ok) throw new NotFoundException("分镜不存在(或不属于你)");
-    return { id: shotId, title: shot.title ?? null, intent: shot.intent };
+    }, input.baseRevision);
+    if (!ok) this.editConflict((await this.repo.findShotRow(id, shotId))!.revision);
+    return { id: shotId, revision: ok!.revision, title: shot.title ?? null, intent: shot.intent };
   }
 
   /** 历史版本列表(新→旧;图的快照取自历史 doc) */
@@ -717,6 +741,7 @@ export class ProjectsService {
 
   /** 恢复历史版本:旧当前态记 restore 源历史(可回退),快照拷贝为当前态,version+1。 */
   async restoreGraph(user: AuthUser, id: string, historyId: string, baseVersion: number, storyline = "main"): Promise<ProjectGraph> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).restoreGraph(user, id, historyId, baseVersion, storyline));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const current = await this.repo.findGraphRow(id, storyline);
@@ -729,7 +754,7 @@ export class ProjectsService {
     await this.repo.appendHistory(id, storyline, current.doc, { source: "restore", createdBy: user.id });
     const saved = await this.repo.saveGraph(id, storyline, graph, baseVersion);
     if (!saved) {
-      throw new ConflictException("分支图已被其他会话修改(版本过期),请刷新页面后重试");
+      throw new ConflictException({ message: "分支图已被其他会话修改,本地草稿已保留,请比较后再应用", currentVersion: (await this.repo.findGraphRow(id, storyline))?.version ?? 0 });
     }
     return this.getGraph(user, id, storyline);
   }
@@ -748,6 +773,7 @@ export class ProjectsService {
    * (description=标题,正文归分镜画布编辑;ADR-018 资产引用走 @,不再建默认场景)。
    */
   async createShot(user: AuthUser, id: string, input: ShotCreateInput): Promise<ShotSummary> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).createShot(user, id, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -760,7 +786,7 @@ export class ProjectsService {
       effects: [],
     });
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
-    return { id: slug, title: input.title, intent };
+    return { id: slug, revision: 1, title: input.title, intent };
   }
 
   // ---------- 剧情流与选角卡(ADR-028) ----------
@@ -776,6 +802,7 @@ export class ProjectsService {
     const rows = await this.repo.listStorylineRows(projectId);
     const parsed = selectionRaw ? ProjectSelectionT.safeParse(selectionRaw) : null;
     return {
+      revision: (await this.repo.findById(projectId))!.revision,
       // shotCount(shot/ending 节点数)供主角集面板识别空线(ADR-039:未绑定线可删可绑)
       storylines: rows.map((r) => {
         const parsedGraph = Graph.safeParse(r.doc);
@@ -793,6 +820,7 @@ export class ProjectsService {
 
   /** 新建剧情流(空图起步;编辑器在画布上逐步建图,保存时走结构校验) */
   async createStoryline(user: AuthUser, id: string, input: { title: string }): Promise<StorylineSummary> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).createStoryline(user, id, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = new Set((await this.repo.listStorylineRows(id)).map((r) => r.storylineSlug));
@@ -805,6 +833,7 @@ export class ProjectsService {
   }
 
   async renameStoryline(user: AuthUser, id: string, slug: string, input: { title: string }): Promise<StorylineSummary> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).renameStoryline(user, id, slug, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const target = (await this.repo.listStorylineRows(id)).find((r) => r.storylineSlug === slug);
@@ -822,6 +851,7 @@ export class ProjectsService {
 
   /** 删除剧情流(至少保留一条);选角卡绑定行自动摘除,摘后无候选则整卡清除 */
   async deleteStoryline(user: AuthUser, id: string, slug: string): Promise<{ ok: boolean }> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).deleteStoryline(user, id, slug));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const lines = await this.repo.listStorylineRows(id);
@@ -836,9 +866,26 @@ export class ProjectsService {
     return { ok: true };
   }
 
+  async saveCast(user: AuthUser, id: string, input: CastSaveInput): Promise<StorylinesView> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).saveCast(user, id, input));
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException('作品不存在');
+    if (row.revision !== input.baseRevision) this.editConflict(row.revision);
+    const cards = await this.repo.listCodex(id);
+    const candidates = [];
+    for (const candidate of input.candidates) {
+      const card = cards.find(c => c.slug === candidate.character);
+      if (!card || card.type !== 'character') throw new BadRequestException('编排人物不存在');
+      const storyline = candidate.storyline ?? (await this.createStoryline(user, id, { title: card.name })).slug;
+      candidates.push({ ...candidate, storyline });
+    }
+    return this.saveSelection(user, id, { candidates, ...(input.prompt ? { prompt: input.prompt } : {}) }, input.baseRevision);
+  }
+
   /** 保存选角卡(角色↔剧情流绑定;null 清除)。跨引用校验:实体存在且为人物/线存在/不重复绑定。
    *  单主角也可配(ADR-039,1 个候选照常走选角画面);≥2 条线不配在 validateProject 拦。 */
-  async saveSelection(user: AuthUser, id: string, selection: ProjectSelection | null): Promise<StorylinesView> {
+  async saveSelection(user: AuthUser, id: string, selection: ProjectSelection | null, baseRevision: number): Promise<StorylinesView> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).saveSelection(user, id, selection, baseRevision));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     if (selection) {
@@ -857,7 +904,7 @@ export class ProjectsService {
         bound.add(c.storyline);
       }
     }
-    await this.repo.update(id, { selection });
+    if (!await this.repo.update(id, { selection }, baseRevision)) this.editConflict(row.revision);
     return this.storylinesOf(id, selection);
   }
 
@@ -871,7 +918,7 @@ export class ProjectsService {
     const out = new Map<string, string>();
     const ids = assetIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
     if (ids.length === 0) return out;
-    const assets = await db
+    const assets = await this.repo.conn
       .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
       .from(cAssets)
       .where(and(inArray(cAssets.id, ids), eq(cAssets.projectId, projectId)));
@@ -893,7 +940,7 @@ export class ProjectsService {
    */
   private async resolveBeatVideoUrls(projectId: string): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    const rows = await db
+    const rows = await this.repo.conn
       .select({ id: cAssets.id, storageKey: cAssets.storageKey, provenance: cAssets.provenance, createdAt: cAssets.createdAt })
       .from(cAssets)
       .where(
@@ -932,7 +979,8 @@ export class ProjectsService {
     const graphs: Array<{ id: string; title: string; graph: Graph }> = [];
     for (const l of lineRows) {
       const direct = Graph.safeParse(l.doc);
-      graphs.push({ id: l.storylineSlug, title: l.title, graph: direct.success ? direct.data : await this.migrateGraphDoc(projectId, l.doc) });
+      if (!direct.success) throw new ConflictException("旧剧情流需要显式内容迁移,读取不会修改作品");
+      graphs.push({ id: l.storylineSlug, title: l.title, graph: direct.data });
     }
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
 
@@ -946,7 +994,7 @@ export class ProjectsService {
       codex: cards,
       ...(selectionParsed?.success ? { selection: selectionParsed.data } : {}),
       storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph })),
-      shots,
+      shots: shots.map(({ revision, ...shot }) => shot),
     });
     const issues = validateProject(skeleton);
     if (issues.length > 0) {
@@ -1088,6 +1136,7 @@ export class ProjectsService {
   }
 
   async update(user: AuthUser, id: string, patch: ProjectUpdateInput): Promise<ProjectDetail> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).update(user, id, patch));
     const existing = await this.repo.findOwned(id, user.id);
     if (!existing) throw new NotFoundException("作品不存在(或不属于你)");
     if (patch.variables) {
@@ -1108,7 +1157,7 @@ export class ProjectsService {
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {
         const asset = (
-          await db
+          await this.repo.conn
             .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status })
             .from(cAssets)
             .where(and(eq(cAssets.id, patch.coverAssetId), eq(cAssets.projectId, id)))
@@ -1120,11 +1169,13 @@ export class ProjectsService {
       }
       fields.coverAssetId = patch.coverAssetId;
     }
-    const row = await this.repo.update(id, fields);
+    const row = await this.repo.update(id, fields, patch.baseRevision);
+    if (!row) this.editConflict(existing.revision);
     return this.withCoverUrl(id, row!);
   }
 
   async remove(user: AuthUser, id: string): Promise<void> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).remove(user, id));
     const existing = await this.repo.findOwned(id, user.id);
     if (!existing) throw new NotFoundException("作品不存在(或不属于你)");
     await this.repo.delete(id);

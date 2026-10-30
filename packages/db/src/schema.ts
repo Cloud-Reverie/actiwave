@@ -162,6 +162,7 @@ export const llmBudgetPeriodEnum = pgEnum("llm_budget_period", [...LLM_BUDGET_PE
 /** 项目实体行。premise=叙事根;style_*=视觉锚点;gen_*=生成参数;variables=玩法变量声明集 */
 export const cProjects = pgTable("c_projects", {
   id: id(),
+    revision: integer("revision").notNull().default(1),
   ownerId: uuid("owner_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
@@ -192,6 +193,7 @@ export const cCodexEntities = pgTable(
   "c_codex_entities",
   {
     id: id(),
+    revision: integer("revision").notNull().default(1),
     projectId: uuid("project_id")
       .notNull()
       .references(() => cProjects.id, { onDelete: "cascade" }),
@@ -231,6 +233,7 @@ export const cShots = pgTable(
   "c_shots",
   {
     id: id(),
+    revision: integer("revision").notNull().default(1),
     projectId: uuid("project_id")
       .notNull()
       .references(() => cProjects.id, { onDelete: "cascade" }),

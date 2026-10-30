@@ -1,3 +1,4 @@
+import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -47,12 +48,12 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
     });
     projectId = created.json().id;
     // create 只收 title/synopsis;画风经 PATCH 落(生成时从项目 stylePrompt 读)
-    await app.inject({
+    await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: { authorization: `Bearer ${token}` },
       payload: { stylePrompt: "民国胶片质感,雾气氤氲" },
-    });
+    }));
     await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/codex`,
@@ -75,7 +76,7 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     const beat = detail.json().shot.beats[0];
-    const updated = await app.inject({
+    const updated = await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}/shots/${shotSlug}`,
       headers: { authorization: `Bearer ${token}` },
@@ -93,7 +94,7 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
           },
         ],
       },
-    });
+    }));
     expect(updated.statusCode).toBe(200);
     // PATCH 返回 ShotSummary(无 doc);重新 GET 取归一化后的拍 id
     const reread = await app.inject({
@@ -144,7 +145,7 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     const shot = detail.json().shot;
-    const saved = await app.inject({
+    const saved = await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}/shots/${shotSlug}`,
       headers: { authorization: `Bearer ${token}` },
@@ -157,7 +158,7 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
           ...shot.beats.slice(1),
         ],
       },
-    });
+    }));
     expect(saved.statusCode).toBe(200);
     const again = await app.inject({
       method: "GET",
@@ -198,12 +199,12 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
 
   it("PUT videoprompt:单字段落库即刻持久化(不依赖顶栏保存);null 清除", async () => {
     const auth = { authorization: `Bearer ${token}` };
-    const put = await app.inject({
+    const put = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
       headers: auth,
       payload: { videoprompt: { shotPrompt: "sp2", motionPrompt: "mp2", origin: "ai", edited: false } },
-    });
+    }));
     expect(put.statusCode).toBe(200);
     expect(put.json().ok).toBe(true);
     const detail = await app.inject({
@@ -218,12 +219,12 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
       edited: false,
     });
 
-    const clear = await app.inject({
+    const clear = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
       headers: auth,
       payload: { videoprompt: null },
-    });
+    }));
     expect(clear.statusCode).toBe(200);
     const again = await app.inject({
       method: "GET",
@@ -235,22 +236,22 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
     // 拍不存在 / 他人视角 → 404(与 generate 同语义)
     expect(
       (
-        await app.inject({
+        await app.inject(await freshEditRequest(app, {
           method: "PUT",
           url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/nonexistent/videoprompt`,
           headers: auth,
           payload: { videoprompt: null },
-        })
+        }))
       ).statusCode,
     ).toBe(404);
     expect(
       (
-        await app.inject({
+        await app.inject(await freshEditRequest(app, {
           method: "PUT",
           url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${beatId}/videoprompt`,
           headers: { authorization: `Bearer ${intruderToken}` },
           payload: { videoprompt: null },
-        })
+        }))
       ).statusCode,
     ).toBe(404);
   });

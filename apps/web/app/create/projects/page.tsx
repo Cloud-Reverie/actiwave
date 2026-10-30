@@ -95,7 +95,7 @@ export default function MyProjectsPage() {
     setActionError(null);
     setRemixBusy(p.id);
     try {
-      await api.creatorUpdateProject(p.id, { allowRemix: !p.allowRemix });
+      await api.creatorUpdateProject(p.id, { baseRevision: p.revision, allowRemix: !p.allowRemix });
       await qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "保存失败,请重试");

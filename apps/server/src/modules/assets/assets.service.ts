@@ -37,6 +37,7 @@ import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { ensureGenerationExecutions, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
+import type { JobTransaction } from "@actiwave/db/jobs";
 import { BudgetError, reserveGeneration } from '@actiwave/db/budget';
 import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -727,20 +728,26 @@ export class AssetsService implements OnModuleInit {
       for (const it of items) {
         if (it.ext) await storage.copy(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
       }
-      await db
+      await db.transaction(async tx => {
+        await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for("update");
+        await tx
         .update(cAssets)
         .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
         .where(eq(cAssets.id, assetId));
-      await this.backfillVisualSlots(projectId, row.provenance, assetId, items.map((it) => it.slot));
+      await this.backfillVisualSlots(tx, projectId, row.provenance, assetId, items.map((it) => it.slot));
+      });
       const first = items.find((it) => it.ext);
       return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
     }
     await storage.copy(row.storageKey, finalKey);
-    await db
+    await db.transaction(async tx => {
+      await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for("update");
+      await tx
       .update(cAssets)
       .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
       .where(eq(cAssets.id, assetId));
-    await this.backfillVisualSlots(projectId, row.provenance, assetId, strSlotsOf(row.provenance));
+    await this.backfillVisualSlots(tx, projectId, row.provenance, assetId, strSlotsOf(row.provenance));
+    });
     return { ok: true, url: storage.publicUrl(finalKey) };
   }
 
@@ -1134,12 +1141,12 @@ export class AssetsService implements OnModuleInit {
    * 回填实体卡视觉槽位:同 slot 覆盖旧引用(旧资产留在 assets 表,tmp 残稿走生命周期过期),
    * 其他槽位不动;坏 doc / 实体已删只跳过回填,不阻塞采纳本身。组图=一行资产挂 N 槽(AssetRef 同 assetId)。
    */
-  private async backfillVisualSlots(projectId: string, provenance: unknown, assetId: string, slots: string[]): Promise<void> {
+  private async backfillVisualSlots(tx: JobTransaction, projectId: string, provenance: unknown, assetId: string, slots: string[]): Promise<void> {
     if (slots.length === 0) return;
     const target = (provenance ?? {}) as { entitySlug?: string };
     if (!target.entitySlug) return;
     const row = (
-      await db
+      await tx
         .select()
         .from(cCodexEntities)
         .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, target.entitySlug)))
@@ -1153,7 +1160,7 @@ export class AssetsService implements OnModuleInit {
       ...card.visual.slots.filter((s) => !slots.includes(s.slot)),
       ...slots.map((slot) => ({ slot, asset: { assetId } })),
     ];
-    await db.update(cCodexEntities).set({ doc: card, updatedAt: new Date() }).where(eq(cCodexEntities.id, row.id));
+    await tx.update(cCodexEntities).set({ doc: card, revision: sql`${cCodexEntities.revision} + 1`, updatedAt: new Date() }).where(and(eq(cCodexEntities.id, row.id), eq(cCodexEntities.revision, row.revision)));
   }
 }
 

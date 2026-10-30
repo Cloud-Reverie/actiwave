@@ -33,6 +33,7 @@ import {
   creatorStorylineRenameEndpoint,
   creatorStorylineDeleteEndpoint,
   creatorSelectionSaveEndpoint,
+  castSaveEndpoint, type CastSaveInput,
   creatorPlaydataEndpoint,
   creatorPublishEndpoint,
   creatorOfflineEndpoint,
@@ -489,9 +490,10 @@ export const api = {
     ),
   creatorDeleteStoryline: (id: string, slug: string): Promise<{ ok: boolean }> =>
     request("DELETE", fillPath(creatorStorylineDeleteEndpoint.path, { id, slug })),
+  creatorSaveCast: (id: string, input: CastSaveInput): Promise<StorylinesView> => request("POST", fillPath(castSaveEndpoint.path, { id }), input).then(d => StorylinesViewSchema.parse(d)),
   /** 保存选角卡(null 清除) */
-  creatorSaveSelection: (id: string, selection: ProjectSelection | null): Promise<StorylinesView> =>
-    request("PUT", fillPath(creatorSelectionSaveEndpoint.path, { id }), selection).then((d) =>
+  creatorSaveSelection: (id: string, selection: ProjectSelection | null, baseRevision: number): Promise<StorylinesView> =>
+    request("PUT", fillPath(creatorSelectionSaveEndpoint.path, { id }), { selection, baseRevision }).then((d) =>
       StorylinesViewSchema.parse(d),
     ),
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
@@ -753,13 +755,14 @@ export const api = {
     slug: string,
     beatId: string,
     videoprompt: BeatVideoPrompt | null,
+    baseRevision: number,
     beatIndex?: number,
-  ): Promise<{ ok: boolean }> =>
+  ): Promise<{ ok: boolean; revision: number }> =>
     request(
       "PUT",
       `${fillPath(beatVideopromptSetEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
-      { videoprompt },
-    ).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+      { videoprompt, baseRevision },
+    ).then((d) => z.object({ ok: z.boolean(), revision: z.number().int() }).parse(d)),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
   runSkillStream: async function* (

@@ -176,6 +176,13 @@
       "when": 1793351123520,
       "tag": "0024_early_slapstick",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1793353035546,
+      "tag": "0025_abnormal_anthem",
+      "breakpoints": true
     }
   ]
 }

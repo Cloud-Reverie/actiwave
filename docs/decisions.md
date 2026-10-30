@@ -532,3 +532,7 @@ W2 实现：`c_generation_executions` 保存每次实际调用身份、槽位、
 预算使用调用身份账本、UTC 窗口投影和平台永久在途窗口。server/agent 共用 `@actiwave/db/budget`,以同库 global 行锁序列化短金额事务,读当前配置;user 按周期覆盖 tier,平台独立约束。新任务/预占/入队原子提交,旧视频查询不重新申请额度。普通聊天、SSE、structured 与向导阶段统一通过计量包装器,先结算再解析。
 
 单价冻结于 providerId/modelId/版本;缺价拒绝新调用,显式零价可用。视频支持统一按次或完整 6/10 秒价格,按上界预占、实际提交规格结算。结果不明保留预占,仅确认未调用渠道才释放;人工核对追加有原因和幂等键的调整,不重放生成。上线默认 shadow 对账,核对后显式启用 enforce。字段与迁移见 [budget-protocol.md](budget-protocol.md)。这一实现落实此前已采纳方案,不包含生产模式切换。
+
+### ADR-042 · W4 实施补充(2026-10-30)
+
+配置/实体/分镜各自revision,CAS必须有客户端基础版本;分支图沿用version。项目行锁与显式绑定tx的仓库统一多行编辑,图历史/新线与主角绑定均原子提交。GET不回写旧内容,显式迁移可重跑。409保留草稿,用户比较后选择重新加载或继续编辑,不自动重放写请求。见[editing-protocol.md](editing-protocol.md)。

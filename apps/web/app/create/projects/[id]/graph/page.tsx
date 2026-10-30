@@ -17,6 +17,7 @@ import {
   useRenameStoryline,
 } from "@actiwave/api/react";
 import { useTransitionRouter } from "next-view-transitions";
+import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import type { GraphHistoryItem, GraphLayout, ShotSummary } from "@actiwave/api";
 import {
@@ -746,7 +747,7 @@ export default function ProjectGraphPage() {
       if (!editShot || editingShot) return;
       setEditingShot(true);
       try {
-        const s = await api.creatorUpdateShot(id, editShot, { title, intent });
+        const s = await api.creatorUpdateShot(id, editShot, { title, intent, baseRevision: shotsRef.current.find(s => s.id === editShot)!.revision });
         shotsRef.current = shotsRef.current.map((x) => (x.id === s.id ? s : x));
         setShots(shotsRef.current);
         setNodes((ns) =>
@@ -1132,7 +1133,7 @@ export default function ProjectGraphPage() {
             </SideSheet>
             {saveError && (
               <div className="graph-error" role="alert">
-                {saveError}
+                {saveError}{saveError.includes('其他会话') && <ConflictReview local={graph} load={() => api.creatorProjectGraph(id, activeLineRef.current)} onReload={latest => { versionRef.current = latest.version; lastSavedRef.current = structuredClone(latest.graph); setGraph(structuredClone(latest.graph)); setShots(latest.shots); setNodes(latest.graph ? toFlowNodes(latest.graph, latest.shots, {}, nodeExtras(latest.graph)) : []); setDirty(false); setSaveError(null); }} onRebase={latest => { versionRef.current = latest.version; lastSavedRef.current = structuredClone(latest.graph); setSaveError(null); }} />}
                 <button type="button" onClick={() => setSaveError(null)}>
                   ✕
                 </button>

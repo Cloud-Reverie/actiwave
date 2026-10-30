@@ -16,6 +16,14 @@ import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
  * 内容子资源(codex/shots/storyline 图)按 projectId CASCADE 挂靠;剧情流一线一行(ADR-028)。
  */
 export class ProjectsRepository {
+  constructor(readonly conn: typeof db = db, readonly inTransaction = false) {}
+  async transaction<T>(projectId: string, work: (repo: ProjectsRepository) => Promise<T>): Promise<T> {
+    return this.conn.transaction(async tx => {
+      await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
+      return work(new ProjectsRepository(tx as unknown as typeof db, true));
+    });
+  }
+
   static toSummary = toProjectSummary;
   static toDetail = toProjectDetail;
 
@@ -24,14 +32,14 @@ export class ProjectsRepository {
     page: number,
     pageSize: number,
   ): Promise<{ rows: CProjectRow[]; total: number }> {
-    const rows = await db
+    const rows = await this.conn
       .select()
       .from(cProjects)
       .where(eq(cProjects.ownerId, ownerId))
       .orderBy(desc(cProjects.updatedAt))
       .limit(pageSize)
       .offset((page - 1) * pageSize);
-    const counted = await db
+    const counted = await this.conn
       .select({ count: sql<number>`count(*)::int` })
       .from(cProjects)
       .where(eq(cProjects.ownerId, ownerId));
@@ -39,13 +47,13 @@ export class ProjectsRepository {
   }
 
   async findById(id: string): Promise<CProjectRow | undefined> {
-    const [row] = await db.select().from(cProjects).where(eq(cProjects.id, id));
+    const [row] = await this.conn.select().from(cProjects).where(eq(cProjects.id, id));
     return row;
   }
 
   /** 归属过滤读取:非作者视角一律"不存在"(404,不泄露他人资源) */
   async findOwned(id: string, ownerId: string): Promise<CProjectRow | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .select()
       .from(cProjects)
       .where(and(eq(cProjects.id, id), eq(cProjects.ownerId, ownerId)));
@@ -57,7 +65,7 @@ export class ProjectsRepository {
     title: string;
     synopsis: string | null;
   }): Promise<CProjectRow> {
-    const [row] = await db
+    const [row] = await this.conn
       .insert(cProjects)
       .values({
         ownerId: input.ownerId,
@@ -81,17 +89,18 @@ export class ProjectsRepository {
       coverAssetId: string | null;
       allowRemix: boolean;
     }>,
+    baseRevision?: number,
   ): Promise<CProjectRow | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .update(cProjects)
-      .set({ ...fields, updatedAt: new Date() })
-      .where(eq(cProjects.id, id))
+      .set({ ...fields, revision: sql`${cProjects.revision} + 1`, updatedAt: new Date() })
+      .where(and(eq(cProjects.id, id), baseRevision === undefined ? undefined : eq(cProjects.revision, baseRevision)))
       .returning();
     return row;
   }
 
   async setStatus(id: string, status: "draft" | "published" | "offline"): Promise<boolean> {
-    const rows = await db
+    const rows = await this.conn
       .update(cProjects)
       .set({ status, updatedAt: new Date() })
       .where(eq(cProjects.id, id))
@@ -100,7 +109,7 @@ export class ProjectsRepository {
   }
 
   async delete(id: string): Promise<boolean> {
-    const rows = await db.delete(cProjects).where(eq(cProjects.id, id)).returning();
+    const rows = await this.conn.delete(cProjects).where(eq(cProjects.id, id)).returning();
     return rows.length > 0;
   }
 
@@ -110,7 +119,7 @@ export class ProjectsRepository {
   async listStorylineRows(projectId: string): Promise<
     { storylineSlug: string; title: string; doc: unknown; layout: unknown; version: number }[]
   > {
-    return db
+    return this.conn
       .select({
         storylineSlug: cStoryboardMaps.storylineSlug,
         title: cStoryboardMaps.title,
@@ -128,7 +137,7 @@ export class ProjectsRepository {
     projectId: string,
     storylineSlug: string,
   ): Promise<{ doc: unknown; layout: unknown; title: string; version: number } | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .select({ doc: cStoryboardMaps.doc, layout: cStoryboardMaps.layout, title: cStoryboardMaps.title, version: cStoryboardMaps.version })
       .from(cStoryboardMaps)
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug)));
@@ -140,7 +149,7 @@ export class ProjectsRepository {
     projectId: string,
     input: { slug: string; title: string; doc: unknown },
   ): Promise<void> {
-    await db.insert(cStoryboardMaps).values({
+    await this.conn.insert(cStoryboardMaps).values({
       projectId,
       storylineSlug: input.slug,
       title: input.title,
@@ -150,7 +159,7 @@ export class ProjectsRepository {
   }
 
   async renameStoryline(projectId: string, slug: string, title: string): Promise<boolean> {
-    const rows = await db
+    const rows = await this.conn
       .update(cStoryboardMaps)
       .set({ title, updatedAt: new Date() })
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)))
@@ -159,7 +168,7 @@ export class ProjectsRepository {
   }
 
   async deleteStoryline(projectId: string, slug: string): Promise<boolean> {
-    const rows = await db
+    const rows = await this.conn
       .delete(cStoryboardMaps)
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)))
       .returning({ slug: cStoryboardMaps.storylineSlug });
@@ -184,7 +193,12 @@ export class ProjectsRepository {
     doc: unknown,
     baseVersion: number,
   ): Promise<{ version: number } | undefined> {
-    const [row] = await db
+    if (baseVersion > 0) {
+      const [row] = await this.conn.update(cStoryboardMaps).set({ doc, version: sql`${cStoryboardMaps.version} + 1`, updatedAt: new Date() })
+        .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug), eq(cStoryboardMaps.version, baseVersion))).returning({ version: cStoryboardMaps.version });
+      return row;
+    }
+    const [row] = await this.conn
       .insert(cStoryboardMaps)
       .values({ projectId, storylineSlug, title: "主线", doc, version: 1 })
       .onConflictDoUpdate({
@@ -202,7 +216,7 @@ export class ProjectsRepository {
 
   /** 布局保存(视图态;不动 version 以免干扰结构乐观锁)。行不存在 → false(尚未建图)。 */
   async saveLayout(projectId: string, storylineSlug: string, layout: unknown): Promise<boolean> {
-    const rows = await db
+    const rows = await this.conn
       .update(cStoryboardMaps)
       .set({ layout, updatedAt: new Date() })
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, storylineSlug)))
@@ -217,7 +231,7 @@ export class ProjectsRepository {
     graph: unknown,
     input: { source: "autosave" | "manual" | "restore"; createdBy: string },
   ): Promise<void> {
-    await db.insert(cProjectHistory).values({
+    await this.conn.insert(cProjectHistory).values({
       projectId,
       storylineSlug,
       doc: { graph },
@@ -231,7 +245,7 @@ export class ProjectsRepository {
     projectId: string,
     storylineSlug: string,
   ): Promise<{ id: string; graph: unknown; source: string; createdAt: Date }[]> {
-    const rows = await db
+    const rows = await this.conn
       .select({
         id: cProjectHistory.id,
         doc: cProjectHistory.doc,
@@ -252,7 +266,7 @@ export class ProjectsRepository {
 
   /** 单条历史(恢复用;归属由 projectId 联合过滤) */
   async findHistoryRow(projectId: string, historyId: string): Promise<{ doc: unknown } | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .select({ doc: cProjectHistory.doc })
       .from(cProjectHistory)
       .where(and(eq(cProjectHistory.projectId, projectId), eq(cProjectHistory.id, historyId)));
@@ -262,7 +276,7 @@ export class ProjectsRepository {
   // ---------- 发布版本(ADR-028:c_project_versions append-only) ----------
 
   async maxVersion(projectId: string): Promise<number> {
-    const [row] = await db
+    const [row] = await this.conn
       .select({ max: sql<number>`coalesce(max(${cProjectVersions.version}), 0)::int` })
       .from(cProjectVersions)
       .where(eq(cProjectVersions.projectId, projectId));
@@ -273,7 +287,7 @@ export class ProjectsRepository {
     projectId: string,
     input: { version: number; bundle: unknown; changelog: string | null; publishedBy: string },
   ): Promise<{ version: number; publishedAt: Date }> {
-    const [row] = await db
+    const [row] = await this.conn
       .insert(cProjectVersions)
       .values({
         projectId,
@@ -290,7 +304,7 @@ export class ProjectsRepository {
     projectId: string,
     version: number,
   ): Promise<{ bundle: unknown; publishedAt: Date } | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .select({ bundle: cProjectVersions.bundle, publishedAt: cProjectVersions.publishedAt })
       .from(cProjectVersions)
       .where(and(eq(cProjectVersions.projectId, projectId), eq(cProjectVersions.version, version)));
@@ -299,7 +313,7 @@ export class ProjectsRepository {
 
   /** 项目首个场景实体 slug(快速建分镜的场景引用;无 → undefined) */
   async findFirstScene(projectId: string): Promise<string | undefined> {
-    const [row] = await db
+    const [row] = await this.conn
       .select({ slug: cCodexEntities.slug })
       .from(cCodexEntities)
       .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.type, "scene")))
@@ -313,7 +327,7 @@ export class ProjectsRepository {
     projectId: string,
     input: { slug: string; type: "scene"; name: string; doc: unknown },
   ): Promise<void> {
-    await db.insert(cCodexEntities).values({
+    await this.conn.insert(cCodexEntities).values({
       projectId,
       type: input.type,
       slug: input.slug,
@@ -322,10 +336,13 @@ export class ProjectsRepository {
     });
   }
 
+  async findShotRow(projectId: string, slug: string) {
+    return (await this.conn.select().from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug))))[0];
+  }
   /** 单分镜 doc(编辑用;不存在返回 undefined) */
   async findShotDoc(projectId: string, slug: string): Promise<unknown | undefined> {
-    const [row] = await db
-      .select({ doc: cShots.doc })
+    const [row] = await this.conn
+      .select({ doc: cShots.doc, revision: cShots.revision })
       .from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)));
     return row?.doc;
@@ -336,13 +353,14 @@ export class ProjectsRepository {
     projectId: string,
     slug: string,
     input: { title: string | null; intent: string; doc: unknown },
-  ): Promise<boolean> {
-    const rows = await db
+    baseRevision: number,
+  ): Promise<{ revision: number } | undefined> {
+    const rows = await this.conn
       .update(cShots)
-      .set({ title: input.title, doc: input.doc, updatedAt: new Date() })
-      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)))
-      .returning({ slug: cShots.slug });
-    return rows.length > 0;
+      .set({ title: input.title, doc: input.doc, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, baseRevision)))
+      .returning({ revision: cShots.revision });
+    return rows[0];
   }
 
   /** 建分镜(slug = Shot.id;title 冗余列 + doc 事实源) */
@@ -350,7 +368,7 @@ export class ProjectsRepository {
     projectId: string,
     input: { slug: string; title: string | null; doc: unknown },
   ): Promise<void> {
-    await db.insert(cShots).values({
+    await this.conn.insert(cShots).values({
       projectId,
       slug: input.slug,
       title: input.title,
@@ -359,9 +377,9 @@ export class ProjectsRepository {
   }
 
   /** 分镜原始行(轻表层之上带 doc;service 层负责旧结构懒迁移后组意图) */
-  async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown }[]> {
-    const rows = await db
-      .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc })
+  async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown; revision: number }[]> {
+    const rows = await this.conn
+      .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc, revision: cShots.revision })
       .from(cShots)
       .where(eq(cShots.projectId, projectId))
       .orderBy(cShots.createdAt);
@@ -370,8 +388,8 @@ export class ProjectsRepository {
 
   /** 设定集实体卡行(设定集画布;profile/媒体从 doc 提取) */
   async listCodex(projectId: string) {
-    const rows = await db
-      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc })
+    const rows = await this.conn
+      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc, revision: cCodexEntities.revision })
       .from(cCodexEntities)
       .where(eq(cCodexEntities.projectId, projectId))
       .orderBy(cCodexEntities.createdAt);
@@ -379,8 +397,8 @@ export class ProjectsRepository {
   }
 
   async findCodexRow(projectId: string, slug: string) {
-    const [row] = await db
-      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc })
+    const [row] = await this.conn
+      .select({ slug: cCodexEntities.slug, type: cCodexEntities.type, name: cCodexEntities.name, doc: cCodexEntities.doc, revision: cCodexEntities.revision })
       .from(cCodexEntities)
       .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)));
     return row;
@@ -390,7 +408,7 @@ export class ProjectsRepository {
     projectId: string,
     input: { slug: string; type: "character" | "scene" | "item" | "custom"; name: string; doc: unknown },
   ): Promise<void> {
-    await db.insert(cCodexEntities).values({
+    await this.conn.insert(cCodexEntities).values({
       projectId,
       type: input.type,
       slug: input.slug,
@@ -403,13 +421,14 @@ export class ProjectsRepository {
     projectId: string,
     slug: string,
     input: { name: string; doc: unknown },
-  ): Promise<boolean> {
-    const res = await db
+    baseRevision: number,
+  ): Promise<{ revision: number } | undefined> {
+    const res = await this.conn
       .update(cCodexEntities)
-      .set({ name: input.name, doc: input.doc, updatedAt: new Date() })
-      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)))
-      .returning({ slug: cCodexEntities.slug });
-    return res.length > 0;
+      .set({ name: input.name, doc: input.doc, revision: sql`${cCodexEntities.revision} + 1`, updatedAt: new Date() })
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug), eq(cCodexEntities.revision, baseRevision)))
+      .returning({ revision: cCodexEntities.revision });
+    return res[0];
   }
 
 }
@@ -419,6 +438,7 @@ function toProjectSummary(row: CProjectRow): ProjectSummary {
   return {
     id: row.id,
     title: row.title,
+    revision: row.revision,
     synopsis: row.synopsis,
     status: row.status,
     visibility: row.visibility,

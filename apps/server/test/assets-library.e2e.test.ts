@@ -1,3 +1,4 @@
+import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -262,12 +263,12 @@ describe("资产库 e2e(ADR-025)", () => {
     });
     uploadedAssetId = files.json().files.find((f: { path: string }) => f.path === "hero 主角").assetId;
 
-    const res = await app.inject({
+    const res = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
       headers: { authorization: `Bearer ${token}` },
       payload: { slot: "portrait", assetId: uploadedAssetId },
-    });
+    }));
     expect(res.statusCode).toBe(200);
     const portrait = res.json().media.slots.find((s: { slot: string }) => s.slot === "portrait");
     expect(portrait.url).toMatch(/hero|assets\//);
@@ -288,22 +289,22 @@ describe("资产库 e2e(ADR-025)", () => {
       VALUES (${randomUUID()}::uuid, ${projectId}, 'image', ${`${projectId}/assets/${randomUUID()}`}, 'ready',
         ${pg.json({ skill: "test.imageset", entitySlug, items: [{ slot: "full_front", prompt: "p", ext: "jpg" }] })}, 'ai')
       RETURNING id`;
-    const ok = await app.inject({
+    const ok = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
       headers: { authorization: `Bearer ${token}` },
       payload: { slot: "full_left", assetId: row.id, variant: "full_front" },
-    });
+    }));
     expect(ok.statusCode).toBe(200);
     const slot = ok.json().media.slots.find((s: { slot: string }) => s.slot === "full_left");
     expect(slot.url).toMatch(/full_front\.jpg$/); // variant 优先于槽位名解析
 
-    const bad = await app.inject({
+    const bad = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
       headers: { authorization: `Bearer ${token}` },
       payload: { slot: "full_right", assetId: row.id, variant: "nope" },
-    });
+    }));
     expect(bad.statusCode).toBe(400);
   });
 
@@ -345,12 +346,12 @@ describe("资产库 e2e(ADR-025)", () => {
     expect(del1.statusCode).toBe(409); // portrait 槽位正引用它
     expect(del1.json().message).toContain("林探长");
 
-    const clear = await app.inject({
+    const clear = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
       headers: auth,
       payload: { slot: "portrait", assetId: null },
-    });
+    }));
     expect(clear.statusCode).toBe(200);
     expect(clear.json().media.slots.find((s: { slot: string }) => s.slot === "portrait")).toBeUndefined();
 
@@ -439,12 +440,12 @@ describe("资产库 e2e(ADR-025)", () => {
       })).statusCode,
     ).toBe(404);
     expect(
-      (await app.inject({
+      (await app.inject(await freshEditRequest(app, {
         method: "PUT",
         url: `/api/creator/projects/${projectId}/codex/${entitySlug}/slots`,
         headers: auth,
         payload: { slot: "portrait", assetId: null },
-      })).statusCode,
+      }))).statusCode,
     ).toBe(404);
   });
 });

@@ -5375,3 +5375,16 @@ tr.beat-anchored td.beat-anchor-cell {
     padding: clamp(52px, 2.4vw, 76px) clamp(30px, 1.6vw, 48px);
   }
 }
+
+/* 冲突比较需要完整阅读两份内容,不沿用短错误条的横排/透明背景。 */
+.graph-error:has(.conflict-review) {
+  display: block;
+  background: var(--bg-island);
+  color: var(--text);
+  max-width: min(960px, calc(100vw - 48px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+.conflict-review { padding: 12px; color: var(--text); }
+.conflict-review pre { font-size: 12px; background: var(--bg); padding: 12px; border-radius: 8px; }
+.conflict-review button { margin: 6px 12px 6px 0; }

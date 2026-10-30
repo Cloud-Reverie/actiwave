@@ -1,0 +1,13 @@
+# 编辑版本协议(ADR-042/W4)
+
+项目配置、实体卡、分镜各自有正整数 revision。修改必须提交读取时的 baseRevision;缺失返回400并提示刷新客户端。数据库UPDATE同时匹配revision并递增,过期返回409与currentRevision。分支图沿用baseVersion/version,布局仍是独立视图态。不存在的图只允许baseVersion=0创建,不能用过期版本重建被删除的图。
+
+每个多行编辑工作流通过ProjectsRepository.transaction锁定项目行,新仓库显式绑定同一tx;该service内的直接查询也使用repo.conn。图内容与历史同事务,失败/冲突不留下历史行。分镜整体保存、单拍提示词写入、实体槽位修改和资产采纳回填都递增对应资源版本。单拍提示词仍需校验beatId存在;只有确实没有id的旧拍可使用行号兼容,不能拿错误id覆盖另一拍。
+
+主角编排使用POST /api/creator/projects/{id}/cast,新建剧情流与selection绑定同事务。任一人物/引用校验失败整体回滚。删除剧情流同事务检查至少保留一条并移除相应selection绑定。分镜旧结构可在内存中只读转换,GET不写库;旧结局图须由作者显式POST /migrate-content迁移,可重跑且迁移遵守revision/history事务。
+
+画布保存遇409保留当前草稿。作品、分镜、实体和分支图提供读取最新内容、并排比较、使用服务器内容或比较后保留草稿继续编辑;没有自动重试写操作。选择保留草稿只改变其基础版本,仍需用户再次保存。AI生成提示词保存使用生成前的基础版本,其他会话编辑后不能以新版本冒充原生成上下文。
+
+迁移0025增三列默认1。server/web同批切换;旧客户端缺版本会得到400,不能默认为当前版本绕过保护。ProjectsRepository可绑定已有tx,供后续Repeatable Read发布快照复用;禁止在绑定事务的工作流中另用全局db。兼容读取保留旧URL和播放Bundle。
+
+验证:revision-protocol.integration.test.ts覆盖作品并发、分镜与单拍写入竞争、采纳与简介竞争、历史回滚、删除线竞争、GET只读/显式迁移和编排原子性。旧API回归夹具用freshEditRequest显式模拟先读取再编辑的客户端,协议用例直接发原始请求以确认缺版本不可绕过。浏览器已走通冲突后保留本地标题、比较最新内容并重新保存。

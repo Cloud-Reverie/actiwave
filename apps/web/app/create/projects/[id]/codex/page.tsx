@@ -18,6 +18,7 @@ import type { AssetFile, CodexEntityInfo } from "@actiwave/api";
 import { PROFILE_EXPAND_SKILL_OF_TYPE } from "@actiwave/api";
 import Link from "next/link";
 import { VISUAL_SLOT_TEMPLATES, MAIN_IMAGE_SLOT_ORDER } from "@actiwave/dsl";
+import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Background, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, applyNodeChanges, type Edge, type Node, type NodeChange } from "@xyflow/react";
@@ -320,7 +321,7 @@ export default function CodexCanvasPage() {
                 error={panelError}
                 onSubmit={async (input) => {
                   try {
-                    await updateEntity.mutateAsync({ id, slug: editingEntity.slug, name: input.name, profile: input.profile });
+                    await updateEntity.mutateAsync({ id, slug: editingEntity.slug, baseRevision: input.baseRevision ?? editingEntity.revision, name: input.name, profile: input.profile });
                     setSidePanel(null);
                   } catch (err) {
                     setPanelError(err instanceof Error ? err.message : "保存失败,请重试");
@@ -355,8 +356,9 @@ function EntityControls({
   allowType?: boolean;
   busy: boolean;
   error: string | null;
-  onSubmit: (input: { type: "character" | "scene" | "item" | "custom"; name: string; profile: string }) => void;
+  onSubmit: (input: { type: "character" | "scene" | "item" | "custom"; name: string; profile: string; baseRevision?: number }) => void;
 }) {
+  const formRevision = useRef(initial?.revision ?? 1);
   const [type, setType] = useState<CodexEntityInfo["type"]>(initial?.type ?? "character");
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
@@ -478,13 +480,15 @@ function EntityControls({
     if (!confirming || !initial) return;
     setAiError(null);
     try {
-      await setSlotImage.mutateAsync({
+      const updated = await setSlotImage.mutateAsync({
         id: projectId,
         slug: initial.slug,
+        baseRevision: formRevision.current,
         slot: confirming.slot,
         assetId: confirming.file.assetId,
         variant: confirming.file.variant ?? undefined,
       });
+      formRevision.current = updated.revision;
       setConfirming(null);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "槽位切换失败");
@@ -497,7 +501,8 @@ function EntityControls({
     if (!initial || !clearing) return;
     setAiError(null);
     try {
-      await setSlotImage.mutateAsync({ id: projectId, slug: initial.slug, slot: clearing.slot, assetId: null });
+      const updated = await setSlotImage.mutateAsync({ id: projectId, slug: initial.slug, baseRevision: formRevision.current, slot: clearing.slot, assetId: null });
+      formRevision.current = updated.revision;
       setClearing(null);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "清空失败");
@@ -633,13 +638,13 @@ function EntityControls({
         </div>
       )}
       <p className="graph-panel-hint dim">{profile.length} / 20000 · 修改后点保存落库</p>
-      {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
+      {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}{initial && (error ?? aiError)?.includes('其他会话') && <ConflictReview local={{ name, profile }} load={async () => (await api.creatorCodexList(projectId)).entities.find(e => e.slug === initial.slug)!} onReload={latest => { formRevision.current = latest.revision; setName(latest.name); setProfile(latest.profile); }} onRebase={latest => { formRevision.current = latest.revision; }} />}
       <div className="graph-panel-actions">
         <button
           type="button"
           className="graph-btn primary"
           disabled={busy || !name.trim()}
-          onClick={() => onSubmit({ type: type as "character", name: name.trim(), profile: profile.trim() })}
+          onClick={() => onSubmit({ type: type as "character", name: name.trim(), profile: profile.trim(), baseRevision: formRevision.current })}
         >
           {busy ? "保存中…" : allowType ? "创建实体卡" : "保存"}
         </button>

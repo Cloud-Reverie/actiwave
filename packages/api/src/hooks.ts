@@ -318,8 +318,8 @@ export function useDeleteStoryline(id: string) {
 export function useSaveSelection(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (selection: Parameters<typeof api.creatorSaveSelection>[1]) =>
-      api.creatorSaveSelection(id, selection),
+    mutationFn: ({ selection, baseRevision }: { selection: Parameters<typeof api.creatorSaveSelection>[1]; baseRevision: number }) =>
+      api.creatorSaveSelection(id, selection, baseRevision),
     onSuccess: () => invalidateStorylines(qc, id),
   });
 }

@@ -1,3 +1,4 @@
+import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -73,17 +74,17 @@ describe("导出域(e2e,ADR-034)", () => {
         payload: { title: description.slice(0, 8) },
       });
       const slug = res.json().id as string;
-      await app.inject({
+      await app.inject(await freshEditRequest(app, {
         method: "PATCH",
         url: `/api/creator/projects/${projectId}/shots/${slug}`,
         headers: auth(),
         payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description }] },
-      });
+      }));
       return slug;
     };
     const sOpen = await mkShot("@雾巷 雨夜。");
     const sEnd = await mkShot("真相大白。");
-    const save = await app.inject({
+    const save = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/graph`,
       headers: auth(),
@@ -101,7 +102,7 @@ describe("导出域(e2e,ADR-034)", () => {
         },
         baseVersion: 0,
       },
-    });
+    }));
     expect(save.statusCode).toBe(200);
   }
 

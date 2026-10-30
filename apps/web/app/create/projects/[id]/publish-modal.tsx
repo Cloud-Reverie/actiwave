@@ -6,7 +6,7 @@
  * 2026-09-11 起入口迁移到「我的作品」列表页(画布页不再放发布按钮):
  * project 可省——缺省内部按 id 拉 detail(列表页无现成 detail;画布页传现有 detail 零额外请求)。
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
@@ -40,6 +40,7 @@ export function PublishModal({
   // project 缺省时按 id 拉 detail(「我的作品」列表页用法);画布页传入则零请求
   const detailQuery = useCreatorProject(id);
   const project = projectProp ?? detailQuery.data;
+  const metaRevision = useRef(project?.revision ?? 0);
 
   const publish = usePublishProject(id);
   const offline = useOfflineProject(id);
@@ -50,6 +51,7 @@ export function PublishModal({
   // detail 异步到达时回填本地态(只回填一次,用户已改则不覆盖)
   const [hydrated, setHydrated] = useState(Boolean(projectProp));
   if (!hydrated && project) {
+    metaRevision.current = project.revision;
     setVisibility(project.visibility);
     setCoverAssetId(project.coverAssetId);
     setHydrated(true);
@@ -68,7 +70,10 @@ export function PublishModal({
 
   const patchProject = async (patch: { visibility?: typeof visibility; coverAssetId?: string | null }) => {
     try {
-      await api.creatorUpdateProject(id, patch);
+      if (!project) return;
+      const updated = await api.creatorUpdateProject(id, { ...patch, baseRevision: metaRevision.current || project.revision });
+      metaRevision.current = updated.revision;
+      detailQuery.refetch();
       setMetaMsg("已保存");
     } catch (err) {
       setMetaMsg((err as Error).message || "保存失败");

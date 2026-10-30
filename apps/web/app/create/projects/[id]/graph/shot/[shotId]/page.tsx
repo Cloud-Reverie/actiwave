@@ -8,6 +8,7 @@
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
 import { useCreatorAssetVideo, useCreatorAssetWatch, useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
+import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, displayVar, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
@@ -376,6 +377,7 @@ export default function ShotCanvasPage() {
     nodesRef.current = nodes;
   }, [nodes]);
   const lastSavedRef = useRef<Shot | null>(null);
+  const revisionRef = useRef(1);
   const initializedRef = useRef(false);
   const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
   const vtRouter = useTransitionRouter();
@@ -394,6 +396,7 @@ export default function ShotCanvasPage() {
   useEffect(() => {
     if (!data || initializedRef.current) return;
     initializedRef.current = true;
+    revisionRef.current = data.revision;
     // 归一化副本:补拍 id(选择卡锚点依赖)/choices 兜底——基线与草稿同源,不产生假 dirty
     const normalized = normalizeShot(data.shot);
     lastSavedRef.current = structuredClone(normalized);
@@ -760,13 +763,15 @@ export default function ShotCanvasPage() {
     setSaving(true);
     setSaveError(null);
     try {
-      await api.creatorUpdateShot(id, shotId, {
+      const saved = await api.creatorUpdateShot(id, shotId, {
+        baseRevision: revisionRef.current,
         title: d.title ?? "",
         intent: d.intent,
         beats: d.beats,
         choices: d.choices,
         ...(d.bgm ? { bgm: d.bgm } : {}),
       });
+      revisionRef.current = saved.revision;
       lastSavedRef.current = structuredClone(d);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "保存失败,请重试");
@@ -855,7 +860,7 @@ export default function ShotCanvasPage() {
           )}
           {saveError && (
             <div className="graph-error" role="alert">
-              {saveError}
+              {saveError}{saveError.includes('其他会话') && <ConflictReview local={draft} load={() => api.creatorShotGet(id, shotId)} onReload={latest => { revisionRef.current = latest.revision; const s = normalizeShot(latest.shot); setDraft(s); lastSavedRef.current = structuredClone(s); setSaveError(null); }} onRebase={latest => { revisionRef.current = latest.revision; lastSavedRef.current = normalizeShot(latest.shot); setSaveError(null); }} />}
               <button type="button" onClick={() => setSaveError(null)}>
                 ✕
               </button>
@@ -922,6 +927,8 @@ export default function ShotCanvasPage() {
               beat={draft.beats[promptBeat]!}
               entities={entities}
               onClose={() => setPromptBeat(null)}
+              revision={revisionRef.current}
+              onRevision={revision => { revisionRef.current = revision; }}
               onApply={applyVideoPrompt}
             />
           )}
@@ -1204,7 +1211,7 @@ function BeatVideoPromptModal({
   beat,
   entities,
   onClose,
-  onApply,
+  onApply, revision, onRevision,
 }: {
   projectId: string;
   /** 分镜 id(视频任务溯源 shotId,ADR-027) */
@@ -1215,6 +1222,7 @@ function BeatVideoPromptModal({
   entities: CodexEntityInfo[];
   onClose: () => void;
   onApply: (index: number, next: BeatVideoPrompt | null) => void;
+  revision: number; onRevision: (revision: number) => void;
 }) {
   const generate = useCreatorBeatVideoPrompt();
   // 本地双缓冲:textarea 打字不经过草稿往返;生成完成/首挂载时从 beat 同步
@@ -1232,13 +1240,15 @@ function BeatVideoPromptModal({
   // 不再依赖顶栏「保存」——页面一关草稿就丢,30~90s 的 AI 结果不能这么存
   const [vpSyncError, setVpSyncError] = useState(false);
   const syncedRef = useRef(JSON.stringify(beat.videoprompt ?? null));
-  const syncVideoprompt = (vp: BeatVideoPrompt | null) => {
+  const syncRevision = useRef(revision);
+  const syncVideoprompt = (vp: BeatVideoPrompt | null, expected = syncRevision.current) => {
     if (!beatId) return;
     const payload = JSON.stringify(vp ?? null);
     if (payload === syncedRef.current) return;
     api
-      .creatorSetBeatVideoprompt(projectId, shotSlug, beatId, vp, beatIndex)
-      .then(() => {
+      .creatorSetBeatVideoprompt(projectId, shotSlug, beatId, vp, expected, beatIndex)
+      .then(result => {
+        syncRevision.current = result.revision; onRevision(result.revision);
         syncedRef.current = payload;
         setVpSyncError(false);
       })
@@ -1258,6 +1268,7 @@ function BeatVideoPromptModal({
   };
 
   const run = async (mode: "template" | "ai") => {
+    const expectedRevision = syncRevision.current;
     if (!beatId || generate.isPending) return;
     setGenError(null);
     try {
@@ -1268,7 +1279,7 @@ function BeatVideoPromptModal({
       const next: BeatVideoPrompt = { shotPrompt: res.shotPrompt, motionPrompt: res.motionPrompt, origin: mode === "ai" ? "ai" : "template", edited: false };
       onApply(beatIndex, next);
       // 生成结果即刻落库(打字编辑则在关闭弹层时统一落库)
-      syncVideoprompt(next);
+      syncVideoprompt(next, expectedRevision);
     } catch (err) {
       setGenError(err instanceof Error ? err.message : "生成失败,请重试");
     }

@@ -489,25 +489,16 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
     setLinkError(null);
     setLinkDone(false);
     try {
-      const next: Array<{ character: string; storyline: string; intro?: string }> = [];
-      for (const r of currentRows) {
-        let slug = r.storyline;
-        if (!slug || !lines.some((l) => l.slug === slug)) {
-          const name = characters.find((c) => c.slug === r.character)?.name ?? "主线";
-          const created = await api.creatorCreateStoryline(id, { title: name });
-          slug = created.slug;
-        }
-        next.push({ ...r, storyline: slug });
-      }
-      await api.creatorSaveSelection(id, {
+      await api.creatorSaveCast(id, {
+        baseRevision: view!.revision,
         ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
-        candidates: next,
-      } satisfies ProjectSelection);
+        candidates: currentRows.map(r => ({ ...r, storyline: r.storyline && lines.some(l => l.slug === r.storyline) ? r.storyline : undefined })),
+      });
       setLinkDone(true);
       invalidate();
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : "保存失败,请重试");
-      invalidate(); // 部分成功(如建了线)时以服务端状态刷新回来
+      // 冲突时保留本地编排,事务失败不留下半条新线。
     } finally {
       setLinkBusy(false);
     }
@@ -603,7 +594,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
           disabled={busy}
           title="清除主角配置(开始游戏直接进入第一条线;剧情线保留)"
           onClick={() => {
-            saveSel.mutate(null, { onSuccess: invalidate });
+            saveSel.mutate({ selection: null, baseRevision: view!.revision }, { onSuccess: invalidate });
             setRows([]);
           }}
         >

@@ -1,3 +1,4 @@
+import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -75,7 +76,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     const gu = codex.find((c) => c.name === "顾晚秋")!;
     const shen = codex.find((c) => c.name === "沈砚")!;
     const alley = codex.find((c) => c.type === "scene")!;
-    const upd = await app.inject({
+    const upd = await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: auth(),
@@ -86,7 +87,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
         ],
         visibility: "public",
       },
-    });
+    }));
     expect(upd.statusCode).toBe(200);
 
     // 分镜:共享镜象镜 + 各线自有镜 + 结局
@@ -98,7 +99,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
         payload: { title: slug },
       });
       const realSlug = res.json().id as string;
-      const put = await app.inject({
+      const put = await app.inject(await freshEditRequest(app, {
         method: "PATCH",
         url: `/api/creator/projects/${projectId}/shots/${realSlug}`,
         headers: auth(),
@@ -106,7 +107,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
           beats: [{ id: `b_${slug}`, durationMs: 2000, description }],
           ...extra,
         },
-      });
+      }));
       expect(put.statusCode).toBe(200);
       return realSlug;
     };
@@ -159,17 +160,17 @@ describe("发布与消费域(e2e,ADR-028)", () => {
       ["main", graphOf(sA, endA), 0],
       [line2Slug, graphOf(sB, endB, true), line2Version],
     ] as const) {
-      const save = await app.inject({
+      const save = await app.inject(await freshEditRequest(app, {
         method: "PUT",
         url: `/api/creator/projects/${projectId}/graph?storyline=${slug}`,
         headers: auth(),
         payload: { graph, baseVersion },
-      });
+      }));
       expect(save.statusCode).toBe(200);
     }
 
     // 选角卡(沈砚→main,顾晚秋→line2)
-    const sel = await app.inject({
+    const sel = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/selection`,
       headers: auth(),
@@ -180,7 +181,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
           { character: gu.slug, storyline: line2Slug },
         ],
       },
-    });
+    }));
     expect(sel.statusCode).toBe(200);
     expect(sel.json().storylines).toHaveLength(2);
   }
@@ -212,7 +213,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
   });
 
   it("选角卡非法(候选绑不存在的线)→ 400", async () => {
-    const res = await app.inject({
+    const res = await app.inject(await freshEditRequest(app, {
       method: "PUT",
       url: `/api/creator/projects/${projectId}/selection`,
       headers: auth(),
@@ -222,7 +223,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
           { character: "gu_x", storyline: "line_ghost" },
         ],
       },
-    });
+    }));
     expect(res.statusCode).toBe(400);
   });
 
@@ -322,22 +323,22 @@ describe("发布与消费域(e2e,ADR-028)", () => {
   it("unlisted:直链可玩但不进列表;private:全 404", async () => {
     // 恢复发布并转 unlisted
     await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: auth(), payload: {} });
-    await app.inject({
+    await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: auth(),
       payload: { visibility: "unlisted" },
-    });
+    }));
     expect((await app.inject({ method: "GET", url: "/api/works?limit=50" })).json().items).toHaveLength(0);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).statusCode).toBe(200);
 
-    await app.inject({
+    await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: auth(),
       payload: { visibility: "private" },
-    });
+    }));
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` })).statusCode).toBe(404);
   });

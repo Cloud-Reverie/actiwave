@@ -14,6 +14,7 @@ import {
   useCreatorVariableUsage,
 } from "@actiwave/api/react";
 import type { CodexEntityInfo, StorylineSummary } from "@actiwave/api";
+import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import type { ProjectUpdateInput } from "@actiwave/api";
 import { displayVar, MAIN_IMAGE_SLOT_ORDER, validateVariables, type VariableDecl } from "@actiwave/dsl";
@@ -175,6 +176,7 @@ export default function ProjectCanvasPage() {
 
   /** 最近一次保存(或首次加载)的草稿——「放弃」的回滚锚点 */
   const lastSavedRef = useRef<Draft | null>(null);
+  const revisionRef = useRef(1);
   const nodesRef = useRef<Node[]>([]);
   useEffect(() => {
     nodesRef.current = nodes;
@@ -188,6 +190,7 @@ export default function ProjectCanvasPage() {
   useEffect(() => {
     if (!project || initializedRef.current) return;
     initializedRef.current = true;
+    revisionRef.current = project.revision;
     const d = draftOf(project);
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
@@ -385,6 +388,7 @@ export default function ProjectCanvasPage() {
     try {
       const saved = lastSavedRef.current!;
       const patch: ProjectUpdateInput = {
+        baseRevision: revisionRef.current,
         premise: d.premise,
         stylePrompt: d.stylePrompt,
         variables: d.variables,
@@ -392,6 +396,7 @@ export default function ProjectCanvasPage() {
       if (d.title !== saved.title) patch.title = d.title;
       if (d.synopsis !== saved.synopsis) patch.synopsis = d.synopsis || null;
       const res = await api.creatorUpdateProject(id, patch);
+      revisionRef.current = res.revision;
       const next = draftOf(res);
       lastSavedRef.current = structuredClone(next);
       setDraft(next);
@@ -496,7 +501,7 @@ export default function ProjectCanvasPage() {
           </ReactFlow>
           {saveError && (
             <div className="graph-error" role="alert">
-              {saveError}
+              {saveError}{saveError.includes('其他会话') && <ConflictReview local={draft} load={() => api.creatorProject(id)} onReload={latest => { revisionRef.current = latest.revision; const d = draftOf(latest); setDraft(d); lastSavedRef.current = structuredClone(d); setSaveError(null); }} onRebase={latest => { revisionRef.current = latest.revision; lastSavedRef.current = draftOf(latest); setSaveError(null); }} />}
               <button type="button" onClick={() => setSaveError(null)}>
                 ✕
               </button>

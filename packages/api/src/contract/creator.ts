@@ -17,9 +17,12 @@ export const ProjectVariablesSchema: z.ZodType<VariableDeclT[]> = z.array(Variab
  * 内容子资源(codex/shots/graph)M0 后续接入;本文件先落项目级 CRUD。
  */
 
+export const BaseRevisionSchema = z.number({ error: "基础版本缺失或无效,请刷新客户端后再保存" }).int().positive();
+
 // ---------- 视图 ----------
 
 export const ProjectSummarySchema = z.object({
+  revision: BaseRevisionSchema,
   id: z.uuid(),
   title: z.string(),
   synopsis: z.string().nullable(),
@@ -55,6 +58,7 @@ export type ProjectCreateInput = z.infer<typeof ProjectCreateSchema>;
 
 export const ProjectUpdateSchema = z
   .object({
+    baseRevision: BaseRevisionSchema,
     title: z.string().trim().min(1).max(100).optional(),
     synopsis: z.string().trim().max(2000).nullable().optional(),
     premise: z.string().max(20_000).optional(),
@@ -65,7 +69,7 @@ export const ProjectUpdateSchema = z
     /** 开放改编开关(创作端「我的作品」卡片切换) */
     allowRemix: z.boolean().optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+  .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
   });
 export type ProjectUpdateInput = z.infer<typeof ProjectUpdateSchema>;
@@ -81,6 +85,7 @@ export type CodexEntitySummary = z.infer<typeof CodexEntitySummarySchema>;
 
 /** 分镜轻表(分支图画布节点卡片用:id/title/intent,正文按需再取) */
 export const ShotSummarySchema = z.object({
+  revision: BaseRevisionSchema,
   id: z.string(), // = Shot.id(c_shots.slug)
   title: z.string().nullable(),
   intent: z.string().nullable(),
@@ -141,6 +146,7 @@ export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 /** 编辑分镜(画布双击分镜卡):标题/导演意图 */
 /** 拍平分镜表行(ADR-018):同构 Beat,镜位/运镜受控词表 */
 export const ShotUpdateSchema = z.object({
+    baseRevision: BaseRevisionSchema,
   title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
   intent: z.string().trim().max(2000).optional(),
   beats: z.array(Beat).min(1).optional(),
@@ -339,6 +345,7 @@ export type VariableUsageByLine = z.infer<typeof VariableUsageByLineSchema>;
 
 /** 实体卡视图(设定集画布):类型/名称/profile 固定展示;媒体计数 + 视觉槽位图 URL(ADR-021) */
 export const CodexEntityInfoSchema = z.object({
+  revision: BaseRevisionSchema,
   slug: z.string(),
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string(),
@@ -354,10 +361,12 @@ export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 
 /** 分镜画布数据:全量 Shot(懒迁移后)+ 实体轻表(@ 解析与上方资产卡) */
 export const ShotDetailSchema: z.ZodType<ShotDetail> = z.object({
+  revision: BaseRevisionSchema,
   shot: ShotT,
   entities: z.array(CodexEntityInfoSchema),
 });
 export type ShotDetail = {
+  revision: number;
   shot: z.infer<typeof ShotT>;
   entities: CodexEntityInfo[];
 };
@@ -384,10 +393,11 @@ export type CodexEntityCreateInput = z.infer<typeof CodexEntityCreateSchema>;
 
 export const CodexEntityUpdateSchema = z
   .object({
+    baseRevision: BaseRevisionSchema,
     name: z.string().trim().min(1).max(100).optional(),
     profile: z.string().max(20_000).optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+  .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
   });
 export type CodexEntityUpdateInput = z.infer<typeof CodexEntityUpdateSchema>;
@@ -431,8 +441,8 @@ export const beatVideopromptSetEndpoint = defineEndpoint({
   auth: true,
   params: { id: z.uuid(), slug: z.string(), beatId: z.string() },
   query: z.object({ beatIndex: z.coerce.number().int().min(0).optional() }),
-  body: z.object({ videoprompt: BeatVideoPrompt.nullable() }),
-  response: z.object({ ok: z.boolean() }),
+  body: z.object({ videoprompt: BeatVideoPrompt.nullable(), baseRevision: BaseRevisionSchema }),
+  response: z.object({ ok: z.boolean(), revision: BaseRevisionSchema }),
   successStatus: 200,
   extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
 });
@@ -477,6 +487,7 @@ export const creatorCodexUpdateEndpoint = defineEndpoint({
 
 /** 槽位图赋值(ADR-025):选图浮层确认后调用。assetId=null 清空槽位。 */
 export const CodexSlotSetSchema = z.object({
+    baseRevision: BaseRevisionSchema,
   slot: z.string().min(1).max(32),
   /** 目标资产(须 ready+image+本项目);null=清空该槽位 */
   assetId: z.string().uuid().nullable(),
@@ -546,9 +557,10 @@ export const ProjectSelectionSchema = z.object({
 export type ProjectSelection = z.infer<typeof ProjectSelectionSchema>;
 
 /** 选角卡保存体(null=清除) */
-export const SelectionSaveSchema = ProjectSelectionSchema.nullable();
+export const SelectionSaveSchema = z.object({ selection: ProjectSelectionSchema.nullable(), baseRevision: BaseRevisionSchema });
 
 export const StorylinesViewSchema = z.object({
+  revision: BaseRevisionSchema,
   storylines: z.array(StorylineSummarySchema),
   selection: ProjectSelectionSchema.nullable(),
 });
@@ -621,7 +633,7 @@ export const creatorSelectionSaveEndpoint = defineEndpoint({
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
-  body: ProjectSelectionSchema.nullable(),
+  body: SelectionSaveSchema,
   response: StorylinesViewSchema,
   successStatus: 200,
   extraErrors: {
@@ -674,7 +686,13 @@ export const creatorOfflineEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+export const CastSaveSchema = z.object({ baseRevision: BaseRevisionSchema, prompt: z.string().max(2000).optional(), candidates: z.array(z.object({ character: EntityId, storyline: EntityId.optional(), intro: z.string().max(2000).optional() })).min(1).max(6) });
+export type CastSaveInput = z.infer<typeof CastSaveSchema>;
+export const castSaveEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/cast', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '原子保存主角编排及新剧情线', body: CastSaveSchema, response: StorylinesViewSchema, successStatus: 200 });
+export const migrateContentEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/migrate-content', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '显式迁移旧内容(读取不回写)', response: z.object({ ok: z.boolean() }), successStatus: 200 });
 export const creatorEndpoints: EndpointDef[] = [
+  castSaveEndpoint,
+  migrateContentEndpoint,
   creatorProjectListEndpoint,
   creatorProjectCreateEndpoint,
   creatorProjectGetEndpoint,

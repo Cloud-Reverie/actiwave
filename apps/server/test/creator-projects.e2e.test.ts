@@ -1,3 +1,4 @@
+import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -99,7 +100,7 @@ describe("创作端 · 我的作品(e2e)", () => {
 
   it("更新:premise/stylePrompt/variables/visibility", async () => {
     const auth = { authorization: `Bearer ${creatorToken}` };
-    const res = await app.inject({
+    const res = await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: auth,
@@ -112,18 +113,18 @@ describe("创作端 · 我的作品(e2e)", () => {
           { key: "affinity", type: "number", initial: 0 },
         ],
       },
-    });
+    }));
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ premise: "民国上海,怪谈频出。", visibility: "unlisted" });
     expect(res.json().variables).toHaveLength(2);
 
     // 变量声明不自洽 → 400
-    const bad = await app.inject({
+    const bad = await app.inject(await freshEditRequest(app, {
       method: "PATCH",
       url: `/api/creator/projects/${projectId}`,
       headers: auth,
       payload: { variables: [{ key: "dup", type: "number", initial: 1 }, { key: "dup", type: "number", initial: 2 }] },
-    });
+    }));
     expect(bad.statusCode).toBe(400);
   });
 
@@ -133,7 +134,7 @@ describe("创作端 · 我的作品(e2e)", () => {
         method,
         url: `/api/creator/projects/${projectId}`,
         headers: { authorization: `Bearer ${otherToken}` },
-        payload: method === "PATCH" ? { title: "偷改" } : undefined,
+        payload: method === "PATCH" ? { title: "偷改", baseRevision: 1 } : undefined,
       });
       expect(res.statusCode).toBe(404);
     }
