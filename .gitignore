@@ -23,3 +23,6 @@ var/
 /docs/promo-assets/*
 !/docs/promo-assets/*.sh
 !/docs/promo-assets/*.py
+# 备份与恢复含业务数据和密钥,必须留在仓库外。
+/backups/
+/restore-files/

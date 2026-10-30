@@ -1,6 +1,7 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import type { FileMetadata } from '@actiwave/storage';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Param, Post, Query, Req, UnauthorizedException, PayloadTooLargeException } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
 import { claimExport, finishExport, heartbeatExport } from '@actiwave/db/jobs';
@@ -95,37 +96,51 @@ export class BuilderController {
   async result(@Req() req: FastifyRequest): Promise<{ ok: boolean; storageKey?: string }> {
     assertBuilderToken(req);
     const fields: Record<string, string> = {};
-    let file: Buffer | null = null;
-    for await (const part of req.parts({ limits: { fileSize: 2 * 1024 * 1024 * 1024 } })) {
-      if (part.type === 'file') file = await part.toBuffer();
-      else fields[part.fieldname] = String(part.value);
-    }
-    const { jobId, leaseToken, status } = fields;
-    if (!jobId || !['done', 'failed'].includes(status ?? '')) throw new BadRequestException('缺少或非法 jobId/status');
-    const job = await leasedJob(jobId, leaseToken);
-    if (job.status === 'done' && status === 'done') {
-      await settle(job.queueJobId ?? job.id);
-      return { ok: true, storageKey: job.storageKey! };
-    }
-    if (job.status === 'failed' && status === 'failed') return { ok: true };
-    await leasedJob(jobId, leaseToken, true);
-    let key: string | undefined;
-    if (status === 'done') {
-      if (!file?.length) throw new BadRequestException('done 必须带 zip 产物');
-      // 每次交付独立 key,同租约并发重传也不能覆盖已经提交的文件。
-      key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}.app.zip`;
-      await storage.put(key, new Uint8Array(file), 'application/zip');
-    }
-    const finished = await finishExport(db, jobId, leaseToken!, status === 'done' ? {
-      status: 'done', storageKey: key!, file: { sha256: createHash('sha256').update(file!).digest('hex'), size: file!.length, mime: 'application/zip' }, error: null, fileCount: Number(fields.fileCount) || null, totalBytes: file!.length,
-    } : { status: 'failed', error: (fields.error ?? '构建失败').slice(0, 2000) });
-    if (!finished) {
-      const current = await leasedJob(jobId, leaseToken);
-      if (current.status === 'done' && status === 'done') return { ok: true, storageKey: current.storageKey! };
-      throw new ConflictException('执行租约已失效或任务已终态');
-    }
-    await settle(finished.queueJobId ?? finished.id);
-    return { ok: true, ...(finished.storageKey ? { storageKey: finished.storageKey } : {}) };
+    let file: FileMetadata | undefined, key: string | undefined;
+    let commitAttempted = false;
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    req.raw.once('aborted', cancel);
+    try {
+      for await (const part of req.parts({ limits: { fileSize: 1024 ** 3, files: 1, fields: 8, fieldSize: 4096, parts: 9 } })) {
+        if (part.type !== 'file') {
+          if (part.fieldname in fields || part.valueTruncated) throw new BadRequestException('重复或过长的交付字段');
+          fields[part.fieldname] = String(part.value); continue;
+        }
+        // 控制字段必须在文件前,先鉴权/校验租约,再开始占用磁盘。
+        const { jobId, leaseToken, status } = fields;
+        if (!jobId || !leaseToken || status !== 'done') throw new BadRequestException('jobId/leaseToken/status必须先于zip文件');
+        const job = await leasedJob(jobId, leaseToken);
+        if (job.status === 'done') { for await (const _chunk of part.file) { /* 幂等回执,消费请求流 */ } continue; }
+        await leasedJob(jobId, leaseToken, true);
+        key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}.app.zip`;
+        file = await storage.putStream(key, part.file, { signal: abort.signal, maxBytes: 1024 ** 3 });
+        if (part.file.truncated) throw new PayloadTooLargeException('zip超过1GiB上传上限');
+      }
+      const { jobId, leaseToken, status } = fields;
+      if (!jobId || !['done', 'failed'].includes(status ?? '')) throw new BadRequestException('缺少或非法jobId/status');
+      const job = await leasedJob(jobId, leaseToken);
+      if (job.status === 'done' && status === 'done') { await settle(job.queueJobId ?? job.id); return { ok: true, storageKey: job.storageKey! }; }
+      if (job.status === 'failed' && status === 'failed') return { ok: true };
+      await leasedJob(jobId, leaseToken, true);
+      if (status === 'done' && (!file?.size || !key)) throw new BadRequestException('done必须带zip产物');
+      commitAttempted = true;
+      const finished = await finishExport(db, jobId, leaseToken!, status === 'done' ? {
+        status: 'done', storageKey: key!, file: file!, error: null,
+        fileCount: Math.max(0, Math.trunc(Number(fields.fileCount) || 0)), totalBytes: file!.size,
+      } : { status: 'failed', error: (fields.error ?? '构建失败').slice(0, 2000) });
+      if (!finished) {
+        const current = await leasedJob(jobId, leaseToken);
+        if (current.status === 'done' && status === 'done') return { ok: true, storageKey: current.storageKey! };
+        throw new ConflictException('执行租约已失效或任务已终态');
+      }
+      await settle(finished.queueJobId ?? finished.id);
+      return { ok: true, ...(finished.storageKey ? { storageKey: finished.storageKey } : {}) };
+    } catch (error) {
+      // DB提交结果不明时保留唯一key,由引用回填/GC处理,不能删掉可能已提交的产物。
+      if (key && !commitAttempted) await storage.delete(key).catch(() => {});
+      throw error;
+    } finally { req.raw.off('aborted', cancel); }
   }
 }
 async function settle(id: string) {

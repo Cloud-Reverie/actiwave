@@ -400,3 +400,7 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 ### P-67 · 原始 Drizzle SQL 参数没有列编码器(2026-10-30)
 
 `tx.execute(sql\`... >= ${date}\`)` 不等价于 `gte(timestampColumn, date)`:postgres-js 可能拿到 Date/Object 后在 Bind 阶段报 string 类型错误。原始 SQL 的时间值显式用 `toISOString()`;直接 postgres 模板写 JSON 时用 `JSON.stringify(value)::jsonb`。金额并发测试必须用真实 Postgres,替身不会暴露此类编码失败。派生 bigint 响应 schema 同样遵循 P-11:导出显式 `z.ZodType<InferSelectModel 别名>` 防止声明变为 Buffer。
+
+### P-68 · 备份协调器的写挂载与快照生命周期(2026-10-30)
+
+Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写；本机实际测试仍是只读。生产协调器单独挂/backup-work写目录，server的监控卷保持只读。pg_export_snapshot必须保持原Repeatable Read事务存活直到pg_dump及对应文件清单捕获完成，不能先提交再传快照ID。备份串行锁使用reserve保留连接，GC租约用另一个连接续期，防止连接池切换或空闲回收使锁提前失效。

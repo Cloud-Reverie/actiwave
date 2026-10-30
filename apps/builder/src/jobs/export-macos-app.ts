@@ -1,6 +1,8 @@
+import { createReadStream } from 'node:fs';
+import { saveStream } from '../export/stream-file';
 import { verifyPublishedFile } from "../export/verify-file";
 import { log } from "../log";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { and, eq } from "drizzle-orm";
@@ -14,7 +16,6 @@ import {
   dataPathOf,
   rewriteBundleUrls,
   scanBundleUrls,
-  sha256Hex,
   storageKeyOf,
 } from "../export/awpkg";
 import { buildPlayerEngine } from "../export/build-engine";
@@ -88,12 +89,11 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
     const files: { key: string; size: number; sha256: string }[] = [];
     for (const url of scanBundleUrls(bundle)) {
       const key = storageKeyOf(url);
-      const body = await storage.get(key); // buffer 模式(与全仓一致;超大项目再扩流式)
-      verifyPublishedFile(row.fileManifest, key, sha256Hex(body), body.byteLength);
       const filePath = join(contentDir, dataPathOf(key));
       await mkdir(dirname(filePath), { recursive: true });
-      await writeFile(filePath, body);
-      files.push({ key, size: body.byteLength, sha256: sha256Hex(body) });
+      const metadata = await saveStream(storage.readStream(key), filePath);
+      verifyPublishedFile(row.fileManifest, key, metadata.sha256, metadata.size);
+      files.push({ key, ...metadata });
     }
     const manifest = buildManifest({
       projectId: row.job.projectId,
@@ -130,20 +130,19 @@ async function runJob(ctx: Ctx, jobId: string, token: string): Promise<void> {
     // ---- 5) zip(store 不压缩:可执行已是二进制)→ storage ----
     const zipPath = join(workdir, "app.zip");
     await zipDirectory(appDir, app, zipPath);
-    const zipBody = new Uint8Array(await readFile(zipPath));
     const storageKey = `${row.job.projectId}/exports/${jobId}/${token}.app.zip`;
-    await storage.put(storageKey, zipBody, "application/zip");
+    const zip = await storage.putStream(storageKey, createReadStream(zipPath));
 
     const finished = await finishExport(db, jobId, token, {
       status: "done",
       storageKey,
-      file: { sha256: sha256Hex(zipBody), size: zipBody.length, mime: "application/zip" },
+      file: zip,
       fileCount: files.length,
-      totalBytes: zipBody.byteLength, // 产物大小(不是资产合计)
+      totalBytes: zip.size, // 产物大小(不是资产合计)
     });
     if (!finished) throw new Error("构建租约已失效,产物未采纳");
     log.info(
-      `导出完成: ${files.length} 个资产, zip ${(zipBody.byteLength / 1048576).toFixed(1)}MB → ${storageKey}`,
+      `导出完成: ${files.length} 个资产, zip ${(zip.size / 1048576).toFixed(1)}MB → ${storageKey}`,
       { jobId, fileCount: files.length },
     );
   } finally {

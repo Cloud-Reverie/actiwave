@@ -125,17 +125,6 @@ function isUniqueViolation(err: unknown): boolean {
   return codeOf(err) === "23505" || codeOf((err as { cause?: unknown } | null)?.cause) === "23505";
 }
 
-const EXT_CONTENT_TYPE: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".svg": "image/svg+xml",
-  ".gif": "image/gif",
-  // 导出产物(ADR-034):Mac 应用 zip 经 /api/files 直出
-  ".zip": "application/zip",
-};
-
 @Injectable()
 export class AssetsService implements OnModuleInit {
   constructor(
@@ -1326,25 +1315,5 @@ export class AssetTasksController {
     query: { limit: number },
   ) {
     return this.assets.listTasks(user, query.limit);
-  }
-}
-
-/** 静态产物文件:公开读取(key 含不可枚举 UUID;与生产 CDN 公开形态一致,@Public 免鉴权) */
-@Controller("files")
-export class FilesController {
-  @Public()
-  @Get("*")
-  async serve(@Res() res: FastifyReply, @Param("*") key: string) {
-    if (key.includes("..")) {
-      res.code(400).send({ message: "非法路径" });
-      return;
-    }
-    try {
-      const body = await storage.get(key);
-      const ext = key.slice(key.lastIndexOf("."));
-      res.type(EXT_CONTENT_TYPE[ext] ?? "application/octet-stream").send(Buffer.from(body));
-    } catch {
-      res.code(404).send({ message: "文件不存在" });
-    }
   }
 }

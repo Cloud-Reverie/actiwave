@@ -14,6 +14,7 @@ import { createQueue } from "@actiwave/queue";
 import { createStorage } from "@actiwave/storage";
 import { registerExportMacApp } from "./jobs/export-macos-app";
 import { runRemoteLoop } from "./remote";
+import { cleanupWorkdirs } from './cleanup';
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL 一处配置);
 // 生产构建机由环境注入,无文件,catch 跳过。
@@ -40,6 +41,7 @@ if (!hasFlutter) {
 }
 
 const remoteUrl = process.env.BUILDER_REMOTE_URL;
+await cleanupWorkdirs().catch(error => log.warn('过期构建临时目录清理失败', { error: String(error) }));
 if (remoteUrl) {
   // 远程模式:纯出站轮询线上 server;任务/产物都走 HTTP,不连本地 DB
   const token = requiredEnv("BUILDER_TOKEN");

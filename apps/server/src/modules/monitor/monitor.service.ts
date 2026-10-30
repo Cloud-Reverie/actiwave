@@ -6,6 +6,7 @@ import { db } from "../../infra/db/client";
 import { env } from "../../config";
 import { probeDependencies } from "../health/probes";
 import { collectHostMetrics, collectProcMetrics } from "./metrics";
+import { readBackupProtection } from './backup-status';
 
 /**
  * 服务监控聚合(ADR-036):server 实时自采 + web 主动探活 + agent/builder 心跳表,
@@ -20,11 +21,12 @@ export class MonitorService {
   private static readonly PROBE_TIMEOUT_MS = 3_000;
 
   async snapshot(): Promise<MonitorSnapshot> {
-    const [host, webProbe, beats, probes] = await Promise.all([
+    const [host, webProbe, beats, probes, backup] = await Promise.all([
       collectHostMetrics(), // server 进程所在宿主 = server/web/agent 三服务的同宿主真值
       this.probeWeb(),
       db.select().from(serviceHeartbeats).orderBy(desc(serviceHeartbeats.seenAt)),
       probeDependencies(),
+      readBackupProtection(),
     ]);
     const now = Date.now();
     const services: MonitoredService[] = [
@@ -53,7 +55,7 @@ export class MonitorService {
           };
         }),
     ];
-    return { updatedAt: new Date().toISOString(), host, services, probes };
+    return { updatedAt: new Date().toISOString(), host, services, probes, backup };
   }
 
   /** web 无采集面:server 内网探活(状态+延迟);宿主指标同 server */

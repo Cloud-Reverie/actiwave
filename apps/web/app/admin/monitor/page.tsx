@@ -6,7 +6,7 @@
  * 1 分钟自动刷新(refetchInterval,后台页签也刷)+ 手动刷新。
  */
 import { useAdminMonitorServices } from "@actiwave/api/react";
-import type { HostMetrics, MonitoredService } from "@actiwave/api";
+import type { BackupProtection, HostMetrics, MonitoredService } from "@actiwave/api";
 
 const APP_SECTIONS: Array<{ app: MonitoredService["app"]; title: string; desc: string }> = [
   { app: "server", title: "server · API 服务", desc: "NestJS :3001,契约与业务中枢" },
@@ -18,7 +18,7 @@ const APP_SECTIONS: Array<{ app: MonitoredService["app"]; title: string; desc: s
 function fmtBytes(bytes: number): string {
   if (bytes >= 1 << 30) return `${(bytes / (1 << 30)).toFixed(1)}G`;
   if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(0)}M`;
-  return `${(bytes / 1 << 10).toFixed(0)}K`;
+  return `${(bytes / (1 << 10)).toFixed(0)}K`;
 }
 
 function fmtUptime(sec: number): string {
@@ -95,6 +95,23 @@ const PROBE_LABELS: Record<string, string> = {
   storage: "存储卷(写读删)",
 };
 
+function BackupCard({ data }: { data: BackupProtection }) {
+  const labels: Record<string,string> = { unconfigured: '未配置', ok: '正常', stale: '已过期', failed: '失败', unverified: '尚未验证', unavailable: '无法读取', warning: '空间不足30%', critical: '空间不足15%' };
+  const items = [
+    { title: '本机备份', status: data.local, detail: data.snapshotAt ? `快照 ${new Date(data.snapshotAt).toLocaleString('zh-CN')}` : '尚无成功快照' },
+    { title: '异机副本', status: data.offsite, detail: data.offsite === 'unconfigured' ? '需要配置独立接收端' : '与最近成功快照核对' },
+    { title: '隔离恢复演练', status: data.restore, detail: data.restoredAt ? `完成 ${new Date(data.restoredAt).toLocaleString('zh-CN')}` : '尚未完成恢复验证' },
+    { title: '磁盘余量', status: data.disk, detail: `文件 ${data.storageFreeBytes === null ? '未知' : fmtBytes(data.storageFreeBytes)} · 备份 ${data.backupFreeBytes === null ? '未知' : fmtBytes(data.backupFreeBytes)}` },
+  ];
+  return <section className="admin-subsection"><h2>数据恢复保障</h2>
+    <p className="admin-page-hint">备份超过24小时、演练超过30天会标记过期。恢复配置与密钥：{data.configIncluded ? '已纳入受控备份' : '尚未纳入备份'}。</p>
+    <div className="monitor-grid">{items.map(item => <div key={item.title} className={`monitor-card${item.status === 'ok' ? '' : ' down'}`}>
+      <div className="monitor-card-head"><span className={`monitor-pill ${item.status === 'ok' ? 'on' : 'off'}`}>{labels[item.status]}</span><span>{item.title}</span></div>
+      <p className="row-sub">{item.detail}</p>
+    </div>)}</div>
+  </section>;
+}
+
 export default function AdminMonitorPage() {
   const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useAdminMonitorServices();
   return (
@@ -116,6 +133,7 @@ export default function AdminMonitorPage() {
         {isError ? <p className="form-error">监控数据获取失败,请刷新重试。</p> : null}
         {data ? (
           <>
+            <BackupCard data={data.backup} />
             <section className="admin-subsection">
               <h2>依赖探针</h2>
               <p className="admin-page-hint" style={{ margin: "0 0 10px" }}>

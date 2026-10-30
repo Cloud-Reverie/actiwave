@@ -1,5 +1,6 @@
 import { log } from "./log";
-import { readFile } from "node:fs/promises";
+import { openAsBlob } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
@@ -75,10 +76,12 @@ async function executeTask(cfg: RemoteConfig, task: BuilderTask): Promise<void> 
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await submitResult(cfg, task, "failed", null, { error: message.slice(0, 2000) });
+      await rm(workdir, { recursive: true, force: true });
       return;
     }
     // 交付失败不能冒充构建失败,尤其不能在成功响应丢失后再发 failed。
     await deliverResult(cfg, task, zipPath, result);
+    await rm(workdir, { recursive: true, force: true });
     log.info(`任务 ${task.jobId} 完成`, { ...result });
   } catch (error) {
     log.error("构建/交付尚未确认,保留本地产物等待核对", { jobId: task.jobId, workdir, error: String(error) });
@@ -129,10 +132,10 @@ async function submitResult(
   if (extra.totalBytes !== undefined) form.append("totalBytes", String(extra.totalBytes));
   if (extra.error) form.append("error", extra.error);
   if (zipPath) {
-    const body = await readFile(zipPath);
-    form.append("file", new Blob([body], { type: "application/zip" }), "app.zip");
+    const body = await openAsBlob(zipPath, { type: "application/zip" });
+    form.append("file", body, "app.zip");
     // zip 大小=产物文件实际字节(totalBytes 语义=产物大小,不是资产合计)
-    if (extra.totalBytes === undefined) form.append("totalBytes", String(body.byteLength));
+    if (extra.totalBytes === undefined) form.append("totalBytes", String(body.size));
   }
   const res = await fetch(`${(cfg.uploadUrl ?? cfg.baseUrl).replace(/\/$/, "")}/api/builder/tasks/result`, {
     method: "POST",

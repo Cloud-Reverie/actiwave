@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest';
+import { mkdtemp, mkdir, writeFile, readFile, chmod, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+
+it.each(['success','dump-failed','offsite-failed'])('备份生产包装脚本:%s(全部外部命令为本地替身)',async(mode)=>{
+ const root=await mkdtemp(join(tmpdir(),'aw-backup-shell-')),bin=join(root,'bin'),backup=join(root,'backups'),log=join(root,'calls.log');
+ try{
+  await mkdir(bin);await mkdir(join(root,'src'),{recursive:true});await writeFile(join(root,'.env'),'TEST_FIXTURE=1');
+  if(mode==='offsite-failed')await writeFile(join(root,'backup.env'),'BACKUP_SSH_HOST=test-host\nBACKUP_SSH_PATH=/dedicated/actiwave-backup\n');
+  const fake=`#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(2);fs.appendFileSync(process.env.MOCK_LOG,JSON.stringify(args)+'\\n');
+if(args.includes('pg_dump')){if(process.env.MOCK_MODE==='dump-failed')process.exit(42);process.stdout.write('test-sql');process.exit(0);}
+const action=args.indexOf('scripts/backup-runner.mjs');if(action<0)process.exit(2);
+if(args[action+1]==='offsite')process.exit(0);
+const id=args.find(a=>a.startsWith('BACKUP_RUN_ID=')).slice(14),root=process.env.MOCK_BACKUP,stage=path.join(root,'.partial',id);fs.mkdirSync(stage,{recursive:true});fs.writeFileSync(path.join(stage,'dump.snapshot'),'00000001-00000002-1');
+const timer=setInterval(()=>{if(fs.existsSync(path.join(stage,'dump.failed')))process.exit(1);if(fs.existsSync(path.join(stage,'dump.complete'))){clearInterval(timer);fs.mkdirSync(path.join(root,'snapshots'),{recursive:true});fs.renameSync(stage,path.join(root,'snapshots',id));process.exit(0);}},10);
+`;
+  await writeFile(join(bin,'docker'),fake);await chmod(join(bin,'docker'),0o755);
+  for(const name of ['ssh','rsync']){await writeFile(join(bin,name),`#!/bin/sh\nprintf '%s\\n' '${name}' >> "$MOCK_LOG"\n${name==='rsync'?'exit 1':'exit 0'}\n`);await chmod(join(bin,name),0o755);}
+  const child=spawn('bash',[resolve(import.meta.dirname,'../../../scripts/backup.sh'),'predeploy'],{env:{...process.env,PATH:`${bin}:${process.env.PATH}`,ACTIWAVE_DIR:root,BACKUP_DIR:backup,MOCK_BACKUP:backup,MOCK_LOG:log,MOCK_MODE:mode},stdio:'ignore',timeout:10_000});
+  const code=await new Promise<number|null>((done,fail)=>{child.once('error',fail);child.once('close',done);});
+  expect(code===0).toBe(mode==='success');const calls=await readFile(log,'utf8');
+  expect(calls).toContain('pg_dump');expect(calls).toContain('--snapshot=00000001-00000002-1');
+  if(mode==='success')expect(calls).toContain('unconfigured');
+  if(mode==='dump-failed')expect(calls).not.toContain('"offsite"');
+  if(mode==='offsite-failed'){expect(calls).toContain('rsync');expect(calls).toContain('"failed"');}
+ }finally{await rm(root,{recursive:true,force:true});}
+});

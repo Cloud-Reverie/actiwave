@@ -1,30 +1,42 @@
 /**
  * 存储适配器(ADR-019 / docs/agents.md §3):产物落地统一接口。
- * dev=LocalDiskStorage(server 本地目录 + 静态路由);prod=S3Storage(MinIO/OSS/R2,S3 协议)。
+ * 已实现LocalDiskStorage(本地/生产共享卷);S3协议后端仍为预留接入点。
  * 文件 key 不可变;采纳只改变数据库引用/状态,不移动文件。旧路径保持兼容。
  *
  * 多后端(ADR-025):实现经 createStorage(env) 工厂选择(STORAGE_BACKEND,默认 local);
  * server 与 agent 必须同配,否则产物与元数据落进不同存储。FakeStorage 为单测第二实现,
  * 同时钉住「换后端不需要改业务代码」的抽象完整性。
  */
-import { copyFile, mkdir, readFile, rename, rm, writeFile, link, unlink, opendir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile, link, unlink, opendir, stat } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { dirname, join, extname } from "node:path";
 
 export interface FileMetadata { sha256: string; size: number; mime: string }
+export interface FileStat { size: number; mime: string; mtimeMs: number; etag: string }
+export interface StreamOptions { signal?: AbortSignal; maxBytes?: number }
+function fileStat(key: string, size: number, mtimeMs: number): FileStat {
+  // key不可变;此ETag标识文件版本,不是供发布manifest使用的内容摘要。
+  return { size, mtimeMs, mime: mimeOf(key), etag: `"${createHash('sha256').update(`${key}:${size}:${mtimeMs}`).digest('hex')}"` };
+}
 export function mimeOf(key: string): string {
   return ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' } as Record<string,string>)[extname(key).toLowerCase()] ?? 'application/octet-stream';
 }
 export interface StorageAdapter {
   readonly name: string;
   inspect(key: string): Promise<FileMetadata>;
+  stat(key: string): Promise<FileStat>;
+  readStream(key: string, range?: { start: number; end: number }): Readable;
+  putStream(key: string, body: AsyncIterable<Uint8Array>, options?: StreamOptions): Promise<FileMetadata>;
+  cleanupPartials(olderThanMs?: number): Promise<number>;
   listKeys(): AsyncIterable<string>;
   put(key: string, body: Uint8Array, contentType?: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
   /** 保留源 key 的复制,用于引用迁移前的安全采纳。 */
   copy(fromKey: string, toKey: string): Promise<void>;
-  /** 转正:tmp/ 前缀产物移动到正式 key(local=rename;S3=copyObject+delete) */
+  /** 旧接口兼容:复制后删除;业务采纳不得调用move,必须保留历史URL。 */
   move(fromKey: string, toKey: string): Promise<void>;
   /** 删除文件(幂等:不存在不报错;资产删除/覆盖清理用) */
   delete(key: string): Promise<void>;
@@ -48,6 +60,48 @@ export class LocalDiskStorage implements StorageAdapter {
 
   private path(key: string): string {
     return join(this.root, assertSafeKey(key));
+  }
+
+  async stat(key: string): Promise<FileStat> {
+    const info = await stat(this.path(key));
+    if (!info.isFile()) throw new Error('不是文件');
+    return fileStat(key, info.size, info.mtimeMs);
+  }
+  readStream(key: string, range?: { start: number; end: number }): Readable {
+    return createReadStream(this.path(key), range);
+  }
+  async putStream(key: string, body: AsyncIterable<Uint8Array>, options: StreamOptions = {}): Promise<FileMetadata> {
+    const path = this.path(key), tmp = `${path}.${randomUUID()}.partial`;
+    await mkdir(dirname(path), { recursive: true });
+    const digest = createHash('sha256'); let size = 0;
+    const meter = new Transform({ transform(chunk, _encoding, done) {
+      size += chunk.length;
+      if (options.maxBytes !== undefined && size > options.maxBytes) { done(Object.assign(new Error('文件超过上传上限'), { statusCode: 413 })); return; }
+      digest.update(chunk); done(null, chunk);
+    } });
+    try {
+      await pipeline(Readable.from(body), meter, createWriteStream(tmp, { flags: 'wx' }), { signal: options.signal });
+      const metadata = { sha256: digest.digest('hex'), size, mime: mimeOf(key) };
+      try { await link(tmp, path); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        const existing = await this.inspect(key);
+        if (existing.size !== size || existing.sha256 !== metadata.sha256) throw new Error('不可变文件不能覆盖已有内容');
+      }
+      return metadata;
+    } finally { await unlink(tmp).catch(() => {}); }
+  }
+  async cleanupPartials(olderThanMs = 24 * 60 * 60_000): Promise<number> {
+    let count = 0;
+    const walk = async (path: string): Promise<void> => {
+      let dir; try { dir = await opendir(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+      for await (const entry of dir) {
+        if (entry.isSymbolicLink()) continue;
+        const child = join(path, entry.name);
+        if (entry.isDirectory()) await walk(child);
+        else if (entry.isFile() && entry.name.endsWith('.partial') && Date.now() - (await stat(child)).mtimeMs > olderThanMs) { await unlink(child); count++; }
+      }
+    };
+    await walk(this.root); return count;
   }
 
   async put(key: string, body: Uint8Array): Promise<void> {
@@ -118,6 +172,22 @@ export class LocalDiskStorage implements StorageAdapter {
 export class FakeStorage implements StorageAdapter {
   readonly name = "fake";
   private files = new Map<string, Uint8Array>();
+
+  async stat(key: string): Promise<FileStat> { return fileStat(key, (await this.get(key)).length, 0); }
+  readStream(key: string, range?: { start: number; end: number }): Readable {
+    const self = this;
+    return Readable.from((async function*() { const body = await self.get(key); yield range ? body.subarray(range.start, range.end + 1) : body; })());
+  }
+  async putStream(key: string, body: AsyncIterable<Uint8Array>, options: StreamOptions = {}): Promise<FileMetadata> {
+    const chunks: Uint8Array[] = []; let size = 0;
+    for await (const chunk of body) {
+      options.signal?.throwIfAborted(); size += chunk.length;
+      if (options.maxBytes !== undefined && size > options.maxBytes) throw Object.assign(new Error('文件超过上传上限'), { statusCode: 413 });
+      chunks.push(chunk);
+    }
+    options.signal?.throwIfAborted(); await this.put(key, Buffer.concat(chunks)); return this.inspect(key);
+  }
+  async cleanupPartials(): Promise<number> { return 0; }
 
   async put(key: string, body: Uint8Array): Promise<void> {
     assertSafeKey(key);

@@ -1,10 +1,12 @@
+import { Readable } from 'node:stream';
+import { saveStream } from '../export/stream-file';
 import type { FileManifestEntry } from "@actiwave/db";
 import { verifyPublishedFile } from "../export/verify-file";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir, writeFile, readdir, cp, rm, stat } from "node:fs/promises";
-import { buildManifest, dataPathOf, rewriteBundleUrls, scanBundleUrls, sha256Hex, storageKeyOf } from "../export/awpkg";
+import { buildManifest, dataPathOf, rewriteBundleUrls, scanBundleUrls, storageKeyOf } from "../export/awpkg";
 import { buildPlayerEngine } from "../export/build-engine";
 import { resolvePlayerDir } from "../player-path";
 import { run, zipDirectory, templateFilter } from "./shared";
@@ -46,12 +48,12 @@ export async function runJobRemote(
       // 资产来源:线上 server /api/files(公共只读,产物与线上存储同源)
       const fileRes = await fetch(`${baseUrl}/api/files/${key}`);
       if (!fileRes.ok) throw new Error(`拉资产失败 ${key} ${fileRes.status}`);
-      const body = new Uint8Array(await fileRes.arrayBuffer());
-      verifyPublishedFile(fileManifest, key, sha256Hex(body), body.byteLength);
+      if (!fileRes.body) throw new Error(`资产响应没有文件流 ${key}`);
       const filePath = join(contentDir, dataPathOf(key));
       await mkdir(join(filePath, ".."), { recursive: true });
-      await writeFile(filePath, body);
-      files.push({ key, size: body.byteLength, sha256: sha256Hex(body) });
+      const metadata = await saveStream(Readable.fromWeb(fileRes.body as any), filePath);
+      verifyPublishedFile(fileManifest, key, metadata.sha256, metadata.size);
+      files.push({ key, ...metadata });
     }
     const manifest = buildManifest({
       projectId: task.projectId,

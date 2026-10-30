@@ -544,3 +544,7 @@ W2 实现：`c_generation_executions` 保存每次实际调用身份、槽位、
 ### ADR-042 · W6 实施补充(2026-10-30)
 
 发布采用Repeatable Read整事务有限重试、项目锁计数、请求UUID幂等键；同时保存PlayBundle、格式版本1源快照、manifest及blob引用并更新发布指针。公开内容来自发布版本，ACL实时检查。改编显式sourceVersion，只复制快照允许的内容与文件，重映射标识并完整校验后提交。历史无源版本继续播放/导出，重新发布后恢复改编。builder标题及文件校验固定到选定版本。见[publication-protocol.md](publication-protocol.md)。
+
+### ADR-042 · W7 实施补充(2026-10-30)
+
+媒体和导出采用带背压的流式存储，完整落盘才登记blob/终态，文件key不可变；HTTP提供HEAD/单Range/条件请求。备份以Postgres导出快照绑定数据库、文件与受控配置，GC租约保护复制，SHA-256内容池增量复用，保留7日/4周/2份部署前快照；SSH专用接收目录可配置，缺目的地显示未配置。隔离恢复校验摘要/迁移/关键行数，监控展示过期/失败/磁盘水位。真实异机与生产体量恢复仍须环境配置及演练。见[media-and-recovery.md](media-and-recovery.md)。

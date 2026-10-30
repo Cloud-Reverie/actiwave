@@ -160,12 +160,13 @@ export const assetBeatListEndpoint = defineEndpoint({
 export const filesEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/files/*", // fastify 通配路由注册为 *(漂移检查按字符串比对)
-  summary: "存储产物直出(local-disk 开发态;生产走 CDN)",
+  summary: "公开文件流(GET/HEAD;单Range为206,条件命中304,越界416)",
   tag: "创作端",
   auth: false,
   params: { key: z.string() },
   response: z.any(),
   successStatus: 200,
+  extraErrors: { 400: '非法文件路径', 404: '文件不存在', 416: '范围无效或不支持多Range' },
 });
 
 export const assetGenerateEndpoint = defineEndpoint({
@@ -377,7 +378,7 @@ export const assetUploadEndpoint = defineEndpoint({
 export const assetDeleteEndpoint = defineEndpoint({
   method: "DELETE",
   path: "/api/creator/projects/{id}/assets/{assetId}",
-  summary: "删除上传资产(连带存储文件;被实体卡槽位/作品封面引用时 409;AI 产物不可删)",
+  summary: "删除上传资产引用(物理文件按受控GC回收;被实体卡槽位/封面引用时409;AI产物不可删)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), assetId: z.string().uuid() },

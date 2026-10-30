@@ -15,7 +15,8 @@ docker run --detach --rm --name actiwave-integration-pg \
   -e POSTGRES_USER=actiwave_test -e POSTGRES_PASSWORD=test-only \
   -e POSTGRES_DB=postgres -p 127.0.0.1:55432:5432 postgres:17-alpine
 docker exec actiwave-integration-pg pg_isready -U actiwave_test -d postgres
-TEST_DATABASE_ADMIN_URL=postgres://actiwave_test:test-only@127.0.0.1:55432/postgres pnpm test:integration
+TEST_DATABASE_ADMIN_URL=postgres://actiwave_test:test-only@127.0.0.1:55432/postgres \
+TEST_POSTGRES_CONTAINER=actiwave-integration-pg pnpm test:integration
 docker stop actiwave-integration-pg
 ```
 
@@ -30,3 +31,15 @@ GitHub Actions 使用 Postgres 17 service 和健康检查，执行 frozen instal
 ## 本地构建纪律
 
 Next dev 与 build 不可共用 `.next`。有开发进程时在临时副本构建，或安排停止开发进程后构建，不直接覆盖正在使用的产物。
+
+## 媒体容量与真实备份恢复
+
+先构建server，或显式设置RESTORE_SERVER_ENTRY为隔离构建的dist/main.js。TEST_POSTGRES_CONTAINER必须指向上述Postgres17容器，供pg_dump/psql使用；CI由service id自动注入。没有此配置会明确跳过真实备份恢复测试，不能据此宣称恢复通过。
+
+```bash
+TEST_DATABASE_ADMIN_URL=postgres://actiwave_test:test-only@127.0.0.1:55432/postgres \
+TEST_POSTGRES_CONTAINER=actiwave-integration-pg \
+RUN_LARGE_MEDIA_TEST=1 pnpm --filter @actiwave/server test:integration
+```
+
+默认跳过1GiB五路容量测试；设置RUN_LARGE_MEDIA_TEST=1才实际读取5GiB。MEDIA_BENCHMARK_REPORT与BACKUP_RESTORE_REPORT可指定仓库外JSON报告路径。真实恢复只创建随机隔离库，不覆盖业务库；付费生成渠道不参与。备份脚本的成功/数据库dump失败/异机失败分支由本地命令替身另测，禁止测试连接真实SSH接收端。

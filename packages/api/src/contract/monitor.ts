@@ -54,12 +54,26 @@ export const DependencyProbeSchema = z.object({
 });
 export type DependencyProbe = z.infer<typeof DependencyProbeSchema>;
 
+export const BackupProtectionSchema = z.object({
+  local: z.enum(['unconfigured', 'ok', 'stale', 'failed']),
+  snapshotAt: z.string().nullable(),
+  offsite: z.enum(['unconfigured', 'ok', 'stale', 'failed']),
+  configIncluded: z.boolean(),
+  restore: z.enum(['unverified', 'ok', 'stale', 'failed']),
+  restoredAt: z.string().nullable(),
+  disk: z.enum(['unavailable', 'ok', 'warning', 'critical']),
+  storageFreeBytes: z.number().nullable(),
+  backupFreeBytes: z.number().nullable(),
+});
+export type BackupProtection = z.infer<typeof BackupProtectionSchema>;
+
 export const MonitorSnapshotSchema = z.object({
   updatedAt: z.string(),
   /** server 进程所在宿主实时指标(= server/web/agent 三服务的同宿主真值) */
   host: HostMetricsSchema,
   services: z.array(MonitoredServiceSchema),
   probes: z.array(DependencyProbeSchema),
+  backup: BackupProtectionSchema,
 });
 export type MonitorSnapshot = z.infer<typeof MonitorSnapshotSchema>;
 

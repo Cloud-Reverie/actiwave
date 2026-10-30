@@ -44,6 +44,7 @@ services:
       # builder 构建机鉴权(ADR-034 远程模式;构建机出站轮询领任务/交产物)
       BUILDER_TOKEN: ${BUILDER_TOKEN:?需要在 .env 提供}
       PORT: 3001
+      BACKUP_STATUS_DIR: /backups
       # seed 用(compose run --rm server node scripts/seed.mjs)
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
@@ -51,6 +52,7 @@ services:
       - "127.0.0.1:3001:3001"
     volumes:
       - storage:/repo/var/storage
+      - /opt/actiwave/backups:/backups:ro
     logging: *default-logging
     # 深探针级 healthcheck(ADR-041;bookworm-slim 无 curl/wget,用 node fetch)
     healthcheck:

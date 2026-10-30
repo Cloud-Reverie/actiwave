@@ -35,6 +35,24 @@ describe("StorageAdapter 通用语义", () => {
         await expect(s.get("nope.bin")).rejects.toThrow();
       });
 
+      it('流式写入和范围读取保持摘要,中断或超限不留下可读文件', async () => {
+        const s = await make();
+        async function* chunks() { yield Buffer.from('0123'); yield Buffer.from('456789'); }
+        const metadata = await s.putStream('stream.mp4', chunks());
+        expect(metadata).toMatchObject({ size: 10, mime: 'video/mp4' });
+        expect(await s.inspect('stream.mp4')).toEqual(metadata);
+        const read: Buffer[] = []; for await (const chunk of s.readStream('stream.mp4', { start: 3, end: 6 })) read.push(chunk);
+        expect(Buffer.concat(read).toString()).toBe('3456');
+        await expect(s.putStream('overflow.zip', chunks(), { maxBytes: 5 })).rejects.toThrow(/上限/);
+        await expect(s.stat('overflow.zip')).rejects.toThrow();
+        async function* interrupted() { yield Buffer.from('partial'); throw new Error('断线'); }
+        await expect(s.putStream('abort.zip', interrupted())).rejects.toThrow('断线');
+        await expect(s.stat('abort.zip')).rejects.toThrow();
+        const keys=[]; for await(const key of s.listKeys()) keys.push(key);
+        expect(keys).toEqual(['stream.mp4']);
+        await expect(s.putStream('stream.mp4', (async function*() { yield Buffer.from('different'); })())).rejects.toThrow(/不可变/);
+      });
+
       it("copy 保留旧 URL,新旧内容一致", async () => {
         const s = await make();
         await s.put("p1/tmp/x.png", new Uint8Array([9]));
