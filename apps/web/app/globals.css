@@ -5245,3 +5245,133 @@ tr.beat-anchored td.beat-anchor-cell {
     animation: none;
   }
 }
+
+/* 2K/4K 大屏:容器与控件同步流式放大,避免固定小卡片悬在宽屏中央 */
+@media (min-width: 1800px) {
+  .page.wizard-page {
+    width: 100%;
+    max-width: clamp(900px, 50vw, 1320px);
+    padding-top: clamp(28px, 2vw, 64px);
+    padding-bottom: clamp(48px, 3vw, 88px);
+  }
+  .wz-head h1 {
+    margin-bottom: clamp(6px, 0.35vw, 12px);
+    font-size: clamp(28px, calc(12px + 0.75vw), 40px);
+  }
+  .wz-head .hint {
+    margin-bottom: clamp(24px, 1.5vw, 44px);
+  }
+  .wz-head .hint,
+  .wz-done .hint,
+  .wz-steps li,
+  .wz-field,
+  .wz-sub,
+  .wz-chip,
+  .wz-error,
+  .wz-pv-block h4,
+  .wz-pv-synopsis,
+  .wz-pv-entities li,
+  .wz-pv-entities strong,
+  .wz-pv-line li {
+    font-size: clamp(15px, calc(9px + 0.3vw), 20px);
+  }
+  .wz-steps {
+    gap: clamp(8px, 0.45vw, 14px);
+    margin-bottom: clamp(26px, 1.4vw, 40px);
+  }
+  .wz-steps li {
+    gap: clamp(10px, 0.45vw, 14px);
+    padding: clamp(10px, 0.55vw, 16px) clamp(14px, 0.75vw, 24px);
+  }
+  .wz-step-dot {
+    width: clamp(24px, 1.1vw, 34px);
+    height: clamp(24px, 1.1vw, 34px);
+    font-size: clamp(12px, calc(8px + 0.2vw), 16px);
+  }
+  .wz-card {
+    padding: clamp(28px, 1.4vw, 44px) clamp(30px, 1.6vw, 48px);
+  }
+  .wz-field {
+    gap: clamp(8px, 0.35vw, 12px);
+    margin-bottom: clamp(20px, 0.9vw, 28px);
+  }
+  .wz-field textarea,
+  .wz-field input,
+  .wz-style-name,
+  .wz-gen-stage,
+  .wz-pv-block h3,
+  .wz-done-title {
+    font-size: clamp(16px, calc(9px + 0.35vw), 22px);
+  }
+  .wz-field textarea,
+  .wz-field input {
+    padding: clamp(13px, 0.65vw, 20px) clamp(15px, 0.75vw, 24px);
+  }
+  .wz-sub {
+    margin-bottom: clamp(16px, 0.7vw, 24px);
+  }
+  .wz-style-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(180px, 8vw, 230px), 1fr));
+    gap: clamp(12px, 0.55vw, 18px);
+    margin-bottom: clamp(22px, 1vw, 32px);
+  }
+  .wz-style-card {
+    gap: clamp(6px, 0.25vw, 9px);
+    padding: clamp(15px, 0.7vw, 22px) clamp(17px, 0.8vw, 26px);
+  }
+  .wz-style-tag,
+  .wz-pr-label,
+  .wz-pr-dot,
+  .wz-pv-choice {
+    font-size: clamp(14px, calc(8px + 0.3vw), 18px);
+  }
+  .wz-chips {
+    gap: clamp(10px, 0.45vw, 14px);
+    margin-bottom: clamp(20px, 0.9vw, 28px);
+  }
+  .wz-chip {
+    padding: clamp(6px, 0.3vw, 10px) clamp(17px, 0.8vw, 26px);
+  }
+  .wz-actions {
+    gap: clamp(12px, 0.55vw, 18px);
+    margin-top: clamp(8px, 0.4vw, 14px);
+  }
+  .wizard-page .btn {
+    height: clamp(42px, calc(30px + 0.5vw), 54px);
+    padding: 0 clamp(20px, 1vw, 34px);
+    font-size: clamp(16px, calc(9px + 0.3vw), 20px);
+  }
+  .wz-gen {
+    gap: clamp(12px, 0.55vw, 18px);
+    padding: clamp(48px, 2.2vw, 72px) 0 clamp(36px, 1.7vw, 54px);
+  }
+  .wz-preview h2,
+  .wz-done h2 {
+    font-size: clamp(20px, calc(10px + 0.45vw), 28px);
+  }
+  .wz-pv-block {
+    padding: clamp(18px, 0.8vw, 26px) clamp(20px, 0.9vw, 30px);
+    margin-bottom: clamp(15px, 0.65vw, 21px);
+  }
+  .wz-pv-entities li {
+    grid-template-columns: clamp(48px, 2.5vw, 64px) clamp(90px, 4vw, 120px) 1fr;
+    gap: clamp(12px, 0.5vw, 17px);
+  }
+  .wz-pv-type {
+    font-size: clamp(12px, calc(7px + 0.25vw), 16px);
+  }
+  .wz-pv-line li {
+    gap: clamp(12px, 0.5vw, 17px);
+    padding: clamp(9px, 0.4vw, 14px) clamp(15px, 0.65vw, 21px);
+  }
+  .wz-progress {
+    max-width: clamp(620px, 30vw, 860px);
+  }
+  .wz-pr-dot {
+    width: clamp(30px, 1.2vw, 38px);
+    height: clamp(30px, 1.2vw, 38px);
+  }
+  .wz-done {
+    padding: clamp(52px, 2.4vw, 76px) clamp(30px, 1.6vw, 48px);
+  }
+}

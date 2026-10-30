@@ -17,3 +17,9 @@ tmp/
 
 # 本地存储产物(server/agent 共享,见 ADR-019)
 var/
+
+# 宣传成片、录屏和剪辑产物只保留本地;制作脚本继续版本化
+/docs/actiwave-promo*.mp4
+/docs/promo-assets/*
+!/docs/promo-assets/*.sh
+!/docs/promo-assets/*.py
