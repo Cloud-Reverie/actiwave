@@ -1,4 +1,5 @@
-# 每日03:30;保留7份日快照、4周快照、2份部署前快照。异机地址见/opt/actiwave/backup.env。
+# 备份因资源不足暂缓。用户明确恢复后再配置BACKUP_ENABLED=1并启用下方任务。
 # 安装: cp /opt/actiwave/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup
-30 3 * * * root /opt/actiwave/src/scripts/backup.sh daily >> /var/log/actiwave-backup.log 2>&1
+# 30 3 * * * root /opt/actiwave/src/scripts/backup.sh daily >> /var/log/actiwave-backup.log 2>&1
+# 仅清理超过24小时的上传临时文件,不生成备份。
 15 4 * * * root docker compose -f /opt/actiwave/src/docker/docker-compose.prod.yml --env-file /opt/actiwave/.env exec -T server node scripts/file-catalog.mjs cleanup --apply /tmp/actiwave-partials-report.json >> /var/log/actiwave-backup.log 2>&1

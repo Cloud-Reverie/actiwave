@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, readFile, chmod, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, chmod, rm, access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -19,12 +19,27 @@ const timer=setInterval(()=>{if(fs.existsSync(path.join(stage,'dump.failed')))pr
 `;
   await writeFile(join(bin,'docker'),fake);await chmod(join(bin,'docker'),0o755);
   for(const name of ['ssh','rsync']){await writeFile(join(bin,name),`#!/bin/sh\nprintf '%s\\n' '${name}' >> "$MOCK_LOG"\n${name==='rsync'?'exit 1':'exit 0'}\n`);await chmod(join(bin,name),0o755);}
-  const child=spawn('bash',[resolve(import.meta.dirname,'../../../scripts/backup.sh'),'predeploy'],{env:{...process.env,PATH:`${bin}:${process.env.PATH}`,ACTIWAVE_DIR:root,BACKUP_DIR:backup,MOCK_BACKUP:backup,MOCK_LOG:log,MOCK_MODE:mode},stdio:'ignore',timeout:10_000});
+  const child=spawn('bash',[resolve(import.meta.dirname,'../../../scripts/backup.sh'),'predeploy'],{env:{...process.env,PATH:`${bin}:${process.env.PATH}`,ACTIWAVE_DIR:root,BACKUP_DIR:backup,BACKUP_ENABLED:'1',MOCK_BACKUP:backup,MOCK_LOG:log,MOCK_MODE:mode},stdio:'ignore',timeout:10_000});
   const code=await new Promise<number|null>((done,fail)=>{child.once('error',fail);child.once('close',done);});
   expect(code===0).toBe(mode==='success');const calls=await readFile(log,'utf8');
   expect(calls).toContain('pg_dump');expect(calls).toContain('--snapshot=00000001-00000002-1');
   if(mode==='success')expect(calls).toContain('unconfigured');
   if(mode==='dump-failed')expect(calls).not.toContain('"offsite"');
   if(mode==='offsite-failed'){expect(calls).toContain('rsync');expect(calls).toContain('"failed"');}
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+it.each(['daily','weekly','predeploy'])('备份默认暂缓:%s不创建备份或执行外部命令',async(mode)=>{
+ const root=await mkdtemp(join(tmpdir(),'aw-backup-paused-')),bin=join(root,'bin'),log=join(root,'external-calls.log');
+ try{
+  await mkdir(bin);
+  for(const name of ['docker','ssh','rsync'])await writeFile(join(bin,name),'#!/bin/sh\nprintf called >> "$MOCK_LOG"\nexit 99\n',{mode:0o755});
+  const testEnv:NodeJS.ProcessEnv={...process.env,PATH:`${bin}:${process.env.PATH}`,ACTIWAVE_DIR:root,BACKUP_DIR:join(root,'backups'),MOCK_LOG:log};
+  delete testEnv.BACKUP_ENABLED;
+  const child=spawn('bash',[resolve(import.meta.dirname,'../../../scripts/backup.sh'),mode],{env:testEnv,stdio:'ignore',timeout:5000});
+  const code=await new Promise<number|null>((done,fail)=>{child.once('error',fail);child.once('close',done);});
+  expect(code).toBe(mode==='predeploy'?78:0);
+  await expect(access(log)).rejects.toThrow();
+  await expect(access(join(root,'backups'))).rejects.toThrow();
  }finally{await rm(root,{recursive:true,force:true});}
 });

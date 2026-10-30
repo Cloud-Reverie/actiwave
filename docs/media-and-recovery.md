@@ -2,6 +2,8 @@
 
 ADR-042，W7。当前实现覆盖本地/生产共享卷；S3存储适配器尚未实现。
 
+2026-10-30用户因资源不足明确暂缓备份：保留实现，默认不执行数据库/文件备份，不配置异机资源，周期备份任务已注释。重新启用须用户明确恢复后设置BACKUP_ENABLED=1；下文为保留的实现与验收记录，不能理解为已经启用。
+
 ## 文件与导出
 
 StorageAdapter新增stat、readStream、putStream、cleanupPartials。逐块写入同时计算SHA-256与大小；完整写入后以唯一临时文件原子提交，不覆盖不同内容。错误/取消清除临时文件。小图片保留get/put接口。
@@ -18,7 +20,7 @@ DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑
 
 ## 备份协议
 
-生产入口scripts/backup.sh [daily|weekly|predeploy]。宿主只需Docker Compose、gzip、SSH与rsync；Node和postgres驱动使用server镜像，pg_dump使用Postgres 17容器。监控挂载/backups只读，协调器使用独立/backup-work写挂载，避免Compose同目标只读挂载冲突。
+生产入口scripts/backup.sh [daily|weekly|predeploy]，仅BACKUP_ENABLED=1时执行。默认daily/weekly直接跳过，不创建目录或执行外部命令；predeploy返回78，保留备份未完成则不自动迁移的原有保护。宿主只需Docker Compose、gzip、SSH与rsync；Node和postgres驱动使用server镜像，pg_dump使用Postgres 17容器。监控挂载/backups只读，协调器使用独立/backup-work写挂载，避免Compose同目标只读挂载冲突。
 
 1. Postgres会话锁序列化备份与滚动保留；原子取得c_file_control备份租约，15秒续租、2分钟失效，复制期间GC不能开始回收。旧库没有控制表时仍支持迁移前备份，当时GC尚未启用。
 2. 在同一Repeatable Read只读事务导出Postgres快照。pg_dump使用该快照，业务关键行数、迁移记录、文件清单都从该事务读取。
@@ -33,13 +35,15 @@ DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑
 在宿主/opt/actiwave/backup.env配置以下非密钥字段，文件由root管理：
 
 ```bash
+# 仅在用户明确恢复备份后配置
+BACKUP_ENABLED=1
 BACKUP_SSH_HOST=backup-host
 BACKUP_SSH_PATH=/srv/backups/actiwave
 ```
 
 SSH身份由宿主现有SSH配置提供。目的目录须为空或已有本工具.actiwave-backup-target标记；拒绝覆盖其他非空目录。rsync通过SSH增量同步，专用目录执行滚动删除，失败时保留本机快照并返回非零，部署停止。未配置则明确记录unconfigured，不宣称有异地保障。当前未提供真实接收端，因此没有执行真实异机复制。
 
-cron按日03:30执行；04:15清理过期存储临时文件。脚本失败不继续迁移。首次初始化仍须deploy.sh显式initial-deployment且不存在旧数据库卷。
+03:30周期备份目前已注释，恢复后才启用；04:15清理过期存储临时文件独立保留，不生成备份。脚本失败不继续迁移。首次初始化仍须deploy.sh显式initial-deployment且不存在旧数据库卷。
 
 ## 隔离恢复
 

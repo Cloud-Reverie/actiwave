@@ -7,9 +7,19 @@ case "$MODE" in daily|weekly|predeploy) ;; *) echo '用法: backup.sh [daily|wee
 REMOTE_DIR="${ACTIWAVE_DIR:-/opt/actiwave}"
 BACKUP_DIR="${BACKUP_DIR:-$REMOTE_DIR/backups}"
 COMPOSE=(docker compose -f "$REMOTE_DIR/src/docker/docker-compose.prod.yml" --env-file "$REMOTE_DIR/.env")
+if [[ -f "$REMOTE_DIR/backup.env" ]]; then source "$REMOTE_DIR/backup.env"; fi
+# 用户暂缓备份:默认不创建目录、不连接数据库、不复制文件。
+# 重新启用须明确设置BACKUP_ENABLED=1;跳过备份不能被当作迁移前备份成功。
+if [[ "${BACKUP_ENABLED:-0}" != 1 ]]; then
+  if [[ "$MODE" == predeploy ]]; then
+    echo '备份已暂缓,自动迁移停止;恢复备份后再部署。' >&2
+    exit 78
+  fi
+  echo '备份已暂缓,未执行数据库或文件备份。'
+  exit 0
+fi
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
-if [[ -f "$REMOTE_DIR/backup.env" ]]; then source "$REMOTE_DIR/backup.env"; fi
 RUN_ID="$(date -u +%Y-%m-%dT%H-%M-%SZ)-$MODE-$$"
 STAGE="$BACKUP_DIR/.partial/$RUN_ID"
 RUNNER=("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint node
