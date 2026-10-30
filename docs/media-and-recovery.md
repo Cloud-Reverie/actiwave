@@ -20,7 +20,7 @@ DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑
 
 ## 备份协议
 
-生产入口scripts/backup.sh [daily|weekly|predeploy]，仅BACKUP_ENABLED=1时执行。默认daily/weekly直接跳过，不创建目录或执行外部命令；predeploy返回78，保留备份未完成则不自动迁移的原有保护。宿主只需Docker Compose、gzip、SSH与rsync；Node和postgres驱动使用server镜像，pg_dump使用Postgres 17容器。监控挂载/backups只读，协调器使用独立/backup-work写挂载，避免Compose同目标只读挂载冲突。
+生产入口scripts/backup.sh [daily|weekly|predeploy]，仅BACKUP_ENABLED=1时执行。默认所有模式明确跳过并返回0，不创建目录或执行外部命令；部署继续自动执行未应用迁移，成功再启动新版服务。已开启备份却执行失败、或迁移失败时仍阻断上线。宿主只需Docker Compose、gzip、SSH与rsync；Node和postgres驱动使用server镜像，pg_dump使用Postgres 17容器。监控挂载/backups只读，协调器使用独立/backup-work写挂载，避免Compose同目标只读挂载冲突。
 
 1. Postgres会话锁序列化备份与滚动保留；原子取得c_file_control备份租约，15秒续租、2分钟失效，复制期间GC不能开始回收。旧库没有控制表时仍支持迁移前备份，当时GC尚未启用。
 2. 在同一Repeatable Read只读事务导出Postgres快照。pg_dump使用该快照，业务关键行数、迁移记录、文件清单都从该事务读取。

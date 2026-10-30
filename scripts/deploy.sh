@@ -53,8 +53,8 @@ echo "== 3/6 构建镜像(增量)"
 # 给运行中旧镜像保留稳定标签,避免构建覆盖标签后被 prune 当悬空镜像删掉。
 ssh "$HOST" "set -eu; cd $REMOTE_DIR/src; for service in server web agent; do image=\$($COMPOSE images -q \"\$service\"); if [ -n \"\$image\" ]; then docker image tag \"\$image\" \"actiwave-rollback/\$service:previous\"; fi; done; $COMPOSE build"
 
-echo "== 4/6 迁移前快照 + 迁移 + seed(先于服务启动;幂等)"
-# 备份失败必须阻断迁移;首次部署须显式声明,且证明数据卷不存在。
+echo "== 4/6 可选备份 + 自动迁移 + seed(先于服务启动;幂等)"
+# 备份关闭时跳过,开启后失败才阻断迁移;首次部署须显式声明且证明数据卷不存在。
 if [[ "$INITIAL_DEPLOYMENT" == true ]]; then
   ssh "$HOST" "set -eu; docker info >/dev/null; existing=\$(docker volume ls --filter 'name=^actiwave-prod_pgdata$' --format '{{.Name}}'); test -z \"\$existing\" || { echo '拒绝跳过备份:数据库卷已经存在' >&2; exit 1; }; cd $REMOTE_DIR/src; $COMPOSE up -d --wait postgres"
 else

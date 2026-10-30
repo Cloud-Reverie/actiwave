@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一致数据库快照 + 不可变文件增量池 + 受控密钥副本;失败必须阻断部署。
+# 可选的一致快照备份;关闭时跳过,开启后失败必须阻断部署。
 set -euo pipefail
 umask 077
 MODE="${1:-daily}"
@@ -9,13 +9,9 @@ BACKUP_DIR="${BACKUP_DIR:-$REMOTE_DIR/backups}"
 COMPOSE=(docker compose -f "$REMOTE_DIR/src/docker/docker-compose.prod.yml" --env-file "$REMOTE_DIR/.env")
 if [[ -f "$REMOTE_DIR/backup.env" ]]; then source "$REMOTE_DIR/backup.env"; fi
 # 用户暂缓备份:默认不创建目录、不连接数据库、不复制文件。
-# 重新启用须明确设置BACKUP_ENABLED=1;跳过备份不能被当作迁移前备份成功。
+# 重新启用须明确设置BACKUP_ENABLED=1;关闭备份不影响自动数据库迁移。
 if [[ "${BACKUP_ENABLED:-0}" != 1 ]]; then
-  if [[ "$MODE" == predeploy ]]; then
-    echo '备份已暂缓,自动迁移停止;恢复备份后再部署。' >&2
-    exit 78
-  fi
-  echo '备份已暂缓,未执行数据库或文件备份。'
+  echo '备份已暂缓,按配置跳过(未生成备份),不影响后续数据库迁移。'
   exit 0
 fi
 mkdir -p "$BACKUP_DIR"

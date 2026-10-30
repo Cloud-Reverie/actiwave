@@ -38,7 +38,7 @@ it.each(['daily','weekly','predeploy'])('备份默认暂缓:%s不创建备份或
   delete testEnv.BACKUP_ENABLED;
   const child=spawn('bash',[resolve(import.meta.dirname,'../../../scripts/backup.sh'),mode],{env:testEnv,stdio:'ignore',timeout:5000});
   const code=await new Promise<number|null>((done,fail)=>{child.once('error',fail);child.once('close',done);});
-  expect(code).toBe(mode==='predeploy'?78:0);
+  expect(code).toBe(0);
   await expect(access(log)).rejects.toThrow();
   await expect(access(join(root,'backups'))).rejects.toThrow();
  }finally{await rm(root,{recursive:true,force:true});}
