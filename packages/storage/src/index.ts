@@ -7,13 +7,15 @@
  * server 与 agent 必须同配,否则产物与元数据落进不同存储。FakeStorage 为单测第二实现,
  * 同时钉住「换后端不需要改业务代码」的抽象完整性。
  */
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export interface StorageAdapter {
   readonly name: string;
   put(key: string, body: Uint8Array, contentType?: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
+  /** 保留源 key 的复制,用于引用迁移前的安全采纳。 */
+  copy(fromKey: string, toKey: string): Promise<void>;
   /** 转正:tmp/ 前缀产物移动到正式 key(local=rename;S3=copyObject+delete) */
   move(fromKey: string, toKey: string): Promise<void>;
   /** 删除文件(幂等:不存在不报错;资产删除/覆盖清理用) */
@@ -50,6 +52,12 @@ export class LocalDiskStorage implements StorageAdapter {
     return new Uint8Array(await readFile(this.path(key)));
   }
 
+  async copy(fromKey: string, toKey: string): Promise<void> {
+    const to = this.path(toKey);
+    await mkdir(dirname(to), { recursive: true });
+    await copyFile(this.path(fromKey), to);
+  }
+
   async move(fromKey: string, toKey: string): Promise<void> {
     const to = this.path(toKey);
     await mkdir(dirname(to), { recursive: true });
@@ -79,6 +87,11 @@ export class FakeStorage implements StorageAdapter {
     const body = this.files.get(assertSafeKey(key));
     if (!body) throw new Error(`存储 key 不存在: ${key}`);
     return body;
+  }
+
+  async copy(fromKey: string, toKey: string): Promise<void> {
+    const body = await this.get(fromKey);
+    this.files.set(assertSafeKey(toKey), body.slice());
   }
 
   async move(fromKey: string, toKey: string): Promise<void> {

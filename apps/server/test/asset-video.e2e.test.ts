@@ -70,6 +70,8 @@ function recordingQueue() {
       return `job-${sent.length}`;
     },
     on: async () => {},
+    fetch: async () => [],
+    complete: async () => {},
   };
   return { queue, sent };
 }
@@ -277,7 +279,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     await pg`
       insert into c_assets (id, project_id, kind, status, provenance, source, created_by)
       values (${id}::uuid, ${projectId}::uuid, 'video', 'generating',
-        ${JSON.stringify({ prompt: "x", skill: "video.beat", durationSec: 6, firstFrameAssetId: frameAssetId, vendorTaskId: "mock-lost", submittedAt: new Date().toISOString() })}::jsonb,
+        ${JSON.stringify({ prompt: "x", skill: "video.beat", durationSec: 6, firstFrameAssetId: frameAssetId, vendorTaskId: "mock-lost", submittedAt: new Date(Date.now() - 60 * 60_000).toISOString() })}::jsonb,
         'ai', (select id from users where username = ${maker} limit 1))
     `;
     const res = await app.inject({
@@ -286,8 +288,10 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
-    const rows = await pg`select status from c_assets where id = ${id}`;
+    const rows = await pg`select status, provenance from c_assets where id = ${id}`;
     expect(rows[0]!.status).toBe("generating");
+    expect(Date.parse(rows[0]!.provenance.submittedAt)).toBeLessThan(Date.now() - 50 * 60_000);
+    expect(Date.parse(rows[0]!.provenance.pollStartedAt)).toBeGreaterThan(Date.now() - 10_000);
     // worker poll:Mock 立即 succeeded → ready(续传链路完整)
     const { createStorage } = await import("@actiwave/storage");
     const storage = createStorage();
@@ -298,7 +302,32 @@ describe("视频生成 e2e(ADR-027)", () => {
     await db.$client.end({ timeout: 2 });
   });
 
+  it("retry:超时 failed 视频刷新续查窗口,仍沿用原渠道任务", async () => {
+    const id = randomUUID();
+    const submittedAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    await pg`insert into c_assets (id, project_id, kind, status, provenance, source, created_by)
+      values (${id}::uuid, ${projectId}::uuid, 'video', 'failed',
+        ${JSON.stringify({ prompt: "x", skill: "video.beat", durationSec: 6, vendorTaskId: "mock-timed-out", submittedAt })}::jsonb,
+        'ai', (select id from users where username = ${maker} limit 1))`;
+    const retry = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${id}/retry`, headers: { authorization: `Bearer ${token}` } });
+    expect(retry.statusCode).toBe(200);
+    const db = createDb(process.env.DATABASE_URL!, 1);
+    try {
+      const { createStorage } = await import("@actiwave/storage");
+      // 没有首帧参数;若误走 submit 会失败,只有 query 既有任务才能成功。
+      await processVideoJob(id, { db, queue: recordingQueue().queue, appSecret, storage: createStorage() });
+      const [row] = await pg`select status, provenance from c_assets where id = ${id}`;
+      expect(row!.status).toBe("ready");
+      expect(row!.provenance.vendorTaskId).toBe("mock-timed-out");
+      expect(row!.provenance.submittedAt).toBe(submittedAt);
+    } finally {
+      await db.$client.end({ timeout: 2 });
+    }
+  });
+
+  let originalVideoUrl: string;
   it("adopt:视频任务转正进 AI 根目录,显示名带拍号", async () => {
+    originalVideoUrl = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/assets/${videoAssetId}`, headers: { authorization: `Bearer ${token}` } })).json().url;
     const res = await app.inject({
       method: "POST",
       url: `/api/creator/projects/${projectId}/assets/${videoAssetId}/adopt`,
@@ -315,6 +344,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(file).toBeTruthy();
     expect(file.kind).toBe("video");
     expect(file.path).toMatch(/^AI\//);
+    expect((await app.inject({ method: "GET", url: originalVideoUrl })).statusCode).toBe(200);
   });
 
   it("adopt 幂等:已转正资产再 adopt 直接返回现址(不重复 move)", async () => {

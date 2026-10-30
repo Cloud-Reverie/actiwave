@@ -11,11 +11,8 @@ import {
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
-import { Semaphore } from "../../common/semaphore";
-import { WizardService, type WizardGenerateEvent } from "./wizard.service";
-
-/** 向导 SSE 并发上限(ADR-041):与 skill SSE 共用 4 槽上限(wizard 内部串行 3 段 skill) */
-const wizardSlots = new Semaphore(4, 30_000);
+import { generationSlots, GenerationStream } from "../../common/generation-stream";
+import { WizardService } from "./wizard.service";
 
 /**
  * 新建项目 AI 引导向导(ADR-038):/api/creator/projects/wizard*。
@@ -41,30 +38,25 @@ export class WizardController {
     @Body(new ZodValidationPipe(WizardGenerateInputSchema)) input: WizardGenerateInput,
     @Res() res: FastifyReply,
   ): Promise<void> {
-    res.raw.setHeader("content-type", "text/event-stream");
-    res.raw.setHeader("cache-control", "no-cache");
-    res.raw.setHeader("connection", "keep-alive");
-    res.raw.flushHeaders?.();
-    const write = (ev: WizardGenerateEvent): void => {
-      res.raw.write(`data: ${JSON.stringify(ev)}\n\n`);
-    };
-    // 并发上限(ADR-041):拿不到槽位 429(不进 SSE,前端按普通失败处理)
-    let release: () => void;
+    const stream = new GenerationStream(res);
+    let release: (() => void) | undefined;
     try {
-      release = await wizardSlots.acquire();
-    } catch (err) {
-      res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限,请稍后重试" });
-      return;
-    }
-    const heartbeat = setInterval(() => write({ type: "ping" }), 15_000);
-    try {
-      await this.wizard.generate(user, input, write);
-    } catch (err) {
-      write({ type: "error", message: err instanceof Error ? err.message : "生成失败,请重试" });
+      try {
+        release = await generationSlots.acquire(stream.signal);
+      } catch (err) {
+        if (!stream.signal.aborted) res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
+        return;
+      }
+      if (stream.signal.aborted) return;
+      stream.open();
+      try {
+        await this.wizard.generate(user, input, ev => stream.write(ev), stream.signal);
+      } catch (err) {
+        stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败,请重试" });
+      }
     } finally {
-      clearInterval(heartbeat);
-      res.raw.end();
-      release();
+      stream.finish();
+      release?.();
     }
   }
 

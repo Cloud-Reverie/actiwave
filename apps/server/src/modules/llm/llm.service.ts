@@ -472,8 +472,9 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T> } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal } = {},
   ): Promise<{ data: T; usage?: TokenUsage }> {
+    opts.signal?.throwIfAborted();
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
     // 成本闸门(ADR-041):超限抛 403(个人)/503(平台),由调用方转错误事件
@@ -483,6 +484,7 @@ export class LlmService {
     // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认——skill 页所见即所得,路由退为渠道默认
     const req = this.fitRequest(resolved.provider, resolved.model, skill, {
       model: resolved.model,
+      signal: opts.signal,
       messages,
       maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
       temperature:

@@ -44,7 +44,7 @@ export function WorkRemixButton({ workId, disabled = false }: { workId: string; 
 
   if (disabled) {
     return (
-      <button type="button" className="btn btn-violet" disabled title="作者未开放改编">
+      <button type="button" className="btn btn-violet" disabled title="安全改编功能升级中;作者重新发布并生成创作快照后可改编">
         我要改编
       </button>
     );

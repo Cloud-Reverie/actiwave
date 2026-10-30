@@ -424,8 +424,6 @@ export class AssetsService implements OnModuleInit {
    * 且对「generating 但轮询 job 丢失」的在途任务允许手动续传(status 保持 generating)。
    */
   async retry(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
-    // 成本闸门(ADR-041):入队前判额度(图/视频按次计费,超限 403/503)
-    await this.quota.assertAllowed(user.id);
     const row = (
       await db
         .select({ id: cAssets.id, status: cAssets.status, kind: cAssets.kind, provenance: cAssets.provenance })
@@ -437,9 +435,16 @@ export class AssetsService implements OnModuleInit {
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     const isVideo = row.kind === "video";
     const hasVendorTask = Boolean((row.provenance as { vendorTaskId?: string } | null)?.vendorTaskId);
+    // 续查已提交视频不产生新的生成费用;额度不足不能阻止取回已付费产物。
+    if (!isVideo || !hasVendorTask) await this.quota.assertAllowed(user.id);
+    const resumedProvenance = {
+      ...(row.provenance as Record<string, unknown> | null),
+      pollStartedAt: new Date().toISOString(),
+    };
     if (row.status !== "failed") {
       // 视频在途任务的轮询 job 丢失(进程被杀/agent 重启瞬间)时手动续传;其余状态不允
       if (isVideo && hasVendorTask && row.status === "generating") {
+        await db.update(cAssets).set({ provenance: resumedProvenance, updatedAt: new Date() }).where(eq(cAssets.id, assetId));
         const jobId = await queue.send(assetVideoJob, { assetId });
         if (!jobId) throw new ServiceUnavailableException("生成服务暂时不可用,请稍后重试");
         return { ok: true };
@@ -451,7 +456,7 @@ export class AssetsService implements OnModuleInit {
       // (置回 pending 会被 worker 重新 submit,渠道侧重复扣费)
       await db
         .update(cAssets)
-        .set({ status: hasVendorTask ? "generating" : "pending", meta: null, updatedAt: new Date() })
+        .set({ status: hasVendorTask ? "generating" : "pending", provenance: resumedProvenance, meta: null, updatedAt: new Date() })
         .where(eq(cAssets.id, assetId));
       try {
         const jobId = await queue.send(assetVideoJob, { assetId });
@@ -728,7 +733,7 @@ export class AssetsService implements OnModuleInit {
     return { items };
   }
 
-  /** 采纳:tmp → 正式 key(脱离生命周期过期);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
+  /** 采纳:tmp 复制到正式 key(迁移期保留旧 URL);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
    *  同时物化 AI/{实体名} 系统目录并挂 folderId(ADR-025 资产库归类)。 */
   async adopt(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
     const hit = (
@@ -761,7 +766,7 @@ export class AssetsService implements OnModuleInit {
       // 视频(ADR-027):单文件转正,无槽位回填;显示名按拍号,落 AI 根
       const prov = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
       const label = prov.beatId ? `视频·${prov.shotId ?? "?"} 拍${String(prov.beatId).replace(/^beat[-_]?/i, "")}` : "视频";
-      await storage.move(row.storageKey, finalKey);
+      await storage.copy(row.storageKey, finalKey);
       await db
         .update(cAssets)
         .set({ storageKey: finalKey, folderId: folder.id, displayName: label, updatedAt: new Date() })
@@ -771,7 +776,7 @@ export class AssetsService implements OnModuleInit {
     if (items.length > 0) {
       // 组图:逐文件转正,storageKey 保持目录前缀语义
       for (const it of items) {
-        if (it.ext) await storage.move(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
+        if (it.ext) await storage.copy(`${row.storageKey}/${it.slot}.${it.ext}`, `${finalKey}/${it.slot}.${it.ext}`);
       }
       await db
         .update(cAssets)
@@ -781,7 +786,7 @@ export class AssetsService implements OnModuleInit {
       const first = items.find((it) => it.ext);
       return { ok: true, url: first ? (this.itemUrl(finalKey, first) ?? "") : "" };
     }
-    await storage.move(row.storageKey, finalKey);
+    await storage.copy(row.storageKey, finalKey);
     await db
       .update(cAssets)
       .set({ storageKey: finalKey, folderId: folder.id, displayName, updatedAt: new Date() })
@@ -1135,7 +1140,7 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 删除上传资产(连带存储文件):AI 产物只读;被实体卡槽位/作品封面引用时 409(message 带引用清单)。
+   * 删除上传资产的逻辑记录(迁移期保留物理文件):AI 产物只读;被实体卡槽位/作品封面引用时 409(message 带引用清单)。
    */
   async deleteAsset(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: boolean }> {
     await this.assertOwnedProject(user, projectId);
@@ -1169,19 +1174,8 @@ export class AssetsService implements OnModuleInit {
     if (proj?.styleRef === assetId) refs.push("画风参考图");
     if (refs.length > 0) throw new ConflictException(`资产仍被引用:${refs.join(";")}`);
 
-    const items = this.itemsOf(row.provenance).filter((it) => it.ext);
-    try {
-      if (row.storageKey) {
-        if (items.length > 0) {
-          for (const it of items) await storage.delete(`${row.storageKey}/${it.slot}.${it.ext}`);
-        } else {
-          await storage.delete(row.storageKey);
-        }
-      }
-    } catch (err) {
-      // 文件清理失败不阻塞行删除(孤儿文件由存储生命周期兜底);行删了引用方就已安全
-      log.error(`删除文件失败`, { assetId, err: err instanceof Error ? err.message : err });
-    }
+    // ADR-042/W1:共享文件和历史快照尚无完整引用表,只删逻辑记录。
+    // W5 回填/校验和备份演练完成前禁止物理清理(包括 tmp 旧地址)。
     await db.delete(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)));
     return { ok: true };
   }

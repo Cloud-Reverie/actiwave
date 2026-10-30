@@ -16,8 +16,10 @@
 set -euo pipefail
 
 SERVER_ARG=""
+INITIAL_DEPLOYMENT=false
 for arg in "$@"; do
   case "$arg" in
+    --initial-deployment) INITIAL_DEPLOYMENT=true ;;
     --server=*) SERVER_ARG="${arg#*=}" ;;
     *)          echo "未知参数: $arg"; echo "用法: ./scripts/deploy.sh --server=user@host"; exit 1 ;;
   esac
@@ -48,26 +50,31 @@ echo "== 2/6 确保服务器 .env(首次生成随机密钥)"
 ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_SECRET=%s\nAPP_SECRET=%s\nSEED_ADMIN_PASSWORD=%s\nJWT_EXPIRES_IN=7d\n' \"\$(openssl rand -hex 16)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 32)\" \"\$(openssl rand -hex 8)\" > $REMOTE_DIR/.env; echo '   已生成 .env(随机 PGPASSWORD / JWT_SECRET / APP_SECRET / SEED_ADMIN_PASSWORD)')"
 
 echo "== 3/6 构建镜像(增量)"
-ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE build"
+# 给运行中旧镜像保留稳定标签,避免构建覆盖标签后被 prune 当悬空镜像删掉。
+ssh "$HOST" "set -eu; cd $REMOTE_DIR/src; for service in server web agent; do image=\$($COMPOSE images -q \"\$service\"); if [ -n \"\$image\" ]; then docker image tag \"\$image\" \"actiwave-rollback/\$service:previous\"; fi; done; $COMPOSE build"
 
 echo "== 4/6 迁移前快照 + 迁移 + seed(先于服务启动;幂等)"
-# 迁移前快照只留最新 1 份(ADR-041);首次部署库未起则跳过
-ssh "$HOST" "$REMOTE_DIR/src/scripts/backup.sh predeploy || echo '   (库未运行,跳过预部署快照——首次部署属正常)'"
+# 备份失败必须阻断迁移;首次部署须显式声明,且证明数据卷不存在。
+if [[ "$INITIAL_DEPLOYMENT" == true ]]; then
+  ssh "$HOST" "set -eu; docker info >/dev/null; existing=\$(docker volume ls --filter 'name=^actiwave-prod_pgdata$' --format '{{.Name}}'); test -z \"\$existing\" || { echo '拒绝跳过备份:数据库卷已经存在' >&2; exit 1; }; cd $REMOTE_DIR/src; $COMPOSE up -d --wait postgres"
+else
+  ssh "$HOST" "$REMOTE_DIR/src/scripts/backup.sh predeploy"
+fi
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE run --rm server node scripts/migrate.mjs && $COMPOSE run --rm server node scripts/seed.mjs"
 
 echo "== 4.5/6 启动服务"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
-echo "== 4.7/6 Docker 清理 + 磁盘水位检查(P-48:旧镜像不清理曾打满磁盘致 postgres PANIC)"
-# 镜像 prune -a 只删未被运行容器引用的旧构建(回滚走 git 重建);死容器一并清
-ssh "$HOST" "docker image prune -a -f >/dev/null && docker container prune -f >/dev/null; df -h / | awk 'NR==2 {gsub(/%/,\"\",\$5); print \"   磁盘使用 \" \$5 \"%\"; if (\$5+0 > 80) print \"   ⚠️ 磁盘超 80%,请人工检查大文件\"}'"
-
 echo "== 5/6 宿主 nginx 配置 + 备份 cron + 重载"
 ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'; cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   备份 cron 已安装(每日 03:30)'"
 
 echo "== 6/6 验证"
-ssh "$HOST" "curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health/deep >/dev/null && echo '   ← 源站 80 OK(deep)'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health/deep >/dev/null && echo '   ← 源站 443 OK(deep)'"
-curl -sf "https://$DOMAIN/api/health/deep" && echo "   ← https://$DOMAIN 端到端 OK(deep)"
+ssh "$HOST" "set -eu; curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 80 OK(deep)'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 443 OK(deep)'"
+curl -sf "https://$DOMAIN/api/health/deep"
+echo "   ← https://$DOMAIN 端到端 OK(deep)"
+
+# 仅清理悬空构建缓存,保留上一版本镜像以便回滚;必须在健康检查通过后执行。
+ssh "$HOST" "docker image prune -f >/dev/null; df -h /"
 
 echo ""
 echo "✓ 部署完成 → https://$DOMAIN"

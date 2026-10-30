@@ -28,6 +28,14 @@ describe("StorageAdapter 通用语义", () => {
         await expect(s.get("nope.bin")).rejects.toThrow();
       });
 
+      it("copy 保留旧 URL,新旧内容一致", async () => {
+        const s = await make();
+        await s.put("p1/tmp/x.png", new Uint8Array([9]));
+        await s.copy("p1/tmp/x.png", "p1/assets/x.png");
+        expect(await s.get("p1/assets/x.png")).toEqual(new Uint8Array([9]));
+        expect(await s.get("p1/tmp/x.png")).toEqual(new Uint8Array([9]));
+      });
+
       it("move 转正:旧 key 失效,新 key 可读", async () => {
         const s = await make();
         await s.put("p1/tmp/x.png", new Uint8Array([9]));

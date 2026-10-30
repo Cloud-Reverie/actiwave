@@ -255,6 +255,21 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(bundleV9.statusCode).toBe(404);
   });
 
+  it("发布后新增秘密草稿:改编 API 拒绝,不创建副本,公开入口禁用按钮", async () => {
+    await pg`update c_projects set allow_remix = true where id = ${projectId}`;
+    await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: auth(),
+      payload: { type: "character", name: "未发布秘密人物", profile: "不可泄露" } });
+    const other = await registerAndBecomeCreator(uniqueUsername("remixer"));
+    const before = await pg`select count(*)::int as n from c_projects`;
+    const remix = await app.inject({ method: "POST", url: `/api/works/${projectId}/remix`, headers: { authorization: `Bearer ${other}` }, payload: {} });
+    expect(remix.statusCode).toBe(409);
+    expect(remix.json().message).toContain("创作快照");
+    expect((await pg`select count(*)::int as n from c_projects`)[0]!.n).toBe(before[0]!.n);
+    expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(false);
+    const list = (await app.inject({ method: "GET", url: "/api/works?limit=50" })).json();
+    expect(list.items.find((w: { id: string }) => w.id === projectId).remixable).toBe(false);
+  });
+
   it("导出产物 done → works 列表/详情带 downloads(下载弹层数据源)", async () => {
     const created = await app.inject({
       method: "POST",

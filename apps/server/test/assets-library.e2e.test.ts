@@ -307,7 +307,39 @@ describe("资产库 e2e(ADR-025)", () => {
     expect(bad.statusCode).toBe(400);
   });
 
-  it("清空槽位 → 引用移除;被引用资产删除 → 409;清空后删除 → 200 且文件清除", async () => {
+  it("采纳复制失败不改资产地址,原文件仍保留", async () => {
+    const id = randomUUID();
+    const key = `${projectId}/tmp/${id}`;
+    const { createStorage } = await import("@actiwave/storage");
+    const storage = createStorage();
+    await storage.put(`${key}/full_front.png`, PNG);
+    await pg`insert into c_assets (id, project_id, kind, status, source, storage_key, provenance)
+      values (${id}::uuid, ${projectId}::uuid, 'image', 'ready', 'ai', ${key},
+        ${pg.json({ items: [{ slot: "full_front", prompt: "p", ext: "png" }, { slot: "full_back", prompt: "p", ext: "png" }] })})`;
+    const adopt = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${id}/adopt`, headers: { authorization: `Bearer ${token}` } });
+    expect(adopt.statusCode).toBe(500);
+    expect((await pg`select storage_key from c_assets where id = ${id}`)[0]!.storage_key).toBe(key);
+    expect(await storage.get(`${key}/full_front.png`)).toEqual(new Uint8Array(PNG));
+  });
+
+  it("改编者删除共享资产引用,原作者文件仍可读取", async () => {
+    const otherProject = await app.inject({ method: "POST", url: "/api/creator/projects", headers: { authorization: `Bearer ${intruderToken}` }, payload: { title: "共享引用测试" } });
+    const id = randomUUID();
+    await pg`insert into c_assets (id, project_id, kind, status, source, storage_key)
+      select ${id}::uuid, ${otherProject.json().id}::uuid, kind, status, source, storage_key from c_assets where id = ${uploadedAssetId}`;
+    const file = await pg`select storage_key from c_assets where id = ${uploadedAssetId}`;
+    const url = `/api/files/${file[0]!.storage_key}`;
+    const before = await app.inject({ method: "GET", url });
+    expect(before.statusCode).toBe(200);
+    const deleted = await app.inject({ method: "DELETE", url: `/api/creator/projects/${otherProject.json().id}/assets/${id}`, headers: { authorization: `Bearer ${intruderToken}` } });
+    expect(deleted.statusCode).toBe(200);
+    expect(await pg`select id from c_assets where id = ${id}`).toHaveLength(0);
+    const after = await app.inject({ method: "GET", url });
+    expect(after.statusCode).toBe(200);
+    expect(after.rawPayload).toEqual(before.rawPayload);
+  });
+
+  it("清空槽位 → 引用移除;被引用资产删除 → 409;清空后删除 → 200,保留共享文件", async () => {
     const auth = { authorization: `Bearer ${token}` };
     const del1 = await app.inject({ method: "DELETE", url: `/api/creator/projects/${projectId}/assets/${uploadedAssetId}`, headers: auth });
     expect(del1.statusCode).toBe(409); // portrait 槽位正引用它
@@ -322,12 +354,12 @@ describe("资产库 e2e(ADR-025)", () => {
     expect(clear.statusCode).toBe(200);
     expect(clear.json().media.slots.find((s: { slot: string }) => s.slot === "portrait")).toBeUndefined();
 
-    // 清空后可删;删除后文件直出 404
+    // 清空后可删逻辑记录;迁移期必须保留旧 URL(其他项目/历史发布可能引用)。
     const files = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/assets/files`, headers: auth });
     const url = files.json().files.find((f: { path: string }) => f.path === "hero 主角")?.url;
     const del2 = await app.inject({ method: "DELETE", url: `/api/creator/projects/${projectId}/assets/${uploadedAssetId}`, headers: auth });
     expect(del2.statusCode).toBe(200);
-    expect((await app.inject({ method: "GET", url })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(200);
   });
 
   // ---------- 采纳自动归类(AI 子树) ----------

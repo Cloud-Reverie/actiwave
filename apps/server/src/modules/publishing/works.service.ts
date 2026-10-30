@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { cAssets, cCodexEntities, cExportJobs, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from "@actiwave/db";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { cAssets, cExportJobs, cProjects, cProjectVersions, users } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { storage } from "../../infra/storage";
 import type { RemixSource, WorkDownload, WorksDetail, WorksListItem } from "@actiwave/api";
@@ -77,7 +77,7 @@ export class WorksService {
         latestVersion: latest?.version ?? 0,
         publishedAt: (latest?.publishedAt ?? new Date(0)).toISOString(),
         downloads: downloadsOf.get(r.id) ?? [],
-        remixable: r.allowRemix,
+        remixable: false,
         remixSource: (r.remixSource as RemixSource | null) ?? null,
       };
     });
@@ -122,7 +122,7 @@ export class WorksService {
       publishedAt: (publishedAt?.publishedAt ?? new Date(0)).toISOString(),
       premise: row.premise,
       downloads: downloadsOf.get(row.id) ?? [],
-      remixable: row.allowRemix,
+      remixable: false,
       remixSource: (row.remixSource as RemixSource | null) ?? null,
     };
   }
@@ -143,136 +143,20 @@ export class WorksService {
     return { version: v, bundle: found.bundle as PlayBundle };
   }
 
-  /**
-   * 「我要改编」:复制公开作品到调用者作品库(2026-09-11)。
-   * 前置:published+public+allowRemix(消费域语义;未开放=403)。
-   * 复制范围:c_projects 行(重置 draft/private/allowRemix=false)+ 三张内容表(实体/分镜/分支图)
-   * + ready 资产行(共享引用源文件,storageKey 原样;源作品删除后改编作品资产失效,已知权衡);
-   * 版本表从空开始(首次发布=v1)。remixSource 快照落库,改编品封面角标持久可示。
-   */
+  /** W1 迁移期暂停改编;W6 只允许从发布源快照复制。 */
   async remix(workId: string, user: AuthUser): Promise<{ projectId: string }> {
-    // 源作品与作者(join users:昵称进快照展示,ownerId 供 @作者 链接)
     const [src] = await db
-      .select({
-        id: cProjects.id,
-        title: cProjects.title,
-        synopsis: cProjects.synopsis,
-        coverAssetId: cProjects.coverAssetId,
-        premise: cProjects.premise,
-        stylePrompt: cProjects.stylePrompt,
-        styleRefAssetId: cProjects.styleRefAssetId,
-        genResolution: cProjects.genResolution,
-        genMaxShotMs: cProjects.genMaxShotMs,
-        genModel: cProjects.genModel,
-        variables: cProjects.variables,
-        selection: cProjects.selection,
-        status: cProjects.status,
-        visibility: cProjects.visibility,
-        allowRemix: cProjects.allowRemix,
-        ownerId: cProjects.ownerId,
-        authorNickname: users.nickname,
-      })
+      .select({ status: cProjects.status, visibility: cProjects.visibility, allowRemix: cProjects.allowRemix })
       .from(cProjects)
-      .innerJoin(users, eq(users.id, cProjects.ownerId))
       .where(eq(cProjects.id, workId));
     if (!src || src.status !== "published" || src.visibility !== "public") {
       throw new NotFoundException("作品不存在或未公开");
     }
     if (!src.allowRemix) throw new ForbiddenException("作者未开放改编");
 
-    const remixSource: RemixSource = {
-      projectId: src.id,
-      title: src.title,
-      authorNickname: src.authorNickname,
-      authorId: src.ownerId,
-    };
-
-    // 源内容(实体卡 / 分镜 / 分支图)与 ready 资产行:全部在同一事务内拷入新项目
-    return await db.transaction(async (tx) => {
-      const [newProject] = await tx
-        .insert(cProjects)
-        .values({
-          ownerId: user.id,
-          title: src.title,
-          synopsis: src.synopsis,
-          premise: src.premise,
-          stylePrompt: src.stylePrompt,
-          variables: src.variables,
-          selection: src.selection,
-          genResolution: src.genResolution,
-          genMaxShotMs: src.genMaxShotMs,
-          genModel: src.genModel,
-          // status=draft / visibility=private / allowRemix=false 走列默认
-          remixSource,
-        })
-        .returning({ id: cProjects.id });
-      const projectId = newProject!.id;
-
-      // 资产共享引用拷贝(ready;pending/generating/failed 不拷):新 id + 新项目,storageKey 原样
-      const srcAssets = await tx
-        .select()
-        .from(cAssets)
-        .where(and(eq(cAssets.projectId, src.id), eq(cAssets.status, "ready")));
-      const oldToNew = new Map<string, string>(); // 旧 assetId → 新 assetId(引用 remap 用)
-      for (const a of srcAssets) {
-        const { id: _oldId, projectId: _oldPid, createdBy: _oldBy, folderId: _oldFolder, createdAt: _c, updatedAt: _u, ...rest } = a;
-        const [row] = await tx
-          .insert(cAssets)
-          .values({ ...rest, projectId, folderId: null, createdBy: user.id })
-          .returning({ id: cAssets.id });
-        oldToNew.set(a.id, row!.id);
-      }
-      const remap = (oldId: string | null | undefined): string | null => (oldId ? (oldToNew.get(oldId) ?? null) : null);
-
-      // 实体卡(doc 深拷:visual.slots[].asset.assetId remap;源槽位资产未拷则置占位,保持 EntityCard schema 合法)
-      const srcCodex = await tx.select().from(cCodexEntities).where(eq(cCodexEntities.projectId, src.id));
-      for (const e of srcCodex) {
-        const doc = structuredClone(e.doc) as {
-          visual?: { slots?: Array<{ asset?: { assetId?: string } }> };
-          [k: string]: unknown;
-        };
-        if (doc.visual?.slots) {
-          for (const slot of doc.visual.slots) {
-            if (slot.asset?.assetId) {
-              slot.asset.assetId = oldToNew.get(slot.asset.assetId) ?? "__remix_pending__"; // 占位:槽位留存待重新生成
-            }
-          }
-        }
-        await tx.insert(cCodexEntities).values({ projectId, type: e.type, slug: e.slug, name: e.name, doc });
-      }
-
-      // 分镜(doc 深拷:bgm.asset.assetId remap;beats/choices/effects 原样)
-      const srcShots = await tx.select().from(cShots).where(eq(cShots.projectId, src.id));
-      for (const s of srcShots) {
-        const doc = structuredClone(s.doc) as { bgm?: { asset?: { assetId?: string } }; [k: string]: unknown };
-        if (doc.bgm?.asset?.assetId) {
-          const mapped = oldToNew.get(doc.bgm.asset.assetId);
-          if (mapped) doc.bgm.asset.assetId = mapped;
-          else delete doc.bgm.asset;
-        }
-        await tx.insert(cShots).values({ projectId, slug: s.slug, title: s.title, doc });
-      }
-
-      // 分支图(一线一行;doc/layout 原样)
-      const srcGraphs = await tx.select().from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, src.id));
-      for (const g of srcGraphs) {
-        await tx.insert(cStoryboardMaps).values({
-          projectId,
-          storylineSlug: g.storylineSlug,
-          title: g.title,
-          doc: structuredClone(g.doc),
-          layout: g.layout ? structuredClone(g.layout) : null,
-        });
-      }
-
-      // 封面 remap(源封面资产已拷则指向新行,否则清空)
-      const newCoverId = remap(src.coverAssetId);
-      if (newCoverId !== src.coverAssetId) {
-        await tx.update(cProjects).set({ coverAssetId: newCoverId }).where(eq(cProjects.id, projectId));
-      }
-
-      return { projectId };
-    });
+    // ADR-042/W1:当前版本没有可编辑源快照,禁止从实时草稿复制。
+    // W6 上线 sourceSnapshot + 固定文件引用后再对合格版本恢复。
+    throw new ConflictException("作者重新发布并生成创作快照后可改编;安全改编功能升级中");
   }
 
   /** 批量解析封面 URL(封面=单文件资产;缺失返回缺项) */

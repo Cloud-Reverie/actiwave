@@ -12,10 +12,7 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "./llm.service";
 import { QuotaService } from "./quota.service";
 import { SKILLS, buildMessages } from "./skills";
-import { Semaphore } from "../../common/semaphore";
-
-/** SSE 生成并发上限(ADR-041):LLM 并发取决于前端触发量,进程内限流兜底 */
-const sseSlots = new Semaphore(4, 30_000);
+import { generationSlots, GenerationStream } from "../../common/generation-stream";
 
 const ProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
@@ -173,55 +170,56 @@ export class LlmSkillController {
       });
       return;
     }
-    // 并发上限(ADR-041):拿不到槽位排队 30s,超时拒绝(仍走 SSE error 事件语义)
+    // 并发上限(ADR-041):拿不到槽位排队 30s,超时在 SSE 响应头发出前返回 429
+    const stream = new GenerationStream(res);
     let release: () => void;
     try {
-      release = await sseSlots.acquire();
+      release = await generationSlots.acquire(stream.signal);
     } catch (err) {
-      res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
+      stream.finish();
+      if (!stream.signal.aborted) res.code(429).send({ message: err instanceof Error ? err.message : "生成并发已达上限" });
       return;
     }
     try {
-    // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
-    const project = await this.llm.ownedProjectContext(user, projectId);
-    const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
-    const messages = buildMessages(def, override, { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined });
-    res.raw.setHeader("content-type", "text/event-stream");
-    res.raw.setHeader("cache-control", "no-cache");
-    res.raw.setHeader("connection", "keep-alive");
-    res.raw.flushHeaders?.();
-    try {
-      // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认
-      const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
-        model: resolved.model,
-        messages,
-        maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
-        temperature:
-          override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
-      });
-      // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
-      for await (const ev of streamOrChat(resolved.provider, req)) {
-        if (ev.type === "delta") {
-          res.raw.write(`data: ${JSON.stringify({ type: "delta", text: ev.text })}\n\n`);
-        } else {
-          res.raw.write(`data: ${JSON.stringify({ type: "done", usage: ev.usage })}\n\n`);
-          if (ev.usage) {
-            void this.llm.recordUsage({
-              userId: user.id,
-              projectId,
-              skill,
-              model: resolved.model,
-              promptTokens: ev.usage.promptTokens,
-              completionTokens: ev.usage.completionTokens,
-            });
+      // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
+      const project = await this.llm.ownedProjectContext(user, projectId);
+      const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
+      const messages = buildMessages(def, override, { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined });
+      if (stream.signal.aborted) return;
+      stream.open();
+      try {
+        // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认
+        const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
+          model: resolved.model,
+          signal: stream.signal,
+          messages,
+          maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
+          temperature:
+            override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
+        });
+        // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
+        for await (const ev of streamOrChat(resolved.provider, req)) {
+          if (ev.type === "delta") {
+            stream.write({ type: "delta", text: ev.text });
+          } else {
+            stream.write({ type: "done", usage: ev.usage });
+            if (ev.usage) {
+              void this.llm.recordUsage({
+                userId: user.id,
+                projectId,
+                skill,
+                model: resolved.model,
+                promptTokens: ev.usage.promptTokens,
+                completionTokens: ev.usage.completionTokens,
+              });
+            }
           }
         }
+      } catch (err) {
+        stream.write({ type: "error", message: err instanceof Error ? err.message : "生成失败" });
       }
-    } catch (err) {
-      res.raw.write(`data: ${JSON.stringify({ type: "error", message: err instanceof Error ? err.message : "生成失败" })}\n\n`);
-    }
-    res.raw.end();
     } finally {
+      stream.finish();
       release();
     }
   }

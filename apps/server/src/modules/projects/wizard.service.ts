@@ -240,28 +240,31 @@ export class WizardService {
    * story 拆两段:单次任务小,推理模型的思考段才不会把正文挤出 token 预算(实测教训)。
    * 失败即 error 事件中断(不自动重试);心跳由 controller 定时发。
    */
-  async generate(user: AuthUser, input: WizardGenerateInput, write: (ev: WizardGenerateEvent) => void): Promise<void> {
+  async generate(user: AuthUser, input: WizardGenerateInput, write: (ev: WizardGenerateEvent) => void, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     write({ type: "stage", stage: "design", label: "构思设定集(世界观/实体/变量)…" });
     const design = (
       await this.llm.runSkillOnce(
         "wizard.design",
         { narrativeRoot: input.narrativeRoot, stylePrompt: input.stylePrompt ?? "", styleTemplate: input.styleTemplate ?? "" },
-        { userId: user.id, schema: WizardDesignSchema },
+        { userId: user.id, schema: WizardDesignSchema, signal },
       )
     ).data;
 
     const entities = design.entities.map((e) => `${e.name}(${e.type === "character" ? "人物" : e.type === "scene" ? "场景" : "道具"})`).join("、");
     const variableDesc = `${design.variable.name}(key=${design.variable.key},数值 ${design.variable.min}~${design.variable.max},初始 ${design.variable.initial};正向选择增加、负向减少,结局按其高低分流)`;
 
+    signal?.throwIfAborted();
     write({ type: "stage", stage: "shots", label: "编排故事前段(5 分镜+抉择)…" });
     const shots = (
       await this.llm.runSkillOnce(
         "wizard.story.shots",
         { title: input.title, premise: design.premise, stylePrompt: design.stylePrompt, entities, variableDesc },
-        { userId: user.id, schema: WizardStoryShotsSchema },
+        { userId: user.id, schema: WizardStoryShotsSchema, signal },
       )
     ).data;
 
+    signal?.throwIfAborted();
     write({ type: "stage", stage: "endings", label: "写双结局(正向收束/负向落点)…" });
     const shotsSummary = shots.shots.map((s, i) => `${i + 1}.${s.title}`).join(" → ");
     const choiceSummary = `${shots.choice.narration}(选项:${shots.choice.options.map((o) => `${o.label} ${o.effect > 0 ? "+" : ""}${o.effect}`).join(" / ")})`;
@@ -269,7 +272,7 @@ export class WizardService {
       await this.llm.runSkillOnce(
         "wizard.story.endings",
         { title: input.title, premise: design.premise, shotsSummary, choiceSummary, entities, variableDesc },
-        { userId: user.id, schema: WizardStoryEndingsSchema },
+        { userId: user.id, schema: WizardStoryEndingsSchema, signal },
       )
     ).data;
 

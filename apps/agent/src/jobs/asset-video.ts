@@ -39,6 +39,8 @@ interface VideoProvenance {
   vendorTaskId?: string;
   /** 提交时刻(worker 回写,轮询超时判定用) */
   submittedAt?: string;
+  /** 本轮续查起点;缺失时兼容使用 submittedAt。 */
+  pollStartedAt?: string;
   model?: string;
   /** 提交时按模型能力做的参数级适配记录(ADR-030;语义级缺失不落此,直接 failed) */
   degradations?: VideoDegradation[];
@@ -129,6 +131,7 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
             ...prov,
             vendorTaskId: taskId,
             submittedAt: new Date().toISOString(),
+            pollStartedAt: new Date().toISOString(),
             model,
             ...(degraded.degradations.length ? { degradations: degraded.degradations } : {}),
           },
@@ -151,8 +154,9 @@ export async function processVideoJob(assetId: string, deps: AssetVideoDeps): Pr
     return;
   }
   // 轮询超时:渠道侧任务仍在,但不再等;重试走 query 续传不重复扣费
-  const submittedAt = prov.submittedAt ? Date.parse(prov.submittedAt) : NaN;
-  if (Number.isFinite(submittedAt) && Date.now() - submittedAt > timeoutMs) {
+  const pollStart = prov.pollStartedAt ?? prov.submittedAt ?? asset.updatedAt.toISOString();
+  const startedAt = Date.parse(pollStart);
+  if (!Number.isFinite(startedAt) || Date.now() - startedAt > timeoutMs) {
     return fail(`视频生成超时(${Math.round(timeoutMs / 60000)} 分钟),可点重试继续等待`);
   }
   try {

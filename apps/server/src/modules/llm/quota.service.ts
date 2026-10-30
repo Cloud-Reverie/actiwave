@@ -3,8 +3,8 @@
  *
  * 设计要点(可扩展性约束):
  * - 周期是数据(daily/weekly/monthly 枚举),自然日历对齐(date_trunc,UTC);
- * - 作用域三级:platform(兜底) < tier(会员档) < user(覆盖/特批);求值取「user 命中行 >
- *   tier 命中行 > platform 行」的全部启用窗口,多窗口并存时任一超限即拒;
+ * - 作用域三级:platform(兜底) < tier(会员档) < user(覆盖/特批);求值平台行独立约束;个人窗口逐周期取 user 命中行 >
+ *   tier 命中行,多窗口并存时任一超限即拒;
  * - tierKeyOf 是会员体系唯一接缝:现在以角色映射(creator=高配档),将来会员表上线
  *   只改这一个函数 + 插配置行,检查逻辑零改动;
  * - 配置行缓存 60s:配额不追求强一致,防的是刷爆不是精确计费。
@@ -38,11 +38,12 @@ export class QuotaService {
     const rows = await this.enabledBudgets();
     if (rows.length === 0) return;
     const tier = userId ? await this.tierKeyOf(userId) : null;
-    // 求值顺序:user 覆盖 > tier > platform;同层多周期窗口全部生效
+    // 平台总额独立生效;个人规则按周期选择 user > tier。
     const applicable = rows.filter(
       (r) =>
         (userId && r.scope === "user" && r.scopeKey === userId) ||
-        (tier && r.scope === "tier" && r.scopeKey === tier) ||
+        (tier && r.scope === "tier" && r.scopeKey === tier &&
+          !rows.some((u) => u.scope === 'user' && u.scopeKey === userId && u.period === r.period)) ||
         r.scope === "platform",
     );
     for (const row of applicable) {
