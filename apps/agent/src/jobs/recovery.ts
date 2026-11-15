@@ -54,7 +54,13 @@ export async function recoverJobs(deps: Pick<ExecutionDeps, 'db' | 'queue'>): Pr
     if (!job || !['pending', 'running'].includes(job.status)) return;
     if (job.status === 'running' && (!job.leaseExpiresAt || job.leaseExpiresAt.getTime() > Date.now())) return;
     if (job.status === 'pending' && job.updatedAt.getTime() > Date.now() - 30_000) return;
-    const sent = await queue.send(exportMacAppJob, { jobId: id }, { db: queueTransaction(tx) });
+    const queueDb = queueTransaction(tx);
+    if (job.status === 'pending') {
+      // 旧任务未保存queueJobId时,首次投递的队列ID即业务ID。
+      const state = await queue.jobState(exportMacAppJob, job.queueJobId ?? job.id, queueDb);
+      if (state === 'created' || state === 'retry' || state === 'active') return;
+    }
+    const sent = await queue.send(exportMacAppJob, { jobId: id }, { db: queueDb });
     if (!sent) throw new Error('导出恢复派发失败');
     await tx.update(cExportJobs).set({ status: 'pending', leaseToken: null, leaseExpiresAt: null,
       queueJobId: sent, updatedAt: new Date(), error: null }).where(eq(cExportJobs.id, id));

@@ -78,6 +78,8 @@ export interface QueueAdapter {
    * 必须由业务层在终态时 complete(id),否则 boss job 过期会反复重投(重跑已完成的构建)。
    */
   fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ id: string; data: T }[]>;
+  /** 检查指定投递是否仍能由队列处理,恢复时使用持有业务行锁的事务。 */
+  jobState(spec: JobSpec<object>, id: string, db: QueueTransaction): Promise<PgBoss.JobWithMetadata['state'] | null>;
   /** 标记 boss job 完成(fetch 抢占式的收尾;幂等清理重投用) */
   complete(spec: JobSpec<object>, id: string): Promise<void>;
 }
@@ -127,6 +129,10 @@ export function createQueue(connectionString: string): QueueAdapter {
     async fetch<T extends object>(spec: JobSpec<T>, opts?: { batchSize?: number }): Promise<{ id: string; data: T }[]> {
       const jobs = await boss.fetch<T>(spec.name, { batchSize: opts?.batchSize ?? 1 });
       return (jobs ?? []).map((j) => ({ id: j.id, data: j.data }));
+    },
+    async jobState(spec, id, db) {
+      const job = await boss.getJobById(spec.name, id, { db, includeArchive: false });
+      return job?.state ?? null;
     },
     async complete(spec: JobSpec<object>, id: string): Promise<void> {
       await boss.complete(spec.name, id);

@@ -102,3 +102,27 @@ it('租约过期重领后旧心跳/旧产物被拒绝,新回执幂等且不能 d
   const check = await app.inject({ method: 'GET', url: `/api/builder/tasks/${second.jobId}/status?leaseToken=${second.leaseToken}`, headers: builder });
   expect(check.json()).toMatchObject({ status: 'done', storageKey: key });
 });
+
+it('构建机离线时保留已有投递,仅在投递丢失时并发恢复一次', async () => {
+  const f = await fixture();
+  const accepted = await create(f.projectId, f.auth);
+  expect(accepted.statusCode).toBe(201);
+  const id = accepted.json().id;
+  const where = eq(cExportJobs.id, id);
+  const [original] = await db.select().from(cExportJobs).where(where);
+  await db.update(cExportJobs).set({ updatedAt: new Date(0) }).where(where);
+
+  await Promise.all([recoverJobs({ db, queue }), recoverJobs({ db, queue })]);
+  const [waiting] = await db.select().from(cExportJobs).where(where);
+  expect(waiting?.queueJobId).toBe(original?.queueJobId);
+  expect(waiting?.updatedAt.getTime()).toBe(0);
+  const jobs = () => db.execute(sql`select id from pgboss.job where name='export.macos-app' and data->>'jobId'=${id}`);
+  expect(await jobs()).toHaveLength(1);
+
+  await db.execute(sql`delete from pgboss.job where name='export.macos-app' and id=${original!.queueJobId}`);
+  await Promise.all([recoverJobs({ db, queue }), recoverJobs({ db, queue })]);
+  const [recovered] = await db.select().from(cExportJobs).where(where);
+  expect(recovered?.queueJobId).not.toBe(original?.queueJobId);
+  expect(await jobs()).toEqual([{ id: recovered!.queueJobId }]);
+  expect((await claim()).jobId).toBe(id);
+});

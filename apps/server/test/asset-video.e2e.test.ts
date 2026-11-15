@@ -79,6 +79,7 @@ function recordingQueue() {
     },
     on: async () => {},
     fetch: async () => [],
+    jobState: async () => null,
     complete: async () => {},
   };
   return { queue, sent };
