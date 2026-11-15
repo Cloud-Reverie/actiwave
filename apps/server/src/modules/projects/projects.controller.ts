@@ -14,7 +14,8 @@ import {
   BaseRevisionSchema, CastSaveSchema, type CastSaveInput,
   GraphLayoutSchema,
   GraphSaveSchema,
-  PaginationQuerySchema,
+  ProjectListQuerySchema,
+  type ProjectListQuery, type ProjectOverview,
   ProjectCreateSchema,
   ProjectUpdateSchema,
   PublishInputSchema,
@@ -74,7 +75,7 @@ export class ProjectsController {
   @Get()
   list(
     @CurrentUser() user: AuthUser,
-    @Query(new ZodValidationPipe(PaginationQuerySchema)) query: PaginationQuery,
+    @Query(new ZodValidationPipe(ProjectListQuerySchema)) query: ProjectListQuery,
   ): Promise<{ items: ProjectSummary[]; total: number; page: number; pageSize: number }> {
     return this.projects.list(user, query);
   }
@@ -93,6 +94,11 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<ProjectDetail> {
     return this.projects.get(user, id);
+  }
+
+  @Get(":id/overview")
+  overview(@CurrentUser() user:AuthUser, @Param("id",new ZodValidationPipe(z.uuid())) id:string):Promise<ProjectOverview> {
+    return this.projects.overview(user,id);
   }
 
   /** 设定集实体卡列表(设定集画布) */

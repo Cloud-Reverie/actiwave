@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
-import { RemixInputSchema } from "@actiwave/api";
+import { RemixInputSchema, WorksListQuerySchema, type WorksListQuery } from "@actiwave/api";
 import type { WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -22,15 +22,9 @@ export class WorksController {
   @Get()
   list(
     @Query(
-      new ZodValidationPipe(
-        z.object({
-          cursor: z.string().max(64).optional(),
-          limit: z.coerce.number().int().min(1).max(50).default(12),
-          authorId: z.uuid().optional(), // 创作者主页:按作者过滤公开作品
-        }),
-      ),
+      new ZodValidationPipe(WorksListQuerySchema),
     )
-    query: { cursor?: string; limit: number; authorId?: string },
+    query: WorksListQuery,
   ): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
     return this.works.listWorks(query);
   }

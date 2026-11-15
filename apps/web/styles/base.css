@@ -1,0 +1,359 @@
+/* ---------- 按钮类体系(收口裸 button 全局样式的历史坑,ADR-037) ----------
+   新代码一律用 .btn + 修饰类;<a>/<Link> 同样挂类,消灭 a/button 并排错位。 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    transform var(--dur-fast) var(--ease-wave),
+    box-shadow var(--dur-fast) var(--ease-wave),
+    border-color var(--dur-fast),
+    color var(--dur-fast),
+    filter var(--dur-fast);
+}
+.btn:hover {
+  text-decoration: none;
+}
+.btn-primary {
+  background: var(--grad-brand);
+  color: #062030;
+  font-weight: 600;
+  box-shadow: 0 4px 18px rgba(34, 211, 238, 0.22);
+}
+.btn-primary:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.btn-ghost:hover {
+  border-color: var(--wave);
+  color: var(--wave-bright);
+}
+.btn-violet {
+  background: linear-gradient(135deg, var(--dream), var(--dream-deep));
+  color: #fff;
+  font-weight: 600;
+}
+.btn-violet:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+.btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+.btn-danger:hover {
+  background: rgba(248, 113, 113, 0.08);
+}
+.btn:disabled,
+.btn.disabled {
+  background: var(--bg-island-2);
+  color: var(--ink-faint);
+  border: 1px solid transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
+.btn-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 表单元素统一继承页面字体:button/textarea 默认不继承(UA 回退 Arial/monospace),
+   与 a 类按钮并排时高度/字形不一致(如作品卡「试玩」a vs「发布」button 差 6px 高) */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  background: var(--bg-abyss);
+  color: var(--ink);
+  /* 页脚钉底:短页面 footer 也贴视口底部 */
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 60px;
+  padding: 0 24px;
+  background: var(--bg-deep);
+  border-bottom: 1px solid var(--line);
+}
+
+.site-nav .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.site-nav .brand .brand-word {
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+
+.site-nav .brand .brand-word em {
+  font-style: normal;
+  color: var(--wave-bright);
+}
+
+.site-nav .spacer {
+  flex: 1;
+}
+
+.site-nav a {
+  color: var(--ink-dim);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.site-nav a:hover {
+  color: var(--wave-bright);
+}
+
+/* ---------- 全站页脚(ADR-037) ---------- */
+
+.site-footer {
+  margin-top: auto;
+  height: var(--footer-h);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+  background: var(--bg-deep);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.site-footer .ft-slogan {
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: 0.1em;
+}
+
+.site-footer .spacer {
+  flex: 1;
+}
+
+/* ---------- 头像与用户下拉菜单 ---------- */
+
+.avatar-placeholder {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.user-menu {
+  position: relative;
+}
+
+/* 覆盖全局 button 样式:触发器是透明胶囊 */
+.user-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+  padding: 4px 10px 4px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.user-trigger:hover {
+  background: var(--bg-island-2);
+}
+
+.user-trigger:focus-visible {
+  outline: 2px solid var(--wave-bright);
+  outline-offset: 1px;
+}
+
+.avatar-img,
+.avatar-fallback {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.avatar-img {
+  object-fit: cover;
+}
+
+.avatar-fallback {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.user-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.caret {
+  font-size: 10px;
+  color: var(--ink-faint);
+  transition: transform 0.15s;
+}
+
+.user-menu.menu-open .caret {
+  transform: rotate(180deg);
+}
+
+.user-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 176px;
+  padding: 6px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition:
+    opacity 0.12s,
+    transform 0.12s,
+    visibility 0.12s;
+  z-index: 10;
+}
+
+/* 鼠标从触发器移到菜单要跨过 4px 间隙,用透明桥保住 hover */
+.user-dropdown::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+}
+
+.user-menu.menu-open .user-dropdown {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+.dropdown-header {
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--bg-island-2);
+}
+
+.dropdown-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdown-username {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.user-dropdown a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.user-dropdown a:hover {
+  background: var(--bg-island-2);
+}
+
+/* ---------- 密码框显隐切换 ---------- */
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  width: 100%;
+  padding-right: 40px;
+}
+
+.eye-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 6px;
+  display: inline-flex;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.eye-toggle:hover {
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+}
+
+.eye-toggle:focus-visible {
+  outline: 2px solid var(--wave-bright);
+  outline-offset: 1px;
+}
+
+.eye-toggle svg {
+  display: block;
+}

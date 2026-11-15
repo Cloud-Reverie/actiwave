@@ -1,0 +1,327 @@
+/* ---------- 消费端首页作品卡片(ADR-028;深水剧场化 ADR-037) ---------- */
+.page.works-page {
+  max-width: 1080px;
+  padding-top: 14px;
+  padding-bottom: 20px;
+}
+.works-hero {
+  position: relative;
+  text-align: center;
+  padding: 26px 0 4px;
+}
+.works-hero .hero-kicker {
+  font-size: 12px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--wave);
+  margin-bottom: 10px;
+}
+.works-hero h1 {
+  margin: 0 0 8px;
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.3;
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.works-hero .hint {
+  letter-spacing: 0.04em;
+}
+.works-hero .hero-wave {
+  display: block;
+  margin: 16px auto 0;
+}
+.works-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.work-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform var(--dur-med) var(--ease-wave),
+    border-color var(--dur-med),
+    box-shadow var(--dur-med);
+}
+.work-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(34, 211, 238, 0.4);
+  box-shadow: var(--shadow-card), var(--glow-wave);
+}
+/* hover 浪涌:封面底部浪青渐变线自左扫入 */
+.work-card-media::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--grad-brand);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-wave);
+  pointer-events: none;
+}
+.work-card:hover .work-card-media::after {
+  transform: scaleX(1);
+}
+.work-card-cover {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  object-fit: cover;
+  display: block;
+}
+.work-card-cover.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, #1b2434, #2b3a55);
+  color: rgba(232, 236, 241, 0.5);
+  font-size: 40px;
+  letter-spacing: 8px;
+}
+.work-card-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.work-card-body h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.work-card-body h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.work-card-body h3 a:hover {
+  color: var(--wave-bright);
+}
+.work-card-synopsis {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.work-card-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.work-card-author {
+  color: var(--ink-dim);
+  text-decoration: none;
+}
+.work-card-author:hover {
+  color: var(--wave-bright);
+  text-decoration: underline;
+}
+.work-card-time {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.work-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* 主按钮占整行,下载/改编第二行各半,窄卡不挤压 */
+  gap: 8px;
+  margin-top: 6px;
+}
+.work-card-actions > :first-child {
+  grid-column: 1 / -1;
+}
+
+/* 消费端「改编自」角标(卡片左上角,叠封面顶边,不占下方布局);媒体区作角标锚点 */
+.work-card-media {
+  position: relative;
+}
+.work-card-media-link {
+  display: block;
+  text-decoration: none;
+}
+.work-remix-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(7, 13, 22, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: var(--dream);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.work-remix-badge a {
+  color: var(--dream);
+  text-decoration: none;
+}
+.work-remix-badge a:hover {
+  text-decoration: underline;
+  color: #c4b5fd;
+}
+.remix-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.remix-wrap .btn {
+  width: 100%;
+}
+.remix-hint {
+  font-size: 11px;
+  color: rgba(248, 113, 113, 0.45);
+  line-height: 1.3;
+}
+
+/* 消费端下载弹层(深色主题;平台行,无产物置灰) */
+.dl-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(8, 12, 20, 0.62);
+  display: grid;
+  place-items: center;
+}
+.dl-modal {
+  width: min(400px, calc(100vw - 32px));
+  background: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  padding: 14px 16px 16px;
+}
+.dl-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dl-modal-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.dl-close {
+  border: none;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.dl-close:hover {
+  color: var(--ink);
+  background: var(--bg-island-2);
+}
+.dl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-island);
+}
+.dl-row.off {
+  opacity: 0.45;
+}
+.dl-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dl-row-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.dl-row-desc {
+  font-size: 12px;
+  color: rgba(232, 236, 241, 0.5);
+}
+.dl-row-action {
+  font-size: 13px;
+  color: var(--wave-bright);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dl-row-action:hover {
+  text-decoration: underline;
+}
+.dl-row-action.dim {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.dl-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-faint);
+}
+.works-empty {
+  margin-top: 48px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+.works-empty-cta {
+  color: var(--wave-bright);
+  text-decoration: none;
+  margin-top: 8px;
+  letter-spacing: 2px;
+}
+
+/* 草稿试玩错误页 */
+.draft-play-error {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+  max-width: 640px;
+}
+
+/* 顶部导航公开链接(暂用亮色文字色,分区深色化时随顶栏整体翻暗) */
+.site-nav-link {
+  margin-left: 18px;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.site-nav-link:hover {
+  color: var(--wave);
+}

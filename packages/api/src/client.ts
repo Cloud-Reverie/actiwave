@@ -64,7 +64,7 @@ import {
   GraphHistoryItemSchema,
   GraphLayoutSchema,
   ShotSummarySchema,
-  ProjectDetailSchema,
+  ProjectDetailSchema, ProjectOverviewSchema, creatorProjectOverviewEndpoint, type ProjectOverview, type ProjectListQuery,
   ProjectGraphSchema,
   ProjectSummarySchema,
   PagedSchema,
@@ -336,11 +336,12 @@ export const api = {
     ).then((d) => AuthCanResponseSchema.parse(d)),
 
   // ---------- 创作端 · 我的作品 ----------
-  creatorProjects: (query: { page: number; pageSize: number }): Promise<AdminUserPageLike<ProjectSummary>> =>
+  creatorProjects: (query: ProjectListQuery): Promise<AdminUserPageLike<ProjectSummary>> =>
     request(
       "GET",
-      `${creatorProjectListEndpoint.path}?page=${query.page}&pageSize=${query.pageSize}`,
+      `${creatorProjectListEndpoint.path}?${new URLSearchParams({page:String(query.page),pageSize:String(query.pageSize),...(query.q ? {q:query.q}:{}),...(query.status ? {status:query.status}:{}),...(query.visibility ? {visibility:query.visibility}:{})})}`,
     ).then((d) => PagedSchema(ProjectSummarySchema).parse(d)),
+  creatorOverview: (id:string):Promise<ProjectOverview> => request("GET",fillPath(creatorProjectOverviewEndpoint.path,{id})).then(d=>ProjectOverviewSchema.parse(d)),
   creatorProject: (id: string): Promise<ProjectDetail> =>
     request("GET", fillPath(creatorProjectGetEndpoint.path, { id })).then((d) =>
       ProjectDetailSchema.parse(d),
@@ -522,13 +523,14 @@ export const api = {
 
 
   // ---------- 消费端 · 作品发现与播放(ADR-028,匿名) ----------
-  worksList: (query: { cursor?: string; limit?: number; authorId?: string } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>
+  worksList: (query: { cursor?: string; limit?: number; authorId?: string; q?:string; remixable?:boolean } = {}): Promise<{ items: WorksListItem[]; nextCursor: string | null }> =>
     request(
       "GET",
       `${worksListEndpoint.path}?${new URLSearchParams({
         ...(query.cursor ? { cursor: query.cursor } : {}),
         ...(query.limit ? { limit: String(query.limit) } : {}),
         ...(query.authorId ? { authorId: query.authorId } : {}),
+        ...(query.q ? {q:query.q}:{}), ...(query.remixable === undefined ? {}:{remixable:String(query.remixable)}),
       })}`,
     ).then((d) => z.object({ items: z.array(WorksListItemSchema), nextCursor: z.string().nullable() }).parse(d)),
   worksDetail: (id: string): Promise<WorksDetail> =>

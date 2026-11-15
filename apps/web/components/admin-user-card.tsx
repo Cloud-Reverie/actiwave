@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RoleCheckboxGroup } from "./role-checkbox-group";
 import { Select } from "./select";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 export const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -42,7 +43,13 @@ export const ROLE_LABELS: Record<RoleKey, string> = {
  * 管理端用户信息卡片:新建与编辑复用同一张。
  * create:用户名/密码必填;edit:用户名只读、密码留空不修改。
  */
-export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: PublicUser }) {
+export function AdminUserCard({
+  mode,
+  user,
+}: {
+  mode: "create" | "edit";
+  user?: PublicUser;
+}) {
   const router = useRouter();
   const createUser = useAdminCreateUser();
   const updateUser = useAdminUpdateUser();
@@ -52,9 +59,21 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? "");
   const [gender, setGender] = useState<Gender>(user?.gender ?? "undisclosed");
   const [status, setStatus] = useState<UserStatus>(user?.status ?? "active");
-  const [roles, setRoles] = useState<RoleKey[]>(user?.roles as RoleKey[] ?? ["user"]);
+  const [roles, setRoles] = useState<RoleKey[]>(
+    (user?.roles as RoleKey[]) ?? ["user"],
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const pending = createUser.isPending || updateUser.isPending;
+  useUnsavedChanges(
+    Boolean(password) ||
+      username !== (user?.username ?? "") ||
+      nickname !== (user?.nickname ?? "") ||
+      avatarUrl !== (user?.avatarUrl ?? "") ||
+      gender !== (user?.gender ?? "undisclosed") ||
+      status !== (user?.status ?? "active") ||
+      JSON.stringify([...roles].sort()) !==
+        JSON.stringify([...(user?.roles ?? ["user"])].sort()),
+  );
 
   const toggleRole = (key: RoleKey) => {
     setRoles((prev) =>
@@ -127,7 +146,10 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
           </label>
           <label>
             昵称
-            <input value={nickname} onChange={(e) => setNickname(e.target.value)} />
+            <input
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+            />
           </label>
           <label>
             头像 URL
@@ -142,7 +164,10 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
             <Select<Gender>
               value={gender}
               onChange={setGender}
-              options={GENDER_VALUES.map((g) => ({ value: g, label: GENDER_LABELS[g] }))}
+              options={GENDER_VALUES.map((g) => ({
+                value: g,
+                label: GENDER_LABELS[g],
+              }))}
             />
           </label>
           <label>
@@ -150,7 +175,10 @@ export function AdminUserCard({ mode, user }: { mode: "create" | "edit"; user?: 
             <Select<UserStatus>
               value={status}
               onChange={setStatus}
-              options={SELECTABLE_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+              options={SELECTABLE_STATUSES.map((s) => ({
+                value: s,
+                label: STATUS_LABELS[s],
+              }))}
             />
           </label>
           <fieldset className="roles-fieldset">

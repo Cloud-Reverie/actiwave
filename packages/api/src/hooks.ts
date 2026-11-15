@@ -10,7 +10,7 @@ import type {
   AdminUpdateUserInput,
   ChangePasswordInput,
   LoginInput,
-  ProjectCreateInput,
+  ProjectCreateInput, ProjectListQuery,
   ProjectUpdateInput,
   RegisterInput,
   UpdateMeInput,
@@ -244,11 +244,15 @@ export function useAdminDeleteRoleRule() {
 
 export const creatorProjectsQueryRoot = ["creator", "projects"] as const;
 
-export function useCreatorProjects(page: number, pageSize: number) {
+export function useCreatorProjects(page: number, pageSize: number, filters:Pick<ProjectListQuery,"q"|"status"|"visibility"> = {}) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, page, pageSize],
-    queryFn: () => api.creatorProjects({ page, pageSize }),
+    queryKey: [...creatorProjectsQueryRoot, "list", page, pageSize, filters],
+    queryFn: () => api.creatorProjects({ page, pageSize, ...filters }),
   });
+}
+
+export function useCreatorOverview(id:string) {
+  return useQuery({queryKey:[...creatorProjectsQueryRoot,id,"overview"],queryFn:()=>api.creatorOverview(id),enabled:Boolean(id)});
 }
 
 /** 作品详情:画布化后是编辑器(premise/style/variables 就地编辑),

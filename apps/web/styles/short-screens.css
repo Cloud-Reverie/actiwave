@@ -1,0 +1,88 @@
+/* Landscape phones / short windows keep the actual editor reachable. */
+@media (max-height: 600px) {
+  :root {
+    --header-h: 56px;
+    --footer-h: 32px;
+    --status-h: 36px;
+  }
+  .editor-page-heading {
+    padding: 8px var(--page-x);
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .editor-page-heading h1 {
+    font-size: 18px;
+  }
+  .editor-page-heading p,
+  .editor-page-heading .eyebrow {
+    display: none;
+  }
+  .editor-heading-actions {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .editor-heading-actions .btn {
+    height: 30px;
+    font-size: 11px;
+    padding: 0 9px;
+    white-space: nowrap;
+  }
+  .codex-library > .project-tabs {
+    margin: 0 var(--page-x);
+  }
+  .project-tabs a {
+    padding: 6px 2px;
+    font-size: 11px;
+  }
+  .codex-toolbar {
+    padding: 6px var(--page-x);
+    gap: 6px;
+    max-height: 50px;
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .codex-toolbar input {
+    width: 130px;
+    flex: none;
+  }
+  .codex-toolbar .card-size-switch {
+    flex: none;
+  }
+  .codex-toolbar > .card-size-switch:first-child {
+    width: auto;
+  }
+  .codex-toolbar .card-size-switch a,
+  .codex-toolbar .card-size-switch button {
+    font-size: 10px;
+    padding: 4px 7px;
+  }
+  .entity-workspace {
+    padding-bottom: 8px;
+  }
+  .editor-status {
+    padding: 8px var(--page-x);
+    min-height: 36px;
+    font-size: 10px;
+    align-items: center;
+  }
+  .editor-status > span:last-child {
+    display: none;
+  }
+  .canvas-workspace-bar {
+    min-height: 52px;
+    padding: 6px 14px;
+  }
+  .graph-page:has(> .canvas-workspace-bar) > .canvas-stack-nav {
+    top: 64px;
+  }
+  .canvas-workspace-bar .eyebrow {
+    display: none;
+  }
+  .canvas-workspace-bar strong {
+    font-size: 13px;
+  }
+  .sidebar-invite {
+    display: none;
+  }
+}

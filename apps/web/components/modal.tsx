@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Overlay } from "./overlay";
 
 /**
  * 通用居中模态(ADR-025 首个实现):遮罩 + 内容卡,Esc/点遮罩关闭。
@@ -23,23 +24,30 @@ export function Modal({
   titleClassName?: string;
 }) {
   return (
-    <div className="app-modal-mask" onClick={onClose} role="presentation">
-      <div
-        className="app-modal"
-        style={{ width: `min(${width}px, calc(100vw - 32px))` }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="app-modal-head">
-          <h4 className={titleClassName}>{title}</h4>
-          <button type="button" className="side-sheet-close" aria-label="关闭" onClick={onClose}>
-            ✕
-          </button>
+    <Overlay onClose={onClose}>
+      <div className="app-modal-mask" onClick={onClose} role="presentation">
+        <div
+          className="app-modal"
+          style={{ width: `min(${width}px, calc(100vw - 32px))` }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="app-modal-head">
+            <h4 className={titleClassName}>{title}</h4>
+            <button
+              type="button"
+              className="side-sheet-close"
+              aria-label="关闭"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
+          <div className="app-modal-body">{children}</div>
         </div>
-        <div className="app-modal-body">{children}</div>
       </div>
-    </div>
+    </Overlay>
   );
 }

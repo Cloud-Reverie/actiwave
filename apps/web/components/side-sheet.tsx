@@ -1,6 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  useUnsavedChanges,
+  confirmDiscardChanges,
+} from "@/lib/unsaved-changes";
+import { Overlay } from "./overlay";
+import { DraftChangeContext } from "./draft-change";
 
 /**
  * 通用右侧滑出面板:第一行「标题 + ✕」,下方依次排业务控件(children)。
@@ -15,6 +21,7 @@ export function SideSheet({
   onClose,
   children,
   width,
+  guardChanges = true,
 }: {
   open: boolean;
   title: string;
@@ -22,23 +29,59 @@ export function SideSheet({
   children: ReactNode;
   /** 面板宽度(px);缺省 360,样式表兜底 */
   width?: number;
+  guardChanges?: boolean;
 }) {
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    if (!open) setChanged(false);
+  }, [open]);
+  useUnsavedChanges(open && guardChanges && changed);
+  const close = async () => {
+    if (!guardChanges || (await confirmDiscardChanges(changed))) onClose();
+  };
+  if (!open) return null;
   return (
-    <>
-      <div className={`side-sheet-mask${open ? " open" : ""}`} onClick={onClose} aria-hidden />
+    <Overlay onClose={close}>
+      <div
+        className={`side-sheet-mask${open ? " open" : ""}`}
+        onClick={close}
+        aria-hidden
+      />
       <div
         className={`side-sheet${open ? " open" : ""}`}
-        style={width ? ({ ["--side-sheet-w" as string]: `${width}px` } as React.CSSProperties) : undefined}
+        style={
+          width
+            ? ({
+                ["--side-sheet-w" as string]: `${width}px`,
+              } as React.CSSProperties)
+            : undefined
+        }
         aria-hidden={!open}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
       >
         <div className="side-sheet-head">
           <h4>{title}</h4>
-          <button type="button" className="side-sheet-close" aria-label="关闭面板" onClick={onClose}>
+          <button
+            type="button"
+            className="side-sheet-close"
+            aria-label="关闭面板"
+            onClick={close}
+          >
             ✕
           </button>
         </div>
-        <div className="side-sheet-body">{children}</div>
+        <DraftChangeContext.Provider value={() => setChanged(true)}>
+          <div
+            className="side-sheet-body"
+            onChangeCapture={() => setChanged(true)}
+            onInputCapture={() => setChanged(true)}
+          >
+            {children}
+          </div>
+        </DraftChangeContext.Provider>
       </div>
-    </>
+    </Overlay>
   );
 }

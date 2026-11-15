@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Loading } from "@/components/loading";
 import { Select } from "@/components/select";
+import { ContentCard } from "./content-card";
 
 /**
  * 列表页模板(双形态):标题栏 + 可滚动内容区 + 底部固定页标。
@@ -30,21 +31,43 @@ interface PagerProps {
   footer?: ReactNode;
 }
 
-function ListPager({ total, page, pageSize, onPageChange, pageSizeOptions, onPageSizeChange, footer }: PagerProps) {
-  const showPager = total !== undefined && page !== undefined && pageSize !== undefined && onPageChange !== undefined;
+function ListPager({
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  pageSizeOptions,
+  onPageSizeChange,
+  footer,
+}: PagerProps) {
+  const showPager =
+    total !== undefined &&
+    page !== undefined &&
+    pageSize !== undefined &&
+    onPageChange !== undefined;
   if (!showPager && !footer) return null;
-  const totalPages = showPager ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1))) : 1;
+  const totalPages = showPager
+    ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1)))
+    : 1;
   return (
     <div className="list-pager">
       {showPager ? (
         <>
-          <button type="button" onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page <= 1}>
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.max(1, page - 1))}
+            disabled={page <= 1}
+          >
             上一页
           </button>
           <span className="hint">
             第 {page} / {totalPages} 页 · 共 {total} 条
           </span>
-          <button type="button" onClick={() => onPageChange(Math.min(totalPages, page + 1))} disabled={page >= totalPages}>
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+            disabled={page >= totalPages}
+          >
             下一页
           </button>
           {onPageSizeChange && (
@@ -53,7 +76,10 @@ function ListPager({ total, page, pageSize, onPageChange, pageSizeOptions, onPag
               <Select
                 value={String(pageSize)}
                 onChange={(v) => onPageSizeChange(Number(v))}
-                options={(pageSizeOptions ?? [10, 20, 50]).map((n) => ({ value: String(n), label: String(n) }))}
+                options={(pageSizeOptions ?? [10, 20, 50]).map((n) => ({
+                  value: String(n),
+                  label: String(n),
+                }))}
               />
               条
             </label>
@@ -67,7 +93,7 @@ function ListPager({ total, page, pageSize, onPageChange, pageSizeOptions, onPag
 }
 
 /** 共享壳:标题栏/toolbar/banner/error + 滚动内容区 + 分页条(内容区由形态组件渲染) */
-function ListShell({
+export function ListShell({
   title,
   toolbar,
   banner,
@@ -94,29 +120,44 @@ function ListShell({
 }) {
   return (
     <div className="list-view">
-      <div className="admin-bar">
-        <h1>{title}</h1>
-        {toolbar && <div className="admin-toolbar">{toolbar}</div>}
+      <div className="list-heading">
+        <div className="admin-bar">
+          <h1>{title}</h1>
+          {toolbar && <div className="admin-toolbar">{toolbar}</div>}
+        </div>
+
+        {banner}
+
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
-      {banner}
-
-      {error && <p className="form-error">{error}</p>}
-
-      <div className="admin-fill list-scroll">
+      <div
+        className="admin-fill list-scroll"
+        tabIndex={0}
+        aria-label="列表内容"
+        aria-busy={loading || undefined}
+      >
         {loading && isEmpty ? (
           // 初次加载(尚无数据):与守卫阶段同一页面级居中位置,避免 loading 从中间跳到表格区
           <Loading />
-        ) : loading ? (
-          // 已有数据的重取(如删除后刷新):内容区局部提示
-          <Loading inline />
         ) : isEmpty ? (
           <>
-            <p className="hint">{emptyText}</p>
+            <div className="list-state">
+              {error ? "暂时无法读取内容，请重试。" : emptyText}
+            </div>
             {below}
           </>
         ) : (
           <>
+            {loading && (
+              <p className="list-refreshing" role="status">
+                正在更新…
+              </p>
+            )}
             {children}
             {below}
           </>
@@ -169,7 +210,8 @@ export function ListView<T>({
   footer,
   belowTable,
 }: ListViewProps<T>) {
-  const alignOf = (c: ListViewColumn<T>) => (c.align === "right" ? "right" : "left");
+  const alignOf = (c: ListViewColumn<T>) =>
+    c.align === "right" ? "right" : "left";
   const isEmpty = !rows || rows.length === 0;
 
   return (
@@ -211,6 +253,20 @@ export function ListView<T>({
                 key={getRowKey(row)}
                 className={onRowClick ? "row-clickable" : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+                onKeyDown={
+                  onRowClick
+                    ? (e) => {
+                        if (
+                          e.target === e.currentTarget &&
+                          (e.key === "Enter" || e.key === " ")
+                        ) {
+                          e.preventDefault();
+                          onRowClick(row);
+                        }
+                      }
+                    : undefined
+                }
               >
                 {columns.map((c) => (
                   <td key={c.key} style={{ textAlign: alignOf(c) }}>
@@ -293,13 +349,27 @@ export function CardListView<T>({
       {items && (
         <div className={`card-grid size-${cardSize}`}>
           {items.map((item) => (
-            <div
+            <ContentCard
               key={getItemKey(item)}
               className={`proj-card${onCardClick ? " clickable" : ""}`}
               onClick={onCardClick ? () => onCardClick(item) : undefined}
+              tabIndex={onCardClick ? 0 : undefined}
+              onKeyDown={
+                onCardClick
+                  ? (e) => {
+                      if (
+                        e.target === e.currentTarget &&
+                        (e.key === "Enter" || e.key === " ")
+                      ) {
+                        e.preventDefault();
+                        onCardClick(item);
+                      }
+                    }
+                  : undefined
+              }
             >
               {renderCard(item)}
-            </div>
+            </ContentCard>
           ))}
         </div>
       )}

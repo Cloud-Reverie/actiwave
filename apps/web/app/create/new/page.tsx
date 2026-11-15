@@ -1,10 +1,17 @@
 "use client";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, useMe } from "@actiwave/api/react";
-import { creatorProjectsQueryRoot, type WizardTemplate } from "@actiwave/api/react";
+import {
+  creatorProjectsQueryRoot,
+  type WizardTemplate,
+} from "@actiwave/api/react";
+import { Modal } from "@/components/modal";
+import { BrandLogo } from "@/components/brand-logo";
+import type { WizardPolishResult } from "@actiwave/api";
 import { useToken } from "@/lib/token";
 
 /**
@@ -15,20 +22,90 @@ import { useToken } from "@/lib/token";
  */
 
 const STYLE_TEMPLATES = [
-  { key: "palace", name: "宫廷争斗", tagline: "步步惊心,凤仪天下", hint: "宫廷权谋氛围,等级森严,礼制与刀光并存" },
-  { key: "storm", name: "云诡波谲", tagline: "风云激荡,棋局天下", hint: "政治悬疑与多方博弈,情报、站队与反转" },
-  { key: "warm", name: "岁月静好", tagline: "情窦初开,细水长流", hint: "治愈日常质感,含蓄情感,生活细节" },
-  { key: "mystery", name: "悬疑推理", tagline: "迷雾重重,真相渐显", hint: "本格推理气质,线索铺陈,层层剥茧" },
-  { key: "wuxia", name: "江湖武侠", tagline: "刀光剑影,快意恩仇", hint: "武侠江湖,门派恩怨,侠义与逍遥" },
-  { key: "wasteland", name: "末世废土", tagline: "残垣断壁,人性微光", hint: "末日生存,资源稀缺,道德抉择" },
-  { key: "cyberpunk", name: "赛博朋克", tagline: "霓虹雨夜,机械与心", hint: "高科技低生活,义体与资本,雨夜霓虹" },
-  { key: "urban", name: "都市情感", tagline: "灯火阑珊,聚散离合", hint: "现代都市,职场与情感,现实质感" },
-  { key: "xianxia", name: "仙侠修真", tagline: "御剑乘风,问道长生", hint: "修真世界,境界体系,天劫与道心" },
-  { key: "campus", name: "校园青春", tagline: "少年意气,不负韶华", hint: "校园日常,友情与成长,青涩情感" },
-  { key: "horror", name: "恐怖惊悚", tagline: "寒意侵肌,步步紧逼", hint: "心理恐怖,未知威胁,压抑氛围" },
-  { key: "history", name: "历史演义", tagline: "金戈铁马,王朝更迭", hint: "历史群像,战争权谋,家国情怀" },
-  { key: "family", name: "家庭伦理", tagline: "柴米油盐,悲欢冷暖", hint: "家庭关系,代际冲突,现实温度" },
-  { key: "scifi", name: "科幻探索", tagline: "星辰大海,文明抉择", hint: "硬核科幻,星际探索,文明命题" },
+  {
+    key: "palace",
+    name: "宫廷争斗",
+    tagline: "步步惊心,凤仪天下",
+    hint: "宫廷权谋氛围,等级森严,礼制与刀光并存",
+  },
+  {
+    key: "storm",
+    name: "云诡波谲",
+    tagline: "风云激荡,棋局天下",
+    hint: "政治悬疑与多方博弈,情报、站队与反转",
+  },
+  {
+    key: "warm",
+    name: "岁月静好",
+    tagline: "情窦初开,细水长流",
+    hint: "治愈日常质感,含蓄情感,生活细节",
+  },
+  {
+    key: "mystery",
+    name: "悬疑推理",
+    tagline: "迷雾重重,真相渐显",
+    hint: "本格推理气质,线索铺陈,层层剥茧",
+  },
+  {
+    key: "wuxia",
+    name: "江湖武侠",
+    tagline: "刀光剑影,快意恩仇",
+    hint: "武侠江湖,门派恩怨,侠义与逍遥",
+  },
+  {
+    key: "wasteland",
+    name: "末世废土",
+    tagline: "残垣断壁,人性微光",
+    hint: "末日生存,资源稀缺,道德抉择",
+  },
+  {
+    key: "cyberpunk",
+    name: "赛博朋克",
+    tagline: "霓虹雨夜,机械与心",
+    hint: "高科技低生活,义体与资本,雨夜霓虹",
+  },
+  {
+    key: "urban",
+    name: "都市情感",
+    tagline: "灯火阑珊,聚散离合",
+    hint: "现代都市,职场与情感,现实质感",
+  },
+  {
+    key: "xianxia",
+    name: "仙侠修真",
+    tagline: "御剑乘风,问道长生",
+    hint: "修真世界,境界体系,天劫与道心",
+  },
+  {
+    key: "campus",
+    name: "校园青春",
+    tagline: "少年意气,不负韶华",
+    hint: "校园日常,友情与成长,青涩情感",
+  },
+  {
+    key: "horror",
+    name: "恐怖惊悚",
+    tagline: "寒意侵肌,步步紧逼",
+    hint: "心理恐怖,未知威胁,压抑氛围",
+  },
+  {
+    key: "history",
+    name: "历史演义",
+    tagline: "金戈铁马,王朝更迭",
+    hint: "历史群像,战争权谋,家国情怀",
+  },
+  {
+    key: "family",
+    name: "家庭伦理",
+    tagline: "柴米油盐,悲欢冷暖",
+    hint: "家庭关系,代际冲突,现实温度",
+  },
+  {
+    key: "scifi",
+    name: "科幻探索",
+    tagline: "星辰大海,文明抉择",
+    hint: "硬核科幻,星际探索,文明命题",
+  },
 ] as const;
 
 const TYPE_LABEL = { character: "人物", scene: "场景", item: "道具" } as const;
@@ -46,18 +123,32 @@ const GEN_STAGES = [
  * 生成进度轨道:三节点从左到右,完成一段点亮一段(连线渐变填充),
  * 当前段呼吸动画;失败时停在断点、当前段标红。
  */
-function WizardProgress({ activeKey, failed = false }: { activeKey: string | null; failed?: boolean }) {
+function WizardProgress({
+  activeKey,
+  failed = false,
+}: {
+  activeKey: string | null;
+  failed?: boolean;
+}) {
   const activeIdx = GEN_STAGES.findIndex((g) => g.key === activeKey);
   return (
     <ol className="wz-progress" aria-label="生成进度">
       {GEN_STAGES.map((g, i) => {
         const state =
-          activeIdx > i ? "done" : activeIdx === i ? (failed ? "fail" : "active") : "todo";
+          activeIdx > i
+            ? "done"
+            : activeIdx === i
+              ? failed
+                ? "fail"
+                : "active"
+              : "todo";
         return (
           <li key={g.key} className={`wz-pr-${state}`}>
             <span className="wz-pr-dot">{state === "done" ? "✓" : i + 1}</span>
             <span className="wz-pr-label">{g.label}</span>
-            {i < GEN_STAGES.length - 1 && <span className="wz-pr-link" aria-hidden />}
+            {i < GEN_STAGES.length - 1 && (
+              <span className="wz-pr-link" aria-hidden />
+            )}
           </li>
         );
       })}
@@ -79,6 +170,9 @@ export default function WizardPage() {
   const [title, setTitle] = useState("");
   const [titleSuggestions, setTitleSuggestions] = useState<string[]>([]);
 
+  const [polishPreview, setPolishPreview] = useState<WizardPolishResult | null>(
+    null,
+  );
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState<string | null>(null);
 
@@ -91,6 +185,9 @@ export default function WizardPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  useUnsavedChanges(
+    !createdId && Boolean(narrativeRoot || stylePrompt || title),
+  );
 
   // 身份分路:未登录→登录页;登录非创作者→账号页(自助开通)
   useEffect(() => {
@@ -100,16 +197,20 @@ export default function WizardPage() {
   // 离开页面中断 SSE
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const styleTemplate = useMemo(() => STYLE_TEMPLATES.find((t) => t.key === styleKey) ?? null, [styleKey]);
+  const styleTemplate = useMemo(
+    () => STYLE_TEMPLATES.find((t) => t.key === styleKey) ?? null,
+    [styleKey],
+  );
 
   const doPolish = async () => {
     setPolishing(true);
     setPolishError(null);
     try {
-      const r = await api.wizardPolish({ narrativeRoot, stylePrompt: stylePrompt || undefined });
-      setNarrativeRoot(r.narrativeRoot);
-      setStylePrompt(r.stylePrompt);
-      setTitleSuggestions(r.titleSuggestions);
+      const r = await api.wizardPolish({
+        narrativeRoot,
+        stylePrompt: stylePrompt || undefined,
+      });
+      setPolishPreview(r);
     } catch (err) {
       setPolishError(err instanceof Error ? err.message : "润色失败,请重试");
     } finally {
@@ -131,7 +232,9 @@ export default function WizardPage() {
           title,
           narrativeRoot,
           stylePrompt: stylePrompt || undefined,
-          styleTemplate: styleTemplate ? `${styleTemplate.name}(${styleTemplate.tagline};${styleTemplate.hint})` : undefined,
+          styleTemplate: styleTemplate
+            ? `${styleTemplate.name}(${styleTemplate.tagline};${styleTemplate.hint})`
+            : undefined,
         },
         abort.signal,
       )) {
@@ -157,12 +260,17 @@ export default function WizardPage() {
 
   /** 跳过 AI 兜底:空白作品(复用既有创建 API),直接进画布 */
   const createBlank = async () => {
+    if (creating) return;
+    setCreating(true);
     try {
-      await api.creatorCreateProject({ title });
+      const created = await api.creatorCreateProject({ title });
       await qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot] });
-      router.push("/create/projects");
+      setCreatedId(created.id);
+      router.push(`/create/projects/${created.id}/overview`);
     } catch (err) {
       setGenError(err instanceof Error ? err.message : "创建失败,请重试");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -188,214 +296,449 @@ export default function WizardPage() {
   return (
     <main className="page wizard-page">
       <header className="wz-head">
-        <h1>新建作品向导</h1>
-        <p className="hint">从一段灵感到一部互动影游——凌波逐浪,梦起千章</p>
+        <div className="eyebrow">A STORY STARTS WITH YOU</div>
+        <h1>让你的故事，从这里开始。</h1>
+        <p className="hint">把一个念头交给画布，让角色、场景与选择慢慢生长。</p>
       </header>
 
-      <ol className="wz-steps" aria-label="向导步骤">
-        {STEPS.map((label, i) => (
-          <li key={label} className={step === i + 1 ? "active" : step > i + 1 ? "done" : undefined}>
-            <span className="wz-step-dot">{i + 1}</span>
-            <span className="wz-step-label">{label}</span>
-          </li>
-        ))}
-      </ol>
-
-      {step === 1 && (
-        <section className="wz-card">
-          <label className="wz-field">
-            <span>叙事根 —— 你想写的故事 *</span>
-            <textarea
-              value={narrativeRoot}
-              onChange={(e) => setNarrativeRoot(e.target.value)}
-              rows={5}
-              maxLength={2000}
-              placeholder="用一段话写下你心中的故事:主角是谁、处境如何、核心冲突与悬念……(至少 10 字)"
-            />
-          </label>
-          <label className="wz-field">
-            <span>画风 —— 你想要的画面气质</span>
-            <textarea
-              value={stylePrompt}
-              onChange={(e) => setStylePrompt(e.target.value)}
-              rows={2}
-              maxLength={1000}
-              placeholder="如:水彩手绘风,暖色调,柔软光影……(可留空,交给 AI 建议)"
-            />
-          </label>
-          {polishError && <p className="wz-error">{polishError}</p>}
-          <div className="wz-actions">
-            <button type="button" className="btn btn-ghost" onClick={doPolish} disabled={!canStep1 || polishing}>
-              {polishing ? "润色中…(约半分钟)" : "✨ 让 AI 润色"}
-            </button>
-            <span className="spacer" />
-            <button type="button" className="btn btn-primary" disabled={!canStep1} onClick={() => setStep(2)}>
-              下一步
-            </button>
-          </div>
-        </section>
-      )}
-
-      {step === 2 && (
-        <section className="wz-card">
-          <p className="wz-sub">选一个最贴近的故事气质(可不选){styleTemplate ? `,已选「${styleTemplate.name}」` : ""}</p>
-          <div className="wz-style-grid">
-            {STYLE_TEMPLATES.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className={`wz-style-card${styleKey === t.key ? " selected" : ""}`}
-                onClick={() => setStyleKey(styleKey === t.key ? null : t.key)}
+      <div className="creation-workspace">
+        <div className="creation-main">
+          <ol className="wz-steps" aria-label="向导步骤">
+            {STEPS.map((label, i) => (
+              <li
+                key={label}
+                className={
+                  step === i + 1 ? "active" : step > i + 1 ? "done" : undefined
+                }
               >
-                <span className="wz-style-name">{t.name}</span>
-                <span className="wz-style-tag">{t.tagline}</span>
-              </button>
+                <span className="wz-step-dot">{i + 1}</span>
+                <span className="wz-step-label">{label}</span>
+              </li>
             ))}
-          </div>
-          <div className="wz-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
-              上一步
-            </button>
-            <span className="spacer" />
-            <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>
-              下一步
-            </button>
-          </div>
-        </section>
-      )}
+          </ol>
 
-      {step === 3 && (
-        <section className="wz-card">
-          <label className="wz-field">
-            <span>作品名 *</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="给你的互动影游起个名字" />
-          </label>
-          {titleSuggestions.length > 0 && (
-            <div className="wz-chips">
-              {titleSuggestions.map((s) => (
-                <button key={s} type="button" className="wz-chip" onClick={() => setTitle(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="wz-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>
-              上一步
+          <div className="creation-step-body">
+            {step === 1 && (
+              <section className="wz-card">
+                <label className="wz-field">
+                  <span>
+                    你的故事灵感 <small>{narrativeRoot.length} / 2000</small>
+                  </span>
+                  <textarea
+                    value={narrativeRoot}
+                    onChange={(e) => setNarrativeRoot(e.target.value)}
+                    rows={5}
+                    maxLength={2000}
+                    placeholder="用一段话写下你心中的故事:主角是谁、处境如何、核心冲突与悬念……(至少 10 字)"
+                  />
+                </label>
+                <label className="wz-field">
+                  <span>
+                    画面气质 <small>选填 · {stylePrompt.length} / 1000</small>
+                  </span>
+                  <textarea
+                    value={stylePrompt}
+                    onChange={(e) => setStylePrompt(e.target.value)}
+                    rows={2}
+                    maxLength={1000}
+                    placeholder="如:水彩手绘风,暖色调,柔软光影……(可留空,交给 AI 建议)"
+                  />
+                </label>
+                {polishError && <p className="wz-error">{polishError}</p>}
+                <div className="wz-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={doPolish}
+                    disabled={!canStep1 || polishing}
+                  >
+                    {polishing ? "润色中…(约半分钟)" : "✨ 让 AI 润色"}
+                  </button>
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!canStep1}
+                    onClick={() => setStep(2)}
+                  >
+                    下一步
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {step === 2 && (
+              <section className="wz-card">
+                <p className="wz-sub">
+                  选一个最贴近的故事气质(可不选)
+                  {styleTemplate ? `,已选「${styleTemplate.name}」` : ""}
+                </p>
+                <div className="wz-style-grid">
+                  {STYLE_TEMPLATES.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      className={`wz-style-card style-${t.key}${styleKey === t.key ? " selected" : ""}`}
+                      aria-pressed={styleKey === t.key}
+                      onClick={() =>
+                        setStyleKey(styleKey === t.key ? null : t.key)
+                      }
+                    >
+                      <span className="style-art" aria-hidden>
+                        {t.name.slice(0, 1)}
+                      </span>
+                      <span className="wz-style-name">{t.name}</span>
+                      <span className="wz-style-tag">{t.tagline}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="wz-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setStep(1)}
+                  >
+                    上一步
+                  </button>
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setStep(3)}
+                  >
+                    下一步
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {step === 3 && (
+              <section className="wz-card">
+                <label className="wz-field">
+                  <span>
+                    为故事起个名字 <small>{title.length} / 100</small>
+                  </span>
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    maxLength={100}
+                    placeholder="给你的互动影游起个名字"
+                  />
+                </label>
+                {titleSuggestions.length > 0 && (
+                  <div className="wz-chips">
+                    {titleSuggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className="wz-chip"
+                        onClick={() => setTitle(s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="wz-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setStep(2)}
+                  >
+                    上一步
+                  </button>
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!canStep3}
+                    onClick={() => {
+                      setStep(4);
+                      void doGenerate();
+                    }}
+                  >
+                    开始生成 →
+                  </button>
+                </div>
+                <div className="wz-blank">
+                  <p>也可以先创建草稿，自己编排故事。</p>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={!canStep3 || creating}
+                    onClick={() => void createBlank()}
+                  >
+                    {creating ? "创建中…" : "从空白草稿开始 →"}
+                  </button>
+                  {genError && <p className="wz-error">{genError}</p>}
+                </div>
+              </section>
+            )}
+
+            {step === 4 && (
+              <section className="wz-card">
+                {stage && (
+                  <div className="wz-gen">
+                    <span className="ripple" aria-hidden />
+                    <p className="wz-gen-stage">
+                      {stage === "design"
+                        ? "构思设定集(世界观/实体/变量)…"
+                        : stage === "shots"
+                          ? "编排故事前段(5 分镜+抉择)…"
+                          : "写双结局(正向收束/负向落点)…"}
+                    </p>
+                    <WizardProgress activeKey={stage} />
+                    <p className="wz-gen-sub">
+                      三段生成各约 1 分钟,请稍候;失败可手动重试。
+                    </p>
+                  </div>
+                )}
+                {genError && (
+                  <div className="wz-gen-error">
+                    <p className="wz-error">{genError}</p>
+                    <WizardProgress activeKey={stage ?? failedStage} failed />
+                    <div className="wz-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void doGenerate()}
+                      >
+                        重试
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => void createBlank()}
+                      >
+                        跳过 AI,创建空白作品
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setStep(1)}
+                      >
+                        返回修改
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {template && !stage && (
+                  <div className="wz-preview">
+                    <h2>生成完毕,确认后创建</h2>
+                    <div className="wz-pv-block">
+                      <h3>《{title}》</h3>
+                      <p className="wz-pv-synopsis">
+                        {template.design.synopsis}
+                      </p>
+                    </div>
+                    <div className="wz-pv-block">
+                      <h4>设定集({template.design.entities.length} 实体)</h4>
+                      <ul className="wz-pv-entities">
+                        {template.design.entities.map((e) => (
+                          <li key={e.name}>
+                            <span className={`wz-pv-type t-${e.type}`}>
+                              {TYPE_LABEL[e.type]}
+                            </span>
+                            <strong>{e.name}</strong>
+                            <span className="wz-pv-profile">{e.profile}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="wz-pv-block">
+                      <h4>
+                        故事线(5 分镜 → 双结局;变量{" "}
+                        <em>{template.design.variable.name}</em>
+                        {template.design.variable.min}~
+                        {template.design.variable.max},结局按其高低分流)
+                      </h4>
+                      <ol className="wz-pv-line">
+                        {template.design &&
+                          template.story.shots.map((s, i) => (
+                            <li
+                              key={s.title}
+                              className={
+                                i === template.story.choice.atShotIndex
+                                  ? "has-choice"
+                                  : undefined
+                              }
+                            >
+                              <span className="wz-pv-shot-title">
+                                {i + 1}. {s.title}
+                              </span>
+                              {i === template.story.choice.atShotIndex && (
+                                <span className="wz-pv-choice">
+                                  抉择:
+                                  {template.story.choice.options
+                                    .map((o) => o.label)
+                                    .join(" / ")}
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        {template.story.endings.map((e) => (
+                          <li
+                            key={e.tone}
+                            className={
+                              e.tone === "good" ? "end-good" : "end-bad"
+                            }
+                          >
+                            <span className="wz-pv-shot-title">
+                              {e.tone === "good" ? "✦" : "✧"} {e.title}
+                            </span>
+                            <span className="wz-pv-choice">
+                              {e.tone === "good" ? "正向结局" : "负向结局"}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                    {createError && <p className="wz-error">{createError}</p>}
+                    <div className="wz-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => void doGenerate()}
+                        disabled={creating}
+                      >
+                        重新生成
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setStep(1)}
+                        disabled={creating}
+                      >
+                        返回修改
+                      </button>
+                      <span className="spacer" />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void doCreate()}
+                        disabled={creating}
+                      >
+                        {creating ? "创建中…" : "确认创建作品"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {step === 5 && createdId && (
+              <section className="wz-card wz-done">
+                <h2>作品已创建</h2>
+                <p className="wz-done-title">
+                  《{title}》已进入你的作品库,梦起千章 ✦
+                </p>
+                <p className="hint">
+                  设定集、5
+                  个分镜、双结局与变量已就位——进入作品概览，续写你的故事。
+                </p>
+                <div className="wz-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() =>
+                      router.push(`/create/projects/${createdId}/overview`)
+                    }
+                  >
+                    进入作品，开始创作
+                  </button>
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => router.push(`/create/projects/${createdId}`)}
+                  >
+                    直接打开画布 →
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
+        </div>
+        <aside className="creation-companion">
+          <div className="creation-summary">
+            <div className="eyebrow">YOUR STORY AT A GLANCE</div>
+            <h2>灵感备忘</h2>
+            <dl>
+              <dt>作品名</dt>
+              <dd>{title || "等待你来命名"}</dd>
+              <dt>故事气质</dt>
+              <dd>{styleTemplate?.name || "自由探索"}</dd>
+              <dt>故事的起点</dt>
+              <dd>
+                {narrativeRoot ||
+                  "写下主角、处境，或一个让你想知道答案的问题。"}
+              </dd>
+              <dt>画面气质</dt>
+              <dd>{stylePrompt || "让画面成为故事的一部分。"}</dd>
+            </dl>
+          </div>
+          <div className="creation-atmosphere">
+            <BrandLogo size={72} />
+            <h3>
+              每一个选择，
+              <br />
+              都是故事的回响。
+            </h3>
+            <p>
+              先写出你想表达的，
+              <br />
+              细节可以在创作中慢慢完善。
+            </p>
+            <span>ACT ON WAVES.</span>
+          </div>
+          <div className="creation-tip">
+            生成结果会先展示供你确认。只有点击「确认创建作品」后，才会保存到作品库。
+          </div>
+        </aside>
+      </div>
+      {polishPreview && (
+        <Modal
+          title="看看这个新的表达"
+          onClose={() => setPolishPreview(null)}
+          width={860}
+        >
+          <div className="polish-comparison">
+            <section>
+              <h3>你的原稿</h3>
+              <p>{narrativeRoot}</p>
+              <h4>画面气质</h4>
+              <p>{stylePrompt || "未填写"}</p>
+            </section>
+            <section>
+              <h3>AI 建议</h3>
+              <p>{polishPreview.narrativeRoot}</p>
+              <h4>画面气质</h4>
+              <p>{polishPreview.stylePrompt}</p>
+            </section>
+          </div>
+          <p className="hint">采纳后仍可自由修改。</p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setPolishPreview(null)}
+            >
+              保留原稿
             </button>
-            <span className="spacer" />
-            <button type="button" className="btn btn-primary" disabled={!canStep3} onClick={() => { setStep(4); void doGenerate(); }}>
-              开始生成 →
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setNarrativeRoot(polishPreview.narrativeRoot);
+                setStylePrompt(polishPreview.stylePrompt);
+                setTitleSuggestions(polishPreview.titleSuggestions);
+                setPolishPreview(null);
+              }}
+            >
+              采纳建议
             </button>
           </div>
-        </section>
-      )}
-
-      {step === 4 && (
-        <section className="wz-card">
-          {stage && (
-            <div className="wz-gen">
-              <span className="ripple" aria-hidden />
-              <p className="wz-gen-stage">
-                {stage === "design" ? "构思设定集(世界观/实体/变量)…" : stage === "shots" ? "编排故事前段(5 分镜+抉择)…" : "写双结局(正向收束/负向落点)…"}
-              </p>
-              <WizardProgress activeKey={stage} />
-              <p className="wz-gen-sub">三段生成各约 1 分钟,请稍候;失败可手动重试。</p>
-            </div>
-          )}
-          {genError && (
-            <div className="wz-gen-error">
-              <p className="wz-error">{genError}</p>
-              <WizardProgress activeKey={stage ?? failedStage} failed />
-              <div className="wz-actions">
-                <button type="button" className="btn btn-primary" onClick={() => void doGenerate()}>
-                  重试
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => void createBlank()}>
-                  跳过 AI,创建空白作品
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
-                  返回修改
-                </button>
-              </div>
-            </div>
-          )}
-          {template && !stage && (
-            <div className="wz-preview">
-              <h2>生成完毕,确认后创建</h2>
-              <div className="wz-pv-block">
-                <h3>《{title}》</h3>
-                <p className="wz-pv-synopsis">{template.design.synopsis}</p>
-              </div>
-              <div className="wz-pv-block">
-                <h4>设定集({template.design.entities.length} 实体)</h4>
-                <ul className="wz-pv-entities">
-                  {template.design.entities.map((e) => (
-                    <li key={e.name}>
-                      <span className={`wz-pv-type t-${e.type}`}>{TYPE_LABEL[e.type]}</span>
-                      <strong>{e.name}</strong>
-                      <span className="wz-pv-profile">{e.profile}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="wz-pv-block">
-                <h4>
-                  故事线(5 分镜 → 双结局;变量 <em>{template.design.variable.name}</em>
-                  {template.design.variable.min}~{template.design.variable.max},结局按其高低分流)
-                </h4>
-                <ol className="wz-pv-line">
-                  {template.design && template.story.shots.map((s, i) => (
-                    <li key={s.title} className={i === template.story.choice.atShotIndex ? "has-choice" : undefined}>
-                      <span className="wz-pv-shot-title">{i + 1}. {s.title}</span>
-                      {i === template.story.choice.atShotIndex && (
-                        <span className="wz-pv-choice">
-                          抉择:{template.story.choice.options.map((o) => o.label).join(" / ")}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                  {template.story.endings.map((e) => (
-                    <li key={e.tone} className={e.tone === "good" ? "end-good" : "end-bad"}>
-                      <span className="wz-pv-shot-title">{e.tone === "good" ? "✦" : "✧"} {e.title}</span>
-                      <span className="wz-pv-choice">{e.tone === "good" ? "正向结局" : "负向结局"}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-              {createError && <p className="wz-error">{createError}</p>}
-              <div className="wz-actions">
-                <button type="button" className="btn btn-ghost" onClick={() => void doGenerate()} disabled={creating}>
-                  重新生成
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setStep(1)} disabled={creating}>
-                  返回修改
-                </button>
-                <span className="spacer" />
-                <button type="button" className="btn btn-primary" onClick={() => void doCreate()} disabled={creating}>
-                  {creating ? "创建中…" : "确认创建作品"}
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {step === 5 && createdId && (
-        <section className="wz-card wz-done">
-          <h2>作品已创建</h2>
-          <p className="wz-done-title">《{title}》已进入你的作品库,梦起千章 ✦</p>
-          <p className="hint">设定集、5 个分镜、双结局与变量已就位——去「我的作品」打开画布,续写你的故事。</p>
-          <div className="wz-actions">
-            <button type="button" className="btn btn-primary" onClick={() => router.push("/create/projects")}>
-              前往我的作品,开始编辑
-            </button>
-            <span className="spacer" />
-            <button type="button" className="btn btn-ghost" onClick={() => router.push(`/create/projects/${createdId}`)}>
-              直接打开画布 →
-            </button>
-          </div>
-        </section>
+        </Modal>
       )}
     </main>
   );

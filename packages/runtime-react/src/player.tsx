@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   deserialize,
   newGame,
@@ -24,6 +24,8 @@ export interface ActiwavePlayerProps {
   saveStorage?: SaveStorage;
   /** 标题画面「结束游戏」/ 结束画面「返回」回调 */
   onExit?: () => void;
+  /** Optional shell branding; the runtime has no knowledge of host routes or assets. */
+  branding?: ReactNode;
 }
 
 type Screen = "title" | "game" | "ended";
@@ -43,7 +45,7 @@ function viewOf(commands: EngineCommand[]): View | null {
   return { kind: "end", cmd: last };
 }
 
-export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: ActiwavePlayerProps) {
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
     [saveStorage, bundle.meta.title],
@@ -126,6 +128,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit }: ActiwavePlayerPr
 
   return (
     <div style={styles.root}>
+      {branding && screen !== "game" && <div style={{position:"absolute",left:"clamp(18px,2.5vw,44px)",bottom:16,zIndex:30,opacity:.85}}>{branding}</div>}
       {bgmUrl ? <audio ref={audioRef} loop autoPlay playsInline /> : null}
       {screen === "title" ? (
         <TitleScreen
@@ -557,12 +560,12 @@ const styles: Record<string, React.CSSProperties> = {
   dialogueLine: { margin: "2px 0" },
   speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
 
-  choiceOverlay: { position: "absolute", right: 24, bottom: "12vh", width: "min(430px, 86vw)", zIndex: 6 },
-  choiceCard: { padding: "14px 14px 12px", background: "rgba(8,10,16,.88)", border: "1px solid rgba(255,255,255,.18)", borderRadius: 14, backdropFilter: "blur(10px)", boxShadow: "0 12px 40px rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: 12 },
-  choiceNarration: { margin: 0, padding: "0 4px", fontSize: 14.5, lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
-  choiceBox: { display: "flex", flexDirection: "column", gap: 8 },
-  choiceBtn: { display: "flex", alignItems: "flex-start", gap: 8, padding: "11px 13px", fontSize: 14.5, textAlign: "left", lineHeight: 1.55, color: INK, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 9, cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
-  choiceBtnHover: { display: "flex", alignItems: "flex-start", gap: 8, padding: "11px 13px", fontSize: 14.5, textAlign: "left", lineHeight: 1.55, color: "#fff", background: "rgba(125,211,252,.14)", border: `1px solid ${ACCENT}`, borderRadius: 9, cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
+  choiceOverlay: { position: "absolute", right: "clamp(24px, 1.5vw, 64px)", bottom: "12vh", width: "clamp(430px, 22vw, 860px)", maxWidth: "86vw", zIndex: 6 },
+  choiceCard: { padding: "clamp(14px, 1vw, 30px)", background: "rgba(8,10,16,.88)", border: "1px solid rgba(255,255,255,.18)", borderRadius: "clamp(14px, .8vw, 24px)", backdropFilter: "blur(10px)", boxShadow: "0 12px 40px rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: "clamp(12px, .7vw, 22px)" },
+  choiceNarration: { margin: 0, padding: "0 4px", fontSize: "clamp(14.5px, .8vw, 30px)", lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
+  choiceBox: { display: "flex", flexDirection: "column", gap: "clamp(8px, .45vw, 14px)" },
+  choiceBtn: { display: "flex", alignItems: "flex-start", gap: "clamp(8px, .4vw, 14px)", padding: "clamp(11px, .65vw, 22px) clamp(13px, .75vw, 26px)", fontSize: "clamp(14.5px, .8vw, 30px)", textAlign: "left", lineHeight: 1.55, color: INK, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: "clamp(9px, .45vw, 16px)", cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
+  choiceBtnHover: { display: "flex", alignItems: "flex-start", gap: "clamp(8px, .4vw, 14px)", padding: "clamp(11px, .65vw, 22px) clamp(13px, .75vw, 26px)", fontSize: "clamp(14.5px, .8vw, 30px)", textAlign: "left", lineHeight: 1.55, color: "#fff", background: "rgba(125,211,252,.14)", border: `1px solid ${ACCENT}`, borderRadius: "clamp(9px, .45vw, 16px)", cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
   choiceBullet: { color: ACCENT, flexShrink: 0 },
 
   // 选角画面

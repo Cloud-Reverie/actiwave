@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RoleCheckboxGroup } from "@/components/role-checkbox-group";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 /** 管理端 · 新建角色:key 创建后不可改,继承即声明上级(服务端防环) */
 export default function NewRolePage() {
@@ -15,10 +16,13 @@ export default function NewRolePage() {
   const [name, setName] = useState("");
   const [inherits, setInherits] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  useUnsavedChanges(Boolean(key || name || inherits.length));
 
   const toggleInherit = (roleKey: string) => {
     setInherits((prev) =>
-      prev.includes(roleKey) ? prev.filter((k) => k !== roleKey) : [...prev, roleKey],
+      prev.includes(roleKey)
+        ? prev.filter((k) => k !== roleKey)
+        : [...prev, roleKey],
     );
   };
 

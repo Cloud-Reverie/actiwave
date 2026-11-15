@@ -1,0 +1,453 @@
+/* ---------- 项目画布 · 主角链(ADR-028 主角集改造:大卡行内嵌) ---------- */
+
+/* 主角集大卡:候选行内嵌,每行右缘发出连到他的剧情线卡(线名不展示,连线已表达) */
+.canvas-node.cast-set {
+  min-width: 280px;
+  max-width: 330px;
+  text-align: left;
+  border-color: var(--wave-bright);
+}
+.canvas-node.cast-set .canvas-node-kind {
+  display: block;
+  text-align: center;
+}
+.canvas-cast-list {
+  list-style: none;
+  margin: 10px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.canvas-cast-row {
+  position: relative; /* 行内 Handle(row:{i})的定位锚 */
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+}
+.canvas-cast-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 11px;
+  object-fit: cover;
+  flex: none;
+  background: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--ink-dim);
+}
+.canvas-cast-avatar.placeholder {
+  font-weight: 600;
+}
+.canvas-cast-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.canvas-cast-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 候选行简介:玩家选角画面所见文案(intro,缺省实体卡 profile);卡面三行截断,悬停看全文 */
+.canvas-cast-intro {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.canvas-node.cast-set .canvas-node-meta {
+  text-align: center;
+}
+
+/* 剧情线卡:最右列,接主角行边 */
+.canvas-node.storyline {
+  text-align: center;
+  border-color: var(--ink-dim);
+}
+.canvas-node.storyline .canvas-node-icon {
+  font-size: 20px;
+  display: block;
+  margin-bottom: 2px;
+}
+.canvas-node.storyline h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.canvas-var-type {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+}
+
+.canvas-var-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* 引用小卡:圆形主角头像;hover 高亮,点击定位剧情线卡 */
+.canvas-var-ref {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--line);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+
+.canvas-var-ref:hover {
+  border-color: var(--wave-bright);
+  transform: scale(1.12);
+}
+
+.canvas-var-ref img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.canvas-var-ref-char {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+/* 变量组卡:同名实体变量合卡时的实体数徽标 */
+.canvas-var-mult {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dream-deep);
+}
+
+/* ---------- 变量编辑面板(行式布局,ADR-028 变量卡合卡配套) ---------- */
+.var-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.var-field + .var-field,
+.var-field + p,
+.var-field + .graph-panel-actions {
+  margin-top: 8px;
+}
+.var-field > label {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+/* 变量种类:编辑态只读文本 / 新建态二选一 */
+.var-kind-readonly {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.var-kind-opt {
+  flex: 1;
+  padding: 7px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-island);
+  font-size: 13px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.var-kind-opt.active {
+  border-color: var(--wave-bright);
+  background: rgba(34, 211, 238, 0.1);
+  color: var(--wave-deep);
+  font-weight: 600;
+}
+
+/* 归属主角卡(面板内):头像 + 名字 + 简介摘要 */
+.var-owner-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s;
+}
+.var-owner-card:hover {
+  border-color: var(--wave-bright);
+}
+.var-owner-card img,
+.var-owner-avatar,
+.var-owner-row img,
+.var-owner-row .var-owner-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex: none;
+  background: var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+.var-owner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.var-owner-text strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+.var-owner-text small {
+  font-size: 12px;
+  color: var(--ink-dim);
+  line-height: 1.4;
+}
+
+/* 主角选择弹窗列表 */
+.var-owner-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.var-owner-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-island);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s;
+}
+.var-owner-row:hover:not(:disabled) {
+  border-color: var(--wave-bright);
+  background: rgba(167, 139, 250, 0.12);
+}
+.var-owner-row:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.var-owner-current {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid var(--dream);
+  color: var(--wave-deep);
+}
+
+/* beats 表运镜列的补充描述摘要 */
+.beat-cell-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-dim);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+
+/* ---------- 画布四境背景纹理(ADR-037 §6;纹理透明度 <4%,不抢节点) ---------- */
+
+/* 境一 · 微澜(设定集 codex):涟漪圆环,纯浪青 */
+.realm-ripple .graph-canvas {
+  background:
+    radial-gradient(
+      circle at 24% 30%,
+      transparent 118px,
+      rgba(34, 211, 238, 0.05) 119px,
+      transparent 121px
+    ),
+    radial-gradient(
+      circle at 24% 30%,
+      transparent 218px,
+      rgba(34, 211, 238, 0.038) 219px,
+      transparent 221px
+    ),
+    radial-gradient(
+      circle at 24% 30%,
+      transparent 338px,
+      rgba(34, 211, 238, 0.028) 339px,
+      transparent 341px
+    ),
+    radial-gradient(
+      circle at 78% 72%,
+      transparent 140px,
+      rgba(34, 211, 238, 0.04) 141px,
+      transparent 143px
+    ),
+    radial-gradient(
+      circle at 78% 72%,
+      transparent 260px,
+      rgba(34, 211, 238, 0.03) 261px,
+      transparent 263px
+    );
+}
+
+/* 境二 · 波涛(剧情流 graph):暗流斜纹,浪自此涌 */
+.realm-surge .graph-canvas {
+  background: repeating-linear-gradient(
+    115deg,
+    transparent 0 46px,
+    rgba(34, 211, 238, 0.022) 46px 48px
+  );
+}
+
+/* 境三 · 潮头(分镜 shot):顶部潮头浪剪影 + 月金浪尖 */
+.realm-crest .graph-canvas {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 44' preserveAspectRatio='none'%3E%3Cpath d='M0 44 L0 30 Q 125 8 250 26 T 500 24 T 750 28 T 1000 22 L1000 44 Z' fill='rgba(34,211,238,0.05)'/%3E%3Cpath d='M0 30 Q 125 8 250 26 T 500 24 T 750 28 T 1000 22' stroke='%237dd3fc' stroke-opacity='0.4' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: top center;
+  background-size: 100% 44px;
+}
+
+/* ---------- ReactFlow 库组件深色覆盖(ADR-037;库默认浅色) ---------- */
+.graph-page .react-flow__controls {
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.graph-page .react-flow__controls-button {
+  background: var(--bg-island);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-dim);
+}
+.graph-page .react-flow__controls-button:hover {
+  background: var(--bg-island-2);
+  color: var(--ink);
+}
+.graph-page .react-flow__controls-button svg {
+  fill: currentColor;
+}
+.graph-page .react-flow__minimap {
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.graph-page .react-flow__minimap-mask {
+  fill: rgba(7, 13, 22, 0.7);
+}
+.graph-page .react-flow__minimap-node {
+  fill: var(--bg-island-2);
+}
+
+/* ---------- 境四 · 千章:发布时刻(ADR-037 §6) ---------- */
+.modal-title-brand {
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: 0.06em;
+}
+.publish-celebrate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(240, 217, 140, 0.35);
+  background:
+    radial-gradient(
+      240px 90px at 50% 130%,
+      rgba(34, 211, 238, 0.14),
+      transparent 70%
+    ),
+    radial-gradient(
+      200px 80px at 50% -30%,
+      rgba(167, 139, 250, 0.12),
+      transparent 70%
+    ),
+    var(--bg-deep);
+}
+.publish-celebrate .celebrate-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.publish-celebrate .celebrate-sub {
+  font-size: 12px;
+  color: var(--ink-dim);
+  line-height: 1.6;
+}
+
+/* ---------- 深色滚动条(ADR-037;UA 默认浅色在深色页上刺眼) ---------- */
+:root {
+  color-scheme: light;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-faint);
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}

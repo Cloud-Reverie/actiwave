@@ -1,0 +1,575 @@
+"use client";
+import { useMemo, useRef, useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useCreatorCodexSetSlot,
+  useCreatorImageset,
+  creatorProjectsQueryRoot,
+} from "@actiwave/api/react";
+import {
+  PROFILE_EXPAND_SKILL_OF_TYPE,
+  type AssetFile,
+  type CodexEntityInfo,
+} from "@actiwave/api";
+import { api } from "@actiwave/api/client";
+import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import Link from "next/link";
+import { ConflictReview } from "@/components/conflict-review";
+import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
+import { slotLabel } from "@/lib/slot-label";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
+import { AssetPickerOverlay } from "./asset-picker";
+/** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
+ *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。
+ *  生图 prompt 由 server 端 imageset skill 渲染(ADR-020 配置,admin 可改);前端只选槽位。
+ *  换图:点槽位 → 选图浮层(全项目文件卡)→ 确认框(带预览)→ 立即落库;AI 图组文件经 variant 引用。 */
+export function EntityControls({
+  projectId,
+  initial,
+  focusSlot,
+  allowType,
+  busy,
+  error,
+  onSubmit,
+  onDirtyChange,
+}: {
+  projectId: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  initial?: CodexEntityInfo;
+  /** 从画布卡槽位条进入时定位/高亮的目标槽位 */
+  focusSlot?: string | null;
+  allowType?: boolean;
+  busy: boolean;
+  error: string | null;
+  onSubmit: (input: {
+    type: "character" | "scene" | "item" | "custom";
+    name: string;
+    profile: string;
+    baseRevision?: number;
+  }) => void;
+}) {
+  const formRevision = useRef(initial?.revision ?? 1);
+  const [type, setType] = useState<CodexEntityInfo["type"]>(
+    initial?.type ?? "character",
+  );
+  const [name, setName] = useState(initial?.name ?? "");
+  const [profile, setProfile] = useState(initial?.profile ?? "");
+  const baseline = useRef({
+    name: initial?.name ?? "",
+    profile: initial?.profile ?? "",
+  });
+  const dirty =
+    name !== baseline.current.name || profile !== baseline.current.profile;
+  useUnsavedChanges(dirty);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  const slotTemplates =
+    VISUAL_SLOT_TEMPLATES[
+      (type as keyof typeof VISUAL_SLOT_TEMPLATES) ?? "custom"
+    ] ?? VISUAL_SLOT_TEMPLATES.custom;
+  // AI 简介扩写:SSE 增量进 textarea(可改再存)
+  const [expanding, setExpanding] = useState(false);
+  const [confirmingExpand, setConfirmingExpand] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  // AI 立绘:generate → 轮询 → ready 预览 → adopt(slot 记录发起槽位,便于文案)
+  const [image, setImage] = useState<{
+    assetId: string;
+    status: string;
+    url: string | null;
+    slot?: string;
+  } | null>(null);
+  const queryClient = useQueryClient();
+  // 设定集图组(imageset skill):单槽位重生成 + 全套生成(任务队列页查看/采纳)
+  const imageset = useCreatorImageset();
+  const [imagesetBusy, setImagesetBusy] = useState(false);
+  const [imagesetNotice, setImagesetNotice] = useState<string | null>(null);
+  // 换图(ADR-025):选图浮层 + 确认框
+  const setSlotImage = useCreatorCodexSetSlot();
+  const [picker, setPicker] = useState<{ slot: string; label: string } | null>(
+    null,
+  );
+  const [confirming, setConfirming] = useState<{
+    slot: string;
+    label: string;
+    file: AssetFile;
+  } | null>(null);
+
+  // 槽位行数据:模板槽在前 + 卡上已有槽补后(与画布卡槽位条同规则)
+  const slotRows = useMemo(() => {
+    if (!initial) return [];
+    const templateSlots = slotTemplates.map((t) => t.slot);
+    const urlOf = new Map(initial.media.slots.map((s) => [s.slot, s.url]));
+    const extra = initial.media.slots
+      .map((s) => s.slot)
+      .filter((s) => !templateSlots.includes(s));
+    return [...templateSlots, ...extra].map((slot) => ({
+      slot,
+      label: slotLabel(slot),
+      url: urlOf.get(slot) ?? null,
+    }));
+  }, [initial, slotTemplates]);
+
+  // 画布槽位条进入:滚动定位 + 高亮
+  useEffect(() => {
+    if (!focusSlot) return;
+    document
+      .getElementById(`entity-slot-row-${focusSlot}`)
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [focusSlot, slotRows.length]);
+
+  const generateImagesetAll = async () => {
+    if (!initial?.slug) return;
+    setAiError(null);
+    setImagesetNotice(null);
+    setImagesetBusy(true);
+    try {
+      const res = await imageset.mutateAsync({
+        id: projectId,
+        entitySlug: initial.slug,
+      });
+      setImagesetNotice(
+        `已发起设定集生成任务(${res.slots.length} 张一套,在任务队列查看进度,完成后可整组采纳)`,
+      );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "生成发起失败");
+    } finally {
+      setImagesetBusy(false);
+    }
+  };
+
+  const expandProfile = () => {
+    // 已有内容(手写或上一轮 AI)时先确认:重生成会整段替换,防误触丢稿
+    if (profile.trim()) {
+      setConfirmingExpand(true);
+      return;
+    }
+    void doExpand();
+  };
+
+  const doExpand = async () => {
+    setConfirmingExpand(false);
+    setExpanding(true);
+    setAiError(null);
+    setProfile("");
+    try {
+      // skill 按实体类型拆分(character/scene/item 各自模板,类型纪律所见即所得)
+      for await (const ev of api.runSkillStream(
+        projectId,
+        PROFILE_EXPAND_SKILL_OF_TYPE[type],
+        {
+          name,
+          profile: initial?.profile ?? "",
+        },
+      )) {
+        if (ev.type === "delta") setProfile((p) => p + ev.text);
+        if (ev.type === "error") setAiError(ev.message);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "AI 扩写失败");
+    } finally {
+      setExpanding(false);
+    }
+  };
+
+  const generatePortrait = async (targetSlot: string) => {
+    setAiError(null);
+    try {
+      // 编辑态恒有 slug:走 imageset skill(server 用 skill 配置渲染 prompt,类型模板+槽位构图)
+      const res = await imageset.mutateAsync({
+        id: projectId,
+        entitySlug: initial!.slug,
+        slots: [targetSlot],
+      });
+      setImage({
+        assetId: res.id,
+        status: "pending",
+        url: null,
+        slot: targetSlot,
+      });
+      // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const st = await api.creatorGetAsset(projectId, res.id);
+        setImage((prev) =>
+          prev ? { ...prev, status: st.status, url: st.url } : prev,
+        );
+        if (st.status === "ready" || st.status === "failed") break;
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "立绘生成失败");
+      setImage(null);
+    }
+  };
+
+  const adoptPortrait = async () => {
+    if (!image) return;
+    setAiError(null);
+    try {
+      const res = await api.creatorAdoptAsset(projectId, image.assetId);
+      setImage({ ...image, url: res.url, status: "adopted" });
+      // 采纳已回填实体卡槽位(server),刷新画布让卡上缩略图立即可见
+      await queryClient.invalidateQueries({
+        queryKey: creatorProjectsQueryRoot,
+      });
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "采纳失败");
+    }
+  };
+
+  /** 换图确认:写 AssetRef(图组文件带 variant 定位来源槽位),立即落库并刷新画布 */
+  const applySlotFile = async () => {
+    if (!confirming || !initial) return;
+    setAiError(null);
+    try {
+      const updated = await setSlotImage.mutateAsync({
+        id: projectId,
+        slug: initial.slug,
+        baseRevision: formRevision.current,
+        slot: confirming.slot,
+        assetId: confirming.file.assetId,
+        variant: confirming.file.variant ?? undefined,
+      });
+      formRevision.current = updated.revision;
+      setConfirming(null);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "槽位切换失败");
+    }
+  };
+
+  /** 清空槽位(移除 visual.slots 中的引用;文件仍在资产库)。确认走应用内 Modal(内嵌 webview 无原生 confirm) */
+  const [clearing, setClearing] = useState<{
+    slot: string;
+    label: string;
+  } | null>(null);
+  const submitClearSlot = async () => {
+    if (!initial || !clearing) return;
+    setAiError(null);
+    try {
+      const updated = await setSlotImage.mutateAsync({
+        id: projectId,
+        slug: initial.slug,
+        baseRevision: formRevision.current,
+        slot: clearing.slot,
+        assetId: null,
+      });
+      formRevision.current = updated.revision;
+      setClearing(null);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "清空失败");
+    }
+  };
+
+  return (
+    <>
+      {initial && (
+        <p className="graph-panel-hint dim">引用标识：{initial.slug}</p>
+      )}
+      {allowType && (
+        <Select<CodexEntityInfo["type"]>
+          value={type}
+          onChange={setType}
+          options={[
+            { value: "character", label: "角色 character" },
+            { value: "scene", label: "场景 scene" },
+            { value: "item", label: "物品 item" },
+            { value: "custom", label: "自定义 custom" },
+          ]}
+        />
+      )}
+      <input
+        value={name}
+        maxLength={100}
+        placeholder="资产名称"
+        onChange={(e) => setName(e.target.value)}
+      />
+      <textarea
+        className="graph-panel-textarea"
+        rows={10}
+        maxLength={20000}
+        placeholder="描述人物的经历、性格与口吻，或场景的布局、光线与氛围。"
+        value={profile}
+        onChange={(e) => setProfile(e.target.value)}
+      />
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn"
+          disabled={expanding || allowType || !name.trim()}
+          title={
+            allowType
+              ? "先创建实体卡后再用 AI 扩写"
+              : "AI 生成简介草稿,可改再存"
+          }
+          onClick={expandProfile}
+        >
+          {expanding ? "AI 扩写中…" : "✨ AI 扩写简介"}
+        </button>
+        {initial && (
+          <section className="entity-slot-section" aria-label="视觉槽位">
+            <header className="entity-slot-header">
+              <span className="entity-slot-title">
+                视觉槽位(点击「换图」选用资产库图片)
+              </span>
+              <button
+                type="button"
+                className="graph-btn"
+                disabled={expanding || imagesetBusy || !name.trim()}
+                title="按类型生成全套槽位(人物=头像特写+前后左右全身 5 张;场景=全景定场;物品=本体图),在任务队列页查看进度与采纳"
+                onClick={generateImagesetAll}
+              >
+                {imagesetBusy ? "已发起…" : "🎞 生成全套"}
+              </button>
+            </header>
+            <div className="entity-slot-list">
+              {slotRows.map((row) => (
+                <div
+                  key={row.slot}
+                  id={`entity-slot-row-${row.slot}`}
+                  className={`entity-slot-row${focusSlot === row.slot ? " focus" : ""}`}
+                >
+                  {row.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      className="entity-slot-thumb"
+                      src={row.url}
+                      alt={row.label}
+                    />
+                  ) : (
+                    <span className="entity-slot-thumb empty" aria-hidden>
+                      🖼
+                    </span>
+                  )}
+                  <div className="entity-slot-info">
+                    <span className="entity-slot-name">{row.label}</span>
+                    <span className="entity-slot-hint">
+                      {row.url ? "已挂图" : "未设置"}
+                    </span>
+                  </div>
+                  <div className="entity-slot-ops">
+                    <button
+                      type="button"
+                      className="graph-btn"
+                      disabled={setSlotImage.isPending}
+                      title="从资产库(上传/AI 生成)选一张挂到此槽位"
+                      onClick={() =>
+                        setPicker({ slot: row.slot, label: row.label })
+                      }
+                    >
+                      换图
+                    </button>
+                    <button
+                      type="button"
+                      className="graph-btn"
+                      disabled={
+                        expanding ||
+                        !name.trim() ||
+                        image?.status === "pending" ||
+                        image?.status === "generating"
+                      }
+                      title={`AI 生成此槽位图,预览后采纳(${row.label})`}
+                      onClick={() => void generatePortrait(row.slot)}
+                    >
+                      AI
+                    </button>
+                    {row.url && (
+                      <button
+                        type="button"
+                        className="graph-btn ghost"
+                        disabled={setSlotImage.isPending}
+                        onClick={() =>
+                          setClearing({ slot: row.slot, label: row.label })
+                        }
+                        title="移除此槽位的引用(文件保留在资产库)"
+                      >
+                        清空
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {imagesetNotice && (
+          <p className="graph-panel-hint">
+            {imagesetNotice}
+            <Link href="/create/tasks" className="task-queue-link">
+              前往任务队列 →
+            </Link>
+          </p>
+        )}
+      </div>
+      {image &&
+        (image.status === "ready" || image.status === "adopted") &&
+        image.url && (
+          <div className="entity-portrait">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image.url} alt="AI 生成预览" />
+            {image.status === "ready" && (
+              <button
+                type="button"
+                className="graph-btn primary"
+                onClick={adoptPortrait}
+              >
+                采纳这张
+              </button>
+            )}
+            {image.status === "adopted" && (
+              <p className="graph-panel-hint">已采纳(转正存储)</p>
+            )}
+          </div>
+        )}
+      <p className="graph-panel-hint dim">
+        {profile.length} / 20000 · 修改后点保存落库
+      </p>
+      {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
+      {initial && (error ?? aiError)?.includes("其他会话") && (
+        <ConflictReview
+          local={{ name, profile }}
+          load={async () =>
+            (await api.creatorCodexList(projectId)).entities.find(
+              (e) => e.slug === initial.slug,
+            )!
+          }
+          onReload={(latest) => {
+            formRevision.current = latest.revision;
+            baseline.current = { name: latest.name, profile: latest.profile };
+            setName(latest.name);
+            setProfile(latest.profile);
+          }}
+          onRebase={(latest) => {
+            formRevision.current = latest.revision;
+          }}
+        />
+      )}
+      <div className="graph-panel-actions">
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={busy || !name.trim()}
+          onClick={() =>
+            onSubmit({
+              type: type as "character",
+              name: name.trim(),
+              profile: profile.trim(),
+              baseRevision: formRevision.current,
+            })
+          }
+        >
+          {busy ? "保存中…" : allowType ? "创建实体卡" : "保存"}
+        </button>
+      </div>
+
+      {/* 换图浮层与确认框(fixed 定位,挂在表单末尾不影响布局) */}
+      {picker && (
+        <AssetPickerOverlay
+          projectId={projectId}
+          slotName={picker.label}
+          onClose={() => setPicker(null)}
+          onPick={(file) => {
+            setConfirming({ slot: picker.slot, label: picker.label, file });
+            setPicker(null); // 选中即收起浮层,再弹确认框(用户交互定稿)
+          }}
+        />
+      )}
+      {confirming && confirming.file.url && (
+        <Modal title="切换槽位图" onClose={() => setConfirming(null)}>
+          <div className="slot-confirm">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={confirming.file.url} alt={confirming.file.name} />
+            <p>
+              将槽位「<strong>{confirming.label}</strong>」切换为:
+              <br />
+              <span className="slot-confirm-path">{confirming.file.path}</span>
+            </p>
+            {(error || aiError) && (
+              <p className="form-error">{error ?? aiError}</p>
+            )}
+            <div className="slot-confirm-actions">
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setConfirming(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="graph-btn primary"
+                disabled={setSlotImage.isPending}
+                onClick={() => void applySlotFile()}
+              >
+                {setSlotImage.isPending ? "切换中…" : "确认切换"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {clearing && (
+        <Modal title="清空槽位" onClose={() => setClearing(null)}>
+          <div className="slot-confirm">
+            <p>
+              清空槽位「<strong>{clearing.label}</strong>」的图?
+              <br />
+              <span className="hint">文件保留在资产库,可随时重新挂上。</span>
+            </p>
+            <div className="slot-confirm-actions">
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setClearing(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="graph-btn danger"
+                disabled={setSlotImage.isPending}
+                onClick={() => void submitClearSlot()}
+              >
+                {setSlotImage.isPending ? "清空中…" : "确认清空"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {confirmingExpand && (
+        <Modal title="重新生成简介" onClose={() => setConfirmingExpand(false)}>
+          <div className="slot-confirm">
+            <p>
+              当前简介已有内容,重新生成将<strong>整段替换</strong>
+              (以落库版本为底稿)。
+              <br />
+              <span className="hint">
+                生成结果先进草稿,可改再存;不想替换就点取消。
+              </span>
+            </p>
+            {(error || aiError) && (
+              <p className="form-error">{error ?? aiError}</p>
+            )}
+            <div className="slot-confirm-actions">
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setConfirmingExpand(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="graph-btn primary"
+                disabled={expanding}
+                onClick={() => void doExpand()}
+              >
+                {expanding ? "生成中…" : "替换并重新生成"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

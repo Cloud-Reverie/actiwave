@@ -1,0 +1,471 @@
+/* ---------- 新建作品向导(/create/new,ADR-038) ---------- */
+.page.wizard-page {
+  max-width: 760px;
+  padding-top: 20px;
+  padding-bottom: 40px;
+}
+.wz-head h1 {
+  margin: 0 0 4px;
+  font-size: 24px;
+  letter-spacing: 0.04em;
+}
+.wz-head .hint {
+  margin: 0 0 20px;
+}
+.wz-steps {
+  list-style: none;
+  display: flex;
+  gap: 6px;
+  margin: 0 0 22px;
+  padding: 0;
+}
+.wz-steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-deep);
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+.wz-steps li.active {
+  border-color: rgba(34, 211, 238, 0.45);
+  color: var(--ink);
+  box-shadow: var(--glow-wave);
+}
+.wz-steps li.done {
+  color: var(--ink-dim);
+}
+.wz-steps li.done .wz-step-dot {
+  background: var(--wave-deep);
+  color: var(--ink);
+}
+.wz-step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-island-2);
+  color: var(--ink-faint);
+  flex: none;
+}
+.wz-steps li.active .wz-step-dot {
+  background: var(--grad-brand);
+  color: #062030;
+}
+.wz-card {
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-card);
+}
+.wz-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.wz-field textarea,
+.wz-field input {
+  background: var(--bg-abyss);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+  outline: none;
+}
+.wz-field textarea:focus,
+.wz-field input:focus {
+  border-color: var(--wave);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18);
+}
+.wz-sub {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.wz-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.wz-style-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-deep);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.wz-style-card:hover {
+  border-color: var(--line-strong);
+}
+.wz-style-card.selected {
+  border-color: var(--wave);
+  box-shadow: var(--glow-wave);
+}
+.wz-style-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.wz-style-card.selected .wz-style-name {
+  color: var(--wave-bright);
+}
+.wz-style-tag {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.wz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.wz-chip {
+  padding: 4px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+.wz-chip:hover {
+  border-color: var(--wave);
+  color: var(--wave-bright);
+}
+.wz-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.wz-actions .spacer {
+  flex: 1;
+}
+.wz-error {
+  color: var(--danger);
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.wz-gen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 0 30px;
+}
+.wz-gen-stage {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+.wz-gen-sub {
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin: 0;
+}
+.wz-gen-error .wz-actions {
+  margin-top: 4px;
+}
+.wz-preview h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+}
+.wz-pv-block {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-deep);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.wz-pv-block h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.wz-pv-block h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.wz-pv-block h4 em {
+  font-style: normal;
+  color: var(--wave-bright);
+}
+.wz-pv-synopsis {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+  line-height: 1.7;
+}
+.wz-pv-entities {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wz-pv-entities li {
+  display: grid;
+  grid-template-columns: 40px 76px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.wz-pv-type {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-dim);
+  text-align: center;
+}
+.wz-pv-type.t-character {
+  color: #f472b6;
+  border-color: rgba(244, 114, 182, 0.4);
+}
+.wz-pv-type.t-scene {
+  color: var(--success);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+.wz-pv-type.t-item {
+  color: var(--warning);
+  border-color: rgba(251, 191, 36, 0.4);
+}
+.wz-pv-entities strong {
+  font-size: 13.5px;
+}
+.wz-pv-profile {
+  color: var(--ink-faint);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.55;
+}
+.wz-pv-line {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wz-pv-line li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-island);
+}
+.wz-pv-line li.has-choice {
+  border-color: rgba(167, 139, 250, 0.45);
+}
+.wz-pv-line li.end-good {
+  border-color: rgba(240, 217, 140, 0.45);
+}
+.wz-pv-line li.end-bad {
+  border-color: rgba(248, 113, 113, 0.35);
+  opacity: 0.92;
+}
+.wz-pv-shot-title {
+  font-weight: 600;
+}
+.wz-pv-choice {
+  color: var(--ink-faint);
+  font-size: 12px;
+  margin-left: auto;
+  text-align: right;
+}
+.wz-done {
+  text-align: center;
+  padding: 44px 24px;
+}
+.wz-done h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  display: inline-block;
+}
+.wz-done-title {
+  font-size: 15px;
+  color: var(--ink);
+  margin: 0 0 6px;
+}
+.wz-done .hint {
+  margin: 0 0 22px;
+}
+.wz-done .wz-actions {
+  justify-content: center;
+}
+
+/* ---------- 向导生成进度轨道(三节点分段,完成即点亮) ---------- */
+.wz-progress {
+  list-style: none;
+  display: flex;
+  align-items: flex-start;
+  margin: 6px 0 10px;
+  padding: 0;
+  width: 100%;
+  max-width: 520px;
+}
+.wz-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.wz-progress li:last-child {
+  flex: 0 0 auto;
+}
+.wz-pr-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex: none;
+  background: var(--bg-island-2);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-faint);
+  transition: all var(--dur-med) var(--ease-wave);
+}
+.wz-pr-label {
+  font-size: 12px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  transition: color var(--dur-med);
+}
+/* 节点间连线:填充比例由段状态类控制(前段完成→线亮) */
+.wz-pr-link {
+  flex: 1;
+  height: 2px;
+  margin: 0 8px;
+  min-width: 24px;
+  border-radius: 2px;
+  background: var(--line);
+  position: relative;
+  overflow: hidden;
+}
+.wz-pr-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--grad-brand);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-wave);
+}
+.wz-pr-done .wz-pr-dot {
+  background: var(--wave-deep);
+  border-color: var(--wave);
+  color: var(--ink);
+}
+.wz-pr-done .wz-pr-label {
+  color: var(--ink-dim);
+}
+.wz-pr-done .wz-pr-link::after {
+  transform: scaleX(1);
+}
+.wz-pr-active .wz-pr-dot {
+  background: var(--grad-brand);
+  border-color: transparent;
+  color: #062030;
+  animation: wz-pr-breathe 1.6s ease-in-out infinite;
+}
+.wz-pr-active .wz-pr-label {
+  color: var(--wave-bright);
+}
+/* 当前段的出线:流动中的半程光 */
+.wz-pr-active .wz-pr-link::after {
+  transform: scaleX(0.45);
+  animation: wz-pr-flow 1.4s ease-in-out infinite alternate;
+}
+.wz-pr-fail .wz-pr-dot {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.wz-pr-fail .wz-pr-label {
+  color: var(--danger);
+}
+@keyframes wz-pr-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(34, 211, 238, 0);
+  }
+}
+@keyframes wz-pr-flow {
+  from {
+    transform: scaleX(0.3);
+  }
+  to {
+    transform: scaleX(0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wz-pr-active .wz-pr-dot,
+  .wz-pr-active .wz-pr-link::after {
+    animation: none;
+  }
+}
+
+/* 冲突比较需要完整阅读两份内容,不沿用短错误条的横排/透明背景。 */
+.graph-error:has(.conflict-review) {
+  display: block;
+  background: var(--bg-island);
+  color: var(--text);
+  max-width: min(960px, calc(100vw - 48px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+.conflict-review {
+  padding: 12px;
+  color: var(--text);
+}
+.conflict-review pre {
+  font-size: 12px;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 8px;
+}
+.conflict-review button {
+  margin: 6px 12px 6px 0;
+}

@@ -1,4 +1,6 @@
 "use client";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
+import Link from "next/link";
 
 /**
  * 作品画布 · 页面编排(画布栈栈底,ADR-017)。
@@ -17,7 +19,12 @@ import type { CodexEntityInfo, StorylineSummary } from "@actiwave/api";
 import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import type { ProjectUpdateInput } from "@actiwave/api";
-import { displayVar, MAIN_IMAGE_SLOT_ORDER, validateVariables, type VariableDecl } from "@actiwave/dsl";
+import {
+  displayVar,
+  MAIN_IMAGE_SLOT_ORDER,
+  validateVariables,
+  type VariableDecl,
+} from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -80,9 +87,19 @@ interface CastRowView {
   intro: string | null;
 }
 
-const STATUS_LABELS: Record<string, string> = { draft: "草稿", published: "已发布" };
+const STATUS_LABELS: Record<string, string> = {
+  draft: "草稿",
+  published: "已发布",
+};
 
-function draftOf(p: { status: string; title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: VariableDecl[] }): Draft {
+function draftOf(p: {
+  status: string;
+  title: string;
+  synopsis: string | null;
+  premise: string;
+  stylePrompt: string;
+  variables: VariableDecl[];
+}): Draft {
   return {
     status: p.status,
     title: p.title,
@@ -101,7 +118,9 @@ function sameContent(a: Draft, b: Draft): boolean {
     a.premise === b.premise &&
     a.stylePrompt === b.stylePrompt &&
     a.variables.length === b.variables.length &&
-    a.variables.every((v, i) => JSON.stringify(v) === JSON.stringify(b.variables[i]))
+    a.variables.every(
+      (v, i) => JSON.stringify(v) === JSON.stringify(b.variables[i]),
+    )
   );
 }
 
@@ -110,10 +129,19 @@ export default function ProjectCanvasPage() {
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project, isLoading, isError } = useCreatorProject(id);
   const { data: usageData } = useCreatorVariableUsage(id);
-  const usage = useMemo<Record<string, number>>(() => usageData?.usage ?? {}, [usageData]);
-  const byLine = useMemo<Record<string, Record<string, number>>>(() => usageData?.byLine ?? {}, [usageData]);
+  const usage = useMemo<Record<string, number>>(
+    () => usageData?.usage ?? {},
+    [usageData],
+  );
+  const byLine = useMemo<Record<string, Record<string, number>>>(
+    () => usageData?.byLine ?? {},
+    [usageData],
+  );
   const { data: storylinesView } = useCreatorStorylines(id);
-  const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
+  const lines = useMemo(
+    () => storylinesView?.storylines ?? [],
+    [storylinesView],
+  );
   const { data: codexView } = useCreatorCodex(id);
   const codexEntities = useMemo(() => codexView?.entities ?? [], [codexView]);
 
@@ -124,14 +152,18 @@ export default function ProjectCanvasPage() {
     return sel.candidates.map((c) => {
       const entity = codexEntities.find((e) => e.slug === c.character);
       const avatarUrl =
-        entity?.media.slots.find((s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot))?.url ??
+        entity?.media.slots.find(
+          (s) => s.url && MAIN_IMAGE_SLOT_ORDER.includes(s.slot),
+        )?.url ??
         entity?.media.slots.find((s) => s.url)?.url ??
         null;
       return {
         name: entity?.name ?? c.character,
         avatarUrl,
         lineSlug: c.storyline,
-        intro: (c.intro?.trim() || entity?.profile?.trim() || "").slice(0, 300) || null,
+        intro:
+          (c.intro?.trim() || entity?.profile?.trim() || "").slice(0, 300) ||
+          null,
       };
     });
   }, [storylinesView, codexEntities, lines]);
@@ -165,6 +197,7 @@ export default function ProjectCanvasPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  useUnsavedChanges(dirty);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** 右侧滑入面板:"hub"|"premise"|"style"|"vars"|"var"|"codex" */
   const [sidePanel, setSidePanel] = useState<string | null>(null);
@@ -195,8 +228,22 @@ export default function ProjectCanvasPage() {
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
     const groups = buildVarGroups(d.variables, varRefs, usage);
-    const base = projectCanvasLayout(groups.map((g) => g.id), lineSlugs);
-    setNodes(buildNodes(d, usage, lines, castRows, groups, base, callbacksRef.current, mergeLayout(base, loadLocalPositions(posKeyRef.current))));
+    const base = projectCanvasLayout(
+      groups.map((g) => g.id),
+      lineSlugs,
+    );
+    setNodes(
+      buildNodes(
+        d,
+        usage,
+        lines,
+        castRows,
+        groups,
+        base,
+        callbacksRef.current,
+        mergeLayout(base, loadLocalPositions(posKeyRef.current)),
+      ),
+    );
     setDirty(false);
     setSaveError(null);
     // usage/主角集/剧情线异步后到:数据就绪后由下方同步 effect 重建
@@ -210,7 +257,12 @@ export default function ProjectCanvasPage() {
   }, []);
   /** 变量卡点引用小卡 → 定位到该主角的剧情线卡(单节点聚焦) */
   const focusStoryline = useCallback((slug: string) => {
-    fitViewRef.current?.({ nodes: [{ id: `line:${slug}` }], padding: 3, duration: 400, maxZoom: 1 });
+    fitViewRef.current?.({
+      nodes: [{ id: `line:${slug}` }],
+      padding: 3,
+      duration: 400,
+      maxZoom: 1,
+    });
   }, []);
   const vtRouter = useTransitionRouter();
 
@@ -237,8 +289,18 @@ export default function ProjectCanvasPage() {
     [dirty, id, vtRouter],
   );
 
-  const callbacksRef = useRef({ openPanel, openVarEdit, openSubCanvas, focusStoryline });
-  callbacksRef.current = { openPanel, openVarEdit, openSubCanvas, focusStoryline };
+  const callbacksRef = useRef({
+    openPanel,
+    openVarEdit,
+    openSubCanvas,
+    focusStoryline,
+  });
+  callbacksRef.current = {
+    openPanel,
+    openVarEdit,
+    openSubCanvas,
+    focusStoryline,
+  };
 
   // ---------- 草稿/usage/主角集/剧情线变更 → 同步节点(保留现有位置;新卡落自动位) ----------
   const chainFitRef = useRef(false);
@@ -247,13 +309,27 @@ export default function ProjectCanvasPage() {
     setNodes((prev) => {
       const cur = positionsOf(prev);
       const groups = buildVarGroups(draft.variables, varRefs, usage);
-      const base = projectCanvasLayout(groups.map((g) => g.id), lineSlugs);
-      return buildNodes(draft, usage, lines, castRows, groups, base, callbacksRef.current, mergeLayout(base, cur));
+      const base = projectCanvasLayout(
+        groups.map((g) => g.id),
+        lineSlugs,
+      );
+      return buildNodes(
+        draft,
+        usage,
+        lines,
+        castRows,
+        groups,
+        base,
+        callbacksRef.current,
+        mergeLayout(base, cur),
+      );
     });
     // 主角链(行卡/线卡)query 异步后到时首挂载 fitView 已过时——链路就位后重框一次
     if (!chainFitRef.current && castRows.length + lines.length > 0) {
       chainFitRef.current = true;
-      requestAnimationFrame(() => fitViewRef.current?.({ padding: 0.2, duration: 300 }));
+      requestAnimationFrame(() =>
+        fitViewRef.current?.({ padding: 0.2, duration: 300 }),
+      );
     }
   }, [draft, usage, lines, castRows, varRefs, lineSlugs]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -285,10 +361,14 @@ export default function ProjectCanvasPage() {
         const head = decls[0];
         if (!head) return d;
         const i = editVarKey
-          ? d.variables.findIndex((v) => `${v.entity ?? ""}.${v.key}` === editVarKey)
+          ? d.variables.findIndex(
+              (v) => `${v.entity ?? ""}.${v.key}` === editVarKey,
+            )
           : -1;
         const variables =
-          i >= 0 ? d.variables.map((v, j) => (j === i ? head : v)) : [...d.variables, ...decls];
+          i >= 0
+            ? d.variables.map((v, j) => (j === i ? head : v))
+            : [...d.variables, ...decls];
         return { ...d, variables };
       });
       setSidePanel(null);
@@ -304,8 +384,15 @@ export default function ProjectCanvasPage() {
       const targetId = `${slug}.${src.key}`;
       setDraft((d) => {
         if (!d) return d;
-        if (d.variables.some((v) => `${v.entity ?? ""}.${v.key}` === targetId)) return d;
-        return { ...d, variables: [...d.variables, { ...structuredClone(src), entity: slug }] };
+        if (d.variables.some((v) => `${v.entity ?? ""}.${v.key}` === targetId))
+          return d;
+        return {
+          ...d,
+          variables: [
+            ...d.variables,
+            { ...structuredClone(src), entity: slug },
+          ],
+        };
       });
       setEditVarKey(targetId);
     },
@@ -313,19 +400,33 @@ export default function ProjectCanvasPage() {
   );
   const deleteVar = useCallback(
     (varId: string) => {
-      const src = draft?.variables.find((v) => `${v.entity ?? ""}.${v.key}` === varId);
+      const src = draft?.variables.find(
+        (v) => `${v.entity ?? ""}.${v.key}` === varId,
+      );
       if (!draft || !src) return;
       // 实体变量删除=整组(全主角同名声明);全局删单行。引用合计按 displayVar 键统计
       const targets = src.entity
         ? draft.variables.filter((v) => v.key === src.key && v.entity)
         : draft.variables.filter((v) => `${v.entity ?? ""}.${v.key}` === varId);
-      const total = targets.reduce((sum, v) => sum + (usage[displayVar(v.entity, v.key)] ?? 0), 0);
+      const total = targets.reduce(
+        (sum, v) => sum + (usage[displayVar(v.entity, v.key)] ?? 0),
+        0,
+      );
       if (total > 0) {
         setSaveError(`变量 "${src.key}" 被 ${total} 处守卫/效果引用,不能删除`);
         return;
       }
       const ids = new Set(targets.map((v) => `${v.entity ?? ""}.${v.key}`));
-      setDraft((d) => (d ? { ...d, variables: d.variables.filter((v) => !ids.has(`${v.entity ?? ""}.${v.key}`)) } : d));
+      setDraft((d) =>
+        d
+          ? {
+              ...d,
+              variables: d.variables.filter(
+                (v) => !ids.has(`${v.entity ?? ""}.${v.key}`),
+              ),
+            }
+          : d,
+      );
       setSidePanel(null);
       setEditVarKey(null);
     },
@@ -348,9 +449,12 @@ export default function ProjectCanvasPage() {
       buildVarGroups(d.variables, varRefs, usage).map((g) => g.id),
       lineSlugs,
     );
-    const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
+    const startMap = new Map(
+      nodesRef.current.map((n) => [n.id, { ...n.position }]),
+    );
     const duration = 450;
-    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const easeInOut = (t: number) =>
+      t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
@@ -360,7 +464,13 @@ export default function ProjectCanvasPage() {
           const from = startMap.get(n.id);
           const target = to[n.id];
           if (!from || !target) return n;
-          return { ...n, position: { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e } };
+          return {
+            ...n,
+            position: {
+              x: from.x + (target.x - from.x) * e,
+              y: from.y + (target.y - from.y) * e,
+            },
+          };
         }),
       );
       if (t < 1) requestAnimationFrame(step);
@@ -373,7 +483,10 @@ export default function ProjectCanvasPage() {
   }, [draft, castRows, lineSlugs, varRefs]);
 
   // ---------- 保存 / 放弃 ----------
-  const contentDirty = draft && lastSavedRef.current ? !sameContent(draft, lastSavedRef.current) : false;
+  const contentDirty =
+    draft && lastSavedRef.current
+      ? !sameContent(draft, lastSavedRef.current)
+      : false;
 
   const save = useCallback(async () => {
     const d = draft;
@@ -438,6 +551,45 @@ export default function ProjectCanvasPage() {
 
   return (
     <div className="graph-page realm-hub">
+      <div className="canvas-workspace-bar">
+        <div>
+          <span className="eyebrow">STORY ARCHITECTURE</span>
+          <strong>{draft?.title ?? project.title}</strong>
+        </div>
+        <div className="canvas-bar-actions">
+          <Link className="graph-btn" href={`/create/projects/${id}/overview`}>
+            作品概览
+          </Link>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => openPanel("hub")}
+          >
+            作品信息
+          </button>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => openPanel("premise")}
+          >
+            故事设定
+          </button>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => openPanel("selection")}
+          >
+            主角与剧情线
+          </button>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => openVarEdit(null)}
+          >
+            ＋ 变量
+          </button>
+        </div>
+      </div>
       {/* 画布栈悬浮球:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017) */}
       <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
       <div className="graph-canvas">
@@ -452,7 +604,10 @@ export default function ProjectCanvasPage() {
             onNodeDragStop={onNodeDragStop}
             onPaneContextMenu={(event) => {
               event.preventDefault();
-              setCtxMenu({ x: Math.min(event.clientX, window.innerWidth - 190), y: Math.min(event.clientY, window.innerHeight - 100) });
+              setCtxMenu({
+                x: Math.min(event.clientX, window.innerWidth - 190),
+                y: Math.min(event.clientY, window.innerHeight - 100),
+              });
             }}
             nodesConnectable={false}
             edgesFocusable={false}
@@ -468,7 +623,9 @@ export default function ProjectCanvasPage() {
                   title="试玩当前内容(未保存的修改需先保存)"
                   onClick={() => {
                     if (dirty) {
-                      setSaveError("有未保存的修改,请先「保存」或「放弃」再试玩");
+                      setSaveError(
+                        "有未保存的修改,请先「保存」或「放弃」再试玩",
+                      );
                       return;
                     }
                     vtRouter.push(`/create/projects/${id}/play`);
@@ -476,7 +633,11 @@ export default function ProjectCanvasPage() {
                 >
                   ▶ 试玩
                 </button>
-                <button type="button" className="graph-btn" onClick={autoLayout}>
+                <button
+                  type="button"
+                  className="graph-btn"
+                  onClick={autoLayout}
+                >
                   自动布局
                 </button>
                 <button
@@ -485,14 +646,19 @@ export default function ProjectCanvasPage() {
                   disabled={!contentDirty || saving}
                   onClick={save}
                 >
-                  <span className="save-main">{saving ? "保存中…" : "保存"}</span>
-                  <span className="save-sub">{saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}</span>
+                  <span className="save-main">
+                    {saving ? "保存中…" : "保存"}
+                  </span>
+                  <span className="save-sub">
+                    {saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}
+                  </span>
                 </button>
               </div>
             </Panel>
             <Panel position="bottom-center">
               <span className="graph-hint">
-                双击卡片编辑 · 双击「剧情流」进入分支图画布 · 拖动卡片自由布局 · 右键画布:放弃未保存的修改
+                双击卡片编辑 · 双击「剧情流」进入分支图画布 · 拖动卡片自由布局 ·
+                右键画布:放弃未保存的修改
               </span>
             </Panel>
             <Background gap={24} color="#22304a" />
@@ -501,14 +667,35 @@ export default function ProjectCanvasPage() {
           </ReactFlow>
           {saveError && (
             <div className="graph-error" role="alert">
-              {saveError}{saveError.includes('其他会话') && <ConflictReview local={draft} load={() => api.creatorProject(id)} onReload={latest => { revisionRef.current = latest.revision; const d = draftOf(latest); setDraft(d); lastSavedRef.current = structuredClone(d); setSaveError(null); }} onRebase={latest => { revisionRef.current = latest.revision; lastSavedRef.current = draftOf(latest); setSaveError(null); }} />}
+              {saveError}
+              {saveError.includes("其他会话") && (
+                <ConflictReview
+                  local={draft}
+                  load={() => api.creatorProject(id)}
+                  onReload={(latest) => {
+                    revisionRef.current = latest.revision;
+                    const d = draftOf(latest);
+                    setDraft(d);
+                    lastSavedRef.current = structuredClone(d);
+                    setSaveError(null);
+                  }}
+                  onRebase={(latest) => {
+                    revisionRef.current = latest.revision;
+                    lastSavedRef.current = draftOf(latest);
+                    setSaveError(null);
+                  }}
+                />
+              )}
               <button type="button" onClick={() => setSaveError(null)}>
                 ✕
               </button>
             </div>
           )}
           {ctxMenu && (
-            <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
+            <div
+              className="graph-contextmenu"
+              style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            >
               <button
                 type="button"
                 disabled={!contentDirty}
@@ -579,12 +766,16 @@ export default function ProjectCanvasPage() {
             {sidePanel === "var" && draft && (
               <VarControls
                 key={editVarKey ?? "new"}
-                existingKeys={draft.variables.map((v) => `${v.entity ?? ""}.${v.key}`)}
+                existingKeys={draft.variables.map(
+                  (v) => `${v.entity ?? ""}.${v.key}`,
+                )}
                 deleteUsage={
                   editingVar
-                    ? buildVarGroups(draft.variables, varRefs, usage)
-                        .find((g) => g.firstDeclId === editVarKey)?.usageTotal ??
-                      (usage[displayVar(editingVar.entity, editingVar.key)] ?? 0)
+                    ? (buildVarGroups(draft.variables, varRefs, usage).find(
+                        (g) => g.firstDeclId === editVarKey,
+                      )?.usageTotal ??
+                      usage[displayVar(editingVar.entity, editingVar.key)] ??
+                      0)
                     : 0
                 }
                 decl={editingVar}
@@ -594,7 +785,9 @@ export default function ProjectCanvasPage() {
                 onSelectOwner={selectVarOwner}
               />
             )}
-            {sidePanel === "selection" && <SelectionControls id={id} lines={lines} />}
+            {sidePanel === "selection" && (
+              <SelectionControls id={id} lines={lines} />
+            )}
           </SideSheet>
         </ReactFlowProvider>
       </div>
@@ -613,7 +806,11 @@ function buildNodes(
   cbs: {
     openPanel: (p: string) => void;
     openVarEdit: (k: string | null) => void;
-    openSubCanvas: (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => void;
+    openSubCanvas: (
+      branch: "graph" | "codex",
+      rect: DOMRect,
+      storyline?: string,
+    ) => void;
     focusStoryline: (slug: string) => void;
   },
   pos: LayoutMap,
@@ -671,8 +868,15 @@ function buildNodes(
       position: at("selection"),
       data: {
         subtitle: hasSelection ? `${castRows.length} 位可选主角` : "开局选视角",
-        rows: castRows.map((r) => ({ name: r.name, avatarUrl: r.avatarUrl, intro: r.intro })),
-        emptyHint: castRows.length > 0 ? undefined : `${lines.length} 条剧情线 · 点击配置主角`,
+        rows: castRows.map((r) => ({
+          name: r.name,
+          avatarUrl: r.avatarUrl,
+          intro: r.intro,
+        })),
+        emptyHint:
+          castRows.length > 0
+            ? undefined
+            : `${lines.length} 条剧情线 · 点击配置主角`,
         onEdit: () => cbs.openPanel("selection"),
       },
     },

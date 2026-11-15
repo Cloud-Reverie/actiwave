@@ -1,0 +1,758 @@
+/* ---------- 管理端:header + 侧边栏 + 主内容 ---------- */
+
+.admin-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: calc(
+    100dvh - 60px - var(--footer-h)
+  ); /* header 60 + 页脚 --footer-h */
+}
+
+.admin-sidebar {
+  width: 200px;
+  flex: none;
+  padding: 14px 12px 20px;
+  background: var(--bg-island);
+  border-right: 1px solid var(--line);
+  transition: width 0.18s ease;
+  overflow: visible; /* 折叠态标题悬浮时 tooltip 不被裁切 */
+}
+
+/* 折叠态:仅图标,宽度收窄;菜单项居中,标题由 title 属性提示 */
+.admin-sidebar.collapsed {
+  width: 64px;
+}
+
+.admin-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 14px;
+}
+
+.admin-sidebar-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sidebar-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  border-color: var(--wave);
+  color: var(--wave);
+  background: #eaf2ff;
+}
+
+.admin-sidebar.collapsed .admin-sidebar-head {
+  justify-content: center;
+}
+
+/* 收起态:顶部仅 logo(点击展开),无边框无底色,hover 微反馈 */
+.sidebar-logo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sidebar-logo-btn:hover {
+  background: #eaf2ff;
+}
+
+.admin-sidebar.collapsed .admin-menu-item {
+  justify-content: center;
+  padding: 9px 0;
+}
+
+.admin-menu-title {
+  margin: 0 0 10px;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  letter-spacing: 0.05em;
+}
+
+.admin-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--ink-dim);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.admin-menu-item .menu-label {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 占位项的「即将上线」标签推到行尾;live 项的 label 占满剩余 */
+.admin-menu-item.disabled {
+  justify-content: space-between;
+}
+
+.admin-menu-item.disabled .menu-label {
+  flex: 1;
+}
+
+a.admin-menu-item:hover {
+  background: var(--bg-island-2);
+}
+
+a.admin-menu-item.active {
+  background: #eaf2ff;
+  color: var(--wave);
+  font-weight: 600;
+}
+
+.admin-menu-item.disabled {
+  color: var(--ink-dim);
+  cursor: not-allowed;
+}
+
+.admin-menu-item .soon {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.admin-main {
+  flex: 1;
+  min-width: 0;
+  height: calc(
+    100dvh - 60px - var(--footer-h)
+  ); /* header 60 + 页脚 --footer-h */
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 列表页模板:占满剩余高度,表格区内部滚动,页标钉在底部 */
+.list-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.list-scroll {
+  margin-top: 16px;
+}
+
+/* 表单卡片页(新建/编辑)专用:只允许包单个居中卡片!
+ * flex 默认 row + 水平居中,塞入标题/表格等多块内容会被横排错乱
+ * (列表页一律用 <ListView>,勿拿此类当页面容器,踩过 P-19)。 */
+.admin-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 4vh;
+}
+
+.admin-fill {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---------- 管理端:列表与表单卡片 ---------- */
+
+.admin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-bar h1 {
+  margin: 0;
+}
+
+/* 服务监控页(ADR-036):section=admin-subsection(复用),节内卡片网格 */
+.admin-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.monitor-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-island);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.monitor-card.down {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+}
+.monitor-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.monitor-pill {
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.monitor-pill.on {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--success);
+}
+.monitor-pill.off {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--danger);
+}
+.monitor-instance {
+  font-size: 12px;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-latency {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--wave-bright);
+  white-space: nowrap;
+}
+.monitor-host {
+  font-size: 12px;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.monitor-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.monitor-meter-val {
+  color: var(--ink-dim);
+}
+.monitor-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.monitor-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+.monitor-bar-fill.ok {
+  background: var(--success);
+}
+.monitor-bar-fill.warm {
+  background: var(--warning);
+}
+.monitor-bar-fill.hot {
+  background: var(--danger);
+}
+.monitor-proc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.monitor-seen {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.button-link {
+  display: inline-block;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--wave);
+  color: #fff !important;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.button-link:hover {
+  background: var(--wave-deep);
+  color: #fff;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 14px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--bg-island-2);
+  white-space: nowrap;
+}
+
+.admin-table th {
+  background: var(--bg-deep);
+  color: var(--ink-dim);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 行可点(ListView onRowClick,如 skill 管理点行开编辑面板) */
+.admin-table tbody tr.row-clickable {
+  cursor: pointer;
+}
+.admin-table tbody tr.row-clickable:hover td {
+  background: var(--bg-deep);
+}
+
+.row-action {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.row-action:hover {
+  border-color: var(--wave);
+  color: var(--wave);
+}
+
+.row-action.danger:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* 已锁定状态徽标(ADR-041 防爆破):琥珀警示色,悬停可见锁定期 */
+.status-pill.locked {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid rgba(240, 217, 140, 0.55);
+  border-radius: 999px;
+  color: var(--moon);
+  font-size: 12px;
+  cursor: help;
+}
+
+/* /account 自助改密卡片与上方内容分隔 */
+.change-password-form {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.change-password-form h2 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.list-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  background: inherit;
+}
+
+.list-pager button {
+  margin-top: 0;
+  padding: 7px 14px;
+}
+
+.list-pager button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 每页条数切换(分页条内;传 onPageSizeChange 才渲染) */
+.pager-size {
+  display: inline-flex;
+  flex-direction: row; /* 覆盖全局 label 的 column(否则「每页/下拉/条」纵向堆叠) */
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  white-space: nowrap; /* 「每页 [n] 条」整体一行,不随分页条折行 */
+  flex-shrink: 0;
+}
+.pager-size .select-field .select-trigger {
+  padding: 5px 8px;
+  font-size: 13px;
+}
+
+/* ---------- 卡片列表(CardListView;亮色,创作端) ---------- */
+
+/* 响应式栅格:规格=卡片最小宽,固定卡宽按行自动换行,容器不横向滚动 */
+.card-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.card-grid.size-md {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+.card-grid.size-sm {
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.proj-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.proj-card.clickable {
+  cursor: pointer;
+}
+.proj-card.clickable:hover {
+  transform: translateY(-3px);
+  border-color: var(--dream);
+  box-shadow: 0 8px 20px rgba(34, 211, 238, 0.1);
+}
+.proj-card-cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  background: var(--bg-island-2);
+}
+.proj-card-cover.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    135deg,
+    rgba(34, 211, 238, 0.1) 0%,
+    rgba(34, 211, 238, 0.16) 60%,
+    rgba(34, 211, 238, 0.28) 100%
+  );
+}
+.proj-card-cover.fallback span {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--wave-bright);
+  opacity: 0.75;
+  letter-spacing: 2px;
+}
+.proj-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  min-width: 0;
+  flex: 1; /* 撑满等高卡剩余空间,把「最后修改」时间压到卡片右下角 */
+}
+.proj-card-time {
+  margin: 6px 0 0 auto; /* 钉在卡片底部右侧 */
+  font-size: 11px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.proj-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proj-card-synopsis {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.6em;
+}
+.proj-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  flex-wrap: wrap;
+}
+.proj-card-meta time {
+  margin-left: auto;
+}
+.proj-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  background: var(--bg-deep);
+  color: var(--ink-dim);
+}
+.proj-pill.s-published {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--success);
+}
+.proj-pill.s-offline {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--danger);
+}
+/* 创作端「改编自」角标(卡片左上角;链接阻断卡片跳转冒泡,作品新窗口开) */
+.proj-card-cover-wrap {
+  position: relative;
+}
+.proj-remix-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(7, 13, 22, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: var(--dream);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.proj-remix-badge a {
+  color: var(--dream);
+  text-decoration: none;
+}
+.proj-remix-badge a:hover {
+  text-decoration: underline;
+  color: #c4b5fd;
+}
+.row-action.remix-on {
+  border-color: var(--dream);
+  color: var(--dream);
+}
+.proj-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* 四按钮 2×2:试玩|发布 / 开放改编|删除,窄卡不竖排挤压 */
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.proj-card-actions .row-action {
+  margin: 0; /* 全局 button 规则带 margin-top:6px,与 a 类按钮混排 grid 会错位,网格间距一律交给 gap */
+  text-align: center;
+  white-space: nowrap;
+  padding: 6px 10px;
+  height: 32px; /* 统一定高:a 与 button 混排(符号字符 fallback emoji 字体会撑高行盒),定高保证齐平 */
+  line-height: 18px;
+}
+
+/* 卡片规格切换(toolbar 内按钮组) */
+.card-size-switch {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.card-size-switch button {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  background: var(--bg-island);
+  border: none;
+  cursor: pointer;
+}
+.card-size-switch button + button {
+  border-left: 1px solid var(--line);
+}
+.card-size-switch button.active {
+  background: var(--wave);
+  color: #fff;
+}
+
+.form-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 28px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 4%);
+}
+
+.form-card h1 {
+  margin: 0 0 20px;
+  font-size: 20px;
+}
+
+.back-link {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.roles-fieldset {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  display: flex;
+  gap: 16px;
+}
+
+.roles-fieldset legend {
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.checkbox-label {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.checkbox-label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+.auth-page {
+  min-height: calc(70vh - 60px); /* 头部已占 ~60px */
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 5vh;
+}
+
+.auth-card {
+  width: 360px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 32px 28px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 4%);
+}
+
+.auth-card h1 {
+  margin: 0 0 20px;
+  font-size: 20px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+input,
+select {
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 14px;
+  background: var(--bg-abyss);
+  color: var(--ink);
+}
+
+input:focus,
+select:focus {
+  outline: 2px solid rgba(34, 211, 238, 0.45);
+  outline-offset: 1px;
+}

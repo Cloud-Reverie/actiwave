@@ -1,0 +1,1352 @@
+/* ---------- 创作端:分支图画布(沉浸式全屏) ---------- */
+
+.graph-page {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-canvas {
+  flex: 1;
+  min-height: 0;
+}
+
+.graph-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.graph-empty h3 {
+  margin: 0;
+}
+
+/* 左上悬浮控件:返回详情 + 作品名 */
+.graph-float {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 8px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+}
+
+.graph-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--wave);
+  color: #062030;
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.graph-back:hover {
+  background: var(--wave-bright);
+}
+
+.graph-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右上悬浮:自动布局(覆盖全局按钮主样式:透明胶囊) */
+.graph-autolayout {
+  margin-top: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+.graph-autolayout:hover {
+  background: var(--bg-island);
+  border-color: var(--wave);
+  color: var(--wave);
+}
+
+.graph-node-start {
+  width: 230px;
+  box-sizing: border-box;
+  text-align: center;
+  background: var(--wave);
+  color: #062030;
+  border-radius: 999px;
+  padding: 6px 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-node-shot {
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 230px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+}
+
+.graph-node-shot h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.graph-node-shot p {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.graph-node-shot .graph-node-warn {
+  color: var(--danger);
+}
+
+.graph-node-shot.missing {
+  border-color: var(--danger);
+}
+
+/* 结局卡 = 分镜卡同构(仅无出边锚点);月金描边=「千章」收束点(ADR-037) */
+.graph-node-shot.ending {
+  background: rgba(240, 217, 140, 0.07);
+  border-color: var(--moon);
+}
+
+.graph-node-shot.ending h4 {
+  color: var(--moon);
+}
+
+.graph-node-shot.ending p {
+  color: var(--ink-dim);
+}
+
+/* ---------- 作品画布节点(ADR-017 栈底:hub + 卫星 + 变量子卡) ---------- */
+.canvas-node {
+  width: 230px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: var(--bg-island);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  font-size: 13px;
+  user-select: none;
+}
+
+.canvas-node .canvas-node-kind {
+  display: inline-block;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--ink-dim);
+  margin-bottom: 4px;
+}
+
+.canvas-node .canvas-node-body {
+  margin: 2px 0 0;
+  color: var(--ink);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.canvas-node .canvas-node-body em,
+.canvas-node .canvas-node-meta em {
+  color: var(--ink-dim);
+  font-style: normal;
+}
+
+.canvas-node .canvas-node-meta {
+  margin: 4px 0 0;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.canvas-node.hub {
+  width: 260px;
+  text-align: center;
+  background: linear-gradient(
+    135deg,
+    rgba(34, 211, 238, 0.1),
+    rgba(34, 211, 238, 0.16)
+  );
+  border-color: var(--wave-bright);
+}
+
+.canvas-node.hub h3 {
+  margin: 2px 0;
+  font-size: 16px;
+  color: var(--dream-deep);
+}
+
+.canvas-node.vars {
+  background: var(--bg-deep);
+}
+
+.canvas-node.var {
+  width: 210px;
+  padding: 8px 12px;
+}
+
+/* 实体变量与全局变量底色区分(全局保持默认白) */
+.canvas-node.var.entity {
+  background: rgba(167, 139, 250, 0.12);
+}
+
+.canvas-node.var .canvas-var-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.canvas-node.var .canvas-var-key {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.canvas-usage-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.1);
+  border: 1px solid var(--dream);
+  color: var(--wave-deep);
+}
+
+.canvas-usage-badge.zero {
+  background: var(--bg-deep);
+  border-color: var(--line);
+  color: var(--ink-dim);
+}
+
+.canvas-node.entry {
+  text-align: center;
+  border-style: dashed;
+  border-color: var(--ink-dim);
+}
+
+.canvas-node.entry.placeholder {
+  opacity: 0.75;
+}
+
+.canvas-node.entry .canvas-node-icon {
+  font-size: 22px;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.canvas-node.entry h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.canvas-node:hover {
+  border-color: var(--wave-bright);
+}
+
+/* 作品画布流光边:辉光光珠沿连线起点→终点滚动(SMIL animateMotion) */
+.canvas-flow-orb {
+  filter: drop-shadow(0 0 4px rgba(129, 140, 248, 0.9));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-flow-orb {
+    display: none;
+  }
+}
+
+/* ---------- 设定集画布实体卡 ---------- */
+.canvas-node.entity {
+  width: 240px;
+}
+
+.canvas-node.entity .canvas-entity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.canvas-node.entity h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-entity-type {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid;
+}
+
+/* 实体卡主图缩略图(视觉槽位产物,ADR-021):有图时代替类型徽标位 */
+.canvas-entity-thumb {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
+}
+
+.canvas-entity-type.t-character {
+  background: rgba(244, 114, 182, 0.1);
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #f472b6;
+}
+
+.canvas-entity-type.t-scene {
+  background: rgba(52, 211, 153, 0.08);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: var(--success);
+}
+
+.canvas-entity-type.t-item {
+  background: rgba(251, 191, 36, 0.08);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--warning);
+}
+
+.canvas-entity-type.t-custom {
+  background: var(--bg-deep);
+  border-color: var(--line-strong);
+  color: var(--ink-dim);
+}
+
+.canvas-entity-media {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.canvas-entity-media em {
+  color: var(--line-strong);
+  font-style: normal;
+  font-size: 11px;
+}
+
+/* ---------- 分镜画布:分镜表大卡 + @ 引用高亮 ---------- */
+.canvas-node.beats-table {
+  width: min(920px, 86vw);
+  padding: 12px 16px 10px;
+}
+
+.canvas-node.beats-table .beats-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.canvas-node.beats-table h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.beats-table-grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.beats-table-grid th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-dim);
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.beats-table-grid td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--ink);
+}
+
+.beats-table-grid tbody tr:hover {
+  background: var(--bg-deep);
+}
+
+/* 可编辑单元格:双击弹 SideSheet 单列编辑 */
+.beats-table-grid td.editable {
+  cursor: pointer;
+}
+
+.beats-table-grid td.editable:hover {
+  background: rgba(34, 211, 238, 0.1);
+}
+
+/* 表头圆形加号(加一拍) */
+.beats-add-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(34, 211, 238, 0.28);
+  background: rgba(34, 211, 238, 0.1);
+  color: var(--wave-deep);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.beats-add-btn:hover {
+  background: var(--wave-deep);
+  border-color: var(--wave-deep);
+  color: #fff;
+}
+
+/* 操作列:删拍(至少保留一拍时禁用) */
+.beats-table-grid .col-op {
+  width: 28px;
+  padding: 4px 2px;
+  text-align: center;
+}
+
+.beat-del {
+  border: none;
+  background: none;
+  color: var(--line-strong);
+  font-size: 12px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.beat-del:hover:not(:disabled) {
+  color: var(--danger);
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.beat-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.beats-table-grid td.num {
+  text-align: center;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.beats-table-grid .col-desc {
+  min-width: 180px;
+  max-width: 300px;
+}
+
+.beats-table-grid td em {
+  color: var(--line-strong);
+  font-style: normal;
+}
+
+.beat-line {
+  margin: 0 0 2px;
+  line-height: 1.5;
+}
+
+.beat-line strong {
+  color: var(--wave-deep);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.beats-table-foot {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+/* @ 引用:命中实体蓝、未命中红(保存被服务端拦截) */
+.mention {
+  color: var(--wave-deep);
+  background: rgba(34, 211, 238, 0.1);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.mention.unknown {
+  color: var(--danger);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+/* @ 引用补全弹层(输入框下方,SideSheet 300px 宽内三列紧凑排布;
+   列底色/圆缩略图与设定集页 .canvas-entity-type 四色同源) */
+.mention-box {
+  position: relative;
+  min-width: 0;
+}
+
+.mention-box input,
+.mention-box textarea {
+  width: 100%;
+}
+
+.mention-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg-island);
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  max-height: 216px;
+  overflow-y: auto;
+}
+
+.mention-popover-col {
+  min-width: 0;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--bg-deep);
+}
+
+.mention-popover-col.t-character {
+  background: rgba(244, 114, 182, 0.1);
+}
+
+.mention-popover-col.t-scene {
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.mention-popover-col.t-item {
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.mention-popover-col.t-custom {
+  background: var(--bg-deep);
+}
+
+.mention-popover-head {
+  margin: 0 0 5px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--ink-dim);
+}
+
+.mention-popover-col.t-character .mention-popover-head {
+  color: #f472b6;
+}
+
+.mention-popover-col.t-scene .mention-popover-head {
+  color: var(--success);
+}
+
+.mention-popover-col.t-item .mention-popover-head {
+  color: var(--warning);
+}
+
+/* 资产小卡片:圆缩略图 + 名字 */
+.mention-popover-col button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  padding: 3px 4px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: var(--bg-island);
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* 真主图缩略(ADR-025):圆角小方图,占位保持类型色圆 */
+.mention-thumb.img {
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.mention-thumb {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  color: #fff;
+  background: var(--ink-dim);
+}
+
+.mention-thumb.t-character {
+  background: #f472b6;
+}
+
+.mention-thumb.t-scene {
+  background: var(--success);
+}
+
+.mention-thumb.t-item {
+  background: var(--warning);
+}
+
+.mention-thumb.t-custom {
+  background: var(--ink-dim);
+}
+
+.mention-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mention-popover-col.t-character button:hover {
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #f472b6;
+}
+
+.mention-popover-col.t-scene button:hover {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: var(--success);
+}
+
+.mention-popover-col.t-item button:hover {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--warning);
+}
+
+.mention-popover-col.t-custom button:hover {
+  border-color: var(--ink-dim);
+  color: var(--ink);
+}
+
+.mention-popover-empty {
+  margin: 0;
+  padding: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.canvas-node.hub.shot h3 {
+  font-size: 15px;
+}
+
+/* SideSheet 面板三列(时长/镜位/运镜) */
+.graph-panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  min-width: 0;
+}
+
+.graph-panel-field input {
+  width: 100%;
+}
+
+.graph-panel-field .select-field {
+  width: 100%;
+}
+
+.beat-line-edit {
+  grid-template-columns: 100px 1fr 34px;
+  align-items: center;
+}
+
+/* ---------- SideSheet 内的表单补充(textarea/双列输入) ---------- */
+.graph-panel-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.graph-panel-textarea:focus {
+  outline: 2px solid rgba(99, 102, 241, 0.35);
+  border-color: var(--wave-bright);
+}
+
+.graph-panel-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.graph-panel-hint.dim {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+/* 画布连线锚点:默认隐藏,悬停卡片时亮出圆点(判定线 4 锚/选择线 8 锚,常显会成点阵),可从上/右/下拖出新连线 */
+.graph-page .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bg-island);
+  border: 2px solid var(--wave-bright);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+.graph-page .react-flow__node:hover .react-flow__handle {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* 画布边 label(HTML overlay):空隙中心 + 连线上方,白底胶囊 */
+.graph-edge-label {
+  position: absolute;
+  padding: 2px 8px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.graph-edge-label.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* 画布底部操作提示 */
+.graph-hint {
+  padding: 4px 14px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+/* ---------- 画布:编辑工具条与面板 ---------- */
+
+.graph-toolbar {
+  display: flex;
+  gap: 6px;
+}
+
+/* 右上工具条纵列:布局/保存按钮 + 当前剧情流 chip(改名入口)在其下方 */
+.graph-toolbar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* 分支图画布:当前剧情流名 chip(内联改名入口) */
+.graph-line-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+}
+
+.graph-line-chip .graph-line-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-line-chip input {
+  width: 170px;
+}
+
+.graph-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.graph-btn:hover:not(:disabled) {
+  border-color: var(--wave-bright);
+  color: var(--wave);
+}
+
+.graph-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.graph-btn.primary {
+  background: var(--wave);
+  border-color: var(--wave);
+  color: #fff;
+}
+
+.graph-btn.primary:hover:not(:disabled) {
+  background: var(--wave-deep);
+  color: #fff;
+}
+
+.graph-btn.primary.attention {
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.25);
+}
+
+.graph-btn.danger {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--danger);
+}
+
+.graph-btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.graph-btn.ghost {
+  border: none;
+  background: none;
+  padding: 4px 6px;
+}
+
+/* 编辑面板(添加节点/边编辑)浮层 */
+.graph-panel-wrap {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  z-index: 30;
+  width: 280px;
+}
+
+.graph-panel {
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.graph-panel h4 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.graph-panel input {
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.graph-panel .select-field {
+  width: 100%;
+}
+
+.graph-panel .select-field .select-trigger {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.graph-panel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.graph-panel-list button {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.graph-panel-list button:hover {
+  border-color: var(--wave-bright);
+  color: var(--wave);
+}
+
+.graph-panel-sep {
+  border-top: 1px dashed var(--line);
+}
+
+.graph-panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.graph-panel-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.graph-panel-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.graph-guard-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-error {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: var(--danger);
+  border-radius: 10px;
+  font-size: 13px;
+  max-width: 640px;
+}
+
+.graph-error button {
+  border: none;
+  background: none;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* 结局卡 inline 改名输入 */
+.graph-ending-input {
+  width: 130px;
+  border: 1px solid var(--wave-bright);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wave-deep);
+  background: var(--bg-island);
+}
+
+/* 画布层级色带:在 ReactFlow 之下透出;ReactFlow 背景须透明 */
+.graph-layerbands {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.graph-layerbands > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.graph-layerband {
+  position: absolute;
+}
+
+.graph-canvas .react-flow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+}
+
+/* 保存按钮:主行 + 结构/布局两行实时状态(小字号) */
+.graph-btn.save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 14px;
+  min-width: 66px;
+  line-height: 1.25;
+}
+
+.graph-btn.save .save-main {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-btn.save .save-sub {
+  font-size: 10px;
+  opacity: 0.9;
+}
+
+/* 侧滑面板蒙层(近透明;点蒙层关面板) */
+.side-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(15, 23, 42, 0.1);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.side-sheet-mask.open {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* 通用右侧滑出面板(标题 + ✕ + 业务控件;上下撑满屏幕)。
+   宽度默认 360px(2026-09-13 统一加宽,原 300 过窄);业务方传 width 时经 --side-sheet-w 覆盖(ADR-025) */
+.side-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--side-sheet-w, 360px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-island);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.1);
+  transform: translateX(100%);
+  transition: transform 0.22s ease;
+  pointer-events: none;
+}
+
+.side-sheet.open {
+  transform: translateX(0);
+  pointer-events: all;
+}
+
+.side-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--bg-island-2);
+  flex-shrink: 0;
+}
+
+.side-sheet-head h4 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.side-sheet-close {
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: var(--ink-dim);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.side-sheet-close:hover {
+  background: var(--bg-island-2);
+  color: var(--ink);
+}
+
+.side-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 画布右键上下文菜单(功能入口;点选后右侧滑出对应面板) */
+.graph-contextmenu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 172px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 4px;
+}
+
+.graph-contextmenu button {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.graph-contextmenu button:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.1);
+  color: var(--wave);
+}
+
+.graph-contextmenu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 历史版本条目与恢复确认框 */
+.graph-history-meta {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.graph-confirm {
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 12px;
+  color: var(--warning);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.graph-confirm p {
+  margin: 0;
+}
+
+/* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ----------
+ * 独立转场组(挂在根组下,DOM 已移出画布容器):
+ * 组不位移/不缩放(钉在左上角),内容交叉淡化(高亮切换渐变、进出沉浸层淡入淡出) */
+.canvas-stack-nav {
+  view-transition-name: canvas-stack-nav;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.canvas-ball {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+  color: var(--ink-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.canvas-ball:hover {
+  transform: scale(1.12);
+}
+
+.canvas-ball.back {
+  border: none;
+  background: var(--bg-island-2);
+  color: var(--ink);
+}
+
+/* 四境色阶:当前层球按境着色(微澜=浪青 / 波涛=浪青→梦紫 / 潮头=月金) */
+.canvas-ball.active {
+  background: var(--wave);
+  border-color: var(--wave);
+  color: #062030;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.25);
+}
+.canvas-ball.active[data-kind="graph"] {
+  background: linear-gradient(135deg, var(--wave), var(--dream));
+  border-color: transparent;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.28);
+}
+.canvas-ball.active[data-kind="shot"] {
+  background: var(--moon);
+  border-color: var(--moon);
+  color: #3a2f14;
+  box-shadow: 0 0 0 3px rgba(240, 217, 140, 0.25);
+}
+
+/* 当前境名标签(悬浮球右侧) */
+.canvas-realm {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--wave-bright);
+}
+.canvas-realm em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--ink-faint);
+  margin-left: 8px;
+  letter-spacing: 0.06em;
+}
+.canvas-realm.realm-graph {
+  background: var(--grad-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.canvas-realm.realm-shot {
+  color: var(--moon);
+}
+
+/* ---------- 画布下钻/返回动效(View Transitions, ADR-017) ----------
+ * 只有画布本体动:canvas-stage 组收缩/展开;四角 UI 各自独立组禁动画(钉死);
+ * 根快照走默认交叉淡化(被钉死的 UI 组覆盖其原位像素)。
+ * 下钻:旧画布收缩向左上角,新画布从被点卡片位置展开(--vt-x/y 由点击处写入);
+ * 返回:旧画布同样收缩,新画布自中心展开(变量缺省即中心)。 */
+.graph-canvas {
+  view-transition-name: canvas-stage;
+}
+
+::view-transition-old(canvas-stage) {
+  animation: vt-collapse 0.32s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+::view-transition-new(canvas-stage) {
+  animation: vt-expand 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes vt-collapse {
+  to {
+    transform: translate(
+        calc(var(--vt-cx, 76px) - 50vw),
+        calc(var(--vt-cy, 28px) - 50vh)
+      )
+      scale(0.05);
+    opacity: 0.4;
+  }
+}
+
+@keyframes vt-expand {
+  from {
+    /* 起点即悬浮球大小且不透明:画布 visibly 从球里长出来 */
+    transform: translate(
+        calc(var(--vt-x, 50vw) - 50vw),
+        calc(var(--vt-y, 50vh) - 50vh)
+      )
+      scale(0.045);
+    opacity: 1;
+  }
+}
+
+/* 悬浮球组:位置恒定(禁位移/缩放),新旧快照交叉淡化 */
+::view-transition-group(canvas-stack-nav) {
+  animation: none;
+}
+
+/* 快照按捕获时的固有尺寸渲染并钉在左上:
+   球数不同的页面容器宽度不同,组框跳到新尺寸后若快照被拉伸填满,
+   旧快照会先被拉宽再淡出(表现为"先变大再变小") */
+::view-transition-old(canvas-stack-nav),
+::view-transition-new(canvas-stack-nav) {
+  width: auto;
+  height: auto;
+  left: 0;
+  top: 0;
+}
+
+::view-transition-old(canvas-stack-nav) {
+  animation: vt-nav-fade-out 0.25s ease both;
+}
+
+::view-transition-new(canvas-stack-nav) {
+  animation: vt-nav-fade-in 0.25s ease both;
+}
+
+@keyframes vt-nav-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-nav-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 实体卡编辑面板:AI 立绘预览 */
+.entity-portrait {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.entity-portrait img {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}

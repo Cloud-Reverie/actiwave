@@ -56,22 +56,23 @@ export type WorksDetail = z.infer<typeof WorksDetailSchema>;
 /** PlayBundle 响应(运行时播放数据;形状权威源=runtime-core,契约层只透传类型) */
 const PlayBundleResponse: z.ZodType<PlayBundle> = z.custom<PlayBundle>();
 
+export type WorksListResponse = {items:WorksListItem[];nextCursor:string|null};
+export const WorksListResponseSchema:z.ZodType<WorksListResponse> = z.object({items:z.array(WorksListItemSchema),nextCursor:z.string().nullable()});
+
+export const WorksListQuerySchema = z.object({
+  cursor:z.string().max(64).optional(), limit:z.coerce.number().int().min(1).max(50).default(12), authorId:z.uuid().optional(),
+  q:z.string().trim().max(100).optional(), remixable:z.enum(["true","false"]).transform(v=>v==="true").optional(),
+});
+export type WorksListQuery = z.infer<typeof WorksListQuerySchema>;
+
 export const worksListEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/works",
   summary: "公开作品列表(published+public;消费端首页 SSR)",
   tag: "消费端",
   auth: false,
-  query: z.object({
-    cursor: z.string().optional(), // 不透明游标(偏移量 base36)
-    limit: z.coerce.number().int().min(1).max(50).default(12),
-    authorId: z.uuid().optional(),
-  sourceVersion: z.number().int().positive().optional(), // 创作者主页:按作者过滤公开作品
-  }),
-  response: z.object({
-    items: z.array(WorksListItemSchema),
-    nextCursor: z.string().nullable(),
-  }),
+  query: WorksListQuerySchema,
+  response: WorksListResponseSchema,
   successStatus: 200,
 });
 

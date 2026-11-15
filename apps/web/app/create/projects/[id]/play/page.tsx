@@ -6,7 +6,12 @@
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
-import { ActiwavePlayer, createLocalStorageSaveStorage } from "@actiwave/runtime-react";
+import {
+  ActiwavePlayer,
+  createLocalStorageSaveStorage,
+} from "@actiwave/runtime-react";
+import { BrandLogo } from "@/components/brand-logo";
+import Link from "next/link";
 import { Loading } from "@/components/loading";
 
 export default function DraftPlayPage() {
@@ -14,7 +19,12 @@ export default function DraftPlayPage() {
   const id = typeof params?.id === "string" ? params.id : "";
   const router = useRouter();
 
-  const { data: bundle, isLoading, isError, error } = useQuery({
+  const {
+    data: bundle,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
     queryKey: ["creator", "projects", id, "playdata"],
     queryFn: () => api.creatorPlaydata(id),
     enabled: id.length > 0,
@@ -22,16 +32,27 @@ export default function DraftPlayPage() {
     refetchOnWindowFocus: false,
   });
 
-  if (!id) return <main className="page"><p className="form-error">缺少作品 id</p></main>;
+  if (!id)
+    return (
+      <main className="page">
+        <p className="form-error">缺少作品 id</p>
+      </main>
+    );
   if (isLoading) return <Loading />;
   if (isError || !bundle) {
     return (
       <main className="page draft-play-error">
         <h2>暂时无法试玩</h2>
-        <p className="form-error">{(error as Error)?.message || "内容校验未通过"}</p>
+        <p className="form-error">
+          {(error as Error)?.message || "内容校验未通过"}
+        </p>
         <p className="hint">按提示在画布修复后再来试玩。</p>
-        <button type="button" className="graph-btn" onClick={() => router.push(`/create/projects/${id}`)}>
-          返回作品画布
+        <button
+          type="button"
+          className="graph-btn"
+          onClick={() => router.push(`/create/projects/${id}/overview`)}
+        >
+          返回作品概览
         </button>
       </main>
     );
@@ -39,9 +60,14 @@ export default function DraftPlayPage() {
 
   return (
     <ActiwavePlayer
+      branding={
+        <Link href="/" aria-label="ActiWave 凌波首页">
+          <BrandLogo wordmark variant="dark" />
+        </Link>
+      }
       bundle={bundle}
       saveStorage={createLocalStorageSaveStorage(id, "draft")}
-      onExit={() => router.push(`/create/projects/${id}`)}
+      onExit={() => router.push(`/create/projects/${id}/overview`)}
     />
   );
 }

@@ -1,0 +1,722 @@
+import {
+  test,
+  expect,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+// All mutations target a newly registered fixture owner. No live models are invoked.
+const prefix = `ui_${Date.now().toString(36)}`;
+let token: string, owner: string, project: string, shot: string, entity: string;
+const created: string[] = [];
+let request: APIRequestContext;
+async function api(method: string, path: string, data?: unknown) {
+  const response = await request.fetch(`/api${path}`, {
+    method,
+    data,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  expect(
+    response.ok(),
+    `${method} ${path}: ${await response.text()}`,
+  ).toBeTruthy();
+  return response.json();
+}
+async function goto(page: Page, path: string) {
+  const response = await page.goto(path, { waitUntil: "networkidle" });
+  expect(response?.status()).toBeLessThan(400);
+  await expect(page.locator(".loading")).toHaveCount(0);
+}
+test.beforeAll(async ({ playwright, baseURL }) => {
+  request = await playwright.request.newContext({ baseURL });
+  const auth = await api("POST", "/auth/register", {
+    username: prefix,
+    password: "Ui-test-password-2026!",
+  });
+  token = auth.accessToken;
+  owner = auth.user.id;
+  await api("POST", "/users/me/become-creator");
+  for (let i = 0; i < 22; i++) {
+    const p = await api("POST", "/creator/projects", {
+      title: `验收作品 ${i}`,
+      synopsis: "这是跨页面验收数据。长标题与摘要用于验证卡片省略和换行。",
+    });
+    created.push(p.id);
+  }
+  project = created.at(-1)!;
+  const base = `/creator/projects/${project}`;
+  entity = (
+    await api("POST", `${base}/codex`, {
+      type: "character",
+      name: "林舟",
+      profile: "在风雨中寻找灯塔。",
+    })
+  ).slug;
+  shot = (await api("POST", `${base}/shots`, { title: "灯塔" })).id;
+  await api("PATCH", `${base}/shots/${shot}`, {
+    baseRevision: 1,
+    beats: [
+      { id: "beat_test", durationMs: 2000, description: "@林舟 看见灯塔。" },
+    ],
+  });
+  await api("PUT", `${base}/graph`, {
+    baseVersion: 0,
+    graph: {
+      nodes: [
+        { id: "start", kind: "start" },
+        { id: "ending", kind: "ending", shot },
+      ],
+      edges: [{ from: "start", to: "ending" }],
+    },
+  });
+  await api("PATCH", base, {
+    baseRevision: 1,
+    visibility: "public",
+    allowRemix: true,
+  });
+  await api("POST", `${base}/publish`, { idempotencyKey: randomUUID() });
+});
+test.afterAll(async () => {
+  if (request) {
+    for (const id of created)
+      await request.delete(`/api/creator/projects/${id}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+    await request.dispose();
+  }
+});
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(
+    (value) => localStorage.setItem("actiwave.token", value),
+    token,
+  );
+  // Any unexpected paid operation fails locally; individual mock tests override these exact routes.
+  await page.route("**/api/**/generate*", (route) =>
+    route.abort("blockedbyclient"),
+  );
+  await page.route("**/api/**/polish", (route) =>
+    route.abort("blockedbyclient"),
+  );
+});
+
+test("shared collection: real filter, mode/size persistence, independent scroll and accurate paging", async ({
+  page,
+}) => {
+  await goto(page, "/create/projects");
+  await expect(page.locator(".content-card")).toHaveCount(20);
+  const footer = await page.locator(".site-footer").boundingBox(),
+    pager = await page.locator(".list-pager").boundingBox();
+  await page
+    .locator(".list-scroll")
+    .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  expect(await page.locator(".site-footer").boundingBox()).toEqual(footer);
+  expect(await page.locator(".list-pager").boundingBox()).toEqual(pager);
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(page.locator(".content-card")).toHaveCount(2);
+  await page
+    .getByRole("textbox", { name: "搜索我的作品", exact: true })
+    .fill("验收作品 21");
+  await page
+    .locator(".projects-filters")
+    .getByRole("button", { name: "搜索", exact: true })
+    .click();
+  await expect(page.locator(".content-card")).toHaveCount(1);
+  await expect(page.locator(".list-pager")).toContainText("共 1 条");
+  await page.getByRole("button", { name: "列表", exact: true }).click();
+  await expect(page.locator(".admin-table tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "卡片", exact: true }).click();
+  for (const [label, width] of [
+    ["大", 360],
+    ["中", 300],
+    ["小", 240],
+  ] as const) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    const box = await page.locator(".content-card").boundingBox();
+    expect(box?.width).toBe(width);
+    expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
+  }
+  await goto(page, "/create/assets");
+  await expect(
+    page.locator(".card-size-switch button[aria-pressed=true]"),
+  ).toContainText("小");
+  await expect(page.locator(".content-card")).toHaveCount(20);
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(page.locator(".content-card")).toHaveCount(2);
+});
+
+test("entity editing: keyboard, nested confirmation, focus return, persistence and two-session conflict", async ({
+  page,
+}) => {
+  await goto(page, `/create/projects/${project}/codex?view=library`);
+  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  const name = sheet.getByPlaceholder("资产名称");
+  await name.fill("林舟·草稿");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(name).toHaveValue("林舟·草稿");
+  await sheet.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".entity-details h2")).toHaveText("林舟·草稿");
+  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
+  await sheet.getByPlaceholder("资产名称").fill("本地未保存");
+  const latest = (
+    await api("GET", `/creator/projects/${project}/codex`)
+  ).entities.find((x: any) => x.slug === entity);
+  await api("PATCH", `/creator/projects/${project}/codex/${entity}`, {
+    baseRevision: latest.revision,
+    name: "另一会话已保存",
+  });
+  await sheet.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(sheet.locator(".form-error")).toContainText("其他会话");
+  await expect(sheet.getByPlaceholder("资产名称")).toHaveValue("本地未保存");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+});
+
+test("shot workbench: edit a beat, preserve draft through canvas switch and save once", async ({
+  page,
+}) => {
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
+  await page
+    .getByRole("button", { name: "编辑第 1 拍情节", exact: true })
+    .click();
+  const sheet = page.getByRole("dialog");
+  await sheet.locator("textarea").fill("灯塔重新亮了起来。");
+  await sheet.getByRole("button", { name: "保存到画布", exact: true }).click();
+  await expect(page.locator(".editor-status")).toContainText("未保存");
+  await page.getByRole("button", { name: "关系画布", exact: true }).click();
+  await page.getByRole("button", { name: "分镜工作台", exact: true }).click();
+  await expect(page.locator(".beat-fields")).toContainText(
+    "灯塔重新亮了起来。",
+  );
+  await page.getByRole("link", { name: "← 剧情分支", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect(page.locator(".editor-status")).toContainText("草稿已保存");
+  expect(
+    (await api("GET", `/creator/projects/${project}/shots/${shot}`)).shot
+      .beats[0].description,
+  ).toBe("灯塔重新亮了起来。");
+});
+
+test("mobile drawer and portal: trapped focus, background inert, select keyboard and close restore", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goto(page, "/create/projects");
+  await page.locator(".mobile-menu-toggle").click();
+  await expect(page.getByRole("dialog", { name: "创作中心" })).toBeVisible();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(
+        () => !!document.activeElement?.closest(".admin-sidebar"),
+      ),
+    ).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".mobile-menu-toggle")).toBeFocused();
+  const select = page.getByRole("combobox", { name: "作品状态" });
+  await select.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(select).toContainText("草稿");
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+
+test("browser Back preserves dirty edits and header menu closes on Escape", async ({
+  page,
+}) => {
+  await goto(page, `/create/projects/${project}/overview`);
+  await page
+    .locator(".project-tabs")
+    .getByRole("link", { name: "人物与场景", exact: true })
+    .click();
+  await page.getByRole("button", { name: "编辑档案", exact: true }).click();
+  await page.getByPlaceholder("资产名称").fill("尚未保存的历史返回测试");
+  const current = page.url();
+  await page.evaluate(() => history.back());
+  await expect(
+    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  expect(page.url()).toBe(current);
+  await expect(page.getByPlaceholder("资产名称")).toHaveValue(
+    "尚未保存的历史返回测试",
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+  await page.locator(".user-trigger").click();
+  await expect(page.locator(".user-dropdown")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".user-dropdown")).toBeHidden();
+});
+
+test("asset folder create/upload/delete is real and reference protection remains visible", async ({
+  page,
+}) => {
+  await goto(page, "/create/assets");
+  await page
+    .locator(".content-card")
+    .filter({ hasText: "验收作品 21" })
+    .click();
+  await page.getByRole("button", { name: "新建目录", exact: true }).click();
+  await page.getByRole("dialog").locator("input").fill("参考图片");
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(
+    page.locator(".asset-folder-entry").filter({ hasText: "参考图片" }),
+  ).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "reference.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(page.locator(".asset-content-card")).toHaveCount(1);
+  const files = (
+    await api("GET", `/creator/projects/${project}/assets/library`)
+  ).files;
+  const latest = (
+    await api("GET", `/creator/projects/${project}/codex`)
+  ).entities.find((x: any) => x.slug === entity);
+  await api("PUT", `/creator/projects/${project}/codex/${entity}/slots`, {
+    baseRevision: latest.revision,
+    slot: "portrait",
+    assetId: files[0].assetId,
+  });
+  await page
+    .locator(".asset-content-card")
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "删除", exact: true })
+    .click();
+  await expect(page.getByRole("dialog").locator(".form-error")).toContainText(
+    /引用|使用/,
+  );
+});
+
+test("public SSR, error separation, draft and published playback remain independent", async ({
+  page,
+  baseURL,
+}) => {
+  const html = await (
+    await request.get(`/?q=${encodeURIComponent("验收作品 21")}`)
+  ).text();
+  expect(html).toContain("验收作品 21");
+  await goto(page, `/works/${project}/play`);
+  await expect(page.locator(".site-footer")).toHaveCount(0);
+  await expect(page.locator(".player-surface")).toBeVisible();
+  await goto(page, `/create/projects/${project}/play`);
+  await expect(page.locator(".site-footer")).toHaveCount(0);
+  await page.route("**/api/creator/projects?*", (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "测试服务不可用" }),
+    }),
+  );
+  await goto(page, "/create/projects");
+  await expect(page.locator(".form-error")).toContainText("加载失败");
+  await expect(page.locator(".list-state")).not.toContainText("还没有作品");
+});
+
+test("anonymous and ordinary accounts retain route permissions", async ({
+  browser,
+  baseURL,
+}) => {
+  const plain = await api("POST", "/auth/register", {
+    username: `plain_${randomUUID().slice(0, 8)}`,
+    password: "Ui-test-password-2026!",
+  });
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 780 },
+  });
+  await context.addInitScript(
+    (value) => localStorage.setItem("actiwave.token", value),
+    plain.accessToken,
+  );
+  const page = await context.newPage();
+  for (const path of ["/admin/users", "/create/projects"]) {
+    await page.goto(baseURL + path, { waitUntil: "networkidle" });
+    await expect(page.locator(".site-content")).toContainText(
+      /访问权限|创作者/,
+    );
+    await expect(page.locator(".content-card,.admin-table")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  }
+  await context.close();
+  const anon = await browser.newContext();
+  const p = await anon.newPage();
+  await p.goto(baseURL + "/admin/users");
+  await p.waitForURL("**/login");
+  await anon.close();
+});
+
+test("generation failure keeps manual inputs and never retries automatically", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("**/api/creator/projects/wizard/polish", (route) => {
+    calls++;
+    return route.fulfill({
+      status: 503,
+      json: { message: "模型尚未配置计价" },
+    });
+  });
+  await goto(page, "/create/new");
+  const input = page.locator("textarea").first();
+  const original = "一位守塔人在风雨中寻找失踪的朋友。";
+  await input.fill(original);
+  await page.getByRole("button", { name: /AI 润色/ }).click();
+  await expect(page.locator(".wz-error")).toContainText("计价");
+  await expect(input).toHaveValue(original);
+  await page.waitForTimeout(800);
+  expect(calls).toBe(1);
+});
+
+test("wizard preserves manual text, previews polish and creates only after confirmation", async ({
+  page,
+}) => {
+  let polishCalls = 0;
+  await page.route("**/api/creator/projects/wizard/polish", (route) => {
+    polishCalls++;
+    return route.fulfill({
+      json: {
+        narrativeRoot: "润色后：一位守塔人在风雨中寻找失踪的朋友。",
+        stylePrompt: "水彩",
+        titleSuggestions: ["灯塔回声"],
+      },
+    });
+  });
+  await goto(page, "/create/new");
+  const text = page.locator("textarea").first();
+  await text.fill("一位守塔人在风雨中寻找失踪的朋友。");
+  await page.getByRole("button", { name: /AI 润色/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(text).toHaveValue("一位守塔人在风雨中寻找失踪的朋友。");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /采用|采纳/ })
+    .click();
+  await expect(text).toHaveValue(/润色后/);
+  await page.getByRole("button", { name: "下一步", exact: true }).click();
+  await expect(page.locator(".wz-style-card")).toHaveCount(14);
+  await page.getByRole("button", { name: /下一步/ }).click();
+  await page
+    .locator(".wizard-page input[maxlength='100']")
+    .fill("浏览器空白作品");
+  const createdResponse = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/creator/projects") &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /空白/ }).click();
+  const newProject = await (await createdResponse).json();
+  created.push(newProject.id);
+  await page.waitForURL(`**/create/projects/${newProject.id}/overview`);
+  expect(polishCalls).toBe(1);
+});
+
+test("wizard streamed template is previewed before real creation; generation is mocked", async ({
+  page,
+}) => {
+  const template = {
+    design: {
+      premise: "守塔人与朋友在海边重逢。",
+      stylePrompt: "水彩",
+      synopsis: "风雨之后的重逢。",
+      entities: [
+        { type: "character", name: "守塔人" },
+        { type: "character", name: "朋友" },
+        { type: "scene", name: "灯塔" },
+        { type: "item", name: "旧信" },
+      ].map((e) => ({ ...e, profile: "用于验收的设定", visualPrompt: "水彩" })),
+      variable: { key: "trust", name: "信任", initial: 0, min: -10, max: 10 },
+    },
+    story: {
+      shots: Array.from({ length: 5 }, (_, i) => ({
+        title: `第${i + 1}幕`,
+        beats: [{ description: "灯光照亮海面。", dialogue: [] }],
+      })),
+      choice: {
+        atShotIndex: 2,
+        narration: "是否相信朋友？",
+        options: [
+          { label: "相信", effect: 1 },
+          { label: "怀疑", effect: -1 },
+        ],
+      },
+      endings: [
+        {
+          tone: "good",
+          title: "重逢",
+          beats: [{ description: "两人在灯塔下相见。", dialogue: [] }],
+        },
+        {
+          tone: "bad",
+          title: "远行",
+          beats: [{ description: "船消失在海面。", dialogue: [] }],
+        },
+      ],
+    },
+  };
+  let generated = 0;
+  await page.route("**/api/creator/projects/wizard/generate", (route) => {
+    generated++;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: stage\ndata: ${JSON.stringify({ type: "stage", stage: "design" })}\n\nevent: done\ndata: ${JSON.stringify({ type: "done", result: template })}\n\n`,
+    });
+  });
+  await goto(page, "/create/new");
+  await page
+    .locator("textarea")
+    .first()
+    .fill("一位守塔人在风雨中寻找失踪的朋友。");
+  await page.getByRole("button", { name: "下一步", exact: true }).click();
+  await page.getByRole("button", { name: /下一步/ }).click();
+  await page
+    .locator(".wizard-page input[maxlength='100']")
+    .fill("浏览器生成作品");
+  await page.getByRole("button", { name: /开始生成/ }).click();
+  await expect(page.getByRole("button", { name: /确认创建/ })).toBeVisible();
+  expect((await api("GET", "/creator/projects?q=浏览器生成作品")).total).toBe(
+    0,
+  );
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/creator/projects/wizard") &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /确认创建/ }).click();
+  const p = await (await response).json();
+  created.push(p.id);
+  await expect(
+    page.getByRole("button", { name: "进入作品，开始创作", exact: true }),
+  ).toBeVisible();
+  const overview = await api("GET", `/creator/projects/${p.id}/overview`);
+  expect(overview.stats).toMatchObject({
+    characters: 2,
+    scenes: 1,
+    items: 1,
+    shots: 7,
+    endings: 2,
+  });
+  expect(generated).toBe(1);
+});
+
+test("full publish page updates a real version and exposes public playback without republishing on rerender", async ({
+  page,
+}) => {
+  await goto(page, `/create/projects/${project}/publish`);
+  const before = await api("GET", `/works/${project}`);
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith(`/projects/${project}/publish`) &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /发布新版本|发布新版/ }).click();
+  const published = await (await response).json();
+  expect(published.version).toBe(before.latestVersion + 1);
+  await page.reload({ waitUntil: "networkidle" });
+  expect((await api("GET", `/works/${project}`)).latestVersion).toBe(
+    published.version,
+  );
+  await goto(page, `/works/${project}/play`);
+  await expect(page.locator(".player-surface")).toBeVisible();
+});
+
+test("storyline selector and browser history preserve the active graph and history panel", async ({
+  page,
+}) => {
+  const base = `/creator/projects/${project}`;
+  const lines = (await api("GET", `${base}/storylines`)).storylines;
+  // The first save has no previous graph to archive; create one real history entry.
+  const previous = await api("GET", `${base}/graph?storyline=${lines[0].slug}`);
+  await api("PUT", `${base}/graph?storyline=${lines[0].slug}`, {
+    baseVersion: previous.version,
+    graph: previous.graph,
+  });
+  const extra = await api("POST", `${base}/storylines`, {
+    title: "验收第二视角",
+  });
+  try {
+    await goto(
+      page,
+      `/create/projects/${project}/graph?storyline=${lines[0].slug}`,
+    );
+    const select = page.getByRole("combobox", { name: "当前剧情线" });
+    await select.click();
+    await page
+      .getByRole("option", { name: "验收第二视角", exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`storyline=${extra.slug}`));
+    await expect(select).toContainText("验收第二视角");
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(select).toContainText("验收第二视角");
+    await page.goBack({ waitUntil: "networkidle" });
+    await expect(select).toContainText(lines[0].title);
+    await page.getByRole("button", { name: "历史版本", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "历史版本" })).toBeVisible();
+    await expect(
+      page.getByRole("dialog").locator(".graph-panel-list li"),
+    ).not.toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await api("DELETE", `${base}/storylines/${extra.slug}`);
+  }
+});
+
+test("public remix copies the published snapshot into a separate editable project", async ({
+  page,
+}) => {
+  await goto(page, `/?q=${encodeURIComponent("验收作品 21")}`);
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith(`/works/${project}/remix`) &&
+      r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "我要改编", exact: true }).click();
+  const copied = await (await response).json();
+  created.push(copied.projectId);
+  expect(copied.projectId).not.toBe(project);
+  await page.waitForURL(`**/create/projects/${copied.projectId}`);
+  const detail = await api("GET", `/creator/projects/${copied.projectId}`);
+  expect(detail.remixSource.projectId).toBe(project);
+  expect(detail.status).toBe("draft");
+});
+
+test("playback persists independent draft/version saves and explains an incompatible save", async ({
+  page,
+}) => {
+  const published = await api("GET", `/works/${project}`);
+  const publicKey = `actiwave.save.${project}.v${published.latestVersion}`;
+  const draftKey = `actiwave.save.${project}.draft`;
+  await goto(page, `/works/${project}/play`);
+  await page.getByRole("button", { name: "开始游戏", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), publicKey))
+    .not.toBeNull();
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), draftKey),
+  ).toBeNull();
+  await goto(page, `/create/projects/${project}/play`);
+  await page.getByRole("button", { name: "开始游戏", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), draftKey))
+    .not.toBeNull();
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "加载存档", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "开始游戏", exact: true }),
+  ).toHaveCount(0);
+  await page.evaluate(
+    (key) => localStorage.setItem(key, JSON.stringify({ incompatible: true })),
+    publicKey,
+  );
+  await goto(page, `/works/${project}/play`);
+  await page.getByRole("button", { name: "加载存档", exact: true }).click();
+  await expect(
+    page.getByText("存档无法读取(内容已更新),请重新开始", { exact: true }),
+  ).toBeVisible();
+});
+
+test("all route families and viewport sizes keep the footer, content and cards inside the screen", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const base = `/create/projects/${project}`;
+  const paths = [
+    "/",
+    "/login",
+    "/register",
+    "/creator/" + owner,
+    "/account",
+    "/create/new",
+    "/create/projects",
+    "/create/assets",
+    "/create/tasks",
+    base,
+    base + "/overview",
+    base + "/publish",
+    base + "/codex",
+    base + "/codex?view=library",
+    base + "/graph",
+    base + "/graph/shot/" + shot,
+  ];
+  const sizes = [
+    [320, 780],
+    [390, 844],
+    [768, 1024],
+    [1280, 800],
+    [1440, 1000],
+    [1920, 1080],
+    [2560, 1440],
+    [3440, 1440],
+    [3840, 2160],
+    [5120, 2880],
+    [844, 390],
+  ];
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width: width!, height: height! });
+    for (const path of paths) {
+      console.log(`layout ${width}×${height} ${path}`);
+      await goto(page, path);
+      const footer = await page.locator(".site-footer").boundingBox();
+      expect(
+        footer!.y + footer!.height,
+        `${path} @ ${width}: footer`,
+      ).toBeCloseTo(height!, 0);
+      expect(
+        await page.evaluate(() => document.body.scrollWidth),
+        `${path} @ ${width}: document overflow`,
+      ).toBeLessThanOrEqual(width! + 1);
+      const layout = (await page.locator(".admin-main").count())
+        ? await page.locator(".admin-main").boundingBox()
+        : null;
+      if (layout) {
+        expect(layout.x + layout.width).toBeLessThanOrEqual(width! + 1);
+      }
+      const card = page.locator(".content-card").first();
+      if (await card.count()) {
+        const box = await card.boundingBox();
+        expect(
+          box!.x + box!.width,
+          `${path} @ ${width}: card overflow`,
+        ).toBeLessThanOrEqual(width! + 1);
+        expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
+      }
+      const body = page
+        .locator(".list-scroll,.shot-workspace,.entity-workspace")
+        .first();
+      if (await body.count())
+        expect(
+          (await body.boundingBox())!.height,
+          `${path} @ ${width}: reachable content`,
+        ).toBeGreaterThan(70);
+    }
+  }
+  expect(errors).toEqual([]);
+});

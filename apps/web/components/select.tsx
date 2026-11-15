@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useSurface } from "./surface";
 import { IconChevronDown } from "./icons";
+import { useDraftChange } from "./draft-change";
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -49,6 +51,8 @@ export function Select<T extends string>({
   title?: string;
   ariaLabel?: string;
 }) {
+  const surface = useSurface();
+  const markChanged = useDraftChange();
   const rootRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
@@ -62,7 +66,8 @@ export function Select<T extends string>({
   useEffect(() => setMounted(true), []);
 
   const place = useCallback(() => {
-    const trigger = rootRef.current?.querySelector<HTMLButtonElement>(".select-trigger");
+    const trigger =
+      rootRef.current?.querySelector<HTMLButtonElement>(".select-trigger");
     const menu = menuRef.current;
     if (!trigger || !menu) return;
     const rect = trigger.getBoundingClientRect();
@@ -90,7 +95,9 @@ export function Select<T extends string>({
     if (!open) return;
     place();
     requestAnimationFrame(() => {
-      menuRef.current?.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+      menuRef.current
+        ?.querySelector(".selected")
+        ?.scrollIntoView({ block: "nearest" });
     });
   }, [open, place]);
 
@@ -98,7 +105,11 @@ export function Select<T extends string>({
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      if (
+        rootRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      )
+        return;
       setOpen(false);
     };
     // 捕获滚动脉冲:面板内滚动也要跟着重新落位,否则触发钮与弹层脱节
@@ -133,6 +144,7 @@ export function Select<T extends string>({
   const commit = (index: number) => {
     const option = options[index];
     if (!option || option.disabled) return;
+    if (option.value !== value) markChanged();
     onChange(option.value);
     setOpen(false);
   };
@@ -187,13 +199,18 @@ export function Select<T extends string>({
 
   const triggerLabel = selected ? selected.label : (placeholder ?? value);
   // 触发钮内 label 省略是常态,悬停补全文(仅当 label 是纯文本;显式 title 优先)
-  const labelTitle = typeof triggerLabel === "string" ? triggerLabel : undefined;
+  const labelTitle =
+    typeof triggerLabel === "string" ? triggerLabel : undefined;
   const optionId = (i: number) => `${listboxId}-opt-${i}`;
 
   return (
-    <span ref={rootRef} className={`select-field${size === "sm" ? " size-sm" : ""}${className ? ` ${className}` : ""}`}>
+    <span
+      ref={rootRef}
+      className={`select-field${size === "sm" ? " size-sm" : ""}${className ? ` ${className}` : ""}`}
+    >
       <button
         type="button"
+        role="combobox"
         className={`select-trigger${open ? " open" : ""}`}
         disabled={disabled}
         title={title ?? labelTitle}
@@ -201,10 +218,17 @@ export function Select<T extends string>({
         aria-expanded={open}
         aria-label={ariaLabel}
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && activeIndex >= 0 ? optionId(activeIndex) : undefined
+        }
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onKeyDown}
       >
-        <span className={`select-trigger-label${selected ? "" : " select-placeholder"}`}>{triggerLabel}</span>
+        <span
+          className={`select-trigger-label${selected ? "" : " select-placeholder"}`}
+        >
+          {triggerLabel}
+        </span>
         <IconChevronDown size={14} className="select-trigger-chevron" />
       </button>
       {mounted &&
@@ -215,7 +239,7 @@ export function Select<T extends string>({
             id={listboxId}
             role="listbox"
             className="select-menu"
-            aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+            data-surface={surface}
           >
             {options.length === 0 && <li className="select-empty">暂无选项</li>}
             {options.map((option, i) => (

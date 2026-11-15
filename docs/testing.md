@@ -32,6 +32,21 @@ GitHub Actions 使用 Postgres 17 service 和健康检查，执行 frozen instal
 
 Next dev 与 build 不可共用 `.next`。有开发进程时在临时副本构建，或安排停止开发进程后构建，不直接覆盖正在使用的产物。
 
+## 浏览器 UI 验收
+
+`apps/web/e2e/*.pw.ts` 使用 Playwright，配置默认访问 `http://127.0.0.1:3002`。先用独立 Postgres 17 测试库启动 server（3001）和 web（3002），执行迁移与 seed；server 的 `DATABASE_URL`、`STORAGE_DIR`、JWT / APP 密钥均使用测试专属值，不接生产或日常开发数据库。不要将 web 的 API 代理指向线上。
+
+```bash
+pnpm --filter @actiwave/web exec playwright install chromium
+UI_TEST_ISOLATED=1 pnpm --filter @actiwave/web test:ui
+```
+
+已有浏览器可用 `UI_TEST_BROWSER` 指定完整可执行文件路径。`UI_TEST_ADMIN_TOKEN` 可从该隔离环境管理员正常登录响应取得；不提供时管理页面场景明确跳过，不能报告全部通过。令牌不写进代码或提交。
+
+配置要求显式设置 `UI_TEST_ISOLATED=1` 且目标为本机地址。场景通过真实 API 新注册临时账号 / 作品并清理本次作品；账号记录留在临时库，整体验收后清理该隔离环境。AI 请求使用响应替身，意外付费请求会被浏览器阻断。生产环境只执行另行准备的只读检查和可清理的小范围冒烟，不能把这套批量测试指向生产。
+
+默认结果输出至仓库外 `../tmp/ui-browser-results`（相对项目根）；仅失败截图 / trace，录像关闭。可用 `UI_TEST_OUTPUT` 改到另一个仓库外目录。缺价、预算待核对、渠道协议与构建机离线的服务端分支还需结合全量集成测试，不能单靠页面截图断言。
+
 ## 媒体容量与真实备份恢复
 
 先构建server，或显式设置RESTORE_SERVER_ENTRY为隔离构建的dist/main.js。TEST_POSTGRES_CONTAINER必须指向上述Postgres17容器，供pg_dump/psql使用；CI由service id自动注入。没有此配置会明确跳过真实备份恢复测试，不能据此宣称恢复通过。

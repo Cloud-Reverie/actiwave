@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { WorksListItem } from "@actiwave/api";
 import { WorkDownloadButton } from "./work-download-button";
 import { WorkRemixButton } from "./work-remix-button";
+import { ContentCard } from "./content-card";
 
 /**
  * 消费端公开作品卡(首页与创作者主页共用,ADR-028/2026-09-11)。
@@ -10,12 +11,21 @@ import { WorkRemixButton } from "./work-remix-button";
  */
 export function WorkCard({ work }: { work: WorksListItem }) {
   return (
-    <article className="work-card">
+    <ContentCard className="work-card">
       <div className="work-card-media">
-        <Link href={`/works/${work.id}/play`} className="work-card-media-link" aria-label={`在线体验《${work.title}》`}>
+        <Link
+          href={`/works/${work.id}/play`}
+          className="work-card-media-link"
+          aria-label={`在线体验《${work.title}》`}
+        >
           {work.coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="work-card-cover" src={work.coverUrl} alt={work.title} />
+            <img
+              className="work-card-cover"
+              src={work.coverUrl}
+              alt={work.title}
+              loading="lazy"
+            />
           ) : (
             <div className="work-card-cover fallback">
               <span>{work.title.slice(0, 2)}</span>
@@ -23,10 +33,17 @@ export function WorkCard({ work }: { work: WorksListItem }) {
           )}
         </Link>
         {work.remixSource ? (
-          <span className="work-remix-badge" title={`改编自《${work.remixSource.title}》—— @${work.remixSource.authorNickname}`}>
+          <span
+            className="work-remix-badge"
+            title={`改编自《${work.remixSource.title}》—— @${work.remixSource.authorNickname}`}
+          >
             改编自
-            <Link href={`/works/${work.remixSource.projectId}/play`}>《{work.remixSource.title}》</Link>
-            <Link href={`/creator/${work.remixSource.authorId ?? work.remixSource.projectId}?name=${encodeURIComponent(work.remixSource.authorNickname)}`}>
+            <Link href={`/works/${work.remixSource.projectId}/play`}>
+              《{work.remixSource.title}》
+            </Link>
+            <Link
+              href={`/creator/${work.remixSource.authorId ?? work.remixSource.projectId}?name=${encodeURIComponent(work.remixSource.authorNickname)}`}
+            >
               @{work.remixSource.authorNickname}
             </Link>
           </span>
@@ -48,7 +65,11 @@ export function WorkCard({ work }: { work: WorksListItem }) {
         </p>
         {work.latestVersion > 0 ? (
           <p className="work-card-time">
-            发布于 {new Date(work.publishedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}
+            发布于{" "}
+            {new Date(work.publishedAt).toLocaleString("zh-CN", {
+              dateStyle: "short",
+              timeStyle: "short",
+            })}
           </p>
         ) : null}
         <div className="work-card-actions">
@@ -56,9 +77,13 @@ export function WorkCard({ work }: { work: WorksListItem }) {
             在线体验
           </Link>
           <WorkDownloadButton title={work.title} downloads={work.downloads} />
-          <WorkRemixButton workId={work.id} sourceVersion={work.latestVersion} disabled={!work.remixable} />
+          <WorkRemixButton
+            workId={work.id}
+            sourceVersion={work.latestVersion}
+            disabled={!work.remixable}
+          />
         </div>
       </div>
-    </article>
+    </ContentCard>
   );
 }

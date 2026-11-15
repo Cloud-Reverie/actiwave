@@ -1,0 +1,92 @@
+.asset-collection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  flex-wrap: wrap;
+}
+.asset-collection-toolbar input {
+  width: 210px;
+  height: 36px;
+  margin: 0;
+  font-size: 12px;
+}
+.asset-crumb {
+  margin-right: auto;
+}
+.asset-folder-strip {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.asset-folder-entry {
+  display: flex;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  gap: 8px;
+  background: var(--bg-island);
+}
+.asset-folder-entry > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  padding: 0;
+}
+.asset-folder-entry strong {
+  font-size: 12px;
+}
+.asset-folder-entry span {
+  font-size: 24px;
+  color: #d6ae69;
+}
+.asset-folder-entry small {
+  font-size: 10px;
+  color: var(--wave);
+}
+.asset-folder-entry > .row-action {
+  font-size: 10px;
+  padding: 4px 7px;
+}
+.asset-content-card .proj-card-cover {
+  object-fit: contain;
+  background: #eef2f7;
+}
+.asset-content-card .proj-card-cover.fallback span {
+  font-size: 14px;
+}
+.asset-table-path {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-faint);
+  margin-top: 4px;
+}
+.task-budget-summary {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 15px 0 0;
+  background: var(--bg-island);
+}
+.task-budget-summary > summary {
+  padding: 12px 16px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.task-budget-summary > div {
+  margin: 0 16px 16px;
+}
+.task-active-count {
+  font-size: 11px;
+  margin-left: 12px;
+}
+.admin-table em.task-slot {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink-faint);
+}

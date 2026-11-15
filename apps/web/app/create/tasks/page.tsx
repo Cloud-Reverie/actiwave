@@ -4,7 +4,13 @@ import { useState, type ReactNode } from "react";
 import { slotLabel } from "@/lib/slot-label";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
-import { useCreatorTasks, useCreatorQuota, type AssetTask, type ExportQueueItem, type TaskQueueItem } from "@actiwave/api/react";
+import {
+  useCreatorTasks,
+  useCreatorQuota,
+  type AssetTask,
+  type ExportQueueItem,
+  type TaskQueueItem,
+} from "@actiwave/api/react";
 import { BudgetPanel } from "@/components/budget-panel";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,8 +35,18 @@ const KIND_LABEL: Record<AssetTask["kind"], string> = {
   other: "其他",
 };
 
-function StatusBadge({ status, reconcile }: { status: TaskQueueItem["status"]; reconcile?: boolean }) {
-  return <span className={`task-status s-${status}`}>{reconcile ? "待核对" : STATUS_LABEL[status]}</span>;
+function StatusBadge({
+  status,
+  reconcile,
+}: {
+  status: TaskQueueItem["status"];
+  reconcile?: boolean;
+}) {
+  return (
+    <span className={`task-status s-${status}`}>
+      {reconcile ? "待核对" : STATUS_LABEL[status]}
+    </span>
+  );
 }
 
 function formatTime(iso: string): string {
@@ -40,25 +56,53 @@ function formatTime(iso: string): string {
   if (min < 60) return `${min} 分钟前`;
   const hour = Math.floor(min / 60);
   if (hour < 24) return `${hour} 小时前`;
-  return d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 /** 创作端 · 任务队列:生成 + 构建统一列表(跨项目),进行中自动刷新 */
 export default function TasksPage() {
-  const { data, isLoading, error } = useCreatorTasks();
+  const { data, isLoading, error, refetch } = useCreatorTasks();
   const { data: quota } = useCreatorQuota();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<
+    "all" | "asset" | "export" | "attention"
+  >("all");
   const items = data?.items;
+  const visible = items?.filter(
+    (t) =>
+      filter === "all" ||
+      filter === t.kind ||
+      (filter === "attention" &&
+        (t.status === "failed" || t.assetTask?.requiresReconciliation)),
+  );
   const selected = items?.find((t) => t.id === selectedId) ?? null;
-  const activeCount = items?.filter((t) => t.status === "pending" || t.status === "running").length ?? 0;
+  const activeCount =
+    items?.filter((t) => t.status === "pending" || t.status === "running")
+      .length ?? 0;
 
   const columns: ListViewColumn<TaskQueueItem>[] = [
-    { key: "status", header: "状态", render: (t) => <StatusBadge status={t.status} reconcile={t.assetTask?.requiresReconciliation} /> },
+    {
+      key: "status",
+      header: "状态",
+      render: (t) => (
+        <StatusBadge
+          status={t.status}
+          reconcile={t.assetTask?.requiresReconciliation}
+        />
+      ),
+    },
     {
       key: "kind",
       header: "类型",
       render: (t) =>
-        t.kind === "export" ? "构建 · Mac 应用" : `生成 · ${KIND_LABEL[t.assetTask?.kind ?? "other"]}`,
+        t.kind === "export"
+          ? "构建 · Mac 应用"
+          : `生成 · ${KIND_LABEL[t.assetTask?.kind ?? "other"]}`,
     },
     { key: "project", header: "项目", render: (t) => t.projectTitle },
     {
@@ -74,7 +118,11 @@ export default function TasksPage() {
     {
       key: "createdAt",
       header: "创建时间",
-      render: (t) => <span title={new Date(t.createdAt).toLocaleString("zh-CN")}>{formatTime(t.createdAt)}</span>,
+      render: (t) => (
+        <span title={new Date(t.createdAt).toLocaleString("zh-CN")}>
+          {formatTime(t.createdAt)}
+        </span>
+      ),
     },
   ];
 
@@ -84,27 +132,80 @@ export default function TasksPage() {
         title={
           <>
             任务队列
-            {activeCount > 0 && <span className="task-active-count">{activeCount} 个进行中 · 自动刷新</span>}
+            {activeCount > 0 && (
+              <span className="task-active-count">
+                {activeCount} 个进行中 · 自动刷新
+              </span>
+            )}
+          </>
+        }
+        toolbar={
+          <>
+            <div className="view-switch" aria-label="任务类型">
+              {(
+                [
+                  ["all", "全部"],
+                  ["asset", "AI 生成"],
+                  ["export", "应用导出"],
+                  ["attention", "需处理"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  className={filter === value ? "active" : ""}
+                  onClick={() => setFilter(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void refetch()}
+            >
+              刷新
+            </button>
           </>
         }
         banner={
-          <><BudgetPanel data={quota} /><p className="admin-page-hint">
-            创作端触发的后台任务(AI 生成 · agent / 导出构建 · builder);点击行查看输入与产出,进行中的任务完成后状态自动更新。
-          </p></>
+          <details className="task-budget-summary">
+            <summary>使用额度与预算</summary>
+            <BudgetPanel data={quota} />
+          </details>
         }
         columns={columns}
-        rows={items}
+        rows={visible}
         getRowKey={(t) => t.id}
         loading={isLoading}
         error={error instanceof Error ? error.message : null}
-        emptyText="还没有任务——在设定集实体卡点「AI 生成图」,或发布后导出 Mac 应用"
+        emptyText={
+          filter === "all"
+            ? "还没有任务。可以从人物/场景生成素材，或发布后导出应用。"
+            : "当前筛选下没有任务。"
+        }
         onRowClick={(t) => setSelectedId(t.id)}
-        footer={<span className="hint">最多显示最近 50 条(生成 + 构建)</span>}
+        footer={
+          <span className="hint">
+            当前显示 {visible?.length ?? 0} / {items?.length ?? 0} 条 ·
+            仅查询最近 50 条生成与导出记录
+          </span>
+        }
       />
 
-      <SideSheet open={selected !== null} title="任务详情" onClose={() => setSelectedId(null)}>
-        {selected?.kind === "asset" && selected.assetTask && <TaskDetail key={selected.id} task={selected.assetTask} />}
-        {selected?.kind === "export" && selected.exportJob && <ExportDetail job={selected.exportJob} />}
+      <SideSheet
+        open={selected !== null}
+        title="任务详情"
+        onClose={() => setSelectedId(null)}
+      >
+        {selected?.kind === "asset" && selected.assetTask && (
+          <TaskDetail key={selected.id} task={selected.assetTask} />
+        )}
+        {selected?.kind === "export" && selected.exportJob && (
+          <ExportDetail job={selected.exportJob} />
+        )}
       </SideSheet>
     </>
   );
@@ -112,7 +213,8 @@ export default function TasksPage() {
 
 /** 导出构建任务详情(ADR-034):元信息 + 产物下载 + 失败原因 */
 function ExportDetail({ job }: { job: ExportQueueItem }) {
-  const mb = job.totalBytes != null ? `${(job.totalBytes / 1048576).toFixed(1)}MB` : "—";
+  const mb =
+    job.totalBytes != null ? `${(job.totalBytes / 1048576).toFixed(1)}MB` : "—";
   const rows: [string, ReactNode][] = [
     ["项目", job.projectTitle],
     ["目标", "Mac 应用(.app.zip)"],
@@ -139,7 +241,11 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
         ) : job.status === "failed" ? (
           <p className="form-error">{job.error ?? "构建失败(未记录原因)"}</p>
         ) : (
-          <p className="hint">{job.status === "pending" ? "排队等待构建机领取…" : "构建机正在 flutter build…"}</p>
+          <p className="hint">
+            {job.status === "pending"
+              ? "排队等待构建机领取…"
+              : "构建机正在 flutter build…"}
+          </p>
         )}
       </section>
       <section>
@@ -207,7 +313,10 @@ function TaskDetail({ task }: { task: AssetTask }) {
     ["类型", KIND_LABEL[task.kind]],
     ["skill", task.skill ?? "—"],
     ["模型", task.model ?? "—"],
-    ["尺寸", task.width && task.height ? `${task.width} × ${task.height}` : "—"],
+    [
+      "尺寸",
+      task.width && task.height ? `${task.width} × ${task.height}` : "—",
+    ],
     ["创建时间", new Date(task.createdAt).toLocaleString("zh-CN")],
     ["更新时间", new Date(task.updatedAt).toLocaleString("zh-CN")],
   ];
@@ -236,16 +345,28 @@ function TaskDetail({ task }: { task: AssetTask }) {
             <div className="task-items">
               {task.items.map((it) => (
                 <figure key={it.slot} className="task-item">
-                  <a href={it.url ?? undefined} target="_blank" rel="noreferrer" className="task-output">
+                  <a
+                    href={it.url ?? undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="task-output"
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-                    {it.url && <img src={it.url} alt={it.prompt.slice(0, 30)} />}
+                    {it.url && (
+                      <img src={it.url} alt={it.prompt.slice(0, 30)} />
+                    )}
                   </a>
                   <figcaption>{slotLabel(it.slot)}</figcaption>
                 </figure>
               ))}
             </div>
             {task.entityName && (
-              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
+              <button
+                type="button"
+                className="task-adopt-btn"
+                disabled={adopting || adopted}
+                onClick={adopt}
+              >
                 {adopted
                   ? "已整组采纳挂卡 ✓"
                   : adopting
@@ -259,21 +380,51 @@ function TaskDetail({ task }: { task: AssetTask }) {
         ) : task.status === "ready" && task.url ? (
           <>
             {task.kind === "video" ? (
-              <video className="task-output task-output-video" src={task.url} controls muted playsInline preload="metadata" />
+              <video
+                className="task-output task-output-video"
+                src={task.url}
+                controls
+                muted
+                playsInline
+                preload="metadata"
+              />
             ) : (
-              <a href={task.url} target="_blank" rel="noreferrer" className="task-output">
+              <a
+                href={task.url}
+                target="_blank"
+                rel="noreferrer"
+                className="task-output"
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
                 <img src={task.url} alt={task.prompt ?? "生成产物"} />
               </a>
             )}
             {task.entityName ? (
-              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
-                {adopted ? "已采纳挂卡 ✓" : adopting ? "采纳中…" : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
+              <button
+                type="button"
+                className="task-adopt-btn"
+                disabled={adopting || adopted}
+                onClick={adopt}
+              >
+                {adopted
+                  ? "已采纳挂卡 ✓"
+                  : adopting
+                    ? "采纳中…"
+                    : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
               </button>
             ) : (
               // 无实体挂点的任务(视频试产/自由生成):采纳进资产库 AI 目录,否则 tmp 产物会随生命周期过期
-              <button type="button" className="task-adopt-btn" disabled={adopting || adopted} onClick={adopt}>
-                {adopted ? "已采纳到资产库 ✓" : adopting ? "采纳中…" : "采纳到资产库(AI 目录)"}
+              <button
+                type="button"
+                className="task-adopt-btn"
+                disabled={adopting || adopted}
+                onClick={adopt}
+              >
+                {adopted
+                  ? "已采纳到资产库 ✓"
+                  : adopting
+                    ? "采纳中…"
+                    : "采纳到资产库(AI 目录)"}
               </button>
             )}
           </>
@@ -289,16 +440,29 @@ function TaskDetail({ task }: { task: AssetTask }) {
                 ))}
               </ul>
             )}
-            <button type="button" className="task-adopt-btn" disabled={retrying || task.requiresReconciliation} onClick={retry}>
-              {task.requiresReconciliation ? "待核对渠道结果和费用" : retrying
-                ? "重新入队中…"
-                : failedSlots.length > 0
-                  ? `重试(只补失败的 ${failedSlots.length} 张,已成功的不重生成)`
-                  : "重试"}
+            <button
+              type="button"
+              className="task-adopt-btn"
+              disabled={retrying || task.requiresReconciliation}
+              onClick={retry}
+            >
+              {task.requiresReconciliation
+                ? "待核对渠道结果和费用"
+                : retrying
+                  ? "重新入队中…"
+                  : failedSlots.length > 0
+                    ? `重试(只补失败的 ${failedSlots.length} 张,已成功的不重生成)`
+                    : "重试"}
             </button>
           </>
         ) : (
-          <p className="hint">{task.error ? `恢复处理中：${task.error}` : task.status === "pending" ? "排队中,等待 worker 领取…" : "agent 生成中…"}</p>
+          <p className="hint">
+            {task.error
+              ? `恢复处理中：${task.error}`
+              : task.status === "pending"
+                ? "排队中,等待 worker 领取…"
+                : "agent 生成中…"}
+          </p>
         )}
         {actionError && <p className="form-error">{actionError}</p>}
       </section>

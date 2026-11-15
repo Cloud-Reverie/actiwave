@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { CardListView } from "@/components/list-view";
+import {
+  CollectionControls,
+  useCollectionPreferences,
+} from "@/components/collection-controls";
+import { AssetLibraryContents } from "./asset-library-contents";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ApiError } from "@actiwave/api/client";
@@ -37,35 +42,69 @@ export default function AssetLibraryPage() {
 
 /** 顶层:作品卡片(项目根目录选择;暂不支持对根目录本身的操作) */
 function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
-  const { data, isLoading } = useCreatorProjects(1, 50);
+  const [page, setPage] = useState(1);
+  const [view, updateView] = useCollectionPreferences("asset-projects");
+  const { data, isLoading, error } = useCreatorProjects(page, view.pageSize);
   return (
     <CardListView
       title="资产库"
+      toolbar={
+        <CollectionControls
+          view={view}
+          onChange={updateView}
+          allowList={false}
+        />
+      }
+      error={error?.message}
+      total={data?.total}
+      page={page}
+      pageSize={view.pageSize}
+      onPageChange={setPage}
+      onPageSizeChange={(pageSize) => {
+        setPage(1);
+        updateView({ pageSize });
+      }}
       banner={
-        <p className="admin-page-hint">选择作品进入它的素材目录;AI 生成的图经「任务队列」采纳后,会自动归到作品内的 AI 目录。</p>
+        <p className="admin-page-hint">
+          选择作品进入它的素材目录;AI
+          生成的图经「任务队列」采纳后,会自动归到作品内的 AI 目录。
+        </p>
       }
       renderCard={(p) => (
         <>
-          {p.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
-            <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
-          ) : (
-            <div className="proj-card-cover fallback">
-              <span>{p.title.slice(0, 2)}</span>
-            </div>
-          )}
+          <div className="proj-card-cover-wrap">
+            {p.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
+              <img
+                className="proj-card-cover"
+                src={p.coverUrl}
+                alt={p.title}
+                loading="lazy"
+              />
+            ) : (
+              <div className="proj-card-cover fallback">
+                <span>{p.title.slice(0, 2)}</span>
+              </div>
+            )}
+          </div>
           <div className="proj-card-body">
             <h4 className="proj-card-title">{p.title}</h4>
             <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
             <p className="proj-card-meta">
-              <span>更新于 {new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</span>
+              <span>
+                更新于{" "}
+                {new Date(p.updatedAt).toLocaleString("zh-CN", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}
+              </span>
             </p>
           </div>
         </>
       )}
       items={data?.items}
       getItemKey={(p) => p.id}
-      cardSize="md"
+      cardSize={view.size}
       loading={isLoading}
       onCardClick={onPick}
       emptyText={
@@ -80,16 +119,33 @@ function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
 }
 
 /** 项目内:目录内容浏览 */
-function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: () => void }) {
+function LibraryBrowser({
+  project,
+  onExit,
+}: {
+  project: ProjectSummary;
+  onExit: () => void;
+}) {
   const [folderId, setFolderId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // 应用内弹窗(不用 window.prompt/confirm:内嵌 webview 不支持原生对话框,且确认文案要带上下文)
   const [folderCreating, setFolderCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState<{ kind: "file" | "folder"; name: string; path: string; assetId?: string; folderId?: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: "file" | "folder";
+    name: string;
+    path: string;
+    assetId?: string;
+    folderId?: string;
+  } | null>(null);
 
-  const { data, isLoading } = useCreatorAssetLibrary(project.id, folderId);
+  const {
+    data,
+    isLoading,
+    error: loadError,
+    refetch,
+  } = useCreatorAssetLibrary(project.id, folderId);
   const createFolder = useCreatorAssetFolderCreate();
   const deleteFolder = useCreatorAssetFolderDelete();
   const upload = useCreatorAssetUpload();
@@ -112,7 +168,11 @@ function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: 
     const name = folderName.trim();
     if (!name) return;
     void run(async () => {
-      await createFolder.mutateAsync({ id: project.id, name, parentId: folderId ?? undefined });
+      await createFolder.mutateAsync({
+        id: project.id,
+        name,
+        parentId: folderId ?? undefined,
+      });
       setFolderCreating(false);
       setFolderName("");
     });
@@ -121,136 +181,103 @@ function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: 
   const onUpload = (files: FileList | null) => {
     const list = Array.from(files ?? []);
     if (list.length === 0) return;
-    void run(() => upload.mutateAsync({ id: project.id, files: list, folderId: folderId ?? undefined }));
+    void run(() =>
+      upload.mutateAsync({
+        id: project.id,
+        files: list,
+        folderId: folderId ?? undefined,
+      }),
+    );
   };
 
   const submitDelete = () => {
     if (!confirmDelete) return;
     const target = confirmDelete;
     void run(async () => {
-      if (target.kind === "folder") await deleteFolder.mutateAsync({ id: project.id, folderId: target.folderId! });
-      else await deleteAsset.mutateAsync({ id: project.id, assetId: target.assetId! });
+      if (target.kind === "folder")
+        await deleteFolder.mutateAsync({
+          id: project.id,
+          folderId: target.folderId!,
+        });
+      else
+        await deleteAsset.mutateAsync({
+          id: project.id,
+          assetId: target.assetId!,
+        });
       setConfirmDelete(null);
     });
   };
 
   return (
     <>
-      <div className="admin-bar asset-crumb-bar">
-        <nav className="asset-crumb" aria-label="目录路径">
-          <button type="button" className="asset-crumb-item" onClick={onExit}>
-            ← 作品列表
-          </button>
-          {bc.map((c, i) => (
-            <span key={c.id ?? "root"} className="asset-crumb-seg">
-              {i > 0 && bc[i - 1] ? <span className="asset-crumb-sep">/</span> : null}
-              <button
-                type="button"
-                className="asset-crumb-item"
-                disabled={i === bc.length - 1}
-                onClick={() => setFolderId(c.id)}
-              >
-                {c.name}
-              </button>
-            </span>
-          ))}
-        </nav>
-        <div className="admin-toolbar">
-          {!inAi && (
-            <>
-              <button type="button" className="button-link" onClick={() => setFolderCreating(true)} disabled={createFolder.isPending}>
-                新建目录
-              </button>
-              <button
-                type="button"
-                className="button-link"
-                onClick={() => fileInput.current?.click()}
-                disabled={upload.isPending}
-              >
-                {upload.isPending ? "上传中…" : "上传图片"}
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept={ACCEPT}
-                multiple
-                hidden
-                onChange={(e) => {
-                  onUpload(e.target.files);
-                  e.target.value = ""; // 允许连续选同一文件
-                }}
-              />
-            </>
-          )}
-          {inAi && <span className="asset-ai-badge">AI 生成 · 只读</span>}
-        </div>
-      </div>
-
-      {(actionError || (data && data.files.some((f) => f.url === null))) && (
-        <p className="form-error">
-          {actionError}
-          {!actionError && data?.files.some((f) => f.url === null) ? "部分文件暂时无法预览(产物缺失)" : null}
-        </p>
-      )}
-
-      <div className="admin-fill list-scroll">
-        {isLoading ? (
-          <Loading />
-        ) : (
-          <>
-            {(data?.folders.length ?? 0) > 0 && (
-              <div className="asset-grid asset-folder-grid">
-                {data?.folders.map((f) => (
-                  <div key={f.id} className="asset-folder-card">
-                    <button type="button" className="asset-folder-open" onClick={() => setFolderId(f.id)}>
-                      <span className="asset-folder-icon" aria-hidden>
-                        📁
-                      </span>
-                      <span className="asset-folder-name">{f.name}</span>
-                      {f.kind === "system" && <span className="asset-ai-badge">AI</span>}
-                    </button>
-                    {f.kind === "user" && (
-                      <button type="button" className="row-action danger" onClick={() => setConfirmDelete({ kind: "folder", name: f.name, path: f.name, folderId: f.id })}>
-                        删除
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+      <AssetLibraryContents
+        title={project.title}
+        files={data?.files ?? []}
+        folders={data?.folders ?? []}
+        breadcrumb={bc}
+        loading={isLoading}
+        error={
+          actionError ||
+          loadError?.message ||
+          (data?.files.some((f) => !f.url) ? "部分文件暂时无法预览" : "")
+        }
+        inAi={inAi}
+        onExit={onExit}
+        onFolder={setFolderId}
+        onRetry={() => void refetch()}
+        onDeleteFile={(f) =>
+          setConfirmDelete({
+            kind: "file",
+            name: f.name,
+            path: f.path,
+            assetId: f.assetId,
+          })
+        }
+        onDeleteFolder={(f) =>
+          setConfirmDelete({
+            kind: "folder",
+            name: f.name,
+            path: f.name,
+            folderId: f.id,
+          })
+        }
+        actions={
+          <div className="admin-toolbar">
+            {!inAi && (
+              <>
+                <button
+                  type="button"
+                  className="button-link"
+                  onClick={() => setFolderCreating(true)}
+                  disabled={createFolder.isPending}
+                >
+                  新建目录
+                </button>
+                <button
+                  type="button"
+                  className="button-link"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={upload.isPending}
+                >
+                  {upload.isPending ? "上传中…" : "上传图片"}
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPT}
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    onUpload(e.target.files);
+                    e.target.value = ""; // 允许连续选同一文件
+                  }}
+                />
+              </>
             )}
-            {(data?.files.length ?? 0) > 0 ? (
-              <div className="asset-grid asset-file-grid">
-                {data?.files.map((f) => (
-                  <figure key={`${f.assetId}:${f.variant ?? "-"}`} className="asset-file-card">
-                    {f.kind === "video" && f.url ? (
-                      <video className="asset-file-video" src={f.url} controls muted playsInline preload="metadata" />
-                    ) : f.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
-                      <img src={f.url} alt={f.name} loading="lazy" />
-                    ) : (
-                      <span className="asset-file-missing">{f.kind === "video" ? "视频无预览" : "无预览"}</span>
-                    )}
-                    <figcaption title={f.path}>
-                      <span className="asset-file-path">{f.path}</span>
-                      {f.source === "upload" && (
-                        <button type="button" className="row-action danger" onClick={() => setConfirmDelete({ kind: "file", name: f.name, path: f.path, assetId: f.assetId })}>
-                          删除
-                        </button>
-                      )}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            ) : (
-              <p className="hint">
-                {inAi
-                  ? "AI 生成的设定图在「任务队列」采纳后会自动归类到这里。"
-                  : "目录为空:右上角上传图片,或新建目录整理素材。"}
-              </p>
-            )}
-          </>
-        )}
-      </div>
+            {inAi && <span className="asset-ai-badge">AI 生成 · 只读</span>}
+          </div>
+        }
+      />
 
       {/* 新建目录与删除确认(应用内 Modal;内嵌 webview 不支持原生 prompt/confirm) */}
       {folderCreating && (
@@ -268,7 +295,11 @@ function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: 
             />
             {actionError && <p className="form-error">{actionError}</p>}
             <div className="slot-confirm-actions">
-              <button type="button" className="graph-btn ghost" onClick={() => setFolderCreating(false)}>
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setFolderCreating(false)}
+              >
                 取消
               </button>
               <button
@@ -284,15 +315,29 @@ function LibraryBrowser({ project, onExit }: { project: ProjectSummary; onExit: 
         </Modal>
       )}
       {confirmDelete && (
-        <Modal title={confirmDelete.kind === "folder" ? "删除目录" : "删除文件"} onClose={() => setConfirmDelete(null)}>
+        <Modal
+          title={confirmDelete.kind === "folder" ? "删除目录" : "删除文件"}
+          onClose={() => setConfirmDelete(null)}
+        >
           <div className="slot-confirm">
             <p>
-              确定删除{confirmDelete.kind === "folder" ? `空目录「${confirmDelete.name}」?(非空目录会被拒绝)` : `「${confirmDelete.path}」?`}
-              {confirmDelete.kind === "file" && <span className="hint">被实体卡槽位引用时会删除失败并提示引用位置。</span>}
+              确定删除
+              {confirmDelete.kind === "folder"
+                ? `空目录「${confirmDelete.name}」?(非空目录会被拒绝)`
+                : `「${confirmDelete.path}」?`}
+              {confirmDelete.kind === "file" && (
+                <span className="hint">
+                  被实体卡槽位引用时会删除失败并提示引用位置。
+                </span>
+              )}
             </p>
             {actionError && <p className="form-error">{actionError}</p>}
             <div className="slot-confirm-actions">
-              <button type="button" className="graph-btn ghost" onClick={() => setConfirmDelete(null)}>
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setConfirmDelete(null)}
+              >
                 取消
               </button>
               <button

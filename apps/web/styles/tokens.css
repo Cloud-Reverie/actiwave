@@ -1,0 +1,85 @@
+/* ActiWave v2.6 — 浮光工作台 / 深水剧场. Source: docs/design-system.md. */
+:root,
+[data-surface="workbench"] {
+  color-scheme: light;
+  --bg-abyss: #f6f8fc;
+  --bg-deep: #fff;
+  --bg-island: #fff;
+  --bg-island-2: #f0f4fa;
+  --line: #e4eaf2;
+  --line-strong: #c6d4e6;
+  --wave: #1765dc;
+  --wave-bright: #1765dc;
+  --wave-deep: #1057c5;
+  --dream: #7453d4;
+  --dream-deep: #6746bd;
+  --moon: #ac791e;
+  --ink: #182337;
+  --ink-dim: #647187;
+  --ink-faint: #6f7e94;
+  --success: #187458;
+  --danger: #bd3547;
+  --warning: #996207;
+  --shadow-card: 0 6px 24px #22385508;
+  --shadow-pop: 0 18px 60px #22385528;
+  --grad-brand: linear-gradient(100deg, #1765dc, #08a8d4);
+  --glow-wave: 0 0 0 1px #1765dc35, 0 6px 24px #1765dc12;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+  --ease-wave: cubic-bezier(0.22, 0.9, 0.28, 1);
+  --dur-fast: 160ms;
+  --dur-med: 240ms;
+  --dur-slow: 400ms;
+  --header-h: 72px;
+  --footer-h: 44px;
+  --status-h: 56px;
+  --page-x: 34px;
+  --page-y: 25px;
+}
+[data-surface="canvas"],
+[data-surface="player"] {
+  color-scheme: dark;
+  --bg-abyss: #0b1524;
+  --bg-deep: #101e31;
+  --bg-island: #17263c;
+  --bg-island-2: #20314a;
+  --line: #2a3b54;
+  --line-strong: #415777;
+  --wave: #4c8dff;
+  --wave-bright: #8cbdff;
+  --wave-deep: #2070df;
+  --dream: #b5a0f0;
+  --dream-deep: #896de0;
+  --moon: #e9c57d;
+  --ink: #edf3fc;
+  --ink-dim: #b1c0d5;
+  --ink-faint: #92a4bd;
+  --success: #72d5b0;
+  --danger: #ff98a4;
+  --warning: #f0c878;
+  --shadow-card: 0 8px 24px #030a1638;
+  --shadow-pop: 0 18px 60px #0006;
+}
+@media (min-width: 1800px) {
+  :root {
+    --page-x: 44px;
+    --page-y: 28px;
+  }
+}
+@media (max-width: 1200px) {
+  :root {
+    --page-x: 24px;
+    --page-y: 22px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --header-h: 64px;
+    --footer-h: 32px;
+    --status-h: 52px;
+    --page-x: 17px;
+    --page-y: 18px;
+  }
+}

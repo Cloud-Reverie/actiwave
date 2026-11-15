@@ -9,7 +9,7 @@ import {
   cStoryboardMaps,
   type CProjectRow, type FileManifestEntry, type PublicationSource,
 } from "@actiwave/db";
-import type { ProjectSummary, ProjectDetail } from "@actiwave/api";
+import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
@@ -31,19 +31,58 @@ export class ProjectsRepository {
     ownerId: string,
     page: number,
     pageSize: number,
+    filters: Pick<ProjectListQuery, "q" | "status" | "visibility"> = {},
   ): Promise<{ rows: CProjectRow[]; total: number }> {
+    const where = and(
+      eq(cProjects.ownerId, ownerId),
+      filters.q ? sql`position(lower(${filters.q}) in lower(${cProjects.title})) > 0` : undefined,
+      filters.status ? eq(cProjects.status, filters.status) : undefined,
+      filters.visibility ? eq(cProjects.visibility, filters.visibility) : undefined,
+    );
     const rows = await this.conn
       .select()
       .from(cProjects)
-      .where(eq(cProjects.ownerId, ownerId))
-      .orderBy(desc(cProjects.updatedAt))
+      .where(where)
+      .orderBy(desc(cProjects.updatedAt), desc(cProjects.id))
       .limit(pageSize)
       .offset((page - 1) * pageSize);
     const counted = await this.conn
       .select({ count: sql<number>`count(*)::int` })
       .from(cProjects)
-      .where(eq(cProjects.ownerId, ownerId));
+      .where(where);
     return { rows, total: counted[0]?.count ?? 0 };
+  }
+
+  /** Three bounded aggregate queries; no document hydration, migration or lazy creation. */
+  async overviewCounts(projectId: string) {
+    const [entities, shots, lines] = await Promise.all([
+      this.conn
+        .select({ type: cCodexEntities.type, count: sql<number>`count(*)::int` })
+        .from(cCodexEntities)
+        .where(eq(cCodexEntities.projectId, projectId))
+        .groupBy(cCodexEntities.type),
+      this.conn
+        .select({
+          shots: sql<number>`count(*)::int`,
+          beats: sql<number>`coalesce(sum(case when jsonb_typeof(${cShots.doc}->'beats') = 'array' then jsonb_array_length(${cShots.doc}->'beats') else 0 end),0)::int`,
+        })
+        .from(cShots)
+        .where(eq(cShots.projectId, projectId)),
+      this.conn
+        .select({
+          storylines: sql<number>`count(*)::int`,
+          endings: sql<number>`coalesce(sum((select count(*) from jsonb_array_elements(case when jsonb_typeof(${cStoryboardMaps.doc}->'nodes') = 'array' then ${cStoryboardMaps.doc}->'nodes' else '[]'::jsonb end) as node where node->>'kind' = 'ending')),0)::int`,
+        })
+        .from(cStoryboardMaps)
+        .where(eq(cStoryboardMaps.projectId, projectId)),
+    ]);
+    const count = (type: string) => entities.find(e => e.type === type)?.count ?? 0;
+    return {
+      characters: count("character"), scenes: count("scene"),
+      items: count("item"), custom: count("custom"),
+      shots: shots[0]?.shots ?? 0, beats: shots[0]?.beats ?? 0,
+      storylines: lines[0]?.storylines ?? 0, endings: lines[0]?.endings ?? 0,
+    };
   }
 
   async findById(id: string): Promise<CProjectRow | undefined> {

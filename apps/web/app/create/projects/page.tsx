@@ -1,225 +1,385 @@
 "use client";
-
-import { CardListView, type CardSize } from "@/components/list-view";
-import { api, useCreatorDeleteProject, useCreatorProjects } from "@actiwave/api/react";
-import type { ProjectSummary } from "@actiwave/api";
+import { CardListView, ListView } from "@/components/list-view";
+import {
+  api,
+  useCreatorDeleteProject,
+  useCreatorProjects,
+  creatorProjectsQueryRoot,
+} from "@actiwave/api/react";
+import type { ProjectSummary, ProjectListQuery } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { creatorProjectsQueryRoot } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PublishModal } from "./[id]/publish-modal";
-
-const VISIBILITY_LABELS: Record<ProjectSummary["visibility"], string> = {
+import {
+  CollectionControls,
+  useCollectionPreferences,
+} from "@/components/collection-controls";
+import { Select } from "@/components/select";
+import { Modal } from "@/components/modal";
+const VISIBILITY_LABELS = {
   private: "私有",
   unlisted: "链接可见",
   public: "公开",
 };
-const STATUS_LABELS: Record<ProjectSummary["status"], string> = {
-  draft: "草稿",
-  published: "已发布",
-  offline: "已下线",
-};
-const PAGE_SIZE_OPTIONS = [10, 20, 50];
-
-/** 视图偏好(卡片规格/每页条数)本地记忆:版本化键名 + try/catch 静默降级(同 codex 画布位置缓存模式) */
-const VIEW_PREF_KEY = "actiwave.projects-view:v1";
-type ViewPref = { size: CardSize; pageSize: number };
-
-function loadViewPref(): ViewPref | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(VIEW_PREF_KEY) ?? "null") as ViewPref | null;
-    if (!raw) return null;
-    const size: CardSize = raw.size === "lg" || raw.size === "sm" ? raw.size : "md";
-    const pageSize = PAGE_SIZE_OPTIONS.includes(raw.pageSize) ? raw.pageSize : 20;
-    return { size, pageSize };
-  } catch {
-    return null;
-  }
-}
-
-function saveViewPref(pref: ViewPref): void {
-  try {
-    window.localStorage.setItem(VIEW_PREF_KEY, JSON.stringify(pref));
-  } catch {
-    // 视图态缓存,静默放弃
-  }
-}
-
-/** 创作端 · 我的作品:卡片列表(封面/状态角标;规格与每页条数本地记忆;新建 + 试玩 + 发布 + 开放改编 + 删除)
- *  发布弹窗(画布页迁出,2026-09-11)在此统一承载:PublishModal project 缺省自拉 detail。 */
+const STATUS_LABELS = { draft: "草稿", published: "已发布", offline: "已下线" };
 export default function MyProjectsPage() {
-  const router = useRouter();
-  const qc = useQueryClient();
+  const router = useRouter(),
+    qc = useQueryClient();
   const [page, setPage] = useState(1);
-  // 视图偏好合一 state(函数式更新,避免连续操作时闭包旧值覆盖偏好)
-  const [view, setView] = useState<ViewPref>({ size: "md", pageSize: 20 });
-  // 挂载后读偏好(避免 SSR 水合错位)
-  useEffect(() => {
-    const pref = loadViewPref();
-    if (pref) setView(pref);
-  }, []);
-
-  const { data, isLoading, isError } = useCreatorProjects(page, view.pageSize);
+  const [view, updateView] = useCollectionPreferences("projects");
+  const filters: Pick<ProjectListQuery, "q" | "status" | "visibility"> = {
+    q: view.filters.q || undefined,
+    status: ["draft", "published", "offline"].includes(
+      view.filters.status ?? "",
+    )
+      ? (view.filters.status as ProjectSummary["status"])
+      : undefined,
+    visibility: ["private", "unlisted", "public"].includes(
+      view.filters.visibility ?? "",
+    )
+      ? (view.filters.visibility as ProjectSummary["visibility"])
+      : undefined,
+  };
+  const query = useCreatorProjects(page, view.pageSize, filters);
+  const { data, isLoading, isError } = query;
   const deleteProject = useCreatorDeleteProject();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(null); // 「发布」弹窗目标(传 id,project 自拉)
-  const [remixBusy, setRemixBusy] = useState<string | null>(null); // 正在切换开放改编的项目 id
-
-  const updateView = (patch: Partial<ViewPref>) =>
-    setView((v) => {
-      const next = { ...v, ...patch };
-      saveViewPref(next);
-      return next;
-    });
-  const changeSize = (size: CardSize) => updateView({ size });
-  const changePageSize = (pageSize: number) => {
-    setPage(1); // 条数变化回到第 1 页
-    updateView({ pageSize });
+  const [publishTarget, setPublishTarget] = useState<ProjectSummary | null>(
+    null,
+  );
+  const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
+  const [remixBusy, setRemixBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (data && page > Math.max(1, Math.ceil(data.total / view.pageSize)))
+      setPage(Math.max(1, Math.ceil(data.total / view.pageSize)));
+  }, [data, page, view.pageSize]);
+  const changeFilter = (patch: Record<string, string>) => {
+    setPage(1);
+    updateView({ filters: { ...view.filters, ...patch } });
   };
-
-  const remove = async (p: ProjectSummary) => {
-    if (!window.confirm(`确定删除作品「${p.title}」?全部内容(设定集/分支图/分镜)将一并删除,不可恢复。`)) return;
+  const remove = async () => {
+    if (!deleteTarget) return;
     setActionError(null);
     try {
-      await deleteProject.mutateAsync(p.id);
+      await deleteProject.mutateAsync(deleteTarget.id);
+      setDeleteTarget(null);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "删除失败,请重试");
+      setActionError(
+        err instanceof ApiError ? err.message : "删除失败，请重试",
+      );
     }
   };
-
-  /** 开放改编开关(点击即 PATCH;成功刷新列表 pill) */
   const toggleRemix = async (p: ProjectSummary) => {
     setActionError(null);
     setRemixBusy(p.id);
     try {
-      await api.creatorUpdateProject(p.id, { baseRevision: p.revision, allowRemix: !p.allowRemix });
+      await api.creatorUpdateProject(p.id, {
+        baseRevision: p.revision,
+        allowRemix: !p.allowRemix,
+      });
       await qc.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "保存失败,请重试");
+      setActionError(
+        err instanceof ApiError ? err.message : "保存失败，请重试",
+      );
     } finally {
       setRemixBusy(null);
     }
   };
-
-  const error = [isError ? "作品列表加载失败,请刷新重试" : null, actionError].filter(Boolean).join("; ");
-
+  const actions = (p: ProjectSummary) => (
+    <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
+      <Link className="row-action" href={`/create/projects/${p.id}/overview`}>
+        继续创作
+      </Link>
+      <Link className="row-action" href={`/create/projects/${p.id}/play`}>
+        ▷ 试玩
+      </Link>
+      <details className="card-more">
+        <summary aria-label={`《${p.title}》的更多操作`}>•••</summary>
+        <div className="card-more-menu">
+          <button
+            type="button"
+            className="row-action"
+            onClick={() => setPublishTarget(p)}
+          >
+            {p.status === "published" ? "发布新版" : "发布作品"}
+          </button>
+          <button
+            type="button"
+            className="row-action"
+            disabled={remixBusy === p.id}
+            onClick={() => toggleRemix(p)}
+          >
+            {remixBusy === p.id
+              ? "保存中…"
+              : p.allowRemix
+                ? "关闭改编"
+                : "开放改编"}
+          </button>
+          <button
+            type="button"
+            className="row-action danger"
+            disabled={deleteProject.isPending}
+            onClick={() => setDeleteTarget(p)}
+          >
+            删除作品
+          </button>
+        </div>
+      </details>
+    </div>
+  );
+  const shared = {
+    title: "我的作品",
+    toolbar: (
+      <>
+        <CollectionControls view={view} onChange={updateView} />
+        <Link className="btn btn-primary btn-sm" href="/create/new">
+          ＋ 新建作品
+        </Link>
+      </>
+    ),
+    banner: (
+      <div className="projects-filters">
+        <p className="hint">每一个选择，都让故事走向新的可能。</p>
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            changeFilter({
+              q: String(new FormData(e.currentTarget).get("q") ?? "").trim(),
+            });
+          }}
+          key={view.filters.q}
+        >
+          <input
+            name="q"
+            defaultValue={view.filters.q ?? ""}
+            maxLength={100}
+            placeholder="搜索我的作品…"
+            aria-label="搜索我的作品"
+          />
+          <button className="btn btn-secondary btn-sm" type="submit">
+            搜索
+          </button>
+        </form>
+        <Select
+          value={view.filters.status ?? ""}
+          ariaLabel="作品状态"
+          onChange={(v) => changeFilter({ status: v })}
+          options={[
+            { value: "", label: "全部状态" },
+            ...Object.entries(STATUS_LABELS).map(([value, label]) => ({
+              value,
+              label,
+            })),
+          ]}
+        />
+        <Select
+          value={view.filters.visibility ?? ""}
+          ariaLabel="可见范围"
+          onChange={(v) => changeFilter({ visibility: v })}
+          options={[
+            { value: "", label: "全部可见范围" },
+            ...Object.entries(VISIBILITY_LABELS).map(([value, label]) => ({
+              value,
+              label,
+            })),
+          ]}
+        />
+        {(filters.q || filters.status || filters.visibility) && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setPage(1);
+              updateView({ filters: {} });
+            }}
+          >
+            清除筛选
+          </button>
+        )}
+        {isError && (
+          <button
+            className="btn btn-secondary btn-sm"
+            type="button"
+            onClick={() => query.refetch()}
+          >
+            重试
+          </button>
+        )}
+      </div>
+    ),
+    loading: isLoading,
+    error:
+      [isError ? "作品列表加载失败" : null, actionError]
+        .filter(Boolean)
+        .join("；") || null,
+    emptyText:
+      filters.q || filters.status || filters.visibility ? (
+        "没有符合条件的作品，试试调整筛选。"
+      ) : (
+        <>
+          还没有作品。<Link href="/create/new">从一个灵感开始 →</Link>
+        </>
+      ),
+    total: data?.total,
+    page,
+    pageSize: view.pageSize,
+    onPageChange: (p: number) => {
+      setPage(p);
+      document.querySelector(".list-scroll")?.scrollTo({ top: 0 });
+    },
+    pageSizeOptions: [10, 20, 50],
+    onPageSizeChange: (pageSize: number) => {
+      setPage(1);
+      updateView({ pageSize });
+    },
+  };
   return (
     <>
-      <CardListView
-      title="我的作品"
-      toolbar={
-        <>
-          <div className="card-size-switch" role="group" aria-label="卡片规格">
-            {(["lg", "md", "sm"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                className={view.size === s ? "active" : undefined}
-                title={s === "lg" ? "大卡片" : s === "md" ? "中卡片" : "小卡片"}
-                onClick={() => changeSize(s)}
-              >
-                {s === "lg" ? "大" : s === "md" ? "中" : "小"}
-              </button>
-            ))}
-          </div>
-          <Link type="button" className="btn btn-primary btn-sm" href="/create/new">
-            + 新建作品
-          </Link>
-        </>
-      }
-      renderCard={(p) => (
-        <>
-          <div className="proj-card-cover-wrap">
-            {p.coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- 本地存储/CDN 直出,非 next/image 托管
-              <img className="proj-card-cover" src={p.coverUrl} alt={p.title} loading="lazy" />
-            ) : (
-              <div className="proj-card-cover fallback">
-                <span>{p.title.slice(0, 2)}</span>
+      {view.mode === "cards" ? (
+        <CardListView
+          {...shared}
+          items={data?.items}
+          getItemKey={(p) => p.id}
+          cardSize={view.size}
+          onCardClick={(p) => router.push(`/create/projects/${p.id}/overview`)}
+          renderCard={(p) => (
+            <>
+              <div className="proj-card-cover-wrap">
+                {p.coverUrl ? (
+                  <img
+                    className="proj-card-cover"
+                    src={p.coverUrl}
+                    alt={p.title}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="proj-card-cover fallback">
+                    <span>{p.title.slice(0, 2)}</span>
+                  </div>
+                )}
+                {p.remixSource && (
+                  <span
+                    className="proj-remix-badge"
+                    title={`改编自《${p.remixSource.title}》 · @${p.remixSource.authorNickname}`}
+                  >
+                    <a
+                      href={`/works/${p.remixSource.projectId}/play`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      改编自《{p.remixSource.title}》
+                    </a>
+                  </span>
+                )}
               </div>
-            )}
-            {p.remixSource ? (
-              <span
-                className="proj-remix-badge"
-                title={`改编自《${p.remixSource.title}》—— @${p.remixSource.authorNickname}`}
-              >
-                改编自
-                <a href={`/works/${p.remixSource.projectId}/play`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                  《{p.remixSource.title}》
-                </a>
-                <a
-                  href={`/creator/${p.remixSource.authorId ?? p.remixSource.projectId}?name=${encodeURIComponent(p.remixSource.authorNickname)}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  @{p.remixSource.authorNickname}
-                </a>
-              </span>
-            ) : null}
-          </div>
-          <div className="proj-card-body">
-            <h4 className="proj-card-title">{p.title}</h4>
-            <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
-            <p className="proj-card-meta">
-              <span className={`proj-pill s-${p.status}`}>{STATUS_LABELS[p.status]}</span>
-              <span className="proj-pill dim">{VISIBILITY_LABELS[p.visibility]}</span>
-            </p>
-            <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
-              <Link className="row-action" href={`/create/projects/${p.id}/play`} title="试玩当前草稿(实时读库)">
-                ▸ 试玩
-              </Link>
-              <button
-                type="button"
-                className="row-action"
-                onClick={() => setPublishTarget(p)}
-                title={p.status === "published" ? "发布新版本(快照)" : "发布(校验+快照+可见性/封面)"}
-              >
-                {p.status === "published" ? "发布新版" : "发布"}
-              </button>
-              <button
-                type="button"
-                className={`row-action${p.allowRemix ? " remix-on" : ""}`}
-                disabled={remixBusy === p.id}
-                onClick={() => toggleRemix(p)}
-                title="开放改编:开=消费端作品卡出现「我要改编」,他人可复制本作品"
-              >
-                {remixBusy === p.id ? "…" : p.allowRemix ? "改编:开" : "开放改编"}
-              </button>
-              <button
-                type="button"
-                className="row-action danger"
-                disabled={deleteProject.isPending}
-                onClick={() => remove(p)}
-              >
-                删除
-              </button>
-            </div>
-            <p className="proj-card-time">最后修改:{new Date(p.updatedAt).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}</p>
-          </div>
-        </>
+              <div className="proj-card-body">
+                <h2 className="proj-card-title" title={p.title}>
+                  {p.title}
+                </h2>
+                <p className="proj-card-synopsis">
+                  {p.synopsis || "还没有简介，故事正待书写。"}
+                </p>
+                <p className="proj-card-meta">
+                  <span className={`proj-pill s-${p.status}`}>
+                    {STATUS_LABELS[p.status]}
+                  </span>
+                  <span className="proj-pill">
+                    {VISIBILITY_LABELS[p.visibility]}
+                  </span>
+                  {p.allowRemix && <span className="proj-pill">可改编</span>}
+                </p>
+                <p className="proj-card-time">
+                  更新于 {new Date(p.updatedAt).toLocaleDateString("zh-CN")}
+                </p>
+                {actions(p)}
+              </div>
+            </>
+          )}
+        />
+      ) : (
+        <ListView
+          {...shared}
+          rows={data?.items}
+          getRowKey={(p) => p.id}
+          columns={[
+            {
+              key: "title",
+              header: "作品",
+              render: (p) => (
+                <Link href={`/create/projects/${p.id}/overview`}>
+                  {p.title}
+                </Link>
+              ),
+            },
+            {
+              key: "status",
+              header: "状态",
+              render: (p) => (
+                <span className={`proj-pill s-${p.status}`}>
+                  {STATUS_LABELS[p.status]}
+                </span>
+              ),
+            },
+            {
+              key: "visibility",
+              header: "可见范围",
+              render: (p) => VISIBILITY_LABELS[p.visibility],
+            },
+            {
+              key: "updated",
+              header: "最后修改",
+              render: (p) => new Date(p.updatedAt).toLocaleString("zh-CN"),
+            },
+            { key: "actions", header: "操作", render: actions },
+          ]}
+        />
       )}
-      items={data?.items}
-      getItemKey={(p) => p.id}
-      cardSize={view.size}
-      loading={isLoading}
-      onCardClick={(p) => router.push(`/create/projects/${p.id}`)}
-      error={error || null}
-      emptyText="还没有作品,点右上角「新建作品」开始创作。"
-      total={data?.total}
-      page={page}
-      pageSize={view.pageSize}
-      onPageChange={setPage}
-      pageSizeOptions={PAGE_SIZE_OPTIONS}
-      onPageSizeChange={changePageSize}
-    />
-      {/* 发布弹窗(画布页迁出):列表页承载,project 缺省由弹窗自拉 detail */}
-      <PublishModal
-        open={Boolean(publishTarget)}
-        onClose={() => setPublishTarget(null)}
-        id={publishTarget?.id ?? ""}
-      />
+      {publishTarget && (
+        <PublishModal
+          key={publishTarget.id}
+          open
+          onClose={() => setPublishTarget(null)}
+          id={publishTarget.id}
+        />
+      )}
+      {deleteTarget && (
+        <Modal
+          title="删除作品"
+          onClose={() => !deleteProject.isPending && setDeleteTarget(null)}
+        >
+          <p>
+            确定删除《{deleteTarget.title}
+            》？设定、分支和分镜将一起删除，此操作不可恢复。
+          </p>
+          {actionError && (
+            <p className="form-error" role="alert">
+              {actionError}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteProject.isPending}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={remove}
+              disabled={deleteProject.isPending}
+            >
+              {deleteProject.isPending ? "删除中…" : "确认删除"}
+            </button>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

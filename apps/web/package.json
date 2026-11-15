@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -p 3002",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",
+    "@playwright/test": "1.65.1",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

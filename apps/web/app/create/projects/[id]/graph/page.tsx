@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/select";
+import { useUnsavedChanges, confirmNavigation } from "@/lib/unsaved-changes";
 
 /**
  * 分支图画布 · 页面编排。
@@ -44,13 +46,33 @@ import {
   type NodeChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import { CanvasStackNav } from "@/components/canvas-stack";
-import { EditShotControls, EdgeEditPanel, EndingControls, HistoryControls, ShotControls } from "./edit-panels";
-import { FitViewBridge, LayerBands, edgeTypes, nodeTypes, type FitViewAction } from "./flow-parts";
+import {
+  EditShotControls,
+  EdgeEditPanel,
+  EndingControls,
+  HistoryControls,
+  ShotControls,
+} from "./edit-panels";
+import {
+  FitViewBridge,
+  LayerBands,
+  edgeTypes,
+  nodeTypes,
+  type FitViewAction,
+} from "./flow-parts";
 import {
   LAYER_GAP,
   EDGE_INTERACTION,
@@ -76,15 +98,36 @@ import {
 } from "./layout-core";
 
 export default function ProjectGraphPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <GraphRoute />
+    </Suspense>
+  );
+}
+function GraphRoute() {
+  const p = useParams<{ id: string }>();
+  const search = useSearchParams();
+  return (
+    <ProjectGraphEditor
+      key={`${p.id}:${search.get("storyline") ?? ""}`}
+      initialLine={search.get("storyline")}
+    />
+  );
+}
+function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project } = useCreatorProject(id);
   // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
-  const lines = useMemo(() => storylinesView?.storylines ?? [], [storylinesView]);
-  const [storyline, setStoryline] = useState<string | null>(null);
+  const lines = useMemo(
+    () => storylinesView?.storylines ?? [],
+    [storylinesView],
+  );
+  const [storyline, setStoryline] = useState<string | null>(initialLine);
   const activeLine = storyline ?? lines[0]?.slug ?? "main";
-  const activeLineTitle = lines.find((l) => l.slug === activeLine)?.title ?? activeLine;
+  const activeLineTitle =
+    lines.find((l) => l.slug === activeLine)?.title ?? activeLine;
   const createLine = useCreateStoryline(id); // 仅自动建主线(线管理在项目画布:右键 storyline 卡/画布)
   const renameLine = useRenameStoryline(id); // 画布左上 chip 内联改名(成功后 hook 自动失效 storylines 查询)
   const [lineRename, setLineRename] = useState<string | null>(null); // null=非改名态;字符串=输入框值
@@ -106,17 +149,6 @@ export default function ProjectGraphPage() {
     createLine.mutate({ title: "主线" }); // 新项目首次进图:自动补一根主线(旧项目迁移已带 main)
   }, [storylinesView, lines.length, createLine]);
 
-  /** ?storyline= 直达该线(项目画布 storyline 卡下钻);只应用一次 */
-  const urlLineAppliedRef = useRef(false);
-  useEffect(() => {
-    if (urlLineAppliedRef.current || storyline !== null || lines.length === 0) return;
-    const slug = new URLSearchParams(window.location.search).get("storyline");
-    if (slug && lines.some((l) => l.slug === slug)) {
-      urlLineAppliedRef.current = true;
-      setStoryline(slug);
-    }
-  }, [lines, storyline]);
-
   const { data, isLoading, isError } = useCreatorProjectGraph(id, activeLine);
 
   // ---------- 状态 ----------
@@ -129,7 +161,9 @@ export default function ProjectGraphPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** 右侧滑入面板(右键菜单/双击卡片/右键连线打开) */
-  const [sidePanel, setSidePanel] = useState<"shot" | "ending" | "edit-shot" | "history" | "edge" | null>(null);
+  const [sidePanel, setSidePanel] = useState<
+    "shot" | "ending" | "edit-shot" | "history" | "edge" | null
+  >(null);
   const [editEdge, setEditEdge] = useState<string | null>(null); // 编辑中的边 key
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
   const [editingShot, setEditingShot] = useState(false);
@@ -163,10 +197,16 @@ export default function ProjectGraphPage() {
 
   // 声明变量集用于守卫标红/编辑;project 未加载时传 null 表示「暂不检测」
   const declaredVars = useMemo(
-    () => (project ? new Set(project.variables.map((v: VariableDecl) => v.key)) : null),
+    () =>
+      project
+        ? new Set(project.variables.map((v: VariableDecl) => v.key))
+        : null,
     [project],
   );
-  const variables = useMemo<VariableDecl[]>(() => project?.variables ?? [], [project]);
+  const variables = useMemo<VariableDecl[]>(
+    () => project?.variables ?? [],
+    [project],
+  );
 
   /** shots 镜像:同一事件流内"创建分镜→立即加节点"要读到最新表(不等重渲染) */
   const shotsRef = useRef<ShotSummary[]>([]);
@@ -183,7 +223,10 @@ export default function ProjectGraphPage() {
   const collectLayout = useCallback(
     (): GraphLayout => ({
       nodes: Object.fromEntries(
-        nodesRef.current.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
+        nodesRef.current.map((n) => [
+          n.id,
+          { x: n.position.x, y: n.position.y },
+        ]),
       ),
       edgePrefs: prefsRef.current,
       targetEdgePrefs: targetPrefsRef.current,
@@ -231,7 +274,9 @@ export default function ProjectGraphPage() {
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
         root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
       }
-      vtRouter.push(`/create/projects/${id}/graph/shot/${shotId}`);
+      vtRouter.push(
+        `/create/projects/${id}/graph/shot/${shotId}?storyline=${encodeURIComponent(activeLineRef.current)}`,
+      );
     },
     [id, vtRouter],
   );
@@ -242,7 +287,9 @@ export default function ProjectGraphPage() {
       const map: Record<string, Record<string, unknown>> = {};
       for (const n of g.nodes) {
         if (n.kind === "shot" || n.kind === "ending")
-          map[n.id] = { onOpen: (rect: DOMRect) => openShotCanvas(n.shot, rect) };
+          map[n.id] = {
+            onOpen: (rect: DOMRect) => openShotCanvas(n.shot, rect),
+          };
       }
       return map;
     },
@@ -282,7 +329,11 @@ export default function ProjectGraphPage() {
           return [
             nid,
             {
-              x: serverP ? snapCol(serverP.x) : localP ? snapCol(localP.x) : p.x,
+              x: serverP
+                ? snapCol(serverP.x)
+                : localP
+                  ? snapCol(localP.x)
+                  : p.x,
               y: serverP?.y ?? localP?.y ?? p.y,
             },
           ];
@@ -290,15 +341,21 @@ export default function ProjectGraphPage() {
       );
       setBasePos(pos);
       setGraph(structuredClone(data.graph));
-      setNodes(toFlowNodes(data.graph, data.shots, pos, nodeExtras(data.graph)));
+      setNodes(
+        toFlowNodes(data.graph, data.shots, pos, nodeExtras(data.graph)),
+      );
       // 服务端无布局而本地缓存有 → 静默迁移上传(一次性,不置 layoutDirty)
       if (
         (!serverNodes || Object.keys(serverNodes).length === 0) &&
         Object.keys(localLayout).length > 0
       ) {
-        api.creatorSaveProjectLayout(id, { nodes: pos, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current }).catch(
-          () => undefined,
-        );
+        api
+          .creatorSaveProjectLayout(id, {
+            nodes: pos,
+            edgePrefs: prefsRef.current,
+            targetEdgePrefs: targetPrefsRef.current,
+          })
+          .catch(() => undefined);
       }
       lastSavedRef.current = structuredClone(data.graph);
     } else {
@@ -325,8 +382,22 @@ export default function ProjectGraphPage() {
   } | null>(null);
 
   const startEdgeDrag = useCallback(
-    (edgeId: string, end: "source" | "target", nodeId: string, sides: readonly EdgePref[], noEdit: boolean) => {
-      setEdgeDrag({ edgeId, end, nodeId, anchor: null, side: sides[0]!, sides, noEdit });
+    (
+      edgeId: string,
+      end: "source" | "target",
+      nodeId: string,
+      sides: readonly EdgePref[],
+      noEdit: boolean,
+    ) => {
+      setEdgeDrag({
+        edgeId,
+        end,
+        nodeId,
+        anchor: null,
+        side: sides[0]!,
+        sides,
+        noEdit,
+      });
     },
     [],
   );
@@ -335,25 +406,46 @@ export default function ProjectGraphPage() {
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
 
   /** 稳定边 key(与数组序无关,ensureEdgeOrder 重排不漂移) */
-  const edgeKeys = useMemo(() => (graph ? stableEdgeKeys(graph.edges) : []), [graph]);
+  const edgeKeys = useMemo(
+    () => (graph ? stableEdgeKeys(graph.edges) : []),
+    [graph],
+  );
 
   const edges = useMemo<Edge[]>(() => {
     if (!graph) return [];
     void prefsVersion; // 出发点偏好变化时重算
-    const SIDE_POSITION = { l: Position.Left, r: Position.Right, t: Position.Top, b: Position.Bottom } as const;
+    const SIDE_POSITION = {
+      l: Position.Left,
+      r: Position.Right,
+      t: Position.Top,
+      b: Position.Bottom,
+    } as const;
     /** 被拖端的 dragAnchor 覆盖数据 */
     const dragOverride = (key: string, end: "source" | "target") => {
-      if (edgeDrag?.edgeId !== key || edgeDrag.end !== end || !edgeDrag.anchor) return undefined;
-      return { x: edgeDrag.anchor.x, y: edgeDrag.anchor.y, position: SIDE_POSITION[edgeDrag.side] };
+      if (edgeDrag?.edgeId !== key || edgeDrag.end !== end || !edgeDrag.anchor)
+        return undefined;
+      return {
+        x: edgeDrag.anchor.x,
+        y: edgeDrag.anchor.y,
+        position: SIDE_POSITION[edgeDrag.side],
+      };
     };
     const guardEdges: Edge[] = graph.edges.map((e, i) => {
       const used = new Set<string>();
       if (e.guard) collectVars(e.guard, used);
-      const undeclared = declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
+      const undeclared =
+        declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
       const label = edgeLabel(e);
       const py = basePos[e.from]?.y;
       const cy = basePos[e.to]?.y;
-      const auto = py === undefined || cy === undefined ? "r" : cy < py ? "t" : cy > py ? "b" : "r";
+      const auto =
+        py === undefined || cy === undefined
+          ? "r"
+          : cy < py
+            ? "t"
+            : cy > py
+              ? "b"
+              : "r";
       const sourceHandle = prefsRef.current[edgeKeys[i]!] ?? auto;
       const key = edgeKeys[i]!;
       const dragging = edgeDrag?.edgeId === key;
@@ -375,7 +467,9 @@ export default function ProjectGraphPage() {
               key,
               end,
               end === "source" ? e.from : e.to,
-              end === "source" ? EDGE_INTERACTION.guard.sourceSides : EDGE_INTERACTION.guard.targetSides,
+              end === "source"
+                ? EDGE_INTERACTION.guard.sourceSides
+                : EDGE_INTERACTION.guard.targetSides,
               false,
             ),
           onHover: (h: boolean) => setHoveredEdge(h ? key : null),
@@ -395,7 +489,8 @@ export default function ProjectGraphPage() {
     // 两端四向:出发边按目标方位自动(左/同列→左出),进入边按源方位自动;两端均可拖拽换锚。
     const shotToNode = new Map<string, string>();
     for (const n of graph.nodes) {
-      if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot)) shotToNode.set(n.shot, n.id);
+      if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot))
+        shotToNode.set(n.shot, n.id);
     }
     const choiceEdges: Edge[] = (data?.choiceLines ?? []).flatMap((line) => {
       const from = shotToNode.get(line.fromShot);
@@ -409,11 +504,18 @@ export default function ProjectGraphPage() {
       // 源端:目标在左/同列 → 左出,在右 → 右/上/下
       // 回跳(目标在左/同列):自动选同侧 U 环(上出上进/下出下进,走卡外空带,参考形态);
       // 侧出侧进仅在用户手动拖锚后出现(edgePath 绕环兜底)。走廊侧按锚点中点取更近者。
-      const nodeH = (nodeId: string) => nodesRef.current.find((n) => n.id === nodeId)?.measured?.height ?? 80;
+      const nodeH = (nodeId: string) =>
+        nodesRef.current.find((n) => n.id === nodeId)?.measured?.height ?? 80;
       const corridorTop = Math.min(fy ?? 0, ty ?? 0) - 40;
-      const corridorBottom = Math.max((fy ?? 0) + nodeH(from), (ty ?? 0) + nodeH(to)) + 40;
-      const midAnchorY = (fy !== undefined && ty !== undefined) ? (fy + ty) / 2 : 0;
-      const uSide: EdgePref = Math.abs(midAnchorY - corridorTop) <= Math.abs(corridorBottom - midAnchorY) ? "t" : "b";
+      const corridorBottom =
+        Math.max((fy ?? 0) + nodeH(from), (ty ?? 0) + nodeH(to)) + 40;
+      const midAnchorY =
+        fy !== undefined && ty !== undefined ? (fy + ty) / 2 : 0;
+      const uSide: EdgePref =
+        Math.abs(midAnchorY - corridorTop) <=
+        Math.abs(corridorBottom - midAnchorY)
+          ? "t"
+          : "b";
       const autoSource: EdgePref =
         fx === undefined || tx === undefined
           ? "r"
@@ -464,7 +566,9 @@ export default function ProjectGraphPage() {
                 key,
                 end,
                 end === "source" ? from : to,
-                end === "source" ? EDGE_INTERACTION.choice.sourceSides : EDGE_INTERACTION.choice.targetSides,
+                end === "source"
+                  ? EDGE_INTERACTION.choice.sourceSides
+                  : EDGE_INTERACTION.choice.targetSides,
                 true,
               ),
             onHover: (h: boolean) => setHoveredEdge(h ? key : null),
@@ -475,12 +579,26 @@ export default function ProjectGraphPage() {
           style: highlight
             ? { stroke: "#f0d98c", strokeWidth: 3 }
             : { stroke: "#d9bd6a", strokeWidth: 2, strokeDasharray: "7 4" },
-          markerEnd: { type: MarkerType.ArrowClosed, color: highlight ? "#d97706" : "#f59e0b" },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: highlight ? "#d97706" : "#f59e0b",
+          },
         } satisfies Edge,
       ];
     });
     return [...guardEdges, ...choiceEdges];
-  }, [graph, edgeKeys, declaredVars, basePos, prefsVersion, edgeDrag, hoveredEdge, editEdge, startEdgeDrag, data]);
+  }, [
+    graph,
+    edgeKeys,
+    declaredVars,
+    basePos,
+    prefsVersion,
+    edgeDrag,
+    hoveredEdge,
+    editEdge,
+    startEdgeDrag,
+    data,
+  ]);
 
   // 拖拽中:锚点跟随鼠标在被拖端允许边上的投影;松手按所在边提交该端偏好,纯点击开编辑面板
   useEffect(() => {
@@ -496,14 +614,19 @@ export default function ProjectGraphPage() {
       };
       const canvas = screenToCanvas(event.clientX, event.clientY);
       const p = projectToEdge(rect, canvas, edgeDrag.sides);
-      setEdgeDrag((d) => (d ? { ...d, anchor: { x: p.x, y: p.y }, side: p.side } : d));
+      setEdgeDrag((d) =>
+        d ? { ...d, anchor: { x: p.x, y: p.y }, side: p.side } : d,
+      );
     };
     const onUp = () => {
       if (edgeDrag.anchor) {
         if (edgeDrag.end === "source") {
           setPrefs({ ...prefsRef.current, [edgeDrag.edgeId]: edgeDrag.side });
         } else {
-          targetPrefsRef.current = { ...targetPrefsRef.current, [edgeDrag.edgeId]: edgeDrag.side };
+          targetPrefsRef.current = {
+            ...targetPrefsRef.current,
+            [edgeDrag.edgeId]: edgeDrag.side,
+          };
           bumpPrefs();
           setLayoutDirty(true);
         }
@@ -524,7 +647,8 @@ export default function ProjectGraphPage() {
 
   // ---------- 节点位置:拖动全程自由,松手吸附到最近列中心(ADR-040) ----------
   /** 列中心吸附:卡宽 230/列距 LAYER_GAP=300,左上坐标 round 到 k*300 即等价卡中心贴列中心 */
-  const snapToColumn = (x: number): number => Math.round(x / LAYER_GAP) * LAYER_GAP;
+  const snapToColumn = (x: number): number =>
+    Math.round(x / LAYER_GAP) * LAYER_GAP;
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setNodes((ns) => applyNodeChanges(changes, ns));
@@ -533,12 +657,18 @@ export default function ProjectGraphPage() {
   /** 松手:x 吸附最近列 + basePos 同步吸附后坐标(选择线 U 环/侧向判定以真实列关系为准) */
   const onNodeDragStop = useCallback(
     (_event: unknown, draggedNode: Node, draggedNodes: Node[]) => {
-      const ids = new Set((draggedNodes.length > 0 ? draggedNodes : [draggedNode]).map((n) => n.id));
+      const ids = new Set(
+        (draggedNodes.length > 0 ? draggedNodes : [draggedNode]).map(
+          (n) => n.id,
+        ),
+      );
       setNodes((ns) => {
         const snapped = ns.map((n) => {
           if (!ids.has(n.id)) return n;
           const sx = snapToColumn(n.position.x);
-          return sx === n.position.x ? n : { ...n, position: { ...n.position, x: sx } };
+          return sx === n.position.x
+            ? n
+            : { ...n, position: { ...n.position, x: sx } };
         });
         // basePos 只在被拖动节点上更新(其余保持;连线的自动锚点方位跟手)
         setBasePos((bp) => {
@@ -564,14 +694,20 @@ export default function ProjectGraphPage() {
     if (!g) return;
     const { pos } = assignY(g, prefsRef.current);
     // 目标态:x=节点当前列位(不动),y=assignY 结果
-    const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
+    const startMap = new Map(
+      nodesRef.current.map((n) => [n.id, { ...n.position }]),
+    );
     setBasePos(
       Object.fromEntries(
-        Object.entries(pos).map(([nid, p]) => [nid, { x: startMap.get(nid)?.x ?? p.x, y: p.y }]),
+        Object.entries(pos).map(([nid, p]) => [
+          nid,
+          { x: startMap.get(nid)?.x ?? p.x, y: p.y },
+        ]),
       ) as LayoutMap,
     ); // 锚点方位先切到目标状态,连线随节点插值连续变形
     const duration = 450;
-    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const easeInOut = (t: number) =>
+      t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
@@ -582,7 +718,10 @@ export default function ProjectGraphPage() {
           const to = pos[n.id];
           if (!from || !to) return n;
           // x 不动(from.x 原样),只插值 y
-          return { ...n, position: { x: from.x, y: from.y + (to.y - from.y) * e } };
+          return {
+            ...n,
+            position: { x: from.x, y: from.y + (to.y - from.y) * e },
+          };
         }),
       );
       if (t < 1) requestAnimationFrame(step);
@@ -604,7 +743,10 @@ export default function ProjectGraphPage() {
     const g = graphRef.current;
     if (!g) return;
     if (g.edges.some((e) => e.from === source && e.to === target)) return;
-    setGraph({ ...g, edges: ensureEdgeOrder([...g.edges, { from: source, to: target }]) });
+    setGraph({
+      ...g,
+      edges: ensureEdgeOrder([...g.edges, { from: source, to: target }]),
+    });
     setDirty(true);
   }, []);
 
@@ -649,7 +791,9 @@ export default function ProjectGraphPage() {
       setGraph((g) => {
         if (!g) return g;
         const ks = stableEdgeKeys(g.edges);
-        const edges = g.edges.map((e, i) => (ks[i] === key ? { ...e, ...patch } : e));
+        const edges = g.edges.map((e, i) =>
+          ks[i] === key ? { ...e, ...patch } : e,
+        );
         return { ...g, edges: ensureEdgeOrder(edges) };
       });
       setDirty(true);
@@ -662,12 +806,17 @@ export default function ProjectGraphPage() {
   const takeDropPos = useCallback(() => {
     const at = dropAtRef.current ?? viewportCenter();
     dropAtRef.current = null;
-    return { x: Math.round(at.x / LAYER_GAP) * LAYER_GAP, y: at.y + (Math.random() * 120 - 60) };
+    return {
+      x: Math.round(at.x / LAYER_GAP) * LAYER_GAP,
+      y: at.y + (Math.random() * 120 - 60),
+    };
   }, []);
 
   const addToGraph = useCallback(
     (node: GraphNode, pos: { x: number; y: number }) => {
-      setGraph((g) => (g ? { ...g, nodes: [...g.nodes, node] } : { nodes: [node], edges: [] }));
+      setGraph((g) =>
+        g ? { ...g, nodes: [...g.nodes, node] } : { nodes: [node], edges: [] },
+      );
       const intentOf = new Map(shotsRef.current.map((s) => [s.id, s]));
       setNodes((ns) => [
         ...ns,
@@ -701,7 +850,10 @@ export default function ProjectGraphPage() {
     async (title: string, intent: string) => {
       setCreatingShot(true);
       try {
-        const s = await api.creatorCreateShot(id, { title, intent: intent || undefined });
+        const s = await api.creatorCreateShot(id, {
+          title,
+          intent: intent || undefined,
+        });
         shotsRef.current = [...shotsRef.current, s]; // 同步镜像:addToGraph 立即可读
         setShots(shotsRef.current);
         addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
@@ -722,7 +874,10 @@ export default function ProjectGraphPage() {
         const s = await api.creatorCreateShot(id, { title, intent: "结局" });
         shotsRef.current = [...shotsRef.current, s];
         setShots(shotsRef.current);
-        addToGraph({ id: genId("n"), kind: "ending", shot: s.id }, takeDropPos());
+        addToGraph(
+          { id: genId("n"), kind: "ending", shot: s.id },
+          takeDropPos(),
+        );
       } catch (err) {
         setSaveError(`结局创建失败:${(err as Error).message}`);
       } finally {
@@ -736,7 +891,15 @@ export default function ProjectGraphPage() {
   const startGraph = useCallback(() => {
     const startNode: GraphNode = { id: genId("n_start"), kind: "start" };
     setGraph({ nodes: [startNode], edges: [] });
-    setNodes([{ id: startNode.id, type: "start", position: { x: 0, y: 0 }, deletable: false, data: {} }]);
+    setNodes([
+      {
+        id: startNode.id,
+        type: "start",
+        position: { x: 0, y: 0 },
+        deletable: false,
+        data: {},
+      },
+    ]);
     setBasePos({ [startNode.id]: { x: 0, y: 0 } });
     setDirty(true);
   }, []);
@@ -747,7 +910,12 @@ export default function ProjectGraphPage() {
       if (!editShot || editingShot) return;
       setEditingShot(true);
       try {
-        const s = await api.creatorUpdateShot(id, editShot, { title, intent, baseRevision: shotsRef.current.find(s => s.id === editShot)!.revision });
+        const s = await api.creatorUpdateShot(id, editShot, {
+          title,
+          intent,
+          baseRevision: shotsRef.current.find((s) => s.id === editShot)!
+            .revision,
+        });
         shotsRef.current = shotsRef.current.map((x) => (x.id === s.id ? s : x));
         setShots(shotsRef.current);
         setNodes((ns) =>
@@ -789,13 +957,20 @@ export default function ProjectGraphPage() {
       if (restoring) return;
       setRestoring(true);
       try {
-        const res = await api.creatorRestoreGraph(id, item.id, versionRef.current, activeLineRef.current);
+        const res = await api.creatorRestoreGraph(
+          id,
+          item.id,
+          versionRef.current,
+          activeLineRef.current,
+        );
         versionRef.current = res.version;
         const { pos } = assignY(res.graph!, prefsRef.current);
         setBasePos(pos);
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
-        setNodes(toFlowNodes(res.graph!, res.shots, pos, nodeExtras(res.graph!)));
+        setNodes(
+          toFlowNodes(res.graph!, res.shots, pos, nodeExtras(res.graph!)),
+        );
         setShots(res.shots);
         setDirty(false);
         setLayoutDirty(false);
@@ -825,12 +1000,21 @@ export default function ProjectGraphPage() {
         shotIds: new Set(shots.map((s) => s.id)),
       });
       if (issues.length > 0) {
-        setSaveError(`无法保存:${issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; ")}`);
+        setSaveError(
+          `无法保存:${issues
+            .slice(0, 3)
+            .map((i) => `${i.at}: ${i.message}`)
+            .join("; ")}`,
+        );
         setSaving(false);
         return;
       }
       try {
-        const res = await api.creatorSaveProjectGraph(id, { graph: ordered, baseVersion: versionRef.current }, activeLineRef.current);
+        const res = await api.creatorSaveProjectGraph(
+          id,
+          { graph: ordered, baseVersion: versionRef.current },
+          activeLineRef.current,
+        );
         versionRef.current = res.version;
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
@@ -843,7 +1027,11 @@ export default function ProjectGraphPage() {
     }
     if (layoutDirty && graphRef.current) {
       try {
-        await api.creatorSaveProjectLayout(id, collectLayout(), activeLineRef.current);
+        await api.creatorSaveProjectLayout(
+          id,
+          collectLayout(),
+          activeLineRef.current,
+        );
         setLayoutDirty(false);
       } catch (err) {
         setSaveError((err as Error).message || "布局保存失败");
@@ -854,35 +1042,43 @@ export default function ProjectGraphPage() {
 
   const discard = useCallback(() => {
     const origin = lastSavedRef.current;
-    const keepPos = Object.fromEntries(nodesRef.current.map((n) => [n.id, { ...n.position }]));
+    const keepPos = Object.fromEntries(
+      nodesRef.current.map((n) => [n.id, { ...n.position }]),
+    );
     setGraph(origin ? structuredClone(origin) : null);
-    setNodes(origin ? toFlowNodes(origin, shotsRef.current, keepPos, nodeExtras(origin)) : []);
+    setNodes(
+      origin
+        ? toFlowNodes(origin, shotsRef.current, keepPos, nodeExtras(origin))
+        : [],
+    );
     setDirty(false);
     setSaveError(null);
     setEditEdge(null);
   }, [nodeExtras]);
 
-  // 未保存离开提醒(结构或布局任一未保存)
-  useEffect(() => {
-    if (!dirty && !layoutDirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [dirty, layoutDirty]);
+  useUnsavedChanges(dirty || layoutDirty);
 
   // ---------- 右键空白处:上下文菜单(功能入口;点选后右侧滑出对应面板) ----------
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; pos: { x: number; y: number } } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    pos: { x: number; y: number };
+  } | null>(null);
   useEffect(() => {
     if (!ctxMenu) return;
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest(".graph-contextmenu")) setCtxMenu(null);
+      if (!(e.target as HTMLElement).closest(".graph-contextmenu"))
+        setCtxMenu(null);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [ctxMenu]);
 
   const openPaneMenu = useCallback(
-    (event: React.MouseEvent | MouseEvent, position?: { x: number; y: number }) => {
+    (
+      event: React.MouseEvent | MouseEvent,
+      position?: { x: number; y: number },
+    ) => {
       event.preventDefault();
       setCtxMenu({
         x: Math.min(event.clientX, window.innerWidth - 190),
@@ -905,7 +1101,8 @@ export default function ProjectGraphPage() {
       const n = graph?.nodes.find((x) => x.id === nid);
       if (!n) return nid;
       if (n.kind === "start") return "开始";
-      if (n.kind === "ending") return `结局「${shots.find((s) => s.id === n.shot)?.title ?? n.shot}」`;
+      if (n.kind === "ending")
+        return `结局「${shots.find((s) => s.id === n.shot)?.title ?? n.shot}」`;
       return shots.find((s) => s.id === n.shot)?.title ?? n.shot;
     },
     [graph, shots],
@@ -932,6 +1129,46 @@ export default function ProjectGraphPage() {
 
   return (
     <div className="graph-page realm-surge">
+      <div className="canvas-workspace-bar">
+        <div>
+          <span className="eyebrow">BRANCHING STORIES</span>
+          <strong>{project?.title ?? "剧情分支"}</strong>
+        </div>
+        <Select
+          value={activeLine}
+          ariaLabel="当前剧情线"
+          options={lines.map((l) => ({ value: l.slug, label: l.title }))}
+          onChange={async (slug) => {
+            if (await confirmNavigation())
+              vtRouter.push(
+                `/create/projects/${id}/graph?storyline=${encodeURIComponent(slug)}`,
+              );
+          }}
+        />
+        <div className="canvas-bar-actions">
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => setSidePanel("shot")}
+          >
+            ＋ 分镜
+          </button>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => setSidePanel("ending")}
+          >
+            ＋ 结局
+          </button>
+          <button
+            className="graph-btn"
+            type="button"
+            onClick={() => void openHistory()}
+          >
+            历史版本
+          </button>
+        </div>
+      </div>
       {/* 画布栈悬浮球:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
           否则画布收缩会带着球一起跑,ADR-017) */}
       <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
@@ -971,7 +1208,11 @@ export default function ProjectGraphPage() {
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
                   <div className="graph-toolbar">
-                    <button type="button" className="graph-btn" onClick={autoLayout}>
+                    <button
+                      type="button"
+                      className="graph-btn"
+                      onClick={autoLayout}
+                    >
                       自动布局
                     </button>
                     <button
@@ -980,9 +1221,15 @@ export default function ProjectGraphPage() {
                       disabled={(!dirty && !layoutDirty) || saving}
                       onClick={save}
                     >
-                      <span className="save-main">{saving ? "保存中…" : "保存"}</span>
-                      <span className="save-sub">{saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}</span>
-                      <span className="save-sub">{saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}</span>
+                      <span className="save-main">
+                        {saving ? "保存中…" : "保存"}
+                      </span>
+                      <span className="save-sub">
+                        {saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}
+                      </span>
+                      <span className="save-sub">
+                        {saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}
+                      </span>
                     </button>
                   </div>
                   {/* 当前剧情流名 chip(内联改名入口;置于工具条下方,用户拍板) */}
@@ -1023,14 +1270,20 @@ export default function ProjectGraphPage() {
                         >
                           {renameLine.isPending ? "…" : "保存"}
                         </button>
-                        <button type="button" className="graph-btn" onClick={() => setLineRename(null)}>
+                        <button
+                          type="button"
+                          className="graph-btn"
+                          onClick={() => setLineRename(null)}
+                        >
                           取消
                         </button>
                       </>
                     )}
                     {renameLine.error && (
                       <span className="form-error">
-                        {renameLine.error instanceof Error ? renameLine.error.message : "改名失败,请重试"}
+                        {renameLine.error instanceof Error
+                          ? renameLine.error.message
+                          : "改名失败,请重试"}
                       </span>
                     )}
                   </div>
@@ -1038,7 +1291,9 @@ export default function ProjectGraphPage() {
               </Panel>
               <Panel position="bottom-center">
                 <span className="graph-hint">
-                  右键画布:添加/放弃 · 双击分镜/结局卡进分镜画布 · 右键卡片编辑 · 右键连线编辑守卫 · 按住连线拖动换出发点 · 从圆点拉出新连线 · Delete 删除
+                  右键画布:添加/放弃 · 双击分镜/结局卡进分镜画布 · 右键卡片编辑
+                  · 右键连线编辑守卫 · 按住连线拖动换出发点 · 从圆点拉出新连线 ·
+                  Delete 删除
                 </span>
               </Panel>
               <Background gap={24} color="#22304a" />
@@ -1046,7 +1301,10 @@ export default function ProjectGraphPage() {
               <MiniMap pannable zoomable />
             </ReactFlow>
             {ctxMenu && (
-              <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
+              <div
+                className="graph-contextmenu"
+                style={{ left: ctxMenu.x, top: ctxMenu.y }}
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -1090,7 +1348,17 @@ export default function ProjectGraphPage() {
             )}
             <SideSheet
               open={sidePanel !== null}
-              title={sidePanel === "edge" ? "编辑连线" : sidePanel === "history" ? "历史版本" : sidePanel === "edit-shot" ? "编辑分镜" : sidePanel === "shot" ? "添加分镜" : "添加结局"}
+              title={
+                sidePanel === "edge"
+                  ? "编辑连线"
+                  : sidePanel === "history"
+                    ? "历史版本"
+                    : sidePanel === "edit-shot"
+                      ? "编辑分镜"
+                      : sidePanel === "shot"
+                        ? "添加分镜"
+                        : "添加结局"
+              }
               onClose={() => setSidePanel(null)}
             >
               {sidePanel === "shot" && (
@@ -1102,9 +1370,15 @@ export default function ProjectGraphPage() {
                   onCreateShot={createShot}
                 />
               )}
-              {sidePanel === "ending" && <EndingControls busy={creatingEnding} onSubmit={createEnding} />}
+              {sidePanel === "ending" && (
+                <EndingControls busy={creatingEnding} onSubmit={createEnding} />
+              )}
               {sidePanel === "history" && (
-                <HistoryControls loading={historyLoading} items={history ?? []} onRestore={restoreHistory} />
+                <HistoryControls
+                  loading={historyLoading}
+                  items={history ?? []}
+                  onRestore={restoreHistory}
+                />
               )}
               {sidePanel === "edge" && panelEdge && (
                 <EdgeEditPanel
@@ -1127,13 +1401,48 @@ export default function ProjectGraphPage() {
                 (() => {
                   const shot = shots.find((x) => x.id === editShot);
                   return shot ? (
-                    <EditShotControls shot={shot} busy={editingShot} onSave={saveShotEdit} />
+                    <EditShotControls
+                      shot={shot}
+                      busy={editingShot}
+                      onSave={saveShotEdit}
+                    />
                   ) : null;
                 })()}
             </SideSheet>
             {saveError && (
               <div className="graph-error" role="alert">
-                {saveError}{saveError.includes('其他会话') && <ConflictReview local={graph} load={() => api.creatorProjectGraph(id, activeLineRef.current)} onReload={latest => { versionRef.current = latest.version; lastSavedRef.current = structuredClone(latest.graph); setGraph(structuredClone(latest.graph)); setShots(latest.shots); setNodes(latest.graph ? toFlowNodes(latest.graph, latest.shots, {}, nodeExtras(latest.graph)) : []); setDirty(false); setSaveError(null); }} onRebase={latest => { versionRef.current = latest.version; lastSavedRef.current = structuredClone(latest.graph); setSaveError(null); }} />}
+                {saveError}
+                {saveError.includes("其他会话") && (
+                  <ConflictReview
+                    local={graph}
+                    load={() =>
+                      api.creatorProjectGraph(id, activeLineRef.current)
+                    }
+                    onReload={(latest) => {
+                      versionRef.current = latest.version;
+                      lastSavedRef.current = structuredClone(latest.graph);
+                      setGraph(structuredClone(latest.graph));
+                      setShots(latest.shots);
+                      setNodes(
+                        latest.graph
+                          ? toFlowNodes(
+                              latest.graph,
+                              latest.shots,
+                              {},
+                              nodeExtras(latest.graph),
+                            )
+                          : [],
+                      );
+                      setDirty(false);
+                      setSaveError(null);
+                    }}
+                    onRebase={(latest) => {
+                      versionRef.current = latest.version;
+                      lastSavedRef.current = structuredClone(latest.graph);
+                      setSaveError(null);
+                    }}
+                  />
+                )}
                 <button type="button" onClick={() => setSaveError(null)}>
                   ✕
                 </button>
@@ -1145,8 +1454,14 @@ export default function ProjectGraphPage() {
         <div className="graph-canvas">
           <div className="graph-empty">
             <h3>还没有分支图</h3>
-            <p className="hint">从 start 节点开始,用「+ 分镜 / + 结局」搭建剧情流。</p>
-            <button type="button" className="graph-btn primary" onClick={startGraph}>
+            <p className="hint">
+              从 start 节点开始,用「+ 分镜 / + 结局」搭建剧情流。
+            </p>
+            <button
+              type="button"
+              className="graph-btn primary"
+              onClick={startGraph}
+            >
               开始搭建分支图
             </button>
           </div>

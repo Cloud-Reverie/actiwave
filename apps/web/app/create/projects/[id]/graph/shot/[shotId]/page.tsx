@@ -7,11 +7,33 @@
  * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
-import { useCreatorAssetVideo, useCreatorAssetWatch, useCreatorBeatVideoPrompt, useCreatorProject, useCreatorProjectGraph, useCreatorShot } from "@actiwave/api/react";
+import {
+  useCreatorAssetVideo,
+  useCreatorAssetWatch,
+  useCreatorBeatVideoPrompt,
+  useCreatorProject,
+  useCreatorProjectGraph,
+  useCreatorShot,
+} from "@actiwave/api/react";
 import { ConflictReview } from "@/components/conflict-review";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
-import { CameraMove, MAIN_IMAGE_SLOT_ORDER, MENTION_RE, ShotSize, choiceWarnings, displayVar, extractMentions, validateShotChoices, type Beat, type BeatVideoPrompt, type ChoiceCard, type ChoiceOption, type Shot, type VariableDecl } from "@actiwave/dsl";
+import {
+  CameraMove,
+  MAIN_IMAGE_SLOT_ORDER,
+  MENTION_RE,
+  ShotSize,
+  choiceWarnings,
+  displayVar,
+  extractMentions,
+  validateShotChoices,
+  type Beat,
+  type BeatVideoPrompt,
+  type ChoiceCard,
+  type ChoiceOption,
+  type Shot,
+  type VariableDecl,
+} from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
@@ -29,10 +51,17 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Modal } from "@/components/modal";
 import { slotLabel } from "@/lib/slot-label";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { AutoTextarea } from "@/components/auto-textarea";
 import { Loading } from "@/components/loading";
@@ -43,11 +72,24 @@ import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
 import { codexTypeLabel } from "../../../codex/codex-parts";
 
+import { ShotWorkbench } from "./shot-workbench";
+import {
+  useUnsavedChanges,
+  confirmDiscardChanges,
+} from "@/lib/unsaved-changes";
+
 const SHOT_SIZES = ShotSize.options;
 const CAMERA_MOVES = CameraMove.options;
 
 /** 可编辑的拍字段(单元格列) */
-type BeatField = "durationMs" | "description" | "shotSize" | "cameraMove" | "lighting" | "dialogue" | "sfx";
+type BeatField =
+  | "durationMs"
+  | "description"
+  | "shotSize"
+  | "cameraMove"
+  | "lighting"
+  | "dialogue"
+  | "sfx";
 const BEAT_FIELD_LABEL: Record<BeatField, string> = {
   durationMs: "时长",
   description: "情节描述",
@@ -66,7 +108,10 @@ const BEAT_FIELD_LABEL: Record<BeatField, string> = {
 const SHOT_CARD_W = 260;
 const ASSET_CARD_W = 230;
 const beatsTableW = () => Math.min(920, window.innerWidth * 0.86);
-const beatsTablePos = () => ({ x: SHOT_CARD_W / 2 - beatsTableW() / 2, y: 200 });
+const beatsTablePos = () => ({
+  x: SHOT_CARD_W / 2 - beatsTableW() / 2,
+  y: 200,
+});
 
 /** 资产卡横排位(节点 id 是 asset:{slug},布局表 key 必须同源,否则节点落兜底位叠死) */
 const assetRowPos = (i: number, n: number) => ({
@@ -87,10 +132,14 @@ const varCardPos = (i: number) => ({
 });
 
 /** 新拍/新卡 id(EntityId 格式:小写字母开头) */
-const freshId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+const freshId = (prefix: string) =>
+  `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 /** @ 高亮渲染:命中实体蓝、未命中红(保存会被服务端校验拦) */
-function renderMentions(text: string, entityIndex: Map<string, CodexEntityInfo>) {
+function renderMentions(
+  text: string,
+  entityIndex: Map<string, CodexEntityInfo>,
+) {
   if (!text) return null;
   const parts: React.ReactNode[] = [];
   let last = 0;
@@ -101,7 +150,10 @@ function renderMentions(text: string, entityIndex: Map<string, CodexEntityInfo>)
     if (m.index > last) parts.push(text.slice(last, m.index));
     const token = m[1]!;
     parts.push(
-      <span key={k++} className={entityIndex.has(token) ? "mention" : "mention unknown"}>
+      <span
+        key={k++}
+        className={entityIndex.has(token) ? "mention" : "mention unknown"}
+      >
         @{token}
       </span>,
     );
@@ -115,7 +167,11 @@ function renderMentions(text: string, entityIndex: Map<string, CodexEntityInfo>)
 function ShotCardNode({ data }: NodeProps) {
   const d = data as { title: string; intent: string; onEdit?: () => void };
   return (
-    <div className="canvas-node hub shot" onDoubleClick={() => d.onEdit?.()} title="双击编辑分镜信息">
+    <div
+      className="canvas-node hub shot"
+      onDoubleClick={() => d.onEdit?.()}
+      title="双击编辑分镜信息"
+    >
       <Handle id="in-b" type="target" position={Position.Top} />
       <Handle id="out-b" type="source" position={Position.Bottom} />
       <span className="canvas-node-kind">分镜</span>
@@ -141,11 +197,15 @@ function AssetCardNode({ data }: NodeProps) {
     >
       <Handle id="b" type="source" position={Position.Bottom} />
       <div className="canvas-entity-head">
-        <span className={`canvas-entity-type t-${d.type}`}>{codexTypeLabel(d.type)}</span>
+        <span className={`canvas-entity-type t-${d.type}`}>
+          {codexTypeLabel(d.type)}
+        </span>
         <h4>{d.name}</h4>
       </div>
       {d.profile && (
-        <p className="canvas-node-body">{d.profile.length > 48 ? `${d.profile.slice(0, 48)}…` : d.profile}</p>
+        <p className="canvas-node-body">
+          {d.profile.length > 48 ? `${d.profile.slice(0, 48)}…` : d.profile}
+        </p>
       )}
     </div>
   );
@@ -210,12 +270,17 @@ function VarCardNode({ data }: NodeProps) {
   return (
     <div
       className="canvas-node var-card"
-      title={d.decl.description?.trim() || "派生自选择卡的变量效果;变量在作品设置中声明"}
+      title={
+        d.decl.description?.trim() ||
+        "派生自选择卡的变量效果;变量在作品设置中声明"
+      }
     >
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
       <h4>@{displayVar(d.decl.entity, d.decl.key)}</h4>
-      {d.decl.description?.trim() && <p className="canvas-node-body">{d.decl.description}</p>}
+      {d.decl.description?.trim() && (
+        <p className="canvas-node-body">{d.decl.description}</p>
+      )}
     </div>
   );
 }
@@ -240,7 +305,12 @@ function BeatsTableNode({ data }: NodeProps) {
       <Handle id="t" type="target" position={Position.Top} />
       <div className="beats-table-head">
         <h4>Beats</h4>
-        <button type="button" className="beats-add-btn" title="加一拍" onClick={() => d.onAdd?.()}>
+        <button
+          type="button"
+          className="beats-add-btn"
+          title="加一拍"
+          onClick={() => d.onAdd?.()}
+        >
           ＋
         </button>
       </div>
@@ -260,11 +330,20 @@ function BeatsTableNode({ data }: NodeProps) {
         </thead>
         <tbody>
           {d.beats.map((b, i) => (
-            <tr key={b.id ?? i} className={d.anchoredBeatIds.has(b.id ?? "") ? "beat-anchored" : undefined}>
+            <tr
+              key={b.id ?? i}
+              className={
+                d.anchoredBeatIds.has(b.id ?? "") ? "beat-anchored" : undefined
+              }
+            >
               <td className="num beat-anchor-cell">
                 {/* 行级锚点:Handle 必须放在 td 内(tr 直下插 div 是无效 HTML,会破坏表结构);
                     td 相对定位使锚点垂直居中在本行中点(选择卡连线落点) */}
-                <Handle id={`row-${i}`} type="target" position={Position.Left} />
+                <Handle
+                  id={`row-${i}`}
+                  type="target"
+                  position={Position.Left}
+                />
                 {i + 1}
                 {b.videoprompt && (
                   <span
@@ -285,9 +364,15 @@ function BeatsTableNode({ data }: NodeProps) {
               <td className="editable" {...cell(i, "shotSize")}>
                 {b.shotSize}
               </td>
-              <td className="editable" {...cell(i, "cameraMove")} title={b.cameraMoveNote ?? undefined}>
+              <td
+                className="editable"
+                {...cell(i, "cameraMove")}
+                title={b.cameraMoveNote ?? undefined}
+              >
                 {b.cameraMove}
-                {b.cameraMoveNote ? <span className="beat-cell-sub">{b.cameraMoveNote}</span> : null}
+                {b.cameraMoveNote ? (
+                  <span className="beat-cell-sub">{b.cameraMoveNote}</span>
+                ) : null}
               </td>
               <td className="col-desc editable" {...cell(i, "lighting")}>
                 {b.lighting || <em>—</em>}
@@ -298,7 +383,9 @@ function BeatsTableNode({ data }: NodeProps) {
                 ) : (
                   b.dialogue.map((line, j) => (
                     <p key={j} className="beat-line">
-                      <strong>{renderMentions(line.speaker, d.entityIndex)}:</strong>
+                      <strong>
+                        {renderMentions(line.speaker, d.entityIndex)}:
+                      </strong>
                       {renderMentions(line.text, d.entityIndex)}
                     </p>
                   ))
@@ -319,7 +406,11 @@ function BeatsTableNode({ data }: NodeProps) {
                 <button
                   type="button"
                   className="beat-choice-btn"
-                  title={d.anchoredBeatIds.has(b.id ?? "") ? "该拍已挂选择卡" : "在本拍后加交互选择"}
+                  title={
+                    d.anchoredBeatIds.has(b.id ?? "")
+                      ? "该拍已挂选择卡"
+                      : "在本拍后加交互选择"
+                  }
                   disabled={d.anchoredBeatIds.has(b.id ?? "")}
                   onClick={() => d.onAddChoice?.(i)}
                 >
@@ -328,8 +419,16 @@ function BeatsTableNode({ data }: NodeProps) {
                 <button
                   type="button"
                   className="beat-del"
-                  title={d.anchoredBeatIds.has(b.id ?? "") ? "先删除挂在该拍上的选择卡,再删本拍" : d.beats.length <= 1 ? "至少保留一拍" : "删除本拍"}
-                  disabled={d.beats.length <= 1 || d.anchoredBeatIds.has(b.id ?? "")}
+                  title={
+                    d.anchoredBeatIds.has(b.id ?? "")
+                      ? "先删除挂在该拍上的选择卡,再删本拍"
+                      : d.beats.length <= 1
+                        ? "至少保留一拍"
+                        : "删除本拍"
+                  }
+                  disabled={
+                    d.beats.length <= 1 || d.anchoredBeatIds.has(b.id ?? "")
+                  }
                   onClick={() => d.onRemove?.(i)}
                 >
                   ✕
@@ -339,14 +438,37 @@ function BeatsTableNode({ data }: NodeProps) {
           ))}
         </tbody>
       </table>
-      <p className="beats-table-foot">双击单元格编辑 · 情节描述/对白用 @实体名 引用资产 · 行尾 ⇄ 加交互选择 · 自动布局展示关联卡</p>
+      <p className="beats-table-foot">
+        双击单元格编辑 · 情节描述/对白用 @实体名 引用资产 · 行尾 ⇄ 加交互选择 ·
+        自动布局展示关联卡
+      </p>
     </div>
   );
 }
 
-const nodeTypes = { shotCard: ShotCardNode, asset: AssetCardNode, beatsTable: BeatsTableNode, choice: ChoiceCardNode, varCard: VarCardNode };
+const nodeTypes = {
+  shotCard: ShotCardNode,
+  asset: AssetCardNode,
+  beatsTable: BeatsTableNode,
+  choice: ChoiceCardNode,
+  varCard: VarCardNode,
+};
 
 export default function ShotCanvasPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ShotRoute />
+    </Suspense>
+  );
+}
+function ShotRoute() {
+  const p = useParams<{ id: string; shotId: string }>();
+  return <ShotEditor key={`${p.id}:${p.shotId}`} />;
+}
+function ShotEditor() {
+  const search = useSearchParams();
+  const [canvasView, setCanvasView] = useState(false);
+  const [selectedBeat, setSelectedBeat] = useState(0);
   const params = useParams<{ id: string; shotId: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const shotId = typeof params?.shotId === "string" ? params.shotId : "";
@@ -361,14 +483,19 @@ export default function ShotCanvasPage() {
   const [draft, setDraft] = useState<Shot | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | null>(null);
+  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | null>(
+    null,
+  );
   /** 选择卡面板的实时预览(未点保存也同步到画布变量卡;面板关闭即清) */
   const [choicePreview, setChoicePreview] = useState<ChoiceCard | null>(null);
   useEffect(() => {
     if (sidePanel !== "choice") setChoicePreview(null);
   }, [sidePanel]);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const [editCell, setEditCell] = useState<{ index: number; field: BeatField } | null>(null); // 正在编辑的单元格
+  const [editCell, setEditCell] = useState<{
+    index: number;
+    field: BeatField;
+  } | null>(null); // 正在编辑的单元格
   const [editChoiceId, setEditChoiceId] = useState<string | null>(null); // 正在编辑的选择卡
   const [promptBeat, setPromptBeat] = useState<number | null>(null); // 视频 prompt 弹层(ADR-26 拍索引)
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -379,7 +506,9 @@ export default function ShotCanvasPage() {
   const lastSavedRef = useRef<Shot | null>(null);
   const revisionRef = useRef(1);
   const initializedRef = useRef(false);
-  const fitViewRef = useRef<((opts?: { padding?: number; duration?: number }) => void) | null>(null);
+  const fitViewRef = useRef<
+    ((opts?: { padding?: number; duration?: number }) => void) | null
+  >(null);
   const vtRouter = useTransitionRouter();
 
   const entities = data?.entities ?? [];
@@ -454,7 +583,8 @@ export default function ShotCanvasPage() {
     (index: number) => {
       if (!draft) return;
       const beat = draft.beats[index];
-      if (!beat?.id || draft.choices.some((c) => c.anchorBeat === beat.id)) return;
+      if (!beat?.id || draft.choices.some((c) => c.anchorBeat === beat.id))
+        return;
       const card: ChoiceCard = {
         id: freshId("ch"),
         anchorBeat: beat.id,
@@ -474,13 +604,18 @@ export default function ShotCanvasPage() {
     setSaveError(null);
     setPromptBeat(index);
   }, []);
-  const applyVideoPrompt = useCallback((index: number, next: BeatVideoPrompt | null) => {
-    setDraft((d) => {
-      if (!d) return d;
-      const beats = d.beats.map((b, i) => (i === index ? { ...b, videoprompt: next ?? undefined } : b));
-      return { ...d, beats };
-    });
-  }, []);
+  const applyVideoPrompt = useCallback(
+    (index: number, next: BeatVideoPrompt | null) => {
+      setDraft((d) => {
+        if (!d) return d;
+        const beats = d.beats.map((b, i) =>
+          i === index ? { ...b, videoprompt: next ?? undefined } : b,
+        );
+        return { ...d, beats };
+      });
+    },
+    [],
+  );
 
   const openChoice = useCallback((cardId: string) => {
     setSaveError(null);
@@ -489,12 +624,18 @@ export default function ShotCanvasPage() {
   }, []);
   /** 面板提交:按 id 替换选择卡 */
   const commitChoice = useCallback((card: ChoiceCard) => {
-    setDraft((d) => (d ? { ...d, choices: d.choices.map((c) => (c.id === card.id ? card : c)) } : d));
+    setDraft((d) =>
+      d
+        ? { ...d, choices: d.choices.map((c) => (c.id === card.id ? card : c)) }
+        : d,
+    );
     setSidePanel(null);
     setEditChoiceId(null);
   }, []);
   const removeChoice = useCallback((cardId: string) => {
-    setDraft((d) => (d ? { ...d, choices: d.choices.filter((c) => c.id !== cardId) } : d));
+    setDraft((d) =>
+      d ? { ...d, choices: d.choices.filter((c) => c.id !== cardId) } : d,
+    );
     setSidePanel(null);
     setEditChoiceId(null);
   }, []);
@@ -502,6 +643,8 @@ export default function ShotCanvasPage() {
     draft && lastSavedRef.current
       ? JSON.stringify(draft) !== JSON.stringify(lastSavedRef.current)
       : false;
+
+  useUnsavedChanges(Boolean(contentDirty));
 
   /** 资产卡双击 → 设定集画布(方向感知:本画布收「镜」球,codex 自卡片扩散) */
   const openCodex = useCallback(
@@ -525,11 +668,32 @@ export default function ShotCanvasPage() {
   );
   const contentDirtyRef = useRef(false);
   contentDirtyRef.current = contentDirty;
-  const cbsRef = useRef({ openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex, openVideoPrompt });
-  cbsRef.current = { openInfo, openCell, addBeat, removeBeat, addChoice, openChoice, openCodex, openVideoPrompt };
+  const cbsRef = useRef({
+    openInfo,
+    openCell,
+    addBeat,
+    removeBeat,
+    addChoice,
+    openChoice,
+    openCodex,
+    openVideoPrompt,
+  });
+  cbsRef.current = {
+    openInfo,
+    openCell,
+    addBeat,
+    removeBeat,
+    addChoice,
+    openChoice,
+    openCodex,
+    openVideoPrompt,
+  };
 
   // ---------- 选择卡派生数据(ADR-023) ----------
-  const anchoredBeatIds = useMemo(() => new Set((draft?.choices ?? []).map((c) => c.anchorBeat)), [draft]);
+  const anchoredBeatIds = useMemo(
+    () => new Set((draft?.choices ?? []).map((c) => c.anchorBeat)),
+    [draft],
+  );
   /** 锚点 beat id → 行号(选择卡连线落到表行 handle) */
   const beatRowOf = useMemo(() => {
     const m = new Map<string, number>();
@@ -581,13 +745,24 @@ export default function ShotCanvasPage() {
   useEffect(() => {
     if (!draft) return;
     setNodes((prev) => {
-      const cur = Object.fromEntries(prev.map((n) => [n.id, { ...n.position }]));
+      const cur = Object.fromEntries(
+        prev.map((n) => [n.id, { ...n.position }]),
+      );
       const base: Record<string, { x: number; y: number }> = {
         shot: { x: 0, y: 0 },
         table: beatsTablePos(),
-        ...Object.fromEntries(referenced.map((e, i) => [`asset:${e.slug}`, assetRowPos(i, referenced.length)])),
-        ...Object.fromEntries(draft.choices.map((c, i) => [`choice:${c.id}`, choicePos(i)])),
-        ...Object.fromEntries(varCards.map((v, i) => [`var:${v.id}`, varCardPos(i)])),
+        ...Object.fromEntries(
+          referenced.map((e, i) => [
+            `asset:${e.slug}`,
+            assetRowPos(i, referenced.length),
+          ]),
+        ),
+        ...Object.fromEntries(
+          draft.choices.map((c, i) => [`choice:${c.id}`, choicePos(i)]),
+        ),
+        ...Object.fromEntries(
+          varCards.map((v, i) => [`var:${v.id}`, varCardPos(i)]),
+        ),
       };
       const mk = (
         nodeId: string,
@@ -618,7 +793,8 @@ export default function ShotCanvasPage() {
           beats: draft.beats,
           entityIndex,
           anchoredBeatIds,
-          onCellEdit: (i: number, field: BeatField) => cbsRef.current.openCell(i, field),
+          onCellEdit: (i: number, field: BeatField) =>
+            cbsRef.current.openCell(i, field),
           onRemove: (i: number) => cbsRef.current.removeBeat(i),
           onAdd: () => cbsRef.current.addBeat(),
           onAddChoice: (i: number) => cbsRef.current.addChoice(i),
@@ -632,17 +808,29 @@ export default function ShotCanvasPage() {
             onEdit: () => cbsRef.current.openChoice(card.id),
           }),
         ),
-        ...varCards.map((v, i) => mk(`var:${v.id}`, "varCard", { decl: v.decl })),
+        ...varCards.map((v, i) =>
+          mk(`var:${v.id}`, "varCard", { decl: v.decl }),
+        ),
       ];
     });
-  }, [activeChoices, referenced, entityIndex, anchoredBeatIds, beatRowOf, choiceWarnMap, varCards]);
+  }, [
+    activeChoices,
+    referenced,
+    entityIndex,
+    anchoredBeatIds,
+    beatRowOf,
+    choiceWarnMap,
+    varCards,
+  ]);
 
   // ---------- 拖动 / 自动布局 ----------
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setNodes((ns) => applyNodeChanges(changes, ns));
   }, []);
   const autoLayout = useCallback(() => {
-    const startMap = new Map(nodesRef.current.map((n) => [n.id, { ...n.position }]));
+    const startMap = new Map(
+      nodesRef.current.map((n) => [n.id, { ...n.position }]),
+    );
     const to: Record<string, { x: number; y: number }> = {
       shot: { x: 0, y: 0 },
       table: beatsTablePos(),
@@ -657,7 +845,8 @@ export default function ShotCanvasPage() {
       to[`var:${v.id}`] = varCardPos(i);
     });
     const duration = 450;
-    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const easeInOut = (t: number) =>
+      t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / duration);
@@ -667,7 +856,13 @@ export default function ShotCanvasPage() {
           const from = startMap.get(node.id);
           const target = to[node.id];
           if (!from || !target) return node;
-          return { ...node, position: { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e } };
+          return {
+            ...node,
+            position: {
+              x: from.x + (target.x - from.x) * e,
+              y: from.y + (target.y - from.y) * e,
+            },
+          };
         }),
       );
       if (t < 1) requestAnimationFrame(step);
@@ -718,14 +913,22 @@ export default function ShotCanvasPage() {
             sourceHandle: "r",
             target: "table",
             targetHandle: `row-${row}`,
-            style: { stroke: "#d9bd6a", strokeWidth: 2, strokeDasharray: "6 3" },
+            style: {
+              stroke: "#d9bd6a",
+              strokeWidth: 2,
+              strokeDasharray: "6 3",
+            },
             markerEnd: choiceMarker,
             deletable: false,
             focusable: false,
           });
         }
         for (const fxId of [
-          ...new Set(card.options.flatMap((o) => o.effects.map((e) => `${e.entity ?? ""}.${e.key}`))),
+          ...new Set(
+            card.options.flatMap((o) =>
+              o.effects.map((e) => `${e.entity ?? ""}.${e.key}`),
+            ),
+          ),
         ]) {
           out.push({
             id: `var:${fxId}->choice:${card.id}`,
@@ -733,7 +936,11 @@ export default function ShotCanvasPage() {
             sourceHandle: "r",
             target: `choice:${card.id}`,
             targetHandle: "l",
-            style: { stroke: "#93a4bd", strokeWidth: 1.6, strokeDasharray: "2 4" },
+            style: {
+              stroke: "#93a4bd",
+              strokeWidth: 1.6,
+              strokeDasharray: "2 4",
+            },
             markerEnd: varMarker,
             deletable: false,
             focusable: false,
@@ -751,11 +958,28 @@ export default function ShotCanvasPage() {
     setSidePanel(null);
   }, []);
   /** 单元格编辑落草稿:只写回该拍该列,其余不动 */
-  const commitCell = useCallback((index: number, field: BeatField, value: Beat[BeatField], extra?: Partial<Beat>) => {
-    setDraft((d) => (d ? { ...d, beats: d.beats.map((b, i) => (i === index ? { ...b, [field]: value, ...extra } : b)) } : d));
-    setSidePanel(null);
-    setEditCell(null);
-  }, []);
+  const commitCell = useCallback(
+    (
+      index: number,
+      field: BeatField,
+      value: Beat[BeatField],
+      extra?: Partial<Beat>,
+    ) => {
+      setDraft((d) =>
+        d
+          ? {
+              ...d,
+              beats: d.beats.map((b, i) =>
+                i === index ? { ...b, [field]: value, ...extra } : b,
+              ),
+            }
+          : d,
+      );
+      setSidePanel(null);
+      setEditCell(null);
+    },
+    [],
+  );
 
   const save = useCallback(async () => {
     const d = draft;
@@ -796,12 +1020,79 @@ export default function ShotCanvasPage() {
       </main>
     );
 
-  const editingBeat = editCell !== null ? (draft?.beats[editCell.index] ?? null) : null;
+  const editingBeat =
+    editCell !== null ? (draft?.beats[editCell.index] ?? null) : null;
 
+  const errorContent = (
+    <>
+      {saveError && (
+        <div className="graph-error" role="alert">
+          {saveError}
+          {saveError.includes("其他会话") && (
+            <ConflictReview
+              local={draft}
+              load={() => api.creatorShotGet(id, shotId)}
+              onReload={(latest) => {
+                revisionRef.current = latest.revision;
+                const s = normalizeShot(latest.shot);
+                setDraft(s);
+                lastSavedRef.current = structuredClone(s);
+                setSaveError(null);
+              }}
+              onRebase={(latest) => {
+                revisionRef.current = latest.revision;
+                lastSavedRef.current = normalizeShot(latest.shot);
+                setSaveError(null);
+              }}
+            />
+          )}
+          <button type="button" onClick={() => setSaveError(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
   return (
-    <div className="graph-page realm-crest">
-      <CanvasStackNav titles={{ project: project?.title ?? "作品", shot: draft?.title ?? shotId }} />
-      <div className="graph-canvas">
+    <div
+      className={
+        canvasView ? "graph-page realm-crest" : "graph-page shot-workbench-page"
+      }
+    >
+      {canvasView && (
+        <CanvasStackNav
+          titles={{
+            project: project?.title ?? "作品",
+            shot: draft?.title ?? shotId,
+          }}
+        />
+      )}
+      {!canvasView && draft && (
+        <ShotWorkbench
+          id={id}
+          shot={draft}
+          selected={selectedBeat}
+          onSelect={setSelectedBeat}
+          referenced={referenced}
+          dirty={Boolean(contentDirty)}
+          saving={saving}
+          onSave={save}
+          onDiscard={async () => {
+            if (await confirmDiscardChanges(true)) discard();
+          }}
+          onInfo={openInfo}
+          onCell={openCell}
+          onAddBeat={addBeat}
+          onRemoveBeat={removeBeat}
+          onAddChoice={addChoice}
+          onChoice={openChoice}
+          onPrompt={openVideoPrompt}
+          onCanvas={() => setCanvasView(true)}
+          error={errorContent}
+          storyline={search.get("storyline")}
+        />
+      )}
+      <div className={`graph-canvas${canvasView ? "" : " canvas-dormant"}`}>
         <ReactFlowProvider>
           <FitViewBridge fitViewRef={fitViewRef} />
           <ReactFlow
@@ -812,7 +1103,10 @@ export default function ShotCanvasPage() {
             onNodesChange={onNodesChange}
             onPaneContextMenu={(event) => {
               event.preventDefault();
-              setCtxMenu({ x: Math.min(event.clientX, window.innerWidth - 190), y: Math.min(event.clientY, window.innerHeight - 100) });
+              setCtxMenu({
+                x: Math.min(event.clientX, window.innerWidth - 190),
+                y: Math.min(event.clientY, window.innerHeight - 100),
+              });
             }}
             nodesConnectable={false}
             deleteKeyCode={null}
@@ -821,7 +1115,18 @@ export default function ShotCanvasPage() {
           >
             <Panel position="top-right">
               <div className="graph-toolbar">
-                <button type="button" className="graph-btn" onClick={autoLayout}>
+                <button
+                  type="button"
+                  className="graph-btn"
+                  onClick={() => setCanvasView(false)}
+                >
+                  分镜工作台
+                </button>
+                <button
+                  type="button"
+                  className="graph-btn"
+                  onClick={autoLayout}
+                >
                   自动布局
                 </button>
                 <button
@@ -830,14 +1135,19 @@ export default function ShotCanvasPage() {
                   disabled={!contentDirty || saving}
                   onClick={save}
                 >
-                  <span className="save-main">{saving ? "保存中…" : "保存"}</span>
-                  <span className="save-sub">{saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}</span>
+                  <span className="save-main">
+                    {saving ? "保存中…" : "保存"}
+                  </span>
+                  <span className="save-sub">
+                    {saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}
+                  </span>
                 </button>
               </div>
             </Panel>
             <Panel position="bottom-center">
               <span className="graph-hint">
-                双击单元格编辑拍 · 情节描述/对白用 @实体名 引用资产 · 自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
+                双击单元格编辑拍 · 情节描述/对白用 @实体名 引用资产 ·
+                自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
               </span>
             </Panel>
             <Background gap={24} color="#22304a" />
@@ -845,27 +1155,32 @@ export default function ShotCanvasPage() {
             <MiniMap pannable zoomable />
           </ReactFlow>
           {ctxMenu && (
-            <div className="graph-contextmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
-              <button type="button" onClick={() => { addBeat(); setCtxMenu(null); }}>
+            <div
+              className="graph-contextmenu"
+              style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  addBeat();
+                  setCtxMenu(null);
+                }}
+              >
                 ➕ 加一拍
               </button>
               <button
                 type="button"
                 disabled={!contentDirty}
-                onClick={() => { discard(); setCtxMenu(null); }}
+                onClick={() => {
+                  discard();
+                  setCtxMenu(null);
+                }}
               >
                 ↩ 放弃未保存的编辑
               </button>
             </div>
           )}
-          {saveError && (
-            <div className="graph-error" role="alert">
-              {saveError}{saveError.includes('其他会话') && <ConflictReview local={draft} load={() => api.creatorShotGet(id, shotId)} onReload={latest => { revisionRef.current = latest.revision; const s = normalizeShot(latest.shot); setDraft(s); lastSavedRef.current = structuredClone(s); setSaveError(null); }} onRebase={latest => { revisionRef.current = latest.revision; lastSavedRef.current = normalizeShot(latest.shot); setSaveError(null); }} />}
-              <button type="button" onClick={() => setSaveError(null)}>
-                ✕
-              </button>
-            </div>
-          )}
+          {canvasView && errorContent}
           <SideSheet
             open={sidePanel !== null}
             title={
@@ -898,24 +1213,31 @@ export default function ShotCanvasPage() {
                 field={editCell.field}
                 entities={entities}
                 busy={saving}
-                onCommit={(value, extra) => commitCell(editCell.index, editCell.field, value, extra)}
+                onCommit={(value, extra) =>
+                  commitCell(editCell.index, editCell.field, value, extra)
+                }
               />
             )}
-            {sidePanel === "choice" && draft && editChoiceId && (() => {
-              const editingChoice = draft.choices.find((c) => c.id === editChoiceId);
-              return editingChoice ? (
-                <ChoiceControls
-                  key={editChoiceId}
-                  card={editingChoice}
-                  variables={variables}
-                  shots={gotoTargets}
-                  selfShotId={draft.id}
-                  onPreview={setChoicePreview}
-              onCommit={commitChoice}
-                  onDelete={removeChoice}
-                />
-              ) : null;
-            })()}
+            {sidePanel === "choice" &&
+              draft &&
+              editChoiceId &&
+              (() => {
+                const editingChoice = draft.choices.find(
+                  (c) => c.id === editChoiceId,
+                );
+                return editingChoice ? (
+                  <ChoiceControls
+                    key={editChoiceId}
+                    card={editingChoice}
+                    variables={variables}
+                    shots={gotoTargets}
+                    selfShotId={draft.id}
+                    onPreview={setChoicePreview}
+                    onCommit={commitChoice}
+                    onDelete={removeChoice}
+                  />
+                ) : null;
+              })()}
           </SideSheet>
           {draft && promptBeat !== null && draft.beats[promptBeat] && (
             <BeatVideoPromptModal
@@ -928,7 +1250,9 @@ export default function ShotCanvasPage() {
               entities={entities}
               onClose={() => setPromptBeat(null)}
               revision={revisionRef.current}
-              onRevision={revision => { revisionRef.current = revision; }}
+              onRevision={(revision) => {
+                revisionRef.current = revision;
+              }}
               onApply={applyVideoPrompt}
             />
           )}
@@ -948,7 +1272,16 @@ function normalizeShot(shot: Shot): Shot {
 }
 
 function emptyBeat(): Beat {
-  return { id: freshId("beat"), durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" };
+  return {
+    id: freshId("beat"),
+    durationMs: 2000,
+    description: "",
+    shotSize: "中景",
+    cameraMove: "固定",
+    lighting: "",
+    dialogue: [],
+    sfx: "",
+  };
 }
 
 function emptyChoiceOption(): ChoiceOption {
@@ -975,8 +1308,12 @@ function ChoiceControls({
   onPreview: (card: ChoiceCard) => void;
 }) {
   const [narration, setNarration] = useState(card.narration);
-  const [options, setOptions] = useState<ChoiceOption[]>(structuredClone(card.options));
-  const dirty = narration !== card.narration || JSON.stringify(options) !== JSON.stringify(card.options);
+  const [options, setOptions] = useState<ChoiceOption[]>(
+    structuredClone(card.options),
+  );
+  const dirty =
+    narration !== card.narration ||
+    JSON.stringify(options) !== JSON.stringify(card.options);
   useEffect(() => {
     onPreview({ ...card, narration, options });
     // 本地编辑一变就回传,画布变量卡实时增减;card 引用稳定(props),无需进 deps
@@ -987,7 +1324,11 @@ function ChoiceControls({
     options.some((o) =>
       o.effects.some((e) => {
         const decl = variables.find((v) => v.key === e.key);
-        return !decl || (e.op === "add" && decl.type !== "number") || typeof e.value !== decl.type;
+        return (
+          !decl ||
+          (e.op === "add" && decl.type !== "number") ||
+          typeof e.value !== decl.type
+        );
       }),
     );
 
@@ -1023,21 +1364,28 @@ function ChoiceControls({
               className="graph-btn ghost"
               title="删除该选项"
               disabled={options.length <= 2}
-              onClick={() => setOptions((os) => os.filter((o) => o.id !== opt.id))}
+              onClick={() =>
+                setOptions((os) => os.filter((o) => o.id !== opt.id))
+              }
             >
               ✕
             </button>
           </div>
           {opt.effects.map((e, ei) => {
             // 键=复合锚 `${entity ?? ""}.${key}`:同名实体变量(gu.trust/shen.trust)各自可选可回显
-            const decl = variables.find((v) => `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`);
+            const decl = variables.find(
+              (v) =>
+                `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`,
+            );
             const fxId = `${e.entity ?? ""}.${e.key}`;
             return (
               <div key={ei} className="graph-panel-row choice-fx-row">
                 <Select
                   value={fxId}
                   onChange={(pickedId) => {
-                    const picked = variables.find((v) => `${v.entity ?? ""}.${v.key}` === pickedId);
+                    const picked = variables.find(
+                      (v) => `${v.entity ?? ""}.${v.key}` === pickedId,
+                    );
                     if (!picked) return;
                     patchOption(opt.id, {
                       effects: opt.effects.map((fx, j) =>
@@ -1045,7 +1393,9 @@ function ChoiceControls({
                           ? {
                               ...fx,
                               key: picked.key,
-                              ...(picked.entity ? { entity: picked.entity } : {}),
+                              ...(picked.entity
+                                ? { entity: picked.entity }
+                                : {}),
                               value: picked.initial,
                             }
                           : fx,
@@ -1061,7 +1411,9 @@ function ChoiceControls({
                   value={e.op}
                   onChange={(op) =>
                     patchOption(opt.id, {
-                      effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, op } : fx)),
+                      effects: opt.effects.map((fx, j) =>
+                        j === ei ? { ...fx, op } : fx,
+                      ),
                     })
                   }
                   options={[
@@ -1075,14 +1427,27 @@ function ChoiceControls({
                   value={String(e.value)}
                   onChange={(ev) => {
                     const raw = ev.target.value;
-                    const value = decl?.type === "number" ? Number(raw) : decl?.type === "boolean" ? raw === "true" : raw;
-                    patchOption(opt.id, { effects: opt.effects.map((fx, j) => (j === ei ? { ...fx, value } : fx)) });
+                    const value =
+                      decl?.type === "number"
+                        ? Number(raw)
+                        : decl?.type === "boolean"
+                          ? raw === "true"
+                          : raw;
+                    patchOption(opt.id, {
+                      effects: opt.effects.map((fx, j) =>
+                        j === ei ? { ...fx, value } : fx,
+                      ),
+                    });
                   }}
                 />
                 <button
                   type="button"
                   className="graph-btn ghost"
-                  onClick={() => patchOption(opt.id, { effects: opt.effects.filter((_, j) => j !== ei) })}
+                  onClick={() =>
+                    patchOption(opt.id, {
+                      effects: opt.effects.filter((_, j) => j !== ei),
+                    })
+                  }
                 >
                   ✕
                 </button>
@@ -1093,14 +1458,20 @@ function ChoiceControls({
             type="button"
             className="graph-btn ghost"
             disabled={variables.length === 0}
-            title={variables.length === 0 ? "先在作品设置里声明变量" : "加一条变量效果"}
+            title={
+              variables.length === 0
+                ? "先在作品设置里声明变量"
+                : "加一条变量效果"
+            }
             onClick={() =>
               patchOption(opt.id, {
                 effects: [
                   ...opt.effects,
                   {
                     key: variables[0]!.key,
-                    ...(variables[0]!.entity ? { entity: variables[0]!.entity } : {}),
+                    ...(variables[0]!.entity
+                      ? { entity: variables[0]!.entity }
+                      : {}),
                     op: "add",
                     value: variables[0]!.initial,
                   },
@@ -1114,7 +1485,9 @@ function ChoiceControls({
             选后跳转
             <Select
               value={opt.goto ?? ""}
-              onChange={(goto) => patchOption(opt.id, { goto: goto || undefined })}
+              onChange={(goto) =>
+                patchOption(opt.id, { goto: goto || undefined })
+              }
               options={[
                 { value: "", label: "顺序继续(不跳转)" },
                 ...shots
@@ -1142,16 +1515,28 @@ function ChoiceControls({
           type="button"
           className="graph-btn primary"
           disabled={!dirty || invalid}
-          title={invalid ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配" : undefined}
-          onClick={() => onCommit({ ...card, narration: narration.trim(), options })}
+          title={
+            invalid
+              ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配"
+              : undefined
+          }
+          onClick={() =>
+            onCommit({ ...card, narration: narration.trim(), options })
+          }
         >
           保存到画布
         </button>
-        <button type="button" className="graph-btn danger" onClick={() => onDelete(card.id)}>
+        <button
+          type="button"
+          className="graph-btn danger"
+          onClick={() => onDelete(card.id)}
+        >
           删除选择卡
         </button>
       </div>
-      <p className="graph-panel-hint dim">选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。</p>
+      <p className="graph-panel-hint dim">
+        选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。
+      </p>
     </>
   );
 }
@@ -1172,7 +1557,12 @@ function ShotInfoControls({
   const [intent, setIntent] = useState(initIntent);
   return (
     <>
-      <input value={title} maxLength={100} placeholder="分镜标题" onChange={(e) => setTitle(e.target.value)} />
+      <input
+        value={title}
+        maxLength={100}
+        placeholder="分镜标题"
+        onChange={(e) => setTitle(e.target.value)}
+      />
       <textarea
         className="graph-panel-textarea"
         rows={4}
@@ -1185,7 +1575,11 @@ function ShotInfoControls({
         <button
           type="button"
           className="graph-btn primary"
-          disabled={busy || !title.trim() || (title === initTitle && intent === initIntent)}
+          disabled={
+            busy ||
+            !title.trim() ||
+            (title === initTitle && intent === initIntent)
+          }
           onClick={() => onCommit(title.trim(), intent.trim())}
         >
           {busy ? "保存中…" : "保存到画布"}
@@ -1211,7 +1605,9 @@ function BeatVideoPromptModal({
   beat,
   entities,
   onClose,
-  onApply, revision, onRevision,
+  onApply,
+  revision,
+  onRevision,
 }: {
   projectId: string;
   /** 分镜 id(视频任务溯源 shotId,ADR-027) */
@@ -1222,12 +1618,17 @@ function BeatVideoPromptModal({
   entities: CodexEntityInfo[];
   onClose: () => void;
   onApply: (index: number, next: BeatVideoPrompt | null) => void;
-  revision: number; onRevision: (revision: number) => void;
+  revision: number;
+  onRevision: (revision: number) => void;
 }) {
   const generate = useCreatorBeatVideoPrompt();
   // 本地双缓冲:textarea 打字不经过草稿往返;生成完成/首挂载时从 beat 同步
-  const [shotPrompt, setShotPrompt] = useState(beat.videoprompt?.shotPrompt ?? "");
-  const [motionPrompt, setMotionPrompt] = useState(beat.videoprompt?.motionPrompt ?? "");
+  const [shotPrompt, setShotPrompt] = useState(
+    beat.videoprompt?.shotPrompt ?? "",
+  );
+  const [motionPrompt, setMotionPrompt] = useState(
+    beat.videoprompt?.motionPrompt ?? "",
+  );
   const [warnings, setWarnings] = useState<string[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
@@ -1241,14 +1642,25 @@ function BeatVideoPromptModal({
   const [vpSyncError, setVpSyncError] = useState(false);
   const syncedRef = useRef(JSON.stringify(beat.videoprompt ?? null));
   const syncRevision = useRef(revision);
-  const syncVideoprompt = (vp: BeatVideoPrompt | null, expected = syncRevision.current) => {
+  const syncVideoprompt = (
+    vp: BeatVideoPrompt | null,
+    expected = syncRevision.current,
+  ) => {
     if (!beatId) return;
     const payload = JSON.stringify(vp ?? null);
     if (payload === syncedRef.current) return;
     api
-      .creatorSetBeatVideoprompt(projectId, shotSlug, beatId, vp, expected, beatIndex)
-      .then(result => {
-        syncRevision.current = result.revision; onRevision(result.revision);
+      .creatorSetBeatVideoprompt(
+        projectId,
+        shotSlug,
+        beatId,
+        vp,
+        expected,
+        beatIndex,
+      )
+      .then((result) => {
+        syncRevision.current = result.revision;
+        onRevision(result.revision);
         syncedRef.current = payload;
         setVpSyncError(false);
       })
@@ -1263,7 +1675,12 @@ function BeatVideoPromptModal({
   const edit = (kind: "shotPrompt" | "motionPrompt", text: string) => {
     if (kind === "shotPrompt") setShotPrompt(text);
     else setMotionPrompt(text);
-    const base = beat.videoprompt ?? { shotPrompt: "", motionPrompt: "", origin: "template" as const, edited: false };
+    const base = beat.videoprompt ?? {
+      shotPrompt: "",
+      motionPrompt: "",
+      origin: "template" as const,
+      edited: false,
+    };
     onApply(beatIndex, { ...base, [kind]: text, edited: true });
   };
 
@@ -1272,11 +1689,22 @@ function BeatVideoPromptModal({
     if (!beatId || generate.isPending) return;
     setGenError(null);
     try {
-      const res = await generate.mutateAsync({ id: projectId, slug: shotSlug, beatId, mode, beatIndex });
+      const res = await generate.mutateAsync({
+        id: projectId,
+        slug: shotSlug,
+        beatId,
+        mode,
+        beatIndex,
+      });
       setShotPrompt(res.shotPrompt);
       setMotionPrompt(res.motionPrompt);
       setWarnings(res.warnings);
-      const next: BeatVideoPrompt = { shotPrompt: res.shotPrompt, motionPrompt: res.motionPrompt, origin: mode === "ai" ? "ai" : "template", edited: false };
+      const next: BeatVideoPrompt = {
+        shotPrompt: res.shotPrompt,
+        motionPrompt: res.motionPrompt,
+        origin: mode === "ai" ? "ai" : "template",
+        edited: false,
+      };
       onApply(beatIndex, next);
       // 生成结果即刻落库(打字编辑则在关闭弹层时统一落库)
       syncVideoprompt(next, expectedRevision);
@@ -1295,27 +1723,61 @@ function BeatVideoPromptModal({
 
   // 参考图:@ 引用实体(character 取正面/头像,scene 取定场;MAIN_IMAGE_SLOT_ORDER 同源规则)
   const refCards = useMemo(() => {
-    const byToken = new Map(entities.flatMap((e) => [[e.name, e], [e.slug, e]] as const));
+    const byToken = new Map(
+      entities.flatMap(
+        (e) =>
+          [
+            [e.name, e],
+            [e.slug, e],
+          ] as const,
+      ),
+    );
     const tokens = new Set([
       ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((l) => [...extractMentions(l.speaker), ...extractMentions(l.text)]),
+      ...beat.dialogue.flatMap((l) => [
+        ...extractMentions(l.speaker),
+        ...extractMentions(l.text),
+      ]),
     ]);
-    const out: Array<{ name: string; type: string; slot: string; url: string | null }> = [];
+    const out: Array<{
+      name: string;
+      type: string;
+      slot: string;
+      url: string | null;
+    }> = [];
     for (const t of tokens) {
       const e = byToken.get(t);
       if (!e) continue;
-      const slot = e.media.slots.find((ms) => ms.url && MAIN_IMAGE_SLOT_ORDER.includes(ms.slot));
-      out.push({ name: e.name, type: e.type, slot: slot?.slot ?? "", url: slot?.url ?? null });
+      const slot = e.media.slots.find(
+        (ms) => ms.url && MAIN_IMAGE_SLOT_ORDER.includes(ms.slot),
+      );
+      out.push({
+        name: e.name,
+        type: e.type,
+        slot: slot?.slot ?? "",
+        url: slot?.url ?? null,
+      });
     }
     return out;
   }, [entities, beat]);
 
   // 一致性参考(ADR-029):本拍 @ 到的人物定妆照(锁人脸/人身)+ 场景定场图(直接当首帧)
   const consistencyRefs = useMemo(() => {
-    const byToken = new Map(entities.flatMap((e) => [[e.name, e], [e.slug, e]] as const));
+    const byToken = new Map(
+      entities.flatMap(
+        (e) =>
+          [
+            [e.name, e],
+            [e.slug, e],
+          ] as const,
+      ),
+    );
     const tokens = [
       ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((l) => [...extractMentions(l.speaker), ...extractMentions(l.text)]),
+      ...beat.dialogue.flatMap((l) => [
+        ...extractMentions(l.speaker),
+        ...extractMentions(l.text),
+      ]),
     ];
     const chars: Array<{ name: string; assetId: string; url: string }> = [];
     let scene: { name: string; assetId: string; url: string } | null = null;
@@ -1325,10 +1787,14 @@ function BeatVideoPromptModal({
       if (!e || seen.has(e.slug)) continue;
       seen.add(e.slug);
       // 首个有图的主图槽位(url=null 的是占位 ast_*,不可当参考)
-      const ms = e.media.slots.find((m) => m.url && MAIN_IMAGE_SLOT_ORDER.includes(m.slot));
+      const ms = e.media.slots.find(
+        (m) => m.url && MAIN_IMAGE_SLOT_ORDER.includes(m.slot),
+      );
       if (!ms?.url) continue;
-      if (e.type === "character") chars.push({ name: e.name, assetId: ms.assetId, url: ms.url });
-      else if (e.type === "scene" && !scene) scene = { name: e.name, assetId: ms.assetId, url: ms.url };
+      if (e.type === "character")
+        chars.push({ name: e.name, assetId: ms.assetId, url: ms.url });
+      else if (e.type === "scene" && !scene)
+        scene = { name: e.name, assetId: ms.assetId, url: ms.url };
     }
     return { chars, scene };
   }, [entities, beat]);
@@ -1373,8 +1839,14 @@ function BeatVideoPromptModal({
   const videoInfo = video.data ?? null;
   const frameReady = frameInfo?.status === "ready" && !!frameInfo.url;
   // 生成中判定:有任务但状态未回(轮询间隙)也按生成中,避免生成控件闪现一瞬又消失
-  const frameBusy = (frameAssetId !== null && frameInfo === null) || frameInfo?.status === "pending" || frameInfo?.status === "generating";
-  const videoBusy = (videoAssetId !== null && videoInfo === null) || videoInfo?.status === "pending" || videoInfo?.status === "generating";
+  const frameBusy =
+    (frameAssetId !== null && frameInfo === null) ||
+    frameInfo?.status === "pending" ||
+    frameInfo?.status === "generating";
+  const videoBusy =
+    (videoAssetId !== null && videoInfo === null) ||
+    videoInfo?.status === "pending" ||
+    videoInfo?.status === "generating";
   const durationSec = Math.max(1, Math.round(beat.durationMs / 1000));
   // 生成方式(ADR-029):i2v=首帧图生视频;s2v=主体参考直出(需人物定妆照 + admin 配 S2V-01 路由)
   const [videoMode, setVideoMode] = useState<"i2v" | "s2v">("i2v");
@@ -1412,7 +1884,8 @@ function BeatVideoPromptModal({
     try {
       const res = await videoGen.mutateAsync({
         prompt: motionPrompt.slice(0, 2000),
-        firstFrameAssetId: videoMode === "i2v" ? frameAssetId ?? undefined : undefined,
+        firstFrameAssetId:
+          videoMode === "i2v" ? (frameAssetId ?? undefined) : undefined,
         subjectRefAssetId: videoMode === "s2v" ? refAssetId : undefined,
         skill: "video.beat",
         durationSec: durationSec > 6 ? 10 : 6,
@@ -1421,24 +1894,44 @@ function BeatVideoPromptModal({
       });
       setVideoAssetId(res.id);
     } catch (err) {
-      setVideoErr(err instanceof Error ? err.message : "视频任务创建失败,请重试");
+      setVideoErr(
+        err instanceof Error ? err.message : "视频任务创建失败,请重试",
+      );
     }
   };
 
   return (
-    <Modal title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`} onClose={closeWithSync} width={680}>
+    <Modal
+      title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`}
+      onClose={closeWithSync}
+      width={680}
+    >
       <div className="vp-modal">
         <div className="vp-status">
-          <span className={`vp-badge lg o-${origin ?? "none"}${edited ? " edited" : ""}`}>
-            {origin === "ai" ? "AI 生成" : origin === "template" ? "自动拼接" : "未生成"}
+          <span
+            className={`vp-badge lg o-${origin ?? "none"}${edited ? " edited" : ""}`}
+          >
+            {origin === "ai"
+              ? "AI 生成"
+              : origin === "template"
+                ? "自动拼接"
+                : "未生成"}
             {edited ? " · 已编辑" : ""}
           </span>
-          <span className="hint">{(beat.durationMs / 1000).toFixed(1)}s · 快照不随源字段联动,可随时重新生成</span>
+          <span className="hint">
+            {(beat.durationMs / 1000).toFixed(1)}s ·
+            快照不随源字段联动,可随时重新生成
+          </span>
         </div>
 
         <label className="vp-label">
           分镜提示词(画面定格描述)
-          <button type="button" className="graph-btn ghost" disabled={!shotPrompt} onClick={() => void copy("shotPrompt")}>
+          <button
+            type="button"
+            className="graph-btn ghost"
+            disabled={!shotPrompt}
+            onClick={() => void copy("shotPrompt")}
+          >
             {copied === "shotPrompt" ? "已复制" : "复制"}
           </button>
         </label>
@@ -1453,7 +1946,12 @@ function BeatVideoPromptModal({
 
         <label className="vp-label">
           视频运动提示词(运动/时间轴文档)
-          <button type="button" className="graph-btn ghost" disabled={!motionPrompt} onClick={() => void copy("motionPrompt")}>
+          <button
+            type="button"
+            className="graph-btn ghost"
+            disabled={!motionPrompt}
+            onClick={() => void copy("motionPrompt")}
+          >
             {copied === "motionPrompt" ? "已复制" : "复制"}
           </button>
         </label>
@@ -1468,11 +1966,17 @@ function BeatVideoPromptModal({
 
         {refCards.length > 0 && (
           <div className="vp-refs">
-            <span className="vp-label-inline">参考图 · 本拍 @ 引用实体的已采纳图(人物参考/场景首帧取自这里)</span>
+            <span className="vp-label-inline">
+              参考图 · 本拍 @ 引用实体的已采纳图(人物参考/场景首帧取自这里)
+            </span>
             <div className="vp-ref-row">
               {refCards.map((r) =>
                 r.url ? (
-                  <figure key={r.name} className="vp-ref" title={`${r.name} · ${slotLabel(r.slot)}`}>
+                  <figure
+                    key={r.name}
+                    className="vp-ref"
+                    title={`${r.name} · ${slotLabel(r.slot)}`}
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
                     <img src={r.url} alt={r.name} />
                     <figcaption>
@@ -1481,7 +1985,11 @@ function BeatVideoPromptModal({
                     </figcaption>
                   </figure>
                 ) : (
-                  <span key={r.name} className="vp-ref empty" title="该实体尚无已采纳图片">
+                  <span
+                    key={r.name}
+                    className="vp-ref empty"
+                    title="该实体尚无已采纳图片"
+                  >
                     {r.name}:无图
                   </span>
                 ),
@@ -1501,7 +2009,9 @@ function BeatVideoPromptModal({
 
         {/* 视频试产(ADR-027):首帧先行两段任务;产物直出资产库 */}
         <div className="vp-video">
-          <span className="vp-label-inline">视频试产(首帧先行;无声 MP4,随渠道计费)</span>
+          <span className="vp-label-inline">
+            视频试产(首帧先行;无声 MP4,随渠道计费)
+          </span>
           <div className="vp-video-row">
             <span className="vp-video-cell">
               <b>① 首帧</b>
@@ -1509,15 +2019,24 @@ function BeatVideoPromptModal({
               {!frameBusy && (
                 <>
                   {consistencyRefs.chars.length > 0 && (
-                    <label className="vp-ref-row" title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)">
+                    <label
+                      className="vp-ref-row"
+                      title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)"
+                    >
                       人物参考
                       <Select
                         size="sm"
                         value={refChoice}
                         onChange={setRefChoice}
                         options={[
-                          { value: "auto", label: `自动(${consistencyRefs.chars[0]!.name} 定妆照)` },
-                          ...consistencyRefs.chars.map((c) => ({ value: c.assetId, label: `${c.name} 定妆照` })),
+                          {
+                            value: "auto",
+                            label: `自动(${consistencyRefs.chars[0]!.name} 定妆照)`,
+                          },
+                          ...consistencyRefs.chars.map((c) => ({
+                            value: c.assetId,
+                            label: `${c.name} 定妆照`,
+                          })),
                           { value: "none", label: "无参考" },
                         ]}
                       />
@@ -1528,7 +2047,9 @@ function BeatVideoPromptModal({
                       type="button"
                       className="graph-btn ghost"
                       title="不消耗生成,直接复用场景定场图当首帧(同场景构图一致)"
-                      onClick={() => setFrameAssetId(consistencyRefs.scene!.assetId)}
+                      onClick={() =>
+                        setFrameAssetId(consistencyRefs.scene!.assetId)
+                      }
                     >
                       用「{consistencyRefs.scene.name}」定场图当首帧
                     </button>
@@ -1536,24 +2057,41 @@ function BeatVideoPromptModal({
                 </>
               )}
               {!frameAssetId && !frameBusy && (
-                <button type="button" className="graph-btn" disabled={!shotPrompt.trim()} onClick={() => void genFrame()}>
+                <button
+                  type="button"
+                  className="graph-btn"
+                  disabled={!shotPrompt.trim()}
+                  onClick={() => void genFrame()}
+                >
                   用分镜提示词生成首帧
                 </button>
               )}
-              {frameBusy && (
-                <span className="hint">生成中…(约 1~2 分钟)</span>
-              )}
+              {frameBusy && <span className="hint">生成中…(约 1~2 分钟)</span>}
               {frameInfo?.status === "failed" && (
                 <>
-                  <span className="form-error">{String(frameInfo.meta?.error ?? "首帧失败")}</span>
-                  <button type="button" className="graph-btn ghost" onClick={() => void genFrame()}>重新生成</button>
+                  <span className="form-error">
+                    {String(frameInfo.meta?.error ?? "首帧失败")}
+                  </span>
+                  <button
+                    type="button"
+                    className="graph-btn ghost"
+                    onClick={() => void genFrame()}
+                  >
+                    重新生成
+                  </button>
                 </>
               )}
               {frameReady && (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出 */}
                   <img className="vp-frame" src={frameInfo.url!} alt="首帧" />
-                  <button type="button" className="graph-btn ghost" onClick={() => void genFrame()}>重生成</button>
+                  <button
+                    type="button"
+                    className="graph-btn ghost"
+                    onClick={() => void genFrame()}
+                  >
+                    重生成
+                  </button>
                 </>
               )}
             </span>
@@ -1561,12 +2099,26 @@ function BeatVideoPromptModal({
               <b>② 视频({durationSec > 6 ? 10 : 6}s)</b>
               {/* 生成控件常驻(非生成中):已有产物/失败后也能换方式重出,不困死在一版上 */}
               {videoBusy ? (
-                <span className="hint">生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)</span>
+                <span className="hint">
+                  生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)
+                </span>
               ) : (
                 <>
-                  <span className="vp-ref-row" role="radiogroup" aria-label="视频生成方式">
-                    <label className="vp-ref-row" title="以首帧图为底做图生视频,构图准">
-                      <input type="radio" name="video-mode" checked={videoMode === "i2v"} onChange={() => setVideoMode("i2v")} />
+                  <span
+                    className="vp-ref-row"
+                    role="radiogroup"
+                    aria-label="视频生成方式"
+                  >
+                    <label
+                      className="vp-ref-row"
+                      title="以首帧图为底做图生视频,构图准"
+                    >
+                      <input
+                        type="radio"
+                        name="video-mode"
+                        checked={videoMode === "i2v"}
+                        onChange={() => setVideoMode("i2v")}
+                      />
                       首帧 I2V
                     </label>
                     <label
@@ -1585,37 +2137,83 @@ function BeatVideoPromptModal({
                     </label>
                   </span>
                   {videoMode === "s2v" && !refAssetId && (
-                    <span className="hint">本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成</span>
+                    <span className="hint">
+                      本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成
+                    </span>
                   )}
                   <button
                     type="button"
                     className="graph-btn primary"
-                    disabled={(videoMode === "i2v" ? !frameReady : !refAssetId) || motionTooLong || videoGen.isPending}
-                    title={motionTooLong ? "运动提示词超过渠道 2000 字符上限,先压缩" : videoMode === "i2v" ? "首帧就绪后出视频" : "以定妆照直出视频(锁人脸)"}
+                    disabled={
+                      (videoMode === "i2v" ? !frameReady : !refAssetId) ||
+                      motionTooLong ||
+                      videoGen.isPending
+                    }
+                    title={
+                      motionTooLong
+                        ? "运动提示词超过渠道 2000 字符上限,先压缩"
+                        : videoMode === "i2v"
+                          ? "首帧就绪后出视频"
+                          : "以定妆照直出视频(锁人脸)"
+                    }
                     onClick={() => void genVideo()}
                   >
-                    {videoGen.isPending ? "提交中…" : videoAssetId ? "🎬 重新生成" : "🎬 生成视频"}
+                    {videoGen.isPending
+                      ? "提交中…"
+                      : videoAssetId
+                        ? "🎬 重新生成"
+                        : "🎬 生成视频"}
                   </button>
                 </>
               )}
-              {motionTooLong && <span className="form-error">运动提示词 {motionPrompt.length} 字,超渠道 2000 上限,请先压缩</span>}
+              {motionTooLong && (
+                <span className="form-error">
+                  运动提示词 {motionPrompt.length} 字,超渠道 2000 上限,请先压缩
+                </span>
+              )}
               {videoInfo?.status === "ready" && videoInfo.url && (
                 <>
-                  <video className="vp-player" src={videoInfo.url} controls muted playsInline />
-                  <a className="graph-btn ghost" href={`/create/assets?projectId=${projectId}`} target="_blank" rel="noreferrer">到资产库查看</a>
+                  <video
+                    className="vp-player"
+                    src={videoInfo.url}
+                    controls
+                    muted
+                    playsInline
+                  />
+                  <a
+                    className="graph-btn ghost"
+                    href={`/create/assets?projectId=${projectId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    到资产库查看
+                  </a>
                 </>
               )}
-              {videoInfo?.status === "failed" && <span className="form-error">{String(videoInfo.meta?.error ?? "视频生成失败")}</span>}
+              {videoInfo?.status === "failed" && (
+                <span className="form-error">
+                  {String(videoInfo.meta?.error ?? "视频生成失败")}
+                </span>
+              )}
             </span>
           </div>
           {videoErr && <p className="form-error">{videoErr}</p>}
         </div>
 
         <div className="vp-actions">
-          <span className="hint">生成结果即刻落库,重开弹层可恢复本拍首帧/视频;文本编辑关闭弹层时保存</span>
+          <span className="hint">
+            生成结果即刻落库,重开弹层可恢复本拍首帧/视频;文本编辑关闭弹层时保存
+          </span>
           <div>
-            <button type="button" className="graph-btn" disabled={generate.isPending} onClick={() => void run("template")}>
-              {generate.isPending && generate.variables?.mode === "template" ? "拼接中…" : "⚙ 自动拼接"}
+            <button
+              type="button"
+              className="graph-btn"
+              disabled={generate.isPending}
+              onClick={() => void run("template")}
+            >
+              {generate.isPending && generate.variables?.mode === "template"
+                ? "拼接中…"
+                : "⚙ 自动拼接"}
             </button>
             <button
               type="button"
@@ -1624,16 +2222,21 @@ function BeatVideoPromptModal({
               title="M3 生成双提示词(展开分段运动文档),预计 30~90 秒"
               onClick={() => void run("ai")}
             >
-              {generate.isPending && generate.variables?.mode === "ai" ? "AI 生成中(30~90s)…" : "✨ AI 生成"}
+              {generate.isPending && generate.variables?.mode === "ai"
+                ? "AI 生成中(30~90s)…"
+                : "✨ AI 生成"}
             </button>
           </div>
         </div>
-        {vpSyncError && <p className="form-error">视频提示词自动落库失败——画布顶栏「保存」可兜底,或稍后重开弹层重试</p>}
+        {vpSyncError && (
+          <p className="form-error">
+            视频提示词自动落库失败——画布顶栏「保存」可兜底,或稍后重开弹层重试
+          </p>
+        )}
       </div>
     </Modal>
   );
 }
-
 
 function CellControls({
   beat,
@@ -1650,16 +2253,32 @@ function CellControls({
 }) {
   const [durationSec, setDurationSec] = useState(beat.durationMs / 1000);
   const [text, setText] = useState(() =>
-    field === "description" ? beat.description : field === "lighting" ? beat.lighting : field === "sfx" ? beat.sfx : "",
+    field === "description"
+      ? beat.description
+      : field === "lighting"
+        ? beat.lighting
+        : field === "sfx"
+          ? beat.sfx
+          : "",
   );
   const [enumVal, setEnumVal] = useState<string>(
-    field === "shotSize" ? beat.shotSize : field === "cameraMove" ? beat.cameraMove : "",
+    field === "shotSize"
+      ? beat.shotSize
+      : field === "cameraMove"
+        ? beat.cameraMove
+        : "",
   );
   const [moveNote, setMoveNote] = useState(beat.cameraMoveNote ?? "");
   const [dialogue, setDialogue] = useState<Beat["dialogue"]>(beat.dialogue);
 
   const originText =
-    field === "description" ? beat.description : field === "lighting" ? beat.lighting : field === "sfx" ? beat.sfx : "";
+    field === "description"
+      ? beat.description
+      : field === "lighting"
+        ? beat.lighting
+        : field === "sfx"
+          ? beat.sfx
+          : "";
   const entityNames = new Set(entities.flatMap((e) => [e.slug, e.name]));
   const dirty = (() => {
     switch (field) {
@@ -1668,7 +2287,10 @@ function CellControls({
       case "shotSize":
         return enumVal !== beat[field];
       case "cameraMove":
-        return enumVal !== beat.cameraMove || (moveNote.trim() || undefined) !== beat.cameraMoveNote;
+        return (
+          enumVal !== beat.cameraMove ||
+          (moveNote.trim() || undefined) !== beat.cameraMoveNote
+        );
       case "dialogue":
         return JSON.stringify(dialogue) !== JSON.stringify(beat.dialogue);
       default:
@@ -1676,16 +2298,22 @@ function CellControls({
     }
   })();
 
-  const invalidDialogue = field === "dialogue" && dialogue.some((l) => !l.text.trim() || !l.speaker.trim());
+  const invalidDialogue =
+    field === "dialogue" &&
+    dialogue.some((l) => !l.text.trim() || !l.speaker.trim());
   const invalidDuration = field === "durationMs" && !(durationSec >= 0.1);
 
   const unknownMentions = new Set<string>();
   if (field === "description") {
-    for (const t of extractMentions(text)) if (!entityNames.has(t)) unknownMentions.add(t);
+    for (const t of extractMentions(text))
+      if (!entityNames.has(t)) unknownMentions.add(t);
   }
   if (field === "dialogue") {
     for (const line of dialogue) {
-      for (const t of [...extractMentions(line.speaker), ...extractMentions(line.text)])
+      for (const t of [
+        ...extractMentions(line.speaker),
+        ...extractMentions(line.text),
+      ])
         if (!entityNames.has(t)) unknownMentions.add(t);
     }
   }
@@ -1699,7 +2327,9 @@ function CellControls({
         onCommit(enumVal as Beat[typeof field]);
         break;
       case "cameraMove":
-        onCommit(enumVal as Beat[typeof field], { cameraMoveNote: moveNote.trim() || undefined });
+        onCommit(enumVal as Beat[typeof field], {
+          cameraMoveNote: moveNote.trim() || undefined,
+        });
         break;
       case "dialogue":
         onCommit(dialogue);
@@ -1726,14 +2356,22 @@ function CellControls({
       {field === "shotSize" && (
         <label className="graph-panel-field">
           镜位
-          <Select value={enumVal} onChange={setEnumVal} options={SHOT_SIZES.map((s) => ({ value: s, label: s }))} />
+          <Select
+            value={enumVal}
+            onChange={setEnumVal}
+            options={SHOT_SIZES.map((s) => ({ value: s, label: s }))}
+          />
         </label>
       )}
       {field === "cameraMove" && (
         <>
           <label className="graph-panel-field">
             运镜(受控词表)
-            <Select value={enumVal} onChange={setEnumVal} options={CAMERA_MOVES.map((s) => ({ value: s, label: s }))} />
+            <Select
+              value={enumVal}
+              onChange={setEnumVal}
+              options={CAMERA_MOVES.map((s) => ({ value: s, label: s }))}
+            />
           </label>
           <label className="graph-panel-field">
             运镜描述(完整表达方向/节奏/目标,进视频 prompt)
@@ -1769,7 +2407,12 @@ function CellControls({
         />
       )}
       {field === "sfx" && (
-        <input maxLength={500} placeholder="音效(如:远处汽笛,由远及近)" value={text} onChange={(e) => setText(e.target.value)} />
+        <input
+          maxLength={500}
+          placeholder="音效(如:远处汽笛,由远及近)"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
       )}
       {field === "dialogue" && (
         <>
@@ -1780,16 +2423,28 @@ function CellControls({
                 maxLength={100}
                 placeholder="说话人"
                 entities={entities}
-                onChange={(speaker) => setDialogue(dialogue.map((l, j) => (j === i ? { ...l, speaker } : l)))}
+                onChange={(speaker) =>
+                  setDialogue(
+                    dialogue.map((l, j) => (j === i ? { ...l, speaker } : l)),
+                  )
+                }
               />
               <MentionInput
                 value={line.text}
                 maxLength={2000}
                 placeholder="台词"
                 entities={entities}
-                onChange={(text) => setDialogue(dialogue.map((l, j) => (j === i ? { ...l, text } : l)))}
+                onChange={(text) =>
+                  setDialogue(
+                    dialogue.map((l, j) => (j === i ? { ...l, text } : l)),
+                  )
+                }
               />
-              <button type="button" className="graph-btn ghost" onClick={() => setDialogue(dialogue.filter((_, j) => j !== i))}>
+              <button
+                type="button"
+                className="graph-btn ghost"
+                onClick={() => setDialogue(dialogue.filter((_, j) => j !== i))}
+              >
                 ✕
               </button>
             </div>
@@ -1799,7 +2454,9 @@ function CellControls({
               type="button"
               className="graph-btn"
               disabled={dialogue.length >= 8}
-              onClick={() => setDialogue([...dialogue, { speaker: "旁白", text: "" }])}
+              onClick={() =>
+                setDialogue([...dialogue, { speaker: "旁白", text: "" }])
+              }
             >
               ➕ 加一句
             </button>
@@ -1808,7 +2465,10 @@ function CellControls({
         </>
       )}
       {unknownMentions.size > 0 && (
-        <p className="form-error">未知引用:{[...unknownMentions].map((t) => `@${t}`).join("、")}(不在设定集,保存会被拦截)</p>
+        <p className="form-error">
+          未知引用:{[...unknownMentions].map((t) => `@${t}`).join("、")}
+          (不在设定集,保存会被拦截)
+        </p>
       )}
       <div className="graph-panel-actions">
         <button
@@ -1820,7 +2480,9 @@ function CellControls({
           {busy ? "保存中…" : "保存到画布"}
         </button>
       </div>
-      <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
+      <p className="graph-panel-hint dim">
+        面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。
+      </p>
     </>
   );
 }

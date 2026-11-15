@@ -1,0 +1,31 @@
+import Link from "next/link";
+export function ProjectNavigation({
+  id,
+  active,
+}: {
+  id: string;
+  active: string;
+}) {
+  const base = `/create/projects/${id}`;
+  const links = [
+    ["overview", "概览", `${base}/overview`],
+    ["structure", "作品结构", base],
+    ["codex", "人物与场景", `${base}/codex?view=library`],
+    ["graph", "剧情分支", `${base}/graph`],
+    ["publish", "发布", `${base}/publish`],
+  ];
+  return (
+    <nav className="project-tabs" aria-label="作品模块">
+      {links.map(([key, label, href]) => (
+        <Link
+          key={key}
+          href={href!}
+          className={key === active ? "active" : ""}
+          aria-current={key === active ? "page" : undefined}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}

@@ -6,7 +6,7 @@ import { bindAssetFile } from '@actiwave/db/files';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
 import { storage } from '../../infra/storage';
-import type { RemixSource, WorkDownload, WorksDetail, WorksListItem } from '@actiwave/api';
+import type { WorksListQuery, RemixSource, WorkDownload, WorksDetail, WorksListItem } from '@actiwave/api';
 import type { PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
@@ -28,11 +28,13 @@ export class WorksService {
     return db.select(publicFields).from(cProjects).innerJoin(users, eq(users.id, cProjects.ownerId))
       .innerJoin(cProjectVersions, and(eq(cProjectVersions.projectId, cProjects.id), eq(cProjectVersions.version, cProjects.publishedVersion)));
   }
-  async listWorks(query: { cursor?: string; limit: number; authorId?: string }): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
+  async listWorks(query: WorksListQuery): Promise<{ items: WorksListItem[]; nextCursor: string | null }> {
     const offset = query.cursor ? Number.parseInt(query.cursor, 36) : 0;
     if (!Number.isFinite(offset) || offset < 0) throw new BadRequestException('游标不合法');
-    const rows = await this.publicQuery().where(and(eq(cProjects.status, 'published'), eq(cProjects.visibility, 'public'), query.authorId ? eq(cProjects.ownerId, query.authorId) : undefined))
-      .orderBy(desc(cProjectVersions.publishedAt)).limit(query.limit + 1).offset(offset);
+    const rows = await this.publicQuery().where(and(eq(cProjects.status, 'published'), eq(cProjects.visibility, 'public'), query.authorId ? eq(cProjects.ownerId, query.authorId) : undefined,
+      query.q ? sql`position(lower(${query.q}) in lower(${publicFields.title})) > 0` : undefined,
+      query.remixable === undefined ? undefined : query.remixable ? and(eq(cProjects.allowRemix,true),sql`${cProjectVersions.sourceSnapshot} is not null`) : sql`(${cProjects.allowRemix} = false or ${cProjectVersions.sourceSnapshot} is null)`))
+      .orderBy(desc(cProjectVersions.publishedAt),desc(cProjects.id)).limit(query.limit + 1).offset(offset);
     const page = rows.slice(0, query.limit), downloads = await this.resolveDownloads(page.map(r => r.id));
     return { items: page.map(r => ({ id: r.id, title: r.title, synopsis: r.synopsis, coverUrl: r.coverUrl,
       author: { id: r.ownerId, nickname: r.authorNickname }, latestVersion: r.version, publishedAt: r.publishedAt.toISOString(),

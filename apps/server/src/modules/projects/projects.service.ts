@@ -1,3 +1,4 @@
+import type { ProjectListQuery, ProjectOverview } from "@actiwave/api";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -212,9 +213,9 @@ export class ProjectsService {
 
   async list(
     user: AuthUser,
-    query: { page: number; pageSize: number },
+    query: ProjectListQuery,
   ): Promise<{ items: ProjectSummary[]; total: number; page: number; pageSize: number }> {
-    const { rows, total } = await this.repo.listByOwner(user.id, query.page, query.pageSize);
+    const { rows, total } = await this.repo.listByOwner(user.id, query.page, query.pageSize, query);
     // 卡片列表需要封面:批量解析(未选封面返回 null,前端降级渐变底+标题)
     const coverUrlOf = await this.resolveCoverUrls(rows.map((r) => ({ id: r.id, coverAssetId: r.coverAssetId })));
     return {
@@ -229,6 +230,11 @@ export class ProjectsService {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return this.withCoverUrl(id, row);
+  }
+
+  async overview(user:AuthUser,id:string):Promise<ProjectOverview> {
+    const project = await this.get(user,id); // owner check precedes every aggregate
+    return {project,stats:{...await this.repo.overviewCounts(id),variables:project.variables.length}};
   }
 
   /** 详情补封面 URL(单资产解析;未选返回 null) */

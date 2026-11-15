@@ -6,7 +6,7 @@
  * 2026-09-11 起入口迁移到「我的作品」列表页(画布页不再放发布按钮):
  * project 可省——缺省内部按 id 拉 detail(列表页无现成 detail;画布页传现有 detail 零额外请求)。
  */
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
@@ -26,16 +26,44 @@ const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   public: "公开(进消费端首页)",
 };
 
-export function PublishModal({
+export function PublishModal(props: {
+  open: boolean;
+  onClose: () => void;
+  id: string;
+  project?: ProjectDetail;
+}) {
+  return props.open ? <PublishPanel key={props.id} {...props} /> : null;
+}
+function PublishFrame({
+  inline,
+  children,
+  ...props
+}: {
+  inline?: boolean;
+  children: ReactNode;
+  title: string;
+  titleClassName?: string;
+  onClose: () => void;
+  width: number;
+}) {
+  return inline ? (
+    <section className="panel panel-pad publish-panel">{children}</section>
+  ) : (
+    <Modal {...props}>{children}</Modal>
+  );
+}
+export function PublishPanel({
   open,
   onClose,
   id,
   project: projectProp,
+  inline = false,
 }: {
   open: boolean;
   onClose: () => void;
   id: string;
   project?: ProjectDetail;
+  inline?: boolean;
 }) {
   // project 缺省时按 id 拉 detail(「我的作品」列表页用法);画布页传入则零请求
   const detailQuery = useCreatorProject(id);
@@ -46,7 +74,11 @@ export function PublishModal({
   const offline = useOfflineProject(id);
   const [changelog, setChangelog] = useState("");
   const [visibility, setVisibility] = useState(projectProp?.visibility);
-  const [coverAssetId, setCoverAssetId] = useState<string | null | undefined>(projectProp?.coverAssetId);
+  const [coverAssetId, setCoverAssetId] = useState<string | null | undefined>(
+    projectProp?.coverAssetId,
+  );
+  const [metaBusy, setMetaBusy] = useState(false);
+  const metaLock = useRef(false);
   const [metaMsg, setMetaMsg] = useState<string | null>(null);
   // detail 异步到达时回填本地态(只回填一次,用户已改则不覆盖)
   const [hydrated, setHydrated] = useState(Boolean(projectProp));
@@ -68,34 +100,78 @@ export function PublishModal({
     .filter((f) => f.kind === "image" && f.url)
     .filter((f, i, arr) => arr.findIndex((x) => x.assetId === f.assetId) === i);
 
-  const patchProject = async (patch: { visibility?: typeof visibility; coverAssetId?: string | null }) => {
+  const patchProject = async (patch: {
+    visibility?: typeof visibility;
+    coverAssetId?: string | null;
+    allowRemix?: boolean;
+  }) => {
+    if (metaLock.current) return;
+    metaLock.current = true;
+    setMetaBusy(true);
     try {
       if (!project) return;
-      const updated = await api.creatorUpdateProject(id, { ...patch, baseRevision: metaRevision.current || project.revision });
+      const updated = await api.creatorUpdateProject(id, {
+        ...patch,
+        baseRevision: metaRevision.current || project.revision,
+      });
       metaRevision.current = updated.revision;
       detailQuery.refetch();
       setMetaMsg("已保存");
     } catch (err) {
       setMetaMsg((err as Error).message || "保存失败");
+      setVisibility(project?.visibility);
+      setCoverAssetId(project?.coverAssetId);
+    } finally {
+      metaLock.current = false;
+      setMetaBusy(false);
     }
   };
 
   if (!open) return null;
   if (!project) {
     return (
-      <Modal title="发布作品" titleClassName="modal-title-brand" onClose={onClose} width={520}>
+      <PublishFrame
+        inline={inline}
+        title="发布作品"
+        titleClassName="modal-title-brand"
+        onClose={onClose}
+        width={520}
+      >
         <div className="graph-panel">
-          <p className="graph-panel-hint">{detailQuery.error ? `加载失败:${(detailQuery.error as Error).message}` : "加载作品信息…"}</p>
+          <p className="graph-panel-hint">
+            {detailQuery.error
+              ? `加载失败:${(detailQuery.error as Error).message}`
+              : "加载作品信息…"}
+          </p>
         </div>
-      </Modal>
+      </PublishFrame>
     );
   }
   return (
-    <Modal title="发布作品" titleClassName="modal-title-brand" onClose={onClose} width={520}>
+    <PublishFrame
+      inline={inline}
+      title="发布作品"
+      titleClassName="modal-title-brand"
+      onClose={onClose}
+      width={520}
+    >
       <div className="graph-panel">
+        {inline && (
+          <div className="publish-intro">
+            <div>
+              <div className="eyebrow">READY TO SHARE</div>
+              <h2>{project.title}</h2>
+              <p className="hint">
+                {project.synopsis || "发布后，观众将从这里走进你的故事。"}
+              </p>
+            </div>
+            {project.coverUrl && <img src={project.coverUrl} alt="当前封面" />}
+          </div>
+        )}
         <label className="graph-panel-hint">可见性</label>
         <Select<NonNullable<typeof visibility>>
           value={visibility ?? project.visibility}
+          disabled={metaBusy || publish.isPending}
           onChange={(next) => {
             setVisibility(next);
             void patchProject({ visibility: next });
@@ -112,7 +188,8 @@ export function PublishModal({
         <div className="cover-grid">
           <button
             type="button"
-            className={`cover-cell${(coverAssetId ?? project.coverAssetId) === null ? " selected" : ""}`}
+            disabled={metaBusy || publish.isPending}
+            className={`cover-cell${(coverAssetId === undefined ? project.coverAssetId : coverAssetId) === null ? " selected" : ""}`}
             onClick={() => {
               setCoverAssetId(null);
               void patchProject({ coverAssetId: null });
@@ -124,7 +201,8 @@ export function PublishModal({
             <button
               type="button"
               key={`${f.assetId}:${f.variant ?? ""}`}
-              className={`cover-cell${(coverAssetId ?? project.coverAssetId) === f.assetId ? " selected" : ""}`}
+              disabled={metaBusy || publish.isPending}
+              className={`cover-cell${(coverAssetId === undefined ? project.coverAssetId : coverAssetId) === f.assetId ? " selected" : ""}`}
               title={f.path}
               onClick={() => {
                 setCoverAssetId(f.assetId);
@@ -138,7 +216,7 @@ export function PublishModal({
         </div>
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
-          版本说明(changelog,可空)
+          版本更新说明(可选)
         </label>
         <input
           className="graph-panel-textarea"
@@ -149,20 +227,41 @@ export function PublishModal({
           onChange={(e) => setChangelog(e.target.value)}
         />
 
-        {publish.error ? <p className="form-error">{(publish.error as Error).message}</p> : null}
+        <label className="publish-remix">
+          <input
+            type="checkbox"
+            checked={project.allowRemix}
+            disabled={metaBusy || publish.isPending}
+            onChange={(e) =>
+              void patchProject({ allowRemix: e.target.checked })
+            }
+          />
+          <span>
+            允许其他创作者改编<small>保留作者、来源与发布版本信息。</small>
+          </span>
+        </label>
+        {publish.error ? (
+          <p className="form-error">{(publish.error as Error).message}</p>
+        ) : null}
         {publish.isSuccess ? (
           <div className="publish-celebrate">
             <span className="celebrate-title">梦起千章</span>
-            <span className="celebrate-sub">已发布 v{publish.data.version},作品涌入公开之海;玩家存档按版本隔离,重开会开新档。</span>
+            <span className="celebrate-sub">
+              已发布 v{publish.data.version}
+              ,已按当前可见范围生效。新版本将使用独立存档。
+            </span>
           </div>
         ) : null}
         {metaMsg ? <p className="graph-panel-hint">{metaMsg}</p> : null}
 
-        <div className="graph-panel-actions" style={{ display: "flex", gap: 8 }}>
+        <div
+          className="graph-panel-actions"
+          style={{ display: "flex", gap: 8 }}
+        >
           <button
             type="button"
             className="graph-btn primary"
-            disabled={publish.isPending}
+            disabled={publish.isPending || metaBusy || offline.isPending}
             onClick={() => publish.mutate(changelog.trim() || undefined)}
           >
             {project.status === "published" ? "发布新版本" : "发布"}
@@ -171,8 +270,12 @@ export function PublishModal({
             <button
               type="button"
               className="graph-btn danger"
-              disabled={offline.isPending}
-              onClick={() => offline.mutate(undefined, { onSuccess: () => setMetaMsg("已下线(版本保留)") })}
+              disabled={offline.isPending || metaBusy || publish.isPending}
+              onClick={() =>
+                offline.mutate(undefined, {
+                  onSuccess: () => setMetaMsg("已下线(版本保留)"),
+                })
+              }
             >
               下线
             </button>
@@ -184,36 +287,69 @@ export function PublishModal({
 
         <ExportSection id={id} project={project} />
       </div>
-    </Modal>
+    </PublishFrame>
   );
 }
 
 /** 导出 Mac 应用(ADR-034):入队 → 轮询 → 下载链接。重导出=新建任务(失败/完成都可再导)。 */
-function ExportSection({ id, project }: { id: string; project: ProjectDetail }) {
+function ExportSection({
+  id,
+  project,
+}: {
+  id: string;
+  project: ProjectDetail;
+}) {
   const createExport = useCreateProjectExport(id);
   const { data } = useProjectExports(id);
   const latest: ExportJob | undefined = data?.items[0];
   const neverPublished = project.status === "draft";
 
   return (
-    <div style={{ marginTop: 18, borderTop: "1px solid var(--line, #2a3340)", paddingTop: 14 }}>
+    <div
+      style={{
+        marginTop: 18,
+        borderTop: "1px solid var(--line, #2a3340)",
+        paddingTop: 14,
+      }}
+    >
       <label className="graph-panel-hint">离线产物 · Mac 应用(.app)</label>
       {neverPublished ? (
-        <p className="graph-panel-hint">发布后可将版本快照导出为可分发的 Mac 应用。</p>
+        <p className="graph-panel-hint">
+          发布后可将版本快照导出为可分发的 Mac 应用。
+        </p>
       ) : (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            marginTop: 8,
+          }}
+        >
           <button
             type="button"
             className="graph-btn"
-            disabled={createExport.isPending || latest?.status === "pending" || latest?.status === "running"}
-            onClick={() => createExport.mutate(undefined, { onError: () => undefined })}
+            disabled={
+              createExport.isPending ||
+              latest?.status === "pending" ||
+              latest?.status === "running"
+            }
+            onClick={() =>
+              createExport.mutate(undefined, { onError: () => undefined })
+            }
           >
             导出 Mac 应用
           </button>
-          {latest ? <ExportStatus job={latest} /> : <span className="graph-panel-hint">尚未导出过</span>}
+          {latest ? (
+            <ExportStatus job={latest} />
+          ) : (
+            <span className="graph-panel-hint">尚未导出过</span>
+          )}
         </div>
       )}
-      {createExport.error ? <p className="form-error">{(createExport.error as Error).message}</p> : null}
+      {createExport.error ? (
+        <p className="form-error">{(createExport.error as Error).message}</p>
+      ) : null}
     </div>
   );
 }
@@ -222,14 +358,21 @@ function ExportStatus({ job }: { job: ExportJob }) {
   if (job.status === "pending" || job.status === "running") {
     return (
       <span className="graph-panel-hint">
-        v{job.version} 构建中…(打包资产 + Flutter 构建,首次约数分钟)
+        v{job.version} 构建中…(可在任务队列查看进度)
       </span>
     );
   }
   if (job.status === "failed") {
-    return <span className="form-error">v{job.version} 导出失败:{job.error ?? "未知原因"}</span>;
+    return (
+      <span className="form-error">
+        v{job.version} 导出失败:{job.error ?? "未知原因"}
+      </span>
+    );
   }
-  const mb = job.totalBytes != null ? ` · ${(job.totalBytes / 1048576).toFixed(1)}MB 资产` : "";
+  const mb =
+    job.totalBytes != null
+      ? ` · ${(job.totalBytes / 1048576).toFixed(1)} MB`
+      : "";
   return (
     <span className="graph-panel-hint">
       v{job.version} 就绪 ·{" "}

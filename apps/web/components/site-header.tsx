@@ -2,6 +2,7 @@
 
 import { useCan, useMe } from "@actiwave/api/react";
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath } from "@/lib/immersive";
@@ -32,7 +33,10 @@ function Avatar({
   }
   const initial = (nickname || username).trim().charAt(0).toUpperCase() || "?";
   return (
-    <span className="avatar-fallback" style={{ background: pickColor(username) }}>
+    <span
+      className="avatar-fallback"
+      style={{ background: pickColor(username) }}
+    >
       {initial}
     </span>
   );
@@ -44,46 +48,99 @@ function Avatar({
  * token 三态:undefined=水合中(占位防闪动) / null=未登录 / string=已登录。
  */
 export function SiteHeader() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (!menu.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        menu.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+    };
+    if (!menuOpen) return;
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menuOpen]);
   const token = useToken();
   const me = useMe(typeof token === "string");
   const canAdmin = useCan("/admin", typeof token === "string");
   // 沉浸式路由(画布等)隐藏顶部栏,让内容铺满视口
-  if (isImmersivePath(usePathname())) return null;
+  if (isImmersivePath(pathname)) return null;
 
   return (
-    <nav className="site-nav">
+    <nav className="site-nav" aria-label="主导航">
+      <button
+        type="button"
+        className="mobile-menu-toggle"
+        aria-label="打开导航"
+        onClick={() => window.dispatchEvent(new Event("actiwave:menu"))}
+      >
+        ☰
+      </button>
       <Link className="brand" href="/" aria-label="凌波 ActiWave 首页">
-        <BrandLogo size={26} />
-        <span className="brand-word">
-          凌波 <em>ActiWave</em>
+        <BrandLogo wordmark />
+        <span className="brand-compact">
+          <BrandLogo size={36} />
         </span>
       </Link>
       <Link href="/" className="site-nav-link">
         作品
       </Link>
+      <form className="header-search" action="/" method="get" role="search">
+        <input
+          name="q"
+          aria-label="搜索公开作品"
+          placeholder="搜索公开作品…"
+          maxLength={100}
+        />
+        <button type="submit" aria-label="搜索">
+          ⌕
+        </button>
+      </form>
       <span className="spacer" />
+      <Link className="btn btn-primary nav-create" href="/create/new">
+        ＋ 开始创作
+      </Link>
       {token === null && (
         <>
           <Link href="/login">登录</Link>
           <Link href="/register">注册</Link>
         </>
       )}
-      {token === undefined && <span className="avatar-placeholder" aria-hidden />}
+      {token === undefined && (
+        <span className="avatar-placeholder" aria-hidden />
+      )}
       {typeof token === "string" &&
         (me.data ? (
-          <div className="user-menu">
+          <div
+            ref={menu}
+            className={`user-menu${menuOpen ? " menu-open" : ""}`}
+          >
             <button
               type="button"
               className="user-trigger"
               aria-haspopup="menu"
               aria-label="打开用户菜单"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
             >
               <Avatar
                 nickname={me.data.nickname}
                 username={me.data.username}
                 avatarUrl={me.data.avatarUrl}
               />
-              <span className="user-name">{me.data.nickname || me.data.username}</span>
+              <span className="user-name">
+                {me.data.nickname || me.data.username}
+              </span>
               <span className="caret" aria-hidden>
                 ▾
               </span>

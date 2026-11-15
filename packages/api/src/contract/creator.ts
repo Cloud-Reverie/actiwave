@@ -48,6 +48,22 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
+/** Read-only overview; counts refer to the current draft, never the published snapshot. */
+export type ProjectOverview = {
+  project: ProjectDetail;
+  stats: { characters:number; scenes:number; items:number; custom:number; shots:number; beats:number; endings:number; storylines:number; variables:number };
+};
+export const ProjectOverviewSchema: z.ZodType<ProjectOverview> = z.object({
+  project: ProjectDetailSchema,
+  stats: z.object({ characters:z.number().int().nonnegative(), scenes:z.number().int().nonnegative(), items:z.number().int().nonnegative(), custom:z.number().int().nonnegative(), shots:z.number().int().nonnegative(), beats:z.number().int().nonnegative(), endings:z.number().int().nonnegative(), storylines:z.number().int().nonnegative(), variables:z.number().int().nonnegative() }),
+});
+export const ProjectListQuerySchema = PaginationQuerySchema.extend({
+  q: z.string().trim().max(100).optional(),
+  status: z.enum(PROJECT_STATUS_VALUES).optional(),
+  visibility: z.enum(PROJECT_VISIBILITY_VALUES).optional(),
+});
+export type ProjectListQuery = z.infer<typeof ProjectListQuerySchema>;
+
 // ---------- 输入 ----------
 
 export const ProjectCreateSchema = z.object({
@@ -170,9 +186,14 @@ export const creatorProjectListEndpoint = defineEndpoint({
   summary: "我的作品列表(当前用户,分页)",
   tag: "创作端",
   auth: true,
-  query: PaginationQuerySchema,
+  query: ProjectListQuerySchema,
   response: PagedSchema(ProjectSummarySchema),
   successStatus: 200,
+});
+
+export const creatorProjectOverviewEndpoint = defineEndpoint({
+  method:"GET", path:"/api/creator/projects/{id}/overview", summary:"作品概览与草稿统计", tag:"创作端", auth:true,
+  params:{id:z.uuid()}, response:ProjectOverviewSchema, successStatus:200, extraErrors:{404:"作品不存在(或不属于你)"},
 });
 
 export const creatorProjectCreateEndpoint = defineEndpoint({
@@ -692,6 +713,7 @@ export type CastSaveInput = z.infer<typeof CastSaveSchema>;
 export const castSaveEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/cast', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '原子保存主角编排及新剧情线', body: CastSaveSchema, response: StorylinesViewSchema, successStatus: 200 });
 export const migrateContentEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/migrate-content', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '显式迁移旧内容(读取不回写)', response: z.object({ ok: z.boolean() }), successStatus: 200 });
 export const creatorEndpoints: EndpointDef[] = [
+  creatorProjectOverviewEndpoint,
   castSaveEndpoint,
   migrateContentEndpoint,
   creatorProjectListEndpoint,

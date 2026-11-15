@@ -7,6 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Loading } from "@/components/loading";
 import { RoleCheckboxGroup } from "@/components/role-checkbox-group";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 /** 管理端 · 角色编辑:key 不可改;显示名与继承(直接上级)可配置(ADR-011) */
 export default function EditRolePage() {
@@ -20,6 +21,14 @@ export default function EditRolePage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const currentInherits = inherits ?? role?.inherits ?? [];
+  useUnsavedChanges(
+    Boolean(
+      role &&
+        ((name !== null && name !== role.name) ||
+          JSON.stringify([...currentInherits].sort()) !==
+            JSON.stringify([...(role.inherits ?? [])].sort())),
+    ),
+  );
 
   const toggleInherit = (parentKey: string) => {
     setInherits(
@@ -77,7 +86,8 @@ export default function EditRolePage() {
               />
             </fieldset>
             <p className="hint">
-              不继承 user 则该角色账号没有自助接口权限(如改资料)。继承关系成环会被拒绝。
+              不继承 user
+              则该角色账号没有自助接口权限(如改资料)。继承关系成环会被拒绝。
             </p>
             <p className="hint">
               自有规则:
@@ -85,7 +95,9 @@ export default function EditRolePage() {
                 ? role.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
                 : "无"}
               　
-              <Link href={`/admin/roles/${role.key}/rules`}>管理路径规则 →</Link>
+              <Link href={`/admin/roles/${role.key}/rules`}>
+                管理路径规则 →
+              </Link>
             </p>
             {formError && <p className="form-error">{formError}</p>}
             <button type="submit" disabled={updateRole.isPending}>
