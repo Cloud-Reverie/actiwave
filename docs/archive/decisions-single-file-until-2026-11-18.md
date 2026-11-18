@@ -94,14 +94,14 @@
 
 ## ADR-013 · 项目更名「ActiWave · 凌波」(2026-09-05)
 
-- 背景:项目由此前定名「千幕」(ADR-001)更名——新品牌 **ActiWave · 凌波**,描述「AI原生互动影游创作平台」;中文 slogan「凌波逐浪,梦起千章」,英文 slogan「Act on waves, where stories rise.」;新域名 actiwave.ai,新服务器 198.44.55.217。
+- 背景:项目由此前定名「千幕」(ADR-001)更名——新品牌 **ActiWave · 凌波**,描述「AI原生互动影游创作平台」;中文 slogan「凌波逐浪,梦起千章」,英文 slogan「Act on waves, where stories rise.」;新域名 actiwave.ai,新服务器(地址见工作区 memory/production-server.md)。
 - 决策:① 包名空间 `@qianmu/*` → `@actiwave/*`,标识符全小写 `actiwave`,品牌书写 `ActiWave · 凌波`;② 一切用户可见文案(站点标题/登录注册/API 文档/健康检查 service 名/库包头注释)随新品牌;③ 基础设施同步:DB/容器/卷名 actiwave、部署目录 /opt/actiwave、nginx conf nginx-actiwave.conf;④ 历史文档(ADR-001~012、pitfalls 旧条目)不改写——记录当时事实。
 - 连带发现与修复:P-20(postgres 无 require 条件 × Node 23.3+ require(esm) 解析变化)与 P-21(改名后须干净重建)。
-- 部署迁移:老服务器(qianmu.softwind.cn / 8.153.149.81)不再更新,新服务器首次部署需 DNS A 记录生效后 certbot 首签(见 scripts/deploy.sh 头注);本地 dev 数据随旧卷弃用重建。
+- 部署迁移:老服务器(旧域名与地址见工作区 memory/archive)不再更新,新服务器首次部署需 DNS A 记录生效后 certbot 首签(见 scripts/deploy.sh 头注);本地 dev 数据随旧卷弃用重建。
 
 ## ADR-014 · 独占服务器部署拓扑:CF 代理 + 宿主 nginx(2026-09-05)
 
-- 背景:新服务器 198.44.55.217(Rocky 9,6C/5.5G)起初与 Dify 共存(Dify nginx 占 80/443),曾按「Dify nginx 按 Host 分流」方案设计;用户拍板 Dify 下线,服务器独占。
+- 背景:新服务器(地址见工作区 memory/production-server.md)(Rocky 9,6C/5.5G)起初与 Dify 共存(Dify nginx 占 80/443),曾按「Dify nginx 按 Host 分流」方案设计;用户拍板 Dify 下线,服务器独占。
 - 决策(业界通用形态):Cloudflare 代理(橙云,A 记录已指向源机)+ 源站宿主 nginx 监听 80/443 + Let's Encrypt 证书(acme.sh DNS-01,CF API Token 注入,含 *.actiwave.ai 通配,自动续期 reload nginx)+ 反代 127.0.0.1:3001(server)/3002(web)。80 与 443 都直接服务内容——CF zone SSL 无论 Flexible 还是 Full(strict)都可用,源站不做 http→https 跳转(Flexible 下会成环),浏览器侧跳转交给 CF Always Use HTTPS。
 - 否决/弃用:与 Dify nginx 共存分流方案(耦合两系统,弃);容器化 nginx 绑 bridge 网关 IP 方案(多一层无谓间接,弃);CF Tunnel(建 tunnel 需额外权限,标准 nginx 足够)。
 - Dify 处置:`docker compose down`(数据保留:/opt/dify 目录与 docker 卷,可恢复);ollama systemctl stop+disable。恢复方式:cd /opt/dify/docker && docker compose up -d。
