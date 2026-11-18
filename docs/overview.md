@@ -10,7 +10,7 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 
 ## 当前能走通的链路
 
-注册 → 自助开通创作者 → 新建向导（AI 生成设定、人物、剧情）→ 人物与场景图组、拍级首帧和视频生成 → 分支图与分镜编辑 → 草稿试玩 → 发布到站内 → 匿名玩家游玩 → 导出 macOS App。
+注册 → 凭邀请码开通创作者（或管理员授予）→ 新建向导（AI 生成设定、人物、剧情）→ 人物与场景图组、拍级首帧和视频生成 → 分支图与分镜编辑 → 草稿试玩 → 发布到站内 → 匿名玩家游玩 → 导出 macOS App。
 
 线上有三部公开作品：《雾都疑云》《长夜烬明》《雨停之前》。
 
@@ -32,7 +32,7 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 
 完整审计报告：<https://claude.ai/artifact/DEPQsvgsF66kVq99ksULrG>。摘要：
 
-- **运行时**：无视频的拍背景不随场景切换；玩家字幕显示的是分镜"情节描述"并带 `@` 标记；台词里提到的人物也会上立绘。见 [architecture/runtime-and-export.md](architecture/runtime-and-export.md)。
+- **运行时**：背景换场、字幕显示情节描述、台词提及人物上立绘三个问题已于 2026-11-18 在引擎修复；部署新版 web 后对已发布作品生效，已导出的 App 需重新导出。见 [architecture/runtime-and-export.md](architecture/runtime-and-export.md)。
 - **运维**：生产备份关闭，数据库与全部媒体在单台 VPS 本地卷；部署在生产机现场构建。
 - **安全与成本**：源站 80/443 可直连，限流可伪造绕过；预算默认 shadow（只记录不拦截）；令牌存 localStorage、7 天有效。
 - **合规**：无内容审核、举报下架、AI 生成标注。

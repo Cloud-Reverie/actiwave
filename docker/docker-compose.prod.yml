@@ -39,6 +39,8 @@ services:
       DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
       JWT_SECRET: ${JWT_SECRET:?需要在 .env 提供}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      # 自助开通创作者邀请码(ADR-045):逗号分隔;留空=关闭,只能管理员授予;"*"=开放
+      CREATOR_INVITE_CODES: ${CREATOR_INVITE_CODES:-}
       # 渠道密钥 AES 加解密密钥(与 agent 必须同值)
       APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
       # builder 构建机鉴权(ADR-034 远程模式;构建机出站轮询领任务/交产物)

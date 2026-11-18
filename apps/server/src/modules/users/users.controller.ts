@@ -1,7 +1,9 @@
 import { Body, Controller, Get, HttpCode, Patch, Post, Query } from "@nestjs/common";
 import {
   authCanQuerySchema,
+  BecomeCreatorSchema,
   ChangePasswordSchema,
+  type BecomeCreatorInput,
   UpdateMeSchema,
   type AuthCanQuery,
   type ChangePasswordInput,
@@ -37,10 +39,13 @@ export class UsersController {
     return this.users.updateMe(user.id, patch);
   }
 
-  /** 自助开通创作者(幂等) */
+  /** 自助开通创作者(幂等;配置了邀请码时须提交其一) */
   @Post("me/become-creator")
-  async becomeCreator(@CurrentUser() user: AuthUser): Promise<PublicUser> {
-    return this.users.becomeCreator(user.id);
+  async becomeCreator(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(BecomeCreatorSchema)) input: BecomeCreatorInput,
+  ): Promise<PublicUser> {
+    return this.users.becomeCreator(user.id, input.inviteCode);
   }
 
   /** 自助改密(ADR-041):验旧密码后更新;旧 token 不主动失效(≤7 天自然过期) */

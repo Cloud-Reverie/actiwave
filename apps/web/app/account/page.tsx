@@ -40,6 +40,7 @@ function AccountCard() {
   const updateMe = useUpdateMe();
   const becomeCreator = useBecomeCreator();
   const [formError, setFormError] = useState<string | null>(null);
+  const [inviteCode, setInviteCode] = useState("");
   const [saved, setSaved] = useState(false);
   const [form, setForm] = useState<{ nickname: string; gender: Gender } | null>(
     null,
@@ -128,22 +129,35 @@ function AccountCard() {
         )}
 
         {!me.roles.includes("creator") && (
-          <button
-            className="ghost"
-            disabled={becomeCreator.isPending}
-            onClick={async () => {
-              setFormError(null);
-              try {
-                await becomeCreator.mutateAsync();
-              } catch (err) {
-                setFormError(
-                  err instanceof ApiError ? err.message : "开通失败,请重试",
-                );
-              }
-            }}
-          >
-            {becomeCreator.isPending ? "开通中…" : "成为创作者"}
-          </button>
+          <>
+            <label>
+              <span>创作者邀请码</span>
+              <input
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="没有邀请码可留空"
+                maxLength={64}
+                autoComplete="off"
+              />
+            </label>
+            <button
+              className="ghost"
+              disabled={becomeCreator.isPending}
+              onClick={async () => {
+                setFormError(null);
+                try {
+                  const code = inviteCode.trim();
+                  await becomeCreator.mutateAsync(code ? { inviteCode: code } : {});
+                } catch (err) {
+                  setFormError(
+                    err instanceof ApiError ? err.message : "开通失败,请重试",
+                  );
+                }
+              }}
+            >
+              {becomeCreator.isPending ? "开通中…" : "成为创作者"}
+            </button>
+          </>
         )}
         {me.roles.includes("creator") && (
           <p className="hint">

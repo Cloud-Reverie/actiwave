@@ -1,6 +1,7 @@
-import { BadRequestException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { Gender, PublicUser, UpdateMeInput } from "@actiwave/api";
+import { env } from "../../config";
 import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import type { UserRow } from "@actiwave/db";
@@ -137,10 +138,28 @@ export class UsersService {
     return toPublicUser(user, await this.repo.roleKeysOf(id));
   }
 
-  /** 自助开通创作者:授予 creator 角色(幂等),返回更新后的用户 */
-  async becomeCreator(id: string): Promise<PublicUser> {
+  /**
+   * 自助开通创作者:授予 creator 角色(幂等),返回更新后的用户。
+   * 创作者可调用付费生成,门槛由 CREATOR_INVITE_CODES 控制(null=开放,[]=关闭,否则校验邀请码)。
+   */
+  async becomeCreator(
+    id: string,
+    inviteCode?: string,
+    allowedCodes: readonly string[] | null = env.CREATOR_INVITE_CODES,
+  ): Promise<PublicUser> {
     const user = await this.repo.findById(id);
     if (!user) throw new NotFoundException("用户不存在");
+    const roles = await this.repo.roleKeysOf(id);
+    if (roles.includes("creator")) return toPublicUser(user, roles); // 幂等:已开通不再校验
+    if (allowedCodes !== null) {
+      if (allowedCodes.length === 0) {
+        throw new ForbiddenException("暂未开放自助开通创作者,请联系管理员");
+      }
+      if (!inviteCode || !allowedCodes.includes(inviteCode)) {
+        log.warn(`开通创作者邀请码无效`, { userId: user.id, username: user.username });
+        throw new ForbiddenException("邀请码无效");
+      }
+    }
     const roleKeys = await this.repo.grantRole(id, "creator");
     await this.casbin.reload(); // 角色绑定变更 → 策略即时生效
     return toPublicUser(user, roleKeys);

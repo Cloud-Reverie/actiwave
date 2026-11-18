@@ -219,12 +219,19 @@ export const updateMeEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
+/** POST /users/me/become-creator:服务端配置了邀请码时必须提交其一 */
+export const BecomeCreatorSchema = z
+  .object({ inviteCode: z.string().trim().max(64).optional() })
+  .default({});
+export type BecomeCreatorInput = z.infer<typeof BecomeCreatorSchema>;
+
 export const becomeCreatorEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/users/me/become-creator",
-  summary: "自助开通创作者(幂等)",
+  summary: "自助开通创作者(幂等;服务端可要求邀请码)",
   tag: "用户",
   auth: true,
+  body: BecomeCreatorSchema,
   response: PublicUserSchema,
   successStatus: 201,
 });

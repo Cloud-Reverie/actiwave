@@ -8,6 +8,7 @@ import { api } from "./client";
 import type {
   AdminCreateUserInput,
   AdminUpdateUserInput,
+  BecomeCreatorInput,
   ChangePasswordInput,
   LoginInput,
   ProjectCreateInput, ProjectListQuery,
@@ -75,7 +76,7 @@ export function useLogin() {
 export function useBecomeCreator() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.becomeCreator(),
+    mutationFn: (input?: BecomeCreatorInput) => api.becomeCreator(input),
     onSuccess: (user) => qc.setQueryData(meQueryKey, user),
   });
 }

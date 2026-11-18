@@ -93,6 +93,7 @@ import {
   type AdminUpdateUserInput,
   type AdminUserPage,
   type AuthResult,
+  type BecomeCreatorInput,
   type ChangePasswordInput,
   type LoginInput,
   type PublicUser,
@@ -319,8 +320,8 @@ export const api = {
     request("POST", authLoginEndpoint.path, input).then((d) => AuthResultSchema.parse(d)),
   me: (): Promise<PublicUser> => request("GET", meEndpoint.path),
   /** 自助开通创作者(幂等) */
-  becomeCreator: (): Promise<PublicUser> =>
-    request("POST", becomeCreatorEndpoint.path).then((d) => PublicUserSchema.parse(d)),
+  becomeCreator: (input: BecomeCreatorInput = {}): Promise<PublicUser> =>
+    request("POST", becomeCreatorEndpoint.path, input).then((d) => PublicUserSchema.parse(d)),
   updateMe: (patch: UpdateMeInput): Promise<PublicUser> =>
     request("PATCH", updateMeEndpoint.path, patch),
   /** 自助改密(ADR-041):旧密码错 400 */

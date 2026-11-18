@@ -32,11 +32,22 @@ const EnvSchema = z.object({
     .default(isProduction ? "http://web:3002" : "http://localhost:3002"),
   /** CORS allowlist,逗号分隔(ADR-041:dev/prod 分环境;空=不注册跨域) */
   CORS_ORIGINS: z.string().optional(),
+  /**
+   * 自助开通创作者的邀请码,逗号分隔;"*"=不要邀请码、任何人可开通。
+   * 未设置时:开发/测试默认开放,生产默认关闭(只能由管理员在后台授予 creator)。
+   */
+  CREATOR_INVITE_CODES: z.string().optional(),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
     .optional(),
 });
+
+function parseInviteCodes(value: string | undefined, production: boolean): string[] | null {
+  if (value === undefined) return production ? [] : null;
+  const codes = value.split(",").map((s) => s.trim()).filter(Boolean);
+  return codes.includes("*") ? null : codes;
+}
 
 const raw: Record<string, string | undefined> = { ...process.env };
 // 开发默认值(prod 不给:缺项走统一报错退出)
@@ -84,6 +95,8 @@ export const env = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
+  /** 自助开通创作者:null=开放;[]=关闭;否则须提交其中一个邀请码 */
+  CREATOR_INVITE_CODES: parseInviteCodes(e.CREATOR_INVITE_CODES, isProduction),
   /** 日志级别(pino;默认 info) */
   LOG_LEVEL: e.LOG_LEVEL ?? "info",
 } as const;

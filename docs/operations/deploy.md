@@ -20,6 +20,7 @@
 | `BUILDER_TOKEN` | 构建机鉴权令牌 |
 | `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` | 首次 seed 管理员；之后修改不影响已存在账号 |
 | `JWT_EXPIRES_IN` | 令牌有效期，默认 7d |
+| `CREATOR_INVITE_CODES` | 自助开通创作者的邀请码，逗号分隔；留空=关闭（只能管理员授予），`*`=开放（ADR-045） |
 
 首次部署时脚本会生成随机值。server 启动时用 zod 校验环境变量，生产缺项或仍用开发默认值会直接退出。
 
