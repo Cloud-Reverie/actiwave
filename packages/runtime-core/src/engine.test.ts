@@ -189,6 +189,49 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(out.state.bgUrl).toBe("/img/alley.png");
   });
 
+  it("换场:本拍 @ 了新场景 → 背景切换,不再沿用上一场景(F1)", () => {
+    const b = singleLineBundle();
+    b.codex.push({ id: "room", name: "密室", type: "scene", portraitUrl: "/img/room.png" });
+    b.shots.s2!.beats = [beat("bt4", "@密室 里一片漆黑。@沈砚 潜入。")];
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }, { type: "SELECT_OPTION", optionId: "optA" }]);
+    const cmd = out.commands[0]!;
+    if (cmd.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(cmd.shot).toBe("s2");
+    expect(cmd.bgUrl).toBe("/img/room.png");
+    expect(out.state.bgUrl).toBe("/img/room.png");
+  });
+
+  it("旁白:纯图文无对白拍显示去掉 @ 的描述;slug 引用换成名字(F2)", () => {
+    const b = singleLineBundle();
+    b.shots.s1!.beats[0] = beat("bt1", "@alley 深夜。@沈砚 走进巷口");
+    const cmd = newGame(b).commands[0]!;
+    if (cmd.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(cmd.narration).toBe("雾巷深夜。沈砚走进巷口");
+    expect(cmd.narration).not.toContain("@");
+  });
+
+  it("旁白:有对白或有视频的拍不显示情节描述(F2)", () => {
+    const b = singleLineBundle();
+    b.shots.s1!.beats[0] = { ...beat("bt1", "@雾巷 深夜。@沈砚 走进巷口"), dialogue: [{ speaker: "沈砚", text: "有人吗?" }] };
+    const first = newGame(b).commands[0]!;
+    if (first.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(first.narration).toBe("");
+    const second = drive(b, [{ type: "ADVANCE" }]).commands[0]!; // bt2 带视频
+    if (second.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(second.narration).toBe("");
+  });
+
+  it("立绘:只取描述与说话人;对白正文里提到的人物不上立绘(F3)", () => {
+    const b = singleLineBundle();
+    b.shots.s1!.beats[0] = {
+      ...beat("bt1", "@雾巷 深夜。"),
+      dialogue: [{ speaker: "沈砚", text: "得去找 @顾晚秋 问问。" }],
+    };
+    const cmd = newGame(b).commands[0]!;
+    if (cmd.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(cmd.sprites.map((s) => s.entityId)).toEqual(["shen"]);
+  });
+
   it("拍视频透传:bundle 拍上的 videoUrl 进 RENDER_BEAT;无视频拍不帶该字段", () => {
     const b = singleLineBundle();
     const first = newGame(b).commands[0]!;

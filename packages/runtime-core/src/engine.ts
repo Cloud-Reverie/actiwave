@@ -10,6 +10,7 @@
  */
 import {
   extractMentions,
+  MENTION_RE,
   varKeyOf,
   SCHEMA_VERSION,
   type Beat,
@@ -205,33 +206,56 @@ function entityIndex(bundle: PlayBundle): EntityIndex {
   return idx;
 }
 
-/** 收集一拍的 @ 引用(描述+对白文本+speaker),按出现顺序去重 */
+/**
+ * 收集一拍"在场"的 @ 引用:情节描述 + 对白 speaker,按出现顺序去重。
+ * 对白正文里的 @ 只是提及(如"去找 @顾晚秋"),不代表人物在场,不参与画面推导。
+ */
 function beatMentions(beat: Beat): string[] {
-  const tokens = [beat.description, ...beat.dialogue.flatMap((l) => [l.speaker, l.text])].flatMap(extractMentions);
+  const tokens = [beat.description, ...beat.dialogue.map((l) => l.speaker)].flatMap(extractMentions);
+  // speaker 通常直接写实体名而不带 @
+  for (const l of beat.dialogue) if (l.speaker && !l.speaker.includes("@")) tokens.push(l.speaker);
   const out: string[] = [];
   for (const t of tokens) if (!out.includes(t)) out.push(t);
   return out;
 }
 
-/** 一拍的画面:背景=首个被 @ 的场景实体主图(无=沿用);立绘=被 @ 的人物实体(全身正面优先) */
+/**
+ * 一拍的画面:背景=本拍首个 @ 场景的主图,覆盖上一拍(本拍未 @ 场景则沿用);
+ * 立绘=在场人物(全身正面优先)。
+ */
 function presentBeat(
   bundle: PlayBundle,
   beat: Beat,
   prevBgUrl: string | undefined,
 ): { bgUrl?: string; sprites: SpriteView[] } {
   const idx = entityIndex(bundle);
-  let bgUrl = prevBgUrl;
+  let sceneBg: string | undefined;
   const sprites: SpriteView[] = [];
   for (const token of beatMentions(beat)) {
     const ent = idx.byToken.get(token);
     if (!ent) continue;
     if (ent.type === "scene") {
-      if (bgUrl === undefined && ent.portraitUrl) bgUrl = ent.portraitUrl; // 场景主图=establishing
+      if (sceneBg === undefined && ent.portraitUrl) sceneBg = ent.portraitUrl; // 场景主图=establishing
     } else if (ent.type === "character" && !sprites.some((s) => s.entityId === ent.id)) {
       sprites.push({ entityId: ent.id, name: ent.name, url: ent.fullFrontUrl ?? ent.portraitUrl });
     }
   }
-  return { bgUrl, sprites };
+  return { bgUrl: sceneBg ?? prevBgUrl, sprites };
+}
+
+/** 把 @ 引用还原成实体显示名(slug 引用换成名字);引用后紧跟中文时去掉分隔空格 */
+function stripMentions(text: string, idx: EntityIndex): string {
+  const re = new RegExp(`${MENTION_RE.source}( (?=[^\\x00-\\x7F]))?`, "g");
+  return text.replace(re, (_m, token: string) => idx.byToken.get(token)?.name ?? token).trim();
+}
+
+/**
+ * 玩家旁白:description 是给分镜/生成用的情节描述,不是台词。
+ * 有对白或有视频的拍不再重复显示;只有纯图文且无对白的拍,用去掉 @ 标记的描述兜底,避免文本框空白。
+ */
+function beatNarration(bundle: PlayBundle, beat: PlayBeat): string {
+  if (beat.dialogue.length > 0 || beat.videoUrl) return "";
+  return stripMentions(beat.description, entityIndex(bundle));
 }
 
 // ---------- 状态机 ----------
@@ -297,7 +321,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     beatIndex,
     bgUrl: present.bgUrl,
     sprites: present.sprites,
-    narration: beat.description,
+    narration: beatNarration(bundle, beat),
     dialogue: beat.dialogue,
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
