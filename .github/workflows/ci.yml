@@ -28,7 +28,6 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:5432/postgres
-      TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -41,3 +40,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm test:integration
+        env:
+          # job 上下文只能在 step 级 env 里引用(job 级 env 不支持)
+          TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
