@@ -3,13 +3,15 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo
 ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@10.0.0 --activate
+# pnpm 预装进基础层;依赖下载走 BuildKit 缓存目录 /pnpm/store(跨构建复用,不进镜像层)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ packages/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @actiwave/web...
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --filter @actiwave/web... --store-dir /pnpm/store
 COPY apps/web/ apps/web/
-RUN pnpm --filter @actiwave/web... run build
+# Next 增量编译缓存
+RUN --mount=type=cache,id=next-web-cache,target=/repo/apps/web/.next/cache pnpm --filter @actiwave/web... run build
 
 FROM node:22-bookworm-slim
 # pnpm workspace 下 next standalone 的结构是 <root>/apps/web/server.js,

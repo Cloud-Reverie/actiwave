@@ -76,6 +76,8 @@
 | P-50 | 播放器与导出 | 双缓冲槽内存原始 url,不可被 Blob 升级改写——否则 kick 比对永不匹配(换拍卡死) | 现行 |
 | P-51 | 播放器与导出 | Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10) | 现行 |
 | P-52 | 播放器与导出 | builder worker 跑 flutter:PATH 与 shell 陷阱 | 现行 |
+| P-69 | Docker、部署与生产运维 | Node 服务在容器里当 1 号进程，Nest 优雅停机后退不出，等满宽限期被强杀 | 现行 |
+| P-70 | Docker、部署与生产运维 | 服务器缺 buildx 时 compose 退回经典构建器，缓存目录不可用、构建阶段缓存被 image prune 清掉 | 现行 |
 
 ## 详情
 
@@ -338,6 +340,16 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 
 #### P-68 · 备份协调器的写挂载与快照生命周期(2026-10-30)
 Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写；本机实际测试仍是只读。生产协调器单独挂/backup-work写目录，server的监控卷保持只读。pg_export_snapshot必须保持原Repeatable Read事务存活直到pg_dump及对应文件清单捕获完成，不能先提交再传快照ID。备份串行锁使用reserve保留连接，GC租约用另一个连接续期，防止连接池切换或空闲回收使锁提前失效。
+
+#### P-69 · Node 服务在容器里当 1 号进程,Nest 优雅停机后退不出
+- 现象:部署时 server 容器要等满 `stop_grace_period`(60 秒)才被 SIGKILL(退出码 137),期间 API 不可用。
+- 根因:Nest `enableShutdownHooks()` 收到 SIGTERM 后先 `app.close()`,再移除自己的处理函数并给自己补发同一信号来退出;1 号进程没有处理函数时内核忽略 SIGTERM,补发无效,进程挂到被强杀。本机直接 `node dist/main.js` 不是 1 号进程,复现不出来。
+- 对策:compose 里 server/agent/web 都设 `init: true`(tini 当 1 号进程转发信号)。验证:`docker run --init` 下 `docker stop` 立即退出(143),不加则 137。
+
+#### P-70 · 服务器缺 buildx 时 compose 退回经典构建器
+- 现象:构建日志里镜像标签 `com.docker.compose.image.builder=classic`;Dockerfile 里的 `RUN --mount=type=cache` 不可用;多阶段构建的 build 阶段是无标签镜像,部署末尾 `docker image prune -f` 会把它当悬空镜像删掉,下次全量重建。
+- 对策:Rocky 上 `dnf install docker-buildx-plugin`(docker-ce 源),compose 自动改用 BuildKit。新服务器初始化时一并安装。
+- 附:`scripts/*.sh` 在 git 里没有执行权限时,`git archive` 出来的发布目录无法 `./scripts/deploy.sh`,已在 2026-11-18 补上可执行位。
 
 ### Web UI 与 React Flow
 

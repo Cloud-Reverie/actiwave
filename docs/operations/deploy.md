@@ -46,7 +46,7 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 
 注意：
 
-- 构建在生产机上进行，切换时有短暂中断。
+- 构建在生产机上进行（BuildKit；pnpm 下载与 Next 编译走缓存目录），切换时有几秒中断。Node 服务以 `init: true` 运行，停机不会卡满宽限期（P-69）。
 - 首次部署且数据库卷不存在时加 `--initial-deployment`；卷已存在时该参数会被拒绝。
 - 磁盘曾因镜像堆积打满导致 Postgres PANIC（P-48），脚本已固化清理，部署后看一眼 `df -h`。
 
@@ -54,7 +54,7 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 
 Rocky / RHEL 系（坑见 P-22）：
 
-1. 安装 Docker 与 nginx：`dnf install nginx`，`systemctl enable --now nginx`。
+1. 安装 Docker（含 `docker-buildx-plugin`，否则 compose 退回经典构建器、构建缓存失效，见 P-70）与 nginx：`dnf install nginx`，`systemctl enable --now nginx`。
 2. `firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload`。
 3. SELinux 放行反代：`setsebool -P httpd_can_network_connect on`。
 4. acme.sh 用 DNS-01（Cloudflare API Token）签发 `actiwave.ai` 与 `*.actiwave.ai`，证书安装到 `/etc/nginx/ssl/actiwave.ai/`，reloadcmd 设为 reload nginx。

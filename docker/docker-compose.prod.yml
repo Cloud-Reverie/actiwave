@@ -29,6 +29,8 @@ services:
       retries: 10
 
   server:
+    # node 不当 1 号进程:Nest 优雅停机最后会给自己补发 SIGTERM,1 号进程会忽略它,导致等满宽限期被强杀(P-69)
+    init: true
     stop_grace_period: 60s
     build:
       context: ..
@@ -75,6 +77,8 @@ services:
 
   # 生成 worker(ADR-019):消费队列做资产生成,产物写共享 storage volume;无 HTTP 面,不暴露端口
   agent:
+    # node 不当 1 号进程:Nest 优雅停机最后会给自己补发 SIGTERM,1 号进程会忽略它,导致等满宽限期被强杀(P-69)
+    init: true
     stop_grace_period: 60s
     build:
       context: ..
@@ -111,6 +115,8 @@ services:
         condition: service_healthy
 
   web:
+    # node 不当 1 号进程:Nest 优雅停机最后会给自己补发 SIGTERM,1 号进程会忽略它,导致等满宽限期被强杀(P-69)
+    init: true
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
