@@ -26,7 +26,7 @@ docker stop actiwave-integration-pg
 
 ## CI
 
-GitHub Actions 使用 Postgres 17 service 和健康检查，执行 frozen install、build、typecheck、unit、integration。集成测试不进入 Turbo 缓存。以实际 Actions 运行结果判定远端通过；本地同等命令通过不能代替远端状态。
+`.github/workflows/ci.yml` 定义了 GitHub Actions 流程（Postgres 17 service，执行 frozen install、build、typecheck、unit、integration；集成测试不进入 Turbo 缓存）。**注意：仓库托管在 Gitee，这个工作流目前从未运行过**，需要迁移到 Gitee Go 或镜像到 GitHub 后才生效。在此之前，以本地完整执行结果为准。
 
 ## 本地构建纪律
 

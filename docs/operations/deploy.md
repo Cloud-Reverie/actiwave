@@ -1,0 +1,87 @@
+# 部署与发布
+
+> 服务器地址、SSH 方式和生产凭据不写在这里，见工作区 `memory/production-server.md`。相关决策：ADR-014、ADR-041、ADR-042。
+
+## 生产形态
+
+- 一台 Linux VPS（Rocky Linux 9），Cloudflare 代理域名 actiwave.ai。
+- 宿主 nginx 监听 80/443（Let's Encrypt 证书由 acme.sh DNS-01 签发，路径 `/etc/nginx/ssl/actiwave.ai/`），配置源文件 `scripts/nginx-actiwave.conf`，由部署脚本安装，勿在服务器上手改。
+- docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`web` 四个容器；server/web 只绑 127.0.0.1。
+- 服务器目录：`/opt/actiwave/src`（同步的源码）、`/opt/actiwave/.env`（生产环境变量）、`/opt/actiwave/backups`（备份目录）。
+- 导出构建机不在 compose 中，是一台独立运行 `apps/builder` 的 macOS 机器。
+
+## 生产环境变量（/opt/actiwave/.env）
+
+| 变量 | 说明 |
+| --- | --- |
+| `PGPASSWORD` | Postgres 密码 |
+| `JWT_SECRET` | JWT 签名密钥；更换会让所有登录失效 |
+| `APP_SECRET` | 渠道密钥加解密根钥，server 与 agent 必须一致；更换前需重新加密已存渠道密钥 |
+| `BUILDER_TOKEN` | 构建机鉴权令牌 |
+| `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` | 首次 seed 管理员；之后修改不影响已存在账号 |
+| `JWT_EXPIRES_IN` | 令牌有效期，默认 7d |
+
+首次部署时脚本会生成随机值。server 启动时用 zod 校验环境变量，生产缺项或仍用开发默认值会直接退出。
+
+## 发布步骤
+
+推荐从已审核的提交导出干净目录再部署，避免把未提交的改动带上线：
+
+```bash
+cd code
+git archive HEAD | tar -x -C /tmp/actiwave-release
+cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
+```
+
+`scripts/deploy.sh` 依次执行：
+
+1. rsync 源码到服务器（排除 node_modules、.git、dist、.env 等）。
+2. 确保 `/opt/actiwave/.env` 存在。
+3. 给当前 server/web/agent 镜像打 `actiwave-rollback/<service>:previous` 标签，然后在服务器上 `docker compose build`。
+4. 备份（`BACKUP_ENABLED` 关闭时明确跳过）→ 自动执行数据库迁移与 seed（幂等）。迁移失败则中止，旧容器继续服务。
+5. `docker compose up -d` 切换。
+6. 安装 nginx 配置与 cron，`nginx -t` 后 reload。
+7. 源站 80/443 与公网 `/api/health/deep` 验证，清理悬空镜像并输出磁盘占用。
+
+注意：
+
+- 构建在生产机上进行，切换时有短暂中断。
+- 首次部署且数据库卷不存在时加 `--initial-deployment`；卷已存在时该参数会被拒绝。
+- 磁盘曾因镜像堆积打满导致 Postgres PANIC（P-48），脚本已固化清理，部署后看一眼 `df -h`。
+
+## 新服务器初始化（一次性）
+
+Rocky / RHEL 系（坑见 P-22）：
+
+1. 安装 Docker 与 nginx：`dnf install nginx`，`systemctl enable --now nginx`。
+2. `firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload`。
+3. SELinux 放行反代：`setsebool -P httpd_can_network_connect on`。
+4. acme.sh 用 DNS-01（Cloudflare API Token）签发 `actiwave.ai` 与 `*.actiwave.ai`，证书安装到 `/etc/nginx/ssl/actiwave.ai/`，reloadcmd 设为 reload nginx。
+5. 首次执行 `./scripts/deploy.sh --server=... --initial-deployment`。
+
+建议同时把 80/443 限制为只接受 Cloudflare 回源网段（当前未做，见审计 S3）。
+
+## 回滚
+
+应用回滚：把 `actiwave-rollback/<service>:previous` 重新打回 compose 使用的镜像标签后 `up -d`。数据库迁移不自动回退；有新迁移的版本回滚前必须确认旧代码与新表结构兼容。
+
+## 本地运行生产同构栈
+
+```bash
+./scripts/run.sh --location=docker            # 与生产同镜像 + nginx 容器，入口 http://localhost:8080
+./scripts/run.sh --location=docker --action=stop
+```
+
+## 构建机
+
+在 macOS 上（需 Flutter 与 Xcode）：
+
+```bash
+cd code/apps/builder
+BUILDER_REMOTE_URL=https://actiwave.ai BUILDER_UPLOAD_URL=<上传地址> BUILDER_TOKEN=<生产值> \
+  pnpm dev > /tmp/builder-prod.log 2>&1 &
+```
+
+停止时要连同 tsx 的子进程一起结束（`pkill -9 -f "tsx/dist/preflight"`），否则孤儿进程会继续领任务（P-23 同类）。改了 server/queue/api 包后需重新构建这些包再重启 builder。
+
+构建机离线时导出任务留在队列，上线后自动续跑。`BUILDER_UPLOAD_URL` 目前指向源站 HTTP 直连（绕过 Cloudflare 免费版约 100 MB 的上传限制），令牌明文传输，应改为 HTTPS。

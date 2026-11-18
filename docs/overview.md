@@ -1,0 +1,43 @@
+# 项目概览
+
+> 更新于 2026-11-18（接手审计后）。
+
+## 定位
+
+ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作与发布平台：创作者用 AI 生成世界观、人物场景图、分支剧情和拍级视频，手动精修后发布到站内供玩家在线游玩，也可以导出为独立 App。
+
+首发市场：**先出海**（2026-11-18 决定）。导出 App 是近期重点。
+
+## 当前能走通的链路
+
+注册 → 自助开通创作者 → 新建向导（AI 生成设定、人物、剧情）→ 人物与场景图组、拍级首帧和视频生成 → 分支图与分镜编辑 → 草稿试玩 → 发布到站内 → 匿名玩家游玩 → 导出 macOS App。
+
+线上有三部公开作品：《雾都疑云》《长夜烬明》《雨停之前》。
+
+## 完成度
+
+| 需求 | 状态 |
+| --- | --- |
+| 用户与权限 | 基本完成：用户名密码、三角色 RBAC（Casbin，可后台配置）、登录锁定、改密 |
+| AI 生产与交互微调 | 部分：文本、图片、视频可用，仅 MiniMax 一家；无配音、BGM 生成 |
+| 多平台打包 | 部分：仅 macOS（ad-hoc 签名），依赖外部构建机 |
+| 资产管理 | 部分：用户资产库可用；上传仅图片；通用资产/卡包未做 |
+| 付费、会员、分账 | 未开始（只有生成成本预算） |
+| 上架三方商店 | 未开始 |
+| 站内发布 | 基本完成；缺内容审核、作品详情页、评论评分 |
+
+详见 [product/requirements.md](product/requirements.md)。
+
+## 已知问题（2026-11-18 审计）
+
+完整审计报告：<https://claude.ai/artifact/DEPQsvgsF66kVq99ksULrG>。摘要：
+
+- **运行时**：无视频的拍背景不随场景切换；玩家字幕显示的是分镜"情节描述"并带 `@` 标记；台词里提到的人物也会上立绘。见 [architecture/runtime-and-export.md](architecture/runtime-and-export.md)。
+- **运维**：生产备份关闭，数据库与全部媒体在单台 VPS 本地卷；部署在生产机现场构建。
+- **安全与成本**：源站 80/443 可直连，限流可伪造绕过；预算默认 shadow（只记录不拦截）；令牌存 localStorage、7 天有效。
+- **合规**：无内容审核、举报下架、AI 生成标注。
+- **工程**：CI 写在 `.github/workflows`，但仓库托管在 Gitee，从未运行。
+
+## 技术栈速览
+
+pnpm + Turborepo monorepo；NestJS（Fastify）API；Next.js 15 单站点（公开区 / `/create` / `/admin`）；Postgres 17 + Drizzle；pg-boss 队列；纯 TS 运行时引擎；Flutter 导出播放器。详见 [architecture/overview.md](architecture/overview.md)。

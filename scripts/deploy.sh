@@ -5,9 +5,9 @@
 #
 # 拓扑(独占服务器):Cloudflare 代理 actiwave.ai → 源机(地址见 memory/production-server.md);
 #   宿主 nginx 监听 80/443(LE 证书,acme.sh DNS-01 自动续期)→ 反代 127.0.0.1 容器端口。
-# 服务器引导(一次性,见 memory/production-server.md):dnf install nginx;firewalld 放行 http/https;
+# 服务器引导(一次性,见 docs/operations/deploy.md「新服务器初始化」):dnf install nginx;firewalld 放行 http/https;
 #   setsebool -P httpd_can_network_connect on;acme.sh 签发证书。
-# 服务器引导(一次性,见 memory/production-server.md):dnf install nginx;firewalld 放行 http/https;
+# 服务器引导(一次性,见 docs/operations/deploy.md「新服务器初始化」):dnf install nginx;firewalld 放行 http/https;
 #   setsebool -P httpd_can_network_connect on;acme.sh 签发证书。
 # 用法: ./scripts/deploy.sh --server=root@x.x.x.x   (推荐;地址是环境知识,见 memory/production-server.md)
 #       DEPLOY_HOST=root@x.x.x.x ./scripts/deploy.sh(环境变量等价;--server 优先)

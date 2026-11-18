@@ -1,5 +1,5 @@
 /**
- * 生成适配器(ADR-019 / docs/agents.md §3):任务型产物生成统一接口。
+ * 生成适配器(ADR-019;现状见 docs/architecture/generation.md):任务型产物生成统一接口。
  * 与 LLM(令牌型)分离:产物是文件,调用方负责下载转存 storage、登记 assets。
  * 标准能力声明与降级引擎:视频(ADR-030)与图片(ADR-031)同构——
  * 适配器按模型名声明 capabilities(),调用方生成前过 degrade*Request()

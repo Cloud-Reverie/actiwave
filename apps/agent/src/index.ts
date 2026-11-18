@@ -1,5 +1,5 @@
 /**
- * apps/agent 入口:编排 worker(ADR-019 / docs/agents.md)。
+ * apps/agent 入口:编排 worker(ADR-019 / docs/architecture/generation.md)。
  * 纯常驻进程,无 HTTP 面;通信只走队列(入队方 server)+ 共享 DB(状态回写),
  * 禁止与 server 互调 REST。启动 = 连 DB → 起队列 → 注册 workers;
  * SIGINT/SIGTERM 优雅退出:停止取新任务,等待在途任务完成后关闭连接。

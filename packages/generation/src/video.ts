@@ -1,7 +1,7 @@
 /**
  * 视频生成标准层(ADR-030):能力声明 + 降级引擎。
  * 能力轴提炼自业界主流模型(Hailuo 2.3/02、S2V-01、MiniMax H3、可灵 3.0、
- * Seedance 2.0、Vidu Q3、Sora 2;选型矩阵见 docs/decisions.md ADR-030),
+ * Seedance 2.0、Vidu Q3、Sora 2;选型矩阵见 docs/adr/ADR-030.md),
  * 单源是各适配器的 capabilities() 声明——新渠道接入即声明,矩阵仅作参考。
  * 降级策略:参数级差异(时长档/提示词超长/音频开关等)自动适配并记录;
  * 语义级缺失(模型不收主体参考、参考与首尾帧互斥)返回 fatal 由调用方失败——

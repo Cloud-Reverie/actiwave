@@ -18,11 +18,9 @@ tmp/
 # 本地存储产物(server/agent 共享,见 ADR-019)
 var/
 
-# 宣传成片、录屏和剪辑产物只保留本地;制作脚本继续版本化
-/docs/actiwave-promo*.mp4
-/docs/promo-assets/*
-!/docs/promo-assets/*.sh
-!/docs/promo-assets/*.py
+# 宣传成片、录屏和剪辑产物放在工作区 ../marketing/,不进仓库(见 marketing/README.md)
+/marketing/**/*.mp4
+!/marketing/investor-assets/*.mp4
 # 备份与恢复含业务数据和密钥,必须留在仓库外。
 /backups/
 /restore-files/

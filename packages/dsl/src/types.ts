@@ -1,5 +1,5 @@
 /**
- * 凌波内容格式(DSL)—— schema v1(2026-09-05 定稿,见 memory/dsl-design.md)。
+ * 凌波内容格式(DSL)—— schema v1(2026-09-05 定稿,见 code/docs/product/content-model.md)。
  *
  * 三层:设定集(codex 实体卡)/ 分支图(graph)/ 分镜场景(shots)+ 项目配置(meta/style/variables)。
  * 边界:DSL 只装内容与结构;生成产物、生成状态、资产文件属平台资产系统,一律经 AssetRef 引用。

@@ -1,5 +1,5 @@
 /**
- * @actiwave/queue:任务队列封装(ADR-019 / docs/agents.md §2)。
+ * @actiwave/queue:任务队列封装(ADR-019;现状见 docs/architecture/generation.md)。
  * server(入队)与 agent(消费)共用;pg-boss(Postgres)是当前实现,
  * QueueAdapter 形状保业务——将来换 BullMQ/独立中间件不动两端。
  * job 契约(p名/payload 形状)在此单源:改 payload 必须两端同改。

@@ -1,0 +1,49 @@
+# AI 生成
+
+> 现状说明。历史方案（2026-09 的 agent MVP 规划）已归档于 [archive/plans/agents-mvp-plan-2026-09.md](../archive/plans/agents-mvp-plan-2026-09.md)。相关决策：ADR-019～ADR-022、ADR-024、ADR-026、ADR-027、ADR-029～ADR-033、ADR-038、ADR-042。
+
+## 两条执行路径
+
+| 类型 | 在哪执行 | 怎么返回 | 例子 |
+| --- | --- | --- | --- |
+| 文本（LLM） | server 进程内，`/api/creator/projects/:id/ai/:skill` 与新建向导接口 | SSE 流式或一次性返回 | 简介扩写、视频提示词、新建向导三段 |
+| 图片、视频 | agent worker，经 pg-boss 队列 | 资产状态轮询（任务队列页） | 人物/场景图组、拍首帧、拍视频 |
+
+文本生成受进程内信号量限制：全站同时最多 4 个，排队超过 30 秒返回 429（`common/generation-stream.ts`）。这是已知瓶颈。
+
+## Skill
+
+Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills.ts`）：输入变量、提示词模板、输出格式。管理端可按字段覆盖提示词与参数（优先级：管理端覆盖 > 路由参数 > 代码默认）。
+
+| Skill | 用途 |
+| --- | --- |
+| `codex.entity.{character,scene,item}.profile.expand` | 设定卡简介扩写 |
+| `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
+| `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
+| `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
+| `shot.beat.frame`（路由名） | 拍首帧图片 |
+| `video.beat`（路由名） | 拍视频（首帧图生视频） |
+
+## 渠道、模型与路由（管理端）
+
+- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型目前只有 `minimax` 和 `mock`。
+- **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。
+- **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
+
+新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端选择对应类型。
+
+## 一致性锚点
+
+生成图片和视频时，提示词由三部分拼装：项目画风（`style.prompt`）、被 `@` 引用实体的视觉描述与参考图（定妆照/定场图作为 subject reference）、本拍分镜信息。见 ADR-026、ADR-029。
+
+## 任务、计量与预算
+
+- 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
+- 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage` 显式切到 enforce。
+- 预算默认额度（无配置时）：平台每日 50 元、每人每日 5 元（`LLM_PLATFORM_DAILY_MILLI`、`LLM_USER_DAILY_MILLI`，单位毫元）。
+
+## 已知问题
+
+- 只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。
+- 没有配音（TTS）、BGM、音效生成。
+- 文本生成全站 4 个并发槽。

@@ -1,5 +1,5 @@
 /**
- * LLM Provider 抽象(ADR-019 / docs/agents.md §3):令牌型能力与任务型生成适配器分离。
+ * LLM Provider 抽象(ADR-019;现状见 docs/architecture/generation.md):令牌型能力与任务型生成适配器分离。
  * provider 只管协议对接;prompt 组装/skill 路由在业务层(agent skills / server),保持模型无关。
  */
 import type { ZodType } from "zod";

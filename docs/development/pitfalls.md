@@ -1,0 +1,423 @@
+# 技术坑清单
+
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-68),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+>
+> 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
+
+## 索引
+
+| ID | 分类 | 条目 | 状态 |
+| --- | --- | --- | --- |
+| P-01 | 依赖、构建与类型检查 | pnpm 10 默认拦截依赖的构建脚本 | 现行 |
+| P-02 | 依赖、构建与类型检查 | exports-only 包与 TS Node10 解析不兼容 | 现行 |
+| P-03 | 依赖、构建与类型检查 | verbatimModuleSyntax 强制 type-only import | 现行 |
+| P-11 | 依赖、构建与类型检查 | TS 对「export const = 复杂表达式」的声明发射会急切求值 | 现行 |
+| P-21 | 依赖、构建与类型检查 | 大规模改名(包名/路径)后必须强制干净重建 | 现行 |
+| P-29 | 依赖、构建与类型检查 | EdgeProps 类型上没有 curvature;每批提交前必须 tsc --noEmit | 现行 |
+| P-33 | 依赖、构建与类型检查 | tsup 增量构建对新增 entry 会漏产物(旧 dist 残留) | 现行 |
+| P-43 | 依赖、构建与类型检查 | e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build` | 现行 |
+| P-44 | 依赖、构建与类型检查 | 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵) | 现行 |
+| P-45 | 依赖、构建与类型检查 | agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它) | 现行 |
+| P-04 | NestJS 与服务端 | tsx(及一切 esbuild 系)不发装饰器元数据 | 现行 |
+| P-05 | NestJS 与服务端 | DI 注入的类必须值导入 | 现行 |
+| P-36 | NestJS 与服务端 | drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code | 现行 |
+| P-38 | NestJS 与服务端 | NestJS 模块循环依赖:初始化即崩且错误几乎无信息 | 现行 |
+| P-47 | NestJS 与服务端 | generateStructured 对空响应未防护:模型偶发空 content → JSON.parse("") → 500,UI 静默失败 | 现行 |
+| P-59 | NestJS 与服务端 | skill 路由复制带 max_tokens 压过代码默认 | 现行 |
+| P-60 | NestJS 与服务端 | 推理模型(M3)结构化生成三连坑 | 现行 |
+| P-61 | NestJS 与服务端 | 全局异常过滤器两坑:content-type 未重置 + Fastify 原生错误 | 现行 |
+| P-62 | NestJS 与服务端 | 日志/队列依赖的两处版本形态 | 现行 |
+| P-06 | Node 运行时与模块解析 | Node 22 运行时读 package.json 的 `exports` | 现行 |
+| P-20 | Node 运行时与模块解析 | postgres 包无 require 条件,default 导入随 Node 版本崩溃 | 现行 |
+| P-10 | 数据库、迁移与契约 | zod v4 的 `.options` 是数组不是元组 | 现行 |
+| P-18 | 数据库、迁移与契约 | 端点对象的 path 是模板,客户端不能直接当 URL 用 | 现行 |
+| P-28 | 数据库、迁移与契约 | zod 默认 strip 未知键 = schema 演进的静默数据丢失(懒迁移永不触发) | 现行 |
+| P-30 | 数据库、迁移与契约 | 手动改迁移后快照不同步,drizzle-kit generate 会"幽灵重放" | 现行 |
+| P-34 | 数据库、迁移与契约 | 存量 slug 风格 AssetRef.assetId 会炸 uuid in 查询 | 现行 |
+| P-42 | 数据库、迁移与契约 | drizzle journal 的 when 必须严格递增:手写 when 会让后续迁移在增量库上静默跳过 | 现行 |
+| P-46 | 数据库、迁移与契约 | postgres.js 模板里 `${str}::jsonb` 会 double-encode(存成 jsonb string 而非 object) | 现行 |
+| P-56 | 数据库、迁移与契约 | 跨项目复制带 schema 校验的 doc:引用 remap 失败不能删字段,须置占位符 | 现行 |
+| P-58 | 数据库、迁移与契约 | MENTION_RE 截断集缺全角标点 | 现行 |
+| P-66 | 数据库、迁移与契约 | 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位 | 现行 |
+| P-67 | 数据库、迁移与契约 | 原始 Drizzle SQL 参数没有列编码器 | 现行 |
+| P-32 | 任务队列(pg-boss) | pg-boss v10:未 createQueue 的队列 send 静默返回 null | 现行 |
+| P-53 | 任务队列(pg-boss) | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务 | 现行 |
+| P-64 | 任务队列(pg-boss) | pg-boss v10 共用 Drizzle 事务的参数编码 | 现行 |
+| P-07 | 本地开发与工程纪律 | 后台起的 dev 服务留孤儿进程占端口 | 现行 |
+| P-08 | 本地开发与工程纪律 | Next dev 长跑后整站不水合 | 现行 |
+| P-09 | 本地开发与工程纪律 | 管道掩蔽退出码 | 现行 |
+| P-23 | 本地开发与工程纪律 | dev 孤儿进程多写者竞争,坏 emit 的真凶 | 现行 |
+| P-24 | 本地开发与工程纪律 | dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢 | 现行(与 P-31 同类) |
+| P-31 | 本地开发与工程纪律 | dev server 运行中跑 next build 会互踩 .next(白屏/CSS 404/刷新即 500) | 现行 |
+| P-41 | 本地开发与工程纪律 | turbo run dev 的并发上限:workspace 任务数超配直接全挂 | 现行 |
+| P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
+| P-12 | Docker、部署与生产运维 | `.dockerignore` 必须排除 `**/.env` | 现行 |
+| P-13 | Docker、部署与生产运维 | server 生产镜像新增 workspace 依赖时,运行层要补 COPY | 现行 |
+| P-14 | Docker、部署与生产运维 | pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js` | 现行 |
+| P-15 | Docker、部署与生产运维 | pnpm 10 `deploy` 命令要求 inject-workspace-packages | 现行(结论:不采用 pnpm deploy) |
+| P-16 | Docker、部署与生产运维 | nginx 配置必须自管 443 ssl 块 | 现行(证书现由 acme.sh 签发,路径为 /etc/nginx/ssl/actiwave.ai/) |
+| P-17 | Docker、部署与生产运维 | 服务器拉不到 Docker Hub | 历史:只适用于已弃用的阿里云 ECS |
+| P-22 | Docker、部署与生产运维 | Rocky/RHEL 部署 nginx 反代的三件套 | 现行 |
+| P-35 | Docker、部署与生产运维 | 服务器 .env 漂移让新增必需键部署失败;管道 tail 吞退出码误判成功 | 现行 |
+| P-48 | Docker、部署与生产运维 | 生产磁盘被 docker 镜像堆积打满 → postgres PANIC 重启循环(全站 502) | 现行 |
+| P-68 | Docker、部署与生产运维 | 备份协调器的写挂载与快照生命周期 | 现行 |
+| P-19 | Web UI 与 React Flow | `.admin-content` 是表单卡片容器,不能当通用页面容器 | 现行 |
+| P-25 | Web UI 与 React Flow | 自定义边组件里 markerEnd 是 string,改箭头颜色必须在 edges 层注入 | 现行 |
+| P-26 | Web UI 与 React Flow | React Flow viewport transform 是 translate+scale,不是 matrix | 现行 |
+| P-27 | Web UI 与 React Flow | View Transitions:组框跳新尺寸时快照被拉伸(悬浮球"先变大再变小") | 现行 |
+| P-37 | Web UI 与 React Flow | 内嵌 webview 不支持 window.prompt/confirm:确认类交互一律用应用内 Modal | 现行 |
+| P-39 | Web UI 与 React Flow | React Query 未就绪时派生数组必须 useMemo,否则下游 setState effect 无限循环 | 现行 |
+| P-40 | Web UI 与 React Flow | 实体变量落地后,画布节点/边 key 必须用 `${entity}.${key}` 复合锚 | 现行 |
+| P-54 | Web UI 与 React Flow | 带 hover transform 的卡片内不能直接渲染 fixed 弹层,须 portal 到 body | 现行 |
+| P-55 | Web UI 与 React Flow | 给兄弟覆盖层新增 z-index 时必须审计既有无 z-index 的定位层 | 现行 |
+| P-57 | Web UI 与 React Flow | 批量 sed 色值替换:token 定义行被自命中成自引用循环 | 现行 |
+| P-63 | Web UI 与 React Flow | 自定义弹层内联渲染在 `<label>` 内:点击冒泡触发 label 转发,造成「选完又弹开」 | 现行 |
+| P-49 | 播放器与导出 | 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute | 现行 |
+| P-50 | 播放器与导出 | 双缓冲槽内存原始 url,不可被 Blob 升级改写——否则 kick 比对永不匹配(换拍卡死) | 现行 |
+| P-51 | 播放器与导出 | Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10) | 现行 |
+| P-52 | 播放器与导出 | builder worker 跑 flutter:PATH 与 shell 陷阱 | 现行 |
+
+## 详情
+
+### 依赖、构建与类型检查
+
+#### P-01 · pnpm 10 默认拦截依赖的构建脚本
+- 症状:esbuild 装完不跑 postinstall,tsup 直接失败。
+- 根因:pnpm 10 的安全默认。
+- 对策:根 package.json `pnpm.onlyBuiltDependencies` 白名单(现有 esbuild / @tailwindcss/oxide / unrs-resolver);新增被拦截的包要补。
+
+#### P-02 · exports-only 包与 TS Node10 解析不兼容
+- 症状:server(CJS, moduleResolution Node10)报 TS2307 找不到库包。
+- 根因:Node10 只认顶层 `main`/`types`,不读 `exports`。
+- 对策:所有库包必须同时有顶层 `main`/`types` 兜底 + `exports` 映射(新建库包照办)。
+
+#### P-03 · verbatimModuleSyntax 强制 type-only import
+- 症状:next build / tsc 报错。
+- 对策:类型一律 `import type { X }`(server tsconfig 关闭了该选项,可值/类型混写)。
+
+#### P-11 · TS 对「export const = 复杂表达式」的声明发射会急切求值
+- 症状:运行时与源码层 `z.infer` 推导完全正确,但产出的 d.ts 里派生 schema 变成 `ZodType<Buffer>`(drizzle-zod 条件链对 text 列的分支),下游消费者编译失败。
+- 根因:类型别名原样惰性发射,而 const 表达式的类型在发射时被求值,踩中 drizzle-zod 内部条件类型的分支(与 drizzle-orm 0.44/0.45 版本无关,降级无效)。
+- 对策:导出 schema 一律显式注解 `z.ZodType<T>`,T 用引用导出符号的惰性别名(`Omit<InferSelectModel<typeof users>, ...> & {...}`);现例:@qianmu/api 的 PublicUserSchema。
+
+#### P-21 · 大规模改名(包名/路径)后必须强制干净重建
+- 症状:改名 + pnpm install 后构建「成功」,但 dist 里仍是坏 emit(装饰器语义错误/旧模块路径),dev watch 反复崩溃。
+- 根因:tsconfig extends 解析与增量构建信息在包更名窗口期不一致,tsc watch 基于旧配置的增量状态继续产出坏文件;node_modules/@actiwave/* 符号链接建立前后的两次构建产物混存。
+- 对策:改名提交里一律 `rm -rf */dist .turbo` 后全量重建;重启前清 turbo daemon(`turbo daemon stop`),否则其缓存的旧包图会按 @qianmu 旧名起任务。**补充(2026-09-06 实测):目录更名且旧路径(或其软链)消失后,长驻的 turbo daemon 仍按旧绝对路径 spawn 任务,而 tsc/tsup 会自动 mkdir 输出目录——于是在旧路径凭空长出只含 `dist/` 的假目录,产物分家、dist 写竞争随机失败(重启 dev 栈时爆发)。处置:`turbo daemon stop` + 清各处 `.turbo` + 删除假目录后重来;软链按 AGENTS.md 约定清理前先确认 daemon 已停。**
+
+#### P-29 · EdgeProps 类型上没有 curvature;每批提交前必须 tsc --noEmit
+FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构建才炸(next build 的 worker 报 TS)。curvature 是 `getBezierPath` 的参数,不在 `EdgeProps` 上,不传即用默认值(与 RF 引擎渲染一致)。同一教训两次(P-24 同族):**改动跨包(dsl/api/server/web)的批次,提交前逐包 `tsc --noEmit`,别把类型检查留给生产构建**。
+
+#### P-33 · tsup 增量构建对新增 entry 会漏产物(旧 dist 残留)
+- 症状:给 packages/db 的 tsup entry 新增 src/client.ts 后构建"成功",dist 里只有 client.d.ts/client.d.cts 没有 client.js;消费方(agent)启动 ERR_MODULE_NOT_FOUND。
+- 根因:clean:true 只在 entry 集合变化时未触发全清(旧 dist 里的 dts 被 dts 阶段复写,js 阶段增量判定跳过)。
+- 对策:改 entry 后先 `rm -rf dist` 全量重建一次;CI/部署镜像层是全新构建不受影响,本地 dev 最容易踩。
+
+#### P-43 · e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build`
+- 症状:本地 e2e 99 全绿,生产 Docker 构建 `tsc -p tsconfig.json` 直接失败(worksBundle 控制器返回类型没跟上信封改造)。
+- 根因:vitest 用 unplugin-swc 不做类型检查,dev 用 tsc watch 增量发射也不阻断;只有干净构建的 tsc 才暴露类型错。
+- 对策:apps/server 源码改动后,提交前跑 `pnpm --filter @actiwave/server... run build`(P-30 的库包版姊妹条,apps 面同样适用)。
+
+#### P-44 · 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵)
+- 症状:`pnpm build` 明明成功,几分钟后 dist 又变回旧内容;消费方(agent/vitest)报「xxx is not a function」,而 .d.ts 却是新的(dts 与 js 产物来自不同次构建)。
+- 根因:`pnpm dev` 的 turbo 常驻给每个库包挂着 `tsup --watch`;用 `git stash` 验证基线(或任何切分支/checkout)时,watcher 在窗口内用旧 src 重建并覆盖 dist;pop 回来后 watcher 未必再触发(touch 不改内容时部分 watcher 不响应)。
+- 对策:①验证基线优先用 `git stash` 以外的方式(如 worktree);②stash/pop 后对涉改库包强制 `pnpm --filter <pkg> build` 并 grep dist 关键符号;③遇到「.d.ts 新、.js 旧」直接判定为 watcher 覆盖,手动重建。
+
+#### P-45 · agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它)
+- 症状:ADR-029 落地时 agent 两个 worker 里 `string | null` 传给 `string | undefined` 参数的 TS2322 一直存在,e2e 99 全绿照跑(swc 转译不做类型检查),直到 ADR-030 才被 agent typecheck 翻出来。
+- 对策:改动 apps/agent 后把它纳入验证环(P-30/P-43 的 agent 面姊妹条);worker 收 loadImageDataUrl 的 `string | null` 一律 `?? undefined` 收敛。
+
+### NestJS 与服务端
+
+#### P-04 · tsx(及一切 esbuild 系)不发装饰器元数据
+- 症状:NestJS 构造注入全部 undefined,guard 里 `this.reflector` undefined、500。
+- 根因:esbuild 不产出 `design:paramtypes`。
+- 对策:server dev 用 tsc watch + node watch(`scripts/dev.mjs`);vitest 配 unplugin-swc。**server 禁用 tsx 跑应用**(seed 等无 DI 脚本仍可用)。
+
+#### P-05 · DI 注入的类必须值导入
+- 症状:"Nest can't resolve dependencies ... Function at index [0]"。
+- 根因:`import type { X }` 让该构造参数元数据变成 `Function`。
+- 对策:注入类用值导入(`import { UsersService, type PublicUser } from ...`);先用 tsc 产物排查(P-04 会把它掩盖成 undefined)。
+
+#### P-36 · drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code
+- 症状:`insert` 撞唯一索引后 catch 里读 `err.code` 是 undefined,23505 分支永远走不到(表现为本应 400 的重名请求变成 500)。
+- 对策:判冲突要两层都看:`codeOf(err) === "23505" || codeOf(err.cause) === "23505"`(见 assets.service.ts isUniqueViolation)。drizzle 运行时异常普遍有 cause 包装,凡按驱动错误码分支的都要检查 cause 链。
+
+#### P-38 · NestJS 模块循环依赖:初始化即崩且错误几乎无信息
+- 症状:vitest 全套挂在 NestFactory initialize,只有 Native stack trace + "Channel closed",没有任何 "can't resolve dependencies" 文案,极易误判为测试基建坏了。
+- 根因:ProjectsController(ProjectsModule)注入 PublishingService,而 PublishingModule 又 imports ProjectsModule——模块环。Nest 在初始化期直接 abort,不给出 DI 诊断。
+- 对策:跨模块的能力收进被依赖方(发布/下线逻辑放 ProjectsService,publishing 模块只留 works 匿名查询),模块图保持无环;设计新模块时先画 imports 方向。
+
+#### P-47 · generateStructured 对空响应未防护:模型偶发空 content → JSON.parse("") → 500,UI 静默失败
+- 症状:拍级「✨ AI 生成」连续两次无任何填充也无报错提示;server 日志 `ExceptionsHandler SyntaxError: Unexpected end of JSON input at generateStructured`(packages/llm/src/types.ts)。同 skill 同模板其他拍全部正常,纯渠道偶发(MM3 chat 空输出)。
+- 根因:`raw.slice(start, end + 1)` 在无 `{}` 时得到 `""`,`JSON.parse("")` 抛裸 SyntaxError;路由层把它当未知异常 500,前端 SSE/请求失败后不展示错误。
+- 对策(待修):`start === -1 || end <= start` 时抛带语义的 Error(「LLM 未返回可解析 JSON,请重试」),路由映射 502/503 + 前端 toast;调用侧可一次自动重试。临时绕过:换用「⚙ 自动拼接」或再点一次。
+
+#### P-59 · skill 路由复制带 max_tokens 压过代码默认(2026-09-12,ADR-038 落地)
+- 症状:向导 design 段反复 `finish=length completion_tokens=4000` 截断——请求的 28000 没生效。
+- 根因:参数三级优先(skill 覆盖>**路由**>代码默认);onModuleInit 复制路由时把 profile.expand 的 max_tokens=4000 一并带了过去,压过向导 skill 的代码默认 28000。
+- 修复:复制只带 model_id(max_tokens/temperature 置 NULL);排查手段:generateStructured 错误消息带 finish_reason+completion_tokens,一眼定位。
+
+#### P-60 · 推理模型(M3)结构化生成三连坑(2026-09-12,ADR-038 落地)
+- ①思考段与正文共享 max_tokens:单次大 JSON 任务(wizard.story 未拆段时)思考吃满预算,正文为空;拆成 shots/endings 两段后稳定。
+- ②`<think>` 可能不闭合:stripThink 原正则只剥成对标签,未闭合(截断在思考内)时思考文本混进 JSON 候选扫描,报出「JSON 非法」误导;补未闭合尾段剥除,与 ThinkFilter.end() 流式语义对齐。
+- ③流式聚合偶发断流:chat() 的 stream:true 聚合在长思考输出上随机时长截断(候选 0);新增 MiniMaxProvider.chatDirect 非流式直取,generateStructured 优先走(内层出站连接不过 CF,无空闲掐断顾虑)。
+- 另:generateStructured 从「首{末}切片」改为**候选制**(字符串感知顶层括号平衡扫描,首个过 schema 者胜出)——多对象/尾随文本下旧切片必坏。
+
+#### P-61 · 全局异常过滤器两坑:content-type 未重置 + Fastify 原生错误(2026-09-16,ADR-041)
+- ①路由带 `@Header("Content-Type", "text/html")`(如 docs UI 页)时,过滤器 `res.status(404).send(json对象)` 会被 Fastify 按 text/html 序列化失败 → 实际 500。**过滤器发错误响应前必须显式 `.header("content-type","application/json; charset=utf-8")`**。
+- ②过滤器只认 `instanceof HttpException` 会把 Fastify 原生错误误 500:multipart 超限(PayloadTooLargeError,413)、body 解析错误(400)等带 `statusCode` 属性但不是 Nest 异常。兜底读取 `err.statusCode`(400-599 区间)透传。
+
+#### P-62 · 日志/队列依赖的两处版本形态(2026-09-16,ADR-041)
+- pino-http v11 的 TS 类型无 `autoLogging.ignorePaths`,用 `ignore: (req) => req.url === …` 谓词替代(运行时行为一致)。
+- pg-boss v10 `work()` 无 teamSize(v9 概念):并发消费 = 对同一队列**多次注册 worker**(多次 `boss.work(name, …)`),queue 包 `on(spec, handler, { teamSize })` 封装了该差异。
+
+### Node 运行时与模块解析
+
+#### P-06 · Node 22 运行时读 package.json 的 `exports`
+- 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
+- 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。
+- 对策:**库包默认导出 = 纯 Node 安全内容;浏览器/react 内容走 `./client`、`./react` 子路径**(现例:@qianmu/api)。
+
+#### P-20 · postgres 包无 require 条件,default 导入随 Node 版本崩溃
+- 症状:`postgres_1.default is not a function`,server/seed 一启动即崩;此前同一份代码与编译产物一直正常。
+- 根因:postgres@3.4.9 的 exports 只有 `import`/`default` 条件、无 `require`。Node ≤23.2 的 `require()` 会命中 `import` 条件(require(esm)),拿到带 `default` 的 ESM 命名空间;Node 23.3+/22.13+ 改为只认 `default` 条件,拿到裸 CJS 函数,`.default` 变 undefined。代码与 emit 都没变,是运行时解析变了(本项目即 Node 升到 24.19 后触发)。
+- 对策:CJS 运行时里对「无 require 条件的包」的 default 导入用命名空间兜底:`import * as m from "x"; const fn = m.default ?? m`(apps/server/src/infra/db/client.ts);新增依赖前查其 exports 是否含 require 条件。
+
+### 数据库、迁移与契约
+
+#### P-10 · zod v4 的 `.options` 是数组不是元组
+- 症状:`pgEnum(name, enum.options)` 报 TS2769。
+- 对策:枚举值用 `as const` 值元组作源头(packages/db/src/enums.ts),zod `z.enum(元组)` 与 pgEnum 都从它展开。
+
+#### P-18 · 端点对象的 path 是模板,客户端不能直接当 URL 用
+- 症状:浏览器控制台请求打到 `/api/xxx/%7Bid%7D`(字面量 {id} 的 URL 编码),服务端 uuid 校验拒为 400;无参数的接口(列表)正常,带路径参数的接口(详情/更新/删除)全坏。
+- 根因:端点聚合重构时把 `apiPaths.adminUser(id)`(函数,填参)误换成 `endpoint.path`(模板字符串 `/api/admin/users/{id}`),id 参数被静默丢弃——签名还在,编译不报错。
+- 对策:契约提供 `fillPath(template, params)`(替换占位 + 编码,缺参即抛),客户端一切带路径参数的请求必须经它;回归测试断言请求 URL 含实际 id 而非 %7B 字面量(packages/api client.test.ts)。
+
+#### P-28 · zod 默认 strip 未知键 = schema 演进的静默数据丢失(懒迁移永不触发)
+Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍然成功**——zod 默认剥掉未知键,旧行变成全默认值的"合法"新行。依赖 parse 失败触发的懒迁移(ensureShotDoc)永远不执行,旧数据展示成空白行。修:Beat/DialogueLine/Shot 加 `.strict()`,旧结构必须失败走迁移。教训:**schema 演进 + 数据迁移共存时,宽松 strip 是陷阱;strict 才能让"新 schema 认不出的数据"显式失败**。
+
+#### P-30 · 手动改迁移后快照不同步,drizzle-kit generate 会"幽灵重放"
+- 症状:0008 手编 SQL 只含 `DROP NOT NULL`,但 `db:generate` 0009 时自动多生成一条相同的 `ALTER c_assets storage_key DROP NOT NULL`——对已 nullable 的列是无害 no-op,却污染新迁移语义。
+- 根因:0008 是直接写的 SQL(坑单惯例:线上已执行过),`drizzle/meta/*_snapshot.json` 从未记录该列已 nullable;drizzle-kit 对比的是「最新 snapshot vs 当前 schema」,差额被算进下一个迁移。
+- 对策:手编迁移后记得同步 snapshot(diff 太大就接受一次幽灵重放,注释说明);不要把生成的多余 ALTER 手删——下次 generate 还会再吐。
+
+#### P-34 · 存量 slug 风格 AssetRef.assetId 会炸 uuid in 查询
+- 症状:codexList 批量查槽位资产 URL,Postgres 22P02(invalid input syntax for uuid)——早期样例 doc 的 assetId 是 `ast_shen_front` 这类 slug 占位,塞进 `c_assets.id`(uuid 列)的 inArray 直接类型错误。
+- 根因:DSL 设计期 AssetRef.assetId 是开放字符串;资产系统落地后 id=uuidv7,两代值域在存量数据里共存。
+- 对策:查询侧过滤(UUID 正则,非 uuid 视为悬空引用 url=null 宽容降级);新数据一律由采纳回填写入真实 uuid。原则:**开放字符串字段喂给强类型列前必须先过滤值域**。
+
+#### P-42 · drizzle journal 的 when 必须严格递增:手写 when 会让后续迁移在增量库上静默跳过
+- 症状:生产部署日志打印「[migrate] 迁移已应用」,但 0013 的列一个都没建,随后 seed 报 `column "selection" does not exist`。本地 dev 一切正常。
+- 根因:drizzle migrator 判断「有无新迁移」只比较**数据库最后一条记录的 created_at < journal 最后一条 when** 这一个数。0012 的 when 是手写的整齐整数(比真实时间晚),0013 由 drizzle-kit 真实生成,时间反而早于 0012 → 比较不成立 → 0013 被静默跳过(不报错、不记录)。dev 库是空库全量重放,不走该比较,所以没踩。
+- 对策:①手写迁移时 when 必须大于上一条(真实生成则天然递增);②迁移是否真应用**必须验库**(查 information_schema.columns / 迁移表行数),别信「已应用」日志;③生产改 db 包文件后 rsync 无效——migrate 在容器里跑的是**镜像内** COPY 的文件,必须 rebuild server 镜像再跑;④修 journal when 时,已应用该迁移的库要同步 UPDATE `drizzle.__drizzle_migrations.created_at`,否则下次 migrate 会重放报「列已存在」。
+- 变体(2026-09-10 二踩,remix 0017):手写迁移把 when 抄成**未来整数**(0016=1789070400000),之后 drizzle-kit 真实生成的 0017(1789053565839)反而早于它 → 在已有 0016 的库(dev/生产)上被静默跳过,报错点却在远处的 `column allow_remix does not exist`(works 查询),离因很远。修法同上:后到的 journal 条目 when 必须调到大于前一条(0017→1789070400001)再重跑 migrate,并验列。教训:**每次手写迁移落 journal 后,下一条 kit 生成的迁移都要复查 when 顺序**;「迁移已应用」日志 ≠ 真应用。
+
+#### P-46 · postgres.js 模板里 `${str}::jsonb` 会 double-encode(存成 jsonb string 而非 object)
+- 症状:e2e 用 postgres.js 直插 `values (..., ${JSON.stringify(obj)}::jsonb, ...)` 后,server(drizzle+node-postgres)按 `provenance @> '{"k":"v"}'::jsonb` 查询命中 0 条;直查列发现 `jsonb_typeof(provenance) = 'string'`——列里存的是 JSON 文本字符串,不是对象。
+- 根因:postgres.js 对后跟 `::jsonb` 上下文的**字符串**绑定参数做了智能序列化(字符串再编码一次成 jsonb string);drizzle/pg 没有这层,同样的 `$1::jsonb` 行为正常。同一测试文件里两种客户端并存时极易误判成「接口查询有 bug」。
+- 对策:postgres.js 里写 jsonb 一律传**对象参数**(`${obj}`,它自动 JSON 序列化为 jsonb),不要 `${JSON.stringify(obj)}::jsonb`;排查此类问题先看 `jsonb_typeof`。
+
+#### P-56 · 跨项目复制带 schema 校验的 doc:引用 remap 失败不能删字段,须置占位符(2026-09-11)
+- 症状:「我要改编」复制《雨停之前》后,改编作品 playdata 400:「实体变量归属的实体不在设定集中 / @"江声" 不在设定集中」——实体明明在,却报不存在。
+- 根因:remix 拷贝实体卡 doc 时,槽位 `visual.slots[].asset.assetId` 引用 remap 失败用了 `delete slot.asset`(「清空引用」的直觉);而 `EntityCard` schema 里 `slots[].asset.assetId` 是必填,删了 asset 键 → `EntityCard.safeParse(doc)` 失败 → assemblePlayBundle 用 `.filter(p.success)` **静默过滤**该实体 → 后续 validate 报「不在设定集」,离因很远。
+- 对策:带 schema 校验的 doc 跨项目复制,引用 remap 失败时**置占位符**(如 `__remix_pending__`)保持 schema 合法,而不是删字段;「删除可选引用」只在 schema 允许 optional 时才能 delete。验证手法:复制后立刻对新项目跑一遍源项目能过的校验(playdata 200/400),不一致即数据拷贝丢了 schema 合法性。
+
+#### P-58 · MENTION_RE 截断集缺全角标点(2026-09-12,ADR-038 落地)
+- 症状:向导生成的项目 validateProject 报 `@"航海日志，指腹轻抚封面…" 不在设定集中`——引用 token 把全角逗号后的整句吞了。
+- 根因:正则字符类靠手打全角字符,「,」等未真正进集合(手打不可靠)。AI 中文正文大量使用全角标点紧接 @引用。
+- 修复:字符集一律 Unicode 转义写死(\uFF0C 等);dsl 37 测补回归(全角逗号/分号/问叹/括号截断)。
+
+#### P-66 · 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位(2026-10-30,ADR-042/W2)
+- server 使用 Node10 类型解析，新增 `@actiwave/db/jobs` 除 exports 的 types 外还要补 typesVersions；不能为方便解析擅自更改冻结的模块体系。
+- 0019/0020 是已有手写迁移，旧 snapshot 未反映它们。0021 的生成 SQL 曾重复建预算表/枚举与登录锁定列；保留完整新 snapshot，实际 SQL 只包含增量，并以空库和旧基线升级测试守住。
+- pg-boss v10 stop.timeout 单位是毫秒，`timeout: 30` 会被内部钳制为 1000ms，不是 30 秒。封装改为 30_000；生成/导出租约、心跳、job 过期与容器停机宽限见 task-protocol.md。
+
+#### P-67 · 原始 Drizzle SQL 参数没有列编码器(2026-10-30)
+`tx.execute(sql\`... >= ${date}\`)` 不等价于 `gte(timestampColumn, date)`:postgres-js 可能拿到 Date/Object 后在 Bind 阶段报 string 类型错误。原始 SQL 的时间值显式用 `toISOString()`;直接 postgres 模板写 JSON 时用 `JSON.stringify(value)::jsonb`。金额并发测试必须用真实 Postgres,替身不会暴露此类编码失败。派生 bigint 响应 schema 同样遵循 P-11:导出显式 `z.ZodType<InferSelectModel 别名>` 防止声明变为 Buffer。
+
+### 任务队列(pg-boss)
+
+#### P-32 · pg-boss v10:未 createQueue 的队列 send 静默返回 null
+- 症状:server `queue.send()` 不抛错、返回 null,job 表 0 行,资产永远 pending;pgboss.queue 表里也查不到该队列。
+- 根因:v10 引入显式队列声明(可选 QueuePolicy),send 到未声明的队列**不建队列、不落库、不报错**,只回 null——把 null 当成功是隐形数据丢失。
+- 对策:`@actiwave/queue` 的 QueueAdapter 提供 `ensure(spec)`(createQueue 幂等,已存在 catch 掉);server 在 onApplicationBootstrap、agent 在注册 worker 前统一声明全部 JOB_SPECS。判空纪律:send 返回 null 必须当异常处理。
+
+#### P-53 · pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务(2026-09-10)
+- 症状:builder 交产物后任务行已 done,但每次 builder 重启都「领取」同一批旧任务重新 flutter build + 重传 100MB 产物;任务队列页反复闪「flutter 构建中…」。
+- 根因:`boss.fetch()` 抢占式取走 job 后进入 active 态,业务侧(`c_export_jobs`)终态≠pg-boss 终态;从不 `boss.complete()` 的 job 到期后被 pg-boss maintenance 判超时,从 active 退回 retry 重投——形成「已完成任务无限重跑」循环。
+- 对策(ADR-034 补):入队 `send` 用业务主键当 boss job id(`{ id: row.id }`),交产物端按同一 id `complete`;claim 端见终态/缺行就就地 complete(幂等清历史重投);complete 失败只告警,残留 job 靠重投后 claim 自愈。崩溃恢复语义保留:builder 领取后死掉 → job 过期重投重试。
+
+#### P-64 · pg-boss v10 共用 Drizzle 事务的参数编码(2026-10-30,ADR-042/W0)
+- `drizzle(postgresTransactionSql)` 在当前驱动会因事务连接没有 `options.parsers` 报错；不要在 postgres-js 的 begin 回调里直接重新实例化 Drizzle。
+- 使用现有 `db.transaction(tx => …)`，让 pg-boss 的 `SendOptions.db.executeSql` 通过 `tx.execute` 执行。适配器在 `apps/server/src/infra/db/queue-transaction.ts`，SQL 值保持参数绑定。
+- pg-boss send 传入的 `undefined` 应编码为 SQL NULL；Drizzle 裸 SQL 模板若直接插入 undefined 会丢掉 chunk，生成无参数的 `::int`。对象参数需编码成 JSON(Drizzle 已禁用 postgres-js 默认 JSON serializer)。
+- 真实 Postgres 集成回归覆盖：提交前 worker 不可见；回滚业务行与 job 一起消失；提交后一个任务可领取。不能用“send 没抛错”代替此验证。
+
+### 本地开发与工程纪律
+
+#### P-07 · 后台起的 dev 服务留孤儿进程占端口
+- 症状:端口被占,EADDRINUSE。
+- 根因:watch 管理器的子进程杀不干净(尤其父进程被 kill -9)。
+- 对策:`run.sh stop` 按 PID+端口双杀;手动 `lsof -ti :3001 | xargs kill -9`。
+
+#### P-08 · Next dev 长跑后整站不水合
+- 症状:页面纯 SSR 壳,连 dev tools 按钮都没有;常出现在连续改多个文件 + 有孤儿进程时。
+- 根因:dev server 水合状态损坏(非代码问题)。
+- 对策:`run.sh --action=restart` 即愈;排查先 reload 对比其他页面,别急着改代码。
+
+#### P-09 · 管道掩蔽退出码
+- 症状:`pnpm build | tail -2` 失败时链式命令照样继续(曾因此推出坏提交)。
+- 对策:验证一律 `pnpm xxx >/dev/null 2>&1; echo $?`。
+
+#### P-23 · dev 孤儿进程多写者竞争,坏 emit 的真凶
+- 症状:dist 里参数装饰器(__param)与 design:paramtypes 整体缺失、装饰器 emit 半截;重启/重建后时好时坏;api tsup watch 报 rollup nullish 错。
+- 根因:run.sh start 失败路径会 do_stop,但极端时序下 `node scripts/dev.mjs`(tsc watch + node watch)与 tsup watch 孤儿残留;多个 watch 同时写同一 dist 目录,产物互相覆盖/截断。ps 里同刻可见 5 个 dev.mjs。
+- 对策:排障先 `ps aux | grep dev.mjs`(连同 tsup),`pkill -9 -f "scripts/dev.mjs"` 清场;然后 rm -rf 全部 dist + .next + .turbo 冷构建(顺序:stop → kill → clean → build → start,勿链式一锅端);验证产物含 `__param`(Nest 参数装饰器)再起栈。run.sh 的 stop 已杀 PID+端口,但不认非本会话孤儿——长会话排障先看进程表。
+
+#### P-24 · dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢
+- 症状:本地 dev 栈(:3002)运行期间跑 `next build`,之后浏览器访问页面 CSS 全部失效(裸 HTML/黑屏),HMR 也不会自愈;服务端 SSR 输出正常,纯前端资源坏。
+- 根因:`next dev` 与 `next build` 共写 `apps/web/.next`;build 重写产物后,dev server 的 chunk 清单与磁盘不一致,样式/脚本 404。
+- 对策:验证生产构建别在 dev 栈运行时直接 build——用 docker 栈(`./scripts/run.sh --location=docker`,独立端口互不干扰)或先 `--action=stop`;误踩后 `./scripts/run.sh --action=restart` 即恢复。
+
+#### P-31 · dev server 运行中跑 next build 会互踩 .next(白屏/CSS 404/刷新即 500)
+- 症状一:页面突然全黑/卡「加载中…」,浏览器报 CSS 404(`/_next/static/css/app/layout.css` 404),performance 里**全部** `_next/static` 资源 404。
+- 症状二:vendor-chunks 报 `Cannot find module './vendor-chunks/...'`。
+- 症状三:一刷新页面 SSR 直接 500,响应里 `err.message: Cannot find module './935.js'`(webpack-runtime 引用的 chunk 丢失)。
+- **真根因(2026-09-07 二次复盘确认)**:`next build`(全仓 `pnpm build` 含 web)与运行中的 `next dev` 写**同一个 `.next/`**——生产构建把 dev server 正引用的开发态 chunk 清掉/覆盖。两次「页面突然挂」都发生在验证阶段跑完 `pnpm build` 之后,时间点完全吻合;早先归因「缓存偶发损坏」是误判。
+- 对策:①**dev 栈跑着时不要跑含 web 的全仓 build**(验证 dsl/api/server 包就 `pnpm --filter` 按需;要全仓 build 先停 web dev);②中了就 kill web 进程 + `rm -rf apps/web/.next` + 重启即恢复。判断依据:chunk/CSS 404 或 500 带模块丢失 = 环境坏,不是代码错——先想"刚才是不是跑过 build",别去改代码。备选工程隔离:build 走独立 distDir(条件 env),涉及部署路径暂不做。
+
+#### P-41 · turbo run dev 的并发上限:workspace 任务数超配直接全挂
+- 症状:新增 runtime-react 等 dev watch 任务后 `pnpm dev` 退出码 1,提示 "13 persistent tasks but concurrency of 10"。
+- 对策:根 package.json dev 脚本带 `--concurrency=16`(turbo.json 顶层不收 concurrency 字段,会 schema 报错);新增带 dev 脚本的包后若起不来先看任务数。
+
+#### P-65 · 集成测试不得重建固定库(2026-10-30,ADR-042/W0)
+- server 默认 `test`/`test:unit` 是无数据库单测；`test:integration` 必须显式提供本机 `/postgres` 管理连接。
+- globalSetup 只创建 `actiwave_test_<随机 UUID>`，迁移到随机库并隔离存储；teardown 只删除本次创建的库。禁止恢复旧的固定 `actiwave_test` DROP/CREATE 或业务库 fallback。
+
+### Docker、部署与生产运维
+
+#### P-12 · `.dockerignore` 必须排除 `**/.env`
+否则 apps/server/.env(密钥)会被 COPY 进镜像。
+
+#### P-13 · server 生产镜像新增 workspace 依赖时,运行层要补 COPY
+- 根因:dockerignore 排除了所有 dist,运行层自己不构建。
+- 对策:Dockerfile 运行层为每个依赖包加 `COPY --from=build /repo/packages/<pkg>/dist/`(现例:dsl/db/api 三行;漏拷 @qianmu/api 曾致线上 MODULE_NOT_FOUND)。
+
+#### P-14 · pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js`
+- 对策:web 运行层 WORKDIR 用 `/app/apps/web`。
+
+#### P-15 · pnpm 10 `deploy` 命令要求 inject-workspace-packages
+会破坏本地 symlink 开发体验。对策:运行阶段「上下文源码 + 从 build 阶段拷 dist + `pnpm install --prod --filter`」。
+
+#### P-16 · nginx 配置必须自管 443 ssl 块
+- 症状:deploy 用纯 HTTP 配置覆盖 certbot 生成的 443 块后,HTTPS 断(curl 证书错)。
+- 对策:仓库内的 nginx conf 自带 ssl 块(证书路径固定 /etc/letsencrypt/live/<域名>/,certbot renew 只换文件 + reload,不重写配置)。
+
+#### P-17 · 服务器拉不到 Docker Hub
+> 状态:历史:只适用于已弃用的阿里云 ECS。
+- 对策:阿里云 ECS 上用镜像加速(/etc/docker/daemon.json 配 daocloud/1ms.run);get.docker.com 被墙,装 docker 用阿里云内网 apt 源。
+
+#### P-22 · Rocky/RHEL 部署 nginx 反代的三件套
+- 症状:① nginx 起了但反代全 502;② `nginx -t` 报 unknown directive "http2";③ 服务器本机 curl 通、公网 80/443 不通。
+- 根因(Rocky 9 实测):① SELinux enforcing 默认禁止 httpd 发起对外网络连接(含 127.0.0.1 反代);② Rocky 9 源内 nginx 为 1.20,独立的 `http2 on;` 指令是 1.25+ 语法;③ firewalld 默认只放 ssh/dhcpv6-client。
+- 对策:`setsebool -P httpd_can_network_connect on`;http2 用 `listen 443 ssl http2;` 参数形式;`firewall-cmd --permanent --add-service=http --add-service=https && firewall-cmd --reload`。
+
+#### P-35 · 服务器 .env 漂移让新增必需键部署失败;管道 tail 吞退出码误判成功
+- 症状:deploy.sh 第 3 步报 `error while interpolating services.xxx.environment.APP_SECRET: required variable APP_SECRET is missing`;且脚本经管道 `| tail` 调用时整体退出码是 tail 的 0,**失败被误报为成功**。
+- 根因:服务器 .env 是老版脚本一次性引导生成的,后续 compose/schema 新增的必需键(APP_SECRET 等)不会自动补进存量 .env;`set -euo pipefail` 只保护脚本内部,防不住外层管道。
+- 对策:①给 compose/schema 加必需键时,同步在 deploy.sh 的 .env 引导段加「存量 .env 补键」逻辑(test -n 判空追加,随机值用 openssl);②部署后必须校验业务探针(如 /api/health 的 ok 字段),不能只看命令退出码;③本地验证部署结果时不要用管道 tail 包脚本。
+
+#### P-48 · 生产磁盘被 docker 镜像堆积打满 → postgres PANIC 重启循环(全站 502)
+- 症状:部署后全站 502;`docker ps` 见 postgres unhealthy + server/agent Restarting 循环;postgres 日志 `PANIC: could not write to file "pg_logical/replorigin_checkpoint.tmp": No space left on device`。df 看 `/var/lib/docker` 仅 716M 极具迷惑性——`docker system df` 才见真相:190 个镜像 81.5GB(每次 deploy build 的旧镜像全量留存,89% 可回收)。
+- 根因:deploy.sh 每次构建三层镜像(server/web/agent)但从不清理旧 tag;8 个月十几次部署累积打满 97G 盘。postgres 先炸(写 checkpoint 需要临时空间),server 连 DB 57P03 跟着循环。
+- 对策:`docker image prune -a -f`(只影响未使用镜像,活跃容器无感)回收 76GB;deploy.sh 后续加清理步骤;磁盘水位纳入部署后检查(df 用量 >80% 告警)。
+- **2026-09-16 二次发生并已固化**:ADR-041 部署数日后磁盘又到 94%(180 镜像 72.9GB)——清理步骤落地前 prune 只靠人工。现已固化进 deploy.sh(4.7 步:每次部署 `image prune -a -f` + `container prune -f` + df 水位 >80% 告警),镜像回滚能力放弃(回滚走 git 重建)。
+- 同场连带坑:compose healthcheck 命令里的 `$client` 被 compose 当**变量插值**替换成空串(`).$client;`→`).;`,SyntaxError 永远 unhealthy;部署日志里 `The "client" variable is not set` 警告即此)。compose 文件里字面 `$` 一律写 `$$`。
+
+#### P-68 · 备份协调器的写挂载与快照生命周期(2026-10-30)
+Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写；本机实际测试仍是只读。生产协调器单独挂/backup-work写目录，server的监控卷保持只读。pg_export_snapshot必须保持原Repeatable Read事务存活直到pg_dump及对应文件清单捕获完成，不能先提交再传快照ID。备份串行锁使用reserve保留连接，GC租约用另一个连接续期，防止连接池切换或空闲回收使锁提前失效。
+
+### Web UI 与 React Flow
+
+#### P-19 · `.admin-content` 是表单卡片容器,不能当通用页面容器
+- 症状:把返回链接、标题栏、提示、表格等多块内容塞进 `.admin-content` 后,整页被横着排成一行(规则管理页最初的错乱)。
+- 根因:`.admin-content` 为「单个居中表单卡片」设计——flex 默认 `flex-direction: row` + `justify-content: center`,多个块级子元素会并排横排。
+- 对策:列表页一律用 `<ListView>` 模板(标题栏/banner/表格/页标齐全);`.admin-content` 只包单个 `.form-card`(globals.css 有守卫注释)。
+
+#### P-25 · 自定义边组件里 markerEnd 是 string,改箭头颜色必须在 edges 层注入
+- 症状:想给悬停/拖拽中的自定义边换箭头颜色,在组件里 `{...props.markerEnd, color}`——dev 一切正常,`next build` 类型检查炸:TS2698 Spread types may only be created from object types。
+- 根因:React Flow v12 的 `EdgeProps.markerEnd?: string`——引擎把 edge 交给自定义组件前,已把 EdgeMarker 对象解析成 `<defs>` marker + `url(#…)` 引用字符串;组件内拿不到对象,`typeof === "object"` 把 `string` 窄化成 never。dev 模式(swc)不跑类型检查所以本地不报。
+- 对策:边的高亮(线色/粗细/箭头)统一在 edges 数据层注入 style 与 markerEnd 对象(引擎层解析有效),组件只通过 data 回调上报悬停等状态(apps/web graph/page.tsx GuardEdge)。
+
+#### P-26 · React Flow viewport transform 是 translate+scale,不是 matrix
+- 症状:手写 screenToCanvas 用 `/matrix\(...\)/` 解析 `.react-flow__viewport` 的内联 transform,match 永远失败;若静默回退 identity,反算出的"画布坐标"实为视口坐标原样(数百像素),拖拽锚点与鼠标完全对不上、看似"卡死在一条边"。
+- 根因:React Flow 输出 `translate(Xpx, Ypx) scale(z)`,与 CSS matrix 语法无关;且 translate 相对容器原点,clientX/Y 是视口坐标,还要补容器 getBoundingClientRect 偏移。
+- 对策:解析 `/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)(?:\s*scale\((-?[\d.]+)\))?/`,x=(clientX-box.left-tx)/zoom;任何"静默回退默认值"的解析失败都是隐患,宁可抛错。
+
+#### P-27 · View Transitions:组框跳新尺寸时快照被拉伸(悬浮球"先变大再变小")
+球数不同的页面,命名容器(canvas-stack-nav)新旧快照宽度不同。组动画已 `animation: none` 后组框直接跳到新尺寸,但 UA 默认让快照拉伸填满组框 → 旧快照(窄)被拉宽显示,视觉上"先变大再淡出"。修:`::view-transition-old/new(name)` 上 `width/height: auto; left/top: 0`,快照按捕获时固有尺寸渲染钉左上,前 N 球位置重合,纯交叉淡化。与 P-26 同属 view transitions 快照机制坑。
+
+#### P-37 · 内嵌 webview 不支持 window.prompt/confirm:确认类交互一律用应用内 Modal
+- 症状:ZCode IAB(Chromium 内嵌)里 `window.prompt()` 直接抛 "prompt() is not supported" Runtime Error;原生 confirm 同理。普通 Chrome 正常,极易漏测。
+- 对策:新交互用 `components/modal.tsx`(可携带预览图/富文案);存量页面的 window.confirm 在真实 Chrome 可用,暂不强制迁移,但**新代码不要再新增原生对话框依赖**。另:IAB 测试上传可用 DataTransfer 注入 input.files + dispatchEvent('change') 触发真实 React onChange,原生 file chooser 不可用。
+
+#### P-39 · React Query 未就绪时派生数组必须 useMemo,否则下游 setState effect 无限循环
+- 症状:画布页 "Maximum update depth exceeded"。`const lines = data?.storylines ?? []` 在 query loading 期间每次渲染都产生新数组引用,下游 `useEffect(..., [draft, usage, lines])` 里 setNodes(总是新数组)→重渲染→effect 再跑,死循环。
+- 对策:一切会进 effect deps 的 query 派生值包 useMemo(依赖 query data 本身);`?? []` 的兜底字面量是惯犯。写 effect 时对非 state/query-data 的 deps 引用稳定性保持怀疑。
+
+#### P-40 · 实体变量落地后,画布节点/边 key 必须用 `${entity}.${key}` 复合锚
+- 症状:变量子卡 React key 冲突("two children with the same key, var:trust->vars")直接客户端崩溃——两个实体变量同 key(gu.trust/shen.trust)时裸 key 不再唯一。
+- 对策:凡把变量当 map key/React key/编辑锚用的地方(画布 buildNodes、projectCanvasLayout/Edges、编辑态 findIndex),一律 `${v.entity ?? ""}.${v.key}`;server 侧同构键是 dsl 的 varKeyOf(带 $global. 前缀),两端语义一致但字面不同,别混用。
+
+#### P-54 · 带 hover transform 的卡片内不能直接渲染 fixed 弹层,须 portal 到 body(2026-09-10)
+- 症状:消费端卡片「下载 App」弹层被钉死在卡片盒内(遮罩只有卡片大小、弹层溢出错位),且行为随鼠标是否悬停变化。
+- 根因:`.work-card:hover { transform: translateY(-3px) }`——任何祖先的 transform(哪怕是 hover 才出现)都会成为 `position: fixed` 后代的 containing block,fixed 退化成相对该祖先定位;点按钮时指针必然悬停在卡片上,transform 必然生效。
+- 对策:组件内弹层用 `createPortal(<overlay/>, document.body)` 挂到 body;今后任何「卡片 hover 有 transform + 卡内有 Modal/浮层」的组合都走 portal。
+
+#### P-55 · 给兄弟覆盖层新增 z-index 时必须审计既有无 z-index 的定位层(2026-09-10)
+- 症状:线上试玩《雨停之前》(全部拍有视频),底部旁白/对话文字框"消失";无视频的作品(雾都疑云/长夜烬明)正常——只影响有拍级视频的播放。
+- 根因:视频双缓冲槽上线时带内联 `zIndex: 2/1`(player.tsx),而底部文本框 `styles.textbox` 一直没有 z-index(auto≈0);同为 absolute 兄弟节点,视频层全屏(objectFit cover)盖住文本框。此前无视频时背景图也无 z-index,按 DOM 顺序文字在上层,问题被掩盖——**新增 z-index 改变的是整个 stacking context 的相对次序,不只新旧元素之间**。
+- 对策:textbox/brand 补 `zIndex: 5`(低于 HUD 5/选择卡 6 同层约定);今后任何定位层引入或抬高 z-index,先枚举同容器内全部 absolute/fixed 兄弟的 z 值再落笔。取证手法:数据端 curl bundle 确认字段在 → DOM `elementFromPoint(文字中心)` 看最顶层元素是谁,一击定位。
+
+#### P-57 · 批量 sed 色值替换:token 定义行被自命中成自引用循环(2026-09-11,ADR-037 落地)
+- 现象:全站 hex→`var(--*)` 批量替换后,渐变标题/主按钮整块消失,正文文字变黑(深色底上近乎不可见),且无报错。
+- 根因:sed 全文替换把 `:root` 里的定义行也替了——`--ink: #e8ecf1` 变成 `--ink: var(--ink)`。CSS 自定义属性自引用构成循环,computed 时按 **guaranteed-invalid** 处理 → 属性=unset,连带 `--grad-brand` 等引用它的表达式一起失效。共 5 个变量中招(wave-bright/ink/success/danger/warning)。
+- 规避:批量替换前先把 `:root` 定义块摘出来(或替换后 `grep -E '(--[\w-]+):\s*var\(\s*\1\s*\)'` 扫自引用);更稳的做法是 sed 只跑定义块之外的行(tail -n +N)。
+- 取证法:computed style 里变量解析失败时 background/color 静默回退——见到「该有颜色的地方整块消失」优先怀疑 token 循环,而不是 background-clip 兼容性。
+
+#### P-63 · 自定义弹层内联渲染在 `<label>` 内:点击冒泡触发 label 转发,造成「选完又弹开」(2026-09-16,统一 Select 组件)
+- 症状:register 表单(`<label>性别 <Select/></label>`)里点选项,值更新但菜单不关;事件插桩可见同一毫秒两条 trusted click——先落选项 li,再直接落触发钮(button)。账号页同结构却「偶尔」正常,纯时序race,极易误判。
+- 根因:自定义下拉菜单若**内联渲染**(未走 createPortal),选项在 DOM 上是 label 的后代;原生 click 冒泡穿过 `<label>` 时,浏览器执行 label 激活行为——向 label 关联控件(label 内第一个 labelable 元素=触发钮)转发一次点击,把刚被 commit 关掉的菜单又打开。
+- 对策:弹层一律 `createPortal(…, document.body)`(components/select.tsx)。除本坑外同时解决 overflow:auto 面板裁剪;定位用触发钮 rect + fixed,scroll/resize 捕获监听重排。判别手段:`e.isTrusted` 同为 true 的成对 click + 第二条的目标是 label 关联控件,即可断定 label 转发而非代码双绑。
+
+### 播放器与导出
+
+#### P-49 · 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute
+- 症状:播放器视频元素 `readyState=4`、`play()` promise 成功,`playing` 事件后 ~1ms 被 `pause`——且调用不经 JS(prototype 补丁抓不到栈),元素不重建。手动 `autoplay=true + load()` 却能正常播。
+- 根因:ZCode IAB/部分嵌入式 Chromium 对「非 autoplay 属性发起的无手势播放」执行强制暂停(muted property 与 attribute 均为 true 也拦);另有 React 两个属性坑叠加——`muted` 与已挂载元素的 `autoPlay` 更新都**不写 DOM attribute/property**。
+- 对策:①video 元素始终带 `autoPlay` 属性挂载(原生自动播,政策信任);②ref 回调里 `el.setAttribute("muted","")` 补 attribute;③需要「稍后自动播」时置 `el.autoplay = true` 后调 `el.load()`(load 算法末尾按 flag 自动播放);④下一拍预载用 `fetch→Blob→objectURL` 而非预挂 video 元素,换拍秒开且无预载槽误播问题。
+- 2026-09-10 修正与补充:⑤muted attribute + autoplay flag 的 `load()` 路径**不受**该政策拦截(修复 P-50 竞态后,连 IAB 内也全程无手势三拍连播成功)——政策只拦 JS `play()`;⑥kick 后挂 500ms 停摆看门狗(仍停 0 帧则放行点击推进),兜底 iOS 低电量等更严场景。
+
+#### P-50 · 双缓冲槽内存原始 url,不可被 Blob 升级改写——否则 kick 比对永不匹配(换拍卡死)
+- 症状:《雨停之前》自动连播第二拍起视频停在 0 帧永不播,`videoDone` 不置位→点击也不放行,死锁;且时序相关(网络快慢决定是否复现)。
+- 根因:blob 预载完成时,「Blob 升级 effect」把非活跃槽 `slots[i].url` 从原始 url 改写成 blob objectURL;而 kick/槽翻转的匹配用 `slots[i].url === beatVideo`(原始 url)——blob 先于翻转就绪的时序下永不相等,kick(autoplay+load)不执行。
+- 对策:槽内统一只存**原始 url**(匹配语义稳定),blob 仅在渲染层 `src={srcOf(slot.url)}` 动态解析,`blobTick` state 变化本身驱动重渲染完成 src 升级——不存在「改写槽」的 effect。
+
+#### P-51 · Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10)
+PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端全流程闭环,Flutter 路线可行。
+1. **flutter_js 胶水层入参约定**:Dart 侧 `__aw.send(${jsonEncode(event)})` 把对象字面量直接内联进 JS,胶水层若签名收 `eventJson` 再 `JSON.parse` 会把对象字符串化成 `[object Object]` 炸 JSON Parse error。对策:胶水层兼容两种入参(`typeof x === 'string' ? JSON.parse(x) : x`);Node 验证时必须用与 Dart 相同的「对象直传」调用约定,否则测不出。
+2. **flutter_js API**:`JsEvalResult` 取值是 `.stringResult` 不是 `.string`(旧文档/教程常见错误);macOS/iOS 默认后端是 JavaScriptCore(非 QuickJS),本 PoC 引擎代码纯 JS 无兼容问题。
+3. **media_kit 包族按 audio/video 分,不按平台分**:没有 `media_kit_libs_macos`(pub 上不存在);视频用 `media_kit + media_kit_video + media_kit_libs_video`,音频-only 才用 `media_kit_libs_audio`,两者不可混装。macOS 需在两个 entitlements 里开 `com.apple.security.network.client`。
+4. **引擎桥资产**:runtime-core 的 CJS dist external 依赖 `@actiwave/dsl` 不能直接用;须 esbuild `--bundle --format=iife --global-name=xxx` 打成单文件(784KB,含 zod+dsl),QuickJS/JSC 直接 eval,init 1ms、事件桥 0~1ms。
+5. **SelectCandidateView 字段是 `storylineId` 不是 `id`**(runtime-core/engine.ts);写错引擎返回空 commands(不报错),UI 再 `firstWhere` 无 orElse 就红屏 "Bad state: No element"。壳层对空 commands 应视为引擎 no-op 保持现画面。
+6. **flutter run 热重载在后台进程**:无法向 stdin 敲 r/R;对 flutter_tools dart 进程发 `kill -USR1`(hot reload)/`USR2`(hot restart)等效。
+7. **本机 Flutter 环境**:`.zshrc` 写的是 `/Users/softwind/SDK/flutter`(大写),实际目录 `/Users/softwind/sdk/flutter`(小写)——非交互 shell(工具链)不读 .zshrc 且 macOS 大小写不敏感会掩盖问题;AI 协作时在命令里显式 `export PATH=/Users/softwind/sdk/flutter/bin:$PATH`。Xcode 需 `sudo xcode-select --switch /Applications/Xcode.app` + `sudo xcodebuild -runFirstLaunch`(一次性)。
+8. **Android 模拟器是 libmpv 视频渲染的死角**:①模拟器 goldfish GLES 不给 NDK 应用开 EGL,`vo=gpu` 报 "Could not create EGL context for GLES 2.x" → 播放 83ms 即 abort(伪 EOF 触发 completed);`-gpu swiftshader_indirect` 同样失败。②`vo=mediacodec_embed`(MediaCodec 直渲 Surface,绕开 GL)能避开 EGL,但模拟器软解帧到不了 Surface(t=0 反复)。媒体链路验证必须用**真机**(adb 走 USB 即可);media_kit 自带模拟器检测("Enforcing S/W rendering")说明这是社区已知限制。③旁证修复:模拟器网络流播 mp4 有伪 EOF,Dart `http` 下载到应用文档目录后播本地文件(等价 .awpkg 离线形态)是正解。④flutter_js 在 Android 用 QuickJS,无 `BigInt` 全局,zod v4 模块初始化即炸——胶水层前置 BigInt shim(引擎链路不走 bigint 运算,shim 足够)。⑤Flutter 3.47 模板 AGP 9.1 + Kotlin 2.4 对老插件强校验 Java/Kotlin jvmTarget 一致性(flutter_js Java11/Kotlin1.8、package_info_plus Java17/Kotlin?)——根 build.gradle.kts 的 `subprojects { afterEvaluate { tasks.withType<KotlinCompile> { compilerOptions.jvmTarget = 17 } + android.compileOptions 17 } }` 统一拉齐(任务级 afterEvaluate 覆盖会被插件配置盖回,必须在 android 扩展级设置)。
+
+#### P-52 · builder worker 跑 flutter:PATH 与 shell 陷阱(2026-09-10)
+- 症状:builder 内 `spawn("flutter", ...)` 报 ENOENT(命令找不到);改 `zsh -lc "flutter ..."` 报退出码 127(zsh login 只读 .zprofile 不含 .zshrc,flutter 在 .zshrc 里);改 `zsh -ic` 后参数被空格拆散(`'flutter' 'build' 'macos'` 被当单个带空格参数,flutter 报 "Could not find a command named ' b u i l d '")。
+- 根因:非交互子进程不读 .zshrc;`-l`(login)读 .zprofile 不读 .zshrc;`-i`(interactive)读 .zshrc 但参数数组在 spawn 里被错误拼接。
+- 对策:builder 内 `spawn("zsh", ["-ic", "flutter build macos --release"])`——命令与参数拼成一个字符串(内部安全,cmd 来自代码常量);启动检测 `zsh -ic "command -v flutter"`。`-i` 会打 gitstatus 告警(无害,exit=0)。
+- 附带:`.zshrc` 里 flutter 路径大小写(`/Users/softwind/SDK/flutter` vs 实际 `/Users/softwind/sdk/flutter`)在 macOS 大小写不敏感下被掩盖,非交互 shell 不读 .zshrc 时暴露——AI 协作/CI 显式 `export PATH` 最稳(见 P-51 #7)。

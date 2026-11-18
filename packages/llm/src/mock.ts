@@ -1,4 +1,4 @@
-/** Mock provider:测试/CI/无 key 开发用——契约即实现,不烧钱(docs/agents.md §3) */
+/** Mock provider:测试/CI/无 key 开发用——契约即实现,不烧钱(docs/architecture/generation.md) */
 import type { ChatRequest, ChatResult, LlmCapabilities, LLMProvider, StreamEvent } from "./types";
 
 export interface MockOptions {

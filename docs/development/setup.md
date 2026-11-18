@@ -1,0 +1,53 @@
+# 本地开发
+
+## 环境
+
+- Node ≥ 22，pnpm 10（`corepack enable` 后按 `packageManager` 字段启用）。
+- Docker（本地 Postgres 17）。
+- 导出构建只需在 macOS 上额外安装 Flutter 与 Xcode。
+
+## 首次启动
+
+```bash
+cd code
+pnpm install
+pnpm db:up                                   # Postgres 17 :5432，库/用户/密码均为 actiwave
+pnpm --filter @actiwave/server db:migrate    # 执行 packages/db/drizzle 下全部迁移
+SEED_ADMIN_PASSWORD=admin12345 pnpm --filter @actiwave/server db:seed   # 角色 + 本地管理员 admin
+pnpm build
+pnpm dev                                     # 并行启动 server :3001、web :3002、agent、builder（本地模式）及各库包 watch
+```
+
+`apps/server/.env` 可放本地配置（参考 `.env.example`）；agent 开发时也读取这个文件。未配置时开发默认值可直接运行：数据库 `postgres://actiwave:actiwave@localhost:5432/actiwave`，存储目录为仓库根的 `var/storage`。
+
+生成能力默认没有渠道：在 `/admin/llm` 新增渠道（可选 `mock` 类型，不产生费用）、注册模型并配置价格（mock 也要显式填 0），再到"路由管理"把 Skill 指向模型。
+
+## 常用命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `./scripts/run.sh` | 后台重启本地开发栈，日志在 `tmp/dev.log` |
+| `./scripts/run.sh --action=stop` | 停止（按 PID 与端口双杀） |
+| `./scripts/run.sh --action=test` | 确保 Postgres 就绪后跑全仓测试 |
+| `pnpm typecheck` / `pnpm test` / `pnpm test:integration` | 类型检查 / 单测 / 集成测试，见 [testing.md](testing.md) |
+| `pnpm --filter @actiwave/db db:generate` | 修改表定义后生成迁移 |
+| `pnpm --filter <包名> dev` | 单独运行某个应用或包 |
+
+## 必须遵守的几条
+
+完整清单见 [pitfalls.md](pitfalls.md)，以下最常踩：
+
+- server 开发用 `scripts/dev.mjs`（tsc watch + node watch），不能用 tsx：esbuild 系工具不发装饰器元数据，NestJS 注入全是 undefined（P-04）。被 DI 注入的类必须值导入，不能 `import type`（P-05）。
+- 开发栈运行时不要执行 `next build`，会覆盖 `.next` 导致白屏或样式丢失（P-24、P-31）。
+- 验证命令的退出码不要接管道：`pnpm x >/dev/null 2>&1; echo $?`（P-09）。
+- 新增 workspace 依赖到 server 时，Dockerfile 运行层要补对应包的 `COPY dist`（P-13）。
+- 手动修改迁移 SQL 后要核对 `drizzle/meta/_journal.json` 的唯一性和 `when` 递增（P-30、P-42）。
+- 库包导出的复杂 zod schema 要显式注解 `z.ZodType<T>`（P-11）。
+
+## 代码约定
+
+- 端口：server 3001，web 3002。
+- 数据模型单源在 `packages/db`：先写表定义，再由 `@actiwave/api` 用 drizzle-zod 派生响应 schema。
+- API 契约单源在 `packages/api`，前后端共用。
+- `packages/dsl`、`packages/runtime-core` 保持纯 TS，不引入框架依赖。
+- git：main 分支，提交信息用 conventional commits（`feat:`、`fix:`、`docs:`、`chore:`）。远端为 Gitee。

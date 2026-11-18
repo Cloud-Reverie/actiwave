@@ -85,7 +85,7 @@
 - 留白：额外安全区至少为图形外框宽度的 1/8。保持宽高比，不拉伸、不加描边或发光、不叠加额外播放按钮。
 - 辅助色：梦紫与月金继续承担创作和发布高光的语义，不要求全部进入 Logo。固定页脚保持既有紧凑文字，不因整合标识增加高度。
 
-当前完整交付位于项目根 `artifact/design-update-2026-11-15/assets/brand/`，使用规则与下载入口见[整体方案的 Logo 章节](../../artifact/design-update-2026-11-15/plan.html#brand)。原始提案和探索稿保留在 `artifact/logo-redesign-2026-11-15/`，旧 Logo 保留在 `artifact/logo/` 作为历史素材。
+当前完整交付位于项目根 `artifact/design-update-2026-11-15/assets/brand/`，使用规则与下载入口见[整体方案的 Logo 章节](../../../artifact/design-update-2026-11-15/plan.html#brand)。原始提案和探索稿保留在 `artifact/logo-redesign-2026-11-15/`，旧 Logo 保留在 `artifact/logo/` 作为历史素材。
 
 已确认 SVG 和派生图像保存在 `apps/web/public/brand`，`BrandLogo` 与 metadata 统一引用，原根路径图标保留兼容副本。公开 / 创作 / 管理外壳、登录及播放器标题 / 结束画面使用该资产族；播放过程中保留紧凑署名，避免挡住对白和选择。本站与导出壳继续共享原运行时，不为换标识复制播放器逻辑。
 

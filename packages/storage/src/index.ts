@@ -1,5 +1,5 @@
 /**
- * 存储适配器(ADR-019 / docs/agents.md §3):产物落地统一接口。
+ * 存储适配器(ADR-019;现状见 docs/architecture/generation.md):产物落地统一接口。
  * 已实现LocalDiskStorage(本地/生产共享卷);S3协议后端仍为预留接入点。
  * 文件 key 不可变;采纳只改变数据库引用/状态,不移动文件。旧路径保持兼容。
  *

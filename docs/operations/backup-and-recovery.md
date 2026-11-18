@@ -75,4 +75,4 @@ restore需要在备份根写入演练状态；异机演练结果应在人工核�
 - Node22.23.2容器加载协调器成功；以真实Docker Compose和旧库夹具执行生产backup.sh，生成数据库、文件、配置和未配置异机状态。宿主包装失败路径及异机失败阻断另有无网络替身回归。
 - 本轮恢复为1用户/1作品/2文件的小夹具，SQL/文件恢复及服务冒烟低于1秒，不代表生产RTO。目标RPO≤24小时/RTO≤4小时须用生产体量、真实接收端完整演练后再承诺。
 
-测试入口见 [testing.md](testing.md)。生产流式传输已通过 HTTP 验收，备份和 GC 保持关闭。生产结果见 [architecture-hardening.md](architecture-hardening.md)。
+测试入口见 [testing.md](../development/testing.md)。生产流式传输已通过 HTTP 验收，备份和 GC 保持关闭。生产结果见 [architecture-hardening.md](../archive/reports/architecture-hardening-progress-2026-10.md)。
