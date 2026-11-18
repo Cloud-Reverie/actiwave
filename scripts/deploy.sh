@@ -66,7 +66,7 @@ echo "== 4.5/6 启动服务"
 ssh "$HOST" "cd $REMOTE_DIR/src && $COMPOSE up -d"
 
 echo "== 5/6 宿主 nginx 配置 + 维护计划 + 重载"
-ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'; cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   维护计划已安装(仅清理临时文件;备份暂缓)'"
+ssh "$HOST" "cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf && nginx -t >/dev/null && (systemctl reload nginx || systemctl enable --now nginx) && echo '   nginx 已就绪'; cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   维护计划已安装(仅清理临时文件;备份暂缓)'; if id deploy >/dev/null 2>&1; then install -m 755 -o root -g root $REMOTE_DIR/src/scripts/deploy-images.sh /usr/local/sbin/actiwave-deploy-images && echo '   CI 部署脚本已同步'; fi"
 
 echo "== 6/6 验证"
 ssh "$HOST" "set -eu; curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 80 OK(deep)'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 443 OK(deep)'"

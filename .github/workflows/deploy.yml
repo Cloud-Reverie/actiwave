@@ -1,0 +1,75 @@
+name: Deploy
+
+# 手动触发(ADR-046):在 Actions 里构建镜像,经 SSH 交付到服务器加载后切换,服务器不再编译。
+# 前提:该提交的 CI 已通过。nginx 配置与维护计划仍由 scripts/deploy.sh(root)负责。
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 确认该提交的 CI 已通过
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+            --json conclusion,status --jq 'map(select(.status=="completed")) | .[0].conclusion // "none"')
+          echo "CI conclusion for $GITHUB_SHA: $conclusion"
+          test "$conclusion" = "success" || { echo "::error::该提交的 CI 未通过或尚未完成"; exit 1; }
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建镜像(GHA 缓存)
+        run: |
+          for svc in server agent web; do
+            docker buildx build -f apps/$svc/Dockerfile . \
+              --cache-from type=gha,scope=$svc --cache-to type=gha,mode=max,scope=$svc \
+              -t actiwave-prod-$svc:latest -t actiwave-prod-$svc:${GITHUB_SHA::7} --load
+          done
+          docker save actiwave-prod-server:latest actiwave-prod-agent:latest actiwave-prod-web:latest \
+            actiwave-prod-server:${GITHUB_SHA::7} actiwave-prod-agent:${GITHUB_SHA::7} actiwave-prod-web:${GITHUB_SHA::7} \
+            | gzip -1 > images.tar.gz
+          ls -lh images.tar.gz
+
+      - name: 配置 SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: 上传源码与镜像
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          SSH="ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes"
+          rsync -az --delete -e "$SSH" \
+            --exclude node_modules --exclude .git --exclude dist --exclude .next \
+            --exclude .turbo --exclude tmp --exclude coverage \
+            --exclude '**/.env' --exclude '**/.env.*' \
+            ./ "deploy@$DEPLOY_HOST:release/src/"
+          rsync -a --partial -e "$SSH" images.tar.gz "deploy@$DEPLOY_HOST:release/images.tar.gz"
+
+      - name: 服务器加载并切换
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes "deploy@$DEPLOY_HOST" \
+            "sudo /usr/local/sbin/actiwave-deploy-images $GITHUB_SHA"
+
+      - name: 公网验证
+        run: curl -sf https://actiwave.ai/api/health/deep

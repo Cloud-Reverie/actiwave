@@ -24,7 +24,7 @@
 
 首次部署时脚本会生成随机值。server 启动时用 zod 校验环境变量，生产缺项或仍用开发默认值会直接退出。
 
-## 发布步骤
+## 在本机发布（deploy.sh）
 
 推荐从已审核的提交导出干净目录再部署，避免把未提交的改动带上线：
 
@@ -49,6 +49,22 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 - 构建在生产机上进行（BuildKit；pnpm 下载与 Next 编译走缓存目录），切换时有几秒中断。Node 服务以 `init: true` 运行，停机不会卡满宽限期（P-69）。
 - 首次部署且数据库卷不存在时加 `--initial-deployment`；卷已存在时该参数会被拒绝。
 - 磁盘曾因镜像堆积打满导致 Postgres PANIC（P-48），脚本已固化清理，部署后看一眼 `df -h`。
+
+## 通过 GitHub Actions 部署（推荐，ADR-046）
+
+在 GitHub 仓库 Actions 页面手动运行 **Deploy** 工作流（或 `gh workflow run deploy.yml -R Cloud-Reverie/actiwave`）：
+
+1. 确认该提交的 CI 已通过，否则直接失败。
+2. 在 Actions 里构建三个镜像（BuildKit + GHA 缓存），打包成 `images.tar.gz`。
+3. 以 `deploy` 账号把源码和镜像上传到服务器 `/home/deploy/release/`。
+4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：同步源码 → 保留回滚标签 → 加载镜像 → 可选备份、迁移、seed → `up -d --no-build --wait` → 源站验证 → 写 `RELEASE_COMMIT`。
+5. 公网 `/api/health/deep` 验证。
+
+服务器不再编译。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
+
+一次性准备：本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器>`，它会建 `deploy` 账号（锁定密码，只能密钥登录）、只开放执行上述脚本的 sudo，并把 `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 写进仓库 Secrets。重跑即换钥。
+
+权限说明：`deploy` 上传的 compose 文件和脚本会被 root 执行，所以拿到这把密钥约等于拿到服务器 root；密钥只存在 GitHub Secrets 里，泄露时重跑准备脚本换钥。
 
 ## 新服务器初始化（一次性）
 
