@@ -41,8 +41,8 @@ gunzip -c "$INCOMING/images.tar.gz" | docker load
 
 step "可选备份 + 迁移 + seed"
 "$REMOTE_DIR/src/scripts/backup.sh" predeploy
-$COMPOSE run --rm --no-build server node scripts/migrate.mjs
-$COMPOSE run --rm --no-build server node scripts/seed.mjs
+$COMPOSE run --rm server node scripts/migrate.mjs
+$COMPOSE run --rm server node scripts/seed.mjs
 
 step "切换服务"
 $COMPOSE up -d --no-build --wait
