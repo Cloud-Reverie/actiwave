@@ -78,6 +78,8 @@
 | P-52 | 播放器与导出 | builder worker 跑 flutter:PATH 与 shell 陷阱 | 现行 |
 | P-69 | Docker、部署与生产运维 | Node 服务在容器里当 1 号进程，Nest 优雅停机后退不出，等满宽限期被强杀 | 现行 |
 | P-70 | Docker、部署与生产运维 | 服务器缺 buildx 时 compose 退回经典构建器，缓存目录不可用、构建阶段缓存被 image prune 清掉 | 现行 |
+| P-71 | Docker、部署与生产运维 | Actions 的 run 步骤里直接 `docker buildx build --cache-to type=gha` 会静默跳过缓存 | 现行 |
+| P-72 | Docker、部署与生产运维 | 经 sudo 执行的脚本找不到 /usr/local/bin 下的 docker（secure_path） | 现行 |
 
 ## 详情
 
@@ -350,6 +352,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:构建日志里镜像标签 `com.docker.compose.image.builder=classic`;Dockerfile 里的 `RUN --mount=type=cache` 不可用;多阶段构建的 build 阶段是无标签镜像,部署末尾 `docker image prune -f` 会把它当悬空镜像删掉,下次全量重建。
 - 对策:Rocky 上 `dnf install docker-buildx-plugin`(docker-ce 源),compose 自动改用 BuildKit。新服务器初始化时一并安装。
 - 附:`scripts/*.sh` 在 git 里没有执行权限时,`git archive` 出来的发布目录无法 `./scripts/deploy.sh`,已在 2026-11-18 补上可执行位。
+
+#### P-71 · Actions 的 run 步骤里直接 buildx 用 gha 缓存会静默失效
+- 现象:Deploy 工作流每次都从头构建;仓库 Actions 缓存列表里没有任何 BuildKit 条目;构建日志也不报错。
+- 根因:`type=gha` 需要 Actions 缓存服务的运行时令牌,普通 `run` 步骤的环境里没有;`docker/build-push-action` 会自动注入。
+- 对策:镜像构建用 `docker/build-push-action`(或先用 `crazy-max/ghaction-github-runtime` 导出令牌)。核对方法:`gh api repos/<owner>/<repo>/actions/caches` 应能看到 buildkit 条目。
+
+#### P-72 · 经 sudo 执行的脚本找不到 docker
+- 现象:CI 部署在服务器端报 `docker: command not found`(退出码 127)。
+- 根因:测试服务器的 docker 装在 `/usr/local/bin`,而 sudo 的 `secure_path` 只有 `/sbin:/bin:/usr/sbin:/usr/bin`。另:`docker compose run` 不接受 `--no-build`(只有 `up` 有)。
+- 对策:`scripts/deploy-images.sh` 开头显式设置 PATH。
 
 ### Web UI 与 React Flow
 

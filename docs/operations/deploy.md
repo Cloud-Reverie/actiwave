@@ -55,12 +55,12 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 在 GitHub 仓库 Actions 页面手动运行 **Deploy** 工作流（或 `gh workflow run deploy.yml -R Cloud-Reverie/actiwave`）：
 
 1. 确认该提交的 CI 已通过，否则直接失败。
-2. 在 Actions 里构建三个镜像（BuildKit + GHA 缓存），打包成 `images.tar.gz`。
+2. 用 `docker/build-push-action` 构建三个镜像（BuildKit + GHA 缓存，P-71），打包成 `images.tar.gz`（约 120 MB）。
 3. 以 `deploy` 账号把源码和镜像上传到服务器 `/home/deploy/release/`。
 4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：同步源码 → 保留回滚标签 → 加载镜像 → 可选备份、迁移、seed → `up -d --no-build --wait` → 源站验证 → 写 `RELEASE_COMMIT`。
 5. 公网 `/api/health/deep` 验证。
 
-服务器不再编译。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
+服务器不再编译。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
 
 一次性准备：本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器>`，它会建 `deploy` 账号（锁定密码，只能密钥登录）、只开放执行上述脚本的 sudo，并把 `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 写进仓库 Secrets。重跑即换钥。
 
