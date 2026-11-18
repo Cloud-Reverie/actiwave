@@ -26,7 +26,7 @@ docker stop actiwave-integration-pg
 
 ## CI
 
-`.github/workflows/ci.yml` 定义了 GitHub Actions 流程（Postgres 17 service，执行 frozen install、build、typecheck、unit、integration；集成测试不进入 Turbo 缓存）。**注意：仓库托管在 Gitee，这个工作流目前从未运行过**，需要迁移到 Gitee Go 或镜像到 GitHub 后才生效。在此之前，以本地完整执行结果为准。
+GitHub Actions（ADR-046）：仓库以 Gitee 为主，`git push` 同时推到 GitHub 私有仓库 `softwind0214/actiwave`，`.github/workflows/ci.yml` 在推送 main 和 PR 时运行（Postgres 17 服务容器；frozen install、build、typecheck、unit、integration；集成测试不进入 Turbo 缓存）。同一分支的新推送会取消旧运行。用 `gh run list` / `gh run watch` 查看结果。
 
 ## 本地构建纪律
 
