@@ -7,6 +7,8 @@
 # 服务器不再编译:同步源码(compose 文件与迁移脚本所需)→ 加载镜像 → 迁移/seed → 切换 → 验证。
 # nginx 配置与维护计划仍由 scripts/deploy.sh(root)负责。
 set -euo pipefail
+# sudo 的 secure_path 不含 /usr/local/bin,而本机 docker 装在那里
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COMMIT="${1:?用法: actiwave-deploy-images <commit-sha>}"
 [[ "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || { echo "非法提交号: $COMMIT" >&2; exit 2; }
