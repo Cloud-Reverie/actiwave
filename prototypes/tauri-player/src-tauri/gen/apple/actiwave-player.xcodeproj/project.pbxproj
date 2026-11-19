@@ -1,0 +1,466 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		040D5A9C55D6C39A030B622A /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B428C645285D87F7C2161C6 /* MetalKit.framework */; };
+		0C95DDF3046AA75EE00A6852 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 43A186DA280C7933D7B68A14 /* LaunchScreen.storyboard */; };
+		21E70BF361452A49879C08E5 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 656C163DD1A4C5471BBD1A45 /* WebKit.framework */; };
+		32CA72FC231AF4D6057628D3 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 69219A5C18A28A5129B99F17 /* QuartzCore.framework */; };
+		8C70BEB552B32CC4DA16179A /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A049083A53A42A1AA26D68AD /* Metal.framework */; };
+		8D7EAD4F7375D3FD7113453D /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C2A55DB497CFB1F5B5BA9CBA /* Security.framework */; };
+		930ECF32DB4ED48828E9DBA1 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 1E62F4F8947067891618ED19 /* libapp.a */; };
+		9923D5FF38E5E10B1DC17C6E /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 7E48DA9E9734CA2F0F24841E /* assets */; };
+		AC3D5C82E65DDBA9BDC92FF0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B756F55CFE73F135F1670B03 /* Assets.xcassets */; };
+		AD5B9B238E8EC230D7D8601C /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D77BB0A7BB9424ED24545A57 /* CoreGraphics.framework */; };
+		B05854ECFA27F35A7AF0C166 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 296078367B1CDAF19FBEB4FC /* UIKit.framework */; };
+		FBBB82F4FBE1D0E7F526CE90 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 07095921AB76BCDCE1D4FAA8 /* main.mm */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		07095921AB76BCDCE1D4FAA8 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		1E62F4F8947067891618ED19 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		296078367B1CDAF19FBEB4FC /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		43A186DA280C7933D7B68A14 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		5558D89A469218A91C7632AC /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		5B428C645285D87F7C2161C6 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		5E064E86C83F3B3009A0B0E0 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		647C56A983CA7F6C94AD9398 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		656C163DD1A4C5471BBD1A45 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		69219A5C18A28A5129B99F17 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		72F41AC854722190DDD4F29D /* actiwave-player_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "actiwave-player_iOS.entitlements"; sourceTree = "<group>"; };
+		7E3D22DBE71D13F0F57483A6 /* steam.rs */ = {isa = PBXFileReference; path = steam.rs; sourceTree = "<group>"; };
+		7E48DA9E9734CA2F0F24841E /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		A049083A53A42A1AA26D68AD /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		AF0A6C2FD9C10371FD51BF1A /* awpkg.rs */ = {isa = PBXFileReference; path = awpkg.rs; sourceTree = "<group>"; };
+		B756F55CFE73F135F1670B03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C02511204B62547E5A1FFBB0 /* actiwave-player_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "actiwave-player_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C2A55DB497CFB1F5B5BA9CBA /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		D598FC0D25A53937F9DFF63B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D77BB0A7BB9424ED24545A57 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		DADDF34646B814B33F2133AB /* library.rs */ = {isa = PBXFileReference; path = library.rs; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DA7F99C65CB57D6FF3E46639 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				930ECF32DB4ED48828E9DBA1 /* libapp.a in Frameworks */,
+				AD5B9B238E8EC230D7D8601C /* CoreGraphics.framework in Frameworks */,
+				8C70BEB552B32CC4DA16179A /* Metal.framework in Frameworks */,
+				040D5A9C55D6C39A030B622A /* MetalKit.framework in Frameworks */,
+				32CA72FC231AF4D6057628D3 /* QuartzCore.framework in Frameworks */,
+				8D7EAD4F7375D3FD7113453D /* Security.framework in Frameworks */,
+				B05854ECFA27F35A7AF0C166 /* UIKit.framework in Frameworks */,
+				21E70BF361452A49879C08E5 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		12572E8F38AA84CAC8C42693 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				AF0A6C2FD9C10371FD51BF1A /* awpkg.rs */,
+				5E064E86C83F3B3009A0B0E0 /* lib.rs */,
+				DADDF34646B814B33F2133AB /* library.rs */,
+				647C56A983CA7F6C94AD9398 /* main.rs */,
+				7E3D22DBE71D13F0F57483A6 /* steam.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		1565E12A8C0B4F9050600366 /* actiwave-player_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				72F41AC854722190DDD4F29D /* actiwave-player_iOS.entitlements */,
+				D598FC0D25A53937F9DFF63B /* Info.plist */,
+			);
+			path = "actiwave-player_iOS";
+			sourceTree = "<group>";
+		};
+		21B39A794E8484A425111310 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				5558D89A469218A91C7632AC /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		30A67425854D8263021734FE /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		3B038EB485281DEDA85BADA1 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				D77BB0A7BB9424ED24545A57 /* CoreGraphics.framework */,
+				1E62F4F8947067891618ED19 /* libapp.a */,
+				A049083A53A42A1AA26D68AD /* Metal.framework */,
+				5B428C645285D87F7C2161C6 /* MetalKit.framework */,
+				69219A5C18A28A5129B99F17 /* QuartzCore.framework */,
+				C2A55DB497CFB1F5B5BA9CBA /* Security.framework */,
+				296078367B1CDAF19FBEB4FC /* UIKit.framework */,
+				656C163DD1A4C5471BBD1A45 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		408A88581CCAC6A5C45E118D = {
+			isa = PBXGroup;
+			children = (
+				7E48DA9E9734CA2F0F24841E /* assets */,
+				B756F55CFE73F135F1670B03 /* Assets.xcassets */,
+				43A186DA280C7933D7B68A14 /* LaunchScreen.storyboard */,
+				1565E12A8C0B4F9050600366 /* actiwave-player_iOS */,
+				30A67425854D8263021734FE /* Externals */,
+				E1FD7FADECFDBBC28BA57898 /* Sources */,
+				12572E8F38AA84CAC8C42693 /* src */,
+				3B038EB485281DEDA85BADA1 /* Frameworks */,
+				44451F3D430E719BEC952149 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		44451F3D430E719BEC952149 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C02511204B62547E5A1FFBB0 /* actiwave-player_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D4B58F9EAE5041D69C302DA2 /* actiwave-player */ = {
+			isa = PBXGroup;
+			children = (
+				07095921AB76BCDCE1D4FAA8 /* main.mm */,
+				21B39A794E8484A425111310 /* bindings */,
+			);
+			path = "actiwave-player";
+			sourceTree = "<group>";
+		};
+		E1FD7FADECFDBBC28BA57898 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				D4B58F9EAE5041D69C302DA2 /* actiwave-player */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A90C34E37A56F5EAB726082C /* actiwave-player_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4A1834FFA453433DA84B88F6 /* Build configuration list for PBXNativeTarget "actiwave-player_iOS" */;
+			buildPhases = (
+				8D21D97C50971C73E5E1102C /* Build Rust Code */,
+				7394AB37E64C2E4B82629B1D /* Sources */,
+				333C049329F9562AFB9B5307 /* Resources */,
+				DA7F99C65CB57D6FF3E46639 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "actiwave-player_iOS";
+			packageProductDependencies = (
+			);
+			productName = "actiwave-player_iOS";
+			productReference = C02511204B62547E5A1FFBB0 /* actiwave-player_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		968628A8DDF948786D559F44 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 636362493D1315DAFCE99AEE /* Build configuration list for PBXProject "actiwave-player" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 408A88581CCAC6A5C45E118D;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 44451F3D430E719BEC952149 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A90C34E37A56F5EAB726082C /* actiwave-player_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		333C049329F9562AFB9B5307 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC3D5C82E65DDBA9BDC92FF0 /* Assets.xcassets in Resources */,
+				0C95DDF3046AA75EE00A6852 /* LaunchScreen.storyboard in Resources */,
+				9923D5FF38E5E10B1DC17C6E /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		8D21D97C50971C73E5E1102C /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7394AB37E64C2E4B82629B1D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FBBB82F4FBE1D0E7F526CE90 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		10B22C6ACC5EEB8BB0EB1801 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+		569DE9CE61F82BF72510FD25 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "actiwave-player_iOS/actiwave-player_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "actiwave-player_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = ai.actiwave.player;
+				PRODUCT_NAME = "ActiWave Player";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		5DDA79BD373EBD660838EE35 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		9621F2D2C6F6B51E2EE7CC21 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "actiwave-player_iOS/actiwave-player_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "actiwave-player_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = ai.actiwave.player;
+				PRODUCT_NAME = "ActiWave Player";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4A1834FFA453433DA84B88F6 /* Build configuration list for PBXNativeTarget "actiwave-player_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				569DE9CE61F82BF72510FD25 /* debug */,
+				9621F2D2C6F6B51E2EE7CC21 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		636362493D1315DAFCE99AEE /* Build configuration list for PBXProject "actiwave-player" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				10B22C6ACC5EEB8BB0EB1801 /* debug */,
+				5DDA79BD373EBD660838EE35 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 968628A8DDF948786D559F44 /* Project object */;
+}

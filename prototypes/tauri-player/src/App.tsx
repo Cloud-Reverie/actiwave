@@ -8,7 +8,7 @@ import { runSelfTest, type SelfTestReport } from "./selftest";
 
 const SITE = "https://actiwave.ai";
 
-interface AppInfo { mode: "single" | "library"; platform: string; title?: string; steam?: string; selftest: boolean }
+interface AppInfo { mode: "single" | "library"; platform: string; title?: string; steam?: string; selftest: boolean; autoWork?: string }
 interface RemoteWork { id: string; title: string; coverUrl?: string; synopsis?: string }
 interface LocalWork { id: string; title: string; version: number; bytes: number; files: number }
 interface Opened { projectId: string; version: number; bundle: PlayBundle }
@@ -72,6 +72,15 @@ function Library({ info, onOpen, onReport }: { info: AppInfo; onOpen: (o: Opened
 
   useEffect(() => {
     refresh();
+    if (info.autoWork) {
+      const id = info.autoWork;
+      void (async () => {
+        const t0 = performance.now();
+        const w = await invoke<LocalWork>("download_work", { site: SITE, id });
+        await invoke("report", { text: JSON.stringify({ download: { ...w, ms: Math.round(performance.now() - t0) } }) });
+        await play(id, true);
+      })().catch((e) => invoke("report", { text: JSON.stringify({ error: String(e) }) }));
+    }
     const un = listen<{ id: string; done: number; total: number; bytes: number }>("download-progress", (e) => {
       const p = e.payload;
       setProgress((s) => ({ ...s, [p.id]: `${p.done}/${p.total} · ${(p.bytes / 1e6).toFixed(1)} MB` }));

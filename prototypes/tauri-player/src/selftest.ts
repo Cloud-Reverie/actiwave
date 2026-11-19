@@ -50,15 +50,28 @@ async function probeVideo(url: string): Promise<string> {
   v.muted = true;
   v.playsInline = true;
   v.preload = "auto";
+  v.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+  document.body.appendChild(v);
   v.src = url;
-  await timeout(once(v, "loadeddata"), 15000, "loadeddata");
+  // 1) 仅预加载(播放器预取下一拍依赖它):iOS 不播放就不取数据,这里单独记一笔
+  let preload = "是";
+  try {
+    await timeout(once(v, "loadeddata"), 3000, "preload");
+  } catch {
+    preload = "否";
+    // 2) 静音播放触发加载,再暂停
+    await timeout(v.play(), 10000, "play");
+    v.pause();
+    if (v.readyState < 2) await timeout(once(v, "loadeddata"), 10000, "loadeddata");
+  }
   const dur = v.duration;
   // Range:跳到中段,能 seeked 说明协议的 206 分段生效
   v.currentTime = Math.max(0, dur / 2);
   await timeout(once(v, "seeked"), 10000, "seek");
-  const res = `${v.videoWidth}x${v.videoHeight} ${dur.toFixed(1)}s seek→${v.currentTime.toFixed(1)}s`;
+  const res = `${v.videoWidth}x${v.videoHeight} ${dur.toFixed(1)}s seek→${v.currentTime.toFixed(1)}s 预加载:${preload}`;
   v.removeAttribute("src");
   v.load();
+  v.remove();
   return res;
 }
 

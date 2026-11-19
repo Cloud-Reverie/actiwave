@@ -35,6 +35,8 @@ struct AppInfo {
     steam: Option<String>,
     /// 启动即跑媒体自检:环境变量 AW_SELFTEST=1,或应用数据目录下存在 selftest 文件(移动端用)
     selftest: bool,
+    /// 自动化验证(移动端无人点击):AW_AUTOWORK=<作品id> 时自动下载该作品、自检后播放
+    auto_work: Option<String>,
 }
 
 fn bundled_content(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -46,6 +48,9 @@ fn bundled_content(app: &tauri::AppHandle) -> Option<PathBuf> {
 fn app_info(app: tauri::AppHandle, current: State<CurrentContent>) -> AppInfo {
     if let Some(t) = STARTED.get() {
         println!("[timing] 启动到前端首次调用 {} ms", t.elapsed().as_millis());
+        if let Ok(d) = app.path().app_data_dir() {
+            println!("[paths] app_data_dir = {}", d.display());
+        }
     }
     let single = bundled_content(&app);
     let title = single.as_ref().and_then(|d| awpkg::read_manifest(d).ok()).map(|m| m.title);
@@ -62,6 +67,13 @@ fn app_info(app: tauri::AppHandle, current: State<CurrentContent>) -> AppInfo {
         steam: None,
         selftest: std::env::var("AW_SELFTEST").is_ok_and(|v| v == "1")
             || app.path().app_data_dir().is_ok_and(|d| d.join("selftest").exists()),
+        // 环境变量(桌面/iOS 模拟器)或应用数据目录下的 autowork 文件(Android 无法传环境变量)
+        auto_work: std::env::var("AW_AUTOWORK").ok().filter(|v| !v.is_empty()).or_else(|| {
+            let dir = app.path().app_data_dir().ok()?;
+            let id = std::fs::read_to_string(dir.join("autowork")).ok()?.trim().to_owned();
+            println!("[autowork] {}", dir.display());
+            (!id.is_empty()).then_some(id)
+        }),
     }
 }
 
