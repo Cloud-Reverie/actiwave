@@ -41,9 +41,11 @@ jobs:
         working-directory: prototypes/tauri-player
         run: |
           $content = ("$env:RUNNER_TEMP/content" -replace '\\','/')
-          $cfg = @{ productName = "RainStop"; bundle = @{ resources = @{ $content = "content" } } } | ConvertTo-Json -Depth 5 -Compress
+          # JSON 直接作参数会被 Windows 参数传递吃掉引号,改用配置文件
+          @{ productName = "RainStop"; bundle = @{ resources = @{ $content = "content" } } } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP/tauri.work.json"
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          pnpm tauri build --bundles nsis --config $cfg
+          pnpm tauri build --bundles nsis --config "$env:RUNNER_TEMP/tauri.work.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "build seconds: $($sw.Elapsed.TotalSeconds)" | Tee-Object -Append "$env:RUNNER_TEMP/notes.txt"
           Get-ChildItem src-tauri/target/release/bundle/nsis | Format-Table Name, Length | Out-String | Tee-Object -Append "$env:RUNNER_TEMP/notes.txt"
           (Get-Item src-tauri/target/release/actiwave-player.exe).Length | ForEach-Object { "exe bytes: $_" } | Tee-Object -Append "$env:RUNNER_TEMP/notes.txt"
