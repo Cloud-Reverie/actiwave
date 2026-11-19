@@ -1,0 +1,28 @@
+{
+  "name": "@actiwave-proto/tauri-player",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Tauri 2 壳层原型(不进 turbo 构建图:刻意不提供 build/test/typecheck 脚本)",
+  "scripts": {
+    "vite": "vite",
+    "web:build": "vite build",
+    "tauri": "tauri",
+    "proto:typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@actiwave/runtime-core": "workspace:*",
+    "@actiwave/runtime-react": "workspace:*",
+    "@tauri-apps/api": "^2.12.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.6.3",
+    "vite": "^8.3.8"
+  }
+}
