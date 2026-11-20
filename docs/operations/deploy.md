@@ -6,9 +6,9 @@
 
 - 一台 Linux VPS（Rocky Linux 9），Cloudflare 代理域名 actiwave.ai。
 - 宿主 nginx 监听 80/443（Let's Encrypt 证书由 acme.sh DNS-01 签发，路径 `/etc/nginx/ssl/actiwave.ai/`），配置源文件 `scripts/nginx-actiwave.conf`，由部署脚本安装，勿在服务器上手改。
-- docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`web` 四个容器；server/web 只绑 127.0.0.1。
+- docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`builder`、`web` 五个容器；server/web 只绑 127.0.0.1。
 - 服务器目录：`/opt/actiwave/src`（同步的源码）、`/opt/actiwave/.env`（生产环境变量）、`/opt/actiwave/backups`（备份目录）。
-- 导出构建机不在 compose 中，是一台独立运行 `apps/builder` 的 macOS 机器。
+- 导出构建 `builder` 在 compose 中以本地模式运行（ADR-048），镜像内置当前版本的通用壳与 rcodesign。
 
 ## 生产环境变量（/opt/actiwave/.env）
 
@@ -38,7 +38,7 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 
 1. rsync 源码到服务器（排除 node_modules、.git、dist、.env 等）。
 2. 确保 `/opt/actiwave/.env` 存在。
-3. 给当前 server/web/agent 镜像打 `actiwave-rollback/<service>:previous` 标签，然后在服务器上 `docker compose build`。
+3. 给当前 server/web/agent/builder 镜像打 `actiwave-rollback/<service>:previous` 标签，然后在服务器上 `docker compose build`。
 4. 备份（`BACKUP_ENABLED` 关闭时明确跳过）→ 自动执行数据库迁移与 seed（幂等）。迁移失败则中止，旧容器继续服务。
 5. `docker compose up -d` 切换。
 6. 安装 nginx 配置与 cron，`nginx -t` 后 reload。
@@ -89,18 +89,15 @@ Rocky / RHEL 系（坑见 P-22）：
 ./scripts/run.sh --location=docker --action=stop
 ```
 
-## 构建机
+## 构建机（builder）
 
-在 macOS 上（需 Node 22、pnpm，以及已登录的 `gh` CLI 用于下载通用壳；codesign / plutil / ditto 为系统自带，不再需要 Flutter 与 Xcode）：
+生产中 builder 是 compose 服务，随 Deploy 一起升级，无需单独运维。镜像构建前需要当前版本的通用壳：Deploy 工作流与 `deploy.sh` 会用 `gh release download shell-v<版本>` 下载到 `apps/builder/shell-assets/`（不进 git；`deploy.sh` 要求本机已登录 gh）。改了 `apps/shell` 后先在 Actions 运行 **Shell Release** 并提升 `tauri.conf.json` 的版本号，再部署。
+
+远程模式（备用，例如需要在 macOS 上完成的步骤）：
 
 ```bash
-cd code/apps/builder
-BUILDER_REMOTE_URL=https://actiwave.ai BUILDER_UPLOAD_URL=<上传地址> BUILDER_TOKEN=<生产值> \
-  pnpm dev > /tmp/builder-prod.log 2>&1 &
+cd code/apps/builder && pnpm build
+BUILDER_REMOTE_URL=https://actiwave.ai BUILDER_TOKEN=<生产值> node dist/index.js
 ```
 
-停止时要连同 tsx 的子进程一起结束（`pkill -9 -f "tsx/dist/preflight"`），否则孤儿进程会继续领任务（P-23 同类）。改了 server/queue/api 包后需重新构建这些包再重启 builder。
-
-通用壳：builder 按 `apps/shell/src-tauri/tauri.conf.json` 的版本从 GitHub Release `shell-v<版本>` 下载并缓存到 `~/.cache/actiwave-shell`（可用 `SHELL_VERSION`、`SHELL_RELEASE_REPO`、`SHELL_CACHE_DIR` 覆盖；调试时 `SHELL_MACOS_APP` / `SHELL_WINDOWS_EXE` 直接指定本地壳）。改了 `apps/shell` 后先在 Actions 运行 **Shell Release** 并提升版本号，再升级 builder。
-
-构建机离线时导出任务留在队列，上线后自动续跑。`BUILDER_UPLOAD_URL` 目前指向源站 HTTP 直连（绕过 Cloudflare 免费版约 100 MB 的上传限制），令牌明文传输，应改为 HTTPS。
+远程模式需要 `rcodesign`（或 `RCODESIGN_BIN` 指向它）与已登录的 `gh`（下载通用壳，缓存到 `~/.cache/actiwave-shell`；可用 `SHELL_VERSION`、`SHELL_RELEASE_REPO`、`SHELL_CACHE_DIR` 覆盖，调试时 `SHELL_MACOS_APP` / `SHELL_WINDOWS_EXE` 直接指定本地壳）。不要和容器 builder 混用不同版本。

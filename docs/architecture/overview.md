@@ -11,12 +11,12 @@
                                                    │    └─ /      → web    :3002
                                                    ├─ server（NestJS）  ──┐
                                                    ├─ agent（worker）   ──┼─▶ Postgres 17（业务数据 + pg-boss 队列）
+                                                   ├─ builder（导出）   ──┘
                                                    └─ Docker 存储卷（全部媒体与导出包）
 外部：MiniMax API（文本/图片/视频）← server、agent
-外部：构建机（macOS，通用壳注入）──轮询 /api/builder/*──▶ server
 ```
 
-生产以 docker compose 运行四个容器（postgres / server / agent / web），nginx 在宿主机。部署方法见 [operations/deploy.md](../operations/deploy.md)。
+生产以 docker compose 运行五个容器（postgres / server / agent / builder / web），nginx 在宿主机。部署方法见 [operations/deploy.md](../operations/deploy.md)。
 
 ## 代码结构
 
@@ -25,7 +25,7 @@
 | `apps/server` | NestJS（Fastify 适配器）模块化单体，API 前缀 `/api`，端口 3001 |
 | `apps/web` | Next.js 15 唯一站点：公开区（SSR）、`/create` 创作端、`/admin` 管理端，端口 3002 |
 | `apps/agent` | 常驻 worker，无 HTTP 面；消费 `asset.generate`、`asset.video` 队列，生成图片和视频 |
-| `apps/builder` | 导出构建机进程，在 macOS 上运行；远程模式经 HTTPS 轮询 server 领取导出任务，用通用壳注入作品内容出 Mac / Windows 包（ADR-047） |
+| `apps/builder` | 导出 worker（ADR-048）：生产为 compose 中的 Linux 容器，本地模式消费导出队列，用镜像内置的通用壳注入作品内容出 Mac / Windows 包；远程模式（HTTPS 轮询 server）保留备用 |
 | `apps/shell` | 客户端壳层（Tauri 2，ADR-047）：电脑端单作品 App 与移动端作品库 App，界面复用 `runtime-react`；Rust 部分在 `src-tauri/`，iOS / Android 工程在 `src-tauri/gen/` |
 | `packages/dsl` | 剧本格式 zod schema、校验、归一化（全仓枢纽） |
 | `packages/runtime-core` | 运行时引擎：纯函数状态机，零 DOM 依赖 |

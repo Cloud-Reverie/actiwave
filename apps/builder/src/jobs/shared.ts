@@ -18,11 +18,11 @@ export function run(cmd: string, args: string[], cwd: string): Promise<void> {
   });
 }
 
-/** 目录打 zip(store 不压缩:内容多为已压缩媒体),顶层保留目录名 */
+/** 目录打 zip,顶层保留目录名;保留文件权限(可执行位)。标准压缩:媒体压不动,但可执行文件能省约三成 */
 export function zipDirectory(dir: string, topName: string, outPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const output = createWriteStream(outPath);
-    const archive = archiver("zip", { store: true });
+    const archive = archiver("zip", { zlib: { level: 6 } });
     output.on("close", () => resolve());
     archive.on("error", reject);
     archive.pipe(output);

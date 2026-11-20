@@ -13,6 +13,7 @@ import { run } from "../jobs/shared";
  *   SHELL_VERSION        壳版本;缺省读本仓 apps/shell/src-tauri/tauri.conf.json
  *   SHELL_RELEASE_REPO   发布所在仓库,缺省 Cloud-Reverie/actiwave(经 gh CLI 下载,需已登录)
  *   SHELL_CACHE_DIR      缓存目录,缺省 ~/.cache/actiwave-shell
+ *   SHELL_BUNDLED_DIR    镜像内置的壳目录(<目录>/<target>/<入口>),容器部署时由镜像构建写入,优先使用
  *   SHELL_MACOS_APP / SHELL_WINDOWS_EXE  直接指定本地壳(开发调试用,跳过下载)
  */
 
@@ -53,6 +54,12 @@ export async function resolveShell(target: DesktopTarget): Promise<string> {
     if (!existsSync(override)) throw new Error(`指定的本地通用壳不存在:${override}`);
     return override;
   }
+  const bundled = process.env.SHELL_BUNDLED_DIR;
+  if (bundled) {
+    const entry = join(bundled, target, SHELL_ENTRY[target]);
+    if (!existsSync(entry)) throw new Error(`镜像内置的通用壳缺失:${entry}`);
+    return entry;
+  }
   const version = shellVersion();
   const cacheRoot = process.env.SHELL_CACHE_DIR ?? join(homedir(), ".cache", "actiwave-shell");
   const dir = join(cacheRoot, version, target);
@@ -67,8 +74,8 @@ export async function resolveShell(target: DesktopTarget): Promise<string> {
     await run("gh", ["release", "download", `shell-v${version}`, "-R", repo, "-p", asset, "-D", work], work);
     const unpacked = join(work, "unpacked");
     await mkdir(unpacked);
-    // ditto 保留 .app 的符号链接与扩展属性;Windows 壳 zip 同样可用 ditto 解
-    await run("ditto", ["-x", "-k", join(work, asset), unpacked], work);
+    // unzip 在 macOS 与 Linux 上都有;Tauri 的 .app 不含符号链接
+    await run("unzip", ["-q", join(work, asset), "-d", unpacked], work);
     if (!(await readdir(unpacked)).includes(SHELL_ENTRY[target])) {
       throw new Error(`通用壳压缩包内缺少 ${SHELL_ENTRY[target]}(${asset})`);
     }

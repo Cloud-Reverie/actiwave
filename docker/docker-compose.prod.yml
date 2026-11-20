@@ -114,6 +114,43 @@ services:
       postgres:
         condition: service_healthy
 
+  # 导出构建(ADR-048):本地模式消费导出队列,通用壳(镜像内置)+ 注入作品内容出 Mac / Windows 包,
+  # 产物直接写共享 storage volume;无 HTTP 面,不暴露端口
+  builder:
+    # node 不当 1 号进程(P-69)
+    init: true
+    stop_grace_period: 60s
+    build:
+      context: ..
+      dockerfile: apps/builder/Dockerfile
+    # 固定 hostname:监控心跳按 (app, instance) 唯一
+    hostname: builder
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
+      STORAGE_DIR: /repo/var/storage
+    volumes:
+      - storage:/repo/var/storage
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          import('@actiwave/db/node').then(async (m) => { const c =
+          m.createDb(process.env.DATABASE_URL, 1).$$client; await
+          c.unsafe('select 1'); await c.end(); process.exit(0);
+          }).catch(() => process.exit(1));
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   web:
     # node 不当 1 号进程:Nest 优雅停机最后会给自己补发 SIGTERM,1 号进程会忽略它,导致等满宽限期被强杀(P-69)
     init: true

@@ -31,7 +31,7 @@ rsync -a --delete --no-owner --no-group "$INCOMING/src/" "$REMOTE_DIR/src/"
 cd "$REMOTE_DIR/src"
 
 step "保留回滚标签"
-for service in server web agent; do
+for service in server web agent builder; do
   image=$($COMPOSE images -q "$service" 2>/dev/null || true)
   if [[ -n "$image" ]]; then docker image tag "$image" "actiwave-rollback/$service:previous"; fi
 done

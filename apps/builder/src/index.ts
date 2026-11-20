@@ -4,9 +4,12 @@
  *  · 本地(默认):连本机 Postgres + storage,pg-boss 直消费——dev 全链路验证
  *  · 远程(BUILDER_REMOTE_URL):纯出站 HTTP 轮询线上 server 领任务/交产物——
  *    构建机(mac/win/linux)与线上服务解耦,不开端口不连 DB
- * 与 agent(AI 生成域)分治:电脑端导出 = 通用壳(ADR-047,CI 发布)+ 注入作品内容,需 macOS 的 codesign/ditto。
+ * 与 agent(AI 生成域)分治:电脑端导出 = 通用壳(ADR-047,CI 发布)+ 注入作品内容;生产以容器跑在服务器上(ADR-048)。
  */
 import { log } from "./log";
+import { hostname } from "node:os";
+import { serviceHeartbeats } from "@actiwave/db";
+import { collectHost, collectProc } from "./heartbeat";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createDb } from "@actiwave/db/node";
@@ -30,14 +33,18 @@ function requiredEnv(key: string): string {
   return v;
 }
 
-// 电脑端导出依赖 gh(下载通用壳)与 macOS 自带的 ditto / plutil / codesign;缺失不阻止启动,任务内给出中文失败
-const hasGh = await new Promise<boolean>((resolve) => {
-  const p = spawn("gh", ["--version"], { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` } });
-  p.on("error", () => resolve(false));
-  p.on("exit", (code) => resolve(code === 0));
-});
-if (!hasGh && !process.env.SHELL_MACOS_APP) {
-  log.warn("[builder] ⚠️ 未找到 gh CLI:无法下载通用壳,电脑端导出将失败(可设 SHELL_MACOS_APP / SHELL_WINDOWS_EXE 指定本地壳)");
+// 电脑端导出依赖 rcodesign(Mac 包签名)与通用壳(镜像内置,或经 gh 下载);缺失不阻止启动,任务内给出中文失败
+const hasTool = (cmd: string, args: string[]) =>
+  new Promise<boolean>((resolve) => {
+    const p = spawn(cmd, args, { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` } });
+    p.on("error", () => resolve(false));
+    p.on("exit", (code) => resolve(code === 0));
+  });
+if (!(await hasTool(process.env.RCODESIGN_BIN ?? "rcodesign", ["--version"]))) {
+  log.warn("[builder] ⚠️ 未找到 rcodesign:Mac 导出将失败(容器镜像已内置;本机可设 RCODESIGN_BIN)");
+}
+if (!process.env.SHELL_BUNDLED_DIR && !process.env.SHELL_MACOS_APP && !(await hasTool("gh", ["--version"]))) {
+  log.warn("[builder] ⚠️ 未找到 gh CLI 且未内置通用壳:电脑端导出将失败");
 }
 
 const remoteUrl = process.env.BUILDER_REMOTE_URL;
@@ -59,12 +66,24 @@ if (remoteUrl) {
 
   await queue.start();
   await registerExportDesktopApp({ db, queue, storage });
-  log.info(`本地模式 · workers 就绪:export.macos-app · storage=${storage.name}`);
+  log.info(`本地模式 · workers 就绪:export.macos-app(Mac / Windows)· storage=${storage.name}`);
+
+  // 监控心跳(ADR-036):本地模式直接写心跳表,形状与远程 ping 相同;容器里 hostname 固定为 builder
+  const beat = async () => {
+    const values = { app: "builder", instance: hostname(), host: await collectHost(), proc: collectProc() };
+    await db.insert(serviceHeartbeats).values(values).onConflictDoUpdate({
+      target: [serviceHeartbeats.app, serviceHeartbeats.instance],
+      set: { host: values.host, proc: values.proc, seenAt: new Date(), updatedAt: new Date() },
+    });
+  };
+  void beat().catch(() => undefined);
+  const beatTimer = setInterval(() => void beat().catch(() => undefined), 30_000);
 
   let stopping = false;
   async function shutdown(signal: string): Promise<void> {
     if (stopping) return;
     stopping = true;
+    clearInterval(beatTimer);
     log.info(`${signal} → 优雅退出(等待在途任务,至多 30s)…`);
     try {
       await queue.stop();

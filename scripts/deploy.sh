@@ -38,6 +38,11 @@ COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+echo "== 0/6 下载通用壳(builder 镜像内置,ADR-048;需本机已登录 gh)"
+SHELL_VERSION=$(node -p "require('./apps/shell/src-tauri/tauri.conf.json').version")
+mkdir -p apps/builder/shell-assets
+gh release download "shell-v$SHELL_VERSION" -R Cloud-Reverie/actiwave -D apps/builder/shell-assets --clobber
+
 echo "== 1/6 同步源码 → $HOST:$REMOTE_DIR/src"
 ssh "$HOST" "mkdir -p $REMOTE_DIR"
 rsync -az --delete \
@@ -51,7 +56,7 @@ ssh "$HOST" "test -f $REMOTE_DIR/.env || (umask 077; printf 'PGPASSWORD=%s\nJWT_
 
 echo "== 3/6 构建镜像(增量)"
 # 给运行中旧镜像保留稳定标签,避免构建覆盖标签后被 prune 当悬空镜像删掉。
-ssh "$HOST" "set -eu; cd $REMOTE_DIR/src; for service in server web agent; do image=\$($COMPOSE images -q \"\$service\"); if [ -n \"\$image\" ]; then docker image tag \"\$image\" \"actiwave-rollback/\$service:previous\"; fi; done; $COMPOSE build"
+ssh "$HOST" "set -eu; cd $REMOTE_DIR/src; for service in server web agent builder; do image=\$($COMPOSE images -q \"\$service\"); if [ -n \"\$image\" ]; then docker image tag \"\$image\" \"actiwave-rollback/\$service:previous\"; fi; done; $COMPOSE build"
 
 echo "== 4/6 可选备份 + 自动迁移 + seed(先于服务启动;幂等)"
 # 备份关闭时跳过,开启后失败才阻断迁移;首次部署须显式声明且证明数据卷不存在。

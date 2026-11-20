@@ -6,7 +6,7 @@ import type { HostMetrics, ProcMetrics, BuilderPingInput } from "@actiwave/api";
  * 服务心跳采集(builder 侧,ADR-036):与 server/agent 同款形状(权威源 contract/monitor.ts)。
  * builder 不连 DB(ADR-034 远程模式),心跳经 POST /api/builder/ping 由 server 代写。
  */
-async function collectHost(): Promise<HostMetrics> {
+export async function collectHost(): Promise<HostMetrics> {
   const disk = await statfs("/");
   const total = Number(disk.blocks) * Number(disk.bsize);
   const free = Number(disk.bfree) * Number(disk.bsize);
@@ -23,7 +23,7 @@ async function collectHost(): Promise<HostMetrics> {
   };
 }
 
-function collectProc(): ProcMetrics {
+export function collectProc(): ProcMetrics {
   const mu = process.memoryUsage();
   return {
     pid: process.pid,

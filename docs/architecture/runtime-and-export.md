@@ -55,12 +55,13 @@ ADR-034 构建域 + ADR-047 通用壳。
 ```
 创作端发布页「导出 Mac 应用」/「导出 Windows 应用」
   → server 写 c_export_jobs(target) + 入队 export.macos-app(Mac 与 Windows 共用此队列名)（同一事务）
-  → builder（macOS 构建机）轮询 /api/builder/tasks/next 领取（返回 target），带租约与心跳
-  → 拉取指定发布版本的 bundle 与文件，逐个核对 SHA-256 → 组 .awpkg 内容包
-  → 取通用壳（GitHub Release shell-v<版本>，按版本缓存）→ 注入内容
-      Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → ad-hoc 重签 → ditto 打 zip（.app.zip）
+  → builder 容器（本地模式，ADR-048）消费队列，带租约与心跳
+  → 从共享存储读指定发布版本的 bundle 与文件，逐个核对 SHA-256 → 组 .awpkg 内容包
+  → 取镜像内置的通用壳（构建镜像时从 GitHub Release shell-v<版本> 下载）→ 注入内容
+      Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → rcodesign 临时签名 → zip（.app.zip）
       Windows：<作品名>/<作品名>.exe + content/ 便携目录 → zip（.windows.zip）
-  → POST /api/builder/tasks/result 交付 → 存储 → 消费端「下载 App」对应平台点亮
+  → 产物写入共享存储 → 消费端「下载 App」对应平台点亮
+（远程模式：外部机器轮询 /api/builder/tasks/next 领取、POST /api/builder/tasks/result 交付，打包代码相同）
 ```
 
 - 每部作品不重新编译，打包耗时约 1 秒（不含下载资产与上传）。
@@ -74,4 +75,3 @@ ADR-034 构建域 + ADR-047 通用壳。
 - Mac 为 ad-hoc 签名，macOS 15 起需用户到系统设置里手动放行；Windows 未签名，SmartScreen 会提示。正式分发需 Developer ID 公证与 Windows 代码签名。
 - 所有单作品 App 共用编译时的标识 `ai.actiwave.player` 作为应用数据目录（存档按作品 id 区分，互不覆盖）。
 - Windows 包的 exe 内嵌版本信息与图标仍是"ActiWave Player"。
-- 构建机依赖一台常驻 Mac（用 codesign / plutil / ditto）；离线时任务在队列中等待。

@@ -1,13 +1,14 @@
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import plist from "plist";
 import { run, zipDirectory } from "../jobs/shared";
 import { resolveShell, type DesktopTarget } from "./shell";
 
 /**
- * 电脑端单作品出包(ADR-047):通用壳 + 注入 content/,不重新编译。
- *   macOS:复制 .app → Resources/content → 改 Info.plist 名称与标识 → ad-hoc 重签 → ditto 打 zip
+ * 电脑端单作品出包(ADR-047 / ADR-048):通用壳 + 注入 content/,不重新编译,Linux 与 macOS 上都能跑。
+ *   macOS:复制 .app → Resources/content → 改 Info.plist 名称与标识 → rcodesign 临时签名 → zip
  *   Windows:<作品名>/<作品名>.exe + content/(便携目录,Steam depot 亦为此形态)→ zip
- * 运行在 macOS 构建机(codesign / plutil / ditto)。
+ * Apple 芯片要求可执行文件至少有临时签名;注入内容会改变资源摘要,所以必须在注入后重签。
  */
 
 /** 文件系统安全的作品名(去掉路径与保留字符),空则回退 */
@@ -21,6 +22,13 @@ export function bundleIdOf(projectId: string): string {
   return `ai.actiwave.work.${projectId.replace(/[^a-zA-Z0-9]/g, "").toLowerCase()}`;
 }
 
+/** 改写 Info.plist 中的名称与标识(纯 JS,不依赖 macOS 的 plutil) */
+export async function rewriteInfoPlist(path: string, values: Record<string, string>): Promise<void> {
+  const data = plist.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  Object.assign(data, values);
+  await writeFile(path, plist.build(data as plist.PlistObject));
+}
+
 export async function packageDesktop(
   target: DesktopTarget,
   input: { contentDir: string; title: string; projectId: string; workdir: string; zipPath: string },
@@ -30,19 +38,16 @@ export async function packageDesktop(
   if (target === "macos-app") {
     const appName = `${name}.app`;
     const appDir = join(input.workdir, appName);
-    await run("ditto", [shell, appDir], input.workdir);
+    await cp(shell, appDir, { recursive: true, verbatimSymlinks: true });
     await cp(input.contentDir, join(appDir, "Contents", "Resources", "content"), { recursive: true });
-    const plist = join(appDir, "Contents", "Info.plist");
-    for (const [key, value] of [
-      ["CFBundleName", name],
-      ["CFBundleDisplayName", name],
-      ["CFBundleIdentifier", bundleIdOf(input.projectId)],
-    ] as const) {
-      await run("plutil", ["-replace", key, "-string", value, plist], input.workdir);
-    }
-    // 注入内容后重签(ad-hoc;公证签名接入 Developer ID 后替换)
-    await run("codesign", ["--force", "--deep", "--sign", "-", appDir], input.workdir);
-    await run("ditto", ["-c", "-k", "--keepParent", appDir, input.zipPath], input.workdir);
+    await rewriteInfoPlist(join(appDir, "Contents", "Info.plist"), {
+      CFBundleName: name,
+      CFBundleDisplayName: name,
+      CFBundleIdentifier: bundleIdOf(input.projectId),
+    });
+    // 临时签名(ad-hoc);接入 Developer ID 后改为带证书签名 + 公证
+    await run(process.env.RCODESIGN_BIN ?? "rcodesign", ["sign", appDir], input.workdir);
+    await zipDirectory(appDir, appName, input.zipPath);
     return;
   }
   const dir = join(input.workdir, "pkg", name);
