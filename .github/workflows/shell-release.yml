@@ -1,0 +1,91 @@
+name: Shell Release
+
+# 发布电脑端通用壳(ADR-047):每部作品的 App = 通用壳 + 注入 content/,builder 按版本下载这里的产物。
+# 只有 apps/shell 改动时才需要重新发布;版本号取 apps/shell/src-tauri/tauri.conf.json 的 version。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shell-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-latest
+            asset: actiwave-shell-macos-universal.zip
+          - os: windows-latest
+            asset: actiwave-shell-windows-x64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/shell/src-tauri
+          key: ${{ matrix.os }}
+
+      - run: pnpm install --frozen-lockfile --filter "@actiwave/shell..."
+      - run: pnpm --filter "@actiwave/shell^..." run build
+
+      - name: 构建 macOS 通用壳(universal .app)
+        if: runner.os == 'macOS'
+        working-directory: apps/shell
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app
+          cd src-tauri/target/universal-apple-darwin/release/bundle/macos
+          ditto -c -k --keepParent "ActiWave Player.app" "$GITHUB_WORKSPACE/${{ matrix.asset }}"
+
+      - name: 构建 Windows 通用壳(exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/shell
+        run: |
+          pnpm tauri build --no-bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dir = "$env:RUNNER_TEMP/shell"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item src-tauri/target/release/actiwave-player.exe $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "$env:GITHUB_WORKSPACE/${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./apps/shell/src-tauri/tauri.conf.json').version")
+          tag="shell-v$version"
+          ls -l assets
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" assets/* --clobber
+          else
+            gh release create "$tag" assets/* --title "Shell $version" --notes "电脑端通用壳 $version(commit $GITHUB_SHA)。builder 按版本下载,注入作品内容后出包。"
+          fi
