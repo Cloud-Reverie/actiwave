@@ -8,12 +8,58 @@ on:
       work_id:
         description: 作品 id(须已公开发布)
         default: 01a08664-e815-7574-aae6-9608a7b064b0
+      mode:
+        description: source=从源码构建并自检;release=下载已发布的通用壳,按 builder 方式组包后自检
+        default: source
+        type: choice
+        options: [source, release]
 
 permissions:
   contents: read
 
 jobs:
+  release-package:
+    if: inputs.mode == 'release'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 下载通用壳并按 builder 方式组包(中文名 exe + content)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./apps/shell/src-tauri/tauri.conf.json').version"
+          gh release download "shell-v$version" -p actiwave-shell-windows-x64.zip -D "$env:RUNNER_TEMP/shell"
+          Expand-Archive "$env:RUNNER_TEMP/shell/actiwave-shell-windows-x64.zip" "$env:RUNNER_TEMP/shell/x"
+          node apps/shell/scripts/fetch-awpkg.mjs https://actiwave.ai ${{ inputs.work_id }} "$env:RUNNER_TEMP/content"
+          $dir = "$env:RUNNER_TEMP/pkg/雨停之前"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/shell/x/actiwave-player.exe" "$dir/雨停之前.exe"
+          Copy-Item -Recurse "$env:RUNNER_TEMP/content" "$dir/content"
+      - name: 自检
+        run: |
+          $report = "$env:APPDATA/ai.actiwave.player/selftest-report.json"
+          Remove-Item $report -ErrorAction SilentlyContinue
+          $env:AW_SELFTEST = "1"
+          $p = Start-Process "$env:RUNNER_TEMP/pkg/雨停之前/雨停之前.exe" -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (Test-Path $report) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 2
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not (Test-Path $report)) { Write-Error "未生成自检报告"; exit 1 }
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          $ok = @($r.media | Where-Object { $_.ok }).Count
+          "media $ok/$($r.media.Count); autoplay=$($r.autoplayWithSound); AB=$($r.abSwap)"
+          if ($ok -ne $r.media.Count) { exit 1 }
+
   windows:
+    if: inputs.mode != 'release'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
