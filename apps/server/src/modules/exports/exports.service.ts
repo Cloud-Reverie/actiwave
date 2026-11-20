@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import type { ExportJob } from "@actiwave/api";
-import { exportMacAppJob } from "@actiwave/queue";
+import type { ExportJob, ExportTarget } from "@actiwave/api";
+import { exportDesktopAppJob } from "@actiwave/queue";
 import { cExportJobs, cProjects, cProjectVersions, type CExportJobRow } from "@actiwave/db";
 import { queue } from "../../infra/queue";
 import { db } from "../../infra/db/client";
@@ -23,7 +23,7 @@ export class ExportsService {
   async create(
     user: AuthUser,
     projectId: string,
-    input: { version?: number; target: "macos-app" },
+    input: { version?: number; target: ExportTarget },
   ): Promise<ExportJob> {
     const row = await db.transaction(async tx => {
       // 与部分唯一索引共同守住并发受理;旧任务由租约恢复器处理,不由创建端删弃。
@@ -35,12 +35,12 @@ export class ExportsService {
       const [published] = await tx.select({ id: cProjectVersions.id }).from(cProjectVersions).where(and(eq(cProjectVersions.projectId, projectId), eq(cProjectVersions.version, version)));
       if (!published) throw new NotFoundException('指定发布版本不存在');
       const active = await tx.select({ id: cExportJobs.id }).from(cExportJobs)
-        .where(and(eq(cExportJobs.projectId, projectId), inArray(cExportJobs.status, ['pending', 'running'])));
-      if (active.length) throw new ConflictException("已有导出任务进行中,请等待完成后再发起");
+        .where(and(eq(cExportJobs.projectId, projectId), eq(cExportJobs.target, input.target), inArray(cExportJobs.status, ['pending', 'running'])));
+      if (active.length) throw new ConflictException("该平台已有导出任务进行中,请等待完成后再发起");
       const [created] = await tx.insert(cExportJobs).values({ projectId, version: version!, target: input.target, createdBy: user.id }).returning();
       let jobId: string | null;
       try {
-        jobId = await queue.send(exportMacAppJob, { jobId: created!.id }, { id: created!.id, db: queueTransaction(tx) });
+        jobId = await queue.send(exportDesktopAppJob, { jobId: created!.id }, { id: created!.id, db: queueTransaction(tx) });
         if (!jobId) throw new Error('queue.send returned null');
       } catch {
         throw new ServiceUnavailableException("导出任务入队失败,已回滚,请稍后重试");

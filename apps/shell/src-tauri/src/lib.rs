@@ -58,6 +58,10 @@ fn app_info(app: tauri::AppHandle, current: State<CurrentContent>) -> AppInfo {
     if let Some(dir) = single {
         *current.0.lock().unwrap() = Some(dir);
     }
+    // 单作品:窗口标题用作品名(通用壳编译时的标题是 ActiWave Player)
+    if let (Some(t), Some(w)) = (&title, app.get_webview_window("main")) {
+        let _ = w.set_title(t);
+    }
     AppInfo {
         mode: if title.is_some() { "single" } else { "library" },
         platform: std::env::consts::OS,

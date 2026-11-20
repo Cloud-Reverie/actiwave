@@ -91,7 +91,7 @@ Rocky / RHEL 系（坑见 P-22）：
 
 ## 构建机
 
-在 macOS 上（需 Flutter 与 Xcode）：
+在 macOS 上（需 Node 22、pnpm，以及已登录的 `gh` CLI 用于下载通用壳；codesign / plutil / ditto 为系统自带，不再需要 Flutter 与 Xcode）：
 
 ```bash
 cd code/apps/builder
@@ -100,5 +100,7 @@ BUILDER_REMOTE_URL=https://actiwave.ai BUILDER_UPLOAD_URL=<上传地址> BUILDER
 ```
 
 停止时要连同 tsx 的子进程一起结束（`pkill -9 -f "tsx/dist/preflight"`），否则孤儿进程会继续领任务（P-23 同类）。改了 server/queue/api 包后需重新构建这些包再重启 builder。
+
+通用壳：builder 按 `apps/shell/src-tauri/tauri.conf.json` 的版本从 GitHub Release `shell-v<版本>` 下载并缓存到 `~/.cache/actiwave-shell`（可用 `SHELL_VERSION`、`SHELL_RELEASE_REPO`、`SHELL_CACHE_DIR` 覆盖；调试时 `SHELL_MACOS_APP` / `SHELL_WINDOWS_EXE` 直接指定本地壳）。改了 `apps/shell` 后先在 Actions 运行 **Shell Release** 并提升版本号，再升级 builder。
 
 构建机离线时导出任务留在队列，上线后自动续跑。`BUILDER_UPLOAD_URL` 目前指向源站 HTTP 直连（绕过 Cloudflare 免费版约 100 MB 的上传限制），令牌明文传输，应改为 HTTPS。

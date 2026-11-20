@@ -4,7 +4,7 @@
  *  · 本地(默认):连本机 Postgres + storage,pg-boss 直消费——dev 全链路验证
  *  · 远程(BUILDER_REMOTE_URL):纯出站 HTTP 轮询线上 server 领任务/交产物——
  *    构建机(mac/win/linux)与线上服务解耦,不开端口不连 DB
- * 与 agent(AI 生成域)分治:构建任务必须跑在构建机上(flutter/xcode),不能锁死服务器。
+ * 与 agent(AI 生成域)分治:电脑端导出 = 通用壳(ADR-047,CI 发布)+ 注入作品内容,需 macOS 的 codesign/ditto。
  */
 import { log } from "./log";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { createDb } from "@actiwave/db/node";
 import { createQueue } from "@actiwave/queue";
 import { createStorage } from "@actiwave/storage";
-import { registerExportMacApp } from "./jobs/export-macos-app";
+import { registerExportDesktopApp } from "./jobs/export-desktop-app";
 import { runRemoteLoop } from "./remote";
 import { cleanupWorkdirs } from './cleanup';
 
@@ -30,14 +30,14 @@ function requiredEnv(key: string): string {
   return v;
 }
 
-// flutter 是 macos-app job 的硬依赖;缺失不阻止启动(其他 job 不需要),job 内给出中文失败
-const hasFlutter = await new Promise<boolean>((resolve) => {
-  const p = spawn("zsh", ["-ic", "command -v flutter >/dev/null"], { stdio: "ignore" });
+// 电脑端导出依赖 gh(下载通用壳)与 macOS 自带的 ditto / plutil / codesign;缺失不阻止启动,任务内给出中文失败
+const hasGh = await new Promise<boolean>((resolve) => {
+  const p = spawn("gh", ["--version"], { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` } });
   p.on("error", () => resolve(false));
   p.on("exit", (code) => resolve(code === 0));
 });
-if (!hasFlutter) {
-  log.warn("[builder] ⚠️ PATH 中未找到可用的 flutter:export.macos-app 任务将失败(本机仅限非构建 job)");
+if (!hasGh && !process.env.SHELL_MACOS_APP) {
+  log.warn("[builder] ⚠️ 未找到 gh CLI:无法下载通用壳,电脑端导出将失败(可设 SHELL_MACOS_APP / SHELL_WINDOWS_EXE 指定本地壳)");
 }
 
 const remoteUrl = process.env.BUILDER_REMOTE_URL;
@@ -58,7 +58,7 @@ if (remoteUrl) {
   const queue = createQueue(connectionString);
 
   await queue.start();
-  await registerExportMacApp({ db, queue, storage });
+  await registerExportDesktopApp({ db, queue, storage });
   log.info(`本地模式 · workers 就绪:export.macos-app · storage=${storage.name}`);
 
   let stopping = false;

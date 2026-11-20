@@ -48,24 +48,30 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 服务端 `ProjectsService.assemblePlayBundle`：全量校验 → 解析设定卡槽位 URL → 每拍取最新已采纳视频 → 选角卡解析 → 封面（`coverAssetId` 优先，否则首个场景定场图）。草稿试玩实时组装；发布时组装结果写入 `c_project_versions`（同时保存可编辑源快照与文件清单，见 [protocols/publication.md](../protocols/publication.md)）。
 
-## 导出（macOS App）
+## 导出（电脑端独立应用）
+
+ADR-034 构建域 + ADR-047 通用壳。
 
 ```
-创作端发布页「导出 Mac 应用」
-  → server 写 c_export_jobs + 入队 export.macos-app（同一事务）
-  → builder（macOS 构建机）轮询 /api/builder/tasks/next 领取，带租约与心跳
-  → 拉取指定发布版本的 bundle 与文件 → 组 .awpkg 内容包
-  → 复制 apps/player 模板 → flutter build macos → 注入内容 → ad-hoc 签名 → zip
-  → POST /api/builder/tasks/result 交付 → 存储 → 消费端「下载 App」点亮
+创作端发布页「导出 Mac 应用」/「导出 Windows 应用」
+  → server 写 c_export_jobs(target) + 入队 export.macos-app(Mac 与 Windows 共用此队列名)（同一事务）
+  → builder（macOS 构建机）轮询 /api/builder/tasks/next 领取（返回 target），带租约与心跳
+  → 拉取指定发布版本的 bundle 与文件，逐个核对 SHA-256 → 组 .awpkg 内容包
+  → 取通用壳（GitHub Release shell-v<版本>，按版本缓存）→ 注入内容
+      Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → ad-hoc 重签 → ditto 打 zip（.app.zip）
+      Windows：<作品名>/<作品名>.exe + content/ 便携目录 → zip（.windows.zip）
+  → POST /api/builder/tasks/result 交付 → 存储 → 消费端「下载 App」对应平台点亮
 ```
 
+- 每部作品不重新编译，打包耗时约 1 秒（不含下载资产与上传）。
+- 每个作品每个目标同时只有一个进行中任务（`c_export_jobs_one_active` 唯一索引在 `(project_id, target)` 上），Mac 与 Windows 可并行。
+- 通用壳由 `.github/workflows/shell-release.yml` 手动构建发布：macOS 为 universal（Apple 芯片 + Intel），Windows 为 x64 exe。只有 `apps/shell` 改动时需要重新发布；版本号取 `apps/shell/src-tauri/tauri.conf.json`。
 - `.awpkg`：`content/{manifest.json, bundle.json, data/{key}}`，bundle 内 `/api/files/{key}` 全部改写为 `awpkg://{key}`，manifest 带 sha256 与大小。
-- 引擎复用：builder 用 esbuild 把 runtime-core 打成 IIFE，经 flutter_js（QuickJS）在 Dart 中调用。
-- 构建机鉴权：`BUILDER_TOKEN`；远程模式环境变量 `BUILDER_REMOTE_URL`、`BUILDER_UPLOAD_URL`。
+- 构建机鉴权：`BUILDER_TOKEN`；远程模式环境变量 `BUILDER_REMOTE_URL`、`BUILDER_UPLOAD_URL`；通用壳相关见 [operations/deploy.md](../operations/deploy.md) 的"构建机"。
 
 ### 已知问题
 
-- Flutter 播放器（`apps/player/lib`）没有立绘、BGM、存档，功能少于 Web 播放器。
-- 只有 macOS 平台目录；ad-hoc 签名在 macOS 15 及以后需要用户到系统设置里手动放行。
-- 构建机依赖一台常驻 Mac；离线时任务在队列中等待。
-- 壳层路线（Flutter / Tauri / Electron）待重新评估，已列为近期重点。
+- Mac 为 ad-hoc 签名，macOS 15 起需用户到系统设置里手动放行；Windows 未签名，SmartScreen 会提示。正式分发需 Developer ID 公证与 Windows 代码签名。
+- 所有单作品 App 共用编译时的标识 `ai.actiwave.player` 作为应用数据目录（存档按作品 id 区分，互不覆盖）。
+- Windows 包的 exe 内嵌版本信息与图标仍是"ActiWave Player"。
+- 构建机依赖一台常驻 Mac（用 codesign / plutil / ditto）；离线时任务在队列中等待。

@@ -38,8 +38,8 @@ export const LLM_BUDGET_PERIOD_VALUES = ["daily", "weekly", "monthly"] as const;
 export const REVISION_SOURCE_VALUES = ["autosave", "manual", "restore"] as const;
 /** 导出任务状态(构建域 worker 推进):pending 已入队 / running 构建中 / done 产物就绪 / failed 失败 */
 export const EXPORT_STATUS_VALUES = ["pending", "running", "done", "failed"] as const;
-/** 导出目标形态(追加式):macos-app=Mac 应用包;后续 steam / windows-app 等 */
-export const EXPORT_TARGET_VALUES = ["macos-app"] as const;
+/** 导出目标形态(追加式):macos-app=Mac 应用包;windows-app=Windows 便携包(ADR-047);后续 steam 等 */
+export const EXPORT_TARGET_VALUES = ["macos-app", "windows-app"] as const;
 
 /** 计费调用身份:calling 后结果不明不能自动重提,materializing 可续传已返回产物。 */
 export const GENERATION_EXECUTION_STATUS_VALUES = ["queued", "running", "calling", "submitted", "materializing", "succeeded", "failed", "needs_reconciliation"] as const;

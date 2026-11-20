@@ -374,7 +374,7 @@ export function useRemixWork() {
 export function useCreateProjectExport(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input?: { version?: number; target?: "macos-app" }) =>
+    mutationFn: (input?: { version?: number; target?: "macos-app" | "windows-app" }) =>
       api.projectExportCreate(id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "exports"] }),
   });
@@ -386,10 +386,9 @@ export function useProjectExports(id: string, enabled = true) {
     queryKey: [...creatorProjectsQueryRoot, id, "exports"],
     queryFn: () => api.projectExportList(id),
     enabled: enabled && id.length > 0,
-    refetchInterval: (q) => {
-      const latest = q.state.data?.items[0]?.status;
-      return latest === "pending" || latest === "running" ? 3_000 : false;
-    },
+    // 任一平台有进行中任务就轮询(Mac / Windows 可并行导出)
+    refetchInterval: (q) =>
+      q.state.data?.items.some((j) => j.status === "pending" || j.status === "running") ? 3_000 : false,
     staleTime: 0,
   });
 }

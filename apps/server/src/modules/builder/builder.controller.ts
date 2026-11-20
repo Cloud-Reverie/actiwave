@@ -5,7 +5,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { cExportJobs, cProjectVersions, serviceHeartbeats } from '@actiwave/db';
 import { claimExport, finishExport, heartbeatExport } from '@actiwave/db/jobs';
-import { exportMacAppJob } from '@actiwave/queue';
+import { exportDesktopAppJob } from '@actiwave/queue';
 import { db } from '../../infra/db/client';
 import { queue } from '../../infra/queue';
 import { storage } from '../../infra/storage';
@@ -39,16 +39,16 @@ export class BuilderController {
   async claimTask(@Req() req: FastifyRequest): Promise<BuilderTaskClaim> {
     assertBuilderToken(req);
     for (let i = 0; i < 10; i++) {
-      const [job] = await queue.fetch(exportMacAppJob, { batchSize: 1 });
+      const [job] = await queue.fetch(exportDesktopAppJob, { batchSize: 1 });
       if (!job) return { task: null };
       const [existing] = await db.select().from(cExportJobs).where(eq(cExportJobs.id, job.data.jobId));
       if (!existing || ['done', 'failed'].includes(existing.status) || (existing.queueJobId && existing.queueJobId !== job.id)) {
-        await queue.complete(exportMacAppJob, job.id);
+        await queue.complete(exportDesktopAppJob, job.id);
         continue;
       }
       const row = await claimExport(db, existing.id, job.id);
       if (!row) continue;
-      return { task: { jobId: row.id, projectId: row.projectId, version: row.version, leaseToken: row.leaseToken! } };
+      return { task: { jobId: row.id, projectId: row.projectId, version: row.version, leaseToken: row.leaseToken!, target: row.target } };
     }
     return { task: null };
   }
@@ -113,7 +113,7 @@ export class BuilderController {
         const job = await leasedJob(jobId, leaseToken);
         if (job.status === 'done') { for await (const _chunk of part.file) { /* 幂等回执,消费请求流 */ } continue; }
         await leasedJob(jobId, leaseToken, true);
-        key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}.app.zip`;
+        key = `${job.projectId}/exports/${jobId}/${leaseToken}/${randomUUID()}${job.target === 'windows-app' ? '.windows.zip' : '.app.zip'}`;
         file = await storage.putStream(key, part.file, { signal: abort.signal, maxBytes: 1024 ** 3 });
         if (part.file.truncated) throw new PayloadTooLargeException('zip超过1GiB上传上限');
       }
@@ -144,5 +144,5 @@ export class BuilderController {
   }
 }
 async function settle(id: string) {
-  await queue.complete(exportMacAppJob, id).catch(error => log.warn('导出队列收尾失败,终态保持不变', { id, error: String(error) }));
+  await queue.complete(exportDesktopAppJob, id).catch(error => log.warn('导出队列收尾失败,终态保持不变', { id, error: String(error) }));
 }

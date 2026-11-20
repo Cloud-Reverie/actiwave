@@ -2,21 +2,23 @@ import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import archiver from "archiver";
 
-/** 本地/远程模式共享:跑外部命令(zsh -ic 取全量 PATH,P-52) */
+/** 常驻进程的 PATH 可能不含 Homebrew(gh 在那里),补上常见目录 */
+const EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+
+/**
+ * 跑外部命令:参数按数组直接传给进程,不经 shell(路径含空格/中文也安全)。
+ * 失败时带上命令名与退出码,作为导出任务的失败原因。
+ */
 export function run(cmd: string, args: string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const line = [cmd, ...args].join(" ");
-    const child = spawn("zsh", ["-ic", line], { cwd, stdio: ["ignore", "inherit", "inherit"] });
-    child.on("error", reject);
-    child.on("exit", (code) =>
-      code === 0
-        ? resolve()
-        : reject(new Error(`${cmd} 构建失败(退出码 ${code});确认构建机已装 ${cmd === "flutter" ? "Flutter+Xcode" : cmd}`)),
-    );
+    const path = [process.env.PATH ?? "", ...EXTRA_PATH].filter(Boolean).join(":");
+    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, PATH: path } });
+    child.on("error", (error) => reject(new Error(`无法运行 ${cmd}:${error.message}(确认构建机已安装)`)));
+    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} 执行失败(退出码 ${code})`))));
   });
 }
 
-/** 目录打 zip(store 不压缩:可执行已是二进制),顶层保留目录名 */
+/** 目录打 zip(store 不压缩:内容多为已压缩媒体),顶层保留目录名 */
 export function zipDirectory(dir: string, topName: string, outPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const output = createWriteStream(outPath);
@@ -27,10 +29,4 @@ export function zipDirectory(dir: string, topName: string, outPath: string): Pro
     archive.directory(dir, topName);
     void archive.finalize();
   });
-}
-
-/** player 模板复制过滤:本机构建产物/依赖缓存不进副本 */
-export function templateFilter(src: string): boolean {
-  const exclude = ["/.dart_tool", "/build", "/.git", "/Pods", "/ephemeral", "/.flutter-plugins"];
-  return !exclude.some((seg) => src.includes(seg));
 }

@@ -238,4 +238,26 @@ describe("导出域(e2e,ADR-034)", () => {
     const assetItem = items.find((x) => x.kind === "asset");
     if (assetItem) expect(assetItem.exportJob).toBeNull();
   });
+
+  it("Windows 目标(ADR-047):与进行中的 Mac 任务可并行;同目标重复发起 409", async () => {
+    const win = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: { target: "windows-app" },
+    });
+    expect(win.statusCode).toBe(201);
+    expect(win.json().target).toBe("windows-app");
+    const again = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/exports`,
+      headers: auth(),
+      payload: { target: "windows-app" },
+    });
+    expect(again.statusCode).toBe(409);
+    const items = (
+      await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/exports`, headers: auth() })
+    ).json().items as Array<{ target: string; status: string }>;
+    expect(items.map((j) => j.target).sort()).toEqual(["macos-app", "windows-app"]);
+  });
 });

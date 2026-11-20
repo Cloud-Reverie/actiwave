@@ -2,7 +2,7 @@
 /**
  * 发布弹窗(ADR-028):changelog + 可见性 + 封面选择(项目图片资产) + 发布/下线。
  * 发布 = 校验(不过 400 展示 issues 文案)→ 版本快照 → status=published;重复发布出新版。
- * 离线产物(ADR-034):导出 Mac 应用——入队构建 worker,轮询到终态给下载链接(后续接 Steam)。
+ * 离线产物(ADR-034/047):导出 Mac / Windows 应用——入队构建 worker,轮询到终态给下载链接(后续接 Steam)。
  * 2026-09-11 起入口迁移到「我的作品」列表页(画布页不再放发布按钮):
  * project 可省——缺省内部按 id 拉 detail(列表页无现成 detail;画布页传现有 detail 零额外请求)。
  */
@@ -291,7 +291,12 @@ export function PublishPanel({
   );
 }
 
-/** 导出 Mac 应用(ADR-034):入队 → 轮询 → 下载链接。重导出=新建任务(失败/完成都可再导)。 */
+/** 电脑端导出(ADR-034 构建域 + ADR-047 通用壳):每个平台入队 → 轮询 → 下载链接;Mac 与 Windows 可并行。 */
+const EXPORT_PLATFORMS = [
+  { target: "macos-app", label: "Mac 应用", file: ".app.zip" },
+  { target: "windows-app", label: "Windows 应用", file: ".zip(解压后运行 exe)" },
+] as const;
+
 function ExportSection({
   id,
   project,
@@ -301,7 +306,6 @@ function ExportSection({
 }) {
   const createExport = useCreateProjectExport(id);
   const { data } = useProjectExports(id);
-  const latest: ExportJob | undefined = data?.items[0];
   const neverPublished = project.status === "draft";
 
   return (
@@ -312,40 +316,33 @@ function ExportSection({
         paddingTop: 14,
       }}
     >
-      <label className="graph-panel-hint">离线产物 · Mac 应用(.app)</label>
+      <label className="graph-panel-hint">离线产物 · 电脑端独立应用</label>
       {neverPublished ? (
         <p className="graph-panel-hint">
-          发布后可将版本快照导出为可分发的 Mac 应用。
+          发布后可将版本快照导出为可分发的 Mac / Windows 应用。
         </p>
       ) : (
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            alignItems: "center",
-            marginTop: 8,
-          }}
-        >
-          <button
-            type="button"
-            className="graph-btn"
-            disabled={
-              createExport.isPending ||
-              latest?.status === "pending" ||
-              latest?.status === "running"
-            }
-            onClick={() =>
-              createExport.mutate(undefined, { onError: () => undefined })
-            }
-          >
-            导出 Mac 应用
-          </button>
-          {latest ? (
-            <ExportStatus job={latest} />
-          ) : (
-            <span className="graph-panel-hint">尚未导出过</span>
-          )}
-        </div>
+        EXPORT_PLATFORMS.map((p) => {
+          const latest: ExportJob | undefined = data?.items.find((j) => j.target === p.target);
+          const busy = latest?.status === "pending" || latest?.status === "running";
+          return (
+            <div key={p.target} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+              <button
+                type="button"
+                className="graph-btn"
+                disabled={(createExport.isPending && createExport.variables?.target === p.target) || busy}
+                onClick={() => createExport.mutate({ target: p.target }, { onError: () => undefined })}
+              >
+                导出 {p.label}
+              </button>
+              {latest ? (
+                <ExportStatus job={latest} />
+              ) : (
+                <span className="graph-panel-hint">尚未导出过</span>
+              )}
+            </div>
+          );
+        })
       )}
       {createExport.error ? (
         <p className="form-error">{(createExport.error as Error).message}</p>
@@ -377,11 +374,13 @@ function ExportStatus({ job }: { job: ExportJob }) {
     <span className="graph-panel-hint">
       v{job.version} 就绪 ·{" "}
       <a href={job.downloadUrl ?? ""} download>
-        下载 .app.zip
+        下载{job.target === "windows-app" ? " Windows 版" : " Mac 版"}
       </a>
       {mb}
       <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>
-        ad-hoc 签名:首次打开需右键 → 打开(或在终端 xattr -cr 清除隔离)
+        {job.target === "windows-app"
+          ? "未签名:Windows 可能提示「已保护你的电脑」,点「更多信息 → 仍要运行」"
+          : "ad-hoc 签名:首次打开需右键 → 打开(或在终端 xattr -cr 清除隔离)"}
       </span>
     </span>
   );

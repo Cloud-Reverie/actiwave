@@ -32,17 +32,21 @@ export const assetVideoJob: JobSpec<AssetVideoJobData> = {
   name: "asset.video",
 };
 
-/** Mac 应用导出(ADR-034 构建域):builder worker 消费。
- *  拿 jobId 从 DB 读导出任务行(项目/版本/状态),bundle 从发布快照取,DB 单源。 */
-export interface ExportMacAppJobData {
+/** 电脑端导出(ADR-034 构建域 + ADR-047):builder worker 消费,Mac 与 Windows 共用一条队列,
+ *  目标形态读任务行 target。拿 jobId 从 DB 读导出任务行(项目/版本/状态/目标),bundle 从发布快照取。
+ *  队列名沿用 "export.macos-app"(早期只有 Mac),避免升级时丢弃在途任务。 */
+export interface ExportDesktopAppJobData {
   jobId: string;
 }
-export const exportMacAppJob: JobSpec<ExportMacAppJobData> = {
+export const exportDesktopAppJob: JobSpec<ExportDesktopAppJobData> = {
   name: "export.macos-app",
 };
+/** @deprecated 旧名,等同 exportDesktopAppJob */
+export const exportMacAppJob = exportDesktopAppJob;
+export type ExportMacAppJobData = ExportDesktopAppJobData;
 
 /** 现有全部 job(入队侧按需引用;worker 启动时逐个注册) */
-export const JOB_SPECS = [assetGenerateJob, assetVideoJob, exportMacAppJob] as const;
+export const JOB_SPECS = [assetGenerateJob, assetVideoJob, exportDesktopAppJob] as const;
 
 /** 必须由当前业务事务的连接实现,不可回退到全局连接池。 */
 export type QueueTransaction = PgBoss.Db;

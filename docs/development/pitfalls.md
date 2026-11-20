@@ -74,8 +74,8 @@
 | P-63 | Web UI 与 React Flow | 自定义弹层内联渲染在 `<label>` 内:点击冒泡触发 label 转发,造成「选完又弹开」 | 现行 |
 | P-49 | 播放器与导出 | 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute | 现行 |
 | P-50 | 播放器与导出 | 双缓冲槽内存原始 url,不可被 Blob 升级改写——否则 kick 比对永不匹配(换拍卡死) | 现行 |
-| P-51 | 播放器与导出 | Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10) | 现行 |
-| P-52 | 播放器与导出 | builder worker 跑 flutter:PATH 与 shell 陷阱 | 现行 |
+| P-51 | 播放器与导出 | Flutter 播放器 PoC 坑单(ADR-035 前置验证,2026-09-10) | 已失效:Flutter 播放器已删除(ADR-047) |
+| P-52 | 播放器与导出 | builder worker 跑 flutter:PATH 与 shell 陷阱 | 已失效:builder 不再调用 flutter，外部命令改为直接 spawn 并补 PATH(ADR-047) |
 | P-69 | Docker、部署与生产运维 | Node 服务在容器里当 1 号进程，Nest 优雅停机后退不出，等满宽限期被强杀 | 现行 |
 | P-70 | Docker、部署与生产运维 | 服务器缺 buildx 时 compose 退回经典构建器，缓存目录不可用、构建阶段缓存被 image prune 清掉 | 现行 |
 | P-71 | Docker、部署与生产运维 | Actions 的 run 步骤里直接 `docker buildx build --cache-to type=gha` 会静默跳过缓存 | 现行 |

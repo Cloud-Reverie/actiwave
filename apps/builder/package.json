@@ -8,18 +8,15 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "build:engine": "tsx scripts/build-engine.ts"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@actiwave/api": "workspace:^",
     "@actiwave/db": "workspace:*",
     "@actiwave/queue": "workspace:*",
-    "@actiwave/runtime-core": "workspace:*",
     "@actiwave/storage": "workspace:*",
     "archiver": "^7.0.1",
     "drizzle-orm": "^0.45.2",
-    "esbuild": "^0.24.0",
     "pino": "^10.3.1"
   },
   "devDependencies": {

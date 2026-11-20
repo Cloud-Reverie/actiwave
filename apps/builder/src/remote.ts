@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import type { BuilderTask } from "@actiwave/api";
-import { runJobRemote } from "./jobs/export-macos-app-remote";
+import { runJobRemote } from "./jobs/export-desktop-app-remote";
 import { createPingThrottle } from "./heartbeat";
 
 /**

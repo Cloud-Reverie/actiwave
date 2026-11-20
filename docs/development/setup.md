@@ -4,7 +4,7 @@
 
 - Node ≥ 22，pnpm 10（`corepack enable` 后按 `packageManager` 字段启用）。
 - Docker（本地 Postgres 17）。
-- 导出构建只需在 macOS 上额外安装 Flutter 与 Xcode。
+- 导出构建（builder）在 macOS 上运行，需已登录的 `gh` CLI 下载通用壳；改客户端壳层（`apps/shell`）需 Rust（rustup）与 Xcode / Android SDK，见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
 
 ## 首次启动
 

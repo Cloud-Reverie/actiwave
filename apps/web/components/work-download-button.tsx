@@ -6,7 +6,7 @@ import type { WorkDownload } from "@actiwave/api";
 
 /**
  * 消费端「下载 App」按钮 + 平台弹层:每平台一行,有产物(最新 done 导出)点亮可下载,
- * 未上线平台置灰「敬请期待」。现阶段仅 macos-app 有产物;后续 target 上线即自动点亮。
+ * 未上线平台置灰「敬请期待」。现阶段 macos-app / windows-app 有产物;后续 target 上线即自动点亮。
  * 消费端是深色主题,弹层自带深色样式(不走创作端浅色 Modal)。
  * 弹层必须 portal 到 body:.work-card:hover 带 transform,会让卡内 fixed 元素
  * 以卡片为 containing block(弹层被钉进卡片里),portal 挂 body 才能真正全屏居中。
@@ -14,7 +14,7 @@ import type { WorkDownload } from "@actiwave/api";
 
 const PLATFORMS = [
   { target: "macos-app", label: "macOS", desc: "Mac 应用(.app.zip)" },
-  { target: "windows-app", label: "Windows", desc: "exe 安装包" },
+  { target: "windows-app", label: "Windows", desc: "Windows 应用(.zip,解压运行)" },
   { target: "steam", label: "Steam", desc: "Steam 版" },
   { target: "ios", label: "iOS", desc: "App Store" },
   { target: "android", label: "Android", desc: "APK 安装包" },
@@ -37,6 +37,7 @@ export function WorkDownloadButton({ title, downloads }: { title: string; downlo
   }, [open]);
 
   const mac = downloads.find((d) => d.target === "macos-app");
+  const win = downloads.find((d) => d.target === "windows-app");
 
   return (
     <>
@@ -81,6 +82,9 @@ export function WorkDownloadButton({ title, downloads }: { title: string; downlo
               </ul>
               {mac && (
                 <p className="dl-note">macOS 应用为 ad-hoc 签名:首次打开需右键 → 打开(或先执行 xattr -cr 清除隔离)。</p>
+              )}
+              {win && (
+                <p className="dl-note">Windows 版解压后运行其中的 exe;未签名时如提示「已保护你的电脑」,点「更多信息 → 仍要运行」。</p>
               )}
             </div>
           </div>,

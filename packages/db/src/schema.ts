@@ -416,7 +416,8 @@ export const cExportJobs = pgTable(
   },
   (t) => [
     index("c_export_jobs_project_status").on(t.projectId, t.status),
-    uniqueIndex("c_export_jobs_one_active").on(t.projectId).where(sql`${t.status} in ('pending', 'running')`),
+    // 每个作品每个目标同时只有一个进行中任务(Mac 与 Windows 可并行)
+    uniqueIndex("c_export_jobs_one_active").on(t.projectId, t.target).where(sql`${t.status} in ('pending', 'running')`),
   ],
 );
 

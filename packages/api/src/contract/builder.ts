@@ -2,7 +2,7 @@
  * 鉴权=BUILDER_TOKEN Bearer(环境注入,不落库);casbin 放行 /api/builder/*。 */
 import { FileManifestEntrySchema } from "./files";
 import { z } from "zod";
-import { ExportStatusSchema } from "./exports";
+import { ExportStatusSchema, ExportTargetSchema } from "./exports";
 import { defineEndpoint } from "./common";
 import { HostMetricsSchema, ProcMetricsSchema } from "./monitor";
 
@@ -12,6 +12,8 @@ export const BuilderTaskSchema = z.object({
   leaseToken: z.string().uuid(),
   projectId: z.string().uuid(),
   version: z.number().int(),
+  /** 导出目标(ADR-047);旧版 server 不返回,builder 按 macos-app 处理 */
+  target: ExportTargetSchema.optional(),
 });
 export type BuilderTask = z.infer<typeof BuilderTaskSchema>;
 
