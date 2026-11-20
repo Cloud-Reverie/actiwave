@@ -2,5 +2,3 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tools/*"
-  # 原型(不进 turbo 构建图),见 prototypes/*/package.json
-  - "prototypes/*"

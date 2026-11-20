@@ -26,7 +26,8 @@
 | `apps/web` | Next.js 15 唯一站点：公开区（SSR）、`/create` 创作端、`/admin` 管理端，端口 3002 |
 | `apps/agent` | 常驻 worker，无 HTTP 面；消费 `asset.generate`、`asset.video` 队列，生成图片和视频 |
 | `apps/builder` | 导出构建机进程，在 macOS 上运行；远程模式经 HTTPS 轮询 server 领取 `export.macos-app` 任务 |
-| `apps/player` | Flutter 播放器工程（目前仅 macOS），无 package.json，不在 pnpm/turbo 图中 |
+| `apps/shell` | 客户端壳层（Tauri 2，ADR-047）：电脑端单作品 App 与移动端作品库 App，界面复用 `runtime-react`；Rust 部分在 `src-tauri/`，iOS / Android 工程在 `src-tauri/gen/` |
+| `apps/player` | Flutter 播放器（仅 macOS），已由 `apps/shell` 取代，builder 的 Mac 导出切换后删除；无 package.json，不在 pnpm/turbo 图中 |
 | `packages/dsl` | 剧本格式 zod schema、校验、归一化（全仓枢纽） |
 | `packages/runtime-core` | 运行时引擎：纯函数状态机，零 DOM 依赖 |
 | `packages/runtime-react` | Web 播放器组件 `ActiwavePlayer` 与存档端口 |
@@ -79,7 +80,7 @@
 | BullMQ + Redis | pg-boss（同库，事务入队） |
 | 阿里云 OSS + CDN，MinIO 本地 | 本地 Docker 卷，由 server 进程流式提供 |
 | Studio（Vite）+ 公共站双前端 | 单一 Next.js 站点 |
-| Electron / Capacitor 打包 | Flutter + QuickJS 桥接引擎（待重新评估） |
+| Electron / Capacitor 打包 | Tauri 2 壳层复用网页播放器（ADR-047）；Flutter 导出仍在 builder 中，待切换 |
 | Tailwind + shadcn、Zustand | 手写 CSS 与设计 token；未用 Zustand |
 | JWT RS256 + refresh + httpOnly cookie | HS256 单令牌 7 天，存 localStorage |
 | LibTV 为首个生成适配器 | 仅 MiniMax |

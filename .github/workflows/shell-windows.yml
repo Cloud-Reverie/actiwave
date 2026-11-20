@@ -1,6 +1,6 @@
-name: Proto Tauri (Windows)
+name: Shell (Windows)
 
-# Tauri 2 壳层原型的 Windows 验证(手动触发):
+# Tauri 2 壳层(ADR-047)的 Windows 验证(手动触发):
 # 从公开站点拉一部作品 → 打包成单作品 App(含 Steamworks 版)→ 自检模式启动 → 上传报告与安装包。
 on:
   workflow_dispatch:
@@ -29,16 +29,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: prototypes/tauri-player/src-tauri
+          workspaces: apps/shell/src-tauri
 
-      - run: pnpm install --frozen-lockfile --filter "@actiwave-proto/tauri-player..."
+      - run: pnpm install --frozen-lockfile --filter "@actiwave/shell..."
       - run: pnpm --filter "@actiwave/runtime-core..." --filter "@actiwave/runtime-react..." run build
 
       - name: 拉取作品内容
-        run: node prototypes/tauri-player/scripts/fetch-awpkg.mjs https://actiwave.ai ${{ inputs.work_id }} "$env:RUNNER_TEMP/content"
+        run: node apps/shell/scripts/fetch-awpkg.mjs https://actiwave.ai ${{ inputs.work_id }} "$env:RUNNER_TEMP/content"
 
       - name: 打包单作品 App(NSIS 安装包)
-        working-directory: prototypes/tauri-player
+        working-directory: apps/shell
         run: |
           $content = ("$env:RUNNER_TEMP/content" -replace '\\','/')
           # JSON 直接作参数会被 Windows 参数传递吃掉引号,改用配置文件
@@ -54,7 +54,7 @@ jobs:
         run: |
           $dir = "$env:RUNNER_TEMP/portable"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item prototypes/tauri-player/src-tauri/target/release/actiwave-player.exe $dir
+          Copy-Item apps/shell/src-tauri/target/release/actiwave-player.exe $dir
           Copy-Item -Recurse "$env:RUNNER_TEMP/content" "$dir/content"
           $report = "$env:APPDATA/ai.actiwave.player/selftest-report.json"
           Remove-Item $report -ErrorAction SilentlyContinue
@@ -68,7 +68,7 @@ jobs:
           if (Test-Path $report) { Copy-Item $report "$env:RUNNER_TEMP/selftest-report.json"; Get-Content $report } else { Write-Error "未生成自检报告" }
 
       - name: Steamworks 版编译
-        working-directory: prototypes/tauri-player/src-tauri
+        working-directory: apps/shell/src-tauri
         run: |
           cargo build --release --features steam
           Get-ChildItem -Recurse target/release/build -Filter steam_api64.dll | Select-Object -First 1 | ForEach-Object { "steam_api64.dll bytes: $($_.Length)" } | Tee-Object -Append "$env:RUNNER_TEMP/notes.txt"
@@ -80,5 +80,5 @@ jobs:
           path: |
             ${{ runner.temp }}/notes.txt
             ${{ runner.temp }}/selftest-report.json
-            prototypes/tauri-player/src-tauri/target/release/bundle/nsis/*.exe
+            apps/shell/src-tauri/target/release/bundle/nsis/*.exe
           retention-days: 7

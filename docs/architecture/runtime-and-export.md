@@ -26,6 +26,18 @@
 - 草稿试玩：键 `actiwave.save.{projectId}.draft`。
 - 没有云存档。
 
+## 客户端壳层（apps/shell，Tauri 2）
+
+ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
+
+- **电脑端单作品**：安装包 `Resources/content/` 内嵌 .awpkg 目录，启动即播。通用壳预构建一次，每部作品复制内容、改 Info.plist、重新签名即可，不重新编译。
+- **移动端作品库**：从站点公开接口列出作品，下载到应用数据目录（先写 `content.partial`，完成后改名），离线游玩。
+- **本地媒体**：Rust 注册 `awpkg` 协议，按当前作品目录读文件，支持单段 Range、拒绝越界路径；前端用 `convertFileSrc(key, "awpkg")` 把 bundle 中的 `awpkg://{key}` 换成本平台地址。
+- **诊断**：`AW_SELFTEST=1`（或应用数据目录下 `selftest` 文件）启动即跑媒体自检；`AW_AUTOWORK=<作品id>`（或 `autowork` 文件）自动下载并自检，用于无人值守验证。Windows 验证见 `.github/workflows/shell-windows.yml`。
+- **Steam**：`--features steam` 编译，需随包附带 `libsteam_api.dylib` / `steam_api64.dll`。
+
+常用命令（在 `apps/shell`）：`pnpm tauri build --bundles app`（macOS 通用壳）、`pnpm tauri ios build --target aarch64-sim`、`pnpm tauri android build --debug --target aarch64 --apk`。测试内容包用 `node scripts/fetch-awpkg.mjs <站点> <作品id> <目录>/content` 生成。
+
 ## Bundle 组装
 
 服务端 `ProjectsService.assemblePlayBundle`：全量校验 → 解析设定卡槽位 URL → 每拍取最新已采纳视频 → 选角卡解析 → 封面（`coverAssetId` 优先，否则首个场景定场图）。草稿试玩实时组装；发布时组装结果写入 `c_project_versions`（同时保存可编辑源快照与文件清单，见 [protocols/publication.md](../protocols/publication.md)）。

@@ -1,14 +1,14 @@
 {
-  "name": "@actiwave-proto/tauri-player",
+  "name": "@actiwave/shell",
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "Tauri 2 壳层原型(不进 turbo 构建图:刻意不提供 build/test/typecheck 脚本)",
+  "description": "凌波客户端壳层(Tauri 2,ADR-047):电脑端单作品 App 与移动端作品库 App。Rust 部分不进 turbo,CI 只构建前端与类型检查",
   "scripts": {
     "vite": "vite",
-    "web:build": "vite build",
-    "tauri": "tauri",
-    "proto:typecheck": "tsc --noEmit"
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@actiwave/runtime-core": "workspace:*",
