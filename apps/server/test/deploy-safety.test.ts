@@ -9,6 +9,7 @@ it('启用备份但失败时阻断迁移/up/prune,不访问任何服务器', asy
   try {
     await writeFile(join(dir, 'ssh'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DEPLOY_PROBE_LOG"\ncase "$*" in *backup.sh*predeploy*) exit 9 ;; esac\n', { mode: 0o755 });
     await writeFile(join(dir, 'rsync'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(join(dir, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // 通用壳下载(ADR-048)不访问网络
     const log = join(dir, 'commands.log');
     const result = spawnSync('bash', [resolve('../../scripts/deploy.sh'), '--server=test.invalid'], {
       env: { ...process.env, BACKUP_ENABLED: '1', PATH: `${dir}:${process.env.PATH}`, DEPLOY_PROBE_LOG: log }, encoding: 'utf8',
@@ -28,7 +29,7 @@ it.each([0,13])('备份关闭仍自动迁移;迁移退出%s决定是否升级服
   const dir=await mkdtemp(join(tmpdir(),'actiwave-deploy-no-backup-'));
   try{
     await writeFile(join(dir,'ssh'),'#!/bin/sh\nprintf "%s\\n" "$*" >> "$DEPLOY_PROBE_LOG"\ncase "$*" in\n *backup.sh*predeploy*) exec bash "$DEPLOY_BACKUP_SCRIPT" predeploy ;;\n *scripts/migrate.mjs*) exit "$DEPLOY_MIGRATION_CODE" ;;\nesac\nexit 0\n',{mode:0o755});
-    for(const name of ['rsync','curl'])await writeFile(join(dir,name),'#!/bin/sh\nexit 0\n',{mode:0o755});
+    for(const name of ['rsync','curl','gh'])await writeFile(join(dir,name),'#!/bin/sh\nexit 0\n',{mode:0o755});
     await writeFile(join(dir,'docker'),'#!/bin/sh\nprintf unexpected-docker >> "$DEPLOY_PROBE_LOG"\nexit 99\n',{mode:0o755});
     const log=join(dir,'commands.log');
     const testEnv:NodeJS.ProcessEnv={...process.env,PATH:`${dir}:${process.env.PATH}`,ACTIWAVE_DIR:dir,BACKUP_DIR:join(dir,'backups'),DEPLOY_PROBE_LOG:log,DEPLOY_BACKUP_SCRIPT:resolve('../../scripts/backup.sh'),DEPLOY_MIGRATION_CODE:String(migrationCode)};
