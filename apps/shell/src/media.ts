@@ -2,9 +2,14 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 
 const AWPKG = "awpkg://";
 
+/** 不在 Tauri 里(浏览器预览,开发调播放器用):内容包目录由静态服务器提供,地址见 ?content= */
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const previewBase = new URLSearchParams(typeof location !== "undefined" ? location.search : "").get("content") ?? "http://localhost:8099";
+
 /** 内容包里的 awpkg://{key} → 本平台可加载的协议地址(macOS/iOS: awpkg://localhost/…;Windows/Android: http://awpkg.localhost/…) */
 export function awpkgToPlatform(url: string): string {
-  return convertFileSrc(url.slice(AWPKG.length), "awpkg");
+  const key = url.slice(AWPKG.length);
+  return inTauri ? convertFileSrc(key, "awpkg") : `${previewBase}/data/${key}`;
 }
 
 /** 深遍历 bundle,把所有 awpkg:// 地址换成本平台地址 */

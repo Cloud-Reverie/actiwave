@@ -71,3 +71,8 @@ pnpm tauri android build --debug --target aarch64 --apk                      # A
 ```
 
 移动端自动化：iOS 用 `SIMCTL_CHILD_AW_AUTOWORK=<作品id> xcrun simctl launch …`；Android 在应用数据目录写 `autowork` 文件（内容为作品 id）。Windows 见 `.github/workflows/proto-tauri.yml`。
+
+## 追记（2026-11-20）
+
+- 用户在 iPhone 17e（iOS 27.2）与 Mac 上真机试玩：视频切换流畅，竖屏排版不佳。已按 ADR-047 采用 Tauri 2，手机先锁横屏并做紧凑排版。
+- 上表"iOS 不预加载视频"的风险不成立：播放器预取下一拍是先 `fetch` 成 Blob，不依赖 `<video preload>`，真机无停顿，不需要另做预热。

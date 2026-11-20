@@ -12,6 +12,7 @@ import {
   type SpriteView,
 } from "@actiwave/runtime-core";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
+import { compactOverrides, LayoutContext, mergeStyles, safe, useLayout, usePlayerLayout } from "./layout";
 
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面。
@@ -126,9 +127,24 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: Actiwa
     setScreen("title");
   }, [storage]);
 
+  const layout = usePlayerLayout();
+  const s = layout.compact ? compactStyles : styles;
+
+  // 手机竖屏:App 内由系统锁横屏;网页上提示横过来,游戏画面不挂载(计时与视频随之停止,状态保留)
+  if (layout.portraitPhone) {
+    return (
+      <div style={{ ...s.root, ...s.rotate }}>
+        <div style={s.rotateIcon}>⤾</div>
+        <p style={s.rotateText}>请将设备横过来</p>
+        <p style={s.rotateHint}>{bundle.meta.title}</p>
+      </div>
+    );
+  }
+
   return (
-    <div style={styles.root}>
-      {branding && screen !== "game" && <div style={{position:"absolute",left:"clamp(18px,2.5vw,44px)",bottom:16,zIndex:30,opacity:.85}}>{branding}</div>}
+    <LayoutContext.Provider value={layout}>
+    <div style={s.root}>
+      {branding && screen !== "game" && <div style={{position:"absolute",left:safe.left("clamp(18px,2.5vw,44px)"),bottom:safe.bottom("16px"),zIndex:30,opacity:.85}}>{branding}</div>}
       {bgmUrl ? <audio ref={audioRef} loop autoPlay playsInline /> : null}
       {screen === "title" ? (
         <TitleScreen
@@ -158,11 +174,12 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: Actiwa
         <EndScreen cmd={view.cmd} onRestart={restart} onExit={onExit} />
       ) : null}
       {banner ? (
-        <div style={styles.banner} onClick={() => setBanner(null)}>
+        <div style={s.banner} onClick={() => setBanner(null)}>
           {banner}
         </div>
       ) : null}
     </div>
+    </LayoutContext.Provider>
   );
 }
 
@@ -181,27 +198,28 @@ function TitleScreen({
   onLoad: () => void;
   onExit?: () => void;
 }) {
+  const s = useS();
   return (
-    <div style={{ ...styles.layer, ...styles.titleLayer }}>
+    <div style={{ ...s.layer, ...s.titleLayer }}>
       {bundle.meta.coverUrl ? (
-        <img src={bundle.meta.coverUrl} alt={bundle.meta.title} style={styles.cover} />
+        <img src={bundle.meta.coverUrl} alt={bundle.meta.title} style={s.cover} />
       ) : (
-        <div style={styles.coverFallback} />
+        <div style={s.coverFallback} />
       )}
-      <div style={styles.titlePanel}>
-        <h1 style={styles.gameTitle}>{bundle.meta.title}</h1>
-        {bundle.meta.synopsis ? <p style={styles.synopsis}>{bundle.meta.synopsis}</p> : null}
-        <div style={styles.menu}>
-          <button type="button" style={{ ...styles.menuBtn, ...styles.primaryBtn }} onClick={onStart}>
+      <div style={s.titlePanel}>
+        <h1 style={s.gameTitle}>{bundle.meta.title}</h1>
+        {bundle.meta.synopsis ? <p style={s.synopsis}>{bundle.meta.synopsis}</p> : null}
+        <div style={s.menu}>
+          <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onStart}>
             开始游戏
           </button>
           {hasSave ? (
-            <button type="button" style={styles.menuBtn} onClick={onLoad}>
+            <button type="button" style={s.menuBtn} onClick={onLoad}>
               加载存档
             </button>
           ) : null}
           {onExit ? (
-            <button type="button" style={styles.menuBtn} onClick={onExit}>
+            <button type="button" style={s.menuBtn} onClick={onExit}>
               结束游戏
             </button>
           ) : null}
@@ -238,6 +256,7 @@ function GameScreen({
   onSelectOption: (optionId: string) => void;
   onPickStoryline: (storylineId: string) => void;
 }) {
+  const s = useS();
   // 拍视频状态与自动播放(hooks 置顶:select 分支 early return 前后 hooks 数量须稳定):
   // 视频拍播完自动接续;无视频拍按分镜时长定时走(上限 8s);选择卡永远停下等玩家。
   const beatCmd = view.kind === "beat" && view.cmd.type === "RENDER_BEAT" ? view.cmd : null;
@@ -360,20 +379,20 @@ function GameScreen({
 
   if (view.kind === "select") {
     return (
-      <div style={{ ...styles.layer, ...styles.selectLayer }}>
-        <div style={styles.hud}>
-          <span style={styles.hint}>选角</span>
-          {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
+      <div style={{ ...s.layer, ...s.selectLayer }}>
+        <div style={s.hud}>
+          <span style={s.hint}>选角</span>
+          {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
         </div>
-        <h2 style={styles.selectPrompt}>{view.cmd.prompt ?? "选择你的角色"}</h2>
-        <div style={styles.candidates}>
+        <h2 style={s.selectPrompt}>{view.cmd.prompt ?? "选择你的角色"}</h2>
+        <div style={s.candidates}>
           {view.cmd.candidates.map((c) => (
-            <button type="button" key={c.storylineId} style={styles.candidate} onClick={() => onPickStoryline(c.storylineId)}>
-              <div style={styles.candidatePortrait}>
-                {c.portraitUrl ? <img src={c.portraitUrl} alt={c.name} style={styles.candidateImg} /> : <span style={styles.candidatePlaceholder}>{c.name.slice(0, 1)}</span>}
+            <button type="button" key={c.storylineId} style={s.candidate} onClick={() => onPickStoryline(c.storylineId)}>
+              <div style={s.candidatePortrait}>
+                {c.portraitUrl ? <img src={c.portraitUrl} alt={c.name} style={s.candidateImg} /> : <span style={s.candidatePlaceholder}>{c.name.slice(0, 1)}</span>}
               </div>
-              <div style={styles.candidateName}>{c.name}</div>
-              {c.intro ? <div style={styles.candidateIntro}>{c.intro}</div> : null}
+              <div style={s.candidateName}>{c.name}</div>
+              {c.intro ? <div style={s.candidateIntro}>{c.intro}</div> : null}
             </button>
           ))}
         </div>
@@ -387,10 +406,10 @@ function GameScreen({
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
   return (
-    <div style={{ ...styles.layer, ...(clickable ? styles.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
+    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       {/* 背景层(有拍视频时由视频层取代) */}
-      {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={styles.bg} /> : null}
-      {!visualVideo && !visual?.bgUrl ? <div style={styles.bgFallback} /> : null}
+      {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={s.bg} /> : null}
+      {!visualVideo && !visual?.bgUrl ? <div style={s.bgFallback} /> : null}
       {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);
           另一槽持有下一拍 Blob 预载。交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧。 */}
       {visualVideo
@@ -411,7 +430,7 @@ function GameScreen({
                 muted
                 playsInline
                 preload="auto"
-                style={{ ...styles.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
+                style={{ ...s.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
                 onCanPlay={() => handleCanPlay(i as 0 | 1)}
                 onEnded={() => {
                   if (isActive && slot.url === visualVideo) setVideoDone(true);
@@ -425,39 +444,39 @@ function GameScreen({
         : null}
       {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
       {!visualVideo && visual?.sprites && visual.sprites.length > 0 ? (
-        <div style={styles.sprites}>
-          {visual.sprites.map((s) =>
-            s.url ? (
-              <img key={s.entityId} src={s.url} alt={s.name} style={styles.sprite} />
+        <div style={s.sprites}>
+          {visual.sprites.map((sp) =>
+            sp.url ? (
+              <img key={sp.entityId} src={sp.url} alt={sp.name} style={s.sprite} />
             ) : (
-              <div key={s.entityId} style={styles.spritePlaceholder}>{s.name}</div>
+              <div key={sp.entityId} style={s.spritePlaceholder}>{sp.name}</div>
             ),
           )}
         </div>
       ) : null}
       {/* HUD */}
-      <div style={styles.hud}>
-        <span style={styles.hint}>{stalled ? "点击继续 ▸" : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
+      <div style={s.hud}>
+        <span style={s.hint}>{stalled ? "点击继续 ▸" : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
         <span>
           <button
             type="button"
-            style={{ ...styles.iconBtn, ...(autoPlay ? styles.iconBtnActive : {}) }}
+            style={{ ...s.iconBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
             title={autoPlay ? "自动播放:开(点击关闭)" : "自动播放:关(视频连播,图文拍按节奏推进)"}
             onClick={onToggleAuto}
           >
             {autoPlay ? "⏭" : "⏵"}
           </button>
-          <button type="button" style={styles.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
-          {onExit ? <button type="button" style={styles.iconBtn} onClick={onExit}>✕</button> : null}
+          <button type="button" style={s.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
+          {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
         </span>
       </div>
       {/* 文本框 */}
       {cmd.type === "RENDER_BEAT" ? (
-        <div style={styles.textbox}>
-          {cmd.narration ? <p style={styles.narration}>{cmd.narration}</p> : null}
+        <div style={s.textbox}>
+          {cmd.narration ? <p style={s.narration}>{cmd.narration}</p> : null}
           {cmd.dialogue.map((line, i) => (
-            <p key={i} style={styles.dialogueLine}>
-              {line.speaker !== "旁白" ? <span style={styles.speaker}>{line.speaker}:</span> : null}
+            <p key={i} style={s.dialogueLine}>
+              {line.speaker !== "旁白" ? <span style={s.speaker}>{line.speaker}:</span> : null}
               {line.text}
             </p>
           ))}
@@ -465,20 +484,20 @@ function GameScreen({
       ) : null}
       {/* 选择卡:右下角整卡(叙述+选项小卡片),当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
       {cmd.type === "SHOW_CHOICES" ? (
-        <div style={styles.choiceOverlay} onClick={(e) => e.stopPropagation()}>
-          <div style={styles.choiceCard}>
-            {cmd.narration ? <p style={styles.choiceNarration}>{cmd.narration}</p> : null}
-            <div style={styles.choiceBox}>
+        <div style={s.choiceOverlay} onClick={(e) => e.stopPropagation()}>
+          <div style={s.choiceCard}>
+            {cmd.narration ? <p style={s.choiceNarration}>{cmd.narration}</p> : null}
+            <div style={s.choiceBox}>
               {cmd.options.map((o) => (
                 <button
                   type="button"
                   key={o.id}
-                  style={hoverOptionId === o.id ? styles.choiceBtnHover : styles.choiceBtn}
+                  style={hoverOptionId === o.id ? s.choiceBtnHover : s.choiceBtn}
                   onMouseEnter={() => setHoverOptionId(o.id)}
                   onMouseLeave={() => setHoverOptionId((cur) => (cur === o.id ? null : cur))}
                   onClick={() => onSelectOption(o.id)}
                 >
-                  <span style={styles.choiceBullet}>▸</span>
+                  <span style={s.choiceBullet}>▸</span>
                   {o.label}
                 </button>
               ))}
@@ -486,7 +505,7 @@ function GameScreen({
           </div>
         </div>
       ) : null}
-      <span style={styles.brand}>· {bundle.meta.title} ·</span>
+      <span style={s.brand}>· {bundle.meta.title} ·</span>
     </div>
   );
 }
@@ -502,16 +521,17 @@ function EndScreen({
   onRestart: () => void;
   onExit?: () => void;
 }) {
+  const s = useS();
   return (
-    <div style={{ ...styles.layer, ...styles.endLayer }}>
-      <p style={styles.endLabel}>— 结局 —</p>
-      <h1 style={styles.endTitle}>{cmd.title ?? "旅程结束"}</h1>
-      <div style={styles.menu}>
-        <button type="button" style={{ ...styles.menuBtn, ...styles.primaryBtn }} onClick={onRestart}>
+    <div style={{ ...s.layer, ...s.endLayer }}>
+      <p style={s.endLabel}>— 结局 —</p>
+      <h1 style={s.endTitle}>{cmd.title ?? "旅程结束"}</h1>
+      <div style={s.menu}>
+        <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
           重新开始
         </button>
         {onExit ? (
-          <button type="button" style={styles.menuBtn} onClick={onExit}>
+          <button type="button" style={s.menuBtn} onClick={onExit}>
             返回
           </button>
         ) : null}
@@ -531,7 +551,7 @@ const styles: Record<string, React.CSSProperties> = {
   clickable: { cursor: "pointer" },
 
   // 标题画面
-  titleLayer: { alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg,#101a2e 0%,#0a1120 55%,#070d16 100%)" },
+  titleLayer: { alignItems: "center", justifyContent: "center", padding: `${safe.top("0px")} ${safe.right("0px")} ${safe.bottom("0px")} ${safe.left("0px")}`, background: "linear-gradient(160deg,#101a2e 0%,#0a1120 55%,#070d16 100%)" },
   cover: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "saturate(0.9)" },
   coverFallback: { position: "absolute", inset: 0, background: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)" },
   titlePanel: { position: "relative", textAlign: "center", padding: "32px 40px", background: "rgba(8,10,16,.55)", borderRadius: 16, backdropFilter: "blur(6px)", maxWidth: "80vw" },
@@ -548,19 +568,19 @@ const styles: Record<string, React.CSSProperties> = {
   sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
   sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },
   spritePlaceholder: { padding: "12px 20px", background: "rgba(255,255,255,.1)", borderRadius: 12, fontSize: 18 },
-  hud: { position: "absolute", top: 12, left: 16, right: 16, display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
+  hud: { position: "absolute", top: safe.top("12px"), left: safe.left("16px"), right: safe.right("16px"), display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
   hint: { fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
   iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.25)", background: "rgba(8,10,16,.5)", color: INK, cursor: "pointer", fontSize: 14 },
   iconBtnActive: { borderColor: ACCENT, color: ACCENT, background: "rgba(125,211,252,.15)" },
-  brand: { position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2, zIndex: 5 },
+  brand: { position: "absolute", bottom: safe.bottom("8px"), left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2, zIndex: 5 },
 
   // z 层序:视频槽 z=2/1,文本框与底部水印必须压在视频上(否则拍级视频盖住字幕),低于 HUD(5)/选择卡(6)
-  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "4vh", width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9, zIndex: 5 },
+  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: safe.bottom("4vh"), width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9, zIndex: 5 },
   narration: { margin: "0 0 8px", color: "rgba(232,236,241,.85)" },
   dialogueLine: { margin: "2px 0" },
   speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
 
-  choiceOverlay: { position: "absolute", right: "clamp(24px, 1.5vw, 64px)", bottom: "12vh", width: "clamp(430px, 22vw, 860px)", maxWidth: "86vw", zIndex: 6 },
+  choiceOverlay: { position: "absolute", right: safe.right("clamp(24px, 1.5vw, 64px)"), bottom: safe.bottom("12vh"), width: "clamp(430px, 22vw, 860px)", maxWidth: "86vw", zIndex: 6 },
   choiceCard: { padding: "clamp(14px, 1vw, 30px)", background: "rgba(8,10,16,.88)", border: "1px solid rgba(255,255,255,.18)", borderRadius: "clamp(14px, .8vw, 24px)", backdropFilter: "blur(10px)", boxShadow: "0 12px 40px rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: "clamp(12px, .7vw, 22px)" },
   choiceNarration: { margin: 0, padding: "0 4px", fontSize: "clamp(14.5px, .8vw, 30px)", lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
   choiceBox: { display: "flex", flexDirection: "column", gap: "clamp(8px, .45vw, 14px)" },
@@ -584,5 +604,18 @@ const styles: Record<string, React.CSSProperties> = {
   endLabel: { margin: 0, color: "rgba(232,236,241,.5)", letterSpacing: 8 },
   endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
 
-  banner: { position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)", padding: "10px 18px", background: "rgba(120,60,60,.9)", borderRadius: 10, cursor: "pointer", zIndex: 20 },
+  // 手机竖屏提示
+  rotate: { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, textAlign: "center", padding: 24 },
+  rotateIcon: { fontSize: 56, color: ACCENT, transform: "rotate(90deg)" },
+  rotateText: { margin: 0, fontSize: 18, letterSpacing: 4 },
+  rotateHint: { margin: 0, fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
+
+  banner: { position: "absolute", top: safe.top("64px"), left: "50%", transform: "translateX(-50%)", padding: "10px 18px", background: "rgba(120,60,60,.9)", borderRadius: 10, cursor: "pointer", zIndex: 20 },
 };
+
+const compactStyles = mergeStyles(styles, compactOverrides);
+
+/** 当前布局下的样式表(紧凑模式叠加覆盖) */
+function useS(): Record<string, React.CSSProperties> {
+  return useLayout().compact ? compactStyles : styles;
+}

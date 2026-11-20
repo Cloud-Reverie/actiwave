@@ -20,6 +20,10 @@
 
 `ActiwavePlayer`：标题画面、选角、AVG 画面（背景、立绘、文本框、选择卡、BGM）、结局。拍级视频用 A/B 双缓冲交叉淡化，预载下一拍；默认自动播放。
 
+**手机适配（ADR-047，方案 A：手机横屏）**：`layout.ts` 按窗口判断两种状态——短边小于 500 px 为紧凑模式（收字号与间距、简介和人物介绍限行、选角卡横排可滑动、文本框与选择卡限高、触控按钮 40 px）；触屏且竖屏且短边小于 600 px 时显示"请将设备横过来"，游戏画面不挂载（计时与视频随之停止，状态保留）。所有界面元素用 `env(safe-area-inset-*)` 让开刘海与横条，宿主页需 `viewport-fit=cover`（站内两个播放页的 `layout.tsx` 已设置）。App 内由系统锁定横屏（iOS `UISupportedInterfaceOrientations` 只留横向，Android `sensorLandscape`），竖屏提示只会在网页上出现。
+
+下一拍视频先整段取成 Blob 再交给 `<video>`，不依赖 `preload`，因此 iOS 上"不播放不预加载"不影响换拍（真机已验证流畅）。
+
 存档通过 `SaveStorage` 端口注入，Web 默认 localStorage：
 
 - 发布版：键 `actiwave.save.{projectId}.v{version}`，**每次重新发布都会开新档**，旧进度不可读。
@@ -35,6 +39,8 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 - **本地媒体**：Rust 注册 `awpkg` 协议，按当前作品目录读文件，支持单段 Range、拒绝越界路径；前端用 `convertFileSrc(key, "awpkg")` 把 bundle 中的 `awpkg://{key}` 换成本平台地址。
 - **诊断**：`AW_SELFTEST=1`（或应用数据目录下 `selftest` 文件）启动即跑媒体自检；`AW_AUTOWORK=<作品id>`（或 `autowork` 文件）自动下载并自检，用于无人值守验证。Windows 验证见 `.github/workflows/shell-windows.yml`。
 - **Steam**：`--features steam` 编译，需随包附带 `libsteam_api.dylib` / `steam_api64.dll`。
+
+浏览器预览（调播放器用）：`node scripts/serve-content.mjs <内容目录> 8099` 起内容服务，再 `pnpm vite`，访问 `http://localhost:1420/?content=http://localhost:8099`；不在 Tauri 里时前端直接从该服务读内容包。
 
 常用命令（在 `apps/shell`）：`pnpm tauri build --bundles app`（macOS 通用壳）、`pnpm tauri ios build --target aarch64-sim`、`pnpm tauri android build --debug --target aarch64 --apk`。测试内容包用 `node scripts/fetch-awpkg.mjs <站点> <作品id> <目录>/content` 生成。
 

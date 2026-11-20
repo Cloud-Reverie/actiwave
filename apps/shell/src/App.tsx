@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ActiwavePlayer, createLocalStorageSaveStorage } from "@actiwave/runtime-react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { useCallback, useEffect, useState } from "react";
-import { rewriteBundle } from "./media";
+import { inTauri, previewBase, rewriteBundle } from "./media";
 import { runSelfTest, type SelfTestReport } from "./selftest";
 
 const SITE = "https://actiwave.ai";
@@ -28,6 +28,17 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!inTauri) {
+      // 浏览器预览:直接读静态服务器上的内容包(pnpm vite 后访问 http://localhost:1420/?content=<内容包地址>)
+      void (async () => {
+        const [bundle, manifest] = await Promise.all(
+          ["bundle.json", "manifest.json"].map((f) => fetch(`${previewBase}/${f}`).then((r) => r.json())),
+        );
+        setInfo({ mode: "single", platform: "browser", selftest: false });
+        setOpened({ projectId: manifest.projectId, version: manifest.version, bundle: rewriteBundle(bundle) });
+      })().catch((e) => setError(`浏览器预览需要内容包服务:${e}`));
+      return;
+    }
     invoke<AppInfo>("app_info")
       .then(async (i) => {
         setInfo(i);
@@ -107,7 +118,7 @@ function Library({ info, onOpen, onReport }: { info: AppInfo; onOpen: (o: Opened
 
   const localIds = new Set(local.map((w) => w.id));
   return (
-    <div style={{ padding: "max(16px, env(safe-area-inset-top)) 16px 32px", maxWidth: 720, margin: "0 auto" }}>
+    <div style={{ padding: "calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))", maxWidth: 820, margin: "0 auto", height: "100%", boxSizing: "border-box", overflowY: "auto" }}>
       <h2 style={{ margin: "8px 0" }}>凌波 · 作品库(原型)</h2>
       <p style={{ opacity: 0.6, fontSize: 13 }}>平台 {info.platform} · 作品来自 {SITE}</p>
       {msg && <p style={{ fontSize: 13, color: "#9fd" }}>{msg}</p>}
