@@ -52,6 +52,13 @@ export function App() {
       .catch((e) => setError(String(e)));
   }, []);
 
+  // 移动端:作品库竖屏,进入影游横屏(桌面端命令为空操作;浏览器预览不调用)
+  const playing = opened !== null;
+  useEffect(() => {
+    if (!inTauri || !info || info.mode !== "library") return;
+    void invoke("set_orientation", { landscape: playing }).catch(() => undefined);
+  }, [info, playing]);
+
   if (error) return <Center>出错:{error}</Center>;
   if (!info) return <Center>启动中…</Center>;
 

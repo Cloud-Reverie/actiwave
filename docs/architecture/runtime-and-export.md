@@ -20,7 +20,7 @@
 
 `ActiwavePlayer`：标题画面、选角、AVG 画面（背景、立绘、文本框、选择卡、BGM）、结局。拍级视频用 A/B 双缓冲交叉淡化，预载下一拍；默认自动播放。
 
-**手机适配（ADR-047，方案 A：手机横屏）**：`layout.ts` 按窗口判断两种状态——短边小于 500 px 为紧凑模式（收字号与间距、简介和人物介绍限行、选角卡横排可滑动、文本框与选择卡限高、触控按钮 40 px）；触屏且竖屏且短边小于 600 px 时显示"请将设备横过来"，游戏画面不挂载（计时与视频随之停止，状态保留）。所有界面元素用 `env(safe-area-inset-*)` 让开刘海与横条，宿主页需 `viewport-fit=cover`（站内两个播放页的 `layout.tsx` 已设置）。App 内由系统锁定横屏（iOS `UISupportedInterfaceOrientations` 只留横向，Android `sensorLandscape`），竖屏提示只会在网页上出现。
+**手机适配（ADR-047，方案 A：手机横屏）**：`layout.ts` 按窗口判断两种状态——短边小于 500 px 为紧凑模式（收字号与间距、简介和人物介绍限行、选角卡横排可滑动、文本框与选择卡限高、触控按钮 40 px）；触屏且竖屏且短边小于 600 px 时显示"请将设备横过来"，游戏画面不挂载（计时与视频随之停止，状态保留）。所有界面元素用 `env(safe-area-inset-*)` 让开刘海与横条，宿主页需 `viewport-fit=cover`（站内两个播放页的 `layout.tsx` 已设置）。App 内作品库固定竖屏、进入影游切到横屏、退出再回竖屏：壳层命令 `set_orientation` 调原生接口（Android `Activity.setRequestedOrientation`，iOS 给 App 代理动态加 `application:supportedInterfaceOrientationsForWindow:` 并请求窗口场景旋转，见 `apps/shell/src-tauri/src/orientation.rs`）。iOS Info.plist 须同时声明竖屏与横屏，Android 清单默认 `sensorPortrait`。竖屏提示因此只会在网页上出现。iOS 27 起 iPad 的分屏缩放无法关闭，iPad 上方向锁定可能不生效。
 
 下一拍视频先整段取成 Blob 再交给 `<video>`，不依赖 `preload`，因此 iOS 上"不播放不预加载"不影响换拍（真机已验证流畅）。
 

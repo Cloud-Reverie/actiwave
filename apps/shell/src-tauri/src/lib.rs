@@ -8,6 +8,7 @@
 
 mod awpkg;
 mod library;
+mod orientation;
 #[cfg(feature = "steam")]
 mod steam;
 
@@ -122,6 +123,7 @@ pub fn run() {
             library::list_local,
             library::download_work,
             library::open_work,
+            orientation::set_orientation,
         ])
         .setup(|_app| {
             #[cfg(feature = "steam")]
