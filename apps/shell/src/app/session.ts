@@ -5,7 +5,8 @@
 import { configureApi } from "@actiwave/api/client";
 import type { PublicUser } from "@actiwave/api";
 
-export const SITE = "https://actiwave.ai";
+/** 站点地址;本地联调可用 VITE_SITE 覆盖(例如 http://localhost:3001),正式包固定为线上站点 */
+export const SITE: string = import.meta.env.VITE_SITE || "https://actiwave.ai";
 const TOKEN_KEY = "actiwave.app.token";
 
 export function getToken(): string | null {

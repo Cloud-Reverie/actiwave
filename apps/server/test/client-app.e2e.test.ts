@@ -168,4 +168,16 @@ describe("移动端作品库(e2e,ADR-049)", () => {
     expect(await pg`select 1 from c_cloud_saves where user_id = ${creator.userId}`).toHaveLength(0);
     expect(await pg`select 1 from user_roles where user_id = ${creator.userId}`).toHaveLength(0);
   });
+
+  it("App 来源的跨域预检放行 PUT/DELETE(云存档、屏蔽、注销)", async () => {
+    for (const method of ["PUT", "DELETE"]) {
+      const res = await app.inject({
+        method: "OPTIONS",
+        url: "/api/users/me/saves/x",
+        headers: { origin: "tauri://localhost", "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" },
+      });
+      expect(res.headers["access-control-allow-origin"]).toBe("tauri://localhost");
+      expect(String(res.headers["access-control-allow-methods"])).toContain(method);
+    }
+  });
 });

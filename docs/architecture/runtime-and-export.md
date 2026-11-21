@@ -43,7 +43,7 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 浏览器预览（调播放器用）：`node scripts/serve-content.mjs <内容目录> 8099` 起内容服务，再 `pnpm vite`，访问 `http://localhost:1420/?content=http://localhost:8099`；不在 Tauri 里时前端直接从该服务读内容包。
 
-常用命令（在 `apps/shell`）：`pnpm tauri build --bundles app`（macOS 通用壳）、`pnpm tauri ios build --target aarch64-sim`、`pnpm tauri android build --debug --target aarch64 --apk`。测试内容包用 `node scripts/fetch-awpkg.mjs <站点> <作品id> <目录>/content` 生成。
+常用命令（在 `apps/shell`）：`pnpm tauri build --bundles app`（macOS 通用壳）、`pnpm tauri ios build --target aarch64-sim`、`pnpm tauri android build --debug --target aarch64 --apk`。测试内容包用 `node scripts/fetch-awpkg.mjs <站点> <作品id> <目录>/content` 生成。作品库 App 默认连线上站点;本地联调在构建前设 `VITE_SITE=http://localhost:3001`(模拟器可直接访问本机),正式包不要带这个变量。
 
 ## Bundle 组装
 

@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-68),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-75),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -80,6 +80,9 @@
 | P-70 | Docker、部署与生产运维 | 服务器缺 buildx 时 compose 退回经典构建器，缓存目录不可用、构建阶段缓存被 image prune 清掉 | 现行 |
 | P-71 | Docker、部署与生产运维 | Actions 的 run 步骤里直接 `docker buildx build --cache-to type=gha` 会静默跳过缓存 | 现行 |
 | P-72 | Docker、部署与生产运维 | 经 sudo 执行的脚本找不到 /usr/local/bin 下的 docker（secure_path） | 现行 |
+| P-73 | NestJS 与服务端 | `enableCors` 默认只放行 GET/HEAD/POST，App 的 PUT/DELETE 预检被拒 | 现行 |
+| P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
+| P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 
 ## 详情
 
@@ -175,6 +178,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-62 · 日志/队列依赖的两处版本形态(2026-09-16,ADR-041)
 - pino-http v11 的 TS 类型无 `autoLogging.ignorePaths`,用 `ignore: (req) => req.url === …` 谓词替代(运行时行为一致)。
 - pg-boss v10 `work()` 无 teamSize(v9 概念):并发消费 = 对同一队列**多次注册 worker**(多次 `boss.work(name, …)`),queue 包 `on(spec, handler, { teamSize })` 封装了该差异。
+
+#### P-73 · `enableCors` 默认只放行 GET/HEAD/POST(2026-11-21)
+- 现象:移动端 App 登录后云存档不上传、屏蔽与注销无反应;服务端日志只有 OPTIONS 204,没有后续 PUT/DELETE。
+- 根因:@fastify/cors 的 `methods` 默认是 `GET,HEAD,POST`。网站同源不走预检,所以只有跨域来源(App 的 WebView)会撞上。
+- 对策:`app.setup.ts` 显式列出 `methods`;`client-app.e2e.test.ts` 断言 App 来源的 PUT/DELETE 预检。
 
 ### Node 运行时与模块解析
 
@@ -445,3 +453,13 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 根因:非交互子进程不读 .zshrc;`-l`(login)读 .zprofile 不读 .zshrc;`-i`(interactive)读 .zshrc 但参数数组在 spawn 里被错误拼接。
 - 对策:builder 内 `spawn("zsh", ["-ic", "flutter build macos --release"])`——命令与参数拼成一个字符串(内部安全,cmd 来自代码常量);启动检测 `zsh -ic "command -v flutter"`。`-i` 会打 gitstatus 告警(无害,exit=0)。
 - 附带:`.zshrc` 里 flutter 路径大小写(`/Users/softwind/SDK/flutter` vs 实际 `/Users/softwind/sdk/flutter`)在 macOS 大小写不敏感下被掩盖,非交互 shell 不读 .zshrc 时暴露——AI 协作/CI 显式 `export PATH` 最稳(见 P-51 #7)。
+
+#### P-74 · iOS WKWebView(Tauri)里 `window.confirm` 不弹窗(2026-11-21)
+- 现象:App 里点「删除下载」毫无反应。
+- 根因:WKWebView 的 JS 对话框要宿主实现 UI 代理,Tauri 默认没有,`confirm()` 直接返回 false(`alert`/`prompt` 同理)。
+- 对策:壳层一律用应用内确认面板(`LibraryApp.tsx` 的 `ConfirmSheet`),不用浏览器原生对话框。
+
+#### P-75 · iOS 横竖屏切换后部分文字被自动放大(2026-11-21)
+- 现象:从横屏播放器返回竖屏作品库后,部分按钮与说明文字明显变大。
+- 根因:iOS WebKit 的 text-size-adjust 默认 auto,旋转时按横屏宽度放大文字且不还原。
+- 对策:`apps/shell/index.html` 设 `html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }`。

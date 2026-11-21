@@ -13,7 +13,8 @@ export function configureApp(app: NestFastifyApplication): void {
   // CORS(ADR-041):allowlist 收紧——dev rewrites 与 prod nginx 实际都是同源,
   // 这里只为防「第三方页面借用户浏览器跨域调 API」;空列表=完全不注册跨域
   if (env.CORS_ORIGINS.length > 0) {
-    app.enableCors({ origin: env.CORS_ORIGINS, credentials: false });
+    // App 端会用 PUT/PATCH/DELETE(云存档、屏蔽、注销),@fastify/cors 默认只放行 GET/HEAD/POST
+    app.enableCors({ origin: env.CORS_ORIGINS, credentials: false, methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] });
   }
   // 上传(ADR-025):multipart 解析在 controller 手动 req.files(),Nest 侧无管道
   app.register(multipart, {

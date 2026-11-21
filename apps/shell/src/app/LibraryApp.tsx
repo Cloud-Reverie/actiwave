@@ -7,6 +7,7 @@ import { api } from "@actiwave/api/client";
 import type { BlockedUser, PublicUser, ReportReason, WorksListItem } from "@actiwave/api";
 import { ActiwavePlayer } from "@actiwave/runtime-react";
 import "./app.css";
+import { errorText } from "./errors";
 import { STRINGS, formatBytes, resolveLocale, saveLanguage, savedLanguage, type Locale, type Strings } from "./i18n";
 import {
   cancelDownload,
@@ -103,6 +104,33 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
     })().catch(() => undefined);
   }, [autoWork, onAutoOpened, refreshLocal]);
 
+  // iOS WKWebView 里 window.confirm 不弹窗(恒为 false),改用应用内确认面板
+  const [confirming, setConfirming] = useState<{ message: string; run: () => Promise<void> } | null>(null);
+  const askRemove = useCallback(
+    (id: string) =>
+      setConfirming({
+        message: t.removeConfirm,
+        run: async () => {
+          await deleteWork(id);
+          refreshLocal();
+        },
+      }),
+    [t, refreshLocal],
+  );
+
+  // 网络出错后不必手点重试:回到前台或恢复联网时自动刷新
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "visible") refreshRemote();
+    };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [refreshRemote]);
+
   const blockedIds = useMemo(() => new Set(blocks.map((b) => b.userId)), [blocks]);
   const visible = useMemo(() => (remote ?? []).filter((w) => !blockedIds.has(w.author.id)), [remote, blockedIds]);
   const localById = useMemo(() => new Map(local.map((w) => [w.id, w])), [local]);
@@ -150,11 +178,7 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
                   refreshMe();
                 }}
                 onBlocked={() => setScreen({ kind: "blocked" })}
-                onDelete={async (id) => {
-                  if (!window.confirm(t.removeConfirm)) return;
-                  await deleteWork(id);
-                  refreshLocal();
-                }}
+                onDelete={askRemove}
                 onCancel={(id) => void cancelDownload(id)}
                 onOpen={(work) => setScreen({ kind: "detail", work })}
               />
@@ -178,11 +202,7 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
           blocked={blockedIds.has(screen.work.author.id)}
           onBack={() => setScreen({ kind: "tabs", tab: "discover" })}
           onCancel={(id) => void cancelDownload(id)}
-          onDelete={async (id) => {
-            if (!window.confirm(t.removeConfirm)) return;
-            await deleteWork(id);
-            refreshLocal();
-          }}
+          onDelete={askRemove}
           onBlockChanged={refreshMe}
         />
       )}
@@ -200,6 +220,17 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
       )}
       {screen.kind === "blocked" && (
         <Blocked t={t} blocks={blocks} onBack={() => setScreen({ kind: "tabs", tab: "library" })} onChanged={refreshMe} />
+      )}
+      {confirming && (
+        <ConfirmSheet
+          t={t}
+          message={confirming.message}
+          onCancel={() => setConfirming(null)}
+          onConfirm={async () => {
+            await confirming.run().catch(() => undefined);
+            setConfirming(null);
+          }}
+        />
       )}
     </div>
   );
@@ -363,6 +394,32 @@ function Detail(props: CommonProps & {
 
 const REASONS: ReportReason[] = ["sexual", "violence", "hate", "illegal", "copyright", "spam", "other"];
 
+function ConfirmSheet({ t, message, onCancel, onConfirm }: { t: Strings; message: string; onCancel: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="aw-sheet-mask" onClick={onCancel}>
+      <div className="aw-sheet" onClick={(e) => e.stopPropagation()}>
+        <h3>{message}</h3>
+        <div className="aw-actions">
+          <button
+            className="aw-btn danger"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onConfirm();
+            }}
+          >
+            {t.removeAction}
+          </button>
+          <button className="aw-btn" onClick={onCancel}>
+            {t.cancel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ReportSheet({ t, workId, onClose }: { t: Strings; workId: string; onClose: (done: boolean) => void }) {
   const [reason, setReason] = useState<ReportReason>("other");
   const [detail, setDetail] = useState("");
@@ -375,7 +432,7 @@ function ReportSheet({ t, workId, onClose }: { t: Strings; workId: string; onClo
       await api.worksReport(workId, { reason, ...(detail.trim() ? { detail: detail.trim() } : {}) });
       onClose(true);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e, t, "report"));
       setBusy(false);
     }
   };
@@ -434,7 +491,7 @@ function Library(props: CommonProps & {
           {me ? (
             <>
               <div>
-                {t.loggedInAs}:{me.nickname || me.username}
+                {t.loggedInAs}{t === STRINGS.zh ? "：" : ": "}{me.nickname || me.username}
               </div>
               <div className="aw-links">
                 <button className="aw-link" onClick={onLogout}>
@@ -538,7 +595,7 @@ function DeleteAccountSheet({ t, onClose }: { t: Strings; onClose: (done: boolea
       await api.accountDelete(password);
       onClose(true);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e, t, "deleteAccount"));
       setBusy(false);
     }
   };
@@ -584,7 +641,7 @@ function Auth({ t, mode, onSwitch, onBack, onDone }: {
       setToken(res.accessToken);
       onDone();
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e, t, mode === "login" ? "login" : "register"));
       setBusy(false);
     }
   };
