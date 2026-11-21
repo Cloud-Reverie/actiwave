@@ -111,6 +111,7 @@ pub fn run() {
     let _ = STARTED.set(Instant::now());
     tauri::Builder::default()
         .manage(CurrentContent::default())
+        .manage(library::Downloads::default())
         .register_asynchronous_uri_scheme_protocol("awpkg", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
@@ -123,9 +124,10 @@ pub fn run() {
             load_bundle,
             current_manifest,
             report,
-            library::list_remote,
             library::list_local,
             library::download_work,
+            library::cancel_download,
+            library::delete_work,
             library::open_work,
             orientation::set_orientation,
         ])

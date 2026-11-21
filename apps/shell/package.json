@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@actiwave/api": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",
     "@actiwave/runtime-react": "workspace:*",
     "@tauri-apps/api": "^2.12.5",

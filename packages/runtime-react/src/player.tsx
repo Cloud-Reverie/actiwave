@@ -13,6 +13,7 @@ import {
 } from "@actiwave/runtime-core";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { compactOverrides, LayoutContext, mergeStyles, safe, useLayout, usePlayerLayout } from "./layout";
+import { LocaleContext, stringsFor, useStrings, type PlayerLocale } from "./i18n";
 
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面。
@@ -27,6 +28,8 @@ export interface ActiwavePlayerProps {
   onExit?: () => void;
   /** Optional shell branding; the runtime has no knowledge of host routes or assets. */
   branding?: ReactNode;
+  /** 界面语言(ADR-049);缺省 zh,作品内容本身不翻译 */
+  locale?: PlayerLocale;
 }
 
 type Screen = "title" | "game" | "ended";
@@ -46,7 +49,8 @@ function viewOf(commands: EngineCommand[]): View | null {
   return { kind: "end", cmd: last };
 }
 
-export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }: ActiwavePlayerProps) {
+  const t = useMemo(() => stringsFor(locale), [locale]);
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
     [saveStorage, bundle.meta.title],
@@ -86,7 +90,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: Actiwa
     const save = await Promise.resolve(storage.load());
     const restored = save ? deserialize(save, bundle) : null;
     if (!restored) {
-      setBanner("存档无法读取(内容已更新),请重新开始");
+      setBanner(t.saveUnreadable);
       setHasSave(false);
       return;
     }
@@ -135,13 +139,14 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: Actiwa
     return (
       <div style={{ ...s.root, ...s.rotate }}>
         <div style={s.rotateIcon}>⤾</div>
-        <p style={s.rotateText}>请将设备横过来</p>
+        <p style={s.rotateText}>{t.rotate}</p>
         <p style={s.rotateHint}>{bundle.meta.title}</p>
       </div>
     );
   }
 
   return (
+    <LocaleContext.Provider value={t}>
     <LayoutContext.Provider value={layout}>
     <div style={s.root}>
       {branding && screen !== "game" && <div style={{position:"absolute",left:safe.left("clamp(18px,2.5vw,44px)"),bottom:safe.bottom("16px"),zIndex:30,opacity:.85}}>{branding}</div>}
@@ -180,6 +185,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding }: Actiwa
       ) : null}
     </div>
     </LayoutContext.Provider>
+    </LocaleContext.Provider>
   );
 }
 
@@ -199,6 +205,7 @@ function TitleScreen({
   onExit?: () => void;
 }) {
   const s = useS();
+  const t = useStrings();
   return (
     <div style={{ ...s.layer, ...s.titleLayer }}>
       {bundle.meta.coverUrl ? (
@@ -211,16 +218,16 @@ function TitleScreen({
         {bundle.meta.synopsis ? <p style={s.synopsis}>{bundle.meta.synopsis}</p> : null}
         <div style={s.menu}>
           <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onStart}>
-            开始游戏
+            {t.start}
           </button>
           {hasSave ? (
             <button type="button" style={s.menuBtn} onClick={onLoad}>
-              加载存档
+              {t.load}
             </button>
           ) : null}
           {onExit ? (
             <button type="button" style={s.menuBtn} onClick={onExit}>
-              结束游戏
+              {t.exit}
             </button>
           ) : null}
         </div>
@@ -257,6 +264,7 @@ function GameScreen({
   onPickStoryline: (storylineId: string) => void;
 }) {
   const s = useS();
+  const t = useStrings();
   // 拍视频状态与自动播放(hooks 置顶:select 分支 early return 前后 hooks 数量须稳定):
   // 视频拍播完自动接续;无视频拍按分镜时长定时走(上限 8s);选择卡永远停下等玩家。
   const beatCmd = view.kind === "beat" && view.cmd.type === "RENDER_BEAT" ? view.cmd : null;
@@ -381,10 +389,10 @@ function GameScreen({
     return (
       <div style={{ ...s.layer, ...s.selectLayer }}>
         <div style={s.hud}>
-          <span style={s.hint}>选角</span>
+          <span style={s.hint}>{t.castHint}</span>
           {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
         </div>
-        <h2 style={s.selectPrompt}>{view.cmd.prompt ?? "选择你的角色"}</h2>
+        <h2 style={s.selectPrompt}>{view.cmd.prompt ?? t.castPrompt}</h2>
         <div style={s.candidates}>
           {view.cmd.candidates.map((c) => (
             <button type="button" key={c.storylineId} style={s.candidate} onClick={() => onPickStoryline(c.storylineId)}>
@@ -456,12 +464,12 @@ function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={s.hud}>
-        <span style={s.hint}>{stalled ? "点击继续 ▸" : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? "自动播放中" : "点击继续 ▸") : beatVideo ? "▶ 视频播放中…" : ""}</span>
+        <span style={s.hint}>{stalled ? t.tapToContinue : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
         <span>
           <button
             type="button"
             style={{ ...s.iconBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
-            title={autoPlay ? "自动播放:开(点击关闭)" : "自动播放:关(视频连播,图文拍按节奏推进)"}
+            title={autoPlay ? t.autoOn : t.autoOff}
             onClick={onToggleAuto}
           >
             {autoPlay ? "⏭" : "⏵"}
@@ -522,17 +530,18 @@ function EndScreen({
   onExit?: () => void;
 }) {
   const s = useS();
+  const t = useStrings();
   return (
     <div style={{ ...s.layer, ...s.endLayer }}>
-      <p style={s.endLabel}>— 结局 —</p>
-      <h1 style={s.endTitle}>{cmd.title ?? "旅程结束"}</h1>
+      <p style={s.endLabel}>{t.endingLabel}</p>
+      <h1 style={s.endTitle}>{cmd.title ?? t.endingFallback}</h1>
       <div style={s.menu}>
         <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
-          重新开始
+          {t.restart}
         </button>
         {onExit ? (
           <button type="button" style={s.menuBtn} onClick={onExit}>
-            返回
+            {t.back}
           </button>
         ) : null}
       </div>

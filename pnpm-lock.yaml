@@ -212,6 +212,9 @@ importers:
 
   apps/shell:
     dependencies:
+      '@actiwave/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@actiwave/runtime-core':
         specifier: workspace:*
         version: link:../../packages/runtime-core

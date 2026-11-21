@@ -91,7 +91,10 @@ export const env = {
   /** 服务监控:web 探活地址(生产=compose 内网服务名,本地=localhost) */
   WEB_PROBE_URL: e.WEB_PROBE_URL,
   /** CORS allowlist(已去空白/去空项;空数组=不注册跨域——dev rewrites 与 prod nginx 均同源) */
-  CORS_ORIGINS: (e.CORS_ORIGINS ?? (isProduction ? "https://actiwave.ai" : "http://localhost:3002"))
+  // 客户端壳层(ADR-047/049)的 WebView 来源:iOS/macOS 为 tauri://localhost,Android/Windows 为 http://tauri.localhost
+  CORS_ORIGINS: (e.CORS_ORIGINS ?? (isProduction
+    ? "https://actiwave.ai,tauri://localhost,http://tauri.localhost"
+    : "http://localhost:3002,http://localhost:1420,tauri://localhost,http://tauri.localhost"))
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
