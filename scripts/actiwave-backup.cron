@@ -1,3 +1,5 @@
+CRON_TZ=Asia/Shanghai
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # 备份因资源不足暂缓。用户明确恢复后再配置BACKUP_ENABLED=1并启用下方任务。
 # 安装: cp /opt/actiwave/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup
 # 30 3 * * * root /opt/actiwave/src/scripts/backup.sh daily >> /var/log/actiwave-backup.log 2>&1

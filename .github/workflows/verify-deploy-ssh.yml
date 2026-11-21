@@ -3,10 +3,15 @@ name: Verify deploy SSH
 on:
   workflow_dispatch:
     inputs:
-      ssh_port:
-        description: 待验证服务器的 SSH 端口
+      target:
+        description: release 验证现用发布凭据，candidate 验证准备迁入的服务器
         required: true
-        default: '22'
+        default: release
+        type: choice
+        options: [release, candidate]
+      ssh_port:
+        description: SSH 端口（发布目标默认读取仓库变量，候选机默认 22）
+        required: false
         type: string
 
 permissions:
@@ -16,24 +21,23 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      DEPLOY_SSH_PORT: ${{ inputs.ssh_port || (inputs.target == 'release' && vars.DEPLOY_SSH_PORT) || '22' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: 配置待验证服务器的 SSH
+      - name: 配置所选发布身份的 SSH
         env:
-          DEPLOY_HOST: ${{ secrets.SSH_CHECK_HOST }}
-          DEPLOY_SSH_KEY: ${{ secrets.SSH_CHECK_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.SSH_CHECK_KNOWN_HOSTS }}
-          DEPLOY_SSH_PORT: ${{ inputs.ssh_port }}
+          DEPLOY_HOST: ${{ secrets[inputs.target == 'candidate' && 'SSH_CHECK_HOST' || 'DEPLOY_HOST'] }}
+          DEPLOY_SSH_KEY: ${{ secrets[inputs.target == 'candidate' && 'SSH_CHECK_KEY' || 'DEPLOY_SSH_KEY'] }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets[inputs.target == 'candidate' && 'SSH_CHECK_KNOWN_HOSTS' || 'DEPLOY_KNOWN_HOSTS'] }}
         run: bash .github/scripts/configure-deploy-ssh.sh
       - name: 验证登录、服务端端口和 rsync 上传
-        env:
-          SSH_PORT: ${{ inputs.ssh_port }}
         run: |
           set -euo pipefail
           actual=$(ssh actiwave-deploy 'printf "%s %s\n" "$(id -un)" "${SSH_CONNECTION##* }"')
-          test "$actual" = "deploy $SSH_PORT"
+          test "$actual" = "deploy $DEPLOY_SSH_PORT"
           echo "SSH login verified: $actual"
           probe=".ssh-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           cd "$RUNNER_TEMP"

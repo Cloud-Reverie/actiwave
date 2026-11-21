@@ -31,8 +31,11 @@
 ```bash
 cd code
 git archive HEAD | tar -x -C /tmp/actiwave-release
-cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
+cd /tmp/actiwave-release
+./scripts/deploy.sh --server="root@服务器地址" --port="SSH端口"
 ```
+
+本机发布的 SSH 与 rsync 共用 `--port` 或 `DEPLOY_SSH_PORT`；省略时按本机 SSH 配置连接。现用地址和端口见工作区 `memory/production-server.md`。
 
 `scripts/deploy.sh` 依次执行：
 
@@ -66,7 +69,9 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 
 **Deploy** 优先使用手动输入的 `ssh_port`，其次使用仓库变量 `DEPLOY_SSH_PORT`，两者都留空时使用 `22`。源码、镜像上传和远程发布共用同一 SSH 配置。非默认端口的 known_hosts 条目使用 `[主机]:端口`，公钥须经可信途径核对。
 
-迁移前可以单独运行 **Verify deploy SSH**。将待验证主机、部署私钥和已核验的 known_hosts 条目分别写入独立的 `SSH_CHECK_HOST`、`SSH_CHECK_KEY`、`SSH_CHECK_KNOWN_HOSTS` Secrets，再运行 `gh workflow run verify-deploy-ssh.yml -f ssh_port=<端口>`。托管 runner 核对登录账号和服务端端口，通过 rsync 上传随机文件，校验 SHA-256 后清理。一次性验证完成后可删除这三项检查凭据。
+切换发布目标后，用 `gh workflow run verify-deploy-ssh.yml -R Cloud-Reverie/actiwave` 核验实际发布路径。默认目标 `release` 与 **Deploy** 使用相同的三项 Secrets 和端口变量。托管 runner 会核对登录账号与服务端口，并通过 rsync 上传随机文件，校验 SHA-256 后清理。核对新机的 `/opt/actiwave/RELEASE_COMMIT`、公网深度健康和该次 Actions 记录后，将结果写入工作区迁移报告。
+
+更换服务器前也可独立验证候选机。配置 `SSH_CHECK_HOST`、`SSH_CHECK_KEY`、`SSH_CHECK_KNOWN_HOSTS` 后，以 `-f target=candidate -f ssh_port=<端口>` 运行同一工作流。候选凭据只用于此模式。
 
 权限说明：`deploy` 上传的 compose 文件和脚本会被 root 执行，所以拿到这把密钥约等于拿到服务器 root；密钥只存在 GitHub Secrets 里，泄露时重跑准备脚本换钥。
 

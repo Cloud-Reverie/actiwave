@@ -52,3 +52,28 @@ it.each([0,13])('备份关闭仍自动迁移;迁移退出%s决定是否升级服
     await expect(access(join(dir,'backups'))).rejects.toThrow();
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+it('本机发布对 SSH 和 rsync 使用指定端口', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'actiwave-deploy-port-'));
+  try {
+    const log = join(dir, 'commands.log');
+    const mocks = {
+      gh: 'exit 0',
+      ssh: 'echo "ssh $*" >> "$DEPLOY_PROBE_LOG"',
+      rsync: 'echo "rsync $RSYNC_RSH" >> "$DEPLOY_PROBE_LOG"; exit 17',
+    };
+    for (const [command, script] of Object.entries(mocks)) {
+      await writeFile(join(dir, command), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    }
+    const result = spawnSync('bash', [resolve('../../scripts/deploy.sh'), '--server=test.invalid', '--port=2222'], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, DEPLOY_PROBE_LOG: log },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(17);
+    const commands = await readFile(log, 'utf8');
+    expect(commands).toContain('ssh -p 2222 test.invalid');
+    expect(commands).toContain('rsync ssh -p 2222');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
