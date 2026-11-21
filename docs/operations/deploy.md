@@ -55,14 +55,18 @@ cd /tmp/actiwave-release && ./scripts/deploy.sh --server=<user@生产服务器>
 在 GitHub 仓库 Actions 页面手动运行 **Deploy** 工作流（或 `gh workflow run deploy.yml -R Cloud-Reverie/actiwave`）：
 
 1. 确认该提交的 CI 已通过，否则直接失败。
-2. 用 `docker/build-push-action` 构建三个镜像（BuildKit + GHA 缓存，P-71），打包成 `images.tar.gz`（约 120 MB）。
+2. 用 `docker/build-push-action` 构建 server、web、agent、builder 四个镜像（BuildKit + GHA 缓存，P-71），打包成 `images.tar.gz`。
 3. 以 `deploy` 账号把源码和镜像上传到服务器 `/home/deploy/release/`。
 4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：同步源码 → 保留回滚标签 → 加载镜像 → 可选备份、迁移、seed → `up -d --no-build --wait` → 源站验证 → 写 `RELEASE_COMMIT`。
 5. 公网 `/api/health/deep` 验证。
 
 服务器不再编译。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
 
-一次性准备：本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器>`，它会建 `deploy` 账号（锁定密码，只能密钥登录）、只开放执行上述脚本的 sudo，并把 `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 写进仓库 Secrets。重跑即换钥。
+正式绑定发布目标时，在本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器> [--port=<端口>]`。脚本创建 `deploy` 账号，只开放上述发布脚本的 sudo，验证密钥登录，再写入仓库 Secrets `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 和 Actions 变量 `DEPLOY_SSH_PORT`。重跑会换钥并更新正式发布目标。
+
+**Deploy** 优先使用手动输入的 `ssh_port`，其次使用仓库变量 `DEPLOY_SSH_PORT`，两者都留空时使用 `22`。源码、镜像上传和远程发布共用同一 SSH 配置。非默认端口的 known_hosts 条目使用 `[主机]:端口`，公钥须经可信途径核对。
+
+迁移前可以单独运行 **Verify deploy SSH**。将待验证主机、部署私钥和已核验的 known_hosts 条目分别写入独立的 `SSH_CHECK_HOST`、`SSH_CHECK_KEY`、`SSH_CHECK_KNOWN_HOSTS` Secrets，再运行 `gh workflow run verify-deploy-ssh.yml -f ssh_port=<端口>`。托管 runner 核对登录账号和服务端端口，通过 rsync 上传随机文件，校验 SHA-256 后清理。一次性验证完成后可删除这三项检查凭据。
 
 权限说明：`deploy` 上传的 compose 文件和脚本会被 root 执行，所以拿到这把密钥约等于拿到服务器 root；密钥只存在 GitHub Secrets 里，泄露时重跑准备脚本换钥。
 

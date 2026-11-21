@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 一次性:为 GitHub Actions 部署(ADR-046)在服务器上建 deploy 账号,并把专用密钥存进 GitHub Secrets。
 # 在本机(能以 root 免密 SSH 到服务器、gh 已登录且有仓库 admin 权限)执行:
-#   ./scripts/setup-ci-deploy.sh --server=root@<服务器地址> [--repo=Cloud-Reverie/actiwave]
+#   ./scripts/setup-ci-deploy.sh --server=root@<服务器地址> [--port=22] [--repo=Cloud-Reverie/actiwave]
 # 做的事:
 #   1. 本地临时生成 ed25519 专用密钥(不落在工作区,结束即删除私钥)。
 #   2. 服务器:建 deploy 账号(锁定密码,只能密钥登录);安装 root 所有的
@@ -12,15 +12,20 @@
 set -euo pipefail
 
 HOST=""
+PORT=22
 REPO="Cloud-Reverie/actiwave"
 for arg in "$@"; do
   case "$arg" in
     --server=*) HOST="${arg#--server=}" ;;
+    --port=*) PORT="${arg#--port=}" ;;
     --repo=*) REPO="${arg#--repo=}" ;;
     *) echo "未知参数: $arg" >&2; exit 2 ;;
   esac
 done
-[[ -n "$HOST" ]] || { echo "用法: $0 --server=root@<地址> [--repo=owner/name]" >&2; exit 2; }
+[[ -n "$HOST" ]] || { echo "用法: $0 --server=root@<地址> [--port=22] [--repo=owner/name]" >&2; exit 2; }
+if ! [[ "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( PORT > 65535 )); then
+  echo 'SSH 端口必须是 1 到 65535 的整数' >&2; exit 2
+fi
 ADDR="${HOST#*@}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -30,8 +35,8 @@ ssh-keygen -q -t ed25519 -N "" -C "github-actions-deploy@$REPO" -f "$TMP/key"
 PUB="$(cat "$TMP/key.pub")"
 
 echo "== 服务器:deploy 账号 + 部署脚本 + 受限 sudo"
-scp -q "$ROOT/scripts/deploy-images.sh" "$HOST:/tmp/actiwave-deploy-images"
-ssh "$HOST" "PUB='$PUB' bash -s" <<'REMOTE'
+scp -q -P "$PORT" "$ROOT/scripts/deploy-images.sh" "$HOST:/tmp/actiwave-deploy-images"
+ssh -p "$PORT" "$HOST" "PUB='$PUB' bash -s" <<'REMOTE'
 set -euo pipefail
 id deploy >/dev/null 2>&1 || useradd -m -s /bin/bash deploy
 passwd -l deploy >/dev/null
@@ -48,11 +53,18 @@ visudo -cf /etc/sudoers.d/actiwave-deploy >/dev/null
 echo "   deploy 账号就绪"
 REMOTE
 
-echo "== GitHub Secrets → $REPO"
+echo "== 试登录 deploy，核对服务器公钥"
+host_key=$(ssh -p "$PORT" -o StrictHostKeyChecking=yes "$HOST" 'cat /etc/ssh/ssh_host_ed25519_key.pub')
+known_name="$ADDR"
+if [[ "$PORT" != 22 ]]; then known_name="[$ADDR]:$PORT"; fi
+printf '%s %s\n' "$known_name" "$host_key" > "$TMP/known_hosts"
+ssh -p "$PORT" -i "$TMP/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$TMP/known_hosts" \
+  "deploy@$ADDR" 'id; sudo -n -l | tail -1'
+
+echo "== GitHub 部署设置 → $REPO"
 printf '%s' "$ADDR" | gh secret set DEPLOY_HOST -R "$REPO"
 gh secret set DEPLOY_SSH_KEY -R "$REPO" < "$TMP/key"
-ssh-keyscan -t ed25519 "$ADDR" 2>/dev/null | gh secret set DEPLOY_KNOWN_HOSTS -R "$REPO"
-
-echo "== 试登录 deploy"
-ssh -i "$TMP/key" -o IdentitiesOnly=yes -o BatchMode=yes "deploy@$ADDR" 'id; sudo -n -l | tail -1'
+gh secret set DEPLOY_KNOWN_HOSTS -R "$REPO" < "$TMP/known_hosts"
+gh variable set DEPLOY_SSH_PORT -R "$REPO" --body "$PORT"
 echo "✓ 完成(本地私钥已随临时目录删除,只保存在 GitHub Secrets)"

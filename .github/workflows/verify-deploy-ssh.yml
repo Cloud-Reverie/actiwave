@@ -1,0 +1,45 @@
+name: Verify deploy SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      ssh_port:
+        description: 待验证服务器的 SSH 端口
+        required: true
+        default: '22'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 配置待验证服务器的 SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.SSH_CHECK_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.SSH_CHECK_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.SSH_CHECK_KNOWN_HOSTS }}
+          DEPLOY_SSH_PORT: ${{ inputs.ssh_port }}
+        run: bash .github/scripts/configure-deploy-ssh.sh
+      - name: 验证登录、服务端端口和 rsync 上传
+        env:
+          SSH_PORT: ${{ inputs.ssh_port }}
+        run: |
+          set -euo pipefail
+          actual=$(ssh actiwave-deploy 'printf "%s %s\n" "$(id -un)" "${SSH_CONNECTION##* }"')
+          test "$actual" = "deploy $SSH_PORT"
+          echo "SSH login verified: $actual"
+          probe=".ssh-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cd "$RUNNER_TEMP"
+          openssl rand -out "$probe" 256
+          trap 'ssh actiwave-deploy "rm -f -- release/$probe"' EXIT
+          rsync -a "$probe" "actiwave-deploy:release/$probe"
+          sha256sum "$probe" | ssh actiwave-deploy 'cd release && sha256sum --check --strict'
+          ssh actiwave-deploy "rm -- release/$probe && test ! -e release/$probe"
+          trap - EXIT
