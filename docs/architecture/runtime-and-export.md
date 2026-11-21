@@ -36,6 +36,7 @@ ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 - **电脑端单作品**：安装包 `Resources/content/` 内嵌 .awpkg 目录，启动即播。通用壳预构建一次，每部作品复制内容、改 Info.plist、重新签名即可，不重新编译。
 - **移动端作品库**：从站点公开接口列出作品，下载到应用数据目录（先写 `content.partial`，完成后改名），离线游玩。服务端接口（ADR-049）：`/api/works/{id}/versions/{v}/manifest` 文件清单（SHA-256、大小、权益位 `entitlement`，本期恒为 `full`）、`/api/users/me/saves/{projectId}` 云存档（以客户端修改时间为准，只接受更新的写入）、`/api/users/me/blocks` 屏蔽、`/api/works/{id}/report` 举报（游客可用，按来源限频）。
+- **移动端 App 界面**（`src/app/`，ADR-049）：发现 / 我的两个标签、作品详情、下载管理（按清单校验、断点续传、取消、删除、新版本提示）、登录注册、云存档同步、举报与屏蔽、设置（语言、隐私政策、账号删除）；界面与播放器中英双语。普通接口由前端经 `@actiwave/api` 直连站点（服务端 CORS 放行 `tauri://localhost` 与 `http://tauri.localhost`），下载走 Rust 命令。
 - **本地媒体**：Rust 注册 `awpkg` 协议，按当前作品目录读文件，支持单段 Range、拒绝越界路径；前端用 `convertFileSrc(key, "awpkg")` 把 bundle 中的 `awpkg://{key}` 换成本平台地址。
 - **诊断**：`AW_SELFTEST=1`（或应用数据目录下 `selftest` 文件）启动即跑媒体自检；`AW_AUTOWORK=<作品id>`（或 `autowork` 文件）自动下载并自检，用于无人值守验证。Windows 验证见 `.github/workflows/shell-windows.yml`。
 - **Steam**：`--features steam` 编译，需随包附带 `libsteam_api.dylib` / `steam_api64.dll`。
