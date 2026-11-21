@@ -12,7 +12,7 @@ const APP_SECTIONS: Array<{ app: MonitoredService["app"]; title: string; desc: s
   { app: "server", title: "server · API 服务", desc: "NestJS :3001,契约与业务中枢" },
   { app: "web", title: "web · 站点", desc: "Next.js :3002,一站三区" },
   { app: "agent", title: "agent · 生成 worker", desc: "pg-boss 消费,图片/视频生成" },
-  { app: "builder", title: "builder · 导出构建机", desc: "远程轮询,Flutter 打包" },
+  { app: "builder", title: "builder · 导出构建", desc: "服务器容器,通用壳注入出 Mac / Windows 包" },
 ];
 
 function fmtBytes(bytes: number): string {

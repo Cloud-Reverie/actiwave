@@ -6,7 +6,8 @@ import { bindAssetFile } from '@actiwave/db/files';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
 import { storage } from '../../infra/storage';
-import type { WorksListQuery, RemixSource, WorkDownload, WorksDetail, WorksListItem } from '@actiwave/api';
+import type { WorksListQuery, RemixSource, WorkDownload, WorkManifest, WorksDetail, WorksListItem } from '@actiwave/api';
+import type { FileManifestEntry } from '@actiwave/db';
 import type { PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
@@ -56,6 +57,32 @@ export class WorksService {
     const row = await this.repo.findVersion(id, v); if (!row) throw new NotFoundException('版本不存在');
     return { version: v, bundle: row.bundle as PlayBundle };
   }
+  /**
+   * 作品包文件清单(ADR-049):发布时登记的 SHA-256 / 大小;旧版本无清单时按 bundle 列出文件、校验值为 null。
+   * entitlement 本期恒为 full(权益协议预留位)。
+   */
+  async workManifest(id: string, version: string): Promise<WorkManifest> {
+    const { version: v, bundle } = await this.workBundle(id, version);
+    const [row] = await db.select({ fileManifest: cProjectVersions.fileManifest }).from(cProjectVersions)
+      .where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.version, v)));
+    const manifest = (row?.fileManifest ?? null) as FileManifestEntry[] | null;
+    const prefix = "/api/files/";
+    const keys: string[] = [];
+    const walk = (n: unknown): void => {
+      if (typeof n === "string") { if (n.startsWith(prefix) && !keys.includes(n.slice(prefix.length))) keys.push(n.slice(prefix.length)); }
+      else if (Array.isArray(n)) n.forEach(walk);
+      else if (n && typeof n === "object") Object.values(n).forEach(walk);
+    };
+    walk(bundle);
+    const byKey = new Map((manifest ?? []).map((f) => [f.storageKey, f]));
+    const files = keys.map((key) => {
+      const f = byKey.get(key);
+      return { key, url: `${prefix}${key}`, size: f?.size ?? null, sha256: f?.sha256 ?? null };
+    });
+    const title = (bundle as { meta?: { title?: string } }).meta?.title ?? "";
+    return { version: v, title, totalBytes: files.reduce((n, f) => n + (f.size ?? 0), 0), files, entitlement: { mode: "full" } };
+  }
+
   async remix(workId: string, user: AuthUser, sourceVersion: number): Promise<{ projectId: string }> {
     return repeatableRead(async tx => {
       const [src] = await tx.select().from(cProjects).where(eq(cProjects.id, workId)).for('share');

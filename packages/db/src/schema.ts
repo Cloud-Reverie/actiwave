@@ -35,6 +35,8 @@ import {
   PROJECT_VISIBILITY_VALUES,
   REVISION_SOURCE_VALUES,
   USER_STATUS_VALUES,
+  REPORT_REASON_VALUES,
+  REPORT_STATUS_VALUES,
 } from "./enums";
 import { uuidv7 } from "uuidv7";
 
@@ -188,6 +190,9 @@ export const cProjects = pgTable("c_projects", {
   allowRemix: boolean("allow_remix").notNull().default(false),
   /** 改编来源快照 { projectId, title, authorNickname };快照而非 FK:源改名/删除不影响展示,查询零 join */
   remixSource: jsonb("remix_source"),
+  /** 管理员下架(ADR-049 举报处理):非空时作者不能再发布,需管理员解除 */
+  takenDownAt: timestamp("taken_down_at", { withTimezone: true }),
+  takedownReason: text("takedown_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -631,3 +636,60 @@ export type CAssetRow = typeof cAssets.$inferSelect;
 export type CProjectHistoryRow = typeof cProjectHistory.$inferSelect;
 export type CProjectVersionRow = typeof cProjectVersions.$inferSelect;
 export type CExportJobRow = typeof cExportJobs.$inferSelect;
+
+// ---------- 内容安全与客户端(ADR-049) ----------
+
+export const reportReasonEnum = pgEnum("report_reason", [...REPORT_REASON_VALUES]);
+export const reportStatusEnum = pgEnum("report_status", [...REPORT_STATUS_VALUES]);
+
+/** 云存档:每用户每作品每槽位一份(本期只用 slot=auto);data 为引擎 SaveData */
+export const cCloudSaves = pgTable(
+  "c_cloud_saves",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    slot: text("slot").notNull().default("auto"),
+    /** 存档对应的作品发布版本 */
+    version: integer("version").notNull(),
+    data: jsonb("data").notNull(),
+    /** 客户端最后修改时间:只接受比已存更新的写入(多设备以最后写入为准) */
+    clientUpdatedAt: timestamp("client_updated_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_cloud_saves_identity").on(t.userId, t.projectId, t.slot)],
+);
+
+/** 作品举报:游客可举报(reporterId 为空,记录 IP 摘要用于限频);管理员驳回或下架 */
+export const cReports = pgTable(
+  "c_reports",
+  {
+    id: id(),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    reporterId: uuid("reporter_id").references(() => users.id, { onDelete: "set null" }),
+    /** 举报来源 IP 的 SHA-256(不存明文 IP),用于限频 */
+    reporterIpHash: text("reporter_ip_hash"),
+    reason: reportReasonEnum("reason").notNull(),
+    detail: text("detail"),
+    status: reportStatusEnum("status").notNull().default("open"),
+    handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_reports_status_created").on(t.status, t.createdAt), index("c_reports_project").on(t.projectId)],
+);
+
+/** 用户屏蔽创作者:客户端拉取列表后本地隐藏其作品 */
+export const cUserBlocks = pgTable(
+  "c_user_blocks",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    blockedUserId: uuid("blocked_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.blockedUserId] })],
+);
+
+export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;
+export type CReportRow = typeof cReports.$inferSelect;

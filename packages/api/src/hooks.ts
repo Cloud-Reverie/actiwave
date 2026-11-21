@@ -705,3 +705,30 @@ export function useAdminLlmSetSkill() {
 
 export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
 export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }
+
+// ---------- 管理端 · 举报处理(ADR-049) ----------
+const reportsQueryRoot = ["admin", "reports"];
+
+export function useAdminReports(status?: "open" | "dismissed" | "actioned") {
+  return useQuery({
+    queryKey: [...reportsQueryRoot, status ?? "all"],
+    queryFn: () => api.adminReports(status),
+  });
+}
+
+export function useHandleReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: "dismiss" | "takedown"; note?: string }) =>
+      api.adminReportHandle(id, { action, ...(note ? { note } : {}) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: reportsQueryRoot }),
+  });
+}
+
+export function useReleaseTakedown() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => api.adminTakedownRelease(projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: reportsQueryRoot }),
+  });
+}

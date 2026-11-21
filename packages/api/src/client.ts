@@ -54,6 +54,27 @@ import {
   worksListEndpoint,
   worksDetailEndpoint,
   worksBundleEndpoint,
+  worksManifestEndpoint,
+  adminReportsListEndpoint,
+  adminReportHandleEndpoint,
+  adminTakedownReleaseEndpoint,
+  worksReportEndpoint,
+  cloudSaveGetEndpoint,
+  cloudSavePutEndpoint,
+  cloudSaveDeleteEndpoint,
+  blocksListEndpoint,
+  blockAddEndpoint,
+  blockRemoveEndpoint,
+  accountDeleteEndpoint,
+  type AdminReport,
+  type AdminReportHandleInput,
+  type BlockedUser,
+  type CloudSave,
+  type CloudSavePutInput,
+  type CloudSavePutResult,
+  type WorkReportInput,
+  WorkManifestSchema,
+  type WorkManifest,
   worksRemixEndpoint,
   WorksRemixResponseSchema,
   StorylinesViewSchema,
@@ -541,6 +562,28 @@ export const api = {
     request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then(
       (d) => d as { version: number; bundle: PlayBundle },
     ),
+  // ---------- 移动端作品库相关(ADR-049) ----------
+  worksReport: (id: string, input: WorkReportInput): Promise<void> =>
+    request("POST", fillPath(worksReportEndpoint.path, { id }), input),
+  cloudSaveGet: (projectId: string): Promise<{ save: CloudSave | null }> =>
+    request("GET", fillPath(cloudSaveGetEndpoint.path, { projectId })),
+  cloudSavePut: (projectId: string, input: CloudSavePutInput): Promise<CloudSavePutResult> =>
+    request("PUT", fillPath(cloudSavePutEndpoint.path, { projectId }), input),
+  cloudSaveDelete: (projectId: string): Promise<void> =>
+    request("DELETE", fillPath(cloudSaveDeleteEndpoint.path, { projectId })),
+  blocksList: (): Promise<{ items: BlockedUser[] }> => request("GET", blocksListEndpoint.path),
+  blockAdd: (userId: string): Promise<void> => request("PUT", fillPath(blockAddEndpoint.path, { userId })),
+  blockRemove: (userId: string): Promise<void> => request("DELETE", fillPath(blockRemoveEndpoint.path, { userId })),
+  accountDelete: (password: string): Promise<void> => request("DELETE", accountDeleteEndpoint.path, { password }),
+  adminReports: (status?: AdminReport["status"]): Promise<{ items: AdminReport[] }> =>
+    request("GET", `${adminReportsListEndpoint.path}${status ? `?status=${status}` : ""}`),
+  adminReportHandle: (id: string, input: AdminReportHandleInput): Promise<AdminReport> =>
+    request("POST", fillPath(adminReportHandleEndpoint.path, { id }), input),
+  adminTakedownRelease: (id: string): Promise<void> =>
+    request("POST", fillPath(adminTakedownReleaseEndpoint.path, { id })),
+  /** 作品包文件清单(移动端下载校验,ADR-049) */
+  worksManifest: (id: string, version: string): Promise<WorkManifest> =>
+    request("GET", fillPath(worksManifestEndpoint.path, { id, version })).then((d) => WorkManifestSchema.parse(d)),
   /** 我要改编:复制公开作品到自己的作品库(需创作者) */
   worksRemix: (id: string, sourceVersion: number): Promise<WorksRemixResponse> =>
     request("POST", fillPath(worksRemixEndpoint.path, { id }), { sourceVersion }).then((d) => WorksRemixResponseSchema.parse(d)),

@@ -9,6 +9,8 @@
 - 全局 `JwtAuthGuard`：除 `@Public()` 路由外都要令牌；每次请求按 `sub` 查库取用户和角色，`banned` 返回 403。
 - 登录防爆破：连续 5 次失败锁定 15 分钟（账号状态 `locked`，到期后下次正确登录自动解锁），管理端可手动解锁；nginx 对登录/注册另有每 IP 10 次/分钟限流。
 - 改密不会使已签发的令牌失效；没有 refresh 令牌和吊销机制。
+- 账号删除（ADR-049）：`DELETE /api/users/me` 需当前密码；账号置为 `deleted`，用户名改为 `deleted-<id>`、清空昵称邮箱头像、密码作废，移除角色、云存档与屏蔽关系，名下公开作品下线（发布快照与文件保留）。守卫对 `deleted` 返回 401，残留令牌即刻失效。
+- `@Public()` 路由若带了有效令牌，守卫会顺带挂上用户（例如举报记录举报人）；令牌无效或缺失按游客处理，不会拒绝。
 - 开通创作者（`POST /api/users/me/become-creator`）受 `CREATOR_INVITE_CODES` 控制：列表=须提交其一，`*`=开放，未设置时开发开放、生产关闭（只能管理员授予）。见 ADR-045。
 
 ## 授权
@@ -26,7 +28,7 @@
 
 ## 公开接口
 
-`@Public()` 的路由：`auth/*`、`health/*`、`docs/*`、`works` 的 GET（公开作品、详情、Bundle）、`files/*`（所有存储文件匿名可读）、`builder/*`（改用 `BUILDER_TOKEN` 鉴权）。
+`@Public()` 的路由：`auth/*`、`health/*`、`docs/*`、`works` 的 GET（公开作品、详情、Bundle、文件清单）与举报 POST、`files/*`（所有存储文件匿名可读）、`builder/*`（改用 `BUILDER_TOKEN` 鉴权）。
 
 ## 已知问题
 

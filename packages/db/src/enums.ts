@@ -8,8 +8,8 @@ export const GENDER_VALUES = [
   "other",
   "undisclosed",
 ] as const;
-/** locked=连续登录失败被锁(ADR-041 防爆破;懒自动解锁 + admin 可提前解锁) */
-export const USER_STATUS_VALUES = ["active", "banned", "locked"] as const;
+/** locked=连续登录失败被锁(ADR-041 防爆破;懒自动解锁 + admin 可提前解锁);deleted=用户自助删除账号(ADR-049,已清空可识别信息) */
+export const USER_STATUS_VALUES = ["active", "banned", "locked", "deleted"] as const;
 /** 角色 key 与 roles 表 seed 值一致(server 的角色→权限映射在 common/rbac) */
 export const ROLE_VALUES = ["user", "creator", "admin"] as const;
 
@@ -47,3 +47,10 @@ export const BUDGET_MODE_VALUES = ['shadow', 'enforce'] as const;
 export const RESERVATION_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation'] as const;
 
 export const BLOB_STATE_VALUES = ['ready', 'deleting', 'deleted', 'missing'] as const;
+
+// ---------- 内容安全与客户端(ADR-049) ----------
+
+/** 举报原因 */
+export const REPORT_REASON_VALUES = ["sexual", "violence", "hate", "illegal", "copyright", "spam", "other"] as const;
+/** 举报处理状态:open 待处理;dismissed 驳回;actioned 已下架作品 */
+export const REPORT_STATUS_VALUES = ["open", "dismissed", "actioned"] as const;

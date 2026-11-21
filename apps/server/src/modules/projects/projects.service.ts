@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -1106,6 +1107,8 @@ export class ProjectsService {
     if (!this.repo.inTransaction) return repeatableRead(tx => new ProjectsService(new ProjectsRepository(tx as unknown as ProjectsRepository['conn'], true), this.llm).publish(user, id, changelog, requestKey));
     const owned = await this.repo.findOwned(id, user.id);
     if (!owned) throw new NotFoundException("作品不存在(或不属于你)");
+    // 管理员因举报下架的作品(ADR-049),作者不能自行重新发布
+    if (owned.takenDownAt) throw new ForbiddenException("作品已被管理员下架,如有异议请联系管理员");
 
     const [previous] = await this.repo.conn.select().from(cProjectVersions).where(and(eq(cProjectVersions.projectId, id), eq(cProjectVersions.requestKey, requestKey)));
     if (previous) {

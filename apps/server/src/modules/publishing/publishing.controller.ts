@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { RemixInputSchema, WorksListQuerySchema, type WorksListQuery } from "@actiwave/api";
-import type { WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
+import type { WorkManifest, WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -45,6 +45,17 @@ export class WorksController {
     @Param("version") version: string,
   ): Promise<WorksBundleEnvelope> {
     return this.works.workBundle(id, version);
+  }
+
+  /** 作品包文件清单(移动端下载校验;ADR-049,含权益协议预留位) */
+  @Public()
+  @Get(":id/versions/:version/manifest")
+  @Header("Cache-Control", "public, max-age=300")
+  manifest(
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("version") version: string,
+  ): Promise<WorkManifest> {
+    return this.works.workManifest(id, version);
   }
 
   /** 我要改编:复制公开作品到调用者作品库(创作者;casbin works/* POST) */

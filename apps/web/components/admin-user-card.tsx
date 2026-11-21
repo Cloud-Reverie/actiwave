@@ -28,6 +28,8 @@ export const STATUS_LABELS: Record<UserStatus, string> = {
   banned: "封禁",
   /** ADR-041 防爆破:系统触发锁定,非人工指派状态 */
   locked: "已锁定",
+  /** ADR-049:用户自助删除账号 */
+  deleted: "已注销",
 };
 
 /** 状态下拉只暴露人工指派值;locked 由登录失败计数触发,用列表「解锁」操作恢复 */

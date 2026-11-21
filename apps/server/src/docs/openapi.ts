@@ -5,6 +5,7 @@ import {
   worksEndpoints,
   assetEndpoints,
   exportEndpoints,
+  clientAppEndpoints,
   builderEndpoints,
   llmEndpoints,
   budgetEndpoints,
@@ -65,6 +66,7 @@ export const API_ROUTES: EndpointDef[] = [
   ...budgetEndpoints,
   ...assetEndpoints,
   ...exportEndpoints,
+  ...clientAppEndpoints,
   ...builderEndpoints,
   ...monitorEndpoints,
 ];

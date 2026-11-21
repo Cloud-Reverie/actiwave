@@ -95,6 +95,41 @@ export const WorksBundleEnvelopeSchema = z.object({
 });
 export type WorksBundleEnvelope = z.infer<typeof WorksBundleEnvelopeSchema>;
 
+/**
+ * 作品包文件清单(ADR-049):移动端按清单下载并逐个校验,可按文件断点续传。
+ * entitlement 为权益协议预留位:本期恒为 full;接入付费后未获权益返回 trial,服务端只下发试玩段。
+ */
+export const WorkEntitlementSchema = z.object({
+  mode: z.enum(["full", "trial"]),
+});
+export type WorkEntitlement = z.infer<typeof WorkEntitlementSchema>;
+
+export const WorkManifestFileSchema = z.object({
+  /** 存储 key;bundle 里对应 /api/files/{key} */
+  key: z.string(),
+  url: z.string(),
+  /** 旧版本发布时未登记清单则为 null(客户端跳过校验) */
+  size: z.number().int().nonnegative().nullable(),
+  sha256: z.string().nullable(),
+});
+export const WorkManifestSchema = z.object({
+  version: z.number().int(),
+  title: z.string(),
+  totalBytes: z.number().int().nonnegative(),
+  files: z.array(WorkManifestFileSchema),
+  entitlement: WorkEntitlementSchema,
+});
+export type WorkManifest = z.infer<typeof WorkManifestSchema>;
+
+export const worksManifestEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/works/{id}/versions/{version}/manifest",
+  summary: "作品包文件清单(移动端下载校验;version=latest 取最新;含权益协议预留位)",
+  tag: "消费端",
+  auth: false,
+  response: WorkManifestSchema,
+});
+
 export const worksBundleEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/works/{id}/versions/{version}/bundle",
@@ -133,6 +168,7 @@ export const worksEndpoints: EndpointDef[] = [
   worksListEndpoint,
   worksDetailEndpoint,
   worksBundleEndpoint,
+  worksManifestEndpoint,
   worksRemixEndpoint,
 ];
 

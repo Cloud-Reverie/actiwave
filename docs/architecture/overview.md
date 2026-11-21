@@ -51,6 +51,7 @@
 | `llm` | 渠道/模型/路由/Skill 管理、Skill 执行（SSE）、用量与预算 |
 | `publishing` | 公开作品列表、详情、版本 Bundle、改编 |
 | `exports`、`builder` | 导出任务创建；构建机领取、心跳、提交产物 |
+| `client-app` | 移动端作品库相关（ADR-049）：云存档、屏蔽、举报与管理员下架、账号删除 |
 | `monitor`、`health` | 管理端服务监控；健康检查（`/api/health`、`/api/health/deep`） |
 
 ## 数据
@@ -58,12 +59,13 @@
 | 领域 | 表 |
 | --- | --- |
 | 账号与权限 | `users`、`roles`、`user_roles`、`casbin_rule` |
+| 客户端与内容安全 | `c_cloud_saves`、`c_reports`、`c_user_blocks`（ADR-049） |
 | 内容 | `c_projects`、`c_codex_entities`、`c_storyboard_maps`、`c_shots`、`c_project_history`、`c_project_versions` |
 | 资产与文件 | `c_assets`、`c_asset_folders`、`c_blobs`、`c_asset_files`、`c_version_files`、`c_file_control` |
 | 生成与预算 | `c_llm_providers`、`c_llm_models`、`c_llm_routes`、`c_llm_skills`、`c_llm_usage`、`c_llm_budgets`、`c_generation_executions`、`c_budget_*` |
 | 导出与监控 | `c_export_jobs`、`service_heartbeats` |
 
-迁移在 `packages/db/drizzle/`（0000–0027），部署时自动执行。
+迁移在 `packages/db/drizzle/`（0000–0029），部署时自动执行。
 
 ## 关键设计约束
 

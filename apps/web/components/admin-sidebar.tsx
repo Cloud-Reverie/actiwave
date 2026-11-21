@@ -57,7 +57,7 @@ export function AdminSidebar() {
         { label: "路由管理", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.llm },
         { label: "用量流水", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.llm },
         { label: "服务监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
-        { label: "审核队列", matchPrefix: "/admin/review", live: false, icon: ICONS.review },
+        { label: "举报处理", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },
         { label: "运营工具", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
       ]}
     />

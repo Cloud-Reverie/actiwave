@@ -28,9 +28,21 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) return true;
-
     const request = context.switchToHttp().getRequest<RequestWithUser>();
+    if (isPublic) {
+      // 公开路由:带了有效令牌就顺带挂上用户(如举报记录举报人),无效或缺失一律按游客放行
+      const optional = extractBearerToken(request.headers["authorization"]);
+      if (optional) {
+        try {
+          const { sub } = await this.jwt.verifyAsync<{ sub: string }>(optional);
+          const user = await this.users.findAuthUserById(sub);
+          if (user && user.status !== "banned" && user.status !== "deleted") request.user = user;
+        } catch {
+          // 游客
+        }
+      }
+      return true;
+    }
     const token = extractBearerToken(request.headers["authorization"]);
     if (!token) {
       throw new UnauthorizedException("缺少认证令牌");
@@ -50,6 +62,10 @@ export class JwtAuthGuard implements CanActivate {
     }
     if (authUser.status === "banned") {
       throw new ForbiddenException("账号已被封禁");
+    }
+    // 已删除的账号(ADR-049):残留令牌一律失效
+    if (authUser.status === "deleted") {
+      throw new UnauthorizedException("账号已删除");
     }
 
     request.user = authUser satisfies AuthUser;

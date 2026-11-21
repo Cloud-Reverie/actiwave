@@ -18,6 +18,7 @@ export * from "./assets";
 export * from "./monitor";
 export * from "./role";
 export * from "./user";
+export * from "./client-app";
 
 export * from "./budget";
 

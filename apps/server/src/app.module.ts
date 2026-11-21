@@ -1,3 +1,4 @@
+import { ClientAppModule } from "./modules/client-app/client-app.module";
 import { Module } from "@nestjs/common";
 import { LoggerModule } from "nestjs-pino";
 import { AdminModule } from "./modules/admin/admin.module";
@@ -37,7 +38,7 @@ import { env } from "./config";
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),
-    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule,
+    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule,
   ],
   providers: [QueueLifecycle],
 })
