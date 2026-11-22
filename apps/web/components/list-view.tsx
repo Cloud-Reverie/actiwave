@@ -269,7 +269,12 @@ export function ListView<T>({
                 }
               >
                 {columns.map((c) => (
-                  <td key={c.key} style={{ textAlign: alignOf(c) }}>
+                  <td
+                    key={c.key}
+                    style={{ textAlign: alignOf(c) }}
+                    // 手机竖屏表格改卡片时,每格前显示列名(ADR-052)
+                    data-label={typeof c.header === "string" ? c.header : undefined}
+                  >
                     {c.render(row)}
                   </td>
                 ))}

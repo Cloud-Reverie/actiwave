@@ -17,6 +17,7 @@ import {
   CollectionControls,
   useCollectionPreferences,
 } from "@/components/collection-controls";
+import { FilterDisclosure } from "@/components/filter-disclosure";
 import { Select } from "@/components/select";
 import { Modal } from "@/components/modal";
 const VISIBILITY_LABELS = {
@@ -165,6 +166,9 @@ export default function MyProjectsPage() {
             搜索
           </button>
         </form>
+        <FilterDisclosure
+          activeCount={Number(Boolean(filters.status)) + Number(Boolean(filters.visibility))}
+        >
         <Select
           value={view.filters.status ?? ""}
           ariaLabel="作品状态"
@@ -201,6 +205,7 @@ export default function MyProjectsPage() {
             清除筛选
           </button>
         )}
+        </FilterDisclosure>
         {isError && (
           <button
             className="btn btn-secondary btn-sm"

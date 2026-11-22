@@ -122,3 +122,261 @@
     display: none;
   }
 }
+
+/* ======================= 列表页(阶段 1) ======================= */
+
+/* 手机竖屏 + 横屏:整页只留一层滚动,标题区随内容滚走,分页条贴底 */
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  .list-view {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .list-heading,
+  .public-collection .list-heading {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+  }
+  .list-scroll {
+    flex: none;
+    min-height: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-gutter: auto;
+  }
+  .list-pager {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: auto;
+  }
+  /* 表头吸顶依赖内层滚动,整页滚动后改为普通表头 */
+  .admin-table th {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 标题与主操作同一行 */
+  .list-heading .admin-bar {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .list-heading .admin-bar h1 {
+    font-size: 22px;
+    flex: none;
+  }
+  .list-heading .admin-toolbar {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  /* 单列卡片下卡片规格无意义;说明文字让位给内容 */
+  .card-size-switch[aria-label="卡片规格"],
+  .projects-filters > .hint,
+  .list-view .admin-page-hint {
+    display: none;
+  }
+  .projects-filters {
+    gap: 8px;
+    padding: 10px 0 4px;
+  }
+  .projects-filters form {
+    flex: 1 1 200px;
+    max-width: none;
+  }
+  .filter-toggle {
+    gap: 6px;
+  }
+  .filter-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--wave);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .filter-panel {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filter-panel .select-field {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  /* 分页压成一行;每页条数收起(用默认值) */
+  .list-pager,
+  .public-collection .list-pager {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 52px;
+    padding: 6px var(--page-x);
+    font-size: 12px;
+  }
+  .list-pager .hint {
+    font-size: 12px;
+    text-align: center;
+  }
+  .list-pager button {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  .pager-size {
+    display: none;
+  }
+
+  /* 表格改卡片:每行一张卡,每格前显示列名(ListView 写入 data-label) */
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
+    display: block;
+    width: 100%;
+  }
+  .admin-table {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .admin-table thead {
+    display: none;
+  }
+  .admin-table tr {
+    background: var(--bg-island);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 6px 14px;
+    margin-bottom: 10px;
+  }
+  .admin-table td,
+  .admin-table tbody tr:last-child td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--bg-island-2);
+    white-space: normal;
+    text-align: right !important;
+    overflow-wrap: anywhere;
+  }
+  .admin-table td:last-child,
+  .admin-table tbody tr:last-child td:last-child {
+    border-bottom: 0;
+  }
+  .admin-table td {
+    justify-content: flex-end;
+  }
+  .admin-table td::before {
+    content: attr(data-label);
+    margin-right: auto;
+    flex: none;
+    color: var(--ink-dim);
+    font-size: 12px;
+    text-align: left;
+  }
+  .admin-table td:not([data-label])::before {
+    content: none;
+  }
+  .admin-table td:not([data-label]) {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 工具栏:按钮不折字;放不下时整体换到标题下一行 */
+  .list-heading .admin-bar {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .list-heading .admin-toolbar {
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .list-heading .admin-toolbar > *,
+  .list-heading .admin-toolbar .btn {
+    white-space: nowrap;
+    flex: none;
+  }
+  /* 卡片 / 列表切换在单列手机上意义不大,只保留在公开作品(列表形态更紧凑) */
+  .list-heading .admin-toolbar .collection-controls {
+    display: none;
+  }
+  .public-search .remix-filter {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .public-collection-toolbar .collection-controls .card-size-switch[aria-label="显示方式"] {
+    margin-left: auto;
+  }
+  .admin-table td > * {
+    text-align: right;
+  }
+}
+
+/* ======================= 新建向导(阶段 1) ======================= */
+@media (max-width: 760px) {
+  .wz-head {
+    margin-bottom: 12px;
+  }
+  .wz-head .eyebrow,
+  .wz-head .hint {
+    display: none;
+  }
+  /* 步骤条:只给当前步显示名称,其余只留序号 */
+  .wz-steps {
+    justify-content: space-between;
+    padding: 12px 14px;
+    overflow: visible;
+  }
+  .wz-steps li {
+    flex: none;
+    flex-direction: row;
+    min-width: 0;
+    gap: 6px;
+  }
+  .wz-steps li:not(.active) .wz-step-label {
+    display: none;
+  }
+  .wz-steps li.active .wz-step-label {
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+/* 手机竖屏 + 横屏:操作按钮贴在屏幕底部,长表单不用滚到底才能下一步 */
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  .creation-main {
+    overflow: clip;
+  }
+  .wz-card > .wz-actions,
+  .wz-gen-error > .wz-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin: 16px -16px -20px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg-island);
+    border-top: 1px solid var(--line);
+  }
+  .wz-actions .btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
