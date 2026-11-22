@@ -50,4 +50,4 @@ pnpm dev                                     # 并行启动 server :3001、web :
 - 数据模型单源在 `packages/db`：先写表定义，再由 `@actiwave/api` 用 drizzle-zod 派生响应 schema。
 - API 契约单源在 `packages/api`，前后端共用。
 - `packages/dsl`、`packages/runtime-core` 保持纯 TS，不引入框架依赖。
-- git：main 分支，提交信息用 conventional commits（`feat:`、`fix:`、`docs:`、`chore:`）。远端为 Gitee。
+- git：main 分支，提交信息用 conventional commits（`feat:`、`fix:`、`docs:`、`chore:`）。远端为 GitHub `Cloud-Reverie/actiwave`（Gitee 已于 2026-11-22 停用）。
