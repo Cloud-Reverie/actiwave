@@ -27,6 +27,7 @@ import {
   displayVar,
   extractMentions,
   validateShotChoices,
+  BeatTransition,
   type Beat,
   type BeatVideoPrompt,
   type ChoiceCard,
@@ -72,7 +73,7 @@ import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
 import { codexTypeLabel } from "../../../codex/codex-parts";
 
-import { ShotWorkbench } from "./shot-workbench";
+import { ShotWorkbench, TRANSITION_LABEL } from "./shot-workbench";
 import {
   useUnsavedChanges,
   confirmDiscardChanges,
@@ -89,7 +90,8 @@ type BeatField =
   | "cameraMove"
   | "lighting"
   | "dialogue"
-  | "sfx";
+  | "sfx"
+  | "transition";
 const BEAT_FIELD_LABEL: Record<BeatField, string> = {
   durationMs: "时长",
   description: "情节描述",
@@ -98,7 +100,9 @@ const BEAT_FIELD_LABEL: Record<BeatField, string> = {
   lighting: "光影氛围",
   dialogue: "对白 / 旁白",
   sfx: "音效",
+  transition: "过渡",
 };
+const TRANSITIONS = BeatTransition.options;
 
 /**
  * 布局常量与 globals.css 卡宽同步:hub 260 / 资产卡 230 / 表卡 min(920px,86vw)。
@@ -325,6 +329,7 @@ function BeatsTableNode({ data }: NodeProps) {
             <th className="col-desc">光影氛围</th>
             <th className="col-desc">对白 / 旁白</th>
             <th>音效</th>
+            <th>过渡</th>
             <th className="col-op" aria-label="操作" />
           </tr>
         </thead>
@@ -393,6 +398,9 @@ function BeatsTableNode({ data }: NodeProps) {
               </td>
               <td className="editable" {...cell(i, "sfx")}>
                 {b.sfx || <em>—</em>}
+              </td>
+              <td className="editable" {...cell(i, "transition")}>
+                {TRANSITION_LABEL[b.transition ?? "fade"]}
               </td>
               <td className="col-op">
                 <button
@@ -2266,7 +2274,9 @@ function CellControls({
       ? beat.shotSize
       : field === "cameraMove"
         ? beat.cameraMove
-        : "",
+        : field === "transition"
+          ? (beat.transition ?? "fade")
+          : "",
   );
   const [moveNote, setMoveNote] = useState(beat.cameraMoveNote ?? "");
   const [dialogue, setDialogue] = useState<Beat["dialogue"]>(beat.dialogue);
@@ -2286,6 +2296,8 @@ function CellControls({
         return Math.round(durationSec * 1000) !== beat.durationMs;
       case "shotSize":
         return enumVal !== beat[field];
+      case "transition":
+        return enumVal !== (beat.transition ?? "fade");
       case "cameraMove":
         return (
           enumVal !== beat.cameraMove ||
@@ -2326,6 +2338,10 @@ function CellControls({
       case "shotSize":
         onCommit(enumVal as Beat[typeof field]);
         break;
+      case "transition":
+        // 缺省即淡入淡出:选回 fade 时清掉字段,保持旧数据形状
+        onCommit(enumVal === "fade" ? undefined : (enumVal as BeatTransition));
+        break;
       case "cameraMove":
         onCommit(enumVal as Beat[typeof field], {
           cameraMoveNote: moveNote.trim() || undefined,
@@ -2360,6 +2376,19 @@ function CellControls({
             value={enumVal}
             onChange={setEnumVal}
             options={SHOT_SIZES.map((s) => ({ value: s, label: s }))}
+          />
+        </label>
+      )}
+      {field === "transition" && (
+        <label className="graph-panel-field">
+          进入这一拍时的画面过渡
+          <Select
+            value={enumVal}
+            onChange={setEnumVal}
+            options={TRANSITIONS.map((v) => ({
+              value: v,
+              label: TRANSITION_LABEL[v],
+            }))}
           />
         </label>
       )}

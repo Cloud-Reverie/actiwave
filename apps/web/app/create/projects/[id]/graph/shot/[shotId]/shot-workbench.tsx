@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
-import type { Beat, Shot } from "@actiwave/dsl";
+import type { Beat, BeatTransition, Shot } from "@actiwave/dsl";
 export type BeatField =
   | "durationMs"
   | "description"
@@ -12,7 +12,14 @@ export type BeatField =
   | "cameraMove"
   | "lighting"
   | "dialogue"
-  | "sfx";
+  | "sfx"
+  | "transition";
+/** 拍入场过渡的中文名(缺省 fade) */
+export const TRANSITION_LABEL: Record<BeatTransition, string> = {
+  fade: "淡入淡出",
+  cut: "硬切",
+  black: "黑场渐亮",
+};
 const labels: Record<BeatField, string> = {
   durationMs: "时长",
   description: "情节",
@@ -21,6 +28,7 @@ const labels: Record<BeatField, string> = {
   lighting: "光线 / 氛围",
   dialogue: "对白 / 旁白",
   sfx: "音效",
+  transition: "过渡",
 };
 export function ShotWorkbench({
   id,
@@ -89,9 +97,11 @@ export function ShotWorkbench({
       ? beat.dialogue.map((d) => `${d.speaker || "旁白"}：${d.text}`).join("\n")
       : field === "durationMs"
         ? `${beat.durationMs / 1000} 秒`
-        : field === "cameraMove"
-          ? `${beat.cameraMove}${beat.cameraMoveNote ? " · " + beat.cameraMoveNote : ""}`
-          : String(beat[field] || "未填写");
+        : field === "transition"
+          ? TRANSITION_LABEL[beat.transition ?? "fade"]
+          : field === "cameraMove"
+            ? `${beat.cameraMove}${beat.cameraMoveNote ? " · " + beat.cameraMoveNote : ""}`
+            : String(beat[field] || "未填写");
   return (
     <div className="shot-workbench">
       <div className="editor-page-heading">

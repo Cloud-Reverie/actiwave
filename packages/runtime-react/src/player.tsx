@@ -380,8 +380,41 @@ function GameScreen({
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
   // 画面保留:选择卡弹出时沿用当前拍画面(视频停在最后一帧),不黑屏
-  const lastBeatRef = useRef<{ bgUrl?: string; sprites: SpriteView[]; videoUrl?: string } | null>(null);
-  if (beatCmd) lastBeatRef.current = { bgUrl: beatCmd.bgUrl, sprites: beatCmd.sprites, videoUrl: beatCmd.videoUrl };
+  const lastBeatRef = useRef<{ bgUrl?: string; sprites: SpriteView[]; videoUrl?: string; transition: BeatTransition } | null>(null);
+  if (beatCmd) lastBeatRef.current = { bgUrl: beatCmd.bgUrl, sprites: beatCmd.sprites, videoUrl: beatCmd.videoUrl, transition: beatCmd.transition };
+  const stageTransition: BeatTransition = (beatCmd ?? lastBeatRef.current)?.transition ?? "fade";
+  // 视频拍 → 图片拍:视频层不立即卸载,停在最后一帧淡出(硬切除外)
+  const currentVideo = (beatCmd ?? lastBeatRef.current)?.videoUrl;
+  const prevVideoRef = useRef<string | undefined>(undefined);
+  const [videoLinger, setVideoLinger] = useState(false);
+  useEffect(() => {
+    const prev = prevVideoRef.current;
+    prevVideoRef.current = currentVideo;
+    if (!prev || currentVideo || stageTransition === "cut") return;
+    setVideoLinger(true);
+    const timer = setTimeout(() => setVideoLinger(false), FADE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [currentVideo]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在视频有无变化时触发
+  // 黑场:换拍时整屏先黑,再渐亮
+  const beatKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : null;
+  const [blackout, setBlackout] = useState<"off" | "on" | "fading">("off");
+  const firstBeatRef = useRef(true);
+  useEffect(() => {
+    if (!beatKey) return;
+    if (firstBeatRef.current) {
+      firstBeatRef.current = false; // 开局/读档首拍不做过渡
+      return;
+    }
+    if (stageTransition !== "black") return;
+    setBlackout("on");
+    let cancelled = false;
+    afterPaint(() => !cancelled && setBlackout("fading"));
+    const timer = setTimeout(() => setBlackout("off"), BLACK_MS + 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [beatKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即触发
   // 选项悬停高亮(内联样式无 :hover,以状态记当前悬停项)
   const [hoverOptionId, setHoverOptionId] = useState<string | null>(null);
 
@@ -415,13 +448,13 @@ function GameScreen({
   const visualVideo = visual?.videoUrl;
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
-      {/* 背景层(有拍视频时由视频层取代) */}
-      {!visualVideo && visual?.bgUrl ? <img key={visual.bgUrl} src={visual.bgUrl} alt="" style={s.bg} /> : null}
-      {!visualVideo && !visual?.bgUrl ? <div style={s.bgFallback} /> : null}
+      {/* 背景层:始终在视频层之下(视频首帧未出时露出背景而非黑屏);换图按拍的过渡方式 */}
+      {visual?.bgUrl ? <Backdrop url={visual.bgUrl} mode={stageTransition} style={s.bg ?? {}} /> : <div style={s.bgFallback} />}
       {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);
           另一槽持有下一拍 Blob 预载。交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧。 */}
-      {visualVideo
-        ? buffer.slots.map((slot, i) => {
+      {visualVideo || videoLinger ? (
+        <div style={{ ...s.videoStage, opacity: visualVideo ? 1 : 0, transition: `opacity ${FADE_MS}ms ease` }}>
+        {buffer.slots.map((slot, i) => {
             if (!slot) return null;
             const isActive = i === buffer.active;
             return (
@@ -448,19 +481,25 @@ function GameScreen({
                 }}
               />
             );
-          })
-        : null}
+          })}
+        </div>
+      ) : null}
       {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
       {!visualVideo && visual?.sprites && visual.sprites.length > 0 ? (
         <div style={s.sprites}>
           {visual.sprites.map((sp) =>
             sp.url ? (
-              <img key={sp.entityId} src={sp.url} alt={sp.name} style={s.sprite} />
+              <FadeInImg key={sp.entityId} src={sp.url} alt={sp.name} style={s.sprite ?? {}} instant={stageTransition === "cut"} />
             ) : (
               <div key={sp.entityId} style={s.spritePlaceholder}>{sp.name}</div>
             ),
           )}
         </div>
+      ) : null}
+      {blackout !== "off" ? (
+        <div
+          style={{ ...s.blackCover, opacity: blackout === "on" ? 1 : 0, transition: blackout === "on" ? "none" : `opacity ${BLACK_MS}ms ease` }}
+        />
       ) : null}
       {/* HUD */}
       <div style={s.hud}>
@@ -552,6 +591,83 @@ function EndScreen({
 
 // ---------- 样式(内联自包含) ----------
 
+type BeatTransition = Extract<EngineCommand, { type: "RENDER_BEAT" }>["transition"];
+
+// ---------- 画面过渡(拍的 transition:fade 交叉淡化 / cut 硬切 / black 黑场,黑场由舞台层盖黑处理) ----------
+
+const FADE_MS = 500;
+const BLACK_MS = 600;
+
+/**
+ * 背景图层:换图时新图在旧图之上加载,加载完成后淡入,淡入结束再移除旧图(不闪黑、不露底)。
+ * 首次挂载直接显示(开局/读档不做过渡);cut/black 直接替换(black 的渐亮由舞台盖黑完成)。
+ */
+function Backdrop({ url, mode, style }: { url: string; mode: BeatTransition; style: React.CSSProperties }) {
+  const seq = useRef(0);
+  const [layers, setLayers] = useState<{ id: number; url: string; shown: boolean }[]>(() => [{ id: 0, url, shown: true }]);
+  useEffect(() => {
+    setLayers((ls) => {
+      const top = ls[ls.length - 1];
+      if (top?.url === url) return ls;
+      const id = ++seq.current;
+      if (mode !== "fade") return [{ id, url, shown: true }];
+      return [...ls.filter((l) => l.shown).slice(-1), { id, url, shown: false }];
+    });
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在换图时安排
+  // 缓存命中时 onLoad 早于首帧绘制:隔两帧再显示,保证透明起点被画出、过渡真的发生;
+  // 淡入结束(transitionend)后清掉旧层;后台标签页里它可能不触发,计时器兜底
+  const settle = (id: number) => setLayers((ls) => (ls[ls.length - 1]?.id === id && ls.length > 1 ? ls.filter((l) => l.id === id) : ls));
+  const reveal = (id: number) =>
+    afterPaint(() => {
+      setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, shown: true } : l)));
+      setTimeout(() => settle(id), FADE_MS + 400);
+    });
+  return (
+    <>
+      {layers.map((l) => (
+        <img
+          key={l.id}
+          src={l.url}
+          alt=""
+          style={{ ...style, opacity: l.shown ? 1 : 0, transition: `opacity ${FADE_MS}ms ease` }}
+          onLoad={() => !l.shown && reveal(l.id)}
+          onError={() => !l.shown && reveal(l.id)}
+          onTransitionEnd={() => l.shown && settle(l.id)}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * 两帧之后执行:让元素的初始状态先被绘制,CSS 过渡才会生效。
+ * 页面在后台时 requestAnimationFrame 不运行,用计时器兜底,两者先到者执行一次。
+ */
+function afterPaint(fn: () => void) {
+  let done = false;
+  const run = () => {
+    if (done) return;
+    done = true;
+    fn();
+  };
+  requestAnimationFrame(() => requestAnimationFrame(run));
+  setTimeout(run, 60);
+}
+
+/** 立绘:进场淡入(加载完成后开始);硬切时直接显示 */
+function FadeInImg({ src, alt, style, instant }: { src: string; alt: string; style: React.CSSProperties; instant: boolean }) {
+  const [shown, setShown] = useState(instant);
+  return (
+    <img
+      src={src}
+      alt={alt}
+      style={{ ...style, opacity: shown ? 1 : 0, transition: instant ? "none" : "opacity 300ms ease" }}
+      onLoad={() => !shown && afterPaint(() => setShown(true))}
+      onError={() => !shown && afterPaint(() => setShown(true))}
+    />
+  );
+}
+
 const INK = "#e8ecf1";
 const ACCENT = "#7dd3fc";
 
@@ -573,7 +689,10 @@ const styles: Record<string, React.CSSProperties> = {
 
   // 游戏画面
   bg: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
-  bgVideo: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", background: "#000" },
+  videoStage: { position: "absolute", inset: 0 },
+  blackCover: { position: "absolute", inset: 0, background: "#000", zIndex: 4, pointerEvents: "none" },
+  // 透明底:首帧出来前露出下面的背景图;A/B 槽翻转靠 opacity 过渡交叉淡化
+  bgVideo: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transition: "opacity 400ms ease" },
   bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141e30,#070d16)" },
   sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
   sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },

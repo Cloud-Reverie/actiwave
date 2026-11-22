@@ -180,6 +180,17 @@ describe("newGame / 拍推进 / 呈现推导", () => {
     expect(cmd.narration).toContain("雾巷");
   });
 
+  it("入场过渡:缺省归一为 fade,拍上设置的 cut/black 原样带出", () => {
+    const b = singleLineBundle();
+    const first = newGame(b).commands[0]!;
+    if (first.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(first.transition).toBe("fade");
+    b.shots.s1!.beats[1] = { ...b.shots.s1!.beats[1]!, transition: "black" };
+    const next = drive(b, [{ type: "ADVANCE" }]).commands[0]!;
+    if (next.type !== "RENDER_BEAT") throw new Error("expected RENDER_BEAT");
+    expect(next.transition).toBe("black");
+  });
+
   it("背景沿用:后续拍无 @场景 → bgUrl 沿用上一拍", () => {
     const b = singleLineBundle();
     const out = drive(b, [{ type: "ADVANCE" }]);

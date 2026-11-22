@@ -14,6 +14,7 @@ import {
   varKeyOf,
   SCHEMA_VERSION,
   type Beat,
+  type BeatTransition,
   type ChoiceCard,
   type Condition,
   type DialogueLine,
@@ -102,6 +103,8 @@ export type EngineCommand =
       bgmUrl?: string;
       /** 拍级视频(组装期解析;存在时壳层播视频,播完才可推进) */
       videoUrl?: string;
+      /** 入场过渡(缺省字段归一为 fade) */
+      transition: BeatTransition;
     }
   | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: { id: string; label: string }[] }
   | { type: "END"; endingShot: string; title?: string };
@@ -325,6 +328,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     dialogue: beat.dialogue,
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
+    transition: beat.transition ?? "fade",
   };
 }
 

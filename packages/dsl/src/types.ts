@@ -220,6 +220,14 @@ export const BeatVideoPrompt = z
 export type BeatVideoPrompt = z.infer<typeof BeatVideoPrompt>;
 
 /**
+ * 拍的入场过渡(图片画面换场景/立绘、视频与图片互切时生效):
+ * fade=交叉淡化(缺省),cut=硬切,black=黑场渐亮。缺省字段即 fade,旧 doc 零迁移。
+ */
+export const BEAT_TRANSITION_VALUES = ["fade", "cut", "black"] as const;
+export const BeatTransition = z.enum(BEAT_TRANSITION_VALUES);
+export type BeatTransition = z.infer<typeof BeatTransition>;
+
+/**
  * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
  * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
  */
@@ -240,6 +248,8 @@ export const Beat = z
     cameraMoveNote: z.string().max(500).optional(),
     /** 视频生成 prompt 快照(ADR-026):缺省=尚未生成;可选字段,旧 doc 零迁移 */
     videoprompt: BeatVideoPrompt.optional(),
+    /** 入场过渡;缺省=fade */
+    transition: BeatTransition.optional(),
   })
   .strict();
 export type Beat = z.infer<typeof Beat>;
