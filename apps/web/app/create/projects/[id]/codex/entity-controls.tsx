@@ -20,6 +20,8 @@ import { Select } from "@/components/select";
 import { slotLabel } from "@/lib/slot-label";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import { AssetPickerOverlay } from "./asset-picker";
+import { useAssetDrop } from "@/lib/asset-drag";
+import type { ReactNode } from "react";
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
  *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。
  *  生图 prompt 由 server 端 imageset skill 渲染(ADR-020 配置,admin 可改);前端只选槽位。
@@ -325,10 +327,13 @@ export function EntityControls({
             </header>
             <div className="entity-slot-list">
               {slotRows.map((row) => (
-                <div
+                <SlotDropRow
                   key={row.slot}
                   id={`entity-slot-row-${row.slot}`}
                   className={`entity-slot-row${focusSlot === row.slot ? " focus" : ""}`}
+                  onDropImage={(file) =>
+                    setConfirming({ slot: row.slot, label: row.label, file })
+                  }
                 >
                   {row.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -388,7 +393,7 @@ export function EntityControls({
                       </button>
                     )}
                   </div>
-                </div>
+                </SlotDropRow>
               ))}
             </div>
           </section>
@@ -571,5 +576,25 @@ export function EntityControls({
         </Modal>
       )}
     </>
+  );
+}
+
+/** 槽位行:接资产栏拖来的图片(ADR-051),走与「换图」相同的确认框 */
+function SlotDropRow({
+  id,
+  className,
+  onDropImage,
+  children,
+}: {
+  id: string;
+  className: string;
+  onDropImage: (file: AssetFile) => void;
+  children: ReactNode;
+}) {
+  const { dropProps, over } = useAssetDrop("image", onDropImage);
+  return (
+    <div id={id} className={`${className}${over ? " asset-drop-over" : ""}`} {...dropProps}>
+      {children}
+    </div>
   );
 }

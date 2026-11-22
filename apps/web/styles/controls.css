@@ -822,3 +822,177 @@ button.ghost {
   gap: 6px;
   flex: none;
 }
+
+/* 编辑器右侧资产栏(ADR-051):宽屏占一列(spacer 让宽),窄屏浮层;本体挂 body,层级高于侧边面板、低于确认框 */
+.asset-dock-spacer {
+  flex: none;
+  width: var(--asset-dock-w, 300px);
+}
+.asset-dock {
+  position: fixed;
+  bottom: 0;
+  z-index: 102;
+  width: var(--asset-dock-w, 300px);
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-island);
+  border-left: 1px solid var(--line);
+  box-shadow: -6px 0 24px rgba(15, 23, 42, 0.12);
+  transition: right 0.22s ease;
+}
+.asset-dock-inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 0;
+}
+.asset-dock-inner.dragging {
+  outline: 2px dashed var(--wave);
+  outline-offset: -6px;
+}
+.asset-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.asset-dock-head h4 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+}
+.asset-dock-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.asset-dock-crumb button {
+  border: 0;
+  background: none;
+  color: var(--wave-bright);
+  padding: 0 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.asset-dock-crumb button:disabled {
+  color: var(--ink);
+  cursor: default;
+}
+.asset-dock-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.asset-dock-folders button {
+  border: 1px solid var(--line);
+  background: var(--bg-island-2);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.asset-dock-folders small {
+  margin-left: 4px;
+  color: var(--ink-faint);
+}
+.asset-dock-filters {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.asset-dock-filters input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.asset-dock-kinds {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.asset-dock-kinds button {
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 12px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.asset-dock-kinds button.active {
+  background: var(--bg-island-2);
+  color: var(--ink);
+}
+.asset-dock-hint {
+  margin: 8px 0;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+.asset-dock-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+.asset-dock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.asset-file-card video {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  background: #000;
+  pointer-events: none;
+}
+.asset-file-card[draggable="true"] {
+  cursor: grab;
+}
+.asset-kind-badge {
+  align-self: flex-start;
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+}
+.asset-dock-tab {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  z-index: 102;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  letter-spacing: 4px;
+  padding: 12px 6px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: -2px 0 10px rgba(15, 23, 42, 0.12);
+}
+.asset-dock-tab:hover {
+  color: var(--wave-bright);
+}
+/* 拖放目标高亮(槽位行、分镜画面、拍列表) */
+.asset-drop-over {
+  outline: 2px dashed var(--wave);
+  outline-offset: 2px;
+}
+@media (max-width: 1100px) {
+  .asset-dock-spacer {
+    display: none;
+  }
+}

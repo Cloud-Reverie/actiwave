@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-76),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-77),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -84,6 +84,7 @@
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
+| P-77 | Web UI 与 React Flow | 拖放目标在 dragover 时读不到拖拽数据;常驻工具栏被侧边面板设为不可交互 | 现行 |
 
 ## 详情
 
@@ -429,6 +430,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:角色卡面板里点「换图」,选图浮层偏到右侧,4 列网格的右边一列被截掉;浮层还被面板盖住。
 - 根因:侧边面板滑入动画留下 `transform`,它让后代的 `position: fixed` 以面板为参照,遮罩只有面板约 480 像素宽;浮层的 z-index 也低于面板。
 - 对策:浮层一律经 `components/overlay.tsx` 的 `Overlay` 挂到 body(Modal 已如此),层级与 `.app-modal-mask` 同为 110;网格列用 `minmax(0, 1fr)`,防止不换行的文件名撑宽列。
+
+#### P-77 · 拖放目标在 dragover 时读不到数据;常驻工具栏被侧边面板设为不可交互(2026-11-22)
+- 现象:资产栏的图片拖到只收视频的拍上也显示可放;侧边面板打开后资产栏点不动、拖不出。
+- 根因:HTML5 拖放出于安全只在 drop 时开放 `getData`,dragover 只能读 `dataTransfer.types`;`Overlay` 打开时把 `.site-frame` 整体设为 `inert`,放在页面框架里的工具栏随之失效。
+- 对策:拖拽类型名里带种类(`application/x-actiwave-asset-image|video`,`lib/asset-drag.ts`),目标在 dragover 按类型决定是否 `preventDefault`;需要与侧边面板并用的常驻工具(资产栏)用 `createPortal` 挂到 body,不进 Overlay 栈,层级介于侧边面板(101)与确认框(110)之间(ADR-051)。
 
 ### 播放器与导出
 

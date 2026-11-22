@@ -7,6 +7,7 @@ import { useCreatorAssetFiles } from "@actiwave/api/react";
 import type { CodexEntityInfo } from "@actiwave/api";
 import type { AssetRef, Beat, BeatTransition, Shot } from "@actiwave/dsl";
 import { useAssetUploader, VIDEO_ACCEPT } from "@/components/asset-upload";
+import { mergeDropProps, useAssetDrop } from "@/lib/asset-drag";
 export type BeatField =
   | "durationMs"
   | "description"
@@ -116,6 +117,10 @@ export function ShotWorkbench({
       if (files[0]) onVideo(index, { assetId: files[0].assetId });
     },
   });
+  // 资产栏拖来的视频(ADR-051)= 设为本拍视频
+  const videoDrop = useAssetDrop("video", (file) =>
+    onVideo(index, { assetId: file.assetId }),
+  );
   const choices = shot.choices.filter((c) => c.anchorBeat === beat.id);
   const fieldText = (field: BeatField) =>
     field === "dialogue"
@@ -167,11 +172,14 @@ export function ShotWorkbench({
             <span>{shot.beats.length} 拍</span>
           </div>
           {shot.beats.map((b, i) => (
-            <button
-              className={`shot-beat-item${i === index ? " active" : ""}`}
-              type="button"
+            <BeatListItem
+              active={i === index}
               key={b.id ?? i}
               onClick={() => onSelect(i)}
+              onDropVideo={(assetId) => {
+                onVideo(i, { assetId });
+                onSelect(i);
+              }}
             >
               <span className="beat-number">
                 {String(i + 1).padStart(2, "0")}
@@ -183,7 +191,7 @@ export function ShotWorkbench({
                 </small>
                 <p>{b.description || "等待你写下这一拍"}</p>
               </span>
-            </button>
+            </BeatListItem>
           ))}
           <button
             type="button"
@@ -208,9 +216,9 @@ export function ShotWorkbench({
             </button>
           </div>
           <div
-            className={`shot-media${uploader.dragging ? " dragging" : ""}`}
+            className={`shot-media${uploader.dragging || videoDrop.over ? " dragging" : ""}`}
             key={beat.id ?? index}
-            {...uploader.dropProps}
+            {...mergeDropProps(uploader.dropProps, videoDrop.dropProps)}
           >
             {videoUrl ? (
               <video
@@ -264,7 +272,9 @@ export function ShotWorkbench({
             <p className="hint shot-media-hint">
               {uploader.dragging
                 ? "松开即可上传为本拍视频"
-                : "可上传 MP4(H.264 编码,80MB 以内),也可把视频拖到画面上;保存草稿后生效。"}
+                : videoDrop.over
+                  ? "松开即可设为本拍视频"
+                  : "可上传 MP4(H.264 编码,80MB 以内),也可把视频文件或资产栏里的视频拖到画面上;保存草稿后生效。"}
             </p>
           )}
           {assets.isError && (
@@ -394,5 +404,30 @@ export function ShotWorkbench({
         <span>保存草稿后，试玩确认再发布。</span>
       </div>
     </div>
+  );
+}
+
+/** 拍列表项:接资产栏拖来的视频,设为该拍视频(ADR-051) */
+function BeatListItem({
+  active,
+  onClick,
+  onDropVideo,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  onDropVideo: (assetId: string) => void;
+  children: ReactNode;
+}) {
+  const { dropProps, over } = useAssetDrop("video", (file) => onDropVideo(file.assetId));
+  return (
+    <button
+      className={`shot-beat-item${active ? " active" : ""}${over ? " asset-drop-over" : ""}`}
+      type="button"
+      onClick={onClick}
+      {...dropProps}
+    >
+      {children}
+    </button>
   );
 }

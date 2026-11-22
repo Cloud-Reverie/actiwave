@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AssetFileCard, assetFileKey } from "@/components/asset-file-card";
 import { useAssetUploader } from "@/components/asset-upload";
 import { Loading } from "@/components/loading";
 import { Overlay } from "@/components/overlay";
@@ -28,7 +29,7 @@ export function AssetPickerOverlay({
 }) {
   const { data, isLoading } = useCreatorAssetFiles(projectId, "image");
   const [fresh, setFresh] = useState<string[]>([]);
-  const keyOf = (f: AssetFile) => `${f.assetId}:${f.variant ?? "-"}`;
+  const keyOf = assetFileKey;
   const files = [...(data?.files ?? [])].sort(
     (a, b) =>
       Number(fresh.includes(keyOf(b))) - Number(fresh.includes(keyOf(a))),
@@ -83,27 +84,12 @@ export function AssetPickerOverlay({
             ) : files.length > 0 ? (
               <div className="asset-grid asset-picker-grid">
                 {files.map((f) => (
-                  <button
-                    type="button"
-                    key={keyOf(f)}
-                    className={`asset-file-card pickable${fresh.includes(keyOf(f)) ? " fresh" : ""}`}
-                    title={f.path}
+                  <AssetFileCard
+                    key={assetFileKey(f)}
+                    file={f}
+                    fresh={fresh.includes(assetFileKey(f))}
                     onClick={() => onPick(f)}
-                  >
-                    {f.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
-                      <img src={f.url} alt={f.name} loading="lazy" />
-                    ) : (
-                      <span className="asset-file-missing">无预览</span>
-                    )}
-                    <span className="asset-file-card-caption">
-                      <span className="asset-file-name">{f.name}</span>
-                      <span className="asset-file-path">{f.path}</span>
-                      {f.source === "ai" && (
-                        <span className="asset-ai-badge">AI</span>
-                      )}
-                    </span>
-                  </button>
+                  />
                 ))}
               </div>
             ) : (
