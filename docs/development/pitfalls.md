@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-77),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-79),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -85,6 +85,8 @@
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
 | P-77 | Web UI 与 React Flow | 拖放目标在 dragover 时读不到拖拽数据;常驻工具栏被侧边面板设为不可交互 | 现行 |
+| P-78 | Web UI 与 React Flow | 断点只看宽度,手机横屏落进桌面布局;跨设备共用的界面开关在手机上盖满屏 | 现行 |
+| P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
 
 ## 详情
 
@@ -435,6 +437,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:资产栏的图片拖到只收视频的拍上也显示可放;侧边面板打开后资产栏点不动、拖不出。
 - 根因:HTML5 拖放出于安全只在 drop 时开放 `getData`,dragover 只能读 `dataTransfer.types`;`Overlay` 打开时把 `.site-frame` 整体设为 `inert`,放在页面框架里的工具栏随之失效。
 - 对策:拖拽类型名里带种类(`application/x-actiwave-asset-image|video`,`lib/asset-drag.ts`),目标在 dragover 按类型决定是否 `preventDefault`;需要与侧边面板并用的常驻工具(资产栏)用 `createPortal` 挂到 body,不进 Overlay 栈,层级介于侧边面板(101)与确认框(110)之间(ADR-051)。
+
+#### P-78 · 断点只看宽度,手机横屏落进桌面布局;跨设备共用的开关在手机上盖满屏(2026-11-22)
+- 现象:812×375 的手机横屏显示 210px 侧栏、72px 顶栏和页脚,分镜工作台可编辑区只剩约 150px 高;桌面上打开过资产栏后,手机进入分支图时资产栏占掉大半屏。
+- 根因:`max-width` 断点把宽 812 的横屏当成桌面;资产栏开关存在 localStorage 的同一个键里,换设备照样恢复为打开。
+- 对策:形态按宽 × 高判定(ADR-052,`lib/form-factor.ts` 与 `styles/form-factors.css` 同条件);界面开关按档位分键记忆,手机档不记、每次默认收起。
+
+#### P-79 · iOS Safari 输入框字号小于 16px 时聚焦整页放大(2026-11-22)
+- 现象:手机上点进 13–14px 的输入框,页面自动放大,离开输入框后不还原,需要手动缩回。
+- 根因:iOS Safari 对字号小于 16px 的可编辑控件在聚焦时自动缩放视口。
+- 对策:`pointer: coarse` 下 input / textarea / select 统一 16px(`styles/form-factors.css`,用 `!important` 压过各页面样式);不要用 `maximum-scale=1` 禁止缩放,会损害可访问性。
 
 ### 播放器与导出
 

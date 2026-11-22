@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { ViewTransitions } from "next-view-transitions";
 import type { ReactNode } from "react";
 import { SiteFrame } from "@/components/site-frame";
@@ -19,6 +19,14 @@ export const metadata: Metadata = {
       { url: "/brand/app-icon-180.png", sizes: "180x180", type: "image/png" },
     ],
   },
+};
+
+/** 全站铺满全面屏,外壳用 env(safe-area-inset-*) 让开刘海与横条;软键盘弹出时缩内容区(ADR-052) */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

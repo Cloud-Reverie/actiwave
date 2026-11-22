@@ -1,0 +1,124 @@
+/*
+ * 屏幕形态分档(ADR-052)。条件与 lib/form-factor.ts 一致:
+ *   phone   手机竖屏      宽 ≤ 760
+ *   phone-l 手机横屏      宽 761–1023 且 高 ≤ 600
+ *   fold    折叠屏/平板   宽 761–1199 且 高 > 600
+ *   desktop 其余(现状不变)
+ * 触屏规则(pointer: coarse)与档位正交。本文件在 globals 最后导入,覆盖各页面样式。
+ */
+
+/* 全站 viewport-fit=cover:外壳左右让开刘海,顶部让开状态栏(独立窗口模式) */
+.site-frame {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.site-nav {
+  height: calc(var(--header-h) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+}
+
+/* ---------- 折叠屏 / 平板横屏 ---------- */
+@media (min-width: 761px) and (max-width: 1199px) and (min-height: 601px) {
+  :root {
+    --header-h: 60px;
+    --page-x: 20px;
+    --page-y: 18px;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) {
+    --footer-h: 0px;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) .site-footer {
+    display: none;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) .site-content {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* 侧栏展开时也不放邀请卡,把高度留给导航 */
+  .sidebar-invite {
+    display: none;
+  }
+}
+
+/* ---------- 手机横屏 ---------- */
+@media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  :root {
+    --header-h: 44px;
+    --footer-h: 0px;
+    --status-h: 32px;
+    --page-x: 16px;
+    --page-y: 10px;
+  }
+  .site-footer {
+    display: none;
+  }
+  .site-content {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .site-nav .brand-lockup {
+    width: 108px;
+  }
+  .site-nav .nav-create {
+    height: 32px;
+    min-height: 32px;
+  }
+  .site-nav .avatar-img,
+  .site-nav .avatar-fallback {
+    width: 30px;
+    height: 30px;
+  }
+  .admin-sidebar.mobile-open {
+    width: 250px;
+    overflow-y: auto;
+  }
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
+/* ---------- 手机竖屏 ---------- */
+@media (max-width: 760px) {
+  :root {
+    --header-h: 56px;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) {
+    --footer-h: 0px;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) .site-footer {
+    display: none;
+  }
+  .site-frame:is([data-area="create"], [data-area="admin"]) .site-content {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
+/* ---------- 触屏 ---------- */
+@media (pointer: coarse) {
+  /* iOS Safari 对小于 16px 的输入框聚焦时整页放大且不还原;各页面样式特异性不一,这里统一用 !important */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  /* 点击目标不小于 40px(视觉尺寸尽量不变,只撑高) */
+  .btn,
+  .graph-btn {
+    min-height: 40px;
+  }
+  .side-sheet-close,
+  .sidebar-mobile-close,
+  .mobile-menu-toggle,
+  .row-action {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .admin-menu-item {
+    min-height: 44px;
+  }
+  /* 「双击 / 右键」这类鼠标操作提示在触屏上无意义,且会与画布控件重叠 */
+  .graph-hint {
+    display: none;
+  }
+}

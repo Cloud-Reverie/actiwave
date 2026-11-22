@@ -6,21 +6,32 @@ import { useCreatorAssetLibrary } from "@actiwave/api/react";
 import { AssetFileCard, assetFileKey } from "./asset-file-card";
 import { MEDIA_ACCEPT, useAssetUploader } from "./asset-upload";
 import { Loading } from "./loading";
+import { currentFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
 
-const STORAGE_KEY = "actiwave.assetDock.open";
 /** AI 子树根目录名(顶层保留名,与资产库页同规则) */
 const AI_ROOT = "AI";
 
-function readOpen(): boolean {
+/**
+ * 开关状态按档位分开记(ADR-052):桌面沿用旧键;折叠屏单独一键;
+ * 手机竖屏 / 横屏不记,每次进入都收起,避免桌面上开过的栏盖住整屏。
+ */
+const storageKey = (ff: FormFactor) =>
+  ff === "desktop" ? "actiwave.assetDock.open" : ff === "fold" ? "actiwave.assetDock.open:fold" : null;
+
+function readOpen(ff: FormFactor): boolean {
+  const key = storageKey(ff);
+  if (!key) return false;
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "1";
+    return window.localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
-function writeOpen(open: boolean) {
+function writeOpen(ff: FormFactor, open: boolean) {
+  const key = storageKey(ff);
+  if (!key) return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, open ? "1" : "0");
+    window.localStorage.setItem(key, open ? "1" : "0");
   } catch {
     // 隐私模式等读写失败:只影响记忆,不影响使用
   }
@@ -36,7 +47,9 @@ function useOpenSheetWidth(active: boolean): number {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const sheet = document.querySelector<HTMLElement>(".side-sheet.open");
-        setWidth(sheet ? Math.round(sheet.getBoundingClientRect().width) : 0);
+        const w = sheet ? Math.round(sheet.getBoundingClientRect().width) : 0;
+        // 面板几乎占满屏(手机)时不再让位,资产栏直接盖在面板上
+        setWidth(w > window.innerWidth * 0.6 ? 0 : w);
       });
     };
     measure();
@@ -78,13 +91,17 @@ function useShellTop(active: boolean): number {
 export function AssetDock({ projectId, surface }: { projectId: string; surface: string }) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const formFactor = useFormFactor();
   useEffect(() => {
     setMounted(true);
-    setOpen(readOpen());
   }, []);
+  // 换档(旋转、拉伸窗口)时按新档位的记忆重新决定开关
+  useEffect(() => {
+    setOpen(readOpen(currentFormFactor()));
+  }, [formFactor]);
   const toggle = (next: boolean) => {
     setOpen(next);
-    writeOpen(next);
+    writeOpen(currentFormFactor(), next);
   };
   const sheetWidth = useOpenSheetWidth(mounted && open);
   const top = useShellTop(mounted && open);

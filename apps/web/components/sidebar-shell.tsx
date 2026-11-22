@@ -2,8 +2,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isCompactFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
 import { BrandLogo } from "./brand-logo";
-const STORAGE_KEY = "actiwave.sidebar.collapsed";
+/** 收起偏好按档位分开记(ADR-052):折叠屏默认收成图标栏,桌面默认展开 */
+const storageKey = (ff: FormFactor) =>
+  ff === "fold" ? "actiwave.sidebar.collapsed:fold" : "actiwave.sidebar.collapsed";
+const defaultCollapsed = (ff: FormFactor) => ff === "fold";
 export interface SidebarItem {
   label: string;
   href?: string;
@@ -21,6 +25,8 @@ export function SidebarShell({
   secondaryItems?: SidebarItem[];
 }) {
   const pathname = usePathname();
+  const formFactor = useFormFactor();
+  const compactNav = isCompactFormFactor(formFactor);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
@@ -55,25 +61,26 @@ export function SidebarShell({
         first?.focus();
       }
     };
-    const resize = () => {
-      if (innerWidth > 760) setMobileOpen(false);
-    };
     document.addEventListener("keydown", trap);
-    window.addEventListener("resize", resize);
     return () => {
       background.forEach((el) => {
         el.inert = false;
       });
       document.removeEventListener("keydown", trap);
-      window.removeEventListener("resize", resize);
       if (previous?.isConnected) previous.focus();
     };
   }, [mobileOpen]);
+  // 离开抽屉档位(旋转、拉宽窗口)时关闭抽屉
   useEffect(() => {
+    if (!compactNav) setMobileOpen(false);
+  }, [compactNav]);
+  useEffect(() => {
+    let stored: string | null = null;
     try {
-      setCollapsed(localStorage.getItem(STORAGE_KEY) === "1");
+      stored = localStorage.getItem(storageKey(formFactor));
     } catch {}
-  }, []);
+    setCollapsed(stored === null ? defaultCollapsed(formFactor) : stored === "1");
+  }, [formFactor]);
   useEffect(() => {
     const show = () => setMobileOpen((v) => !v);
     const esc = (e: KeyboardEvent) => {
@@ -90,7 +97,7 @@ export function SidebarShell({
   const toggle = () =>
     setCollapsed((v) => {
       try {
-        localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
+        localStorage.setItem(storageKey(formFactor), v ? "0" : "1");
       } catch {}
       return !v;
     });

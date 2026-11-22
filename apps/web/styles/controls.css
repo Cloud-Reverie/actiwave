@@ -991,8 +991,12 @@ button.ghost {
   outline: 2px dashed var(--wave);
   outline-offset: 2px;
 }
-@media (max-width: 1100px) {
+/* 资产栏只在宽 ≥ 1360 的桌面占列;更窄或短屏改浮层,不挤编辑区(ADR-052) */
+@media (max-width: 1359px), (max-height: 600px) {
   .asset-dock-spacer {
     display: none;
+  }
+  .asset-dock {
+    --asset-dock-w: 340px;
   }
 }

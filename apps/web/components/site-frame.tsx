@@ -17,8 +17,16 @@ export function SiteFrame({ children }: { children: ReactNode }) {
       </div>
     );
   const publicArea = path === "/" || path.startsWith("/creator/");
+  // 区域标记:非桌面档下创作端与后台不显示固定页脚(ADR-052)
+  const area = path.startsWith("/create")
+    ? "create"
+    : path.startsWith("/admin")
+      ? "admin"
+      : publicArea
+        ? "public"
+        : "other";
   return (
-    <div className="site-frame">
+    <div className="site-frame" data-area={area}>
       <a href="#main-content" className="skip-link">
         跳到内容
       </a>
