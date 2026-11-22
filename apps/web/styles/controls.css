@@ -363,7 +363,7 @@ button.ghost {
 
 .asset-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -571,8 +571,15 @@ button.ghost {
   white-space: nowrap;
 }
 
+/* minmax(0,1fr):不换行的长文件名不能把列撑宽;窄屏自动减列 */
 .asset-picker-grid {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 720px) {
+  .asset-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .asset-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* 选图浮层(实体卡槽位换图,ADR-025):居中大浮层,内容区滚动 */

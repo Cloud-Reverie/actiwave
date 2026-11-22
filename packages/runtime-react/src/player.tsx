@@ -465,7 +465,8 @@ function GameScreen({
       {/* HUD */}
       <div style={s.hud}>
         <span style={s.hint}>{stalled ? t.tapToContinue : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
-        <span>
+        {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
+        <span onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             style={{ ...s.iconBtn, ...(autoPlay ? s.iconBtnActive : {}) }}

@@ -364,7 +364,8 @@ a {
 .surface-portal {
   color: var(--ink);
 }
-.app-modal-mask {
+.app-modal-mask,
+.asset-picker-mask {
   z-index: 110;
 }
 .app-modal {

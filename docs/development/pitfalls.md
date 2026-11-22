@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-75),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-76),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -83,6 +83,7 @@
 | P-73 | NestJS 与服务端 | `enableCors` 默认只放行 GET/HEAD/POST，App 的 PUT/DELETE 预检被拒 | 现行 |
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
+| P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
 
 ## 详情
 
@@ -423,6 +424,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 症状:register 表单(`<label>性别 <Select/></label>`)里点选项,值更新但菜单不关;事件插桩可见同一毫秒两条 trusted click——先落选项 li,再直接落触发钮(button)。账号页同结构却「偶尔」正常,纯时序race,极易误判。
 - 根因:自定义下拉菜单若**内联渲染**(未走 createPortal),选项在 DOM 上是 label 的后代;原生 click 冒泡穿过 `<label>` 时,浏览器执行 label 激活行为——向 label 关联控件(label 内第一个 labelable 元素=触发钮)转发一次点击,把刚被 commit 关掉的菜单又打开。
 - 对策:弹层一律 `createPortal(…, document.body)`(components/select.tsx)。除本坑外同时解决 overflow:auto 面板裁剪;定位用触发钮 rect + fixed,scroll/resize 捕获监听重排。判别手段:`e.isTrusted` 同为 true 的成对 click + 第二条的目标是 label 关联控件,即可断定 label 转发而非代码双绑。
+
+#### P-76 · 侧边面板里的 fixed 浮层只占面板宽度(2026-11-22)
+- 现象:角色卡面板里点「换图」,选图浮层偏到右侧,4 列网格的右边一列被截掉;浮层还被面板盖住。
+- 根因:侧边面板滑入动画留下 `transform`,它让后代的 `position: fixed` 以面板为参照,遮罩只有面板约 480 像素宽;浮层的 z-index 也低于面板。
+- 对策:浮层一律经 `components/overlay.tsx` 的 `Overlay` 挂到 body(Modal 已如此),层级与 `.app-modal-mask` 同为 110;网格列用 `minmax(0, 1fr)`,防止不换行的文件名撑宽列。
 
 ### 播放器与导出
 
