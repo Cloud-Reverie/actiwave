@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useAssetUploader } from "@/components/asset-upload";
 import { CardListView } from "@/components/list-view";
 import {
   CollectionControls,
@@ -16,12 +17,10 @@ import {
   useCreatorAssetFolderCreate,
   useCreatorAssetFolderDelete,
   useCreatorAssetLibrary,
-  useCreatorAssetUpload,
   useCreatorProjects,
 } from "@actiwave/api/react";
 import type { AssetFile, AssetFolder, ProjectSummary } from "@actiwave/api";
 
-const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 /** 与服务端 AI_FOLDER_NAME 对应:顶层保留名,breadcrumb[1] 命中即视为 AI 子树(只读) */
 const AI_ROOT = "AI";
 
@@ -128,7 +127,6 @@ function LibraryBrowser({
 }) {
   const [folderId, setFolderId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   // 应用内弹窗(不用 window.prompt/confirm:内嵌 webview 不支持原生对话框,且确认文案要带上下文)
   const [folderCreating, setFolderCreating] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -148,7 +146,10 @@ function LibraryBrowser({
   } = useCreatorAssetLibrary(project.id, folderId);
   const createFolder = useCreatorAssetFolderCreate();
   const deleteFolder = useCreatorAssetFolderDelete();
-  const upload = useCreatorAssetUpload();
+  const uploader = useAssetUploader({
+    projectId: project.id,
+    folderId: folderId ?? undefined,
+  });
   const deleteAsset = useCreatorAssetDelete();
 
   const bc = data?.breadcrumb ?? [];
@@ -176,18 +177,6 @@ function LibraryBrowser({
       setFolderCreating(false);
       setFolderName("");
     });
-  };
-
-  const onUpload = (files: FileList | null) => {
-    const list = Array.from(files ?? []);
-    if (list.length === 0) return;
-    void run(() =>
-      upload.mutateAsync({
-        id: project.id,
-        files: list,
-        folderId: folderId ?? undefined,
-      }),
-    );
   };
 
   const submitDelete = () => {
@@ -218,6 +207,7 @@ function LibraryBrowser({
         loading={isLoading}
         error={
           actionError ||
+          uploader.error ||
           loadError?.message ||
           (data?.files.some((f) => !f.url) ? "部分文件暂时无法预览" : "")
         }
@@ -253,25 +243,7 @@ function LibraryBrowser({
                 >
                   新建目录
                 </button>
-                <button
-                  type="button"
-                  className="button-link"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={upload.isPending}
-                >
-                  {upload.isPending ? "上传中…" : "上传图片"}
-                </button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept={ACCEPT}
-                  multiple
-                  hidden
-                  onChange={(e) => {
-                    onUpload(e.target.files);
-                    e.target.value = ""; // 允许连续选同一文件
-                  }}
-                />
+                {uploader.button()}
               </>
             )}
             {inAi && <span className="asset-ai-badge">AI 生成 · 只读</span>}

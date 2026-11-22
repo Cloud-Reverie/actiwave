@@ -604,6 +604,29 @@ button.ghost {
   padding: 14px 16px 16px;
 }
 
+.asset-picker-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.asset-picker-tools .button-link {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+/* 拖入文件时整块高亮 */
+.asset-picker.dragging {
+  outline: 2px dashed var(--wave);
+  outline-offset: -6px;
+}
+
+/* 刚上传的文件 */
+.asset-file-card.fresh {
+  border-color: var(--wave);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wave) 30%, transparent);
+}
+
 .asset-picker-hint {
   margin: 2px 0 10px;
   font-size: 12.5px;
