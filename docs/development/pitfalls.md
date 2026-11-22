@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-79),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-80),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -87,6 +87,7 @@
 | P-77 | Web UI 与 React Flow | 拖放目标在 dragover 时读不到拖拽数据;常驻工具栏被侧边面板设为不可交互 | 现行 |
 | P-78 | Web UI 与 React Flow | 断点只看宽度,手机横屏落进桌面布局;跨设备共用的界面开关在手机上盖满屏 | 现行 |
 | P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
+| P-80 | Web UI 与 React Flow | iOS Safari 长按不派发 contextmenu,画布右键菜单在 iPhone 上没有入口 | 现行 |
 
 ## 详情
 
@@ -447,6 +448,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:手机上点进 13–14px 的输入框,页面自动放大,离开输入框后不还原,需要手动缩回。
 - 根因:iOS Safari 对字号小于 16px 的可编辑控件在聚焦时自动缩放视口。
 - 对策:`pointer: coarse` 下 input / textarea / select 统一 16px(`styles/form-factors.css`,用 `!important` 压过各页面样式);不要用 `maximum-scale=1` 禁止缩放,会损害可访问性。
+
+#### P-80 · iOS Safari 长按不派发 contextmenu(2026-11-22)
+- 现象:设定集、作品结构、剧情分支画布的添加 / 编辑入口挂在右键菜单上;Android 长按能弹出,iPhone 长按没有任何反应。
+- 根因:Android Chrome 会把长按转成 `contextmenu` 事件,iOS Safari 不会;HTML5 拖拽在两边的触屏上都不触发。
+- 对策:`lib/long-press.ts` 在创作端壳层统一监听触屏按住 500ms 不动,向按下的元素派发一次 `contextmenu`,复用页面已有的右键处理;Android 系统那一次随后被吞掉,避免弹两次。输入框内不拦截,保留系统选字。拖拽场景改用点选放置(ADR-051 补充)。
 
 ### 播放器与导出
 

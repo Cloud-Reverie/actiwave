@@ -57,6 +57,7 @@ import { codexNodeTypes, codexTypeLabel, entityHandleOf } from "./codex-parts";
 import { CodexLibrary } from "./codex-library";
 import { EntityControls } from "./entity-controls";
 import { confirmDiscardChanges } from "@/lib/unsaved-changes";
+import { useFormFactor } from "@/lib/form-factor";
 
 interface LayoutMap {
   [id: string]: { x: number; y: number };
@@ -124,7 +125,10 @@ export default function CodexCanvasPage() {
 }
 function CodexContent() {
   const search = useSearchParams();
-  const libraryView = search.get("view") === "library";
+  // 手机竖屏未指定视图时默认档案视图;画布在小屏上只适合浏览(ADR-052)
+  const formFactor = useFormFactor();
+  const viewParam = search.get("view");
+  const libraryView = viewParam === "library" || (viewParam !== "canvas" && formFactor === "phone");
   const formDirty = useRef(false);
   const onDirtyChange = useCallback((dirty: boolean) => {
     formDirty.current = dirty;

@@ -1,7 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useCoarsePointer } from "@/lib/form-factor";
+import { useLongPressContextMenu } from "@/lib/long-press";
 import { isCanvasPath, isImmersivePath, projectIdFromPath } from "@/lib/immersive";
 import { AssetDock } from "./asset-dock";
 import { SurfaceProvider } from "./surface";
@@ -11,6 +13,11 @@ import { ProjectTabBar } from "./project-tabbar";
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const mainRef = useRef<HTMLDivElement>(null);
+  const coarse = useCoarsePointer();
+  // 触屏长按 = 右键:设定集 / 作品结构 / 剧情分支画布的右键菜单统一由这里接上(ADR-052)
+  const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
+  useLongPressContextMenu(mainRef, coarse && canvasRoute);
   if (isImmersivePath(pathname)) return <>{children}</>;
   const surface = /\/graph\/?$/.test(pathname) ? "canvas" : "workbench";
   // 编辑器路由带右侧资产栏(ADR-051);作品概览页(/create/projects/{id})不带
@@ -24,6 +31,7 @@ export function CreateShell({ children }: { children: ReactNode }) {
       <CreateSidebar />
       <SurfaceProvider value={surface}>
         <div
+          ref={mainRef}
           data-surface={surface}
           className={`admin-main${isCanvasPath(pathname) ? " canvas-main" : ""}`}
         >

@@ -68,7 +68,7 @@ export function CodexLibrary({
         <div className="editor-heading-actions">
           <Link
             className="btn btn-secondary btn-sm"
-            href={`/create/projects/${id}/codex`}
+            href={`/create/projects/${id}/codex?view=canvas`}
           >
             关系画布
           </Link>

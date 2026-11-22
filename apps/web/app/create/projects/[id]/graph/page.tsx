@@ -1,6 +1,8 @@
 "use client";
 import { Select } from "@/components/select";
 import { useUnsavedChanges, confirmNavigation } from "@/lib/unsaved-changes";
+import { useCoarsePointer, useFormFactor } from "@/lib/form-factor";
+import { OutlineView } from "./outline-view";
 
 /**
  * 分支图画布 · 页面编排。
@@ -1108,6 +1110,19 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     [graph, shots],
   );
 
+  // ---------- 小屏(ADR-052):大纲视图、触屏操作条、手机竖屏画布只看(长按菜单在创作端壳层统一挂) ----------
+  const formFactor = useFormFactor();
+  const coarse = useCoarsePointer();
+  const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(null);
+  const view = viewChoice ?? (formFactor === "phone" ? "outline" : "canvas");
+  const deleteNode = useCallback(
+    (nid: string) => {
+      setNodes((ns) => ns.filter((n) => n.id !== nid));
+      onNodesDelete([{ id: nid } as Node]);
+    },
+    [onNodesDelete],
+  );
+
   if (!id) return <p className="form-error">缺少作品 id</p>;
   if (isLoading) return <Loading />;
   if (isError || !data)
@@ -1145,6 +1160,24 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               );
           }}
         />
+        <div className="canvas-view-switch" role="group" aria-label="视图">
+          <button
+            type="button"
+            className={view === "outline" ? "active" : ""}
+            aria-pressed={view === "outline"}
+            onClick={() => setViewChoice("outline")}
+          >
+            大纲
+          </button>
+          <button
+            type="button"
+            className={view === "canvas" ? "active" : ""}
+            aria-pressed={view === "canvas"}
+            onClick={() => setViewChoice("canvas")}
+          >
+            画布
+          </button>
+        </div>
         <div className="canvas-bar-actions">
           <button
             className="graph-btn"
@@ -1200,7 +1233,9 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               }}
               onNodesDelete={onNodesDelete}
               onEdgesDelete={onEdgesDelete}
-              nodesConnectable
+              // 手机竖屏画布只看不改:结构改动走大纲视图(ADR-052)
+              nodesConnectable={formFactor !== "phone"}
+              nodesDraggable={formFactor !== "phone"}
               deleteKeyCode={["Backspace", "Delete"]}
               minZoom={0.15}
               fitView
@@ -1300,6 +1335,52 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>
+            {coarse && view === "canvas" && (
+              <TouchNodeBar
+                nodes={nodes}
+                nodeTitle={nodeTitle}
+                onOpen={openShotCanvas}
+                onEdit={openEditShot}
+                onDelete={deleteNode}
+                readOnly={formFactor === "phone"}
+              />
+            )}
+            {view === "outline" && (
+              <div className="graph-outline">
+                <OutlineView
+                  graph={graph}
+                  shots={shots}
+                  edgeKeys={edgeKeys}
+                  nodeTitle={nodeTitle}
+                  onOpen={openShotCanvas}
+                  onEdit={openEditShot}
+                  onEditEdge={(key) => {
+                    setEditEdge(key);
+                    setSidePanel("edge");
+                  }}
+                  onConnect={(from, to) =>
+                    onConnect({ source: from, target: to, sourceHandle: null, targetHandle: null })
+                  }
+                  onDelete={deleteNode}
+                />
+                <div className="outline-savebar">
+                  <span>{dirty ? "有未保存的结构修改" : "结构已保存"}</span>
+                  {dirty && (
+                    <button type="button" className="graph-btn" onClick={discard}>
+                      放弃
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="graph-btn primary"
+                    disabled={!dirty || saving}
+                    onClick={save}
+                  >
+                    {saving ? "保存中…" : "保存"}
+                  </button>
+                </div>
+              </div>
+            )}
             {ctxMenu && (
               <div
                 className="graph-contextmenu"
@@ -1466,6 +1547,50 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
             </button>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 触屏选中节点后的操作条(ADR-052):代替双击下钻与右键编辑。
+ * 删除与大纲视图共用 deleteNode(同步移除画布节点与图中节点及其连线)。
+ */
+function TouchNodeBar({
+  nodes,
+  nodeTitle,
+  onOpen,
+  onEdit,
+  onDelete,
+  readOnly,
+}: {
+  nodes: Node[];
+  nodeTitle: (nodeId: string) => string;
+  onOpen: (shotId: string, rect: DOMRect) => void;
+  onEdit: (shotId: string) => void;
+  onDelete: (nodeId: string) => void;
+  readOnly: boolean;
+}) {
+  const node = nodes.find((n) => n.selected && (n.type === "shot" || n.type === "ending"));
+  const shotId = (node?.data as { shotId?: string } | undefined)?.shotId;
+  if (!node || !shotId) return null;
+  return (
+    <div className="touch-node-bar" role="toolbar" aria-label={`已选中:${nodeTitle(node.id)}`}>
+      <span>{nodeTitle(node.id)}</span>
+      <button
+        type="button"
+        className="graph-btn primary"
+        onClick={(e) => onOpen(shotId, e.currentTarget.getBoundingClientRect())}
+      >
+        打开分镜
+      </button>
+      <button type="button" className="graph-btn" onClick={() => onEdit(shotId)}>
+        改名
+      </button>
+      {!readOnly && (
+        <button type="button" className="graph-btn danger" onClick={() => onDelete(node.id)}>
+          删除
+        </button>
       )}
     </div>
   );

@@ -679,7 +679,7 @@ function ShotEditor() {
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
         root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
       }
-      vtRouter.push(`/create/projects/${id}/codex`);
+      vtRouter.push(`/create/projects/${id}/codex?view=canvas`);
     },
     [id, vtRouter],
   );
