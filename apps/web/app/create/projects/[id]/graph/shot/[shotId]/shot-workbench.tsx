@@ -216,7 +216,7 @@ export function ShotWorkbench({
             </button>
           </div>
           <div
-            className={`shot-media${uploader.dragging || videoDrop.over ? " dragging" : ""}`}
+            className={`shot-media${uploader.dragging || videoDrop.over ? " dragging" : ""}${videoDrop.armed ? " asset-drop-armed" : ""}`}
             key={beat.id ?? index}
             {...mergeDropProps(uploader.dropProps, videoDrop.dropProps)}
           >
@@ -274,6 +274,8 @@ export function ShotWorkbench({
                 ? "松开即可上传为本拍视频"
                 : videoDrop.over
                   ? "松开即可设为本拍视频"
+                  : videoDrop.armed
+                    ? "点画面或左侧的拍,即可设为该拍视频"
                   : "可上传 MP4(H.264 编码,80MB 以内),也可把视频文件或资产栏里的视频拖到画面上;保存草稿后生效。"}
             </p>
           )}
@@ -402,6 +404,15 @@ export function ShotWorkbench({
           </button>
         )}
         <span>保存草稿后，试玩确认再发布。</span>
+        {/* 手机上标题区随内容滚走,保存按钮放进贴底状态条(ADR-052;桌面隐藏) */}
+        <button
+          className="btn btn-primary btn-sm status-save"
+          type="button"
+          disabled={!dirty || saving}
+          onClick={onSave}
+        >
+          {saving ? "保存中…" : "保存草稿"}
+        </button>
       </div>
     </div>
   );
@@ -419,10 +430,10 @@ function BeatListItem({
   onDropVideo: (assetId: string) => void;
   children: ReactNode;
 }) {
-  const { dropProps, over } = useAssetDrop("video", (file) => onDropVideo(file.assetId));
+  const { dropProps, over, armed } = useAssetDrop("video", (file) => onDropVideo(file.assetId));
   return (
     <button
-      className={`shot-beat-item${active ? " active" : ""}${over ? " asset-drop-over" : ""}`}
+      className={`shot-beat-item${active ? " active" : ""}${over ? " asset-drop-over" : ""}${armed ? " asset-drop-armed" : ""}`}
       type="button"
       onClick={onClick}
       {...dropProps}

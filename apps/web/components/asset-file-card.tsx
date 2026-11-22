@@ -14,18 +14,22 @@ export function AssetFileCard({
   file,
   fresh,
   draggable,
+  selected,
   onClick,
 }: {
   file: AssetFile;
   fresh?: boolean;
   draggable?: boolean;
+  /** 点选放置中被拿起的卡(ADR-052) */
+  selected?: boolean;
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
-      className={`asset-file-card pickable${fresh ? " fresh" : ""}`}
-      title={draggable ? `${file.path}(拖到槽位或分镜画面上使用)` : file.path}
+      className={`asset-file-card pickable${fresh ? " fresh" : ""}${selected ? " selected" : ""}`}
+      title={draggable ? `${file.path}(拖到槽位或分镜画面上,或点选后再点目标)` : file.path}
+      aria-pressed={selected === undefined ? undefined : selected}
       draggable={draggable}
       onDragStart={draggable ? (e) => startAssetDrag(e, file) : undefined}
       onClick={onClick}

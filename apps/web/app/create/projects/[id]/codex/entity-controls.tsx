@@ -591,9 +591,13 @@ function SlotDropRow({
   onDropImage: (file: AssetFile) => void;
   children: ReactNode;
 }) {
-  const { dropProps, over } = useAssetDrop("image", onDropImage);
+  const { dropProps, over, armed } = useAssetDrop("image", onDropImage);
   return (
-    <div id={id} className={`${className}${over ? " asset-drop-over" : ""}`} {...dropProps}>
+    <div
+      id={id}
+      className={`${className}${over ? " asset-drop-over" : ""}${armed ? " asset-drop-armed" : ""}`}
+      {...dropProps}
+    >
       {children}
     </div>
   );

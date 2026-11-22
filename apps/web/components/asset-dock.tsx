@@ -6,7 +6,8 @@ import { useCreatorAssetLibrary } from "@actiwave/api/react";
 import { AssetFileCard, assetFileKey } from "./asset-file-card";
 import { MEDIA_ACCEPT, useAssetUploader } from "./asset-upload";
 import { Loading } from "./loading";
-import { currentFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
+import { currentFormFactor, isCompactFormFactor, useFormFactor, type FormFactor } from "@/lib/form-factor";
+import { pickAsset, usePickedAsset } from "@/lib/asset-drag";
 
 /** AI 子树根目录名(顶层保留名,与资产库页同规则) */
 const AI_ROOT = "AI";
@@ -105,6 +106,15 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
   };
   const sheetWidth = useOpenSheetWidth(mounted && open);
   const top = useShellTop(mounted && open);
+  const picked = usePickedAsset();
+  const compact = isCompactFormFactor(formFactor);
+  // 非桌面档资产栏盖在内容上,拿起一张卡后收起,让出目标,由底部放置条提示(ADR-052)
+  const overlay = formFactor !== "desktop";
+  useEffect(() => {
+    if (picked && overlay) setOpen(false);
+  }, [picked, overlay]);
+  // 离开编辑器时放下手里的卡
+  useEffect(() => () => pickAsset(null), []);
 
   if (!mounted) return null;
   return (
@@ -112,11 +122,24 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
       {open && <div className="asset-dock-spacer" aria-hidden />}
       {createPortal(
         <div className="surface-portal asset-dock-host" data-surface={surface}>
+        {picked && !open && (
+          <div className="asset-place-bar" role="status">
+            <span>
+              <strong>已选「{picked.name}」</strong>
+              <small>
+                {picked.kind === "video" ? "点亮起的分镜画面或拍,设为该拍视频" : "点亮起的槽位放入,会先确认再替换"}
+              </small>
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => pickAsset(null)}>
+              取消
+            </button>
+          </div>
+        )}
         {open ? (
           <aside
             className="asset-dock"
             aria-label="资产栏"
-            style={{ top, right: sheetWidth }}
+            style={compact ? undefined : { top, right: sheetWidth }}
           >
             <AssetDockBody projectId={projectId} onClose={() => toggle(false)} />
           </aside>
@@ -155,6 +178,7 @@ function AssetDockBody({ projectId, onClose }: { projectId: string; onClose: () 
       if (inAi) setFolderId(null);
     },
   });
+  const picked = usePickedAsset();
   const files = (data?.files ?? [])
     .filter((f) => f.kind === "image" || f.kind === "video")
     .filter((f) => kind === "all" || f.kind === kind)
@@ -221,7 +245,9 @@ function AssetDockBody({ projectId, onClose }: { projectId: string; onClose: () 
       <p className="asset-dock-hint">
         {uploader.dragging
           ? "松开即可上传"
-          : "把图片拖到实体卡槽位,把视频拖到分镜画面或拍列表。"}
+          : picked
+            ? `已选「${picked.name}」:点亮起的${picked.kind === "video" ? "分镜画面或拍" : "槽位"}放入,Esc 取消。`
+            : "拖到实体卡槽位(图片)或分镜画面、拍列表(视频);触屏可先点卡片,再点目标。"}
       </p>
       {(uploader.error || error) && (
         <p className="form-error">
@@ -239,7 +265,16 @@ function AssetDockBody({ projectId, onClose }: { projectId: string; onClose: () 
         ) : files.length > 0 ? (
           <div className="asset-dock-grid">
             {files.map((f) => (
-              <AssetFileCard key={assetFileKey(f)} file={f} fresh={fresh.includes(assetFileKey(f))} draggable />
+              <AssetFileCard
+                key={assetFileKey(f)}
+                file={f}
+                fresh={fresh.includes(assetFileKey(f))}
+                draggable
+                selected={picked !== null && assetFileKey(picked) === assetFileKey(f)}
+                onClick={() =>
+                  pickAsset(picked && assetFileKey(picked) === assetFileKey(f) ? null : f)
+                }
+              />
             ))}
           </div>
         ) : (
