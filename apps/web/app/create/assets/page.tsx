@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useAssetUploader } from "@/components/asset-upload";
+import { MEDIA_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { CardListView } from "@/components/list-view";
 import {
   CollectionControls,
@@ -149,6 +149,7 @@ function LibraryBrowser({
   const uploader = useAssetUploader({
     projectId: project.id,
     folderId: folderId ?? undefined,
+    accept: MEDIA_ACCEPT,
   });
   const deleteAsset = useCreatorAssetDelete();
 
@@ -243,7 +244,7 @@ function LibraryBrowser({
                 >
                   新建目录
                 </button>
-                {uploader.button()}
+                {uploader.button("上传图片/视频")}
               </>
             )}
             {inAi && <span className="asset-ai-badge">AI 生成 · 只读</span>}

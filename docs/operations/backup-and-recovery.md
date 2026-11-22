@@ -12,7 +12,7 @@ StorageAdapter新增stat、readStream、putStream、cleanupPartials。逐块写�
 
 builder资产下载流入磁盘并核对发布manifest。远程zip使用Node文件支持的Blob上传，本地zip直接putStream；避免整包readFile/arrayBuffer。交付控制字段jobId/leaseToken/status必须先于文件；先校验租约，完整落盘后同事务提交blob和任务终态。响应不明仍先查任务状态；不删除可能已经提交的文件。每次远程交付独立key，旧租约和并发重传不能覆盖已采纳产物。
 
-zip单文件上限统一为1GiB；nginx请求上限1025MiB含multipart余量，关闭请求缓冲。普通图片仍单个10MiB。大产物经BUILDER_UPLOAD_URL连接源站HTTPS以绕过边缘上传限制，保留证书校验。应用单独维护文件上限，不能通过放宽nginx绕过。
+zip单文件上限统一为1GiB；nginx请求上限1025MiB含multipart余量，关闭请求缓冲。普通图片仍单个10MiB；拍视频（MP4/H.264，ADR-050）单个80MiB，nginx只对资产上传路径放宽到90MiB（受Cloudflare单请求100MB约束）。大产物经BUILDER_UPLOAD_URL连接源站HTTPS以绕过边缘上传限制，保留证书校验。应用单独维护文件上限，不能通过放宽nginx绕过。
 
 DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑file-catalog backfill，将其纳入目录、引用核对及保留期，再由受控GC回收，不能直接按目录删除。
 

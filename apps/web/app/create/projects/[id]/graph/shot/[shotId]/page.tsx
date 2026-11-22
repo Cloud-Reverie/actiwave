@@ -31,6 +31,7 @@ import {
   type Beat,
   type BeatVideoPrompt,
   type ChoiceCard,
+  type AssetRef,
   type ChoiceOption,
   type Shot,
   type VariableDecl,
@@ -647,6 +648,14 @@ function ShotEditor() {
     setSidePanel(null);
     setEditChoiceId(null);
   }, []);
+  /** 本拍视频(ADR-050):只改草稿,保存草稿时服务端校验归属与类型 */
+  const setBeatVideo = useCallback((index: number, video: AssetRef | null) => {
+    setDraft((d) =>
+      d
+        ? { ...d, beats: d.beats.map((b, i) => (i === index ? { ...b, video } : b)) }
+        : d,
+    );
+  }, []);
   const contentDirty =
     draft && lastSavedRef.current
       ? JSON.stringify(draft) !== JSON.stringify(lastSavedRef.current)
@@ -1095,6 +1104,7 @@ function ShotEditor() {
           onAddChoice={addChoice}
           onChoice={openChoice}
           onPrompt={openVideoPrompt}
+          onVideo={setBeatVideo}
           onCanvas={() => setCanvasView(true)}
           error={errorContent}
           storyline={search.get("storyline")}

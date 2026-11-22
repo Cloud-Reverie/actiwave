@@ -250,6 +250,8 @@ export const Beat = z
     videoprompt: BeatVideoPrompt.optional(),
     /** 入场过渡;缺省=fade */
     transition: BeatTransition.optional(),
+    /** 本拍视频(ADR-050):AssetRef=播这个视频资产;null=明确不放视频;缺省=沿用该拍最新已采纳的 AI 视频 */
+    video: AssetRef.nullable().optional(),
   })
   .strict();
 export type Beat = z.infer<typeof Beat>;

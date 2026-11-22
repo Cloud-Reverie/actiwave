@@ -6,7 +6,7 @@ import { requestContext } from "./common/log";
 import { env } from "./config";
 
 /** 上传单文件上限(multipart 层;AssetsService.UPLOAD_RULES 的逐类型上限不高于它) */
-export const UPLOAD_SIZE_LIMIT = 10 * 1024 * 1024;
+export const UPLOAD_SIZE_LIMIT = 80 * 1024 * 1024; // 拍视频 80MB(ADR-050);图片在 service 按 10MB 拒
 
 /** 应用级配置:main.ts 与测试共用,保证行为一致 */
 export function configureApp(app: NestFastifyApplication): void {

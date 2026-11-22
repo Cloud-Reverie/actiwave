@@ -556,8 +556,8 @@ export function useCreatorAssetFolderDelete() {
 export function useCreatorAssetUpload() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, files, folderId }: { id: string; files: File[]; folderId?: string }) =>
-      api.creatorUploadAssets(id, files, folderId),
+    mutationFn: ({ id, files, folderId, onProgress }: { id: string; files: File[]; folderId?: string; onProgress?: (fraction: number) => void }) =>
+      api.creatorUploadAssets(id, files, folderId, onProgress),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
   });
 }

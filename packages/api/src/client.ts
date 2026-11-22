@@ -749,18 +749,38 @@ export const api = {
       z.object({ ok: z.boolean() }).parse(d),
     ),
   /** multipart 上传:FormData 交浏览器设 boundary,不进 request(JSON)管道 */
-  creatorUploadAssets: async (id: string, files: File[], folderId?: string): Promise<{ files: AssetFile[] }> => {
+  creatorUploadAssets: async (
+    id: string,
+    files: File[],
+    folderId?: string,
+    /** 上传进度 0~1(传了才走 XHR;fetch 拿不到上行进度) */
+    onProgress?: (fraction: number) => void,
+  ): Promise<{ files: AssetFile[] }> => {
     const form = new FormData();
     for (const f of files) form.append("files", f, f.name);
     const token = config.getToken?.();
     const qs = folderId ? `?folderId=${folderId}` : "";
+    const url = `${config.baseUrl}${fillPath(assetUploadEndpoint.path, { id })}${qs}`;
     let res: Response;
     try {
-      res = await fetch(`${config.baseUrl}${fillPath(assetUploadEndpoint.path, { id })}${qs}`, {
-        method: "POST",
-        headers: token ? { authorization: `Bearer ${token}` } : undefined,
-        body: form,
-      });
+      res =
+        onProgress && typeof XMLHttpRequest !== "undefined"
+          ? await new Promise<Response>((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhr.open("POST", url);
+              if (token) xhr.setRequestHeader("authorization", `Bearer ${token}`);
+              xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) onProgress(e.loaded / e.total);
+              };
+              xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
+              xhr.onerror = () => reject(new Error("连接中断"));
+              xhr.send(form);
+            })
+          : await fetch(url, {
+              method: "POST",
+              headers: token ? { authorization: `Bearer ${token}` } : undefined,
+              body: form,
+            });
     } catch (err) {
       throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
     }

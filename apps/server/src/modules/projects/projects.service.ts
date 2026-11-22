@@ -717,6 +717,20 @@ export class ProjectsService {
       });
     });
     // 选择卡校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
+    // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)
+    const videoIds = [...new Set(shot.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])))];
+    if (videoIds.length > 0) {
+      const uuidOk = videoIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+      const found = uuidOk.length
+        ? await this.repo.conn
+            .select({ id: cAssets.id })
+            .from(cAssets)
+            .where(and(inArray(cAssets.id, uuidOk), eq(cAssets.projectId, id), eq(cAssets.kind, "video"), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)))
+        : [];
+      const okIds = new Set(found.map((r) => r.id));
+      const bad = shot.beats.findIndex((b) => b.video && !okIds.has(b.video.assetId));
+      if (bad >= 0) throw new BadRequestException(`beats[${bad}].video: 视频资产不存在、不属于本作品、尚未就绪或未采纳`);
+    }
     const variables = (row.variables as ProjectDetail["variables"]) ?? [];
     const shotIds = new Set((await this.repo.listShotRows(id)).map((r) => r.id));
     const choiceIssues = validateShotChoices(shot, { variables, shotIds });
@@ -1051,11 +1065,19 @@ export class ProjectsService {
 
     const playShots: Record<string, PlayShot> = {};
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
+    // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
+    const beatVideoIds = shots.flatMap((s) => s.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])));
+    const beatVideoUrls = beatVideoIds.length ? await this.resolveSingleAssetUrls(projectId, beatVideoIds) : new Map<string, string>();
+    const beatVideoOf = (shotId: string, b: Beat): string | undefined =>
+      b.video === null ? undefined : b.video ? beatVideoUrls.get(b.video.assetId) : b.id ? videoUrls.get(`${shotId}/${b.id}`) : undefined;
     for (const s of shots) {
       playShots[s.id] = {
         id: s.id,
         title: s.title,
-        beats: s.beats.map((b) => (b.id && videoUrls.has(`${s.id}/${b.id}`) ? { ...b, videoUrl: videoUrls.get(`${s.id}/${b.id}`) } : b)),
+        beats: s.beats.map((b) => {
+          const videoUrl = beatVideoOf(s.id, b);
+          return videoUrl ? { ...b, videoUrl } : b;
+        }),
         choices: s.choices ?? [],
         effects: s.effects ?? [],
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,

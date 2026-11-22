@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
+import { useCreatorAssetFiles } from "@actiwave/api/react";
 import type { CodexEntityInfo } from "@actiwave/api";
-import type { Beat, BeatTransition, Shot } from "@actiwave/dsl";
+import type { AssetRef, Beat, BeatTransition, Shot } from "@actiwave/dsl";
+import { useAssetUploader, VIDEO_ACCEPT } from "@/components/asset-upload";
 export type BeatField =
   | "durationMs"
   | "description"
@@ -47,6 +49,7 @@ export function ShotWorkbench({
   onAddChoice,
   onChoice,
   onPrompt,
+  onVideo,
   onCanvas,
   error,
   storyline,
@@ -67,6 +70,8 @@ export function ShotWorkbench({
   onAddChoice: (index: number) => void;
   onChoice: (id: string) => void;
   onPrompt: (index: number) => void;
+  /** 设置/移除本拍视频(ADR-050):写草稿,随保存草稿落库;null=明确不放视频 */
+  onVideo: (index: number, video: AssetRef | null) => void;
   onCanvas: () => void;
   error: ReactNode;
   storyline?: string | null;
@@ -88,9 +93,29 @@ export function ShotWorkbench({
   const frame = media.find(
     (a) => a.kind === "image" && a.status === "ready" && a.url,
   );
-  const video = media.find(
+  const aiVideo = media.find(
     (a) => a.kind === "video" && a.status === "ready" && a.url,
   );
+  // 拍视频(ADR-050):拍上引用优先;null=已移除;缺省沿用该拍 AI 视频
+  const videoFiles = useCreatorAssetFiles(id, "video");
+  const refVideo = beat.video
+    ? videoFiles.data?.files.find((f) => f.assetId === beat.video!.assetId)
+    : undefined;
+  const videoUrl =
+    beat.video === null
+      ? undefined
+      : beat.video
+        ? (refVideo?.url ?? undefined)
+        : (aiVideo?.url ?? undefined);
+  const videoSource = beat.video ? "已选用视频" : "已生成视频";
+  const uploader = useAssetUploader({
+    projectId: id,
+    accept: VIDEO_ACCEPT,
+    multiple: false,
+    onUploaded: (files) => {
+      if (files[0]) onVideo(index, { assetId: files[0].assetId });
+    },
+  });
   const choices = shot.choices.filter((c) => c.anchorBeat === beat.id);
   const fieldText = (field: BeatField) =>
     field === "dialogue"
@@ -182,13 +207,17 @@ export function ShotWorkbench({
               编辑分镜信息
             </button>
           </div>
-          <div className="shot-media" key={beat.id ?? index}>
-            {video?.url ? (
+          <div
+            className={`shot-media${uploader.dragging ? " dragging" : ""}`}
+            key={beat.id ?? index}
+            {...uploader.dropProps}
+          >
+            {videoUrl ? (
               <video
                 controls
                 playsInline
                 preload="metadata"
-                src={video.url}
+                src={videoUrl}
                 poster={frame?.url ?? undefined}
               />
             ) : frame?.url ? (
@@ -203,17 +232,41 @@ export function ShotWorkbench({
           </div>
           <div className="shot-media-caption">
             <span>
-              {video ? "已生成视频" : frame ? "已生成首帧" : "尚无就绪画面"} ·{" "}
+              {videoUrl ? videoSource : frame ? "已生成首帧" : "尚无就绪画面"} ·{" "}
               {beat.durationMs / 1000} 秒
             </span>
-            <button
-              className="btn btn-primary btn-sm"
-              type="button"
-              onClick={() => onPrompt(index)}
-            >
-              提示词与生成 →
-            </button>
+            <span className="shot-media-actions">
+              {uploader.button(
+                videoUrl ? "替换视频" : "上传本拍视频",
+                "btn btn-secondary btn-sm",
+              )}
+              {videoUrl && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  type="button"
+                  disabled={uploader.uploading}
+                  onClick={() => onVideo(index, null)}
+                >
+                  移除视频
+                </button>
+              )}
+              <button
+                className="btn btn-primary btn-sm"
+                type="button"
+                onClick={() => onPrompt(index)}
+              >
+                提示词与生成 →
+              </button>
+            </span>
           </div>
+          {uploader.error && <p className="form-error">{uploader.error}</p>}
+          {!uploader.error && (
+            <p className="hint shot-media-hint">
+              {uploader.dragging
+                ? "松开即可上传为本拍视频"
+                : "可上传 MP4(H.264 编码,80MB 以内),也可把视频拖到画面上;保存草稿后生效。"}
+            </p>
+          )}
           {assets.isError && (
             <p className="form-error">
               画面加载失败，请重试。

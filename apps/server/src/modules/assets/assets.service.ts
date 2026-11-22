@@ -36,6 +36,7 @@ import type { AssetTask, TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { log } from "../../common/log";
+import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { ensureGenerationExecutions, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
@@ -53,12 +54,20 @@ type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
 
 /** 上传白名单单源(MVP 仅图片;扩展音视频在此加行,契约 extraErrors 文案同步) */
-const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number }> = {
-  "image/png": { ext: "png", maxBytes: 10 * 1024 * 1024 },
-  "image/jpeg": { ext: "jpg", maxBytes: 10 * 1024 * 1024 },
-  "image/webp": { ext: "webp", maxBytes: 10 * 1024 * 1024 },
-  "image/gif": { ext: "gif", maxBytes: 10 * 1024 * 1024 },
+const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number; kind: "image" | "video" }> = {
+  "image/png": { ext: "png", maxBytes: 10 * 1024 * 1024, kind: "image" },
+  "image/jpeg": { ext: "jpg", maxBytes: 10 * 1024 * 1024, kind: "image" },
+  "image/webp": { ext: "webp", maxBytes: 10 * 1024 * 1024, kind: "image" },
+  "image/gif": { ext: "gif", maxBytes: 10 * 1024 * 1024, kind: "image" },
+  // 拍视频(ADR-050):只收 H.264 的 MP4;上限受 Cloudflare 单请求 100MB 约束
+  "video/mp4": { ext: "mp4", maxBytes: 80 * 1024 * 1024, kind: "video" },
 };
+
+/** MP4 头部检查(ADR-050):ftyp 盒 + H.264 采样描述(avc1/avc3)。只看容器,不解码。 */
+export function isH264Mp4(buf: Buffer): boolean {
+  if (buf.length < 12 || buf.toString("latin1", 4, 8) !== "ftyp") return false;
+  return buf.includes("avc1", 0, "latin1") || buf.includes("avc3", 0, "latin1");
+}
 
 /** AI 子树根目录名(项目顶层保留名,用户目录不可占用) */
 const AI_FOLDER_NAME = "AI";
@@ -1013,7 +1022,7 @@ export class AssetsService implements OnModuleInit {
       const rule = UPLOAD_RULES[part.mimetype];
       if (!rule) {
         throw new BadRequestException(
-          `不支持的文件类型:${part.mimetype || "未知"}(白名单:PNG/JPG/WebP/GIF)`,
+          `不支持的文件类型:${part.mimetype || "未知"}(白名单:PNG/JPG/WebP/GIF 图片,H.264 编码的 MP4 视频)`,
         );
       }
       if (part.buffer.length === 0) throw new BadRequestException(`文件 "${part.filename}" 为空`);
@@ -1022,13 +1031,16 @@ export class AssetsService implements OnModuleInit {
           `文件 "${part.filename}" 超过大小上限(${Math.round(rule.maxBytes / 1024 / 1024)}MB)`,
         );
       }
+      if (rule.kind === "video" && !isH264Mp4(part.buffer)) {
+        throw new BadRequestException(`视频 "${part.filename}" 不是 H.264 编码的 MP4,请导出为 H.264 后再上传`);
+      }
       const base = (part.filename.split(/[\\/]/).pop() ?? part.filename).replace(/\.[^.]+$/, "").trim();
       const displayName = base.slice(0, 120) || "未命名";
       const [row] = await db
         .insert(cAssets)
         .values({
           projectId,
-          kind: "image",
+          kind: rule.kind,
           status: "pending",
           source: "upload",
           displayName,
@@ -1246,7 +1258,7 @@ export class AssetsController {
     for await (const part of req.files()) {
       const buffer = await part.toBuffer();
       if (part.file.truncated) {
-        throw new PayloadTooLargeException(`文件 "${part.filename}" 超过大小上限(10MB)`);
+        throw new PayloadTooLargeException(`文件 "${part.filename}" 超过大小上限(${Math.round(UPLOAD_SIZE_LIMIT / 1024 / 1024)}MB)`);
       }
       parts.push({ filename: part.filename, mimetype: part.mimetype, buffer });
     }

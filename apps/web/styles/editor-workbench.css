@@ -530,6 +530,21 @@
   font-size: 11px;
   color: var(--ink-dim);
 }
+.shot-media.dragging {
+  outline: 2px dashed var(--wave);
+  outline-offset: 3px;
+}
+/* 本拍视频(ADR-050):上传/替换/移除 + 提示词与生成 */
+.shot-media-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.shot-media-hint {
+  margin: -8px 0 12px;
+  font-size: 11px;
+}
 .beat-fields {
   margin: 8px 0;
 }
