@@ -226,6 +226,8 @@ test("mobile drawer and portal: trapped focus, background inert, select keyboard
   }
   await page.keyboard.press("Escape");
   await expect(page.locator(".mobile-menu-toggle")).toBeFocused();
+  // 手机竖屏次要筛选收在「筛选」按钮里(ADR-052)
+  await page.getByRole("button", { name: /^筛选/ }).click();
   const select = page.getByRole("combobox", { name: "作品状态" });
   await select.focus();
   await page.keyboard.press("Enter");
@@ -637,14 +639,14 @@ test("playback persists independent draft/version saves and explains an incompat
   await goto(page, `/works/${project}/play`);
   await page.getByRole("button", { name: "加载存档", exact: true }).click();
   await expect(
-    page.getByText("存档无法读取(内容已更新),请重新开始", { exact: true }),
+    page.getByText("存档无法读取（内容已更新），请重新开始", { exact: true }),
   ).toBeVisible();
 });
 
 test("all route families and viewport sizes keep the footer, content and cards inside the screen", async ({
   page,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const base = `/create/projects/${project}`;
@@ -678,17 +680,39 @@ test("all route families and viewport sizes keep the footer, content and cards i
     [3840, 2160],
     [5120, 2880],
     [844, 390],
+    // 小屏分档(ADR-052):手机竖屏 / 折叠竖握 / 手机横屏 / 折叠屏横屏 / 平板
+    [375, 812],
+    [430, 932],
+    [720, 880],
+    [812, 375],
+    [932, 430],
+    [841, 701],
+    [880, 720],
+    [1024, 768],
   ];
+  const tierOf = (w: number, h: number) =>
+    w <= 760 ? "phone" : w <= 1023 && h <= 600 ? "phone-l" : w <= 1199 && h > 600 ? "fold" : "desktop";
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width: width!, height: height! });
     for (const path of paths) {
       console.log(`layout ${width}×${height} ${path}`);
       await goto(page, path);
-      const footer = await page.locator(".site-footer").boundingBox();
-      expect(
-        footer!.y + footer!.height,
-        `${path} @ ${width}: footer`,
-      ).toBeCloseTo(height!, 0);
+      // 页脚:桌面全站显示;非桌面档创作端不显示,手机横屏全站不显示(ADR-052)
+      const tier = tierOf(width!, height!);
+      const footerHidden =
+        tier === "phone-l" || (tier !== "desktop" && path.startsWith("/create"));
+      if (footerHidden) {
+        await expect(page.locator(".site-footer"), `${path} @ ${width}: footer hidden`).toBeHidden();
+      } else {
+        const footer = await page.locator(".site-footer").boundingBox();
+        expect(
+          footer!.y + footer!.height,
+          `${path} @ ${width}: footer`,
+        ).toBeCloseTo(height!, 0);
+      }
+      // 抽屉档位不常驻侧栏
+      if (tier === "phone" || tier === "phone-l")
+        await expect(page.locator(".admin-sidebar").first()).toBeHidden();
       expect(
         await page.evaluate(() => document.body.scrollWidth),
         `${path} @ ${width}: document overflow`,
@@ -719,4 +743,112 @@ test("all route families and viewport sizes keep the footer, content and cards i
     }
   }
   expect(errors).toEqual([]);
+});
+
+// ---------- 小屏适配(ADR-052):用触屏手机上下文验收 ----------
+async function phoneContext(
+  browser: import("@playwright/test").Browser,
+  baseURL: string | undefined,
+  viewport = { width: 390, height: 844 },
+) {
+  const context = await browser.newContext({
+    baseURL,
+    viewport,
+    hasTouch: true,
+    isMobile: true,
+  });
+  await context.addInitScript((value) => {
+    localStorage.setItem("actiwave.token", value);
+    // 桌面上开过资产栏:手机仍应默认收起(P-78)
+    localStorage.setItem("actiwave.assetDock.open", "1");
+  }, token);
+  await context.route("**/api/**/generate*", (route) => route.abort("blockedbyclient"));
+  await context.route("**/api/**/polish", (route) => route.abort("blockedbyclient"));
+  return context;
+}
+
+test("small screens: graph outline, long-press menu and touch node bar", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await phoneContext(browser, baseURL);
+  const page = await context.newPage();
+  await goto(page, `/create/projects/${project}/graph`);
+  await expect(page.locator(".graph-outline")).toBeVisible();
+  await expect(page.locator(".outline-node.ending")).toContainText("灯塔");
+  await expect(page.locator(".project-tabbar")).toBeVisible();
+  await expect(page.locator(".asset-dock")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "画布", exact: true }).click();
+  const pane = page.locator(".react-flow__pane");
+  const box = (await pane.boundingBox())!;
+  const at = { clientX: box.x + 24, clientY: box.y + box.height - 140 };
+  await pane.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true, ...at });
+  await page.waitForTimeout(700);
+  await pane.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true, ...at });
+  await expect(page.locator(".graph-contextmenu")).toBeVisible();
+  await page.locator(".react-flow__node-ending").tap();
+  await expect(page.locator(".touch-node-bar")).toContainText("打开分镜");
+  // 手机竖屏画布只看:操作条不给删除
+  await expect(page.locator(".touch-node-bar")).not.toContainText("删除");
+  await context.close();
+});
+
+test("small screens: tap-to-place an image onto an entity slot asks for confirmation", async ({
+  browser,
+  baseURL,
+}) => {
+  const upload = await request.fetch(`/api/creator/projects/${project}/assets/upload`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    multipart: {
+      files: {
+        name: "tap-place.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      },
+    },
+  });
+  expect(upload.ok(), await upload.text()).toBeTruthy();
+  const context = await phoneContext(browser, baseURL);
+  const page = await context.newPage();
+  await goto(page, `/create/projects/${project}/codex`);
+  // 手机竖屏默认档案视图
+  await expect(page.locator(".codex-library")).toBeVisible();
+  await page.getByRole("button", { name: "编辑档案" }).first().click();
+  await page.locator(".asset-dock-tab").click();
+  await page.locator(".asset-dock .asset-file-card").filter({ hasText: "tap-place" }).click();
+  // 拿起后抽屉收起,放置条提示,槽位高亮
+  await expect(page.locator(".asset-dock")).toHaveCount(0);
+  await expect(page.locator(".asset-place-bar")).toContainText("tap-place");
+  const slot = page.locator(".asset-drop-armed").first();
+  await expect(slot).toBeVisible();
+  await slot.tap();
+  const dialog = page.getByRole("dialog").filter({ hasText: "tap-place" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.locator(".asset-place-bar")).toHaveCount(0);
+  await context.close();
+});
+
+test("small screens: phone landscape drops the sidebar and footer; shot workbench saves from the status bar", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await phoneContext(browser, baseURL, { width: 812, height: 375 });
+  const page = await context.newPage();
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
+  await expect(page.locator(".admin-sidebar").first()).toBeHidden();
+  await expect(page.locator(".site-footer")).toBeHidden();
+  const status = page.locator(".shot-workbench .status-save");
+  await expect(status).toBeVisible();
+  await expect(status).toBeDisabled();
+  const grid = await page
+    .locator(".shot-workspace")
+    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  expect(grid).toBe(3);
+  await context.close();
 });
