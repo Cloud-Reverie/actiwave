@@ -267,6 +267,12 @@ importers:
       '@actiwave/runtime-react':
         specifier: workspace:*
         version: link:../../packages/runtime-react
+      '@actiwave/story-map':
+        specifier: workspace:*
+        version: link:../../packages/story-map
+      '@actiwave/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@hookform/resolvers':
         specifier: ^5.0.0
         version: 5.9.1(ajv@8.20.0)(react-hook-form@7.87.0(react@19.2.8))(zod@4.5.4)
@@ -498,6 +504,12 @@ importers:
       '@actiwave/runtime-core':
         specifier: workspace:*
         version: link:../runtime-core
+      '@actiwave/story-map':
+        specifier: workspace:*
+        version: link:../story-map
+      '@actiwave/theme':
+        specifier: workspace:*
+        version: link:../theme
     devDependencies:
       '@actiwave/tsconfig':
         specifier: workspace:*

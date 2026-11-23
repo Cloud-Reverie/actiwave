@@ -1,0 +1,309 @@
+/**
+ * 长卷舞台背景与只读视图（改造方案 §2.4）。
+ * - ScrollBackdrop：封面虚化 → 洗色 → 主题纹理 → 内描边（规格 §3.1），HTML 层，铺满父容器。
+ * - StoryMapView：不依赖 React Flow 的只读长卷，自带平移、缩放、点选；剧情回廊与样式面板预览用。
+ */
+import { DEFAULT_THEME, type ThemeSpec } from "@actiwave/theme";
+import type { ScrollModel, Tier } from "@actiwave/story-map";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  ChoiceDotMark,
+  GateMark,
+  ScrollLookProvider,
+  ScrollNodeGlyph,
+  TrackLabelText,
+  TrackPath,
+  scrollThemeVars,
+  useScrollLook,
+  type ScrollLook,
+  type ScrollNodeStatus,
+} from "./parts";
+
+const v = (name: string) => `var(--sc-${name})`;
+const FILL: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
+
+export function ScrollBackdrop({ coverUrl, look: lookProp }: { coverUrl?: string | null; look?: ScrollLook }) {
+  const ctx = useScrollLook();
+  const look = lookProp ?? ctx;
+  const { cover, blur, wash, texture } = look.backdrop;
+  const dark = look.mode === "dark";
+  return (
+    <div aria-hidden style={{ ...FILL, overflow: "hidden", background: v("stage-bg"), borderRadius: "inherit" }}>
+      {coverUrl && cover > 0 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: -blur * 2,
+            backgroundImage: `url("${coverUrl.replace(/["\\]/g, "")}")`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            filter: `blur(${blur}px) saturate(0.45) brightness(${dark ? 0.7 : 1.15})`,
+            opacity: cover,
+          }}
+        />
+      )}
+      <div
+        style={{
+          ...FILL,
+          background: `linear-gradient(180deg, color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 100)}%, transparent), color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 80)}%, transparent))`,
+        }}
+      />
+      <Texture kind={texture} />
+      <div style={{ ...FILL, borderRadius: "inherit", boxShadow: `inset 0 0 0 1px ${v("plaque-line")}` }} />
+    </div>
+  );
+}
+
+function Texture({ kind }: { kind: string }) {
+  const svg = (children: ReactNode, aspect = "xMidYMax slice") => (
+    <svg style={FILL} width="100%" height="100%" viewBox="0 0 1200 700" preserveAspectRatio={aspect}>
+      {children}
+    </svg>
+  );
+  switch (kind) {
+    case "ribbon":
+      return svg(
+        <g style={{ fill: "none" }}>
+          <path d="M-40,560 C220,460 420,640 700,540 S1080,430 1260,520" style={{ stroke: v("primary"), strokeWidth: 70, opacity: 0.06 }} />
+          <path d="M-40,610 C260,520 470,690 760,590 S1100,500 1260,580" style={{ stroke: v("frame-b"), strokeWidth: 44, opacity: 0.08 }} />
+          <path d="M-40,520 C240,430 440,600 720,505 S1090,400 1260,470" style={{ stroke: v("accent"), strokeWidth: 26, opacity: 0.06 }} />
+          <path d="M-40,560 C220,460 420,640 700,540 S1080,430 1260,520" style={{ stroke: v("primary"), strokeWidth: 1.2, opacity: 0.22 }} />
+          <path d="M-40,140 C260,60 520,190 800,110 S1120,40 1260,90" style={{ stroke: v("frame-b"), strokeWidth: 36, opacity: 0.05 }} />
+          <path d="M-40,140 C260,60 520,190 800,110 S1120,40 1260,90" style={{ stroke: v("accent"), strokeWidth: 1, opacity: 0.18 }} />
+        </g>,
+      );
+    case "mountains":
+      return svg(
+        <g>
+          <path d="M0,520 L120,430 L210,480 L330,380 L470,470 L560,420 L700,500 L820,400 L950,470 L1080,410 L1200,460 V700 H0Z" style={{ fill: v("ink"), opacity: 0.05 }} />
+          <path d="M0,590 L150,520 L260,560 L400,490 L520,560 L660,500 L790,570 L930,510 L1060,560 L1200,520 V700 H0Z" style={{ fill: v("ink"), opacity: 0.07 }} />
+          <path d="M0,650 L180,600 L320,630 L480,590 L640,640 L800,600 L980,640 L1200,610 V700 H0Z" style={{ fill: v("ink"), opacity: 0.09 }} />
+        </g>,
+      );
+    case "grid": {
+      const lines: ReactNode[] = [];
+      for (let i = 0; i < 9; i++) {
+        const y = 420 + Math.pow(i / 8, 1.8) * 280;
+        lines.push(<path key={`h${i}`} d={`M0,${y.toFixed(1)}H1200`} />);
+      }
+      for (let i = -10; i <= 10; i++) lines.push(<path key={`v${i}`} d={`M${600 + i * 40},420L${600 + i * 160},700`} />);
+      return svg(
+        <g style={{ fill: "none", stroke: v("primary"), strokeWidth: 1, opacity: 0.16 }}>
+          {lines}
+          <path d="M0,420H1200" style={{ strokeWidth: 2, opacity: 0.6 }} />
+        </g>,
+        "xMidYMax slice",
+      );
+    }
+    case "rain":
+      return (
+        <svg style={FILL} width="100%" height="100%">
+          <defs>
+            <pattern id="sc-rain" width="46" height="64" patternUnits="userSpaceOnUse">
+              <path d="M10,0 l-6,18 M34,30 l-6,18 M22,52 l-4,12" style={{ stroke: v("ink-dim"), strokeWidth: 1, opacity: 0.22 }} />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" style={{ fill: "url(#sc-rain)" }} />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
+
+// ---------- 只读视图 ----------
+
+interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+
+export interface StoryMapViewProps<S extends ScrollNodeStatus> {
+  model: ScrollModel<S>;
+  /** 设定变量与形状；不传时沿用外层的 ScrollThemeScope */
+  theme?: ThemeSpec | null;
+  coverUrl?: string | null;
+  backdrop?: boolean;
+  onSelect?: (nodeId: string) => void;
+  /** 打开时居中到该节点；缺省整图入屏 */
+  center?: string | null;
+  interactive?: boolean;
+  minZoom?: number;
+  maxZoom?: number;
+  padding?: number;
+  className?: string;
+  style?: CSSProperties;
+  /** 叠加在 SVG 坐标系里的额外内容（如回廊的图例、提示） */
+  children?: ReactNode;
+  ariaLabel?: string;
+}
+
+const TIER_ORDER: Record<Tier, number> = { idle: 0, exit: 1, route: 2 };
+
+export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProps<S>) {
+  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷" } = props;
+  const look: ScrollLook | null = theme === undefined ? null : (theme ?? DEFAULT_THEME);
+  const vars = useMemo(() => (look ? scrollThemeVars(theme ?? DEFAULT_THEME) : {}), [look, theme]);
+  const box = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const moved = useRef(false);
+  const touched = useRef(false);
+
+  const fit = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    if (!width || !height) return;
+    const b = model.bounds;
+    const k = Math.min(maxZoom, Math.max(minZoom, Math.min((width - 2 * padding) / Math.max(1, b.w), (height - 2 * padding) / Math.max(1, b.h))));
+    const target = center ? model.nodes.find((n) => n.id === center) : undefined;
+    if (target) {
+      const kk = Math.max(k, Math.min(1, maxZoom));
+      setView({ k: kk, x: width / 2 - target.center.x * kk, y: height / 2 - target.center.y * kk });
+    } else {
+      setView({ k, x: (width - b.w * k) / 2 - b.x * k, y: (height - b.h * k) / 2 - b.y * k });
+    }
+  }, [model, center, minZoom, maxZoom, padding]);
+
+  useLayoutEffect(() => {
+    if (!touched.current) fit();
+  }, [fit]);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (!touched.current) fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fit]);
+
+  // 滚轮：平移；按住 Ctrl / 触控板捏合：缩放（非被动监听才能阻止页面滚动）
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !interactive) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      touched.current = true;
+      const rect = el.getBoundingClientRect();
+      setView((cur) => {
+        if (!cur) return cur;
+        if (e.ctrlKey) {
+          const k = clamp(cur.k * Math.exp(-e.deltaY * 0.01), minZoom, maxZoom);
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          return { k, x: px - ((px - cur.x) * k) / cur.k, y: py - ((py - cur.y) * k) / cur.k };
+        }
+        return { ...cur, x: cur.x - e.deltaX, y: cur.y - e.deltaY };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [interactive, minZoom, maxZoom]);
+
+  // 拖动平移、双指缩放
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; k: number; mid: { x: number; y: number }; view: View } | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!interactive) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved.current = false;
+    if (pointers.current.size === 2 && view) {
+      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      const rect = box.current!.getBoundingClientRect();
+      pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), k: view.k, mid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top }, view };
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    const next = { x: e.clientX, y: e.clientY };
+    pointers.current.set(e.pointerId, next);
+    if (pointers.current.size === 2 && pinch.current) {
+      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      const p = pinch.current;
+      const k = clamp((p.k * Math.hypot(a.x - b.x, a.y - b.y)) / Math.max(1, p.dist), minZoom, maxZoom);
+      moved.current = true;
+      touched.current = true;
+      setView({ k, x: p.mid.x - ((p.mid.x - p.view.x) * k) / p.view.k, y: p.mid.y - ((p.mid.y - p.view.y) * k) / p.view.k });
+      return;
+    }
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    if (!moved.current && Math.hypot(dx, dy) < 3) return;
+    if (!moved.current) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    moved.current = true;
+    touched.current = true;
+    setView((cur) => (cur ? { ...cur, x: cur.x + dx, y: cur.y + dy } : cur));
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+  };
+
+  const select = (id: string) => {
+    if (moved.current) return;
+    onSelect?.(id);
+  };
+  const onKey = (id: string) => (e: KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelect?.(id);
+    }
+  };
+
+  const tracks = useMemo(() => [...model.tracks].sort((a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier]), [model.tracks]);
+
+  const body = (
+    <div
+      ref={box}
+      className={className}
+      role="group"
+      aria-label={ariaLabel}
+      style={{ position: "relative", overflow: "hidden", touchAction: interactive ? "none" : undefined, ...vars, ...style }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      {backdrop && <ScrollBackdrop coverUrl={coverUrl} />}
+      <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, display: "block" }}>
+        {view && (
+          <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+            {tracks.map((t) => (
+              <TrackPath key={t.id} track={t} />
+            ))}
+            {model.nodes.map((n) => (
+              <g
+                key={n.id}
+                role={onSelect ? "button" : undefined}
+                tabIndex={onSelect ? 0 : undefined}
+                aria-label={n.status?.title ?? (n.kind === "start" ? "开始" : n.id)}
+                style={{ cursor: onSelect ? "pointer" : undefined, outline: "none" }}
+                onClick={() => select(n.id)}
+                onKeyDown={onKey(n.id)}
+              >
+                <ScrollNodeGlyph node={n} status={n.status} orientation={model.orientation} geometry={model.geometry} />
+              </g>
+            ))}
+            {model.choiceDots.map((d) => (
+              <ChoiceDotMark key={d.node} dot={d} r={model.geometry.choiceRadius} />
+            ))}
+            {model.gates.map((g) => (
+              <GateMark key={g.edge} gate={g} />
+            ))}
+            {tracks.map((t) => (
+              <TrackLabelText key={t.id} track={t} />
+            ))}
+            {children}
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+  return look ? <ScrollLookProvider look={look}>{body}</ScrollLookProvider> : body;
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));

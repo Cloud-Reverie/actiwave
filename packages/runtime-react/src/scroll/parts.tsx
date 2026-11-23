@@ -1,0 +1,682 @@
+/**
+ * 长卷绘制组件（改造方案 §2.4、规格 §3.2）。
+ * 全部是 SVG 片段，坐标即长卷模型坐标；颜色一律读 --sc-* 变量，形状取主题枚举，
+ * 同一套组件服务编辑器（包在 React Flow 节点 / 边里）与剧情回廊（StoryMapView）。
+ */
+import { DEFAULT_THEME, resolveTheme, type ThemeSpec } from "@actiwave/theme";
+import type { ChoiceDot, Gate, Orientation, ScrollNode, Tier, Track } from "@actiwave/story-map";
+import { createContext, useContext, useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import {
+  diamond,
+  fitText,
+  framePath,
+  hexagon,
+  meanderGlyph,
+  plaquePath,
+  playTriangle,
+  polyline,
+  roundRect,
+  waveGlyph,
+  type Box,
+} from "./shapes";
+
+// ---------- 主题上下文 ----------
+
+/** 组件只关心主题的形状部分；颜色走 CSS 变量 */
+export type ScrollLook = Pick<ThemeSpec, "frame" | "plaque" | "track" | "ending" | "marker" | "backdrop" | "mode">;
+
+const LookContext = createContext<ScrollLook>(DEFAULT_THEME);
+
+export const useScrollLook = () => useContext(LookContext);
+
+/** 主题 → 内容层变量（作为 style 设在长卷容器上） */
+export function scrollThemeVars(theme: ThemeSpec | null | undefined): CSSProperties {
+  return resolveTheme(theme ?? DEFAULT_THEME).scroll as CSSProperties;
+}
+
+/**
+ * 主题作用域：提供形状，并在容器上设置 --sc-* 变量。
+ * `vars={false}` 时只提供形状（变量由外层设置，如编辑器舞台）。
+ */
+export function ScrollThemeScope({
+  theme,
+  vars = true,
+  className,
+  style,
+  children,
+}: {
+  theme: ThemeSpec | null | undefined;
+  vars?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const t = theme ?? DEFAULT_THEME;
+  const tokens = useMemo(() => (vars ? scrollThemeVars(t) : {}), [t, vars]);
+  return (
+    <LookContext.Provider value={t}>
+      <div className={className} style={{ ...tokens, ...style }}>
+        {children}
+      </div>
+    </LookContext.Provider>
+  );
+}
+
+/** 只提供形状、不包容器（SVG 内部或已设好变量的场合） */
+export function ScrollLookProvider({ look, children }: { look: ScrollLook; children: ReactNode }) {
+  return <LookContext.Provider value={look}>{children}</LookContext.Provider>;
+}
+
+const v = (name: string) => `var(--sc-${name})`;
+const safeId = (id: string) => `sc${id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+const FONT: CSSProperties = { fontFamily: v("font") };
+
+// ---------- 节点状态 ----------
+
+export type BeatMedia = "video" | "frame" | "none";
+
+/** 节点状态：编辑视图给素材状态，玩家视图给游玩进度 */
+export interface ScrollNodeStatus {
+  title: string;
+  thumbUrl?: string | null;
+  /** 每拍素材：实心 = 视频就绪；主色空心 = 有首帧；灰色空心 = 无首帧 */
+  beats?: BeatMedia[];
+  /** 分镜不存在或缺首帧：灰色外框、占位图标 */
+  missing?: boolean;
+  /** 玩家视图：未体验（剪影 + ？）、未解锁（锁） */
+  state?: "seen" | "unseen" | "locked";
+  /** 名牌文字覆盖（如「未体验」「未解锁」） */
+  plaqueText?: string;
+  /** 当前标记文字：「当前编辑」「你在这里」 */
+  marker?: string;
+}
+
+export type FrameState = "normal" | "focus" | "missing" | "orphan" | "unseen" | "locked";
+
+// ---------- 画框 ----------
+
+export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thumbUrl?: string | null; state?: FrameState }) {
+  const { frame } = useScrollLook();
+  const uid = safeId(useId());
+  const grey = state === "missing" || state === "unseen" || state === "locked";
+  const glow = state === "focus" || frame === "glow";
+  const showImage = thumbUrl && state !== "locked" && state !== "missing";
+  return (
+    <g style={state === "orphan" ? { filter: "saturate(0.15)", opacity: 0.6 } : undefined}>
+      <defs>
+        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" style={{ stopColor: v("frame-a") }} />
+          <stop offset="0.55" style={{ stopColor: v("frame-b") }} />
+          <stop offset="1" style={{ stopColor: v("frame-c") }} />
+        </linearGradient>
+        <clipPath id={`${uid}c`}>
+          <path d={framePath(frame, box, 3)} />
+        </clipPath>
+        {state === "unseen" && (
+          <filter id={`${uid}b`}>
+            <feGaussianBlur stdDeviation="6" />
+          </filter>
+        )}
+      </defs>
+      {glow && (
+        <path
+          d={framePath(frame, box, 0)}
+          style={{ fill: "none", stroke: v("glow"), strokeWidth: state === "focus" ? 10 : 6, opacity: state === "focus" ? 0.3 : 0.22, filter: "blur(4px)" }}
+        />
+      )}
+      {frame === "hairline" && (
+        <path d={framePath(frame, { x: box.x - 4, y: box.y - 4, w: box.w + 8, h: box.h + 8 }, 0)} style={{ fill: "none", stroke: grey ? v("idle") : v("frame-a"), strokeWidth: 0.8 }} />
+      )}
+      <path
+        d={framePath(frame, box, 0)}
+        style={
+          frame === "hairline"
+            ? { fill: v("frame-mat"), stroke: grey ? v("idle") : v("frame-a"), strokeWidth: 1.2 }
+            : { fill: grey ? v("frame-missing") : `url(#${uid}g)`, ...(state === "unseen" ? { stroke: v("idle"), strokeDasharray: "4 3" } : {}) }
+        }
+      />
+      <path d={framePath(frame, box, 1)} style={{ fill: v("frame-mat") }} />
+      <path d={framePath(frame, box, 2)} style={{ fill: grey ? v("frame-missing") : v("frame-lining") }} />
+      {showImage ? (
+        <g clipPath={`url(#${uid}c)`}>
+          <image
+            href={thumbUrl}
+            x={box.x}
+            y={box.y}
+            width={box.w}
+            height={box.h}
+            preserveAspectRatio="xMidYMid slice"
+            filter={state === "unseen" ? `url(#${uid}b)` : undefined}
+          />
+          {state === "unseen" && <rect x={box.x} y={box.y} width={box.w} height={box.h} style={{ fill: v("stage-bg"), opacity: 0.55 }} />}
+        </g>
+      ) : state === "locked" ? (
+        <LockGlyph x={box.x + box.w / 2} y={box.y + box.h / 2} />
+      ) : (
+        <PlaceholderGlyph x={box.x + box.w / 2} y={box.y + box.h / 2} />
+      )}
+      {state === "unseen" && (
+        <text x={box.x + box.w / 2} y={box.y + box.h / 2 + 8} textAnchor="middle" style={{ ...FONT, fontSize: 24, fontWeight: 700, fill: v("ink-dim") }}>
+          ？
+        </text>
+      )}
+    </g>
+  );
+}
+
+function PlaceholderGlyph({ x, y }: { x: number; y: number }) {
+  return (
+    <g style={{ fill: "none", stroke: v("idle"), strokeWidth: 1.5, strokeLinejoin: "round" }}>
+      <path d={roundRect({ x: x - 14, y: y - 10, w: 28, h: 20 }, 3)} />
+      <path d={`M${x - 10},${y + 6}l7,-7l5,5l3,-3l5,5`} />
+      <circle cx={x + 6} cy={y - 4} r={2} />
+    </g>
+  );
+}
+
+function LockGlyph({ x, y }: { x: number; y: number }) {
+  return (
+    <g style={{ fill: "none", stroke: v("ink-dim"), strokeWidth: 1.6 }}>
+      <path d={`M${x - 5},${y - 2}v-4a5,5 0 0 1 10,0v4`} />
+      <path d={roundRect({ x: x - 8, y: y - 2, w: 16, h: 12 }, 2)} style={{ fill: v("ink-dim"), stroke: "none" }} />
+    </g>
+  );
+}
+
+// ---------- 名牌、拍点、端口 ----------
+
+export function Plaque({
+  cx,
+  y,
+  w,
+  h = 26,
+  text,
+  state = "normal",
+  fontSize = 13,
+}: {
+  cx: number;
+  /** 上沿 */
+  y: number;
+  w: number;
+  h?: number;
+  text: string;
+  state?: "normal" | "focus" | "muted";
+  fontSize?: number;
+}) {
+  const { plaque } = useScrollLook();
+  const seal = plaque === "seal";
+  const bar = plaque === "bar";
+  const line = state === "focus" ? v("primary") : state === "muted" ? v("idle") : seal ? v("accent") : v("plaque-line");
+  const ink = state === "muted" ? v("label-idle") : seal ? v("on-accent") : v("plaque-ink");
+  const shown = fitText(text, w - (plaque === "swallowtail" || plaque === "ribbon" ? 26 : 16), fontSize);
+  return (
+    <g>
+      {!bar && (
+        <path
+          d={plaquePath(plaque, cx, y, w, h)}
+          style={{ fill: seal && state !== "muted" ? v("accent") : v("plaque-bg"), stroke: line, strokeWidth: state === "focus" ? 1.5 : 1 }}
+        />
+      )}
+      {bar && (
+        <>
+          <rect x={cx - w / 2} y={y} width={w} height={h} style={{ fill: v("halo"), opacity: 0.75 }} />
+          <path d={plaquePath(plaque, cx, y, w, h)} style={{ fill: "none", stroke: line, strokeWidth: 1.2 }} />
+        </>
+      )}
+      {plaque === "cartouche" && (
+        <path d={`M${cx + w / 2 + 3},${y + 3}v${h - 6}`} style={{ stroke: line, strokeWidth: 1.5 }} />
+      )}
+      <text
+        x={cx}
+        y={y + h / 2}
+        dy="0.36em"
+        textAnchor="middle"
+        style={{ ...FONT, fontSize, fontWeight: 600, letterSpacing: "0.06em", fill: ink }}
+      >
+        {shown}
+      </text>
+    </g>
+  );
+}
+
+const PIP = 7;
+const PIP_STEP = 14;
+const PIP_MAX = 10;
+
+export function BeatPips({ cx, y, beats }: { cx: number; y: number; beats: BeatMedia[] }) {
+  const shown = beats.slice(0, PIP_MAX);
+  const extra = beats.length - shown.length;
+  const start = cx - ((shown.length - 1) * PIP_STEP) / 2 - (extra > 0 ? 10 : 0);
+  return (
+    <g>
+      {shown.map((b, i) => (
+        <path
+          key={i}
+          d={diamond(start + i * PIP_STEP, y, PIP)}
+          style={
+            b === "video"
+              ? { fill: v("pip"), stroke: v("pip"), strokeWidth: 1 }
+              : { fill: v("frame-mat"), stroke: b === "frame" ? v("pip") : v("pip-empty"), strokeWidth: 1.2 }
+          }
+        />
+      ))}
+      {extra > 0 && (
+        <text x={start + shown.length * PIP_STEP - 2} y={y} dy="0.35em" style={{ ...FONT, fontSize: 10, fill: v("label-idle") }}>
+          +{extra}
+        </text>
+      )}
+    </g>
+  );
+}
+
+export function Port({ x, y, muted }: { x: number; y: number; muted?: boolean }) {
+  return <path d={diamond(x, y, 8)} style={{ fill: muted ? v("idle") : v("port"), stroke: v("port-line"), strokeWidth: 1.5 }} />;
+}
+
+// ---------- 开始点、选项点、条件闸 ----------
+
+export function StartMark({ cx, cy, r = 15 }: { cx: number; cy: number; r?: number }) {
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={r} style={{ fill: v("frame-mat"), stroke: v("primary"), strokeWidth: 2 }} />
+      <circle cx={cx} cy={cy} r={r * 0.73} style={{ fill: "none", stroke: v("primary"), strokeWidth: 1, opacity: 0.55 }} />
+      <path d={playTriangle(cx, cy, r * 0.62)} style={{ fill: v("primary") }} />
+    </g>
+  );
+}
+
+const tierStroke = (tier: Tier) => (tier === "route" ? v("primary") : tier === "exit" ? v("exit") : v("idle"));
+
+export function ChoiceDotMark({ dot, r = 11 }: { dot: ChoiceDot; r?: number }) {
+  const stroke = tierStroke(dot.tier);
+  return (
+    <g>
+      <circle cx={dot.x} cy={dot.y} r={r} style={{ fill: v("choice-bg"), stroke, strokeWidth: 1.6 }} />
+      {[-4, 0, 4].map((dx) => (
+        <circle key={dx} cx={dot.x + dx * (r / 11)} cy={dot.y} r={1.4} style={{ fill: stroke }} />
+      ))}
+    </g>
+  );
+}
+
+export function GateMark({ gate }: { gate: Gate }) {
+  const ty = gate.textSide === "above" ? gate.y - 17 : gate.y + 22;
+  return (
+    <g style={{ opacity: gate.tier === "idle" ? 0.75 : 1 }}>
+      <path d={diamond(gate.x, gate.y, 25)} style={{ fill: v("gate-fill"), stroke: v("gate-line"), strokeWidth: 1.4 }} />
+      <path d={diamond(gate.x, gate.y, 14)} style={{ fill: "none", stroke: v("gate-line"), strokeWidth: 1 }} />
+      <text
+        x={gate.x}
+        y={ty}
+        textAnchor="middle"
+        style={{ ...FONT, fontSize: 11, fontWeight: 600, fill: v("gate-ink"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}
+      >
+        {gate.text}
+      </text>
+    </g>
+  );
+}
+
+// ---------- 结局章 ----------
+
+export type EndingState = "normal" | "focus" | "missing" | "locked" | "hidden";
+
+export function EndingSeal({
+  cx,
+  cy,
+  r = 18,
+  state = "normal",
+  title,
+  subtitle = "结局",
+}: {
+  cx: number;
+  cy: number;
+  r?: number;
+  state?: EndingState;
+  title?: string;
+  subtitle?: string;
+}) {
+  const { ending } = useScrollLook();
+  const uid = safeId(useId());
+  const hollow = state === "missing" || state === "locked" || state === "hidden";
+  const core = hollow ? v("frame-missing") : `url(#${uid}e)`;
+  const line = hollow ? v("idle") : v("ending-petal-line");
+  const unknown = state === "locked" || state === "hidden";
+  const mark = unknown ? (
+    <text x={cx} y={cy} dy="0.36em" textAnchor="middle" style={{ ...FONT, fontSize: r * 0.9, fontWeight: 700, fill: v("ink-dim") }}>
+      ？
+    </text>
+  ) : (
+    <path d={playTriangle(cx, cy, r * 0.7)} style={{ fill: hollow ? v("idle") : v("on-primary") }} />
+  );
+  let body: ReactNode;
+  switch (ending) {
+    case "seal":
+      body = (
+        <>
+          <path d={roundRect({ x: cx - r - 3, y: cy - r - 3, w: 2 * r + 6, h: 2 * r + 6 }, 4)} style={{ fill: hollow ? v("frame-missing") : v("accent"), stroke: hollow ? v("idle") : v("accent"), strokeWidth: 1.2 }} />
+          <path d={roundRect({ x: cx - r + 1, y: cy - r + 1, w: 2 * r - 2, h: 2 * r - 2 }, 2)} style={{ fill: "none", stroke: hollow ? v("idle") : v("on-accent"), strokeWidth: 1, opacity: 0.7 }} />
+          {unknown ? mark : (
+            <text x={cx} y={cy} dy="0.36em" textAnchor="middle" style={{ fontFamily: v("font"), fontSize: r * 1.05, fontWeight: 700, fill: hollow ? v("idle") : v("on-accent") }}>
+              终
+            </text>
+          )}
+        </>
+      );
+      break;
+    case "hex":
+      body = (
+        <>
+          {!hollow && <path d={hexagon(cx, cy, r + 6)} style={{ fill: "none", stroke: v("glow"), strokeWidth: 6, opacity: 0.25, filter: "blur(3px)" }} />}
+          <path d={hexagon(cx, cy, r + 5)} style={{ fill: v("frame-mat"), stroke: line, strokeWidth: 1.4 }} />
+          <path d={hexagon(cx, cy, r)} style={{ fill: core }} />
+          {mark}
+        </>
+      );
+      break;
+    case "lantern":
+      body = (
+        <>
+          <path d={`M${cx - 6},${cy - r - 6}h12M${cx},${cy - r - 10}v4M${cx - 6},${cy + r + 6}h12M${cx},${cy + r + 6}v5`} style={{ stroke: line, strokeWidth: 1.6 }} />
+          <ellipse cx={cx} cy={cy} rx={r + 2} ry={r + 5} style={{ fill: core, stroke: line, strokeWidth: 1.2 }} />
+          {[-0.5, 0.5].map((k) => (
+            <path key={k} d={`M${cx + k * r},${cy - r - 3}Q${cx + k * r * 1.5},${cy} ${cx + k * r},${cy + r + 3}`} style={{ fill: "none", stroke: hollow ? v("idle") : v("on-primary"), strokeWidth: 0.8, opacity: 0.5 }} />
+          ))}
+          {mark}
+        </>
+      );
+      break;
+    case "medallion":
+    default:
+      body = (
+        <>
+          {Array.from({ length: 8 }, (_, i) => {
+            const a = (Math.PI / 4) * i;
+            return (
+              <circle
+                key={i}
+                cx={cx + 15 * (r / 18) * Math.cos(a)}
+                cy={cy + 15 * (r / 18) * Math.sin(a)}
+                r={8 * (r / 18)}
+                style={{ fill: hollow ? v("frame-mat") : v("ending-petal"), stroke: line, strokeWidth: 1, ...(state === "hidden" ? { strokeDasharray: "3 2" } : {}) }}
+              />
+            );
+          })}
+          <circle cx={cx} cy={cy} r={r} style={{ fill: core, stroke: hollow ? v("idle") : "none", strokeWidth: 1.2 }} />
+          {mark}
+        </>
+      );
+  }
+  return (
+    <g>
+      <defs>
+        <linearGradient id={`${uid}e`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" style={{ stopColor: v("ending-core-a") }} />
+          <stop offset="1" style={{ stopColor: v("ending-core-b") }} />
+        </linearGradient>
+      </defs>
+      {state === "focus" && <circle cx={cx} cy={cy} r={r + 12} style={{ fill: v("glow"), opacity: 0.18, filter: "blur(6px)" }} />}
+      {body}
+      {title !== undefined && (
+        <text x={cx} y={cy + r + 22} textAnchor="middle" style={{ ...FONT, fontSize: 13, fontWeight: 600, fill: hollow ? v("label-idle") : v("label"), stroke: v("halo"), strokeWidth: 4, paintOrder: "stroke" }}>
+          {fitText(title, 150, 13)}
+        </text>
+      )}
+      {subtitle && (
+        <text x={cx} y={cy + r + 37} textAnchor="middle" style={{ ...FONT, fontSize: 10, letterSpacing: "0.12em", fill: v("label-idle"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke" }}>
+          {subtitle}
+        </text>
+      )}
+    </g>
+  );
+}
+
+// ---------- 轨道 ----------
+
+interface Stroke {
+  color: string;
+  width: number;
+  dash?: string;
+  opacity?: number;
+  blur?: number;
+}
+
+/** 主题轨道样式 × 档位 → 由下到上的描边层 */
+export function trackStrokes(style: ScrollLook["track"]["style"], tier: Tier, orphan: boolean): Stroke[] {
+  if (orphan) return [{ color: v("idle"), width: 1.4, dash: "4 4", opacity: 0.8 }];
+  const exit = { color: v("exit"), width: 1.6 };
+  const idle = { color: v("idle"), width: 1.4 };
+  switch (style) {
+    case "glow":
+      return tier === "route"
+        ? [{ color: v("glow"), width: 10, opacity: 0.3, blur: 3 }, { color: v("primary"), width: 2.6 }]
+        : tier === "exit"
+          ? [{ color: v("glow"), width: 5, opacity: 0.18, blur: 2 }, { ...exit, width: 1.8 }]
+          : [idle];
+    case "ink":
+      return tier === "route"
+        ? [{ color: v("primary"), width: 3.4, opacity: 0.92 }]
+        : tier === "exit"
+          ? [{ ...exit, width: 2 }]
+          : [{ ...idle, width: 1.2, opacity: 0.85 }];
+    case "dashed":
+      return tier === "route"
+        ? [{ color: v("glow"), width: 8, opacity: 0.18, blur: 2 }, { color: v("primary"), width: 2.6, dash: "9 5" }]
+        : tier === "exit"
+          ? [{ ...exit, dash: "6 5" }]
+          : [{ ...idle, dash: "4 5" }];
+    case "double":
+    case "pixel":
+    default:
+      return tier === "route"
+        ? [{ color: v("glow"), width: 10, opacity: 0.22, blur: 3 }, { color: v("primary"), width: 4.4 }, { color: v("track-core"), width: 1.4 }]
+        : tier === "exit"
+          ? [exit]
+          : [idle];
+  }
+}
+
+export function TrackPath({ track, emphasis = false }: { track: Track; emphasis?: boolean }) {
+  const { track: look } = useScrollLook();
+  const d = look.style === "pixel" ? polyline(track.points) : track.path;
+  const layers = trackStrokes(look.style, track.tier, track.orphan);
+  const square = look.style === "pixel";
+  return (
+    <g>
+      {emphasis && <path d={d} style={{ fill: "none", stroke: v("primary"), strokeWidth: 7, opacity: 0.25 }} />}
+      {layers.map((s, i) => (
+        <path
+          key={i}
+          d={d}
+          style={{
+            fill: "none",
+            stroke: s.color,
+            strokeWidth: s.width,
+            strokeDasharray: s.dash,
+            opacity: s.opacity,
+            filter: s.blur ? `blur(${s.blur}px)` : undefined,
+            strokeLinecap: square ? "square" : "round",
+            strokeLinejoin: square ? "miter" : "round",
+          }}
+        />
+      ))}
+      {look.meander && track.meander && track.tier === "idle" && !track.orphan && (
+        <MeanderMark track={track} />
+      )}
+    </g>
+  );
+}
+
+function MeanderMark({ track }: { track: Track }) {
+  const m = track.meander!;
+  // 所在段的方向
+  let vertical = false;
+  for (let i = 1; i < track.points.length; i++) {
+    const a = track.points[i - 1]!;
+    const b = track.points[i]!;
+    if (Math.abs(a.x - b.x) < 0.5 && Math.min(a.y, b.y) <= m.y && m.y <= Math.max(a.y, b.y)) vertical = true;
+  }
+  return (
+    <g>
+      <path d={vertical ? `M${m.x},${m.y - 10}V${m.y + 10}` : `M${m.x - 10},${m.y}H${m.x + 10}`} style={{ stroke: v("stage-bg"), strokeWidth: 4 }} />
+      <path d={meanderGlyph(m.x, m.y, vertical)} style={{ fill: "none", stroke: v("idle"), strokeWidth: 1.4, strokeLinejoin: "miter" }} />
+    </g>
+  );
+}
+
+export function TrackLabelText({ track }: { track: Track }) {
+  if (!track.label) return null;
+  const { text, x, y, anchor } = track.label;
+  const strong = track.tier === "route";
+  return (
+    <text
+      x={x}
+      y={y}
+      textAnchor={anchor}
+      style={{
+        ...FONT,
+        fontSize: 12,
+        fontWeight: strong ? 600 : 500,
+        fill: strong ? v("label") : v("label-idle"),
+        stroke: v("halo"),
+        strokeWidth: 4,
+        strokeLinejoin: "round",
+        paintOrder: "stroke",
+      }}
+    >
+      {fitText(text, 140, 12)}
+    </text>
+  );
+}
+
+// ---------- 当前标记 ----------
+
+/** 画框上方的当前标记；(cx, bottom) 为标记底边中点 */
+export function CurrentMarker({ cx, bottom, text }: { cx: number; bottom: number; text: string }) {
+  const { marker } = useScrollLook();
+  const tw = Math.max(36, text.length * 12);
+  const total = tw + 24;
+  const x0 = cx - total / 2;
+  const y = bottom - 8;
+  let glyph: ReactNode;
+  switch (marker) {
+    case "seal":
+      glyph = (
+        <>
+          <rect x={x0} y={y - 9} width={16} height={16} rx={2} style={{ fill: v("accent") }} />
+          <text x={x0 + 8} y={y - 1} dy="0.36em" textAnchor="middle" style={{ ...FONT, fontSize: 11, fontWeight: 700, fill: v("on-accent") }}>
+            此
+          </text>
+        </>
+      );
+      break;
+    case "cursor":
+      glyph = <rect x={x0 + 4} y={y - 9} width={8} height={16} style={{ fill: v("primary") }} />;
+      break;
+    case "dot":
+      glyph = (
+        <>
+          <circle cx={x0 + 8} cy={y - 1} r={8} style={{ fill: v("glow"), opacity: 0.3, filter: "blur(2px)" }} />
+          <circle cx={x0 + 8} cy={y - 1} r={4} style={{ fill: v("primary") }} />
+        </>
+      );
+      break;
+    case "logo":
+    default:
+      glyph = <path d={waveGlyph(x0, y - 8, 18)} style={{ fill: "none", stroke: v("primary"), strokeWidth: 2, strokeLinecap: "round" }} />;
+  }
+  return (
+    <g>
+      {glyph}
+      <text
+        x={x0 + 24}
+        y={y}
+        dy="0.3em"
+        style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: v("primary"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke" }}
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+// ---------- 整个节点 ----------
+
+const PLAQUE_H = 26;
+
+/**
+ * 一个节点的全部图形（画框 + 名牌 + 拍点 + 端口 + 当前标记，或开始点、结局章）。
+ * 坐标为长卷模型坐标；编辑器在 React Flow 节点里用 `<g transform>` 平移到节点原点。
+ */
+export function ScrollNodeGlyph({
+  node,
+  status,
+  orientation,
+  geometry,
+  plaqueFont,
+}: {
+  node: ScrollNode<unknown>;
+  status?: ScrollNodeStatus;
+  orientation: Orientation;
+  geometry: { startRadius: number; endingRadius: number };
+  plaqueFont?: number;
+}) {
+  const { rect, center } = node;
+  if (node.kind === "start") return <StartMark cx={center.x} cy={center.y} r={geometry.startRadius} />;
+  if (node.kind === "ending") {
+    const state: EndingState = status?.state === "locked" ? "locked" : status?.state === "unseen" ? "hidden" : status?.missing || !status?.thumbUrl ? "missing" : node.focus ? "focus" : "normal";
+    return (
+      <g style={!node.reachable ? { filter: "saturate(0.15)", opacity: 0.6 } : undefined}>
+        <EndingSeal
+          cx={center.x}
+          cy={center.y}
+          r={geometry.endingRadius}
+          state={state}
+          title={status?.plaqueText ?? status?.title ?? ""}
+          subtitle={state === "missing" && status?.state === undefined ? "结局 · 待补画面" : "结局"}
+        />
+        {status?.marker && <CurrentMarker cx={center.x} bottom={rect.y - 6} text={status.marker} />}
+      </g>
+    );
+  }
+  const frameState: FrameState =
+    status?.state === "locked" ? "locked" : status?.state === "unseen" ? "unseen" : status?.missing ? "missing" : !node.reachable ? "orphan" : node.focus ? "focus" : "normal";
+  const muted = frameState === "missing" || frameState === "locked" || frameState === "unseen";
+  const plaqueW = rect.w - 32;
+  const plaqueY = rect.y + rect.h - PLAQUE_H / 2;
+  const fontSize = plaqueFont ?? (orientation === "tb" ? 11 : 13);
+  const lr = orientation === "lr";
+  return (
+    <g>
+      <ScrollFrame box={rect} thumbUrl={status?.thumbUrl} state={frameState} />
+      <Plaque
+        cx={center.x}
+        y={plaqueY}
+        w={plaqueW}
+        h={orientation === "tb" ? 22 : PLAQUE_H}
+        fontSize={fontSize}
+        text={status?.plaqueText ?? status?.title ?? ""}
+        state={node.focus ? "focus" : muted ? "muted" : "normal"}
+      />
+      {status?.beats && status.beats.length > 0 && <BeatPips cx={center.x} y={plaqueY + PLAQUE_H + 9} beats={status.beats} />}
+      {lr ? (
+        <>
+          <Port x={rect.x} y={center.y} muted={muted} />
+          <Port x={rect.x + rect.w} y={center.y} muted={muted} />
+        </>
+      ) : (
+        <Port x={center.x} y={rect.y} muted={muted} />
+      )}
+      {status?.marker && (lr ? (
+        <CurrentMarker cx={center.x} bottom={rect.y - 6} text={status.marker} />
+      ) : (
+        <g>
+          <rect x={rect.x + 6} y={rect.y + 6} width={status.marker.length * 11 + 12} height={18} rx={9} style={{ fill: v("primary") }} />
+          <text x={rect.x + 12} y={rect.y + 15} dy="0.35em" style={{ ...FONT, fontSize: 11, fontWeight: 600, fill: v("on-primary") }}>
+            {status.marker}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}

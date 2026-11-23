@@ -8,6 +8,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./scroll": {
+      "types": "./dist/scroll/index.d.ts",
+      "import": "./dist/scroll/index.js",
+      "require": "./dist/scroll/index.cjs"
     }
   },
   "files": [
@@ -19,7 +24,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@actiwave/runtime-core": "workspace:*"
+    "@actiwave/runtime-core": "workspace:*",
+    "@actiwave/story-map": "workspace:*",
+    "@actiwave/theme": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.0.0"
