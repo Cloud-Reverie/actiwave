@@ -32,7 +32,7 @@
   font-size: 13px;
 }
 .wz-steps li.active {
-  border-color: rgba(34, 211, 238, 0.45);
+  border-color: color-mix(in srgb, var(--wave-glint) 45%, transparent);
   color: var(--ink);
   box-shadow: var(--glow-wave);
 }
@@ -58,7 +58,7 @@
 }
 .wz-steps li.active .wz-step-dot {
   background: var(--grad-brand);
-  color: #062030;
+  color: var(--on-glint);
 }
 .wz-card {
   background: var(--bg-island);
@@ -90,7 +90,7 @@
 .wz-field textarea:focus,
 .wz-field input:focus {
   border-color: var(--wave);
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wave-glint) 18%, transparent);
 }
 .wz-sub {
   margin: 0 0 12px;
@@ -244,16 +244,16 @@
   text-align: center;
 }
 .wz-pv-type.t-character {
-  color: #f472b6;
-  border-color: rgba(244, 114, 182, 0.4);
+  color: var(--rose-glint);
+  border-color: color-mix(in srgb, var(--rose-glint) 40%, transparent);
 }
 .wz-pv-type.t-scene {
   color: var(--success);
-  border-color: rgba(52, 211, 153, 0.4);
+  border-color: color-mix(in srgb, var(--success-glint) 40%, transparent);
 }
 .wz-pv-type.t-item {
   color: var(--warning);
-  border-color: rgba(251, 191, 36, 0.4);
+  border-color: color-mix(in srgb, var(--warning-glint) 40%, transparent);
 }
 .wz-pv-entities strong {
   font-size: 13.5px;
@@ -285,13 +285,13 @@
   background: var(--bg-island);
 }
 .wz-pv-line li.has-choice {
-  border-color: rgba(167, 139, 250, 0.45);
+  border-color: color-mix(in srgb, var(--dream-glint) 45%, transparent);
 }
 .wz-pv-line li.end-good {
-  border-color: rgba(240, 217, 140, 0.45);
+  border-color: color-mix(in srgb, var(--moon-glint) 45%, transparent);
 }
 .wz-pv-line li.end-bad {
-  border-color: rgba(248, 113, 113, 0.35);
+  border-color: color-mix(in srgb, var(--danger-glint) 35%, transparent);
   opacity: 0.92;
 }
 .wz-pv-shot-title {
@@ -404,7 +404,7 @@
 .wz-pr-active .wz-pr-dot {
   background: var(--grad-brand);
   border-color: transparent;
-  color: #062030;
+  color: var(--on-glint);
   animation: wz-pr-breathe 1.6s ease-in-out infinite;
 }
 .wz-pr-active .wz-pr-label {
@@ -416,7 +416,7 @@
   animation: wz-pr-flow 1.4s ease-in-out infinite alternate;
 }
 .wz-pr-fail .wz-pr-dot {
-  background: rgba(248, 113, 113, 0.15);
+  background: color-mix(in srgb, var(--danger-glint) 15%, transparent);
   border-color: var(--danger);
   color: var(--danger);
 }
@@ -426,10 +426,10 @@
 @keyframes wz-pr-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.35);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--wave-glint) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 7px rgba(34, 211, 238, 0);
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--wave-glint) 0%, transparent);
   }
 }
 @keyframes wz-pr-flow {

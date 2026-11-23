@@ -477,13 +477,13 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           onHover: (h: boolean) => setHoveredEdge(h ? key : null),
         },
         style: highlight
-          ? { stroke: "#22d3ee", strokeWidth: 3 }
+          ? { stroke: "var(--wave-glint)", strokeWidth: 3 }
           : undeclared
-            ? { stroke: "#f87171", strokeWidth: 2 }
-            : { stroke: "#5c6f8c", strokeWidth: 2 },
+            ? { stroke: "var(--danger-glint)", strokeWidth: 2 }
+            : { stroke: "var(--edge-strong)", strokeWidth: 2 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: highlight ? "#4f46e5" : undeclared ? "#dc2626" : "#64748b",
+          color: highlight ? "var(--edge-arrow-active)" : undeclared ? "var(--edge-arrow-danger)" : "var(--edge-arrow)",
         },
       };
     });
@@ -579,11 +579,11 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           focusable: false,
           selectable: false,
           style: highlight
-            ? { stroke: "#f0d98c", strokeWidth: 3 }
-            : { stroke: "#d9bd6a", strokeWidth: 2, strokeDasharray: "7 4" },
+            ? { stroke: "var(--moon-glint)", strokeWidth: 3 }
+            : { stroke: "var(--edge-choice)", strokeWidth: 2, strokeDasharray: "7 4" },
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: highlight ? "#d97706" : "#f59e0b",
+            color: highlight ? "var(--edge-choice-arrow-active)" : "var(--edge-choice-arrow)",
           },
         } satisfies Edge,
       ];
@@ -1331,7 +1331,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                   Delete 删除
                 </span>
               </Panel>
-              <Background gap={24} color="#22304a" />
+              <Background gap={24} color="var(--canvas-grid)" />
               <Controls showInteractive={false} />
               <MiniMap pannable zoomable />
             </ReactFlow>

@@ -62,6 +62,129 @@
   --shadow-card: 0 8px 24px #030a1638;
   --shadow-pop: 0 18px 60px #0006;
 }
+/*
+ * 语义色（2026-11-23，剧情长卷与作品主题 T0）。
+ * 各页样式只引用变量，不写裸色值（scripts/check-raw-colors.mjs 检查，tokens.css 除外）。
+ * 带透明度的用法写成 color-mix(in srgb, var(--x) 14%, transparent)，与原 rgba 等值。
+ * 只声明在 :root、不随 [data-surface] 切换：保持各表面现有外观。
+ * 作品主题的氛围档（ADR-053）覆盖其中的「主色」一组与 --wave 系列，其余属于平台层，不随主题变。
+ */
+:root {
+  /* 主色：实底按钮、选中、焦点（氛围档随主题） */
+  --action: #1765dc;
+  --action-hover: #1057c5;
+  --on-wave: #fff;
+  --focus-ring: #347bf3;
+  --wave-tint: #eaf2ff;
+  --wave-wash: #f6f9fe;
+  --wave-line: #a8c8f0;
+  --wave-line-strong: #97bdf2;
+  --wave-ink: #3566ac;
+  --wave-ink-mid: #4675b4;
+  --wave-ink-soft: #5786c1;
+  --wave-glint: #22d3ee;
+  --on-glint: #062030;
+
+  /* 实色上的文字、纸面、遮罩、阴影 */
+  --on-accent: #fff;
+  --paper: #fff;
+  --shade: #000;
+  --shadow-tint: #223855;
+  --scrim: #0f172a;
+  --scrim-deep: #070d16;
+  --media-bg: #000;
+  --surface-muted: #eef2f7;
+  --slate-ink: #52627d;
+
+  /* 高亮色：状态、类型、装饰，多以低透明度使用 */
+  --sky-glint: #7dd3fc;
+  --band-sky: #60b5f4;
+  --dream-glint: #a78bfa;
+  --dream-glint-soft: #c4b5fd;
+  --indigo-glint: #818cf8;
+  --indigo-glint-deep: #6366f1;
+  --success-glint: #34d399;
+  --danger-glint: #f87171;
+  --warning-glint: #fbbf24;
+  --moon-glint: #f0d98c;
+  --on-moon: #3a2f14;
+  --rose-glint: #f472b6;
+  --slate-glint: #94a3b8;
+  --folder: #d6ae69;
+
+  /* 雾面插画：封面占位、头像、横幅（浅蓝 → 浅紫） */
+  --mist-blue: #e5f1ff;
+  --mist-blue-deep: #dae9fb;
+  --mist-steel: #b9c9e4;
+  --mist-periwinkle: #eef2ff;
+  --mist-violet: #ece8fb;
+  --mist-violet-deep: #e4dff4;
+  --mist-line: #e3e8fa;
+  --mist-ink: #6b8bb6;
+  --mist-ink-soft: #7b95b6;
+  --mist-ink-muted: #647a9c;
+  --mist-ink-strong: #385681;
+  --mist-ink-slate: #4a6385;
+  --mist-ink-faint: #6682a7;
+  --hero-accent: #5d63c3;
+  --orbit-line: #b7c9f0;
+  --orbit-blue: #bfd7f5;
+  --orbit-violet: #d0c5ef;
+  --orbit-violet-line: #c3b9e9;
+
+  /* 提示条 */
+  --note-bg: #fff7e7;
+  --note-line: #eee1bf;
+  --note-ink: #95713a;
+
+  /* 夜色面板：登录页故事栏、分镜画面区、手机资产放置条 */
+  --night-sky: #0e1c3b;
+  --night-bg: #101e31;
+  --night-raised: #293d5c;
+  --night-card: #1b2434;
+  --night-edge: #2b3648;
+  --night-line: #415777;
+  --night-ink: #edf3fc;
+  --night-ink-soft: #c3d4ed;
+  --night-ink-dim: #b1c0d5;
+  --night-ink-faint: #95a9c6;
+  --night-ink-cool: #b3c6e8;
+  --night-ink-cool-faint: #9bb4d9;
+  --night-accent: #8ac9ff;
+  --night-glow-blue: #235acb;
+  --night-glow-teal: #158d99;
+
+  /* 题材缩略插画（新建作品向导） */
+  --genre-history-a: #e8d6b0;
+  --genre-history-b: #795740;
+  --genre-scifi-a: #92b5e4;
+  --genre-scifi-b: #4e517e;
+  --genre-family-a: #f3dabc;
+  --genre-family-b: #9db5a4;
+  --genre-mystery-a: #a3afbb;
+  --genre-mystery-b: #434958;
+  --genre-xianxia-a: #d7e3e2;
+  --genre-xianxia-b: #6a8b89;
+
+  /* 旧画布连线（T3 换成长卷后随旧样式删除） */
+  --edge: #93a4bd;
+  --edge-strong: #5c6f8c;
+  --edge-faint: #cbd5e1;
+  --edge-arrow: #64748b;
+  --edge-arrow-active: #4f46e5;
+  --edge-arrow-danger: #dc2626;
+  --edge-choice: #d9bd6a;
+  --edge-choice-arrow: #f59e0b;
+  --edge-choice-arrow-active: #d97706;
+  --canvas-grid: #22304a;
+
+  /* 头像底色（按用户名取模） */
+  --avatar-1: #0e7490;
+  --avatar-2: #7c66e8;
+  --avatar-3: #b45309;
+  --avatar-4: #be185d;
+  --avatar-5: #0d9488;
+}
 @media (min-width: 1800px) {
   :root {
     --page-x: 44px;

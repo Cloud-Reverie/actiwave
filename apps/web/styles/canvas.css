@@ -34,7 +34,7 @@
   background: var(--bg-island);
   border: 1px solid var(--line);
   border-radius: 999px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--shade) 12%, transparent);
 }
 
 .graph-back {
@@ -45,7 +45,7 @@
   height: 26px;
   border-radius: 50%;
   background: var(--wave);
-  color: #062030;
+  color: var(--on-glint);
   text-decoration: none;
   font-size: 14px;
   line-height: 1;
@@ -74,7 +74,7 @@
   background: var(--bg-island);
   color: var(--ink);
   font-size: 13px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--shade) 12%, transparent);
   cursor: pointer;
 }
 
@@ -89,7 +89,7 @@
   box-sizing: border-box;
   text-align: center;
   background: var(--wave);
-  color: #062030;
+  color: var(--on-glint);
   border-radius: 999px;
   padding: 6px 18px;
   font-size: 13px;
@@ -102,7 +102,7 @@
   border-radius: 10px;
   padding: 10px 12px;
   width: 230px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 8%, transparent);
   font-size: 13px;
 }
 
@@ -128,7 +128,7 @@
 
 /* 结局卡 = 分镜卡同构(仅无出边锚点);月金描边=「千章」收束点(ADR-037) */
 .graph-node-shot.ending {
-  background: rgba(240, 217, 140, 0.07);
+  background: color-mix(in srgb, var(--moon-glint) 7%, transparent);
   border-color: var(--moon);
 }
 
@@ -148,7 +148,7 @@
   padding: 10px 14px;
   background: var(--bg-island);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 8%, transparent);
   font-size: 13px;
   user-select: none;
 }
@@ -185,8 +185,8 @@
   text-align: center;
   background: linear-gradient(
     135deg,
-    rgba(34, 211, 238, 0.1),
-    rgba(34, 211, 238, 0.16)
+    color-mix(in srgb, var(--wave-glint) 10%, transparent),
+    color-mix(in srgb, var(--wave-glint) 16%, transparent)
   );
   border-color: var(--wave-bright);
 }
@@ -208,7 +208,7 @@
 
 /* 实体变量与全局变量底色区分(全局保持默认白) */
 .canvas-node.var.entity {
-  background: rgba(167, 139, 250, 0.12);
+  background: color-mix(in srgb, var(--dream-glint) 12%, transparent);
 }
 
 .canvas-node.var .canvas-var-head {
@@ -229,7 +229,7 @@
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   border: 1px solid var(--dream);
   color: var(--wave-deep);
 }
@@ -268,7 +268,7 @@
 
 /* 作品画布流光边:辉光光珠沿连线起点→终点滚动(SMIL animateMotion) */
 .canvas-flow-orb {
-  filter: drop-shadow(0 0 4px rgba(129, 140, 248, 0.9));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--indigo-glint) 90%, transparent));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -317,20 +317,20 @@
 }
 
 .canvas-entity-type.t-character {
-  background: rgba(244, 114, 182, 0.1);
-  border-color: rgba(244, 114, 182, 0.45);
-  color: #f472b6;
+  background: color-mix(in srgb, var(--rose-glint) 10%, transparent);
+  border-color: color-mix(in srgb, var(--rose-glint) 45%, transparent);
+  color: var(--rose-glint);
 }
 
 .canvas-entity-type.t-scene {
-  background: rgba(52, 211, 153, 0.08);
-  border-color: rgba(52, 211, 153, 0.45);
+  background: color-mix(in srgb, var(--success-glint) 8%, transparent);
+  border-color: color-mix(in srgb, var(--success-glint) 45%, transparent);
   color: var(--success);
 }
 
 .canvas-entity-type.t-item {
-  background: rgba(251, 191, 36, 0.08);
-  border-color: rgba(251, 191, 36, 0.45);
+  background: color-mix(in srgb, var(--warning-glint) 8%, transparent);
+  border-color: color-mix(in srgb, var(--warning-glint) 45%, transparent);
   color: var(--warning);
 }
 
@@ -403,7 +403,7 @@
 }
 
 .beats-table-grid td.editable:hover {
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
 }
 
 /* 表头圆形加号(加一拍) */
@@ -412,8 +412,8 @@
   height: 26px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid rgba(34, 211, 238, 0.28);
-  background: rgba(34, 211, 238, 0.1);
+  border: 1.5px solid color-mix(in srgb, var(--wave-glint) 28%, transparent);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   color: var(--wave-deep);
   font-size: 15px;
   line-height: 1;
@@ -426,7 +426,7 @@
 .beats-add-btn:hover {
   background: var(--wave-deep);
   border-color: var(--wave-deep);
-  color: #fff;
+  color: var(--on-wave);
 }
 
 /* 操作列:删拍(至少保留一拍时禁用) */
@@ -449,7 +449,7 @@
 
 .beat-del:hover:not(:disabled) {
   color: var(--danger);
-  background: rgba(248, 113, 113, 0.14);
+  background: color-mix(in srgb, var(--danger-glint) 14%, transparent);
 }
 
 .beat-del:disabled {
@@ -493,14 +493,14 @@
 /* @ 引用:命中实体蓝、未命中红(保存被服务端拦截) */
 .mention {
   color: var(--wave-deep);
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   border-radius: 4px;
   padding: 0 3px;
 }
 
 .mention.unknown {
   color: var(--danger);
-  background: rgba(248, 113, 113, 0.08);
+  background: color-mix(in srgb, var(--danger-glint) 8%, transparent);
 }
 
 /* @ 引用补全弹层(输入框下方,SideSheet 300px 宽内三列紧凑排布;
@@ -525,9 +525,9 @@
   gap: 6px;
   padding: 8px;
   background: var(--bg-island);
-  border: 1px solid rgba(34, 211, 238, 0.28);
+  border: 1px solid color-mix(in srgb, var(--wave-glint) 28%, transparent);
   border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 16%, transparent);
   max-height: 216px;
   overflow-y: auto;
 }
@@ -540,15 +540,15 @@
 }
 
 .mention-popover-col.t-character {
-  background: rgba(244, 114, 182, 0.1);
+  background: color-mix(in srgb, var(--rose-glint) 10%, transparent);
 }
 
 .mention-popover-col.t-scene {
-  background: rgba(52, 211, 153, 0.08);
+  background: color-mix(in srgb, var(--success-glint) 8%, transparent);
 }
 
 .mention-popover-col.t-item {
-  background: rgba(251, 191, 36, 0.08);
+  background: color-mix(in srgb, var(--warning-glint) 8%, transparent);
 }
 
 .mention-popover-col.t-custom {
@@ -564,7 +564,7 @@
 }
 
 .mention-popover-col.t-character .mention-popover-head {
-  color: #f472b6;
+  color: var(--rose-glint);
 }
 
 .mention-popover-col.t-scene .mention-popover-head {
@@ -583,7 +583,7 @@
   width: 100%;
   text-align: left;
   padding: 3px 4px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid color-mix(in srgb, var(--slate-glint) 35%, transparent);
   border-radius: 8px;
   background: var(--bg-island);
   font-size: 12px;
@@ -607,12 +607,12 @@
   justify-content: center;
   font-size: 10px;
   line-height: 1;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--ink-dim);
 }
 
 .mention-thumb.t-character {
-  background: #f472b6;
+  background: var(--rose-glint);
 }
 
 .mention-thumb.t-scene {
@@ -635,17 +635,17 @@
 }
 
 .mention-popover-col.t-character button:hover {
-  border-color: rgba(244, 114, 182, 0.45);
-  color: #f472b6;
+  border-color: color-mix(in srgb, var(--rose-glint) 45%, transparent);
+  color: var(--rose-glint);
 }
 
 .mention-popover-col.t-scene button:hover {
-  border-color: rgba(52, 211, 153, 0.45);
+  border-color: color-mix(in srgb, var(--success-glint) 45%, transparent);
   color: var(--success);
 }
 
 .mention-popover-col.t-item button:hover {
-  border-color: rgba(251, 191, 36, 0.45);
+  border-color: color-mix(in srgb, var(--warning-glint) 45%, transparent);
   color: var(--warning);
 }
 
@@ -701,7 +701,7 @@
 }
 
 .graph-panel-textarea:focus {
-  outline: 2px solid rgba(99, 102, 241, 0.35);
+  outline: 2px solid color-mix(in srgb, var(--indigo-glint-deep) 35%, transparent);
   border-color: var(--wave-bright);
 }
 
@@ -825,27 +825,27 @@
 .graph-btn.primary {
   background: var(--wave);
   border-color: var(--wave);
-  color: #fff;
+  color: var(--on-wave);
 }
 
 .graph-btn.primary:hover:not(:disabled) {
   background: var(--wave-deep);
-  color: #fff;
+  color: var(--on-wave);
 }
 
 .graph-btn.primary.attention {
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.25);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wave-glint) 25%, transparent);
 }
 
 .graph-btn.danger {
-  border-color: rgba(248, 113, 113, 0.45);
+  border-color: color-mix(in srgb, var(--danger-glint) 45%, transparent);
   color: var(--danger);
 }
 
 .graph-btn.danger:hover:not(:disabled) {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .graph-btn.ghost {
@@ -867,7 +867,7 @@
   background: var(--bg-island);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -965,8 +965,8 @@
   align-items: center;
   gap: 10px;
   padding: 8px 14px;
-  background: rgba(248, 113, 113, 0.08);
-  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: color-mix(in srgb, var(--danger-glint) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger-glint) 45%, transparent);
   color: var(--danger);
   border-radius: 10px;
   font-size: 13px;
@@ -1045,7 +1045,7 @@
   position: fixed;
   inset: 0;
   z-index: 39;
-  background: rgba(15, 23, 42, 0.1);
+  background: color-mix(in srgb, var(--scrim) 10%, transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.22s ease;
@@ -1069,7 +1069,7 @@
   flex-direction: column;
   background: var(--bg-island);
   border-left: 1px solid var(--line);
-  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.1);
+  box-shadow: -8px 0 24px color-mix(in srgb, var(--scrim) 10%, transparent);
   transform: translateX(100%);
   transition: transform 0.22s ease;
   pointer-events: none;
@@ -1129,7 +1129,7 @@
   background: var(--bg-island);
   border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 14%, transparent);
   padding: 4px;
 }
 
@@ -1145,7 +1145,7 @@
 }
 
 .graph-contextmenu button:hover:not(:disabled) {
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   color: var(--wave);
 }
 
@@ -1162,8 +1162,8 @@
 }
 
 .graph-confirm {
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid color-mix(in srgb, var(--warning-glint) 45%, transparent);
+  background: color-mix(in srgb, var(--warning-glint) 8%, transparent);
   border-radius: 10px;
   padding: 10px;
   font-size: 12px;
@@ -1222,19 +1222,19 @@
 .canvas-ball.active {
   background: var(--wave);
   border-color: var(--wave);
-  color: #062030;
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.25);
+  color: var(--on-glint);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wave-glint) 25%, transparent);
 }
 .canvas-ball.active[data-kind="graph"] {
   background: linear-gradient(135deg, var(--wave), var(--dream));
   border-color: transparent;
-  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.28);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dream-glint) 28%, transparent);
 }
 .canvas-ball.active[data-kind="shot"] {
   background: var(--moon);
   border-color: var(--moon);
-  color: #3a2f14;
-  box-shadow: 0 0 0 3px rgba(240, 217, 140, 0.25);
+  color: var(--on-moon);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--moon-glint) 25%, transparent);
 }
 
 /* 当前境名标签(悬浮球右侧) */

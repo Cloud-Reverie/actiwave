@@ -277,7 +277,7 @@ function CodexContent() {
   // ---------- 边:实体卡连向中心(流光;方位随相对位置) ----------
   const edges = useMemo<Edge[]>(() => {
     void nodes;
-    const marker = { type: "arrowclosed" as const, color: "#64748b" };
+    const marker = { type: "arrowclosed" as const, color: "var(--edge-arrow)" };
     return entities.map((e) => {
       const h = entityHandleOf(e.type);
       const targetHandle =
@@ -295,7 +295,7 @@ function CodexContent() {
         target: "hub",
         sourceHandle: h.id,
         targetHandle,
-        style: { stroke: "#93a4bd", strokeWidth: 2 },
+        style: { stroke: "var(--edge)", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -380,7 +380,7 @@ function CodexContent() {
                 拖动卡片自由布局
               </span>
             </Panel>
-            <Background gap={24} color="#22304a" />
+            <Background gap={24} color="var(--canvas-grid)" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

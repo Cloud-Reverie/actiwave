@@ -36,7 +36,7 @@
 }
 .overview-cover-fallback {
   aspect-ratio: 16/9;
-  background: linear-gradient(120deg, #dfefff, #ebe4fa);
+  background: linear-gradient(120deg, var(--mist-blue), var(--mist-violet));
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -48,15 +48,15 @@
 .overview-cover-fallback span {
   font-size: 9px;
   letter-spacing: 0.2em;
-  color: #6688b4;
+  color: var(--mist-ink);
 }
 .overview-cover-fallback strong {
   font-size: clamp(24px, 2.3vw, 42px);
-  color: #38517b;
+  color: var(--mist-ink-strong);
 }
 .overview-cover-fallback small {
   font-size: 12px;
-  color: #6886ac;
+  color: var(--mist-ink);
 }
 .overview-cover-info {
   display: flex;

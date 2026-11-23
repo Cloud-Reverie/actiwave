@@ -47,6 +47,19 @@ UI_TEST_ISOLATED=1 pnpm --filter @actiwave/web test:ui
 
 默认结果输出至仓库外 `../tmp/ui-browser-results`（相对 `code/` 仓库根）；仅失败截图 / trace，录像关闭。可用 `UI_TEST_OUTPUT` 改到另一个仓库外目录。缺价、预算待核对、渠道协议与构建机离线的服务端分支还需结合全量集成测试，不能单靠页面截图断言。
 
+### 平台截图矩阵
+
+`e2e/visual-matrix.pw.ts` 在桌面（1440）与手机（390）两种宽度下截取 30 个页面，用来确认样式重构没有改变外观。只在设置 `UI_VISUAL_DIR` 时运行，基线放在该仓库外目录。它依赖隔离库里 seed 的管理员与演示作品「雾都疑云」：
+
+```bash
+UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<仓库外目录> UI_VISUAL_ADMIN_PASSWORD=<seed 时的管理员密码> \
+  pnpm --filter @actiwave/web exec playwright test e2e/visual-matrix.pw.ts --update-snapshots   # 改动前生成基线
+UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> UI_VISUAL_ADMIN_PASSWORD=<同上> UI_VISUAL_THRESHOLD=0.03 \
+  pnpm --filter @actiwave/web exec playwright test e2e/visual-matrix.pw.ts                      # 改动后比对
+```
+
+`UI_VISUAL_THRESHOLD` 是逐像素色差阈值，默认 0.2 会放过浅色底上的细微色相变化；审计颜色时用 0.03。监控页的实时数值、Next 开发角标会被隐藏，SVG 动画停在起点。
+
 ## 媒体容量与真实备份恢复
 
 先构建server，或显式设置RESTORE_SERVER_ENTRY为隔离构建的dist/main.js。TEST_POSTGRES_CONTAINER必须指向上述Postgres17容器，供pg_dump/psql使用；CI由service id自动注入。没有此配置会明确跳过真实备份恢复测试，不能据此宣称恢复通过。

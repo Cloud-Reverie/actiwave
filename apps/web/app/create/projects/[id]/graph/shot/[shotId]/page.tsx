@@ -891,9 +891,9 @@ function ShotEditor() {
   // ---------- 边:资产→分镜卡(汇入顶锚),分镜卡→表(底锚出),选择卡→beat 行/变量卡(ADR-023) ----------
   const edges = useMemo<Edge[]>(() => {
     void nodes;
-    const marker = { type: "arrowclosed" as const, color: "#64748b" };
-    const choiceMarker = { type: "arrowclosed" as const, color: "#f59e0b" };
-    const varMarker = { type: "arrowclosed" as const, color: "#94a3b8" };
+    const marker = { type: "arrowclosed" as const, color: "var(--edge-arrow)" };
+    const choiceMarker = { type: "arrowclosed" as const, color: "var(--edge-choice-arrow)" };
+    const varMarker = { type: "arrowclosed" as const, color: "var(--slate-glint)" };
     return [
       ...referenced.map((e) => ({
         id: `asset:${e.slug}->shot`,
@@ -902,7 +902,7 @@ function ShotEditor() {
         target: "shot",
         sourceHandle: "b",
         targetHandle: "in-b",
-        style: { stroke: "#93a4bd", strokeWidth: 2 },
+        style: { stroke: "var(--edge)", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -914,7 +914,7 @@ function ShotEditor() {
         target: "table",
         sourceHandle: "out-b",
         targetHandle: "t",
-        style: { stroke: "#7dd3fc", strokeWidth: 2 },
+        style: { stroke: "var(--sky-glint)", strokeWidth: 2 },
         markerEnd: marker,
         deletable: false,
         focusable: false,
@@ -931,7 +931,7 @@ function ShotEditor() {
             target: "table",
             targetHandle: `row-${row}`,
             style: {
-              stroke: "#d9bd6a",
+              stroke: "var(--edge-choice)",
               strokeWidth: 2,
               strokeDasharray: "6 3",
             },
@@ -954,7 +954,7 @@ function ShotEditor() {
             target: `choice:${card.id}`,
             targetHandle: "l",
             style: {
-              stroke: "#93a4bd",
+              stroke: "var(--edge)",
               strokeWidth: 1.6,
               strokeDasharray: "2 4",
             },
@@ -1168,7 +1168,7 @@ function ShotEditor() {
                 自动布局展示关联卡并整图入屏 · 双击资产卡进设定集
               </span>
             </Panel>
-            <Background gap={24} color="#22304a" />
+            <Background gap={24} color="var(--canvas-grid)" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

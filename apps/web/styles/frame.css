@@ -60,7 +60,7 @@ p {
   display: none;
 }
 .site-nav .nav-create {
-  color: white;
+  color: var(--on-accent);
 }
 .site-nav .header-search {
   display: flex;
@@ -124,12 +124,12 @@ p {
   display: flex;
   align-items: center;
   border-top: 1px solid var(--line);
-  background: #f9fbfe;
+  background: var(--wave-wash);
   font-size: 10px;
 }
 .site-footer .ft-slogan {
   font-size: 10px;
-  color: #6682a7;
+  color: var(--mist-ink-faint);
 }
 .admin-shell {
   flex: 1;
@@ -178,8 +178,8 @@ p {
   gap: 10px;
 }
 .admin-menu-item.active {
-  color: #1760cc;
-  background: #eaf2ff;
+  color: var(--action);
+  background: var(--wave-tint);
   font-weight: 600;
 }
 .admin-menu-item:hover {
@@ -200,11 +200,11 @@ p {
 .sidebar-invite {
   margin-top: auto;
   padding: 16px 12px;
-  border: 1px solid #e2e6f8;
+  border: 1px solid var(--mist-line);
   border-radius: 12px;
-  background: linear-gradient(130deg, #edf9ff, #f4eeff);
+  background: linear-gradient(130deg, var(--mist-blue), var(--mist-violet));
   font-size: 12px;
-  color: #4a6385;
+  color: var(--mist-ink-slate);
 }
 .sidebar-invite p {
   margin: 7px 0 12px;
@@ -309,14 +309,14 @@ p {
 }
 .btn-primary,
 button[type="submit"] {
-  background: #1765dc;
-  color: white;
-  border-color: #1765dc;
+  background: var(--action);
+  color: var(--on-wave);
+  border-color: var(--action);
 }
 .btn-primary:hover,
 button[type="submit"]:hover {
-  background: #1057c5;
-  color: white;
+  background: var(--action-hover);
+  color: var(--on-wave);
 }
 .btn {
   border-radius: 9px;
@@ -341,15 +341,15 @@ button:disabled {
   left: 16px;
   top: -60px;
   z-index: 1000;
-  background: white;
+  background: var(--paper);
   padding: 12px;
-  color: #1765dc;
+  color: var(--action);
 }
 .skip-link:focus {
   top: 10px;
 }
 :focus-visible {
-  outline: 3px solid #347bf3;
+  outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
 button,
@@ -459,7 +459,7 @@ a {
     position: fixed;
     inset: var(--header-h) 0 var(--footer-h);
     z-index: 79;
-    background: #10203355;
+    background: color-mix(in srgb, var(--night-bg) 33.33%, transparent);
     border: 0;
     border-radius: 0;
   }

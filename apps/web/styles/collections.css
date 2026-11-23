@@ -149,8 +149,8 @@
 .proj-card.clickable:hover,
 .work-card:hover {
   transform: none;
-  border-color: #a8c8f0;
-  box-shadow: 0 8px 24px #22385512;
+  border-color: var(--wave-line);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-tint) 7.06%, transparent);
 }
 .proj-card-cover-wrap,
 .work-card-media {
@@ -172,13 +172,13 @@
 .work-card-cover.fallback {
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #e5f1ff, #ece8fb);
-  color: #6b8bb6;
+  background: linear-gradient(135deg, var(--mist-blue), var(--mist-violet));
+  color: var(--mist-ink);
 }
 .proj-card-cover.fallback span,
 .work-card-cover.fallback span {
   font-size: 30px;
-  color: #6b8bb6;
+  color: var(--mist-ink);
 }
 .proj-card-body,
 .work-card-body {

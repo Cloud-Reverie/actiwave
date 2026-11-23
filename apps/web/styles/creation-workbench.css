@@ -64,7 +64,7 @@
 }
 .wz-steps li.active .wz-step-dot {
   background: var(--wave);
-  color: white;
+  color: var(--on-wave);
 }
 .creation-step-body {
   flex: 1;
@@ -101,7 +101,7 @@
   color: var(--ink-faint);
 }
 .wz-field textarea {
-  background: #fbfcff;
+  background: var(--wave-wash);
   min-height: 130px;
   padding: 16px;
   font-size: 14px;
@@ -129,7 +129,7 @@
 .wz-style-card {
   padding: 0 0 14px;
   overflow: hidden;
-  background: white;
+  background: var(--paper);
   border: 1px solid var(--line);
   gap: 5px;
   color: var(--ink);
@@ -137,7 +137,7 @@
 }
 .wz-style-card.selected {
   border-color: var(--wave);
-  background: #f2f7ff;
+  background: var(--wave-wash);
   box-shadow: 0 0 0 1px var(--wave);
 }
 .wz-style-name {
@@ -154,31 +154,31 @@
   place-items: center;
   width: 100%;
   height: 85px;
-  background: linear-gradient(135deg, #dbe9f8, #b9c9e4);
-  color: #ffffffbd;
+  background: linear-gradient(135deg, var(--mist-blue-deep), var(--mist-steel));
+  color: color-mix(in srgb, var(--on-accent) 74.12%, transparent);
   font-size: 37px;
   font-family: serif;
 }
 .style-palace .style-art,
 .style-history .style-art {
-  background: linear-gradient(130deg, #e8d6b0, #795740);
+  background: linear-gradient(130deg, var(--genre-history-a), var(--genre-history-b));
 }
 .style-cyberpunk .style-art,
 .style-scifi .style-art {
-  background: linear-gradient(130deg, #92b5e4, #4e517e);
+  background: linear-gradient(130deg, var(--genre-scifi-a), var(--genre-scifi-b));
 }
 .style-warm .style-art,
 .style-campus .style-art,
 .style-family .style-art {
-  background: linear-gradient(130deg, #f3dabc, #9db5a4);
+  background: linear-gradient(130deg, var(--genre-family-a), var(--genre-family-b));
 }
 .style-horror .style-art,
 .style-mystery .style-art {
-  background: linear-gradient(130deg, #a3afbb, #434958);
+  background: linear-gradient(130deg, var(--genre-mystery-a), var(--genre-mystery-b));
 }
 .style-wuxia .style-art,
 .style-xianxia .style-art {
-  background: linear-gradient(130deg, #d7e3e2, #6a8b89);
+  background: linear-gradient(130deg, var(--genre-xianxia-a), var(--genre-xianxia-b));
 }
 .creation-companion {
   min-width: 0;
@@ -219,7 +219,7 @@
 .creation-atmosphere {
   flex: 1 0 250px;
   border-radius: 16px;
-  background: linear-gradient(145deg, #e8f2ff, #e9e8fa);
+  background: linear-gradient(145deg, var(--mist-blue), var(--mist-violet));
   padding: 30px;
   display: flex;
   flex-direction: column;
@@ -231,18 +231,18 @@
   font-size: 24px;
   line-height: 1.6;
   letter-spacing: -0.02em;
-  color: #385681;
+  color: var(--mist-ink-strong);
   margin: 20px 0 12px;
 }
 .creation-atmosphere p {
   font-size: 12px;
   line-height: 1.8;
-  color: #647a9c;
+  color: var(--mist-ink-muted);
 }
 .creation-atmosphere > span {
   font-size: 9px;
   letter-spacing: 0.22em;
-  color: #798fb1;
+  color: var(--mist-ink-soft);
   margin-top: 20px;
 }
 .creation-tip {

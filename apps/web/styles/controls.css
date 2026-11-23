@@ -34,7 +34,7 @@
 
 .select-trigger:focus-visible,
 .select-trigger.open {
-  outline: 2px solid rgba(34, 211, 238, 0.45);
+  outline: 2px solid color-mix(in srgb, var(--wave-glint) 45%, transparent);
   outline-offset: 1px;
 }
 
@@ -130,7 +130,7 @@
 }
 
 .select-option.selected.active {
-  background: rgba(34, 211, 238, 0.14);
+  background: color-mix(in srgb, var(--wave-glint) 14%, transparent);
 }
 
 .select-option.disabled {
@@ -151,7 +151,7 @@ button {
   border: 0;
   border-radius: 8px;
   background: var(--grad-brand);
-  color: #062030;
+  color: var(--on-glint);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -385,7 +385,7 @@ button.ghost {
 
 .asset-project-card:hover {
   border-color: var(--wave);
-  box-shadow: 0 1px 6px rgba(34, 211, 238, 0.15);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--wave-glint) 15%, transparent);
 }
 
 .asset-project-card h4 {
@@ -428,7 +428,7 @@ button.ghost {
 }
 
 .asset-crumb-item:hover:not(:disabled) {
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
 }
 
 .asset-crumb-item:disabled {
@@ -444,8 +444,8 @@ button.ghost {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.45);
-  background: rgba(52, 211, 153, 0.08);
+  border: 1px solid color-mix(in srgb, var(--success-glint) 45%, transparent);
+  background: color-mix(in srgb, var(--success-glint) 8%, transparent);
   color: var(--success);
   font-size: 11.5px;
 }
@@ -550,7 +550,7 @@ button.ghost {
 
 .asset-file-card.pickable:hover {
   border-color: var(--wave);
-  box-shadow: 0 1px 8px rgba(34, 211, 238, 0.25);
+  box-shadow: 0 1px 8px color-mix(in srgb, var(--wave-glint) 25%, transparent);
 }
 
 .asset-file-card-caption {
@@ -587,7 +587,7 @@ button.ghost {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(15, 23, 42, 0.35);
+  background: color-mix(in srgb, var(--scrim) 35%, transparent);
   display: grid;
   place-items: center;
 }
@@ -600,7 +600,7 @@ button.ghost {
   background: var(--bg-island);
   border-radius: 12px;
   border: 1px solid var(--line);
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--scrim) 18%, transparent);
   padding: 14px 16px 16px;
 }
 
@@ -644,7 +644,7 @@ button.ghost {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(15, 23, 42, 0.4);
+  background: color-mix(in srgb, var(--scrim) 40%, transparent);
   display: grid;
   place-items: center;
 }
@@ -653,7 +653,7 @@ button.ghost {
   background: var(--bg-island);
   border-radius: 12px;
   border: 1px solid var(--line);
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--scrim) 20%, transparent);
   padding: 14px 16px 16px;
 }
 
@@ -779,7 +779,7 @@ button.ghost {
 
 .entity-slot-row.focus {
   border-color: var(--wave);
-  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.18);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wave-glint) 18%, transparent);
 }
 
 .entity-slot-thumb {
@@ -838,7 +838,7 @@ button.ghost {
   flex-direction: column;
   background: var(--bg-island);
   border-left: 1px solid var(--line);
-  box-shadow: -6px 0 24px rgba(15, 23, 42, 0.12);
+  box-shadow: -6px 0 24px color-mix(in srgb, var(--scrim) 12%, transparent);
   transition: right 0.22s ease;
 }
 .asset-dock-inner {
@@ -951,7 +951,7 @@ button.ghost {
   aspect-ratio: 1;
   object-fit: cover;
   display: block;
-  background: #000;
+  background: var(--media-bg);
   pointer-events: none;
 }
 .asset-file-card[draggable="true"] {
@@ -981,7 +981,7 @@ button.ghost {
   color: var(--ink);
   font-size: 13px;
   cursor: pointer;
-  box-shadow: -2px 0 10px rgba(15, 23, 42, 0.12);
+  box-shadow: -2px 0 10px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 .asset-dock-tab:hover {
   color: var(--wave-bright);

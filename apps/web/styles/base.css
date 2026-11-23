@@ -27,9 +27,9 @@
 }
 .btn-primary {
   background: var(--grad-brand);
-  color: #062030;
+  color: var(--on-glint);
   font-weight: 600;
-  box-shadow: 0 4px 18px rgba(34, 211, 238, 0.22);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--wave-glint) 22%, transparent);
 }
 .btn-primary:hover {
   filter: brightness(1.12);
@@ -46,7 +46,7 @@
 }
 .btn-violet {
   background: linear-gradient(135deg, var(--dream), var(--dream-deep));
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn-violet:hover {
@@ -56,10 +56,10 @@
 .btn-danger {
   background: transparent;
   color: var(--danger);
-  border: 1px solid rgba(248, 113, 113, 0.4);
+  border: 1px solid color-mix(in srgb, var(--danger-glint) 40%, transparent);
 }
 .btn-danger:hover {
-  background: rgba(248, 113, 113, 0.08);
+  background: color-mix(in srgb, var(--danger-glint) 8%, transparent);
 }
 .btn:disabled,
 .btn.disabled {
@@ -227,7 +227,7 @@ body {
 }
 
 .avatar-fallback {
-  color: #fff;
+  color: var(--on-accent);
   font-size: 15px;
   font-weight: 600;
 }
@@ -260,7 +260,7 @@ body {
   background: var(--bg-island);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 8%, transparent);
   opacity: 0;
   visibility: hidden;
   transform: translateY(-4px);

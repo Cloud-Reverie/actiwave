@@ -197,7 +197,7 @@
     padding: 0 5px;
     border-radius: 9px;
     background: var(--wave);
-    color: #fff;
+    color: var(--on-wave);
     font-size: 11px;
     font-weight: 700;
     display: inline-flex;
@@ -406,8 +406,8 @@
   gap: 12px;
   padding: 10px 10px 10px 16px;
   border-radius: 14px;
-  background: #102033;
-  color: #edf3fc;
+  background: var(--night-bg);
+  color: var(--night-ink);
   box-shadow: var(--shadow-pop);
 }
 .asset-place-bar > span {
@@ -425,13 +425,13 @@
 }
 .asset-place-bar small {
   font-size: 12px;
-  color: #b1c0d5;
+  color: var(--night-ink-dim);
 }
 .asset-place-bar .btn {
   flex: none;
   background: transparent;
-  color: #edf3fc;
-  border-color: #415777;
+  color: var(--night-ink);
+  border-color: var(--night-line);
 }
 
 /* 手机竖屏 + 横屏:资产栏是底部抽屉,入口是右下角的小按钮 */
@@ -447,7 +447,7 @@
     border-left: 0;
     border-top: 1px solid var(--line);
     border-radius: 16px 16px 0 0;
-    box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.18);
+    box-shadow: 0 -12px 40px color-mix(in srgb, var(--scrim) 18%, transparent);
     padding-bottom: env(safe-area-inset-bottom);
     transition: none;
   }
@@ -640,8 +640,8 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: calc(58px + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
-    background: #fff;
-    border-top: 1px solid #e4eaf2;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
     z-index: 20;
   }
   .project-tabbar a {
@@ -652,11 +652,11 @@
     gap: 3px;
     min-height: 56px;
     font-size: 11px;
-    color: #4f5d73;
+    color: var(--slate-ink);
     text-decoration: none;
   }
   .project-tabbar a.active {
-    color: #1765dc;
+    color: var(--action);
     font-weight: 700;
   }
   /* 有底部标签时,页内的模块标签行与侧栏里的「当前作品」重复,收起 */

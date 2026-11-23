@@ -312,7 +312,7 @@ function ExportSection({
     <div
       style={{
         marginTop: 18,
-        borderTop: "1px solid var(--line, #2a3340)",
+        borderTop: "1px solid var(--line)",
         paddingTop: 14,
       }}
     >

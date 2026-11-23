@@ -661,7 +661,7 @@ export default function ProjectCanvasPage() {
                 右键画布:放弃未保存的修改
               </span>
             </Panel>
-            <Background gap={24} color="#22304a" />
+            <Background gap={24} color="var(--canvas-grid)" />
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable />
           </ReactFlow>

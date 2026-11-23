@@ -9,7 +9,7 @@ import { isImmersivePath } from "@/lib/immersive";
 import { useToken } from "@/lib/token";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
-const AVATAR_COLORS = ["#0e7490", "#7c66e8", "#b45309", "#be185d", "#0d9488"];
+const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
 
 function pickColor(seed: string): string {
   let hash = 0;

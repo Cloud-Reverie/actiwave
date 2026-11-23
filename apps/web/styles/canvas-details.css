@@ -188,7 +188,7 @@
 }
 .var-kind-opt.active {
   border-color: var(--wave-bright);
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   color: var(--wave-deep);
   font-weight: 600;
 }
@@ -271,7 +271,7 @@
 }
 .var-owner-row:hover:not(:disabled) {
   border-color: var(--wave-bright);
-  background: rgba(167, 139, 250, 0.12);
+  background: color-mix(in srgb, var(--dream-glint) 12%, transparent);
 }
 .var-owner-row:disabled {
   cursor: default;
@@ -282,7 +282,7 @@
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(34, 211, 238, 0.1);
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
   border: 1px solid var(--dream);
   color: var(--wave-deep);
 }
@@ -307,31 +307,31 @@
     radial-gradient(
       circle at 24% 30%,
       transparent 118px,
-      rgba(34, 211, 238, 0.05) 119px,
+      color-mix(in srgb, var(--wave-glint) 5%, transparent) 119px,
       transparent 121px
     ),
     radial-gradient(
       circle at 24% 30%,
       transparent 218px,
-      rgba(34, 211, 238, 0.038) 219px,
+      color-mix(in srgb, var(--wave-glint) 3.8%, transparent) 219px,
       transparent 221px
     ),
     radial-gradient(
       circle at 24% 30%,
       transparent 338px,
-      rgba(34, 211, 238, 0.028) 339px,
+      color-mix(in srgb, var(--wave-glint) 2.8%, transparent) 339px,
       transparent 341px
     ),
     radial-gradient(
       circle at 78% 72%,
       transparent 140px,
-      rgba(34, 211, 238, 0.04) 141px,
+      color-mix(in srgb, var(--wave-glint) 4%, transparent) 141px,
       transparent 143px
     ),
     radial-gradient(
       circle at 78% 72%,
       transparent 260px,
-      rgba(34, 211, 238, 0.03) 261px,
+      color-mix(in srgb, var(--wave-glint) 3%, transparent) 261px,
       transparent 263px
     );
 }
@@ -341,7 +341,7 @@
   background: repeating-linear-gradient(
     115deg,
     transparent 0 46px,
-    rgba(34, 211, 238, 0.022) 46px 48px
+    color-mix(in srgb, var(--wave-glint) 2.2%, transparent) 46px 48px
   );
 }
 
@@ -379,7 +379,7 @@
   overflow: hidden;
 }
 .graph-page .react-flow__minimap-mask {
-  fill: rgba(7, 13, 22, 0.7);
+  fill: color-mix(in srgb, var(--scrim-deep) 70%, transparent);
 }
 .graph-page .react-flow__minimap-node {
   fill: var(--bg-island-2);
@@ -400,16 +400,16 @@
   margin: 10px 0;
   padding: 14px 16px;
   border-radius: var(--r-md);
-  border: 1px solid rgba(240, 217, 140, 0.35);
+  border: 1px solid color-mix(in srgb, var(--moon-glint) 35%, transparent);
   background:
     radial-gradient(
       240px 90px at 50% 130%,
-      rgba(34, 211, 238, 0.14),
+      color-mix(in srgb, var(--wave-glint) 14%, transparent),
       transparent 70%
     ),
     radial-gradient(
       200px 80px at 50% -30%,
-      rgba(167, 139, 250, 0.12),
+      color-mix(in srgb, var(--dream-glint) 12%, transparent),
       transparent 70%
     ),
     var(--bg-deep);

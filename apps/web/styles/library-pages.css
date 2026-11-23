@@ -43,7 +43,7 @@
 }
 .asset-folder-entry span {
   font-size: 24px;
-  color: #d6ae69;
+  color: var(--folder);
 }
 .asset-folder-entry small {
   font-size: 10px;
@@ -55,7 +55,7 @@
 }
 .asset-content-card .proj-card-cover {
   object-fit: contain;
-  background: #eef2f7;
+  background: var(--surface-muted);
 }
 .asset-content-card .proj-card-cover.fallback span {
   font-size: 14px;

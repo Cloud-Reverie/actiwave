@@ -31,6 +31,19 @@
 
 不直接把一组深色十六进制色值批量换成浅色；控件使用语义 token，影像、品牌素材与状态色保持自己的语义。
 
+页面样式与组件**不写裸色值**（十六进制、`rgb()`、`white` 等），一律引用 `tokens.css` 的变量；需要透明度时写 `color-mix(in srgb, var(--x) 14%, transparent)`。缺少合适的变量就先在 `tokens.css` 新增并起语义名。`pnpm check:colors` 在 CI 中检查（`tokens.css` 与 `url()` 内的 data URI 除外）。
+
+`tokens.css` 的「语义色」段只声明在 `:root`，不随表面切换，按用途分组：
+
+| 分组 | 变量 | 说明 |
+| --- | --- | --- |
+| 主色 | `--action`、`--action-hover`、`--on-wave`、`--focus-ring`、`--wave-tint`、`--wave-wash`、`--wave-line*`、`--wave-ink*`、`--wave-glint`、`--on-glint` | 实底按钮、选中、焦点、主色浅底与文字。作品主题的氛围档（ADR-053）覆盖这一组 |
+| 平台中性 | `--on-accent`、`--paper`、`--shade`、`--shadow-tint`、`--scrim*`、`--media-bg`、`--surface-muted`、`--slate-ink` | 实色上的文字、纸面、遮罩与阴影 |
+| 高亮 | `--*-glint`、`--band-sky`、`--folder`、`--on-moon` | 状态、类型与装饰，多以低透明度使用 |
+| 雾面插画 | `--mist-*`、`--orbit-*`、`--hero-accent` | 封面占位、头像、首页横幅 |
+| 夜色面板 | `--night-*` | 登录页故事栏、分镜画面区、手机资产放置条 |
+| 其他 | `--note-*`、`--genre-*`、`--edge*`、`--canvas-grid`、`--avatar-1…5` | 提示条、题材插画、旧画布连线（T3 后删除）、头像底色 |
+
 ## 3. 字体、间距和动效
 
 使用既有展示字体与系统中文字体，不引入大型中文字体包。页面标题一般 24–30 px，表单正文 13–14 px。页边距随分辨率调整为 17 / 24 / 34 / 44 px；宽屏增加内容列数，页面没有全局最大宽度。
@@ -106,3 +119,5 @@
 `globals.css` 仅导入 token、基础控件、框架、集合及各页面样式。既有画布细节按域保留，业务控制器不依赖颜色或元素尺寸。新增页面优先复用布局和控件，不再各自扣减视口高度。
 
 验收须使用真实 Next 页面和隔离 API；覆盖 31 个路由文件、320–5120 px 与短屏、保存 / 冲突 / 权限、发布 / 播放、焦点与滚动。原型截图不是生产验收证据。
+
+改动平台样式（如替换 token、加作品主题）时，用截图矩阵 `e2e/visual-matrix.pw.ts` 比对改动前后的 30 个页面（桌面与手机各一套），用法见 [testing.md](../development/testing.md)。

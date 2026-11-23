@@ -14,6 +14,10 @@ export default defineConfig({
   timeout: 60_000,
   outputDir: process.env.UI_TEST_OUTPUT ?? "../../../tmp/ui-browser-results",
   reporter: [["list"]],
+  // 截图矩阵（e2e/visual-matrix.pw.ts）的基线放在仓库外
+  ...(process.env.UI_VISUAL_DIR
+    ? { snapshotPathTemplate: `${process.env.UI_VISUAL_DIR}/{arg}{ext}` }
+    : {}),
   use: {
     baseURL,
     navigationTimeout: 25_000,

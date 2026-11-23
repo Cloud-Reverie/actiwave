@@ -56,7 +56,7 @@
 }
 .work-card:hover {
   transform: translateY(-4px);
-  border-color: rgba(34, 211, 238, 0.4);
+  border-color: color-mix(in srgb, var(--wave-glint) 40%, transparent);
   box-shadow: var(--shadow-card), var(--glow-wave);
 }
 /* hover 浪涌:封面底部浪青渐变线自左扫入 */
@@ -86,8 +86,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(140deg, #1b2434, #2b3a55);
-  color: rgba(232, 236, 241, 0.5);
+  background: linear-gradient(140deg, var(--night-card), var(--night-raised));
+  color: color-mix(in srgb, var(--night-ink) 50%, transparent);
   font-size: 40px;
   letter-spacing: 8px;
 }
@@ -163,9 +163,9 @@
   max-width: calc(100% - 16px);
   padding: 3px 10px;
   border-radius: var(--r-pill);
-  background: rgba(7, 13, 22, 0.78);
+  background: color-mix(in srgb, var(--scrim-deep) 78%, transparent);
   backdrop-filter: blur(6px);
-  border: 1px solid rgba(167, 139, 250, 0.45);
+  border: 1px solid color-mix(in srgb, var(--dream-glint) 45%, transparent);
   color: var(--dream);
   font-size: 11px;
   letter-spacing: 0.3px;
@@ -179,7 +179,7 @@
 }
 .work-remix-badge a:hover {
   text-decoration: underline;
-  color: #c4b5fd;
+  color: var(--dream-glint-soft);
 }
 .remix-wrap {
   display: flex;
@@ -192,7 +192,7 @@
 }
 .remix-hint {
   font-size: 11px;
-  color: rgba(248, 113, 113, 0.45);
+  color: color-mix(in srgb, var(--danger-glint) 45%, transparent);
   line-height: 1.3;
 }
 
@@ -201,7 +201,7 @@
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(8, 12, 20, 0.62);
+  background: color-mix(in srgb, var(--scrim-deep) 62%, transparent);
   display: grid;
   place-items: center;
 }
@@ -210,7 +210,7 @@
   background: var(--bg-deep);
   border: 1px solid var(--line-strong);
   border-radius: 14px;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 18px 60px color-mix(in srgb, var(--shade) 50%, transparent);
   padding: 14px 16px 16px;
 }
 .dl-modal-head {
@@ -271,7 +271,7 @@
 }
 .dl-row-desc {
   font-size: 12px;
-  color: rgba(232, 236, 241, 0.5);
+  color: color-mix(in srgb, var(--night-ink) 50%, transparent);
 }
 .dl-row-action {
   font-size: 13px;
