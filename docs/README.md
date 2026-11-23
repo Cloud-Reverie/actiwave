@@ -11,7 +11,7 @@ AI 原生互动影游创作与发布平台。本目录是项目文档的唯一�
 | 改剧本格式或播放器 | [product/content-model.md](product/content-model.md) | [architecture/runtime-and-export.md](architecture/runtime-and-export.md) |
 | 改 AI 生成、预算 | [architecture/generation.md](architecture/generation.md) | [protocols/task.md](protocols/task.md)、[protocols/budget.md](protocols/budget.md) |
 | 发布上线、排障 | [operations/deploy.md](operations/deploy.md) | [operations/troubleshooting.md](operations/troubleshooting.md)、[operations/backup-and-recovery.md](operations/backup-and-recovery.md) |
-| 做界面 | [design/design-system.md](design/design-system.md) | 工作区 `artifact/design-update-2026-11-15/`（设计稿 v2.6） |
+| 做界面 | [design/design-system.md](design/design-system.md) | 工作区 `artifact/design-update-2026-11-15/`（设计稿 v2.6）；剧情画布与作品主题的目标规格 [design/story-scroll-and-themes.md](design/story-scroll-and-themes.md)（ADR-053，待实现） |
 
 ## 目录
 
