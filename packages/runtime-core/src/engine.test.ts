@@ -10,6 +10,7 @@ import {
   serialize,
   transition,
   ENGINE_VERSION,
+  normalizeGallery,
   type EngineState,
   type PlayBundle,
 } from "./engine";
@@ -438,5 +439,37 @@ describe("纯度约束", () => {
         .replace(/\/\/.*$/gm, "");
       expect(src, `${f} 不应引用浏览器/Node 专属 API`).not.toMatch(/\bwindow\b|\bdocument\b|localStorage|sessionStorage/);
     }
+  });
+});
+
+describe("发布包可选字段(ADR-053)", () => {
+  /** 一局从开始推进到结束,记录全部指令 */
+  function playThrough(bundle: PlayBundle) {
+    let { state, commands } = newGame(bundle);
+    const log = [...commands];
+    for (let i = 0; i < 40 && state.phase !== "ended"; i++) {
+      const event = state.phase === "choices" ? { type: "SELECT_OPTION" as const, optionId: "optB" } : { type: "ADVANCE" as const };
+      ({ state, commands } = transition(state, event, bundle));
+      log.push(...commands);
+    }
+    return { state, log };
+  }
+
+  it("带主题、回廊、排布、缩略图、简介的新包与旧包播放结果完全一致", () => {
+    const old = singleLineBundle();
+    const fresh: PlayBundle = {
+      ...old,
+      theme: { version: 1, name: "霓虹", source: "preset", preset: "neon" } as never,
+      gallery: { enabled: false, spoiler: "open" },
+      storylines: old.storylines.map((l) => ({ ...l, layout: { nodes: { st: { x: 0, y: 0 } } } })),
+      shots: Object.fromEntries(Object.entries(old.shots).map(([k, v]) => [k, { ...v, thumbUrl: `/thumb/${k}.jpg`, summary: "简介" }])),
+    };
+    expect(playThrough(fresh)).toEqual(playThrough(old));
+  });
+
+  it("normalizeGallery:缺省或非法时开启、全隐藏", () => {
+    expect(normalizeGallery(undefined)).toEqual({ enabled: true, spoiler: "hidden" });
+    expect(normalizeGallery({ enabled: false, spoiler: "names" })).toEqual({ enabled: false, spoiler: "names" });
+    expect(normalizeGallery({ enabled: "no", spoiler: "all" })).toEqual({ enabled: true, spoiler: "hidden" });
   });
 });

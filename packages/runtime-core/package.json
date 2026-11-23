@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@actiwave/dsl": "workspace:*"
+    "@actiwave/dsl": "workspace:*",
+    "@actiwave/theme": "workspace:*"
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",

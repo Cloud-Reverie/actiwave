@@ -5,7 +5,8 @@ import {
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
 import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, Graph, Shot as ShotT, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
-import type { PlayBundle } from "@actiwave/runtime-core";
+import { GALLERY_SPOILER_VALUES, type PlayBundle, type PlayGallery } from "@actiwave/runtime-core";
+import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -39,12 +40,22 @@ export const ProjectSummarySchema = z.object({
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
+/** 剧情回廊设置(ADR-053):开关(默认开启)与剧透档位(全隐藏 / 只显示名称 / 全公开) */
+export const GallerySettingsSchema: z.ZodType<PlayGallery> = z.object({
+  enabled: z.boolean(),
+  spoiler: z.enum(GALLERY_SPOILER_VALUES),
+});
+export type GallerySettings = PlayGallery;
+
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
   variables: ProjectVariablesSchema,
   /** 封面资产 id(null=未选;发布弹窗封面选择器回显) */
   coverAssetId: z.uuid().nullable(),
+  /** 作品主题(ADR-053):随首个数据请求下发;null=默认「凌波」 */
+  theme: ThemeSpecSchema.nullable(),
+  gallery: GallerySettingsSchema,
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -84,6 +95,9 @@ export const ProjectUpdateSchema = z
     coverAssetId: z.uuid().nullable().optional(),
     /** 开放改编开关(创作端「我的作品」卡片切换) */
     allowRemix: z.boolean().optional(),
+    /** 作品主题:服务端经 normalizeTheme 归一后存储(未知字段丢弃、非法值回落凌波);null=恢复默认 */
+    theme: z.record(z.string(), z.unknown()).nullable().optional(),
+    gallery: GallerySettingsSchema.optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -99,12 +113,20 @@ export const CodexEntitySummarySchema = z.object({
 });
 export type CodexEntitySummary = z.infer<typeof CodexEntitySummarySchema>;
 
+/** 拍点素材状态(剧情长卷,ADR-053):video=视频已就绪;frame=有首帧、待视频;none=无首帧 */
+export const BEAT_MEDIA_VALUES = ["video", "frame", "none"] as const;
+export type BeatMedia = (typeof BEAT_MEDIA_VALUES)[number];
+
 /** 分镜轻表(分支图画布节点卡片用:id/title/intent,正文按需再取) */
 export const ShotSummarySchema = z.object({
   revision: BaseRevisionSchema,
   id: z.string(), // = Shot.id(c_shots.slug)
   title: z.string().nullable(),
   intent: z.string().nullable(),
+  /** 首帧缩略图(长卷画框;null=缺首帧)。分支图接口批量计算,其他接口可缺省 */
+  thumbUrl: z.string().nullable().optional(),
+  /** 每拍素材状态,顺序同拍序。分支图接口批量计算,其他接口可缺省 */
+  beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
 });
 export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 

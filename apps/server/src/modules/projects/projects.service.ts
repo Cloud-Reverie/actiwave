@@ -30,7 +30,9 @@ import {
   validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import type { PlayBundle, PlayEntity, PlayShot, SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeTheme } from "@actiwave/theme";
+import type { BeatMedia } from "@actiwave/api";
 import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
@@ -299,11 +301,14 @@ export class ProjectsService {
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
     const allShots = await this.allShots(id);
+    const media = await this.shotMedia(id, allShots);
     const shots = allShots.map((sh) => ({
       id: sh.id,
       revision: sh.revision,
       title: sh.title ?? null,
       intent: sh.intent,
+      thumbUrl: media.get(sh.id)?.thumbUrl ?? null,
+      beats: media.get(sh.id)?.beats ?? [],
     }));
     // 选择线(ADR-023,派生视图):选项 goto 展开,图上可视化;不进 Graph.edges
     const choiceLines = allShots.flatMap((sh) =>
@@ -960,6 +965,56 @@ export class ProjectsService {
   }
 
   /**
+   * 分镜素材状态(剧情长卷画框与拍点,ADR-053),一次查询批量计算:
+   * - 首帧 = 该拍最新一张已采纳的图片(provenance 记 shotId/beatId,ADR-027 首帧先行);
+   * - 视频 = 拍上显式引用的视频(ADR-050),否则该拍最新已采纳的 AI 视频;video: null 表示明确不放;
+   * - 缩略图取第一个有首帧的拍。
+   */
+  private async shotMedia(
+    projectId: string,
+    shots: Array<Pick<Shot, "id" | "beats">>,
+  ): Promise<Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>> {
+    const rows = await this.repo.conn
+      .select({ id: cAssets.id, kind: cAssets.kind, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(
+        and(
+          eq(cAssets.projectId, projectId),
+          inArray(cAssets.kind, ["image", "video"]),
+          eq(cAssets.adopted, true),
+          eq(cAssets.status, "ready"),
+          sql`${cAssets.provenance} ? 'beatId'`,
+        ),
+      )
+      .orderBy(desc(cAssets.createdAt));
+    const frameOf = new Map<string, string>();
+    const hasVideo = new Set<string>();
+    for (const a of rows) {
+      const p = a.provenance as { shotId?: string; beatId?: string } | null;
+      if (!p?.shotId || !p.beatId) continue;
+      const key = `${p.shotId}/${p.beatId}`;
+      if (a.kind === "video") hasVideo.add(key);
+      else if (!frameOf.has(key)) frameOf.set(key, a.id);
+    }
+    const thumbAsset = new Map<string, string>();
+    const out = new Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>();
+    for (const shot of shots) {
+      const beats = shot.beats.map<BeatMedia>((b) => {
+        const key = b.id ? `${shot.id}/${b.id}` : null;
+        const video = b.video === null ? false : Boolean(b.video) || (key !== null && hasVideo.has(key));
+        if (video) return "video";
+        return key && frameOf.has(key) ? "frame" : "none";
+      });
+      const first = shot.beats.find((b) => b.id && frameOf.has(`${shot.id}/${b.id}`));
+      if (first) thumbAsset.set(shot.id, frameOf.get(`${shot.id}/${first.id}`)!);
+      out.set(shot.id, { thumbUrl: null, beats });
+    }
+    const urls = await this.resolveSingleAssetUrls(projectId, [...new Set(thumbAsset.values())]);
+    for (const [shotId, assetId] of thumbAsset) out.get(shotId)!.thumbUrl = urls.get(assetId) ?? null;
+    return out;
+  }
+
+  /**
    * 拍级视频 URL 批量解析(bundle 影闭环):一次查该项目全部 ready 视频资产,
    * 按 `${shotId}/${beatId}` 取最新一条(重生成后旧视频自然被盖住)。
    */
@@ -1002,11 +1057,18 @@ export class ProjectsService {
       .map((p) => (p as { data: EntityCard }).data);
     const shots = await this.allShots(projectId);
     const lineRows = await this.repo.listStorylineRows(projectId);
-    const graphs: Array<{ id: string; title: string; graph: Graph }> = [];
+    const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"] }> = [];
     for (const l of lineRows) {
       const direct = Graph.safeParse(l.doc);
       if (!direct.success) throw new ConflictException("旧剧情流需要显式内容迁移,读取不会修改作品");
-      graphs.push({ id: l.storylineSlug, title: l.title, graph: direct.data });
+      // 编辑器排布随包下发(ADR-053),玩家看到与创作者一致的长卷;坏布局直接省略
+      const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
+      graphs.push({
+        id: l.storylineSlug,
+        title: l.title,
+        graph: direct.data,
+        ...(layout.success && Object.keys(layout.data.nodes).length ? { layout: layout.data } : {}),
+      });
     }
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
 
@@ -1064,6 +1126,7 @@ export class ProjectsService {
     const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
+    const media = await this.shotMedia(projectId, shots);
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
     const beatVideoIds = shots.flatMap((s) => s.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])));
@@ -1081,6 +1144,7 @@ export class ProjectsService {
         choices: s.choices ?? [],
         effects: s.effects ?? [],
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,
+        ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
       };
     }
 
@@ -1107,8 +1171,11 @@ export class ProjectsService {
       variables: skeleton.variables,
       codex: playEntities,
       ...(selection ? { selection } : {}),
-      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph })),
+      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}) })),
       shots: playShots,
+      // 主题与回廊设置随发布快照固化:玩家端重新发布后才更新(ADR-053)
+      ...(row.theme ? { theme: normalizeTheme(row.theme) } : {}),
+      gallery: normalizeGallery(row.gallery),
     };
   }
 
@@ -1238,6 +1305,8 @@ export class ProjectsService {
     if (patch.variables !== undefined) fields.variables = patch.variables;
     if (patch.visibility !== undefined) fields.visibility = patch.visibility;
     if (patch.allowRemix !== undefined) fields.allowRemix = patch.allowRemix;
+    if (patch.theme !== undefined) fields.theme = patch.theme === null ? null : normalizeTheme(patch.theme);
+    if (patch.gallery !== undefined) fields.gallery = normalizeGallery(patch.gallery);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {
         const asset = (

@@ -193,6 +193,10 @@ export const cProjects = pgTable("c_projects", {
   /** 管理员下架(ADR-049 举报处理):非空时作者不能再发布,需管理员解除 */
   takenDownAt: timestamp("taken_down_at", { withTimezone: true }),
   takedownReason: text("takedown_reason"),
+  /** 作品主题(ADR-053):@actiwave/theme ThemeSpec,读写都经 normalizeTheme;null=默认「凌波」,存量零迁移 */
+  theme: jsonb("theme"),
+  /** 剧情回廊设置(ADR-053):开关(默认开启)与剧透档位 hidden / names / open */
+  gallery: jsonb("gallery").notNull().default({ enabled: true, spoiler: "hidden" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -37,7 +37,8 @@
     "@actiwave/runtime-core": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "drizzle-zod": "^0.8.3",
-    "zod": "^4.0.0"
+    "zod": "^4.0.0",
+    "@actiwave/theme": "workspace:*"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.0.0",

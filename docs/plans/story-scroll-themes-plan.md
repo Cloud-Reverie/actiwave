@@ -1,6 +1,6 @@
 # 剧情长卷与作品主题 · 技术改造方案
 
-版本 0.2 · 2026-11-23 · 状态：执行中（T0、T1 已完成）
+版本 0.2 · 2026-11-23 · 状态：执行中（T0–T2 已完成）
 
 - 依据：[ADR-053](../adr/ADR-053.md)、[剧情长卷与作品主题 · 设计规格](../design/story-scroll-and-themes.md)。
 - 代码基线：`main 1d6b2ce`。
@@ -229,7 +229,7 @@ checkpointFor(progress, bundle, shotId): EngineState | null  // 校验分镜与�
 | --- | --- | --- | --- |
 | **T0 前置清理** ✅ | ① 样式文件约 270 行、TSX 36 处硬编码颜色改为语义 token；② 新增 `--on-wave` 与主色一组；③ 检查脚本 `pnpm check:colors` 进 CI，禁止 `styles/` 与组件写裸色值（`tokens.css` 除外） | 新增截图矩阵 `e2e/visual-matrix.pw.ts`，30 页 × 桌面与手机在 0.03 阈值下无差异（2026-11-23） | M |
 | **T1 核心包** ✅ | `packages/theme`（schema、4 套基础预设、推导、对比度、单测）；`packages/story-map`（正交路由、档位、LR/TB、未接入、迁入 `edge-path` 用例） | 两个包单测通过；纯 TS 无框架依赖 | M |
-| **T2 数据与契约** | 表定义与迁移（`theme`、`gallery`）；`ProjectDetail / Update`；`ShotSummary` 扩展与批量计算；`PlayBundle` 可选字段；`assemblePlayBundle` 组装 | API 测试；旧发布包与旧导出包照常播放 | M |
+| **T2 数据与契约** ✅ | 表定义与迁移（`theme`、`gallery`）；`ProjectDetail / Update`；`ShotSummary` 扩展与批量计算；`PlayBundle` 可选字段；`assemblePlayBundle` 组装 | API 测试；旧发布包与旧导出包照常播放 | M |
 | **T3 长卷编辑器** | `runtime-react/scroll` 组件；React Flow 节点与边替换；舞台背景、标题与按钮、未接入区、插入点、进度条、图例；检查器样式；`/graph` 外壳改回浅色 | 现有分支图交互与 e2e 全部通过；凌波截图与设计稿对照；触屏规则（ADR-052）不回退 | L |
 | **T4 作品主题与预设** | 样式面板（预设、微调）；主题保存；`WorkThemeScope` 全量与氛围两档；概览与设定集封面横幅；发布页标题画面预览；作品结构画布改为长卷语言 | 凌波、鎏金、水墨、霓虹在编辑器与工作区各验一遍；平台层截图不变；对比度检查通过 | M |
 | **T5 播放器主题化** | `makePlayerStyles`；标题、选角、对白、选项、菜单、结束画面随主题；系统层不变；导出 App 验证 | 播放 e2e；4 套预设各跑一局；导出包携带主题 | M |

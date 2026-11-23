@@ -67,7 +67,7 @@
 | 生成与预算 | `c_llm_providers`、`c_llm_models`、`c_llm_routes`、`c_llm_skills`、`c_llm_usage`、`c_llm_budgets`、`c_generation_executions`、`c_budget_*` |
 | 导出与监控 | `c_export_jobs`、`service_heartbeats` |
 
-迁移在 `packages/db/drizzle/`（0000–0029），部署时自动执行。
+迁移在 `packages/db/drizzle/`（0000–0030），部署时自动执行。
 
 ## 关键设计约束
 

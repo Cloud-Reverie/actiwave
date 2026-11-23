@@ -139,6 +139,9 @@ importers:
       '@actiwave/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@actiwave/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@fastify/multipart':
         specifier: ^10.1.1
         version: 10.1.1
@@ -322,6 +325,9 @@ importers:
       '@actiwave/runtime-core':
         specifier: workspace:*
         version: link:../runtime-core
+      '@actiwave/theme':
+        specifier: workspace:*
+        version: link:../theme
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(pg@8.23.0)(postgres@3.4.9)
@@ -470,6 +476,9 @@ importers:
       '@actiwave/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@actiwave/theme':
+        specifier: workspace:*
+        version: link:../theme
     devDependencies:
       '@actiwave/tsconfig':
         specifier: workspace:*

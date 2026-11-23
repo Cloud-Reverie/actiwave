@@ -71,7 +71,7 @@ Project
 
 | 表 | 内容 |
 | --- | --- |
-| `c_projects` | 作品元数据、premise、画风、variables、selection、revision |
+| `c_projects` | 作品元数据、premise、画风、variables、selection、revision；作品主题 `theme`（null=凌波）与剧情回廊设置 `gallery`（ADR-053） |
 | `c_codex_entities` | 实体卡，一行一张 |
 | `c_storyboard_maps` | 分支图，主键（project, storyline） |
 | `c_shots` | 分镜，一行一个 |
@@ -82,4 +82,4 @@ Project
 
 ## 运行时视图（PlayBundle）
 
-发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
+发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。

@@ -23,6 +23,7 @@ import {
   type VarValue,
   type VariableDecl,
 } from "@actiwave/dsl";
+import type { ThemeSpec } from "@actiwave/theme";
 
 export const ENGINE_VERSION = "0.1.0";
 export const SUPPORTED_SCHEMA_VERSION = SCHEMA_VERSION;
@@ -64,14 +65,51 @@ export interface PlayShot {
   choices: ChoiceCard[];
   effects: VarEffect[];
   bgmUrl?: string;
+  /** 首帧缩略图（剧情回廊画框，ADR-053；旧包没有） */
+  thumbUrl?: string;
+  /** 面向玩家的一两句简介（剧情回廊详情卡；未填写不显示） */
+  summary?: string;
+}
+
+/** 编辑器里的长卷排布（ADR-016 视图态），让玩家看到与创作者一致的布局 */
+export interface PlayStorylineLayout {
+  nodes: Record<string, { x: number; y: number }>;
+  edgePrefs?: Record<string, "l" | "t" | "r" | "b">;
+  targetEdgePrefs?: Record<string, "l" | "t" | "r" | "b">;
 }
 
 export interface PlayStoryline {
   id: string;
   title?: string;
   graph: Graph;
+  layout?: PlayStorylineLayout;
 }
 
+export const GALLERY_SPOILER_VALUES = ["hidden", "names", "open"] as const;
+export type GallerySpoiler = (typeof GALLERY_SPOILER_VALUES)[number];
+
+/** 剧情回廊设置（ADR-053）：开关与剧透档位 */
+export interface PlayGallery {
+  enabled: boolean;
+  spoiler: GallerySpoiler;
+}
+
+/** 发布包缺省 gallery 时：开启、全隐藏 */
+export const DEFAULT_GALLERY: PlayGallery = { enabled: true, spoiler: "hidden" };
+
+/** 任何输入都得到合法设置（读库、读旧包） */
+export function normalizeGallery(input: unknown): PlayGallery {
+  const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  return {
+    enabled: typeof v.enabled === "boolean" ? v.enabled : DEFAULT_GALLERY.enabled,
+    spoiler: (GALLERY_SPOILER_VALUES as readonly unknown[]).includes(v.spoiler) ? (v.spoiler as GallerySpoiler) : DEFAULT_GALLERY.spoiler,
+  };
+}
+
+/**
+ * 发布包。ADR-053 新增的 theme / gallery / layout / thumbUrl / summary 都是可选字段，
+ * SCHEMA_VERSION 不升：旧运行时忽略，新运行时缺省按凌波、回廊开启全隐藏处理。
+ */
 export interface PlayBundle {
   schemaVersion: 1;
   meta: { title: string; synopsis?: string; coverUrl?: string };
@@ -80,6 +118,9 @@ export interface PlayBundle {
   selection?: PlaySelection;
   storylines: PlayStoryline[];
   shots: Record<string, PlayShot>;
+  /** 发布时的作品主题；缺省按凌波渲染（读取时用 @actiwave/theme normalizeTheme） */
+  theme?: ThemeSpec;
+  gallery?: PlayGallery;
 }
 
 // ---------- 状态 / 指令 / 事件 ----------
