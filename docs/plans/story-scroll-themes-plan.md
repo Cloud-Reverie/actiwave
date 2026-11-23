@@ -1,6 +1,6 @@
 # 剧情长卷与作品主题 · 技术改造方案
 
-版本 0.2 · 2026-11-23 · 状态：执行中（T0 已完成）
+版本 0.2 · 2026-11-23 · 状态：执行中（T0、T1 已完成）
 
 - 依据：[ADR-053](../adr/ADR-053.md)、[剧情长卷与作品主题 · 设计规格](../design/story-scroll-and-themes.md)。
 - 代码基线：`main 1d6b2ce`。
@@ -62,7 +62,7 @@ apps/shell            (验证)       导出 App 复用播放器，无专门改�
 | `normalizeTheme(input)` | 未知字段丢弃，非法枚举回落默认，缺省取凌波 |
 | `PRESETS` | 凌波、鎏金、水墨、霓虹；文化主题在 T8 逐套加入 |
 | `deriveScrollTokens(theme)` | 生成内容层语义变量（约 30 个 `--sc-*`：舞台底、画框各层、名牌、拍点、三档轨道、选项点、条件闸、结局章、标签色、字体），已做对比度修正 |
-| `deriveAmbientTokens(theme)` | 氛围档覆盖的平台变量：`--wave` 三档、`--grad-brand`、`--bg-abyss`、标题字体，以及 `tokens.css`「语义色 · 主色」一组（`--action`、`--action-hover`、`--on-wave`、`--focus-ring`、`--wave-tint`、`--wave-wash`、`--wave-line*`、`--wave-ink*`、`--wave-glint`、`--on-glint`，T0 引入，见设计体系 §2） |
+| `deriveAmbientTokens(theme)` | 氛围档覆盖的平台变量：`--wave` 三档、`--grad-brand`、`--bg-abyss`、标题字体，以及 `tokens.css`「语义色 · 主色」一组（`--action`、`--action-hover`、`--on-wave`、`--wave-tint`、`--wave-wash`、`--wave-line*`、`--wave-ink*`、`--wave-glint`、`--on-glint`，T0 引入，见设计体系 §2） |
 | `contrast()`、`oklch` 工具 | 自写 OKLCH 换算（约百行），不引入颜色库 |
 | `ORNAMENTS` | 纹样包注册表：id → SVG 片段（字符串或 path 数据）与额外枚举值；不依赖 React |
 
@@ -228,7 +228,7 @@ checkpointFor(progress, bundle, shotId): EngineState | null  // 校验分镜与�
 | 阶段 | 内容 | 产出与验收 | 规模 |
 | --- | --- | --- | --- |
 | **T0 前置清理** ✅ | ① 样式文件约 270 行、TSX 36 处硬编码颜色改为语义 token；② 新增 `--on-wave` 与主色一组；③ 检查脚本 `pnpm check:colors` 进 CI，禁止 `styles/` 与组件写裸色值（`tokens.css` 除外） | 新增截图矩阵 `e2e/visual-matrix.pw.ts`，30 页 × 桌面与手机在 0.03 阈值下无差异（2026-11-23） | M |
-| **T1 核心包** | `packages/theme`（schema、4 套基础预设、推导、对比度、单测）；`packages/story-map`（正交路由、档位、LR/TB、未接入、迁入 `edge-path` 用例） | 两个包单测通过；纯 TS 无框架依赖 | M |
+| **T1 核心包** ✅ | `packages/theme`（schema、4 套基础预设、推导、对比度、单测）；`packages/story-map`（正交路由、档位、LR/TB、未接入、迁入 `edge-path` 用例） | 两个包单测通过；纯 TS 无框架依赖 | M |
 | **T2 数据与契约** | 表定义与迁移（`theme`、`gallery`）；`ProjectDetail / Update`；`ShotSummary` 扩展与批量计算；`PlayBundle` 可选字段；`assemblePlayBundle` 组装 | API 测试；旧发布包与旧导出包照常播放 | M |
 | **T3 长卷编辑器** | `runtime-react/scroll` 组件；React Flow 节点与边替换；舞台背景、标题与按钮、未接入区、插入点、进度条、图例；检查器样式；`/graph` 外壳改回浅色 | 现有分支图交互与 e2e 全部通过；凌波截图与设计稿对照；触屏规则（ADR-052）不回退 | L |
 | **T4 作品主题与预设** | 样式面板（预设、微调）；主题保存；`WorkThemeScope` 全量与氛围两档；概览与设定集封面横幅；发布页标题画面预览；作品结构画布改为长卷语言 | 凌波、鎏金、水墨、霓虹在编辑器与工作区各验一遍；平台层截图不变；对比度检查通过 | M |
