@@ -37,8 +37,8 @@
 
 | 分组 | 变量 | 说明 |
 | --- | --- | --- |
-| 主色 | `--action`、`--action-hover`、`--on-wave`、`--focus-ring`、`--wave-tint`、`--wave-wash`、`--wave-line*`、`--wave-ink*`、`--wave-glint`、`--on-glint` | 实底按钮、选中、焦点、主色浅底与文字。作品主题的氛围档（ADR-053）覆盖这一组 |
-| 平台中性 | `--on-accent`、`--paper`、`--shade`、`--shadow-tint`、`--scrim*`、`--media-bg`、`--surface-muted`、`--slate-ink` | 实色上的文字、纸面、遮罩与阴影 |
+| 主色 | `--action`、`--action-hover`、`--on-wave`、`--wave-tint`、`--wave-wash`、`--wave-line*`、`--wave-ink*`、`--wave-glint`、`--on-glint` | 实底按钮、选中、焦点、主色浅底与文字。作品主题的氛围档（ADR-053）覆盖这一组 |
+| 平台中性 | `--focus-ring`（焦点环恒为平台蓝，规格 §6）、`--on-accent`、`--paper`、`--shade`、`--shadow-tint`、`--scrim*`、`--media-bg`、`--surface-muted`、`--slate-ink` | 实色上的文字、纸面、遮罩与阴影 |
 | 高亮 | `--*-glint`、`--band-sky`、`--folder`、`--on-moon` | 状态、类型与装饰，多以低透明度使用 |
 | 雾面插画 | `--mist-*`、`--orbit-*`、`--hero-accent` | 封面占位、头像、首页横幅 |
 | 夜色面板 | `--night-*` | 登录页故事栏、分镜画面区、手机资产放置条 |
