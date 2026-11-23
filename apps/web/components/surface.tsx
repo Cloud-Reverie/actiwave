@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, type ReactNode } from "react";
-export type Surface = "workbench" | "canvas" | "player";
+export type Surface = "workbench" | "player";
 const SurfaceContext = createContext<Surface>("workbench");
 export const useSurface = () => useContext(SurfaceContext);
 export function SurfaceProvider({

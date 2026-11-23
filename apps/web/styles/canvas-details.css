@@ -336,15 +336,6 @@
     );
 }
 
-/* 境二 · 波涛(剧情流 graph):暗流斜纹,浪自此涌 */
-.realm-surge .graph-canvas {
-  background: repeating-linear-gradient(
-    115deg,
-    transparent 0 46px,
-    color-mix(in srgb, var(--wave-glint) 2.2%, transparent) 46px 48px
-  );
-}
-
 /* 境三 · 潮头(分镜 shot):顶部潮头浪剪影 + 月金浪尖 */
 .realm-crest .graph-canvas {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 44' preserveAspectRatio='none'%3E%3Cpath d='M0 44 L0 30 Q 125 8 250 26 T 500 24 T 750 28 T 1000 22 L1000 44 Z' fill='rgba(34,211,238,0.05)'/%3E%3Cpath d='M0 30 Q 125 8 250 26 T 500 24 T 750 28 T 1000 22' stroke='%237dd3fc' stroke-opacity='0.4' stroke-width='2' fill='none'/%3E%3C/svg%3E");

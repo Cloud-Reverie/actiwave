@@ -1,4 +1,5 @@
 "use client";
+import { ScrollBackdrop, ScrollThemeScope } from "@actiwave/runtime-react/scroll";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import Link from "next/link";
 
@@ -592,8 +593,14 @@ export default function ProjectCanvasPage() {
       </div>
       {/* 画布栈悬浮球:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017) */}
       <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
-      <div className="graph-canvas">
+      <div className={`graph-canvas${project.theme ? " scroll-stage structure-stage" : ""}`}>
         <ReactFlowProvider>
+          {/* 作品主题(全量档,ADR-053):舞台换成主题背景;无主题保持原样 */}
+          {project.theme && (
+            <ScrollThemeScope theme={project.theme} vars={false}>
+              <ScrollBackdrop coverUrl={project.coverUrl} />
+            </ScrollThemeScope>
+          )}
           <FitViewBridge fitViewRef={fitViewRef} />
           <ReactFlow
             nodes={nodes}

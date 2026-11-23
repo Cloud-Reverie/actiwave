@@ -136,6 +136,8 @@ function ScrollEndingNode({ id, data, selected, positionAbsoluteX: ox, positionA
         </span>
       )}
       <Handle id="l" type="target" position={Position.Left} style={{ ...PORT_HANDLE, ...at(c.x - r, c.y, ox, oy) }} />
+      {/* 结局分镜上若挂了选择卡，选择线从这里出发 */}
+      <Handle id="r" type="source" position={Position.Right} style={{ ...HIDDEN_HANDLE, ...at(c.x + r, c.y, ox, oy) }} />
       <Handle id="sr" type="target" position={Position.Right} style={{ ...HIDDEN_HANDLE, ...at(c.x + r, c.y, ox, oy) }} />
       <Handle id="st" type="target" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y - r, ox, oy) }} />
       <Handle id="sb" type="target" position={Position.Bottom} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y + r, ox, oy) }} />

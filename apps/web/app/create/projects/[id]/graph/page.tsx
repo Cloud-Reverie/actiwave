@@ -33,12 +33,7 @@ import {
   type VariableDecl,
 } from "@actiwave/dsl";
 import {
-  Background,
-  Controls,
-  MarkerType,
-  MiniMap,
   Panel,
-  Position,
   ReactFlow,
   ReactFlowProvider,
   applyNodeChanges,
@@ -71,22 +66,18 @@ import {
 import { buildScrollModel, type ChoiceEdge } from "@actiwave/story-map";
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
-import { useStoryScrollFlag } from "@/lib/flags";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
 import { Legend, OrphanPanel, ProgressBar, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
+import { StylePanel, type PreviewView } from "./style-panel";
+import type { ThemeSpec } from "@actiwave/theme";
 import {
   FitViewBridge,
-  LayerBands,
-  edgeTypes,
-  nodeTypes,
   type FitViewAction,
 } from "./flow-parts";
 import {
   LAYER_GAP,
   SLOT_GAP,
   EDGE_INTERACTION,
-  SOURCE_HANDLE,
-  TARGET_HANDLE,
   assignY,
   collectVars,
   stableEdgeKeys,
@@ -103,7 +94,6 @@ import {
   toFlowNodes,
   viewportCenter,
   type EdgePref,
-  type LayoutMap,
 } from "./layout-core";
 
 export default function ProjectGraphPage() {
@@ -126,7 +116,7 @@ function GraphRoute() {
 function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
-  const { data: project } = useCreatorProject(id);
+  const { data: project, isError: projectFailed, refetch: refetchProject } = useCreatorProject(id);
   // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(
@@ -164,8 +154,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   const [graph, setGraph] = useState<Graph | null>(null); // 编辑副本(保存/放弃的锚是 data.graph)
   const [shots, setShots] = useState<ShotSummary[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
-  /** 布局基准位置(最近一次自动布局/初始布局的结果):边的锚点方位依据它判定 */
-  const [basePos, setBasePos] = useState<LayoutMap>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -348,7 +336,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           ];
         }),
       );
-      setBasePos(pos);
       setGraph(structuredClone(data.graph));
       setNodes(
         toFlowNodes(data.graph, data.shots, pos, nodeExtras(data.graph)),
@@ -420,202 +407,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     [graph],
   );
 
-  const edges = useMemo<Edge[]>(() => {
-    if (!graph) return [];
-    void prefsVersion; // 出发点偏好变化时重算
-    const SIDE_POSITION = {
-      l: Position.Left,
-      r: Position.Right,
-      t: Position.Top,
-      b: Position.Bottom,
-    } as const;
-    /** 被拖端的 dragAnchor 覆盖数据 */
-    const dragOverride = (key: string, end: "source" | "target") => {
-      if (edgeDrag?.edgeId !== key || edgeDrag.end !== end || !edgeDrag.anchor)
-        return undefined;
-      return {
-        x: edgeDrag.anchor.x,
-        y: edgeDrag.anchor.y,
-        position: SIDE_POSITION[edgeDrag.side],
-      };
-    };
-    const guardEdges: Edge[] = graph.edges.map((e, i) => {
-      const used = new Set<string>();
-      if (e.guard) collectVars(e.guard, used);
-      const undeclared =
-        declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
-      const label = edgeLabel(e);
-      const py = basePos[e.from]?.y;
-      const cy = basePos[e.to]?.y;
-      const auto =
-        py === undefined || cy === undefined
-          ? "r"
-          : cy < py
-            ? "t"
-            : cy > py
-              ? "b"
-              : "r";
-      const sourceHandle = prefsRef.current[edgeKeys[i]!] ?? auto;
-      const key = edgeKeys[i]!;
-      const dragging = edgeDrag?.edgeId === key;
-      const highlight = dragging || hoveredEdge === key || editEdge === key;
-      return {
-        id: key,
-        type: "guard",
-        source: e.from,
-        target: e.to,
-        sourceHandle,
-        targetHandle: "l",
-        label,
-        data: {
-          danger: undeclared,
-          highlight,
-          interaction: EDGE_INTERACTION.guard,
-          dragAnchor: dragOverride(key, "source"),
-          onDragStart: (end: "source" | "target") =>
-            startEdgeDrag(
-              key,
-              end,
-              end === "source" ? e.from : e.to,
-              end === "source"
-                ? EDGE_INTERACTION.guard.sourceSides
-                : EDGE_INTERACTION.guard.targetSides,
-              false,
-            ),
-          onHover: (h: boolean) => setHoveredEdge(h ? key : null),
-        },
-        style: highlight
-          ? { stroke: "var(--wave-glint)", strokeWidth: 3 }
-          : undeclared
-            ? { stroke: "var(--danger-glint)", strokeWidth: 2 }
-            : { stroke: "var(--edge-strong)", strokeWidth: 2 },
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: highlight ? "var(--edge-arrow-active)" : undeclared ? "var(--edge-arrow-danger)" : "var(--edge-arrow)",
-        },
-      };
-    });
-    // 选择线(ADR-023,派生视图):选择卡选项 goto → 目标分镜节点;琥珀色虚线与判定线区分。
-    // 两端四向:出发边按目标方位自动(左/同列→左出),进入边按源方位自动;两端均可拖拽换锚。
-    const shotToNode = new Map<string, string>();
-    for (const n of graph.nodes) {
-      if ((n.kind === "shot" || n.kind === "ending") && !shotToNode.has(n.shot))
-        shotToNode.set(n.shot, n.id);
-    }
-    const choiceEdges: Edge[] = (data?.choiceLines ?? []).flatMap((line) => {
-      const from = shotToNode.get(line.fromShot);
-      const to = shotToNode.get(line.toShot);
-      if (!from || !to) return [];
-      const fx = basePos[from]?.x;
-      const fy = basePos[from]?.y;
-      const tx = basePos[to]?.x;
-      const ty = basePos[to]?.y;
-      const key = `choice:${line.optionId}`;
-      // 源端:目标在左/同列 → 左出,在右 → 右/上/下
-      // 回跳(目标在左/同列):自动选同侧 U 环(上出上进/下出下进,走卡外空带,参考形态);
-      // 侧出侧进仅在用户手动拖锚后出现(edgePath 绕环兜底)。走廊侧按锚点中点取更近者。
-      const nodeH = (nodeId: string) =>
-        nodesRef.current.find((n) => n.id === nodeId)?.measured?.height ?? 80;
-      const corridorTop = Math.min(fy ?? 0, ty ?? 0) - 40;
-      const corridorBottom =
-        Math.max((fy ?? 0) + nodeH(from), (ty ?? 0) + nodeH(to)) + 40;
-      const midAnchorY =
-        fy !== undefined && ty !== undefined ? (fy + ty) / 2 : 0;
-      const uSide: EdgePref =
-        Math.abs(midAnchorY - corridorTop) <=
-        Math.abs(corridorBottom - midAnchorY)
-          ? "t"
-          : "b";
-      const autoSource: EdgePref =
-        fx === undefined || tx === undefined
-          ? "r"
-          : tx <= fx + 10
-            ? uSide
-            : fy === undefined || ty === undefined
-              ? "r"
-              : ty < fy
-                ? "t"
-                : ty > fy
-                  ? "b"
-                  : "r";
-      // 目标端:同侧 U 跟随源端;正向面朝源端(源在左→左入,在右→右入,同列→上/下入)
-      const autoTarget: EdgePref =
-        fx === undefined || tx === undefined
-          ? "l"
-          : tx <= fx + 10
-            ? uSide
-            : fx < tx
-              ? "l"
-              : fx > tx
-                ? "r"
-                : fy === undefined || ty === undefined
-                  ? "l"
-                  : ty <= fy
-                    ? "t"
-                    : "b";
-      const sourceSide = prefsRef.current[key] ?? autoSource;
-      const targetSide = targetPrefsRef.current[key] ?? autoTarget;
-      const dragging = edgeDrag?.edgeId === key;
-      const highlight = dragging || hoveredEdge === key;
-      return [
-        {
-          id: key,
-          type: "guard",
-          source: from,
-          target: to,
-          sourceHandle: SOURCE_HANDLE[sourceSide],
-          targetHandle: TARGET_HANDLE[targetSide],
-          label: `⇄ ${line.label}`,
-          data: {
-            highlight,
-            interaction: EDGE_INTERACTION.choice,
-            routing: "choice", // 分类路由(edge-path.ts):同侧 U/绕环;判定线不走
-            dragAnchor: dragOverride(key, "source"),
-            dragTargetAnchor: dragOverride(key, "target"),
-            onDragStart: (end: "source" | "target") =>
-              startEdgeDrag(
-                key,
-                end,
-                end === "source" ? from : to,
-                end === "source"
-                  ? EDGE_INTERACTION.choice.sourceSides
-                  : EDGE_INTERACTION.choice.targetSides,
-                true,
-              ),
-            onHover: (h: boolean) => setHoveredEdge(h ? key : null),
-          },
-          deletable: false,
-          focusable: false,
-          selectable: false,
-          style: highlight
-            ? { stroke: "var(--moon-glint)", strokeWidth: 3 }
-            : { stroke: "var(--edge-choice)", strokeWidth: 2, strokeDasharray: "7 4" },
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            color: highlight ? "var(--edge-choice-arrow-active)" : "var(--edge-choice-arrow)",
-          },
-        } satisfies Edge,
-      ];
-    });
-    return [...guardEdges, ...choiceEdges];
-  }, [
-    graph,
-    edgeKeys,
-    declaredVars,
-    basePos,
-    prefsVersion,
-    edgeDrag,
-    hoveredEdge,
-    editEdge,
-    startEdgeDrag,
-    data,
-  ]);
-
-  // ---------- 剧情长卷(ADR-053,T3;本地开关 actiwave.flags.story-scroll) ----------
-  const scroll = useStoryScrollFlag();
-  const formFactor = useFormFactor();
-  const coarse = useCoarsePointer();
-  const focusId = useMemo(() => nodes.find((n) => n.selected)?.id ?? null, [nodes]);
   const nodeOfShot = useMemo(() => {
     const map = new Map<string, string>();
     for (const n of graph?.nodes ?? []) if ((n.kind === "shot" || n.kind === "ending") && !map.has(n.shot)) map.set(n.shot, n.id);
@@ -630,9 +421,93 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
       }),
     [data, nodeOfShot],
   );
+  /**
+   * React Flow 边只承载交互(悬停、按住拖端点、点击编辑、Delete 删除);
+   * 轨道几何与外观由长卷模型给出(scroll-flow.tsx)。handle 只让 React Flow 认得两端。
+   */
+  const edges = useMemo<Edge[]>(() => {
+    if (!graph) return [];
+    const guardEdges: Edge[] = graph.edges.map((e, i) => {
+      const used = new Set<string>();
+      if (e.guard) collectVars(e.guard, used);
+      const undeclared =
+        declaredVars !== null && [...used].some((v) => !declaredVars.has(v));
+      const key = edgeKeys[i]!;
+      const highlight =
+        edgeDrag?.edgeId === key || hoveredEdge === key || editEdge === key;
+      return {
+        id: key,
+        type: "guard",
+        source: e.from,
+        target: e.to,
+        sourceHandle: "r",
+        targetHandle: "l",
+        label: edgeLabel(e),
+        data: {
+          danger: undeclared,
+          highlight,
+          interaction: EDGE_INTERACTION.guard,
+          onDragStart: (end: "source" | "target") =>
+            startEdgeDrag(
+              key,
+              end,
+              end === "source" ? e.from : e.to,
+              end === "source"
+                ? EDGE_INTERACTION.guard.sourceSides
+                : EDGE_INTERACTION.guard.targetSides,
+              false,
+            ),
+          onHover: (h: boolean) => setHoveredEdge(h ? key : null),
+        },
+      };
+    });
+    // 选择线(ADR-023 派生视图):选择卡选项 goto;与判定线一起经过选项点,点击不开编辑,两端可拖
+    const choiceEdges: Edge[] = scrollChoices.map((c) => ({
+      id: c.id,
+      type: "guard",
+      source: c.from,
+      target: c.to,
+      sourceHandle: "r",
+      targetHandle: "l",
+      label: c.label,
+      data: {
+        highlight: edgeDrag?.edgeId === c.id || hoveredEdge === c.id,
+        interaction: EDGE_INTERACTION.choice,
+        onDragStart: (end: "source" | "target") =>
+          startEdgeDrag(
+            c.id,
+            end,
+            end === "source" ? c.from : c.to,
+            end === "source"
+              ? EDGE_INTERACTION.choice.sourceSides
+              : EDGE_INTERACTION.choice.targetSides,
+            true,
+          ),
+        onHover: (h: boolean) => setHoveredEdge(h ? c.id : null),
+      },
+      deletable: false,
+      focusable: false,
+      selectable: false,
+    }));
+    return [...guardEdges, ...choiceEdges];
+  }, [
+    graph,
+    edgeKeys,
+    declaredVars,
+    edgeDrag,
+    hoveredEdge,
+    editEdge,
+    startEdgeDrag,
+    scrollChoices,
+  ]);
+
+  // ---------- 剧情长卷(ADR-053) ----------
+  const formFactor = useFormFactor();
+  const coarse = useCoarsePointer();
+  const focusId = useMemo(() => nodes.find((n) => n.selected)?.id ?? null, [nodes]);
   const shotById = useMemo(() => new Map(shots.map((s) => [s.id, s])), [shots]);
   const scrollModel = useMemo(() => {
-    if (!scroll || !graph) return null;
+    if (!graph) return null;
     void prefsVersion; // 方位偏好变化时重算
     const edgePrefs = { ...prefsRef.current };
     const targetEdgePrefs = { ...targetPrefsRef.current };
@@ -657,7 +532,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         };
       },
     });
-  }, [scroll, graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
+  }, [graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
   /** 节点上方的平台层提示:分镜不存在始终显示;缺首帧只在选中时提示 */
   const scrollWarnings = useMemo(() => {
     const out: Record<string, string> = {};
@@ -684,6 +559,45 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     [scrollModel, scrollWarnings, formFactor],
   );
   const [legendOpen, setLegendOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
+  /** 样式面板预览:编辑视图同画布;玩家视图把路线标为已体验、其余未体验 */
+  const buildPreview = useCallback(
+    (view: PreviewView) => {
+      if (!graph) return null;
+      const layout = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+      const firstShot = graph.nodes.find((n) => n.kind === "shot")?.id;
+      const focus = focusId ?? firstShot;
+      const base = { graph, choices: scrollChoices, layout, edgePrefs: prefsRef.current, targetEdgePrefs: targetPrefsRef.current, orientation: "lr" as const, focus };
+      const statusOf = (shotId: string): ScrollNodeStatus => {
+        const s = shotById.get(shotId);
+        return { title: s?.title ?? shotId, thumbUrl: s?.thumbUrl ?? null, beats: s?.beats ?? [], missing: !s };
+      };
+      if (view === "edit")
+        return buildScrollModel<ScrollNodeStatus>({ ...base, status: (sid, nid) => ({ ...statusOf(sid), ...(nid === focus ? { marker: "当前编辑" } : {}) }) });
+      const seen = new Set(buildScrollModel(base).route);
+      return buildScrollModel<ScrollNodeStatus>({
+        ...base,
+        status: (sid, nid) => ({
+          ...statusOf(sid),
+          beats: [],
+          missing: false,
+          state: seen.has(nid) ? "seen" : "unseen",
+          ...(seen.has(nid) ? {} : { plaqueText: "未体验" }),
+          ...(nid === focus ? { marker: "你在这里" } : {}),
+        }),
+      });
+    },
+    [graph, nodes, focusId, scrollChoices, shotById],
+  );
+  const applyTheme = useCallback(
+    async (theme: ThemeSpec | null) => {
+      if (!project) return;
+      // 契约入参是宽松对象(服务端经 normalizeTheme 归一),ThemeSpec 没有索引签名
+      await api.creatorUpdateProject(id, { theme: theme as Record<string, unknown> | null, baseRevision: project.revision });
+      await refetchProject();
+    },
+    [id, project, refetchProject],
+  );
 
   // 拖拽中:锚点跟随鼠标在被拖端允许边上的投影;松手按所在边提交该端偏好,纯点击开编辑面板
   useEffect(() => {
@@ -739,7 +653,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     setNodes((ns) => applyNodeChanges(changes, ns));
   }, []);
 
-  /** 松手:x 吸附最近列 + basePos 同步吸附后坐标(选择线 U 环/侧向判定以真实列关系为准) */
+  /** 松手:x 吸附最近列(ADR-040) */
   const onNodeDragStop = useCallback(
     (_event: unknown, draggedNode: Node, draggedNodes: Node[]) => {
       const ids = new Set(
@@ -754,14 +668,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           return sx === n.position.x
             ? n
             : { ...n, position: { ...n.position, x: sx } };
-        });
-        // basePos 只在被拖动节点上更新(其余保持;连线的自动锚点方位跟手)
-        setBasePos((bp) => {
-          const next = { ...bp };
-          for (const n of snapped) {
-            if (ids.has(n.id)) next[n.id] = { ...n.position };
-          }
-          return next;
         });
         return snapped;
       });
@@ -782,14 +688,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     const startMap = new Map(
       nodesRef.current.map((n) => [n.id, { ...n.position }]),
     );
-    setBasePos(
-      Object.fromEntries(
-        Object.entries(pos).map(([nid, p]) => [
-          nid,
-          { x: startMap.get(nid)?.x ?? p.x, y: p.y },
-        ]),
-      ) as LayoutMap,
-    ); // 锚点方位先切到目标状态,连线随节点插值连续变形
     const duration = 450;
     const easeInOut = (t: number) =>
       t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -1005,7 +903,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         data: {},
       },
     ]);
-    setBasePos({ [startNode.id]: { x: 0, y: 0 } });
     setDirty(true);
   }, []);
 
@@ -1070,7 +967,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         );
         versionRef.current = res.version;
         const { pos } = assignY(res.graph!, prefsRef.current);
-        setBasePos(pos);
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
         setNodes(
@@ -1225,17 +1121,15 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   );
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
-  if (isLoading) return <Loading />;
+  // 长卷舞台随作品主题渲染:作品数据到达前不渲染,避免先闪凌波再换色(规格 §6)
+  // 作品详情失败时不阻塞编辑,舞台按凌波渲染
+  if (isLoading || (!project && !projectFailed)) return <Loading />;
   if (isError || !data)
     return (
       <main className="admin-content">
         <p className="form-error">分支图加载失败,请返回列表重试</p>
       </main>
     );
-
-  const layers = [
-    ...new Set(nodes.map((n) => Math.round(n.position.x / LAYER_GAP))),
-  ].sort((a, b) => a - b);
 
   const usedShotIds = new Set(
     graph?.nodes
@@ -1257,7 +1151,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     />
   );
   const theme = project?.theme ?? DEFAULT_THEME;
-  const focusNode = scroll && focusId ? graph?.nodes.find((n) => n.id === focusId) : undefined;
+  const focusNode = focusId ? graph?.nodes.find((n) => n.id === focusId) : undefined;
   const locate = (nid: string | null) => {
     if (!nid) {
       fitViewRef.current?.({ padding: 0.15, duration: 320 });
@@ -1268,13 +1162,12 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   };
 
   return (
-    <div className={`graph-page realm-surge${scroll ? " scroll-mode" : ""}`}>
+    <div className="graph-page scroll-mode">
       <div className="canvas-workspace-bar">
         <div>
           <span className="eyebrow">BRANCHING STORIES</span>
           <strong>{project?.title ?? "剧情分支"}</strong>
         </div>
-        {!scroll && lineSelect}
         <div className="canvas-view-switch" role="group" aria-label="视图">
           <button
             type="button"
@@ -1321,16 +1214,16 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           否则画布收缩会带着球一起跑,ADR-017) */}
       <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
       {graph ? (
-        <ScrollThemeScope theme={scroll ? theme : DEFAULT_THEME} vars={scroll} className={`graph-canvas${scroll ? " scroll-stage" : ""}`}>
+        <ScrollThemeScope theme={theme} className="graph-canvas scroll-stage">
           <ReactFlowProvider>
-            {scroll ? <ScrollBackdrop coverUrl={project?.coverUrl} /> : <LayerBands layers={layers} layerGap={LAYER_GAP} />}
+            <ScrollBackdrop coverUrl={project?.coverUrl} />
             <FitViewBridge fitViewRef={fitViewRef} />
             <ScrollEditorContext.Provider value={scrollCtx}>
             <ReactFlow
               nodes={nodes}
               edges={edges}
-              nodeTypes={scroll ? scrollNodeTypes : nodeTypes}
-              edgeTypes={scroll ? scrollEdgeTypes : edgeTypes}
+              nodeTypes={scrollNodeTypes}
+              edgeTypes={scrollEdgeTypes}
               onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
@@ -1359,11 +1252,9 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
                   <div className="graph-toolbar">
-                    {scroll && (
-                      <button type="button" className="graph-btn" onClick={() => locate(null)}>
-                        适应画布
-                      </button>
-                    )}
+                    <button type="button" className="graph-btn" onClick={() => locate(null)}>
+                      适应画布
+                    </button>
                     <button
                       type="button"
                       className="graph-btn"
@@ -1465,19 +1356,16 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                   )}
                 </div>
               </Panel>
-              {scroll && (
-                <Panel position="top-left">
-                  <StageTitle
-                    title={project?.title ?? "剧情分支"}
-                    lineTitle={activeLineTitle}
-                    themeName={theme.name}
-                    swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
-                    lineSwitch={lineSelect}
-                  />
-                </Panel>
-              )}
-              {scroll ? (
-                <>
+              <Panel position="top-left">
+                <StageTitle
+                  title={project?.title ?? "剧情分支"}
+                  lineTitle={activeLineTitle}
+                  themeName={theme.name}
+                  swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
+                  lineSwitch={lineSelect}
+                  onStyle={() => setStyleOpen(true)}
+                />
+              </Panel>
                   <Panel position="bottom-center">
                     <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
                   </Panel>
@@ -1495,19 +1383,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                   <Panel position="bottom-left">
                     <OrphanPanel ids={scrollModel?.orphans ?? []} titleOf={nodeTitle} onLocate={locate} />
                   </Panel>
-                </>
-              ) : (
-              <Panel position="bottom-center">
-                <span className="graph-hint">
-                  右键画布:添加/放弃 · 双击分镜/结局卡进分镜画布 · 右键卡片编辑
-                  · 右键连线编辑守卫 · 按住连线拖动换出发点 · 从圆点拉出新连线 ·
-                  Delete 删除
-                </span>
-              </Panel>
-              )}
-              {!scroll && <Background gap={24} color="var(--canvas-grid)" />}
-              {!scroll && <Controls showInteractive={false} />}
-              {!scroll && <MiniMap pannable zoomable />}
             </ReactFlow>
             </ScrollEditorContext.Provider>
             {coarse && view === "canvas" && (
@@ -1668,6 +1543,15 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                   ) : null;
                 })()}
             </SideSheet>
+            {styleOpen && (
+              <StylePanel
+                current={project?.theme ?? null}
+                coverUrl={project?.coverUrl}
+                buildPreview={buildPreview}
+                onApply={applyTheme}
+                onClose={() => setStyleOpen(false)}
+              />
+            )}
             {saveError && (
               <div className="graph-error" role="alert">
                 {saveError}

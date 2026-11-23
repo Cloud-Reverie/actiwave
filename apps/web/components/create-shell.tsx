@@ -4,12 +4,12 @@ import { usePathname } from "next/navigation";
 import { useRef, type ReactNode } from "react";
 import { useCoarsePointer } from "@/lib/form-factor";
 import { useLongPressContextMenu } from "@/lib/long-press";
-import { useStoryScrollFlag } from "@/lib/flags";
 import { isCanvasPath, isImmersivePath, projectIdFromPath } from "@/lib/immersive";
 import { AssetDock } from "./asset-dock";
 import { SurfaceProvider } from "./surface";
 import { CreateSidebar } from "@/components/create-sidebar";
 import { ProjectTabBar } from "./project-tabbar";
+import { useWorkTheme } from "./work-theme";
 
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
@@ -19,10 +19,10 @@ export function CreateShell({ children }: { children: ReactNode }) {
   // 触屏长按 = 右键:设定集 / 作品结构 / 剧情分支画布的右键菜单统一由这里接上(ADR-052)
   const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
   useLongPressContextMenu(mainRef, coarse && canvasRoute);
-  // 剧情长卷（ADR-053）：平台层永远浅色，舞台内部另用内容层变量；旧画布仍是深色
-  const storyScroll = useStoryScrollFlag();
+  const workTheme = useWorkTheme(pathname);
   if (isImmersivePath(pathname)) return <>{children}</>;
-  const surface = /\/graph\/?$/.test(pathname) && !storyScroll ? "canvas" : "workbench";
+  // 平台层永远浅色（ADR-053）：剧情长卷的舞台内部另用内容层变量
+  const surface = "workbench";
   // 编辑器路由带右侧资产栏(ADR-051);作品概览页(/create/projects/{id})不带
   const dockProject =
     isCanvasPath(pathname) && /\/(codex|graph)(\/|$)/.test(pathname) ? projectIdFromPath(pathname) : null;
@@ -36,6 +36,9 @@ export function CreateShell({ children }: { children: ReactNode }) {
         <div
           ref={mainRef}
           data-surface={surface}
+          data-theme-tier={workTheme.style ? workTheme.tier : undefined}
+          data-theme-pending={workTheme.pending || undefined}
+          style={workTheme.style}
           className={`admin-main${isCanvasPath(pathname) ? " canvas-main" : ""}`}
         >
           {children}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCreatorOverview } from "@actiwave/api/react";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkBanner } from "@/components/work-banner";
 export default function ProjectOverviewPage({
   params,
 }: {
@@ -31,6 +32,7 @@ export default function ProjectOverviewPage({
   const base = `/create/projects/${id}`;
   return (
     <main className="page overview-page">
+      <WorkBanner projectId={id} />
       <div className="page-heading">
         <div>
           <div className="eyebrow">YOUR STORY, TAKING SHAPE</div>

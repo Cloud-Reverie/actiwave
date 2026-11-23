@@ -84,62 +84,6 @@
   color: var(--wave);
 }
 
-.graph-node-start {
-  width: 230px;
-  box-sizing: border-box;
-  text-align: center;
-  background: var(--wave);
-  color: var(--on-glint);
-  border-radius: 999px;
-  padding: 6px 18px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.graph-node-shot {
-  background: var(--bg-island);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
-  width: 230px;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 8%, transparent);
-  font-size: 13px;
-}
-
-.graph-node-shot h4 {
-  margin: 0 0 4px;
-  font-size: 13px;
-}
-
-.graph-node-shot p {
-  margin: 0;
-  color: var(--ink-dim);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.graph-node-shot .graph-node-warn {
-  color: var(--danger);
-}
-
-.graph-node-shot.missing {
-  border-color: var(--danger);
-}
-
-/* 结局卡 = 分镜卡同构(仅无出边锚点);月金描边=「千章」收束点(ADR-037) */
-.graph-node-shot.ending {
-  background: color-mix(in srgb, var(--moon-glint) 7%, transparent);
-  border-color: var(--moon);
-}
-
-.graph-node-shot.ending h4 {
-  color: var(--moon);
-}
-
-.graph-node-shot.ending p {
-  color: var(--ink-dim);
-}
-
 /* ---------- 作品画布节点(ADR-017 栈底:hub + 卫星 + 变量子卡) ---------- */
 .canvas-node {
   width: 230px;
@@ -733,24 +677,6 @@
   pointer-events: all;
 }
 
-/* 画布边 label(HTML overlay):空隙中心 + 连线上方,白底胶囊 */
-.graph-edge-label {
-  position: absolute;
-  padding: 2px 8px;
-  background: var(--bg-island);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--ink-dim);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.graph-edge-label.danger {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
 /* 画布底部操作提示 */
 .graph-hint {
   padding: 4px 14px;
@@ -991,25 +917,6 @@
   font-weight: 600;
   color: var(--wave-deep);
   background: var(--bg-island);
-}
-
-/* 画布层级色带:在 ReactFlow 之下透出;ReactFlow 背景须透明 */
-.graph-layerbands {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.graph-layerbands > div {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-
-.graph-layerband {
-  position: absolute;
 }
 
 .graph-canvas .react-flow {

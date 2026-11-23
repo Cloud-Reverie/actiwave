@@ -38,7 +38,6 @@
   --page-x: 34px;
   --page-y: 25px;
 }
-[data-surface="canvas"],
 [data-surface="player"] {
   color-scheme: dark;
   --bg-abyss: #0b1524;
@@ -166,16 +165,12 @@
   --genre-xianxia-a: #d7e3e2;
   --genre-xianxia-b: #6a8b89;
 
-  /* 旧画布连线（T3 换成长卷后随旧样式删除） */
+  /* 画布连线（设定集、作品结构、分镜画布；剧情长卷的轨道用内容层 --sc-*） */
   --edge: #93a4bd;
-  --edge-strong: #5c6f8c;
   --edge-faint: #cbd5e1;
   --edge-arrow: #64748b;
-  --edge-arrow-active: #4f46e5;
-  --edge-arrow-danger: #dc2626;
   --edge-choice: #d9bd6a;
   --edge-choice-arrow: #f59e0b;
-  --edge-choice-arrow-active: #d97706;
   --canvas-grid: #22304a;
 
   /* 头像底色（按用户名取模） */

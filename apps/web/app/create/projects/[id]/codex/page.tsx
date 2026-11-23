@@ -6,6 +6,7 @@
  * 实体卡是独立资源(逐行 CRUD):双击 SideSheet 编辑,提交即 PATCH,无需画布草稿;
  * 位置视图态(环形自动布局 + localStorage 拖动缓存),右键画布添加实体卡。
  */
+import { WorkBanner } from "@/components/work-banner";
 import {
   useCreatorCodex,
   useCreatorCodexCreate,
@@ -325,6 +326,7 @@ function CodexContent() {
           : "graph-page realm-ripple"
       }
     >
+      <WorkBanner projectId={id} compact />
       {/* 画布栈悬浮球:必须在画布容器之外(ADR-017) */}
       {!libraryView && <CanvasStackNav />}
       {libraryView && (
