@@ -42,8 +42,18 @@ export const GEOMETRY: Record<Orientation, Geometry> = {
 const TB_ROW = 190;
 const TB_COL = 170;
 
+/** 选择线（ADR-023 派生视图）：选择卡选项的 goto，按节点 id 给出；与图边一起经过选项点 */
+export interface ChoiceEdge {
+  /** 稳定 id，也是端点方位偏好的 key（编辑器里为 `choice:${optionId}`） */
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+}
+
 export interface ScrollModelInput<S> {
   graph: Graph;
+  choices?: ChoiceEdge[];
   /** 编辑器 / 发布包里的已存坐标；缺省自动布局 */
   layout?: LayoutMap;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 为索引 */
@@ -82,11 +92,13 @@ export interface TrackLabel {
 }
 
 export interface Track {
-  /** 稳定边 key；选项点主干为 `${node}:trunk` */
+  /** 稳定边 key、选择线 id；选项点主干为 `${node}:trunk` */
   id: string;
+  /** guard：分支图的边（可带条件闸）；choice：选择卡选项；trunk：端口到选项点的主干 */
+  kind: "guard" | "choice" | "trunk";
   from: string;
   to?: string;
-  /** graph.edges 里的序号；主干为 -1 */
+  /** graph.edges 里的序号；选择线与主干为 -1 */
   edgeIndex: number;
   tier: Tier;
   points: Point[];
@@ -141,10 +153,18 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
   const geo: Geometry = { ...GEOMETRY[orientation], ...input.geometry };
   const keys = stableEdgeKeys(graph.edges);
   const start = graph.nodes.find((n) => n.kind === "start");
+  const nodeIds = new Set(graph.nodes.map((n) => n.id));
+  // 图边与选择线合成一张表：玩家两种方式都能走到下一幕
+  const links: Array<{ key: string; kind: "guard" | "choice"; from: string; to: string; label?: string; guard?: Condition; edgeIndex: number }> = [
+    ...graph.edges.map((e, i) => ({ key: keys[i]!, kind: "guard" as const, from: e.from, to: e.to, label: e.label, guard: e.guard, edgeIndex: i })),
+    ...(input.choices ?? [])
+      .filter((c) => nodeIds.has(c.from) && nodeIds.has(c.to))
+      .map((c) => ({ key: c.id, kind: "choice" as const, from: c.from, to: c.to, label: c.label, edgeIndex: -1 })),
+  ];
 
   // ---------- 可达性与路线 ----------
   const outs = new Map<string, number[]>();
-  graph.edges.forEach((e, i) => outs.set(e.from, [...(outs.get(e.from) ?? []), i]));
+  links.forEach((e, i) => outs.set(e.from, [...(outs.get(e.from) ?? []), i]));
   const via = new Map<string, number>();
   const reachable = new Set<string>();
   if (start) {
@@ -152,7 +172,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
     const queue = [start.id];
     for (let h = 0; h < queue.length; h++) {
       for (const i of outs.get(queue[h]!) ?? []) {
-        const to = graph.edges[i]!.to;
+        const to = links[i]!.to;
         if (reachable.has(to)) continue;
         reachable.add(to);
         via.set(to, i);
@@ -169,11 +189,11 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
       const i = via.get(cur);
       if (i === undefined) break;
       routeEdges.add(i);
-      cur = graph.edges[i]!.from;
+      cur = links[i]!.from;
     }
   }
   const onRoute = new Set(route);
-  const tierOf = (i: number): Tier => (routeEdges.has(i) ? "route" : graph.edges[i]!.from === focus ? "exit" : "idle");
+  const tierOf = (i: number): Tier => (routeEdges.has(i) ? "route" : links[i]!.from === focus ? "exit" : "idle");
 
   // ---------- 坐标 ----------
   const stored = input.layout ?? {};
@@ -265,7 +285,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
   for (const node of nodes) {
     const edgeIdx = outs.get(node.id) ?? [];
     if (!edgeIdx.length) continue;
-    const prefOf = (i: number) => input.edgePrefs?.[keys[i]!];
+    const prefOf = (i: number) => input.edgePrefs?.[links[i]!.key];
     const viaDot = edgeIdx.filter((i) => !prefOf(i) || prefOf(i) === flowOut);
     const dot = viaDot.length >= 2 ? viaDot : [];
 
@@ -283,6 +303,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
       const points = [{ x: port.x, y: port.y }, { x: cx - n.x * r, y: cy - n.y * r }];
       tracks.push({
         id: `${node.id}:trunk`,
+        kind: "trunk",
         from: node.id,
         edgeIndex: -1,
         tier,
@@ -293,12 +314,12 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
     }
 
     for (const i of edgeIdx) {
-      const edge = graph.edges[i]!;
+      const edge = links[i]!;
       const target = byId.get(edge.to);
       if (!target) continue;
       const fromDot = dotEnd && dot.includes(i);
       const src = fromDot ? dotEnd! : portOf(node, prefOf(i) ?? flowOut);
-      const dst = portOf(target, input.targetEdgePrefs?.[keys[i]!] ?? flowIn);
+      const dst = portOf(target, input.targetEdgePrefs?.[edge.key] ?? flowIn);
       const n = NORMAL[flowOut];
       const points = routeOrthogonal(src, dst, {
         obstacles: obstaclesFor(src, dst, new Set([node.id, target.id])),
@@ -308,10 +329,11 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
       });
       const tier = tierOf(i);
       const track: Track = {
-        id: keys[i]!,
+        id: edge.key,
+        kind: edge.kind,
         from: edge.from,
         to: edge.to,
-        edgeIndex: i,
+        edgeIndex: edge.edgeIndex,
         tier,
         points,
         path: roundedPath(points, geo.cornerRadius),
@@ -328,7 +350,16 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
       }
       if (edge.guard) {
         const { at, textSide } = gatePosition(points, longest, Boolean(fromDot));
-        gates.push({ edge: keys[i]!, edgeIndex: i, x: at.x, y: at.y, textSide, text: conditionText(edge.guard), guard: edge.guard, tier });
+        // 共段时选项文字往段尾让开闸
+        if (textSide === "below" && track.label?.anchor === "middle" && longest && Math.abs(track.label.y + 8 - at.y) < 0.5) {
+          const dir = Math.sign(longest.mid.x - at.x) || 1;
+          const w = labelWidth(edge.label!);
+          const end = longest.mid.x + (dir * longest.length) / 2;
+          const want = at.x + dir * (GATE_CLEAR + w / 2);
+          const limit = end - dir * (w / 2 + 4);
+          track.label.x = dir > 0 ? Math.max(longest.mid.x, Math.min(want, limit)) : Math.min(longest.mid.x, Math.max(want, limit));
+        }
+        gates.push({ edge: edge.key, edgeIndex: edge.edgeIndex, x: at.x, y: at.y, textSide, text: conditionText(edge.guard), guard: edge.guard, tier });
       }
       if (tier === "idle" && !track.label && !edge.guard && longest && longest.length >= MEANDER_MIN) track.meander = longest.mid;
       tracks.push(track);
@@ -361,6 +392,17 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
 }
 
 const GATE_MIN_SEGMENT = 40;
+/** 与选项文字共段时，闸离段首的距离（让开圆角） */
+const GATE_LEAD = 20;
+/** 闸的半对角线 + 间隙 */
+const GATE_CLEAR = 15;
+
+/** 估算标签宽度（12px：中日韩 1em，其余 0.58em） */
+function labelWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) w += /[\u2e80-\uffff]/.test(ch) ? 12 : 7;
+  return w;
+}
 
 /**
  * 条件闸位置：放在选项文字所在段以外、最长的一段中点；分支的前两段（伸出段与共用主干）不放，
@@ -383,10 +425,12 @@ function gatePosition(
   }
   if (best) return { at: best.at, textSide: "above" };
   if (labelSegment) {
+    // 与选项文字共用一段：闸放在段首（让开转角，远离目标端口），守卫文字写到下方，选项文字往段尾让
     const half = labelSegment.length / 2;
     const seg = points.findIndex((p, k) => k > 0 && Math.abs(p.y - points[k - 1]!.y) < 0.5 && Math.abs((p.x + points[k - 1]!.x) / 2 - labelSegment.mid.x) < 0.5);
     const dir = seg > 0 ? Math.sign(points[seg]!.x - points[seg - 1]!.x) : 1;
-    return { at: { x: labelSegment.mid.x + dir * half * 0.5, y: labelSegment.mid.y }, textSide: "below" };
+    const offset = Math.min(GATE_LEAD, labelSegment.length * 0.3);
+    return { at: { x: labelSegment.mid.x - dir * (half - offset), y: labelSegment.mid.y }, textSide: "below" };
   }
   // 只有一段竖直轨道：闸放在前 1/3，选项文字（若有）在中段右侧
   const total = points.reduce((s, p, k) => (k ? s + Math.abs(p.x - points[k - 1]!.x) + Math.abs(p.y - points[k - 1]!.y) : 0), 0);

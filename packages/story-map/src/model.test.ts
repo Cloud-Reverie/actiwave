@@ -98,6 +98,9 @@ describe("buildScrollModel · 横向（编辑视图）", () => {
             ? label.y - gate.y >= 20
             : Math.hypot(gate.x - label.x, gate.y - (label.y + 8)) >= 48 || gate.textSide === "below";
         expect(apart, `${orientation} ${gate.edge}`).toBe(true);
+        // 闸不贴着目标端口
+        const end = m.tracks.find((t) => t.id === gate.edge)!.points.at(-1)!;
+        expect(Math.hypot(gate.x - end.x, gate.y - end.y), `${orientation} ${gate.edge} 贴端口`).toBeGreaterThanOrEqual(24);
       }
     }
   });
@@ -175,3 +178,42 @@ describe("性能", () => {
     expect(model.route.at(-1)).toBe("n120");
   });
 });
+
+describe("选择线（选择卡选项）", () => {
+  const g: Graph = {
+    nodes: [
+      { id: "start", kind: "start" },
+      { id: "a", kind: "shot", shot: "a" },
+      { id: "b", kind: "shot", shot: "b" },
+      { id: "c", kind: "ending", shot: "c" },
+    ],
+    edges: [
+      { from: "start", to: "a" },
+      { from: "a", to: "c" },
+    ],
+  };
+  const model = buildScrollModel({
+    graph: g,
+    orientation: "lr",
+    focus: "b",
+    choices: [
+      { id: "choice:opt1", from: "a", to: "b", label: "跟上去" },
+      { id: "choice:ghost", from: "a", to: "missing", label: "坏引用" },
+    ],
+  });
+
+  it("与图边一起经过选项点，带选项文字，类型为 choice", () => {
+    expect(model.choiceDots.map((d) => d.node)).toEqual(["a"]);
+    const choice = model.tracks.find((t) => t.id === "choice:opt1")!;
+    expect(choice).toMatchObject({ kind: "choice", edgeIndex: -1, label: { text: "跟上去" } });
+    expect(model.tracks.find((t) => t.id === "a->c")!.kind).toBe("guard");
+    expect(model.tracks.some((t) => t.id === "choice:ghost")).toBe(false);
+  });
+
+  it("只能经选项走到的分镜算可达，路线经过选择线", () => {
+    expect(model.orphans).toEqual([]);
+    expect(model.route).toEqual(["start", "a", "b"]);
+    expect(model.tracks.find((t) => t.id === "choice:opt1")!.tier).toBe("route");
+  });
+});
+
