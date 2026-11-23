@@ -22,6 +22,7 @@
   margin: 0;
   padding: 16px var(--page-x) 24px;
   overflow: auto;
+  /* contain 只对独立滚动的面板成立;小屏改成只横向滚或嵌进外层滚动时要放开纵向(P-81) */
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }

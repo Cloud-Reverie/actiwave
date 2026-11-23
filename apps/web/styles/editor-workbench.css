@@ -92,7 +92,7 @@
 .entity-details {
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: contain; /* 嵌进外层滚动的档位要放开纵向(P-81) */
 }
 .entity-roster {
   display: flex;
@@ -283,6 +283,8 @@
   .entity-roster {
     grid-row: 1/3;
     max-height: 100%;
+    /* 外层 .entity-workspace 接管纵向滚动,角色栏到头要把竖划交出去(P-81) */
+    overscroll-behavior-y: auto;
   }
   .entity-main {
     overflow: visible;
@@ -418,7 +420,7 @@
 .shot-inspector {
   overflow: auto;
   min-height: 0;
-  overscroll-behavior: contain;
+  overscroll-behavior: contain; /* 手机拍条只横向滚,纵向在 form-factors.css 放开(P-81) */
 }
 .shot-beat-list {
   padding: 16px 12px;
@@ -694,6 +696,7 @@
   .shot-beat-list {
     grid-row: 1/3;
     max-height: 100%;
+    overscroll-behavior-y: auto; /* 外层 .shot-workspace 接管纵向滚动(P-81) */
   }
   .shot-preview {
     overflow: visible;

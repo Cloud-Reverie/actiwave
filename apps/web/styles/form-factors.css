@@ -142,6 +142,8 @@
     min-height: auto;
     overflow-x: auto;
     overflow-y: hidden;
+    /* 只横向滚时放开纵向链式滚动,否则从卡片上起手的竖划被截住(P-81) */
+    overscroll-behavior-y: auto;
     scrollbar-gutter: auto;
   }
   .list-pager {
@@ -531,6 +533,7 @@
     max-height: none;
     overflow-x: auto;
     overflow-y: hidden;
+    overscroll-behavior-y: auto; /* P-81 */
     padding: 8px;
     gap: 8px;
     scroll-snap-type: x proximity;
@@ -583,6 +586,7 @@
   .shot-beat-list {
     grid-row: auto;
     max-height: none;
+    overscroll-behavior-y: contain; /* 三栏各自滚动,外层不滚 */
     padding: 6px;
     gap: 6px;
   }

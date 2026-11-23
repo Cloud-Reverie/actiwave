@@ -852,3 +852,74 @@ test("small screens: phone landscape drops the sidebar and footer; shot workbenc
   expect(grid).toBe(3);
   await context.close();
 });
+
+/**
+ * 滚动陷阱(P-81):带 overscroll-behavior-y: contain 的滚动容器自己纵向滚不动(只横向滚、或内容放得下),
+ * 外层却还能纵向滚——从它上面起手的竖划被截住,表现为「第一下能划,之后划不动」。
+ */
+function scrollTraps(page: Page) {
+  return page.evaluate(() => {
+    const canScrollY = (el: Element) =>
+      /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    const traps: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>("*")) {
+      const cs = getComputedStyle(el);
+      if (cs.overscrollBehaviorY === "auto" || canScrollY(el)) continue;
+      const container = [cs.overflowX, cs.overflowY].some((v) => /auto|scroll|hidden/.test(v));
+      if (!container || el.getBoundingClientRect().height < 30) continue;
+      let outer = el.parentElement;
+      while (outer && !canScrollY(outer)) outer = outer.parentElement;
+      if (outer) traps.push(`.${el.className} in .${outer.className}`);
+    }
+    return traps;
+  });
+}
+
+test("small screens: vertical swipes keep scrolling the page after the first one (P-81)", async ({
+  browser,
+  baseURL,
+}) => {
+  // 手机竖屏:列表卡片区只横向滚,连续竖划都要滚动整页
+  const context = await phoneContext(browser, baseURL);
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await goto(page, "/create/projects");
+  const list = page.locator(".list-view");
+  const cards = page.locator(".list-scroll");
+  const tops: number[] = [await list.evaluate((el) => el.scrollTop)];
+  for (let i = 0; i < 3; i++) {
+    const box = (await cards.boundingBox())!;
+    await cdp.send("Input.synthesizeScrollGesture", {
+      x: box.x + box.width / 2,
+      y: Math.max(box.y + 40, 300),
+      yDistance: -150,
+      gestureSourceType: "touch",
+      speed: 1200,
+    });
+    tops.push(await list.evaluate((el) => el.scrollTop));
+  }
+  for (let i = 1; i < tops.length; i++) expect(tops[i], `swipe ${i}: ${tops}`).toBeGreaterThan(tops[i - 1]!);
+  await context.close();
+
+  // 手机竖屏、手机横屏、折叠屏展开(竖握 / 横握):各页都不能有滚动陷阱
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 812, height: 375 },
+    { width: 884, height: 1104 },
+    { width: 1000, height: 760 },
+  ]) {
+    const ctx = await phoneContext(browser, baseURL, viewport);
+    const p = await ctx.newPage();
+    for (const path of [
+      "/",
+      "/create/projects",
+      `/create/projects/${project}/codex?view=library`,
+      `/create/projects/${project}/graph/shot/${shot}`,
+      `/create/projects/${project}/overview`,
+    ]) {
+      await goto(p, path);
+      expect(await scrollTraps(p), `${path} @ ${viewport.width}x${viewport.height}`).toEqual([]);
+    }
+    await ctx.close();
+  }
+});
