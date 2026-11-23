@@ -1,0 +1,255 @@
+"use client";
+
+/**
+ * 剧情长卷 · React Flow 渲染层（ADR-053，改造方案 T3）。
+ * 只换节点、边的外观：坐标、拖拽、连线、选择仍由 React Flow 负责；
+ * 轨道几何来自 @actiwave/story-map 的长卷模型（页面按实时节点位置计算后经 context 下发），
+ * 图形来自 @actiwave/runtime-react/scroll，颜色读内容层 --sc-* 变量。
+ */
+import { pointAt, type ScrollModel, type Track } from "@actiwave/story-map";
+import {
+  ChoiceDotMark,
+  GateMark,
+  ScrollNodeGlyph,
+  TrackLabelText,
+  TrackPath,
+  type ScrollNodeStatus,
+} from "@actiwave/runtime-react/scroll";
+import { Handle, Position, type EdgeProps, type NodeProps } from "@xyflow/react";
+import { createContext, useContext, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { screenToCanvas, type EdgeInteraction } from "./layout-core";
+
+export interface ScrollEditorContextValue {
+  model: ScrollModel<ScrollNodeStatus> | null;
+  /** 节点上方的平台层提示（缺首帧、分镜不存在），用平台错误色 */
+  warnings: Record<string, string>;
+  /** 悬停轨道出现的插入点：点击后在该边中间插入分镜 */
+  onInsert?: (edgeKey: string, at: { x: number; y: number }) => void;
+  readOnly?: boolean;
+}
+
+export const ScrollEditorContext = createContext<ScrollEditorContextValue>({ model: null, warnings: {} });
+
+const useScrollEditor = () => useContext(ScrollEditorContext);
+
+/** React Flow 节点盒：始终 160 × 100（与已存布局的左上角语义一致）；焦点放大、名牌、拍点溢出绘制 */
+export const SCROLL_BOX = { w: 160, h: 100 };
+
+const HIDDEN_HANDLE: CSSProperties = { opacity: 0, pointerEvents: "none", width: 4, height: 4, minWidth: 0, minHeight: 0, border: 0 };
+const PORT_HANDLE: CSSProperties = { opacity: 0, width: 16, height: 16, minWidth: 0, minHeight: 0, border: 0, background: "transparent" };
+
+/** 把模型坐标的点换成节点盒内的定位样式（Handle 用） */
+const at = (x: number, y: number, ox: number, oy: number): CSSProperties => ({ left: x - ox, top: y - oy, right: "auto", bottom: "auto", transform: "translate(-50%, -50%)" });
+
+function useNodeModel(id: string) {
+  const { model } = useScrollEditor();
+  return model ? { model, node: model.nodes.find((n) => n.id === id) } : { model: null, node: undefined };
+}
+
+function NodeSvg({ ox, oy, children }: { ox: number; oy: number; children: React.ReactNode }) {
+  return (
+    <svg className="scroll-node-svg" width={SCROLL_BOX.w} height={SCROLL_BOX.h} overflow="visible">
+      <g transform={`translate(${-ox},${-oy})`}>{children}</g>
+    </svg>
+  );
+}
+
+function ScrollStartNode({ id, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
+  const { model, node } = useNodeModel(id);
+  const c = node?.center ?? { x: ox + 80, y: oy + 50 };
+  const r = model?.geometry.startRadius ?? 15;
+  const dot = model?.choiceDots.find((d) => d.node === id);
+  const trunk = model?.tracks.find((t) => t.id === `${id}:trunk`);
+  return (
+    <div className="scroll-node scroll-node-start" aria-label="开始">
+      <NodeSvg ox={ox} oy={oy}>
+        {trunk && <TrackPath track={trunk} />}
+        {node && model && <ScrollNodeGlyph node={node} orientation="lr" geometry={model.geometry} />}
+        {dot && <ChoiceDotMark dot={dot} r={model!.geometry.choiceRadius} />}
+        <text x={c.x} y={c.y + r + 16} textAnchor="middle" className="scroll-start-label">
+          开始
+        </text>
+      </NodeSvg>
+      <Handle id="r" type="source" position={Position.Right} style={{ ...PORT_HANDLE, ...at(c.x + r, c.y, ox, oy) }} />
+      <Handle id="t" type="source" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y - r, ox, oy) }} />
+      <Handle id="b" type="source" position={Position.Bottom} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y + r, ox, oy) }} />
+    </div>
+  );
+}
+
+function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
+  const { model, node } = useNodeModel(id);
+  const { warnings } = useScrollEditor();
+  const d = data as { title: string; missing?: boolean; onOpen?: (rect: DOMRect) => void };
+  const rect = node?.rect ?? { x: ox, y: oy, w: SCROLL_BOX.w, h: SCROLL_BOX.h };
+  const cy = rect.y + rect.h / 2;
+  const dot = model?.choiceDots.find((c) => c.node === id);
+  const trunk = model?.tracks.find((t) => t.id === `${id}:trunk`);
+  const warning = warnings[id];
+  return (
+    <div
+      className={`scroll-node scroll-node-shot${selected ? " selected" : ""}${node && !node.reachable ? " orphan" : ""}`}
+      onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
+      title="双击进入分镜画布 · 右键编辑"
+      aria-label={d.title}
+    >
+      <NodeSvg ox={ox} oy={oy}>
+        {trunk && <TrackPath track={trunk} />}
+        {node && model && <ScrollNodeGlyph node={node} status={node.status} orientation="lr" geometry={model.geometry} />}
+        {dot && <ChoiceDotMark dot={dot} r={model!.geometry.choiceRadius} />}
+      </NodeSvg>
+      {warning && (
+        <span className="scroll-node-warn" style={{ left: rect.x - ox + rect.w / 2, top: rect.y - oy - (node?.status?.marker ? 40 : 10) }}>
+          {warning}
+        </span>
+      )}
+      <Handle id="l" type="target" position={Position.Left} style={{ ...PORT_HANDLE, ...at(rect.x, cy, ox, oy) }} />
+      <Handle id="r" type="source" position={Position.Right} style={{ ...PORT_HANDLE, ...at(rect.x + rect.w, cy, ox, oy) }} />
+      <Handle id="t" type="source" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w / 2, rect.y, ox, oy) }} />
+      <Handle id="b" type="source" position={Position.Bottom} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w / 2, rect.y + rect.h, ox, oy) }} />
+      <Handle id="sl" type="source" position={Position.Left} style={{ ...HIDDEN_HANDLE, ...at(rect.x, cy, ox, oy) }} />
+      <Handle id="sr" type="target" position={Position.Right} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w, cy, ox, oy) }} />
+      <Handle id="st" type="target" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w / 2, rect.y, ox, oy) }} />
+      <Handle id="sb" type="target" position={Position.Bottom} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w / 2, rect.y + rect.h, ox, oy) }} />
+    </div>
+  );
+}
+
+function ScrollEndingNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
+  const { model, node } = useNodeModel(id);
+  const { warnings } = useScrollEditor();
+  const d = data as { title: string; onOpen?: (rect: DOMRect) => void };
+  const c = node?.center ?? { x: ox + 80, y: oy + 50 };
+  const r = (model?.geometry.endingRadius ?? 18) + 6;
+  const warning = warnings[id];
+  return (
+    <div
+      className={`scroll-node scroll-node-ending${selected ? " selected" : ""}`}
+      onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
+      title="双击进入结局分镜画布 · 右键编辑"
+      aria-label={`结局 ${d.title}`}
+    >
+      <NodeSvg ox={ox} oy={oy}>{node && model && <ScrollNodeGlyph node={node} status={node.status} orientation="lr" geometry={model.geometry} />}</NodeSvg>
+      {warning && (
+        <span className="scroll-node-warn" style={{ left: c.x - ox, top: c.y - oy - r - (node?.status?.marker ? 40 : 10) }}>
+          {warning}
+        </span>
+      )}
+      <Handle id="l" type="target" position={Position.Left} style={{ ...PORT_HANDLE, ...at(c.x - r, c.y, ox, oy) }} />
+      <Handle id="sr" type="target" position={Position.Right} style={{ ...HIDDEN_HANDLE, ...at(c.x + r, c.y, ox, oy) }} />
+      <Handle id="st" type="target" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y - r, ox, oy) }} />
+      <Handle id="sb" type="target" position={Position.Bottom} style={{ ...HIDDEN_HANDLE, ...at(c.x, c.y + r, ox, oy) }} />
+    </div>
+  );
+}
+
+export const scrollNodeTypes = { start: ScrollStartNode, shot: ScrollShotNode, ending: ScrollEndingNode };
+
+/** 插入点位置：轨道 30% / 50% / 70% 处里离选项文字与条件闸最远的一处（固定位置，不跟随鼠标，免得挡住点轨道编辑） */
+function insertPoint(track: Track, avoid: { x: number; y: number }[]): { x: number; y: number } {
+  const total = track.points.reduce((s, p, k) => (k ? s + Math.abs(p.x - track.points[k - 1]!.x) + Math.abs(p.y - track.points[k - 1]!.y) : 0), 0);
+  let best = pointAt(track.points, total / 2);
+  let bestD = -1;
+  for (const f of [0.5, 0.3, 0.7]) {
+    const p = pointAt(track.points, total * f);
+    const d = Math.min(Infinity, ...avoid.map((a) => Math.hypot(a.x - p.x, a.y - p.y)));
+    if (d > bestD + 8) {
+      best = p;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * 长卷轨道边：路径取自长卷模型（不用 React Flow 给的端点）。
+ * 交互沿用 ADR-023：按住轨道抓离鼠标较近的一端拖动换方位；纯点击开「编辑连线」；
+ * 悬停时出现插入点（平台层），点击在此插入分镜。
+ */
+function ScrollTrackEdge(props: EdgeProps) {
+  const { model, onInsert, readOnly } = useScrollEditor();
+  const [hover, setHoverNow] = useState(false);
+  // 鼠标从轨道移到插入点上时轨道先收到 leave：延迟收起，进入插入点即取消
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setHover = (on: boolean) => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+    if (on) setHoverNow(true);
+    else leaveTimer.current = setTimeout(() => setHoverNow(false), 220);
+  };
+  const data = props.data as {
+    interaction?: EdgeInteraction;
+    onDragStart?: (end: "source" | "target") => void;
+    onHover?: (hovered: boolean) => void;
+    highlight?: boolean;
+    danger?: boolean;
+  };
+  const track = model?.tracks.find((t) => t.id === props.id);
+  if (!track) return null;
+  const gate = model!.gates.find((g) => g.edge === props.id);
+  const first = track.points[0]!;
+  const last = track.points[track.points.length - 1]!;
+  const grabNearestEnd = (ev: ReactPointerEvent) => {
+    if (!data?.onDragStart || !data.interaction) return;
+    const m = screenToCanvas(ev.clientX, ev.clientY);
+    const dSource = Math.hypot(m.x - first.x, m.y - first.y);
+    const dTarget = Math.hypot(m.x - last.x, m.y - last.y);
+    const canSource = data.interaction.sourceSides.length > 1;
+    const canTarget = data.interaction.targetSides.length > 1;
+    if (dTarget < dSource && canTarget) data.onDragStart("target");
+    else if (canSource) data.onDragStart("source");
+    else if (canTarget) data.onDragStart("target");
+  };
+  const insertable = !readOnly && track.kind === "guard" && onInsert;
+  const plus = insertable && hover ? insertPoint(track, [...(track.label ? [{ x: track.label.x, y: track.label.y + 8 }] : []), ...(gate ? [gate] : [])]) : null;
+  return (
+    <g className={`scroll-track${data?.highlight ? " highlight" : ""}${data?.danger ? " danger" : ""}`}>
+      <TrackPath track={track} emphasis={data?.highlight} />
+      {gate && <GateMark gate={gate} />}
+      <TrackLabelText track={track} />
+      {data?.danger && track.label && (
+        <text x={track.label.x} y={track.label.y + 14} textAnchor={track.label.anchor} className="scroll-track-danger">
+          未声明的变量
+        </text>
+      )}
+      <path
+        d={track.path}
+        className="scroll-track-hit"
+        onPointerEnter={() => {
+          data?.onHover?.(true);
+          if (insertable) setHover(true);
+        }}
+        onPointerLeave={() => {
+          data?.onHover?.(false);
+          setHover(false);
+        }}
+        onPointerDown={grabNearestEnd}
+      />
+      {plus && (
+        <g
+          className="scroll-insert"
+          role="button"
+          aria-label="在此插入分镜"
+          transform={`translate(${plus.x},${plus.y})`}
+          onPointerEnter={() => setHover(true)}
+          onPointerLeave={() => setHover(false)}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onInsert?.(track.id, plus);
+            setHoverNow(false);
+          }}
+        >
+          <circle r={14} className="scroll-insert-hit" />
+          <circle r={9} className="scroll-insert-ring" />
+          <path d="M-4,0H4M0,-4V4" className="scroll-insert-plus" />
+          <text x={14} y={-12} className="scroll-insert-tip">
+            在此插入分镜
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
+export const scrollEdgeTypes = { guard: ScrollTrackEdge };

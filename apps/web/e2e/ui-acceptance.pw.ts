@@ -28,6 +28,11 @@ async function goto(page: Page, path: string) {
   expect(response?.status()).toBeLessThan(400);
   await expect(page.locator(".loading")).toHaveCount(0);
 }
+// 剧情长卷开关（ADR-053 T3–T4 过渡期）：UI_STORY_SCROLL=1 时在新画布下跑同一套用例
+if (process.env.UI_STORY_SCROLL === "1")
+  test.beforeEach(async ({ context }) => {
+    await context.addInitScript(() => localStorage.setItem("actiwave.flags.story-scroll", "1"));
+  });
 test.beforeAll(async ({ playwright, baseURL }) => {
   request = await playwright.request.newContext({ baseURL });
   const auth = await api("POST", "/auth/register", {

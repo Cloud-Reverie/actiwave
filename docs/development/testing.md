@@ -60,6 +60,8 @@ UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> UI_VISUAL_ADMIN_PASSWORD=<同上
 
 `UI_VISUAL_THRESHOLD` 是逐像素色差阈值，默认 0.2 会放过浅色底上的细微色相变化；审计颜色时用 0.03。监控页的实时数值、Next 开发角标会被隐藏，SVG 动画停在起点。
 
+剧情长卷开关（ADR-053，T3–T4 过渡期）：`UI_STORY_SCROLL=1` 让 `ui-acceptance.pw.ts` 在打开 `actiwave.flags.story-scroll` 的状态下跑同一套用例，开关删除时一并删除这个变量。
+
 ## 媒体容量与真实备份恢复
 
 先构建server，或显式设置RESTORE_SERVER_ENTRY为隔离构建的dist/main.js。TEST_POSTGRES_CONTAINER必须指向上述Postgres17容器，供pg_dump/psql使用；CI由service id自动注入。没有此配置会明确跳过真实备份恢复测试，不能据此宣称恢复通过。

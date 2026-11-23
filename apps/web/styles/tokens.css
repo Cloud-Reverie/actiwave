@@ -185,6 +185,53 @@
   --avatar-4: #be185d;
   --avatar-5: #0d9488;
 }
+/*
+ * 内容层 · 剧情长卷（ADR-053，规格 §2）。默认值即凌波，由 @actiwave/theme 的
+ * resolveTheme(DEFAULT_THEME) 推导；作品主题在长卷容器上以内联变量覆盖。
+ * 平台层元素不得使用这一组变量。tokens.test 校验与推导结果一致。
+ */
+:root {
+  --sc-stage-bg: #eef3fa;
+  --sc-stage-wash: #fafbfe;
+  --sc-ink: #182337;
+  --sc-ink-dim: #636c7b;
+  --sc-label: #182337;
+  --sc-label-idle: #616f84;
+  --sc-halo: #eef3fa;
+  --sc-primary: #1765dc;
+  --sc-primary-bright: #3a85ff;
+  --sc-primary-deep: #0049af;
+  --sc-on-primary: #ffffff;
+  --sc-exit: #4f8fe8;
+  --sc-idle: #a7b8cd;
+  --sc-accent: #7453d4;
+  --sc-on-accent: #ffffff;
+  --sc-accent-soft: #f4f1fc;
+  --sc-frame-a: #1765dc;
+  --sc-frame-b: #00a6d0;
+  --sc-frame-c: #8566e9;
+  --sc-frame-mat: #ffffff;
+  --sc-frame-lining: #e3edfb;
+  --sc-frame-missing: #c1cddc;
+  --sc-plaque-bg: #ffffff;
+  --sc-plaque-line: #bed4f5;
+  --sc-plaque-ink: #073171;
+  --sc-pip: #1765dc;
+  --sc-pip-empty: #a7b8cd;
+  --sc-port: #1765dc;
+  --sc-port-line: #ffffff;
+  --sc-choice-bg: #ffffff;
+  --sc-gate-fill: #f4f1fc;
+  --sc-gate-line: #7453d4;
+  --sc-gate-ink: #7453d4;
+  --sc-ending-petal: #c7daf7;
+  --sc-ending-petal-line: #8bb2ee;
+  --sc-ending-core-a: #1765dc;
+  --sc-ending-core-b: #00a6d0;
+  --sc-glow: #1765dc;
+  --sc-track-core: #ffffff;
+  --sc-font: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
 @media (min-width: 1800px) {
   :root {
     --page-x: 44px;

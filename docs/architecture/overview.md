@@ -29,7 +29,7 @@
 | `apps/shell` | 客户端壳层（Tauri 2，ADR-047）：电脑端单作品 App 与移动端作品库 App，界面复用 `runtime-react`；Rust 部分在 `src-tauri/`，iOS / Android 工程在 `src-tauri/gen/` |
 | `packages/dsl` | 剧本格式 zod schema、校验、归一化（全仓枢纽） |
 | `packages/runtime-core` | 运行时引擎：纯函数状态机，零 DOM 依赖 |
-| `packages/runtime-react` | Web 播放器组件 `ActiwavePlayer` 与存档端口 |
+| `packages/runtime-react` | Web 播放器组件 `ActiwavePlayer` 与存档端口；子路径 `scroll` 是剧情长卷绘制组件（编辑器与剧情回廊共用，ADR-053） |
 | `packages/theme` | 作品主题：schema 与归一化、预设、OKLCH 配色推导与对比度修正、纹样包注册表（纯 TS，ADR-053） |
 | `packages/story-map` | 剧情长卷模型：节点矩形、正交轨道、选项点、条件闸、未接入、LR / TB（纯 TS，ADR-053） |
 | `packages/runtime-web` | 占位，未实现 |

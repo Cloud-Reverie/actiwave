@@ -68,6 +68,12 @@ import {
   HistoryControls,
   ShotControls,
 } from "./edit-panels";
+import { buildScrollModel, type ChoiceEdge } from "@actiwave/story-map";
+import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
+import { DEFAULT_THEME } from "@actiwave/theme";
+import { useStoryScrollFlag } from "@/lib/flags";
+import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
+import { Legend, OrphanPanel, ProgressBar, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
 import {
   FitViewBridge,
   LayerBands,
@@ -77,6 +83,7 @@ import {
 } from "./flow-parts";
 import {
   LAYER_GAP,
+  SLOT_GAP,
   EDGE_INTERACTION,
   SOURCE_HANDLE,
   TARGET_HANDLE,
@@ -462,6 +469,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         label,
         data: {
           danger: undeclared,
+          highlight,
           interaction: EDGE_INTERACTION.guard,
           dragAnchor: dragOverride(key, "source"),
           onDragStart: (end: "source" | "target") =>
@@ -559,6 +567,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           targetHandle: TARGET_HANDLE[targetSide],
           label: `⇄ ${line.label}`,
           data: {
+            highlight,
             interaction: EDGE_INTERACTION.choice,
             routing: "choice", // 分类路由(edge-path.ts):同侧 U/绕环;判定线不走
             dragAnchor: dragOverride(key, "source"),
@@ -601,6 +610,80 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     startEdgeDrag,
     data,
   ]);
+
+  // ---------- 剧情长卷(ADR-053,T3;本地开关 actiwave.flags.story-scroll) ----------
+  const scroll = useStoryScrollFlag();
+  const formFactor = useFormFactor();
+  const coarse = useCoarsePointer();
+  const focusId = useMemo(() => nodes.find((n) => n.selected)?.id ?? null, [nodes]);
+  const nodeOfShot = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of graph?.nodes ?? []) if ((n.kind === "shot" || n.kind === "ending") && !map.has(n.shot)) map.set(n.shot, n.id);
+    return map;
+  }, [graph]);
+  const scrollChoices = useMemo<ChoiceEdge[]>(
+    () =>
+      (data?.choiceLines ?? []).flatMap((line) => {
+        const from = nodeOfShot.get(line.fromShot);
+        const to = nodeOfShot.get(line.toShot);
+        return from && to ? [{ id: `choice:${line.optionId}`, from, to, label: line.label }] : [];
+      }),
+    [data, nodeOfShot],
+  );
+  const shotById = useMemo(() => new Map(shots.map((s) => [s.id, s])), [shots]);
+  const scrollModel = useMemo(() => {
+    if (!scroll || !graph) return null;
+    void prefsVersion; // 方位偏好变化时重算
+    const edgePrefs = { ...prefsRef.current };
+    const targetEdgePrefs = { ...targetPrefsRef.current };
+    // 拖动轨道端点:按当前吸附的方位实时重排
+    if (edgeDrag?.anchor) (edgeDrag.end === "source" ? edgePrefs : targetEdgePrefs)[edgeDrag.edgeId] = edgeDrag.side;
+    return buildScrollModel<ScrollNodeStatus>({
+      graph,
+      choices: scrollChoices,
+      layout: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
+      edgePrefs,
+      targetEdgePrefs,
+      orientation: "lr",
+      focus: focusId ?? undefined,
+      status: (shotId, nodeId) => {
+        const s = shotById.get(shotId);
+        return {
+          title: s?.title ?? shotId,
+          thumbUrl: s?.thumbUrl ?? null,
+          beats: s?.beats ?? [],
+          missing: !s,
+          ...(nodeId === focusId ? { marker: "当前编辑" } : {}),
+        };
+      },
+    });
+  }, [scroll, graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
+  /** 节点上方的平台层提示:分镜不存在始终显示;缺首帧只在选中时提示 */
+  const scrollWarnings = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const n of scrollModel?.nodes ?? []) {
+      if (n.kind === "start") continue;
+      if (n.status?.missing) out[n.id] = n.kind === "ending" ? "结局分镜不存在" : "分镜不存在";
+      else if (n.focus && !n.status?.thumbUrl) out[n.id] = n.kind === "ending" ? "缺结局画面 · 待生成" : "缺首帧 · 待生成";
+    }
+    return out;
+  }, [scrollModel]);
+  /** 插入点:在这条边中间插入分镜(打开「添加分镜」,新分镜落在插入点并接到两段) */
+  const splitRef = useRef<string | null>(null);
+  const scrollCtx = useMemo<ScrollEditorContextValue>(
+    () => ({
+      model: scrollModel,
+      warnings: scrollWarnings,
+      readOnly: formFactor === "phone",
+      onInsert: (edgeKey, at) => {
+        splitRef.current = edgeKey;
+        dropAtRef.current = { x: at.x - 80, y: at.y - 50 };
+        setSidePanel("shot");
+      },
+    }),
+    [scrollModel, scrollWarnings, formFactor],
+  );
+  const [legendOpen, setLegendOpen] = useState(false);
 
   // 拖拽中:锚点跟随鼠标在被拖端允许边上的投影;松手按所在边提交该端偏好,纯点击开编辑面板
   useEffect(() => {
@@ -808,6 +891,16 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   const takeDropPos = useCallback(() => {
     const at = dropAtRef.current ?? viewportCenter();
     dropAtRef.current = null;
+    // 长卷插入点:落在插入点所在列;与已有分镜重叠时上下让开一行
+    if (splitRef.current) {
+      const x = Math.round(at.x / LAYER_GAP) * LAYER_GAP;
+      const taken = (y: number) => nodesRef.current.some((n) => Math.abs(n.position.x - x) < 160 && Math.abs(n.position.y - y) < 130);
+      for (let k = 0; k < 12; k++) {
+        const y = at.y + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SLOT_GAP;
+        if (!taken(y)) return { x, y };
+      }
+      return { x, y: at.y };
+    }
     return {
       x: Math.round(at.x / LAYER_GAP) * LAYER_GAP,
       y: at.y + (Math.random() * 120 - 60),
@@ -816,9 +909,19 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
 
   const addToGraph = useCallback(
     (node: GraphNode, pos: { x: number; y: number }) => {
-      setGraph((g) =>
-        g ? { ...g, nodes: [...g.nodes, node] } : { nodes: [node], edges: [] },
-      );
+      // 长卷插入点:原边一分为二(条件与选项文字留在前一段);在更新函数外取值,StrictMode 双调用安全
+      const split = node.kind === "shot" ? splitRef.current : null;
+      splitRef.current = null;
+      setGraph((g) => {
+        if (!g) return { nodes: [node], edges: [] };
+        const next = { ...g, nodes: [...g.nodes, node] };
+        const i = split ? stableEdgeKeys(g.edges).indexOf(split) : -1;
+        if (i < 0) return next;
+        const e = g.edges[i]!;
+        const edges = [...g.edges];
+        edges.splice(i, 1, { ...e, to: node.id }, { from: node.id, to: e.to });
+        return { ...next, edges: ensureEdgeOrder(edges) };
+      });
       const intentOf = new Map(shotsRef.current.map((s) => [s.id, s]));
       setNodes((ns) => [
         ...ns,
@@ -1111,8 +1214,6 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   );
 
   // ---------- 小屏(ADR-052):大纲视图、触屏操作条、手机竖屏画布只看(长按菜单在创作端壳层统一挂) ----------
-  const formFactor = useFormFactor();
-  const coarse = useCoarsePointer();
   const [viewChoice, setViewChoice] = useState<"canvas" | "outline" | null>(null);
   const view = viewChoice ?? (formFactor === "phone" ? "outline" : "canvas");
   const deleteNode = useCallback(
@@ -1142,24 +1243,38 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
       .map((n) => (n as { shot: string }).shot) ?? [],
   );
 
+  const lineSelect = (
+    <Select
+      value={activeLine}
+      ariaLabel="当前剧情线"
+      options={lines.map((l) => ({ value: l.slug, label: l.title }))}
+      onChange={async (slug) => {
+        if (await confirmNavigation())
+          vtRouter.push(
+            `/create/projects/${id}/graph?storyline=${encodeURIComponent(slug)}`,
+          );
+      }}
+    />
+  );
+  const theme = project?.theme ?? DEFAULT_THEME;
+  const focusNode = scroll && focusId ? graph?.nodes.find((n) => n.id === focusId) : undefined;
+  const locate = (nid: string | null) => {
+    if (!nid) {
+      fitViewRef.current?.({ padding: 0.15, duration: 320 });
+      return;
+    }
+    setNodes((ns) => ns.map((n) => (n.selected === (n.id === nid) ? n : { ...n, selected: n.id === nid })));
+    fitViewRef.current?.({ nodes: [{ id: nid }], padding: 1.2, maxZoom: 1.1, duration: 320 });
+  };
+
   return (
-    <div className="graph-page realm-surge">
+    <div className={`graph-page realm-surge${scroll ? " scroll-mode" : ""}`}>
       <div className="canvas-workspace-bar">
         <div>
           <span className="eyebrow">BRANCHING STORIES</span>
           <strong>{project?.title ?? "剧情分支"}</strong>
         </div>
-        <Select
-          value={activeLine}
-          ariaLabel="当前剧情线"
-          options={lines.map((l) => ({ value: l.slug, label: l.title }))}
-          onChange={async (slug) => {
-            if (await confirmNavigation())
-              vtRouter.push(
-                `/create/projects/${id}/graph?storyline=${encodeURIComponent(slug)}`,
-              );
-          }}
-        />
+        {!scroll && lineSelect}
         <div className="canvas-view-switch" role="group" aria-label="视图">
           <button
             type="button"
@@ -1206,15 +1321,16 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
           否则画布收缩会带着球一起跑,ADR-017) */}
       <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
       {graph ? (
-        <div className="graph-canvas">
+        <ScrollThemeScope theme={scroll ? theme : DEFAULT_THEME} vars={scroll} className={`graph-canvas${scroll ? " scroll-stage" : ""}`}>
           <ReactFlowProvider>
-            <LayerBands layers={layers} layerGap={LAYER_GAP} />
+            {scroll ? <ScrollBackdrop coverUrl={project?.coverUrl} /> : <LayerBands layers={layers} layerGap={LAYER_GAP} />}
             <FitViewBridge fitViewRef={fitViewRef} />
+            <ScrollEditorContext.Provider value={scrollCtx}>
             <ReactFlow
               nodes={nodes}
               edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
+              nodeTypes={scroll ? scrollNodeTypes : nodeTypes}
+              edgeTypes={scroll ? scrollEdgeTypes : edgeTypes}
               onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
@@ -1243,6 +1359,11 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
                   <div className="graph-toolbar">
+                    {scroll && (
+                      <button type="button" className="graph-btn" onClick={() => locate(null)}>
+                        适应画布
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="graph-btn"
@@ -1322,8 +1443,60 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                       </span>
                     )}
                   </div>
+                  {focusNode && focusNode.kind !== "start" && sidePanel === null && (
+                    <ScrollInspector
+                      key={focusNode.id}
+                      index={graph.nodes.filter((n) => n.kind === "shot").findIndex((n) => n.id === focusNode.id) + 1}
+                      kind={focusNode.kind}
+                      shot={shotById.get(focusNode.shot)}
+                      status={scrollModel?.nodes.find((n) => n.id === focusNode.id)?.status}
+                      exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot)}
+                      onOpen={() => {
+                        const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(focusNode.id)}"]`);
+                        openShotCanvas(focusNode.shot, el?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0));
+                      }}
+                      onEdit={() => openEditShot(focusNode.shot)}
+                      onEditExit={(key) => {
+                        setEditEdge(key);
+                        setSidePanel("edge");
+                      }}
+                      onClose={() => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)))}
+                    />
+                  )}
                 </div>
               </Panel>
+              {scroll && (
+                <Panel position="top-left">
+                  <StageTitle
+                    title={project?.title ?? "剧情分支"}
+                    lineTitle={activeLineTitle}
+                    themeName={theme.name}
+                    swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
+                    lineSwitch={lineSelect}
+                  />
+                </Panel>
+              )}
+              {scroll ? (
+                <>
+                  <Panel position="bottom-center">
+                    <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
+                  </Panel>
+                  <Panel position="bottom-right">
+                    <div className="scroll-corner">
+                      {legendOpen && <Legend onClose={() => setLegendOpen(false)} />}
+                      <RoundButtons
+                        legendOpen={legendOpen}
+                        onLegend={() => setLegendOpen((o) => !o)}
+                        onLocate={() => locate(focusId)}
+                        onList={() => setViewChoice("outline")}
+                      />
+                    </div>
+                  </Panel>
+                  <Panel position="bottom-left">
+                    <OrphanPanel ids={scrollModel?.orphans ?? []} titleOf={nodeTitle} onLocate={locate} />
+                  </Panel>
+                </>
+              ) : (
               <Panel position="bottom-center">
                 <span className="graph-hint">
                   右键画布:添加/放弃 · 双击分镜/结局卡进分镜画布 · 右键卡片编辑
@@ -1331,10 +1504,12 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                   Delete 删除
                 </span>
               </Panel>
-              <Background gap={24} color="var(--canvas-grid)" />
-              <Controls showInteractive={false} />
-              <MiniMap pannable zoomable />
+              )}
+              {!scroll && <Background gap={24} color="var(--canvas-grid)" />}
+              {!scroll && <Controls showInteractive={false} />}
+              {!scroll && <MiniMap pannable zoomable />}
             </ReactFlow>
+            </ScrollEditorContext.Provider>
             {coarse && view === "canvas" && (
               <TouchNodeBar
                 nodes={nodes}
@@ -1440,7 +1615,10 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                         ? "添加分镜"
                         : "添加结局"
               }
-              onClose={() => setSidePanel(null)}
+              onClose={() => {
+                splitRef.current = null;
+                setSidePanel(null);
+              }}
             >
               {sidePanel === "shot" && (
                 <ShotControls
@@ -1530,7 +1708,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
               </div>
             )}
           </ReactFlowProvider>
-        </div>
+        </ScrollThemeScope>
       ) : (
         <div className="graph-canvas">
           <div className="graph-empty">
