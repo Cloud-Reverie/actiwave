@@ -11,7 +11,7 @@ AI 原生互动影游创作与发布平台。本目录是项目文档的唯一�
 | 改剧本格式或播放器 | [product/content-model.md](product/content-model.md) | [architecture/runtime-and-export.md](architecture/runtime-and-export.md) |
 | 改 AI 生成、预算 | [architecture/generation.md](architecture/generation.md) | [protocols/task.md](protocols/task.md)、[protocols/budget.md](protocols/budget.md) |
 | 发布上线、排障 | [operations/deploy.md](operations/deploy.md) | [operations/troubleshooting.md](operations/troubleshooting.md)、[operations/backup-and-recovery.md](operations/backup-and-recovery.md) |
-| 做界面 | [design/design-system.md](design/design-system.md) | 工作区 `artifact/design-update-2026-11-15/`（设计稿 v2.6）；剧情画布与作品主题的目标规格 [design/story-scroll-and-themes.md](design/story-scroll-and-themes.md)（ADR-053，待实现） |
+| 做界面 | [design/design-system.md](design/design-system.md) | 工作区 `artifact/design-update-2026-11-15/`（设计稿 v2.6）；剧情画布与作品主题的目标规格 [design/story-scroll-and-themes.md](design/story-scroll-and-themes.md) 与改造方案 [plans/story-scroll-themes-plan.md](plans/story-scroll-themes-plan.md)（ADR-053，待实现） |
 
 ## 目录
 
@@ -25,6 +25,7 @@ AI 原生互动影游创作与发布平台。本目录是项目文档的唯一�
 | `operations/` | 部署、排障、备份恢复 | 不写服务器地址和任何凭据 |
 | `development/` | 本地开发、测试、坑清单 | 新坑按 ID 追加 |
 | `adr/` | 架构决策记录，一条一个文件 | 只追加；取代关系写进索引 |
+| `plans/` | 进行中的技术改造方案 | 完成后移入 `archive/plans/` |
 | `archive/` | 已完成的计划、验收与进度报告 | 只读，不再更新 |
 
 ## 写文档的约定
