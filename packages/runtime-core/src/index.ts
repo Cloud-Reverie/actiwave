@@ -3,3 +3,4 @@
  * 引擎语义见 engine.ts 头注;平台差异(渲染/音频/存档存储/输入)收在壳层 port,不渗透核心。
  */
 export * from "./engine";
+export * from "./progress";

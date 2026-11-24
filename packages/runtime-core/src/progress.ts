@@ -1,0 +1,145 @@
+/**
+ * 游玩进度与回放点（ADR-053 T6，剧情回廊用）。纯函数，不改引擎语义。
+ *
+ * - 播放器在每次状态推进后调用 recordProgress(progress, before, event, after, bundle)。
+ * - 进度跨发布版本保留：键里只有分镜 id 与图节点 id，已删除的分镜在回廊里自然不显示。
+ * - 回放点 = 进入某幕时的引擎状态（已应用该幕 effects，停在第 0 拍）；
+ *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
+ */
+import { varKeyOf } from "@actiwave/dsl";
+import type { EngineEvent, EngineState, PlayBundle, PlayStoryline } from "./engine";
+
+export interface PlayProgress {
+  version: 1;
+  /** 进入过的分镜 id（含结局分镜） */
+  visitedShots: string[];
+  /** 走过的连线：图边 `${storyline}|${fromNode}->${toNode}`，选项跳转 `${storyline}|choice:${optionId}` */
+  takenLinks: string[];
+  /** 选过的选项 `${shotId}:${optionId}`（详情卡「你的选择」） */
+  choices: string[];
+  /** 达成的结局，按首次达成时间 */
+  endings: { shot: string; at: string }[];
+  /** 每幕最近一次进入时的状态 */
+  checkpoints: Record<string, EngineState>;
+}
+
+export function emptyProgress(): PlayProgress {
+  return { version: 1, visitedShots: [], takenLinks: [], choices: [], endings: [], checkpoints: {} };
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** 任何输入都得到合法进度（读本机存储、读云端） */
+export function normalizeProgress(input: unknown): PlayProgress {
+  const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const endings = Array.isArray(v.endings)
+    ? v.endings.filter((e): e is { shot: string; at: string } => !!e && typeof e === "object" && typeof (e as { shot?: unknown }).shot === "string").map((e) => ({ shot: e.shot, at: typeof e.at === "string" ? e.at : new Date(0).toISOString() }))
+    : [];
+  const checkpoints: Record<string, EngineState> = {};
+  if (v.checkpoints && typeof v.checkpoints === "object") {
+    for (const [k, s] of Object.entries(v.checkpoints as Record<string, unknown>)) {
+      if (s && typeof s === "object" && (s as EngineState).schemaVersion === 1 && (s as EngineState).position) checkpoints[k] = s as EngineState;
+    }
+  }
+  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints };
+}
+
+/** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
+export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayProgress {
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+  const endings = new Map<string, string>();
+  for (const e of [...other.endings, ...primary.endings]) {
+    const cur = endings.get(e.shot);
+    if (!cur || e.at < cur) endings.set(e.shot, e.at);
+  }
+  return {
+    version: 1,
+    visitedShots: union(primary.visitedShots, other.visitedShots),
+    takenLinks: union(primary.takenLinks, other.takenLinks),
+    choices: union(primary.choices, other.choices),
+    endings: [...endings].map(([shot, at]) => ({ shot, at })).sort((a, b) => a.at.localeCompare(b.at)),
+    checkpoints: { ...other.checkpoints, ...primary.checkpoints },
+  };
+}
+
+function nodeOfShot(line: PlayStoryline, shotId: string) {
+  return line.graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
+}
+
+const add = (list: string[], item: string) => (list.includes(item) ? list : [...list, item]);
+
+/**
+ * 一次状态推进后的进度更新。没有变化时返回原对象（调用方可据此跳过写存储）。
+ * 读档（LOAD）不计入：读档不是「走到」。
+ */
+export function recordProgress(
+  progress: PlayProgress,
+  before: EngineState | null,
+  event: EngineEvent,
+  after: EngineState,
+  bundle: PlayBundle,
+  now: () => string = () => new Date().toISOString(),
+): PlayProgress {
+  if (event.type === "LOAD") return progress;
+  let next = progress;
+  const edit = () => (next === progress ? (next = { ...progress, checkpoints: { ...progress.checkpoints } }) : next);
+  const line = after.storylineId ? bundle.storylines.find((s) => s.id === after.storylineId) : undefined;
+
+  // 选项
+  if (event.type === "SELECT_OPTION" && before?.position) {
+    const key = `${before.position.shot}:${event.optionId}`;
+    if (!progress.choices.includes(key)) edit().choices = add(next.choices, key);
+  }
+
+  // 进入新的一幕：位置落在某镜第 0 拍，且不是同一拍的重复渲染
+  const pos = after.position;
+  const prev = before?.position ?? null;
+  const option = event.type === "SELECT_OPTION" && prev
+    ? bundle.shots[prev.shot]?.choices.flatMap((c) => c.options).find((o) => o.id === event.optionId)
+    : undefined;
+  const entered = !!pos && pos.beatIndex === 0 && after.phase !== "ended" &&
+    (!prev || prev.shot !== pos.shot || prev.beatIndex > 0 || option?.goto === pos.shot);
+  if (entered && pos) {
+    const n = edit();
+    n.visitedShots = add(n.visitedShots, pos.shot);
+    n.checkpoints[pos.shot] = { ...after, vars: { ...after.vars }, position: { ...pos } };
+    if (line) {
+      const to = nodeOfShot(line, pos.shot);
+      if (option?.goto === pos.shot) {
+        n.takenLinks = add(n.takenLinks, `${line.id}|choice:${option.id}`);
+      } else if (to) {
+        const fromNode = prev ? nodeOfShot(line, prev.shot) : line.graph.nodes.find((x) => x.kind === "start");
+        if (fromNode) n.takenLinks = add(n.takenLinks, `${line.id}|${fromNode.id}->${to.id}`);
+      }
+    }
+  }
+
+  // 结局
+  if (after.phase === "ended" && before?.phase !== "ended" && after.endingShot) {
+    const shot = after.endingShot;
+    if (!progress.endings.some((e) => e.shot === shot)) {
+      const n = edit();
+      n.endings = [...n.endings, { shot, at: now() }];
+      n.visitedShots = add(n.visitedShots, shot);
+    }
+  }
+  return next;
+}
+
+/** 回放点：分镜、剧情线、变量都仍有效才返回（变量按当前声明补齐初值、去掉已删除的） */
+export function checkpointFor(progress: PlayProgress, bundle: PlayBundle, shotId: string): EngineState | null {
+  const cp = progress.checkpoints[shotId];
+  if (!cp?.position || cp.position.shot !== shotId || cp.position.beatIndex !== 0) return null;
+  if (!bundle.shots[shotId]) return null;
+  const line = cp.storylineId ? bundle.storylines.find((s) => s.id === cp.storylineId) : undefined;
+  if (!line || !nodeOfShot(line, shotId)) return null;
+  const vars: EngineState["vars"] = {};
+  for (const decl of bundle.variables) {
+    const key = varKeyOf(decl.entity, decl.key);
+    const value = cp.vars[key];
+    if (value === undefined) vars[key] = decl.initial;
+    else if (typeof value !== typeof decl.initial) return null; // 变量类型改了：旧状态不可信
+    else vars[key] = value;
+  }
+  return { schemaVersion: 1, storylineId: cp.storylineId, playerCharacter: cp.playerCharacter, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat", bgUrl: cp.bgUrl };
+}

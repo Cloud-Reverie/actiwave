@@ -1,4 +1,4 @@
-import type { SaveData } from "@actiwave/runtime-core";
+import { normalizeProgress, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
 
 /**
  * 存档存储 port(ADR-023/028):平台差异收在壳层。
@@ -8,7 +8,16 @@ export interface SaveStorage {
   load(): Promise<SaveData | null> | SaveData | null;
   save(data: SaveData): void | Promise<void>;
   clear(): void | Promise<void>;
+  /**
+   * 剧情回廊的游玩进度(ADR-053):跨发布版本保留,与自动存档分开;「重新开始」不清除。
+   * 缺省时回廊只在本次会话内有效。
+   */
+  loadProgress?(): Promise<PlayProgress | null> | PlayProgress | null;
+  saveProgress?(progress: PlayProgress): void | Promise<void>;
 }
+
+/** 本机进度键:不含版本号,重新发布后进度仍在 */
+export const progressKeyOf = (projectId: string) => `actiwave.progress.${projectId}`;
 
 /** localStorage 实现:key = actiwave.save.{projectId}.{versionTag};versionTag 草稿试玩用 "draft"。 */
 export function createLocalStorageSaveStorage(projectId: string, versionTag: string | number): SaveStorage {
@@ -32,6 +41,21 @@ export function createLocalStorageSaveStorage(projectId: string, versionTag: str
     clear(): void {
       try {
         localStorage.removeItem(key);
+      } catch {
+        // 同上
+      }
+    },
+    loadProgress(): PlayProgress | null {
+      try {
+        const raw = localStorage.getItem(progressKeyOf(projectId));
+        return raw ? normalizeProgress(JSON.parse(raw)) : null;
+      } catch {
+        return null;
+      }
+    },
+    saveProgress(progress: PlayProgress): void {
+      try {
+        localStorage.setItem(progressKeyOf(projectId), JSON.stringify(progress));
       } catch {
         // 同上
       }

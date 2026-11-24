@@ -9,6 +9,7 @@ import type {
   CloudSave,
   CloudSavePutInput,
   CloudSavePutResult,
+  CloudSaveSlot,
   WorkReportInput,
 } from "@actiwave/api";
 import { cCloudSaves, cProjects, cReports, cUserBlocks, userRoles, users, type CCloudSaveRow } from "@actiwave/db";
@@ -30,20 +31,21 @@ export class ClientAppService {
 
   // ---------- 云存档 ----------
 
-  async getSave(user: AuthUser, projectId: string): Promise<CloudSave | null> {
+  /** slot：auto = 自动存档；progress = 剧情回廊游玩进度（ADR-053） */
+  async getSave(user: AuthUser, projectId: string, slot: CloudSaveSlot = "auto"): Promise<CloudSave | null> {
     const [row] = await db.select().from(cCloudSaves)
-      .where(and(eq(cCloudSaves.userId, user.id), eq(cCloudSaves.projectId, projectId), eq(cCloudSaves.slot, "auto")));
+      .where(and(eq(cCloudSaves.userId, user.id), eq(cCloudSaves.projectId, projectId), eq(cCloudSaves.slot, slot)));
     return row ? toSave(row) : null;
   }
 
-  async putSave(user: AuthUser, projectId: string, input: CloudSavePutInput): Promise<CloudSavePutResult> {
+  async putSave(user: AuthUser, projectId: string, input: CloudSavePutInput, slot: CloudSaveSlot = "auto"): Promise<CloudSavePutResult> {
     const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId));
     if (!project) throw new NotFoundException("作品不存在");
     const clientUpdatedAt = new Date(input.clientUpdatedAt);
     if (clientUpdatedAt.getTime() > Date.now() + 5 * 60_000) throw new BadRequestException("客户端时间超前过多");
     // 只在客户端时间更新时覆盖(多设备以最后写入为准);写入与比较在一条语句里完成
     const [written] = await db.insert(cCloudSaves)
-      .values({ userId: user.id, projectId, slot: "auto", version: input.version, data: input.data as object, clientUpdatedAt })
+      .values({ userId: user.id, projectId, slot, version: input.version, data: input.data as object, clientUpdatedAt })
       .onConflictDoUpdate({
         target: [cCloudSaves.userId, cCloudSaves.projectId, cCloudSaves.slot],
         set: { version: input.version, data: input.data as object, clientUpdatedAt, updatedAt: new Date() },
@@ -52,13 +54,13 @@ export class ClientAppService {
       })
       .returning();
     if (written) return { accepted: true, save: toSave(written) };
-    const current = await this.getSave(user, projectId);
+    const current = await this.getSave(user, projectId, slot);
     return { accepted: false, save: current! };
   }
 
-  async deleteSave(user: AuthUser, projectId: string): Promise<void> {
+  async deleteSave(user: AuthUser, projectId: string, slot: CloudSaveSlot = "auto"): Promise<void> {
     await db.delete(cCloudSaves)
-      .where(and(eq(cCloudSaves.userId, user.id), eq(cCloudSaves.projectId, projectId), eq(cCloudSaves.slot, "auto")));
+      .where(and(eq(cCloudSaves.userId, user.id), eq(cCloudSaves.projectId, projectId), eq(cCloudSaves.slot, slot)));
   }
 
   // ---------- 屏蔽 ----------

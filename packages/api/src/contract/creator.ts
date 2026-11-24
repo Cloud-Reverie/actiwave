@@ -187,6 +187,8 @@ export const ShotUpdateSchema = z.object({
     baseRevision: BaseRevisionSchema,
   title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
   intent: z.string().trim().max(2000).optional(),
+  /** 剧情回廊简介(ADR-053);空串 = 清除 */
+  summary: z.string().trim().max(200).optional(),
   beats: z.array(Beat).min(1).optional(),
   /** 交互选择卡(ADR-023;锚 beat.id) */
   choices: z.array(ChoiceCard).optional(),

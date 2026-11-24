@@ -13,6 +13,7 @@
 - 呈现推导（`presentBeat`）：背景取本拍情节描述里第一个 `@` 场景的主图，覆盖上一拍；本拍没有 `@` 场景时沿用。立绘取情节描述里 `@` 到的人物和对白的说话人（全身正面优先）；对白正文里提到的人物不上立绘。
 - 旁白（`narration`）：情节描述是给分镜和生成用的，不是台词。有对白或有拍级视频的拍不显示；只有纯图文且无对白的拍，显示去掉 `@` 标记（slug 换成名字）的情节描述，避免文本框空白。长期应在 DSL 里拆出独立的"玩家旁白"字段。
 - 存档：`serialize` / `deserialize`；`schemaVersion` 或引擎版本不同、引用的线或分镜已不存在时拒绝读档。
+- 游玩进度（`progress.ts`，ADR-053）：`recordProgress(progress, before, event, after, bundle)` 在每次状态推进后记录进入过的分镜、走过的连线（图边 `{线}|{起点节点}->{终点节点}`、选项跳转 `{线}|choice:{选项}`）、选过的选项、达成的结局，以及每幕最近一次进入时的状态（回放点）。读档不计入。`checkpointFor` 校验分镜、剧情线仍在、变量类型未变（新增变量补初值），失效返回 `null`。`mergeProgress` 合并本机与云端（并集，结局取较早时间）。
 
 画面和旁白在播放时由引擎实时推导，不写进发布快照：引擎改动部署新版 web 即对所有已发布作品生效；导出的 App 内嵌打包时的引擎，需要重新导出。
 
@@ -30,14 +31,18 @@
 
 - 发布版：键 `actiwave.save.{projectId}.v{version}`，**每次重新发布都会开新档**，旧进度不可读。
 - 草稿试玩：键 `actiwave.save.{projectId}.draft`。
-- 没有云存档。
+- 网站没有云存档。
+
+游玩进度（剧情回廊用）走 `SaveStorage` 的可选方法 `loadProgress / saveProgress`：Web 键 `actiwave.progress.{projectId}`，**不分发布版本**，重新发布后进度仍在，已删除的分镜在回廊里自然不显示；「重新开始」只清自动存档，不清进度。
+
+**剧情回廊（ADR-053）**：`GalleryScreen` 是长卷的玩家视图，入口在标题菜单、结束画面、游戏内菜单，作品关闭回廊（发布包 `gallery.enabled = false`）时都不显示。横屏为长卷 + 右侧详情卡 + 底部结局收藏；手机竖屏为 TB 长卷 + 底部抽屉，竖屏提示页上有入口（游戏仍要求横屏）。走过的路按进度里的连线点亮（`buildScrollModel` 的 `walked`），没走过的轨道画虚线，条件闸只显示「需满足条件」。剧透三档（`hidden` / `names` / `open`）控制没走到的幕与结局显示到什么程度。「从这里重玩」把回放点当作存档读入，覆盖自动存档、保留进度；「回看这一幕」不存档、不记进度，离开这一幕即回到回廊并恢复暂离的游戏。
 
 ## 客户端壳层（apps/shell，Tauri 2）
 
 ADR-047。四端共用一套代码，界面就是 `ActiwavePlayer`：
 
 - **电脑端单作品**：安装包 `Resources/content/` 内嵌 .awpkg 目录，启动即播。通用壳预构建一次，每部作品复制内容、改 Info.plist、重新签名即可，不重新编译。
-- **移动端作品库**：从站点公开接口列出作品，下载到应用数据目录（先写 `content.partial`，完成后改名），离线游玩。服务端接口（ADR-049）：`/api/works/{id}/versions/{v}/manifest` 文件清单（SHA-256、大小、权益位 `entitlement`，本期恒为 `full`）、`/api/users/me/saves/{projectId}` 云存档（以客户端修改时间为准，只接受更新的写入）、`/api/users/me/blocks` 屏蔽、`/api/works/{id}/report` 举报（游客可用，按来源限频）。
+- **移动端作品库**：从站点公开接口列出作品，下载到应用数据目录（先写 `content.partial`，完成后改名），离线游玩。服务端接口（ADR-049）：`/api/works/{id}/versions/{v}/manifest` 文件清单（SHA-256、大小、权益位 `entitlement`，本期恒为 `full`）、`/api/users/me/saves/{projectId}?slot=auto|progress` 云存档（以客户端修改时间为准，只接受更新的写入；`progress` 槽存剧情回廊进度，客户端读取时先与本机合并再推送）、`/api/users/me/blocks` 屏蔽、`/api/works/{id}/report` 举报（游客可用，按来源限频）。
 - **移动端 App 界面**（`src/app/`，ADR-049）：发现 / 我的两个标签、作品详情、下载管理（按清单校验、断点续传、取消、删除、新版本提示）、登录注册、云存档同步、举报与屏蔽、设置（语言、隐私政策、账号删除）；界面与播放器中英双语。普通接口由前端经 `@actiwave/api` 直连站点（服务端 CORS 放行 `tauri://localhost` 与 `http://tauri.localhost`），下载走 Rust 命令。
 - **本地媒体**：Rust 注册 `awpkg` 协议，按当前作品目录读文件，支持单段 Range、拒绝越界路径；前端用 `convertFileSrc(key, "awpkg")` 把 bundle 中的 `awpkg://{key}` 换成本平台地址。
 - **诊断**：`AW_SELFTEST=1`（或应用数据目录下 `selftest` 文件）启动即跑媒体自检；`AW_AUTOWORK=<作品id>`（或 `autowork` 文件）自动下载并自检，用于无人值守验证。Windows 验证见 `.github/workflows/shell-windows.yml`。

@@ -217,3 +217,19 @@ describe("选择线（选择卡选项）", () => {
   });
 });
 
+
+describe("剧情回廊 · 走过的路", () => {
+  it("给出 walked 时路线档 = 玩家走过的连线，没有出口档", () => {
+    const walked = new Set(["start->shop", "shop->rain", "rain->home"]);
+    const model = buildScrollModel({ graph, orientation: "tb", focus: "rain", walked: (k) => walked.has(k) });
+    const tier = (id: string) => model.tracks.find((t) => t.id === id)!.tier;
+    expect(tier("start->shop")).toBe("route");
+    expect(tier("shop->rain")).toBe("route");
+    expect(tier("rain->home")).toBe("route");
+    expect(tier("shop->metro")).toBe("idle");
+    expect(tier("metro->dawn")).toBe("idle");
+    expect(tier("shop:trunk")).toBe("route");
+    const onRoute = model.nodes.filter((n) => n.onRoute).map((n) => n.id).sort();
+    expect(onRoute).toEqual(["home", "rain", "shop", "start"]);
+  });
+});

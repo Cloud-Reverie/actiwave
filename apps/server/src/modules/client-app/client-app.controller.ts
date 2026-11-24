@@ -6,6 +6,7 @@ import {
   AdminReportHandleSchema,
   AdminReportListQuerySchema,
   CloudSavePutSchema,
+  CloudSaveSlotQuerySchema,
   WorkReportSchema,
   type AccountDeleteInput,
   type AdminReport,
@@ -13,6 +14,7 @@ import {
   type BlockedUser,
   type CloudSave,
   type CloudSavePutInput,
+  type CloudSaveSlot,
   type CloudSavePutResult,
   type WorkReportInput,
 } from "@actiwave/api";
@@ -29,8 +31,12 @@ export class ClientAppMeController {
   constructor(private readonly app: ClientAppService) {}
 
   @Get("saves/:projectId")
-  async getSave(@CurrentUser() user: AuthUser, @Param("projectId", Uuid) projectId: string): Promise<{ save: CloudSave | null }> {
-    return { save: await this.app.getSave(user, projectId) };
+  async getSave(
+    @CurrentUser() user: AuthUser,
+    @Param("projectId", Uuid) projectId: string,
+    @Query(new ZodValidationPipe(CloudSaveSlotQuerySchema)) query: { slot: CloudSaveSlot },
+  ): Promise<{ save: CloudSave | null }> {
+    return { save: await this.app.getSave(user, projectId, query.slot) };
   }
 
   @Put("saves/:projectId")
@@ -38,14 +44,19 @@ export class ClientAppMeController {
     @CurrentUser() user: AuthUser,
     @Param("projectId", Uuid) projectId: string,
     @Body(new ZodValidationPipe(CloudSavePutSchema)) input: CloudSavePutInput,
+    @Query(new ZodValidationPipe(CloudSaveSlotQuerySchema)) query: { slot: CloudSaveSlot },
   ): Promise<CloudSavePutResult> {
-    return this.app.putSave(user, projectId, input);
+    return this.app.putSave(user, projectId, input, query.slot);
   }
 
   @Delete("saves/:projectId")
   @HttpCode(204)
-  deleteSave(@CurrentUser() user: AuthUser, @Param("projectId", Uuid) projectId: string): Promise<void> {
-    return this.app.deleteSave(user, projectId);
+  deleteSave(
+    @CurrentUser() user: AuthUser,
+    @Param("projectId", Uuid) projectId: string,
+    @Query(new ZodValidationPipe(CloudSaveSlotQuerySchema)) query: { slot: CloudSaveSlot },
+  ): Promise<void> {
+    return this.app.deleteSave(user, projectId, query.slot);
   }
 
   @Get("blocks")

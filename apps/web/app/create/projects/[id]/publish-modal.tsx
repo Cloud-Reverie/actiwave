@@ -107,6 +107,7 @@ export function PublishPanel({
     visibility?: typeof visibility;
     coverAssetId?: string | null;
     allowRemix?: boolean;
+    gallery?: ProjectDetail["gallery"];
   }) => {
     if (metaLock.current) return;
     metaLock.current = true;
@@ -254,6 +255,11 @@ export function PublishPanel({
             允许其他创作者改编<small>保留作者、来源与发布版本信息。</small>
           </span>
         </label>
+        <GallerySettings
+          value={project.gallery}
+          disabled={metaBusy || publish.isPending}
+          onChange={(gallery) => void patchProject({ gallery })}
+        />
         {publish.error ? (
           <p className="form-error">{(publish.error as Error).message}</p>
         ) : null}
@@ -302,6 +308,54 @@ export function PublishPanel({
         <ExportSection id={id} project={project} />
       </div>
     </PublishFrame>
+  );
+}
+
+const SPOILER_LABELS: Record<ProjectDetail["gallery"]["spoiler"], string> = {
+  hidden: "全隐藏:没走到的幕与结局只显示剪影和「？」",
+  names: "只显示名称:没走到的幕显示剪影和名称",
+  open: "全公开:所有画面与名称都可见",
+};
+
+/** 剧情回廊(ADR-053):开关与剧透档位;重新发布后对玩家生效 */
+function GallerySettings({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: ProjectDetail["gallery"];
+  disabled: boolean;
+  onChange: (next: ProjectDetail["gallery"]) => void;
+}) {
+  return (
+    <div className="publish-gallery">
+      <label className="publish-remix">
+        <input
+          type="checkbox"
+          checked={value.enabled}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
+        />
+        <span>
+          开启剧情回廊<small>玩家可以在标题菜单、结束画面和游戏内菜单查看走过的剧情、收集结局，并从任一走过的幕重玩。</small>
+        </span>
+      </label>
+      {value.enabled && (
+        <>
+          <label className="graph-panel-hint">剧透程度</label>
+          <Select<ProjectDetail["gallery"]["spoiler"]>
+            value={value.spoiler}
+            disabled={disabled}
+            ariaLabel="剧情回廊剧透程度"
+            onChange={(spoiler) => onChange({ ...value, spoiler })}
+            options={(Object.keys(SPOILER_LABELS) as ProjectDetail["gallery"]["spoiler"][]).map((v) => ({
+              value: v,
+              label: SPOILER_LABELS[v],
+            }))}
+          />
+        </>
+      )}
+    </div>
   );
 }
 

@@ -34,12 +34,18 @@ export const CloudSavePutResultSchema = z.object({
 });
 export type CloudSavePutResult = z.infer<typeof CloudSavePutResultSchema>;
 
+/** 存档槽位：auto = 自动存档；progress = 剧情回廊的游玩进度（ADR-053，跨发布版本） */
+export const CLOUD_SAVE_SLOTS = ["auto", "progress"] as const;
+export type CloudSaveSlot = (typeof CLOUD_SAVE_SLOTS)[number];
+export const CloudSaveSlotQuerySchema = z.object({ slot: z.enum(CLOUD_SAVE_SLOTS).default("auto") });
+
 export const cloudSaveGetEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/users/me/saves/{projectId}",
   summary: "读取我在某部作品的云存档(没有则 save 为 null)",
   tag: "用户",
   auth: true,
+  query: CloudSaveSlotQuerySchema,
   response: z.object({ save: CloudSaveSchema.nullable() }),
 });
 export const cloudSavePutEndpoint = defineEndpoint({
@@ -48,6 +54,7 @@ export const cloudSavePutEndpoint = defineEndpoint({
   summary: "写入云存档(以客户端修改时间为准,只接受更新的写入)",
   tag: "用户",
   auth: true,
+  query: CloudSaveSlotQuerySchema,
   body: CloudSavePutSchema,
   response: CloudSavePutResultSchema,
 });
@@ -57,6 +64,7 @@ export const cloudSaveDeleteEndpoint = defineEndpoint({
   summary: "删除云存档(重新开始)",
   tag: "用户",
   auth: true,
+  query: CloudSaveSlotQuerySchema,
   successStatus: 204,
 });
 

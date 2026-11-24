@@ -1,16 +1,24 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  checkpointFor,
   deserialize,
+  emptyProgress,
+  mergeProgress,
   newGame,
+  normalizeGallery,
   peekNextBeat,
+  recordProgress,
   serialize,
   transition,
   type EngineCommand,
+  type EngineEvent,
   type EngineState,
   type PlayBundle,
+  type PlayProgress,
   type SpriteView,
 } from "@actiwave/runtime-core";
+import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme } from "@actiwave/theme";
 import { compactOverrides, LayoutContext, mergeStyles, usePlayerLayout } from "./layout";
@@ -18,7 +26,8 @@ import { makePlayerStyles, SYSTEM_STYLES, type Styles } from "./player-styles";
 import { LocaleContext, stringsFor, useStrings, type PlayerLocale } from "./i18n";
 
 /**
- * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面。
+ * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
+ * 剧情回廊(ADR-053)从标题菜单、结束画面、游戏内菜单进入,作品关闭回廊时三个入口都不显示。
  * 逻辑全部委托 runtime-core 纯函数状态机;本组件只做指令渲染 + 存档 port 调用 + 输入转发。
  * 样式内联自包含(不依赖宿主 css);退出语义由 onExit 注入(站内=返回页面,未来原生壳=关闭应用)。
  */
@@ -34,7 +43,13 @@ export interface ActiwavePlayerProps {
   locale?: PlayerLocale;
 }
 
-type Screen = "title" | "game" | "ended";
+type Screen = "title" | "game" | "ended" | "gallery";
+
+/** 回看一幕:不存档、不记进度,离开这一幕即回到回廊并恢复暂离的游戏 */
+interface Rewatch {
+  shotId: string;
+  paused: { state: EngineState | null; view: View | null };
+}
 
 type View =
   | { kind: "select"; cmd: Extract<EngineCommand, { type: "SELECT_STORYLINE" }> }
@@ -65,10 +80,42 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const galleryOn = normalizeGallery(bundle.gallery).enabled;
+  const [progress, setProgress] = useState<PlayProgress>(emptyProgress);
+  const progressRef = useRef<PlayProgress>(progress);
+  const [rewatch, setRewatch] = useState<Rewatch | null>(null);
+  /** 从哪个画面进的回廊(返回时回到那里) */
+  const galleryFrom = useRef<Screen>("title");
 
   useEffect(() => {
     void Promise.resolve(storage.load()).then((s) => setHasSave(Boolean(s)));
   }, [storage]);
+
+  // 游玩进度:跨会话保留;读到时与本次会话已记的合并
+  useEffect(() => {
+    let alive = true;
+    void Promise.resolve(storage.loadProgress?.() ?? null).then((stored) => {
+      if (!alive || !stored) return;
+      const merged = mergeProgress(progressRef.current, stored);
+      progressRef.current = merged;
+      setProgress(merged);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [storage]);
+
+  const record = useCallback(
+    (before: EngineState | null, event: EngineEvent, after: EngineState) => {
+      const cur = progressRef.current;
+      const next = recordProgress(cur, before, event, after, bundle);
+      if (next === cur) return;
+      progressRef.current = next;
+      setProgress(next);
+      void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
+    },
+    [bundle, storage],
+  );
 
   const apply = useCallback(
     (next: { state: EngineState; commands: EngineCommand[] }) => {
@@ -84,9 +131,12 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   );
 
   const start = useCallback(() => {
-    apply(newGame(bundle));
+    const next = newGame(bundle);
+    apply(next);
+    record(null, { type: "START" }, next.state);
+    setRewatch(null);
     setScreen("game");
-  }, [apply, bundle]);
+  }, [apply, bundle, record]);
 
   const load = useCallback(async () => {
     const save = await Promise.resolve(storage.load());
@@ -100,14 +150,77 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
     setScreen(restored.state.phase === "ended" ? "ended" : "game");
   }, [apply, bundle, storage]);
 
+  const endRewatch = useCallback(() => {
+    if (!rewatch) return;
+    setState(rewatch.paused.state);
+    setView(rewatch.paused.view);
+    setRewatch(null);
+    setScreen("gallery");
+  }, [rewatch]);
+
   const send = useCallback(
-    (event: Parameters<typeof transition>[1]) => {
+    (event: EngineEvent) => {
       if (!state) return;
       const next = transition(state, event, bundle);
+      if (rewatch) {
+        // 回看:离开这一幕(或走到结局)即结束
+        if (next.state.phase === "ended" || next.state.position?.shot !== rewatch.shotId) endRewatch();
+        else {
+          setState(next.state);
+          setView(viewOf(next.commands));
+        }
+        return;
+      }
       apply(next);
+      record(state, event, next.state);
       if (next.state.phase === "ended") setScreen("ended");
     },
-    [apply, bundle, state],
+    [apply, bundle, endRewatch, record, rewatch, state],
+  );
+
+  const openGallery = useCallback(() => {
+    galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;
+    setScreen("gallery");
+  }, [screen]);
+
+  /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
+  const continueFromGallery = useCallback(() => {
+    if (state && view && state.phase !== "ended" && state.phase !== "select_storyline") setScreen("game");
+    else if (hasSave) void load();
+    else start();
+  }, [hasSave, load, start, state, view]);
+
+  const fromCheckpoint = useCallback(
+    (shotId: string) => {
+      const cp = checkpointFor(progressRef.current, bundle, shotId);
+      const restored = cp ? deserialize(serialize(cp), bundle) : null;
+      if (!restored) setBanner(t.replayUnavailable);
+      return restored;
+    },
+    [bundle, t],
+  );
+
+  const replayFrom = useCallback(
+    (shotId: string) => {
+      const restored = fromCheckpoint(shotId);
+      if (!restored) return;
+      setRewatch(null);
+      apply(restored); // 覆盖自动存档:从这一幕接着玩;已体验记录与结局保留在进度里
+      setScreen("game");
+    },
+    [apply, fromCheckpoint],
+  );
+
+  const rewatchShot = useCallback(
+    (shotId: string) => {
+      const restored = fromCheckpoint(shotId);
+      if (!restored) return;
+      setRewatch({ shotId, paused: { state, view } });
+      setState(restored.state);
+      setView(viewOf(restored.commands));
+      setScreen("game");
+    },
+    [fromCheckpoint, state, view],
   );
 
   // BGM:bgmUrl 变化时切曲(静音由 muted 控制)
@@ -127,6 +240,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   }, [muted]);
 
   const restart = useCallback(() => {
+    // 只清自动存档;剧情回廊的进度保留
     void Promise.resolve(storage.clear()).then(() => setHasSave(false));
     setState(null);
     setView(null);
@@ -137,14 +251,41 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   const s = usePlayerStyles(bundle.theme, layout.compact);
   const lightTheme = bundle.theme?.mode === "light";
 
+  const gallery = (portrait: boolean) => (
+    <GalleryScreen
+      bundle={bundle}
+      progress={progress}
+      styles={s}
+      current={state ? { storylineId: state.storylineId, shotId: state.position?.shot ?? state.endingShot } : undefined}
+      canContinue={Boolean((state && state.phase !== "ended" && state.phase !== "select_storyline") || hasSave)}
+      portrait={portrait}
+      onBack={() => setScreen(galleryFrom.current === "gallery" ? "title" : galleryFrom.current)}
+      onContinue={continueFromGallery}
+      onRewatch={rewatchShot}
+      onReplay={replayFrom}
+    />
+  );
+
   // 手机竖屏:App 内由系统锁横屏;网页上提示横过来,游戏画面不挂载(计时与视频随之停止,状态保留)
-  // 系统层(规格 §2):不随主题
+  // 系统层(规格 §2):不随主题。剧情回廊竖屏可用(规格 §8.5)
   if (layout.portraitPhone) {
+    if (galleryOn && screen === "gallery") {
+      return (
+        <LocaleContext.Provider value={t}>
+          <div style={s.root}>{gallery(true)}</div>
+        </LocaleContext.Provider>
+      );
+    }
     return (
       <div style={SYSTEM_STYLES.rotate}>
         <div style={SYSTEM_STYLES.rotateIcon}>⤾</div>
         <p style={SYSTEM_STYLES.rotateText}>{t.rotate}</p>
         <p style={SYSTEM_STYLES.rotateHint}>{bundle.meta.title}</p>
+        {galleryOn ? (
+          <button type="button" style={SYSTEM_STYLES.rotateGallery} onClick={openGallery}>
+            {t.galleryInPortrait}
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -154,7 +295,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
     <LayoutContext.Provider value={layout}>
     <StylesContext.Provider value={s}>
     <div style={s.root}>
-      {branding && screen !== "game" && (
+      {branding && screen !== "game" && screen !== "gallery" && (
         <div style={SYSTEM_STYLES.branding}>
           <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
         </div>
@@ -166,9 +307,11 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
           hasSave={hasSave}
           onStart={start}
           onLoad={() => void load()}
+          onGallery={galleryOn ? openGallery : undefined}
           onExit={onExit}
         />
       ) : null}
+      {screen === "gallery" && galleryOn ? gallery(false) : null}
       {screen === "game" && view ? (
         <GameScreen
           view={view}
@@ -178,14 +321,15 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
           onToggleMute={() => setMuted((m) => !m)}
-          onExit={onExit}
+          onExit={rewatch ? endRewatch : onExit}
+          onGallery={galleryOn && !rewatch ? openGallery : undefined}
           onAdvance={() => send({ type: "ADVANCE" })}
           onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
           onPickStoryline={(storylineId) => send({ type: "SELECT_STORYLINE", storylineId })}
         />
       ) : null}
       {screen === "ended" && view?.kind === "end" ? (
-        <EndScreen cmd={view.cmd} onRestart={restart} onExit={onExit} />
+        <EndScreen cmd={view.cmd} onRestart={restart} onGallery={galleryOn ? openGallery : undefined} onExit={onExit} />
       ) : null}
       {banner ? (
         <div style={SYSTEM_STYLES.banner} onClick={() => setBanner(null)}>
@@ -206,12 +350,14 @@ function TitleScreen({
   hasSave,
   onStart,
   onLoad,
+  onGallery,
   onExit,
 }: {
   meta: PlayBundle["meta"];
   hasSave: boolean;
   onStart: () => void;
   onLoad: () => void;
+  onGallery?: () => void;
   onExit?: () => void;
 }) {
   const s = useS();
@@ -233,6 +379,11 @@ function TitleScreen({
           {hasSave ? (
             <button type="button" style={s.menuBtn} onClick={onLoad}>
               {t.load}
+            </button>
+          ) : null}
+          {onGallery ? (
+            <button type="button" style={s.menuBtn} onClick={onGallery}>
+              {t.gallery}
             </button>
           ) : null}
           {onExit ? (
@@ -313,6 +464,7 @@ function GameScreen({
   onToggleAuto,
   onToggleMute,
   onExit,
+  onGallery,
   onAdvance,
   onSelectOption,
   onPickStoryline,
@@ -326,6 +478,7 @@ function GameScreen({
   onToggleAuto: () => void;
   onToggleMute: () => void;
   onExit?: () => void;
+  onGallery?: () => void;
   onAdvance: () => void;
   onSelectOption: (optionId: string) => void;
   onPickStoryline: (storylineId: string) => void;
@@ -582,6 +735,11 @@ function GameScreen({
             {autoPlay ? "⏭" : "⏵"}
           </button>
           <button type="button" style={s.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
+          {onGallery ? (
+            <button type="button" style={s.iconBtn} title={t.galleryOpen} aria-label={t.galleryOpen} onClick={onGallery}>
+              <GalleryIcon />
+            </button>
+          ) : null}
           {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
         </span>
       </div>
@@ -630,10 +788,12 @@ function GameScreen({
 function EndScreen({
   cmd,
   onRestart,
+  onGallery,
   onExit,
 }: {
   cmd: Extract<EngineCommand, { type: "END" }>;
   onRestart: () => void;
+  onGallery?: () => void;
   onExit?: () => void;
 }) {
   const s = useS();
@@ -646,6 +806,11 @@ function EndScreen({
         <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
           {t.restart}
         </button>
+        {onGallery ? (
+          <button type="button" style={s.menuBtn} onClick={onGallery}>
+            {t.gallery}
+          </button>
+        ) : null}
         {onExit ? (
           <button type="button" style={s.menuBtn} onClick={onExit}>
             {t.back}
@@ -653,6 +818,15 @@ function EndScreen({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** 游戏内菜单的回廊图标:一段展开的长卷 */
+function GalleryIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ display: "block", margin: "auto" }}>
+      <path d="M2,4h3v8H2zM11,4h3v8h-3zM5,8h6" style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round" }} />
+    </svg>
   );
 }
 

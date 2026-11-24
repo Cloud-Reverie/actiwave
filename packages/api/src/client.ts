@@ -71,6 +71,7 @@ import {
   type BlockedUser,
   type CloudSave,
   type CloudSavePutInput,
+  type CloudSaveSlot,
   type CloudSavePutResult,
   type WorkReportInput,
   WorkManifestSchema,
@@ -565,12 +566,12 @@ export const api = {
   // ---------- 移动端作品库相关(ADR-049) ----------
   worksReport: (id: string, input: WorkReportInput): Promise<void> =>
     request("POST", fillPath(worksReportEndpoint.path, { id }), input),
-  cloudSaveGet: (projectId: string): Promise<{ save: CloudSave | null }> =>
-    request("GET", fillPath(cloudSaveGetEndpoint.path, { projectId })),
-  cloudSavePut: (projectId: string, input: CloudSavePutInput): Promise<CloudSavePutResult> =>
-    request("PUT", fillPath(cloudSavePutEndpoint.path, { projectId }), input),
-  cloudSaveDelete: (projectId: string): Promise<void> =>
-    request("DELETE", fillPath(cloudSaveDeleteEndpoint.path, { projectId })),
+  cloudSaveGet: (projectId: string, slot: CloudSaveSlot = "auto"): Promise<{ save: CloudSave | null }> =>
+    request("GET", `${fillPath(cloudSaveGetEndpoint.path, { projectId })}?slot=${slot}`),
+  cloudSavePut: (projectId: string, input: CloudSavePutInput, slot: CloudSaveSlot = "auto"): Promise<CloudSavePutResult> =>
+    request("PUT", `${fillPath(cloudSavePutEndpoint.path, { projectId })}?slot=${slot}`, input),
+  cloudSaveDelete: (projectId: string, slot: CloudSaveSlot = "auto"): Promise<void> =>
+    request("DELETE", `${fillPath(cloudSaveDeleteEndpoint.path, { projectId })}?slot=${slot}`),
   blocksList: (): Promise<{ items: BlockedUser[] }> => request("GET", blocksListEndpoint.path),
   blockAdd: (userId: string): Promise<void> => request("PUT", fillPath(blockAddEndpoint.path, { userId })),
   blockRemove: (userId: string): Promise<void> => request("DELETE", fillPath(blockRemoveEndpoint.path, { userId })),

@@ -970,8 +970,14 @@ function ShotEditor() {
 
   // ---------- 编辑(写草稿;顶栏保存落库) ----------
 
-  const commitInfo = useCallback((title: string, intent: string) => {
-    setDraft((d) => (d ? { ...d, title, intent } : d));
+  const commitInfo = useCallback((title: string, intent: string, summary: string) => {
+    setDraft((d) => {
+      if (!d) return d;
+      const next: Shot = { ...d, title, intent };
+      if (summary) next.summary = summary;
+      else delete next.summary;
+      return next;
+    });
     setSidePanel(null);
   }, []);
   /** 单元格编辑落草稿:只写回该拍该列,其余不动 */
@@ -1008,6 +1014,7 @@ function ShotEditor() {
         baseRevision: revisionRef.current,
         title: d.title ?? "",
         intent: d.intent,
+        summary: d.summary ?? "",
         beats: d.beats,
         choices: d.choices,
         ...(d.bgm ? { bgm: d.bgm } : {}),
@@ -1220,6 +1227,7 @@ function ShotEditor() {
               <ShotInfoControls
                 title={draft.title ?? ""}
                 intent={draft.intent}
+                summary={draft.summary ?? ""}
                 busy={saving}
                 onCommit={commitInfo}
               />
@@ -1559,20 +1567,23 @@ function ChoiceControls({
   );
 }
 
-/** 分镜信息(标题/导演意图) */
+/** 分镜信息(标题/导演意图/玩家简介) */
 function ShotInfoControls({
   title: initTitle,
   intent: initIntent,
+  summary: initSummary,
   busy,
   onCommit,
 }: {
   title: string;
   intent: string;
+  summary: string;
   busy: boolean;
-  onCommit: (title: string, intent: string) => void;
+  onCommit: (title: string, intent: string, summary: string) => void;
 }) {
   const [title, setTitle] = useState(initTitle);
   const [intent, setIntent] = useState(initIntent);
+  const [summary, setSummary] = useState(initSummary);
   return (
     <>
       <input
@@ -1589,6 +1600,18 @@ function ShotInfoControls({
         value={intent}
         onChange={(e) => setIntent(e.target.value)}
       />
+      <label className="graph-panel-hint" htmlFor="shot-summary">
+        玩家简介(剧情回廊里显示,可不填)
+      </label>
+      <textarea
+        id="shot-summary"
+        className="graph-panel-textarea"
+        rows={3}
+        maxLength={200}
+        placeholder="一两句话告诉玩家这一幕发生了什么"
+        value={summary}
+        onChange={(e) => setSummary(e.target.value)}
+      />
       <div className="graph-panel-actions">
         <button
           type="button"
@@ -1596,9 +1619,9 @@ function ShotInfoControls({
           disabled={
             busy ||
             !title.trim() ||
-            (title === initTitle && intent === initIntent)
+            (title === initTitle && intent === initIntent && summary === initSummary)
           }
-          onClick={() => onCommit(title.trim(), intent.trim())}
+          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim())}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>

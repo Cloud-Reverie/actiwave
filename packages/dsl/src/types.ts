@@ -308,6 +308,8 @@ export const Shot = z
     title: z.string().optional(),
     /** 导演意图:本镜要达成什么(一句话)。LLM 改写上下文 / AI 展开种子 / 大纲摘要 */
     intent: z.string().max(2000).default(""),
+    /** 面向玩家的一两句简介(剧情回廊详情卡,ADR-053);未填写则不显示。加性字段,不升 SCHEMA_VERSION */
+    summary: z.string().max(200).optional(),
     beats: z.array(Beat).min(1),
     /** 交互选择卡(ADR-023):anchorBeat 指向本镜 beats 的 id */
     choices: z.array(ChoiceCard).default([]),

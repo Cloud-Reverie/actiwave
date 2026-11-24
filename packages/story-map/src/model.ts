@@ -65,6 +65,11 @@ export interface ScrollModelInput<S> {
   focus?: string;
   /** 编辑：素材状态；玩家：游玩进度 */
   status?: (shotId: string, nodeId: string) => S;
+  /**
+   * 剧情回廊：玩家真实走过的连线（参数为稳定边 key 或选择线 id）。
+   * 给出时路线档 = 走过的连线、路线节点 = 它们的端点，不再按开始 → 焦点的最短路推算；也没有出口档。
+   */
+  walked?: (key: string) => boolean;
   geometry?: Partial<Geometry>;
 }
 
@@ -193,7 +198,18 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
     }
   }
   const onRoute = new Set(route);
-  const tierOf = (i: number): Tier => (routeEdges.has(i) ? "route" : links[i]!.from === focus ? "exit" : "idle");
+  if (input.walked) {
+    routeEdges.clear();
+    onRoute.clear();
+    links.forEach((l, i) => {
+      if (!input.walked!(l.key)) return;
+      routeEdges.add(i);
+      onRoute.add(l.from);
+      onRoute.add(l.to);
+    });
+  }
+  const tierOf = (i: number): Tier =>
+    routeEdges.has(i) ? "route" : !input.walked && links[i]!.from === focus ? "exit" : "idle";
 
   // ---------- 坐标 ----------
   const stored = input.layout ?? {};

@@ -4,7 +4,7 @@
  */
 export { ActiwavePlayer, PlayerTitlePreview, type ActiwavePlayerProps, type PlayerTitlePreviewProps } from "./player";
 export { makePlayerStyles } from "./player-styles";
-export { createLocalStorageSaveStorage, type SaveStorage } from "./save";
+export { createLocalStorageSaveStorage, progressKeyOf, type SaveStorage } from "./save";
 export { type PlayerLocale } from "./i18n";
 
 import { ENGINE_VERSION as CORE_ENGINE_VERSION } from "@actiwave/runtime-core";

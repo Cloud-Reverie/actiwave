@@ -698,6 +698,10 @@ export class ProjectsService {
     const shot = await this.ensureShotDoc(id, shotId, existing);
     if (input.title !== undefined) shot.title = input.title;
     if (input.intent !== undefined) shot.intent = input.intent;
+    if (input.summary !== undefined) {
+      if (input.summary) shot.summary = input.summary;
+      else delete shot.summary;
+    }
     if (input.beats !== undefined) shot.beats = input.beats;
     if (input.choices !== undefined) shot.choices = input.choices;
     if (input.bgm !== undefined) shot.bgm = input.bgm;
@@ -1145,6 +1149,7 @@ export class ProjectsService {
         effects: s.effects ?? [],
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,
         ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
+        ...(s.summary ? { summary: s.summary } : {}),
       };
     }
 

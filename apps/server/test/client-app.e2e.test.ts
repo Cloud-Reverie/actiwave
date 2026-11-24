@@ -108,6 +108,20 @@ describe("移动端作品库(e2e,ADR-049)", () => {
     expect((await app.inject({ method: "GET", url, headers: as(player.token) })).json()).toEqual({ save: null });
   });
 
+  it("云存档槽位:progress 与 auto 互不影响;非法槽位 400(ADR-053 剧情回廊)", async () => {
+    const url = `/api/users/me/saves/${projectId}`;
+    const at = new Date().toISOString();
+    await app.inject({ method: "PUT", url, headers: as(player.token), payload: { version: 1, data: { step: 9 }, clientUpdatedAt: at } });
+    const put = await app.inject({ method: "PUT", url: `${url}?slot=progress`, headers: as(player.token), payload: { version: 1, data: { visitedShots: ["s1"] }, clientUpdatedAt: at } });
+    expect(put.json()).toMatchObject({ accepted: true, save: { slot: "progress" } });
+    expect((await app.inject({ method: "GET", url: `${url}?slot=progress`, headers: as(player.token) })).json().save.data).toEqual({ visitedShots: ["s1"] });
+    expect((await app.inject({ method: "GET", url, headers: as(player.token) })).json().save.data).toEqual({ step: 9 });
+    await app.inject({ method: "DELETE", url, headers: as(player.token) });
+    expect((await app.inject({ method: "GET", url: `${url}?slot=progress`, headers: as(player.token) })).json().save).not.toBeNull();
+    expect((await app.inject({ method: "GET", url: `${url}?slot=bogus`, headers: as(player.token) })).statusCode).toBe(400);
+    await app.inject({ method: "DELETE", url: `${url}?slot=progress`, headers: as(player.token) });
+  });
+
   it("屏蔽:幂等添加、列表、不能屏蔽自己、取消", async () => {
     const url = `/api/users/me/blocks/${creator.userId}`;
     expect((await app.inject({ method: "PUT", url, headers: as(player.token) })).statusCode).toBe(204);
