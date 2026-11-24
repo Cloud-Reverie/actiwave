@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   deserialize,
   newGame,
@@ -12,7 +12,9 @@ import {
   type SpriteView,
 } from "@actiwave/runtime-core";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
-import { compactOverrides, LayoutContext, mergeStyles, safe, useLayout, usePlayerLayout } from "./layout";
+import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme } from "@actiwave/theme";
+import { compactOverrides, LayoutContext, mergeStyles, usePlayerLayout } from "./layout";
+import { makePlayerStyles, SYSTEM_STYLES, type Styles } from "./player-styles";
 import { LocaleContext, stringsFor, useStrings, type PlayerLocale } from "./i18n";
 
 /**
@@ -132,15 +134,17 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   }, [storage]);
 
   const layout = usePlayerLayout();
-  const s = layout.compact ? compactStyles : styles;
+  const s = usePlayerStyles(bundle.theme, layout.compact);
+  const lightTheme = bundle.theme?.mode === "light";
 
   // 手机竖屏:App 内由系统锁横屏;网页上提示横过来,游戏画面不挂载(计时与视频随之停止,状态保留)
+  // 系统层(规格 §2):不随主题
   if (layout.portraitPhone) {
     return (
-      <div style={{ ...s.root, ...s.rotate }}>
-        <div style={s.rotateIcon}>⤾</div>
-        <p style={s.rotateText}>{t.rotate}</p>
-        <p style={s.rotateHint}>{bundle.meta.title}</p>
+      <div style={SYSTEM_STYLES.rotate}>
+        <div style={SYSTEM_STYLES.rotateIcon}>⤾</div>
+        <p style={SYSTEM_STYLES.rotateText}>{t.rotate}</p>
+        <p style={SYSTEM_STYLES.rotateHint}>{bundle.meta.title}</p>
       </div>
     );
   }
@@ -148,12 +152,17 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   return (
     <LocaleContext.Provider value={t}>
     <LayoutContext.Provider value={layout}>
+    <StylesContext.Provider value={s}>
     <div style={s.root}>
-      {branding && screen !== "game" && <div style={{position:"absolute",left:safe.left("clamp(18px,2.5vw,44px)"),bottom:safe.bottom("16px"),zIndex:30,opacity:.85}}>{branding}</div>}
+      {branding && screen !== "game" && (
+        <div style={SYSTEM_STYLES.branding}>
+          <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
+        </div>
+      )}
       {bgmUrl ? <audio ref={audioRef} loop autoPlay playsInline /> : null}
       {screen === "title" ? (
         <TitleScreen
-          bundle={bundle}
+          meta={bundle.meta}
           hasSave={hasSave}
           onStart={start}
           onLoad={() => void load()}
@@ -179,11 +188,12 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
         <EndScreen cmd={view.cmd} onRestart={restart} onExit={onExit} />
       ) : null}
       {banner ? (
-        <div style={s.banner} onClick={() => setBanner(null)}>
+        <div style={SYSTEM_STYLES.banner} onClick={() => setBanner(null)}>
           {banner}
         </div>
       ) : null}
     </div>
+    </StylesContext.Provider>
     </LayoutContext.Provider>
     </LocaleContext.Provider>
   );
@@ -192,13 +202,13 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
 // ---------- 标题画面 ----------
 
 function TitleScreen({
-  bundle,
+  meta,
   hasSave,
   onStart,
   onLoad,
   onExit,
 }: {
-  bundle: PlayBundle;
+  meta: PlayBundle["meta"];
   hasSave: boolean;
   onStart: () => void;
   onLoad: () => void;
@@ -208,14 +218,14 @@ function TitleScreen({
   const t = useStrings();
   return (
     <div style={{ ...s.layer, ...s.titleLayer }}>
-      {bundle.meta.coverUrl ? (
-        <img src={bundle.meta.coverUrl} alt={bundle.meta.title} style={s.cover} />
+      {meta.coverUrl ? (
+        <img src={meta.coverUrl} alt={meta.title} style={s.cover} />
       ) : (
         <div style={s.coverFallback} />
       )}
       <div style={s.titlePanel}>
-        <h1 style={s.gameTitle}>{bundle.meta.title}</h1>
-        {bundle.meta.synopsis ? <p style={s.synopsis}>{bundle.meta.synopsis}</p> : null}
+        <h1 style={s.gameTitle}>{meta.title}</h1>
+        {meta.synopsis ? <p style={s.synopsis}>{meta.synopsis}</p> : null}
         <div style={s.menu}>
           <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onStart}>
             {t.start}
@@ -235,6 +245,63 @@ function TitleScreen({
     </div>
   );
 }
+
+// ---------- 标题画面预览(发布页「玩家看到的标题画面」) ----------
+
+export interface PlayerTitlePreviewProps {
+  meta: PlayBundle["meta"];
+  /** 作品主题;null/缺省 = 经典播放器 */
+  theme?: PlayBundle["theme"] | null;
+  locale?: PlayerLocale;
+  branding?: ReactNode;
+  className?: string;
+}
+
+/** 预览按 1280×720 渲染后等比缩放到容器宽度,与玩家在桌面上看到的一致;不可交互 */
+const PREVIEW_W = 1280;
+const PREVIEW_H = 720;
+
+export function PlayerTitlePreview({ meta, theme, locale, branding, className }: PlayerTitlePreviewProps) {
+  const t = useMemo(() => stringsFor(locale), [locale]);
+  const base = usePlayerStyles(theme ?? undefined, false);
+  // vw 按真实视口计算，预览画布是固定 1280 宽，换成等价像素
+  const s = useMemo<Styles>(() => ({ ...base, titlePanel: { ...base.titlePanel, maxWidth: PREVIEW_W * 0.8 } }), [base]);
+  const box = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(0.4);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const update = () => setScale(el.clientWidth / PREVIEW_W || 0.4);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const layout = useMemo(() => ({ compact: false, portraitPhone: false }), []);
+  return (
+    <div ref={box} className={className} style={{ position: "relative", aspectRatio: `${PREVIEW_W} / ${PREVIEW_H}`, overflow: "hidden" }} aria-hidden>
+      <LocaleContext.Provider value={t}>
+        <LayoutContext.Provider value={layout}>
+          <StylesContext.Provider value={s}>
+            <div
+              inert
+              style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: "none" }}
+            >
+              <TitleScreen meta={meta} hasSave={false} onStart={noop} onLoad={noop} onExit={noop} />
+              {branding ? (
+                <div style={SYSTEM_STYLES.branding}>
+                  <div style={theme?.mode === "light" ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
+                </div>
+              ) : null}
+            </div>
+          </StylesContext.Provider>
+        </LayoutContext.Provider>
+      </LocaleContext.Provider>
+    </div>
+  );
+}
+
+const noop = () => undefined;
 
 // ---------- 游戏画面(选角 / 拍 / 选择卡) ----------
 
@@ -668,83 +735,15 @@ function FadeInImg({ src, alt, style, instant }: { src: string; alt: string; sty
   );
 }
 
-const INK = "#e8ecf1";
-const ACCENT = "#7dd3fc";
+/** 当前主题与布局下的样式表（ActiwavePlayer 计算后经 context 下发） */
+const StylesContext = createContext<Styles>(makePlayerStyles(CLASSIC_PLAYER));
 
-const styles: Record<string, React.CSSProperties> = {
-  root: { position: "fixed", inset: 0, background: "#070d16", color: INK, fontFamily: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif', userSelect: "none", zIndex: 1000 },
-  layer: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" },
-  clickable: { cursor: "pointer" },
+function useS(): Styles {
+  return useContext(StylesContext);
+}
 
-  // 标题画面
-  titleLayer: { alignItems: "center", justifyContent: "center", padding: `${safe.top("0px")} ${safe.right("0px")} ${safe.bottom("0px")} ${safe.left("0px")}`, background: "linear-gradient(160deg,#101a2e 0%,#0a1120 55%,#070d16 100%)" },
-  cover: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "saturate(0.9)" },
-  coverFallback: { position: "absolute", inset: 0, background: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)" },
-  titlePanel: { position: "relative", textAlign: "center", padding: "32px 40px", background: "rgba(8,10,16,.55)", borderRadius: 16, backdropFilter: "blur(6px)", maxWidth: "80vw" },
-  gameTitle: { margin: "0 0 12px", fontSize: 40, letterSpacing: 6 },
-  synopsis: { margin: "0 0 24px", color: "rgba(232,236,241,.75)", maxWidth: 460, lineHeight: 1.8 },
-  menu: { display: "flex", flexDirection: "column", gap: 12, alignItems: "center" },
-  menuBtn: { minWidth: 220, padding: "12px 24px", fontSize: 16, letterSpacing: 4, color: INK, background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.25)", borderRadius: 10, cursor: "pointer" },
-  primaryBtn: { background: `linear-gradient(90deg,rgba(125,211,252,.25),rgba(125,211,252,.08))`, borderColor: ACCENT },
-
-  // 游戏画面
-  bg: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
-  videoStage: { position: "absolute", inset: 0 },
-  blackCover: { position: "absolute", inset: 0, background: "#000", zIndex: 4, pointerEvents: "none" },
-  // 透明底:首帧出来前露出下面的背景图;A/B 槽翻转靠 opacity 过渡交叉淡化
-  bgVideo: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transition: "opacity 400ms ease" },
-  bgFallback: { position: "absolute", inset: 0, background: "linear-gradient(180deg,#141e30,#070d16)" },
-  sprites: { position: "absolute", inset: "0 0 22vh", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: "4vw", pointerEvents: "none" },
-  sprite: { height: "68%", maxWidth: "34%", objectFit: "contain", filter: "drop-shadow(0 8px 24px rgba(0,0,0,.6))" },
-  spritePlaceholder: { padding: "12px 20px", background: "rgba(255,255,255,.1)", borderRadius: 12, fontSize: 18 },
-  hud: { position: "absolute", top: safe.top("12px"), left: safe.left("16px"), right: safe.right("16px"), display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
-  hint: { fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
-  iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(255,255,255,.25)", background: "rgba(8,10,16,.5)", color: INK, cursor: "pointer", fontSize: 14 },
-  iconBtnActive: { borderColor: ACCENT, color: ACCENT, background: "rgba(125,211,252,.15)" },
-  brand: { position: "absolute", bottom: safe.bottom("8px"), left: 0, right: 0, textAlign: "center", fontSize: 11, color: "rgba(232,236,241,.3)", letterSpacing: 2, zIndex: 5 },
-
-  // z 层序:视频槽 z=2/1,文本框与底部水印必须压在视频上(否则拍级视频盖住字幕),低于 HUD(5)/选择卡(6)
-  textbox: { position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: safe.bottom("4vh"), width: "min(860px,90vw)", padding: "18px 26px", background: "rgba(8,10,16,.78)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, backdropFilter: "blur(4px)", lineHeight: 1.9, zIndex: 5 },
-  narration: { margin: "0 0 8px", color: "rgba(232,236,241,.85)" },
-  dialogueLine: { margin: "2px 0" },
-  speaker: { color: ACCENT, marginRight: 10, fontWeight: 600 },
-
-  choiceOverlay: { position: "absolute", right: safe.right("clamp(24px, 1.5vw, 64px)"), bottom: safe.bottom("12vh"), width: "clamp(430px, 22vw, 860px)", maxWidth: "86vw", zIndex: 6 },
-  choiceCard: { padding: "clamp(14px, 1vw, 30px)", background: "rgba(8,10,16,.88)", border: "1px solid rgba(255,255,255,.18)", borderRadius: "clamp(14px, .8vw, 24px)", backdropFilter: "blur(10px)", boxShadow: "0 12px 40px rgba(0,0,0,.45)", display: "flex", flexDirection: "column", gap: "clamp(12px, .7vw, 22px)" },
-  choiceNarration: { margin: 0, padding: "0 4px", fontSize: "clamp(14.5px, .8vw, 30px)", lineHeight: 1.7, color: "rgba(232,236,241,.92)", letterSpacing: 0.5 },
-  choiceBox: { display: "flex", flexDirection: "column", gap: "clamp(8px, .45vw, 14px)" },
-  choiceBtn: { display: "flex", alignItems: "flex-start", gap: "clamp(8px, .4vw, 14px)", padding: "clamp(11px, .65vw, 22px) clamp(13px, .75vw, 26px)", fontSize: "clamp(14.5px, .8vw, 30px)", textAlign: "left", lineHeight: 1.55, color: INK, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: "clamp(9px, .45vw, 16px)", cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
-  choiceBtnHover: { display: "flex", alignItems: "flex-start", gap: "clamp(8px, .4vw, 14px)", padding: "clamp(11px, .65vw, 22px) clamp(13px, .75vw, 26px)", fontSize: "clamp(14.5px, .8vw, 30px)", textAlign: "left", lineHeight: 1.55, color: "#fff", background: "rgba(125,211,252,.14)", border: `1px solid ${ACCENT}`, borderRadius: "clamp(9px, .45vw, 16px)", cursor: "pointer", letterSpacing: 0.5, transition: "background .15s" },
-  choiceBullet: { color: ACCENT, flexShrink: 0 },
-
-  // 选角画面
-  selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: "linear-gradient(180deg,#101623,#0b0e14)" },
-  selectPrompt: { margin: 0, fontSize: 24, letterSpacing: 6 },
-  candidates: { display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center", padding: "0 24px" },
-  candidate: { width: 220, padding: 16, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", borderRadius: 14, cursor: "pointer", color: INK },
-  candidatePortrait: { width: 150, height: 200, borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,.06)", display: "flex", alignItems: "center", justifyContent: "center" },
-  candidateImg: { width: "100%", height: "100%", objectFit: "cover" },
-  candidatePlaceholder: { fontSize: 44, color: "rgba(232,236,241,.5)" },
-  candidateName: { fontSize: 19, letterSpacing: 3 },
-  candidateIntro: { fontSize: 13, color: "rgba(232,236,241,.65)", lineHeight: 1.6, textAlign: "center" },
-
-  // 结束画面
-  endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: "linear-gradient(180deg,#0b0e14,#141a26)" },
-  endLabel: { margin: 0, color: "rgba(232,236,241,.5)", letterSpacing: 8 },
-  endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
-
-  // 手机竖屏提示
-  rotate: { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, textAlign: "center", padding: 24 },
-  rotateIcon: { fontSize: 56, color: ACCENT, transform: "rotate(90deg)" },
-  rotateText: { margin: 0, fontSize: 18, letterSpacing: 4 },
-  rotateHint: { margin: 0, fontSize: 13, color: "rgba(232,236,241,.55)", letterSpacing: 2 },
-
-  banner: { position: "absolute", top: safe.top("64px"), left: "50%", transform: "translateX(-50%)", padding: "10px 18px", background: "rgba(120,60,60,.9)", borderRadius: 10, cursor: "pointer", zIndex: 20 },
-};
-
-const compactStyles = mergeStyles(styles, compactOverrides);
-
-/** 当前布局下的样式表(紧凑模式叠加覆盖) */
-function useS(): Record<string, React.CSSProperties> {
-  return useLayout().compact ? compactStyles : styles;
+/** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖 */
+function usePlayerStyles(theme: PlayBundle["theme"], compact: boolean): Styles {
+  const base = useMemo(() => makePlayerStyles(derivePlayerTokens(theme ? normalizeTheme(theme) : null)), [theme]);
+  return useMemo(() => (compact ? mergeStyles(base, compactOverrides) : base), [base, compact]);
 }

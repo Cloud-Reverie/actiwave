@@ -3,6 +3,7 @@
  * 发布弹窗(ADR-028):changelog + 可见性 + 封面选择(项目图片资产) + 发布/下线。
  * 发布 = 校验(不过 400 展示 issues 文案)→ 版本快照 → status=published;重复发布出新版。
  * 离线产物(ADR-034/047):导出 Mac / Windows 应用——入队构建 worker,轮询到终态给下载链接(后续接 Steam)。
+ * 发布页(inline)顶部预览「玩家看到的标题画面」,按作品当前主题渲染(ADR-053 氛围档)。
  * 2026-09-11 起入口迁移到「我的作品」列表页(画布页不再放发布按钮):
  * project 可省——缺省内部按 id 拉 detail(列表页无现成 detail;画布页传现有 detail 零额外请求)。
  */
@@ -17,6 +18,8 @@ import {
   useCreatorProject,
 } from "@actiwave/api/react";
 import type { ExportJob, ProjectDetail } from "@actiwave/api";
+import { PlayerTitlePreview } from "@actiwave/runtime-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 
@@ -165,7 +168,18 @@ export function PublishPanel({
                 {project.synopsis || "发布后，观众将从这里走进你的故事。"}
               </p>
             </div>
-            {project.coverUrl && <img src={project.coverUrl} alt="当前封面" />}
+            <figure className="publish-title-preview">
+              <PlayerTitlePreview
+                className="publish-title-screen"
+                meta={{ title: project.title, synopsis: project.synopsis ?? undefined, coverUrl: project.coverUrl ?? undefined }}
+                theme={project.theme}
+                branding={<BrandLogo wordmark variant="dark" />}
+              />
+              <figcaption>
+                玩家看到的标题画面 · {project.theme?.name ?? "默认"}
+                <small>主题在下次发布后对玩家生效</small>
+              </figcaption>
+            </figure>
           </div>
         )}
         <label className="graph-panel-hint">可见性</label>

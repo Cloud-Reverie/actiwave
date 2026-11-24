@@ -1,0 +1,120 @@
+/**
+ * 播放器配色（ADR-053 T5，规格 §2）：标题、选角、对白、选项、菜单、结束画面随主题；
+ * 系统层（横屏提示、加载失败、平台署名）不在这里，永远是经典深色。
+ *
+ * 没有主题（null，即凌波）时返回经典播放器配色，保证存量作品外观不变。
+ * 有主题时从 6 个语义色推导：深色主题压暗面板，浅色主题用纸色面板；文字对面板 ≥ 4.5:1。
+ */
+import { alpha, ensureContrast, mix, toOklch } from "./color";
+import { FONT_STACKS, avoidDanger } from "./derive";
+import type { ThemeSpec } from "./schema";
+
+export interface PlayerTokens {
+  mode: "light" | "dark";
+  /** 根背景（纯色） */
+  bg: string;
+  /** 正文 */
+  ink: string;
+  /** 次要文字：简介、旁白、选择卡叙述 */
+  inkSoft: string;
+  /** 弱文字：提示、人物介绍、结局标签 */
+  inkMute: string;
+  /** 装饰文字：游戏内底部作品名 */
+  inkFaint: string;
+  /** 悬停选项上的文字 */
+  inkStrong: string;
+  /** 强调：说话人、选项前缀、主按钮描边、当前开关 */
+  hl: string;
+  /** 半透明面板（对白框、选择卡、标题面板）的底色，hex */
+  surface: string;
+  /** 面板透明度加成（浅色主题加厚，压住底下的画面） */
+  surfaceBoost: number;
+  /** 按钮底与描边的基色，hex（深色主题为白、浅色主题为墨） */
+  glass: string;
+  /** 投影色 */
+  shadow: string;
+  /** 直接压在画面上的文字（HUD 提示、作品名）的光晕；经典为 none */
+  halo: string;
+  titleBg: string;
+  selectBg: string;
+  endBg: string;
+  /** 拍没有背景图时的舞台底 */
+  stageBg: string;
+  /** 没有封面时标题画面的辉光 */
+  coverGlow: string;
+  font: string;
+}
+
+const WHITE = "#ffffff";
+const BLACK = "#000000";
+const TEXT_CONTRAST = 4.5;
+
+/** 经典播放器配色（ADR-028 起的深色播放器），无主题作品使用 */
+export const CLASSIC_PLAYER: PlayerTokens = {
+  mode: "dark",
+  bg: "#070d16",
+  ink: "#e8ecf1",
+  inkSoft: "rgba(232,236,241,.82)",
+  inkMute: "rgba(232,236,241,.58)",
+  inkFaint: "rgba(232,236,241,.3)",
+  inkStrong: WHITE,
+  hl: "#7dd3fc",
+  surface: "#080a10",
+  surfaceBoost: 0,
+  glass: WHITE,
+  shadow: "rgba(0,0,0,.45)",
+  halo: "none",
+  titleBg: "linear-gradient(160deg,#101a2e 0%,#0a1120 55%,#070d16 100%)",
+  selectBg: "linear-gradient(180deg,#101623,#0b0e14)",
+  endBg: "linear-gradient(180deg,#0b0e14,#141a26)",
+  stageBg: "linear-gradient(180deg,#141e30,#070d16)",
+  coverGlow: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)",
+  font: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif',
+};
+
+/** 彩度很低的主色（墨、灰）不适合做强调，改用强调色（如水墨的朱红） */
+const LOW_CHROMA = 0.05;
+
+export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerTokens {
+  if (!theme) return CLASSIC_PLAYER;
+  const { palette } = theme;
+  const dark = theme.mode === "dark";
+  const bg = palette.bg;
+  const primary = avoidDanger(palette.primary);
+  // 面板：深色主题比舞台更暗，浅色主题是比舞台更白的纸
+  const surface = dark ? mix(bg, BLACK, 0.35) : mix(bg, WHITE, 0.55);
+  const ink = ensureContrast(ensureContrast(palette.ink, surface, TEXT_CONTRAST), bg, TEXT_CONTRAST);
+  const soft = (t: number, on: string) => ensureContrast(mix(ink, on, t), on, TEXT_CONTRAST);
+  const hlBase = toOklch(primary).c < LOW_CHROMA ? palette.accent : primary;
+  const hl = ensureContrast(hlBase, surface, TEXT_CONTRAST);
+
+  return {
+    mode: theme.mode,
+    bg,
+    ink,
+    inkSoft: soft(0.18, surface),
+    inkMute: soft(0.38, bg),
+    inkFaint: alpha(ink, 0.35),
+    inkStrong: dark ? WHITE : ink,
+    hl,
+    surface,
+    surfaceBoost: dark ? 0 : 0.12,
+    glass: dark ? WHITE : palette.ink,
+    shadow: dark ? alpha(BLACK, 0.45) : alpha(mix(palette.ink, bg, 0.3), 0.22),
+    halo: dark ? `0 1px 3px ${alpha(BLACK, 0.7)}` : `0 0 2px ${alpha(bg, 0.95)}, 0 0 8px ${alpha(bg, 0.9)}`,
+    titleBg: dark
+      ? `linear-gradient(160deg,${mix(bg, primary, 0.1)} 0%,${bg} 55%,${mix(bg, BLACK, 0.3)} 100%)`
+      : `linear-gradient(160deg,${mix(bg, WHITE, 0.5)} 0%,${bg} 55%,${mix(bg, palette.ink, 0.08)} 100%)`,
+    selectBg: dark
+      ? `linear-gradient(180deg,${mix(bg, WHITE, 0.04)},${mix(bg, BLACK, 0.2)})`
+      : `linear-gradient(180deg,${mix(bg, WHITE, 0.4)},${bg})`,
+    endBg: dark
+      ? `linear-gradient(180deg,${mix(bg, BLACK, 0.2)},${mix(bg, primary, 0.1)})`
+      : `linear-gradient(180deg,${bg},${mix(bg, primary, 0.08)})`,
+    stageBg: dark
+      ? `linear-gradient(180deg,${mix(bg, WHITE, 0.06)},${bg})`
+      : `linear-gradient(180deg,${mix(bg, WHITE, 0.4)},${mix(bg, palette.ink, 0.06)})`,
+    coverGlow: `radial-gradient(ellipse at 30% 20%,${alpha(hl, dark ? 0.18 : 0.14)},transparent 55%)`,
+    font: FONT_STACKS[theme.font],
+  };
+}

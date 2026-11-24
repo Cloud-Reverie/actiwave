@@ -69,6 +69,14 @@ describe("rewriteBundleUrls", () => {
     expect(out.shots.s1!.bgmUrl).toBeNull();
     expect(JSON.stringify(bundle)).toBe(before);
   });
+
+  it("作品主题与回廊设置原样进导出包(ADR-053)", () => {
+    const theme = { version: 1, name: "鎏金", source: "preset", preset: "gilt", mode: "dark", palette: { bg: "#0a1620", ink: "#f2ece0" } };
+    const gallery = { enabled: true, spoiler: "names" };
+    const out = rewriteBundleUrls({ ...bundle, theme, gallery }) as typeof bundle & { theme: unknown; gallery: unknown };
+    expect(out.theme).toEqual(theme);
+    expect(out.gallery).toEqual(gallery);
+  });
 });
 
 describe("url/key/path 换算", () => {
