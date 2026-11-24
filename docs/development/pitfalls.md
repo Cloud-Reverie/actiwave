@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-81),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-86),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -51,6 +51,7 @@
 | P-31 | 本地开发与工程纪律 | dev server 运行中跑 next build 会互踩 .next(白屏/CSS 404/刷新即 500) | 现行 |
 | P-41 | 本地开发与工程纪律 | turbo run dev 的并发上限:workspace 任务数超配直接全挂 | 现行 |
 | P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
+| P-85 | 本地开发与工程纪律 | Playwright `getByRole("alert")` 会先命中 Next.js 的路由播报节点 | 现行 |
 | P-12 | Docker、部署与生产运维 | `.dockerignore` 必须排除 `**/.env` | 现行 |
 | P-13 | Docker、部署与生产运维 | server 生产镜像新增 workspace 依赖时,运行层要补 COPY | 现行 |
 | P-14 | Docker、部署与生产运维 | pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js` | 现行 |
@@ -80,7 +81,10 @@
 | P-70 | Docker、部署与生产运维 | 服务器缺 buildx 时 compose 退回经典构建器，缓存目录不可用、构建阶段缓存被 image prune 清掉 | 现行 |
 | P-71 | Docker、部署与生产运维 | Actions 的 run 步骤里直接 `docker buildx build --cache-to type=gha` 会静默跳过缓存 | 现行 |
 | P-72 | Docker、部署与生产运维 | 经 sudo 执行的脚本找不到 /usr/local/bin 下的 docker（secure_path） | 现行 |
+| P-86 | Docker、部署与生产运维 | `gh run watch --exit-status` 可能在运行未结束时以非零退出 | 现行 |
 | P-73 | NestJS 与服务端 | `enableCors` 默认只放行 GET/HEAD/POST，App 的 PUT/DELETE 预检被拒 | 现行 |
+| P-83 | NestJS 与服务端 | 草稿作品组装发布包会 400(如尚无剧情线):只读作品上下文的功能不能依赖 `assemblePlayBundle` | 现行 |
+| P-84 | NestJS 与服务端 | 结构化输出不支持数值范围与数组长度约束;模型产物 schema 写严格会整单失败 | 现行 |
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
@@ -89,6 +93,7 @@
 | P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
 | P-80 | Web UI 与 React Flow | iOS Safari 长按不派发 contextmenu,画布右键菜单在 iPhone 上没有入口 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
+| P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
 ## 详情
 
@@ -189,6 +194,16 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:移动端 App 登录后云存档不上传、屏蔽与注销无反应;服务端日志只有 OPTIONS 204,没有后续 PUT/DELETE。
 - 根因:@fastify/cors 的 `methods` 默认是 `GET,HEAD,POST`。网站同源不走预检,所以只有跨域来源(App 的 WebView)会撞上。
 - 对策:`app.setup.ts` 显式列出 `methods`;`client-app.e2e.test.ts` 断言 App 来源的 PUT/DELETE 预检。
+
+#### P-83 · 草稿作品组装发布包会 400:只读上下文的功能不能依赖它(2026-11-23)
+- 现象:新建后还没有剧情线的作品,点「为本作生成」主题直接 400「storylines: 至少需要一条剧情流」。
+- 根因:`assemblePlayBundle` / `playdata` 带发布校验,结构不完整时抛 `BadRequestException`;AI 主题只是借它取简介、结局名和图片地址。
+- 对策:这类功能捕获 400 后退回只用作品行的文字信息(`ThemesService.generate`);需要完整校验的场景(发布、试玩)才让 400 透出。
+
+#### P-84 · 结构化输出的 schema 写宽,范围交给归一兜底(2026-11-23)
+- 现象:主题候选 schema 若带颜色正则、数值上下限、`length(3)`,结构化输出渠道会忽略或报不支持,非结构化渠道(MiniMax)的回复又常有越界值,`generateStructured` 校验失败导致整单 502。
+- 根因:Claude 结构化输出只支持 JSON Schema 子集(数组只支持 0/1 的最小长度,不支持数值范围);提示词约束的渠道没有任何保证。
+- 对策:模型产物 schema 只用字符串、数字、枚举等宽松类型,写清 `describe`;再由领域归一函数修正(主题用 `normalizeTheme` 回落默认并记录 `dropped`),数量在代码里截取。严格 schema 留给接口入参与存储。
 
 ### Node 运行时与模块解析
 
@@ -314,6 +329,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - server 默认 `test`/`test:unit` 是无数据库单测；`test:integration` 必须显式提供本机 `/postgres` 管理连接。
 - globalSetup 只创建 `actiwave_test_<随机 UUID>`，迁移到随机库并隔离存储；teardown 只删除本次创建的库。禁止恢复旧的固定 `actiwave_test` DROP/CREATE 或业务库 fallback。
 
+#### P-85 · `getByRole("alert")` 先命中 Next.js 路由播报节点(2026-11-23)
+- 现象:e2e 等待错误提示出现后截图,截到的却是还没出错的画面。
+- 根因:Next.js 在页面里常驻 `next-route-announcer`,其内部节点 `role="alert"`,`getByRole("alert").first()` 立刻匹配到它。
+- 对策:等待业务错误时用业务类名或带文字的定位(如 `.style-ai-error`、`getByRole("alert", { name: /…/ })`)。
+
 ### Docker、部署与生产运维
 
 #### P-12 · `.dockerignore` 必须排除 `**/.env`
@@ -376,6 +396,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:CI 部署在服务器端报 `docker: command not found`(退出码 127)。
 - 根因:测试服务器的 docker 装在 `/usr/local/bin`,而 sudo 的 `secure_path` 只有 `/sbin:/bin:/usr/sbin:/usr/bin`。另:`docker compose run` 不接受 `--no-build`(只有 `up` 有)。
 - 对策:`scripts/deploy-images.sh` 开头显式设置 PATH。
+
+#### P-86 · `gh run watch` 提前非零退出不代表运行失败(2026-11-23)
+- 现象:后台 `gh run watch <id> --exit-status` 返回 1,但 `gh run view` 显示 Deploy 仍在构建,随后成功。
+- 根因:长时间的 watch 会因网络或令牌刷新中断,退出码与运行结论无关。
+- 对策:等待 CI / Deploy 时以 `gh run view <id> --json status,conclusion` 轮询到 `completed` 为准,结论看 `conclusion`。
 
 ### Web UI 与 React Flow
 
@@ -459,6 +484,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:折叠屏外屏 / 手机竖屏上,作品列表、创作端各列表页、后台列表页第一下从标题区起手能滚,卡片区占满屏后再怎么划都不动;分镜工作台从拍条起手、折叠屏展开态的设定集角色栏起手也划不动。
 - 根因:桌面布局里 `.list-scroll`、`.shot-beat-list`、`.entity-roster` 是各自独立滚动的面板,带 `overscroll-behavior: contain` 防止滚到头带动整页。小屏(ADR-052)改成「整页一层滚动」后,它们变成只横向滚(`overflow-y: hidden`)或内容放得下、由外层接管纵向滚动,但 contain 还在:从它们上面起手的竖划自己滚不动,又不许链式传给外层,手势被吞。第一下之所以能划,是起手点恰好在标题区。
 - 对策:在这些档位给对应元素写 `overscroll-behavior-y: auto`(横向 contain 保留);真正独立滚动的面板(手机横屏三栏)保持 contain。判别:一个带 contain 的滚动容器自己纵向滚不动、祖先却能纵向滚,就是陷阱;`e2e/ui-acceptance.pw.ts` 的 P-81 用例在四种小屏视口上扫描这一条件,并用 CDP `Input.synthesizeScrollGesture`(touch)做真实连续竖划。Playwright 的 `dispatchEvent` 或滚轮模拟不走合成器的触屏滚动链,测不出这个坑。
+
+#### P-82 · 全局 `label` 规则是纵向 flex:复选框行竖排居中(2026-11-23)
+- 现象:样式面板里的「参考封面与场景图」等复选框,框在上、文字在下,整行居中;「微调」里的「长轨道加回纹装饰」同样如此。
+- 根因:全局样式给 `label` 写了 `display: flex; flex-direction: column`(表单字段的默认排法);组件类只写了 `display: flex; align-items: center`,没覆盖方向,于是 `align-items: center` 在纵向上把两者水平居中。
+- 对策:复选框、单选框所在的 label 显式写 `flex-direction: row`(如 `.style-check-field`)。新写带 label 的行内控件时先看计算样式里的 `flex-direction`。
 
 ### 播放器与导出
 
