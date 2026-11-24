@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, HttpException, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
-import { BudgetControlInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, ModelPricingSchema } from "@actiwave/api";
+import { BudgetControlInputSchema, BudgetLimitInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, ModelPricingSchema } from "@actiwave/api";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -108,6 +108,11 @@ export class LlmAdminController {
   @Get("budgets")
   async budgets() {
     return this.quota.snapshot();
+  }
+
+  @Put("budgets")
+  setBudget(@Body(new ZodValidationPipe(BudgetLimitInputSchema)) body: z.infer<typeof BudgetLimitInputSchema>) {
+    return this.quota.setLimit(body);
   }
 
   @Get('reconciliation')

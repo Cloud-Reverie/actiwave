@@ -171,7 +171,7 @@ import {
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
   BudgetSnapshotSchema, BudgetReservationSchema, BudgetAdjustmentSchema,
-  type BudgetSnapshot, type BudgetReservation,
+  type BudgetSnapshot, type BudgetReservation, type BudgetLimitInput,
   LlmUsageItemSchema,
   LlmSkillInfoSchema,
   LlmSkillSetSchema,
@@ -688,6 +688,7 @@ export const api = {
   adminLlmReconciliation: (): Promise<{ items: BudgetReservation[] }> => request('GET', '/api/admin/llm/reconciliation').then(d => z.object({ items: z.array(BudgetReservationSchema) }).parse(d)),
   adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
+  adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
   adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),

@@ -2,7 +2,7 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { cGenerationExecutions, cBudgetReservations, cBudgetControl, type GenerationContext } from '@actiwave/db';
+import { cGenerationExecutions, cBudgetReservations, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
 import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
@@ -19,6 +19,15 @@ export class QuotaService {
   private rethrow(e: unknown): never { if (e instanceof BudgetError) throw new HttpException(e.message, e.status); throw e; }
   async control(input: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) {
     await db.transaction(async tx => { await lockBudget(tx); await tx.update(cBudgetControl).set(input).where(eq(cBudgetControl.id, 'global')); });
+    return { ok: true };
+  }
+  /** 限额写入与受理共用预算锁,避免改额与预占交错 */
+  async setLimit(input: { scope: 'platform' | 'tier' | 'user'; scopeKey: string; period: 'daily' | 'weekly' | 'monthly'; limitMilli: number }) {
+    await db.transaction(async tx => {
+      await lockBudget(tx);
+      await tx.insert(cLlmBudgets).values({ ...input, enabled: true })
+        .onConflictDoUpdate({ target: [cLlmBudgets.scope, cLlmBudgets.scopeKey, cLlmBudgets.period], set: { limitMilli: input.limitMilli, enabled: true, updatedAt: new Date() } });
+    });
     return { ok: true };
   }
   snapshot(userId?: string) { return db.transaction(tx => budgetSnapshot(tx, userId)); }

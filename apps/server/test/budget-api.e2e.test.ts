@@ -66,3 +66,14 @@ it('管理员核对未决费用,重复回执只追加一条调整;普通用户�
   expect(await db.select().from(cBudgetAdjustments)).toHaveLength(1);
   expect((await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, operationId)))[0]!.costMilli).toBe(77);
 });
+it('管理员可改窗口限额(已有则更新、没有则新建);非管理员 403;platform 不能带 scopeKey', async () => {
+  const put = (headers: Record<string, string>, payload: object) => app.inject({ method: 'PUT', url: '/api/admin/llm/budgets', headers, payload });
+  expect((await put(creator, { scope: 'user', scopeKey: userId, period: 'daily', limitMilli: 9000 })).statusCode).toBe(403);
+  expect((await put(admin, { scope: 'platform', scopeKey: 'x', period: 'daily', limitMilli: 9000 })).statusCode).toBe(400);
+  expect((await put(admin, { scope: 'user', scopeKey: userId, period: 'daily', limitMilli: 9000 })).statusCode).toBe(200);
+  const rows = await db.select().from(cLlmBudgets).where(eq(cLlmBudgets.scopeKey, userId));
+  expect(rows).toHaveLength(1); expect(rows[0]!.limitMilli).toBe(9000);
+  expect((await put(admin, { scope: 'user', scopeKey: userId, period: 'weekly', limitMilli: 20000 })).statusCode).toBe(200);
+  const snap = BudgetSnapshotSchema.parse((await app.inject({ method: 'GET', url: '/api/creator/tasks/quota', headers: creator })).json());
+  expect(snap.items.filter(r => r.scope === 'user').map(r => [r.period, r.limitMilli])).toEqual(expect.arrayContaining([['daily', 9000], ['weekly', 20000]]));
+});

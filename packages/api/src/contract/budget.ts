@@ -19,6 +19,11 @@ export const BudgetReconcileSchema = z.object({ actualMilli: z.number().int().mi
 const price = z.number().int().min(0).max(2_000_000_000).nullable().optional();
 export const ModelPricingSchema = createSelectSchema(cLlmModels).pick({ pricePromptMilli: true, priceCompletionMilli: true, pricePerImageMilli: true, pricePerCallMilli: true, priceVideo6Milli: true, priceVideo10Milli: true }).extend({ pricePromptMilli: price, priceCompletionMilli: price, pricePerImageMilli: price, pricePerCallMilli: price, priceVideo6Milli: price, priceVideo10Milli: price }).refine(v => Object.keys(v).length > 0, "至少提供一个价格字段");
 export const BudgetControlInputSchema = createSelectSchema(cBudgetControl).omit({ id: true }).extend({ inflightLimitMilli: z.number().int().min(0).max(2_000_000_000) });
+/** 配额窗口限额(ADR-041):按 (scope, scopeKey, period) 写入;platform 的 scopeKey 恒为空串 */
+export const BudgetLimitInputSchema = createSelectSchema(cLlmBudgets).pick({ scope: true, scopeKey: true, period: true }).extend({
+  scopeKey: z.string().max(64), limitMilli: z.number().int().min(0).max(2_000_000_000),
+}).refine(v => v.scope === 'platform' ? v.scopeKey === '' : v.scopeKey.length > 0, { message: 'platform 的 scopeKey 须为空,tier/user 须填写', path: ['scopeKey'] });
+export type BudgetLimitInput = z.infer<typeof BudgetLimitInputSchema>;
 export type BudgetAdjustment = Omit<InferSelectModel<typeof cBudgetAdjustments>, 'createdAt'> & { createdAt: string };
 export const BudgetAdjustmentSchema: z.ZodType<BudgetAdjustment> = createSelectSchema(cBudgetAdjustments).extend({ createdAt: z.string() });
 export const budgetEndpoints = [
@@ -26,5 +31,6 @@ export const budgetEndpoints = [
   defineEndpoint({ method: 'GET', path: '/api/admin/llm/reconciliation', summary: '未决与超时未结算调用', tag: '管理端', auth: true, response: z.object({ items: z.array(BudgetReservationSchema) }), successStatus: 200 }),
   defineEndpoint({ method: 'POST', path: '/api/admin/llm/reconciliation/{operationId}', summary: '按证据调整费用(不重放生成)', tag: '管理端', auth: true, params: { operationId: z.uuid() }, body: BudgetReconcileSchema, response: BudgetAdjustmentSchema, successStatus: 200 }),
   defineEndpoint({ method: 'PUT', path: '/api/admin/llm/budget-control', summary: '预算影子/强制模式与平台在途上限', tag: '管理端', auth: true, body: BudgetControlInputSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
+  defineEndpoint({ method: 'PUT', path: '/api/admin/llm/budgets', summary: '设置配额窗口限额(不存在则新建;已结算与预占不变)', tag: '管理端', auth: true, body: BudgetLimitInputSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
   defineEndpoint({ method: 'PATCH', path: '/api/admin/llm/models/{id}/pricing', summary: '配置新调用单价(历史调用价格不变)', tag: '管理端', auth: true, params: { id: z.uuid() }, body: ModelPricingSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
 ] as const;

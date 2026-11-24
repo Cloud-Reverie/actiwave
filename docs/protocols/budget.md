@@ -8,6 +8,8 @@
 
 所有金额决策先锁 `c_budget_control/global`。平台金额本身就是共享争用点,本轮用同库短事务串行化金额检查,避免进程内锁或缓存造成超受理。受理读取启用预算配置并持有共享锁,没有 60 秒缓存。每周期平台规则独立检查,个人规则取 user 覆盖 tier;会员档位接缝仍为 creator/free 角色映射。
 
+管理员在 `/admin/llm/usage` 的配额卡片上直接改限额(`PUT /api/admin/llm/budgets`,按 scope+scopeKey+period 写入,不存在则新建并启用;platform 的 scopeKey 恒为空串)。改额与受理共用同一把锁,已结算和预占不变,只影响之后的受理。
+
 三个周期的平台/个人窗口均记账,与配置是否启用无关。`c_budget_windows` 是可核对投影,由旧无 operationId 的 usage 和按 acceptedAt 归属的调用账本计算;不能把它与 usage 再次相加。金额查询仍在同一把事务锁下,避免使用过期投影受理。以后新增预算周期或降低限额,立即包含原有调用。
 
 全平台在途窗口不随日历重置。新受理需满足所有有效周期 `spent + held + quote <= limit` 和平台在途上限;未知金额有独立 unknownCount,不可转换为零。强制模式下平台存在金额未知调用时暂停新计费受理,先核对。已受理调用继续执行,视频续查和已返回产物转存不申请第二份额度。
@@ -33,8 +35,8 @@
 
 上线先暂停新生成入口并排空/停旧 worker,备份,迁移,统一升级 server/agent/web,核对历史 usage 与未决账本。默认保持 shadow,补齐所有可用模型价格和历史未知证据,观察预占与渠道账单后再由管理员启用 enforce。应用回退时暂停新付费入口,保留新账本并继续结算在途;不可切回忽略预占的旧代码继续发新付费任务。
 
-现状:生产已迁移到 0027(含 0023/0024),预算仍为 shadow;真实账单核对与切换 enforce 尚未执行。
+现状:生产 2026-11-18 已切 enforce(平台 50 元/日、free 档每人 5 元/日;creator 档未配,只受平台约束)。
 
 ## 验证
 
-`budget-protocol.integration.test.ts` 在 Postgres 测 50 并发/10 受理、特批覆盖、平台约束、降额、跨日上限、未知费用、对账审计和 structured/流式费用。`budget-api.e2e.test.ts` 覆盖权限、缺价拒绝、冻结价格、SSE 结算与对账重放。`budget-migration.integration.test.ts` 从 W2 升级,证明已知消费不双算、未知零不伪装免费。生成协议测试继续覆盖重复投递、图组部分成功、视频规格预占/结算、渠道路由变更和文件恢复。
+`budget-protocol.integration.test.ts` 在 Postgres 测 50 并发/10 受理、特批覆盖、平台约束、降额、跨日上限、未知费用、对账审计和 structured/流式费用。`budget-api.e2e.test.ts` 覆盖权限、缺价拒绝、冻结价格、SSE 结算、对账重放与限额写入。`budget-migration.integration.test.ts` 从 W2 升级,证明已知消费不双算、未知零不伪装免费。生成协议测试继续覆盖重复投递、图组部分成功、视频规格预占/结算、渠道路由变更和文件恢复。

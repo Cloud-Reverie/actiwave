@@ -12,12 +12,13 @@ export default function AdminLlmUsagePage() {
   const { data: pending } = useAdminLlmReconciliation();
   const qc = useQueryClient();
   const [error, setError] = useState('');
-  return <ListView title="用量流水" banner={<BudgetPanel data={budgets} />} belowTable={<>
+  const [saved, setSaved] = useState(false);
+  return <ListView title="用量流水" banner={<BudgetPanel data={budgets} editable />} belowTable={<>
     {budgets && <form className="admin-inline-form" key={`${budgets.mode}:${budgets.inflightLimitMilli}`} onSubmit={async e => {
-      e.preventDefault(); const form = new FormData(e.currentTarget); setError('');
-      try { await api.adminLlmBudgetControl({ mode: form.get('mode') as 'shadow' | 'enforce', inflightLimitMilli: Number(form.get('limit')) }); await qc.invalidateQueries({ queryKey: ['admin', 'llm'] }); }
+      e.preventDefault(); const form = new FormData(e.currentTarget); setError(''); setSaved(false);
+      try { await api.adminLlmBudgetControl({ mode: form.get('mode') as 'shadow' | 'enforce', inflightLimitMilli: Number(form.get('limit')) }); await qc.invalidateQueries({ queryKey: ['admin', 'llm'] }); setSaved(true); }
       catch (e) { setError(e instanceof Error ? e.message : '保存失败'); }
-    }}><label>预算模式 <select name="mode" defaultValue={budgets.mode}><option value="shadow">影子核对</option><option value="enforce">强制预占</option></select></label><label>在途上限(毫元) <input name="limit" type="number" min="0" max="2000000000" required defaultValue={budgets.inflightLimitMilli} /></label><button type="submit">保存</button>{error && <span role="alert">{error}</span>}</form>}
+    }}><label>预算模式 <select name="mode" defaultValue={budgets.mode}><option value="shadow">影子核对</option><option value="enforce">强制预占</option></select></label><label>在途上限(毫元) <input name="limit" type="number" min="0" max="2000000000" required defaultValue={budgets.inflightLimitMilli} /></label><button type="submit">保存</button>{saved && <span role="status">已保存</span>}{error && <span role="alert">{error}</span>}</form>}
     <section className="admin-subsection"><h2>费用待核对 · {pending?.items.length ?? 0} 笔</h2><p className="admin-page-hint">依据渠道账单填写实际费用与原因；调整只记账，不会重新生成。金额未知的调用继续占用在途额度。</p>
       {pending?.items.map(r => <ReconcileRow key={r.operationId} row={r} />)}
     </section>
