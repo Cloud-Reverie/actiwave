@@ -3,6 +3,8 @@
  *  - chat/completions + stream:true;content 内联 <think> 推理段,必须过滤
  *  - usage 在非流式响应与流式末尾 chunk */
 import {
+  hasImages,
+  messageText,
   stripThink,
   ThinkFilter,
   type ChatRequest,
@@ -68,9 +70,11 @@ export class MiniMaxProvider implements LLMProvider {
   }
 
   private body(req: ChatRequest, stream: boolean) {
+    // 不支持图片:带图请求直接报错,不静默丢图(ADR-053 T7)
+    if (hasImages(req.messages)) throw new Error("MiniMax 渠道不支持图片输入,请在管理端把该技能路由到支持视觉的模型");
     return {
       model: req.model,
-      messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: req.messages.map((m) => ({ role: m.role, content: messageText(m.content) })),
       max_tokens: req.maxTokens,
       temperature: req.temperature,
       stream,

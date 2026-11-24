@@ -4,10 +4,20 @@
  */
 import type { ZodType } from "zod";
 
+/** 图片来源:站内资产公网可达时传 URL,否则由服务端读文件后传 base64(ADR-053 T7) */
+export type ImageSource =
+  | { kind: "url"; url: string }
+  | { kind: "base64"; mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; data: string };
+
+/** 消息内容片段;只有声明 capabilities().vision 的渠道接受图片 */
+export type ContentPart = { type: "text"; text: string } | { type: "image"; source: ImageSource };
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  content: string | ContentPart[];
 }
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface ChatRequest {
   model: string;
@@ -15,6 +25,29 @@ export interface ChatRequest {
   maxTokens?: number;
   temperature?: number;
   signal?: AbortSignal;
+  /**
+   * 结构化输出:支持的渠道(capabilities().structuredOutput)按 schema 约束输出,
+   * 其余渠道忽略(仍靠提示词约束 + 调用方 zod 校验)。
+   */
+  outputSchema?: ZodType;
+  /** 推理力度(支持的渠道使用,其余忽略) */
+  effort?: Effort;
+}
+
+/** 消息内容 → 纯文本(拼接文本片段,忽略图片) */
+export function messageText(content: ChatMessage["content"]): string {
+  return typeof content === "string" ? content : content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
+}
+
+/** 请求是否带图片 */
+export function hasImages(messages: ChatMessage[]): boolean {
+  return messages.some((m) => typeof m.content !== "string" && m.content.some((p) => p.type === "image"));
+}
+
+/** 计费估算用的输入字节:文本按 UTF-8,图片按 base64 长度或 URL 的固定估值 */
+export function contentBytes(content: ChatMessage["content"]): number {
+  if (typeof content === "string") return new TextEncoder().encode(content).length;
+  return content.reduce((n, p) => n + (p.type === "text" ? new TextEncoder().encode(p.text).length : p.source.kind === "base64" ? p.source.data.length : 200_000), 0);
 }
 
 export interface TokenUsage {
@@ -41,6 +74,10 @@ export interface LlmCapabilities {
   streaming: boolean;
   /** 单请求 max_tokens 上限;undefined=不限 */
   maxOutputTokens?: number;
+  /** 是否接受图片片段(不接受的渠道遇到图片直接报错,不静默丢图) */
+  vision?: boolean;
+  /** 是否支持按 schema 约束输出(ChatRequest.outputSchema) */
+  structuredOutput?: boolean;
 }
 
 export interface LLMProvider {
@@ -198,16 +235,19 @@ export async function generateStructured<T>(
   req: ChatRequest,
   schema: ZodType<T>,
 ): Promise<{ data: T; usage?: TokenUsage }> {
-  const call: ChatRequest = {
-    ...req,
-    messages: [
-      ...req.messages,
-      {
-        role: "system",
-        content: "只输出一个符合要求的 JSON 对象,不要 markdown 代码块、不要解释。",
-      },
-    ],
-  };
+  const constrained = provider.capabilities().structuredOutput === true;
+  const call: ChatRequest = constrained
+    ? { ...req, outputSchema: schema }
+    : {
+        ...req,
+        messages: [
+          ...req.messages,
+          {
+            role: "system",
+            content: "只输出一个符合要求的 JSON 对象,不要 markdown 代码块、不要解释。",
+          },
+        ],
+      };
   const result = await (provider.chatDirect?.(call) ?? provider.chat(call));
   const raw = stripThink(result.content)
     .replace(/^```(?:json)?\s*/m, "")

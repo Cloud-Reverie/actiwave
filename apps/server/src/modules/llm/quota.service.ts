@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { cGenerationExecutions, cBudgetReservations, cBudgetControl, type GenerationContext } from '@actiwave/db';
 import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
-import type { ChatRequest, ChatResult, LLMProvider, TokenUsage } from '@actiwave/llm';
+import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
 import { db } from '../../infra/db/client';
 export { windowStart } from '@actiwave/db/budget';
 export interface MeteredRoute { provider: LLMProvider; providerId: string; modelId: string; context: GenerationContext }
@@ -32,7 +32,7 @@ export class QuotaService {
   /** SSE 可先预占再写响应头;structured 则由包装器按最终补充后的请求预占。 */
   async beginChat(route: MeteredRoute, req: ChatRequest, owner: CallOwner) {
     req.signal?.throwIfAborted();
-    const inputBytes = req.messages.reduce((n, m) => n + Buffer.byteLength(m.content, 'utf8') + 256, 0);
+    const inputBytes = req.messages.reduce((n, m) => n + contentBytes(m.content) + 256, 0);
     try {
       return await db.transaction(async tx => {
         const [op] = await tx.insert(cGenerationExecutions).values({ projectId: owner.projectId ?? '', status: 'running', providerId: route.providerId, modelId: route.modelId,

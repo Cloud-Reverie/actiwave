@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { messageText } from "@actiwave/llm";
 import { SKILLS, buildMessages, legacySystemOverride, tidyPrompt } from "./skills";
 
 /** skill registry(ADR-032 结构化):system 三段拼装 / json 字段级产物 / legacy 兜底 / 正反例。
@@ -21,20 +22,20 @@ describe("codex.entity.*.profile.expand skills", () => {
 
   it("buildMessages:背景/产物/禁止三块依序拼入,变量渲染不变", () => {
     const m = buildMessages(scene, null, { name: "雁门关", profile: "边关" });
-    const sys = m[0]!.content;
+    const sys = messageText(m[0]!.content);
     expect(sys.indexOf("编剧助手")).toBeGreaterThanOrEqual(0);
     expect(sys.indexOf("只写环境与氛围")).toBeGreaterThan(sys.indexOf("编剧助手"));
     expect(sys.indexOf("禁止事项:")).toBeGreaterThan(sys.indexOf("只写环境与氛围"));
     expect(sys).toContain("不要出现人物");
-    expect(m[1]!.content).toContain("名称「雁门关」");
+    expect(messageText(m[1]!.content)).toContain("名称「雁门关」");
   });
 
   it("场景卡预置反例(人物污染的反面示范)默认拼入,admin 清空可去掉", () => {
     expect(scene.exampleNeg).toContain("违反纯环境纪律");
-    const sys = buildMessages(scene, null, {})[0]!.content;
+    const sys = messageText(buildMessages(scene, null, {})[0]!.content);
     expect(sys).toContain("【反例·不要这样输出】");
     expect(sys).toContain("违反纯环境纪律");
-    const cleared = buildMessages(scene, { exampleNeg: "" }, {})[0]!.content;
+    const cleared = messageText(buildMessages(scene, { exampleNeg: "" }, {})[0]!.content);
     expect(cleared).not.toContain("【反例");
   });
 });
@@ -52,7 +53,7 @@ describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
   it("jsonFields 字段名与消费端 schema 一致(shotPrompt/motionPrompt),拼装带字段清单约束", () => {
     expect(def.jsonFields?.map((f) => f.name)).toEqual(["shotPrompt", "motionPrompt"]);
     const m = buildMessages(def, null, {});
-    const sys = m[0]!.content;
+    const sys = messageText(m[0]!.content);
     expect(sys).toContain("只输出 JSON 对象,仅含字段 {shotPrompt, motionPrompt}");
     expect(sys).toContain("不要 markdown 围栏");
     expect(sys).toContain("shotPrompt:");
@@ -63,8 +64,8 @@ describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
 
   it("admin 覆盖 jsonFieldDescs 单字段:其余字段仍用代码默认", () => {
     const m = buildMessages(def, { jsonFieldDescs: { shotPrompt: "自定义的分镜描述要求" } }, {});
-    expect(m[0]!.content).toContain("shotPrompt:自定义的分镜描述要求");
-    expect(m[0]!.content).toContain("motionPrompt:"); // 未覆盖字段回落默认 desc
+    expect(messageText(m[0]!.content)).toContain("shotPrompt:自定义的分镜描述要求");
+    expect(messageText(m[0]!.content)).toContain("motionPrompt:"); // 未覆盖字段回落默认 desc
   });
 
   it("admin 覆盖三段:字段级 coalesce,空段跳过不拼,正反例拼入尾部", () => {
@@ -73,7 +74,7 @@ describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
       { systemBackground: "自定义背景。", systemForbidden: "", examplePos: "正例文本", exampleNeg: "反例文本" },
       {},
     );
-    const sys = m[0]!.content;
+    const sys = messageText(m[0]!.content);
     expect(sys.startsWith("自定义背景。")).toBe(true);
     expect(sys).not.toContain("禁止事项:");
     expect(sys).toContain("【正例】\n正例文本");
@@ -88,7 +89,7 @@ describe("legacy 整段覆盖兜底(ADR-032 拆分迁移期)", () => {
   it("三段/字段描述全空且老列非空 → 整段替代背景+产物", () => {
     const o = { systemPrompt: "拆分前的整段老配置" };
     expect(legacySystemOverride(o)).toBe(true);
-    const sys = buildMessages(def, o, {})[0]!.content;
+    const sys = messageText(buildMessages(def, o, {})[0]!.content);
     expect(sys.startsWith("拆分前的整段老配置")).toBe(true);
     expect(sys).not.toContain("只写环境与氛围"); // 默认产物段被整段取代
   });
@@ -96,7 +97,7 @@ describe("legacy 整段覆盖兜底(ADR-032 拆分迁移期)", () => {
   it("任一新段有覆盖 → legacy 不生效,走三段拼装", () => {
     const o = { systemPrompt: "老配置", systemForbidden: "新的禁止段" };
     expect(legacySystemOverride(o)).toBe(false);
-    const sys = buildMessages(def, o, {})[0]!.content;
+    const sys = messageText(buildMessages(def, o, {})[0]!.content);
     expect(sys).toContain("新的禁止段");
     expect(sys).not.toContain("老配置");
   });

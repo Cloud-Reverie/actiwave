@@ -1,19 +1,23 @@
 # AI 生成
 
-> 现状说明。历史方案（2026-09 的 agent MVP 规划）已归档于 [archive/plans/agents-mvp-plan-2026-09.md](../archive/plans/agents-mvp-plan-2026-09.md)。相关决策：ADR-019～ADR-022、ADR-024、ADR-026、ADR-027、ADR-029～ADR-033、ADR-038、ADR-042。
+> 现状说明。历史方案（2026-09 的 agent MVP 规划）已归档于 [archive/plans/agents-mvp-plan-2026-09.md](../archive/plans/agents-mvp-plan-2026-09.md)。相关决策：ADR-019～ADR-022、ADR-024、ADR-026、ADR-027、ADR-029～ADR-033、ADR-038、ADR-042、ADR-053（T7）。
 
 ## 两条执行路径
 
 | 类型 | 在哪执行 | 怎么返回 | 例子 |
 | --- | --- | --- | --- |
-| 文本（LLM） | server 进程内，`/api/creator/projects/:id/ai/:skill` 与新建向导接口 | SSE 流式或一次性返回 | 简介扩写、视频提示词、新建向导三段 |
+| 文本（LLM） | server 进程内，`/api/creator/projects/:id/ai/:skill`、新建向导与作品主题接口 | SSE 流式或一次性返回 | 简介扩写、视频提示词、新建向导三段、作品主题 |
 | 图片、视频 | agent worker，经 pg-boss 队列 | 资产状态轮询（任务队列页） | 人物/场景图组、拍首帧、拍视频 |
 
 文本生成受进程内信号量限制：全站同时最多 4 个，排队超过 30 秒返回 429（`common/generation-stream.ts`）。这是已知瓶颈。
 
 ## Skill
 
-Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills.ts`）：输入变量、提示词模板、输出格式。管理端可按字段覆盖提示词与参数（优先级：管理端覆盖 > 路由参数 > 代码默认）。
+Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills.ts`）：输入变量、提示词模板、输出格式，可选的推理力度（`effort`）与附图（`images(input)`）。管理端可按字段覆盖提示词与参数（优先级：管理端覆盖 > 路由参数 > 代码默认）。
+
+**附图**：消息内容可以是文字与图片片段（`ContentPart`）。只有声明 `capabilities().vision` 的渠道接受图片；skill 在渠道不支持看图时去掉附图并返回 `imagesUsed: false`，不让渠道报错。
+
+**JSON 产物**：渠道声明 `structuredOutput` 时（anthropic）按 zod schema 走结构化输出；否则在提示词里约束并从回复中抽取 JSON（`generateStructured`）。
 
 | Skill | 用途 |
 | --- | --- |
@@ -21,12 +25,13 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
 | `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
+| `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`） |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
 | `video.beat`（路由名） | 拍视频（首帧图生视频） |
 
 ## 渠道、模型与路由（管理端）
 
-- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型目前只有 `minimax` 和 `mock`。
+- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）和 `mock`。
 - **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。
 - **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
 

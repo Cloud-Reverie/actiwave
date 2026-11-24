@@ -133,6 +133,14 @@ export class LlmService {
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 作品主题(ADR-053 T7):同样复制 chat 主路由的模型指向、不带参数;admin 可改指 anthropic 渠道以启用看图
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT 'work.theme', r.model_id
+      FROM c_llm_routes r
+      WHERE r.skill = 'codex.entity.character.profile.expand'
+      ON CONFLICT (skill) DO NOTHING
+    `);
     // 清理:首版复制误带 max_tokens=4000 的行回落代码默认;wizard.story 已拆两键,旧路由行删除
     await db.execute(sql`DELETE FROM c_llm_routes WHERE skill = 'wizard.story'`);
     await db.execute(
@@ -155,9 +163,9 @@ export class LlmService {
   async ownedProjectContext(
     user: { id: string },
     projectId: string,
-  ): Promise<{ synopsis: string | null; stylePrompt: string | null }> {
+  ): Promise<{ title: string; synopsis: string | null; stylePrompt: string | null }> {
     const rows = await db
-      .select({ synopsis: cProjects.synopsis, stylePrompt: cProjects.stylePrompt })
+      .select({ title: cProjects.title, synopsis: cProjects.synopsis, stylePrompt: cProjects.stylePrompt })
       .from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)))
       .limit(1);
@@ -441,13 +449,19 @@ export class LlmService {
     skill: string,
     input: Record<string, unknown>,
     opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal } = {},
-  ): Promise<{ data: T; usage?: TokenUsage }> {
+  ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
 
     const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
-    const messages = buildMessages(def, override, { ...input, projectId: opts.projectId });
+    // 附图:渠道不支持图片时去掉图(不让渠道报错),并通过 imagesUsed 告知调用方
+    const vision = resolved.provider.capabilities().vision === true;
+    const withImages = vision && (def.images?.(input).length ?? 0) > 0;
+    if (!vision && def.images?.(input).length) {
+      log.warn(`skill "${skill}" 模型 ${resolved.model} 不支持图片输入,已只用文字`, { skill, model: resolved.model });
+    }
+    const messages = buildMessages(def, override, { ...input, ...(vision ? {} : { images: [] }), projectId: opts.projectId });
     // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认——skill 页所见即所得,路由退为渠道默认
     const req = this.fitRequest(resolved.provider, resolved.model, skill, {
       model: resolved.model,
@@ -456,10 +470,11 @@ export class LlmService {
       maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
       temperature:
         override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
+      ...(def.effort ? { effort: def.effort } : {}),
     });
-    const provider = this.quota.meteredProvider(resolved, { ...opts, skill });
-    if (opts.schema) return generateStructured(provider, req, opts.schema);
+    const provider = this.quota.meteredProvider(resolved, { userId: opts.userId, projectId: opts.projectId, skill });
+    if (opts.schema) return { ...(await generateStructured(provider, req, opts.schema)), imagesUsed: withImages };
     const out = await provider.chat(req);
-    return { data: out.content as T, usage: out.usage };
+    return { data: out.content as T, usage: out.usage, imagesUsed: withImages };
   }
 }

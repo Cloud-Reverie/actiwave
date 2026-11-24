@@ -3,6 +3,7 @@
 /**
  * 样式面板（ADR-053，规格 §7.1）：左侧用本作真实分支图实时预览，右侧「预设 / 为本作生成 / 微调」。
  * 应用前不写入作品；「应用到本作」才保存（沿用 revision 乐观锁）。面板本身是平台层，不随主题变化。
+ * 「为本作生成」调 AI（T7），失败时引导回预设，不阻塞；「存为我的预设」跨作品复用。
  */
 import type { ScrollModel } from "@actiwave/story-map";
 import { StoryMapView, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
@@ -22,7 +23,11 @@ import {
   type ThemeSpec,
 } from "@actiwave/theme";
 import { useMemo, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@actiwave/api/client";
+import type { ThemeGenerateResult, ThemePresetItem, ThemeSuggestion } from "@actiwave/api";
 import { Overlay } from "@/components/overlay";
+import { coverPalette } from "@/lib/cover-palette";
 import { Select } from "@/components/select";
 import {
   ENDING_LABELS,
@@ -41,13 +46,17 @@ const clone = (t: ThemeSpec): ThemeSpec => JSON.parse(JSON.stringify(t)) as Them
 const sameTheme = (a: ThemeSpec | null, b: ThemeSpec | null) => JSON.stringify(a) === JSON.stringify(b);
 const options = (values: readonly string[], labels: Record<string, string>) => values.map((v) => ({ value: v, label: labels[v] ?? v }));
 
+const MY_PRESETS_KEY = ["creator", "theme-presets"] as const;
+
 export function StylePanel({
+  projectId,
   current,
   coverUrl,
   buildPreview,
   onApply,
   onClose,
 }: {
+  projectId: string;
   /** 作品当前主题（null = 凌波） */
   current: ThemeSpec | null;
   coverUrl?: string | null;
@@ -61,6 +70,25 @@ export function StylePanel({
   const [view, setView] = useState<PreviewView>("edit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** AI 生成结果留在面板里，切换标签不丢 */
+  const [aiResult, setAiResult] = useState<ThemeGenerateResult | null>(null);
+  const queryClient = useQueryClient();
+  const myPresets = useQuery({ queryKey: MY_PRESETS_KEY, queryFn: () => api.creatorThemePresets() });
+  const savePreset = useMutation({
+    mutationFn: () => api.creatorThemePresetCreate({ name: draft.name, theme: draft as unknown as Record<string, unknown> }),
+    onSuccess: (item) => {
+      setNotice(`已存为我的预设「${item.name}」`);
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: MY_PRESETS_KEY });
+    },
+    onError: (err) => setError((err as Error).message || "保存预设失败"),
+  });
+  const deletePreset = useMutation({
+    mutationFn: (presetId: string) => api.creatorThemePresetDelete(presetId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: MY_PRESETS_KEY }),
+    onError: (err) => setError((err as Error).message || "删除预设失败"),
+  });
   const model = useMemo(() => buildPreview(view), [buildPreview, view]);
   const corrections = useMemo(() => resolveTheme(draft).corrections, [draft]);
   // 默认主题等同于「没有主题」：选凌波预设时存 null
@@ -137,17 +165,21 @@ export function StylePanel({
             </div>
             <div className="style-body">
               {tab === "preset" && (
+                <>
+                <MyPresets
+                  items={myPresets.data?.items ?? []}
+                  draft={draft}
+                  onPick={(p) => setDraft(clone(p.theme))}
+                  onDelete={(p) => deletePreset.mutate(p.id)}
+                />
+                {(myPresets.data?.items.length ?? 0) > 0 && <h3 className="style-subhead">基础预设</h3>}
                 <ul className="style-presets">
                   {PRESETS.map((p) => {
                     const active = draft.source === "preset" && draft.preset === p.id;
                     return (
                       <li key={p.id}>
                         <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => setDraft(clone(p.theme))}>
-                          <span className="style-swatch-row" aria-hidden>
-                            {[p.theme.palette.bg, p.theme.palette.primary, p.theme.palette.exit, p.theme.palette.accent].map((c, i) => (
-                              <i key={i} style={{ background: c }} />
-                            ))}
-                          </span>
+                          <Swatches theme={p.theme} />
                           <span className="style-preset-text">
                             <strong>{p.theme.name}</strong>
                             <span className="style-tags">
@@ -162,12 +194,18 @@ export function StylePanel({
                     );
                   })}
                 </ul>
+                </>
               )}
               {tab === "ai" && (
-                <div className="style-ai">
-                  <p>根据作品简介、画风与封面，让 AI 为本作配一套主题（一次给出三套方案）。</p>
-                  <p className="muted">这项功能即将开放，现在可以先从预设开始，再到「微调」里改。</p>
-                </div>
+                <AiPanel
+                  projectId={projectId}
+                  coverUrl={coverUrl}
+                  draft={draft}
+                  result={aiResult}
+                  onResult={setAiResult}
+                  onPick={(s) => setDraft(clone(s.theme))}
+                  onFallback={() => setTab("preset")}
+                />
               )}
               {tab === "tune" && <TunePanel draft={draft} tune={tune} />}
             </div>
@@ -182,9 +220,20 @@ export function StylePanel({
                   {error}
                 </p>
               )}
+              {notice && !error && (
+                <p className="style-notice" role="status">
+                  {notice}
+                </p>
+              )}
               <div className="style-actions">
-                <button type="button" className="graph-btn" disabled title="即将开放">
-                  存为我的预设
+                <button
+                  type="button"
+                  className="graph-btn"
+                  disabled={savePreset.isPending}
+                  title="把当前主题存进「我的预设」，其他作品也能用"
+                  onClick={() => savePreset.mutate()}
+                >
+                  {savePreset.isPending ? "保存中…" : "存为我的预设"}
                 </button>
                 <button type="button" className="scroll-primary" disabled={busy || unchanged} onClick={apply}>
                   {busy ? "保存中…" : "应用到本作"}
@@ -195,6 +244,151 @@ export function StylePanel({
         </div>
       </div>
     </Overlay>
+  );
+}
+
+function Swatches({ theme }: { theme: ThemeSpec }) {
+  return (
+    <span className="style-swatch-row" aria-hidden>
+      {[theme.palette.bg, theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+        <i key={i} style={{ background: c }} />
+      ))}
+    </span>
+  );
+}
+
+function MyPresets({
+  items,
+  draft,
+  onPick,
+  onDelete,
+}: {
+  items: ThemePresetItem[];
+  draft: ThemeSpec;
+  onPick: (p: ThemePresetItem) => void;
+  onDelete: (p: ThemePresetItem) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <>
+      <h3 className="style-subhead">我的预设</h3>
+      <ul className="style-presets style-my-presets">
+        {items.map((p) => {
+          const active = sameTheme(draft, p.theme);
+          return (
+            <li key={p.id}>
+              <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => onPick(p)}>
+                <Swatches theme={p.theme} />
+                <span className="style-preset-text">
+                  <strong>{p.name}</strong>
+                  <small>{new Date(p.createdAt).toLocaleDateString()} 保存</small>
+                </span>
+              </button>
+              <button type="button" className="style-preset-delete" aria-label={`删除预设「${p.name}」`} onClick={() => onDelete(p)}>
+                ✕
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function suggestionCheck(s: ThemeSuggestion): string {
+  const parts: string[] = [];
+  if (s.corrections.length) parts.push(`${s.corrections.length} 处配色已自动修正`);
+  if (s.dropped.length) parts.push(`${s.dropped.length} 项不合法已回落默认`);
+  return parts.length ? parts.join("；") : "检查通过";
+}
+
+function AiPanel({
+  projectId,
+  coverUrl,
+  draft,
+  result,
+  onResult,
+  onPick,
+  onFallback,
+}: {
+  projectId: string;
+  coverUrl?: string | null;
+  draft: ThemeSpec;
+  result: ThemeGenerateResult | null;
+  onResult: (r: ThemeGenerateResult) => void;
+  onPick: (s: ThemeSuggestion) => void;
+  onFallback: () => void;
+}) {
+  const [feeling, setFeeling] = useState("");
+  const [useImages, setUseImages] = useState(true);
+  const [useCoverColors, setUseCoverColors] = useState(!!coverUrl);
+  const generate = useMutation({
+    mutationFn: async () => {
+      const basePalette = useCoverColors && coverUrl ? await coverPalette(coverUrl) : [];
+      return api.creatorThemeGenerate(projectId, {
+        feeling: feeling.trim() || undefined,
+        basePalette: basePalette.length ? basePalette : undefined,
+        useImages,
+      });
+    },
+    onSuccess: onResult,
+  });
+  return (
+    <div className="style-ai">
+      <p>根据作品简介、画风、结局与封面，让 AI 为本作配主题，一次给出三套方案。选中后可以再到「微调」里改。</p>
+      <label className="style-field">
+        <span>想要的感觉（可选）</span>
+        <input value={feeling} maxLength={200} placeholder="例如：冷峻、潮湿的雨夜" onChange={(e) => setFeeling(e.target.value)} />
+      </label>
+      <label className="style-check-field">
+        <input type="checkbox" checked={useImages} onChange={(e) => setUseImages(e.target.checked)} />
+        参考封面与场景图
+      </label>
+      <label className="style-check-field">
+        <input type="checkbox" checked={useCoverColors} disabled={!coverUrl} onChange={(e) => setUseCoverColors(e.target.checked)} />
+        {coverUrl ? "从封面取色" : "从封面取色（作品还没有封面）"}
+      </label>
+      <button type="button" className="scroll-primary style-ai-go" disabled={generate.isPending} onClick={() => generate.mutate()}>
+        {generate.isPending ? "生成中，约需半分钟…" : result ? "重新生成" : "生成三套方案"}
+      </button>
+      {generate.isError && (
+        <div className="style-ai-error" role="alert">
+          <p>{(generate.error as Error).message || "生成失败"}</p>
+          <button type="button" className="graph-btn" onClick={onFallback}>
+            先从预设开始
+          </button>
+        </div>
+      )}
+      {result && !generate.isPending && (
+        <>
+          {useImages && !result.imagesUsed && <p className="muted">这次只用了文字信息（作品还没有可用的图片，或当前模型不支持看图）。</p>}
+          <ul className="style-presets style-ai-results">
+            {result.suggestions.map((s, i) => {
+              const active = sameTheme(draft, s.theme);
+              return (
+                <li key={`${i}-${s.theme.name}`}>
+                  <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => onPick(s)}>
+                    <Swatches theme={s.theme} />
+                    <span className="style-preset-text">
+                      <strong>{s.theme.name}</strong>
+                      {s.keywords.length > 0 && (
+                        <span className="style-tags">
+                          {s.keywords.map((k) => (
+                            <em key={k}>{k}</em>
+                          ))}
+                        </span>
+                      )}
+                      {s.reason && <small>{s.reason}</small>}
+                      <small className={s.corrections.length || s.dropped.length ? "style-ai-fixed" : "style-ai-ok"}>{suggestionCheck(s)}</small>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 

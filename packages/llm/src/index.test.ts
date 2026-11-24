@@ -90,9 +90,16 @@ describe("parseSSEChunk(MiniMax 流式协议)", () => {
 // ---------- 能力声明与降级(ADR-031) ----------
 
 describe("capabilities + degradeChatRequest + 工厂", () => {
-  it("MiniMax/Mock 能力全开;maxOutputTokens 缺省=不限", () => {
+  it("MiniMax/Mock 能力全开;maxOutputTokens 缺省=不限;只有 Mock 收图片", () => {
     expect(new MiniMaxProvider({ apiKey: "sk" }).capabilities()).toEqual({ temperature: true, streaming: true });
-    expect(new MockProvider().capabilities()).toEqual({ temperature: true, streaming: true });
+    expect(new MockProvider().capabilities()).toEqual({ temperature: true, streaming: true, vision: true });
+  });
+
+  it("MiniMax 遇到图片直接报错,不静默丢图", async () => {
+    const p = new MiniMaxProvider({ apiKey: "sk", baseUrl: "http://127.0.0.1:9" });
+    await expect(
+      p.chat({ model: "m", messages: [{ role: "user", content: [{ type: "image", source: { kind: "url", url: "https://x/a.png" } }] }] }),
+    ).rejects.toThrow("不支持图片");
   });
 
   it("降级:模型不收 temperature → 丢弃;maxTokens 超上限 → clamp;干净通过零记录", () => {

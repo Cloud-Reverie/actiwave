@@ -1545,6 +1545,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
             </SideSheet>
             {styleOpen && (
               <StylePanel
+                projectId={id}
                 current={project?.theme ?? null}
                 coverUrl={project?.coverUrl}
                 buildPreview={buildPreview}

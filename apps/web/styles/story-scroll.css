@@ -929,6 +929,100 @@
   color: var(--ink-faint);
 }
 
+.style-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.style-ai .style-field input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.style-ai-go {
+  align-self: flex-start;
+}
+
+.style-ai-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.style-ai-error p {
+  flex: 1;
+  margin: 0;
+}
+
+.style-ai-results {
+  margin-top: 4px;
+}
+
+.style-preset-text small.style-ai-ok {
+  color: var(--success);
+}
+
+.style-preset-text small.style-ai-fixed {
+  color: var(--warning);
+}
+
+.style-subhead {
+  margin: 0 0 8px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.style-subhead:not(:first-child) {
+  margin-top: 16px;
+}
+
+.style-my-presets li {
+  position: relative;
+}
+
+.style-my-presets li > button:first-child {
+  padding-right: 40px;
+}
+
+.style-presets .style-preset-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.style-presets .style-preset-delete:hover {
+  color: var(--danger);
+  background: var(--bg-island-2);
+}
+
+.style-notice {
+  margin: 0 0 10px;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
 .style-tune {
   display: flex;
   flex-direction: column;
@@ -999,6 +1093,7 @@
 
 .style-check-field {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 12px;

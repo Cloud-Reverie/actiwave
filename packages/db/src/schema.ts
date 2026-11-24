@@ -201,6 +201,21 @@ export const cProjects = pgTable("c_projects", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** 我的主题预设(ADR-053 T7):创作者个人收藏的主题,跨作品复用;theme = ThemeSpec(写入前 normalizeTheme) */
+export const cThemePresets = pgTable(
+  "c_theme_presets",
+  {
+    id: id(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    theme: jsonb("theme").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_theme_presets_owner").on(t.ownerId, t.createdAt)],
+);
+
 /** 设定集实体卡:一卡一行,type 开放枚举;doc = EntityCard(事实源) */
 export const cCodexEntities = pgTable(
   "c_codex_entities",

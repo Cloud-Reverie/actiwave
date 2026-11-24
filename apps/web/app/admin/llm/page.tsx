@@ -10,13 +10,21 @@ import {
   useAdminLlmRegisterModel,
   useAdminLlmToggleProvider,
 } from "@actiwave/api/react";
-import type { LlmModelCreateInput, LlmProviderInfo, LlmModelInfo } from "@actiwave/api";
+import type { LLM_PROVIDER_TYPES, LlmModelCreateInput, LlmProviderInfo, LlmModelInfo } from "@actiwave/api";
 import { ListView } from "@/components/list-view";
 import { Select } from "@/components/select";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
+
+type ProviderType = (typeof LLM_PROVIDER_TYPES)[number];
+/** 选类型时预填的接口地址(anthropic 填根地址,SDK 自带 /v1) */
+const DEFAULT_BASE_URL: Record<ProviderType, string> = {
+  minimax: "https://api.minimax.chat/v1",
+  anthropic: "https://api.anthropic.com",
+  mock: "mock://local",
+};
 
 export default function AdminLlmModelsPage() {
   const { data, isLoading } = useAdminLlmModels();
@@ -118,10 +126,10 @@ function ProvidersSection() {
   const toggle = useAdminLlmToggleProvider();
   const remove = useAdminLlmDeleteProvider();
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<{ name: string; type: "minimax" | "mock"; baseUrl: string; apiKey: string }>({
+  const [form, setForm] = useState<{ name: string; type: ProviderType; baseUrl: string; apiKey: string }>({
     name: "",
     type: "minimax",
-    baseUrl: "https://api.minimax.chat/v1",
+    baseUrl: DEFAULT_BASE_URL.minimax,
     apiKey: "",
   });
   const [creating, setCreating] = useState(false);
@@ -131,7 +139,7 @@ function ProvidersSection() {
     setError(null);
     try {
       await create.mutateAsync(form);
-      setForm({ name: "", type: "minimax", baseUrl: "https://api.minimax.chat/v1", apiKey: "" });
+      setForm({ name: "", type: "minimax", baseUrl: DEFAULT_BASE_URL.minimax, apiKey: "" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建失败");
     } finally {
@@ -187,11 +195,12 @@ function ProvidersSection() {
       </table>
       <div className="admin-inline-form">
         <input placeholder="渠道名称" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <Select<"minimax" | "mock">
+        <Select<ProviderType>
           value={form.type}
-          onChange={(type) => setForm({ ...form, type })}
+          onChange={(type) => setForm({ ...form, type, baseUrl: DEFAULT_BASE_URL[type] })}
           options={[
             { value: "minimax", label: "minimax" },
+            { value: "anthropic", label: "anthropic(Claude,支持图片)" },
             { value: "mock", label: "mock(测试)" },
           ]}
         />

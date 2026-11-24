@@ -1,0 +1,126 @@
+/**
+ * AI 生成主题（ADR-053 T7）。模型输出「部分主题」候选，服务端归一、推导、修正后返回。
+ * - 输出 schema 只用宽松类型（字符串、数字、枚举），范围与颜色格式交给 normalizeTheme 兜底：
+ *   结构化输出不支持数值范围约束，非结构化渠道也可能越界，校验失败比修正更伤体验。
+ * - 候选数量不在 schema 里限定（结构化输出的数组只支持 0/1 下限），取前 3 套。
+ */
+import { z } from "zod";
+import { resolveTheme, type Correction } from "./derive";
+import { ENDINGS, FONTS, FRAMES, MARKERS, PLAQUES, TEXTURES, THEME_MODES, TRACKS, normalizeTheme, type ThemeSpec } from "./schema";
+import { listOrnaments } from "./ornaments";
+
+export const AI_THEME_CANDIDATES = 3;
+
+export const AiThemeCandidateSchema = z.object({
+  name: z.string().describe("主题名，2~6 个汉字"),
+  reason: z.string().describe("为什么适合这部作品，一句话，不超过 60 字"),
+  keywords: z.array(z.string()).describe("2~4 个风格关键词"),
+  mode: z.enum(THEME_MODES),
+  palette: z.object({
+    bg: z.string().describe("舞台底色 #rrggbb"),
+    ink: z.string().describe("文字色 #rrggbb，与底色对比度足够"),
+    primary: z.string().describe("主色（路线、当前位置） #rrggbb"),
+    exit: z.string().describe("出口色 #rrggbb"),
+    idle: z.string().describe("闲置色 #rrggbb"),
+    accent: z.string().describe("强调色（条件闸、结局点缀） #rrggbb"),
+  }),
+  frame: z.string().describe(`画框形状：${FRAMES.join(" / ")}`),
+  plaque: z.string().describe(`名牌形状：${PLAQUES.join(" / ")}`),
+  track: z.object({ style: z.enum(TRACKS), meander: z.boolean() }),
+  ending: z.string().describe(`结局章形状：${ENDINGS.join(" / ")}`),
+  marker: z.string().describe(`当前位置标记：${MARKERS.join(" / ")}`),
+  texture: z.string().describe(`舞台纹理：${TEXTURES.join(" / ")}`),
+  font: z.enum(FONTS),
+  ornament: z.string().optional().describe("纹样包 id；不用时省略"),
+});
+export type AiThemeCandidate = z.infer<typeof AiThemeCandidateSchema>;
+
+export const AiThemeOutputSchema = z.object({
+  candidates: z.array(AiThemeCandidateSchema).describe(`恰好 ${AI_THEME_CANDIDATES} 套风格明显不同的候选`),
+});
+export type AiThemeOutput = z.infer<typeof AiThemeOutputSchema>;
+
+export interface AiThemeSuggestion {
+  theme: ThemeSpec;
+  reason: string;
+  keywords: string[];
+  /** 推导时的自动修正（对比度、避让错误红），面板提示用 */
+  corrections: Correction[];
+  /** 归一时被丢弃或回落默认的字段（模型给了非法取值） */
+  dropped: string[];
+}
+
+const clean = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/[<>]/g, "").trim().slice(0, max) : "");
+
+/** 一条候选 → 合法主题 + 检查结果。backdrop 沿用凌波默认，只换纹理（封面强度由作者在微调里改） */
+export function suggestionFromCandidate(c: AiThemeCandidate): AiThemeSuggestion {
+  const raw = {
+    name: c.name,
+    source: "ai",
+    mode: c.mode,
+    palette: c.palette,
+    frame: c.frame,
+    plaque: c.plaque,
+    track: c.track,
+    ending: c.ending,
+    marker: c.marker,
+    backdrop: { texture: c.texture },
+    font: c.font,
+    ornament: c.ornament,
+  };
+  const theme = normalizeTheme(raw);
+  const dropped: string[] = [];
+  const check = (field: string, given: unknown, got: unknown) => {
+    if (given !== undefined && String(given).toLowerCase() !== String(got).toLowerCase()) dropped.push(field);
+  };
+  for (const k of ["bg", "ink", "primary", "exit", "idle", "accent"] as const) check(`palette.${k}`, c.palette?.[k], theme.palette[k]);
+  check("frame", c.frame, theme.frame);
+  check("plaque", c.plaque, theme.plaque);
+  check("ending", c.ending, theme.ending);
+  check("marker", c.marker, theme.marker);
+  check("texture", c.texture, theme.backdrop.texture);
+  check("ornament", c.ornament || undefined, theme.ornament);
+  return {
+    theme,
+    reason: clean(c.reason, 80),
+    keywords: (Array.isArray(c.keywords) ? c.keywords : []).map((k) => clean(k, 12)).filter(Boolean).slice(0, 4),
+    corrections: resolveTheme(theme).corrections,
+    dropped,
+  };
+}
+
+/** 模型输出 → 至多 3 套建议；同名候选去重 */
+export function suggestionsFromOutput(output: AiThemeOutput): AiThemeSuggestion[] {
+  const seen = new Set<string>();
+  const out: AiThemeSuggestion[] = [];
+  for (const c of output.candidates ?? []) {
+    const s = suggestionFromCandidate(c);
+    if (seen.has(s.theme.name)) continue;
+    seen.add(s.theme.name);
+    out.push(s);
+    if (out.length === AI_THEME_CANDIDATES) break;
+  }
+  return out;
+}
+
+const addsText = (adds: Record<string, string[] | undefined>) => {
+  const parts = Object.entries(adds).filter(([, v]) => v?.length).map(([k, v]) => `${k}+${v!.join("/")}`);
+  return parts.length ? `，追加 ${parts.join("，")}` : "";
+};
+
+/** 提示词用：可选的形状、纹理与纹样包清单 */
+export function themeCatalogText(): string {
+  const ornaments = listOrnaments();
+  return [
+    `画框 frame：${FRAMES.join(" / ")}`,
+    `名牌 plaque：${PLAQUES.join(" / ")}`,
+    `轨道 track.style：${TRACKS.join(" / ")}；track.meander 为是否蜿蜒`,
+    `结局章 ending：${ENDINGS.join(" / ")}`,
+    `当前标记 marker：${MARKERS.join(" / ")}`,
+    `纹理 texture：${TEXTURES.join(" / ")}`,
+    `字体 font：${FONTS.join(" / ")}`,
+    ornaments.length
+      ? `纹样包 ornament（可选，选了即可用它追加的形状）：${ornaments.map((o) => `${o.id}（${o.name}${addsText(o.adds)}）`).join(" / ")}`
+      : "纹样包 ornament：暂无，省略该字段",
+  ].join("\n");
+}

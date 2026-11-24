@@ -1,4 +1,14 @@
 import {
+  themeGenerateEndpoint,
+  themePresetListEndpoint,
+  themePresetCreateEndpoint,
+  themePresetDeleteEndpoint,
+  ThemeGenerateResultSchema,
+  ThemePresetSchema,
+  type ThemeGenerateInput,
+  type ThemeGenerateResult,
+  type ThemePresetItem,
+  type ThemePresetCreateInput,
   AdminUserPageSchema,
   AuthCanResponseSchema,
   AuthResultSchema,
@@ -434,6 +444,17 @@ export const api = {
     request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
       ShotSummarySchema.parse(d),
     ),
+  // ---------- 作品主题(ADR-053 T7) ----------
+
+  /** AI 生成 3 套主题候选(同步,约 20~60s;走预算预占) */
+  creatorThemeGenerate: (id: string, input: ThemeGenerateInput): Promise<ThemeGenerateResult> =>
+    request("POST", fillPath(themeGenerateEndpoint.path, { id }), input).then((d) => ThemeGenerateResultSchema.parse(d)),
+  creatorThemePresets: (): Promise<{ items: ThemePresetItem[] }> =>
+    request("GET", themePresetListEndpoint.path).then((d) => z.object({ items: z.array(ThemePresetSchema) }).parse(d)),
+  creatorThemePresetCreate: (input: ThemePresetCreateInput): Promise<ThemePresetItem> =>
+    request("POST", themePresetCreateEndpoint.path, input).then((d) => ThemePresetSchema.parse(d)),
+  creatorThemePresetDelete: (presetId: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath(themePresetDeleteEndpoint.path, { presetId })).then((d) => d as { ok: boolean }),
   // ---------- 新建向导(ADR-038) ----------
 
   /** 向导·润色叙事根/画风(同步,30~60s;结果填回表单可再编辑) */

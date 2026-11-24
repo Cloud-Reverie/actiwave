@@ -20,9 +20,12 @@ export const LlmProviderInfoSchema = z.object({
 });
 export type LlmProviderInfo = z.infer<typeof LlmProviderInfoSchema>;
 
+/** 渠道类型(@actiwave/llm createChatProvider 支持的取值) */
+export const LLM_PROVIDER_TYPES = ["minimax", "anthropic", "mock"] as const;
+
 export const LlmProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
-  type: z.enum(["minimax", "mock"]),
+  type: z.enum(LLM_PROVIDER_TYPES),
   baseUrl: z.string().min(1),
   apiKey: z.string().min(1).max(200),
 });

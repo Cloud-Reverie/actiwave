@@ -4,7 +4,7 @@
  * system 三段/json 字段描述/正反例/参数,c_llm_skills,NULL=用默认)。
  * 分工:模板「能引用什么变量」「有哪些 skill」是代码活;文案怎么写、输出格式选什么 admin 可改。
  */
-import type { ChatMessage } from "@actiwave/llm";
+import type { ChatMessage, Effort, ImageSource } from "@actiwave/llm";
 import { PROFILE_EXPAND_SKILL_OF_TYPE, assembleSystemPrompt, type SystemPromptParts } from "@actiwave/api";
 
 // 再导出:server 内部/测试统一从本模块取(单源在 @actiwave/api,前端选 skill 同用)
@@ -31,6 +31,10 @@ export interface SkillDef {
   format: "text" | "json";
   maxTokens: number;
   temperature: number;
+  /** 推理力度(只传给支持的渠道;缺省由渠道决定) */
+  effort?: Effort;
+  /** 附图(ADR-053 T7):从输入取已备好的图片,拼进 user 消息;渠道不支持图片时由调用方去掉并告知 */
+  images?(input: Record<string, unknown>): ImageSource[];
   /** 输入 → 模板变量(代码逻辑:兜底文案/类型标签等,不进 admin) */
   variables(input: Record<string, unknown>): Record<string, string>;
 }
@@ -96,9 +100,16 @@ export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | 
     parts.examplePos = "";
     parts.exampleNeg = "";
   }
+  const user = renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input));
+  const images = def.images?.(input) ?? [];
   return [
     { role: "system", content: assembleSystemPrompt(parts) },
-    { role: "user", content: renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input)) },
+    {
+      role: "user",
+      content: images.length
+        ? [...images.map((source) => ({ type: "image" as const, source })), { type: "text" as const, text: user }]
+        : user,
+    },
   ];
 }
 
@@ -459,6 +470,55 @@ export const SKILLS: Record<string, SkillDef> = {
         choiceSummary: String(input.choiceSummary ?? ""),
         entities: String(input.entities ?? ""),
         variableDesc: String(input.variableDesc ?? ""),
+      };
+    },
+  },
+
+  // ---------- 作品主题(ADR-053 T7):读作品文字与图片,给 3 套候选主题 ----------
+  // 产物 schema 单源 @actiwave/theme AiThemeOutputSchema;服务端 normalizeTheme 归一并推导修正,纪律不依赖模型自觉。
+  "work.theme": {
+    key: "work.theme",
+    summary: "作品主题:读简介、画风与封面/场景图,给 3 套长卷与播放器主题候选",
+    vars: ["title", "synopsis", "stylePrompt", "storylines", "endings", "feeling", "basePalette", "catalog"],
+    systemBackground:
+      "你是互动影游的视觉设计师。作品的剧情长卷、剧情回廊与播放器共用一套主题(色板 + 形状 + 纹理),你要为这部作品设计主题。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "candidates",
+        desc:
+          "恰好 3 套风格明显不同的候选(例如一套贴合题材的正统方案、一套取自封面配色、一套有反差的大胆方案)。" +
+          "每套含 name、reason、keywords、mode(light/dark)、palette 六色(#rrggbb)、frame、plaque、track、ending、marker、texture、font,可选 ornament;" +
+          "形状与纹理只能从给定清单里选。色板要求:ink 与 bg 对比度至少 4.5:1;primary 在 bg 上醒目,且不要用接近错误红(#bd3547)的红色;" +
+          "有封面基线色板时,至少一套从中取色。",
+      },
+    ],
+    systemForbidden: [
+      "不要输出 CSS、SVG、HTML 或任何代码片段",
+      "不要自造清单之外的形状、纹理或纹样包 id",
+      "不要照抄任何现有游戏或品牌的配色与名称",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n简介:{{synopsis}}\n画风:{{stylePrompt}}\n剧情线:{{storylines}}\n结局:{{endings}}\n" +
+      "作者想要的感觉:{{feeling}}\n封面基线色板:{{basePalette}}\n\n可选项清单:\n{{catalog}}\n\n附图(如有)依次为封面与场景图,可作为取色与气质参考。",
+    format: "json",
+    maxTokens: 8000,
+    temperature: 0.9,
+    effort: "medium",
+    images(input) {
+      return Array.isArray(input.images) ? (input.images as ImageSource[]) : [];
+    },
+    variables(input) {
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).join("、") : "");
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        stylePrompt: String(input.stylePrompt ?? "") || "(未配置画风)",
+        storylines: list(input.storylines) || "(只有主线)",
+        endings: list(input.endings) || "(暂无结局)",
+        feeling: String(input.feeling ?? "") || "(未指定,由你判断)",
+        basePalette: list(input.basePalette) || "(无封面)",
+        catalog: String(input.catalog ?? ""),
       };
     },
   },

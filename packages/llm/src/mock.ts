@@ -1,5 +1,5 @@
 /** Mock provider:测试/CI/无 key 开发用——契约即实现,不烧钱(docs/architecture/generation.md) */
-import type { ChatRequest, ChatResult, LlmCapabilities, LLMProvider, StreamEvent } from "./types";
+import { messageText, type ChatRequest, type ChatResult, type LlmCapabilities, type LLMProvider, type StreamEvent } from "./types";
 
 export interface MockOptions {
   /** 固定回复或按请求生成;缺省回显最后一条 user 消息 */
@@ -13,14 +13,14 @@ export class MockProvider implements LLMProvider {
   constructor(private opts: MockOptions = {}) {}
 
   capabilities(): LlmCapabilities {
-    return { temperature: true, streaming: true };
+    return { temperature: true, streaming: true, vision: true };
   }
 
   private resolve(req: ChatRequest): string {
     if (typeof this.opts.reply === "function") return this.opts.reply(req);
     if (this.opts.reply !== undefined) return this.opts.reply;
     const last = [...req.messages].reverse().find((m) => m.role === "user");
-    return `echo:${last?.content ?? ""}`;
+    return `echo:${last ? messageText(last.content) : ""}`;
   }
 
   async chat(req: ChatRequest): Promise<ChatResult> {
@@ -28,7 +28,7 @@ export class MockProvider implements LLMProvider {
     const content = this.resolve(req);
     return {
       content,
-      usage: { promptTokens: req.messages.reduce((n, m) => n + m.content.length, 0), completionTokens: content.length },
+      usage: { promptTokens: req.messages.reduce((n, m) => n + messageText(m.content).length, 0), completionTokens: content.length },
     };
   }
 

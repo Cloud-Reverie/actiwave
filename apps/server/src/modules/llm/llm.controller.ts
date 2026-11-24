@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, HttpException, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
-import { BudgetControlInputSchema, BudgetReconcileSchema, ModelPricingSchema } from "@actiwave/api";
+import { BudgetControlInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, ModelPricingSchema } from "@actiwave/api";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -17,7 +17,7 @@ import { generationSlots, GenerationStream } from "../../common/generation-strea
 
 const ProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
-  type: z.enum(["minimax", "mock"]),
+  type: z.enum(LLM_PROVIDER_TYPES),
   baseUrl: z.string().min(1),
   apiKey: z.string().min(1).max(200),
 });
