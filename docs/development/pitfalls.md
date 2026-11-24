@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-86),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-88),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -82,9 +82,11 @@
 | P-71 | Docker、部署与生产运维 | Actions 的 run 步骤里直接 `docker buildx build --cache-to type=gha` 会静默跳过缓存 | 现行 |
 | P-72 | Docker、部署与生产运维 | 经 sudo 执行的脚本找不到 /usr/local/bin 下的 docker（secure_path） | 现行 |
 | P-86 | Docker、部署与生产运维 | `gh run watch --exit-status` 可能在运行未结束时以非零退出 | 现行 |
+| P-87 | Docker、部署与生产运维 | 生成任务进行中部署会重启 agent,在途渠道调用进入待核对且整组失败,不会自动重提 | 现行 |
 | P-73 | NestJS 与服务端 | `enableCors` 默认只放行 GET/HEAD/POST，App 的 PUT/DELETE 预检被拒 | 现行 |
 | P-83 | NestJS 与服务端 | 草稿作品组装发布包会 400(如尚无剧情线):只读作品上下文的功能不能依赖 `assemblePlayBundle` | 现行 |
 | P-84 | NestJS 与服务端 | 结构化输出不支持数值范围与数组长度约束;模型产物 schema 写严格会整单失败 | 现行 |
+| P-88 | NestJS 与服务端 | 首帧带人物主体参考(subject_reference)时,image-01 会把中景以上的镜头画成正脸大头照 | 现行 |
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
@@ -204,6 +206,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:主题候选 schema 若带颜色正则、数值上下限、`length(3)`,结构化输出渠道会忽略或报不支持,非结构化渠道(MiniMax)的回复又常有越界值,`generateStructured` 校验失败导致整单 502。
 - 根因:Claude 结构化输出只支持 JSON Schema 子集(数组只支持 0/1 的最小长度,不支持数值范围);提示词约束的渠道没有任何保证。
 - 对策:模型产物 schema 只用字符串、数字、枚举等宽松类型,写清 `describe`;再由领域归一函数修正(主题用 `normalizeTheme` 回落默认并记录 `dropped`),数量在代码里截取。严格 schema 留给接口入参与存储。
+
+#### P-88 · 人物主体参考会把中景以上的首帧画成大头照(2026-11-24)
+- 现象:分镜首帧带上人物定妆照(`referenceAssetId` → MiniMax subject_reference)后,景别写「全景」「中景」的镜头也几乎都变成正脸头像,场景与构图丢失。
+- 根因:image-01 的主体参考优先保证人脸,显著压过提示词里的景别与构图描述。
+- 对策:只在近景、中近景、特写类镜头带人物参考;中景以上靠文字描述人物外观,一致性稍弱但构图正确。
 
 ### Node 运行时与模块解析
 
@@ -401,6 +408,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:后台 `gh run watch <id> --exit-status` 返回 1,但 `gh run view` 显示 Deploy 仍在构建,随后成功。
 - 根因:长时间的 watch 会因网络或令牌刷新中断,退出码与运行结论无关。
 - 对策:等待 CI / Deploy 时以 `gh run view <id> --json status,conclusion` 轮询到 `completed` 为准,结论看 `conclusion`。
+
+#### P-87 · 生成进行中部署会打断在途调用(2026-11-24)
+- 现象:部署后一组人物图组整组 failed,错误为「进程中断后无法确认渠道是否受理,请核对结果和费用,不会自动重提」,用量页多出一笔待核对费用。
+- 根因:Deploy 重启 agent 容器,正在调用渠道的任务无法确认渠道是否已受理、是否计费;预算协议按设计不自动重提、不自动退款(见 `protocols/budget.md`)。
+- 对策:部署前看任务队列与用量页,等生成任务跑完再部署;已被打断的任务重新发起,待核对费用按渠道账单在 `/admin/llm/usage` 入账。
 
 ### Web UI 与 React Flow
 
