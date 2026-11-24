@@ -3,12 +3,13 @@
  * - ScrollBackdrop：封面虚化 → 洗色 → 主题纹理 → 内描边（规格 §3.1），HTML 层，铺满父容器。
  * - StoryMapView：不依赖 React Flow 的只读长卷，自带平移、缩放、点选；剧情回廊与样式面板预览用。
  */
-import { DEFAULT_THEME, type ThemeSpec } from "@actiwave/theme";
+import { DEFAULT_THEME, getOrnament, type Glyph, type ThemeSpec, type Tile } from "@actiwave/theme";
 import type { ScrollModel, Tier } from "@actiwave/story-map";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChoiceDotMark,
   GateMark,
+  OrnamentGlyph,
   ScrollLookProvider,
   ScrollNodeGlyph,
   TrackLabelText,
@@ -48,18 +49,44 @@ export function ScrollBackdrop({ coverUrl, look: lookProp }: { coverUrl?: string
           background: `linear-gradient(180deg, color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 100)}%, transparent), color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 80)}%, transparent))`,
         }}
       />
-      <Texture kind={texture} />
+      <Texture kind={texture} ornament={look.ornament} />
       <div style={{ ...FILL, borderRadius: "inherit", boxShadow: `inset 0 0 0 1px ${v("plaque-line")}` }} />
     </div>
   );
 }
 
-function Texture({ kind }: { kind: string }) {
+/** 纹样包纹理：平铺单元与 / 或底部对齐的整幅 */
+function PackTexture({ texture }: { texture: { tile?: Tile; scene?: Glyph } }) {
+  const id = `sc-tex${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  return (
+    <>
+      {texture.tile && (
+        <svg style={FILL} width="100%" height="100%">
+          <defs>
+            <pattern id={id} width={texture.tile.w} height={texture.tile.h} patternUnits="userSpaceOnUse">
+              <OrnamentGlyph glyph={texture.tile} />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" style={{ fill: `url(#${id})` }} />
+        </svg>
+      )}
+      {texture.scene && (
+        <svg style={FILL} width="100%" height="100%" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice">
+          <OrnamentGlyph glyph={texture.scene} />
+        </svg>
+      )}
+    </>
+  );
+}
+
+function Texture({ kind, ornament }: { kind: string; ornament?: string }) {
+  const packTexture = getOrnament(ornament)?.textures?.[kind];
   const svg = (children: ReactNode, aspect = "xMidYMax slice") => (
     <svg style={FILL} width="100%" height="100%" viewBox="0 0 1200 700" preserveAspectRatio={aspect}>
       {children}
     </svg>
   );
+  if (packTexture) return <PackTexture texture={packTexture} />;
   switch (kind) {
     case "ribbon":
       return svg(

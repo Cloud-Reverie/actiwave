@@ -17,7 +17,12 @@ import {
   PRESETS,
   TEXTURES,
   TRACKS,
+  getOrnament,
+  listOrnaments,
   normalizeTheme,
+  ornamentLabel,
+  type OrnamentSlot,
+  type ThemePreset,
   resolveTheme,
   type Palette,
   type ThemeSpec,
@@ -173,27 +178,9 @@ export function StylePanel({
                   onDelete={(p) => deletePreset.mutate(p.id)}
                 />
                 {(myPresets.data?.items.length ?? 0) > 0 && <h3 className="style-subhead">基础预设</h3>}
-                <ul className="style-presets">
-                  {PRESETS.map((p) => {
-                    const active = draft.source === "preset" && draft.preset === p.id;
-                    return (
-                      <li key={p.id}>
-                        <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => setDraft(clone(p.theme))}>
-                          <Swatches theme={p.theme} />
-                          <span className="style-preset-text">
-                            <strong>{p.theme.name}</strong>
-                            <span className="style-tags">
-                              {p.tags.map((t) => (
-                                <em key={t}>{t}</em>
-                              ))}
-                            </span>
-                            <small>{p.summary}</small>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <PresetList presets={PRESETS.filter((p) => p.group === "base")} draft={draft} onPick={(p) => setDraft(clone(p.theme))} />
+                <h3 className="style-subhead">文化主题</h3>
+                <PresetList presets={PRESETS.filter((p) => p.group === "culture")} draft={draft} onPick={(p) => setDraft(clone(p.theme))} />
                 </>
               )}
               {tab === "ai" && (
@@ -244,6 +231,34 @@ export function StylePanel({
         </div>
       </div>
     </Overlay>
+  );
+}
+
+function PresetList({ presets, draft, onPick }: { presets: readonly ThemePreset[]; draft: ThemeSpec; onPick: (p: ThemePreset) => void }) {
+  return (
+    <ul className="style-presets">
+      {presets.map((p) => {
+        const active = draft.source === "preset" && draft.preset === p.id;
+        const note = active ? getOrnament(p.theme.ornament)?.note : undefined;
+        return (
+          <li key={p.id}>
+            <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => onPick(p)}>
+              <Swatches theme={p.theme} />
+              <span className="style-preset-text">
+                <strong>{p.theme.name}</strong>
+                <span className="style-tags">
+                  {p.tags.map((t) => (
+                    <em key={t}>{t}</em>
+                  ))}
+                </span>
+                <small>{p.summary}</small>
+                {note && <small className="style-culture-note">{note}</small>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -416,6 +431,12 @@ function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeS
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => tune((t) => set(t, Number(e.target.value)))} />
     </Field>
   );
+  const pack = getOrnament(draft.ornament);
+  /** 基础枚举 + 所选纹样包追加的取值 */
+  const slotOptions = (slot: OrnamentSlot, base: readonly string[], labels: Record<string, string>) => [
+    ...options(base, labels),
+    ...(pack?.adds[slot] ?? []).map((value) => ({ value, label: `${ornamentLabel(pack, slot, value) ?? value}（${pack!.name}）` })),
+  ];
   return (
     <div className="style-tune">
       <Field label="主题名">
@@ -447,7 +468,7 @@ function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeS
           <Select value={draft.frame} ariaLabel="画框形状" options={options(FRAMES, FRAME_LABELS)} onChange={(v) => tune((t) => void (t.frame = v))} />
         </Field>
         <Field label="名牌">
-          <Select value={draft.plaque} ariaLabel="名牌形状" options={options(PLAQUES, PLAQUE_LABELS)} onChange={(v) => tune((t) => void (t.plaque = v))} />
+          <Select value={draft.plaque} ariaLabel="名牌形状" options={slotOptions("plaque", PLAQUES, PLAQUE_LABELS)} onChange={(v) => tune((t) => void (t.plaque = v))} />
         </Field>
       </Group>
       <Group title="轨道">
@@ -460,11 +481,19 @@ function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeS
         </label>
       </Group>
       <Group title="装饰">
+        <Field label="纹样包">
+          <Select
+            value={draft.ornament ?? ""}
+            ariaLabel="纹样包"
+            options={[{ value: "", label: "不用纹样包" }, ...listOrnaments().map((o) => ({ value: o.id, label: o.name }))]}
+            onChange={(v) => tune((t) => void (v ? (t.ornament = v) : delete t.ornament))}
+          />
+        </Field>
         <Field label="结局章">
-          <Select value={draft.ending} ariaLabel="结局章" options={options(ENDINGS, ENDING_LABELS)} onChange={(v) => tune((t) => void (t.ending = v))} />
+          <Select value={draft.ending} ariaLabel="结局章" options={slotOptions("ending", ENDINGS, ENDING_LABELS)} onChange={(v) => tune((t) => void (t.ending = v))} />
         </Field>
         <Field label="当前标记">
-          <Select value={draft.marker} ariaLabel="当前标记" options={options(MARKERS, MARKER_LABELS)} onChange={(v) => tune((t) => void (t.marker = v))} />
+          <Select value={draft.marker} ariaLabel="当前标记" options={slotOptions("marker", MARKERS, MARKER_LABELS)} onChange={(v) => tune((t) => void (t.marker = v))} />
         </Field>
         <Field label="标签字体">
           <Select value={draft.font} ariaLabel="标签字体" options={options(FONTS, FONT_LABELS)} onChange={(v) => tune((t) => void (t.font = v as ThemeSpec["font"]))} />
@@ -472,12 +501,23 @@ function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeS
       </Group>
       <Group title="背景">
         <Field label="纹理">
-          <Select value={draft.backdrop.texture} ariaLabel="背景纹理" options={options(TEXTURES, TEXTURE_LABELS)} onChange={(v) => tune((t) => void (t.backdrop.texture = v))} />
+          <Select value={draft.backdrop.texture} ariaLabel="背景纹理" options={slotOptions("texture", TEXTURES, TEXTURE_LABELS)} onChange={(v) => tune((t) => void (t.backdrop.texture = v))} />
         </Field>
         {slider("封面不透明度", draft.backdrop.cover, 0, 1, 0.05, (t, v) => void (t.backdrop.cover = v))}
         {slider("封面模糊", draft.backdrop.blur, 0, 40, 1, (t, v) => void (t.backdrop.blur = v))}
         {slider("洗色", draft.backdrop.wash, 0, 1, 0.05, (t, v) => void (t.backdrop.wash = v))}
       </Group>
+      {pack && (
+        <section className="style-culture">
+          <h3 className="style-subhead">文化小注 · {pack.name}</h3>
+          <p>{pack.note}</p>
+          <ul>
+            {pack.sources.map((src) => (
+              <li key={src}>{src}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

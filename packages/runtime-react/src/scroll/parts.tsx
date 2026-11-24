@@ -3,7 +3,7 @@
  * 全部是 SVG 片段，坐标即长卷模型坐标；颜色一律读 --sc-* 变量，形状取主题枚举，
  * 同一套组件服务编辑器（包在 React Flow 节点 / 边里）与剧情回廊（StoryMapView）。
  */
-import { DEFAULT_THEME, resolveTheme, type ThemeSpec } from "@actiwave/theme";
+import { DEFAULT_THEME, getOrnament, resolveTheme, type Glyph, type OrnamentPack, type OrnamentPaint, type ThemeSpec } from "@actiwave/theme";
 import type { ChoiceDot, Gate, Orientation, ScrollNode, Tier, Track } from "@actiwave/story-map";
 import { createContext, useContext, useId, useMemo, type CSSProperties, type ReactNode } from "react";
 import {
@@ -23,7 +23,7 @@ import {
 // ---------- 主题上下文 ----------
 
 /** 组件只关心主题的形状部分；颜色走 CSS 变量 */
-export type ScrollLook = Pick<ThemeSpec, "frame" | "plaque" | "track" | "ending" | "marker" | "backdrop" | "mode">;
+export type ScrollLook = Pick<ThemeSpec, "frame" | "plaque" | "track" | "ending" | "marker" | "backdrop" | "mode" | "ornament">;
 
 const LookContext = createContext<ScrollLook>(DEFAULT_THEME);
 
@@ -68,6 +68,38 @@ export function ScrollLookProvider({ look, children }: { look: ScrollLook; child
 }
 
 const v = (name: string) => `var(--sc-${name})`;
+
+// ---------- 纹样包 ----------
+
+/** 当前主题选用的纹样包（未选或不存在时为 undefined） */
+export const useOrnament = (): OrnamentPack | undefined => getOrnament(useScrollLook().ornament);
+
+/** 置灰时保留的底色，其余颜色一律换成闲置色 */
+const KEEP_WHEN_MUTED = new Set<OrnamentPaint>(["stage-bg", "frame-mat", "plaque-bg"]);
+
+/** 画一个纹样图形：路径 + 语义色；muted 时转为闲置色（缺素材、未体验、未解锁） */
+export function OrnamentGlyph({ glyph, transform, muted = false }: { glyph: Glyph; transform?: string; muted?: boolean }) {
+  const paint = (p: OrnamentPaint) => v(muted && !KEEP_WHEN_MUTED.has(p) ? "idle" : p);
+  return (
+    <g transform={transform}>
+      {glyph.shapes.map((s, i) => (
+        <path
+          key={i}
+          d={s.d}
+          style={{
+            fill: s.fill ? paint(s.fill) : "none",
+            stroke: s.stroke ? paint(s.stroke) : undefined,
+            strokeWidth: s.stroke ? (s.width ?? 1) : undefined,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            opacity: s.opacity,
+          }}
+        />
+      ))}
+    </g>
+  );
+}
+
 const safeId = (id: string) => `sc${id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 const FONT: CSSProperties = { fontFamily: v("font") };
 
@@ -97,6 +129,7 @@ export type FrameState = "normal" | "focus" | "missing" | "orphan" | "unseen" | 
 
 export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thumbUrl?: string | null; state?: FrameState }) {
   const { frame } = useScrollLook();
+  const pack = useOrnament();
   const uid = safeId(useId());
   const grey = state === "missing" || state === "unseen" || state === "locked";
   const glow = state === "focus" || frame === "glow";
@@ -160,6 +193,27 @@ export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thu
           ？
         </text>
       )}
+      {pack && <FrameOrnaments pack={pack} box={box} muted={grey} />}
+    </g>
+  );
+}
+
+/** 纹样包的角花（四角镜像）与上沿中饰；按标准画框 160 × 100 等比缩放 */
+function FrameOrnaments({ pack, box, muted }: { pack: OrnamentPack; box: Box; muted: boolean }) {
+  const k = Math.round(Math.min(box.w / 160, box.h / 100) * 1000) / 1000;
+  const { x, y, w, h } = box;
+  return (
+    <g>
+      {pack.corner &&
+        (
+          [
+            [x, y, k, k],
+            [x + w, y, -k, k],
+            [x, y + h, k, -k],
+            [x + w, y + h, -k, -k],
+          ] as const
+        ).map(([tx, ty, sx, sy], i) => <OrnamentGlyph key={i} glyph={pack.corner!} muted={muted} transform={`translate(${tx},${ty}) scale(${sx},${sy})`} />)}
+      {pack.crest && <OrnamentGlyph glyph={pack.crest} muted={muted} transform={`translate(${x + w / 2},${y}) scale(${k})`} />}
     </g>
   );
 }
@@ -203,7 +257,9 @@ export function Plaque({
   state?: "normal" | "focus" | "muted";
   fontSize?: number;
 }) {
-  const { plaque } = useScrollLook();
+  const { plaque: value } = useScrollLook();
+  const packPlaque = useOrnament()?.plaques?.[value];
+  const plaque = packPlaque?.base ?? value;
   const seal = plaque === "seal";
   const bar = plaque === "bar";
   const line = state === "focus" ? v("primary") : state === "muted" ? v("idle") : seal ? v("accent") : v("plaque-line");
@@ -225,6 +281,12 @@ export function Plaque({
       )}
       {plaque === "cartouche" && (
         <path d={`M${cx + w / 2 + 3},${y + 3}v${h - 6}`} style={{ stroke: line, strokeWidth: 1.5 }} />
+      )}
+      {packPlaque?.cap && (
+        <>
+          <OrnamentGlyph glyph={packPlaque.cap} muted={state === "muted"} transform={`translate(${cx - w / 2},${y + h / 2}) scale(${h / 26})`} />
+          <OrnamentGlyph glyph={packPlaque.cap} muted={state === "muted"} transform={`translate(${cx + w / 2},${y + h / 2}) scale(${-h / 26},${h / 26})`} />
+        </>
       )}
       <text
         x={cx}
@@ -350,7 +412,16 @@ export function EndingSeal({
     <path d={playTriangle(cx, cy, r * 0.7)} style={{ fill: hollow ? v("idle") : v("on-primary") }} />
   );
   let body: ReactNode;
-  switch (ending) {
+  const packEnding = useOrnament()?.endings?.[ending];
+  if (packEnding) {
+    body = (
+      <>
+        <OrnamentGlyph glyph={packEnding} muted={hollow} transform={`translate(${cx},${cy}) scale(${r / 18})`} />
+        <circle cx={cx} cy={cy} r={((packEnding.core ?? 11) * r) / 18} style={{ fill: core }} />
+        {mark}
+      </>
+    );
+  } else switch (ending) {
     case "seal":
       body = (
         <>
@@ -509,6 +580,7 @@ export function TrackPath({ track, emphasis = false }: { track: Track; emphasis?
 
 function MeanderMark({ track }: { track: Track }) {
   const m = track.meander!;
+  const packMark = useOrnament()?.trackMark;
   // 所在段的方向
   let vertical = false;
   for (let i = 1; i < track.points.length; i++) {
@@ -516,6 +588,7 @@ function MeanderMark({ track }: { track: Track }) {
     const b = track.points[i]!;
     if (Math.abs(a.x - b.x) < 0.5 && Math.min(a.y, b.y) <= m.y && m.y <= Math.max(a.y, b.y)) vertical = true;
   }
+  if (packMark) return <OrnamentGlyph glyph={packMark} transform={`translate(${m.x},${m.y})${vertical ? " rotate(90)" : ""}`} />;
   return (
     <g>
       <path d={vertical ? `M${m.x},${m.y - 10}V${m.y + 10}` : `M${m.x - 10},${m.y}H${m.x + 10}`} style={{ stroke: v("stage-bg"), strokeWidth: 4 }} />
@@ -554,12 +627,14 @@ export function TrackLabelText({ track }: { track: Track }) {
 /** 画框上方的当前标记；(cx, bottom) 为标记底边中点 */
 export function CurrentMarker({ cx, bottom, text }: { cx: number; bottom: number; text: string }) {
   const { marker } = useScrollLook();
+  const packMarker = useOrnament()?.markers?.[marker];
   const tw = Math.max(36, text.length * 12);
   const total = tw + 24;
   const x0 = cx - total / 2;
   const y = bottom - 8;
   let glyph: ReactNode;
-  switch (marker) {
+  if (packMarker) glyph = <OrnamentGlyph glyph={packMarker} transform={`translate(${x0 + 8},${y - 1})`} />;
+  else switch (marker) {
     case "seal":
       glyph = (
         <>

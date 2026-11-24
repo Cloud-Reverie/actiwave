@@ -1,7 +1,8 @@
 /**
- * 预设主题（规格 §4.4）。基础四套；文化主题在 T8 随纹样包逐套加入。
+ * 预设主题（规格 §4.4）。基础四套 + 文化主题（T8 起随纹样包逐套加入，见 ./packs）。
  * 色板取自设计稿「长卷主题图鉴」。
  */
+import { CULTURE_PRESETS } from "./packs";
 import { DEFAULT_THEME, type ThemeSpec } from "./schema";
 
 export interface ThemePreset {
@@ -10,6 +11,8 @@ export interface ThemePreset {
   /** 一句话说明，显示在样式面板 */
   summary: string;
   tags: string[];
+  /** 基础预设 / 文化主题（带纹样包） */
+  group: "base" | "culture";
 }
 
 const preset = (id: string, theme: Omit<ThemeSpec, "version" | "source" | "preset">): ThemeSpec => ({
@@ -19,7 +22,7 @@ const preset = (id: string, theme: Omit<ThemeSpec, "version" | "source" | "prese
   ...theme,
 });
 
-export const PRESETS: readonly ThemePreset[] = [
+const BASE_PRESETS: readonly Omit<ThemePreset, "group">[] = [
   {
     id: "lingbo",
     theme: DEFAULT_THEME,
@@ -98,6 +101,17 @@ export const PRESETS: readonly ThemePreset[] = [
     summary: "深夜底色、透视网格、青色发光轨道、六边形结局章、等宽名牌。适合科幻、都市夜、悬疑。",
     tags: ["科幻", "都市", "深色"],
   },
+];
+
+export const PRESETS: readonly ThemePreset[] = [
+  ...BASE_PRESETS.map((p) => ({ ...p, group: "base" as const })),
+  ...CULTURE_PRESETS.map((c) => ({
+    id: c.id,
+    group: "culture" as const,
+    summary: c.summary,
+    tags: c.tags,
+    theme: preset(c.id, { ...c.look, name: c.pack.name, ornament: c.pack.id }),
+  })),
 ];
 
 export function getPreset(id: string | undefined): ThemePreset | undefined {

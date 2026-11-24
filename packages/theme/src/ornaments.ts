@@ -1,15 +1,55 @@
 /**
- * 纹样包注册表（规格 §4.3）。纹样包是一组手工设计的 SVG，赋予文化主题辨识度；
- * 主题 JSON 只引用包 id，AI 只能挑选已有的包。首批纹样包在 T8 逐套加入。
+ * 纹样包注册表（规格 §4.3）。纹样包是一组手工设计的图形，赋予文化主题辨识度；
+ * 主题 JSON 只引用包 id，AI 只能挑选已有的包。
+ *
+ * 图形用结构化数据（路径 + 语义色）而不是 SVG 字符串：颜色随主题推导，渲染端不需要 innerHTML。
+ * 坐标约定见各字段注释；渲染端（runtime-react/scroll）负责定位、缩放、镜像与置灰。
  */
 
 /** 纹样包可追加的枚举槽位 */
 export type OrnamentSlot = "frame" | "plaque" | "ending" | "marker" | "texture";
 
-/** 一段 SVG：viewBox 与内部图形（path、g 等元素的字符串），不含 <svg> 外壳与脚本 */
-export interface SvgFragment {
-  viewBox: string;
-  body: string;
+/** 语义色：对应长卷内容层变量 --sc-* */
+export const ORNAMENT_PAINTS = [
+  "stage-bg",
+  "ink",
+  "ink-dim",
+  "primary",
+  "primary-bright",
+  "primary-deep",
+  "on-primary",
+  "exit",
+  "idle",
+  "accent",
+  "on-accent",
+  "accent-soft",
+  "frame-a",
+  "frame-b",
+  "frame-c",
+  "frame-mat",
+  "plaque-bg",
+  "plaque-line",
+  "glow",
+] as const;
+export type OrnamentPaint = (typeof ORNAMENT_PAINTS)[number];
+
+export interface OrnamentShape {
+  d: string;
+  fill?: OrnamentPaint;
+  stroke?: OrnamentPaint;
+  /** 描边宽度（图形坐标单位） */
+  width?: number;
+  opacity?: number;
+}
+
+export interface Glyph {
+  shapes: OrnamentShape[];
+}
+
+/** 平铺纹理：w × h 的单元格 */
+export interface Tile extends Glyph {
+  w: number;
+  h: number;
 }
 
 export interface OrnamentPack {
@@ -18,12 +58,42 @@ export interface OrnamentPack {
   name: string;
   /** 追加的枚举值：主题选用了本包时，这些值在对应字段里合法 */
   adds: Partial<Record<OrnamentSlot, string[]>>;
-  /** 各部件的 SVG；键为部件名（如 frame-edge、corner、plaque:cartouche、ending:lotus、track-pattern、texture-main） */
-  parts: Record<string, SvgFragment>;
+  /** 画框角花：以画框外框左上角为原点、向右下（+x、+y）展开，标准画框 160 × 100 下的尺寸；其余三角镜像 */
+  corner?: Glyph;
+  /** 画框上沿中饰：以上沿中点为原点；名牌在下沿，所以只画上沿 */
+  crest?: Glyph;
+  /** 名牌（追加值）→ 基础外形 + 端饰；端饰以名牌左端中点为原点、向左展开，右端镜像 */
+  plaques?: Record<string, { label: string; base: string; cap?: Glyph }>;
+  /** 结局章（追加值）：以章心为原点、标准半径 18；中心仍画平台的播放三角（core 为内圈半径，缺省 11） */
+  endings?: Record<string, Glyph & { label: string; core?: number }>;
+  /** 当前标记（追加值）：以图标中心为原点，约 16 × 16 */
+  markers?: Record<string, Glyph & { label: string }>;
+  /** 背景纹理（追加值）：平铺单元（tile），或铺满 1200 × 700 舞台、底部对齐的一幅（scene），可两者兼有 */
+  textures?: Record<string, { label: string; tile?: Tile; scene?: Glyph }>;
+  /** 轨道纹：替换回纹，以轨道上一点为原点、沿水平方向；竖直段旋转 90° */
+  trackMark?: Glyph;
   /** 文化小注（显示在样式面板） */
-  note?: string;
+  note: string;
   /** 资料来源（规格 §4.5：每套附可靠的文化资料来源） */
   sources: string[];
+}
+
+/** 定义纹样包：追加的枚举值由各部件表的键推出，避免两处不一致 */
+export function definePack(pack: Omit<OrnamentPack, "adds">): OrnamentPack {
+  const keys = (o?: Record<string, unknown>) => (o ? Object.keys(o) : []);
+  const adds: OrnamentPack["adds"] = {};
+  if (pack.plaques) adds.plaque = keys(pack.plaques);
+  if (pack.endings) adds.ending = keys(pack.endings);
+  if (pack.markers) adds.marker = keys(pack.markers);
+  if (pack.textures) adds.texture = keys(pack.textures);
+  return { ...pack, adds };
+}
+
+/** 纹样包追加值的显示名（样式面板用）；不是追加值时返回 undefined */
+export function ornamentLabel(pack: OrnamentPack | undefined, slot: OrnamentSlot, value: string): string | undefined {
+  if (!pack) return undefined;
+  const table = slot === "plaque" ? pack.plaques : slot === "ending" ? pack.endings : slot === "marker" ? pack.markers : slot === "texture" ? pack.textures : undefined;
+  return table?.[value]?.label;
 }
 
 const registry = new Map<string, OrnamentPack>();

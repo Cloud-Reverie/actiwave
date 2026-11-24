@@ -1251,3 +1251,27 @@
 .structure-stage .react-flow__background {
   opacity: 0;
 }
+
+.style-preset-text small.style-culture-note {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-dim);
+}
+
+.style-culture {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-island-2);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.style-culture p {
+  margin: 0 0 6px;
+}
+
+.style-culture ul {
+  margin: 0;
+  padding-left: 18px;
+}

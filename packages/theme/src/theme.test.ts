@@ -105,7 +105,7 @@ describe("normalizeTheme", () => {
       id: "test-egypt",
       name: "古埃及（测试）",
       adds: { ending: ["lotus"], plaque: ["cartouche-gold"] },
-      parts: {},
+      note: "测试",
       sources: ["测试"],
     });
     const withPack = normalizeTheme({ ornament: "test-egypt", ending: "lotus", plaque: "cartouche-gold" });
@@ -126,7 +126,7 @@ describe("normalizeTheme", () => {
 
 describe("预设", () => {
   it("四套基础预设都通过严格 schema", () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(["lingbo", "gilt", "ink", "neon"]);
+    expect(PRESETS.filter((p) => p.group === "base").map((p) => p.id)).toEqual(["lingbo", "gilt", "ink", "neon"]);
     for (const { theme } of PRESETS) expect(ThemeSpecSchema.safeParse(theme).success).toBe(true);
   });
 });
