@@ -8,6 +8,9 @@ import { LLM_BUDGET_PERIOD_VALUES } from './enums';
 
 export type BudgetPeriod = typeof LLM_BUDGET_PERIOD_VALUES[number];
 export class BudgetError extends Error { constructor(message: string, public readonly status = 503) { super(message); } }
+/** 周期文案(错误信息直出给创作者,不能露 daily/weekly 枚举;窗口按 UTC,重置时刻折算北京时间) */
+const PERIOD_LABEL: Record<BudgetPeriod, string> = { daily: '今日', weekly: '本周', monthly: '本月' };
+const PERIOD_RESET: Record<BudgetPeriod, string> = { daily: '每日 08:00(北京时间)', weekly: '每周一 08:00(北京时间)', monthly: '每月 1 日 08:00(北京时间)' };
 export function windowStart(period: BudgetPeriod, now = new Date()) {
   const y = now.getUTCFullYear(), m = now.getUTCMonth(), d = now.getUTCDate();
   return new Date(Date.UTC(y, m, period === 'monthly' ? 1 : period === 'weekly' ? d - (now.getUTCDay() + 6) % 7 : d));
@@ -109,7 +112,7 @@ export async function reserve(tx: JobTransaction, input: { operationId: string; 
   let rejection: BudgetError | undefined;
   for (const rule of rules) {
     const w = windows.find(w => w.scope === (rule.scope === 'platform' ? 'platform' : 'user') && w.scopeKey === (rule.scope === 'platform' ? '' : input.userId) && w.period === rule.period)!;
-    if (w.unknownCount || w.spentMilli + w.heldMilli + (input.quote ?? 0) > rule.limitMilli) rejection ??= new BudgetError(`${rule.scope === 'platform' ? '平台' : '个人'}${rule.period}额度不足(含在途预占),请核对用量或调整限额`, rule.scope === 'platform' ? 503 : 403);
+    if (w.unknownCount || w.spentMilli + w.heldMilli + (input.quote ?? 0) > rule.limitMilli) rejection ??= new BudgetError(`${rule.scope === 'platform' ? '平台' : '个人'}${PERIOD_LABEL[rule.period]}额度不足(含在途预占),${PERIOD_RESET[rule.period]}重置;请核对用量或调整限额`, rule.scope === 'platform' ? 503 : 403);
   }
   const inflight = windows.at(-1)!;
   if (inflight.unknownCount || inflight.heldMilli + (input.quote ?? 0) > control.inflightLimitMilli) rejection ??= new BudgetError('平台在途金额已达上限或存在未知费用,请先核对');

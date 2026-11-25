@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AiThemeOutputSchema, suggestionFromCandidate, suggestionsFromOutput, themeCatalogText, type AiThemeCandidate } from "./ai";
+import { AiThemeOutputSchema, fillSecondaryColors, suggestionFromCandidate, suggestionsFromOutput, themeCatalogText, type AiThemeCandidate } from "./ai";
 import { ThemeSpecSchema } from "./schema";
 
 const good: AiThemeCandidate = {
@@ -51,5 +51,24 @@ describe("AI 主题候选", () => {
     const text = themeCatalogText();
     expect(text).toContain("swallowtail");
     expect(text).toContain("lantern");
+  });
+
+  it("漏给 exit/idle 时 schema 仍通过，并由主色推导从属色(P-91)", () => {
+    // 线上 MiniMax 实际返回形态:palette 只有四色
+    const output = {
+      candidates: [{ ...good, palette: { bg: "#061b24", ink: "#f2e1b7", primary: "#c99a48", accent: "#e8b13f" } }],
+    };
+    const parsed = AiThemeOutputSchema.safeParse(output);
+    expect(parsed.success).toBe(true);
+    const [s0] = suggestionsFromOutput(parsed.data!);
+    expect(s0!.theme.palette.exit).not.toBe("#4f8fe8"); // 不回落凌波蓝
+    expect(s0!.theme.palette.idle).not.toBe("#a7b8cd");
+    expect(s0!.dropped).toEqual([]);
+    expect(ThemeSpecSchema.safeParse(s0!.theme).success).toBe(true);
+  });
+
+  it("fillSecondaryColors 只补缺失项，主色不可用时不推导", () => {
+    expect(fillSecondaryColors({ bg: "#000000", ink: "#ffffff", primary: "#336699", accent: "#ff9900", exit: "#123456", idle: "#654321" }).derived).toEqual([]);
+    expect(fillSecondaryColors({ bg: "#000000", ink: "#ffffff", primary: "bad", accent: "#ff9900" }).derived).toEqual(["palette.idle"]);
   });
 });

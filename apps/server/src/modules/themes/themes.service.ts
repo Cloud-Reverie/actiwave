@@ -8,7 +8,7 @@ import { BadGatewayException, BadRequestException, ConflictException, HttpExcept
 import { and, count, desc, eq } from "drizzle-orm";
 import { cThemePresets } from "@actiwave/db";
 import { AnthropicRefusalError, type ImageSource } from "@actiwave/llm";
-import { AiThemeOutputSchema, normalizeTheme, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
+import { AiThemeOutputSchema, normalizeTheme, ornamentIssue, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
 import { THEME_PRESET_LIMIT, type ThemeGenerateResult, type ThemePresetItem } from "@actiwave/api";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { db } from "../../infra/db/client";
@@ -136,6 +136,8 @@ export class ThemesService {
   }
 
   async createPreset(user: AuthUser, input: { name: string; theme: Record<string, unknown> }): Promise<ThemePresetItem> {
+    const issue = ornamentIssue(input.theme);
+    if (issue) throw new BadRequestException(`theme.ornament: ${issue}`);
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(cThemePresets).where(eq(cThemePresets.ownerId, user.id));
     if (n >= THEME_PRESET_LIMIT) throw new ConflictException(`预设已达上限(${THEME_PRESET_LIMIT}),请先删除不用的`);
     // 存为预设即成为作者自定义:来源记 custom,名称以预设名为准

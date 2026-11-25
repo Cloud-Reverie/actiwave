@@ -153,10 +153,10 @@ export interface VisualSlotTemplate {
 export const VISUAL_SLOT_TEMPLATES: Record<"character" | "scene" | "item" | "custom", VisualSlotTemplate[]> = {
   character: [
     { slot: "portrait", label: "头像特写", compositionHint: "头像特写构图,胸部以上,面部清晰,正面朝向" },
-    { slot: "full_front", label: "全身·正面", compositionHint: "单人全身立绘,完全正面站姿(正对观众,双眼直视镜头),全身完整入画,居中" },
-    { slot: "full_back", label: "全身·背面", compositionHint: "单人全身立绘,完全背面视角(背对观众,看不到面部,后脑勺与背部朝向镜头),全身完整入画,居中" },
-    { slot: "full_left", label: "全身·左侧面", compositionHint: "单人全身立绘,严格正侧面视角(profile view,身体朝向画面左侧,只能看到一只眼睛和单侧肩膀,另一侧手臂被身体遮挡),全身完整入画,居中" },
-    { slot: "full_right", label: "全身·右侧面", compositionHint: "单人全身立绘,严格正侧面视角(profile view,身体朝向画面右侧,只能看到一只眼睛和单侧肩膀,另一侧手臂被身体遮挡),全身完整入画,居中" },
+    { slot: "full_front", label: "全身·正面", compositionHint: "单人全身像,完全正面站姿(正对观众,双眼直视镜头),全身完整入画,居中" },
+    { slot: "full_back", label: "全身·背面", compositionHint: "单人全身像,完全背面视角(背对观众,看不到面部,后脑勺与背部朝向镜头),全身完整入画,居中" },
+    { slot: "full_left", label: "全身·左侧面", compositionHint: "单人全身像,严格正侧面视角(profile view,身体朝向画面左侧,只能看到一只眼睛和单侧肩膀,另一侧手臂被身体遮挡),全身完整入画,居中" },
+    { slot: "full_right", label: "全身·右侧面", compositionHint: "单人全身像,严格正侧面视角(profile view,身体朝向画面右侧,只能看到一只眼睛和单侧肩膀,另一侧手臂被身体遮挡),全身完整入画,居中" },
     // 按需追加(不进默认):表情差分 / 服装——跨图一致性需以正面照做图生图,agent 后续能力
   ],
   scene: [

@@ -726,13 +726,16 @@ function GameScreen({
         <span style={s.hint}>{stalled ? t.tapToContinue : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
+          {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}
           <button
             type="button"
-            style={{ ...s.iconBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
+            style={{ ...s.iconBtn, ...s.textBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
             title={autoPlay ? t.autoOn : t.autoOff}
+            aria-label={autoPlay ? t.autoOn : t.autoOff}
+            aria-pressed={autoPlay}
             onClick={onToggleAuto}
           >
-            {autoPlay ? "⏭" : "⏵"}
+            {t.autoShort}
           </button>
           <button type="button" style={s.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
           {onGallery ? (

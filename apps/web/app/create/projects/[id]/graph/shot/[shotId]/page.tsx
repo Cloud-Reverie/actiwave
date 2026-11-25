@@ -34,6 +34,7 @@ import {
   type AssetRef,
   type ChoiceOption,
   type Shot,
+  type VarEffect,
   type VariableDecl,
 } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
@@ -742,6 +743,10 @@ function ShotEditor() {
   );
   const varCards = useMemo(() => {
     const touch = new Map<string, number>();
+    for (const e of draft?.effects ?? []) {
+      const id = `${e.entity ?? ""}.${e.key}`;
+      touch.set(id, (touch.get(id) ?? 0) + 1);
+    }
     for (const c of activeChoices) {
       for (const o of c.options) {
         for (const e of o.effects) {
@@ -756,7 +761,7 @@ function ShotEditor() {
         return { decl, id, touchedBy: touch.get(id) ?? 0 };
       })
       .filter((x) => x.touchedBy > 0);
-  }, [activeChoices, variables]);
+  }, [draft, activeChoices, variables]);
 
   /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方 / 选择卡·变量卡表左侧) */
   useEffect(() => {
@@ -970,10 +975,10 @@ function ShotEditor() {
 
   // ---------- 编辑(写草稿;顶栏保存落库) ----------
 
-  const commitInfo = useCallback((title: string, intent: string, summary: string) => {
+  const commitInfo = useCallback((title: string, intent: string, summary: string, effects: VarEffect[]) => {
     setDraft((d) => {
       if (!d) return d;
-      const next: Shot = { ...d, title, intent };
+      const next: Shot = { ...d, title, intent, effects };
       if (summary) next.summary = summary;
       else delete next.summary;
       return next;
@@ -1017,6 +1022,7 @@ function ShotEditor() {
         summary: d.summary ?? "",
         beats: d.beats,
         choices: d.choices,
+        effects: d.effects ?? [],
         ...(d.bgm ? { bgm: d.bgm } : {}),
       });
       revisionRef.current = saved.revision;
@@ -1228,6 +1234,8 @@ function ShotEditor() {
                 title={draft.title ?? ""}
                 intent={draft.intent}
                 summary={draft.summary ?? ""}
+                effects={draft.effects ?? []}
+                variables={variables}
                 busy={saving}
                 onCommit={commitInfo}
               />
@@ -1314,6 +1322,122 @@ function emptyChoiceOption(): ChoiceOption {
   return { id: freshId("opt"), label: "", effects: [] };
 }
 
+/** 变量效果是否非法:引用未声明变量、add 用在非 number、值类型与声明不符(复合键寻址实体变量) */
+function effectsInvalid(effects: VarEffect[], variables: VariableDecl[]): boolean {
+  return effects.some((e) => {
+    const decl = variables.find(
+      (v) => `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`,
+    );
+    return (
+      !decl ||
+      (e.op === "add" && decl.type !== "number") ||
+      typeof e.value !== decl.type
+    );
+  });
+}
+
+/** 变量效果列表编辑(选项效果与进镜效果共用):@变量下拉 + 设为/增减 + 值 */
+function EffectListEditor({
+  effects,
+  variables,
+  onChange,
+}: {
+  effects: VarEffect[];
+  variables: VariableDecl[];
+  onChange: (effects: VarEffect[]) => void;
+}) {
+  const patch = (index: number, next: Partial<VarEffect>) =>
+    onChange(effects.map((fx, j) => (j === index ? { ...fx, ...next } : fx)));
+  return (
+    <>
+      {effects.map((e, ei) => {
+        // 键=复合锚 `${entity ?? ""}.${key}`:同名实体变量(gu.trust/shen.trust)各自可选可回显
+        const fxId = `${e.entity ?? ""}.${e.key}`;
+        const decl = variables.find((v) => `${v.entity ?? ""}.${v.key}` === fxId);
+        return (
+          <div key={ei} className="graph-panel-row choice-fx-row">
+            <Select
+              value={fxId}
+              onChange={(pickedId) => {
+                const picked = variables.find(
+                  (v) => `${v.entity ?? ""}.${v.key}` === pickedId,
+                );
+                if (!picked) return;
+                onChange(
+                  effects.map((fx, j) => {
+                    if (j !== ei) return fx;
+                    const { entity: _old, ...rest } = fx;
+                    return {
+                      ...rest,
+                      key: picked.key,
+                      ...(picked.entity ? { entity: picked.entity } : {}),
+                      value: picked.initial,
+                    };
+                  }),
+                );
+              }}
+              options={variables.map((v) => ({
+                value: `${v.entity ?? ""}.${v.key}`,
+                label: `@${displayVar(v.entity, v.key)}(${v.type})`,
+              }))}
+            />
+            <Select<"set" | "add">
+              value={e.op}
+              onChange={(op) => patch(ei, { op })}
+              options={[
+                { value: "set", label: "设为" },
+                { value: "add", label: "增减" },
+              ]}
+            />
+            <input
+              className="choice-fx-value"
+              type={decl?.type === "number" ? "number" : "text"}
+              value={String(e.value)}
+              onChange={(ev) => {
+                const raw = ev.target.value;
+                const value =
+                  decl?.type === "number"
+                    ? Number(raw)
+                    : decl?.type === "boolean"
+                      ? raw === "true"
+                      : raw;
+                patch(ei, { value });
+              }}
+            />
+            <button
+              type="button"
+              className="graph-btn ghost"
+              onClick={() => onChange(effects.filter((_, j) => j !== ei))}
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="graph-btn ghost"
+        disabled={variables.length === 0}
+        title={variables.length === 0 ? "先在作品设置里声明变量" : "加一条变量效果"}
+        onClick={() => {
+          const first = variables[0]!;
+          onChange([
+            ...effects,
+            {
+              key: first.key,
+              ...(first.entity ? { entity: first.entity } : {}),
+              op: first.type === "number" ? "add" : "set",
+              value: first.initial,
+            },
+          ]);
+        }}
+      >
+        ＠ 加变量效果
+      </button>
+    </>
+  );
+}
+
 /** 交互选择卡编辑(ADR-023):叙述 + 选项(label/effects/goto);@变量下拉自项目变量声明 */
 function ChoiceControls({
   card,
@@ -1347,16 +1471,7 @@ function ChoiceControls({
   const invalid =
     options.some((o) => !o.label.trim()) ||
     options.length < 2 ||
-    options.some((o) =>
-      o.effects.some((e) => {
-        const decl = variables.find((v) => v.key === e.key);
-        return (
-          !decl ||
-          (e.op === "add" && decl.type !== "number") ||
-          typeof e.value !== decl.type
-        );
-      }),
-    );
+    options.some((o) => effectsInvalid(o.effects, variables));
 
   const patchOption = (id: string, patch: Partial<ChoiceOption>) =>
     setOptions((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
@@ -1397,116 +1512,11 @@ function ChoiceControls({
               ✕
             </button>
           </div>
-          {opt.effects.map((e, ei) => {
-            // 键=复合锚 `${entity ?? ""}.${key}`:同名实体变量(gu.trust/shen.trust)各自可选可回显
-            const decl = variables.find(
-              (v) =>
-                `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`,
-            );
-            const fxId = `${e.entity ?? ""}.${e.key}`;
-            return (
-              <div key={ei} className="graph-panel-row choice-fx-row">
-                <Select
-                  value={fxId}
-                  onChange={(pickedId) => {
-                    const picked = variables.find(
-                      (v) => `${v.entity ?? ""}.${v.key}` === pickedId,
-                    );
-                    if (!picked) return;
-                    patchOption(opt.id, {
-                      effects: opt.effects.map((fx, j) =>
-                        j === ei
-                          ? {
-                              ...fx,
-                              key: picked.key,
-                              ...(picked.entity
-                                ? { entity: picked.entity }
-                                : {}),
-                              value: picked.initial,
-                            }
-                          : fx,
-                      ),
-                    });
-                  }}
-                  options={variables.map((v) => ({
-                    value: `${v.entity ?? ""}.${v.key}`,
-                    label: `@${displayVar(v.entity, v.key)}(${v.type})`,
-                  }))}
-                />
-                <Select<"set" | "add">
-                  value={e.op}
-                  onChange={(op) =>
-                    patchOption(opt.id, {
-                      effects: opt.effects.map((fx, j) =>
-                        j === ei ? { ...fx, op } : fx,
-                      ),
-                    })
-                  }
-                  options={[
-                    { value: "set", label: "设为" },
-                    { value: "add", label: "增减" },
-                  ]}
-                />
-                <input
-                  className="choice-fx-value"
-                  type={decl?.type === "number" ? "number" : "text"}
-                  value={String(e.value)}
-                  onChange={(ev) => {
-                    const raw = ev.target.value;
-                    const value =
-                      decl?.type === "number"
-                        ? Number(raw)
-                        : decl?.type === "boolean"
-                          ? raw === "true"
-                          : raw;
-                    patchOption(opt.id, {
-                      effects: opt.effects.map((fx, j) =>
-                        j === ei ? { ...fx, value } : fx,
-                      ),
-                    });
-                  }}
-                />
-                <button
-                  type="button"
-                  className="graph-btn ghost"
-                  onClick={() =>
-                    patchOption(opt.id, {
-                      effects: opt.effects.filter((_, j) => j !== ei),
-                    })
-                  }
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            className="graph-btn ghost"
-            disabled={variables.length === 0}
-            title={
-              variables.length === 0
-                ? "先在作品设置里声明变量"
-                : "加一条变量效果"
-            }
-            onClick={() =>
-              patchOption(opt.id, {
-                effects: [
-                  ...opt.effects,
-                  {
-                    key: variables[0]!.key,
-                    ...(variables[0]!.entity
-                      ? { entity: variables[0]!.entity }
-                      : {}),
-                    op: "add",
-                    value: variables[0]!.initial,
-                  },
-                ],
-              })
-            }
-          >
-            ＠ 加变量效果
-          </button>
+          <EffectListEditor
+            effects={opt.effects}
+            variables={variables}
+            onChange={(effects) => patchOption(opt.id, { effects })}
+          />
           <label className="graph-panel-field">
             选后跳转
             <Select
@@ -1567,23 +1577,30 @@ function ChoiceControls({
   );
 }
 
-/** 分镜信息(标题/导演意图/玩家简介) */
+/** 分镜信息(标题/导演意图/玩家简介/进镜效果) */
 function ShotInfoControls({
   title: initTitle,
   intent: initIntent,
   summary: initSummary,
+  effects: initEffects,
+  variables,
   busy,
   onCommit,
 }: {
   title: string;
   intent: string;
   summary: string;
+  effects: VarEffect[];
+  variables: VariableDecl[];
   busy: boolean;
-  onCommit: (title: string, intent: string, summary: string) => void;
+  onCommit: (title: string, intent: string, summary: string, effects: VarEffect[]) => void;
 }) {
   const [title, setTitle] = useState(initTitle);
   const [intent, setIntent] = useState(initIntent);
   const [summary, setSummary] = useState(initSummary);
+  const [effects, setEffects] = useState<VarEffect[]>(() => structuredClone(initEffects));
+  const effectsChanged = JSON.stringify(effects) !== JSON.stringify(initEffects);
+  const badEffects = effectsInvalid(effects, variables);
   return (
     <>
       <input
@@ -1612,6 +1629,13 @@ function ShotInfoControls({
         value={summary}
         onChange={(e) => setSummary(e.target.value)}
       />
+      <div className="graph-panel-field">
+        进入本镜时
+        <EffectListEditor effects={effects} variables={variables} onChange={setEffects} />
+        <p className="graph-panel-hint dim">
+          玩家每次进入本镜都会按序执行这些效果,先于第 1 拍。
+        </p>
+      </div>
       <div className="graph-panel-actions">
         <button
           type="button"
@@ -1619,9 +1643,11 @@ function ShotInfoControls({
           disabled={
             busy ||
             !title.trim() ||
-            (title === initTitle && intent === initIntent && summary === initSummary)
+            badEffects ||
+            (title === initTitle && intent === initIntent && summary === initSummary && !effectsChanged)
           }
-          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim())}
+          title={badEffects ? "变量效果必须引用已声明变量且类型匹配" : undefined}
+          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim(), effects)}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>

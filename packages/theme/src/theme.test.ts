@@ -7,6 +7,7 @@ import {
   hueDistance,
   mix,
   normalizeTheme,
+  ornamentIssue,
   PLATFORM_DANGER,
   PRESETS,
   registerOrnament,
@@ -117,6 +118,15 @@ describe("normalizeTheme", () => {
     expect(withoutPack.ending).toBe("medallion");
     expect(withoutPack).not.toHaveProperty("ornament");
     expect(ThemeSpecSchema.safeParse({ ...withPack, ornament: undefined }).success).toBe(false);
+  });
+
+  it("ornamentIssue:未填或已注册无问题,未知 id 给出可用列表", () => {
+    expect(ornamentIssue({})).toBeNull();
+    expect(ornamentIssue({ ornament: "" })).toBeNull();
+    expect(ornamentIssue({ ornament: "steampunk" })).toBeNull();
+    const msg = ornamentIssue({ ornament: "steampunk-brass" });
+    expect(msg).toContain("steampunk-brass");
+    expect(msg).toContain("steampunk");
   });
 
   it("归一化是幂等的", () => {

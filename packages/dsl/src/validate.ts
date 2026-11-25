@@ -277,7 +277,7 @@ export function validateGraph(
 
 /**
  * 选择卡跨引用校验(ADR-023;硬错误:保存拦截):
- * 锚点 beat 存在、一拍至多一卡、goto 目标分镜存在、effects 变量存在且类型匹配。
+ * 锚点 beat 存在、一拍至多一卡、goto 目标分镜存在、选项与进镜 effects 变量存在且类型匹配。
  * 单镜保存路径(server updateShot / 编辑器草稿检查)与项目级 validateProject 共用;
  * shotIds 应传本线镜集合(goto 只能跳本线可达的分镜)。
  */
@@ -294,6 +294,21 @@ function checkShotChoices(
   ctx: { vars: Map<string, VariableDecl>; shotIds: Set<string> },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const checkEffectList = (effects: Shot["effects"], at: string): void => {
+    for (const e of effects) {
+      const decl = ctx.vars.get(varKeyOf(e.entity, e.key));
+      if (!decl) {
+        issues.push({ at, message: `效果引用了未声明的变量 "${displayVar(e.entity, e.key)}"` });
+        continue;
+      }
+      if (e.op === "add" && decl.type !== "number") {
+        issues.push({ at, message: `add 仅适用于 number 变量("${displayVar(e.entity, e.key)}" 是 ${decl.type})` });
+      } else if (typeOf(e.value) !== decl.type) {
+        issues.push({ at, message: `效果值类型(${typeOf(e.value)})与变量 "${displayVar(e.entity, e.key)}" 声明(${decl.type})不符` });
+      }
+    }
+  };
+  checkEffectList(shot.effects ?? [], "effects");
   const beatIds = new Set(shot.beats.map((b) => b.id).filter(Boolean) as string[]);
   const anchorOwner = new Map<string, string>(); // beatId → choiceId
   for (const [ci, card] of (shot.choices ?? []).entries()) {
@@ -310,13 +325,7 @@ function checkShotChoices(
       if (opt.goto && !ctx.shotIds.has(opt.goto)) {
         issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在(或不在本剧情流中)` });
       }
-      for (const e of opt.effects) {
-        const decl = ctx.vars.get(varKeyOf(e.entity, e.key));
-        if (!decl) issues.push({ at: oat, message: `效果引用了未声明的变量 "${displayVar(e.entity, e.key)}"` });
-        else if (e.op === "add" && decl.type !== "number") {
-          issues.push({ at: oat, message: `add 仅适用于 number 变量("${displayVar(e.entity, e.key)}" 是 ${decl.type})` });
-        }
-      }
+      checkEffectList(opt.effects, oat);
     }
   }
   return issues;

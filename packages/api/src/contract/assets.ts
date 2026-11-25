@@ -32,7 +32,8 @@ export type AssetInfo = z.infer<typeof AssetInfoSchema>;
 export const AssetGenerateSchema = z.object({
   kind: z.literal("image"),
   prompt: z.string().min(1).max(2000),
-  skill: z.string().max(100).default("image.entity"),
+  /** 生成 skill(路由键,须已配模型路由;如首帧用 shot.beat.frame)。不设缺省:旧缺省 image.entity 无路由,静默 503 */
+  skill: z.string().min(1, "缺少 skill(生成技能),如首帧用 shot.beat.frame").max(100),
   width: z.number().int().min(256).max(2048).optional(),
   height: z.number().int().min(256).max(2048).optional(),
   /** 采纳时回填实体卡 visual.slots 的目标(ADR-021;缺省纯预览,不回填) */

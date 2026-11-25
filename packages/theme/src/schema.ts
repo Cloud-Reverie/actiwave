@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { isHex } from "./color";
-import { getOrnament, type OrnamentSlot } from "./ornaments";
+import { getOrnament, listOrnaments, type OrnamentSlot } from "./ornaments";
 
 export const THEME_VERSION = 1;
 
@@ -199,3 +199,16 @@ export function normalizeTheme(input: unknown, base: ThemeSpec = DEFAULT_THEME):
 }
 
 const lower = (hex: string) => (hex.startsWith("#") ? hex : `#${hex}`).toLowerCase();
+
+/**
+ * 纹样包 id 校验(写入路径用):normalizeTheme 对未知 ornament 静默丢弃,作者写错 id 时毫无提示。
+ * 返回 null 表示无问题(未填或已注册),否则返回带可用 id 列表的错误文案。
+ */
+export function ornamentIssue(input: unknown): string | null {
+  if (!isObject(input)) return null;
+  const id = input.ornament;
+  if (id === undefined || id === null || id === "") return null;
+  if (typeof id === "string" && getOrnament(id)) return null;
+  const ids = listOrnaments().map((o) => o.id);
+  return `未知的纹样包 "${String(id)}"${ids.length ? `,可用:${ids.join("、")}` : ",当前没有可用的纹样包"}`;
+}

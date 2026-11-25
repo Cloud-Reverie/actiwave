@@ -60,6 +60,8 @@ export function makePlayerStyles(t: PlayerTokens): Styles {
     hint: { fontSize: 13, color: t.inkMute, letterSpacing: 2, ...overImage },
     iconBtn: { marginLeft: 8, width: 34, height: 34, borderRadius: 8, border: `1px solid ${glass(0.25)}`, background: veil(0.5), color: t.ink, cursor: "pointer", fontSize: 14 },
     iconBtnActive: { borderColor: t.hl, color: t.hl, background: hl(0.15) },
+    /** 文字开关(自动播放):宽度随文字,与图标按钮同高 */
+    textBtn: { width: "auto", minWidth: 34, padding: "0 10px", fontSize: 13, letterSpacing: 1 },
     brand: { position: "absolute", bottom: safe.bottom("8px"), left: 0, right: 0, textAlign: "center", fontSize: 11, color: t.inkFaint, letterSpacing: 2, zIndex: 5, ...overImage },
 
     // z 层序：视频槽 z=2/1，文本框与底部水印必须压在视频上（否则拍级视频盖住字幕），低于 HUD(5)/选择卡(6)

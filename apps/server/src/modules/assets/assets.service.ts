@@ -49,6 +49,7 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
+import { guardFramePrompt } from "./frame-prompt";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
@@ -76,8 +77,8 @@ const MAX_FOLDER_DEPTH = 5;
 const GenerateAssetSchema = z.object({
   kind: z.literal("image"),
   prompt: z.string().min(1).max(2000),
-  /** 生成 skill(路由键),缺省实体卡立绘 */
-  skill: z.string().max(100).default("image.entity"),
+  /** 生成 skill(路由键,须已配模型路由;如首帧用 shot.beat.frame)。不设缺省:旧缺省 image.entity 无路由,静默 503 */
+  skill: z.string().min(1, "缺少 skill(生成技能),如首帧用 shot.beat.frame").max(100),
   width: z.number().int().min(256).max(2048).optional(),
   height: z.number().int().min(256).max(2048).optional(),
   /** 采纳时回填目标:实体卡 slug + 槽位名(ADR-021;缺省不回填,纯预览型生成) */
@@ -359,7 +360,7 @@ export class AssetsService implements OnModuleInit {
         // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId);
         // entitySlug/slot 是采纳时的回填目标,生成本身不消费
         provenance: {
-          prompt: input.prompt,
+          prompt: input.skill === "shot.beat.frame" ? guardFramePrompt(input.prompt) : input.prompt,
           skill: input.skill,
           width: input.width,
           height: input.height,
@@ -528,10 +529,11 @@ export class AssetsService implements OnModuleInit {
    * 项目名/实体名各一次批量查询补齐,避免逐条 N+1。
    */
   async listTasks(user: AuthUser, limit: number) {
+    // 上传不是任务(无排队、无执行):只列 AI 生成,否则上传的 MP4 会显示成「生成 · 视频」
     const rows = await db
       .select()
       .from(cAssets)
-      .where(eq(cAssets.createdBy, user.id))
+      .where(and(eq(cAssets.createdBy, user.id), eq(cAssets.source, "ai")))
       .orderBy(desc(cAssets.createdAt))
       .limit(limit);
 

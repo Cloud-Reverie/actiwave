@@ -193,7 +193,7 @@ export const SKILLS: Record<string, SkillDef> = {
     jsonFields: [
       {
         name: "shotPrompt",
-        desc: "分镜提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。",
+        desc: "分镜提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。只描述一个单一完整的镜头画面;不写对白原文,不用书名号和引号。",
       },
       {
         name: "motionPrompt",
@@ -216,6 +216,7 @@ export const SKILLS: Record<string, SkillDef> = {
       "以肯定式描述为主(产物「禁止」小节除外)",
       "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
       "对白原样保留,不改写",
+      "shotPrompt 不用「分层」「上下两部分」「立绘」「设定图」「示意图」「分镜板」这类词,它们会把画面引向带文字的图解版式(P-90)",
     ].join(";\n"),
     userTemplate: [
       "镜头意图:{{intent}}",
@@ -251,7 +252,7 @@ export const SKILLS: Record<string, SkillDef> = {
   // system 三段全空:图片模型只收 prompt 不发消息组,system 配置不参与生图(admin 编辑器会注明)。
   // 措辞纪律(实测 image-01):背景必须肯定式「纯白色背景」,「纯色」会被画成彩色底;
   // 主体唯一用正面强调(只画人物本身/环境本身/物品本体)+ 关键负面强化(场景「不出现任何人物」,
-  // 人物多视图加「单人画面」防镜像双人);「设定图/设定卡」类词会引导模型渲染带标注的卡片,禁用;
+  // 人物多视图加「单人画面」防镜像双人);「设定图/设定卡」「立绘」类词会引导模型渲染带标注的卡片或线稿三视图,禁用(P-90);
   // 文字禁令放句尾强调。
   // 画风不写死:{{stylePrompt}} 从项目 stylePrompt 继承(空则代码兜底「水彩手绘风」),admin 可调整其在模板中的位置。
 
@@ -263,7 +264,7 @@ export const SKILLS: Record<string, SkillDef> = {
     systemOutput: "",
     systemForbidden: "",
     userTemplate:
-      "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。背景必须是纯白色,不得出现任何街景、室内、自然环境、天气或环境光影;画面中只有这一个人物(随身配饰与持物可保留)。{{stylePrompt}} 仅约束人物造型与画风的色调质感,不得据此渲染任何背景环境。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
+      "游戏角色形象图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。背景必须是纯白色,不得出现任何街景、室内、自然环境、天气或环境光影;画面中只有这一个人物(随身配饰与持物可保留)。{{stylePrompt}} 仅约束人物造型与画风的色调质感,不得据此渲染任何背景环境。这是一张单一完整的画面,不是三视图、多视图拼版或带标注的设定稿。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
     format: "text",
     maxTokens: 0, // 生图参数不走 LLM 路由的 token/温度,占位 0
     temperature: 0,
@@ -488,7 +489,8 @@ export const SKILLS: Record<string, SkillDef> = {
         name: "candidates",
         desc:
           "恰好 3 套风格明显不同的候选(例如一套贴合题材的正统方案、一套取自封面配色、一套有反差的大胆方案)。" +
-          "每套含 name、reason、keywords、mode(light/dark)、palette 六色(#rrggbb)、frame、plaque、track、ending、marker、texture、font,可选 ornament;" +
+          "每套含 name、reason、keywords、mode(light/dark)、palette、frame、plaque、track{style,meander}、ending、marker、texture、font,可选 ornament;" +
+          "palette 必须恰好包含六个键,值均为 #rrggbb:bg 舞台底色、ink 文字色、primary 主色(路线与当前位置)、exit 出口色(通往其他剧情线)、idle 闲置色(未走过的路线)、accent 强调色(条件闸与结局点缀);" +
           "形状与纹理只能从给定清单里选。色板要求:ink 与 bg 对比度至少 4.5:1;primary 在 bg 上醒目,且不要用接近错误红(#bd3547)的红色;" +
           "有封面基线色板时,至少一套从中取色。",
       },
@@ -564,6 +566,8 @@ export const LEGACY_FLAT_SYSTEM_PROMPTS: readonly string[] = [
 /** [legacy] userTemplate 的历史代码默认(imageset 第一轮措辞修正所替换),仅迁移比对用,勿改:
  *  物化时代落库的行会盖住代码新默认,onModuleInit 把等于当前/历史默认的 user_template 清 NULL。 */
 export const LEGACY_FLAT_USER_TEMPLATES: readonly string[] = [
+  // 2026-11-25 前的人物图组默认(「立绘」措辞诱发设定稿,P-90)
+  "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。背景必须是纯白色,不得出现任何街景、室内、自然环境、天气或环境光影;画面中只有这一个人物(随身配饰与持物可保留)。{{stylePrompt}} 仅约束人物造型与画风的色调质感,不得据此渲染任何背景环境。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
   "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
   "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
   "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",

@@ -9,7 +9,9 @@ import {
   projectWarnings,
   validateGraph,
   validateProject,
+  validateShotChoices,
   validateVariables,
+  Shot,
   type Project as ProjectT,
 } from "./index";
 
@@ -494,5 +496,35 @@ describe("BeatVideoPrompt(ADR-026)", () => {
     expect(() =>
       Beat.parse({ ...full, videoprompt: { ...full.videoprompt, origin: "gpt" } }),
     ).toThrow();
+  });
+});
+
+describe("validateShotChoices 进镜效果", () => {
+  const variables = [
+    { key: "hp", type: "number" as const, initial: 100 },
+    { key: "sawClue", type: "boolean" as const, initial: false },
+  ];
+  const shotWith = (effects: unknown[]) =>
+    Shot.parse({ id: "s1", beats: [{ id: "beat_1", description: "开场" }], effects });
+
+  it("合法的进镜效果不报错", () => {
+    const shot = shotWith([
+      { key: "hp", op: "add", value: -10 },
+      { key: "sawClue", op: "set", value: true },
+    ]);
+    expect(validateShotChoices(shot, { variables, shotIds: new Set(["s1"]) })).toEqual([]);
+  });
+
+  it("未声明变量、add 非 number、值类型不符都会被拦下", () => {
+    const shot = shotWith([
+      { key: "ghost", op: "set", value: 1 },
+      { key: "sawClue", op: "add", value: 1 },
+      { key: "hp", op: "set", value: "满血" },
+    ]);
+    const issues = validateShotChoices(shot, { variables, shotIds: new Set(["s1"]) });
+    expect(issues.map((i) => i.at)).toEqual(["effects", "effects", "effects"]);
+    expect(issues[0]!.message).toContain("未声明");
+    expect(issues[1]!.message).toContain("add 仅适用于 number");
+    expect(issues[2]!.message).toContain("类型");
   });
 });

@@ -31,7 +31,7 @@ import {
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
 import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type SelectCandidateView } from "@actiwave/runtime-core";
-import { normalizeTheme } from "@actiwave/theme";
+import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
 import type { BeatMedia } from "@actiwave/api";
 import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
@@ -704,6 +704,7 @@ export class ProjectsService {
     }
     if (input.beats !== undefined) shot.beats = input.beats;
     if (input.choices !== undefined) shot.choices = input.choices;
+    if (input.effects !== undefined) shot.effects = input.effects;
     if (input.bgm !== undefined) shot.bgm = input.bgm;
     // 拍锚 id 归一化:选择卡 anchorBeat 依赖拍 id,旧数据/新拍在保存时补齐(EntityId 格式)
     for (const b of shot.beats) {
@@ -725,7 +726,7 @@ export class ProjectsService {
         checkText(line.text, `beats[${i}].dialogue[${j}].text`);
       });
     });
-    // 选择卡校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
+    // 选择卡与进镜效果校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
     // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)
     const videoIds = [...new Set(shot.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])))];
     if (videoIds.length > 0) {
@@ -1310,7 +1311,11 @@ export class ProjectsService {
     if (patch.variables !== undefined) fields.variables = patch.variables;
     if (patch.visibility !== undefined) fields.visibility = patch.visibility;
     if (patch.allowRemix !== undefined) fields.allowRemix = patch.allowRemix;
-    if (patch.theme !== undefined) fields.theme = patch.theme === null ? null : normalizeTheme(patch.theme);
+    if (patch.theme !== undefined) {
+      const issue = patch.theme === null ? null : ornamentIssue(patch.theme);
+      if (issue) throw new BadRequestException(`theme.ornament: ${issue}`);
+      fields.theme = patch.theme === null ? null : normalizeTheme(patch.theme);
+    }
     if (patch.gallery !== undefined) fields.gallery = normalizeGallery(patch.gallery);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {

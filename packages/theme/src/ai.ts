@@ -5,6 +5,7 @@
  * - 候选数量不在 schema 里限定（结构化输出的数组只支持 0/1 下限），取前 3 套。
  */
 import { z } from "zod";
+import { mix } from "./color";
 import { resolveTheme, type Correction } from "./derive";
 import { ENDINGS, FONTS, FRAMES, MARKERS, PLAQUES, TEXTURES, THEME_MODES, TRACKS, normalizeTheme, type ThemeSpec } from "./schema";
 import { listOrnaments } from "./ornaments";
@@ -20,8 +21,9 @@ export const AiThemeCandidateSchema = z.object({
     bg: z.string().describe("舞台底色 #rrggbb"),
     ink: z.string().describe("文字色 #rrggbb，与底色对比度足够"),
     primary: z.string().describe("主色（路线、当前位置） #rrggbb"),
-    exit: z.string().describe("出口色 #rrggbb"),
-    idle: z.string().describe("闲置色 #rrggbb"),
+    // exit/idle 是从属色:模型漏给时由主色推导(见 fillSecondaryColors),不让整次生成失败(P-91)
+    exit: z.string().optional().describe("出口色 #rrggbb(通往其他剧情线的出口)"),
+    idle: z.string().optional().describe("闲置色 #rrggbb(未走过的路线与空位)"),
     accent: z.string().describe("强调色（条件闸、结局点缀） #rrggbb"),
   }),
   frame: z.string().describe(`画框形状：${FRAMES.join(" / ")}`),
@@ -52,13 +54,35 @@ export interface AiThemeSuggestion {
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/[<>]/g, "").trim().slice(0, max) : "");
 
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * 补齐从属色：exit 取主色提亮，idle 取文字色向底色靠拢。
+ * 只在模型漏给且主色可用时推导；否则原样交给 normalizeTheme 回落默认。
+ */
+export function fillSecondaryColors(palette: AiThemeCandidate["palette"]): { palette: Record<string, string | undefined>; derived: string[] } {
+  const p: Record<string, string | undefined> = { ...(palette ?? {}) };
+  const derived: string[] = [];
+  const ok = (v: unknown): v is string => typeof v === "string" && HEX.test(v);
+  if (!ok(p.exit) && ok(p.primary)) {
+    p.exit = mix(p.primary, "#ffffff", 0.25);
+    derived.push("palette.exit");
+  }
+  if (!ok(p.idle) && ok(p.ink) && ok(p.bg)) {
+    p.idle = mix(p.ink, p.bg, 0.6);
+    derived.push("palette.idle");
+  }
+  return { palette: p, derived };
+}
+
 /** 一条候选 → 合法主题 + 检查结果。backdrop 沿用凌波默认，只换纹理（封面强度由作者在微调里改） */
 export function suggestionFromCandidate(c: AiThemeCandidate): AiThemeSuggestion {
+  const { palette } = fillSecondaryColors(c.palette);
   const raw = {
     name: c.name,
     source: "ai",
     mode: c.mode,
-    palette: c.palette,
+    palette,
     frame: c.frame,
     plaque: c.plaque,
     track: c.track,
@@ -73,7 +97,7 @@ export function suggestionFromCandidate(c: AiThemeCandidate): AiThemeSuggestion 
   const check = (field: string, given: unknown, got: unknown) => {
     if (given !== undefined && String(given).toLowerCase() !== String(got).toLowerCase()) dropped.push(field);
   };
-  for (const k of ["bg", "ink", "primary", "exit", "idle", "accent"] as const) check(`palette.${k}`, c.palette?.[k], theme.palette[k]);
+  for (const k of ["bg", "ink", "primary", "exit", "idle", "accent"] as const) check(`palette.${k}`, palette[k], theme.palette[k]);
   check("frame", c.frame, theme.frame);
   check("plaque", c.plaque, theme.plaque);
   check("ending", c.ending, theme.ending);
