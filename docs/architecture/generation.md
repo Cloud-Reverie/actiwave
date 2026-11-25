@@ -45,6 +45,8 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
 - 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage` 显式切到 enforce。
+- 图片 worker 并发：同时处理 `AGENT_IMAGE_TEAM_SIZE` 个图片任务（默认 2），每个图组内并发执行 `AGENT_IMAGE_SLOT_CONCURRENCY` 个槽位（默认 3）。两者相乘约等于同时在途的生图请求数，按渠道配额调整。
+- 图组部分采纳：图组有槽位失败时，创作者可以放弃失败槽位，只采纳成功的几张（`POST …/assets/:assetId/adopt-partial`）。被放弃槽位的执行记录保留作费用核对，不再影响整组状态。
 - 预算默认额度（无配置时）：平台每日 50 元、每人每日 5 元（`LLM_PLATFORM_DAILY_MILLI`、`LLM_USER_DAILY_MILLI`，单位毫元）。
 
 ## 已知问题

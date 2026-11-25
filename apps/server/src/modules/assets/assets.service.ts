@@ -39,7 +39,7 @@ import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
-import { ensureGenerationExecutions, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
+import { ensureGenerationExecutions, keptRuns, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
 import type { JobTransaction } from "@actiwave/db/jobs";
 import { BudgetError, reserveGeneration } from '@actiwave/db/budget';
 import { storage } from "../../infra/storage";
@@ -550,7 +550,7 @@ export class AssetsService implements OnModuleInit {
       const videoResume = asset.kind === 'video' && typeof p.vendorTaskId === 'string';
       if (asset.status !== 'failed' && !(videoResume && asset.status === 'generating')) throw new BadRequestException("仅失败的任务或已提交的视频可续查");
       await ensureGenerationExecutions(tx, asset);
-      const runs = await latestExecutions(tx, assetId);
+      const runs = keptRuns(asset.provenance, await latestExecutions(tx, assetId));
       if (runs.some(r => r.status === 'needs_reconciliation')) throw new ConflictException("渠道结果和费用待核对,请勿直接重试;确认后使用重新生成创建新任务");
       if (runs.some(r => r.status === 'running' || r.status === 'calling')) throw new ConflictException("任务仍在执行或等待恢复,请稍后刷新");
       for (const run of runs) {
@@ -565,7 +565,7 @@ export class AssetsService implements OnModuleInit {
           }).where(eq(cGenerationExecutions.id, run.id));
         }
       }
-      for (const run of await latestExecutions(tx, assetId)) {
+      for (const run of keptRuns(asset.provenance, await latestExecutions(tx, assetId))) {
         if (run.status !== 'succeeded') await this.quota.reserveGeneration(tx, run, asset.kind as 'image' | 'video');
       }
       await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
@@ -881,6 +881,39 @@ export class AssetsService implements OnModuleInit {
       return updated!;
     });
     return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [adopted]))[0]!) ?? '' };
+  }
+
+  /**
+   * 图组部分采纳(整改计划 2.1):放弃失败的槽位,只采纳成功的那几张。
+   * 失败槽位的执行记录和费用核对状态原样保留(对账不受影响),只是不再计入整组状态;
+   * 放弃后图组按剩余槽位重新同步为 ready,再走正常采纳回填。
+   */
+  async adoptPartial(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: true; url: string; dropped: string[] }> {
+    await this.assertOwnedProject(user, projectId);
+    const dropped = await db.transaction(async tx => {
+      const [asset] = await tx.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).for('update');
+      if (!asset) throw new NotFoundException("资产不存在(或不属于你)");
+      if (asset.status !== 'failed') throw new BadRequestException("只有失败的图组可以部分采纳");
+      const p = (asset.provenance ?? {}) as Record<string, unknown>;
+      const items = this.itemsOf(p);
+      if (items.length < 2) throw new BadRequestException("单张任务没有可部分采纳的内容,请重试或重新生成");
+      const runs = keptRuns(p, await latestExecutions(tx, assetId));
+      if (runs.some(r => ['queued', 'running', 'calling', 'submitted', 'materializing'].includes(r.status))) {
+        throw new ConflictException("还有槽位在生成,请等它结束后再操作");
+      }
+      const ok = new Set(runs.filter(r => r.status === 'succeeded').map(r => r.slot));
+      const keep = items.filter(i => ok.has(i.slot));
+      if (keep.length === 0) throw new BadRequestException("这一组没有成功的图,无法采纳");
+      const drop = items.filter(i => !ok.has(i.slot)).map(i => i.slot);
+      await tx.update(cAssets).set({
+        provenance: { ...p, items: keep, droppedSlots: [...(Array.isArray(p.droppedSlots) ? p.droppedSlots as string[] : []), ...drop] },
+        updatedAt: new Date(),
+      }).where(eq(cAssets.id, assetId));
+      await syncGenerationAsset(tx, assetId);
+      return drop;
+    });
+    const res = await this.adopt(user, projectId, assetId);
+    return { ...res, dropped };
   }
 
   // ---------- 资产库(ADR-025) ----------
@@ -1474,6 +1507,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(AssetBatchSchema)) input: AssetBatchInput,
   ) {
     return this.assets.generateBatch(user, id, input);
+  }
+
+  /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
+  @HttpCode(200)
+  @Post(":id/assets/:assetId/adopt-partial")
+  adoptPartial(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
+  ) {
+    return this.assets.adoptPartial(user, id, assetId);
   }
 
   @HttpCode(200)

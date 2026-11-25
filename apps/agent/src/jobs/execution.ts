@@ -16,6 +16,8 @@ import { log } from '../log';
 export interface ExecutionDeps {
   db: ActiwaveDb; queue: QueueAdapter; appSecret: string; storage: StorageAdapter;
   pollDelaySec?: number; timeoutMs?: number;
+  /** 同一图组内并发执行的槽位数(整改计划 2.1);缺省 3。视频每个资产只有一个执行,不受影响 */
+  slotConcurrency?: number;
   imageFactory?: typeof createImageGenerator;
   videoFactory?: typeof createVideoGenerator;
 }
@@ -203,8 +205,13 @@ export async function processGenerationJob(assetId: string, deps: ExecutionDeps,
     return { asset, runs };
   });
   if (!prepared) return;
-  for (const candidate of prepared.runs) {
-    const claimed = await claimExecution(deps.db, candidate.id);
-    if (claimed) await advance(claimed, prepared.asset, deps);
-  }
+  // 各槽位各自持有租约、各自写执行记录;整组状态由 syncGenerationAsset 在资产行锁内汇总,可以并发推进
+  const queue = [...prepared.runs];
+  const lanes = Math.max(1, Math.min(deps.slotConcurrency ?? 3, queue.length));
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    for (let candidate = queue.shift(); candidate; candidate = queue.shift()) {
+      const claimed = await claimExecution(deps.db, candidate.id);
+      if (claimed) await advance(claimed, prepared.asset, deps);
+    }
+  }));
 }

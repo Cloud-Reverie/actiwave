@@ -128,6 +128,23 @@ it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原�
   await expect(db.delete(cLlmProviders).where(eq(cLlmProviders.id, f.provider.id))).rejects.toThrow();
 });
 
+it('图组槽位并发执行,并发数受 slotConcurrency 限制(整改计划 2.1)', async () => {
+  const f = await fixture('image', { items: ['portrait', 'full_front', 'full_back', 'full_left', 'full_right'].map(slot => ({ slot, prompt: 'p' })) });
+  const generator = new MockImageGenerator();
+  const normal = generator.generate.bind(generator);
+  let inflight = 0, peak = 0;
+  vi.spyOn(generator, 'generate').mockImplementation(async req => {
+    peak = Math.max(peak, ++inflight);
+    await new Promise(r => setTimeout(r, 40));
+    inflight--;
+    return normal(req);
+  });
+  await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator, slotConcurrency: 3 });
+  expect(peak).toBe(3);
+  expect((await readAsset(f.asset.id)).status).toBe('ready');
+  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(5);
+});
+
 it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', async () => {
   const f = await fixture('image', { items: [{ slot: 'front', prompt: 'p' }, { slot: 'back', prompt: 'p' }] });
   const generator = new MockImageGenerator();

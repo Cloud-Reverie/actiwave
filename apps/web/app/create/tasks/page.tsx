@@ -301,6 +301,22 @@ function TaskDetail({ task }: { task: AssetTask }) {
   };
 
   const failedSlots = task.items?.filter((it) => it.error) ?? [];
+  const okSlots = task.items?.filter((it) => !it.error && it.url) ?? [];
+
+  /** 部分采纳:放弃失败槽位,成功的几张直接挂卡(失败槽位的费用核对不受影响) */
+  const adoptPartial = async () => {
+    setAdopting(true);
+    setActionError(null);
+    try {
+      await api.creatorAdoptPartial(task.projectId, task.id);
+      setAdopted(true);
+      await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "采纳失败");
+    } finally {
+      setAdopting(false);
+    }
+  };
 
   const rows: [string, ReactNode][] = [
     ["项目", task.projectTitle],
@@ -439,6 +455,33 @@ function TaskDetail({ task }: { task: AssetTask }) {
                   </li>
                 ))}
               </ul>
+            )}
+            {okSlots.length > 0 && task.entityName && (
+              <>
+                <div className="task-items">
+                  {okSlots.map((it) => (
+                    <figure key={it.slot} className="task-item">
+                      <a href={it.url ?? undefined} target="_blank" rel="noreferrer" className="task-output">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
+                        <img src={it.url!} alt={it.prompt.slice(0, 30)} />
+                      </a>
+                      <figcaption>{slotLabel(it.slot)}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="task-adopt-btn"
+                  disabled={adopting || adopted}
+                  onClick={adoptPartial}
+                >
+                  {adopted
+                    ? "已采纳成功的图 ✓"
+                    : adopting
+                      ? "采纳中…"
+                      : `只采纳成功的 ${okSlots.length} 张,挂到「${task.entityName}」(放弃失败的 ${failedSlots.length} 张)`}
+                </button>
+              </>
             )}
             <button
               type="button"

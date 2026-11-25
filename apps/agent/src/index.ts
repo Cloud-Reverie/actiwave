@@ -37,15 +37,24 @@ const appSecret = requiredEnv("APP_SECRET");
 // → 默认仓库根 var/storage,与 server 默认一致,dev 同机共享
 const storage = createStorage(process.env);
 
-const db = createDb(connectionString, 5); // 小池:worker 逐条消费,不需要 API 侧并发
+/** 正整数环境变量;缺省或非法时取默认值 */
+function intEnv(key: string, fallback: number): number {
+  const v = Number(process.env[key]);
+  return Number.isInteger(v) && v > 0 ? v : fallback;
+}
+// 渠道并发配额(整改计划 2.1):同时处理的图片任务数 × 每个图组内并发的槽位数 ≈ 同时在途的生图请求数
+const imageTeamSize = intEnv("AGENT_IMAGE_TEAM_SIZE", 2);
+const slotConcurrency = intEnv("AGENT_IMAGE_SLOT_CONCURRENCY", 3);
+
+const db = createDb(connectionString, 10); // 小池:图片任务 × 槽位并发 + 视频 + 恢复,单条执行内的写都是串行的
 const queue = createQueue(connectionString);
 
 await queue.start();
-await registerAssetGenerate({ db, queue, appSecret, storage });
+await registerAssetGenerate({ db, queue, appSecret, storage, slotConcurrency }, imageTeamSize);
 await registerAssetVideo({ db, queue, appSecret, storage });
 const stopRecovery = startRecovery({ db, queue });
 const stopHeartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB
-log.info(`workers 就绪:asset.generate · asset.video · storage=${storage.name}`);
+log.info(`workers 就绪:asset.generate(任务×${imageTeamSize},槽位×${slotConcurrency})· asset.video · storage=${storage.name}`);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {

@@ -82,6 +82,8 @@ export function EntityControls({
     status: string;
     url: string | null;
     slot?: string;
+    /** 失败原因(槽位产物的 error,旧单张任务取 meta.error) */
+    error?: string | null;
   } | null>(null);
   const queryClient = useQueryClient();
   // 设定集图组(imageset skill):单槽位重生成 + 全套生成(任务队列页查看/采纳)
@@ -191,18 +193,38 @@ export function EntityControls({
         url: null,
         slot: targetSlot,
       });
-      // 轮询(最多 60s;MVP 轮询,agent 队列版不变此接口)
-      for (let i = 0; i < 20; i++) {
-        await new Promise((r) => setTimeout(r, 3000));
-        const st = await api.creatorGetAsset(projectId, res.id);
-        setImage((prev) =>
-          prev ? { ...prev, status: st.status, url: st.url } : prev,
-        );
-        if (st.status === "ready" || st.status === "failed") break;
-      }
+      await pollPortrait(res.id);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "立绘生成失败");
       setImage(null);
+    }
+  };
+
+  /** 轮询单槽位任务(最多 90s;超时后可去任务队列页继续看) */
+  const pollPortrait = async (assetId: string) => {
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const st = await api.creatorGetAsset(projectId, assetId);
+      const error =
+        st.items?.find((it) => it.error)?.error ??
+        (typeof st.meta?.error === "string" ? st.meta.error : null);
+      setImage((prev) =>
+        prev ? { ...prev, status: st.status, url: st.url, error } : prev,
+      );
+      if (st.status === "ready" || st.status === "failed") break;
+    }
+  };
+
+  /** 重试这一张:只重跑失败的槽位(复用任务重试,预算重新预占) */
+  const retryPortrait = async () => {
+    if (!image) return;
+    setAiError(null);
+    try {
+      await api.creatorRetryAsset(projectId, image.assetId);
+      setImage({ ...image, status: "pending", url: null, error: null });
+      await pollPortrait(image.assetId);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "重试失败");
     }
   };
 
@@ -427,6 +449,17 @@ export function EntityControls({
             )}
           </div>
         )}
+      {image?.status === "failed" && (
+        <div className="entity-portrait">
+          <p className="form-error">
+            {image.slot ? `「${slotLabel(image.slot)}」` : "这张"}生成失败
+            {image.error ? `:${image.error}` : ""}
+          </p>
+          <button type="button" className="graph-btn" onClick={retryPortrait}>
+            重试这一张
+          </button>
+        </div>
+      )}
       <p className="graph-panel-hint dim">
         {profile.length} / 20000 · 修改后点保存落库
       </p>

@@ -285,6 +285,19 @@ export const assetAdoptEndpoint = defineEndpoint({
     extraErrors: { 404: "资产不存在或尚未生成完成" },
 });
 
+/** 图组部分采纳(整改计划 2.1):放弃失败槽位,只采纳成功的几张;失败槽位的费用核对不受影响 */
+export const assetAdoptPartialEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/assets/{assetId}/adopt-partial",
+  summary: "图组部分采纳:放弃失败槽位,成功的图回填到实体卡",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), assetId: z.uuid() },
+  response: z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }),
+  successStatus: 200,
+  extraErrors: { 400: "不是失败的图组或没有成功的槽位", 409: "还有槽位在生成" },
+});
+
 export const assetRetryEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/{assetId}/retry",
@@ -475,6 +488,7 @@ export const assetEndpoints = [
   assetVideoGenerateEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
+  assetAdoptPartialEndpoint,
   assetRetryEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,

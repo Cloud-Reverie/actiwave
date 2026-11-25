@@ -188,6 +188,7 @@ import {
   TaskQueueItemSchema,
   type TaskQueueItem,
   assetAdoptEndpoint,
+  assetAdoptPartialEndpoint,
   assetBeatListEndpoint,
   frameWallEndpoint,
   assetBatchEndpoint,
@@ -720,6 +721,11 @@ export const api = {
     ),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
+  /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
+  creatorAdoptPartial: (id: string, assetId: string): Promise<{ ok: boolean; url: string; dropped: string[] }> =>
+    request("POST", fillPath(assetAdoptPartialEndpoint.path, { id, assetId })).then((d) =>
+      z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }).parse(d),
+    ),
   creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
     request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),

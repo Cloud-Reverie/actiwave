@@ -67,12 +67,21 @@ export async function latestExecutions(tx: JobTransaction, assetId: string): Pro
   return [...latest.values()];
 }
 
+/** 图组的执行记录只保留 provenance.items 里仍在的槽位;单张任务(slot='')与无 items 的旧数据原样返回 */
+export function keptRuns<T extends { slot: string }>(provenance: unknown, runs: T[]): T[] {
+  const items = (provenance as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return runs;
+  const kept = new Set(items.map((i) => String((i as { slot?: unknown }).slot)));
+  return runs.filter((r) => r.slot === '' || kept.has(r.slot));
+}
+
 export async function syncGenerationAsset(tx: JobTransaction, assetId: string): Promise<void> {
   const [asset] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
   if (!asset) return;
-  const runs = await latestExecutions(tx, assetId);
-  if (!runs.length) return;
   const p = (asset.provenance ?? {}) as Record<string, unknown>;
+  // 图组只看 provenance.items 里仍保留的槽位:作者放弃失败槽位后(部分采纳),那些执行记录留作对账,不再左右整组状态
+  const runs = keptRuns(p, await latestExecutions(tx, assetId));
+  if (!runs.length) return;
   const single = runs.find(r => r.slot === '');
   const context = single?.context ?? runs.find(r => r.context)?.context;
   const applied = runs.map(r => r.input.appliedRequest).filter((value): value is Record<string, unknown> => !!value && typeof value === 'object');
