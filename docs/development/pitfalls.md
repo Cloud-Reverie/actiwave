@@ -319,7 +319,7 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 #### P-07 · 后台起的 dev 服务留孤儿进程占端口
 - 症状:端口被占,EADDRINUSE。
 - 根因:watch 管理器的子进程杀不干净(尤其父进程被 kill -9)。
-- 对策:`run.sh stop` 按 PID+端口双杀;手动 `lsof -ti :3001 | xargs kill -9`。
+- 对策:`run.sh stop` 先收集整棵进程树再停(TERM,5 秒后 KILL),并扫描「父进程是 launchd、工作目录在 `code/` 内」的孤儿,最后按端口兜底(2026-11-25 起;此前只杀父进程和端口,turbo 与 tsup watch 会整棵留下,一次实测 53 个、约 5.8GB)。手动排查:`ps -Ao pid,ppid,command | awk '$2==1'`。
 
 #### P-08 · Next dev 长跑后整站不水合
 - 症状:页面纯 SSR 壳,连 dev tools 按钮都没有;常出现在连续改多个文件 + 有孤儿进程时。
@@ -333,7 +333,7 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 #### P-23 · dev 孤儿进程多写者竞争,坏 emit 的真凶
 - 症状:dist 里参数装饰器(__param)与 design:paramtypes 整体缺失、装饰器 emit 半截;重启/重建后时好时坏;api tsup watch 报 rollup nullish 错。
 - 根因:run.sh start 失败路径会 do_stop,但极端时序下 `node scripts/dev.mjs`(tsc watch + node watch)与 tsup watch 孤儿残留;多个 watch 同时写同一 dist 目录,产物互相覆盖/截断。ps 里同刻可见 5 个 dev.mjs。
-- 对策:排障先 `ps aux | grep dev.mjs`(连同 tsup),`pkill -9 -f "scripts/dev.mjs"` 清场;然后 rm -rf 全部 dist + .next + .turbo 冷构建(顺序:stop → kill → clean → build → start,勿链式一锅端);验证产物含 `__param`(Nest 参数装饰器)再起栈。run.sh 的 stop 已杀 PID+端口,但不认非本会话孤儿——长会话排障先看进程表。
+- 对策:排障先 `ps aux | grep dev.mjs`(连同 tsup),`pkill -9 -f "scripts/dev.mjs"` 清场;然后 rm -rf 全部 dist + .next + .turbo 冷构建(顺序:stop → kill → clean → build → start,勿链式一锅端);验证产物含 `__param`(Nest 参数装饰器)再起栈。run.sh 的 stop 现在会按进程树停,并清理工作目录在 `code/` 内的孤儿(见 P-07);手工 `node`/`next dev` 起在其他端口的进程不在 APP_PORTS 内,仍要看进程表。
 
 #### P-24 · dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢
 - 症状:本地 dev 栈(:3002)运行期间跑 `next build`,之后浏览器访问页面 CSS 全部失效(裸 HTML/黑屏),HMR 也不会自愈;服务端 SSR 输出正常,纯前端资源坏。

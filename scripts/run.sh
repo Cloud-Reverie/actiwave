@@ -13,7 +13,7 @@
 #
 # action:
 #   start    启动(已在运行则拒绝)
-#   stop     停止(local:杀 PID+端口兜底;docker:compose down,数据卷保留)
+#   stop     停止(local:按进程树停 + 孤儿与端口兜底;docker:compose down,数据卷保留)
 #   restart  stop + start
 #   test     跑全仓测试(仅 local;e2e 自动用独立 actiwave_test 开发库)
 #   deploy   发布到远端生产(转调 scripts/deploy.sh;服务器地址用 --server= 指定,
@@ -101,23 +101,66 @@ is_running_local() {
   curl -sf -o /dev/null http://localhost:3001/api/health
 }
 
+# 进程树:先收集全部后代(叶子在前),父进程一死子进程就改挂 launchd,之后再也找不回来
+tree_pids() {
+  local pid=$1 child
+  for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+    tree_pids "$child"
+  done
+  echo "$pid"
+}
+
+# 先 TERM 整棵树让 watcher 自行收尾,5 秒后仍在的再 KILL
+kill_pids() {
+  (( $# )) || return 0
+  kill "$@" 2>/dev/null || true
+  local i alive
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    alive=()
+    for p in "$@"; do kill -0 "$p" 2>/dev/null && alive+=("$p"); done
+    (( ${#alive[@]} )) || return 0
+    sleep 0.5
+  done
+  kill -9 "${alive[@]}" 2>/dev/null || true
+}
+
+# 孤儿兜底:父进程已是 launchd(ppid=1)、工作目录在本仓库内的开发进程(旧版 stop 留下的 turbo、tsup --watch 等)
+orphan_pids() {
+  local pid cwd
+  for pid in $(ps -Ao pid=,ppid=,command= | awk '$2 == 1 && $3 ~ /(node|turbo|esbuild)$/ { print $1 }'); do
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    if [[ "$cwd" == "$ROOT" || "$cwd" == "$ROOT"/* ]]; then tree_pids "$pid"; fi
+  done
+  return 0
+}
+
 do_stop_local() {
-  local killed=()
+  local killed=() pids=()
   if [[ -f "$PID_FILE" ]]; then
     for pid in $(cat "$PID_FILE"); do
       if kill -0 "$pid" 2>/dev/null; then
-        kill -9 "$pid" 2>/dev/null || true
+        pids+=($(tree_pids "$pid"))
         killed+=("pid:$pid")
       fi
     done
     rm -f "$PID_FILE"
   fi
+  # 后台启动的 pnpm dev 本身也挂在 launchd 下,扫描会再遇到它:已在 PID 文件那棵树里的不重复计
+  local orphans=() o
+  for o in $(orphan_pids); do
+    [[ " ${pids[*]-} " == *" $o "* ]] || orphans+=("$o")
+  done
+  if (( ${#orphans[@]} )); then
+    pids+=("${orphans[@]}")
+    killed+=("孤儿进程 ${#orphans[@]} 个")
+  fi
+  (( ${#pids[@]} )) && kill_pids "${pids[@]}"
   # 端口兜底:pnpm dev 的子进程可能比父进程活得久(踩过)
   for port in "${APP_PORTS[@]}"; do
-    local pids
-    pids="$(lsof -ti :"$port" 2>/dev/null || true)"
-    if [[ -n "$pids" ]]; then
-      echo "$pids" | xargs kill -9 2>/dev/null || true
+    local port_pids
+    port_pids="$(lsof -ti :"$port" -sTCP:LISTEN 2>/dev/null || true)"
+    if [[ -n "$port_pids" ]]; then
+      kill_pids $port_pids
       killed+=(":${port}")
     fi
   done
