@@ -528,3 +528,39 @@ describe("validateShotChoices 进镜效果", () => {
     expect(issues[2]!.message).toContain("类型");
   });
 });
+
+describe("validateShotChoices 选项出现条件(ADR-057)", () => {
+  const variables = [
+    { key: "trust", type: "number" as const, initial: 0 },
+    { key: "hasNote", type: "boolean" as const, initial: false },
+  ];
+  const shotWith = (options: unknown[]) =>
+    Shot.parse({
+      id: "s1",
+      beats: [{ id: "beat_1", description: "开场" }],
+      choices: [{ id: "ch_1", anchorBeat: "beat_1", options }],
+    });
+
+  it("有无条件兜底选项、条件引用合法 → 不报错;lockedDisplay/lockedHint 可解析", () => {
+    const shot = shotWith([
+      { id: "o1", label: "出示手稿", condition: { var: "hasNote", op: "eq", value: true }, lockedHint: "需要手稿" },
+      { id: "o2", label: "坦白", condition: { var: "trust", op: "gte", value: 3 }, lockedDisplay: "hide" },
+      { id: "o3", label: "沉默" },
+    ]);
+    expect(shot.choices![0]!.options[1]!.lockedDisplay).toBe("hide");
+    expect(validateShotChoices(shot, { variables, shotIds: new Set(["s1"]) })).toEqual([]);
+  });
+
+  it("所有选项都带条件 → 拦保存;条件引用未声明变量或类型不符 → 拦保存", () => {
+    const shot = shotWith([
+      { id: "o1", label: "出示手稿", condition: { var: "ghost", op: "eq", value: true } },
+      { id: "o2", label: "坦白", condition: { var: "trust", op: "gte", value: "高" } },
+    ]);
+    const issues = validateShotChoices(shot, { variables, shotIds: new Set(["s1"]) });
+    expect(issues.map((i) => i.message).join("\n")).toMatch(/未声明[\s\S]*类型[\s\S]*至少要有一个不设出现条件/);
+  });
+
+  it("lockedHint 超过 60 字 → schema 拒绝", () => {
+    expect(() => shotWith([{ id: "o1", label: "a", lockedHint: "字".repeat(61) }, { id: "o2", label: "b" }])).toThrow();
+  });
+});

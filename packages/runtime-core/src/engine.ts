@@ -16,6 +16,7 @@ import {
   type Beat,
   type BeatTransition,
   type ChoiceCard,
+  type ChoiceOption,
   type Condition,
   type DialogueLine,
   type Graph,
@@ -147,7 +148,7 @@ export type EngineCommand =
       /** 入场过渡(缺省字段归一为 fade) */
       transition: BeatTransition;
     }
-  | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: { id: string; label: string }[] }
+  | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: ChoiceView[] }
   | { type: "END"; endingShot: string; title?: string };
 
 export type EngineEvent =
@@ -408,6 +409,28 @@ function routeFromShot(
   return enterShot(state, bundle, storylineId, target.shot);
 }
 
+/** 选择卡上的一个选项(ADR-057):locked=出现条件未满足,置灰显示 hint;隐藏的选项不下发 */
+export interface ChoiceView {
+  id: string;
+  label: string;
+  locked: boolean;
+  hint?: string;
+}
+
+/** 未满足条件时的默认提示 */
+export const LOCKED_HINT_DEFAULT = "条件未满足";
+
+const optionOpen = (o: ChoiceOption, vars: Record<string, VarValue>) => !o.condition || evalCondition(o.condition, vars);
+
+function showChoices(shotId: string, card: ChoiceCard, vars: Record<string, VarValue>): EngineCommand {
+  const options = card.options.flatMap((o): ChoiceView[] => {
+    if (optionOpen(o, vars)) return [{ id: o.id, label: o.label, locked: false }];
+    if (o.lockedDisplay === "hide") return [];
+    return [{ id: o.id, label: o.label, locked: true, hint: o.lockedHint?.trim() || LOCKED_HINT_DEFAULT }];
+  });
+  return { type: "SHOW_CHOICES", shot: shotId, cardId: card.id, narration: card.narration, options };
+}
+
 /** 拍播完:若有锚定本拍的选择卡则弹出等待,否则推进下一拍/路由出边 */
 function afterBeat(state: EngineState, bundle: PlayBundle): StepResult {
   const { shot: shotId, beatIndex } = state.position!;
@@ -417,15 +440,7 @@ function afterBeat(state: EngineState, bundle: PlayBundle): StepResult {
   if (card) {
     return {
       state: { ...state, phase: "choices", pendingCardId: card.id },
-      commands: [
-        {
-          type: "SHOW_CHOICES",
-          shot: shotId,
-          cardId: card.id,
-          narration: card.narration,
-          options: card.options.map((o) => ({ id: o.id, label: o.label })),
-        },
-      ],
+      commands: [showChoices(shotId, card, state.vars)],
     };
   }
   if (beatIndex + 1 < shot.beats.length) {
@@ -501,7 +516,8 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
       const shot = bundle.shots[state.position.shot]!;
       const card = (shot.choices ?? []).find((c) => c.id === state.pendingCardId);
       const option = card?.options.find((o) => o.id === event.optionId);
-      if (!option) return { state, commands: [] };
+      // 锁定的选项(含被隐藏的)不可选:忽略事件,状态不变(ADR-057)
+      if (!option || !optionOpen(option, state.vars)) return { state, commands: [] };
       const vars = { ...state.vars };
       applyEffects(vars, option.effects, declMap(bundle));
       const next: EngineState = { ...state, vars, phase: "beat" };
@@ -568,15 +584,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
       if (!card) return null;
       return {
         state,
-        commands: [
-          {
-            type: "SHOW_CHOICES",
-            shot: shot.id,
-            cardId: card.id,
-            narration: card.narration,
-            options: card.options.map((o) => ({ id: o.id, label: o.label })),
-          },
-        ],
+        commands: [showChoices(shot.id, card, state.vars)],
       };
     }
     case "ended":

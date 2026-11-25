@@ -277,7 +277,7 @@ export function extractMentions(text: string): string[] {
 // ---------- 交互选择(ADR-023):beat 播完弹出 叙述+选项;选项=变量效果+可选跳转 ----------
 
 /** 选择选项:label 游戏内按钮文案;effects 执行的变量写操作;goto 目标分镜(缺省顺序继续);
- *  condition 选项显示门槛(schema 预留,MVP 运行时不求值、UI 不开放) */
+ *  condition 出现条件(ADR-057):不满足时按 lockedDisplay 置灰(缺省)或隐藏,置灰时显示 lockedHint */
 export const ChoiceOption = z
   .object({
     id: EntityId,
@@ -285,6 +285,8 @@ export const ChoiceOption = z
     effects: z.array(VarEffect).default([]),
     goto: EntityId.optional(),
     condition: Condition.optional(),
+    lockedDisplay: z.enum(["disable", "hide"]).optional(),
+    lockedHint: z.string().max(60).optional(),
   })
   .strict();
 export type ChoiceOption = z.infer<typeof ChoiceOption>;

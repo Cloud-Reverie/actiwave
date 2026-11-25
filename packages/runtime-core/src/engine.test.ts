@@ -362,6 +362,52 @@ describe("选择卡(ADR-023 语义)", () => {
   });
 });
 
+describe("选项出现条件(ADR-057)", () => {
+  /** 在 s1 的选择卡上追加:置灰选项(hp≥100 才可选)与隐藏选项(trust≥5 才出现) */
+  const gatedBundle = (lockedHint?: string) => {
+    const b = singleLineBundle();
+    b.shots.s1!.choices![0]!.options.push(
+      { id: "optLocked", label: "强闯", effects: [], condition: { var: "hp", op: "gte", value: 200 }, ...(lockedHint ? { lockedHint } : {}) },
+      { id: "optHidden", label: "秘密", effects: [], condition: { var: "trust", entity: "gu", op: "gte", value: 5 }, lockedDisplay: "hide" },
+    );
+    return b;
+  };
+
+  it("未满足:置灰带提示(缺省文案),隐藏的不下发;满足条件的选项 locked=false", () => {
+    const out = drive(gatedBundle(), [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const cmd = out.commands[0]!;
+    if (cmd.type !== "SHOW_CHOICES") throw new Error("应弹出选择卡");
+    expect(cmd.options).toEqual([
+      { id: "optA", label: "深入查案", locked: false },
+      { id: "optB", label: "谨慎撤退", locked: false },
+      { id: "optLocked", label: "强闯", locked: true, hint: "条件未满足" },
+    ]);
+    const custom = drive(gatedBundle("体力不足"), [{ type: "ADVANCE" }, { type: "ADVANCE" }]).commands[0]!;
+    if (custom.type === "SHOW_CHOICES") expect(custom.options[2]!.hint).toBe("体力不足");
+  });
+
+  it("选锁定或隐藏的选项 → 忽略,状态不变、零指令", () => {
+    const b = gatedBundle();
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    for (const optionId of ["optLocked", "optHidden"]) {
+      const picked = transition(out.state, { type: "SELECT_OPTION", optionId }, b);
+      expect(picked.state).toBe(out.state);
+      expect(picked.commands).toEqual([]);
+    }
+  });
+
+  it("条件满足后出现并可选;读档重发选择卡时按当前变量重新求值", () => {
+    const b = gatedBundle();
+    const out = drive(b, [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
+    const state = { ...out.state, vars: { ...out.state.vars, "gu.trust": 5 } };
+    const restored = deserialize(JSON.parse(JSON.stringify(serialize(state))), b)!;
+    const cmd = restored.commands[0]!;
+    if (cmd.type !== "SHOW_CHOICES") throw new Error("应重发选择卡");
+    expect(cmd.options.find((o) => o.id === "optHidden")).toEqual({ id: "optHidden", label: "秘密", locked: false });
+    expect(transition(restored.state, { type: "SELECT_OPTION", optionId: "optHidden" }, b).commands[0]!.type).toBe("RENDER_BEAT");
+  });
+});
+
 describe("边路由与结局", () => {
   it("守卫边按序求值:hp≥50 → endA;兜底边 → s2 → endB", () => {
     const b = singleLineBundle();

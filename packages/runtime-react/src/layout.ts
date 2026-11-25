@@ -92,6 +92,7 @@ export const compactOverrides: Styles = {
   choiceBox: { gap: 6 },
   choiceBtn: { minHeight: 40, padding: "8px 12px", fontSize: 14, lineHeight: 1.45, borderRadius: 9 },
   choiceBtnHover: { minHeight: 40, padding: "8px 12px", fontSize: 14, lineHeight: 1.45, borderRadius: 9 },
+  choiceBtnLocked: { minHeight: 40, padding: "8px 12px", fontSize: 14, lineHeight: 1.45, borderRadius: 9 },
 
   selectLayer: { justifyContent: "center", gap: 10, paddingTop: safe.top("44px"), paddingBottom: safe.bottom("8px") },
   selectPrompt: { fontSize: 15, letterSpacing: 2, lineHeight: 1.5, padding: "0 64px", textAlign: "center", ...clampLines(2) },

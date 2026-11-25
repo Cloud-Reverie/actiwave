@@ -7,6 +7,7 @@
  * 编辑模型:草稿 + 顶栏保存(PATCH);双击单元格 → SideSheet 只编辑该拍该列,
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
+import { ConditionEditor } from "../../condition-editor";
 import {
   useCreatorAssetFiles,
   useCreatorAssetVideo,
@@ -244,6 +245,7 @@ function ChoiceCardNode({ data }: NodeProps) {
         {d.card.options.map((opt, i) => (
           <li key={opt.id}>
             <span className="choice-opt-no">{i + 1}</span>
+            {opt.condition && <span title={opt.lockedDisplay === "hide" ? "有出现条件,不满足时隐藏" : "有出现条件,不满足时置灰"}>🔒</span>}
             {opt.label}
             {opt.goto && <em className="choice-goto"> → {opt.goto}</em>}
             {opt.effects.length > 0 && (
@@ -1478,9 +1480,12 @@ function ChoiceControls({
     onPreview({ ...card, narration, options });
     // 本地编辑一变就回传,画布变量卡实时增减;card 引用稳定(props),无需进 deps
   }, [narration, options]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** ADR-057:每张卡至少一个无条件选项,否则条件都不满足时玩家卡死(服务端同样拦) */
+  const allGated = options.every((o) => o.condition);
   const invalid =
     options.some((o) => !o.label.trim()) ||
     options.length < 2 ||
+    allGated ||
     options.some((o) => effectsInvalid(o.effects, variables));
 
   const patchOption = (id: string, patch: Partial<ChoiceOption>) =>
@@ -1527,6 +1532,45 @@ function ChoiceControls({
             variables={variables}
             onChange={(effects) => patchOption(opt.id, { effects })}
           />
+          <div className="graph-panel-field">
+            出现条件{opt.condition ? "" : "(可选,不设则总是可选)"}
+            <ConditionEditor
+              value={opt.condition}
+              variables={variables}
+              addPlaceholder="选择变量,满足时才可选…"
+              removeTitle="移除条件(总是可选)"
+              onChange={(condition) =>
+                patchOption(opt.id, condition
+                  ? { condition }
+                  : { condition: undefined, lockedDisplay: undefined, lockedHint: undefined })
+              }
+            />
+            {opt.condition && (
+              <div className="graph-panel-row">
+                <Select<"disable" | "hide">
+                  value={opt.lockedDisplay ?? "disable"}
+                  onChange={(lockedDisplay) =>
+                    patchOption(opt.id, {
+                      lockedDisplay: lockedDisplay === "disable" ? undefined : lockedDisplay,
+                      ...(lockedDisplay === "hide" ? { lockedHint: undefined } : {}),
+                    })
+                  }
+                  options={[
+                    { value: "disable", label: "不满足时置灰" },
+                    { value: "hide", label: "不满足时隐藏" },
+                  ]}
+                />
+                {(opt.lockedDisplay ?? "disable") === "disable" && (
+                  <input
+                    maxLength={60}
+                    placeholder="置灰提示(缺省「条件未满足」)"
+                    value={opt.lockedHint ?? ""}
+                    onChange={(e) => patchOption(opt.id, { lockedHint: e.target.value || undefined })}
+                  />
+                )}
+              </div>
+            )}
+          </div>
           <label className="graph-panel-field">
             选后跳转
             <Select
@@ -1562,9 +1606,11 @@ function ChoiceControls({
           className="graph-btn primary"
           disabled={!dirty || invalid}
           title={
-            invalid
-              ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配"
-              : undefined
+            allGated
+              ? "至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走"
+              : invalid
+                ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配"
+                : undefined
           }
           onClick={() =>
             onCommit({ ...card, narration: narration.trim(), options })
@@ -1580,6 +1626,9 @@ function ChoiceControls({
           删除选择卡
         </button>
       </div>
+      {allGated && (
+        <p className="form-error">至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走。</p>
+      )}
       <p className="graph-panel-hint dim">
         选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。
       </p>

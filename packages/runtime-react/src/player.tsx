@@ -780,19 +780,28 @@ function GameScreen({
           <div style={s.choiceCard}>
             {cmd.narration ? <p style={s.choiceNarration}>{cmd.narration}</p> : null}
             <div style={s.choiceBox}>
-              {cmd.options.map((o) => (
-                <button
-                  type="button"
-                  key={o.id}
-                  style={hoverOptionId === o.id ? s.choiceBtnHover : s.choiceBtn}
-                  onMouseEnter={() => setHoverOptionId(o.id)}
-                  onMouseLeave={() => setHoverOptionId((cur) => (cur === o.id ? null : cur))}
-                  onClick={() => onSelectOption(o.id)}
-                >
-                  <span style={s.choiceBullet}>▸</span>
-                  {o.label}
-                </button>
-              ))}
+              {cmd.options.map((o) =>
+                o.locked ? (
+                  // 条件未满足(ADR-057):置灰不可选,显示作者写的提示
+                  <button type="button" key={o.id} style={s.choiceBtnLocked} disabled aria-disabled="true">
+                    <span style={s.choiceBullet}>🔒</span>
+                    {o.label}
+                    {o.hint ? <span style={s.choiceHint}>{o.hint}</span> : null}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    key={o.id}
+                    style={hoverOptionId === o.id ? s.choiceBtnHover : s.choiceBtn}
+                    onMouseEnter={() => setHoverOptionId(o.id)}
+                    onMouseLeave={() => setHoverOptionId((cur) => (cur === o.id ? null : cur))}
+                    onClick={() => onSelectOption(o.id)}
+                  >
+                    <span style={s.choiceBullet}>▸</span>
+                    {o.label}
+                  </button>
+                ),
+              )}
             </div>
           </div>
         </div>

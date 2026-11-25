@@ -86,7 +86,8 @@ export function recordProgress(
   const line = after.storylineId ? bundle.storylines.find((s) => s.id === after.storylineId) : undefined;
 
   // 选项
-  if (event.type === "SELECT_OPTION" && before?.position) {
+  // 引擎忽略的选择(锁定选项,ADR-057)原样返回状态,不算选过
+  if (event.type === "SELECT_OPTION" && before?.position && after !== before) {
     const key = `${before.position.shot}:${event.optionId}`;
     if (!progress.choices.includes(key)) edit().choices = add(next.choices, key);
   }

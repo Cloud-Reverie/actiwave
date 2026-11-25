@@ -326,6 +326,15 @@ function checkShotChoices(
         issues.push({ at: oat, message: `跳转目标分镜 "${opt.goto}" 不存在(或不在本剧情流中)` });
       }
       checkEffectList(opt.effects, oat);
+      if (opt.condition) {
+        walkCondition(opt.condition, `${oat}.condition`, (leaf, leafPath) => {
+          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
+        });
+      }
+    }
+    // 出现条件(ADR-057):至少留一个无条件选项,否则所有条件都不满足时玩家卡死
+    if (card.options.length > 0 && card.options.every((o) => o.condition)) {
+      issues.push({ at, message: "每张选择卡至少要有一个不设出现条件的选项(否则条件都不满足时玩家无路可走)" });
     }
   }
   return issues;

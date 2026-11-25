@@ -48,19 +48,24 @@ interface LineView {
 const nodeOfShot = (graph: Graph, shotId: string) =>
   graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
 
-/** 选择卡选项的跳转 → 选择线（与编辑器 `choice:${optionId}` 一致） */
-function choiceEdgesOf(bundle: PlayBundle, graph: Graph): ChoiceEdge[] {
+/**
+ * 选择卡选项的跳转 → 选择线（与编辑器 `choice:${optionId}` 一致）。
+ * gated：带出现条件的选项（ADR-057）对应的选择线 id，与守卫边一样，只经由它们到达的幕算未解锁。
+ */
+function choiceEdgesOf(bundle: PlayBundle, graph: Graph): { edges: ChoiceEdge[]; gated: Set<string> } {
   const out: ChoiceEdge[] = [];
+  const gated = new Set<string>();
   for (const node of graph.nodes) {
     if (node.kind !== "shot") continue;
     for (const card of bundle.shots[node.shot]?.choices ?? []) {
       for (const o of card.options) {
         const to = o.goto ? nodeOfShot(graph, o.goto) : undefined;
         if (to) out.push({ id: `choice:${o.id}`, from: node.id, to: to.id, label: o.label });
+        if (to && o.condition) gated.add(`choice:${o.id}`);
       }
     }
   }
-  return out;
+  return { edges: out, gated };
 }
 
 function buildLineView(
@@ -75,9 +80,12 @@ function buildLineView(
   const { graph } = line;
   const visited = new Set(progress.visitedShots);
   const taken = new Set(progress.takenLinks);
-  const choices = choiceEdgesOf(bundle, graph);
-  // 只经由带条件的图边才能到达 = 未解锁（没走到时显示锁）
-  const unguardedIn = new Set<string>([...graph.edges.filter((e) => !e.guard).map((e) => e.to), ...choices.map((c) => c.to)]);
+  const { edges: choices, gated } = choiceEdgesOf(bundle, graph);
+  // 只经由带条件的图边或带条件的选项才能到达 = 未解锁（没走到时显示锁）
+  const unguardedIn = new Set<string>([
+    ...graph.edges.filter((e) => !e.guard).map((e) => e.to),
+    ...choices.filter((c) => !gated.has(c.id)).map((c) => c.to),
+  ]);
   const views = new Map<string, NodeView>();
   for (const n of graph.nodes) {
     if (n.kind === "start") continue;

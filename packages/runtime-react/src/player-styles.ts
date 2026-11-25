@@ -77,6 +77,9 @@ export function makePlayerStyles(t: PlayerTokens): Styles {
     choiceBtn: { ...choiceBtnBase, color: t.ink, background: glass(0.06), border: `1px solid ${glass(0.14)}` },
     choiceBtnHover: { ...choiceBtnBase, color: t.inkStrong, background: hl(0.14), border: `1px solid ${t.hl}` },
     choiceBullet: { color: t.hl, flexShrink: 0 },
+    /** 条件未满足的选项(ADR-057):置灰不可点,下方一行提示 */
+    choiceBtnLocked: { ...choiceBtnBase, color: t.inkFaint, background: glass(0.03), border: `1px dashed ${glass(0.14)}`, cursor: "not-allowed", flexWrap: "wrap" },
+    choiceHint: { flexBasis: "100%", fontSize: "0.82em", color: t.inkMute, paddingLeft: "1.4em" },
 
     // 选角画面
     selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: t.selectBg },

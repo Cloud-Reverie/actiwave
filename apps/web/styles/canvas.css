@@ -877,8 +877,32 @@
 
 .graph-guard-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* 变量名常较长(实体变量 jiang_sheng.courage):变量下拉独占一行,算子、值、移除在第二行 */
+.graph-guard-row > :first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.graph-guard-row > button {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}
+
+.graph-guard-row > .select-field:not(:first-child) {
+  flex: 0 0 76px;
+  width: 76px;
+}
+
+.graph-guard-row > input:not([type="checkbox"]) {
+  flex: 1 1 64px;
+  width: auto;
+  min-width: 56px;
 }
 
 .graph-error {

@@ -6,27 +6,9 @@
  */
 import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Condition, VariableDecl } from "@actiwave/dsl";
-import { Select } from "@/components/select";
+import { ConditionEditor } from "./condition-editor";
 import { useState } from "react";
 
-const OPS_BY_TYPE: Record<string, Array<{ value: string; text: string }>> = {
-  number: [
-    { value: "eq", text: "=" },
-    { value: "ne", text: "≠" },
-    { value: "gt", text: ">" },
-    { value: "gte", text: "≥" },
-    { value: "lt", text: "<" },
-    { value: "lte", text: "≤" },
-  ],
-  boolean: [
-    { value: "eq", text: "=" },
-    { value: "ne", text: "≠" },
-  ],
-  string: [
-    { value: "eq", text: "=" },
-    { value: "ne", text: "≠" },
-  ],
-};
 
 /** 侧滑面板业务控件 · 添加分镜(已有列表选点 + 快速新建);容器是通用 SideSheet */
 export function ShotControls({
@@ -242,20 +224,7 @@ export function EdgeEditPanel({
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const leaf = guard && "var" in guard ? guard : undefined;
-  const decl = variables.find((v) => v.key === leaf?.var);
-  const varType = decl?.type ?? "number";
   const [labelDraft, setLabelDraft] = useState(label);
-
-  const ops = OPS_BY_TYPE[varType] ?? OPS_BY_TYPE.number!;
-
-  const setGuard = (varKey: string) => {
-    const d = variables.find((v) => v.key === varKey);
-    const type = d?.type ?? "number";
-    const op = type === "number" ? "gte" : "eq";
-    const value = type === "number" ? d?.initial ?? 0 : type === "boolean" ? d?.initial ?? true : String(d?.initial ?? "");
-    onPatch({ guard: { var: varKey, op, value } });
-  };
 
   return (
     <div className="graph-panel">
@@ -274,63 +243,13 @@ export function EdgeEditPanel({
         />
       </label>
       <label className="graph-panel-field">
-        <span>守卫{leaf ? "" : "(可选)"}</span>
-        {leaf ? (
-          <div className="graph-guard-row">
-            <Select value={leaf.var ?? ""} onChange={setGuard} options={variables.map((v) => ({ value: v.key, label: v.key }))} />
-            <Select<NonNullable<typeof leaf.op>>
-              value={leaf.op ?? "eq"}
-              onChange={(op) =>
-                onPatch({
-                  guard: { var: leaf.var, op, value: leaf.value },
-                })
-              }
-              options={ops.map((o) => ({ value: o.value as NonNullable<typeof leaf.op>, label: o.text }))}
-            />
-            {varType === "number" && (
-              <input
-                type="number"
-                value={Number(leaf.value)}
-                onChange={(e) =>
-                  onPatch({ guard: { var: leaf.var, op: leaf.op, value: Number(e.target.value) || 0 } })
-                }
-              />
-            )}
-            {varType === "boolean" && (
-              <input
-                type="checkbox"
-                checked={Boolean(leaf.value)}
-                onChange={(e) => onPatch({ guard: { var: leaf.var, op: "eq", value: e.target.checked } })}
-              />
-            )}
-            {varType === "string" && (
-              <input
-                value={String(leaf.value)}
-                maxLength={100}
-                onChange={(e) => onPatch({ guard: { var: leaf.var, op: leaf.op, value: e.target.value } })}
-              />
-            )}
-            <button
-              type="button"
-              className="graph-btn ghost"
-              title="移除守卫(变为无条件兜底边)"
-              onClick={() => onPatch({ guard: undefined })}
-            >
-              ✕
-            </button>
-          </div>
-        ) : variables.length > 0 ? (
-          <div className="graph-guard-row">
-            <Select
-              value=""
-              placeholder="选择变量添加条件…"
-              onChange={(key) => key && setGuard(key)}
-              options={variables.map((v) => ({ value: v.key, label: `${v.key}(${v.type})` }))}
-            />
-          </div>
-        ) : (
-          <p className="graph-panel-hint">作品还没有声明变量,先在作品详情里添加。</p>
-        )}
+        <span>守卫{guard ? "" : "(可选)"}</span>
+        <ConditionEditor
+          value={guard}
+          variables={variables}
+          onChange={(next) => onPatch({ guard: next })}
+          removeTitle="移除守卫(变为无条件兜底边)"
+        />
       </label>
       <div className="graph-panel-actions">
         <button type="button" className="graph-btn danger" onClick={onDelete}>
