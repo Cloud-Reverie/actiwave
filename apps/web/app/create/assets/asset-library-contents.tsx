@@ -7,6 +7,9 @@ import {
   CollectionControls,
   useCollectionPreferences,
 } from "@/components/collection-controls";
+
+const KIND_LABEL: Record<string, string> = { image: "图片", video: "视频", audio: "音频" };
+
 export function AssetLibraryContents({
   title,
   files,
@@ -162,7 +165,12 @@ export function AssetLibraryContents({
               className="asset-content-card"
             >
               <div className="proj-card-cover-wrap">
-                {f.kind === "video" && f.url ? (
+                {f.kind === "audio" && f.url ? (
+                  <div className="proj-card-cover fallback asset-audio-cover">
+                    <span aria-hidden>♪</span>
+                    <audio src={f.url} controls preload="none" />
+                  </div>
+                ) : f.kind === "video" && f.url ? (
                   <video
                     className="proj-card-cover"
                     src={f.url}
@@ -193,7 +201,7 @@ export function AssetLibraryContents({
                 </p>
                 <p className="proj-card-meta">
                   <span className="proj-pill">
-                    {f.kind === "video" ? "视频" : "图片"}
+                    {KIND_LABEL[f.kind] ?? "其他"}
                   </span>
                   <span>{f.source === "upload" ? "手动上传" : "AI 生成"}</span>
                 </p>
@@ -219,7 +227,7 @@ export function AssetLibraryContents({
                   {f.name}
                   <small className="asset-table-path">{f.path}</small>
                 </td>
-                <td>{f.kind === "video" ? "视频" : "图片"}</td>
+                <td>{KIND_LABEL[f.kind] ?? "其他"}</td>
                 <td>{f.source === "upload" ? "上传" : "AI 生成"}</td>
                 <td>{fileActions(f)}</td>
               </tr>

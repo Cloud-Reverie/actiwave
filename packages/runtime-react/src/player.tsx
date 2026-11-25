@@ -223,11 +223,26 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
     [fromCheckpoint, state, view],
   );
 
-  // BGM:bgmUrl 变化时切曲(静音由 muted 控制)
-  const bgmUrl = view?.kind === "beat" ? view.cmd.bgmUrl : undefined;
+  // BGM:只有「拍」决定曲目(该镜没配 BGM 即停);选择卡弹出时沿用当前曲目,不中断;
+  // 离开游戏(标题、剧情回廊)时停。同一曲目跨镜不重新起播。静音由 muted 控制。
+  const beatBgm = view?.kind === "beat" ? (view.cmd.bgmUrl ?? null) : undefined;
+  const [bgmUrl, setBgmUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (screen === "title" || screen === "gallery") setBgmUrl(null);
+    else if (screen === "game" && beatBgm !== undefined) setBgmUrl(beatBgm);
+  }, [screen, beatBgm]);
   useEffect(() => {
     const el = audioRef.current;
-    if (!el || !bgmUrl) return;
+    if (!el) return;
+    if (!bgmUrl) {
+      if (el.dataset.url) {
+        el.pause();
+        el.removeAttribute("src");
+        el.load();
+        delete el.dataset.url;
+      }
+      return;
+    }
     if (el.dataset.url !== bgmUrl) {
       el.dataset.url = bgmUrl;
       el.src = bgmUrl;
@@ -300,7 +315,8 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
           <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
         </div>
       )}
-      {bgmUrl ? <audio ref={audioRef} loop autoPlay playsInline /> : null}
+      {/* 常驻挂载:按 bgmUrl 换源或停,避免选择卡等非拍视图卸载元素导致断曲、回来从头播 */}
+      <audio ref={audioRef} loop autoPlay playsInline />
       {screen === "title" ? (
         <TitleScreen
           meta={bundle.meta}

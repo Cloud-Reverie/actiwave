@@ -189,6 +189,9 @@ import {
   type TaskQueueItem,
   assetAdoptEndpoint,
   assetBeatListEndpoint,
+  frameWallEndpoint,
+  assetBatchEndpoint,
+  FrameWallItemSchema,
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
   assetGetEndpoint,
@@ -208,6 +211,8 @@ import {
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
+  AssetBatchInput,
+  FrameWallItem,
   AssetGenerateInput,
   AssetVideoGenerateInput,
   AssetInfo,
@@ -735,6 +740,24 @@ export const api = {
       "GET",
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
     ).then((d) => z.object({ assets: z.array(AssetInfoSchema) }).parse(d)),
+  /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
+  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[] }> =>
+    request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
+      z.object({ items: z.array(FrameWallItemSchema) }).parse(d),
+    ),
+  /** 批量受理首帧/视频(ADR-054):整批成功或整批拒绝 */
+  creatorAssetBatch: (
+    id: string,
+    input: AssetBatchInput,
+  ): Promise<{ replayed: boolean; accepted: { shotId: string; beatId: string; assetId: string }[] }> =>
+    request("POST", fillPath(assetBatchEndpoint.path, { id }), input).then((d) =>
+      z
+        .object({
+          replayed: z.boolean(),
+          accepted: z.array(z.object({ shotId: z.string(), beatId: z.string(), assetId: z.string() })),
+        })
+        .parse(d),
+    ),
   /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
   creatorImageset: (
     id: string,

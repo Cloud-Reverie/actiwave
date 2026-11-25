@@ -20,6 +20,7 @@ import type {
   CodexSlotSetInput,
   AssetFolderCreateInput,
   AssetVideoGenerateInput,
+  AssetBatchInput,
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
@@ -496,6 +497,35 @@ export function useCreatorAssetVideo(projectId: string) {
   return useMutation({
     mutationFn: (input: AssetVideoGenerateInput) => api.creatorGenerateVideo(projectId, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
+  });
+}
+
+/** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
+export function useCreatorFrameWall(projectId: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"],
+    queryFn: () => api.creatorFrameWall(projectId),
+    enabled: projectId.length > 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (q) => {
+      const items = q.state.data?.items ?? [];
+      const busy = items.some((i) =>
+        [i.frame?.status, i.video?.status].some((st) => st === "pending" || st === "generating"),
+      );
+      return busy ? 5000 : false;
+    },
+  });
+}
+
+/** 批量受理首帧/视频(ADR-054);成功后刷新首帧墙与任务队列 */
+export function useCreatorAssetBatch(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AssetBatchInput) => api.creatorAssetBatch(projectId, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"] });
+      void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+    },
   });
 }
 

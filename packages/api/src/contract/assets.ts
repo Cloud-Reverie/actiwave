@@ -157,6 +157,84 @@ export const assetBeatListEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+/** 首帧墙(整改计划 1.2):一拍一行,带最新首帧与视频的状态 */
+export const FrameWallAssetSchema = z.object({
+  id: z.string(),
+  status: AssetStatusSchema,
+  url: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type FrameWallAsset = z.infer<typeof FrameWallAssetSchema>;
+
+export const FrameWallItemSchema = z.object({
+  shotId: z.string(),
+  shotTitle: z.string().nullable(),
+  beatId: z.string(),
+  beatIndex: z.number().int(),
+  durationMs: z.number(),
+  description: z.string(),
+  shotPrompt: z.string().nullable(),
+  motionPrompt: z.string().nullable(),
+  /** 最新首帧任务(无则 null) */
+  frame: FrameWallAssetSchema.nullable(),
+  /** 最新 AI 视频任务(无则 null) */
+  video: FrameWallAssetSchema.nullable(),
+  /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新已采纳 AI 视频 */
+  beatVideoAssetId: z.string().nullable().optional(),
+});
+export type FrameWallItem = z.infer<typeof FrameWallItemSchema>;
+
+export const frameWallEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/frame-wall",
+  summary: "首帧墙:全部分镜的拍,带提示词、最新首帧与视频状态",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: z.object({ items: z.array(FrameWallItemSchema) }),
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+/** 批量受理(ADR-054):整批同一事务、整批预检预算;同一 idempotencyKey 重复提交返回首次结果 */
+export const AssetBatchSchema = z.object({
+  idempotencyKey: z.string().min(8).max(64),
+  kind: z.enum(["frame", "video"]),
+  items: z
+    .array(
+      z.object({
+        shotId: z.string().min(1).max(64),
+        beatId: z.string().min(1).max(64),
+        /** 缺省取拍上的视频提示词快照(首帧=shotPrompt,视频=motionPrompt) */
+        prompt: z.string().min(1).max(2000).optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+export type AssetBatchInput = z.infer<typeof AssetBatchSchema>;
+
+export const assetBatchEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/assets/batch",
+  summary: "批量受理首帧或视频生成(至多 50 拍,整批成功或整批拒绝)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: AssetBatchSchema,
+  response: z.object({
+    replayed: z.boolean(),
+    accepted: z.array(z.object({ shotId: z.string(), beatId: z.string(), assetId: z.string() })),
+  }),
+  successStatus: 201,
+  extraErrors: {
+    400: "拍不存在、缺提示词、视频缺可用首帧或提示词超长(message 列出拍号)",
+    403: "个人额度不足(整批未受理)",
+    503: "平台额度不足或生成服务不可用(整批未受理)",
+  },
+});
+
 /** 文件直出(dev local-disk;S3/CDN 后由域名承担)。body 是二进制,契约声明宽容类型 */
 export const filesEndpoint = defineEndpoint({
   method: "GET",
@@ -360,7 +438,7 @@ export const assetFolderDeleteEndpoint = defineEndpoint({
 export const assetUploadEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/assets/upload",
-  summary: "上传素材(multipart 多文件;MVP 白名单 png/jpg/webp/gif,单个 ≤10M)",
+  summary: "上传素材(multipart 多文件;白名单 png/jpg/webp/gif ≤10M、H.264 mp4 ≤80M、mp3/m4a/ogg ≤20M)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -370,7 +448,7 @@ export const assetUploadEndpoint = defineEndpoint({
   response: z.object({ files: z.array(AssetFileSchema) }),
   successStatus: 201,
   extraErrors: {
-    400: "文件类型不在白名单/目标目录是系统目录/文件名为空",
+    400: "文件类型不在白名单/内容与格式不符/目标目录是系统目录/文件名为空",
     413: "文件超过大小上限",
     404: "作品或目标目录不存在(或不属于你)",
   },
@@ -401,6 +479,8 @@ export const assetEndpoints = [
   assetImagesetEndpoint,
   assetTaskListEndpoint,
   assetBeatListEndpoint,
+  frameWallEndpoint,
+  assetBatchEndpoint,
   assetLibraryEndpoint,
   assetFileListEndpoint,
   assetFolderCreateEndpoint,

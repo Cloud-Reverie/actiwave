@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { MEDIA_ACCEPT, useAssetUploader } from "@/components/asset-upload";
+import { LIBRARY_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { CardListView } from "@/components/list-view";
 import {
   CollectionControls,
@@ -149,7 +149,7 @@ function LibraryBrowser({
   const uploader = useAssetUploader({
     projectId: project.id,
     folderId: folderId ?? undefined,
-    accept: MEDIA_ACCEPT,
+    accept: LIBRARY_ACCEPT,
   });
   const deleteAsset = useCreatorAssetDelete();
 

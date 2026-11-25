@@ -8,6 +8,7 @@
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
 import {
+  useCreatorAssetFiles,
   useCreatorAssetVideo,
   useCreatorAssetWatch,
   useCreatorBeatVideoPrompt,
@@ -16,6 +17,7 @@ import {
   useCreatorShot,
 } from "@actiwave/api/react";
 import { ConflictReview } from "@/components/conflict-review";
+import { AUDIO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { api } from "@actiwave/api/client";
 import type { CodexEntityInfo } from "@actiwave/api";
 import {
@@ -975,10 +977,15 @@ function ShotEditor() {
 
   // ---------- 编辑(写草稿;顶栏保存落库) ----------
 
-  const commitInfo = useCallback((title: string, intent: string, summary: string, effects: VarEffect[]) => {
+  const commitInfo = useCallback((title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null) => {
     setDraft((d) => {
       if (!d) return d;
       const next: Shot = { ...d, title, intent, effects };
+      if (bgmAssetId) next.bgm = { ...d.bgm, asset: { assetId: bgmAssetId } };
+      else if (d.bgm?.asset) {
+        const { asset: _drop, ...rest } = d.bgm;
+        next.bgm = rest;
+      }
       if (summary) next.summary = summary;
       else delete next.summary;
       return next;
@@ -1023,7 +1030,8 @@ function ShotEditor() {
         beats: d.beats,
         choices: d.choices,
         effects: d.effects ?? [],
-        ...(d.bgm ? { bgm: d.bgm } : {}),
+        // 总是发送:清除 BGM 时也要落库(缺省 = 不改)
+        bgm: d.bgm ?? {},
       });
       revisionRef.current = saved.revision;
       lastSavedRef.current = structuredClone(d);
@@ -1236,6 +1244,8 @@ function ShotEditor() {
                 summary={draft.summary ?? ""}
                 effects={draft.effects ?? []}
                 variables={variables}
+                projectId={id}
+                bgmAssetId={draft.bgm?.asset?.assetId ?? null}
                 busy={saving}
                 onCommit={commitInfo}
               />
@@ -1577,13 +1587,64 @@ function ChoiceControls({
   );
 }
 
-/** 分镜信息(标题/导演意图/玩家简介/进镜效果) */
+/**
+ * 分镜 BGM(整改计划 1.1):从素材库的音频里选一首、上传新的、试听、清除。
+ * 早期作品用 MP4 封装的配乐不在音频列表里,保留显示为「当前配乐」,可以照常清除或替换。
+ */
+function ShotBgmField({
+  projectId,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  value: string | null;
+  onChange: (assetId: string | null) => void;
+}) {
+  const audio = useCreatorAssetFiles(projectId, "audio");
+  const files = (audio.data?.files ?? []).filter((f) => f.url);
+  const current = files.find((f) => f.assetId === value);
+  const uploader = useAssetUploader({
+    projectId,
+    accept: AUDIO_ACCEPT,
+    multiple: false,
+    onUploaded: (uploaded) => {
+      void audio.refetch();
+      if (uploaded[0]) onChange(uploaded[0].assetId);
+    },
+  });
+  return (
+    <div className="graph-panel-field">
+      本镜 BGM
+      <Select
+        value={value ?? ""}
+        onChange={(v) => onChange(v || null)}
+        options={[
+          { value: "", label: "无(本镜静音)" },
+          ...(value && !current ? [{ value, label: "当前配乐(早期视频封装)" }] : []),
+          ...files.map((f) => ({ value: f.assetId, label: f.name })),
+        ]}
+      />
+      {current?.url && (
+        <audio className="shot-bgm-preview" src={current.url} controls preload="none" />
+      )}
+      <div className="graph-panel-actions">{uploader.button("上传音频", "graph-btn ghost")}</div>
+      {uploader.error && <p className="form-error">{uploader.error}</p>}
+      <p className="graph-panel-hint dim">
+        支持 MP3、M4A、OGG,20MB 以内。循环播放;下一镜选同一首时不会重新起播,选「无」则进入该镜时停止。
+      </p>
+    </div>
+  );
+}
+
+/** 分镜信息(标题/导演意图/玩家简介/进镜效果/BGM) */
 function ShotInfoControls({
   title: initTitle,
   intent: initIntent,
   summary: initSummary,
   effects: initEffects,
   variables,
+  projectId,
+  bgmAssetId: initBgm,
   busy,
   onCommit,
 }: {
@@ -1592,9 +1653,12 @@ function ShotInfoControls({
   summary: string;
   effects: VarEffect[];
   variables: VariableDecl[];
+  projectId: string;
+  bgmAssetId: string | null;
   busy: boolean;
-  onCommit: (title: string, intent: string, summary: string, effects: VarEffect[]) => void;
+  onCommit: (title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null) => void;
 }) {
+  const [bgm, setBgm] = useState<string | null>(initBgm);
   const [title, setTitle] = useState(initTitle);
   const [intent, setIntent] = useState(initIntent);
   const [summary, setSummary] = useState(initSummary);
@@ -1636,6 +1700,7 @@ function ShotInfoControls({
           玩家每次进入本镜都会按序执行这些效果,先于第 1 拍。
         </p>
       </div>
+      <ShotBgmField projectId={projectId} value={bgm} onChange={setBgm} />
       <div className="graph-panel-actions">
         <button
           type="button"
@@ -1644,10 +1709,10 @@ function ShotInfoControls({
             busy ||
             !title.trim() ||
             badEffects ||
-            (title === initTitle && intent === initIntent && summary === initSummary && !effectsChanged)
+            (title === initTitle && intent === initIntent && summary === initSummary && !effectsChanged && bgm === initBgm)
           }
           title={badEffects ? "变量效果必须引用已声明变量且类型匹配" : undefined}
-          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim(), effects)}
+          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim(), effects, bgm)}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>

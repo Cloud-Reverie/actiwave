@@ -10,8 +10,21 @@ export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 /** 拍视频(ADR-050):只收 H.264 编码的 MP4,单文件 80MB */
 export const VIDEO_ACCEPT = "video/mp4";
 const VIDEO_MAX_BYTES = 80 * 1024 * 1024;
-/** 资产库通用:图片 + 视频 */
+/** 资产栏、选图浮层:图片 + 视频 */
 export const MEDIA_ACCEPT = `${IMAGE_ACCEPT},${VIDEO_ACCEPT}`;
+/** 分镜 BGM(整改计划 1.1):mp3 / m4a / ogg,单文件 20MB;各浏览器报的 MIME 不一,全列上 */
+export const AUDIO_ACCEPT = "audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/m4a,audio/ogg";
+const AUDIO_MAX_BYTES = 20 * 1024 * 1024;
+/** 资产库页:图片 + 视频 + 音频 */
+export const LIBRARY_ACCEPT = `${MEDIA_ACCEPT},${AUDIO_ACCEPT}`;
+const AUDIO_EXT: Record<string, string> = { mp3: "audio/mpeg", m4a: "audio/x-m4a", ogg: "audio/ogg" };
+
+/** 有的系统不给音频文件报 MIME(空串),按扩展名补一个,服务端仍按文件头核对 */
+function withAudioType(f: File): File {
+  if (f.type) return f;
+  const type = AUDIO_EXT[f.name.split(".").pop()?.toLowerCase() ?? ""];
+  return type ? new File([f], f.name, { type }) : f;
+}
 
 /**
  * 素材上传(资产库页、选图浮层共用):按钮选文件或把文件拖进 dropZone。
@@ -43,10 +56,14 @@ export function useAssetUploader({
       ? "只支持 MP4 视频(H.264 编码)"
       : accept === IMAGE_ACCEPT
         ? "只支持 PNG、JPG、WebP、GIF 图片"
-        : "只支持 PNG、JPG、WebP、GIF 图片或 MP4(H.264)视频";
+        : accept === AUDIO_ACCEPT
+          ? "只支持 MP3、M4A、OGG 音频"
+          : accept === LIBRARY_ACCEPT
+            ? "只支持 PNG、JPG、WebP、GIF 图片,MP4(H.264)视频,MP3、M4A、OGG 音频"
+            : "只支持 PNG、JPG、WebP、GIF 图片或 MP4(H.264)视频";
 
   const send = async (list: File[]) => {
-    let files = list.filter((f) => allowed.includes(f.type));
+    let files = list.map(withAudioType).filter((f) => allowed.includes(f.type));
     if (!multiple) files = files.slice(0, 1);
     if (files.length === 0) {
       if (list.length > 0) setError(typeHint);
@@ -54,6 +71,10 @@ export function useAssetUploader({
     }
     if (files.some((f) => f.type === VIDEO_ACCEPT && f.size > VIDEO_MAX_BYTES)) {
       setError("视频超过 80MB,请压缩后再上传");
+      return;
+    }
+    if (files.some((f) => f.type.startsWith("audio/") && f.size > AUDIO_MAX_BYTES)) {
+      setError("音频超过 20MB,请压缩后再上传");
       return;
     }
     setError(null);
@@ -103,7 +124,7 @@ export function useAssetUploader({
       <input
         ref={input}
         type="file"
-        accept={accept}
+        accept={accept.includes("audio/") ? `${accept},.mp3,.m4a,.ogg` : accept}
         multiple={multiple}
         hidden
         onChange={(e) => {

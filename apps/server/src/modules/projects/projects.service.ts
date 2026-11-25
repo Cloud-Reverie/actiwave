@@ -741,6 +741,19 @@ export class ProjectsService {
       const bad = shot.beats.findIndex((b) => b.video && !okIds.has(b.video.assetId));
       if (bad >= 0) throw new BadRequestException(`beats[${bad}].video: 视频资产不存在、不属于本作品、尚未就绪或未采纳`);
     }
+    // 分镜 BGM(整改计划 1.1):须为本作品已就绪、已采纳的音频资产;兼容早期用 MP4 封装音频的作品
+    const bgmId = shot.bgm?.asset?.assetId;
+    if (bgmId) {
+      const uuidOk = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bgmId);
+      const found = uuidOk
+        ? await this.repo.conn
+            .select({ id: cAssets.id })
+            .from(cAssets)
+            .where(and(eq(cAssets.id, bgmId), eq(cAssets.projectId, id), inArray(cAssets.kind, ["audio", "video"]), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)))
+            .limit(1)
+        : [];
+      if (found.length === 0) throw new BadRequestException("bgm.asset: 音频资产不存在、不属于本作品或尚未就绪");
+    }
     const variables = (row.variables as ProjectDetail["variables"]) ?? [];
     const shotIds = new Set((await this.repo.listShotRows(id)).map((r) => r.id));
     const choiceIssues = validateShotChoices(shot, { variables, shotIds });

@@ -1,0 +1,298 @@
+"use client";
+/**
+ * 首帧墙(整改计划 1.2,ADR-054):把全部拍的首帧铺开,先审首帧、再放行视频。
+ * - 勾选多拍后「生成首帧」或「放行视频」,走批量受理接口:整批成功或整批拒绝(预算按整批预检)。
+ * - 重做只新增任务,旧首帧与旧视频保留到新结果出来,线上作品不受影响。
+ * - 改提示词、换参考图仍在分镜页的单拍弹层里做;这里只负责铺开、挑选、放行。
+ */
+import { use, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCreatorAssetBatch, useCreatorFrameWall, useCreatorProject } from "@actiwave/api/react";
+import type { FrameWallItem } from "@actiwave/api";
+import { Loading } from "@/components/loading";
+import { Modal } from "@/components/modal";
+import { ProjectNavigation } from "@/components/project-navigation";
+
+type Filter = "all" | "no-frame" | "review" | "video-busy" | "video-done" | "failed";
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "全部" },
+  { key: "no-frame", label: "缺首帧" },
+  { key: "review", label: "待审" },
+  { key: "video-busy", label: "视频生成中" },
+  { key: "video-done", label: "视频已完成" },
+  { key: "failed", label: "失败" },
+];
+
+const busy = (s?: string) => s === "pending" || s === "generating";
+const keyOf = (i: { shotId: string; beatId: string }) => `${i.shotId}/${i.beatId}`;
+
+function stageOf(i: FrameWallItem): Exclude<Filter, "all"> {
+  if (i.frame?.status === "failed" || i.video?.status === "failed") return "failed";
+  if (busy(i.video?.status)) return "video-busy";
+  if (i.video?.status === "ready") return "video-done";
+  if (i.frame?.status === "ready") return "review";
+  return "no-frame";
+}
+
+/** 能否生成首帧:有分镜提示词,且当前没有进行中的首帧任务 */
+const canFrame = (i: FrameWallItem) => !!i.shotPrompt && !busy(i.frame?.status);
+/** 能否放行视频:首帧就绪、有运动提示词且不超 2000 字、没有进行中的视频任务 */
+const canVideo = (i: FrameWallItem) =>
+  i.frame?.status === "ready" && !!i.motionPrompt && i.motionPrompt.length <= 2000 && !busy(i.video?.status);
+
+export default function FrameWallPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const { data: project } = useCreatorProject(id);
+  const wall = useCreatorFrameWall(id);
+  const batch = useCreatorAssetBatch(id);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<{ kind: "frame" | "video"; items: FrameWallItem[] } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const items = wall.data?.items ?? [];
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: items.length, "no-frame": 0, review: 0, "video-busy": 0, "video-done": 0, failed: 0 };
+    for (const i of items) c[stageOf(i)]++;
+    return c;
+  }, [items]);
+  const visible = items.filter((i) => filter === "all" || stageOf(i) === filter);
+  const groups = useMemo(() => {
+    const out: { shotId: string; title: string; items: FrameWallItem[] }[] = [];
+    for (const i of visible) {
+      const last = out[out.length - 1];
+      if (last?.shotId === i.shotId) last.items.push(i);
+      else out.push({ shotId: i.shotId, title: i.shotTitle ?? i.shotId, items: [i] });
+    }
+    return out;
+  }, [visible]);
+  const selected = items.filter((i) => picked.has(keyOf(i)));
+  const frameTargets = selected.filter(canFrame);
+  const videoTargets = selected.filter(canVideo);
+
+  const toggle = (i: FrameWallItem) =>
+    setPicked((s) => {
+      const n = new Set(s);
+      if (n.has(keyOf(i))) n.delete(keyOf(i));
+      else n.add(keyOf(i));
+      return n;
+    });
+  const allVisiblePicked = visible.length > 0 && visible.every((i) => picked.has(keyOf(i)));
+  const toggleAll = () =>
+    setPicked((s) => {
+      const n = new Set(s);
+      for (const i of visible) {
+        if (allVisiblePicked) n.delete(keyOf(i));
+        else n.add(keyOf(i));
+      }
+      return n;
+    });
+
+  const submit = async (kind: "frame" | "video", targets: FrameWallItem[]) => {
+    setNotice(null);
+    try {
+      const res = await batch.mutateAsync({
+        idempotencyKey: crypto.randomUUID(),
+        kind,
+        items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })),
+      });
+      setNotice(`已受理 ${res.accepted.length} 拍的${kind === "frame" ? "首帧" : "视频"}生成,完成后这里会自动刷新。`);
+      setPicked((s) => {
+        const n = new Set(s);
+        for (const t of targets) n.delete(keyOf(t));
+        return n;
+      });
+    } catch {
+      /* 错误信息由 batch.error 显示 */
+    } finally {
+      setConfirm(null);
+    }
+  };
+
+  if (wall.isLoading) return <Loading />;
+  if (!wall.data)
+    return (
+      <div className="list-state" role="alert">
+        <h1>首帧墙暂时无法读取</h1>
+        <p>{wall.error?.message ?? "作品不存在或无权访问。"}</p>
+        <button type="button" className="btn btn-secondary" onClick={() => wall.refetch()}>
+          重试
+        </button>
+      </div>
+    );
+
+  const base = `/create/projects/${id}`;
+  return (
+    <main className="page frame-wall-page">
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">FRAMES BEFORE FOOTAGE</div>
+          <h1>首帧墙{project ? ` · ${project.title}` : ""}</h1>
+          <p>先把每一拍的首帧铺开审一遍,满意的再放行生成视频,废片在首帧阶段就拦下。</p>
+        </div>
+      </div>
+      <ProjectNavigation id={id} active="frames" />
+
+      <div className="frame-wall-toolbar">
+        <div className="frame-wall-filters" role="tablist" aria-label="按状态筛选">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.key}
+              className={`frame-wall-filter${filter === f.key ? " active" : ""}`}
+              onClick={() => setFilter(f.key)}
+            >
+              {f.label}
+              <span className="frame-wall-count">{counts[f.key]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="frame-wall-actions">
+          <label className="frame-wall-pickall">
+            <input type="checkbox" checked={allVisiblePicked} onChange={toggleAll} disabled={visible.length === 0} />
+            全选当前筛选
+          </label>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={frameTargets.length === 0 || batch.isPending}
+            title={selected.length > frameTargets.length ? "缺分镜提示词或首帧生成中的拍会被跳过" : undefined}
+            onClick={() => setConfirm({ kind: "frame", items: frameTargets })}
+          >
+            生成首帧({frameTargets.length})
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={videoTargets.length === 0 || batch.isPending}
+            title={selected.length > videoTargets.length ? "首帧未就绪、缺运动提示词或视频生成中的拍会被跳过" : undefined}
+            onClick={() => setConfirm({ kind: "video", items: videoTargets })}
+          >
+            放行视频({videoTargets.length})
+          </button>
+        </div>
+      </div>
+
+      {notice && <p className="frame-wall-notice" role="status">{notice}</p>}
+      {batch.error && <p className="form-error" role="alert">{batch.error.message}</p>}
+
+      {items.length === 0 ? (
+        <div className="list-state">
+          <h2>还没有可以生成首帧的拍</h2>
+          <p>先在剧情分支里建好分镜和拍,并在分镜页为拍生成视频提示词。</p>
+          <Link className="btn btn-secondary" href={`${base}/graph`}>
+            去剧情分支
+          </Link>
+        </div>
+      ) : visible.length === 0 ? (
+        <p className="frame-wall-empty">这个筛选下没有拍。</p>
+      ) : (
+        groups.map((g) => (
+          <section key={g.shotId} className="frame-wall-shot">
+            <header className="frame-wall-shot-head">
+              <h2>{g.title}</h2>
+              <Link href={`${base}/graph/shot/${encodeURIComponent(g.shotId)}`}>打开分镜</Link>
+            </header>
+            <div className="frame-wall-grid">
+              {g.items.map((i) => (
+                <FrameCard
+                  key={keyOf(i)}
+                  item={i}
+                  picked={picked.has(keyOf(i))}
+                  onToggle={() => toggle(i)}
+                  disabled={batch.isPending}
+                  onFrame={() => setConfirm({ kind: "frame", items: [i] })}
+                  onVideo={() => setConfirm({ kind: "video", items: [i] })}
+                />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+
+      {confirm && (
+        <Modal
+          title={confirm.kind === "frame" ? "生成首帧" : "放行视频"}
+          onClose={() => setConfirm(null)}
+          width={440}
+        >
+          <p>
+            {confirm.kind === "frame"
+              ? `将为 ${confirm.items.length} 拍生成首帧。已有首帧的拍会多出一张新图,旧图保留。`
+              : `将为 ${confirm.items.length} 拍生成视频(共 ${confirm.items.reduce((s, i) => s + (Math.round(i.durationMs / 1000) > 6 ? 10 : 6), 0)} 秒)。已有视频的拍,旧视频保留到新视频出来。`}
+          </p>
+          <p className="graph-panel-hint dim">整批一起受理:预算不够时整批都不会提交,也不会扣费。</p>
+          <div className="graph-panel-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={batch.isPending}
+              onClick={() => void submit(confirm.kind, confirm.items)}
+            >
+              {batch.isPending ? "提交中…" : "确认提交"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </main>
+  );
+}
+
+function FrameCard({
+  item: i,
+  picked,
+  onToggle,
+  disabled,
+  onFrame,
+  onVideo,
+}: {
+  item: FrameWallItem;
+  picked: boolean;
+  onToggle: () => void;
+  disabled: boolean;
+  onFrame: () => void;
+  onVideo: () => void;
+}) {
+  const frameUrl = i.frame?.status === "ready" ? i.frame.url : null;
+  const videoUrl = i.video?.status === "ready" ? i.video.url : null;
+  const stage = stageOf(i);
+  return (
+    <article className={`frame-card${picked ? " picked" : ""}`}>
+      <label className="frame-card-pick">
+        <input type="checkbox" checked={picked} onChange={onToggle} aria-label={`选择第 ${i.beatIndex + 1} 拍`} />
+        第 {i.beatIndex + 1} 拍 · {(i.durationMs / 1000).toFixed(1)}s
+      </label>
+      <div className="frame-card-media">
+        {videoUrl ? (
+          <video src={videoUrl} poster={frameUrl ?? undefined} controls muted playsInline preload="none" />
+        ) : frameUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管
+          <img src={frameUrl} alt={`第 ${i.beatIndex + 1} 拍首帧`} loading="lazy" />
+        ) : (
+          <span className="frame-card-placeholder">
+            {busy(i.frame?.status) ? "首帧生成中…" : i.frame?.status === "failed" ? "首帧生成失败" : i.shotPrompt ? "尚无首帧" : "缺分镜提示词"}
+          </span>
+        )}
+        <span className={`frame-card-badge s-${stage}`}>{FILTERS.find((f) => f.key === stage)!.label}</span>
+      </div>
+      <p className="frame-card-desc" title={i.description}>{i.description || "(无描述)"}</p>
+      {(i.frame?.status === "failed" || i.video?.status === "failed") && (
+        <p className="frame-card-error">{i.video?.status === "failed" ? i.video.error : i.frame?.error}</p>
+      )}
+      <div className="frame-card-actions">
+        <button type="button" className="graph-btn ghost" disabled={disabled || !canFrame(i)} onClick={onFrame}>
+          {i.frame ? "重做首帧" : "生成首帧"}
+        </button>
+        <button type="button" className="graph-btn" disabled={disabled || !canVideo(i)} onClick={onVideo}>
+          {i.video ? "重做视频" : "放行视频"}
+        </button>
+      </div>
+    </article>
+  );
+}

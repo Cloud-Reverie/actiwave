@@ -115,6 +115,13 @@ export function CreateSidebar() {
                 icon: ICONS.tasks,
               },
               {
+                label: "首帧墙",
+                href: `${base}/frames`,
+                matchPrefix: `${base}/frames`,
+                live: true,
+                icon: ICONS.assets,
+              },
+              {
                 label: "发布作品",
                 href: `${base}/publish`,
                 matchPrefix: `${base}/publish`,

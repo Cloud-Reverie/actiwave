@@ -31,8 +31,8 @@ import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions } from "@actiwave/db";
-import type { AssetTask, TaskQueueItem } from "@actiwave/api";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots } from "@actiwave/db";
+import { AssetBatchSchema, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { log } from "../../common/log";
@@ -50,19 +50,39 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { guardFramePrompt } from "./frame-prompt";
+import { beatKey, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
 
-/** 上传白名单单源(MVP 仅图片;扩展音视频在此加行,契约 extraErrors 文案同步) */
-const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number; kind: "image" | "video" }> = {
+/** 上传白名单单源(图片、H.264 视频、BGM 音频;契约 summary/extraErrors 文案同步) */
+const UPLOAD_RULES: Record<string, { ext: string; maxBytes: number; kind: "image" | "video" | "audio" }> = {
   "image/png": { ext: "png", maxBytes: 10 * 1024 * 1024, kind: "image" },
   "image/jpeg": { ext: "jpg", maxBytes: 10 * 1024 * 1024, kind: "image" },
   "image/webp": { ext: "webp", maxBytes: 10 * 1024 * 1024, kind: "image" },
   "image/gif": { ext: "gif", maxBytes: 10 * 1024 * 1024, kind: "image" },
   // 拍视频(ADR-050):只收 H.264 的 MP4;上限受 Cloudflare 单请求 100MB 约束
   "video/mp4": { ext: "mp4", maxBytes: 80 * 1024 * 1024, kind: "video" },
+  // 分镜 BGM(整改计划 1.1):mp3 / m4a / ogg,各浏览器报的 MIME 不一致,按文件头再核一次
+  "audio/mpeg": { ext: "mp3", maxBytes: 20 * 1024 * 1024, kind: "audio" },
+  "audio/mp3": { ext: "mp3", maxBytes: 20 * 1024 * 1024, kind: "audio" },
+  "audio/mp4": { ext: "m4a", maxBytes: 20 * 1024 * 1024, kind: "audio" },
+  "audio/x-m4a": { ext: "m4a", maxBytes: 20 * 1024 * 1024, kind: "audio" },
+  "audio/m4a": { ext: "m4a", maxBytes: 20 * 1024 * 1024, kind: "audio" },
+  "audio/ogg": { ext: "ogg", maxBytes: 20 * 1024 * 1024, kind: "audio" },
 };
+
+/** 音频文件头检查:按扩展名对应的容器校验,防止把任意文件改个 MIME 传上来。只看头部,不解码。 */
+export function isAudioOf(ext: string, buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  if (ext === "mp3") {
+    // ID3v2 标签,或直接以 MPEG 帧同步字开头(11 个 1)
+    return buf.toString("latin1", 0, 3) === "ID3" || (buf[0] === 0xff && (buf[1]! & 0xe0) === 0xe0);
+  }
+  if (ext === "m4a") return buf.toString("latin1", 4, 8) === "ftyp" && buf.includes("mp4a", 0, "latin1");
+  if (ext === "ogg") return buf.toString("latin1", 0, 4) === "OggS";
+  return false;
+}
 
 /** MP4 头部检查(ADR-050):ftyp 盒 + H.264 采样描述(avc1/avc3)。只看容器,不解码。 */
 export function isH264Mp4(buf: Buffer): boolean {
@@ -308,6 +328,144 @@ export class AssetsService implements OnModuleInit {
       }, assetVideoJob);
     const assetId = row.id;
     return { id: assetId, status: "pending" };
+  }
+
+  /** 首帧墙(整改计划 1.2):全部分镜的拍(按分镜创建顺序),带提示词与最新首帧/视频任务 */
+  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[] }> {
+    await this.assertOwnedProject(user, projectId);
+    const shots = (
+      await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+        .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt)
+    ).flatMap((r) => parseWallShot(r) ?? []);
+    const rows = await hydrateAssetFiles(db, await db.select().from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai"), inArray(cAssets.kind, ["image", "video"]),
+        sql`${cAssets.provenance} ? 'beatId'`))
+      .orderBy(desc(cAssets.createdAt)));
+    const latest = latestByBeat(rows);
+    const brief = (row: AssetRow | undefined): FrameWallAsset | null => row ? {
+      id: row.id,
+      status: row.status,
+      url: this.assetUrl(row),
+      error: typeof (row.meta as { error?: unknown } | null)?.error === "string" ? (row.meta as { error: string }).error : null,
+      createdAt: row.createdAt.toISOString(),
+    } : null;
+    const items: FrameWallItem[] = [];
+    for (const { slug, title, shot } of shots) {
+      shot.beats.forEach((beat, beatIndex) => {
+        if (!beat.id) return; // 从未保存过的旧拍没有 id,无法按拍追踪任务;在分镜页保存一次即补齐
+        const hit = latest.get(beatKey(slug, beat.id));
+        items.push({
+          shotId: slug,
+          shotTitle: title ?? shot.title ?? null,
+          beatId: beat.id,
+          beatIndex,
+          durationMs: beat.durationMs,
+          description: beat.description.slice(0, 120),
+          shotPrompt: beat.videoprompt?.shotPrompt || null,
+          motionPrompt: beat.videoprompt?.motionPrompt || null,
+          frame: brief(hit?.frame),
+          video: brief(hit?.video),
+          ...(beat.video !== undefined ? { beatVideoAssetId: beat.video?.assetId ?? null } : {}),
+        });
+      });
+    }
+    return { items };
+  }
+
+  /**
+   * 批量受理首帧或视频(ADR-054):先逐拍解析并校验,任何一拍有问题整批 400;
+   * 再在同一事务里写资产行、执行行、预算预留与队列记录,任何一拍预算不足整批回滚。
+   * 幂等:provenance.batchKey 记录 idempotencyKey,事务内加咨询锁后复查,重复提交返回首次结果。
+   */
+  async generateBatch(user: AuthUser, projectId: string, raw: AssetBatchInput) {
+    const input = AssetBatchSchema.parse(raw);
+    await this.assertOwnedProject(user, projectId);
+    const replay = async (conn: Pick<typeof db, "select">) => {
+      const prior = await conn.select({ id: cAssets.id, provenance: cAssets.provenance }).from(cAssets)
+        .where(and(eq(cAssets.projectId, projectId), sql`${cAssets.provenance} @> ${JSON.stringify({ batchKey: input.idempotencyKey })}::jsonb`))
+        .orderBy(cAssets.createdAt);
+      return prior.map((r) => {
+        const p = r.provenance as { shotId: string; beatId: string };
+        return { shotId: p.shotId, beatId: p.beatId, assetId: r.id };
+      });
+    };
+    const already = await replay(db);
+    if (already.length) return { replayed: true, accepted: already };
+
+    const seen = new Set<string>();
+    for (const it of input.items) {
+      const k = beatKey(it.shotId, it.beatId);
+      if (seen.has(k)) throw new BadRequestException(`同一拍重复出现:${it.shotId} / ${it.beatId}`);
+      seen.add(k);
+    }
+    const shotIds = [...new Set(input.items.map((i) => i.shotId))];
+    const shots = new Map((
+      await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+        .where(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds)))
+    ).flatMap((r) => { const w = parseWallShot(r); return w ? [[w.slug, w] as const] : []; }));
+    const codexDocs = input.kind === "frame"
+      ? (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((r) => r.doc)
+      : [];
+    const frames = input.kind === "video"
+      ? latestByBeat(await db.select().from(cAssets)
+          .where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "image"), eq(cAssets.status, "ready"),
+            sql`${cAssets.provenance} ? 'beatId'`))
+          .orderBy(desc(cAssets.createdAt)))
+      : new Map();
+
+    const problems: string[] = [];
+    const plans: Array<{ shotId: string; beatId: string; values: typeof cAssets.$inferInsert }> = [];
+    for (const it of input.items) {
+      const ws = shots.get(it.shotId);
+      const beatIndex = ws ? ws.shot.beats.findIndex((b) => b.id === it.beatId) : -1;
+      const label = ws ? `「${ws.title ?? ws.shot.title ?? it.shotId}」第 ${beatIndex + 1} 拍` : `分镜 ${it.shotId}`;
+      if (!ws || beatIndex < 0) { problems.push(`${label}不存在`); continue; }
+      const beat = ws.shot.beats[beatIndex]!;
+      const base = { shotId: it.shotId, beatId: it.beatId, batchKey: input.idempotencyKey };
+      if (input.kind === "frame") {
+        const prompt = it.prompt ?? beat.videoprompt?.shotPrompt;
+        if (!prompt?.trim()) { problems.push(`${label}缺分镜提示词`); continue; }
+        plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
+          projectId, kind: "image", status: "pending", createdBy: user.id,
+          provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000)), skill: "shot.beat.frame", width: 1536, height: 1024,
+            durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: firstCharacterRef(beat, codexDocs) },
+        } });
+      } else {
+        const prompt = it.prompt ?? beat.videoprompt?.motionPrompt;
+        if (!prompt?.trim()) { problems.push(`${label}缺视频运动提示词`); continue; }
+        if (prompt.length > 2000) { problems.push(`${label}的运动提示词超过 2000 字`); continue; }
+        const frame = frames.get(beatKey(it.shotId, it.beatId))?.readyFrame;
+        if (!frame) { problems.push(`${label}还没有可用的首帧`); continue; }
+        plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
+          projectId, kind: "video", status: "pending", createdBy: user.id,
+          provenance: { ...base, prompt, skill: "video.beat", durationSec: videoDurationOf(beat), firstFrameAssetId: frame.id },
+        } });
+      }
+    }
+    if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
+
+    const spec = input.kind === "video" ? assetVideoJob : assetGenerateJob;
+    try {
+      return await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`asset-batch:${projectId}:${input.idempotencyKey}`}))`);
+        const again = await replay(tx);
+        if (again.length) return { replayed: true, accepted: again };
+        const accepted: { shotId: string; beatId: string; assetId: string }[] = [];
+        for (const plan of plans) {
+          const [asset] = await tx.insert(cAssets).values(plan.values).returning();
+          if (!asset) throw new Error("资产受理失败");
+          for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as "image" | "video");
+          const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
+          if (!sent) throw new Error("queue.send returned null");
+          accepted.push({ shotId: plan.shotId, beatId: plan.beatId, assetId: asset.id });
+        }
+        return { replayed: false, accepted };
+      });
+    } catch (error) {
+      if (error instanceof BudgetError) throw new HttpException(`整批未受理:${error.message}`, error.status);
+      log.error("批量生成受理回滚", { error: error instanceof Error ? error.message : String(error) });
+      throw new ServiceUnavailableException("生成服务暂时不可用,整批未受理,请稍后重试");
+    }
   }
 
   /** 可用图资产校验(视频首帧/人物参考共用):ready 单图任务、已采纳图组(tmp 残稿不行)、上传图片 */
@@ -1024,7 +1182,7 @@ export class AssetsService implements OnModuleInit {
       const rule = UPLOAD_RULES[part.mimetype];
       if (!rule) {
         throw new BadRequestException(
-          `不支持的文件类型:${part.mimetype || "未知"}(白名单:PNG/JPG/WebP/GIF 图片,H.264 编码的 MP4 视频)`,
+          `不支持的文件类型:${part.mimetype || "未知"}(白名单:PNG/JPG/WebP/GIF 图片,H.264 编码的 MP4 视频,MP3/M4A/OGG 音频)`,
         );
       }
       if (part.buffer.length === 0) throw new BadRequestException(`文件 "${part.filename}" 为空`);
@@ -1035,6 +1193,9 @@ export class AssetsService implements OnModuleInit {
       }
       if (rule.kind === "video" && !isH264Mp4(part.buffer)) {
         throw new BadRequestException(`视频 "${part.filename}" 不是 H.264 编码的 MP4,请导出为 H.264 后再上传`);
+      }
+      if (rule.kind === "audio" && !isAudioOf(rule.ext, part.buffer)) {
+        throw new BadRequestException(`音频 "${part.filename}" 的内容与 ${rule.ext.toUpperCase()} 格式不符,请重新导出后再上传`);
       }
       const base = (part.filename.split(/[\\/]/).pop() ?? part.filename).replace(/\.[^.]+$/, "").trim();
       const displayName = base.slice(0, 120) || "未命名";
@@ -1294,6 +1455,25 @@ export class AssetsController {
     query: { shotId: string; beatId: string },
   ) {
     return this.assets.listByBeat(user, id, query.shotId, query.beatId);
+  }
+
+  /** 首帧墙(整改计划 1.2) */
+  @Get(":id/frame-wall")
+  frameWall(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ) {
+    return this.assets.frameWall(user, id);
+  }
+
+  /** 批量受理首帧/视频(ADR-054) */
+  @Post(":id/assets/batch")
+  generateBatch(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(AssetBatchSchema)) input: AssetBatchInput,
+  ) {
+    return this.assets.generateBatch(user, id, input);
   }
 
   @HttpCode(200)

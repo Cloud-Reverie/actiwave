@@ -75,6 +75,20 @@ export function ProjectTabBar({ projectId }: { projectId: string }) {
       ),
     },
     {
+      key: "frames",
+      label: "首帧",
+      href: `${base}/frames`,
+      match: (p: string) => p.startsWith(`${base}/frames`),
+      icon: icon(
+        <>
+          <rect x="3.5" y="5" width="7.5" height="6" rx="1.2" />
+          <rect x="13" y="5" width="7.5" height="6" rx="1.2" />
+          <rect x="3.5" y="13" width="7.5" height="6" rx="1.2" />
+          <rect x="13" y="13" width="7.5" height="6" rx="1.2" />
+        </>,
+      ),
+    },
+    {
       key: "publish",
       label: "发布",
       href: `${base}/publish`,

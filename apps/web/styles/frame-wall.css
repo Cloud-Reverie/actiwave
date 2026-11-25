@@ -1,0 +1,181 @@
+/* 首帧墙(整改计划 1.2):按分镜分组的拍卡片墙,勾选后批量生成首帧或放行视频 */
+.frame-wall-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+.frame-wall-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.frame-wall-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-island);
+  color: var(--ink-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+.frame-wall-filter.active {
+  border-color: var(--wave);
+  color: var(--wave);
+  background: color-mix(in srgb, var(--wave) 8%, var(--bg-island));
+}
+.frame-wall-count {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.frame-wall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.frame-wall-pickall {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.frame-wall-notice {
+  margin: 4px 0 8px;
+  color: var(--success);
+  font-size: 13px;
+}
+.frame-wall-empty {
+  color: var(--ink-faint);
+  padding: 24px 0;
+}
+.frame-wall-shot {
+  margin-top: 20px;
+}
+.frame-wall-shot-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.frame-wall-shot-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.frame-wall-shot-head a {
+  font-size: 13px;
+  color: var(--wave);
+}
+.frame-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.frame-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-island);
+  box-shadow: var(--shadow-card);
+}
+.frame-card.picked {
+  border-color: var(--wave);
+  box-shadow: var(--glow-wave);
+}
+.frame-card-pick {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.frame-card-media {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--bg-island-2);
+  display: grid;
+  place-items: center;
+}
+.frame-card-media img,
+.frame-card-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.frame-card-placeholder {
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+.frame-card-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  background: color-mix(in srgb, var(--bg-deep) 85%, transparent);
+  color: var(--ink-dim);
+}
+.frame-card-badge.s-review {
+  color: var(--moon);
+}
+.frame-card-badge.s-video-done {
+  color: var(--success);
+}
+.frame-card-badge.s-failed {
+  color: var(--danger);
+}
+.frame-card-badge.s-video-busy {
+  color: var(--wave);
+}
+.frame-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.frame-card-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.frame-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.frame-card-actions .graph-btn {
+  flex: 1;
+}
+@media (max-width: 640px) {
+  .frame-wall-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+  .frame-wall-actions {
+    width: 100%;
+  }
+}
+.frame-wall-pickall input[type="checkbox"],
+.frame-card-pick input[type="checkbox"] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
