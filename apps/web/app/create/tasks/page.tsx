@@ -12,6 +12,7 @@ import {
   type TaskQueueItem,
 } from "@actiwave/api/react";
 import { BudgetPanel } from "@/components/budget-panel";
+import { TERMS } from "@/lib/terms";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -508,6 +509,11 @@ function TaskDetail({ task }: { task: AssetTask }) {
           </p>
         )}
         {actionError && <p className="form-error">{actionError}</p>}
+        {(task.status === "ready" || task.status === "failed") && task.kind !== "audio" && (
+          <p className="hint task-term">
+            {task.kind === "image" && task.beatId ? TERMS.frame : task.items && task.items.length > 1 ? `${TERMS.adopt} ${TERMS.slot}` : TERMS.adopt}
+          </p>
+        )}
       </section>
       <section>
         <h5>任务信息</h5>

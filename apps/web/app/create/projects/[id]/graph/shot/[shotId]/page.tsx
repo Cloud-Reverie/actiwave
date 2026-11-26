@@ -85,6 +85,7 @@ import {
   useUnsavedChanges,
   confirmDiscardChanges,
 } from "@/lib/unsaved-changes";
+import { TERMS } from "@/lib/terms";
 
 const SHOT_SIZES = ShotSize.options;
 const CAMERA_MOVES = CameraMove.options;
@@ -2201,9 +2202,10 @@ function BeatVideoPromptModal({
 
         {refCards.length > 0 && (
           <div className="vp-refs">
-            <span className="vp-label-inline">
+            <span className="vp-label-inline" title={TERMS.slot}>
               参考图 · 本拍 @ 引用实体的已采纳图(人物参考/场景首帧取自这里)
             </span>
+            <span className="vp-term">{TERMS.slot}</span>
             <div className="vp-ref-row">
               {refCards.map((r) =>
                 r.url ? (
@@ -2247,6 +2249,7 @@ function BeatVideoPromptModal({
           <span className="vp-label-inline">
             视频试产(首帧先行;无声 MP4,随渠道计费)
           </span>
+          <span className="vp-term">{TERMS.frame}</span>
           <div className="vp-video-row">
             <span className="vp-video-cell">
               <b>① 首帧</b>

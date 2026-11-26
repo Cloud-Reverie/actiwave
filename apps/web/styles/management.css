@@ -767,3 +767,13 @@ tr.beat-anchored td.beat-anchor-cell {
   border-color: var(--wave-bright);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--sky-glint) 35%, transparent);
 }
+
+/* 术语一句话说明(整改计划阶段 4,lib/terms.ts) */
+.vp-term,
+.task-term {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}

@@ -25,6 +25,7 @@ import { AnchorSection } from "./anchor-section";
 import { VoicePicker } from "@/components/voice-picker";
 import { useAssetDrop } from "@/lib/asset-drag";
 import type { ReactNode } from "react";
+import { TERMS } from "@/lib/terms";
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
  *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。
  *  生图 prompt 由 server 端 imageset skill 渲染(ADR-020 配置,admin 可改);前端只选槽位。
@@ -439,6 +440,7 @@ export function EntityControls({
                 onError={setAiError}
               />
             )}
+            <p className="graph-panel-hint dim">{TERMS.slot} {TERMS.adopt}</p>
             <div className="entity-slot-list">
               {slotRows.map((row) => (
                 <SlotDropRow
