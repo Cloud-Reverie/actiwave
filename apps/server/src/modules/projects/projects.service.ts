@@ -28,13 +28,13 @@ import {
   EntityCard, Graph, Project as ProjectT, Shot,
   collectConditionVars, displayVar, extractMentions,
   validateGraph, validateProject, validateShotChoices, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type Beat, type BeatVideoPrompt,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
 import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type SelectCandidateView } from "@actiwave/runtime-core";
 import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
 import type { BeatMedia } from "@actiwave/api";
 import type {
-  CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, ShotDetail,
+  CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, CodexAnchorSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
 import type { JobTransaction } from "@actiwave/db/jobs";
@@ -337,7 +337,8 @@ export class ProjectsService {
         rows.flatMap((r) => {
           const parsed = EntityCard.safeParse(r.doc);
           return parsed.success
-            ? parsed.data.visual.slots.map((s) => s.asset.assetId).filter((aid) => UUID_RE.test(aid))
+            ? [...parsed.data.visual.slots.map((s) => s.asset.assetId), parsed.data.visual.anchor?.assetId ?? ""]
+                .filter((aid) => UUID_RE.test(aid))
             : [];
         }),
       ),
@@ -384,9 +385,20 @@ export class ProjectsService {
       media: {
         images: card.visual.slots.length,
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
+        anchor: card.visual.anchor
+          ? {
+              assetId: card.visual.anchor.assetId,
+              variant: card.visual.anchor.variant ?? null,
+              url: urlOf.get(card.visual.anchor.assetId)?.get(card.visual.anchor.variant ?? null) ??
+                urlOf.get(card.visual.anchor.assetId)?.get(null) ??
+                null,
+            }
+          : null,
         slots: card.visual.slots.map((s) => ({
           slot: s.slot,
           assetId: s.asset.assetId,
+          // 图组文件槽位:作参考时带上(P-89);单张资产(整行单 URL)为 null
+          variant: urlOf.get(s.asset.assetId)?.has(null) ? null : (s.asset.variant ?? s.slot),
           // 图组:AssetRef.variant 优先(跨实体/跨槽位挂图,ADR-025),回落槽位名;旧单张:整行单 URL(null 键)
           url:
             urlOf.get(s.asset.assetId)?.get(s.asset.variant ?? s.slot) ??
@@ -455,38 +467,56 @@ export class ProjectsService {
 
     const urlOf = new Map<string, Map<string | null, string>>();
     if (input.assetId) {
-      let asset = (
-        await this.repo.conn
-          .select()
-          .from(cAssets)
-          .where(and(eq(cAssets.id, input.assetId), eq(cAssets.projectId, id)))
-          .limit(1)
-      )[0];
-      if (!asset) throw new BadRequestException("资产不存在(或不属于本作品)");
-      asset = (await hydrateAssetFiles(this.repo.conn, [asset]))[0]!;
-      if (asset.kind !== "image") throw new BadRequestException("槽位图必须是图片资产");
-      if (asset.status !== "ready" || !asset.storageKey) throw new BadRequestException("资产尚未就绪(生成中或已失败)");
-      const items = (asset.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
-      if (Array.isArray(items) && items.length > 0) {
-        // 图组:来源文件槽位 = variant ?? 目标槽位;必须真实存在且已生成
-        const sourceSlot = input.variant ?? input.slot;
-        const hit = items.find((it) => it?.slot === sourceSlot && it.ext);
-        if (!hit?.ext || !asset.storageKey) throw new BadRequestException("图组资产中不存在该文件槽位");
-        card.visual.slots = [
-          ...card.visual.slots.filter((s) => s.slot !== input.slot),
-          { slot: input.slot, asset: { assetId: input.assetId, variant: sourceSlot } },
-        ];
-        urlOf.set(asset.id, new Map([[sourceSlot, storage.publicUrl(hit.storageKey ?? `${asset.storageKey}/${sourceSlot}.${hit.ext}`)]]));
-      } else {
-        card.visual.slots = [
-          ...card.visual.slots.filter((s) => s.slot !== input.slot),
-          { slot: input.slot, asset: { assetId: input.assetId } },
-        ];
-        urlOf.set(asset.id, new Map([[null, storage.publicUrl(asset.storageKey)]]));
-      }
+      const { ref, url } = await this.resolveCardImage(id, input.assetId, input.variant ?? input.slot);
+      card.visual.slots = [...card.visual.slots.filter((s) => s.slot !== input.slot), { slot: input.slot, asset: ref }];
+      urlOf.set(ref.assetId, new Map([[ref.variant ?? null, url]]));
     } else {
       card.visual.slots = card.visual.slots.filter((s) => s.slot !== input.slot);
     }
+    const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
+    if (!ok) this.editConflict(existing.revision);
+    return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, urlOf);
+  }
+
+  /**
+   * 实体卡挂图的资产校验(槽位与定妆照共用):ready + image + 本项目。
+   * 图组资产按 sourceSlot 定位文件(必须真实存在且已生成),写成带 variant 的 AssetRef;单张资产不带 variant。
+   */
+  private async resolveCardImage(projectId: string, assetId: string, sourceSlot: string | undefined): Promise<{ ref: AssetRef; url: string }> {
+    let asset = (
+      await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId))).limit(1)
+    )[0];
+    if (!asset) throw new BadRequestException("资产不存在(或不属于本作品)");
+    asset = (await hydrateAssetFiles(this.repo.conn, [asset]))[0]!;
+    if (asset.kind !== "image") throw new BadRequestException("必须是图片资产");
+    if (asset.status !== "ready" || !asset.storageKey) throw new BadRequestException("资产尚未就绪(生成中或已失败)");
+    const items = (asset.provenance as { items?: { slot: string; ext?: string; storageKey?: string }[] } | null)?.items;
+    if (Array.isArray(items) && items.length > 0) {
+      const hit = items.find((it) => it?.slot === sourceSlot && it.ext);
+      if (!sourceSlot || !hit?.ext) throw new BadRequestException("图组资产中不存在该文件槽位");
+      return { ref: { assetId, variant: sourceSlot }, url: storage.publicUrl(hit.storageKey ?? `${asset.storageKey}/${sourceSlot}.${hit.ext}`) };
+    }
+    return { ref: { assetId }, url: storage.publicUrl(asset.storageKey) };
+  }
+
+  /** 定妆照赋值(ADR-056):上传图、或图组的某一张「设为定妆照」(引用同一资产,不复制文件);assetId=null 清空 */
+  async codexSetAnchor(user: AuthUser, id: string, slug: string, input: CodexAnchorSetInput): Promise<CodexEntityInfo> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).codexSetAnchor(user, id, slug, input));
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const existing = await this.repo.findCodexRow(id, slug);
+    if (!existing) throw new NotFoundException("实体卡不存在(或不属于你)");
+    const card = EntityCard.parse(existing.doc);
+    const urlOf = new Map<string, Map<string | null, string>>();
+    if (input.assetId) {
+      const { ref, url } = await this.resolveCardImage(id, input.assetId, input.variant);
+      card.visual.anchor = ref;
+      urlOf.set(ref.assetId, new Map([[ref.variant ?? null, url]]));
+    } else {
+      delete card.visual.anchor;
+    }
+    // 卡面槽位的 URL 也要带回,前端用返回值整卡刷新
+    for (const [k, v] of await this.buildUrlOf(id, [{ doc: card }])) if (!urlOf.has(k)) urlOf.set(k, v);
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
     return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision }, urlOf);

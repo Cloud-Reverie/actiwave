@@ -47,10 +47,12 @@ import {
   CodexEntityCreateSchema,
   CodexEntityUpdateSchema,
   CodexSlotSetSchema,
+  CodexAnchorSetSchema,
   type CodexEntityCreateInput,
   type CodexEntityInfo,
   type CodexEntityUpdateInput,
   type CodexSlotSetInput,
+  type CodexAnchorSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
 import { BeatVideoPrompt, type BeatVideoPrompt as BeatVideoPromptT } from "@actiwave/dsl";
@@ -140,6 +142,17 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(CodexSlotSetSchema)) input: CodexSlotSetInput,
   ): Promise<CodexEntityInfo> {
     return this.projects.codexSetSlot(user, id, slug, input);
+  }
+
+  /** 定妆照赋值(ADR-056;图组文件经 variant 定位,null 清空) */
+  @Put(":id/codex/:slug/anchor")
+  codexSetAnchor(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(CodexAnchorSetSchema)) input: CodexAnchorSetInput,
+  ): Promise<CodexEntityInfo> {
+    return this.projects.codexSetAnchor(user, id, slug, input);
   }
 
   /** 变量引用计数(多段路径;Nest 精确段优先,与 :id 不冲突) */

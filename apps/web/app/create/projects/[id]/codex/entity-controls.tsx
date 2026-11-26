@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  useCreatorCodexSetAnchor,
   useCreatorCodexSetSlot,
   useCreatorImageset,
   creatorProjectsQueryRoot,
@@ -20,6 +21,7 @@ import { Select } from "@/components/select";
 import { slotLabel } from "@/lib/slot-label";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import { AssetPickerOverlay } from "./asset-picker";
+import { AnchorSection } from "./anchor-section";
 import { useAssetDrop } from "@/lib/asset-drag";
 import type { ReactNode } from "react";
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
@@ -106,6 +108,7 @@ export function EntityControls({
     if (!initial) return [];
     const templateSlots = slotTemplates.map((t) => t.slot);
     const urlOf = new Map(initial.media.slots.map((s) => [s.slot, s.url]));
+    const refOf = new Map(initial.media.slots.map((s) => [s.slot, { assetId: s.assetId, variant: s.variant ?? undefined }]));
     const extra = initial.media.slots
       .map((s) => s.slot)
       .filter((s) => !templateSlots.includes(s));
@@ -113,8 +116,34 @@ export function EntityControls({
       slot,
       label: slotLabel(slot),
       url: urlOf.get(slot) ?? null,
+      ref: refOf.get(slot),
     }));
   }, [initial, slotTemplates]);
+
+  // 定妆照(ADR-056):改卡后同步表单 revision(采纳候选不回 revision,重新拉一次)
+  const setAnchor = useCreatorCodexSetAnchor();
+  const anchor = initial?.media.anchor ?? null;
+  const syncRevision = async (revision?: number) => {
+    if (revision !== undefined) {
+      formRevision.current = revision;
+    } else if (initial) {
+      const fresh = (await api.creatorCodexList(projectId)).entities.find((e) => e.slug === initial.slug);
+      if (fresh) formRevision.current = fresh.revision;
+    }
+    await queryClient.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+  };
+  const markAsAnchor = async (ref: { assetId: string; variant?: string }) => {
+    if (!initial) return;
+    setAiError(null);
+    try {
+      const updated = await setAnchor.mutateAsync({ id: projectId, slug: initial.slug, baseRevision: formRevision.current, ...ref });
+      await syncRevision(updated.revision);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "定妆照设置失败");
+    }
+  };
+  // 人物没有定妆照时,「生成全套」先提示(可以跳过,按原方式生成)
+  const [askAnchorFirst, setAskAnchorFirst] = useState(false);
 
   // 画布槽位条进入:滚动定位 + 高亮
   useEffect(() => {
@@ -124,8 +153,13 @@ export function EntityControls({
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focusSlot, slotRows.length]);
 
-  const generateImagesetAll = async () => {
+  const generateImagesetAll = async (skipAnchorCheck = false) => {
     if (!initial?.slug) return;
+    if (!skipAnchorCheck && initial.type === "character" && !initial.media.anchor) {
+      setAskAnchorFirst(true);
+      return;
+    }
+    setAskAnchorFirst(false);
     setAiError(null);
     setImagesetNotice(null);
     setImagesetBusy(true);
@@ -342,11 +376,36 @@ export function EntityControls({
                 className="graph-btn"
                 disabled={expanding || imagesetBusy || !name.trim()}
                 title="按类型生成全套槽位(人物=头像特写+前后左右全身 5 张;场景=全景定场;物品=本体图),在任务队列页查看进度与采纳"
-                onClick={generateImagesetAll}
+                onClick={() => void generateImagesetAll()}
               >
                 {imagesetBusy ? "已发起…" : "🎞 生成全套"}
               </button>
             </header>
+            {askAnchorFirst && (
+              <div className="entity-anchor-ask">
+                <p>
+                  还没有定妆照。先定一张,全套 5 张都会以它为参考,长得更像同一个人;也可以跳过,按原来的方式各自生成。
+                </p>
+                <div className="graph-panel-actions">
+                  <button type="button" className="graph-btn" onClick={() => setAskAnchorFirst(false)}>
+                    先去定妆照
+                  </button>
+                  <button type="button" className="graph-btn ghost" onClick={() => void generateImagesetAll(true)}>
+                    跳过,直接生成
+                  </button>
+                </div>
+              </div>
+            )}
+            {initial.type === "character" && (
+              <AnchorSection
+                projectId={projectId}
+                entity={initial}
+                revision={() => formRevision.current}
+                disabled={expanding || !name.trim()}
+                onChanged={syncRevision}
+                onError={setAiError}
+              />
+            )}
             <div className="entity-slot-list">
               {slotRows.map((row) => (
                 <SlotDropRow
@@ -372,7 +431,11 @@ export function EntityControls({
                   <div className="entity-slot-info">
                     <span className="entity-slot-name">{row.label}</span>
                     <span className="entity-slot-hint">
-                      {row.url ? "已挂图" : "未设置"}
+                      {row.url
+                        ? anchor && row.ref && anchor.assetId === row.ref.assetId && (anchor.variant ?? undefined) === row.ref.variant
+                          ? "已挂图 · 定妆照"
+                          : "已挂图"
+                        : "未设置"}
                     </span>
                   </div>
                   <div className="entity-slot-ops">
@@ -401,6 +464,17 @@ export function EntityControls({
                     >
                       AI
                     </button>
+                    {row.url && row.ref && initial.type === "character" && (
+                      <button
+                        type="button"
+                        className="graph-btn ghost"
+                        disabled={setAnchor.isPending}
+                        title="把这一张设为定妆照(引用同一个文件,不复制)"
+                        onClick={() => void markAsAnchor(row.ref!)}
+                      >
+                        设为定妆照
+                      </button>
+                    )}
                     {row.url && (
                       <button
                         type="button"

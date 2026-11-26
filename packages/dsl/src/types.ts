@@ -124,6 +124,8 @@ export const EntityCard = z.object({
   visual: z.object({
     prompt: z.string(),
     slots: z.array(VisualSlot).default([]),
+    /** 定妆照(ADR-056):独立单图,不占槽位;全片引用这个人物时的唯一参考。图组文件经 variant 定位 */
+    anchor: AssetRef.optional(),
   }),
   /** 文本设定(人设/氛围/时代…),键开放 */
   text: z.record(z.string(), z.string()).optional(),
@@ -174,6 +176,19 @@ export const VISUAL_SLOT_TEMPLATES: Record<"character" | "scene" | "item" | "cus
 /** 展示用主图槽位优先级(卡面缩略图取第一命中的槽) */
 export const MAIN_IMAGE_SLOT_ORDER = ["portrait", "full_front", "full_back", "full_left", "full_right", "establishing", "main"];
 
+/**
+ * 引用人物时的主体参考(ADR-056):有定妆照取定妆照;没有时取首个主图槽位。
+ * 槽位引用图组资产且未写 variant 时用槽位名定位文件,不再让 agent 固定取图组第一张(P-89)。
+ */
+export function characterRefOf(card: { visual: { slots: VisualSlot[]; anchor?: AssetRef } }): AssetRef | undefined {
+  if (card.visual.anchor?.assetId) return card.visual.anchor;
+  for (const slot of MAIN_IMAGE_SLOT_ORDER) {
+    const hit = card.visual.slots.find((s) => s.slot === slot && s.asset.assetId);
+    if (hit) return { assetId: hit.asset.assetId, variant: hit.asset.variant ?? hit.slot };
+  }
+  return undefined;
+}
+
 // ---------- 分镜场景(拍级分镜表,ADR-018) ----------
 
 /** 生成元素溯源(定向重生成的数据基础;生成管线接入后挂到拍/资产层) */
@@ -189,6 +204,13 @@ export const ShotSize = z.enum([
   "全景", "大远景", "远景", "中远景", "中景", "中近景", "近景", "特写", "大特写", "全身景", "半身景", "头肩景",
 ]);
 export type ShotSize = z.infer<typeof ShotSize>;
+
+/**
+ * 首帧带不带人物参考看景别(P-88,ADR-056):主体参考会压过构图,中景及更远的镜头带参考会退化成大头照。
+ * 近景类带参考;其中「近景 / 中近景 / 半身景」再写明腰部以上、动作入画,否则仍会画成头像。
+ */
+export const REFERENCE_SHOT_SIZES: ReadonlySet<ShotSize> = new Set(["中近景", "近景", "特写", "大特写", "半身景", "头肩景"]);
+export const WAIST_UP_SHOT_SIZES: ReadonlySet<ShotSize> = new Set(["中近景", "近景", "半身景"]);
 
 /** 运镜受控词表 */
 export const CameraMove = z.enum(["固定", "推", "拉", "摇", "移", "跟", "升降", "环绕", "手持"]);

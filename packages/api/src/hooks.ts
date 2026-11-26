@@ -18,6 +18,7 @@ import type {
   CodexEntityCreateInput,
   CodexEntityUpdateInput,
   CodexSlotSetInput,
+  CodexAnchorSetInput,
   AssetFolderCreateInput,
   AssetVideoGenerateInput,
   AssetBatchInput,
@@ -431,7 +432,7 @@ export function useCreatorTasks(limit = 50) {
 export function useCreatorImageset() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: { id: string; entitySlug: string; slots?: string[] }) =>
+    mutationFn: ({ id, ...input }: { id: string; entitySlug: string; slots?: string[]; target?: "anchor" }) =>
       api.creatorImageset(id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
   });
@@ -465,6 +466,17 @@ export function useCreatorCodexSetSlot() {
   return useMutation({
     mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexSlotSetInput) =>
       api.creatorCodexSetSlot(id, slug, input),
+    onSuccess: (_d, v) =>
+      qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
+  });
+}
+
+/** 定妆照赋值(ADR-056);成功后刷新设定集 */
+export function useCreatorCodexSetAnchor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, slug, ...input }: { id: string; slug: string } & CodexAnchorSetInput) =>
+      api.creatorCodexSetAnchor(id, slug, input),
     onSuccess: (_d, v) =>
       qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.id, "codex"] }),
   });

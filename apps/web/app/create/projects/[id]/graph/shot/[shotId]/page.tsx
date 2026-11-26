@@ -24,6 +24,7 @@ import type { CodexEntityInfo } from "@actiwave/api";
 import {
   CameraMove,
   MAIN_IMAGE_SLOT_ORDER,
+  REFERENCE_SHOT_SIZES,
   MENTION_RE,
   ShotSize,
   choiceWarnings,
@@ -1960,7 +1961,7 @@ function BeatVideoPromptModal({
         ...extractMentions(l.text),
       ]),
     ];
-    const chars: Array<{ name: string; assetId: string; url: string }> = [];
+    const chars: Array<{ key: string; name: string; assetId: string; variant?: string; url: string; isAnchor: boolean }> = [];
     let scene: { name: string; assetId: string; url: string } | null = null;
     const seen = new Set<string>();
     for (const t of tokens) {
@@ -1971,22 +1972,36 @@ function BeatVideoPromptModal({
       const ms = e.media.slots.find(
         (m) => m.url && MAIN_IMAGE_SLOT_ORDER.includes(m.slot),
       );
+      // 人物优先取定妆照(ADR-056),没有时取首个主图槽位;图组文件带上槽位,agent 按它取图(P-89)
+      const anchor = e.type === "character" && e.media.anchor?.url ? e.media.anchor : null;
+      if (anchor) {
+        const variant = anchor.variant ?? undefined;
+        chars.push({ key: `${anchor.assetId}|${variant ?? ""}`, name: e.name, assetId: anchor.assetId, variant, url: anchor.url!, isAnchor: true });
+        continue;
+      }
       if (!ms?.url) continue;
-      if (e.type === "character")
-        chars.push({ name: e.name, assetId: ms.assetId, url: ms.url });
-      else if (e.type === "scene" && !scene)
+      if (e.type === "character") {
+        const variant = ms.variant ?? undefined;
+        chars.push({ key: `${ms.assetId}|${variant ?? ""}`, name: e.name, assetId: ms.assetId, variant, url: ms.url, isAnchor: false });
+      } else if (e.type === "scene" && !scene)
         scene = { name: e.name, assetId: ms.assetId, url: ms.url };
     }
     return { chars, scene };
   }, [entities, beat]);
-  // 人物参考选择:"auto"=本拍第一个人物的定妆照;"none"=无参考;否则=指定资产
+  // 人物参考选择:"auto"=按景别决定(近景类带本拍第一个人物的定妆照,中景及更远不带,P-88);
+  // "none"=无参考;否则=指定人物(key=资产+槽位)
   const [refChoice, setRefChoice] = useState<string>("auto");
-  const refAssetId =
+  const autoWithRef = REFERENCE_SHOT_SIZES.has(beat.shotSize);
+  const pickedRef =
     refChoice === "none"
       ? undefined
       : refChoice === "auto"
-        ? consistencyRefs.chars[0]?.assetId
-        : refChoice;
+        ? autoWithRef ? consistencyRefs.chars[0] : undefined
+        : consistencyRefs.chars.find((c) => c.key === refChoice);
+  const refAssetId = pickedRef?.assetId;
+  const refVariant = pickedRef?.variant;
+  // S2V 视频没有构图问题,主体参考就是它的全部画面依据:自动模式总是带第一个人物
+  const videoRef = refChoice === "auto" ? consistencyRefs.chars[0] : pickedRef;
 
   // ---------- 视频试产(ADR-027):首帧先行(shotPrompt→首帧图→I2V);产物经资产库轮询 ----------
   const videoGen = useCreatorAssetVideo(projectId);
@@ -2049,6 +2064,7 @@ function BeatVideoPromptModal({
         durationSec,
         // ADR-029:带上人物定妆照参考(subject_reference),跨分镜锁人脸/人身
         referenceAssetId: refAssetId,
+        referenceVariant: refAssetId ? refVariant : undefined,
       });
       setFrameAssetId(res.id);
     } catch (err) {
@@ -2059,7 +2075,7 @@ function BeatVideoPromptModal({
   const genVideo = async () => {
     // i2v:首帧图生视频(构图准);s2v:主体参考直出(S2V-01 锁人脸,无需首帧)
     if (videoMode === "i2v" && (!frameAssetId || !frameReady)) return;
-    if (videoMode === "s2v" && !refAssetId) return;
+    if (videoMode === "s2v" && !videoRef) return;
     if (motionTooLong) return;
     setVideoErr(null);
     try {
@@ -2067,7 +2083,8 @@ function BeatVideoPromptModal({
         prompt: motionPrompt.slice(0, 2000),
         firstFrameAssetId:
           videoMode === "i2v" ? (frameAssetId ?? undefined) : undefined,
-        subjectRefAssetId: videoMode === "s2v" ? refAssetId : undefined,
+        subjectRefAssetId: videoMode === "s2v" ? videoRef?.assetId : undefined,
+        subjectRefVariant: videoMode === "s2v" ? videoRef?.variant : undefined,
         skill: "video.beat",
         durationSec: durationSec > 6 ? 10 : 6,
         shotId,
@@ -2212,11 +2229,13 @@ function BeatVideoPromptModal({
                         options={[
                           {
                             value: "auto",
-                            label: `自动(${consistencyRefs.chars[0]!.name} 定妆照)`,
+                            label: autoWithRef
+                              ? `自动(${consistencyRefs.chars[0]!.name}${consistencyRefs.chars[0]!.isAnchor ? " 定妆照" : " 主图"})`
+                              : `自动(${beat.shotSize}不带参考,保构图)`,
                           },
                           ...consistencyRefs.chars.map((c) => ({
-                            value: c.assetId,
-                            label: `${c.name} 定妆照`,
+                            value: c.key,
+                            label: `${c.name}${c.isAnchor ? " 定妆照" : " 主图(未设定妆照)"}`,
                           })),
                           { value: "none", label: "无参考" },
                         ]}
@@ -2305,19 +2324,19 @@ function BeatVideoPromptModal({
                     <label
                       className="vp-ref-row"
                       title="以定妆照为人物参考直出视频(S2V-01,锁人脸;需 admin 配 S2V-01 视频路由)"
-                      style={!refAssetId ? { opacity: 0.5 } : undefined}
+                      style={!videoRef ? { opacity: 0.5 } : undefined}
                     >
                       <input
                         type="radio"
                         name="video-mode"
                         checked={videoMode === "s2v"}
-                        disabled={!refAssetId}
+                        disabled={!videoRef}
                         onChange={() => setVideoMode("s2v")}
                       />
                       主体参考 S2V
                     </label>
                   </span>
-                  {videoMode === "s2v" && !refAssetId && (
+                  {videoMode === "s2v" && !videoRef && (
                     <span className="hint">
                       本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成
                     </span>
@@ -2326,7 +2345,7 @@ function BeatVideoPromptModal({
                     type="button"
                     className="graph-btn primary"
                     disabled={
-                      (videoMode === "i2v" ? !frameReady : !refAssetId) ||
+                      (videoMode === "i2v" ? !frameReady : !videoRef) ||
                       motionTooLong ||
                       videoGen.isPending
                     }

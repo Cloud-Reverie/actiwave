@@ -1,7 +1,7 @@
 /**
  * 首帧墙与批量受理(整改计划 1.2,ADR-054)的纯函数部分:不碰数据库,便于单测。
  */
-import { EntityCard, MAIN_IMAGE_SLOT_ORDER, Shot, extractMentions, type Beat } from "@actiwave/dsl";
+import { EntityCard, Shot, characterRefOf, extractMentions, type AssetRef, type Beat } from "@actiwave/dsl";
 
 export interface WallShot {
   slug: string;
@@ -24,10 +24,10 @@ export function beatMentions(beat: Beat): string[] {
 }
 
 /**
- * 首帧人物参考:本拍第一个 @ 到、且有主图槽位的人物,取其首个主图槽位的资产。
- * 与分镜页单拍生成的「自动」参考一致(ADR-029);没有人物时不带参考。
+ * 首帧人物参考:本拍第一个 @ 到的人物,取其定妆照,没有时取首个主图槽位(ADR-056,characterRefOf)。
+ * 与分镜页单拍生成的「自动」参考一致;没有人物时不带参考。是否真正带上还要看景别(frameReferencePlan)。
  */
-export function firstCharacterRef(beat: Beat, codexDocs: unknown[]): string | undefined {
+export function firstCharacterRef(beat: Beat, codexDocs: unknown[]): AssetRef | undefined {
   const cards = codexDocs.flatMap((d) => {
     const parsed = EntityCard.safeParse(d);
     return parsed.success ? [parsed.data] : [];
@@ -36,10 +36,8 @@ export function firstCharacterRef(beat: Beat, codexDocs: unknown[]): string | un
   for (const token of beatMentions(beat)) {
     const card = byToken.get(token);
     if (!card || card.type !== "character") continue;
-    for (const slot of MAIN_IMAGE_SLOT_ORDER) {
-      const hit = card.visual.slots.find((s) => s.slot === slot && s.asset.assetId);
-      if (hit) return hit.asset.assetId;
-    }
+    const ref = characterRefOf(card);
+    if (ref) return ref;
   }
   return undefined;
 }

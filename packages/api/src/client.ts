@@ -36,6 +36,7 @@ import {
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
+  creatorCodexAnchorSetEndpoint,
   beatVideoPromptGenerateEndpoint,
   beatVideopromptSetEndpoint,
   creatorStorylinesEndpoint,
@@ -149,6 +150,7 @@ import {
   type CodexEntityCreateInput,
   type CodexEntityUpdateInput,
   type CodexSlotSetInput,
+  type CodexAnchorSetInput,
   type ShotDetail,
   type StorylineCreateInput,
   type StorylineRenameInput,
@@ -726,8 +728,8 @@ export const api = {
     request("POST", fillPath(assetAdoptPartialEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }).parse(d),
     ),
-  creatorAdoptAsset: (id: string, assetId: string): Promise<{ ok: boolean; url: string }> =>
-    request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId })).then((d) =>
+  creatorAdoptAsset: (id: string, assetId: string, input?: { variant?: string }): Promise<{ ok: boolean; url: string }> =>
+    request("POST", fillPath(assetAdoptEndpoint.path, { id, assetId }), input).then((d) =>
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),
     ),
   /** 重试失败任务:图组只补失败槽位(agent 按 items[].ext 判断),已成功的不重生成 */
@@ -767,7 +769,7 @@ export const api = {
   /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
   creatorImageset: (
     id: string,
-    input: { entitySlug: string; slots?: string[] },
+    input: { entitySlug: string; slots?: string[]; target?: "anchor" },
   ): Promise<{ id: string; slots: string[] }> =>
     request("POST", fillPath(assetImagesetEndpoint.path, { id }), input).then((d) =>
       z.object({ id: z.string().uuid(), slots: z.array(z.string()) }).parse(d),
@@ -842,6 +844,12 @@ export const api = {
   /** 槽位图赋值(选图浮层确认后调用;assetId=null 清空槽位) */
   creatorCodexSetSlot: (id: string, slug: string, input: CodexSlotSetInput): Promise<CodexEntityInfo> =>
     request("PUT", fillPath(creatorCodexSlotSetEndpoint.path, { id, slug }), input).then((d) =>
+      CodexEntityInfoSchema.parse(d),
+    ),
+
+  /** 定妆照赋值(ADR-056;assetId=null 清空) */
+  creatorCodexSetAnchor: (id: string, slug: string, input: CodexAnchorSetInput): Promise<CodexEntityInfo> =>
+    request("PUT", fillPath(creatorCodexAnchorSetEndpoint.path, { id, slug }), input).then((d) =>
       CodexEntityInfoSchema.parse(d),
     ),
 

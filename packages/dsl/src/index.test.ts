@@ -12,6 +12,8 @@ import {
   validateShotChoices,
   validateVariables,
   Shot,
+  EntityCard,
+  characterRefOf,
   type Project as ProjectT,
 } from "./index";
 
@@ -562,5 +564,20 @@ describe("validateShotChoices 选项出现条件(ADR-057)", () => {
 
   it("lockedHint 超过 60 字 → schema 拒绝", () => {
     expect(() => shotWith([{ id: "o1", label: "a", lockedHint: "字".repeat(61) }, { id: "o2", label: "b" }])).toThrow();
+  });
+});
+
+describe("characterRefOf(人物参考,ADR-056)", () => {
+  const card = (visual: unknown) => EntityCard.parse({ id: "ned", type: "character", name: "尼德·兰", visual });
+
+  it("有定妆照取定妆照", () => {
+    const c = card({ prompt: "", slots: [{ slot: "portrait", asset: { assetId: "set1" } }], anchor: { assetId: "anc", variant: "anchor_b" } });
+    expect(characterRefOf(c)).toEqual({ assetId: "anc", variant: "anchor_b" });
+  });
+
+  it("没有定妆照取首个主图槽位,图组文件按槽位名定位", () => {
+    const c = card({ prompt: "", slots: [{ slot: "full_front", asset: { assetId: "set1" } }, { slot: "portrait", asset: { assetId: "set1", variant: "full_left" } }] });
+    expect(characterRefOf(c)).toEqual({ assetId: "set1", variant: "full_left" });
+    expect(characterRefOf(card({ prompt: "", slots: [] }))).toBeUndefined();
   });
 });

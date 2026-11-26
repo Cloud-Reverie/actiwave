@@ -49,7 +49,7 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
-import { guardFramePrompt } from "./frame-prompt";
+import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
 import { beatKey, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 
 type AssetRow = typeof cAssets.$inferSelect;
@@ -110,6 +110,8 @@ const GenerateAssetSchema = z.object({
   durationSec: z.number().int().min(1).max(15).optional(),
   /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
   referenceAssetId: z.string().uuid().optional(),
+  /** 参考图是图组时取哪个槽位的文件(ADR-056,P-89) */
+  referenceVariant: z.string().min(1).max(32).optional(),
 });
 
 /** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
@@ -119,6 +121,7 @@ const GenerateVideoSchema = z.object({
   firstFrameAssetId: z.string().uuid().optional(),
   /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
   subjectRefAssetId: z.string().uuid().optional(),
+  subjectRefVariant: z.string().min(1).max(32).optional(),
   skill: z.string().max(100).default("video.beat"),
   durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
   shotId: z.string().min(1).max(64).optional(),
@@ -127,10 +130,16 @@ const GenerateVideoSchema = z.object({
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
 function imagesetSizeOf(slot: string): { width: number; height: number } {
-  if (slot.startsWith("full_")) return { width: 1024, height: 1536 };
+  if (slot.startsWith("full_") || slot.startsWith("anchor_")) return { width: 1024, height: 1536 };
   if (slot === "establishing") return { width: 1536, height: 1024 };
   return { width: 1024, height: 1024 };
 }
+
+/** 定妆照候选(ADR-056):一次 2 张,构图固定为腰部以上正面;采纳时挑一张写入 visual.anchor */
+const ANCHOR_CANDIDATE_SLOTS = ["anchor_a", "anchor_b"];
+const ANCHOR_COMPOSITION = "人物肖像,腰部以上,正面朝向镜头,面部清晰,单一画面";
+/** 有定妆照时,图组各槽位追加的一致性要求(参考图本身经 subject_reference 下发) */
+const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同一个人,保持一致";
 
 /** 旧单张任务的回填槽位(顶层 slot 字段;组任务的槽位集合在 provenance.items) */
 function strSlotsOf(provenance: unknown): string[] {
@@ -228,7 +237,7 @@ export class AssetsService implements OnModuleInit {
     user: AuthUser,
 
     projectId: string,
-    input: { entitySlug: string; slots?: string[] },
+    input: { entitySlug: string; slots?: string[]; target?: "anchor" },
   ): Promise<{ id: string; slots: string[] }> {
 
     const project = (
@@ -256,9 +265,16 @@ export class AssetsService implements OnModuleInit {
     const override = await this.llm.getSkillOverride(skillKey);
     const userTemplate = override?.userTemplate ?? def.userTemplate;
 
+    const anchorMode = input.target === "anchor";
+    if (anchorMode && card.type !== "character") throw new BadRequestException("定妆照目前只用于人物卡");
     const template = VISUAL_SLOT_TEMPLATES[card.type];
-    const hintOf = new Map(template.map((t) => [t.slot, t.compositionHint]));
-    const slots = input.slots?.length ? input.slots : template.map((t) => t.slot);
+    const hintOf = new Map(anchorMode
+      ? ANCHOR_CANDIDATE_SLOTS.map((slot) => [slot, ANCHOR_COMPOSITION] as const)
+      : template.map((t) => [t.slot, t.compositionHint] as const));
+    const slots = anchorMode ? ANCHOR_CANDIDATE_SLOTS : input.slots?.length ? input.slots : template.map((t) => t.slot);
+    // 有定妆照时,图组所有槽位都以它作主体参考(ADR-056);生成定妆照本身不带参考
+    const anchor = !anchorMode ? card.visual.anchor : undefined;
+    if (anchor) await this.assertUsableImage(projectId, anchor.assetId, "定妆照");
     if (new Set(slots).size !== slots.length) throw new BadRequestException("槽位不可重复");
     for (const s of slots) {
       if (!hintOf.has(s)) throw new BadRequestException(`槽位 "${s}" 不在 ${card.type} 类型的默认槽位集内`);
@@ -280,10 +296,15 @@ export class AssetsService implements OnModuleInit {
         provenance: {
           skill: skillKey,
           entitySlug: input.entitySlug,
+          ...(anchorMode ? { target: "anchor" } : {}),
+          ...(anchor ? { referenceAssetId: anchor.assetId, referenceVariant: anchor.variant } : {}),
           items: slots.map((slot) => ({
             slot,
             // tidyPrompt:空 visualPrompt/profile 的实体卡会渲染出「。。 ,」类连续句读,污染图片 prompt
-            prompt: tidyPrompt(renderTemplate(userTemplate, { ...vars, compositionHint: hintOf.get(slot)! })),
+            prompt: tidyPrompt(renderTemplate(userTemplate, {
+              ...vars,
+              compositionHint: anchor ? `${hintOf.get(slot)!}。${ANCHOR_CONSISTENCY}` : hintOf.get(slot)!,
+            })),
             ...imagesetSizeOf(slot),
           })),
         },
@@ -298,7 +319,7 @@ export class AssetsService implements OnModuleInit {
     user: AuthUser,
 
     projectId: string,
-    input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
+    input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; subjectRefVariant?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
   ): Promise<{ id: string; status: string }> {
 
     await this.assertOwnedProject(user, projectId);
@@ -321,6 +342,7 @@ export class AssetsService implements OnModuleInit {
           durationSec: input.durationSec,
           firstFrameAssetId: frame?.id,
           subjectRefAssetId: subjectRef?.id,
+          subjectRefVariant: subjectRef ? input.subjectRefVariant : undefined,
           shotId: input.shotId,
           beatId: input.beatId,
         },
@@ -425,10 +447,12 @@ export class AssetsService implements OnModuleInit {
       if (input.kind === "frame") {
         const prompt = it.prompt ?? beat.videoprompt?.shotPrompt;
         if (!prompt?.trim()) { problems.push(`${label}缺分镜提示词`); continue; }
+        // 景别决定带不带人物参考(ADR-056,P-88):远景不带,近景带并追加腰部以上的构图约束
+        const plan = frameReferencePlan(beat.shotSize, firstCharacterRef(beat, codexDocs));
         plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
           projectId, kind: "image", status: "pending", createdBy: user.id,
-          provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000)), skill: "shot.beat.frame", width: 1536, height: 1024,
-            durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: firstCharacterRef(beat, codexDocs) },
+          provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000), 2000, plan.hint), skill: "shot.beat.frame", width: 1536, height: 1024,
+            durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: plan.ref?.assetId, referenceVariant: plan.ref?.variant },
         } });
       } else {
         const prompt = it.prompt ?? beat.videoprompt?.motionPrompt;
@@ -504,6 +528,7 @@ export class AssetsService implements OnModuleInit {
       durationSec?: number;
       /** 人物主体参考图(ADR-029:定妆照 → MiniMax subject_reference) */
       referenceAssetId?: string;
+      referenceVariant?: string;
     },
   ): Promise<{ id: string; status: string }> {
 
@@ -511,6 +536,10 @@ export class AssetsService implements OnModuleInit {
     if (input.referenceAssetId) {
       await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
     }
+    // 带参考的近景首帧追加腰部以上的构图约束(P-88);参考本身由创作者决定,这里不替他去掉
+    const hint = input.skill === "shot.beat.frame" && input.referenceAssetId && input.shotId && input.beatId
+      ? frameReferencePlan(await this.beatShotSize(projectId, input.shotId, input.beatId) ?? "中景", { assetId: input.referenceAssetId }).hint
+      : undefined;
     const row = await this.acceptAsset({
         projectId,
         kind: input.kind,
@@ -518,7 +547,7 @@ export class AssetsService implements OnModuleInit {
         // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId);
         // entitySlug/slot 是采纳时的回填目标,生成本身不消费
         provenance: {
-          prompt: input.skill === "shot.beat.frame" ? guardFramePrompt(input.prompt) : input.prompt,
+          prompt: input.skill === "shot.beat.frame" ? guardFramePrompt(input.prompt, 2000, hint) : input.prompt,
           skill: input.skill,
           width: input.width,
           height: input.height,
@@ -528,11 +557,19 @@ export class AssetsService implements OnModuleInit {
           beatId: input.beatId,
           durationSec: input.durationSec,
           referenceAssetId: input.referenceAssetId,
+          referenceVariant: input.referenceAssetId ? input.referenceVariant : undefined,
         },
         createdBy: user.id,
       }, assetGenerateJob);
     const assetId = row.id;
     return { id: assetId, status: "pending" };
+  }
+
+  /** 某一拍的景别;分镜或拍不存在、旧结构 doc 时返回 undefined */
+  private async beatShotSize(projectId: string, shotId: string, beatId: string) {
+    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
+    return (row ? parseWallShot(row) : null)?.shot.beats.find((b) => b.id === beatId)?.shotSize;
   }
 
   /**
@@ -846,7 +883,7 @@ export class AssetsService implements OnModuleInit {
 
   /** 采纳:tmp 复制到正式 key(迁移期保留旧 URL);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
    *  同时物化 AI/{实体名} 系统目录并挂 folderId(ADR-025 资产库归类)。 */
-  async adopt(user: AuthUser, projectId: string, assetId: string): Promise<{ ok: true; url: string }> {
+  async adopt(user: AuthUser, projectId: string, assetId: string, variant?: string): Promise<{ ok: true; url: string }> {
     const hit = (
       await db
         .select({ a: cAssets })
@@ -864,12 +901,16 @@ export class AssetsService implements OnModuleInit {
     const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
-    if (row.adopted) return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [row]))[0]!) ?? '' };
+    if (row.adopted && (row.provenance as { target?: unknown } | null)?.target !== "anchor") return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [row]))[0]!) ?? '' };
     try { await ensureAssetFiles(db, storage, row); } catch (e) { log.warn("采纳文件校验失败", { assetId, error: String(e) }); throw new ConflictException("文件目录校验未通过,请核对缺失文件后再采纳"); }
     const entitySlug = (row.provenance as { entitySlug?: string } | null)?.entitySlug ?? null;
     const folder = await this.ensureAiFolder(projectId, entitySlug);
     const names = await this.entityNameMap([projectId]);
     const items = this.itemsOf(row.provenance);
+    // 定妆照候选(ADR-056):采纳挑中的那一张写入 visual.anchor,不动图组槽位
+    const anchorTarget = (row.provenance as { target?: unknown } | null)?.target === "anchor";
+    const anchorVariant = anchorTarget ? (variant ?? items.find((i) => i.ext)?.slot) : undefined;
+    if (anchorTarget && !items.some((i) => i.slot === anchorVariant && i.ext)) throw new BadRequestException("候选中没有这一张");
     const video = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
     const videoName = video.beatId ? `视频·${video.shotId ?? '?'} 拍${video.beatId.replace(/^beat[-_]?/i, '')}` : '视频';
     const adopted = await db.transaction(async tx => {
@@ -877,7 +918,11 @@ export class AssetsService implements OnModuleInit {
       const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
       if (!current || current.status !== 'ready') throw new ConflictException('资产已改变,请刷新');
       const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : null, updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
-      if (!current.adopted && row.kind === 'image') await this.backfillVisualSlots(tx, projectId, current.provenance, assetId, items.length ? items.filter(i => i.ext).map(i => i.slot) : strSlotsOf(current.provenance));
+      if ((!current.adopted || anchorTarget) && row.kind === 'image') {
+        await this.backfillEntityVisual(tx, projectId, current.provenance, assetId, anchorTarget
+          ? { anchorVariant }
+          : { slots: items.length ? items.filter(i => i.ext).map(i => i.slot) : strSlotsOf(current.provenance) });
+      }
       return updated!;
     });
     return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [adopted]))[0]!) ?? '' };
@@ -1291,6 +1336,7 @@ export class AssetsService implements OnModuleInit {
       for (const s of parsed.data.visual.slots) {
         if (s.asset.assetId === assetId) refs.push(`实体「${e.name}」的槽位「${slotLabelOf(s.slot)}」`);
       }
+      if (parsed.data.visual.anchor?.assetId === assetId) refs.push(`实体「${e.name}」的定妆照`);
     }
     const proj = (
       await tx
@@ -1315,27 +1361,42 @@ export class AssetsService implements OnModuleInit {
    * 回填实体卡视觉槽位:同 slot 覆盖旧引用(旧资产留在 assets 表,tmp 残稿走生命周期过期),
    * 其他槽位不动;坏 doc / 实体已删只跳过回填,不阻塞采纳本身。组图=一行资产挂 N 槽(AssetRef 同 assetId)。
    */
-  private async backfillVisualSlots(tx: JobTransaction, projectId: string, provenance: unknown, assetId: string, slots: string[]): Promise<void> {
-    if (slots.length === 0) return;
-    const target = (provenance ?? {}) as { entitySlug?: string };
-    if (!target.entitySlug) return;
+  /**
+   * 采纳回填(按目标,ADR-056):slots=图组槽位写进 visual.slots;anchorVariant=定妆照候选中挑中的那一张写进 visual.anchor。
+   * 槽位与定妆照共用这一套读卡、改卡、乐观锁写回的逻辑。
+   */
+  private async backfillEntityVisual(
+    tx: JobTransaction,
+    projectId: string,
+    provenance: unknown,
+    assetId: string,
+    target: { slots?: string[]; anchorVariant?: string },
+  ): Promise<void> {
+    const slots = target.slots ?? [];
+    if (slots.length === 0 && !target.anchorVariant) return;
+    const entitySlug = ((provenance ?? {}) as { entitySlug?: string }).entitySlug;
+    if (!entitySlug) return;
     const row = (
       await tx
         .select()
         .from(cCodexEntities)
-        .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, target.entitySlug)))
+        .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, entitySlug)))
         .limit(1)
     )[0];
     if (!row) return;
     const parsed = EntityCard.safeParse(row.doc);
     if (!parsed.success) return;
     const card = parsed.data;
-    card.visual.slots = [
-      ...card.visual.slots.filter((s) => !slots.includes(s.slot)),
-      ...slots.map((slot) => ({ slot, asset: { assetId } })),
-    ];
+    if (slots.length) {
+      card.visual.slots = [
+        ...card.visual.slots.filter((s) => !slots.includes(s.slot)),
+        ...slots.map((slot) => ({ slot, asset: { assetId } })),
+      ];
+    }
+    if (target.anchorVariant) card.visual.anchor = { assetId, variant: target.anchorVariant };
     await tx.update(cCodexEntities).set({ doc: card, revision: sql`${cCodexEntities.revision} + 1`, updatedAt: new Date() }).where(and(eq(cCodexEntities.id, row.id), eq(cCodexEntities.revision, row.revision)));
   }
+
 }
 
 @Controller("creator/projects")
@@ -1354,7 +1415,7 @@ export class AssetsController {
       height?: number;
       entitySlug?: string;
       slot?: string;
-    } & { shotId?: string; beatId?: string; durationSec?: number; referenceAssetId?: string },
+    } & { shotId?: string; beatId?: string; durationSec?: number; referenceAssetId?: string; referenceVariant?: string },
   ) {
     return this.assets.generate(user, id, input);
   }
@@ -1386,10 +1447,11 @@ export class AssetsController {
         z.object({
           entitySlug: z.string().min(1).max(64),
           slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
+          target: z.literal("anchor").optional(),
         }),
       ),
     )
-    input: { entitySlug: string; slots?: string[] },
+    input: { entitySlug: string; slots?: string[]; target?: "anchor" },
   ) {
     return this.assets.generateImageset(user, id, input);
   }
@@ -1526,8 +1588,9 @@ export class AssetsController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("assetId", new ZodValidationPipe(z.uuid())) assetId: string,
+    @Body(new ZodValidationPipe(z.object({ variant: z.string().min(1).max(32).optional() }).optional())) input?: { variant?: string },
   ) {
-    return this.assets.adopt(user, id, assetId);
+    return this.assets.adopt(user, id, assetId, input?.variant);
   }
 
   @HttpCode(200)

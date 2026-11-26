@@ -41,6 +41,12 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 生成图片和视频时，提示词由三部分拼装：项目画风（`style.prompt`）、被 `@` 引用实体的视觉描述与参考图（定妆照/定场图作为 subject reference）、本拍分镜信息。见 ADR-026、ADR-029。
 
+定妆照（ADR-056）：人物卡的 `visual.anchor` 是全片引用这个人物时的唯一参考，独立于图组槽位。来源有三种：
+
+- AI 生成：`POST …/assets/imageset` 带 `target: "anchor"`，一次出 `anchor_a`、`anchor_b` 两张腰部以上正面肖像，沿用人物图组的技能与路由。采纳时 `{ variant }` 指定用哪一张，写入 `visual.anchor`，不动槽位。
+- 从资产库选，或把图组的某一张设为定妆照：`PUT …/codex/:slug/anchor`，引用同一资产，不复制文件。
+- 有定妆照时，「生成全套」的每个槽位都以它作主体参考，并要求与参考图是同一个人；首帧与视频引用人物时优先取定妆照，没有时取首个主图槽位，图组文件按槽位定位（`characterRefOf`）。首帧是否带参考看景别（`frameReferencePlan`，见 P-88）。
+
 ## 任务、计量与预算
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。

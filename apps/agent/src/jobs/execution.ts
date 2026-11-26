@@ -13,6 +13,8 @@ import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/qu
 import { loadImageDataUrl } from './asset-ref';
 import { log } from '../log';
 
+const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
 export interface ExecutionDeps {
   db: ActiwaveDb; queue: QueueAdapter; appSecret: string; storage: StorageAdapter;
   pollDelaySec?: number; timeoutMs?: number;
@@ -140,7 +142,7 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
     if (!prompt) throw new Error('执行记录缺少 prompt');
     if (asset.kind === 'image') {
       const generator = (deps.imageFactory ?? createImageGenerator)(context.providerType, cfg);
-      const ref = typeof input.referenceAssetId === 'string' ? await loadImageDataUrl(deps.db, deps.storage, asset.projectId, input.referenceAssetId) : undefined;
+      const ref = typeof input.referenceAssetId === 'string' ? await loadImageDataUrl(deps.db, deps.storage, asset.projectId, input.referenceAssetId, strOf(input.referenceVariant)) : undefined;
       if (input.referenceAssetId && !ref) throw new Error('人物参考图资产不可用');
       const degraded = degradeImageRequest({ prompt, width: input.width as number | undefined, height: input.height as number | undefined,
         subjectRefDataUrl: ref ?? undefined, signal: abort.signal }, generator.capabilities(), { model: context.model });
@@ -160,8 +162,8 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       await materialize(run, asset, deps, abort.signal);
     } else {
       const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
-      const image = async (id: unknown) => typeof id === 'string' ? loadImageDataUrl(deps.db, deps.storage, asset.projectId, id) : undefined;
-      const first = await image(input.firstFrameAssetId), ref = await image(input.subjectRefAssetId);
+      const image = async (id: unknown, variant?: unknown) => typeof id === 'string' ? loadImageDataUrl(deps.db, deps.storage, asset.projectId, id, strOf(variant)) : undefined;
+      const first = await image(input.firstFrameAssetId), ref = await image(input.subjectRefAssetId, input.subjectRefVariant);
       if ((!first && !ref) || (input.firstFrameAssetId && !first) || (input.subjectRefAssetId && !ref)) throw new Error('首帧或人物主体参考资产不可用');
       const degraded = degradeVideoRequest({ prompt, durationSec: input.durationSec as 6 | 10,
         firstFrameDataUrl: first ?? undefined, refDataUrls: ref ? [ref] : undefined, signal: abort.signal }, generator.capabilities(), { model: context.model });

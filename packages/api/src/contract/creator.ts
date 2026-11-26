@@ -401,7 +401,15 @@ export const CodexEntityInfoSchema = z.object({
     images: z.number().int().nonnegative(),
     audio: z.boolean(),
     /** 已挂资产槽位(url=null:资产被删或未转正;assetId 供人物参考/定场图引用,ADR-029) */
-    slots: z.array(z.object({ slot: z.string(), url: z.string().nullable(), assetId: z.string() })),
+    slots: z.array(z.object({
+      slot: z.string(),
+      url: z.string().nullable(),
+      assetId: z.string(),
+      /** 图组文件槽位(作参考时带上,agent 按它取文件,P-89);单张资产为 null */
+      variant: z.string().nullable().optional(),
+    })),
+    /** 定妆照(ADR-056):引用这个人物时的唯一参考;未设为 null */
+    anchor: z.object({ assetId: z.string(), variant: z.string().nullable(), url: z.string().nullable() }).nullable().optional(),
   }),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
@@ -554,6 +562,28 @@ export const creatorCodexSlotSetEndpoint = defineEndpoint({
   response: CodexEntityInfoSchema,
   successStatus: 200,
   extraErrors: { 400: "资产不可用(非 ready/非图片/不属于本项目)", 404: "作品或实体卡不存在(或不属于你)" },
+});
+
+/** 定妆照赋值(ADR-056):上传图、图组某一张「设为定妆照」;assetId=null 清空 */
+export const CodexAnchorSetSchema = z.object({
+  baseRevision: BaseRevisionSchema,
+  assetId: z.string().uuid().nullable(),
+  /** 图组来源文件的槽位(单张省略) */
+  variant: z.string().min(1).max(32).optional(),
+});
+export type CodexAnchorSetInput = z.infer<typeof CodexAnchorSetSchema>;
+
+export const creatorCodexAnchorSetEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/codex/{slug}/anchor",
+  summary: "设置/清空实体卡定妆照(立即落库;图组文件经 variant 定位)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: CodexAnchorSetSchema,
+  response: CodexEntityInfoSchema,
+  successStatus: 200,
+  extraErrors: { 400: "资产不可用(非 ready/非图片/不属于本项目/图组中没有该文件)", 404: "作品或实体卡不存在(或不属于你)" },
 });
 
 export const creatorVariableUsageEndpoint = defineEndpoint({
@@ -758,6 +788,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
+  creatorCodexAnchorSetEndpoint,
   beatVideoPromptGenerateEndpoint,
   beatVideopromptSetEndpoint,
   creatorProjectUpdateEndpoint,

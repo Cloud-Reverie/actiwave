@@ -46,6 +46,8 @@ export const AssetGenerateSchema = z.object({
   durationSec: z.number().int().min(1).max(15).optional(),
   /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference,跨分镜锁人脸/人身) */
   referenceAssetId: z.string().uuid().optional(),
+  /** 参考图是图组时取哪个槽位的文件(ADR-056,P-89);缺省取首张 */
+  referenceVariant: z.string().min(1).max(32).optional(),
 });
 export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
 
@@ -123,6 +125,8 @@ export const assetImagesetEndpoint = defineEndpoint({
     entitySlug: z.string().min(1).max(64),
     /** 指定槽位子集(单槽位重生成);缺省=该类型全套槽位 */
     slots: z.array(z.string().min(1).max(32)).min(1).max(10).optional(),
+    /** anchor=生成定妆照候选(ADR-056,一次 2 张,只限人物);采纳时挑一张写入 visual.anchor */
+    target: z.literal("anchor").optional(),
   }),
   response: z.object({ id: z.string().uuid(), slots: z.array(z.string()) }),
   successStatus: 201,
@@ -273,6 +277,9 @@ export const assetGetEndpoint = defineEndpoint({
     extraErrors: { 404: "资产不存在(或不属于你)" },
 });
 
+export const AssetAdoptSchema = z.object({ variant: z.string().min(1).max(32).optional() }).optional();
+export type AssetAdoptInput = z.infer<typeof AssetAdoptSchema>;
+
 export const assetAdoptEndpoint = defineEndpoint({
     method: "POST",
     path: "/api/creator/projects/{id}/assets/{assetId}/adopt",
@@ -280,6 +287,8 @@ export const assetAdoptEndpoint = defineEndpoint({
     tag: "创作端",
     auth: true,
     params: { id: z.uuid(), assetId: z.uuid() },
+    /** 定妆照候选(provenance.target=anchor)采纳哪一张;缺省取第一张 */
+    body: AssetAdoptSchema,
     response: z.object({ ok: z.boolean(), url: z.string() }),
     successStatus: 200,
     extraErrors: { 404: "资产不存在或尚未生成完成" },
@@ -320,6 +329,8 @@ export const AssetVideoGenerateSchema = z.object({
   firstFrameAssetId: z.string().uuid().optional(),
   /** 人物主体参考资产(ADR-029:S2V-01 锁人脸;与首帧至少其一,server 校验) */
   subjectRefAssetId: z.string().uuid().optional(),
+  /** 主体参考是图组时取哪个槽位的文件(ADR-056) */
+  subjectRefVariant: z.string().min(1).max(32).optional(),
   /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
   skill: z.string().max(100).default("video.beat"),
   durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
