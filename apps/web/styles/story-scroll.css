@@ -1275,3 +1275,79 @@
   margin: 0;
   padding-left: 18px;
 }
+
+/* 走不到的地方（路径表，整改计划 3.1）：节点淡化，轨道变灰虚线；TrackPath 用行内样式，这里需要 !important */
+.scroll-node.unreached .scroll-node-svg {
+  opacity: 0.45;
+  filter: saturate(0.2);
+}
+.scroll-track.unreached path:not(.scroll-track-hit) {
+  stroke: var(--ink-faint) !important;
+  stroke-dasharray: 5 5 !important;
+  opacity: 0.6 !important;
+}
+.scroll-track-unreached {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--ink-faint);
+  stroke: var(--paper);
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.scroll-corner-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.scroll-reach {
+  max-width: 280px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px dashed color-mix(in srgb, var(--warning) 55%, transparent);
+  background: color-mix(in srgb, var(--bg-island) 92%, transparent);
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.scroll-reach.quiet {
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--ink-faint);
+}
+.scroll-reach p {
+  margin: 6px 0;
+  line-height: 1.5;
+}
+.scroll-reach-tag {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--warning) 16%, var(--bg-island));
+  color: var(--warning);
+  font-weight: 600;
+}
+.scroll-reach-link {
+  color: var(--wave);
+  white-space: nowrap;
+}
+.scroll-reach ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scroll-reach button {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}

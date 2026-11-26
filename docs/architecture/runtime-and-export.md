@@ -16,7 +16,7 @@
 - 存档：`serialize` / `deserialize`；`schemaVersion` 或引擎版本不同、引用的线或分镜已不存在时拒绝读档。
 - 游玩进度（`progress.ts`，ADR-053）：`recordProgress(progress, before, event, after, bundle)` 在每次状态推进后记录进入过的分镜、走过的连线（图边 `{线}|{起点节点}->{终点节点}`、选项跳转 `{线}|choice:{选项}`）、选过的选项、达成的结局，以及每幕最近一次进入时的状态（回放点）。读档不计入。`checkpointFor` 校验分镜、剧情线仍在、变量类型未变（新增变量补初值），失效返回 `null`。`mergeProgress` 合并本机与云端（并集，结局取较早时间）。
 
-- 路径表（`paths.ts`，整改计划 3.1，D6）：`enumeratePaths(bundle, { maxPaths })` 只驱动 `transition` 穷举全部选法（选角 × 每张选择卡上当时可选的选项），记录每条的选法、变量终值和去向：`ending` 结局、`dead_end` 停在没有出路的非结局分镜、`stuck` 选择卡上的选项全被锁、`loop` 同一路径上回到位置与变量完全相同的状态、`too_long` 步数超限、`error`。同时统计结局到达次数、每条连线的通行次数（按引擎同一个 `pickEdge` 判定）、带条件选项的弹出与可选次数。超过 `maxPaths`（缺省 2000）按深度优先截断，并标记 `truncated`，此时覆盖统计不完整。创作端 `/create/projects/:id/paths` 用草稿试玩数据在 Web Worker 里计算。
+- 路径表（`paths.ts`，整改计划 3.1，D6）：`enumeratePaths(bundle, { maxPaths })` 只驱动 `transition` 穷举全部选法（选角 × 每张选择卡上当时可选的选项），记录每条的选法、变量终值和去向：`ending` 结局、`dead_end` 停在没有出路的非结局分镜、`stuck` 选择卡上的选项全被锁、`loop` 同一路径上回到位置与变量完全相同的状态、`too_long` 步数超限、`error`。同时统计结局到达次数、线图上每个节点的到达次数（进镜时计）、每条连线的通行次数（按引擎同一个 `pickEdge` 判定）、带条件选项的弹出与可选次数。超过 `maxPaths`（缺省 2000）按深度优先截断，并标记 `truncated`，此时覆盖统计不完整。创作端 `/create/projects/:id/paths` 用草稿试玩数据在 Web Worker 里计算（`apps/web/lib/path-report.ts`），条目可跳到剧情分支画布并定位（`?focus=节点`）。剧情分支画布也用同一结果标出本线走不到的分镜与结局（淡化并挂「走不到」）和没人走过的连线（灰色虚线，悬停看原因），左下角汇总；只在画布没有未保存修改、穷举没有截断时标注，保存后自动重算，「未接入」的节点不重复标。
 
 画面和旁白在播放时由引擎实时推导，不写进发布快照：引擎改动部署新版 web 即对所有已发布作品生效；导出的 App 内嵌打包时的引擎，需要重新导出。
 

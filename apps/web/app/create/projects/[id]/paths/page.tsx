@@ -3,17 +3,14 @@
  * 路径表(整改计划 3.1,D6):用试玩数据在浏览器里穷举全部选法,列出「选法 → 变量终值 → 去向」,
  * 并标出走不到的结局、一次都没走过的连线、条件从来不成立的选项。计算在 Web Worker 里跑,结果与试玩一致。
  */
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { use, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@actiwave/api/client";
 import { useCreatorProject } from "@actiwave/api/react";
 import { varKeyOf, type VarValue } from "@actiwave/dsl";
-import type { PathOutcome, PathReport, PlayBundle } from "@actiwave/runtime-core";
+import type { PathOutcome, PathReport } from "@actiwave/runtime-core";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
-
-const MAX_PATHS = 2000;
+import { usePathReport } from "@/lib/path-report";
 
 const OUTCOME_LABEL: Record<PathOutcome, string> = {
   ending: "结局",
@@ -33,46 +30,14 @@ const OUTCOME_HINT: Record<PathOutcome, string> = {
   error: "内容有误,引擎无法推进",
 };
 
-type Run = { state: "idle" | "running" } | { state: "done"; report: PathReport; ms: number } | { state: "failed"; error: string };
-
 const fmt = (v: VarValue | undefined) => (v === undefined ? "—" : typeof v === "boolean" ? (v ? "是" : "否") : String(v));
 
 export default function PathTablePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const base = `/create/projects/${id}`;
   const { data: project } = useCreatorProject(id);
-  const playdata = useQuery({
-    queryKey: ["creator", "projects", id, "playdata"],
-    queryFn: () => api.creatorPlaydata(id),
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const [run, setRun] = useState<Run>({ state: "idle" });
+  const { playdata, run, refresh } = usePathReport(id);
   const [filter, setFilter] = useState<PathOutcome | "all">("all");
-  const worker = useRef<Worker | null>(null);
-
-  const compute = useCallback((bundle: PlayBundle) => {
-    worker.current?.terminate();
-    const w = new Worker(new URL("./paths.worker.ts", import.meta.url));
-    worker.current = w;
-    const started = performance.now();
-    setRun({ state: "running" });
-    w.onmessage = (e: MessageEvent<{ ok: true; report: PathReport } | { ok: false; error: string }>) => {
-      setRun(e.data.ok ? { state: "done", report: e.data.report, ms: Math.round(performance.now() - started) } : { state: "failed", error: e.data.error });
-      w.terminate();
-      if (worker.current === w) worker.current = null;
-    };
-    w.onerror = (e) => {
-      setRun({ state: "failed", error: e.message || "计算失败" });
-      w.terminate();
-    };
-    w.postMessage({ bundle, maxPaths: MAX_PATHS });
-  }, []);
-
-  useEffect(() => {
-    if (playdata.data) compute(playdata.data);
-  }, [playdata.data, compute]);
-  useEffect(() => () => worker.current?.terminate(), []);
 
   const bundle = playdata.data;
   const names = useMemo(() => {
@@ -123,12 +88,18 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
   const counts = report
     ? report.paths.reduce<Record<string, number>>((m, p) => ((m[p.outcome] = (m[p.outcome] ?? 0) + 1), m), {})
     : {};
-  const unreachedEndings = report?.endings.filter((e) => e.reached === 0) ?? [];
+  const unreachedNodes = report?.nodes.filter((n) => n.visits === 0) ?? [];
   const untakenEdges = report?.edges.filter((e) => e.taken === 0) ?? [];
   const neverOpen = report?.options.filter((o) => o.conditional && o.shown > 0 && o.open === 0) ?? [];
   const problemPaths = report?.paths.filter((p) => p.outcome !== "ending") ?? [];
-  const issueCount = unreachedEndings.length + untakenEdges.length + neverOpen.length + problemPaths.length;
+  const issueCount = unreachedNodes.length + untakenEdges.length + neverOpen.length + problemPaths.length;
   const visible = report?.paths.filter((p) => filter === "all" || p.outcome === filter) ?? [];
+  /** 跳到剧情分支画布并定位节点 */
+  const canvasLink = (lineId: string, nodeId: string, label: ReactNode) => (
+    <Link href={`${base}/graph?storyline=${encodeURIComponent(lineId)}&focus=${encodeURIComponent(nodeId)}`} className="paths-shot">
+      {label}
+    </Link>
+  );
   const lineTag = (lineId?: string) => (names.multiLine && lineId ? `${names.lines.get(lineId) ?? lineId} · ` : "");
   /** 选法的第一步若是选角,已经说明了是哪条线,不再重复线名 */
   const pathTag = (p: PathReport["paths"][number]) => (p.choices[0]?.kind === "storyline" ? "" : lineTag(p.storylineId));
@@ -155,7 +126,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
           )}
         </div>
         <div className="paths-actions">
-          <button type="button" className="btn btn-secondary btn-sm" disabled={run.state === "running" || playdata.isFetching} onClick={() => void playdata.refetch().then((r) => r.data && compute(r.data))}>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={run.state === "running" || playdata.isFetching} onClick={() => void refresh()}>
             按最新草稿重算
           </button>
           <Link className="btn btn-primary btn-sm" href={`${base}/play`}>
@@ -173,15 +144,16 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
       {report && (
         <section className="paths-issues">
           <h2>需要留意{issueCount === 0 ? "" : ` · ${issueCount}`}</h2>
-          {issueCount === 0 && <p className="dim">没有发现问题:每个结局都走得到,每条连线都有人走,每个带条件的选项都有机会选。</p>}
-          {unreachedEndings.length > 0 && (
+          {issueCount === 0 && <p className="dim">没有发现问题:每个分镜和结局都走得到,每条连线都有人走,每个带条件的选项都有机会选。</p>}
+          {unreachedNodes.length > 0 && (
             <div className="paths-issue">
-              <h3>走不到的结局</h3>
+              <h3>走不到的分镜和结局</h3>
               <ul>
-                {unreachedEndings.map((e) => (
-                  <li key={`${e.storylineId}/${e.shot}`}>
-                    {lineTag(e.storylineId)}
-                    {shotLink(e.shot)}
+                {unreachedNodes.map((n) => (
+                  <li key={`${n.storylineId}/${n.nodeId}`}>
+                    {lineTag(n.storylineId)}
+                    {canvasLink(n.storylineId, n.nodeId, shotName(n.shot))}
+                    <span className="dim"> · {n.kind === "ending" ? "结局" : "分镜"},任何选法都到不了;在画布上已淡化标出</span>
                   </li>
                 ))}
               </ul>
@@ -194,7 +166,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                 {untakenEdges.map((e) => (
                   <li key={`${e.storylineId}#${e.index}`}>
                     {lineTag(e.storylineId)}
-                    {shotLink(e.fromShot)} → {shotLink(e.toShot)}
+                    {canvasLink(e.storylineId, e.from, `${shotName(e.fromShot)} → ${shotName(e.toShot)}`)}
                     {e.label ? `(${e.label})` : ""}
                     <span className="dim">
                       {" "}

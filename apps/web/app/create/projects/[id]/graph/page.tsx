@@ -54,6 +54,7 @@ import {
   useState,
 } from "react";
 import { Loading } from "@/components/loading";
+import { usePathReport } from "@/lib/path-report";
 import { SideSheet } from "@/components/side-sheet";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import {
@@ -67,7 +68,7 @@ import { buildScrollModel, type ChoiceEdge } from "@actiwave/story-map";
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
-import { Legend, OrphanPanel, ProgressBar, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
+import { Legend, OrphanPanel, ProgressBar, ReachPanel, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
 import { StylePanel, type PreviewView } from "./style-panel";
 import type { ThemeSpec } from "@actiwave/theme";
 import {
@@ -110,10 +111,11 @@ function GraphRoute() {
     <ProjectGraphEditor
       key={`${p.id}:${search.get("storyline") ?? ""}`}
       initialLine={search.get("storyline")}
+      initialFocus={search.get("focus")}
     />
   );
 }
-function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
+function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string | null; initialFocus: string | null }) {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project, isError: projectFailed, refetch: refetchProject } = useCreatorProject(id);
@@ -149,6 +151,8 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
   }, [storylinesView, lines.length, createLine]);
 
   const { data, isLoading, isError } = useCreatorProjectGraph(id, activeLine);
+  /** 路径表(整改计划 3.1):按已保存的草稿穷举,标出本线走不到的分镜和没人走过的连线 */
+  const { run: pathRun, refresh: refreshPaths } = usePathReport(id);
 
   // ---------- 状态 ----------
   const [graph, setGraph] = useState<Graph | null>(null); // 编辑副本(保存/放弃的锚是 data.graph)
@@ -533,22 +537,60 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
       },
     });
   }, [graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
-  /** 节点上方的平台层提示:分镜不存在始终显示;缺首帧只在选中时提示 */
+  /**
+   * 走不到的地方(路径表):只在画布与已保存的草稿一致、且穷举没有截断时标注。
+   * 「未接入」的分镜已由未接入区提示,不重复标。
+   */
+  const reach = useMemo(() => {
+    if (pathRun.state !== "done" || dirty || !graph) return null;
+    const r = pathRun.report;
+    if (r.truncated) return { truncated: true as const, nodes: new Set<string>(), edges: new Map<string, string>() };
+    const orphans = new Set(scrollModel?.orphans ?? []);
+    const nodes = new Set(
+      r.nodes.filter((n) => n.storylineId === activeLine && n.visits === 0 && !orphans.has(n.nodeId)).map((n) => n.nodeId),
+    );
+    const edges = new Map<string, string>();
+    graph.edges.forEach((e, i) => {
+      if (orphans.has(e.from)) return;
+      const same = r.edges.filter((x) => x.storylineId === activeLine && x.from === e.from && x.to === e.to);
+      if (same.length === 0 || same.some((x) => x.taken > 0)) return;
+      edges.set(
+        edgeKeys[i]!,
+        nodes.has(e.from)
+          ? "出发的分镜走不到"
+          : e.guard
+            ? "任何选法下这条连线都没人走:条件从不成立,或总被前面的连线抢先"
+            : "任何选法下这条连线都没人走:总被前面的连线抢先",
+      );
+    });
+    return { truncated: false as const, nodes, edges };
+  }, [pathRun, dirty, graph, scrollModel, activeLine, edgeKeys]);
+  /** 交给 React Flow 的边:在交互边上叠加「没人走过」 */
+  const flowEdges = useMemo(
+    () =>
+      reach && reach.edges.size > 0
+        ? edges.map((e) => (reach.edges.has(e.id) ? { ...e, data: { ...e.data, unreached: reach.edges.get(e.id) } } : e))
+        : edges,
+    [edges, reach],
+  );
+  /** 节点上方的平台层提示:分镜不存在始终显示;缺首帧只在选中时提示;走不到始终显示 */
   const scrollWarnings = useMemo(() => {
     const out: Record<string, string> = {};
     for (const n of scrollModel?.nodes ?? []) {
       if (n.kind === "start") continue;
       if (n.status?.missing) out[n.id] = n.kind === "ending" ? "结局分镜不存在" : "分镜不存在";
+      else if (reach?.nodes.has(n.id)) out[n.id] = n.kind === "ending" ? "结局走不到" : "走不到";
       else if (n.focus && !n.status?.thumbUrl) out[n.id] = n.kind === "ending" ? "缺结局画面 · 待生成" : "缺首帧 · 待生成";
     }
     return out;
-  }, [scrollModel]);
+  }, [scrollModel, reach]);
   /** 插入点:在这条边中间插入分镜(打开「添加分镜」,新分镜落在插入点并接到两段) */
   const splitRef = useRef<string | null>(null);
   const scrollCtx = useMemo<ScrollEditorContextValue>(
     () => ({
       model: scrollModel,
       warnings: scrollWarnings,
+      unreached: reach?.nodes,
       readOnly: formFactor === "phone",
       onInsert: (edgeKey, at) => {
         splitRef.current = edgeKey;
@@ -556,7 +598,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         setSidePanel("shot");
       },
     }),
-    [scrollModel, scrollWarnings, formFactor],
+    [scrollModel, scrollWarnings, reach, formFactor],
   );
   const [legendOpen, setLegendOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
@@ -1022,6 +1064,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
         setShots(res.shots);
         setDirty(false);
         setEditEdge(null);
+        void refreshPaths();
       } catch (err) {
         setSaveError((err as Error).message || "保存失败");
       }
@@ -1119,6 +1162,19 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
     },
     [onNodesDelete],
   );
+
+  // 从路径表跳来(?focus=节点):节点就位后选中并定位一次(须在提前返回之前,保持 hooks 顺序)
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    if (focusedOnce.current || !initialFocus || !nodes.some((n) => n.id === initialFocus)) return;
+    focusedOnce.current = true;
+    const nid = initialFocus;
+    const t = setTimeout(() => {
+      setNodes((ns) => ns.map((n) => (n.selected === (n.id === nid) ? n : { ...n, selected: n.id === nid })));
+      fitViewRef.current?.({ nodes: [{ id: nid }], padding: 1.2, maxZoom: 1.1, duration: 320 });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [initialFocus, nodes]);
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
   // 长卷舞台随作品主题渲染:作品数据到达前不渲染,避免先闪凌波再换色(规格 §6)
@@ -1221,7 +1277,7 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
             <ScrollEditorContext.Provider value={scrollCtx}>
             <ReactFlow
               nodes={nodes}
-              edges={edges}
+              edges={flowEdges}
               nodeTypes={scrollNodeTypes}
               edgeTypes={scrollEdgeTypes}
               onNodesChange={onNodesChange}
@@ -1381,7 +1437,20 @@ function ProjectGraphEditor({ initialLine }: { initialLine: string | null }) {
                     </div>
                   </Panel>
                   <Panel position="bottom-left">
-                    <OrphanPanel ids={scrollModel?.orphans ?? []} titleOf={nodeTitle} onLocate={locate} />
+                    <div className="scroll-corner-left">
+                      <OrphanPanel ids={scrollModel?.orphans ?? []} titleOf={nodeTitle} onLocate={locate} />
+                      <ReachPanel
+                        running={pathRun.state === "running"}
+                        failed={pathRun.state === "failed" ? pathRun.error : null}
+                        dirty={dirty}
+                        truncated={reach?.truncated ?? false}
+                        nodes={[...(reach?.nodes ?? [])]}
+                        edgeCount={reach?.edges.size ?? 0}
+                        titleOf={nodeTitle}
+                        onLocate={locate}
+                        pathsHref={`/create/projects/${id}/paths`}
+                      />
+                    </div>
                   </Panel>
             </ReactFlow>
             </ScrollEditorContext.Provider>

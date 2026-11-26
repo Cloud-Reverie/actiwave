@@ -175,6 +175,70 @@ export function OrphanPanel({ ids, titleOf, onLocate }: { ids: string[]; titleOf
   );
 }
 
+// ---------- 走不到的地方（路径表，整改计划 3.1） ----------
+
+export function ReachPanel({
+  running,
+  failed,
+  dirty,
+  truncated,
+  nodes,
+  edgeCount,
+  titleOf,
+  onLocate,
+  pathsHref,
+}: {
+  running: boolean;
+  failed: string | null;
+  dirty: boolean;
+  truncated: boolean;
+  nodes: string[];
+  edgeCount: number;
+  titleOf: (id: string) => string;
+  onLocate: (id: string) => void;
+  pathsHref: string;
+}) {
+  const link = (
+    <a href={pathsHref} className="scroll-reach-link">
+      看路径表 →
+    </a>
+  );
+  if (dirty) return null;
+  if (running) return <div className="scroll-reach quiet">正在检查走不到的地方…</div>;
+  if (failed) return null;
+  if (truncated)
+    return (
+      <div className="scroll-reach">
+        <p>选法超过 2000 条，画布上不标注走不到的地方。{link}</p>
+      </div>
+    );
+  if (nodes.length === 0 && edgeCount === 0) return null;
+  return (
+    <div className="scroll-reach">
+      <div className="scroll-orphans-head">
+        <span className="scroll-reach-tag">走不到</span>
+        <span>
+          {nodes.length > 0 && `${nodes.length} 个分镜`}
+          {nodes.length > 0 && edgeCount > 0 && "，"}
+          {edgeCount > 0 && `${edgeCount} 条连线没人走过`}
+        </span>
+      </div>
+      <p>按本线已保存的内容穷举了全部选法，玩家永远到不了这些地方。悬停虚线可看原因。{link}</p>
+      {nodes.length > 0 && (
+        <ul>
+          {nodes.map((nid) => (
+            <li key={nid}>
+              <button type="button" onClick={() => onLocate(nid)}>
+                {titleOf(nid)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------- 图例 ----------
 
 const LEGEND_TRACK = (tier: "route" | "exit" | "idle") => ({
@@ -241,6 +305,11 @@ export function Legend({ onClose }: { onClose: () => void }) {
         </LegendRow>
         <LegendRow label="条件闸" note="满足条件才走这条">
           <GateMark gate={{ edge: "a", edgeIndex: 0, x: 28, y: 12, textSide: "above", text: "", guard: { var: "x" }, tier: "exit" }} />
+        </LegendRow>
+        <LegendRow label="没人走过" note="任何选法都不会走这条（看路径表）">
+          <g className="scroll-track unreached">
+            <TrackPath track={LEGEND_TRACK("idle")} />
+          </g>
         </LegendRow>
         <LegendRow label="结局章" note="灰色空心 = 缺结局画面">
           <EndingSeal cx={28} cy={12} r={9} />

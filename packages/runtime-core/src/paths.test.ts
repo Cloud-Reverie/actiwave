@@ -80,6 +80,8 @@ describe("路径表 enumeratePaths(整改计划 3.1)", () => {
     expect(untaken).toEqual([expect.objectContaining({ fromShot: "s2", toShot: "endC", guarded: true })]);
     const neverOpen = r.options.filter((o) => o.conditional && o.shown > 0 && o.open === 0);
     expect(neverOpen.map((o) => o.label)).toEqual(["出示手稿"]);
+    expect(r.nodes.filter((n) => n.visits === 0).map((n) => n.nodeId)).toEqual(["n_endC"]);
+    expect(r.nodes.find((n) => n.nodeId === "n_s2")!.visits).toBe(1);
   });
 
   it("所有选项都被锁住判为卡住;非结局分镜没有出路判为死胡同", () => {

@@ -68,6 +68,15 @@ export interface EdgeCoverage {
   taken: number;
 }
 
+/** 线图上每个分镜 / 结局节点被走到的次数(跨全部路径累计);0 即任何选法都到不了 */
+export interface NodeCoverage {
+  storylineId: string;
+  nodeId: string;
+  shot: string;
+  kind: "shot" | "ending";
+  visits: number;
+}
+
 export interface OptionCoverage {
   shot: string;
   cardId: string;
@@ -87,6 +96,7 @@ export interface PathReport {
   maxPaths: number;
   endings: EndingCoverage[];
   edges: EdgeCoverage[];
+  nodes: NodeCoverage[];
   options: OptionCoverage[];
 }
 
@@ -97,7 +107,8 @@ export interface PathOptions {
   maxSteps?: number;
 }
 
-const stateKey = (s: EngineState) => JSON.stringify([s.phase, s.position, s.pendingCardId, s.vars]);
+/** 状态指纹:pendingCardId 只在等待选择时有意义(进镜后引擎不清它,带上会让同一状态认不出来) */
+const stateKey = (s: EngineState) => JSON.stringify([s.phase, s.position, s.phase === "choices" ? s.pendingCardId : null, s.vars]);
 
 export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): PathReport {
   const maxPaths = opts.maxPaths ?? 2000;
@@ -129,6 +140,20 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
       n.kind === "ending" ? [{ storylineId: line.id, shot: n.shot, title: bundle.shots[n.shot]?.title, reached: 0 }] : [],
     ),
   );
+  const nodes: NodeCoverage[] = bundle.storylines.flatMap((line) =>
+    line.graph.nodes.flatMap((n) =>
+      n.kind === "start" ? [] : [{ storylineId: line.id, nodeId: n.id, shot: n.shot, kind: n.kind, visits: 0 }],
+    ),
+  );
+  const nodeOf = new Map(nodes.map((n) => [`${n.storylineId}|${n.nodeId}`, n]));
+  /** 进镜(第 0 拍)时记一次到达 */
+  const noteVisit = (s: EngineState) => {
+    if (s.phase !== "beat" || !s.position || s.position.beatIndex !== 0 || !s.storylineId) return;
+    const line = lines.get(s.storylineId);
+    const node = line ? nodeOfShot(line, s.position.shot) : undefined;
+    const hit = node ? nodeOf.get(`${line!.id}|${node.id}`) : undefined;
+    if (hit) hit.visits++;
+  };
   const options: OptionCoverage[] = Object.values(bundle.shots).flatMap((shot) =>
     (shot.choices ?? []).flatMap((card) =>
       card.options.map((o) => ({
@@ -188,6 +213,7 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
         return;
       }
       const key = stateKey(cur);
+      if (!seen.has(key)) noteVisit(cur);
       if (seen.has(key)) {
         finish({ ...base, outcome: "loop", shot: cur.position?.shot });
         return;
@@ -283,5 +309,5 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
     finish({ choices: [], vars: initial, outcome: "error", error: err instanceof Error ? err.message : String(err) });
   }
 
-  return { paths, truncated, maxPaths, endings, edges, options };
+  return { paths, truncated, maxPaths, endings, edges, nodes, options };
 }

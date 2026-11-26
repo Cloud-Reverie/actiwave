@@ -23,6 +23,8 @@ export interface ScrollEditorContextValue {
   model: ScrollModel<ScrollNodeStatus> | null;
   /** 节点上方的平台层提示（缺首帧、分镜不存在），用平台错误色 */
   warnings: Record<string, string>;
+  /** 任何选法都走不到的节点（路径表），淡化显示 */
+  unreached?: Set<string>;
   /** 悬停轨道出现的插入点：点击后在该边中间插入分镜 */
   onInsert?: (edgeKey: string, at: { x: number; y: number }) => void;
   readOnly?: boolean;
@@ -79,7 +81,7 @@ function ScrollStartNode({ id, positionAbsoluteX: ox, positionAbsoluteY: oy }: N
 
 function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
   const { model, node } = useNodeModel(id);
-  const { warnings } = useScrollEditor();
+  const { warnings, unreached } = useScrollEditor();
   const d = data as { title: string; missing?: boolean; onOpen?: (rect: DOMRect) => void };
   const rect = node?.rect ?? { x: ox, y: oy, w: SCROLL_BOX.w, h: SCROLL_BOX.h };
   const cy = rect.y + rect.h / 2;
@@ -88,7 +90,7 @@ function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbs
   const warning = warnings[id];
   return (
     <div
-      className={`scroll-node scroll-node-shot${selected ? " selected" : ""}${node && !node.reachable ? " orphan" : ""}`}
+      className={`scroll-node scroll-node-shot${selected ? " selected" : ""}${node && !node.reachable ? " orphan" : ""}${unreached?.has(id) ? " unreached" : ""}`}
       onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
       title="双击进入分镜画布 · 右键编辑"
       aria-label={d.title}
@@ -117,14 +119,14 @@ function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbs
 
 function ScrollEndingNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
   const { model, node } = useNodeModel(id);
-  const { warnings } = useScrollEditor();
+  const { warnings, unreached } = useScrollEditor();
   const d = data as { title: string; onOpen?: (rect: DOMRect) => void };
   const c = node?.center ?? { x: ox + 80, y: oy + 50 };
   const r = (model?.geometry.endingRadius ?? 18) + 6;
   const warning = warnings[id];
   return (
     <div
-      className={`scroll-node scroll-node-ending${selected ? " selected" : ""}`}
+      className={`scroll-node scroll-node-ending${selected ? " selected" : ""}${unreached?.has(id) ? " unreached" : ""}`}
       onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
       title="双击进入结局分镜画布 · 右键编辑"
       aria-label={`结局 ${d.title}`}
@@ -185,6 +187,8 @@ function ScrollTrackEdge(props: EdgeProps) {
     onHover?: (hovered: boolean) => void;
     highlight?: boolean;
     danger?: boolean;
+    /** 任何选法都没人走过（路径表），值为原因 */
+    unreached?: string;
   };
   const track = model?.tracks.find((t) => t.id === props.id);
   if (!track) return null;
@@ -205,7 +209,7 @@ function ScrollTrackEdge(props: EdgeProps) {
   const insertable = !readOnly && track.kind === "guard" && onInsert;
   const plus = insertable && hover ? insertPoint(track, [...(track.label ? [{ x: track.label.x, y: track.label.y + 8 }] : []), ...(gate ? [gate] : [])]) : null;
   return (
-    <g className={`scroll-track${data?.highlight ? " highlight" : ""}${data?.danger ? " danger" : ""}`}>
+    <g className={`scroll-track${data?.highlight ? " highlight" : ""}${data?.danger ? " danger" : ""}${data?.unreached ? " unreached" : ""}`}>
       <TrackPath track={track} emphasis={data?.highlight} />
       {gate && <GateMark gate={gate} />}
       <TrackLabelText track={track} />
@@ -214,6 +218,14 @@ function ScrollTrackEdge(props: EdgeProps) {
           未声明的变量
         </text>
       )}
+      {!data?.danger && data?.unreached && (() => {
+        const p = track.label ? { x: track.label.x, y: track.label.y + 14, anchor: track.label.anchor } : { ...insertPoint(track, []), anchor: "middle" as const };
+        return (
+          <text x={p.x} y={track.label ? p.y : p.y - 6} textAnchor={p.anchor} className="scroll-track-unreached">
+            没人走过
+          </text>
+        );
+      })()}
       <path
         d={track.path}
         className="scroll-track-hit"
@@ -226,7 +238,9 @@ function ScrollTrackEdge(props: EdgeProps) {
           setHover(false);
         }}
         onPointerDown={grabNearestEnd}
-      />
+      >
+        {data?.unreached && <title>{data.unreached}</title>}
+      </path>
       {plus && (
         <g
           className="scroll-insert"
