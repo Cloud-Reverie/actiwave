@@ -90,6 +90,9 @@
 | P-89 | NestJS 与服务端 | 图组资产作主体参考时,agent 固定取图组第一张有文件的图(通常是头像),不看槽位 | 已失效:参考随 variant 下发,agent 按槽位取文件(ADR-056) |
 | P-90 | NestJS 与服务端 | image-01 提示词里的「立绘」「分层画面」、书名号与引号台词会诱发设定稿、图解版式或画面文字 | 现行 |
 | P-91 | NestJS 与服务端 | 非强制结构化渠道(MiniMax)只看得到 jsonFields 文字说明,说明里没列全的嵌套字段会被漏掉,整次校验失败成 502 | 现行 |
+| P-92 | Docker、部署与生产运维 | 运行镜像按手写名单复制各包 dist,新增包依赖后容器起不来 | 现行 |
+| P-93 | NestJS 与服务端 | 推理型模型的思考计入输出上限,一次写多套结构化结果会被截断 | 现行 |
+| P-94 | 播放器与导出 | 电脑端 App 的播放器在发布通用壳时编译进去,之后改的播放器功能(如对白配音)导出 App 里没有 | 现行 |
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
@@ -245,6 +248,10 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:AI 主题在真实渠道验收时约 65 秒后失败,日志 `finish=length completion_tokens=8000`,原文开头是正常的 JSON,但一套完整方案都没写完。
 - 根因:MiniMax-M3 的 `<think>` 推理段内联在 content 里,适配器会剥掉,但它占用 `max_tokens`。`work.theme` 一次要写三套方案,推理长一点就把 8000 用完。直接加大上限不行:输出速度约 120 token/秒,翻倍会超过 Cloudflare 100 秒上限(ADR-055)。
 - 对策:按方向拆成并行的几次调用,每次只写一套(`AI_THEME_DIRECTIONS`),耗时约等于一次调用,某个方向失败不影响其余。其他用推理型模型的结构化技能,单次输出也要留出推理的余量。
+#### P-94 · 电脑端 App 的播放器随通用壳发布时编译,之后的播放器改动导出里没有(2026-11-26)
+- 现象:《海底两万里》v3 已带对白配音,导出的 Mac App 里没有说话声;网页端正常。导出包里 4 个 mp3 都在,剧本里也有 `voices`。
+- 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
+- 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`(及 `Cargo.toml`)的版本号,运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。
 #### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。
