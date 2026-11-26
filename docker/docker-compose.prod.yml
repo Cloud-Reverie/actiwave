@@ -48,6 +48,8 @@ services:
       # builder 构建机鉴权(ADR-034 远程模式;构建机出站轮询领任务/交产物)
       BUILDER_TOKEN: ${BUILDER_TOKEN:?需要在 .env 提供}
       PORT: 3001
+      # 与 agent 同值:任务列表按它估排队时间(整改计划阶段 4)
+      AGENT_IMAGE_TEAM_SIZE: ${AGENT_IMAGE_TEAM_SIZE:-2}
       BACKUP_STATUS_DIR: /backups
       # seed 用(compose run --rm server node scripts/seed.mjs)
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
@@ -92,6 +94,9 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
       APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
+      # 图片并发(同时处理的图片任务数 / 图组内并行槽位数);按渠道限额调,server 估排队时间也读前者
+      AGENT_IMAGE_TEAM_SIZE: ${AGENT_IMAGE_TEAM_SIZE:-2}
+      AGENT_IMAGE_SLOT_CONCURRENCY: ${AGENT_IMAGE_SLOT_CONCURRENCY:-3}
     volumes:
       - storage:/repo/var/storage
     # No HTTP interface: probe DB connectivity (one-time connection via @actiwave/db/node); process-level heartbeat covered by monitor panel

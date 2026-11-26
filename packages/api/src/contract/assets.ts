@@ -83,6 +83,8 @@ export const AssetTaskSchema = z.object({
   adopted: z.boolean(),
   /** 图组任务的分槽位产物(整组一套;旧单张任务无此字段) */
   items: z.array(AssetItemSchema).optional(),
+  /** 排队位置与预计剩余秒数(整改计划阶段 4;只对排队中/生成中的任务;etaSec 为估算,无历史数据时 null) */
+  queue: z.object({ ahead: z.number().int().nonnegative(), etaSec: z.number().nullable() }).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

@@ -186,6 +186,7 @@
 ### 阶段 4：P3，打磨（S，穿插进行）
 
 - 任务列表显示排队位置和预计时间（报告 11）。
+  - 进度（2026-11-26）：已完成，本地提交。任务列表的状态下方和任务详情显示「前面还有 N 个 · 约 M 分钟后完成」或「预计还要 M 分钟」。位置按全平台同类任务（图片 / 视频 / 语音）的创建顺序数；时间用最近 20 个完成任务的生成耗时中位数和 worker 并发数推算。生成耗时按执行记录新增的 `started_at`（worker 领取时间，迁移 0033）算，不含排队；上线前的执行没有这个时间，所以上线初期只显示位置，攒够新数据后才显示时间。
 - 「采纳」「首帧可用」「槽位 variant」的含义，在 UI 上用一句说明讲清楚（报告 12）。
   - 进度（2026-11-26）：已完成，本地提交。三句说明集中在 `apps/web/lib/terms.ts`，显示在任务详情（按任务类型选一句）、分镜页视频试产与参考图处、实体卡编辑面板的槽位列表上方。
 - 重玩时，看过的视频拍允许点击跳过（报告第六节，`player.tsx:596`）：已看过的拍记录在本地存档。
@@ -228,8 +229,8 @@
 
 部署：
 
-3. 推送 main，走 GitHub Actions Deploy。迁移随部署执行，本批新增 `0032`（`c_projects.narrator_voice`，只加可空列）。
-4. 可选环境变量（agent）：`AGENT_IMAGE_TEAM_SIZE`（默认 2）、`AGENT_IMAGE_SLOT_CONCURRENCY`（默认 3）。按 MiniMax 图片渠道的并发配额调整，不配走默认。
+3. 推送 main，走 GitHub Actions Deploy。迁移随部署执行，本批新增 `0032`（`c_projects.narrator_voice`）和 `0033`（`c_generation_executions.started_at`），都只加可空列。
+4. 可选环境变量（服务器 `.env`）：`AGENT_IMAGE_TEAM_SIZE`（默认 2）、`AGENT_IMAGE_SLOT_CONCURRENCY`（默认 3）。按 MiniMax 图片渠道的并发配额调整，不配走默认。本批起 `docker-compose.prod.yml` 才把这两个变量传进 agent（之前在 `.env` 里设了也不生效），前者同时传给 server 估排队时间。
 
 上线后：
 

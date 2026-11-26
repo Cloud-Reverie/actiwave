@@ -51,6 +51,7 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
+import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 
 type AssetRow = typeof cAssets.$inferSelect;
@@ -775,6 +776,41 @@ export class AssetsService implements OnModuleInit {
     return this.infoOf((await hydrateAssetFiles(db, [row]))[0]!);
   }
 
+  /**
+   * 排队位置与预计时间(整改计划阶段 4,queue-eta.ts):全平台同类任务按创建顺序排;
+   * 常规耗时取最近 20 个完成任务的生成时长中位数:从 worker 首次领取算到最后一次执行更新(不含排队);
+   * 2026-11 之前的执行没有领取时间,不参与统计。
+   */
+  private async queueEstimates(): Promise<Map<string, QueueEstimate>> {
+    const active = await db
+      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, createdAt: cAssets.createdAt, startedAt: sql<string | null>`min(${cGenerationExecutions.startedAt})` })
+      .from(cAssets)
+      .leftJoin(cGenerationExecutions, eq(cGenerationExecutions.assetId, cAssets.id))
+      .where(and(eq(cAssets.source, "ai"), inArray(cAssets.status, ["pending", "generating"])))
+      .groupBy(cAssets.id);
+    const kinds = [...new Set(active.map((a) => a.kind))];
+    const serviceSec: Record<string, number | null> = {};
+    for (const kind of kinds) {
+      const recent = await db
+        .select({ sec: sql<number>`extract(epoch from max(${cGenerationExecutions.updatedAt}) - min(${cGenerationExecutions.startedAt}))::float` })
+        .from(cAssets)
+        .innerJoin(cGenerationExecutions, eq(cGenerationExecutions.assetId, cAssets.id))
+        .where(and(eq(cAssets.source, "ai"), eq(cAssets.kind, kind), eq(cAssets.status, "ready"), sql`${cGenerationExecutions.startedAt} is not null`))
+        .groupBy(cAssets.id)
+        .orderBy(desc(sql`max(${cGenerationExecutions.updatedAt})`))
+        .limit(20);
+      const m = median(recent.map((r) => Number(r.sec)).filter((s) => Number.isFinite(s) && s > 0));
+      serviceSec[kind] = m === null ? null : Math.round(m);
+    }
+    const imageWorkers = Number(process.env.AGENT_IMAGE_TEAM_SIZE);
+    return estimateQueue(
+      active.map((a) => ({ ...a, status: a.status as "pending" | "generating", startedAt: a.startedAt ? new Date(a.startedAt) : null })),
+      serviceSec,
+      { image: Number.isInteger(imageWorkers) && imageWorkers > 0 ? imageWorkers : 2 },
+      new Date(),
+    );
+  }
+
   /** 按拍查产物(provenance @> {shotId,beatId};新→旧):分镜弹层重开时恢复首帧/视频任务状态 */
   async listByBeat(user: AuthUser, projectId: string, shotId: string, beatId: string) {
     const owned = (
@@ -871,10 +907,15 @@ export class AssetsService implements OnModuleInit {
             : {}),
           error: str(meta.error),
           requiresReconciliation: meta.requiresReconciliation === true,
+          queue: null as QueueEstimate | null,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         };
       });
+    if (assetTasks.some((t) => t.status === "pending" || t.status === "generating")) {
+      const eta = await this.queueEstimates();
+      for (const t of assetTasks) t.queue = eta.get(t.id) ?? null;
+    }
 
     // ---- 导出构建任务(c_export_jobs,归属=项目 owner;倒序 20 条) ----
     const exportRows = await db

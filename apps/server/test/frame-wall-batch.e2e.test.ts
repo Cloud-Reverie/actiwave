@@ -125,6 +125,13 @@ describe("首帧墙与批量受理 e2e(ADR-054)", () => {
     const listed = await wall();
     expect(listed[0].frame?.id).toBe(first.json().accepted[0].assetId);
     expect(listed[2].frame).toBeNull();
+
+    // 任务列表带排队位置(整改计划阶段 4);测试库没有完成过的任务,只给位置不给时间
+    const tasks = await app.inject({ method: "GET", url: "/api/creator/tasks?limit=50", headers: creator });
+    const queued = (tasks.json().items as Array<{ assetTask: { id: string; queue: { ahead: number; etaSec: number | null } | null } | null }>)
+      .filter((t) => first.json().accepted.some((a: { assetId: string }) => a.assetId === t.assetTask?.id));
+    expect(queued.map((t) => t.assetTask!.queue!.ahead).sort()).toEqual([0, 1]);
+    expect(queued.every((t) => t.assetTask!.queue!.etaSec === null)).toBe(true);
   });
 
   it("视频批量:没有可用首帧 → 400;首帧就绪后 → 201,取最新就绪首帧与时长档位", async () => {

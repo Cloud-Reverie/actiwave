@@ -523,6 +523,8 @@ export const cGenerationExecutions = pgTable("c_generation_executions", {
   context: jsonb("context").$type<GenerationContext>(),
   vendorTaskId: text("vendor_task_id"),
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  /** worker 首次领取的时间(整改计划阶段 4:任务列表按「领取 → 完成」估生成耗时,不含排队) */
+  startedAt: timestamp("started_at", { withTimezone: true }),
   pollStartedAt: timestamp("poll_started_at", { withTimezone: true }),
   result: jsonb("result").$type<GenerationResult>(),
   leaseToken: uuid("lease_token"),

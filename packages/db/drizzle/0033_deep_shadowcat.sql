@@ -1,0 +1,1 @@
+ALTER TABLE "c_generation_executions" ADD COLUMN "started_at" timestamp with time zone;

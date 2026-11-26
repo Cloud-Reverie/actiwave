@@ -153,7 +153,7 @@ export async function claimExecution(db: ActiwaveDb, id: string): Promise<Genera
     const [claimed] = await tx.update(cGenerationExecutions).set({
       status: run.status === 'queued' ? 'running' : run.status,
       leaseToken: uuidv7(), leaseExpiresAt: sql`now() + ${GENERATION_LEASE_MS} * interval '1 millisecond'`,
-      heartbeatAt: new Date(), updatedAt: new Date(),
+      heartbeatAt: new Date(), updatedAt: new Date(), startedAt: run.startedAt ?? new Date(),
     }).where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.status, run.status), inArray(cGenerationExecutions.status, ['queued', 'submitted', 'materializing']),
       or(isNull(cGenerationExecutions.leaseExpiresAt), sql`${cGenerationExecutions.leaseExpiresAt} <= now()`))).returning();
     if (claimed) await syncGenerationAsset(tx, run.assetId);

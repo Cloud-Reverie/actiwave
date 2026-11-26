@@ -50,6 +50,16 @@ function StatusBadge({
   );
 }
 
+/** 排队位置与预计时间(整改计划阶段 4):估算值,按最近完成任务的实际耗时推算 */
+function queueText(task: AssetTask | null | undefined): string | null {
+  const q = task?.queue;
+  if (!q || (task.status !== "pending" && task.status !== "generating")) return null;
+  const eta = q.etaSec === null ? null : q.etaSec < 60 ? "不到 1 分钟" : `约 ${Math.round(q.etaSec / 60)} 分钟`;
+  if (task.status === "generating") return eta ? `预计还要${eta}` : null;
+  const pos = q.ahead === 0 ? "下一个就轮到" : `前面还有 ${q.ahead} 个`;
+  return eta ? `${pos} · ${eta}后完成` : pos;
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   const min = Math.floor((Date.now() - d.getTime()) / 60_000);
@@ -91,10 +101,13 @@ export default function TasksPage() {
       key: "status",
       header: "状态",
       render: (t) => (
-        <StatusBadge
-          status={t.status}
-          reconcile={t.assetTask?.requiresReconciliation}
-        />
+        <>
+          <StatusBadge
+            status={t.status}
+            reconcile={t.assetTask?.requiresReconciliation}
+          />
+          {queueText(t.assetTask) && <span className="task-queue">{queueText(t.assetTask)}</span>}
+        </>
       ),
     },
     {
@@ -504,8 +517,8 @@ function TaskDetail({ task }: { task: AssetTask }) {
             {task.error
               ? `恢复处理中：${task.error}`
               : task.status === "pending"
-                ? "排队中,等待 worker 领取…"
-                : "agent 生成中…"}
+                ? `排队中,等待 worker 领取…${queueText(task) ? `(${queueText(task)})` : ""}`
+                : `agent 生成中…${queueText(task) ? `(${queueText(task)})` : ""}`}
           </p>
         )}
         {actionError && <p className="form-error">{actionError}</p>}
