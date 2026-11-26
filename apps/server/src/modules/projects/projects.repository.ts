@@ -131,6 +131,7 @@ export class ProjectsRepository {
       allowRemix: boolean;
       theme: unknown;
       gallery: unknown;
+      narratorVoice: string | null;
     }>,
     baseRevision?: number,
   ): Promise<CProjectRow | undefined> {
@@ -504,5 +505,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     // 读出也归一:旧数据、枚举演进后的未知值都回落默认(ADR-053)
     theme: row.theme ? normalizeTheme(row.theme) : null,
     gallery: normalizeGallery(row.gallery),
+    narratorVoice: row.narratorVoice ?? null,
   };
 }

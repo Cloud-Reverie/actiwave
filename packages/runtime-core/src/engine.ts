@@ -56,8 +56,17 @@ export interface PlaySelection {
   candidates: SelectCandidateView[];
 }
 
-/** 拍运行时视图:dsl Beat + 组装期解析的拍级视频 URL(影闭环,ADR-028 补) */
-export type PlayBeat = Beat & { videoUrl?: string };
+/** 一句对白的配音(ADR-058,组装期解析):url 与时长(毫秒) */
+export interface PlayVoice {
+  url: string;
+  ms: number;
+}
+
+/**
+ * 拍运行时视图:dsl Beat + 组装期解析的拍级视频 URL(影闭环,ADR-028 补)。
+ * voices 与 dialogue 逐行对齐;没有配音、或台词改过与配音原文不符的行为 null(ADR-058)。
+ */
+export type PlayBeat = Beat & { videoUrl?: string; voices?: (PlayVoice | null)[] };
 
 export interface PlayShot {
   id: string;
@@ -145,6 +154,8 @@ export type EngineCommand =
       bgmUrl?: string;
       /** 拍级视频(组装期解析;存在时壳层播视频,播完才可推进) */
       videoUrl?: string;
+      /** 逐行配音(与 dialogue 对齐;无配音的行为 null;整拍没有配音时缺省) */
+      voices?: (PlayVoice | null)[];
       /** 入场过渡(缺省字段归一为 fade) */
       transition: BeatTransition;
     }
@@ -370,6 +381,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     dialogue: beat.dialogue,
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
+    ...(beat.voices?.some(Boolean) ? { voices: beat.voices } : {}),
     transition: beat.transition ?? "fade",
   };
 }

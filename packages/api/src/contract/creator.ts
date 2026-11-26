@@ -47,6 +47,9 @@ export const GallerySettingsSchema: z.ZodType<PlayGallery> = z.object({
 });
 export type GallerySettings = PlayGallery;
 
+/** 音色 id(ADR-058):带供应商前缀,如 minimax:female-shaonv;voice_id 可含空格与括号(官方系统音色如此命名) */
+export const VoiceIdSchema = z.string().regex(/^minimax:[\w ()\-.]{1,80}$/, "音色 id 格式应为 minimax:<voice_id>");
+
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
@@ -56,6 +59,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   /** 作品主题(ADR-053):随首个数据请求下发;null=默认「凌波」 */
   theme: ThemeSpecSchema.nullable(),
   gallery: GallerySettingsSchema,
+  /** 旁白音色 id(ADR-058);null=未设置,旁白不配音 */
+  narratorVoice: z.string().nullable().optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -98,6 +103,8 @@ export const ProjectUpdateSchema = z
     /** 作品主题:服务端经 normalizeTheme 归一后存储(未知字段丢弃、非法值回落凌波);null=恢复默认 */
     theme: z.record(z.string(), z.unknown()).nullable().optional(),
     gallery: GallerySettingsSchema.optional(),
+    /** 旁白音色(ADR-058);null=清除 */
+    narratorVoice: VoiceIdSchema.nullable().optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -397,6 +404,8 @@ export const CodexEntityInfoSchema = z.object({
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string(),
   profile: z.string(),
+  /** 音色 id(ADR-058);旧数据里的描述文字不算,返回 null */
+  voice: z.string().nullable().optional(),
   media: z.object({
     images: z.number().int().nonnegative(),
     audio: z.boolean(),
@@ -451,6 +460,8 @@ export const CodexEntityUpdateSchema = z
     baseRevision: BaseRevisionSchema,
     name: z.string().trim().min(1).max(100).optional(),
     profile: z.string().max(20_000).optional(),
+    /** 人物音色(ADR-058);null=清除 */
+    voice: VoiceIdSchema.nullable().optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",

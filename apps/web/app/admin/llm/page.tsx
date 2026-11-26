@@ -222,8 +222,9 @@ function ProvidersSection() {
 
 function ModelPricing({ model }: { model: LlmModelInfo }) {
   const qc = useQueryClient(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const fields = model.modality === 'chat' ? ['pricePromptMilli', 'priceCompletionMilli'] as const : model.modality === 'image' ? ['pricePerImageMilli'] as const : model.modality === 'video' ? ['pricePerCallMilli', 'priceVideo6Milli', 'priceVideo10Milli'] as const : ['pricePerCallMilli'] as const;
-  const labels = { pricePromptMilli: '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: '统一按次(覆盖全部规格)', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
+  // 语音(ADR-058)按字符计费:「输入」一栏记每千字符;按次价只在没配字符价时兜底
+  const fields = model.modality === 'chat' ? ['pricePromptMilli', 'priceCompletionMilli'] as const : model.modality === 'image' ? ['pricePerImageMilli'] as const : model.modality === 'video' ? ['pricePerCallMilli', 'priceVideo6Milli', 'priceVideo10Milli'] as const : model.modality === 'audio' ? ['pricePromptMilli', 'pricePerCallMilli'] as const : ['pricePerCallMilli'] as const;
+  const labels = { pricePromptMilli: model.modality === 'audio' ? '每千字符' : '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: model.modality === 'audio' ? '按次(未配字符价时)' : '统一按次(覆盖全部规格)', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
   return <form className="admin-inline-form" onSubmit={async e => {
     e.preventDefault(); if (busy) return; setBusy(true); setError(''); const form = new FormData(e.currentTarget);
     try { await api.adminLlmModelPricing(model.id, Object.fromEntries(fields.map(f => [f, form.get(f) === '' ? null : Number(form.get(f))]))); await qc.invalidateQueries({ queryKey: ['admin', 'llm', 'models'] }); }

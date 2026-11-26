@@ -74,6 +74,7 @@ import { AutoTextarea } from "@/components/auto-textarea";
 import { Loading } from "@/components/loading";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
+import { ShotVoicePanel } from "./shot-voice-panel";
 import { Select } from "@/components/select";
 import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
@@ -498,7 +499,7 @@ function ShotEditor() {
   const [draft, setDraft] = useState<Shot | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | null>(
+  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | "voice" | null>(
     null,
   );
   /** 选择卡面板的实时预览(未点保存也同步到画布变量卡;面板关闭即清) */
@@ -1122,6 +1123,10 @@ function ShotEditor() {
             if (await confirmDiscardChanges(true)) discard();
           }}
           onInfo={openInfo}
+          onVoices={() => {
+            setSaveError(null);
+            setSidePanel("voice");
+          }}
           onCell={openCell}
           onAddBeat={addBeat}
           onRemoveBeat={removeBeat}
@@ -1232,7 +1237,9 @@ function ShotEditor() {
                   ? `第 ${editCell.index + 1} 拍 · ${BEAT_FIELD_LABEL[editCell.field]}`
                   : sidePanel === "choice"
                     ? "交互选择卡"
-                    : ""
+                    : sidePanel === "voice"
+                      ? "对白配音"
+                      : ""
             }
             onClose={() => {
               setSidePanel(null);
@@ -1251,6 +1258,35 @@ function ShotEditor() {
                 bgmAssetId={draft.bgm?.asset?.assetId ?? null}
                 busy={saving}
                 onCommit={commitInfo}
+              />
+            )}
+            {sidePanel === "voice" && draft && project && (
+              <ShotVoicePanel
+                projectId={id}
+                shotSlug={shotId}
+                shot={draft}
+                dirty={Boolean(contentDirty)}
+                entities={entities}
+                narratorVoice={project.narratorVoice ?? null}
+                projectRevision={project.revision}
+                onApply={(beatId, lineIndex, voice) =>
+                  setDraft((d) =>
+                    d
+                      ? {
+                          ...d,
+                          beats: d.beats.map((b) =>
+                            b.id !== beatId
+                              ? b
+                              : {
+                                  ...b,
+                                  // 只在台词仍是生成时那句时写入,期间改过台词的行不挂旧配音
+                                  dialogue: b.dialogue.map((l, i) => (i === lineIndex && l.text === voice.text ? { ...l, voice } : l)),
+                                },
+                          ),
+                        }
+                      : d,
+                  )
+                }
               />
             )}
             {sidePanel === "cell" && draft && editCell && editingBeat && (

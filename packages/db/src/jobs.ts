@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { registerBlob, bindAssetFile } from './files';
-import { BudgetError, generationActual, markReservation, reserveGeneration, settle } from './budget';
+import { BudgetError, generationActual, markReservation, reserveGeneration, settle, type GenerationKind } from './budget';
 import type { ActiwaveDb } from './client';
 import { cAssets, cExportJobs, cGenerationExecutions, cBudgetReservations } from './schema';
 
@@ -94,6 +94,7 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
   const provenance = { ...p,
     ...(context ? { model: context.model } : {}),
     ...(applied.length ? { degradations } : {}),
+    ...(single?.result?.durationMs != null ? { durationMs: single.result.durationMs } : {}),
     ...(single?.vendorTaskId ? { vendorTaskId: single.vendorTaskId, submittedAt: single.submittedAt?.toISOString(), pollStartedAt: single.pollStartedAt?.toISOString() } : {}),
     ...(items ? { items: items.map(item => {
       const run = runs.find(r => r.slot === item.slot);
@@ -120,11 +121,12 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
       .where(and(eq(cGenerationExecutions.id, id), eq(cGenerationExecutions.leaseToken, token),
         inArray(cGenerationExecutions.status, ['running', 'calling', 'submitted', 'materializing']),
         sql`${cGenerationExecutions.leaseExpiresAt} > now()`)).returning();
+    const kind: GenerationKind = asset?.kind === 'video' || asset?.kind === 'audio' ? asset.kind : 'image';
     if (updated?.result?.url && updated.context) {
-      await reserveGeneration(tx, updated, asset?.kind === 'video' ? 'video' : 'image');
+      await reserveGeneration(tx, updated, kind);
       const [reservation] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, updated.id));
       if (reservation?.pricing && reservation.heldMilli !== null) {
-        try { await settle(tx, updated.id, generationActual(reservation.pricing, asset?.kind === 'video' ? 'video' : 'image', updated.input)); }
+        try { await settle(tx, updated.id, generationActual(reservation.pricing, kind, updated.input)); }
         catch (error) { if (!(error instanceof BudgetError)) throw error; await markReservation(tx, updated.id, 'needs_reconciliation', error.message); }
       }
       else await markReservation(tx, updated.id, 'needs_reconciliation', '旧调用价格缺失,产物可取回但费用需人工核对');

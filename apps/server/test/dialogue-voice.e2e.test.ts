@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createDb } from "@actiwave/db/node";
+import { cAssets, cProjectVersions } from "@actiwave/db";
+import { createStorage } from "@actiwave/storage";
+import { createTestApp } from "./app";
+import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { UsersRepository } from "../src/modules/users/users.repository";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+
+/**
+ * 对白配音(整改计划 2.4,ADR-058):音色设置、逐句受理(缺音色整批拒绝)、
+ * 配音挂到对白行后进入试玩数据,台词改过的行不播。生成后端为 mock,不跑 agent。
+ */
+const db = createDb(process.env.DATABASE_URL!, 2);
+const storage = createStorage();
+let app: NestFastifyApplication;
+let admin: Record<string, string>;
+let creator: Record<string, string>;
+let projectId: string;
+let shotId: string;
+let slug: string;
+
+beforeAll(async () => {
+  await truncateUsers();
+  app = await createTestApp();
+  for (const role of ["admin", "creator"] as const) {
+    const r = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername(`voice_${role}`), password: "password123" } });
+    const headers = { authorization: `Bearer ${r.json().accessToken}` };
+    await app.get(UsersRepository).grantRole(r.json().user.id, role);
+    await app.get(CasbinService).reload();
+    if (role === "admin") admin = headers;
+    else creator = headers;
+  }
+  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
+  const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: `voice-${randomUUID()}`, modality: "audio" } });
+  // 每千字符 300 毫元
+  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: { pricePromptMilli: 300 } });
+  await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "tts.dialogue", modelId: m.json().id } });
+
+  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "配音验收" } })).json().id;
+  slug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "尼摩" } })).json().slug;
+  shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "舰桥" } })).json().id;
+  const beats = [{ id: "beat_v1", description: "@尼摩 转身", durationMs: 4000, dialogue: [
+    { speaker: "@尼摩", text: "欢迎登上鹦鹉螺号。" },
+    { speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
+  ] }];
+  const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
+  expect(save.statusCode).toBe(200);
+  // 试玩数据要一条剧情流:开始 → 以本镜结局
+  const graph = { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot: shotId }], edges: [{ from: "n_start", to: "n_end" }] };
+  const g = await app.inject(await freshEditRequest(app, { method: "PUT", url: `/api/creator/projects/${projectId}/graph?storyline=main`, headers: creator, payload: { graph, baseVersion: 0 } }));
+  expect(g.statusCode).toBe(200);
+});
+
+afterAll(async () => {
+  await app.close();
+  await db.$client.end();
+});
+
+const voices = (lines: Array<{ beatId: string; lineIndex: number }>) =>
+  app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotId}/voices`, headers: creator, payload: { lines } });
+const both = [{ beatId: "beat_v1", lineIndex: 0 }, { beatId: "beat_v1", lineIndex: 1 }];
+
+describe("对白配音 e2e(ADR-058)", () => {
+  it("没设音色 → 整批 400 并逐句说明,一条资产都不写", async () => {
+    const res = await voices(both);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toContain("「尼摩」还没设音色");
+    expect(res.json().message).toContain("旁白音色");
+    expect(await db.select().from(cAssets).where(eq(cAssets.projectId, projectId))).toHaveLength(0);
+  });
+
+  it("音色格式校验;旧的描述文字不算音色", async () => {
+    const bad = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/codex/${slug}`, headers: creator, payload: { voice: "低沉的男声" } }));
+    expect(bad.statusCode).toBe(400);
+    const ok = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/codex/${slug}`, headers: creator, payload: { voice: "minimax:male-qn-jingying" } }));
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().voice).toBe("minimax:male-qn-jingying");
+    const project = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: creator });
+    const narrator = await app.inject({ method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator,
+      payload: { baseRevision: project.json().revision, narratorVoice: "minimax:Chinese (Mandarin)_Male_Announcer" } });
+    expect(narrator.statusCode).toBe(200);
+    expect(narrator.json().narratorVoice).toBe("minimax:Chinese (Mandarin)_Male_Announcer");
+  });
+
+  it("逐句受理:每句一个音频任务,带台词原文与音色;不存在的句子 400", async () => {
+    const res = await voices(both);
+    expect(res.statusCode).toBe(201);
+    const accepted = res.json().accepted as Array<{ beatId: string; lineIndex: number; text: string; assetId: string }>;
+    expect(accepted.map((a) => a.text)).toEqual(["欢迎登上鹦鹉螺号。", "海水在舷窗外缓缓流动。"]);
+    const rows = await Promise.all(accepted.map(async (a) => (await db.select().from(cAssets).where(eq(cAssets.id, a.assetId)))[0]!));
+    expect(rows.every((r) => r.kind === "audio")).toBe(true);
+    expect(rows[0]!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:male-qn-jingying", speaker: "尼摩", shotId, beatId: "beat_v1", lineIndex: 0 });
+    expect(rows[1]!.provenance).toMatchObject({ voice: "minimax:Chinese (Mandarin)_Male_Announcer", lineIndex: 1 });
+
+    const missing = await voices([{ beatId: "beat_v1", lineIndex: 9 }]);
+    expect(missing.statusCode).toBe(400);
+  });
+
+  it("配音挂到对白行后进入试玩数据;台词改过的行不播", async () => {
+    const [first] = (await voices([{ beatId: "beat_v1", lineIndex: 0 }])).json().accepted;
+    // 模拟 agent 完成并采纳
+    const key = `${projectId}/tmp/${first.assetId}.mp3`;
+    await storage.put(key, new Uint8Array([0xff, 0xfb, 0x90, 0x64]));
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, first.assetId));
+    await db.update(cAssets).set({ status: "ready", storageKey: key, provenance: { ...(row!.provenance as object), durationMs: 1800 } }).where(eq(cAssets.id, first.assetId));
+    const adopt = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${first.assetId}/adopt`, headers: creator });
+    expect(adopt.statusCode).toBe(200);
+
+    const voice = { asset: { assetId: first.assetId }, text: "欢迎登上鹦鹉螺号。" };
+    const beatsWith = (text: string) => [{ id: "beat_v1", description: "@尼摩 转身", durationMs: 4000, dialogue: [
+      { speaker: "@尼摩", text, voice },
+      { speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
+    ] }];
+    const patch = async (text: string) =>
+      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats: beatsWith(text) } }));
+    const playBeat = async () => {
+      const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: creator });
+      expect(res.statusCode).toBe(200);
+      return Object.values(res.json().shots as Record<string, { beats: Array<{ voices?: unknown }> }>).flatMap((s) => s.beats)[0]!;
+    };
+
+    const saved = await patch("欢迎登上鹦鹉螺号。");
+    expect(saved.statusCode).toBe(200);
+    const beat = await playBeat();
+    expect(beat.voices).toEqual([{ url: expect.stringContaining(first.assetId), ms: 1800 }, null]);
+
+    // 发布:配音文件进作品文件清单(导出 App 据此打包),改编快照保留时长
+    const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: creator, payload: {} }));
+    expect(pub.statusCode).toBe(201);
+    const [version] = await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId, projectId));
+    expect((version!.fileManifest as Array<{ storageKey: string }>).some((f) => f.storageKey.includes(first.assetId))).toBe(true);
+    const snap = version!.sourceSnapshot as { assets: Array<{ id: string; provenance: unknown }> };
+    expect(snap.assets.find((a) => a.id === first.assetId)?.provenance).toEqual({ durationMs: 1800 });
+
+    expect((await patch("欢迎来到鹦鹉螺号。")).statusCode).toBe(200);
+    expect((await playBeat()).voices).toBeUndefined();
+  });
+
+  it("试听:同一条路由,固定台词", async () => {
+    const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/voice-preview`, headers: creator, payload: { voice: "minimax:female-shaonv" } });
+    expect(res.statusCode).toBe(201);
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, res.json().id));
+    expect(row!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:female-shaonv", purpose: "preview" });
+    const bad = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/voice-preview`, headers: creator, payload: { voice: "女声" } });
+    expect(bad.statusCode).toBe(400);
+  });
+});

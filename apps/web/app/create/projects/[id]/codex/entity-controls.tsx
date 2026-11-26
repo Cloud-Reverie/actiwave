@@ -22,6 +22,7 @@ import { slotLabel } from "@/lib/slot-label";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import { AssetPickerOverlay } from "./asset-picker";
 import { AnchorSection } from "./anchor-section";
+import { VoicePicker } from "@/components/voice-picker";
 import { useAssetDrop } from "@/lib/asset-drag";
 import type { ReactNode } from "react";
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
@@ -140,6 +141,21 @@ export function EntityControls({
       await syncRevision(updated.revision);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "定妆照设置失败");
+    }
+  };
+  // 配音音色(ADR-058):选了立即落库,不跟简介草稿走
+  const [savingVoice, setSavingVoice] = useState(false);
+  const saveVoice = async (voice: string | null) => {
+    if (!initial) return;
+    setAiError(null);
+    setSavingVoice(true);
+    try {
+      const updated = await api.creatorCodexUpdate(projectId, initial.slug, { baseRevision: formRevision.current, voice });
+      await syncRevision(updated.revision);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "音色保存失败");
+    } finally {
+      setSavingVoice(false);
     }
   };
   // 人物没有定妆照时,「生成全套」先提示(可以跳过,按原方式生成)
@@ -394,6 +410,17 @@ export function EntityControls({
                     跳过,直接生成
                   </button>
                 </div>
+              </div>
+            )}
+            {initial.type === "character" && (
+              <div className="graph-panel-field">
+                配音音色(这个人物的对白都用它配音)
+                <VoicePicker
+                  projectId={projectId}
+                  value={initial.voice}
+                  disabled={savingVoice}
+                  onChange={(voice) => void saveVoice(voice)}
+                />
               </div>
             )}
             {initial.type === "character" && (

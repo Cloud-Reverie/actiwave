@@ -30,8 +30,9 @@ import {
   validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
+import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
 import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, CodexAnchorSetInput, ShotDetail,
@@ -382,6 +383,7 @@ export class ProjectsService {
       type: card.type,
       name: card.name,
       profile: card.profile ?? "",
+      voice: parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null,
       media: {
         images: card.visual.slots.length,
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
@@ -447,6 +449,10 @@ export class ProjectsService {
     const card = EntityCard.parse(existing.doc);
     if (input.name !== undefined) card.name = input.name;
     if (input.profile !== undefined) card.profile = input.profile;
+    if (input.voice !== undefined) {
+      if (input.voice) card.audio = { ...card.audio, voice: input.voice };
+      else if (card.audio) delete card.audio.voice;
+    }
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
     return this.toCodexInfo({ slug, type: card.type, name: card.name, doc: card, revision: ok.revision });
@@ -989,6 +995,21 @@ export class ProjectsService {
   // ---------- 试玩数据组装(ADR-028:草稿试玩与发布快照共用) ----------
 
   /** 单文件资产 URL(封面/BGM 等非图组引用;图组取首个文件槽) */
+  /** 配音资产 → { url, 时长 }(ADR-058):只认本作品已采纳、已就绪的音频 */
+  private async resolveVoiceMedia(projectId: string, assetIds: string[]): Promise<Map<string, PlayVoice>> {
+    const out = new Map<string, PlayVoice>();
+    const ids = [...new Set(assetIds)].filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+    if (ids.length === 0) return out;
+    const rows = await this.repo.conn.select().from(cAssets)
+      .where(and(inArray(cAssets.id, ids), eq(cAssets.projectId, projectId), eq(cAssets.kind, "audio"), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)));
+    for (const a of await hydrateAssetFiles(this.repo.conn, rows)) {
+      if (!a.storageKey) continue;
+      const ms = (a.provenance as { durationMs?: unknown } | null)?.durationMs;
+      out.set(a.id, { url: storage.publicUrl(a.storageKey), ms: typeof ms === "number" ? ms : 0 });
+    }
+    return out;
+  }
+
   private async resolveSingleAssetUrls(
     projectId: string,
     assetIds: string[],
@@ -1181,13 +1202,20 @@ export class ProjectsService {
     const beatVideoUrls = beatVideoIds.length ? await this.resolveSingleAssetUrls(projectId, beatVideoIds) : new Map<string, string>();
     const beatVideoOf = (shotId: string, b: Beat): string | undefined =>
       b.video === null ? undefined : b.video ? beatVideoUrls.get(b.video.assetId) : b.id ? videoUrls.get(`${shotId}/${b.id}`) : undefined;
+    // 逐行配音(ADR-058):只有台词与配音原文一致的行才播;已采纳、已就绪的音频资产才算
+    const voiceMedia = await this.resolveVoiceMedia(projectId, shots.flatMap((s) => s.beats.flatMap((b) => b.dialogue.flatMap((l) => (l.voice ? [l.voice.asset.assetId] : [])))));
+    const voicesOf = (b: Beat): PlayVoice[] | undefined => {
+      const voices = b.dialogue.map((l) => (l.voice && l.voice.text === l.text ? voiceMedia.get(l.voice.asset.assetId) ?? null : null));
+      return voices.some(Boolean) ? (voices as PlayVoice[]) : undefined;
+    };
     for (const s of shots) {
       playShots[s.id] = {
         id: s.id,
         title: s.title,
         beats: s.beats.map((b) => {
           const videoUrl = beatVideoOf(s.id, b);
-          return videoUrl ? { ...b, videoUrl } : b;
+          const voices = voicesOf(b);
+          return { ...b, ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
         }),
         choices: s.choices ?? [],
         effects: s.effects ?? [],
@@ -1307,7 +1335,7 @@ export class ProjectsService {
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
         return { id: a.id, kind: a.kind, source: a.source, displayName: a.displayName, backend: a.backend,
-          provenance: a.kind === 'video' ? { shotId: p.shotId, beatId: p.beatId, durationSec: p.durationSec } : group.length ? { items: group.filter(i => selectedRefs.some(f => f.assetId === a.id && f.slot === i.slot)).map(i => ({ slot: i.slot, ext: i.ext })) } : {} };
+          provenance: a.kind === 'video' ? { shotId: p.shotId, beatId: p.beatId, durationSec: p.durationSec } : a.kind === 'audio' ? { durationMs: p.durationMs } : group.length ? { items: group.filter(i => selectedRefs.some(f => f.assetId === a.id && f.slot === i.slot)).map(i => ({ slot: i.slot, ext: i.ext })) } : {} };
       }), files: selectedRefs.map(f => ({ assetId: f.assetId, slot: f.slot, blobId: f.blob.id })) };
     const version = owned.publishedVersion + 1;
     const inserted = await this.repo.insertVersion(id, { version, bundle, sourceSnapshot: source, fileManifest: manifest, requestKey,
@@ -1360,6 +1388,7 @@ export class ProjectsService {
       fields.theme = patch.theme === null ? null : normalizeTheme(patch.theme);
     }
     if (patch.gallery !== undefined) fields.gallery = normalizeGallery(patch.gallery);
+    if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {
         const asset = (

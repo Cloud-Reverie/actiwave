@@ -129,7 +129,7 @@ export const EntityCard = z.object({
   }),
   /** 文本设定(人设/氛围/时代…),键开放 */
   text: z.record(z.string(), z.string()).optional(),
-  /** 听觉锚点(MVP 占位:voice=音色描述,ambience=环境声描述/资产) */
+  /** 听觉锚点:voice=音色 id(ADR-058,带供应商前缀,如 minimax:female-shaonv;旧的描述文字视为未设置);ambience 占位 */
   audio: z
     .object({
       voice: z.string().optional(),
@@ -221,6 +221,11 @@ export const DialogueLine = z
   .object({
     speaker: z.string().min(1).max(100),
     text: z.string().min(1).max(2000),
+    /**
+     * 配音(ADR-058):创作阶段预生成的音频资产;text 是生成时的台词原文。
+     * 台词改动后与原文不一致时播放器不播这一句,编辑器提示「需要重新配音」。
+     */
+    voice: z.object({ asset: AssetRef, text: z.string().max(2000) }).optional(),
   })
   .strict();
 export type DialogueLine = z.infer<typeof DialogueLine>;
@@ -424,6 +429,8 @@ export const ProjectMeta = z.object({
   synopsis: z.string().optional(),
   cover: AssetRef.optional(),
   tags: z.array(z.string()).default([]),
+  /** 旁白音色 id(ADR-058,格式同 EntityCard.audio.voice) */
+  narratorVoice: z.string().optional(),
 });
 export type ProjectMeta = z.infer<typeof ProjectMeta>;
 

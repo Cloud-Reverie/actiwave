@@ -7,7 +7,7 @@ import { claimExecution, ensureGenerationExecutions, updateExecution } from '@ac
 import { createQueue, JOB_SPECS } from '@actiwave/queue';
 import { FakeStorage } from '@actiwave/storage';
 import { encryptSecret } from '@actiwave/llm';
-import { MockImageGenerator, MockVideoGenerator } from '@actiwave/generation';
+import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from '@actiwave/generation';
 import { processImageJob } from '../../agent/src/jobs/asset-generate';
 import { processVideoJob } from '../../agent/src/jobs/asset-video';
 import { recoverJobs } from '../../agent/src/jobs/recovery';
@@ -21,7 +21,7 @@ const deps = { db, queue, storage, appSecret };
 beforeAll(async () => { await truncateUsers(); await queue.start(); for (const spec of JOB_SPECS) await queue.ensure(spec); });
 afterAll(async () => { await queue.stop(); await db.$client.end(); });
 
-async function fixture(kind: 'image' | 'video' = 'image', extra: Record<string, unknown> = {}) {
+async function fixture(kind: 'image' | 'video' | 'audio' = 'image', extra: Record<string, unknown> = {}) {
   const unique = randomUUID();
   const [user] = await db.insert(users).values({ username: unique, nickname: 'fixture', passwordHash: 'not-for-login' }).returning();
   const [project] = await db.insert(cProjects).values({ ownerId: user!.id, title: '执行协议' }).returning();
@@ -128,6 +128,23 @@ it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原�
   await expect(db.delete(cLlmProviders).where(eq(cLlmProviders.id, f.provider.id))).rejects.toThrow();
 });
 
+it('对白配音:合成音频落盘为 mp3,时长进资产,按渠道计费字符结算,执行记录不留音频字节(ADR-058)', async () => {
+  const f = await fixture('audio', { text: '欢迎登上鹦鹉螺号。', voice: 'minimax:male-qn-jingying' });
+  await db.update(cLlmModels).set({ pricePromptMilli: 300 }).where(eq(cLlmModels.id, f.model.id));
+  const generator = new MockSpeechGenerator();
+  const synth = vi.spyOn(generator, 'synthesize');
+  await processImageJob(f.asset.id, { ...deps, speechFactory: () => generator });
+  expect(synth).toHaveBeenCalledWith(expect.objectContaining({ text: '欢迎登上鹦鹉螺号。', voiceId: 'male-qn-jingying' }));
+  const asset = await readAsset(f.asset.id);
+  expect(asset.status).toBe('ready');
+  expect(asset.provenance).toMatchObject({ durationMs: 9 * 250 });
+  const run = await readRun(f.execution.id);
+  expect(run.result).toMatchObject({ url: '', ext: 'mp3' });
+  expect(run.input.appliedRequest).toMatchObject({ characters: 9, voice: 'male-qn-jingying' });
+  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id));
+  expect(usage[0]!.costMilli).toBe(3); // 9 字 × 300 / 1000 向上取整
+});
+
 it('图组槽位并发执行,并发数受 slotConcurrency 限制(整改计划 2.1)', async () => {
   const f = await fixture('image', { items: ['portrait', 'full_front', 'full_back', 'full_left', 'full_right'].map(slot => ({ slot, prompt: 'p' })) });
   const generator = new MockImageGenerator();
@@ -150,7 +167,8 @@ it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', asy
   const generator = new MockImageGenerator();
   const normal = generator.generate.bind(generator);
   vi.spyOn(generator, 'generate').mockImplementationOnce(normal).mockRejectedValueOnce(new Error('ambiguous network disconnect'));
-  await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
+  // 按调用顺序注入失败,槽位须串行,否则先到 generate 的槽位不确定
+  await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator, slotConcurrency: 1 });
   const asset = await readAsset(f.asset.id);
   expect(asset.status).toBe('failed');
   expect((asset.provenance as { items: unknown[] }).items[0]).toMatchObject({ slot: 'front', ext: 'svg' });

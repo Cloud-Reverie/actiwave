@@ -5,9 +5,9 @@ import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes }
 import type { ActiwaveDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
   latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
-import { reserveGeneration } from '@actiwave/db/budget';
+import { reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
 import { decryptSecret } from '@actiwave/llm';
-import { createImageGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest } from '@actiwave/generation';
+import { createImageGenerator, createSpeechGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest, parseVoiceRef } from '@actiwave/generation';
 import type { StorageAdapter } from '@actiwave/storage';
 import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/queue';
 import { loadImageDataUrl } from './asset-ref';
@@ -21,10 +21,11 @@ export interface ExecutionDeps {
   /** 同一图组内并发执行的槽位数(整改计划 2.1);缺省 3。视频每个资产只有一个执行,不受影响 */
   slotConcurrency?: number;
   imageFactory?: typeof createImageGenerator;
+  speechFactory?: typeof createSpeechGenerator;
   videoFactory?: typeof createVideoGenerator;
 }
 
-async function freezeContext(run: GenerationExecution, kind: 'image' | 'video', deps: ExecutionDeps) {
+async function freezeContext(run: GenerationExecution, kind: GenerationKind, deps: ExecutionDeps) {
   let row: { model: typeof cLlmModels.$inferSelect; provider: typeof cLlmProviders.$inferSelect } | undefined;
   if (run.context && run.providerId) {
     const [provider] = await deps.db.select().from(cLlmProviders).where(eq(cLlmProviders.id, run.providerId));
@@ -49,8 +50,9 @@ async function freezeContext(run: GenerationExecution, kind: 'image' | 'video', 
       else throw new Error('历史渠道身份缺失或不唯一,需核对原 provider/model 后续查');
     }
   } else [row] = await route();
-  if (!row) throw new Error(`skill "${run.input.skill}" 未配置${kind === 'video' ? '视频' : '图片'}模型路由(admin /admin/llm)`);
-  const prices = { pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli };
+  if (!row) throw new Error(`skill "${run.input.skill}" 未配置${kind === 'video' ? '视频' : kind === 'audio' ? '语音' : '图片'}模型路由(admin /admin/llm)`);
+  const prices = { pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
+    ...(kind === 'audio' ? { pricePromptMilli: row.model.pricePromptMilli } : {}) };
   const context = { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model, ...prices,
     priceVersion: createHash('sha256').update(JSON.stringify({ modelId: row.model.id, ...prices })).digest('hex') };
   const frozen = await updateExecution(deps.db, run.id, run.leaseToken!, { providerId: row.provider.id, modelId: row.model.id, context });
@@ -77,15 +79,18 @@ async function materialize(run: GenerationExecution, asset: typeof cAssets.$infe
   const body = new Uint8Array(await response.arrayBuffer());
   const mime = response.headers.get('content-type')?.split(';')[0] ?? '';
   const imageExt: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
-  const ext = asset.kind === 'video' ? 'mp4' : imageExt[mime] ?? 'jpg';
+  const ext = asset.kind === 'video' ? 'mp4' : asset.kind === 'audio' ? 'mp3' : imageExt[mime] ?? 'jpg';
   const key = run.result.storageKey ?? `blobs/${randomUUID()}.${ext}`;
   if (!await heartbeatExecution(deps.db, run.id, run.leaseToken!)) return;
   const result = { ...run.result, storageKey: key, ext, size: body.byteLength, sha256: createHash('sha256').update(body).digest('hex') };
   const intent = await updateExecution(deps.db, run.id, run.leaseToken!, { result });
   if (!intent) return;
-  await deps.storage.put(key, body, asset.kind === 'video' ? 'video/mp4' : mime || `image/${ext}`);
+  await deps.storage.put(key, body, asset.kind === 'video' ? 'video/mp4' : asset.kind === 'audio' ? 'audio/mpeg' : mime || `image/${ext}`);
+  // 语音的产物地址是 data URL(整段音频):文件落盘、终态提交时才清空,执行记录不长期背着音频字节;
+  // 之前的中间态保留原地址,转存失败重投还能取回
+  const final = asset.kind === 'audio' && result.url.startsWith('data:') ? { ...result, url: '' } : result;
   await updateExecution(deps.db, run.id, run.leaseToken!, {
-    status: 'succeeded', result, error: null, leaseExpiresAt: null,
+    status: 'succeeded', result: final, error: null, leaseExpiresAt: null,
   });
 }
 
@@ -105,9 +110,9 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
     }
     run = await deps.db.transaction(async tx => {
       await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, asset.id)).for('update');
-      return reserveGeneration(tx, run, asset.kind as 'image' | 'video');
+      return reserveGeneration(tx, run, asset.kind as GenerationKind);
     });
-    const frozen = await freezeContext(run, asset.kind as 'image' | 'video', deps);
+    const frozen = await freezeContext(run, asset.kind as GenerationKind, deps);
     run = frozen.run;
     const context = run.context!;
     const cfg = { apiKey: frozen.apiKey, baseUrl: context.baseUrl, model: context.model };
@@ -133,6 +138,27 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       }
       if (!status.videoUrl) throw new Error('渠道成功但没有产物地址,需核对渠道');
       const paid = await updateExecution(deps.db, run.id, token, { status: 'materializing', result: { url: status.videoUrl } });
+      if (!paid) return;
+      phase = 'materializing'; run = paid;
+      await materialize(run, asset, deps, abort.signal);
+      return;
+    }
+    if (asset.kind === 'audio') {
+      // 对白配音(ADR-058):同步合成,字节转 data URL 走同一条转存路径;计费字符与产物同一次写入,触发结算
+      const text = strOf(input.text), voice = parseVoiceRef(strOf(input.voice));
+      if (!text || !voice) throw new Error('配音任务缺少台词或音色');
+      const generator = (deps.speechFactory ?? createSpeechGenerator)(context.providerType, cfg);
+      const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
+        textSha256: createHash('sha256').update(text).digest('hex'), textChars: [...text].length, voice: voice.voiceId,
+      } } });
+      if (!calling) return;
+      phase = 'calling';
+      const out = await generator.synthesize({ text, voiceId: voice.voiceId, signal: abort.signal });
+      const paid = await updateExecution(deps.db, run.id, token, {
+        status: 'materializing',
+        input: { ...calling.input, appliedRequest: { ...(calling.input.appliedRequest as object), characters: out.characters, durationMs: out.durationMs } },
+        result: { url: `data:audio/mpeg;base64,${Buffer.from(out.audio).toString('base64')}`, durationMs: out.durationMs },
+      });
       if (!paid) return;
       phase = 'materializing'; run = paid;
       await materialize(run, asset, deps, abort.signal);
@@ -197,13 +223,14 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
   }
 }
 
-export async function processGenerationJob(assetId: string, deps: ExecutionDeps, kind: 'image' | 'video'): Promise<void> {
+export async function processGenerationJob(assetId: string, deps: ExecutionDeps, kind: GenerationKind | GenerationKind[]): Promise<void> {
+  const kinds = Array.isArray(kind) ? kind : [kind];
   const prepared = await deps.db.transaction(async tx => {
     const [asset] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
-    if (!asset || asset.kind !== kind || asset.status === 'ready') return null;
+    if (!asset || !kinds.includes(asset.kind as GenerationKind) || asset.status === 'ready') return null;
     await ensureGenerationExecutions(tx, asset);
     const runs = await latestExecutions(tx, assetId);
-    for (const run of runs) if (run.status === 'succeeded' || run.status === 'needs_reconciliation' || run.vendorTaskId || run.result) await reserveGeneration(tx, run, kind);
+    for (const run of runs) if (run.status === 'succeeded' || run.status === 'needs_reconciliation' || run.vendorTaskId || run.result) await reserveGeneration(tx, run, asset.kind as GenerationKind);
     return { asset, runs };
   });
   if (!prepared) return;

@@ -3,7 +3,7 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { cGenerationExecutions, cBudgetReservations, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
-import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle } from '@actiwave/db/budget';
+import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle, type GenerationKind } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
 import { db } from '../../infra/db/client';
@@ -13,7 +13,7 @@ export interface CallOwner { userId?: string; projectId?: string; skill: string 
 
 @Injectable()
 export class QuotaService {
-  async reserveGeneration(tx: JobTransaction, run: GenerationExecution, kind: 'image' | 'video') {
+  async reserveGeneration(tx: JobTransaction, run: GenerationExecution, kind: GenerationKind) {
     try { return await reserveGeneration(tx, run, kind); } catch (e) { this.rethrow(e); }
   }
   private rethrow(e: unknown): never { if (e instanceof BudgetError) throw new HttpException(e.message, e.status); throw e; }

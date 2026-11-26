@@ -28,15 +28,29 @@ function money(value: number | null | undefined): number {
   if (value == null || !Number.isSafeInteger(value) || value < 0) throw new BudgetError('模型缺少有效价格,请管理员配置后再生成');
   return value;
 }
-export function quoteCost(context: GenerationContext, kind: 'chat' | 'image' | 'video', input?: { inputBytes: number; maxTokens?: number }) {
+export type GenerationKind = 'image' | 'video' | 'audio';
+
+/** 语音按字符计价(ADR-058):pricePromptMilli 记「每千字符」;没配时退回按次价 */
+function speechCost(context: GenerationContext, characters: number): number {
+  if (context.pricePromptMilli != null) return money(Math.ceil((money(characters) * money(context.pricePromptMilli)) / 1000));
+  return money(context.pricePerCallMilli);
+}
+
+export function quoteCost(context: GenerationContext, kind: 'chat' | GenerationKind, input?: { inputBytes: number; maxTokens?: number; characters?: number }) {
   if (kind === 'image') return money(context.pricePerImageMilli);
+  if (kind === 'audio') return speechCost(context, input?.characters ?? 0);
   if (kind === 'video') return context.priceVideo6Milli != null || context.priceVideo10Milli != null
     ? Math.max(money(context.priceVideo6Milli), money(context.priceVideo10Milli)) : money(context.pricePerCallMilli);
   const prompt = money(context.pricePromptMilli), completion = money(context.priceCompletionMilli);
   if (!input || !input.maxTokens || !Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1) throw new BudgetError('聊天调用缺少输出上限,无法预估费用');
   return money(Math.ceil((input.inputBytes * prompt + input.maxTokens * completion) / 1000));
 }
-export function generationActual(context: GenerationContext, kind: 'image' | 'video', input: Record<string, unknown>): number {
+export function generationActual(context: GenerationContext, kind: GenerationKind, input: Record<string, unknown>): number {
+  if (kind === 'audio') {
+    // 渠道回报的计费字符数(usage_characters)优先;没有时按受理时的文本长度
+    const billed = (input.appliedRequest as { characters?: number } | undefined)?.characters;
+    return speechCost(context, typeof billed === 'number' ? billed : textChars(input));
+  }
   if (kind === 'image' || context.priceVideo6Milli == null && context.priceVideo10Milli == null) return quoteCost(context, kind);
   const duration = (input.appliedRequest as { durationSec?: number } | undefined)?.durationSec;
   if (duration !== 6 && duration !== 10) throw new BudgetError('旧视频缺少实际计费规格,费用需核对');
@@ -46,15 +60,18 @@ export function chatActual(context: GenerationContext, usage?: { promptTokens: n
   if (!usage) return context.pricePromptMilli === 0 && context.priceCompletionMilli === 0 ? 0 : null;
   return money(Math.ceil((money(usage.promptTokens) * money(context.pricePromptMilli) + money(usage.completionTokens) * money(context.priceCompletionMilli)) / 1000));
 }
-export async function resolveGenerationContext(tx: JobTransaction, skill: string, kind: 'image' | 'video') {
+const textChars = (input: Record<string, unknown>) => [...(typeof input.text === 'string' ? input.text : '')].length;
+
+export async function resolveGenerationContext(tx: JobTransaction, skill: string, kind: GenerationKind) {
   const [row] = await tx.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
     .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId)).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
     .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmModels.modality, kind), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true))).for('share');
-  if (!row) throw new BudgetError(`skill "${skill}" 未配置可用的${kind === 'image' ? '图片' : '视频'}模型路由`);
+  if (!row) throw new BudgetError(`skill "${skill}" 未配置可用的${kind === 'image' ? '图片' : kind === 'audio' ? '语音' : '视频'}模型路由`);
   const context: GenerationContext = { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model,
     pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
     priceVideo6Milli: row.model.priceVideo6Milli, priceVideo10Milli: row.model.priceVideo10Milli,
-    priceVersion: `${row.model.id}:${row.model.pricePerImageMilli}:${row.model.pricePerCallMilli}:${row.model.priceVideo6Milli}:${row.model.priceVideo10Milli}` };
+    ...(kind === 'audio' ? { pricePromptMilli: row.model.pricePromptMilli } : {}),
+    priceVersion: `${row.model.id}:${row.model.pricePerImageMilli}:${row.model.pricePerCallMilli}:${row.model.priceVideo6Milli}:${row.model.priceVideo10Milli}${kind === 'audio' ? `:${row.model.pricePromptMilli}` : ''}` };
   return { providerId: row.provider.id, modelId: row.model.id, context };
 }
 
@@ -101,7 +118,7 @@ async function applicable(tx: JobTransaction, userId: string | null) {
     userId && row.scope === 'tier' && row.scopeKey === tier && !rows.some(u => u.scope === 'user' && u.scopeKey === userId && u.period === row.period));
 }
 export async function reserve(tx: JobTransaction, input: { operationId: string; userId?: string | null; projectId?: string | null;
-  kind: 'chat' | 'image' | 'video'; quote: number | null; pricing: GenerationContext | null; acceptedAt?: Date; legacy?: boolean; reason?: string }) {
+  kind: 'chat' | GenerationKind; quote: number | null; pricing: GenerationContext | null; acceptedAt?: Date; legacy?: boolean; reason?: string }) {
   const control = await lockBudget(tx);
   const [existing] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, input.operationId));
   if (existing) return existing;
@@ -125,14 +142,14 @@ export async function reserve(tx: JobTransaction, input: { operationId: string; 
 }
 
 /** 在受理事务里冻结价格和预占;旧任务的续查/转存只建立迁移记录,不受新额度拒绝。 */
-export async function reserveGeneration(tx: JobTransaction, run: GenerationExecution, kind: 'image' | 'video') {
+export async function reserveGeneration(tx: JobTransaction, run: GenerationExecution, kind: GenerationKind) {
   const [old] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, run.id));
   if (old) return run;
   const legacy = !!run.vendorTaskId || !!run.result || run.status === 'needs_reconciliation' || run.status === 'calling';
   let frozen = run.context ? { context: run.context, providerId: run.providerId, modelId: run.modelId } : null;
   if (!frozen && !legacy) frozen = await resolveGenerationContext(tx, String(run.input.skill), kind);
   let quote: number | null = null;
-  try { if (frozen) quote = quoteCost(frozen.context, kind); } catch (err) { if (!legacy) throw err; }
+  try { if (frozen) quote = quoteCost(frozen.context, kind, { inputBytes: 0, characters: textChars(run.input) }); } catch (err) { if (!legacy) throw err; }
   const [project] = await tx.select({ id: cProjects.id, ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, run.projectId));
   await reserve(tx, { operationId: run.id, userId: project?.ownerId, projectId: project?.id, kind, quote, pricing: frozen?.context ?? null, legacy,
     acceptedAt: legacy ? run.createdAt : undefined });

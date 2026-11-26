@@ -494,6 +494,46 @@ export const assetDeleteEndpoint = defineEndpoint({
   },
 });
 
+// ---------- 对白配音(ADR-058) ----------
+
+/** 为一个分镜的若干句对白配音;按已保存的分镜取台词 */
+export const VoiceBatchSchema = z.object({
+  lines: z.array(z.object({ beatId: z.string().min(1).max(64), lineIndex: z.number().int().min(0).max(50) })).min(1).max(100),
+});
+export type VoiceBatchInput = z.infer<typeof VoiceBatchSchema>;
+
+export const VoiceBatchResultSchema = z.object({
+  accepted: z.array(z.object({ beatId: z.string(), lineIndex: z.number().int(), text: z.string(), assetId: z.string().uuid() })),
+});
+export type VoiceBatchResult = z.infer<typeof VoiceBatchResultSchema>;
+
+export const voiceBatchEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{shotId}/voices",
+  summary: "对白配音:按已保存的分镜逐句建音频任务(整批受理;缺音色的句子整批拒绝)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), shotId: z.string() },
+  body: VoiceBatchSchema,
+  response: VoiceBatchResultSchema,
+  successStatus: 201,
+  extraErrors: { 400: "句子不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)" },
+});
+
+export const VoicePreviewSchema = z.object({ voice: z.string().regex(/^minimax:[\w ()\-.]{1,80}$/) });
+
+export const voicePreviewEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/voice-preview",
+  summary: "音色试听:用固定台词合成一句(按配音计费)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: VoicePreviewSchema,
+  response: z.object({ id: z.string().uuid() }),
+  successStatus: 201,
+});
+
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
@@ -501,6 +541,8 @@ export const assetEndpoints = [
   assetAdoptEndpoint,
   assetAdoptPartialEndpoint,
   assetRetryEndpoint,
+  voiceBatchEndpoint,
+  voicePreviewEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,
   assetBeatListEndpoint,

@@ -44,6 +44,7 @@ export function ShotWorkbench({
   onSave,
   onDiscard,
   onInfo,
+  onVoices,
   onCell,
   onAddBeat,
   onRemoveBeat,
@@ -65,6 +66,8 @@ export function ShotWorkbench({
   onSave: () => void;
   onDiscard: () => void;
   onInfo: () => void;
+  /** 打开对白配音面板(ADR-058) */
+  onVoices?: () => void;
   onCell: (index: number, field: BeatField) => void;
   onAddBeat: () => void;
   onRemoveBeat: (index: number) => void;
@@ -214,6 +217,11 @@ export function ShotWorkbench({
             >
               编辑分镜信息
             </button>
+            {onVoices && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onVoices}>
+                对白配音
+              </button>
+            )}
           </div>
           <div
             className={`shot-media${uploader.dragging || videoDrop.over ? " dragging" : ""}${videoDrop.armed ? " asset-drop-armed" : ""}`}

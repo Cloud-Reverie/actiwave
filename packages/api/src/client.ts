@@ -191,6 +191,10 @@ import {
   type TaskQueueItem,
   assetAdoptEndpoint,
   assetAdoptPartialEndpoint,
+  voiceBatchEndpoint,
+  voicePreviewEndpoint,
+  VoiceBatchResultSchema,
+  type VoiceBatchResult,
   assetBeatListEndpoint,
   frameWallEndpoint,
   assetBatchEndpoint,
@@ -724,6 +728,12 @@ export const api = {
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
+  /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务 */
+  creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>): Promise<VoiceBatchResult> =>
+    request("POST", fillPath(voiceBatchEndpoint.path, { id, shotId }), { lines }).then((d) => VoiceBatchResultSchema.parse(d)),
+  /** 音色试听(ADR-058) */
+  creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
+    request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
   creatorAdoptPartial: (id: string, assetId: string): Promise<{ ok: boolean; url: string; dropped: string[] }> =>
     request("POST", fillPath(assetAdoptPartialEndpoint.path, { id, assetId })).then((d) =>
       z.object({ ok: z.boolean(), url: z.string(), dropped: z.array(z.string()) }).parse(d),

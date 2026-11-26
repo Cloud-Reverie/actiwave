@@ -6,19 +6,21 @@
  * 做参数级适配/语义级失败。
  * 实现:MiniMax(image-01 + /v1/video_generation 系)+ Mock(CI/本地)。
  */
-import type { MiniMaxImageConfig, MiniMaxVideoConfig } from "./minimax";
-import { MiniMaxImageGenerator, MiniMaxVideoGenerator } from "./minimax";
-import { MockImageGenerator, MockVideoGenerator } from "./mock";
+import type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
+import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";
+import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
+import type { SpeechGenerator } from "./speech";
 import type { ImageGenerator } from "./image";
 import type { VideoGenerator } from "./video";
 
 export type { Degradation } from "./degrade";
 export * from "./image";
 export * from "./video";
-export { MockImageGenerator, MockVideoGenerator } from "./mock";
+export * from "./speech";
+export { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 export type { MockImageOptions, MockVideoOptions } from "./mock";
-export { MiniMaxImageGenerator, MiniMaxVideoGenerator } from "./minimax";
-export type { MiniMaxImageConfig, MiniMaxVideoConfig } from "./minimax";
+export { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";
+export type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
 
 /**
  * provider type → 生成器工厂(ADR-030/031,消灭消费方内联三元)。
@@ -46,5 +48,17 @@ export function createImageGenerator(providerType: string, cfg?: MiniMaxImageCon
       return new MockImageGenerator();
     default:
       throw new Error(`未知图片渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/mock)`);
+  }
+}
+
+export function createSpeechGenerator(providerType: string, cfg?: MiniMaxSpeechConfig): SpeechGenerator {
+  switch (providerType) {
+    case "minimax":
+      if (!cfg) throw new Error("minimax 语音生成器需要配置(apiKey)");
+      return new MiniMaxSpeechGenerator(cfg);
+    case "mock":
+      return new MockSpeechGenerator();
+    default:
+      throw new Error(`未知语音渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/mock)`);
   }
 }

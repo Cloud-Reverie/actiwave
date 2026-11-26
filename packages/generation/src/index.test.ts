@@ -1,4 +1,4 @@
-import { expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   MockImageGenerator,
   MiniMaxImageGenerator,
@@ -6,6 +6,8 @@ import {
   MiniMaxVideoGenerator,
   createImageGenerator,
   createVideoGenerator,
+  createSpeechGenerator,
+  parseVoiceRef,
   degradeImageRequest,
   degradeVideoRequest,
   type VideoCapabilities,
@@ -273,4 +275,38 @@ it("图片工厂:minimax/mock 正确映射,未知类型显式抛错", () => {
   expect(createImageGenerator("mock")).toBeInstanceOf(MockImageGenerator);
   expect(() => createImageGenerator("doubao")).toThrow(/未知图片渠道类型 "doubao"/);
   expect(() => createImageGenerator("minimax")).toThrow(/需要配置/);
+});
+
+describe("语音合成(ADR-058)", () => {
+  it("parseVoiceRef:只认带供应商前缀的音色 id,旧描述文字视为未设置", () => {
+    expect(parseVoiceRef("minimax:female-shaonv")).toEqual({ provider: "minimax", voiceId: "female-shaonv" });
+    expect(parseVoiceRef("低沉沙哑的中年男声")).toBeNull();
+    expect(parseVoiceRef(undefined)).toBeNull();
+  });
+
+  it("MiniMax:请求 t2a_v2,hex 解码为字节,时长与计费字符取 extra_info", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ data: { audio: "fffb9064", status: 2 }, extra_info: { audio_length: 1830, usage_characters: 7 }, base_resp: { status_code: 0, status_msg: "success" } }));
+    });
+    try {
+      const out = await createSpeechGenerator("minimax", { apiKey: "k", baseUrl: "https://api.minimax.cn/v1" }).synthesize({ text: "再拉最后一遍。", voiceId: "male-qn-qingse" });
+      expect(calls[0]!.url).toBe("https://api.minimax.cn/v1/t2a_v2");
+      expect(calls[0]!.body).toMatchObject({ model: "speech-02-hd", text: "再拉最后一遍。", output_format: "hex", voice_setting: { voice_id: "male-qn-qingse" }, audio_setting: { format: "mp3" } });
+      expect([...out.audio]).toEqual([0xff, 0xfb, 0x90, 0x64]);
+      expect(out).toMatchObject({ durationMs: 1830, characters: 7 });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("MiniMax:base_resp 非 0 抛错", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ base_resp: { status_code: 2013, status_msg: "invalid params" } })));
+    try {
+      await expect(createSpeechGenerator("minimax", { apiKey: "k" }).synthesize({ text: "a", voiceId: "x" })).rejects.toThrow("2013");
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 });

@@ -1,5 +1,6 @@
 /** Mock 生成器(CI/本地无真实渠道):字段宽松接受,能力声明全开(降级引擎对它不触发) */
 import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
+import type { SpeechGenerator, SynthesizeSpeechRequest, SynthesizedSpeech } from "./speech";
 import type { VideoCapabilities, VideoGenerator, VideoSubmitRequest, VideoTaskStatus } from "./video";
 
 export interface MockImageOptions {
@@ -52,5 +53,19 @@ export class MockVideoGenerator implements VideoGenerator {
       status: "succeeded",
       videoUrl: this.opts.url ?? "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wMDE=",
     };
+  }
+}
+
+/** 最小合法 mp3 帧(MPEG-1 Layer III,128kbps,44.1kHz 静音帧):转存与文件头校验都能走通 */
+const SILENT_MP3_FRAME = Uint8Array.from([0xff, 0xfb, 0x90, 0x64, ...new Array(413).fill(0)]);
+
+export class MockSpeechGenerator implements SpeechGenerator {
+  readonly name = "mock-speech";
+  constructor(private opts: { delayMs?: number } = {}) {}
+  async synthesize(req: SynthesizeSpeechRequest): Promise<SynthesizedSpeech> {
+    if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
+    const characters = [...req.text].length;
+    // 时长按每字 250ms 估,足够驱动播放器的自动推进测试
+    return { audio: SILENT_MP3_FRAME, durationMs: characters * 250, characters };
   }
 }

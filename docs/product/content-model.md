@@ -24,7 +24,7 @@ Project
 | `type` | `character` / `scene` / `item` / `custom` |
 | `profile` | 叙事锚点（人设、性格、口吻），生成剧情时自动注入 |
 | `visual.prompt` + `visual.slots[]` | 视觉锚点；槽位开放，推荐模板见 `VISUAL_SLOT_TEMPLATES`（人物：`portrait`、`full_front`、`full_back`、`full_left`、`full_right`；场景：`establishing`；物品/自定义：`main`） |
-| `text`、`audio` | 开放的文本设定；音色、环境声占位（尚未接入生成） |
+| `text`、`audio` | 开放的文本设定；`audio.voice` 为配音音色 id（`minimax:<voice_id>`，ADR-058），环境声仍是占位。旁白音色存在作品上（`narratorVoice`） |
 
 注意：早期种子数据里有 `front`、`side`、`expression_*` 等旧槽位名，界面会原样显示英文 key。
 
@@ -39,7 +39,7 @@ Project
 | 层级 | 字段 |
 | --- | --- |
 | Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
-| Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text}`，speaker 为"旁白"或实体名）、`sfx`、`videoprompt?`（视频提示词快照）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频） |
+| Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text, voice?}`，speaker 为"旁白"或实体名；`voice` 为配音 `{asset, text}`，`text` 记生成时的台词，与当前台词不一致时不播，ADR-058）、`sfx`、`videoprompt?`（视频提示词快照）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频） |
 
 资产引用用 `@实体名` 写在 `description` 和对白里，解析规则见 `MENTION_RE`（含全角标点截断，见 P-58）。
 

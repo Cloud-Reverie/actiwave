@@ -1368,3 +1368,91 @@
 .entity-anchor-ask p {
   margin: 0 0 8px;
 }
+
+/* 音色选择(ADR-058) */
+.voice-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voice-picker-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.voice-picker-row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-picker-row > button {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+/* 对白配音面板(ADR-058) */
+.shot-voice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shot-voice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shot-voice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.shot-voice-row.stale {
+  border-color: var(--warning);
+}
+
+.shot-voice-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.shot-voice-where {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.shot-voice-ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shot-voice-ops > button {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+.shot-voice-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.shot-voice-row.stale .shot-voice-status {
+  color: var(--warning);
+}

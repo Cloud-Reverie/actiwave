@@ -1,0 +1,1 @@
+ALTER TABLE "c_projects" ADD COLUMN "narrator_voice" text;

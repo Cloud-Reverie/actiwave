@@ -2,6 +2,7 @@
 import { friendlyAbort, withTimeout } from "./http";
 import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import type { VideoCapabilities, VideoGenerator, VideoSubmitRequest, VideoTaskStatus } from "./video";
+import type { SpeechGenerator, SynthesizeSpeechRequest, SynthesizedSpeech } from "./speech";
 
 export interface MiniMaxImageConfig {
   apiKey: string;
@@ -187,5 +188,63 @@ export class MiniMaxImageGenerator implements ImageGenerator {
       throw new Error(`MiniMax image ${data.base_resp.status_code}: ${data.base_resp.status_msg}`);
     }
     return { images: (data.data?.image_urls ?? []).map((url) => ({ url })) };
+  }
+}
+
+export interface MiniMaxSpeechConfig {
+  apiKey: string;
+  baseUrl?: string;
+  /** speech-02-hd / speech-2.6-hd 等;缺省 speech-02-hd */
+  model?: string;
+  /** 单句合成是秒级接口,60s 足够 */
+  timeoutMs?: number;
+}
+
+/** MiniMax 同步语音合成 POST /v1/t2a_v2(非流式,hex 返回 mp3;ADR-058) */
+export class MiniMaxSpeechGenerator implements SpeechGenerator {
+  readonly name = "minimax-speech";
+  private base: string;
+  constructor(private cfg: MiniMaxSpeechConfig) {
+    this.base = (cfg.baseUrl ?? "https://api.minimax.cn/v1").replace(/\/$/, "");
+  }
+
+  async synthesize(req: SynthesizeSpeechRequest): Promise<SynthesizedSpeech> {
+    const timeoutMs = this.cfg.timeoutMs ?? 60_000;
+    const body = {
+      model: this.cfg.model ?? "speech-02-hd",
+      text: req.text,
+      stream: false,
+      voice_setting: { voice_id: req.voiceId, speed: req.speed ?? 1, vol: 1, pitch: 0 },
+      audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
+      output_format: "hex",
+      language_boost: "auto",
+    };
+    let res: Response;
+    try {
+      res = await fetch(`${this.base}/t2a_v2`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: withTimeout(req.signal, timeoutMs),
+      });
+    } catch (err) {
+      throw friendlyAbort(err, timeoutMs);
+    }
+    if (!res.ok) throw new Error(`MiniMax speech ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = (await res.json()) as {
+      data?: { audio?: string; status?: number } | null;
+      extra_info?: { audio_length?: number; usage_characters?: number };
+      base_resp?: { status_code: number; status_msg: string };
+    };
+    if (data.base_resp && data.base_resp.status_code !== 0) {
+      throw new Error(`MiniMax speech ${data.base_resp.status_code}: ${data.base_resp.status_msg}`);
+    }
+    const hex = data.data?.audio;
+    if (!hex) throw new Error("MiniMax speech 未返回音频");
+    return {
+      audio: Uint8Array.from(Buffer.from(hex, "hex")),
+      durationMs: Math.max(0, Math.round(data.extra_info?.audio_length ?? 0)),
+      characters: data.extra_info?.usage_characters ?? [...req.text].length,
+    };
   }
 }

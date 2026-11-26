@@ -47,6 +47,15 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 - 从资产库选，或把图组的某一张设为定妆照：`PUT …/codex/:slug/anchor`，引用同一资产，不复制文件。
 - 有定妆照时，「生成全套」的每个槽位都以它作主体参考，并要求与参考图是同一个人；首帧与视频引用人物时优先取定妆照，没有时取首个主图槽位，图组文件按槽位定位（`characterRefOf`）。首帧是否带参考看景别（`frameReferencePlan`，见 P-88）。
 
+## 对白配音（ADR-058）
+
+- 适配器：`packages/generation` 的 `SpeechGenerator`，首家 MiniMax `POST /v1/t2a_v2`（模型如 `speech-02-hd`，返回十六进制 mp3，时长取 `extra_info.audio_length`，计费字符取 `usage_characters`）；mock 返回静音帧。
+- 音色 id 带供应商前缀：`minimax:<voice_id>`，`parseVoiceRef` 解析；不符合格式的旧描述文字按「未设置」处理。人物音色在实体卡 `audio.voice`，旁白音色在作品 `narrator_voice`。
+- 受理：`POST /api/creator/projects/:id/shots/:shotId/voices`（逐句 `{beatId, lineIndex}`）按已保存的分镜取台词，每句一个 `kind=audio` 资产，同一事务受理；有一句缺音色就整批拒绝。试听走 `POST …/voice-preview`，同一路由、固定台词。技能键 `tts.dialogue`。
+- 执行：走 `asset.generate` 队列，agent 按资产 kind 分派。音频先以 data URL 写进执行结果以触发结算，落盘为 mp3 后在终态清空地址，执行记录不长期保存音频字节；时长写进资产 `provenance.durationMs`。
+- 计价：音频模型的 `pricePromptMilli` 表示「每千字符」单价，按实际计费字符结算；未配时退回 `pricePerCallMilli` 按次计价。
+- 挂载：采纳后在对白行写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
+
 ## 任务、计量与预算
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
@@ -58,5 +67,5 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 ## 已知问题
 
 - 只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。
-- 没有配音（TTS）、BGM、音效生成。分镜 BGM 目前由创作者上传音频（mp3 / m4a / ogg，20MB 以内，按文件头核对格式）后在分镜信息里选用。
+- 没有 BGM、音效生成（对白配音见上文「对白配音」）。分镜 BGM 目前由创作者上传音频（mp3 / m4a / ogg，20MB 以内，按文件头核对格式）后在分镜信息里选用。
 - 文本生成全站 4 个并发槽。

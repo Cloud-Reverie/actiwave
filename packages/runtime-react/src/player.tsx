@@ -253,6 +253,11 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
   useEffect(() => {
     if (audioRef.current) audioRef.current.muted = muted;
   }, [muted]);
+  // 配音时压低 BGM(ADR-058 ducking):语音播放期间降到 25%,结束恢复
+  const [voiceActive, setVoiceActive] = useState(false);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = voiceActive ? 0.25 : 1;
+  }, [voiceActive]);
 
   const restart = useCallback(() => {
     // 只清自动存档;剧情回廊的进度保留
@@ -340,6 +345,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
           onExit={rewatch ? endRewatch : onExit}
           onGallery={galleryOn && !rewatch ? openGallery : undefined}
           onAdvance={() => send({ type: "ADVANCE" })}
+          onVoiceActive={setVoiceActive}
           onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
           onPickStoryline={(storylineId) => send({ type: "SELECT_STORYLINE", storylineId })}
         />
@@ -482,6 +488,7 @@ function GameScreen({
   onExit,
   onGallery,
   onAdvance,
+  onVoiceActive,
   onSelectOption,
   onPickStoryline,
   engineState,
@@ -496,6 +503,8 @@ function GameScreen({
   onExit?: () => void;
   onGallery?: () => void;
   onAdvance: () => void;
+  /** 配音开始/结束(父级据此压低 BGM) */
+  onVoiceActive?: (active: boolean) => void;
   onSelectOption: (optionId: string) => void;
   onPickStoryline: (storylineId: string) => void;
 }) {
@@ -607,11 +616,56 @@ function GameScreen({
     if (el && !el.paused) el.pause();
   });
 
+  // ---- 逐行配音(ADR-058):换拍后按顺序播本拍有配音的行;播完(或失败)才算本拍语音结束 ----
+  const voiceRef = useRef<HTMLAudioElement | null>(null);
+  const voiceQueue = (beatCmd?.voices ?? []).filter((v): v is NonNullable<typeof v> => !!v);
+  const voiceKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}#${voiceQueue.map((v) => v.url).join("|")}` : "";
+  const [voiceDone, setVoiceDone] = useState(true);
+  useEffect(() => {
+    const el = voiceRef.current;
+    if (!el || voiceQueue.length === 0) {
+      setVoiceDone(true);
+      return;
+    }
+    setVoiceDone(false);
+    let index = 0;
+    let dead = false;
+    const finish = () => {
+      if (dead) return;
+      onVoiceActive?.(false);
+      setVoiceDone(true);
+    };
+    const playNext = () => {
+      if (dead) return;
+      const v = voiceQueue[index++];
+      if (!v) return finish();
+      el.src = v.url;
+      onVoiceActive?.(true);
+      // 受限环境拒绝无手势播放时不卡住:跳过语音,按原节奏推进
+      el.play().catch(finish);
+    };
+    el.onended = playNext;
+    el.onerror = playNext;
+    playNext();
+    return () => {
+      dead = true;
+      el.onended = null;
+      el.onerror = null;
+      el.pause();
+      onVoiceActive?.(false);
+    };
+  }, [voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍或配音变化才重排
+  useEffect(() => {
+    if (voiceRef.current) voiceRef.current.muted = muted;
+  }, [muted]);
+
   useEffect(() => {
     if (!autoPlay || !beatCmd) return;
     if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
+    if (!voiceDone) return; // 配音没念完,等它
     const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
-    const waitMs = beatVideo ? 120 : Math.min(beat?.durationMs ?? 3000, 8000); // 视频拍仅留淡入间隙,衔接靠预载
+    // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载
+    const waitMs = voiceQueue.length > 0 ? 600 : beatVideo ? 120 : Math.min(beat?.durationMs ?? 3000, 8000);
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
@@ -684,6 +738,7 @@ function GameScreen({
   const visualVideo = visual?.videoUrl;
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
+      <audio ref={voiceRef} playsInline />
       {/* 背景层:始终在视频层之下(视频首帧未出时露出背景而非黑屏);换图按拍的过渡方式 */}
       {visual?.bgUrl ? <Backdrop url={visual.bgUrl} mode={stageTransition} style={s.bg ?? {}} /> : <div style={s.bgFallback} />}
       {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);

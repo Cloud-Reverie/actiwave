@@ -32,16 +32,17 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots } from "@actiwave/db";
-import { AssetBatchSchema, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { AssetBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
+import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
 import { ensureGenerationExecutions, keptRuns, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
 import type { JobTransaction } from "@actiwave/db/jobs";
-import { BudgetError, reserveGeneration } from '@actiwave/db/budget';
+import { BudgetError, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
 import { storage } from "../../infra/storage";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
@@ -140,6 +141,10 @@ const ANCHOR_CANDIDATE_SLOTS = ["anchor_a", "anchor_b"];
 const ANCHOR_COMPOSITION = "人物肖像,腰部以上,正面朝向镜头,面部清晰,单一画面";
 /** 有定妆照时,图组各槽位追加的一致性要求(参考图本身经 subject_reference 下发) */
 const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同一个人,保持一致";
+
+/** 对白配音的路由键(admin 为它配 modality=audio 的模型;价格「输入」一栏记每千字符) */
+const VOICE_SKILL = "tts.dialogue";
+const VOICE_PREVIEW_TEXT = "你好,这是我的声音。接下来的故事,由我来讲给你听。";
 
 /** 旧单张任务的回填槽位(顶层 slot 字段;组任务的槽位集合在 provenance.items) */
 function strSlotsOf(provenance: unknown): string[] {
@@ -603,7 +608,7 @@ export class AssetsService implements OnModuleInit {
         }
       }
       for (const run of keptRuns(asset.provenance, await latestExecutions(tx, assetId))) {
-        if (run.status !== 'succeeded') await this.quota.reserveGeneration(tx, run, asset.kind as 'image' | 'video');
+        if (run.status !== 'succeeded') await this.quota.reserveGeneration(tx, run, asset.kind as GenerationKind);
       }
       await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
         provenance: { ...p, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
@@ -615,21 +620,84 @@ export class AssetsService implements OnModuleInit {
   }
 
   private async acceptAsset(input: typeof cAssets.$inferInsert, spec: JobSpec<{ assetId: string }>): Promise<AssetRow> {
+    return (await this.acceptAssets([input], spec))[0]!;
+  }
+
+  /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款) */
+  private async acceptAssets(inputs: Array<typeof cAssets.$inferInsert>, spec: JobSpec<{ assetId: string }>, batchLabel = ""): Promise<AssetRow[]> {
     try {
       return await db.transaction(async tx => {
-        const [asset] = await tx.insert(cAssets).values(input).returning();
-        if (!asset) throw new Error('资产受理失败');
-        const runs = await ensureGenerationExecutions(tx, asset);
-        for (const run of runs) await reserveGeneration(tx, run, asset.kind as 'image' | 'video');
-        const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
-        if (!sent) throw new Error('queue.send returned null');
-        return asset;
+        const out: AssetRow[] = [];
+        for (const input of inputs) {
+          const [asset] = await tx.insert(cAssets).values(input).returning();
+          if (!asset) throw new Error('资产受理失败');
+          const runs = await ensureGenerationExecutions(tx, asset);
+          for (const run of runs) await reserveGeneration(tx, run, asset.kind as GenerationKind);
+          const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
+          if (!sent) throw new Error('queue.send returned null');
+          out.push(asset);
+        }
+        return out;
       });
     } catch (error) {
-      if (error instanceof BudgetError) throw new HttpException(error.message, error.status);
+      if (error instanceof BudgetError) throw new HttpException(`${batchLabel}${error.message}`, error.status);
       log.error('生成任务受理回滚', { error: error instanceof Error ? error.message : String(error) });
-      throw new ServiceUnavailableException("生成服务暂时不可用,任务未受理,请稍后重试");
+      throw new ServiceUnavailableException(`生成服务暂时不可用,${batchLabel || "任务未受理,"}请稍后重试`);
     }
+  }
+
+  /**
+   * 对白配音(ADR-058):按已保存的分镜取台词,每行一个音频任务,整批同一事务受理。
+   * 说话人是「旁白」用作品的旁白音色,否则按名字或标识找实体卡的音色;找不到音色的行整批拒绝并列出。
+   */
+  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>) {
+    const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
+      .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
+    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
+    const ws = row ? parseWallShot(row) : null;
+    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+    const voiceOf = new Map(cards.flatMap((c) => {
+      const v = parseVoiceRef(c.audio?.voice) ? c.audio!.voice! : null;
+      return v ? [[c.name, v], [c.id, v]] as const : [];
+    }));
+    const seen = new Set<string>();
+    const problems: string[] = [];
+    const plans: Array<typeof cAssets.$inferInsert> = [];
+    for (const { beatId, lineIndex } of lines) {
+      const k = `${beatId}#${lineIndex}`;
+      if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
+      seen.add(k);
+      const beatIndex = ws.shot.beats.findIndex((b) => b.id === beatId);
+      const line = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue[lineIndex] : undefined;
+      const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
+      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : label}不存在(先保存分镜)`); continue; }
+      const speaker = line.speaker.replace(/^@/, "").trim();
+      const voice = speaker === "旁白" ? project.narratorVoice : voiceOf.get(speaker);
+      if (!voice) { problems.push(speaker === "旁白" ? `${label}是旁白,作品还没设旁白音色` : `${label}的「${speaker}」还没设音色`); continue; }
+      plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
+        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineIndex } });
+    }
+    if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
+    const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
+    return {
+      accepted: rows.map((r) => {
+        const p = r.provenance as { beatId: string; lineIndex: number; text: string };
+        return { beatId: p.beatId, lineIndex: p.lineIndex, text: p.text, assetId: r.id };
+      }),
+    };
+  }
+
+  /** 音色试听(ADR-058):用一句固定台词合成,和配音同一条路由与计费 */
+  async previewVoice(user: AuthUser, projectId: string, voice: string): Promise<{ id: string }> {
+    await this.assertOwnedProject(user, projectId);
+    if (!parseVoiceRef(voice)) throw new BadRequestException("音色 id 格式应为 minimax:<voice_id>");
+    const row = await this.acceptAsset({ projectId, kind: "audio", status: "pending", createdBy: user.id,
+      provenance: { skill: VOICE_SKILL, text: VOICE_PREVIEW_TEXT, voice, purpose: "preview" } }, assetGenerateJob);
+    return { id: row.id };
   }
 
   /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
@@ -1436,6 +1504,27 @@ export class AssetsController {
     },
   ) {
     return this.assets.generateVideo(user, id, input);
+  }
+
+  /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务,整批受理 */
+  @Post(":id/shots/:shotId/voices")
+  generateVoices(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("shotId") shotId: string,
+    @Body(new ZodValidationPipe(VoiceBatchSchema)) input: VoiceBatchInput,
+  ) {
+    return this.assets.generateVoices(user, id, shotId, input.lines);
+  }
+
+  /** 音色试听(ADR-058) */
+  @Post(":id/voice-preview")
+  previewVoice(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(VoicePreviewSchema)) input: { voice: string },
+  ) {
+    return this.assets.previewVoice(user, id, input.voice);
   }
 
   @Post(":id/assets/imageset")

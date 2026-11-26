@@ -181,6 +181,8 @@ export const cProjects = pgTable("c_projects", {
   genResolution: text("gen_resolution"),
   genMaxShotMs: integer("gen_max_shot_ms"),
   genModel: text("gen_model"),
+  /** 旁白音色 id(ADR-058,如 minimax:Chinese (Mandarin)_Male_Announcer);null=未设置,旁白不配音 */
+  narratorVoice: text("narrator_voice"),
   variables: jsonb("variables").notNull().default([]), // VariableDecl[](DSL schema 校验)
   /** 选角卡(ADR-028/039):dsl ProjectSelection;null=未配置(直进第一条线;多线时校验拦);单主角也可配(1 候选) */
   selection: jsonb("selection"),
@@ -504,6 +506,8 @@ export interface GenerationResult {
   url: string;
   storageKey?: string;
   ext?: string;
+  /** 语音时长(毫秒,ADR-058):播放器按它推进自动播放 */
+  durationMs?: number;
 }
 /** 一行=一次实际可能计费的调用。视频续查和产物转存沿用 id,图组按槽位分行。 */
 export const cGenerationExecutions = pgTable("c_generation_executions", {
