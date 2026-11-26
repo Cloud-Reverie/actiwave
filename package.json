@@ -11,6 +11,8 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "check:colors": "pnpm --filter @actiwave/web check:colors",
+    "check:shell": "node apps/shell/scripts/shell-stamp.mjs check",
+    "shell:stamp": "node apps/shell/scripts/shell-stamp.mjs stamp",
     "db:up": "docker compose -f docker/docker-compose.yml up -d",
     "db:down": "docker compose -f docker/docker-compose.yml down",
     "test:unit": "turbo run test",

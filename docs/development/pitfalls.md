@@ -251,7 +251,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-94 · 电脑端 App 的播放器随通用壳发布时编译,之后的播放器改动导出里没有(2026-11-26)
 - 现象:《海底两万里》v3 已带对白配音,导出的 Mac App 里没有说话声;网页端正常。导出包里 4 个 mp3 都在,剧本里也有 `voices`。
 - 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
-- 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`(及 `Cargo.toml`)的版本号,运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。
+- 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
 #### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。

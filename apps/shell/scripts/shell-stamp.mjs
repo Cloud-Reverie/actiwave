@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+/**
+ * 通用壳盖章(P-94):导出 App 里的播放器是发布 Shell Release 时编译进壳的,
+ * 播放器相关改动如果没跟着发新壳,导出的 App 会悄悄停在旧功能上。
+ *
+ * 指纹 = 壳前端构建产物(apps/shell/dist,已含 runtime-core / runtime-react / theme 等被打进去的代码)
+ *      + 壳原生代码(src-tauri/src、capabilities)。只看真正进壳的东西,没打进壳的包改动不算。
+ * 盖章记录在 apps/shell/shell-stamp.json:{ version, fingerprint }。
+ *
+ *   node apps/shell/scripts/shell-stamp.mjs check            CI 用:指纹或版本对不上就失败
+ *   node apps/shell/scripts/shell-stamp.mjs stamp            升过版本号后写入新章
+ *   node apps/shell/scripts/shell-stamp.mjs stamp --same-version
+ *                                                            确认改动对玩家无影响时,不升版本只更新指纹
+ * 两个命令都要先构建壳前端(pnpm build 或 pnpm --filter @actiwave/shell build)。
+ */
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const shellDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const stampPath = join(shellDir, "shell-stamp.json");
+const SOURCES = ["dist", "src-tauri/src", "src-tauri/capabilities"];
+
+function listFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? listFiles(path) : [path];
+  });
+}
+
+function fingerprint() {
+  if (!existsSync(join(shellDir, "dist", "index.html"))) {
+    throw new Error("找不到 apps/shell/dist:先运行 pnpm build(或 pnpm --filter @actiwave/shell build)");
+  }
+  const hash = createHash("sha256");
+  const files = SOURCES.flatMap((s) => listFiles(join(shellDir, s)))
+    .map((f) => relative(shellDir, f).split("\\").join("/"))
+    .sort();
+  for (const file of files) {
+    hash.update(file + "\0");
+    hash.update(readFileSync(join(shellDir, file)));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+function versions() {
+  const conf = JSON.parse(readFileSync(join(shellDir, "src-tauri", "tauri.conf.json"), "utf8")).version;
+  const cargo = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(shellDir, "src-tauri", "Cargo.toml"), "utf8"))?.[1];
+  return { conf, cargo };
+}
+
+function readStamp() {
+  return existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, "utf8")) : null;
+}
+
+const HOW_TO =
+  "处理办法:把 apps/shell/src-tauri 下 tauri.conf.json、Cargo.toml、Cargo.lock 的版本号一起提升,运行 pnpm shell:stamp 并提交;" +
+  "推送后在 Actions 运行 Shell Release,再部署并重新导出已导出的作品。确认改动对玩家没有影响时,可改用 pnpm shell:stamp --same-version。(P-94)";
+
+function check() {
+  const { conf, cargo } = versions();
+  const stamp = readStamp();
+  const problems = [];
+  if (conf !== cargo) problems.push(`tauri.conf.json 版本 ${conf} 与 Cargo.toml 版本 ${cargo} 不一致`);
+  if (!stamp) problems.push("缺少 apps/shell/shell-stamp.json");
+  else {
+    if (stamp.version !== conf) problems.push(`壳版本是 ${conf},盖章记录还是 ${stamp.version}`);
+    if (stamp.fingerprint !== fingerprint()) problems.push("进壳的代码(播放器构建产物或原生代码)变了,盖章记录没有更新");
+  }
+  if (problems.length) {
+    console.error(`通用壳检查失败:\n- ${problems.join("\n- ")}\n${HOW_TO}`);
+    process.exit(1);
+  }
+  console.log(`通用壳检查通过:${conf}`);
+}
+
+function stamp(sameVersion) {
+  const { conf, cargo } = versions();
+  if (conf !== cargo) throw new Error(`tauri.conf.json 版本 ${conf} 与 Cargo.toml 版本 ${cargo} 不一致`);
+  const old = readStamp();
+  const fp = fingerprint();
+  if (old && old.version === conf && old.fingerprint === fp) {
+    console.log(`盖章无变化:${conf}`);
+    return;
+  }
+  if (old && old.version === conf && !sameVersion) {
+    console.error(`进壳的代码变了,但壳版本仍是 ${conf}。\n${HOW_TO}`);
+    process.exit(1);
+  }
+  writeFileSync(stampPath, JSON.stringify({ version: conf, fingerprint: fp }, null, 2) + "\n");
+  console.log(`已盖章:${conf} ${fp.slice(0, 12)}`);
+}
+
+const [command, flag] = process.argv.slice(2);
+if (command === "check") check();
+else if (command === "stamp") stamp(flag === "--same-version");
+else {
+  console.error("用法:shell-stamp.mjs check | stamp [--same-version]");
+  process.exit(2);
+}

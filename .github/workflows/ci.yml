@@ -39,6 +39,7 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm check:colors
+      - run: pnpm check:shell
       - run: pnpm test:unit
       - run: pnpm test:integration
         env:
