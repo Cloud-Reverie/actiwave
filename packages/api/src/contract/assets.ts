@@ -69,6 +69,8 @@ export const AssetTaskSchema = z.object({
   /** 视频任务秒数 */
   durationSec: z.number().nullable(),
   slot: z.string().nullable(),
+  /** 生成目标:anchor=定妆照候选(ADR-056),采纳时挑其中一张;其余为空 */
+  target: z.string().nullable().optional(),
   prompt: z.string().nullable(),
   skill: z.string().nullable(),
   /** 生成模型(agent 完成时写入 provenance) */
@@ -187,7 +189,7 @@ export const FrameWallItemSchema = z.object({
   motionPrompt: z.string().nullable(),
   /** 最新首帧任务(无则 null) */
   frame: FrameWallAssetSchema.nullable(),
-  /** 最新一轮的全部首帧候选(新→旧;整改计划 3.3,旧响应缺省为空) */
+  /** 最新一轮的全部首帧候选(按候选编号;整改计划 3.3,旧响应缺省为空) */
   candidates: z.array(FrameWallAssetSchema).default([]),
   /** 当前首帧:挑中的那张优先;视频按它生成(无则 null) */
   chosenFrame: FrameWallAssetSchema.nullable().default(null),

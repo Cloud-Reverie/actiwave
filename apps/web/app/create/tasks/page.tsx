@@ -285,6 +285,21 @@ function TaskDetail({ task }: { task: AssetTask }) {
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  /** 定妆照候选(ADR-056):挑其中一张写入人物的定妆照 */
+  const adoptAnchor = async (variant: string) => {
+    setAdopting(true);
+    setActionError(null);
+    try {
+      await api.creatorAdoptAsset(task.projectId, task.id, { variant });
+      setAdopted(true);
+      await qc.invalidateQueries({ queryKey: ["creator"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "采纳失败");
+    } finally {
+      setAdopting(false);
+    }
+  };
+
   const adopt = async () => {
     setAdopting(true);
     setActionError(null);
@@ -387,10 +402,21 @@ function TaskDetail({ task }: { task: AssetTask }) {
                     )}
                   </a>
                   <figcaption>{slotLabel(it.slot)}</figcaption>
+                  {task.target === "anchor" && task.entityName && (
+                    <button
+                      type="button"
+                      className="task-adopt-btn"
+                      disabled={adopting}
+                      title="设为这个人物的定妆照;之后也可以改选另一张"
+                      onClick={() => void adoptAnchor(it.slot)}
+                    >
+                      设为定妆照
+                    </button>
+                  )}
                 </figure>
               ))}
             </div>
-            {task.entityName && (
+            {task.entityName && task.target !== "anchor" && (
               <button
                 type="button"
                 className="task-adopt-btn"
@@ -521,6 +547,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                 : `agent 生成中…${queueText(task) ? `(${queueText(task)})` : ""}`}
           </p>
         )}
+        {task.target === "anchor" && adopted && <p className="hint">已设为「{task.entityName}」的定妆照,可以随时改选另一张。</p>}
         {actionError && <p className="form-error">{actionError}</p>}
         {(task.status === "ready" || task.status === "failed") && task.kind !== "audio" && (
           <p className="hint task-term">

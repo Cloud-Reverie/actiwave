@@ -132,14 +132,16 @@ const GenerateVideoSchema = z.object({
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
 function imagesetSizeOf(slot: string): { width: number; height: number } {
-  if (slot.startsWith("full_") || slot.startsWith("anchor_")) return { width: 1024, height: 1536 };
+  if (slot.startsWith("full_")) return { width: 1024, height: 1536 };
+  // 定妆照是半身像:2:3 竖幅会把模型带向全身像(真实验收两张都出成全身),用 4:5
+  if (slot.startsWith("anchor_")) return { width: 1024, height: 1280 };
   if (slot === "establishing") return { width: 1536, height: 1024 };
   return { width: 1024, height: 1024 };
 }
 
 /** 定妆照候选(ADR-056):一次 2 张,构图固定为腰部以上正面;采纳时挑一张写入 visual.anchor */
 const ANCHOR_CANDIDATE_SLOTS = ["anchor_a", "anchor_b"];
-const ANCHOR_COMPOSITION = "人物肖像,腰部以上,正面朝向镜头,面部清晰,单一画面";
+const ANCHOR_COMPOSITION = "半身肖像:画面从头顶到腰部,腰部以下(腿、脚)不入画,不要全身像;正面朝向镜头,面部清晰,占画面上半部分,单一画面";
 /** 有定妆照时,图组各槽位追加的一致性要求(参考图本身经 subject_reference 下发) */
 const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同一个人,保持一致";
 
@@ -885,6 +887,7 @@ export class AssetsService implements OnModuleInit {
           durationSec: row.kind === "video" ? num(p.durationSec) : null,
           // 组任务槽位集合在 items 里(单槽任务也可从中取);旧单张读顶层 slot
           slot: items.length === 1 ? items[0]!.slot : (str(p.slot) ?? null),
+          target: str(p.target) ?? null,
           prompt: str(p.prompt) ?? (items.length > 0 ? (items[0]?.prompt ?? null) : null),
           skill: str(p.skill),
           model: str(p.model),

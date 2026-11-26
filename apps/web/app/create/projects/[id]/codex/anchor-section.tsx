@@ -6,7 +6,7 @@
  * 采纳候选由服务端写入 visual.anchor;其余来源走 PUT …/anchor。两者都会改卡的 revision,
  * 成功后由 onChanged 让表单同步最新 revision,避免随后保存简介时报编辑冲突。
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@actiwave/api/client";
 import { useCreatorCodexSetAnchor, useCreatorImageset } from "@actiwave/api/react";
 import type { AssetInfo, CodexEntityInfo } from "@actiwave/api";
@@ -48,6 +48,24 @@ export function AnchorSection({
       if (st.status === "ready" || st.status === "failed") return;
     }
   };
+
+  // 重新打开面板时恢复上次没挑完的候选(生成中的接着轮询)
+  const pending = entity.anchorCandidates;
+  useEffect(() => {
+    if (!pending || candidates) return;
+    let dead = false;
+    void api
+      .creatorGetAsset(projectId, pending.assetId)
+      .then((st) => {
+        if (dead) return;
+        setCandidates({ assetId: pending.assetId, status: st.status, items: st.items, error: st.items?.find((it) => it.error)?.error ?? null });
+        if (st.status === "pending" || st.status === "generating") void poll(pending.assetId);
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+    };
+  }, [pending?.assetId]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在待挑的任务变化时恢复
 
   const generate = async () => {
     onError(null);

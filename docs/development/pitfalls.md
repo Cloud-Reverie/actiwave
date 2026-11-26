@@ -240,6 +240,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:整改批次部署后 server 与 agent 反复重启,API 中断约 12 分钟(13:36–13:48 UTC)。agent 报 `Cannot find module '/repo/packages/generation/node_modules/@actiwave/dsl/dist/index.js'`,server 报 `MODULE_NOT_FOUND … @actiwave/generation`。CI、本地 build 与测试全绿。
 - 根因:`apps/{server,agent,builder}/Dockerfile` 运行阶段用 `COPY --from=build …/dist/` 逐包复制产物,名单是手写的;`pnpm install --prod` 只建链接不产出 dist。2.4 让 `generation` 依赖 `dsl`、server 直接依赖 `generation`,名单没跟着改。CI 不构建 Docker 镜像,发现不了。
 - 对策:给某个包新增 `@actiwave/*` 依赖时,同步检查三个 Dockerfile 的 dist 名单,按依赖闭包补齐;改动涉及包依赖的批次,部署前本地 `docker build` 并试起一次(连不上库报 ECONNREFUSED 而不是 MODULE_NOT_FOUND 即可)。部署脚本发现容器不健康时不会回滚,要人工处理。
+
+#### P-93 · 推理型模型的思考计入输出上限,一次写多套结构化结果会被截断(2026-11-26)
+- 现象:AI 主题在真实渠道验收时约 65 秒后失败,日志 `finish=length completion_tokens=8000`,原文开头是正常的 JSON,但一套完整方案都没写完。
+- 根因:MiniMax-M3 的 `<think>` 推理段内联在 content 里,适配器会剥掉,但它占用 `max_tokens`。`work.theme` 一次要写三套方案,推理长一点就把 8000 用完。直接加大上限不行:输出速度约 120 token/秒,翻倍会超过 Cloudflare 100 秒上限(ADR-055)。
+- 对策:按方向拆成并行的几次调用,每次只写一套(`AI_THEME_DIRECTIONS`),耗时约等于一次调用,某个方向失败不影响其余。其他用推理型模型的结构化技能,单次输出也要留出推理的余量。
 #### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。

@@ -57,6 +57,15 @@ describe("chooseFrame", () => {
 });
 
 describe("latestByBeat", () => {
+  it("同一轮候选按编号排,与查询返回顺序无关", () => {
+    const one = frame(5, { batchKey: "k", candidates: 2 });
+    const two = frame(5, { batchKey: "k", candidates: 2 });
+    (one.provenance as Record<string, unknown>).candidate = 1;
+    (two.provenance as Record<string, unknown>).candidate = 2;
+    expect(latestByBeat([two, one]).get(beatKey("s1", "b1"))!.round).toEqual([one, two]);
+    expect(latestByBeat([one, two]).get(beatKey("s1", "b1"))!.round).toEqual([one, two]);
+  });
+
   it("最新一轮的候选归在一起,视频单独取最新", () => {
     const old = frame(1, { batchKey: "old" });
     const a = frame(5, { batchKey: "k", candidates: 2, status: "pending" });

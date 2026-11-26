@@ -422,6 +422,8 @@ export const CodexEntityInfoSchema = z.object({
     /** 定妆照(ADR-056):引用这个人物时的唯一参考;未设为 null */
     anchor: z.object({ assetId: z.string(), variant: z.string().nullable(), url: z.string().nullable() }).nullable().optional(),
   }),
+  /** 最近一次定妆照候选还没挑(生成中或已出图未采纳);重新打开编辑面板时据此恢复候选。只在设定集列表里给 */
+  anchorCandidates: z.object({ assetId: z.string(), status: z.string() }).nullable().optional(),
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 

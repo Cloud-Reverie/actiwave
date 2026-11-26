@@ -12,6 +12,16 @@ import { listOrnaments } from "./ornaments";
 
 export const AI_THEME_CANDIDATES = 3;
 
+/**
+ * 三套候选各自的方向:每个方向单独调一次模型、只写一套(并行),
+ * 推理型模型(MiniMax-M3 等)的思考也计入输出上限,一次写三套会被截断(P-93)。
+ */
+export const AI_THEME_DIRECTIONS = [
+  "正统方案:贴合题材与时代气质,稳重耐看",
+  "取色方案:从封面基线色板取色;没有封面时从画风描述里取色",
+  "反差方案:有反差感的大胆配色,但仍要可读、不刺眼",
+] as const;
+
 export const AiThemeCandidateSchema = z.object({
   name: z.string().describe("主题名，2~6 个汉字"),
   reason: z.string().describe("为什么适合这部作品，一句话，不超过 60 字"),
@@ -38,7 +48,7 @@ export const AiThemeCandidateSchema = z.object({
 export type AiThemeCandidate = z.infer<typeof AiThemeCandidateSchema>;
 
 export const AiThemeOutputSchema = z.object({
-  candidates: z.array(AiThemeCandidateSchema).describe(`恰好 ${AI_THEME_CANDIDATES} 套风格明显不同的候选`),
+  candidates: z.array(AiThemeCandidateSchema).describe("主题候选,套数按提示要求"),
 });
 export type AiThemeOutput = z.infer<typeof AiThemeOutputSchema>;
 

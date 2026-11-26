@@ -91,10 +91,14 @@ describe("定妆照 e2e(ADR-056)", () => {
     const p = (await readAsset(candidateId)).provenance as Record<string, unknown>;
     expect(p).toMatchObject({ target: "anchor", entitySlug: slug });
     expect(p.referenceAssetId).toBeUndefined();
-    expect((p.items as { prompt: string }[])[0]!.prompt).toContain("腰部以上");
+    expect((p.items as { prompt: string }[])[0]!.prompt).toContain("腰部以下(腿、脚)不入画");
+    // 半身像用 4:5,不用全身槽位的 2:3(真实验收时 2:3 两张都出成全身)
+    expect((p.items as { width: number; height: number }[])[0]).toMatchObject({ width: 1024, height: 1280 });
 
     const scene = await imageset({ entitySlug: sceneSlug, target: "anchor" });
     expect(scene.statusCode).toBe(400);
+    // 还没挑:设定集列表带回这次候选,面板重开能接着挑
+    expect((await codexEntity()).anchorCandidates).toMatchObject({ assetId: candidateId });
   });
 
   it("采纳第二张候选 → 写入 visual.anchor,不动槽位;设定集返回定妆照地址", async () => {
@@ -105,6 +109,7 @@ describe("定妆照 e2e(ADR-056)", () => {
     expect(card.visual.anchor).toEqual({ assetId: candidateId, variant: "anchor_b" });
     expect(card.visual.slots).toEqual([]);
     expect((await codexEntity()).media.anchor).toMatchObject({ assetId: candidateId, variant: "anchor_b", url: expect.stringMatching(/anchor_b\.png$/) });
+    expect((await codexEntity()).anchorCandidates).toBeNull();
 
     const bad = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${candidateId}/adopt`, headers: creator, payload: { variant: "nope" } });
     expect(bad.statusCode).toBe(400);

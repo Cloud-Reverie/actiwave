@@ -8,7 +8,7 @@ import { BadGatewayException, BadRequestException, ConflictException, HttpExcept
 import { and, count, desc, eq } from "drizzle-orm";
 import { cThemePresets } from "@actiwave/db";
 import { AnthropicRefusalError, type ImageSource } from "@actiwave/llm";
-import { AiThemeOutputSchema, normalizeTheme, ornamentIssue, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
+import { AI_THEME_DIRECTIONS, AiThemeOutputSchema, normalizeTheme, ornamentIssue, suggestionsFromOutput, themeCatalogText } from "@actiwave/theme";
 import { THEME_PRESET_LIMIT, type ThemeGenerateResult, type ThemePresetItem } from "@actiwave/api";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { db } from "../../infra/db/client";
@@ -107,14 +107,20 @@ export class ThemesService {
       throw new HttpException(err instanceof Error ? err.message : "生成并发已达上限", 429);
     });
     try {
-      const { data, imagesUsed } = await this.llm.runSkillOnce(
-        "work.theme",
-        { ...themeSkillInput(bundle, { ...input, stylePrompt: context.stylePrompt ?? "" }), images },
-        { userId: user.id, projectId, schema: AiThemeOutputSchema },
+      // 三个方向并行各写一套(P-93):推理型模型一次写三套会被输出上限截断;耗时约等于一次调用,某个方向失败不影响其余
+      const base = { ...themeSkillInput(bundle, { ...input, stylePrompt: context.stylePrompt ?? "" }), images };
+      const runs = await Promise.allSettled(
+        AI_THEME_DIRECTIONS.map((direction) =>
+          this.llm.runSkillOnce("work.theme", { ...base, direction }, { userId: user.id, projectId, schema: AiThemeOutputSchema }),
+        ),
       );
-      const suggestions = suggestionsFromOutput(data);
+      const ok = runs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      const failed = runs.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+      if (!ok.length) throw failed[0];
+      for (const err of failed) log.warn(`work.theme 一个方向失败,其余照常返回: ${err instanceof Error ? err.message : String(err)}`, { projectId });
+      const suggestions = suggestionsFromOutput({ candidates: ok.flatMap((r) => r.data.candidates.slice(0, 1)) });
       if (!suggestions.length) throw new BadGatewayException("AI 没有给出可用的主题,请重试");
-      return { suggestions, imagesUsed };
+      return { suggestions, imagesUsed: ok.some((r) => r.imagesUsed) };
     } catch (err) {
       if (err instanceof NotFoundException) throw new ServiceUnavailableException("AI 主题生成暂未开放(管理员尚未配置模型),可以先从预设开始");
       if (err instanceof HttpException) throw err;

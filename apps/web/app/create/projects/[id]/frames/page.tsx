@@ -37,9 +37,10 @@ const needsPick = (i: FrameWallItem) =>
 
 function stageOf(i: FrameWallItem): Exclude<Filter, "all"> {
   if (i.video?.status === "failed" || (i.frame?.status === "failed" && !i.candidates.some((c) => c.status !== "failed"))) return "failed";
+  // 待挑选优先于视频状态:已有视频的拍重做首帧后,新候选要能在「待挑选」里找到
+  if (needsPick(i)) return "pick";
   if (busy(i.video?.status)) return "video-busy";
   if (i.video?.status === "ready") return "video-done";
-  if (needsPick(i)) return "pick";
   if (i.chosenFrame) return "review";
   return "no-frame";
 }

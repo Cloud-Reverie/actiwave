@@ -480,7 +480,7 @@ export const SKILLS: Record<string, SkillDef> = {
   "work.theme": {
     key: "work.theme",
     summary: "作品主题:读简介、画风与封面/场景图,给 3 套长卷与播放器主题候选",
-    vars: ["title", "synopsis", "stylePrompt", "storylines", "endings", "feeling", "basePalette", "catalog"],
+    vars: ["title", "synopsis", "stylePrompt", "storylines", "endings", "feeling", "basePalette", "catalog", "direction"],
     systemBackground:
       "你是互动影游的视觉设计师。作品的剧情长卷、剧情回廊与播放器共用一套主题(色板 + 形状 + 纹理),你要为这部作品设计主题。",
     systemOutput: "",
@@ -488,8 +488,8 @@ export const SKILLS: Record<string, SkillDef> = {
       {
         name: "candidates",
         desc:
-          "恰好 3 套风格明显不同的候选(例如一套贴合题材的正统方案、一套取自封面配色、一套有反差的大胆方案)。" +
-          "每套含 name、reason、keywords、mode(light/dark)、palette、frame、plaque、track{style,meander}、ending、marker、texture、font,可选 ornament;" +
+          "恰好 1 套候选,按「本次方向」设计(另外两个方向由其他请求负责,不要写)。" +
+          "这一套含 name、reason、keywords、mode(light/dark)、palette、frame、plaque、track{style,meander}、ending、marker、texture、font,可选 ornament;" +
           "palette 必须恰好包含六个键,值均为 #rrggbb:bg 舞台底色、ink 文字色、primary 主色(路线与当前位置)、exit 出口色(通往其他剧情线)、idle 闲置色(未走过的路线)、accent 强调色(条件闸与结局点缀);" +
           "形状与纹理只能从给定清单里选。色板要求:ink 与 bg 对比度至少 4.5:1;primary 在 bg 上醒目,且不要用接近错误红(#bd3547)的红色;" +
           "有封面基线色板时,至少一套从中取色。",
@@ -502,7 +502,7 @@ export const SKILLS: Record<string, SkillDef> = {
     ].join(";\n"),
     userTemplate:
       "作品:{{title}}\n简介:{{synopsis}}\n画风:{{stylePrompt}}\n剧情线:{{storylines}}\n结局:{{endings}}\n" +
-      "作者想要的感觉:{{feeling}}\n封面基线色板:{{basePalette}}\n\n可选项清单:\n{{catalog}}\n\n附图(如有)依次为封面与场景图,可作为取色与气质参考。",
+      "作者想要的感觉:{{feeling}}\n封面基线色板:{{basePalette}}\n\n可选项清单:\n{{catalog}}\n\n附图(如有)依次为封面与场景图,可作为取色与气质参考。\n\n本次方向(只写这一套):{{direction}}",
     format: "json",
     maxTokens: 8000,
     temperature: 0.9,
@@ -521,6 +521,7 @@ export const SKILLS: Record<string, SkillDef> = {
         feeling: String(input.feeling ?? "") || "(未指定,由你判断)",
         basePalette: list(input.basePalette) || "(无封面)",
         catalog: String(input.catalog ?? ""),
+        direction: String(input.direction ?? "") || "贴合题材的正统方案",
       };
     },
   },

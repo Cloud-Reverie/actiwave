@@ -88,7 +88,7 @@ export function chooseFrame<T extends BeatAssetRow>(frames: T[]): T | undefined 
 export interface BeatFrames<T> {
   /** 最新一次首帧任务(状态看它) */
   frame?: T;
-  /** 最新一轮的全部候选(新→旧) */
+  /** 最新一轮的全部候选(按候选编号) */
   round: T[];
   /** 当前首帧(chooseFrame) */
   chosenFrame?: T;
@@ -115,6 +115,9 @@ export function latestByBeat<T extends BeatAssetRow>(rows: T[]): Map<string, Bea
     out.set(key, slot);
   }
   for (const [key, list] of frames) out.get(key)!.chosenFrame = chooseFrame(list);
+  // 同一轮候选在一个事务里写入,createdAt 相同,按时间排不稳定(挑完会换位置);按候选编号固定顺序
+  const candidateNo = (r: T) => Number((r.provenance as { candidate?: unknown } | null)?.candidate) || 0;
+  for (const slot of out.values()) slot.round.sort((a, b) => candidateNo(a) - candidateNo(b));
   return out;
 }
 

@@ -22,8 +22,11 @@ const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>, plain: Record<string, string>;
 let projectId: string;
-let reply: string;
+/** 固定回复,或按本次方向(用户消息全文)回复:三个方向并行各调一次(P-93) */
+let reply: string | ((user: string) => string);
 let lastRequest: ChatRequest | undefined;
+let requests: ChatRequest[] = [];
+const userOf = (req: ChatRequest) => messageText(req.messages.find((m) => m.role === "user")!.content);
 
 const candidate = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
@@ -63,7 +66,7 @@ beforeAll(async () => {
   await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "work.theme", modelId: model.json().id } });
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
-    () => new MockProvider({ reply: (req) => ((lastRequest = req), reply) }),
+    () => new MockProvider({ reply: (req) => ((lastRequest = req), requests.push(req), typeof reply === "function" ? reply(userOf(req)) : reply) }),
   );
 });
 
@@ -77,8 +80,16 @@ const generate = (headers: Record<string, string>, payload: Record<string, unkno
   app.inject({ method: "POST", url: `/api/creator/projects/${id}/ai/theme`, headers, payload });
 
 describe("AI 生成主题", () => {
-  it("3 套候选经归一与检查返回;作品上下文与基线色板进提示词;按预算预占结算", async () => {
-    reply = JSON.stringify({ candidates: [candidate("夜雨"), candidate("霓虹", { frame: "spiral" }), candidate("夜雨"), candidate("墨巷", { mode: "light", palette: { ...candidate("x").palette, bg: "#f4f1ea", ink: "#f0f0f0" } }), candidate("多余")] });
+  it("三个方向并行各出一套,经归一与检查返回;作品上下文与基线色板进提示词;每次调用各自预占结算", async () => {
+    requests = [];
+    reply = (user) =>
+      JSON.stringify({
+        candidates: user.includes("正统方案")
+          ? [candidate("夜雨"), candidate("多余")]
+          : user.includes("取色方案")
+            ? [candidate("霓虹", { frame: "spiral" })]
+            : [candidate("墨巷", { mode: "light", palette: { ...candidate("x").palette, bg: "#f4f1ea", ink: "#f0f0f0" } })],
+      });
     const r = await generate(creator, { feeling: "冷峻、潮湿", basePalette: ["#203040", "#c0a080"] });
     expect(r.statusCode).toBe(200);
     const body = ThemeGenerateResultSchema.parse(r.json());
@@ -95,8 +106,16 @@ describe("AI 生成主题", () => {
     expect(user).toContain("#203040");
     expect(user).toContain("swallowtail"); // 形状清单
     const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.skill, "work.theme"));
-    expect(usage).toHaveLength(1);
-    expect(usage[0]!.operationId).toBeTruthy();
+    expect(usage).toHaveLength(3);
+    expect(usage.every((u) => !!u.operationId)).toBe(true);
+    expect(requests.map(userOf).map((u) => u.match(/本次方向\(只写这一套\):(.{2})/)?.[1]).sort()).toEqual(["正统", "反差", "取色"].sort());
+  });
+
+  it("某个方向失败不影响其余:返回成功的那几套", async () => {
+    reply = (user) => (user.includes("反差方案") ? "不是 JSON" : JSON.stringify({ candidates: [candidate(user.includes("正统方案") ? "正统" : "取色")] }));
+    const r = await generate(creator);
+    expect(r.statusCode).toBe(200);
+    expect(ThemeGenerateResultSchema.parse(r.json()).suggestions.map((s) => s.theme.name)).toEqual(["正统", "取色"]);
   });
 
   it("模型输出无法解析时 502,不留半成品", async () => {

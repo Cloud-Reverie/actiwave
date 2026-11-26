@@ -418,7 +418,21 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const rows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, rows);
-    return { entities: rows.map((r) => this.toCodexInfo(r, urlOf)) };
+    // 定妆照候选待挑(ADR-056):每个人物取最近一次定妆照任务,没被采纳(且没失败)的带回去,面板重开时能接着挑
+    const anchorTasks = await this.repo.conn
+      .select({ id: cAssets.id, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(and(eq(cAssets.projectId, id), sql`${cAssets.provenance} @> '{"target":"anchor"}'::jsonb`))
+      .orderBy(desc(cAssets.createdAt));
+    const pendingAnchor = new Map<string, { assetId: string; status: string }>();
+    const seen = new Set<string>();
+    for (const t of anchorTasks) {
+      const slug = (t.provenance as { entitySlug?: string } | null)?.entitySlug;
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      if (!t.adopted && t.status !== "failed") pendingAnchor.set(slug, { assetId: t.id, status: t.status });
+    }
+    return { entities: rows.map((r) => ({ ...this.toCodexInfo(r, urlOf), anchorCandidates: pendingAnchor.get(r.slug) ?? null })) };
   }
 
   /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */
