@@ -122,6 +122,13 @@ export function CreateSidebar() {
                 icon: ICONS.assets,
               },
               {
+                label: "路径表",
+                href: `${base}/paths`,
+                matchPrefix: `${base}/paths`,
+                live: true,
+                icon: ICONS.tasks,
+              },
+              {
                 label: "发布作品",
                 href: `${base}/publish`,
                 matchPrefix: `${base}/publish`,

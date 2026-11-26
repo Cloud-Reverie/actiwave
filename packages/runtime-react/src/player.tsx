@@ -41,6 +41,19 @@ export interface ActiwavePlayerProps {
   branding?: ReactNode;
   /** 界面语言(ADR-049);缺省 zh,作品内容本身不翻译 */
   locale?: PlayerLocale;
+  /**
+   * 草稿试玩的调试层(整改计划 3.1):拿到当前引擎状态,可以直接改变量跳测。
+   * 只有创作端试玩页传入;已发布作品和导出 App 不传,行为不变。
+   */
+  debug?: (api: PlayerDebugApi) => ReactNode;
+}
+
+type VarValue = EngineState["vars"][string];
+
+export interface PlayerDebugApi {
+  state: EngineState | null;
+  /** 改一个变量(复合键,同 EngineState.vars);停在选择卡时按新值重新判定选项是否可选 */
+  setVar: (key: string, value: VarValue) => void;
 }
 
 type Screen = "title" | "game" | "ended" | "gallery";
@@ -66,7 +79,7 @@ function viewOf(commands: EngineCommand[]): View | null {
   return { kind: "end", cmd: last };
 }
 
-export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, debug }: ActiwavePlayerProps) {
   const t = useMemo(() => stringsFor(locale), [locale]);
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
@@ -176,6 +189,23 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
       if (next.state.phase === "ended") setScreen("ended");
     },
     [apply, bundle, endRewatch, record, rewatch, state],
+  );
+
+  const setVar = useCallback(
+    (key: string, value: VarValue) => {
+      if (!state || rewatch) return;
+      const next: EngineState = { ...state, vars: { ...state.vars, [key]: value } };
+      if (next.phase === "choices") {
+        const redrawn = deserialize(serialize(next), bundle);
+        if (redrawn) {
+          apply(redrawn);
+          return;
+        }
+      }
+      setState(next);
+      if (next.phase !== "select_storyline") void Promise.resolve(storage.save(serialize(next))).catch(() => undefined);
+    },
+    [apply, bundle, rewatch, state, storage],
   );
 
   const openGallery = useCallback(() => {
@@ -353,6 +383,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale }
       {screen === "ended" && view?.kind === "end" ? (
         <EndScreen cmd={view.cmd} onRestart={restart} onGallery={galleryOn ? openGallery : undefined} onExit={onExit} />
       ) : null}
+      {debug ? debug({ state, setVar }) : null}
       {banner ? (
         <div style={SYSTEM_STYLES.banner} onClick={() => setBanner(null)}>
           {banner}

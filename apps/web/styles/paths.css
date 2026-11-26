@@ -1,0 +1,197 @@
+/* 路径表与试玩变量面板(整改计划 3.1) */
+.paths-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+.paths-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.paths-summary strong {
+  color: var(--ink);
+}
+.paths-actions {
+  display: flex;
+  gap: 8px;
+}
+.paths-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+  margin-right: 4px;
+}
+.paths-chip.ending {
+  color: var(--success);
+}
+.paths-chip.loop,
+.paths-chip.too_long {
+  color: var(--warning);
+}
+.paths-chip.stuck,
+.paths-chip.dead_end,
+.paths-chip.error {
+  color: var(--danger, var(--warning));
+}
+.paths-warning {
+  margin: 4px 0 8px;
+  color: var(--warning);
+  font-size: 13px;
+}
+.paths-issues {
+  margin-top: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-island);
+}
+.paths-issues h2,
+.paths-table-head h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.paths-issue h3 {
+  font-size: 13px;
+  margin: 12px 0 4px;
+  color: var(--ink);
+}
+.paths-issue ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.paths-issues .dim,
+.paths-table .dim,
+.paths-summary .dim {
+  color: var(--ink-faint);
+}
+.paths-shot {
+  color: var(--wave);
+}
+.paths-table-wrap {
+  margin-top: 20px;
+}
+.paths-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.paths-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.paths-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.paths-table th,
+.paths-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.paths-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-island-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.paths-table td.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.paths-table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 试玩变量面板:浮在播放器右上角,不随作品主题 */
+.playtest-vars {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 60;
+  max-width: min(320px, calc(100vw - 24px));
+  font-size: 13px;
+  color: #e8eaf0;
+}
+.playtest-vars-toggle {
+  display: block;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.72);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.playtest-vars-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  background: rgba(10, 14, 24, 0.86);
+  backdrop-filter: blur(8px);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+.playtest-vars-where {
+  margin: 0 0 8px;
+  color: rgba(232, 234, 240, 0.7);
+}
+.playtest-vars ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.playtest-vars li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.playtest-vars li.changed .playtest-vars-name {
+  color: #ffd27a;
+}
+.playtest-vars-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.playtest-vars input[type="number"],
+.playtest-vars input[type="text"] {
+  width: 96px;
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+}
+.playtest-vars-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: rgba(232, 234, 240, 0.55);
+}

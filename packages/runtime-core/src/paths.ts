@@ -1,0 +1,287 @@
+/**
+ * 路径表(整改计划 3.1,第五节 D6):用引擎本身穷举全部选法,列出「选法 → 变量终值 → 结局」,
+ * 并统计覆盖情况:走不到的结局、一次都没走过的连线、条件从来不成立的选项。
+ *
+ * 只驱动 transition,不复制路由规则,结果与玩家实际游玩一致。纯函数,前端放在 Web Worker 里跑。
+ * - 每条选法在同一状态(位置 + 变量)重复出现时判为循环,停止展开;
+ * - 路径数超过 maxPaths 时截断,覆盖统计随之不完整(truncated=true)。
+ */
+import { varKeyOf, type VarValue } from "@actiwave/dsl";
+import {
+  applyVarEffects,
+  newGame,
+  nodeOfShot,
+  optionOpen,
+  pickEdge,
+  transition,
+  type EngineState,
+  type PlayBundle,
+  type PlayStoryline,
+} from "./engine";
+
+export interface PathChoice {
+  kind: "storyline" | "option";
+  storylineId: string;
+  /** 选项所在分镜与选择卡(kind=option) */
+  shot?: string;
+  cardId?: string;
+  optionId?: string;
+  label: string;
+}
+
+/**
+ * 一条选法的去向:ending 到达结局;dead_end 停在没有出路的分镜(非结局节点没有可走的出边);
+ * stuck 选择卡上所有选项都被条件锁住;loop 回到了完全相同的状态(位置与变量都一样);
+ * too_long 步数超限;error 内容有误,引擎无法推进。
+ */
+export type PathOutcome = "ending" | "dead_end" | "stuck" | "loop" | "too_long" | "error";
+
+export interface PathRecord {
+  storylineId?: string;
+  choices: PathChoice[];
+  outcome: PathOutcome;
+  /** 结束的分镜(结局镜、死胡同、卡住或循环处) */
+  shot?: string;
+  vars: Record<string, VarValue>;
+  error?: string;
+}
+
+export interface EndingCoverage {
+  storylineId: string;
+  shot: string;
+  title?: string;
+  /** 到达这个结局的路径数 */
+  reached: number;
+}
+
+export interface EdgeCoverage {
+  storylineId: string;
+  /** 在线图 edges 数组中的下标(连线没有 id) */
+  index: number;
+  from: string;
+  to: string;
+  fromShot?: string;
+  toShot?: string;
+  label?: string;
+  guarded: boolean;
+  /** 走过这条连线的次数(跨全部路径累计) */
+  taken: number;
+}
+
+export interface OptionCoverage {
+  shot: string;
+  cardId: string;
+  optionId: string;
+  label: string;
+  conditional: boolean;
+  /** 选择卡弹出的次数 */
+  shown: number;
+  /** 其中这个选项可选的次数 */
+  open: number;
+}
+
+export interface PathReport {
+  paths: PathRecord[];
+  /** 路径数达到上限,后面的没有展开;覆盖统计不完整 */
+  truncated: boolean;
+  maxPaths: number;
+  endings: EndingCoverage[];
+  edges: EdgeCoverage[];
+  options: OptionCoverage[];
+}
+
+export interface PathOptions {
+  /** 最多展开的路径数,缺省 2000 */
+  maxPaths?: number;
+  /** 单条路径最多推进的步数,缺省 10000 */
+  maxSteps?: number;
+}
+
+const stateKey = (s: EngineState) => JSON.stringify([s.phase, s.position, s.pendingCardId, s.vars]);
+
+export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): PathReport {
+  const maxPaths = opts.maxPaths ?? 2000;
+  const maxSteps = opts.maxSteps ?? 10_000;
+  const paths: PathRecord[] = [];
+  let truncated = false;
+
+  const lines = new Map(bundle.storylines.map((l) => [l.id, l]));
+  const nodeShot = (line: PlayStoryline, nodeId: string) => {
+    const n = line.graph.nodes.find((x) => x.id === nodeId);
+    return n && n.kind !== "start" ? n.shot : undefined;
+  };
+  const edges: EdgeCoverage[] = bundle.storylines.flatMap((line) =>
+    line.graph.edges.map((e, index) => ({
+      storylineId: line.id,
+      index,
+      from: e.from,
+      to: e.to,
+      fromShot: nodeShot(line, e.from),
+      toShot: nodeShot(line, e.to),
+      ...(e.label ? { label: e.label } : {}),
+      guarded: !!e.guard,
+      taken: 0,
+    })),
+  );
+  const edgeOf = new Map(edges.map((e) => [`${e.storylineId}#${e.index}`, e]));
+  const endings: EndingCoverage[] = bundle.storylines.flatMap((line) =>
+    line.graph.nodes.flatMap((n) =>
+      n.kind === "ending" ? [{ storylineId: line.id, shot: n.shot, title: bundle.shots[n.shot]?.title, reached: 0 }] : [],
+    ),
+  );
+  const options: OptionCoverage[] = Object.values(bundle.shots).flatMap((shot) =>
+    (shot.choices ?? []).flatMap((card) =>
+      card.options.map((o) => ({
+        shot: shot.id,
+        cardId: card.id,
+        optionId: o.id,
+        label: o.label,
+        conditional: !!o.condition,
+        shown: 0,
+        open: 0,
+      })),
+    ),
+  );
+  const optionOf = new Map(options.map((o) => [`${o.shot}/${o.cardId}/${o.optionId}`, o]));
+
+  const takeEdge = (line: PlayStoryline, fromNode: string, vars: Record<string, VarValue>) => {
+    const edge = pickEdge(line, fromNode, vars);
+    if (!edge) return;
+    const hit = edgeOf.get(`${line.id}#${line.graph.edges.indexOf(edge)}`);
+    if (hit) hit.taken++;
+  };
+
+  /** 一次推进若离开了当前分镜(不是选项 goto 直跳),记下按图路由走的那条连线 */
+  const noteExit = (before: EngineState, after: EngineState, routingVars: Record<string, VarValue>, viaGoto: boolean) => {
+    if (viaGoto || !before.position || !before.storylineId) return;
+    const left =
+      after.phase === "ended" ||
+      !after.position ||
+      after.position.shot !== before.position.shot ||
+      after.position.beatIndex <= before.position.beatIndex;
+    if (!left) return;
+    const line = lines.get(before.storylineId);
+    const node = line ? nodeOfShot(line, before.position.shot) : undefined;
+    if (line && node && node.kind !== "ending") takeEdge(line, node.id, routingVars);
+  };
+
+  const finish = (rec: PathRecord) => {
+    paths.push(rec);
+    if (rec.outcome === "ending" && rec.storylineId) {
+      const hit = endings.find((e) => e.storylineId === rec.storylineId && e.shot === rec.shot);
+      if (hit) hit.reached++;
+    }
+  };
+
+  const explore = (start: EngineState, choices: PathChoice[], seen: Set<string>, steps: number): void => {
+    let cur = start;
+    for (;;) {
+      if (paths.length >= maxPaths) {
+        truncated = true;
+        return;
+      }
+      const base = { storylineId: cur.storylineId, choices, vars: cur.vars };
+      if (cur.phase === "ended") {
+        const line = cur.storylineId ? lines.get(cur.storylineId) : undefined;
+        const node = line && cur.endingShot ? nodeOfShot(line, cur.endingShot) : undefined;
+        finish({ ...base, outcome: node?.kind === "ending" ? "ending" : "dead_end", shot: cur.endingShot });
+        return;
+      }
+      const key = stateKey(cur);
+      if (seen.has(key)) {
+        finish({ ...base, outcome: "loop", shot: cur.position?.shot });
+        return;
+      }
+      seen.add(key);
+      if (++steps > maxSteps) {
+        finish({ ...base, outcome: "too_long", shot: cur.position?.shot });
+        return;
+      }
+      try {
+        if (cur.phase === "beat") {
+          const next = transition(cur, { type: "ADVANCE" }, bundle).state;
+          noteExit(cur, next, cur.vars, false);
+          if (next === cur) {
+            finish({ ...base, outcome: "error", shot: cur.position?.shot, error: "引擎无法推进" });
+            return;
+          }
+          cur = next;
+          continue;
+        }
+        if (cur.phase === "choices" && cur.position) {
+          const shot = bundle.shots[cur.position.shot];
+          const card = shot?.choices.find((c) => c.id === cur.pendingCardId);
+          if (!shot || !card) {
+            finish({ ...base, outcome: "error", shot: cur.position.shot, error: "选择卡不存在" });
+            return;
+          }
+          const open = card.options.filter((o) => optionOpen(o, cur.vars));
+          for (const o of card.options) {
+            const cov = optionOf.get(`${shot.id}/${card.id}/${o.id}`);
+            if (!cov) continue;
+            cov.shown++;
+            if (open.includes(o)) cov.open++;
+          }
+          if (open.length === 0) {
+            finish({ ...base, outcome: "stuck", shot: shot.id });
+            return;
+          }
+          for (const o of open) {
+            if (paths.length >= maxPaths) {
+              truncated = true;
+              return;
+            }
+            const next = transition(cur, { type: "SELECT_OPTION", optionId: o.id }, bundle).state;
+            noteExit(cur, next, applyVarEffects(cur.vars, o.effects, bundle), !!o.goto);
+            const choice: PathChoice = {
+              kind: "option", storylineId: cur.storylineId!, shot: shot.id, cardId: card.id, optionId: o.id, label: o.label,
+            };
+            explore(next, [...choices, choice], new Set(seen), steps);
+          }
+          return;
+        }
+        finish({ ...base, outcome: "error", shot: cur.position?.shot, error: `意外的状态 ${cur.phase}` });
+        return;
+      } catch (err) {
+        finish({ ...base, outcome: "error", shot: cur.position?.shot, error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+    }
+  };
+
+  const initial: Record<string, VarValue> = {};
+  for (const v of bundle.variables) initial[varKeyOf(v.entity, v.key)] = v.initial;
+  const enter = (line: PlayStoryline) => {
+    const startNode = line.graph.nodes.find((n) => n.kind === "start");
+    if (startNode) takeEdge(line, startNode.id, initial);
+  };
+
+  try {
+    const first = newGame(bundle);
+    if (first.state.phase === "select_storyline") {
+      for (const cand of bundle.selection?.candidates ?? []) {
+        if (paths.length >= maxPaths) {
+          truncated = true;
+          break;
+        }
+        const line = lines.get(cand.storylineId);
+        if (line) enter(line);
+        const choice: PathChoice = { kind: "storyline", storylineId: cand.storylineId, label: cand.name };
+        try {
+          const next = transition(first.state, { type: "SELECT_STORYLINE", storylineId: cand.storylineId }, bundle).state;
+          explore(next, [choice], new Set(), 0);
+        } catch (err) {
+          finish({ storylineId: cand.storylineId, choices: [choice], vars: initial, outcome: "error", error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    } else {
+      const line = bundle.storylines[0];
+      if (line) enter(line);
+      explore(first.state, [], new Set(), 0);
+    }
+  } catch (err) {
+    finish({ choices: [], vars: initial, outcome: "error", error: err instanceof Error ? err.message : String(err) });
+  }
+
+  return { paths, truncated, maxPaths, endings, edges, options };
+}

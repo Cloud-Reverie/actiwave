@@ -1,0 +1,100 @@
+"use client";
+/**
+ * 试玩变量面板(整改计划 3.1):草稿试玩时在侧边显示当前变量,可以直接改值跳测。
+ * 改值只影响这次试玩(写进草稿试玩存档),不改作品。停在选择卡时按新值重新判定选项是否可选。
+ */
+import { useState } from "react";
+import { varKeyOf, type VarValue } from "@actiwave/dsl";
+import type { PlayerDebugApi } from "@actiwave/runtime-react";
+import type { PlayBundle } from "@actiwave/runtime-core";
+
+export function PlaytestVarsPanel({ bundle, api }: { bundle: PlayBundle; api: PlayerDebugApi }) {
+  const [open, setOpen] = useState(false);
+  const { state, setVar } = api;
+  if (!state || bundle.variables.length === 0) return null;
+  const entity = new Map(bundle.codex.map((e) => [e.id, e.name]));
+  const shot = state.position?.shot ?? state.endingShot;
+
+  return (
+    <div className={`playtest-vars ${open ? "open" : ""}`} onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="playtest-vars-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {open ? "收起变量" : "变量"}
+      </button>
+      {open && (
+        <div className="playtest-vars-body">
+          <p className="playtest-vars-where">
+            {shot ? `${bundle.shots[shot]?.title ?? shot}${state.position ? ` · 第 ${state.position.beatIndex + 1} 拍` : ""}` : "选角中"}
+          </p>
+          <ul>
+            {bundle.variables.map((v) => {
+              const key = varKeyOf(v.entity, v.key);
+              const label = v.entity ? `${entity.get(v.entity) ?? v.entity}.${v.key}` : v.key;
+              const value = state.vars[key];
+              const changed = value !== v.initial;
+              return (
+                <li key={key} className={changed ? "changed" : ""} title={v.description}>
+                  <span className="playtest-vars-name">{label}</span>
+                  <VarInput
+                    type={v.type}
+                    value={value}
+                    min={v.min}
+                    max={v.max}
+                    onChange={(next) => setVar(key, next)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+          <p className="playtest-vars-hint">改值只影响这次试玩,不改作品。</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VarInput({
+  type,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  type: "number" | "boolean" | "string";
+  value: VarValue | undefined;
+  min?: number;
+  max?: number;
+  onChange: (v: VarValue) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (type === "boolean")
+    return <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />;
+  const shown = draft ?? (value === undefined ? "" : String(value));
+  const commit = () => {
+    if (draft === null) return;
+    if (type === "number") {
+      const n = Number(draft);
+      if (draft.trim() !== "" && Number.isFinite(n)) {
+        let out = n;
+        if (min !== undefined) out = Math.max(min, out);
+        if (max !== undefined) out = Math.min(max, out);
+        onChange(out);
+      }
+    } else onChange(draft);
+    setDraft(null);
+  };
+  return (
+    <input
+      type={type === "number" ? "number" : "text"}
+      value={shown}
+      min={min}
+      max={max}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setDraft(null);
+      }}
+    />
+  );
+}

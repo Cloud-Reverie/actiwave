@@ -217,6 +217,13 @@ function applyEffects(vars: Record<string, VarValue>, effects: VarEffect[], decl
   }
 }
 
+/** 纯函数版效果应用(路径表等离线分析用):返回新变量表,不改入参 */
+export function applyVarEffects(vars: Record<string, VarValue>, effects: VarEffect[], bundle: PlayBundle): Record<string, VarValue> {
+  const out = { ...vars };
+  applyEffects(out, effects, declMap(bundle));
+  return out;
+}
+
 function clamp(n: number, decl: VariableDecl): number {
   let out = n;
   if (decl.min !== undefined) out = Math.max(decl.min, out);
@@ -348,9 +355,8 @@ function enterStoryline(state: EngineState, bundle: PlayBundle, storylineId: str
   if (!line) throw new Error(`剧情流 "${storylineId}" 不在 bundle 中`);
   const start = line.graph.nodes.find((n) => n.kind === "start");
   if (!start) throw new Error(`剧情线 "${storylineId}" 缺 start 节点`);
-  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
-  const edge = line.graph.edges.find((e) => e.from === start.id && (!e.guard || evalCondition(e.guard, state.vars)));
-  if (!edge || !nodeIds.has(edge.to)) throw new Error(`剧情线 "${storylineId}" 的 start 无可达出边`);
+  const edge = pickEdge(line, start.id, state.vars);
+  if (!edge) throw new Error(`剧情线 "${storylineId}" 的 start 无可达出边`);
   const target = line.graph.nodes.find((n) => n.id === edge.to);
   if (!target || target.kind === "start" || target.kind === undefined) throw new Error("start 出边目标非法");
   const next: EngineState = { ...state, storylineId, phase: "beat" };
@@ -386,8 +392,15 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
   };
 }
 
+/** 出边路由:同源多边按数组序求守卫,首个满足者通行;目标不在图中视为无路 */
+export function pickEdge(line: PlayStoryline, fromNodeId: string, vars: Record<string, VarValue>) {
+  const edge = line.graph.edges.find((e) => e.from === fromNodeId && (!e.guard || evalCondition(e.guard, vars)));
+  if (!edge || !line.graph.nodes.some((n) => n.id === edge.to)) return undefined;
+  return edge;
+}
+
 /** 当前镜在指定线图里的节点(镜→节点 反查;镜象镜在每线各有节点) */
-function nodeOfShot(line: PlayStoryline, shotId: string) {
+export function nodeOfShot(line: PlayStoryline, shotId: string) {
   return line.graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
 }
 
@@ -409,13 +422,12 @@ function routeFromShot(
       commands: [{ type: "END", endingShot: shotId, title: shot?.title }],
     };
   }
-  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
   const deadEnd = (): StepResult => ({
     state: { ...state, phase: "ended", endingShot: shotId, position: null },
     commands: [{ type: "END", endingShot: shotId, title: bundle.shots[shotId]?.title }],
   });
-  const edge = line.graph.edges.find((e) => e.from === node.id && (!e.guard || evalCondition(e.guard, state.vars)));
-  if (!edge || !nodeIds.has(edge.to)) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
+  const edge = pickEdge(line, node.id, state.vars);
+  if (!edge) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
   return enterShot(state, bundle, storylineId, target.shot);
@@ -432,7 +444,7 @@ export interface ChoiceView {
 /** 未满足条件时的默认提示 */
 export const LOCKED_HINT_DEFAULT = "条件未满足";
 
-const optionOpen = (o: ChoiceOption, vars: Record<string, VarValue>) => !o.condition || evalCondition(o.condition, vars);
+export const optionOpen = (o: ChoiceOption, vars: Record<string, VarValue>) => !o.condition || evalCondition(o.condition, vars);
 
 function showChoices(shotId: string, card: ChoiceCard, vars: Record<string, VarValue>): EngineCommand {
   const options = card.options.flatMap((o): ChoiceView[] => {
@@ -482,9 +494,8 @@ export function peekNextBeat(
   if (!line) return null;
   const node = nodeOfShot(line, shotId);
   if (!node || node.kind === "ending") return null;
-  const nodeIds = new Set(line.graph.nodes.map((n) => n.id));
-  const edge = line.graph.edges.find((e) => e.from === node.id && (!e.guard || evalCondition(e.guard, state.vars)));
-  if (!edge || !nodeIds.has(edge.to)) return null;
+  const edge = pickEdge(line, node.id, state.vars);
+  if (!edge) return null;
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return null;
   return beatViewOf(bundle, target.shot, 0);

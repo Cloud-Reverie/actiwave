@@ -16,11 +16,15 @@
 - 存档：`serialize` / `deserialize`；`schemaVersion` 或引擎版本不同、引用的线或分镜已不存在时拒绝读档。
 - 游玩进度（`progress.ts`，ADR-053）：`recordProgress(progress, before, event, after, bundle)` 在每次状态推进后记录进入过的分镜、走过的连线（图边 `{线}|{起点节点}->{终点节点}`、选项跳转 `{线}|choice:{选项}`）、选过的选项、达成的结局，以及每幕最近一次进入时的状态（回放点）。读档不计入。`checkpointFor` 校验分镜、剧情线仍在、变量类型未变（新增变量补初值），失效返回 `null`。`mergeProgress` 合并本机与云端（并集，结局取较早时间）。
 
+- 路径表（`paths.ts`，整改计划 3.1，D6）：`enumeratePaths(bundle, { maxPaths })` 只驱动 `transition` 穷举全部选法（选角 × 每张选择卡上当时可选的选项），记录每条的选法、变量终值和去向：`ending` 结局、`dead_end` 停在没有出路的非结局分镜、`stuck` 选择卡上的选项全被锁、`loop` 同一路径上回到位置与变量完全相同的状态、`too_long` 步数超限、`error`。同时统计结局到达次数、每条连线的通行次数（按引擎同一个 `pickEdge` 判定）、带条件选项的弹出与可选次数。超过 `maxPaths`（缺省 2000）按深度优先截断，并标记 `truncated`，此时覆盖统计不完整。创作端 `/create/projects/:id/paths` 用草稿试玩数据在 Web Worker 里计算。
+
 画面和旁白在播放时由引擎实时推导，不写进发布快照：引擎改动部署新版 web 即对所有已发布作品生效；导出的 App 内嵌打包时的引擎，需要重新导出。
 
 ## Web 播放器（packages/runtime-react）
 
 `ActiwavePlayer`：标题画面、选角、AVG 画面（背景、立绘、文本框、选择卡、BGM）、结局。拍级视频用 A/B 双缓冲交叉淡化，预载下一拍；默认自动播放。画面过渡按拍的 `transition`：背景图换图时新图加载完成后淡入、再移除旧图；立绘进场淡入；视频拍转图片拍时视频停在最后一帧淡出；图片拍转视频拍时视频层透明底，首帧出来前露出背景；黑场为整屏先黑再渐亮。开局和读档后的第一拍不做过渡。控制按钮的点击不冒泡到画面层。BGM 由「拍」决定：进入没有 BGM 的分镜即停，选择卡弹出时沿用当前曲目，同一曲目跨镜不重新起播，回到标题或剧情回廊时停止；音频元素常驻，按地址换源。自动播放开关显示为文字「自动」。对白配音（ADR-058）：`RENDER_BEAT` 带 `voices`（与 `dialogue` 逐行对齐，无配音或台词已改的行为 `null`），播放器按行顺序播放；有语音在播时 BGM 压到 25% 音量，播完恢复；自动播放等这一拍的语音播完再过 600 ms 才推进；静音开关同时作用于语音。配音文件随发布清单进入导出包，导出 App 需重新导出才有声音。
+
+草稿试玩调试层（整改计划 3.1）：`ActiwavePlayer` 的可选 `debug` 渲染属性拿到当前引擎状态和 `setVar(key, value)`。创作端试玩页用它显示右上角「变量」面板，可以直接改值跳测（数值按声明的上下限截断）；停在选择卡时按新值重新判定选项是否可选；改值写进草稿试玩存档，不改作品。已发布作品和导出 App 不传 `debug`。
 
 **手机适配（ADR-047，方案 A：手机横屏）**：`layout.ts` 按窗口判断两种状态——短边小于 500 px 为紧凑模式（收字号与间距、简介和人物介绍限行、选角卡横排可滑动、文本框与选择卡限高、触控按钮 40 px）；触屏且竖屏且短边小于 600 px 时显示"请将设备横过来"，游戏画面不挂载（计时与视频随之停止，状态保留）。所有界面元素用 `env(safe-area-inset-*)` 让开刘海与横条，宿主页需 `viewport-fit=cover`（站内两个播放页的 `layout.tsx` 已设置）。App 内作品库固定竖屏、进入影游切到横屏、退出再回竖屏：壳层命令 `set_orientation` 调原生接口（Android `Activity.setRequestedOrientation`，iOS 给 App 代理动态加 `application:supportedInterfaceOrientationsForWindow:` 并请求窗口场景旋转，见 `apps/shell/src-tauri/src/orientation.rs`）。iOS Info.plist 须同时声明竖屏与横屏，Android 清单默认 `sensorPortrait`。竖屏提示因此只会在网页上出现。iOS 27 起 iPad 的分屏缩放无法关闭，iPad 上方向锁定可能不生效。
 

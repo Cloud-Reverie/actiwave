@@ -13,6 +13,7 @@ export function ProjectNavigation({
     ["codex", "人物与场景", `${base}/codex?view=library`],
     ["graph", "剧情分支", `${base}/graph`],
     ["frames", "首帧墙", `${base}/frames`],
+    ["paths", "路径表", `${base}/paths`],
     ["publish", "发布", `${base}/publish`],
   ];
   return (
