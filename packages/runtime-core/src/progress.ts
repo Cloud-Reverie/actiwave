@@ -21,10 +21,15 @@ export interface PlayProgress {
   endings: { shot: string; at: string }[];
   /** 每幕最近一次进入时的状态 */
   checkpoints: Record<string, EngineState>;
+  /** 看完过的拍 `${shotId}#${beatIndex}`：重玩时这些拍的视频可以点击跳过（整改计划阶段 4）；旧进度缺省为空 */
+  seenBeats: string[];
 }
 
+/** 看过的拍的键 */
+export const seenBeatKey = (shotId: string, beatIndex: number) => `${shotId}#${beatIndex}`;
+
 export function emptyProgress(): PlayProgress {
-  return { version: 1, visitedShots: [], takenLinks: [], choices: [], endings: [], checkpoints: {} };
+  return { version: 1, visitedShots: [], takenLinks: [], choices: [], endings: [], checkpoints: {}, seenBeats: [] };
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -41,7 +46,7 @@ export function normalizeProgress(input: unknown): PlayProgress {
       if (s && typeof s === "object" && (s as EngineState).schemaVersion === 1 && (s as EngineState).position) checkpoints[k] = s as EngineState;
     }
   }
-  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints };
+  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats) };
 }
 
 /** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
@@ -59,6 +64,7 @@ export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayP
     choices: union(primary.choices, other.choices),
     endings: [...endings].map(([shot, at]) => ({ shot, at })).sort((a, b) => a.at.localeCompare(b.at)),
     checkpoints: { ...other.checkpoints, ...primary.checkpoints },
+    seenBeats: union(primary.seenBeats, other.seenBeats),
   };
 }
 
@@ -90,6 +96,12 @@ export function recordProgress(
   if (event.type === "SELECT_OPTION" && before?.position && after !== before) {
     const key = `${before.position.shot}:${event.optionId}`;
     if (!progress.choices.includes(key)) edit().choices = add(next.choices, key);
+  }
+
+  // 看完一拍：从这一拍往下推进（播放器只在视频播完、或这拍以前看过时放行推进）
+  if (event.type === "ADVANCE" && before?.phase === "beat" && before.position && after !== before) {
+    const key = seenBeatKey(before.position.shot, before.position.beatIndex);
+    if (!progress.seenBeats.includes(key)) edit().seenBeats = add(next.seenBeats, key);
   }
 
   // 进入新的一幕：位置落在某镜第 0 拍，且不是同一拍的重复渲染

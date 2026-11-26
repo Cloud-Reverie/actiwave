@@ -9,6 +9,7 @@ import {
   normalizeGallery,
   peekNextBeat,
   recordProgress,
+  seenBeatKey,
   serialize,
   transition,
   type EngineCommand,
@@ -368,6 +369,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, 
           view={view}
           bundle={bundle}
           engineState={state}
+          seenBeats={progress.seenBeats}
           muted={muted}
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
@@ -523,10 +525,13 @@ function GameScreen({
   onSelectOption,
   onPickStoryline,
   engineState,
+  seenBeats,
 }: {
   view: View;
   bundle: PlayBundle;
   engineState: EngineState | null;
+  /** 看完过的拍(游玩进度);这些拍的视频不必播完,点击即可跳过(整改计划阶段 4) */
+  seenBeats: string[];
   muted: boolean;
   autoPlay: boolean;
   onToggleAuto: () => void;
@@ -763,7 +768,9 @@ function GameScreen({
   }
 
   const { cmd } = view; // beat | choices
-  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled);
+  // 看过的拍(离开这一拍时才记进度,所以第一遍看的时候不会被当成看过)
+  const seenBefore = !!beatCmd && seenBeats.includes(seenBeatKey(beatCmd.shot, beatCmd.beatIndex));
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled || seenBefore);
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
@@ -825,7 +832,7 @@ function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={s.hud}>
-        <span style={s.hint}>{stalled ? t.tapToContinue : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
+        <span style={s.hint}>{stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
           {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { varKeyOf, type Beat } from "@actiwave/dsl";
 import { deserialize, newGame, serialize, transition, type EngineEvent, type EngineState, type PlayBundle } from "./engine";
-import { checkpointFor, emptyProgress, mergeProgress, normalizeProgress, recordProgress, type PlayProgress } from "./progress";
+import { checkpointFor, emptyProgress, mergeProgress, normalizeProgress, recordProgress, seenBeatKey, type PlayProgress } from "./progress";
 
 const beat = (id: string): Beat => ({ id, durationMs: 1000, description: id, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
 
@@ -90,6 +90,16 @@ describe("recordProgress", () => {
     expect(same).toBe(progress);
     const loaded = recordProgress(progress, state, { type: "LOAD", save: serialize(state) }, state, b);
     expect(loaded).toBe(progress);
+  });
+
+  it("看完一拍（往下推进）才记为看过；正在看的那拍不算；旧进度缺省为空", () => {
+    const b = bundle();
+    const started = play(b, []).progress;
+    expect(started.seenBeats).toEqual([]);
+    const { progress } = play(b, [ADV, { type: "SELECT_OPTION", optionId: "optB" }, ADV, ADV]);
+    expect(progress.seenBeats).toContain(seenBeatKey("s1", 0));
+    expect(normalizeProgress({ version: 1, visitedShots: ["s1"] }).seenBeats).toEqual([]);
+    expect(mergeProgress({ ...emptyProgress(), seenBeats: ["a#0"] }, { ...emptyProgress(), seenBeats: ["b#1"] }).seenBeats.sort()).toEqual(["a#0", "b#1"]);
   });
 
   it("结局只记首次达成时间，重玩累积", () => {
