@@ -130,15 +130,15 @@
   z-index: 60;
   max-width: min(320px, calc(100vw - 24px));
   font-size: 13px;
-  color: #e8eaf0;
+  color: var(--paper);
 }
 .playtest-vars-toggle {
   display: block;
   margin-left: auto;
   padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid color-mix(in srgb, var(--paper) 25%, transparent);
   border-radius: 999px;
-  background: rgba(10, 14, 24, 0.72);
+  background: color-mix(in srgb, var(--scrim-deep) 72%, transparent);
   color: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -147,16 +147,16 @@
 .playtest-vars-body {
   margin-top: 6px;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid color-mix(in srgb, var(--paper) 18%, transparent);
   border-radius: 10px;
-  background: rgba(10, 14, 24, 0.86);
+  background: color-mix(in srgb, var(--scrim-deep) 86%, transparent);
   backdrop-filter: blur(8px);
   max-height: calc(100vh - 80px);
   overflow-y: auto;
 }
 .playtest-vars-where {
   margin: 0 0 8px;
-  color: rgba(232, 234, 240, 0.7);
+  color: color-mix(in srgb, var(--paper) 70%, transparent);
 }
 .playtest-vars ul {
   list-style: none;
@@ -173,7 +173,7 @@
   gap: 10px;
 }
 .playtest-vars li.changed .playtest-vars-name {
-  color: #ffd27a;
+  color: var(--moon-glint);
 }
 .playtest-vars-name {
   overflow: hidden;
@@ -184,14 +184,14 @@
 .playtest-vars input[type="text"] {
   width: 96px;
   padding: 3px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid color-mix(in srgb, var(--paper) 25%, transparent);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--paper) 8%, transparent);
   color: inherit;
   font: inherit;
 }
 .playtest-vars-hint {
   margin: 8px 0 0;
   font-size: 12px;
-  color: rgba(232, 234, 240, 0.55);
+  color: color-mix(in srgb, var(--paper) 55%, transparent);
 }
