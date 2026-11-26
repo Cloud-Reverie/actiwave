@@ -31,6 +31,7 @@ COPY --from=build /repo/packages/theme/dist/ packages/theme/dist/
 COPY --from=build /repo/packages/llm/dist/ packages/llm/dist/
 COPY --from=build /repo/packages/queue/dist/ packages/queue/dist/
 COPY --from=build /repo/packages/storage/dist/ packages/storage/dist/
+COPY --from=build /repo/packages/generation/dist/ packages/generation/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --filter @actiwave/server... --prod --store-dir /pnpm/store
