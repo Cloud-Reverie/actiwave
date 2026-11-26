@@ -164,4 +164,25 @@ describe("定妆照 e2e(ADR-056)", () => {
     expect(byBeat.get("beat_wide")!.referenceAssetId).toBeUndefined();
     expect(byBeat.get("beat_wide")!.prompt).not.toContain(WAIST_UP_FRAME_HINT);
   });
+
+  it("外观描述(visual.prompt):可经编辑接口改;填了图组只用它不带简介,清空回落到简介", async () => {
+    const before = await codexEntity();
+    const patch = (payload: Record<string, unknown>, rev: number) =>
+      app.inject({ method: "PATCH", url: `/api/creator/projects/${projectId}/codex/${slug}`, headers: creator, payload: { baseRevision: rev, ...payload } });
+    const r1 = await patch({ profile: "《海底两万里》里的捕鲸手,常说「看我的鱼叉」", visualPrompt: "  四十岁,红胡子,粗布水手服  " }, before.revision);
+    expect(r1.statusCode).toBe(200);
+    expect(r1.json().visualPrompt).toBe("四十岁,红胡子,粗布水手服");
+    const promptOf = async () => {
+      const res = await imageset({ entitySlug: slug, slots: ["portrait"] });
+      expect(res.statusCode).toBe(201);
+      return ((await readAsset(res.json().id)).provenance as { items: { prompt: string }[] }).items[0]!.prompt;
+    };
+    const withVisual = await promptOf();
+    expect(withVisual).toContain("红胡子");
+    expect(withVisual).not.toContain("海底两万里");
+
+    const r2 = await patch({ visualPrompt: "" }, r1.json().revision);
+    expect(r2.json().visualPrompt).toBe("");
+    expect(await promptOf()).toContain("看我的鱼叉");
+  });
 });

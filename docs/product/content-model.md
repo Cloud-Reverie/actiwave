@@ -23,7 +23,7 @@ Project
 | --- | --- |
 | `type` | `character` / `scene` / `item` / `custom` |
 | `profile` | 叙事锚点（人设、性格、口吻），生成剧情时自动注入 |
-| `visual.prompt` + `visual.slots[]` | 视觉锚点；槽位开放，推荐模板见 `VISUAL_SLOT_TEMPLATES`（人物：`portrait`、`full_front`、`full_back`、`full_left`、`full_right`；场景：`establishing`；物品/自定义：`main`） |
+| `visual.prompt` + `visual.slots[]` | 视觉锚点；`visual.prompt` 在编辑面板叫「外观描述」，图组生成时填了就只用它（截 500 字），不再带简介，没填才截取简介前 300 字；槽位开放，推荐模板见 `VISUAL_SLOT_TEMPLATES`（人物：`portrait`、`full_front`、`full_back`、`full_left`、`full_right`；场景：`establishing`；物品/自定义：`main`） |
 | `text`、`audio` | 开放的文本设定；`audio.voice` 为配音音色 id（`minimax:<voice_id>`，ADR-058），环境声仍是占位。旁白音色存在作品上（`narratorVoice`） |
 
 注意：早期种子数据里有 `front`、`side`、`expression_*` 等旧槽位名，界面会原样显示英文 key。

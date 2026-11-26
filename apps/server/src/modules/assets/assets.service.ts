@@ -287,10 +287,12 @@ export class AssetsService implements OnModuleInit {
 
     // 尾部标点/空白剥掉:模板占位后自带句读,叠加会出「。。」
     const tail = (s: string) => s.replace(/[。，,.、;；!！?？\s]+$/u, "");
+    // 外观描述优先(整改计划阶段 4,报告 10):填了就不再带简介,简介里的书名号、台词容易诱发画面文字;没填才截取简介
+    const visualPrompt = tail(card.visual.prompt.trim().slice(0, 500));
     const vars = {
       name: card.name,
-      profile: tail(card.profile.trim().slice(0, 300)),
-      visualPrompt: tail(card.visual.prompt.trim().slice(0, 500)),
+      profile: visualPrompt ? "" : tail(card.profile.trim().slice(0, 300)),
+      visualPrompt,
       // 画风从项目继承(ADR-022:skill 不写死画风);空串由 skill variables 兜底
       stylePrompt: tail(project.stylePrompt.trim()),
     };

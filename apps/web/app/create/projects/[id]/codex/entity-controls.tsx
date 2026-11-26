@@ -51,6 +51,8 @@ export function EntityControls({
     type: "character" | "scene" | "item" | "custom";
     name: string;
     profile: string;
+    /** 外观描述(visual.prompt);只在编辑已有实体时提交 */
+    visualPrompt?: string;
     baseRevision?: number;
   }) => void;
 }) {
@@ -60,12 +62,16 @@ export function EntityControls({
   );
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
+  const [visualPrompt, setVisualPrompt] = useState(initial?.visualPrompt ?? "");
   const baseline = useRef({
     name: initial?.name ?? "",
     profile: initial?.profile ?? "",
+    visualPrompt: initial?.visualPrompt ?? "",
   });
   const dirty =
-    name !== baseline.current.name || profile !== baseline.current.profile;
+    name !== baseline.current.name ||
+    profile !== baseline.current.profile ||
+    visualPrompt !== baseline.current.visualPrompt;
   useUnsavedChanges(dirty);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -564,6 +570,28 @@ export function EntityControls({
       <p className="graph-panel-hint dim">
         {profile.length} / 20000 · 修改后点保存落库
       </p>
+      {initial && (
+        <label className="entity-visual-prompt">
+          <span>外观描述</span>
+          <textarea
+            className="graph-panel-textarea"
+            rows={3}
+            maxLength={2000}
+            placeholder={
+              type === "character"
+                ? "只写看得见的:年龄、发型、脸型、衣着、配饰。例:三十出头,黑色短须,深蓝立领制服"
+                : type === "scene"
+                  ? "只写看得见的:空间、陈设、材质、光线。例:狭长铁甲走廊,铆钉舷窗,冷白顶灯"
+                  : "只写看得见的:形状、材质、颜色、细节"
+            }
+            value={visualPrompt}
+            onChange={(e) => setVisualPrompt(e.target.value)}
+          />
+          <span className="graph-panel-hint dim">
+            生成图组时优先用这里，填了就不再截取简介；简介里的书名号、台词容易让画面里冒出文字。
+          </span>
+        </label>
+      )}
       {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
       {initial && (error ?? aiError)?.includes("其他会话") && (
         <ConflictReview
@@ -575,9 +603,10 @@ export function EntityControls({
           }
           onReload={(latest) => {
             formRevision.current = latest.revision;
-            baseline.current = { name: latest.name, profile: latest.profile };
+            baseline.current = { name: latest.name, profile: latest.profile, visualPrompt: latest.visualPrompt ?? "" };
             setName(latest.name);
             setProfile(latest.profile);
+            setVisualPrompt(latest.visualPrompt ?? "");
           }}
           onRebase={(latest) => {
             formRevision.current = latest.revision;
@@ -594,6 +623,7 @@ export function EntityControls({
               type: type as "character",
               name: name.trim(),
               profile: profile.trim(),
+              ...(initial ? { visualPrompt: visualPrompt.trim() } : {}),
               baseRevision: formRevision.current,
             })
           }

@@ -375,7 +375,7 @@ export class ProjectsService {
   ): CodexEntityInfo {
     const parsed = EntityCard.safeParse(row.doc);
     if (!parsed.success) {
-      return { revision: row.revision ?? 1, slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", media: { images: 0, audio: false, slots: [] } };
+      return { revision: row.revision ?? 1, slug: row.slug, type: row.type as CodexEntityInfo["type"], name: row.name, profile: "", visualPrompt: "", media: { images: 0, audio: false, slots: [] } };
     }
     const card = parsed.data;
     return {
@@ -384,6 +384,7 @@ export class ProjectsService {
       type: card.type,
       name: card.name,
       profile: card.profile ?? "",
+      visualPrompt: card.visual.prompt ?? "",
       voice: parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null,
       media: {
         images: card.visual.slots.length,
@@ -450,6 +451,7 @@ export class ProjectsService {
     const card = EntityCard.parse(existing.doc);
     if (input.name !== undefined) card.name = input.name;
     if (input.profile !== undefined) card.profile = input.profile;
+    if (input.visualPrompt !== undefined) card.visual.prompt = input.visualPrompt.trim();
     if (input.voice !== undefined) {
       if (input.voice) card.audio = { ...card.audio, voice: input.voice };
       else if (card.audio) delete card.audio.voice;

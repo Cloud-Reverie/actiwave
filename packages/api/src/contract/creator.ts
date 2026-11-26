@@ -404,6 +404,8 @@ export const CodexEntityInfoSchema = z.object({
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string(),
   profile: z.string(),
+  /** 外观描述(visual.prompt):图组生成优先用它,不截取简介(整改计划阶段 4);旧响应缺省为空 */
+  visualPrompt: z.string().default(""),
   /** 音色 id(ADR-058);旧数据里的描述文字不算,返回 null */
   voice: z.string().nullable().optional(),
   media: z.object({
@@ -460,6 +462,8 @@ export const CodexEntityUpdateSchema = z
     baseRevision: BaseRevisionSchema,
     name: z.string().trim().min(1).max(100).optional(),
     profile: z.string().max(20_000).optional(),
+    /** 外观描述(visual.prompt);空串=清除,图组回落到截取简介 */
+    visualPrompt: z.string().max(2000).optional(),
     /** 人物音色(ADR-058);null=清除 */
     voice: VoiceIdSchema.nullable().optional(),
   })

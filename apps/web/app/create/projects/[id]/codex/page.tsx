@@ -449,6 +449,7 @@ function CodexContent() {
                         input.baseRevision ?? editingEntity.revision,
                       name: input.name,
                       profile: input.profile,
+                      ...(input.visualPrompt !== undefined ? { visualPrompt: input.visualPrompt } : {}),
                     });
                     setSidePanel(null);
                   } catch (err) {
