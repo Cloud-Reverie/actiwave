@@ -20,6 +20,7 @@ import {
 import { FilterDisclosure } from "@/components/filter-disclosure";
 import { Select } from "@/components/select";
 import { Modal } from "@/components/modal";
+import { ImportScriptButton } from "@/components/script-io";
 const VISIBILITY_LABELS = {
   private: "私有",
   unlisted: "链接可见",
@@ -137,6 +138,7 @@ export default function MyProjectsPage() {
     toolbar: (
       <>
         <CollectionControls view={view} onChange={updateView} />
+        <ImportScriptButton mode="new" className="btn btn-secondary btn-sm" />
         <Link className="btn btn-primary btn-sm" href="/create/new">
           ＋ 新建作品
         </Link>

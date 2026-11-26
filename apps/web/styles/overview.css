@@ -302,3 +302,26 @@
 .admin-main:has(> .wizard-page) {
   padding: var(--page-y) var(--page-x);
 }
+
+/* 剧本导入导出(整改计划 3.2) */
+.overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.script-issues {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 8px 0 12px;
+  padding-left: 22px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.script-issues code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-island-2);
+  font-size: 12px;
+}

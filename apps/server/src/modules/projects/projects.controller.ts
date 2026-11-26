@@ -11,6 +11,8 @@ import {
   Query,
 } from "@nestjs/common";
 import {
+  ScriptExportQuerySchema, ScriptImportSchema, ScriptOverwriteSchema,
+  type ScriptImportInput, type ScriptImportResult, type ScriptOverwriteInput,
   BaseRevisionSchema, CastSaveSchema, type CastSaveInput,
   GraphLayoutSchema,
   GraphSaveSchema,
@@ -62,6 +64,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { ProjectsService } from "./projects.service";
+import { ScriptService } from "./script.service";
 
 /**
  * 创作端 · 我的作品(/api/creator/projects*)。
@@ -72,6 +75,7 @@ import { ProjectsService } from "./projects.service";
 export class ProjectsController {
   constructor(
     private readonly projects: ProjectsService,
+    private readonly scripts: ScriptService,
   ) {}
 
   @Get()
@@ -88,6 +92,36 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(ProjectCreateSchema)) input: ProjectCreateInput,
   ): Promise<ProjectDetail> {
     return this.projects.create(user, input);
+  }
+
+  /** 导入剧本新建作品(整改计划 3.2,ADR-059):整体校验,失败 400 带逐条位置 */
+  @HttpCode(201)
+  @Post("import")
+  importScript(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ScriptImportSchema)) input: ScriptImportInput,
+  ): Promise<ScriptImportResult> {
+    return this.scripts.importNew(user, input.script);
+  }
+
+  /** 导出剧本:缺省草稿,?version= 导出已发布版本 */
+  @Get(":id/script")
+  exportScript(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Query(new ZodValidationPipe(ScriptExportQuerySchema)) query: { version?: number },
+  ): Promise<unknown> {
+    return this.scripts.export(user, id, query.version);
+  }
+
+  /** 导入剧本覆盖草稿(baseRevision 乐观锁) */
+  @Put(":id/script")
+  overwriteScript(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Body(new ZodValidationPipe(ScriptOverwriteSchema)) input: ScriptOverwriteInput,
+  ): Promise<ScriptImportResult> {
+    return this.scripts.overwrite(user, id, input.script, input.baseRevision);
   }
 
   @Get(":id")

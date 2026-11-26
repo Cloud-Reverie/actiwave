@@ -1,0 +1,373 @@
+/**
+ * 剧本文件(整改计划 3.2,ADR-059):作品整体导出 / 导入的 DSL JSON。
+ *
+ * 结构与内部模型一一对应(设定集 → 分支图 → 分镜),外加一层作品信息。与内部模型的差别只有两处:
+ * - 实体引用写名称:变量归属、条件与效果里的 entity、选角卡的人物,都写实体名;导入时按名称解析,
+ *   也认文件里的实体 id。导出时名称重复的实体退回写 id。
+ * - id 可省:实体、分镜、剧情流、拍、选择卡、选项缺 id 时导入自动生成;文件内互相引用按作者写的 id 解析。
+ *   导出带上全部 id,原样导入时 @ 引用、跳转、锚点都不变。
+ *
+ * 资产只按 id 引用,不含文件。导入时不属于目标作品的资产引用被去掉并给出警告,不算错误。
+ * 纯函数,服务端导入接口与 AI 代理生成剧本共用。
+ */
+import { z } from "zod";
+import {
+  EntityId,
+  Project,
+  type Condition,
+  type EntityCard,
+  type Graph,
+  type Shot,
+  type VarEffect,
+  type VariableDecl,
+} from "./types";
+import { validateProject } from "./validate";
+
+export const SCRIPT_FORMAT = "actiwave.script";
+export const SCRIPT_VERSION = 1;
+
+/** 作品信息:Project 的 meta / premise / style 与平台列(封面、主题、剧情回廊)摊平在一起 */
+export interface ScriptProjectInfo {
+  title: string;
+  synopsis?: string;
+  premise: string;
+  stylePrompt: string;
+  narratorVoice?: string;
+  coverAssetId?: string;
+  /** 作品主题(ThemeSpec,服务端按主题规则校验) */
+  theme?: unknown;
+  /** 剧情回廊设置 */
+  gallery?: unknown;
+  variables: VariableDecl[];
+  selection?: { prompt?: string; candidates: Array<{ character: string; storyline: string; intro?: string }> };
+}
+
+export interface ScriptStoryline {
+  id: string;
+  title: string;
+  graph: Graph;
+  /** 画布排布(视图态,原样保存) */
+  layout?: unknown;
+}
+
+export interface ScriptFile {
+  format: typeof SCRIPT_FORMAT;
+  schemaVersion: typeof SCRIPT_VERSION;
+  exportedAt?: string;
+  project: ScriptProjectInfo;
+  codex: EntityCard[];
+  storylines: ScriptStoryline[];
+  shots: Shot[];
+}
+
+export interface ScriptIssue {
+  /** 文件里的位置,如 shots[2].choices[0].options[1].goto;整体规则(validateProject)给的是人话位置 */
+  path: string;
+  message: string;
+}
+
+// ---------- 实体引用改写 ----------
+
+const mapCondition = (cond: Condition | undefined, f: (e: string) => string): Condition | undefined => {
+  if (!cond) return cond;
+  const out: Condition = { ...cond };
+  if (cond.all) out.all = cond.all.map((c) => mapCondition(c, f)!);
+  if (cond.any) out.any = cond.any.map((c) => mapCondition(c, f)!);
+  if (cond.not) out.not = mapCondition(cond.not, f);
+  if (cond.entity !== undefined) out.entity = f(cond.entity);
+  return out;
+};
+const mapEffects = (effects: VarEffect[] | undefined, f: (e: string) => string) =>
+  effects?.map((e) => (e.entity !== undefined ? { ...e, entity: f(e.entity) } : e));
+
+interface RefParts {
+  variables: VariableDecl[];
+  selection?: ScriptProjectInfo["selection"];
+  storylines: Array<{ graph: Graph }>;
+  shots: Shot[];
+}
+
+/** 把所有实体引用过一遍 f(导出:id→名称;导入:名称→id) */
+function mapEntityRefs<T extends RefParts>(parts: T, f: (e: string) => string): T {
+  return {
+    ...parts,
+    variables: parts.variables.map((v) => (v.entity !== undefined ? { ...v, entity: f(v.entity) } : v)),
+    ...(parts.selection
+      ? { selection: { ...parts.selection, candidates: parts.selection.candidates.map((c) => ({ ...c, character: f(c.character) })) } }
+      : {}),
+    storylines: parts.storylines.map((l) => ({
+      ...l,
+      graph: { ...l.graph, edges: l.graph.edges.map((e) => (e.guard ? { ...e, guard: mapCondition(e.guard, f) } : e)) },
+    })),
+    shots: parts.shots.map((s) => ({
+      ...s,
+      effects: mapEffects(s.effects, f) ?? [],
+      choices: (s.choices ?? []).map((c) => ({
+        ...c,
+        options: c.options.map((o) => ({
+          ...o,
+          effects: mapEffects(o.effects, f) ?? [],
+          ...(o.condition ? { condition: mapCondition(o.condition, f) } : {}),
+        })),
+      })),
+    })),
+  };
+}
+
+// ---------- 导出 ----------
+
+export interface ScriptSource {
+  project: ScriptProjectInfo;
+  codex: EntityCard[];
+  storylines: ScriptStoryline[];
+  shots: Shot[];
+}
+
+/** 导出:实体引用改写成名称(名称重复的保留 id),其余原样 */
+export function exportScript(source: ScriptSource, exportedAt?: string): ScriptFile {
+  const count = new Map<string, number>();
+  for (const c of source.codex) count.set(c.name, (count.get(c.name) ?? 0) + 1);
+  const nameOf = new Map(source.codex.filter((c) => count.get(c.name) === 1).map((c) => [c.id, c.name]));
+  const toName = (id: string) => nameOf.get(id) ?? id;
+  const mapped = mapEntityRefs(
+    { variables: source.project.variables, selection: source.project.selection, storylines: source.storylines, shots: source.shots },
+    toName,
+  );
+  const { selection, variables } = mapped;
+  return {
+    format: SCRIPT_FORMAT,
+    schemaVersion: SCRIPT_VERSION,
+    ...(exportedAt ? { exportedAt } : {}),
+    project: { ...source.project, variables, ...(selection ? { selection } : {}) },
+    codex: source.codex,
+    storylines: mapped.storylines,
+    shots: mapped.shots,
+  };
+}
+
+// ---------- 导入 ----------
+
+const Rec = z.record(z.string(), z.unknown());
+const Envelope = z.object({
+  format: z.literal(SCRIPT_FORMAT, { message: `format 应为 "${SCRIPT_FORMAT}"` }),
+  schemaVersion: z.literal(SCRIPT_VERSION, { message: `只支持 schemaVersion ${SCRIPT_VERSION}` }),
+  exportedAt: z.string().optional(),
+  project: z.object({
+    title: z.string().min(1, "作品标题不能为空").max(100),
+    synopsis: z.string().max(2000).optional(),
+    premise: z.string().max(20_000).default(""),
+    stylePrompt: z.string().max(4000).default(""),
+    narratorVoice: z.string().optional(),
+    coverAssetId: z.string().optional(),
+    theme: z.unknown().optional(),
+    gallery: z.unknown().optional(),
+    variables: z.array(Rec).default([]),
+    selection: z
+      .object({ prompt: z.string().optional(), candidates: z.array(Rec) })
+      .optional(),
+  }),
+  codex: z.array(Rec).default([]),
+  storylines: z.array(Rec).default([]),
+  shots: z.array(Rec).default([]),
+});
+
+export interface ScriptImportOptions {
+  /** 目标作品已有的资产 id;不在其中的资产引用去掉并警告。缺省不检查 */
+  knownAssetIds?: ReadonlySet<string>;
+  /** id 生成(测试可注入);缺省 前缀_ + 8 位随机 */
+  newId?: (prefix: string) => string;
+}
+
+export type ScriptImportResult =
+  | {
+      ok: true;
+      project: Project;
+      info: ScriptProjectInfo;
+      storylines: ScriptStoryline[];
+      warnings: ScriptIssue[];
+    }
+  | { ok: false; issues: ScriptIssue[] };
+
+const pathText = (path: ReadonlyArray<PropertyKey>) =>
+  path.reduce<string>((s, k) => (typeof k === "number" ? `${s}[${k}]` : s ? `${s}.${String(k)}` : String(k)), "");
+
+/** Project 校验报错的位置换回文件里的位置 */
+function filePath(path: ReadonlyArray<PropertyKey>): string {
+  const [head, ...rest] = path;
+  if (head === "variables" || head === "selection") return pathText(["project", head, ...rest]);
+  if (head === "premise") return "project.premise";
+  if (head === "style") return "project.stylePrompt";
+  if (head === "meta") return pathText(["project", ...(rest[0] === "narratorVoice" ? ["narratorVoice"] : rest)]);
+  return pathText(path);
+}
+
+const randomId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10).padEnd(8, "0")}`;
+const isId = (v: unknown): v is string => typeof v === "string" && EntityId.safeParse(v).success;
+const isAssetRef = (v: unknown): v is { assetId: string } =>
+  !!v && typeof v === "object" && typeof (v as { assetId?: unknown }).assetId === "string";
+
+/**
+ * 导入:先整体校验,任何一处错误都不产出结果(由调用方整体回滚),错误逐条带文件位置。
+ * 通过时给出补齐 id、实体引用换成 id 的 Project,以及作品信息、画布排布和资产警告。
+ */
+export function importScript(raw: unknown, opts: ScriptImportOptions = {}): ScriptImportResult {
+  const env = Envelope.safeParse(raw);
+  if (!env.success) return { ok: false, issues: env.error.issues.map((i) => ({ path: pathText(i.path), message: i.message })) };
+  const file = env.data;
+  const newId = opts.newId ?? randomId;
+  const issues: ScriptIssue[] = [];
+  const warnings: ScriptIssue[] = [];
+  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+  // 1) 补 id;同一类 id 重复直接报错
+  const taken = (kind: string) => {
+    const used = new Set<string>();
+    return (value: unknown, path: string, prefix: string): string => {
+      if (value !== undefined && !isId(value)) {
+        issues.push({ path, message: `${kind} id 只能用小写字母开头的字母、数字、_、-(2~64 位)` });
+        return newId(prefix);
+      }
+      let id = value as string | undefined;
+      if (id && used.has(id)) issues.push({ path, message: `${kind} id "${id}" 重复` });
+      while (!id || used.has(id)) id = newId(prefix);
+      used.add(id);
+      return id;
+    };
+  };
+  const entityId = taken("实体");
+  const codex: Array<Record<string, unknown> & { id: string }> = file.codex.map((c, i) => ({
+    ...clone(c),
+    id: entityId(c.id, `codex[${i}].id`, "ent"),
+  }));
+  const shotId = taken("分镜");
+  const lineId = taken("剧情流");
+  const storylines = file.storylines.map((l, i) => ({ ...clone(l), id: lineId(l.id, `storylines[${i}].id`, "line") }));
+  const shots = file.shots.map((s, i) => {
+    const shot = { ...clone(s), id: shotId(s.id, `shots[${i}].id`, "shot") } as Record<string, unknown>;
+    const beatId = taken("拍");
+    if (Array.isArray(shot.beats))
+      shot.beats = shot.beats.map((b, j) =>
+        b && typeof b === "object" ? { ...b, id: beatId((b as { id?: unknown }).id, `shots[${i}].beats[${j}].id`, "beat") } : b,
+      );
+    const cardId = taken("选择卡");
+    if (Array.isArray(shot.choices))
+      shot.choices = shot.choices.map((c, j) => {
+        if (!c || typeof c !== "object") return c;
+        const card = c as Record<string, unknown>;
+        const optionId = taken("选项");
+        return {
+          ...card,
+          id: cardId(card.id, `shots[${i}].choices[${j}].id`, "card"),
+          ...(Array.isArray(card.options)
+            ? {
+                options: card.options.map((o, k) =>
+                  o && typeof o === "object"
+                    ? { ...o, id: optionId((o as { id?: unknown }).id, `shots[${i}].choices[${j}].options[${k}].id`, "opt") }
+                    : o,
+                ),
+              }
+            : {}),
+        };
+      });
+    return shot;
+  });
+
+  // 2) 实体名称 → id(名称重复时只能用 id 引用)
+  const byName = new Map<string, string | null>();
+  for (const c of codex) {
+    const name = typeof c.name === "string" ? c.name : "";
+    if (name) byName.set(name, byName.has(name) ? null : c.id);
+  }
+  const ids = new Set(codex.map((c) => c.id));
+  const ambiguous = new Set<string>();
+  const toId = (ref: string) => {
+    const hit = byName.get(ref);
+    if (hit) return hit;
+    if (hit === null && !ids.has(ref)) ambiguous.add(ref);
+    return ref;
+  };
+
+  // 3) 资产引用:不属于目标作品的去掉
+  const known = opts.knownAssetIds;
+  const keep = (ref: unknown, path: string): boolean => {
+    if (!known || !isAssetRef(ref) || known.has(ref.assetId)) return true;
+    warnings.push({ path, message: `资产 ${ref.assetId} 不在这个作品里,已去掉引用` });
+    return false;
+  };
+  for (const [i, c] of codex.entries()) {
+    const visual = c.visual as { slots?: unknown[]; anchor?: unknown } | undefined;
+    if (!visual || typeof visual !== "object") continue;
+    if (Array.isArray(visual.slots))
+      visual.slots = visual.slots.filter((s, j) => keep((s as { asset?: unknown })?.asset, `codex[${i}].visual.slots[${j}]`));
+    if (visual.anchor !== undefined && !keep(visual.anchor, `codex[${i}].visual.anchor`)) delete visual.anchor;
+  }
+  for (const [i, s] of shots.entries()) {
+    const bgm = s.bgm as { asset?: unknown } | undefined;
+    if (bgm?.asset !== undefined && !keep(bgm.asset, `shots[${i}].bgm.asset`)) delete bgm.asset;
+    if (!Array.isArray(s.beats)) continue;
+    for (const [j, b] of (s.beats as Array<Record<string, unknown>>).entries()) {
+      if (!b || typeof b !== "object") continue;
+      if (b.video && !keep(b.video, `shots[${i}].beats[${j}].video`)) delete b.video;
+      if (!Array.isArray(b.dialogue)) continue;
+      for (const [k, line] of (b.dialogue as Array<Record<string, unknown>>).entries()) {
+        const voice = line?.voice as { asset?: unknown } | undefined;
+        if (voice && !keep(voice.asset, `shots[${i}].beats[${j}].dialogue[${k}].voice`)) delete line.voice;
+      }
+    }
+  }
+  const info: ScriptProjectInfo = { ...clone(file.project) } as unknown as ScriptProjectInfo;
+  if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
+
+  if (issues.length > 0) return { ok: false, issues };
+
+  // 4) 结构校验(逐项 zod) + 实体引用换 id + 整体规则
+  const mapped = mapEntityRefs(
+    {
+      variables: info.variables,
+      selection: info.selection,
+      storylines: storylines as unknown as Array<{ graph: Graph }>,
+      shots: shots as unknown as Shot[],
+    },
+    toId,
+  );
+  for (const name of ambiguous) issues.push({ path: "codex", message: `有多个实体叫「${name}」,引用它的地方请改写实体 id` });
+  const candidate = {
+    schemaVersion: 1,
+    meta: {
+      title: info.title,
+      tags: [],
+      ...(info.synopsis ? { synopsis: info.synopsis } : {}),
+      ...(info.narratorVoice ? { narratorVoice: info.narratorVoice } : {}),
+    },
+    premise: info.premise,
+    style: { prompt: info.stylePrompt },
+    variables: mapped.variables,
+    codex,
+    ...(mapped.selection ? { selection: mapped.selection } : {}),
+    storylines: mapped.storylines.map((l) => {
+      const { layout: _layout, ...rest } = l as Record<string, unknown>;
+      return rest;
+    }),
+    shots: mapped.shots,
+  };
+  const parsed = Project.safeParse(candidate);
+  if (!parsed.success) {
+    issues.push(...parsed.error.issues.map((i) => ({ path: filePath(i.path), message: i.message })));
+    return { ok: false, issues };
+  }
+  issues.push(...validateProject(parsed.data).map((i) => ({ path: i.at, message: i.message })));
+  if (issues.length > 0) return { ok: false, issues };
+
+  return {
+    ok: true,
+    project: parsed.data,
+    info: { ...info, variables: parsed.data.variables, ...(parsed.data.selection ? { selection: parsed.data.selection } : {}) },
+    storylines: parsed.data.storylines.map((l, i) => ({
+      id: l.id,
+      title: l.title ?? l.id,
+      graph: l.graph,
+      ...((storylines[i] as { layout?: unknown }).layout !== undefined ? { layout: (storylines[i] as { layout?: unknown }).layout } : {}),
+    })),
+    warnings,
+  };
+}

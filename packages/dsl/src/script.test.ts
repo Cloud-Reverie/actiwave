@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { Project } from "./types";
+import { exportScript, importScript, SCRIPT_FORMAT, type ScriptFile } from "./script";
+
+const shot = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id, beats: [{ id: `${id}_b`, description: id }], ...extra });
+
+/** 一条线:开始 → 甲板(选择卡)→ 信任 ≥ 1 去「同行」,否则「离开」 */
+function sample(): Project {
+  return Project.parse({
+    schemaVersion: 1,
+    meta: { title: "海底两万里", tags: [], synopsis: "测试" },
+    premise: "1868 年",
+    style: { prompt: "写实" },
+    variables: [
+      { key: "trust", entity: "nemo", type: "number", initial: 0, min: -3, max: 3 },
+      { key: "manuscript", type: "boolean", initial: false },
+    ],
+    codex: [
+      { id: "nemo", type: "character", name: "尼摩", profile: "船长", visual: { prompt: "", slots: [{ slot: "portrait", asset: { assetId: "a-1" } }] } },
+      { id: "sea", type: "scene", name: "海", visual: { prompt: "", slots: [] } },
+    ],
+    storylines: [
+      {
+        id: "main",
+        title: "主线",
+        graph: {
+          nodes: [
+            { id: "n_start", kind: "start" },
+            { id: "n_deck", kind: "shot", shot: "deck" },
+            { id: "n_with", kind: "ending", shot: "with" },
+            { id: "n_away", kind: "ending", shot: "away" },
+          ],
+          edges: [
+            { from: "n_start", to: "n_deck" },
+            { from: "n_deck", to: "n_with", guard: { var: "trust", entity: "nemo", op: "gte", value: 1 }, label: "同行" },
+            { from: "n_deck", to: "n_away" },
+          ],
+        },
+      },
+    ],
+    shots: [
+      shot("deck", {
+        beats: [{ id: "b1", description: "@尼摩 站在 @海 边", dialogue: [{ speaker: "尼摩", text: "你好", voice: { asset: { assetId: "v-1" }, text: "你好" } }] }],
+        choices: [
+          {
+            id: "c1",
+            anchorBeat: "b1",
+            narration: "",
+            options: [
+              { id: "o1", label: "信任他", effects: [{ key: "trust", entity: "nemo", op: "add", value: 1 }] },
+              { id: "o2", label: "拿手稿", effects: [], condition: { var: "manuscript", op: "eq", value: false } },
+            ],
+          },
+        ],
+      }),
+      shot("with"),
+      shot("away"),
+    ],
+  });
+}
+
+const fileOf = (p: Project): ScriptFile =>
+  exportScript({
+    project: { title: p.meta.title, synopsis: p.meta.synopsis, premise: p.premise, stylePrompt: p.style.prompt, variables: p.variables },
+    codex: p.codex,
+    storylines: p.storylines.map((l) => ({ id: l.id, title: l.title ?? l.id, graph: l.graph, layout: { nodes: { n_deck: { x: 10, y: 20 } } } })),
+    shots: p.shots,
+  });
+
+describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
+  it("导出时实体引用写名称", () => {
+    const f = fileOf(sample());
+    expect(f.format).toBe(SCRIPT_FORMAT);
+    expect(f.project.variables[0]!.entity).toBe("尼摩");
+    expect(f.storylines[0]!.graph.edges[1]!.guard).toMatchObject({ entity: "尼摩" });
+    expect(f.shots[0]!.choices[0]!.options[0]!.effects[0]).toMatchObject({ entity: "尼摩" });
+  });
+
+  it("原样导入:结构与导出前完全一致,画布排布带回", () => {
+    const src = sample();
+    const r = importScript(JSON.parse(JSON.stringify(fileOf(src))));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.project).toEqual(src);
+    expect(r.storylines[0]!.layout).toEqual({ nodes: { n_deck: { x: 10, y: 20 } } });
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("id 可省:实体、分镜、剧情流、拍、选择卡、选项自动生成;实体按名称解析", () => {
+    const f = JSON.parse(JSON.stringify(fileOf(sample())));
+    delete f.codex[0].id;
+    delete f.storylines[0].id;
+    delete f.shots[0].choices[0].id;
+    delete f.shots[0].choices[0].options[1].id;
+    let n = 0;
+    const r = importScript(f, { newId: (p) => `${p}_${++n}` });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const nemo = r.project.codex.find((c) => c.name === "尼摩")!;
+    expect(nemo.id).toMatch(/^ent_\d+$/);
+    expect(r.project.variables[0]!.entity).toBe(nemo.id);
+    expect(r.project.storylines[0]!.id).toMatch(/^line_\d+$/);
+    expect(r.project.shots[0]!.choices[0]!.id).toMatch(/^card_\d+$/);
+    expect(r.project.shots[0]!.choices[0]!.options[0]!.effects[0]!.entity).toBe(nemo.id);
+  });
+
+  it("任何一处错误都不产出结果,逐条给出文件位置", () => {
+    const f = JSON.parse(JSON.stringify(fileOf(sample())));
+    f.shots[0].beats[0].shotSize = "超远景";
+    f.shots[1].id = "deck";
+    const r = importScript(f);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues).toContainEqual({ path: "shots[1].id", message: '分镜 id "deck" 重复' });
+
+    const g = JSON.parse(JSON.stringify(fileOf(sample())));
+    g.shots[0].beats[0].shotSize = "超远景";
+    g.project.variables[1].type = "date";
+    const r2 = importScript(g);
+    expect(r2.ok).toBe(false);
+    if (r2.ok) return;
+    expect(r2.issues.map((i) => i.path)).toEqual(expect.arrayContaining(["shots[0].beats[0].shotSize", "project.variables[1].type"]));
+
+    const h = JSON.parse(JSON.stringify(fileOf(sample())));
+    h.shots[0].choices[0].options[0].goto = "nowhere";
+    const r3 = importScript(h);
+    expect(r3.ok).toBe(false);
+    if (r3.ok) return;
+    expect(r3.issues.some((i) => i.message.includes("nowhere"))).toBe(true);
+  });
+
+  it("格式头不对直接拒绝", () => {
+    expect(importScript({ format: "other", schemaVersion: 1, project: { title: "x" } })).toMatchObject({ ok: false });
+    expect(importScript({ format: SCRIPT_FORMAT, schemaVersion: 2, project: { title: "x" } })).toMatchObject({ ok: false });
+  });
+
+  it("不属于目标作品的资产引用去掉并警告", () => {
+    const r = importScript(JSON.parse(JSON.stringify(fileOf(sample()))), { knownAssetIds: new Set(["a-1"]) });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.project.codex[0]!.visual.slots).toHaveLength(1);
+    expect(r.project.shots[0]!.beats[0]!.dialogue[0]!.voice).toBeUndefined();
+    expect(r.warnings).toEqual([{ path: "shots[0].beats[0].dialogue[0].voice", message: "资产 v-1 不在这个作品里,已去掉引用" }]);
+  });
+
+  it("名称重复的实体导出时写 id;导入时用名称引用会报歧义", () => {
+    const p = sample();
+    p.codex.push({ ...p.codex[1]!, id: "nemo_scene", name: "尼摩" });
+    const f = fileOf(p);
+    expect(f.project.variables[0]!.entity).toBe("nemo");
+    expect(importScript(JSON.parse(JSON.stringify(f))).ok).toBe(true);
+
+    const bad = JSON.parse(JSON.stringify(f));
+    bad.project.variables[0].entity = "尼摩";
+    const r = importScript(bad);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues[0]!.message).toContain("有多个实体叫「尼摩」");
+  });
+});

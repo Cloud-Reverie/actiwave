@@ -731,6 +731,56 @@ export const creatorSelectionSaveEndpoint = defineEndpoint({
   },
 });
 
+// ---------- 剧本导入导出(整改计划 3.2,ADR-059) ----------
+
+/** 剧本文件内容由 @actiwave/dsl importScript 逐项校验(带文件位置),契约层只收 JSON 对象 */
+export const ScriptImportSchema = z.object({ script: z.record(z.string(), z.unknown()) });
+export type ScriptImportInput = z.infer<typeof ScriptImportSchema>;
+export const ScriptOverwriteSchema = ScriptImportSchema.extend({ baseRevision: z.number().int().min(1) });
+export type ScriptOverwriteInput = z.infer<typeof ScriptOverwriteSchema>;
+export const ScriptIssueSchema = z.object({ path: z.string(), message: z.string() });
+export const ScriptImportResultSchema = z.object({ id: z.uuid(), warnings: z.array(ScriptIssueSchema) });
+export type ScriptImportResult = z.infer<typeof ScriptImportResultSchema>;
+export const ScriptExportQuerySchema = z.object({
+  /** 缺省导出草稿;填已发布版本号导出该版本快照 */
+  version: z.coerce.number().int().min(1).optional(),
+});
+
+export const creatorScriptExportEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/script",
+  summary: "导出剧本(DSL JSON,不含资产文件;?version= 导出已发布版本)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  query: ScriptExportQuerySchema,
+  response: z.record(z.string(), z.unknown()),
+  successStatus: 200,
+});
+
+export const creatorScriptImportEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/import",
+  summary: "导入剧本新建作品(整体校验,任何一处错误整体不受理并逐条给出位置)",
+  tag: "创作端",
+  auth: true,
+  body: ScriptImportSchema,
+  response: ScriptImportResultSchema,
+  successStatus: 201,
+});
+
+export const creatorScriptOverwriteEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/script",
+  summary: "导入剧本覆盖草稿(baseRevision 乐观锁;设定集、分镜、剧情流整体替换)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: ScriptOverwriteSchema,
+  response: ScriptImportResultSchema,
+  successStatus: 200,
+});
+
 export const creatorPlaydataEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/playdata",
@@ -810,6 +860,9 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorStorylineDeleteEndpoint,
   creatorSelectionSaveEndpoint,
   creatorPlaydataEndpoint,
+  creatorScriptExportEndpoint,
+  creatorScriptImportEndpoint,
+  creatorScriptOverwriteEndpoint,
   creatorPublishEndpoint,
   creatorOfflineEndpoint,
 ];

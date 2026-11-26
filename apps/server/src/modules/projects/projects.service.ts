@@ -145,7 +145,7 @@ export class ProjectsService {
   }
 
   /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
-  private async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
+  async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
     const rows = await this.repo.listShotRows(projectId);
     const nameOf = new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
     const shots: Array<Shot & { revision: number }> = [];

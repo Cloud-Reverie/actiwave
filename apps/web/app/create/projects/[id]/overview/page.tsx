@@ -5,6 +5,7 @@ import { useCreatorOverview } from "@actiwave/api/react";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkBanner } from "@/components/work-banner";
+import { ExportScriptButton, ImportScriptButton } from "@/components/script-io";
 export default function ProjectOverviewPage({
   params,
 }: {
@@ -39,9 +40,13 @@ export default function ProjectOverviewPage({
           <h1>{p.title}</h1>
           <p>{p.synopsis || "每一个故事，都从一个念头开始。"}</p>
         </div>
-        <Link className="btn btn-primary" href={`${base}/play`}>
-          ▷ 试玩草稿
-        </Link>
+        <div className="overview-actions">
+          <ExportScriptButton projectId={id} title={p.title} />
+          <ImportScriptButton mode="overwrite" projectId={id} revision={p.revision} />
+          <Link className="btn btn-primary" href={`${base}/play`}>
+            ▷ 试玩草稿
+          </Link>
+        </div>
       </div>
       <ProjectNavigation id={id} active="overview" />
       <div className="overview-layout">

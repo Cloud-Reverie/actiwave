@@ -1,0 +1,235 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { and, eq } from "drizzle-orm";
+import {
+  EntityCard,
+  Graph,
+  Shot,
+  ProjectSelection,
+  exportScript,
+  importScript,
+  type ScriptFile,
+  type ScriptIssue,
+  type ScriptProjectInfo,
+  type ScriptStoryline,
+  type VariableDecl,
+} from "@actiwave/dsl";
+import {
+  cAssets,
+  cCodexEntities,
+  cProjectHistory,
+  cProjectVersions,
+  cProjects,
+  cShots,
+  cStoryboardMaps,
+  type CProjectRow,
+  type PublicationSource,
+} from "@actiwave/db";
+import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
+import { normalizeGallery, type PlayBundle } from "@actiwave/runtime-core";
+import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
+import type { AuthUser } from "../../common/decorators/current-user.decorator";
+import { ProjectsRepository } from "./projects.repository";
+import { ProjectsService } from "./projects.service";
+
+/** 导入时的画布排布:手写剧本可只给节点坐标,出发点偏好缺省为空 */
+const ImportLayout = GraphLayoutSchema.extend({ edgePrefs: GraphLayoutSchema.shape.edgePrefs.default({}) });
+
+/**
+ * 剧本导入导出(整改计划 3.2,ADR-059)。文件格式与校验在 @actiwave/dsl script.ts;
+ * 这里负责从库里组装导出源、按目标作品过滤资产、补主题与排布校验,并在一个事务里整体写入。
+ */
+@Injectable()
+export class ScriptService {
+  constructor(
+    private readonly repo: ProjectsRepository,
+    private readonly projects: ProjectsService,
+  ) {}
+
+  /** 导出草稿,或已发布版本的源快照 */
+  async export(user: AuthUser, id: string, version?: number): Promise<ScriptFile> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    if (version !== undefined) return this.exportVersion(row, version);
+
+    const codex = (await this.repo.listCodex(id)).flatMap((r) => {
+      const parsed = EntityCard.safeParse(r.doc);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const shots = (await this.projects.allShots(id)).map(({ revision: _revision, ...shot }) => shot);
+    const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
+      const graph = Graph.safeParse(l.doc);
+      if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
+      const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
+      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}) };
+    });
+    return exportScript({ project: this.infoOf(row), codex, storylines, shots }, new Date().toISOString());
+  }
+
+  private async exportVersion(row: CProjectRow, version: number): Promise<ScriptFile> {
+    const [v] = await this.repo.conn
+      .select({ bundle: cProjectVersions.bundle, source: cProjectVersions.sourceSnapshot })
+      .from(cProjectVersions)
+      .where(and(eq(cProjectVersions.projectId, row.id), eq(cProjectVersions.version, version)));
+    if (!v) throw new NotFoundException("版本不存在");
+    const source = v.source as PublicationSource | null;
+    if (!source || source.formatVersion !== 1) throw new ConflictException("这个版本没有可导出的源快照,重新发布后可导出");
+    const bundle = v.bundle as PlayBundle;
+    const parse = <T>(schema: { safeParse: (x: unknown) => { success: boolean; data?: T } }, doc: unknown, what: string): T => {
+      const r = schema.safeParse(doc);
+      if (!r.success) throw new ConflictException(`版本快照里的${what}是旧格式,无法导出`);
+      return r.data as T;
+    };
+    const selection = source.project.selection ? ProjectSelection.safeParse(source.project.selection) : null;
+    return exportScript(
+      {
+        project: {
+          title: source.project.title,
+          ...(source.project.synopsis ? { synopsis: source.project.synopsis } : {}),
+          premise: source.project.premise,
+          stylePrompt: source.project.stylePrompt,
+          ...(source.project.coverAssetId ? { coverAssetId: source.project.coverAssetId } : {}),
+          ...(bundle.theme ? { theme: bundle.theme } : {}),
+          ...(bundle.gallery ? { gallery: bundle.gallery } : {}),
+          variables: (source.project.variables as VariableDecl[]) ?? [],
+          ...(selection?.success ? { selection: selection.data } : {}),
+        },
+        codex: source.codex.map((c) => parse<EntityCard>(EntityCard, c.doc, `实体「${c.name}」`)),
+        storylines: source.storylines.map((l) => {
+          const layout = bundle.storylines.find((b) => b.id === l.slug)?.layout;
+          return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}) };
+        }),
+        shots: source.shots.map((s) => parse<Shot>(Shot, s.doc, `分镜「${s.title ?? s.slug}」`)),
+      },
+      new Date().toISOString(),
+    );
+  }
+
+  private infoOf(row: CProjectRow): ScriptProjectInfo {
+    const selection = row.selection ? ProjectSelection.safeParse(row.selection) : null;
+    return {
+      title: row.title,
+      ...(row.synopsis ? { synopsis: row.synopsis } : {}),
+      premise: row.premise,
+      stylePrompt: row.stylePrompt,
+      ...(row.narratorVoice ? { narratorVoice: row.narratorVoice } : {}),
+      ...(row.coverAssetId ? { coverAssetId: row.coverAssetId } : {}),
+      ...(row.theme ? { theme: normalizeTheme(row.theme) } : {}),
+      gallery: normalizeGallery(row.gallery),
+      variables: (row.variables as VariableDecl[]) ?? [],
+      ...(selection?.success ? { selection: selection.data } : {}),
+    };
+  }
+
+  /** 校验剧本;任何一处错误 400,issues 逐条带文件位置 */
+  private check(raw: unknown, knownAssetIds: ReadonlySet<string>) {
+    const r = importScript(raw, { knownAssetIds });
+    const issues: ScriptIssue[] = r.ok ? [] : r.issues;
+    let theme: unknown = null;
+    const warnings: ScriptIssue[] = r.ok ? [...r.warnings] : [];
+    if (r.ok && r.info.theme !== undefined && r.info.theme !== null) {
+      const issue = ornamentIssue(r.info.theme as Parameters<typeof ornamentIssue>[0]);
+      if (issue) issues.push({ path: "project.theme.ornament", message: issue });
+      else theme = normalizeTheme(r.info.theme);
+    }
+    if (!r.ok || issues.length > 0) {
+      throw new BadRequestException({
+        message: `剧本未通过校验,共 ${issues.length} 处:${issues.slice(0, 3).map((i) => `${i.path} ${i.message}`).join(";")}`,
+        issues,
+      });
+    }
+    const layouts = r.storylines.map((l, i) => {
+      if (l.layout === undefined) return null;
+      const parsed = ImportLayout.safeParse(l.layout);
+      if (parsed.success) return parsed.data;
+      warnings.push({ path: `storylines[${i}].layout`, message: "画布排布格式不对,已忽略,打开画布时自动排布" });
+      return null;
+    });
+    return { ...r, theme, gallery: normalizeGallery(r.info.gallery), layouts, warnings };
+  }
+
+  /** 导入剧本新建作品:新作品没有资产,文件里的资产引用全部去掉并警告 */
+  async importNew(user: AuthUser, raw: unknown): Promise<ScriptImportResult> {
+    const r = this.check(raw, new Set());
+    return this.repo.conn.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(cProjects)
+        .values({
+          ownerId: user.id,
+          title: r.info.title,
+          synopsis: r.info.synopsis ?? null,
+          premise: r.project.premise,
+          stylePrompt: r.project.style.prompt,
+          variables: r.project.variables,
+          selection: r.project.selection ?? null,
+          narratorVoice: r.info.narratorVoice ?? null,
+          theme: r.theme,
+          gallery: r.gallery,
+        })
+        .returning({ id: cProjects.id });
+      await this.writeContent(tx as unknown as ProjectsRepository["conn"], row!.id, r);
+      return { id: row!.id, warnings: r.warnings };
+    });
+  }
+
+  /** 导入剧本覆盖草稿:设定集、分镜、剧情流整体替换;旧剧情流先记进历史版本 */
+  async overwrite(user: AuthUser, id: string, raw: unknown, baseRevision: number): Promise<ScriptImportResult> {
+    const owned = await this.repo.findOwned(id, user.id);
+    if (!owned) throw new NotFoundException("作品不存在(或不属于你)");
+    const assets = await this.repo.conn.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.projectId, id));
+    const r = this.check(raw, new Set(assets.map((a) => a.id)));
+    return this.repo.transaction(id, async (repo) => {
+      const tx = repo.conn;
+      const updated = await repo.update(
+        id,
+        {
+          title: r.info.title,
+          synopsis: r.info.synopsis ?? null,
+          premise: r.project.premise,
+          stylePrompt: r.project.style.prompt,
+          variables: r.project.variables,
+          selection: r.project.selection ?? null,
+          narratorVoice: r.info.narratorVoice ?? null,
+          coverAssetId: r.info.coverAssetId ?? null,
+          theme: r.theme,
+          gallery: r.gallery,
+        },
+        baseRevision,
+      );
+      if (!updated) throw new ConflictException({ message: "作品已被修改,请刷新后再导入", code: "EDIT_CONFLICT" });
+      for (const line of await repo.listStorylineRows(id)) {
+        await tx.insert(cProjectHistory).values({ projectId: id, storylineSlug: line.storylineSlug, doc: { graph: line.doc }, source: "manual", createdBy: user.id });
+      }
+      await tx.delete(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, id));
+      await tx.delete(cShots).where(eq(cShots.projectId, id));
+      await tx.delete(cCodexEntities).where(eq(cCodexEntities.projectId, id));
+      await this.writeContent(tx, id, r);
+      return { id, warnings: r.warnings };
+    });
+  }
+
+  /** 写设定集、分镜、剧情流;设定集与分镜的 createdAt 逐条递增,读回时保持文件里的顺序(剧情流按 slug 排) */
+  private async writeContent(
+    tx: ProjectsRepository["conn"],
+    projectId: string,
+    r: { project: { codex: EntityCard[]; shots: Shot[] }; storylines: ScriptStoryline[]; layouts: Array<unknown | null> },
+  ) {
+    const base = Date.now();
+    let n = 0;
+    const at = () => new Date(base + n++);
+    for (const card of r.project.codex) {
+      await tx.insert(cCodexEntities).values({ projectId, type: card.type, slug: card.id, name: card.name, doc: card, createdAt: at() });
+    }
+    for (const shot of r.project.shots) {
+      await tx.insert(cShots).values({ projectId, slug: shot.id, title: shot.title ?? null, doc: shot, createdAt: at() });
+    }
+    for (const [i, line] of r.storylines.entries()) {
+      await tx.insert(cStoryboardMaps).values({
+        projectId,
+        storylineSlug: line.id,
+        title: line.title,
+        doc: line.graph,
+        ...(r.layouts[i] ? { layout: r.layouts[i] } : {}),
+      });
+    }
+  }
+}

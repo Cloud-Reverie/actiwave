@@ -46,6 +46,9 @@ import {
   creatorSelectionSaveEndpoint,
   castSaveEndpoint, type CastSaveInput,
   creatorPlaydataEndpoint,
+  creatorScriptExportEndpoint,
+  creatorScriptImportEndpoint,
+  creatorScriptOverwriteEndpoint,
   creatorPublishEndpoint,
   creatorOfflineEndpoint,
   wizardPolishEndpoint,
@@ -135,6 +138,7 @@ import {
   type RoleCreateInput,
   type ProjectCreateInput,
   type ProjectDetail,
+  type ScriptImportResult,
   type ProjectGraph,
   type ProjectSummary,
   type ProjectUpdateInput,
@@ -556,6 +560,15 @@ export const api = {
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),
+  /** 导出剧本(ADR-059);version 缺省为草稿 */
+  creatorExportScript: (id: string, version?: number): Promise<Record<string, unknown>> =>
+    request("GET", `${fillPath(creatorScriptExportEndpoint.path, { id })}${version ? `?version=${version}` : ""}`),
+  /** 导入剧本新建作品;校验不过 400,issues 逐条带文件位置 */
+  creatorImportScript: (script: Record<string, unknown>): Promise<ScriptImportResult> =>
+    request("POST", creatorScriptImportEndpoint.path, { script }),
+  /** 导入剧本覆盖草稿 */
+  creatorOverwriteScript: (id: string, script: Record<string, unknown>, baseRevision: number): Promise<ScriptImportResult> =>
+    request("PUT", fillPath(creatorScriptOverwriteEndpoint.path, { id }), { script, baseRevision }),
   /** 发布(校验→版本快照;返回新版本号) */
   creatorPublish: (id: string, idempotencyKey: string, changelog?: string): Promise<{ version: number; publishedAt: string }> =>
     request("POST", fillPath(creatorPublishEndpoint.path, { id }), { idempotencyKey, ...(changelog ? { changelog } : {}) }).then(
