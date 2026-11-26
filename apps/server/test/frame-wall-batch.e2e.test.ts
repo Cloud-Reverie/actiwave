@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cAssets, cBudgetControl, cLlmBudgets } from "@actiwave/db";
@@ -23,6 +23,7 @@ let projectId: string;
 let shotId: string;
 let beatIds: string[] = [];
 
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const vp = (n: number) => ({ shotPrompt: `第 ${n} 拍画面`, motionPrompt: `第 ${n} 拍运动`, origin: "template", edited: false });
 
 beforeAll(async () => {
@@ -143,6 +144,56 @@ describe("首帧墙与批量受理 e2e(ADR-054)", () => {
     const byBeat = new Map(videos.map((v) => [(v.provenance as { beatId: string }).beatId, v.provenance as Record<string, unknown>]));
     expect(byBeat.get(beatIds[0])).toMatchObject({ skill: "video.beat", durationSec: 6, firstFrameAssetId: frameOf(beatIds[0]!), prompt: "第 1 拍运动" });
     expect(byBeat.get(beatIds[1])).toMatchObject({ durationSec: 10, firstFrameAssetId: frameOf(beatIds[1]!) });
+  });
+
+  it("多候选(整改计划 3.3):一拍出 2 张成为一轮;挑一张即采纳,视频与分镜页都用它;可以改挑", async () => {
+    const beatId = beatIds[0]!;
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", candidates: 2, items: [{ shotId, beatId }] });
+    expect(res.statusCode).toBe(201);
+    const ids = (res.json().accepted as Array<{ assetId: string }>).map((a) => a.assetId);
+    expect(ids).toHaveLength(2);
+    const rows = await db.select().from(cAssets).where(inArray(cAssets.id, ids));
+    expect(rows.map((r) => (r.provenance as { candidate: number }).candidate).sort()).toEqual([1, 2]);
+    const previous = (await wall())[0].chosenFrame.id as string;
+
+    // 模拟 agent 出图:文件真实存在,采纳时才能通过文件校验
+    const { createStorage } = await import("@actiwave/storage");
+    const storage = createStorage();
+    for (const id of ids) {
+      const key = `${projectId}/tmp/${id}.png`;
+      await storage.put(key, PNG, "image/png");
+      await db.update(cAssets).set({ status: "ready", storageKey: key }).where(eq(cAssets.id, id));
+    }
+    let item = (await wall())[0];
+    expect(item.candidates.map((c: { id: string }) => c.id).sort()).toEqual([...ids].sort());
+    expect(item.candidates.every((c: { adopted: boolean }) => c.adopted === false)).toBe(true);
+    // 还没挑:不自动顶替之前那张单张首帧
+    expect(item.chosenFrame.id).toBe(previous);
+
+    const pickFrame = (id: string) => app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${id}/adopt`, headers: creator, payload: {} });
+    expect((await pickFrame(ids[1]!)).statusCode).toBe(200);
+    item = (await wall())[0];
+    expect(item.chosenFrame.id).toBe(ids[1]);
+    const beatAssets = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/beat-assets?shotId=${shotId}&beatId=${beatId}`, headers: creator });
+    expect(beatAssets.json().chosenFrameId).toBe(ids[1]);
+
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await pickFrame(ids[0]!)).statusCode).toBe(200);
+    expect((await wall())[0].chosenFrame.id).toBe(ids[0]);
+    // 改挑回已采纳过的那张也生效
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await pickFrame(ids[1]!)).statusCode).toBe(200);
+    expect((await wall())[0].chosenFrame.id).toBe(ids[1]);
+
+    const video = await batch({ idempotencyKey: randomUUID(), kind: "video", items: [{ shotId, beatId }] });
+    expect(video.statusCode).toBe(201);
+    const [v] = await db.select().from(cAssets).where(eq(cAssets.id, video.json().accepted[0].assetId));
+    expect((v!.provenance as { firstFrameAssetId: string }).firstFrameAssetId).toBe(ids[1]);
+  });
+
+  it("候选数超出 1～4 → 400", async () => {
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", candidates: 5, items: [{ shotId, beatId: beatIds[1] }] });
+    expect(res.statusCode).toBe(400);
   });
 
   it("他人作品 → 404", async () => {

@@ -522,7 +522,7 @@ export function useCreatorFrameWall(projectId: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
-        [i.frame?.status, i.video?.status].some((st) => st === "pending" || st === "generating"),
+        [i.frame?.status, i.video?.status, ...(i.candidates ?? []).map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
       );
       return busy ? 5000 : false;
     },
@@ -536,6 +536,18 @@ export function useCreatorAssetBatch(projectId: string) {
     mutationFn: (input: AssetBatchInput) => api.creatorAssetBatch(projectId, input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"] });
+      void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
+    },
+  });
+}
+
+/** 首帧墙挑选候选(整改计划 3.3):采纳这一张,之后视频与缩略图都用它;刷新首帧墙与作品素材状态 */
+export function useCreatorPickFrame(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (assetId: string) => api.creatorAdoptAsset(projectId, assetId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId] });
       void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
     },
   });

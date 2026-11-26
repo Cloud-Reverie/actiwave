@@ -8,7 +8,7 @@ ADR-042，W2。受理与实际计费调用分离，队列只携带业务 id，�
 
 新资产、执行记录和 pg-boss job 在同一事务中写入，异常或非预期 null 全部回滚。重试的状态变化和入队也在同一事务。
 
-批量受理（`POST /assets/batch`，ADR-054，首帧墙使用）把至多 50 拍放进同一个事务：先逐拍校验（拍存在、有提示词、视频有就绪首帧），任何一拍不通过整批 400；随后逐拍写资产、执行记录、预算预留和 job，任何一拍预算不足整批回滚。`idempotencyKey` 写进各资产的 `provenance.batchKey`，事务内先取咨询锁再复查，重复提交返回首次结果。`@actiwave/db/jobs` 的 queueTransaction 绑定当前 Drizzle 事务，不能使用全局连接池代替。
+批量受理（`POST /assets/batch`，ADR-054，首帧墙使用）把至多 50 拍放进同一个事务：先逐拍校验（拍存在、有提示词、视频有就绪首帧），任何一拍不通过整批 400；随后逐拍写资产、执行记录、预算预留和 job，任何一拍预算不足整批回滚。首帧可带 `candidates`（1～4，缺省 1），每拍写 N 条独立图片任务成为一轮，在首帧墙挑一张采纳；视频取的「当前首帧」规则见 ADR-054 落地补充。`idempotencyKey` 写进各资产的 `provenance.batchKey`，事务内先取咨询锁再复查，重复提交返回首次结果。`@actiwave/db/jobs` 的 queueTransaction 绑定当前 Drizzle 事务，不能使用全局连接池代替。
 
 worker 通过条件 UPDATE 获取 leaseToken/leaseExpiresAt。状态和资产投影写入按 asset→execution 的顺序加锁，并检查 token、租约有效期和执行阶段；终态清空租约，不允许迟到 worker 覆盖。providerId/modelId 外键阻止物理删除已引用渠道，禁用仍允许已有任务续查。context 保存提交时的渠道类型、地址、模型和价格快照，不存明文密钥。
 

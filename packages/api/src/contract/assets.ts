@@ -156,7 +156,8 @@ export const assetBeatListEndpoint = defineEndpoint({
   auth: true,
   params: { id: z.uuid() },
   query: z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }),
-  response: z.object({ assets: z.array(AssetInfoSchema) }),
+  /** chosenFrameId:这一拍的当前首帧(首帧墙挑中的优先,整改计划 3.3) */
+  response: z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
@@ -168,6 +169,8 @@ export const FrameWallAssetSchema = z.object({
   url: z.string().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),
+  /** 已采纳(首帧墙里挑中过);只对首帧有意义 */
+  adopted: z.boolean().optional(),
 });
 export type FrameWallAsset = z.infer<typeof FrameWallAssetSchema>;
 
@@ -182,6 +185,10 @@ export const FrameWallItemSchema = z.object({
   motionPrompt: z.string().nullable(),
   /** 最新首帧任务(无则 null) */
   frame: FrameWallAssetSchema.nullable(),
+  /** 最新一轮的全部首帧候选(新→旧;整改计划 3.3,旧响应缺省为空) */
+  candidates: z.array(FrameWallAssetSchema).default([]),
+  /** 当前首帧:挑中的那张优先;视频按它生成(无则 null) */
+  chosenFrame: FrameWallAssetSchema.nullable().default(null),
   /** 最新 AI 视频任务(无则 null) */
   video: FrameWallAssetSchema.nullable(),
   /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新已采纳 AI 视频 */
@@ -205,6 +212,8 @@ export const frameWallEndpoint = defineEndpoint({
 export const AssetBatchSchema = z.object({
   idempotencyKey: z.string().min(8).max(64),
   kind: z.enum(["frame", "video"]),
+  /** 首帧每拍出几张候选(1～4,缺省 1;整改计划 3.3),视频忽略 */
+  candidates: z.number().int().min(1).max(4).optional(),
   items: z
     .array(
       z.object({

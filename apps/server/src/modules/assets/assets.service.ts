@@ -51,7 +51,7 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
-import { beatKey, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
+import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
@@ -375,6 +375,7 @@ export class AssetsService implements OnModuleInit {
       url: this.assetUrl(row),
       error: typeof (row.meta as { error?: unknown } | null)?.error === "string" ? (row.meta as { error: string }).error : null,
       createdAt: row.createdAt.toISOString(),
+      ...(row.kind === "image" ? { adopted: row.status === "ready" && row.adopted } : {}),
     } : null;
     const items: FrameWallItem[] = [];
     for (const { slug, title, shot } of shots) {
@@ -391,6 +392,8 @@ export class AssetsService implements OnModuleInit {
           shotPrompt: beat.videoprompt?.shotPrompt || null,
           motionPrompt: beat.videoprompt?.motionPrompt || null,
           frame: brief(hit?.frame),
+          candidates: (hit?.round ?? []).map((r) => brief(r)!),
+          chosenFrame: brief(hit?.chosenFrame),
           video: brief(hit?.video),
           ...(beat.video !== undefined ? { beatVideoAssetId: beat.video?.assetId ?? null } : {}),
         });
@@ -454,16 +457,21 @@ export class AssetsService implements OnModuleInit {
         if (!prompt?.trim()) { problems.push(`${label}缺分镜提示词`); continue; }
         // 景别决定带不带人物参考(ADR-056,P-88):远景不带,近景带并追加腰部以上的构图约束
         const plan = frameReferencePlan(beat.shotSize, firstCharacterRef(beat, codexDocs));
-        plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
-          projectId, kind: "image", status: "pending", createdBy: user.id,
-          provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000), 2000, plan.hint), skill: "shot.beat.frame", width: 1536, height: 1024,
-            durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: plan.ref?.assetId, referenceVariant: plan.ref?.variant },
-        } });
+        // 多候选(整改计划 3.3):同一拍出 N 张独立任务,共用 batchKey 成为一轮,在首帧墙里挑一张采纳
+        const candidates = input.candidates ?? 1;
+        for (let c = 1; c <= candidates; c++) {
+          plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
+            projectId, kind: "image", status: "pending", createdBy: user.id,
+            provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000), 2000, plan.hint), skill: "shot.beat.frame", width: 1536, height: 1024,
+              durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: plan.ref?.assetId, referenceVariant: plan.ref?.variant,
+              ...(candidates > 1 ? { candidate: c, candidates } : {}) },
+          } });
+        }
       } else {
         const prompt = it.prompt ?? beat.videoprompt?.motionPrompt;
         if (!prompt?.trim()) { problems.push(`${label}缺视频运动提示词`); continue; }
         if (prompt.length > 2000) { problems.push(`${label}的运动提示词超过 2000 字`); continue; }
-        const frame = frames.get(beatKey(it.shotId, it.beatId))?.readyFrame;
+        const frame = frames.get(beatKey(it.shotId, it.beatId))?.chosenFrame;
         if (!frame) { problems.push(`${label}还没有可用的首帧`); continue; }
         plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
           projectId, kind: "video", status: "pending", createdBy: user.id,
@@ -781,9 +789,11 @@ export class AssetsService implements OnModuleInit {
           sql`${cAssets.provenance} @> ${JSON.stringify({ shotId, beatId })}::jsonb`,
         ),
       )
-      .orderBy(desc(cAssets.createdAt))
-      .limit(20);
-    return { assets: (await hydrateAssetFiles(db, rows.map(r => r.a))).map(r => this.infoOf(r)) };
+      .orderBy(desc(cAssets.createdAt));
+    const chosen = chooseFrame(rows.map((r) => r.a).filter((a) => a.kind === "image"));
+    const head = rows.slice(0, 20).map((r) => r.a);
+    if (chosen && !head.includes(chosen)) head.push(chosen);
+    return { assets: (await hydrateAssetFiles(db, head)).map(r => this.infoOf(r)), chosenFrameId: chosen?.id ?? null };
   }
 
   /**
@@ -969,6 +979,13 @@ export class AssetsService implements OnModuleInit {
     const row = hit?.a;
     if (!row) throw new NotFoundException("资产不存在(或不属于你)");
     if (row.status !== "ready" || !row.storageKey) throw new NotFoundException("资产尚未生成完成");
+    // 首帧挑选(整改计划 3.3):拍级首帧每次采纳都记 pickedAt,当前首帧以最后一次挑选为准
+    const beatFrame = row.kind === "image" && typeof (row.provenance as { beatId?: unknown } | null)?.beatId === "string";
+    const pickedMeta = () => ({ ...((row.meta ?? {}) as Record<string, unknown>), pickedAt: new Date().toISOString() });
+    if (row.adopted && beatFrame) {
+      const [picked] = await db.update(cAssets).set({ meta: pickedMeta(), updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
+      return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [picked!]))[0]!) ?? '' };
+    }
     if (row.adopted && (row.provenance as { target?: unknown } | null)?.target !== "anchor") return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [row]))[0]!) ?? '' };
     try { await ensureAssetFiles(db, storage, row); } catch (e) { log.warn("采纳文件校验失败", { assetId, error: String(e) }); throw new ConflictException("文件目录校验未通过,请核对缺失文件后再采纳"); }
     const entitySlug = (row.provenance as { entitySlug?: string } | null)?.entitySlug ?? null;
@@ -985,7 +1002,7 @@ export class AssetsService implements OnModuleInit {
       await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
       const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
       if (!current || current.status !== 'ready') throw new ConflictException('资产已改变,请刷新');
-      const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : null, updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
+      const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : null, ...(beatFrame ? { meta: pickedMeta() } : {}), updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
       if ((!current.adopted || anchorTarget) && row.kind === 'image') {
         await this.backfillEntityVisual(tx, projectId, current.provenance, assetId, anchorTarget
           ? { anchorVariant }

@@ -766,11 +766,11 @@ export const api = {
       z.object({ items: z.array(TaskQueueItemSchema) }).parse(d),
     ),
   /** 按拍查产物(分镜弹层恢复首帧/视频任务;新→旧,首帧=image 视频=video 各取最新) */
-  creatorBeatAssets: (id: string, shotId: string, beatId: string): Promise<{ assets: AssetInfo[] }> =>
+  creatorBeatAssets: (id: string, shotId: string, beatId: string): Promise<{ assets: AssetInfo[]; chosenFrameId?: string | null }> =>
     request(
       "GET",
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
-    ).then((d) => z.object({ assets: z.array(AssetInfoSchema) }).parse(d)),
+    ).then((d) => z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }).parse(d)),
   /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
   creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[] }> =>
     request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>

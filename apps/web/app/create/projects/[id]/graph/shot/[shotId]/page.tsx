@@ -2051,9 +2051,10 @@ function BeatVideoPromptModal({
     let dead = false;
     api
       .creatorBeatAssets(projectId, shotId, beatId)
-      .then(({ assets }) => {
+      .then(({ assets, chosenFrameId }) => {
         if (dead) return;
-        const frame = assets.find((a) => a.kind === "image");
+        // 当前首帧(首帧墙挑中的优先,整改计划 3.3);旧接口没有这个字段时取最新一张
+        const frame = (chosenFrameId && assets.find((a) => a.id === chosenFrameId)) || assets.find((a) => a.kind === "image");
         const video = assets.find((a) => a.kind === "video");
         if (frame) setFrameAssetId((cur) => cur ?? frame.id);
         if (video) setVideoAssetId((cur) => cur ?? video.id);

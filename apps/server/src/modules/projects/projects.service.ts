@@ -47,6 +47,7 @@ import { repeatableRead } from "../../infra/db/transactions";
 import { storage } from "../../infra/storage";
 import { ProjectsRepository } from "./projects.repository";
 import { LlmService } from "../llm/llm.service";
+import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -1044,7 +1045,7 @@ export class ProjectsService {
     shots: Array<Pick<Shot, "id" | "beats">>,
   ): Promise<Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>> {
     const rows = await this.repo.conn
-      .select({ id: cAssets.id, kind: cAssets.kind, provenance: cAssets.provenance })
+      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance, meta: cAssets.meta, createdAt: cAssets.createdAt })
       .from(cAssets)
       .where(
         and(
@@ -1058,12 +1059,12 @@ export class ProjectsService {
       .orderBy(desc(cAssets.createdAt));
     const frameOf = new Map<string, string>();
     const hasVideo = new Set<string>();
-    for (const a of rows) {
-      const p = a.provenance as { shotId?: string; beatId?: string } | null;
-      if (!p?.shotId || !p.beatId) continue;
-      const key = `${p.shotId}/${p.beatId}`;
-      if (a.kind === "video") hasVideo.add(key);
-      else if (!frameOf.has(key)) frameOf.set(key, a.id);
+    // 首帧墙多次挑选时以最后一次为准(整改计划 3.3,chooseFrame);这里只看已采纳的
+    for (const [k, beat] of latestByBeat(rows)) {
+      const [shotId, beatId] = k.split("\u0000");
+      const key = `${shotId}/${beatId}`;
+      if (beat.video) hasVideo.add(key);
+      if (beat.chosenFrame) frameOf.set(key, beat.chosenFrame.id);
     }
     const thumbAsset = new Map<string, string>();
     const out = new Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>();
