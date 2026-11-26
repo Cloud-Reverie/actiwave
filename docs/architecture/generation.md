@@ -25,7 +25,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
 | `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
-| `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`） |
+| `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
 | `video.beat`（路由名） | 拍视频（首帧图生视频） |
 
