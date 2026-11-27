@@ -63,7 +63,7 @@ export default function RegisterPage() {
       <AuthStory />
       <div className="auth-card">
         <h1>注册凌波</h1>
-        <form onSubmit={onSubmit} noValidate>
+        <form method="post" onSubmit={onSubmit} noValidate>
           <label>
             用户名
             <input

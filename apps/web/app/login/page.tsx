@@ -40,7 +40,7 @@ export default function LoginPage() {
       <AuthStory />
       <div className="auth-card">
         <h1>登录凌波</h1>
-        <form onSubmit={onSubmit} noValidate>
+        <form method="post" onSubmit={onSubmit} noValidate>
           <label>
             用户名
             <input

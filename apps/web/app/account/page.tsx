@@ -85,6 +85,7 @@ function AccountCard() {
 
         {form && (
           <form
+            method="post"
             onSubmit={async (event) => {
               event.preventDefault();
               setFormError(null);
@@ -192,6 +193,7 @@ function ChangePasswordCard() {
 
   return (
     <form
+      method="post"
       className="change-password-form"
       onSubmit={async (event) => {
         event.preventDefault();

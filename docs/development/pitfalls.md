@@ -93,6 +93,8 @@
 | P-92 | Docker、部署与生产运维 | 运行镜像按手写名单复制各包 dist,新增包依赖后容器起不来 | 现行 |
 | P-93 | NestJS 与服务端 | 推理型模型的思考计入输出上限,一次写多套结构化结果会被截断 | 现行 |
 | P-94 | 播放器与导出 | 电脑端 App 的播放器在发布通用壳时编译进去,之后改的播放器功能(如对白配音)导出 App 里没有 | 现行 |
+| P-95 | Docker、部署与生产运维 | 本地 `pnpm dev` 时 tsup watch 启动先清空 dist,下游包同时构建读不到类型,本地服务起不来 | 现行 |
+| P-96 | Web UI 与 React Flow | 页面脚本没加载出来(如开发服务缓存坏了)时,表单退化成浏览器原生 GET 提交,密码进网址 | 现行 |
 | P-74 | 播放器与导出 | iOS WKWebView（Tauri）里 `window.confirm` 不弹窗、恒返回 false | 现行 |
 | P-75 | 播放器与导出 | iOS 横竖屏切换后部分文字被自动放大（text-size-adjust） | 现行 |
 | P-76 | Web UI 与 React Flow | 侧边面板里的 fixed 浮层被面板的 transform 限制在面板宽度内 | 现行 |
@@ -252,6 +254,14 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:《海底两万里》v3 已带对白配音,导出的 Mac App 里没有说话声;网页端正常。导出包里 4 个 mp3 都在,剧本里也有 `voices`。
 - 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
 - 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
+#### P-95 · tsup watch 启动时清空 dist,本地 `pnpm dev` 偶发起不来(2026-11-26)
+- 现象:`./scripts/run.sh --action=restart` 后 server 与 web 60 秒未就绪,日志里 `@actiwave/api:build` 报找不到 `@actiwave/dsl` 的类型、`runtime-react` 找不到 `@actiwave/theme`。重跑有时好有时不好。
+- 根因:`turbo run dev` 里上游包的 `tsup --watch`(持续任务)与下游包的 `build` 同时进行;各包 tsup 配置 `clean: true`,watch 一启动就先清空自己的 dist,下游此刻去读类型就失败。
+- 对策:各包 `tsup.config.ts` 改为 `clean: !options.watch`(tsup 配置写成函数),watch 只覆盖不清空;一次性构建(CI、镜像)仍然先清空。
+#### P-96 · 页面脚本没加载时,表单按浏览器默认 GET 提交,密码进网址(2026-11-26)
+- 现象:本地 Next 开发服务的 `main-app.js` 返回 404,登录页显示正常但点「登录」没反应,网址变成 `/login?username=…&password=…`。
+- 根因:表单只写了 `onSubmit`,没有 `method`;React 没接管时浏览器按默认的 GET 提交,字段拼进网址,会留在浏览器历史和服务日志里。
+- 对策:含密码的表单一律写 `method="post"`(登录、注册、账号页、后台用户卡、模型配置已改)。开发服务出现大量 404 时重启并清掉 `apps/web/.next`。
 #### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。

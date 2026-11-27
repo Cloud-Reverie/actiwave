@@ -1,11 +1,12 @@
 "use client";
 import { ScrollBackdrop, ScrollThemeScope } from "@actiwave/runtime-react/scroll";
+import { DEFAULT_THEME } from "@actiwave/theme";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import Link from "next/link";
 
 /**
- * 作品画布 · 页面编排(画布栈栈底,ADR-017)。
- * 中心作品卡 + premise/style/vars/codex/graph 五卫星 + 变量子卡,全部连向作品卡。
+ * 作品结构画布 · 页面编排(画布栈栈底,ADR-017;ADR-060 改版)。
+ * 从左到右:根基(故事设定 / 画风 / 设定集)→ 作品 → 主角 → 剧情线,底部玩法变量条;卡片随作品主题。
  * 编辑模型与分支图画布一致:内存草稿(premise/stylePrompt/variables/title/synopsis)
  * + 顶栏手动「保存」(PATCH /projects/:id,validateVariables 前置)+ 右键「放弃」回滚。
  * 卡片位置是视图态:自动布局可算,手动拖动存 localStorage(不落库)。
@@ -28,11 +29,10 @@ import {
 } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
-  Background,
-  Controls,
-  MiniMap,
   Panel,
   ReactFlow,
+  useReactFlow,
+  type FitViewOptions,
   ReactFlowProvider,
   applyNodeChanges,
   type Edge,
@@ -52,8 +52,8 @@ import {
   VarControls,
   VarsListControls,
 } from "./canvas-panels";
-import { edgeTypes, nodeTypes } from "./canvas-parts";
-import { FitViewBridge, type FitViewAction } from "./graph/flow-parts";
+import { nodeTypes, structureEdgeTypes, type VarChipView } from "./canvas-parts";
+import { StageTitle } from "./graph/scroll-stage";
 import {
   buildVarGroups,
   canvasPosKeyOf,
@@ -64,6 +64,7 @@ import {
   projectCanvasLayout,
   saveLocalPositions,
   summarize,
+  VARS_WIDTH,
   type LayoutMap,
   type VarGroupView,
   type VarRefView,
@@ -87,6 +88,22 @@ interface CastRowView {
    *  绑定线名不展示——连线已表达(用户拍板 2026-09-13)。 */
   intro: string | null;
 }
+
+type FitViewAction = (opts?: FitViewOptions) => void;
+
+/** 把 fitView 递给 Provider 外的页面层(整图入屏、定位作品卡) */
+function FitViewBridge({ fitViewRef }: { fitViewRef: React.RefObject<FitViewAction | null> }) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    fitViewRef.current = (opts) => void fitView(opts);
+  }, [fitView, fitViewRef]);
+  return null;
+}
+
+/** 整图入屏的留白:上方让出舞台标题与工具条,下方让出完整度条与圆形按钮 */
+const FIT_PADDING = { top: "112px", bottom: "76px", x: "40px" } as const;
+
+const TYPE_LABELS: Record<string, string> = { number: "数值", boolean: "开关", string: "文本" };
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
@@ -174,6 +191,8 @@ export default function ProjectCanvasPage() {
     [castRows],
   );
   const lineSlugs = useMemo(() => lines.map((l) => l.slug), [lines]);
+  /** 每位主角绑定的线(布局按主角排行) */
+  const castLines = useMemo(() => castRows.map((r) => r.lineSlug), [castRows]);
   /** 变量 → 引用它的线(带主角头像;变量卡第三行小卡数据源) */
   const varRefs = useMemo<Record<string, VarRefView[]>>(() => {
     const out: Record<string, VarRefView[]> = {};
@@ -216,6 +235,13 @@ export default function ProjectCanvasPage() {
     nodesRef.current = nodes;
   }, [nodes]);
   const initializedRef = useRef(false);
+  const coverRef = useRef<string | null>(null);
+  coverRef.current = project?.coverUrl ?? null;
+  const codexCountRef = useRef({ characters: 0, scenes: 0 });
+  codexCountRef.current = {
+    characters: codexEntities.filter((e) => e.type === "character").length,
+    scenes: codexEntities.filter((e) => e.type === "scene").length,
+  };
   const posKey = canvasPosKeyOf(id);
   const posKeyRef = useRef(posKey);
   posKeyRef.current = posKey;
@@ -229,18 +255,15 @@ export default function ProjectCanvasPage() {
     lastSavedRef.current = structuredClone(d);
     setDraft(d);
     const groups = buildVarGroups(d.variables, varRefs, usage);
-    const base = projectCanvasLayout(
-      groups.map((g) => g.id),
-      lineSlugs,
-    );
+    const base = projectCanvasLayout(castLines, lineSlugs);
     setNodes(
       buildNodes(
         d,
-        usage,
         lines,
         castRows,
         groups,
-        base,
+        coverRef.current,
+        codexCountRef.current,
         callbacksRef.current,
         mergeLayout(base, loadLocalPositions(posKeyRef.current)),
       ),
@@ -310,17 +333,14 @@ export default function ProjectCanvasPage() {
     setNodes((prev) => {
       const cur = positionsOf(prev);
       const groups = buildVarGroups(draft.variables, varRefs, usage);
-      const base = projectCanvasLayout(
-        groups.map((g) => g.id),
-        lineSlugs,
-      );
+      const base = projectCanvasLayout(castLines, lineSlugs);
       return buildNodes(
         draft,
-        usage,
         lines,
         castRows,
         groups,
-        base,
+        coverRef.current,
+        codexCountRef.current,
         callbacksRef.current,
         mergeLayout(base, cur),
       );
@@ -329,10 +349,10 @@ export default function ProjectCanvasPage() {
     if (!chainFitRef.current && castRows.length + lines.length > 0) {
       chainFitRef.current = true;
       requestAnimationFrame(() =>
-        fitViewRef.current?.({ padding: 0.2, duration: 300 }),
+        fitViewRef.current?.({ padding: FIT_PADDING, duration: 300 }),
       );
     }
-  }, [draft, usage, lines, castRows, varRefs, lineSlugs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, usage, lines, castRows, varRefs, lineSlugs, castLines, codexEntities.length, project?.coverUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 面板提交(写画布草稿;顶栏「保存」才落库) ----------
   const commitPremise = useCallback((text: string) => {
@@ -446,10 +466,7 @@ export default function ProjectCanvasPage() {
   const autoLayout = useCallback(() => {
     const d = draft;
     if (!d) return;
-    const to = projectCanvasLayout(
-      buildVarGroups(d.variables, varRefs, usage).map((g) => g.id),
-      lineSlugs,
-    );
+    const to = projectCanvasLayout(castLines, lineSlugs);
     const startMap = new Map(
       nodesRef.current.map((n) => [n.id, { ...n.position }]),
     );
@@ -477,11 +494,11 @@ export default function ProjectCanvasPage() {
       if (t < 1) requestAnimationFrame(step);
       else {
         saveLocalPositions(posKeyRef.current, to);
-        fitViewRef.current?.({ padding: 0.2, duration: 300 });
+        fitViewRef.current?.({ padding: FIT_PADDING, duration: 300 });
       }
     };
     requestAnimationFrame(step);
-  }, [draft, castRows, lineSlugs, varRefs]);
+  }, [draft, castLines, lineSlugs]);
 
   // ---------- 保存 / 放弃 ----------
   const contentDirty =
@@ -532,14 +549,11 @@ export default function ProjectCanvasPage() {
   // ---------- 边(结构固定;不可拖连/删除) ----------
   const edges = useMemo<Edge[]>(() => {
     if (!draft) return [];
-    void nodes; // 出发点方位随节点位置重算
-    return projectCanvasEdges(
-      buildVarGroups(draft.variables, varRefs, usage).map((g) => g.id),
-      positionsOf(nodes),
-      castEdgeRows,
-      lineSlugs,
-    ).map((e) => ({ ...e, type: "flow", deletable: false, focusable: false }));
-  }, [draft, nodes, castEdgeRows, lineSlugs, varRefs]);
+    return projectCanvasEdges(castEdgeRows, lineSlugs);
+  }, [draft, castEdgeRows, lineSlugs]);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
   if (isLoading) return <Loading />;
@@ -550,6 +564,26 @@ export default function ProjectCanvasPage() {
       </main>
     );
 
+  const theme = project.theme ?? DEFAULT_THEME;
+  const playDraft = () => {
+    if (dirty) {
+      setSaveError("有未保存的修改,请先「保存」或「放弃」再试玩");
+      return;
+    }
+    vtRouter.push(`/create/projects/${id}/play`);
+  };
+  const linesWithShots = lines.filter((l) => l.shotCount > 0).length;
+  const milestones: [string, boolean][] = draft
+    ? [
+        ["故事设定", draft.premise.trim().length > 0],
+        ["画风", draft.stylePrompt.trim().length > 0],
+        [`设定集 ${codexEntities.length}`, codexEntities.length > 0],
+        [`主角 ${castRows.length}`, castRows.length > 0],
+        [`剧情线 ${linesWithShots}/${lines.length}`, lines.length > 0 && linesWithShots === lines.length],
+      ]
+    : [];
+  const percent = milestones.length ? Math.round((milestones.filter(([, ok]) => ok).length / milestones.length) * 100) : 0;
+
   return (
     <div className="graph-page realm-hub">
       <div className="canvas-workspace-bar">
@@ -558,57 +592,68 @@ export default function ProjectCanvasPage() {
           <strong>{draft?.title ?? project.title}</strong>
         </div>
         <div className="canvas-bar-actions">
-          <Link className="graph-btn" href={`/create/projects/${id}/overview`}>
-            作品概览
-          </Link>
-          <button
-            className="graph-btn"
-            type="button"
-            onClick={() => openPanel("hub")}
-          >
-            作品信息
-          </button>
-          <button
-            className="graph-btn"
-            type="button"
-            onClick={() => openPanel("premise")}
-          >
-            故事设定
-          </button>
-          <button
-            className="graph-btn"
-            type="button"
-            onClick={() => openPanel("selection")}
-          >
-            主角与剧情线
-          </button>
-          <button
-            className="graph-btn"
-            type="button"
-            onClick={() => openVarEdit(null)}
-          >
-            ＋ 变量
+          <div className="structure-add">
+            <button
+              type="button"
+              className="graph-btn"
+              aria-haspopup="menu"
+              aria-expanded={addOpen}
+              onClick={() => setAddOpen((o) => !o)}
+            >
+              ＋ 添加
+            </button>
+            {addOpen && (
+              <div className="structure-add-menu" role="menu" onMouseLeave={() => setAddOpen(false)}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAddOpen(false);
+                    openVarEdit(null);
+                  }}
+                >
+                  玩法变量
+                  <small>信任、线索、选择的后果</small>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAddOpen(false);
+                    openPanel("selection");
+                  }}
+                >
+                  主角与剧情线
+                  <small>开局可选的视角</small>
+                </button>
+              </div>
+            )}
+          </div>
+          <button type="button" className="graph-btn primary" onClick={playDraft}>
+            ▶ 试玩草稿
           </button>
         </div>
       </div>
       {/* 画布栈悬浮球:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017) */}
       <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
-      <div className={`graph-canvas${project.theme ? " scroll-stage structure-stage" : ""}`}>
+      {/* 作品主题全量档(ADR-053):没有主题按凌波渲染,与剧情长卷一致 */}
+      <ScrollThemeScope theme={project.theme} className="graph-canvas scroll-stage structure-stage">
         <ReactFlowProvider>
-          {/* 作品主题(全量档,ADR-053):舞台换成主题背景;无主题保持原样 */}
-          {project.theme && (
-            <ScrollThemeScope theme={project.theme} vars={false}>
-              <ScrollBackdrop coverUrl={project.coverUrl} />
-            </ScrollThemeScope>
-          )}
+          <ScrollBackdrop coverUrl={project.coverUrl} />
           <FitViewBridge fitViewRef={fitViewRef} />
           <ReactFlow
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
+            edgeTypes={structureEdgeTypes}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
+            onNodeClick={(event, node) => {
+              const activate = (node.data as { onActivate?: (rect: DOMRect) => void }).onActivate;
+              if (!activate) return;
+              const el = (event.target as Element).closest(".react-flow__node");
+              activate(el?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0));
+            }}
             onPaneContextMenu={(event) => {
               event.preventDefault();
               setCtxMenu({
@@ -620,31 +665,31 @@ export default function ProjectCanvasPage() {
             edgesFocusable={false}
             deleteKeyCode={null}
             minZoom={0.2}
+            maxZoom={1.6}
             fitView
+            fitViewOptions={{ padding: FIT_PADDING }}
           >
+            <Panel position="top-left">
+              <StageTitle
+                title={draft?.title ?? project.title}
+                label="作品结构"
+                themeName={theme.name}
+                swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
+                onStyle={() => {
+                  if (dirty) {
+                    setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
+                    return;
+                  }
+                  vtRouter.push(`/create/projects/${id}/graph?style=1`);
+                }}
+              />
+            </Panel>
             <Panel position="top-right">
               <div className="graph-toolbar">
-                <button
-                  type="button"
-                  className="graph-btn"
-                  title="试玩当前内容(未保存的修改需先保存)"
-                  onClick={() => {
-                    if (dirty) {
-                      setSaveError(
-                        "有未保存的修改,请先「保存」或「放弃」再试玩",
-                      );
-                      return;
-                    }
-                    vtRouter.push(`/create/projects/${id}/play`);
-                  }}
-                >
-                  ▶ 试玩
+                <button type="button" className="graph-btn" onClick={() => fitViewRef.current?.({ padding: FIT_PADDING, duration: 320 })}>
+                  适应画布
                 </button>
-                <button
-                  type="button"
-                  className="graph-btn"
-                  onClick={autoLayout}
-                >
+                <button type="button" className="graph-btn" onClick={autoLayout}>
                   自动布局
                 </button>
                 <button
@@ -653,24 +698,81 @@ export default function ProjectCanvasPage() {
                   disabled={!contentDirty || saving}
                   onClick={save}
                 >
-                  <span className="save-main">
-                    {saving ? "保存中…" : "保存"}
-                  </span>
-                  <span className="save-sub">
-                    {saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}
-                  </span>
+                  <span className="save-main">{saving ? "保存中…" : "保存"}</span>
+                  <span className="save-sub">{saving ? "…" : contentDirty ? "有改动" : "已保存"}</span>
                 </button>
               </div>
             </Panel>
             <Panel position="bottom-center">
-              <span className="graph-hint">
-                双击卡片编辑 · 双击「剧情流」进入分支图画布 · 拖动卡片自由布局 ·
-                右键画布:放弃未保存的修改
-              </span>
+              <div className="scroll-progress" role="group" aria-label="作品结构完整度">
+                <span className="scroll-progress-label">
+                  结构完整度 <strong>{percent}%</strong>
+                </span>
+                <span className="scroll-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+                  <span style={{ width: `${percent}%` }} />
+                </span>
+                {milestones.map(([text, done]) => (
+                  <span key={text} className={`scroll-milestone${done ? " done" : ""}`}>
+                    <span aria-hidden>{done ? "✓" : "○"}</span>
+                    {text}
+                  </span>
+                ))}
+              </div>
             </Panel>
-            <Background gap={24} color="var(--canvas-grid)" />
-            <Controls showInteractive={false} />
-            <MiniMap pannable zoomable />
+            <Panel position="bottom-right">
+              <div className="scroll-corner">
+                {helpOpen && (
+                  <div className="scroll-legend structure-help" role="dialog" aria-label="作品结构说明">
+                    <header>
+                      <strong>怎么用</strong>
+                      <button type="button" onClick={() => setHelpOpen(false)} aria-label="关闭说明">
+                        ✕
+                      </button>
+                    </header>
+                    <ul>
+                      <li>从左往右读:根基 → 作品 → 主角 → 剧情线,玩法变量在最下方。</li>
+                      <li>单击卡片编辑;单击剧情线或设定集进入下一层画布。</li>
+                      <li>拖动卡片自由摆放,位置只记在这台设备上;「自动布局」恢复默认位置。</li>
+                      <li>虚线表示还没有主角绑定的剧情线。</li>
+                      <li>右键空白处可以放弃未保存的修改。</li>
+                    </ul>
+                  </div>
+                )}
+                <div className="scroll-round-buttons">
+                  <button
+                    type="button"
+                    className={`scroll-round${helpOpen ? " active" : ""}`}
+                    aria-pressed={helpOpen}
+                    onClick={() => setHelpOpen((o) => !o)}
+                    title="使用说明"
+                  >
+                    <svg viewBox="0 0 20 20" aria-hidden>
+                      <circle cx="10" cy="10" r="7.5" />
+                      <path d="M10,9v5M10,6.2v.1" />
+                    </svg>
+                    <span>说明</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="scroll-round"
+                    onClick={() => fitViewRef.current?.({ nodes: [{ id: "hub" }], padding: 1.2, maxZoom: 1.1, duration: 320 })}
+                    title="把作品卡移到视口中央"
+                  >
+                    <svg viewBox="0 0 20 20" aria-hidden>
+                      <circle cx="10" cy="10" r="5" />
+                      <path d="M10,1.5v4M10,14.5v4M1.5,10h4M14.5,10h4" />
+                    </svg>
+                    <span>定位</span>
+                  </button>
+                  <button type="button" className="scroll-round primary" onClick={playDraft} title="试玩草稿(未保存的修改需先保存)">
+                    <svg viewBox="0 0 20 20" aria-hidden>
+                      <path d="M7,5l8,5l-8,5z" />
+                    </svg>
+                    <span>试玩</span>
+                  </button>
+                </div>
+              </div>
+            </Panel>
           </ReactFlow>
           {saveError && (
             <div className="graph-error" role="alert">
@@ -721,9 +823,9 @@ export default function ProjectCanvasPage() {
               sidePanel === "hub"
                 ? "作品信息"
                 : sidePanel === "premise"
-                  ? "叙事根 premise"
+                  ? "故事设定"
                   : sidePanel === "style"
-                    ? "画风 style"
+                    ? "画风"
                     : sidePanel === "vars"
                       ? "变量管理"
                       : sidePanel === "var"
@@ -797,106 +899,97 @@ export default function ProjectCanvasPage() {
             )}
           </SideSheet>
         </ReactFlowProvider>
-      </div>
+      </ScrollThemeScope>
     </div>
   );
 }
 
-/** 节点集合构建:固定卡 + 主角链(主角集卡→角色行卡×N→剧情线卡×N) + 变量子卡 */
+/** 节点集合构建(ADR-060):根基三卡 + 作品 + 主角(每位一张;没有主角时一张占位卡)+ 剧情线 + 变量条 */
 function buildNodes(
   d: Draft,
-  usage: Record<string, number>,
   lines: StorylineSummary[],
   castRows: CastRowView[],
   varGroups: VarGroupView[],
-  _base: LayoutMap,
+  coverUrl: string | null,
+  codexCount: { characters: number; scenes: number },
   cbs: {
     openPanel: (p: string) => void;
     openVarEdit: (k: string | null) => void;
-    openSubCanvas: (
-      branch: "graph" | "codex",
-      rect: DOMRect,
-      storyline?: string,
-    ) => void;
+    openSubCanvas: (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => void;
     focusStoryline: (slug: string) => void;
   },
   pos: LayoutMap,
 ): Node[] {
   const at = (id: string) => pos[id] ?? { x: 0, y: 0 };
-  const hasSelection = castRows.length > 0;
+  const lineTitle = new Map(lines.map((l) => [l.slug, l.title]));
   const nodes: Node[] = [
     {
       id: "hub",
       type: "hub",
       position: at("hub"),
-      draggable: true,
       data: {
         title: d.title,
         status: STATUS_LABELS[d.status] ?? d.status,
-        onEdit: () => cbs.openPanel("hub"),
+        coverUrl,
+        onActivate: () => cbs.openPanel("hub"),
       },
     },
     {
       id: "premise",
-      type: "info",
+      type: "root",
       position: at("premise"),
       data: {
-        title: "叙事根",
-        text: summarize(d.premise),
-        empty: "尚未撰写——点击填写世界设定",
-        onEdit: () => cbs.openPanel("premise"),
+        title: "故事设定",
+        text: summarize(d.premise, 70),
+        empty: "还没写。世界、时代、基调与禁忌,生成剧情时都会参考",
+        hint: "故事设定:单击编辑",
+        onActivate: () => cbs.openPanel("premise"),
       },
     },
     {
       id: "style",
-      type: "info",
+      type: "root",
       position: at("style"),
       data: {
         title: "画风",
-        text: summarize(d.stylePrompt, 48),
-        empty: "尚未设定——点击填写画风锚点",
-        onEdit: () => cbs.openPanel("style"),
+        text: summarize(d.stylePrompt, 70),
+        empty: "还没定。全片画面风格的锚点",
+        hint: "画风:单击编辑",
+        onActivate: () => cbs.openPanel("style"),
       },
     },
     {
       id: "codex",
-      type: "entry",
+      type: "root",
       position: at("codex"),
       data: {
-        icon: "📖",
         title: "设定集",
-        subtitle: "角色 / 场景实体卡",
-        onOpen: (rect: DOMRect) => cbs.openSubCanvas("codex", rect),
-      },
-    },
-    {
-      id: "selection",
-      type: "cast",
-      position: at("selection"),
-      data: {
-        subtitle: hasSelection ? `${castRows.length} 位可选主角` : "开局选视角",
-        rows: castRows.map((r) => ({
-          name: r.name,
-          avatarUrl: r.avatarUrl,
-          intro: r.intro,
-        })),
-        emptyHint:
-          castRows.length > 0
-            ? undefined
-            : `${lines.length} 条剧情线 · 点击配置主角`,
-        onEdit: () => cbs.openPanel("selection"),
-      },
-    },
-    {
-      id: "vars",
-      type: "vars",
-      position: at("vars"),
-      data: {
-        count: d.variables.length,
-        onEdit: () => cbs.openPanel("vars"),
+        text:
+          codexCount.characters + codexCount.scenes > 0
+            ? `角色 ${codexCount.characters} · 场景 ${codexCount.scenes} · 单击进入设定集`
+            : "",
+        empty: "还没有角色和场景。单击进入设定集",
+        hint: "设定集:单击进入",
+        onActivate: (rect: DOMRect) => cbs.openSubCanvas("codex", rect),
       },
     },
   ];
+  if (castRows.length === 0) {
+    nodes.push({
+      id: "selection",
+      type: "castPlaceholder",
+      position: at("selection"),
+      data: { lineCount: lines.length, onActivate: () => cbs.openPanel("selection") },
+    });
+  }
+  castRows.forEach((r, i) => {
+    nodes.push({
+      id: `cast:${i}`,
+      type: "cast",
+      position: at(`cast:${i}`),
+      data: { name: r.name, avatarUrl: r.avatarUrl, intro: r.intro, onActivate: () => cbs.openPanel("selection") },
+    });
+  });
   for (const line of lines) {
     nodes.push({
       id: `line:${line.slug}`,
@@ -904,30 +997,34 @@ function buildNodes(
       position: at(`line:${line.slug}`),
       data: {
         title: line.title,
-        shotHint: "双击进入分支图",
-        onOpen: (rect: DOMRect) => cbs.openSubCanvas("graph", rect, line.slug),
+        shots: line.shotCount,
+        endings: line.endingCount ?? 0,
+        thumbUrl: line.thumbUrl ?? null,
+        onActivate: (rect: DOMRect) => cbs.openSubCanvas("graph", rect, line.slug),
       },
     });
   }
-  for (const g of varGroups) {
-    void usage; // 删除拦截计数在面板层按声明取用;卡面展示走组内合并 refs
-    nodes.push({
-      id: g.id,
-      type: "var",
-      position: at(g.id),
-      data: {
-        varKey: g.displayKey,
-        isEntity: g.isEntity,
-        entityCount: g.entityCount,
-        type: g.type,
-        initial: g.initialText,
-        range: g.range,
-        refs: g.refs,
-        onFocusLine: (slug: string) => cbs.focusStoryline(slug),
-        // 打开组内第一个声明编辑;实体组内通过归属主角卡切换各主角配置
-        onEdit: () => cbs.openVarEdit(g.firstDeclId),
-      },
-    });
-  }
+  const chips: VarChipView[] = varGroups.map((g) => ({
+    id: g.id,
+    key: g.displayKey,
+    type: TYPE_LABELS[g.type] ?? g.type,
+    entity: g.isEntity,
+    entityCount: g.entityCount,
+    lines: g.refs.map((r) => lineTitle.get(r.lineSlug) ?? r.lineTitle),
+    declId: g.firstDeclId,
+  }));
+  nodes.push({
+    id: "vars",
+    type: "vars",
+    position: at("vars"),
+    draggable: false,
+    selectable: false,
+    data: {
+      width: VARS_WIDTH,
+      chips,
+      onList: () => cbs.openPanel("vars"),
+      onEdit: (declId: string | null) => cbs.openVarEdit(declId),
+    },
+  });
   return nodes.map((n) => ({ ...n, deletable: false }));
 }

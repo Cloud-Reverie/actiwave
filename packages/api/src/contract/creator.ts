@@ -623,6 +623,10 @@ export const StorylineSummarySchema = z.object({
   title: z.string(),
   version: z.number().int(),
   shotCount: z.number().int().min(0),
+  /** 结局节点数(作品结构画布剧情线卡) */
+  endingCount: z.number().int().min(0).optional(),
+  /** 从开始往后第一个有首帧的分镜缩略图(作品结构画布剧情线卡) */
+  thumbUrl: z.string().nullable().optional(),
 });
 export type StorylineSummary = z.infer<typeof StorylineSummarySchema>;
 

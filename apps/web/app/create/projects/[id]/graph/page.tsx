@@ -601,7 +601,9 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     [scrollModel, scrollWarnings, reach, formFactor],
   );
   const [legendOpen, setLegendOpen] = useState(false);
-  const [styleOpen, setStyleOpen] = useState(false);
+  // 作品结构画布的「样式」入口带 ?style=1 跳来,直接打开样式面板(ADR-060)
+  const styleQuery = useSearchParams().get("style") === "1";
+  const [styleOpen, setStyleOpen] = useState(styleQuery);
   /** 样式面板预览:编辑视图同画布;玩家视图把路线标为已体验、其余未体验 */
   const buildPreview = useCallback(
     (view: PreviewView) => {
@@ -1328,10 +1330,10 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                         {saving ? "保存中…" : "保存"}
                       </span>
                       <span className="save-sub">
-                        {saving ? "…" : dirty ? "❌ 结构" : "✅ 结构"}
+                        {saving ? "…" : dirty ? "结构未存" : "结构已存"}
                       </span>
                       <span className="save-sub">
-                        {saving ? "…" : layoutDirty ? "❌ 布局" : "✅ 布局"}
+                        {saving ? "…" : layoutDirty ? "布局未存" : "布局已存"}
                       </span>
                     </button>
                   </div>

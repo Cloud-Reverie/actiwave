@@ -24,13 +24,15 @@ import { useState, type ReactNode } from "react";
 
 // ---------- 标题 ----------
 
-export function StageTitle({ title, lineTitle, themeName, swatches, lineSwitch, onStyle }: {
+export function StageTitle({ title, lineTitle, label = "剧情长卷", themeName, swatches, lineSwitch, onStyle }: {
   title: string;
-  lineTitle: string;
+  lineTitle?: string;
+  /** 舞台名（剧情长卷 / 作品结构） */
+  label?: string;
   themeName: string;
   swatches: string[];
-  /** 「切换剧情线」控件（沿用页面的剧情线下拉） */
-  lineSwitch: ReactNode;
+  /** 「切换剧情线」控件（沿用页面的剧情线下拉）；作品结构画布没有 */
+  lineSwitch?: ReactNode;
   onStyle?: () => void;
 }) {
   return (
@@ -41,7 +43,8 @@ export function StageTitle({ title, lineTitle, themeName, swatches, lineSwitch, 
         </svg>
         <span>{title}</span>
         <small>
-          {lineTitle} · 剧情长卷
+          {lineTitle ? `${lineTitle} · ` : ""}
+          {label}
         </small>
       </h2>
       <div className="scroll-stage-title-actions">

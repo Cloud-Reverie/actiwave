@@ -902,17 +902,45 @@ export class ProjectsService {
   private async storylinesOf(projectId: string, selectionRaw: unknown): Promise<StorylinesView> {
     const rows = await this.repo.listStorylineRows(projectId);
     const parsed = selectionRaw ? ProjectSelectionT.safeParse(selectionRaw) : null;
+    const graphs = rows.map((r) => {
+      const g = Graph.safeParse(r.doc);
+      return g.success ? g.data : { nodes: [], edges: [] };
+    });
+    // 剧情线卡缩略图(ADR-060):从开始按连线顺序往后找第一个有首帧的分镜
+    const media = graphs.some((g) => g.nodes.length > 0) ? await this.shotMedia(projectId, await this.allShots(projectId)) : new Map();
+    const thumbOf = (g: Graph): string | null => {
+      const byId = new Map(g.nodes.map((n) => [n.id, n]));
+      const start = g.nodes.find((n) => n.kind === "start");
+      const order = start ? [start.id] : [];
+      const seen = new Set(order);
+      for (let i = 0; i < order.length; i++) {
+        for (const e of g.edges) {
+          if (e.from === order[i] && !seen.has(e.to)) {
+            seen.add(e.to);
+            order.push(e.to);
+          }
+        }
+      }
+      for (const n of g.nodes) if (!seen.has(n.id)) order.push(n.id);
+      for (const id of order) {
+        const n = byId.get(id);
+        const url = n && n.kind !== "start" ? media.get(n.shot)?.thumbUrl : null;
+        if (url) return url;
+      }
+      return null;
+    };
     return {
       revision: (await this.repo.findById(projectId))!.revision,
       // shotCount(shot/ending 节点数)供主角集面板识别空线(ADR-039:未绑定线可删可绑)
-      storylines: rows.map((r) => {
-        const parsedGraph = Graph.safeParse(r.doc);
-        const nodes = parsedGraph.success ? parsedGraph.data.nodes : [];
+      storylines: rows.map((r, i) => {
+        const g = graphs[i]!;
         return {
           slug: r.storylineSlug,
           title: r.title,
           version: r.version,
-          shotCount: nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
+          shotCount: g.nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
+          endingCount: g.nodes.filter((n) => n.kind === "ending").length,
+          thumbUrl: thumbOf(g),
         };
       }),
       selection: parsed?.success ? parsed.data : null,

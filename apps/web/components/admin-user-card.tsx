@@ -125,7 +125,7 @@ export function AdminUserCard({
           <Link href="/admin/users">← 返回用户列表</Link>
         </p>
         <h1>{mode === "create" ? "新建用户" : `编辑:@${user?.username}`}</h1>
-        <form onSubmit={submit} noValidate>
+        <form method="post" onSubmit={submit} noValidate>
           <label>
             用户名
             <input
