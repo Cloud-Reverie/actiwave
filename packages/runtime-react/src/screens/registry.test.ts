@@ -4,6 +4,7 @@ import { CHOICES_LAYOUTS } from "./choices";
 import { END_LAYOUTS } from "./end";
 import { SELECT_LAYOUTS } from "./select";
 import { SUBTITLE_LAYOUTS } from "./subtitle";
+import { SETTINGS_LAYOUTS } from "./settings";
 import { TITLE_LAYOUTS } from "./title";
 
 /** 按页面整体换版式的槽位 → 版式注册表 */
@@ -13,6 +14,7 @@ const PAGE_REGISTRIES: Partial<Record<PlayerSlot, Partial<Record<string, unknown
   choices: CHOICES_LAYOUTS,
   ending: END_LAYOUTS,
   select: SELECT_LAYOUTS,
+  settings: SETTINGS_LAYOUTS,
 };
 
 /** 已实现的基础件：按钮由 PlayerButton 统一渲染所有名牌外形与纹样包端饰（A5） */

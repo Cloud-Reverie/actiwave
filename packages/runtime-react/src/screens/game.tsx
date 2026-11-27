@@ -5,8 +5,9 @@ import { useStrings } from "../i18n";
 import { useS } from "../styles-context";
 import type { BeatTransition, View } from "../view";
 import { Choices } from "./choices";
+import { gameKeyAction } from "./keys";
 import { SelectScreen } from "./select";
-import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS, GalleryIcon } from "./stage";
+import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
 import { Subtitle } from "./subtitle";
 
 /**
@@ -28,6 +29,9 @@ export function GameScreen({
   onPickStoryline,
   engineState,
   seenBeats,
+  suspended = false,
+  voiceVolume = 1,
+  onSettings,
 }: {
   view: View;
   bundle: PlayBundle;
@@ -45,6 +49,11 @@ export function GameScreen({
   onVoiceActive?: (active: boolean) => void;
   onSelectOption: (optionId: string) => void;
   onPickStoryline: (storylineId: string) => void;
+  /** 设置页开着：视频、配音与自动推进都停下，快捷键不响应 */
+  suspended?: boolean;
+  /** 配音音量 0～1（玩家偏好） */
+  voiceVolume?: number;
+  onSettings?: () => void;
 }) {
   const s = useS();
   const t = useStrings();
@@ -196,9 +205,29 @@ export function GameScreen({
   useEffect(() => {
     if (voiceRef.current) voiceRef.current.muted = muted;
   }, [muted]);
+  useEffect(() => {
+    if (voiceRef.current) voiceRef.current.volume = voiceVolume;
+  }, [voiceVolume]);
+
+  // 暂停（空格，A8）：换拍自动解除；设置页开着时同样停下
+  const [paused, setPaused] = useState(false);
+  const pauseKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : view.kind;
+  useEffect(() => setPaused(false), [pauseKey]);
+  const halted = paused || suspended;
+  useEffect(() => {
+    const video = videoRefs.current[buffer.active];
+    const voice = voiceRef.current;
+    if (halted) {
+      if (video && !video.paused) video.pause();
+      if (voice && !voice.paused) voice.pause();
+      return;
+    }
+    if (video && beatVideo && !videoDone && video.paused && video.currentTime > 0) video.play().catch(() => undefined);
+    if (voice && !voiceDone && voice.paused && voice.currentSrc) voice.play().catch(() => undefined);
+  }, [halted]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在暂停状态切换时动作
 
   useEffect(() => {
-    if (!autoPlay || !beatCmd) return;
+    if (!autoPlay || !beatCmd || halted) return;
     if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
     if (!voiceDone) return; // 配音没念完,等它
     const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
@@ -244,6 +273,24 @@ export function GameScreen({
     };
   }, [beatKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即触发
 
+  // 快捷键（A8）：空格暂停、方向键快退快进；选择卡与选角时不响应（方向键留给选项），设置页开着时不响应
+  const keyState = useRef({ clickable: false, onAdvance });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const video = beatVideo && !videoDone ? videoRefs.current[buffer.active] : null;
+      const action = gameKeyAction(e, { view: view.kind, suspended, targetTag: target?.tagName, editable: target?.isContentEditable, video: !!video, clickable: keyState.current.clickable });
+      if (!action) return;
+      e.preventDefault();
+      if (action === "pause") setPaused((p) => !p);
+      else if (action === "advance") keyState.current.onAdvance();
+      else if (video && action === "forward") video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration : video.currentTime + 5, video.currentTime + 5);
+      else if (video && action === "rewind") video.currentTime = Math.max(0, video.currentTime - 5);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   if (view.kind === "select") return <SelectScreen cmd={view.cmd} onPick={onPickStoryline} onExit={onExit} />;
 
   const { cmd } = view; // beat | choices
@@ -253,6 +300,7 @@ export function GameScreen({
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
+  keyState.current = { clickable, onAdvance };
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
@@ -311,7 +359,7 @@ export function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={s.hud}>
-        <span style={s.hint}>{stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
+        <span style={s.hint}>{paused ? t.paused : stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
           {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}
@@ -329,6 +377,11 @@ export function GameScreen({
           {onGallery ? (
             <button type="button" style={s.iconBtn} title={t.galleryOpen} aria-label={t.galleryOpen} onClick={onGallery}>
               <GalleryIcon />
+            </button>
+          ) : null}
+          {onSettings ? (
+            <button type="button" style={s.iconBtn} title={t.settings} aria-label={t.settings} onClick={onSettings}>
+              <SettingsIcon />
             </button>
           ) : null}
           {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}

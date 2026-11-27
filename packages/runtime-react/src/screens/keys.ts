@@ -42,3 +42,18 @@ export function useEntrance(target: RefObject<HTMLElement | null>, enabled = tru
     return () => anim.cancel();
   }, [target, enabled]);
 }
+
+/** 游戏画面快捷键的判定（A8）：纯函数，便于单测「选择卡出现时不误触发」 */
+export type GameKeyAction = "pause" | "forward" | "rewind" | "advance" | null;
+
+export function gameKeyAction(
+  e: { key: string; code?: string; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+  ctx: { view: "select" | "beat" | "choices" | "end"; suspended: boolean; targetTag?: string; editable?: boolean; video: boolean; clickable: boolean },
+): GameKeyAction {
+  if (ctx.suspended || ctx.view !== "beat" || e.altKey || e.ctrlKey || e.metaKey) return null;
+  if (ctx.editable || (ctx.targetTag && /^(INPUT|TEXTAREA|SELECT)$/.test(ctx.targetTag))) return null;
+  if (e.key === " " || e.code === "Space") return ctx.targetTag === "BUTTON" ? null : "pause";
+  if (e.key === "ArrowRight") return ctx.video ? "forward" : ctx.clickable ? "advance" : null;
+  if (e.key === "ArrowLeft") return ctx.video ? "rewind" : null;
+  return null;
+}

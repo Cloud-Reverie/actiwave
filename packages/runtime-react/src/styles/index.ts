@@ -13,6 +13,7 @@ import { galleryStyles } from "./gallery";
 import { styleKit, type Styles } from "./kit";
 import { menuCompact, menuStyles } from "./menu";
 import { selectCompact, selectStyles } from "./select";
+import { settingsCompact, settingsStyles } from "./settings";
 import { stageCompact, stageStyles } from "./stage";
 import { subtitleCompact, subtitleStyles } from "./subtitle";
 import { titleCompact, titleStyles } from "./title";
@@ -20,7 +21,7 @@ import { titleCompact, titleStyles } from "./title";
 export { mergeStyles, styleKit, type StyleKit, type Styles } from "./kit";
 export { SYSTEM_STYLES } from "./system";
 
-const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, galleryStyles];
+const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, galleryStyles, settingsStyles];
 
 export function makePlayerStyles(t: PlayerTokens): Styles {
   const kit = styleKit(t);
@@ -35,4 +36,5 @@ export const compactOverrides: Styles = {
   ...choicesCompact,
   ...selectCompact,
   ...endCompact,
+  ...settingsCompact,
 };

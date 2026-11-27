@@ -27,7 +27,9 @@ import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
 import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
+import { SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
+import { usePrefs } from "./prefs";
 import { viewOf, type Screen, type View } from "./view";
 
 /**
@@ -71,7 +73,11 @@ interface Rewatch {
 export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
   const { bundle, kit: frozenKit } = useAdoptedBundle(published);
-  const t = useMemo(() => stringsFor(locale), [locale]);
+  // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
+  const [prefs, updatePrefs] = usePrefs();
+  const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
+  const t = useMemo(() => stringsFor(activeLocale), [activeLocale]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
     [saveStorage, bundle.meta.title],
@@ -82,7 +88,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const [hasSave, setHasSave] = useState(false);
   /** 存档停在哪（主菜单「上次停在」）：读到的存档或最近一次落盘的状态 */
   const [savedAt, setSavedAt] = useState<{ storylineId?: string; position: { shot: string } | null } | null>(null);
-  const [muted, setMuted] = useState(false);
+  const muted = prefs.muted;
   const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -297,8 +303,20 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   // 配音时压低 BGM(ADR-058 ducking):语音播放期间降到 25%,结束恢复
   const [voiceActive, setVoiceActive] = useState(false);
   useEffect(() => {
-    if (audioRef.current) audioRef.current.volume = voiceActive ? 0.25 : 1;
-  }, [voiceActive]);
+    // 压低比例相对玩家设的音乐音量
+    if (audioRef.current) audioRef.current.volume = prefs.bgmVolume * (voiceActive ? 0.25 : 1);
+  }, [voiceActive, prefs.bgmVolume]);
+
+  // Esc 打开 / 关闭设置(A8)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setSettingsOpen((o) => !o);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const restart = useCallback(() => {
     // 只清自动存档;剧情回廊的进度保留
@@ -384,6 +402,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           storylineCount={bundle.storylines.length}
           resume={hasSave ? resumeOf(savedAt, bundle) : null}
           hasNew={galleryOn && hasNewEndings(progress)}
+          onSettings={() => setSettingsOpen(true)}
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
@@ -396,7 +415,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           muted={muted}
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
-          onToggleMute={() => setMuted((m) => !m)}
+          onToggleMute={() => updatePrefs({ muted: !muted })}
+          suspended={settingsOpen}
+          voiceVolume={prefs.voiceVolume}
+          onSettings={() => setSettingsOpen(true)}
           onExit={rewatch ? endRewatch : onExit}
           onGallery={galleryOn && !rewatch ? openGallery : undefined}
           onAdvance={() => send({ type: "ADVANCE" })}
@@ -416,6 +438,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
         />
       ) : null}
+      {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {debug ? debug({ state, setVar }) : null}
       {banner ? (
         <div style={SYSTEM_STYLES.banner} onClick={() => setBanner(null)}>

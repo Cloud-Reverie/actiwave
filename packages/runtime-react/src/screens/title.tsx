@@ -24,10 +24,12 @@ export interface TitleScreenProps {
   resume?: { storyline?: string; shot?: string } | null;
   /** 回廊里有还没看过的新结局：入口显示新内容角标 */
   hasNew?: boolean;
+  /** 打开设置（A8） */
+  onSettings?: () => void;
 }
 
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
-function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: TitleScreenProps) {
+function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings }: TitleScreenProps) {
   const s = useS();
   const t = useStrings();
   return (
@@ -48,6 +50,11 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: Title
           {onGallery ? (
             <button type="button" style={s.menuBtn} onClick={onGallery}>
               {t.gallery}
+            </button>
+          ) : null}
+          {onSettings ? (
+            <button type="button" style={s.menuBtn} onClick={onSettings}>
+              {t.settings}
             </button>
           ) : null}
           {onExit ? (
@@ -89,6 +96,13 @@ const EndingIcon = () => (
     <circle cx="20" cy="20" r="13" />
     <circle cx="20" cy="20" r="7" />
     <path d="M20 7v-2M20 35v-2M7 20h-2M35 20h-2" />
+  </Icon>
+);
+const SettingsIcon = () => (
+  <Icon size={26}>
+    <circle cx="20" cy="20" r="17" />
+    <circle cx="20" cy="20" r="4.5" />
+    <path d="M20 10v3M20 27v3M10 20h3M27 20h3M13 13l2.2 2.2M24.8 24.8l2.2 2.2M13 27l2.2-2.2M24.8 15.2l2.2-2.2" />
   </Icon>
 );
 const ExitIcon = () => (
@@ -178,16 +192,24 @@ function ResumeBlock({ hasSave, resume, onStart, onLoad, align }: Pick<TitleScre
   );
 }
 
-function SystemBar({ onExit }: Pick<TitleScreenProps, "onExit">) {
+function SystemBar({ onExit, onSettings }: Pick<TitleScreenProps, "onExit" | "onSettings">) {
   const s = useS();
   const t = useStrings();
-  if (!onExit) return null;
+  if (!onExit && !onSettings) return null;
   return (
     <div style={s.menuSys}>
-      <button type="button" style={s.menuSysBtn} onClick={onExit}>
-        <ExitIcon />
-        {t.exit}
-      </button>
+      {onSettings ? (
+        <button type="button" style={s.menuSysBtn} onClick={onSettings}>
+          <SettingsIcon />
+          {t.settings}
+        </button>
+      ) : null}
+      {onExit ? (
+        <button type="button" style={s.menuSysBtn} onClick={onExit}>
+          <ExitIcon />
+          {t.exit}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -202,7 +224,7 @@ function MenuTitle(props: TitleScreenProps) {
     <div style={{ ...s.layer, ...s.menuLayer }}>
       <Cover meta={meta} />
       <div style={s.menuFade} />
-      <SystemBar onExit={props.onExit} />
+      <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
       <div style={s.menuLeft}>
         <h1 style={s.menuTitle}>{meta.title}</h1>
         {info ? <p style={s.menuMeta}>{info}</p> : null}
@@ -237,7 +259,7 @@ function PosterTitle(props: TitleScreenProps) {
     <div style={{ ...s.layer, ...s.menuLayer }}>
       <Cover meta={meta} />
       <div style={s.posterFade} />
-      <SystemBar onExit={props.onExit} />
+      <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
       <div style={s.posterHead}>
         <h1 style={s.posterTitle}>{meta.title}</h1>
         {info ? <p style={s.menuMeta}>{info}</p> : null}
