@@ -59,7 +59,7 @@ Project
 
 - `VariableDecl`：`number` / `boolean` / `string`，可选 `min`/`max`；可挂在实体上（如 `顾晚秋.好感度`），运行时键为 `${entity}.${key}`。
 - `VarEffect`：`set` 或 `add`（数值按声明范围截断）。
-- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项的 `condition` 字段为预留，运行时不求值。
+- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项可带出现条件 `condition`（ADR-057，运行时求值）：不满足时按 `lockedDisplay` 置灰（缺省，显示 `lockedHint`）或隐藏。
 
 ## 选角卡（selection）
 
