@@ -4,6 +4,7 @@ import {
   checkpointFor,
   deserialize,
   emptyProgress,
+  hasNewEndings,
   mergeProgress,
   newGame,
   normalizeGallery,
@@ -16,6 +17,7 @@ import {
   type PlayBundle,
   type PlayProgress,
 } from "@actiwave/runtime-core";
+import { exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { LayoutContext, usePlayerLayout } from "./layout";
@@ -78,6 +80,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const [state, setState] = useState<EngineState | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [hasSave, setHasSave] = useState(false);
+  /** 存档停在哪（主菜单「上次停在」）：读到的存档或最近一次落盘的状态 */
+  const [savedAt, setSavedAt] = useState<{ storylineId?: string; position: { shot: string } | null } | null>(null);
   const [muted, setMuted] = useState(false);
   const [autoPlay, setAutoPlay] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
@@ -90,7 +94,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const galleryFrom = useRef<Screen>("title");
 
   useEffect(() => {
-    void Promise.resolve(storage.load()).then((s) => setHasSave(Boolean(s)));
+    void Promise.resolve(storage.load()).then((s) => {
+      setHasSave(Boolean(s));
+      setSavedAt(s ?? null);
+    });
   }, [storage]);
 
   // 游玩进度:跨会话保留;读到时与本次会话已记的合并
@@ -126,7 +133,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       // 选角未完成=游戏未开始,不落盘:避免「选角画面退出→加载存档→又要选人物」,
       // 也避免误点「开始游戏」把已有真进度覆盖成选角状态
       if (next.state.phase !== "select_storyline") {
-        void Promise.resolve(storage.save(serialize(next.state))).then(() => setHasSave(true));
+        void Promise.resolve(storage.save(serialize(next.state))).then(() => {
+          setHasSave(true);
+          setSavedAt(next.state);
+        });
       }
     },
     [storage],
@@ -200,7 +210,15 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const openGallery = useCallback(() => {
     galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;
     setScreen("gallery");
-  }, [screen]);
+    // 打开过回廊：之前达成的结局不再算「新内容」
+    const cur = progressRef.current;
+    if (hasNewEndings(cur)) {
+      const next = { ...cur, galleryOpenedAt: new Date().toISOString() };
+      progressRef.current = next;
+      setProgress(next);
+      void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
+    }
+  }, [screen, storage]);
 
   /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
   const continueFromGallery = useCallback(() => {
@@ -280,7 +298,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   const restart = useCallback(() => {
     // 只清自动存档;剧情回廊的进度保留
-    void Promise.resolve(storage.clear()).then(() => setHasSave(false));
+    void Promise.resolve(storage.clear()).then(() => {
+      setHasSave(false);
+      setSavedAt(null);
+    });
     setState(null);
     setView(null);
     setScreen("title");
@@ -290,6 +311,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const s = usePlayerStyles(bundle.theme, layout.compact);
   const kit = useResolvedKit(bundle.theme, frozenKit);
   const skinInfo = usePlayerSkinInfo(bundle.theme);
+  const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (
@@ -353,6 +375,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onLoad={() => void load()}
           onGallery={galleryOn ? openGallery : undefined}
           onExit={onExit}
+          exploration={explored}
+          storylineCount={bundle.storylines.length}
+          resume={hasSave ? resumeOf(savedAt, bundle) : null}
+          hasNew={galleryOn && hasNewEndings(progress)}
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}

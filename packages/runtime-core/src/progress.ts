@@ -23,6 +23,14 @@ export interface PlayProgress {
   checkpoints: Record<string, EngineState>;
   /** 看完过的拍 `${shotId}#${beatIndex}`：重玩时这些拍的视频可以点击跳过（整改计划阶段 4）；旧进度缺省为空 */
   seenBeats: string[];
+  /** 上次打开剧情回廊的时间（ISO）：之后达成的结局在主菜单显示「新内容」角标（ADR-061）；旧进度缺省 */
+  galleryOpenedAt?: string;
+}
+
+/** 有没有回廊里还没看过的新结局 */
+export function hasNewEndings(progress: PlayProgress): boolean {
+  const opened = progress.galleryOpenedAt;
+  return progress.endings.some((e) => !opened || e.at > opened);
 }
 
 /** 看过的拍的键 */
@@ -46,7 +54,8 @@ export function normalizeProgress(input: unknown): PlayProgress {
       if (s && typeof s === "object" && (s as EngineState).schemaVersion === 1 && (s as EngineState).position) checkpoints[k] = s as EngineState;
     }
   }
-  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats) };
+  const galleryOpenedAt = typeof v.galleryOpenedAt === "string" ? { galleryOpenedAt: v.galleryOpenedAt } : {};
+  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats), ...galleryOpenedAt };
 }
 
 /** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
@@ -65,8 +74,14 @@ export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayP
     endings: [...endings].map(([shot, at]) => ({ shot, at })).sort((a, b) => a.at.localeCompare(b.at)),
     checkpoints: { ...other.checkpoints, ...primary.checkpoints },
     seenBeats: union(primary.seenBeats, other.seenBeats),
+    ...latest(primary.galleryOpenedAt, other.galleryOpenedAt),
   };
 }
+
+const latest = (a?: string, b?: string) => {
+  const v = a && b ? (a > b ? a : b) : (a ?? b);
+  return v ? { galleryOpenedAt: v } : {};
+};
 
 function nodeOfShot(line: PlayStoryline, shotId: string) {
   return line.graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);

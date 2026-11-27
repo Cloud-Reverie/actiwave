@@ -18,6 +18,7 @@ const PAGE_REGISTRIES: Partial<Record<PlayerSlot, Partial<Record<string, unknown
 /** 已实现的基础件：按钮由 PlayerButton 统一渲染所有名牌外形与纹样包端饰（A5） */
 const RENDERED_PARTS = {
   button: (ornament?: string) => playerSlotValues("button", ornament),
+  badge: (ornament?: string) => playerSlotValues("badge", ornament),
 };
 
 /** 纹样包里所有追加的名牌与角标都要检查（就绪是按纹样包算的） */
@@ -48,7 +49,7 @@ describe("版式注册表与就绪闸门一致（ADR-061 补充七）", () => {
     }
   });
 
-  it("没有注册表的槽位（基础件）：只有渲染好的取值就绪——按钮已整类实现（PlayerButton），面板、角标等仍只有现状", () => {
+  it("没有注册表的槽位（基础件）：只有渲染好的取值就绪——按钮（PlayerButton）与新内容角标（NewBadge）已整类实现，面板等仍只有现状", () => {
     for (const slot of PLAYER_SLOTS.filter((s) => !(s in PAGE_REGISTRIES))) {
       for (const ornament of ORNAMENTS) {
         const expected = slot in RENDERED_PARTS ? RENDERED_PARTS[slot as keyof typeof RENDERED_PARTS](ornament) : [BASE_PLAYER_KIT[slot]];

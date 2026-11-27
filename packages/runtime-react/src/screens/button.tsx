@@ -6,8 +6,8 @@ import { useSkinInfo } from "../styles-context";
 import { glyphPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
 
-/** 按钮状态：normal 常态、active 悬停或键盘焦点、locked 条件未满足 */
-export type ButtonState = "normal" | "active" | "locked";
+/** 按钮状态：normal 常态、active 悬停或键盘焦点、primary 主按钮（常驻强调填充）、locked 条件未满足 */
+export type ButtonState = "normal" | "active" | "primary" | "locked";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -80,7 +80,7 @@ function ShapedButton({
   const base = packPlaque?.base ?? value;
   const cap = packPlaque?.cap;
   const locked = state === "locked";
-  const active = state === "active";
+  const active = state === "active" || state === "primary";
   const ground = active ? t.accent : alpha(t.surface, Math.min(1, (locked ? 0.55 : 0.8) + t.surfaceBoost));
   const line = locked ? alpha(t.hl, 0.55) : t.hl;
   const ink = active ? t.onAccent : locked ? t.inkMute : t.ink;

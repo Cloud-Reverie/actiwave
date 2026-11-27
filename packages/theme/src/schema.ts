@@ -77,6 +77,9 @@ const PLAYER_READY_DEFAULT = {
   subtitle: { values: ["box", "caption", "strip"] },
   choices: { values: ["card", "row", "grid"] },
   button: { values: PLAYER_BUTTONS, pack: true },
+  // A6：主菜单与新内容角标
+  title: { values: ["panel", "menu", "poster"] },
+  badge: { values: PLAYER_BADGES, pack: true },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

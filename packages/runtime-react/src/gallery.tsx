@@ -12,6 +12,7 @@ import { buildScrollModel, computeDepth, type ChoiceEdge, type ScrollModel } fro
 import { DEFAULT_THEME, normalizeTheme } from "@actiwave/theme";
 import { ScrollBackdrop, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
+import { choiceEdgesOf, nodeOfShot } from "./story";
 import type { Styles } from "./player-styles";
 
 export interface GalleryScreenProps {
@@ -43,29 +44,6 @@ interface LineView {
   endings: { nodeId: string; shotId: string }[];
   sceneCount: number;
   seenCount: number;
-}
-
-const nodeOfShot = (graph: Graph, shotId: string) =>
-  graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
-
-/**
- * 选择卡选项的跳转 → 选择线（与编辑器 `choice:${optionId}` 一致）。
- * gated：带出现条件的选项（ADR-057）对应的选择线 id，与守卫边一样，只经由它们到达的幕算未解锁。
- */
-function choiceEdgesOf(bundle: PlayBundle, graph: Graph): { edges: ChoiceEdge[]; gated: Set<string> } {
-  const out: ChoiceEdge[] = [];
-  const gated = new Set<string>();
-  for (const node of graph.nodes) {
-    if (node.kind !== "shot") continue;
-    for (const card of bundle.shots[node.shot]?.choices ?? []) {
-      for (const o of card.options) {
-        const to = o.goto ? nodeOfShot(graph, o.goto) : undefined;
-        if (to) out.push({ id: `choice:${o.id}`, from: node.id, to: to.id, label: o.label });
-        if (to && o.condition) gated.add(`choice:${o.id}`);
-      }
-    }
-  }
-  return { edges: out, gated };
 }
 
 function buildLineView(

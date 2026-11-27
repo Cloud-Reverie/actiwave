@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme, type PlayerKit } from "@actiwave/theme";
+import type { Exploration } from "../exploration";
+import { makePlayerStyles } from "../styles";
+import { SkinContext, StylesContext } from "../styles-context";
+import { PlayerKitContext } from "./registry";
+import { TitleScreen, type TitleScreenProps } from "./title";
+
+const tang = normalizeTheme(getPreset("tang")!.theme);
+const e: Exploration = { percent: 46, shotsVisited: 9, shotsTotal: 14, endingsReached: 2, endingsTotal: 4, linesWalked: 2, linesTotal: 3 };
+const noop = () => undefined;
+
+function render(kit: Partial<PlayerKit>, props: Partial<TitleScreenProps>) {
+  const tokens = derivePlayerTokens(tang);
+  return renderToStaticMarkup(
+    <StylesContext.Provider value={makePlayerStyles(tokens)}>
+      <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
+        <SkinContext.Provider value={{ tokens, ornament: tang.ornament }}>
+          <TitleScreen meta={{ title: "上元灯楼" }} hasSave={false} onStart={noop} onLoad={noop} {...props} />
+        </SkinContext.Provider>
+      </PlayerKitContext.Provider>
+    </StylesContext.Provider>,
+  );
+}
+
+describe("主菜单（A6）", () => {
+  for (const title of ["menu", "poster"] as const) {
+    it(`${title}：有存档时主按钮是「继续」，上方写停在哪，另有「重新开始」；探索度与作品信息`, () => {
+      const html = render({ title, button: "tang-cloud", badge: "tang-plum" }, { hasSave: true, resume: { storyline: "裴照线", shot: "灯楼之下" }, exploration: e, storylineCount: 3, onGallery: noop, hasNew: true });
+      expect(html).toContain("继续");
+      expect(html).toContain("上次停在 · 裴照线 · 「灯楼之下」");
+      expect(html).toContain("重新开始");
+      expect(html).toContain("46%");
+      expect(html).toContain("3 条剧情线 · 14 幕 · 4 种结局");
+      expect(html).toContain("2 / 4");
+      expect(html).toContain('aria-label="有新内容"');
+    });
+
+    it(`${title}：没有存档时主按钮是「开始游戏」；没开回廊时不显示入口`, () => {
+      const html = render({ title }, { exploration: e });
+      expect(html).toContain("开始游戏");
+      expect(html).not.toContain("重新开始");
+      expect(html).not.toContain("剧情回廊");
+    });
+  }
+
+  it("panel（现状）不显示探索度与角标", () => {
+    const html = render({}, { exploration: e, hasNew: true, onGallery: noop });
+    expect(html).not.toContain("46%");
+    expect(html).not.toContain("有新内容");
+  });
+});

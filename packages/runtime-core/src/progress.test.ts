@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { varKeyOf, type Beat } from "@actiwave/dsl";
 import { deserialize, newGame, serialize, transition, type EngineEvent, type EngineState, type PlayBundle } from "./engine";
-import { checkpointFor, emptyProgress, mergeProgress, normalizeProgress, recordProgress, seenBeatKey, type PlayProgress } from "./progress";
+import { checkpointFor, emptyProgress, hasNewEndings, mergeProgress, normalizeProgress, recordProgress, seenBeatKey, type PlayProgress } from "./progress";
 
 const beat = (id: string): Beat => ({ id, durationMs: 1000, description: id, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
 
@@ -100,6 +100,17 @@ describe("recordProgress", () => {
     expect(progress.seenBeats).toContain(seenBeatKey("s1", 0));
     expect(normalizeProgress({ version: 1, visitedShots: ["s1"] }).seenBeats).toEqual([]);
     expect(mergeProgress({ ...emptyProgress(), seenBeats: ["a#0"] }, { ...emptyProgress(), seenBeats: ["b#1"] }).seenBeats.sort()).toEqual(["a#0", "b#1"]);
+  });
+
+  it("新结局角标：上次打开回廊之后达成的结局算新；读写与合并保留较晚的打开时间", () => {
+    const p = { ...emptyProgress(), endings: [{ shot: "e1", at: "2026-11-27T10:00:00Z" }] };
+    expect(hasNewEndings(emptyProgress())).toBe(false);
+    expect(hasNewEndings(p)).toBe(true);
+    expect(hasNewEndings({ ...p, galleryOpenedAt: "2026-11-27T11:00:00Z" })).toBe(false);
+    expect(normalizeProgress({ ...p, galleryOpenedAt: "2026-11-27T11:00:00Z" }).galleryOpenedAt).toBe("2026-11-27T11:00:00Z");
+    expect(normalizeProgress({ ...p, galleryOpenedAt: 3 })).not.toHaveProperty("galleryOpenedAt");
+    expect(mergeProgress({ ...p, galleryOpenedAt: "2026-11-27T09:00:00Z" }, { ...p, galleryOpenedAt: "2026-11-27T11:00:00Z" }).galleryOpenedAt).toBe("2026-11-27T11:00:00Z");
+    expect(mergeProgress(emptyProgress(), emptyProgress())).not.toHaveProperty("galleryOpenedAt");
   });
 
   it("结局只记首次达成时间，重玩累积", () => {

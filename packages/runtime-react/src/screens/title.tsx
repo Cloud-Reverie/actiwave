@@ -1,7 +1,11 @@
 "use client";
+import { useState, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { useStrings } from "../i18n";
-import { useS } from "../styles-context";
+import type { Exploration } from "../exploration";
+import { fill, useStrings } from "../i18n";
+import { useS, useSkinInfo } from "../styles-context";
+import { NewBadge } from "./badge";
+import { PlayerButton } from "./button";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 标题画面的数据（所有版式共用） */
@@ -12,6 +16,14 @@ export interface TitleScreenProps {
   onLoad: () => void;
   onGallery?: () => void;
   onExit?: () => void;
+  /** 探索度（menu / poster 显示；panel 不用） */
+  exploration?: Exploration;
+  /** 剧情线数（作品信息行） */
+  storylineCount?: number;
+  /** 存档停在哪（「继续」上方一行） */
+  resume?: { storyline?: string; shot?: string } | null;
+  /** 回廊里有还没看过的新结局：入口显示新内容角标 */
+  hasNew?: boolean;
 }
 
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
@@ -20,11 +32,7 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: Title
   const t = useStrings();
   return (
     <div style={{ ...s.layer, ...s.titleLayer }}>
-      {meta.coverUrl ? (
-        <img src={meta.coverUrl} alt={meta.title} style={s.cover} />
-      ) : (
-        <div style={s.coverFallback} />
-      )}
+      <Cover meta={meta} />
       <div style={s.titlePanel}>
         <h1 style={s.gameTitle}>{meta.title}</h1>
         {meta.synopsis ? <p style={s.synopsis}>{meta.synopsis}</p> : null}
@@ -53,7 +61,203 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: Title
   );
 }
 
-export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { panel: PanelTitle };
+function Cover({ meta }: { meta: PlayBundle["meta"] }) {
+  const s = useS();
+  return meta.coverUrl ? <img src={meta.coverUrl} alt={meta.title} style={s.cover} /> : <div style={s.coverFallback} />;
+}
+
+// ---------- 平台线性图标（随强调色上色，不属于纹样包） ----------
+
+function Icon({ children, size = 30 }: { children: ReactNode; size?: number }) {
+  const { tokens } = useSkinInfo();
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 40 40" fill="none" stroke={tokens.hl} strokeWidth={1.6} style={{ flexShrink: 0 }}>
+      {children}
+    </svg>
+  );
+}
+const ScrollIcon = () => (
+  <Icon>
+    <rect x="8" y="10" width="24" height="20" rx="2" />
+    <circle cx="8" cy="20" r="3" />
+    <circle cx="32" cy="20" r="3" />
+    <path d="M13 17h14M13 22h9" />
+  </Icon>
+);
+const EndingIcon = () => (
+  <Icon>
+    <circle cx="20" cy="20" r="13" />
+    <circle cx="20" cy="20" r="7" />
+    <path d="M20 7v-2M20 35v-2M7 20h-2M35 20h-2" />
+  </Icon>
+);
+const ExitIcon = () => (
+  <Icon size={26}>
+    <circle cx="20" cy="20" r="17" />
+    <path d="M18 13h-5v14h5M21 15l5 5-5 5M26 20h-11" />
+  </Icon>
+);
+
+/** 作品信息行：剧情线数 · 幕数 · 结局数 */
+function metaLine(t: ReturnType<typeof useStrings>, e: Exploration | undefined, lines: number | undefined): string | null {
+  if (!e || e.shotsTotal === 0) return null;
+  return lines && lines > 1
+    ? fill(t.menuMeta, { lines, scenes: e.shotsTotal, endings: e.endingsTotal })
+    : fill(t.menuMetaSingle, { scenes: e.shotsTotal, endings: e.endingsTotal });
+}
+
+function resumeLine(t: ReturnType<typeof useStrings>, resume: TitleScreenProps["resume"]): string | null {
+  if (!resume?.shot) return null;
+  return [t.resumeAt, resume.storyline, `「${resume.shot}」`].filter(Boolean).join(" · ");
+}
+
+/** 探索度条：进度 + 结局菱形（已达成实心） */
+function ExploreBar({ e }: { e: Exploration }) {
+  const s = useS();
+  const t = useStrings();
+  const marks = Math.min(e.endingsTotal, 6);
+  return (
+    <div style={s.menuExplore}>
+      <div style={s.menuExploreHead}>
+        <span>{t.explored}</span>
+        <span style={s.menuExplorePct}>{e.percent}%</span>
+      </div>
+      <div style={s.menuBar} role="progressbar" aria-label={t.explored} aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.percent}>
+        <div style={{ ...s.menuBarFill, width: `${e.percent}%` }} />
+        {Array.from({ length: marks }, (_, i) => (
+          <div key={i} style={{ ...(i < e.endingsReached ? s.menuBarMarkOn : s.menuBarMark), left: `calc(${((i + 1) / marks) * 100}% - 7px)` }} />
+        ))}
+      </div>
+      <p style={s.menuExploreText}>
+        {[fill(t.exploredScenes, { a: e.shotsVisited, b: e.shotsTotal }), e.linesTotal > 1 ? fill(t.exploredLines, { a: e.linesWalked, b: e.linesTotal }) : null, fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </div>
+  );
+}
+
+function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; label: string; count?: string; badge?: boolean; onClick: () => void }) {
+  const s = useS();
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      style={hover ? s.menuEntryHover : s.menuEntry}
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+    >
+      {icon}
+      <span style={s.menuEntryLabel}>{label}</span>
+      {badge ? <NewBadge /> : null}
+      {count ? <span style={s.menuEntryCount}>{count}</span> : null}
+    </button>
+  );
+}
+
+/** 主按钮「继续 / 开始游戏」与「重新开始」 */
+function ResumeBlock({ hasSave, resume, onStart, onLoad, align }: Pick<TitleScreenProps, "hasSave" | "resume" | "onStart" | "onLoad"> & { align: "end" | "center" }) {
+  const s = useS();
+  const t = useStrings();
+  const line = hasSave ? resumeLine(t, resume) : null;
+  return (
+    <div style={{ ...s.menuResume, alignItems: align === "end" ? "flex-end" : "center" }}>
+      {line ? <p style={s.menuResumeText}>{line}</p> : null}
+      <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn, ...s.menuContinueRounded }} shapedStyle={s.menuContinue!} onClick={hasSave ? onLoad : onStart}>
+        {hasSave ? t.resume : t.start}
+      </PlayerButton>
+      {hasSave ? (
+        <button type="button" style={s.menuNewGame} onClick={onStart}>
+          {t.newGame}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function SystemBar({ onExit }: Pick<TitleScreenProps, "onExit">) {
+  const s = useS();
+  const t = useStrings();
+  if (!onExit) return null;
+  return (
+    <div style={s.menuSys}>
+      <button type="button" style={s.menuSysBtn} onClick={onExit}>
+        <ExitIcon />
+        {t.exit}
+      </button>
+    </div>
+  );
+}
+
+/** menu：封面左侧压暗，左栏作品名与竖排入口，左下探索度，右下「继续」（唐·宫阙设计稿） */
+function MenuTitle(props: TitleScreenProps) {
+  const { meta, onGallery, exploration: e, storylineCount, hasNew } = props;
+  const s = useS();
+  const t = useStrings();
+  const info = metaLine(t, e, storylineCount);
+  return (
+    <div style={{ ...s.layer, ...s.menuLayer }}>
+      <Cover meta={meta} />
+      <div style={s.menuFade} />
+      <SystemBar onExit={props.onExit} />
+      <div style={s.menuLeft}>
+        <h1 style={s.menuTitle}>{meta.title}</h1>
+        {info ? <p style={s.menuMeta}>{info}</p> : null}
+        {onGallery ? (
+          <nav aria-label={t.gallery} style={s.menuNav}>
+            <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} />
+            {e && e.endingsTotal > 0 ? (
+              <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
+            ) : null}
+          </nav>
+        ) : null}
+      </div>
+      {e && e.shotsTotal > 0 ? (
+        <div style={s.menuExploreDock}>
+          <ExploreBar e={e} />
+        </div>
+      ) : null}
+      <div style={s.menuResumeDock}>
+        <ResumeBlock {...props} align="end" />
+      </div>
+    </div>
+  );
+}
+
+/** poster：整幅封面，作品名居中压在上方，底部一排按钮与一行探索度 */
+function PosterTitle(props: TitleScreenProps) {
+  const { meta, onGallery, exploration: e, storylineCount, hasNew } = props;
+  const s = useS();
+  const t = useStrings();
+  const info = metaLine(t, e, storylineCount);
+  return (
+    <div style={{ ...s.layer, ...s.menuLayer }}>
+      <Cover meta={meta} />
+      <div style={s.posterFade} />
+      <SystemBar onExit={props.onExit} />
+      <div style={s.posterHead}>
+        <h1 style={s.posterTitle}>{meta.title}</h1>
+        {info ? <p style={s.menuMeta}>{info}</p> : null}
+      </div>
+      <div style={s.posterDock}>
+        <ResumeBlock {...props} align="center" />
+        {onGallery ? (
+          <div style={s.posterLinks}>
+            <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} />
+            {e && e.endingsTotal > 0 ? (
+              <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { panel: PanelTitle, menu: MenuTitle, poster: PosterTitle };
 
 export function TitleScreen(props: TitleScreenProps) {
   const Layout = useScreenLayout("title", TITLE_LAYOUTS);

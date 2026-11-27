@@ -132,7 +132,7 @@ describe("就绪闸门：只有已实现的版式参与解析与复制", () => {
 
 describe("resolvePlayerSkin", () => {
   beforeAll(markAllReady);
-  afterAll(resetPlayerReady);
+  afterAll(() => resetPlayerReady());
 
   it("没有主题：现状套装，不带纹样包", () => {
     expect(resolvePlayerSkin(null)).toEqual({ kit: BASE_PLAYER_KIT });
@@ -176,7 +176,7 @@ describe("文化纹样包的套装", () => {
 
 describe("ownTheme：变成作品自己的一份", () => {
   beforeAll(markAllReady);
-  afterAll(resetPlayerReady);
+  afterAll(() => resetPlayerReady());
   const ref: ThemeSpec = { ...withPack(), source: "preset", preset: "test-ref", name: "引用测试" };
 
   it("从预设复制：换成自有来源、记下 basedOn、写入完整套装与新 id", () => {

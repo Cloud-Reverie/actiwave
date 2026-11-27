@@ -74,7 +74,8 @@ describe("adoptFrozenSkin（玩家端）", () => {
       const { theme, kit } = adoptFrozenSkin(published, skin);
       expect(normalizeTheme(theme).plaque).toBe(plaqueId);
       expect(getOrnament(theme!.ornament)?.corner).toEqual(saved.corner);
-      expect(kit?.title).toBe("panel");
+      expect(skin.kit.title).not.toBe("poster");
+      expect(kit?.title).toBe(skin.kit.title);
     } finally {
       Object.assign(tangPack, saved);
       resetPlayerReady();

@@ -102,7 +102,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
   - 就绪表登记 `subtitle: caption | strip`、`choices: row | grid`、`button` 全部取值与纹样包名牌；唐·宫阙的字幕、选项、按钮随之生效。
   - 验证：组件单测（2、3、4 个选项 × 三种版式、带锁选项、rounded 无形状层、紧凑触控 ≥ 40 px）；主题包配色对比度单测；截图矩阵除唐·宫阙外 48 项零差异，唐·宫阙旁白、对白、选择卡共 12 张逐张看过后更新基线（标题、结局、回廊、选角不变）。
 
-### A6 主菜单与探索度（M，计划 1.3）
+### A6 主菜单与探索度（M，计划 1.3，2026-11-27 完成）
 
 - 改动：
   - `packages/story-map`：把 `model.ts` 里的可达性遍历提成纯函数 `reachableShots(graph, start)`，`buildScrollModel` 改用它。
@@ -110,6 +110,13 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
   - `screens/title.tsx` 注册 `menu` 与 `poster`；入口为剧情回廊、图鉴（第二期之前不显示）、结局收藏；「继续」下方显示存档所在分镜标题。
 - 测试：`reachableShots` 与现有回廊结果一致（拿现有测试数据对比）；探索度在「走完全部分支」时为 100%，有不可达分镜的作品也能到 100%。
 - 完成标准：《上元灯楼》在唐·宫阙下主菜单与设计稿一致；无主题作品仍是原来的标题面板。
+- 落地：
+  - `story-map/src/reach.ts`：`reachFrom`（广度优先，回廊回溯路线也用它）与 `reachableShots(graph, choices)`；`buildScrollModel` 改用 `reachFrom`。
+  - `runtime-react/src/exploration.ts`：`exploration(progress, bundle)`（分母为各剧情线可达分镜并集、含结局；「幕」不含结局；剧情线按走过的连线或回放点计）与 `resumeOf(save, bundle)`；选择线工具移到 `src/story.ts` 与回廊共用。
+  - `PlayProgress.galleryOpenedAt` 与 `hasNewEndings`：上次打开回廊之后达成的结局在主菜单显示新内容角标（`NewBadge`，`dot` 或纹样包角标），打开回廊后清除。
+  - `screens/title.tsx` 注册 `menu`（左栏作品名、信息行、剧情回廊与结局收藏入口，左下探索度条带结局菱形，右下「上次停在」与主按钮「继续 / 开始游戏」、「重新开始」，右上退出）与 `poster`（整幅封面、居中作品名、底部按钮与入口）；平台线性图标随强调色。结局收藏暂时打开剧情回廊（回廊底部即结局收藏）。图鉴入口第二期再加。
+  - 就绪表登记 `title: panel | menu | poster`、`badge` 全部取值。
+  - 验证：`reachableShots` 与回廊「未接入区」一致；探索度单测（0%、走完全部分支 100%、有走不到的分镜也能到 100%、多线并集）；主菜单 SSR 单测；试衣间走完一条线回到主菜单，探索度、结局菱形、梅花角标正确，打开回廊后角标消失；截图矩阵除唐·宫阙外零差异，唐·宫阙 4 张标题图看过后更新基线。
 
 ### A7 结局页（S，计划 1.4）
 

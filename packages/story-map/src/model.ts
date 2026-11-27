@@ -4,6 +4,7 @@
  */
 import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
 import { conditionText, stableEdgeKeys } from "./keys";
+import { reachFrom } from "./reach";
 import { autoLayout, LAYER_GAP, SLOT_GAP, type LayoutMap } from "./layout";
 import { NORMAL, pointAt, routeOrthogonal, roundedPath, type End, type Point, type Rect, type Side } from "./route";
 
@@ -170,21 +171,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
   // ---------- 可达性与路线 ----------
   const outs = new Map<string, number[]>();
   links.forEach((e, i) => outs.set(e.from, [...(outs.get(e.from) ?? []), i]));
-  const via = new Map<string, number>();
-  const reachable = new Set<string>();
-  if (start) {
-    reachable.add(start.id);
-    const queue = [start.id];
-    for (let h = 0; h < queue.length; h++) {
-      for (const i of outs.get(queue[h]!) ?? []) {
-        const to = links[i]!.to;
-        if (reachable.has(to)) continue;
-        reachable.add(to);
-        via.set(to, i);
-        queue.push(to);
-      }
-    }
-  }
+  const { reachable, via } = reachFrom(start?.id, links);
   const routeEdges = new Set<number>();
   const route: string[] = [];
   if (focus && reachable.has(focus)) {
