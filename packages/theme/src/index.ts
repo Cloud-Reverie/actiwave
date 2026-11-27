@@ -5,4 +5,5 @@ export * from "./derive";
 export * from "./ornaments";
 export * from "./player";
 export * from "./skin";
+export * from "./frozen";
 export * from "./ai";

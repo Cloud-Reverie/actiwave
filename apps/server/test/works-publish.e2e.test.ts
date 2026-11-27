@@ -227,6 +227,13 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it("前置:作品用一份基于唐·宫阙的自有主题(ADR-061 补充六)", async () => {
+    await pg`update c_projects set theme = ${pg.json({ version: 1, id: "t_original00000000", name: "唐 · 微调", source: "custom", basedOn: "tang",
+      mode: "dark", palette: { bg: "#1b1512", ink: "#f1e6d2", primary: "#d6a650", exit: "#9c7a3c", idle: "#5a4a3e", accent: "#c0392b" },
+      frame: "chamfer", plaque: "tang-cloud", track: { style: "double", meander: true }, ending: "tang-baoxiang", marker: "seal",
+      backdrop: { cover: 0.35, blur: 18, wash: 0.6, texture: "tang-palace" }, font: "serif", ornament: "tang-palace" })} where id = ${projectId}`;
+  });
+
   it("publish → v1;works 列表/详情/Bundle 匿名可访", async () => {
     const pub = await app.inject(await freshEditRequest(app, {
       method: "POST",
@@ -250,6 +257,13 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     const bundle = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/latest/bundle` });
     expect(bundle.statusCode).toBe(200);
     expect(bundle.json().bundle.selection.candidates).toHaveLength(2); // 信封 {version,bundle}(存档按版本隔离)
+    // 发布固化(ADR-061 补充五):皮肤快照带整套版式与纹样包图形,与主题同时出现
+    const { theme, skin } = bundle.json().bundle;
+    expect(theme).toMatchObject({ ornament: "tang-palace", plaque: "tang-cloud", id: "t_original00000000" });
+    expect(skin.kit).toMatchObject({ title: "panel", subtitle: "box", choices: "card" });
+    expect(skin.pack).toMatchObject({ id: "tang-palace", version: 1 });
+    expect(skin.pack.plaques["tang-cloud"]).toBeTruthy();
+    expect(skin.pack).not.toHaveProperty("sources");
     const bundleV1 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/1/bundle` });
     expect(bundleV1.statusCode).toBe(200);
     const bundleV9 = await app.inject({ method: "GET", url: `/api/works/${projectId}/versions/9/bundle` });
@@ -266,6 +280,12 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(remix.statusCode).toBe(201);
     const cards = await pg`select name from c_codex_entities where project_id=${remix.json().projectId}`;
     expect(cards.map(c=>c.name)).not.toContain("未发布秘密人物");
+    // 改编带上原作主题,复制成改编作品自己的一份(新 id,ADR-061 补充六)
+    const [copy] = await pg`select theme from c_projects where id=${remix.json().projectId}`;
+    expect(copy!.theme).toMatchObject({ source: "custom", basedOn: "tang", ornament: "tang-palace", plaque: "tang-cloud" });
+    expect(copy!.theme.id).toMatch(/^t_[0-9a-f]{16}$/);
+    expect(copy!.theme.id).not.toBe("t_original00000000");
+    expect(Object.keys(copy!.theme.player)).toHaveLength(12);
     expect((await pg`select count(*)::int as n from c_projects`)[0]!.n).toBe(before[0]!.n+1);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(true);
     const list = (await app.inject({ method: "GET", url: "/api/works?limit=50" })).json();

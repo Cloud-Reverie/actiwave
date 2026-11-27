@@ -143,6 +143,9 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
   it("试玩数据带主题、回廊设置、编辑器排布与缩略图;没有排布时省略", async () => {
     let play = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: auth })).json();
     expect(play.theme).toMatchObject({ name: "霓虹", source: "preset", preset: "neon", version: 1 });
+    // 皮肤快照与主题同时出现;霓虹没有纹样包,只有版式(ADR-061 补充五)
+    expect(play.skin.kit).toMatchObject({ title: "panel", subtitle: "box", choices: "card" });
+    expect(play.skin).not.toHaveProperty("pack");
     expect(play.gallery).toEqual({ enabled: false, spoiler: "names" });
     expect(play.shots[shotId].thumbUrl).toBe(frameUrl);
     expect(play.shots[endId]).not.toHaveProperty("thumbUrl");

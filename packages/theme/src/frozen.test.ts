@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { tangPack } from "./packs/tang";
+import { getOrnament, listOrnaments } from "./ornaments";
+import { getPreset } from "./presets";
+import { BASE_PLAYER_KIT, DEFAULT_THEME, normalizeTheme, type ThemeSpec } from "./schema";
+import { adoptFrozenSkin, freezePlayerSkin, isFrozenOrnamentPack } from "./frozen";
+import { resolvePlayerSkin } from "./skin";
+
+const tang = (): ThemeSpec => normalizeTheme(getPreset("tang")!.theme);
+/** 模拟发布包存库再读出 */
+const roundTrip = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+describe("freezePlayerSkin（发布时）", () => {
+  it("带纹样包：整套版式 + 纹样包完整图形快照，不含文化小注与来源", () => {
+    const skin = freezePlayerSkin(tang());
+    expect(skin.kit).toEqual(resolvePlayerSkin(tang()).kit);
+    expect(skin.pack?.id).toBe("tang-palace");
+    expect(skin.pack?.version).toBe(1);
+    expect(skin.pack).not.toHaveProperty("note");
+    expect(skin.pack).not.toHaveProperty("sources");
+    expect(skin.pack?.plaques).toEqual(tangPack.plaques);
+    expect(roundTrip(skin)).toEqual(skin);
+    expect(isFrozenOrnamentPack(skin.pack)).toBe(true);
+  });
+
+  it("不带纹样包：只有版式", () => {
+    expect(freezePlayerSkin(normalizeTheme({ ...DEFAULT_THEME, source: "custom" }))).toEqual({ kit: BASE_PLAYER_KIT });
+  });
+});
+
+describe("adoptFrozenSkin（玩家端）", () => {
+  it("快照登记为「id@版本」，主题改指向它；创作端的纹样包列表不出现快照", () => {
+    const { theme, kit } = adoptFrozenSkin(tang(), roundTrip(freezePlayerSkin(tang())));
+    expect(theme?.ornament).toBe("tang-palace@1");
+    expect(getOrnament("tang-palace@1")?.plaques).toEqual(tangPack.plaques);
+    expect(kit).toEqual(BASE_PLAYER_KIT);
+    expect(listOrnaments().map((p) => p.id)).not.toContain("tang-palace@1");
+    expect(normalizeTheme(theme)).toEqual(theme);
+  });
+
+  it("纹样包升级（改图形、改套装、删掉作品用到的取值）后，已发布作品仍按发布时渲染", () => {
+    const published = tang();
+    const skin = roundTrip(freezePlayerSkin(published));
+    const [plaqueId] = Object.keys(tangPack.plaques!);
+    expect(published.plaque).toBe(plaqueId);
+    const saved = { plaques: tangPack.plaques, adds: tangPack.adds, kit: tangPack.kit, corner: tangPack.corner };
+    try {
+      // 代码升级：名牌改名、角花换图、套装改版
+      tangPack.plaques = { "tang-cloud-v2": tangPack.plaques![plaqueId!]! };
+      tangPack.adds = { ...tangPack.adds, plaque: ["tang-cloud-v2"] };
+      tangPack.corner = { shapes: [{ d: "M0,0L10,10", stroke: "primary" }] };
+      tangPack.kit = { title: "poster" };
+
+      // 没有快照：作品的名牌取值失效、套装跟着变
+      expect(normalizeTheme(published).plaque).not.toBe(plaqueId);
+      expect(resolvePlayerSkin(published).kit.title).toBe("poster");
+
+      // 有快照：一切照旧
+      const { theme, kit } = adoptFrozenSkin(published, skin);
+      expect(normalizeTheme(theme).plaque).toBe(plaqueId);
+      expect(getOrnament(theme!.ornament)?.corner).toEqual(saved.corner);
+      expect(kit?.title).toBe("panel");
+    } finally {
+      Object.assign(tangPack, saved);
+    }
+  });
+
+  it("没有快照、快照不合格或对不上主题时忽略快照，按现行纹样包渲染", () => {
+    const theme = tang();
+    const skin = roundTrip(freezePlayerSkin(theme));
+    expect(adoptFrozenSkin(theme, undefined)).toEqual({ theme });
+    expect(adoptFrozenSkin(theme, { pack: skin.pack })).toEqual({ theme });
+    expect(adoptFrozenSkin(theme, { ...skin, pack: { ...skin.pack, id: "ukiyoe" } })).toEqual({ theme });
+    const dirty = roundTrip(skin);
+    dirty.pack!.corner = { shapes: [{ d: "M0,0<script>", fill: "ink" }] };
+    expect(adoptFrozenSkin(theme, dirty)).toEqual({ theme });
+    expect(adoptFrozenSkin(undefined, skin)).toEqual({ theme: undefined });
+  });
+
+  it("版式快照里的非法值回落现状", () => {
+    const theme = tang();
+    const skin = { ...roundTrip(freezePlayerSkin(theme)), kit: { title: "nope", subtitle: "caption", weird: "x" } };
+    expect(adoptFrozenSkin(theme, skin).kit).toEqual({ ...BASE_PLAYER_KIT, subtitle: "caption" });
+  });
+
+  it("没选纹样包的主题：只取版式，主题不变", () => {
+    const theme = normalizeTheme({ ...DEFAULT_THEME, source: "custom", player: { choices: "row" } });
+    const adopted = adoptFrozenSkin(theme, roundTrip(freezePlayerSkin(theme)));
+    expect(adopted.theme).toBe(theme);
+    expect(adopted.kit?.choices).toBe("row");
+  });
+});

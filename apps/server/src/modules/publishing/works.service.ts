@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Project, validateProject } from '@actiwave/dsl';
 import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
+import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
 import { storage } from '../../infra/storage';
@@ -12,6 +14,13 @@ import type { PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { remixIdentifiers } from './remix-source';
+
+/** 改编带上原作主题:引用预设原样保留;自有主题复制成改编作品自己的一份(新 id,ADR-061 补充六) */
+function remixTheme(raw: unknown): ThemeSpec | null {
+  if (raw === undefined || raw === null) return null;
+  const theme = normalizeTheme(raw);
+  return theme.source === 'preset' ? theme : ownTheme(theme, themeIdFrom(randomUUID()));
+}
 const publicFields = {
   id: cProjects.id, ownerId: cProjects.ownerId, authorNickname: users.nickname, allowRemix: cProjects.allowRemix,
   status: cProjects.status, visibility: cProjects.visibility, remixSource: cProjects.remixSource,
@@ -112,7 +121,7 @@ export class WorksService {
       if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
-        coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false,
+        coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
         remixSource: { projectId: workId, sourceVersion, title: source.project.title, authorId: src.ownerId, authorNickname: author?.nickname ?? '' } });
       for (const a of source.assets) {
         const refs = source.files.filter(f => f.assetId === a.id);

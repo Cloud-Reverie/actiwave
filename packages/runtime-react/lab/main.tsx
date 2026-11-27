@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import type { PlayProgress, SaveData } from "@actiwave/runtime-core";
-import { getPreset, type ThemeSpec } from "@actiwave/theme";
+import { freezePlayerSkin, getPreset, normalizeTheme, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
 
@@ -11,6 +11,7 @@ import { EXTREME_THEME, labBundle } from "./fixture";
  * - spoiler：hidden | names | open（回廊剧透档位）
  * - cast=1：开局多一个选角画面
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）
+ * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -40,7 +41,8 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const bundle = labBundle({ theme, spoiler, cast: params.get("cast") === "1" });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1" });
+const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: freezePlayerSkin(normalizeTheme(theme)) } : base;
 const storage = memoryStorage();
 
 createRoot(document.getElementById("root")!).render(

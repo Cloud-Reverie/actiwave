@@ -1,0 +1,88 @@
+/**
+ * 发布固化（ADR-061 补充五、播放器皮肤执行计划 A3）。
+ *
+ * 发布时（服务端）：freezePlayerSkin 把解析好的整套版式、所选纹样包的完整图形数据写进发布包的 skin；
+ * 玩家端：adoptFrozenSkin 把快照登记进冻结表（键「id@版本」），让主题改指向这份快照，并给出发布时的版式。
+ * 于是纹样包代码以后怎么升级（改图形、改套装、删取值），已发布的作品都按发布时的样子渲染，重新发布才更新。
+ *
+ * 快照由我们的代码从可信的纹样包生成，不接受作者或 AI 输入；读入时仍做一遍形状检查，不合格就忽略快照，
+ * 按现行纹样包渲染（与没有快照的老发布包相同）。
+ */
+import { frozenOrnamentKey, getOrnament, registerFrozenOrnament, type OrnamentPack } from "./ornaments";
+import { BASE_PLAYER_KIT, PLAYER_SLOTS, playerSlotValues, type PlayerKit, type ThemeSpec } from "./schema";
+import { resolvePlayerSkin } from "./skin";
+
+/** 纹样包快照：渲染需要的全部数据，不含文化小注与资料来源 */
+export type FrozenOrnamentPack = Omit<OrnamentPack, "note" | "sources">;
+
+/** 发布包里的播放器皮肤 */
+export interface FrozenPlayerSkin {
+  /** 发布时解析出的整套版式 */
+  kit: PlayerKit;
+  /** 发布时所用纹样包的快照；主题没选纹样包时缺省 */
+  pack?: FrozenOrnamentPack;
+}
+
+/** 发布时调用：主题 → 皮肤快照（纯数据，可直接 JSON 序列化） */
+export function freezePlayerSkin(theme: ThemeSpec): FrozenPlayerSkin {
+  const { kit } = resolvePlayerSkin(theme);
+  const pack = getOrnament(theme.ornament);
+  if (!pack) return { kit };
+  const { note: _note, sources: _sources, ...data } = pack;
+  return { kit, pack: JSON.parse(JSON.stringify(data)) as FrozenOrnamentPack };
+}
+
+/** SVG 路径只允许命令字母、数字与分隔符 */
+const PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+\-eE]*$/;
+const PACK_ID_RE = /^[a-z0-9-]{1,32}$/;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** 快照里所有 d 字段都是合法路径、没有可执行内容 */
+function pathsClean(value: unknown): boolean {
+  if (Array.isArray(value)) return value.every(pathsClean);
+  if (!isObject(value)) return typeof value !== "string" || !/[<>]/.test(value);
+  return Object.entries(value).every(([key, v]) => (key === "d" ? typeof v === "string" && PATH_RE.test(v) : pathsClean(v)));
+}
+
+export function isFrozenOrnamentPack(value: unknown): value is FrozenOrnamentPack {
+  return (
+    isObject(value) &&
+    typeof value.id === "string" &&
+    PACK_ID_RE.test(value.id) &&
+    typeof value.version === "number" &&
+    Number.isInteger(value.version) &&
+    value.version >= 1 &&
+    typeof value.name === "string" &&
+    isObject(value.adds) &&
+    pathsClean(value)
+  );
+}
+
+export interface AdoptedSkin {
+  /** 改指向冻结快照的主题；没有可用快照时就是传入的主题 */
+  theme: ThemeSpec | undefined;
+  /** 发布时的版式；没有可用快照时缺省（调用方按主题现算） */
+  kit?: PlayerKit;
+}
+
+/** 玩家端调用：发布包里的 theme + skin → 按发布时的样子渲染所需的主题与版式 */
+export function adoptFrozenSkin(theme: ThemeSpec | undefined, skin: unknown): AdoptedSkin {
+  if (!theme || !isObject(skin) || !isObject(skin.kit)) return { theme };
+  let adopted = theme;
+  if (skin.pack !== undefined) {
+    if (!isFrozenOrnamentPack(skin.pack)) return { theme };
+    // 快照对应的就是主题里的纹样包；对不上说明数据被改过，放弃快照
+    if (skin.pack.id !== theme.ornament) return { theme };
+    const key = registerFrozenOrnament({ ...skin.pack, note: "", sources: [] });
+    adopted = { ...theme, ornament: key };
+  }
+  const raw = skin.kit as Record<string, unknown>;
+  const kit: PlayerKit = { ...BASE_PLAYER_KIT };
+  for (const slot of PLAYER_SLOTS) {
+    const value = raw[slot];
+    if (typeof value === "string" && playerSlotValues(slot, adopted.ornament).includes(value)) kit[slot] = value;
+  }
+  return { theme: adopted, kit };
+}
+

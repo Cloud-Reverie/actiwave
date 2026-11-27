@@ -112,6 +112,11 @@ export function ornamentLabel(pack: OrnamentPack | undefined, slot: OrnamentSlot
 }
 
 const registry = new Map<string, OrnamentPack>();
+/**
+ * 冻结表（ADR-061 补充五）：玩家端从发布包读出的纹样包快照，键为「id@版本」。
+ * getOrnament 能查到，listOrnaments 不列出（样式面板等创作端只看现行纹样包）。
+ */
+const frozen = new Map<string, OrnamentPack>();
 
 /** 注册纹样包；id 重复时覆盖（便于开发期热更新） */
 export function registerOrnament(pack: OrnamentPack): void {
@@ -119,7 +124,17 @@ export function registerOrnament(pack: OrnamentPack): void {
 }
 
 export function getOrnament(id: string | undefined): OrnamentPack | undefined {
-  return id ? registry.get(id) : undefined;
+  return id ? (registry.get(id) ?? frozen.get(id)) : undefined;
+}
+
+/** 冻结快照的键：发布时的纹样包 id 与版本 */
+export const frozenOrnamentKey = (pack: { id: string; version: number }) => `${pack.id}@${pack.version}`;
+
+/** 登记发布包里的纹样包快照（id 改为「id@版本」），返回这个键；同键重复登记时以最后一次为准 */
+export function registerFrozenOrnament(pack: OrnamentPack): string {
+  const key = frozenOrnamentKey(pack);
+  frozen.set(key, { ...pack, id: key });
+  return key;
 }
 
 export function listOrnaments(): OrnamentPack[] {

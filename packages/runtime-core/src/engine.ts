@@ -24,7 +24,7 @@ import {
   type VarValue,
   type VariableDecl,
 } from "@actiwave/dsl";
-import type { ThemeSpec } from "@actiwave/theme";
+import type { FrozenPlayerSkin, ThemeSpec } from "@actiwave/theme";
 
 export const ENGINE_VERSION = "0.1.0";
 export const SUPPORTED_SCHEMA_VERSION = SCHEMA_VERSION;
@@ -130,6 +130,11 @@ export interface PlayBundle {
   shots: Record<string, PlayShot>;
   /** 发布时的作品主题；缺省按凌波渲染（读取时用 @actiwave/theme normalizeTheme） */
   theme?: ThemeSpec;
+  /**
+   * 发布时的播放器皮肤（ADR-061 补充五）：整套版式与纹样包图形快照，与 theme 同时出现。
+   * 玩家端用 adoptFrozenSkin 读入，纹样包代码升级不影响已发布作品；旧包没有，按 theme 现算。
+   */
+  skin?: FrozenPlayerSkin;
   gallery?: PlayGallery;
 }
 

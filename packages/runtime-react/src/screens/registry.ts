@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ComponentType } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { BASE_PLAYER_KIT, normalizeTheme, resolvePlayerSkin, type PlayerKit, type PlayerSlot } from "@actiwave/theme";
+import { adoptFrozenSkin, BASE_PLAYER_KIT, normalizeTheme, resolvePlayerSkin, type PlayerKit, type PlayerSlot } from "@actiwave/theme";
 
 /**
  * 版式注册表（ADR-061、播放器皮肤执行计划 A1/A2）：每个页面槽位一张「版式值 → 组件」表，
@@ -10,9 +10,22 @@ import { BASE_PLAYER_KIT, normalizeTheme, resolvePlayerSkin, type PlayerKit, typ
  */
 export const PlayerKitContext = createContext<PlayerKit>(BASE_PLAYER_KIT);
 
-/** 主题 → 整套版式（发布包里的主题可能是旧数据，先归一化） */
-export function useResolvedKit(theme: PlayBundle["theme"] | null | undefined): PlayerKit {
-  return useMemo(() => resolvePlayerSkin(theme ? normalizeTheme(theme) : null).kit, [theme]);
+/**
+ * 发布包 → 按发布时的样子渲染（ADR-061 补充五）：有皮肤快照时登记冻结的纹样包、主题改指向它，
+ * 并给出发布时的版式；没有快照（旧包、草稿试玩以外的老数据）时原样返回。
+ * 必须是播放器的第一个 hook：后面的样式与回廊都按改指向后的主题查纹样包。
+ */
+export function useAdoptedBundle(bundle: PlayBundle): { bundle: PlayBundle; kit?: PlayerKit } {
+  return useMemo(() => {
+    const adopted = adoptFrozenSkin(bundle.theme, bundle.skin);
+    if (!adopted.kit) return { bundle };
+    return { bundle: adopted.theme === bundle.theme ? bundle : { ...bundle, theme: adopted.theme }, kit: adopted.kit };
+  }, [bundle]);
+}
+
+/** 主题 → 整套版式：有发布时的版式就用它，否则按主题现算（发布包里的主题可能是旧数据，先归一化） */
+export function useResolvedKit(theme: PlayBundle["theme"] | null | undefined, frozen?: PlayerKit): PlayerKit {
+  return useMemo(() => frozen ?? resolvePlayerSkin(theme ? normalizeTheme(theme) : null).kit, [theme, frozen]);
 }
 
 export function usePlayerKit(): PlayerKit {

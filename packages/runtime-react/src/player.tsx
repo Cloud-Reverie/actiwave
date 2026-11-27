@@ -24,7 +24,7 @@ import { StylesContext, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
-import { PlayerKitContext, useResolvedKit } from "./screens/registry";
+import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
 import { TitleScreen } from "./screens/title";
 import { viewOf, type Screen, type View } from "./view";
 
@@ -66,7 +66,9 @@ interface Rewatch {
   paused: { state: EngineState | null; view: View | null };
 }
 
-export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, debug }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug }: ActiwavePlayerProps) {
+  // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
+  const { bundle, kit: frozenKit } = useAdoptedBundle(published);
   const t = useMemo(() => stringsFor(locale), [locale]);
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
@@ -286,7 +288,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, 
 
   const layout = usePlayerLayout();
   const s = usePlayerStyles(bundle.theme, layout.compact);
-  const kit = useResolvedKit(bundle.theme);
+  const kit = useResolvedKit(bundle.theme, frozenKit);
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (

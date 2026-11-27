@@ -342,7 +342,8 @@ export const cAssets = pgTable(
 
 export interface PublicationSource {
   formatVersion: 1;
-  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null };
+  /** theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题) */
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; theme?: unknown };
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
   shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
   storylines: Array<{ slug: string; title: string; doc: unknown; version: number }>;

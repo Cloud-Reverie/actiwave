@@ -31,7 +31,7 @@ import {
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
 import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
-import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
+import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
 import type {
@@ -61,6 +61,9 @@ const beatVideoPromptAISchema = z.object({
   shotPrompt: z.string().min(1).max(20000),
   motionPrompt: z.string().min(1).max(20000),
 });
+
+/** 发布包里的主题与皮肤快照(两者同时出现) */
+const themeAndSkin = (theme: ThemeSpec) => ({ theme, skin: freezePlayerSkin(theme) });
 
 @Injectable()
 export class ProjectsService {
@@ -1295,8 +1298,9 @@ export class ProjectsService {
       ...(selection ? { selection } : {}),
       storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}) })),
       shots: playShots,
-      // 主题与回廊设置随发布快照固化:玩家端重新发布后才更新(ADR-053)
-      ...(row.theme ? { theme: normalizeTheme(row.theme) } : {}),
+      // 主题与回廊设置随发布快照固化:玩家端重新发布后才更新(ADR-053);
+      // 皮肤(版式与纹样包图形快照)一并固化,纹样包代码升级不影响已发布作品(ADR-061 补充五)
+      ...(row.theme ? themeAndSkin(normalizeTheme(row.theme)) : {}),
       gallery: normalizeGallery(row.gallery),
     };
   }
@@ -1374,7 +1378,8 @@ export class ProjectsService {
     for (const asset of allAssets) if (asset.kind === 'video' && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
     const source: PublicationSource = { formatVersion: 1,
-      project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId },
+      project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
+        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}) },
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
