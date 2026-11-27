@@ -181,6 +181,13 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 改动：`@actiwave/db` 新增事件表（先写表定义）→ `@actiwave/api` 事件契约 → 服务端公开接收接口（限流、单条体积上限、丢弃不属于已发布作品的事件）→ 播放器上报钩子（网页端开启，导出 App 关闭）→ 按天聚合与原始事件清理任务；站内隐私说明补一段。
 - 测试：接口对非法作品、超限请求的拒绝；播放器在导出 App 里不发请求；聚合任务单测。
 - 完成标准：**最好比 1A 早一周上线**，先攒一段改版前的基线数据；赶不上也不卡 1A。
+- 落地（2026-11-27）：
+  - 表 `c_play_events` / `c_play_daily`（迁移 0034），聚合与清理在 `@actiwave/db/telemetry`，agent 每小时跑一次（`apps/agent/src/jobs/play-rollup.ts`）。
+  - 契约 `PlayEventBatchSchema` 与 `worksPlayEventsEndpoint`；服务端 `PlayEventsService`（限频、体积、已发布校验）；路由不进请求日志（P-97）。
+  - 播放器 `onTelemetry` + 纯函数 `telemetryOfStep`；网页 `lib/play-telemetry.ts`（攒批、keepalive、尊重「请勿追踪」与 GPC，开发模式双挂载不丢事件）；导出 App 与草稿试玩不传回调。
+  - 隐私说明：站内原本没有隐私页，新增 `/privacy`「游玩数据说明」，只写埋点与本机存储两部分，页脚加入口。完整的隐私政策另需法务口径。
+  - 测试：`play-events.e2e.test.ts`（写入字段、丢弃未发布、400/413/429、聚合幂等与当天不算、清理）、`telemetry.test.ts`、`play-telemetry.test.ts`。本地在播放页走了一遍：加载时长、开始、进入分镜、打开回廊都入库，每次打开播放页一个新会话。
+  - 实现细节与 ADR-062 的差异（选择卡停留随 `choice` 上报、首屏加载由宿主量）已写进 ADR-062 落地段。
 
 ### A13 1A 验收与上线（S，计划 1.10）
 

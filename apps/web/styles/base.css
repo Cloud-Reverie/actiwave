@@ -374,3 +374,23 @@ body {
   border-color: var(--wave);
   color: var(--wave);
 }
+
+/* ---------- 游玩数据说明(ADR-062) ---------- */
+
+.privacy-page {
+  max-width: 760px;
+  line-height: 1.75;
+}
+
+.privacy-page h2 {
+  margin-top: 28px;
+  font-size: 18px;
+}
+
+.privacy-page ul {
+  padding-left: 1.2em;
+}
+
+.site-footer a {
+  color: inherit;
+}

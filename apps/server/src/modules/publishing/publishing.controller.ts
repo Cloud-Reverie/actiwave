@@ -1,10 +1,13 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, HttpException, Param, Post, Query, Req } from "@nestjs/common";
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import { RemixInputSchema, WorksListQuerySchema, type WorksListQuery } from "@actiwave/api";
+import { PlayEventBatchSchema, RemixInputSchema, WorksListQuerySchema, type PlayEventBatch, type WorksListQuery } from "@actiwave/api";
 import type { WorkManifest, WorksBundleEnvelope, WorksDetail, WorksListItem, WorksRemixResponse } from "@actiwave/api";
 import { Public } from "../../common/decorators/public.decorator";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { clientIp } from "../../common/client-ip";
+import { PLAY_EVENTS_MAX_BYTES, PlayEventsService } from "./play-events.service";
 import { WorksService } from "./works.service";
 
 /**
@@ -15,7 +18,10 @@ import { WorksService } from "./works.service";
  */
 @Controller("works")
 export class WorksController {
-  constructor(private readonly works: WorksService) {}
+  constructor(
+    private readonly works: WorksService,
+    private readonly playEvents: PlayEventsService,
+  ) {}
 
   /** 公开列表(SSR 首页;不透明游标分页) */
   @Public()
@@ -56,6 +62,21 @@ export class WorksController {
     @Param("version") version: string,
   ): Promise<WorkManifest> {
     return this.works.workManifest(id, version);
+  }
+
+  /**
+   * 游玩埋点上报(ADR-062):匿名;先查体积与限频再校验内容;不属于已发布作品的事件静默丢弃。
+   * 请求日志里不记这条路由(app.module autoLogging),来源 IP 只在内存里做限频摘要。
+   */
+  @Public()
+  @Post(":id/events")
+  @HttpCode(204)
+  async reportPlayEvents(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @Req() req: FastifyRequest, @Body() body: unknown): Promise<void> {
+    const length = Number(req.headers["content-length"] ?? 0);
+    if (length > PLAY_EVENTS_MAX_BYTES) throw new HttpException("请求体过大", 413);
+    if (!this.playEvents.allow(clientIp(req))) throw new HttpException("上报过于频繁", 429);
+    const batch = new ZodValidationPipe(PlayEventBatchSchema).transform(body) as PlayEventBatch;
+    await this.playEvents.ingest(id, batch);
   }
 
   /** 我要改编:复制公开作品到调用者作品库(创作者;casbin works/* POST) */

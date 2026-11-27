@@ -40,6 +40,19 @@ select id, status, created_at from c_generation_executions where status = 'needs
 
 `c_export_jobs.id` 就是 pg-boss job 的 id；构建机领取到终态任务时会就地完成该 job（P-53）。
 
+游玩统计（ADR-062）：原始事件在 `c_play_events`，保留 30 天；agent 每小时把最近 3 个整天（UTC）重算进 `c_play_daily` 并清理过期原始事件，当天的数据要第二天才进聚合表。
+
+```sql
+-- 某作品近 7 天：开始游玩的会话数、到达各结局的会话数
+select day, type, key, sessions from c_play_daily
+where project_id = '<作品 id>' and type in ('start', 'ending') and day >= current_date - 7 order by day, type, key;
+-- 选择卡平均停留（秒）
+select key as option_id, sum(ms_sum)::float / nullif(sum(ms_count), 0) / 1000 as avg_s
+from c_play_daily where project_id = '<作品 id>' and type = 'choice' group by key;
+-- 今天的原始事件量（看接收是否正常）
+select type, count(*) from c_play_events where created_at >= current_date group by type;
+```
+
 ## 常见情况
 
 | 现象 | 处理 |

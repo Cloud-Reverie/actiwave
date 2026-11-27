@@ -27,6 +27,11 @@
       "types": "./dist/files.d.ts",
       "import": "./dist/files.js",
       "require": "./dist/files.cjs"
+    },
+    "./telemetry": {
+      "types": "./dist/telemetry.d.ts",
+      "import": "./dist/telemetry.js",
+      "require": "./dist/telemetry.cjs"
     }
   },
   "files": [

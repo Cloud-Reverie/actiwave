@@ -22,6 +22,7 @@ import { Public } from "../../common/decorators/public.decorator";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { ClientAppService } from "./client-app.service";
+import { clientIp } from "../../common/client-ip";
 
 const Uuid = new ZodValidationPipe(z.uuid());
 
@@ -126,13 +127,4 @@ export class ClientAppAdminController {
   release(@Param("id", Uuid) id: string): Promise<void> {
     return this.app.releaseTakedown(id);
   }
-}
-
-/** 客户端 IP:优先 Cloudflare 头,其次 X-Forwarded-For 首段(仅用于限频摘要,不落明文) */
-function clientIp(req: FastifyRequest): string {
-  const cf = req.headers["cf-connecting-ip"];
-  if (typeof cf === "string" && cf) return cf;
-  const xff = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-  return first || req.ip;
 }

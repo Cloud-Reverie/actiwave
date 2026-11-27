@@ -28,7 +28,7 @@
 
 **手机适配（ADR-047，方案 A：手机横屏）**：`layout.ts` 按窗口判断两种状态——短边小于 500 px 为紧凑模式（收字号与间距、简介和人物介绍限行、选角卡横排可滑动、文本框与选择卡限高、触控按钮 40 px）；触屏且竖屏且短边小于 600 px 时显示"请将设备横过来"，游戏画面不挂载（计时与视频随之停止，状态保留）。所有界面元素用 `env(safe-area-inset-*)` 让开刘海与横条，宿主页需 `viewport-fit=cover`（站内两个播放页的 `layout.tsx` 已设置）。App 内作品库固定竖屏、进入影游切到横屏、退出再回竖屏：壳层命令 `set_orientation` 调原生接口（Android `Activity.setRequestedOrientation`，iOS 给 App 代理动态加 `application:supportedInterfaceOrientationsForWindow:` 并请求窗口场景旋转，见 `apps/shell/src-tauri/src/orientation.rs`）。iOS Info.plist 须同时声明竖屏与横屏，Android 清单默认 `sensorPortrait`。竖屏提示因此只会在网页上出现。iOS 27 起 iPad 的分屏缩放无法关闭，iPad 上方向锁定可能不生效。
 
-**作品主题（ADR-053）**：样式是内联对象，由 `makePlayerStyles(derivePlayerTokens(bundle.theme))` 生成，经 context 下发；紧凑模式只叠加尺寸覆盖。标题、选角、对白框、选项、菜单、结束画面随主题；横屏提示、读档失败横幅、平台署名位置属于系统层，固定为经典深色。发布包没有主题时使用经典深色播放器。`PlayerTitlePreview` 按 1280 × 720 渲染标题画面再等比缩放，供发布页预览。
+**作品主题（ADR-053）**：样式是内联对象，由 `makePlayerStyles(derivePlayerTokens(bundle.theme))` 生成，经 context 下发；紧凑模式只叠加尺寸覆盖。标题、选角、对白框、选项、菜单、结束画面随主题；横屏提示、读档失败横幅、平台署名位置属于系统层，固定为经典深色。发布包没有主题时使用经典深色播放器。`PlayerTitlePreview` 按 1280 × 720 渲染标题画面再等比缩放，供发布页预览；`PlayerScreenPreview` 用同一画布渲染主菜单、游戏内、选择、结局、设置五页，供样式面板预览（不注册全局键盘、不抢焦点、不播入场动画）。
 
 下一拍视频先整段取成 Blob 再交给 `<video>`，不依赖 `preload`，因此 iOS 上"不播放不预加载"不影响换拍（真机已验证流畅）。
 
@@ -41,6 +41,8 @@
 游玩进度（剧情回廊用）走 `SaveStorage` 的可选方法 `loadProgress / saveProgress`：Web 键 `actiwave.progress.{projectId}`，**不分发布版本**，重新发布后进度仍在，已删除的分镜在回廊里自然不显示；「重新开始」只清自动存档，不清进度。进度里另记上次打开回廊的时间（`galleryOpenedAt`），之后达成的结局在主菜单显示新内容角标。
 
 **玩家偏好（A8）**：音乐与配音音量、静音、界面语言存本机键 `actiwave.prefs`，所有作品共用、与存档和进度分开，网页与导出 App 的壳都用 localStorage，重启后保留；界面语言没设时跟随宿主传入的 `locale`。配音时背景音乐压到当前音乐音量的 25%。设置页入口在标题菜单与游戏内 HUD，Esc 打开或关闭；游戏内快捷键：空格暂停 / 继续（视频、配音与自动推进一起停，换拍自动解除），← → 在视频里快退 / 快进 5 秒、没有视频时 → 推进；选择卡、选角、结局与设置页开着时不响应（方向键留给选项）。
+
+**游玩埋点（ADR-062）**：`ActiwavePlayer` 的可选 `onTelemetry` 回调收到开始游玩（新开局、读档、从回放点重玩）、进入分镜（一幕的第一拍）、做出选择（带选择卡停留毫秒数）、到达结局、打开回廊；回看一幕不记。只有网页播放页传入（`apps/web/lib/play-telemetry.ts` 攒批上报到 `POST /api/works/{id}/events`，加上首屏加载时长）；草稿试玩与导出 App 不传，不上报。
 
 **剧情回廊（ADR-053）**：`GalleryScreen` 是长卷的玩家视图，入口在标题菜单、结束画面、游戏内菜单，作品关闭回廊（发布包 `gallery.enabled = false`）时都不显示。横屏为长卷 + 右侧详情卡 + 底部结局收藏；手机竖屏为 TB 长卷 + 底部抽屉，竖屏提示页上有入口（游戏仍要求横屏）。走过的路按进度里的连线点亮（`buildScrollModel` 的 `walked`），没走过的轨道画虚线，条件闸只显示「需满足条件」。剧透三档（`hidden` / `names` / `open`）控制没走到的幕与结局显示到什么程度。「从这里重玩」把回放点当作存档读入，覆盖自动存档、保留进度；「回看这一幕」不存档、不记进度，离开这一幕即回到回廊并恢复暂离的游戏。回廊的长卷与编辑器共用 `runtime-react/scroll` 组件，作品主题选了纹样包时同样绘出角花、结局章与背景纹理（设计体系 §10.7）。
 

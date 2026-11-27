@@ -1,6 +1,8 @@
 import {
+  bigserial,
   boolean,
   check,
+  date,
   bigint,
   index,
   integer,
@@ -715,6 +717,50 @@ export const cUserBlocks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.blockedUserId] })],
+);
+
+// ---------- 游玩埋点(ADR-062) ----------
+
+/**
+ * 原始游玩事件:匿名,只含作品、发布版本、事件类型、少量参数、端与本机随机生成的游玩会话 id;
+ * 不记账号、IP、设备指纹。按天聚合进 c_play_daily,超过保留期(PLAY_EVENT_RETENTION_DAYS)后删除。
+ * 类型与端是文本列(取值由契约 zod 校验),新增类型不用迁移枚举。
+ */
+export const cPlayEvents = pgTable(
+  "c_play_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    type: text("type").notNull(),
+    /** 事件参数(分镜 id、选项 id、结局 id 等);没有时为空串,便于聚合主键 */
+    key: text("key").notNull().default(""),
+    /** 时长类参数(选择卡停留、首屏加载),毫秒 */
+    ms: integer("ms"),
+    platform: text("platform").notNull(),
+    /** 本机随机生成的游玩会话 id(每次打开播放页一份,不跨作品复用、不落本地存储) */
+    session: text("session").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_play_events_created").on(t.createdAt)],
+);
+
+/** 按天(UTC)聚合:事件数、去重会话数、时长合计与计数(求均值用) */
+export const cPlayDaily = pgTable(
+  "c_play_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    projectId: uuid("project_id").notNull().references(() => cProjects.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    type: text("type").notNull(),
+    key: text("key").notNull().default(""),
+    platform: text("platform").notNull(),
+    events: integer("events").notNull(),
+    sessions: integer("sessions").notNull(),
+    msSum: bigint("ms_sum", { mode: "number" }).notNull().default(0),
+    msCount: integer("ms_count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.projectId, t.version, t.type, t.key, t.platform] }), index("c_play_daily_project").on(t.projectId, t.day)],
 );
 
 export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;

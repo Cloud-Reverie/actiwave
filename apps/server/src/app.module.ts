@@ -35,7 +35,8 @@ import { env } from "./config";
           paths: ["req.headers.authorization", "req.headers.cookie"],
           censor: "[REDACTED]",
         },
-        autoLogging: { ignore: (req) => req.url === "/api/health" },
+        // 埋点上报(ADR-062)也不记:请求日志带来源地址,埋点承诺不记 IP(P-97)
+        autoLogging: { ignore: (req) => req.url === "/api/health" || /^\/api\/works\/[^/?]+\/events(\?|$)/.test(req.url ?? "") },
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),

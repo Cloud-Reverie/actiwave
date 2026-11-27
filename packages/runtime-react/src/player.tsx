@@ -30,6 +30,7 @@ import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/re
 import { SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
+import { telemetryOfStep, type PlayTelemetryEvent } from "./telemetry";
 import { viewOf, type Screen, type View } from "./view";
 
 /**
@@ -54,6 +55,11 @@ export interface ActiwavePlayerProps {
    * 只有创作端试玩页传入;已发布作品和导出 App 不传,行为不变。
    */
   debug?: (api: PlayerDebugApi) => ReactNode;
+  /**
+   * 游玩埋点(ADR-062):开始游玩、进入分镜、做出选择(带停留时长)、到达结局、打开回廊。
+   * 只有网页播放页传入;草稿试玩与导出 App 不传 = 不上报。回看一幕不记。
+   */
+  onTelemetry?: (event: PlayTelemetryEvent) => void;
 }
 
 type VarValue = EngineState["vars"][string];
@@ -70,7 +76,7 @@ interface Rewatch {
   paused: { state: EngineState | null; view: View | null };
 }
 
-export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
   const { bundle, kit: frozenKit } = useAdoptedBundle(published);
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
@@ -100,6 +106,23 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const lastChoiceShot = useRef<string | null>(null);
   /** 从哪个画面进的回廊(返回时回到那里) */
   const galleryFrom = useRef<Screen>("title");
+  // 埋点(ADR-062):宿主回调放进 ref,换回调不重建下面的 callback;选择卡出现的时刻用来算停留时长
+  const telemetryRef = useRef(onTelemetry);
+  telemetryRef.current = onTelemetry;
+  const choicesShownAt = useRef<number | null>(null);
+  const emit = useCallback((events: PlayTelemetryEvent[]) => {
+    for (const e of events) telemetryRef.current?.(e);
+  }, []);
+  /** 记一次引擎步骤;withShots=false 时只更新选择卡计时(读档、回放点续玩不算重新进入分镜) */
+  const track = useCallback(
+    (event: EngineEvent | null, commands: EngineCommand[], withShots = true) => {
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const dwell = event?.type === "SELECT_OPTION" && choicesShownAt.current !== null ? now - choicesShownAt.current : undefined;
+      if (withShots) emit(telemetryOfStep(event, commands, dwell));
+      choicesShownAt.current = commands.some((c) => c.type === "SHOW_CHOICES") ? now : null;
+    },
+    [emit],
+  );
 
   useEffect(() => {
     void Promise.resolve(storage.load()).then((s) => {
@@ -155,9 +178,11 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     const next = newGame(bundle);
     apply(next);
     record(null, { type: "START" }, next.state);
+    emit([{ type: "start", key: "new" }]);
+    track(null, next.commands);
     setRewatch(null);
     setScreen("game");
-  }, [apply, bundle, record]);
+  }, [apply, bundle, emit, record, track]);
 
   const load = useCallback(async () => {
     const save = await Promise.resolve(storage.load());
@@ -168,8 +193,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       return;
     }
     apply(restored);
+    emit([{ type: "start", key: "resume" }]);
+    track(null, restored.commands, false);
     setScreen(restored.state.phase === "ended" ? "ended" : "game");
-  }, [apply, bundle, storage]);
+  }, [apply, bundle, emit, storage, track]);
 
   const endRewatch = useCallback(() => {
     if (!rewatch) return;
@@ -194,10 +221,11 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       }
       apply(next);
       record(state, event, next.state);
+      track(event, next.commands);
       if (event.type === "SELECT_OPTION" && state.position) lastChoiceShot.current = state.position.shot;
       if (next.state.phase === "ended") setScreen("ended");
     },
-    [apply, bundle, endRewatch, record, rewatch, state],
+    [apply, bundle, endRewatch, record, rewatch, state, track],
   );
 
   const setVar = useCallback(
@@ -219,6 +247,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   const openGallery = useCallback(() => {
     galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;
+    if (screen !== "gallery") emit([{ type: "gallery" }]);
     setScreen("gallery");
     // 打开过回廊：之前达成的结局不再算「新内容」
     const cur = progressRef.current;
@@ -228,7 +257,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       setProgress(next);
       void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
     }
-  }, [screen, storage]);
+  }, [emit, screen, storage]);
 
   /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
   const continueFromGallery = useCallback(() => {
@@ -253,9 +282,11 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       if (!restored) return;
       setRewatch(null);
       apply(restored); // 覆盖自动存档:从这一幕接着玩;已体验记录与结局保留在进度里
+      emit([{ type: "start", key: "replay" }]);
+      track(null, restored.commands, false);
       setScreen("game");
     },
-    [apply, fromCheckpoint],
+    [apply, emit, fromCheckpoint, track],
   );
 
   const rewatchShot = useCallback(

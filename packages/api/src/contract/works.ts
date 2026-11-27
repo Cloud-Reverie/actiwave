@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { EXPORT_TARGET_VALUES } from "@actiwave/db";
+import { EXPORT_TARGET_VALUES, PLAY_EVENT_TYPE_VALUES, PLAY_PLATFORM_VALUES } from "@actiwave/db";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**
@@ -164,11 +164,47 @@ export const worksRemixEndpoint = defineEndpoint({
   },
 });
 
+// ---------- 游玩埋点(ADR-062) ----------
+
+export const PlayEventTypeSchema = z.enum(PLAY_EVENT_TYPE_VALUES);
+export type PlayEventType = z.infer<typeof PlayEventTypeSchema>;
+
+/** 单条事件:类型 + 可选参数(分镜 / 选项 / 结局 id)+ 可选时长 */
+export const PlayEventSchema = z.object({
+  type: PlayEventTypeSchema,
+  key: z.string().max(80).optional(),
+  ms: z.number().int().min(0).max(3_600_000).optional(),
+});
+export type PlayEvent = z.infer<typeof PlayEventSchema>;
+
+/** 每次上报至多 PLAY_EVENT_BATCH_MAX 条;session 是播放页本次打开时随机生成的 id */
+export const PLAY_EVENT_BATCH_MAX = 20;
+export const PlayEventBatchSchema = z.object({
+  version: z.number().int().min(1).max(2147483647),
+  session: z.string().regex(/^[A-Za-z0-9_-]{8,40}$/),
+  platform: z.enum(PLAY_PLATFORM_VALUES),
+  events: z.array(PlayEventSchema).min(1).max(PLAY_EVENT_BATCH_MAX),
+});
+export type PlayEventBatch = z.infer<typeof PlayEventBatchSchema>;
+
+export const worksPlayEventsEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/works/{id}/events",
+  summary: "游玩埋点上报(匿名;不属于已发布作品或版本的事件静默丢弃;按来源限频)",
+  tag: "消费端",
+  auth: false,
+  params: { id: z.uuid() },
+  body: PlayEventBatchSchema,
+  successStatus: 204,
+  extraErrors: { 413: "请求体过大", 429: "上报过于频繁" },
+});
+
 export const worksEndpoints: EndpointDef[] = [
   worksListEndpoint,
   worksDetailEndpoint,
   worksBundleEndpoint,
   worksManifestEndpoint,
   worksRemixEndpoint,
+  worksPlayEventsEndpoint,
 ];
 

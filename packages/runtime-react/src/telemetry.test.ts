@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import type { EngineCommand } from "@actiwave/runtime-core";
+import { telemetryOfStep } from "./telemetry";
+
+const beat = (shot: string, beatIndex: number) => ({ type: "RENDER_BEAT", shot, beatIndex, sprites: [], narration: "", dialogue: [] }) as unknown as EngineCommand;
+
+describe("telemetryOfStep", () => {
+  it("只在一幕的第一拍记进入分镜;同幕推进不记", () => {
+    expect(telemetryOfStep({ type: "ADVANCE" }, [beat("s1", 0)])).toEqual([{ type: "shot", key: "s1" }]);
+    expect(telemetryOfStep({ type: "ADVANCE" }, [beat("s1", 2)])).toEqual([]);
+  });
+
+  it("做出选择带停留时长,随后进入的分镜与到达的结局一并记", () => {
+    expect(telemetryOfStep({ type: "SELECT_OPTION", optionId: "o2" }, [beat("s3", 0)], 4231.6)).toEqual([
+      { type: "choice", key: "o2", ms: 4232 },
+      { type: "shot", key: "s3" },
+    ]);
+    expect(telemetryOfStep({ type: "ADVANCE" }, [{ type: "END", endingShot: "e1" }])).toEqual([{ type: "ending", key: "e1" }]);
+  });
+
+  it("没有停留时长时不带 ms", () => {
+    expect(telemetryOfStep({ type: "SELECT_OPTION", optionId: "o1" }, [])).toEqual([{ type: "choice", key: "o1" }]);
+  });
+});

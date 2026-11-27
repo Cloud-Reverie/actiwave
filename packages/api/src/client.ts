@@ -69,6 +69,8 @@ import {
   worksDetailEndpoint,
   worksBundleEndpoint,
   worksManifestEndpoint,
+  worksPlayEventsEndpoint,
+  type PlayEventBatch,
   adminReportsListEndpoint,
   adminReportHandleEndpoint,
   adminTakedownReleaseEndpoint,
@@ -609,6 +611,23 @@ export const api = {
     request("GET", fillPath(worksBundleEndpoint.path, { id, version })).then(
       (d) => d as { version: number; bundle: PlayBundle },
     ),
+  /**
+   * 游玩埋点上报(ADR-062):不带登录令牌(匿名),keepalive 让页面关闭时也能发出;失败静默。
+   * 只由网页播放页调用,导出 App 不上报。
+   */
+  worksPlayEvents: async (id: string, batch: PlayEventBatch): Promise<void> => {
+    try {
+      await fetch(config.baseUrl + fillPath(worksPlayEventsEndpoint.path, { id }), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(batch),
+        keepalive: true,
+        credentials: "omit",
+      });
+    } catch {
+      // 统计数据丢了不影响游玩
+    }
+  },
   // ---------- 移动端作品库相关(ADR-049) ----------
   worksReport: (id: string, input: WorkReportInput): Promise<void> =>
     request("POST", fillPath(worksReportEndpoint.path, { id }), input),

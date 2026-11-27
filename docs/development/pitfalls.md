@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-91),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-97),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -102,6 +102,7 @@
 | P-78 | Web UI 与 React Flow | 断点只看宽度,手机横屏落进桌面布局;跨设备共用的界面开关在手机上盖满屏 | 现行 |
 | P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
 | P-80 | Web UI 与 React Flow | iOS Safari 长按不派发 contextmenu,画布右键菜单在 iPhone 上没有入口 | 现行 |
+| P-97 | NestJS 与服务端 | 请求日志默认记来源地址:承诺不记 IP 的公开接口要从 autoLogging 排除,前端也别走带令牌的通用请求 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -237,6 +238,10 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:AI 生成主题(`work.theme`)在线上连续返回 502,耗时约 25 秒;日志为 `LLM 结构化输出不符 schema`,三套候选的 `palette.exit`、`palette.idle` 都缺失。这个 502 是服务端自己抛的 `BadGatewayException`,经 Cloudflare 透传,不是源站断开。
 - 根因:MiniMax 不支持强制结构化输出,`generateStructured` 只能靠提示词约束,模型看不到 zod schema 里的 `describe`;`jsonFields` 只写了「palette 六色(#rrggbb)」,没列键名,模型按常识猜出 bg/ink/primary/accent 四个,两个项目专有的键(exit、idle)每次都漏。另外该路由的模型(MiniMax-M3)不支持图片输入,附图被静默忽略,只用了文字。
 - 对策:json 技能的 `jsonFields` 说明要把嵌套对象的键名和含义逐个写出,不能只写数量;从属字段在 schema 里设为可选,由服务端推导补齐(主题的 exit/idle 由主色推导,见 `packages/theme/src/ai.ts` 的 `fillSecondaryColors`),别让一个次要字段让整次付费调用作废。
+
+#### P-97 · 请求日志默认记来源地址,「不记 IP」的公开接口要单独排除(2026-11-27)
+- 现象:游玩埋点(ADR-062)承诺不记 IP、不记账号,但表里不存不等于没记:pino 请求日志每条都带 `remoteAddress`,通用 `request()` 还会自动附上登录令牌。
+- 对策:埋点路由在 `app.module.ts` 的 `autoLogging.ignore` 里排除;前端用单独的 `api.worksPlayEvents`(不带令牌、`credentials: "omit"`、keepalive)。限频只用来源 IP 的摘要在进程内存里计数。以后新增同类匿名统计接口照此处理。
 
 ### Node 运行时与模块解析
 

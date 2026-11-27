@@ -7,6 +7,7 @@ export { PlayerScreenPreview, PlayerTitlePreview, type PlayerPreviewSample, type
 export { makePlayerStyles } from "./player-styles";
 export { createLocalStorageSaveStorage, progressKeyOf, type SaveStorage } from "./save";
 export { type PlayerLocale } from "./i18n";
+export { type PlayTelemetryEvent, type PlayTelemetryType } from "./telemetry";
 
 import { ENGINE_VERSION as CORE_ENGINE_VERSION } from "@actiwave/runtime-core";
 
