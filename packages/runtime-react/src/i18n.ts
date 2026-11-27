@@ -85,6 +85,9 @@ const STRINGS = {
     keyEsc: "Esc",
     keyMenu: "打开 / 关闭设置",
     paused: "已暂停 · 空格继续",
+    scrollEnding: "结局",
+    scrollEndingMissing: "结局 · 待补画面",
+    scrollStart: "开始",
   },
   en: {
     lang: "en",
@@ -164,6 +167,9 @@ const STRINGS = {
     keyEsc: "Esc",
     keyMenu: "Open / close settings",
     paused: "Paused · Space to resume",
+    scrollEnding: "Ending",
+    scrollEndingMissing: "Ending · image missing",
+    scrollStart: "Start",
   },
 } as const;
 

@@ -69,6 +69,18 @@ export function ScrollLookProvider({ look, children }: { look: ScrollLook; child
 
 const v = (name: string) => `var(--sc-${name})`;
 
+/**
+ * 长卷上的固定文案：编辑器是中文界面用缺省值；剧情回廊按播放器界面语言传入（A10，英文界面不留中文）。
+ */
+export interface ScrollLabels {
+  ending: string;
+  endingMissing: string;
+  start: string;
+}
+export const ZH_SCROLL_LABELS: ScrollLabels = { ending: "结局", endingMissing: "结局 · 待补画面", start: "开始" };
+export const ScrollLabelsContext = createContext<ScrollLabels>(ZH_SCROLL_LABELS);
+export const useScrollLabels = () => useContext(ScrollLabelsContext);
+
 // ---------- 纹样包 ----------
 
 /** 当前主题选用的纹样包（未选或不存在时为 undefined） */
@@ -389,7 +401,7 @@ export function EndingSeal({
   r = 18,
   state = "normal",
   title,
-  subtitle = "结局",
+  subtitle,
 }: {
   cx: number;
   cy: number;
@@ -399,6 +411,8 @@ export function EndingSeal({
   subtitle?: string;
 }) {
   const { ending } = useScrollLook();
+  const labels = useScrollLabels();
+  subtitle ??= labels.ending;
   const uid = safeId(useId());
   const hollow = state === "missing" || state === "locked" || state === "hidden";
   const core = hollow ? v("frame-missing") : `url(#${uid}e)`;
@@ -696,6 +710,7 @@ export function ScrollNodeGlyph({
   geometry: { startRadius: number; endingRadius: number };
   plaqueFont?: number;
 }) {
+  const labels = useScrollLabels();
   const { rect, center } = node;
   if (node.kind === "start") return <StartMark cx={center.x} cy={center.y} r={geometry.startRadius} />;
   if (node.kind === "ending") {
@@ -708,7 +723,7 @@ export function ScrollNodeGlyph({
           r={geometry.endingRadius}
           state={state}
           title={status?.plaqueText ?? status?.title ?? ""}
-          subtitle={state === "missing" && status?.state === undefined ? "结局 · 待补画面" : "结局"}
+          subtitle={state === "missing" && status?.state === undefined ? labels.endingMissing : labels.ending}
         />
         {status?.marker && <CurrentMarker cx={center.x} bottom={rect.y - 6} text={status.marker} />}
       </g>

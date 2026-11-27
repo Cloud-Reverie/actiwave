@@ -15,6 +15,7 @@ import {
   TrackLabelText,
   TrackPath,
   scrollThemeVars,
+  useScrollLabels,
   useScrollLook,
   type ScrollLook,
   type ScrollNodeStatus,
@@ -170,6 +171,7 @@ const TIER_ORDER: Record<Tier, number> = { idle: 0, exit: 1, route: 2 };
 
 export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProps<S>) {
   const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷" } = props;
+  const labels = useScrollLabels();
   const look: ScrollLook | null = theme === undefined ? null : (theme ?? DEFAULT_THEME);
   const vars = useMemo(() => (look ? scrollThemeVars(theme ?? DEFAULT_THEME) : {}), [look, theme]);
   const box = useRef<HTMLDivElement | null>(null);
@@ -307,7 +309,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
                 key={n.id}
                 role={onSelect ? "button" : undefined}
                 tabIndex={onSelect ? 0 : undefined}
-                aria-label={n.status?.title ?? (n.kind === "start" ? "开始" : n.id)}
+                aria-label={n.status?.title ?? (n.kind === "start" ? labels.start : n.id)}
                 style={{ cursor: onSelect ? "pointer" : undefined, outline: "none" }}
                 onClick={() => select(n.id)}
                 onKeyDown={onKey(n.id)}

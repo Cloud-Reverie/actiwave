@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { checkpointFor, normalizeGallery, type PlayBundle, type PlayProgress, type PlayStoryline } from "@actiwave/runtime-core";
 import { buildScrollModel, computeDepth, type ChoiceEdge, type ScrollModel } from "@actiwave/story-map";
 import { DEFAULT_THEME, normalizeTheme } from "@actiwave/theme";
-import { ScrollBackdrop, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
+import { ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
 import { choiceEdgesOf, nodeOfShot } from "./story";
 import type { Styles } from "./player-styles";
@@ -136,6 +136,7 @@ function buildLineView(
 export function GalleryScreen(props: GalleryScreenProps) {
   const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay } = props;
   const t = useStrings();
+  const scrollLabels = useMemo(() => ({ ending: t.scrollEnding, endingMissing: t.scrollEndingMissing, start: t.scrollStart }), [t]);
   const spoiler = normalizeGallery(bundle.gallery).spoiler;
   const theme = useMemo(() => (bundle.theme ? normalizeTheme(bundle.theme) : DEFAULT_THEME), [bundle.theme]);
   const [lineId, setLineId] = useState(current?.storylineId ?? bundle.storylines[0]?.id);
@@ -172,6 +173,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
     : { top: 72, bottom: 164, left: 0, right: detail ? 392 : 0 };
 
   return (
+    <ScrollLabelsContext.Provider value={scrollLabels}>
     <ScrollThemeScope theme={theme} style={s.galLayer}>
       <div role="region" aria-label={t.gallery} style={{ position: "absolute", inset: 0 }}>
       <ScrollBackdrop coverUrl={bundle.meta.coverUrl} />
@@ -203,6 +205,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
       ) : null}
       </div>
     </ScrollThemeScope>
+    </ScrollLabelsContext.Provider>
   );
 }
 
