@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CULTURE_PACKS } from "./packs";
 import { definePack, registerOrnament } from "./ornaments";
-import { PRESETS } from "./presets";
+import { PRESETS, getPreset } from "./presets";
 import { BASE_PLAYER_KIT, DEFAULT_THEME, PLAYER_SLOT_BASE, PLAYER_SLOTS, ThemeSpecSchema, normalizeTheme, playerSlotValues, type ThemeSpec } from "./schema";
-import { resolvePlayerSkin } from "./skin";
+import { ownTheme, resolvePlayerSkin, themeIdFrom } from "./skin";
 
 /** 测试用纹样包：追加一个名牌和一个角标，并声明部分套装 */
 const testPack = definePack({
@@ -48,7 +48,7 @@ describe("播放器槽位", () => {
   });
 });
 
-describe("normalizeTheme：播放器覆盖项", () => {
+describe("normalizeTheme：播放器版式与自有主题字段", () => {
   it("保留已知槽位的合法取值，丢弃未知槽位、非法值与非字符串", () => {
     const theme = normalizeTheme({ ...DEFAULT_THEME, player: { title: "poster", choices: "nope", weird: "x", subtitle: 3 } });
     expect(theme.player).toEqual({ title: "poster" });
@@ -76,6 +76,14 @@ describe("normalizeTheme：播放器覆盖项", () => {
     const once = withPack({ player: { title: "poster", badge: "test-plum" } });
     expect(normalizeTheme(once)).toEqual(once);
   });
+
+  it("自有主题 id 只收约定字符；basedOn 只属于自有主题", () => {
+    expect(normalizeTheme({ ...DEFAULT_THEME, source: "custom", id: "t_0123abcd" }).id).toBe("t_0123abcd");
+    expect(normalizeTheme({ ...DEFAULT_THEME, source: "custom", id: "bad id<>" })).not.toHaveProperty("id");
+    expect(normalizeTheme({ ...DEFAULT_THEME, source: "custom", basedOn: "ink" }).basedOn).toBe("ink");
+    expect(normalizeTheme({ ...DEFAULT_THEME, source: "preset", basedOn: "ink" })).not.toHaveProperty("basedOn");
+    expect(themeIdFrom("0123abcd-4567-89ef-0123-456789abcdef")).toBe("t_0123abcd456789ef");
+  });
 });
 
 describe("resolvePlayerSkin", () => {
@@ -92,7 +100,7 @@ describe("resolvePlayerSkin", () => {
     }
   });
 
-  it("纹样包套装覆盖现状，主题覆盖项再覆盖套装；记录纹样包与版本", () => {
+  it("纹样包套装覆盖现状，主题自己的 player 再覆盖套装；记录纹样包与版本", () => {
     const skin = resolvePlayerSkin(withPack({ player: { title: "poster", choices: "grid" } }));
     expect(skin.pack).toEqual({ id: "test-kit", version: 3 });
     expect(skin.kit).toEqual({ ...BASE_PLAYER_KIT, title: "poster", subtitle: "caption", choices: "grid", button: "test-plate", badge: "test-plum" });
@@ -118,3 +126,63 @@ describe("文化纹样包的套装", () => {
     for (const pack of CULTURE_PACKS) expect(pack.version, pack.id).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("ownTheme：变成作品自己的一份", () => {
+  const ref: ThemeSpec = { ...withPack(), source: "preset", preset: "test-ref", name: "引用测试" };
+
+  it("从预设复制：换成自有来源、记下 basedOn、写入完整套装与新 id", () => {
+    const owned = ownTheme(ref, "t_aaaa");
+    expect(owned.source).toBe("custom");
+    expect(owned.basedOn).toBe("test-ref");
+    expect(owned).not.toHaveProperty("preset");
+    expect(owned.id).toBe("t_aaaa");
+    expect(owned.player).toEqual(resolvePlayerSkin(ref).kit);
+    expect(owned.ornament).toBe("test-kit");
+    expect(ThemeSpecSchema.safeParse(owned).success).toBe(true);
+  });
+
+  it("引用跟随纹样包套装的更新；自有副本不跟随", () => {
+    const owned = ownTheme(ref, "t_bbbb");
+    const saved = testPack.kit;
+    testPack.kit = { ...saved, title: "poster" };
+    try {
+      expect(resolvePlayerSkin(ref).kit.title).toBe("poster");
+      expect(resolvePlayerSkin(owned).kit.title).toBe("menu");
+    } finally {
+      testPack.kit = saved;
+    }
+  });
+
+  it("基础预设的套装只对引用状态生效；复制后留在副本里", () => {
+    const ink = getPreset("ink")!;
+    const reference = normalizeTheme(ink.theme);
+    ink.kit = { subtitle: "caption" };
+    try {
+      expect(resolvePlayerSkin(reference).kit.subtitle).toBe("caption");
+      const owned = ownTheme(reference, "t_cccc");
+      expect(owned.basedOn).toBe("ink");
+      expect(owned.player?.subtitle).toBe("caption");
+      delete ink.kit;
+      expect(resolvePlayerSkin(owned).kit.subtitle).toBe("caption");
+      // 没有完整套装的旧自定义主题：不再吃预设套装
+      const legacy = normalizeTheme({ ...ink.theme, source: "custom", basedOn: "ink" });
+      expect(resolvePlayerSkin(legacy).kit.subtitle).toBe("box");
+    } finally {
+      delete ink.kit;
+    }
+  });
+
+  it("已是自有主题（AI、我的预设）：保留来源与 basedOn，只换 id、补全套装", () => {
+    const ai = normalizeTheme({ ...withPack(), source: "ai", basedOn: "ink", id: "t_old", player: { title: "poster" } });
+    const owned = ownTheme(ai, "t_new");
+    expect(owned.source).toBe("ai");
+    expect(owned.basedOn).toBe("ink");
+    expect(owned.id).toBe("t_new");
+    expect(owned.player).toEqual({ ...resolvePlayerSkin(ai).kit, title: "poster" });
+  });
+
+  it("凌波预设没有自己的套装（选凌波等于没有主题，必须是经典播放器）", () => {
+    expect(getPreset("lingbo")?.kit).toBeUndefined();
+  });
+});
+

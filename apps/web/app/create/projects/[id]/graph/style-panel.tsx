@@ -21,6 +21,9 @@ import {
   listOrnaments,
   normalizeTheme,
   ornamentLabel,
+  ownTheme,
+  resolvePlayerSkin,
+  themeIdFrom,
   type OrnamentSlot,
   type ThemePreset,
   resolveTheme,
@@ -49,6 +52,18 @@ export type PreviewView = "edit" | "player";
 
 const clone = (t: ThemeSpec): ThemeSpec => JSON.parse(JSON.stringify(t)) as ThemeSpec;
 const sameTheme = (a: ThemeSpec | null, b: ThemeSpec | null) => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * 看起来是不是同一套：不比自有主题的 id，版式按解析结果比
+ * （副本写了完整套装，原件可能没写，解析结果相同就算同一套）。
+ */
+const lookOf = (t: ThemeSpec | null) => {
+  if (!t) return null;
+  const { id: _id, player: _player, ...rest } = t;
+  return { ...rest, kit: resolvePlayerSkin(t).kit };
+};
+const sameLook = (a: ThemeSpec | null, b: ThemeSpec | null) => JSON.stringify(lookOf(a)) === JSON.stringify(lookOf(b));
+/** 作品自己的一份主题（ADR-061 补充六）：新 id + 完整版式套装 */
+const own = (t: ThemeSpec) => ownTheme(clone(t), themeIdFrom(crypto.randomUUID()));
 const options = (values: readonly string[], labels: Record<string, string>) => values.map((v) => ({ value: v, label: labels[v] ?? v }));
 
 const MY_PRESETS_KEY = ["creator", "theme-presets"] as const;
@@ -98,18 +113,20 @@ export function StylePanel({
   const corrections = useMemo(() => resolveTheme(draft).corrections, [draft]);
   // 默认主题等同于「没有主题」：选凌波预设时存 null
   const target = draft.source === "preset" && draft.preset === "lingbo" && sameTheme(draft, DEFAULT_THEME) ? null : draft;
-  const unchanged = sameTheme(target, current);
+  const unchanged = sameLook(target, current);
 
-  /** 微调：任何改动都把来源改为自定义 */
+  /**
+   * 微调：第一次改预设时先复制成作品自己的一份（新 id、完整版式套装、记下基于哪套预设），
+   * 之后怎么改都只动这一份（ADR-061 补充六）。
+   */
   const tune = (patch: (t: ThemeSpec) => void, rename = false) =>
     setDraft((d) => {
-      const next = clone(d);
-      patch(next);
+      let next = clone(d);
       if (next.source === "preset") {
+        next = own(next);
         if (!rename) next.name = `${next.name} · 微调`.slice(0, 40);
-        next.source = "custom";
-        delete next.preset;
       }
+      patch(next);
       return normalizeTheme(next);
     });
 
@@ -174,7 +191,7 @@ export function StylePanel({
                 <MyPresets
                   items={myPresets.data?.items ?? []}
                   draft={draft}
-                  onPick={(p) => setDraft(clone(p.theme))}
+                  onPick={(p) => setDraft(own(p.theme))}
                   onDelete={(p) => deletePreset.mutate(p.id)}
                 />
                 {(myPresets.data?.items.length ?? 0) > 0 && <h3 className="style-subhead">基础预设</h3>}
@@ -190,7 +207,7 @@ export function StylePanel({
                   draft={draft}
                   result={aiResult}
                   onResult={setAiResult}
-                  onPick={(s) => setDraft(clone(s.theme))}
+                  onPick={(s) => setDraft(own(s.theme))}
                   onFallback={() => setTab("preset")}
                 />
               )}
@@ -289,7 +306,7 @@ function MyPresets({
       <h3 className="style-subhead">我的预设</h3>
       <ul className="style-presets style-my-presets">
         {items.map((p) => {
-          const active = sameTheme(draft, p.theme);
+          const active = sameLook(draft, p.theme);
           return (
             <li key={p.id}>
               <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => onPick(p)}>
@@ -379,7 +396,7 @@ function AiPanel({
           {useImages && !result.imagesUsed && <p className="muted">这次只用了文字信息（作品还没有可用的图片，或当前模型不支持看图）。</p>}
           <ul className="style-presets style-ai-results">
             {result.suggestions.map((s, i) => {
-              const active = sameTheme(draft, s.theme);
+              const active = sameLook(draft, s.theme);
               return (
                 <li key={`${i}-${s.theme.name}`}>
                   <button type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => onPick(s)}>

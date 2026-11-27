@@ -3,11 +3,16 @@
  * 色板取自设计稿「长卷主题图鉴」。
  */
 import { CULTURE_PRESETS } from "./packs";
-import { DEFAULT_THEME, type ThemeSpec } from "./schema";
+import { DEFAULT_THEME, type PlayerKit, type ThemeSpec } from "./schema";
 
 export interface ThemePreset {
   id: string;
   theme: ThemeSpec;
+  /**
+   * 基础预设自己的播放器版式套装（ADR-061 补充六）；文化预设的套装在纹样包上。
+   * 凌波不能有：选凌波存的是「没有主题」，必须保持经典播放器。
+   */
+  kit?: Partial<PlayerKit>;
   /** 一句话说明，显示在样式面板 */
   summary: string;
   tags: string[];

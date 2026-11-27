@@ -142,7 +142,7 @@
 - 主题是作品级的一份 JSON（`@actiwave/theme` `ThemeSpec`）：明暗、6 个语义色（舞台底、文字、主色、出口、闲置、强调）、画框、名牌、轨道、结局章、当前标记、背景（封面不透明度、模糊、洗色、纹理）、标签字体、可选纹样包，以及可选的播放器版式覆盖项 `player`（ADR-061）。只含枚举、数值与颜色，不允许 CSS、SVG 或 HTML 片段。
 - 读写都经 `normalizeTheme`：未知字段丢弃，非法值回落凌波。`null` 表示没有主题：编辑器按凌波渲染，播放器为经典深色。
 - 推导（`resolveTheme`）在 OKLCH 里由主色算出亮一档、暗一档；文字对比不足 4.5:1 时沿亮度方向修正；主色与平台错误红色相过近时偏移。修正记录供样式面板提示。
-- 播放器版式（ADR-061）：12 个槽位——页面版式 `title`、`subtitle`、`choices`、`codex`、`ending`、`recap`、`gallery`、`select`、`settings`，基础件 `button`、`panel`、`badge`。每个槽位基础值的第一个是改版前的外观（如 `title: panel`、`subtitle: box`、`choices: card`、`button: rounded`，只有一种版式的页面为 `classic`）。`resolvePlayerSkin` 按「主题覆盖项 > 纹样包版式套装 > 现状」解析出整套版式，每层只认所选纹样包下的合法取值；`button` 复用名牌取值（含纹样包追加），`badge` 可由纹样包追加。版式套装只挂在纹样包上，基础预设用现状。播放器里每页一张版式注册表（`runtime-react/src/screens`），取值尚未实现时退回现状版式。
+- 播放器版式（ADR-061）：12 个槽位——页面版式 `title`、`subtitle`、`choices`、`codex`、`ending`、`recap`、`gallery`、`select`、`settings`，基础件 `button`、`panel`、`badge`。每个槽位基础值的第一个是改版前的外观（如 `title: panel`、`subtitle: box`、`choices: card`、`button: rounded`，只有一种版式的页面为 `classic`）。主题分两种状态：只选了预设、没改过是「引用」，只记预设 id，跟随预设与纹样包更新；第一次修改、采用 AI 方案、套用「我的预设」时复制成作品自己的「自有」主题（`ownTheme`：新 `id`、记下 `basedOn`、写入完整版式套装），之后只动这一份。`resolvePlayerSkin` 按「主题自己的 `player` > 基础预设套装（仅引用）> 纹样包套装 > 现状」解析，每层只认所选纹样包下的合法取值；`button` 复用名牌取值（含纹样包追加），`badge` 可由纹样包追加。凌波预设不能有套装（选凌波等于没有主题）。播放器里每页一张版式注册表（`runtime-react/src/screens`），取值尚未实现时退回现状版式。
 - 变量：内容层 `--sc-*`（长卷、回廊）；播放器用 `derivePlayerTokens` 生成内联样式；氛围档覆盖 `--wave` 一组、`--on-wave`、`--bg-abyss` 色相与 h1 字体，不覆盖岛面、线条、墨色、状态色、圆角、阴影与控件形状。
 
 ### 10.3 三档作用域

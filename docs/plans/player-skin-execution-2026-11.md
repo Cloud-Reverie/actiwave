@@ -55,15 +55,16 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 改动（已完成，设计取舍见 ADR-061 补充六）：
   - `packages/theme/src/schema.ts`：12 个播放器槽位的基础值（`PLAYER_SLOT_BASE`，第一个值是现状外观）、`BASE_PLAYER_KIT`、`playerSlotValues(slot, ornament)`；`ThemeSpec.player?: Partial<PlayerKit>` 只存覆盖项，严格 schema 与 `normalizeTheme` 都按所选纹样包校验。
   - `packages/theme/src/ornaments.ts`：`OrnamentPack` 增加 `version`（缺省 1）、`kit`、`badges`；`badge` 成为可追加槽位。播放器图形（按钮端饰、面板角花等）的字段留到 A4 与唐·宫阙图形一起定。
-  - `packages/theme/src/skin.ts`：`resolvePlayerSkin(theme)` → `{ kit, pack? }`，按「覆盖项 > 纹样包套装 > 现状」解析。配色仍由 `derivePlayerTokens` 独立推导，两者互不依赖（原计划写「在它的结果上派生」，没有必要）。
-  - 计划调整：版式套装只挂在纹样包上，基础预设不声明套装（理由见 ADR-061 补充六）；8 套文化纹样包目前也都没声明套装，等于现状，A4 起由唐·宫阙先声明。
+  - `packages/theme/src/skin.ts`：`resolvePlayerSkin(theme)` → `{ kit, pack? }`，按「主题自己的 player > 基础预设套装（仅引用）> 纹样包套装 > 现状」解析；`ownTheme(theme, id)` 复制成作品自己的一份。配色仍由 `derivePlayerTokens` 独立推导，两者互不依赖（原计划写「在它的结果上派生」，没有必要）。
+  - 计划调整（用户 2026-11-27 拍板，ADR-061 补充六）：主题分「引用」与「自有」。第一次修改预设、采用 AI 方案、套用「我的预设」、导入带自定义主题的剧本时复制成作品自己的一份（新 `id`、`basedOn`、完整版式套装），之后只动这一份；基础预设可以声明套装（`ThemePreset.kit`，凌波除外）。样式面板（`style-panel.tsx`）与剧本导入（`script.service.ts`）已按此改；「是否改动」与「当前选中」按外观比较，不比 id。目前所有预设与纹样包都还没声明套装，等于现状，A4 起由唐·宫阙先声明。
   - `runtime-react`：注册表的键改用主题取值（`title.panel`、`subtitle.box`、`choices.card`、`select.classic`、`ending.classic`），`ActiwavePlayer` 与标题预览经 `PlayerKitContext` 下发解析好的套装；取值未实现时退回现状版式。
   - 试衣间新增参数 `player=title:poster,choices:row`，在所选主题上叠加覆盖项。
   - `THEME_VERSION` 不升。
-- 验证（已完成）：主题包新增 `skin.test.ts` 13 条（现状套装、名牌与角标追加值的作用范围、覆盖项归一与严格校验、幂等、解析优先级、非法值回落、所有预设解析等于现状）；主题快照无变化；依赖主题的包测试与全仓类型检查通过；A0 矩阵 56 组全部通过。进壳代码变化对玩家无影响，壳指纹用 `--same-version` 更新。
+- 验证（已完成）：本地样式面板实测——选预设仍是引用；第一次微调后变成自有（新 id、`basedOn: ink`、12 个槽位齐全），再改 id 不变；只看草稿未保存。主题包新增 `skin.test.ts` 19 条（复制规则、引用跟随更新而副本不跟随、基础预设套装只对引用生效、现状套装、名牌与角标追加值的作用范围、覆盖项归一与严格校验、幂等、解析优先级、非法值回落、所有预设解析等于现状）；主题快照无变化；依赖主题的包测试与全仓类型检查通过；A0 矩阵 56 组全部通过。进壳代码变化对玩家无影响，壳指纹用 `--same-version` 更新。
 
 ### A3 发布固化与素材版本（M，计划 1.12，依 T1、T2）
 
+- 已知缺口（A2 核对时发现，原有问题）：改编作品不带主题——发布源快照（`PublicationSource`）里没有主题，`works.service.ts` 的改编只复制剧本与资产。A3 一并决定是否补进源快照（补上时自有主题按 `ownTheme` 换新 id）。
 - 改动：
   - `packages/runtime-core/src/engine.ts` 的 `PlayBundle` 加可选 `skin`（类型从 `@actiwave/theme` 导出）。
   - `apps/server/src/modules/projects/projects.service.ts` 组装发布包处（现在写 `theme: normalizeTheme(row.theme)`），同时写 `skin: resolvePlayerSkin(...)`；素材 URL 指向版本化目录，并登记进发布文件清单。草稿试玩（`playdata`）同样带 `skin`，但永远取最新版，作者先看到新效果。

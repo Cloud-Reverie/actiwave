@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, eq } from "drizzle-orm";
 import {
@@ -26,7 +27,7 @@ import {
 } from "@actiwave/db";
 import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
 import { normalizeGallery, type PlayBundle } from "@actiwave/runtime-core";
-import { normalizeTheme, ornamentIssue } from "@actiwave/theme";
+import { normalizeTheme, ornamentIssue, ownTheme, themeIdFrom } from "@actiwave/theme";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
@@ -129,7 +130,11 @@ export class ScriptService {
     if (r.ok && r.info.theme !== undefined && r.info.theme !== null) {
       const issue = ornamentIssue(r.info.theme as Parameters<typeof ornamentIssue>[0]);
       if (issue) issues.push({ path: "project.theme.ornament", message: issue });
-      else theme = normalizeTheme(r.info.theme);
+      else {
+        const normalized = normalizeTheme(r.info.theme);
+        // 导入的自有主题成为这部作品自己的一份:换新 id(ADR-061 补充六);引用预设的原样保留
+        theme = normalized.source === "preset" ? normalized : ownTheme(normalized, themeIdFrom(randomUUID()));
+      }
     }
     if (!r.ok || issues.length > 0) {
       throw new BadRequestException({

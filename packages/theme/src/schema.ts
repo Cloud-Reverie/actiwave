@@ -64,6 +64,9 @@ export function playerSlotValues(slot: PlayerSlot, ornament?: string): string[] 
   return [...PLAYER_SLOT_BASE[slot], ...(extra ?? [])];
 }
 
+/** 自有主题 id：字母、数字、下划线、连字符，≤ 40 */
+const THEME_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+
 const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "颜色须为 #rrggbb");
 
 /** 6 个语义色：舞台底、文字、主色（路线 / 当前）、出口、闲置、强调（条件闸、结局章点缀） */
@@ -77,12 +80,22 @@ export const PaletteSchema = z.object({
 });
 export type Palette = z.infer<typeof PaletteSchema>;
 
+/**
+ * 主题有两种状态（ADR-061 补充六）：
+ * - 引用：source = "preset"，只记预设 id，没改过；跟随预设与纹样包的更新（玩家端仍要重新发布才变）。
+ * - 自有：source = "custom" | "ai"，作品自己的一份完整副本，有自己的 id；
+ *   从预设第一次修改、采用 AI 方案、套用「我的预设」时生成（ownTheme），之后怎么改都只动这一份。
+ */
 export interface ThemeSpec {
   version: 1;
+  /** 自有主题的 id（作品内这份副本的标识）；引用状态没有 */
+  id?: string;
   name: string;
   source: (typeof THEME_SOURCES)[number];
   /** source = "preset" 时记录预设 id */
   preset?: string;
+  /** 自有主题从哪套预设复制而来（显示「基于 水墨」、恢复为原预设用） */
+  basedOn?: string;
   mode: (typeof THEME_MODES)[number];
   palette: Palette;
   /** 以下形状字段：基础枚举，或所选纹样包追加的值 */
@@ -103,8 +116,8 @@ export interface ThemeSpec {
   font: (typeof FONTS)[number];
   ornament?: string;
   /**
-   * 播放器版式的覆盖项（ADR-061）：只记录作者或 AI 改过的槽位，其余跟随纹样包的版式套装；
-   * 完整套装由 resolvePlayerSkin 解析。
+   * 播放器版式（ADR-061）。自有主题复制时写入完整套装，之后由作者改；引用状态没有这个字段，
+   * 版式来自预设与纹样包。缺的槽位（如以后新增的槽位）由 resolvePlayerSkin 按纹样包套装、现状补齐。
    */
   player?: Partial<PlayerKit>;
   note?: string;
@@ -113,9 +126,11 @@ export interface ThemeSpec {
 /** 严格 schema：接口入参与发布包校验用；读旧数据或 AI 输出请用 normalizeTheme */
 export const ThemeSpecSchema: z.ZodType<ThemeSpec> = z.object({
   version: z.literal(THEME_VERSION),
+  id: z.string().regex(THEME_ID_RE).optional(),
   name: z.string().min(1).max(40),
   source: z.enum(THEME_SOURCES),
   preset: z.string().max(40).optional(),
+  basedOn: z.string().max(40).optional(),
   mode: z.enum(THEME_MODES),
   palette: PaletteSchema,
   frame: z.string().max(40),
@@ -223,6 +238,7 @@ export function normalizeTheme(input: unknown, base: ThemeSpec = DEFAULT_THEME):
 
   const theme: ThemeSpec = {
     version: THEME_VERSION,
+    ...(typeof input.id === "string" && THEME_ID_RE.test(input.id) ? { id: input.id } : {}),
     name: text(input.name, 40) ?? base.name,
     source: pick(input.source, THEME_SOURCES, "custom"),
     mode: pick(input.mode, THEME_MODES, base.mode),
@@ -252,6 +268,8 @@ export function normalizeTheme(input: unknown, base: ThemeSpec = DEFAULT_THEME):
   };
   const preset = text(input.preset, 40);
   if (theme.source === "preset" && preset) theme.preset = preset;
+  const basedOn = text(input.basedOn, 40);
+  if (theme.source !== "preset" && basedOn) theme.basedOn = basedOn;
   if (ornament) theme.ornament = ornament;
   const player = normalizePlayer(input.player, ornament);
   if (player) theme.player = player;
