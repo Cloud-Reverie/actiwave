@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CULTURE_PACKS } from "./packs";
 import { definePack, registerOrnament } from "./ornaments";
 import { PRESETS, getPreset } from "./presets";
-import { BASE_PLAYER_KIT, DEFAULT_THEME, PLAYER_SLOT_BASE, PLAYER_SLOTS, ThemeSpecSchema, normalizeTheme, playerSlotValues, type ThemeSpec } from "./schema";
+import { BASE_PLAYER_KIT, DEFAULT_THEME, PLAYER_SLOT_BASE, PLAYER_SLOTS, ThemeSpecSchema, markPlayerReady, normalizeTheme, playerSlotValues, readyPlayerValues, resetPlayerReady, type ThemeSpec } from "./schema";
 import { ownTheme, resolvePlayerSkin, themeIdFrom } from "./skin";
 
 /** 测试用纹样包：追加一个名牌和一个角标，并声明部分套装 */
@@ -17,6 +17,11 @@ const testPack = definePack({
   sources: ["测试"],
 });
 registerOrnament(testPack);
+
+/** 解析逻辑的用例需要非现状取值：临时登记为已实现（就绪闸门本身另有用例） */
+const markAllReady = () => {
+  for (const slot of PLAYER_SLOTS) markPlayerReady(slot, [...PLAYER_SLOT_BASE[slot], "pack"]);
+};
 
 const withPack = (extra: Partial<ThemeSpec> = {}): ThemeSpec => normalizeTheme({ ...DEFAULT_THEME, source: "custom", ornament: "test-kit", ...extra });
 
@@ -86,7 +91,38 @@ describe("normalizeTheme：播放器版式与自有主题字段", () => {
   });
 });
 
+describe("就绪闸门：只有已实现的版式参与解析与复制", () => {
+  it("默认只有现状取值就绪；纹样包追加值未就绪", () => {
+    for (const slot of PLAYER_SLOTS) expect(readyPlayerValues(slot, "test-kit"), slot).toEqual([BASE_PLAYER_KIT[slot]]);
+  });
+
+  it("纹样包套装与主题覆盖里没实现的取值不参与解析；复制进自有主题的是声明的套装（设计意图）", () => {
+    const theme = withPack({ player: { title: "poster", choices: "grid" } });
+    expect(resolvePlayerSkin(theme).kit).toEqual(BASE_PLAYER_KIT);
+    const owned = ownTheme(theme, "t_gate");
+    expect(owned.player).toEqual({ ...BASE_PLAYER_KIT, title: "poster", subtitle: "caption", choices: "grid", button: "test-plate", badge: "test-plum" });
+    expect(resolvePlayerSkin(owned).kit).toEqual(BASE_PLAYER_KIT);
+  });
+
+  it("合法但未实现的取值仍可保存（schema 与归一化只看合法性），实现后才生效", () => {
+    const theme = withPack({ player: { title: "poster" } });
+    expect(theme.player).toEqual({ title: "poster" });
+    try {
+      markPlayerReady("title", ["poster"]);
+      expect(resolvePlayerSkin(theme).kit.title).toBe("poster");
+      expect(resolvePlayerSkin(theme).kit.subtitle).toBe("box");
+      markPlayerReady("button", ["pack"]);
+      expect(readyPlayerValues("button", "test-kit")).toEqual(["rounded", "test-plate"]);
+    } finally {
+      resetPlayerReady();
+    }
+  });
+});
+
 describe("resolvePlayerSkin", () => {
+  beforeAll(markAllReady);
+  afterAll(resetPlayerReady);
+
   it("没有主题：现状套装，不带纹样包", () => {
     expect(resolvePlayerSkin(null)).toEqual({ kit: BASE_PLAYER_KIT });
     expect(resolvePlayerSkin(undefined)).toEqual({ kit: BASE_PLAYER_KIT });
@@ -128,6 +164,8 @@ describe("文化纹样包的套装", () => {
 });
 
 describe("ownTheme：变成作品自己的一份", () => {
+  beforeAll(markAllReady);
+  afterAll(resetPlayerReady);
   const ref: ThemeSpec = { ...withPack(), source: "preset", preset: "test-ref", name: "引用测试" };
 
   it("从预设复制：换成自有来源、记下 basedOn、写入完整套装与新 id", () => {

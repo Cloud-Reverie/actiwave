@@ -5,6 +5,7 @@
     "src/**/*.tsx",
     "lab/main.tsx",
     "lab/fixture.ts",
+    "lab/sheet.tsx",
     "tsup.config.ts"
   ]
 }

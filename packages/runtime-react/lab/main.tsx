@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
 import type { PlayProgress, SaveData } from "@actiwave/runtime-core";
-import { freezePlayerSkin, getPreset, normalizeTheme, type ThemeSpec } from "@actiwave/theme";
+import { PLAYER_SLOTS, freezePlayerSkin, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
+import { GraphicsSheet } from "./sheet";
 
 /**
  * 查询参数：
@@ -10,7 +11,10 @@ import { EXTREME_THEME, labBundle } from "./fixture";
  * - lang：zh | en
  * - spoiler：hidden | names | open（回廊剧透档位）
  * - cast=1：开局多一个选角画面
- * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）
+ * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
+ *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
+ * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
+ * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * 存档只放内存，每次打开都是全新开局。
  */
@@ -25,6 +29,10 @@ const overrides = Object.fromEntries(
     .filter(Boolean)
     .map((pair) => pair.split(":") as [string, string]),
 );
+const readyPairs = [...Object.entries(overrides), ...(params.get("ready") ?? "").split(",").filter(Boolean).map((pair) => pair.split(":"))];
+for (const [slot, value] of readyPairs) {
+  if (PLAYER_SLOTS.includes(slot as PlayerSlot) && value) markPlayerReady(slot as PlayerSlot, [value]);
+}
 const theme: ThemeSpec | undefined = picked && Object.keys(overrides).length > 0 ? { ...picked, player: overrides } : picked;
 const locale = params.get("lang") === "en" ? "en" : "zh";
 const spoiler = (params.get("spoiler") ?? "names") as "hidden" | "names" | "open";
@@ -45,7 +53,9 @@ const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1" });
 const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: freezePlayerSkin(normalizeTheme(theme)) } : base;
 const storage = memoryStorage();
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+if (params.get("view") === "sheet") root.render(<GraphicsSheet packId={params.get("pack") ?? "tang-palace"} />);
+else root.render(
   <div style={{ position: "fixed", inset: 0 }}>
     <ActiwavePlayer bundle={bundle} saveStorage={storage} locale={locale} onExit={() => undefined} />
   </div>,

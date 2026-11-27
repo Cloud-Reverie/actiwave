@@ -54,6 +54,16 @@ export interface Tile extends Glyph {
   h: number;
 }
 
+/** 播放器专用图形 */
+export interface PlayerGraphics {
+  /** 卷轴（panel: scroll）轴头：以轴头中心为原点，约 30 × 24；上端照画，下端上下镜像 */
+  rodCap?: Glyph;
+  /** 卷轴轴身：竖直平铺的单元，w 即轴身宽，原点在单元左上角 */
+  rod?: Tile;
+  /** 结局页背景纹：以画面中心为原点、外径约 300 的大幅图案，由渲染端以低不透明度铺在背景 */
+  endingMotif?: Glyph;
+}
+
 export interface OrnamentPack {
   id: string;
   /**
@@ -81,6 +91,12 @@ export interface OrnamentPack {
   trackMark?: Glyph;
   /** 播放器新内容角标（追加值，player.badge）：以角标中心为原点，约 12 × 12 */
   badges?: Record<string, Glyph & { label: string }>;
+  /**
+   * 播放器专用图形（ADR-061）。其余播放器图形复用长卷的同名部件：
+   * 按钮端饰用名牌端饰（plaques[*].cap，按按钮高度缩放），面板角花与上沿中饰用 corner / crest（按面板尺寸缩放），
+   * 结局章用 endings。
+   */
+  player?: PlayerGraphics;
   /**
    * 播放器版式套装（ADR-061）：选了本包的作品默认用这些版式，未列出的槽位用现状外观；
    * 作者在主题的 player 里逐页覆盖。

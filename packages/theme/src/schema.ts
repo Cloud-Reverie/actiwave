@@ -64,6 +64,43 @@ export function playerSlotValues(slot: PlayerSlot, ornament?: string): string[] 
   return [...PLAYER_SLOT_BASE[slot], ...(extra ?? [])];
 }
 
+/**
+ * 已实现的版式（ADR-061 补充七）：合法取值是规划好的词汇，已实现的才参与解析、复制进自有主题和写进发布包。
+ * 否则版式还没写好时发布的作品会冻结一个「将来的」取值，等组件上线外观就变了，违背「重新发布才更新」。
+ * 每做好一个版式（A5～A7 起），就在这里登记；pack 表示纹样包追加的名牌（button）或角标（badge）整类可用。
+ * 测试与播放器试衣间可用 markPlayerReady 临时登记，resetPlayerReady 复原。
+ */
+type ReadyEntry = { values: readonly string[]; pack?: boolean };
+const PLAYER_READY_DEFAULT = Object.fromEntries(
+  PLAYER_SLOTS.map((slot): [PlayerSlot, ReadyEntry] => [slot, { values: [BASE_PLAYER_KIT[slot]] }]),
+) as Record<PlayerSlot, ReadyEntry>;
+
+const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();
+export function resetPlayerReady(): void {
+  ready.clear();
+  for (const slot of PLAYER_SLOTS) {
+    const entry = PLAYER_READY_DEFAULT[slot];
+    ready.set(slot, { values: new Set(entry.values), pack: entry.pack ?? false });
+  }
+}
+resetPlayerReady();
+
+/** 临时登记已实现的版式（测试、试衣间预览开发中的版式）；"pack" 表示纹样包追加值整类可用 */
+export function markPlayerReady(slot: PlayerSlot, values: readonly (string | "pack")[]): void {
+  const entry = ready.get(slot)!;
+  for (const v of values) {
+    if (v === "pack") entry.pack = true;
+    else entry.values.add(v);
+  }
+}
+
+/** 某槽位在所选纹样包下已实现、可以选用的取值（合法取值的子集） */
+export function readyPlayerValues(slot: PlayerSlot, ornament?: string): string[] {
+  const entry = ready.get(slot)!;
+  const base = new Set<string>(PLAYER_SLOT_BASE[slot]);
+  return playerSlotValues(slot, ornament).filter((v) => entry.values.has(v) || (entry.pack && !base.has(v)));
+}
+
 /** 自有主题 id：字母、数字、下划线、连字符，≤ 40 */
 const THEME_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 

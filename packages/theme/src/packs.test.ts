@@ -17,7 +17,12 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
     ...(v.tile ? [[`texture:${k}:tile`, v.tile] as [string, Glyph]] : []),
     ...(v.scene ? [[`texture:${k}:scene`, v.scene] as [string, Glyph]] : []),
   ]),
+  ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
+  ...Object.entries(pack.player ?? {}).map(([k, v]) => [`player:${k}`, v] as [string, Glyph]),
 ];
+
+/** 底色类语义色：只靠它们画出的图形在同色底上看不见 */
+const GROUND_PAINTS = new Set<string>(["stage-bg", "frame-mat", "plaque-bg"]);
 
 describe("首批文化纹样包", () => {
   it("8 套已注册，id 与追加取值不重复", () => {
@@ -50,6 +55,30 @@ describe("首批文化纹样包", () => {
         }
       }
     }
+  });
+
+  it("每个图形至少有一处前景语义色，亮色与暗色主题下都看得见（颜色随主题推导，不写死色值）", () => {
+    for (const p of CULTURE_PACKS) {
+      for (const [where, glyph] of glyphsOf(p)) {
+        // 背景纹理与结局页背景纹本来就是淡淡一层，只要求用前景色
+        const faint = where.startsWith("texture:") || where === "player:endingMotif";
+        const visible = glyph.shapes.some(
+          (s) => [s.fill, s.stroke].some((paint) => paint && !GROUND_PAINTS.has(paint)) && (faint || (s.opacity ?? 1) >= 0.5),
+        );
+        expect(visible, `${p.id} ${where}`).toBe(true);
+      }
+    }
+  });
+
+  it("唐·宫阙：播放器图形与套装（设计稿「主菜单」「游戏内」「结局页」所需）", () => {
+    const tang = CULTURE_PACKS.find((p) => p.id === "tang-palace")!;
+    expect(tang.plaques?.["tang-cloud"]?.cap, "按钮端饰复用名牌端饰").toBeDefined();
+    expect(tang.corner && tang.crest, "面板角花与上沿中饰复用画框部件").toBeTruthy();
+    expect(tang.endings?.["tang-baoxiang"]).toBeDefined();
+    expect(tang.adds.badge).toEqual(["tang-plum"]);
+    expect(Object.keys(tang.player ?? {}).sort()).toEqual(["endingMotif", "rod", "rodCap"]);
+    expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum" });
+    expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

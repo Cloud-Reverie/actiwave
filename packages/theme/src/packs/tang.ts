@@ -1,11 +1,16 @@
 /**
  * 唐·宫阙：宝相花、卷草纹、如意云头、庑殿顶与鸱尾剪影。
+ * 播放器（ADR-061）：主菜单竖排入口、书法字幕、横排选项、如意云头按钮、卷轴面板、梅花角标；
+ * 版式套装里的取值在对应版式实现前不生效（就绪闸门，schema.ts）。
  */
 import { definePack, type OrnamentShape } from "../ornaments";
-import { around, circle, dot, petal } from "./geo";
+import { around, circle, dot, ellipse, petal, polar, rect } from "./geo";
 
 const curl = "M-5,20C-5,6 0,-5 14,-5c5,0 7,4 4,7c-2,2 -5,0 -3.5,-2.5";
 const leaf = "M-5,10q-6,-3 -5,-10q5,4 5,10Z";
+
+/** 卷轴轴头：朱漆圆角方头、金边，两道箍 */
+const rodCap = "M-12,-11h24q3,0 3,3v16q0,3 -3,3h-24q-3,0 -3,-3v-16q0,-3 3,-3Z";
 
 const roofs = [
   // 正殿：庑殿顶（屋面微凹）+ 鸱尾 + 殿身 + 台基
@@ -81,7 +86,43 @@ export const tangPack = definePack({
       { d: circle(-10, 0, 1.6) + circle(10, 0, 1.6), fill: "accent" },
     ] satisfies OrnamentShape[],
   },
-  note: "取唐代宫殿建筑与织物纹样。宝相花是隋唐盛行的组合花纹，把莲花、牡丹等花形归纳成放射对称的团花；卷草纹以波状茎蔓连续延展，日本称「唐草」；名牌两端是如意云头；背景是庑殿顶与鸱尾的宫殿剪影，参照现存唐代木构佛光寺东大殿（857 年）的屋面比例。配色取朱漆、金饰与深色木构。",
+  badges: {
+    "tang-plum": {
+      label: "梅花",
+      shapes: [
+        { d: around(5, (_, a) => circle(...polar(3.4, a), 2.7)), fill: "stage-bg" },
+        { d: around(5, (_, a) => circle(...polar(3.4, a), 2.3)), fill: "accent" },
+        { d: circle(0, 0, 1.2), fill: "primary-bright" },
+      ],
+    },
+  },
+  player: {
+    rodCap: {
+      shapes: [
+        { d: rodCap, fill: "accent", stroke: "primary", width: 1.2 },
+        { d: "M-15,-4H15M-15,4H15", stroke: "primary", width: 0.8, opacity: 0.7 },
+        { d: circle(0, 0, 1.6), fill: "primary" },
+      ],
+    },
+    rod: {
+      w: 34,
+      h: 40,
+      shapes: [
+        { d: rect(0, 0, 34, 40), fill: "stage-bg" },
+        { d: rect(6, 0, 18, 40), fill: "accent", opacity: 0.3 },
+        { d: rect(11, 0, 7, 40), fill: "accent", opacity: 0.35 },
+        { d: "M0.5,0V40M33.5,0V40", stroke: "primary-deep", width: 1, opacity: 0.8 },
+      ],
+    },
+    endingMotif: {
+      shapes: [
+        { d: around(8, (_, a) => ellipse(polar(150, a), 58, 120, a)), stroke: "primary", width: 2 },
+        { d: circle(0, 0, 70) + circle(0, 0, 270), stroke: "primary", width: 2 },
+      ],
+    },
+  },
+  kit: { title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum" },
+  note: "取唐代宫殿建筑与织物纹样。宝相花是隋唐盛行的组合花纹，把莲花、牡丹等花形归纳成放射对称的团花；卷草纹以波状茎蔓连续延展，日本称「唐草」；名牌与播放器按钮两端是如意云头；播放器的新内容角标是梅花，面板做成卷轴；背景是庑殿顶与鸱尾的宫殿剪影，参照现存唐代木构佛光寺东大殿（857 年）的屋面比例。配色取朱漆、金饰与深色木构。",
   sources: [
     "田自秉、吴淑生、田青《中国纹样史》，高等教育出版社，2003（隋唐纹样：宝相花、卷草纹）",
     "常沙娜主编《中国敦煌历代装饰图案》，清华大学出版社（唐代藻井与边饰）",

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { tangPack } from "./packs/tang";
 import { getOrnament, listOrnaments } from "./ornaments";
 import { getPreset } from "./presets";
-import { BASE_PLAYER_KIT, DEFAULT_THEME, normalizeTheme, type ThemeSpec } from "./schema";
+import { BASE_PLAYER_KIT, DEFAULT_THEME, markPlayerReady, normalizeTheme, resetPlayerReady, type ThemeSpec } from "./schema";
 import { adoptFrozenSkin, freezePlayerSkin, isFrozenOrnamentPack } from "./frozen";
 import { resolvePlayerSkin } from "./skin";
 
@@ -21,6 +21,19 @@ describe("freezePlayerSkin（发布时）", () => {
     expect(skin.pack?.plaques).toEqual(tangPack.plaques);
     expect(roundTrip(skin)).toEqual(skin);
     expect(isFrozenOrnamentPack(skin.pack)).toBe(true);
+  });
+
+  it("就绪闸门：套装里还没实现的版式不写进发布包；实现后重新发布才写入，早先的快照不变", () => {
+    expect(tangPack.kit, "唐·宫阙声明了套装").toBeDefined();
+    const before = roundTrip(freezePlayerSkin(tang()));
+    expect(before.kit).toEqual(BASE_PLAYER_KIT);
+    try {
+      markPlayerReady("title", ["menu"]);
+      expect(freezePlayerSkin(tang()).kit.title).toBe("menu");
+      expect(adoptFrozenSkin(tang(), before).kit?.title).toBe("panel");
+    } finally {
+      resetPlayerReady();
+    }
   });
 
   it("不带纹样包：只有版式", () => {
@@ -50,6 +63,7 @@ describe("adoptFrozenSkin（玩家端）", () => {
       tangPack.adds = { ...tangPack.adds, plaque: ["tang-cloud-v2"] };
       tangPack.corner = { shapes: [{ d: "M0,0L10,10", stroke: "primary" }] };
       tangPack.kit = { title: "poster" };
+      markPlayerReady("title", ["poster"]);
 
       // 没有快照：作品的名牌取值失效、套装跟着变
       expect(normalizeTheme(published).plaque).not.toBe(plaqueId);
@@ -62,6 +76,7 @@ describe("adoptFrozenSkin（玩家端）", () => {
       expect(kit?.title).toBe("panel");
     } finally {
       Object.assign(tangPack, saved);
+      resetPlayerReady();
     }
   });
 
@@ -85,8 +100,13 @@ describe("adoptFrozenSkin（玩家端）", () => {
 
   it("没选纹样包的主题：只取版式，主题不变", () => {
     const theme = normalizeTheme({ ...DEFAULT_THEME, source: "custom", player: { choices: "row" } });
-    const adopted = adoptFrozenSkin(theme, roundTrip(freezePlayerSkin(theme)));
-    expect(adopted.theme).toBe(theme);
-    expect(adopted.kit?.choices).toBe("row");
+    try {
+      markPlayerReady("choices", ["row"]);
+      const adopted = adoptFrozenSkin(theme, roundTrip(freezePlayerSkin(theme)));
+      expect(adopted.theme).toBe(theme);
+      expect(adopted.kit?.choices).toBe("row");
+    } finally {
+      resetPlayerReady();
+    }
   });
 });

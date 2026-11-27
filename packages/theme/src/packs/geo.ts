@@ -14,6 +14,16 @@ export function polar(r: number, deg: number, [cx, cy]: Pt = [0, 0]): Pt {
 export const circle = (cx: number, cy: number, r: number) =>
   `M${f(cx - r)},${f(cy)}a${f(r)},${f(r)} 0 1 0 ${f(2 * r)},0a${f(r)},${f(r)} 0 1 0 ${f(-2 * r)},0Z`;
 
+/**
+ * 椭圆：中心 c，长轴半长 ry 沿 deg 方向（0° 指向正上方），短轴半长 rx。
+ * 用两段弧画闭合路径，旋转写在弧参数里，不需要 transform。
+ */
+export function ellipse(c: Pt, rx: number, ry: number, deg = 0): string {
+  const [dx, dy] = polar(ry, deg);
+  const a = `A${f(rx)},${f(ry)} ${f(deg)} 1 0`;
+  return `M${p([c[0] + dx, c[1] + dy])}${a} ${p([c[0] - dx, c[1] - dy])}${a} ${p([c[0] + dx, c[1] + dy])}Z`;
+}
+
 export const poly = (pts: Pt[]) => `M${pts.map(p).join("L")}Z`;
 export const line = (pts: Pt[]) => `M${pts.map(p).join("L")}`;
 export const rect = (x: number, y: number, w: number, h: number) => `M${f(x)},${f(y)}h${f(w)}v${f(h)}h${f(-w)}Z`;

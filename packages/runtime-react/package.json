@@ -22,7 +22,8 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "lab": "vite --config lab/vite.config.ts"
+    "lab": "vite --config lab/vite.config.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@actiwave/runtime-core": "workspace:*",
@@ -41,7 +42,8 @@
     "react-dom": "^19.0.0",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^3.0.0"
   },
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.ts"

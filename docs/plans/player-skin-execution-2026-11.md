@@ -78,11 +78,17 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 改动：纹样包声明位图素材清单（对应素材规格 `pack.json`）；对象存储版本目录与上传脚本（同一版本写入后不再覆盖）；纹样包素材的 blob 登记方式，让发布校验与发布文件清单接受它们（不属于任何作品，但被版本引用后不能清理）；`freezePlayerSkin` 写入素材 URL；导出按清单带上素材。
 - 测试：发布含纹样包素材的作品，清单与 `bindVersionFile` 记录正确；导出 content 目录带上素材并通过 SHA-256 核对；素材升级为新版本后旧版本文件仍可读。
 
-### A4 唐·宫阙播放器图形与套装（M）
+### A4 唐·宫阙播放器图形与套装（M，2026-11-27 完成）
 
 - 改动：`packages/theme/src/packs/tang.ts` 补播放器图形（如意云头按钮端饰、卷草角花、面板上沿中饰、卷轴轴头、梅花角标）和套装（`title: menu`、`subtitle: caption`、`choices: row`、`panel: scroll`、`badge: tang-plum` 等，具体值以设计稿为准）；图形是路径数据＋语义色，能直接写进 `skin`。
 - 测试：纹样包快照；图形在亮色与暗色语义色下都可见（快照里检查颜色引用而不是写死色值）。
 - 完成标准：设计稿「主菜单 · 唐·宫阙」「游戏内」「结局页」里用到的图形全部可用。
+- 落地：
+  - 就绪闸门（ADR-061 补充七）：`schema.ts` 的就绪表只登记已实现的版式，解析与发布固化只用它们；`ownTheme` 写声明值。A5～A7 每实现一个版式就登记一个，并更新 `runtime-react/src/screens/registry.test.ts`（就绪取值都有组件；没有注册表的基础件只有现状就绪）。
+  - 唐·宫阙：按钮端饰、角花、中饰、结局章复用长卷部件；新增 `badges.tang-plum` 与 `player.rodCap` / `rod` / `endingMotif`；套装 `title: menu`、`subtitle: caption`、`choices: row`、`button: tang-cloud`、`panel: scroll`、`badge: tang-plum`。主菜单的入口图标、返回箭头、语音按钮等线性图标是平台图标（随主色上色），不进纹样包。
+  - 按钮端饰沿用名牌的 `plaque-bg` / `plaque-line`，A5 渲染按钮时映射到按钮底色与描边（设计稿里端饰与按钮同色）。
+  - 试衣间：`?view=sheet&pack=tang-palace` 图形样张（暗色、亮色各一份）；`?ready=title:menu` 临时登记就绪，预览开发中的版式。
+  - 验证：theme 75 项、runtime-react 5 项单测，相关服务端集成测试通过；截图矩阵 56 项零差异。
 
 ### A5 字幕、选项、按钮（M，计划 1.2）
 
