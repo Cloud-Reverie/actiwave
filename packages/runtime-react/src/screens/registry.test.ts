@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BASE_PLAYER_KIT, PLAYER_SLOTS, PLAYER_SLOT_BASE, listOrnaments, playerSlotValues, readyPlayerValues, type PlayerSlot } from "@actiwave/theme";
+import { BASE_PLAYER_KIT, PLAYER_SLOTS, PLAYER_SLOT_BASE, getPreset, listOrnaments, normalizeTheme, playerSlotValues, readyPlayerValues, type PlayerSlot } from "@actiwave/theme";
+import { isLegacyPublished, resolveKitFor } from "./registry";
 import { CHOICES_LAYOUTS } from "./choices";
 import { END_LAYOUTS } from "./end";
 import { SELECT_LAYOUTS } from "./select";
@@ -58,5 +59,18 @@ describe("版式注册表与就绪闸门一致（ADR-061 补充七）", () => {
         expect(readyPlayerValues(slot, ornament), `${slot} ${ornament ?? ""}`).toEqual(expected);
       }
     }
+  });
+});
+
+describe("改版前发布的作品（ADR-061 补充八）", () => {
+  const tang = normalizeTheme(getPreset("tang")!.theme);
+  it("已发布且没有皮肤快照：现状版式；有快照按快照；草稿按主题现算", () => {
+    expect(isLegacyPublished(true, {})).toBe(true);
+    expect(isLegacyPublished(true, { skin: { kit: BASE_PLAYER_KIT } })).toBe(false);
+    expect(isLegacyPublished(undefined, {})).toBe(false);
+    expect(resolveKitFor(tang, undefined, true)).toEqual(BASE_PLAYER_KIT);
+    expect(resolveKitFor(tang).title).toBe("menu");
+    const frozen = { ...BASE_PLAYER_KIT, title: "poster" };
+    expect(resolveKitFor(tang, frozen, true)).toBe(frozen);
   });
 });

@@ -23,10 +23,25 @@ export function useAdoptedBundle(bundle: PlayBundle): { bundle: PlayBundle; kit?
   }, [bundle]);
 }
 
-/** 主题 → 整套版式：有发布时的版式就用它，否则按主题现算（发布包里的主题可能是旧数据，先归一化） */
-export function useResolvedKit(theme: PlayBundle["theme"] | null | undefined, frozen?: PlayerKit): PlayerKit {
-  return useMemo(() => frozen ?? resolvePlayerSkin(theme ? normalizeTheme(theme) : null).kit, [theme, frozen]);
+/**
+ * 主题 → 整套版式：有发布时的版式就用它；改版前发布的作品（legacy）用现状版式；否则按主题现算
+ * （草稿试玩、试衣间；发布包里的主题可能是旧数据，先归一化）。
+ */
+export function resolveKitFor(theme: PlayBundle["theme"] | null | undefined, frozen?: PlayerKit, legacy = false): PlayerKit {
+  if (frozen) return frozen;
+  if (legacy) return { ...BASE_PLAYER_KIT };
+  return resolvePlayerSkin(theme ? normalizeTheme(theme) : null).kit;
 }
+
+export function useResolvedKit(theme: PlayBundle["theme"] | null | undefined, frozen?: PlayerKit, legacy = false): PlayerKit {
+  return useMemo(() => resolveKitFor(theme, frozen, legacy), [theme, frozen, legacy]);
+}
+
+/**
+ * 已发布作品的发布包没有皮肤快照 = 在播放器改版（ADR-061 1A）之前发布：按改版前的样子渲染
+ * （现状版式、没有呼吸与氛围动效），重新发布才换新版式（ADR-053，ADR-061 补充八）。
+ */
+export const isLegacyPublished = (published: boolean | undefined, bundle: Pick<PlayBundle, "skin">) => published === true && bundle.skin === undefined;
 
 export function usePlayerKit(): PlayerKit {
   return useContext(PlayerKitContext);

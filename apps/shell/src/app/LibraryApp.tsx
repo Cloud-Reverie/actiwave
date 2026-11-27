@@ -142,6 +142,7 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
         locale={locale}
         saveStorage={createSyncedSaveStorage(playing.projectId, playing.version)}
         onExit={() => setPlaying(null)}
+        published
       />
     );
   }

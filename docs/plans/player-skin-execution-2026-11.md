@@ -196,6 +196,12 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 3. 壳：`runtime-react` 改动必然触发 CI 的壳版本检查（P-94），升 `apps/shell/src-tauri/tauri.conf.json` 版本；Mac、Windows 导出各验一部。
 4. 文档：按计划第九节同步本期涉及的部分（设计体系 §10、`runtime-and-export.md`、`publication.md`）；新坑追加到 `pitfalls.md`。
 5. 上线：经用户同意后按 `docs/operations/deploy.md` 走（只读检查队列 → CI 通过 → Shell Release → Deploy）。纹样包素材先跑上传脚本，再部署代码。
+- 本地验收（2026-11-27）：
+  1. 截图矩阵（无主题、凌波、水墨、唐·宫阙、未来科技、极端主题 × 桌面与紧凑 × 中英，共 56 张）与 A11、A12 前的基线零差异；`player-motion.pw.ts`：4× CPU 降速下选择等待画面 60 帧，减少动效时没有动画。完整的作品流程用试衣间里的《灯下来信》走过（标题 → 选择 → 结局 → 回廊 → 从关键选择重来 → 设置）。
+  2. 「已发布未重新发布」：发现补充五的「老发布包按主题现算」会让改版前用唐·宫阙发布的作品直接换新版式，线上有 3 部带主题的老作品受影响。改为已发布且没有 `skin` 时按改版前的样子渲染（ADR-061 补充八），单测覆盖，试衣间 `?theme=tang&skin=0&published=1` 看过是现状面板版式，不带 `published` 时是唐·宫阙主菜单。
+  3. 壳版本 A5 已升到 0.3.0（未发布），之后各包提交都用 `pnpm shell:stamp --same-version` 更新指纹。Mac、Windows 导出要在 Shell Release 之后各验一部，待上线时做。
+  4. 文档已同步：设计体系 §10.5、`runtime-and-export.md`、`publication.md`、ADR-061 补充八、ADR-062 落地；新坑 P-97。
+  5. 上线待用户同意。1A 只有矢量图形，没有要上传的纹样包位图素材。线上没有 admin 对 `work.theme` 的提示词覆盖（只读查询），A11 的提示词改动随代码生效。
 
 ### S1 素材制作（与 1A、1B 并行，计划 1.9a）
 

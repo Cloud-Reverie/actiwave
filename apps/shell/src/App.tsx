@@ -72,6 +72,7 @@ export function App() {
         bundle={opened.bundle}
         locale={resolveLocale()}
         saveStorage={createLocalStorageSaveStorage(opened.projectId, `v${opened.version}`)}
+        published
       />
       <Diag info={info} report={report} onSelfTest={async () => setReport(await runSelfTest(opened.bundle))} />
     </>
