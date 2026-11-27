@@ -1,4 +1,10 @@
 {
   "extends": "@actiwave/tsconfig/react.json",
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tsup.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "lab/main.tsx",
+    "lab/fixture.ts",
+    "tsup.config.ts"
+  ]
 }

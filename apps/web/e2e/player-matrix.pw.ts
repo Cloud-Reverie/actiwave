@@ -1,0 +1,94 @@
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、对白、选择卡、结局、回廊六个画面。
+ * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
+ * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
+ * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
+ * 规则：无主题（none）的截图在皮肤改造期间必须零差异。
+ */
+const dir = process.env.UI_VISUAL_DIR;
+const lab = process.env.PLAYER_LAB_URL;
+test.skip(!dir || !lab, "Set UI_VISUAL_DIR and PLAYER_LAB_URL");
+
+const THEMES = (process.env.PLAYER_THEMES ?? "none,lingbo,neon,tang,steampunk,future,extreme").split(",");
+const SIZES = [
+  { name: "desktop", width: 1280, height: 720 },
+  // 短边 < 500 px：紧凑模式（ADR-047）
+  { name: "compact", width: 844, height: 390 },
+] as const;
+const LANGS = ["zh", "en"] as const;
+
+const LABEL = {
+  zh: { start: "开始游戏", gallery: "剧情回廊" },
+  en: { start: "Start", gallery: "Story Gallery" },
+} as const;
+
+/** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
+async function settle(page: Page) {
+  await page.clock.runFor(2_000);
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))));
+  await page.clock.runFor(500);
+}
+
+async function shoot(page: Page, name: string, failures: string[]) {
+  await settle(page);
+  try {
+    await expect(page).toHaveScreenshot(`player-${name}.png`, {
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixels: 20,
+      threshold: Number(process.env.UI_VISUAL_THRESHOLD ?? 0.2),
+    });
+  } catch (e) {
+    failures.push(`${name}: ${(e as Error).message.split("\n")[0]}`);
+  }
+}
+
+/** 点画面推进一拍（点在上方三分之一处，避开对白框与选择卡） */
+async function advance(page: Page) {
+  const size = page.viewportSize()!;
+  await page.mouse.click(size.width / 2, size.height / 4);
+}
+
+for (const theme of THEMES) {
+  for (const size of SIZES) {
+    for (const lang of LANGS) {
+      const id = `${theme}-${size.name}-${lang}`;
+      test(`player ${id}`, async ({ page }) => {
+        test.setTimeout(120_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}`);
+        await expect(page.getByRole("button", { name: LABEL[lang].start, exact: true })).toBeVisible();
+        await shoot(page, `${id}-title`, failures);
+
+        await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
+        await shoot(page, `${id}-narration`, failures);
+
+        await advance(page);
+        await settle(page);
+        await shoot(page, `${id}-dialogue`, failures);
+
+        await advance(page);
+        await expect(page.getByRole("button", { name: "随她上楼" })).toBeVisible();
+        await shoot(page, `${id}-choices`, failures);
+
+        await page.getByRole("button", { name: "随她上楼" }).click();
+        await settle(page);
+        await advance(page); // s2 → endA 的唯一一拍
+        await settle(page);
+        await advance(page); // 结局拍播完 → 结局画面
+        await expect(page.getByText("灯火可亲").first()).toBeVisible();
+        await shoot(page, `${id}-ending`, failures);
+
+        await page.getByRole("button", { name: LABEL[lang].gallery, exact: true }).click();
+        await shoot(page, `${id}-gallery`, failures);
+
+        expect(failures).toEqual([]);
+      });
+    }
+  }
+}

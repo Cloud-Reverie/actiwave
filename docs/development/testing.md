@@ -60,6 +60,22 @@ UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> UI_VISUAL_ADMIN_PASSWORD=<同上
 
 `UI_VISUAL_THRESHOLD` 是逐像素色差阈值，默认 0.2 会放过浅色底上的细微色相变化；审计颜色时用 0.03。监控页的实时数值、Next 开发角标会被隐藏，SVG 动画停在起点。
 
+### 播放器截图矩阵
+
+`e2e/player-matrix.pw.ts` 给播放器皮肤改造兜底（[执行计划](../plans/player-skin-execution-2026-11.md) A0）。它不连 server，也不登录：被测页面是播放器试衣间 `packages/runtime-react/lab`，用固定示例作品「灯下来信」（`lab/fixture.ts`，画面全是内联 SVG）渲染 `ActiwavePlayer`，工作区依赖直接指向源码，改完不用先 build。
+
+矩阵是主题（`none` 无主题、`lingbo`、`neon`、`tang`、`steampunk`、`future`、`extreme` 极端自定义主题）× 尺寸（桌面 1280×720、紧凑模式 844×390）× 语言（中、英），每组截标题、旁白、对白、选择卡、结局、回廊六个画面，共 168 张。时钟由 Playwright 接管，自动播放和过渡只在显式推进时发生，两次连续运行零差异。
+
+```bash
+pnpm --filter @actiwave/runtime-react lab   # 试衣间，http://127.0.0.1:3010/?theme=tang&lang=en&spoiler=names
+UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<仓库外目录> PLAYER_LAB_URL=http://127.0.0.1:3010 \
+  pnpm --filter @actiwave/web exec playwright test e2e/player-matrix.pw.ts --update-snapshots   # 改动前生成基线
+UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> PLAYER_LAB_URL=http://127.0.0.1:3010 \
+  pnpm --filter @actiwave/web exec playwright test e2e/player-matrix.pw.ts                      # 改动后比对
+```
+
+`PLAYER_THEMES=none,tang` 只跑部分主题。规则：皮肤改造期间 `none` 的截图必须零差异；有主题的截图有变化时逐张确认后再更新基线。
+
 ## 媒体容量与真实备份恢复
 
 先构建server，或显式设置RESTORE_SERVER_ENTRY为隔离构建的dist/main.js。TEST_POSTGRES_CONTAINER必须指向上述Postgres17容器，供pg_dump/psql使用；CI由service id自动注入。没有此配置会明确跳过真实备份恢复测试，不能据此宣称恢复通过。

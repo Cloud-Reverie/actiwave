@@ -1,0 +1,179 @@
+import type { PlayBeat, PlayBundle, PlayGallery } from "@actiwave/runtime-core";
+import type { ThemeSpec } from "@actiwave/theme";
+
+/**
+ * 试衣间示例作品：一条剧情线、一张三选项选择卡（其中一项上锁）、两个结局。
+ * 画面全是内联 SVG，确定性渲染，不依赖网络和生成服务。
+ *
+ * start → s1（第 2 拍后选择卡：A 跳 s2；B 跳 endB；C 需要信物，上锁）→ s2 → endA
+ */
+
+const svg = (body: string, w = 1280, h = 720) =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`,
+  )}`;
+
+const NIGHT_PALACE = svg(`
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1630"/><stop offset="1" stop-color="#3a2a3e"/></linearGradient></defs>
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <circle cx="1040" cy="140" r="56" fill="#f4e3b5"/>
+  <path d="M120,470 L640,300 L1160,470 Z" fill="#1a1220"/>
+  <rect x="220" y="470" width="840" height="250" fill="#24161f"/>
+  <path d="M260,470 L640,360 L1020,470 Z" fill="#2c1a22"/>
+  <g fill="#e8a74a"><rect x="300" y="520" width="40" height="60"/><rect x="420" y="520" width="40" height="60"/><rect x="820" y="520" width="40" height="60"/><rect x="940" y="520" width="40" height="60"/></g>
+  <g fill="#d1453b"><circle cx="560" cy="430" r="18"/><circle cx="720" cy="430" r="18"/></g>
+  <rect x="580" y="560" width="120" height="160" fill="#120b10"/>`);
+
+const LANTERN_STREET = svg(`
+  <defs><linearGradient id="st" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a2e"/><stop offset="1" stop-color="#6b3b2a"/></linearGradient></defs>
+  <rect width="1280" height="720" fill="url(#st)"/>
+  <rect x="0" y="200" width="300" height="520" fill="#1f1418"/><rect x="980" y="160" width="300" height="560" fill="#1f1418"/>
+  <path d="M300,720 L560,380 L720,380 L980,720 Z" fill="#3a2620"/>
+  <g fill="#f0b04a"><circle cx="200" cy="260" r="22"/><circle cx="1080" cy="230" r="22"/><circle cx="420" cy="320" r="14"/><circle cx="860" cy="300" r="14"/><circle cx="560" cy="360" r="9"/><circle cx="720" cy="350" r="9"/></g>`);
+
+const figure = (robe: string, sash: string) =>
+  svg(
+    `<ellipse cx="200" cy="130" rx="62" ry="70" fill="#e9cfb5"/>
+     <path d="M138,110 Q200,20 262,110 L262,90 Q200,40 138,90 Z" fill="#1d1418"/>
+     <path d="M70,720 Q80,260 200,220 Q320,260 330,720 Z" fill="${robe}"/>
+     <rect x="110" y="380" width="180" height="26" fill="${sash}"/>`,
+    400,
+    720,
+  );
+
+const LIN = figure("#2f4a6b", "#d6a650");
+const SU = figure("#7b2d3a", "#e8d3a0");
+
+const thumb = (bg: string, mark: string) =>
+  svg(`<rect width="320" height="180" fill="${bg}"/><circle cx="160" cy="90" r="40" fill="${mark}"/>`, 320, 180);
+
+const beat = (id: string, description: string, dialogue: PlayBeat["dialogue"] = [], durationMs = 8000): PlayBeat => ({
+  id,
+  durationMs,
+  description,
+  shotSize: "中景",
+  cameraMove: "固定",
+  lighting: "",
+  dialogue,
+  sfx: "",
+});
+
+/** 「一套极端 AI 主题」：亮色、高饱和、display 字体，用来压验收矩阵的边界 */
+export const EXTREME_THEME: ThemeSpec = {
+  version: 1,
+  source: "ai",
+  name: "霓虹糖果",
+  mode: "light",
+  palette: { bg: "#fff4fb", ink: "#2b0a3d", primary: "#ff2fa0", exit: "#00b8d9", idle: "#f7c6e3", accent: "#ffd400" },
+  frame: "glow",
+  plaque: "capsule",
+  track: { style: "glow", meander: true },
+  ending: "hex",
+  marker: "dot",
+  backdrop: { cover: 0.6, blur: 6, wash: 0.3, texture: "grid" },
+  font: "display",
+};
+
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"] } = {}): PlayBundle {
+  return {
+    schemaVersion: 1,
+    meta: {
+      title: "灯下来信",
+      synopsis: "上元夜，一封没有署名的信把你引到宫门外。信里说，有人会在灯楼下等你。",
+      coverUrl: NIGHT_PALACE,
+    },
+    variables: [{ key: "token", type: "number", initial: 0 }],
+    codex: [
+      { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
+      { id: "street", name: "灯市", type: "scene", portraitUrl: LANTERN_STREET },
+      { id: "lin", name: "林照", type: "character", portraitUrl: LIN, fullFrontUrl: LIN },
+      { id: "su", name: "苏绾", type: "character", portraitUrl: SU, fullFrontUrl: SU },
+    ],
+    storylines: [
+      {
+        id: "main",
+        title: "灯下来信",
+        graph: {
+          nodes: [
+            { id: "n_start", kind: "start" },
+            { id: "n_s1", kind: "shot", shot: "s1" },
+            { id: "n_s2", kind: "shot", shot: "s2" },
+            { id: "n_endA", kind: "ending", shot: "endA" },
+            { id: "n_endB", kind: "ending", shot: "endB" },
+          ],
+          edges: [
+            { from: "n_start", to: "n_s1" },
+            { from: "n_s1", to: "n_s2" },
+            { from: "n_s2", to: "n_endA" },
+          ],
+        },
+      },
+    ],
+    shots: {
+      s1: {
+        id: "s1",
+        title: "宫门夜叩",
+        summary: "上元夜，你按信上说的来到宫门外。",
+        thumbUrl: thumb("#1a1630", "#e8a74a"),
+        beats: [
+          beat("b1", "@palace 前灯火通明，守卫换岗的间隙，一道人影从侧门闪出。"),
+          beat("b2", "@palace @su 苏绾压低声音。", [
+            { speaker: "苏绾", text: "信是我写的。灯楼上有人在等你，可你得先想好，要不要跟我走。" },
+          ]),
+        ],
+        choices: [
+          {
+            id: "c1",
+            anchorBeat: "b2",
+            narration: "要跟她上灯楼吗？",
+            options: [
+              { id: "optA", label: "随她上楼", effects: [], goto: "s2" },
+              { id: "optB", label: "转身离开", effects: [], goto: "endB" },
+              {
+                id: "optC",
+                label: "亮出信物，让她先说实话",
+                effects: [],
+                condition: { var: "token", op: "gte", value: 1 },
+                lockedHint: "需要先拿到金吾卫腰牌",
+              },
+            ],
+          },
+        ],
+        effects: [],
+      },
+      s2: {
+        id: "s2",
+        title: "灯楼",
+        summary: "灯楼顶层，林照背对着你。",
+        thumbUrl: thumb("#3a2620", "#f0b04a"),
+        beats: [
+          beat("b3", "@street @lin 灯楼顶层，满城灯火在脚下。", [
+            { speaker: "林照", text: "你终于来了。这封信，我等了三年才敢寄出去。" },
+          ]),
+        ],
+        choices: [],
+        effects: [],
+      },
+      endA: {
+        id: "endA",
+        title: "灯火可亲",
+        summary: "你留在了灯楼上，和他一起看完了这一夜的灯。",
+        thumbUrl: thumb("#2a1a2e", "#d6a650"),
+        beats: [beat("b4", "@street 的灯一盏盏熄灭，只有灯楼还亮着。")],
+        choices: [],
+        effects: [],
+      },
+      endB: {
+        id: "endB",
+        title: "宫门深似海",
+        summary: "你转身离开，那封信再也没有下文。",
+        thumbUrl: thumb("#0e1630", "#7b2d3a"),
+        beats: [beat("b5", "@palace 在身后合上，灯火一层层暗下去。")],
+        choices: [],
+        effects: [],
+      },
+    },
+    ...(options.theme ? { theme: options.theme } : {}),
+    gallery: { enabled: true, spoiler: options.spoiler ?? "names" },
+  };
+}
