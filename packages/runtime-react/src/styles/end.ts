@@ -1,11 +1,28 @@
 /** 结束画面 */
+import { safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
-export function endStyles({ t }: StyleKit): Styles {
+export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
+  const coin: React.CSSProperties = { width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, boxSizing: "border-box" };
   return {
     endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
     endLabel: { margin: 0, color: t.inkMute, letterSpacing: 8 },
     endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
+
+    // ---------- seal（A7） ----------
+    sealLayer: { gap: 0, padding: `${safe.top("4vh")} 6vw ${safe.bottom("4vh")}`, overflow: "hidden" },
+    sealMotif: { position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.12, pointerEvents: "none" },
+    sealMedal: { position: "relative", width: "clamp(80px, 7.5vw, 150px)", height: "clamp(80px, 7.5vw, 150px)" },
+    sealLabel: { position: "relative", margin: "clamp(12px, 2vh, 28px) 0 0", fontSize: "clamp(13px, 1.1vw, 22px)", letterSpacing: "0.5em", textIndent: "0.5em", color: t.inkMute, ...overImage },
+    sealTitle: { position: "relative", margin: "12px 0 0", fontSize: "clamp(40px, 5.6vw, 110px)", lineHeight: 1.1, letterSpacing: "0.14em", textIndent: "0.14em", fontWeight: 600, textAlign: "center", textShadow: `0 0 26px ${hl(0.35)}` },
+    sealSummary: { position: "relative", margin: "18px 0 0", maxWidth: "min(680px, 80vw)", fontSize: "clamp(15px, 1.3vw, 26px)", lineHeight: 1.95, color: t.inkSoft, textAlign: "center" },
+    sealActions: { position: "relative", marginTop: "clamp(24px, 6vh, 64px)", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 18 },
+    sealBtn: { minWidth: "clamp(150px, 12vw, 240px)", minHeight: "clamp(46px, 3.6vw, 70px)", padding: "4px 44px", fontSize: "clamp(16px, 1.3vw, 26px)", letterSpacing: "0.3em", textIndent: "0.3em" },
+    sealShelf: { position: "absolute", right: safe.right("clamp(20px, 3.8vw, 72px)"), top: "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 },
+    sealShelfTitle: { writingMode: "vertical-rl", fontSize: 13, letterSpacing: 6, color: t.inkMute, marginBottom: 4 },
+    sealCoin: { ...coin, border: `1.5px solid ${hl(0.4)}`, color: t.inkFaint },
+    sealCoinOn: { ...coin, border: `1.5px solid ${t.hl}`, background: glass(0.08), color: t.ink },
+    sealCoinNow: { ...coin, border: `1.5px solid ${t.hl}`, background: t.accent, color: t.onAccent },
   };
 }
 
@@ -13,4 +30,16 @@ export function endStyles({ t }: StyleKit): Styles {
 export const endCompact: Styles = {
   endLayer: { gap: 12 },
   endTitle: { fontSize: 30, letterSpacing: 5 },
+  sealLayer: { gap: 0, justifyContent: "center", padding: `${safe.top("8px")} 56px ${safe.bottom("8px")}` },
+  sealMedal: { width: 54, height: 54 },
+  sealLabel: { marginTop: 4, fontSize: 11, letterSpacing: "0.3em" },
+  sealTitle: { marginTop: 4, fontSize: 30 },
+  sealSummary: { marginTop: 6, fontSize: 13, lineHeight: 1.6, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" },
+  sealActions: { marginTop: 10, gap: 8 },
+  sealBtn: { minWidth: 120, minHeight: 40, padding: "2px 30px", fontSize: 14, letterSpacing: "0.15em", textIndent: "0.15em" },
+  sealShelf: { right: safe.right("10px"), gap: 6 },
+  sealShelfTitle: { display: "none" },
+  sealCoin: { width: 28, height: 28, fontSize: 13 },
+  sealCoinOn: { width: 28, height: 28, fontSize: 13 },
+  sealCoinNow: { width: 28, height: 28, fontSize: 13 },
 };

@@ -30,6 +30,8 @@ export const PLAYER_BUTTONS = ["rounded", ...PLAQUES] as const;
 export const PLAYER_PANELS = ["glass", "paper", "scroll", "frame"] as const;
 export const PLAYER_BADGES = ["dot"] as const;
 export const PLAYER_CODEX = ["sidebar", "book", "shelf", "hud"] as const;
+/** 结局页：classic 现状；seal 结局章版式（结局章 + 说明 + 已达成数 + 从关键选择重来，A7） */
+export const PLAYER_ENDING_LAYOUTS = ["classic", "seal"] as const;
 /** 先只有现状一个版式的页面，以后逐页增加 */
 export const PLAYER_CLASSIC_ONLY = ["classic"] as const;
 
@@ -41,7 +43,7 @@ export const PLAYER_SLOT_BASE = {
   panel: PLAYER_PANELS,
   badge: PLAYER_BADGES,
   codex: PLAYER_CODEX,
-  ending: PLAYER_CLASSIC_ONLY,
+  ending: PLAYER_ENDING_LAYOUTS,
   recap: PLAYER_CLASSIC_ONLY,
   gallery: PLAYER_CLASSIC_ONLY,
   select: PLAYER_CLASSIC_ONLY,
@@ -80,6 +82,8 @@ const PLAYER_READY_DEFAULT = {
   // A6：主菜单与新内容角标
   title: { values: ["panel", "menu", "poster"] },
   badge: { values: PLAYER_BADGES, pack: true },
+  // A7：结局页
+  ending: { values: PLAYER_ENDING_LAYOUTS },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

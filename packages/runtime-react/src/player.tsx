@@ -17,7 +17,7 @@ import {
   type PlayBundle,
   type PlayProgress,
 } from "@actiwave/runtime-core";
-import { exploration, resumeOf } from "./exploration";
+import { endingsOf, exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { LayoutContext, usePlayerLayout } from "./layout";
@@ -90,6 +90,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const [progress, setProgress] = useState<PlayProgress>(emptyProgress);
   const progressRef = useRef<PlayProgress>(progress);
   const [rewatch, setRewatch] = useState<Rewatch | null>(null);
+  /** 本局最近一次做选择的幕（结局页「从关键选择重来」） */
+  const lastChoiceShot = useRef<string | null>(null);
   /** 从哪个画面进的回廊(返回时回到那里) */
   const galleryFrom = useRef<Screen>("title");
 
@@ -143,6 +145,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   );
 
   const start = useCallback(() => {
+    lastChoiceShot.current = null;
     const next = newGame(bundle);
     apply(next);
     record(null, { type: "START" }, next.state);
@@ -185,6 +188,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       }
       apply(next);
       record(state, event, next.state);
+      if (event.type === "SELECT_OPTION" && state.position) lastChoiceShot.current = state.position.shot;
       if (next.state.phase === "ended") setScreen("ended");
     },
     [apply, bundle, endRewatch, record, rewatch, state],
@@ -312,6 +316,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const kit = useResolvedKit(bundle.theme, frozenKit);
   const skinInfo = usePlayerSkinInfo(bundle.theme);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
+  const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (
@@ -401,7 +406,15 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         />
       ) : null}
       {screen === "ended" && view?.kind === "end" ? (
-        <EndScreen cmd={view.cmd} onRestart={restart} onGallery={galleryOn ? openGallery : undefined} onExit={onExit} />
+        <EndScreen
+          cmd={view.cmd}
+          onRestart={restart}
+          onGallery={galleryOn ? openGallery : undefined}
+          onExit={onExit}
+          endings={endingItems}
+          summary={bundle.shots[view.cmd.endingShot]?.summary}
+          onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
+        />
       ) : null}
       {debug ? debug({ state, setVar }) : null}
       {banner ? (

@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  checkpointFor,
+  deserialize,
+  emptyProgress,
+  newGame,
+  recordProgress,
+  serialize,
+  transition,
+  type EngineEvent,
+  type EngineState,
+  type PlayProgress,
+} from "@actiwave/runtime-core";
+import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme } from "@actiwave/theme";
+import { labBundle } from "../../lab/fixture";
+import { endingsOf } from "../exploration";
+import { makePlayerStyles } from "../styles";
+import { SkinContext, StylesContext } from "../styles-context";
+import { EndScreen, type EndScreenProps } from "./end";
+import { PlayerKitContext } from "./registry";
+
+const tang = normalizeTheme(getPreset("tang")!.theme);
+const noop = () => undefined;
+const cmd: EndScreenProps["cmd"] = { type: "END", endingShot: "endA", title: "灯火可亲" };
+
+function render(props: Partial<EndScreenProps>, ending = "seal") {
+  const tokens = derivePlayerTokens(tang);
+  return renderToStaticMarkup(
+    <StylesContext.Provider value={makePlayerStyles(tokens)}>
+      <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ending, button: "tang-cloud" }}>
+        <SkinContext.Provider value={{ tokens, ornament: tang.ornament, theme: tang }}>
+          <EndScreen cmd={cmd} onRestart={noop} {...props} />
+        </SkinContext.Provider>
+      </PlayerKitContext.Provider>
+    </StylesContext.Provider>,
+  );
+}
+
+const two = [
+  { shot: "endA", title: "灯火可亲", reached: false },
+  { shot: "endB", title: "各自天涯", reached: true },
+];
+
+describe("结局页 seal（A7）", () => {
+  it("多结局：序号、已达成数（含本次）、说明、收藏栏、四个操作", () => {
+    const html = render({ endings: two, summary: "你留在了灯楼上。", onGallery: noop, onExit: noop, onReplayChoice: noop });
+    expect(html).toContain("结局之一");
+    expect(html).toContain("已达成 2 / 2");
+    expect(html).toContain("你留在了灯楼上。");
+    expect(html).toContain("结局之一，本次达成");
+    expect(html).toContain("结局之二，已达成");
+    expect(html.match(/<button/g)).toHaveLength(4);
+    expect(html).toContain("从关键选择重来");
+  });
+
+  it("空状态：只有一个结局时不显示序号、已达成数与收藏栏", () => {
+    const html = render({ endings: [two[0]!] });
+    expect(html).not.toContain("已达成");
+    expect(html).not.toContain("结局收藏");
+    expect(html).toContain("— 结局 —");
+  });
+
+  it("空状态：没有说明不留段落；没有回放点不显示「从关键选择重来」", () => {
+    const html = render({ endings: two });
+    expect(html).not.toContain("从关键选择重来");
+    expect(html.match(/<p[ >]/g)).toHaveLength(1); // 只有序号行
+  });
+
+  it("classic（现状）不受影响", () => {
+    const html = render({ endings: two, summary: "说明", onReplayChoice: noop }, "classic");
+    expect(html).not.toContain("说明");
+    expect(html).not.toContain("从关键选择重来");
+  });
+});
+
+describe("从关键选择重来：走现有回放点路径", () => {
+  it("走到结局后，选择所在幕的回放点仍可用，恢复到该幕第一拍、进度不丢", () => {
+    const bundle = labBundle();
+    let progress: PlayProgress = emptyProgress();
+    let step = newGame(bundle);
+    progress = recordProgress(progress, null, { type: "START" }, step.state, bundle);
+    let choiceShot: string | null = null;
+    const send = (event: EngineEvent) => {
+      const before: EngineState = step.state;
+      step = transition(before, event, bundle);
+      progress = recordProgress(progress, before, event, step.state, bundle);
+      if (event.type === "SELECT_OPTION") choiceShot = before.position!.shot;
+    };
+    for (let i = 0; i < 10 && step.state.phase === "beat"; i++) send({ type: "ADVANCE" });
+    expect(step.state.phase).toBe("choices");
+    send({ type: "SELECT_OPTION", optionId: "optA" });
+    for (let i = 0; i < 10 && step.state.phase !== "ended"; i++) send({ type: "ADVANCE" });
+    expect(step.state.phase).toBe("ended");
+    expect(choiceShot).toBe("s1");
+
+    const cp = checkpointFor(progress, bundle, choiceShot!);
+    expect(cp?.position).toEqual({ shot: "s1", beatIndex: 0 });
+    const restored = deserialize(serialize(cp!), bundle);
+    expect(restored?.commands.at(-1)).toMatchObject({ type: "RENDER_BEAT", shot: "s1", beatIndex: 0 });
+    expect(endingsOf(bundle, progress).find((e) => e.shot === "endA")?.reached).toBe(true);
+  });
+});

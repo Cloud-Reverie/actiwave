@@ -77,7 +77,7 @@ describe("首批文化纹样包", () => {
     expect(tang.endings?.["tang-baoxiang"]).toBeDefined();
     expect(tang.adds.badge).toEqual(["tang-plum"]);
     expect(Object.keys(tang.player ?? {}).sort()).toEqual(["endingMotif", "rod", "rodCap"]);
-    expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum" });
+    expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
     expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
   });
 

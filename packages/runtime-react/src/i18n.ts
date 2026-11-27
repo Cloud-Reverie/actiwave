@@ -8,6 +8,7 @@ export type PlayerLocale = "zh" | "en";
 
 const STRINGS = {
   zh: {
+    lang: "zh",
     start: "开始游戏",
     load: "加载存档",
     exit: "结束游戏",
@@ -65,8 +66,13 @@ const STRINGS = {
     newContent: "有新内容",
     menuMeta: "{lines} 条剧情线 · {scenes} 幕 · {endings} 种结局",
     menuMetaSingle: "{scenes} 幕 · {endings} 种结局",
+    endingNo: "结局之{n}",
+    endingsReached: "已达成 {a} / {b}",
+    replayChoice: "从关键选择重来",
+    endingThis: "本次达成",
   },
   en: {
+    lang: "en",
     start: "Start",
     load: "Continue",
     exit: "Quit",
@@ -124,6 +130,10 @@ const STRINGS = {
     newContent: "New",
     menuMeta: "{lines} storylines · {scenes} scenes · {endings} endings",
     menuMetaSingle: "{scenes} scenes · {endings} endings",
+    endingNo: "Ending {n}",
+    endingsReached: "{a} of {b} reached",
+    replayChoice: "Back to the last choice",
+    endingThis: "reached just now",
   },
 } as const;
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme, type PlayerTokens } from "@actiwave/theme";
+import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme, type PlayerTokens, type ThemeSpec } from "@actiwave/theme";
 import { compactOverrides, makePlayerStyles, mergeStyles, type Styles } from "./styles";
 
 /** 当前主题与布局下的样式表（ActiwavePlayer 计算后经 context 下发） */
@@ -16,6 +16,8 @@ export function useS(): Styles {
 export interface PlayerSkinInfo {
   tokens: PlayerTokens;
   ornament?: string;
+  /** 归一化后的主题（结局章等复用长卷部件时要用它的形状与 --sc-* 变量）；无主题为 null */
+  theme?: ThemeSpec | null;
 }
 
 export const SkinContext = createContext<PlayerSkinInfo>({ tokens: CLASSIC_PLAYER });
@@ -31,7 +33,7 @@ function useNormalized(theme: PlayBundle["theme"]) {
 /** 主题 → 配色与纹样包 */
 export function usePlayerSkinInfo(theme: PlayBundle["theme"]): PlayerSkinInfo {
   const normalized = useNormalized(theme);
-  return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament }), [normalized]);
+  return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized }), [normalized]);
 }
 
 /** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖 */

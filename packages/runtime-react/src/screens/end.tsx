@@ -1,8 +1,19 @@
 "use client";
+import { getOrnament } from "@actiwave/theme";
 import type { EngineCommand } from "@actiwave/runtime-core";
-import { useStrings } from "../i18n";
-import { useS } from "../styles-context";
+import { fill, useStrings } from "../i18n";
+import { EndingSeal, ScrollThemeScope } from "../scroll";
+import { useS, useSkinInfo } from "../styles-context";
+import { PlayerButton } from "./button";
+import { glyphPaint, PlayerGlyph } from "./glyph";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+
+/** 作品里的一个结局（结局页「结局收藏」栏） */
+export interface EndingItem {
+  shot: string;
+  title?: string;
+  reached: boolean;
+}
 
 /** 结局画面的数据（所有版式共用） */
 export interface EndScreenProps {
@@ -10,6 +21,12 @@ export interface EndScreenProps {
   onRestart: () => void;
   onGallery?: () => void;
   onExit?: () => void;
+  /** 作品的全部结局（按剧情线、图中顺序，去重）；seal 版式用 */
+  endings?: EndingItem[];
+  /** 结局分镜的玩家简介（shot.summary） */
+  summary?: string;
+  /** 跳到本次最近一张选择卡所在幕的回放点；没有可用回放点时缺省 */
+  onReplayChoice?: () => void;
 }
 
 /** classic（现状）：居中的结局标签、标题与竖排菜单 */
@@ -39,7 +56,82 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit }: EndScreenProps) {
   );
 }
 
-export const END_LAYOUTS: LayoutRegistry<EndScreenProps> = { classic: ClassicEnd };
+const ZH_NUM = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+/** 结局序号：中文界面用汉字（十以内），其余用数字 */
+const ordinal = (n: number, zh: boolean) => (zh && n >= 1 && n <= ZH_NUM.length ? ZH_NUM[n - 1]! : String(n));
+
+/**
+ * seal：结局章（主题的 ending 形状，含纹样包结局章）+ 序号与已达成数 + 标题 + 说明 + 操作，
+ * 背景铺纹样包的结局页背景纹，右侧竖排结局收藏。空状态：只有一个结局时不显示序号、已达成数与收藏栏；
+ * 没有说明时不留空行；没有回放点时不显示「从关键选择重来」。
+ */
+function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice }: EndScreenProps) {
+  const s = useS();
+  const t = useStrings();
+  const { tokens, ornament, theme } = useSkinInfo();
+  const zh = t.lang === "zh";
+  const motif = getOrnament(ornament)?.player?.endingMotif;
+  const index = endings.findIndex((e) => e.shot === cmd.endingShot);
+  const many = endings.length > 1;
+  const reached = endings.filter((e) => e.reached || e.shot === cmd.endingShot).length;
+  const label = many
+    ? [index >= 0 ? fill(t.endingNo, { n: ordinal(index + 1, zh) }) : null, fill(t.endingsReached, { a: reached, b: endings.length })].filter(Boolean).join("　·　")
+    : t.endingLabel;
+  return (
+    <div style={{ ...s.layer, ...s.endLayer, ...s.sealLayer }}>
+      {motif ? (
+        <svg aria-hidden="true" viewBox="-640 -360 1280 720" preserveAspectRatio="xMidYMid slice" style={s.sealMotif}>
+          <PlayerGlyph glyph={motif} paint={glyphPaint(tokens, { ground: "none", line: tokens.hl })} transform="translate(0,-40)" />
+        </svg>
+      ) : null}
+      <ScrollThemeScope theme={theme ?? null} style={s.sealMedal}>
+        <svg role="img" aria-label={cmd.title ?? t.endingFallback} width="100%" height="100%" viewBox="-30 -30 60 60">
+          <EndingSeal cx={0} cy={0} r={18} subtitle="" />
+        </svg>
+      </ScrollThemeScope>
+      <p style={s.sealLabel}>{label}</p>
+      <h1 style={s.sealTitle}>{cmd.title ?? t.endingFallback}</h1>
+      {summary ? <p style={s.sealSummary}>{summary}</p> : null}
+      <div style={s.sealActions}>
+        {onGallery ? (
+          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onGallery}>
+            {t.gallery}
+          </PlayerButton>
+        ) : null}
+        <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} onClick={onRestart}>
+          {t.restart}
+        </PlayerButton>
+        {onReplayChoice ? (
+          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onReplayChoice}>
+            {t.replayChoice}
+          </PlayerButton>
+        ) : null}
+        {onExit ? (
+          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onExit}>
+            {t.back}
+          </PlayerButton>
+        ) : null}
+      </div>
+      {many ? (
+        <div style={s.sealShelf} aria-label={t.endingCollection} role="list">
+          <span style={s.sealShelfTitle}>{t.endingCollection}</span>
+          {endings.map((e, i) => {
+            const current = e.shot === cmd.endingShot;
+            const style = current ? s.sealCoinNow : e.reached ? s.sealCoinOn : s.sealCoin;
+            const state = current ? t.endingThis : e.reached ? t.reached : t.notReached;
+            return (
+              <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}，${state}`} style={style}>
+                {ordinal(i + 1, zh)}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export const END_LAYOUTS: LayoutRegistry<EndScreenProps> = { classic: ClassicEnd, seal: SealEnd };
 
 export function EndScreen(props: EndScreenProps) {
   const Layout = useScreenLayout("ending", END_LAYOUTS);

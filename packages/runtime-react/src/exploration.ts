@@ -64,3 +64,18 @@ export function resumeOf(save: { storylineId?: string; position: { shot: string 
   const shot = bundle.shots[save.position.shot];
   return { storyline: bundle.storylines.length > 1 ? line?.title : undefined, shot: shot?.title };
 }
+
+/** 作品的全部结局：按剧情线顺序、图中节点顺序，同一结局分镜只列一次（结局页「结局收藏」） */
+export function endingsOf(bundle: PlayBundle, progress: PlayProgress): { shot: string; title?: string; reached: boolean }[] {
+  const reached = new Set(progress.endings.map((e) => e.shot));
+  const seen = new Set<string>();
+  const out: { shot: string; title?: string; reached: boolean }[] = [];
+  for (const line of bundle.storylines) {
+    for (const n of line.graph.nodes) {
+      if (n.kind !== "ending" || seen.has(n.shot)) continue;
+      seen.add(n.shot);
+      out.push({ shot: n.shot, title: bundle.shots[n.shot]?.title, reached: reached.has(n.shot) });
+    }
+  }
+  return out;
+}
