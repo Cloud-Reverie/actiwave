@@ -13,8 +13,22 @@ describe("derivePlayerTokens", () => {
       expect(t.mode).toBe(preset.theme.mode);
       for (const fg of [t.ink, t.inkSoft, t.hl]) expect(contrast(fg, t.surface)).toBeGreaterThanOrEqual(4.5);
       for (const fg of [t.ink, t.inkMute]) expect(contrast(fg, t.bg)).toBeGreaterThanOrEqual(4.5);
+      // 形状按钮与无框字幕（ADR-061）
+      expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t.captionInk, t.captionEdge)).toBeGreaterThanOrEqual(7);
     });
   }
+
+  it("无框字幕：描边色压在视频暗场与亮场上都与字色拉开（描边包住每个字，字的实际底色是描边色）", () => {
+    for (const preset of [null, ...PRESETS.map((p) => p.theme)]) {
+      const t = derivePlayerTokens(preset);
+      expect(contrast(t.captionInk, t.captionEdge), preset?.name ?? "经典").toBeGreaterThanOrEqual(7);
+      // 描边与字至少有一方和纯黑、纯白画面拉开，最坏的画面上也有轮廓
+      for (const scene of ["#000000", "#ffffff"]) {
+        expect(Math.max(contrast(t.captionInk, scene), contrast(t.captionEdge, scene)), `${preset?.name ?? "经典"} ${scene}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 
   it("彩度很低的主色改用强调色（水墨用朱红）", () => {
     const ink = PRESETS.find((p) => p.id === "ink")!.theme;

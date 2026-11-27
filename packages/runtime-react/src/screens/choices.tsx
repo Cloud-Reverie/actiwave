@@ -1,7 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { useS } from "../styles-context";
+import { PlayerButton, type ButtonState } from "./button";
+import { useEntrance, useOptionKeys } from "./keys";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 一张选择卡（所有选项版式共用） */
@@ -10,36 +12,53 @@ export interface ChoicesProps {
   onSelect: (optionId: string) => void;
 }
 
+type Option = ChoicesProps["cmd"]["options"][number];
+
+/** 悬停与键盘焦点都算「当前项」（内联样式没有 :hover / :focus-visible） */
+function useActiveOption() {
+  const [active, setActive] = useState<string | null>(null);
+  const bind = (id: string) => ({
+    onMouseEnter: () => setActive(id),
+    onMouseLeave: () => setActive((cur) => (cur === id ? null : cur)),
+    onFocus: () => setActive(id),
+    onBlur: () => setActive((cur) => (cur === id ? null : cur)),
+  });
+  return { active, bind };
+}
+
+const stateOf = (o: Option, active: string | null): ButtonState => (o.locked ? "locked" : active === o.id ? "active" : "normal");
+
 /** card（现状）：右下角整卡（叙述 + 竖排选项），当前画面保持可见 */
 function CardChoices({ cmd, onSelect }: ChoicesProps) {
   const s = useS();
-  // 选项悬停高亮(内联样式无 :hover,以状态记当前悬停项)
-  const [hoverOptionId, setHoverOptionId] = useState<string | null>(null);
+  const { active, bind } = useActiveOption();
+  const box = useRef<HTMLDivElement | null>(null);
+  useOptionKeys(box);
   return (
     <div style={s.choiceOverlay} onClick={(e) => e.stopPropagation()}>
       <div style={s.choiceCard}>
         {cmd.narration ? <p style={s.choiceNarration}>{cmd.narration}</p> : null}
-        <div style={s.choiceBox}>
+        <div ref={box} style={s.choiceBox}>
           {cmd.options.map((o) =>
             o.locked ? (
               // 条件未满足(ADR-057):置灰不可选,显示作者写的提示
-              <button type="button" key={o.id} style={s.choiceBtnLocked} disabled aria-disabled="true">
+              <PlayerButton key={o.id} state="locked" roundedStyle={s.choiceBtnLocked!} shapedStyle={s.cardPlate!} disabled aria-disabled="true">
                 <span style={s.choiceBullet}>🔒</span>
                 {o.label}
                 {o.hint ? <span style={s.choiceHint}>{o.hint}</span> : null}
-              </button>
+              </PlayerButton>
             ) : (
-              <button
-                type="button"
+              <PlayerButton
                 key={o.id}
-                style={hoverOptionId === o.id ? s.choiceBtnHover : s.choiceBtn}
-                onMouseEnter={() => setHoverOptionId(o.id)}
-                onMouseLeave={() => setHoverOptionId((cur) => (cur === o.id ? null : cur))}
+                state={stateOf(o, active)}
+                roundedStyle={active === o.id ? s.choiceBtnHover! : s.choiceBtn!}
+                shapedStyle={s.cardPlate!}
+                {...bind(o.id)}
                 onClick={() => onSelect(o.id)}
               >
                 <span style={s.choiceBullet}>▸</span>
                 {o.label}
-              </button>
+              </PlayerButton>
             ),
           )}
         </div>
@@ -48,7 +67,53 @@ function CardChoices({ cmd, onSelect }: ChoicesProps) {
   );
 }
 
-export const CHOICES_LAYOUTS: LayoutRegistry<ChoicesProps> = { card: CardChoices };
+/**
+ * row（横排浮层，2～4 个）与 grid（2×2）：选项是独立的形状按钮，叙述作为无框字幕式提问压在画面上
+ * （row 在选项下方、grid 在上方）。紧凑模式下 row 折成两行。
+ */
+function PlateChoices({ cmd, onSelect, arrangement }: ChoicesProps & { arrangement: "row" | "grid" }) {
+  const s = useS();
+  const { active, bind } = useActiveOption();
+  const box = useRef<HTMLDivElement | null>(null);
+  const overlay = useRef<HTMLDivElement | null>(null);
+  useOptionKeys(box);
+  useEntrance(overlay);
+  const question = cmd.narration ? <p style={s.plateQuestion}>{cmd.narration}</p> : null;
+  return (
+    <div ref={overlay} style={arrangement === "row" ? s.rowOverlay : s.gridOverlay} onClick={(e) => e.stopPropagation()}>
+      {arrangement === "grid" ? question : null}
+      <div ref={box} role="group" aria-label={cmd.narration || undefined} style={arrangement === "row" ? s.rowBox : s.gridBox}>
+        {cmd.options.map((o) => {
+          const state = stateOf(o, active);
+          const plate = arrangement === "row" ? s.rowPlate! : s.gridPlate!;
+          return o.locked ? (
+            <PlayerButton key={o.id} state="locked" roundedStyle={{ ...s.choiceBtnLocked, ...plate, justifyContent: "center" }} shapedStyle={plate} disabled aria-disabled="true">
+              <span>{o.label}</span>
+              {o.hint ? <span style={s.plateHint}>{o.hint}</span> : null}
+            </PlayerButton>
+          ) : (
+            <PlayerButton
+              key={o.id}
+              state={state}
+              roundedStyle={{ ...(state === "active" ? s.choiceBtnHover : s.choiceBtn), ...plate, justifyContent: "center" }}
+              shapedStyle={plate}
+              {...bind(o.id)}
+              onClick={() => onSelect(o.id)}
+            >
+              {o.label}
+            </PlayerButton>
+          );
+        })}
+      </div>
+      {arrangement === "row" ? question : null}
+    </div>
+  );
+}
+
+const RowChoices = (props: ChoicesProps) => <PlateChoices {...props} arrangement="row" />;
+const GridChoices = (props: ChoicesProps) => <PlateChoices {...props} arrangement="grid" />;
+
+export const CHOICES_LAYOUTS: LayoutRegistry<ChoicesProps> = { card: CardChoices, row: RowChoices, grid: GridChoices };
 
 export function Choices(props: ChoicesProps) {
   const Layout = useScreenLayout("choices", CHOICES_LAYOUTS);

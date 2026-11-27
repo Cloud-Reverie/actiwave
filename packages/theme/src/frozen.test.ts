@@ -25,6 +25,7 @@ describe("freezePlayerSkin（发布时）", () => {
 
   it("就绪闸门：套装里还没实现的版式不写进发布包；实现后重新发布才写入，早先的快照不变", () => {
     expect(tangPack.kit, "唐·宫阙声明了套装").toBeDefined();
+    resetPlayerReady(true);
     const before = roundTrip(freezePlayerSkin(tang()));
     expect(before.kit).toEqual(BASE_PLAYER_KIT);
     try {
@@ -46,7 +47,7 @@ describe("adoptFrozenSkin（玩家端）", () => {
     const { theme, kit } = adoptFrozenSkin(tang(), roundTrip(freezePlayerSkin(tang())));
     expect(theme?.ornament).toBe("tang-palace@1");
     expect(getOrnament("tang-palace@1")?.plaques).toEqual(tangPack.plaques);
-    expect(kit).toEqual(BASE_PLAYER_KIT);
+    expect(kit).toEqual(resolvePlayerSkin(tang()).kit);
     expect(listOrnaments().map((p) => p.id)).not.toContain("tang-palace@1");
     expect(normalizeTheme(theme)).toEqual(theme);
   });

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CULTURE_PACKS } from "./packs";
 import { definePack, registerOrnament } from "./ornaments";
 import { PRESETS, getPreset } from "./presets";
@@ -92,7 +92,18 @@ describe("normalizeTheme：播放器版式与自有主题字段", () => {
 });
 
 describe("就绪闸门：只有已实现的版式参与解析与复制", () => {
-  it("默认只有现状取值就绪；纹样包追加值未就绪", () => {
+  beforeEach(() => resetPlayerReady(true));
+  afterAll(() => resetPlayerReady());
+
+  it("默认就绪表：每个槽位的现状取值都在，就绪值都是合法值", () => {
+    resetPlayerReady();
+    for (const slot of PLAYER_SLOTS) {
+      expect(readyPlayerValues(slot, "test-kit"), slot).toContain(BASE_PLAYER_KIT[slot]);
+      for (const v of readyPlayerValues(slot, "test-kit")) expect(playerSlotValues(slot, "test-kit")).toContain(v);
+    }
+  });
+
+  it("只留现状时，纹样包追加值也不就绪", () => {
     for (const slot of PLAYER_SLOTS) expect(readyPlayerValues(slot, "test-kit"), slot).toEqual([BASE_PLAYER_KIT[slot]]);
   });
 
@@ -114,7 +125,7 @@ describe("就绪闸门：只有已实现的版式参与解析与复制", () => {
       markPlayerReady("button", ["pack"]);
       expect(readyPlayerValues("button", "test-kit")).toEqual(["rounded", "test-plate"]);
     } finally {
-      resetPlayerReady();
+      resetPlayerReady(true);
     }
   });
 });

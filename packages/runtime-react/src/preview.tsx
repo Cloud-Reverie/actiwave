@@ -5,7 +5,7 @@ import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { LayoutContext } from "./layout";
 import { PlayerKitContext, useResolvedKit } from "./screens/registry";
 import { TitleScreen } from "./screens/title";
-import { StylesContext, usePlayerStyles } from "./styles-context";
+import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { SYSTEM_STYLES, type Styles } from "./styles";
 
 // ---------- 标题画面预览(发布页「玩家看到的标题画面」) ----------
@@ -27,6 +27,7 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
   const t = useMemo(() => stringsFor(locale), [locale]);
   const base = usePlayerStyles(theme ?? undefined, false);
   const kit = useResolvedKit(theme);
+  const skinInfo = usePlayerSkinInfo(theme ?? undefined);
   // vw 按真实视口计算，预览画布是固定 1280 宽，换成等价像素
   const s = useMemo<Styles>(() => ({ ...base, titlePanel: { ...base.titlePanel, maxWidth: PREVIEW_W * 0.8 } }), [base]);
   const box = useRef<HTMLDivElement | null>(null);
@@ -47,6 +48,7 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
         <LayoutContext.Provider value={layout}>
           <StylesContext.Provider value={s}>
             <PlayerKitContext.Provider value={kit}>
+    <SkinContext.Provider value={skinInfo}>
             <div
               inert
               style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: "none" }}
@@ -58,7 +60,8 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
                 </div>
               ) : null}
             </div>
-            </PlayerKitContext.Provider>
+            </SkinContext.Provider>
+    </PlayerKitContext.Provider>
           </StylesContext.Provider>
         </LayoutContext.Provider>
       </LocaleContext.Provider>

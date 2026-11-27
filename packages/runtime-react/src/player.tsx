@@ -20,7 +20,7 @@ import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { LayoutContext, usePlayerLayout } from "./layout";
 import { SYSTEM_STYLES } from "./styles";
-import { StylesContext, usePlayerStyles } from "./styles-context";
+import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
@@ -289,6 +289,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const layout = usePlayerLayout();
   const s = usePlayerStyles(bundle.theme, layout.compact);
   const kit = useResolvedKit(bundle.theme, frozenKit);
+  const skinInfo = usePlayerSkinInfo(bundle.theme);
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (
@@ -335,6 +336,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     <LayoutContext.Provider value={layout}>
     <StylesContext.Provider value={s}>
     <PlayerKitContext.Provider value={kit}>
+    <SkinContext.Provider value={skinInfo}>
     <div style={s.root}>
       {branding && screen !== "game" && screen !== "gallery" && (
         <div style={SYSTEM_STYLES.branding}>
@@ -382,6 +384,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         </div>
       ) : null}
     </div>
+    </SkinContext.Provider>
     </PlayerKitContext.Provider>
     </StylesContext.Provider>
     </LayoutContext.Provider>

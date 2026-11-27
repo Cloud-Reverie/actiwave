@@ -71,15 +71,20 @@ export function playerSlotValues(slot: PlayerSlot, ornament?: string): string[] 
  * 测试与播放器试衣间可用 markPlayerReady 临时登记，resetPlayerReady 复原。
  */
 type ReadyEntry = { values: readonly string[]; pack?: boolean };
-const PLAYER_READY_DEFAULT = Object.fromEntries(
-  PLAYER_SLOTS.map((slot): [PlayerSlot, ReadyEntry] => [slot, { values: [BASE_PLAYER_KIT[slot]] }]),
-) as Record<PlayerSlot, ReadyEntry>;
+const PLAYER_READY_DEFAULT = {
+  ...(Object.fromEntries(PLAYER_SLOTS.map((slot): [PlayerSlot, ReadyEntry] => [slot, { values: [BASE_PLAYER_KIT[slot]] }])) as Record<PlayerSlot, ReadyEntry>),
+  // A5（2026-11-27）：字幕、选项、形状按钮
+  subtitle: { values: ["box", "caption", "strip"] },
+  choices: { values: ["card", "row", "grid"] },
+  button: { values: PLAYER_BUTTONS, pack: true },
+} satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();
-export function resetPlayerReady(): void {
+/** 复原就绪表；baseOnly 时只留现状取值（测试闸门本身用，不随版式陆续上线而变） */
+export function resetPlayerReady(baseOnly = false): void {
   ready.clear();
   for (const slot of PLAYER_SLOTS) {
-    const entry = PLAYER_READY_DEFAULT[slot];
+    const entry: ReadyEntry = baseOnly ? { values: [BASE_PLAYER_KIT[slot]] } : PLAYER_READY_DEFAULT[slot];
     ready.set(slot, { values: new Set(entry.values), pack: entry.pack ?? false });
   }
 }

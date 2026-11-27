@@ -90,11 +90,17 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
   - 试衣间：`?view=sheet&pack=tang-palace` 图形样张（暗色、亮色各一份）；`?ready=title:menu` 临时登记就绪，预览开发中的版式。
   - 验证：theme 75 项、runtime-react 5 项单测，相关服务端集成测试通过；截图矩阵 56 项零差异。
 
-### A5 字幕、选项、按钮（M，计划 1.2）
+### A5 字幕、选项、按钮（M，计划 1.2，2026-11-27 完成）
 
 - 改动：`screens/game.tsx` 注册 `subtitle: caption | strip`、`choices: row | grid`，按钮形状取 `player.button`（复用长卷名牌取值）；`caption` 强制描边或光晕；紧凑模式下 `row` 折成两行、`caption` 缩字号并限两行。
 - 测试：组件单测覆盖 2、3、4 个选项和带锁选项（ADR-057 的 `lockedDisplay`）；A0 矩阵加唐·宫阙基线；对比度用现有主题对比度工具检查字幕前景对视频暗场与亮场两种底。
 - 完成标准：键盘可选（方向键＋回车）、触控目标 ≥ 40 px、`prefers-reduced-motion` 下无入场动画。
+- 落地：
+  - `screens/subtitle.tsx` 注册 `caption`、`strip`；`screens/choices.tsx` 注册 `row`、`grid`（叙述作为字幕式提问，row 在下、grid 在上）；`screens/button.tsx` 的 `PlayerButton` 统一渲染按钮：`rounded` 原样输出现状按钮（整卡版式零差异），其余按真实尺寸画名牌外形与端饰，端饰的底色、描边跟随按钮状态（`screens/glyph.tsx` 把纹样语义色映射到播放器配色）。
+  - 配色新增 `accent` / `onAccent`（≥ 4.5:1）与 `captionInk` / `captionEdge`（≥ 7:1，且两者至少一方对纯黑、纯白画面 ≥ 4.5:1）；新增 `SkinContext` 下发配色与纹样包 id。
+  - `screens/keys.ts`：方向键在可选项间移动焦点（不主动抢焦点），入场动画用 Web Animations，减少动效时不做。
+  - 就绪表登记 `subtitle: caption | strip`、`choices: row | grid`、`button` 全部取值与纹样包名牌；唐·宫阙的字幕、选项、按钮随之生效。
+  - 验证：组件单测（2、3、4 个选项 × 三种版式、带锁选项、rounded 无形状层、紧凑触控 ≥ 40 px）；主题包配色对比度单测；截图矩阵除唐·宫阙外 48 项零差异，唐·宫阙旁白、对白、选择卡共 12 张逐张看过后更新基线（标题、结局、回廊、选角不变）。
 
 ### A6 主菜单与探索度（M，计划 1.3）
 

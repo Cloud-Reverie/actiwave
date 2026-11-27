@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme } from "@actiwave/theme";
+import { CLASSIC_PLAYER, derivePlayerTokens, normalizeTheme, type PlayerTokens } from "@actiwave/theme";
 import { compactOverrides, makePlayerStyles, mergeStyles, type Styles } from "./styles";
 
 /** 当前主题与布局下的样式表（ActiwavePlayer 计算后经 context 下发） */
@@ -10,8 +10,33 @@ export function useS(): Styles {
   return useContext(StylesContext);
 }
 
+/**
+ * 形状按钮、纹样图形要直接取色（SVG 填充），不走样式表：配色 + 所选纹样包 id（发布包里是冻结键「id@版本」）。
+ */
+export interface PlayerSkinInfo {
+  tokens: PlayerTokens;
+  ornament?: string;
+}
+
+export const SkinContext = createContext<PlayerSkinInfo>({ tokens: CLASSIC_PLAYER });
+
+export function useSkinInfo(): PlayerSkinInfo {
+  return useContext(SkinContext);
+}
+
+function useNormalized(theme: PlayBundle["theme"]) {
+  return useMemo(() => (theme ? normalizeTheme(theme) : null), [theme]);
+}
+
+/** 主题 → 配色与纹样包 */
+export function usePlayerSkinInfo(theme: PlayBundle["theme"]): PlayerSkinInfo {
+  const normalized = useNormalized(theme);
+  return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament }), [normalized]);
+}
+
 /** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖 */
 export function usePlayerStyles(theme: PlayBundle["theme"], compact: boolean): Styles {
-  const base = useMemo(() => makePlayerStyles(derivePlayerTokens(theme ? normalizeTheme(theme) : null)), [theme]);
+  const normalized = useNormalized(theme);
+  const base = useMemo(() => makePlayerStyles(derivePlayerTokens(normalized)), [normalized]);
   return useMemo(() => (compact ? mergeStyles(base, compactOverrides) : base), [base, compact]);
 }

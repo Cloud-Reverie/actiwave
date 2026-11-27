@@ -5,7 +5,7 @@
  * 没有主题（null，即凌波）时返回经典播放器配色，保证存量作品外观不变。
  * 有主题时从 6 个语义色推导：深色主题压暗面板，浅色主题用纸色面板；文字对面板 ≥ 4.5:1。
  */
-import { alpha, ensureContrast, mix, toOklch } from "./color";
+import { alpha, contrast, ensureContrast, mix, toOklch } from "./color";
 import { FONT_STACKS, avoidDanger } from "./derive";
 import type { ThemeSpec } from "./schema";
 
@@ -38,6 +38,14 @@ export interface PlayerTokens {
   titleBg: string;
   selectBg: string;
   endBg: string;
+  /** 主按钮、选中选项的填充（形状按钮用，ADR-061）：取强调色，调到与 onAccent ≥ 4.5:1 */
+  accent: string;
+  /** accent 上的文字：白或黑中对比更高者 */
+  onAccent: string;
+  /** 无框字幕（subtitle: caption）的文字色 */
+  captionInk: string;
+  /** 无框字幕的描边 / 光晕色：与 captionInk ≥ 4.5:1，压在任何画面上都读得出 */
+  captionEdge: string;
   /** 拍没有背景图时的舞台底 */
   stageBg: string;
   /** 没有封面时标题画面的辉光 */
@@ -59,6 +67,10 @@ export const CLASSIC_PLAYER: PlayerTokens = {
   inkFaint: "rgba(232,236,241,.3)",
   inkStrong: WHITE,
   hl: "#7dd3fc",
+  accent: "#0e7490",
+  onAccent: WHITE,
+  captionInk: "#f4f7fa",
+  captionEdge: "#05080d",
   surface: "#080a10",
   surfaceBoost: 0,
   glass: WHITE,
@@ -87,6 +99,11 @@ export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerT
   const soft = (t: number, on: string) => ensureContrast(mix(ink, on, t), on, TEXT_CONTRAST);
   const hlBase = toOklch(primary).c < LOW_CHROMA ? palette.accent : primary;
   const hl = ensureContrast(hlBase, surface, TEXT_CONTRAST);
+  const onAccent = contrast(WHITE, palette.accent) >= contrast(BLACK, palette.accent) ? WHITE : BLACK;
+  const accent = ensureContrast(palette.accent, onAccent, TEXT_CONTRAST);
+  // 字幕：深色主题浅字深边，浅色主题深字浅边；边色取舞台底的极端，字色再拉开到 4.5:1
+  const captionEdge = dark ? mix(bg, BLACK, 0.75) : mix(bg, WHITE, 0.8);
+  const captionInk = ensureContrast(dark ? mix(palette.ink, WHITE, 0.2) : palette.ink, captionEdge, 7);
 
   return {
     mode: theme.mode,
@@ -97,6 +114,10 @@ export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerT
     inkFaint: alpha(ink, 0.35),
     inkStrong: dark ? WHITE : ink,
     hl,
+    accent,
+    onAccent,
+    captionInk,
+    captionEdge,
     surface,
     surfaceBoost: dark ? 0 : 0.12,
     glass: dark ? WHITE : palette.ink,

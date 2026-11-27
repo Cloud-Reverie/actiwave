@@ -8,23 +8,56 @@ export interface SubtitleProps {
   cmd: Extract<EngineCommand, { type: "RENDER_BEAT" }>;
 }
 
+/** 三种版式只是容器与文字样式不同，内容结构一致 */
+function Lines({ cmd, prefix }: SubtitleProps & { prefix: "" | "caption" | "strip" }) {
+  const s = useS();
+  const key = (name: string) => (prefix ? `${prefix}${name[0]!.toUpperCase()}${name.slice(1)}` : name);
+  return (
+    <>
+      {cmd.narration ? <p style={s[key("narration")]}>{cmd.narration}</p> : null}
+      {cmd.dialogue.map((line, i) => (
+        <p key={i} style={s[key("dialogueLine")]}>
+          {line.speaker !== "旁白" ? <span style={s[key("speaker")]}>{line.speaker}:</span> : null}
+          {line.text}
+        </p>
+      ))}
+    </>
+  );
+}
+
 /** box（现状）：底部居中的毛玻璃对白框 */
 function BoxSubtitle({ cmd }: SubtitleProps) {
   const s = useS();
   return (
     <div style={s.textbox}>
-      {cmd.narration ? <p style={s.narration}>{cmd.narration}</p> : null}
-      {cmd.dialogue.map((line, i) => (
-        <p key={i} style={s.dialogueLine}>
-          {line.speaker !== "旁白" ? <span style={s.speaker}>{line.speaker}:</span> : null}
-          {line.text}
-        </p>
-      ))}
+      <Lines cmd={cmd} prefix="" />
     </div>
   );
 }
 
-export const SUBTITLE_LAYOUTS: LayoutRegistry<SubtitleProps> = { box: BoxSubtitle };
+/** caption：无框，大字居中压在画面上，强制描边与光晕（ADR-061 护栏） */
+function CaptionSubtitle({ cmd }: SubtitleProps) {
+  const s = useS();
+  return (
+    <div style={s.captionBox}>
+      <Lines cmd={cmd} prefix="caption" />
+    </div>
+  );
+}
+
+/** strip：贴底的通栏横条，左对齐 */
+function StripSubtitle({ cmd }: SubtitleProps) {
+  const s = useS();
+  return (
+    <div style={s.stripBox}>
+      <div style={s.stripInner}>
+        <Lines cmd={cmd} prefix="strip" />
+      </div>
+    </div>
+  );
+}
+
+export const SUBTITLE_LAYOUTS: LayoutRegistry<SubtitleProps> = { box: BoxSubtitle, caption: CaptionSubtitle, strip: StripSubtitle };
 
 export function Subtitle(props: SubtitleProps) {
   const Layout = useScreenLayout("subtitle", SUBTITLE_LAYOUTS);
