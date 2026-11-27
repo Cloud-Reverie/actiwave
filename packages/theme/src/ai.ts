@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { mix } from "./color";
 import { resolveTheme, type Correction } from "./derive";
-import { ENDINGS, FONTS, FRAMES, MARKERS, PLAQUES, TEXTURES, THEME_MODES, TRACKS, normalizeTheme, type ThemeSpec } from "./schema";
+import { ENDINGS, FONTS, FRAMES, MARKERS, PLAQUES, TEXTURES, THEME_MODES, TRACKS, normalizeTheme, readyPlayerValues, type PlayerSlot, type ThemeSpec } from "./schema";
 import { listOrnaments } from "./ornaments";
 
 export const AI_THEME_CANDIDATES = 3;
@@ -21,6 +21,12 @@ export const AI_THEME_DIRECTIONS = [
   "取色方案:从封面基线色板取色;没有封面时从画风描述里取色",
   "反差方案:有反差感的大胆配色,但仍要可读、不刺眼",
 ] as const;
+
+/**
+ * AI 可以一并挑的播放器版式（ADR-061，A11）：只开放有多个已实现取值、且与气质相关的槽位。
+ * 取值清单在提示词里按就绪闸门实时列出（themeCatalogText），schema 只收字符串，非法或未实现的丢弃。
+ */
+export const AI_PLAYER_SLOTS = ["title", "subtitle", "choices", "button", "ending"] as const satisfies readonly PlayerSlot[];
 
 export const AiThemeCandidateSchema = z.object({
   name: z.string().describe("主题名，2~6 个汉字"),
@@ -44,6 +50,16 @@ export const AiThemeCandidateSchema = z.object({
   texture: z.string().describe(`舞台纹理：${TEXTURES.join(" / ")}`),
   font: z.enum(FONTS),
   ornament: z.string().optional().describe("纹样包 id；不用时省略"),
+  player: z
+    .object({
+      title: z.string().optional().describe("主菜单版式"),
+      subtitle: z.string().optional().describe("字幕版式"),
+      choices: z.string().optional().describe("选项版式"),
+      button: z.string().optional().describe("按钮形状"),
+      ending: z.string().optional().describe("结局页版式"),
+    })
+    .optional()
+    .describe("播放器版式，可选；只从清单里选，不确定就省略（按纹样包默认）"),
 });
 export type AiThemeCandidate = z.infer<typeof AiThemeCandidateSchema>;
 
@@ -103,6 +119,17 @@ export function suggestionFromCandidate(c: AiThemeCandidate): AiThemeSuggestion 
     ornament: c.ornament,
   };
   const theme = normalizeTheme(raw);
+  // 播放器版式：只收所选纹样包下已实现的取值（合法但还没实现的也丢，免得发布时回落成别的外观）
+  const givenPlayer = c.player && typeof c.player === "object" ? c.player : {};
+  const player: Partial<Record<PlayerSlot, string>> = {};
+  const droppedPlayer: string[] = [];
+  for (const slot of AI_PLAYER_SLOTS) {
+    const v = givenPlayer[slot];
+    if (typeof v !== "string" || !v) continue;
+    if (readyPlayerValues(slot, theme.ornament).includes(v)) player[slot] = v;
+    else droppedPlayer.push(`player.${slot}`);
+  }
+  if (Object.keys(player).length) theme.player = player;
   const dropped: string[] = [];
   const check = (field: string, given: unknown, got: unknown) => {
     if (given !== undefined && String(given).toLowerCase() !== String(got).toLowerCase()) dropped.push(field);
@@ -114,6 +141,7 @@ export function suggestionFromCandidate(c: AiThemeCandidate): AiThemeSuggestion 
   check("marker", c.marker, theme.marker);
   check("texture", c.texture, theme.backdrop.texture);
   check("ornament", c.ornament || undefined, theme.ornament);
+  dropped.push(...droppedPlayer);
   return {
     theme,
     reason: clean(c.reason, 80),
@@ -156,5 +184,6 @@ export function themeCatalogText(): string {
     ornaments.length
       ? `纹样包 ornament（可选，选了即可用它追加的形状）：${ornaments.map((o) => `${o.id}（${o.name}${addsText(o.adds)}）`).join(" / ")}`
       : "纹样包 ornament：暂无，省略该字段",
+    `播放器版式 player（可选，不确定就省略）：${AI_PLAYER_SLOTS.map((slot) => `${slot} ${readyPlayerValues(slot).join(" / ")}`).join("；")}；button 还可以用所选纹样包追加的名牌`,
   ].join("\n");
 }

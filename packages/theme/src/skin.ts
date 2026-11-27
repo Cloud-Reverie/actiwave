@@ -21,12 +21,20 @@ export interface PlayerSkin {
   pack?: { id: string; version: number };
 }
 
-/** 按优先级叠加各层套装；accept 决定某槽位的取值能否采用 */
-function layerKit(theme: ThemeSpec, accept: (slot: PlayerSlot, ornament: string | undefined) => string[]): PlayerKit {
+/**
+ * 按优先级叠加各层套装；accept 决定某槽位的取值能否采用。
+ * presetKitOf 缺省时只有引用状态取预设套装；defaultPlayerKit 还会取自有主题 basedOn 的预设。
+ */
+function layerKit(
+  theme: ThemeSpec,
+  accept: (slot: PlayerSlot, ornament: string | undefined) => string[],
+  { own = true, basedOn = false }: { own?: boolean; basedOn?: boolean } = {},
+): PlayerKit {
   const kit: PlayerKit = { ...BASE_PLAYER_KIT };
   const pack = getOrnament(theme.ornament);
-  const presetKit = theme.source === "preset" ? getPreset(theme.preset)?.kit : undefined;
-  for (const layer of [pack?.kit, presetKit, theme.player]) {
+  const presetId = theme.source === "preset" ? theme.preset : basedOn ? theme.basedOn : undefined;
+  const presetKit = presetId ? getPreset(presetId)?.kit : undefined;
+  for (const layer of [pack?.kit, presetKit, own ? theme.player : undefined]) {
     if (!layer) continue;
     for (const slot of PLAYER_SLOTS) {
       const value = layer[slot];
@@ -41,6 +49,14 @@ export function resolvePlayerSkin(theme: ThemeSpec | null | undefined): PlayerSk
   const kit = layerKit(theme, readyPlayerValues);
   const pack = getOrnament(theme.ornament);
   return pack ? { kit, pack: { id: pack.id, version: pack.version } } : { kit };
+}
+
+/**
+ * 「恢复默认版式」（样式面板播放器组，A11）：不看作者改过的 player，只按纹样包套装与来源预设
+ * （引用状态的 preset，或自有主题 basedOn 的预设）叠出的套装。与 ownTheme 一样写声明值（只看合法性）。
+ */
+export function defaultPlayerKit(theme: ThemeSpec): PlayerKit {
+  return layerKit(theme, playerSlotValues, { own: false, basedOn: true });
 }
 
 /**

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type { PlayerLocale } from "../i18n";
 import { useStrings } from "../i18n";
 import type { PlayerPrefs } from "../prefs";
+import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
@@ -37,9 +38,10 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
   const s = useS();
   const t = useStrings();
   const panel = useRef<HTMLDivElement | null>(null);
+  const preview = useIsPreview();
   useEffect(() => {
-    panel.current?.querySelector<HTMLElement>("input,button")?.focus();
-  }, []);
+    if (!preview) panel.current?.querySelector<HTMLElement>("input,button")?.focus();
+  }, [preview]);
   const langs: { id: PlayerLocale; label: string }[] = [
     { id: "zh", label: "中文" },
     { id: "en", label: "English" },

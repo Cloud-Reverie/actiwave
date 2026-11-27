@@ -7,6 +7,7 @@
  */
 import type { ScrollModel } from "@actiwave/story-map";
 import { StoryMapView, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
+import { PlayerScreenPreview, type PlayerPreviewSample, type PlayerPreviewScreen } from "@actiwave/runtime-react";
 import {
   DEFAULT_THEME,
   ENDINGS,
@@ -19,12 +20,15 @@ import {
   TRACKS,
   getOrnament,
   listOrnaments,
+  defaultPlayerKit,
   normalizeTheme,
   ornamentLabel,
   ownTheme,
+  readyPlayerValues,
   resolvePlayerSkin,
   themeIdFrom,
   type OrnamentSlot,
+  type PlayerSlot,
   type ThemePreset,
   resolveTheme,
   type Palette,
@@ -44,11 +48,42 @@ import {
   MARKER_LABELS,
   PALETTE_LABELS,
   PLAQUE_LABELS,
+  PLAYER_SLOT_LABELS,
+  PLAYER_VALUE_LABELS,
   TEXTURE_LABELS,
   TRACK_LABELS,
 } from "@/lib/theme-labels";
 
+/** edit / player 是长卷（编辑视图、玩家回廊）；screens 是播放器各页（A11） */
 export type PreviewView = "edit" | "player";
+type PanelView = PreviewView | "screens";
+
+/** 样式面板「播放器」预览用的作品信息与草稿片段 */
+export interface PlayerPreviewInput {
+  meta: { title: string; synopsis?: string; coverUrl?: string };
+  sample?: PlayerPreviewSample;
+}
+
+const SCREENS: [PlayerPreviewScreen, string][] = [
+  ["title", "主菜单"],
+  ["game", "游戏内"],
+  ["choices", "选择"],
+  ["ending", "结局"],
+  ["settings", "设置"],
+];
+/** 改了哪个版式就切到能看到它的那一页 */
+const SCREEN_OF_SLOT: Partial<Record<PlayerSlot, PlayerPreviewScreen>> = {
+  title: "title",
+  badge: "title",
+  subtitle: "game",
+  choices: "choices",
+  button: "choices",
+  ending: "ending",
+  panel: "settings",
+  settings: "settings",
+};
+/** 面板里列出的槽位（只列有两个以上已实现取值的） */
+const TUNE_SLOTS: PlayerSlot[] = ["title", "subtitle", "choices", "button", "badge", "ending", "panel", "settings"];
 
 const clone = (t: ThemeSpec): ThemeSpec => JSON.parse(JSON.stringify(t)) as ThemeSpec;
 const sameTheme = (a: ThemeSpec | null, b: ThemeSpec | null) => JSON.stringify(a) === JSON.stringify(b);
@@ -73,6 +108,7 @@ export function StylePanel({
   current,
   coverUrl,
   buildPreview,
+  playerPreview,
   onApply,
   onClose,
 }: {
@@ -81,13 +117,16 @@ export function StylePanel({
   current: ThemeSpec | null;
   coverUrl?: string | null;
   buildPreview: (view: PreviewView) => ScrollModel<ScrollNodeStatus> | null;
+  /** 播放器预览的作品信息与草稿片段；缺省时只用示例文字 */
+  playerPreview?: PlayerPreviewInput;
   /** 保存主题；null = 恢复默认。失败时抛错，面板显示原因 */
   onApply: (theme: ThemeSpec | null) => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<ThemeSpec>(() => clone(current ?? DEFAULT_THEME));
   const [tab, setTab] = useState<"preset" | "ai" | "tune">("preset");
-  const [view, setView] = useState<PreviewView>("edit");
+  const [view, setView] = useState<PanelView>("edit");
+  const [screen, setScreen] = useState<PlayerPreviewScreen>("title");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,7 +148,7 @@ export function StylePanel({
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: MY_PRESETS_KEY }),
     onError: (err) => setError((err as Error).message || "删除预设失败"),
   });
-  const model = useMemo(() => buildPreview(view), [buildPreview, view]);
+  const model = useMemo(() => (view === "screens" ? null : buildPreview(view)), [buildPreview, view]);
   const corrections = useMemo(() => resolveTheme(draft).corrections, [draft]);
   // 默认主题等同于「没有主题」：选凌波预设时存 null
   const target = draft.source === "preset" && draft.preset === "lingbo" && sameTheme(draft, DEFAULT_THEME) ? null : draft;
@@ -151,19 +190,44 @@ export function StylePanel({
             <header>
               <strong>实时预览 · {draft.name}</strong>
               <div className="style-segment" role="group" aria-label="预览视图">
-                {(["edit", "player"] as const).map((v) => (
+                {(
+                  [
+                    ["edit", "编辑视图"],
+                    ["player", "玩家回廊"],
+                    ["screens", "播放器"],
+                  ] as const
+                ).map(([v, label]) => (
                   <button key={v} type="button" aria-pressed={view === v} className={view === v ? "active" : ""} onClick={() => setView(v)}>
-                    {v === "edit" ? "编辑视图" : "玩家视图"}
+                    {label}
                   </button>
                 ))}
               </div>
             </header>
-            {model ? (
+            {view === "screens" ? (
+              <div className="style-player">
+                <div className="style-segment style-player-screens" role="group" aria-label="播放器页面">
+                  {SCREENS.map(([k, label]) => (
+                    <button key={k} type="button" aria-pressed={screen === k} className={screen === k ? "active" : ""} onClick={() => setScreen(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <PlayerScreenPreview
+                  screen={screen}
+                  meta={{ ...playerPreview?.meta, title: playerPreview?.meta.title || draft.name, ...(coverUrl ? { coverUrl } : {}) }}
+                  theme={target}
+                  sample={playerPreview?.sample}
+                  className="style-player-frame"
+                />
+              </div>
+            ) : model ? (
               <StoryMapView key={`${view}`} model={model} theme={draft} coverUrl={coverUrl} className="style-preview-map" maxZoom={1.1} ariaLabel="主题预览" />
             ) : (
               <p className="style-preview-empty">这条剧情线还没有分支图</p>
             )}
-            <p className="style-preview-note">工具条、插入点、设置面板不随主题变</p>
+            <p className="style-preview-note">
+              {view === "screens" ? "示例文字取自本作草稿，缺的用示例；版式按发布时的规则解析" : "工具条、插入点、设置面板不随主题变"}
+            </p>
           </section>
           <section className="style-side">
             <header>
@@ -211,7 +275,17 @@ export function StylePanel({
                   onFallback={() => setTab("preset")}
                 />
               )}
-              {tab === "tune" && <TunePanel draft={draft} tune={tune} />}
+              {tab === "tune" && (
+                <TunePanel
+                  draft={draft}
+                  tune={tune}
+                  onPlayerSlot={(slot) => {
+                    setView("screens");
+                    const next = SCREEN_OF_SLOT[slot];
+                    if (next) setScreen(next);
+                  }}
+                />
+              )}
             </div>
             <footer>
               <p className={`style-check${corrections.length ? " fixed" : ""}`} role="status">
@@ -442,7 +516,62 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeSpec) => void, rename?: boolean) => void }) {
+/** 某槽位可选的版式：已实现的取值；纹样包追加的名牌与角标带上包名 */
+function playerOptions(slot: PlayerSlot, theme: ThemeSpec) {
+  const pack = getOrnament(theme.ornament);
+  const labels = PLAYER_VALUE_LABELS[slot] ?? {};
+  return readyPlayerValues(slot, theme.ornament).map((value) => {
+    const packLabel = pack ? ornamentLabel(pack, slot === "button" ? "plaque" : "badge", value) : undefined;
+    return { value, label: packLabel && (slot === "button" || slot === "badge") ? `${packLabel}（${pack!.name}）` : (labels[value] ?? value) };
+  });
+}
+
+/**
+ * 播放器版式（ADR-061，A11）：每个槽位一个下拉，只列已实现的取值；当前值按解析结果显示。
+ * 改动写进自有主题的 player（预设先复制成自己的一份）；「恢复默认」回到纹样包与来源预设的套装。
+ */
+function PlayerGroup({ draft, tune, onSlot }: { draft: ThemeSpec; tune: (patch: (t: ThemeSpec) => void) => void; onSlot: (slot: PlayerSlot) => void }) {
+  const kit = resolvePlayerSkin(draft).kit;
+  const fallback = resolvePlayerSkin(normalizeTheme({ ...draft, player: defaultPlayerKit(draft) })).kit;
+  const isDefault = JSON.stringify(kit) === JSON.stringify(fallback);
+  const slots = TUNE_SLOTS.filter((slot) => readyPlayerValues(slot, draft.ornament).length > 1);
+  return (
+    <Group title="播放器">
+      {slots.map((slot) => (
+        <Field key={slot} label={PLAYER_SLOT_LABELS[slot] ?? slot}>
+          <Select
+            value={kit[slot]}
+            ariaLabel={`播放器${PLAYER_SLOT_LABELS[slot] ?? slot}版式`}
+            options={playerOptions(slot, draft)}
+            onChange={(v) => {
+              tune((t) => void (t.player = { ...(t.player ?? {}), [slot]: v }));
+              onSlot(slot);
+            }}
+          />
+        </Field>
+      ))}
+      <button
+        type="button"
+        className="graph-btn style-player-reset"
+        disabled={isDefault}
+        title="回到纹样包与基础预设配好的那一套版式"
+        onClick={() => tune((t) => void (t.player = defaultPlayerKit(t)))}
+      >
+        恢复默认版式
+      </button>
+    </Group>
+  );
+}
+
+function TunePanel({
+  draft,
+  tune,
+  onPlayerSlot,
+}: {
+  draft: ThemeSpec;
+  tune: (patch: (t: ThemeSpec) => void, rename?: boolean) => void;
+  onPlayerSlot: (slot: PlayerSlot) => void;
+}) {
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (t: ThemeSpec, v: number) => void) => (
     <Field label={`${label} ${value}`}>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => tune((t) => set(t, Number(e.target.value)))} />
@@ -516,6 +645,7 @@ function TunePanel({ draft, tune }: { draft: ThemeSpec; tune: (patch: (t: ThemeS
           <Select value={draft.font} ariaLabel="标签字体" options={options(FONTS, FONT_LABELS)} onChange={(v) => tune((t) => void (t.font = v as ThemeSpec["font"]))} />
         </Field>
       </Group>
+      <PlayerGroup draft={draft} tune={tune} onSlot={onPlayerSlot} />
       <Group title="背景">
         <Field label="纹理">
           <Select value={draft.backdrop.texture} ariaLabel="背景纹理" options={slotOptions("texture", TEXTURES, TEXTURE_LABELS)} onChange={(v) => tune((t) => void (t.backdrop.texture = v))} />

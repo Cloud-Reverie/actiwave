@@ -168,6 +168,13 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
   - 新增玩家视图预览：在 `runtime-react` 导出 `PlayerScreenPreview({ screen, bundle, theme })`，用本作草稿数据渲染指定页面（主菜单、游戏内、选择、结局、设置），复用 `PlayerTitlePreview` 的做法。
   - `apps/server/src/modules/llm/skills.ts` 的 `work.theme`：输出加可选 `player` 覆盖项，提示词说明「先挑纹样包、用它的套装，只在必要时覆盖」；`AiThemeOutputSchema` 同步。**线上如有 admin 对 `work.theme` 的提示词覆盖（ADR-020），要同步修改**，上线前用只读查询确认。
 - 测试：样式面板改覆盖项后预览即时变化；保存后服务端校验拒绝非法版式值；AI 主题测试用打桩的模型输出，不调真实接口。
+- 落地（2026-11-27）：
+  - `runtime-react` 导出 `PlayerScreenPreview({ screen, meta, theme, sample, locale })`，与 `PlayerTitlePreview` 共用同一个缩放画布（`PreviewFrame`）。参数没有用计划里的整个 `bundle`：样式面板手里只有分支图摘要，没有拍文本，所以改为传一份草稿片段 `sample`（幕标题、首帧、选项、结局标题），缺的用中英示例文字。
+  - 预览里 `LayoutContext.preview = true`：`useOptionKeys` 不注册全局方向键（否则会吞掉面板输入框的方向键）、设置页不自动聚焦、入场动画不播。
+  - 样式面板预览加第三个视图「播放器」，原「玩家视图」改名「玩家回廊」；「微调」加「播放器」组与「恢复默认版式」。新增 `defaultPlayerKit(theme)`：不看作者改过的 `player`，按纹样包套装与来源预设（含副本的 `basedOn`）叠出声明值。
+  - AI：`AiThemeCandidateSchema` 加可选 `player`（title / subtitle / choices / button / ending），`suggestionFromCandidate` 只收已实现的取值，其余记进 `dropped`；`themeCatalogText` 按就绪闸门列出可选版式；`work.theme` 输出说明同步。
+  - 测试：`preview.test.tsx`（五页可渲染、草稿片段替换示例、按闸门解析）、`skin.test.ts`（`defaultPlayerKit`）、`ai.test.ts`（播放器版式收与丢）、`theme-ai.e2e.test.ts`（候选带回 `player`、提示词含版式清单）。`works-publish.e2e.test.ts` 的皮肤断言随 A5～A7 上线改为唐·宫阙的已实现套装。服务端「拒绝非法版式值」沿用 `ThemeSpecSchema` 已有的校验与测试。
+  - 本地在样式面板里看过：唐·宫阙五页预览；改选项为 2×2 网格后即时变化并复制成「· 微调」；恢复默认后回到横排、按钮变灰；关闭面板未应用。
 
 ### A12 最小埋点（M，ADR-062）
 

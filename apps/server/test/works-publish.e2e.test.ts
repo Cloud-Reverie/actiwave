@@ -260,8 +260,8 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     // 发布固化(ADR-061 补充五):皮肤快照带整套版式与纹样包图形,与主题同时出现
     const { theme, skin } = bundle.json().bundle;
     expect(theme).toMatchObject({ ornament: "tang-palace", plaque: "tang-cloud", id: "t_original00000000" });
-    // 唐·宫阙声明了套装，但版式还没实现：就绪闸门让发布包冻结现状(ADR-061 补充七)
-    expect(skin.kit).toMatchObject({ title: "panel", subtitle: "box", choices: "card", button: "rounded", panel: "glass", badge: "dot" });
+    // 发布包冻结的是已实现的版式(ADR-061 补充七):唐·宫阙的套装里 A5～A7 已上线的槽位生效,面板(scroll)还没实现,仍是现状
+    expect(skin.kit).toMatchObject({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "glass", badge: "tang-plum", ending: "seal" });
     expect(skin.pack).toMatchObject({ id: "tang-palace", version: 1 });
     expect(skin.pack.plaques["tang-cloud"]).toBeTruthy();
     expect(skin.pack.badges["tang-plum"]).toBeTruthy();

@@ -69,7 +69,7 @@ import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwa
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
 import { Legend, OrphanPanel, ProgressBar, ReachPanel, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
-import { StylePanel, type PreviewView } from "./style-panel";
+import { StylePanel, type PlayerPreviewInput, type PreviewView } from "./style-panel";
 import type { ThemeSpec } from "@actiwave/theme";
 import {
   FitViewBridge,
@@ -633,6 +633,23 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     },
     [graph, nodes, focusId, scrollChoices, shotById],
   );
+  /** 样式面板「播放器」预览：作品信息 + 草稿片段（第一幕的标题与首帧、第一张选择卡的选项、第一个结局） */
+  const playerPreview = useMemo<PlayerPreviewInput>(() => {
+    const firstShot = graph?.nodes.find((n) => n.kind === "shot")?.shot;
+    const ending = graph?.nodes.find((n) => n.kind === "ending")?.shot;
+    const lines = data?.choiceLines ?? [];
+    const options = lines.filter((l) => l.fromShot === lines[0]?.fromShot).map((l) => l.label);
+    const first = firstShot ? shotById.get(firstShot) : undefined;
+    return {
+      meta: { title: project?.title ?? "", ...(project?.synopsis ? { synopsis: project.synopsis } : {}) },
+      sample: {
+        sceneTitle: first?.title ?? undefined,
+        bgUrl: first?.thumbUrl ?? undefined,
+        options,
+        endingTitle: (ending ? shotById.get(ending)?.title : undefined) ?? undefined,
+      },
+    };
+  }, [graph, data, shotById, project?.title, project?.synopsis]);
   const applyTheme = useCallback(
     async (theme: ThemeSpec | null) => {
       if (!project) return;
@@ -1620,6 +1637,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                 current={project?.theme ?? null}
                 coverUrl={project?.coverUrl}
                 buildPreview={buildPreview}
+                playerPreview={playerPreview}
                 onApply={applyTheme}
                 onClose={() => setStyleOpen(false)}
               />

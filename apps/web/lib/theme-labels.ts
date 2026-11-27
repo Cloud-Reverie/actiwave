@@ -66,3 +66,26 @@ export const PALETTE_LABELS: Record<string, string> = {
   idle: "闲置",
   accent: "强调",
 };
+
+/** 播放器版式（样式面板「播放器」组，ADR-061）；button 的名牌取值沿用 PLAQUE_LABELS */
+export const PLAYER_SLOT_LABELS: Record<string, string> = {
+  title: "主菜单",
+  subtitle: "字幕",
+  choices: "选项",
+  button: "按钮",
+  badge: "新内容角标",
+  ending: "结局页",
+  panel: "面板",
+  settings: "设置页",
+};
+
+export const PLAYER_VALUE_LABELS: Record<string, Record<string, string>> = {
+  title: { panel: "经典面板", menu: "左栏菜单", poster: "海报" },
+  subtitle: { box: "对白框", caption: "无框字幕", strip: "通栏横条" },
+  choices: { card: "整卡", row: "横排", grid: "2×2 网格" },
+  button: { rounded: "圆角", ...PLAQUE_LABELS },
+  badge: { dot: "圆点" },
+  ending: { classic: "经典", seal: "结局章" },
+  panel: { glass: "毛玻璃", paper: "纸张", scroll: "卷轴", frame: "画框" },
+  settings: { classic: "经典" },
+};

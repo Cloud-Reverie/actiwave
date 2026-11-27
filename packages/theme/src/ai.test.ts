@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiThemeOutputSchema, fillSecondaryColors, suggestionFromCandidate, suggestionsFromOutput, themeCatalogText, type AiThemeCandidate } from "./ai";
+import "./packs";
 import { ThemeSpecSchema } from "./schema";
 
 const good: AiThemeCandidate = {
@@ -16,6 +17,26 @@ const good: AiThemeCandidate = {
   texture: "rain",
   font: "mono",
 };
+
+describe("AI 主题候选：播放器版式（A11）", () => {
+  it("已实现的版式写进主题；未知或未实现的丢弃并记录", () => {
+    const s = suggestionFromCandidate({ ...good, player: { title: "poster", choices: "grid", subtitle: "karaoke", ending: "seal" } });
+    expect(s.theme.player).toEqual({ title: "poster", choices: "grid", ending: "seal" });
+    expect(s.dropped).toEqual(["player.subtitle"]);
+    expect(ThemeSpecSchema.safeParse(s.theme).success).toBe(true);
+  });
+
+  it("纹样包追加的名牌只有选了该纹样包才收", () => {
+    expect(suggestionFromCandidate({ ...good, player: { button: "tang-cloud" } }).dropped).toEqual(["player.button"]);
+    const tang = suggestionFromCandidate({ ...good, ornament: "tang-palace", player: { button: "tang-cloud" } });
+    expect(tang.theme.player).toEqual({ button: "tang-cloud" });
+  });
+
+  it("不给 player 时主题里没有 player；清单列出可选版式", () => {
+    expect(suggestionFromCandidate(good).theme).not.toHaveProperty("player");
+    expect(themeCatalogText()).toMatch(/title panel \/ menu \/ poster/);
+  });
+});
 
 describe("AI 主题候选", () => {
   it("合法候选：来源记为 ai，严格 schema 通过，无丢弃", () => {

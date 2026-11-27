@@ -3,7 +3,7 @@ import { CULTURE_PACKS } from "./packs";
 import { definePack, registerOrnament } from "./ornaments";
 import { PRESETS, getPreset } from "./presets";
 import { BASE_PLAYER_KIT, DEFAULT_THEME, PLAYER_SLOT_BASE, PLAYER_SLOTS, ThemeSpecSchema, markPlayerReady, normalizeTheme, playerSlotValues, readyPlayerValues, resetPlayerReady, type ThemeSpec } from "./schema";
-import { ownTheme, resolvePlayerSkin, themeIdFrom } from "./skin";
+import { defaultPlayerKit, ownTheme, resolvePlayerSkin, themeIdFrom } from "./skin";
 
 /** 测试用纹样包：追加一个名牌和一个角标，并声明部分套装 */
 const testPack = definePack({
@@ -235,3 +235,18 @@ describe("ownTheme：变成作品自己的一份", () => {
   });
 });
 
+
+describe("defaultPlayerKit：恢复默认版式", () => {
+  it("自有主题改过的槽位回到纹样包与来源预设的套装", () => {
+    const tang = getPreset("tang")!.theme;
+    const owned = ownTheme(normalizeTheme(tang), "t_dflt");
+    const edited = normalizeTheme({ ...owned, player: { ...owned.player, title: "poster", choices: "grid" } });
+    const kit = defaultPlayerKit(edited);
+    expect(kit.title).toBe(ownTheme(normalizeTheme(tang), "t_x").player!.title);
+    expect(kit.choices).toBe(owned.player!.choices);
+  });
+
+  it("没有纹样包、没有来源预设时就是现状套装", () => {
+    expect(defaultPlayerKit(normalizeTheme({ ...DEFAULT_THEME, player: { title: "poster" } }))).toEqual(BASE_PLAYER_KIT);
+  });
+});

@@ -9,9 +9,14 @@ import { createContext, useContext, useEffect, useState } from "react";
 export interface PlayerLayout {
   compact: boolean;
   portraitPhone: boolean;
+  /** 静态预览（发布页、样式面板）：不注册全局键盘、不抢焦点、不播入场与氛围动画 */
+  preview?: boolean;
 }
 
 export const LayoutContext = createContext<PlayerLayout>({ compact: false, portraitPhone: false });
+
+/** 当前是否在静态预览里渲染 */
+export const useIsPreview = () => useContext(LayoutContext).preview === true;
 
 function measure(): PlayerLayout {
   if (typeof window === "undefined") return { compact: false, portraitPhone: false };

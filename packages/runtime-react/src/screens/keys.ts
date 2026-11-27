@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, type RefObject } from "react";
+import { useIsPreview } from "../layout";
 
 /**
  * 选项的方向键操作（A5 完成标准）：方向键在可选按钮间移动焦点，回车由原生按钮触发。
@@ -7,7 +8,9 @@ import { useEffect, type RefObject } from "react";
  * 免得触屏和鼠标用户一出现就看到焦点态。
  */
 export function useOptionKeys(container: RefObject<HTMLElement | null>) {
+  const preview = useIsPreview();
   useEffect(() => {
+    if (preview) return;
     const onKey = (e: KeyboardEvent) => {
       const root = container.current;
       if (!root) return;
@@ -23,11 +26,13 @@ export function useOptionKeys(container: RefObject<HTMLElement | null>) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [container]);
+  }, [container, preview]);
 }
 
 /** 入场动画：短促上浮淡入；系统要求减少动效时不做 */
 export function useEntrance(target: RefObject<HTMLElement | null>, enabled = true) {
+  const preview = useIsPreview();
+  enabled = enabled && !preview;
   useEffect(() => {
     const el = target.current;
     if (!enabled || !el || typeof el.animate !== "function") return;

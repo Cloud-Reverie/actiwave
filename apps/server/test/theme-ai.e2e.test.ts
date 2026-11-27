@@ -85,7 +85,7 @@ describe("AI 生成主题", () => {
     reply = (user) =>
       JSON.stringify({
         candidates: user.includes("正统方案")
-          ? [candidate("夜雨"), candidate("多余")]
+          ? [candidate("夜雨", { player: { title: "poster", choices: "grid" } }), candidate("多余")]
           : user.includes("取色方案")
             ? [candidate("霓虹", { frame: "spiral" })]
             : [candidate("墨巷", { mode: "light", palette: { ...candidate("x").palette, bg: "#f4f1ea", ink: "#f0f0f0" } })],
@@ -96,6 +96,7 @@ describe("AI 生成主题", () => {
     expect(body.suggestions.map((s) => s.theme.name)).toEqual(["夜雨", "霓虹", "墨巷"]);
     expect(body.suggestions.every((s) => s.theme.source === "ai")).toBe(true);
     expect(body.suggestions[1]!.dropped).toContain("frame");
+    expect(body.suggestions[0]!.theme.player).toEqual({ title: "poster", choices: "grid" }); // 播放器版式随候选带回(A11)
     expect(body.suggestions[2]!.corrections.some((c) => c.reason === "contrast")).toBe(true);
     expect(body.imagesUsed).toBe(false); // 作品还没有封面与场景图
 
@@ -105,6 +106,7 @@ describe("AI 生成主题", () => {
     expect(user).toContain("冷峻、潮湿");
     expect(user).toContain("#203040");
     expect(user).toContain("swallowtail"); // 形状清单
+    expect(user).toContain("title panel / menu / poster"); // 播放器版式清单
     const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.skill, "work.theme"));
     expect(usage).toHaveLength(3);
     expect(usage.every((u) => !!u.operationId)).toBe(true);

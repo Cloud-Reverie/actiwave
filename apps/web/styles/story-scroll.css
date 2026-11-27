@@ -746,6 +746,32 @@
   min-height: 0;
 }
 
+/* 播放器预览（A11）：页面切换 + 按宽度缩放的 16:9 画面，上下留出页头与说明的位置 */
+.style-player {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 60px 24px 44px;
+  container-type: size;
+}
+
+.style-player-frame {
+  /* 宽度同时受高度约束：可用高 = 容器高 - 上下留白 - 页面切换条 */
+  width: min(100%, 960px, calc((100cqh - 150px) * 16 / 9));
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
+}
+
+.style-player-reset {
+  justify-self: start;
+  margin-top: 4px;
+}
+
 .style-preview-empty {
   margin: auto;
   color: var(--ink-dim);
