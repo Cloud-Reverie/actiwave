@@ -11,7 +11,7 @@ export interface SelectScreenProps {
   onExit?: () => void;
 }
 
-/** classic：居中一排候选人物卡 */
+/** classic（现状）：居中一排候选人物卡 */
 function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
   const s = useS();
   const t = useStrings();

@@ -104,6 +104,7 @@ describe("normalizeTheme", () => {
   it("纹样包追加的取值只在选用该包时合法", () => {
     registerOrnament({
       id: "test-egypt",
+      version: 1,
       name: "古埃及（测试）",
       adds: { ending: ["lotus"], plaque: ["cartouche-gold"] },
       note: "测试",

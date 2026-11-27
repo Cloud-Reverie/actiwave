@@ -10,8 +10,8 @@ export interface ChoicesProps {
   onSelect: (optionId: string) => void;
 }
 
-/** classic（槽位值 card）：右下角整卡（叙述 + 竖排选项），当前画面保持可见 */
-function ClassicChoices({ cmd, onSelect }: ChoicesProps) {
+/** card（现状）：右下角整卡（叙述 + 竖排选项），当前画面保持可见 */
+function CardChoices({ cmd, onSelect }: ChoicesProps) {
   const s = useS();
   // 选项悬停高亮(内联样式无 :hover,以状态记当前悬停项)
   const [hoverOptionId, setHoverOptionId] = useState<string | null>(null);
@@ -48,7 +48,7 @@ function ClassicChoices({ cmd, onSelect }: ChoicesProps) {
   );
 }
 
-export const CHOICES_LAYOUTS: LayoutRegistry<ChoicesProps> = { classic: ClassicChoices };
+export const CHOICES_LAYOUTS: LayoutRegistry<ChoicesProps> = { card: CardChoices };
 
 export function Choices(props: ChoicesProps) {
   const Layout = useScreenLayout("choices", CHOICES_LAYOUTS);

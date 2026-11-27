@@ -6,8 +6,10 @@
  * 坐标约定见各字段注释；渲染端（runtime-react/scroll）负责定位、缩放、镜像与置灰。
  */
 
-/** 纹样包可追加的枚举槽位 */
-export type OrnamentSlot = "frame" | "plaque" | "ending" | "marker" | "texture";
+import type { PlayerKit } from "./schema";
+
+/** 纹样包可追加的枚举槽位（badge 是播放器的新内容角标，ADR-061） */
+export type OrnamentSlot = "frame" | "plaque" | "ending" | "marker" | "texture" | "badge";
 
 /** 语义色：对应长卷内容层变量 --sc-* */
 export const ORNAMENT_PAINTS = [
@@ -54,6 +56,11 @@ export interface Tile extends Glyph {
 
 export interface OrnamentPack {
   id: string;
+  /**
+   * 图形版本（ADR-061 补充五）：改动已发布过的图形或套装时加一，发布包记录所用版本。
+   * 未写时为 1。
+   */
+  version: number;
   /** 显示名，如「唐·宫阙」 */
   name: string;
   /** 追加的枚举值：主题选用了本包时，这些值在对应字段里合法 */
@@ -72,6 +79,13 @@ export interface OrnamentPack {
   textures?: Record<string, { label: string; tile?: Tile; scene?: Glyph }>;
   /** 轨道纹：替换回纹，以轨道上一点为原点、沿水平方向；竖直段旋转 90° */
   trackMark?: Glyph;
+  /** 播放器新内容角标（追加值，player.badge）：以角标中心为原点，约 12 × 12 */
+  badges?: Record<string, Glyph & { label: string }>;
+  /**
+   * 播放器版式套装（ADR-061）：选了本包的作品默认用这些版式，未列出的槽位用现状外观；
+   * 作者在主题的 player 里逐页覆盖。
+   */
+  kit?: Partial<PlayerKit>;
   /** 文化小注（显示在样式面板） */
   note: string;
   /** 资料来源（规格 §4.5：每套附可靠的文化资料来源） */
@@ -79,20 +93,21 @@ export interface OrnamentPack {
 }
 
 /** 定义纹样包：追加的枚举值由各部件表的键推出，避免两处不一致 */
-export function definePack(pack: Omit<OrnamentPack, "adds">): OrnamentPack {
+export function definePack(pack: Omit<OrnamentPack, "adds" | "version"> & { version?: number }): OrnamentPack {
   const keys = (o?: Record<string, unknown>) => (o ? Object.keys(o) : []);
   const adds: OrnamentPack["adds"] = {};
   if (pack.plaques) adds.plaque = keys(pack.plaques);
   if (pack.endings) adds.ending = keys(pack.endings);
   if (pack.markers) adds.marker = keys(pack.markers);
   if (pack.textures) adds.texture = keys(pack.textures);
-  return { ...pack, adds };
+  if (pack.badges) adds.badge = keys(pack.badges);
+  return { ...pack, version: pack.version ?? 1, adds };
 }
 
 /** 纹样包追加值的显示名（样式面板用）；不是追加值时返回 undefined */
 export function ornamentLabel(pack: OrnamentPack | undefined, slot: OrnamentSlot, value: string): string | undefined {
   if (!pack) return undefined;
-  const table = slot === "plaque" ? pack.plaques : slot === "ending" ? pack.endings : slot === "marker" ? pack.markers : slot === "texture" ? pack.textures : undefined;
+  const table = slot === "plaque" ? pack.plaques : slot === "ending" ? pack.endings : slot === "marker" ? pack.markers : slot === "texture" ? pack.textures : slot === "badge" ? pack.badges : undefined;
   return table?.[value]?.label;
 }
 

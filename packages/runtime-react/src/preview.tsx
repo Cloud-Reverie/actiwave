@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { LayoutContext } from "./layout";
+import { PlayerKitContext, useResolvedKit } from "./screens/registry";
 import { TitleScreen } from "./screens/title";
 import { StylesContext, usePlayerStyles } from "./styles-context";
 import { SYSTEM_STYLES, type Styles } from "./styles";
@@ -25,6 +26,7 @@ const PREVIEW_H = 720;
 export function PlayerTitlePreview({ meta, theme, locale, branding, className }: PlayerTitlePreviewProps) {
   const t = useMemo(() => stringsFor(locale), [locale]);
   const base = usePlayerStyles(theme ?? undefined, false);
+  const kit = useResolvedKit(theme);
   // vw 按真实视口计算，预览画布是固定 1280 宽，换成等价像素
   const s = useMemo<Styles>(() => ({ ...base, titlePanel: { ...base.titlePanel, maxWidth: PREVIEW_W * 0.8 } }), [base]);
   const box = useRef<HTMLDivElement | null>(null);
@@ -44,6 +46,7 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
       <LocaleContext.Provider value={t}>
         <LayoutContext.Provider value={layout}>
           <StylesContext.Provider value={s}>
+            <PlayerKitContext.Provider value={kit}>
             <div
               inert
               style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: "none" }}
@@ -55,6 +58,7 @@ export function PlayerTitlePreview({ meta, theme, locale, branding, className }:
                 </div>
               ) : null}
             </div>
+            </PlayerKitContext.Provider>
           </StylesContext.Provider>
         </LayoutContext.Provider>
       </LocaleContext.Provider>

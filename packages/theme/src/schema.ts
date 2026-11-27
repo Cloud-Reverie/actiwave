@@ -18,6 +18,52 @@ export const MARKERS = ["logo", "seal", "cursor", "dot"] as const;
 export const TEXTURES = ["none", "ribbon", "mountains", "grid", "rain"] as const;
 export const FONTS = ["sans", "serif", "mono", "display"] as const;
 
+/**
+ * 播放器槽位（ADR-061）：各页面的版式与基础件。每个槽位基础值的第一个是改版前的外观（现状），
+ * 新版式是 runtime-react 里写好的组件，这里只登记取值。纹样包可为 button（名牌）与 badge（角标）追加取值。
+ */
+export const PLAYER_TITLES = ["panel", "menu", "poster"] as const;
+export const PLAYER_SUBTITLES = ["box", "caption", "strip"] as const;
+export const PLAYER_CHOICES = ["card", "row", "grid"] as const;
+/** rounded 是现状的圆角按钮；其余复用长卷名牌的取值 */
+export const PLAYER_BUTTONS = ["rounded", ...PLAQUES] as const;
+export const PLAYER_PANELS = ["glass", "paper", "scroll", "frame"] as const;
+export const PLAYER_BADGES = ["dot"] as const;
+export const PLAYER_CODEX = ["sidebar", "book", "shelf", "hud"] as const;
+/** 先只有现状一个版式的页面，以后逐页增加 */
+export const PLAYER_CLASSIC_ONLY = ["classic"] as const;
+
+export const PLAYER_SLOT_BASE = {
+  title: PLAYER_TITLES,
+  subtitle: PLAYER_SUBTITLES,
+  choices: PLAYER_CHOICES,
+  button: PLAYER_BUTTONS,
+  panel: PLAYER_PANELS,
+  badge: PLAYER_BADGES,
+  codex: PLAYER_CODEX,
+  ending: PLAYER_CLASSIC_ONLY,
+  recap: PLAYER_CLASSIC_ONLY,
+  gallery: PLAYER_CLASSIC_ONLY,
+  select: PLAYER_CLASSIC_ONLY,
+  settings: PLAYER_CLASSIC_ONLY,
+} as const satisfies Record<string, readonly string[]>;
+
+export type PlayerSlot = keyof typeof PLAYER_SLOT_BASE;
+export const PLAYER_SLOTS = Object.keys(PLAYER_SLOT_BASE) as PlayerSlot[];
+
+/** 一整套播放器版式：每个槽位一个取值 */
+export type PlayerKit = Record<PlayerSlot, string>;
+
+/** 现状套装：每个槽位取基础值的第一个；没有主题、纹样包没声明套装时都用它 */
+export const BASE_PLAYER_KIT: PlayerKit = Object.fromEntries(PLAYER_SLOTS.map((slot) => [slot, PLAYER_SLOT_BASE[slot][0]])) as PlayerKit;
+
+/** 某槽位在所选纹样包下的合法取值：基础值 + 纹样包追加（button 取名牌追加值，badge 取角标追加值） */
+export function playerSlotValues(slot: PlayerSlot, ornament?: string): string[] {
+  const adds = getOrnament(ornament)?.adds;
+  const extra = slot === "button" ? adds?.plaque : slot === "badge" ? adds?.badge : undefined;
+  return [...PLAYER_SLOT_BASE[slot], ...(extra ?? [])];
+}
+
 const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "颜色须为 #rrggbb");
 
 /** 6 个语义色：舞台底、文字、主色（路线 / 当前）、出口、闲置、强调（条件闸、结局章点缀） */
@@ -56,6 +102,11 @@ export interface ThemeSpec {
   };
   font: (typeof FONTS)[number];
   ornament?: string;
+  /**
+   * 播放器版式的覆盖项（ADR-061）：只记录作者或 AI 改过的槽位，其余跟随纹样包的版式套装；
+   * 完整套装由 resolvePlayerSkin 解析。
+   */
+  player?: Partial<PlayerKit>;
   note?: string;
 }
 
@@ -80,12 +131,18 @@ export const ThemeSpecSchema: z.ZodType<ThemeSpec> = z.object({
   }),
   font: z.enum(FONTS),
   ornament: z.string().max(40).optional(),
+  player: z.object(Object.fromEntries(PLAYER_SLOTS.map((slot) => [slot, z.string().max(40).optional()]))).strict().optional(),
   note: z.string().max(200).optional(),
 }).superRefine((theme, ctx) => {
   for (const [slot, base] of SLOT_BASE) {
     const value = slotValue(theme, slot);
     if (!allowed(slot, base, theme.ornament).includes(value))
       ctx.addIssue({ code: "custom", path: [slot], message: `未知的 ${slot}: ${value}` });
+  }
+  for (const slot of PLAYER_SLOTS) {
+    const value = theme.player?.[slot];
+    if (value !== undefined && !playerSlotValues(slot, theme.ornament).includes(value))
+      ctx.addIssue({ code: "custom", path: ["player", slot], message: `未知的 player.${slot}: ${value}` });
   }
 });
 
@@ -113,7 +170,10 @@ export const DEFAULT_THEME: ThemeSpec = {
   font: "sans",
 };
 
-const SLOT_BASE: [OrnamentSlot, readonly string[]][] = [
+/** 主题顶层的形状字段（badge 是播放器槽位，不在这里） */
+type ShapeSlot = Exclude<OrnamentSlot, "badge">;
+
+const SLOT_BASE: [ShapeSlot, readonly string[]][] = [
   ["frame", FRAMES],
   ["plaque", PLAQUES],
   ["ending", ENDINGS],
@@ -121,7 +181,7 @@ const SLOT_BASE: [OrnamentSlot, readonly string[]][] = [
   ["texture", TEXTURES],
 ];
 
-function slotValue(theme: ThemeSpec, slot: OrnamentSlot): string {
+function slotValue(theme: ThemeSpec, slot: ShapeSlot): string {
   return slot === "texture" ? theme.backdrop.texture : theme[slot];
 }
 
@@ -158,7 +218,7 @@ export function normalizeTheme(input: unknown, base: ThemeSpec = DEFAULT_THEME):
   const track = isObject(input.track) ? input.track : {};
   const backdrop = isObject(input.backdrop) ? input.backdrop : {};
   const ornament = typeof input.ornament === "string" && getOrnament(input.ornament) ? input.ornament : undefined;
-  const slot = (name: OrnamentSlot, value: unknown, fallback: string) =>
+  const slot = (name: ShapeSlot, value: unknown, fallback: string) =>
     pick(value, allowed(name, SLOT_BASE.find(([s]) => s === name)![1], ornament), fallback);
 
   const theme: ThemeSpec = {
@@ -193,9 +253,22 @@ export function normalizeTheme(input: unknown, base: ThemeSpec = DEFAULT_THEME):
   const preset = text(input.preset, 40);
   if (theme.source === "preset" && preset) theme.preset = preset;
   if (ornament) theme.ornament = ornament;
+  const player = normalizePlayer(input.player, ornament);
+  if (player) theme.player = player;
   const note = text(input.note, 200);
   if (note) theme.note = note;
   return theme;
+}
+
+/** 播放器覆盖项：只保留已知槽位的合法取值；一项都不剩时返回 undefined（不写这个字段） */
+function normalizePlayer(input: unknown, ornament: string | undefined): Partial<PlayerKit> | undefined {
+  if (!isObject(input)) return undefined;
+  const out: Partial<PlayerKit> = {};
+  for (const slot of PLAYER_SLOTS) {
+    const value = input[slot];
+    if (typeof value === "string" && playerSlotValues(slot, ornament).includes(value)) out[slot] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 const lower = (hex: string) => (hex.startsWith("#") ? hex : `#${hex}`).toLowerCase();

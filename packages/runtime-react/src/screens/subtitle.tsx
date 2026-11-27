@@ -8,8 +8,8 @@ export interface SubtitleProps {
   cmd: Extract<EngineCommand, { type: "RENDER_BEAT" }>;
 }
 
-/** classic（槽位值 box）：底部居中的毛玻璃对白框 */
-function ClassicSubtitle({ cmd }: SubtitleProps) {
+/** box（现状）：底部居中的毛玻璃对白框 */
+function BoxSubtitle({ cmd }: SubtitleProps) {
   const s = useS();
   return (
     <div style={s.textbox}>
@@ -24,7 +24,7 @@ function ClassicSubtitle({ cmd }: SubtitleProps) {
   );
 }
 
-export const SUBTITLE_LAYOUTS: LayoutRegistry<SubtitleProps> = { classic: ClassicSubtitle };
+export const SUBTITLE_LAYOUTS: LayoutRegistry<SubtitleProps> = { box: BoxSubtitle };
 
 export function Subtitle(props: SubtitleProps) {
   const Layout = useScreenLayout("subtitle", SUBTITLE_LAYOUTS);

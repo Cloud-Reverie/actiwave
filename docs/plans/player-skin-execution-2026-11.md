@@ -50,15 +50,17 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 验证（已完成）：拆分前后的样式表对 13 套主题逐键比对完全一致（含紧凑模式与系统层）；A0 矩阵全部通过，回廊之外的画面在零阈值下也零差异（回廊详情卡按钮上沿有一条抗锯齿抖动，与本次无关，默认阈值下稳定通过）；矩阵新增选角画面（试衣间 `cast=1`），基线用拆分前的代码生成，拆分后零阈值零差异；`ActiwavePlayer` 函数体与标题预览逐行未变。
 - 壳：进壳代码变了但对玩家无影响，按 P-94 用 `pnpm shell:stamp --same-version` 只更新指纹，不升版本。
 
-### A2 主题模型：播放器槽位与版式套装（M，计划 1.1）
+### A2 主题模型：播放器槽位与版式套装（M，计划 1.1，2026-11-27 完成）
 
-- 改动：
-  - `packages/theme/src/schema.ts`：新增槽位枚举（`PLAYER_TITLES`、`PLAYER_SUBTITLES`、`PLAYER_CHOICES`、`PLAYER_PANELS`、`PLAYER_BADGES`、`PLAYER_CODEX` 及各页的基础值），`ThemeSpec.player?: Partial<PlayerLayouts>` 只存覆盖项；取值校验走现有的 `allowed(slot, base, ornament)`（纹样包可追加取值）。
-  - `packages/theme/src/ornaments.ts`：`OrnamentPack` 增加 `version`、`kit`（整套默认版式）、`player`（播放器图形：按钮端饰、面板角花与上沿中饰、卷轴轴头、角标）。
-  - 新增 `resolvePlayerSkin(theme)`：套装默认＋覆盖项，得出全部版式值和图形；`derivePlayerTokens` 改为在它的结果上派生。基础预设（凌波、鎏金、水墨、霓虹）与 8 套文化预设都声明套装，套装值先全部取基础值（等于现状）。
-  - `THEME_VERSION` 不升：新字段可选，`normalizeTheme` 对老数据结果不变。
-- 测试：`schema` 与 `normalizeTheme` 单测（老主题原样通过、非法版式值回落、纹样包追加值只在选了该包时合法）；`packs.test.ts` 检查每个纹样包的套装都覆盖全部槽位；有意更新 `__snapshots__` 并逐条看过。
-- 完成标准：所有现有主题解析出的套装都等于现状外观，A0 矩阵零差异。
+- 改动（已完成，设计取舍见 ADR-061 补充六）：
+  - `packages/theme/src/schema.ts`：12 个播放器槽位的基础值（`PLAYER_SLOT_BASE`，第一个值是现状外观）、`BASE_PLAYER_KIT`、`playerSlotValues(slot, ornament)`；`ThemeSpec.player?: Partial<PlayerKit>` 只存覆盖项，严格 schema 与 `normalizeTheme` 都按所选纹样包校验。
+  - `packages/theme/src/ornaments.ts`：`OrnamentPack` 增加 `version`（缺省 1）、`kit`、`badges`；`badge` 成为可追加槽位。播放器图形（按钮端饰、面板角花等）的字段留到 A4 与唐·宫阙图形一起定。
+  - `packages/theme/src/skin.ts`：`resolvePlayerSkin(theme)` → `{ kit, pack? }`，按「覆盖项 > 纹样包套装 > 现状」解析。配色仍由 `derivePlayerTokens` 独立推导，两者互不依赖（原计划写「在它的结果上派生」，没有必要）。
+  - 计划调整：版式套装只挂在纹样包上，基础预设不声明套装（理由见 ADR-061 补充六）；8 套文化纹样包目前也都没声明套装，等于现状，A4 起由唐·宫阙先声明。
+  - `runtime-react`：注册表的键改用主题取值（`title.panel`、`subtitle.box`、`choices.card`、`select.classic`、`ending.classic`），`ActiwavePlayer` 与标题预览经 `PlayerKitContext` 下发解析好的套装；取值未实现时退回现状版式。
+  - 试衣间新增参数 `player=title:poster,choices:row`，在所选主题上叠加覆盖项。
+  - `THEME_VERSION` 不升。
+- 验证（已完成）：主题包新增 `skin.test.ts` 13 条（现状套装、名牌与角标追加值的作用范围、覆盖项归一与严格校验、幂等、解析优先级、非法值回落、所有预设解析等于现状）；主题快照无变化；依赖主题的包测试与全仓类型检查通过；A0 矩阵 56 组全部通过。进壳代码变化对玩家无影响，壳指纹用 `--same-version` 更新。
 
 ### A3 发布固化与素材版本（M，计划 1.12，依 T1、T2）
 

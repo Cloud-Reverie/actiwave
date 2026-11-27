@@ -12,7 +12,7 @@ export interface EndScreenProps {
   onExit?: () => void;
 }
 
-/** classic：居中的结局标签、标题与竖排菜单 */
+/** classic（现状）：居中的结局标签、标题与竖排菜单 */
 function ClassicEnd({ cmd, onRestart, onGallery, onExit }: EndScreenProps) {
   const s = useS();
   const t = useStrings();

@@ -24,6 +24,7 @@ import { StylesContext, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
+import { PlayerKitContext, useResolvedKit } from "./screens/registry";
 import { TitleScreen } from "./screens/title";
 import { viewOf, type Screen, type View } from "./view";
 
@@ -285,6 +286,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, 
 
   const layout = usePlayerLayout();
   const s = usePlayerStyles(bundle.theme, layout.compact);
+  const kit = useResolvedKit(bundle.theme);
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (
@@ -330,6 +332,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, 
     <LocaleContext.Provider value={t}>
     <LayoutContext.Provider value={layout}>
     <StylesContext.Provider value={s}>
+    <PlayerKitContext.Provider value={kit}>
     <div style={s.root}>
       {branding && screen !== "game" && screen !== "gallery" && (
         <div style={SYSTEM_STYLES.branding}>
@@ -377,6 +380,7 @@ export function ActiwavePlayer({ bundle, saveStorage, onExit, branding, locale, 
         </div>
       ) : null}
     </div>
+    </PlayerKitContext.Provider>
     </StylesContext.Provider>
     </LayoutContext.Provider>
     </LocaleContext.Provider>

@@ -14,8 +14,8 @@ export interface TitleScreenProps {
   onExit?: () => void;
 }
 
-/** classic：封面 + 半透明面板 + 竖排菜单 */
-function ClassicTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: TitleScreenProps) {
+/** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
+function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: TitleScreenProps) {
   const s = useS();
   const t = useStrings();
   return (
@@ -53,7 +53,7 @@ function ClassicTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit }: Tit
   );
 }
 
-export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { classic: ClassicTitle };
+export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { panel: PanelTitle };
 
 export function TitleScreen(props: TitleScreenProps) {
   const Layout = useScreenLayout("title", TITLE_LAYOUTS);
