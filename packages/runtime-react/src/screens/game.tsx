@@ -1,0 +1,344 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type SpriteView } from "@actiwave/runtime-core";
+import { useStrings } from "../i18n";
+import { useS } from "../styles-context";
+import type { BeatTransition, View } from "../view";
+import { Choices } from "./choices";
+import { SelectScreen } from "./select";
+import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS, GalleryIcon } from "./stage";
+import { Subtitle } from "./subtitle";
+
+/**
+ * 游戏画面：选角 / 拍 / 选择卡。舞台（背景、拍视频双缓冲、立绘、黑场、HUD）各版式共用；
+ * 字幕与选择卡按主题挑版式（./subtitle、./choices），选角是独立页面（./select）。
+ */
+export function GameScreen({
+  view,
+  bundle,
+  muted,
+  autoPlay,
+  onToggleAuto,
+  onToggleMute,
+  onExit,
+  onGallery,
+  onAdvance,
+  onVoiceActive,
+  onSelectOption,
+  onPickStoryline,
+  engineState,
+  seenBeats,
+}: {
+  view: View;
+  bundle: PlayBundle;
+  engineState: EngineState | null;
+  /** 看完过的拍(游玩进度);这些拍的视频不必播完,点击即可跳过(整改计划阶段 4) */
+  seenBeats: string[];
+  muted: boolean;
+  autoPlay: boolean;
+  onToggleAuto: () => void;
+  onToggleMute: () => void;
+  onExit?: () => void;
+  onGallery?: () => void;
+  onAdvance: () => void;
+  /** 配音开始/结束(父级据此压低 BGM) */
+  onVoiceActive?: (active: boolean) => void;
+  onSelectOption: (optionId: string) => void;
+  onPickStoryline: (storylineId: string) => void;
+}) {
+  const s = useS();
+  const t = useStrings();
+  // 拍视频状态与自动播放(hooks 置顶:select 分支 early return 前后 hooks 数量须稳定):
+  // 视频拍播完自动接续;无视频拍按分镜时长定时走(上限 8s);选择卡永远停下等玩家。
+  const beatCmd = view.kind === "beat" && view.cmd.type === "RENDER_BEAT" ? view.cmd : null;
+  const beatVideo = beatCmd?.videoUrl;
+  const videoKey = beatVideo ?? "";
+  const [videoDone, setVideoDone] = useState(!beatVideo);
+  // 受限 autoplay 环境(嵌入式浏览器/iOS 低电量等)会把无手势自动播放强制暂停在 0 帧,
+  // 届时放行点击推进(自动连播停住,降级手动模式);正常环境视频 500ms 内已起播,不会触发。
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setVideoDone(!beatVideo);
+    setStalled(false);
+  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
+
+  // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍 fetch 为 Blob 预载到另一槽,交叉淡化换拍 ----
+  // 播放一律靠 autoPlay 属性原生触发(本环境的 Chromium 对无手势 JS play() 会强制暂停),翻转后以 load() kick。
+  const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
+  const blobMap = useRef<Map<string, string>>(new Map()); // 原始 url → objectURL
+  const blobFetching = useRef<Set<string>>(new Set());
+  const [blobTick, setBlobTick] = useState(0);
+  const [buffer, setBuffer] = useState<{
+    slots: [{ url: string } | null, { url: string } | null];
+    active: 0 | 1;
+    /** 想切到但尚未就绪的槽(就绪后翻 active;期间旧画面继续显示,不落黑底) */
+    pending?: 0 | 1;
+  }>({ slots: [null, null], active: 0 });
+  const srcOf = (url: string) => blobMap.current.get(url) ?? url;
+
+  // 新拍到来:把当前拍视频安排进槽。命中预载槽 → 就绪立即切,未就绪挂 pending;
+  // 未预载 → 占用非活跃槽(旧画面保持显示)并 pending,等 onCanPlay。
+  useEffect(() => {
+    if (!beatVideo) return;
+    setBuffer((b) => {
+      if (b.slots[b.active]?.url === beatVideo) return b; // 同拍重渲染
+      const other = (b.active === 0 ? 1 : 0) as 0 | 1;
+      if (b.slots[other]?.url === beatVideo) {
+        const el = videoRefs.current[other];
+        return el && el.readyState >= 2 ? { slots: b.slots, active: other, pending: undefined } : { ...b, pending: other };
+      }
+      const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
+      slots[other] = { url: beatVideo };
+      return { slots, active: b.active, pending: other };
+    });
+  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
+
+  // 预载下一拍(fetch 为 Blob,换拍即秒开)/背景图(引擎纯读路由;选择卡与结局处 peek 为 null)
+  useEffect(() => {
+    if (!beatCmd || !engineState) return;
+    const next = peekNextBeat(engineState, bundle);
+    const nextUrl = next?.videoUrl;
+    const cancelled = { v: false };
+    if (nextUrl && !blobMap.current.has(nextUrl) && !blobFetching.current.has(nextUrl)) {
+      blobFetching.current.add(nextUrl);
+      fetch(nextUrl)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((blob) => {
+          if (cancelled.v) return;
+          blobMap.current.set(nextUrl, URL.createObjectURL(blob));
+          setBlobTick((x) => x + 1);
+        })
+        .catch(() => undefined) // 预载失败:换拍时回退原 url 网络加载
+        .finally(() => blobFetching.current.delete(nextUrl));
+    }
+    if (next?.bgUrl) {
+      const img = new Image();
+      img.src = next.bgUrl; // 预热浏览器缓存
+    }
+    return () => {
+      cancelled.v = true;
+    };
+  }, [videoKey, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
+
+  // Blob 就绪后无需改槽:槽内统一存原始 url(kick/翻转匹配才稳定),
+  // 渲染层 src={srcOf(slot.url)} 在 blobTick 驱动的重渲染中自动升级为 blob 秒载。
+
+  // pending 槽就绪 → 翻转 active(交叉淡化由 opacity transition 完成)
+  const handleCanPlay = (i: 0 | 1) => {
+    setBuffer((b) => {
+      if (b.pending !== i) return b;
+      return { slots: b.slots, active: i, pending: undefined };
+    });
+  };
+
+  // 翻转/换拍后 kick:对承载当前拍却还没播的 active 槽置 autoplay 并 load() 重载,原生自动开播。
+  // (React 对已挂载元素的 autoPlay property 更新不写 DOM,必须手动置位;load 算法末尾按 flag 自动播放)
+  useEffect(() => {
+    if (view.kind !== "beat") return; // choices 等待时保持停帧
+    const el = videoRefs.current[buffer.active];
+    const url = buffer.slots[buffer.active]?.url;
+    if (!el || !url || url !== beatVideo) return;
+    if (!el.paused || el.currentTime > 0.1 || el.ended) return; // 已在播/已播过
+    el.autoplay = true;
+    el.load();
+    // 停摆看门狗:起播被环境拒绝(仍停 0 帧)则放行点击,避免受限政策下卡死在这一拍
+    const watchdog = setTimeout(() => {
+      if (el.paused && el.currentTime < 0.05) setStalled(true);
+    }, 500);
+    return () => clearTimeout(watchdog);
+  });
+  // 非活跃槽暂停(画面冻结在最后帧)
+  useEffect(() => {
+    const other = (buffer.active === 0 ? 1 : 0) as 0 | 1;
+    const el = videoRefs.current[other];
+    if (el && !el.paused) el.pause();
+  });
+
+  // ---- 逐行配音(ADR-058):换拍后按顺序播本拍有配音的行;播完(或失败)才算本拍语音结束 ----
+  const voiceRef = useRef<HTMLAudioElement | null>(null);
+  const voiceQueue = (beatCmd?.voices ?? []).filter((v): v is NonNullable<typeof v> => !!v);
+  const voiceKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}#${voiceQueue.map((v) => v.url).join("|")}` : "";
+  const [voiceDone, setVoiceDone] = useState(true);
+  useEffect(() => {
+    const el = voiceRef.current;
+    if (!el || voiceQueue.length === 0) {
+      setVoiceDone(true);
+      return;
+    }
+    setVoiceDone(false);
+    let index = 0;
+    let dead = false;
+    const finish = () => {
+      if (dead) return;
+      onVoiceActive?.(false);
+      setVoiceDone(true);
+    };
+    const playNext = () => {
+      if (dead) return;
+      const v = voiceQueue[index++];
+      if (!v) return finish();
+      el.src = v.url;
+      onVoiceActive?.(true);
+      // 受限环境拒绝无手势播放时不卡住:跳过语音,按原节奏推进
+      el.play().catch(finish);
+    };
+    el.onended = playNext;
+    el.onerror = playNext;
+    playNext();
+    return () => {
+      dead = true;
+      el.onended = null;
+      el.onerror = null;
+      el.pause();
+      onVoiceActive?.(false);
+    };
+  }, [voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍或配音变化才重排
+  useEffect(() => {
+    if (voiceRef.current) voiceRef.current.muted = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    if (!autoPlay || !beatCmd) return;
+    if (beatVideo && !videoDone) return; // 视频未播完,等 onEnded
+    if (!voiceDone) return; // 配音没念完,等它
+    const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
+    // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载
+    const waitMs = voiceQueue.length > 0 ? 600 : beatVideo ? 120 : Math.min(beat?.durationMs ?? 3000, 8000);
+    const timer = setTimeout(onAdvance, waitMs);
+    return () => clearTimeout(timer);
+  }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
+  // 画面保留:选择卡弹出时沿用当前拍画面(视频停在最后一帧),不黑屏
+  const lastBeatRef = useRef<{ bgUrl?: string; sprites: SpriteView[]; videoUrl?: string; transition: BeatTransition } | null>(null);
+  if (beatCmd) lastBeatRef.current = { bgUrl: beatCmd.bgUrl, sprites: beatCmd.sprites, videoUrl: beatCmd.videoUrl, transition: beatCmd.transition };
+  const stageTransition: BeatTransition = (beatCmd ?? lastBeatRef.current)?.transition ?? "fade";
+  // 视频拍 → 图片拍:视频层不立即卸载,停在最后一帧淡出(硬切除外)
+  const currentVideo = (beatCmd ?? lastBeatRef.current)?.videoUrl;
+  const prevVideoRef = useRef<string | undefined>(undefined);
+  const [videoLinger, setVideoLinger] = useState(false);
+  useEffect(() => {
+    const prev = prevVideoRef.current;
+    prevVideoRef.current = currentVideo;
+    if (!prev || currentVideo || stageTransition === "cut") return;
+    setVideoLinger(true);
+    const timer = setTimeout(() => setVideoLinger(false), FADE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [currentVideo]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在视频有无变化时触发
+  // 黑场:换拍时整屏先黑,再渐亮
+  const beatKey = beatCmd ? `${beatCmd.shot}#${beatCmd.beatIndex}` : null;
+  const [blackout, setBlackout] = useState<"off" | "on" | "fading">("off");
+  const firstBeatRef = useRef(true);
+  useEffect(() => {
+    if (!beatKey) return;
+    if (firstBeatRef.current) {
+      firstBeatRef.current = false; // 开局/读档首拍不做过渡
+      return;
+    }
+    if (stageTransition !== "black") return;
+    setBlackout("on");
+    let cancelled = false;
+    afterPaint(() => !cancelled && setBlackout("fading"));
+    const timer = setTimeout(() => setBlackout("off"), BLACK_MS + 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [beatKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即触发
+
+  if (view.kind === "select") return <SelectScreen cmd={view.cmd} onPick={onPickStoryline} onExit={onExit} />;
+
+  const { cmd } = view; // beat | choices
+  // 看过的拍(离开这一拍时才记进度,所以第一遍看的时候不会被当成看过)
+  const seenBefore = !!beatCmd && seenBeats.includes(seenBeatKey(beatCmd.shot, beatCmd.beatIndex));
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled || seenBefore);
+  // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
+  const visual = beatCmd ?? lastBeatRef.current;
+  const visualVideo = visual?.videoUrl;
+  return (
+    <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
+      <audio ref={voiceRef} playsInline />
+      {/* 背景层:始终在视频层之下(视频首帧未出时露出背景而非黑屏);换图按拍的过渡方式 */}
+      {visual?.bgUrl ? <Backdrop url={visual.bgUrl} mode={stageTransition} style={s.bg ?? {}} /> : <div style={s.bgFallback} />}
+      {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);
+          另一槽持有下一拍 Blob 预载。交换经 opacity 交叉淡化;未就绪期间旧槽停在最后一帧。 */}
+      {visualVideo || videoLinger ? (
+        <div style={{ ...s.videoStage, opacity: visualVideo ? 1 : 0, transition: `opacity ${FADE_MS}ms ease` }}>
+        {buffer.slots.map((slot, i) => {
+            if (!slot) return null;
+            const isActive = i === buffer.active;
+            return (
+              <video
+                key={i}
+                ref={(el) => {
+                  videoRefs.current[i] = el;
+                  // React 不写 muted attribute(只写 property),而 Chromium autoplay 政策按
+                  // attribute 判定:缺失时视为有声自动播放,播放开始后会被浏览器强制暂停。
+                  el?.setAttribute("muted", "");
+                }}
+                autoPlay={isActive}
+                src={srcOf(slot.url)}
+                muted
+                playsInline
+                preload="auto"
+                style={{ ...s.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
+                onCanPlay={() => handleCanPlay(i as 0 | 1)}
+                onEnded={() => {
+                  if (isActive && slot.url === visualVideo) setVideoDone(true);
+                }}
+                onError={() => {
+                  if (isActive && slot.url === visualVideo) setVideoDone(true); // 加载失败也放行,不卡玩家
+                }}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+      {/* 立绘层(有拍视频时不叠加,避免与视频人物重复) */}
+      {!visualVideo && visual?.sprites && visual.sprites.length > 0 ? (
+        <div style={s.sprites}>
+          {visual.sprites.map((sp) =>
+            sp.url ? (
+              <FadeInImg key={sp.entityId} src={sp.url} alt={sp.name} style={s.sprite ?? {}} instant={stageTransition === "cut"} />
+            ) : (
+              <div key={sp.entityId} style={s.spritePlaceholder}>{sp.name}</div>
+            ),
+          )}
+        </div>
+      ) : null}
+      {blackout !== "off" ? (
+        <div
+          style={{ ...s.blackCover, opacity: blackout === "on" ? 1 : 0, transition: blackout === "on" ? "none" : `opacity ${BLACK_MS}ms ease` }}
+        />
+      ) : null}
+      {/* HUD */}
+      <div style={s.hud}>
+        <span style={s.hint}>{stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
+        {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
+        <span onClick={(e) => e.stopPropagation()}>
+          {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}
+          <button
+            type="button"
+            style={{ ...s.iconBtn, ...s.textBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
+            title={autoPlay ? t.autoOn : t.autoOff}
+            aria-label={autoPlay ? t.autoOn : t.autoOff}
+            aria-pressed={autoPlay}
+            onClick={onToggleAuto}
+          >
+            {t.autoShort}
+          </button>
+          <button type="button" style={s.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
+          {onGallery ? (
+            <button type="button" style={s.iconBtn} title={t.galleryOpen} aria-label={t.galleryOpen} onClick={onGallery}>
+              <GalleryIcon />
+            </button>
+          ) : null}
+          {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
+        </span>
+      </div>
+      {/* 字幕(旁白与对白) */}
+      {cmd.type === "RENDER_BEAT" ? <Subtitle cmd={cmd} /> : null}
+      {/* 选择卡:当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
+      {cmd.type === "SHOW_CHOICES" ? <Choices cmd={cmd} onSelect={onSelectOption} /> : null}
+      <span style={s.brand}>· {bundle.meta.title} ·</span>
+    </div>
+  );
+}

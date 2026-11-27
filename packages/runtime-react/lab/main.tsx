@@ -9,6 +9,7 @@ import { EXTREME_THEME, labBundle } from "./fixture";
  * - theme：none（无主题，经典播放器）| extreme（极端自定义主题）| 任一预设 id（lingbo、ink、tang、steampunk、future…）
  * - lang：zh | en
  * - spoiler：hidden | names | open（回廊剧透档位）
+ * - cast=1：开局多一个选角画面
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -31,7 +32,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const bundle = labBundle({ theme, spoiler });
+const bundle = labBundle({ theme, spoiler, cast: params.get("cast") === "1" });
 const storage = memoryStorage();
 
 createRoot(document.getElementById("root")!).render(

@@ -41,11 +41,14 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 矩阵：7 套主题（无主题、凌波、霓虹、唐·宫阙、蒸汽朋克、未来科技、极端自定义主题）× 桌面 1280×720 与紧凑模式 844×390 × 中英，每组截标题、旁白、对白、选择卡、结局、回廊六个画面，共 168 张。Playwright 接管时钟，两次连续运行零差异；把对白框内边距改 2 px，桌面的旁白与对白截图即报差异。
 - 完成标准：基线已生成（工作区 `tmp/player-visual/`，不进 git）；之后每个工作包合并前对比，无主题的截图必须零差异。
 
-### A1 拆分播放器与版式注册表（M，纯重构）
+### A1 拆分播放器与版式注册表（M，纯重构，2026-11-27 完成）
 
-- 改动：`packages/runtime-react/src/player.tsx` 拆成 `screens/title.tsx`、`screens/game.tsx`、`screens/end.tsx` 等，`player.tsx` 只留状态机接线；每页导出数据类型（如 `TitleScreenData`）和注册表，目前每页只有一个 `classic` 版式；`player-styles.ts` 按页拆分。
-- 测试：A0 矩阵零差异；`pnpm --filter @actiwave/runtime-react test`、全仓 typecheck。
-- 完成标准：没有任何外观或行为变化；导出接口（`ActiwavePlayer`、`PlayerTitlePreview`）不变，壳和网页不用改。
+- 改动（已完成）：
+  - `player.tsx`（原 1044 行）只留状态与接线（384 行）；页面拆进 `src/screens/`：`title`、`select`、`game`（舞台、视频双缓冲、HUD）、`subtitle`、`choices`、`end`，舞台共用部件在 `stage.tsx`，标题预览移到 `src/preview.tsx`，`View` 等类型在 `src/view.ts`。
+  - `screens/registry.ts`：版式槽位 `title`、`select`、`subtitle`、`choices`、`ending`，每页一张「版式值 → 组件」表，目前都只有 `classic`；`useScreenLayout(slot, registry)` 读 `LayoutChoiceContext`，A2 由主题套装填值。每页导出自己的数据类型（`TitleScreenProps`、`ChoicesProps` 等），同一槽位的所有版式共用。
+  - 样式拆进 `src/styles/`：每页 `xxxStyles(kit)` 加紧凑模式覆盖 `xxxCompact`，`styles/index.ts` 汇总；`player-styles.ts` 保留为兼容入口。选项悬停状态随选择卡组件走（原来挂在整个游戏画面上）。
+- 验证（已完成）：拆分前后的样式表对 13 套主题逐键比对完全一致（含紧凑模式与系统层）；A0 矩阵全部通过，回廊之外的画面在零阈值下也零差异（回廊详情卡按钮上沿有一条抗锯齿抖动，与本次无关，默认阈值下稳定通过）；矩阵新增选角画面（试衣间 `cast=1`），基线用拆分前的代码生成，拆分后零阈值零差异；`ActiwavePlayer` 函数体与标题预览逐行未变。
+- 壳：进壳代码变了但对玩家无影响，按 P-94 用 `pnpm shell:stamp --same-version` 只更新指纹，不升版本。
 
 ### A2 主题模型：播放器槽位与版式套装（M，计划 1.1）
 

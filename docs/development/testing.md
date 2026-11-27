@@ -64,7 +64,7 @@ UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> UI_VISUAL_ADMIN_PASSWORD=<同上
 
 `e2e/player-matrix.pw.ts` 给播放器皮肤改造兜底（[执行计划](../plans/player-skin-execution-2026-11.md) A0）。它不连 server，也不登录：被测页面是播放器试衣间 `packages/runtime-react/lab`，用固定示例作品「灯下来信」（`lab/fixture.ts`，画面全是内联 SVG）渲染 `ActiwavePlayer`，工作区依赖直接指向源码，改完不用先 build。
 
-矩阵是主题（`none` 无主题、`lingbo`、`neon`、`tang`、`steampunk`、`future`、`extreme` 极端自定义主题）× 尺寸（桌面 1280×720、紧凑模式 844×390）× 语言（中、英），每组截标题、旁白、对白、选择卡、结局、回廊六个画面，共 168 张。时钟由 Playwright 接管，自动播放和过渡只在显式推进时发生，两次连续运行零差异。
+矩阵是主题（`none` 无主题、`lingbo`、`neon`、`tang`、`steampunk`、`future`、`extreme` 极端自定义主题）× 尺寸（桌面 1280×720、紧凑模式 844×390）× 语言（中、英），每组截标题、旁白、对白、选择卡、结局、回廊六个画面，另用 `cast=1` 截一张选角画面，共 196 张。时钟由 Playwright 接管，自动播放和过渡只在显式推进时发生，两次连续运行零差异。
 
 ```bash
 pnpm --filter @actiwave/runtime-react lab   # 试衣间，http://127.0.0.1:3010/?theme=tang&lang=en&spoiler=names

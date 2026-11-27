@@ -6,6 +6,7 @@ import type { ThemeSpec } from "@actiwave/theme";
  * 画面全是内联 SVG，确定性渲染，不依赖网络和生成服务。
  *
  * start → s1（第 2 拍后选择卡：A 跳 s2；B 跳 endB；C 需要信物，上锁）→ s2 → endA
+ * cast：开局多一个选角画面（林照走主线，苏绾走一条从灯楼开始的短线）。
  */
 
 const svg = (body: string, w = 1280, h = 720) =>
@@ -74,7 +75,7 @@ export const EXTREME_THEME: ThemeSpec = {
   font: "display",
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"] } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean } = {}): PlayBundle {
   return {
     schemaVersion: 1,
     meta: {
@@ -108,6 +109,25 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
           ],
         },
       },
+      ...(options.cast
+        ? [
+            {
+              id: "su_line",
+              title: "灯楼之上",
+              graph: {
+                nodes: [
+                  { id: "m_start", kind: "start" as const },
+                  { id: "m_s2", kind: "shot" as const, shot: "s2" },
+                  { id: "m_endA", kind: "ending" as const, shot: "endA" },
+                ],
+                edges: [
+                  { from: "m_start", to: "m_s2" },
+                  { from: "m_s2", to: "m_endA" },
+                ],
+              },
+            },
+          ]
+        : []),
     ],
     shots: {
       s1: {
@@ -173,6 +193,17 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         effects: [],
       },
     },
+    ...(options.cast
+      ? {
+          selection: {
+            prompt: "这一夜，你是谁？",
+            candidates: [
+              { storylineId: "main", character: "lin", name: "林照", portraitUrl: LIN, intro: "金吾卫，奉命巡夜，却收到一封没有署名的信。" },
+              { storylineId: "su_line", character: "su", name: "苏绾", portraitUrl: SU, intro: "写信的人。她知道灯楼上等着的是谁。" },
+            ],
+          },
+        }
+      : {}),
     ...(options.theme ? { theme: options.theme } : {}),
     gallery: { enabled: true, spoiler: options.spoiler ?? "names" },
   };
