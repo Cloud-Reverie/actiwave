@@ -18,7 +18,7 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
     ...(v.scene ? [[`texture:${k}:scene`, v.scene] as [string, Glyph]] : []),
   ]),
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
-  ...Object.entries(pack.player ?? {}).map(([k, v]) => [`player:${k}`, v] as [string, Glyph]),
+  ...Object.entries(pack.player ?? {}).map(([k, v]) => [`player:${k}`, k === "ambient" ? (v as { glyph: Glyph }).glyph : v] as [string, Glyph]),
 ];
 
 /** 底色类语义色：只靠它们画出的图形在同色底上看不见 */
@@ -61,7 +61,7 @@ describe("首批文化纹样包", () => {
     for (const p of CULTURE_PACKS) {
       for (const [where, glyph] of glyphsOf(p)) {
         // 背景纹理与结局页背景纹本来就是淡淡一层，只要求用前景色
-        const faint = where.startsWith("texture:") || where === "player:endingMotif";
+        const faint = where.startsWith("texture:") || where === "player:endingMotif" || where === "player:ambient";
         const visible = glyph.shapes.some(
           (s) => [s.fill, s.stroke].some((paint) => paint && !GROUND_PAINTS.has(paint)) && (faint || (s.opacity ?? 1) >= 0.5),
         );
@@ -76,7 +76,7 @@ describe("首批文化纹样包", () => {
     expect(tang.corner && tang.crest, "面板角花与上沿中饰复用画框部件").toBeTruthy();
     expect(tang.endings?.["tang-baoxiang"]).toBeDefined();
     expect(tang.adds.badge).toEqual(["tang-plum"]);
-    expect(Object.keys(tang.player ?? {}).sort()).toEqual(["endingMotif", "rod", "rodCap"]);
+    expect(Object.keys(tang.player ?? {}).sort()).toEqual(["ambient", "endingMotif", "rod", "rodCap"]);
     expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
     expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
   });

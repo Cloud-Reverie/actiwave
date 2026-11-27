@@ -22,6 +22,24 @@ exports[`首批文化纹样包 > 唐·宫阙：播放器图形与套装（设计
     },
   },
   "player": {
+    "ambient": {
+      "count": 14,
+      "glyph": {
+        "shapes": [
+          {
+            "d": "M-7,0a7,7 0 1 0 14,0a7,7 0 1 0 -14,0Z",
+            "fill": "primary",
+            "opacity": 0.22,
+          },
+          {
+            "d": "M-3.2,0a3.2,3.2 0 1 0 6.4,0a3.2,3.2 0 1 0 -6.4,0Z",
+            "fill": "primary-bright",
+            "opacity": 0.9,
+          },
+        ],
+      },
+      "motion": "rise",
+    },
     "endingMotif": {
       "shapes": [
         {

@@ -74,7 +74,7 @@ UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> PLAYER_LAB_URL=http://127.0.0.1:
   pnpm --filter @actiwave/web exec playwright test e2e/player-matrix.pw.ts                      # 改动后比对
 ```
 
-`PLAYER_THEMES=none,tang` 只跑部分主题。试衣间另有两个开发用参数：`ready=title:menu,button:pack` 把还没上线的版式临时登记为已实现（就绪闸门，ADR-061 补充七），预览纹样包套装上线后的样子；`view=sheet&pack=tang-palace` 是纹样包图形样张，暗色与亮色语义色各一份，用来目测图形。规则：皮肤改造期间 `none` 的截图必须零差异；有主题的截图有变化时逐张确认后再更新基线。
+`PLAYER_THEMES=none,tang` 只跑部分主题。`e2e/player-motion.pw.ts` 用同一个试衣间检查选择时画面「呼吸」：4× CPU 降速下帧率不低于 30，减少动效时没有动画（只需 `PLAYER_LAB_URL`）。试衣间另有两个开发用参数：`ready=title:menu,button:pack` 把还没上线的版式临时登记为已实现（就绪闸门，ADR-061 补充七），预览纹样包套装上线后的样子；`view=sheet&pack=tang-palace` 是纹样包图形样张，暗色与亮色语义色各一份，用来目测图形。规则：皮肤改造期间 `none` 的截图必须零差异；有主题的截图有变化时逐张确认后再更新基线。
 
 ## 媒体容量与真实备份恢复
 

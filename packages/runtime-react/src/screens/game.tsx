@@ -4,6 +4,7 @@ import { peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type Spri
 import { useStrings } from "../i18n";
 import { useS } from "../styles-context";
 import type { BeatTransition, View } from "../view";
+import { Ambience, useBreath } from "./ambience";
 import { Choices } from "./choices";
 import { gameKeyAction } from "./keys";
 import { SelectScreen } from "./select";
@@ -291,6 +292,10 @@ export function GameScreen({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // 选择时画面呼吸(A9):hooks 须在 select 分支 early return 之前
+  const sceneRef = useRef<HTMLDivElement | null>(null);
+  useBreath(sceneRef, view.kind === "choices");
+
   if (view.kind === "select") return <SelectScreen cmd={view.cmd} onPick={onPickStoryline} onExit={onExit} />;
 
   const { cmd } = view; // beat | choices
@@ -304,6 +309,8 @@ export function GameScreen({
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
+      {/* 画面层(背景、视频、立绘)包一层:选择时缓慢推近(A9),不影响字幕、HUD 与选择卡 */}
+      <div ref={sceneRef} style={s.scene}>
       {/* 背景层:始终在视频层之下(视频首帧未出时露出背景而非黑屏);换图按拍的过渡方式 */}
       {visual?.bgUrl ? <Backdrop url={visual.bgUrl} mode={stageTransition} style={s.bg ?? {}} /> : <div style={s.bgFallback} />}
       {/* 拍视频层(双缓冲 A/B 槽):active 槽显示当前拍(autoPlay 属性原生播放);
@@ -352,6 +359,8 @@ export function GameScreen({
           )}
         </div>
       ) : null}
+      </div>
+      {cmd.type === "SHOW_CHOICES" ? <Ambience /> : null}
       {blackout !== "off" ? (
         <div
           style={{ ...s.blackCover, opacity: blackout === "on" ? 1 : 0, transition: blackout === "on" ? "none" : `opacity ${BLACK_MS}ms ease` }}

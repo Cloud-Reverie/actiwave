@@ -114,6 +114,16 @@ export const tangPack = definePack({
         { d: "M0.5,0V40M33.5,0V40", stroke: "primary-deep", width: 1, opacity: 0.8 },
       ],
     },
+    ambient: {
+      count: 14,
+      motion: "rise",
+      glyph: {
+        shapes: [
+          { d: circle(0, 0, 7), fill: "primary", opacity: 0.22 },
+          { d: circle(0, 0, 3.2), fill: "primary-bright", opacity: 0.9 },
+        ],
+      },
+    },
     endingMotif: {
       shapes: [
         { d: around(8, (_, a) => ellipse(polar(150, a), 58, 120, a)), stroke: "primary", width: 2 },

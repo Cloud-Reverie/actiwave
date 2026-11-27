@@ -15,6 +15,8 @@ export function stageStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     spritePlaceholder: { padding: "12px 20px", background: veil(0.6), color: t.ink, borderRadius: 12, fontSize: 18 },
     hud: { position: "absolute", top: safe.top("12px"), left: safe.left("16px"), right: safe.right("16px"), display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
     hint: { fontSize: 13, color: t.inkMute, letterSpacing: 2, ...overImage },
+    /** 画面层容器：只是包住背景、视频、立绘，不改变它们的定位（A9 推近用） */
+    scene: { position: "absolute", inset: 0, transformOrigin: "50% 45%" },
     iconBtn: { marginLeft: 8, width: 34, height: 34, verticalAlign: "middle", borderRadius: 8, border: `1px solid ${glass(0.25)}`, background: veil(0.5), color: t.ink, cursor: "pointer", fontSize: 14 },
     iconBtnActive: { borderColor: t.hl, color: t.hl, background: hl(0.15) },
     /** 文字开关(自动播放):宽度随文字,与图标按钮同高 */

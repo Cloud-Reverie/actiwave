@@ -62,6 +62,11 @@ export interface PlayerGraphics {
   rod?: Tile;
   /** 结局页背景纹：以画面中心为原点、外径约 300 的大幅图案，由渲染端以低不透明度铺在背景 */
   endingMotif?: Glyph;
+  /**
+   * 选择时的氛围动效（A9）：一个粒子图形（以中心为原点，约 16 × 16）按确定的位置撒 count 个，
+   * rise 缓慢上飘、fall 缓慢下落、twinkle 原地明灭；渲染端用 CSS 变换动画，减少动效时不显示。
+   */
+  ambient?: { glyph: Glyph; count: number; motion: "rise" | "fall" | "twinkle" };
 }
 
 export interface OrnamentPack {
