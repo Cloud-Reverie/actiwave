@@ -38,7 +38,7 @@ pnpm dev                                     # 并行启动 server :3001、web :
 完整清单见 [pitfalls.md](pitfalls.md)，以下最常踩：
 
 - server 开发用 `scripts/dev.mjs`（tsc watch + node watch），不能用 tsx：esbuild 系工具不发装饰器元数据，NestJS 注入全是 undefined（P-04）。被 DI 注入的类必须值导入，不能 `import type`（P-05）。
-- 开发栈运行时不要执行 `next build`，会覆盖 `.next` 导致白屏或样式丢失（P-24、P-31）。
+- 开发服务的产物在 `apps/web/.next-dev`，构建产物在 `apps/web/.next`，开发栈开着也可以跑 `pnpm build`（P-31 已根治）。
 - 验证命令的退出码不要接管道：`pnpm x >/dev/null 2>&1; echo $?`（P-09）。
 - 新增 workspace 依赖到 server 时，Dockerfile 运行层要补对应包的 `COPY dist`（P-13）。
 - 手动修改迁移 SQL 后要核对 `drizzle/meta/_journal.json` 的唯一性和 `when` 递增（P-30、P-42）。

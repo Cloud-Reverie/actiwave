@@ -47,8 +47,8 @@
 | P-08 | 本地开发与工程纪律 | Next dev 长跑后整站不水合 | 现行 |
 | P-09 | 本地开发与工程纪律 | 管道掩蔽退出码 | 现行 |
 | P-23 | 本地开发与工程纪律 | dev 孤儿进程多写者竞争,坏 emit 的真凶 | 现行 |
-| P-24 | 本地开发与工程纪律 | dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢 | 现行(与 P-31 同类) |
-| P-31 | 本地开发与工程纪律 | dev server 运行中跑 next build 会互踩 .next(白屏/CSS 404/刷新即 500) | 现行 |
+| P-24 | 本地开发与工程纪律 | dev 栈运行中执行 next build,覆盖 .next 导致页面样式全丢 | 已失效:开发服务改用 `.next-dev`(见 P-31) |
+| P-31 | 本地开发与工程纪律 | dev server 运行中跑 next build 会互踩 .next(白屏/CSS 404/刷新即 500) | 已失效:开发服务改用 `.next-dev`(2026-11-27) |
 | P-41 | 本地开发与工程纪律 | turbo run dev 的并发上限:workspace 任务数超配直接全挂 | 现行 |
 | P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
 | P-85 | 本地开发与工程纪律 | Playwright `getByRole("alert")` 会先命中 Next.js 的路由播报节点 | 现行 |
@@ -261,7 +261,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-96 · 页面脚本没加载时,表单按浏览器默认 GET 提交,密码进网址(2026-11-26)
 - 现象:本地 Next 开发服务的 `main-app.js` 返回 404,登录页显示正常但点「登录」没反应,网址变成 `/login?username=…&password=…`。
 - 根因:表单只写了 `onSubmit`,没有 `method`;React 没接管时浏览器按默认的 GET 提交,字段拼进网址,会留在浏览器历史和服务日志里。
-- 对策:含密码的表单一律写 `method="post"`(登录、注册、账号页、后台用户卡、模型配置已改)。开发服务出现大量 404 时重启并清掉 `apps/web/.next`。
+- 对策:含密码的表单一律写 `method="post"`(登录、注册、账号页、后台用户卡、模型配置已改)。脚本 404 的来源见 P-31。
 #### P-06 · Node 22 运行时读 package.json 的 `exports`
 - 症状:生产镜像里 require 库包报 MODULE_NOT_FOUND(缺 react 等浏览器依赖)。
 - 根因:顶层 `main` 只救 TypeScript 的 Node10 解析,救不了运行时;运行时按 `exports` 取入口。
@@ -375,6 +375,7 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 症状三:一刷新页面 SSR 直接 500,响应里 `err.message: Cannot find module './935.js'`(webpack-runtime 引用的 chunk 丢失)。
 - **真根因(2026-09-07 二次复盘确认)**:`next build`(全仓 `pnpm build` 含 web)与运行中的 `next dev` 写**同一个 `.next/`**——生产构建把 dev server 正引用的开发态 chunk 清掉/覆盖。两次「页面突然挂」都发生在验证阶段跑完 `pnpm build` 之后,时间点完全吻合;早先归因「缓存偶发损坏」是误判。
 - 对策:①**dev 栈跑着时不要跑含 web 的全仓 build**(验证 dsl/api/server 包就 `pnpm --filter` 按需;要全仓 build 先停 web dev);②中了就 kill web 进程 + `rm -rf apps/web/.next` + 重启即恢复。判断依据:chunk/CSS 404 或 500 带模块丢失 = 环境坏,不是代码错——先想"刚才是不是跑过 build",别去改代码。备选工程隔离:build 走独立 distDir(条件 env),涉及部署路径暂不做。
+- 根治(2026-11-27):反过来让**开发服务**走独立目录——`next.config.ts` 在 `PHASE_DEVELOPMENT_SERVER` 阶段用 `distDir: ".next-dev"`,构建与部署仍用 `.next`,部署路径不变。开发栈开着也可以跑全仓 `pnpm build`。这次又踩了一回:页面不水合,登录表单退化成 GET,密码进了网址(P-96)。
 
 #### P-41 · turbo run dev 的并发上限:workspace 任务数超配直接全挂
 - 症状:新增 runtime-react 等 dev watch 任务后 `pnpm dev` 退出码 1,提示 "13 persistent tasks but concurrency of 10"。

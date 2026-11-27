@@ -357,3 +357,20 @@ body {
 .eye-toggle svg {
   display: block;
 }
+
+/* 有令牌但取不到账号信息时的出口(页头右侧) */
+.nav-relogin {
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-island);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nav-relogin:hover {
+  border-color: var(--wave);
+  color: var(--wave);
+}

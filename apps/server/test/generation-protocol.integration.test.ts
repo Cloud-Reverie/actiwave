@@ -152,7 +152,8 @@ it('图组槽位并发执行,并发数受 slotConcurrency 限制(整改计划 2.
   let inflight = 0, peak = 0;
   vi.spyOn(generator, 'generate').mockImplementation(async req => {
     peak = Math.max(peak, ++inflight);
-    await new Promise(r => setTimeout(r, 40));
+    // 每次调用停留足够久,让并发的槽位确实叠在一起;太短时 CI 机器慢,前几个槽位已结束、后面的才开始(偶发 peak=2)
+    await new Promise(r => setTimeout(r, 250));
     inflight--;
     return normal(req);
   });

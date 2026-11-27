@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath } from "@/lib/immersive";
-import { useToken } from "@/lib/token";
+import { tokenStore, useToken } from "@/lib/token";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
 const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
@@ -163,6 +163,19 @@ export function SiteHeader() {
               </Link>
             </div>
           </div>
+        ) : me.isError ? (
+          // 有令牌但取不到账号信息(服务出错、网络断开):给一个出口,不挂着点不动的空头像
+          <button
+            type="button"
+            className="nav-relogin"
+            title="读取账号信息失败"
+            onClick={() => {
+              tokenStore.clear();
+              window.location.assign("/login");
+            }}
+          >
+            重新登录
+          </button>
         ) : (
           <span className="avatar-placeholder" aria-hidden />
         ))}

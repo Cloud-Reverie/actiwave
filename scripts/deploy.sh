@@ -58,7 +58,7 @@ gh release download "shell-v$SHELL_VERSION" -R Cloud-Reverie/actiwave -D apps/bu
 echo "== 1/6 同步源码 → $HOST:$REMOTE_DIR/src"
 "${ssh_cmd[@]}" "$HOST" "mkdir -p $REMOTE_DIR"
 rsync -az --delete \
-  --exclude node_modules --exclude .git --exclude dist --exclude .next \
+  --exclude node_modules --exclude .git --exclude dist --exclude .next --exclude .next-dev \
   --exclude .turbo --exclude tmp --exclude coverage \
   --exclude '**/.env' --exclude '**/.env.*' \
   ./ "$HOST:$REMOTE_DIR/src/"
