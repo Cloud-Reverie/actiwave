@@ -83,7 +83,6 @@ export default function WorkPlayPage() {
       saveStorage={createLocalStorageSaveStorage(id, `v${bundle.version}`)}
       onExit={() => router.push("/")}
       onTelemetry={onTelemetry}
-      published
     />
   );
 }

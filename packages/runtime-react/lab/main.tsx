@@ -16,7 +16,6 @@ import { GraphicsSheet } from "./sheet";
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
  * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
- * - published=1：按已发布作品渲染（同网页播放页与导出 App）；配合 skin=0 即播放器改版前发布的老作品，应是现状版式
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -58,6 +57,6 @@ const root = createRoot(document.getElementById("root")!);
 if (params.get("view") === "sheet") root.render(<GraphicsSheet packId={params.get("pack") ?? "tang-palace"} />);
 else root.render(
   <div style={{ position: "fixed", inset: 0 }}>
-    <ActiwavePlayer bundle={bundle} saveStorage={storage} locale={locale} onExit={() => undefined} published={params.get("published") === "1"} />
+    <ActiwavePlayer bundle={bundle} saveStorage={storage} locale={locale} onExit={() => undefined} />
   </div>,
 );

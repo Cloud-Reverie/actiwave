@@ -26,7 +26,7 @@ import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
-import { PlayerKitContext, isLegacyPublished, useAdoptedBundle, useResolvedKit } from "./screens/registry";
+import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
 import { SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
@@ -60,11 +60,6 @@ export interface ActiwavePlayerProps {
    * 只有网页播放页传入;草稿试玩与导出 App 不传 = 不上报。回看一幕不记。
    */
   onTelemetry?: (event: PlayTelemetryEvent) => void;
-  /**
-   * 已发布作品(网页播放页、导出 App)传 true:发布包没有皮肤快照时(播放器改版前发布)按改版前的样子渲染,
-   * 重新发布才换新版式(ADR-053,ADR-061 补充八)。草稿试玩与试衣间不传,总按当前主题现算。
-   */
-  published?: boolean;
 }
 
 type VarValue = EngineState["vars"][string];
@@ -81,10 +76,9 @@ interface Rewatch {
   paused: { state: EngineState | null; view: View | null };
 }
 
-export function ActiwavePlayer({ bundle: input, saveStorage, onExit, branding, locale, debug, onTelemetry, published }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
-  const { bundle, kit: frozenKit } = useAdoptedBundle(input);
-  const legacy = isLegacyPublished(published, input);
+  const { bundle, kit: frozenKit } = useAdoptedBundle(published);
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
   const [prefs, updatePrefs] = usePrefs();
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
@@ -368,10 +362,8 @@ export function ActiwavePlayer({ bundle: input, saveStorage, onExit, branding, l
 
   const layout = usePlayerLayout();
   const s = usePlayerStyles(bundle.theme, layout.compact);
-  const kit = useResolvedKit(bundle.theme, frozenKit, legacy);
-  const liveSkin = usePlayerSkinInfo(bundle.theme);
-  // 改版前发布的作品:不给纹样包与主题标记,氛围动效与选择时的呼吸都不出现(配色照旧由主题推导)
-  const skinInfo = useMemo(() => (legacy ? { ...liveSkin, ornament: undefined, theme: undefined } : liveSkin), [legacy, liveSkin]);
+  const kit = useResolvedKit(bundle.theme, frozenKit);
+  const skinInfo = usePlayerSkinInfo(bundle.theme);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
   const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
   const lightTheme = bundle.theme?.mode === "light";
