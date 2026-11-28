@@ -123,4 +123,12 @@ describe("backdropOf（B2c）", () => {
     expect(backdropOf({ assets: { backdrop: { ...ok, portrait: "javascript:alert(1)" } } })).toBeUndefined();
     expect(backdropOf({ assets: { backdrop: { ...ok, portrait: '/x") url(evil' } } })).toBeUndefined();
   });
+
+  it("导出包里的地址也认：awpkg://（包内原样）与壳换成的 awpkg://localhost/…、http://awpkg.localhost/…", async () => {
+    const { backdropOf } = await import("./frozen");
+    for (const prefix of ["awpkg://", "awpkg://localhost/", "http://awpkg.localhost/"]) {
+      const b = { landscape: `${prefix}packs%2Ftang-palace%2F1%2Fbackdrop%2Flandscape.webp`, portrait: `${prefix}packs%2Ftang-palace%2F1%2Fbackdrop%2Fportrait.webp` };
+      expect(backdropOf({ assets: { backdrop: b } }), prefix).toEqual(b);
+    }
+  });
 });

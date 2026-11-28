@@ -33,11 +33,14 @@ export interface PackAssetUrls {
   backdrop?: { landscape: string; portrait: string };
 }
 
-/** 发布包里的全景地址：只认 http(s) 或站内相对路径，其余（含旧包没有）返回 undefined */
+/**
+ * 发布包里的全景地址：只认 http(s)、站内相对路径与导出包地址（`awpkg://`，Mac / iOS 壳换成 `awpkg://localhost/…`），
+ * 其余（含旧包没有、javascript: 等）返回 undefined。地址会写进 CSS url()，所以也不收引号、括号与空白。
+ */
 export function backdropOf(skin: unknown): { landscape: string; portrait: string } | undefined {
   if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.backdrop)) return undefined;
   const { landscape, portrait } = skin.assets.backdrop;
-  const ok = (u: unknown): u is string => typeof u === "string" && /^(https?:\/\/|\/)[^"'()\s<>]*$/.test(u);
+  const ok = (u: unknown): u is string => typeof u === "string" && /^(https?:\/\/|awpkg:\/\/|\/)[^"'()\s<>]*$/.test(u);
   return ok(landscape) && ok(portrait) ? { landscape, portrait } : undefined;
 }
 
