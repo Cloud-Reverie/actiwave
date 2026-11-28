@@ -1049,3 +1049,72 @@ tr.beat-anchored td.beat-anchor-cell {
   color: color-mix(in srgb, var(--chapter-loose) 70%, var(--ink));
   font-weight: 600;
 }
+/* 章节结算编辑器（ADR-064 E3） */
+.recap-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.recap-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.recap-editor-head > button {
+  flex: none;
+  width: auto;
+}
+.recap-editor-head strong {
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recap-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.recap-condition {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.recap-condition > .graph-guard-row,
+.recap-condition > .graph-panel-hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.recap-condition-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.recap-condition-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.recap-condition-text > button {
+  flex: none;
+  width: auto;
+}
+.recap-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-island));
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink);
+}

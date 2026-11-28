@@ -5,9 +5,9 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
-import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema } from "@actiwave/api";
+import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema, RecapDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
-import { truncateUsers } from "./helpers";
+import { freshEditRequest, truncateUsers } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -17,7 +17,7 @@ import { LlmService } from "../src/modules/llm/llm.service";
  * 只把渠道实例换成 mock(按 skill 回固定 JSON),不调用付费模型。起草不写库。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
-const SKILL_KEYS = ["codex.bio", "work.codexLabels", "ending.hint", "ending.echoes"];
+const SKILL_KEYS = ["codex.bio", "work.codexLabels", "ending.hint", "ending.echoes", "chapter.recap"];
 let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>, plain: Record<string, string>;
 let projectId: string;
@@ -226,6 +226,50 @@ describe("AI 起草回响(C7)", () => {
     expect((await post("echoes", creator, { shot: "deck" })).statusCode).toBe(400);
     reply = () => JSON.stringify({ echoes: [{ speaker: "ghost", text: "……" }] });
     expect((await post("echoes", creator, { shot: "with" })).statusCode).toBe(502);
+  });
+});
+
+describe("AI 起草章节结算(ADR-064 E3)", () => {
+  it("本章各幕、变量与说话人进提示词;说话人不在候选、条件形状不对或引用没声明的变量的整条丢掉;截断", async () => {
+    const patch = async (url: string, payload: Record<string, unknown>) =>
+      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}${url}`, headers: creator, payload }));
+    expect((await patch("", { chapters: [{ id: "ch_ship", title: "登船", epigraph: "海怪原来是一艘船" }, { id: "ch_empty", title: "空章" }] })).statusCode).toBe(200);
+    expect((await patch("/shots/deck", { chapter: "ch_ship" })).statusCode).toBe(200);
+
+    reply = () =>
+      JSON.stringify({
+        event: `登上了鹦鹉螺号@甲板${"浪".repeat(70)}`,
+        quotes: [
+          { speaker: nemo, text: "你留下来,是对的。", condition: { var: "trust", op: "gte", value: 1 } },
+          { speaker: "尼摩", text: "海会替你记住今晚。" },
+          { speaker: nemo, text: "没声明的变量", condition: { var: "courage", op: "gte", value: 1 } },
+          { speaker: nemo, text: "类型不对", condition: { var: "trust", op: "eq", value: "高" } },
+          { speaker: nemo, text: "形状不对", condition: { trust: 1 } },
+          { speaker: "ghost", text: "不在清单里" },
+          { speaker: nemo, text: "条件写成 null 当没写", condition: null },
+        ],
+      });
+    const r = await post("recap", creator, { chapter: "ch_ship" });
+    expect(r.statusCode, r.body).toBe(200);
+    const draft = RecapDraftSchema.parse(r.json());
+    expect(draft.event).toBe(`登上了鹦鹉螺号甲板${"浪".repeat(70)}`.slice(0, 60));
+    expect(draft.quotes).toEqual([
+      { speaker: nemo, text: "你留下来,是对的。", condition: { var: "trust", op: "gte", value: 1 } },
+      { speaker: nemo, text: "海会替你记住今晚。" },
+      { speaker: nemo, text: "条件写成 null 当没写" },
+    ]);
+    expect(draft).toMatchObject({ scenes: 1, dropped: 4 });
+    expect(lastUser).toContain("本章:第 1 章「登船」\n题记:海怪原来是一艘船");
+    expect(lastUser).toContain("甲板夜谈|内容:尼摩 站在 甲板 上 尼摩:你愿意留下吗?|选项:「留下」(trust+1) / 「沉默」");
+    expect(lastUser).toContain("trust|-|number|0|-3~3|-|本章改过");
+    expect(lastUser).toContain(`${nemo}|尼摩|设定:鹦鹉螺号船长,沉默寡言|片段:`);
+  });
+
+  it("章节不存在 404;这一章还没有分镜 400;评语全不合格 502", async () => {
+    expect((await post("recap", creator, { chapter: "ch_none" })).statusCode).toBe(404);
+    expect((await post("recap", creator, { chapter: "ch_empty" })).statusCode).toBe(400);
+    reply = () => JSON.stringify({ event: "完成", quotes: [{ speaker: "ghost", text: "……" }] });
+    expect((await post("recap", creator, { chapter: "ch_ship" })).statusCode).toBe(502);
   });
 });
 

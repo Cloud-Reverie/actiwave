@@ -3,8 +3,9 @@
  * - 图鉴条目:这个实体出场或被提到的拍,节选成剧情片段。
  * - 结局提示:路径分析里走到这个结局的选法,与走到其他结局时同一处的选法对照,列成关键选择候选。
  * - 回响(C7):结局里出场的人物与本线主角排前面,每人带设定与几段剧情片段;再列出走到这个结局的选法。
+ * - 章节结算(ADR-064 E3):本章各幕(含选项改了哪些变量)、变量声明(本章改过的在前)、本章出场的人物。
  */
-import { MENTION_RE, extractMentions } from "@actiwave/dsl";
+import { MENTION_RE, displayVar, extractMentions } from "@actiwave/dsl";
 import type { PathRecord, PlayBundle, PlayShot } from "@actiwave/runtime-core";
 
 /** 按字(码点)截断并去首尾空白 */
@@ -243,4 +244,104 @@ export function echoSpeakers(
 /** 走到这个结局时各处的选法,一行一处(给回响参考玩家做过什么) */
 export function choicesToEnding(candidates: readonly KeyChoiceCandidate[]): string {
   return candidates.map((c) => `「${clip(c.title, 30)}」选了${c.here.map((x) => `「${clip(x, 30)}」`).join("或")}`).join("\n");
+}
+
+/** 变量效果的读法:trust+1、met=true(实体变量写成 实体.变量) */
+function effectText(e: { key: string; entity?: string; op: "set" | "add"; value: unknown }): string {
+  const ref = displayVar(e.entity, e.key);
+  if (e.op === "add" && typeof e.value === "number") return `${ref}${e.value >= 0 ? "+" : ""}${e.value}`;
+  return `${ref}=${String(e.value)}`;
+}
+
+/**
+ * 章节结算(ADR-064 E3)的本章各幕:按阅读顺序取归这一章的分镜,一行一幕:
+ * 标题|简介|内容节选|选项与它们改的变量(给模型写条件用)。最多 max 幕。
+ */
+export function chapterScenes(bundle: PlayBundle, chapterId: string, opts: SnippetOptions = {}): string[] {
+  const max = opts.max ?? 20;
+  const each = opts.each ?? 160;
+  const plain = plainText(bundle);
+  return shotOrder(bundle)
+    .filter((s) => s.chapter === chapterId)
+    .slice(0, max)
+    .map((s) => {
+      const story = clip(
+        s.beats
+          .flatMap((b) => [plain(b.description), ...b.dialogue.map((l) => `${l.speaker ? plain(l.speaker) : "旁白"}:${plain(l.text)}`)])
+          .filter(Boolean)
+          .join(" "),
+        each,
+      );
+      const options = s.choices.flatMap((c) =>
+        c.options.map((o) => `「${clip(o.label, 20)}」${o.effects.length ? `(${o.effects.map(effectText).join(",")})` : ""}`),
+      );
+      return [
+        clip(s.title || s.id, 30),
+        s.summary ? `简介:${clip(s.summary, 80)}` : "",
+        story ? `内容:${story}` : "",
+        s.effects.length ? `进入时:${s.effects.map(effectText).join(",")}` : "",
+        options.length ? `选项:${options.join(" / ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("|");
+    });
+}
+
+/**
+ * 变量声明,一行一个:var|entity|类型|初值|范围|说明|本章有没有改它。
+ * 本章改过的排前面;模型写条件时 var、entity 原样抄这两列。
+ */
+export function variableLines(bundle: PlayBundle, chapterId: string, limit = 30): string {
+  const touched = new Set<string>();
+  for (const s of Object.values(bundle.shots)) {
+    if (s.chapter !== chapterId) continue;
+    for (const e of [...s.effects, ...s.choices.flatMap((c) => c.options.flatMap((o) => o.effects))]) touched.add(displayVar(e.entity, e.key));
+  }
+  return [...bundle.variables]
+    .sort((a, b) => Number(touched.has(displayVar(b.entity, b.key))) - Number(touched.has(displayVar(a.entity, a.key))))
+    .slice(0, limit)
+    .map((v) =>
+      [
+        v.key,
+        v.entity ?? "-",
+        v.type,
+        String(v.initial),
+        v.min !== undefined || v.max !== undefined ? `${v.min ?? ""}~${v.max ?? ""}` : "-",
+        clip(v.description, 40) || "-",
+        touched.has(displayVar(v.entity, v.key)) ? "本章改过" : "-",
+      ].join("|"),
+    )
+    .join("\n");
+}
+
+/**
+ * 结算评语的候选说话人(ADR-064 E3):本章出场或被提到的人物,按本章段数排;各线主角(即玩家)排最后并标出。
+ * 本章一个人物都没出现时,退回全作品出场最多的人物。最多 max 个。
+ */
+export function recapSpeakers(
+  bundle: PlayBundle,
+  chapterId: string,
+  characters: ReadonlyArray<{ slug: string; name: string; profile?: string; aliases?: readonly string[] }>,
+  opts: { max?: number } = {},
+): EchoSpeaker[] {
+  const max = opts.max ?? 6;
+  const leads = new Set((bundle.selection?.candidates ?? []).map((c) => c.character));
+  const chapterBundle: PlayBundle = { ...bundle, shots: Object.fromEntries(Object.entries(bundle.shots).filter(([, s]) => s.chapter === chapterId)) };
+  const rank = (scope: PlayBundle) =>
+    characters
+      .map((c) => ({ c, isLead: leads.has(c.slug), count: entitySnippets(scope, c, { max: 30, each: 1 }).length }))
+      .filter((r) => r.count > 0)
+      .sort((a, b) => Number(a.isLead) - Number(b.isLead) || b.count - a.count);
+  const inChapter = rank(chapterBundle);
+  const scope = inChapter.length ? chapterBundle : bundle;
+  return (inChapter.length ? inChapter : rank(bundle)).slice(0, max).map(({ c, isLead }) => {
+    const snippets = entitySnippets(scope, c, { max: 3, each: 80 });
+    const parts = [
+      c.slug,
+      `${c.name}${isLead ? "(某条线的主角,即玩家;尽量不让他说)" : ""}`,
+      `设定:${clip(c.profile, 200) || "(未填写)"}`,
+      `片段:${snippets.join(" / ") || "(本章没出场)"}`,
+    ];
+    return { slug: c.slug, name: c.name, line: parts.join("|"), snippets: snippets.length };
+  });
 }

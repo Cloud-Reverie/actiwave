@@ -1314,6 +1314,7 @@ function ShotEditor() {
                 summary={draft.summary ?? ""}
                 ending={draft.ending}
                 endingTargets={endingTargets}
+                chapterTitle={chapterTitleOf(project, draft.chapter)}
                 effects={draft.effects ?? []}
                 variables={variables}
                 projectId={id}
@@ -1859,12 +1860,19 @@ const ENDING_TONE_OPTIONS: { value: EndingTone | "none"; label: string }[] = [
   { value: "bad", label: "坏结局" },
 ];
 
+/** 分镜所属章的章名(ADR-064);作品没分章、没分章或指向已删的章为 null */
+function chapterTitleOf(project: { chapters?: Array<{ id: string; title: string }> | null } | undefined, chapter: string | undefined): string | null {
+  if (!chapter) return null;
+  return project?.chapters?.find((c) => c.id === chapter)?.title ?? null;
+}
+
 /** 结局信息去掉空项;全空返回 undefined(= 清除) */
 function cleanEnding(e: ShotEnding): ShotEnding | undefined {
   const out: ShotEnding = {};
   if (e.tone) out.tone = e.tone;
   if (e.hint?.trim()) out.hint = e.hint.trim();
   if (e.hintShot) out.hintShot = e.hintShot;
+  if (e.recap === false) out.recap = false;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -1875,6 +1883,7 @@ function ShotInfoControls({
   summary: initSummary,
   ending: initEnding,
   endingTargets,
+  chapterTitle,
   effects: initEffects,
   variables,
   projectId,
@@ -1890,6 +1899,8 @@ function ShotInfoControls({
   ending: ShotEnding | undefined;
   /** 关键选择候选;null = 不是结局分镜,不显示结局信息 */
   endingTargets: { value: string; label: string }[] | null;
+  /** 本分镜所属章(ADR-064):有才显示「结局后不出本章结算」;null = 作品没分章或本分镜没分章 */
+  chapterTitle: string | null;
   effects: VarEffect[];
   variables: VariableDecl[];
   projectId: string;
@@ -1977,6 +1988,16 @@ function ShotInfoControls({
           <p className="graph-panel-hint dim">
             候选只列本剧情流里从开始走得到、带选择卡的分镜。玩家没走到过那一幕时,结局页只显示提示文字。
           </p>
+          {chapterTitle !== null && (
+            <label className="style-check-field">
+              <input
+                type="checkbox"
+                checked={ending.recap === false}
+                onChange={(e) => setEnding((x) => ({ ...x, recap: e.target.checked ? false : undefined }))}
+              />
+              结局后不出本章结算(「{chapterTitle}」)
+            </label>
+          )}
           <AiDraftButton state={ai} disabled={busy} title="AI 按已保存的剧情分析各结局的选法,起草结局提示、推荐关键选择与基调,先预览再采用" />
           <AiDraftPreview
             state={ai}

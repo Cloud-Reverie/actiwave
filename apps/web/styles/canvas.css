@@ -623,6 +623,10 @@
   width: 100%;
 }
 
+.graph-panel-field .style-check-field input {
+  width: auto;
+}
+
 .graph-panel-field .select-field {
   width: 100%;
 }

@@ -6,7 +6,11 @@ import {
   chapterColor,
   chapterOrdinal,
   chapterSummary,
+  conditionText,
   dimmedNodes,
+  isLeafCondition,
+  quoteVoiceStatus,
+  speakersWithoutFallback,
   isBackward,
   looseNodes,
   moveItem,
@@ -121,5 +125,35 @@ describe("章节视图(ADR-064 E2)", () => {
     expect(unassignedReachable(g, shots, [], chapters)).toEqual([{ nodeId: "n4", shotId: "s4", title: "灯散" }]);
     expect(unassignedReachable(g, shots, [{ fromShot: "s1", toShot: "sx" }], chapters).map((x) => x.title)).toEqual(["追人", "灯散"]);
     expect(unassignedReachable(g, shots, [], [])).toEqual([]);
+  });
+
+  it("条件读法:单条件、实体变量、且或非组合(嵌套加括号);只有单条件能用条件编辑器改", () => {
+    expect(conditionText({ var: "trust", op: "gte", value: 1 })).toBe("trust ≥ 1");
+    expect(conditionText({ var: "met", entity: "su", op: "eq", value: true })).toBe("su.met = true");
+    expect(conditionText({ all: [{ var: "a", op: "gt", value: 0 }, { any: [{ var: "b", op: "eq", value: "x" }, { not: { var: "c", op: "lt", value: 2 } }] }] })).toBe(
+      "a > 0 且 (b = x 或 非(c < 2))",
+    );
+    expect(isLeafCondition({ var: "a", op: "eq", value: 1 })).toBe(true);
+    expect(isLeafCondition({ all: [] })).toBe(false);
+    expect(isLeafCondition(undefined)).toBe(false);
+  });
+
+  it("评语配音状态与兜底提醒:只有带条件评语的说话人要补一条不带条件的", () => {
+    const voice = (text: string) => ({ asset: { assetId: "v" }, text });
+    expect(quoteVoiceStatus({ speaker: "su", text: "来了", voice: voice("来了") })).toBe("done");
+    expect(quoteVoiceStatus({ speaker: "su", text: "来了", voice: voice("旧的") })).toBe("stale");
+    expect(quoteVoiceStatus({ speaker: "su", text: "来了" })).toBe("none");
+    const cond = { var: "trust", op: "gte" as const, value: 1 };
+    expect(
+      speakersWithoutFallback({
+        event: "完成",
+        quotes: [
+          { speaker: "su", text: "a", condition: cond },
+          { speaker: "li", text: "b", condition: cond },
+          { speaker: "su", text: "c" },
+          { speaker: "wu", text: "d", condition: cond },
+        ],
+      }),
+    ).toEqual(["li", "wu"]);
   });
 });

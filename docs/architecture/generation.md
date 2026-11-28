@@ -27,6 +27,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
 | `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |
+| `chapter.recap` | 章节结算的 AI 起草（ADR-064 E3，`POST /api/creator/projects/:id/ai/recap`，同步调用、不写库）：按本章各幕（标题、简介、内容节选、进入时与各选项改了哪些变量）、变量声明（本章改过的在前）与本章出场的人物（各线主角排最后并标出，本章没人出场时退回全作品）起草完成事件与 3～6 句评语，评语可带条件。说话人不在候选里、条件形状不对、引用了没声明的变量或类型不符的评语整条丢掉（留下会变成无条件那条，意思就反了），返回里报丢了几条；完成事件截到 60 字、台词截到 120 字。上下文在 `drafts.context.ts`（`chapterScenes`、`variableLines`、`recapSpeakers`）。路由在启动时从 `ending.echoes` 复制，不带参数 |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
 | `storyline.backdrop`（路由名） | 剧情线画卷背景（ADR-063 C9，`POST /api/creator/projects/:id/storylines/:slug/backdrop`，`{ orientation: landscape \| portrait, note? }`）：服务端按作品画风、本线各幕简介（从开始顺着连线排）与拍描述里出现的地点拼提示词（`backdrop-prompt.ts`，不调模型改写，构图要求沿用纹样包全景：远景长卷、中间一条留白放节点、低对比、不出文字与人物），横版 2048×576、竖版 576×2048 建一张图片任务。完成后创作端预览，作者点「用这张」才采纳并设为背景；采纳后素材库里叫「画卷背景·线名·横版/竖版」。路由在服务启动时从 `shot.beat.frame` 复制（生产只有它配了图片模型） |
 | `video.beat`（路由名） | 拍视频（首帧图生视频） |
@@ -53,10 +54,10 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 - 适配器：`packages/generation` 的 `SpeechGenerator`，首家 MiniMax `POST /v1/t2a_v2`（模型如 `speech-02-hd`，返回十六进制 mp3，时长取 `extra_info.audio_length`，计费字符取 `usage_characters`）；mock 返回静音帧。
 - 音色 id 带供应商前缀：`minimax:<voice_id>`，`parseVoiceRef` 解析；不符合格式的旧描述文字按「未设置」处理。人物音色在实体卡 `audio.voice`，旁白音色在作品 `narrator_voice`。
-- 受理：`POST /api/creator/projects/:id/shots/:shotId/voices`（逐句 `{beatId, lineIndex}`）按已保存的分镜取台词，每句一个 `kind=audio` 资产，同一事务受理；有一句缺音色就整批拒绝。结局的回响（ADR-063 C7）走 `POST …/shots/:shotId/echo-voices`（`{echoes: [序号]}`），用说话人实体的音色，资产 `provenance` 记 `echo` 序号而不是拍与行，其余相同。试听走 `POST …/voice-preview`，同一路由、固定台词。技能键 `tts.dialogue`。
+- 受理：`POST /api/creator/projects/:id/shots/:shotId/voices`（逐句 `{beatId, lineIndex}`）按已保存的分镜取台词，每句一个 `kind=audio` 资产，同一事务受理；有一句缺音色就整批拒绝。结局的回响（ADR-063 C7）走 `POST …/shots/:shotId/echo-voices`（`{echoes: [序号]}`），用说话人实体的音色，资产 `provenance` 记 `echo` 序号而不是拍与行，其余相同。章节结算的评语（ADR-064 E3）走 `POST …/chapters/:chapterId/recap-voices`（`{quotes: [序号]}`），按已保存的章节取台词，`provenance` 记 `chapter` 与 `quote`。试听走 `POST …/voice-preview`，同一路由、固定台词。技能键 `tts.dialogue`。
 - 执行：走 `asset.generate` 队列，agent 按资产 kind 分派。音频先以 data URL 写进执行结果以触发结算，落盘为 mp3 后在终态清空地址，执行记录不长期保存音频字节；时长写进资产 `provenance.durationMs`。
 - 计价：音频模型的 `pricePromptMilli` 表示「每千字符」单价，按实际计费字符结算；未配时退回 `pricePerCallMilli` 按次计价。
-- 挂载：采纳后在对白行（或回响那一条）写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
+- 挂载：采纳后在对白行（或回响、评语那一条）写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
 
 ## 任务、计量与预算
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, ChoiceCard, VariableDecl } from "@actiwave/dsl";
 import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
-import { candidateLines, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
+import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
@@ -144,5 +144,50 @@ describe("回响上下文(C7)", () => {
   it("走到本结局的选法一行一处", () => {
     const b = bundle();
     expect(choicesToEnding(keyChoiceCandidates(b, enumeratePaths(b).paths, "with"))).toBe("「甲板夜谈」选了「留下」\n「舱内点灯」选了「点灯」或「不点」");
+  });
+});
+
+describe("章节结算上下文(ADR-064 E3)", () => {
+  /** 点灯、甲板归第一章,两个结局归第二章;多一个本章没改过的变量 */
+  const chaptered = (): PlayBundle => {
+    const b = bundle();
+    b.variables.push(VariableDecl.parse({ key: "met", entity: "ent_nemo", type: "boolean", initial: false, description: "见过船长" }));
+    b.shots.lamp!.chapter = "ch_a";
+    b.shots.deck!.chapter = "ch_a";
+    b.shots.with!.chapter = "ch_b";
+    b.shots.away!.chapter = "ch_b";
+    return b;
+  };
+  const characters = [
+    { slug: "ent_nemo", name: "尼摩", profile: "船长", aliases: ["船长"] },
+    { slug: "ent_ned", name: "尼德", profile: "鱼叉手" },
+  ];
+
+  it("本章各幕按阅读顺序,一行一幕:标题、内容、选项与它改的变量", () => {
+    const out = chapterScenes(chaptered(), "ch_a");
+    expect(out).toHaveLength(2);
+    expect(out[0]).toBe("舱内点灯|内容:舱内昏暗|选项:「点灯」 / 「不点」");
+    expect(out[1]).toContain("甲板夜谈|内容:尼摩 站在 甲板 上 尼摩:你愿意留下吗?");
+    expect(out[1]).toContain("选项:「留下」(trust+1) / 「沉默」");
+    expect(chapterScenes(chaptered(), "ch_b")[0]).toBe("同行|简介:你留在了船上|内容:和 尼摩 一起下潜");
+    expect(chapterScenes(chaptered(), "ch_none")).toEqual([]);
+  });
+
+  it("变量一行一个,本章改过的排前面并标出;实体变量带实体列", () => {
+    expect(variableLines(chaptered(), "ch_a").split("\n")).toEqual(["trust|-|number|0|-|-|本章改过", "met|ent_nemo|boolean|false|-|见过船长|-"]);
+    expect(variableLines(chaptered(), "ch_b").split("\n")[0]).toBe("trust|-|number|0|-|-|-");
+  });
+
+  it("说话人:本章出场的人物按段数,主角排最后并标出;本章没人出场时退回全作品", () => {
+    const b = chaptered();
+    b.selection = { candidates: [{ storylineId: "main", character: "ent_nemo" }] } as PlayBundle["selection"];
+    b.shots.lamp!.beats[0]!.dialogue = [{ speaker: "尼德", text: "这船不对劲" }];
+    const out = recapSpeakers(b, "ch_a", characters);
+    expect(out.map((s) => s.slug)).toEqual(["ent_ned", "ent_nemo"]);
+    expect(out[1]!.line).toContain("尼摩(某条线的主角,即玩家;尽量不让他说)");
+    expect(out[0]!.line).toBe("ent_ned|尼德|设定:鱼叉手|片段:「舱内点灯」舱内昏暗 尼德:这船不对劲");
+    const bare = chaptered();
+    bare.shots.with!.beats[0]!.description = "海面平静";
+    expect(recapSpeakers(bare, "ch_b", characters).map((s) => s.slug)).toEqual(["ent_nemo"]);
   });
 });

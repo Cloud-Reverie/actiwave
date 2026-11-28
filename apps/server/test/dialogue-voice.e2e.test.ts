@@ -206,3 +206,45 @@ describe("回响配音(ADR-063 C7)", () => {
     expect(await playEchoes()).toEqual([{ speaker: slug, text: "我会一直记得你。" }]);
   });
 });
+
+describe("章节结算评语配音 e2e(ADR-064 E3)", () => {
+  const recapVoices = (chapterId: string, quotes: number[]) =>
+    app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/chapters/${chapterId}/recap-voices`, headers: creator, payload: { quotes } });
+  const patchChapters = async (chapters: unknown) =>
+    app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { chapters } }));
+
+  it("按已保存的章节逐条受理(同回响的路由与音色);章节或评语不存在、说话人没音色整批拒绝", async () => {
+    const mute = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "康塞尔" } })).json().slug;
+    const saved = await patchChapters([
+      { id: "ch_bridge", title: "舰桥", recap: { event: "登上了鹦鹉螺号", quotes: [{ speaker: slug, text: "欢迎你。" }, { speaker: mute, text: "先生,我们走吧。" }] } },
+    ]);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await recapVoices("ch_none", [0])).statusCode).toBe(404);
+    expect((await recapVoices("ch_bridge", [2])).statusCode).toBe(400);
+    const muted = await recapVoices("ch_bridge", [0, 1]);
+    expect(muted.statusCode).toBe(400);
+    expect(muted.json().message).toContain("「康塞尔」还没设音色");
+    expect((await recapVoices("ch_bridge", [0, 0])).statusCode).toBe(400);
+
+    const res = await recapVoices("ch_bridge", [0]);
+    expect(res.statusCode, res.body).toBe(201);
+    const [accepted] = res.json().accepted as Array<{ quote: number; text: string; assetId: string }>;
+    expect(accepted).toMatchObject({ quote: 0, text: "欢迎你。" });
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, accepted!.assetId));
+    expect(row!.kind).toBe("audio");
+    expect(row!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:male-qn-jingying", speaker: "尼摩", chapter: "ch_bridge", quote: 0 });
+
+    const key = `${projectId}/tmp/${accepted!.assetId}.mp3`;
+    await storage.put(key, new Uint8Array([0xff, 0xfb, 0x90, 0x64]));
+    await db.update(cAssets).set({ status: "ready", storageKey: key, provenance: { ...(row!.provenance as object), durationMs: 1500 } }).where(eq(cAssets.id, accepted!.assetId));
+    expect((await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${accepted!.assetId}/adopt`, headers: creator })).statusCode).toBe(200);
+    const voiced = await patchChapters([
+      { id: "ch_bridge", title: "舰桥", recap: { event: "登上了鹦鹉螺号", quotes: [{ speaker: slug, text: "欢迎你。", voice: { asset: { assetId: accepted!.assetId }, text: "欢迎你。" } }] } },
+    ]);
+    expect(voiced.statusCode, voiced.body).toBe(200);
+    const play = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: creator });
+    const quotes = (play.json().chapters as Array<{ recap?: { quotes: Array<{ voice?: { url: string } }> } }>)[0]!.recap!.quotes;
+    expect(quotes[0]!.voice!.url).toContain(accepted!.assetId);
+    expect((await patchChapters(null)).statusCode).toBe(200);
+  });
+});

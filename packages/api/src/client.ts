@@ -6,6 +6,10 @@ import {
   EchoesDraftSchema,
   type EchoesDraft,
   type EchoesDraftRequest,
+  recapDraftEndpoint,
+  RecapDraftSchema,
+  type RecapDraft,
+  type RecapDraftRequest,
   CodexEntryDraftSchema,
   CodexLabelsDraftSchema,
   EndingHintDraftSchema,
@@ -217,6 +221,9 @@ import {
   echoVoiceBatchEndpoint,
   EchoVoiceBatchResultSchema,
   type EchoVoiceBatchResult,
+  recapVoiceBatchEndpoint,
+  RecapVoiceBatchResultSchema,
+  type RecapVoiceBatchResult,
   storylineBackdropGenerateEndpoint,
   BackdropGenerateResultSchema,
   type BackdropGenerateInput,
@@ -502,6 +509,9 @@ export const api = {
   /** AI 起草回响(ADR-063 C7):只返回草稿,采用后填进回响面板 */
   creatorDraftEchoes: (id: string, input: EchoesDraftRequest): Promise<EchoesDraft> =>
     request("POST", fillPath(echoesDraftEndpoint.path, { id }), input).then((d) => EchoesDraftSchema.parse(d)),
+  /** AI 起草章节结算(ADR-064 E3):完成事件与带条件的人物评语;不写库 */
+  creatorDraftRecap: (id: string, input: RecapDraftRequest): Promise<RecapDraft> =>
+    request("POST", fillPath(recapDraftEndpoint.path, { id }), input).then((d) => RecapDraftSchema.parse(d)),
   creatorThemePresets: (): Promise<{ items: ThemePresetItem[] }> =>
     request("GET", themePresetListEndpoint.path).then((d) => z.object({ items: z.array(ThemePresetSchema) }).parse(d)),
   creatorThemePresetCreate: (input: ThemePresetCreateInput): Promise<ThemePresetItem> =>
@@ -802,6 +812,9 @@ export const api = {
   /** 回响配音(ADR-063 C7):按已保存的结局分镜逐条建音频任务 */
   creatorGenerateEchoVoices: (id: string, shotId: string, echoes: number[]): Promise<EchoVoiceBatchResult> =>
     request("POST", fillPath(echoVoiceBatchEndpoint.path, { id, shotId }), { echoes }).then((d) => EchoVoiceBatchResultSchema.parse(d)),
+  /** 章节结算评语配音(ADR-064 E3):按已保存的章节逐条建音频任务 */
+  creatorGenerateRecapVoices: (id: string, chapterId: string, quotes: number[]): Promise<RecapVoiceBatchResult> =>
+    request("POST", fillPath(recapVoiceBatchEndpoint.path, { id, chapterId }), { quotes }).then((d) => RecapVoiceBatchResultSchema.parse(d)),
   /** 画卷背景生成(ADR-063 C9):建图片任务,返回资产 id 与拼好的提示词 */
   creatorGenerateBackdrop: (id: string, slug: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
     request("POST", fillPath(storylineBackdropGenerateEndpoint.path, { id, slug }), input).then((d) => BackdropGenerateResultSchema.parse(d)),

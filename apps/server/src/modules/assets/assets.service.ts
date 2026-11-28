@@ -32,7 +32,7 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -742,6 +742,42 @@ export class AssetsService implements OnModuleInit {
       accepted: rows.map((r) => {
         const p = r.provenance as { echo: number; text: string };
         return { echo: p.echo, text: p.text, assetId: r.id };
+      }),
+    };
+  }
+
+  /**
+   * 章节结算评语配音(ADR-064 E3):按已保存的章节取台词,与回响配音同一技能、计费与采纳流程。
+   * 整批受理:评语不存在或说话人没设音色,整批拒绝。采纳后由创作端把 voice 写回评语、随章节保存。
+   */
+  async generateRecapVoices(user: AuthUser, projectId: string, chapterId: string, indexes: number[]) {
+    await this.assertOwnedProject(user, projectId);
+    const [proj] = await db.select({ chapters: cProjects.chapters }).from(cProjects).where(eq(cProjects.id, projectId)).limit(1);
+    const chapter = (readChapters(proj?.chapters) ?? []).find((c) => c.id === chapterId);
+    if (!chapter) throw new NotFoundException("章节不存在(先保存章节)");
+    const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+    const seen = new Set<number>();
+    const problems: string[] = [];
+    const plans: Array<typeof cAssets.$inferInsert> = [];
+    for (const index of indexes) {
+      if (seen.has(index)) throw new BadRequestException(`同一条评语重复出现:第 ${index + 1} 条`);
+      seen.add(index);
+      const quote = chapter.recap?.quotes[index];
+      const label = `第 ${index + 1} 条评语`;
+      if (!quote) { problems.push(`${label}不存在(先保存章节)`); continue; }
+      const card = cards.find((c) => c.id === quote.speaker);
+      const voice = card && parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null;
+      if (!voice) { problems.push(`${label}的「${card?.name ?? quote.speaker}」还没设音色`); continue; }
+      plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
+        provenance: { skill: VOICE_SKILL, text: quote.text, voice, speaker: card!.name, chapter: chapterId, quote: index } });
+    }
+    if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
+    const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
+    return {
+      accepted: rows.map((r) => {
+        const p = r.provenance as { quote: number; text: string };
+        return { quote: p.quote, text: p.text, assetId: r.id };
       }),
     };
   }
@@ -1682,6 +1718,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(EchoVoiceBatchSchema)) input: EchoVoiceBatchInput,
   ) {
     return this.assets.generateEchoVoices(user, id, shotId, input.echoes);
+  }
+
+  /** 章节结算评语配音(ADR-064 E3) */
+  @Post(":id/chapters/:chapterId/recap-voices")
+  generateRecapVoices(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("chapterId") chapterId: string,
+    @Body(new ZodValidationPipe(RecapVoiceBatchSchema)) input: RecapVoiceBatchInput,
+  ) {
+    return this.assets.generateRecapVoices(user, id, chapterId, input.quotes);
   }
 
   /** 剧情线画卷背景(ADR-063 C9) */

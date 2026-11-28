@@ -6,16 +6,16 @@
  */
 import { BadGatewayException, BadRequestException, HttpException, Injectable, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from "@nestjs/common";
 import { z, type ZodType } from "zod";
-import { ENDING_TONE_VALUES, type EndingTone } from "@actiwave/dsl";
+import { Condition, ENDING_TONE_VALUES, validateCondition, type EndingTone } from "@actiwave/dsl";
 import { AnthropicRefusalError } from "@actiwave/llm";
 import { enumeratePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
-import { DRAFT_LIMITS, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft } from "@actiwave/api";
+import { DRAFT_LIMITS, RECAP_DRAFT_QUOTES, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft, type RecapDraft } from "@actiwave/api";
 import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { generationSlots } from "../../common/generation-stream";
 import { LlmService } from "../llm/llm.service";
 import { ProjectsService } from "../projects/projects.service";
-import { candidateLines, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
+import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
 
 /** 模型产物(长度不在这里卡:超长由服务端截断,不因多写几个字整次失败) */
 export const AiCodexEntrySchema = z.object({ title: z.string().optional(), intro: z.string(), bio: z.string() });
@@ -29,6 +29,11 @@ const AiLabelSet = z.object({
 export const AiCodexLabelsSchema = z.object({ sets: z.array(AiLabelSet) });
 export const AiEndingHintSchema = z.object({ hint: z.string(), hintShot: z.string().optional(), tone: z.string().optional() });
 export const AiEchoesSchema = z.object({ echoes: z.array(z.object({ speaker: z.string(), text: z.string() })) });
+/** 条件先不按 DSL 卡:形状不对的评语在服务端丢掉,不因一条写错整次失败 */
+export const AiRecapSchema = z.object({
+  event: z.string(),
+  quotes: z.array(z.object({ speaker: z.string(), text: z.string(), condition: z.unknown().optional() })),
+});
 
 const TYPE_LABELS = { character: "人物", item: "物品", scene: "地点", custom: "词条" } as const;
 
@@ -203,5 +208,59 @@ export class DraftsService {
       .slice(0, 3);
     if (!echoes.length) throw new BadGatewayException("AI 没有给出可用的回响,请重试");
     return { echoes, snippets: speakers.reduce((n, s) => n + s.snippets, 0) };
+  }
+
+  /**
+   * 章节结算(ADR-064 E3):按本章各幕、变量声明与本章出场的人物起草完成事件与评语。
+   * 说话人只取候选(写了名字也认);条件形状不对、引用了没声明的变量或类型不符的评语整条丢掉
+   * (留着会变成无条件的那条,意思就反了);台词去掉 @ 后截到 120 字,完成事件截到 60 字;至多 6 条。
+   */
+  async recap(user: AuthUser, projectId: string, input: { chapter: string }): Promise<RecapDraft> {
+    const context = await this.llm.ownedProjectContext(user, projectId);
+    const bundle = await this.projects.playdata(user, projectId);
+    const chapters = bundle.chapters ?? [];
+    const index = chapters.findIndex((c) => c.id === input.chapter);
+    const chapter = chapters[index];
+    if (!chapter) throw new NotFoundException("章节不存在(先保存章节)");
+    const scenes = chapterScenes(bundle, chapter.id);
+    if (!scenes.length) throw new BadRequestException("这一章还没有分镜,先把分镜归到这一章再起草结算");
+    const { entities } = await this.projects.codexList(user, projectId);
+    const characters = entities
+      .filter((e) => e.type === "character")
+      .map((e) => ({ slug: e.slug, name: e.name, profile: e.profile, aliases: e.player?.aliases ?? [] }));
+    const speakers = recapSpeakers(bundle, chapter.id, characters);
+    if (!speakers.length) throw new BadRequestException("设定集里还没有在剧情里出场的人物,先建人物再起草结算");
+    const data = await this.run(
+      "chapter.recap",
+      {
+        title: context.title,
+        synopsis: context.synopsis ?? "",
+        chapter: [`第 ${index + 1} 章「${chapter.title}」`, chapter.epigraph ? `题记:${chapter.epigraph}` : ""].filter(Boolean).join("\n"),
+        scenes: scenes.join("\n"),
+        variables: variableLines(bundle, chapter.id),
+        speakers: speakers.map((s) => s.line).join("\n"),
+      },
+      user,
+      projectId,
+      AiRecapSchema,
+    );
+    const event = clip(data.event.replace(/@/g, ""), DRAFT_LIMITS.event);
+    if (!event) throw new BadGatewayException("AI 没有给出完成事件,请重试");
+    const slugOf = new Map(speakers.flatMap((s) => [[s.slug, s.slug], [s.name, s.slug]] as const));
+    const quotes: RecapDraft["quotes"] = [];
+    let dropped = 0;
+    for (const q of data.quotes) {
+      const speaker = slugOf.get(q.speaker.trim());
+      const text = clip(q.text.replace(/@/g, ""), DRAFT_LIMITS.echo);
+      const cond = q.condition === undefined || q.condition === null ? null : Condition.safeParse(q.condition);
+      if (!speaker || !text || (cond && (!cond.success || validateCondition(cond.data, bundle.variables).length > 0))) {
+        dropped += 1;
+        continue;
+      }
+      if (quotes.length >= RECAP_DRAFT_QUOTES) break;
+      quotes.push({ speaker, text, ...(cond?.success ? { condition: cond.data } : {}) });
+    }
+    if (!quotes.length) throw new BadGatewayException("AI 没有给出可用的评语,请重试");
+    return { event, quotes, scenes: scenes.length, dropped };
   }
 }

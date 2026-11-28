@@ -1,6 +1,6 @@
 /** 资产契约(ADR-019 MVP#2):生成发起/状态/采纳;文件本体经 /api/files/* 或 CDN 直出 */
 import { z } from "zod";
-import { MAX_ECHOES } from "@actiwave/dsl";
+import { MAX_ECHOES, MAX_RECAP_QUOTES } from "@actiwave/dsl";
 import { defineEndpoint } from "./common";
 import { ExportQueueItemSchema } from "./exports";
 
@@ -558,6 +558,30 @@ export const echoVoiceBatchEndpoint = defineEndpoint({
   extraErrors: { 400: "回响不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)" },
 });
 
+/** 为章节结算的评语配音(ADR-064 E3):按已保存的章节取台词,与回响配音同一条路由与计费 */
+export const RecapVoiceBatchSchema = z.object({
+  quotes: z.array(z.number().int().min(0).max(MAX_RECAP_QUOTES - 1)).min(1).max(MAX_RECAP_QUOTES),
+});
+export type RecapVoiceBatchInput = z.infer<typeof RecapVoiceBatchSchema>;
+
+export const RecapVoiceBatchResultSchema = z.object({
+  accepted: z.array(z.object({ quote: z.number().int(), text: z.string(), assetId: z.string().uuid() })),
+});
+export type RecapVoiceBatchResult = z.infer<typeof RecapVoiceBatchResultSchema>;
+
+export const recapVoiceBatchEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/chapters/{chapterId}/recap-voices",
+  summary: "章节结算评语配音:按已保存的章节逐条建音频任务(整批受理;缺音色的整批拒绝)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), chapterId: z.string() },
+  body: RecapVoiceBatchSchema,
+  response: RecapVoiceBatchResultSchema,
+  successStatus: 201,
+  extraErrors: { 400: "评语不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)", 404: "章节不存在(先保存章节)" },
+});
+
 /** 画卷背景生成(ADR-063 C9):横版 2048×576 或竖版 576×2048;note 是作者补充,拼在提示词后面 */
 export const BackdropGenerateSchema = z.object({
   orientation: z.enum(["landscape", "portrait"]),
@@ -603,6 +627,7 @@ export const assetEndpoints = [
   assetRetryEndpoint,
   voiceBatchEndpoint,
   echoVoiceBatchEndpoint,
+  recapVoiceBatchEndpoint,
   storylineBackdropGenerateEndpoint,
   voicePreviewEndpoint,
   assetImagesetEndpoint,

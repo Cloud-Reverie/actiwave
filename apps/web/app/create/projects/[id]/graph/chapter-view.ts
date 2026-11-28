@@ -3,7 +3,7 @@
  * 节点归章、章节色带、「只看本章」筛选、倒叙连线、章节面板的统计。纯函数,页面与测试共用。
  * 颜色只给 CSS 变量(tokens.css 的 --chapter-*),按章序取模。
  */
-import { reachableShots, type Chapter, type Graph } from "@actiwave/dsl";
+import { displayVar, reachableShots, type Chapter, type ChapterRecap, type Condition, type Graph, type RecapQuote } from "@actiwave/dsl";
 
 export const CHAPTER_COLOR_COUNT = 8;
 export const chapterColor = (index: number): string => `var(--chapter-${(index % CHAPTER_COLOR_COUNT) + 1})`;
@@ -190,4 +190,32 @@ export function unassignedReachable(
     out.push({ nodeId: n.id, shotId: n.shot, title: shot?.title || n.shot });
   }
   return out;
+}
+
+const OP_TEXT: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
+
+/** 条件的读法(结算评语、AI 草稿预览):trust ≥ 1、ent_su.met = true;组合写成「且」「或」「非」 */
+export function conditionText(cond: Condition): string {
+  if (cond.all) return cond.all.map((c) => (c.any ? `(${conditionText(c)})` : conditionText(c))).join(" 且 ");
+  if (cond.any) return cond.any.map((c) => (c.all ? `(${conditionText(c)})` : conditionText(c))).join(" 或 ");
+  if (cond.not) return `非(${conditionText(cond.not)})`;
+  return `${displayVar(cond.entity, cond.var ?? "?")} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
+}
+
+/** 单条件(变量、算子、值)才能用条件编辑器改;组合条件只显示读法,可以清掉重设 */
+export const isLeafCondition = (cond: Condition | undefined): boolean => !!cond?.var;
+
+/** 一条评语的配音状态:有配音且台词没改过 = done;台词改过 = stale(播放器不播,ADR-058) */
+export function quoteVoiceStatus(quote: RecapQuote): "done" | "stale" | "none" {
+  return quote.voice ? (quote.voice.text === quote.text ? "done" : "stale") : "none";
+}
+
+/**
+ * 只有带条件评语的说话人(ADR-064 D8:每位说话人最多显示一条,带条件且成立的优先,其次是不带条件的那条):
+ * 条件都不成立时这位人物不出场,编辑器提醒补一条不带条件的兜底。按第一次出现的顺序。
+ */
+export function speakersWithoutFallback(recap: ChapterRecap): string[] {
+  const bySpeaker = new Map<string, boolean>();
+  for (const q of recap.quotes) bySpeaker.set(q.speaker, (bySpeaker.get(q.speaker) ?? false) || !q.condition);
+  return [...bySpeaker.entries()].filter(([, fallback]) => !fallback).map(([speaker]) => speaker);
 }

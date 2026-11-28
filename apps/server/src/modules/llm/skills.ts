@@ -341,6 +341,54 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       };
     },
   },
+
+  "chapter.recap": {
+    key: "chapter.recap",
+    summary: "章节结算:为一章写完成事件与几条带条件的人物评语(章节结算页「他人眼中的你」,会配音朗读)",
+    vars: ["title", "synopsis", "chapter", "scenes", "variables", "speakers"],
+    systemBackground:
+      "你是互动影游的编剧,为一章写「章节结算」。玩家走完一章时看到结算页:一句完成事件概括这一章他做成了什么,再由几位人物各说一句对玩家的看法(「他人眼中的你」),配上语音朗读。" +
+      "评语可以带条件:按玩家在这一章做过的选择(变量)说不同的话;每位人物只会显示一条,带条件且条件成立的优先,其次是不带条件的那条,最多显示三位。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "event",
+        desc: "完成事件,一句话,8~30 字(最多 60 字):这一章玩家做成了什么,像成就的名字或章末旁白,不剧透后面的章节",
+      },
+      {
+        name: "quotes",
+        desc:
+          "3~6 条评语,数组,每条含 speaker、text,可选 condition。speaker 原样抄写说话人清单里的 id。" +
+          "text 是这个人物在本章结束时对玩家的看法,15~50 字(最多 120 字),用他自己的口吻和称呼。" +
+          "condition 只在这句话依赖玩家的选择时写,格式 {\"var\":变量名,\"entity\":实体(变量清单里 entity 列不是 - 时才写),\"op\":\"eq|ne|gt|gte|lt|lte\",\"value\":值},多个条件用 {\"all\":[…]} 或 {\"any\":[…]} 组合;var、entity 原样抄变量清单,value 的类型与变量类型一致(布尔写 true/false,数字不加引号)。" +
+          "每位说话人至少要有一条不带条件的评语兜底;同一位说话人的几条带条件评语说的是不同选择下的看法",
+      },
+    ],
+    systemForbidden: [
+      "speaker 只能取说话人清单里的 id;condition 只能引用变量清单里的变量",
+      "不复述剧情经过,不剧透后面的章节",
+      "台词里不写括号动作、舞台说明和 @ 记号",
+      "不使用 markdown",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n\n本章:{{chapter}}\n\n本章各幕(每行:标题|简介|内容|进入时改的变量|选项与它改的变量):\n{{scenes}}\n\n" +
+      "变量清单(每行:var|entity|类型|初值|范围|说明|本章有没有改它):\n{{variables}}\n\n" +
+      "说话人清单(每行:id|名字|设定|本章片段):\n{{speakers}}",
+    format: "json",
+    maxTokens: 4000,
+    temperature: 0.8,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        chapter: String(input.chapter ?? ""),
+        scenes: String(input.scenes ?? ""),
+        variables: String(input.variables ?? "") || "(没有变量,评语都不带条件)",
+        speakers: String(input.speakers ?? ""),
+      };
+    },
+  },
 };
 
 export const SKILLS: Record<string, SkillDef> = {

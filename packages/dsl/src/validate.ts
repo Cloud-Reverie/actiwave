@@ -251,6 +251,14 @@ export function validateProject(project: Project): ValidationIssue[] {
   return issues;
 }
 
+/** 一个条件里引用的变量都已声明、比较值与算子和声明的类型相符(AI 起草的评语条件用,ADR-064 E3) */
+export function validateCondition(cond: Condition, variables: VariableDecl[], at = "condition"): ValidationIssue[] {
+  const vars = new Map(variables.map((v) => [varKeyOf(v.entity, v.key), v]));
+  const issues: ValidationIssue[] = [];
+  walkCondition(cond, at, (leaf, path) => checkVarRef(vars, issues, leaf.var!, leaf.value, leaf.op, path, leaf.entity));
+  return issues;
+}
+
 /**
  * 章节自身的校验(ADR-064):id 不重复;评语说话人须是人物;评语条件引用的变量须已声明且类型相符;
  * 完成事件与评语里的 @ 引用须在设定集里。保存章节(修改作品接口)与 validateProject 共用。

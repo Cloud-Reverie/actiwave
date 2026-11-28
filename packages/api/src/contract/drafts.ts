@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ENDING_TONE_VALUES } from "@actiwave/dsl";
+import { Condition, ENDING_TONE_VALUES } from "@actiwave/dsl";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**
@@ -8,8 +8,10 @@ import { defineEndpoint, type EndpointDef } from "./common";
  * - 上下文由服务端组装(设定、剧情片段、路径分析),长度在服务端截断,关键选择只在候选里取。
  */
 
-/** 草稿各字段的长度上限(与 EntityPlayer、ShotEnding、图鉴名称的上限一致) */
-export const DRAFT_LIMITS = { title: 20, intro: 40, bio: 600, label: 8, hint: 60, echo: 120 } as const;
+/** 草稿各字段的长度上限(与 EntityPlayer、ShotEnding、图鉴名称、章节结算的上限一致) */
+export const DRAFT_LIMITS = { title: 20, intro: 40, bio: 600, label: 8, hint: 60, echo: 120, event: 60 } as const;
+/** 结算起草最多给几条评语(存储上限 12,起草留余地给作者增删) */
+export const RECAP_DRAFT_QUOTES = 6;
 
 const CurrentText = (max: number) => z.string().max(max).optional();
 
@@ -91,6 +93,24 @@ export const EchoesDraftSchema = z.object({
 });
 export type EchoesDraft = z.infer<typeof EchoesDraftSchema>;
 
+export const RecapDraftRequestSchema = z.object({
+  /** 章节 id(须已保存) */
+  chapter: z.string().min(1).max(64),
+});
+export type RecapDraftRequest = z.input<typeof RecapDraftRequestSchema>;
+
+export const RecapDraftSchema = z.object({
+  /** 完成事件,已截断到 60 字 */
+  event: z.string(),
+  /** 至多 6 条;说话人只会是候选人物(slug),台词已截断到 120 字;条件只引用已声明的变量、类型相符 */
+  quotes: z.array(z.object({ speaker: z.string(), text: z.string(), condition: Condition.optional() })),
+  /** 本章参考了几幕 */
+  scenes: z.number().int().nonnegative(),
+  /** 模型给了、但说话人或条件不合格被丢掉的评语条数 */
+  dropped: z.number().int().nonnegative(),
+});
+export type RecapDraft = z.infer<typeof RecapDraftSchema>;
+
 const DRAFT_ERRORS = {
   404: "作品或条目不存在(或不属于你)",
   429: "预算或并发已达上限",
@@ -150,4 +170,17 @@ export const echoesDraftEndpoint = defineEndpoint({
   extraErrors: DRAFT_ERRORS,
 });
 
-export const draftEndpoints: EndpointDef[] = [codexEntryDraftEndpoint, codexLabelsDraftEndpoint, endingHintDraftEndpoint, echoesDraftEndpoint];
+export const recapDraftEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/ai/recap",
+  summary: "AI 起草章节结算(完成事件与带条件的人物评语,ADR-064)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: RecapDraftRequestSchema,
+  response: RecapDraftSchema,
+  successStatus: 200,
+  extraErrors: { ...DRAFT_ERRORS, 400: "这一章还没有分镜,或设定集里还没有人物" },
+});
+
+export const draftEndpoints: EndpointDef[] = [codexEntryDraftEndpoint, codexLabelsDraftEndpoint, endingHintDraftEndpoint, echoesDraftEndpoint, recapDraftEndpoint];

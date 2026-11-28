@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messageText } from "@actiwave/llm";
 import { SKILLS, buildMessages, legacySystemOverride, tidyPrompt } from "./skills";
-import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEchoesSchema, AiEndingHintSchema } from "../drafts/drafts.service";
+import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEchoesSchema, AiEndingHintSchema, AiRecapSchema } from "../drafts/drafts.service";
 
 /** skill registry(ADR-032 结构化):system 三段拼装 / json 字段级产物 / legacy 兜底 / 正反例。
  *  真模型调用(30~90s)不入单测;JSON 抽取/校验由 @actiwave/llm generateStructured 自测覆盖。 */
@@ -134,9 +134,9 @@ describe("wizard.* skills(ADR-038 新建向导)", () => {
 });
 
 describe("起草 skill(ADR-063 C4)", () => {
-  const schemas = { "codex.bio": AiCodexEntrySchema, "work.codexLabels": AiCodexLabelsSchema, "ending.hint": AiEndingHintSchema, "ending.echoes": AiEchoesSchema } as const;
+  const schemas = { "codex.bio": AiCodexEntrySchema, "work.codexLabels": AiCodexLabelsSchema, "ending.hint": AiEndingHintSchema, "ending.echoes": AiEchoesSchema, "chapter.recap": AiRecapSchema } as const;
 
-  it("四键注册齐全(含 C7 回响),均 json 格式;字段名与服务端解析的 schema 一致", () => {
+  it("五键注册齐全(含 C7 回响、ADR-064 章节结算),均 json 格式;字段名与服务端解析的 schema 一致", () => {
     for (const [key, schema] of Object.entries(schemas)) {
       const def = SKILLS[key]!;
       expect(def.format).toBe("json");
@@ -168,5 +168,18 @@ describe("起草 skill(ADR-063 C4)", () => {
     expect(def.systemForbidden).toContain("括号动作");
     const user = messageText(buildMessages(def, null, { ending: "标题:同行", speakers: "ent_nemo|尼摩|设定:船长|片段:无" })[1]!.content);
     expect(user).toContain("ent_nemo|尼摩|设定:船长");
+  });
+
+  it("chapter.recap(ADR-064 E3):各幕、变量与说话人进提示词;没有变量时提示评语不带条件;条件只能引用清单里的变量", () => {
+    const def = SKILLS["chapter.recap"]!;
+    expect(def.variables({}).variables).toContain("评语都不带条件");
+    expect(def.systemForbidden).toContain("condition 只能引用变量清单里的变量");
+    expect(def.jsonFields!.find((f) => f.name === "quotes")!.desc).toContain("至少要有一条不带条件的评语兜底");
+    const user = messageText(
+      buildMessages(def, null, { chapter: "第 1 章「登船」", scenes: "甲板夜谈|选项:「留下」(trust+1)", variables: "trust|-|number|0|-|-|本章改过", speakers: "ent_nemo|尼摩|设定:船长|片段:无" })[1]!.content,
+    );
+    expect(user).toContain("本章:第 1 章「登船」");
+    expect(user).toContain("trust|-|number|0|-|-|本章改过");
+    expect(user).toContain("「留下」(trust+1)");
   });
 });

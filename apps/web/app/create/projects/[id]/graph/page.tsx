@@ -1707,7 +1707,6 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
             >
               {sidePanel === "chapters" && project && (
                 <ChaptersPanel
-                  key={`${project.revision}`}
                   projectId={id}
                   revision={project.revision}
                   chapters={chapters}
@@ -1719,6 +1718,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   }}
                   onSaved={() => void refreshShots()}
                   onDirty={setChaptersDirty}
+                  variables={variables}
                 />
               )}
               {sidePanel === "backdrop" && (

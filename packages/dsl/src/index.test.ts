@@ -17,6 +17,7 @@ import {
   characterRefOf,
   reachableShots,
   validateChapters,
+  validateCondition,
   chapterCoverageIssues,
   chapterWarnings,
   Chapter,
@@ -560,6 +561,12 @@ describe("章节(ADR-064)", () => {
       expect.stringContaining("chapters.ch1.recap.quotes[3].condition:比较值类型(string)"),
       expect.stringContaining('chapters.ch1.recap.quotes[4].text:@"nobody" 不在设定集中'),
     ]);
+  });
+
+  it("单个条件的变量校验(AI 起草的评语用):组合条件逐叶检查;没问题为空", () => {
+    const vars = validProject().variables;
+    expect(validateCondition({ all: [{ var: "hp", op: "gte", value: 1 }, { not: { var: "hp", op: "eq", value: 0 } }] }, vars)).toEqual([]);
+    expect(validateCondition({ any: [{ var: "nope", op: "eq", value: 1 }, { var: "hp", op: "eq", value: "高" }] }, vars, "q").map((i) => i.at)).toEqual(["q.any[0]", "q.any[1]"]);
   });
 
   it("有章节时可达分镜没分章 → 覆盖问题(发布才拦),validateProject 不报", () => {

@@ -4,13 +4,30 @@
  * 章节面板(ADR-064 E2,设计稿「创作端 · 章节分段与只看本章」):作品级章节列表,三条线共用,顺序即章序。
  * 增删改、拖动排序(也可上移、下移)、章名与题记;删章提示有多少分镜会变成未分章(服务端保存时同一事务清空)。
  * 改动先留在面板里,点「保存章节」整体写入(修改作品接口,带 baseRevision)。分镜在「编辑分镜」里选章。
+ * 每章的结算(完成事件与评语,ADR-064 E3)在「编辑结算」里改,同样随「保存章节」写入;配音任务挂在面板上,切换视图不丢。
+ * 面板保存后不重新挂载(配音任务还在跑);作品的章节从别处变了、面板里又没有改动时跟着更新。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
-import { MAX_CHAPTERS, type Chapter } from "@actiwave/dsl";
+import { MAX_CHAPTERS, type Chapter, type ChapterRecap, type RecapQuote, type VariableDecl } from "@actiwave/dsl";
 import type { ProjectDetail, ShotSummary } from "@actiwave/api";
-import { useCreatorUpdateProject } from "@actiwave/api/react";
+import { useCreatorCodex, useCreatorUpdateProject } from "@actiwave/api/react";
 import { chapterColor, chapterOrdinal, chapterSummary, moveItem, newChapterId } from "./chapter-view";
+import { RecapEditor, useRecapVoices } from "./recap-editor";
+
+/** 结算没填完:完成事件空、没有评语、或有评语没写台词 */
+const recapIncomplete = (r: ChapterRecap | undefined) => !!r && (!r.event.trim() || r.quotes.length === 0 || r.quotes.some((q) => !q.text.trim()));
+
+/** 保存前整理:章名、题记、完成事件与台词去首尾空白,空题记去掉 */
+function tidy(chapters: Chapter[]): Chapter[] {
+  return chapters.map((c) => {
+    const next: Chapter = { ...c, title: c.title.trim() };
+    if (c.epigraph?.trim()) next.epigraph = c.epigraph.trim();
+    else delete next.epigraph;
+    if (c.recap) next.recap = { event: c.recap.event.trim(), quotes: c.recap.quotes.map((q) => ({ ...q, text: q.text.trim() })) };
+    return next;
+  });
+}
 
 export function ChaptersPanel({
   projectId,
@@ -21,30 +38,58 @@ export function ChaptersPanel({
   onLocate,
   onSaved,
   onDirty,
+  variables,
   extra,
 }: {
   projectId: string;
   revision: number;
   chapters: Chapter[];
   shots: ShotSummary[];
+  /** 变量声明(评语条件) */
+  variables: VariableDecl[];
   /** 本线还没分章的分镜(节点 id 与标题) */
   loose: Array<{ nodeId: string; title: string }>;
   onLocate: (nodeId: string) => void;
   onSaved: (project: ProjectDetail) => void;
   /** 面板里有没保存的改动(页面关面板时据此确认;面板保存后仍开着,不能用侧栏的输入即脏) */
   onDirty?: (dirty: boolean) => void;
-  /** 展开一章时附加的操作(结算、卷首图、画卷背景,E3、E7 接入) */
+  /** 展开一章时附加的操作(卷首图、画卷背景,E7 接入) */
   extra?: (chapter: Chapter, index: number) => React.ReactNode;
 }) {
   const update = useCreatorUpdateProject();
+  // 设定集:评语说话人与音色(只在章节面板打开时取)
+  const { data: codex } = useCreatorCodex(projectId);
+  const entities = codex?.entities ?? [];
   const [draft, setDraft] = useState<Chapter[]>(() => structuredClone(chapters));
+  const chaptersKey = JSON.stringify(chapters);
+  const [baseKey, setBaseKey] = useState(chaptersKey);
+  if (chaptersKey !== baseKey) {
+    // 作品的章节变了(保存、别处改动):面板里没有改动就跟着换;有改动就留着,保存时由 baseRevision 拦冲突
+    setBaseKey(chaptersKey);
+    if (JSON.stringify(draft) === baseKey) setDraft(structuredClone(chapters));
+  }
   const [open, setOpen] = useState<string | null>(null);
+  const [recapOf, setRecapOf] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(chapters), [draft, chapters]);
-  const invalid = draft.find((c) => !c.title.trim());
+  const untitled = draft.find((c) => !c.title.trim());
+  const unfinished = draft.find((c) => recapIncomplete(c.recap));
+  const invalid = untitled ?? unfinished;
   useUnsavedChanges(dirty);
+  const applyVoice = useCallback(
+    (chapterId: string, quote: number, voice: NonNullable<RecapQuote["voice"]>) =>
+      setDraft((list) =>
+        list.map((c) =>
+          c.id !== chapterId || !c.recap
+            ? c
+            : { ...c, recap: { ...c.recap, quotes: c.recap.quotes.map((q, i) => (i === quote && q.text.trim() === voice.text ? { ...q, voice } : q)) } },
+        ),
+      ),
+    [],
+  );
+  const voices = useRecapVoices(projectId, applyVoice);
   useEffect(() => {
     onDirty?.(dirty);
     return () => onDirty?.(false);
@@ -58,6 +103,7 @@ export function ChaptersPanel({
         if (c.id !== id) return c;
         const next = { ...c, ...change };
         if (next.epigraph === "") delete next.epigraph;
+        if ("recap" in change && !change.recap) delete next.recap;
         return next;
       }),
     );
@@ -69,19 +115,61 @@ export function ChaptersPanel({
   const move = (from: number, to: number) => setDraft((list) => moveItem(list, from, to));
   const save = () => {
     setError(null);
-    const next = draft.map((c) => ({ ...c, title: c.title.trim(), ...(c.epigraph?.trim() ? { epigraph: c.epigraph.trim() } : {}) }));
-    for (const c of next) if (!c.epigraph) delete c.epigraph;
+    const next = tidy(draft);
     update.mutate(
       { id: projectId, baseRevision: revision, chapters: next.length > 0 ? next : null },
       {
         onSuccess: (project) => {
-          setDraft(structuredClone(project.chapters ?? []));
+          const saved = project.chapters ?? [];
+          setDraft(structuredClone(saved));
           onSaved(project);
         },
         onError: (err) => setError(err instanceof Error ? err.message : "保存失败,请重试"),
       },
     );
   };
+
+  const recapIndex = recapOf ? draft.findIndex((c) => c.id === recapOf) : -1;
+  const recapChapter = recapIndex >= 0 ? draft[recapIndex] : undefined;
+  const saveBar = (
+    <>
+      <div className="graph-panel-actions">
+        <button type="button" className="graph-btn primary" disabled={!dirty || !!invalid || update.isPending} onClick={save}>
+          {update.isPending ? "保存中…" : "保存章节"}
+        </button>
+        {dirty && (
+          <button type="button" className="graph-btn ghost" onClick={() => setDraft(structuredClone(chapters))}>
+            放弃修改
+          </button>
+        )}
+        {untitled ? (
+          <span className="form-error">章名不能为空</span>
+        ) : unfinished ? (
+          <span className="form-error">「{unfinished.title}」的结算还没填完(完成事件与每条评语的台词都要写)</span>
+        ) : null}
+      </div>
+      {error && <p className="form-error">{error}</p>}
+    </>
+  );
+
+  if (recapChapter) {
+    return (
+      <div className="chapters-panel">
+        <RecapEditor
+          projectId={projectId}
+          chapter={recapChapter}
+          index={recapIndex}
+          saved={!dirty}
+          entities={entities}
+          variables={variables}
+          voices={voices}
+          onChange={(recap) => patch(recapChapter.id, { recap })}
+          onBack={() => setRecapOf(null)}
+        />
+        {saveBar}
+      </div>
+    );
+  }
 
   return (
     <div className="chapters-panel">
@@ -136,7 +224,16 @@ export function ChaptersPanel({
                     题记(可选)
                     <input value={c.epigraph ?? ""} maxLength={120} placeholder="一句话,章节结算与回廊卷首显示" onChange={(e) => patch(c.id, { epigraph: e.target.value })} />
                   </label>
-                  {extra && savedIds.has(c.id) && <div className="graph-panel-actions">{extra(c, i)}</div>}
+                  {savedIds.has(c.id) ? (
+                    <div className="graph-panel-actions">
+                      <button type="button" className="graph-btn" onClick={() => setRecapOf(c.id)}>
+                        {c.recap ? "编辑结算" : "写结算"}
+                      </button>
+                      {extra?.(c, i)}
+                    </div>
+                  ) : (
+                    <p className="graph-panel-hint dim">保存章节后可以写结算。</p>
+                  )}
                   <div className="graph-panel-actions">
                     <button type="button" className="graph-btn ghost" disabled={i === 0} onClick={() => move(i, i - 1)}>
                       上移
@@ -178,18 +275,7 @@ export function ChaptersPanel({
       <button type="button" className="chapters-add" disabled={draft.length >= MAX_CHAPTERS} onClick={add}>
         ＋ 新建章节
       </button>
-      <div className="graph-panel-actions">
-        <button type="button" className="graph-btn primary" disabled={!dirty || !!invalid || update.isPending} onClick={save}>
-          {update.isPending ? "保存中…" : "保存章节"}
-        </button>
-        {dirty && (
-          <button type="button" className="graph-btn ghost" onClick={() => setDraft(structuredClone(chapters))}>
-            放弃修改
-          </button>
-        )}
-        {invalid && <span className="form-error">章名不能为空</span>}
-      </div>
-      {error && <p className="form-error">{error}</p>}
+      {saveBar}
       {chapters.length > 0 && loose.length > 0 && (
         <div className="chapters-loose" role="status">
           <span>
