@@ -26,7 +26,7 @@ docker stop actiwave-integration-pg
 
 ## CI
 
-GitHub Actions（ADR-046）：仓库托管在 GitHub 组织 Cloud-Reverie 下的私有仓库 `Cloud-Reverie/actiwave`（2026-11-22 起唯一远端，Gitee 已停用），`.github/workflows/ci.yml` 在推送 main 和 PR 时运行（Postgres 17 服务容器；frozen install、build、typecheck、unit、integration；集成测试不进入 Turbo 缓存）。同一分支的新推送会取消旧运行。用 `gh run list` / `gh run watch` 查看结果。
+GitHub Actions（ADR-046）：仓库托管在 GitHub 组织 Cloud-Reverie 下的私有仓库 `Cloud-Reverie/actiwave`（2026-11-22 起唯一远端，Gitee 已停用），`.github/workflows/ci.yml` 在推送 main 和 PR 时运行（Postgres 17 服务容器；依次为 frozen install、build、typecheck、`check:colors`（裸色值）、`check:shell`（通用壳盖章）、unit、integration，任一步失败后面全部跳过；集成测试不进入 Turbo 缓存）。推送前在本地按同样顺序跑一遍，两项检查不包含在 build 与测试里（P-106）。同一分支的新推送会取消旧运行。用 `gh run list` / `gh run watch` 查看结果。
 
 ## 本地构建纪律
 

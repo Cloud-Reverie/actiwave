@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-105),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-106),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -52,6 +52,7 @@
 | P-41 | 本地开发与工程纪律 | turbo run dev 的并发上限:workspace 任务数超配直接全挂 | 现行 |
 | P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
 | P-85 | 本地开发与工程纪律 | Playwright `getByRole("alert")` 会先命中 Next.js 的路由播报节点 | 现行 |
+| P-106 | 本地开发与工程纪律 | 推送前没跑 CI 里的 `pnpm check:colors`,裸色值到 CI 才被拦下,后面的测试全被跳过 | 现行 |
 | P-12 | Docker、部署与生产运维 | `.dockerignore` 必须排除 `**/.env` | 现行 |
 | P-13 | Docker、部署与生产运维 | server 生产镜像新增 workspace 依赖时,运行层要补 COPY | 现行 |
 | P-14 | Docker、部署与生产运维 | pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js` | 现行 |
@@ -414,6 +415,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 现象:e2e 等待错误提示出现后截图,截到的却是还没出错的画面。
 - 根因:Next.js 在页面里常驻 `next-route-announcer`,其内部节点 `role="alert"`,`getByRole("alert").first()` 立刻匹配到它。
 - 对策:等待业务错误时用业务类名或带文字的定位(如 `.style-ai-error`、`getByRole("alert", { name: /…/ })`)。
+
+#### P-106 · 推送前没跑 `pnpm check:colors`,裸色值到 CI 才被拦下(2026-11-28)
+- 现象:播放器皮肤第二期第三批(ADR-063 C7～C9)本地跑过单测、集成测试、web 构建和截图矩阵，推送后 CI 仍在 `pnpm check:colors` 失败:C8 待机预览和 C9 画卷预览在 `apps/web/styles/management.css` 各写了一处 `background: #000`。CI 遇到第一个失败就停，后面的 `check:shell`、`test:unit`、`test:integration` 都被跳过，只能补一个修复提交再等一轮 CI,发布因此推迟。
+- 根因:`check:colors`(禁止裸色值,ADR-053)和 `check:shell`(通用壳盖章指纹,见 P-94)是 CI 里单独的步骤，不包含在 `pnpm build`、`typecheck`、`test` 里。next build 不检查色值；截图矩阵也比不出差别，因为 `#000` 与应改用的 `--media-bg` 取值相同。
+- 对策:推送前按 `.github/workflows/ci.yml` 的顺序跑一遍:`pnpm build`、`pnpm typecheck`、`pnpm check:colors`、`pnpm check:shell`、`pnpm test:unit`、`pnpm test:integration`,退出码按 P-09 的方式看。两项检查各只要几秒。写颜色前先在 `apps/web/styles/tokens.css` 找语义变量(图片、视频预览的底色用 `--media-bg`),没有合适的再新增，规则见 [设计系统](../design/design-system.md)。
 
 ### Docker、部署与生产运维
 
