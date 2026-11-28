@@ -627,7 +627,8 @@
   width: 100%;
 }
 
-.beat-line-edit {
+/* 写成复合选择器:同文件后面的 .graph-panel-row(两列)同优先级,单类会被盖掉,「✕」掉到下一行 */
+.graph-panel-row.beat-line-edit {
   grid-template-columns: 100px 1fr 34px;
   align-items: center;
 }
@@ -774,7 +775,11 @@
   color: var(--on-accent);
 }
 
+/* 全局 button.ghost 是账号页整宽次要按钮(width: 100%; margin-top: 16px),
+   graph-btn 是行内按钮,须收回自然宽与上边距,否则把同一按钮行挤成竖排(P-102) */
 .graph-btn.ghost {
+  width: auto;
+  margin-top: 0;
   border: none;
   background: none;
   padding: 4px 6px;

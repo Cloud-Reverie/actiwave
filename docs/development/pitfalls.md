@@ -107,7 +107,7 @@
 | P-99 | 数据库、迁移与契约 | 剧本里的主题只写 `source: preset` 与预设 id 不会展开成预设外观,归一化后是默认凌波 | 现行 |
 | P-100 | 播放器与导出 | 播放器按地址前缀放行的检查要认导出包地址:Mac/iOS 壳里是 `awpkg://localhost/…`,只认 http(s) 与 `/` 会在导出 App 里静默丢图 | 现行 |
 | P-101 | 数据库、迁移与契约 | 发布源快照只收剧本按 `assetId` 引用的资产时,按 provenance 归属的首帧不会进快照,改编作品没有首帧 | 现行 |
-| P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 现行 |
+| P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 已修复:`.graph-btn.ghost` 收回自然宽与上边距(2026-11-28) |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -576,7 +576,12 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 #### P-102 · 全局 `button.ghost` 会作用到 `graph-btn ghost`(2026-11-28)
 - 现象:「图鉴名称」弹窗底部「全部恢复默认」(`graph-btn ghost`)占满一行,旁边的「保存」被挤成一个字一行。
 - 根因:`controls.css` 的全局 `button.ghost`(给登录、账号页的整宽次要按钮用)写了 `width: 100%; margin-top: 16px`;`.graph-btn.ghost` 只覆盖了边框、底色和内边距,宽度与上边距漏过来。在 flex 按钮行里 100% 宽度变成按比例收缩,把同行按钮挤窄。现有 24 处 `graph-btn ghost` 都带着这两条,只是多数单独一行看不出来。
-- 对策:按钮行里的次要按钮用不带 `ghost` 的 `graph-btn`;要用 `ghost` 时自己写 `width: auto; margin-top: 0`。全局规则改成只对非 `graph-btn` 生效会动到 24 处排版,另行处理。
+- 根治(2026-11-28):`styles/canvas.css` 的 `.graph-btn.ghost` 补 `width: auto; margin-top: 0`。只动 graph-btn,全局 `button.ghost` 不改,账号页、角色规则页的 `ghost` 按钮外观不变。24 处逐一在本地核对过:
+  - 23 处 `<button>`:flex 按钮行里的(实体卡槽位行、四个确认框底部 `.slot-confirm-actions`、「先去定妆照 / 跳过」、首帧墙卡片底部、对白配音行、配乐「上传音频」、视频 Prompt 的「复制」与首帧格)回到自然宽、去掉 16px 上边距,同行按钮不再被挤成两行或错位;grid 单元和纵向 flex 里的(选择卡的选项与效果「✕」、对白「✕」、「加变量效果」)本来就被拉伸,宽度不变,只去掉上边距。
+  - 1 处 `<a>`(视频「到资产库查看」):全局规则只匹配 `button`,本来不受影响。
+  - 条件编辑器的 `.graph-guard-row > button` 与 `.shot-voice-ops > button` 是之前的局部兜底,还管收缩与不换行,保留。「图鉴名称」弹窗沿用不带 `ghost` 的 `graph-btn`,不回退。
+- 核对时顺手修的两处(都是按钮收回自然宽后才露出来的旧问题):视频 Prompt 弹窗的 `.vp-label` 补 `flex-direction: row`(P-82 同类,标题在左、「复制」在右);对白编辑行的 `.beat-line-edit` 改成 `.graph-panel-row.beat-line-edit`,原单类选择器被同文件后面同优先级的 `.graph-panel-row`(两列)盖掉,三列布局从没生效,「✕」一直掉在下一行。
+- 以后:行内次要按钮直接用 `graph-btn ghost`;表单卡底部要整宽的次要按钮用不带 `graph-btn` 的 `ghost`。
 
 ### 播放器与导出
 

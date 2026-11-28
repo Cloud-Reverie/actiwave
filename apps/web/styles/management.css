@@ -536,6 +536,7 @@ tr.beat-anchored td.beat-anchor-cell {
 
 .vp-label {
   display: flex;
+  flex-direction: row; /* 全局 label 是纵向 flex(P-82):标题在左、「复制」在右 */
   align-items: center;
   justify-content: space-between;
   font-size: 12.5px;
