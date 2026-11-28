@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { useS } from "../styles-context";
+import { HighlightText } from "./codex-live";
 import { PlayerButton, type ButtonState } from "./button";
 import { useEntrance, useOptionKeys } from "./keys";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
@@ -37,7 +38,11 @@ function CardChoices({ cmd, onSelect }: ChoicesProps) {
   return (
     <div style={s.choiceOverlay} onClick={(e) => e.stopPropagation()}>
       <div style={s.choiceCard}>
-        {cmd.narration ? <p style={s.choiceNarration}>{cmd.narration}</p> : null}
+        {cmd.narration ? (
+          <p style={s.choiceNarration}>
+            <HighlightText text={cmd.narration} />
+          </p>
+        ) : null}
         <div ref={box} style={s.choiceBox}>
           {cmd.options.map((o) =>
             o.locked ? (
@@ -78,7 +83,11 @@ function PlateChoices({ cmd, onSelect, arrangement }: ChoicesProps & { arrangeme
   const overlay = useRef<HTMLDivElement | null>(null);
   useOptionKeys(box);
   useEntrance(overlay);
-  const question = cmd.narration ? <p style={s.plateQuestion}>{cmd.narration}</p> : null;
+  const question = cmd.narration ? (
+    <p style={s.plateQuestion}>
+      <HighlightText text={cmd.narration} />
+    </p>
+  ) : null;
   return (
     <div ref={overlay} style={arrangement === "row" ? s.rowOverlay : s.gridOverlay} onClick={(e) => e.stopPropagation()}>
       {arrangement === "grid" ? question : null}

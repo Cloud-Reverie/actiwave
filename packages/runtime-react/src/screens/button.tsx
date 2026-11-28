@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { alpha, getOrnament } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
@@ -67,15 +67,10 @@ export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...re
   );
 }
 
-function ShapedButton({
-  plaque: value,
-  state,
-  style,
-  children,
-  ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style"> & { plaque: string; state: ButtonState; style: CSSProperties; children: ReactNode }) {
+/** 名牌外形：量出元素尺寸后画名牌路径与端饰（形状按钮与提示牌共用） */
+function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState) {
   const { tokens: t, ornament } = useSkinInfo();
-  const { ref, size } = useBoxSize<HTMLButtonElement>();
+  const { ref, size } = useBoxSize<T>();
   const packPlaque = getOrnament(ornament)?.plaques?.[value];
   const base = packPlaque?.base ?? value;
   const cap = packPlaque?.cap;
@@ -108,6 +103,47 @@ function ShapedButton({
       </svg>
     );
   }
+  return { ref, shape, ink, locked };
+}
+
+/**
+ * 不可点的名牌（ADR-063 出场卡上的名字、收录提示）：外形同 PlayerButton 的当前取值；
+ * rounded 时用调用方给的圆角样式。
+ */
+export function PlayerPlate({ roundedStyle, shapedStyle, children, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, "style"> & { roundedStyle: CSSProperties; shapedStyle: CSSProperties; children: ReactNode }) {
+  const value = usePlayerKit().button;
+  if (value === "rounded") {
+    return (
+      <div {...rest} style={roundedStyle}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <ShapedPlate plaque={value} style={shapedStyle} {...rest}>
+      {children}
+    </ShapedPlate>
+  );
+}
+
+function ShapedPlate({ plaque, style, children, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, "style"> & { plaque: string; style: CSSProperties; children: ReactNode }) {
+  const { ref, shape, ink } = usePlaqueShape<HTMLDivElement>(plaque, "normal");
+  return (
+    <div ref={ref} {...rest} style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, color: ink, ...style }}>
+      {shape}
+      <span style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 8 }}>{children}</span>
+    </div>
+  );
+}
+
+function ShapedButton({
+  plaque: value,
+  state,
+  style,
+  children,
+  ...rest
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style"> & { plaque: string; state: ButtonState; style: CSSProperties; children: ReactNode }) {
+  const { ref, shape, ink, locked } = usePlaqueShape<HTMLButtonElement>(value, state);
 
   return (
     <button

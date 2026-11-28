@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, type Beat } from "@actiwave/dsl";
-import { codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
+import { beatAnnouncements, codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
 import type { PlayBundle, PlayEntity } from "./engine";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
@@ -112,5 +112,37 @@ describe("codexState（由已看过的拍推出收录）", () => {
   it("旧包没有图鉴段：不启用、没有条目", () => {
     const old = bundle(CODEX.map(({ player: _p, ...e }) => e));
     expect(codexState(old, { seenBeats: ["s1#0"] })).toMatchObject({ enabled: false, entries: [], categories: [] });
+  });
+});
+
+describe("beatAnnouncements（出场与收录提示）", () => {
+  const kinds = (list: ReturnType<typeof beatAnnouncements>) => list.map((a) => `${a.kind}:${a.entity.id}`);
+
+  it("人物在场亮出场卡；只在台词里提到的物品与人物静默；地点不提示", () => {
+    // 第一拍：@宫门（地点）、@林照 在场，苏绾开口说话；台词提到玉佩
+    expect(kinds(beatAnnouncements(bundle(CODEX), "s1", 0, new Set()))).toEqual(["intro:lin", "intro:su"]);
+  });
+
+  it("词条被提到就提示已收录；别称也算", () => {
+    // 第三拍旁白提到「林大人」（别称）与「灯楼」（词条）
+    expect(kinds(beatAnnouncements(bundle(CODEX), "s1", 2, new Set()))).toEqual(["collect:tower"]);
+  });
+
+  it("物品在场提示已出现", () => {
+    const b = bundle(CODEX);
+    b.shots.s1!.beats[1] = { ...b.shots.s1!.beats[1]!, description: "@玉佩 落在灯下" };
+    expect(kinds(beatAnnouncements(b, "s1", 1, new Set()))).toEqual(["appear:jade", "collect:tower"]);
+  });
+
+  it("之前已收录的不再提示；announce: false 不提示；不进图鉴的不出现", () => {
+    expect(kinds(beatAnnouncements(bundle(CODEX), "s1", 0, new Set(["lin"])))).toEqual(["intro:su"]);
+    const quiet = CODEX.map((e) => (e.id === "su" ? { ...e, player: { visible: true, announce: false } } : e));
+    expect(kinds(beatAnnouncements(bundle(quiet), "s1", 0, new Set()))).toEqual(["intro:lin"]);
+    const hidden = CODEX.map((e) => (e.id === "lin" ? { ...e, player: { visible: false, announce: true } } : e));
+    expect(kinds(beatAnnouncements(bundle(hidden), "s1", 0, new Set()))).toEqual(["intro:su"]);
+  });
+
+  it("旧包没有图鉴段：不提示", () => {
+    expect(beatAnnouncements(bundle(CODEX.map(({ player: _p, ...e }) => e)), "s1", 0, new Set())).toEqual([]);
   });
 });

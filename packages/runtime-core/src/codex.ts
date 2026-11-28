@@ -117,3 +117,38 @@ export function codexNewIds(state: CodexState, progress: Pick<PlayProgress, "cod
   const viewed = new Set(progress.codexViewed ?? []);
   return new Set([...state.collected].filter((id) => !viewed.has(id)));
 }
+
+/** 出场与收录提示（ADR-063 D2）：intro 人物出场卡，appear 物品「已出现」，collect 词条「已收录」 */
+export type CodexAnnounceKind = "intro" | "appear" | "collect";
+export interface CodexAnnouncement {
+  kind: CodexAnnounceKind;
+  entity: PlayEntity;
+}
+
+/**
+ * 这一拍里第一次出现的图鉴条目：collected 是这一拍之前已收录的条目（之前的游玩见过的不再提示）。
+ * 人物与物品要「在场」才提示，只在文字里提到的静默收录；词条在场或被提到都提示；地点只静默收录。
+ * announce: false 的实体不提示（仍收录、仍高亮）；不进图鉴的实体不出现。
+ */
+export function beatAnnouncements(
+  bundle: PlayBundle,
+  shotId: string,
+  beatIndex: number,
+  collected: ReadonlySet<string>,
+  match: (text: string) => CodexMatch[] = codexMatcher(bundle.codex),
+): CodexAnnouncement[] {
+  if (!codexEnabled(bundle)) return [];
+  const byId = new Map(bundle.codex.map((e) => [e.id, e]));
+  const refs = beatCodexRefs(bundle, shotId, beatIndex, match);
+  const out: CodexAnnouncement[] = [];
+  const consider = (id: string, present: boolean) => {
+    const entity = byId.get(id);
+    if (!entity?.player?.visible || !entity.player.announce || collected.has(id) || out.some((a) => a.entity.id === id)) return;
+    const kind: CodexAnnounceKind | null =
+      entity.type === "custom" ? "collect" : !present ? null : entity.type === "character" ? "intro" : entity.type === "item" ? "appear" : null;
+    if (kind) out.push({ kind, entity });
+  };
+  for (const id of refs.present) consider(id, true);
+  for (const id of refs.mentioned) consider(id, false);
+  return out;
+}

@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  beatAnnouncements,
   checkpointFor,
+  codexMatcher,
   codexNewIds,
   codexState,
   deserialize,
@@ -15,8 +17,10 @@ import {
   transition,
   type EngineCommand,
   type EngineEvent,
+  type CodexAnnouncement,
   type EngineState,
   type PlayBundle,
+  type PlayEntity,
   type PlayProgress,
 } from "@actiwave/runtime-core";
 import { endingsOf, exploration, resumeOf } from "./exploration";
@@ -27,6 +31,7 @@ import { SYSTEM_STYLES } from "./styles";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { CodexScreen } from "./screens/codex";
+import { CodexAnnouncer, CodexLiveContext, CodexPeek, type CodexLive } from "./screens/codex-live";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
 import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
@@ -41,6 +46,7 @@ import { viewOf, type Screen, type View } from "./view";
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
  * 剧情回廊(ADR-053)从标题菜单、结束画面、游戏内菜单进入,作品关闭回廊时三个入口都不显示。
  * 图鉴(ADR-063)从标题菜单与游戏内菜单进入,浮在当前画面上;发布包没有图鉴条目时两个入口都不显示。
+ * 出场与收录(C2b):人物第一次在场亮出场卡、物品与词条出现时提示;字幕里的图鉴实体高亮,点开图鉴小卡并暂停。
  * 逻辑全部委托 runtime-core 纯函数状态机;本组件只做指令渲染 + 存档 port 调用 + 输入转发。
  * 各页面在 ./screens(每页一个版式注册表,主题挑版式);本文件只留状态与接线。
  * 样式内联自包含(不依赖宿主 css);退出语义由 onExit 注入(站内=返回页面,未来原生壳=关闭应用)。
@@ -269,8 +275,13 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     }
   }, [emit, screen, storage]);
 
-  // 图鉴(ADR-063):收录由看过的拍推出;点开看过的条目记进进度,消「新内容」角标
-  const codex = useMemo(() => codexState(bundle, progress), [bundle, progress]);
+  // 图鉴(ADR-063):收录由看过的拍推出;点开看过的条目记进进度,消「新内容」角标。
+  // 正在播的这一拍也算看过(玩家正看着它):点开小卡再进图鉴时,这一拍提到的条目已收录
+  const playingBeat = screen === "game" && !rewatch && view?.kind === "beat" ? `${view.cmd.shot}#${view.cmd.beatIndex}` : null;
+  const codex = useMemo(
+    () => codexState(bundle, playingBeat && !progress.seenBeats.includes(playingBeat) ? { seenBeats: [...progress.seenBeats, playingBeat] } : progress),
+    [bundle, progress, playingBeat],
+  );
   const codexFresh = useMemo(() => codexNewIds(codex, progress), [codex, progress]);
   const codexOn = codex.entries.length > 0;
   const openCodex = useCallback(
@@ -281,6 +292,35 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     [emit],
   );
   const closeCodex = useCallback(() => setCodexOpen(null), []);
+
+  // 出场与收录(C2b):换拍时算这一拍第一次出现的条目(之前已收录的不算),排进出场卡与提示两条队列
+  const codexMatch = useMemo(() => codexMatcher(bundle.codex), [bundle.codex]);
+  const [peek, setPeek] = useState<string | null>(null);
+  const codexLive = useMemo<CodexLive | null>(() => (codexOn ? { match: codexMatch, open: setPeek } : null), [codexOn, codexMatch]);
+  const [intros, setIntros] = useState<PlayEntity[]>([]);
+  const [toasts, setToasts] = useState<CodexAnnouncement[]>([]);
+  /** 本次打开播放器已提示过的条目:读档、回放点续玩时不重复亮 */
+  const announced = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!playingBeat || !codexOn || view?.kind !== "beat") return;
+    const before = codexState(bundle, progressRef.current).collected;
+    const fresh = beatAnnouncements(bundle, view.cmd.shot, view.cmd.beatIndex, before, codexMatch).filter((a) => !announced.current.has(a.entity.id));
+    if (fresh.length === 0) return;
+    for (const a of fresh) announced.current.add(a.entity.id);
+    setIntros((q) => [...q, ...fresh.filter((a) => a.kind === "intro").map((a) => a.entity)]);
+    setToasts((q) => [...q, ...fresh.filter((a) => a.kind !== "intro")]);
+  }, [playingBeat]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍才算
+  // 离开游戏画面:清掉还没播完的出场卡与提示,关掉小卡
+  useEffect(() => {
+    if (screen === "game") return;
+    setIntros([]);
+    setToasts([]);
+    setPeek(null);
+  }, [screen]);
+  const shiftIntro = useCallback(() => setIntros((q) => q.slice(1)), []);
+  const shiftToast = useCallback(() => setToasts((q) => q.slice(1)), []);
+  const closePeek = useCallback(() => setPeek(null), []);
+  const peekEntity = peek ? bundle.codex.find((e) => e.id === peek) : undefined;
   const markCodexViewed = useCallback(
     (id: string) => {
       const cur = progressRef.current;
@@ -478,6 +518,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
       {screen === "game" && view ? (
+        <CodexLiveContext.Provider value={codexLive}>
         <GameScreen
           view={view}
           bundle={bundle}
@@ -487,7 +528,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
           onToggleMute={() => updatePrefs({ muted: !muted })}
-          suspended={settingsOpen || exitAsk || Boolean(codexOpen)}
+          suspended={settingsOpen || exitAsk || Boolean(codexOpen) || Boolean(peekEntity)}
           voiceVolume={prefs.voiceVolume}
           onSettings={() => setSettingsOpen(true)}
           onExit={rewatch ? endRewatch : onExit ? () => setExitAsk(true) : undefined}
@@ -498,6 +539,20 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onVoiceActive={setVoiceActive}
           onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
           onPickStoryline={(storylineId) => send({ type: "SELECT_STORYLINE", storylineId })}
+        />
+        </CodexLiveContext.Provider>
+      ) : null}
+      {screen === "game" && (intros.length > 0 || toasts.length > 0) ? (
+        <CodexAnnouncer intros={intros} toasts={toasts} halted={settingsOpen || exitAsk || Boolean(codexOpen) || Boolean(peekEntity)} onIntroDone={shiftIntro} onToastDone={shiftToast} />
+      ) : null}
+      {screen === "game" && peekEntity ? (
+        <CodexPeek
+          entity={peekEntity}
+          onClose={closePeek}
+          onOpenCodex={() => {
+            setPeek(null);
+            openCodex(peekEntity.id);
+          }}
         />
       ) : null}
       {screen === "ended" && view?.kind === "end" ? (

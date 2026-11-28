@@ -1,6 +1,7 @@
 "use client";
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { useS } from "../styles-context";
+import { HighlightText } from "./codex-live";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 一拍的旁白与对白（所有字幕版式共用） */
@@ -14,11 +15,15 @@ function Lines({ cmd, prefix }: SubtitleProps & { prefix: "" | "caption" | "stri
   const key = (name: string) => (prefix ? `${prefix}${name[0]!.toUpperCase()}${name.slice(1)}` : name);
   return (
     <>
-      {cmd.narration ? <p style={s[key("narration")]}>{cmd.narration}</p> : null}
+      {cmd.narration ? (
+        <p style={s[key("narration")]}>
+          <HighlightText text={cmd.narration} />
+        </p>
+      ) : null}
       {cmd.dialogue.map((line, i) => (
         <p key={i} style={s[key("dialogueLine")]}>
           {line.speaker !== "旁白" ? <span style={s[key("speaker")]}>{line.speaker}:</span> : null}
-          {line.text}
+          <HighlightText text={line.text} />
         </p>
       ))}
     </>

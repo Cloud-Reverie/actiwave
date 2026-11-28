@@ -1,5 +1,9 @@
-/** 图鉴页（ADR-063，播放器皮肤 C2a）：sidebar 左分类＋中列表＋右详情；book 书册，左页目录、右页详情、分类做书签 */
+/**
+ * 图鉴页（ADR-063，播放器皮肤 C2a）：sidebar 左分类＋中列表＋右详情；book 书册，左页目录、右页详情、分类做书签。
+ * 出场与收录（C2b）：人物出场卡（左下）、物品与词条提示（右上）、字幕里的高亮与图鉴小卡。
+ */
 import type { CSSProperties } from "react";
+import { safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
 export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
@@ -131,6 +135,66 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
     codexBookHead: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 6 },
     // 书册的图：直角、带一点投影，像贴在页上的画
     codexBookFigure: { borderRadius: 3, background: veil(0.4), border: `1px solid ${glass(0.18)}`, boxShadow: `0 4px 14px ${t.shadow}` },
+
+    // ---------- 出场与收录（C2b） ----------
+    // 字幕、旁白、选择卡提问里的图鉴实体：强调色加点线下划线，可点、可聚焦
+    codexHighlight: {
+      display: "inline",
+      margin: 0,
+      padding: 0,
+      border: 0,
+      background: "none",
+      font: "inherit",
+      letterSpacing: "inherit",
+      lineHeight: "inherit",
+      textShadow: "inherit",
+      color: t.hl,
+      textDecoration: "underline dotted",
+      textDecorationThickness: 1.5,
+      textUnderlineOffset: "0.22em",
+      cursor: "pointer",
+      // caption 字幕整块不接点击（点击落到画面上推进），高亮自己要接
+      pointerEvents: "auto",
+    },
+    introDock: { position: "absolute", left: safe.left("4vw"), bottom: "30%", zIndex: 7, maxWidth: "min(480px, 60vw)", pointerEvents: "none" },
+    introPanel: { boxSizing: "border-box", fontFamily: t.font, color: t.ink },
+    introGlass: { background: veil(0.86), border: `1px solid ${glass(0.18)}`, borderLeft: `3px solid ${t.hl}`, borderRadius: 12, backdropFilter: "blur(8px)", boxShadow: `0 10px 30px ${t.shadow}` },
+    introBody: { display: "flex", alignItems: "center", gap: 16, padding: "14px 22px 14px 14px" },
+    introAvatar: { width: 64, height: 64, borderRadius: 999, objectFit: "cover", objectPosition: "top", flexShrink: 0, border: `2px solid ${hl(0.6)}`, background: glass(0.08) },
+    introText: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, minWidth: 0 },
+    introTitle: { fontSize: 12, letterSpacing: 3, color: t.hl },
+    introName: { fontSize: 22, letterSpacing: 6, color: t.inkStrong, fontWeight: 600 },
+    introPlate: { minWidth: 120, height: 38, padding: "0 28px", fontSize: 19, letterSpacing: 6 },
+    introLine: { margin: 0, fontSize: 14, lineHeight: 1.6, color: t.inkSoft },
+    toastDock: { position: "absolute", top: safe.top("64px"), right: safe.right("20px"), zIndex: 7, pointerEvents: "none" },
+    toastRounded: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 10,
+      padding: "7px 18px 7px 8px",
+      borderRadius: 999,
+      background: veil(0.88),
+      border: `1px solid ${hl(0.55)}`,
+      color: t.ink,
+      fontFamily: t.font,
+      fontSize: 14,
+      letterSpacing: 1,
+      boxShadow: `0 6px 18px ${t.shadow}`,
+    },
+    toastPlate: { height: 40, padding: "0 30px", fontFamily: t.font, fontSize: 14, letterSpacing: 1 },
+    toastThumb: { width: 26, height: 26, borderRadius: 6, objectFit: "cover", flexShrink: 0 },
+    toastName: { color: t.inkStrong, fontWeight: 600 },
+    peekOverlay: { position: "absolute", inset: 0, zIndex: 21, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" },
+    peekPanel: { width: "min(460px, 88vw)", boxSizing: "border-box", fontFamily: t.font, color: t.ink },
+    peekBody: { position: "relative", display: "flex", flexDirection: "column", gap: 16, padding: "22px 24px" },
+    peekRow: { display: "flex", gap: 16, alignItems: "flex-start" },
+    peekImg: { width: 96, height: 96, borderRadius: 10, objectFit: "cover", objectPosition: "top", flexShrink: 0, background: glass(0.06), border: `1px solid ${glass(0.16)}` },
+    peekText: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0, paddingRight: 30 },
+    peekName: { margin: 0, fontSize: 22, letterSpacing: 4, color: t.inkStrong },
+    peekIntro: { margin: 0, fontSize: 14, lineHeight: 1.7, color: t.inkSoft },
+    peekClose: { ...close, position: "absolute", top: 12, right: 12, width: 32, height: 32, fontSize: 13 },
+    peekActions: { display: "flex", justifyContent: "flex-end" },
+    peekBtn: { minWidth: 170, height: 42, padding: "0 26px", fontSize: 15, letterSpacing: 2 },
   };
 }
 
@@ -167,4 +231,19 @@ export const codexCompact: Styles = {
   codexPageHead: { paddingBottom: 6 },
   codexBookTitle: { fontSize: 18, letterSpacing: 5 },
   codexBookName: { fontSize: 20, letterSpacing: 5 },
+  introDock: { left: safe.left("12px"), bottom: "42%", maxWidth: "60vw" },
+  introBody: { gap: 10, padding: "8px 14px 8px 8px" },
+  introAvatar: { width: 44, height: 44 },
+  introName: { fontSize: 16, letterSpacing: 4 },
+  introPlate: { minWidth: 96, height: 30, padding: "0 20px", fontSize: 15, letterSpacing: 4 },
+  introLine: { fontSize: 12, lineHeight: 1.5 },
+  toastDock: { top: safe.top("46px"), right: safe.right("10px") },
+  toastRounded: { fontSize: 12, padding: "4px 14px 4px 6px", gap: 8 },
+  toastPlate: { height: 32, padding: "0 22px", fontSize: 12 },
+  toastThumb: { width: 20, height: 20 },
+  peekBody: { padding: "14px 16px", gap: 10 },
+  peekImg: { width: 72, height: 72 },
+  peekName: { fontSize: 18 },
+  peekIntro: { fontSize: 13, lineHeight: 1.6 },
+  peekBtn: { minWidth: 140, height: 36, fontSize: 13 },
 };

@@ -8,6 +8,7 @@ import type { ThemeSpec } from "@actiwave/theme";
  * start → s1（第 2 拍后选择卡：A 跳 s2；B 跳 endB；C 需要信物，上锁）→ s2 → endA
  * cast：开局多一个选角画面（林照走主线，苏绾走一条从灯楼开始的短线）。
  * codex：实体带图鉴资料（ADR-063），另加一件物品与一个词条（剧情里没出现，保持未收录）。
+ * codex = "live"：出场与收录（C2b）——第一拍旁白提到词条「上元」，第二拍苏绾在场并把腰牌塞给你。
  */
 
 const svg = (body: string, w = 1280, h = 720) =>
@@ -104,7 +105,8 @@ const CODEX_PLAYER: Record<string, NonNullable<PlayEntity["player"]>> = {
   lantern: { visible: true, announce: true, intro: "正月十五，一年里唯一不宵禁的夜晚。", related: ["street"] },
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live" } = {}): PlayBundle {
+  const live = options.codex === "live";
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
     { id: "street", name: "灯市", type: "scene", portraitUrl: LANTERN_STREET },
@@ -172,8 +174,8 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         summary: "上元夜，你按信上说的来到宫门外。",
         thumbUrl: thumb("#1a1630", "#e8a74a"),
         beats: [
-          beat("b1", "@palace 前灯火通明，守卫换岗的间隙，一道人影从侧门闪出。"),
-          beat("b2", "@palace @su 苏绾压低声音。", [
+          beat("b1", live ? "@palace 前灯火通明，上元夜守卫换岗的间隙，一道人影从侧门闪出。" : "@palace 前灯火通明，守卫换岗的间隙，一道人影从侧门闪出。"),
+          beat("b2", live ? "@palace @su @token 苏绾压低声音，把一块腰牌塞进你手里。" : "@palace @su 苏绾压低声音。", [
             { speaker: "苏绾", text: "信是我写的。灯楼上有人在等你，可你得先想好，要不要跟我走。" },
           ]),
         ],

@@ -2,7 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，
- * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）与图鉴（codex=1：带入口的标题画面与图鉴页），后两项见 ADR-063。
+ * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）、图鉴（codex=1：带入口的标题画面与图鉴页）
+ * 与出场与收录（codex=live：词条提示、图鉴小卡、人物出场卡与物品提示），后三项见 ADR-063。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -42,6 +43,18 @@ async function shoot(page: Page, name: string, failures: string[]) {
       maxDiffPixels: 20,
       threshold: Number(process.env.UI_VISUAL_THRESHOLD ?? 0.2),
     });
+  } catch (e) {
+    failures.push(`${name}: ${(e as Error).message.split("\n")[0]}`);
+  }
+}
+
+/** 出场卡与提示有时限（约 3 秒）：换拍后只走 0.5 秒就截 */
+async function shootSoon(page: Page, name: string, failures: string[]) {
+  await page.clock.runFor(500);
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))));
+  try {
+    await expect(page).toHaveScreenshot(`player-${name}.png`, { animations: "disabled", caret: "hide", maxDiffPixels: 20, threshold: Number(process.env.UI_VISUAL_THRESHOLD ?? 0.2) });
   } catch (e) {
     failures.push(`${name}: ${(e as Error).message.split("\n")[0]}`);
   }
@@ -139,6 +152,28 @@ for (const theme of THEMES) {
         await entry.click();
         await expect(page.getByRole("dialog")).toBeVisible();
         await shoot(page, `${id}-codex`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 出场与收录（ADR-063 C2b）：第一拍提示词条「上元」、点高亮的「宫门」开小卡；第二拍苏绾出场卡与腰牌提示
+      test(`player ${id} codex-live`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&codex=live`);
+        await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
+        await expect(page.locator("[data-codex-toast=lantern]")).toBeVisible();
+        await shootSoon(page, `${id}-codex-toast`, failures);
+        await page.clock.runFor(3_000); // 等词条提示播完（每拍 8 秒，不会自动推进）
+        await page.locator("[data-codex-mark=palace]").first().click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shoot(page, `${id}-codex-peek`, failures);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await advance(page);
+        await expect(page.locator("[data-codex-intro=su]")).toBeVisible();
+        await shootSoon(page, `${id}-codex-intro`, failures);
         expect(failures).toEqual([]);
       });
 

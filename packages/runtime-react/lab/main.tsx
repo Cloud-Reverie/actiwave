@@ -11,6 +11,7 @@ import { GraphicsSheet } from "./sheet";
  * - lang：zh | en
  * - spoiler：hidden | names | open（回廊剧透档位）
  * - codex=1：实体带图鉴资料（ADR-063），进度里预先看过 s1、s2（物品与词条保持未收录），苏绾已在图鉴里看过
+ * - codex=live：出场与收录（C2b），进度为空，第一拍提示词条、第二拍亮苏绾的出场卡与腰牌提示
  * - cast=1：开局多一个选角画面
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
@@ -39,11 +40,12 @@ const theme: ThemeSpec | undefined = picked && Object.keys(overrides).length > 0
 const locale = params.get("lang") === "en" ? "en" : "zh";
 const spoiler = (params.get("spoiler") ?? "names") as "hidden" | "names" | "open";
 
-const codex = params.get("codex") === "1";
+const codexParam = params.get("codex");
+const codex = codexParam === "live" ? ("live" as const) : codexParam === "1";
 
 function memoryStorage(): SaveStorage {
   let save: SaveData | null = null;
-  let progress: PlayProgress | null = codex ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] } : null;
+  let progress: PlayProgress | null = codex === true ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] } : null;
   return {
     load: () => save,
     save: (data) => void (save = data),
