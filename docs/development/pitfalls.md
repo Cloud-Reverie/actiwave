@@ -102,7 +102,7 @@
 | P-78 | Web UI 与 React Flow | 断点只看宽度,手机横屏落进桌面布局;跨设备共用的界面开关在手机上盖满屏 | 现行 |
 | P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
 | P-80 | Web UI 与 React Flow | iOS Safari 长按不派发 contextmenu,画布右键菜单在 iPhone 上没有入口 | 现行 |
-| P-97 | NestJS 与服务端 | 请求日志默认记来源地址:承诺不记 IP 的公开接口要从 autoLogging 排除,前端也别走带令牌的通用请求 | 现行 |
+| P-97 | NestJS 与服务端 | 请求日志默认记来源地址:「不记 IP」的接口要排除;中间件里 req.url 已剥掉 /api 前缀,按 originalUrl 判断 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -240,8 +240,9 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 对策:json 技能的 `jsonFields` 说明要把嵌套对象的键名和含义逐个写出,不能只写数量;从属字段在 schema 里设为可选,由服务端推导补齐(主题的 exit/idle 由主色推导,见 `packages/theme/src/ai.ts` 的 `fillSecondaryColors`),别让一个次要字段让整次付费调用作废。
 
 #### P-97 · 请求日志默认记来源地址,「不记 IP」的公开接口要单独排除(2026-11-27)
-- 现象:游玩埋点(ADR-062)承诺不记 IP、不记账号,但表里不存不等于没记:pino 请求日志每条都带 `remoteAddress`,通用 `request()` 还会自动附上登录令牌。
-- 对策:埋点路由在 `app.module.ts` 的 `autoLogging.ignore` 里排除;前端用单独的 `api.worksPlayEvents`(不带令牌、`credentials: "omit"`、keepalive)。限频只用来源 IP 的摘要在进程内存里计数。以后新增同类匿名统计接口照此处理。
+- 现象:游玩埋点(ADR-062)承诺不记 IP、不记账号,但表里不存不等于没记:pino 请求日志每条都带请求头里的 `x-forwarded-for`,通用 `request()` 还会自动附上登录令牌。上线后发现 `autoLogging.ignore` 对埋点和 `/api/health` 都没生效。
+- 根因:nestjs-pino 的中间件挂在全局前缀 `/api` 下,middie 把 `req.url` 的前缀剥掉了(`/api/health` → `/health`),按 `req.url === "/api/health"` 判断永远不成立;日志里显示的 url 来自 `originalUrl`,所以看不出来。
+- 对策:不记日志的路由集中在 `common/quiet-requests.ts`,按 `originalUrl ?? url` 判断,有单测;改完在本地 `tmp/dev.log` 里实际请求核对一次。前端埋点用单独的 `api.worksPlayEvents`(不带令牌、`credentials: "omit"`、keepalive)。限频只用来源 IP 的摘要在进程内存里计数。以后新增同类匿名统计接口照此处理。
 
 ### Node 运行时与模块解析
 

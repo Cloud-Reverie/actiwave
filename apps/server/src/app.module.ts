@@ -1,6 +1,7 @@
 import { ClientAppModule } from "./modules/client-app/client-app.module";
 import { Module } from "@nestjs/common";
 import { LoggerModule } from "nestjs-pino";
+import { isQuietRequest } from "./common/quiet-requests";
 import { AdminModule } from "./modules/admin/admin.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { HealthModule } from "./modules/health/health.module";
@@ -27,7 +28,7 @@ import { env } from "./config";
 @Module({
   imports: [
     // pino 请求/应用日志(ADR-041):JSON 输出,reqId 尊重入站 x-request-id 并回写响应头;
-    // /api/health 不记(容器 healthcheck 30s 一探会刷屏);鉴权头脱敏
+    // 健康检查与埋点上报不记(isQuietRequest);鉴权头脱敏
     LoggerModule.forRoot({
       pinoHttp: {
         level: env.LOG_LEVEL,
@@ -35,8 +36,7 @@ import { env } from "./config";
           paths: ["req.headers.authorization", "req.headers.cookie"],
           censor: "[REDACTED]",
         },
-        // 埋点上报(ADR-062)也不记:请求日志带来源地址,埋点承诺不记 IP(P-97)
-        autoLogging: { ignore: (req) => req.url === "/api/health" || /^\/api\/works\/[^/?]+\/events(\?|$)/.test(req.url ?? "") },
+        autoLogging: { ignore: (req) => isQuietRequest(req as { url?: string; originalUrl?: string }) },
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),
