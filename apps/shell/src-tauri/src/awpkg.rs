@@ -48,6 +48,7 @@ fn mime_of(path: &Path) -> &'static str {
         Some("ogg") => "audio/ogg",
         Some("wav") => "audio/wav",
         Some("json") => "application/json",
+        Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
 }

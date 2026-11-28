@@ -36,9 +36,12 @@ export function usePlayerSkinInfo(theme: PlayBundle["theme"]): PlayerSkinInfo {
   return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized }), [normalized]);
 }
 
-/** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖 */
-export function usePlayerStyles(theme: PlayBundle["theme"], compact: boolean): Styles {
+/** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖；webFont 是发布包自带的字体（A3b），排在主题字体栈最前 */
+export function usePlayerStyles(theme: PlayBundle["theme"], compact: boolean, webFont?: string | null): Styles {
   const normalized = useNormalized(theme);
-  const base = useMemo(() => makePlayerStyles(derivePlayerTokens(normalized)), [normalized]);
+  const base = useMemo(() => {
+    const tokens = derivePlayerTokens(normalized);
+    return makePlayerStyles(webFont ? { ...tokens, font: `"${webFont.replace(/["\\]/g, "")}", ${tokens.font}` } : tokens);
+  }, [normalized, webFont]);
   return useMemo(() => (compact ? mergeStyles(base, compactOverrides) : base), [base, compact]);
 }

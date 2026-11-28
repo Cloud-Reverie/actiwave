@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CULTURE_PACKS } from "./packs";
-import { ORNAMENT_PAINTS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
+import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
 import { PLAQUES } from "./schema";
 import { PRESETS } from "./presets";
 import { ThemeSpecSchema, normalizeTheme } from "./schema";
@@ -79,6 +79,9 @@ describe("首批文化纹样包", () => {
     expect(Object.keys(tang.player ?? {}).sort()).toEqual(["ambient", "endingMotif", "rod", "rodCap"]);
     expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
     expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
+    // 正文字体（A3b）：声明的字体必须登记在 PLAYER_WEBFONTS
+    expect(tang.playerFont).toBe("wenkai");
+    for (const p of CULTURE_PACKS) if (p.playerFont) expect(PLAYER_WEBFONTS[p.playerFont], p.id).toBeTruthy();
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

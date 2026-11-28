@@ -96,6 +96,7 @@ export const tangPack = definePack({
       ],
     },
   },
+  playerFont: "wenkai",
   player: {
     rodCap: {
       shapes: [

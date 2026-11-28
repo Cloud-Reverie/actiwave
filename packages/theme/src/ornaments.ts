@@ -69,7 +69,22 @@ export interface PlayerGraphics {
   ambient?: { glyph: Glyph; count: number; motion: "rise" | "fall" | "twinkle" };
 }
 
+/**
+ * 播放器可用的网页字体（A3b）。源字体不进仓库：服务端镜像构建时按 sha256 下载到 PLAYER_FONT_DIR，
+ * 发布时按作品文字与界面文案生成 WOFF2 子集。只收开源授权、允许子集化网页分发的字体。
+ */
+export const PLAYER_WEBFONTS: Record<string, { family: string; file: string; license: string; source: string }> = {
+  wenkai: {
+    family: "LXGW WenKai",
+    file: "LXGWWenKai-Regular.ttf",
+    license: "OFL-1.1（附加许可：子集化后仅用于网页字体分发时可保留原名）",
+    source: "https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530",
+  },
+};
+
 export interface OrnamentPack {
+  /** 播放器正文字体（A3b）：PLAYER_WEBFONTS 的 id；发布时按作品文字生成子集写进发布包，草稿试玩用系统字体栈 */
+  playerFont?: string;
   id: string;
   /**
    * 图形版本（ADR-061 补充五）：改动已发布过的图形或套装时加一，发布包记录所用版本。

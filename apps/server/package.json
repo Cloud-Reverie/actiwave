@@ -21,7 +21,9 @@
     "@actiwave/llm": "workspace:*",
     "@actiwave/queue": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",
+    "@actiwave/runtime-react": "workspace:^",
     "@actiwave/storage": "workspace:*",
+    "@actiwave/theme": "workspace:*",
     "@fastify/multipart": "^10.1.1",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
@@ -36,8 +38,8 @@
     "postgres": "^3.4.9",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "zod": "^4.0.0",
-    "@actiwave/theme": "workspace:*"
+    "subset-font": "^2.9.0",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@actiwave/tsconfig": "workspace:*",

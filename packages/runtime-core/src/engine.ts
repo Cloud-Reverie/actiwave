@@ -135,7 +135,17 @@ export interface PlayBundle {
    * 玩家端用 adoptFrozenSkin 读入，纹样包代码升级不影响已发布作品；旧包没有，按 theme 现算。
    */
   skin?: FrozenPlayerSkin;
+  /**
+   * 发布时按作品文字生成的网页字体子集（A3b，WOFF2）。播放器把第一款排在主题字体栈前面；
+   * 草稿试玩没有，用主题的系统字体栈。url 与其他媒体一样随发布文件清单与导出走。
+   */
+  fonts?: PlayFont[];
   gallery?: PlayGallery;
+}
+
+export interface PlayFont {
+  family: string;
+  url: string;
 }
 
 // ---------- 状态 / 指令 / 事件 ----------

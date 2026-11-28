@@ -37,6 +37,8 @@ const EnvSchema = z.object({
    * 未设置时:开发/测试默认开放,生产默认关闭(只能由管理员在后台授予 creator)。
    */
   CREATOR_INVITE_CODES: z.string().optional(),
+  /** 播放器网页字体源文件目录(A3b):镜像构建时下载到 /opt/fonts;本地开发指到下载好的目录,缺文件时发布跳过字体 */
+  PLAYER_FONT_DIR: z.string().default("/opt/fonts"),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
@@ -77,6 +79,7 @@ if (isProduction) {
 
 export const env = {
   NODE_ENV: e.NODE_ENV,
+  PLAYER_FONT_DIR: e.PLAYER_FONT_DIR,
   PORT: e.PORT,
   DATABASE_URL: e.DATABASE_URL,
   JWT_SECRET: e.JWT_SECRET,

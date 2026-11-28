@@ -8,7 +8,7 @@ import { extname, join, normalize, sep } from "node:path";
 const [dir, port = "8099"] = process.argv.slice(2);
 if (!dir) { console.error("用法: serve-content.mjs <contentDir> [port]"); process.exit(2); }
 const root = normalize(dir);
-const MIME = { ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg" };
+const MIME = { ".json": "application/json", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp3": "audio/mpeg", ".woff2": "font/woff2" };
 
 createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");

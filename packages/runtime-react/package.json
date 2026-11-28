@@ -9,6 +9,11 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
+    "./strings": {
+      "types": "./dist/strings.d.ts",
+      "import": "./dist/strings.js",
+      "require": "./dist/strings.cjs"
+    },
     "./scroll": {
       "types": "./dist/scroll/index.d.ts",
       "import": "./dist/scroll/index.js",
@@ -46,5 +51,15 @@
     "vitest": "^3.0.0"
   },
   "main": "./dist/index.cjs",
-  "types": "./dist/index.d.ts"
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "strings": [
+        "./dist/strings.d.ts"
+      ],
+      "scroll": [
+        "./dist/scroll/index.d.ts"
+      ]
+    }
+  }
 }

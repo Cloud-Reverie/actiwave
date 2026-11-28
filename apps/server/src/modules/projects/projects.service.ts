@@ -39,7 +39,9 @@ import type {
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
 import type { JobTransaction } from "@actiwave/db/jobs";
-import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles } from "@actiwave/db/files";
+import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
+import { buildPlayerFont } from "./player-fonts";
+import { env } from "../../config";
 import { cAssets, cBlobs, cProjects, cProjectVersions, type FileManifestEntry, type PublicationSource } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
@@ -1372,6 +1374,15 @@ export class ProjectsService {
       if (!blob || blob.state !== 'ready' || !blob.sha256 || blob.size === null) throw new ConflictException('发布资产尚未完成文件目录校验,请先回填并核对缺失文件');
       if (!allReferences.some(ref => ref.blob.id === blob.id)) throw new ConflictException('发布文件不属于当前作品的已采纳引用');
       manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: blob.storageKey, url, sha256: blob.sha256, size: blob.size, mime: blob.mime });
+    }
+    // 网页字体子集(A3b):不属于任何资产,作为发布版本自己的文件登记(内容寻址、绑定版本后不会被回收)
+    const font = await buildPlayerFont(id, bundle, env.PLAYER_FONT_DIR);
+    if (font) {
+      await storage.put(font.storageKey, font.bytes);
+      const blob = await registerBlob(this.repo.conn as unknown as JobTransaction, { backend: 'local', storageKey: font.storageKey, sha256: font.sha256, size: font.bytes.byteLength, mime: 'font/woff2' });
+      const url = storage.publicUrl(font.storageKey);
+      bundle.fonts = [{ family: font.family, url }];
+      manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: blob.storageKey, url, sha256: blob.sha256!, size: blob.size!, mime: blob.mime });
     }
     const keys = new Set(manifest.map(f => f.storageKey));
     const references = allReferences.filter(f => f.blob.state === 'ready' && keys.has(f.blob.storageKey));

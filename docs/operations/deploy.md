@@ -49,6 +49,7 @@ cd /tmp/actiwave-release
 
 注意：
 
+- server 镜像构建时从 GitHub 下载播放器网页字体的源文件（霞鹜文楷，约 26 MB，按 sha256 校验，A3b）；构建机连不上 GitHub 时构建失败。
 - 构建在生产机上进行（BuildKit；pnpm 下载与 Next 编译走缓存目录），切换时有几秒中断。Node 服务以 `init: true` 运行，停机不会卡满宽限期（P-69）。
 - 首次部署且数据库卷不存在时加 `--initial-deployment`；卷已存在时该参数会被拒绝。
 - 磁盘曾因镜像堆积打满导致 Postgres PANIC（P-48），脚本已固化清理，部署后看一眼 `df -h`。

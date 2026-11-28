@@ -22,7 +22,7 @@ function fileStat(key: string, size: number, mtimeMs: number): FileStat {
   return { size, mtimeMs, mime: mimeOf(key), etag: `"${createHash('sha256').update(`${key}:${size}:${mtimeMs}`).digest('hex')}"` };
 }
 export function mimeOf(key: string): string {
-  return ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' } as Record<string,string>)[extname(key).toLowerCase()] ?? 'application/octet-stream';
+  return ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.woff2': 'font/woff2' } as Record<string,string>)[extname(key).toLowerCase()] ?? 'application/octet-stream';
 }
 export interface StorageAdapter {
   readonly name: string;

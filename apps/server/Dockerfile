@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # 构建上下文 = monorepo 根(code/):
 #   docker build -f apps/server/Dockerfile .
 FROM node:22-bookworm-slim AS build
@@ -28,6 +29,8 @@ COPY --from=build /repo/packages/db/dist/ packages/db/dist/
 COPY --from=build /repo/packages/api/dist/ packages/api/dist/
 COPY --from=build /repo/packages/runtime-core/dist/ packages/runtime-core/dist/
 COPY --from=build /repo/packages/theme/dist/ packages/theme/dist/
+COPY --from=build /repo/packages/runtime-react/dist/ packages/runtime-react/dist/
+COPY --from=build /repo/packages/story-map/dist/ packages/story-map/dist/
 COPY --from=build /repo/packages/llm/dist/ packages/llm/dist/
 COPY --from=build /repo/packages/queue/dist/ packages/queue/dist/
 COPY --from=build /repo/packages/storage/dist/ packages/storage/dist/
@@ -35,6 +38,10 @@ COPY --from=build /repo/packages/generation/dist/ packages/generation/dist/
 COPY --from=build /repo/apps/server/dist/ apps/server/dist/
 # 生产依赖按 lockfile 精确安装(workspace 依赖以 symlink 链入,自带 dist)
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --filter @actiwave/server... --prod --store-dir /pnpm/store
+# 播放器网页字体的源文件(A3b):发布时按作品文字生成子集。霞鹜文楷 v1.530,OFL-1.1,按 sha256 校验
+ADD --checksum=sha256:2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b --chmod=644 \
+  https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf /opt/fonts/LXGWWenKai-Regular.ttf
+ENV PLAYER_FONT_DIR=/opt/fonts
 WORKDIR /repo/apps/server
 EXPOSE 3001
 CMD ["node", "dist/main.js"]

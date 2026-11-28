@@ -30,6 +30,7 @@ import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/re
 import { SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
+import { useBundleFont } from "./fonts";
 import { telemetryOfStep, type PlayTelemetryEvent } from "./telemetry";
 import { viewOf, type Screen, type View } from "./view";
 
@@ -361,7 +362,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   }, [storage]);
 
   const layout = usePlayerLayout();
-  const s = usePlayerStyles(bundle.theme, layout.compact);
+  const webFont = useBundleFont(bundle.fonts);
+  const s = usePlayerStyles(bundle.theme, layout.compact, webFont);
   const kit = useResolvedKit(bundle.theme, frozenKit);
   const skinInfo = usePlayerSkinInfo(bundle.theme);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
