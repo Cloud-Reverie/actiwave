@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import { Beat, ChoiceCard, VariableDecl } from "@actiwave/dsl";
+import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
+import { candidateLines, clip, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
+
+const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
+  id,
+  title,
+  beats: beats.map((b) => Beat.parse(b)),
+  choices: choices.map((c) => ChoiceCard.parse(c)),
+  effects: [],
+  ...extra,
+});
+
+/** 点灯(两个选项不影响去向)→ 甲板(留下 → 同行,沉默 → 离开) */
+const bundle = (): PlayBundle => ({
+  schemaVersion: 1,
+  meta: { title: "鹦鹉螺号" },
+  variables: [VariableDecl.parse({ key: "trust", type: "number", initial: 0 })],
+  codex: [
+    { id: "ent_nemo", name: "尼摩", type: "character", player: { visible: true, announce: true, aliases: ["船长"] } },
+    { id: "ent_deck", name: "甲板", type: "scene" },
+  ],
+  storylines: [
+    {
+      id: "main",
+      title: "主线",
+      graph: {
+        nodes: [
+          { id: "n_start", kind: "start" },
+          { id: "n_lamp", kind: "shot", shot: "lamp" },
+          { id: "n_deck", kind: "shot", shot: "deck" },
+          { id: "n_with", kind: "ending", shot: "with" },
+          { id: "n_away", kind: "ending", shot: "away" },
+        ],
+        edges: [
+          { from: "n_start", to: "n_lamp" },
+          { from: "n_lamp", to: "n_deck" },
+          { from: "n_deck", to: "n_with", guard: { var: "trust", op: "gte", value: 1 } },
+          { from: "n_deck", to: "n_away" },
+        ],
+      },
+    },
+  ],
+  shots: {
+    lamp: shot("lamp", "舱内点灯", [{ id: "b0", description: "舱内昏暗" }], [
+      { id: "c0", anchorBeat: "b0", narration: "要点灯吗", options: [{ id: "o1", label: "点灯" }, { id: "o2", label: "不点" }] },
+    ]),
+    deck: shot(
+      "deck",
+      "甲板夜谈",
+      [
+        { id: "b1", description: "@ent_nemo 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] },
+        { id: "b2", description: "海浪拍打船身" },
+        { id: "b3", description: "船长的烟斗熄了" },
+      ],
+      [
+        {
+          id: "c1",
+          anchorBeat: "b1",
+          narration: "尼摩在等你的回答",
+          options: [
+            { id: "stay", label: "留下", effects: [{ key: "trust", op: "add", value: 1 }] },
+            { id: "quiet", label: "沉默" },
+          ],
+        },
+      ],
+    ),
+    with: shot("with", "同行", [{ description: "和 @尼摩 一起下潜" }], [], { summary: "你留在了船上" }),
+    away: shot("away", "离开", [{ description: "独自上岸" }]),
+  },
+});
+
+describe("clip", () => {
+  it("按字截断并去首尾空白(不把代理对切成半个)", () => {
+    expect(clip("  灯楼守夜人  ", 3)).toBe("灯楼守");
+    expect(clip("😀😀😀", 2)).toBe("😀😀");
+    expect(clip(undefined, 5)).toBe("");
+  });
+});
+
+describe("entitySnippets", () => {
+  it("@ 引用、名字、别称、说话人都算出场;@ 记号换成实体名,带分镜标题", () => {
+    const out = entitySnippets(bundle(), { slug: "ent_nemo", name: "尼摩", aliases: ["船长"] });
+    expect(out).toEqual(["「甲板夜谈」尼摩 站在 甲板 上 尼摩:你愿意留下吗?", "「甲板夜谈」船长的烟斗熄了", "「同行」和 尼摩 一起下潜"]);
+  });
+
+  it("没出场的实体没有片段;max 与 each 限制段数与每段长度", () => {
+    expect(entitySnippets(bundle(), { slug: "ent_x", name: "鹦鹉" })).toEqual([]);
+    const out = entitySnippets(bundle(), { slug: "ent_nemo", name: "尼摩", aliases: ["船长"] }, { max: 1, each: 8 });
+    expect(out).toEqual(["「甲板夜谈」尼摩 站在 甲板"]);
+  });
+});
+
+describe("keyChoiceCandidates", () => {
+  const b = bundle();
+  const paths = enumeratePaths(b).paths;
+
+  it("走到本结局的选法经过的选择卡都是候选;与其他结局选法不同的排前面", () => {
+    const out = keyChoiceCandidates(b, paths, "with");
+    expect(out.map((c) => [c.shot, c.divergent])).toEqual([
+      ["deck", true],
+      ["lamp", false],
+    ]);
+    expect(out[0]!.here).toEqual(["留下"]);
+    expect(out[0]!.elsewhere).toEqual([{ label: "沉默", endings: ["离开"] }]);
+    expect(candidateLines(out)).toBe(
+      "deck|甲板夜谈|走到本结局时选「留下」;走到其他结局时选「沉默」(→《离开》)\nlamp|舱内点灯|走到本结局时选「点灯」「不点」;其他结局也这么选",
+    );
+  });
+
+  it("剧情流过滤:结局不在这条流里时没有候选;limit 截断", () => {
+    expect(endingLines(b, "with")).toEqual(["main"]);
+    expect(endingLines(b, "deck")).toEqual([]);
+    expect(keyChoiceCandidates(b, paths, "with", { storyline: "side" })).toEqual([]);
+    expect(keyChoiceCandidates(b, paths, "with", { limit: 1 }).map((c) => c.shot)).toEqual(["deck"]);
+  });
+});
+
+describe("结局文字", () => {
+  it("本结局带标题、简介与内容;其他结局列标题与简介,不含自己", () => {
+    expect(endingText(bundle(), "with")).toBe("标题:同行\n简介:你留在了船上\n内容:和 尼摩 一起下潜");
+    expect(otherEndingsText(bundle(), "with")).toBe("- 离开");
+    expect(otherEndingsText(bundle(), "away")).toBe("- 同行:你留在了船上");
+  });
+});

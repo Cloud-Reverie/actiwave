@@ -26,6 +26,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
+| `codex.bio` / `work.codexLabels` / `ending.hint` | 图鉴与结局文字的 AI 起草（ADR-063 C4，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint}`，同步调用、不写库）：图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
 | `video.beat`（路由名） | 拍视频（首帧图生视频） |
 

@@ -79,6 +79,7 @@ import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
 import { ShotVoicePanel } from "./shot-voice-panel";
 import { Select } from "@/components/select";
+import { AiDraftButton, AiDraftField, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { FitViewBridge } from "../../flow-parts";
 import { edgeTypes } from "../../../canvas-parts";
 import { codexTypeLabel } from "../../../codex/codex-parts";
@@ -1276,6 +1277,8 @@ function ShotEditor() {
                 effects={draft.effects ?? []}
                 variables={variables}
                 projectId={id}
+                shotId={shotId}
+                storyline={search.get("storyline") ?? "main"}
                 bgmAssetId={draft.bgm?.asset?.assetId ?? null}
                 busy={saving}
                 onCommit={commitInfo}
@@ -1769,6 +1772,8 @@ function ShotInfoControls({
   effects: initEffects,
   variables,
   projectId,
+  shotId,
+  storyline,
   bgmAssetId: initBgm,
   busy,
   onCommit,
@@ -1782,6 +1787,9 @@ function ShotInfoControls({
   effects: VarEffect[];
   variables: VariableDecl[];
   projectId: string;
+  shotId: string;
+  /** 当前剧情流(关键选择候选只看这条流里的选法) */
+  storyline: string;
   bgmAssetId: string | null;
   busy: boolean;
   onCommit: (title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null, ending: ShotEnding | undefined) => void;
@@ -1798,6 +1806,9 @@ function ShotInfoControls({
     ...(endingTargets ?? []),
     ...(ending.hintShot && !endingTargets?.some((t) => t.value === ending.hintShot) ? [{ value: ending.hintShot, label: `${ending.hintShot}(本线走不到或已没有选择卡)` }] : []),
   ];
+  // AI 起草结局提示(C4):按已保存的剧情做路径分析,推荐的关键选择只会是候选之一
+  const ai = useAiDraft(() => api.creatorDraftEndingHint(projectId, { shot: shotId, storyline }));
+  const targetLabel = (v: string | null) => (v ? (endingTargets?.find((t) => t.value === v)?.label ?? v) : null);
   const [effects, setEffects] = useState<VarEffect[]>(() => structuredClone(initEffects));
   const effectsChanged = JSON.stringify(effects) !== JSON.stringify(initEffects);
   const badEffects = effectsInvalid(effects, variables);
@@ -1860,6 +1871,25 @@ function ShotInfoControls({
           <p className="graph-panel-hint dim">
             候选只列本剧情流里从开始走得到、带选择卡的分镜。玩家没走到过那一幕时,结局页只显示提示文字。
           </p>
+          <AiDraftButton state={ai} disabled={busy} title="AI 按已保存的剧情分析各结局的选法,起草结局提示、推荐关键选择与基调,先预览再采用" />
+          <AiDraftPreview
+            state={ai}
+            heading="AI 草稿(采用后填进上面的表单,记得保存)"
+            onAdopt={(d) =>
+              setEnding((e) => ({ ...e, hint: d.hint, ...(d.hintShot ? { hintShot: d.hintShot } : {}), ...(d.tone ? { tone: d.tone } : {}) }))
+            }
+          >
+            {(d) => (
+              <>
+                <AiDraftField label="结局提示" value={d.hint} />
+                <AiDraftField label="关键选择所在分镜" value={targetLabel(d.hintShot)} />
+                <AiDraftField label="基调" value={ENDING_TONE_OPTIONS.find((o) => o.value === d.tone)?.label} />
+                <span className="graph-panel-hint dim">
+                  {d.candidates ? `从 ${d.candidates} 个走得到这个结局的选择处里挑` : "没有走到这个结局的选法,只起草了提示"}
+                </span>
+              </>
+            )}
+          </AiDraftPreview>
         </div>
       ) : null}
       <div className="graph-panel-field">

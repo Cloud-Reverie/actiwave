@@ -141,6 +141,19 @@ export class LlmService {
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 图鉴与结局文字起草(ADR-063 C4):同样复制 chat 主路由的模型指向、不带参数(以代码默认为单源)
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT s.skill, r.model_id
+      FROM c_llm_routes r
+      CROSS JOIN (VALUES
+        ('codex.bio'),
+        ('work.codexLabels'),
+        ('ending.hint')
+      ) AS s(skill)
+      WHERE r.skill = 'codex.entity.character.profile.expand'
+      ON CONFLICT (skill) DO NOTHING
+    `);
     // 清理:首版复制误带 max_tokens=4000 的行回落代码默认;wizard.story 已拆两键,旧路由行删除
     await db.execute(sql`DELETE FROM c_llm_routes WHERE skill = 'wizard.story'`);
     await db.execute(

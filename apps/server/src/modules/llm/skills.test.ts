@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messageText } from "@actiwave/llm";
 import { SKILLS, buildMessages, legacySystemOverride, tidyPrompt } from "./skills";
+import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEndingHintSchema } from "../drafts/drafts.service";
 
 /** skill registry(ADR-032 结构化):system 三段拼装 / json 字段级产物 / legacy 兜底 / 正反例。
  *  真模型调用(30~90s)不入单测;JSON 抽取/校验由 @actiwave/llm generateStructured 自测覆盖。 */
@@ -129,5 +130,34 @@ describe("wizard.* skills(ADR-038 新建向导)", () => {
     expect(SKILLS["wizard.story.shots"]!.systemForbidden).toContain("@引用只能使用设定集实体名单");
     expect(SKILLS["wizard.story.shots"]!.systemForbidden).toContain("英文双引号");
     expect(SKILLS["wizard.story.endings"]!.systemForbidden).toContain("英文双引号");
+  });
+});
+
+describe("起草 skill(ADR-063 C4)", () => {
+  const schemas = { "codex.bio": AiCodexEntrySchema, "work.codexLabels": AiCodexLabelsSchema, "ending.hint": AiEndingHintSchema } as const;
+
+  it("三键注册齐全,均 json 格式;字段名与服务端解析的 schema 一致", () => {
+    for (const [key, schema] of Object.entries(schemas)) {
+      const def = SKILLS[key]!;
+      expect(def.format).toBe("json");
+      expect(def.jsonFields!.map((f) => f.name).sort()).toEqual(Object.keys(schema.shape).sort());
+    }
+  });
+
+  it("codex.bio:按类型给写法,空输入有占位;剧透与引号纪律进禁止段", () => {
+    const def = SKILLS["codex.bio"]!;
+    expect(def.variables({ type: "item" }).typeGuide).toContain("物品说明");
+    expect(def.variables({ type: "未知" }).typeLabel).toBe("词条");
+    expect(def.variables({}).snippets).toContain("还没有出场");
+    expect(def.systemForbidden).toContain("不剧透结局");
+    expect(def.systemForbidden).toContain("英文双引号");
+  });
+
+  it("ending.hint:候选为空时提示写空串;只能取候选进禁止段", () => {
+    const def = SKILLS["ending.hint"]!;
+    expect(def.variables({}).candidates).toContain("hintShot 写空串");
+    expect(def.systemForbidden).toContain("只能取候选清单里的 id");
+    const user = messageText(buildMessages(def, null, { ending: "标题:同行", candidates: "deck|甲板夜谈|走到本结局时选「留下」" })[1]!.content);
+    expect(user).toContain("deck|甲板夜谈");
   });
 });

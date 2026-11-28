@@ -1,0 +1,194 @@
+/**
+ * AI 起草(ADR-063 C4)的上下文组装:纯函数,不碰库,单测直接喂发布包。
+ * - 图鉴条目:这个实体出场或被提到的拍,节选成剧情片段。
+ * - 结局提示:路径分析里走到这个结局的选法,与走到其他结局时同一处的选法对照,列成关键选择候选。
+ */
+import { MENTION_RE, extractMentions } from "@actiwave/dsl";
+import type { PathRecord, PlayBundle, PlayShot } from "@actiwave/runtime-core";
+
+/** 按字(码点)截断并去首尾空白 */
+export function clip(text: string | undefined | null, max: number): string {
+  return [...(text ?? "").trim()].slice(0, max).join("").trim();
+}
+
+/** 分镜的阅读顺序:先按各剧情流图里的节点顺序,再补上没进图的分镜 */
+function shotOrder(bundle: PlayBundle): PlayShot[] {
+  const seen = new Set<string>();
+  const out: PlayShot[] = [];
+  const push = (id: string) => {
+    const shot = bundle.shots[id];
+    if (!shot || seen.has(id)) return;
+    seen.add(id);
+    out.push(shot);
+  };
+  for (const line of bundle.storylines) for (const n of line.graph.nodes) if (n.kind !== "start") push(n.shot);
+  for (const id of Object.keys(bundle.shots)) push(id);
+  return out;
+}
+
+/** 去掉 @ 记号,换成实体名 */
+function plainText(bundle: PlayBundle): (text: string) => string {
+  const nameOf = new Map<string, string>();
+  for (const e of bundle.codex) {
+    nameOf.set(e.id, e.name);
+    nameOf.set(e.name, e.name);
+  }
+  return (text) => text.replace(new RegExp(MENTION_RE.source, "g"), (_m, token: string) => nameOf.get(token) ?? token).trim();
+}
+
+export interface SnippetOptions {
+  /** 最多几段 */
+  max?: number;
+  /** 每段最多几个字 */
+  each?: number;
+}
+
+/**
+ * 实体在剧情里的片段:情节描述或对白里 @ 了它、写到了它的名字或别称,或者它是说话人。
+ * 每段带分镜标题,@ 记号换成实体名;按分镜顺序取前 max 段。
+ */
+export function entitySnippets(
+  bundle: PlayBundle,
+  entity: { slug: string; name: string; aliases?: readonly string[] },
+  opts: SnippetOptions = {},
+): string[] {
+  const max = opts.max ?? 10;
+  const each = opts.each ?? 160;
+  const names = [entity.name, ...(entity.aliases ?? [])].filter((n) => n.trim().length > 0);
+  const tokens = new Set([entity.slug, entity.name]);
+  const hits = (text: string) => extractMentions(text).some((t) => tokens.has(t)) || names.some((n) => text.includes(n));
+  const isSpeaker = (speaker: string) => tokens.has(speaker.replace(/^@/, "").trim());
+  const plain = plainText(bundle);
+  const out: string[] = [];
+  for (const shot of shotOrder(bundle)) {
+    for (const beat of shot.beats) {
+      if (out.length >= max) return out;
+      const hit =
+        hits(beat.description) || beat.dialogue.some((l) => hits(l.text) || (l.speaker ? isSpeaker(l.speaker) : false));
+      if (!hit) continue;
+      const lines = [
+        plain(beat.description),
+        ...beat.dialogue.map((l) => `${l.speaker ? plain(l.speaker) : "旁白"}:${plain(l.text)}`),
+      ].filter(Boolean);
+      const body = clip(lines.join(" "), each);
+      if (body) out.push(`「${shot.title || shot.id}」${body}`);
+    }
+  }
+  return out;
+}
+
+/** 结局分镜在哪些剧情流里(storyline 给了就只看那一条) */
+export function endingLines(bundle: PlayBundle, shotId: string, storyline?: string): string[] {
+  return bundle.storylines
+    .filter((l) => (!storyline || l.id === storyline) && l.graph.nodes.some((n) => n.kind === "ending" && n.shot === shotId))
+    .map((l) => l.id);
+}
+
+export interface KeyChoiceCandidate {
+  shot: string;
+  title: string;
+  /** 走到本结局时这里选的 */
+  here: string[];
+  /** 走到其他结局时这里选的(选项 → 结局标题) */
+  elsewhere: Array<{ label: string; endings: string[] }>;
+  /** 有走到其他结局时的不同选法 */
+  divergent: boolean;
+}
+
+/**
+ * 关键选择候选:走到这个结局的选法里经过的选择卡所在分镜(从开始可达、带选择卡,与创作端下拉的候选一致),
+ * 对照走到其他结局时同一张卡上的选法;选法不同的排前面,最多 limit 个。
+ */
+export function keyChoiceCandidates(
+  bundle: PlayBundle,
+  paths: readonly PathRecord[],
+  shotId: string,
+  opts: { storyline?: string; limit?: number } = {},
+): KeyChoiceCandidate[] {
+  const limit = opts.limit ?? 12;
+  const lines = new Set(endingLines(bundle, shotId, opts.storyline));
+  const relevant = paths.filter((p) => p.outcome === "ending" && p.storylineId && lines.has(p.storylineId));
+  const order: string[] = [];
+  const byShot = new Map<string, { card: Set<string>; here: Set<string>; elsewhere: Map<string, Set<string>> }>();
+  for (const p of relevant) {
+    if (p.shot !== shotId) continue;
+    for (const c of p.choices) {
+      if (c.kind !== "option" || !c.shot || c.shot === shotId) continue;
+      let entry = byShot.get(c.shot);
+      if (!entry) {
+        entry = { card: new Set(), here: new Set(), elsewhere: new Map() };
+        byShot.set(c.shot, entry);
+        order.push(c.shot);
+      }
+      if (c.cardId) entry.card.add(c.cardId);
+      entry.here.add(c.label);
+    }
+  }
+  for (const p of relevant) {
+    if (p.shot === shotId) continue;
+    const ending = (p.shot && bundle.shots[p.shot]?.title) || p.shot || "";
+    for (const c of p.choices) {
+      const entry = c.kind === "option" && c.shot ? byShot.get(c.shot) : undefined;
+      if (!entry || (c.cardId && !entry.card.has(c.cardId))) continue;
+      const set = entry.elsewhere.get(c.label) ?? new Set<string>();
+      set.add(ending);
+      entry.elsewhere.set(c.label, set);
+    }
+  }
+  const out = order.map((shot): KeyChoiceCandidate => {
+    const e = byShot.get(shot)!;
+    const elsewhere = [...e.elsewhere].map(([label, endings]) => ({ label, endings: [...endings] }));
+    return {
+      shot,
+      title: bundle.shots[shot]?.title || shot,
+      here: [...e.here],
+      elsewhere,
+      divergent: elsewhere.some((x) => !e.here.has(x.label)),
+    };
+  });
+  return [...out.filter((c) => c.divergent), ...out.filter((c) => !c.divergent)].slice(0, limit);
+}
+
+/** 候选 → 模型读的一行一个 */
+export function candidateLines(candidates: readonly KeyChoiceCandidate[]): string {
+  const quote = (xs: readonly string[]) => xs.map((x) => `「${clip(x, 30)}」`).join("");
+  return candidates
+    .map((c) => {
+      const others = c.elsewhere
+        .filter((x) => !c.here.includes(x.label))
+        .map((x) => `${quote([x.label])}(→${x.endings.map((t) => `《${clip(t, 20)}》`).join("")})`);
+      return `${c.shot}|${clip(c.title, 30)}|走到本结局时选${quote(c.here)}` + (others.length ? `;走到其他结局时选${others.join("、")}` : ";其他结局也这么选");
+    })
+    .join("\n");
+}
+
+/** 结局分镜的文字:标题、玩家简介与各拍情节(节选) */
+export function endingText(bundle: PlayBundle, shotId: string, each = 400): string {
+  const shot = bundle.shots[shotId];
+  if (!shot) return "";
+  const plain = plainText(bundle);
+  const story = clip(
+    shot.beats
+      .flatMap((b) => [plain(b.description), ...b.dialogue.map((l) => `${l.speaker ? plain(l.speaker) : "旁白"}:${plain(l.text)}`)])
+      .filter(Boolean)
+      .join(" "),
+    each,
+  );
+  return [`标题:${shot.title || shotId}`, shot.summary ? `简介:${clip(shot.summary, 200)}` : "", story ? `内容:${story}` : ""].filter(Boolean).join("\n");
+}
+
+/** 作品里其他结局(按剧情流、图中顺序去重):标题与简介 */
+export function otherEndingsText(bundle: PlayBundle, shotId: string, limit = 8): string {
+  const seen = new Set<string>([shotId]);
+  const out: string[] = [];
+  for (const line of bundle.storylines) {
+    for (const n of line.graph.nodes) {
+      if (n.kind !== "ending" || seen.has(n.shot)) continue;
+      seen.add(n.shot);
+      const shot = bundle.shots[n.shot];
+      if (!shot) continue;
+      out.push(`- ${clip(shot.title || n.shot, 30)}${shot.summary ? `:${clip(shot.summary, 80)}` : ""}`);
+    }
+  }
+  return out.slice(0, limit).join("\n");
+}

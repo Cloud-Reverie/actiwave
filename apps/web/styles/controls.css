@@ -753,6 +753,60 @@ button.ghost {
   margin-right: auto;
 }
 
+/* AI 起草的预览(ADR-063 C4):采用后才填进表单 */
+.ai-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--dream);
+  border-radius: var(--r-sm);
+  background: var(--bg-island-2);
+}
+.ai-draft-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dream-deep);
+}
+.ai-draft-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.ai-draft-label {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.ai-draft-value {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-draft-value.dim {
+  color: var(--ink-faint);
+}
+.ai-draft .graph-panel-actions {
+  margin-top: 2px;
+}
+.ai-draft-btn {
+  align-self: flex-start;
+}
+/* 多套候选:每套一行,右侧「用这套」 */
+.ai-draft-set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.ai-draft-set > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* 编辑面板「图鉴资料」(ADR-063) */
 .entity-player-section {
   border-top: 1px dashed var(--line);

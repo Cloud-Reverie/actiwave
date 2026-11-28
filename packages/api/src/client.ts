@@ -1,4 +1,16 @@
 import {
+  codexEntryDraftEndpoint,
+  codexLabelsDraftEndpoint,
+  endingHintDraftEndpoint,
+  CodexEntryDraftSchema,
+  CodexLabelsDraftSchema,
+  EndingHintDraftSchema,
+  type CodexEntryDraft,
+  type CodexEntryDraftRequest,
+  type CodexLabelsDraft,
+  type CodexLabelsDraftRequest,
+  type EndingHintDraft,
+  type EndingHintDraftRequest,
   themeGenerateEndpoint,
   themePresetListEndpoint,
   themePresetCreateEndpoint,
@@ -467,6 +479,15 @@ export const api = {
   /** AI 生成 3 套主题候选(同步,约 20~60s;走预算预占) */
   creatorThemeGenerate: (id: string, input: ThemeGenerateInput): Promise<ThemeGenerateResult> =>
     request("POST", fillPath(themeGenerateEndpoint.path, { id }), input).then((d) => ThemeGenerateResultSchema.parse(d)),
+  /** AI 起草图鉴资料(同步;只返回草稿,不写库) */
+  creatorDraftCodexEntry: (id: string, input: CodexEntryDraftRequest): Promise<CodexEntryDraft> =>
+    request("POST", fillPath(codexEntryDraftEndpoint.path, { id }), input).then((d) => CodexEntryDraftSchema.parse(d)),
+  /** AI 起草三套图鉴名称 */
+  creatorDraftCodexLabels: (id: string, input: CodexLabelsDraftRequest = {}): Promise<CodexLabelsDraft> =>
+    request("POST", fillPath(codexLabelsDraftEndpoint.path, { id }), input).then((d) => CodexLabelsDraftSchema.parse(d)),
+  /** AI 起草结局提示并推荐关键选择 */
+  creatorDraftEndingHint: (id: string, input: EndingHintDraftRequest): Promise<EndingHintDraft> =>
+    request("POST", fillPath(endingHintDraftEndpoint.path, { id }), input).then((d) => EndingHintDraftSchema.parse(d)),
   creatorThemePresets: (): Promise<{ items: ThemePresetItem[] }> =>
     request("GET", themePresetListEndpoint.path).then((d) => z.object({ items: z.array(ThemePresetSchema) }).parse(d)),
   creatorThemePresetCreate: (input: ThemePresetCreateInput): Promise<ThemePresetItem> =>

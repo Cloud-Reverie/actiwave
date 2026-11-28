@@ -173,6 +173,137 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
   };
 }
 
+/**
+ * 图鉴与结局文字的起草 skill(ADR-063 C4)。上下文由 DraftsService 组装,产物经 zod 校验、服务端截断;
+ * 只返回草稿,作者预览采纳后才写入。并入 SKILLS(拆出来只为好读)。
+ */
+const DRAFT_SKILLS: Record<string, SkillDef> = {
+  "codex.bio": {
+    key: "codex.bio",
+    summary: "图鉴条目:按设定与出场片段起草头衔、一句介绍与小传(物品说明、词条释义)",
+    vars: ["title", "synopsis", "name", "typeLabel", "aliases", "profile", "visual", "snippets", "current", "typeGuide"],
+    systemBackground:
+      "你是互动影游的编剧,为作品写玩家在图鉴里看到的条目文字。读者是正在玩这部作品的玩家:文字要贴合作品的世界观与语气,读起来像作品的一部分。",
+    systemOutput: "",
+    jsonFields: [
+      { name: "title", desc: "2~10 字:人物写头衔(身份或称号,如「灯楼守夜人」);物品、地点、词条写类别(如「信物」「皇城」「官制」)" },
+      { name: "intro", desc: "一句介绍,12~30 字(最多 40 字),出场卡与图鉴小卡显示,点出这个条目最抓人的一点" },
+      { name: "bio", desc: "图鉴正文,120~300 字(最多 600 字),按「写法」的要求写;可分两三段,段间用换行" },
+    ],
+    systemForbidden: [
+      "不剧透结局与关键反转:只写玩家在剧情前中段就能知道的事",
+      "不虚构与设定、剧情片段矛盾的事实;拿不准的细节宁可不写",
+      "不使用 markdown(不用标题、列表、加粗)",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n\n条目:{{name}}({{typeLabel}})\n别称:{{aliases}}\n设定:{{profile}}\n外观:{{visual}}\n\n" +
+      "剧情片段(节选,按分镜顺序):\n{{snippets}}\n\n作者已写的(在此基础上改写;空项从头写):\n{{current}}\n\n写法:{{typeGuide}}",
+    format: "json",
+    maxTokens: 6000,
+    temperature: 0.8,
+    variables(input) {
+      const TYPE = {
+        character: { label: "人物", guide: "人物小传:身份与来历、性格与口吻、和其他人物的关系,以及玩家在剧情里能看到的处境" },
+        item: { label: "物品", guide: "物品说明:形态与材质、用途、来历,以及它在故事里为什么重要(不说破它最终的作用)" },
+        scene: { label: "地点", guide: "地点介绍:地方的样子与氛围、在这个世界里的位置与用途,以及发生过什么(不写人物动作)" },
+        custom: { label: "词条", guide: "词条释义:先用一两句说清它是什么,再讲它在这个世界里的来历与讲究" },
+      } as const;
+      const type = (String(input.type ?? "") in TYPE ? input.type : "custom") as keyof typeof TYPE;
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        name: String(input.name ?? "未命名"),
+        typeLabel: TYPE[type].label,
+        aliases: String(input.aliases ?? "") || "(无)",
+        profile: String(input.profile ?? "") || "(未填写)",
+        visual: String(input.visual ?? "") || "(未填写)",
+        snippets: String(input.snippets ?? "") || "(剧情里还没有出场,只按设定写)",
+        current: String(input.current ?? "") || "(都是空的)",
+        typeGuide: TYPE[type].guide,
+      };
+    },
+  },
+
+  "work.codexLabels": {
+    key: "work.codexLabels",
+    summary: "图鉴名称:按作品题材一次起三套图鉴标题与分类名",
+    vars: ["title", "synopsis", "stylePrompt", "categories", "feeling"],
+    systemBackground:
+      "你是互动影游的文案,为作品的图鉴起名。图鉴是玩家收集人物、物品、地点和词条的册子,名字要贴合作品的题材、年代与气质。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "sets",
+        desc:
+          "恰好 3 套,风格各不相同(一套直白好懂、一套贴合题材的雅称、一套更有个性);" +
+          "每套含 title(图鉴页标题与主菜单入口)、character(人物)、item(物品)、scene(地点)、custom(词条)五个键," +
+          "每项 2~6 字,最多 8 字;作品里暂时没有的分类也要写",
+      },
+    ],
+    systemForbidden: [
+      "不要原样用默认名「图鉴」「人物」「物品」「地点」「词条」",
+      "不要照抄现有游戏或作品的专有名称",
+      "名字里不要标点、空格和 emoji",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n画风:{{stylePrompt}}\n各分类收录的条目:\n{{categories}}\n作者想要的感觉:{{feeling}}",
+    format: "json",
+    maxTokens: 4000,
+    temperature: 0.9,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        stylePrompt: String(input.stylePrompt ?? "") || "(未配置画风)",
+        categories: String(input.categories ?? "") || "(设定集还是空的)",
+        feeling: String(input.feeling ?? "") || "(未指定,由你判断)",
+      };
+    },
+  },
+
+  "ending.hint": {
+    key: "ending.hint",
+    summary: "结局提示:按路径分析写结局页的提示,推荐关键选择所在分镜与结局基调",
+    vars: ["title", "synopsis", "ending", "otherEndings", "candidates"],
+    systemBackground:
+      "你是互动影游的编剧,为一个结局写结局提示。玩家打出这个结局、但还有别的结局没达成时,结局页会显示这句提示,引导玩家回头换个选法。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "hint",
+        desc: "提示,15~40 字(最多 60 字):含蓄地指向另一种选法会带来的不同(如「若当时留在灯楼上,或许会看到不一样的灯火」),不照抄选项原文,不说出其他结局的名字",
+      },
+      {
+        name: "hintShot",
+        desc: "关键选择所在分镜 id:从候选清单里挑最能改变结局走向的一个(优先走到本结局与其他结局时选法不同的分镜),原样抄写 id;没有候选或都不合适时写空串",
+      },
+      { name: "tone", desc: "结局基调,按本结局的内容三选一:good(圆满、释然)、neutral(平常、留白)、bad(遗憾、失去)" },
+    ],
+    systemForbidden: [
+      "hintShot 只能取候选清单里的 id",
+      "不剧透其他结局的具体内容",
+      "不使用 markdown",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n\n本结局:\n{{ending}}\n\n其他结局:\n{{otherEndings}}\n\n" +
+      "关键选择候选(每行:分镜 id|分镜标题|选法):\n{{candidates}}",
+    format: "json",
+    maxTokens: 4000,
+    temperature: 0.7,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        ending: String(input.ending ?? ""),
+        otherEndings: String(input.otherEndings ?? "") || "(没有其他结局)",
+        candidates: String(input.candidates ?? "") || "(没有候选:只写提示,hintShot 写空串)",
+      };
+    },
+  },
+};
+
 export const SKILLS: Record<string, SkillDef> = {
   // ---------- 设定集卡简介扩写:按类型拆三个 skill(prompt 模板所见即所得,admin 可分别调整;
   // custom 类型共用 item 的。类型纪律写死在各自模板里——场景简介出现人物会污染定场图,
@@ -526,6 +657,9 @@ export const SKILLS: Record<string, SkillDef> = {
       };
     },
   },
+
+  // ---------- 图鉴与结局文字起草(ADR-063 C4) ----------
+  ...DRAFT_SKILLS,
 };
 
 /** 实体类型 → imageset skill key(item/custom 共用 item 的) */

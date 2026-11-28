@@ -613,6 +613,7 @@ export function EntityControls({
       )}
       {initial && (
         <CodexPlayerFields
+          projectId={projectId}
           value={player}
           onChange={setPlayer}
           type={initial.type}

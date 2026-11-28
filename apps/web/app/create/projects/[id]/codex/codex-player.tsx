@@ -2,7 +2,9 @@
 import { cleanEntityPlayer, type EntityPlayer } from "@actiwave/dsl";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { useState } from "react";
+import { api } from "@actiwave/api/client";
 import { Select } from "@/components/select";
+import { AiDraftButton, AiDraftField, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 
 /** 图鉴资料的表单草稿（ADR-063）：文字原样保留，别称是一行文字，保存时再整理 */
 export interface PlayerDraft {
@@ -81,12 +83,14 @@ const TITLE_PLACEHOLDER: Record<CodexEntityInfo["type"], string> = {
  * 简介是给作者与 AI 看的（可能有剧透），图鉴只显示这里写的。
  */
 export function CodexPlayerFields({
+  projectId,
   value,
   onChange,
   type,
   self,
   entities,
 }: {
+  projectId: string;
   value: PlayerDraft;
   onChange: (next: PlayerDraft) => void;
   type: CodexEntityInfo["type"];
@@ -95,6 +99,11 @@ export function CodexPlayerFields({
   entities: readonly Pick<CodexEntityInfo, "slug" | "name">[];
 }) {
   const set = <K extends keyof PlayerDraft>(k: K, v: PlayerDraft[K]) => onChange({ ...value, [k]: v });
+  // AI 起草（C4）：按设定与已保存的剧情写头衔、一句介绍与图鉴介绍；表单里没保存的文字一并带上，在它的基础上改写
+  const ai = useAiDraft(() =>
+    api.creatorDraftCodexEntry(projectId, { slug: self, current: { title: value.title, intro: value.intro, bio: value.bio } }),
+  );
+  const titleLabel = type === "character" ? "头衔" : "类别";
   const nameOf = new Map(entities.map((e) => [e.slug, e.name]));
   const addable = entities.filter((e) => e.slug !== self && !value.related.includes(e.slug));
   const announce = ANNOUNCE_LABEL[type];
@@ -106,6 +115,21 @@ export function CodexPlayerFields({
       <summary className="entity-slot-title">图鉴资料（玩家看到的）</summary>
       <div className="entity-player-body">
         <p className="graph-panel-hint dim">简介可能有剧透，只给你和 AI 看；图鉴、出场卡和字幕里的小卡只显示这里写的。</p>
+        <AiDraftButton state={ai} disabled={off} title={`AI 按设定与已保存的剧情起草${titleLabel}、一句介绍与图鉴介绍，先预览再采用`} />
+        <AiDraftPreview
+          state={ai}
+          heading="AI 草稿（采用后填进下面的表单，记得保存）"
+          onAdopt={(d) => onChange({ ...value, title: d.title || value.title, intro: d.intro || value.intro, bio: d.bio || value.bio })}
+        >
+          {(d) => (
+            <>
+              <AiDraftField label={titleLabel} value={d.title} />
+              <AiDraftField label="一句介绍" value={d.intro} />
+              <AiDraftField label="图鉴介绍" value={d.bio} />
+              <span className="graph-panel-hint dim">{d.snippets ? `参考了 ${d.snippets} 处剧情片段` : "剧情里还没写到它，只按设定起草"}</span>
+            </>
+          )}
+        </AiDraftPreview>
         <label className="style-check-field">
           <input type="checkbox" checked={value.visible} onChange={(e) => set("visible", e.target.checked)} />
           放进图鉴（字幕里提到时高亮，可点开看）
@@ -117,7 +141,7 @@ export function CodexPlayerFields({
           </label>
         )}
         <div className="entity-player-row">
-          <input value={value.title} maxLength={20} disabled={off} placeholder={TITLE_PLACEHOLDER[type]} aria-label={type === "character" ? "头衔" : "类别"} onChange={(e) => set("title", e.target.value)} />
+          <input value={value.title} maxLength={20} disabled={off} placeholder={TITLE_PLACEHOLDER[type]} aria-label={titleLabel} onChange={(e) => set("title", e.target.value)} />
           <input value={value.intro} maxLength={40} disabled={off} placeholder="一句介绍（40 字内）" aria-label="一句介绍" onChange={(e) => set("intro", e.target.value)} />
         </div>
         <textarea

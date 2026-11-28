@@ -13,6 +13,7 @@ import { ExportsModule } from "./modules/exports/export.module";
 import { BuilderModule } from "./modules/builder/builder.module";
 import { LlmModule } from "./modules/llm/llm.module";
 import { ThemesModule } from "./modules/themes/themes.module";
+import { DraftsModule } from "./modules/drafts/drafts.module";
 import { AssetsModule } from "./modules/assets/assets.module";
 import { MonitorModule } from "./modules/monitor/monitor.module";
 import { QueueLifecycle } from "./infra/queue";
@@ -40,7 +41,7 @@ import { env } from "./config";
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),
-    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule,
+    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule, DraftsModule,
   ],
   providers: [QueueLifecycle],
 })

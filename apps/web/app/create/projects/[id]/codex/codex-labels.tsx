@@ -5,6 +5,7 @@ import { creatorProjectsQueryRoot, useCreatorProject } from "@actiwave/api/react
 import { api } from "@actiwave/api/client";
 import { CODEX_LABEL_KEYS, CODEX_LABEL_MAX, normalizeCodexLabels, type CodexLabelKey, type PlayCodexLabels } from "@actiwave/runtime-core";
 import { Modal } from "@/components/modal";
+import { AiDraftButton, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 
 /** 玩家端的默认名（中文界面；英文界面另有英文默认名） */
 const DEFAULTS: Record<CodexLabelKey, { label: string; fallback: string }> = {
@@ -38,6 +39,8 @@ function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = draft ?? project?.codexLabels ?? {};
+  // AI 起草（C4）：一次三套，点「用这套」填进表单（空项用默认名），保存仍走下面的按钮
+  const ai = useAiDraft(() => api.creatorDraftCodexLabels(projectId));
 
   const save = async () => {
     if (!project) return;
@@ -70,6 +73,29 @@ function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose:
             />
           </label>
         ))}
+        <AiDraftButton state={ai} disabled={!project || saving} title="AI 按作品题材起三套名称，先预览再选用" />
+        <AiDraftPreview state={ai} heading="AI 起的三套名称（选用后记得保存）">
+          {(d) => (
+            <>
+              <span className="graph-panel-hint dim">依次是：图鉴标题 · 人物 · 物品 · 地点 · 词条</span>
+              {d.sets.map((set, i) => (
+                <div key={i} className="ai-draft-set">
+                  <span>{CODEX_LABEL_KEYS.map((key) => set[key] || DEFAULTS[key].fallback).join(" · ")}</span>
+                  <button
+                    type="button"
+                    className="graph-btn"
+                    onClick={() => {
+                      setDraft(normalizeCodexLabels(set) ?? {});
+                      ai.clear();
+                    }}
+                  >
+                    用这套
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+        </AiDraftPreview>
         {error && <p className="form-error">{error}</p>}
         <div className="graph-panel-actions">
           <button type="button" className="graph-btn codex-labels-reset" onClick={() => setDraft({})} disabled={saving}>

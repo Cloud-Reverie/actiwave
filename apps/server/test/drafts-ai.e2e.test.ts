@@ -1,0 +1,216 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createDb } from "@actiwave/db/node";
+import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
+import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EndingHintDraftSchema } from "@actiwave/api";
+import { createTestApp } from "./app";
+import { truncateUsers } from "./helpers";
+import { UsersRepository } from "../src/modules/users/users.repository";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { LlmService } from "../src/modules/llm/llm.service";
+
+/**
+ * 图鉴与结局文字的 AI 起草(ADR-063 C4)。真实走路由、预算预占、skill 拼装、结构化解析与截断;
+ * 只把渠道实例换成 mock(按 skill 回固定 JSON),不调用付费模型。起草不写库。
+ */
+const db = createDb(process.env.DATABASE_URL!, 2);
+const SKILL_KEYS = ["codex.bio", "work.codexLabels", "ending.hint"];
+let app: NestFastifyApplication;
+let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>, plain: Record<string, string>;
+let projectId: string;
+let nemo: string;
+/** 按 skill(用户消息里的特征段)回复 */
+let reply: (user: string) => string;
+let lastUser = "";
+const userOf = (req: ChatRequest) => messageText(req.messages.find((m) => m.role === "user")!.content);
+
+const script = () => ({
+  format: "actiwave.script",
+  schemaVersion: 1,
+  project: {
+    title: "鹦鹉螺号",
+    synopsis: "1868 年,一头海怪在大洋出没",
+    variables: [{ key: "trust", type: "number", initial: 0, min: -3, max: 3 }],
+  },
+  codex: [
+    { type: "character", name: "尼摩", profile: "鹦鹉螺号船长,沉默寡言", visual: { prompt: "黑须,深色制服" } },
+    { type: "scene", name: "甲板", visual: { prompt: "夜晚甲板" } },
+    { type: "item", name: "手稿", visual: { prompt: "泛黄的手稿" } },
+  ],
+  storylines: [
+    {
+      id: "main",
+      title: "主线",
+      graph: {
+        nodes: [
+          { id: "n_start", kind: "start" },
+          { id: "n_deck", kind: "shot", shot: "deck" },
+          { id: "n_with", kind: "ending", shot: "with" },
+          { id: "n_away", kind: "ending", shot: "away" },
+        ],
+        edges: [
+          { from: "n_start", to: "n_deck" },
+          { from: "n_deck", to: "n_with", guard: { var: "trust", op: "gte", value: 1 } },
+          { from: "n_deck", to: "n_away" },
+        ],
+      },
+    },
+  ],
+  shots: [
+    {
+      id: "deck",
+      title: "甲板夜谈",
+      beats: [{ id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] }],
+      choices: [
+        {
+          anchorBeat: "b1",
+          narration: "尼摩在等你的回答",
+          options: [
+            { label: "留下", effects: [{ key: "trust", op: "add", value: 1 }] },
+            { label: "沉默", effects: [] },
+          ],
+        },
+      ],
+    },
+    { id: "with", title: "同行", summary: "你留在了船上", beats: [{ description: "和 @尼摩 一起下潜" }] },
+    { id: "away", title: "离开", beats: [{ description: "独自上岸" }] },
+  ],
+});
+
+beforeAll(async () => {
+  await truncateUsers();
+  app = await createTestApp();
+  const register = async (role: "admin" | "creator" | null) => {
+    const r = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: `draft_${role ?? "user"}_${randomUUID().slice(0, 8)}`, password: "password123" } });
+    if (role) await app.get(UsersRepository).grantRole(r.json().user.id, role);
+    return { authorization: `Bearer ${r.json().accessToken}` };
+  };
+  admin = await register("admin");
+  creator = await register("creator");
+  other = await register("creator");
+  plain = await register(null);
+  await app.get(CasbinService).reload();
+
+  const imported = await app.inject({ method: "POST", url: "/api/creator/projects/import", headers: creator, payload: { script: script() } });
+  expect(imported.statusCode, JSON.stringify(imported.json())).toBe(201);
+  projectId = imported.json().id;
+  const codex = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/codex`, headers: creator });
+  nemo = (codex.json().entities as Array<{ slug: string; name: string }>).find((e) => e.name === "尼摩")!.slug;
+
+  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
+  const model = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: "mock-chat", modality: "chat" } });
+  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${model.json().id}/pricing`, headers: admin, payload: { pricePromptMilli: 1, priceCompletionMilli: 1 } });
+  for (const skill of SKILL_KEYS) {
+    const r = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: model.json().id } });
+    expect(r.statusCode).toBeLessThan(300);
+  }
+
+  vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
+    () => new MockProvider({ reply: (req) => ((lastUser = userOf(req)), reply(lastUser)) }),
+  );
+});
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await app.close();
+  await db.$client.end();
+});
+
+const post = (path: string, headers: Record<string, string>, payload: Record<string, unknown> = {}, id = projectId) =>
+  app.inject({ method: "POST", url: `/api/creator/projects/${id}/ai/${path}`, headers, payload });
+
+describe("AI 起草图鉴资料", () => {
+  it("设定、出场片段与表单里没保存的文字进提示词;超长截断;不写库", async () => {
+    reply = () => JSON.stringify({ title: "鹦鹉螺号的船长", intro: "他".repeat(50), bio: "一位沉默的船长。" });
+    const r = await post("codex-entry", creator, { slug: nemo, current: { title: "旧头衔" } });
+    expect(r.statusCode).toBe(200);
+    const body = CodexEntryDraftSchema.parse(r.json());
+    expect(body).toEqual({ title: "鹦鹉螺号的船长", intro: "他".repeat(40), bio: "一位沉默的船长。", snippets: 2 });
+    expect(lastUser).toContain("条目:尼摩(人物)");
+    expect(lastUser).toContain("鹦鹉螺号船长,沉默寡言");
+    expect(lastUser).toContain("「甲板夜谈」尼摩 站在 甲板 上 尼摩:你愿意留下吗?");
+    expect(lastUser).toContain("头衔:旧头衔");
+    const codex = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/codex`, headers: creator });
+    expect((codex.json().entities as Array<{ slug: string; player: unknown }>).find((e) => e.slug === nemo)!.player ?? null).toBeNull();
+  });
+
+  it("条目不存在或作品不属于你 404;普通用户 403;输入越界 400", async () => {
+    expect((await post("codex-entry", creator, { slug: "ent_nope" })).statusCode).toBe(404);
+    expect((await post("codex-entry", other, { slug: nemo })).statusCode).toBe(404);
+    expect((await post("codex-entry", plain, { slug: nemo })).statusCode).toBe(403);
+    expect((await post("codex-entry", creator, { slug: nemo, current: { intro: "长".repeat(41) } })).statusCode).toBe(400);
+  });
+
+  it("模型输出无法解析时 502;只有头衔、没有正文也算没给出", async () => {
+    reply = () => "抱歉,我只能给出文字描述";
+    const bad = await post("codex-entry", creator, { slug: nemo });
+    expect(bad.statusCode).toBe(502);
+    expect(bad.json().message).toMatch(/起草失败/);
+    reply = () => JSON.stringify({ title: "船长", intro: " ", bio: "" });
+    expect((await post("codex-entry", creator, { slug: nemo })).statusCode).toBe(502);
+  });
+});
+
+describe("AI 起草图鉴名称", () => {
+  it("各分类的条目进提示词;至多三套,每项截到 8 字,空套丢掉", async () => {
+    reply = () =>
+      JSON.stringify({
+        sets: [
+          { title: "海图志", character: "船上人", item: "随身物", scene: "航迹", custom: "海语" },
+          { title: "一二三四五六七八九十", character: " " },
+          {},
+          { title: "深海录" },
+          { title: "第四套" },
+        ],
+      });
+    const r = await post("codex-labels", creator, { feeling: "冷峻" });
+    expect(r.statusCode).toBe(200);
+    const body = CodexLabelsDraftSchema.parse(r.json());
+    expect(body.sets).toEqual([
+      { title: "海图志", character: "船上人", item: "随身物", scene: "航迹", custom: "海语" },
+      { title: "一二三四五六七八" },
+      { title: "深海录" },
+    ]);
+    expect(lastUser).toContain("- 人物(1):尼摩");
+    expect(lastUser).toContain("- 词条:(暂无)");
+    expect(lastUser).toContain("冷峻");
+  });
+});
+
+describe("AI 起草结局提示", () => {
+  it("路径分析的候选进提示词;推荐的分镜在候选里才收,基调按枚举收", async () => {
+    reply = () => JSON.stringify({ hint: "若当时沉默,或许会独自看见岸上的灯火", hintShot: "deck", tone: "good" });
+    const r = await post("ending-hint", creator, { shot: "with", storyline: "main" });
+    expect(r.statusCode).toBe(200);
+    expect(EndingHintDraftSchema.parse(r.json())).toEqual({ hint: "若当时沉默,或许会独自看见岸上的灯火", hintShot: "deck", tone: "good", candidates: 1 });
+    expect(lastUser).toContain("标题:同行\n简介:你留在了船上");
+    expect(lastUser).toContain("deck|甲板夜谈|走到本结局时选「留下」;走到其他结局时选「沉默」(→《离开》)");
+    expect(lastUser).toContain("- 离开");
+
+    reply = () => JSON.stringify({ hint: "换".repeat(70), hintShot: "away", tone: "great" });
+    const loose = EndingHintDraftSchema.parse((await post("ending-hint", creator, { shot: "with" })).json());
+    expect(loose).toEqual({ hint: "换".repeat(60), hintShot: null, tone: null, candidates: 1 });
+  });
+
+  it("不是结局的分镜 400;剧情流里没有这个结局也 400", async () => {
+    expect((await post("ending-hint", creator, { shot: "deck" })).statusCode).toBe(400);
+    expect((await post("ending-hint", creator, { shot: "with", storyline: "side" })).statusCode).toBe(400);
+  });
+});
+
+describe("计量与未开放", () => {
+  it("每次起草都记用量(带 skill)", async () => {
+    const usage = await db.select().from(cLlmUsage).where(inArray(cLlmUsage.skill, SKILL_KEYS));
+    expect(new Set(usage.map((u) => u.skill))).toEqual(new Set(SKILL_KEYS));
+  });
+
+  it("未配置模型路由时 503", async () => {
+    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.codexLabels"));
+    const r = await post("codex-labels", creator);
+    expect(r.statusCode).toBe(503);
+    expect(r.json().message).toMatch(/暂未开放/);
+  });
+});
