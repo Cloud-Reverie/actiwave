@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messageText } from "@actiwave/llm";
 import { SKILLS, buildMessages, legacySystemOverride, tidyPrompt } from "./skills";
-import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEndingHintSchema } from "../drafts/drafts.service";
+import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEchoesSchema, AiEndingHintSchema } from "../drafts/drafts.service";
 
 /** skill registry(ADR-032 结构化):system 三段拼装 / json 字段级产物 / legacy 兜底 / 正反例。
  *  真模型调用(30~90s)不入单测;JSON 抽取/校验由 @actiwave/llm generateStructured 自测覆盖。 */
@@ -134,9 +134,9 @@ describe("wizard.* skills(ADR-038 新建向导)", () => {
 });
 
 describe("起草 skill(ADR-063 C4)", () => {
-  const schemas = { "codex.bio": AiCodexEntrySchema, "work.codexLabels": AiCodexLabelsSchema, "ending.hint": AiEndingHintSchema } as const;
+  const schemas = { "codex.bio": AiCodexEntrySchema, "work.codexLabels": AiCodexLabelsSchema, "ending.hint": AiEndingHintSchema, "ending.echoes": AiEchoesSchema } as const;
 
-  it("三键注册齐全,均 json 格式;字段名与服务端解析的 schema 一致", () => {
+  it("四键注册齐全(含 C7 回响),均 json 格式;字段名与服务端解析的 schema 一致", () => {
     for (const [key, schema] of Object.entries(schemas)) {
       const def = SKILLS[key]!;
       expect(def.format).toBe("json");
@@ -159,5 +159,14 @@ describe("起草 skill(ADR-063 C4)", () => {
     expect(def.systemForbidden).toContain("只能取候选清单里的 id");
     const user = messageText(buildMessages(def, null, { ending: "标题:同行", candidates: "deck|甲板夜谈|走到本结局时选「留下」" })[1]!.content);
     expect(user).toContain("deck|甲板夜谈");
+  });
+
+  it("ending.echoes(C7):说话人清单进提示词;只能取清单里的 id、不写括号动作进禁止段", () => {
+    const def = SKILLS["ending.echoes"]!;
+    expect(def.variables({}).choices).toContain("没有选择");
+    expect(def.systemForbidden).toContain("speaker 只能取说话人清单里的 id");
+    expect(def.systemForbidden).toContain("括号动作");
+    const user = messageText(buildMessages(def, null, { ending: "标题:同行", speakers: "ent_nemo|尼摩|设定:船长|片段:无" })[1]!.content);
+    expect(user).toContain("ent_nemo|尼摩|设定:船长");
   });
 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   beatAnnouncements,
   beatNameCard,
+  endingEchoes,
   checkpointFor,
   codexMatcher,
   codexNewIds,
@@ -602,6 +603,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           tone={bundle.shots[view.cmd.endingShot]?.ending?.tone}
           onKeyChoice={keyChoice && checkpointFor(progress, bundle, keyChoice) ? () => replayFrom(keyChoice) : undefined}
           onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
+          echoes={endingEchoes(bundle, view.cmd.endingShot)}
+          voiceVolume={prefs.voiceVolume}
+          muted={muted}
+          onVoiceActive={setVoiceActive}
         />
       ) : null}
       {exitAsk && onExit ? (

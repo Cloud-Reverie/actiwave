@@ -45,6 +45,7 @@ export function ShotWorkbench({
   onDiscard,
   onInfo,
   onVoices,
+  onEchoes,
   onCell,
   onAddBeat,
   onRemoveBeat,
@@ -68,6 +69,8 @@ export function ShotWorkbench({
   onInfo: () => void;
   /** 打开对白配音面板(ADR-058) */
   onVoices?: () => void;
+  /** 打开回响面板(ADR-063 C7);只在结局分镜上有 */
+  onEchoes?: () => void;
   onCell: (index: number, field: BeatField) => void;
   onAddBeat: () => void;
   onRemoveBeat: (index: number) => void;
@@ -220,6 +223,11 @@ export function ShotWorkbench({
             {onVoices && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={onVoices}>
                 对白配音
+              </button>
+            )}
+            {onEchoes && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onEchoes}>
+                回响{shot.echoes?.length ? ` · ${shot.echoes.length}` : ""}
               </button>
             )}
           </div>

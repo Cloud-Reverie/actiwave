@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, type Beat } from "@actiwave/dsl";
-import { beatAnnouncements, beatNameCard, codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
+import { beatAnnouncements, beatNameCard, codexMatcher, codexNewIds, codexState, endingEchoes, playEntityPlayer } from "./codex";
 import type { PlayBundle, PlayEntity } from "./engine";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
@@ -170,5 +170,22 @@ describe("beatNameCard（人名题卡，ADR-063 C6）", () => {
     expect(beatNameCard(withCard({ entity: "jade" }), "s1", 2)).toBeNull();
     expect(beatNameCard(withCard({ entity: "gone" }), "s1", 2)).toBeNull();
     expect(beatNameCard(withCard({ entity: "lin" }), "s1", 9)).toBeNull();
+  });
+});
+
+describe("endingEchoes（回响，ADR-063 C7）", () => {
+  it("按作者顺序给出名字、头像、台词与配音；说话人不在发布包里的跳过；没有回响为空", () => {
+    const b = bundle([{ ...ent("lin", "林照", "character"), portraitUrl: "/p/lin.png" }, { ...ent("su", "苏绾", "character", undefined), fullFrontUrl: "/p/su.png" }]);
+    expect(endingEchoes(b, "s1")).toEqual([]);
+    b.shots.s1!.echoes = [
+      { speaker: "su", text: "那封信是我写的。", voice: { url: "/v/su.mp3", ms: 2300 } },
+      { speaker: "gone", text: "……" },
+      { speaker: "lin", text: "我一直都知道。" },
+    ];
+    expect(endingEchoes(b, "s1")).toEqual([
+      { speaker: "su", name: "苏绾", portraitUrl: "/p/su.png", text: "那封信是我写的。", voice: { url: "/v/su.mp3", ms: 2300 } },
+      { speaker: "lin", name: "林照", portraitUrl: "/p/lin.png", text: "我一直都知道。" },
+    ]);
+    expect(endingEchoes(b, "missing")).toEqual([]);
   });
 });

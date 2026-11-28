@@ -398,6 +398,20 @@ export const ShotEnding = z
   .strict();
 export type ShotEnding = z.infer<typeof ShotEnding>;
 
+/**
+ * 回响(ADR-063 C7):结局页「聆听回响」里的一句人物自白。speaker 须是人物实体;
+ * 配音结构同对白(ADR-058):voice.text 是生成时的台词原文,与 text 不一致时播放器不播。
+ */
+export const ShotEcho = z
+  .object({
+    speaker: EntityId,
+    text: z.string().min(1).max(120),
+    voice: z.object({ asset: AssetRef, text: z.string().max(2000) }).optional(),
+  })
+  .strict();
+export type ShotEcho = z.infer<typeof ShotEcho>;
+export const MAX_ECHOES = 3;
+
 /** 分镜场景:分支图节点的引用目标;beats=分镜表;bgm 分镜级;资产引用走 @ 语法 */
 export const Shot = z
   .object({
@@ -409,6 +423,8 @@ export const Shot = z
     summary: z.string().max(200).optional(),
     /** 结局信息(ADR-063);加性字段,不升 SCHEMA_VERSION */
     ending: ShotEnding.optional(),
+    /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,1～3 条);加性字段,不升 SCHEMA_VERSION */
+    echoes: z.array(ShotEcho).min(1).max(MAX_ECHOES).optional(),
     beats: z.array(Beat).min(1),
     /** 交互选择卡(ADR-023):anchorBeat 指向本镜 beats 的 id */
     choices: z.array(ChoiceCard).default([]),

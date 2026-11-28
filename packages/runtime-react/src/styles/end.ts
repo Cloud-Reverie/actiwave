@@ -3,6 +3,7 @@ import { safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
 export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
+  const avatar: React.CSSProperties = { width: 56, height: 56, flexShrink: 0, borderRadius: "50%", boxSizing: "border-box", border: `1.5px solid ${hl(0.5)}`, background: glass(0.06) };
   const coin: React.CSSProperties = { width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, boxSizing: "border-box" };
   return {
     endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
@@ -27,6 +28,23 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
     sealCoin: { ...coin, border: `1.5px solid ${hl(0.4)}`, color: t.inkFaint },
     sealCoinOn: { ...coin, border: `1.5px solid ${t.hl}`, background: glass(0.08), color: t.ink },
     sealCoinNow: { ...coin, border: `1.5px solid ${t.hl}`, background: t.accent, color: t.onAccent },
+
+    // ---------- 聆听回响（ADR-063 C7）：浮层与关闭按钮沿用图鉴小卡 ----------
+    echoPanel: { width: "min(560px, 90vw)", maxHeight: "86%", boxSizing: "border-box", display: "flex", flexDirection: "column", fontFamily: t.font, color: t.ink },
+    echoBody: { position: "relative", display: "flex", flexDirection: "column", gap: 16, padding: "22px 26px 24px", minHeight: 0, overflowY: "auto" },
+    echoHeading: { margin: 0, fontSize: 15, fontWeight: 400, letterSpacing: "0.6em", textIndent: "0.6em", color: t.inkMute, textAlign: "center" },
+    echoList: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 18 },
+    echoRow: { display: "flex", gap: 14, alignItems: "flex-start" },
+    echoAvatar: { ...avatar, objectFit: "cover", objectPosition: "top" },
+    echoInitial: { ...avatar, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: t.inkSoft },
+    echoMain: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, minWidth: 0, flex: 1 },
+    echoName: { fontSize: 13, letterSpacing: 3, color: t.hl },
+    echoVoice: { position: "relative", display: "inline-flex", alignItems: "center", gap: 10, height: 32, padding: "0 14px", boxSizing: "border-box", overflow: "hidden", border: `1px solid ${hl(0.45)}`, borderRadius: 999, background: glass(0.06), color: t.ink, fontFamily: "inherit", fontSize: 13, cursor: "pointer" },
+    echoVoiceOn: { border: `1px solid ${t.hl}` },
+    echoVoiceFill: { position: "absolute", left: 0, top: 0, bottom: 0, background: hl(0.22), pointerEvents: "none", transition: "width .25s linear" },
+    echoVoiceIcon: { position: "relative", display: "inline-flex", color: t.hl },
+    echoVoiceTime: { position: "relative", fontVariantNumeric: "tabular-nums", color: t.inkSoft },
+    echoText: { margin: 0, fontSize: 16, lineHeight: 1.8, color: t.inkStrong, overflowWrap: "anywhere" },
   };
 }
 
@@ -50,4 +68,15 @@ export const endCompact: Styles = {
   sealCoin: { width: 28, height: 28, fontSize: 13 },
   sealCoinOn: { width: 28, height: 28, fontSize: 13 },
   sealCoinNow: { width: 28, height: 28, fontSize: 13 },
+  echoPanel: { width: "min(520px, 92vw)", maxHeight: "92%" },
+  echoBody: { gap: 10, padding: "12px 18px 14px" },
+  echoHeading: { fontSize: 13 },
+  echoList: { gap: 10 },
+  echoRow: { gap: 10 },
+  echoAvatar: { width: 40, height: 40 },
+  echoInitial: { width: 40, height: 40, fontSize: 16 },
+  echoMain: { gap: 4 },
+  echoName: { fontSize: 12 },
+  echoVoice: { height: 28, fontSize: 12 },
+  echoText: { fontSize: 13, lineHeight: 1.6 },
 };

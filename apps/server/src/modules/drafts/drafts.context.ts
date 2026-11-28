@@ -2,6 +2,7 @@
  * AI 起草(ADR-063 C4)的上下文组装:纯函数,不碰库,单测直接喂发布包。
  * - 图鉴条目:这个实体出场或被提到的拍,节选成剧情片段。
  * - 结局提示:路径分析里走到这个结局的选法,与走到其他结局时同一处的选法对照,列成关键选择候选。
+ * - 回响(C7):结局里出场的人物与本线主角排前面,每人带设定与几段剧情片段;再列出走到这个结局的选法。
  */
 import { MENTION_RE, extractMentions } from "@actiwave/dsl";
 import type { PathRecord, PlayBundle, PlayShot } from "@actiwave/runtime-core";
@@ -191,4 +192,55 @@ export function otherEndingsText(bundle: PlayBundle, shotId: string, limit = 8):
     }
   }
   return out.slice(0, limit).join("\n");
+}
+
+export interface EchoSpeaker {
+  slug: string;
+  name: string;
+  /** 给模型读的一行:id|名字|设定|片段 */
+  line: string;
+  /** 用了几段剧情片段 */
+  snippets: number;
+}
+
+/**
+ * 回响的候选说话人(ADR-063 C7):设定集里的人物,本线主角第一,其次是结局里出场或被提到的,
+ * 其余按剧情里出现的段数;剧情里没出现过的不列(主角和结局里的除外)。最多 max 个。
+ */
+export function echoSpeakers(
+  bundle: PlayBundle,
+  shotId: string,
+  characters: ReadonlyArray<{ slug: string; name: string; profile?: string; aliases?: readonly string[] }>,
+  opts: { storyline?: string; max?: number } = {},
+): EchoSpeaker[] {
+  const max = opts.max ?? 6;
+  const lead = bundle.selection?.candidates.find((c) => c.storylineId === (opts.storyline ?? "main"))?.character;
+  const ending = bundle.shots[shotId];
+  const endingText = ending
+    ? ending.beats.flatMap((b) => [b.description, ...b.dialogue.flatMap((l) => [l.speaker, l.text])]).join("\n")
+    : "";
+  const ranked = characters.map((c) => {
+    const inEnding = extractMentions(endingText).some((t) => t === c.slug || t === c.name) || endingText.includes(c.name);
+    const count = entitySnippets(bundle, c, { max: 30, each: 1 }).length;
+    return { c, isLead: c.slug === lead, inEnding, count };
+  });
+  return ranked
+    .filter((r) => r.isLead || r.inEnding || r.count > 0)
+    .sort((a, b) => Number(b.isLead) - Number(a.isLead) || Number(b.inEnding) - Number(a.inEnding) || b.count - a.count)
+    .slice(0, max)
+    .map(({ c, isLead }) => {
+      const snippets = entitySnippets(bundle, c, { max: 3, each: 80 });
+      const parts = [
+        c.slug,
+        `${c.name}${isLead ? "(本线主角,即玩家)" : ""}`,
+        `设定:${clip(c.profile, 200) || "(未填写)"}`,
+        `片段:${snippets.join(" / ") || "(剧情里没出场)"}`,
+      ];
+      return { slug: c.slug, name: c.name, line: parts.join("|"), snippets: snippets.length };
+    });
+}
+
+/** 走到这个结局时各处的选法,一行一处(给回响参考玩家做过什么) */
+export function choicesToEnding(candidates: readonly KeyChoiceCandidate[]): string {
+  return candidates.map((c) => `「${clip(c.title, 30)}」选了${c.here.map((x) => `「${clip(x, 30)}」`).join("或")}`).join("\n");
 }

@@ -100,6 +100,18 @@ export interface PlayShot {
   summary?: string;
   /** 结局信息（ADR-063；只在结局分镜上，旧包没有） */
   ending?: ShotEnding;
+  /** 回响（ADR-063 C7；只在结局分镜上，旧包没有） */
+  echoes?: PlayEcho[];
+}
+
+/**
+ * 回响的运行时视图：说话人（人物实体 id）、台词与组装期解析的配音。
+ * 没有配音、配音未就绪或台词改过与配音原文不符时没有 voice（ADR-058），播放器只显示文字。
+ */
+export interface PlayEcho {
+  speaker: string;
+  text: string;
+  voice?: PlayVoice;
 }
 
 /** 编辑器里的长卷排布（ADR-016 视图态），让玩家看到与创作者一致的布局 */

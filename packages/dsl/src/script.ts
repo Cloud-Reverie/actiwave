@@ -105,6 +105,7 @@ function mapEntityRefs<T extends RefParts>(parts: T, f: (e: string) => string): 
       ...s,
       effects: mapEffects(s.effects, f) ?? [],
       ...(Array.isArray(s.beats) ? { beats: s.beats.map((b) => (b?.card?.entity !== undefined ? { ...b, card: { ...b.card, entity: f(b.card.entity) } } : b)) } : {}),
+      ...(Array.isArray(s.echoes) ? { echoes: s.echoes.map((e) => (typeof e?.speaker === "string" ? { ...e, speaker: f(e.speaker) } : e)) } : {}),
       choices: (s.choices ?? []).map((c) => ({
         ...c,
         options: c.options.map((o) => ({
@@ -309,6 +310,11 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   for (const [i, s] of shots.entries()) {
     const bgm = s.bgm as { asset?: unknown } | undefined;
     if (bgm?.asset !== undefined && !keep(bgm.asset, `shots[${i}].bgm.asset`)) delete bgm.asset;
+    if (Array.isArray(s.echoes))
+      for (const [k, echo] of (s.echoes as Array<Record<string, unknown>>).entries()) {
+        const voice = echo?.voice as { asset?: unknown } | undefined;
+        if (voice && !keep(voice.asset, `shots[${i}].echoes[${k}].voice`)) delete echo.voice;
+      }
     if (!Array.isArray(s.beats)) continue;
     for (const [j, b] of (s.beats as Array<Record<string, unknown>>).entries()) {
       if (!b || typeof b !== "object") continue;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, ChoiceCard, VariableDecl } from "@actiwave/dsl";
 import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
-import { candidateLines, clip, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
+import { candidateLines, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
@@ -122,5 +122,27 @@ describe("结局文字", () => {
     expect(endingText(bundle(), "with")).toBe("标题:同行\n简介:你留在了船上\n内容:和 尼摩 一起下潜");
     expect(otherEndingsText(bundle(), "with")).toBe("- 离开");
     expect(otherEndingsText(bundle(), "away")).toBe("- 同行:你留在了船上");
+  });
+});
+
+describe("回响上下文(C7)", () => {
+  it("说话人:本线主角第一,结局里出场的其次,剧情里没出现的不列;每人带设定与片段", () => {
+    const b = bundle();
+    b.selection = { prompt: "", candidates: [{ storylineId: "main", character: "ent_aro", name: "阿龙纳斯", intro: "" }] };
+    const out = echoSpeakers(b, "with", [
+      { slug: "ent_ned", name: "尼德", profile: "鱼叉手" },
+      { slug: "ent_nemo", name: "尼摩", profile: "鹦鹉螺号船长", aliases: ["船长"] },
+      { slug: "ent_aro", name: "阿龙纳斯", profile: "博物学家" },
+    ]);
+    expect(out.map((s) => s.slug)).toEqual(["ent_aro", "ent_nemo"]);
+    expect(out[0]!.line).toBe("ent_aro|阿龙纳斯(本线主角,即玩家)|设定:博物学家|片段:(剧情里没出场)");
+    expect(out[1]!.line).toContain("ent_nemo|尼摩|设定:鹦鹉螺号船长|片段:「甲板夜谈」尼摩 站在 甲板 上");
+    expect(out[1]!.snippets).toBe(3);
+    expect(echoSpeakers(b, "with", [{ slug: "ent_nemo", name: "尼摩" }], { max: 0 })).toEqual([]);
+  });
+
+  it("走到本结局的选法一行一处", () => {
+    const b = bundle();
+    expect(choicesToEnding(keyChoiceCandidates(b, enumeratePaths(b).paths, "with"))).toBe("「甲板夜谈」选了「留下」\n「舱内点灯」选了「点灯」或「不点」");
   });
 });

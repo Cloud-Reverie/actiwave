@@ -198,6 +198,24 @@ describe("dsl schema v1", () => {
     expect(() => Beat.parse({ card: { entity: "hero", title: "长".repeat(21) } })).toThrow();
   });
 
+  it("回响(ADR-063 C7):人物说的通过;不在设定集或不是人物 → 报错;超过 3 条或 120 字 → schema 拒绝", () => {
+    const p = validProject();
+    const shot = p.shots[0]!;
+    shot.echoes = [{ speaker: "hero", text: "那一夜我没有回头。" }];
+    expect(validateProject(p)).toEqual([]);
+    shot.echoes = [{ speaker: "office", text: "……" }];
+    expect(validateProject(p).map((i) => i.message).join()).toContain("回响只能由人物来说");
+    shot.echoes = [{ speaker: "ghost", text: "……" }];
+    expect(validateProject(p).map((i) => i.message).join()).toContain("不在设定集中");
+    shot.echoes = [{ speaker: "hero", text: "我在 @nobody 那里" }];
+    expect(validateProject(p).map((i) => i.message).join()).toContain("@\"nobody\"");
+    const { echoes: _drop, ...base } = shot;
+    const echo = { speaker: "hero", text: "嗯" };
+    expect(() => Shot.parse({ ...base, echoes: [echo, echo, echo, echo] })).toThrow();
+    expect(() => Shot.parse({ ...base, echoes: [{ speaker: "hero", text: "长".repeat(121) }] })).toThrow();
+    expect(() => Shot.parse({ ...base, echoes: [] })).toThrow();
+  });
+
   it("schemaVersion 不符 → parse 拒绝", () => {
     const p = validProject() as unknown as Record<string, unknown>;
     expect(() => Project.parse({ ...p, schemaVersion: 99 })).toThrow();

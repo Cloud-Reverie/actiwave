@@ -32,7 +32,7 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots } from "@actiwave/db";
-import { AssetBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { AssetBatchSchema, EchoVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -700,6 +700,43 @@ export class AssetsService implements OnModuleInit {
       accepted: rows.map((r) => {
         const p = r.provenance as { beatId: string; lineIndex: number; text: string };
         return { beatId: p.beatId, lineIndex: p.lineIndex, text: p.text, assetId: r.id };
+      }),
+    };
+  }
+
+  /**
+   * 回响配音(ADR-063 C7):按已保存的结局分镜取回响台词,每条一个音频任务,与对白配音同一条路由、计费与采纳流程。
+   * 说话人是人物实体 slug,用它的音色;缺音色的整批拒绝并列出。
+   */
+  async generateEchoVoices(user: AuthUser, projectId: string, shotId: string, indexes: number[]) {
+    await this.assertOwnedProject(user, projectId);
+    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
+    const ws = row ? parseWallShot(row) : null;
+    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+    const seen = new Set<number>();
+    const problems: string[] = [];
+    const plans: Array<typeof cAssets.$inferInsert> = [];
+    for (const index of indexes) {
+      if (seen.has(index)) throw new BadRequestException(`同一条回响重复出现:第 ${index + 1} 条`);
+      seen.add(index);
+      const echo = ws.shot.echoes?.[index];
+      const label = `第 ${index + 1} 条回响`;
+      if (!echo) { problems.push(`${label}不存在(先保存分镜)`); continue; }
+      const card = cards.find((c) => c.id === echo.speaker);
+      const voice = card && parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null;
+      if (!voice) { problems.push(`${label}的「${card?.name ?? echo.speaker}」还没设音色`); continue; }
+      plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
+        provenance: { skill: VOICE_SKILL, text: echo.text, voice, speaker: card!.name, shotId, echo: index } });
+    }
+    if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
+    const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
+    return {
+      accepted: rows.map((r) => {
+        const p = r.provenance as { echo: number; text: string };
+        return { echo: p.echo, text: p.text, assetId: r.id };
       }),
     };
   }
@@ -1578,6 +1615,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(VoiceBatchSchema)) input: VoiceBatchInput,
   ) {
     return this.assets.generateVoices(user, id, shotId, input.lines);
+  }
+
+  /** 回响配音(ADR-063 C7) */
+  @Post(":id/shots/:shotId/echo-voices")
+  generateEchoVoices(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("shotId") shotId: string,
+    @Body(new ZodValidationPipe(EchoVoiceBatchSchema)) input: EchoVoiceBatchInput,
+  ) {
+    return this.assets.generateEchoVoices(user, id, shotId, input.echoes);
   }
 
   /** 音色试听(ADR-058) */

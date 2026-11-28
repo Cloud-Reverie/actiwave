@@ -149,7 +149,8 @@ export class LlmService {
       CROSS JOIN (VALUES
         ('codex.bio'),
         ('work.codexLabels'),
-        ('ending.hint')
+        ('ending.hint'),
+        ('ending.echoes')
       ) AS s(skill)
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING

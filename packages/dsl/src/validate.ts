@@ -153,6 +153,14 @@ export function validateProject(project: Project): ValidationIssue[] {
         checkMentions(line.text, `${at}.dialogue[${j}].text`);
       });
     });
+    // 回响(ADR-063 C7):说话人须是设定集里的人物
+    shot.echoes?.forEach((echo, i) => {
+      const at = `shots.${shot.id}.echoes[${i}]`;
+      const ent = project.codex.find((e) => e.id === echo.speaker);
+      if (!ent) issues.push({ at, message: `回响的说话人 "${echo.speaker}" 不在设定集中` });
+      else if (ent.type !== "character") issues.push({ at, message: `回响只能由人物来说("${ent.name}" 是 ${ent.type})` });
+      checkMentions(echo.text, `${at}.text`);
+    });
   }
 
   // ---------- 4. 剧情流与选角卡(ADR-028) ----------

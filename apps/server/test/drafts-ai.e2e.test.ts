@@ -5,7 +5,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
-import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EndingHintDraftSchema } from "@actiwave/api";
+import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { truncateUsers } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
@@ -17,7 +17,7 @@ import { LlmService } from "../src/modules/llm/llm.service";
  * 只把渠道实例换成 mock(按 skill 回固定 JSON),不调用付费模型。起草不写库。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
-const SKILL_KEYS = ["codex.bio", "work.codexLabels", "ending.hint"];
+const SKILL_KEYS = ["codex.bio", "work.codexLabels", "ending.hint", "ending.echoes"];
 let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>, plain: Record<string, string>;
 let projectId: string;
@@ -198,6 +198,34 @@ describe("AI 起草结局提示", () => {
   it("不是结局的分镜 400;剧情流里没有这个结局也 400", async () => {
     expect((await post("ending-hint", creator, { shot: "deck" })).statusCode).toBe(400);
     expect((await post("ending-hint", creator, { shot: "with", storyline: "side" })).statusCode).toBe(400);
+  });
+});
+
+describe("AI 起草回响(C7)", () => {
+  it("说话人清单与走到这里的选法进提示词;只收清单里的人物(写名字也认),每人一条,去掉 @ 后截到 120 字", async () => {
+    reply = () =>
+      JSON.stringify({
+        echoes: [
+          { speaker: nemo, text: `你留下来了。@甲板 上的风,${"浪".repeat(130)}` },
+          { speaker: "尼摩", text: "同一个人的第二句" },
+          { speaker: "ghost", text: "不在清单里" },
+        ],
+      });
+    const r = await post("echoes", creator, { shot: "with", storyline: "main" });
+    expect(r.statusCode, r.body).toBe(200);
+    const draft = EchoesDraftSchema.parse(r.json());
+    expect(draft.echoes).toHaveLength(1);
+    expect(draft.echoes[0]!.speaker).toBe(nemo);
+    expect(draft.echoes[0]!.text).toBe(`你留下来了。甲板 上的风,${"浪".repeat(130)}`.slice(0, 120));
+    expect(lastUser).toContain(`${nemo}|尼摩|设定:鹦鹉螺号船长,沉默寡言|片段:`);
+    expect(lastUser).toContain("「甲板夜谈」选了「留下」");
+    expect(lastUser).toContain("标题:同行");
+  });
+
+  it("不是结局的分镜 400;模型给的说话人都不在清单里 502", async () => {
+    expect((await post("echoes", creator, { shot: "deck" })).statusCode).toBe(400);
+    reply = () => JSON.stringify({ echoes: [{ speaker: "ghost", text: "……" }] });
+    expect((await post("echoes", creator, { shot: "with" })).statusCode).toBe(502);
   });
 });
 

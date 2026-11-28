@@ -787,6 +787,10 @@ export class ProjectsService {
       if (ending && Object.keys(ending).length > 0) shot.ending = ending;
       else delete shot.ending;
     }
+    if (input.echoes !== undefined) {
+      if (input.echoes?.length) shot.echoes = input.echoes;
+      else delete shot.echoes;
+    }
     if (input.beats !== undefined) shot.beats = input.beats;
     if (input.choices !== undefined) shot.choices = input.choices;
     if (input.effects !== undefined) shot.effects = input.effects;
@@ -817,6 +821,13 @@ export class ProjectsService {
         if (!ent) throw new BadRequestException(`beats[${i}].card: 人物 "${b.card.entity}" 不在设定集中`);
         if (ent.type !== "character") throw new BadRequestException(`beats[${i}].card: 人名题卡只能用人物("${ent.name}" 是 ${ent.type})`);
       }
+    });
+    // 回响(ADR-063 C7):说话人须是设定集里的人物;台词里的 @ 同样校验
+    shot.echoes?.forEach((echo, i) => {
+      const ent = codexRows.find((e) => e.slug === echo.speaker);
+      if (!ent) throw new BadRequestException(`echoes[${i}]: 说话人 "${echo.speaker}" 不在设定集中`);
+      if (ent.type !== "character") throw new BadRequestException(`echoes[${i}]: 回响只能由人物来说("${ent.name}" 是 ${ent.type})`);
+      checkText(echo.text, `echoes[${i}].text`);
     });
     // 选择卡与进镜效果校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
     // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)
@@ -1292,7 +1303,10 @@ export class ProjectsService {
     const beatVideoOf = (shotId: string, b: Beat): string | undefined =>
       b.video === null ? undefined : b.video ? beatVideoUrls.get(b.video.assetId) : b.id ? videoUrls.get(`${shotId}/${b.id}`) : undefined;
     // 逐行配音(ADR-058):只有台词与配音原文一致的行才播;已采纳、已就绪的音频资产才算
-    const voiceMedia = await this.resolveVoiceMedia(projectId, shots.flatMap((s) => s.beats.flatMap((b) => b.dialogue.flatMap((l) => (l.voice ? [l.voice.asset.assetId] : [])))));
+    const voiceMedia = await this.resolveVoiceMedia(projectId, shots.flatMap((s) => [
+      ...s.beats.flatMap((b) => b.dialogue.flatMap((l) => (l.voice ? [l.voice.asset.assetId] : []))),
+      ...(s.echoes ?? []).flatMap((e) => (e.voice ? [e.voice.asset.assetId] : [])),
+    ]));
     const voicesOf = (b: Beat): PlayVoice[] | undefined => {
       const voices = b.dialogue.map((l) => (l.voice && l.voice.text === l.text ? voiceMedia.get(l.voice.asset.assetId) ?? null : null));
       return voices.some(Boolean) ? (voices as PlayVoice[]) : undefined;
@@ -1312,6 +1326,15 @@ export class ProjectsService {
         ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
         ...(s.summary ? { summary: s.summary } : {}),
         ...(s.ending ? { ending: s.ending } : {}),
+        // 回响(ADR-063 C7):配音同对白,台词与配音原文一致、资产就绪时才带
+        ...(s.echoes?.length
+          ? {
+              echoes: s.echoes.map((e) => {
+                const voice = e.voice && e.voice.text === e.text ? voiceMedia.get(e.voice.asset.assetId) : undefined;
+                return { speaker: e.speaker, text: e.text, ...(voice ? { voice } : {}) };
+              }),
+            }
+          : {}),
       };
     }
 

@@ -9,7 +9,7 @@ import { defineEndpoint, type EndpointDef } from "./common";
  */
 
 /** 草稿各字段的长度上限(与 EntityPlayer、ShotEnding、图鉴名称的上限一致) */
-export const DRAFT_LIMITS = { title: 20, intro: 40, bio: 600, label: 8, hint: 60 } as const;
+export const DRAFT_LIMITS = { title: 20, intro: 40, bio: 600, label: 8, hint: 60, echo: 120 } as const;
 
 const CurrentText = (max: number) => z.string().max(max).optional();
 
@@ -75,6 +75,22 @@ export const EndingHintDraftSchema = z.object({
 });
 export type EndingHintDraft = z.infer<typeof EndingHintDraftSchema>;
 
+export const EchoesDraftRequestSchema = z.object({
+  /** 结局分镜 slug */
+  shot: z.string().min(1).max(64),
+  /** 结局所在的剧情流(取这条线的主角与剧情片段);缺省主线 */
+  storyline: z.string().min(1).max(64).optional(),
+});
+export type EchoesDraftRequest = z.input<typeof EchoesDraftRequestSchema>;
+
+export const EchoesDraftSchema = z.object({
+  /** 1～3 条;说话人只会是设定集里的人物(slug),台词已截断到 120 字 */
+  echoes: z.array(z.object({ speaker: z.string(), text: z.string() })),
+  /** 参考了几处剧情片段(0 = 只按结局与人物设定写) */
+  snippets: z.number().int().nonnegative(),
+});
+export type EchoesDraft = z.infer<typeof EchoesDraftSchema>;
+
 const DRAFT_ERRORS = {
   404: "作品或条目不存在(或不属于你)",
   429: "预算或并发已达上限",
@@ -121,4 +137,17 @@ export const endingHintDraftEndpoint = defineEndpoint({
   extraErrors: DRAFT_ERRORS,
 });
 
-export const draftEndpoints: EndpointDef[] = [codexEntryDraftEndpoint, codexLabelsDraftEndpoint, endingHintDraftEndpoint];
+export const echoesDraftEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/ai/echoes",
+  summary: "AI 起草结局回响(人物自白)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: EchoesDraftRequestSchema,
+  response: EchoesDraftSchema,
+  successStatus: 200,
+  extraErrors: DRAFT_ERRORS,
+});
+
+export const draftEndpoints: EndpointDef[] = [codexEntryDraftEndpoint, codexLabelsDraftEndpoint, endingHintDraftEndpoint, echoesDraftEndpoint];

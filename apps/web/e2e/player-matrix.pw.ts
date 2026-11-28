@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
  * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，
  * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）、图鉴（codex=1：带入口的标题画面与图鉴页）
  * 与出场与收录（codex=live：词条提示、图鉴小卡、人物出场卡与物品提示）、图鉴自定义名称（labels=1，只截中文）、
- * 身份卡（cast=1&codex=live：选角后亮出主角的头衔与一句介绍），后五项见 ADR-063。
+ * 身份卡（cast=1&codex=live：选角后亮出主角的头衔与一句介绍）、回响（echo=1：结局页的「聆听回响」与回响面板），后六项见 ADR-063。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -23,8 +23,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份" },
-  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响" },
+  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -137,6 +137,34 @@ for (const theme of THEMES) {
         await advance(page);
         await expect(page.getByText("灯火可亲").first()).toBeVisible();
         await shoot(page, `${id}-ending-info`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 回响（ADR-063 C7）：结局页多一个「聆听回响」；面板里一句有配音（语音条）、一句只有文字
+      test(`player ${id} echoes`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&echo=1`);
+        await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
+        await settle(page);
+        await advance(page);
+        await settle(page);
+        await advance(page);
+        await page.getByRole("button", { name: "随她上楼" }).click();
+        await settle(page);
+        await advance(page);
+        await settle(page);
+        await advance(page);
+        const listen = page.getByRole("button", { name: LABEL[lang].echoes, exact: true });
+        await expect(listen).toBeVisible();
+        await shoot(page, `${id}-echoes-ending`, failures);
+        await listen.click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shoot(page, `${id}-echoes`, failures);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         expect(failures).toEqual([]);
       });
 

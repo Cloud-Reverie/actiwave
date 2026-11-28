@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import {
   checkpointFor,
   deserialize,
@@ -17,6 +18,7 @@ import { labBundle } from "../../lab/fixture";
 import { endingsOf } from "../exploration";
 import { makePlayerStyles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
+import { EchoPanel, echoBarWidth } from "./echoes";
 import { EndScreen, type EndScreenProps } from "./end";
 import { PlayerKitContext } from "./registry";
 
@@ -150,5 +152,46 @@ describe("从关键选择重来：走现有回放点路径", () => {
     const restored = deserialize(serialize(cp!), bundle);
     expect(restored?.commands.at(-1)).toMatchObject({ type: "RENDER_BEAT", shot: "s1", beatIndex: 0 });
     expect(endingsOf(bundle, progress).find((e) => e.shot === "endA")?.reached).toBe(true);
+  });
+});
+
+describe("聆听回响（ADR-063 C7）", () => {
+  const echoes = [
+    { speaker: "su", name: "苏绾", portraitUrl: "/p/su.png", text: "那封信是我写的。", voice: { url: "/v/su.mp3", ms: 2300 } },
+    { speaker: "lin", name: "林照", text: "我一直都知道。" },
+  ];
+  const withKit = (node: ReactNode) => {
+    const tokens = derivePlayerTokens(tang);
+    return renderToStaticMarkup(
+      <StylesContext.Provider value={makePlayerStyles(tokens)}>
+        <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ending: "seal", button: "tang-cloud" }}>
+          <SkinContext.Provider value={{ tokens, ornament: tang.ornament, theme: tang }}>{node}</SkinContext.Provider>
+        </PlayerKitContext.Provider>
+      </StylesContext.Provider>,
+    );
+  };
+
+  it("有回响时两种版式都多一个「聆听回响」；没有回响时不显示", () => {
+    for (const layout of ["seal", "classic"]) {
+      expect(render({ echoes }, layout)).toContain("聆听回响");
+      expect(render({ echoes: [] }, layout)).not.toContain("聆听回响");
+      expect(render({}, layout)).not.toContain("data-echoes");
+    }
+  });
+
+  it("面板：头像、名字、语音条（时长随秒数变长）与台词；没配音的只显示文字，没头像用名字首字", () => {
+    const html = withKit(<EchoPanel echoes={echoes} onClose={noop} />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="回响"');
+    expect(html).toContain('src="/p/su.png"');
+    expect(html).toContain("那封信是我写的。");
+    expect(html).toContain("我一直都知道。");
+    expect(html).toContain('aria-label="播放苏绾的语音"');
+    expect(html).toContain("2″");
+    expect(html.match(/data-echo-voice/g)).toHaveLength(1);
+    expect(html).toMatch(/<span aria-hidden="true"[^>]*>林<\/span>/);
+    expect(echoBarWidth(0)).toBe(96);
+    expect(echoBarWidth(2300)).toBeLessThan(echoBarWidth(9000));
+    expect(echoBarWidth(60_000)).toBe(220);
   });
 });

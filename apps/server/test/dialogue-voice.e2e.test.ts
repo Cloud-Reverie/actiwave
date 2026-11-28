@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cProjectVersions } from "@actiwave/db";
+import { cAssets, cProjectVersions, cShots } from "@actiwave/db";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
@@ -147,5 +147,62 @@ describe("对白配音 e2e(ADR-058)", () => {
     expect(row!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:female-shaonv", purpose: "preview" });
     const bad = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/voice-preview`, headers: creator, payload: { voice: "女声" } });
     expect(bad.statusCode).toBe(400);
+  });
+});
+
+describe("回响配音(ADR-063 C7)", () => {
+  const patchEchoes = async (echoes: unknown) =>
+    app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { echoes } }));
+  const echoVoices = (echoes: number[]) =>
+    app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotId}/echo-voices`, headers: creator, payload: { echoes } });
+  const playEchoes = async () => {
+    const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: creator });
+    expect(res.statusCode).toBe(200);
+    return (res.json().shots as Record<string, { echoes?: unknown }>)[shotId]!.echoes;
+  };
+
+  it("说话人须是人物;四条以上被契约拒绝;null 清除", async () => {
+    const hall = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "scene", name: "舰桥厅" } })).json().slug;
+    expect((await patchEchoes([{ speaker: hall, text: "……" }])).statusCode).toBe(400);
+    expect((await patchEchoes([{ speaker: "ent_missing", text: "……" }])).statusCode).toBe(400);
+    expect((await patchEchoes([{ speaker: slug, text: "我在 @无名 那里" }])).statusCode).toBe(400);
+    const four = Array.from({ length: 4 }, () => ({ speaker: slug, text: "嗯" }));
+    expect((await patchEchoes(four)).statusCode).toBe(400);
+    expect((await patchEchoes([{ speaker: slug, text: "我会记得你。" }])).statusCode).toBe(200);
+    expect(await playEchoes()).toEqual([{ speaker: slug, text: "我会记得你。" }]);
+    expect((await patchEchoes(null)).statusCode).toBe(200);
+    const [row] = await db.select().from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId)));
+    expect((row!.doc as { echoes?: unknown }).echoes).toBeUndefined();
+  });
+
+  it("逐条受理(同对白配音的路由与音色);配音挂上后进试玩数据与发布清单;台词改过就不播", async () => {
+    expect((await patchEchoes([{ speaker: slug, text: "我会记得你。" }])).statusCode).toBe(200);
+    expect((await echoVoices([1])).statusCode).toBe(400);
+    const res = await echoVoices([0]);
+    expect(res.statusCode, res.body).toBe(201);
+    const [accepted] = res.json().accepted as Array<{ echo: number; text: string; assetId: string }>;
+    expect(accepted).toMatchObject({ echo: 0, text: "我会记得你。" });
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, accepted!.assetId));
+    expect(row!.kind).toBe("audio");
+    expect(row!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:male-qn-jingying", speaker: "尼摩", shotId, echo: 0 });
+
+    // 模拟 agent 完成并采纳
+    const key = `${projectId}/tmp/${accepted!.assetId}.mp3`;
+    await storage.put(key, new Uint8Array([0xff, 0xfb, 0x90, 0x64]));
+    await db.update(cAssets).set({ status: "ready", storageKey: key, provenance: { ...(row!.provenance as object), durationMs: 2100 } }).where(eq(cAssets.id, accepted!.assetId));
+    expect((await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${accepted!.assetId}/adopt`, headers: creator })).statusCode).toBe(200);
+
+    const voice = { asset: { assetId: accepted!.assetId }, text: "我会记得你。" };
+    expect((await patchEchoes([{ speaker: slug, text: "我会记得你。", voice }])).statusCode).toBe(200);
+    expect(await playEchoes()).toEqual([{ speaker: slug, text: "我会记得你。", voice: { url: expect.stringContaining(accepted!.assetId), ms: 2100 } }]);
+
+    const pub = await app.inject(await freshEditRequest(app, { method: "POST", url: `/api/creator/projects/${projectId}/publish`, headers: creator, payload: {} }));
+    expect(pub.statusCode).toBe(201);
+    const [version] = await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId, projectId)).orderBy(desc(cProjectVersions.version)).limit(1);
+    expect((version!.fileManifest as Array<{ storageKey: string }>).some((f) => f.storageKey.includes(accepted!.assetId))).toBe(true);
+    expect((version!.bundle as { shots: Record<string, { echoes?: Array<{ voice?: unknown }> }> }).shots[shotId]!.echoes![0]!.voice).toBeTruthy();
+
+    expect((await patchEchoes([{ speaker: slug, text: "我会一直记得你。", voice }])).statusCode).toBe(200);
+    expect(await playEchoes()).toEqual([{ speaker: slug, text: "我会一直记得你。" }]);
   });
 });

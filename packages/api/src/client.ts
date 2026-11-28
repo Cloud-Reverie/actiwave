@@ -2,6 +2,10 @@ import {
   codexEntryDraftEndpoint,
   codexLabelsDraftEndpoint,
   endingHintDraftEndpoint,
+  echoesDraftEndpoint,
+  EchoesDraftSchema,
+  type EchoesDraft,
+  type EchoesDraftRequest,
   CodexEntryDraftSchema,
   CodexLabelsDraftSchema,
   EndingHintDraftSchema,
@@ -210,6 +214,9 @@ import {
   assetAdoptEndpoint,
   assetAdoptPartialEndpoint,
   voiceBatchEndpoint,
+  echoVoiceBatchEndpoint,
+  EchoVoiceBatchResultSchema,
+  type EchoVoiceBatchResult,
   voicePreviewEndpoint,
   VoiceBatchResultSchema,
   type VoiceBatchResult,
@@ -488,6 +495,9 @@ export const api = {
   /** AI 起草结局提示并推荐关键选择 */
   creatorDraftEndingHint: (id: string, input: EndingHintDraftRequest): Promise<EndingHintDraft> =>
     request("POST", fillPath(endingHintDraftEndpoint.path, { id }), input).then((d) => EndingHintDraftSchema.parse(d)),
+  /** AI 起草回响(ADR-063 C7):只返回草稿,采用后填进回响面板 */
+  creatorDraftEchoes: (id: string, input: EchoesDraftRequest): Promise<EchoesDraft> =>
+    request("POST", fillPath(echoesDraftEndpoint.path, { id }), input).then((d) => EchoesDraftSchema.parse(d)),
   creatorThemePresets: (): Promise<{ items: ThemePresetItem[] }> =>
     request("GET", themePresetListEndpoint.path).then((d) => z.object({ items: z.array(ThemePresetSchema) }).parse(d)),
   creatorThemePresetCreate: (input: ThemePresetCreateInput): Promise<ThemePresetItem> =>
@@ -784,6 +794,9 @@ export const api = {
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务 */
   creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>): Promise<VoiceBatchResult> =>
     request("POST", fillPath(voiceBatchEndpoint.path, { id, shotId }), { lines }).then((d) => VoiceBatchResultSchema.parse(d)),
+  /** 回响配音(ADR-063 C7):按已保存的结局分镜逐条建音频任务 */
+  creatorGenerateEchoVoices: (id: string, shotId: string, echoes: number[]): Promise<EchoVoiceBatchResult> =>
+    request("POST", fillPath(echoVoiceBatchEndpoint.path, { id, shotId }), { echoes }).then((d) => EchoVoiceBatchResultSchema.parse(d)),
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),

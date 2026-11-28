@@ -1,5 +1,6 @@
 /** 资产契约(ADR-019 MVP#2):生成发起/状态/采纳;文件本体经 /api/files/* 或 CDN 直出 */
 import { z } from "zod";
+import { MAX_ECHOES } from "@actiwave/dsl";
 import { defineEndpoint } from "./common";
 import { ExportQueueItemSchema } from "./exports";
 
@@ -533,6 +534,30 @@ export const voiceBatchEndpoint = defineEndpoint({
   extraErrors: { 400: "句子不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)" },
 });
 
+/** 为结局分镜的回响配音(ADR-063 C7):按已保存的分镜取台词,与对白配音同一条路由与计费 */
+export const EchoVoiceBatchSchema = z.object({
+  echoes: z.array(z.number().int().min(0).max(MAX_ECHOES - 1)).min(1).max(MAX_ECHOES),
+});
+export type EchoVoiceBatchInput = z.infer<typeof EchoVoiceBatchSchema>;
+
+export const EchoVoiceBatchResultSchema = z.object({
+  accepted: z.array(z.object({ echo: z.number().int(), text: z.string(), assetId: z.string().uuid() })),
+});
+export type EchoVoiceBatchResult = z.infer<typeof EchoVoiceBatchResultSchema>;
+
+export const echoVoiceBatchEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{shotId}/echo-voices",
+  summary: "回响配音:按已保存的结局分镜逐条建音频任务(整批受理;缺音色的整批拒绝)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), shotId: z.string() },
+  body: EchoVoiceBatchSchema,
+  response: EchoVoiceBatchResultSchema,
+  successStatus: 201,
+  extraErrors: { 400: "回响不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)" },
+});
+
 export const VoicePreviewSchema = z.object({ voice: z.string().regex(/^minimax:[\w ()\-.]{1,80}$/) });
 
 export const voicePreviewEndpoint = defineEndpoint({
@@ -555,6 +580,7 @@ export const assetEndpoints = [
   assetAdoptPartialEndpoint,
   assetRetryEndpoint,
   voiceBatchEndpoint,
+  echoVoiceBatchEndpoint,
   voicePreviewEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,

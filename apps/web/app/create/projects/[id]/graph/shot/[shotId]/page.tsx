@@ -78,6 +78,7 @@ import { Loading } from "@/components/loading";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
 import { ShotVoicePanel } from "./shot-voice-panel";
+import { ShotEchoPanel } from "./shot-echo-panel";
 import { Select } from "@/components/select";
 import { AiDraftButton, AiDraftField, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { FitViewBridge } from "../../flow-parts";
@@ -532,7 +533,7 @@ function ShotEditor() {
   const [draft, setDraft] = useState<Shot | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | "voice" | null>(
+  const [sidePanel, setSidePanel] = useState<"info" | "cell" | "choice" | "voice" | "echo" | null>(
     null,
   );
   /** 选择卡面板的实时预览(未点保存也同步到画布变量卡;面板关闭即清) */
@@ -1059,6 +1060,12 @@ function ShotEditor() {
   const save = useCallback(async () => {
     const d = draft;
     if (!d || !contentDirty) return;
+    // 回响(C7)的台词不能空:空着的那条要么写完要么删掉
+    if (d.echoes?.some((e) => !e.text.trim())) {
+      setSaveError("有一条回响还没写台词,写好或删掉再保存");
+      setSidePanel("echo");
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -1068,6 +1075,7 @@ function ShotEditor() {
         intent: d.intent,
         summary: d.summary ?? "",
         ending: d.ending ?? null,
+        echoes: d.echoes ?? null,
         beats: d.beats,
         choices: d.choices,
         effects: d.effects ?? [],
@@ -1164,6 +1172,14 @@ function ShotEditor() {
             setSaveError(null);
             setSidePanel("voice");
           }}
+          onEchoes={
+            endingTargets
+              ? () => {
+                  setSaveError(null);
+                  setSidePanel("echo");
+                }
+              : undefined
+          }
           onCell={openCell}
           onAddBeat={addBeat}
           onRemoveBeat={removeBeat}
@@ -1276,7 +1292,9 @@ function ShotEditor() {
                     ? "交互选择卡"
                     : sidePanel === "voice"
                       ? "对白配音"
-                      : ""
+                      : sidePanel === "echo"
+                        ? "回响"
+                        : ""
             }
             onClose={() => {
               setSidePanel(null);
@@ -1324,6 +1342,34 @@ function ShotEditor() {
                                   dialogue: b.dialogue.map((l, i) => (i === lineIndex && l.text === voice.text ? { ...l, voice } : l)),
                                 },
                           ),
+                        }
+                      : d,
+                  )
+                }
+              />
+            )}
+            {sidePanel === "echo" && draft && (
+              <ShotEchoPanel
+                projectId={id}
+                shotSlug={shotId}
+                storyline={search.get("storyline") ?? "main"}
+                echoes={draft.echoes ?? []}
+                dirty={Boolean(contentDirty)}
+                entities={entities}
+                onChange={(next) =>
+                  setDraft((d) => {
+                    if (!d) return d;
+                    const { echoes: _old, ...rest } = d;
+                    return next.length ? { ...rest, echoes: next } : rest;
+                  })
+                }
+                onApplyVoice={(index, voice) =>
+                  setDraft((d) =>
+                    d?.echoes
+                      ? {
+                          ...d,
+                          // 只在台词仍是生成时那句时写入,期间改过台词的不挂旧配音
+                          echoes: d.echoes.map((e, i) => (i === index && e.text === voice.text ? { ...e, voice } : e)),
                         }
                       : d,
                   )

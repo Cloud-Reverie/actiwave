@@ -1,10 +1,10 @@
 /**
- * 图鉴与结局文字的 AI 起草(ADR-063 C4):/api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint}。
+ * 图鉴与结局文字的 AI 起草(ADR-063 C4、C7):/api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}。
  * 静态路径优先于 LlmSkillController 的 ai/:skill(find-my-way 静态段优先)。
  */
 import { Body, Controller, HttpCode, Param, Post } from "@nestjs/common";
 import { z } from "zod";
-import { CodexEntryDraftRequestSchema, CodexLabelsDraftRequestSchema, EndingHintDraftRequestSchema } from "@actiwave/api";
+import { CodexEntryDraftRequestSchema, CodexLabelsDraftRequestSchema, EchoesDraftRequestSchema, EndingHintDraftRequestSchema } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { DraftsService } from "./drafts.service";
@@ -41,5 +41,15 @@ export class DraftsController {
     @Body(new ZodValidationPipe(EndingHintDraftRequestSchema)) input: z.output<typeof EndingHintDraftRequestSchema>,
   ) {
     return this.drafts.endingHint(user, projectId, input);
+  }
+
+  @Post("echoes")
+  @HttpCode(200)
+  echoes(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) projectId: string,
+    @Body(new ZodValidationPipe(EchoesDraftRequestSchema)) input: z.output<typeof EchoesDraftRequestSchema>,
+  ) {
+    return this.drafts.echoes(user, projectId, input);
   }
 }

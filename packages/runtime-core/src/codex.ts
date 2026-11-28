@@ -3,7 +3,7 @@
  * 纯函数:收录不另存进度字段,只看 PlayProgress.seenBeats;出场卡与收录提示(C2b)复用同一套匹配。
  */
 import type { EntityCard } from "@actiwave/dsl";
-import { beatCodexRefs, type PlayBundle, type PlayEntity, type PlayEntityPlayer } from "./engine";
+import { beatCodexRefs, type PlayBundle, type PlayEntity, type PlayEntityPlayer, type PlayVoice } from "./engine";
 import type { PlayProgress } from "./progress";
 
 /** 设定集卡片 → 发布包图鉴段:缺省进图鉴、开提示;相关条目只留进图鉴的其他实体 */
@@ -164,4 +164,27 @@ export function beatAnnouncements(
   for (const id of refs.present) consider(id, true);
   for (const id of refs.mentioned) consider(id, false);
   return out;
+}
+
+/** 结局页「聆听回响」的一行：说话人名字与头像取自发布包设定集 */
+export interface EchoView {
+  speaker: string;
+  name: string;
+  portraitUrl?: string;
+  text: string;
+  voice?: PlayVoice;
+}
+
+/**
+ * 结局分镜的回响（ADR-063 C7）：按作者顺序，说话人不在发布包里的跳过（不依赖图鉴是否启用）。
+ * 没有回响返回空数组，结局页不显示「聆听回响」。
+ */
+export function endingEchoes(bundle: PlayBundle, shotId: string): EchoView[] {
+  const echoes = bundle.shots[shotId]?.echoes ?? [];
+  return echoes.flatMap((e) => {
+    const entity = bundle.codex.find((c) => c.id === e.speaker);
+    if (!entity || !e.text.trim()) return [];
+    const portraitUrl = entity.portraitUrl ?? entity.fullFrontUrl;
+    return [{ speaker: entity.id, name: entity.name, ...(portraitUrl ? { portraitUrl } : {}), text: e.text, ...(e.voice ? { voice: e.voice } : {}) }];
+  });
 }

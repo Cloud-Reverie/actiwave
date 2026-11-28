@@ -9,13 +9,13 @@ import { z, type ZodType } from "zod";
 import { ENDING_TONE_VALUES, type EndingTone } from "@actiwave/dsl";
 import { AnthropicRefusalError } from "@actiwave/llm";
 import { enumeratePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
-import { DRAFT_LIMITS, type CodexEntryDraft, type CodexLabelsDraft, type EndingHintDraft } from "@actiwave/api";
+import { DRAFT_LIMITS, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft } from "@actiwave/api";
 import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { generationSlots } from "../../common/generation-stream";
 import { LlmService } from "../llm/llm.service";
 import { ProjectsService } from "../projects/projects.service";
-import { candidateLines, clip, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
+import { candidateLines, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText } from "./drafts.context";
 
 /** 模型产物(长度不在这里卡:超长由服务端截断,不因多写几个字整次失败) */
 export const AiCodexEntrySchema = z.object({ title: z.string().optional(), intro: z.string(), bio: z.string() });
@@ -28,6 +28,7 @@ const AiLabelSet = z.object({
 });
 export const AiCodexLabelsSchema = z.object({ sets: z.array(AiLabelSet) });
 export const AiEndingHintSchema = z.object({ hint: z.string(), hintShot: z.string().optional(), tone: z.string().optional() });
+export const AiEchoesSchema = z.object({ echoes: z.array(z.object({ speaker: z.string(), text: z.string() })) });
 
 const TYPE_LABELS = { character: "人物", item: "物品", scene: "地点", custom: "词条" } as const;
 
@@ -162,5 +163,45 @@ export class DraftsService {
       tone: tone && (ENDING_TONE_VALUES as readonly string[]).includes(tone) ? (tone as EndingTone) : null,
       candidates: candidates.length,
     };
+  }
+
+  /** 回响(ADR-063 C7):说话人只取候选清单里的人物(写了名字也认),每人一条、至多三条;台词去掉 @ 后截到 120 字 */
+  async echoes(user: AuthUser, projectId: string, input: { shot: string; storyline?: string }): Promise<EchoesDraft> {
+    const context = await this.llm.ownedProjectContext(user, projectId);
+    const bundle = await this.projects.playdata(user, projectId);
+    if (!endingLines(bundle, input.shot, input.storyline).length) throw new BadRequestException("这个分镜不是结局");
+    const { entities } = await this.projects.codexList(user, projectId);
+    const characters = entities
+      .filter((e) => e.type === "character")
+      .map((e) => ({ slug: e.slug, name: e.name, profile: e.profile, aliases: e.player?.aliases ?? [] }));
+    const speakers = echoSpeakers(bundle, input.shot, characters, { storyline: input.storyline });
+    if (!speakers.length) throw new BadRequestException("设定集里还没有人物,先建人物再起草回响");
+    const candidates = keyChoiceCandidates(bundle, enumeratePaths(bundle).paths, input.shot, { storyline: input.storyline });
+    const data = await this.run(
+      "ending.echoes",
+      {
+        title: context.title,
+        synopsis: context.synopsis ?? "",
+        ending: endingText(bundle, input.shot),
+        choices: choicesToEnding(candidates),
+        speakers: speakers.map((s) => s.line).join("\n"),
+      },
+      user,
+      projectId,
+      AiEchoesSchema,
+    );
+    const slugOf = new Map(speakers.flatMap((s) => [[s.slug, s.slug], [s.name, s.slug]] as const));
+    const used = new Set<string>();
+    const echoes = data.echoes
+      .flatMap((e) => {
+        const speaker = slugOf.get(e.speaker.trim());
+        const text = clip(e.text.replace(/@/g, ""), DRAFT_LIMITS.echo);
+        if (!speaker || !text || used.has(speaker)) return [];
+        used.add(speaker);
+        return [{ speaker, text }];
+      })
+      .slice(0, 3);
+    if (!echoes.length) throw new BadGatewayException("AI 没有给出可用的回响,请重试");
+    return { echoes, snippets: speakers.reduce((n, s) => n + s.snippets, 0) };
   }
 }

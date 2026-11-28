@@ -133,6 +133,18 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.ok && r.project).toEqual(src);
   });
 
+  it("回响(ADR-063 C7)随剧本往返;说话人写人物名称;配音资产不属于目标作品时去掉", () => {
+    const src = sample();
+    src.shots[1]!.echoes = [{ speaker: "nemo", text: "你终究还是走了。", voice: { asset: { assetId: "v-2" }, text: "你终究还是走了。" } }];
+    const f = fileOf(src);
+    expect(f.shots[1]!.echoes).toEqual([{ speaker: "尼摩", text: "你终究还是走了。", voice: { asset: { assetId: "v-2" }, text: "你终究还是走了。" } }]);
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.project).toEqual(src);
+    const filtered = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: new Set(["a-1", "v-1"]) });
+    expect(filtered.ok && filtered.project.shots[1]!.echoes).toEqual([{ speaker: "nemo", text: "你终究还是走了。" }]);
+    expect(filtered.ok && filtered.warnings).toEqual([{ path: "shots[1].echoes[0].voice", message: "资产 v-2 不在这个作品里,已去掉引用" }]);
+  });
+
   it("图鉴名称(ADR-063 C3)随作品信息往返,由服务端归一", () => {
     const p = sample();
     const f = exportScript({

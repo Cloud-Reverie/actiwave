@@ -1,10 +1,12 @@
 "use client";
+import { useState } from "react";
 import { DEFAULT_THEME, endingToneInk, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
-import type { EngineCommand } from "@actiwave/runtime-core";
+import type { EchoView, EngineCommand } from "@actiwave/runtime-core";
 import { fill, useStrings } from "../i18n";
 import { EndingSeal, ScrollThemeScope } from "../scroll";
 import { useS, useSkinInfo } from "../styles-context";
 import { PlayerButton } from "./button";
+import { EchoPanel } from "./echoes";
 import { glyphPaint, PlayerGlyph } from "./glyph";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
@@ -33,7 +35,17 @@ export interface EndScreenProps {
   tone?: EndingToneName;
   /** 跳到作者标的关键选择所在幕（shot.ending.hintShot 的回放点）；有它时替代 onReplayChoice */
   onKeyChoice?: () => void;
+  /** 回响（ADR-063 C7）：有内容时两种版式都多一个「聆听回响」 */
+  echoes?: EchoView[];
+  /** 回响语音的音量与静音（玩家偏好） */
+  voiceVolume?: number;
+  muted?: boolean;
+  /** 回响语音播放中：播放器据此压低背景音乐 */
+  onVoiceActive?: (active: boolean) => void;
 }
+
+/** 版式拿到的：多一个打开回响面板的回调（没有回响时缺省） */
+type EndLayoutProps = EndScreenProps & { onEchoes?: () => void };
 
 /** 还有没达成的结局时才显示提示（本次达成的算已达成） */
 function hintVisible(hint: string | undefined, endings: EndingItem[], current: string): boolean {
@@ -45,7 +57,7 @@ function hintVisible(hint: string | undefined, endings: EndingItem[], current: s
  * 新内容不分版式（ADR-063 补充一）：结局提示放在标题下，作者标了关键选择且玩家走到过时多一个「去关键选择处」，
  * 基调染在标签上；没有结局信息的作品与改版前一致（不显示「从关键选择重来」）。
  */
-function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, tone, onKeyChoice }: EndScreenProps) {
+function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, tone, onKeyChoice, onEchoes }: EndLayoutProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, theme } = useSkinInfo();
@@ -66,6 +78,11 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
         <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
           {t.restart}
         </button>
+        {onEchoes ? (
+          <button type="button" style={s.menuBtn} data-echoes="" onClick={onEchoes}>
+            {t.listenEchoes}
+          </button>
+        ) : null}
         {onKeyChoice ? (
           <button type="button" style={s.menuBtn} onClick={onKeyChoice}>
             {t.toKeyChoice}
@@ -97,7 +114,7 @@ const ordinal = (n: number, zh: boolean) => (zh && n >= 1 && n <= ZH_NUM.length 
  * 结局信息（ADR-063）：还有没达成的结局时显示提示；作者标了关键选择且玩家走到过那一幕时，
  * 「去关键选择处」替代「从关键选择重来」；基调给结局章换点缀色。
  */
-function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice }: EndScreenProps) {
+function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice, onEchoes }: EndLayoutProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, ornament, theme } = useSkinInfo();
@@ -133,6 +150,11 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
         </p>
       ) : null}
       <div style={s.sealActions}>
+        {onEchoes ? (
+          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} data-echoes="" onClick={onEchoes}>
+            {t.listenEchoes}
+          </PlayerButton>
+        ) : null}
         {onGallery ? (
           <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onGallery}>
             {t.gallery}
@@ -171,9 +193,18 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
   );
 }
 
-export const END_LAYOUTS: LayoutRegistry<EndScreenProps> = { classic: ClassicEnd, seal: SealEnd };
+export const END_LAYOUTS: LayoutRegistry<EndLayoutProps> = { classic: ClassicEnd, seal: SealEnd };
 
 export function EndScreen(props: EndScreenProps) {
   const Layout = useScreenLayout("ending", END_LAYOUTS);
-  return <Layout {...props} />;
+  const [echoOpen, setEchoOpen] = useState(false);
+  const echoes = props.echoes ?? [];
+  return (
+    <>
+      <Layout {...props} onEchoes={echoes.length ? () => setEchoOpen(true) : undefined} />
+      {echoOpen && echoes.length ? (
+        <EchoPanel echoes={echoes} voiceVolume={props.voiceVolume} muted={props.muted} onVoiceActive={props.onVoiceActive} onClose={() => setEchoOpen(false)} />
+      ) : null}
+    </>
+  );
 }

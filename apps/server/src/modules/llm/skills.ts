@@ -302,6 +302,45 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       };
     },
   },
+
+  "ending.echoes": {
+    key: "ending.echoes",
+    summary: "回响:为结局写一到三句人物自白(结局页「聆听回响」,会配音朗读)",
+    vars: ["title", "synopsis", "ending", "choices", "speakers"],
+    systemBackground:
+      "你是互动影游的编剧,为一个结局写「回响」。玩家打出结局后可以在结局页「聆听回响」:几位关键人物各说一句心里话,配上语音朗读,像故事落幕后他们留给玩家的余音。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "echoes",
+        desc:
+          "1~3 条,数组,每条含 speaker 与 text。speaker 原样抄写说话人清单里的 id;每位说话人最多一条,优先选和这个结局关系最深的人物,本线主角尽量不说。" +
+          "text 是这个人物在这个结局之后说的一句话,15~50 字(最多 120 字):用他自己的口吻和称呼,对主角说或自言自语,带出这个结局对他意味着什么;能呼应玩家做过的选择更好",
+      },
+    ],
+    systemForbidden: [
+      "speaker 只能取说话人清单里的 id",
+      "不复述剧情经过,不剧透其他结局",
+      "台词里不写括号动作、舞台说明和 @ 记号",
+      "不使用 markdown",
+      "JSON 字符串值内不要出现英文双引号,引用一律用「」",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n\n本结局:\n{{ending}}\n\n走到这个结局时玩家的选择:\n{{choices}}\n\n" +
+      "说话人清单(每行:id|名字|设定|剧情片段):\n{{speakers}}",
+    format: "json",
+    maxTokens: 4000,
+    temperature: 0.8,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        ending: String(input.ending ?? ""),
+        choices: String(input.choices ?? "") || "(没有选择,或还没有走到这里的选法)",
+        speakers: String(input.speakers ?? ""),
+      };
+    },
+  },
 };
 
 export const SKILLS: Record<string, SkillDef> = {

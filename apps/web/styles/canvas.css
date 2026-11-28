@@ -1465,3 +1465,31 @@
 .shot-voice-row.stale .shot-voice-status {
   color: var(--warning);
 }
+
+/* 回响面板(ADR-063 C7):说话人、字数与删除在一行,台词在下 */
+.shot-echo-row {
+  gap: 6px;
+}
+
+.shot-echo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shot-echo-head > :first-child {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+
+.shot-echo-head > .graph-panel-hint {
+  flex: 1 1 auto;
+  margin: 0;
+  text-align: right;
+}
+
+.shot-echo-head > button {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}

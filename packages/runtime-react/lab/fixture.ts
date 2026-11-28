@@ -106,7 +106,33 @@ const CODEX_PLAYER: Record<string, NonNullable<PlayEntity["player"]>> = {
   lantern: { visible: true, announce: true, intro: "正月十五，一年里唯一不宵禁的夜晚。", related: ["street"] },
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean } = {}): PlayBundle {
+/** 试衣间的回响配音：一段轻声单音（8 kHz、8 位 WAV），只为能点播放 */
+function toneWav(ms: number): string {
+  const rate = 8000;
+  const n = Math.round((rate * ms) / 1000);
+  const bytes = new Uint8Array(44 + n);
+  const v = new DataView(bytes.buffer);
+  const str = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  str(0, "RIFF");
+  v.setUint32(4, 36 + n, true);
+  str(8, "WAVE");
+  str(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  str(36, "data");
+  v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) bytes[44 + i] = 128 + Math.round(20 * Math.sin((2 * Math.PI * 440 * i) / rate) * Math.min(1, i / 400, (n - i) / 400));
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `data:audio/wav;base64,${btoa(bin)}`;
+}
+
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean } = {}): PlayBundle {
   const live = options.codex === "live";
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
@@ -223,6 +249,15 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         effects: [],
         // 结局信息（ADR-063，?ending=info）：普通结局、提示、关键选择在 s1
         ...(options.endingInfo ? { ending: { tone: "neutral" as const, hint: "若在宫门外转身离开，这封信会有另一种下文。", hintShot: "s1" } } : {}),
+        // 回响（ADR-063 C7，?echo=1）：苏绾有配音，林照只有文字
+        ...(options.echoes
+          ? {
+              echoes: [
+                { speaker: "su", text: "那封信是我写的。我想看看，你会不会为一封没有署名的信走到灯楼下。", voice: { url: toneWav(2300), ms: 2300 } },
+                { speaker: "lin", text: "三年前我错过了一次，今夜不会了。" },
+              ],
+            }
+          : {}),
       },
       endB: {
         id: "endB",

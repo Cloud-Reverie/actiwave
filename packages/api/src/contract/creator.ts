@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, Shot as ShotT, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -212,6 +212,8 @@ export const ShotUpdateSchema = z.object({
   summary: z.string().trim().max(200).optional(),
   /** 结局信息(ADR-063;只对结局节点引用的分镜生效);null = 清除 */
   ending: ShotEnding.nullable().optional(),
+  /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,至多 3 条);null 或空数组 = 清除 */
+  echoes: z.array(ShotEcho).max(MAX_ECHOES).nullable().optional(),
   beats: z.array(Beat).min(1).optional(),
   /** 交互选择卡(ADR-023;锚 beat.id) */
   choices: z.array(ChoiceCard).optional(),
