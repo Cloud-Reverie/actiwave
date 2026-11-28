@@ -86,6 +86,8 @@ const PLAYER_READY_DEFAULT = {
   ending: { values: PLAYER_ENDING_LAYOUTS },
   // B1：面板底板（设置、退出确认、回廊卡片、选角卡、经典标题面板）
   panel: { values: PLAYER_PANELS },
+  // C2a（ADR-063）：图鉴页；shelf、hud 随对应纹样包再做
+  codex: { values: ["sidebar", "book"] },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

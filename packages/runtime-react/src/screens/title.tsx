@@ -27,10 +27,16 @@ export interface TitleScreenProps {
   hasNew?: boolean;
   /** 打开设置（A8） */
   onSettings?: () => void;
+  /** 打开图鉴（ADR-063）：作品有图鉴条目时才传，三种版式都显示入口 */
+  onCodex?: () => void;
+  /** 图鉴已收录数与条目总数 */
+  codexCount?: { collected: number; total: number };
+  /** 有新收录、还没看过的条目 */
+  codexNew?: boolean;
 }
 
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
-function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings }: TitleScreenProps) {
+function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings, onCodex, codexNew }: TitleScreenProps) {
   const s = useS();
   const t = useStrings();
   return (
@@ -53,6 +59,16 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
               {onGallery ? (
                 <button type="button" style={p.menuBtn} onClick={onGallery}>
                   {t.gallery}
+                </button>
+              ) : null}
+              {onCodex ? (
+                <button type="button" style={p.menuBtn} onClick={onCodex}>
+                  {t.codex}
+                  {codexNew ? (
+                    <span style={{ display: "inline-flex", verticalAlign: "middle", marginLeft: 8 }}>
+                      <NewBadge size={12} />
+                    </span>
+                  ) : null}
                 </button>
               ) : null}
               {onSettings ? (
@@ -101,6 +117,12 @@ const EndingIcon = () => (
     <circle cx="20" cy="20" r="13" />
     <circle cx="20" cy="20" r="7" />
     <path d="M20 7v-2M20 35v-2M7 20h-2M35 20h-2" />
+  </Icon>
+);
+const CodexIcon = () => (
+  <Icon>
+    <path d="M20 11c-3.5-2.6-8-3.2-12-2.2v21c4-1 8.5-.4 12 2.2c3.5-2.6 8-3.2 12-2.2v-21c-4-1-8.5-.4-12 2.2Z" />
+    <path d="M20 11v21M12 15h4M24 15h4" />
   </Icon>
 );
 const SettingsIcon = () => (
@@ -219,9 +241,23 @@ function SystemBar({ onExit, onSettings }: Pick<TitleScreenProps, "onExit" | "on
   );
 }
 
+/** 主菜单入口：剧情回廊、图鉴（有条目时，ADR-063）、结局收藏 */
+function MenuEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew }: TitleScreenProps) {
+  const t = useStrings();
+  return (
+    <>
+      {onGallery ? <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
+      {onCodex ? <MenuEntry icon={<CodexIcon />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
+      {onGallery && e && e.endingsTotal > 0 ? (
+        <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
+      ) : null}
+    </>
+  );
+}
+
 /** menu：封面左侧压暗，左栏作品名与竖排入口，左下探索度，右下「继续」（唐·宫阙设计稿） */
 function MenuTitle(props: TitleScreenProps) {
-  const { meta, onGallery, exploration: e, storylineCount, hasNew } = props;
+  const { meta, onGallery, exploration: e, storylineCount } = props;
   const s = useS();
   const t = useStrings();
   const info = metaLine(t, e, storylineCount);
@@ -233,12 +269,9 @@ function MenuTitle(props: TitleScreenProps) {
       <div style={s.menuLeft}>
         <h1 style={s.menuTitle}>{meta.title}</h1>
         {info ? <p style={s.menuMeta}>{info}</p> : null}
-        {onGallery ? (
+        {onGallery || props.onCodex ? (
           <nav aria-label={t.gallery} style={s.menuNav}>
-            <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} />
-            {e && e.endingsTotal > 0 ? (
-              <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
-            ) : null}
+            <MenuEntries {...props} />
           </nav>
         ) : null}
       </div>
@@ -256,7 +289,7 @@ function MenuTitle(props: TitleScreenProps) {
 
 /** poster：整幅封面，作品名居中压在上方，底部一排按钮与一行探索度 */
 function PosterTitle(props: TitleScreenProps) {
-  const { meta, onGallery, exploration: e, storylineCount, hasNew } = props;
+  const { meta, onGallery, exploration: e, storylineCount } = props;
   const s = useS();
   const t = useStrings();
   const info = metaLine(t, e, storylineCount);
@@ -271,12 +304,9 @@ function PosterTitle(props: TitleScreenProps) {
       </div>
       <div style={s.posterDock}>
         <ResumeBlock {...props} align="center" />
-        {onGallery ? (
+        {onGallery || props.onCodex ? (
           <div style={s.posterLinks}>
-            <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} />
-            {e && e.endingsTotal > 0 ? (
-              <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
-            ) : null}
+            <MenuEntries {...props} />
           </div>
         ) : null}
       </div>

@@ -1,4 +1,4 @@
-import type { PlayBeat, PlayBundle, PlayGallery } from "@actiwave/runtime-core";
+import type { PlayBeat, PlayBundle, PlayEntity, PlayGallery } from "@actiwave/runtime-core";
 import type { ThemeSpec } from "@actiwave/theme";
 
 /**
@@ -7,6 +7,7 @@ import type { ThemeSpec } from "@actiwave/theme";
  *
  * start → s1（第 2 拍后选择卡：A 跳 s2；B 跳 endB；C 需要信物，上锁）→ s2 → endA
  * cast：开局多一个选角画面（林照走主线，苏绾走一条从灯楼开始的短线）。
+ * codex：实体带图鉴资料（ADR-063），另加一件物品与一个词条（剧情里没出现，保持未收录）。
  */
 
 const svg = (body: string, w = 1280, h = 720) =>
@@ -75,7 +76,47 @@ export const EXTREME_THEME: ThemeSpec = {
   font: "display",
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean } = {}): PlayBundle {
+const TOKEN = svg(
+  `<rect width="400" height="400" fill="#1a1420"/>
+   <rect x="130" y="70" width="140" height="260" rx="18" fill="#c9a24a"/>
+   <rect x="150" y="90" width="100" height="220" rx="10" fill="none" stroke="#5a3b16" stroke-width="6"/>
+   <circle cx="200" cy="130" r="16" fill="#5a3b16"/>
+   <path d="M170,200h60M170,236h60M170,272h60" stroke="#5a3b16" stroke-width="8"/>`,
+  400,
+  400,
+);
+
+/** 图鉴资料（?codex=1）：人物有头衔、别称、小传与相关条目；物品与词条剧情里没出现 */
+const CODEX_PLAYER: Record<string, NonNullable<PlayEntity["player"]>> = {
+  lin: {
+    visible: true,
+    announce: true,
+    title: "金吾卫中郎将",
+    intro: "奉命巡夜，却收到一封没有署名的信。",
+    bio: "林照出身将门，十七岁入金吾卫，掌皇城夜禁。\n三年前上元夜，他在灯楼下错过了一个人，从此每年这一夜都自请巡城。",
+    aliases: ["林大人"],
+    related: ["su", "token"],
+  },
+  su: { visible: true, announce: true, title: "尚书府千金", intro: "写信的人。她知道灯楼上等着的是谁。", bio: "苏绾自幼随父在宫中走动，认得每一道侧门。", related: ["lin", "palace"] },
+  palace: { visible: true, announce: true, intro: "皇城正门，上元夜也不开。", bio: "守卫每两个时辰换一次岗，换岗时侧门有半盏茶的空当。" },
+  street: { visible: true, announce: true, intro: "上元夜的灯市，从宫门一直铺到灯楼下。" },
+  token: { visible: true, announce: true, title: "信物", intro: "金吾卫出入皇城的凭证。", bio: "铜胎鎏金，背面刻着持有人的名字。" },
+  lantern: { visible: true, announce: true, intro: "正月十五，一年里唯一不宵禁的夜晚。", related: ["street"] },
+};
+
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean } = {}): PlayBundle {
+  const entities: PlayEntity[] = [
+    { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
+    { id: "street", name: "灯市", type: "scene", portraitUrl: LANTERN_STREET },
+    { id: "lin", name: "林照", type: "character", portraitUrl: LIN, fullFrontUrl: LIN },
+    { id: "su", name: "苏绾", type: "character", portraitUrl: SU, fullFrontUrl: SU },
+    ...(options.codex
+      ? [
+          { id: "token", name: "金吾卫腰牌", type: "item" as const, portraitUrl: TOKEN },
+          { id: "lantern", name: "上元", type: "custom" as const },
+        ]
+      : []),
+  ];
   return {
     schemaVersion: 1,
     meta: {
@@ -84,12 +125,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       coverUrl: NIGHT_PALACE,
     },
     variables: [{ key: "token", type: "number", initial: 0 }],
-    codex: [
-      { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
-      { id: "street", name: "灯市", type: "scene", portraitUrl: LANTERN_STREET },
-      { id: "lin", name: "林照", type: "character", portraitUrl: LIN, fullFrontUrl: LIN },
-      { id: "su", name: "苏绾", type: "character", portraitUrl: SU, fullFrontUrl: SU },
-    ],
+    codex: options.codex ? entities.map((e) => ({ ...e, player: CODEX_PLAYER[e.id] })) : entities,
     storylines: [
       {
         id: "main",

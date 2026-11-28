@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import type { PlayProgress, SaveData } from "@actiwave/runtime-core";
+import { emptyProgress, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
 import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
@@ -10,6 +10,7 @@ import { GraphicsSheet } from "./sheet";
  * - theme：none（无主题，经典播放器）| extreme（极端自定义主题）| 任一预设 id（lingbo、ink、tang、steampunk、future…）
  * - lang：zh | en
  * - spoiler：hidden | names | open（回廊剧透档位）
+ * - codex=1：实体带图鉴资料（ADR-063），进度里预先看过 s1、s2（物品与词条保持未收录），苏绾已在图鉴里看过
  * - cast=1：开局多一个选角画面
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
@@ -38,9 +39,11 @@ const theme: ThemeSpec | undefined = picked && Object.keys(overrides).length > 0
 const locale = params.get("lang") === "en" ? "en" : "zh";
 const spoiler = (params.get("spoiler") ?? "names") as "hidden" | "names" | "open";
 
+const codex = params.get("codex") === "1";
+
 function memoryStorage(): SaveStorage {
   let save: SaveData | null = null;
-  let progress: PlayProgress | null = null;
+  let progress: PlayProgress | null = codex ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] } : null;
   return {
     load: () => save,
     save: (data) => void (save = data),
@@ -50,7 +53,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info" });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

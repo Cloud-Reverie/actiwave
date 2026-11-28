@@ -739,6 +739,59 @@ button.ghost {
   border-color: var(--wave);
 }
 
+/* 编辑面板「图鉴资料」(ADR-063) */
+.entity-player-section {
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+}
+
+.entity-player-section > summary {
+  cursor: pointer;
+}
+
+.entity-player-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.entity-player-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 8px;
+}
+
+.entity-player-body > .graph-panel-textarea {
+  margin-top: 0;
+}
+
+.entity-player-related {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.entity-player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.entity-player-chip > button {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
 /* 编辑面板槽位列表 */
 .entity-slot-section {
   border-top: 1px dashed var(--line);

@@ -8,6 +8,7 @@
 import type { PlayerTokens } from "@actiwave/theme";
 import { baseStyles } from "./base";
 import { choicesCompact, choicesStyles } from "./choices";
+import { codexCompact, codexStyles } from "./codex";
 import { endCompact, endStyles } from "./end";
 import { galleryStyles } from "./gallery";
 import { styleKit, type Styles } from "./kit";
@@ -21,7 +22,7 @@ import { titleCompact, titleStyles } from "./title";
 export { mergeStyles, styleKit, type StyleKit, type Styles } from "./kit";
 export { SYSTEM_STYLES } from "./system";
 
-const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, galleryStyles, settingsStyles];
+const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, galleryStyles, settingsStyles, codexStyles];
 
 export function makePlayerStyles(t: PlayerTokens): Styles {
   const kit = styleKit(t);
@@ -37,4 +38,5 @@ export const compactOverrides: Styles = {
   ...selectCompact,
   ...endCompact,
   ...settingsCompact,
+  ...codexCompact,
 };

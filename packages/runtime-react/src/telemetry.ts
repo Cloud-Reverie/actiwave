@@ -5,7 +5,7 @@
 import type { EngineCommand, EngineEvent } from "@actiwave/runtime-core";
 
 /** 播放器自己产生的事件;首屏加载时长由宿主量(它知道页面何时开始取数据) */
-export type PlayTelemetryType = "start" | "shot" | "choice" | "ending" | "gallery";
+export type PlayTelemetryType = "start" | "shot" | "choice" | "ending" | "gallery" | "codex";
 
 export interface PlayTelemetryEvent {
   type: PlayTelemetryType;

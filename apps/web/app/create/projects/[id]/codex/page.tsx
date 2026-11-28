@@ -450,6 +450,7 @@ function CodexContent() {
                       name: input.name,
                       profile: input.profile,
                       ...(input.visualPrompt !== undefined ? { visualPrompt: input.visualPrompt } : {}),
+                      ...(input.player !== undefined ? { player: input.player } : {}),
                     });
                     setSidePanel(null);
                   } catch (err) {

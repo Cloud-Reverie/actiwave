@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, type Beat } from "@actiwave/dsl";
-import { codexMatcher, codexState, playEntityPlayer } from "./codex";
+import { codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
 import type { PlayBundle, PlayEntity } from "./engine";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
@@ -101,6 +101,12 @@ describe("codexState（由已看过的拍推出收录）", () => {
   it("分类按人物、物品、地点、词条排列，没有条目的分类不出现", () => {
     const s = codexState(bundle(CODEX.filter((e) => e.type !== "item")), { seenBeats: [] });
     expect(s.categories.map((c) => c.type)).toEqual(["character", "scene", "custom"]);
+  });
+
+  it("新内容：已收录、没点开看过的条目", () => {
+    const s = codexState(bundle(CODEX), { seenBeats: ["s1#0"] });
+    expect([...codexNewIds(s, {})].sort()).toEqual(["gate", "jade", "lin", "su"]);
+    expect([...codexNewIds(s, { codexViewed: ["lin", "tower"] })].sort()).toEqual(["gate", "jade", "su"]);
   });
 
   it("旧包没有图鉴段：不启用、没有条目", () => {

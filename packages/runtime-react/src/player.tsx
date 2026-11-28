@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   checkpointFor,
+  codexNewIds,
+  codexState,
   deserialize,
   emptyProgress,
   hasNewEndings,
@@ -24,6 +26,7 @@ import { LayoutContext, usePlayerLayout } from "./layout";
 import { SYSTEM_STYLES } from "./styles";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
+import { CodexScreen } from "./screens/codex";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
 import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
@@ -37,6 +40,7 @@ import { viewOf, type Screen, type View } from "./view";
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
  * 剧情回廊(ADR-053)从标题菜单、结束画面、游戏内菜单进入,作品关闭回廊时三个入口都不显示。
+ * 图鉴(ADR-063)从标题菜单与游戏内菜单进入,浮在当前画面上;发布包没有图鉴条目时两个入口都不显示。
  * 逻辑全部委托 runtime-core 纯函数状态机;本组件只做指令渲染 + 存档 port 调用 + 输入转发。
  * 各页面在 ./screens(每页一个版式注册表,主题挑版式);本文件只留状态与接线。
  * 样式内联自包含(不依赖宿主 css);退出语义由 onExit 注入(站内=返回页面,未来原生壳=关闭应用)。
@@ -85,6 +89,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
   const t = useMemo(() => stringsFor(activeLocale), [activeLocale]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 图鉴浮层;focus 为打开时定位的条目 */
+  const [codexOpen, setCodexOpen] = useState<{ focus?: string } | null>(null);
   /** 游戏中点关闭：先确认（B1） */
   const [exitAsk, setExitAsk] = useState(false);
   const cancelExit = useCallback(() => setExitAsk(false), []);
@@ -262,6 +268,30 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
     }
   }, [emit, screen, storage]);
+
+  // 图鉴(ADR-063):收录由看过的拍推出;点开看过的条目记进进度,消「新内容」角标
+  const codex = useMemo(() => codexState(bundle, progress), [bundle, progress]);
+  const codexFresh = useMemo(() => codexNewIds(codex, progress), [codex, progress]);
+  const codexOn = codex.entries.length > 0;
+  const openCodex = useCallback(
+    (focus?: string) => {
+      emit([{ type: "codex" }]);
+      setCodexOpen({ focus });
+    },
+    [emit],
+  );
+  const closeCodex = useCallback(() => setCodexOpen(null), []);
+  const markCodexViewed = useCallback(
+    (id: string) => {
+      const cur = progressRef.current;
+      if (cur.codexViewed?.includes(id)) return;
+      const next = { ...cur, codexViewed: [...(cur.codexViewed ?? []), id] };
+      progressRef.current = next;
+      setProgress(next);
+      void Promise.resolve(storage.saveProgress?.(next)).catch(() => undefined);
+    },
+    [storage],
+  );
 
   /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
   const continueFromGallery = useCallback(() => {
@@ -441,6 +471,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           resume={hasSave ? resumeOf(savedAt, bundle) : null}
           hasNew={galleryOn && hasNewEndings(progress)}
           onSettings={() => setSettingsOpen(true)}
+          onCodex={codexOn ? () => openCodex() : undefined}
+          codexCount={codexOn ? { collected: codex.collected.size, total: codex.entries.length } : undefined}
+          codexNew={codexFresh.size > 0}
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
@@ -454,11 +487,13 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
           onToggleMute={() => updatePrefs({ muted: !muted })}
-          suspended={settingsOpen || exitAsk}
+          suspended={settingsOpen || exitAsk || Boolean(codexOpen)}
           voiceVolume={prefs.voiceVolume}
           onSettings={() => setSettingsOpen(true)}
           onExit={rewatch ? endRewatch : onExit ? () => setExitAsk(true) : undefined}
           onGallery={galleryOn && !rewatch ? openGallery : undefined}
+          onCodex={codexOn && !rewatch ? () => openCodex() : undefined}
+          codexNew={codexFresh.size > 0}
           onAdvance={() => send({ type: "ADVANCE" })}
           onVoiceActive={setVoiceActive}
           onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
@@ -487,6 +522,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
             onExit();
           }}
         />
+      ) : null}
+      {codexOpen && codexOn ? (
+        <CodexScreen state={codex} fresh={codexFresh} spoiler={normalizeGallery(bundle.gallery).spoiler} focus={codexOpen.focus} onView={markCodexViewed} onClose={closeCodex} />
       ) : null}
       {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {debug ? debug({ state, setVar }) : null}

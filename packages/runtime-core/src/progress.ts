@@ -25,6 +25,8 @@ export interface PlayProgress {
   seenBeats: string[];
   /** 上次打开剧情回廊的时间（ISO）：之后达成的结局在主菜单显示「新内容」角标（ADR-061）；旧进度缺省 */
   galleryOpenedAt?: string;
+  /** 在图鉴里点开看过的条目（实体 id，ADR-063）：已收录但没看过的条目显示「新内容」角标；旧进度缺省 */
+  codexViewed?: string[];
 }
 
 /** 有没有回廊里还没看过的新结局 */
@@ -55,7 +57,8 @@ export function normalizeProgress(input: unknown): PlayProgress {
     }
   }
   const galleryOpenedAt = typeof v.galleryOpenedAt === "string" ? { galleryOpenedAt: v.galleryOpenedAt } : {};
-  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats), ...galleryOpenedAt };
+  const codexViewed = Array.isArray(v.codexViewed) ? { codexViewed: strings(v.codexViewed) } : {};
+  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats), ...galleryOpenedAt, ...codexViewed };
 }
 
 /** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
@@ -75,6 +78,7 @@ export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayP
     checkpoints: { ...other.checkpoints, ...primary.checkpoints },
     seenBeats: union(primary.seenBeats, other.seenBeats),
     ...latest(primary.galleryOpenedAt, other.galleryOpenedAt),
+    ...(primary.codexViewed || other.codexViewed ? { codexViewed: union(primary.codexViewed ?? [], other.codexViewed ?? []) } : {}),
   };
 }
 

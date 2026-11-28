@@ -113,6 +113,15 @@ describe("recordProgress", () => {
     expect(mergeProgress(emptyProgress(), emptyProgress())).not.toHaveProperty("galleryOpenedAt");
   });
 
+  it("图鉴看过的条目：读入只留字符串，合并取并集，旧进度缺省（ADR-063）", () => {
+    const p = emptyProgress();
+    expect(normalizeProgress({ ...p, codexViewed: ["lin", 3, "jade"] }).codexViewed).toEqual(["lin", "jade"]);
+    expect(normalizeProgress(p)).not.toHaveProperty("codexViewed");
+    expect(mergeProgress({ ...p, codexViewed: ["lin"] }, { ...p, codexViewed: ["jade", "lin"] }).codexViewed).toEqual(["lin", "jade"]);
+    expect(mergeProgress({ ...p, codexViewed: ["lin"] }, p).codexViewed).toEqual(["lin"]);
+    expect(mergeProgress(p, p)).not.toHaveProperty("codexViewed");
+  });
+
   it("结局只记首次达成时间，重玩累积", () => {
     const b = bundle();
     const first = play(b, [ADV, { type: "SELECT_OPTION", optionId: "optB" }, ADV, ADV]).progress;

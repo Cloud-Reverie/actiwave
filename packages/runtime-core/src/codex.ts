@@ -111,3 +111,9 @@ export function codexState(bundle: PlayBundle, progress: Pick<PlayProgress, "see
   const categories = CODEX_CATEGORIES.map((type) => ({ type, entries: entries.filter((e) => e.entity.type === type) })).filter((c) => c.entries.length > 0);
   return { enabled, entries, collected, categories };
 }
+
+/** 已收录、还没在图鉴里点开看过的条目（「新内容」角标） */
+export function codexNewIds(state: CodexState, progress: Pick<PlayProgress, "codexViewed">): Set<string> {
+  const viewed = new Set(progress.codexViewed ?? []);
+  return new Set([...state.collected].filter((id) => !viewed.has(id)));
+}

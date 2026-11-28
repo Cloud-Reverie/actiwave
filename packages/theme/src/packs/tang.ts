@@ -190,7 +190,7 @@ export const tangPack = definePack({
       ],
     },
   },
-  kit: { title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" },
+  kit: { title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", codex: "book", ending: "seal" },
   note: "取唐代宫殿建筑与织物纹样。宝相花是隋唐盛行的组合花纹，把莲花、牡丹等花形归纳成放射对称的团花；卷草纹以波状茎蔓连续延展，日本称「唐草」；名牌与播放器按钮两端是如意云头；播放器的新内容角标是梅花，面板做成卷轴；背景是庑殿顶与鸱尾的宫殿剪影，参照现存唐代木构佛光寺东大殿（857 年）的屋面比例。配色取朱漆、金饰与深色木构。",
   sources: [
     "田自秉、吴淑生、田青《中国纹样史》，高等教育出版社，2003（隋唐纹样：宝相花、卷草纹）",

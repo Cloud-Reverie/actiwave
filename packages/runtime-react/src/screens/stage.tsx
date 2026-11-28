@@ -90,6 +90,15 @@ export function GalleryIcon() {
   );
 }
 
+/** 图鉴图标（HUD，ADR-063）：一本翻开的书，与回廊图标同规格 */
+export function CodexIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ display: "block", margin: "auto" }}>
+      <path d="M8,4.6C6.4,3.4 4,3.1 2,3.6v8.8c2,-0.5 4.4,-0.2 6,1c1.6,-1.2 4,-1.5 6,-1V3.6c-2,-0.5 -4.4,-0.2 -6,1zM8,4.6v8.8" style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round" }} />
+    </svg>
+  );
+}
+
 /** 设置图标（HUD，A8）：与回廊图标同规格 */
 export function SettingsIcon() {
   return (

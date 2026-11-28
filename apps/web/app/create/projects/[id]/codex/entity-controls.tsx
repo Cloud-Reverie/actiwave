@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  useCreatorCodex,
   useCreatorCodexSetAnchor,
   useCreatorCodexSetSlot,
   useCreatorImageset,
@@ -13,7 +14,7 @@ import {
   type CodexEntityInfo,
 } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
-import { VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { VISUAL_SLOT_TEMPLATES, type EntityPlayer } from "@actiwave/dsl";
 import Link from "next/link";
 import { ConflictReview } from "@/components/conflict-review";
 import { Modal } from "@/components/modal";
@@ -26,6 +27,14 @@ import { VoicePicker } from "@/components/voice-picker";
 import { useAssetDrop } from "@/lib/asset-drag";
 import type { ReactNode } from "react";
 import { TERMS } from "@/lib/terms";
+import {
+  CodexPlayerFields,
+  playerDraftError,
+  playerDraftOf,
+  playerOfDraft,
+  samePlayer,
+  type PlayerDraft,
+} from "./codex-player";
 /** 实体卡表单:新建可选类型;编辑态带 AI 触点(简介扩写 SSE / 槽位级生成与换图,ADR-025)。
  *  AI 产出一律先进表单草稿(可改再存),不直接落库——AI 是副驾不是自动驾驶。
  *  生图 prompt 由 server 端 imageset skill 渲染(ADR-020 配置,admin 可改);前端只选槽位。
@@ -54,6 +63,8 @@ export function EntityControls({
     profile: string;
     /** 外观描述(visual.prompt);只在编辑已有实体时提交 */
     visualPrompt?: string;
+    /** 图鉴资料(ADR-063);只在编辑已有实体时提交,null=清除 */
+    player?: EntityPlayer | null;
     baseRevision?: number;
   }) => void;
 }) {
@@ -64,15 +75,21 @@ export function EntityControls({
   const [name, setName] = useState(initial?.name ?? "");
   const [profile, setProfile] = useState(initial?.profile ?? "");
   const [visualPrompt, setVisualPrompt] = useState(initial?.visualPrompt ?? "");
+  const [player, setPlayer] = useState<PlayerDraft>(() => playerDraftOf(initial?.player));
   const baseline = useRef({
     name: initial?.name ?? "",
     profile: initial?.profile ?? "",
     visualPrompt: initial?.visualPrompt ?? "",
+    player: playerDraftOf(initial?.player),
   });
+  const playerError = playerDraftError(player);
+  // 相关条目的候选:同项目的其他实体(与页面同一份查询缓存)
+  const codexList = useCreatorCodex(projectId).data?.entities ?? [];
   const dirty =
     name !== baseline.current.name ||
     profile !== baseline.current.profile ||
-    visualPrompt !== baseline.current.visualPrompt;
+    visualPrompt !== baseline.current.visualPrompt ||
+    !samePlayer(player, baseline.current.player);
   useUnsavedChanges(dirty);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -594,6 +611,16 @@ export function EntityControls({
           </span>
         </label>
       )}
+      {initial && (
+        <CodexPlayerFields
+          value={player}
+          onChange={setPlayer}
+          type={initial.type}
+          self={initial.slug}
+          entities={codexList}
+        />
+      )}
+      {initial && playerError && <p className="form-error">{playerError}</p>}
       {(error || aiError) && <p className="form-error">{error ?? aiError}</p>}
       {initial && (error ?? aiError)?.includes("其他会话") && (
         <ConflictReview
@@ -605,10 +632,16 @@ export function EntityControls({
           }
           onReload={(latest) => {
             formRevision.current = latest.revision;
-            baseline.current = { name: latest.name, profile: latest.profile, visualPrompt: latest.visualPrompt ?? "" };
+            baseline.current = {
+              name: latest.name,
+              profile: latest.profile,
+              visualPrompt: latest.visualPrompt ?? "",
+              player: playerDraftOf(latest.player),
+            };
             setName(latest.name);
             setProfile(latest.profile);
             setVisualPrompt(latest.visualPrompt ?? "");
+            setPlayer(playerDraftOf(latest.player));
           }}
           onRebase={(latest) => {
             formRevision.current = latest.revision;
@@ -619,13 +652,14 @@ export function EntityControls({
         <button
           type="button"
           className="graph-btn primary"
-          disabled={busy || !name.trim()}
+          disabled={busy || !name.trim() || Boolean(initial && playerError)}
           onClick={() =>
             onSubmit({
               type: type as "character",
               name: name.trim(),
               profile: profile.trim(),
               ...(initial ? { visualPrompt: visualPrompt.trim() } : {}),
+              ...(initial && !samePlayer(player, baseline.current.player) ? { player: playerOfDraft(player) } : {}),
               baseRevision: formRevision.current,
             })
           }

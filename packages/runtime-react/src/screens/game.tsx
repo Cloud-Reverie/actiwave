@@ -8,7 +8,8 @@ import { Ambience, useBreath } from "./ambience";
 import { Choices } from "./choices";
 import { gameKeyAction } from "./keys";
 import { SelectScreen } from "./select";
-import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
+import { afterPaint, Backdrop, BLACK_MS, CodexIcon, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
+import { NewBadge } from "./badge";
 import { Subtitle } from "./subtitle";
 
 /**
@@ -24,6 +25,8 @@ export function GameScreen({
   onToggleMute,
   onExit,
   onGallery,
+  onCodex,
+  codexNew = false,
   onAdvance,
   onVoiceActive,
   onSelectOption,
@@ -45,6 +48,10 @@ export function GameScreen({
   onToggleMute: () => void;
   onExit?: () => void;
   onGallery?: () => void;
+  /** 打开图鉴（ADR-063）；作品没有图鉴条目时不传 */
+  onCodex?: () => void;
+  /** 图鉴里有新收录、还没看过的条目：图标上显示新内容角标 */
+  codexNew?: boolean;
   onAdvance: () => void;
   /** 配音开始/结束(父级据此压低 BGM) */
   onVoiceActive?: (active: boolean) => void;
@@ -386,6 +393,16 @@ export function GameScreen({
           {onGallery ? (
             <button type="button" style={s.iconBtn} title={t.galleryOpen} aria-label={t.galleryOpen} onClick={onGallery}>
               <GalleryIcon />
+            </button>
+          ) : null}
+          {onCodex ? (
+            <button type="button" style={{ ...s.iconBtn, position: "relative" }} title={t.codexOpen} aria-label={t.codexOpen} onClick={onCodex}>
+              <CodexIcon />
+              {codexNew ? (
+                <span style={{ position: "absolute", top: 2, right: 2, display: "flex" }}>
+                  <NewBadge size={10} />
+                </span>
+              ) : null}
             </button>
           ) : null}
           {onSettings ? (

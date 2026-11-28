@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，
- * 另有选角画面（cast=1）与带结局信息的结局画面（ending=info，ADR-063）。
+ * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）与图鉴（codex=1：带入口的标题画面与图鉴页），后两项见 ADR-063。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -21,8 +21,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏" },
-  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴" },
+  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -123,6 +123,22 @@ for (const theme of THEMES) {
         await advance(page);
         await expect(page.getByText("灯火可亲").first()).toBeVisible();
         await shoot(page, `${id}-ending-info`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 图鉴（ADR-063）：三种标题页都有入口；sidebar 与 book（唐·宫阙）两种图鉴页
+      test(`player ${id} codex`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&codex=1`);
+        const entry = page.getByRole("button", { name: LABEL[lang].codex });
+        await expect(entry).toBeVisible();
+        await shoot(page, `${id}-codex-title`, failures);
+        await entry.click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shoot(page, `${id}-codex`, failures);
         expect(failures).toEqual([]);
       });
 
