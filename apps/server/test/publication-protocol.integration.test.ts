@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cAssets, cAssetFiles, cBlobs, cCodexEntities, cProjects, cProjectVersions, cShots, cVersionFiles } from '@actiwave/db';
+import { cAssets, cAssetFiles, cBlobs, cCodexEntities, cProjects, cProjectVersions, cShots, cStoryboardMaps, cVersionFiles } from '@actiwave/db';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
 import { ProjectsRepository } from '../src/modules/projects/projects.repository';
@@ -164,6 +164,15 @@ it('回响(ADR-063 C7):说话人须是人物;进发布包;改编后指向新实�
  const role=(await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId,target))).find(r=>r.name==='角色')!.slug;
  const [copiedShot]=await db.select().from(cShots).where(eq(cShots.projectId,target));
  expect(role).not.toBe(entity);expect((copiedShot!.doc as any).echoes).toEqual([{speaker:role,text:'灯楼下,我等过你。'}]);
+});
+it('画卷背景(ADR-063 C9):改编后背景指向复制出的新资产',async()=>{
+ expect((await request('PATCH','/storylines/main',{backdrop:{landscape:{assetId:asset}}})).statusCode).toBe(200);
+ expect((await publish()).statusCode).toBe(201);
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const [line]=await db.select().from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId,target));
+ const [copiedAsset]=await db.select().from(cAssets).where(eq(cAssets.projectId,target));
+ expect(line!.backdrop).toEqual({landscape:{assetId:copiedAsset!.id}});expect(copiedAsset!.id).not.toBe(asset);
+ const play=await app.inject({method:'GET',url:`/api/creator/projects/${target}/playdata`,headers:other});expect(play.json().storylines[0].backdrop.landscape).toEqual(expect.any(String));
 });
 it('待机画面(ADR-063 C8):改编后片段引用的拍与锚定拍一起指向新拍',async()=>{
  const card={id:'card_idle',anchorBeat:'beat_original',narration:'',options:[{id:'o1',label:'进',effects:[]},{id:'o2',label:'退',effects:[]}],idle:{clips:[{src:{beat:'beat_original'},from:0.5,to:2}]}};

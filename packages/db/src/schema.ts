@@ -241,6 +241,9 @@ export const cCodexEntities = pgTable(
   (t) => [uniqueIndex("c_codex_project_slug").on(t.projectId, t.slug)],
 );
 
+/** 剧情线画卷背景的资产引用(形状同 @actiwave/dsl StorylineBackdrop;db 不依赖 dsl,这里只写类型) */
+export interface StorylineBackdropRef { landscape: { assetId: string }; portrait?: { assetId: string } }
+
 /** 剧情流分支图(ADR-028):一线一行 (project_id, storyline_slug);doc = Graph。
  *  旧数据(一项目一行)迁移 0013 归一 storyline_slug='main'。
  *  layout = 画布视图态(节点坐标/边出发点偏好),与内容(doc)分列(ADR-016);
@@ -256,6 +259,8 @@ export const cStoryboardMaps = pgTable(
     title: text("title").notNull().default("主线"),
     doc: jsonb("doc").notNull(),
     layout: jsonb("layout"),
+    /** 画卷背景(ADR-063 C9):回廊底层全景,外观,与 doc 分列;null=没有,回廊退回纹样包全景或封面虚化 */
+    backdrop: jsonb("backdrop").$type<StorylineBackdropRef>(),
     version: integer("version").notNull().default(1),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -350,7 +355,8 @@ export interface PublicationSource {
   project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; theme?: unknown; codexLabels?: unknown };
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
   shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
-  storylines: Array<{ slug: string; title: string; doc: unknown; version: number }>;
+  /** backdrop:画卷背景(ADR-063 C9 起写入) */
+  storylines: Array<{ slug: string; title: string; doc: unknown; version: number; backdrop?: StorylineBackdropRef }>;
   assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
   files: Array<{ assetId: string; slot: string; blobId: string }>;
 }

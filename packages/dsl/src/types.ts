@@ -513,6 +513,19 @@ export const Storyline = z.object({
 });
 export type Storyline = z.infer<typeof Storyline>;
 
+/**
+ * 剧情线画卷背景(ADR-063 C9):回廊底层全景,横版必有、竖版可选。属于外观,不在分支图里,
+ * 和画布排布一样随剧情线单独存;剧本导入导出原样带上(不属于目标作品的资产去掉)。
+ */
+export const StorylineBackdrop = z.object({ landscape: AssetRef, portrait: AssetRef.optional() }).strict();
+export type StorylineBackdrop = z.infer<typeof StorylineBackdrop>;
+/** 生成尺寸(D3):横版 2048×576,竖版 576×2048 */
+export const BACKDROP_SIZE = {
+  landscape: { width: 2048, height: 576 },
+  portrait: { width: 576, height: 2048 },
+} as const;
+export type BackdropOrientation = keyof typeof BACKDROP_SIZE;
+
 /** 选角卡候选行:人物实体(立绘取 visual 槽位)+ 简介(缺省用实体卡 profile)+ 绑定的剧情流 */
 export const SelectionCandidate = z.object({
   character: EntityId,

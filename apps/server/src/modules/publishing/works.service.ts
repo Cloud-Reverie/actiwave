@@ -111,7 +111,7 @@ export class WorksService {
           checkReferences(v);
         }
       };
-      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => checkReferences(s.doc));
+      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => checkReferences(s.doc)); source.storylines.forEach(l => checkReferences(l.backdrop));
       const project = transform.rewrite(source.project);
       const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
         style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
@@ -142,7 +142,9 @@ export class WorksService {
       }
       for (const card of source.codex) await tx.insert(cCodexEntities).values({ projectId, slug: transform.idOf(card.slug), type: card.type, name: card.name, doc: transform.rewrite(card.doc) });
       for (const shot of source.shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: transform.rewrite(shot.doc) });
-      for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1 });
+      // 画卷背景(ADR-063 C9)随剧情线复制,资产 id 换成复制出的新资产
+      for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1,
+        ...(line.backdrop ? { backdrop: transform.rewrite(line.backdrop) } : {}) });
       return { projectId };
     });
   }

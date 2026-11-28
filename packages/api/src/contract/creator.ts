@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -640,6 +640,12 @@ export const creatorVariableUsageEndpoint = defineEndpoint({
 // ---------- 剧情流与选角卡(ADR-028) ----------
 
 /** 剧情流视图(项目画布剧情流卡;shotCount=图中 shot/ending 节点数,主角集面板用于识别空线) */
+/** 画卷背景里的一张图:资产与地址(资产不可用时地址为 null,播放器不带) */
+const BackdropImageSchema = z.object({ assetId: z.string(), url: z.string().nullable() });
+/** 剧情线画卷背景(ADR-063 C9)的创作端视图 */
+export const StorylineBackdropViewSchema = z.object({ landscape: BackdropImageSchema, portrait: BackdropImageSchema.optional() });
+export type StorylineBackdropView = z.infer<typeof StorylineBackdropViewSchema>;
+
 export const StorylineSummarySchema = z.object({
   slug: z.string(),
   title: z.string(),
@@ -649,6 +655,8 @@ export const StorylineSummarySchema = z.object({
   endingCount: z.number().int().min(0).optional(),
   /** 从开始往后第一个有首帧的分镜缩略图(作品结构画布剧情线卡) */
   thumbUrl: z.string().nullable().optional(),
+  /** 画卷背景(ADR-063 C9);没有时 null */
+  backdrop: StorylineBackdropViewSchema.nullable().optional(),
 });
 export type StorylineSummary = z.infer<typeof StorylineSummarySchema>;
 
@@ -657,10 +665,14 @@ export const StorylineCreateSchema = z.object({
 });
 export type StorylineCreateInput = z.infer<typeof StorylineCreateSchema>;
 
-export const StorylineRenameSchema = z.object({
-  title: z.string().trim().min(1, "标题不能为空").max(200),
-});
-export type StorylineRenameInput = z.infer<typeof StorylineRenameSchema>;
+/** 修改剧情流:改名、设画卷背景(ADR-063 C9,null 清除);至少带一项 */
+export const StorylineUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1, "标题不能为空").max(200).optional(),
+    backdrop: StorylineBackdrop.nullable().optional(),
+  })
+  .refine((v) => v.title !== undefined || v.backdrop !== undefined, { message: "没有要修改的内容" });
+export type StorylineUpdateInput = z.infer<typeof StorylineUpdateSchema>;
 
 /** 选角卡视图/保存体(dsl ProjectSelection 同构;null=清除) */
 export const SelectionCandidateSchema = z.object({
@@ -722,17 +734,17 @@ export const creatorStorylineCreateEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
-export const creatorStorylineRenameEndpoint = defineEndpoint({
+export const creatorStorylineUpdateEndpoint = defineEndpoint({
   method: "PATCH",
   path: "/api/creator/projects/{id}/storylines/{slug}",
-  summary: "重命名剧情流",
+  summary: "修改剧情流:改名、设或清除画卷背景(背景图须是本作已采纳、已就绪的图片)",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), slug: z.string() },
-  body: StorylineRenameSchema,
+  body: StorylineUpdateSchema,
   response: StorylineSummarySchema,
   successStatus: 200,
-  extraErrors: { 404: "作品或剧情流不存在(或不属于你)" },
+  extraErrors: { 400: "画卷背景的图片不存在、不属于本作品、尚未就绪或未采纳", 404: "作品或剧情流不存在(或不属于你)" },
 });
 
 export const creatorStorylineDeleteEndpoint = defineEndpoint({
@@ -888,7 +900,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectDeleteEndpoint,
   creatorStorylinesEndpoint,
   creatorStorylineCreateEndpoint,
-  creatorStorylineRenameEndpoint,
+  creatorStorylineUpdateEndpoint,
   creatorStorylineDeleteEndpoint,
   creatorSelectionSaveEndpoint,
   creatorPlaydataEndpoint,

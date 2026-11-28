@@ -61,7 +61,7 @@ export class ScriptService {
       const graph = Graph.safeParse(l.doc);
       if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
       const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
-      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}) };
+      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
     });
     return exportScript({ project: this.infoOf(row), codex, storylines, shots }, new Date().toISOString());
   }
@@ -98,7 +98,7 @@ export class ScriptService {
         codex: source.codex.map((c) => parse<EntityCard>(EntityCard, c.doc, `实体「${c.name}」`)),
         storylines: source.storylines.map((l) => {
           const layout = bundle.storylines.find((b) => b.id === l.slug)?.layout;
-          return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}) };
+          return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
         }),
         shots: source.shots.map((s) => parse<Shot>(Shot, s.doc, `分镜「${s.title ?? s.slug}」`)),
       },
@@ -238,6 +238,7 @@ export class ScriptService {
         title: line.title,
         doc: line.graph,
         ...(r.layouts[i] ? { layout: r.layouts[i] } : {}),
+        ...(line.backdrop ? { backdrop: line.backdrop } : {}),
       });
     }
   }

@@ -140,6 +140,19 @@ for (const theme of THEMES) {
         expect(failures).toEqual([]);
       });
 
+      // 剧情线画卷背景（ADR-063 C9）：回廊优先用本线自己的全景（试衣间借蒸汽朋克的图），竖屏用竖版
+      test(`player ${id} line-backdrop`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&backdrop=line`);
+        await page.getByRole("button", { name: new RegExp(`^${LABEL[lang].gallery}`) }).click();
+        await expect(page.locator("[data-panorama]")).toHaveCount(1);
+        await shoot(page, `${id}-line-backdrop`, failures);
+        expect(failures).toEqual([]);
+      });
+
       // 回响（ADR-063 C7）：结局页多一个「聆听回响」；面板里一句有配音（语音条）、一句只有文字
       test(`player ${id} echoes`, async ({ page }) => {
         test.setTimeout(60_000);

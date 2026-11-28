@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { StorylineBackdrop } from "@actiwave/dsl";
 import { api } from "./client";
 import type {
   AdminCreateUserInput,
@@ -309,7 +310,16 @@ export function useCreateStoryline(id: string) {
 export function useRenameStoryline(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { slug: string; title: string }) => api.creatorRenameStoryline(id, input.slug, { title: input.title }),
+    mutationFn: (input: { slug: string; title: string }) => api.creatorUpdateStoryline(id, input.slug, { title: input.title }),
+    onSuccess: () => invalidateStorylines(qc, id),
+  });
+}
+
+/** 设或清除剧情线画卷背景(ADR-063 C9) */
+export function useStorylineBackdrop(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { slug: string; backdrop: StorylineBackdrop | null }) => api.creatorUpdateStoryline(id, input.slug, { backdrop: input.backdrop }),
     onSuccess: () => invalidateStorylines(qc, id),
   });
 }

@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-104),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-105),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -110,6 +110,7 @@
 | P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 已修复:`.graph-btn.ghost` 收回自然宽与上边距(2026-11-28) |
 | P-103 | Web UI 与 React Flow | `.graph-panel-row` 是两列 grid:组件类单写在它前面会被盖掉,写 flex 属性不生效,第三个子元素掉到下一行 | 现行 |
 | P-104 | 播放器与导出 | 形状按钮(`PlayerButton` 非 rounded 取值)只用 `shapedStyle` 的尺寸,不写高度会被压成细条;rounded 主题下看不出来 | 现行 |
+| P-105 | Web UI 与 React Flow | 只在 effect 清理函数里置 false 的挂载标记,开发模式 StrictMode 挂载、卸载、再挂载后一直是 false,异步结果全被丢掉;生产里看不出来 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -590,6 +591,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:对白编辑行「说话人 | 台词 | ✕」的「✕」掉到下一行;选择卡选项首行「序号 | 文案 | ✕」同样;选择卡效果行排成 2×2。
 - 根因:`canvas.css` 的 `.graph-panel-row` 是 `display: grid; grid-template-columns: 1fr 1fr`。①`.beat-line-edit` 写了三列,但它在同文件里排在 `.graph-panel-row` 前面,同优先级被盖回两列;②选择卡的 `.choice-fx-row`、`.choice-opt-no` 写的是 `flex`、`flex-shrink`,父元素是 grid,这些属性从 2026-09 起就没生效过。
 - 对策:在 `.graph-panel-row` 上换排法时用复合选择器(如 `.graph-panel-row.beat-line-edit`、`.graph-panel-row.choice-opt-head`),并显式写 `display` / `grid-template-columns`;写完看一眼计算样式。已修对白行与选项首行;效果行仍是 2×2(变量名较长,单行会截得更短),要改单行另议。
+
+#### P-105 · 挂载标记只在清理时置 false,开发模式下一直是 false(2026-11-28)
+- 现象:C9 画卷背景本地试用时,生成任务已经就绪(轮询拿到了地址),面板却一直停在「生成中」。对白配音、回响配音面板同样写法,开发模式下配音完成后不会写进草稿。
+- 根因:写成 `useEffect(() => () => void (alive.current = false), [])`,`useRef(true)` 只在首次渲染赋值。开发模式 StrictMode 会挂载、卸载、再挂载一次组件,第一次卸载把标记置成 false,再挂载时没人置回 true,之后所有 `if (!alive.current) return` 都提前返回。生产构建不重复挂载,所以线上正常、本地坏。
+- 对策:挂载时置 true、卸载时置 false:`useEffect(() => { alive.current = true; return () => void (alive.current = false); }, [])`。异步回填类面板在本地至少走通一次完成后的路径(生成可用桩替代)。
 
 ### 播放器与导出
 

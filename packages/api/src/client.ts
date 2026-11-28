@@ -57,7 +57,7 @@ import {
   beatVideopromptSetEndpoint,
   creatorStorylinesEndpoint,
   creatorStorylineCreateEndpoint,
-  creatorStorylineRenameEndpoint,
+  creatorStorylineUpdateEndpoint,
   creatorStorylineDeleteEndpoint,
   creatorSelectionSaveEndpoint,
   castSaveEndpoint, type CastSaveInput,
@@ -175,7 +175,7 @@ import {
   type CodexAnchorSetInput,
   type ShotDetail,
   type StorylineCreateInput,
-  type StorylineRenameInput,
+  type StorylineUpdateInput,
   type StorylinesView,
   type StorylineSummary,
   type ProjectSelection,
@@ -217,6 +217,10 @@ import {
   echoVoiceBatchEndpoint,
   EchoVoiceBatchResultSchema,
   type EchoVoiceBatchResult,
+  storylineBackdropGenerateEndpoint,
+  BackdropGenerateResultSchema,
+  type BackdropGenerateInput,
+  type BackdropGenerateResult,
   voicePreviewEndpoint,
   VoiceBatchResultSchema,
   type VoiceBatchResult,
@@ -578,8 +582,9 @@ export const api = {
     request("POST", fillPath(creatorStorylineCreateEndpoint.path, { id }), input).then((d) =>
       StorylineSummarySchema.parse(d),
     ),
-  creatorRenameStoryline: (id: string, slug: string, input: StorylineRenameInput): Promise<StorylineSummary> =>
-    request("PATCH", fillPath(creatorStorylineRenameEndpoint.path, { id, slug }), input).then((d) =>
+  /** 修改剧情流:改名、设或清除画卷背景(ADR-063 C9) */
+  creatorUpdateStoryline: (id: string, slug: string, input: StorylineUpdateInput): Promise<StorylineSummary> =>
+    request("PATCH", fillPath(creatorStorylineUpdateEndpoint.path, { id, slug }), input).then((d) =>
       StorylineSummarySchema.parse(d),
     ),
   creatorDeleteStoryline: (id: string, slug: string): Promise<{ ok: boolean }> =>
@@ -797,6 +802,9 @@ export const api = {
   /** 回响配音(ADR-063 C7):按已保存的结局分镜逐条建音频任务 */
   creatorGenerateEchoVoices: (id: string, shotId: string, echoes: number[]): Promise<EchoVoiceBatchResult> =>
     request("POST", fillPath(echoVoiceBatchEndpoint.path, { id, shotId }), { echoes }).then((d) => EchoVoiceBatchResultSchema.parse(d)),
+  /** 画卷背景生成(ADR-063 C9):建图片任务,返回资产 id 与拼好的提示词 */
+  creatorGenerateBackdrop: (id: string, slug: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
+    request("POST", fillPath(storylineBackdropGenerateEndpoint.path, { id, slug }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),

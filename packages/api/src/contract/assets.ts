@@ -558,6 +558,28 @@ export const echoVoiceBatchEndpoint = defineEndpoint({
   extraErrors: { 400: "回响不存在或缺音色(整批未受理)", 403: "预算不足(整批未受理)" },
 });
 
+/** 画卷背景生成(ADR-063 C9):横版 2048×576 或竖版 576×2048;note 是作者补充,拼在提示词后面 */
+export const BackdropGenerateSchema = z.object({
+  orientation: z.enum(["landscape", "portrait"]),
+  note: z.string().trim().max(200).optional(),
+});
+export type BackdropGenerateInput = z.infer<typeof BackdropGenerateSchema>;
+export const BackdropGenerateResultSchema = z.object({ assetId: z.string().uuid(), prompt: z.string() });
+export type BackdropGenerateResult = z.infer<typeof BackdropGenerateResultSchema>;
+
+export const storylineBackdropGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/storylines/{slug}/backdrop",
+  summary: "生成剧情线画卷背景:按作品画风与本线概要拼提示词,建图片任务(完成后由创作端采纳并设为本线背景)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: BackdropGenerateSchema,
+  response: BackdropGenerateResultSchema,
+  successStatus: 201,
+  extraErrors: { 403: "预算不足", 404: "作品或剧情流不存在(或不属于你)" },
+});
+
 export const VoicePreviewSchema = z.object({ voice: z.string().regex(/^minimax:[\w ()\-.]{1,80}$/) });
 
 export const voicePreviewEndpoint = defineEndpoint({
@@ -581,6 +603,7 @@ export const assetEndpoints = [
   assetRetryEndpoint,
   voiceBatchEndpoint,
   echoVoiceBatchEndpoint,
+  storylineBackdropGenerateEndpoint,
   voicePreviewEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,

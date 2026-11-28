@@ -31,9 +31,9 @@ import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots } from "@actiwave/db";
-import { AssetBatchSchema, EchoVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { EntityCard, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
+import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
@@ -51,6 +51,10 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
+import { backdropPrompt, lineContext, lineShotOrder } from "./backdrop-prompt";
+
+/** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
+export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 
@@ -741,6 +745,44 @@ export class AssetsService implements OnModuleInit {
     };
   }
 
+  /**
+   * 剧情线画卷背景(ADR-063 C9):按作品画风与本线概要拼提示词,建一张图片任务(横版 2048×576 或竖版 576×2048)。
+   * 生成完成后由创作端采纳并设为本线背景;不自动挂上,作者可以对比几次结果再选。
+   */
+  async generateBackdrop(user: AuthUser, projectId: string, slug: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> {
+    await this.assertOwnedProject(user, projectId);
+    const [project] = await db.select({ title: cProjects.title, synopsis: cProjects.synopsis, stylePrompt: cProjects.stylePrompt }).from(cProjects).where(eq(cProjects.id, projectId));
+    const [line] = await db.select({ title: cStoryboardMaps.title, doc: cStoryboardMaps.doc }).from(cStoryboardMaps)
+      .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)));
+    if (!project || !line) throw new NotFoundException("剧情流不存在(或不属于你)");
+    const graph = Graph.safeParse(line.doc);
+    const shotIds = graph.success ? lineShotOrder(graph.data) : [];
+    const shots = shotIds.length
+      ? (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds))))
+          .flatMap((r) => { const ws = parseWallShot(r); return ws ? [ws.shot] : []; })
+      : [];
+    const codex = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+    const prompt = backdropPrompt({
+      orientation: input.orientation,
+      title: project.title,
+      synopsis: project.synopsis,
+      stylePrompt: project.stylePrompt,
+      lineTitle: line.title,
+      ...(graph.success ? lineContext(graph.data, shots, codex) : { summaries: [], scenes: [] }),
+      note: input.note,
+    });
+    const size = BACKDROP_SIZE[input.orientation];
+    const row = await this.acceptAsset({
+      projectId,
+      kind: "image",
+      status: "pending",
+      createdBy: user.id,
+      provenance: { prompt, skill: BACKDROP_SKILL, width: size.width, height: size.height, storyline: slug, storylineTitle: line.title, orientation: input.orientation },
+    }, assetGenerateJob);
+    return { assetId: row.id, prompt };
+  }
+
   /** 音色试听(ADR-058):用一句固定台词合成,和配音同一条路由与计费 */
   async previewVoice(user: AuthUser, projectId: string, voice: string): Promise<{ id: string }> {
     await this.assertOwnedProject(user, projectId);
@@ -1081,11 +1123,14 @@ export class AssetsService implements OnModuleInit {
     if (anchorTarget && !items.some((i) => i.slot === anchorVariant && i.ext)) throw new BadRequestException("候选中没有这一张");
     const video = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
     const videoName = video.beatId ? `视频·${video.shotId ?? '?'} 拍${video.beatId.replace(/^beat[-_]?/i, '')}` : '视频';
+    // 画卷背景(ADR-063 C9):素材库里按线名与横竖版命名
+    const backdrop = (row.provenance ?? {}) as { storylineTitle?: string; orientation?: string };
+    const backdropName = backdrop.orientation ? `画卷背景·${backdrop.storylineTitle ?? ''}·${backdrop.orientation === 'portrait' ? '竖版' : '横版'}` : null;
     const adopted = await db.transaction(async tx => {
       await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
       const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
       if (!current || current.status !== 'ready') throw new ConflictException('资产已改变,请刷新');
-      const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : null, ...(beatFrame ? { meta: pickedMeta() } : {}), updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
+      const [updated] = await tx.update(cAssets).set({ adopted: true, folderId: folder.id, displayName: row.kind === 'video' ? videoName : entitySlug ? names.get(`${projectId}/${entitySlug}`) ?? entitySlug : backdropName, ...(beatFrame ? { meta: pickedMeta() } : {}), updatedAt: new Date() }).where(eq(cAssets.id, assetId)).returning();
       if ((!current.adopted || anchorTarget) && row.kind === 'image') {
         await this.backfillEntityVisual(tx, projectId, current.provenance, assetId, anchorTarget
           ? { anchorVariant }
@@ -1515,6 +1560,10 @@ export class AssetsService implements OnModuleInit {
     )[0];
     if (proj?.cover === assetId) refs.push("作品封面");
     if (proj?.styleRef === assetId) refs.push("画风参考图");
+    // 画卷背景(ADR-063 C9)
+    for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
+      if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
+    }
     if (refs.length > 0) throw new ConflictException(`资产仍被引用:${refs.join(";")}`);
 
     // ADR-042/W1:共享文件和历史快照尚无完整引用表,只删逻辑记录。
@@ -1626,6 +1675,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(EchoVoiceBatchSchema)) input: EchoVoiceBatchInput,
   ) {
     return this.assets.generateEchoVoices(user, id, shotId, input.echoes);
+  }
+
+  /** 剧情线画卷背景(ADR-063 C9) */
+  @Post(":id/storylines/:slug/backdrop")
+  generateBackdrop(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(BackdropGenerateSchema)) input: BackdropGenerateInput,
+  ) {
+    return this.assets.generateBackdrop(user, id, slug, input);
   }
 
   /** 音色试听(ADR-058) */

@@ -40,8 +40,21 @@ export interface PackAssetUrls {
 export function backdropOf(skin: unknown): { landscape: string; portrait: string } | undefined {
   if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.backdrop)) return undefined;
   const { landscape, portrait } = skin.assets.backdrop;
-  const ok = (u: unknown): u is string => typeof u === "string" && /^(https?:\/\/|awpkg:\/\/|\/)[^"'()\s<>]*$/.test(u);
-  return ok(landscape) && ok(portrait) ? { landscape, portrait } : undefined;
+  return isBackdropUrl(landscape) && isBackdropUrl(portrait) ? { landscape, portrait } : undefined;
+}
+
+/** 全景地址检查（同 backdropOf 的规则） */
+export const isBackdropUrl = (u: unknown): u is string => typeof u === "string" && /^(https?:\/\/|awpkg:\/\/|\/)[^"'()\s<>]*$/.test(u);
+
+/**
+ * 回廊底层用哪张全景（ADR-063 C9）：剧情线自己的画卷背景优先，其次纹样包全景。
+ * 竖屏依次找本线竖版、纹样包竖版、本线横版（裁切铺满）；都没有时返回 undefined，回廊退回封面虚化。
+ */
+export function galleryPanorama(line: { landscape?: unknown; portrait?: unknown } | undefined, skin: unknown, portrait: boolean): string | undefined {
+  const ownLandscape = isBackdropUrl(line?.landscape) ? line.landscape : undefined;
+  const ownPortrait = isBackdropUrl(line?.portrait) ? line.portrait : undefined;
+  const pack = backdropOf(skin);
+  return portrait ? (ownPortrait ?? pack?.portrait ?? ownLandscape) : (ownLandscape ?? pack?.landscape);
 }
 
 /** 发布时调用：主题 → 皮肤快照（纯数据，可直接 JSON 序列化） */

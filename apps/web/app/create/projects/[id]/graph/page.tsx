@@ -56,6 +56,7 @@ import {
 import { Loading } from "@/components/loading";
 import { usePathReport } from "@/lib/path-report";
 import { SideSheet } from "@/components/side-sheet";
+import { StorylineBackdropPanel } from "./storyline-backdrop-panel";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import {
   EditShotControls,
@@ -163,7 +164,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const [saveError, setSaveError] = useState<string | null>(null);
   /** 右侧滑入面板(右键菜单/双击卡片/右键连线打开) */
   const [sidePanel, setSidePanel] = useState<
-    "shot" | "ending" | "edit-shot" | "history" | "edge" | null
+    "shot" | "ending" | "edit-shot" | "history" | "edge" | "backdrop" | null
   >(null);
   const [editEdge, setEditEdge] = useState<string | null>(null); // 编辑中的边 key
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
@@ -1371,6 +1372,14 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                         >
                           ✏️ 改名
                         </button>
+                        <button
+                          type="button"
+                          className="graph-btn"
+                          title="剧情回廊的底图(ADR-063 C9)"
+                          onClick={() => setSidePanel("backdrop")}
+                        >
+                          🖼 画卷背景
+                        </button>
                       </>
                     ) : (
                       <>
@@ -1569,7 +1578,9 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
             <SideSheet
               open={sidePanel !== null}
               title={
-                sidePanel === "edge"
+                sidePanel === "backdrop"
+                  ? `画卷背景 · ${activeLineTitle}`
+                  : sidePanel === "edge"
                   ? "编辑连线"
                   : sidePanel === "history"
                     ? "历史版本"
@@ -1584,6 +1595,15 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                 setSidePanel(null);
               }}
             >
+              {sidePanel === "backdrop" && (
+                <StorylineBackdropPanel
+                  key={activeLine}
+                  projectId={id}
+                  slug={activeLine}
+                  lineTitle={activeLineTitle}
+                  backdrop={lines.find((l) => l.slug === activeLine)?.backdrop ?? null}
+                />
+              )}
               {sidePanel === "shot" && (
                 <ShotControls
                   shots={shots}

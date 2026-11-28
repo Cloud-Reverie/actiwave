@@ -14,6 +14,7 @@ import { z } from "zod";
 import {
   EntityId,
   Project,
+  StorylineBackdrop,
   type Condition,
   type EntityCard,
   type Graph,
@@ -50,6 +51,8 @@ export interface ScriptStoryline {
   graph: Graph;
   /** 画布排布(视图态,原样保存) */
   layout?: unknown;
+  /** 画卷背景(ADR-063 C9,外观):资产不属于目标作品时去掉 */
+  backdrop?: StorylineBackdrop;
 }
 
 export interface ScriptFile {
@@ -334,6 +337,19 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       }
     }
   }
+  // 画卷背景(C9):格式不对报错;横版不在这个作品里就整个去掉,竖版不在就只去掉竖版
+  const backdrops = storylines.map((l, i): StorylineBackdrop | undefined => {
+    const raw = (l as { backdrop?: unknown }).backdrop;
+    if (raw === undefined || raw === null) return undefined;
+    const parsed = StorylineBackdrop.safeParse(raw);
+    if (!parsed.success) {
+      issues.push(...parsed.error.issues.map((e) => ({ path: pathText(["storylines", i, "backdrop", ...e.path]), message: e.message })));
+      return undefined;
+    }
+    if (!keep(parsed.data.landscape, `storylines[${i}].backdrop.landscape`)) return undefined;
+    const { portrait, ...rest } = parsed.data;
+    return portrait && keep(portrait, `storylines[${i}].backdrop.portrait`) ? { ...rest, portrait } : rest;
+  });
   const info: ScriptProjectInfo = { ...clone(file.project) } as unknown as ScriptProjectInfo;
   if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
 
@@ -368,7 +384,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     codex,
     ...(mapped.selection ? { selection: mapped.selection } : {}),
     storylines: mapped.storylines.map((l) => {
-      const { layout: _layout, ...rest } = l as Record<string, unknown>;
+      const { layout: _layout, backdrop: _backdrop, ...rest } = l as Record<string, unknown>;
       return rest;
     }),
     shots: mapped.shots,
@@ -390,6 +406,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       title: l.title ?? l.id,
       graph: l.graph,
       ...((storylines[i] as { layout?: unknown }).layout !== undefined ? { layout: (storylines[i] as { layout?: unknown }).layout } : {}),
+      ...(backdrops[i] ? { backdrop: backdrops[i] } : {}),
     })),
     warnings,
   };

@@ -153,6 +153,8 @@ export interface PlayStoryline {
   title?: string;
   graph: Graph;
   layout?: PlayStorylineLayout;
+  /** 画卷背景(ADR-063 C9):回廊底层全景地址,横版必有、竖版可选;优先于纹样包全景 */
+  backdrop?: { landscape: string; portrait?: string };
 }
 
 export const GALLERY_SPOILER_VALUES = ["hidden", "names", "open"] as const;

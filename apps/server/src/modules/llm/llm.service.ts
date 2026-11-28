@@ -93,6 +93,14 @@ export class LlmService {
       WHERE r.skill = 'image.entity'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 剧情线画卷背景(ADR-063 C9):复制首帧的图片路由(生产只有 shot.beat.frame 配了图片模型,image.entity 没有)
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT 'storyline.backdrop', r.model_id
+      FROM c_llm_routes r
+      WHERE r.skill = 'shot.beat.frame'
+      ON CONFLICT (skill) DO NOTHING
+    `);
     // profile.expand 按类型拆分(2026-09-09):旧单键路由复制到三个新键后删除;
     // skill 模板不物化进 c_llm_skills(代码默认即源,admin 编辑时才 upsert 落库,演进改代码即生效)
     await db.execute(sql`

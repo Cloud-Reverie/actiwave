@@ -1,0 +1,1 @@
+ALTER TABLE "c_storyboard_maps" ADD COLUMN "backdrop" jsonb;

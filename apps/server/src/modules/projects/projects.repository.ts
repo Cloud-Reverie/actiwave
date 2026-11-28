@@ -9,6 +9,7 @@ import {
   cProjects,
   cShots,
   cStoryboardMaps,
+  type StorylineBackdropRef,
   type CProjectRow, type FileManifestEntry, type PublicationSource,
 } from "@actiwave/db";
 import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
@@ -162,7 +163,7 @@ export class ProjectsRepository {
 
   /** 剧情流行全量(storylineSlug 升序 = 稳定排序;按 updatedAt 会随改名/保存漂移致画布跳线) */
   async listStorylineRows(projectId: string): Promise<
-    { storylineSlug: string; title: string; doc: unknown; layout: unknown; version: number }[]
+    { storylineSlug: string; title: string; doc: unknown; layout: unknown; backdrop: StorylineBackdropRef | null; version: number }[]
   > {
     return this.conn
       .select({
@@ -170,6 +171,7 @@ export class ProjectsRepository {
         title: cStoryboardMaps.title,
         doc: cStoryboardMaps.doc,
         layout: cStoryboardMaps.layout,
+        backdrop: cStoryboardMaps.backdrop,
         version: cStoryboardMaps.version,
       })
       .from(cStoryboardMaps)
@@ -203,10 +205,11 @@ export class ProjectsRepository {
     });
   }
 
-  async renameStoryline(projectId: string, slug: string, title: string): Promise<boolean> {
+  /** 改名、设或清除画卷背景(ADR-063 C9);只改传了的字段 */
+  async updateStoryline(projectId: string, slug: string, patch: { title?: string; backdrop?: StorylineBackdropRef | null }): Promise<boolean> {
     const rows = await this.conn
       .update(cStoryboardMaps)
-      .set({ title, updatedAt: new Date() })
+      .set({ ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.backdrop !== undefined ? { backdrop: patch.backdrop } : {}), updatedAt: new Date() })
       .where(and(eq(cStoryboardMaps.projectId, projectId), eq(cStoryboardMaps.storylineSlug, slug)))
       .returning({ slug: cStoryboardMaps.storylineSlug });
     return rows.length > 0;

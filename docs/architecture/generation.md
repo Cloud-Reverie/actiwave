@@ -28,6 +28,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
 | `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
+| `storyline.backdrop`（路由名） | 剧情线画卷背景（ADR-063 C9，`POST /api/creator/projects/:id/storylines/:slug/backdrop`，`{ orientation: landscape \| portrait, note? }`）：服务端按作品画风、本线各幕简介（从开始顺着连线排）与拍描述里出现的地点拼提示词（`backdrop-prompt.ts`，不调模型改写，构图要求沿用纹样包全景：远景长卷、中间一条留白放节点、低对比、不出文字与人物），横版 2048×576、竖版 576×2048 建一张图片任务。完成后创作端预览，作者点「用这张」才采纳并设为背景；采纳后素材库里叫「画卷背景·线名·横版/竖版」。路由在服务启动时从 `shot.beat.frame` 复制（生产只有它配了图片模型） |
 | `video.beat`（路由名） | 拍视频（首帧图生视频） |
 
 ## 渠道、模型与路由（管理端）

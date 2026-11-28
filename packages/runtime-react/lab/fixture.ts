@@ -132,7 +132,7 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2 } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean } = {}): PlayBundle {
   const live = options.codex === "live";
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
@@ -159,6 +159,8 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       {
         id: "main",
         title: "灯下来信",
+        // 剧情线画卷背景（ADR-063 C9，?backdrop=line）：借蒸汽朋克的全景当本线背景，在别的主题上一眼看出优先级
+        ...(options.lineBackdrop ? { backdrop: { landscape: "/steampunk/1/backdrop/landscape.webp", portrait: "/steampunk/1/backdrop/portrait.webp" } } : {}),
         graph: {
           nodes: [
             { id: "n_start", kind: "start" },

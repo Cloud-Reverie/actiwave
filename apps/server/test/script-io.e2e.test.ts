@@ -188,4 +188,26 @@ describe("剧本导入导出 e2e(ADR-059)", () => {
     const missing = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}/script?version=99`, headers: creator });
     expect(missing.statusCode).toBe(404);
   });
+
+  it("画卷背景(ADR-063 C9):导出带上;覆盖导入同一作品保留;导入成新作品时资产不在新作品里,去掉并警告", async () => {
+    const boundary = "--script-backdrop";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="wide.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const up = await app.inject({ method: "POST", url: `/api/creator/projects/${firstId}/assets/upload`, headers: { ...creator, "content-type": `multipart/form-data; boundary=${boundary}` }, payload: body });
+    expect(up.statusCode).toBe(201);
+    const assetId = up.json().files[0].assetId as string;
+    const slug = (await exportOf(firstId)).storylines as Array<{ id: string }>;
+    const set = await app.inject({ method: "PATCH", url: `/api/creator/projects/${firstId}/storylines/${slug[0]!.id}`, headers: creator, payload: { backdrop: { landscape: { assetId } } } });
+    expect(set.statusCode).toBe(200);
+    const exported = await exportOf(firstId);
+    expect((exported.storylines as Array<{ backdrop?: unknown }>)[0]!.backdrop).toEqual({ landscape: { assetId } });
+    const project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const again = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: exported, baseRevision: project.json().revision } });
+    expect(again.statusCode).toBe(200);
+    expect((await playdata(firstId)).storylines[0]!.backdrop?.landscape).toEqual(expect.any(String));
+    const fresh = await importNew(exported);
+    expect(fresh.statusCode).toBe(201);
+    expect(fresh.json().warnings.map((w: { path: string }) => w.path)).toContain("storylines[0].backdrop.landscape");
+    expect((await playdata(fresh.json().id)).storylines[0]).not.toHaveProperty("backdrop");
+  });
 });

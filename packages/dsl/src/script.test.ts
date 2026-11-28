@@ -159,6 +159,24 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(filtered.ok && filtered.warnings).toEqual([{ path: "shots[1].echoes[0].voice", message: "资产 v-2 不在这个作品里,已去掉引用" }]);
   });
 
+  it("画卷背景(ADR-063 C9)随剧情线往返;横版不属于目标作品时整个去掉,竖版不属于时只去掉竖版;格式不对整体不受理", () => {
+    const f = fileOf(sample());
+    f.storylines[0]!.backdrop = { landscape: { assetId: "a-1" }, portrait: { assetId: "p-9" } };
+    const kept = importScript(JSON.parse(JSON.stringify(f)));
+    expect(kept.ok && kept.storylines[0]!.backdrop).toEqual({ landscape: { assetId: "a-1" }, portrait: { assetId: "p-9" } });
+    expect(kept.ok && kept.project.storylines[0]).not.toHaveProperty("backdrop");
+    const known = new Set(["a-1", "v-1"]);
+    const noPortrait = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: known });
+    expect(noPortrait.ok && noPortrait.storylines[0]!.backdrop).toEqual({ landscape: { assetId: "a-1" } });
+    expect(noPortrait.ok && noPortrait.warnings.map((w) => w.path)).toContain("storylines[0].backdrop.portrait");
+    f.storylines[0]!.backdrop = { landscape: { assetId: "x-1" } };
+    const none = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: known });
+    expect(none.ok && none.storylines[0]).not.toHaveProperty("backdrop");
+    const bad = importScript({ ...JSON.parse(JSON.stringify(f)), storylines: [{ ...JSON.parse(JSON.stringify(f.storylines[0])), backdrop: { portrait: { assetId: "a-1" } } }] });
+    expect(bad.ok).toBe(false);
+    expect(!bad.ok && bad.issues[0]!.path).toBe("storylines[0].backdrop.landscape");
+  });
+
   it("图鉴名称(ADR-063 C3)随作品信息往返,由服务端归一", () => {
     const p = sample();
     const f = exportScript({

@@ -51,7 +51,11 @@ export function ShotVoicePanel({
   const [savingNarrator, setSavingNarrator] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  // 开发模式 StrictMode 会挂载、卸载、再挂载一次:挂载时要置回 true,否则异步结果全被丢掉(P-105)
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
 
   const voiceByName = new Map<string, string>();
   for (const e of entities) {

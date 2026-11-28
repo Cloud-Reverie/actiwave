@@ -132,3 +132,27 @@ describe("backdropOf（B2c）", () => {
     }
   });
 });
+
+describe("galleryPanorama（ADR-063 C9）", () => {
+  const pack = { assets: { backdrop: { landscape: "/pack/l.webp", portrait: "/pack/p.webp" } } };
+  it("剧情线自己的画卷背景优先，其次纹样包全景", async () => {
+    const { galleryPanorama } = await import("./frozen");
+    expect(galleryPanorama({ landscape: "/line/l.webp", portrait: "/line/p.webp" }, pack, false)).toBe("/line/l.webp");
+    expect(galleryPanorama({ landscape: "/line/l.webp", portrait: "/line/p.webp" }, pack, true)).toBe("/line/p.webp");
+    expect(galleryPanorama(undefined, pack, false)).toBe("/pack/l.webp");
+    expect(galleryPanorama(undefined, pack, true)).toBe("/pack/p.webp");
+  });
+
+  it("竖屏：本线没有竖版时先用纹样包竖版，再退到本线横版；都没有时 undefined（退回封面虚化）", async () => {
+    const { galleryPanorama } = await import("./frozen");
+    expect(galleryPanorama({ landscape: "/line/l.webp" }, pack, true)).toBe("/pack/p.webp");
+    expect(galleryPanorama({ landscape: "/line/l.webp" }, undefined, true)).toBe("/line/l.webp");
+    expect(galleryPanorama(undefined, undefined, false)).toBeUndefined();
+  });
+
+  it("地址规则同 backdropOf：混入脚本或括号的不用", async () => {
+    const { galleryPanorama } = await import("./frozen");
+    expect(galleryPanorama({ landscape: "javascript:alert(1)" }, pack, false)).toBe("/pack/l.webp");
+    expect(galleryPanorama({ landscape: '/x") url(evil' }, undefined, false)).toBeUndefined();
+  });
+});

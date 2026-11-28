@@ -25,11 +25,11 @@ import {
   ShotCreateSchema,
   ShotUpdateSchema,
   StorylineCreateSchema,
-  StorylineRenameSchema,
+  StorylineUpdateSchema,
   type ProjectSelection,
   type PublishInput,
   type StorylineCreateInput,
-  type StorylineRenameInput,
+  type StorylineUpdateInput,
   type StorylinesView,
   type StorylineSummary,
   type GraphHistoryItem,
@@ -336,15 +336,15 @@ export class ProjectsController {
     return this.projects.createStoryline(user, id, input);
   }
 
-  /** 重命名剧情流 */
+  /** 修改剧情流:改名、设或清除画卷背景(ADR-063 C9) */
   @Patch(":id/storylines/:slug")
-  renameStoryline(
+  updateStoryline(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("slug") slug: string,
-    @Body(new ZodValidationPipe(StorylineRenameSchema)) input: StorylineRenameInput,
+    @Body(new ZodValidationPipe(StorylineUpdateSchema)) input: StorylineUpdateInput,
   ): Promise<StorylineSummary> {
-    return this.projects.renameStoryline(user, id, slug, input);
+    return this.projects.updateStoryline(user, id, slug, input);
   }
 
   /** 删除剧情流(至少保留一条;选角卡绑定行自动摘除) */

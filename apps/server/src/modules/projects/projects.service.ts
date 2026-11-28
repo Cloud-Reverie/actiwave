@@ -21,6 +21,7 @@ import type {
   ShotCreateInput,
   ShotUpdateInput,
   ShotSummary,
+  StorylineUpdateInput,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage, VariableUsageByLine } from "@actiwave/api";
@@ -42,7 +43,7 @@ import type { JobTransaction } from "@actiwave/db/jobs";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
-import { cAssets, cBlobs, cProjects, cProjectVersions, type FileManifestEntry, type PublicationSource } from "@actiwave/db";
+import { cAssets, cBlobs, cProjects, cProjectVersions, type FileManifestEntry, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { repeatableRead } from "../../infra/db/transactions";
@@ -66,6 +67,24 @@ const beatVideoPromptAISchema = z.object({
 });
 
 /** 图鉴名称(ADR-063 C3):归一后非空才写进发布包与源快照 */
+/** 画卷背景引用的资产 id(横版在前) */
+function backdropIds(b: StorylineBackdropRef | null | undefined): string[] {
+  return b ? [b.landscape.assetId, ...(b.portrait ? [b.portrait.assetId] : [])] : [];
+}
+/** 创作端视图:地址不可用时为 null,创作端据此提示「图片不可用」 */
+function backdropView(b: StorylineBackdropRef | null | undefined, urls: Map<string, string>): StorylineSummary["backdrop"] {
+  if (!b) return null;
+  const image = (r: { assetId: string }) => ({ assetId: r.assetId, url: urls.get(r.assetId) ?? null });
+  return { landscape: image(b.landscape), ...(b.portrait ? { portrait: image(b.portrait) } : {}) };
+}
+/** 发布包:横版地址可用才带;竖版不可用只去掉竖版 */
+function playBackdrop(b: StorylineBackdropRef | null | undefined, urls: Map<string, string>): { backdrop?: PlayStoryline["backdrop"] } {
+  const landscape = b ? urls.get(b.landscape.assetId) : undefined;
+  if (!landscape) return {};
+  const portrait = b?.portrait ? urls.get(b.portrait.assetId) : undefined;
+  return { backdrop: { landscape, ...(portrait ? { portrait } : {}) } };
+}
+
 function withCodexLabels(raw: unknown): { codexLabels?: NonNullable<ReturnType<typeof normalizeCodexLabels>> } {
   const labels = normalizeCodexLabels(raw);
   return labels ? { codexLabels: labels } : {};
@@ -986,6 +1005,7 @@ export class ProjectsService {
       }
       return null;
     };
+    const backdropUrls = await this.usableImageUrls(projectId, rows.flatMap((r) => backdropIds(r.backdrop)));
     return {
       revision: (await this.repo.findById(projectId))!.revision,
       // shotCount(shot/ending 节点数)供主角集面板识别空线(ADR-039:未绑定线可删可绑)
@@ -998,6 +1018,7 @@ export class ProjectsService {
           shotCount: g.nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
           endingCount: g.nodes.filter((n) => n.kind === "ending").length,
           thumbUrl: thumbOf(g),
+          backdrop: backdropView(r.backdrop, backdropUrls),
         };
       }),
       selection: parsed?.success ? parsed.data : null,
@@ -1018,21 +1039,44 @@ export class ProjectsService {
     return { slug, title: input.title, version: 1, shotCount: 0 };
   }
 
-  async renameStoryline(user: AuthUser, id: string, slug: string, input: { title: string }): Promise<StorylineSummary> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).renameStoryline(user, id, slug, input));
+  /** 改名、设或清除画卷背景(ADR-063 C9):背景图须是本作已采纳、已就绪的图片 */
+  async updateStoryline(user: AuthUser, id: string, slug: string, input: StorylineUpdateInput): Promise<StorylineSummary> {
+    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).updateStoryline(user, id, slug, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const target = (await this.repo.listStorylineRows(id)).find((r) => r.storylineSlug === slug);
     if (!target) throw new NotFoundException("剧情流不存在(或不属于你)");
-    await this.repo.renameStoryline(id, slug, input.title);
+    const backdrop: StorylineBackdropRef | null | undefined =
+      input.backdrop === undefined
+        ? undefined
+        : input.backdrop && {
+            landscape: { assetId: input.backdrop.landscape.assetId },
+            ...(input.backdrop.portrait ? { portrait: { assetId: input.backdrop.portrait.assetId } } : {}),
+          };
+    const urls = await this.usableImageUrls(id, backdropIds(backdrop ?? target.backdrop));
+    const bad = backdrop ? backdropIds(backdrop).find((x) => !urls.has(x)) : undefined;
+    if (bad) throw new BadRequestException(`画卷背景的图片 ${bad} 不存在、不属于本作品、尚未就绪或未采纳`);
+    await this.repo.updateStoryline(id, slug, { title: input.title, backdrop });
     const parsedGraph = Graph.safeParse(target.doc);
     const nodes = parsedGraph.success ? parsedGraph.data.nodes : [];
     return {
       slug,
-      title: input.title,
+      title: input.title ?? target.title,
       version: target.version,
       shotCount: nodes.filter((n) => n.kind === "shot" || n.kind === "ending").length,
+      backdrop: backdropView(backdrop === undefined ? target.backdrop : backdrop, urls),
     };
+  }
+
+  /** 本作已采纳、已就绪的图片资产的地址;不满足的不在结果里(画卷背景用) */
+  private async usableImageUrls(projectId: string, assetIds: string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(assetIds)].filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+    if (ids.length === 0) return new Map();
+    const ok = await this.repo.conn
+      .select({ id: cAssets.id })
+      .from(cAssets)
+      .where(and(inArray(cAssets.id, ids), eq(cAssets.projectId, projectId), eq(cAssets.kind, "image"), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)));
+    return this.resolveSingleAssetUrls(projectId, ok.map((r) => r.id));
   }
 
   /** 删除剧情流(至少保留一条);选角卡绑定行自动摘除,摘后无候选则整卡清除 */
@@ -1228,7 +1272,9 @@ export class ProjectsService {
       .map((p) => (p as { data: EntityCard }).data);
     const shots = await this.allShots(projectId);
     const lineRows = await this.repo.listStorylineRows(projectId);
-    const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"] }> = [];
+    const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"]; backdrop?: PlayStoryline["backdrop"] }> = [];
+    // 画卷背景(ADR-063 C9):横版不可用(资产删了、没采纳)就整条不带,竖版不可用只去掉竖版
+    const backdropUrls = await this.usableImageUrls(projectId, lineRows.flatMap((l) => backdropIds(l.backdrop)));
     for (const l of lineRows) {
       const direct = Graph.safeParse(l.doc);
       if (!direct.success) throw new ConflictException("旧剧情流需要显式内容迁移,读取不会修改作品");
@@ -1239,6 +1285,7 @@ export class ProjectsService {
         title: l.title,
         graph: direct.data,
         ...(layout.success && Object.keys(layout.data.nodes).length ? { layout: layout.data } : {}),
+        ...playBackdrop(l.backdrop, backdropUrls),
       });
     }
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
@@ -1383,7 +1430,7 @@ export class ProjectsService {
       variables: skeleton.variables,
       codex: playEntities,
       ...(selection ? { selection } : {}),
-      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}) })),
+      storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph, ...(g.layout ? { layout: g.layout } : {}), ...(g.backdrop ? { backdrop: g.backdrop } : {}) })),
       shots: playShots,
       // 主题与回廊设置随发布快照固化:玩家端重新发布后才更新(ADR-053);
       // 皮肤(版式与纹样包图形快照)一并固化,纹样包代码升级不影响已发布作品(ADR-061 补充五)
@@ -1448,7 +1495,7 @@ export class ProjectsService {
         for (const v of Object.values(object)) scan(v, typeof object.slot === 'string' ? object.slot : slot);
       }
     };
-    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
+    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
     const usedIds = new Set<string>();
     for (const request of requested) {
       if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
@@ -1485,7 +1532,7 @@ export class ProjectsService {
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels) },
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
-      storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version })),
+      storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
         return { id: a.id, kind: a.kind, source: a.source, displayName: a.displayName, backend: a.backend,
