@@ -8,6 +8,8 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
     endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
     endLabel: { margin: 0, color: t.inkMute, letterSpacing: 8 },
     endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
+    endHint: { margin: 0, maxWidth: "min(560px, 80vw)", fontSize: 15, lineHeight: 1.8, color: t.inkSoft, textAlign: "center" },
+    endHintLabel: { display: "block", fontSize: 12, letterSpacing: 4, color: t.inkMute },
 
     // ---------- seal（A7） ----------
     sealLayer: { gap: 0, padding: `${safe.top("4vh")} 6vw ${safe.bottom("4vh")}`, overflow: "hidden" },
@@ -32,6 +34,8 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
 export const endCompact: Styles = {
   endLayer: { gap: 12 },
   endTitle: { fontSize: 30, letterSpacing: 5 },
+  endHint: { fontSize: 12, lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" },
+  endHintLabel: { display: "inline", marginRight: 6, letterSpacing: 2 },
   sealLayer: { gap: 0, justifyContent: "center", padding: `${safe.top("8px")} 56px ${safe.bottom("8px")}` },
   sealMedal: { width: 54, height: 54 },
   sealLabel: { marginTop: 4, fontSize: 11, letterSpacing: "0.3em" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLASSIC_PLAYER, PRESETS, contrast, derivePaperTokens, derivePlayerTokens, mix, normalizeTheme } from "./index";
+import { CLASSIC_PLAYER, PRESETS, contrast, derivePaperTokens, derivePlayerTokens, endingToneInk, mix, normalizeTheme } from "./index";
 
 describe("derivePlayerTokens", () => {
   it("无主题沿用经典深色播放器", () => {
@@ -65,6 +65,21 @@ describe("derivePaperTokens", () => {
       for (const fg of [t.ink, t.inkSoft, t.hl]) expect(contrast(fg, t.surface)).toBeGreaterThanOrEqual(4.5);
       for (const fg of [t.ink, t.inkMute]) expect(contrast(fg, t.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+describe("endingToneInk（经典结局页的基调字色，ADR-063 补充一）", () => {
+  it("不设基调保持现状", () => {
+    expect(endingToneInk(null, CLASSIC_PLAYER, undefined)).toBeUndefined();
+  });
+
+  for (const theme of [null, ...PRESETS.map((p) => normalizeTheme(p.theme))]) {
+    it(`${theme?.name ?? "无主题"}：三档字色对底色 ≥ 4.5:1，且彼此不同`, () => {
+      const t = derivePlayerTokens(theme);
+      const inks = (["good", "neutral", "bad"] as const).map((tone) => endingToneInk(theme, t, tone)!);
+      for (const ink of inks) expect(contrast(ink, t.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(new Set(inks).size).toBe(3);
     });
   }
 });

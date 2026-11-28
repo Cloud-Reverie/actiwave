@@ -6,7 +6,8 @@
  * 有主题时从 6 个语义色推导：深色主题压暗面板，浅色主题用纸色面板；文字对面板 ≥ 4.5:1。
  */
 import { alpha, contrast, ensureContrast, mix, toOklch } from "./color";
-import { FONT_STACKS, avoidDanger } from "./derive";
+import { FONT_STACKS, avoidDanger, endingToneVars, type EndingToneName } from "./derive";
+import { DEFAULT_THEME } from "./schema";
 import type { ThemeSpec } from "./schema";
 
 export interface PlayerTokens {
@@ -86,6 +87,17 @@ export const CLASSIC_PLAYER: PlayerTokens = {
 
 /** 彩度很低的主色（墨、灰）不适合做强调，改用强调色（如水墨的朱红） */
 const LOW_CHROMA = 0.05;
+
+/**
+ * 经典结局页的基调字色（ADR-063 补充一：经典版式没有结局章，基调染在「— 结局 —」标签上）：
+ * 好结局用强调字色（说话人同色），普通、坏结局取 endingToneVars 的结局章主色；对播放器底色保证 ≥ 4.5:1。
+ * 不设基调返回 undefined（保持现状）
+ */
+export function endingToneInk(theme: ThemeSpec | null | undefined, tokens: PlayerTokens, tone: EndingToneName | undefined): string | undefined {
+  if (!tone) return undefined;
+  const color = tone === "good" ? tokens.hl : endingToneVars(theme ?? DEFAULT_THEME, tone)["--sc-accent"]!;
+  return ensureContrast(color, tokens.bg, TEXT_CONTRAST);
+}
 
 export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerTokens {
   if (!theme) return CLASSIC_PLAYER;

@@ -1,5 +1,5 @@
 "use client";
-import { DEFAULT_THEME, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
+import { DEFAULT_THEME, endingToneInk, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { fill, useStrings } from "../i18n";
 import { EndingSeal, ScrollThemeScope } from "../scroll";
@@ -35,18 +35,42 @@ export interface EndScreenProps {
   onKeyChoice?: () => void;
 }
 
-/** classic（现状）：居中的结局标签、标题与竖排菜单 */
-function ClassicEnd({ cmd, onRestart, onGallery, onExit }: EndScreenProps) {
+/** 还有没达成的结局时才显示提示（本次达成的算已达成） */
+function hintVisible(hint: string | undefined, endings: EndingItem[], current: string): boolean {
+  return Boolean(hint?.trim()) && endings.filter((e) => e.reached || e.shot === current).length < endings.length;
+}
+
+/**
+ * classic（现状）：居中的结局标签、标题与竖排菜单。
+ * 新内容不分版式（ADR-063 补充一）：结局提示放在标题下，作者标了关键选择且玩家走到过时多一个「去关键选择处」，
+ * 基调染在标签上；没有结局信息的作品与改版前一致（不显示「从关键选择重来」）。
+ */
+function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, tone, onKeyChoice }: EndScreenProps) {
   const s = useS();
   const t = useStrings();
+  const { tokens, theme } = useSkinInfo();
+  const toneInk = endingToneInk(theme, tokens, tone);
   return (
     <div style={{ ...s.layer, ...s.endLayer }}>
-      <p style={s.endLabel}>{t.endingLabel}</p>
+      <p style={toneInk ? { ...s.endLabel, color: toneInk } : s.endLabel} data-tone={tone}>
+        {t.endingLabel}
+      </p>
       <h1 style={s.endTitle}>{cmd.title ?? t.endingFallback}</h1>
+      {hintVisible(hint, endings, cmd.endingShot) ? (
+        <p style={s.endHint} data-ending-hint="">
+          <span style={s.endHintLabel}>{t.endingHint}</span>
+          {hint}
+        </p>
+      ) : null}
       <div style={s.menu}>
         <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
           {t.restart}
         </button>
+        {onKeyChoice ? (
+          <button type="button" style={s.menuBtn} onClick={onKeyChoice}>
+            {t.toKeyChoice}
+          </button>
+        ) : null}
         {onGallery ? (
           <button type="button" style={s.menuBtn} onClick={onGallery}>
             {t.gallery}
@@ -82,7 +106,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
   const index = endings.findIndex((e) => e.shot === cmd.endingShot);
   const many = endings.length > 1;
   const reached = endings.filter((e) => e.reached || e.shot === cmd.endingShot).length;
-  const showHint = Boolean(hint?.trim()) && reached < endings.length;
+  const showHint = hintVisible(hint, endings, cmd.endingShot);
   const replay = onKeyChoice ? { label: t.toKeyChoice, run: onKeyChoice } : onReplayChoice ? { label: t.replayChoice, run: onReplayChoice } : null;
   const label = many
     ? [index >= 0 ? fill(t.endingNo, { n: ordinal(index + 1, zh) }) : null, fill(t.endingsReached, { a: reached, b: endings.length })].filter(Boolean).join("　·　")

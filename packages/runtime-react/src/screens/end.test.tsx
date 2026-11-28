@@ -109,10 +109,19 @@ describe("结局信息（ADR-063）", () => {
     expect(render({ endings: two, tone: "good" })).toBe(render({ endings: two }));
   });
 
-  it("classic 版式不显示提示与去关键选择处", () => {
+  it("classic 版式也显示提示与去关键选择处，基调染在标签上（ADR-063 补充一）", () => {
     const html = render({ endings: [two[0]!, { ...two[1]!, reached: false }], hint, onKeyChoice: noop, tone: "bad" }, "classic");
-    expect(html).not.toContain(hint);
-    expect(html).not.toContain("去关键选择处");
+    expect(html).toContain(hint);
+    expect(html).toContain("去关键选择处");
+    expect(html).toContain('data-tone="bad"');
+    expect(html.match(/<button/g)).toHaveLength(2);
+  });
+
+  it("classic 版式没有结局信息时与改版前一致：不显示从关键选择重来", () => {
+    const html = render({ endings: two, onReplayChoice: noop }, "classic");
+    expect(html).not.toContain("从关键选择重来");
+    expect(html).not.toContain("data-ending-hint");
+    expect(html).not.toContain("data-tone=\"");
   });
 });
 
