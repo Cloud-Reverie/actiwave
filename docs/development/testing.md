@@ -30,7 +30,7 @@ GitHub Actions（ADR-046）：仓库托管在 GitHub 组织 Cloud-Reverie 下的
 
 ## 本地构建纪律
 
-Next dev 与 build 不可共用 `.next`。有开发进程时在临时副本构建，或安排停止开发进程后构建，不直接覆盖正在使用的产物。
+开发服务的产物在 `apps/web/.next-dev`，构建与部署用 `.next`，开着开发服务也可以直接构建，两边不再互踩（P-31，2026-11-27 根治）。两边都会改写 `apps/web/next-env.d.ts` 里的类型路径，提交前用 `git checkout apps/web/next-env.d.ts` 还原。
 
 ## 浏览器 UI 验收
 
