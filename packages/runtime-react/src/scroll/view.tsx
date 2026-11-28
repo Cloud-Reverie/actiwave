@@ -4,7 +4,7 @@
  * - StoryMapView：不依赖 React Flow 的只读长卷，自带平移、缩放、点选；剧情回廊与样式面板预览用。
  */
 import { DEFAULT_THEME, getOrnament, type Glyph, type ThemeSpec, type Tile } from "@actiwave/theme";
-import type { ScrollModel, Tier } from "@actiwave/story-map";
+import { roadsOf, type SceneRole, type ScrollModel, type Tier } from "@actiwave/story-map";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChoiceDotMark,
@@ -20,6 +20,7 @@ import {
   type ScrollLook,
   type ScrollNodeStatus,
 } from "./parts";
+import { RoadPath, RoadStub, SceneryChoiceGlyph, SceneryNodeGlyph } from "./scenery";
 
 const v = (name: string) => `var(--sc-${name})`;
 const FILL: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
@@ -165,14 +166,24 @@ export interface StoryMapViewProps<S extends ScrollNodeStatus> {
   /** 叠加在 SVG 坐标系里的额外内容（如回廊的图例、提示） */
   children?: ReactNode;
   ariaLabel?: string;
+  /**
+   * 剧情回廊的中层造型（B2a）：节点 id → 造型角色。纹样包有 player.scenery 且是横向长卷时，
+   * 关键幕画建筑、过场幕画小造型、轨道画道路；否则照常画画框与轨道。
+   */
+  scenery?: Map<string, SceneRole>;
 }
+
+const SCENERY_HEADROOM = 80;
 
 const TIER_ORDER: Record<Tier, number> = { idle: 0, exit: 1, route: 2 };
 
 export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProps<S>) {
-  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷" } = props;
+  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷", scenery } = props;
   const labels = useScrollLabels();
+  const outerLook = useScrollLook();
   const look: ScrollLook | null = theme === undefined ? null : (theme ?? DEFAULT_THEME);
+  const art = scenery && model.orientation === "lr" ? getOrnament((look ?? outerLook).ornament)?.player?.scenery : undefined;
+  const roads = useMemo(() => (art ? new Map(roadsOf(model).map((r) => [r.id, r])) : null), [art, model]);
   const vars = useMemo(() => (look ? scrollThemeVars(theme ?? DEFAULT_THEME) : {}), [look, theme]);
   const box = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -184,7 +195,8 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
     if (!width || !height) return;
-    const b = model.bounds;
+    // 造型模式：关键幕建筑高出画框（屋顶约 70），取景向上多留一截
+    const b = art ? { ...model.bounds, y: model.bounds.y - SCENERY_HEADROOM, h: model.bounds.h + SCENERY_HEADROOM } : model.bounds;
     const k = Math.min(maxZoom, Math.max(minZoom, Math.min((width - 2 * padding) / Math.max(1, b.w), (height - 2 * padding) / Math.max(1, b.h))));
     const target = center ? model.nodes.find((n) => n.id === center) : undefined;
     if (target) {
@@ -193,7 +205,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     } else {
       setView({ k, x: (width - b.w * k) / 2 - b.x * k, y: (height - b.h * k) / 2 - b.y * k });
     }
-  }, [model, center, minZoom, maxZoom, padding]);
+  }, [model, center, minZoom, maxZoom, padding, art]);
 
   useLayoutEffect(() => {
     if (!touched.current) fit();
@@ -301,9 +313,15 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
       <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, display: "block" }}>
         {view && (
           <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-            {tracks.map((t) => (
-              <TrackPath key={t.id} track={t} />
-            ))}
+            {tracks.map((t) => {
+              const road = roads?.get(t.id);
+              return road ? <RoadPath key={t.id} track={t} road={road} /> : <TrackPath key={t.id} track={t} />;
+            })}
+            {art &&
+              model.nodes.map((n) => {
+                const role = scenery?.get(n.id);
+                return role === "key" || role === "minor" ? <RoadStub key={`stub:${n.id}`} node={n} walked={n.onRoute} /> : null;
+              })}
             {model.nodes.map((n) => (
               <g
                 key={n.id}
@@ -314,12 +332,16 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
                 onClick={() => select(n.id)}
                 onKeyDown={onKey(n.id)}
               >
-                <ScrollNodeGlyph node={n} status={n.status} orientation={model.orientation} geometry={model.geometry} />
+                {art && (scenery?.get(n.id) === "key" || scenery?.get(n.id) === "minor") ? (
+                  <SceneryNodeGlyph node={n} role={scenery.get(n.id)!} status={n.status} art={art} />
+                ) : (
+                  <ScrollNodeGlyph node={n} status={n.status} orientation={model.orientation} geometry={model.geometry} />
+                )}
               </g>
             ))}
-            {model.choiceDots.map((d) => (
-              <ChoiceDotMark key={d.node} dot={d} r={model.geometry.choiceRadius} />
-            ))}
+            {model.choiceDots.map((d) =>
+              art ? <SceneryChoiceGlyph key={d.node} dot={d} art={art} /> : <ChoiceDotMark key={d.node} dot={d} r={model.geometry.choiceRadius} />,
+            )}
             {model.gates.map((g) => (
               <GateMark key={g.edge} gate={g} />
             ))}

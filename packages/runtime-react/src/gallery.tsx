@@ -8,7 +8,7 @@
  */
 import { useMemo, useState } from "react";
 import { checkpointFor, normalizeGallery, type PlayBundle, type PlayProgress, type PlayStoryline } from "@actiwave/runtime-core";
-import { buildScrollModel, computeDepth, type ChoiceEdge, type ScrollModel } from "@actiwave/story-map";
+import { buildScrollModel, computeDepth, sceneRoles, type ChoiceEdge, type SceneRole, type ScrollModel } from "@actiwave/story-map";
 import { DEFAULT_THEME, normalizeTheme } from "@actiwave/theme";
 import { ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
@@ -45,6 +45,8 @@ interface LineView {
   endings: { nodeId: string; shotId: string }[];
   sceneCount: number;
   seenCount: number;
+  /** 中层造型角色（B2a） */
+  roles: Map<string, SceneRole>;
 }
 
 function buildLineView(
@@ -131,6 +133,7 @@ function buildLineView(
     endings,
     sceneCount: scenes.length,
     seenCount: scenes.filter((n) => visited.has(n.shot)).length,
+    roles: sceneRoles(graph, choices),
   };
 }
 
@@ -189,6 +192,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
           padding={24}
           style={{ width: "100%", height: "100%" }}
           ariaLabel={t.gallery}
+          scenery={view.roles}
         />
       </div>
       <TopBar s={s} t={t} bundle={bundle} lineId={line.id} onLine={(id) => { setLineId(id); setSelected(null); }} view={view} reachedHere={reachedHere} canContinue={canContinue} portrait={portrait} onBack={onBack} onContinue={onContinue} />

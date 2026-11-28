@@ -67,6 +67,21 @@ export interface PlayerGraphics {
    * rise 缓慢上飘、fall 缓慢下落、twinkle 原地明灭；渲染端用 CSS 变换动画，减少动效时不显示。
    */
   ambient?: { glyph: Glyph; count: number; motion: "rise" | "fall" | "twinkle" };
+  /**
+   * 回廊中层造型（B2a）：横向回廊里关键幕画成建筑、过场幕画成小造型、选项点画成石台。
+   * 都以造型底部中心（落地点）为原点、向上（-y）展开。没有时回廊仍画画框。
+   */
+  scenery?: SceneryGraphics;
+}
+
+export interface SceneryGraphics {
+  /** 关键幕建筑，约 220 宽；window 是嵌分镜首帧的门窗（图形坐标） */
+  key: Glyph & { window: { x: number; y: number; w: number; h: number } };
+  /** 过场幕：走过（亮）与没走过（暗）各一，约 32 × 60 */
+  minorLit: Glyph;
+  minorDark: Glyph;
+  /** 选项点，约 32 × 36 */
+  choice: Glyph;
 }
 
 /**
