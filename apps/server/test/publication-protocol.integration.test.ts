@@ -121,3 +121,20 @@ it('结局信息(ADR-063)进发布包;改编后关键选择分镜指向新分镜
  expect((await request('PATCH',`/shots/${shot}`,{baseRevision:3,ending:null})).statusCode).toBe(200);
  expect(((await db.select().from(cShots).where(and(eq(cShots.projectId,id),eq(cShots.slug,shot))))[0]!.doc as any).ending).toBeUndefined();
 });
+it('图鉴资料(ADR-063)进发布包并补缺省;改编后相关条目指向新实体;相关条目不在设定集被拒',async()=>{
+ const jade=(await request('POST','/codex',{type:'item',name:'玉佩',profile:''})).json().slug as string;
+ expect((await request('PATCH',`/codex/${entity}`,{baseRevision:2,player:{related:['ent_missing']}})).statusCode).toBe(400);
+ const saved=await request('PATCH',`/codex/${entity}`,{baseRevision:2,player:{title:' 主角 ',intro:'',aliases:['小角','小角'],related:[jade]}});
+ expect(saved.statusCode,saved.body).toBe(200);expect(saved.json().player).toEqual({title:'主角',aliases:['小角'],related:[jade]});
+ expect((await publish()).statusCode).toBe(201);
+ const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ const codex=(v1!.bundle as any).codex as Array<{id:string;player:unknown}>;
+ expect(codex.find(e=>e.id===entity)!.player).toEqual({visible:true,announce:true,title:'主角',aliases:['小角'],related:[jade]});
+ expect(codex.find(e=>e.id===jade)!.player).toEqual({visible:true,announce:true});
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const rows=await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId,target));
+ const newJade=rows.find(r=>r.name==='玉佩')!.slug,newRole=rows.find(r=>r.name==='角色')!;
+ expect(newJade).not.toBe(jade);expect((newRole.doc as any).player.related).toEqual([newJade]);
+ expect((await request('PATCH',`/codex/${entity}`,{baseRevision:3,player:null})).statusCode).toBe(200);
+ expect(((await db.select().from(cCodexEntities).where(and(eq(cCodexEntities.projectId,id),eq(cCodexEntities.slug,entity))))[0]!.doc as any).player).toBeUndefined();
+});

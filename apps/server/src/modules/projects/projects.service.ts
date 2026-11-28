@@ -26,11 +26,11 @@ import { GraphLayoutSchema } from "@actiwave/api";
 import type { VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot,
-  collectConditionVars, displayVar, extractMentions,
+  cleanEntityPlayer, collectConditionVars, displayVar, extractMentions,
   validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import { normalizeGallery, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
@@ -396,6 +396,7 @@ export class ProjectsService {
       profile: card.profile ?? "",
       visualPrompt: card.visual.prompt ?? "",
       voice: parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null,
+      player: card.player ?? null,
       media: {
         images: card.visual.slots.length,
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
@@ -479,6 +480,16 @@ export class ProjectsService {
     if (input.voice !== undefined) {
       if (input.voice) card.audio = { ...card.audio, voice: input.voice };
       else if (card.audio) delete card.audio.voice;
+    }
+    if (input.player !== undefined) {
+      const player = input.player ? cleanEntityPlayer(input.player) : undefined;
+      if (player?.related?.length) {
+        const slugs = new Set((await this.repo.listCodex(id)).map((r) => r.slug));
+        const bad = player.related.find((r) => r === slug || !slugs.has(r));
+        if (bad) throw new BadRequestException(bad === slug ? "player.related: 相关条目不能是自己" : `player.related: 实体 "${bad}" 不在设定集中`);
+      }
+      if (player) card.player = player;
+      else delete card.player;
     }
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
@@ -1245,6 +1256,7 @@ export class ProjectsService {
         type: c.type,
         portraitUrl,
         fullFrontUrl: slotUrl(c, "full_front") ?? portraitUrl,
+        player: playEntityPlayer(c, cards),
       };
     });
     const entityById = new Map(playEntities.map((e) => [e.id, e]));

@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, Graph, Shot as ShotT, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, Shot as ShotT, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { GALLERY_SPOILER_VALUES, type PlayBundle, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -412,6 +412,8 @@ export const CodexEntityInfoSchema = z.object({
   visualPrompt: z.string().default(""),
   /** 音色 id(ADR-058);旧数据里的描述文字不算,返回 null */
   voice: z.string().nullable().optional(),
+  /** 图鉴资料(ADR-063);没写过为 null */
+  player: EntityPlayer.nullable().optional(),
   media: z.object({
     images: z.number().int().nonnegative(),
     audio: z.boolean(),
@@ -472,6 +474,8 @@ export const CodexEntityUpdateSchema = z
     visualPrompt: z.string().max(2000).optional(),
     /** 人物音色(ADR-058);null=清除 */
     voice: VoiceIdSchema.nullable().optional(),
+    /** 图鉴资料(ADR-063;整段替换,空项去掉);null=清除 */
+    player: EntityPlayer.nullable().optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",

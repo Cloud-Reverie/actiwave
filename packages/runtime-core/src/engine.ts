@@ -41,6 +41,22 @@ export interface PlayEntity {
   portraitUrl?: string;
   /** 全身正面立绘(优先 full_front 槽,运行时立绘层优先用;缺省回退 portraitUrl) */
   fullFrontUrl?: string;
+  /** 图鉴段(ADR-063):发布与试玩组装时写入;旧包没有 = 不启用图鉴与出场提示 */
+  player?: PlayEntityPlayer;
+}
+
+/** 实体在播放器里的图鉴资料(由设定集卡片的 player 段生成,缺省已补齐) */
+export interface PlayEntityPlayer {
+  /** 进图鉴、参与高亮 */
+  visible: boolean;
+  /** 出场卡与收录提示 */
+  announce: boolean;
+  title?: string;
+  intro?: string;
+  bio?: string;
+  aliases?: string[];
+  /** 相关条目(只含进图鉴的实体) */
+  related?: string[];
 }
 
 export interface SelectCandidateView {
@@ -337,6 +353,40 @@ function stripMentions(text: string, idx: EntityIndex): string {
 function beatNarration(bundle: PlayBundle, beat: PlayBeat): string {
   if (beat.dialogue.length > 0 || beat.videoUrl) return "";
   return stripMentions(beat.description, entityIndex(bundle));
+}
+
+/**
+ * 一拍里与图鉴有关的实体 id(ADR-063,收录与出场提示共用):
+ * present = 在场(描述 @ 到或开口说话);mentioned = 玩家看到的文字里提到(旁白、台词、锚在这拍的选择卡提问),
+ * 文字里 @ 引用一律算,名字与别称由 match 判定(见 codexMatcher)。两组都只含实体 id,按出现顺序去重
+ */
+export function beatCodexRefs(
+  bundle: PlayBundle,
+  shotId: string,
+  beatIndex: number,
+  match: (plain: string) => Array<{ entity: string }>,
+): { present: string[]; mentioned: string[] } {
+  const shot = bundle.shots[shotId];
+  const beat = shot?.beats[beatIndex];
+  if (!shot || !beat) return { present: [], mentioned: [] };
+  const idx = entityIndex(bundle);
+  const present: string[] = [];
+  for (const t of beatMentions(beat)) {
+    const e = idx.byToken.get(t);
+    if (e && !present.includes(e.id)) present.push(e.id);
+  }
+  const texts = [
+    ...(beat.dialogue.length > 0 || beat.videoUrl ? [] : [beat.description]),
+    ...beat.dialogue.map((l) => l.text),
+    ...shot.choices.filter((c) => c.anchorBeat === beat.id).map((c) => c.narration),
+  ];
+  const mentioned: string[] = [];
+  const add = (id: string | undefined) => id && !mentioned.includes(id) && mentioned.push(id);
+  for (const text of texts) {
+    for (const t of extractMentions(text)) add(idx.byToken.get(t)?.id);
+    for (const m of match(stripMentions(text, idx))) add(m.entity);
+  }
+  return { present, mentioned };
 }
 
 // ---------- 状态机 ----------

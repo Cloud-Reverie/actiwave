@@ -121,6 +121,11 @@ export function validateProject(project: Project): ValidationIssue[] {
         issues.push({ at: `codex.${card.id}.visual.slots[${i}]`, message: "槽位缺 assetId" });
       }
     }
+    // 图鉴相关条目(ADR-063):须是设定集里的其他实体
+    for (const ref of card.player?.related ?? []) {
+      if (ref === card.id) issues.push({ at: `codex.${card.id}.player.related`, message: "相关条目不能是自己" });
+      else if (!entityIds.has(ref)) issues.push({ at: `codex.${card.id}.player.related`, message: `相关条目 "${ref}" 不在设定集中` });
+    }
   }
 
   // ---------- 3. 分镜引用(@ 引用存在 + 效果变量) ----------
@@ -460,6 +465,16 @@ export function collectConditionVars(cond: Condition): string[] {
  *  (不可达剧情流原在此处,ADR-039 起升级为 validateProject 硬 issue——孤儿线直接拦发布/试玩) */
 export function projectWarnings(project: Project): ValidationIssue[] {
   const warnings: ValidationIssue[] = [];
+  // 图鉴别称(ADR-063):与别的实体的名称或别称相同时,字幕高亮只认先出现的那个
+  const owner = new Map<string, string>();
+  for (const c of project.codex) owner.set(c.name, c.id);
+  for (const c of project.codex) {
+    for (const alias of c.player?.aliases ?? []) {
+      const other = owner.get(alias);
+      if (other && other !== c.id) warnings.push({ at: `codex.${c.id}.player.aliases`, message: `别称「${alias}」和实体「${project.codex.find((e) => e.id === other)?.name ?? other}」重名,字幕里只会算作先出现的那个` });
+      else owner.set(alias, c.id);
+    }
+  }
   // 镜象检测:同一分镜被 ≥2 条剧情流引用
   const linesByShot = new Map<string, string[]>();
   for (const s of project.storylines) {

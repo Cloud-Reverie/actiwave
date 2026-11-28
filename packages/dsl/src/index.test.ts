@@ -461,6 +461,42 @@ describe("结局信息(ADR-063)", () => {
   });
 });
 
+describe("图鉴资料(ADR-063)", () => {
+  const card = (p: ProjectT, id: string) => p.codex.find((c) => c.id === id)!;
+
+  it("头衔、一句介绍、小传、别称、相关条目 → 合法", () => {
+    const p = validProject();
+    card(p, "hero").player = { title: "私家侦探", intro: "外滩最沉默的侦探。", bio: "早年在巡捕房做事。", aliases: ["沈先生"], related: ["office"] };
+    card(p, "office").player = { visible: false, announce: false };
+    expect(validateProject(p)).toEqual([]);
+  });
+
+  it("相关条目指向自己、不存在的实体 → 报到 player.related", () => {
+    const p = validProject();
+    card(p, "hero").player = { related: ["hero", "ghost"] };
+    expect(validateProject(p).filter((i) => i.at === "codex.hero.player.related").map((i) => i.message)).toEqual([
+      "相关条目不能是自己",
+      '相关条目 "ghost" 不在设定集中',
+    ]);
+  });
+
+  it("别称与别的实体重名 → 软警告", () => {
+    const p = validProject();
+    card(p, "hero").player = { aliases: ["事务所"] };
+    expect(projectWarnings(p).map((w) => w.at)).toContain("codex.hero.player.aliases");
+  });
+
+  it("schema:头衔 ≤ 20、介绍 ≤ 40、小传 ≤ 600、别称至多 5 个", () => {
+    const base = { id: "e_x", type: "item", name: "玉佩", visual: { prompt: "", slots: [] } };
+    expect(EntityCard.safeParse({ ...base, player: { title: "字".repeat(21) } }).success).toBe(false);
+    expect(EntityCard.safeParse({ ...base, player: { intro: "字".repeat(41) } }).success).toBe(false);
+    expect(EntityCard.safeParse({ ...base, player: { bio: "字".repeat(601) } }).success).toBe(false);
+    expect(EntityCard.safeParse({ ...base, player: { aliases: ["a", "b", "c", "d", "e", "f"] } }).success).toBe(false);
+    expect(EntityCard.safeParse({ ...base, player: { unlock: true } }).success).toBe(false);
+    expect(EntityCard.safeParse({ ...base, player: { title: "字".repeat(20), intro: "字".repeat(40), bio: "字".repeat(600) } }).success).toBe(true);
+  });
+});
+
 describe("projectWarnings(软警告)", () => {
   it("镜象镜含 effects → 警告(不可达剧情流已升为 validateProject 硬错,不在此处)", () => {
     const p = multiPerspectiveProject();

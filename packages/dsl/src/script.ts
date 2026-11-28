@@ -139,7 +139,8 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
     schemaVersion: SCRIPT_VERSION,
     ...(exportedAt ? { exportedAt } : {}),
     project: { ...source.project, variables, ...(selection ? { selection } : {}) },
-    codex: source.codex,
+    // 图鉴相关条目(ADR-063)同样写名称
+    codex: source.codex.map((c) => (c.player?.related ? { ...c, player: { ...c.player, related: c.player.related.map(toName) } } : c)),
     storylines: mapped.storylines,
     shots: mapped.shots,
   };
@@ -330,6 +331,10 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     },
     toId,
   );
+  for (const c of codex) {
+    const player = c.player as { related?: unknown } | undefined;
+    if (player && Array.isArray(player.related)) player.related = player.related.map((r) => (typeof r === "string" ? toId(r) : r));
+  }
   for (const name of ambiguous) issues.push({ path: "codex", message: `有多个实体叫「${name}」,引用它的地方请改写实体 id` });
   const candidate = {
     schemaVersion: 1,

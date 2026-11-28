@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { EntityCard, type Beat } from "@actiwave/dsl";
+import { codexMatcher, codexState, playEntityPlayer } from "./codex";
+import type { PlayBundle, PlayEntity } from "./engine";
+
+const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
+  id, durationMs: 1000, description, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue, sfx: "", ...extra,
+});
+const ent = (id: string, name: string, type: PlayEntity["type"], player: PlayEntity["player"] = { visible: true, announce: true }): PlayEntity => ({ id, name, type, player });
+
+/** 一幕三拍：在场（描述 @、开口说话）、台词提到、旁白提到；第 2 拍后锚一张选择卡，提问里提到词条 */
+function bundle(codex: PlayEntity[]): PlayBundle {
+  return {
+    schemaVersion: 1,
+    meta: { title: "测试" },
+    variables: [],
+    codex,
+    storylines: [{ id: "main", graph: { nodes: [{ id: "n0", kind: "start" }, { id: "n1", kind: "ending", shot: "s1" }], edges: [{ from: "n0", to: "n1" }] } }],
+    shots: {
+      s1: {
+        id: "s1",
+        beats: [
+          beat("b0", "@宫门 外，@林照 等在灯下", [{ speaker: "苏绾", text: "那块玉佩，你还留着吗？" }]),
+          beat("b1", "灯市", [{ speaker: "旁白", text: "人人都说上元夜会遇见 @Nemo。" }]),
+          beat("b2", "远处传来林大人的笑声，灯楼亮了。"),
+        ],
+        choices: [{ id: "c1", anchorBeat: "b1", narration: "要不要去灯楼？", options: [{ id: "o1", label: "去", effects: [] }, { id: "o2", label: "不去", effects: [] }] }],
+        effects: [],
+      },
+    },
+  };
+}
+
+const CODEX = [
+  ent("lin", "林照", "character", { visible: true, announce: true, aliases: ["林大人"] }),
+  ent("su", "苏绾", "character"),
+  ent("jade", "玉佩", "item"),
+  ent("gate", "宫门", "scene"),
+  ent("tower", "灯楼", "custom"),
+  ent("nemo", "Nemo", "character"),
+  ent("ghost", "幽灵", "character", { visible: false, announce: false }),
+];
+
+describe("codexMatcher（ADR-063）", () => {
+  const match = codexMatcher(CODEX);
+  const terms = (text: string) => match(text).map((m) => text.slice(m.start, m.end));
+
+  it("名字与别称；最长匹配优先", () => {
+    expect(terms("林大人和林照是一个人")).toEqual(["林大人", "林照"]);
+    expect(match("林大人")[0]!.entity).toBe("lin");
+  });
+
+  it("少于 2 个字的名字不参与；不进图鉴的实体不匹配", () => {
+    const m = codexMatcher([ent("x", "玉", "item"), ...CODEX]);
+    expect(m("玉碎了，幽灵来了").map((x) => x.entity)).toEqual([]);
+  });
+
+  it("字母名字不在单词中间断开", () => {
+    expect(terms("Nemo, Nemorous and aNemo")).toEqual(["Nemo"]);
+  });
+
+  it("没有图鉴段的旧包：什么都不匹配", () => {
+    expect(codexMatcher([{ id: "a", name: "林照", type: "character" }])("林照")).toEqual([]);
+  });
+});
+
+describe("playEntityPlayer（发布包图鉴段）", () => {
+  const card = (id: string, player?: EntityCard["player"]) => EntityCard.parse({ id, type: "item", name: id, visual: { prompt: "", slots: [] }, ...(player ? { player } : {}) });
+
+  it("没写过：进图鉴、开提示", () => {
+    expect(playEntityPlayer(card("jade"), [card("jade")])).toEqual({ visible: true, announce: true });
+  });
+
+  it("相关条目只留进图鉴的其他实体；不进图鉴的只剩开关", () => {
+    const cards = [card("jade", { title: " 信物 ", related: ["jade", "gate", "ghost"] }), card("gate"), card("ghost", { visible: false, bio: "秘密" })];
+    expect(playEntityPlayer(cards[0]!, cards)).toEqual({ visible: true, announce: true, title: "信物", related: ["gate"] });
+    expect(playEntityPlayer(cards[2]!, cards)).toEqual({ visible: false, announce: false });
+  });
+});
+
+describe("codexState（由已看过的拍推出收录）", () => {
+  it("在场、台词与旁白提到、@ 引用、选择卡提问都算收录；不进图鉴的不出现", () => {
+    const s = codexState(bundle(CODEX), { seenBeats: ["s1#0", "s1#1", "s1#2"] });
+    expect(s.enabled).toBe(true);
+    expect([...s.collected].sort()).toEqual(["gate", "jade", "lin", "nemo", "su", "tower"]);
+    expect(s.entries.map((e) => e.entity.id)).not.toContain("ghost");
+  });
+
+  it("只看过第一拍：在场的人物、场景与台词里提到的物品", () => {
+    const s = codexState(bundle(CODEX), { seenBeats: ["s1#0"] });
+    expect([...s.collected].sort()).toEqual(["gate", "jade", "lin", "su"]);
+    expect(s.entries.find((e) => e.entity.id === "tower")!.collected).toBe(false);
+  });
+
+  it("有视频或有对白的拍，描述不算玩家看到的文字", () => {
+    const b = bundle(CODEX);
+    b.shots.s1!.beats[2] = { ...b.shots.s1!.beats[2]!, videoUrl: "/v.mp4" };
+    expect(codexState(b, { seenBeats: ["s1#2"] }).collected.has("lin")).toBe(false);
+  });
+
+  it("分类按人物、物品、地点、词条排列，没有条目的分类不出现", () => {
+    const s = codexState(bundle(CODEX.filter((e) => e.type !== "item")), { seenBeats: [] });
+    expect(s.categories.map((c) => c.type)).toEqual(["character", "scene", "custom"]);
+  });
+
+  it("旧包没有图鉴段：不启用、没有条目", () => {
+    const old = bundle(CODEX.map(({ player: _p, ...e }) => e));
+    expect(codexState(old, { seenBeats: ["s1#0"] })).toMatchObject({ enabled: false, entries: [], categories: [] });
+  });
+});

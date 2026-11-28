@@ -1,0 +1,113 @@
+/**
+ * 图鉴(播放器皮肤 C2a,ADR-063):发布包图鉴段的生成、字幕里的实体匹配、由已看过的拍推出的收录状态。
+ * 纯函数:收录不另存进度字段,只看 PlayProgress.seenBeats;出场卡与收录提示(C2b)复用同一套匹配。
+ */
+import type { EntityCard } from "@actiwave/dsl";
+import { beatCodexRefs, type PlayBundle, type PlayEntity, type PlayEntityPlayer } from "./engine";
+import type { PlayProgress } from "./progress";
+
+/** 设定集卡片 → 发布包图鉴段:缺省进图鉴、开提示;相关条目只留进图鉴的其他实体 */
+export function playEntityPlayer(card: EntityCard, codex: readonly EntityCard[]): PlayEntityPlayer {
+  const p = card.player ?? {};
+  if (p.visible === false) return { visible: false, announce: false };
+  const shown = new Set(codex.filter((c) => c.player?.visible !== false).map((c) => c.id));
+  const related = (p.related ?? []).filter((r) => r !== card.id && shown.has(r));
+  const aliases = (p.aliases ?? []).map((a) => a.trim()).filter(Boolean);
+  return {
+    visible: true,
+    announce: p.announce !== false,
+    ...(p.title?.trim() ? { title: p.title.trim() } : {}),
+    ...(p.intro?.trim() ? { intro: p.intro.trim() } : {}),
+    ...(p.bio?.trim() ? { bio: p.bio.trim() } : {}),
+    ...(aliases.length ? { aliases } : {}),
+    ...(related.length ? { related } : {}),
+  };
+}
+
+/** 发布包有图鉴段才启用图鉴与出场提示(改版前发布的作品没有,外观不变) */
+export function codexEnabled(bundle: PlayBundle): boolean {
+  return bundle.codex.some((e) => e.player?.visible);
+}
+
+export interface CodexMatch {
+  entity: string;
+  /** 在文本里的起止(UTF-16 下标,end 不含) */
+  start: number;
+  end: number;
+}
+
+/** 名字或别称少于 2 个字的不参与文字匹配(避免「林」「玉」到处误伤),作者可用 @ 兜底 */
+export const CODEX_MIN_TERM = 2;
+const WORD = /[A-Za-z0-9_]/;
+
+/**
+ * 字幕与旁白里的图鉴实体匹配:进图鉴实体的名字与别称,最长匹配优先;重名时设定集里靠前的实体优先;
+ * 由字母数字组成的名字不在单词中间断开(「Nemo」不匹配「Nemorous」)。返回的匹配互不重叠、按位置排序
+ */
+export function codexMatcher(codex: readonly PlayEntity[]): (text: string) => CodexMatch[] {
+  const owner = new Map<string, string>();
+  for (const e of codex) {
+    if (!e.player?.visible) continue;
+    for (const term of [e.name, ...(e.player.aliases ?? [])]) {
+      if ([...term].length >= CODEX_MIN_TERM && !owner.has(term)) owner.set(term, e.id);
+    }
+  }
+  const terms = [...owner.keys()].sort((a, b) => b.length - a.length);
+  return (text) => {
+    const out: CodexMatch[] = [];
+    if (!terms.length || !text) return out;
+    let i = 0;
+    while (i < text.length) {
+      const hit = terms.find((t) => {
+        if (!text.startsWith(t, i)) return false;
+        const end = i + t.length;
+        if (WORD.test(t[0]!) && i > 0 && WORD.test(text[i - 1]!)) return false;
+        if (WORD.test(t[t.length - 1]!) && end < text.length && WORD.test(text[end]!)) return false;
+        return true;
+      });
+      if (hit) {
+        out.push({ entity: owner.get(hit)!, start: i, end: i + hit.length });
+        i += hit.length;
+      } else i += 1;
+    }
+    return out;
+  };
+}
+
+export type CodexCategory = PlayEntity["type"];
+/** 分类的显示顺序:人物、物品、地点、词条 */
+export const CODEX_CATEGORIES: readonly CodexCategory[] = ["character", "item", "scene", "custom"];
+
+export interface CodexEntry {
+  entity: PlayEntity;
+  collected: boolean;
+}
+
+export interface CodexState {
+  enabled: boolean;
+  /** 进图鉴的条目,按设定集顺序 */
+  entries: CodexEntry[];
+  /** 已收录的实体 id */
+  collected: Set<string>;
+  /** 有条目的分类,按 CODEX_CATEGORIES 顺序(没有条目的分类不出现) */
+  categories: Array<{ type: CodexCategory; entries: CodexEntry[] }>;
+}
+
+/** 由已看过的拍推出收录状态:在场或在玩家看到的文字里被提到即收录 */
+export function codexState(bundle: PlayBundle, progress: Pick<PlayProgress, "seenBeats">): CodexState {
+  const enabled = codexEnabled(bundle);
+  const shown = bundle.codex.filter((e) => e.player?.visible);
+  const visible = new Set(shown.map((e) => e.id));
+  const collected = new Set<string>();
+  if (enabled) {
+    const match = codexMatcher(bundle.codex);
+    for (const key of progress.seenBeats) {
+      const cut = key.lastIndexOf("#");
+      const refs = beatCodexRefs(bundle, key.slice(0, cut), Number(key.slice(cut + 1)), match);
+      for (const id of [...refs.present, ...refs.mentioned]) if (visible.has(id)) collected.add(id);
+    }
+  }
+  const entries = enabled ? shown.map((entity) => ({ entity, collected: collected.has(entity.id) })) : [];
+  const categories = CODEX_CATEGORIES.map((type) => ({ type, entries: entries.filter((e) => e.entity.type === type) })).filter((c) => c.entries.length > 0);
+  return { enabled, entries, collected, categories };
+}

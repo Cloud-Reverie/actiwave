@@ -100,6 +100,15 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     if (!bad.ok) expect(bad.issues.map((i) => i.message).join()).toContain("从开始走不到");
   });
 
+  it("图鉴资料(ADR-063)随剧本往返;相关条目在文件里写名称", () => {
+    const src = sample();
+    src.codex[0]!.player = { title: "船长", intro: "鹦鹉螺号的主人。", aliases: ["船长"], related: ["sea"] };
+    const f = fileOf(src);
+    expect(f.codex[0]!.player).toMatchObject({ related: ["海"] });
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.project).toEqual(src);
+  });
+
   it("id 可省:实体、分镜、剧情流、拍、选择卡、选项自动生成;实体按名称解析", () => {
     const f = JSON.parse(JSON.stringify(fileOf(sample())));
     delete f.codex[0].id;

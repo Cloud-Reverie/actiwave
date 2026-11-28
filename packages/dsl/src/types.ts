@@ -114,6 +114,41 @@ export type VisualSlot = z.infer<typeof VisualSlot>;
  * 实体卡(设定集)。type 开放枚举:item/custom 为预留(MVP 只消费 character/scene,
  * 解析端对未知类型应宽容忽略——向前兼容)。
  */
+/**
+ * 图鉴资料(播放器皮肤 C2a,ADR-063):玩家在图鉴、出场卡、收录提示里看到的内容,只生成、不自动应用 AI 草稿。
+ * 缺省 = 进图鉴、开提示;visible:false 不进图鉴也不高亮;announce:false 只关出场卡与收录提示(仍收录、仍高亮)。
+ * title 头衔与 intro 一句介绍由出场卡、身份题卡、人名题卡共用;aliases 是字幕里也算提到的别称;
+ * related 是相关条目(改编时随实体 id 重映射,剧本文件里写名称)
+ */
+export const EntityPlayer = z
+  .object({
+    visible: z.boolean().optional(),
+    title: z.string().max(20).optional(),
+    intro: z.string().max(40).optional(),
+    bio: z.string().max(600).optional(),
+    aliases: z.array(z.string().trim().min(1).max(20)).max(5).optional(),
+    related: z.array(EntityId).max(8).optional(),
+    announce: z.boolean().optional(),
+  })
+  .strict();
+export type EntityPlayer = z.infer<typeof EntityPlayer>;
+
+/** 图鉴资料去掉空项(文字 trim、去重、缺省值不写);全空返回 undefined(= 清除) */
+export function cleanEntityPlayer(p: EntityPlayer): EntityPlayer | undefined {
+  const out: EntityPlayer = {};
+  if (p.visible === false) out.visible = false;
+  if (p.announce === false) out.announce = false;
+  for (const k of ["title", "intro", "bio"] as const) {
+    const v = p[k]?.trim();
+    if (v) out[k] = v;
+  }
+  const aliases = [...new Set((p.aliases ?? []).map((a) => a.trim()).filter(Boolean))];
+  if (aliases.length) out.aliases = aliases;
+  const related = [...new Set(p.related ?? [])];
+  if (related.length) out.related = related;
+  return Object.keys(out).length ? out : undefined;
+}
+
 export const EntityCard = z.object({
   id: EntityId,
   type: z.enum(["character", "scene", "item", "custom"]),
@@ -136,6 +171,8 @@ export const EntityCard = z.object({
       ambience: z.string().optional(),
     })
     .optional(),
+  /** 图鉴资料(ADR-063);加性字段,不升 SCHEMA_VERSION */
+  player: EntityPlayer.optional(),
 });
 export type EntityCard = z.infer<typeof EntityCard>;
 
