@@ -10,6 +10,8 @@ const src = (pkg: string) => fileURLToPath(new URL(`../../${pkg}/src/index.ts`, 
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
+  // 纹样包位图素材（ADR-061 补充九）当静态目录，试衣间的皮肤快照指向这里
+  publicDir: fileURLToPath(new URL("../../theme/assets", import.meta.url)),
   plugins: [react()],
   resolve: {
     alias: {

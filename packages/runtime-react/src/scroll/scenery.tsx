@@ -1,8 +1,8 @@
 "use client";
 import { useId, type CSSProperties } from "react";
 import type { SceneryGraphics } from "@actiwave/theme";
-import type { ChoiceDot, Road, ScrollNode, SceneRole, Track } from "@actiwave/story-map";
-import { CurrentMarker, OrnamentGlyph, Plaque, useOrnament, type ScrollNodeStatus } from "./parts";
+import type { ChoiceDot, DecorPlacement, Road, ScrollNode, SceneRole, Track } from "@actiwave/story-map";
+import { CurrentMarker, OrnamentGlyph, Plaque, useOrnament, useScrollLabels, type ScrollNodeStatus } from "./parts";
 
 /**
  * 回廊中层造型（播放器皮肤 B2a）：纹样包提供 player.scenery 时，横向回廊把关键幕画成建筑（门窗里嵌分镜首帧）、
@@ -51,6 +51,8 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
     );
   }
 
+  if (role === "ending" && art.ending) return <SceneryEnding node={node} status={status} art={art.ending} />;
+
   const by = center.y + KEY_BASE;
   const k = KEY_SCALE;
   const win = art.key.window;
@@ -66,6 +68,35 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
       <KeyWindow x={wx} y={wy} w={ww} h={wh} state={state} thumbUrl={status?.thumbUrl} />
       <Plaque cx={center.x} y={by + 4} w={112} h={24} fontSize={13} text={label} state={node.focus ? "focus" : muted ? "muted" : "normal"} />
       {status?.marker && <CurrentMarker cx={center.x} bottom={by - 136} text={status.marker} />}
+    </g>
+  );
+}
+
+/** 结局殿宇（B2a）：殿门里嵌结局首帧，没达成是剪影 + ？；名牌下写「结局」 */
+const ENDING_SCALE = 0.5;
+const ENDING_BASE = 18;
+function SceneryEnding({ node, status, art }: { node: ScrollNode<unknown>; status?: ScrollNodeStatus; art: NonNullable<SceneryGraphics["ending"]> }) {
+  const labels = useScrollLabels();
+  const { center, outline } = node;
+  const state = status?.state;
+  const unknown = state === "unseen" || state === "locked";
+  const by = center.y + ENDING_BASE;
+  const k = ENDING_SCALE;
+  const win = art.window;
+  const title = status?.plaqueText ?? status?.title ?? "";
+  return (
+    <g style={!node.reachable ? { filter: "saturate(0.15)", opacity: 0.6 } : undefined}>
+      <rect x={outline.x} y={outline.y} width={outline.w} height={outline.h} style={{ fill: "transparent" }} />
+      {node.focus && <ellipse cx={center.x} cy={by - 30} rx={60} ry={46} style={{ fill: v("glow"), opacity: 0.16 }} />}
+      <OrnamentGlyph glyph={art} muted={unknown || !status?.thumbUrl} transform={`translate(${center.x},${by}) scale(${k})`} />
+      <KeyWindow x={center.x + win.x * k} y={by + win.y * k} w={win.w * k} h={win.h * k} state={state ?? (status?.thumbUrl ? undefined : "unseen")} thumbUrl={status?.thumbUrl} />
+      <text x={center.x} y={by + 16} textAnchor="middle" style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: unknown ? v("label-idle") : v("label"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}>
+        {title}
+      </text>
+      <text x={center.x} y={by + 30} textAnchor="middle" style={{ ...FONT, fontSize: 10, fill: v("ink-dim"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke", strokeLinejoin: "round" }}>
+        {labels.ending}
+      </text>
+      {status?.marker && <CurrentMarker cx={center.x} bottom={by - 60} text={status.marker} />}
     </g>
   );
 }
@@ -170,6 +201,23 @@ function Bridge({ a, b, walked }: { a: { x: number; y: number }; b: { x: number;
         const x = a.x + (b.x - a.x) * t;
         const y = a.y + (b.y - a.y) * t;
         return <path key={t} d={`M${x + nx * 9},${y + ny * 9}l${-nx * 0.01},${-ny * 0.01}M${x - nx * 9},${y - ny * 9}l${nx * 0.01},${ny * 0.01}`} style={{ stroke: walked ? v("accent") : v("idle"), strokeWidth: 5, strokeLinecap: "round" }} />;
+      })}
+    </g>
+  );
+}
+
+/** 点缀（B2b）：散布结果按图层画在道路与造型后面，纯装饰、不接收指针 */
+export function DecorLayer({ placed, art }: { placed: DecorPlacement[]; art: SceneryGraphics }) {
+  const byId = new Map((art.decor ?? []).map((d) => [d.id, d]));
+  return (
+    <g data-decor aria-hidden style={{ pointerEvents: "none" }}>
+      {placed.map((p, i) => {
+        const d = byId.get(p.id);
+        return d ? (
+          <g key={i} style={{ opacity: p.layer === "sky" ? 0.7 : 0.85 }}>
+            <OrnamentGlyph glyph={d.glyph} transform={`translate(${p.x},${p.y})`} />
+          </g>
+        ) : null;
       })}
     </g>
   );

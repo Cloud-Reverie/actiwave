@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getOrnament, getPreset, normalizeTheme } from "@actiwave/theme";
 import type { ScrollNode } from "@actiwave/story-map";
 import { ScrollThemeScope, type ScrollNodeStatus } from "./parts";
-import { SceneryNodeGlyph } from "./scenery";
+import { DecorLayer, SceneryNodeGlyph } from "./scenery";
 
 const tang = normalizeTheme(getPreset("tang")!.theme);
 const art = getOrnament(tang.ornament)!.player!.scenery!;
@@ -19,7 +19,7 @@ const node: ScrollNode<unknown> = {
   reachable: true,
 };
 
-function render(role: "key" | "minor", status: ScrollNodeStatus) {
+function render(role: "key" | "minor" | "ending", status: ScrollNodeStatus) {
   return renderToStaticMarkup(
     <ScrollThemeScope theme={tang}>
       <svg>
@@ -50,5 +50,31 @@ describe("回廊中层造型（B2a）", () => {
     expect(lit).toContain("var(--sc-primary-bright)");
     expect(dark).not.toContain("var(--sc-primary-bright)");
     expect(dark).toContain("未体验");
+  });
+
+  it("结局殿宇：达成的殿门嵌首帧，没达成打问号，名牌下写「结局」", () => {
+    const seen = render("ending", { title: "灯火可亲", thumbUrl: "https://cdn/e.webp", state: "seen" });
+    expect(seen).toContain('href="https://cdn/e.webp"');
+    expect(seen).toContain("灯火可亲");
+    expect(seen).toContain("结局");
+    const hidden = render("ending", { title: "？", state: "unseen" });
+    expect(hidden).not.toContain("<image");
+    expect(hidden).toContain("？");
+  });
+});
+
+describe("回廊点缀（B2b）", () => {
+  it("按散布结果画纹样包点缀，不接收指针；未知种类跳过", () => {
+    const html = renderToStaticMarkup(
+      <ScrollThemeScope theme={tang}>
+        <svg>
+          <DecorLayer placed={[{ id: "pine", layer: "ground", x: 10, y: 20 }, { id: "nope", layer: "sky", x: 0, y: 0 }]} art={art} />
+        </svg>
+      </ScrollThemeScope>,
+    );
+    expect(html).toContain("data-decor");
+    expect(html).toContain("pointer-events:none");
+    expect(html).toContain("translate(10,20)");
+    expect(html.match(/translate\(/g)?.length).toBe(1);
   });
 });

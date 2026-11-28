@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import type { PlayProgress, SaveData } from "@actiwave/runtime-core";
-import { PLAYER_SLOTS, freezePlayerSkin, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
+import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
 import { GraphicsSheet } from "./sheet";
@@ -15,6 +15,7 @@ import { GraphicsSheet } from "./sheet";
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
  * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
+ * - panorama=0：不带纹样包全景（看封面虚化退路）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * 存档只放内存，每次打开都是全新开局。
  */
@@ -50,7 +51,17 @@ function memoryStorage(): SaveStorage {
 }
 
 const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1" });
-const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: freezePlayerSkin(normalizeTheme(theme)) } : base;
+/** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
+function labSkin(spec: ThemeSpec) {
+  const normalized = normalizeTheme(spec);
+  const skin = freezePlayerSkin(normalized);
+  const pack = getOrnament(normalized.ornament);
+  const b = pack?.player?.backdrop;
+  if (!pack || !b || params.get("panorama") === "0") return skin;
+  const url = (rel: string) => `/${pack.id}/${pack.version}/${rel}`;
+  return { ...skin, assets: { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } };
+}
+const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: labSkin(theme) } : base;
 const storage = memoryStorage();
 
 const root = createRoot(document.getElementById("root")!);

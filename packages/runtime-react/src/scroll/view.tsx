@@ -4,7 +4,7 @@
  * - StoryMapView：不依赖 React Flow 的只读长卷，自带平移、缩放、点选；剧情回廊与样式面板预览用。
  */
 import { DEFAULT_THEME, getOrnament, type Glyph, type ThemeSpec, type Tile } from "@actiwave/theme";
-import { roadsOf, type SceneRole, type ScrollModel, type Tier } from "@actiwave/story-map";
+import { roadsOf, scatterDecor, type SceneRole, type ScrollModel, type Tier } from "@actiwave/story-map";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChoiceDotMark,
@@ -20,19 +20,33 @@ import {
   type ScrollLook,
   type ScrollNodeStatus,
 } from "./parts";
-import { RoadPath, RoadStub, SceneryChoiceGlyph, SceneryNodeGlyph } from "./scenery";
+import { DecorLayer, RoadPath, RoadStub, SceneryChoiceGlyph, SceneryNodeGlyph } from "./scenery";
 
 const v = (name: string) => `var(--sc-${name})`;
 const FILL: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
 
-export function ScrollBackdrop({ coverUrl, look: lookProp }: { coverUrl?: string | null; look?: ScrollLook }) {
+/**
+ * panorama：纹样包全景位图（ADR-061 补充九），有就替代封面虚化与纹理，底部对齐铺满；洗色减半保证文字可读。
+ */
+export function ScrollBackdrop({ coverUrl, panorama, look: lookProp }: { coverUrl?: string | null; panorama?: string | null; look?: ScrollLook }) {
   const ctx = useScrollLook();
   const look = lookProp ?? ctx;
-  const { cover, blur, wash, texture } = look.backdrop;
+  const { cover, blur, texture } = look.backdrop;
+  const wash = panorama ? look.backdrop.wash * 0.5 : look.backdrop.wash;
   const dark = look.mode === "dark";
   return (
     <div aria-hidden style={{ ...FILL, overflow: "hidden", background: v("stage-bg"), borderRadius: "inherit" }}>
-      {coverUrl && cover > 0 && (
+      {panorama ? (
+        <div
+          data-panorama
+          style={{
+            ...FILL,
+            backgroundImage: `url("${panorama.replace(/["\\]/g, "")}")`,
+            backgroundSize: "cover",
+            backgroundPosition: "center bottom",
+          }}
+        />
+      ) : coverUrl && cover > 0 && (
         <div
           style={{
             position: "absolute",
@@ -51,7 +65,7 @@ export function ScrollBackdrop({ coverUrl, look: lookProp }: { coverUrl?: string
           background: `linear-gradient(180deg, color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 100)}%, transparent), color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 80)}%, transparent))`,
         }}
       />
-      <Texture kind={texture} ornament={look.ornament} />
+      {!panorama && <Texture kind={texture} ornament={look.ornament} />}
       <div style={{ ...FILL, borderRadius: "inherit", boxShadow: `inset 0 0 0 1px ${v("plaque-line")}` }} />
     </div>
   );
@@ -171,19 +185,31 @@ export interface StoryMapViewProps<S extends ScrollNodeStatus> {
    * 关键幕画建筑、过场幕画小造型、轨道画道路；否则照常画画框与轨道。
    */
   scenery?: Map<string, SceneRole>;
+  /** 点缀散布的种子（B2b）：同一作品同一剧情线每次打开点缀位置一样 */
+  decorSeed?: string;
 }
 
 const SCENERY_HEADROOM = 80;
+const SCENERY_SIDE = 48;
+
+/** 这个角色由回廊造型画（关键幕、过场幕；纹样包有结局殿宇时结局也是） */
+function sceneryDrawn(role: SceneRole | undefined, art: { ending?: unknown }): boolean {
+  return role === "key" || role === "minor" || (role === "ending" && !!art.ending);
+}
 
 const TIER_ORDER: Record<Tier, number> = { idle: 0, exit: 1, route: 2 };
 
 export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProps<S>) {
-  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷", scenery } = props;
+  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷", scenery, decorSeed = "" } = props;
   const labels = useScrollLabels();
   const outerLook = useScrollLook();
   const look: ScrollLook | null = theme === undefined ? null : (theme ?? DEFAULT_THEME);
   const art = scenery && model.orientation === "lr" ? getOrnament((look ?? outerLook).ornament)?.player?.scenery : undefined;
   const roads = useMemo(() => (art ? new Map(roadsOf(model).map((r) => [r.id, r])) : null), [art, model]);
+  const decor = useMemo(
+    () => (art?.decor?.length ? scatterDecor(model, art.decor, { seed: decorSeed, headroom: SCENERY_HEADROOM }) : []),
+    [art, model, decorSeed],
+  );
   const vars = useMemo(() => (look ? scrollThemeVars(theme ?? DEFAULT_THEME) : {}), [look, theme]);
   const box = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -196,7 +222,11 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     const { width, height } = el.getBoundingClientRect();
     if (!width || !height) return;
     // 造型模式：关键幕建筑高出画框（屋顶约 70），取景向上多留一截
-    const b = art ? { ...model.bounds, y: model.bounds.y - SCENERY_HEADROOM, h: model.bounds.h + SCENERY_HEADROOM } : model.bounds;
+    // 造型比画框高（顶上留天空），结局殿宇比结局章宽（两侧各留一截）
+    const side = art?.ending ? SCENERY_SIDE : 0;
+    const b = art
+      ? { x: model.bounds.x - side, y: model.bounds.y - SCENERY_HEADROOM, w: model.bounds.w + 2 * side, h: model.bounds.h + SCENERY_HEADROOM }
+      : model.bounds;
     const k = Math.min(maxZoom, Math.max(minZoom, Math.min((width - 2 * padding) / Math.max(1, b.w), (height - 2 * padding) / Math.max(1, b.h))));
     const target = center ? model.nodes.find((n) => n.id === center) : undefined;
     if (target) {
@@ -313,6 +343,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
       <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, display: "block" }}>
         {view && (
           <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+            {art && decor.length > 0 && <DecorLayer placed={decor} art={art} />}
             {tracks.map((t) => {
               const road = roads?.get(t.id);
               return road ? <RoadPath key={t.id} track={t} road={road} /> : <TrackPath key={t.id} track={t} />;
@@ -332,8 +363,8 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
                 onClick={() => select(n.id)}
                 onKeyDown={onKey(n.id)}
               >
-                {art && (scenery?.get(n.id) === "key" || scenery?.get(n.id) === "minor") ? (
-                  <SceneryNodeGlyph node={n} role={scenery.get(n.id)!} status={n.status} art={art} />
+                {art && sceneryDrawn(scenery?.get(n.id), art) ? (
+                  <SceneryNodeGlyph node={n} role={scenery!.get(n.id)!} status={n.status} art={art} />
                 ) : (
                   <ScrollNodeGlyph node={n} status={n.status} orientation={model.orientation} geometry={model.geometry} />
                 )}

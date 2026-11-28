@@ -9,7 +9,7 @@
 import { useMemo, useState } from "react";
 import { checkpointFor, normalizeGallery, type PlayBundle, type PlayProgress, type PlayStoryline } from "@actiwave/runtime-core";
 import { buildScrollModel, computeDepth, sceneRoles, type ChoiceEdge, type SceneRole, type ScrollModel } from "@actiwave/story-map";
-import { DEFAULT_THEME, normalizeTheme } from "@actiwave/theme";
+import { DEFAULT_THEME, backdropOf, normalizeTheme } from "@actiwave/theme";
 import { ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
 import { PlayerPanel } from "./screens/panel";
@@ -153,6 +153,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const [selected, setSelected] = useState<string | null>(portrait ? null : (view.focus ?? null));
   const selectedNode = selected ? line.graph.nodes.find((n) => n.id === selected && n.kind !== "start") : undefined;
   const reached = new Set(progress.endings.map((e) => e.shot));
+  const panorama = backdropOf(bundle.skin);
   const reachedHere = view.endings.filter((e) => reached.has(e.shotId)).length;
 
   const detail = (ps: Styles) => selectedNode && selectedNode.kind !== "start" ? (
@@ -180,7 +181,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
     <ScrollLabelsContext.Provider value={scrollLabels}>
     <ScrollThemeScope theme={theme} style={s.galLayer}>
       <div role="region" aria-label={t.gallery} style={{ position: "absolute", inset: 0 }}>
-      <ScrollBackdrop coverUrl={bundle.meta.coverUrl} />
+      <ScrollBackdrop coverUrl={bundle.meta.coverUrl} panorama={panorama?.[portrait ? "portrait" : "landscape"]} />
       <div style={{ ...s.galMap, ...mapInset }}>
         <StoryMapView
           key={`${line.id}:${portrait ? "tb" : "lr"}`}
@@ -193,6 +194,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
           style={{ width: "100%", height: "100%" }}
           ariaLabel={t.gallery}
           scenery={view.roles}
+          decorSeed={`${bundle.meta.title}:${line.id}`}
         />
       </div>
       <TopBar s={s} t={t} bundle={bundle} lineId={line.id} onLine={(id) => { setLineId(id); setSelected(null); }} view={view} reachedHere={reachedHere} canContinue={canContinue} portrait={portrait} onBack={onBack} onContinue={onContinue} />
