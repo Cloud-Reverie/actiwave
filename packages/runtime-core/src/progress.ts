@@ -5,9 +5,11 @@
  * - 进度跨发布版本保留：键里只有分镜 id 与图节点 id，已删除的分镜在回廊里自然不显示。
  * - 回放点 = 进入某幕时的引擎状态（已应用该幕 effects，停在第 0 拍）；
  *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
+ *   从回放点重玩是新的一局：不带当时记的最远章（ADR-064 D7），按这一幕所在章重新算。
+ * - 章节结算（ADR-064）：进入结算页时记下这一章挑中的评语，回廊章节列表回看。
  */
 import { varKeyOf } from "@actiwave/dsl";
-import { cleanInquiry, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
+import { cleanInquiry, recapCommand, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
 
 export interface PlayProgress {
   version: 1;
@@ -27,6 +29,14 @@ export interface PlayProgress {
   galleryOpenedAt?: string;
   /** 在图鉴里点开看过的条目（实体 id，ADR-063）：已收录但没看过的条目显示「新内容」角标；旧进度缺省 */
   codexViewed?: string[];
+  /** 每章最近一次结算挑中的评语（按章节 id，ADR-064 D7；回廊章节列表回看）；旧进度没有 = 没结算过 */
+  recaps?: Record<string, RecapRecord>;
+}
+
+/** 一次章节结算的记录：挑中的评语（配音回看时按说话人与台词从发布包里找）与时间 */
+export interface RecapRecord {
+  quotes: Array<{ speaker: string; text: string }>;
+  at: string;
 }
 
 /** 有没有回廊里还没看过的新结局 */
@@ -58,7 +68,26 @@ export function normalizeProgress(input: unknown): PlayProgress {
   }
   const galleryOpenedAt = typeof v.galleryOpenedAt === "string" ? { galleryOpenedAt: v.galleryOpenedAt } : {};
   const codexViewed = Array.isArray(v.codexViewed) ? { codexViewed: strings(v.codexViewed) } : {};
-  return { version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats), ...galleryOpenedAt, ...codexViewed };
+  const recaps = normalizeRecaps(v.recaps);
+  return {
+    version: 1, visitedShots: strings(v.visitedShots), takenLinks: strings(v.takenLinks), choices: strings(v.choices), endings, checkpoints, seenBeats: strings(v.seenBeats),
+    ...galleryOpenedAt, ...codexViewed, ...(recaps ? { recaps } : {}),
+  };
+}
+
+function normalizeRecaps(input: unknown): Record<string, RecapRecord> | null {
+  if (!input || typeof input !== "object") return null;
+  const out: Record<string, RecapRecord> = {};
+  for (const [chapter, raw] of Object.entries(input as Record<string, unknown>)) {
+    const r = (raw && typeof raw === "object" ? raw : {}) as { quotes?: unknown; at?: unknown };
+    if (!Array.isArray(r.quotes) || typeof r.at !== "string") continue;
+    const quotes = r.quotes.flatMap((q) => {
+      const x = (q && typeof q === "object" ? q : {}) as { speaker?: unknown; text?: unknown };
+      return typeof x.speaker === "string" && typeof x.text === "string" ? [{ speaker: x.speaker, text: x.text }] : [];
+    });
+    out[chapter] = { quotes, at: r.at };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** 合并两份进度（本机与云端）：记录取并集，结局取较早时间，回放点以 primary 为准 */
@@ -79,7 +108,19 @@ export function mergeProgress(primary: PlayProgress, other: PlayProgress): PlayP
     seenBeats: union(primary.seenBeats, other.seenBeats),
     ...latest(primary.galleryOpenedAt, other.galleryOpenedAt),
     ...(primary.codexViewed || other.codexViewed ? { codexViewed: union(primary.codexViewed ?? [], other.codexViewed ?? []) } : {}),
+    ...mergeRecaps(primary.recaps, other.recaps),
   };
+}
+
+/** 两边都结算过同一章时取较晚的那次 */
+function mergeRecaps(a?: Record<string, RecapRecord>, b?: Record<string, RecapRecord>) {
+  if (!a && !b) return {};
+  const out: Record<string, RecapRecord> = { ...b };
+  for (const [chapter, r] of Object.entries(a ?? {})) {
+    const cur = out[chapter];
+    if (!cur || r.at >= cur.at) out[chapter] = r;
+  }
+  return { recaps: out };
 }
 
 const latest = (a?: string, b?: string) => {
@@ -145,6 +186,13 @@ export function recordProgress(
         if (fromNode) n.takenLinks = add(n.takenLinks, `${line.id}|${fromNode.id}->${to.id}`);
       }
     }
+  }
+
+  // 章节结算(ADR-064):进入结算页时记下这一章挑中的评语(按当时的变量重挑,与指令一致)
+  if (after.phase === "recap" && after.recap && !(before?.phase === "recap" && before.recap?.chapter === after.recap.chapter)) {
+    const index = bundle.chapters?.findIndex((c) => c.id === after.recap!.chapter) ?? -1;
+    const cmd = index >= 0 ? recapCommand(bundle, index, after.vars, after.recap.next ? "next" : "ending") : null;
+    if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text })), at: now() } };
   }
 
   // 结局

@@ -9,12 +9,17 @@
  * ending 镜播完即 END。多线(ADR-028):开局选角 → 进线,playerCharacter 线内恒定。
  * 问询选项(ADR-063 C5):选了记进 asked,有 goto 时压一层返回点,跳去的那一镜播完回到同一张卡
  * (不走连线),问过的选项不再下发;离开这张卡清掉它的问询记录,带 goto 的普通选项是真正的分支,清空返回栈。
+ * 章节结算(ADR-064 D7、D8):沿连线或选项跳转进入本局没到过、更靠后的章时,先停在 recap 阶段发 SHOW_RECAP
+ * (刚离开那一章,评语按当时的变量挑好),玩家 CONTINUE 后再进目标分镜;走到结局后玩家 CONTINUE,
+ * 本章写了结算且结局没关掉时同样出结算。本局到过的最远章记在 farthestChapter(旧存档按所在分镜推出)。
+ * 没有章节、或章节没写结算的作品,行为与以前完全一致。
  */
 import {
   extractMentions,
   MENTION_RE,
   varKeyOf,
   SCHEMA_VERSION,
+  RECAP_SHOWN_QUOTES,
   type Beat,
   type BeatTransition,
   type ChoiceCard,
@@ -288,16 +293,38 @@ export type EngineCommand =
       transition: BeatTransition;
     }
   | { type: "SHOW_CHOICES"; shot: string; cardId: string; narration: string; options: ChoiceView[] }
-  | { type: "END"; endingShot: string; title?: string };
+  | { type: "END"; endingShot: string; title?: string }
+  | RecapCommand;
+
+/**
+ * 章节结算(ADR-064 D7、D8):刚离开的那一章。quotes 已按当时的变量挑好(满足条件的,带条件的优先,
+ * 每人一句,最多 RECAP_SHOWN_QUOTES 句,按作者写的顺序排);after=next 时 CONTINUE 进下一章,
+ * after=ending 时是结局之后的收尾(nextChapter 不带)。
+ */
+export interface RecapCommand {
+  type: "SHOW_RECAP";
+  chapter: string;
+  /** 章序(从 0 起) */
+  index: number;
+  title: string;
+  epigraph?: string;
+  event: string;
+  quotes: Array<{ speaker: string; text: string; voice?: PlayVoice }>;
+  after: "next" | "ending";
+  /** after=next:要进入的那一章 */
+  nextChapter?: string;
+}
 
 export type EngineEvent =
   | { type: "START" }
   | { type: "SELECT_STORYLINE"; storylineId: string }
   | { type: "ADVANCE" }
   | { type: "SELECT_OPTION"; optionId: string }
-  | { type: "LOAD"; save: SaveData };
+  | { type: "LOAD"; save: SaveData }
+  /** 结算页点「下一章」,或结局页点「继续」(ADR-064) */
+  | { type: "CONTINUE" };
 
-export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended";
+export type EnginePhase = "select_storyline" | "beat" | "choices" | "ended" | "recap";
 
 export interface EngineState {
   schemaVersion: 1;
@@ -318,6 +345,10 @@ export interface EngineState {
   asked?: Record<string, string[]>;
   /** 问询分支播完后要回到的选择卡(栈顶是最近一次);旧存档没有 */
   returns?: ReturnPoint[];
+  /** 本局到过的最远章(章节 id,ADR-064);旧存档或没有章节的作品没有,按所在分镜推出 */
+  farthestChapter?: string;
+  /** phase=recap 时:正在结算的章;next 是确认后要进入的分镜,没有 next = 结局之后的结算(endingShot 指向结局) */
+  recap?: { chapter: string; next?: string };
 }
 
 /** 问询分支的返回点:回到哪一镜哪一拍挂的哪张选择卡 */
@@ -522,6 +553,120 @@ function findStoryline(bundle: PlayBundle, id: string): PlayStoryline | undefine
   return bundle.storylines.find((s) => s.id === id);
 }
 
+// ---------- 章节结算(ADR-064) ----------
+
+/** 章序:不在章节表里(作品没有章节、没分章、指向已删的章)为 -1 */
+function chapterIndexOf(bundle: PlayBundle, chapterId: string | undefined): number {
+  if (!chapterId || !bundle.chapters) return -1;
+  return bundle.chapters.findIndex((c) => c.id === chapterId);
+}
+
+/** 分镜所在章的序号;没分章为 -1 */
+export function shotChapterIndex(bundle: PlayBundle, shotId: string): number {
+  return chapterIndexOf(bundle, bundle.shots[shotId]?.chapter);
+}
+
+/** 本局到过的最远章(序号):记着的章已不存在、或旧存档没记时,按所在分镜(或结局)推出;都没有为 -1 */
+export function farthestChapterIndex(state: Pick<EngineState, "farthestChapter" | "position" | "endingShot">, bundle: PlayBundle): number {
+  const recorded = chapterIndexOf(bundle, state.farthestChapter);
+  if (recorded >= 0) return recorded;
+  const at = state.position?.shot ?? state.endingShot;
+  return at ? shotChapterIndex(bundle, at) : -1;
+}
+
+/** 进入一镜时更新最远章 */
+function reachShot(state: EngineState, bundle: PlayBundle, shotId: string): EngineState {
+  const best = Math.max(farthestChapterIndex(state, bundle), shotChapterIndex(bundle, shotId));
+  const id = best >= 0 ? bundle.chapters![best]!.id : undefined;
+  if (id === state.farthestChapter) return state;
+  return id ? { ...state, farthestChapter: id } : state;
+}
+
+/**
+ * 挑评语(ADR-064 D8):只在满足条件的里挑,带条件的优先于不带条件的,其次按作者写的顺序;
+ * 同一个人只取一句,最多 max 句。结果按作者写的顺序排。
+ */
+export function pickRecapQuotes<Q extends { speaker: string; condition?: Condition }>(
+  quotes: readonly Q[],
+  vars: Record<string, VarValue>,
+  max: number = RECAP_SHOWN_QUOTES,
+): Q[] {
+  const ok = quotes.map((q, i) => ({ q, i })).filter(({ q }) => !q.condition || evalCondition(q.condition, vars));
+  const ordered = [...ok.filter(({ q }) => q.condition), ...ok.filter(({ q }) => !q.condition)];
+  const seen = new Set<string>();
+  const picked: Array<{ q: Q; i: number }> = [];
+  for (const item of ordered) {
+    if (picked.length >= max) break;
+    if (seen.has(item.q.speaker)) continue;
+    seen.add(item.q.speaker);
+    picked.push(item);
+  }
+  return picked.sort((a, b) => a.i - b.i).map(({ q }) => q);
+}
+
+/** 一章的结算指令;这一章没写结算时为 null */
+export function recapCommand(
+  bundle: PlayBundle,
+  index: number,
+  vars: Record<string, VarValue>,
+  after: "next" | "ending",
+  nextIndex = -1,
+): RecapCommand | null {
+  const chapter = bundle.chapters?.[index];
+  if (!chapter?.recap) return null;
+  const next = nextIndex >= 0 ? bundle.chapters?.[nextIndex] : undefined;
+  return {
+    type: "SHOW_RECAP",
+    chapter: chapter.id,
+    index,
+    title: chapter.title,
+    ...(chapter.epigraph ? { epigraph: chapter.epigraph } : {}),
+    event: chapter.recap.event,
+    quotes: pickRecapQuotes(chapter.recap.quotes, vars).map((q) => ({ speaker: q.speaker, text: q.text, ...(q.voice ? { voice: q.voice } : {}) })),
+    after,
+    ...(next ? { nextChapter: next.id } : {}),
+  };
+}
+
+/** 结局之后有没有本章结算(结局页据此显示「继续」):结局所在章写了结算,结局没关掉(ending.recap=false) */
+export function endingRecapIndex(state: Pick<EngineState, "phase" | "endingShot">, bundle: PlayBundle): number {
+  if (state.phase !== "ended" || !state.endingShot) return -1;
+  if (bundle.shots[state.endingShot]?.ending?.recap === false) return -1;
+  const index = shotChapterIndex(bundle, state.endingShot);
+  return index >= 0 && bundle.chapters![index]!.recap ? index : -1;
+}
+
+/**
+ * 去下一镜(沿连线、选项跳转、开局):进入本局没到过、更靠后的章,且刚离开的那一章写了结算时,
+ * 先停在 recap 阶段出结算;否则直接进镜。问询分支不走这里(跳去问一句不算换章)。
+ */
+function advanceTo(state: EngineState, bundle: PlayBundle, storylineId: string, shotId: string): StepResult {
+  const from = state.position ? shotChapterIndex(bundle, state.position.shot) : -1;
+  const to = shotChapterIndex(bundle, shotId);
+  if (from >= 0 && to > farthestChapterIndex(state, bundle)) {
+    const cmd = recapCommand(bundle, from, state.vars, "next", to);
+    if (cmd) {
+      const { pendingCardId: _p, ...rest } = state;
+      return { state: { ...rest, phase: "recap", recap: { chapter: cmd.chapter, next: shotId } }, commands: [cmd] };
+    }
+  }
+  return enterShot(reachShot(state, bundle, shotId), bundle, storylineId, shotId);
+}
+
+/** CONTINUE:结算页点「下一章」进目标分镜;结局页点「继续」出本章结算;其余阶段忽略 */
+function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
+  const target = state.phase === "recap" ? state.recap?.next : undefined;
+  if (target) {
+    const { recap: _r, ...rest } = state;
+    if (!state.storylineId || !bundle.shots[target]) return { state, commands: [] };
+    return enterShot(reachShot({ ...rest, phase: "beat" }, bundle, target), bundle, state.storylineId, target);
+  }
+  const index = endingRecapIndex(state, bundle);
+  const cmd = index >= 0 ? recapCommand(bundle, index, state.vars, "ending") : null;
+  if (!cmd) return { state, commands: [] };
+  return { state: { ...state, phase: "recap", recap: { chapter: cmd.chapter } }, commands: [cmd] };
+}
+
 /** 进入剧情线:定位 start 节点的出边(按序求守卫)→ 进首镜 */
 function enterStoryline(state: EngineState, bundle: PlayBundle, storylineId: string): StepResult {
   const line = findStoryline(bundle, storylineId);
@@ -533,7 +678,7 @@ function enterStoryline(state: EngineState, bundle: PlayBundle, storylineId: str
   const target = line.graph.nodes.find((n) => n.id === edge.to);
   if (!target || target.kind === "start" || target.kind === undefined) throw new Error("start 出边目标非法");
   const next: EngineState = { ...state, storylineId, phase: "beat" };
-  return enterShot(next, bundle, storylineId, target.shot);
+  return advanceTo(next, bundle, storylineId, target.shot);
 }
 
 /** 进镜:应用 Shot.effects → 渲染第 0 拍(进镜即意味着镜内至少一拍,dsl 保证 beats ≥1) */
@@ -608,7 +753,7 @@ function routeFromShot(
   if (!edge) return deadEnd(); // 死胡同(组装期校验应已拦截):按到达结局处理,避免玩家卡死
   const target = line.graph.nodes.find((n) => n.id === edge.to)!;
   if (target.kind === "start") return deadEnd(); // 回到 start 无意义,同样按死胡同处理
-  return enterShot(state, bundle, storylineId, target.shot);
+  return advanceTo(state, bundle, storylineId, target.shot);
 }
 
 /** 选择卡上的一个选项(ADR-057):locked=出现条件未满足,置灰显示 hint;隐藏的选项不下发 */
@@ -799,7 +944,7 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
       // 离开这张卡:清掉它的问询记录;带跳转的是真正的分支,不再回到之前的问询卡
       const { [key]: _left, ...askedRest } = state.asked ?? {};
       const next: EngineState = { ...withInquiry(state, askedRest, option.goto ? undefined : state.returns), vars, phase: "beat" };
-      if (option.goto) return enterShot(next, bundle, state.storylineId!, option.goto);
+      if (option.goto) return advanceTo(next, bundle, state.storylineId!, option.goto);
       // 无 goto:继续锚定拍之后的下一拍
       if (state.position.beatIndex + 1 < shot.beats.length) {
         const cont: EngineState = { ...next, position: { shot: shot.id, beatIndex: state.position.beatIndex + 1 } };
@@ -812,6 +957,9 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
       const restored = deserialize(event.save, bundle);
       return restored ?? { state, commands: [] };
     }
+
+    case "CONTINUE":
+      return continueFrom(state, bundle);
   }
 }
 
@@ -839,6 +987,8 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
     endingShot: save.endingShot,
     bgUrl: save.bgUrl,
     ...cleanInquiry(save, bundle),
+    ...(chapterIndexOf(bundle, save.farthestChapter) >= 0 ? { farthestChapter: save.farthestChapter } : {}),
+    ...(save.phase === "recap" && save.recap ? { recap: { ...save.recap } } : {}),
   };
   // 完整性:引用的线/镜必须仍在 bundle 中
   if (state.storylineId && !findStoryline(bundle, state.storylineId)) return null;
@@ -868,5 +1018,27 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
     }
     case "ended":
       return { state, commands: [{ type: "END", endingShot: state.endingShot!, title: bundle.shots[state.endingShot!]?.title }] };
+    case "recap":
+      return resumeRecap(state, bundle);
   }
+}
+
+/**
+ * 读档停在结算页:重发结算指令(评语按存档里的变量重挑,结果一致)。
+ * 章节或结算已被删掉时不卡住:跨章的直接进目标分镜,结局之后的回到结局页。
+ */
+function resumeRecap(state: EngineState, bundle: PlayBundle): StepResult | null {
+  const recap = state.recap;
+  if (!recap) return null;
+  const { recap: _r, ...rest } = state;
+  if (recap.next) {
+    if (!bundle.shots[recap.next] || !state.storylineId) return null;
+    const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state.vars, "next", shotChapterIndex(bundle, recap.next));
+    if (cmd) return { state, commands: [cmd] };
+    return enterShot(reachShot({ ...rest, phase: "beat" }, bundle, recap.next), bundle, state.storylineId, recap.next);
+  }
+  if (!state.endingShot || !bundle.shots[state.endingShot]) return null;
+  const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state.vars, "ending");
+  if (cmd) return { state, commands: [cmd] };
+  return { state: { ...rest, phase: "ended" }, commands: [{ type: "END", endingShot: state.endingShot, title: bundle.shots[state.endingShot]?.title }] };
 }

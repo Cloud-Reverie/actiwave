@@ -25,6 +25,7 @@ import {
   type PlayBundle,
   type PlayEntity,
   type PlayProgress,
+  type StepResult,
 } from "@actiwave/runtime-core";
 import { endingsOf, exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
@@ -89,6 +90,18 @@ export interface PlayerDebugApi {
 interface Rewatch {
   shotId: string;
   paused: { state: EngineState | null; view: View | null };
+}
+
+/**
+ * 章节结算(ADR-064 E4 过渡):引擎已会在跨章与结局后发结算,结算页在 E5 接入。
+ * 之前播放器先跳过:跨章的结算直接继续进下一章,结局之后的结算回到结局页,玩家看到的与以前一致;进度也不记结算。
+ */
+function skipRecap(step: StepResult, bundle: PlayBundle): StepResult {
+  if (step.state.phase !== "recap") return step;
+  if (step.state.recap?.next) return transition(step.state, { type: "CONTINUE" }, bundle);
+  const { recap: _r, ...rest } = step.state;
+  const endingShot = rest.endingShot ?? "";
+  return { state: { ...rest, phase: "ended" }, commands: [{ type: "END", endingShot, title: bundle.shots[endingShot]?.title }] };
 }
 
 export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
@@ -207,7 +220,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   const load = useCallback(async () => {
     const save = await Promise.resolve(storage.load());
-    const restored = save ? deserialize(save, bundle) : null;
+    const loaded = save ? deserialize(save, bundle) : null;
+    const restored = loaded ? skipRecap(loaded, bundle) : null;
     if (!restored) {
       setBanner(t.saveUnreadable);
       setHasSave(false);
@@ -230,7 +244,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const send = useCallback(
     (event: EngineEvent) => {
       if (!state) return;
-      const next = transition(state, event, bundle);
+      const next = skipRecap(transition(state, event, bundle), bundle);
       if (rewatch) {
         // 回看:离开这一幕(或走到结局)即结束
         if (next.state.phase === "ended" || next.state.position?.shot !== rewatch.shotId) endRewatch();
