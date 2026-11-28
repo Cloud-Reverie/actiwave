@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-99),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-101),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -105,6 +105,8 @@
 | P-97 | NestJS 与服务端 | 请求日志默认记来源地址:「不记 IP」的接口要排除;中间件里 req.url 已剥掉 /api 前缀,按 originalUrl 判断 | 现行 |
 | P-98 | 播放器与导出 | 带保留字体名(RFN)的 OFL 字体不能子集后沿用原名下发,选播放器网页字体前先查 OFL.txt | 现行 |
 | P-99 | 数据库、迁移与契约 | 剧本里的主题只写 `source: preset` 与预设 id 不会展开成预设外观,归一化后是默认凌波 | 现行 |
+| P-100 | 播放器与导出 | 播放器按地址前缀放行的检查要认导出包地址:Mac/iOS 壳里是 `awpkg://localhost/…`,只认 http(s) 与 `/` 会在导出 App 里静默丢图 | 现行 |
+| P-101 | 数据库、迁移与契约 | 发布源快照只收剧本按 `assetId` 引用的资产时,按 provenance 归属的首帧不会进快照,改编作品没有首帧 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -337,6 +339,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 现象:未来科技测试作品的剧本写 `"theme": { "version": 1, "source": "preset", "preset": "future" }`,导入发布后外观是凌波,版式套装全是现状。
 - 根因:导入走 `normalizeTheme`,它只按字段归一化、缺的字段取默认主题,不会按 `preset` 去查预设补齐;`ornament` 缺失,纹样包与套装都不生效。
 - 对策:剧本里写完整主题(导出的剧本本来就是完整的;手写时用 `normalizeTheme(getPreset(id).theme)` 生成)。是否让导入按预设 id 展开,等有外部作者手写剧本的需求再定。
+
+#### P-101 · 改编作品没有首帧:源快照漏了按 provenance 归属的资产(2026-11-28)
+- 现象:《上元灯楼·改编》回廊的建筑窗户全空、已达成结局卡显示问号、详情卡是占位图;原作 14 幕首帧都在。
+- 根因:发布时源快照只收剧本里按 `assetId` 引用的资产,另外补收清单里的视频。首帧是首帧墙挑出来的图,靠 provenance 的 `shotId` / `beatId` 归到拍上(`latestByBeat` / `chooseFrame`),剧本里没有它的 `assetId`,于是没进快照、也没记下归属;改编只按快照复制,首帧一张没过去。
+- 对策:清单里的首帧图(带 `beatId` 的已采纳图片)也收进源快照,provenance 保留 `shotId` / `beatId`,改编时随标识重映射;集成测试 `publication-protocol` 覆盖。之前发布的快照不会自己补上:原作者重新发布,再改编。
 
 ### 任务队列(pg-boss)
 
@@ -608,3 +615,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 现象:给蒸汽朋克挑西文字体时先选了 IM FELL English、Playfair Display,都是 OFL-1.1。
 - 根因:这两款的 OFL.txt 写了 "with Reserved Font Name ..."。OFL 规定修改版不能使用保留名,子集化算修改;而发布时生成的 WOFF2 子集保留原名(`preserveNameIds` 含 1、4、6),等于以原名分发修改版。霞鹜文楷的附加许可明确允许子集保留原名,所以不受影响。
 - 对策:选字体先看 OFL.txt 有没有 "Reserved Font Name";有就换一款(Apache-2.0 或无 RFN 的 OFL)。`PLAYER_WEBFONTS` 的 `license` 写明「无保留字体名」;google/fonts 按锁定提交下载,Dockerfile 按 sha256 校验。
+
+#### P-100 · 按地址前缀放行的检查漏了导出包地址(2026-11-28)
+- 现象:1B 上线后,唐·宫阙改编作品导出的 Mac App 里回廊没有全景,退回旧纹理;网页版正常。
+- 根因:导出时 `/api/files/…` 改写成 `awpkg://…`,Mac/iOS 壳再换成 `awpkg://localhost/…`(Windows/Android 是 `http://awpkg.localhost/…`)。`backdropOf` 为防 CSS 注入只认 http(s) 与 `/` 开头的地址,把 `awpkg://` 当成不合格丢掉。试衣间、单测、矩阵都用站内路径,测不出来。
+- 对策:地址白名单加上 `awpkg://`,单测覆盖三种导出地址。以后凡是按前缀放行地址的代码,都要把导出包里的形态算进去;验收导出相关改动要实际导出一次。

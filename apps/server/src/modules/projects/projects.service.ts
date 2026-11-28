@@ -1394,7 +1394,9 @@ export class ProjectsService {
     for (const entry of await packAssetManifest(bundle.skin?.assets, this.repo.conn)) if (!manifest.some(m => m.url === entry.url)) manifest.push(entry);
     const keys = new Set(manifest.map(f => f.storageKey));
     const references = allReferences.filter(f => f.blob.state === 'ready' && keys.has(f.blob.storageKey));
-    for (const asset of allAssets) if (asset.kind === 'video' && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
+    // 视频与各幕首帧(回廊、结局卡的缩略图)不由剧本 assetId 引用,按发布文件清单收进源快照,改编时才能复制过去
+    const beatFrame = (a: (typeof allAssets)[number]) => a.kind === 'image' && typeof (a.provenance as { beatId?: unknown } | null)?.beatId === 'string';
+    for (const asset of allAssets) if ((asset.kind === 'video' || beatFrame(asset)) && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
     const source: PublicationSource = { formatVersion: 1,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
@@ -1404,7 +1406,7 @@ export class ProjectsService {
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
         return { id: a.id, kind: a.kind, source: a.source, displayName: a.displayName, backend: a.backend,
-          provenance: a.kind === 'video' ? { shotId: p.shotId, beatId: p.beatId, durationSec: p.durationSec } : a.kind === 'audio' ? { durationMs: p.durationMs } : group.length ? { items: group.filter(i => selectedRefs.some(f => f.assetId === a.id && f.slot === i.slot)).map(i => ({ slot: i.slot, ext: i.ext })) } : {} };
+          provenance: a.kind === 'video' ? { shotId: p.shotId, beatId: p.beatId, durationSec: p.durationSec } : a.kind === 'audio' ? { durationMs: p.durationMs } : beatFrame(a) ? { shotId: p.shotId, beatId: p.beatId } : group.length ? { items: group.filter(i => selectedRefs.some(f => f.assetId === a.id && f.slot === i.slot)).map(i => ({ slot: i.slot, ext: i.ext })) } : {} };
       }), files: selectedRefs.map(f => ({ assetId: f.assetId, slot: f.slot, blobId: f.blob.id })) };
     const version = owned.publishedVersion + 1;
     const inserted = await this.repo.insertVersion(id, { version, bundle, sourceSnapshot: source, fileManifest: manifest, requestKey,

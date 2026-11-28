@@ -88,3 +88,20 @@ it('文件清单损坏时改编全部回滚;builder返回选定快照标题和�
  const headers={authorization:`Bearer ${process.env.BUILDER_TOKEN}`};const task=(await app.inject({method:'GET',url:'/api/builder/tasks/next',headers})).json().task;
  const reply=await app.inject({method:'GET',url:`/api/builder/tasks/${task.jobId}/bundle?leaseToken=${task.leaseToken}`,headers});expect(reply.json()).toMatchObject({title:'已发布标题',fileManifest:original});
 });
+it('各幕首帧随源快照进入改编:改编作品的试玩数据有首帧(回廊、结局卡缩略图)',async()=>{
+ const boundary='--frame-upload',payload=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="f.png"\r\nContent-Type: image/png\r\n\r\n`),PNG,Buffer.from(`\r\n--${boundary}--\r\n`)]);
+ const up=await request('POST','/assets/upload',payload,{'content-type':`multipart/form-data; boundary=${boundary}`});expect(up.statusCode).toBe(201);
+ const frame=up.json().files[0].assetId as string;
+ // 首帧墙挑中的首帧:按 provenance 的 shotId / beatId 归到拍上,剧本里没有它的 assetId
+ await db.update(cAssets).set({provenance:{shotId:shot,beatId:'beat_original'}}).where(eq(cAssets.id,frame));
+ expect((await publish()).statusCode).toBe(201);
+ const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ const thumb=(v1!.bundle as any).shots[shot].thumbUrl as string;expect(thumb).toMatch(/^\/api\/files\//);
+ expect(v1!.sourceSnapshot!.assets.find(a=>a.id===frame)).toMatchObject({kind:'image',provenance:{shotId:shot,beatId:'beat_original'}});
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const [newShot]=await db.select().from(cShots).where(eq(cShots.projectId,target));const newBeat=(newShot!.doc as any).beats[0].id as string;
+ const frames=await db.select().from(cAssets).where(and(eq(cAssets.projectId,target),eq(cAssets.kind,'image'),sql`${cAssets.provenance} ? 'beatId'`));
+ expect(frames).toHaveLength(1);expect(frames[0]!.provenance).toEqual({shotId:newShot!.slug,beatId:newBeat});
+ const play=await app.inject({method:'GET',url:`/api/creator/projects/${target}/playdata`,headers:other});expect(play.statusCode).toBe(200);
+ expect(play.json().shots[newShot!.slug].thumbUrl).toBe(thumb);
+});
