@@ -1,6 +1,6 @@
 import type { Graph } from "@actiwave/dsl";
 import { describe, expect, it } from "vitest";
-import { buildScrollModel, roadsOf, roadStyle, sceneRoles, type ChoiceEdge } from "./index";
+import { buildScrollModel, roadsOf, roadStyle, sceneRoles, scatterDecor, segmentHitsRect, type ChoiceEdge, type DecorKind } from "./index";
 
 /** 开始 → 序幕 → 便利店（选择卡：地铁 / 雨里）；地铁按条件分两个结局；雨里 → 过场 → 结局 */
 const graph: Graph = {
@@ -86,5 +86,49 @@ describe("roadsOf（B2a）", () => {
     const y = n.center.y;
     const through = { ...model, tracks: [{ ...model.tracks[0]!, points: [{ x: n.center.x - 300, y }, { x: n.center.x + 300, y }] }] };
     expect(roadsOf(through)[0]!.bridges).toEqual([]);
+  });
+});
+
+describe("scatterDecor（B2b）", () => {
+  const model = buildScrollModel({ graph, choices, orientation: "lr" });
+  const kinds: DecorKind[] = [
+    { id: "pine", layer: "ground", box: { x: -50, y: -120, w: 100, h: 120 } },
+    { id: "plum", layer: "ground", box: { x: -40, y: -30, w: 80, h: 60 } },
+    { id: "cloud", layer: "sky", box: { x: -30, y: -15, w: 110, h: 20 } },
+  ];
+  const boxOf = (p: { id: string; x: number; y: number }) => {
+    const k = kinds.find((k) => k.id === p.id)!.box;
+    return { x: p.x + k.x, y: p.y + k.y, w: k.w, h: k.h };
+  };
+  const hit = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it("同一种子结果相同，换种子结果不同", () => {
+    const a = scatterDecor(model, kinds, { seed: "work-1" });
+    expect(a.length).toBeGreaterThan(0);
+    expect(scatterDecor(model, kinds, { seed: "work-1" })).toEqual(a);
+    expect(scatterDecor(model, kinds, { seed: "work-2" })).not.toEqual(a);
+  });
+
+  it("不压节点外框、轨道、选项点，点缀之间不重叠", () => {
+    for (const seed of ["a", "b", "c", "d", "e"]) {
+      const placed = scatterDecor(model, kinds, { seed, density: 1 });
+      const boxes = placed.map(boxOf);
+      for (const b of boxes) {
+        for (const n of model.nodes) expect(hit(b, n.outline)).toBe(false);
+        for (const d of model.choiceDots) expect(hit(b, { x: d.x - 16, y: d.y - 16, w: 32, h: 40 })).toBe(false);
+        for (const t of model.tracks) for (let i = 1; i < t.points.length; i++) expect(segmentHitsRect(t.points[i - 1]!, t.points[i]!, b, 0)).toBe(false);
+      }
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(hit(boxes[i]!, boxes[j]!)).toBe(false);
+    }
+  });
+
+  it("天空点缀只在上部一带，数量受上限约束；没有种类时为空", () => {
+    const placed = scatterDecor(model, kinds, { seed: "work-1", density: 1, max: 3 });
+    expect(placed.length).toBeLessThanOrEqual(3);
+    const top = model.bounds.y - 80;
+    for (const p of scatterDecor(model, kinds, { seed: "work-1", density: 1 }).filter((p) => p.layer === "sky")) {
+      expect(p.y).toBeLessThan(top + Math.max(120, (model.bounds.h + 80) * 0.3) + 180);
+    }
+    expect(scatterDecor(model, [], { seed: "x" })).toEqual([]);
   });
 });
