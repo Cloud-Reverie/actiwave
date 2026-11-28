@@ -9,7 +9,7 @@ import { usePlayerKit } from "./registry";
 /** 按钮状态：normal 常态、active 悬停或键盘焦点、primary 主按钮（常驻强调填充）、locked 条件未满足 */
 export type ButtonState = "normal" | "active" | "primary" | "locked";
 
-const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+export const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** 量出按钮的像素尺寸，形状路径按真实尺寸画，端饰不被拉伸 */
 function useBoxSize<T extends HTMLElement>() {

@@ -11,6 +11,7 @@ import {
   hasNewEndings,
   mergeProgress,
   newGame,
+  normalizeCodexLabels,
   normalizeGallery,
   recordProgress,
   serialize,
@@ -29,7 +30,7 @@ import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { LayoutContext, usePlayerLayout } from "./layout";
 import { SYSTEM_STYLES } from "./styles";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
-import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
+import { LocaleContext, stringsFor, withCodexLabels, type PlayerLocale } from "./i18n";
 import { CodexScreen } from "./screens/codex";
 import { CodexAnnouncer, CodexLiveContext, CodexPeek, type CodexLive } from "./screens/codex-live";
 import { EndScreen } from "./screens/end";
@@ -93,7 +94,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
   const [prefs, updatePrefs] = usePrefs();
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
-  const t = useMemo(() => stringsFor(activeLocale), [activeLocale]);
+  // 作品的图鉴自定义名称盖在界面文案上（C3），没填时用当前语言的默认名
+  const t = useMemo(() => withCodexLabels(stringsFor(activeLocale), normalizeCodexLabels(bundle.codexLabels)), [activeLocale, bundle.codexLabels]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 图鉴浮层;focus 为打开时定位的条目 */
   const [codexOpen, setCodexOpen] = useState<{ focus?: string } | null>(null);

@@ -1,11 +1,11 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type { Exploration } from "../exploration";
 import { fill, useStrings } from "../i18n";
 import { useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
-import { PlayerButton } from "./button";
+import { PlayerButton, useIsoLayoutEffect } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
@@ -47,7 +47,7 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
           <>
             <h1 style={p.gameTitle}>{meta.title}</h1>
             {meta.synopsis ? <p style={p.synopsis}>{meta.synopsis}</p> : null}
-            <div style={p.menu}>
+            <div style={{ ...p.menu, ...p.titleMenu }}>
               <button type="button" style={{ ...p.menuBtn, ...p.primaryBtn }} onClick={onStart}>
                 {t.start}
               </button>
@@ -178,11 +178,59 @@ function ExploreBar({ e }: { e: Exploration }) {
   );
 }
 
+/** 字号最多缩到原来的一半 */
+const FIT_MIN = 0.5;
+
+/**
+ * 入口名放不下一行时按比例缩小字号（作品自定义的图鉴名最长 8 个字，C3）；放得下时不改样式。
+ * 量的是入口里除名字外各项占掉的宽度，名字的自然宽度按当前缩放折回原字号；`layoutKey` 是入口里会变的内容（名字、角标、计数），
+ * 变了就重量（进度异步读入后计数才出现，入口和名字的尺寸都不变，ResizeObserver 不会报）。
+ */
+function useFitScale(entry: React.RefObject<HTMLButtonElement | null>, name: React.RefObject<HTMLSpanElement | null>, layoutKey: string): number {
+  const [scale, setScale] = useState(1);
+  const current = useRef(1);
+  useIsoLayoutEffect(() => {
+    const fit = () => {
+      const box = entry.current;
+      const el = name.current;
+      if (!box || !el) return;
+      const cs = getComputedStyle(box);
+      const kids = [...box.children] as HTMLElement[];
+      const others = kids.reduce((sum, k) => (k === el ? sum : sum + k.getBoundingClientRect().width), 0);
+      const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others - (parseFloat(cs.columnGap) || 0) * (kids.length - 1);
+      const natural = el.getBoundingClientRect().width / current.current;
+      const next = natural <= room ? 1 : Math.max(FIT_MIN, Math.floor((room / natural) * 100) / 100);
+      if (next !== current.current) {
+        current.current = next;
+        setScale(next);
+      }
+    };
+    fit();
+    // 入口变宽变窄（窗口尺寸）、名字变宽（网页字体载入后）都重量；缩放后的宽度折回原字号，结果不变就不再更新
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    if (entry.current) ro.observe(entry.current);
+    if (name.current) ro.observe(name.current);
+    return () => ro.disconnect();
+  }, [layoutKey]);
+  return scale;
+}
+
+function scaled(style: CSSProperties | undefined, scale: number): CSSProperties | undefined {
+  if (scale === 1 || !style) return style;
+  const size = style.fontSize;
+  return { ...style, fontSize: typeof size === "number" ? size * scale : `calc(${size ?? "1em"} * ${scale})` };
+}
+
 function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; label: string; count?: string; badge?: boolean; onClick: () => void }) {
   const s = useS();
   const [hover, setHover] = useState(false);
+  const entry = useRef<HTMLButtonElement | null>(null);
+  const name = useRef<HTMLSpanElement | null>(null);
+  const scale = useFitScale(entry, name, `${label}|${badge ? 1 : 0}|${count ?? ""}`);
   return (
     <button
+      ref={entry}
       type="button"
       style={hover ? s.menuEntryHover : s.menuEntry}
       onClick={onClick}
@@ -192,7 +240,9 @@ function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; la
       onBlur={() => setHover(false)}
     >
       {icon}
-      <span style={s.menuEntryLabel}>{label}</span>
+      <span ref={name} style={scaled(s.menuEntryLabel, scale)}>
+        {label}
+      </span>
       {badge ? <NewBadge /> : null}
       {count ? <span style={s.menuEntryCount}>{count}</span> : null}
     </button>

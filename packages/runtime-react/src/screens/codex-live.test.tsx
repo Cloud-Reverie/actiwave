@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { codexMatcher, type PlayEntity } from "@actiwave/runtime-core";
 import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme, type PlayerKit } from "@actiwave/theme";
 import type { ReactNode } from "react";
-import { labBundle } from "../../lab/fixture";
+import { LAB_CODEX_LABELS, labBundle } from "../../lab/fixture";
+import { LocaleContext, stringsFor, withCodexLabels } from "../i18n";
 import { makePlayerStyles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
 import { CodexAnnouncer, CodexLiveContext, CodexPeek, HighlightText } from "./codex-live";
@@ -75,6 +76,15 @@ describe("出场卡与收录提示", () => {
     const term = render(<CodexAnnouncer intros={[]} toasts={[{ kind: "collect", entity: entity("lantern") }]} halted={false} onIntroDone={noop} onToastDone={noop} />);
     expect(term).toMatch(/词条 <span[^>]*>上元<\/span> 已收录/);
     expect(term).toContain('aria-label="有新内容"');
+  });
+
+  it("作品改了词条分类名（C3）：提示写「典故 上元 已收录」", () => {
+    const html = render(
+      <LocaleContext.Provider value={withCodexLabels(stringsFor("zh"), LAB_CODEX_LABELS)}>
+        <CodexAnnouncer intros={[]} toasts={[{ kind: "collect", entity: entity("lantern") }]} halted={false} onIntroDone={noop} onToastDone={noop} />
+      </LocaleContext.Provider>,
+    );
+    expect(html).toMatch(/典故 <span[^>]*>上元<\/span> 已收录/);
   });
 
   it("图鉴小卡：名字、头衔、一句介绍与「在图鉴中查看」", () => {

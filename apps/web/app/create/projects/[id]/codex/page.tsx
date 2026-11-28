@@ -7,6 +7,7 @@
  * 位置视图态(环形自动布局 + localStorage 拖动缓存),右键画布添加实体卡。
  */
 import { WorkBanner } from "@/components/work-banner";
+import { CodexLabelsButton } from "./codex-labels";
 import {
   useCreatorCodex,
   useCreatorCodexCreate,
@@ -374,6 +375,7 @@ function CodexContent() {
                 >
                   自动布局
                 </button>
+                <CodexLabelsButton projectId={id} className="graph-btn" />
               </div>
             </Panel>
             <Panel position="bottom-center">

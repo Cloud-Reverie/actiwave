@@ -5,7 +5,7 @@ import {
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
 import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, Shot as ShotT, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
-import { GALLERY_SPOILER_VALUES, type PlayBundle, type PlayGallery } from "@actiwave/runtime-core";
+import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
@@ -47,6 +47,12 @@ export const GallerySettingsSchema: z.ZodType<PlayGallery> = z.object({
 });
 export type GallerySettings = PlayGallery;
 
+/** 图鉴的自定义名称（ADR-063 C3）：每项 ≤ 8 字，空串 = 用默认名；服务端经 normalizeCodexLabels 归一 */
+const CodexLabel = z.string().trim().max(CODEX_LABEL_MAX, `每项最多 ${CODEX_LABEL_MAX} 个字`).optional();
+export const CodexLabelsSchema: z.ZodType<PlayCodexLabels> = z
+  .object({ title: CodexLabel, character: CodexLabel, item: CodexLabel, scene: CodexLabel, custom: CodexLabel })
+  .strict();
+
 /** 音色 id(ADR-058):带供应商前缀,如 minimax:female-shaonv;voice_id 可含空格与括号(官方系统音色如此命名) */
 export const VoiceIdSchema = z.string().regex(/^minimax:[\w ()\-.]{1,80}$/, "音色 id 格式应为 minimax:<voice_id>");
 
@@ -59,6 +65,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   /** 作品主题(ADR-053):随首个数据请求下发;null=默认「凌波」 */
   theme: ThemeSpecSchema.nullable(),
   gallery: GallerySettingsSchema,
+  /** 图鉴的自定义名称(ADR-063 C3);null=全用默认名 */
+  codexLabels: CodexLabelsSchema.nullable().optional(),
   /** 旁白音色 id(ADR-058);null=未设置,旁白不配音 */
   narratorVoice: z.string().nullable().optional(),
 });
@@ -103,6 +111,8 @@ export const ProjectUpdateSchema = z
     /** 作品主题:服务端经 normalizeTheme 归一后存储(未知字段丢弃、非法值回落凌波);null=恢复默认 */
     theme: z.record(z.string(), z.unknown()).nullable().optional(),
     gallery: GallerySettingsSchema.optional(),
+    /** 图鉴的自定义名称(ADR-063 C3);null 或全空 = 恢复默认名 */
+    codexLabels: CodexLabelsSchema.nullable().optional(),
     /** 旁白音色(ADR-058);null=清除 */
     narratorVoice: VoiceIdSchema.nullable().optional(),
   })

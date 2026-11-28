@@ -10,7 +10,7 @@ import { repeatableRead } from '../../infra/db/transactions';
 import { storage } from '../../infra/storage';
 import type { WorksListQuery, RemixSource, WorkDownload, WorkManifest, WorksDetail, WorksListItem } from '@actiwave/api';
 import type { FileManifestEntry } from '@actiwave/db';
-import type { PlayBundle } from '@actiwave/runtime-core';
+import { normalizeCodexLabels, type PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { remixIdentifiers } from './remix-source';
@@ -122,6 +122,7 @@ export class WorksService {
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
         coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
+        codexLabels: normalizeCodexLabels(source.project.codexLabels),
         remixSource: { projectId: workId, sourceVersion, title: source.project.title, authorId: src.ownerId, authorNickname: author?.nickname ?? '' } });
       for (const a of source.assets) {
         const refs = source.files.filter(f => f.assetId === a.id);

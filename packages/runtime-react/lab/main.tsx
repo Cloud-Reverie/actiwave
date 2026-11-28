@@ -12,6 +12,7 @@ import { GraphicsSheet } from "./sheet";
  * - spoiler：hidden | names | open（回廊剧透档位）
  * - codex=1：实体带图鉴资料（ADR-063），进度里预先看过 s1、s2（物品与词条保持未收录），苏绾已在图鉴里看过
  * - codex=live：出场与收录（C2b），进度为空，第一拍提示词条、第二拍亮苏绾的出场卡与腰牌提示
+ * - labels=1：图鉴自定义名称（C3），配合 codex 使用
  * - cast=1：开局多一个选角画面
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
@@ -55,7 +56,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1" });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

@@ -9,6 +9,7 @@ import type { ThemeSpec } from "@actiwave/theme";
  * cast：开局多一个选角画面（林照走主线，苏绾走一条从灯楼开始的短线）。
  * codex：实体带图鉴资料（ADR-063），另加一件物品与一个词条（剧情里没出现，保持未收录）。
  * codex = "live"：出场与收录（C2b）——第一拍旁白提到词条「上元」，第二拍苏绾在场并把腰牌塞给你。
+ * codexLabels：图鉴自定义名称（C3）——标题与人物分类取满 8 个字（看排版），词条「典故」，物品与地点用默认名。
  */
 
 const svg = (body: string, w = 1280, h = 720) =>
@@ -105,7 +106,7 @@ const CODEX_PLAYER: Record<string, NonNullable<PlayEntity["player"]>> = {
   lantern: { visible: true, announce: true, intro: "正月十五，一年里唯一不宵禁的夜晚。", related: ["street"] },
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live" } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean } = {}): PlayBundle {
   const live = options.codex === "live";
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
@@ -245,6 +246,10 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         }
       : {}),
     ...(options.theme ? { theme: options.theme } : {}),
+    ...(options.codexLabels ? { codexLabels: LAB_CODEX_LABELS } : {}),
     gallery: { enabled: true, spoiler: options.spoiler ?? "names" },
   };
 }
+
+/** 图鉴自定义名称（?labels=1） */
+export const LAB_CODEX_LABELS = { title: "上元灯市风物图志", character: "城中往来人物列传", custom: "典故" };

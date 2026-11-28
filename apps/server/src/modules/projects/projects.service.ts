@@ -30,7 +30,7 @@ import {
   validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import { normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
@@ -64,6 +64,12 @@ const beatVideoPromptAISchema = z.object({
   shotPrompt: z.string().min(1).max(20000),
   motionPrompt: z.string().min(1).max(20000),
 });
+
+/** 图鉴名称(ADR-063 C3):归一后非空才写进发布包与源快照 */
+function withCodexLabels(raw: unknown): { codexLabels?: NonNullable<ReturnType<typeof normalizeCodexLabels>> } {
+  const labels = normalizeCodexLabels(raw);
+  return labels ? { codexLabels: labels } : {};
+}
 
 /** 发布包里的主题与皮肤快照(两者同时出现) */
 const themeAndSkin = (theme: ThemeSpec) => {
@@ -1331,6 +1337,8 @@ export class ProjectsService {
       // 皮肤(版式与纹样包图形快照)一并固化,纹样包代码升级不影响已发布作品(ADR-061 补充五)
       ...(row.theme ? themeAndSkin(normalizeTheme(row.theme)) : {}),
       gallery: normalizeGallery(row.gallery),
+      // 图鉴名称(ADR-063 C3):同样随发布固化;没填不写,旧运行时与旧包一致
+      ...withCodexLabels(row.codexLabels),
     };
   }
 
@@ -1423,7 +1431,7 @@ export class ProjectsService {
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
     const source: PublicationSource = { formatVersion: 1,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
-        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}) },
+        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels) },
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
@@ -1482,6 +1490,7 @@ export class ProjectsService {
       fields.theme = patch.theme === null ? null : normalizeTheme(patch.theme);
     }
     if (patch.gallery !== undefined) fields.gallery = normalizeGallery(patch.gallery);
+    if (patch.codexLabels !== undefined) fields.codexLabels = normalizeCodexLabels(patch.codexLabels);
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {

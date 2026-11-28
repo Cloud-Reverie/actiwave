@@ -16,8 +16,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     menuNav: { marginTop: "clamp(24px, 7vh, 80px)", display: "flex", flexDirection: "column", gap: "clamp(8px, 2.2vh, 24px)" },
     menuEntry: entry,
     menuEntryHover: { ...entry, color: t.inkStrong, borderBottomColor: t.hl },
-    menuEntryLabel: { fontSize: "clamp(22px, 2.5vw, 48px)", letterSpacing: "0.3em" },
-    menuEntryCount: { marginLeft: "auto", fontSize: "clamp(13px, 1.05vw, 22px)", letterSpacing: 1, color: t.inkSoft },
+    menuEntryLabel: { fontSize: "clamp(22px, 2.5vw, 48px)", letterSpacing: "0.3em", whiteSpace: "nowrap" },
+    menuEntryCount: { marginLeft: "auto", fontSize: "clamp(13px, 1.05vw, 22px)", letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     menuSys: { position: "absolute", top: safe.top("24px"), right: safe.right("32px"), display: "flex", gap: 20, zIndex: 2 },
     menuSysBtn: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: 0, background: "none", border: 0, color: t.ink, fontFamily: "inherit", fontSize: 12, letterSpacing: 2, cursor: "pointer", ...overImage },
     menuExploreDock: { position: "absolute", left: safe.left("clamp(28px, 6.8vw, 140px)"), bottom: safe.bottom("clamp(24px, 7.5vh, 80px)"), width: "min(420px, 34vw)" },
@@ -48,6 +48,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     titlePanel: { position: "relative", textAlign: "center", maxWidth: "80vw" },
     titlePanelGlass: { background: veil(0.55), borderRadius: 16, backdropFilter: "blur(6px)" },
     titlePanelBody: { padding: "32px 40px" },
+    // 经典标题的按钮列等宽：作品自定义的图鉴名较长时，其他按钮跟着一起变宽（默认名都在 220 以内，不变）
+    titleMenu: { width: "fit-content", marginInline: "auto", alignItems: "stretch" },
     gameTitle: { margin: "0 0 12px", fontSize: 40, letterSpacing: 6 },
     synopsis: { margin: "0 0 24px", color: t.inkSoft, maxWidth: 460, lineHeight: 1.8 },
   };
@@ -62,6 +64,8 @@ export const titleCompact: Styles = {
   menuEntry: { width: "min(300px, 44vw)", padding: "6px 2px", gap: 10, minHeight: 40 },
   menuEntryHover: { width: "min(300px, 44vw)", padding: "6px 2px", gap: 10, minHeight: 40 },
   menuEntryLabel: { fontSize: 17, letterSpacing: "0.18em" },
+  // 紧凑模式按钮横排换行，宽度各自随字
+  titleMenu: { width: "auto", marginInline: 0, alignItems: "center" },
   menuEntryCount: { fontSize: 12 },
   menuSys: { top: safe.top("10px"), right: safe.right("14px") },
   menuExploreDock: { left: safe.left("24px"), bottom: safe.bottom("14px"), width: "min(260px, 40vw)" },

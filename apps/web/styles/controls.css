@@ -739,6 +739,20 @@ button.ghost {
   border-color: var(--wave);
 }
 
+/* 图鉴名称对话框(ADR-063 C3) */
+.codex-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.codex-labels .graph-panel-actions {
+  margin-top: 4px;
+}
+/* 「全部恢复默认」靠左，与保存分开 */
+.codex-labels-reset {
+  margin-right: auto;
+}
+
 /* 编辑面板「图鉴资料」(ADR-063) */
 .entity-player-section {
   border-top: 1px dashed var(--line);

@@ -1,5 +1,5 @@
 import { normalizeTheme } from "@actiwave/theme";
-import { normalizeGallery } from "@actiwave/runtime-core";
+import { normalizeCodexLabels, normalizeGallery } from "@actiwave/runtime-core";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
@@ -131,6 +131,7 @@ export class ProjectsRepository {
       allowRemix: boolean;
       theme: unknown;
       gallery: unknown;
+      codexLabels: unknown;
       narratorVoice: string | null;
     }>,
     baseRevision?: number,
@@ -505,6 +506,7 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     // 读出也归一:旧数据、枚举演进后的未知值都回落默认(ADR-053)
     theme: row.theme ? normalizeTheme(row.theme) : null,
     gallery: normalizeGallery(row.gallery),
+    codexLabels: normalizeCodexLabels(row.codexLabels),
     narratorVoice: row.narratorVoice ?? null,
   };
 }

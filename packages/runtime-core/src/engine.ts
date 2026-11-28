@@ -126,6 +126,27 @@ export interface PlayGallery {
 /** 发布包缺省 gallery 时：开启、全隐藏 */
 export const DEFAULT_GALLERY: PlayGallery = { enabled: true, spoiler: "hidden" };
 
+/** 图鉴的自定义名称：图鉴页标题与四个分类（作品内容，不属于主题） */
+export const CODEX_LABEL_KEYS = ["title", "character", "item", "scene", "custom"] as const;
+export type CodexLabelKey = (typeof CODEX_LABEL_KEYS)[number];
+export type PlayCodexLabels = Partial<Record<CodexLabelKey, string>>;
+/** 每项最多 8 个字 */
+export const CODEX_LABEL_MAX = 8;
+
+/** 任何输入都得到合法名称：只留字符串、去首尾空白、超长截断、空项去掉；全空返回 null */
+export function normalizeCodexLabels(input: unknown): PlayCodexLabels | null {
+  if (!input || typeof input !== "object") return null;
+  const v = input as Record<string, unknown>;
+  const out: PlayCodexLabels = {};
+  for (const key of CODEX_LABEL_KEYS) {
+    const raw = v[key];
+    if (typeof raw !== "string") continue;
+    const text = [...raw.trim()].slice(0, CODEX_LABEL_MAX).join("").trim();
+    if (text) out[key] = text;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** 任何输入都得到合法设置（读库、读旧包） */
 export function normalizeGallery(input: unknown): PlayGallery {
   const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -160,6 +181,8 @@ export interface PlayBundle {
    */
   fonts?: PlayFont[];
   gallery?: PlayGallery;
+  /** 图鉴的自定义名称（ADR-063 C3）：没填的项用播放器默认名（中英两套）；缺省全用默认名 */
+  codexLabels?: PlayCodexLabels;
 }
 
 export interface PlayFont {

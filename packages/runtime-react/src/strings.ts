@@ -72,6 +72,7 @@ export const STRINGS = {
     endingHint: "结局提示",
     codex: "图鉴",
     codexOpen: "打开图鉴",
+    codexOpenNamed: "打开{name}",
     codexCollected: "已收录 {a} / {b}",
     codexCharacter: "人物",
     codexItem: "物品",
@@ -175,6 +176,7 @@ export const STRINGS = {
     endingHint: "Hint",
     codex: "Codex",
     codexOpen: "Open codex",
+    codexOpenNamed: "Open {name}",
     codexCollected: "{a} of {b} collected",
     codexCharacter: "Characters",
     codexItem: "Items",
@@ -218,6 +220,26 @@ export type PlayerStrings = { [K in keyof (typeof STRINGS)["zh"]]: string };
 
 export function stringsFor(locale: PlayerLocale = "zh"): PlayerStrings {
   return STRINGS[locale] ?? STRINGS.zh;
+}
+
+/** 图鉴的自定义名称（与 runtime-core 的 PlayCodexLabels 同形） */
+type CodexLabels = Partial<Record<"title" | "character" | "item" | "scene" | "custom", string>>;
+
+/**
+ * 把作品的图鉴自定义名称（ADR-063 C3）盖到界面文案上：图鉴页标题、分类、主菜单入口、HUD 按钮与词条收录提示。
+ * 没填的项用当前语言的默认名；一项都没填时原样返回同一个对象。
+ */
+export function withCodexLabels(t: PlayerStrings, labels: CodexLabels | null | undefined): PlayerStrings {
+  if (!labels || !Object.values(labels).some(Boolean)) return t;
+  const { title, character, item, scene, custom } = labels;
+  return {
+    ...t,
+    ...(title ? { codex: title, codexOpen: fill(t.codexOpenNamed, { name: title }) } : {}),
+    ...(character ? { codexCharacter: character } : {}),
+    ...(item ? { codexItem: item } : {}),
+    ...(scene ? { codexScene: scene } : {}),
+    ...(custom ? { codexCustom: custom, codexTermLabel: custom } : {}),
+  };
 }
 
 /** 文案里的 {a}、{b}、{n} 占位 */

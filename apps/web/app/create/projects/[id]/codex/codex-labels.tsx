@@ -1,0 +1,85 @@
+"use client";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { creatorProjectsQueryRoot, useCreatorProject } from "@actiwave/api/react";
+import { api } from "@actiwave/api/client";
+import { CODEX_LABEL_KEYS, CODEX_LABEL_MAX, normalizeCodexLabels, type CodexLabelKey, type PlayCodexLabels } from "@actiwave/runtime-core";
+import { Modal } from "@/components/modal";
+
+/** 玩家端的默认名（中文界面；英文界面另有英文默认名） */
+const DEFAULTS: Record<CodexLabelKey, { label: string; fallback: string }> = {
+  title: { label: "图鉴页标题与入口", fallback: "图鉴" },
+  character: { label: "人物分类", fallback: "人物" },
+  item: { label: "物品分类", fallback: "物品" },
+  scene: { label: "地点分类", fallback: "地点" },
+  custom: { label: "词条分类", fallback: "词条" },
+};
+
+/**
+ * 图鉴的自定义名称（ADR-063 C3）：作品内容，不放进主题。玩家在图鉴页标题、分类、主菜单入口与收录提示里看到；
+ * 每项最多 8 个字，不填用默认名，全空即恢复默认。
+ */
+export function CodexLabelsButton({ projectId, className }: { projectId: string; className: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)} title="改玩家看到的图鉴名称与分类名">
+        图鉴名称
+      </button>
+      {open && <CodexLabelsDialog projectId={projectId} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const { data: project } = useCreatorProject(projectId);
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<PlayCodexLabels | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = draft ?? project?.codexLabels ?? {};
+
+  const save = async () => {
+    if (!project) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.creatorUpdateProject(projectId, { baseRevision: project.revision, codexLabels: normalizeCodexLabels(current) });
+      await queryClient.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "保存失败,请重试");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="图鉴名称" onClose={onClose} width={440}>
+      <div className="codex-labels">
+        <p className="graph-panel-hint">玩家在图鉴页、分类标签、主菜单入口和收录提示里看到这些名字。每项最多 {CODEX_LABEL_MAX} 个字；不填用默认名（英文界面显示英文默认名）。</p>
+        {CODEX_LABEL_KEYS.map((key) => (
+          <label key={key} className="graph-panel-field">
+            {DEFAULTS[key].label}
+            <input
+              value={current[key] ?? ""}
+              maxLength={CODEX_LABEL_MAX}
+              placeholder={DEFAULTS[key].fallback}
+              disabled={!project}
+              onChange={(e) => setDraft({ ...current, [key]: e.target.value })}
+            />
+          </label>
+        ))}
+        {error && <p className="form-error">{error}</p>}
+        <div className="graph-panel-actions">
+          <button type="button" className="graph-btn codex-labels-reset" onClick={() => setDraft({})} disabled={saving}>
+            全部恢复默认
+          </button>
+          <button type="button" className="graph-btn primary" onClick={() => void save()} disabled={!project || saving}>
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

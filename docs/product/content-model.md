@@ -72,7 +72,7 @@ Project
 
 | 表 | 内容 |
 | --- | --- |
-| `c_projects` | 作品元数据、premise、画风、variables、selection、revision；作品主题 `theme`（null=凌波）与剧情回廊设置 `gallery`（ADR-053） |
+| `c_projects` | 作品元数据、premise、画风、variables、selection、revision；作品主题 `theme`（null=凌波）与剧情回廊设置 `gallery`（ADR-053）；图鉴的自定义名称 `codexLabels`（ADR-063 C3：`title` 图鉴名、`character` / `item` / `scene` / `custom` 四个分类名，每项 ≤ 8 字，全空存 null，玩家端没填的项用界面语言的默认名） |
 | `c_codex_entities` | 实体卡，一行一张 |
 | `c_storyboard_maps` | 分支图，主键（project, storyline） |
 | `c_shots` | 分镜，一行一个 |
@@ -83,7 +83,7 @@ Project
 
 ## 运行时视图（PlayBundle）
 
-发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
+发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`、C3 加入的图鉴自定义名称 `codexLabels`，没填时不带）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
 
 ## 剧本文件（ADR-059）
 
@@ -91,7 +91,7 @@ Project
 
 ```json
 { "format": "actiwave.script", "schemaVersion": 1,
-  "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "variables", "selection" },
+  "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "codexLabels", "variables", "selection" },
   "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout" }], "shots": [Shot] }
 ```
 

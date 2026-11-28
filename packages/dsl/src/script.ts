@@ -38,6 +38,8 @@ export interface ScriptProjectInfo {
   theme?: unknown;
   /** 剧情回廊设置 */
   gallery?: unknown;
+  /** 图鉴的自定义名称（ADR-063 C3，服务端按规则归一） */
+  codexLabels?: unknown;
   variables: VariableDecl[];
   selection?: { prompt?: string; candidates: Array<{ character: string; storyline: string; intro?: string }> };
 }
@@ -162,6 +164,7 @@ const Envelope = z.object({
     coverAssetId: z.string().optional(),
     theme: z.unknown().optional(),
     gallery: z.unknown().optional(),
+    codexLabels: z.unknown().optional(),
     variables: z.array(Rec).default([]),
     selection: z
       .object({ prompt: z.string().optional(), candidates: z.array(Rec) })

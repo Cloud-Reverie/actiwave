@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { CodexLabelsButton } from "./codex-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
@@ -72,6 +73,7 @@ export function CodexLibrary({
           >
             关系画布
           </Link>
+          <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
           <button
             className="btn btn-primary btn-sm"
             type="button"

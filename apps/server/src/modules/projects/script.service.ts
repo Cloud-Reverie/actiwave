@@ -26,7 +26,7 @@ import {
   type PublicationSource,
 } from "@actiwave/db";
 import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
-import { normalizeGallery, type PlayBundle } from "@actiwave/runtime-core";
+import { normalizeCodexLabels, normalizeGallery, type PlayBundle } from "@actiwave/runtime-core";
 import { normalizeTheme, ornamentIssue, ownTheme, themeIdFrom } from "@actiwave/theme";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { ProjectsRepository } from "./projects.repository";
@@ -91,6 +91,7 @@ export class ScriptService {
           ...(source.project.coverAssetId ? { coverAssetId: source.project.coverAssetId } : {}),
           ...(bundle.theme ? { theme: bundle.theme } : {}),
           ...(bundle.gallery ? { gallery: bundle.gallery } : {}),
+          ...(bundle.codexLabels ? { codexLabels: bundle.codexLabels } : {}),
           variables: (source.project.variables as VariableDecl[]) ?? [],
           ...(selection?.success ? { selection: selection.data } : {}),
         },
@@ -116,6 +117,7 @@ export class ScriptService {
       ...(row.coverAssetId ? { coverAssetId: row.coverAssetId } : {}),
       ...(row.theme ? { theme: normalizeTheme(row.theme) } : {}),
       gallery: normalizeGallery(row.gallery),
+      ...(normalizeCodexLabels(row.codexLabels) ? { codexLabels: normalizeCodexLabels(row.codexLabels) } : {}),
       variables: (row.variables as VariableDecl[]) ?? [],
       ...(selection?.success ? { selection: selection.data } : {}),
     };
@@ -149,7 +151,7 @@ export class ScriptService {
       warnings.push({ path: `storylines[${i}].layout`, message: "画布排布格式不对,已忽略,打开画布时自动排布" });
       return null;
     });
-    return { ...r, theme, gallery: normalizeGallery(r.info.gallery), layouts, warnings };
+    return { ...r, theme, gallery: normalizeGallery(r.info.gallery), codexLabels: normalizeCodexLabels(r.info.codexLabels), layouts, warnings };
   }
 
   /** 导入剧本新建作品:新作品没有资产,文件里的资产引用全部去掉并警告 */
@@ -169,6 +171,7 @@ export class ScriptService {
           narratorVoice: r.info.narratorVoice ?? null,
           theme: r.theme,
           gallery: r.gallery,
+          codexLabels: r.codexLabels,
         })
         .returning({ id: cProjects.id });
       await this.writeContent(tx as unknown as ProjectsRepository["conn"], row!.id, r);
@@ -197,6 +200,7 @@ export class ScriptService {
           coverAssetId: r.info.coverAssetId ?? null,
           theme: r.theme,
           gallery: r.gallery,
+          codexLabels: r.codexLabels,
         },
         baseRevision,
       );

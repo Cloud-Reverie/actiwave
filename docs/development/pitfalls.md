@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-101),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-102),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -107,6 +107,7 @@
 | P-99 | 数据库、迁移与契约 | 剧本里的主题只写 `source: preset` 与预设 id 不会展开成预设外观,归一化后是默认凌波 | 现行 |
 | P-100 | 播放器与导出 | 播放器按地址前缀放行的检查要认导出包地址:Mac/iOS 壳里是 `awpkg://localhost/…`,只认 http(s) 与 `/` 会在导出 App 里静默丢图 | 现行 |
 | P-101 | 数据库、迁移与契约 | 发布源快照只收剧本按 `assetId` 引用的资产时,按 provenance 归属的首帧不会进快照,改编作品没有首帧 | 现行 |
+| P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -571,6 +572,11 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:样式面板里的「参考封面与场景图」等复选框,框在上、文字在下,整行居中;「微调」里的「长轨道加回纹装饰」同样如此。
 - 根因:全局样式给 `label` 写了 `display: flex; flex-direction: column`(表单字段的默认排法);组件类只写了 `display: flex; align-items: center`,没覆盖方向,于是 `align-items: center` 在纵向上把两者水平居中。
 - 对策:复选框、单选框所在的 label 显式写 `flex-direction: row`(如 `.style-check-field`)。新写带 label 的行内控件时先看计算样式里的 `flex-direction`。
+
+#### P-102 · 全局 `button.ghost` 会作用到 `graph-btn ghost`(2026-11-28)
+- 现象:「图鉴名称」弹窗底部「全部恢复默认」(`graph-btn ghost`)占满一行,旁边的「保存」被挤成一个字一行。
+- 根因:`controls.css` 的全局 `button.ghost`(给登录、账号页的整宽次要按钮用)写了 `width: 100%; margin-top: 16px`;`.graph-btn.ghost` 只覆盖了边框、底色和内边距,宽度与上边距漏过来。在 flex 按钮行里 100% 宽度变成按比例收缩,把同行按钮挤窄。现有 24 处 `graph-btn ghost` 都带着这两条,只是多数单独一行看不出来。
+- 对策:按钮行里的次要按钮用不带 `ghost` 的 `graph-btn`;要用 `ghost` 时自己写 `width: auto; margin-top: 0`。全局规则改成只对非 `graph-btn` 生效会动到 24 处排版,另行处理。
 
 ### 播放器与导出
 

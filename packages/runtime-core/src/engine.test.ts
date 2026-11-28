@@ -10,6 +10,7 @@ import {
   serialize,
   transition,
   ENGINE_VERSION,
+  normalizeCodexLabels,
   normalizeGallery,
   type EngineState,
   type PlayBundle,
@@ -515,6 +516,17 @@ describe("发布包可选字段(ADR-053)", () => {
 
   it("normalizeGallery:缺省或非法时开启、全隐藏", () => {
     expect(normalizeGallery(undefined)).toEqual({ enabled: true, spoiler: "hidden" });
+  });
+
+  it("图鉴名称（ADR-063 C3）：只留五个键的字符串，去空白、截到 8 个字、空项去掉，全空为 null", () => {
+    expect(normalizeCodexLabels({ title: " 风华录 ", character: "人物", item: "", scene: 3, custom: "长安百事通晓不止八字", extra: "x" })).toEqual({
+      title: "风华录",
+      character: "人物",
+      custom: "长安百事通晓不止",
+    });
+    expect(normalizeCodexLabels({ title: "   " })).toBeNull();
+    expect(normalizeCodexLabels(null)).toBeNull();
+    expect(normalizeCodexLabels("图鉴")).toBeNull();
     expect(normalizeGallery({ enabled: false, spoiler: "names" })).toEqual({ enabled: false, spoiler: "names" });
     expect(normalizeGallery({ enabled: "no", spoiler: "all" })).toEqual({ enabled: true, spoiler: "hidden" });
   });

@@ -109,6 +109,19 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.ok && r.project).toEqual(src);
   });
 
+  it("图鉴名称(ADR-063 C3)随作品信息往返,由服务端归一", () => {
+    const p = sample();
+    const f = exportScript({
+      project: { title: p.meta.title, premise: p.premise, stylePrompt: p.style.prompt, variables: p.variables, codexLabels: { title: "海图志", custom: "名词" } },
+      codex: p.codex,
+      storylines: p.storylines.map((l) => ({ id: l.id, title: l.title ?? l.id, graph: l.graph })),
+      shots: p.shots,
+    });
+    expect(f.project.codexLabels).toEqual({ title: "海图志", custom: "名词" });
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.info.codexLabels).toEqual({ title: "海图志", custom: "名词" });
+  });
+
   it("id 可省:实体、分镜、剧情流、拍、选择卡、选项自动生成;实体按名称解析", () => {
     const f = JSON.parse(JSON.stringify(fileOf(sample())));
     delete f.codex[0].id;

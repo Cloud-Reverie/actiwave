@@ -201,6 +201,8 @@ export const cProjects = pgTable("c_projects", {
   theme: jsonb("theme"),
   /** 剧情回廊设置(ADR-053):开关(默认开启)与剧透档位 hidden / names / open */
   gallery: jsonb("gallery").notNull().default({ enabled: true, spoiler: "hidden" }),
+  /** 图鉴的自定义名称(ADR-063 C3):{ title?, character?, item?, scene?, custom? },每项 ≤ 8 字,读写经 normalizeCodexLabels;null=全用默认名 */
+  codexLabels: jsonb("codex_labels"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -344,8 +346,8 @@ export const cAssets = pgTable(
 
 export interface PublicationSource {
   formatVersion: 1;
-  /** theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题) */
-  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; theme?: unknown };
+  /** theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入) */
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; theme?: unknown; codexLabels?: unknown };
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
   shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
   storylines: Array<{ slug: string; title: string; doc: unknown; version: number }>;

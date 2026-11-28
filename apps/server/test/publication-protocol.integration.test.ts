@@ -138,3 +138,20 @@ it('图鉴资料(ADR-063)进发布包并补缺省;改编后相关条目指向新
  expect((await request('PATCH',`/codex/${entity}`,{baseRevision:3,player:null})).statusCode).toBe(200);
  expect(((await db.select().from(cCodexEntities).where(and(eq(cCodexEntities.projectId,id),eq(cCodexEntities.slug,entity))))[0]!.doc as any).player).toBeUndefined();
 });
+it('图鉴名称(ADR-063 C3)归一后保存;进发布包与源快照;改编复制;剧本往返;全空恢复默认',async()=>{
+ expect((await request('PATCH','',{baseRevision:2,codexLabels:{title:'一二三四五六七八九'}})).statusCode).toBe(400);
+ const saved=await request('PATCH','',{baseRevision:2,codexLabels:{title:' 风华录 ',character:'人物志',item:''}});
+ expect(saved.statusCode,saved.body).toBe(200);expect(saved.json().codexLabels).toEqual({title:'风华录',character:'人物志'});
+ expect((await publish()).statusCode).toBe(201);
+ const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ expect((v1!.bundle as any).codexLabels).toEqual({title:'风华录',character:'人物志'});
+ expect(v1!.sourceSnapshot!.project.codexLabels).toEqual({title:'风华录',character:'人物志'});
+ const copied=await remix();expect(copied.statusCode).toBe(201);
+ const [target]=await db.select().from(cProjects).where(eq(cProjects.id,copied.json().projectId));
+ expect(target!.codexLabels).toEqual({title:'风华录',character:'人物志'});
+ const exported=await request('GET','/script');expect(exported.statusCode).toBe(200);
+ expect(exported.json().project.codexLabels).toEqual({title:'风华录',character:'人物志'});
+ expect((await request('PATCH','',{baseRevision:3,codexLabels:{title:'  '}})).statusCode).toBe(200);
+ expect((await db.select().from(cProjects).where(eq(cProjects.id,id)))[0]!.codexLabels).toBeNull();
+ const play=(await request('GET','/playdata')).json();expect(play).not.toHaveProperty('codexLabels');
+});

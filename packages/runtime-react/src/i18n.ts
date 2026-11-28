@@ -4,7 +4,7 @@
 import { createContext, useContext } from "react";
 import { STRINGS, type PlayerStrings } from "./strings";
 
-export { fill, playerUiText, stringsFor, type PlayerLocale, type PlayerStrings } from "./strings";
+export { fill, playerUiText, stringsFor, withCodexLabels, type PlayerLocale, type PlayerStrings } from "./strings";
 
 export const LocaleContext = createContext<PlayerStrings>(STRINGS.zh);
 

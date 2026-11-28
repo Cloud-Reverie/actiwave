@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { codexNewIds, codexState, type PlayProgress } from "@actiwave/runtime-core";
 import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme, type PlayerKit } from "@actiwave/theme";
-import { labBundle } from "../../lab/fixture";
+import { LAB_CODEX_LABELS, labBundle } from "../../lab/fixture";
+import { LocaleContext, stringsFor, withCodexLabels } from "../i18n";
+import type { PlayerStrings } from "../strings";
 import { makePlayerStyles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
 import { CodexScreen, type CodexScreenProps } from "./codex";
@@ -14,17 +16,19 @@ const noop = () => undefined;
 /** 示例作品看过宫门与灯楼两幕：人物、地点都收录，物品与词条没出现 */
 const seen: Pick<PlayProgress, "seenBeats" | "codexViewed"> = { seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] };
 
-function render(kit: Partial<PlayerKit>, props: Partial<CodexScreenProps> = {}, progress = seen) {
+function render(kit: Partial<PlayerKit>, props: Partial<CodexScreenProps> = {}, progress = seen, t: PlayerStrings = stringsFor("zh")) {
   const tokens = derivePlayerTokens(tang);
   const state = codexState(labBundle({ codex: true }), progress);
   return renderToStaticMarkup(
-    <StylesContext.Provider value={makePlayerStyles(tokens)}>
-      <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
-        <SkinContext.Provider value={{ tokens, ornament: tang.ornament, theme: tang }}>
-          <CodexScreen state={state} fresh={codexNewIds(state, progress)} spoiler="hidden" onView={noop} onClose={noop} {...props} />
-        </SkinContext.Provider>
-      </PlayerKitContext.Provider>
-    </StylesContext.Provider>,
+    <LocaleContext.Provider value={t}>
+      <StylesContext.Provider value={makePlayerStyles(tokens)}>
+        <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
+          <SkinContext.Provider value={{ tokens, ornament: tang.ornament, theme: tang }}>
+            <CodexScreen state={state} fresh={codexNewIds(state, progress)} spoiler="hidden" onView={noop} onClose={noop} {...props} />
+          </SkinContext.Provider>
+        </PlayerKitContext.Provider>
+      </StylesContext.Provider>
+    </LocaleContext.Provider>,
   );
 }
 
@@ -82,18 +86,21 @@ describe("图鉴页（ADR-063 C2a）", () => {
   });
 });
 
-describe("主菜单的图鉴入口（ADR-063 补充一：三种标题页都有）", () => {
-  const tokens = derivePlayerTokens(tang);
-  const title = (kit: Partial<PlayerKit>, withCodex: boolean) =>
-    renderToStaticMarkup(
+const tokens = derivePlayerTokens(tang);
+const title = (kit: Partial<PlayerKit>, withCodex: boolean, t: PlayerStrings = stringsFor("zh")) =>
+  renderToStaticMarkup(
+    <LocaleContext.Provider value={t}>
       <StylesContext.Provider value={makePlayerStyles(tokens)}>
         <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
           <SkinContext.Provider value={{ tokens, ornament: tang.ornament }}>
             <TitleScreen meta={{ title: "灯下来信" }} hasSave={false} onStart={noop} onLoad={noop} onGallery={noop} {...(withCodex ? { onCodex: noop, codexCount: { collected: 4, total: 6 }, codexNew: true } : {})} />
           </SkinContext.Provider>
         </PlayerKitContext.Provider>
-      </StylesContext.Provider>,
-    );
+      </StylesContext.Provider>
+    </LocaleContext.Provider>,
+  );
+
+describe("主菜单的图鉴入口（ADR-063 补充一：三种标题页都有）", () => {
 
   for (const layout of ["panel", "menu", "poster"] as const) {
     it(`${layout}：有图鉴时多一个入口并带新内容角标；没有时不显示`, () => {
@@ -104,4 +111,51 @@ describe("主菜单的图鉴入口（ADR-063 补充一：三种标题页都有�
       expect(title({ title: layout }, false)).not.toContain("图鉴");
     });
   }
+});
+
+describe("图鉴的自定义名称（ADR-063 C3）", () => {
+  const zh = stringsFor("zh");
+  const en = stringsFor("en");
+  const named = withCodexLabels(zh, LAB_CODEX_LABELS);
+  const tabs = (html: string) => [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]);
+
+  it("一项都没填：原样返回同一份文案（改版前的包零差异）", () => {
+    expect(withCodexLabels(zh, undefined)).toBe(zh);
+    expect(withCodexLabels(zh, null)).toBe(zh);
+    expect(withCodexLabels(zh, {})).toBe(zh);
+  });
+
+  for (const codex of ["sidebar", "book"] as const) {
+    it(`${codex}：没填时用默认名`, () => {
+      expect(tabs(render({ codex }))).toEqual(["人物", "物品", "地点", "词条"]);
+    });
+
+    it(`${codex}：图鉴名与分类用自定义名，没填的分类仍是默认名`, () => {
+      const html = render({ codex }, {}, seen, named);
+      expect(tabs(html)).toEqual(["城中往来人物列传", "物品", "地点", "典故"]);
+      expect(html).toContain('aria-label="上元灯市风物图志"');
+      expect(html).not.toContain('aria-label="图鉴"');
+    });
+  }
+
+  it("sidebar 页标题写自定义图鉴名", () => {
+    expect(render({ codex: "sidebar" }, {}, seen, named)).toMatch(/<h2[^>]*>上元灯市风物图志<\/h2>/);
+  });
+
+  it("英文界面：没填的项用英文默认名", () => {
+    const html = render({ codex: "sidebar" }, {}, seen, withCodexLabels(en, LAB_CODEX_LABELS));
+    expect(tabs(html)).toEqual(["城中往来人物列传", "Items", "Places", "典故"]);
+    expect(withCodexLabels(en, { title: "Chronicle" }).codexOpen).toBe("Open Chronicle");
+  });
+
+  it("主菜单入口、HUD 按钮与词条收录提示跟着改名", () => {
+    for (const layout of ["panel", "menu", "poster"] as const) {
+      const html = title({ title: layout }, true, named);
+      expect(html).toContain("上元灯市风物图志");
+      expect(html).not.toContain("图鉴");
+    }
+    expect(named.codexOpen).toBe("打开上元灯市风物图志");
+    expect(named.codexTermLabel).toBe("典故");
+    expect(withCodexLabels(zh, { custom: "" }).codexTermLabel).toBe("词条");
+  });
 });

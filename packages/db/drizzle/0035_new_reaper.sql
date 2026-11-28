@@ -1,0 +1,1 @@
+ALTER TABLE "c_projects" ADD COLUMN "codex_labels" jsonb;
