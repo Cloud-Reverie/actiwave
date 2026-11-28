@@ -670,9 +670,10 @@ tr.beat-anchored td.beat-anchor-cell {
   color: var(--ink);
 }
 
-/* 人物参考选择(ADR-029):首帧行的定妆照参考下拉 */
+/* 人物参考选择(ADR-029):首帧行的定妆照参考下拉;也用于视频方式单选 */
 .vp-ref-row {
   display: flex;
+  flex-direction: row; /* 用在 label 上时,全局 label 是纵向 flex(P-82) */
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -717,6 +718,19 @@ tr.beat-anchored td.beat-anchor-cell {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+/* 选项首行「序号 | 文案 | ✕」:.graph-panel-row 是两列 grid,三个子元素会让「✕」掉到下一行 */
+.graph-panel-row.choice-opt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.choice-opt-head > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.choice-opt-head > button {
+  flex: none;
 }
 .choice-fx-row .select-field {
   flex: 0 0 auto;

@@ -812,6 +812,17 @@ button.ghost {
   padding-top: 10px;
 }
 
+/* 槽位区与「AI 扩写简介」同在一个按钮行里:不分屏宽都换行,按钮留在上一行右侧,
+   槽位区与生成提示各占整行(原先只在窄屏换行,宽屏下按钮被挤成一字一列) */
+.graph-panel-actions:has(> .entity-slot-section) {
+  flex-wrap: wrap;
+}
+.graph-panel-actions > .entity-slot-section,
+.graph-panel-actions:has(> .entity-slot-section) > .graph-panel-hint {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
 .entity-slot-header {
   display: flex;
   align-items: center;

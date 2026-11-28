@@ -1565,7 +1565,7 @@ function ChoiceControls({
 
       {options.map((opt, i) => (
         <div key={opt.id} className="choice-opt-edit">
-          <div className="graph-panel-row">
+          <div className="graph-panel-row choice-opt-head">
             <span className="choice-opt-no">{i + 1}</span>
             <input
               maxLength={200}

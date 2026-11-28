@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-102),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-103),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -108,6 +108,7 @@
 | P-100 | 播放器与导出 | 播放器按地址前缀放行的检查要认导出包地址:Mac/iOS 壳里是 `awpkg://localhost/…`,只认 http(s) 与 `/` 会在导出 App 里静默丢图 | 现行 |
 | P-101 | 数据库、迁移与契约 | 发布源快照只收剧本按 `assetId` 引用的资产时,按 provenance 归属的首帧不会进快照,改编作品没有首帧 | 现行 |
 | P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 已修复:`.graph-btn.ghost` 收回自然宽与上边距(2026-11-28) |
+| P-103 | Web UI 与 React Flow | `.graph-panel-row` 是两列 grid:组件类单写在它前面会被盖掉,写 flex 属性不生效,第三个子元素掉到下一行 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -572,6 +573,7 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:样式面板里的「参考封面与场景图」等复选框,框在上、文字在下,整行居中;「微调」里的「长轨道加回纹装饰」同样如此。
 - 根因:全局样式给 `label` 写了 `display: flex; flex-direction: column`(表单字段的默认排法);组件类只写了 `display: flex; align-items: center`,没覆盖方向,于是 `align-items: center` 在纵向上把两者水平居中。
 - 对策:复选框、单选框所在的 label 显式写 `flex-direction: row`(如 `.style-check-field`)。新写带 label 的行内控件时先看计算样式里的 `flex-direction`。
+- 2026-11-28 又修了两处:视频 Prompt 弹窗的 `.vp-label`(标题与「复制」)、`.vp-ref-row`(「人物参考」下拉、视频方式「首帧 I2V / 主体参考 S2V」单选)。
 
 #### P-102 · 全局 `button.ghost` 会作用到 `graph-btn ghost`(2026-11-28)
 - 现象:「图鉴名称」弹窗底部「全部恢复默认」(`graph-btn ghost`)占满一行,旁边的「保存」被挤成一个字一行。
@@ -580,8 +582,13 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
   - 23 处 `<button>`:flex 按钮行里的(实体卡槽位行、四个确认框底部 `.slot-confirm-actions`、「先去定妆照 / 跳过」、首帧墙卡片底部、对白配音行、配乐「上传音频」、视频 Prompt 的「复制」与首帧格)回到自然宽、去掉 16px 上边距,同行按钮不再被挤成两行或错位;grid 单元和纵向 flex 里的(选择卡的选项与效果「✕」、对白「✕」、「加变量效果」)本来就被拉伸,宽度不变,只去掉上边距。
   - 1 处 `<a>`(视频「到资产库查看」):全局规则只匹配 `button`,本来不受影响。
   - 条件编辑器的 `.graph-guard-row > button` 与 `.shot-voice-ops > button` 是之前的局部兜底,还管收缩与不换行,保留。「图鉴名称」弹窗沿用不带 `ghost` 的 `graph-btn`,不回退。
-- 核对时顺手修的两处(都是按钮收回自然宽后才露出来的旧问题):视频 Prompt 弹窗的 `.vp-label` 补 `flex-direction: row`(P-82 同类,标题在左、「复制」在右);对白编辑行的 `.beat-line-edit` 改成 `.graph-panel-row.beat-line-edit`,原单类选择器被同文件后面同优先级的 `.graph-panel-row`(两列)盖掉,三列布局从没生效,「✕」一直掉在下一行。
+- 核对时顺手修的两处(都是按钮收回自然宽后才露出来的旧问题):视频 Prompt 弹窗的 `.vp-label` 补 `flex-direction: row`(P-82 同类,标题在左、「复制」在右);对白编辑行的 `.beat-line-edit` 改成 `.graph-panel-row.beat-line-edit`,原单类选择器被同文件后面同优先级的 `.graph-panel-row`(两列)盖掉,三列布局从没生效,「✕」一直掉在下一行(见 P-103)。
 - 以后:行内次要按钮直接用 `graph-btn ghost`;表单卡底部要整宽的次要按钮用不带 `graph-btn` 的 `ghost`。
+
+#### P-103 · `.graph-panel-row` 是两列 grid,会吞掉组件类的排法(2026-11-28)
+- 现象:对白编辑行「说话人 | 台词 | ✕」的「✕」掉到下一行;选择卡选项首行「序号 | 文案 | ✕」同样;选择卡效果行排成 2×2。
+- 根因:`canvas.css` 的 `.graph-panel-row` 是 `display: grid; grid-template-columns: 1fr 1fr`。①`.beat-line-edit` 写了三列,但它在同文件里排在 `.graph-panel-row` 前面,同优先级被盖回两列;②选择卡的 `.choice-fx-row`、`.choice-opt-no` 写的是 `flex`、`flex-shrink`,父元素是 grid,这些属性从 2026-09 起就没生效过。
+- 对策:在 `.graph-panel-row` 上换排法时用复合选择器(如 `.graph-panel-row.beat-line-edit`、`.graph-panel-row.choice-opt-head`),并显式写 `display` / `grid-template-columns`;写完看一眼计算样式。已修对白行与选项首行;效果行仍是 2×2(变量名较长,单行会截得更短),要改单行另议。
 
 ### 播放器与导出
 

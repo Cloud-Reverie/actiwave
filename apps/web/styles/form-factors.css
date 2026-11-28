@@ -670,17 +670,7 @@
   }
 }
 
-/* ======================= 设定集编辑面板与弹窗(阶段 2) ======================= */
-@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
-  /* 「AI 扩写简介」与槽位区原本同一行,窄面板里把槽位挤成窄列:改为上下排 */
-  .side-sheet-body .graph-panel-actions:has(> .entity-slot-section) {
-    flex-wrap: wrap;
-  }
-  .side-sheet-body .graph-panel-actions > .entity-slot-section {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-}
+/* 设定集编辑面板「AI 扩写简介」与槽位区的上下排已改为不分屏宽(controls.css .entity-slot-section) */
 
 /* 手机竖屏:确认框与选图浮层改为底部抽屉,单手可达 */
 @media (max-width: 760px) {
