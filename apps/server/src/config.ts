@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 /**
  * 环境配置:启动时读 .env(存在则),开发默认值保证 `pnpm dev` 开箱即跑;
  * zod 全量校验(ADR-041),失败时一次性报全所有问题再退出(不再一个一个炸)。
@@ -39,6 +40,8 @@ const EnvSchema = z.object({
   CREATOR_INVITE_CODES: z.string().optional(),
   /** 播放器网页字体源文件目录(A3b):镜像构建时下载到 /opt/fonts;本地开发指到下载好的目录,缺文件时发布跳过字体 */
   PLAYER_FONT_DIR: z.string().default("/opt/fonts"),
+  /** 纹样包位图素材目录(B2c,ADR-061 补充九):随代码在 packages/theme/assets,启动时同步进对象存储 */
+  PACK_ASSET_DIR: z.string().optional(),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
@@ -80,6 +83,8 @@ if (isProduction) {
 export const env = {
   NODE_ENV: e.NODE_ENV,
   PLAYER_FONT_DIR: e.PLAYER_FONT_DIR,
+  // 本地与镜像里服务端的工作目录都是 apps/server(镜像为 /repo/apps/server),素材在仓库 packages/theme/assets
+  PACK_ASSET_DIR: e.PACK_ASSET_DIR ?? resolve(process.cwd(), "../../packages/theme/assets"),
   PORT: e.PORT,
   DATABASE_URL: e.DATABASE_URL,
   JWT_SECRET: e.JWT_SECRET,

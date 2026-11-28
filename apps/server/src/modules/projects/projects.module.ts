@@ -1,4 +1,6 @@
-import { Module } from "@nestjs/common";
+import { Module, type OnApplicationBootstrap } from "@nestjs/common";
+import { env } from "../../config";
+import { syncPackAssets } from "./pack-assets";
 import { LlmModule } from "../llm/llm.module";
 import { ProjectsController } from "./projects.controller";
 import { WizardController } from "./wizard.controller";
@@ -13,4 +15,9 @@ import { ScriptService } from "./script.service";
   providers: [ProjectsService, ProjectsRepository, WizardService, ScriptService],
   exports: [ProjectsService, ProjectsRepository], // PublishingModule 复用组装与仓库(ADR-028)
 })
-export class ProjectsModule {}
+export class ProjectsModule implements OnApplicationBootstrap {
+  /** 纹样包位图素材同步进对象存储(B2c);失败只记日志,不阻塞启动 */
+  async onApplicationBootstrap() {
+    await syncPackAssets(env.PACK_ASSET_DIR).catch(() => undefined);
+  }
+}

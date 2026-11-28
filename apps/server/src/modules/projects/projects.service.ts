@@ -47,6 +47,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { repeatableRead } from "../../infra/db/transactions";
 import { storage } from "../../infra/storage";
+import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
@@ -65,7 +66,10 @@ const beatVideoPromptAISchema = z.object({
 });
 
 /** 发布包里的主题与皮肤快照(两者同时出现) */
-const themeAndSkin = (theme: ThemeSpec) => ({ theme, skin: freezePlayerSkin(theme) });
+const themeAndSkin = (theme: ThemeSpec) => {
+  const assets = packAssetUrls(theme.ornament);
+  return { theme, skin: { ...freezePlayerSkin(theme), ...(assets ? { assets } : {}) } };
+};
 
 @Injectable()
 export class ProjectsService {
@@ -1349,7 +1353,9 @@ export class ProjectsService {
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
     const allAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
     const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
-    const urls = new Set(fileUrls(bundle));
+    // 纹样包素材(B2c)不属于作品资产,不参与下面的引用核对,另行绑定
+    const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap(a => Object.values(a ?? {})));
+    const urls = new Set(fileUrls(bundle).filter(u => !packUrls.has(u)));
     const requested: Array<{ id: string; slot?: string }> = [];
     const scan = (value: unknown, slot?: string) => {
       if (Array.isArray(value)) value.forEach(v => scan(v, slot));
@@ -1384,6 +1390,8 @@ export class ProjectsService {
       bundle.fonts = [{ family: font.family, url }];
       manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: blob.storageKey, url, sha256: blob.sha256!, size: blob.size!, mime: blob.mime });
     }
+    // 纹样包位图素材(B2c):已同步、登记过的才绑定到版本,导出按 URL 扫描打包
+    for (const entry of await packAssetManifest(bundle.skin?.assets, this.repo.conn)) if (!manifest.some(m => m.url === entry.url)) manifest.push(entry);
     const keys = new Set(manifest.map(f => f.storageKey));
     const references = allReferences.filter(f => f.blob.state === 'ready' && keys.has(f.blob.storageKey));
     for (const asset of allAssets) if (asset.kind === 'video' && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);

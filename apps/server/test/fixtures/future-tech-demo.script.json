@@ -1,0 +1,211 @@
+{
+  "format": "actiwave.script",
+  "schemaVersion": 1,
+  "project": {
+    "title": "Signal from Kepler Station",
+    "synopsis": "A relay station wakes up after forty years of silence.",
+    "premise": "Deep space, 2189. The night-shift engineer of a relay station receives a signal in her own voice.",
+    "stylePrompt": "cinematic sci-fi, cold cyan light",
+    "theme": {
+      "version": 1,
+      "name": "未来科技",
+      "source": "preset",
+      "mode": "dark",
+      "palette": {
+        "bg": "#070b14",
+        "ink": "#dceaf7",
+        "primary": "#36c8f0",
+        "exit": "#2a7fa8",
+        "idle": "#2b3a4e",
+        "accent": "#f0a030"
+      },
+      "frame": "chamfer",
+      "plaque": "terminal",
+      "track": {
+        "style": "glow",
+        "meander": true
+      },
+      "ending": "tech-reticle",
+      "marker": "cursor",
+      "backdrop": {
+        "cover": 0.3,
+        "blur": 20,
+        "wash": 0.6,
+        "texture": "tech-circuit"
+      },
+      "font": "mono",
+      "preset": "future",
+      "ornament": "future-tech"
+    },
+    "variables": [
+      {
+        "key": "trust",
+        "type": "number",
+        "initial": 0,
+        "min": -2,
+        "max": 2
+      }
+    ]
+  },
+  "codex": [
+    {
+      "type": "character",
+      "name": "Mara",
+      "profile": "Night-shift engineer of Kepler Station",
+      "visual": {
+        "prompt": "short silver hair, grey engineer jumpsuit"
+      }
+    },
+    {
+      "type": "scene",
+      "name": "Deck",
+      "visual": {
+        "prompt": "dim control deck, holographic panels"
+      }
+    }
+  ],
+  "storylines": [
+    {
+      "id": "main",
+      "title": "Main line",
+      "graph": {
+        "nodes": [
+          {
+            "id": "n_start",
+            "kind": "start"
+          },
+          {
+            "id": "n_wake",
+            "kind": "shot",
+            "shot": "wake"
+          },
+          {
+            "id": "n_signal",
+            "kind": "shot",
+            "shot": "signal"
+          },
+          {
+            "id": "n_dock",
+            "kind": "shot",
+            "shot": "dock"
+          },
+          {
+            "id": "n_answer",
+            "kind": "ending",
+            "shot": "answer"
+          },
+          {
+            "id": "n_silence",
+            "kind": "ending",
+            "shot": "silence"
+          }
+        ],
+        "edges": [
+          {
+            "from": "n_start",
+            "to": "n_wake"
+          },
+          {
+            "from": "n_wake",
+            "to": "n_signal"
+          },
+          {
+            "from": "n_dock",
+            "to": "n_answer",
+            "guard": {
+              "var": "trust",
+              "op": "gte",
+              "value": 1
+            },
+            "label": "Open the hatch"
+          },
+          {
+            "from": "n_dock",
+            "to": "n_silence"
+          }
+        ]
+      }
+    }
+  ],
+  "shots": [
+    {
+      "id": "wake",
+      "title": "Wake-up Call",
+      "beats": [
+        {
+          "description": "@Mara wakes on the @Deck to a blinking console."
+        },
+        {
+          "description": "Forty years of static, then a pulse."
+        }
+      ]
+    },
+    {
+      "id": "signal",
+      "title": "The Signal",
+      "beats": [
+        {
+          "id": "b_sig",
+          "description": "The signal speaks in her own voice.",
+          "dialogue": [
+            {
+              "speaker": "Mara",
+              "text": "That is me. But I never sent this."
+            }
+          ]
+        }
+      ],
+      "choices": [
+        {
+          "anchorBeat": "b_sig",
+          "narration": "Do you answer?",
+          "options": [
+            {
+              "label": "Answer it",
+              "goto": "dock",
+              "effects": [
+                {
+                  "key": "trust",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "label": "Cut the line",
+              "goto": "silence",
+              "effects": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dock",
+      "title": "Docking Bay",
+      "beats": [
+        {
+          "description": "A ship with no lights drifts into the bay."
+        }
+      ]
+    },
+    {
+      "id": "answer",
+      "title": "Two of Us",
+      "beats": [
+        {
+          "description": "The hatch opens. She meets herself."
+        }
+      ]
+    },
+    {
+      "id": "silence",
+      "title": "Static",
+      "beats": [
+        {
+          "description": "The station falls silent again."
+        }
+      ]
+    }
+  ]
+}

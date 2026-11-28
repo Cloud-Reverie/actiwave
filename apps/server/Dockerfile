@@ -41,6 +41,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 # 播放器网页字体的源文件(A3b):发布时按作品文字生成子集。霞鹜文楷 v1.530,OFL-1.1,按 sha256 校验
 ADD --checksum=sha256:2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b --chmod=644 \
   https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf /opt/fonts/LXGWWenKai-Regular.ttf
+# 西文展示字体(B4):google/fonts 锁定提交。Special Elite(Apache-2.0)给蒸汽朋克,Chakra Petch(OFL-1.1,无保留字体名)给未来科技
+ADD --checksum=sha256:a776fcb4ceb8bdf03e2967688ebdad42680de5b91a7e62c17e718ae212d14bc4 --chmod=644 \
+  https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/apache/specialelite/SpecialElite-Regular.ttf /opt/fonts/SpecialElite-Regular.ttf
+ADD --checksum=sha256:98fcd638baa5c81ff0316b7538ce330ee3b23b1302726de3526d5933a8ecf986 --chmod=644 \
+  https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/chakrapetch/ChakraPetch-Regular.ttf /opt/fonts/ChakraPetch-Regular.ttf
 ENV PLAYER_FONT_DIR=/opt/fonts
 WORKDIR /repo/apps/server
 EXPOSE 3001

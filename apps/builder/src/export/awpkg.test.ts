@@ -112,3 +112,19 @@ describe("buildManifest", () => {
     });
   });
 });
+
+describe("纹样包全景随导出打包（B3）", () => {
+  it("扫描到 skin.assets 里的全景地址，改写成包内路径；没用到的纹样包素材不会出现", () => {
+    const bundle = {
+      skin: {
+        kit: {},
+        assets: { backdrop: { landscape: "/api/files/packs/tang-palace/1/backdrop/landscape.webp", portrait: "/api/files/packs/tang-palace/1/backdrop/portrait.webp" } },
+      },
+    };
+    const urls = scanBundleUrls(bundle);
+    expect(urls).toEqual(["/api/files/packs/tang-palace/1/backdrop/landscape.webp", "/api/files/packs/tang-palace/1/backdrop/portrait.webp"]);
+    expect(urls.some((u) => u.includes("steampunk") || u.includes("future-tech"))).toBe(false);
+    const rewritten = rewriteBundleUrls(bundle) as typeof bundle;
+    expect(rewritten.skin.assets.backdrop.landscape).not.toContain("/api/files/");
+  });
+});
