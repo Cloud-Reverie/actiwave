@@ -1,8 +1,11 @@
 /**
  * 未来科技：HUD 取景角标、刻度、瞄准环、电路走线。
+ * 播放器（B4）：竖排菜单、描边字幕、横排选项、终端按钮、取景框面板、菱形信号角标、方角西文字体（Chakra Petch）；
+ * 回廊里关键幕是数据塔、过场幕是信标、选项点是六角节点台、结局是星门（future-scenery.ts）。
  */
 import { definePack, type OrnamentShape } from "../ornaments";
 import { arc, around, circle, line, polar, rect } from "./geo";
+import { futureAmbient, futureBlip, futureEndingMotif, futureScenery } from "./future-scenery";
 
 const reticle: OrnamentShape[] = [
   { d: circle(0, 0, 22), fill: "frame-mat", opacity: 0.85 },
@@ -48,6 +51,15 @@ export const futurePack = definePack({
       { d: "M-8,-4L-4,0L-8,4M-2,-4L2,0L-2,4M4,-4L8,0L4,4", stroke: "primary", width: 1.4 },
     ],
   },
+  badges: { "tech-blip": { label: "信号点", ...futureBlip } },
+  playerFont: "chakra-petch",
+  player: {
+    scenery: futureScenery,
+    backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
+    endingMotif: futureEndingMotif,
+    ambient: futureAmbient,
+  },
+  kit: { title: "menu", subtitle: "caption", choices: "row", button: "terminal", panel: "frame", badge: "tech-blip", ending: "seal" },
   note: "取科幻影视与游戏界面中常见的抬头显示（HUD）语言：取景框角标、刻度、瞄准环、电路走线与等宽字体，配琥珀色警示。这是虚构界面的类型惯例，不对应真实设备或某一部作品。",
   sources: [
     "Nathan Shedroff, Christopher Noessel, Make It So: Interaction Design Lessons from Science Fiction, Rosenfeld Media, 2012",

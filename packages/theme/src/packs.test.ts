@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CULTURE_PACKS } from "./packs";
 import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
-import { PLAQUES } from "./schema";
+import { PLAQUES, playerSlotValues, readyPlayerValues, type PlayerSlot } from "./schema";
 import { PRESETS } from "./presets";
 import { ThemeSpecSchema, normalizeTheme } from "./schema";
 import { resolveTheme } from "./derive";
@@ -19,8 +19,14 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ]),
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
   ...Object.entries(pack.player ?? {}).flatMap(([k, v]): [string, Glyph][] =>
-    k === "scenery"
-      ? Object.entries(v as Record<string, Glyph>).map(([part, g]) => [`player:scenery:${part}`, g])
+    k === "backdrop"
+      ? []
+      : k === "scenery"
+      ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
+          part === "decor"
+            ? (g as { id: string; glyph: Glyph }[]).map((d) => [`player:scenery:decor:${d.id}`, d.glyph])
+            : [[`player:scenery:${part}`, g as Glyph]],
+        )
       : [[`player:${k}`, k === "ambient" ? (v as { glyph: Glyph }).glyph : (v as Glyph)]],
   ),
 ];
@@ -65,7 +71,7 @@ describe("首批文化纹样包", () => {
     for (const p of CULTURE_PACKS) {
       for (const [where, glyph] of glyphsOf(p)) {
         // 背景纹理与结局页背景纹本来就是淡淡一层，只要求用前景色
-        const faint = where.startsWith("texture:") || where === "player:endingMotif" || where === "player:ambient";
+        const faint = where.startsWith("texture:") || where === "player:endingMotif" || where === "player:ambient" || where.startsWith("player:scenery:decor:");
         const visible = glyph.shapes.some(
           (s) => [s.fill, s.stroke].some((paint) => paint && !GROUND_PAINTS.has(paint)) && (faint || (s.opacity ?? 1) >= 0.5),
         );
@@ -80,12 +86,29 @@ describe("首批文化纹样包", () => {
     expect(tang.corner && tang.crest, "面板角花与上沿中饰复用画框部件").toBeTruthy();
     expect(tang.endings?.["tang-baoxiang"]).toBeDefined();
     expect(tang.adds.badge).toEqual(["tang-plum"]);
-    expect(Object.keys(tang.player ?? {}).sort()).toEqual(["ambient", "endingMotif", "rod", "rodCap", "scenery"]);
+    expect(Object.keys(tang.player ?? {}).sort()).toEqual(["ambient", "backdrop", "endingMotif", "rod", "rodCap", "scenery"]);
     expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
     expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
     // 正文字体（A3b）：声明的字体必须登记在 PLAYER_WEBFONTS
     expect(tang.playerFont).toBe("wenkai");
     for (const p of CULTURE_PACKS) if (p.playerFont) expect(PLAYER_WEBFONTS[p.playerFont], p.id).toBeTruthy();
+  });
+
+  it("蒸汽朋克、未来科技：播放器图形、回廊造型与套装（B4）", () => {
+    for (const id of ["steampunk", "future-tech"]) {
+      const pack = CULTURE_PACKS.find((p) => p.id === id)!;
+      expect(Object.keys(pack.player ?? {}).sort(), id).toEqual(["ambient", "backdrop", "endingMotif", "scenery"]);
+      const sc = pack.player!.scenery!;
+      expect(sc.ending?.window.w, `${id} 结局嵌首帧`).toBeGreaterThan(0);
+      expect(sc.decor?.some((d) => d.layer === "sky") && sc.decor?.some((d) => d.layer === "ground"), `${id} 天空与地面点缀都有`).toBe(true);
+      // 套装每个取值都合法且已实现：选了这个包的作品发布时不会被就绪闸门筛掉
+      for (const [slot, value] of Object.entries(pack.kit ?? {})) {
+        expect(playerSlotValues(slot as PlayerSlot, id), `${id} ${slot}`).toContain(value);
+        expect(readyPlayerValues(slot as PlayerSlot, id), `${id} ${slot}`).toContain(value);
+      }
+      expect(PLAYER_WEBFONTS[pack.playerFont!]?.license, `${id} 字体`).toBeTruthy();
+      expect({ badges: pack.badges, player: pack.player, kit: pack.kit }).toMatchSnapshot(id);
+    }
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

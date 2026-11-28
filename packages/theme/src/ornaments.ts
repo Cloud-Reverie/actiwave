@@ -72,6 +72,12 @@ export interface PlayerGraphics {
    * 都以造型底部中心（落地点）为原点、向上（-y）展开。没有时回廊仍画画框。
    */
   scenery?: SceneryGraphics;
+  /**
+   * 底层全景（B2c，位图）：横版、竖版各一，铺满回廊背景并洗色，替代封面虚化。
+   * 值是素材目录里的相对路径；源文件在 `packages/theme/assets/<id>/<version>/`，服务端启动时同步进对象存储
+   * （`packAssetKey`），发布时写进 `skin.assets` 并绑定到版本（ADR-061 补充九）。
+   */
+  backdrop?: { landscape: string; portrait: string };
 }
 
 export interface SceneryGraphics {
@@ -82,6 +88,19 @@ export interface SceneryGraphics {
   minorDark: Glyph;
   /** 选项点，约 32 × 36 */
   choice: Glyph;
+  /** 结局建筑（约 240 宽），window 嵌结局首帧；没有时结局仍画结局章 */
+  ending?: Glyph & { window: { x: number; y: number; w: number; h: number } };
+  /** 上层点缀（B2b）：按作品 id 确定性散布在留白处 */
+  decor?: SceneryDecor[];
+}
+
+export interface SceneryDecor {
+  id: string;
+  glyph: Glyph;
+  /** ground：树木等落地的；sky：云、飞鸟等飘在空中的 */
+  layer: "ground" | "sky";
+  /** 相对原点的外接框 */
+  box: { x: number; y: number; w: number; h: number };
 }
 
 /**
@@ -94,6 +113,19 @@ export const PLAYER_WEBFONTS: Record<string, { family: string; file: string; lic
     file: "LXGWWenKai-Regular.ttf",
     license: "OFL-1.1（附加许可：子集化后仅用于网页字体分发时可保留原名）",
     source: "https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530",
+  },
+  // B4：西文展示字体，只覆盖拉丁字母，中文落到主题字体栈。不收带保留字体名（RFN）的 OFL 字体：子集算修改版，不能沿用原名
+  "special-elite": {
+    family: "Special Elite",
+    file: "SpecialElite-Regular.ttf",
+    license: "Apache-2.0",
+    source: "https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/apache/specialelite",
+  },
+  "chakra-petch": {
+    family: "Chakra Petch",
+    file: "ChakraPetch-Regular.ttf",
+    license: "OFL-1.1（无保留字体名）",
+    source: "https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/ofl/chakrapetch",
   },
 };
 
@@ -190,4 +222,15 @@ export function registerFrozenOrnament(pack: OrnamentPack): string {
 
 export function listOrnaments(): OrnamentPack[] {
   return [...registry.values()];
+}
+
+/** 纹样包位图素材在对象存储里的 key：packs/<id>/<version>/<相对路径>（同一版本目录写入后不再覆盖） */
+export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: string): string {
+  return `packs/${pack.id}/${pack.version}/${rel}`;
+}
+
+/** 纹样包的全部位图素材相对路径（服务端同步、发布绑定用） */
+export function packAssetFiles(pack: OrnamentPack): string[] {
+  const b = pack.player?.backdrop;
+  return b ? [b.landscape, b.portrait] : [];
 }

@@ -1,8 +1,11 @@
 /**
  * 蒸汽朋克：铆钉角铁、齿轮、压力表、黄铜管道。
+ * 播放器（B4）：海报式主菜单、铭牌字幕条、宫格选项、铭牌按钮、铆钉画框面板、螺母角标、打字机铅字（Special Elite）；
+ * 回廊里关键幕是锅炉厂房、过场幕是煤气路灯、选项点是阀门台、结局是钟楼车站（steampunk-scenery.ts）。
  */
 import { definePack } from "../ornaments";
 import { around, circle, dot, gear, line, ngon, poly, polar, rect } from "./geo";
+import { steamAmbient, steamEndingMotif, steamRivet, steamScenery } from "./steampunk-scenery";
 
 const pipes = (() => {
   // 底部横管 + 两根立管与弯头 + 法兰 + 压力表 + 角落大齿轮
@@ -78,6 +81,15 @@ export const steampunkPack = definePack({
       { d: "M-3,-4.5V4.5M3,-4.5V4.5", stroke: "primary-deep", width: 0.8 },
     ],
   },
+  badges: { "steam-rivet": { label: "螺母", ...steamRivet } },
+  playerFont: "special-elite",
+  player: {
+    scenery: steamScenery,
+    backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
+    endingMotif: steamEndingMotif,
+    ambient: steamAmbient,
+  },
+  kit: { title: "poster", subtitle: "strip", choices: "grid", button: "steam-plate", panel: "frame", badge: "steam-rivet", ending: "seal" },
   note: "蒸汽朋克是科幻的一个类型，1987 年由作家 K. W. Jeter 命名，想象蒸汽动力时代延续下去的技术美学：黄铜与铜绿、铆钉钢板、齿轮、管道与压力表。这里的纹样取自维多利亚时代锅炉与机械的外观，不对应任何具体作品。",
   sources: [
     "Jeff VanderMeer, S. J. Chambers, The Steampunk Bible, Abrams Image, 2011",

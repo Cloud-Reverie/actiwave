@@ -21,6 +21,24 @@ export interface FrozenPlayerSkin {
   kit: PlayerKit;
   /** 发布时所用纹样包的快照；主题没选纹样包时缺省 */
   pack?: FrozenOrnamentPack;
+  /**
+   * 纹样包位图素材的地址（ADR-061 补充九）：服务端组装发布包时按对象存储里已同步的素材填写，
+   * 发布时随文件清单绑定到版本，导出按 URL 扫描打包。草稿试玩同样填写；没有素材或未同步时缺省。
+   */
+  assets?: PackAssetUrls;
+}
+
+export interface PackAssetUrls {
+  /** 回廊底层全景（B2c） */
+  backdrop?: { landscape: string; portrait: string };
+}
+
+/** 发布包里的全景地址：只认 http(s) 或站内相对路径，其余（含旧包没有）返回 undefined */
+export function backdropOf(skin: unknown): { landscape: string; portrait: string } | undefined {
+  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.backdrop)) return undefined;
+  const { landscape, portrait } = skin.assets.backdrop;
+  const ok = (u: unknown): u is string => typeof u === "string" && /^(https?:\/\/|\/)[^"'()\s<>]*$/.test(u);
+  return ok(landscape) && ok(portrait) ? { landscape, portrait } : undefined;
 }
 
 /** 发布时调用：主题 → 皮肤快照（纯数据，可直接 JSON 序列化） */

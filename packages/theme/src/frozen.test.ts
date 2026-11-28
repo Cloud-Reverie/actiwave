@@ -112,3 +112,15 @@ describe("adoptFrozenSkin（玩家端）", () => {
     }
   });
 });
+
+describe("backdropOf（B2c）", () => {
+  it("只认站内路径或 http(s)，缺一张或混入脚本都不用", async () => {
+    const { backdropOf } = await import("./frozen");
+    const ok = { landscape: "/api/files/packs/tang-palace/1/backdrop/landscape.webp", portrait: "/api/files/packs/tang-palace/1/backdrop/portrait.webp" };
+    expect(backdropOf({ kit: {}, assets: { backdrop: ok } })).toEqual(ok);
+    expect(backdropOf({ kit: {} })).toBeUndefined();
+    expect(backdropOf({ assets: { backdrop: { landscape: ok.landscape } } })).toBeUndefined();
+    expect(backdropOf({ assets: { backdrop: { ...ok, portrait: "javascript:alert(1)" } } })).toBeUndefined();
+    expect(backdropOf({ assets: { backdrop: { ...ok, portrait: '/x") url(evil' } } })).toBeUndefined();
+  });
+});
