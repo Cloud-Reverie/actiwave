@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   contrast,
   DEFAULT_THEME,
+  endingToneVars,
   ensureContrast,
   fromOklch,
   hueDistance,
@@ -219,5 +220,27 @@ describe("resolveTheme", () => {
 
   it("推导结果稳定（快照）", () => {
     for (const { id, theme } of PRESETS) expect(resolveTheme(theme)).toMatchSnapshot(id);
+  });
+});
+
+describe("endingToneVars(结局基调,ADR-063)", () => {
+  it("好结局与不设用主题原色", () => {
+    expect(endingToneVars(DEFAULT_THEME, undefined)).toEqual({});
+    expect(endingToneVars(DEFAULT_THEME, "good")).toEqual({});
+  });
+
+  it("每个预设:普通、坏结局与原色都分得开,章上文字对比度够", () => {
+    for (const preset of PRESETS) {
+      const theme = normalizeTheme(preset.theme);
+      const base = resolveTheme(theme).scroll;
+      const neutral = endingToneVars(theme, "neutral");
+      const bad = endingToneVars(theme, "bad");
+      for (const vars of [neutral, bad]) {
+        expect(contrast(vars["--sc-on-accent"]!, vars["--sc-accent"]!), preset.id).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars["--sc-on-primary"]!, vars["--sc-primary"]!), preset.id).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(deltaE(bad["--sc-accent"]!, base["--sc-accent"]!), `${preset.id} 坏结局 vs 原强调色`).toBeGreaterThan(0.05);
+      expect(deltaE(neutral["--sc-ending-core-a"]!, base["--sc-ending-core-a"]!), `${preset.id} 普通结局 vs 原主色`).toBeGreaterThan(0.03);
+    }
   });
 });

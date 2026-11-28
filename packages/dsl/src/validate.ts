@@ -200,7 +200,55 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
+  // ---------- 6. 结局信息(ADR-063):关键选择所在分镜须在结局所在的某条剧情流里从开始可达 ----------
+  const gotosOf = (shotId: string) => (shotById.get(shotId)?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+  for (const shot of project.shots) {
+    const hintShot = shot.ending?.hintShot;
+    if (!hintShot) continue;
+    const at = `shots.${shot.id}.ending.hintShot`;
+    if (hintShot === shot.id) {
+      issues.push({ at, message: "关键选择所在分镜不能是结局自己" });
+      continue;
+    }
+    if (!shotById.has(hintShot)) {
+      issues.push({ at, message: `关键选择所在分镜 "${hintShot}" 不存在` });
+      continue;
+    }
+    const lines = project.storylines.filter((l) => l.graph.nodes.some((n) => n.kind === "ending" && n.shot === shot.id));
+    if (lines.length > 0 && !lines.some((l) => reachableShots(l.graph, gotosOf).has(hintShot))) {
+      issues.push({ at, message: `关键选择所在分镜 "${hintShot}" 在结局所在的剧情流里从开始走不到` });
+    }
+  }
+
   return issues;
+}
+
+/**
+ * 一条剧情流里从开始可达的分镜:沿图边,以及 gotosOf 给出的选项跳转(跳到本图引用该分镜的节点)。
+ * 不求守卫与选项条件,只看结构(创作端下拉与结局信息校验共用)
+ */
+export function reachableShots(graph: Graph, gotosOf: (shotId: string) => Iterable<string>): Set<string> {
+  const nodeOfShot = new Map<string, string>();
+  for (const n of graph.nodes) if (n.kind !== "start") nodeOfShot.set(n.shot, n.id);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const start = graph.nodes.find((n) => n.kind === "start");
+  const seen = new Set<string>();
+  const shots = new Set<string>();
+  const queue = start ? [start.id] : [];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = byId.get(id);
+    if (!node) continue;
+    const next = graph.edges.filter((e) => e.from === id).map((e) => e.to);
+    if (node.kind !== "start") {
+      shots.add(node.shot);
+      for (const goto of gotosOf(node.shot)) if (nodeOfShot.has(goto)) next.push(nodeOfShot.get(goto)!);
+    }
+    queue.push(...next);
+  }
+  return shots;
 }
 
 /** 分支图结构校验:start 唯一/ending 至少一/shot 引用存在且每图内唯一/ending 无出边/边端点存在/自环/守卫变量引用/兜底边顺序。

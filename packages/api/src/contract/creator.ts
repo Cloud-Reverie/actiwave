@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, Graph, Shot as ShotT, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, Graph, Shot as ShotT, ShotEnding, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { GALLERY_SPOILER_VALUES, type PlayBundle, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -134,6 +134,8 @@ export const ShotSummarySchema = z.object({
   thumbUrl: z.string().nullable().optional(),
   /** 每拍素材状态,顺序同拍序。分支图接口批量计算,其他接口可缺省 */
   beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
+  /** 选择卡张数(结局信息的关键选择分镜下拉,ADR-063)。分支图接口给,其他接口可缺省 */
+  choices: z.number().int().nonnegative().optional(),
 });
 export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 
@@ -196,6 +198,8 @@ export const ShotUpdateSchema = z.object({
   intent: z.string().trim().max(2000).optional(),
   /** 剧情回廊简介(ADR-053);空串 = 清除 */
   summary: z.string().trim().max(200).optional(),
+  /** 结局信息(ADR-063;只对结局节点引用的分镜生效);null = 清除 */
+  ending: ShotEnding.nullable().optional(),
   beats: z.array(Beat).min(1).optional(),
   /** 交互选择卡(ADR-023;锚 beat.id) */
   choices: z.array(ChoiceCard).optional(),

@@ -1,5 +1,5 @@
 "use client";
-import { getOrnament } from "@actiwave/theme";
+import { DEFAULT_THEME, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { fill, useStrings } from "../i18n";
 import { EndingSeal, ScrollThemeScope } from "../scroll";
@@ -27,6 +27,12 @@ export interface EndScreenProps {
   summary?: string;
   /** 跳到本次最近一张选择卡所在幕的回放点；没有可用回放点时缺省 */
   onReplayChoice?: () => void;
+  /** 结局提示（shot.ending.hint，ADR-063）：还有没达成的结局时才显示 */
+  hint?: string;
+  /** 结局基调：结局章换点缀色 */
+  tone?: EndingToneName;
+  /** 跳到作者标的关键选择所在幕（shot.ending.hintShot 的回放点）；有它时替代 onReplayChoice */
+  onKeyChoice?: () => void;
 }
 
 /** classic（现状）：居中的结局标签、标题与竖排菜单 */
@@ -64,8 +70,10 @@ const ordinal = (n: number, zh: boolean) => (zh && n >= 1 && n <= ZH_NUM.length 
  * seal：结局章（主题的 ending 形状，含纹样包结局章）+ 序号与已达成数 + 标题 + 说明 + 操作，
  * 背景铺纹样包的结局页背景纹，右侧竖排结局收藏。空状态：只有一个结局时不显示序号、已达成数与收藏栏；
  * 没有说明时不留空行；没有回放点时不显示「从关键选择重来」。
+ * 结局信息（ADR-063）：还有没达成的结局时显示提示；作者标了关键选择且玩家走到过那一幕时，
+ * 「去关键选择处」替代「从关键选择重来」；基调给结局章换点缀色。
  */
-function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice }: EndScreenProps) {
+function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice }: EndScreenProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, ornament, theme } = useSkinInfo();
@@ -74,6 +82,8 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
   const index = endings.findIndex((e) => e.shot === cmd.endingShot);
   const many = endings.length > 1;
   const reached = endings.filter((e) => e.reached || e.shot === cmd.endingShot).length;
+  const showHint = Boolean(hint?.trim()) && reached < endings.length;
+  const replay = onKeyChoice ? { label: t.toKeyChoice, run: onKeyChoice } : onReplayChoice ? { label: t.replayChoice, run: onReplayChoice } : null;
   const label = many
     ? [index >= 0 ? fill(t.endingNo, { n: ordinal(index + 1, zh) }) : null, fill(t.endingsReached, { a: reached, b: endings.length })].filter(Boolean).join("　·　")
     : t.endingLabel;
@@ -84,7 +94,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
           <PlayerGlyph glyph={motif} paint={glyphPaint(tokens, { ground: "none", line: tokens.hl })} transform="translate(0,-40)" />
         </svg>
       ) : null}
-      <ScrollThemeScope theme={theme ?? null} style={s.sealMedal}>
+      <ScrollThemeScope theme={theme ?? null} style={{ ...s.sealMedal, ...endingToneVars(theme ?? DEFAULT_THEME, tone) }}>
         <svg role="img" aria-label={cmd.title ?? t.endingFallback} width="100%" height="100%" viewBox="-30 -30 60 60">
           <EndingSeal cx={0} cy={0} r={18} subtitle="" />
         </svg>
@@ -92,6 +102,12 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
       <p style={s.sealLabel}>{label}</p>
       <h1 style={s.sealTitle}>{cmd.title ?? t.endingFallback}</h1>
       {summary ? <p style={s.sealSummary}>{summary}</p> : null}
+      {showHint ? (
+        <p style={s.sealHint} data-ending-hint="">
+          <span style={s.sealHintLabel}>{t.endingHint}</span>
+          {hint}
+        </p>
+      ) : null}
       <div style={s.sealActions}>
         {onGallery ? (
           <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onGallery}>
@@ -101,9 +117,9 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
         <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} onClick={onRestart}>
           {t.restart}
         </PlayerButton>
-        {onReplayChoice ? (
-          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onReplayChoice}>
-            {t.replayChoice}
+        {replay ? (
+          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={replay.run}>
+            {replay.label}
           </PlayerButton>
         ) : null}
         {onExit ? (

@@ -14,6 +14,7 @@ import {
   Shot,
   EntityCard,
   characterRefOf,
+  reachableShots,
   type Project as ProjectT,
 } from "./index";
 
@@ -394,6 +395,69 @@ describe("实体变量(ADR-028)", () => {
     expect(
       collectConditionVars({ all: [{ var: "trust", entity: "gu", op: "gte", value: 1 }, { var: "hp", op: "lt", value: 3 }] }),
     ).toEqual(["gu.trust", "hp"]);
+  });
+});
+
+describe("结局信息(ADR-063)", () => {
+  const issuesAt = (p: ProjectT) => validateProject(p).filter((i) => i.at.endsWith("ending.hintShot"));
+  const endOf = (p: ProjectT, id: string) => p.shots.find((s) => s.id === id)!;
+
+  it("基调、提示与可达的关键选择分镜 → 合法", () => {
+    const p = validProject();
+    endOf(p, "s_end_bad").ending = { tone: "bad", hint: "若在开场多留意线索,或许能看见晨光。", hintShot: "s1" };
+    expect(validateProject(p)).toEqual([]);
+  });
+
+  it("只写基调或提示、不写关键选择分镜也合法", () => {
+    const p = validProject();
+    endOf(p, "s_end_good").ending = { tone: "good" };
+    endOf(p, "s_end_bad").ending = { hint: "再试一次。" };
+    expect(validateProject(p)).toEqual([]);
+  });
+
+  it("指向结局自己、不存在的分镜 → 报到 ending.hintShot", () => {
+    const p = validProject();
+    endOf(p, "s_end_good").ending = { hintShot: "s_end_good" };
+    endOf(p, "s_end_bad").ending = { hintShot: "s_nope" };
+    const msgs = issuesAt(p).map((i) => `${i.at}:${i.message}`);
+    expect(msgs).toEqual([
+      expect.stringContaining("shots.s_end_good.ending.hintShot:关键选择所在分镜不能是结局自己"),
+      expect.stringContaining('shots.s_end_bad.ending.hintShot:关键选择所在分镜 "s_nope" 不存在'),
+    ]);
+  });
+
+  it("分镜存在但不在结局所在剧情流里可达 → 报错", () => {
+    const p = validProject();
+    p.shots.push(Shot.parse({ id: "s_loose", intent: "", beats: [{ id: "b_l", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] }));
+    endOf(p, "s_end_bad").ending = { hintShot: "s_loose" };
+    expect(issuesAt(p)).toEqual([expect.objectContaining({ message: expect.stringContaining("从开始走不到") })]);
+  });
+
+  it("选择卡 goto 也算可达;没有入边、只靠选项跳到的分镜可以做关键选择分镜", () => {
+    const p = validProject();
+    p.storylines[0]!.graph.nodes.push({ id: "n_x", kind: "shot", shot: "s_x" });
+    p.storylines[0]!.graph.edges.push({ from: "n_x", to: "n_bad" });
+    p.shots.push(Shot.parse({ id: "s_x", intent: "", beats: [{ id: "b_x", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] }));
+    endOf(p, "s1").choices = [
+      { id: "c1", anchorBeat: "b_s1_2", narration: "", options: [{ id: "o1", label: "追", effects: [], goto: "s_x" }, { id: "o2", label: "留", effects: [] }] },
+    ];
+    expect(reachableShots(p.storylines[0]!.graph, (id) => (id === "s1" ? ["s_x"] : []))).toEqual(new Set(["s1", "s_end_good", "s_end_bad", "s_x"]));
+    expect(reachableShots(p.storylines[0]!.graph, () => [])).toEqual(new Set(["s1", "s_end_good", "s_end_bad"]));
+    endOf(p, "s_end_bad").ending = { hintShot: "s_x" };
+    expect(issuesAt(p)).toEqual([]);
+  });
+
+  it("镜象结局:任一包含该结局的剧情流可达即可", () => {
+    const p = multiPerspectiveProject();
+    endOf(p, "s_end").ending = { hintShot: "s2b" };
+    expect(issuesAt(p)).toEqual([]);
+  });
+
+  it("schema:提示至多 60 字,基调只有三档", () => {
+    const base = { id: "s_t", intent: "", beats: [{ id: "b_t", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] };
+    expect(Shot.safeParse({ ...base, ending: { hint: "字".repeat(61) } }).success).toBe(false);
+    expect(Shot.safeParse({ ...base, ending: { tone: "sad" } }).success).toBe(false);
+    expect(Shot.safeParse({ ...base, ending: { tone: "neutral", hint: "字".repeat(60) } }).success).toBe(true);
   });
 });
 

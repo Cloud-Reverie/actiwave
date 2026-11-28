@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，另有一张选角画面（cast=1）。
+ * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，
+ * 另有选角画面（cast=1）与带结局信息的结局画面（ending=info，ADR-063）。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -100,6 +101,28 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: LABEL[lang].gallery, exact: true }).click();
         await shoot(page, `${id}-gallery`, failures);
 
+        expect(failures).toEqual([]);
+      });
+
+      // 结局信息（ADR-063）：提示、去关键选择处、普通结局基调
+      test(`player ${id} ending-info`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&ending=info`);
+        await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
+        await settle(page);
+        await advance(page);
+        await settle(page);
+        await advance(page);
+        await page.getByRole("button", { name: "随她上楼" }).click();
+        await settle(page);
+        await advance(page);
+        await settle(page);
+        await advance(page);
+        await expect(page.getByText("灯火可亲").first()).toBeVisible();
+        await shoot(page, `${id}-ending-info`, failures);
         expect(failures).toEqual([]);
       });
 

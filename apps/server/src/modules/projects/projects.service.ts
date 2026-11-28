@@ -320,6 +320,7 @@ export class ProjectsService {
       intent: sh.intent,
       thumbUrl: media.get(sh.id)?.thumbUrl ?? null,
       beats: media.get(sh.id)?.beats ?? [],
+      choices: sh.choices?.length ?? 0,
     }));
     // 选择线(ADR-023,派生视图):选项 goto 展开,图上可视化;不进 Graph.edges
     const choiceLines = allShots.flatMap((sh) =>
@@ -764,6 +765,11 @@ export class ProjectsService {
       if (input.summary) shot.summary = input.summary;
       else delete shot.summary;
     }
+    if (input.ending !== undefined) {
+      const ending = input.ending && Object.fromEntries(Object.entries(input.ending).filter(([, v]) => v !== undefined && v !== ""));
+      if (ending && Object.keys(ending).length > 0) shot.ending = ending;
+      else delete shot.ending;
+    }
     if (input.beats !== undefined) shot.beats = input.beats;
     if (input.choices !== undefined) shot.choices = input.choices;
     if (input.effects !== undefined) shot.effects = input.effects;
@@ -819,6 +825,10 @@ export class ProjectsService {
     const variables = (row.variables as ProjectDetail["variables"]) ?? [];
     const shotIds = new Set((await this.repo.listShotRows(id)).map((r) => r.id));
     const choiceIssues = validateShotChoices(shot, { variables, shotIds });
+    // 结局信息(ADR-063):保存时只查关键选择分镜存在;本线可达在发布与试玩的整体校验里查
+    const hintShot = shot.ending?.hintShot;
+    if (hintShot === shotId) choiceIssues.push({ at: "ending.hintShot", message: "ending.hintShot: 关键选择所在分镜不能是结局自己" });
+    else if (hintShot && !shotIds.has(hintShot)) choiceIssues.push({ at: "ending.hintShot", message: `ending.hintShot: 分镜 "${hintShot}" 不存在` });
     if (choiceIssues.length > 0) {
       throw new BadRequestException(choiceIssues.map((iss) => iss.message).join(";"));
     }
@@ -1276,6 +1286,7 @@ export class ProjectsService {
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,
         ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
         ...(s.summary ? { summary: s.summary } : {}),
+        ...(s.ending ? { ending: s.ending } : {}),
       };
     }
 

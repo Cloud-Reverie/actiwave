@@ -12,7 +12,7 @@ import {
   type EngineState,
   type PlayProgress,
 } from "@actiwave/runtime-core";
-import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme } from "@actiwave/theme";
+import { BASE_PLAYER_KIT, derivePlayerTokens, endingToneVars, getPreset, normalizeTheme } from "@actiwave/theme";
 import { labBundle } from "../../lab/fixture";
 import { endingsOf } from "../exploration";
 import { makePlayerStyles } from "../styles";
@@ -71,6 +71,48 @@ describe("结局页 seal（A7）", () => {
     const html = render({ endings: two, summary: "说明", onReplayChoice: noop }, "classic");
     expect(html).not.toContain("说明");
     expect(html).not.toContain("从关键选择重来");
+  });
+});
+
+describe("结局信息（ADR-063）", () => {
+  const hint = "若当时留在灯楼上，或许会看到不一样的灯火。";
+
+  it("还有没达成的结局：显示提示；去关键选择处替代从关键选择重来", () => {
+    const html = render({ endings: [two[0]!, { ...two[1]!, reached: false }], hint, onKeyChoice: noop, onReplayChoice: noop });
+    expect(html).toContain("结局提示");
+    expect(html).toContain(hint);
+    expect(html).toContain("去关键选择处");
+    expect(html).not.toContain("从关键选择重来");
+    expect(html.match(/<button/g)).toHaveLength(2);
+  });
+
+  it("有提示、玩家没走到过关键选择那一幕：只显示文字，退回从关键选择重来", () => {
+    const html = render({ endings: [two[0]!, { ...two[1]!, reached: false }], hint, onReplayChoice: noop });
+    expect(html).toContain(hint);
+    expect(html).not.toContain("去关键选择处");
+    expect(html).toContain("从关键选择重来");
+  });
+
+  it("结局都达成了、或只有一个结局：不显示提示", () => {
+    expect(render({ endings: two, hint })).not.toContain(hint);
+    expect(render({ endings: [two[0]!], hint })).not.toContain(hint);
+  });
+
+  it("没写提示：不留段落", () => {
+    const html = render({ endings: [two[0]!, { ...two[1]!, reached: false }] });
+    expect(html).not.toContain("data-ending-hint");
+  });
+
+  it("基调：坏结局给结局章换色，好结局与不设用主题原色", () => {
+    const bad = endingToneVars(tang, "bad")["--sc-accent"]!;
+    expect(render({ endings: two, tone: "bad" })).toContain(`--sc-accent:${bad}`);
+    expect(render({ endings: two, tone: "good" })).toBe(render({ endings: two }));
+  });
+
+  it("classic 版式不显示提示与去关键选择处", () => {
+    const html = render({ endings: [two[0]!, { ...two[1]!, reached: false }], hint, onKeyChoice: noop, tone: "bad" }, "classic");
+    expect(html).not.toContain(hint);
+    expect(html).not.toContain("去关键选择处");
   });
 });
 

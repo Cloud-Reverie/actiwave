@@ -1049,6 +1049,10 @@
   flex-direction: column;
   gap: 8px;
 }
+/* 内容超过一屏时整块滚动;文本框没有按内容的最小高度,不禁止收缩会被压成一行 */
+.side-sheet-body > textarea {
+  flex-shrink: 0;
+}
 
 /* 画布右键上下文菜单(功能入口;点选后右侧滑出对应面板) */
 .graph-contextmenu {

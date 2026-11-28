@@ -371,6 +371,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const skinInfo = usePlayerSkinInfo(bundle.theme, webFont);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
   const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
+  /** 当前结局作者标的关键选择所在分镜（ADR-063） */
+  const keyChoice = view?.kind === "end" ? bundle.shots[view.cmd.endingShot]?.ending?.hintShot : undefined;
   const lightTheme = bundle.theme?.mode === "light";
 
   const gallery = (portrait: boolean) => (
@@ -471,6 +473,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onExit={onExit}
           endings={endingItems}
           summary={bundle.shots[view.cmd.endingShot]?.summary}
+          hint={bundle.shots[view.cmd.endingShot]?.ending?.hint}
+          tone={bundle.shots[view.cmd.endingShot]?.ending?.tone}
+          onKeyChoice={keyChoice && checkpointFor(progress, bundle, keyChoice) ? () => replayFrom(keyChoice) : undefined}
           onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
         />
       ) : null}

@@ -86,6 +86,20 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.warnings).toEqual([]);
   });
 
+  it("结局信息(ADR-063)随剧本往返;关键选择分镜走不到时整体不受理", () => {
+    const src = sample();
+    src.shots.find((s) => s.id === "away")!.ending = { tone: "bad", hint: "在甲板上多信他一次。", hintShot: "deck" };
+    const r = importScript(JSON.parse(JSON.stringify(fileOf(src))));
+    expect(r.ok && r.project).toEqual(src);
+
+    const f = JSON.parse(JSON.stringify(fileOf(src)));
+    f.shots.push({ id: "loose", beats: [{ id: "loose_b", description: "" }] });
+    f.shots.find((s: { id: string }) => s.id === "away").ending.hintShot = "loose";
+    const bad = importScript(f);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.issues.map((i) => i.message).join()).toContain("从开始走不到");
+  });
+
   it("id 可省:实体、分镜、剧情流、拍、选择卡、选项自动生成;实体按名称解析", () => {
     const f = JSON.parse(JSON.stringify(fileOf(sample())));
     delete f.codex[0].id;

@@ -38,7 +38,7 @@ Project
 
 | 层级 | 字段 |
 | --- | --- |
-| Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
+| Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`ending?`（结局信息，只对结局节点引用的分镜生效，ADR-063：`tone` 基调 `good` / `neutral` / `bad`、`hint` 结局提示 ≤ 60 字、`hintShot` 关键选择所在分镜，须在结局所在的某条剧情流里从开始可达，沿图边与选项 `goto` 算；改编时随分镜 id 重映射）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
 | Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text, voice?}`，speaker 为"旁白"或实体名；`voice` 为配音 `{asset, text}`，`text` 记生成时的台词，与当前台词不一致时不播，ADR-058）、`sfx`、`videoprompt?`（视频提示词快照）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频） |
 
 资产引用用 `@实体名` 写在 `description` 和对白里，解析规则见 `MENTION_RE`（含全角标点截断，见 P-58）。
@@ -82,7 +82,7 @@ Project
 
 ## 运行时视图（PlayBundle）
 
-发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
+发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
 
 ## 剧本文件（ADR-059）
 

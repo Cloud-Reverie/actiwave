@@ -20,6 +20,7 @@ import {
   type Condition,
   type DialogueLine,
   type Graph,
+  type ShotEnding,
   type VarEffect,
   type VarValue,
   type VariableDecl,
@@ -79,6 +80,8 @@ export interface PlayShot {
   thumbUrl?: string;
   /** 面向玩家的一两句简介（剧情回廊详情卡；未填写不显示） */
   summary?: string;
+  /** 结局信息（ADR-063；只在结局分镜上，旧包没有） */
+  ending?: ShotEnding;
 }
 
 /** 编辑器里的长卷排布（ADR-016 视图态），让玩家看到与创作者一致的布局 */

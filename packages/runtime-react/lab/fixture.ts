@@ -75,7 +75,7 @@ export const EXTREME_THEME: ThemeSpec = {
   font: "display",
 };
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean } = {}): PlayBundle {
   return {
     schemaVersion: 1,
     meta: {
@@ -182,6 +182,8 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         beats: [beat("b4", "@street 的灯一盏盏熄灭，只有灯楼还亮着。")],
         choices: [],
         effects: [],
+        // 结局信息（ADR-063，?ending=info）：普通结局、提示、关键选择在 s1
+        ...(options.endingInfo ? { ending: { tone: "neutral" as const, hint: "若在宫门外转身离开，这封信会有另一种下文。", hintShot: "s1" } } : {}),
       },
       endB: {
         id: "endB",

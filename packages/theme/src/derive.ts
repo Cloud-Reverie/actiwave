@@ -121,6 +121,38 @@ export function resolveTheme(theme: ThemeSpec): DerivedTheme {
   return { scroll, ambient: ambientTokens(theme, primary, frameB, corrections), corrections };
 }
 
+/** 结局基调（与 DSL ShotEnding.tone 同值；主题包不依赖 DSL，这里另写一份） */
+export type EndingToneName = "good" | "neutral" | "bad";
+
+/**
+ * 结局基调换色（ADR-063）：只覆盖结局章用到的变量，套在结局章外层即可。
+ * 好结局与不设用主题原色（返回空）；普通结局取闲置色；坏结局取强调色压暗一档，
+ * 这样印章式结局章（本来就用强调色）的好、坏两档也分得开。
+ */
+export function endingToneVars(theme: ThemeSpec, tone: EndingToneName | undefined): TokenMap {
+  if (!tone || tone === "good") return {};
+  const dark = theme.mode === "dark";
+  const bg = theme.palette.bg;
+  const source = toOklch(tone === "neutral" ? theme.palette.idle : theme.palette.accent);
+  const base = tone === "bad" ? fromOklch({ ...source, l: Math.max(0.14, source.l - 0.12) }) : fromOklch(source);
+  const k = toOklch(base);
+  const bright = fromOklch({ ...k, l: Math.min(0.97, k.l + 0.1) });
+  const deep = fromOklch({ ...k, l: Math.max(0.12, k.l - 0.1) });
+  return {
+    "--sc-primary": base,
+    "--sc-primary-bright": bright,
+    "--sc-primary-deep": deep,
+    "--sc-on-primary": onColor(base),
+    "--sc-accent": base,
+    "--sc-on-accent": onColor(base),
+    "--sc-ending-petal": dark ? mix(bg, base, 0.45) : mix(WHITE, base, 0.24),
+    "--sc-ending-petal-line": dark ? base : mix(WHITE, base, 0.5),
+    "--sc-ending-core-a": base,
+    "--sc-ending-core-b": dark ? bright : mix(WHITE, base, 0.55),
+    "--sc-glow": base,
+  };
+}
+
 /** 实色上的文字：白字够 4.5:1 用白，否则用深色 */
 function onColor(fill: string): string {
   if (contrast(WHITE, fill) >= TEXT_CONTRAST) return WHITE;

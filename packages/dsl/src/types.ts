@@ -330,6 +330,23 @@ export const ChoiceCard = z
   .strict();
 export type ChoiceCard = z.infer<typeof ChoiceCard>;
 
+export const ENDING_TONE_VALUES = ["good", "neutral", "bad"] as const;
+export type EndingTone = (typeof ENDING_TONE_VALUES)[number];
+
+/**
+ * 结局信息(播放器皮肤 C2.2,ADR-063):只对结局节点引用的分镜生效。
+ * tone 决定结局章的点缀色;hint 是玩家还有没达成的结局时显示的提示;
+ * hintShot 是关键选择所在分镜(须在结局所在剧情流里从开始可达),结局页「去关键选择处」跳它的回放点
+ */
+export const ShotEnding = z
+  .object({
+    tone: z.enum(ENDING_TONE_VALUES).optional(),
+    hint: z.string().max(60).optional(),
+    hintShot: EntityId.optional(),
+  })
+  .strict();
+export type ShotEnding = z.infer<typeof ShotEnding>;
+
 /** 分镜场景:分支图节点的引用目标;beats=分镜表;bgm 分镜级;资产引用走 @ 语法 */
 export const Shot = z
   .object({
@@ -339,6 +356,8 @@ export const Shot = z
     intent: z.string().max(2000).default(""),
     /** 面向玩家的一两句简介(剧情回廊详情卡,ADR-053);未填写则不显示。加性字段,不升 SCHEMA_VERSION */
     summary: z.string().max(200).optional(),
+    /** 结局信息(ADR-063);加性字段,不升 SCHEMA_VERSION */
+    ending: ShotEnding.optional(),
     beats: z.array(Beat).min(1),
     /** 交互选择卡(ADR-023):anchorBeat 指向本镜 beats 的 id */
     choices: z.array(ChoiceCard).default([]),

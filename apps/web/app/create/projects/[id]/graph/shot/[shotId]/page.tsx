@@ -30,6 +30,7 @@ import {
   choiceWarnings,
   displayVar,
   extractMentions,
+  reachableShots,
   validateShotChoices,
   BeatTransition,
   type Beat,
@@ -37,7 +38,9 @@ import {
   type ChoiceCard,
   type AssetRef,
   type ChoiceOption,
+  type EndingTone,
   type Shot,
+  type ShotEnding,
   type VarEffect,
   type VariableDecl,
 } from "@actiwave/dsl";
@@ -495,6 +498,18 @@ function ShotEditor() {
   const variables = project?.variables ?? [];
   /** goto 目标候选:项目全部分镜(含结局分镜;排除自身在面板里标灰提示) */
   const gotoTargets = graphData?.shots ?? [];
+  /** 当前剧情流的图(缺省主线,与 graphData 同一份缓存):判断是不是结局分镜、列关键选择候选 */
+  const { data: lineGraph } = useCreatorProjectGraph(id, search.get("storyline") ?? undefined);
+  /** 结局信息的关键选择候选(ADR-063):本线从开始可达、有选择卡的分镜;不是结局分镜时为 null */
+  const endingTargets = useMemo(() => {
+    const graph = lineGraph?.graph;
+    if (!graph || !graph.nodes.some((n) => n.kind === "ending" && n.shot === shotId)) return null;
+    const lines = lineGraph.choiceLines;
+    const reachable = reachableShots(graph, (sid) => lines.filter((l) => l.fromShot === sid).map((l) => l.toShot));
+    return lineGraph.shots
+      .filter((s) => s.id !== shotId && reachable.has(s.id) && (s.choices ?? 0) > 0)
+      .map((s) => ({ value: s.id, label: s.title || s.id }));
+  }, [lineGraph, shotId]);
 
   // ---------- 草稿(Shot 副本) ----------
   const [draft, setDraft] = useState<Shot | null>(null);
@@ -982,10 +997,12 @@ function ShotEditor() {
 
   // ---------- 编辑(写草稿;顶栏保存落库) ----------
 
-  const commitInfo = useCallback((title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null) => {
+  const commitInfo = useCallback((title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null, ending: ShotEnding | undefined) => {
     setDraft((d) => {
       if (!d) return d;
       const next: Shot = { ...d, title, intent, effects };
+      if (ending) next.ending = ending;
+      else delete next.ending;
       if (bgmAssetId) next.bgm = { ...d.bgm, asset: { assetId: bgmAssetId } };
       else if (d.bgm?.asset) {
         const { asset: _drop, ...rest } = d.bgm;
@@ -1032,6 +1049,7 @@ function ShotEditor() {
         title: d.title ?? "",
         intent: d.intent,
         summary: d.summary ?? "",
+        ending: d.ending ?? null,
         beats: d.beats,
         choices: d.choices,
         effects: d.effects ?? [],
@@ -1253,6 +1271,8 @@ function ShotEditor() {
                 title={draft.title ?? ""}
                 intent={draft.intent}
                 summary={draft.summary ?? ""}
+                ending={draft.ending}
+                endingTargets={endingTargets}
                 effects={draft.effects ?? []}
                 variables={variables}
                 projectId={id}
@@ -1723,11 +1743,29 @@ function ShotBgmField({
   );
 }
 
-/** 分镜信息(标题/导演意图/玩家简介/进镜效果/BGM) */
+const ENDING_TONE_OPTIONS: { value: EndingTone | "none"; label: string }[] = [
+  { value: "none", label: "不设(用主题原色)" },
+  { value: "good", label: "好结局" },
+  { value: "neutral", label: "普通结局" },
+  { value: "bad", label: "坏结局" },
+];
+
+/** 结局信息去掉空项;全空返回 undefined(= 清除) */
+function cleanEnding(e: ShotEnding): ShotEnding | undefined {
+  const out: ShotEnding = {};
+  if (e.tone) out.tone = e.tone;
+  if (e.hint?.trim()) out.hint = e.hint.trim();
+  if (e.hintShot) out.hintShot = e.hintShot;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** 分镜信息(标题/导演意图/玩家简介/结局信息/进镜效果/BGM) */
 function ShotInfoControls({
   title: initTitle,
   intent: initIntent,
   summary: initSummary,
+  ending: initEnding,
+  endingTargets,
   effects: initEffects,
   variables,
   projectId,
@@ -1738,17 +1776,28 @@ function ShotInfoControls({
   title: string;
   intent: string;
   summary: string;
+  ending: ShotEnding | undefined;
+  /** 关键选择候选;null = 不是结局分镜,不显示结局信息 */
+  endingTargets: { value: string; label: string }[] | null;
   effects: VarEffect[];
   variables: VariableDecl[];
   projectId: string;
   bgmAssetId: string | null;
   busy: boolean;
-  onCommit: (title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null) => void;
+  onCommit: (title: string, intent: string, summary: string, effects: VarEffect[], bgmAssetId: string | null, ending: ShotEnding | undefined) => void;
 }) {
   const [bgm, setBgm] = useState<string | null>(initBgm);
   const [title, setTitle] = useState(initTitle);
   const [intent, setIntent] = useState(initIntent);
   const [summary, setSummary] = useState(initSummary);
+  const [ending, setEnding] = useState<ShotEnding>(() => ({ ...initEnding }));
+  const endingChanged = JSON.stringify(cleanEnding(ending) ?? null) !== JSON.stringify(initEnding ?? null);
+  /** 已存的关键选择分镜不在候选里(删了选择卡、改了连线)时也留在下拉里,标明失效 */
+  const hintOptions = [
+    { value: "", label: "不设" },
+    ...(endingTargets ?? []),
+    ...(ending.hintShot && !endingTargets?.some((t) => t.value === ending.hintShot) ? [{ value: ending.hintShot, label: `${ending.hintShot}(本线走不到或已没有选择卡)` }] : []),
+  ];
   const [effects, setEffects] = useState<VarEffect[]>(() => structuredClone(initEffects));
   const effectsChanged = JSON.stringify(effects) !== JSON.stringify(initEffects);
   const badEffects = effectsInvalid(effects, variables);
@@ -1780,6 +1829,39 @@ function ShotInfoControls({
         value={summary}
         onChange={(e) => setSummary(e.target.value)}
       />
+      {endingTargets ? (
+        <div className="graph-panel-field">
+          结局信息
+          <label className="graph-panel-field">
+            基调(决定结局页结局章的颜色)
+            <Select
+              value={ending.tone ?? "none"}
+              onChange={(v) => setEnding((e) => ({ ...e, tone: v === "none" ? undefined : v }))}
+              options={ENDING_TONE_OPTIONS}
+            />
+          </label>
+          <label className="graph-panel-field">
+            结局提示(玩家还有没达成的结局时显示)
+            <input
+              value={ending.hint ?? ""}
+              maxLength={60}
+              placeholder="如:若当时留在灯楼上,或许会看到不一样的灯火"
+              onChange={(e) => setEnding((x) => ({ ...x, hint: e.target.value }))}
+            />
+          </label>
+          <label className="graph-panel-field">
+            关键选择所在分镜(结局页「去关键选择处」跳到这里)
+            <Select
+              value={ending.hintShot ?? ""}
+              onChange={(v) => setEnding((e) => ({ ...e, hintShot: v || undefined }))}
+              options={hintOptions}
+            />
+          </label>
+          <p className="graph-panel-hint dim">
+            候选只列本剧情流里从开始走得到、带选择卡的分镜。玩家没走到过那一幕时,结局页只显示提示文字。
+          </p>
+        </div>
+      ) : null}
       <div className="graph-panel-field">
         进入本镜时
         <EffectListEditor effects={effects} variables={variables} onChange={setEffects} />
@@ -1796,10 +1878,10 @@ function ShotInfoControls({
             busy ||
             !title.trim() ||
             badEffects ||
-            (title === initTitle && intent === initIntent && summary === initSummary && !effectsChanged && bgm === initBgm)
+            (title === initTitle && intent === initIntent && summary === initSummary && !effectsChanged && bgm === initBgm && !endingChanged)
           }
           title={badEffects ? "变量效果必须引用已声明变量且类型匹配" : undefined}
-          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim(), effects, bgm)}
+          onClick={() => onCommit(title.trim(), intent.trim(), summary.trim(), effects, bgm, endingTargets ? cleanEnding(ending) : initEnding)}
         >
           {busy ? "保存中…" : "保存到画布"}
         </button>

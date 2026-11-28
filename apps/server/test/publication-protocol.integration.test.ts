@@ -105,3 +105,19 @@ it('各幕首帧随源快照进入改编:改编作品的试玩数据有首帧(�
  const play=await app.inject({method:'GET',url:`/api/creator/projects/${target}/playdata`,headers:other});expect(play.statusCode).toBe(200);
  expect(play.json().shots[newShot!.slug].thumbUrl).toBe(thumb);
 });
+it('结局信息(ADR-063)进发布包;改编后关键选择分镜指向新分镜;保存时指向不存在的分镜被拒',async()=>{
+ const key=(await request('POST','/shots',{title:'关键'})).json().id as string;
+ expect((await request('PUT','/graph',{baseVersion:1,graph:{nodes:[{id:'start',kind:'start'},{id:'key',kind:'shot',shot:key},{id:'end',kind:'ending',shot}],edges:[{from:'start',to:'key'},{from:'key',to:'end'}]}})).statusCode).toBe(200);
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:2,ending:{tone:'bad',hintShot:'shot_missing'}})).statusCode).toBe(400);
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:2,ending:{tone:'bad',hint:'回到灯楼下再想想',hintShot:key}})).statusCode).toBe(200);
+ expect((await publish()).statusCode).toBe(201);
+ const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ expect((v1!.bundle as any).shots[shot].ending).toEqual({tone:'bad',hint:'回到灯楼下再想想',hintShot:key});
+ expect((v1!.bundle as any).shots[key].ending).toBeUndefined();
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const rows=await db.select().from(cShots).where(eq(cShots.projectId,target));
+ const newKey=rows.find(r=>r.title==='关键')!.slug,newEnd=rows.find(r=>r.title==='结局')!;
+ expect(newKey).not.toBe(key);expect((newEnd.doc as any).ending).toEqual({tone:'bad',hint:'回到灯楼下再想想',hintShot:newKey});
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:3,ending:null})).statusCode).toBe(200);
+ expect(((await db.select().from(cShots).where(and(eq(cShots.projectId,id),eq(cShots.slug,shot))))[0]!.doc as any).ending).toBeUndefined();
+});
