@@ -16,7 +16,7 @@
 | P-29 | 依赖、构建与类型检查 | EdgeProps 类型上没有 curvature;每批提交前必须 tsc --noEmit | 现行 |
 | P-33 | 依赖、构建与类型检查 | tsup 增量构建对新增 entry 会漏产物(旧 dist 残留) | 现行 |
 | P-43 | 依赖、构建与类型检查 | e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build` | 现行 |
-| P-44 | 依赖、构建与类型检查 | 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵) | 现行 |
+| P-44 | 依赖、构建与类型检查 | 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵);server 的 `tsc --watch` 会对被换掉的文件永久失聪 | 现行 |
 | P-45 | 依赖、构建与类型检查 | agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它) | 现行 |
 | P-04 | NestJS 与服务端 | tsx(及一切 esbuild 系)不发装饰器元数据 | 现行 |
 | P-05 | NestJS 与服务端 | DI 注入的类必须值导入 | 现行 |
@@ -155,6 +155,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:`pnpm build` 明明成功,几分钟后 dist 又变回旧内容;消费方(agent/vitest)报「xxx is not a function」,而 .d.ts 却是新的(dts 与 js 产物来自不同次构建)。
 - 根因:`pnpm dev` 的 turbo 常驻给每个库包挂着 `tsup --watch`;用 `git stash` 验证基线(或任何切分支/checkout)时,watcher 在窗口内用旧 src 重建并覆盖 dist;pop 回来后 watcher 未必再触发(touch 不改内容时部分 watcher 不响应)。
 - 对策:①验证基线优先用 `git stash` 以外的方式(如 worktree);②stash/pop 后对涉改库包强制 `pnpm --filter <pkg> build` 并 grep dist 关键符号;③遇到「.d.ts 新、.js 旧」直接判定为 watcher 覆盖,手动重建。
+- 补充(2026-11-28,apps/server 的 `tsc --watch`):对单个文件 `git stash push` 再 `pop` 后,server 的 tsc watch 对这个文件永久失聪——之后的编辑、`touch` 都不触发编译(`lsof` 看不到它打开这个文件,其余文件都在);更糟的是库包 dist 一变,tsc 会用内存里的旧源码重新输出这个文件,把 dist 悄悄写回旧代码。根因在 TypeScript 5.9 的 macOS 逐文件监听:git 用「删掉再新建」换文件,tsc 收到 rename 事件时若文件恰好不在,就改挂「等文件出现」的轮询监听,而这种监听只认「新建」事件;若轮询开始前 git 已把文件建好,就再也收不到「新建」,后续的「修改」全被忽略。对策:`apps/server/tsconfig.json` 设 `watchOptions.watchFile: "useFsEventsOnParentDirectory"`,改为按目录监听、按文件名分发,没有可丢的逐文件监听;已失聪的进程只能重启(`./scripts/run.sh --action=restart`)。验证基线的规矩不变:别对 dev 栈正在监听的源码用 `git stash`。
 
 #### P-45 · agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它)
 - 症状:ADR-029 落地时 agent 两个 worker 里 `string | null` 传给 `string | undefined` 参数的 TS2322 一直存在,e2e 99 全绿照跑(swc 转译不做类型检查),直到 ADR-030 才被 agent typecheck 翻出来。

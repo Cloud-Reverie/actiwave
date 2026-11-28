@@ -4,6 +4,8 @@
     "outDir": "dist",
     "types": ["node"]
   },
+  // dev 的 tsc --watch:按目录监听。逐文件监听在 macOS 上遇到 git stash/checkout 换掉文件后可能永久失聪(P-44 补充)
+  "watchOptions": { "watchFile": "useFsEventsOnParentDirectory" },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }
