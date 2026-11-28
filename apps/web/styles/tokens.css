@@ -179,6 +179,17 @@
   --avatar-3: #b45309;
   --avatar-4: #be185d;
   --avatar-5: #0d9488;
+
+  /* 章节色（ADR-064：创作端剧情长卷的章节色带、圆点与「只看本章」，按章序取模；未分章用琥珀） */
+  --chapter-1: #2f6fe0;
+  --chapter-2: #7c5ce0;
+  --chapter-3: #0f9d8a;
+  --chapter-4: #d0782a;
+  --chapter-5: #c2417a;
+  --chapter-6: #4f8a2c;
+  --chapter-7: #2f8fb7;
+  --chapter-8: #8a6d3b;
+  --chapter-loose: #c9861a;
 }
 /*
  * 内容层 · 剧情长卷（ADR-053，规格 §2）。默认值即凌波，由 @actiwave/theme 的

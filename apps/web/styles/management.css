@@ -898,3 +898,154 @@ tr.beat-anchored td.beat-anchor-cell {
   white-space: pre-wrap;
   margin: 4px 0 0;
 }
+
+/* 章节面板（ADR-064 E2） */
+.chapters-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chapters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chapters-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-island);
+}
+.chapters-item.open {
+  border-color: var(--wave-line-strong);
+  background: var(--wave-wash);
+}
+.chapters-item.dragging {
+  opacity: 0.5;
+}
+.chapters-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chapters-handle {
+  color: var(--ink-faint);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+.chapters-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.chapters-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chapters-head strong {
+  font-size: 13px;
+}
+.chapters-head span {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+.chapters-head:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.chapters-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chapters-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  background: color-mix(in srgb, var(--danger) 6%, var(--bg-island));
+  font-size: 12px;
+  color: var(--ink);
+}
+.chapters-add {
+  height: 34px;
+  border: 1px dashed var(--wave-line-strong);
+  border-radius: 10px;
+  background: var(--bg-island);
+  color: var(--action);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chapters-add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.chapters-loose {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--chapter-loose) 35%, transparent);
+  background: color-mix(in srgb, var(--chapter-loose) 9%, var(--bg-island));
+  font-size: 12px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--chapter-loose) 55%, var(--ink));
+}
+.chapters-loose-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.publish-chapter-check ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.publish-chapter-check a {
+  color: inherit;
+}
+.outline-chapter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+.outline-chapter i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.outline-chapter.loose {
+  color: color-mix(in srgb, var(--chapter-loose) 70%, var(--ink));
+  font-weight: 600;
+}

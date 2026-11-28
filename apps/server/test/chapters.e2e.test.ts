@@ -154,7 +154,13 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect(detail.json().shot.chapter).toBe("ch_lamp");
     expect((await patchShot(shots[0]!, { chapter: null })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: api(`/shots/${shots[0]}`), headers: creator })).json().shot).not.toHaveProperty("chapter");
-    expect((await patchShot(shots[0]!, { chapter: "ch_lamp" })).statusCode).toBe(200);
+    const back = await patchShot(shots[0]!, { chapter: "ch_lamp" });
+    expect(back.json()).toMatchObject({ id: shots[0], chapter: "ch_lamp" });
+    // 分支图接口的分镜表带所属章节(E2 画布着色用),未分章的不带
+    const graph = (await app.inject({ method: "GET", url: api("/graph?storyline=main"), headers: creator })).json();
+    const byId = new Map(graph.shots.map((s: { id: string; chapter?: string }) => [s.id, s]));
+    expect(byId.get(shots[0])).toMatchObject({ chapter: "ch_lamp" });
+    expect(byId.get(shots[2])).not.toHaveProperty("chapter");
   });
 
   it("草稿试玩不拦未分章;发布拦未分章,归章后放行;发布包与源快照带章节", async () => {

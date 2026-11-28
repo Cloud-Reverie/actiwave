@@ -347,6 +347,7 @@ export class ProjectsService {
       thumbUrl: media.get(sh.id)?.thumbUrl ?? null,
       beats: media.get(sh.id)?.beats ?? [],
       choices: sh.choices?.length ?? 0,
+      ...(sh.chapter ? { chapter: sh.chapter } : {}),
     }));
     // 选择线(ADR-023,派生视图):选项 goto 展开,图上可视化;不进 Graph.edges
     const choiceLines = allShots.flatMap((sh) =>
@@ -904,7 +905,7 @@ export class ProjectsService {
       doc: shot,
     }, input.baseRevision);
     if (!ok) this.editConflict((await this.repo.findShotRow(id, shotId))!.revision);
-    return { id: shotId, revision: ok!.revision, title: shot.title ?? null, intent: shot.intent };
+    return { id: shotId, revision: ok!.revision, title: shot.title ?? null, intent: shot.intent, ...(shot.chapter ? { chapter: shot.chapter } : {}) };
   }
 
   /** 历史版本列表(新→旧;图的快照取自历史 doc) */

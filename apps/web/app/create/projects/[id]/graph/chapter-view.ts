@@ -1,0 +1,193 @@
+/**
+ * 章节在剧情长卷上的视图态(ADR-064 E2,设计稿「创作端 · 章节分段与只看本章」):
+ * 节点归章、章节色带、「只看本章」筛选、倒叙连线、章节面板的统计。纯函数,页面与测试共用。
+ * 颜色只给 CSS 变量(tokens.css 的 --chapter-*),按章序取模。
+ */
+import { reachableShots, type Chapter, type Graph } from "@actiwave/dsl";
+
+export const CHAPTER_COLOR_COUNT = 8;
+export const chapterColor = (index: number): string => `var(--chapter-${(index % CHAPTER_COLOR_COUNT) + 1})`;
+export const LOOSE_COLOR = "var(--chapter-loose)";
+
+const DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+/** 章序的中文写法:1 → 第一章,10 → 第十章,21 → 第二十一章(最多 30 章) */
+export function chapterOrdinal(n: number): string {
+  if (n <= 10) return `第${n === 10 ? "十" : DIGITS[n]}章`;
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return `第${tens === 1 ? "" : DIGITS[tens]}十${ones ? DIGITS[ones] : ""}章`;
+}
+export const chapterLabel = (index: number, title: string): string => `${chapterOrdinal(index + 1)} ${title}`;
+
+/** 节点所属章:章节存在时给序号;没分章、或指向已删的章 → null;开始节点不在表里 */
+export type NodeChapter = { id: string; index: number } | null;
+
+export function nodeChapters(
+  graph: Graph,
+  chapterOfShot: (shotId: string) => string | undefined,
+  chapters: readonly Chapter[],
+): Map<string, NodeChapter> {
+  const index = new Map(chapters.map((c, i) => [c.id, i]));
+  const out = new Map<string, NodeChapter>();
+  for (const n of graph.nodes) {
+    if (n.kind === "start") continue;
+    const ch = chapterOfShot(n.shot);
+    const i = ch === undefined ? undefined : index.get(ch);
+    out.set(n.id, i === undefined ? null : { id: ch!, index: i });
+  }
+  return out;
+}
+
+/** 「只看本章」:all = 全部;loose = 未分章;其余为章节 id */
+export type ChapterFilter = string;
+
+/** 不在筛选里的节点(淡化);开始节点只在「全部」时不淡化 */
+export function dimmedNodes(graph: Graph, assign: ReadonlyMap<string, NodeChapter>, filter: ChapterFilter): Set<string> {
+  const out = new Set<string>();
+  if (filter === "all") return out;
+  for (const n of graph.nodes) {
+    if (n.kind === "start") {
+      out.add(n.id);
+      continue;
+    }
+    const ch = assign.get(n.id) ?? null;
+    const keep = filter === "loose" ? ch === null : ch?.id === filter;
+    if (!keep) out.add(n.id);
+  }
+  return out;
+}
+
+export interface ChapterChip {
+  id: ChapterFilter;
+  label: string;
+  color: string;
+  count: number;
+}
+
+/** 筛选标签:全部、各章(本线的幕数)、未分章(本线有才出现) */
+export function chapterChips(chapters: readonly Chapter[], assign: ReadonlyMap<string, NodeChapter>): ChapterChip[] {
+  const counts = new Map<string, number>();
+  let loose = 0;
+  for (const ch of assign.values()) {
+    if (ch === null) loose += 1;
+    else counts.set(ch.id, (counts.get(ch.id) ?? 0) + 1);
+  }
+  return [
+    { id: "all", label: "全部", color: "var(--ink-faint)", count: assign.size },
+    ...chapters.map((c, i) => ({ id: c.id, label: chapterLabel(i, c.title), color: chapterColor(i), count: counts.get(c.id) ?? 0 })),
+    ...(loose > 0 ? [{ id: "loose", label: `未分章 ${loose}`, color: LOOSE_COLOR, count: loose }] : []),
+  ];
+}
+
+export interface ChapterBand {
+  id: string;
+  index: number;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 章节色带:本章在本线的节点外接框加留白(画布坐标);本线没有节点的章不画 */
+export function chapterBands(
+  nodes: ReadonlyArray<{ id: string; position: { x: number; y: number } }>,
+  assign: ReadonlyMap<string, NodeChapter>,
+  chapters: readonly Chapter[],
+  box: { w: number; h: number },
+  pad = { x: 20, top: 44, bottom: 24 },
+): ChapterBand[] {
+  const boxes = new Map<string, { x0: number; y0: number; x1: number; y1: number; index: number }>();
+  for (const n of nodes) {
+    const ch = assign.get(n.id);
+    if (!ch) continue;
+    const b = boxes.get(ch.id);
+    const x1 = n.position.x + box.w;
+    const y1 = n.position.y + box.h;
+    if (!b) boxes.set(ch.id, { x0: n.position.x, y0: n.position.y, x1, y1, index: ch.index });
+    else {
+      b.x0 = Math.min(b.x0, n.position.x);
+      b.y0 = Math.min(b.y0, n.position.y);
+      b.x1 = Math.max(b.x1, x1);
+      b.y1 = Math.max(b.y1, y1);
+    }
+  }
+  return [...boxes.entries()]
+    .sort((a, b) => a[1].index - b[1].index)
+    .map(([id, b]) => ({
+      id,
+      index: b.index,
+      label: chapterLabel(b.index, chapters[b.index]?.title ?? id),
+      color: chapterColor(b.index),
+      x: b.x0 - pad.x,
+      y: b.y0 - pad.top,
+      w: b.x1 - b.x0 + pad.x * 2,
+      h: b.y1 - b.y0 + pad.top + pad.bottom,
+    }));
+}
+
+/** 往前跨章(倒叙)的连线:目标所在章比出发所在章靠前;两端有一端没分章的不算 */
+export function isBackward(assign: ReadonlyMap<string, NodeChapter>, from: string, to: string): boolean {
+  const a = assign.get(from);
+  const b = assign.get(to);
+  return !!a && !!b && b.index < a.index;
+}
+
+/** 本线还没分章的节点(章节面板的提示与「在画布上定位」);没有章节时为空 */
+export function looseNodes(chapters: readonly Chapter[], assign: ReadonlyMap<string, NodeChapter>): string[] {
+  if (chapters.length === 0) return [];
+  return [...assign.entries()].filter(([, ch]) => ch === null).map(([id]) => id);
+}
+
+/** 章节面板一行的统计:全作品归这一章的幕数、评语条数、配音齐了几条(台词改过的不算) */
+export function chapterSummary(chapter: Chapter, shots: ReadonlyArray<{ chapter?: string }>): string {
+  const scenes = shots.filter((s) => s.chapter === chapter.id).length;
+  const quotes = chapter.recap?.quotes ?? [];
+  if (!chapter.recap) return `${scenes} 幕 · 还没写结算`;
+  const voiced = quotes.filter((q) => q.voice && q.voice.text === q.text).length;
+  return `${scenes} 幕 · 结算 ${quotes.length} 条评语，配音 ${voiced}/${quotes.length}`;
+}
+
+/** 新章节 id:ch_ + 6 位,满足 EntityId,与已有的不重复 */
+export function newChapterId(taken: ReadonlySet<string>, random: () => number = Math.random): string {
+  for (;;) {
+    const id = `ch_${Math.floor(random() * 36 ** 6).toString(36).padStart(6, "0")}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
+/** 把第 from 项移到第 to 项(拖动排序与上移、下移共用) */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return [...list];
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item!);
+  return next;
+}
+
+/**
+ * 发布前检查(ADR-064 D6,与服务端 chapterCoverageIssues 同一规则):这条线从开始走得到(沿连线与选项跳转)、
+ * 却没分章的节点。shots 是分支图接口给的全作品分镜表,choiceLines 是选项跳转。
+ */
+export function unassignedReachable(
+  graph: Graph,
+  shots: ReadonlyArray<{ id: string; title?: string | null; chapter?: string }>,
+  choiceLines: ReadonlyArray<{ fromShot: string; toShot: string }>,
+  chapters: readonly Chapter[],
+): Array<{ nodeId: string; shotId: string; title: string }> {
+  if (chapters.length === 0) return [];
+  const valid = new Set(chapters.map((c) => c.id));
+  const byId = new Map(shots.map((s) => [s.id, s]));
+  const gotos = new Map<string, string[]>();
+  for (const c of choiceLines) gotos.set(c.fromShot, [...(gotos.get(c.fromShot) ?? []), c.toShot]);
+  const reach = reachableShots(graph, (id) => gotos.get(id) ?? []);
+  const out: Array<{ nodeId: string; shotId: string; title: string }> = [];
+  for (const n of graph.nodes) {
+    if (n.kind === "start" || !reach.has(n.shot)) continue;
+    const shot = byId.get(n.shot);
+    if (shot?.chapter && valid.has(shot.chapter)) continue;
+    out.push({ nodeId: n.id, shotId: n.shot, title: shot?.title || n.shot });
+  }
+  return out;
+}

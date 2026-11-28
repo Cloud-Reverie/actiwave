@@ -5,7 +5,9 @@
  * 守卫组合树(且/或/非)后置——MVP 单条件(ADR-016)。
  */
 import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
-import type { Condition, VariableDecl } from "@actiwave/dsl";
+import type { Chapter, Condition, VariableDecl } from "@actiwave/dsl";
+import { Select } from "@/components/select";
+import { chapterLabel } from "./chapter-view";
 import { ConditionEditor } from "./condition-editor";
 import { useState } from "react";
 
@@ -131,14 +133,22 @@ export function HistoryControls({
 export function EditShotControls({
   shot,
   busy,
+  chapters = [],
   onSave,
 }: {
   shot: ShotSummary;
   busy: boolean;
-  onSave: (title: string, intent: string) => void;
+  /** 作品的章节(ADR-064);没有章节时不显示选章 */
+  chapters?: Chapter[];
+  onSave: (title: string, intent: string, chapter?: string | null) => void;
 }) {
   const [title, setTitle] = useState(shot.title ?? "");
   const [intent, setIntent] = useState(shot.intent ?? "");
+  const known = (id?: string) => (id && chapters.some((c) => c.id === id) ? id : "");
+  const [chapter, setChapter] = useState(known(shot.chapter));
+  // 只在改了章节时提交 chapter,免得没分章的旧分镜被写一次
+  const chapterPatch = chapter === known(shot.chapter) ? undefined : chapter || null;
+  const submit = () => title.trim() && onSave(title.trim(), intent.trim(), chapterPatch);
   return (
     <>
       <input
@@ -153,14 +163,25 @@ export function EditShotControls({
         value={intent}
         maxLength={200}
         onChange={(e) => setIntent(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && title.trim() && onSave(title.trim(), intent.trim())}
+        onKeyDown={(e) => e.key === "Enter" && submit()}
       />
+      {chapters.length > 0 && (
+        <label className="graph-panel-field">
+          所属章节
+          <Select
+            value={chapter}
+            ariaLabel="所属章节"
+            options={[{ value: "", label: "未分章" }, ...chapters.map((c, i) => ({ value: c.id, label: chapterLabel(i, c.title) }))]}
+            onChange={setChapter}
+          />
+        </label>
+      )}
       <div className="graph-panel-actions">
         <button
           type="button"
           className="graph-btn primary"
           disabled={busy || !title.trim()}
-          onClick={() => onSave(title.trim(), intent.trim())}
+          onClick={submit}
         >
           {busy ? "保存中…" : "保存"}
         </button>

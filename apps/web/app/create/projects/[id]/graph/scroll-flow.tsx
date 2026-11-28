@@ -28,6 +28,10 @@ export interface ScrollEditorContextValue {
   /** 悬停轨道出现的插入点：点击后在该边中间插入分镜 */
   onInsert?: (edgeKey: string, at: { x: number; y: number }) => void;
   readOnly?: boolean;
+  /** 章节(ADR-064 E2):节点所属章的色点与名字;null = 未分章;作品没有章节时整个缺省 */
+  chapterOf?: Record<string, { color: string; label: string } | null>;
+  /** 「只看本章」之外的节点,淡化显示 */
+  dimmed?: Set<string>;
 }
 
 export const ScrollEditorContext = createContext<ScrollEditorContextValue>({ model: null, warnings: {} });
@@ -36,6 +40,23 @@ const useScrollEditor = () => useContext(ScrollEditorContext);
 
 /** React Flow 节点盒：始终 160 × 100（与已存布局的左上角语义一致）；焦点放大、名牌、拍点溢出绘制 */
 export const SCROLL_BOX = { w: 160, h: 100 };
+
+/** 节点下方的章节标记(平台层):章色圆点 + 章名;未分章用琥珀色虚线标签 */
+function ChapterMark({ id, x, y }: { id: string; x: number; y: number }) {
+  const { chapterOf } = useScrollEditor();
+  if (!chapterOf || !(id in chapterOf)) return null;
+  const ch = chapterOf[id];
+  return ch ? (
+    <span className="scroll-node-chapter" style={{ left: x, top: y }} title={ch.label}>
+      <i aria-hidden="true" style={{ background: ch.color }} />
+      {ch.label}
+    </span>
+  ) : (
+    <span className="scroll-node-chapter loose" style={{ left: x, top: y }}>
+      未分章
+    </span>
+  );
+}
 
 const HIDDEN_HANDLE: CSSProperties = { opacity: 0, pointerEvents: "none", width: 4, height: 4, minWidth: 0, minHeight: 0, border: 0 };
 const PORT_HANDLE: CSSProperties = { opacity: 0, width: 16, height: 16, minWidth: 0, minHeight: 0, border: 0, background: "transparent" };
@@ -58,12 +79,13 @@ function NodeSvg({ ox, oy, children }: { ox: number; oy: number; children: React
 
 function ScrollStartNode({ id, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
   const { model, node } = useNodeModel(id);
+  const { dimmed } = useScrollEditor();
   const c = node?.center ?? { x: ox + 80, y: oy + 50 };
   const r = model?.geometry.startRadius ?? 15;
   const dot = model?.choiceDots.find((d) => d.node === id);
   const trunk = model?.tracks.find((t) => t.id === `${id}:trunk`);
   return (
-    <div className="scroll-node scroll-node-start" aria-label="开始">
+    <div className={`scroll-node scroll-node-start${dimmed?.has(id) ? " chapter-dim" : ""}`} aria-label="开始">
       <NodeSvg ox={ox} oy={oy}>
         {trunk && <TrackPath track={trunk} />}
         {node && model && <ScrollNodeGlyph node={node} orientation="lr" geometry={model.geometry} />}
@@ -81,7 +103,7 @@ function ScrollStartNode({ id, positionAbsoluteX: ox, positionAbsoluteY: oy }: N
 
 function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
   const { model, node } = useNodeModel(id);
-  const { warnings, unreached } = useScrollEditor();
+  const { warnings, unreached, dimmed } = useScrollEditor();
   const d = data as { title: string; missing?: boolean; onOpen?: (rect: DOMRect) => void };
   const rect = node?.rect ?? { x: ox, y: oy, w: SCROLL_BOX.w, h: SCROLL_BOX.h };
   const cy = rect.y + rect.h / 2;
@@ -90,7 +112,7 @@ function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbs
   const warning = warnings[id];
   return (
     <div
-      className={`scroll-node scroll-node-shot${selected ? " selected" : ""}${node && !node.reachable ? " orphan" : ""}${unreached?.has(id) ? " unreached" : ""}`}
+      className={`scroll-node scroll-node-shot${selected ? " selected" : ""}${node && !node.reachable ? " orphan" : ""}${unreached?.has(id) ? " unreached" : ""}${dimmed?.has(id) ? " chapter-dim" : ""}`}
       onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
       title="双击进入分镜画布 · 右键编辑"
       aria-label={d.title}
@@ -105,6 +127,7 @@ function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbs
           {warning}
         </span>
       )}
+      <ChapterMark id={id} x={rect.x - ox + rect.w / 2} y={rect.y - oy + rect.h + 30} />
       <Handle id="l" type="target" position={Position.Left} style={{ ...PORT_HANDLE, ...at(rect.x, cy, ox, oy) }} />
       <Handle id="r" type="source" position={Position.Right} style={{ ...PORT_HANDLE, ...at(rect.x + rect.w, cy, ox, oy) }} />
       <Handle id="t" type="source" position={Position.Top} style={{ ...HIDDEN_HANDLE, ...at(rect.x + rect.w / 2, rect.y, ox, oy) }} />
@@ -119,14 +142,14 @@ function ScrollShotNode({ id, data, selected, positionAbsoluteX: ox, positionAbs
 
 function ScrollEndingNode({ id, data, selected, positionAbsoluteX: ox, positionAbsoluteY: oy }: NodeProps) {
   const { model, node } = useNodeModel(id);
-  const { warnings, unreached } = useScrollEditor();
+  const { warnings, unreached, dimmed } = useScrollEditor();
   const d = data as { title: string; onOpen?: (rect: DOMRect) => void };
   const c = node?.center ?? { x: ox + 80, y: oy + 50 };
   const r = (model?.geometry.endingRadius ?? 18) + 6;
   const warning = warnings[id];
   return (
     <div
-      className={`scroll-node scroll-node-ending${selected ? " selected" : ""}${unreached?.has(id) ? " unreached" : ""}`}
+      className={`scroll-node scroll-node-ending${selected ? " selected" : ""}${unreached?.has(id) ? " unreached" : ""}${dimmed?.has(id) ? " chapter-dim" : ""}`}
       onDoubleClick={(e) => d.onOpen?.(e.currentTarget.getBoundingClientRect())}
       title="双击进入结局分镜画布 · 右键编辑"
       aria-label={`结局 ${d.title}`}
@@ -137,6 +160,7 @@ function ScrollEndingNode({ id, data, selected, positionAbsoluteX: ox, positionA
           {warning}
         </span>
       )}
+      <ChapterMark id={id} x={c.x - ox} y={c.y - oy + r + 34} />
       <Handle id="l" type="target" position={Position.Left} style={{ ...PORT_HANDLE, ...at(c.x - r, c.y, ox, oy) }} />
       {/* 结局分镜上若挂了选择卡，选择线从这里出发 */}
       <Handle id="r" type="source" position={Position.Right} style={{ ...HIDDEN_HANDLE, ...at(c.x + r, c.y, ox, oy) }} />
@@ -189,6 +213,10 @@ function ScrollTrackEdge(props: EdgeProps) {
     danger?: boolean;
     /** 任何选法都没人走过（路径表），值为原因 */
     unreached?: string;
+    /** 往前跨章（倒叙，ADR-064 D6）：只提示 */
+    backward?: boolean;
+    /** 两端都在「只看本章」之外 */
+    dimmed?: boolean;
   };
   const track = model?.tracks.find((t) => t.id === props.id);
   if (!track) return null;
@@ -209,7 +237,7 @@ function ScrollTrackEdge(props: EdgeProps) {
   const insertable = !readOnly && track.kind === "guard" && onInsert;
   const plus = insertable && hover ? insertPoint(track, [...(track.label ? [{ x: track.label.x, y: track.label.y + 8 }] : []), ...(gate ? [gate] : [])]) : null;
   return (
-    <g className={`scroll-track${data?.highlight ? " highlight" : ""}${data?.danger ? " danger" : ""}${data?.unreached ? " unreached" : ""}`}>
+    <g className={`scroll-track${data?.highlight ? " highlight" : ""}${data?.danger ? " danger" : ""}${data?.unreached ? " unreached" : ""}${data?.backward ? " backward" : ""}${data?.dimmed ? " chapter-dim" : ""}`}>
       <TrackPath track={track} emphasis={data?.highlight} />
       {gate && <GateMark gate={gate} />}
       <TrackLabelText track={track} />
@@ -218,6 +246,14 @@ function ScrollTrackEdge(props: EdgeProps) {
           未声明的变量
         </text>
       )}
+      {data?.backward && (() => {
+        const p = insertPoint(track, track.label ? [{ x: track.label.x, y: track.label.y + 8 }] : []);
+        return (
+          <text x={p.x} y={p.y - 8} textAnchor="middle" className="scroll-track-backward">
+            往前跨章（倒叙）· 只提示
+          </text>
+        );
+      })()}
       {!data?.danger && data?.unreached && (() => {
         const p = track.label ? { x: track.label.x, y: track.label.y + 14, anchor: track.label.anchor } : { ...insertPoint(track, []), anchor: "middle" as const };
         return (

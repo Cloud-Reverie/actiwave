@@ -1653,3 +1653,134 @@
     width: min(280px, calc(100vw - 48px));
   }
 }
+
+/* ---------- 章节（ADR-064 E2，平台层）：色带、节点章标、只看本章、倒叙连线 ---------- */
+.scroll-stage .react-flow__viewport-portal {
+  z-index: -1;
+  pointer-events: none;
+}
+.chapter-band {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--band) 38%, transparent);
+  background: color-mix(in srgb, var(--band) 7%, transparent);
+  transition: opacity var(--dur-med) var(--ease-wave);
+}
+.chapter-band span {
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--band) 80%, var(--ink));
+  white-space: nowrap;
+}
+.chapter-band.dim {
+  opacity: 0.25;
+}
+.scroll-node-chapter {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-island) 92%, transparent);
+  color: var(--ink-dim);
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.scroll-node-chapter i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.scroll-node-chapter.loose {
+  border: 1.5px dashed var(--chapter-loose);
+  color: color-mix(in srgb, var(--chapter-loose) 70%, var(--ink));
+  background: color-mix(in srgb, var(--chapter-loose) 10%, var(--bg-island));
+  font-weight: 600;
+}
+.scroll-node.chapter-dim {
+  opacity: 0.22;
+  transition: opacity var(--dur-med) var(--ease-wave);
+}
+.scroll-track.chapter-dim {
+  opacity: 0.22;
+}
+.scroll-track.backward path:not(.scroll-track-hit) {
+  stroke: var(--chapter-loose) !important;
+  stroke-dasharray: 6 4 !important;
+}
+.scroll-track-backward {
+  font-size: 10px;
+  font-weight: 600;
+  fill: color-mix(in srgb, var(--chapter-loose) 75%, var(--ink));
+  stroke: var(--paper);
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.chapter-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: min(640px, 60vw);
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.chapter-chips > span {
+  margin-right: 2px;
+}
+.chapter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.chapter-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.chapter-chip.loose {
+  border-style: dashed;
+  border-color: var(--chapter-loose);
+}
+.chapter-chip.active {
+  border-color: transparent;
+  background: var(--action);
+  color: var(--on-wave);
+}
+.chapter-chip.loose.active {
+  background: var(--chapter-loose);
+}
+.chapter-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-band,
+  .scroll-node.chapter-dim {
+    transition: none;
+  }
+}

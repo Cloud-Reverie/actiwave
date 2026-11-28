@@ -22,6 +22,8 @@ import { PlayerTitlePreview } from "@actiwave/runtime-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
+import Link from "next/link";
+import { unassignedReachable } from "./graph/chapter-view";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   private: "私有(仅作者)",
@@ -260,6 +262,7 @@ export function PublishPanel({
           disabled={metaBusy || publish.isPending}
           onChange={(gallery) => void patchProject({ gallery })}
         />
+        <ChapterCheck id={id} project={project} open={open} />
         {publish.error ? (
           <p className="form-error">{(publish.error as Error).message}</p>
         ) : null}
@@ -308,6 +311,50 @@ export function PublishPanel({
         <ExportSection id={id} project={project} />
       </div>
     </PublishFrame>
+  );
+}
+
+/**
+ * 发布前的章节检查(ADR-064 D6):有章节时,每条线走得到的分镜都要分好章,否则服务端拦发布。
+ * 这里提前列出来,点「定位」跳到那条线的画布并选中分镜。规则与服务端 chapterCoverageIssues 一致。
+ */
+function ChapterCheck({ id, project, open }: { id: string; project: ProjectDetail; open: boolean }) {
+  const chapters = project.chapters ?? [];
+  const { data, isLoading } = useQuery({
+    queryKey: ["creator", "projects", id, "chapter-check", project.revision],
+    enabled: open && chapters.length > 0,
+    queryFn: async () => {
+      const { storylines } = await api.creatorStorylines(id);
+      const seen = new Set<string>();
+      const out: Array<{ slug: string; line: string; nodeId: string; title: string }> = [];
+      for (const l of storylines) {
+        const g = await api.creatorProjectGraph(id, l.slug);
+        if (!g.graph) continue;
+        for (const x of unassignedReachable(g.graph, g.shots, g.choiceLines, chapters)) {
+          if (seen.has(x.shotId)) continue;
+          seen.add(x.shotId);
+          out.push({ slug: l.slug, line: l.title, nodeId: x.nodeId, title: x.title });
+        }
+      }
+      return out;
+    },
+  });
+  if (chapters.length === 0) return null;
+  if (isLoading) return <p className="graph-panel-hint">正在检查章节…</p>;
+  if (!data || data.length === 0) return <p className="graph-panel-hint">章节:{chapters.length} 章,走得到的分镜都已分章。</p>;
+  return (
+    <div className="chapters-loose publish-chapter-check" role="alert">
+      <span>{data.length} 个分镜还没分章,发布前要分好:</span>
+      <ul>
+        {data.slice(0, 8).map((x) => (
+          <li key={`${x.slug}:${x.nodeId}`}>
+            「{x.title}」· {x.line}{" "}
+            <Link href={`/create/projects/${id}/graph?storyline=${encodeURIComponent(x.slug)}&focus=${encodeURIComponent(x.nodeId)}`}>定位</Link>
+          </li>
+        ))}
+      </ul>
+      {data.length > 8 && <span>还有 {data.length - 8} 个……</span>}
+    </div>
   );
 }
 

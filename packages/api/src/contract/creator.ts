@@ -150,6 +150,8 @@ export const ShotSummarySchema = z.object({
   beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
   /** 选择卡张数(结局信息的关键选择分镜下拉,ADR-063)。分支图接口给,其他接口可缺省 */
   choices: z.number().int().nonnegative().optional(),
+  /** 所属章节(ADR-064);未分章时缺省 */
+  chapter: z.string().optional(),
 });
 export type ShotSummary = z.infer<typeof ShotSummarySchema>;
 

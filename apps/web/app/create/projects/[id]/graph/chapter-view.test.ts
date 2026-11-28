@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import type { Chapter, Graph } from "@actiwave/dsl";
+import {
+  chapterBands,
+  chapterChips,
+  chapterColor,
+  chapterOrdinal,
+  chapterSummary,
+  dimmedNodes,
+  isBackward,
+  looseNodes,
+  moveItem,
+  newChapterId,
+  nodeChapters,
+  unassignedReachable,
+} from "./chapter-view";
+
+const chapters: Chapter[] = [
+  { id: "ch_a", title: "灯市" },
+  { id: "ch_b", title: "胡商宅", recap: { event: "认出了写信的人", quotes: [{ speaker: "su", text: "来了", voice: { asset: { assetId: "v" }, text: "来了" } }, { speaker: "su", text: "散了", voice: { asset: { assetId: "w" }, text: "旧台词" } }] } },
+];
+const graph: Graph = {
+  nodes: [
+    { id: "n0", kind: "start" },
+    { id: "n1", kind: "shot", shot: "s1" },
+    { id: "n2", kind: "shot", shot: "s2" },
+    { id: "n3", kind: "shot", shot: "s3" },
+    { id: "n4", kind: "ending", shot: "s4" },
+  ],
+  edges: [],
+};
+const shotChapter: Record<string, string> = { s1: "ch_a", s2: "ch_b", s3: "ch_gone", s4: "ch_b" };
+const assign = nodeChapters(graph, (s) => shotChapter[s], chapters);
+
+describe("章节视图(ADR-064 E2)", () => {
+  it("节点归章:有效章给序号,没分章或指向已删的章为 null,开始节点不计", () => {
+    expect([...assign.entries()]).toEqual([
+      ["n1", { id: "ch_a", index: 0 }],
+      ["n2", { id: "ch_b", index: 1 }],
+      ["n3", null],
+      ["n4", { id: "ch_b", index: 1 }],
+    ]);
+  });
+
+  it("只看本章:全部不淡化;选某章淡化其余与开始节点;未分章只留没分章的", () => {
+    expect(dimmedNodes(graph, assign, "all").size).toBe(0);
+    expect([...dimmedNodes(graph, assign, "ch_b")].sort()).toEqual(["n0", "n1", "n3"]);
+    expect([...dimmedNodes(graph, assign, "loose")].sort()).toEqual(["n0", "n1", "n2", "n4"]);
+  });
+
+  it("筛选标签:全部、各章(带本线幕数与章色)、本线有未分章时才出现未分章", () => {
+    expect(chapterChips(chapters, assign)).toEqual([
+      { id: "all", label: "全部", color: "var(--ink-faint)", count: 4 },
+      { id: "ch_a", label: "第一章 灯市", color: chapterColor(0), count: 1 },
+      { id: "ch_b", label: "第二章 胡商宅", color: chapterColor(1), count: 2 },
+      { id: "loose", label: "未分章 1", color: "var(--chapter-loose)", count: 1 },
+    ]);
+    const none = nodeChapters(graph, () => "ch_a", chapters);
+    expect(chapterChips(chapters, none).map((c) => c.id)).toEqual(["all", "ch_a", "ch_b"]);
+  });
+
+  it("章节色带:本章节点外接框加留白,按章序;本线没有节点的章不画", () => {
+    const nodes = [
+      { id: "n1", position: { x: 0, y: 0 } },
+      { id: "n2", position: { x: 300, y: -100 } },
+      { id: "n4", position: { x: 500, y: 100 } },
+      { id: "n3", position: { x: 900, y: 0 } },
+    ];
+    const bands = chapterBands(nodes, assign, chapters, { w: 160, h: 100 }, { x: 10, top: 30, bottom: 10 });
+    expect(bands).toEqual([
+      { id: "ch_a", index: 0, label: "第一章 灯市", color: chapterColor(0), x: -10, y: -30, w: 180, h: 140 },
+      { id: "ch_b", index: 1, label: "第二章 胡商宅", color: chapterColor(1), x: 290, y: -130, w: 380, h: 340 },
+    ]);
+  });
+
+  it("倒叙:目标章比出发章靠前才算;有一端没分章不算", () => {
+    expect(isBackward(assign, "n2", "n1")).toBe(true);
+    expect(isBackward(assign, "n1", "n2")).toBe(false);
+    expect(isBackward(assign, "n2", "n4")).toBe(false);
+    expect(isBackward(assign, "n3", "n1")).toBe(false);
+  });
+
+  it("未分章节点只在有章节时列出", () => {
+    expect(looseNodes(chapters, assign)).toEqual(["n3"]);
+    expect(looseNodes([], assign)).toEqual([]);
+  });
+
+  it("章节面板统计:幕数按全作品算;配音只算台词没改过的", () => {
+    const shots = [{ chapter: "ch_b" }, { chapter: "ch_b" }, { chapter: "ch_a" }, {}];
+    expect(chapterSummary(chapters[0]!, shots)).toBe("1 幕 · 还没写结算");
+    expect(chapterSummary(chapters[1]!, shots)).toBe("2 幕 · 结算 2 条评语，配音 1/2");
+  });
+
+  it("章序中文写法、新 id 不重复、移动排序", () => {
+    expect([1, 2, 10, 11, 20, 21, 30].map(chapterOrdinal)).toEqual(["第一章", "第二章", "第十章", "第十一章", "第二十章", "第二十一章", "第三十章"]);
+    const seq = [0.5, 0.5, 0.25];
+    const first = newChapterId(new Set(), () => 0.5);
+    expect(first).toMatch(/^ch_[0-9a-z]{6}$/);
+    expect(newChapterId(new Set([first]), () => seq.shift()!)).not.toBe(first);
+    expect(moveItem(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
+    expect(moveItem(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(moveItem(["a", "b"], 0, 5)).toEqual(["a", "b"]);
+  });
+
+  it("发布前检查:走得到又没分章的才列出(选项跳转也算走得到);没有章节时为空", () => {
+    const g: Graph = {
+      nodes: [
+        { id: "n0", kind: "start" },
+        { id: "n1", kind: "shot", shot: "s1" },
+        { id: "nx", kind: "shot", shot: "sx" },
+        { id: "nl", kind: "shot", shot: "sl" },
+        { id: "n4", kind: "ending", shot: "s4" },
+      ],
+      edges: [
+        { from: "n0", to: "n1" },
+        { from: "n1", to: "n4" },
+        { from: "nx", to: "n4" },
+      ],
+    };
+    const shots = [{ id: "s1", title: "开场", chapter: "ch_a" }, { id: "sx", title: "追人" }, { id: "sl", title: "孤岛" }, { id: "s4", title: "灯散", chapter: "ch_gone" }];
+    expect(unassignedReachable(g, shots, [], chapters)).toEqual([{ nodeId: "n4", shotId: "s4", title: "灯散" }]);
+    expect(unassignedReachable(g, shots, [{ fromShot: "s1", toShot: "sx" }], chapters).map((x) => x.title)).toEqual(["追人", "灯散"]);
+    expect(unassignedReachable(g, shots, [], [])).toEqual([]);
+  });
+});

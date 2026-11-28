@@ -22,6 +22,7 @@ export function OutlineView({
   onEditEdge,
   onConnect,
   onDelete,
+  chapterOf,
 }: {
   graph: Graph;
   shots: ShotSummary[];
@@ -33,6 +34,8 @@ export function OutlineView({
   onEditEdge: (edgeKey: string) => void;
   onConnect: (from: string, to: string) => void;
   onDelete: (nodeId: string) => void;
+  /** 章节(ADR-064 E2):节点所属章的色点与名字;null = 未分章;没有章节时缺省 */
+  chapterOf?: Record<string, { color: string; label: string } | null>;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -83,6 +86,12 @@ export function OutlineView({
               {isEnding ? "结局" : "分镜"}
               {intentOf.get(n.shot) ? ` · ${intentOf.get(n.shot)}` : ""}
             </small>
+            {chapterOf && n.id in chapterOf && (
+              <span className={`outline-chapter${chapterOf[n.id] ? "" : " loose"}`}>
+                {chapterOf[n.id] && <i aria-hidden="true" style={{ background: chapterOf[n.id]!.color }} />}
+                {chapterOf[n.id]?.label ?? "未分章"}
+              </span>
+            )}
           </div>
           <button
             type="button"
