@@ -15,6 +15,8 @@ import { GraphicsSheet } from "./sheet";
  * - labels=1：图鉴自定义名称（C3），配合 codex 使用
  * - cast=1：开局多一个选角画面
  * - echo=1：结局「灯火可亲」带两句回响（C7），苏绾有配音、林照只有文字
+ * - idle=1|2：第一张选择卡带待机画面（C8）；1 是一段 1～3 秒循环，2 是 1～3 秒与 4 秒到结尾两段轮换。
+ *   视频先现生成（tmp/ 不进仓库）：ffmpeg -f lavfi -i testsrc2=size=640x360:rate=24:duration=6 -pix_fmt yuv420p -c:v libx264 lab/tmp/idle.mp4
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
@@ -57,7 +59,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1" });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

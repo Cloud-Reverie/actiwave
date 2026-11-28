@@ -77,6 +77,14 @@ describe("rewriteBundleUrls", () => {
     expect(out.theme).toEqual(theme);
     expect(out.gallery).toEqual(gallery);
   });
+
+  it("选择卡的待机片段（ADR-063 C8）随包导出，区间原样保留", () => {
+    const idles = { c1: { clips: [{ url: "/api/files/p1/idle/a.mp4", from: 1, to: 3 }, { url: "/api/files/p1/idle/b.mp4" }] } };
+    const withIdle = { ...bundle, shots: { s9: { id: "s9", beats: [], choices: [], effects: [], idles } } };
+    expect(scanBundleUrls(withIdle)).toEqual(expect.arrayContaining(["/api/files/p1/idle/a.mp4", "/api/files/p1/idle/b.mp4"]));
+    const out = rewriteBundleUrls(withIdle) as { shots: Record<string, { idles: typeof idles }> };
+    expect(out.shots.s9!.idles.c1.clips).toEqual([{ url: awpkgUrlOf("p1/idle/a.mp4"), from: 1, to: 3 }, { url: awpkgUrlOf("p1/idle/b.mp4") }]);
+  });
 });
 
 describe("url/key/path 换算", () => {

@@ -102,6 +102,33 @@ export interface PlayShot {
   ending?: ShotEnding;
   /** 回响（ADR-063 C7；只在结局分镜上，旧包没有） */
   echoes?: PlayEcho[];
+  /** 选择时的待机画面（ADR-063 C8），按选择卡 id；片段已解析成视频地址，解析不到的片段不带，一段不剩就没有这张卡 */
+  idles?: Record<string, PlayIdle>;
+}
+
+/** 待机片段的运行时视图：视频地址与截取秒数（缺省从头、到尾） */
+export interface PlayIdleClip {
+  url: string;
+  from?: number;
+  to?: number;
+}
+
+export interface PlayIdle {
+  clips: PlayIdleClip[];
+}
+
+/** 选择卡的待机画面；没有时为 null（播放器退回停帧「呼吸」） */
+export function choiceIdle(bundle: PlayBundle, shotId: string, cardId: string): PlayIdle | null {
+  const idle = bundle.shots[shotId]?.idles?.[cardId];
+  return idle && idle.clips.length > 0 ? idle : null;
+}
+
+/** 这一拍播完会弹出的选择卡的待机画面（播放器在这一拍里预载片段） */
+export function idleAfterBeat(bundle: PlayBundle, shotId: string, beatIndex: number): PlayIdle | null {
+  const shot = bundle.shots[shotId];
+  const beatId = shot?.beats[beatIndex]?.id;
+  const card = beatId ? shot.choices.find((c) => c.anchorBeat === beatId) : undefined;
+  return card ? choiceIdle(bundle, shotId, card.id) : null;
 }
 
 /**

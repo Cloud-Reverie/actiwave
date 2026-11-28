@@ -165,6 +165,16 @@ it('回响(ADR-063 C7):说话人须是人物;进发布包;改编后指向新实�
  const [copiedShot]=await db.select().from(cShots).where(eq(cShots.projectId,target));
  expect(role).not.toBe(entity);expect((copiedShot!.doc as any).echoes).toEqual([{speaker:role,text:'灯楼下,我等过你。'}]);
 });
+it('待机画面(ADR-063 C8):改编后片段引用的拍与锚定拍一起指向新拍',async()=>{
+ const card={id:'card_idle',anchorBeat:'beat_original',narration:'',options:[{id:'o1',label:'进',effects:[]},{id:'o2',label:'退',effects:[]}],idle:{clips:[{src:{beat:'beat_original'},from:0.5,to:2}]}};
+ const saved=await request('PATCH',`/shots/${shot}`,{baseRevision:2,choices:[card]});expect(saved.statusCode,saved.body).toBe(200);
+ expect((await publish()).statusCode).toBe(201);
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const [copiedShot]=await db.select().from(cShots).where(eq(cShots.projectId,target));
+ const c=(copiedShot!.doc as any).choices[0];
+ expect(c.anchorBeat).not.toBe('beat_original');
+ expect(c.idle).toEqual({clips:[{src:{beat:c.anchorBeat},from:0.5,to:2}]});
+});
 it('图鉴名称(ADR-063 C3)归一后保存;进发布包与源快照;改编复制;剧本往返;全空恢复默认',async()=>{
  expect((await request('PATCH','',{baseRevision:2,codexLabels:{title:'一二三四五六七八九'}})).statusCode).toBe(400);
  const saved=await request('PATCH','',{baseRevision:2,codexLabels:{title:' 风华录 ',character:'人物志',item:''}});

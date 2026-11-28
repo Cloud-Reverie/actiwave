@@ -369,6 +369,30 @@ export const ChoiceOption = z
   .strict();
 export type ChoiceOption = z.infer<typeof ChoiceOption>;
 
+/** 待机片段最短秒数(播放器在片段之间做约 0.4 秒交叉淡化,太短会一直在淡化) */
+export const IDLE_CLIP_MIN_SEC = 1;
+export const MAX_IDLE_CLIPS = 4;
+
+/**
+ * 待机片段(ADR-063 C8):本幕某一拍的视频(用该拍正在用的视频),或本作的一段视频资产;
+ * from/to 是截取的秒数,缺省从头、到尾;超出视频时长时播放器截到结尾。
+ */
+export const IdleClip = z
+  .object({
+    src: z.union([z.object({ beat: EntityId }).strict(), z.object({ asset: AssetRef }).strict()]),
+    from: z.number().min(0).max(600).optional(),
+    to: z.number().min(0).max(600).optional(),
+  })
+  .strict()
+  .refine((c) => c.from === undefined || c.to === undefined || c.to - c.from >= IDLE_CLIP_MIN_SEC, {
+    message: `待机片段至少 ${IDLE_CLIP_MIN_SEC} 秒(结束要比开始晚)`,
+  });
+export type IdleClip = z.infer<typeof IdleClip>;
+
+/** 选择时的待机画面(ADR-063 C8):选择卡等玩家时按顺序播放 1~4 段片段并整组循环 */
+export const ChoiceIdle = z.object({ clips: z.array(IdleClip).min(1).max(MAX_IDLE_CLIPS) }).strict();
+export type ChoiceIdle = z.infer<typeof ChoiceIdle>;
+
 /** 选择卡:锚定本分镜的一拍,该拍播完弹出;一张卡可含 2~4 个选项 */
 export const ChoiceCard = z
   .object({
@@ -377,6 +401,8 @@ export const ChoiceCard = z
     /** 弹卡时显示的一行叙述(纯文本,MVP 不做 @ 引用) */
     narration: z.string().max(2000).default(""),
     options: z.array(ChoiceOption).min(2).max(4),
+    /** 选择时的待机画面(ADR-063 C8);没有时播放器退回停帧「呼吸」 */
+    idle: ChoiceIdle.optional(),
   })
   .strict();
 export type ChoiceCard = z.infer<typeof ChoiceCard>;

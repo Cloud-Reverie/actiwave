@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type SpriteView } from "@actiwave/runtime-core";
+import { choiceIdle, idleAfterBeat, peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type PlayIdle, type SpriteView } from "@actiwave/runtime-core";
 import { useStrings } from "../i18n";
 import { useS } from "../styles-context";
 import type { BeatTransition, View } from "../view";
 import { Ambience, useBreath } from "./ambience";
 import { Choices } from "./choices";
+import { IdleLoop } from "./idle";
 import { gameKeyAction } from "./keys";
 import { SelectScreen } from "./select";
 import { afterPaint, Backdrop, BLACK_MS, CodexIcon, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
@@ -111,23 +112,29 @@ export function GameScreen({
   }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
 
   // 预载下一拍(fetch 为 Blob,换拍即秒开)/背景图(引擎纯读路由;选择卡与结局处 peek 为 null)
+  // 待机画面(ADR-063 C8):锚定拍播放时就预载它的片段;选择卡一弹出状态就变,这些不随换拍作废,只在卸载时丢
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
   useEffect(() => {
     if (!beatCmd || !engineState) return;
     const next = peekNextBeat(engineState, bundle);
-    const nextUrl = next?.videoUrl;
     const cancelled = { v: false };
-    if (nextUrl && !blobMap.current.has(nextUrl) && !blobFetching.current.has(nextUrl)) {
-      blobFetching.current.add(nextUrl);
-      fetch(nextUrl)
+    const prefetch = (url: string, keep: boolean) => {
+      if (blobMap.current.has(url) || blobFetching.current.has(url)) return;
+      blobFetching.current.add(url);
+      fetch(url)
         .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
         .then((blob) => {
-          if (cancelled.v) return;
-          blobMap.current.set(nextUrl, URL.createObjectURL(blob));
+          if (!alive.current || (!keep && cancelled.v)) return;
+          blobMap.current.set(url, URL.createObjectURL(blob));
           setBlobTick((x) => x + 1);
         })
         .catch(() => undefined) // 预载失败:换拍时回退原 url 网络加载
-        .finally(() => blobFetching.current.delete(nextUrl));
-    }
+        .finally(() => blobFetching.current.delete(url));
+    };
+    if (next?.videoUrl) prefetch(next.videoUrl, false);
+    // 正在播的这拍视频不重复下载(浏览器缓存里已有)
+    for (const clip of idleAfterBeat(bundle, beatCmd.shot, beatCmd.beatIndex)?.clips ?? []) if (clip.url !== beatVideo) prefetch(clip.url, true);
     if (next?.bgUrl) {
       const img = new Image();
       img.src = next.bgUrl; // 预热浏览器缓存
@@ -301,7 +308,19 @@ export function GameScreen({
 
   // 选择时画面呼吸(A9):hooks 须在 select 分支 early return 之前
   const sceneRef = useRef<HTMLDivElement | null>(null);
-  useBreath(sceneRef, view.kind === "choices");
+  // 待机画面(C8):选择卡有片段就循环播放,盖住停帧,不再推近;离开选择卡淡出后卸载
+  const idleNow = view.kind === "choices" && view.cmd.type === "SHOW_CHOICES" ? choiceIdle(bundle, view.cmd.shot, view.cmd.cardId) : null;
+  const idleKey = idleNow && view.kind === "choices" && view.cmd.type === "SHOW_CHOICES" ? `${view.cmd.shot}#${view.cmd.cardId}` : null;
+  const [idleShown, setIdleShown] = useState<{ key: string; idle: PlayIdle } | null>(null);
+  useEffect(() => {
+    if (idleNow && idleKey) {
+      setIdleShown({ key: idleKey, idle: idleNow });
+      return;
+    }
+    const timer = setTimeout(() => setIdleShown(null), FADE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [idleKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换卡或离开选择卡才变
+  useBreath(sceneRef, view.kind === "choices" && !idleNow);
 
   if (view.kind === "select") return <SelectScreen cmd={view.cmd} onPick={onPickStoryline} onExit={onExit} />;
 
@@ -365,6 +384,9 @@ export function GameScreen({
             ),
           )}
         </div>
+      ) : null}
+      {idleShown ? (
+        <IdleLoop key={idleShown.key} clips={idleShown.idle.clips} srcOf={srcOf} visible={idleShown.key === idleKey} halted={halted} />
       ) : null}
       </div>
       {cmd.type === "SHOW_CHOICES" ? <Ambience /> : null}

@@ -310,6 +310,14 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   for (const [i, s] of shots.entries()) {
     const bgm = s.bgm as { asset?: unknown } | undefined;
     if (bgm?.asset !== undefined && !keep(bgm.asset, `shots[${i}].bgm.asset`)) delete bgm.asset;
+    // 待机片段(C8):引用的视频资产不属于目标作品时去掉那一段,一段不剩就去掉待机画面
+    if (Array.isArray(s.choices))
+      for (const [j, card] of (s.choices as Array<Record<string, unknown>>).entries()) {
+        const idle = card?.idle as { clips?: Array<{ src?: { asset?: unknown } }> } | undefined;
+        if (!idle || !Array.isArray(idle.clips)) continue;
+        idle.clips = idle.clips.filter((c, k) => c?.src?.asset === undefined || keep(c.src.asset, `shots[${i}].choices[${j}].idle.clips[${k}]`));
+        if (idle.clips.length === 0) delete card.idle;
+      }
     if (Array.isArray(s.echoes))
       for (const [k, echo] of (s.echoes as Array<Record<string, unknown>>).entries()) {
         const voice = echo?.voice as { asset?: unknown } | undefined;

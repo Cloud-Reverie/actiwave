@@ -30,7 +30,7 @@ import {
   validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
@@ -831,7 +831,8 @@ export class ProjectsService {
     });
     // 选择卡与进镜效果校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
     // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)
-    const videoIds = [...new Set(shot.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])))];
+    const idleIds = (shot.choices ?? []).flatMap((c) => (c.idle?.clips ?? []).flatMap((clip) => ("asset" in clip.src ? [clip.src.asset.assetId] : [])));
+    const videoIds = [...new Set([...shot.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])), ...idleIds])];
     if (videoIds.length > 0) {
       const uuidOk = videoIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
       const found = uuidOk.length
@@ -843,6 +844,8 @@ export class ProjectsService {
       const okIds = new Set(found.map((r) => r.id));
       const bad = shot.beats.findIndex((b) => b.video && !okIds.has(b.video.assetId));
       if (bad >= 0) throw new BadRequestException(`beats[${bad}].video: 视频资产不存在、不属于本作品、尚未就绪或未采纳`);
+      const badIdle = idleIds.find((x) => !okIds.has(x));
+      if (badIdle) throw new BadRequestException(`待机片段的视频资产 ${badIdle} 不存在、不属于本作品、尚未就绪或未采纳`);
     }
     // 分镜 BGM(整改计划 1.1):须为本作品已就绪、已采纳的音频资产;兼容早期用 MP4 封装音频的作品
     const bgmId = shot.bgm?.asset?.assetId;
@@ -1298,7 +1301,11 @@ export class ProjectsService {
     const media = await this.shotMedia(projectId, shots);
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
-    const beatVideoIds = shots.flatMap((s) => s.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])));
+    const beatVideoIds = shots.flatMap((s) => [
+      ...s.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])),
+      // 待机片段(ADR-063 C8)引用的视频资产,与拍视频同一种解析
+      ...(s.choices ?? []).flatMap((c) => (c.idle?.clips ?? []).flatMap((clip) => ("asset" in clip.src ? [clip.src.asset.assetId] : []))),
+    ]);
     const beatVideoUrls = beatVideoIds.length ? await this.resolveSingleAssetUrls(projectId, beatVideoIds) : new Map<string, string>();
     const beatVideoOf = (shotId: string, b: Beat): string | undefined =>
       b.video === null ? undefined : b.video ? beatVideoUrls.get(b.video.assetId) : b.id ? videoUrls.get(`${shotId}/${b.id}`) : undefined;
@@ -1311,6 +1318,19 @@ export class ProjectsService {
       const voices = b.dialogue.map((l) => (l.voice && l.voice.text === l.text ? voiceMedia.get(l.voice.asset.assetId) ?? null : null));
       return voices.some(Boolean) ? (voices as PlayVoice[]) : undefined;
     };
+    // 待机画面(ADR-063 C8):本幕的拍用它正在用的视频,资产用它自己的地址;解析不到的片段丢掉,一段不剩就不带这张卡
+    const idlesOf = (s: Shot): { idles?: Record<string, PlayIdle> } => {
+      const idles: Record<string, PlayIdle> = {};
+      for (const card of s.choices ?? []) {
+        const clips = (card.idle?.clips ?? []).flatMap((clip): PlayIdleClip[] => {
+          const beat = "beat" in clip.src ? s.beats.find((b) => b.id === (clip.src as { beat: string }).beat) : undefined;
+          const url = "asset" in clip.src ? beatVideoUrls.get(clip.src.asset.assetId) : beat ? beatVideoOf(s.id, beat) : undefined;
+          return url ? [{ url, ...(clip.from !== undefined ? { from: clip.from } : {}), ...(clip.to !== undefined ? { to: clip.to } : {}) }] : [];
+        });
+        if (clips.length) idles[card.id] = { clips };
+      }
+      return Object.keys(idles).length ? { idles } : {};
+    };
     for (const s of shots) {
       playShots[s.id] = {
         id: s.id,
@@ -1320,8 +1340,10 @@ export class ProjectsService {
           const voices = voicesOf(b);
           return { ...b, ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
         }),
-        choices: s.choices ?? [],
+        // 待机画面另放 idles(解析成地址);选择卡里不再带原始引用
+        choices: (s.choices ?? []).map(({ idle: _idle, ...card }) => card),
         effects: s.effects ?? [],
+        ...idlesOf(s),
         bgmUrl: s.bgm?.asset?.assetId ? singleUrls.get(s.bgm.asset.assetId) : undefined,
         ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
         ...(s.summary ? { summary: s.summary } : {}),

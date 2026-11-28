@@ -132,7 +132,7 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2 } = {}): PlayBundle {
   const live = options.codex === "live";
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
@@ -225,6 +225,10 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
           },
         ],
         effects: [],
+        // 待机画面（ADR-063 C8，?idle=1|2）：lab/tmp/idle.mp4 由 ffmpeg 现生成（见 main.tsx 说明），不进仓库
+        ...(options.idle
+          ? { idles: { c1: { clips: options.idle === 1 ? [{ url: "/tmp/idle.mp4", from: 1, to: 3 }] : [{ url: "/tmp/idle.mp4", from: 1, to: 3 }, { url: "/tmp/idle.mp4", from: 4 }] } } }
+          : {}),
       },
       s2: {
         id: "s2",

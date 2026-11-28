@@ -60,7 +60,7 @@ Project
 
 - `VariableDecl`：`number` / `boolean` / `string`，可选 `min`/`max`；可挂在实体上（如 `顾晚秋.好感度`），运行时键为 `${entity}.${key}`。
 - `VarEffect`：`set` 或 `add`（数值按声明范围截断）。
-- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项可带出现条件 `condition`（ADR-057，运行时求值）：不满足时按 `lockedDisplay` 置灰（缺省，显示 `lockedHint`）或隐藏。选项可设为问询 `revisit: true`（ADR-063 C5）：选了执行效果，有 `goto` 时跳去那一镜，播完回到同一张卡（不走连线），问过的不再显示；没有 `goto` 时效果生效后直接回到卡上。同一张卡至少要有一个不是问询、也不设出现条件的选项（问完要能离开）。问询跳去的分镜放在本线图里，可以不连线。
+- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项可带出现条件 `condition`（ADR-057，运行时求值）：不满足时按 `lockedDisplay` 置灰（缺省，显示 `lockedHint`）或隐藏。选项可设为问询 `revisit: true`（ADR-063 C5）：选了执行效果，有 `goto` 时跳去那一镜，播完回到同一张卡（不走连线），问过的不再显示；没有 `goto` 时效果生效后直接回到卡上。同一张卡至少要有一个不是问询、也不设出现条件的选项（问完要能离开）。问询跳去的分镜放在本线图里，可以不连线。选择卡可带待机画面 `idle: { clips }`（ADR-063 C8，1～4 段）：每段的来源是本幕某一拍（`{ beat }`，用这一拍正在用的视频）或本作素材库里的视频（`{ asset }`，须已采纳、已就绪），可选区间 `from` / `to`（秒，0～600，两端都写时至少 1 秒；缺省为整段）；选择卡等待期间循环播放。删拍时引用它的片段一起删掉；改编时 `beat` 重映射到新拍，资产随改编复制。
 
 ## 选角卡（selection）
 
@@ -83,7 +83,7 @@ Project
 
 ## 运行时视图（PlayBundle）
 
-发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`、C3 加入的图鉴自定义名称 `codexLabels`、C7 加入的回响 `shots[].echoes`（`{speaker, text, voice?}`，配音已解析成地址与时长，台词改过的不带），没填时不带）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
+发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`、C3 加入的图鉴自定义名称 `codexLabels`、C7 加入的回响 `shots[].echoes`（`{speaker, text, voice?}`，配音已解析成地址与时长，台词改过的不带）、C8 加入的待机画面 `shots[].idles`（按选择卡 id，`{ clips: { url, from?, to? }[] }`，片段已解析成视频地址，拍没有视频或资产不可用的片段丢掉；选择卡本身不再带 `idle`），没填时不带）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
 
 ## 剧本文件（ADR-059）
 

@@ -10,7 +10,8 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
   };
   source.codex.forEach(c => { add(c.slug); collect(c.doc); }); source.shots.forEach(s => { add(s.slug); collect(s.doc); });
   source.storylines.forEach(l => { if (l.slug === 'main') ids.set(l.slug, 'main'); else add(l.slug); collect(l.doc); });
-  const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related']);
+  // beat:待机片段引用的本幕拍(ADR-063 C8)
+  const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {
       if (field === 'assetId' || field === 'coverAssetId') return assetIds.get(value) ?? value;

@@ -36,6 +36,7 @@ import {
   type Beat,
   type BeatVideoPrompt,
   type ChoiceCard,
+  type ChoiceIdle,
   type AssetRef,
   type ChoiceOption,
   type EndingTone,
@@ -79,6 +80,8 @@ import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { SideSheet } from "@/components/side-sheet";
 import { ShotVoicePanel } from "./shot-voice-panel";
 import { ShotEchoPanel } from "./shot-echo-panel";
+import { ChoiceIdleEditor } from "./choice-idle-editor";
+import { dropIdleBeat } from "./idle-clips";
 import { Select } from "@/components/select";
 import { AiDraftButton, AiDraftField, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { FitViewBridge } from "../../flow-parts";
@@ -625,7 +628,9 @@ function ShotEditor() {
         setSaveError("该拍挂有选择卡:请先双击选择卡删除它,再删本拍");
         return d;
       }
-      return { ...d, beats: d.beats.filter((_, i) => i !== index) };
+      // 待机画面(C8)引用这一拍的片段一起删掉
+      const choices = beat?.id ? d.choices.map((c) => dropIdleBeat(c, beat.id!)) : d.choices;
+      return { ...d, beats: d.beats.filter((_, i) => i !== index), choices };
     });
   }, []);
   /** 在某拍后加交互选择:建空卡(2 个空选项)挂到该拍,立即打开编辑面板 */
@@ -1399,6 +1404,8 @@ function ShotEditor() {
                   <ChoiceControls
                     key={editChoiceId}
                     card={editingChoice}
+                    projectId={id}
+                    beats={draft.beats}
                     variables={variables}
                     shots={gotoTargets}
                     selfShotId={draft.id}
@@ -1577,6 +1584,8 @@ function EffectListEditor({
 /** 交互选择卡编辑(ADR-023):叙述 + 选项(label/effects/goto);@变量下拉自项目变量声明 */
 function ChoiceControls({
   card,
+  projectId,
+  beats,
   variables,
   shots,
   selfShotId,
@@ -1585,6 +1594,9 @@ function ChoiceControls({
   onPreview,
 }: {
   card: ChoiceCard;
+  projectId: string;
+  /** 草稿里的拍:待机画面从这里挑片段(C8) */
+  beats: Beat[];
   variables: VariableDecl[];
   shots: { id: string; title: string | null }[];
   selfShotId: string;
@@ -1597,13 +1609,20 @@ function ChoiceControls({
   const [options, setOptions] = useState<ChoiceOption[]>(
     structuredClone(card.options),
   );
+  const [idle, setIdle] = useState<ChoiceIdle | undefined>(card.idle);
   const dirty =
     narration !== card.narration ||
-    JSON.stringify(options) !== JSON.stringify(card.options);
+    JSON.stringify(options) !== JSON.stringify(card.options) ||
+    JSON.stringify(idle) !== JSON.stringify(card.idle);
+  /** 待机画面写回卡上:没有片段时去掉字段 */
+  const withIdle = (c: ChoiceCard): ChoiceCard => {
+    const { idle: _idle, ...rest } = c;
+    return idle ? { ...rest, idle } : rest;
+  };
   useEffect(() => {
-    onPreview({ ...card, narration, options });
+    onPreview(withIdle({ ...card, narration, options }));
     // 本地编辑一变就回传,画布变量卡实时增减;card 引用稳定(props),无需进 deps
-  }, [narration, options]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [narration, options, idle]); // eslint-disable-line react-hooks/exhaustive-deps
   /** ADR-057、C5:至少留一个能离开的选项(不是问询、不设出现条件),否则问完或条件都不满足时玩家卡死(服务端同样拦) */
   const exits = options.filter((o) => !o.revisit);
   const exitProblem =
@@ -1740,6 +1759,15 @@ function ChoiceControls({
         </button>
       </div>
 
+      <ChoiceIdleEditor
+        projectId={projectId}
+        shotId={selfShotId}
+        beats={beats}
+        anchorBeat={card.anchorBeat}
+        value={idle}
+        onChange={setIdle}
+      />
+
       <div className="graph-panel-actions">
         <button
           type="button"
@@ -1753,7 +1781,7 @@ function ChoiceControls({
                 : undefined
           }
           onClick={() =>
-            onCommit({ ...card, narration: narration.trim(), options })
+            onCommit(withIdle({ ...card, narration: narration.trim(), options }))
           }
         >
           保存到画布

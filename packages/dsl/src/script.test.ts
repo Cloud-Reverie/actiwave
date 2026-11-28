@@ -133,6 +133,20 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.ok && r.project).toEqual(src);
   });
 
+  it("待机画面(ADR-063 C8)随剧本往返;引用的视频资产不属于目标作品时去掉那一段,一段不剩去掉待机画面", () => {
+    const src = sample();
+    src.shots[0]!.choices[0]!.idle = { clips: [{ src: { beat: "b1" }, from: 1, to: 3 }, { src: { asset: { assetId: "v-9" } } }] };
+    const f = fileOf(src);
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.project).toEqual(src);
+    const filtered = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: new Set(["a-1", "v-1"]) });
+    expect(filtered.ok && filtered.project.shots[0]!.choices[0]!.idle).toEqual({ clips: [{ src: { beat: "b1" }, from: 1, to: 3 }] });
+    expect(filtered.ok && filtered.warnings).toEqual([{ path: "shots[0].choices[0].idle.clips[1]", message: "资产 v-9 不在这个作品里,已去掉引用" }]);
+    src.shots[0]!.choices[0]!.idle = { clips: [{ src: { asset: { assetId: "v-9" } } }] };
+    const none = importScript(JSON.parse(JSON.stringify(fileOf(src))), { knownAssetIds: new Set(["a-1", "v-1"]) });
+    expect(none.ok && none.project.shots[0]!.choices[0]!).not.toHaveProperty("idle");
+  });
+
   it("回响(ADR-063 C7)随剧本往返;说话人写人物名称;配音资产不属于目标作品时去掉", () => {
     const src = sample();
     src.shots[1]!.echoes = [{ speaker: "nemo", text: "你终究还是走了。", voice: { asset: { assetId: "v-2" }, text: "你终究还是走了。" } }];

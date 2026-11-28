@@ -804,3 +804,45 @@ tr.beat-anchored td.beat-anchor-cell {
   color: var(--ink-faint);
   white-space: nowrap;
 }
+
+/* 选择卡的待机画面(ADR-063 C8):片段行「序号 | 来源 | ✕」、预览与区间滑块 */
+.choice-idle {
+  gap: 6px;
+}
+.choice-idle-clip {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.choice-idle-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.choice-idle-head > :nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.choice-idle-head > button {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}
+.choice-idle-preview {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+}
+.choice-idle-range {
+  display: grid;
+  grid-template-columns: 7.5em 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}

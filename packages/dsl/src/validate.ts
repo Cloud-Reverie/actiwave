@@ -387,6 +387,12 @@ function checkShotChoices(
       if (other) issues.push({ at, message: `该拍已被选择卡 ${other} 挂载(一拍至多一张选择卡)` });
       else anchorOwner.set(card.anchorBeat, card.id);
     }
+    // 待机画面(ADR-063 C8):引用的拍须在本幕
+    for (const [k, clip] of (card.idle?.clips ?? []).entries()) {
+      if ("beat" in clip.src && !beatIds.has(clip.src.beat)) {
+        issues.push({ at: `${at}.idle.clips[${k}]`, message: `待机片段引用的拍 "${clip.src.beat}" 不在本幕` });
+      }
+    }
     for (const [oi, opt] of card.options.entries()) {
       const oat = `${at}.options[${oi}]`;
       if (opt.goto && !ctx.shotIds.has(opt.goto)) {

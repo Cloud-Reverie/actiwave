@@ -662,6 +662,33 @@ describe("validateShotChoices 进镜效果", () => {
   });
 });
 
+describe("选择卡待机画面(ADR-063 C8)", () => {
+  const shotWith = (idle: unknown) =>
+    Shot.parse({
+      id: "s1",
+      beats: [{ id: "beat_1", description: "开场" }, { id: "beat_2", description: "对峙" }],
+      choices: [{ id: "ch_1", anchorBeat: "beat_2", options: [{ id: "o1", label: "进" }, { id: "o2", label: "退" }], idle }],
+    });
+
+  it("本幕的拍与视频资产都可以做片段;区间可缺省", () => {
+    const shot = shotWith({ clips: [{ src: { beat: "beat_2" }, from: 1.5, to: 4 }, { src: { asset: { assetId: "v-1" } } }] });
+    expect(shot.choices[0]!.idle!.clips).toHaveLength(2);
+    expect(validateShotChoices(shot, { variables: [], shotIds: new Set(["s1"]) })).toEqual([]);
+  });
+
+  it("引用不在本幕的拍 → 拦保存", () => {
+    const shot = shotWith({ clips: [{ src: { beat: "beat_x" } }] });
+    expect(validateShotChoices(shot, { variables: [], shotIds: new Set(["s1"]) }).map((i) => i.message).join()).toContain("不在本幕");
+  });
+
+  it("片段不足 1 秒、超过 4 段、没有片段、来源两种都写 → schema 拒绝", () => {
+    expect(() => shotWith({ clips: [{ src: { beat: "beat_1" }, from: 2, to: 2.5 }] })).toThrow(/至少 1 秒/);
+    expect(() => shotWith({ clips: Array.from({ length: 5 }, () => ({ src: { beat: "beat_1" } })) })).toThrow();
+    expect(() => shotWith({ clips: [] })).toThrow();
+    expect(() => shotWith({ clips: [{ src: { beat: "beat_1", asset: { assetId: "v-1" } } }] })).toThrow();
+  });
+});
+
 describe("validateShotChoices 选项出现条件(ADR-057)", () => {
   const variables = [
     { key: "trust", type: "number" as const, initial: 0 },
