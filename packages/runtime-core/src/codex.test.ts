@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, type Beat } from "@actiwave/dsl";
-import { beatAnnouncements, codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
+import { beatAnnouncements, beatNameCard, codexMatcher, codexNewIds, codexState, playEntityPlayer } from "./codex";
 import type { PlayBundle, PlayEntity } from "./engine";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
@@ -144,5 +144,31 @@ describe("beatAnnouncements（出场与收录提示）", () => {
 
   it("旧包没有图鉴段：不提示", () => {
     expect(beatAnnouncements(bundle(CODEX.map(({ player: _p, ...e }) => e)), "s1", 0, new Set())).toEqual([]);
+  });
+});
+
+describe("beatNameCard（人名题卡，ADR-063 C6）", () => {
+  const withCard = (card: Beat["card"]) => {
+    const b = bundle(CODEX.map((e) => (e.id === "lin" ? { ...e, player: { ...e.player!, title: "大理寺少卿" } } : e)));
+    b.shots.s1!.beats[2] = { ...b.shots.s1!.beats[2]!, card };
+    return b;
+  };
+
+  it("这一拍点名的人物:头衔缺省用图鉴头衔,写了就用这一刻的", () => {
+    expect(beatNameCard(withCard({ entity: "lin" }), "s1", 2)).toMatchObject({ entity: { id: "lin" }, title: "大理寺少卿" });
+    expect(beatNameCard(withCard({ entity: "lin", title: "新任大理寺卿" }), "s1", 2)?.title).toBe("新任大理寺卿");
+  });
+
+  it("不看图鉴开关与 announce:关了提示、不进图鉴的人物也亮;没头衔就不带", () => {
+    const card = beatNameCard(withCard({ entity: "ghost" }), "s1", 2);
+    expect(card?.entity.id).toBe("ghost");
+    expect(card).not.toHaveProperty("title");
+  });
+
+  it("没有题卡、不是人物或实体已不在发布包里 → null", () => {
+    expect(beatNameCard(withCard(undefined), "s1", 2)).toBeNull();
+    expect(beatNameCard(withCard({ entity: "jade" }), "s1", 2)).toBeNull();
+    expect(beatNameCard(withCard({ entity: "gone" }), "s1", 2)).toBeNull();
+    expect(beatNameCard(withCard({ entity: "lin" }), "s1", 9)).toBeNull();
   });
 });

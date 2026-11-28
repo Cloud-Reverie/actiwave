@@ -124,6 +124,15 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     if (!bad.ok) expect(bad.issues.map((i) => i.message).join()).toContain("至少要有一个不是问询的选项");
   });
 
+  it("人名题卡(ADR-063 C6)随剧本往返;文件里写人物名称", () => {
+    const src = sample();
+    src.shots[0]!.beats[0]!.card = { entity: "nemo", title: "鹦鹉螺号船长" };
+    const f = fileOf(src);
+    expect(f.shots[0]!.beats[0]!.card).toEqual({ entity: "尼摩", title: "鹦鹉螺号船长" });
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.project).toEqual(src);
+  });
+
   it("图鉴名称(ADR-063 C3)随作品信息往返,由服务端归一", () => {
     const p = sample();
     const f = exportScript({

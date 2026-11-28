@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   beatAnnouncements,
+  beatNameCard,
   checkpointFor,
   codexMatcher,
   codexNewIds,
@@ -32,9 +33,10 @@ import { SYSTEM_STYLES } from "./styles";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, withCodexLabels, type PlayerLocale } from "./i18n";
 import { CodexScreen } from "./screens/codex";
-import { CodexAnnouncer, CodexLiveContext, CodexPeek, type CodexLive } from "./screens/codex-live";
+import { CodexAnnouncer, CodexLiveContext, CodexPeek, type CodexLive, type IntroItem } from "./screens/codex-live";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
+import { IdentityScreen, identityOf } from "./screens/select";
 import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
 import { ExitConfirm, SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
@@ -279,7 +281,18 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   // 图鉴(ADR-063):收录由看过的拍推出;点开看过的条目记进进度,消「新内容」角标。
   // 正在播的这一拍也算看过(玩家正看着它):点开小卡再进图鉴时,这一拍提到的条目已收录
-  const playingBeat = screen === "game" && !rewatch && view?.kind === "beat" ? `${view.cmd.shot}#${view.cmd.beatIndex}` : null;
+  /** 身份题卡(C6):选角后亮出主角,领取前不开始第一拍(这期间不算在播) */
+  const [identity, setIdentity] = useState<{ entity: PlayEntity; portraitUrl?: string } | null>(null);
+  const playingBeat = screen === "game" && !rewatch && !identity && view?.kind === "beat" ? `${view.cmd.shot}#${view.cmd.beatIndex}` : null;
+  const pickStoryline = useCallback(
+    (storylineId: string) => {
+      const cand = bundle.selection?.candidates.find((c) => c.storylineId === storylineId);
+      const entity = identityOf(bundle.codex.find((e) => e.id === cand?.character));
+      send({ type: "SELECT_STORYLINE", storylineId });
+      if (entity && !rewatch) setIdentity({ entity, ...(cand?.portraitUrl ? { portraitUrl: cand.portraitUrl } : {}) });
+    },
+    [bundle, rewatch, send],
+  );
   const codex = useMemo(
     () => codexState(bundle, playingBeat && !progress.seenBeats.includes(playingBeat) ? { seenBeats: [...progress.seenBeats, playingBeat] } : progress),
     [bundle, progress, playingBeat],
@@ -299,25 +312,34 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const codexMatch = useMemo(() => codexMatcher(bundle.codex), [bundle.codex]);
   const [peek, setPeek] = useState<string | null>(null);
   const codexLive = useMemo<CodexLive | null>(() => (codexOn ? { match: codexMatch, open: setPeek } : null), [codexOn, codexMatch]);
-  const [intros, setIntros] = useState<PlayEntity[]>([]);
+  const [intros, setIntros] = useState<IntroItem[]>([]);
   const [toasts, setToasts] = useState<CodexAnnouncement[]>([]);
   /** 本次打开播放器已提示过的条目:读档、回放点续玩时不重复亮 */
   const announced = useRef<Set<string>>(new Set());
+  const introSeq = useRef(0);
   useEffect(() => {
-    if (!playingBeat || !codexOn || view?.kind !== "beat") return;
-    const before = codexState(bundle, progressRef.current).collected;
-    const fresh = beatAnnouncements(bundle, view.cmd.shot, view.cmd.beatIndex, before, codexMatch).filter((a) => !announced.current.has(a.entity.id));
-    if (fresh.length === 0) return;
+    if (!playingBeat || view?.kind !== "beat") return;
+    // 人名题卡(C6):作者在这一拍点名的人物,每次播到都亮(不受图鉴开关与「已提示过」限制),顶替它的自动出场卡
+    const nameCard = beatNameCard(bundle, view.cmd.shot, view.cmd.beatIndex);
+    const named = nameCard?.entity;
+    const before = codexOn ? codexState(bundle, progressRef.current).collected : null;
+    const fresh = before
+      ? beatAnnouncements(bundle, view.cmd.shot, view.cmd.beatIndex, before, codexMatch).filter((a) => !announced.current.has(a.entity.id) && a.entity.id !== named?.id)
+      : [];
+    if (!named && fresh.length === 0) return;
+    if (named) announced.current.add(named.id);
     for (const a of fresh) announced.current.add(a.entity.id);
-    setIntros((q) => [...q, ...fresh.filter((a) => a.kind === "intro").map((a) => a.entity)]);
+    const item = (entity: PlayEntity, title?: string): IntroItem => ({ key: `${++introSeq.current}`, entity, ...(title ? { title } : {}) });
+    setIntros((q) => [...q, ...(named ? [item(named, nameCard?.title)] : []), ...fresh.filter((a) => a.kind === "intro").map((a) => item(a.entity))]);
     setToasts((q) => [...q, ...fresh.filter((a) => a.kind !== "intro")]);
   }, [playingBeat]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍才算
-  // 离开游戏画面:清掉还没播完的出场卡与提示,关掉小卡
+  // 离开游戏画面:清掉还没播完的出场卡与提示,关掉小卡与身份题卡
   useEffect(() => {
     if (screen === "game") return;
     setIntros([]);
     setToasts([]);
     setPeek(null);
+    setIdentity(null);
   }, [screen]);
   const shiftIntro = useCallback(() => setIntros((q) => q.slice(1)), []);
   const shiftToast = useCallback(() => setToasts((q) => q.slice(1)), []);
@@ -519,7 +541,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
-      {screen === "game" && view ? (
+      {screen === "game" && view && !identity ? (
         <CodexLiveContext.Provider value={codexLive}>
         <GameScreen
           view={view}
@@ -540,9 +562,20 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onAdvance={() => send({ type: "ADVANCE" })}
           onVoiceActive={setVoiceActive}
           onSelectOption={(optionId) => send({ type: "SELECT_OPTION", optionId })}
-          onPickStoryline={(storylineId) => send({ type: "SELECT_STORYLINE", storylineId })}
+          onPickStoryline={pickStoryline}
         />
         </CodexLiveContext.Provider>
+      ) : null}
+      {screen === "game" && identity ? (
+        <IdentityScreen
+          entity={identity.entity}
+          portraitUrl={identity.portraitUrl}
+          onClaim={() => {
+            // 刚认领的主角不再亮出场卡
+            announced.current.add(identity.entity.id);
+            setIdentity(null);
+          }}
+        />
       ) : null}
       {screen === "game" && (intros.length > 0 || toasts.length > 0) ? (
         <CodexAnnouncer intros={intros} toasts={toasts} halted={settingsOpen || exitAsk || Boolean(codexOpen) || Boolean(peekEntity)} onIntroDone={shiftIntro} onToastDone={shiftToast} />

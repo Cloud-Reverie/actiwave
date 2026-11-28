@@ -796,7 +796,8 @@ export class ProjectsService {
       if (!b.id) b.id = `beat_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     }
     // @ 引用校验(ADR-018):description/dialogue 的 @token 必须命中实体名或 slug
-    const entityNames = new Set((await this.repo.listCodex(id)).flatMap((e) => [e.slug, e.name]));
+    const codexRows = await this.repo.listCodex(id);
+    const entityNames = new Set(codexRows.flatMap((e) => [e.slug, e.name]));
     const checkText = (text: string, at: string) => {
       for (const token of extractMentions(text)) {
         if (!entityNames.has(token)) {
@@ -810,6 +811,12 @@ export class ProjectsService {
         checkText(line.speaker, `beats[${i}].dialogue[${j}]`);
         checkText(line.text, `beats[${i}].dialogue[${j}].text`);
       });
+      // 人名题卡(ADR-063 C6):须是设定集里的人物
+      if (b.card) {
+        const ent = codexRows.find((e) => e.slug === b.card!.entity);
+        if (!ent) throw new BadRequestException(`beats[${i}].card: 人物 "${b.card.entity}" 不在设定集中`);
+        if (ent.type !== "character") throw new BadRequestException(`beats[${i}].card: 人名题卡只能用人物("${ent.name}" 是 ${ent.type})`);
+      }
     });
     // 选择卡与进镜效果校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
     // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)

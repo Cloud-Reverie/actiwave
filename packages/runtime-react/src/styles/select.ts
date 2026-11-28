@@ -2,7 +2,7 @@
 import { clampLines, safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
-export function selectStyles({ t, glass }: StyleKit): Styles {
+export function selectStyles({ t, glass, hl }: StyleKit): Styles {
   return {
     selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: t.selectBg },
     selectPrompt: { margin: 0, fontSize: 24, letterSpacing: 6 },
@@ -16,6 +16,21 @@ export function selectStyles({ t, glass }: StyleKit): Styles {
     candidatePlaceholder: { fontSize: 44, color: t.inkMute },
     candidateName: { fontSize: 19, letterSpacing: 3 },
     candidateIntro: { fontSize: 13, color: t.inkMute, lineHeight: 1.6, textAlign: "center" },
+    // 身份题卡(C6):选角后亮出主角,停住等「领取身份」
+    identityLayer: { alignItems: "center", justifyContent: "center", gap: 18, background: t.selectBg },
+    identityHeading: { margin: 0, fontSize: 15, letterSpacing: 8, color: t.inkMute, fontWeight: 400 },
+    identityPanel: { width: "min(400px, 86vw)", boxSizing: "border-box", fontFamily: t.font, color: t.ink },
+    identityGlass: { background: glass(0.06), border: `1px solid ${glass(0.2)}`, borderRadius: 16, boxShadow: `0 16px 40px ${t.shadow}` },
+    identityBody: { padding: "24px 28px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" },
+    identityPortrait: { width: 168, height: 224, borderRadius: 12, overflow: "hidden", background: glass(0.06), border: `1px solid ${hl(0.4)}` },
+    identityImg: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" },
+    identityTitle: { fontSize: 13, letterSpacing: 4, color: t.hl },
+    identityName: { fontSize: 24, letterSpacing: 8, color: t.inkStrong, fontWeight: 600 },
+    identityPlate: { minWidth: 140, height: 42, padding: "0 32px", fontSize: 20, letterSpacing: 8 },
+    identityIntro: { margin: 0, fontSize: 14, lineHeight: 1.7, color: t.inkSoft, maxWidth: 320 },
+    identityActions: { marginTop: 6, display: "flex", justifyContent: "center" },
+    // 形状按钮（如唐·宫阙的云头名牌）只取这里的尺寸与排版，须写明高度，否则会被压成细条（P-104）
+    identityBtn: { minWidth: 180, height: 44, padding: "0 36px", fontSize: 16, letterSpacing: 2 },
   };
 }
 
@@ -30,4 +45,13 @@ export const selectCompact: Styles = {
   candidatePortrait: { width: 96, height: 128 },
   candidateName: { fontSize: 16, letterSpacing: 2 },
   candidateIntro: { fontSize: 12, lineHeight: 1.5, ...clampLines(3) },
+  identityLayer: { gap: 8, paddingTop: safe.top("8px"), paddingBottom: safe.bottom("8px") },
+  identityHeading: { fontSize: 12, letterSpacing: 4 },
+  identityBody: { padding: "12px 18px", gap: 6 },
+  identityPortrait: { width: 72, height: 96 },
+  identityName: { fontSize: 18, letterSpacing: 5 },
+  identityPlate: { minWidth: 110, height: 32, padding: "0 22px", fontSize: 16, letterSpacing: 5 },
+  identityIntro: { fontSize: 12, lineHeight: 1.5, ...clampLines(3) },
+  identityActions: { marginTop: 2 },
+  identityBtn: { minWidth: 150, height: 36, padding: "0 30px", fontSize: 14 },
 };

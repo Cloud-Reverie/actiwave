@@ -118,6 +118,19 @@ export function codexNewIds(state: CodexState, progress: Pick<PlayProgress, "cod
   return new Set([...state.collected].filter((id) => !viewed.has(id)));
 }
 
+/**
+ * 人名题卡（ADR-063 C6）：这一拍作者点名的人物与这一刻的头衔（没写用图鉴头衔）。
+ * 与自动出场卡不同，每次播到都亮，不看图鉴开关、是否已收录与 announce；实体不在发布包里或不是人物返回 null
+ */
+export function beatNameCard(bundle: PlayBundle, shotId: string, beatIndex: number): { entity: PlayEntity; title?: string } | null {
+  const card = bundle.shots[shotId]?.beats[beatIndex]?.card;
+  if (!card) return null;
+  const entity = bundle.codex.find((e) => e.id === card.entity);
+  if (!entity || entity.type !== "character") return null;
+  const title = card.title?.trim() || entity.player?.title;
+  return { entity, ...(title ? { title } : {}) };
+}
+
 /** 出场与收录提示（ADR-063 D2）：intro 人物出场卡，appear 物品「已出现」，collect 词条「已收录」 */
 export type CodexAnnounceKind = "intro" | "appear" | "collect";
 export interface CodexAnnouncement {

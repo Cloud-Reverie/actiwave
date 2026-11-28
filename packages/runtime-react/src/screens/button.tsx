@@ -41,7 +41,7 @@ export interface PlayerButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonE
   state: ButtonState;
   /** rounded（现状圆角按钮）时用的整套样式；形状按钮只取其中的尺寸与排版 */
   roundedStyle: CSSProperties;
-  /** 形状按钮的布局样式（宽高、字号）；不含颜色与边框 */
+  /** 形状按钮的布局样式（宽高、字号）；不含颜色与边框。须写明 height，否则会被压成细条（P-104） */
   shapedStyle: CSSProperties;
   children: ReactNode;
 }

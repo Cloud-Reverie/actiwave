@@ -287,6 +287,15 @@ export type BeatVideoPrompt = z.infer<typeof BeatVideoPrompt>;
  * 拍的入场过渡(图片画面换场景/立绘、视频与图片互切时生效):
  * fade=交叉淡化(缺省),cut=硬切,black=黑场渐亮。缺省字段即 fade,旧 doc 零迁移。
  */
+/** 人名题卡(ADR-063 C6):人物与这一刻的头衔(≤ 20 字,缺省用图鉴头衔) */
+export const BeatCard = z
+  .object({
+    entity: EntityId,
+    title: z.string().trim().max(20).optional(),
+  })
+  .strict();
+export type BeatCard = z.infer<typeof BeatCard>;
+
 export const BEAT_TRANSITION_VALUES = ["fade", "cut", "black"] as const;
 export const BeatTransition = z.enum(BEAT_TRANSITION_VALUES);
 export type BeatTransition = z.infer<typeof BeatTransition>;
@@ -316,6 +325,8 @@ export const Beat = z
     transition: BeatTransition.optional(),
     /** 本拍视频(ADR-050):AssetRef=播这个视频资产;null=明确不放视频;缺省=沿用该拍最新已采纳的 AI 视频 */
     video: AssetRef.nullable().optional(),
+    /** 人名题卡(ADR-063 C6):这一拍亮这个人物的出场卡(再次登场、换了头衔时);entity 须是人物,title 缺省用图鉴头衔 */
+    card: BeatCard.optional(),
   })
   .strict();
 export type Beat = z.infer<typeof Beat>;

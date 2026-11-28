@@ -142,6 +142,12 @@ export function validateProject(project: Project): ValidationIssue[] {
     shot.beats.forEach((beat, i) => {
       const at = `shots.${shot.id}.beats[${i}]`;
       checkMentions(beat.description, at);
+      // 人名题卡(ADR-063 C6):须是设定集里的人物
+      if (beat.card) {
+        const ent = project.codex.find((e) => e.id === beat.card!.entity);
+        if (!ent) issues.push({ at: `${at}.card`, message: `人名题卡的人物 "${beat.card.entity}" 不在设定集中` });
+        else if (ent.type !== "character") issues.push({ at: `${at}.card`, message: `人名题卡只能用人物("${ent.name}" 是 ${ent.type})` });
+      }
       beat.dialogue.forEach((line, j) => {
         checkMentions(line.speaker, `${at}.dialogue[${j}]`);
         checkMentions(line.text, `${at}.dialogue[${j}].text`);

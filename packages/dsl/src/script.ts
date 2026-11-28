@@ -104,6 +104,7 @@ function mapEntityRefs<T extends RefParts>(parts: T, f: (e: string) => string): 
     shots: parts.shots.map((s) => ({
       ...s,
       effects: mapEffects(s.effects, f) ?? [],
+      ...(Array.isArray(s.beats) ? { beats: s.beats.map((b) => (b?.card?.entity !== undefined ? { ...b, card: { ...b.card, entity: f(b.card.entity) } } : b)) } : {}),
       choices: (s.choices ?? []).map((c) => ({
         ...c,
         options: c.options.map((o) => ({

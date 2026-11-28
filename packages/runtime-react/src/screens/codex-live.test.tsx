@@ -62,11 +62,18 @@ describe("文字高亮（ADR-063 C2b）", () => {
 
 describe("出场卡与收录提示", () => {
   it("出场卡：头衔、名牌、一句介绍；队列只显示第一张", () => {
-    const html = render(<CodexAnnouncer intros={[entity("su"), entity("lin")]} toasts={[]} halted={false} onIntroDone={noop} onToastDone={noop} />, { button: "tang-cloud", panel: "scroll" });
+    const html = render(<CodexAnnouncer intros={[{ key: "1", entity: entity("su") }, { key: "2", entity: entity("lin") }]} toasts={[]} halted={false} onIntroDone={noop} onToastDone={noop} />, { button: "tang-cloud", panel: "scroll" });
     expect(html).toContain('data-codex-intro="su"');
     expect(html).toContain("尚书府千金");
     expect(html).toContain("写信的人。她知道灯楼上等着的是谁。");
     expect(html).not.toContain("林照");
+  });
+
+  it("人名题卡（C6）：同一张出场卡，头衔换成这一刻的", () => {
+    const html = render(<CodexAnnouncer intros={[{ key: "1", entity: entity("su"), title: "新任女官" }]} toasts={[]} halted={false} onIntroDone={noop} onToastDone={noop} />);
+    expect(html).toContain("新任女官");
+    expect(html).not.toContain("尚书府千金");
+    expect(html).toContain("苏绾");
   });
 
   it("物品提示「已出现」带小图；词条提示「词条 上元 已收录」带新内容角标", () => {

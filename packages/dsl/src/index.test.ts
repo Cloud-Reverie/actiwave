@@ -186,6 +186,18 @@ describe("dsl schema v1", () => {
     expect(validateProject(p)).toEqual([]);
   });
 
+  it("人名题卡(ADR-063 C6):人物通过;不在设定集或不是人物 → 报错;头衔超过 20 字 → schema 拒绝", () => {
+    const p = validProject();
+    const beat = p.shots[0]!.beats[0]!;
+    beat.card = { entity: "hero", title: "新任巡捕房探长" };
+    expect(validateProject(p)).toEqual([]);
+    beat.card = { entity: "office" };
+    expect(validateProject(p).map((i) => i.message).join()).toContain("人名题卡只能用人物");
+    beat.card = { entity: "ghost" };
+    expect(validateProject(p).map((i) => i.message).join()).toContain("不在设定集中");
+    expect(() => Beat.parse({ card: { entity: "hero", title: "长".repeat(21) } })).toThrow();
+  });
+
   it("schemaVersion 不符 → parse 拒绝", () => {
     const p = validProject() as unknown as Record<string, unknown>;
     expect(() => Project.parse({ ...p, schemaVersion: 99 })).toThrow();

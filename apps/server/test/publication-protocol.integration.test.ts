@@ -138,6 +138,21 @@ it('图鉴资料(ADR-063)进发布包并补缺省;改编后相关条目指向新
  expect((await request('PATCH',`/codex/${entity}`,{baseRevision:3,player:null})).statusCode).toBe(200);
  expect(((await db.select().from(cCodexEntities).where(and(eq(cCodexEntities.projectId,id),eq(cCodexEntities.slug,entity))))[0]!.doc as any).player).toBeUndefined();
 });
+it('人名题卡(ADR-063 C6):只能用人物;进发布包;改编后指向新实体',async()=>{
+ const jade=(await request('POST','/codex',{type:'item',name:'玉佩',profile:''})).json().slug as string;
+ const beat=(card:unknown)=>({id:'beat_original',durationMs:2000,description:'@角色 发布时内容',card});
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:2,beats:[beat({entity:'ent_missing'})]})).statusCode).toBe(400);
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:2,beats:[beat({entity:jade})]})).statusCode).toBe(400);
+ expect((await request('PATCH',`/shots/${shot}`,{baseRevision:2,beats:[beat({entity,title:'一二三四五六七八九十一二三四五六七八九十一'})]})).statusCode).toBe(400);
+ const saved=await request('PATCH',`/shots/${shot}`,{baseRevision:2,beats:[beat({entity,title:'新任女官'})]});expect(saved.statusCode,saved.body).toBe(200);
+ expect((await publish()).statusCode).toBe(201);
+ const [v1]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ expect((v1!.bundle as any).shots[shot].beats[0].card).toEqual({entity,title:'新任女官'});
+ const copied=await remix();expect(copied.statusCode).toBe(201);const target=copied.json().projectId as string;
+ const role=(await db.select().from(cCodexEntities).where(eq(cCodexEntities.projectId,target))).find(r=>r.name==='角色')!.slug;
+ const [copiedShot]=await db.select().from(cShots).where(eq(cShots.projectId,target));
+ expect(role).not.toBe(entity);expect((copiedShot!.doc as any).beats[0].card).toEqual({entity:role,title:'新任女官'});
+});
 it('图鉴名称(ADR-063 C3)归一后保存;进发布包与源快照;改编复制;剧本往返;全空恢复默认',async()=>{
  expect((await request('PATCH','',{baseRevision:2,codexLabels:{title:'一二三四五六七八九'}})).statusCode).toBe(400);
  const saved=await request('PATCH','',{baseRevision:2,codexLabels:{title:' 风华录 ',character:'人物志',item:''}});

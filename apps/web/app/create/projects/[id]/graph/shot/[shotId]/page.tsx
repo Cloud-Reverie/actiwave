@@ -103,7 +103,8 @@ type BeatField =
   | "lighting"
   | "dialogue"
   | "sfx"
-  | "transition";
+  | "transition"
+  | "card";
 const BEAT_FIELD_LABEL: Record<BeatField, string> = {
   durationMs: "时长",
   description: "情节描述",
@@ -113,6 +114,7 @@ const BEAT_FIELD_LABEL: Record<BeatField, string> = {
   dialogue: "对白 / 旁白",
   sfx: "音效",
   transition: "过渡",
+  card: "人名题卡",
 };
 const TRANSITIONS = BeatTransition.options;
 
@@ -344,6 +346,7 @@ function BeatsTableNode({ data }: NodeProps) {
             <th className="col-desc">对白 / 旁白</th>
             <th>音效</th>
             <th>过渡</th>
+            <th title="这一拍亮一张人名题卡(出场卡的样式),可写这一刻的头衔">题卡</th>
             <th className="col-op" aria-label="操作" />
           </tr>
         </thead>
@@ -415,6 +418,18 @@ function BeatsTableNode({ data }: NodeProps) {
               </td>
               <td className="editable" {...cell(i, "transition")}>
                 {TRANSITION_LABEL[b.transition ?? "fade"]}
+              </td>
+              <td className="editable" {...cell(i, "card")}>
+                {b.card ? (
+                  <>
+                    {d.entityIndex.get(b.card.entity)?.name ?? b.card.entity}
+                    {b.card.title ? (
+                      <span className="beat-cell-sub">{b.card.title}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  <em>—</em>
+                )}
               </td>
               <td className="col-op">
                 <button
@@ -2641,6 +2656,14 @@ function CellControls({
   );
   const [moveNote, setMoveNote] = useState(beat.cameraMoveNote ?? "");
   const [dialogue, setDialogue] = useState<Beat["dialogue"]>(beat.dialogue);
+  // 人名题卡(ADR-063 C6):空 = 不设;头衔空 = 用图鉴头衔
+  const [cardEntity, setCardEntity] = useState(beat.card?.entity ?? "");
+  const [cardTitle, setCardTitle] = useState(beat.card?.title ?? "");
+  const characters = entities.filter((e) => e.type === "character");
+  const cardOf = (): Beat["card"] =>
+    cardEntity
+      ? { entity: cardEntity, ...(cardTitle.trim() ? { title: cardTitle.trim() } : {}) }
+      : undefined;
 
   const originText =
     field === "description"
@@ -2666,6 +2689,8 @@ function CellControls({
         );
       case "dialogue":
         return JSON.stringify(dialogue) !== JSON.stringify(beat.dialogue);
+      case "card":
+        return JSON.stringify(cardOf() ?? null) !== JSON.stringify(beat.card ?? null);
       default:
         return text !== originText;
     }
@@ -2711,6 +2736,9 @@ function CellControls({
       case "dialogue":
         onCommit(dialogue);
         break;
+      case "card":
+        onCommit(cardOf());
+        break;
       default:
         onCommit(text);
     }
@@ -2752,6 +2780,41 @@ function CellControls({
             }))}
           />
         </label>
+      )}
+      {field === "card" && (
+        <>
+          <label className="graph-panel-field">
+            这一拍亮谁的人名题卡
+            <Select
+              value={cardEntity}
+              onChange={setCardEntity}
+              options={[
+                { value: "", label: "不设" },
+                ...characters.map((e) => ({ value: e.slug, label: e.name })),
+              ]}
+            />
+          </label>
+          <label className="graph-panel-field">
+            这一刻的头衔(20 字内,可不填)
+            <input
+              maxLength={20}
+              disabled={!cardEntity}
+              placeholder={
+                characters.find((e) => e.slug === cardEntity)?.player?.title
+                  ? `不填就用图鉴头衔:${characters.find((e) => e.slug === cardEntity)!.player!.title}`
+                  : "如:新任大理寺少卿"
+              }
+              value={cardTitle}
+              onChange={(e) => setCardTitle(e.target.value)}
+            />
+          </label>
+          <p className="graph-panel-hint">
+            每次播到这一拍都会亮出题卡(样式同出场卡),不受图鉴开关影响;这位人物在这一拍不再自动亮出场卡。
+          </p>
+          {characters.length === 0 && (
+            <p className="graph-panel-hint dim">设定集里还没有人物。</p>
+          )}
+        </>
       )}
       {field === "cameraMove" && (
         <>

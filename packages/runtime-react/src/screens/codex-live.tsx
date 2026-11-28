@@ -55,6 +55,13 @@ export function HighlightText({ text }: { text: string }) {
   return <>{out}</>;
 }
 
+/** 出场卡队列里的一项：key 区分同一人物的多次出场；title 是人名题卡（C6）这一刻的头衔，缺省用图鉴头衔 */
+export interface IntroItem {
+  key: string;
+  entity: PlayEntity;
+  title?: string;
+}
+
 /** 出场卡停留时长与淡出时长（毫秒） */
 export const INTRO_HOLD_MS = 3000;
 export const TOAST_HOLD_MS = 2400;
@@ -93,11 +100,12 @@ function motion(phase: Phase, reduce: boolean, from: string) {
   return { opacity: on ? 1 : 0, transform: phase === "enter" ? from : "none", transition: `opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease` };
 }
 
-/** 人物出场卡：头像、头衔、名牌（随按钮外形）、一句介绍 */
-function IntroCard({ entity, halted, onDone }: { entity: PlayEntity; halted: boolean; onDone: () => void }) {
+/** 人物出场卡：头像、头衔、名牌（随按钮外形）、一句介绍；人名题卡（C6）同一张卡，头衔可换成这一刻的 */
+function IntroCard({ entity, title, halted, onDone }: { entity: PlayEntity; title?: string; halted: boolean; onDone: () => void }) {
   const s = useS();
   const { phase, reduce } = usePhase(INTRO_HOLD_MS, halted, onDone);
   const p = entity.player;
+  const shownTitle = title || p?.title;
   return (
     <div style={{ ...s.introDock, ...motion(phase, reduce, "translateX(-18px)") }} role="status" aria-live="polite" data-codex-intro={entity.id}>
       <PlayerPanel variant="card" style={s.introPanel} glassStyle={s.introGlass} bodyStyle={s.introBody}>
@@ -105,7 +113,7 @@ function IntroCard({ entity, halted, onDone }: { entity: PlayEntity; halted: boo
           <>
             {entity.portraitUrl ? <img src={entity.portraitUrl} alt="" style={ps.introAvatar} /> : null}
             <div style={ps.introText}>
-              {p?.title ? <span style={ps.introTitle}>{p.title}</span> : null}
+              {shownTitle ? <span style={ps.introTitle}>{shownTitle}</span> : null}
               <PlayerPlate roundedStyle={ps.introName!} shapedStyle={ps.introPlate!}>
                 {entity.name}
               </PlayerPlate>
@@ -153,7 +161,7 @@ export function CodexAnnouncer({
   onIntroDone,
   onToastDone,
 }: {
-  intros: PlayEntity[];
+  intros: IntroItem[];
   toasts: CodexAnnouncement[];
   halted: boolean;
   onIntroDone: () => void;
@@ -163,7 +171,7 @@ export function CodexAnnouncer({
   const toast = toasts[0];
   return (
     <>
-      {intro ? <IntroCard key={intro.id} entity={intro} halted={halted} onDone={onIntroDone} /> : null}
+      {intro ? <IntroCard key={intro.key} entity={intro.entity} title={intro.title} halted={halted} onDone={onIntroDone} /> : null}
       {toast ? <Toast key={toast.entity.id} item={toast} halted={halted} onDone={onToastDone} /> : null}
     </>
   );
