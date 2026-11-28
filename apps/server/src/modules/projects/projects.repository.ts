@@ -1,6 +1,6 @@
 import { normalizeTheme } from "@actiwave/theme";
 import { normalizeCodexLabels, normalizeGallery } from "@actiwave/runtime-core";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
   cCodexEntities,
@@ -13,6 +13,7 @@ import {
   type CProjectRow, type FileManifestEntry, type PublicationSource,
 } from "@actiwave/db";
 import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
+import { readChapters } from "./chapters";
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
@@ -134,6 +135,7 @@ export class ProjectsRepository {
       gallery: unknown;
       codexLabels: unknown;
       narratorVoice: string | null;
+      chapters: unknown;
     }>,
     baseRevision?: number,
   ): Promise<CProjectRow | undefined> {
@@ -412,6 +414,17 @@ export class ProjectsRepository {
     return rows[0];
   }
 
+  /** 删掉的章节(ADR-064 D5):归它们的分镜去掉 chapter(变成未分章),分镜 revision +1;返回受影响的分镜数 */
+  async clearShotChapters(projectId: string, chapterIds: string[]): Promise<number> {
+    if (chapterIds.length === 0) return 0;
+    const rows = await this.conn
+      .update(cShots)
+      .set({ doc: sql`${cShots.doc} - 'chapter'`, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
+      .where(and(eq(cShots.projectId, projectId), inArray(sql`${cShots.doc} ->> 'chapter'`, chapterIds)))
+      .returning({ slug: cShots.slug });
+    return rows.length;
+  }
+
   /** 建分镜(slug = Shot.id;title 冗余列 + doc 事实源) */
   async createShot(
     projectId: string,
@@ -511,5 +524,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     gallery: normalizeGallery(row.gallery),
     codexLabels: normalizeCodexLabels(row.codexLabels),
     narratorVoice: row.narratorVoice ?? null,
+    chapters: readChapters(row.chapters),
   };
 }

@@ -401,7 +401,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 
 依据计划第三期 3.1～3.4、计划第七节核对表与 ADR-064 的 D5～D11。编号 E1～E7，顺序即推荐顺序；接通顺序与提交粒度同第五节。没有章节的作品在每个工作包里都要零差异。
 
-分两批上线（2026-11-28 拍板，ADR-064 D12）：E1～E3 一批（创作端能分章、写结算，发布包带上章节数据，播放器暂不使用，玩家看不到变化），E4～E7 一批（玩家看到章节结算与一章一卷）。每批一次 Shell Release＋Deploy。
+~~分两批上线（ADR-064 D12）~~。2026-11-28 改为每完成一个工作包就推送并部署（ADR-064 补充一）：改了播放器的包先 Shell Release 再 Deploy，其余只 Deploy。每一包都保证没有章节的作品零差异。
 
 ### E1 章节模型与存储（M，计划 3.1，D5、D6）
 
@@ -411,6 +411,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 接通：剧本导入导出（章节整体带上，评语说话人按名称，同回响）；发布源快照带 `project.chapters`；改编时 `remix-source.ts` 收集章节 id、`keys` 补 `chapter`，卷首图、背景、评语配音靠通用 `assetId` 扫描复制；发布清单扫描这些资产。
 - 发布包：`PlayBundle.chapters`（章名、题记、卷首图与背景地址、结算内容与配音地址）与 `PlayShot.chapter`；播放器这一包不读。
 - 测试：剧本往返、改编重映射、发布校验（未分章拦截、往前跨章只警告）、删除章节清空、无章节作品的发布包不变。
+- 进度（2026-11-28）：已完成。`c_projects.chapters`（迁移 0037），dsl 加 `Chapter`、`ChapterRecap`、`RecapQuote`、`Shot.chapter`、`ShotEnding.recap`；`validateChapters`（保存）、`validateProject` 第 7 节（章节自身与分镜归章引用）、`chapterCoverageIssues`（发布时另查，草稿试玩与导入不拦，见 ADR-064 补充一）、`chapterWarnings`（倒叙警告，给 E2 的创作端用）。服务端：修改作品接口整体写入章节（`modules/projects/chapters.ts` 收资产），删章同一事务清空分镜归属（`clearShotChapters`）；修改分镜接口加 `chapter`；发布包 `chapters` 与 `shots[].chapter`；发布扫描、源快照、改编（`remix-source` 收章节 id、键加 `chapter`）、剧本导入导出、素材库删除保护都带上章节。进壳代码多了 dsl 的 schema，对玩家无影响，壳指纹用 `--same-version` 更新。测试：dsl 单测 10 条、服务端 e2e `chapters.e2e.test.ts` 9 条。
 
 ### E2 创作端分章（M，计划 3.4，D11）
 

@@ -104,6 +104,8 @@ export interface PlayShot {
   echoes?: PlayEcho[];
   /** 选择时的待机画面（ADR-063 C8），按选择卡 id；片段已解析成视频地址，解析不到的片段不带，一段不剩就没有这张卡 */
   idles?: Record<string, PlayIdle>;
+  /** 所属章节（ADR-064），指向 PlayBundle.chapters 的 id；没有章节的作品与旧包没有 */
+  chapter?: string;
 }
 
 /** 待机片段的运行时视图：视频地址与截取秒数（缺省从头、到尾） */
@@ -139,6 +141,30 @@ export interface PlayEcho {
   speaker: string;
   text: string;
   voice?: PlayVoice;
+}
+
+/**
+ * 章节结算评语的运行时视图（ADR-064 D8）：condition 原样带上，引擎按本局变量挑；
+ * 配音同回响：台词与配音原文一致、资产就绪时才有 voice。
+ */
+export interface PlayRecapQuote {
+  speaker: string;
+  text: string;
+  condition?: Condition;
+  voice?: PlayVoice;
+}
+
+/**
+ * 章节的运行时视图（ADR-064）：顺序即章序。coverUrl 是回廊章节列表的卷首图（缺省时播放器取本章第一幕首帧）；
+ * backdrop 是本章画卷背景（优先于剧情线的）；没写结算的章没有 recap。
+ */
+export interface PlayChapter {
+  id: string;
+  title: string;
+  epigraph?: string;
+  coverUrl?: string;
+  backdrop?: { landscape: string; portrait?: string };
+  recap?: { event: string; quotes: PlayRecapQuote[] };
 }
 
 /** 编辑器里的长卷排布（ADR-016 视图态），让玩家看到与创作者一致的布局 */
@@ -226,6 +252,8 @@ export interface PlayBundle {
   gallery?: PlayGallery;
   /** 图鉴的自定义名称（ADR-063 C3）：没填的项用播放器默认名（中英两套）；缺省全用默认名 */
   codexLabels?: PlayCodexLabels;
+  /** 章节（ADR-064）：没有章节的作品与旧包没有 */
+  chapters?: PlayChapter[];
 }
 
 export interface PlayFont {

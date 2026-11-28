@@ -15,6 +15,7 @@ import {
   EntityId,
   Project,
   StorylineBackdrop,
+  type Chapter,
   type Condition,
   type EntityCard,
   type Graph,
@@ -43,6 +44,8 @@ export interface ScriptProjectInfo {
   codexLabels?: unknown;
   variables: VariableDecl[];
   selection?: { prompt?: string; candidates: Array<{ character: string; storyline: string; intro?: string }> };
+  /** 章节(ADR-064):评语说话人与条件里的实体写名称,同回响 */
+  chapters?: Chapter[];
 }
 
 export interface ScriptStoryline {
@@ -90,6 +93,7 @@ interface RefParts {
   selection?: ScriptProjectInfo["selection"];
   storylines: Array<{ graph: Graph }>;
   shots: Shot[];
+  chapters?: Chapter[];
 }
 
 /** 把所有实体引用过一遍 f(导出:id→名称;导入:名称→id) */
@@ -99,6 +103,30 @@ function mapEntityRefs<T extends RefParts>(parts: T, f: (e: string) => string): 
     variables: parts.variables.map((v) => (v.entity !== undefined ? { ...v, entity: f(v.entity) } : v)),
     ...(parts.selection
       ? { selection: { ...parts.selection, candidates: parts.selection.candidates.map((c) => ({ ...c, character: f(c.character) })) } }
+      : {}),
+    // 章节结算评语(ADR-064):说话人与条件里的实体;导入时结构尚未校验,形状不对的原样留给 zod 报错
+    ...(Array.isArray(parts.chapters)
+      ? {
+          chapters: parts.chapters.map((ch) => {
+            const quotes = ch?.recap?.quotes;
+            if (!Array.isArray(quotes)) return ch;
+            return {
+              ...ch,
+              recap: {
+                ...ch.recap!,
+                quotes: quotes.map((q) =>
+                  q && typeof q === "object"
+                    ? {
+                        ...q,
+                        ...(typeof q.speaker === "string" ? { speaker: f(q.speaker) } : {}),
+                        ...(q.condition ? { condition: mapCondition(q.condition, f) } : {}),
+                      }
+                    : q,
+                ),
+              },
+            };
+          }),
+        }
       : {}),
     storylines: parts.storylines.map((l) => ({
       ...l,
@@ -137,15 +165,21 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
   const nameOf = new Map(source.codex.filter((c) => count.get(c.name) === 1).map((c) => [c.id, c.name]));
   const toName = (id: string) => nameOf.get(id) ?? id;
   const mapped = mapEntityRefs(
-    { variables: source.project.variables, selection: source.project.selection, storylines: source.storylines, shots: source.shots },
+    {
+      variables: source.project.variables,
+      selection: source.project.selection,
+      storylines: source.storylines,
+      shots: source.shots,
+      ...(source.project.chapters ? { chapters: source.project.chapters } : {}),
+    },
     toName,
   );
-  const { selection, variables } = mapped;
+  const { selection, variables, chapters } = mapped;
   return {
     format: SCRIPT_FORMAT,
     schemaVersion: SCRIPT_VERSION,
     ...(exportedAt ? { exportedAt } : {}),
-    project: { ...source.project, variables, ...(selection ? { selection } : {}) },
+    project: { ...source.project, variables, ...(selection ? { selection } : {}), ...(chapters ? { chapters } : {}) },
     // 图鉴相关条目(ADR-063)同样写名称
     codex: source.codex.map((c) => (c.player?.related ? { ...c, player: { ...c.player, related: c.player.related.map(toName) } } : c)),
     storylines: mapped.storylines,
@@ -174,6 +208,7 @@ const Envelope = z.object({
     selection: z
       .object({ prompt: z.string().optional(), candidates: z.array(Rec) })
       .optional(),
+    chapters: z.array(Rec).optional(),
   }),
   codex: z.array(Rec).default([]),
   storylines: z.array(Rec).default([]),
@@ -203,7 +238,7 @@ const pathText = (path: ReadonlyArray<PropertyKey>) =>
 /** Project 校验报错的位置换回文件里的位置 */
 function filePath(path: ReadonlyArray<PropertyKey>): string {
   const [head, ...rest] = path;
-  if (head === "variables" || head === "selection") return pathText(["project", head, ...rest]);
+  if (head === "variables" || head === "selection" || head === "chapters") return pathText(["project", head, ...rest]);
   if (head === "premise") return "project.premise";
   if (head === "style") return "project.stylePrompt";
   if (head === "meta") return pathText(["project", ...(rest[0] === "narratorVoice" ? ["narratorVoice"] : rest)]);
@@ -251,6 +286,11 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   const shotId = taken("分镜");
   const lineId = taken("剧情流");
   const storylines = file.storylines.map((l, i) => ({ ...clone(l), id: lineId(l.id, `storylines[${i}].id`, "line") }));
+  const chapterId = taken("章节");
+  const chapters: Array<Record<string, unknown> & { id: string }> | undefined = file.project.chapters?.map((c, i) => ({
+    ...clone(c),
+    id: chapterId(c.id, `project.chapters[${i}].id`, "ch"),
+  }));
   const shots = file.shots.map((s, i) => {
     const shot = { ...clone(s), id: shotId(s.id, `shots[${i}].id`, "shot") } as Record<string, unknown>;
     const beatId = taken("拍");
@@ -350,7 +390,24 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     const { portrait, ...rest } = parsed.data;
     return portrait && keep(portrait, `storylines[${i}].backdrop.portrait`) ? { ...rest, portrait } : rest;
   });
+  // 章节(ADR-064):卷首图、画卷背景(取法同剧情线)、评语配音;不属于目标作品的去掉
+  for (const [i, ch] of (chapters ?? []).entries()) {
+    const at = `project.chapters[${i}]`;
+    if (ch.cover !== undefined && !keep(ch.cover, `${at}.cover`)) delete ch.cover;
+    const bd = ch.backdrop as { landscape?: unknown; portrait?: unknown } | undefined;
+    if (bd && typeof bd === "object") {
+      if (!keep(bd.landscape, `${at}.backdrop.landscape`)) delete ch.backdrop;
+      else if (bd.portrait !== undefined && !keep(bd.portrait, `${at}.backdrop.portrait`)) delete bd.portrait;
+    }
+    const quotes = (ch.recap as { quotes?: unknown } | undefined)?.quotes;
+    if (Array.isArray(quotes))
+      for (const [k, q] of (quotes as Array<Record<string, unknown>>).entries()) {
+        const voice = q?.voice as { asset?: unknown } | undefined;
+        if (voice && !keep(voice.asset, `${at}.recap.quotes[${k}].voice`)) delete q.voice;
+      }
+  }
   const info: ScriptProjectInfo = { ...clone(file.project) } as unknown as ScriptProjectInfo;
+  delete info.chapters;
   if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
 
   if (issues.length > 0) return { ok: false, issues };
@@ -362,6 +419,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       selection: info.selection,
       storylines: storylines as unknown as Array<{ graph: Graph }>,
       shots: shots as unknown as Shot[],
+      ...(chapters ? { chapters: chapters as unknown as Chapter[] } : {}),
     },
     toId,
   );
@@ -388,6 +446,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       return rest;
     }),
     shots: mapped.shots,
+    ...(mapped.chapters ? { chapters: mapped.chapters } : {}),
   };
   const parsed = Project.safeParse(candidate);
   if (!parsed.success) {
@@ -400,7 +459,12 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   return {
     ok: true,
     project: parsed.data,
-    info: { ...info, variables: parsed.data.variables, ...(parsed.data.selection ? { selection: parsed.data.selection } : {}) },
+    info: {
+      ...info,
+      variables: parsed.data.variables,
+      ...(parsed.data.selection ? { selection: parsed.data.selection } : {}),
+      ...(parsed.data.chapters ? { chapters: parsed.data.chapters } : {}),
+    },
     storylines: parsed.data.storylines.map((l, i) => ({
       id: l.id,
       title: l.title ?? l.id,

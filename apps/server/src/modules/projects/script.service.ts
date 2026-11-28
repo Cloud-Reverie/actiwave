@@ -31,6 +31,7 @@ import { normalizeTheme, ornamentIssue, ownTheme, themeIdFrom } from "@actiwave/
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
+import { readChapters } from "./chapters";
 
 /** 导入时的画布排布:手写剧本可只给节点坐标,出发点偏好缺省为空 */
 const ImportLayout = GraphLayoutSchema.extend({ edgePrefs: GraphLayoutSchema.shape.edgePrefs.default({}) });
@@ -94,6 +95,7 @@ export class ScriptService {
           ...(bundle.codexLabels ? { codexLabels: bundle.codexLabels } : {}),
           variables: (source.project.variables as VariableDecl[]) ?? [],
           ...(selection?.success ? { selection: selection.data } : {}),
+          ...(readChapters(source.project.chapters) ? { chapters: readChapters(source.project.chapters)! } : {}),
         },
         codex: source.codex.map((c) => parse<EntityCard>(EntityCard, c.doc, `实体「${c.name}」`)),
         storylines: source.storylines.map((l) => {
@@ -120,6 +122,7 @@ export class ScriptService {
       ...(normalizeCodexLabels(row.codexLabels) ? { codexLabels: normalizeCodexLabels(row.codexLabels) } : {}),
       variables: (row.variables as VariableDecl[]) ?? [],
       ...(selection?.success ? { selection: selection.data } : {}),
+      ...(readChapters(row.chapters) ? { chapters: readChapters(row.chapters)! } : {}),
     };
   }
 
@@ -172,6 +175,7 @@ export class ScriptService {
           theme: r.theme,
           gallery: r.gallery,
           codexLabels: r.codexLabels,
+          chapters: r.project.chapters?.length ? r.project.chapters : null,
         })
         .returning({ id: cProjects.id });
       await this.writeContent(tx as unknown as ProjectsRepository["conn"], row!.id, r);
@@ -201,6 +205,7 @@ export class ScriptService {
           theme: r.theme,
           gallery: r.gallery,
           codexLabels: r.codexLabels,
+          chapters: r.project.chapters?.length ? r.project.chapters : null,
         },
         baseRevision,
       );

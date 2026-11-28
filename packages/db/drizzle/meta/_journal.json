@@ -260,6 +260,13 @@
       "when": 1795901969673,
       "tag": "0036_big_whiplash",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795906612444,
+      "tag": "0037_dusty_shadowcat",
+      "breakpoints": true
     }
   ]
 }

@@ -57,6 +57,7 @@ import { backdropPrompt, lineContext, lineShotOrder } from "./backdrop-prompt";
 export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
+import { readChapters } from "../projects/chapters";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
@@ -1553,13 +1554,19 @@ export class AssetsService implements OnModuleInit {
     }
     const proj = (
       await tx
-        .select({ cover: cProjects.coverAssetId, styleRef: cProjects.styleRefAssetId })
+        .select({ cover: cProjects.coverAssetId, styleRef: cProjects.styleRefAssetId, chapters: cProjects.chapters })
         .from(cProjects)
         .where(eq(cProjects.id, projectId))
         .limit(1)
     )[0];
     if (proj?.cover === assetId) refs.push("作品封面");
     if (proj?.styleRef === assetId) refs.push("画风参考图");
+    // 章节(ADR-064):卷首图、画卷背景、评语配音
+    for (const ch of readChapters(proj?.chapters) ?? []) {
+      if (ch.cover?.assetId === assetId) refs.push(`章节「${ch.title}」的卷首图`);
+      if (ch.backdrop?.landscape.assetId === assetId || ch.backdrop?.portrait?.assetId === assetId) refs.push(`章节「${ch.title}」的画卷背景`);
+      if (ch.recap?.quotes.some((q) => q.voice?.asset.assetId === assetId)) refs.push(`章节「${ch.title}」的结算配音`);
+    }
     // 画卷背景(ADR-063 C9)
     for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);

@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db";
-import { AssetRef, Beat, BeatVideoPrompt, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -69,6 +69,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   codexLabels: CodexLabelsSchema.nullable().optional(),
   /** 旁白音色 id(ADR-058);null=未设置,旁白不配音 */
   narratorVoice: z.string().nullable().optional(),
+  /** 章节(ADR-064 D5):顺序即章序;资产只给 id(创作端按资产接口取地址);null=没有章节 */
+  chapters: z.array(Chapter).nullable().optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -115,6 +117,8 @@ export const ProjectUpdateSchema = z
     codexLabels: CodexLabelsSchema.nullable().optional(),
     /** 旁白音色(ADR-058);null=清除 */
     narratorVoice: VoiceIdSchema.nullable().optional(),
+    /** 章节(ADR-064):整体写入,顺序即章序;删掉的章,归它的分镜同一事务变成未分章;null 或空数组 = 去掉全部章节 */
+    chapters: z.array(Chapter).max(MAX_CHAPTERS, `最多 ${MAX_CHAPTERS} 章`).nullable().optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -212,6 +216,8 @@ export const ShotUpdateSchema = z.object({
   summary: z.string().trim().max(200).optional(),
   /** 结局信息(ADR-063;只对结局节点引用的分镜生效);null = 清除 */
   ending: ShotEnding.nullable().optional(),
+  /** 所属章节(ADR-064);须是本作的章节,null = 设为未分章 */
+  chapter: EntityId.nullable().optional(),
   /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,至多 3 条);null 或空数组 = 清除 */
   echoes: z.array(ShotEcho).max(MAX_ECHOES).nullable().optional(),
   beats: z.array(Beat).min(1).optional(),

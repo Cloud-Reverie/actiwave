@@ -116,13 +116,16 @@ export class WorksService {
       const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
         style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
         codex: source.codex.map(c => transform.rewrite(c.doc)), shots: source.shots.map(s => transform.rewrite(s.doc)),
-        storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })) });
+        storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })),
+        ...(project.chapters ? { chapters: project.chapters } : {}) });
       const issues = validateProject(checked);
       if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
         coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
         codexLabels: normalizeCodexLabels(source.project.codexLabels),
+        // 章节(ADR-064):id 与评语说话人、条件实体、卷首图与背景、配音资产都已换成新作品的
+        chapters: checked.chapters ?? null,
         remixSource: { projectId: workId, sourceVersion, title: source.project.title, authorId: src.ownerId, authorNickname: author?.nickname ?? '' } });
       for (const a of source.assets) {
         const refs = source.files.filter(f => f.assetId === a.id);

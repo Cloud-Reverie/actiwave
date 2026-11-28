@@ -28,10 +28,10 @@ import type { VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot,
   cleanEntityPlayer, collectConditionVars, displayVar, extractMentions,
-  validateGraph, validateProject, validateShotChoices, validateVariables,
+  chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
 } from "@actiwave/dsl";
-import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
+import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia } from "@actiwave/api";
@@ -50,6 +50,7 @@ import { repeatableRead } from "../../infra/db/transactions";
 import { storage } from "../../infra/storage";
 import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
+import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
@@ -810,6 +811,14 @@ export class ProjectsService {
       if (input.echoes?.length) shot.echoes = input.echoes;
       else delete shot.echoes;
     }
+    if (input.chapter !== undefined) {
+      if (input.chapter) shot.chapter = input.chapter;
+      else delete shot.chapter;
+    }
+    // 所属章节(ADR-064 D6):须是本作的章节(删章时已同一事务清空,这里只拦新写入的坏引用)
+    if (shot.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === shot.chapter)) {
+      throw new BadRequestException(`chapter: 章节 "${shot.chapter}" 不存在`);
+    }
     if (input.beats !== undefined) shot.beats = input.beats;
     if (input.choices !== undefined) shot.choices = input.choices;
     if (input.effects !== undefined) shot.effects = input.effects;
@@ -1260,9 +1269,9 @@ export class ProjectsService {
   /**
    * 组装 PlayBundle(实时读库;发布与草稿试玩共用):
    * 全量 validateProject(含选角卡/每线图结构/实体变量)→ 资产 URL 全解析 → runtime-core 可直接消费。
-   * 校验不过抛 400(首个 issue 起拼)。
+   * 校验不过抛 400(首个 issue 起拼)。发布时另查章节覆盖(ADR-064 D6:草稿试玩不拦)。
    */
-  async assemblePlayBundle(projectId: string): Promise<PlayBundle> {
+  async assemblePlayBundle(projectId: string, opts: { publish?: boolean } = {}): Promise<PlayBundle> {
     const row = await this.repo.findById(projectId);
     if (!row) throw new NotFoundException("作品不存在");
     const codexRows = await this.repo.listCodex(projectId);
@@ -1289,6 +1298,7 @@ export class ProjectsService {
       });
     }
     const selectionParsed = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
+    const chapters = readChapters(row.chapters);
 
     // 1) 全量校验(借 dsl Project 骨架;这里只借规则,不落库)
     const skeleton = ProjectT.parse({
@@ -1301,8 +1311,9 @@ export class ProjectsService {
       ...(selectionParsed?.success ? { selection: selectionParsed.data } : {}),
       storylines: graphs.map((g) => ({ id: g.id, title: g.title, graph: g.graph })),
       shots: shots.map(({ revision, ...shot }) => shot),
+      ...(chapters ? { chapters } : {}),
     });
-    const issues = validateProject(skeleton);
+    const issues = [...validateProject(skeleton), ...(opts.publish ? chapterCoverageIssues(skeleton) : [])];
     if (issues.length > 0) {
       throw new BadRequestException(issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; "));
     }
@@ -1360,7 +1371,7 @@ export class ProjectsService {
     const voiceMedia = await this.resolveVoiceMedia(projectId, shots.flatMap((s) => [
       ...s.beats.flatMap((b) => b.dialogue.flatMap((l) => (l.voice ? [l.voice.asset.assetId] : []))),
       ...(s.echoes ?? []).flatMap((e) => (e.voice ? [e.voice.asset.assetId] : [])),
-    ]));
+    ]).concat(chapterVoiceIds(chapters)));
     const voicesOf = (b: Beat): PlayVoice[] | undefined => {
       const voices = b.dialogue.map((l) => (l.voice && l.voice.text === l.text ? voiceMedia.get(l.voice.asset.assetId) ?? null : null));
       return voices.some(Boolean) ? (voices as PlayVoice[]) : undefined;
@@ -1395,6 +1406,7 @@ export class ProjectsService {
         ...(media.get(s.id)?.thumbUrl ? { thumbUrl: media.get(s.id)!.thumbUrl! } : {}),
         ...(s.summary ? { summary: s.summary } : {}),
         ...(s.ending ? { ending: s.ending } : {}),
+        ...(s.chapter && chapters ? { chapter: s.chapter } : {}),
         // 回响(ADR-063 C7):配音同对白,台词与配音原文一致、资产就绪时才带
         ...(s.echoes?.length
           ? {
@@ -1405,6 +1417,33 @@ export class ProjectsService {
             }
           : {}),
       };
+    }
+
+    // 章节(ADR-064):卷首图、画卷背景取法同剧情线(横版不可用整套不带);评语配音同回响
+    let playChapters: PlayChapter[] | undefined;
+    if (chapters) {
+      const imageUrls = await this.usableImageUrls(projectId, chapterImageIds(chapters));
+      playChapters = chapters.map((c) => {
+        const coverUrl = c.cover ? imageUrls.get(c.cover.assetId) : undefined;
+        return {
+          id: c.id,
+          title: c.title,
+          ...(c.epigraph ? { epigraph: c.epigraph } : {}),
+          ...(coverUrl ? { coverUrl } : {}),
+          ...playBackdrop(c.backdrop, imageUrls),
+          ...(c.recap
+            ? {
+                recap: {
+                  event: c.recap.event,
+                  quotes: c.recap.quotes.map((q) => {
+                    const voice = q.voice && q.voice.text === q.text ? voiceMedia.get(q.voice.asset.assetId) : undefined;
+                    return { speaker: q.speaker, text: q.text, ...(q.condition ? { condition: q.condition } : {}), ...(voice ? { voice } : {}) };
+                  }),
+                },
+              }
+            : {}),
+        };
+      });
     }
 
     let selection: PlayBundle["selection"];
@@ -1438,6 +1477,8 @@ export class ProjectsService {
       gallery: normalizeGallery(row.gallery),
       // 图鉴名称(ADR-063 C3):同样随发布固化;没填不写,旧运行时与旧包一致
       ...withCodexLabels(row.codexLabels),
+      // 章节(ADR-064):没有章节的作品不写,发布包与之前一致
+      ...(playChapters ? { chapters: playChapters } : {}),
     };
   }
 
@@ -1467,7 +1508,7 @@ export class ProjectsService {
       return { version: previous.version, publishedAt: previous.publishedAt.toISOString() };
     }
     await this.repo.conn.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, id)).for('update');
-    const bundle = await this.assemblePlayBundle(id); // 校验不过抛 400(带 issues)
+    const bundle = await this.assemblePlayBundle(id, { publish: true }); // 校验不过抛 400(带 issues;含章节覆盖)
 
     // 不可达线阻断:选角卡存在时,每条剧情流必须被候选行绑定
     if (bundle.selection) {
@@ -1495,7 +1536,8 @@ export class ProjectsService {
         for (const v of Object.values(object)) scan(v, typeof object.slot === 'string' ? object.slot : slot);
       }
     };
-    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
+    const chapters = readChapters(owned.chapters);
+    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
     const usedIds = new Set<string>();
     for (const request of requested) {
       if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
@@ -1530,7 +1572,7 @@ export class ProjectsService {
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
     const source: PublicationSource = { formatVersion: 1,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
-        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels) },
+        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}) },
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
@@ -1591,6 +1633,7 @@ export class ProjectsService {
     if (patch.gallery !== undefined) fields.gallery = normalizeGallery(patch.gallery);
     if (patch.codexLabels !== undefined) fields.codexLabels = normalizeCodexLabels(patch.codexLabels);
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
+    if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) {
         const asset = (
@@ -1609,6 +1652,44 @@ export class ProjectsService {
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);
     return this.withCoverUrl(id, row!);
+  }
+
+  /**
+   * 章节整体写入(ADR-064 D5):评语说话人、条件变量与 @ 引用按设定集校验;卷首图与画卷背景须是本作已采纳的图片,
+   * 评语配音须是本作已就绪的音频。删掉的章,归它的分镜同一事务变成未分章。返回要写的列值(空 = null)。
+   */
+  private async checkedChapters(
+    id: string,
+    existing: { chapters: unknown; variables: unknown },
+    patch: ProjectUpdateInput,
+  ): Promise<ProjectT["chapters"] | null> {
+    const chapters = patch.chapters ?? [];
+    const cards = (await this.repo.listCodex(id))
+      .map((r) => EntityCard.safeParse(r.doc))
+      .flatMap((p) => (p.success ? [p.data] : []));
+    const variables = patch.variables ?? ((existing.variables as ProjectDetail["variables"]) ?? []);
+    const issues = validateChapters(chapters, { codex: cards, variables });
+    if (issues.length > 0) throw new BadRequestException(issues.slice(0, 3).map((i) => `${i.at}: ${i.message}`).join("; "));
+    const images = await this.usableImageUrls(id, chapterImageIds(chapters));
+    const badImage = chapterImageIds(chapters).find((x) => !images.has(x));
+    if (badImage) throw new BadRequestException(`章节的卷首图或画卷背景 ${badImage} 不存在、不属于本作品、尚未就绪或未采纳`);
+    const voiceIds = [...new Set(chapterVoiceIds(chapters))];
+    if (voiceIds.length > 0) {
+      const uuidOk = voiceIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+      const found = uuidOk.length
+        ? await this.repo.conn
+            .select({ id: cAssets.id })
+            .from(cAssets)
+            .where(and(inArray(cAssets.id, uuidOk), eq(cAssets.projectId, id), eq(cAssets.kind, "audio"), eq(cAssets.status, "ready")))
+        : [];
+      const ok = new Set(found.map((r) => r.id));
+      const bad = voiceIds.find((x) => !ok.has(x));
+      if (bad) throw new BadRequestException(`评语配音 ${bad} 不存在、不属于本作品或尚未就绪`);
+    }
+    const kept = new Set(chapters.map((c) => c.id));
+    const removed = (readChapters(existing.chapters) ?? []).map((c) => c.id).filter((c) => !kept.has(c));
+    await this.repo.clearShotChapters(id, removed);
+    return chapters.length > 0 ? chapters : null;
   }
 
   async remove(user: AuthUser, id: string): Promise<void> {

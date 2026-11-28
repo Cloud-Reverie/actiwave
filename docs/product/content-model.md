@@ -39,7 +39,7 @@ Project
 
 | 层级 | 字段 |
 | --- | --- |
-| Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`ending?`（结局信息，只对结局节点引用的分镜生效，ADR-063：`tone` 基调 `good` / `neutral` / `bad`、`hint` 结局提示 ≤ 60 字、`hintShot` 关键选择所在分镜，须在结局所在的某条剧情流里从开始可达，沿图边与选项 `goto` 算；改编时随分镜 id 重映射）、`echoes?`（回响，ADR-063 C7，只对结局节点引用的分镜生效：1～3 条 `{speaker, text, voice?}`，`speaker` 须是人物实体，`text` ≤ 120 字，`voice` 结构同对白配音 `{asset, text}`，台词与配音原文不一致时不播；改编时说话人随实体重映射、配音资产随源快照复制）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
+| Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`ending?`（结局信息，只对结局节点引用的分镜生效，ADR-063：`tone` 基调 `good` / `neutral` / `bad`、`hint` 结局提示 ≤ 60 字、`hintShot` 关键选择所在分镜，须在结局所在的某条剧情流里从开始可达，沿图边与选项 `goto` 算；改编时随分镜 id 重映射）、`echoes?`（回响，ADR-063 C7，只对结局节点引用的分镜生效：1～3 条 `{speaker, text, voice?}`，`speaker` 须是人物实体，`text` ≤ 120 字，`voice` 结构同对白配音 `{asset, text}`，台词与配音原文不一致时不播；改编时说话人随实体重映射、配音资产随源快照复制）、`chapter?`（所属章节，ADR-064，指向作品的 `chapters` 里的 id；结局信息另有 `ending.recap?`，写 `false` 时这个结局之后不出本章结算）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
 | Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text, voice?}`，speaker 为"旁白"或实体名；`voice` 为配音 `{asset, text}`，`text` 记生成时的台词，与当前台词不一致时不播，ADR-058）、`sfx`、`videoprompt?`（视频提示词快照）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频）、`card?`（人名题卡，ADR-063 C6：`{entity, title?}`，`entity` 须是人物实体，`title` ≤ 20 字、缺省用图鉴头衔；播到这一拍亮一张同出场卡样式的题卡，用于人物再次登场或换头衔的时刻） |
 
 资产引用用 `@实体名` 写在 `description` 和对白里，解析规则见 `MENTION_RE`（含全角标点截断，见 P-58）。
@@ -67,13 +67,23 @@ Project
 
 1–6 个候选，每个绑定一个人物实体和一条剧情线。有两条及以上剧情线时必须配置，且每条线都必须被绑定，否则校验拦截发布。单主角也可配置（ADR-039）。
 
+## 章节（ADR-064）
+
+作品级有序列表 `chapters?: Chapter[]`（最多 30 章），顺序即章序（第 N 章 = 第 N 项）；分镜经 `Shot.chapter` 归章。没有章节的作品不填，各处表现与以前一致。
+
+- `Chapter`：`id`、`title`（≤ 40 字）、`epigraph?`（题记，≤ 120 字）、`cover?`（回廊章节列表的卷首图，缺省取本章第一幕首帧）、`backdrop?`（本章画卷背景，结构同剧情线的，优先于剧情线的）、`recap?`（章节结算）。
+- `ChapterRecap`：`event`（完成事件，≤ 60 字）与 `quotes`（1～12 句评语）。每句 `{ speaker, text, condition?, voice? }`：`speaker` 须是人物实体，`text` ≤ 120 字，`condition` 结构同选项出现条件，`voice` 同对白配音（台词改过就不播）。结算页按本局变量挑，满足条件的优先、每个说话人一句、最多 3 句。
+- 存储：`c_projects.chapters`（JSONB，迁移 0037），随修改作品接口整体写入；保存时校验评语说话人、条件变量与 `@` 引用，卷首图与背景须是本作已采纳、已就绪的图片，配音须是本作已就绪的音频。删掉的章，归它的分镜在同一事务里变成未分章；保存分镜时 `chapter` 须指向本作的章。章节在用的图与配音不能从素材库删除。
+- 发布：有章节时，每条剧情线从开始走得到的分镜（沿连线与选项跳转）都要归章，否则拦发布（`chapterCoverageIssues`）；草稿试玩不拦，只在创作端提示。沿连线走回更靠前的章是倒叙，只给警告（`chapterWarnings`）。
+- 剧本导入导出带上 `project.chapters`（评语说话人与条件里的实体写名称；资产不属于目标作品时去掉）；改编时章节 id、分镜的 `chapter`、评语说话人与资产都换成新作品的。
+
 ## 存储
 
 单 Postgres，关系表 + JSONB 文档（`c_` 前缀为内容域）：
 
 | 表 | 内容 |
 | --- | --- |
-| `c_projects` | 作品元数据、premise、画风、variables、selection、revision；作品主题 `theme`（null=凌波）与剧情回廊设置 `gallery`（ADR-053）；图鉴的自定义名称 `codexLabels`（ADR-063 C3：`title` 图鉴名、`character` / `item` / `scene` / `custom` 四个分类名，每项 ≤ 8 字，全空存 null，玩家端没填的项用界面语言的默认名） |
+| `c_projects` | 作品元数据、premise、画风、variables、selection、revision；作品主题 `theme`（null=凌波）与剧情回廊设置 `gallery`（ADR-053）；图鉴的自定义名称 `codexLabels`（ADR-063 C3：`title` 图鉴名、`character` / `item` / `scene` / `custom` 四个分类名，每项 ≤ 8 字，全空存 null，玩家端没填的项用界面语言的默认名）；章节 `chapters`（ADR-064，null=没有章节） |
 | `c_codex_entities` | 实体卡，一行一张 |
 | `c_storyboard_maps` | 分支图，主键（project, storyline） |
 | `c_shots` | 分镜，一行一个 |
@@ -84,7 +94,7 @@ Project
 
 ## 运行时视图（PlayBundle）
 
-发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`、C3 加入的图鉴自定义名称 `codexLabels`、C7 加入的回响 `shots[].echoes`（`{speaker, text, voice?}`，配音已解析成地址与时长，台词改过的不带）、C9 加入的剧情线画卷背景 `storylines[].backdrop`（`{ landscape, portrait? }` 地址，横版不可用时整条不带）、C8 加入的待机画面 `shots[].idles`（按选择卡 id，`{ clips: { url, from?, to? }[] }`，片段已解析成视频地址，拍没有视频或资产不可用的片段丢掉；选择卡本身不再带 `idle`），没填时不带）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
+发布和草稿试玩时，服务端把以上内容组装为 `PlayBundle`（`packages/runtime-core`）：资产 URL 全部解析好，拍上附带已采纳的视频 URL。ADR-053 起另带可选字段：作品主题 `theme`、回廊设置 `gallery`、每条线的编辑器排布 `storylines[].layout`、分镜首帧 `shots[].thumbUrl`（以及 T6 加入的简介 `summary`、第二期 C1 加入的结局信息 `ending`、C2a 加入的实体图鉴段 `codex[].player`、C3 加入的图鉴自定义名称 `codexLabels`、C7 加入的回响 `shots[].echoes`（`{speaker, text, voice?}`，配音已解析成地址与时长，台词改过的不带）、C9 加入的剧情线画卷背景 `storylines[].backdrop`（`{ landscape, portrait? }` 地址，横版不可用时整条不带）、C8 加入的待机画面 `shots[].idles`（按选择卡 id，`{ clips: { url, from?, to? }[] }`，片段已解析成视频地址，拍没有视频或资产不可用的片段丢掉；选择卡本身不再带 `idle`）、第三期 E1 加入的章节 `chapters`（`{ id, title, epigraph?, coverUrl?, backdrop?, recap? }`，卷首图与背景解析成地址、取法同剧情线背景，评语带原样的 `condition` 与解析好的配音）与分镜所属章节 `shots[].chapter`，没填时不带）；`schemaVersion` 不升，旧包与旧运行时照常工作。运行时与壳层见 [architecture/runtime-and-export.md](../architecture/runtime-and-export.md)。
 
 ## 剧本文件（ADR-059）
 
@@ -92,7 +102,7 @@ Project
 
 ```json
 { "format": "actiwave.script", "schemaVersion": 1,
-  "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "codexLabels", "variables", "selection" },
+  "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "codexLabels", "variables", "selection", "chapters" },
   "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout", "backdrop" }], "shots": [Shot] }
 ```
 

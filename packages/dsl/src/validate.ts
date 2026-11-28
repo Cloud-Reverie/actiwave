@@ -3,7 +3,7 @@
  * 纯函数:API 保存路径与编辑器共用——不合法的内容进不了库,编辑器保存前红色提示。
  */
 import { displayVar, extractMentions } from "./types";
-import type { Condition, Graph, Project, Shot, VariableDecl } from "./types";
+import type { Chapter, Condition, EntityCard, Graph, Project, Shot, VariableDecl } from "./types";
 
 export interface ValidationIssue {
   /** 出错位置:表名/节点 id/边 from→to 等人话 */
@@ -239,7 +239,128 @@ export function validateProject(project: Project): ValidationIssue[] {
     }
   }
 
+  // ---------- 7. 章节(ADR-064 D5、D6):章节自身 + 分镜归章引用(覆盖检查只在发布时做,见 chapterCoverageIssues) ----------
+  issues.push(...checkChapters(project.chapters ?? [], { codex: project.codex, vars, entityNames }));
+  const chapterIds = new Set((project.chapters ?? []).map((c) => c.id));
+  for (const shot of project.shots) {
+    if (shot.chapter && !chapterIds.has(shot.chapter)) {
+      issues.push({ at: `shots.${shot.id}.chapter`, message: `所属章节 "${shot.chapter}" 不存在` });
+    }
+  }
+
   return issues;
+}
+
+/**
+ * 章节自身的校验(ADR-064):id 不重复;评语说话人须是人物;评语条件引用的变量须已声明且类型相符;
+ * 完成事件与评语里的 @ 引用须在设定集里。保存章节(修改作品接口)与 validateProject 共用。
+ */
+export function validateChapters(
+  chapters: Chapter[],
+  ctx: { codex: EntityCard[]; variables: VariableDecl[] },
+): ValidationIssue[] {
+  const vars = new Map(ctx.variables.map((v) => [varKeyOf(v.entity, v.key), v]));
+  const entityNames = new Set<string>(ctx.codex.flatMap((c) => [c.id, c.name]));
+  return checkChapters(chapters, { codex: ctx.codex, vars, entityNames });
+}
+
+function checkChapters(
+  chapters: Chapter[],
+  ctx: { codex: EntityCard[]; vars: Map<string, VariableDecl>; entityNames: Set<string> },
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const checkMentions = (text: string, at: string): void => {
+    for (const token of extractMentions(text)) {
+      if (!ctx.entityNames.has(token)) issues.push({ at, message: `@"${token}" 不在设定集中(引用实体名或 slug)` });
+    }
+  };
+  const seen = new Set<string>();
+  for (const ch of chapters) {
+    const at = `chapters.${ch.id}`;
+    if (seen.has(ch.id)) issues.push({ at, message: "章节 id 重复" });
+    seen.add(ch.id);
+    if (!ch.recap) continue;
+    checkMentions(ch.recap.event, `${at}.recap.event`);
+    ch.recap.quotes.forEach((q, i) => {
+      const qat = `${at}.recap.quotes[${i}]`;
+      const ent = ctx.codex.find((e) => e.id === q.speaker);
+      if (!ent) issues.push({ at: qat, message: `评语的说话人 "${q.speaker}" 不在设定集中` });
+      else if (ent.type !== "character") issues.push({ at: qat, message: `评语只能由人物来说("${ent.name}" 是 ${ent.type})` });
+      checkMentions(q.text, `${qat}.text`);
+      if (q.condition) {
+        walkCondition(q.condition, `${qat}.condition`, (leaf, leafPath) => {
+          checkVarRef(ctx.vars, issues, leaf.var!, leaf.value, leaf.op, leafPath, leaf.entity);
+        });
+      }
+    });
+  }
+  return issues;
+}
+
+/** 选择卡选项跳转目标(结构可达性用;不求条件) */
+function gotosIn(shot: Shot | undefined): string[] {
+  return (shot?.choices ?? []).flatMap((c) => c.options.flatMap((o) => (o.goto ? [o.goto] : [])));
+}
+
+/**
+ * 章节覆盖(ADR-064 D6):有章节的作品,每条剧情线从开始走得到的分镜都要归章。
+ * 发布时是硬错误(拦发布);草稿和试玩只作提示(创作端列出来、可跳转),所以不放进 validateProject。
+ * 没有章节的作品恒为空。
+ */
+export function chapterCoverageIssues(project: Project): ValidationIssue[] {
+  if (!project.chapters?.length) return [];
+  const shotById = new Map(project.shots.map((s) => [s.id, s]));
+  const gotosOf = (id: string) => gotosIn(shotById.get(id));
+  const issues: ValidationIssue[] = [];
+  const reported = new Set<string>();
+  for (const line of project.storylines) {
+    for (const shotId of reachableShots(line.graph, gotosOf)) {
+      const shot = shotById.get(shotId);
+      if (!shot || shot.chapter || reported.has(shotId)) continue;
+      reported.add(shotId);
+      issues.push({ at: `shots.${shotId}.chapter`, message: `分镜「${shot.title || shotId}」还没分章(有章节的作品,玩家走得到的分镜都要归章)` });
+    }
+  }
+  return issues;
+}
+
+/**
+ * 章节软警告(ADR-064 D6;不拦保存与发布):沿连线或选项跳转走向更靠前的章(倒叙)。
+ * 倒叙回去不会再出那一章的结算,提醒创作者确认是有意为之。
+ */
+export function chapterWarnings(project: Project): ValidationIssue[] {
+  const chapters = project.chapters ?? [];
+  if (chapters.length === 0) return [];
+  const order = new Map(chapters.map((c, i) => [c.id, i]));
+  const shotById = new Map(project.shots.map((s) => [s.id, s]));
+  const indexOf = (shotId: string): number | undefined => {
+    const ch = shotById.get(shotId)?.chapter;
+    return ch === undefined ? undefined : order.get(ch);
+  };
+  const label = (i: number) => `第 ${i + 1} 章「${chapters[i]!.title}」`;
+  const warnings: ValidationIssue[] = [];
+  const seen = new Set<string>();
+  const check = (from: string, to: string, at: string): void => {
+    const a = indexOf(from);
+    const b = indexOf(to);
+    if (a === undefined || b === undefined || b >= a) return;
+    const key = `${from}→${to}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    warnings.push({ at, message: `从${label(a)}连回${label(b)}(倒叙)——回去后不会再出那一章的结算,确认是有意为之` });
+  };
+  for (const line of project.storylines) {
+    const shotOfNode = new Map(line.graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [[n.id, n.shot] as const])));
+    for (const e of line.graph.edges) {
+      const from = shotOfNode.get(e.from);
+      const to = shotOfNode.get(e.to);
+      if (from && to) check(from, to, `storylines.${line.id}.edges(${e.from}→${e.to})`);
+    }
+    for (const shotId of new Set(shotOfNode.values())) {
+      for (const goto of gotosIn(shotById.get(shotId))) check(shotId, goto, `shots.${shotId}.choices`);
+    }
+  }
+  return warnings;
 }
 
 /**

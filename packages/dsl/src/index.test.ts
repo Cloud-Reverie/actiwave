@@ -16,6 +16,11 @@ import {
   EntityCard,
   characterRefOf,
   reachableShots,
+  validateChapters,
+  chapterCoverageIssues,
+  chapterWarnings,
+  Chapter,
+  MAX_CHAPTERS,
   type Project as ProjectT,
 } from "./index";
 
@@ -489,6 +494,126 @@ describe("结局信息(ADR-063)", () => {
     expect(Shot.safeParse({ ...base, ending: { hint: "字".repeat(61) } }).success).toBe(false);
     expect(Shot.safeParse({ ...base, ending: { tone: "sad" } }).success).toBe(false);
     expect(Shot.safeParse({ ...base, ending: { tone: "neutral", hint: "字".repeat(60) } }).success).toBe(true);
+  });
+});
+
+describe("章节(ADR-064)", () => {
+  /** 两章:开场一章,两个结局二章;有一句带条件的评语 */
+  const chaptered = (): ProjectT => {
+    const p = validProject();
+    p.chapters = [
+      { id: "ch1", title: "雾起", epigraph: "那年冬天,外滩起了雾。" },
+      {
+        id: "ch2",
+        title: "雾散",
+        recap: {
+          event: "你查清了委托的来历",
+          quotes: [
+            { speaker: "hero", text: "这案子不简单。", condition: { var: "sawClue", op: "eq", value: true } },
+            { speaker: "hero", text: "就这样吧。" },
+          ],
+        },
+      },
+    ];
+    for (const s of p.shots) s.chapter = s.id === "s1" ? "ch1" : "ch2";
+    return p;
+  };
+
+  it("章节齐全、分镜都归章 → 无错误、无覆盖问题、无警告", () => {
+    const p = chaptered();
+    expect(validateProject(p)).toEqual([]);
+    expect(chapterCoverageIssues(p)).toEqual([]);
+    expect(chapterWarnings(p)).toEqual([]);
+  });
+
+  it("没有章节的作品:覆盖检查与警告恒为空", () => {
+    const p = validProject();
+    expect(chapterCoverageIssues(p)).toEqual([]);
+    expect(chapterWarnings(p)).toEqual([]);
+  });
+
+  it("分镜指向不存在的章、章节 id 重复 → 报错", () => {
+    const p = chaptered();
+    p.shots[0]!.chapter = "ch9";
+    p.chapters!.push({ id: "ch1", title: "重复" });
+    const msgs = validateProject(p).map((i) => `${i.at}:${i.message}`);
+    expect(msgs).toContain("chapters.ch1:章节 id 重复");
+    expect(msgs).toContain('shots.s1.chapter:所属章节 "ch9" 不存在');
+  });
+
+  it("评语说话人须是设定集里的人物;条件变量须已声明且类型相符;@ 引用须存在", () => {
+    const quotes = [
+      { speaker: "office", text: "……" },
+      { speaker: "ghost", text: "……" },
+      { speaker: "hero", text: "……", condition: { var: "nope", op: "eq" as const, value: 1 } },
+      { speaker: "hero", text: "……", condition: { var: "hp", op: "eq" as const, value: "高" } },
+      { speaker: "hero", text: "见过 @nobody" },
+    ];
+    const issues = validateChapters([{ id: "ch1", title: "一", recap: { event: "完成", quotes } }], {
+      codex: validProject().codex,
+      variables: validProject().variables,
+    }).map((i) => `${i.at}:${i.message}`);
+    expect(issues).toEqual([
+      expect.stringContaining('chapters.ch1.recap.quotes[0]:评语只能由人物来说("事务所" 是 scene)'),
+      expect.stringContaining('chapters.ch1.recap.quotes[1]:评语的说话人 "ghost" 不在设定集中'),
+      expect.stringContaining('chapters.ch1.recap.quotes[2].condition:引用了未声明的变量 "nope"'),
+      expect.stringContaining("chapters.ch1.recap.quotes[3].condition:比较值类型(string)"),
+      expect.stringContaining('chapters.ch1.recap.quotes[4].text:@"nobody" 不在设定集中'),
+    ]);
+  });
+
+  it("有章节时可达分镜没分章 → 覆盖问题(发布才拦),validateProject 不报", () => {
+    const p = chaptered();
+    delete p.shots.find((s) => s.id === "s_end_bad")!.chapter;
+    expect(validateProject(p)).toEqual([]);
+    expect(chapterCoverageIssues(p)).toEqual([
+      { at: "shots.s_end_bad.chapter", message: expect.stringContaining("分镜「遗憾离场」还没分章") },
+    ]);
+  });
+
+  it("不可达的分镜不要求分章;只靠选项跳到的分镜要求", () => {
+    const p = chaptered();
+    p.shots.push(Shot.parse({ id: "s_loose", intent: "", beats: [{ id: "b_l", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] }));
+    expect(chapterCoverageIssues(p)).toEqual([]);
+    p.storylines[0]!.graph.nodes.push({ id: "n_x", kind: "shot", shot: "s_loose" });
+    p.storylines[0]!.graph.edges.push({ from: "n_x", to: "n_bad" });
+    p.shots[0]!.choices = [
+      { id: "c1", anchorBeat: "b_s1_2", narration: "", options: [{ id: "o1", label: "追", effects: [], goto: "s_loose" }, { id: "o2", label: "留", effects: [] }] },
+    ];
+    expect(chapterCoverageIssues(p).map((i) => i.at)).toEqual(["shots.s_loose.chapter"]);
+  });
+
+  it("沿连线或选项跳转走回更靠前的章 → 警告(倒叙),不进 validateProject", () => {
+    const p = chaptered();
+    p.storylines[0]!.graph.nodes.push({ id: "n_back", kind: "shot", shot: "s_back" });
+    p.storylines[0]!.graph.edges.push({ from: "n_s1", to: "n_back" }, { from: "n_back", to: "n_bad" });
+    p.shots.push(Shot.parse({ id: "s_back", title: "回忆", chapter: "ch2", intent: "", beats: [{ id: "b_k", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] }));
+    expect(chapterWarnings(p)).toEqual([]);
+    // 改成二章 → 一章:回忆在二章,跳回开场所在的一章
+    p.shots.find((s) => s.id === "s_back")!.choices = [
+      { id: "c1", anchorBeat: "b_k", narration: "", options: [{ id: "o1", label: "回到开场", effects: [], goto: "s1" }, { id: "o2", label: "走", effects: [] }] },
+    ];
+    const w = chapterWarnings(p);
+    expect(w).toEqual([{ at: "shots.s_back.choices", message: expect.stringContaining("从第 2 章「雾散」连回第 1 章「雾起」(倒叙)") }]);
+    expect(validateProject(p)).toEqual([]);
+  });
+
+  it("schema:章名 ≤ 40 字、题记 ≤ 120 字、事件 ≤ 60 字、评语 1～12 句、最多 30 章;结局可关结算", () => {
+    expect(Chapter.safeParse({ id: "ch1", title: "字".repeat(41) }).success).toBe(false);
+    expect(Chapter.safeParse({ id: "ch1", title: "一", epigraph: "字".repeat(121) }).success).toBe(false);
+    expect(Chapter.safeParse({ id: "ch1", title: "一", recap: { event: "字".repeat(61), quotes: [{ speaker: "hero", text: "嗯" }] } }).success).toBe(false);
+    expect(Chapter.safeParse({ id: "ch1", title: "一", recap: { event: "完", quotes: [] } }).success).toBe(false);
+    const q = { speaker: "hero", text: "嗯" };
+    expect(Chapter.safeParse({ id: "ch1", title: "一", recap: { event: "完", quotes: Array(13).fill(q) } }).success).toBe(false);
+    expect(Chapter.safeParse({ id: "ch1", title: "一", recap: { event: "完", quotes: Array(12).fill(q) } }).success).toBe(true);
+    expect(Chapter.safeParse({ id: "ch1", title: "一", extra: 1 }).success).toBe(false);
+    const p = validProject();
+    const many = Array.from({ length: MAX_CHAPTERS + 1 }, (_, i) => ({ id: `ch${i + 10}`, title: `${i}` }));
+    expect(Project.safeParse({ ...p, chapters: many }).success).toBe(false);
+    expect(Project.safeParse({ ...p, chapters: many.slice(0, MAX_CHAPTERS) }).success).toBe(true);
+    const base = { id: "s_t", intent: "", beats: [{ id: "b_t", durationMs: 1000, description: "", shotSize: "中景", cameraMove: "固定" }] };
+    expect(Shot.safeParse({ ...base, ending: { recap: false } }).success).toBe(true);
+    expect(Shot.safeParse({ ...base, chapter: "第一章" }).success).toBe(false);
   });
 });
 

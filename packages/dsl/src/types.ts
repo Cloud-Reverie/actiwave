@@ -420,6 +420,8 @@ export const ShotEnding = z
     tone: z.enum(ENDING_TONE_VALUES).optional(),
     hint: z.string().max(60).optional(),
     hintShot: EntityId.optional(),
+    /** 结局后出不出本章结算(ADR-064 D7):缺省出;false = 这个结局后不出(早期坏结局之类) */
+    recap: z.boolean().optional(),
   })
   .strict();
 export type ShotEnding = z.infer<typeof ShotEnding>;
@@ -451,6 +453,8 @@ export const Shot = z
     ending: ShotEnding.optional(),
     /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,1～3 条);加性字段,不升 SCHEMA_VERSION */
     echoes: z.array(ShotEcho).min(1).max(MAX_ECHOES).optional(),
+    /** 所属章节(ADR-064 D5):指向 Project.chapters 的 id;没有章节的作品不填。加性字段,不升 SCHEMA_VERSION */
+    chapter: EntityId.optional(),
     beats: z.array(Beat).min(1),
     /** 交互选择卡(ADR-023):anchorBeat 指向本镜 beats 的 id */
     choices: z.array(ChoiceCard).default([]),
@@ -526,6 +530,51 @@ export const BACKDROP_SIZE = {
 } as const;
 export type BackdropOrientation = keyof typeof BACKDROP_SIZE;
 
+// ---------- 章节(ADR-064) ----------
+
+/**
+ * 章节结算里的一句评语(ADR-064 D8):speaker 须是人物;condition 结构同选项出现条件(ADR-057),
+ * 满足的优先挑中;配音结构同回响(ADR-058):voice.text 是生成时的台词原文,与 text 不一致时播放器不播。
+ */
+export const RecapQuote = z
+  .object({
+    speaker: EntityId,
+    text: z.string().min(1).max(120),
+    condition: Condition.optional(),
+    voice: z.object({ asset: AssetRef, text: z.string().max(2000) }).optional(),
+  })
+  .strict();
+export type RecapQuote = z.infer<typeof RecapQuote>;
+export const MAX_RECAP_QUOTES = 12;
+/** 结算页一次最多显示几句(D8:有条件且满足的优先,每个说话人一句) */
+export const RECAP_SHOWN_QUOTES = 3;
+
+/** 章节结算(ADR-064 D8):完成事件 + 评语池;没写结算的章不出结算页 */
+export const ChapterRecap = z
+  .object({
+    event: z.string().min(1).max(60),
+    quotes: z.array(RecapQuote).min(1).max(MAX_RECAP_QUOTES),
+  })
+  .strict();
+export type ChapterRecap = z.infer<typeof ChapterRecap>;
+
+/**
+ * 章节(ADR-064 D5):作品级有序列表,顺序即章序(第 N 章 = 第 N 项);分镜经 Shot.chapter 归章。
+ * cover 是回廊章节列表的卷首图(缺省取本章第一幕首帧);backdrop 是本章画卷背景(D9,优先于剧情线的)。
+ */
+export const Chapter = z
+  .object({
+    id: EntityId,
+    title: z.string().min(1).max(40),
+    epigraph: z.string().max(120).optional(),
+    cover: AssetRef.optional(),
+    backdrop: StorylineBackdrop.optional(),
+    recap: ChapterRecap.optional(),
+  })
+  .strict();
+export type Chapter = z.infer<typeof Chapter>;
+export const MAX_CHAPTERS = 30;
+
 /** 选角卡候选行:人物实体(立绘取 visual 槽位)+ 简介(缺省用实体卡 profile)+ 绑定的剧情流 */
 export const SelectionCandidate = z.object({
   character: EntityId,
@@ -583,6 +632,8 @@ export const Project: z.ZodType<Project> = z
     /** 剧情流(ADR-028):旧版顶层 graph 读时归一化包成单条默认线(见 normalize.ts) */
     storylines: z.array(Storyline).default([]),
     shots: z.array(Shot).default([]),
+    /** 章节(ADR-064):没有章节的作品不填;加性字段,不升 SCHEMA_VERSION */
+    chapters: z.array(Chapter).max(MAX_CHAPTERS).optional(),
   })
   .strict();
 export interface Project {
@@ -595,4 +646,5 @@ export interface Project {
   selection?: ProjectSelection;
   storylines: Storyline[];
   shots: Shot[];
+  chapters?: Chapter[];
 }

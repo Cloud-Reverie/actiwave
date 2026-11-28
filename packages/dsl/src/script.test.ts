@@ -159,6 +159,77 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(filtered.ok && filtered.warnings).toEqual([{ path: "shots[1].echoes[0].voice", message: "资产 v-2 不在这个作品里,已去掉引用" }]);
   });
 
+  it("章节(ADR-064)随剧本往返:评语说话人与条件实体写名称;分镜归章;资产不属于目标作品时去掉", () => {
+    const src = sample();
+    src.chapters = [
+      { id: "ch1", title: "登船", epigraph: "鹦鹉螺号", cover: { assetId: "a-1" }, backdrop: { landscape: { assetId: "a-1" }, portrait: { assetId: "p-9" } } },
+      {
+        id: "ch2",
+        title: "抉择",
+        cover: { assetId: "c-9" },
+        recap: {
+          event: "你在甲板上做了选择",
+          quotes: [
+            { speaker: "nemo", text: "你信我。", condition: { var: "trust", entity: "nemo", op: "gte", value: 1 }, voice: { asset: { assetId: "v-1" }, text: "你信我。" } },
+            { speaker: "nemo", text: "再会。", voice: { asset: { assetId: "v-3" }, text: "再会。" } },
+          ],
+        },
+      },
+    ];
+    src.shots[0]!.chapter = "ch1";
+    src.shots[1]!.chapter = "ch2";
+    src.shots[2]!.chapter = "ch2";
+    src.shots[2]!.ending = { recap: false };
+    const f: ScriptFile = {
+      ...fileOf(src),
+    };
+    f.project.chapters = exportScript({ project: { ...f.project, chapters: src.chapters }, codex: src.codex, storylines: [], shots: [] }).project.chapters;
+    const quote0 = f.project.chapters![1]!.recap!.quotes[0]!;
+    expect(quote0.speaker).toBe("尼摩");
+    expect(quote0.condition).toEqual({ var: "trust", entity: "尼摩", op: "gte", value: 1 });
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok && r.project).toEqual(src);
+    expect(r.ok && r.info.chapters).toEqual(src.chapters);
+    const filtered = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: new Set(["a-1", "v-1"]) });
+    expect(filtered.ok && filtered.project.chapters).toEqual([
+      { id: "ch1", title: "登船", epigraph: "鹦鹉螺号", cover: { assetId: "a-1" }, backdrop: { landscape: { assetId: "a-1" } } },
+      {
+        id: "ch2",
+        title: "抉择",
+        recap: {
+          event: "你在甲板上做了选择",
+          quotes: [
+            { speaker: "nemo", text: "你信我。", condition: { var: "trust", entity: "nemo", op: "gte", value: 1 }, voice: { asset: { assetId: "v-1" }, text: "你信我。" } },
+            { speaker: "nemo", text: "再会。" },
+          ],
+        },
+      },
+    ]);
+    expect(filtered.ok && filtered.warnings.map((w) => w.path)).toEqual([
+      "project.chapters[0].backdrop.portrait",
+      "project.chapters[1].cover",
+      "project.chapters[1].recap.quotes[1].voice",
+    ]);
+  });
+
+  it("章节:缺 id 自动补;分镜指向不存在的章、评语说话人不是人物 → 整体不受理;结构错误报文件位置", () => {
+    const src = sample();
+    const f = fileOf(src);
+    f.project.chapters = [{ title: "无名" } as never];
+    const r = importScript(JSON.parse(JSON.stringify(f)), { newId: (p) => `${p}_auto` });
+    expect(r.ok && r.project.chapters).toEqual([{ id: "ch_auto", title: "无名" }]);
+    f.shots[0]!.chapter = "ch9";
+    f.project.chapters = [{ id: "ch1", title: "一", recap: { event: "完", quotes: [{ speaker: "海", text: "……" }] } }];
+    const bad = importScript(JSON.parse(JSON.stringify(f)));
+    expect(!bad.ok && bad.issues.map((i) => i.message)).toEqual([
+      expect.stringContaining("评语只能由人物来说"),
+      expect.stringContaining('所属章节 "ch9" 不存在'),
+    ]);
+    f.project.chapters = [{ id: "ch1", title: "" }];
+    const shape = importScript(JSON.parse(JSON.stringify(f)));
+    expect(!shape.ok && shape.issues[0]!.path).toBe("project.chapters[0].title");
+  });
+
   it("画卷背景(ADR-063 C9)随剧情线往返;横版不属于目标作品时整个去掉,竖版不属于时只去掉竖版;格式不对整体不受理", () => {
     const f = fileOf(sample());
     f.storylines[0]!.backdrop = { landscape: { assetId: "a-1" }, portrait: { assetId: "p-9" } };
