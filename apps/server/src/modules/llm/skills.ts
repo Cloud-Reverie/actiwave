@@ -490,7 +490,7 @@ export const SKILLS: Record<string, SkillDef> = {
         desc:
           "恰好 1 套候选,按「本次方向」设计(另外两个方向由其他请求负责,不要写)。" +
           "这一套含 name、reason、keywords、mode(light/dark)、palette、frame、plaque、track{style,meander}、ending、marker、texture、font,可选 ornament 与 player;" +
-          "player 是播放器版式(title 主菜单、subtitle 字幕、choices 选项、button 按钮、ending 结局页),只从清单里选,拿不准就省略整个 player,按纹样包的默认版式;" +
+          "player 是播放器版式(title 主菜单、subtitle 字幕、choices 选项、button 按钮、panel 面板底板、ending 结局页),只从清单里选,拿不准就省略整个 player,按纹样包的默认版式;" +
           "palette 必须恰好包含六个键,值均为 #rrggbb:bg 舞台底色、ink 文字色、primary 主色(路线与当前位置)、exit 出口色(通往其他剧情线)、idle 闲置色(未走过的路线)、accent 强调色(条件闸与结局点缀);" +
           "形状与纹理只能从给定清单里选。色板要求:ink 与 bg 对比度至少 4.5:1;primary 在 bg 上醒目,且不要用接近错误红(#bd3547)的红色;" +
           "有封面基线色板时,至少一套从中取色。",

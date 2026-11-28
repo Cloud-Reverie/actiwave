@@ -27,7 +27,7 @@ import { LocaleContext, stringsFor, type PlayerLocale } from "./i18n";
 import { EndScreen } from "./screens/end";
 import { GameScreen } from "./screens/game";
 import { PlayerKitContext, useAdoptedBundle, useResolvedKit } from "./screens/registry";
-import { SettingsScreen } from "./screens/settings";
+import { ExitConfirm, SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
 import { useBundleFont } from "./fonts";
@@ -85,6 +85,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
   const t = useMemo(() => stringsFor(activeLocale), [activeLocale]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 游戏中点关闭：先确认（B1） */
+  const [exitAsk, setExitAsk] = useState(false);
+  const cancelExit = useCallback(() => setExitAsk(false), []);
   const storage = useMemo(
     () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
     [saveStorage, bundle.meta.title],
@@ -365,7 +368,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const webFont = useBundleFont(bundle.fonts);
   const s = usePlayerStyles(bundle.theme, layout.compact, webFont);
   const kit = useResolvedKit(bundle.theme, frozenKit);
-  const skinInfo = usePlayerSkinInfo(bundle.theme);
+  const skinInfo = usePlayerSkinInfo(bundle.theme, webFont);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
   const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
   const lightTheme = bundle.theme?.mode === "light";
@@ -449,10 +452,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           autoPlay={autoPlay}
           onToggleAuto={() => setAutoPlay((a) => !a)}
           onToggleMute={() => updatePrefs({ muted: !muted })}
-          suspended={settingsOpen}
+          suspended={settingsOpen || exitAsk}
           voiceVolume={prefs.voiceVolume}
           onSettings={() => setSettingsOpen(true)}
-          onExit={rewatch ? endRewatch : onExit}
+          onExit={rewatch ? endRewatch : onExit ? () => setExitAsk(true) : undefined}
           onGallery={galleryOn && !rewatch ? openGallery : undefined}
           onAdvance={() => send({ type: "ADVANCE" })}
           onVoiceActive={setVoiceActive}
@@ -469,6 +472,15 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           endings={endingItems}
           summary={bundle.shots[view.cmd.endingShot]?.summary}
           onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
+        />
+      ) : null}
+      {exitAsk && onExit ? (
+        <ExitConfirm
+          onCancel={cancelExit}
+          onConfirm={() => {
+            setExitAsk(false);
+            onExit();
+          }}
         />
       ) : null}
       {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}

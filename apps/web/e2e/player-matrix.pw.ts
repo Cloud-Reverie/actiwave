@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、对白、选择卡、结局、回廊六个画面，另有一张选角画面（cast=1）。
+ * 播放器截图矩阵（播放器皮肤执行计划 A0）：主题 × 尺寸 × 语言，每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，另有一张选角画面（cast=1）。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -20,8 +20,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊" },
-  en: { start: "Start", gallery: "Story Gallery" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏" },
+  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -68,9 +68,22 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
         await shoot(page, `${id}-narration`, failures);
 
+        // 设置页（Esc 开关）与退出确认（B1：底板随 player.panel）
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shoot(page, `${id}-settings`, failures);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+
         await advance(page);
         await settle(page);
         await shoot(page, `${id}-dialogue`, failures);
+
+        await page.getByRole("button", { name: "✕" }).click();
+        await expect(page.getByRole("alertdialog")).toBeVisible();
+        await shoot(page, `${id}-exit`, failures);
+        await page.getByRole("button", { name: LABEL[lang].keepPlaying, exact: true }).click();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
         await advance(page);
         await expect(page.getByRole("button", { name: "随她上楼" })).toBeVisible();

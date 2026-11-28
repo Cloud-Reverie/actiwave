@@ -6,6 +6,7 @@ import type { PlayerPrefs } from "../prefs";
 import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
+import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 设置页的数据（所有版式共用） */
@@ -37,7 +38,7 @@ function VolumeRow({ label, value, onChange }: { label: string; value: number; o
 function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
   const s = useS();
   const t = useStrings();
-  const panel = useRef<HTMLDivElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
   const preview = useIsPreview();
   useEffect(() => {
     if (!preview) panel.current?.querySelector<HTMLElement>("input,button")?.focus();
@@ -48,43 +49,109 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
   ];
   return (
     <div style={s.settingsOverlay} onClick={onClose}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={t.settings} style={s.settingsPanel} onClick={(e) => e.stopPropagation()}>
-        <h2 style={s.settingsTitle}>{t.settings}</h2>
-        <VolumeRow label={t.bgmVolume} value={prefs.bgmVolume} onChange={(v) => onChange({ bgmVolume: v })} />
-        <VolumeRow label={t.voiceVolume} value={prefs.voiceVolume} onChange={(v) => onChange({ voiceVolume: v })} />
-        <div style={s.settingsRow}>
-          <span style={s.settingsLabel}>{t.mute}</span>
-          <button type="button" role="switch" aria-checked={prefs.muted} aria-label={t.mute} style={prefs.muted ? s.settingsToggleOn : s.settingsToggle} onClick={() => onChange({ muted: !prefs.muted })}>
-            {prefs.muted ? t.on : t.off}
-          </button>
-        </div>
-        <div style={s.settingsRow} role="radiogroup" aria-label={t.language}>
-          <span style={s.settingsLabel}>{t.language}</span>
-          {langs.map((l) => (
-            <button key={l.id} type="button" role="radio" aria-checked={locale === l.id} style={locale === l.id ? s.settingsToggleOn : s.settingsToggle} onClick={() => onChange({ locale: l.id })}>
-              {l.label}
-            </button>
-          ))}
-        </div>
-        <h3 style={s.settingsSub}>{t.shortcuts}</h3>
-        <dl style={s.settingsKeys}>
-          {[
-            [t.keySpace, t.keyPause],
-            [t.keyArrows, t.keySeek],
-            [t.keyEsc, t.keyMenu],
-          ].map(([k, v]) => (
-            <div key={k} style={s.settingsKeyRow}>
-              <dt style={s.settingsKey}>{k}</dt>
-              <dd style={s.settingsKeyText}>{v}</dd>
+      <PlayerPanel
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.settings}
+        style={s.settingsPanel}
+        glassStyle={s.settingsGlass}
+        bodyStyle={s.settingsBody}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {(p) => (
+          <>
+            <h2 style={p.settingsTitle}>{t.settings}</h2>
+            <VolumeRow label={t.bgmVolume} value={prefs.bgmVolume} onChange={(v) => onChange({ bgmVolume: v })} />
+            <VolumeRow label={t.voiceVolume} value={prefs.voiceVolume} onChange={(v) => onChange({ voiceVolume: v })} />
+            <div style={p.settingsRow}>
+              <span style={p.settingsLabel}>{t.mute}</span>
+              <button type="button" role="switch" aria-checked={prefs.muted} aria-label={t.mute} style={prefs.muted ? p.settingsToggleOn : p.settingsToggle} onClick={() => onChange({ muted: !prefs.muted })}>
+                {prefs.muted ? t.on : t.off}
+              </button>
             </div>
-          ))}
-        </dl>
-        <div style={s.settingsActions}>
-          <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} onClick={onClose}>
-            {t.close}
-          </PlayerButton>
-        </div>
-      </div>
+            <div style={p.settingsRow} role="radiogroup" aria-label={t.language}>
+              <span style={p.settingsLabel}>{t.language}</span>
+              {langs.map((l) => (
+                <button key={l.id} type="button" role="radio" aria-checked={locale === l.id} style={locale === l.id ? p.settingsToggleOn : p.settingsToggle} onClick={() => onChange({ locale: l.id })}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <h3 style={p.settingsSub}>{t.shortcuts}</h3>
+            <dl style={p.settingsKeys}>
+              {[
+                [t.keySpace, t.keyPause],
+                [t.keyArrows, t.keySeek],
+                [t.keyEsc, t.keyMenu],
+              ].map(([k, v]) => (
+                <div key={k} style={p.settingsKeyRow}>
+                  <dt style={p.settingsKey}>{k}</dt>
+                  <dd style={p.settingsKeyText}>{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <div style={p.settingsActions}>
+              <PlayerButton state="primary" roundedStyle={{ ...p.menuBtn, ...p.primaryBtn }} shapedStyle={p.sealBtn!} onClick={onClose}>
+                {t.close}
+              </PlayerButton>
+            </div>
+          </>
+        )}
+      </PlayerPanel>
+    </div>
+  );
+}
+
+/**
+ * 退出确认（B1）：游戏中点关闭时先问一句；存档每拍自动写，所以只是提醒进度还在。
+ * 不分版式，底板随 player.panel。Esc、点面板外都等于「继续游戏」。
+ */
+export function ExitConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  const s = useS();
+  const t = useStrings();
+  const panel = useRef<HTMLElement | null>(null);
+  const preview = useIsPreview();
+  useEffect(() => {
+    if (!preview) panel.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [preview]);
+  useEffect(() => {
+    if (preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [preview, onCancel]);
+  return (
+    <div style={s.settingsOverlay} onClick={onCancel}>
+      <PlayerPanel
+        ref={panel}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={t.exitConfirm}
+        style={s.confirmPanel}
+        glassStyle={s.settingsGlass}
+        bodyStyle={s.confirmBody}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {(p) => (
+          <>
+            <h2 style={p.confirmTitle}>{t.exitConfirm}</h2>
+            <p style={p.confirmNote}>{t.exitConfirmNote}</p>
+            <div style={p.confirmActions}>
+              <PlayerButton state="primary" roundedStyle={{ ...p.menuBtn, ...p.primaryBtn, ...p.confirmBtn }} shapedStyle={p.sealBtn!} onClick={onCancel}>
+                {t.keepPlaying}
+              </PlayerButton>
+              <PlayerButton state="normal" roundedStyle={{ ...p.menuBtn, ...p.confirmBtn }} shapedStyle={p.sealBtn!} onClick={onConfirm}>
+                {t.exit}
+              </PlayerButton>
+            </div>
+          </>
+        )}
+      </PlayerPanel>
     </div>
   );
 }

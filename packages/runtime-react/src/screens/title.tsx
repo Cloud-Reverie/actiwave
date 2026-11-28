@@ -6,6 +6,7 @@ import { fill, useStrings } from "../i18n";
 import { useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
 import { PlayerButton } from "./button";
+import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 标题画面的数据（所有版式共用） */
@@ -35,35 +36,39 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
   return (
     <div style={{ ...s.layer, ...s.titleLayer }}>
       <Cover meta={meta} />
-      <div style={s.titlePanel}>
-        <h1 style={s.gameTitle}>{meta.title}</h1>
-        {meta.synopsis ? <p style={s.synopsis}>{meta.synopsis}</p> : null}
-        <div style={s.menu}>
-          <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onStart}>
-            {t.start}
-          </button>
-          {hasSave ? (
-            <button type="button" style={s.menuBtn} onClick={onLoad}>
-              {t.load}
-            </button>
-          ) : null}
-          {onGallery ? (
-            <button type="button" style={s.menuBtn} onClick={onGallery}>
-              {t.gallery}
-            </button>
-          ) : null}
-          {onSettings ? (
-            <button type="button" style={s.menuBtn} onClick={onSettings}>
-              {t.settings}
-            </button>
-          ) : null}
-          {onExit ? (
-            <button type="button" style={s.menuBtn} onClick={onExit}>
-              {t.exit}
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <PlayerPanel style={s.titlePanel} glassStyle={s.titlePanelGlass} bodyStyle={s.titlePanelBody}>
+        {(p) => (
+          <>
+            <h1 style={p.gameTitle}>{meta.title}</h1>
+            {meta.synopsis ? <p style={p.synopsis}>{meta.synopsis}</p> : null}
+            <div style={p.menu}>
+              <button type="button" style={{ ...p.menuBtn, ...p.primaryBtn }} onClick={onStart}>
+                {t.start}
+              </button>
+              {hasSave ? (
+                <button type="button" style={p.menuBtn} onClick={onLoad}>
+                  {t.load}
+                </button>
+              ) : null}
+              {onGallery ? (
+                <button type="button" style={p.menuBtn} onClick={onGallery}>
+                  {t.gallery}
+                </button>
+              ) : null}
+              {onSettings ? (
+                <button type="button" style={p.menuBtn} onClick={onSettings}>
+                  {t.settings}
+                </button>
+              ) : null}
+              {onExit ? (
+                <button type="button" style={p.menuBtn} onClick={onExit}>
+                  {t.exit}
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
+      </PlayerPanel>
     </div>
   );
 }

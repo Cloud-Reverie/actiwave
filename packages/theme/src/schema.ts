@@ -84,6 +84,8 @@ const PLAYER_READY_DEFAULT = {
   badge: { values: PLAYER_BADGES, pack: true },
   // A7：结局页
   ending: { values: PLAYER_ENDING_LAYOUTS },
+  // B1：面板底板（设置、退出确认、回廊卡片、选角卡、经典标题面板）
+  panel: { values: PLAYER_PANELS },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

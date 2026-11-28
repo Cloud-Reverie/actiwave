@@ -20,7 +20,10 @@ export function galleryStyles({ t, veil, glass, hl }: StyleKit): Styles {
     galLegend: { position: "absolute", left: safe.left("16px"), bottom: 176, zIndex: 2, display: "flex", gap: 12, padding: "6px 12px", borderRadius: 10, fontSize: 11, color: t.inkSoft, background: veil(0.6), backdropFilter: "blur(6px)" },
     galLegendItem: { display: "inline-flex", alignItems: "center", gap: 6 },
 
-    galCard: { position: "absolute", top: safe.top("72px"), right: safe.right("16px"), width: 360, maxHeight: "calc(100% - 72px - 176px)", overflowY: "auto", zIndex: 3, padding: 16, borderRadius: 16, background: veil(0.86), border: `1px solid ${glass(0.16)}`, boxShadow: `0 16px 48px ${t.shadow}`, backdropFilter: "blur(14px)", display: "flex", flexDirection: "column", gap: 12 },
+    // 详情卡与竖屏抽屉走 PlayerPanel（B1）：外层定位、glass 底板、内容区排版三份，glass 时合并即改版前的样子
+    galCard: { position: "absolute", top: safe.top("72px"), right: safe.right("16px"), width: 360, maxHeight: "calc(100% - 72px - 176px)", zIndex: 3 },
+    galCardGlass: { borderRadius: 16, background: veil(0.86), border: `1px solid ${glass(0.16)}`, boxShadow: `0 16px 48px ${t.shadow}`, backdropFilter: "blur(14px)" },
+    galCardBody: { overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 },
     galThumbBox: { position: "relative", aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: glass(0.08), display: "flex", alignItems: "center", justifyContent: "center", color: t.inkMute, fontSize: 32 },
     galThumb: { width: "100%", height: "100%", objectFit: "cover" },
     galThumbVeiled: { filter: "blur(14px) brightness(.55)", transform: "scale(1.15)" },
@@ -53,7 +56,9 @@ export function galleryStyles({ t, veil, glass, hl }: StyleKit): Styles {
     galProgress: { flex: "none", width: 250, display: "flex", gap: 12, alignItems: "center", padding: "10px 14px", borderRadius: 12, background: veil(0.6), border: `1px solid ${glass(0.14)}` },
 
     galDim: { position: "absolute", inset: 0, zIndex: 4, background: alpha("#000000", 0.45) },
-    galDrawer: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 5, maxHeight: "74%", overflowY: "auto", padding: `10px 16px ${safe.bottom("16px")}`, borderRadius: "18px 18px 0 0", background: veil(0.96), boxShadow: `0 -12px 40px ${t.shadow}`, display: "flex", flexDirection: "column", gap: 12 },
+    galDrawer: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 5, maxHeight: "74%" },
+    galDrawerGlass: { borderRadius: "18px 18px 0 0", background: veil(0.96), boxShadow: `0 -12px 40px ${t.shadow}` },
+    galDrawerBody: { overflowY: "auto", padding: `10px 16px ${safe.bottom("16px")}`, display: "flex", flexDirection: "column", gap: 12 },
     galGrip: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, background: glass(0.3) },
   };
 }

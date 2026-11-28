@@ -26,7 +26,7 @@ export const AI_THEME_DIRECTIONS = [
  * AI 可以一并挑的播放器版式（ADR-061，A11）：只开放有多个已实现取值、且与气质相关的槽位。
  * 取值清单在提示词里按就绪闸门实时列出（themeCatalogText），schema 只收字符串，非法或未实现的丢弃。
  */
-export const AI_PLAYER_SLOTS = ["title", "subtitle", "choices", "button", "ending"] as const satisfies readonly PlayerSlot[];
+export const AI_PLAYER_SLOTS = ["title", "subtitle", "choices", "button", "panel", "ending"] as const satisfies readonly PlayerSlot[];
 
 export const AiThemeCandidateSchema = z.object({
   name: z.string().describe("主题名，2~6 个汉字"),
@@ -56,6 +56,7 @@ export const AiThemeCandidateSchema = z.object({
       subtitle: z.string().optional().describe("字幕版式"),
       choices: z.string().optional().describe("选项版式"),
       button: z.string().optional().describe("按钮形状"),
+      panel: z.string().optional().describe("面板底板（设置、弹窗、卡片）"),
       ending: z.string().optional().describe("结局页版式"),
     })
     .optional()

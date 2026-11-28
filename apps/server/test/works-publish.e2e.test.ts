@@ -261,7 +261,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     const { theme, skin } = bundle.json().bundle;
     expect(theme).toMatchObject({ ornament: "tang-palace", plaque: "tang-cloud", id: "t_original00000000" });
     // 发布包冻结的是已实现的版式(ADR-061 补充七):唐·宫阙的套装里 A5～A7 已上线的槽位生效,面板(scroll)还没实现,仍是现状
-    expect(skin.kit).toMatchObject({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "glass", badge: "tang-plum", ending: "seal" });
+    expect(skin.kit).toMatchObject({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
     expect(skin.pack).toMatchObject({ id: "tang-palace", version: 1 });
     expect(skin.pack.plaques["tang-cloud"]).toBeTruthy();
     expect(skin.pack.badges["tang-plum"]).toBeTruthy();

@@ -12,6 +12,7 @@ import { buildScrollModel, computeDepth, type ChoiceEdge, type ScrollModel } fro
 import { DEFAULT_THEME, normalizeTheme } from "@actiwave/theme";
 import { ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
+import { PlayerPanel } from "./screens/panel";
 import { choiceEdgesOf, nodeOfShot } from "./story";
 import type { Styles } from "./player-styles";
 
@@ -151,10 +152,10 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const reached = new Set(progress.endings.map((e) => e.shot));
   const reachedHere = view.endings.filter((e) => reached.has(e.shotId)).length;
 
-  const detail = selectedNode && selectedNode.kind !== "start" ? (
+  const detail = (ps: Styles) => selectedNode && selectedNode.kind !== "start" ? (
     <SceneDetail
       key={selectedNode.id}
-      s={s}
+      s={ps}
       t={t}
       bundle={bundle}
       progress={progress}
@@ -170,7 +171,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
 
   const mapInset = portrait
     ? { top: 118, bottom: 150, left: 0, right: 0 }
-    : { top: 72, bottom: 164, left: 0, right: detail ? 392 : 0 };
+    : { top: 72, bottom: 164, left: 0, right: selectedNode ? 392 : 0 };
 
   return (
     <ScrollLabelsContext.Provider value={scrollLabels}>
@@ -192,15 +193,23 @@ export function GalleryScreen(props: GalleryScreenProps) {
       </div>
       <TopBar s={s} t={t} bundle={bundle} lineId={line.id} onLine={(id) => { setLineId(id); setSelected(null); }} view={view} reachedHere={reachedHere} canContinue={canContinue} portrait={portrait} onBack={onBack} onContinue={onContinue} />
       {!portrait && <Legend s={s} t={t} />}
-      {!portrait && detail ? <div style={s.galCard}>{detail}</div> : null}
+      {!portrait && selectedNode ? (
+        <PlayerPanel variant="card" style={s.galCard} glassStyle={s.galCardGlass} bodyStyle={s.galCardBody}>
+          {detail}
+        </PlayerPanel>
+      ) : null}
       <EndingStrip s={s} t={t} bundle={bundle} view={view} reached={reached} spoiler={spoiler} portrait={portrait} onPick={(id) => setSelected(id)} reachedHere={reachedHere} />
-      {portrait && detail ? (
+      {portrait && selectedNode ? (
         <>
           <div style={s.galDim} onClick={() => setSelected(null)} />
-          <div style={s.galDrawer} role="dialog" aria-label={t.gallery}>
-            <div style={s.galGrip} />
-            {detail}
-          </div>
+          <PlayerPanel variant="card" role="dialog" aria-label={t.gallery} style={s.galDrawer} glassStyle={s.galDrawerGlass} bodyStyle={s.galDrawerBody}>
+            {(ps) => (
+              <>
+                <div style={ps.galGrip} />
+                {detail(ps)}
+              </>
+            )}
+          </PlayerPanel>
         </>
       ) : null}
       </div>

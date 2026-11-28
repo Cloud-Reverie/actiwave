@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLASSIC_PLAYER, PRESETS, contrast, derivePlayerTokens, mix, normalizeTheme } from "./index";
+import { CLASSIC_PLAYER, PRESETS, contrast, derivePaperTokens, derivePlayerTokens, mix, normalizeTheme } from "./index";
 
 describe("derivePlayerTokens", () => {
   it("无主题沿用经典深色播放器", () => {
@@ -49,4 +49,22 @@ describe("derivePlayerTokens", () => {
     const t = derivePlayerTokens(theme);
     expect(contrast(t.ink, t.surface)).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+describe("derivePaperTokens", () => {
+  it("无主题返回经典配色；浅色主题与面板配色相同", () => {
+    expect(derivePaperTokens(null)).toBe(CLASSIC_PLAYER);
+    const ink = PRESETS.find((p) => p.id === "ink")!.theme;
+    expect(derivePaperTokens(ink)).toEqual(derivePlayerTokens(ink));
+  });
+
+  for (const preset of PRESETS) {
+    it(`${preset.theme.name}：纸面是浅底深字，文字与强调色对纸 ≥ 4.5:1`, () => {
+      const t = derivePaperTokens(preset.theme);
+      expect(t.mode).toBe("light");
+      for (const fg of [t.ink, t.inkSoft, t.hl]) expect(contrast(fg, t.surface)).toBeGreaterThanOrEqual(4.5);
+      for (const fg of [t.ink, t.inkMute]) expect(contrast(fg, t.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });

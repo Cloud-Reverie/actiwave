@@ -139,3 +139,16 @@ export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerT
     font: FONT_STACKS[theme.font],
   };
 }
+
+/**
+ * 纸面配色（播放器皮肤 B1，player.panel 的 paper / scroll）：纸笺是浅底深字。
+ * 浅色主题本来就是纸色面板，原样返回；深色主题把色板的文字色调浅当纸、舞台底当墨，按浅色主题重新推导，
+ * 主色与强调色不变（对比度仍由推导保证）。没有主题时纸面版式不会被选中，返回经典配色。
+ */
+export function derivePaperTokens(theme: ThemeSpec | null | undefined): PlayerTokens {
+  if (!theme) return CLASSIC_PLAYER;
+  if (theme.mode !== "dark") return derivePlayerTokens(theme);
+  const { palette } = theme;
+  const paper = mix(mix(palette.ink, WHITE, 0.2), palette.accent, 0.03);
+  return derivePlayerTokens({ ...theme, mode: "light", palette: { ...palette, bg: paper, ink: palette.bg } });
+}

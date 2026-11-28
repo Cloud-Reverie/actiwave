@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BASE_PLAYER_KIT, PLAYER_SLOTS, PLAYER_SLOT_BASE, listOrnaments, playerSlotValues, readyPlayerValues, type PlayerSlot } from "@actiwave/theme";
 import { CHOICES_LAYOUTS } from "./choices";
+import { RENDERED_PANELS } from "./panel";
 import { END_LAYOUTS } from "./end";
 import { SELECT_LAYOUTS } from "./select";
 import { SUBTITLE_LAYOUTS } from "./subtitle";
@@ -21,6 +22,8 @@ const PAGE_REGISTRIES: Partial<Record<PlayerSlot, Partial<Record<string, unknown
 const RENDERED_PARTS = {
   button: (ornament?: string) => playerSlotValues("button", ornament),
   badge: (ornament?: string) => playerSlotValues("badge", ornament),
+  // B1：PlayerPanel 画全部四种底板
+  panel: () => [...RENDERED_PANELS],
 };
 
 /** 纹样包里所有追加的名牌与角标都要检查（就绪是按纹样包算的） */
@@ -51,7 +54,7 @@ describe("版式注册表与就绪闸门一致（ADR-061 补充七）", () => {
     }
   });
 
-  it("没有注册表的槽位（基础件）：只有渲染好的取值就绪——按钮（PlayerButton）与新内容角标（NewBadge）已整类实现，面板等仍只有现状", () => {
+  it("没有注册表的槽位（基础件）：只有渲染好的取值就绪——按钮（PlayerButton）、新内容角标（NewBadge）与面板底板（PlayerPanel）已整类实现", () => {
     for (const slot of PLAYER_SLOTS.filter((s) => !(s in PAGE_REGISTRIES))) {
       for (const ornament of ORNAMENTS) {
         const expected = slot in RENDERED_PARTS ? RENDERED_PARTS[slot as keyof typeof RENDERED_PARTS](ornament) : [BASE_PLAYER_KIT[slot]];

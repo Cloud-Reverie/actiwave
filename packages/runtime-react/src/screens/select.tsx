@@ -2,6 +2,7 @@
 import type { EngineCommand } from "@actiwave/runtime-core";
 import { useStrings } from "../i18n";
 import { useS } from "../styles-context";
+import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
 /** 开局选角的数据（所有版式共用） */
@@ -24,13 +25,17 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
       <h2 style={s.selectPrompt}>{cmd.prompt ?? t.castPrompt}</h2>
       <div style={s.candidates}>
         {cmd.candidates.map((c) => (
-          <button type="button" key={c.storylineId} style={s.candidate} onClick={() => onPick(c.storylineId)}>
-            <div style={s.candidatePortrait}>
-              {c.portraitUrl ? <img src={c.portraitUrl} alt={c.name} style={s.candidateImg} /> : <span style={s.candidatePlaceholder}>{c.name.slice(0, 1)}</span>}
-            </div>
-            <div style={s.candidateName}>{c.name}</div>
-            {c.intro ? <div style={s.candidateIntro}>{c.intro}</div> : null}
-          </button>
+          <PlayerPanel as="button" variant="card" key={c.storylineId} style={s.candidate} glassStyle={s.candidateGlass} bodyStyle={s.candidateBody} onClick={() => onPick(c.storylineId)}>
+            {(p) => (
+              <>
+                <div style={p.candidatePortrait}>
+                  {c.portraitUrl ? <img src={c.portraitUrl} alt={c.name} style={p.candidateImg} /> : <span style={p.candidatePlaceholder}>{c.name.slice(0, 1)}</span>}
+                </div>
+                <div style={p.candidateName}>{c.name}</div>
+                {c.intro ? <div style={p.candidateIntro}>{c.intro}</div> : null}
+              </>
+            )}
+          </PlayerPanel>
         ))}
       </div>
     </div>

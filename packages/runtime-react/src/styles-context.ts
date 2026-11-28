@@ -18,6 +18,8 @@ export interface PlayerSkinInfo {
   ornament?: string;
   /** 归一化后的主题（结局章等复用长卷部件时要用它的形状与 --sc-* 变量）；无主题为 null */
   theme?: ThemeSpec | null;
+  /** 发布包自带的字体（A3b）；纸面面板重建样式表时要排在字体栈最前 */
+  webFont?: string | null;
 }
 
 export const SkinContext = createContext<PlayerSkinInfo>({ tokens: CLASSIC_PLAYER });
@@ -31,9 +33,19 @@ function useNormalized(theme: PlayBundle["theme"]) {
 }
 
 /** 主题 → 配色与纹样包 */
-export function usePlayerSkinInfo(theme: PlayBundle["theme"]): PlayerSkinInfo {
+export function usePlayerSkinInfo(theme: PlayBundle["theme"], webFont?: string | null): PlayerSkinInfo {
   const normalized = useNormalized(theme);
-  return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized }), [normalized]);
+  return useMemo(() => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized, webFont }), [normalized, webFont]);
+}
+
+/** 配色 → 样式表：webFont 排在主题字体栈最前，紧凑模式叠加尺寸覆盖 */
+export function buildPlayerStyles(tokens: PlayerTokens, compact: boolean, webFont?: string | null): Styles {
+  const base = makePlayerStyles(webFont ? withFont(tokens, webFont) : tokens);
+  return compact ? mergeStyles(base, compactOverrides) : base;
+}
+
+export function withFont(tokens: PlayerTokens, webFont: string): PlayerTokens {
+  return { ...tokens, font: `"${webFont.replace(/["\\]/g, "")}", ${tokens.font}` };
 }
 
 /** 主题 + 布局 → 样式表；紧凑模式只叠加尺寸覆盖；webFont 是发布包自带的字体（A3b），排在主题字体栈最前 */
@@ -41,7 +53,7 @@ export function usePlayerStyles(theme: PlayBundle["theme"], compact: boolean, we
   const normalized = useNormalized(theme);
   const base = useMemo(() => {
     const tokens = derivePlayerTokens(normalized);
-    return makePlayerStyles(webFont ? { ...tokens, font: `"${webFont.replace(/["\\]/g, "")}", ${tokens.font}` } : tokens);
+    return makePlayerStyles(webFont ? withFont(tokens, webFont) : tokens);
   }, [normalized, webFont]);
   return useMemo(() => (compact ? mergeStyles(base, compactOverrides) : base), [base, compact]);
 }
