@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-97),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-99),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -103,6 +103,8 @@
 | P-79 | Web UI 与 React Flow | iOS Safari 输入框字号小于 16px 时聚焦整页放大且不还原 | 现行 |
 | P-80 | Web UI 与 React Flow | iOS Safari 长按不派发 contextmenu,画布右键菜单在 iPhone 上没有入口 | 现行 |
 | P-97 | NestJS 与服务端 | 请求日志默认记来源地址:「不记 IP」的接口要排除;中间件里 req.url 已剥掉 /api 前缀,按 originalUrl 判断 | 现行 |
+| P-98 | 播放器与导出 | 带保留字体名(RFN)的 OFL 字体不能子集后沿用原名下发,选播放器网页字体前先查 OFL.txt | 现行 |
+| P-99 | 数据库、迁移与契约 | 剧本里的主题只写 `source: preset` 与预设 id 不会展开成预设外观,归一化后是默认凌波 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -330,6 +332,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 
 #### P-67 · 原始 Drizzle SQL 参数没有列编码器(2026-10-30)
 `tx.execute(sql\`... >= ${date}\`)` 不等价于 `gte(timestampColumn, date)`:postgres-js 可能拿到 Date/Object 后在 Bind 阶段报 string 类型错误。原始 SQL 的时间值显式用 `toISOString()`;直接 postgres 模板写 JSON 时用 `JSON.stringify(value)::jsonb`。金额并发测试必须用真实 Postgres,替身不会暴露此类编码失败。派生 bigint 响应 schema 同样遵循 P-11:导出显式 `z.ZodType<InferSelectModel 别名>` 防止声明变为 Buffer。
+
+#### P-99 · 剧本主题只写预设 id 会落成默认凌波(2026-11-28)
+- 现象:未来科技测试作品的剧本写 `"theme": { "version": 1, "source": "preset", "preset": "future" }`,导入发布后外观是凌波,版式套装全是现状。
+- 根因:导入走 `normalizeTheme`,它只按字段归一化、缺的字段取默认主题,不会按 `preset` 去查预设补齐;`ornament` 缺失,纹样包与套装都不生效。
+- 对策:剧本里写完整主题(导出的剧本本来就是完整的;手写时用 `normalizeTheme(getPreset(id).theme)` 生成)。是否让导入按预设 id 展开,等有外部作者手写剧本的需求再定。
 
 ### 任务队列(pg-boss)
 
@@ -596,3 +603,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 现象:从横屏播放器返回竖屏作品库后,部分按钮与说明文字明显变大。
 - 根因:iOS WebKit 的 text-size-adjust 默认 auto,旋转时按横屏宽度放大文字且不还原。
 - 对策:`apps/shell/index.html` 设 `html { -webkit-text-size-adjust: 100%; text-size-adjust: 100% }`。
+
+#### P-98 · 带保留字体名(RFN)的 OFL 字体不能子集后沿用原名(2026-11-28)
+- 现象:给蒸汽朋克挑西文字体时先选了 IM FELL English、Playfair Display,都是 OFL-1.1。
+- 根因:这两款的 OFL.txt 写了 "with Reserved Font Name ..."。OFL 规定修改版不能使用保留名,子集化算修改;而发布时生成的 WOFF2 子集保留原名(`preserveNameIds` 含 1、4、6),等于以原名分发修改版。霞鹜文楷的附加许可明确允许子集保留原名,所以不受影响。
+- 对策:选字体先看 OFL.txt 有没有 "Reserved Font Name";有就换一款(Apache-2.0 或无 RFN 的 OFL)。`PLAYER_WEBFONTS` 的 `license` 写明「无保留字体名」;google/fonts 按锁定提交下载,Dockerfile 按 sha256 校验。

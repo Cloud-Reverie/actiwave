@@ -241,9 +241,26 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - `@actiwave/story-map` 新增 `scenery.ts`：`sceneRoles(graph, choices)` 按分支结构给节点分配 `start` / `key` / `minor` / `ending`（有选择卡或条件分支的幕、剧情线第一幕是关键幕）；`roadsOf(model)` 按轨道档位给道路样式（走过 = 路线档且接入，其余荒径），并在足够长、不压节点的直段中间架桥。纯函数，单测覆盖角色分配、同一输入结果相同、桥不压节点。
 - 纹样包新增 `player.scenery`（`key` 建筑带嵌首帧的 `window`、`minorLit` / `minorDark`、`choice`）；唐·宫阙按设计稿描了楼阁、石灯、朱印石台的矢量版，用语义色。位图造型（S1）到位后可替换，接口不变。
 - 回廊（`StoryMapView` 的 `scenery` 属性，只有剧情回廊传）：纹样包有 `scenery` 且是横向长卷时，关键幕画建筑、过场幕画石灯、选项点画石台、轨道画道路；取景向上多留 80 给屋顶。编辑器长卷不变。
-- 没做的：手机竖屏仍画画框（B2c 定稿竖屏方案时一起做）；结局仍画结局章（殿宇造型等位图素材）；章节出口（牌坊）等第三期章节。
+- 没做的：手机竖屏仍画画框（B2c 定稿竖屏方案时一起做）；结局仍画结局章（殿宇造型等位图素材）；章节出口（牌坊）等第三期章节。后两项的结论见下面 B2b、B2c 落地。
 - 截图矩阵：只有唐·宫阙的回廊四张变化（新基线已写），其余零差异。
 - 壳：0.3.1 已随 B1 发布，B2a 改了播放器，升到 0.3.2（未发布）并盖章；上线前要先 Shell Release。
+
+### B2b、B2c 落地（2026-11-28，本地）
+
+- 素材方案（用户拍板「全景位图＋其余矢量」，ADR-061 补充九）：只有回廊底层全景是位图，`image-01` 生成横版 2048×576、竖版 576×2048 各一，三套共 8 次调用（未来科技竖版重生成一次），`cwebp -q 78` 后每张 14～67 KB，登记在 `packages/theme/assets/<id>/sources.md`。中层造型与上层点缀是矢量。
+- 位图管线：源文件在 `packages/theme/assets/<id>/<version>/`，服务端启动时同步进对象存储并登记（`pack-assets.ts`）；草稿试玩与发布包带 `skin.assets.backdrop`；发布时绑定版本文件；导出按 URL 扫描。播放器用 `backdropOf(skin)` 读，只认 http(s) 或 `/` 开头的地址。试衣间把 `packages/theme/assets` 当静态目录（`?panorama=0` 看退路）。
+- 回廊：`ScrollBackdrop` 的 `panorama` 替代封面虚化与纹理，底部对齐、洗色减半；横屏横版、竖屏竖版。结局有 `scenery.ending` 时画成殿宇并嵌结局首帧。点缀由 `scatterDecor`（纯函数，种子「作品标题:剧情线 id」）散布，单测覆盖同种子同结果、不压节点外框／轨道／选项点、点缀不重叠。发布包里没有作品 id，所以种子用标题。
+- 竖屏：只换底层全景，节点仍画画框（竖向长卷放不下造型）。
+- 测试：`pack-assets.e2e.test.ts`（启动同步幂等、唐·宫阙发布带地址与绑定、文件可访问、无素材主题不带、源文件缺失跳过）、`awpkg.test.ts`（导出扫描与改写覆盖 `skin.assets`）、`backdrop.test.tsx`、`scenery.test.tsx`（结局殿宇、点缀层）、`scenery.test.ts`（散布）。
+
+### B4 落地（2026-11-28，本地）
+
+- 蒸汽朋克（`steampunk-scenery.ts`）：锅炉厂房、煤气路灯、阀门台、钟楼车站；点缀烟囱、半埋齿轮、飞艇、蒸汽；结局页大齿轮环；氛围上飘蒸汽；角标六角螺母 `steam-rivet`。套装 `poster / strip / grid / steam-plate / frame / steam-rivet / seal`。
+- 未来科技（`future-scenery.ts`）：数据塔、信标、六角节点台、星门；点缀天线塔、雷达碟、卫星、无人机；结局页瞄准环；氛围明灭数据点；角标菱形 `tech-blip`。套装 `menu / caption / row / terminal / frame / tech-blip / seal`。
+- 西文字体：蒸汽朋克 Special Elite（Apache-2.0，162 KB 源文件），未来科技 Chakra Petch（OFL-1.1，77 KB）；google/fonts 锁定提交，Dockerfile 按 sha256 下载。IM FELL、Playfair Display 带保留字体名，子集算修改版不能沿用原名，没选。测试作品的文字下子集：Special Elite 36.6 KB、Chakra Petch 5.4 KB。
+- 测试作品：`apps/server/test/fixtures/future-tech-demo.script.json`（英文，五幕两结局、一张选择卡，无图片），`future-tech-demo.e2e.test.ts` 导入后发布，核对套装、字体、全景与路径；夹具也可在创作端手动导入试玩。
+- 截图矩阵：蒸汽朋克、未来科技全部页面与唐·宫阙回廊四张更新基线（逐张看过），其余主题零差异。紧凑横屏回廊的详情卡限高可滚动，按钮滚动可达，不改。
+- B3（导出）：导出只带所用纹样包的全景，单套增量 31～130 KB；Mac、Windows 实际导出体积与离线可用在 B5 上线后核对。
 
 顺序：B1 与 B2a 可并行；B2b、B2c 依赖 S1 的唐·宫阙位图素材；B4 依赖 S1 另两套素材；B3 在 B2c 之后验证；B5 最后。
 
