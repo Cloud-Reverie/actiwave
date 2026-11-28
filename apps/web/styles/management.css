@@ -836,7 +836,7 @@ tr.beat-anchored td.beat-anchor-cell {
   aspect-ratio: 16 / 9;
   object-fit: cover;
   border-radius: 6px;
-  background: #000;
+  background: var(--media-bg);
 }
 .choice-idle-range {
   display: grid;
@@ -873,7 +873,7 @@ tr.beat-anchored td.beat-anchor-cell {
   display: block;
   border-radius: 6px;
   object-fit: cover;
-  background: #000;
+  background: var(--media-bg);
 }
 .backdrop-preview.landscape {
   width: 100%;
