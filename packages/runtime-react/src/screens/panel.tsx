@@ -72,6 +72,8 @@ export const PlayerPanel = forwardRef<HTMLElement, PlayerPanelProps>(function Pl
     ...style,
     ...(kind === "scroll" ? roomForRods(style, compact) : null),
     ...surface,
+    // 先让出装饰线那一圈，内容自己的内边距从内圈细线往里算，不会贴线
+    padding: decorRoom(kind, compact),
   };
   const body = (
     <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, boxSizing: "border-box", width: "100%", ...bodyStyle }}>
@@ -135,9 +137,17 @@ function frameSurface(t: PlayerTokens): CSSProperties {
 
 const decorBase: CSSProperties = { position: "absolute", pointerEvents: "none" };
 
+/** 纸笺内衬双线的位置：外圈离边 paperInset，内圈再往里 5 */
+const paperInset = (compact: boolean) => (compact ? 4 : 10);
+
+/** 装饰线占掉的一圈：纸笺、卷轴到内圈细线外侧，画框到内衬细线外侧 */
+export function decorRoom(kind: "paper" | "scroll" | "frame", compact: boolean): number {
+  return kind === "frame" ? 6 : paperInset(compact) + 6;
+}
+
 /** 纸笺：内衬双线（强调色、主色）＋右下卷角；scroll 再加两根卷轴 */
 function PaperDecor({ t, outer, rods, pack, compact }: { t: PlayerTokens; outer: PlayerTokens; rods: boolean; pack?: OrnamentPack; compact: boolean }) {
-  const inset = compact ? 4 : 10;
+  const inset = paperInset(compact);
   return (
     <>
       <div aria-hidden="true" style={{ ...decorBase, inset, border: `1px solid ${alpha(t.accent, 0.38)}` }} />

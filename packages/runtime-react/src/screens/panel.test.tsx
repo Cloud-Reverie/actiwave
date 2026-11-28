@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BASE_PLAYER_KIT, derivePaperTokens, derivePlayerTokens, getPreset, normalizeTheme, type ThemeSpec } from "@actiwave/theme";
 import { makePlayerStyles, type Styles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
-import { PlayerPanel, type PanelVariant } from "./panel";
+import { PlayerPanel, decorRoom, type PanelVariant } from "./panel";
 import { PlayerKitContext } from "./registry";
 
 const tang = normalizeTheme(getPreset("tang")!.theme);
@@ -67,5 +67,17 @@ describe("PlayerPanel（player.panel，B1）", () => {
     const { html, inner } = render("frame");
     expect(inner?.settingsLabel?.color).toBe(derivePlayerTokens(tang).inkSoft);
     expect(html.match(/<svg/g)?.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("带装饰线的面板先让出装饰线那一圈，内容不贴线；glass 不加", () => {
+    // 纸笺内圈细线在 10 + 5 处，让到 16，内容自己的内边距从这里往里算
+    expect(decorRoom("paper", false)).toBe(16);
+    expect(decorRoom("scroll", false)).toBe(16);
+    expect(decorRoom("paper", true)).toBe(10);
+    expect(decorRoom("frame", false)).toBe(6);
+    for (const [panel, room] of [["paper", 16], ["scroll", 16], ["frame", 6]] as const) {
+      expect(render(panel).html, panel).toContain(`padding:${room}px`);
+    }
+    expect(render("glass").html).not.toContain("padding:16px");
   });
 });
