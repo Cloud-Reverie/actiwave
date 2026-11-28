@@ -10,6 +10,7 @@ import {
   validateGraph,
   validateProject,
   validateShotChoices,
+  choiceWarnings,
   validateVariables,
   Shot,
   EntityCard,
@@ -660,6 +661,20 @@ describe("validateShotChoices 选项出现条件(ADR-057)", () => {
     ]);
     const issues = validateShotChoices(shot, { variables, shotIds: new Set(["s1"]) });
     expect(issues.map((i) => i.message).join("\n")).toMatch(/未声明[\s\S]*类型[\s\S]*至少要有一个不设出现条件/);
+  });
+
+  it("问询选项(ADR-063 C5):整张卡都是问询 → 拦保存;离开的选项都带条件 → 拦保存;有无条件的离开选项 → 通过", () => {
+    const ids = new Set(["s1"]);
+    const msg = (options: unknown[]) => validateShotChoices(shotWith(options), { variables, shotIds: ids }).map((i) => i.message).join("\n");
+    expect(msg([{ id: "o1", label: "问", revisit: true }, { id: "o2", label: "再问", revisit: true }])).toContain("至少要有一个不是问询的选项");
+    expect(msg([{ id: "o1", label: "问", revisit: true }, { id: "o2", label: "走", condition: { var: "trust", op: "gte", value: 3 } }])).toContain("也不是问询");
+    expect(msg([{ id: "o1", label: "问", revisit: true, condition: { var: "trust", op: "gte", value: 3 } }, { id: "o2", label: "走" }])).toBe("");
+  });
+
+  it("问询选项跳到结局分镜 → 软警告", () => {
+    const shot = shotWith([{ id: "o1", label: "问禁忌", revisit: true, goto: "end" }, { id: "o2", label: "走", goto: "end" }]);
+    expect(choiceWarnings(shot, new Set(["end"])).map((w) => w.message).join()).toContain("问询选项跳到了结局分镜");
+    expect(choiceWarnings(shot).map((w) => w.message).join()).not.toContain("问询选项");
   });
 
   it("lockedHint 超过 60 字 → schema 拒绝", () => {

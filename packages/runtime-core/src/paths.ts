@@ -3,12 +3,16 @@
  * 并统计覆盖情况:走不到的结局、一次都没走过的连线、条件从来不成立的选项。
  *
  * 只驱动 transition,不复制路由规则,结果与玩家实际游玩一致。纯函数,前端放在 Web Worker 里跑。
- * - 每条选法在同一状态(位置 + 变量)重复出现时判为循环,停止展开;
+ * - 每条选法在同一状态(位置 + 变量 + 问询记录)重复出现时判为循环,停止展开;
  * - 路径数超过 maxPaths 时截断,覆盖统计随之不完整(truncated=true)。
+ * - 问询选项(ADR-063 C5)不逐一排列组合:每张问询卡只分两种走法——不问直接离开,或按卡上顺序全部问一遍再离开;
+ *   全部问完变量与没问时一样(问询不影响去向),第二种就不再记,避免同一结局重复计数。
  */
 import { varKeyOf, type VarValue } from "@actiwave/dsl";
 import {
   applyVarEffects,
+  askedKey,
+  askedOf,
   newGame,
   nodeOfShot,
   optionOpen,
@@ -27,6 +31,8 @@ export interface PathChoice {
   cardId?: string;
   optionId?: string;
   label: string;
+  /** 问询选项(问完回到同一张卡) */
+  revisit?: true;
 }
 
 /**
@@ -107,8 +113,13 @@ export interface PathOptions {
   maxSteps?: number;
 }
 
-/** 状态指纹:pendingCardId 只在等待选择时有意义(进镜后引擎不清它,带上会让同一状态认不出来) */
-const stateKey = (s: EngineState) => JSON.stringify([s.phase, s.position, s.phase === "choices" ? s.pendingCardId : null, s.vars]);
+/** 状态指纹:pendingCardId 只在等待选择时有意义(进镜后引擎不清它,带上会让同一状态认不出来);
+ *  问询记录与返回栈也算状态(问过一题回到同一张卡不是循环) */
+const stateKey = (s: EngineState) =>
+  JSON.stringify([s.phase, s.position, s.phase === "choices" ? s.pendingCardId : null, s.vars, s.asked ?? null, s.returns ?? null]);
+
+const sameVars = (a: Record<string, VarValue>, b: Record<string, VarValue>) =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
 
 export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): PathReport {
   const maxPaths = opts.maxPaths ?? 2000;
@@ -198,7 +209,8 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
     }
   };
 
-  const explore = (start: EngineState, choices: PathChoice[], seen: Set<string>, steps: number): void => {
+  /** hubs:问询卡开始「全部问一遍」时的变量(键 askedKey),问完时比对,没变就不再走离开的选项 */
+  const explore = (start: EngineState, choices: PathChoice[], seen: Set<string>, steps: number, hubs: Record<string, Record<string, VarValue>> = {}): void => {
     let cur = start;
     for (;;) {
       if (paths.length >= maxPaths) {
@@ -226,7 +238,9 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
       try {
         if (cur.phase === "beat") {
           const next = transition(cur, { type: "ADVANCE" }, bundle).state;
-          noteExit(cur, next, cur.vars, false);
+          // 问询分支播完回到卡上:不是按连线离开
+          const returned = (next.returns?.length ?? 0) < (cur.returns?.length ?? 0);
+          noteExit(cur, next, cur.vars, returned);
           if (next === cur) {
             finish({ ...base, outcome: "error", shot: cur.position?.shot, error: "引擎无法推进" });
             return;
@@ -241,8 +255,10 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
             finish({ ...base, outcome: "error", shot: cur.position.shot, error: "选择卡不存在" });
             return;
           }
-          const open = card.options.filter((o) => optionOpen(o, cur.vars));
-          for (const o of card.options) {
+          const asked = askedOf(cur, shot.id, card.id);
+          const shown = card.options.filter((o) => !asked.includes(o.id));
+          const open = shown.filter((o) => optionOpen(o, cur.vars));
+          for (const o of shown) {
             const cov = optionOf.get(`${shot.id}/${card.id}/${o.id}`);
             if (!cov) continue;
             cov.shown++;
@@ -252,17 +268,37 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
             finish({ ...base, outcome: "stuck", shot: shot.id });
             return;
           }
-          for (const o of open) {
+          // 问询卡:没问过 → 离开的选项各走一条,另起一条按顺序问第一题;问到一半 → 只问下一题;
+          // 全问完 → 变量与开始问时相同就不再走(与直接离开的那几条一样),不同才按离开的选项分路
+          const hubKey = askedKey(shot.id, card.id);
+          const asks = open.filter((o) => o.revisit);
+          const leaves = open.filter((o) => !o.revisit);
+          let branch = open;
+          let nextHubs = hubs;
+          if (asks.length || asked.length) {
+            if (!asked.length) {
+              branch = [...leaves, ...asks.slice(0, 1)];
+              nextHubs = { ...hubs, [hubKey]: cur.vars };
+            } else if (asks.length) {
+              branch = asks.slice(0, 1);
+            } else {
+              const entry = hubs[hubKey];
+              if (entry && sameVars(entry, cur.vars)) return;
+              branch = leaves;
+            }
+          }
+          for (const o of branch) {
             if (paths.length >= maxPaths) {
               truncated = true;
               return;
             }
             const next = transition(cur, { type: "SELECT_OPTION", optionId: o.id }, bundle).state;
-            noteExit(cur, next, applyVarEffects(cur.vars, o.effects, bundle), !!o.goto);
+            noteExit(cur, next, applyVarEffects(cur.vars, o.effects, bundle), !!o.goto || !!o.revisit);
             const choice: PathChoice = {
               kind: "option", storylineId: cur.storylineId!, shot: shot.id, cardId: card.id, optionId: o.id, label: o.label,
+              ...(o.revisit ? { revisit: true as const } : {}),
             };
-            explore(next, [...choices, choice], new Set(seen), steps);
+            explore(next, [...choices, choice], new Set(seen), steps, o.revisit ? nextHubs : hubs);
           }
           return;
         }

@@ -30,6 +30,9 @@ const OUTCOME_HINT: Record<PathOutcome, string> = {
   error: "内容有误,引擎无法推进",
 };
 
+/** 问询选项(C5)标「问」:路径表按「不问 / 全部问一遍」两种走法列出 */
+const choiceText = (c: PathReport["paths"][number]["choices"][number]) => (c.revisit ? `问「${c.label}」` : c.label);
+
 const fmt = (v: VarValue | undefined) => (v === undefined ? "—" : typeof v === "boolean" ? (v ? "是" : "否") : String(v));
 
 export default function PathTablePage({ params }: { params: Promise<{ id: string }> }) {
@@ -197,7 +200,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                   <li key={i}>
                     <span className={`paths-chip ${p.outcome}`}>{OUTCOME_LABEL[p.outcome]}</span>
                     {pathTag(p)}
-                    {p.choices.map((c) => c.label).join(" → ") || "(没有选择)"} · 停在 {shotLink(p.shot)}
+                    {p.choices.map(choiceText).join(" → ") || "(没有选择)"} · 停在 {shotLink(p.shot)}
                     <span className="dim"> · {p.error ?? OUTCOME_HINT[p.outcome]}</span>
                   </li>
                 ))}
@@ -243,7 +246,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                     <td className="dim">{report.paths.indexOf(p) + 1}</td>
                     <td>
                       {pathTag(p)}
-                      {p.choices.length ? p.choices.map((c) => c.label).join(" → ") : <span className="dim">(没有选择)</span>}
+                      {p.choices.length ? p.choices.map(choiceText).join(" → ") : <span className="dim">(没有选择)</span>}
                     </td>
                     <td>
                       {p.outcome === "ending" ? shotLink(p.shot) : (

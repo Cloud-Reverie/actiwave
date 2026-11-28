@@ -385,21 +385,33 @@ function checkShotChoices(
         });
       }
     }
-    // 出现条件(ADR-057):至少留一个无条件选项,否则所有条件都不满足时玩家卡死
-    if (card.options.length > 0 && card.options.every((o) => o.condition)) {
-      issues.push({ at, message: "每张选择卡至少要有一个不设出现条件的选项(否则条件都不满足时玩家无路可走)" });
+    // 离开的路(ADR-057、ADR-063 C5):问询选项问完就不再显示,所以要留一个不是问询、也不设出现条件的选项,
+    // 否则问完或条件都不满足时玩家卡死
+    const exits = card.options.filter((o) => !o.revisit);
+    if (card.options.length > 0 && exits.length === 0) {
+      issues.push({ at, message: "每张选择卡至少要有一个不是问询的选项(问完以后玩家要能离开)" });
+    } else if (exits.length > 0 && exits.every((o) => o.condition)) {
+      issues.push({
+        at,
+        message: exits.length < card.options.length
+          ? "每张选择卡至少要有一个不设出现条件、也不是问询的选项(否则问完且条件都不满足时玩家无路可走)"
+          : "每张选择卡至少要有一个不设出现条件的选项(否则条件都不满足时玩家无路可走)",
+      });
     }
   }
   return issues;
 }
 
-/** 选择卡软警告(画布黄色提示,不拦保存):同卡选项 goto 重复、goto 自环 */
-export function choiceWarnings(shot: Shot): ValidationIssue[] {
+/** 选择卡软警告(画布黄色提示,不拦保存):同卡选项 goto 重复、goto 自环、问询选项跳到结局 */
+export function choiceWarnings(shot: Shot, endingShots?: ReadonlySet<string>): ValidationIssue[] {
   const warnings: ValidationIssue[] = [];
   for (const [ci, card] of (shot.choices ?? []).entries()) {
     const byGoto = new Map<string, number>();
     for (const [oi, opt] of card.options.entries()) {
       if (!opt.goto) continue;
+      if (opt.revisit && endingShots?.has(opt.goto)) {
+        warnings.push({ at: `choices[${ci}].options[${oi}]`, message: "问询选项跳到了结局分镜——选了就结束,不会回到这张卡" });
+      }
       if (opt.goto === shot.id) {
         warnings.push({ at: `choices[${ci}].options[${oi}]`, message: "跳转目标是自己所在分镜(自环)——确认是否有意循环" });
       }

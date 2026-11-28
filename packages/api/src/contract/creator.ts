@@ -165,6 +165,8 @@ export const ChoiceLineSchema = z.object({
   fromShot: z.string(),
   toShot: z.string(),
   label: z.string(),
+  /** 问询选项(ADR-063 C5):跳去的那一镜播完回到选择卡 */
+  revisit: z.boolean().optional(),
 });
 export type ChoiceLine = z.infer<typeof ChoiceLineSchema>;
 

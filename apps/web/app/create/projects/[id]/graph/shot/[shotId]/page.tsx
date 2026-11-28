@@ -253,6 +253,7 @@ function ChoiceCardNode({ data }: NodeProps) {
           <li key={opt.id}>
             <span className="choice-opt-no">{i + 1}</span>
             {opt.condition && <span title={opt.lockedDisplay === "hide" ? "有出现条件,不满足时隐藏" : "有出现条件,不满足时置灰"}>🔒</span>}
+            {opt.revisit && <span className="choice-revisit" title="问询选项:问完回到这张卡,问过的不再显示">↺</span>}
             {opt.label}
             {opt.goto && <em className="choice-goto"> → {opt.goto}</em>}
             {opt.effects.length > 0 && (
@@ -747,13 +748,14 @@ function ShotEditor() {
   const choiceWarnMap = useMemo(() => {
     const m = new Map<string, string[]>();
     if (!draft) return m;
-    for (const w of choiceWarnings(draft)) {
+    const endingShots = new Set((lineGraph?.graph?.nodes ?? []).flatMap((n) => (n.kind === "ending" ? [n.shot] : [])));
+    for (const w of choiceWarnings(draft, endingShots)) {
       const ci = Number(/^choices\[(\d+)\]/.exec(w.at)?.[1] ?? -1);
       const cardId = draft.choices[ci]?.id;
       if (cardId) m.set(cardId, [...(m.get(cardId) ?? []), w.message]);
     }
     return m;
-  }, [draft]);
+  }, [draft, lineGraph]);
   /** 变量卡(派生视图,按需增减):选项 effects 引用到哪条声明,变量卡就显示哪条
    *  (键=复合锚 `${entity ?? ""}.${key}`,实体变量同名 key 不互串);删掉引用卡即消失 */
   /** 生效中的选择卡集合:编辑中的卡用面板预览替换(变量卡/边实时跟随) */
@@ -1541,12 +1543,20 @@ function ChoiceControls({
     onPreview({ ...card, narration, options });
     // 本地编辑一变就回传,画布变量卡实时增减;card 引用稳定(props),无需进 deps
   }, [narration, options]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** ADR-057:每张卡至少一个无条件选项,否则条件都不满足时玩家卡死(服务端同样拦) */
-  const allGated = options.every((o) => o.condition);
+  /** ADR-057、C5:至少留一个能离开的选项(不是问询、不设出现条件),否则问完或条件都不满足时玩家卡死(服务端同样拦) */
+  const exits = options.filter((o) => !o.revisit);
+  const exitProblem =
+    exits.length === 0
+      ? "至少留一个不是问询的选项,否则问完以后玩家无法离开。"
+      : exits.every((o) => o.condition)
+        ? exits.length < options.length
+          ? "至少留一个不设出现条件、也不是问询的选项,否则问完且条件都不满足时玩家无路可走。"
+          : "至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走。"
+        : null;
   const invalid =
     options.some((o) => !o.label.trim()) ||
     options.length < 2 ||
-    allGated ||
+    !!exitProblem ||
     options.some((o) => effectsInvalid(o.effects, variables));
 
   const patchOption = (id: string, patch: Partial<ChoiceOption>) =>
@@ -1632,15 +1642,23 @@ function ChoiceControls({
               </div>
             )}
           </div>
+          <label className="style-check-field">
+            <input
+              type="checkbox"
+              checked={!!opt.revisit}
+              onChange={(e) => patchOption(opt.id, { revisit: e.target.checked || undefined })}
+            />
+            问询:问完回到这张卡(问过的不再显示)
+          </label>
           <label className="graph-panel-field">
-            选后跳转
+            {opt.revisit ? "问询时跳去(这一镜播完回到这张卡)" : "选后跳转"}
             <Select
               value={opt.goto ?? ""}
               onChange={(goto) =>
                 patchOption(opt.id, { goto: goto || undefined })
               }
               options={[
-                { value: "", label: "顺序继续(不跳转)" },
+                { value: "", label: opt.revisit ? "不跳转(效果生效后直接回到这张卡)" : "顺序继续(不跳转)" },
                 ...shots
                   .filter((s) => s.id !== selfShotId)
                   .map((s) => ({ value: s.id, label: s.title ?? s.id })),
@@ -1667,8 +1685,8 @@ function ChoiceControls({
           className="graph-btn primary"
           disabled={!dirty || invalid}
           title={
-            allGated
-              ? "至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走"
+            exitProblem
+              ? exitProblem
               : invalid
                 ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配"
                 : undefined
@@ -1687,11 +1705,10 @@ function ChoiceControls({
           删除选择卡
         </button>
       </div>
-      {allGated && (
-        <p className="form-error">至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走。</p>
-      )}
+      {exitProblem && <p className="form-error">{exitProblem}</p>}
       <p className="graph-panel-hint dim">
         选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。
+        问询选项适合「向人物打听」:选了播完跳去的那一镜(不走连线)就回到这张卡,问完再选离开的选项。
       </p>
     </>
   );

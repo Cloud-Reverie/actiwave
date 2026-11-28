@@ -7,7 +7,7 @@
  *   checkpointFor 校验分镜、剧情线、变量仍然有效，失效返回 null（回廊隐藏「从这里重玩」）。
  */
 import { varKeyOf } from "@actiwave/dsl";
-import type { EngineEvent, EngineState, PlayBundle, PlayStoryline } from "./engine";
+import { cleanInquiry, type EngineEvent, type EngineState, type PlayBundle, type PlayStoryline } from "./engine";
 
 export interface PlayProgress {
   version: 1;
@@ -129,7 +129,8 @@ export function recordProgress(
   const option = event.type === "SELECT_OPTION" && prev
     ? bundle.shots[prev.shot]?.choices.flatMap((c) => c.options).find((o) => o.id === event.optionId)
     : undefined;
-  const entered = !!pos && pos.beatIndex === 0 && after.phase !== "ended" &&
+  // 问询分支播完回到卡上(phase=choices)不算进入新的一幕
+  const entered = !!pos && pos.beatIndex === 0 && after.phase === "beat" &&
     (!prev || prev.shot !== pos.shot || prev.beatIndex > 0 || option?.goto === pos.shot);
   if (entered && pos) {
     const n = edit();
@@ -173,5 +174,9 @@ export function checkpointFor(progress: PlayProgress, bundle: PlayBundle, shotId
     else if (typeof value !== typeof decl.initial) return null; // 变量类型改了：旧状态不可信
     else vars[key] = value;
   }
-  return { schemaVersion: 1, storylineId: cp.storylineId, playerCharacter: cp.playerCharacter, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat", bgUrl: cp.bgUrl };
+  // 问询分支(C5)的回放点带着返回点:从这一幕重来,播完仍回到问询卡;卡已不存在的返回点丢掉
+  return {
+    schemaVersion: 1, storylineId: cp.storylineId, playerCharacter: cp.playerCharacter, vars, position: { shot: shotId, beatIndex: 0 }, phase: "beat", bgUrl: cp.bgUrl,
+    ...cleanInquiry(cp, bundle),
+  };
 }

@@ -60,7 +60,7 @@ Project
 
 - `VariableDecl`：`number` / `boolean` / `string`，可选 `min`/`max`；可挂在实体上（如 `顾晚秋.好感度`），运行时键为 `${entity}.${key}`。
 - `VarEffect`：`set` 或 `add`（数值按声明范围截断）。
-- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项可带出现条件 `condition`（ADR-057，运行时求值）：不满足时按 `lockedDisplay` 置灰（缺省，显示 `lockedHint`）或隐藏。
+- `ChoiceCard`：锚定本分镜某一拍，该拍播完弹出；2–4 个选项，每个选项有 `effects` 和可选 `goto`（只能跳本线内的分镜）。选项可带出现条件 `condition`（ADR-057，运行时求值）：不满足时按 `lockedDisplay` 置灰（缺省，显示 `lockedHint`）或隐藏。选项可设为问询 `revisit: true`（ADR-063 C5）：选了执行效果，有 `goto` 时跳去那一镜，播完回到同一张卡（不走连线），问过的不再显示；没有 `goto` 时效果生效后直接回到卡上。同一张卡至少要有一个不是问询、也不设出现条件的选项（问完要能离开）。问询跳去的分镜放在本线图里，可以不连线。
 
 ## 选角卡（selection）
 

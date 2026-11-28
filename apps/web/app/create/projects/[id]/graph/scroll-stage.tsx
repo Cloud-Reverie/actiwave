@@ -342,7 +342,7 @@ export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undef
   for (const line of choiceLines) {
     if (line.fromShot !== shotOfNode) continue;
     const to = nodeOfShot.get(line.toShot);
-    out.push({ key: `choice:${line.optionId}`, kind: "choice", label: line.label, target: to ? titleOf(to) : "（不在本线）" });
+    out.push({ key: `choice:${line.optionId}`, kind: "choice", label: line.revisit ? `↺ ${line.label}（问完回来）` : line.label, target: to ? titleOf(to) : "（不在本线）" });
   }
   let fallbackSeen = false;
   graph.edges.forEach((e, i) => {

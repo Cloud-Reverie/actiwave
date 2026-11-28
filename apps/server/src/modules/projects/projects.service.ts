@@ -333,7 +333,7 @@ export class ProjectsService {
       (sh.choices ?? []).flatMap((card) =>
         card.options
           .filter((o) => o.goto)
-          .map((o) => ({ optionId: o.id, fromShot: sh.id, toShot: o.goto!, label: o.label })),
+          .map((o) => ({ optionId: o.id, fromShot: sh.id, toShot: o.goto!, label: o.label, ...(o.revisit ? { revisit: true } : {}) })),
       ),
     );
     return { graph, shots, layout, version, choiceLines };

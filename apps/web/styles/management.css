@@ -422,6 +422,11 @@
   justify-content: center;
   align-self: center;
 }
+/* 问询选项(C5):问完回到这张卡 */
+.choice-revisit {
+  color: var(--dream);
+  font-weight: 600;
+}
 .choice-goto {
   font-style: normal;
   color: var(--warning);

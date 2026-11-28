@@ -7,6 +7,8 @@
  * 则弹出等待;选项按序执行 effects 后 goto 跳镜或顺序继续;镜内拍尽走分支图边路由
  * (同源多边按数组序求守卫,首个满足者通行;无守卫=恒真兜底,由边序保证殿后);
  * ending 镜播完即 END。多线(ADR-028):开局选角 → 进线,playerCharacter 线内恒定。
+ * 问询选项(ADR-063 C5):选了记进 asked,有 goto 时压一层返回点,跳去的那一镜播完回到同一张卡
+ * (不走连线),问过的选项不再下发;离开这张卡清掉它的问询记录,带 goto 的普通选项是真正的分支,清空返回栈。
  */
 import {
   extractMentions,
@@ -243,6 +245,17 @@ export interface EngineState {
   endingShot?: string;
   /** 沿用中的背景 URL(读档后画面一致) */
   bgUrl?: string;
+  /** 问询选项(ADR-063 C5):每张卡问过的选项,键 `${分镜}/${卡}`;离开这张卡时清掉。旧存档没有 = 都没问过 */
+  asked?: Record<string, string[]>;
+  /** 问询分支播完后要回到的选择卡(栈顶是最近一次);旧存档没有 */
+  returns?: ReturnPoint[];
+}
+
+/** 问询分支的返回点:回到哪一镜哪一拍挂的哪张选择卡 */
+export interface ReturnPoint {
+  shot: string;
+  beatIndex: number;
+  cardId: string;
 }
 
 export interface SaveData extends EngineState {
@@ -495,7 +508,10 @@ export function nodeOfShot(line: PlayStoryline, shotId: string) {
   return line.graph.nodes.find((n) => (n.kind === "shot" || n.kind === "ending") && n.shot === shotId);
 }
 
-/** 拍尽后的出边路由:同源多边按数组序求守卫,首个满足者通行(无守卫=恒真,边序保证殿后) */
+/**
+ * 拍尽后的出边路由:同源多边按数组序求守卫,首个满足者通行(无守卫=恒真,边序保证殿后)。
+ * 问询分支(C5):返回栈不空时,这一镜播完就回到栈顶的选择卡,不走连线;结局镜照常结束。
+ */
 function routeFromShot(
   state: EngineState,
   bundle: PlayBundle,
@@ -505,14 +521,16 @@ function routeFromShot(
   const line = findStoryline(bundle, storylineId);
   if (!line) throw new Error(`剧情流 "${storylineId}" 不在 bundle 中`);
   const node = nodeOfShot(line, shotId);
-  if (!node) throw new Error(`分镜 "${shotId}" 不在线 "${storylineId}" 图中`);
-  if (node.kind === "ending") {
+  if (node?.kind === "ending") {
     const shot = bundle.shots[shotId];
     return {
-      state: { ...state, phase: "ended", endingShot: shotId, position: null },
+      state: { ...withInquiry(state, undefined, undefined), phase: "ended", endingShot: shotId, position: null },
       commands: [{ type: "END", endingShot: shotId, title: shot?.title }],
     };
   }
+  const back = returnToCard(state, bundle);
+  if (back) return back;
+  if (!node) throw new Error(`分镜 "${shotId}" 不在线 "${storylineId}" 图中`);
   const deadEnd = (): StepResult => ({
     state: { ...state, phase: "ended", endingShot: shotId, position: null },
     commands: [{ type: "END", endingShot: shotId, title: bundle.shots[shotId]?.title }],
@@ -537,8 +555,75 @@ export const LOCKED_HINT_DEFAULT = "条件未满足";
 
 export const optionOpen = (o: ChoiceOption, vars: Record<string, VarValue>) => !o.condition || evalCondition(o.condition, vars);
 
-function showChoices(shotId: string, card: ChoiceCard, vars: Record<string, VarValue>): EngineCommand {
+/** 问询记录的键:选择卡 id 只在分镜内唯一 */
+export const askedKey = (shotId: string, cardId: string) => `${shotId}/${cardId}`;
+
+/** 这张卡已经问过的选项 */
+export function askedOf(state: Pick<EngineState, "asked">, shotId: string, cardId: string): readonly string[] {
+  return state.asked?.[askedKey(shotId, cardId)] ?? [];
+}
+
+/**
+ * 存档与回放点里的问询字段(来自本机或云端存储,不可信):只留合法项,返回点的分镜与选择卡须仍在发布包里;
+ * 空的不带字段
+ */
+export function cleanInquiry(raw: { asked?: unknown; returns?: unknown }, bundle: PlayBundle): Pick<EngineState, "asked" | "returns"> {
+  const asked: Record<string, string[]> = {};
+  if (raw.asked && typeof raw.asked === "object") {
+    for (const [k, v] of Object.entries(raw.asked as Record<string, unknown>)) {
+      const ids = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+      if (ids.length) asked[k] = ids;
+    }
+  }
+  const returns = (Array.isArray(raw.returns) ? raw.returns : []).flatMap((r): ReturnPoint[] => {
+    const p = r as Partial<ReturnPoint> | null;
+    if (!p || typeof p.shot !== "string" || typeof p.cardId !== "string" || typeof p.beatIndex !== "number") return [];
+    return bundle.shots[p.shot]?.choices.some((c) => c.id === p.cardId) ? [{ shot: p.shot, beatIndex: p.beatIndex, cardId: p.cardId }] : [];
+  });
+  return { ...(Object.keys(asked).length ? { asked } : {}), ...(returns.length ? { returns } : {}) };
+}
+
+/** 写回问询记录与返回栈:空的就去掉字段(状态指纹与旧存档一致) */
+function withInquiry(state: EngineState, asked: EngineState["asked"], returns: EngineState["returns"]): EngineState {
+  const { asked: _a, returns: _r, ...rest } = state;
+  return {
+    ...rest,
+    ...(asked && Object.keys(asked).length ? { asked } : {}),
+    ...(returns && returns.length ? { returns } : {}),
+  };
+}
+
+/** 停在一张卡上等玩家选:这张卡在返回栈里(问询分支又走回了它)时,栈截到它下面 */
+function arriveAtCard(state: EngineState, shotId: string, beatIndex: number, card: ChoiceCard): StepResult {
+  const at = (state.returns ?? []).findIndex((r) => r.shot === shotId && r.cardId === card.id);
+  const returns = at >= 0 ? state.returns!.slice(0, at) : state.returns;
+  const next: EngineState = {
+    ...withInquiry(state, state.asked, returns),
+    position: { shot: shotId, beatIndex },
+    phase: "choices",
+    pendingCardId: card.id,
+  };
+  return { state: next, commands: [showChoices(shotId, card, next.vars, askedOf(next, shotId, card.id))] };
+}
+
+/** 问询分支播完:回到返回栈顶的选择卡;卡已不存在时丢掉这一层接着找,栈空返回 null */
+function returnToCard(state: EngineState, bundle: PlayBundle): StepResult | null {
+  let returns = state.returns ?? [];
+  while (returns.length) {
+    const top = returns[returns.length - 1]!;
+    returns = returns.slice(0, -1);
+    const shot = bundle.shots[top.shot];
+    const card = shot?.choices.find((c) => c.id === top.cardId);
+    if (shot && card && shot.beats[top.beatIndex]?.id === card.anchorBeat) {
+      return arriveAtCard(withInquiry(state, state.asked, returns), top.shot, top.beatIndex, card);
+    }
+  }
+  return null;
+}
+
+function showChoices(shotId: string, card: ChoiceCard, vars: Record<string, VarValue>, asked: readonly string[] = []): EngineCommand {
   const options = card.options.flatMap((o): ChoiceView[] => {
+    if (asked.includes(o.id)) return [];
     if (optionOpen(o, vars)) return [{ id: o.id, label: o.label, locked: false }];
     if (o.lockedDisplay === "hide") return [];
     return [{ id: o.id, label: o.label, locked: true, hint: o.lockedHint?.trim() || LOCKED_HINT_DEFAULT }];
@@ -552,12 +637,7 @@ function afterBeat(state: EngineState, bundle: PlayBundle): StepResult {
   const shot = bundle.shots[shotId]!;
   const beat = shot.beats[beatIndex]!;
   const card = (shot.choices ?? []).find((c) => c.anchorBeat === beat.id);
-  if (card) {
-    return {
-      state: { ...state, phase: "choices", pendingCardId: card.id },
-      commands: [showChoices(shotId, card, state.vars)],
-    };
-  }
+  if (card) return arriveAtCard(state, shotId, beatIndex, card);
   if (beatIndex + 1 < shot.beats.length) {
     const next: EngineState = { ...state, position: { shot: shotId, beatIndex: beatIndex + 1 }, phase: "beat" };
     return { state: next, commands: [renderBeat(next, bundle, shot, beatIndex + 1)] };
@@ -581,6 +661,7 @@ export function peekNextBeat(
   if (!shot || !beat) return null;
   if ((shot.choices ?? []).some((c) => c.anchorBeat === beat.id)) return null;
   if (beatIndex + 1 < shot.beats.length) return beatViewOf(bundle, shotId, beatIndex + 1);
+  if (state.returns?.length) return null; // 问询分支播完回到选择卡
   const line = state.storylineId ? findStoryline(bundle, state.storylineId) : undefined;
   if (!line) return null;
   const node = nodeOfShot(line, shotId);
@@ -630,11 +711,25 @@ export function transition(state: EngineState, event: EngineEvent, bundle: PlayB
       const shot = bundle.shots[state.position.shot]!;
       const card = (shot.choices ?? []).find((c) => c.id === state.pendingCardId);
       const option = card?.options.find((o) => o.id === event.optionId);
-      // 锁定的选项(含被隐藏的)不可选:忽略事件,状态不变(ADR-057)
-      if (!option || !optionOpen(option, state.vars)) return { state, commands: [] };
+      // 锁定的选项(含被隐藏的)与问过的问询选项不可选:忽略事件,状态不变(ADR-057、C5)
+      if (!card || !option || !optionOpen(option, state.vars)) return { state, commands: [] };
+      const key = askedKey(shot.id, card.id);
+      const askedHere = askedOf(state, shot.id, card.id);
+      if (askedHere.includes(option.id)) return { state, commands: [] };
       const vars = { ...state.vars };
       applyEffects(vars, option.effects, declMap(bundle));
-      const next: EngineState = { ...state, vars, phase: "beat" };
+      if (option.revisit) {
+        // 问询:记下问过,跳去问询分支(播完回到这张卡);没有跳转就直接回到这张卡
+        const asked = { ...state.asked, [key]: [...askedHere, option.id] };
+        if (option.goto) {
+          const returns = [...(state.returns ?? []), { shot: shot.id, beatIndex: state.position.beatIndex, cardId: card.id }];
+          return enterShot({ ...withInquiry(state, asked, returns), vars, phase: "beat" }, bundle, state.storylineId!, option.goto);
+        }
+        return arriveAtCard({ ...withInquiry(state, asked, state.returns), vars }, shot.id, state.position.beatIndex, card);
+      }
+      // 离开这张卡:清掉它的问询记录;带跳转的是真正的分支,不再回到之前的问询卡
+      const { [key]: _left, ...askedRest } = state.asked ?? {};
+      const next: EngineState = { ...withInquiry(state, askedRest, option.goto ? undefined : state.returns), vars, phase: "beat" };
       if (option.goto) return enterShot(next, bundle, state.storylineId!, option.goto);
       // 无 goto:继续锚定拍之后的下一拍
       if (state.position.beatIndex + 1 < shot.beats.length) {
@@ -674,6 +769,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
     pendingCardId: save.pendingCardId,
     endingShot: save.endingShot,
     bgUrl: save.bgUrl,
+    ...cleanInquiry(save, bundle),
   };
   // 完整性:引用的线/镜必须仍在 bundle 中
   if (state.storylineId && !findStoryline(bundle, state.storylineId)) return null;
@@ -698,7 +794,7 @@ export function deserialize(save: SaveData, bundle: PlayBundle): StepResult | nu
       if (!card) return null;
       return {
         state,
-        commands: [showChoices(shot.id, card, state.vars)],
+        commands: [showChoices(shot.id, card, state.vars, askedOf(state, shot.id, card.id))],
       };
     }
     case "ended":

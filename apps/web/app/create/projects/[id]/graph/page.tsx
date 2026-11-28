@@ -421,7 +421,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       (data?.choiceLines ?? []).flatMap((line) => {
         const from = nodeOfShot.get(line.fromShot);
         const to = nodeOfShot.get(line.toShot);
-        return from && to ? [{ id: `choice:${line.optionId}`, from, to, label: line.label }] : [];
+        // 问询选项(C5)标 ↺:跳去的那一镜播完回到选择卡,不是真正的分支
+        return from && to ? [{ id: `choice:${line.optionId}`, from, to, label: line.revisit ? `↺ ${line.label}` : line.label }] : [];
       }),
     [data, nodeOfShot],
   );

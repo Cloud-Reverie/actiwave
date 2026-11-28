@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Project } from "./types";
+import { Project, Shot } from "./types";
 import { exportScript, importScript, SCRIPT_FORMAT, type ScriptFile } from "./script";
 
 const shot = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id, beats: [{ id: `${id}_b`, description: id }], ...extra });
@@ -107,6 +107,21 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(f.codex[0]!.player).toMatchObject({ related: ["海"] });
     const r = importScript(JSON.parse(JSON.stringify(f)));
     expect(r.ok && r.project).toEqual(src);
+  });
+
+  it("问询选项(ADR-063 C5)随剧本往返;问询分支的分镜可以不连线;整张卡都是问询时整体不受理", () => {
+    const src = sample();
+    src.storylines[0]!.graph.nodes.push({ id: "n_ask", kind: "shot", shot: "ask" });
+    src.shots.push(Shot.parse(shot("ask")));
+    src.shots[0]!.choices![0]!.options.push({ id: "o3", label: "问来历", effects: [], goto: "ask", revisit: true });
+    const r = importScript(JSON.parse(JSON.stringify(fileOf(src))));
+    expect(r.ok && r.project).toEqual(src);
+
+    const f = JSON.parse(JSON.stringify(fileOf(src)));
+    for (const o of f.shots[0].choices[0].options) o.revisit = true;
+    const bad = importScript(f);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.issues.map((i) => i.message).join()).toContain("至少要有一个不是问询的选项");
   });
 
   it("图鉴名称(ADR-063 C3)随作品信息往返,由服务端归一", () => {
