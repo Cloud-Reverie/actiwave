@@ -180,6 +180,21 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
   );
   const optionOf = new Map(options.map((o) => [`${o.shot}/${o.cardId}/${o.optionId}`, o]));
 
+  /**
+   * 推进一步;跨进后面的章时引擎先停在结算页(ADR-064 D7),这里替玩家点「下一章」进目标分镜。
+   * 结算页不改变量,对去向没有影响;目标分镜已不存在时引擎原样返回,留给下面按「意外的状态」报错。
+   * 引擎再加需要玩家确认的阶段时这里要跟着处理(P-107)。
+   */
+  const step = (state: EngineState, event: Parameters<typeof transition>[1]): EngineState => {
+    let next = transition(state, event, bundle).state;
+    while (next.phase === "recap") {
+      const after = transition(next, { type: "CONTINUE" }, bundle).state;
+      if (after === next) break;
+      next = after;
+    }
+    return next;
+  };
+
   const takeEdge = (line: PlayStoryline, fromNode: string, vars: Record<string, VarValue>) => {
     const edge = pickEdge(line, fromNode, vars);
     if (!edge) return;
@@ -237,7 +252,7 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
       }
       try {
         if (cur.phase === "beat") {
-          const next = transition(cur, { type: "ADVANCE" }, bundle).state;
+          const next = step(cur, { type: "ADVANCE" });
           // 问询分支播完回到卡上:不是按连线离开
           const returned = (next.returns?.length ?? 0) < (cur.returns?.length ?? 0);
           noteExit(cur, next, cur.vars, returned);
@@ -292,7 +307,7 @@ export function enumeratePaths(bundle: PlayBundle, opts: PathOptions = {}): Path
               truncated = true;
               return;
             }
-            const next = transition(cur, { type: "SELECT_OPTION", optionId: o.id }, bundle).state;
+            const next = step(cur, { type: "SELECT_OPTION", optionId: o.id });
             noteExit(cur, next, applyVarEffects(cur.vars, o.effects, bundle), !!o.goto || !!o.revisit);
             const choice: PathChoice = {
               kind: "option", storylineId: cur.storylineId!, shot: shot.id, cardId: card.id, optionId: o.id, label: o.label,

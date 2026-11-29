@@ -101,6 +101,29 @@ describe("路径表 enumeratePaths(整改计划 3.1)", () => {
     expect(r.truncated).toBe(true);
   });
 
+  it("章节结算页(ADR-064)不打断穷举:跨章停在结算页时照常进下一章,去向与覆盖和没写结算时一样", () => {
+    const plain = enumeratePaths(story());
+    const b = story();
+    b.chapters = [
+      { id: "c1", title: "一", recap: { event: "拿定主意", quotes: [] } },
+      { id: "c2", title: "二", recap: { event: "收场", quotes: [] } },
+    ];
+    for (const [id, s] of Object.entries(b.shots)) b.shots[id] = { ...s, chapter: id === "s1" ? "c1" : "c2" };
+    const r = enumeratePaths(b);
+    const shape = (x: typeof r) => x.paths.map((p) => [p.choices.map((c) => c.label).join(" → "), p.outcome, p.shot]);
+    expect(shape(r)).toEqual(shape(plain));
+    expect(r.edges.map((e) => e.taken)).toEqual(plain.edges.map((e) => e.taken));
+    expect(r.nodes.map((n) => n.visits)).toEqual(plain.nodes.map((n) => n.visits));
+
+    // 选项直接跳进后面的章(goto)也一样停在结算页
+    b.shots.s1!.choices[0]!.options[1] = { ...b.shots.s1!.choices[0]!.options[1]!, goto: "s2" };
+    expect(enumeratePaths(b).paths.map((p) => [p.choices.map((c) => c.label).join(" → "), p.outcome, p.shot])).toEqual([
+      ["拿手稿", "ending", "endA"],
+      ["离开 → 等待", "ending", "endB"],
+      ["离开 → 再看一遍", "loop", "s2"],
+    ]);
+  });
+
   it("有选角卡时每条线各自展开,第一步是选的人物", () => {
     const b = story();
     b.storylines.push(line("side", [], ["endB"], [{ from: "start", to: "n_endB" }]));
