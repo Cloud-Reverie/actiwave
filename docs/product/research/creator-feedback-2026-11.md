@@ -163,7 +163,7 @@
 
 ## 七、优先级总表
 
-按此表排出的整改计划见 [plans/creator-experience-remediation-2026-11.md](../../plans/creator-experience-remediation-2026-11.md)。
+按此表排出的整改计划见 [archive/plans/creator-experience-remediation-2026-11.md](../../archive/plans/creator-experience-remediation-2026-11.md)。
 
 | 优先级 | 事项 | 工作量 | 收益 |
 | --- | --- | --- | --- |

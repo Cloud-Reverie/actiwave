@@ -62,7 +62,7 @@ UI_TEST_ISOLATED=1 UI_VISUAL_DIR=<同一目录> UI_VISUAL_ADMIN_PASSWORD=<同上
 
 ### 播放器截图矩阵
 
-`e2e/player-matrix.pw.ts` 给播放器皮肤改造兜底（[执行计划](../plans/player-skin-execution-2026-11.md) A0）。它不连 server，也不登录：被测页面是播放器试衣间 `packages/runtime-react/lab`，用固定示例作品「灯下来信」（`lab/fixture.ts`，画面全是内联 SVG）渲染 `ActiwavePlayer`，工作区依赖直接指向源码，改完不用先 build。
+`e2e/player-matrix.pw.ts` 给播放器皮肤改造兜底（[执行计划](../archive/plans/player-skin-execution-2026-11.md) A0）。它不连 server，也不登录：被测页面是播放器试衣间 `packages/runtime-react/lab`，用固定示例作品「灯下来信」（`lab/fixture.ts`，画面全是内联 SVG）渲染 `ActiwavePlayer`，工作区依赖直接指向源码，改完不用先 build。
 
 矩阵是主题（`none` 无主题、`lingbo`、`neon`、`tang`、`steampunk`、`future`、`extreme` 极端自定义主题）× 尺寸（桌面 1280×720、紧凑模式 844×390）× 语言（中、英），每组截标题、旁白、设置、对白、退出确认、选择卡、结局、回廊八个画面，另有选角、结局信息、剧情线画卷背景、回响、图鉴、出场与收录、身份卡、图鉴自定义名称与章节结算（`recap=voice|text`：顶栏章名、跨章的结算页、结局页的「继续」、结局之后的结算页，ADR-064）与回廊一章一卷（章节列表、分章画卷与卷尾出口，已解锁与未解锁各一组）、章节画卷背景（`backdrop=chapter`）各组，清单见文件头注释，共 868 张。时钟由 Playwright 接管，自动播放和过渡只在显式推进时发生，两次连续运行零差异。
 
