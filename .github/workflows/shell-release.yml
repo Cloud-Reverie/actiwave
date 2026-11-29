@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   build:
+    name: build (${{ matrix.target }})
     strategy:
       fail-fast: true
       matrix:
@@ -48,6 +49,14 @@ jobs:
         with:
           node-version: 22
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+      # 自托管 Mac 的 rustup 可能来自 Homebrew(keg-only):cargo、rustc 代理在 rustup 的 bin 下,不在 runner 的 PATH 里;
+      # rust-toolchain 看到已有 rustup 就不再补 PATH,后面找不到 rustc
+      - name: 补 Rust 路径(自托管 Mac)
+        if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+        run: |
+          for d in /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin "$HOME/.cargo/bin"; do
+            if [ -d "$d" ]; then echo "$d" >> "$GITHUB_PATH"; fi
+          done
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}

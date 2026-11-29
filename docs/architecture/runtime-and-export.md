@@ -92,7 +92,7 @@ ADR-034 构建域 + ADR-047 通用壳。
 
 - 每部作品不重新编译，打包耗时约 1 秒（不含下载资产与上传）。
 - 每个作品每个目标同时只有一个进行中任务（`c_export_jobs_one_active` 唯一索引在 `(project_id, target)` 上），Mac 与 Windows 可并行。
-- 通用壳由 `.github/workflows/shell-release.yml` 手动构建发布：macOS 为 universal（Apple 芯片 + Intel），Windows 为 x64 exe。只有 `apps/shell` 改动时需要重新发布；版本号取 `apps/shell/src-tauri/tauri.conf.json`。
+- 通用壳由 `.github/workflows/shell-release.yml` 手动构建发布：macOS 为 universal（Apple 芯片 + Intel），Windows 为 x64 exe。只有 `apps/shell` 改动时需要重新发布；版本号取 `apps/shell/src-tauri/tauri.conf.json`。macOS 默认在自托管 runner（标签 `shell-mac`）上构建，那台机器离线时运行时选 `mac_runner=github-hosted`；`publish` 关掉时只构建不发布，产物留在本次运行里。
 - `.awpkg`：`content/{manifest.json, bundle.json, data/{key}}`，bundle 内 `/api/files/{key}` 全部改写为 `awpkg://{key}`，manifest 带 sha256 与大小。
 - 构建机鉴权：`BUILDER_TOKEN`；远程模式环境变量 `BUILDER_REMOTE_URL`、`BUILDER_UPLOAD_URL`；通用壳相关见 [operations/deploy.md](../operations/deploy.md) 的"构建机"。
 
