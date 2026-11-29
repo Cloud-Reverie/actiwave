@@ -544,6 +544,8 @@ export const cGenerationExecutions = pgTable("c_generation_executions", {
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
   nextDispatchAt: timestamp("next_dispatch_at", { withTimezone: true }).notNull().defaultNow(),
+  /** 最近一次派发的 pg-boss job id(P-114):同一资产的在途执行共用。恢复扫描凭它判断任务是否还在队列里,在就不补投 */
+  queueJobId: uuid("queue_job_id"),
   error: text("error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

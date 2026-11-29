@@ -36,9 +36,24 @@ select id, status, file_count, total_bytes, created_at from c_export_jobs order 
 select id, state, created_on from pgboss.job where name like 'export%' order by created_on desc limit 20;
 -- 生成执行记录中待核对的调用
 select id, status, created_at from c_generation_executions where status = 'needs_reconciliation';
+-- 生成是否跑完（部署前看，P-87）：在途执行按状态计数，没有行才算跑完
+select status, count(*) from c_generation_executions
+where status in ('queued', 'running', 'calling', 'submitted', 'materializing') group by status;
+-- 每个资产未处理的生成任务（正常 created 至多 1 条；视频轮询时 active 与下一条延迟任务各 1 条）
+select data->>'assetId' as asset_id, name, count(*) filter (where state = 'created') as created,
+       count(*) filter (where state = 'active') as active
+from pgboss.job where name in ('asset.generate', 'asset.video') and state in ('created', 'active')
+group by 1, 2 order by created desc limit 20;
+-- 在途执行登记的当前任务还在不在队列里（job_state 为空 = 任务已丢，下一轮扫描会补投）
+select e.id, e.asset_id, e.slot, e.status, e.next_dispatch_at, j.state as job_state
+from c_generation_executions e
+left join pgboss.job j on j.id = e.queue_job_id and j.name in ('asset.generate', 'asset.video')
+where e.status in ('queued', 'submitted', 'materializing') order by e.next_dispatch_at limit 20;
 ```
 
 `c_export_jobs.id` 就是 pg-boss job 的 id；构建机领取到终态任务时会就地完成该 job（P-53）。
+
+生成执行的 `queue_job_id` 是最近一次派发的 pg-boss job。agent 的恢复扫描每 10 秒检查一次：任务还在排队或已被取走，只续期，不补投；查不到或已结束才补投，并在 agent 日志里记一条「恢复扫描补投生成任务」（P-114）。查看补投情况：`$C logs agent 2>&1 | grep 恢复扫描补投`。
 
 游玩统计（ADR-062）：原始事件在 `c_play_events`，保留 30 天；agent 每小时把最近 3 个整天（UTC）重算进 `c_play_daily` 并清理过期原始事件，当天的数据要第二天才进聚合表。
 
@@ -60,6 +75,7 @@ select type, count(*) from c_play_events where created_at >= current_date group 
 | 全站 502，Postgres 反复重启 | 多半是磁盘满（P-48）：`df -h`，`docker image prune -f`，必要时 `docker builder prune` |
 | 新生成全部被拒 | 检查启用模型是否配置了价格（`/admin/llm`）；缺价会在调用渠道前被拒绝 |
 | 生成排队 429 | 文本生成全站只有 4 个并发槽，属已知限制 |
+| 图片、配音、视频排队很久 | 等 worker 属正常（并发见 ADR-041 与 `AGENT_IMAGE_TEAM_SIZE`）。恢复扫描对排队中的任务只续期；同一资产挂着多条 created 时按上面的查询核对，见 P-114 |
 | 导出一直"进行中" | 构建机是否在线（`/admin/monitor` 的 builder 卡片）；离线时任务会等待 |
 | 视频拍卡在 0 帧或字幕被盖 | 播放器已知坑 P-49、P-50、P-55 |
 

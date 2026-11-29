@@ -34,6 +34,26 @@ export function queueTransaction(tx: Pick<ActiwaveDb, 'execute'>) {
   }};
 }
 
+/** 还需要 worker 推进的执行阶段;恢复扫描只看这些 */
+export const GENERATION_IN_FLIGHT = ['queued', 'running', 'calling', 'submitted', 'materializing'] as const;
+
+/** 只依赖入队能力,不让 db 包引用 @actiwave/queue;QueueAdapter 结构上满足 */
+export interface GenerationQueue {
+  send(spec: { name: string }, data: { assetId: string }, opts: { db: ReturnType<typeof queueTransaction> }): Promise<string | null>;
+}
+
+/**
+ * 派发生成任务:入队并在同一事务里把 job id 记到该资产的在途执行上(P-114)。
+ * 恢复扫描凭这个 id 判断任务是否还在队列里,在就只续期、不补投。调用者须持有资产行锁(受理事务新建的行本身已持有)。
+ * 返回 null 表示没有入队(P-32),由调用者按各自语义报错回滚。
+ */
+export async function dispatchGeneration(tx: JobTransaction, queue: GenerationQueue, spec: { name: string }, assetId: string): Promise<string | null> {
+  const jobId = await queue.send(spec, { assetId }, { db: queueTransaction(tx) });
+  if (jobId) await tx.update(cGenerationExecutions).set({ queueJobId: jobId })
+    .where(and(eq(cGenerationExecutions.assetId, assetId), inArray(cGenerationExecutions.status, [...GENERATION_IN_FLIGHT])));
+  return jobId;
+}
+
 /** 调用身份在受理事务内生成。调用者须先锁资产行(创建新行本身已持有锁)。 */
 export async function ensureGenerationExecutions(tx: JobTransaction, asset: typeof cAssets.$inferSelect) {
   const existing = await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, asset.id));

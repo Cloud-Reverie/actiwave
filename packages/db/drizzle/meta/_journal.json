@@ -267,6 +267,13 @@
       "when": 1795906612444,
       "tag": "0037_dusty_shadowcat",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795985799572,
+      "tag": "0038_warm_vindicator",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { cBudgetReservations, cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage, cProjects, users } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
-import { claimExecution, ensureGenerationExecutions, updateExecution } from '@actiwave/db/jobs';
-import { createQueue, JOB_SPECS } from '@actiwave/queue';
+import { claimExecution, dispatchGeneration, ensureGenerationExecutions, updateExecution } from '@actiwave/db/jobs';
+import { assetGenerateJob, assetVideoJob, createQueue, JOB_SPECS } from '@actiwave/queue';
 import { FakeStorage } from '@actiwave/storage';
 import { encryptSecret } from '@actiwave/llm';
 import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from '@actiwave/generation';
@@ -221,4 +221,133 @@ it('旧图组所有槽位已落盘但状态未就绪时直接恢复,不再次生
   expect((await readAsset(f.asset.id)).status).toBe('ready');
   expect(await storage.get(`${f.project.id}/tmp/${f.asset.id}/front.png`)).toEqual(new Uint8Array([1]));
   expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(0);
+});
+
+
+// ---------- 恢复扫描不重复投递(P-114) ----------
+
+/** 受理:资产与执行记录建好后,队列任务在同一事务里入队(与 server 受理路径一致) */
+async function accept(kind: 'image' | 'video' | 'audio', extra: Record<string, unknown> = {}) {
+  const f = await fixture(kind, extra);
+  await db.transaction(async tx => {
+    expect(await dispatchGeneration(tx, queue, kind === 'video' ? assetVideoJob : assetGenerateJob, f.asset.id)).toBeTruthy();
+  });
+  return f;
+}
+async function videoFixture() {
+  const f = await fixture('video', { firstFrameAssetId: randomUUID(), durationSec: 6 });
+  await db.update(cLlmModels).set({ priceVideo6Milli: 200, priceVideo10Milli: 300 }).where(eq(cLlmModels.id, f.model.id));
+  const frameId = String((f.asset.provenance as Record<string, unknown>).firstFrameAssetId);
+  await db.insert(cAssets).values({ id: frameId, projectId: f.project.id, kind: 'image', status: 'ready', source: 'upload', storageKey: `${frameId}.png` });
+  await storage.put(`${frameId}.png`, new Uint8Array([1, 2, 3]));
+  return f;
+}
+const slots = (...names: string[]) => ({ items: names.map(slot => ({ slot, prompt: 'p' })) });
+const runsOf = (assetId: string) => db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, assetId)).orderBy(asc(cGenerationExecutions.slot));
+const jobsOf = async (name: string, assetId: string) => Array.from(await db.execute(sql`select id, state from pgboss.job
+  where name = ${name} and data->>'assetId' = ${assetId} order by created_on, id`)) as Array<{ id: string; state: string }>;
+const createdJobs = async (name: string, assetId: string) => (await jobsOf(name, assetId)).filter(j => j.state === 'created');
+/** 恢复投递宽限已过(真实环境是排队超过 30 秒) */
+const elapse = (assetId: string) => db.update(cGenerationExecutions).set({ nextDispatchAt: new Date(Date.now() - 1000) })
+  .where(eq(cGenerationExecutions.assetId, assetId));
+/** 测试直接调用处理函数,不经队列消费;用它把任务标成已被 worker 取走或已处理完 */
+const markJobs = (name: string, assetId: string, state: 'active' | 'completed') => db.execute(sql`update pgboss.job
+  set state = ${state}::pgboss.job_state, started_on = now(), completed_on = case when ${state} = 'completed' then now() end
+  where name = ${name} and data->>'assetId' = ${assetId} and state = 'created'`);
+const removeJobs = (name: string, assetId: string) => db.execute(sql`delete from pgboss.job where name = ${name} and data->>'assetId' = ${assetId}`);
+
+describe('恢复扫描不重复投递(P-114)', () => {
+  it('任务还在队列里等 worker 时只续期不补投;任务已被取走、槽位还没轮到也一样', async () => {
+    const f = await accept('image', slots('front', 'back', 'left'));
+    for (let i = 0; i < 3; i++) { await elapse(f.asset.id); await recoverJobs(deps); }
+    expect(await jobsOf(assetGenerateJob.name, f.asset.id)).toHaveLength(1);
+    const runs = await runsOf(f.asset.id);
+    expect(runs.map(r => r.status)).toEqual(['queued', 'queued', 'queued']);
+    expect(runs.every(r => r.nextDispatchAt.getTime() > Date.now())).toBe(true);
+
+    await markJobs(assetGenerateJob.name, f.asset.id, 'active');
+    await elapse(f.asset.id); await recoverJobs(deps);
+    expect(await jobsOf(assetGenerateJob.name, f.asset.id)).toHaveLength(1);
+    await processImageJob(f.asset.id, { ...deps, imageFactory: () => new MockImageGenerator() });
+    expect((await readAsset(f.asset.id)).status).toBe('ready');
+  });
+
+  it('任务丢失(被清掉)时一个扫描周期内补投,同一图组只补一条,补投后照常生成且不重复计费', async () => {
+    const f = await accept('image', slots('front', 'back'));
+    await removeJobs(assetGenerateJob.name, f.asset.id);
+    await elapse(f.asset.id);
+    await recoverJobs(deps);
+    const jobs = await jobsOf(assetGenerateJob.name, f.asset.id);
+    expect(jobs.map(j => j.state)).toEqual(['created']);
+    expect((await runsOf(f.asset.id)).map(r => r.queueJobId)).toEqual([jobs[0]!.id, jobs[0]!.id]);
+
+    const generator = new MockImageGenerator();
+    const generate = vi.spyOn(generator, 'generate');
+    await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect((await readAsset(f.asset.id)).status).toBe('ready');
+    expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(2);
+  });
+
+  it('领取后进程崩溃:任务仍是 active,租约过期后补投一条,同组还没轮到的槽位跟着新任务走', async () => {
+    const f = await accept('image', slots('front', 'back'));
+    await markJobs(assetGenerateJob.name, f.asset.id, 'active');
+    const front = (await runsOf(f.asset.id)).find(r => r.slot === 'front')!;
+    expect(await claimExecution(db, front.id)).toBeTruthy();
+    await db.update(cGenerationExecutions).set({ leaseExpiresAt: new Date(0) }).where(eq(cGenerationExecutions.id, front.id));
+    await elapse(f.asset.id);
+    await recoverJobs(deps);
+    expect((await readRun(front.id)).status).toBe('queued');
+    const jobs = await jobsOf(assetGenerateJob.name, f.asset.id);
+    expect(jobs.map(j => j.state)).toEqual(['active', 'created']);
+    expect((await runsOf(f.asset.id)).map(r => r.queueJobId)).toEqual([jobs[1]!.id, jobs[1]!.id]);
+  });
+
+  it('已提交视频:轮询任务排队时不补投;轮询任务入队前进程中断,恢复只补一条续查任务,不重新提交', async () => {
+    const f = await videoFixture();
+    const generator = new MockVideoGenerator({ delayMs: 60_000 });
+    const submit = vi.spyOn(generator, 'submit');
+    const videoDeps = { ...deps, videoFactory: () => generator };
+    await processVideoJob(f.asset.id, videoDeps);
+    const submitted = await readRun(f.execution.id);
+    expect(submitted.status).toBe('submitted');
+    expect(await createdJobs(assetVideoJob.name, f.asset.id)).toHaveLength(1);
+
+    // 视频 worker 只有一个,轮询任务可能排在别的视频后面:扫描不补投
+    await elapse(f.asset.id); await recoverJobs(deps);
+    expect(await createdJobs(assetVideoJob.name, f.asset.id)).toHaveLength(1);
+
+    // worker 取走轮询任务,渠道仍在处理;登记下一次轮询后、入队前进程中断
+    await markJobs(assetVideoJob.name, f.asset.id, 'completed');
+    const send = vi.spyOn(queue, 'send').mockRejectedValueOnce(new Error('injected crash before enqueue'));
+    await processVideoJob(f.asset.id, videoDeps);
+    send.mockRestore();
+    expect(await createdJobs(assetVideoJob.name, f.asset.id)).toHaveLength(0);
+    expect((await readRun(f.execution.id)).status).toBe('submitted');
+
+    await elapse(f.asset.id); await recoverJobs(deps);
+    const jobs = await createdJobs(assetVideoJob.name, f.asset.id);
+    expect(jobs).toHaveLength(1);
+    const recovered = await readRun(f.execution.id);
+    expect(recovered).toMatchObject({ status: 'submitted', vendorTaskId: submitted.vendorTaskId, queueJobId: jobs[0]!.id });
+
+    const finished = new MockVideoGenerator();
+    const query = vi.spyOn(finished, 'query');
+    await processVideoJob(f.asset.id, { ...deps, videoFactory: () => finished });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(submitted.vendorTaskId);
+    expect((await readAsset(f.asset.id)).status).toBe('ready');
+  });
+
+  it('多个扫描并发处理同一图组:任务在排队时都不补投,任务丢失时合计只补一条', async () => {
+    const f = await accept('image', slots('front', 'back', 'left'));
+    await elapse(f.asset.id);
+    await Promise.all([recoverJobs(deps), recoverJobs(deps), recoverJobs(deps)]);
+    expect(await jobsOf(assetGenerateJob.name, f.asset.id)).toHaveLength(1);
+
+    await removeJobs(assetGenerateJob.name, f.asset.id);
+    await elapse(f.asset.id);
+    await Promise.all([recoverJobs(deps), recoverJobs(deps), recoverJobs(deps)]);
+    expect(await jobsOf(assetGenerateJob.name, f.asset.id)).toHaveLength(1);
+  });
 });

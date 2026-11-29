@@ -117,6 +117,11 @@ describe("首帧墙与批量受理 e2e(ADR-054)", () => {
     const again = await batch({ idempotencyKey: key, kind: "frame", items });
     expect(again.json()).toEqual({ replayed: true, accepted: first.json().accepted });
     expect(await countAssets()).toBe(2);
+    // 每拍一条队列任务,任务号记在执行记录上,恢复扫描凭它判断是否还在排队(P-114)
+    const jobs = Array.from(await db.execute(sql`select j.state from c_generation_executions e
+      join pgboss.job j on j.name = 'asset.generate' and j.id = e.queue_job_id
+      where e.asset_id in (${sql.join(first.json().accepted.map((a: { assetId: string }) => sql`${a.assetId}::uuid`), sql`, `)})`));
+    expect(jobs).toEqual([{ state: "created" }, { state: "created" }]);
 
     const [row] = await db.select().from(cAssets).where(eq(cAssets.id, first.json().accepted[0].assetId));
     expect(row!.provenance).toMatchObject({ skill: "shot.beat.frame", shotId, beatId: beatIds[0], width: 1536, height: 1024 });

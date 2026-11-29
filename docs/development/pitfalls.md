@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-113),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-114),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -43,6 +43,7 @@
 | P-32 | 任务队列(pg-boss) | pg-boss v10:未 createQueue 的队列 send 静默返回 null | 现行 |
 | P-53 | 任务队列(pg-boss) | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务 | 现行 |
 | P-64 | 任务队列(pg-boss) | pg-boss v10 共用 Drizzle 事务的参数编码 | 现行 |
+| P-114 | 任务队列(pg-boss) | 恢复扫描分不清任务丢了还是在排队,给排队中的生成反复补投,排得越久重复越多 | 已修复:按执行记录上的 job id 查队列再决定补投(2026-11-29) |
 | P-07 | 本地开发与工程纪律 | 后台起的 dev 服务留孤儿进程占端口 | 现行 |
 | P-08 | 本地开发与工程纪律 | Next dev 长跑后整站不水合 | 现行 |
 | P-09 | 本地开发与工程纪律 | 管道掩蔽退出码 | 现行 |
@@ -279,6 +280,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
 - 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
 - 补充(2026-11-29):顺序必须是先升版本号、再构建、再盖章。壳前端把 `tauri.conf.json` 的版本编进产物(`__APP_VERSION__`),先 `pnpm build` 后升版本再盖章,盖的是旧版本产物的指纹,本地 `check:shell` 能过,CI 重新构建后对不上(0.3.11 第一次推送就这样失败)。`shell:stamp` 现在发现产物里没有当前版本号时直接拒绝。
+- 补充(2026-11-29,P-114):壳经 `@actiwave/api` 把 `@actiwave/db` 的表定义也打进了产物,只改服务端的表(如加一列)也会让指纹变化。这类改动玩家看不到,用 `--same-version` 重新盖章。
 #### P-95 · tsup watch 启动时清空 dist,本地 `pnpm dev` 偶发起不来(2026-11-26)
 - 现象:`./scripts/run.sh --action=restart` 后 server 与 web 60 秒未就绪,日志里 `@actiwave/api:build` 报找不到 `@actiwave/dsl` 的类型、`runtime-react` 找不到 `@actiwave/theme`。重跑有时好有时不好。
 - 根因:`turbo run dev` 里上游包的 `tsup --watch`(持续任务)与下游包的 `build` 同时进行;各包 tsup 配置 `clean: true`,watch 一启动就先清空自己的 dist,下游此刻去读类型就失败。
@@ -382,6 +384,12 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 使用现有 `db.transaction(tx => …)`，让 pg-boss 的 `SendOptions.db.executeSql` 通过 `tx.execute` 执行。适配器在 `apps/server/src/infra/db/queue-transaction.ts`，SQL 值保持参数绑定。
 - pg-boss send 传入的 `undefined` 应编码为 SQL NULL；Drizzle 裸 SQL 模板若直接插入 undefined 会丢掉 chunk，生成无参数的 `::int`。对象参数需编码成 JSON(Drizzle 已禁用 postgres-js 默认 JSON serializer)。
 - 真实 Postgres 集成回归覆盖：提交前 worker 不可见；回滚业务行与 job 一起消失；提交后一个任务可领取。不能用“send 没抛错”代替此验证。
+
+#### P-114 · 恢复扫描分不清任务丢了还是在排队,给排队中的生成反复补投(2026-11-29)
+- 现象:线上批量生成《最后的商队》第一章 179 个素材(图 90、配音 89),`asset.generate` 一共产生 613 条任务,单个素材最多同时挂着 12 条 created。每个素材只有 1 次执行、1 笔扣费,渠道没有被重复调用,不是资损;但排队越久重复越多,P-87 的「队列为空再部署」也没法按 `pgboss.job` 条数判断。
+- 根因:恢复扫描只看执行记录:没有租约、`nextDispatchAt` 已过,就推后 30 秒再投一条。它不知道队列里还有没有这次派发的任务,排队超过 30 秒的执行每个周期多一条;图组每个槽位各算一次,三槽位图组每 30 秒多三条。多出的任务被租约和条件领取挡住,只是浪费与噪音。
+- 对策:执行记录加 `queue_job_id`,记下当前派发的任务。server 受理与重试统一走 `dispatchGeneration`,入队与记录同事务;视频轮询先把下一条的 id 写进执行记录,再入队。恢复扫描补投前用 `jobState` 查这条任务:还在排队(created/retry),或已被 worker 取走而本执行还没领取(active 且无租约,图组槽位多于并发数时在进程里排着),只续期 `nextDispatchAt`;查不到或已结束才补投,新 id 记到同一资产全部在途执行上,同组其他槽位不再各投一条。执行自己的租约已过期时,active 的那条按崩溃处理,照旧补投。没有记录 id 的旧执行按丢失处理,升级后各补一条。用例见 `generation-protocol.integration.test.ts` 的「恢复扫描不重复投递」。
+- 残留:进程被强杀(没走优雅退出)时,任务停在 active,还没领取的执行要等 pg-boss 15 分钟过期后才补投。同组有槽位租约过期(3 分钟)会先触发整个资产的补投,实际只剩「刚取走任务、还没领取任何执行」的极短窗口。优雅退出会把在途任务标成 failed,不受影响。
 
 ### 本地开发与工程纪律
 
@@ -506,7 +514,7 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 #### P-87 · 生成进行中部署会打断在途调用(2026-11-24)
 - 现象:部署后一组人物图组整组 failed,错误为「进程中断后无法确认渠道是否受理,请核对结果和费用,不会自动重提」,用量页多出一笔待核对费用。
 - 根因:Deploy 重启 agent 容器,正在调用渠道的任务无法确认渠道是否已受理、是否计费;预算协议按设计不自动重提、不自动退款(见 `protocols/budget.md`)。
-- 对策:部署前看任务队列与用量页,等生成任务跑完再部署;已被打断的任务重新发起,待核对费用按渠道账单在 `/admin/llm/usage` 入账。
+- 对策:部署前看任务队列与用量页,等生成任务跑完再部署;已被打断的任务重新发起,待核对费用按渠道账单在 `/admin/llm/usage` 入账。判断跑完看在途执行记录(`operations/troubleshooting.md` 的生成查询),不要数 `pgboss.job`:P-114 修复前积下的重复任务会在队列里多挂一阵,资产已完成的被取到时直接跳过。
 
 ### Web UI 与 React Flow
 

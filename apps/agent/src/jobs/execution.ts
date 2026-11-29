@@ -94,6 +94,15 @@ async function materialize(run: GenerationExecution, asset: typeof cAssets.$infe
   });
 }
 
+/**
+ * 视频轮询自我再投递。job id 已先随执行记录写入(P-114):入队前进程中断时,恢复扫描查不到这条任务,按丢失补投;
+ * 入队成功时,扫描看到它还在排队就只续期,不再另投一条。
+ */
+async function schedulePoll(deps: ExecutionDeps, assetId: string, id: string) {
+  const sent = await deps.queue.send(assetVideoJob, { assetId }, { id, delaySec: deps.pollDelaySec ?? 10 });
+  if (!sent) throw new Error('视频轮询任务入队失败,等待恢复扫描补投');
+}
+
 async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps) {
   const token = run.leaseToken!;
   const abort = new AbortController();
@@ -127,9 +136,10 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
       const status = await generator.query(run.vendorTaskId);
       if (status.status === 'processing') {
+        const poll = randomUUID();
         const updated = await updateExecution(deps.db, run.id, token, { leaseExpiresAt: null, error: null,
-          nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000) });
-        if (updated) await deps.queue.send(assetVideoJob, { assetId: asset.id }, { delaySec: deps.pollDelaySec ?? 10 });
+          nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000), queueJobId: poll });
+        if (updated) await schedulePoll(deps, asset.id, poll);
         return;
       }
       if (status.status === 'failed') {
@@ -203,11 +213,12 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       phase = 'calling';
       const { taskId } = await generator.submit(degraded.request);
       if (!taskId) throw new Error('渠道未返回任务 ID,提交结果需核对');
+      const poll = randomUUID();
       const submitted = await updateExecution(deps.db, run.id, token, { status: 'submitted', vendorTaskId: taskId,
         submittedAt: new Date(), pollStartedAt: new Date(), leaseExpiresAt: null,
-        nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000) });
+        nextDispatchAt: new Date(Date.now() + ((deps.pollDelaySec ?? 10) + 30) * 1000), queueJobId: poll });
       if (submitted) { phase = 'submitted'; run = submitted; }
-      if (submitted) await deps.queue.send(assetVideoJob, { assetId: asset.id }, { delaySec: deps.pollDelaySec ?? 10 });
+      if (submitted) await schedulePoll(deps, asset.id, poll);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

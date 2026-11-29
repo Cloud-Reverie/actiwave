@@ -1,0 +1,1 @@
+ALTER TABLE "c_generation_executions" ADD COLUMN "queue_job_id" uuid;

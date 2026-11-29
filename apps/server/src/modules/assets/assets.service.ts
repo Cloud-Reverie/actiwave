@@ -40,7 +40,7 @@ import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
-import { ensureGenerationExecutions, keptRuns, latestExecutions, syncGenerationAsset, queueTransaction } from "@actiwave/db/jobs";
+import { dispatchGeneration, ensureGenerationExecutions, keptRuns, latestExecutions, syncGenerationAsset } from "@actiwave/db/jobs";
 import type { JobTransaction } from "@actiwave/db/jobs";
 import { BudgetError, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
 import { storage } from "../../infra/storage";
@@ -502,7 +502,7 @@ export class AssetsService implements OnModuleInit {
           const [asset] = await tx.insert(cAssets).values(plan.values).returning();
           if (!asset) throw new Error("资产受理失败");
           for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as "image" | "video");
-          const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
+          const sent = await dispatchGeneration(tx, queue, spec, asset.id);
           if (!sent) throw new Error("queue.send returned null");
           accepted.push({ shotId: plan.shotId, beatId: plan.beatId, assetId: asset.id });
         }
@@ -631,7 +631,7 @@ export class AssetsService implements OnModuleInit {
       await tx.update(cAssets).set({ status: videoResume ? 'generating' : 'pending', meta: null,
         provenance: { ...p, ...(videoResume ? { pollStartedAt: new Date().toISOString() } : {}) }, updatedAt: new Date(),
       }).where(eq(cAssets.id, assetId));
-      const sent = await queue.send(asset.kind === 'video' ? assetVideoJob : assetGenerateJob, { assetId }, { db: queueTransaction(tx) });
+      const sent = await dispatchGeneration(tx, queue, asset.kind === 'video' ? assetVideoJob : assetGenerateJob, assetId);
       if (!sent) throw new ServiceUnavailableException("生成服务暂时不可用,状态未改变,请稍后重试");
       return { ok: true };
     });
@@ -651,7 +651,7 @@ export class AssetsService implements OnModuleInit {
           if (!asset) throw new Error('资产受理失败');
           const runs = await ensureGenerationExecutions(tx, asset);
           for (const run of runs) await reserveGeneration(tx, run, asset.kind as GenerationKind);
-          const sent = await queue.send(spec, { assetId: asset.id }, { db: queueTransaction(tx) });
+          const sent = await dispatchGeneration(tx, queue, spec, asset.id);
           if (!sent) throw new Error('queue.send returned null');
           out.push(asset);
         }

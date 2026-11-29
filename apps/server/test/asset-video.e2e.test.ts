@@ -137,6 +137,10 @@ describe("视频生成 e2e(ADR-027)", () => {
     });
     expect(res.statusCode).toBe(201);
     expect(res.json().status).toBe("pending");
+    // 受理与入队同事务,任务号记在执行记录上(P-114)
+    const queued = await pg`select j.state from c_generation_executions e
+      join pgboss.job j on j.name = 'asset.video' and j.id = e.queue_job_id where e.asset_id = ${res.json().id}`;
+    expect(queued.map((r) => r.state)).toEqual(["created"]);
 
     const detail = await app.inject({
       method: "GET",
@@ -302,6 +306,9 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(200);
+    const queued = await pg`select j.state from c_generation_executions e
+      join pgboss.job j on j.name = 'asset.video' and j.id = e.queue_job_id where e.asset_id = ${id}`;
+    expect(queued.map((r) => r.state)).toEqual(["created"]);
     const rows = await pg`select status, provenance from c_assets where id = ${id}`;
     expect(rows[0]!.status).toBe("generating");
     expect(Date.parse(rows[0]!.provenance.submittedAt)).toBeLessThan(Date.now() - 50 * 60_000);
