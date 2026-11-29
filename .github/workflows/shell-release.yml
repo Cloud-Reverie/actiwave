@@ -2,8 +2,19 @@ name: Shell Release
 
 # 发布电脑端通用壳(ADR-047):每部作品的 App = 通用壳 + 注入 content/,builder 按版本下载这里的产物。
 # 只有 apps/shell 改动时才需要重新发布;版本号取 apps/shell/src-tauri/tauri.conf.json 的 version。
+# macOS 默认在自托管 runner(标签 shell-mac)上构建,省下 GitHub 托管 Mac 的费用;那台机器离线时选 github-hosted。
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: macOS 构建机
+        default: self-hosted
+        type: choice
+        options: [self-hosted, github-hosted]
+      publish:
+        description: 构建后发布到 GitHub Release(关掉只构建,产物留在本次运行里)
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -18,26 +29,33 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - os: macos-latest
+          - target: macos
+            runner: ${{ inputs.mac_runner == 'github-hosted' && '"macos-latest"' || '["self-hosted","macOS","shell-mac"]' }}
             asset: actiwave-shell-macos-universal.zip
-          - os: windows-latest
+          - target: windows
+            runner: '"windows-latest"'
             asset: actiwave-shell-windows-x64.zip
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON(matrix.runner) }}
     timeout-minutes: 45
     steps:
+      # 自托管机器保留上次的 Rust target 与 node_modules,增量编译;壳前端 dist 由 vite 每次清空重建
       - uses: actions/checkout@v4
+        with:
+          clean: ${{ runner.environment == 'github-hosted' }}
       - uses: pnpm/action-setup@v4
+      # 自托管机器上工作区与 pnpm store 本来就保留,不走 GitHub 缓存(来回上传下载反而慢)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: apps/shell/src-tauri
-          key: ${{ matrix.os }}
+          key: ${{ matrix.target }}
 
       - run: pnpm install --frozen-lockfile --filter "@actiwave/shell..."
       - run: pnpm --filter "@actiwave/shell^..." run build
@@ -47,6 +65,7 @@ jobs:
         working-directory: apps/shell
         run: |
           pnpm tauri build --target universal-apple-darwin --bundles app
+          rm -f "$GITHUB_WORKSPACE/${{ matrix.asset }}"
           cd src-tauri/target/universal-apple-darwin/release/bundle/macos
           ditto -c -k --keepParent "ActiWave Player.app" "$GITHUB_WORKSPACE/${{ matrix.asset }}"
 
@@ -70,6 +89,7 @@ jobs:
 
   release:
     needs: build
+    if: inputs.publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
