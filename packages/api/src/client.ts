@@ -225,6 +225,7 @@ import {
   RecapVoiceBatchResultSchema,
   type RecapVoiceBatchResult,
   storylineBackdropGenerateEndpoint,
+  chapterBackdropGenerateEndpoint,
   BackdropGenerateResultSchema,
   type BackdropGenerateInput,
   type BackdropGenerateResult,
@@ -818,6 +819,9 @@ export const api = {
   /** 画卷背景生成(ADR-063 C9):建图片任务,返回资产 id 与拼好的提示词 */
   creatorGenerateBackdrop: (id: string, slug: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
     request("POST", fillPath(storylineBackdropGenerateEndpoint.path, { id, slug }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
+  /** 章节画卷背景生成(ADR-064 E7):同剧情线,提示词按本章各幕拼;章节须已保存 */
+  creatorGenerateChapterBackdrop: (id: string, chapterId: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> =>
+    request("POST", fillPath(chapterBackdropGenerateEndpoint.path, { id, chapterId }), input).then((d) => BackdropGenerateResultSchema.parse(d)),
   /** 音色试听(ADR-058) */
   creatorPreviewVoice: (id: string, voice: string): Promise<{ id: string }> =>
     request("POST", fillPath(voicePreviewEndpoint.path, { id }), { voice }).then((d) => z.object({ id: z.string().uuid() }).parse(d)),

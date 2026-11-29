@@ -457,6 +457,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 创作端：章节面板加卷首图（从素材库选，或取某一幕的首帧）与画卷背景（复用 `StorylineBackdropPanel`，提示词按本章各幕简介与地点拼，生成路由复用 `storyline.backdrop`）。
 - 播放器：`galleryPanorama` 加章节一层：本章设了背景就用本章那一套，否则用本线的；横竖版取法不变。
 - 测试：取图优先级单测、发布清单带上、改编复制、正在用的图不能从素材库删除。
+- 进度（2026-11-28）：已完成。创作端章节面板每章加「卷首图与背景」（`chapter-art-editor.tsx`）：卷首图从素材库选，或「取某一幕的首帧」（归本章、已有首帧的分镜，分支图接口的分镜表新增 `thumbAsset`），可恢复缺省；画卷背景复用剧情线面板的横竖两格（从 `StorylineBackdropPanel` 抽出 `BackdropSlots`），生成走新接口 `POST …/chapters/:chapterId/backdrop`（同 `storyline.backdrop` 路由，提示词写「第 N 章「章名」」、本章题记、归本章分镜的经过与地点，`chapterContext`），改动随「保存章节」写入。播放器 `scrollBackdrop`：分章画卷本章设了背景就用本章那一套，否则用本线的，横竖版取法不变。顺手修了 E6 的边角：只有结局的章走到结局也算进过（`ChapterCard.reached`、`chapterPercent`）。测试：服务端提示词单测 2 条、e2e（章节背景进试玩数据与发布包、源快照带资产、导入去掉、改编换新资产、素材库删不掉横竖版、生成接口、分镜表 `thumbAsset`），播放器取图优先级 1 条，创作端纯函数 1 条；矩阵加 `chapter-backdrop`（试衣间 `backdrop=chapter`），共 868 张。本地走通选卷首图、设背景、保存、试玩回廊，真实生成一张章节背景并采纳。播放器有变化，壳升到 0.3.10。
 
 ### 第三期验收
 

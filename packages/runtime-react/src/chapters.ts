@@ -4,8 +4,10 @@
  * - 章节列表只列这条线上有幕的章，按章序。走过归它的任一幕的章、以及这条线开头的那一章能点开，其余「未解锁」。
  * - 分章画卷：本章、本线的子图重新排布。从别章（或开始点）进来的连线汇到一个开始点；
  *   连到别章的连线汇成卷尾出口，每个目标章一个，倒叙回前面的章也是出口。
+ * - 画卷背景（ADR-064 D9、E7）：分章画卷先用本章的那一套，本章没设再用本线的；横竖版取法同剧情线。
  */
 import { shotChapterIndex, type PlayBundle, type PlayProgress, type PlayStoryline, type RecapRecord } from "@actiwave/runtime-core";
+import { isBackdropUrl } from "@actiwave/theme";
 import { autoLayout, reachFrom, reachableShots, stableEdgeKeys, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
 import { chapterExploration, type ChapterExploration } from "./recap";
 import { choiceEdgesOf } from "./story";
@@ -23,6 +25,15 @@ export function lineChaptered(bundle: PlayBundle, line: PlayStoryline): boolean 
   if (reach.size === 0) return false;
   for (const id of reach) if (shotChapterIndex(bundle, id) < 0) return false;
   return true;
+}
+
+/**
+ * 回廊底层用哪一套画卷背景：看分章画卷时本章设了（横版地址合法）就用本章的整套，否则用本线的；
+ * 章节列表与整条线一卷时 chapterId 为 null，用本线的。之后交给 galleryPanorama 按横竖屏与纹样包挑图。
+ */
+export function scrollBackdrop(bundle: PlayBundle, line: PlayStoryline, chapterId: string | null): PlayStoryline["backdrop"] {
+  const own = chapterId ? bundle.chapters?.find((c) => c.id === chapterId)?.backdrop : undefined;
+  return own && isBackdropUrl(own.landscape) ? own : line.backdrop;
 }
 
 /** 这条线上各节点所在章（章序）；开始点与没分章的节点不在表里 */
@@ -67,11 +78,17 @@ export interface ChapterCard {
   here: boolean;
   /** 本线本章探索（不含结局）；这一章在线上只有结局时为 null */
   exploration: ChapterExploration | null;
+  /** 本线本章走过几幕、共几幕（含结局）：判断进没进过这一章，只有结局的章用它算探索度 */
+  reached: { seen: number; total: number };
   /** 看过的结算（最近一次挑中的评语） */
   recap?: RecapRecord;
   /** 这一章写了结算（离开本章后可回看） */
   hasRecap: boolean;
 }
+
+/** 章节卡上的本章探索度：有过场幕时按过场幕算（同结算页），只有结局的章按走到的结局算 */
+export const chapterPercent = (c: Pick<ChapterCard, "exploration" | "reached">): number =>
+  c.exploration?.total ? Math.round((c.exploration.visited / c.exploration.total) * 100) : c.reached.total ? Math.round((c.reached.seen / c.reached.total) * 100) : 0;
 
 /** 章节列表：这条线上有幕的章，按章序 */
 export function lineChapters(bundle: PlayBundle, line: PlayStoryline, progress: Pick<PlayProgress, "visitedShots" | "choices" | "recaps">, currentShot?: string): ChapterCard[] {
@@ -92,7 +109,9 @@ export function lineChapters(bundle: PlayBundle, line: PlayStoryline, progress: 
     .map((index) => {
       const ch = chapters[index]!;
       const inChapter = order.filter((id) => byNode.get(id) === index).map((id) => nodes.get(id) as SceneNode);
-      const open = index === first || inChapter.some((n) => visited.has(n.shot));
+      const shots = new Set(inChapter.map((n) => n.shot));
+      const seen = [...shots].filter((id) => visited.has(id)).length;
+      const open = index === first || seen > 0;
       const frame = inChapter.find((n) => n.kind === "shot" && bundle.shots[n.shot]?.thumbUrl) ?? inChapter.find((n) => bundle.shots[n.shot]?.thumbUrl);
       const coverUrl = open ? (ch.coverUrl ?? (frame ? bundle.shots[frame.shot]!.thumbUrl ?? undefined : undefined)) : undefined;
       const recap = progress.recaps?.[ch.id];
@@ -105,6 +124,7 @@ export function lineChapters(bundle: PlayBundle, line: PlayStoryline, progress: 
         open,
         here: index === here,
         exploration: chapterExploration(bundle, progress, line.id, ch.id),
+        reached: { seen, total: shots.size },
         ...(recap ? { recap } : {}),
         hasRecap: Boolean(ch.recap),
       };
@@ -222,7 +242,7 @@ export function lineSummary(bundle: PlayBundle, line: PlayStoryline, progress: P
     scenesTotal++;
     if (seen) scenesSeen++;
   }
-  const entered = cards.filter((c) => c.exploration && c.exploration.visited > 0).length;
+  const entered = cards.filter((c) => c.reached.seen > 0).length;
   return {
     percent: reach.size ? Math.floor((done / reach.size) * 100) : 0,
     scenesSeen,

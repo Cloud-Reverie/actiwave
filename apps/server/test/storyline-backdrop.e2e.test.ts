@@ -13,6 +13,7 @@ import { LlmService } from "../src/modules/llm/llm.service";
 /**
  * 剧情线画卷背景(ADR-063 C9):设背景(须是本作已采纳、已就绪的图片)、创作端列表与试玩数据带地址、
  * 发布进源快照、素材库删不掉正在用的图、生成按作品画风与本线概要拼提示词建任务。不跑生成。
+ * 章节画卷背景的生成(ADR-064 E7)同一条路由,提示词按本章各幕拼。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -23,6 +24,7 @@ let userId: string;
 let projectId: string;
 let wide: string;
 let tall: string;
+let shotId: string;
 
 const api = (suffix: string) => `/api/creator/projects/${projectId}${suffix}`;
 const patchLine = (payload: unknown, slug = "main") => app.inject({ method: "PATCH", url: api(`/storylines/${slug}`), headers: creator, payload });
@@ -64,7 +66,7 @@ beforeAll(async () => {
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "上元灯楼", synopsis: "一封没有署名的信" } })).json().id;
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { stylePrompt: "唐代青绿山水,夜色" } }))).statusCode).toBe(200);
   await app.inject({ method: "POST", url: api("/codex"), headers: creator, payload: { type: "scene", name: "宫门" } });
-  const shot = (await app.inject({ method: "POST", url: api("/shots"), headers: creator, payload: { title: "宫门夜叩" } })).json().id;
+  const shot = (shotId = (await app.inject({ method: "POST", url: api("/shots"), headers: creator, payload: { title: "宫门夜叩" } })).json().id);
   const beats = [{ id: "beat_a", description: "@宫门 前灯火通明", durationMs: 3000 }];
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shot}`), headers: creator, payload: { beats, summary: "宫门外收到腰牌" } }))).statusCode).toBe(200);
   const graph = { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot }], edges: [{ from: "n_start", to: "n_end" }] };
@@ -131,5 +133,25 @@ describe("剧情线画卷背景 e2e(ADR-063 C9)", () => {
     const [p] = await db.select().from(cAssets).where(eq(cAssets.id, portrait.json().assetId));
     expect(p!.provenance).toMatchObject({ width: 576, height: 2048 });
     expect((await app.inject({ method: "POST", url: api("/storylines/nope/backdrop"), headers: creator, payload: { orientation: "landscape" } })).statusCode).toBe(404);
+  });
+
+  it("章节画卷背景(ADR-064 E7):按本章题记、各幕与地点拼提示词建任务,记章节与章名;章节没保存 → 404", async () => {
+    const patch = await app.inject(
+      await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { chapters: [{ id: "ch_gate", title: "宫门", epigraph: "夜叩宫门。" }] } }),
+    );
+    expect(patch.statusCode, patch.body).toBe(200);
+    const assign = await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shotId}`), headers: creator, payload: { chapter: "ch_gate" } }));
+    expect(assign.statusCode, assign.body).toBe(200);
+    const res = await app.inject({ method: "POST", url: api("/chapters/ch_gate/backdrop"), headers: creator, payload: { orientation: "landscape", note: "雪夜" } });
+    expect(res.statusCode, res.body).toBe(201);
+    const { assetId, prompt } = res.json();
+    expect(prompt).toContain("的第 1 章「宫门」画一幅剧情回廊的背景");
+    expect(prompt).toContain("本章题记:夜叩宫门。");
+    expect(prompt).toContain("这一章的经过:宫门外收到腰牌");
+    expect(prompt).toContain("主要地点:宫门");
+    expect(prompt).toContain("作者补充:雪夜");
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, assetId));
+    expect(row).toMatchObject({ kind: "image", status: "pending", provenance: { skill: "storyline.backdrop", width: 2048, height: 576, chapter: "ch_gate", chapterTitle: "宫门", orientation: "landscape" } });
+    expect((await app.inject({ method: "POST", url: api("/chapters/ch_nope/backdrop"), headers: creator, payload: { orientation: "portrait" } })).statusCode).toBe(404);
   });
 });

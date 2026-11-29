@@ -4,11 +4,12 @@
  * 剧情线画卷背景(ADR-063 C9):剧情回廊的底图,横版必有、竖版可选。
  * 可以生成(按作品画风、本线各幕简介与出现的地点拼提示词,横版 2048×576、竖版 576×2048),也可以从素材库选。
  * 生成好的先在这里预览,作者点「用这张」才采纳并设为背景;不满意可以带着补充描述重新生成。
+ * 横竖两格(BackdropSlots)与章节画卷背景(ADR-064 E7)共用:剧情线设了立即保存,章节的随「保存章节」写入。
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BACKDROP_SIZE, type BackdropOrientation, type StorylineBackdrop } from "@actiwave/dsl";
-import type { StorylineBackdropView } from "@actiwave/api";
+import type { BackdropGenerateResult, StorylineBackdropView } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
 import { useStorylineBackdrop } from "@actiwave/api/react";
 import { AssetPickerOverlay } from "../codex/asset-picker";
@@ -46,8 +47,45 @@ export function StorylineBackdropPanel({
   lineTitle: string;
   backdrop: StorylineBackdropView | null;
 }) {
-  const qc = useQueryClient();
   const save = useStorylineBackdrop(projectId);
+  return (
+    <BackdropSlots
+      projectId={projectId}
+      backdrop={backdrop}
+      busy={save.isPending}
+      onApply={(next) => save.mutateAsync({ slug, backdrop: next })}
+      onGenerate={(input) => api.creatorGenerateBackdrop(projectId, slug, input)}
+      intro={<>剧情回廊的底图:玩家在回廊里看「{lineTitle}」时铺在最底层,节点画在上面。没设时用主题纹样包的全景,再没有就把封面虚化。</>}
+      footer="生成按作品画风、本线各幕简介与出现的地点拼提示词,约半分钟一张,走作品的生成额度;设好后在试玩的剧情回廊里看效果,发布后玩家才看到。"
+      emptyLandscape="还没有画卷背景。"
+      emptyPortrait="没有竖版:手机竖屏先用纹样包的竖版,再没有就把横版裁切铺满。"
+    />
+  );
+}
+
+/** 横竖两格:当前图、生成的候选、从素材库选与移除。onApply 收到整套新背景(null = 清除) */
+export function BackdropSlots({
+  projectId,
+  backdrop,
+  busy,
+  onApply,
+  onGenerate,
+  intro,
+  footer,
+  emptyLandscape,
+  emptyPortrait,
+}: {
+  projectId: string;
+  backdrop: StorylineBackdropView | null;
+  busy: boolean;
+  onApply: (next: StorylineBackdrop | null) => Promise<unknown> | void;
+  onGenerate: (input: { orientation: BackdropOrientation; note?: string }) => Promise<BackdropGenerateResult>;
+  intro: ReactNode;
+  footer: ReactNode;
+  emptyLandscape: string;
+  emptyPortrait: string;
+}) {
+  const qc = useQueryClient();
   const [note, setNote] = useState("");
   const [jobs, setJobs] = useState<Partial<Record<BackdropOrientation, Job>>>({});
   const [picking, setPicking] = useState<BackdropOrientation | null>(null);
@@ -75,7 +113,7 @@ export function StorylineBackdropPanel({
     else if (backdrop) next = { landscape: { assetId: backdrop.landscape.assetId }, ...(assetId ? { portrait: { assetId } } : {}) };
     else return;
     try {
-      await save.mutateAsync({ slug, backdrop: next });
+      await onApply(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     }
@@ -84,7 +122,7 @@ export function StorylineBackdropPanel({
   const generate = async (o: BackdropOrientation) => {
     setError(null);
     try {
-      const res = await api.creatorGenerateBackdrop(projectId, slug, { orientation: o, ...(note.trim() ? { note: note.trim() } : {}) });
+      const res = await onGenerate({ orientation: o, ...(note.trim() ? { note: note.trim() } : {}) });
       setJobs((j) => ({ ...j, [o]: { assetId: res.assetId, prompt: res.prompt, state: "running" } }));
       void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
       const url = await waitImageUrl(projectId, res.assetId);
@@ -111,14 +149,11 @@ export function StorylineBackdropPanel({
 
   return (
     <div className="backdrop-panel">
-      <p className="graph-panel-hint">
-        剧情回廊的底图:玩家在回廊里看「{lineTitle}」时铺在最底层,节点画在上面。没设时用主题纹样包的全景,再没有就把封面虚化。
-      </p>
+      <p className="graph-panel-hint">{intro}</p>
       <label className="graph-panel-field">
         补充描述(可选,生成时拼进提示词)
         <input maxLength={200} placeholder="如:雪夜、黄昏的港口、只画远山和水面" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
-
       {(["landscape", "portrait"] as const).map((o) => {
         const current = backdrop?.[o];
         const job = jobs[o];
@@ -141,7 +176,7 @@ export function StorylineBackdropPanel({
               )
             ) : (
               <p className="graph-panel-hint">
-                {o === "landscape" ? "还没有画卷背景。" : "没有竖版:手机竖屏先用纹样包的竖版,再没有就把横版裁切铺满。"}
+                {o === "landscape" ? emptyLandscape : emptyPortrait}
               </p>
             )}
             {job && (
@@ -154,7 +189,7 @@ export function StorylineBackdropPanel({
                   <>
                     <img className={`backdrop-preview ${o}`} src={job.url} alt={`新生成的${LABEL[o]}`} />
                     <div className="graph-panel-actions">
-                      <button type="button" className="graph-btn primary" disabled={save.isPending} onClick={() => void adopt(o, job)}>
+                      <button type="button" className="graph-btn primary" disabled={busy} onClick={() => void adopt(o, job)}>
                         用这张
                       </button>
                       <button type="button" className="graph-btn ghost" onClick={() => patchJob(o, null)}>
@@ -186,7 +221,7 @@ export function StorylineBackdropPanel({
                 <button
                   type="button"
                   className="graph-btn ghost"
-                  disabled={save.isPending}
+                  disabled={busy}
                   title={o === "landscape" && backdrop?.portrait ? "竖版不能单独存在,会一起移除" : undefined}
                   onClick={() => void apply(o, null)}
                 >
@@ -198,7 +233,7 @@ export function StorylineBackdropPanel({
         );
       })}
       {error && <p className="form-error">{error}</p>}
-      <p className="graph-panel-hint dim">生成按作品画风、本线各幕简介与出现的地点拼提示词,约半分钟一张,走作品的生成额度;设好后在试玩的剧情回廊里看效果,发布后玩家才看到。</p>
+      <p className="graph-panel-hint dim">{footer}</p>
       {picking && (
         <AssetPickerOverlay
           projectId={projectId}

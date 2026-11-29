@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { emptyProgress, type PlayBundle, type PlayProgress, type PlayShot } from "@actiwave/runtime-core";
 import { labBundle } from "../lab/fixture";
-import { chapterScroll, EXIT_PREFIX, lineChaptered, lineChapters, lineSummary } from "./chapters";
+import { galleryPanorama } from "@actiwave/theme";
+import { chapterPercent, chapterScroll, EXIT_PREFIX, lineChaptered, lineChapters, lineSummary, scrollBackdrop } from "./chapters";
 
 const progress = (p: Partial<PlayProgress>): PlayProgress => ({ ...emptyProgress(), ...p });
 
@@ -131,5 +132,32 @@ describe("回廊一章一卷（ADR-064 E6）", () => {
     const p = progress({ visitedShots: ["a1", "b1", "a2", "e1"], endings: [{ shot: "e1", at: "1" }], recaps: { c1: { quotes: [], at: "1" } } });
     const cards = lineChapters(b, line, p);
     expect(lineSummary(b, line, p, cards)).toEqual({ percent: 66, scenesSeen: 3, scenesTotal: 4, chaptersEntered: 2, recapsSeen: 1 });
+    // 只走到某章的结局也算进过这一章；这一章的探索度按过场幕算，没有过场幕时按结局算
+    const ending = lineChapters(b, line, progress({ visitedShots: ["a1", "e3"] }));
+    expect(ending.map((c) => [c.id, c.open, c.reached])).toEqual([
+      ["c1", true, { seen: 1, total: 2 }],
+      ["c2", false, { seen: 0, total: 2 }],
+      ["c3", true, { seen: 1, total: 2 }],
+    ]);
+    expect(lineSummary(b, line, progress({ visitedShots: ["a1", "e3"] }), ending).chaptersEntered).toBe(2);
+    expect(chapterPercent(ending[2]!)).toBe(0);
+    expect(chapterPercent({ exploration: null, reached: { seen: 1, total: 2 } })).toBe(50);
+  });
+
+  it("画卷背景（E7）：分章画卷本章设了就用本章整套，没设或地址不合法用本线的；章节列表用本线的；竖屏取法不变", () => {
+    const b = threeChapters();
+    const line = { ...b.storylines[0]!, backdrop: { landscape: "/line-wide.webp", portrait: "/line-tall.webp" } };
+    const chapters = b.chapters!.map((c) =>
+      c.id === "c2" ? { ...c, backdrop: { landscape: "/c2-wide.webp" } } : c.id === "c3" ? { ...c, backdrop: { landscape: "javascript:alert(1)" } } : c,
+    );
+    const bundle: PlayBundle = { ...b, chapters, storylines: [line] };
+    expect(scrollBackdrop(bundle, line, "c2")).toEqual({ landscape: "/c2-wide.webp" });
+    expect(scrollBackdrop(bundle, line, "c1")).toBe(line.backdrop);
+    expect(scrollBackdrop(bundle, line, "c3")).toBe(line.backdrop);
+    expect(scrollBackdrop(bundle, line, null)).toBe(line.backdrop);
+    // 本章没有竖版：竖屏先找纹样包竖版，没有就用本章横版（不混用本线竖版）
+    expect(galleryPanorama(scrollBackdrop(bundle, line, "c2"), undefined, true)).toBe("/c2-wide.webp");
+    expect(galleryPanorama(scrollBackdrop(bundle, line, "c2"), undefined, false)).toBe("/c2-wide.webp");
+    expect(galleryPanorama(scrollBackdrop(bundle, line, "c1"), undefined, true)).toBe("/line-tall.webp");
   });
 });

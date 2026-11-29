@@ -5,6 +5,7 @@
  * 增删改、拖动排序(也可上移、下移)、章名与题记;删章提示有多少分镜会变成未分章(服务端保存时同一事务清空)。
  * 改动先留在面板里,点「保存章节」整体写入(修改作品接口,带 baseRevision)。分镜在「编辑分镜」里选章。
  * 每章的结算(完成事件与评语,ADR-064 E3)在「编辑结算」里改,同样随「保存章节」写入;配音任务挂在面板上,切换视图不丢。
+ * 卷首图与画卷背景(ADR-064 E7)在「卷首图与背景」里改,也随「保存章节」写入。
  * 面板保存后不重新挂载(配音任务还在跑);作品的章节从别处变了、面板里又没有改动时跟着更新。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -12,7 +13,8 @@ import { useUnsavedChanges } from "@/lib/unsaved-changes";
 import { MAX_CHAPTERS, type Chapter, type ChapterRecap, type RecapQuote, type VariableDecl } from "@actiwave/dsl";
 import type { ProjectDetail, ShotSummary } from "@actiwave/api";
 import { useCreatorCodex, useCreatorUpdateProject } from "@actiwave/api/react";
-import { chapterColor, chapterOrdinal, chapterSummary, moveItem, newChapterId } from "./chapter-view";
+import { ChapterArtEditor } from "./chapter-art-editor";
+import { chapterArtSummary, chapterColor, chapterOrdinal, chapterSummary, moveItem, newChapterId } from "./chapter-view";
 import { RecapEditor, useRecapVoices } from "./recap-editor";
 
 /** 结算没填完:完成事件空、没有评语、或有评语没写台词 */
@@ -39,7 +41,6 @@ export function ChaptersPanel({
   onSaved,
   onDirty,
   variables,
-  extra,
 }: {
   projectId: string;
   revision: number;
@@ -53,8 +54,6 @@ export function ChaptersPanel({
   onSaved: (project: ProjectDetail) => void;
   /** 面板里有没保存的改动(页面关面板时据此确认;面板保存后仍开着,不能用侧栏的输入即脏) */
   onDirty?: (dirty: boolean) => void;
-  /** 展开一章时附加的操作(卷首图、画卷背景,E7 接入) */
-  extra?: (chapter: Chapter, index: number) => React.ReactNode;
 }) {
   const update = useCreatorUpdateProject();
   // 设定集:评语说话人与音色(只在章节面板打开时取)
@@ -70,6 +69,7 @@ export function ChaptersPanel({
   }
   const [open, setOpen] = useState<string | null>(null);
   const [recapOf, setRecapOf] = useState<string | null>(null);
+  const [artOf, setArtOf] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +104,8 @@ export function ChaptersPanel({
         const next = { ...c, ...change };
         if (next.epigraph === "") delete next.epigraph;
         if ("recap" in change && !change.recap) delete next.recap;
+        if ("cover" in change && !change.cover) delete next.cover;
+        if ("backdrop" in change && !change.backdrop) delete next.backdrop;
         return next;
       }),
     );
@@ -151,6 +153,24 @@ export function ChaptersPanel({
       {error && <p className="form-error">{error}</p>}
     </>
   );
+
+  const artIndex = artOf ? draft.findIndex((c) => c.id === artOf) : -1;
+  const artChapter = artIndex >= 0 ? draft[artIndex] : undefined;
+  if (artChapter) {
+    return (
+      <div className="chapters-panel">
+        <ChapterArtEditor
+          projectId={projectId}
+          chapter={artChapter}
+          index={artIndex}
+          shots={shots}
+          onChange={(change) => patch(artChapter.id, change)}
+          onBack={() => setArtOf(null)}
+        />
+        {saveBar}
+      </div>
+    );
+  }
 
   if (recapChapter) {
     return (
@@ -229,10 +249,12 @@ export function ChaptersPanel({
                       <button type="button" className="graph-btn" onClick={() => setRecapOf(c.id)}>
                         {c.recap ? "编辑结算" : "写结算"}
                       </button>
-                      {extra?.(c, i)}
+                      <button type="button" className="graph-btn" title={chapterArtSummary(c)} onClick={() => setArtOf(c.id)}>
+                        卷首图与背景
+                      </button>
                     </div>
                   ) : (
-                    <p className="graph-panel-hint dim">保存章节后可以写结算。</p>
+                    <p className="graph-panel-hint dim">保存章节后可以写结算、设卷首图与背景。</p>
                   )}
                   <div className="graph-panel-actions">
                     <button type="button" className="graph-btn ghost" disabled={i === 0} onClick={() => move(i, i - 1)}>

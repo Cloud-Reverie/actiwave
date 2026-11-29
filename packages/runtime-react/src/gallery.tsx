@@ -11,7 +11,7 @@ import { checkpointFor, normalizeGallery, shotChapterIndex, type PlayBundle, typ
 import { buildScrollModel, computeDepth, sceneRoles, type ChoiceEdge, type SceneRole, type ScrollModel } from "@actiwave/story-map";
 import { DEFAULT_THEME, galleryPanorama, getOrnament, normalizeTheme } from "@actiwave/theme";
 import { chapterExitBox, ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
-import { chapterScroll, lineChaptered, lineChapters, lineSummary, type ChapterCard, type ChapterScroll } from "./chapters";
+import { chapterPercent, chapterScroll, lineChaptered, lineChapters, lineSummary, scrollBackdrop, type ChapterCard, type ChapterScroll } from "./chapters";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
 import { useLayout } from "./layout";
 import { chapterHeading, chapterNo, recapQuoteViews } from "./recap";
@@ -217,8 +217,8 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const [selected, setSelected] = useState<string | null>(portrait ? null : (view.focus ?? null));
   const selectedNode = selected && !listMode ? line.graph.nodes.find((n) => n.id === selected && n.kind !== "start") : undefined;
   const reached = new Set(progress.endings.map((e) => e.shot));
-  // 本线的画卷背景优先，其次纹样包全景（ADR-063 C9）
-  const panorama = galleryPanorama(line.backdrop, bundle.skin, portrait);
+  // 分章画卷先用本章的画卷背景（ADR-064 E7），其次本线的（ADR-063 C9），再次纹样包全景
+  const panorama = galleryPanorama(scrollBackdrop(bundle, line, card ? card.id : null), bundle.skin, portrait);
   const reachedHere = view.endings.filter((e) => reached.has(e.shotId)).length;
   const [recapOf, setRecapOf] = useState<ChapterCard | null>(null);
   const openChapter = (id: string | null) => {
@@ -607,7 +607,7 @@ function ChapterList({ s, t, cards, portrait, onOpen, onRecap }: { s: Styles; t:
       <div style={{ ...s.galChapterRow, ...(portrait ? s.galChapterRowPortrait : null) }} role="list" aria-label={t.chapterList}>
       {cards.map((c) => {
         const no = chapterNo(t, c.index);
-        const pct = c.exploration?.total ? Math.round((c.exploration.visited / c.exploration.total) * 100) : 0;
+        const pct = chapterPercent(c);
         return (
           <div key={c.id} role="listitem" style={{ ...s.galChapter, ...(portrait ? s.galChapterPortrait : compact ? s.galChapterCompact : null) }} data-chapter-card={c.open ? "open" : "locked"}>
             <PlayerPanel variant="card" style={{ height: "100%" }} glassStyle={s.galChapterGlass} bodyStyle={s.galChapterBody}>

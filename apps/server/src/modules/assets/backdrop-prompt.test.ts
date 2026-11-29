@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { EntityCard, Shot, type Graph } from "@actiwave/dsl";
-import { BACKDROP_PROMPT_GUARD, BACKDROP_PROMPT_LIMIT, backdropPrompt, lineContext, lineShotOrder } from "./backdrop-prompt";
+import { BACKDROP_PROMPT_GUARD, BACKDROP_PROMPT_LIMIT, backdropPrompt, chapterContext, lineContext, lineShotOrder } from "./backdrop-prompt";
 
 const base = {
   orientation: "landscape" as const,
   title: "上元灯楼",
   synopsis: "上元夜,一封没有署名的信把你引到灯楼下。",
   stylePrompt: "唐代青绿山水,夜色,灯火",
-  lineTitle: "苏绾线",
+  subject: { kind: "line" as const, title: "苏绾线" },
   summaries: ["宫门外收到腰牌", "灯楼顶层见到林照"],
   scenes: [{ name: "宫门", visual: "朱红宫门,石狮" }, { name: "灯楼" }],
 };
@@ -51,6 +51,37 @@ describe("画卷背景提示词(ADR-063 C9)", () => {
       summaries: ["宫门外收到腰牌", "灯楼"],
       scenes: [{ name: "宫门", visual: "" }, { name: "灯楼", visual: "高耸的木楼" }],
     });
+  });
+
+  it("章节(ADR-064 E7):开头写第几章与章名,带题记,经过写「这一章的经过」", () => {
+    const p = backdropPrompt({ ...base, subject: { kind: "chapter", index: 1, title: "灯楼", epigraph: "灯火阑珊处。" } });
+    expect(p).toContain("《上元灯楼》的第 2 章「灯楼」画一幅剧情回廊的背景");
+    expect(p).toContain("本章题记:灯火阑珊处。");
+    expect(p).toContain("这一章的经过:宫门外收到腰牌;灯楼顶层见到林照");
+    expect(p).not.toContain("这条线的经过");
+    expect(backdropPrompt({ ...base, subject: { kind: "chapter", index: 0, title: "宫门" } })).not.toContain("本章题记");
+  });
+
+  it("本章的经过:只取归这一章的分镜,按各条线的连线顺序合起来排,不在线上的放最后", () => {
+    const a: Graph = {
+      nodes: [{ id: "n0", kind: "start" }, { id: "n1", kind: "shot", shot: "gate" }, { id: "n2", kind: "shot", shot: "tower" }],
+      edges: [{ from: "n0", to: "n1" }, { from: "n1", to: "n2" }],
+    };
+    const b: Graph = {
+      nodes: [{ id: "m0", kind: "start" }, { id: "m1", kind: "shot", shot: "river" }, { id: "m2", kind: "shot", shot: "tower" }],
+      edges: [{ from: "m0", to: "m1" }, { from: "m1", to: "m2" }],
+    };
+    const shots = [
+      Shot.parse({ id: "loose", title: "散落", chapter: "c2", beats: [{ id: "bx", description: "远景" }] }),
+      Shot.parse({ id: "tower", title: "灯楼", chapter: "c2", beats: [{ id: "b2", description: "@灯楼 顶层" }] }),
+      Shot.parse({ id: "river", title: "渭水", chapter: "c2", beats: [{ id: "bx", description: "远景" }] }),
+      Shot.parse({ id: "gate", title: "宫门", chapter: "c1", beats: [{ id: "b1", description: "@宫门 前" }] }),
+    ];
+    const codex = [
+      EntityCard.parse({ id: "tower_p", type: "scene", name: "灯楼", visual: { prompt: "", slots: [] } }),
+      EntityCard.parse({ id: "gate_p", type: "scene", name: "宫门", visual: { prompt: "", slots: [] } }),
+    ];
+    expect(chapterContext([a, b], shots, codex, "c2")).toEqual({ summaries: ["灯楼", "渭水", "散落"], scenes: [{ name: "灯楼", visual: "" }] });
   });
 
   it("再长也不超过渠道上限,护栏不被截掉", () => {

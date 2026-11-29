@@ -11,6 +11,7 @@ import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
 /**
  * 章节(ADR-064 E1):整体写入与校验、分镜归章、删章清空、草稿试玩不拦而发布拦未分章、
  * 发布包与源快照带章节、素材库删不掉章节在用的图、剧本往返、改编重映射。不跑生成。
+ * 卷首图与画卷背景(E7):试玩数据与发布包带地址、源快照带资产、改编换成新作品的资产、素材库删不掉。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -21,6 +22,8 @@ let su: string; // 人物 苏绾
 let gate: string; // 场景 宫门
 let shots: string[]; // 开场 → 夜宴 → 结局
 let cover: string;
+let wide: string; // 第二章画卷背景横版
+let tall: string; // 第二章画卷背景竖版
 let voice: string;
 
 const api = (suffix: string, id = projectId) => `/api/creator/projects/${id}${suffix}`;
@@ -36,6 +39,7 @@ const twoChapters = () => [
   {
     id: "ch_feast",
     title: "夜宴",
+    backdrop: { landscape: { assetId: wide }, portrait: { assetId: tall } },
     recap: {
       event: "你在夜宴上认出了写信的人",
       quotes: [
@@ -97,6 +101,8 @@ beforeAll(async () => {
   };
   expect((await app.inject(await freshEditRequest(app, { method: "PUT", url: api("/graph?storyline=main"), headers: creator, payload: { graph, baseVersion: 0 } }))).statusCode).toBe(200);
   cover = await upload("cover.png");
+  wide = await upload("wide.png");
+  tall = await upload("tall.png");
   // 评语配音:上传一段音频当作已采纳的配音,时长写进来源信息(生成的配音也这样记)
   voice = await upload("voice.mp3", "audio/mpeg", MP3);
   await db.update(cAssets).set({ provenance: { durationMs: 1200 } }).where(eq(cAssets.id, voice));
@@ -167,6 +173,7 @@ describe("章节 e2e(ADR-064 E1)", () => {
     const draft = await playdata();
     expect(draft.chapters?.map((c) => c.id)).toEqual(["ch_lamp", "ch_feast"]);
     expect(draft.chapters![0]).toEqual({ id: "ch_lamp", title: "灯起", epigraph: "上元夜,长安不眠。", coverUrl: expect.any(String) });
+    expect(draft.chapters![1]!.backdrop).toEqual({ landscape: expect.stringMatching(/^\/api\/files\//), portrait: expect.stringMatching(/^\/api\/files\//) });
     expect(draft.chapters![1]!.recap).toEqual({
       event: "你在夜宴上认出了写信的人",
       quotes: [
@@ -186,9 +193,10 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect(pub.statusCode, pub.body).toBe(201);
     const [version] = await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId, projectId)).orderBy(desc(cProjectVersions.version)).limit(1);
     expect(version!.sourceSnapshot!.project.chapters).toEqual(twoChapters());
-    expect(version!.sourceSnapshot!.files.some((f) => f.assetId === cover)).toBe(true);
+    for (const id of [cover, wide, tall]) expect(version!.sourceSnapshot!.files.some((f) => f.assetId === id)).toBe(true);
     const bundle = version!.bundle as PlayBundle;
     expect(bundle.chapters?.map((c) => c.title)).toEqual(["灯起", "夜宴"]);
+    expect(bundle.chapters![1]!.backdrop).toEqual({ landscape: expect.any(String), portrait: expect.any(String) });
     expect(bundle.shots[shots[2]!]).toMatchObject({ chapter: "ch_feast", ending: { recap: false } });
   });
 
@@ -200,10 +208,15 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect((await patchProject({ chapters: twoChapters() })).statusCode).toBe(200);
   });
 
-  it("素材库删不掉章节在用的卷首图", async () => {
+  it("素材库删不掉章节在用的卷首图与画卷背景(横竖版都算)", async () => {
     const del = await app.inject({ method: "DELETE", url: api(`/assets/${cover}`), headers: creator });
     expect(del.statusCode).toBe(409);
     expect(del.json().message).toContain("章节「灯起」的卷首图");
+    for (const id of [wide, tall]) {
+      const bd = await app.inject({ method: "DELETE", url: api(`/assets/${id}`), headers: creator });
+      expect(bd.statusCode).toBe(409);
+      expect(bd.json().message).toContain("章节「夜宴」的画卷背景");
+    }
   });
 
   it("剧本导出带章节(说话人写名称),导入新建后章节与分镜归章都在", async () => {
@@ -215,7 +228,7 @@ describe("章节 e2e(ADR-064 E1)", () => {
     const copyId = imported.json().id;
     // 新作品没有资产:卷首图与配音引用去掉并警告
     expect(imported.json().warnings.map((w: { path: string }) => w.path)).toEqual(
-      expect.arrayContaining(["project.chapters[0].cover", "project.chapters[1].recap.quotes[0].voice"]),
+      expect.arrayContaining(["project.chapters[0].cover", "project.chapters[1].backdrop.landscape", "project.chapters[1].recap.quotes[0].voice"]),
     );
     const detail = (await app.inject({ method: "GET", url: api("", copyId), headers: creator })).json();
     expect(detail.chapters.map((c: { title: string }) => c.title)).toEqual(["灯起", "夜宴"]);
@@ -235,12 +248,15 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect(chapters.map((c) => c.title)).toEqual(["灯起", "夜宴"]);
     expect(chapters[0]!.id).not.toBe("ch_lamp");
     expect(chapters[0]!.cover!.assetId).not.toBe(cover);
+    expect(chapters[1]!.backdrop!.landscape.assetId).not.toBe(wide);
+    expect(chapters[1]!.backdrop!.portrait!.assetId).not.toBe(tall);
     expect(chapters[1]!.recap!.quotes[0]!.speaker).not.toBe(su);
     const ids = new Set(chapters.map((c) => c.id));
     const copyShots = await db.select({ doc: cShots.doc }).from(cShots).where(eq(cShots.projectId, copyId));
     for (const s of copyShots) expect(ids.has((s.doc as { chapter: string }).chapter)).toBe(true);
     const play = (await app.inject({ method: "GET", url: `/api/creator/projects/${copyId}/playdata`, headers: other.headers })).json() as PlayBundle;
     expect(play.chapters![0]!.coverUrl).toEqual(expect.any(String));
+    expect(play.chapters![1]!.backdrop).toEqual({ landscape: expect.any(String), portrait: expect.any(String) });
     expect(play.chapters![1]!.recap!.quotes[0]!.voice).toEqual({ url: expect.any(String), ms: 1200 });
   });
 

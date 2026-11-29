@@ -604,6 +604,19 @@ export const storylineBackdropGenerateEndpoint = defineEndpoint({
   extraErrors: { 403: "预算不足", 404: "作品或剧情流不存在(或不属于你)" },
 });
 
+export const chapterBackdropGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/chapters/{chapterId}/backdrop",
+  summary: "生成章节画卷背景(ADR-064 E7):按作品画风与本章各幕拼提示词,建图片任务(完成后由创作端采纳,随保存章节写入)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), chapterId: z.string() },
+  body: BackdropGenerateSchema,
+  response: BackdropGenerateResultSchema,
+  successStatus: 201,
+  extraErrors: { 403: "预算不足", 404: "作品或章节不存在(章节须先保存)" },
+});
+
 export const VoicePreviewSchema = z.object({ voice: z.string().regex(/^minimax:[\w ()\-.]{1,80}$/) });
 
 export const voicePreviewEndpoint = defineEndpoint({
@@ -629,6 +642,7 @@ export const assetEndpoints = [
   echoVoiceBatchEndpoint,
   recapVoiceBatchEndpoint,
   storylineBackdropGenerateEndpoint,
+  chapterBackdropGenerateEndpoint,
   voicePreviewEndpoint,
   assetImagesetEndpoint,
   assetTaskListEndpoint,

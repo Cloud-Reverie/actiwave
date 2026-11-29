@@ -345,6 +345,7 @@ export class ProjectsService {
       title: sh.title ?? null,
       intent: sh.intent,
       thumbUrl: media.get(sh.id)?.thumbUrl ?? null,
+      ...(media.get(sh.id)?.thumbUrl ? { thumbAsset: media.get(sh.id)!.thumbAsset } : {}),
       beats: media.get(sh.id)?.beats ?? [],
       choices: sh.choices?.length ?? 0,
       ...(sh.chapter ? { chapter: sh.chapter } : {}),
@@ -1198,7 +1199,7 @@ export class ProjectsService {
   private async shotMedia(
     projectId: string,
     shots: Array<Pick<Shot, "id" | "beats">>,
-  ): Promise<Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>> {
+  ): Promise<Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>> {
     const rows = await this.repo.conn
       .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance, meta: cAssets.meta, createdAt: cAssets.createdAt })
       .from(cAssets)
@@ -1222,7 +1223,7 @@ export class ProjectsService {
       if (beat.chosenFrame) frameOf.set(key, beat.chosenFrame.id);
     }
     const thumbAsset = new Map<string, string>();
-    const out = new Map<string, { thumbUrl: string | null; beats: BeatMedia[] }>();
+    const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>();
     for (const shot of shots) {
       const beats = shot.beats.map<BeatMedia>((b) => {
         const key = b.id ? `${shot.id}/${b.id}` : null;
@@ -1235,7 +1236,7 @@ export class ProjectsService {
       out.set(shot.id, { thumbUrl: null, beats });
     }
     const urls = await this.resolveSingleAssetUrls(projectId, [...new Set(thumbAsset.values())]);
-    for (const [shotId, assetId] of thumbAsset) out.get(shotId)!.thumbUrl = urls.get(assetId) ?? null;
+    for (const [shotId, assetId] of thumbAsset) Object.assign(out.get(shotId)!, { thumbUrl: urls.get(assetId) ?? null, thumbAsset: assetId });
     return out;
   }
 

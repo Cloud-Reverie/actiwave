@@ -51,7 +51,7 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
-import { backdropPrompt, lineContext, lineShotOrder } from "./backdrop-prompt";
+import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type BackdropPromptInput } from "./backdrop-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
 export const BACKDROP_SKILL = "storyline.backdrop";
@@ -794,19 +794,67 @@ export class AssetsService implements OnModuleInit {
     if (!project || !line) throw new NotFoundException("剧情流不存在(或不属于你)");
     const graph = Graph.safeParse(line.doc);
     const shotIds = graph.success ? lineShotOrder(graph.data) : [];
-    const shots = shotIds.length
-      ? (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds))))
-          .flatMap((r) => { const ws = parseWallShot(r); return ws ? [ws.shot] : []; })
-      : [];
-    const codex = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+    const shots = shotIds.length ? await this.backdropShots(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds))!) : [];
+    const codex = await this.backdropCodex(projectId);
+    return this.createBackdropTask(user, projectId, input, {
+      project,
+      subject: { kind: "line", title: line.title },
+      context: graph.success ? lineContext(graph.data, shots, codex) : { summaries: [], scenes: [] },
+      provenance: { storyline: slug, storylineTitle: line.title },
+    });
+  }
+
+  /**
+   * 章节画卷背景(ADR-064 E7):同剧情线的取法,经过与地点换成归这一章的分镜(各条线合起来按阅读顺序)。
+   * 章节须已保存;生成完成后由创作端采纳,随「保存章节」写进本章的 backdrop。
+   */
+  async generateChapterBackdrop(user: AuthUser, projectId: string, chapterId: string, input: BackdropGenerateInput): Promise<BackdropGenerateResult> {
+    await this.assertOwnedProject(user, projectId);
+    const [project] = await db.select({ title: cProjects.title, synopsis: cProjects.synopsis, stylePrompt: cProjects.stylePrompt, chapters: cProjects.chapters }).from(cProjects).where(eq(cProjects.id, projectId));
+    const chapters = readChapters(project?.chapters) ?? [];
+    const index = chapters.findIndex((c) => c.id === chapterId);
+    const chapter = chapters[index];
+    if (!project || !chapter) throw new NotFoundException("章节不存在(先保存章节)");
+    const graphs = (await db.select({ doc: cStoryboardMaps.doc }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId)).orderBy(cStoryboardMaps.storylineSlug))
+      .flatMap((r) => { const g = Graph.safeParse(r.doc); return g.success ? [g.data] : []; });
+    const shots = await this.backdropShots(and(eq(cShots.projectId, projectId), sql`${cShots.doc}->>'chapter' = ${chapterId}`)!);
+    return this.createBackdropTask(user, projectId, input, {
+      project,
+      subject: { kind: "chapter", index, title: chapter.title, epigraph: chapter.epigraph },
+      context: chapterContext(graphs, shots, await this.backdropCodex(projectId), chapterId),
+      provenance: { chapter: chapterId, chapterTitle: chapter.title },
+    });
+  }
+
+  private async backdropShots(where: SQL) {
+    return (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(where))
+      .flatMap((r) => { const ws = parseWallShot(r); return ws ? [ws.shot] : []; });
+  }
+
+  private async backdropCodex(projectId: string) {
+    return (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
+  }
+
+  /** 拼好提示词建一张画卷背景图片任务;provenance 记画给谁(剧情线或章节)与横竖版,采纳时据此命名 */
+  private async createBackdropTask(
+    user: AuthUser,
+    projectId: string,
+    input: BackdropGenerateInput,
+    target: {
+      project: { title: string; synopsis: string | null; stylePrompt: string | null };
+      subject: BackdropPromptInput["subject"];
+      context: Pick<BackdropPromptInput, "summaries" | "scenes">;
+      provenance: Record<string, string>;
+    },
+  ): Promise<BackdropGenerateResult> {
     const prompt = backdropPrompt({
       orientation: input.orientation,
-      title: project.title,
-      synopsis: project.synopsis,
-      stylePrompt: project.stylePrompt,
-      lineTitle: line.title,
-      ...(graph.success ? lineContext(graph.data, shots, codex) : { summaries: [], scenes: [] }),
+      title: target.project.title,
+      synopsis: target.project.synopsis,
+      stylePrompt: target.project.stylePrompt,
+      subject: target.subject,
+      ...target.context,
       note: input.note,
     });
     const size = BACKDROP_SIZE[input.orientation];
@@ -815,7 +863,7 @@ export class AssetsService implements OnModuleInit {
       kind: "image",
       status: "pending",
       createdBy: user.id,
-      provenance: { prompt, skill: BACKDROP_SKILL, width: size.width, height: size.height, storyline: slug, storylineTitle: line.title, orientation: input.orientation },
+      provenance: { prompt, skill: BACKDROP_SKILL, width: size.width, height: size.height, ...target.provenance, orientation: input.orientation },
     }, assetGenerateJob);
     return { assetId: row.id, prompt };
   }
@@ -1160,9 +1208,9 @@ export class AssetsService implements OnModuleInit {
     if (anchorTarget && !items.some((i) => i.slot === anchorVariant && i.ext)) throw new BadRequestException("候选中没有这一张");
     const video = (row.provenance ?? {}) as { shotId?: string; beatId?: string };
     const videoName = video.beatId ? `视频·${video.shotId ?? '?'} 拍${video.beatId.replace(/^beat[-_]?/i, '')}` : '视频';
-    // 画卷背景(ADR-063 C9):素材库里按线名与横竖版命名
-    const backdrop = (row.provenance ?? {}) as { storylineTitle?: string; orientation?: string };
-    const backdropName = backdrop.orientation ? `画卷背景·${backdrop.storylineTitle ?? ''}·${backdrop.orientation === 'portrait' ? '竖版' : '横版'}` : null;
+    // 画卷背景(ADR-063 C9、ADR-064 E7):素材库里按线名或章名与横竖版命名
+    const backdrop = (row.provenance ?? {}) as { storylineTitle?: string; chapterTitle?: string; orientation?: string };
+    const backdropName = backdrop.orientation ? `画卷背景·${backdrop.chapterTitle ?? backdrop.storylineTitle ?? ''}·${backdrop.orientation === 'portrait' ? '竖版' : '横版'}` : null;
     const adopted = await db.transaction(async tx => {
       await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, projectId)).for('update');
       const [current] = await tx.select().from(cAssets).where(eq(cAssets.id, assetId)).for('update');
@@ -1729,6 +1777,17 @@ export class AssetsController {
     @Body(new ZodValidationPipe(RecapVoiceBatchSchema)) input: RecapVoiceBatchInput,
   ) {
     return this.assets.generateRecapVoices(user, id, chapterId, input.quotes);
+  }
+
+  /** 章节画卷背景(ADR-064 E7) */
+  @Post(":id/chapters/:chapterId/backdrop")
+  generateChapterBackdrop(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("chapterId") chapterId: string,
+    @Body(new ZodValidationPipe(BackdropGenerateSchema)) input: BackdropGenerateInput,
+  ) {
+    return this.assets.generateChapterBackdrop(user, id, chapterId, input);
   }
 
   /** 剧情线画卷背景(ADR-063 C9) */

@@ -128,6 +128,7 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
       (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/graph?storyline=main`, headers: auth })).json();
     let shot = (await graphOf()).shots.find((s: { id: string }) => s.id === shotId);
     expect(shot).toMatchObject({ thumbUrl: null, beats: ["none", "none"] });
+    expect(shot).not.toHaveProperty("thumbAsset");
 
     const { payload, headers } = multipart("frame.png", "image/png", PNG);
     const up = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/upload`, headers: { ...auth, ...headers }, payload });
@@ -137,7 +138,8 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
     await markAsBeatFrame(file.assetId, shotId, "beat_b");
 
     shot = (await graphOf()).shots.find((s: { id: string }) => s.id === shotId);
-    expect(shot).toMatchObject({ thumbUrl: frameUrl, beats: ["none", "frame"] });
+    // thumbAsset 是首帧的资产 id(章节卷首图「取某一幕的首帧」用,ADR-064 E7)
+    expect(shot).toMatchObject({ thumbUrl: frameUrl, thumbAsset: file.assetId, beats: ["none", "frame"] });
   });
 
   it("试玩数据带主题、回廊设置、编辑器排布与缩略图;没有排布时省略", async () => {

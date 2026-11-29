@@ -1,5 +1,5 @@
 /**
- * 剧情线画卷背景的提示词(ADR-063 C9):作品画风 + 本线概要 + 主要地点 + 作者补充,
+ * 画卷背景的提示词(剧情线 ADR-063 C9,章节 ADR-064 E7):作品画风 + 本线或本章概要 + 主要地点 + 作者补充,
  * 构图要求沿用纹样包全景(B2c):远景长卷、中间一条开阔留白给剧情节点、低对比偏暗、不出文字与人物。
  * 不调模型改写:同一条线拼出的提示词稳定,作者可以用「补充描述」微调。
  */
@@ -14,10 +14,11 @@ export interface BackdropPromptInput {
   title: string;
   synopsis?: string | null;
   stylePrompt?: string | null;
-  lineTitle: string;
-  /** 本线各分镜的简介(按从开始往后的顺序) */
+  /** 画给哪条剧情线,或哪一章(index 从 0 起) */
+  subject: { kind: "line"; title: string } | { kind: "chapter"; index: number; title: string; epigraph?: string | null };
+  /** 本线或本章各分镜的简介(按从开始往后的顺序) */
   summaries: string[];
-  /** 本线出现的地点:名称与外观描述 */
+  /** 本线或本章出现的地点:名称与外观描述 */
   scenes: Array<{ name: string; visual?: string | null }>;
   /** 作者补充(如「雪夜」「黄昏的港口」) */
   note?: string | null;
@@ -47,7 +48,21 @@ export function lineShotOrder(graph: Graph): string[] {
 /** 本线的经过与地点:分镜简介(没有就用意图、标题),拍描述里提到的地点按第一次出现排 */
 export function lineContext(graph: Graph, shots: Shot[], codex: EntityCard[]): Pick<BackdropPromptInput, "summaries" | "scenes"> {
   const byId = new Map(shots.map((s) => [s.id, s]));
-  const ordered = lineShotOrder(graph).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  return contextOf(lineShotOrder(graph).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])), codex);
+}
+
+/**
+ * 本章的经过与地点(ADR-064 E7):归这一章的分镜,按各条线从开始往后的顺序排(线按传入顺序,
+ * 不在任何线上的放最后),取法同 lineContext。
+ */
+export function chapterContext(graphs: Graph[], shots: Shot[], codex: EntityCard[], chapterId: string): Pick<BackdropPromptInput, "summaries" | "scenes"> {
+  const mine = shots.filter((s) => s.chapter === chapterId);
+  const byId = new Map(mine.map((s) => [s.id, s]));
+  const order = [...new Set([...graphs.flatMap(lineShotOrder), ...mine.map((s) => s.id)])];
+  return contextOf(order.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])), codex);
+}
+
+function contextOf(ordered: Shot[], codex: EntityCard[]): Pick<BackdropPromptInput, "summaries" | "scenes"> {
   const summaries = ordered.map((s) => s.summary || s.intent || s.title || "").filter(Boolean).slice(0, 8);
   const text = ordered.flatMap((s) => s.beats.map((b) => b.description)).join("\n");
   const scenes = codex
@@ -72,12 +87,17 @@ export function backdropPrompt(input: BackdropPromptInput): string {
     .slice(0, 4)
     .map((s) => (clip(s.visual, 80) ? `${s.name}(${clip(s.visual, 80)})` : s.name))
     .join(";");
+  const { subject } = input;
+  const chapter = subject.kind === "chapter";
   const parts = [
-    `为互动影游《${clip(input.title, 60)}》的剧情线「${clip(input.lineTitle, 40)}」画一幅剧情回廊的背景。`,
+    chapter
+      ? `为互动影游《${clip(input.title, 60)}》的第 ${subject.index + 1} 章「${clip(subject.title, 40)}」画一幅剧情回廊的背景。`
+      : `为互动影游《${clip(input.title, 60)}》的剧情线「${clip(subject.title, 40)}」画一幅剧情回廊的背景。`,
     SHAPE[input.orientation],
     clip(input.stylePrompt, 300) && `画风:${clip(input.stylePrompt, 300)}`,
     clip(input.synopsis, 200) && `故事:${clip(input.synopsis, 200)}`,
-    input.summaries.length > 0 && `这条线的经过:${clip(input.summaries.map((s) => clip(s, 80)).filter(Boolean).join(";"), 400)}`,
+    chapter && clip(subject.epigraph, 120) && `本章题记:${clip(subject.epigraph, 120)}`,
+    input.summaries.length > 0 && `${chapter ? "这一章的经过" : "这条线的经过"}:${clip(input.summaries.map((s) => clip(s, 80)).filter(Boolean).join(";"), 400)}`,
     scenes && `主要地点:${clip(scenes, 400)}`,
     clip(input.note, 200) && `作者补充:${clip(input.note, 200)}`,
     "整体低对比、偏暗、色调统一,像一幅安静的远景背景画,不抢前景内容。",

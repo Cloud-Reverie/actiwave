@@ -149,6 +149,21 @@ export function chapterSummary(chapter: Chapter, shots: ReadonlyArray<{ chapter?
   return `${scenes} 幕 · 结算 ${quotes.length} 条评语，配音 ${voiced}/${quotes.length}`;
 }
 
+/** 卷首图与画卷背景的一句话状态(ADR-064 E7,章节面板的按钮旁) */
+export function chapterArtSummary(chapter: Pick<Chapter, "cover" | "backdrop">): string {
+  const cover = chapter.cover ? "卷首图已设" : "卷首图用第一幕首帧";
+  const backdrop = !chapter.backdrop ? "背景跟剧情线" : chapter.backdrop.portrait ? "背景横竖两版" : "背景只有横版";
+  return `${cover} · ${backdrop}`;
+}
+
+/** 「取某一幕的首帧」的候选:归这一章、已有首帧的分镜,按分镜表顺序 */
+export function coverFrames<S extends { id: string; title?: string | null; chapter?: string; thumbUrl?: string | null; thumbAsset?: string }>(
+  chapterId: string,
+  shots: readonly S[],
+): Array<S & { thumbUrl: string; thumbAsset: string }> {
+  return shots.filter((s): s is S & { thumbUrl: string; thumbAsset: string } => s.chapter === chapterId && !!s.thumbUrl && !!s.thumbAsset);
+}
+
 /** 新章节 id:ch_ + 6 位,满足 EntityId,与已有的不重复 */
 export function newChapterId(taken: ReadonlySet<string>, random: () => number = Math.random): string {
   for (;;) {

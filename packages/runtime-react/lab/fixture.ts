@@ -132,7 +132,7 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; recap?: "voice" | "text" } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; chapterBackdrop?: boolean; recap?: "voice" | "text" } = {}): PlayBundle {
   const live = options.codex === "live";
   // 章节结算（ADR-064 E5，?recap=voice|text）：s1、endB 归第一章，s2、endA 归第二章；
   // s1 选「随她上楼」跨章出第一章结算，走到 endA 后点「继续」出第二章结算。voice 时苏绾的评语有配音
@@ -165,6 +165,8 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
               id: "ch1",
               title: "宫门",
               epigraph: "上元夜，一封没有署名的信。",
+              // 章节画卷背景（ADR-064 E7，?backdrop=chapter）：第一章借未来科技的全景，本线仍是蒸汽朋克的，看出本章优先
+              ...(options.chapterBackdrop ? { backdrop: { landscape: "/future-tech/1/backdrop/landscape.webp", portrait: "/future-tech/1/backdrop/portrait.webp" } } : {}),
               recap: {
                 event: "收到来信",
                 quotes: [
@@ -195,7 +197,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         id: "main",
         title: "灯下来信",
         // 剧情线画卷背景（ADR-063 C9，?backdrop=line）：借蒸汽朋克的全景当本线背景，在别的主题上一眼看出优先级
-        ...(options.lineBackdrop ? { backdrop: { landscape: "/steampunk/1/backdrop/landscape.webp", portrait: "/steampunk/1/backdrop/portrait.webp" } } : {}),
+        ...(options.lineBackdrop || options.chapterBackdrop ? { backdrop: { landscape: "/steampunk/1/backdrop/landscape.webp", portrait: "/steampunk/1/backdrop/portrait.webp" } } : {}),
         graph: {
           nodes: [
             { id: "n_start", kind: "start" },

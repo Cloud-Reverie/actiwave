@@ -146,6 +146,8 @@ export const ShotSummarySchema = z.object({
   intent: z.string().nullable(),
   /** 首帧缩略图(长卷画框;null=缺首帧)。分支图接口批量计算,其他接口可缺省 */
   thumbUrl: z.string().nullable().optional(),
+  /** 首帧缩略图的资产 id(章节卷首图「取某一幕的首帧」用,ADR-064 E7);缺首帧时缺省 */
+  thumbAsset: z.string().optional(),
   /** 每拍素材状态,顺序同拍序。分支图接口批量计算,其他接口可缺省 */
   beats: z.array(z.enum(BEAT_MEDIA_VALUES)).optional(),
   /** 选择卡张数(结局信息的关键选择分镜下拉,ADR-063)。分支图接口给,其他接口可缺省 */

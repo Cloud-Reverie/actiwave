@@ -5,7 +5,9 @@ import {
   chapterChips,
   chapterColor,
   chapterOrdinal,
+  chapterArtSummary,
   chapterSummary,
+  coverFrames,
   conditionText,
   dimmedNodes,
   isLeafCondition,
@@ -93,6 +95,19 @@ describe("章节视图(ADR-064 E2)", () => {
     const shots = [{ chapter: "ch_b" }, { chapter: "ch_b" }, { chapter: "ch_a" }, {}];
     expect(chapterSummary(chapters[0]!, shots)).toBe("1 幕 · 还没写结算");
     expect(chapterSummary(chapters[1]!, shots)).toBe("2 幕 · 结算 2 条评语，配音 1/2");
+  });
+
+  it("卷首图与画卷背景(E7):状态一句话;取首帧只列归本章、已有首帧的分镜", () => {
+    expect(chapterArtSummary({})).toBe("卷首图用第一幕首帧 · 背景跟剧情线");
+    expect(chapterArtSummary({ cover: { assetId: "a" }, backdrop: { landscape: { assetId: "w" } } })).toBe("卷首图已设 · 背景只有横版");
+    expect(chapterArtSummary({ backdrop: { landscape: { assetId: "w" }, portrait: { assetId: "t" } } })).toBe("卷首图用第一幕首帧 · 背景横竖两版");
+    const frames = coverFrames("c1", [
+      { id: "a", chapter: "c1", thumbUrl: "/a.webp", thumbAsset: "fa" },
+      { id: "b", chapter: "c1", thumbUrl: null },
+      { id: "c", chapter: "c2", thumbUrl: "/c.webp", thumbAsset: "fc" },
+      { id: "d", chapter: "c1", thumbUrl: "/d.webp", thumbAsset: "fd" },
+    ]);
+    expect(frames.map((f) => [f.id, f.thumbAsset])).toEqual([["a", "fa"], ["d", "fd"]]);
   });
 
   it("章序中文写法、新 id 不重复、移动排序", () => {

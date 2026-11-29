@@ -6,7 +6,7 @@ import { test, expect, type Page } from "@playwright/test";
  * 与出场与收录（codex=live：词条提示、图鉴小卡、人物出场卡与物品提示）、图鉴自定义名称（labels=1，只截中文）、
  * 身份卡（cast=1&codex=live：选角后亮出主角的头衔与一句介绍）、回响（echo=1：结局页的「聆听回响」与回响面板），后六项见 ADR-063；
  * 章节结算（recap=voice|text：跨章的结算页与顶栏章名、结局页的「继续」、结局之后的结算页，ADR-064）、
- * 回廊一章一卷（chapters / chapters-locked：章节列表、分章画卷与卷尾出口，ADR-064 E6）。
+ * 回廊一章一卷（chapters / chapters-locked：章节列表、分章画卷与卷尾出口，ADR-064 E6）与章节画卷背景（chapter-backdrop，E7）。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -246,6 +246,23 @@ for (const theme of THEMES) {
         await page.locator('[data-chapter-card="open"] button').first().click();
         await expect(page.locator('[data-chapter-exit="locked"]')).toHaveCount(1);
         await shoot(page, `${id}-chapter-exit-locked`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 章节画卷背景（ADR-064 E7）：本线是蒸汽朋克的全景，第一章另设未来科技的全景；章节列表用本线的，点开第一章换成本章的
+      test(`player ${id} chapter-backdrop`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&recap=text&backdrop=chapter`);
+        await page.getByRole("button", { name: new RegExp(`^${LABEL[lang].gallery}`) }).click();
+        await expect(page.locator('[data-chapter-card="locked"]')).toHaveCount(1);
+        await expect(page.locator("[data-panorama]")).toHaveAttribute("style", /steampunk/);
+        await page.locator('[data-chapter-card="open"] button').first().click();
+        await expect(page.locator('[data-chapter-exit="locked"]')).toHaveCount(1);
+        await expect(page.locator("[data-panorama]")).toHaveAttribute("style", /future-tech/);
+        await shoot(page, `${id}-chapter-backdrop`, failures);
         expect(failures).toEqual([]);
       });
 
