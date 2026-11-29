@@ -96,6 +96,9 @@ jobs:
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$env:RUNNER_TEMP/out/desktop.png")
           try { (Invoke-WebRequest http://127.0.0.1:9222/json/version -TimeoutSec 5).Content } catch { "调试端口未开:$($_.Exception.Message)" }
+          # 诊断:WebView2 浏览器进程实际拿到的参数与本机监听端口
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { "webview2: " + $_.CommandLine }
+          netstat -ano | Select-String "LISTENING" | Select-String "127.0.0.1:|0.0.0.0:|\[::1\]:" | Select-Object -First 20 | ForEach-Object { $_.Line.Trim() }
           node "$pw/play-check.mjs" --cdp http://127.0.0.1:9222 --out "$env:RUNNER_TEMP/out/play" --character "$env:CHARACTER" --route "$env:ROUTE" --minutes 15
           $code = $LASTEXITCODE
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
