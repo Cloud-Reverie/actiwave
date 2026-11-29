@@ -1,7 +1,8 @@
 name: Shell (Windows)
 
 # Tauri 2 壳层(ADR-047)的 Windows 验证(手动触发):
-# 从公开站点拉一部作品 → 打包成单作品 App(含 Steamworks 版)→ 自检模式启动 → 上传报告与安装包。
+# source/release:从公开站点拉一部作品 → 打包成单作品 App(含 Steamworks 版)→ 自检模式启动 → 上传报告与安装包。
+# export:下载构建机产出的真实 Windows 导出包 → 自检 → 经 WebView2 远程调试端口按路线玩到结局并截图(导出验收,见 docs/operations/deploy.md)。
 on:
   workflow_dispatch:
     inputs:
@@ -9,15 +10,93 @@ on:
         description: 作品 id(须已公开发布)
         default: 01a08664-e815-7574-aae6-9608a7b064b0
       mode:
-        description: source=从源码构建并自检;release=下载已发布的通用壳,按 builder 方式组包后自检
+        description: source=从源码构建并自检;release=下载已发布的通用壳,按 builder 方式组包后自检;export=下载导出包走查
         default: source
         type: choice
-        options: [source, release]
+        options: [source, release, export]
+      export_url:
+        description: mode=export 时的导出包地址(.windows.zip)
+        default: ''
+      character:
+        description: mode=export 时选的主角(没有选角可留空)
+        default: ''
+      route:
+        description: mode=export 时依次点的选项文字片段,逗号分隔
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  export-check:
+    if: inputs.mode == 'export'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EXPORT_URL: ${{ inputs.export_url }}
+      CHARACTER: ${{ inputs.character }}
+      ROUTE: ${{ inputs.route }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 下载导出包
+        run: |
+          $out = "$env:RUNNER_TEMP/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Invoke-WebRequest $env:EXPORT_URL -OutFile "$env:RUNNER_TEMP/pkg.zip"
+          Expand-Archive "$env:RUNNER_TEMP/pkg.zip" "$env:RUNNER_TEMP/pkg"
+          $exe = Get-ChildItem -Recurse "$env:RUNNER_TEMP/pkg" -Filter *.exe | Select-Object -First 1
+          "zip bytes: $((Get-Item "$env:RUNNER_TEMP/pkg.zip").Length)" | Tee-Object -Append "$out/notes.txt"
+          "exe: $($exe.FullName)" | Tee-Object -Append "$out/notes.txt"
+          "content files: $((Get-ChildItem -Recurse -File "$($exe.DirectoryName)/content").Count)" | Tee-Object -Append "$out/notes.txt"
+          "EXE=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: 自检
+        run: |
+          $report = "$env:APPDATA/ai.actiwave.player/selftest-report.json"
+          Remove-Item $report -ErrorAction SilentlyContinue
+          $env:AW_SELFTEST = "1"
+          $p = Start-Process $env:EXE -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (Test-Path $report) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 2
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not (Test-Path $report)) { Write-Error "未生成自检报告"; exit 1 }
+          Copy-Item $report "$env:RUNNER_TEMP/out/selftest-report.json"
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          $ok = @($r.media | Where-Object { $_.ok }).Count
+          "media $ok/$($r.media.Count); autoplay=$($r.autoplayWithSound); AB=$($r.abSwap)" | Tee-Object -Append "$env:RUNNER_TEMP/out/notes.txt"
+          if ($ok -ne $r.media.Count) { exit 1 }
+      - name: 按路线走查
+        run: |
+          $pw = "$env:RUNNER_TEMP/pw"
+          npm install --prefix $pw --no-save --no-audit --no-fund playwright-core@1.65.1 | Out-Null
+          Copy-Item apps/shell/scripts/play-check.mjs $pw
+          Remove-Item "$env:APPDATA/ai.actiwave.player/selftest" -ErrorAction SilentlyContinue
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $p = Start-Process $env:EXE -PassThru
+          Start-Sleep 12
+          # 整屏截图:确认窗口真的画出来了(标题栏是作品名)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/out/desktop.png")
+          node "$pw/play-check.mjs" --cdp http://127.0.0.1:9222 --out "$env:RUNNER_TEMP/out/play" --character "$env:CHARACTER" --route "$env:ROUTE" --minutes 15
+          $code = $LASTEXITCODE
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-export-check
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+
   release-package:
     if: inputs.mode == 'release'
     runs-on: windows-latest
@@ -59,7 +138,7 @@ jobs:
           if ($ok -ne $r.media.Count) { exit 1 }
 
   windows:
-    if: inputs.mode != 'release'
+    if: inputs.mode == 'source'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
