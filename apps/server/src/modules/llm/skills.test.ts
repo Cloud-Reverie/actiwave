@@ -182,4 +182,8 @@ describe("起草 skill(ADR-063 C4)", () => {
     expect(user).toContain("trust|-|number|0|-|-|本章改过");
     expect(user).toContain("「留下」(trust+1)");
   });
+
+  it("chapter.recap 预算给足:路由到 M3 推理模型时思考段也计 token,4000 会截断(线上 finish=length)", () => {
+    expect(SKILLS["chapter.recap"]!.maxTokens).toBeGreaterThanOrEqual(12000);
+  });
 });

@@ -376,7 +376,7 @@ const DRAFT_SKILLS: Record<string, SkillDef> = {
       "变量清单(每行:var|entity|类型|初值|范围|说明|本章有没有改它):\n{{variables}}\n\n" +
       "说话人清单(每行:id|名字|设定|本章片段):\n{{speakers}}",
     format: "json",
-    maxTokens: 4000,
+    maxTokens: 12000, // 路由到 M3 推理模型:think 段也计 token,4000 在线上被思考段吃光(finish=length,P-60)
     temperature: 0.8,
     variables(input) {
       return {
