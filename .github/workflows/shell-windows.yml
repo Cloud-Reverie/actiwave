@@ -68,9 +68,11 @@ jobs:
           if (-not (Test-Path $report)) { Write-Error "未生成自检报告"; exit 1 }
           Copy-Item $report "$env:RUNNER_TEMP/out/selftest-report.json"
           $r = Get-Content $report -Raw | ConvertFrom-Json
-          $ok = @($r.media | Where-Object { $_.ok }).Count
-          "media $ok/$($r.media.Count); autoplay=$($r.autoplayWithSound); AB=$($r.abSwap)" | Tee-Object -Append "$env:RUNNER_TEMP/out/notes.txt"
-          if ($ok -ne $r.media.Count) { exit 1 }
+          # 0.3.11 及以前的壳会把纹样包声明里的相对文件名也当媒体去加载,只统计地址
+          $media = @($r.media | Where-Object { $_.url -match '^(https?|awpkg|asset):' })
+          $ok = @($media | Where-Object { $_.ok }).Count
+          "media $ok/$($media.Count) (报告共 $($r.media.Count) 条); autoplay=$($r.autoplayWithSound); AB=$($r.abSwap)" | Tee-Object -Append "$env:RUNNER_TEMP/out/notes.txt"
+          if ($ok -ne $media.Count) { exit 1 }
       - name: 按路线走查
         run: |
           $pw = "$env:RUNNER_TEMP/pw"

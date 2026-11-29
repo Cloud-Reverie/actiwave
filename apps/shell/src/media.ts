@@ -27,7 +27,8 @@ export function collectMedia(bundle: unknown): string[] {
   const out = new Set<string>();
   const walk = (n: unknown): void => {
     if (typeof n === "string") {
-      if (/\.(mp4|webm|m4v|jpe?g|png|webp|mp3|m4a|ogg|wav)(\?|$)/i.test(decodeURIComponent(n))) out.add(n);
+      // 只收地址：纹样包声明里有素材的相对文件名（skin.pack.player.backdrop），不是播放器要加载的东西
+      if (/^(https?:|awpkg:|asset:)/i.test(n) && /\.(mp4|webm|m4v|jpe?g|png|webp|mp3|m4a|ogg|wav)(\?|$)/i.test(decodeURIComponent(n))) out.add(n);
     } else if (Array.isArray(n)) n.forEach(walk);
     else if (n && typeof n === "object") Object.values(n).forEach(walk);
   };
