@@ -103,6 +103,11 @@ Rocky / RHEL 系（坑见 P-22）：
 
 生产中 builder 是 compose 服务，随 Deploy 一起升级，无需单独运维。镜像构建前需要当前版本的通用壳：Deploy 工作流与 `deploy.sh` 会用 `gh release download shell-v<版本>` 下载到 `apps/builder/shell-assets/`（不进 git；`deploy.sh` 要求本机已登录 gh）。壳里的播放器是发布时编译进去的：改了 `apps/shell`，或改了它依赖的播放器包（`runtime-core`、`runtime-react`、`theme`、`dsl` 等）里面向玩家的行为，都要先提升 `tauri.conf.json` 与 `Cargo.toml` 的版本号、在 Actions 运行 **Shell Release**，再部署，然后重新导出已导出的作品（P-94）。顺序是升版本号、重新构建（`pnpm build` 或 `pnpm --filter @actiwave/shell build`，版本号会编进壳前端产物）、再运行 `pnpm shell:stamp` 写入盖章，CI 的 `pnpm check:shell` 会检查进壳的代码变了而盖章没更新的情况。
 
+发壳之后要用新壳在 Mac、Windows 各导出一部带新功能的作品验收（发布页「导出 Mac 应用」「导出 Windows 应用」，产物在 `/api/files/<作品>/exports/…`，私有作品也能导出）：
+
+- **Mac**：下载 `.app.zip`，`ditto -x -k` 解开后直接打开（curl 下载不带隔离属性，不会被拦）。先核对 `Contents/Resources/content`：清单里每个文件都在、SHA-256 一致、`bundle.json` 里没有残留的 `/api/files` 或 http 地址。再实际玩一遍。用电脑操控点 App 时，App 窗口要和当前桌面在同一个空间：用户在全屏应用里时，后台空间的 WKWebView 不重绘，截图停在旧画面，点击也不可靠。
+- **Windows**：在 Actions 运行 **Shell (Windows)**，`mode=export`，`export_url` 填 `.windows.zip` 的完整地址，`character` 填主角名，`route` 填依次要点的选项文字片段（逗号分隔）。工作流会先自检媒体，再用 `apps/shell/scripts/play-check.ps1` 经 UI Automation 按按钮名字从标题页玩到结局，看回响、从「去关键选择处」重走一遍，再看结局后的结算与剧情回廊；窗口截图与 `report.json` 在产物 `windows-export-check` 里（约 15 MB）。GitHub 的 Windows 机是英文系统，界面会是英文；没有显卡，视频走软件解码。导出 App 不能用 CDP 远程调试（P-112）。
+
 远程模式（备用，例如需要在 macOS 上完成的步骤）：
 
 ```bash

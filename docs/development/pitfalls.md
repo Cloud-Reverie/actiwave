@@ -116,6 +116,8 @@
 | P-108 | Web UI 与 React Flow | 编辑器只在首次拿到数据时初始化,回到页面先用缓存初始化、后台重取的新摘要被丢掉,侧栏拿旧意图和旧版本去保存 | 现行 |
 | P-109 | 数据库、迁移与契约 | 改编复制来的图组槽位没有 `prompt`(源快照有意不带原作者提示词),资产信息照原样输出,创作端契约要求字符串,解析失败后面板一直停在「生成中」 | 现行 |
 | P-110 | 播放器与导出 | 新流程接管一页的按钮(章节结算接管结局页)时只搬了已知的几个,别的功能挂在那页的按钮(「去关键选择处」)悄悄消失;单功能的测试夹具没有章节,测不出组合 | 现行 |
+| P-111 | 播放器与导出 | 壳自检按后缀收媒体,把纹样包声明里的相对文件名也当图片去加载,报出假失败 | 已修复:只收地址(2026-11-29) |
+| P-112 | 播放器与导出 | Windows 导出 App 设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 或注册表覆盖项都开不了远程调试端口:wry 总会自己设附加参数,浏览器进程只认它 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 
@@ -625,6 +627,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:有章节的作品走到结局,结局页有结局提示,却没有「去关键选择处」;点「继续」进结算页,也只有剧情回廊、重新开始、主菜单。没有章节的作品正常。
 - 根因:ADR-064 D7 让结局之后接本章结算,结局页底部只留「继续」与「聆听回响」,重新开始、回廊、主菜单挪到结算页。`EndScreen` 的「继续」分支是另写的一组按钮,只放了这两个;ADR-063 C1 的关键选择按钮(`seal` 版式没标时的「从关键选择重来」)两边都没放。C1 的测试与截图矩阵用的试衣间作品要么有结局信息、要么有章节,没有两者都有的组合。
 - 对策:「继续」分支也放关键选择按钮,紧挨提示;`recap.test.tsx` 加了有结算时仍显示「去关键选择处」的用例。以后一个新流程接管某页的按钮时,先列出这页现有的全部按钮(含其他 ADR 加的)再决定各去哪里,测试夹具里放一个新旧功能都打开的组合。
+
+#### P-111 · 壳自检把纹样包声明里的相对文件名当媒体去加载(2026-11-29)
+- 现象:Windows 导出走查(Shell (Windows) 工作流 `export` 模式)的自检报 76/78,失败的两张是 `backdrop/landscape.webp`、`backdrop/portrait.webp`;同一个包里标题页与回廊的全景都正常。
+- 根因:`collectMedia` 深遍历发布包,凡是以媒体后缀结尾的字符串都收。唐·宫阙纹样包声明 `skin.pack.player.backdrop` 里写的是素材的相对源文件名,不是地址;播放器只读 `skin.assets` 里导出时改写过的 awpkg 地址,从不加载它们。
+- 对策:自检只收 `http(s):`、`awpkg:`、`asset:` 开头的地址(壳源码已改,下次发壳生效);工作流对 0.3.11 及以前的壳的报告同样只统计地址。发布包里放了不是地址的文件名时,别再按后缀判断媒体。
+
+#### P-112 · Windows 导出 App 开不了 WebView2 远程调试端口(2026-11-29)
+- 现象:按 Playwright 与微软文档的做法,启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`,又按 exe 名写了 `HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`,端口始终没有监听,`connectOverCDP` 报 `ECONNREFUSED`。
+- 根因:wry(0.57)创建 WebView2 环境时总会调用 `set_additional_browser_arguments`(默认 `--disable-features=msWebOOUI,…`,开了自动播放还有 `--autoplay-policy=…`)。在 GitHub Windows 机(WebView2 157)上看 `msedgewebview2.exe` 的命令行,只有这几个参数,环境变量与注册表都没进去。
+- 对策:导出包的 Windows 走查改用 UI Automation(`apps/shell/scripts/play-check.ps1`,按按钮的无障碍名字查找并调用 Invoke),不改壳。以后真要 CDP,得在壳里读一个环境变量拼进 `additional_browser_args` 再发壳。
 
 #### P-49 · 嵌入式浏览器对 JS `video.play()` 无手势媒体强制暂停;须 autoPlay 属性挂载 + muted attribute
 - 症状:播放器视频元素 `readyState=4`、`play()` promise 成功,`playing` 事件后 ~1ms 被 `pause`——且调用不经 JS(prototype 补丁抓不到栈),元素不重建。手动 `autoplay=true + load()` 却能正常播。
