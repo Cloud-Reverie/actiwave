@@ -275,6 +275,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 现象:《海底两万里》v3 已带对白配音,导出的 Mac App 里没有说话声;网页端正常。导出包里 4 个 mp3 都在,剧本里也有 `voices`。
 - 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
 - 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
+- 补充(2026-11-29):顺序必须是先升版本号、再构建、再盖章。壳前端把 `tauri.conf.json` 的版本编进产物(`__APP_VERSION__`),先 `pnpm build` 后升版本再盖章,盖的是旧版本产物的指纹,本地 `check:shell` 能过,CI 重新构建后对不上(0.3.11 第一次推送就这样失败)。`shell:stamp` 现在发现产物里没有当前版本号时直接拒绝。
 #### P-95 · tsup watch 启动时清空 dist,本地 `pnpm dev` 偶发起不来(2026-11-26)
 - 现象:`./scripts/run.sh --action=restart` 后 server 与 web 60 秒未就绪,日志里 `@actiwave/api:build` 报找不到 `@actiwave/dsl` 的类型、`runtime-react` 找不到 `@actiwave/theme`。重跑有时好有时不好。
 - 根因:`turbo run dev` 里上游包的 `tsup --watch`(持续任务)与下游包的 `build` 同时进行;各包 tsup 配置 `clean: true`,watch 一启动就先清空自己的 dist,下游此刻去读类型就失败。

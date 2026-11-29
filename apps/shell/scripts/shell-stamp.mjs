@@ -11,7 +11,8 @@
  *   node apps/shell/scripts/shell-stamp.mjs stamp            升过版本号后写入新章
  *   node apps/shell/scripts/shell-stamp.mjs stamp --same-version
  *                                                            确认改动对玩家无影响时,不升版本只更新指纹
- * 两个命令都要先构建壳前端(pnpm build 或 pnpm --filter @actiwave/shell build)。
+ * 两个命令都要先构建壳前端(pnpm build 或 pnpm --filter @actiwave/shell build)。顺序是先升版本号、再构建、再盖章:
+ * 版本号会编进壳前端产物,先构建后升版本盖的章在 CI 上对不上;stamp 发现产物里没有当前版本时直接拒绝。
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -77,9 +78,18 @@ function check() {
   console.log(`通用壳检查通过:${conf}`);
 }
 
+/** 壳前端把 tauri.conf.json 的版本编进产物(vite define __APP_VERSION__):先构建、后升版本时 dist 里还是旧版本 */
+function distHasVersion(version) {
+  return listFiles(join(shellDir, "dist")).some((f) => f.endsWith(".js") && readFileSync(f, "utf8").includes(version));
+}
+
 function stamp(sameVersion) {
   const { conf, cargo } = versions();
   if (conf !== cargo) throw new Error(`tauri.conf.json 版本 ${conf} 与 Cargo.toml 版本 ${cargo} 不一致`);
+  if (!distHasVersion(conf)) {
+    console.error(`apps/shell/dist 里没有版本 ${conf}:产物是升版本之前构建的,盖出来的章在 CI 上对不上。先重新构建壳前端(pnpm --filter @actiwave/shell build)再盖章。`);
+    process.exit(1);
+  }
   const old = readStamp();
   const fp = fingerprint();
   if (old && old.version === conf && old.fingerprint === fp) {
