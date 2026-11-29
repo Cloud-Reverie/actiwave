@@ -140,5 +140,18 @@ describe("结局页接本章结算（ADR-064 D7）", () => {
       expect(plain).not.toContain("data-end-continue");
       expect(plain).toContain("重新开始");
     });
+
+    it(`${ending}：有本章结算时「去关键选择处」仍留在结局页、紧挨提示（ADR-063 C1；验收发现结算接管按钮时漏了它）`, () => {
+      const endings = [
+        { shot: "endA", title: "灯火可亲", reached: false },
+        { shot: "endB", title: "各自天涯", reached: false },
+      ];
+      const html = render(<EndScreen cmd={cmd} onRestart={noop} endings={endings} hint="若当时留在灯楼上" onKeyChoice={noop} onContinue={noop} />, { ending });
+      expect(html).toContain("若当时留在灯楼上");
+      expect(html).toContain("去关键选择处");
+      expect(html).toContain(">继续<");
+      expect(html).not.toContain("重新开始");
+      expect(html.match(/<button/g)).toHaveLength(2);
+    });
   }
 });

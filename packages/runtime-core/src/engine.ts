@@ -604,11 +604,14 @@ export function pickRecapQuotes<Q extends { speaker: string; condition?: Conditi
   return picked.sort((a, b) => a.i - b.i).map(({ q }) => q);
 }
 
-/** 一章的结算指令;这一章没写结算时为 null */
+/**
+ * 一章的结算指令;这一章没写结算时为 null。
+ * 评语是「他人眼中的你」:章节按作品共用,本线主角自己的评语不出(留给其他线)
+ */
 export function recapCommand(
   bundle: PlayBundle,
   index: number,
-  vars: Record<string, VarValue>,
+  state: Pick<EngineState, "vars" | "playerCharacter">,
   after: "next" | "ending",
   nextIndex = -1,
 ): RecapCommand | null {
@@ -622,7 +625,7 @@ export function recapCommand(
     title: chapter.title,
     ...(chapter.epigraph ? { epigraph: chapter.epigraph } : {}),
     event: chapter.recap.event,
-    quotes: pickRecapQuotes(chapter.recap.quotes, vars).map((q) => ({ speaker: q.speaker, text: q.text, ...(q.voice ? { voice: q.voice } : {}) })),
+    quotes: pickRecapQuotes(chapter.recap.quotes.filter((q) => q.speaker !== state.playerCharacter), state.vars).map((q) => ({ speaker: q.speaker, text: q.text, ...(q.voice ? { voice: q.voice } : {}) })),
     after,
     ...(next ? { nextChapter: next.id } : {}),
   };
@@ -644,7 +647,7 @@ function advanceTo(state: EngineState, bundle: PlayBundle, storylineId: string, 
   const from = state.position ? shotChapterIndex(bundle, state.position.shot) : -1;
   const to = shotChapterIndex(bundle, shotId);
   if (from >= 0 && to > farthestChapterIndex(state, bundle)) {
-    const cmd = recapCommand(bundle, from, state.vars, "next", to);
+    const cmd = recapCommand(bundle, from, state, "next", to);
     if (cmd) {
       const { pendingCardId: _p, ...rest } = state;
       return { state: { ...rest, phase: "recap", recap: { chapter: cmd.chapter, next: shotId } }, commands: [cmd] };
@@ -662,7 +665,7 @@ function continueFrom(state: EngineState, bundle: PlayBundle): StepResult {
     return enterShot(reachShot({ ...rest, phase: "beat" }, bundle, target), bundle, state.storylineId, target);
   }
   const index = endingRecapIndex(state, bundle);
-  const cmd = index >= 0 ? recapCommand(bundle, index, state.vars, "ending") : null;
+  const cmd = index >= 0 ? recapCommand(bundle, index, state, "ending") : null;
   if (!cmd) return { state, commands: [] };
   return { state: { ...state, phase: "recap", recap: { chapter: cmd.chapter } }, commands: [cmd] };
 }
@@ -1033,12 +1036,12 @@ function resumeRecap(state: EngineState, bundle: PlayBundle): StepResult | null 
   const { recap: _r, ...rest } = state;
   if (recap.next) {
     if (!bundle.shots[recap.next] || !state.storylineId) return null;
-    const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state.vars, "next", shotChapterIndex(bundle, recap.next));
+    const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state, "next", shotChapterIndex(bundle, recap.next));
     if (cmd) return { state, commands: [cmd] };
     return enterShot(reachShot({ ...rest, phase: "beat" }, bundle, recap.next), bundle, state.storylineId, recap.next);
   }
   if (!state.endingShot || !bundle.shots[state.endingShot]) return null;
-  const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state.vars, "ending");
+  const cmd = recapCommand(bundle, chapterIndexOf(bundle, recap.chapter), state, "ending");
   if (cmd) return { state, commands: [cmd] };
   return { state: { ...rest, phase: "ended" }, commands: [{ type: "END", endingShot: state.endingShot, title: bundle.shots[state.endingShot]?.title }] };
 }

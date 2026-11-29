@@ -132,7 +132,7 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; chapterBackdrop?: boolean; recap?: "voice" | "text" } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; chapterBackdrop?: boolean; recap?: "voice" | "text"; nameCard?: boolean } = {}): PlayBundle {
   const live = options.codex === "live";
   // 章节结算（ADR-064 E5，?recap=voice|text）：s1、endB 归第一章，s2、endA 归第二章；
   // s1 选「随她上楼」跨章出第一章结算，走到 endA 后点「继续」出第二章结算。voice 时苏绾的评语有配音
@@ -277,9 +277,13 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         summary: "灯楼顶层，林照背对着你。",
         thumbUrl: thumb("#3a2620", "#f0b04a"),
         beats: [
-          beat("b3", "@street @lin 灯楼顶层，满城灯火在脚下。", [
-            { speaker: "林照", text: "你终于来了。这封信，我等了三年才敢寄出去。" },
-          ]),
+          {
+            ...beat("b3", "@street @lin 灯楼顶层，满城灯火在脚下。", [
+              { speaker: "林照", text: "你终于来了。这封信，我等了三年才敢寄出去。" },
+            ]),
+            // 人名题卡（ADR-063 C6，?namecard=1）：林照在这一拍亮题卡，回看也亮
+            ...(options.nameCard ? { card: { entity: "lin", title: "金吾卫中郎将·等信人" } } : {}),
+          },
         ],
         choices: [],
         effects: [],

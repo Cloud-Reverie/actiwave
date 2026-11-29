@@ -197,7 +197,7 @@ export function recordProgress(
   // 章节结算(ADR-064):进入结算页时记下这一章挑中的评语(按当时的变量重挑,与指令一致)
   if (after.phase === "recap" && after.recap && !(before?.phase === "recap" && before.recap?.chapter === after.recap.chapter)) {
     const index = bundle.chapters?.findIndex((c) => c.id === after.recap!.chapter) ?? -1;
-    const cmd = index >= 0 ? recapCommand(bundle, index, after.vars, after.recap.next ? "next" : "ending") : null;
+    const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : "ending") : null;
     if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text })), at: now() } };
   }
 

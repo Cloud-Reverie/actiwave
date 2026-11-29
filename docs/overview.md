@@ -38,7 +38,7 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 - **合规**：无内容审核、举报下架、AI 生成标注。
 - **工程**：CI 已于 2026-11-18 在 GitHub Actions 跑通（ADR-046，单次约 4 分钟）；部署改为在 Actions 手动运行 Deploy，由 CI 构建镜像交付服务器。
 - **创作体验**（2026-11-25 补充）：按创作者身份做完两部示范作品后的问题清单与优先级，见 [product/research/creator-feedback-2026-11.md](product/research/creator-feedback-2026-11.md)。最突出的三项：创作者挂不上 BGM、也没有配音；没有批量生成与首帧审核流程；图组人物不一致。整改计划见 [plans/creator-experience-remediation-2026-11.md](plans/creator-experience-remediation-2026-11.md)（决策已拍板，ADR-054～059）。
-- **玩家端体验**（2026-11-27 补充）：作品主题只改播放器的颜色和字体，界面骨架对所有作品都一样。升级计划（主题包扩展为整套播放器皮肤，补结局、图鉴、章节等外围系统）见 [plans/player-skin-and-experience-2026-11.md](plans/player-skin-and-experience-2026-11.md)（ADR-061～064）。第一至三期已于 2026-11-28 上线；第二期验收和新壳的 Mac、Windows 导出验收还没做。
+- **玩家端体验**（2026-11-27 补充）：作品主题只改播放器的颜色和字体，界面骨架对所有作品都一样。升级计划（主题包扩展为整套播放器皮肤，补结局、图鉴、章节等外围系统）见 [plans/player-skin-and-experience-2026-11.md](plans/player-skin-and-experience-2026-11.md)（ADR-061～064）。第一至三期已于 2026-11-28 上线，2026-11-29 完成第二、三期验收；新壳的 Mac、Windows 导出验收还没做。
 
 ## 技术栈速览
 

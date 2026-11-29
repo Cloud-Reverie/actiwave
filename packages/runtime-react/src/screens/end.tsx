@@ -89,6 +89,12 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
               {t.listenEchoes}
             </button>
           ) : null}
+          {/* 关键选择留在结局页、紧挨提示(结算页只接管重新开始、回廊与主菜单) */}
+          {onKeyChoice ? (
+            <button type="button" style={s.menuBtn} onClick={onKeyChoice}>
+              {t.toKeyChoice}
+            </button>
+          ) : null}
         </div>
       ) : (
         <div style={s.menu}>
@@ -172,6 +178,11 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
           {onEchoes ? (
             <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} data-echoes="" onClick={onEchoes}>
               {t.listenEchoes}
+            </PlayerButton>
+          ) : null}
+          {replay ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={replay.run}>
+              {replay.label}
             </PlayerButton>
           ) : null}
           <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} data-end-continue="" onClick={onContinue}>

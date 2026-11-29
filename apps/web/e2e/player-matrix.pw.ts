@@ -377,3 +377,26 @@ for (const theme of THEMES) {
     }
   }
 }
+
+// 人名题卡（ADR-063 C6）每次播到都亮，回廊「回看这一幕」也亮；回看不收录、不出自动出场卡。
+// 二期验收发现回看时题卡不亮（回看不算在播，题卡跟着被跳过）。只验行为，不截图。
+test("player name-card rewatch", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${lab}/?lang=zh&codex=live&namecard=1`);
+  await page.getByRole("button", { name: LABEL.zh.start, exact: true }).click();
+  await settle(page);
+  await advance(page);
+  await settle(page);
+  await advance(page);
+  await page.getByRole("button", { name: "随她上楼" }).click();
+  const card = page.locator('[data-codex-intro="lin"]');
+  await expect(card).toContainText("金吾卫中郎将·等信人");
+  await page.clock.runFor(5_000);
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: LABEL.zh.openGallery, exact: true }).click();
+  await settle(page);
+  await page.getByRole("button", { name: "回看这一幕", exact: true }).click();
+  await expect(card).toContainText("金吾卫中郎将·等信人");
+});

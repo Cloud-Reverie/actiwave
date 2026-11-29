@@ -13,6 +13,7 @@ import { GraphicsSheet } from "./sheet";
  * - codex=1：实体带图鉴资料（ADR-063），进度里预先看过 s1、s2（物品与词条保持未收录），苏绾已在图鉴里看过
  * - codex=live：出场与收录（C2b），进度为空，第一拍提示词条、第二拍亮苏绾的出场卡与腰牌提示
  * - labels=1：图鉴自定义名称（C3），配合 codex 使用
+ * - namecard=1：人名题卡（C6），林照在 s2 第一拍亮题卡（回看也亮）
  * - cast=1：开局多一个选角画面
  * - echo=1：结局「灯火可亲」带两句回响（C7），苏绾有配音、林照只有文字
  * - recap=voice|text：两章（宫门、灯楼），s1 选「随她上楼」出第一章结算，结局「灯火可亲」点「继续」出第二章结算（ADR-064 E5）；voice 时苏绾的评语有配音
@@ -62,7 +63,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1" });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

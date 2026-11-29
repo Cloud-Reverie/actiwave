@@ -6,6 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cGenerationExecutions } from "@actiwave/db";
 import { ensureGenerationExecutions, syncGenerationAsset } from "@actiwave/db/jobs";
 import { createStorage } from "@actiwave/storage";
+import { AssetInfoSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
 
@@ -112,5 +113,17 @@ describe("图组部分采纳 e2e(整改计划 2.1)", () => {
     const ok = await imageset({ full_front: "succeeded", full_back: "succeeded" });
     expect((await readAsset(ok)).status).toBe("ready");
     expect((await partial(ok)).statusCode).toBe(400);
+  });
+
+  it("改编复制来的图组槽位没有 prompt:资产信息补空串,创作端契约照常解析(P-109)", async () => {
+    const id = await imageset({ full_front: "succeeded", full_back: "succeeded" });
+    // 改编时按源快照重写的形状:只有 slot / ext / storageKey,不带原作者的提示词
+    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, id));
+    const items = (row!.provenance as { items: Array<{ slot: string }> }).items.map((i) => ({ slot: i.slot, ext: "png", storageKey: `${row!.storageKey}/${i.slot}.png` }));
+    await db.update(cAssets).set({ provenance: { items } }).where(eq(cAssets.id, id));
+    const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/assets/${id}`, headers });
+    expect(res.statusCode).toBe(200);
+    const info = AssetInfoSchema.parse(res.json());
+    expect(info.items?.map((i) => [i.slot, i.prompt, Boolean(i.url)])).toEqual([["full_front", "", true], ["full_back", "", true]]);
   });
 });

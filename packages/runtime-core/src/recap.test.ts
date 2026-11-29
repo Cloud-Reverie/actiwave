@@ -158,6 +158,14 @@ describe("章节结算判定(ADR-064 D7)", () => {
     expect(next.state.recap).toBeUndefined();
   });
 
+  it("「他人眼中的你」不出本线主角自己的评语(章节按作品共用;二期验收发现主角线上出现主角本人的评语)", () => {
+    const b: PlayBundle = { ...bundle(), selection: { candidates: [{ storylineId: "main", character: "su", name: "苏", intro: "" }] } };
+    const steps = play(b, [{ type: "SELECT_STORYLINE", storylineId: "main" }, A, pick("goB")]);
+    expect(last(steps).commands[0]).toMatchObject({ type: "SHOW_RECAP", chapter: "c1", quotes: [{ speaker: "li", text: "走吧。" }] });
+    // 不经选角(单线、没有选角卡)时与以前一致
+    expect(last(play(bundle(), [A, pick("goB")])).commands[0]).toMatchObject({ quotes: [{ speaker: "li" }, { speaker: "su" }] });
+  });
+
   it("倒叙回到前面的章不结算;再回来时那一章本局已到过,也不重复结算;结局后 CONTINUE 出本章结算", () => {
     const b = bundle();
     const steps = play(b, [A, pick("goB"), C, A, A, A, A, C, C]);

@@ -122,19 +122,22 @@
   border-bottom: 0;
 }
 
-/* 试玩变量面板:浮在播放器右上角,不随作品主题 */
+/* 试玩变量面板:浮在播放器顶部正中,不随作品主题。
+ * 不放右上角:那里是播放器的回廊、图鉴、设置与退出按钮,面板会盖住它们(二期验收发现) */
 .playtest-vars {
   position: fixed;
   top: 12px;
-  right: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 60;
+  width: max-content;
   max-width: min(320px, calc(100vw - 24px));
   font-size: 13px;
   color: var(--paper);
 }
 .playtest-vars-toggle {
   display: block;
-  margin-left: auto;
+  margin: 0 auto;
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--paper) 25%, transparent);
   border-radius: 999px;

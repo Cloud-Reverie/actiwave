@@ -288,7 +288,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   // 正在播的这一拍也算看过(玩家正看着它):点开小卡再进图鉴时,这一拍提到的条目已收录
   /** 身份题卡(C6):选角后亮出主角,领取前不开始第一拍(这期间不算在播) */
   const [identity, setIdentity] = useState<{ entity: PlayEntity; portraitUrl?: string } | null>(null);
-  const playingBeat = screen === "game" && !rewatch && !identity && view?.kind === "beat" ? `${view.cmd.shot}#${view.cmd.beatIndex}` : null;
+  /** 画面上正在播的拍(回看也算):人名题卡每次播到都亮,回看也不例外 */
+  const shownBeat = screen === "game" && !identity && view?.kind === "beat" ? `${view.cmd.shot}#${view.cmd.beatIndex}` : null;
+  /** 算进游玩的拍:回看不记看过、不收录、不出自动出场卡与提示 */
+  const playingBeat = rewatch ? null : shownBeat;
   const pickStoryline = useCallback(
     (storylineId: string) => {
       const cand = bundle.selection?.candidates.find((c) => c.storylineId === storylineId);
@@ -323,11 +326,11 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const announced = useRef<Set<string>>(new Set());
   const introSeq = useRef(0);
   useEffect(() => {
-    if (!playingBeat || view?.kind !== "beat") return;
-    // 人名题卡(C6):作者在这一拍点名的人物,每次播到都亮(不受图鉴开关与「已提示过」限制),顶替它的自动出场卡
+    if (!shownBeat || view?.kind !== "beat") return;
+    // 人名题卡(C6):作者在这一拍点名的人物,每次播到都亮(回看也亮;不受图鉴开关与「已提示过」限制),顶替它的自动出场卡
     const nameCard = beatNameCard(bundle, view.cmd.shot, view.cmd.beatIndex);
     const named = nameCard?.entity;
-    const before = codexOn ? codexState(bundle, progressRef.current).collected : null;
+    const before = codexOn && playingBeat ? codexState(bundle, progressRef.current).collected : null;
     const fresh = before
       ? beatAnnouncements(bundle, view.cmd.shot, view.cmd.beatIndex, before, codexMatch).filter((a) => !announced.current.has(a.entity.id) && a.entity.id !== named?.id)
       : [];
@@ -337,7 +340,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     const item = (entity: PlayEntity, title?: string): IntroItem => ({ key: `${++introSeq.current}`, entity, ...(title ? { title } : {}) });
     setIntros((q) => [...q, ...(named ? [item(named, nameCard?.title)] : []), ...fresh.filter((a) => a.kind === "intro").map((a) => item(a.entity))]);
     setToasts((q) => [...q, ...fresh.filter((a) => a.kind !== "intro")]);
-  }, [playingBeat]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍才算
+  }, [shownBeat]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍才算
   // 离开游戏画面:清掉还没播完的出场卡与提示,关掉小卡与身份题卡
   useEffect(() => {
     if (screen === "game") return;

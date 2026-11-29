@@ -878,10 +878,11 @@ export class AssetsService implements OnModuleInit {
   }
 
   /** 组图产物文件 key:`{storageKey(目录前缀)}/{slot}.{ext}`;旧单张任务的 storageKey 本身是完整文件 key */
-  private itemsOf(provenance: unknown): { slot: string; prompt: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[] {
+  /** prompt 可缺:改编复制来的图组只有 slot / ext / storageKey(源快照不带原作者的提示词) */
+  private itemsOf(provenance: unknown): { slot: string; prompt?: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[] {
     const items = (provenance as { items?: unknown } | null)?.items;
     return Array.isArray(items)
-      ? (items as { slot: string; prompt: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[])
+      ? (items as { slot: string; prompt?: string; width?: number; height?: number; ext?: string; storageKey?: string; error?: string }[])
       : [];
   }
 
@@ -909,7 +910,8 @@ export class AssetsService implements OnModuleInit {
         ? {
             items: items.map((it) => ({
               slot: it.slot,
-              prompt: it.prompt,
+              // 改编复制来的图组没有 prompt:源快照不带原作者的提示词(P-109)
+              prompt: it.prompt ?? "",
               url: row.status === "ready" && row.storageKey ? this.itemUrl(row.storageKey, it) : null,
               error: it.error ?? null,
             })),
@@ -1065,7 +1067,7 @@ export class AssetsService implements OnModuleInit {
             ? {
                 items: items.map((it) => ({
                   slot: it.slot,
-                  prompt: it.prompt,
+                  prompt: it.prompt ?? "",
                   // 部分失败的任务:已成功槽位可预览产物,失败槽位带原因(重试只补失败的)
                   url: ready && it.ext ? this.itemUrl(row.storageKey!, it) : null,
                   error: it.error ?? null,
