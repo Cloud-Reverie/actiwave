@@ -21,7 +21,7 @@ export function choiceEdgesOf(bundle: PlayBundle, graph: Graph): { edges: Choice
     for (const card of bundle.shots[node.shot]?.choices ?? []) {
       for (const o of card.options) {
         const to = o.goto ? nodeOfShot(graph, o.goto) : undefined;
-        if (to) out.push({ id: `choice:${o.id}`, from: node.id, to: to.id, label: o.label });
+        if (to) out.push({ id: `choice:${o.id}`, from: node.id, to: to.id, label: o.label, ...(o.revisit ? { revisit: true } : {}) });
         if (to && o.condition) gated.add(`choice:${o.id}`);
       }
     }

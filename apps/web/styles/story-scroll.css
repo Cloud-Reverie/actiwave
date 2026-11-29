@@ -664,10 +664,6 @@
 }
 
 @media (max-width: 1100px) {
-  .scroll-progress .scroll-milestone {
-    display: none;
-  }
-
   .scroll-inspector {
     width: 260px;
   }
@@ -1736,7 +1732,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: min(640px, 60vw);
+  max-width: 640px;
   margin-top: 10px;
   font-size: 12px;
   color: var(--ink-dim);
@@ -1783,4 +1779,214 @@
   .scroll-node.chapter-dim {
     transition: none;
   }
+}
+
+/* ---------- 长卷浏览（ADR-065，平台层）：默认视图、自动布局两档、概览条、窄画布 ---------- */
+
+/* 默认视图设好之前不露出视口，免得先闪一帧原点 */
+.scroll-stage.view-pending .react-flow__viewport {
+  visibility: hidden;
+}
+
+.graph-layout-menu-anchor {
+  position: relative;
+}
+
+.graph-btn.active {
+  border-color: var(--wave);
+  color: var(--wave);
+}
+
+.graph-layout-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-island);
+  box-shadow: var(--shadow-pop);
+}
+
+.graph-layout-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.graph-layout-menu button small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+
+.graph-layout-menu button:hover,
+.graph-layout-menu button:focus-visible {
+  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
+  color: var(--wave);
+  outline: none;
+}
+
+.scroll-bottom-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.scroll-overview {
+  display: flex;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-island) 94%, transparent);
+  box-shadow: var(--shadow-card);
+}
+
+.scroll-overview svg {
+  display: block;
+  overflow: visible;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 4px;
+}
+
+/* 鼠标点击不出焦点框，键盘聚焦才有 */
+.scroll-overview svg:focus {
+  outline: none;
+}
+
+.scroll-overview svg:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.scroll-overview-track {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.scroll-overview-node {
+  fill: var(--ink-faint);
+}
+
+.scroll-overview-node.start {
+  fill: var(--wave);
+}
+
+.scroll-overview-node.ending {
+  fill: var(--ink-dim);
+}
+
+.scroll-overview-node.orphan {
+  opacity: 0.45;
+}
+
+.scroll-overview-view {
+  fill: color-mix(in srgb, var(--wave) 14%, transparent);
+  stroke: var(--wave);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+/* 窄画布（按画布宽度，不按视口）：进度条只留百分比，免得压住左下的提示 */
+.scroll-stage.stage-narrow .scroll-progress .scroll-milestone {
+  display: none;
+}
+
+/* 左上标题区不伸进右上工具条下方：放不下时剧情线下拉与样式按钮另起一行（按画布宽度；结构页工具条短，不受此限） */
+.scroll-stage:not(.structure-stage) .react-flow__panel.top.left {
+  max-width: calc(100% - 520px);
+}
+
+.scroll-stage.stage-narrow .react-flow__panel.top.left {
+  max-width: calc(100% - 300px);
+}
+
+/* 窄画布：右上剧情线条不再重复线名（左上下拉里有），省出宽度 */
+.scroll-stage.stage-narrow .graph-line-chip .graph-line-name {
+  display: none;
+}
+
+/* 窄画布：概览条与进度条收进右下角，排在圆按钮上方 */
+.scroll-corner .scroll-bottom-center.docked {
+  align-items: flex-end;
+}
+
+/* 手机宽度：标题区挪到右上工具条下方，占满宽度；进度条只留百分比 */
+.scroll-stage.stage-compact .react-flow__panel.top.left {
+  max-width: calc(100% - 30px);
+  margin-top: 132px;
+}
+
+.scroll-stage.stage-compact .scroll-progress-track {
+  display: none;
+}
+
+.scroll-stage.stage-compact .scroll-stage-title h2 {
+  max-width: 100%;
+  font-size: 16px;
+}
+
+.scroll-stage.stage-compact .scroll-stage-title h2 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scroll-stage.stage-compact .scroll-stage-title h2 small {
+  display: none;
+}
+
+/* 手机宽度：章节筛选单行横滑，不占多行 */
+.scroll-stage.stage-compact .chapter-chips {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.scroll-stage.stage-compact .chapter-chip,
+.scroll-stage.stage-compact .chapter-chips > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 手机宽度：概览条占满一行，下面进度条与圆按钮并排 */
+.scroll-stage.stage-compact .scroll-corner {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: end;
+  column-gap: 8px;
+  row-gap: 8px;
+}
+
+.scroll-stage.stage-compact .scroll-corner > .scroll-legend,
+.scroll-stage.stage-compact .scroll-corner .scroll-overview {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
+.scroll-stage.stage-compact .scroll-bottom-center.docked {
+  display: contents;
+}
+
+/* 手机宽度：左下的未接入、走不到提示抬到右下那组（概览条、进度、圆按钮）上方 */
+.scroll-stage.stage-compact .react-flow__panel.bottom.left {
+  max-width: calc(100% - 30px);
+  margin-bottom: 124px;
 }

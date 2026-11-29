@@ -10,8 +10,9 @@ import { OutlineView } from "./outline-view";
  * 整图快照 + baseVersion 乐观锁(409 提示刷新);「放弃」回滚到服务端版本。
  * 布局(节点坐标/边出发点偏好)是视图态:自动 debounce 落库,不进 DSL;
  * localStorage v4 缓存仅作首次迁移源。
- * 节点位置(ADR-040):拖动全程自由,松手吸附最近列中心(列距 LAYER_GAP);
- * 自动布局只整理纵向(y),横向(x)保留用户手调的列分配。
+ * 节点位置(ADR-040):拖动全程自由,松手吸附最近列中心(列距 LAYER_GAP)。
+ * 布局算法在 @actiwave/story-map(ADR-065,选择线参与);「自动布局」分两档:
+ * 只整理上下(保留用户手调的列)/ 全部重排(列也重算)。长卷默认横向浏览,底部有概览条。
  */
 import {
   useCreatorCodex,
@@ -67,6 +68,7 @@ import {
   chapterLabel,
   dimmedNodes,
   isBackward,
+  LOOSE_COLOR,
   looseNodes,
   nodeChapters,
   type ChapterFilter,
@@ -81,7 +83,7 @@ import {
   HistoryControls,
   ShotControls,
 } from "./edit-panels";
-import { buildScrollModel, type ChoiceEdge } from "@actiwave/story-map";
+import { buildScrollModel, LAYER_GAP, SLOT_GAP, type ChoiceEdge } from "@actiwave/story-map";
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
@@ -90,14 +92,21 @@ import { StylePanel, type PlayerPreviewInput, type PreviewView } from "./style-p
 import type { ThemeSpec } from "@actiwave/theme";
 import {
   FitViewBridge,
+  ViewportBridge,
+  stageInsets,
   type FitViewAction,
+  type ViewportActions,
 } from "./flow-parts";
+import { OVERVIEW_RESERVE, ScrollOverview } from "./overview";
+import { contentBox, defaultView, fitAllView, minZoomFor, type Size } from "./viewport";
 import {
-  LAYER_GAP,
-  SLOT_GAP,
   EDGE_INTERACTION,
-  assignY,
+  choiceEdgesFrom,
   collectVars,
+  initialLayout,
+  relayout,
+  snapColumn,
+  type RelayoutMode,
   stableEdgeKeys,
   edgeLabel,
   genId,
@@ -113,6 +122,14 @@ import {
   viewportCenter,
   type EdgePref,
 } from "./layout-core";
+
+/**
+ * 画布宽度断点(按画布本身量,不按视口:左侧栏展开时画布比视口窄得多)。
+ * narrow:概览条与进度条收进右下角、排在圆按钮上方,左上标题区让开右上工具条;
+ * compact(手机):左上标题区挪到工具条下方。
+ */
+const NARROW_STAGE = 1100;
+const COMPACT_STAGE = 640;
 
 export default function ProjectGraphPage() {
   return (
@@ -238,8 +255,12 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   // ---------- 布局自动保存(debounce;视图态后写赢,静默失败) ----------
   /** 布局未保存标记(节点坐标/边出发点偏好;与结构 dirty 分开指示,保存按钮统一提交) */
   const [layoutDirty, setLayoutDirty] = useState(false);
-  /** fitView 动作(经 FitViewBridge 从 store 递出;自动布局完成后整图入屏) */
+  /** fitView 动作(经 FitViewBridge 从 store 递出;定位单个节点用) */
   const fitViewRef = useRef<FitViewAction | null>(null);
+  /** 视口动作(默认视图、整图入屏,ADR-065) */
+  const viewRef = useRef<ViewportActions | null>(null);
+  /** 自动布局滑完后回到默认视图:计数加一,等新位置提交后由 effect 执行(回调里读到的边界还是旧的) */
+  const [viewResetTick, bumpViewReset] = useReducer((n: number) => n + 1, 0);
 
   const collectLayout = useCallback(
     (): GraphLayout => ({
@@ -339,26 +360,14 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       if (Object.keys(localLayout).length === 0 && activeLine === "main") {
         localLayout = loadLocalLayout(legacyLayoutKeyOf(id)); // 单线时代的本地布局迁移源
       }
-      const { pos: computed } = assignY(data.graph, prefsRef.current);
-      // ADR-040:x/y 都优先服务端布局(用户手调的列分配要留住);缺省用 assignY/深度;
+      // ADR-040:x/y 都优先服务端布局(用户手调的列分配要留住),缺省按自动布局(选择线参与,ADR-065);
       // 服务端 x 经吸附归整(幂等——存量本就落在列位;本地缓存只当迁移源)
-      const snapCol = (x: number) => Math.round(x / LAYER_GAP) * LAYER_GAP;
-      const pos = Object.fromEntries(
-        Object.entries(computed).map(([nid, p]) => {
-          const serverP = serverNodes?.[nid];
-          const localP = localLayout[nid];
-          return [
-            nid,
-            {
-              x: serverP
-                ? snapCol(serverP.x)
-                : localP
-                  ? snapCol(localP.x)
-                  : p.x,
-              y: serverP?.y ?? localP?.y ?? p.y,
-            },
-          ];
-        }),
+      const pos = initialLayout(
+        data.graph,
+        choiceEdgesFrom(data.graph, data.choiceLines ?? []),
+        prefsRef.current,
+        serverNodes,
+        localLayout,
       );
       setGraph(structuredClone(data.graph));
       setNodes(
@@ -452,16 +461,15 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     for (const n of graph?.nodes ?? []) if ((n.kind === "shot" || n.kind === "ending") && !map.has(n.shot)) map.set(n.shot, n.id);
     return map;
   }, [graph]);
+  /** 选择线(按本线节点 id;问询选项标 ↺ 并带 revisit,布局时不参与深度) */
   const scrollChoices = useMemo<ChoiceEdge[]>(
-    () =>
-      (data?.choiceLines ?? []).flatMap((line) => {
-        const from = nodeOfShot.get(line.fromShot);
-        const to = nodeOfShot.get(line.toShot);
-        // 问询选项(C5)标 ↺:跳去的那一镜播完回到选择卡,不是真正的分支
-        return from && to ? [{ id: `choice:${line.optionId}`, from, to, label: line.revisit ? `↺ ${line.label}` : line.label }] : [];
-      }),
-    [data, nodeOfShot],
+    () => (graph ? choiceEdgesFrom(graph, data?.choiceLines ?? []) : []),
+    [graph, data],
   );
+  const choicesRef = useRef<ChoiceEdge[]>([]);
+  useEffect(() => {
+    choicesRef.current = scrollChoices;
+  }, [scrollChoices]);
   // ---------- 章节(ADR-064 E2):归章、色带、只看本章、倒叙连线 ----------
   const chapters = useMemo(() => project?.chapters ?? [], [project]);
   const chapterAssign = useMemo(() => {
@@ -484,6 +492,11 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     for (const [nid, ch] of chapterAssign) out[nid] = ch ? { color: chapterColor(ch.index), label: chapterLabel(ch.index, chapters[ch.index]!.title) } : null;
     return out;
   }, [chapters, chapterAssign]);
+  /** 概览条按章节着色:未分章用琥珀色;没有章节时用默认色 */
+  const overviewColor = useCallback(
+    (nid: string) => (chapterMarks && nid in chapterMarks ? (chapterMarks[nid]?.color ?? LOOSE_COLOR) : undefined),
+    [chapterMarks],
+  );
 
   /**
    * React Flow 边只承载交互(悬停、按住拖端点、点击编辑、Delete 删除);
@@ -603,6 +616,47 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       },
     });
   }, [graph, scrollChoices, nodes, prefsVersion, edgeDrag, focusId, shotById]);
+
+  // ---------- 视口(ADR-065):长卷默认横向浏览,「适应画布」整图入屏,底部概览条 ----------
+  const [stageSize, setStageSize] = useState<Size | null>(null);
+  const onStageSize = useCallback((size: Size) => setStageSize((p) => (p && p.w === size.w && p.h === size.h ? p : size)), []);
+  const viewBox = useMemo(
+    () => (scrollModel && scrollModel.nodes.length > 0 ? contentBox(scrollModel.bounds) : null),
+    [scrollModel],
+  );
+  const startY = scrollModel?.nodes.find((n) => n.kind === "start")?.center.y;
+  const viewStateRef = useRef<{ box: typeof viewBox; size: Size | null; startY?: number }>({ box: null, size: null });
+  useEffect(() => {
+    viewStateRef.current = { box: viewBox, size: stageSize, startY };
+  }, [viewBox, stageSize, startY]);
+  /** 「适应画布」:整图入屏,上下边距让开标题、工具条、进度条 */
+  const fitAll = useCallback((duration = 320) => {
+    const { box, size } = viewStateRef.current;
+    if (!box || !size || !viewRef.current) return;
+    viewRef.current.set(fitAllView(box, size, stageInsets(viewRef.current.root())), { duration });
+  }, []);
+  /** 默认视图:整图入屏看得清就整图入屏,否则按高度适应、从开始横向浏览(底部给概览条留位) */
+  const resetView = useCallback((duration = 0) => {
+    const { box, size, startY: sy } = viewStateRef.current;
+    if (!box || !size || !viewRef.current) return;
+    const { viewport } = defaultView(box, size, stageInsets(viewRef.current.root()), { startY: sy, reserveBottom: OVERVIEW_RESERVE });
+    viewRef.current.set(viewport, { duration });
+  }, []);
+  useEffect(() => {
+    if (viewResetTick > 0) resetView(320);
+  }, [viewResetTick, resetView]);
+  /** 最小缩放:平时 0.15;长卷整图入屏需要更小时放宽(控件占位按偏大估,保证放得下) */
+  const minZoom = useMemo(
+    () => (viewBox && stageSize ? minZoomFor(viewBox, stageSize, { top: 260, right: 0, bottom: 160, left: 0 }) : 0.15),
+    [viewBox, stageSize],
+  );
+  // 打开画布:画布尺寸与长卷模型都就绪后设一次默认视图;设好之前视口隐藏,免得先闪一帧原点
+  const [viewPending, setViewPending] = useState(true);
+  useEffect(() => {
+    if (!viewPending || !viewBox || !stageSize) return;
+    resetView(0);
+    setViewPending(false);
+  }, [viewPending, viewBox, stageSize, resetView]);
   /**
    * 走不到的地方(路径表):只在画布与已保存的草稿一致、且穷举没有截断时标注。
    * 「未接入」的分镜已由未接入区提示,不重复标。
@@ -773,10 +827,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     };
   }, [edgeDrag, setPrefs]);
 
-  // ---------- 节点位置:拖动全程自由,松手吸附到最近列中心(ADR-040) ----------
-  /** 列中心吸附:卡宽 230/列距 LAYER_GAP=300,左上坐标 round 到 k*300 即等价卡中心贴列中心 */
-  const snapToColumn = (x: number): number =>
-    Math.round(x / LAYER_GAP) * LAYER_GAP;
+  // ---------- 节点位置:拖动全程自由,松手吸附到最近列中心(ADR-040,snapColumn) ----------
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setNodes((ns) => applyNodeChanges(changes, ns));
@@ -793,7 +844,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       setNodes((ns) => {
         const snapped = ns.map((n) => {
           if (!ids.has(n.id)) return n;
-          const sx = snapToColumn(n.position.x);
+          const sx = snapColumn(n.position.x);
           return sx === n.position.x
             ? n
             : { ...n, position: { ...n.position, x: sx } };
@@ -805,18 +856,16 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     [],
   );
 
-  /** 自动布局(ADR-040 起只动 y):x 保留用户手调的列分配(松手已吸附列中心),
-   *  纵向按拓扑深度分层规则重排(assignY 的 y 分量)。
+  /** 自动布局两档(ADR-065):rows 只整理上下(x 保留用户手调的列,ADR-040),all 全部重排(列也按剧情顺序重算)。
    *  节点位置用 requestAnimationFrame 逐帧插值(450ms ease-in-out)——
-   *  连线与 label 基于节点实时位置重算,全程跟随滑动,与手拖体验一致。 */
-  const autoLayout = useCallback(() => {
+   *  连线与 label 基于节点实时位置重算,全程跟随滑动,与手拖体验一致;滑完回到默认视图。 */
+  const autoLayout = useCallback((mode: RelayoutMode) => {
     const g = graphRef.current;
     if (!g) return;
-    const { pos } = assignY(g, prefsRef.current);
-    // 目标态:x=节点当前列位(不动),y=assignY 结果
     const startMap = new Map(
       nodesRef.current.map((n) => [n.id, { ...n.position }]),
     );
+    const pos = relayout(g, choicesRef.current, prefsRef.current, mode, Object.fromEntries(startMap));
     const duration = 450;
     const easeInOut = (t: number) =>
       t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -829,22 +878,37 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           const from = startMap.get(n.id);
           const to = pos[n.id];
           if (!from || !to) return n;
-          // x 不动(from.x 原样),只插值 y
           return {
             ...n,
-            position: { x: from.x, y: from.y + (to.y - from.y) * e },
+            position: { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e },
           };
         }),
       );
       if (t < 1) requestAnimationFrame(step);
       else {
         setLayoutDirty(true);
-        // 节点滑动结束后整图入屏(视口带动画,与节点动画衔接)
-        fitViewRef.current?.({ padding: 0.15, duration: 320 });
+        // 节点滑动结束后回到默认视图(短剧情整图入屏,长卷从开始横向浏览)
+        bumpViewReset();
       }
     };
     requestAnimationFrame(step);
   }, []);
+  const [layoutMenu, setLayoutMenu] = useState(false);
+  useEffect(() => {
+    if (!layoutMenu) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".graph-layout-menu-anchor")) setLayoutMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLayoutMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [layoutMenu]);
 
   // ---------- 结构编辑原语 ----------
 
@@ -1110,7 +1174,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           activeLineRef.current,
         );
         versionRef.current = res.version;
-        const { pos } = assignY(res.graph!, prefsRef.current);
+        // 历史版本按快照全量重排(ADR-040 起语义不变;选择线参与,ADR-065)
+        const pos = relayout(res.graph!, choiceEdgesFrom(res.graph!, res.choiceLines), prefsRef.current, "all", {});
         setGraph(structuredClone(res.graph));
         lastSavedRef.current = structuredClone(res.graph);
         setNodes(
@@ -1309,10 +1374,12 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     />
   );
   const theme = project?.theme ?? DEFAULT_THEME;
+  /** 窄画布:概览条与进度条收进右下角(圆按钮上方),不与左下的未接入、走不到提示抢底边 */
+  const dockedBottom = stageSize !== null && stageSize.w < NARROW_STAGE;
   const focusNode = focusId ? graph?.nodes.find((n) => n.id === focusId) : undefined;
   const locate = (nid: string | null) => {
     if (!nid) {
-      fitViewRef.current?.({ padding: 0.15, duration: 320 });
+      fitAll();
       return;
     }
     setNodes((ns) => ns.map((n) => (n.selected === (n.id === nid) ? n : { ...n, selected: n.id === nid })));
@@ -1372,10 +1439,14 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           否则画布收缩会带着球一起跑,ADR-017) */}
       <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
       {graph ? (
-        <ScrollThemeScope theme={theme} className="graph-canvas scroll-stage">
+        <ScrollThemeScope
+          theme={theme}
+          className={`graph-canvas scroll-stage${viewPending ? " view-pending" : ""}${stageSize && stageSize.w < NARROW_STAGE ? " stage-narrow" : ""}${stageSize && stageSize.w < COMPACT_STAGE ? " stage-compact" : ""}`}
+        >
           <ReactFlowProvider>
             <ScrollBackdrop coverUrl={project?.coverUrl} />
             <FitViewBridge fitViewRef={fitViewRef} />
+            <ViewportBridge actionsRef={viewRef} onSize={onStageSize} />
             <ScrollEditorContext.Provider value={scrollCtx}>
             <ReactFlow
               nodes={nodes}
@@ -1404,22 +1475,52 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
               nodesConnectable={formFactor !== "phone"}
               nodesDraggable={formFactor !== "phone"}
               deleteKeyCode={["Backspace", "Delete"]}
-              minZoom={0.15}
-              fitView
+              // 默认视图由 resetView 设(长卷横向浏览,ADR-065);长卷「适应画布」需要时放宽最小缩放
+              minZoom={minZoom}
             >
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
                   <div className="graph-toolbar">
-                    <button type="button" className="graph-btn" onClick={() => locate(null)}>
+                    <button type="button" className="graph-btn" onClick={() => locate(null)} title="整张图放进画布">
                       适应画布
                     </button>
-                    <button
-                      type="button"
-                      className="graph-btn"
-                      onClick={autoLayout}
-                    >
-                      自动布局
-                    </button>
+                    <div className="graph-layout-menu-anchor">
+                      <button
+                        type="button"
+                        className={`graph-btn${layoutMenu ? " active" : ""}`}
+                        aria-haspopup="menu"
+                        aria-expanded={layoutMenu}
+                        onClick={() => setLayoutMenu((o) => !o)}
+                      >
+                        自动布局 ▾
+                      </button>
+                      {layoutMenu && (
+                        <div className="graph-layout-menu" role="menu" aria-label="自动布局">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setLayoutMenu(false);
+                              autoLayout("rows");
+                            }}
+                          >
+                            <strong>只整理上下</strong>
+                            <small>每个分镜留在现在的列，只重排上下位置</small>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setLayoutMenu(false);
+                              autoLayout("all");
+                            }}
+                          >
+                            <strong>全部重排</strong>
+                            <small>列与上下都按剧情顺序重排，手动挪过的列会被覆盖；点「保存」前可刷新放弃</small>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <button
                       type="button"
                       className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
@@ -1573,12 +1674,23 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   </div>
                 </ViewportPortal>
               )}
-                  <Panel position="bottom-center">
-                    <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
-                  </Panel>
+                  {!dockedBottom && (
+                    <Panel position="bottom-center">
+                      <div className="scroll-bottom-center">
+                        <ScrollOverview model={scrollModel} colorOf={overviewColor} docked={false} />
+                        <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
+                      </div>
+                    </Panel>
+                  )}
                   <Panel position="bottom-right">
                     <div className="scroll-corner">
                       {legendOpen && <Legend onClose={() => setLegendOpen(false)} />}
+                      {dockedBottom && (
+                        <div className="scroll-bottom-center docked">
+                          <ScrollOverview model={scrollModel} colorOf={overviewColor} docked />
+                          <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
+                        </div>
+                      )}
                       <RoundButtons
                         legendOpen={legendOpen}
                         onLegend={() => setLegendOpen((o) => !o)}

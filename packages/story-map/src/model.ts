@@ -50,12 +50,14 @@ export interface ChoiceEdge {
   from: string;
   to: string;
   label: string;
+  /** 问询选项（ADR-063 C5）：跳去的那一镜播完回到选择卡；布局时不参与深度（ADR-065） */
+  revisit?: boolean;
 }
 
 export interface ScrollModelInput<S> {
   graph: Graph;
   choices?: ChoiceEdge[];
-  /** 编辑器 / 发布包里的已存坐标；缺省自动布局 */
+  /** 编辑器 / 发布包里的已存坐标；缺的节点按 autoLayout 补（与编辑器同一套规则，选择线参与） */
   layout?: LayoutMap;
   /** 源端出发方位偏好（ADR-023），以稳定边 key 为索引 */
   edgePrefs?: Record<string, Side>;
@@ -200,7 +202,7 @@ export function buildScrollModel<S = undefined>(input: ScrollModelInput<S>): Scr
 
   // ---------- 坐标 ----------
   const stored = input.layout ?? {};
-  const fallback = graph.nodes.some((n) => !stored[n.id]) ? autoLayout(graph, reachable) : {};
+  const fallback = graph.nodes.some((n) => !stored[n.id]) ? autoLayout(graph, { choices: input.choices, prefs: input.edgePrefs }) : {};
   const base = (id: string) => stored[id] ?? fallback[id] ?? { x: 0, y: 0 };
   const lrFrame = GEOMETRY.lr.frame;
   const centerOf = (id: string): Point => {

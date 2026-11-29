@@ -164,7 +164,8 @@ function buildLineView(
     model,
     views,
     focus,
-    depth: computeDepth(full),
+    // 「第几幕」：选项跳转也算一步，问询与回环不算（ADR-065）
+    depth: computeDepth(full, fullChoices),
     outs,
     endings,
     allEndings,

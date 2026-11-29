@@ -119,10 +119,10 @@ describe("buildScrollModel · 横向（编辑视图）", () => {
     expect(model.tracks.filter((t) => t.orphan)).toHaveLength(1);
   });
 
-  it("自动布局：结局在最右一列", () => {
+  it("自动布局：两个选项上下对称，走不到的分镜排在主图下方", () => {
     const layout = autoLayout(graph);
-    expect(layout.home!.x).toBe(layout.dawn!.x);
-    expect(layout.home!.x).toBeGreaterThan(layout.metro!.x);
+    expect(layout.metro!.y).toBe(-layout.rain!.y);
+    expect(layout.lost!.y).toBeGreaterThan(Math.max(...["start", "shop", "metro", "rain", "home", "dawn"].map((id) => layout[id]!.y)));
   });
 
   it("轨道不穿过任何节点", () => expectTracksAvoidNodes(model));

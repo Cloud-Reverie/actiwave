@@ -1,19 +1,15 @@
 /**
- * 分支图画布 · 纯函数层:拓扑布局、坐标换算、DSL 文案化、localStorage 读取(迁移源)。
+ * 分支图画布 · 纯函数层:布局合成(算法本体在 @actiwave/story-map,ADR-065)、坐标换算、
+ * DSL 文案化、localStorage 读取(迁移源)。
  * 布局事实源在服务端(c_storyboard_maps.layout,ADR-016);localStorage 只作首次迁移读取。
  */
-import type { ShotSummary } from "@actiwave/api";
+import type { ChoiceLine, ShotSummary } from "@actiwave/api";
 import type { Condition, Graph, GraphNode } from "@actiwave/dsl";
+import { LAYER_GAP, layoutStory, type ChoiceEdge, type LayoutMap } from "@actiwave/story-map";
 import type { Node } from "@xyflow/react";
 
-export type LayoutMap = Record<string, { x: number; y: number }>;
+export type { LayoutMap };
 export type EdgePref = "l" | "r" | "t" | "b";
-
-export const LAYER_GAP = 300;
-export const SLOT_GAP = 170;
-/** 视为同列/同行的容差(卡宽 230 / 卡高约 78) */
-const COL_W = 240;
-const ROW_H = 90;
 
 // v4 localStorage 布局缓存(迁移源:服务端无布局且本地有 → 自动上传)
 export const layoutKeyOf = (projectId: string, storyline: string) => `actiwave.graph-layout:v4:${projectId}:${storyline}`;
@@ -88,16 +84,64 @@ export function edgeLabel(e: { label?: string; guard?: Condition }): string {
 
 // ---------- 布局 ----------
 
-/** 拓扑深度(最长路径),初始布局的自左向右分层依据 */
-export function computeDepth(graph: Graph): Map<string, number> {
-  const depth = new Map<string, number>();
-  for (let i = 0; i < graph.nodes.length; i++) {
-    for (const e of graph.edges) {
-      const d = (depth.get(e.from) ?? 0) + 1;
-      if (d > (depth.get(e.to) ?? 0)) depth.set(e.to, d);
-    }
-  }
-  return depth;
+/** 列中心吸附(ADR-040):卡中心落在 k × LAYER_GAP 的列上,左上坐标 round 到列距即等价 */
+export const snapColumn = (x: number): number => Math.round(x / LAYER_GAP) * LAYER_GAP;
+
+/**
+ * 选择线(ADR-023 派生视图):接口的 choiceLines 按分镜给出,映射到本线节点 id;
+ * 同一分镜在图里多次出现时取第一个节点;不在本线的跳转忽略。问询选项标 ↺ 并带 revisit。
+ */
+export function choiceEdgesFrom(graph: Graph, lines: readonly ChoiceLine[]): ChoiceEdge[] {
+  const nodeOfShot = new Map<string, string>();
+  for (const n of graph.nodes) if (n.kind !== "start" && !nodeOfShot.has(n.shot)) nodeOfShot.set(n.shot, n.id);
+  return lines.flatMap((line) => {
+    const from = nodeOfShot.get(line.fromShot);
+    const to = nodeOfShot.get(line.toShot);
+    if (!from || !to) return [];
+    // 问询选项(C5)标 ↺:跳去的那一镜播完回到选择卡,不是真正的分支
+    return [{ id: `choice:${line.optionId}`, from, to, label: line.revisit ? `↺ ${line.label}` : line.label, ...(line.revisit ? { revisit: true } : {}) }];
+  });
+}
+
+/**
+ * 打开画布时的坐标:逐节点 服务端已存 > 本地缓存(迁移源) > 自动布局(ADR-040 起 x 也采信已存值,经吸附归整)。
+ * 没有任何已存坐标的作品整张图按新算法排(ADR-065)。
+ */
+export function initialLayout(
+  graph: Graph,
+  choices: readonly ChoiceEdge[],
+  prefs: Readonly<Record<string, EdgePref>>,
+  stored: Readonly<LayoutMap> | undefined,
+  local: Readonly<LayoutMap>,
+): LayoutMap {
+  const { pos } = layoutStory(graph, { choices, prefs });
+  return Object.fromEntries(
+    Object.entries(pos).map(([nid, p]) => {
+      const saved = stored?.[nid] ?? local[nid];
+      return [nid, saved ? { x: snapColumn(saved.x), y: saved.y } : p];
+    }),
+  );
+}
+
+/**
+ * 「自动布局」两档(ADR-065):
+ * - rows「只整理上下」:保留每个节点当前所在的列(用户手调的列分配,ADR-040),只重排 y;
+ * - all「全部重排」:列位也按剧情顺序重算,修好已经存坏的列。
+ */
+export type RelayoutMode = "rows" | "all";
+
+export function relayout(
+  graph: Graph,
+  choices: readonly ChoiceEdge[],
+  prefs: Readonly<Record<string, EdgePref>>,
+  mode: RelayoutMode,
+  current: Readonly<LayoutMap>,
+): LayoutMap {
+  const columns =
+    mode === "rows"
+      ? Object.fromEntries(Object.entries(current).map(([nid, p]) => [nid, snapColumn(p.x)]))
+      : undefined;
+  return layoutStory(graph, { choices, prefs, ...(columns ? { columns } : {}) }).pos;
 }
 
 /** 屏幕坐标 → 画布坐标(读 viewport 的内联 transform;React Flow 输出 translate+scale,
@@ -173,100 +217,6 @@ export function projectToEdge(
   const side: EdgePref = m.y <= rect.y + rect.h / 2 ? "t" : "b";
   const x = clamp(m.x, rect.x, rect.x + rect.w);
   return side === "t" ? { x, y: rect.y, side } : { x, y: rect.y + rect.h, side };
-}
-
-/**
- * 纵向分配(返回的 pos.x 是拓扑深度列位,仅作缺省值——ADR-040 起用户可自由拖 x、
- * 松手吸附列中心,调用方(画布初始加载/自动布局)按「服务端/本地布局优先」采信 x)。
- * - 用户手调过出发点的边优先:上出 → 目标在父上方一格,下出 → 下方,右出 → 同排;
- * - 无偏好的边:该节点只有一个后继时按层号奇偶上下交替(主链波浪,不产生水平直边),
- *   多个后继按声明序交替上/下;
- * - 同列碰撞时向下顺延。目标是 label 与节点不相交,不追求消除全部边交叉(交给手调)。
- */
-export function assignY(
-  graph: Graph,
-  prefs: Record<string, EdgePref>,
-  edgeKeys?: string[],
-): {
-  pos: LayoutMap;
-  depth: Map<string, number>;
-} {
-  const keys = edgeKeys ?? stableEdgeKeys(graph.edges);
-  const depth = computeDepth(graph);
-  const xOf = (id: string) => (depth.get(id) ?? 0) * LAYER_GAP;
-  const placed: { x: number; y: number }[] = [];
-  const collides = (x: number, y: number) =>
-    placed.some((p) => Math.abs(p.x - x) < COL_W && Math.abs(p.y - y) < ROW_H);
-  const resolve = (x: number, y: number) => {
-    let yy = y;
-    while (collides(x, yy)) yy += SLOT_GAP;
-    return yy;
-  };
-  const place = (id: string, y: number, pos: LayoutMap) => {
-    const x = xOf(id);
-    const yy = resolve(x, y);
-    pos[id] = { x, y: yy };
-    placed.push({ x, y: yy });
-  };
-
-  const outsOf = new Map<string, number[]>();
-  graph.edges.forEach((e, i) => {
-    const list = outsOf.get(e.from) ?? [];
-    list.push(i);
-    outsOf.set(e.from, list);
-  });
-
-  const pos: LayoutMap = {};
-  const root = graph.nodes.find((n) => n.kind === "start") ?? graph.nodes[0];
-  if (root) {
-    place(root.id, 0, pos);
-  }
-
-  const queue: string[] = root ? [root.id] : [];
-  for (let head = 0; head < queue.length; head++) {
-    const id = queue[head]!;
-    const p = pos[id]!;
-    const outs = outsOf.get(id) ?? [];
-    const prefEdges: { to: string; pref: EdgePref }[] = [];
-    const autoEdges: { to: string }[] = [];
-    for (const i of outs) {
-      const to = graph.edges[i]!.to;
-      const pref = prefs[keys[i]!];
-      if (pref) prefEdges.push({ to, pref });
-      else autoEdges.push({ to });
-    }
-    for (const { to, pref } of prefEdges) {
-      if (pos[to]) continue;
-      const dy = pref === "t" ? -SLOT_GAP : pref === "b" ? SLOT_GAP : 0;
-      place(to, p.y + dy, pos);
-      queue.push(to);
-    }
-    const n = autoEdges.length;
-    for (let k = 0; k < n; k++) {
-      const to = autoEdges[k]!.to;
-      if (pos[to]) continue;
-      // 所有子节点都相对父节点错开(不产生水平直边,label 始终落在弯线中点):
-      // 单后继按层号奇偶上下交替(主链呈波浪);多后继按声明序交替上/下。
-      let step: number;
-      if (n === 1) {
-        step = (depth.get(id) ?? 0) % 2 === 0 ? 1 : -1;
-      } else {
-        step = Math.ceil((k + 1) / 2) * (k % 2 === 0 ? -1 : 1);
-      }
-      place(to, p.y + step * SLOT_GAP, pos);
-      queue.push(to);
-    }
-  }
-
-  // 防御:孤立(不可达)节点按声明序排在画布下方
-  let fallbackRow = 0;
-  for (const n of graph.nodes) {
-    if (!pos[n.id]) {
-      place(n.id, 600 + fallbackRow * SLOT_GAP, pos);
-      fallbackRow++;
-    }
-  }
-  return { pos, depth };
 }
 
 // ---------- DSL → React Flow 节点 ----------

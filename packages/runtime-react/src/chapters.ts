@@ -210,8 +210,8 @@ export function chapterScroll(bundle: PlayBundle, line: PlayStoryline, chapterIn
   stableEdgeKeys(edges).forEach((k, i) => origin.set(k, edgeOrigin[i]!));
 
   const sub: Graph = { nodes, edges };
-  // 排布：选项跳转也算进深度（否则只靠选项连起来的幕会挤在一列）
-  const layout = autoLayout({ nodes, edges: [...edges, ...choices.map((c) => ({ from: c.from, to: c.to }))] });
+  // 排布：与编辑器同一套规则，选项跳转参与深度（ADR-065）；卷尾出口排在最右一列
+  const layout = autoLayout(sub, { choices, tail: exits.map((x) => x.nodeId) });
   return { graph: sub, choices, layout, exits, origin };
 }
 
