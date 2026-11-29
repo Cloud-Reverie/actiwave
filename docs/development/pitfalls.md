@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-106),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-107),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -111,6 +111,7 @@
 | P-102 | Web UI 与 React Flow | 全局 `button.ghost` 给 `graph-btn ghost` 也加上 `width: 100%` 与上边距,弹窗按钮行里把旁边的按钮挤成竖排 | 已修复:`.graph-btn.ghost` 收回自然宽与上边距(2026-11-28) |
 | P-103 | Web UI 与 React Flow | `.graph-panel-row` 是两列 grid:组件类单写在它前面会被盖掉,写 flex 属性不生效,第三个子元素掉到下一行 | 现行 |
 | P-104 | 播放器与导出 | 形状按钮(`PlayerButton` 非 rounded 取值)只用 `shapedStyle` 的尺寸,不写高度会被压成细条;rounded 主题下看不出来 | 现行 |
+| P-107 | 播放器与导出 | 引擎加了新的停顿阶段(如章节结算 `recap`),路径穷举 `paths.ts` 不跟着处理就把后面全报成走不到 | 现行 |
 | P-105 | Web UI 与 React Flow | 只在 effect 清理函数里置 false 的挂载标记,开发模式 StrictMode 挂载、卸载、再挂载后一直是 false,异步结果全被丢掉;生产里看不出来 | 现行 |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
@@ -200,6 +201,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-60 · 推理模型(M3)结构化生成三连坑(2026-09-12,ADR-038 落地)
 - ①思考段与正文共享 max_tokens:单次大 JSON 任务(wizard.story 未拆段时)思考吃满预算,正文为空;拆成 shots/endings 两段后稳定。
 - ②`<think>` 可能不闭合:stripThink 原正则只剥成对标签,未闭合(截断在思考内)时思考文本混进 JSON 候选扫描,报出「JSON 非法」误导;补未闭合尾段剥除,与 ThinkFilter.end() 流式语义对齐。
+- ①的复发(2026-11-29):新技能 `chapter.recap` 代码默认只给 4000,路由到 M3 后线上 `finish=length completion_tokens=4000`,AI 起草结算 502。凡是会路由到 M3 的新技能,`maxTokens` 起步 8000,产物长的给 12000。
 - ③流式聚合偶发断流:chat() 的 stream:true 聚合在长思考输出上随机时长截断(候选 0);新增 MiniMaxProvider.chatDirect 非流式直取,generateStructured 优先走(内层出站连接不过 CF,无空闲掐断顾虑)。
 - 另:generateStructured 从「首{末}切片」改为**候选制**(字符串感知顶层括号平衡扫描,首个过 schema 者胜出)——多对象/尾随文本下旧切片必坏。
 
@@ -657,3 +659,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 现象:C6 身份题卡的「领取身份」在唐·宫阙主题里是一条十几像素高的红条,云头端饰挤在两侧;无主题与霓虹主题正常。
 - 根因:`PlayerButton` 在 `player.button` 不是 `rounded` 时改画名牌外形,样式只取 `shapedStyle`(尺寸与排版),不继承 `menuBtn` 的内边距与行高。只给了 `minWidth`,高度就只剩一行字。
 - 对策:`shapedStyle` 一律写明 `height`、左右 `padding` 与 `fontSize`(参照 `peekBtn`、`identityBtn`),紧凑模式另给一套;新按钮至少看一张唐·宫阙与蒸汽朋克的矩阵截图。
+
+#### P-107 · 引擎加了新的停顿阶段,路径穷举没跟上(2026-11-29)
+- 现象:作品给某一章写了结算后,剧情分支画布左下角「走不到」与路径表把这一章之后的分镜和结局全报成走不到(线上验收副本一保存就多出 6 个分镜);删掉结算又恢复。
+- 根因:ADR-064 给引擎加了 `recap` 阶段,跨进后面的章时先停在结算页等玩家点「下一章」。`paths.ts` 的穷举只认 `beat`、`choices`、`ended`,遇到 `recap` 按「意外的状态」记成 error 停止展开。引擎单测、播放器都覆盖了结算,路径穷举没有带结算的用例,所以测不出来。
+- 对策:穷举的每一步经 `step()` 推进,停在结算页就替玩家 `CONTINUE`;`paths.test.ts` 覆盖「写了结算与没写结算穷举结果一致」与选项直接跳进后面的章。以后引擎再加需要玩家确认的阶段,同步改 `paths.ts` 并补用例。
