@@ -6,6 +6,7 @@
 import { definePack } from "../ornaments";
 import { around, circle, dot, gear, line, ngon, poly, polar, rect } from "./geo";
 import { steamAmbient, steamEndingMotif, steamRivet, steamScenery } from "./steampunk-scenery";
+import { steampunkExit } from "./chapter-exits";
 
 const pipes = (() => {
   // 底部横管 + 两根立管与弯头 + 法兰 + 压力表 + 角落大齿轮
@@ -84,7 +85,7 @@ export const steampunkPack = definePack({
   badges: { "steam-rivet": { label: "螺母", ...steamRivet } },
   playerFont: "special-elite",
   player: {
-    scenery: steamScenery,
+    scenery: { ...steamScenery, exit: steampunkExit },
     backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
     endingMotif: steamEndingMotif,
     ambient: steamAmbient,

@@ -373,6 +373,51 @@ exports[`首批文化纹样包 > 唐·宫阙：播放器图形与套装（设计
           "y": -88,
         },
       },
+      "exit": {
+        "ink": "on-accent",
+        "plaque": {
+          "h": 30,
+          "w": 76,
+          "x": -38,
+          "y": -94,
+        },
+        "shapes": [
+          {
+            "d": "M-66,0H-36M36,0H66",
+            "stroke": "primary",
+            "width": 2,
+          },
+          {
+            "d": "M-60,-118h12v118h-12ZM48,-118h12v118h-12Z",
+            "fill": "primary-deep",
+            "stroke": "primary",
+            "width": 1,
+          },
+          {
+            "d": "M-48,-54H48",
+            "stroke": "primary",
+            "width": 1.2,
+          },
+          {
+            "d": "M-60,-108Q0,-120 60,-108L52,-100Q0,-110 -52,-100Z",
+            "fill": "plaque-bg",
+            "stroke": "primary",
+            "width": 1.2,
+          },
+          {
+            "d": "M-82,-128Q0,-146 82,-128L72,-118Q0,-132 -72,-118Z",
+            "fill": "plaque-bg",
+            "stroke": "primary",
+            "width": 1.4,
+          },
+          {
+            "d": "M-38,-94h76v30h-76Z",
+            "fill": "accent",
+            "stroke": "primary-bright",
+            "width": 1.2,
+          },
+        ],
+      },
       "key": {
         "shapes": [
           {
@@ -835,6 +880,54 @@ exports[`首批文化纹样包 > 蒸汽朋克、未来科技：播放器图形�
           "y": -86,
         },
       },
+      "exit": {
+        "ink": "primary",
+        "plaque": {
+          "h": 18,
+          "w": 88,
+          "x": -44,
+          "y": -8,
+        },
+        "shapes": [
+          {
+            "d": "M-40,-156H40L82,-84L40,-12H-40L-82,-84Z",
+            "fill": "primary",
+            "opacity": 0.08,
+          },
+          {
+            "d": "M-40,-156H40L82,-84L40,-12H-40L-82,-84Z",
+            "stroke": "primary",
+            "width": 2,
+          },
+          {
+            "d": "M-30,-140H30L62,-84L30,-28H-30L-62,-84Z",
+            "opacity": 0.8,
+            "stroke": "exit",
+            "width": 1.2,
+          },
+          {
+            "d": "M-4,-126h8v84h-8Z",
+            "fill": "primary",
+            "opacity": 0.9,
+          },
+          {
+            "d": "M-20,-114h4v60h-4ZM16,-114h4v60h-4Z",
+            "fill": "primary",
+            "opacity": 0.5,
+          },
+          {
+            "d": "M50,-94l10,10-10,10",
+            "stroke": "accent",
+            "width": 2,
+          },
+          {
+            "d": "M-44,-8h88v18h-88Z",
+            "fill": "stage-bg",
+            "stroke": "primary",
+            "width": 1,
+          },
+        ],
+      },
       "key": {
         "shapes": [
           {
@@ -1281,6 +1374,55 @@ exports[`首批文化纹样包 > 蒸汽朋克、未来科技：播放器图形�
           "x": -36,
           "y": -84,
         },
+      },
+      "exit": {
+        "ink": "primary-bright",
+        "plaque": {
+          "h": 20,
+          "w": 88,
+          "x": -44,
+          "y": -16,
+        },
+        "shapes": [
+          {
+            "d": "M-72,-84a72,72 0 1 0 144,0a72,72 0 1 0 -144,0Z",
+            "fill": "plaque-bg",
+            "stroke": "primary",
+            "width": 3,
+          },
+          {
+            "d": "M-60,-84a60,60 0 1 0 120,0a60,60 0 1 0 -120,0Z",
+            "fill": "stage-bg",
+            "stroke": "primary-bright",
+            "width": 1.2,
+          },
+          {
+            "d": "M-3,-150a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM-3,-18a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM-69,-84a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM63,-84a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM-50,-131a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM44,-131a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM-50,-37a3,3 0 1 0 6,0a3,3 0 1 0 -6,0ZM44,-37a3,3 0 1 0 6,0a3,3 0 1 0 -6,0Z",
+            "fill": "primary-bright",
+          },
+          {
+            "d": "M-26,-84a26,26 0 1 0 52,0a26,26 0 1 0 -52,0Z",
+            "stroke": "primary-bright",
+            "width": 5,
+          },
+          {
+            "d": "M0,-110V-58M-26,-84H26M-18,-102L18,-66M18,-102L-18,-66",
+            "stroke": "primary",
+            "width": 3,
+          },
+          {
+            "d": "M-8,-84a8,8 0 1 0 16,0a8,8 0 1 0 -16,0Z",
+            "fill": "accent",
+            "stroke": "primary-bright",
+            "width": 1.5,
+          },
+          {
+            "d": "M-44,-16h88v20h-88Z",
+            "fill": "plaque-bg",
+            "stroke": "primary",
+            "width": 1.2,
+          },
+        ],
       },
       "key": {
         "shapes": [

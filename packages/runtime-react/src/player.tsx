@@ -503,6 +503,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       onContinue={continueFromGallery}
       onRewatch={rewatchShot}
       onReplay={replayFrom}
+      voiceVolume={prefs.voiceVolume}
+      muted={muted}
     />
   );
 

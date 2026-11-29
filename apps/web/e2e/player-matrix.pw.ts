@@ -5,7 +5,8 @@ import { test, expect, type Page } from "@playwright/test";
  * 另有选角画面（cast=1）、带结局信息的结局画面（ending=info）、图鉴（codex=1：带入口的标题画面与图鉴页）
  * 与出场与收录（codex=live：词条提示、图鉴小卡、人物出场卡与物品提示）、图鉴自定义名称（labels=1，只截中文）、
  * 身份卡（cast=1&codex=live：选角后亮出主角的头衔与一句介绍）、回响（echo=1：结局页的「聆听回响」与回响面板），后六项见 ADR-063；
- * 章节结算（recap=voice|text：跨章的结算页与顶栏章名、结局页的「继续」、结局之后的结算页，ADR-064）。
+ * 章节结算（recap=voice|text：跨章的结算页与顶栏章名、结局页的「继续」、结局之后的结算页，ADR-064）、
+ * 回廊一章一卷（chapters / chapters-locked：章节列表、分章画卷与卷尾出口，ADR-064 E6）。
  * 渲染的是播放器试衣间（packages/runtime-react/lab，`pnpm --filter @actiwave/runtime-react lab`）里的固定示例作品，
  * 不登录、不连数据库、不触发生成。时钟由 Playwright 接管，自动播放与淡入淡出只在显式推进时发生。
  * 只在设置 UI_VISUAL_DIR 与 PLAYER_LAB_URL 时运行；基线写在 UI_VISUAL_DIR（仓库外），首次运行加 --update-snapshots。
@@ -24,8 +25,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续" },
-  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续", openGallery: "打开剧情回廊" },
+  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue", openGallery: "Open story gallery" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -229,6 +230,50 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: "随她上楼" }).click();
         await expect(page.locator('[data-recap="next"]')).toBeVisible();
         await shoot(page, `${id}-recap-text`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 回廊一章一卷（ADR-064 E6）：没玩过时的章节列表（第二章未解锁）与第一章画卷（卷尾出口未解锁）
+      test(`player ${id} chapters-locked`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&recap=text`);
+        await page.getByRole("button", { name: new RegExp(`^${LABEL[lang].gallery}`) }).click();
+        await expect(page.locator('[data-chapter-card="locked"]')).toHaveCount(1);
+        await shoot(page, `${id}-chapters-locked`, failures);
+        await page.locator('[data-chapter-card="open"] button').first().click();
+        await expect(page.locator('[data-chapter-exit="locked"]')).toHaveCount(1);
+        await shoot(page, `${id}-chapter-exit-locked`, failures);
+        expect(failures).toEqual([]);
+      });
+
+      // 玩进第二章后：游戏里打开回廊直接到本章；章节列表（你在这里、回看结算）；第一章画卷的出口能去第二章
+      test(`player ${id} chapters`, async ({ page }) => {
+        test.setTimeout(60_000);
+        const failures: string[] = [];
+        await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto(`${lab}/?theme=${theme}&lang=${lang}&recap=text`);
+        await page.getByRole("button", { name: LABEL[lang].start, exact: true }).click();
+        await settle(page);
+        await advance(page);
+        await settle(page);
+        await advance(page);
+        await page.getByRole("button", { name: "随她上楼" }).click();
+        await expect(page.locator('[data-recap="next"]')).toBeVisible();
+        await page.getByRole("button", { name: LABEL[lang].next, exact: true }).click();
+        await settle(page);
+        await page.getByRole("button", { name: LABEL[lang].openGallery, exact: true }).click();
+        await expect(page.locator("[data-chapter-list]")).toBeVisible();
+        await shoot(page, `${id}-chapter-here`, failures);
+        await page.locator("[data-chapter-list]").click();
+        await expect(page.locator('[data-chapter-card="open"]')).toHaveCount(2);
+        await shoot(page, `${id}-chapters`, failures);
+        await page.locator('[data-chapter-card="open"] button').first().click();
+        await expect(page.locator('[data-chapter-exit="open"]')).toHaveCount(1);
+        await shoot(page, `${id}-chapter-scroll`, failures);
         expect(failures).toEqual([]);
       });
 

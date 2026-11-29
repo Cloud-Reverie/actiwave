@@ -92,6 +92,14 @@ export interface SceneryGraphics {
   ending?: Glyph & { window: { x: number; y: number; w: number; h: number } };
   /** 上层点缀（B2b）：按作品 id 确定性散布在留白处 */
   decor?: SceneryDecor[];
+  /** 分章画卷卷尾的章节出口（ADR-064 E6）；没有时渲染端画通用出口 */
+  exit?: SceneryExit;
+}
+
+/** 章节出口：以底部中心为原点向上展开；plaque 是写章序的牌匾（图形坐标），ink 是牌匾文字的语义色 */
+export interface SceneryExit extends Glyph {
+  plaque: { x: number; y: number; w: number; h: number };
+  ink: OrnamentPaint;
 }
 
 export interface SceneryDecor {

@@ -7,11 +7,15 @@
  * 只读：进度由播放器记录，本组件只负责呈现与「回看 / 重玩」入口。
  */
 import { useMemo, useState } from "react";
-import { checkpointFor, normalizeGallery, type PlayBundle, type PlayProgress, type PlayStoryline } from "@actiwave/runtime-core";
+import { checkpointFor, normalizeGallery, shotChapterIndex, type PlayBundle, type PlayProgress, type PlayStoryline } from "@actiwave/runtime-core";
 import { buildScrollModel, computeDepth, sceneRoles, type ChoiceEdge, type SceneRole, type ScrollModel } from "@actiwave/story-map";
-import { DEFAULT_THEME, galleryPanorama, normalizeTheme } from "@actiwave/theme";
-import { ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
+import { DEFAULT_THEME, galleryPanorama, getOrnament, normalizeTheme } from "@actiwave/theme";
+import { chapterExitBox, ScrollBackdrop, ScrollLabelsContext, ScrollThemeScope, StoryMapView, type ScrollNodeStatus } from "./scroll";
+import { chapterScroll, lineChaptered, lineChapters, lineSummary, type ChapterCard, type ChapterScroll } from "./chapters";
 import { fill, useStrings, type PlayerStrings } from "./i18n";
+import { useLayout } from "./layout";
+import { chapterHeading, chapterNo, recapQuoteViews } from "./recap";
+import { EchoPanel } from "./screens/echoes";
 import { PlayerPanel } from "./screens/panel";
 import { choiceEdgesOf, nodeOfShot } from "./story";
 import type { Styles } from "./player-styles";
@@ -29,10 +33,14 @@ export interface GalleryScreenProps {
   onContinue: () => void;
   onRewatch: (shotId: string) => void;
   onReplay: (shotId: string) => void;
+  /** 回看章节结算时的语音音量与静音（玩家偏好） */
+  voiceVolume?: number;
+  muted?: boolean;
 }
 
 type NodeView = "seen" | "unseen" | "locked";
 type Graph = PlayStoryline["graph"];
+type ExitStatus = NonNullable<ScrollNodeStatus["exit"]>;
 
 interface LineView {
   line: PlayStoryline;
@@ -40,13 +48,23 @@ interface LineView {
   views: Map<string, NodeView>;
   focus?: string;
   depth: Map<string, number>;
-  /** 节点 → 选择线（含图边）出边，用于「从这里还能走到」 */
+  /** 节点 → 选择线（含图边）出边，用于「从这里还能走到」（整条线，跨章也算） */
   outs: Map<string, string[]>;
+  /** 画面上的结局（分章时只有本章的） */
   endings: { nodeId: string; shotId: string }[];
+  /** 整条线的结局（「从这里还能走到」） */
+  allEndings: { nodeId: string; shotId: string }[];
   sceneCount: number;
   seenCount: number;
   /** 中层造型角色（B2a） */
   roles: Map<string, SceneRole>;
+}
+
+/** 分章画卷（ADR-064 E6）：子图、卷尾出口的状态、纹样包有没有出口造型 */
+interface ChapterScope {
+  sub: ChapterScroll;
+  exits: Map<string, ExitStatus & { chapterId: string }>;
+  packExit: boolean;
 }
 
 function buildLineView(
@@ -57,25 +75,35 @@ function buildLineView(
   portrait: boolean,
   currentShot: string | undefined,
   t: PlayerStrings,
+  scope?: ChapterScope,
 ): LineView {
-  const { graph } = line;
+  const full = line.graph;
+  const graph: Graph = scope ? scope.sub.graph : full;
   const visited = new Set(progress.visitedShots);
   const taken = new Set(progress.takenLinks);
-  const { edges: choices, gated } = choiceEdgesOf(bundle, graph);
-  // 只经由带条件的图边或带条件的选项才能到达 = 未解锁（没走到时显示锁）
+  const { edges: fullChoices, gated } = choiceEdgesOf(bundle, full);
+  const choices: ChoiceEdge[] = scope ? scope.sub.choices : fullChoices;
+  // 只经由带条件的图边或带条件的选项才能到达 = 未解锁（没走到时显示锁）；按整条线算，分章时进本章的连线也带着条件
   const unguardedIn = new Set<string>([
-    ...graph.edges.filter((e) => !e.guard).map((e) => e.to),
-    ...choices.filter((c) => !gated.has(c.id)).map((c) => c.to),
+    ...full.edges.filter((e) => !e.guard).map((e) => e.to),
+    ...fullChoices.filter((c) => !gated.has(c.id)).map((c) => c.to),
   ]);
   const views = new Map<string, NodeView>();
-  for (const n of graph.nodes) {
+  for (const n of full.nodes) {
     if (n.kind === "start") continue;
     views.set(n.id, visited.has(n.shot) ? "seen" : unguardedIn.has(n.id) ? "unseen" : "locked");
   }
   const focus = currentShot ? nodeOfShot(graph, currentShot)?.id : undefined;
-  const walked = (key: string) => taken.has(`${line.id}|${key.replace(/#\d+$/, "")}`);
+  const takenKey = (key: string) => taken.has(`${line.id}|${key.replace(/#\d+$/, "")}`);
+  // 分章时汇到开始点、出口的连线对应原图的多条，走过其中一条就算走过
+  const walked = scope ? (key: string) => (scope.sub.origin.get(key) ?? [key]).some(takenKey) : takenKey;
 
   const status = (shotId: string, nodeId: string): ScrollNodeStatus => {
+    const exit = scope?.exits.get(nodeId);
+    if (exit) {
+      const { chapterId: _c, ...rest } = exit;
+      return { title: exit.label, thumbUrl: null, beats: [], missing: false, state: exit.open ? "seen" : "locked", exit: rest };
+    }
     const shot = bundle.shots[shotId];
     const title = shot?.title ?? shotId;
     const view = views.get(nodeId) ?? "unseen";
@@ -97,17 +125,23 @@ function buildLineView(
   const raw = buildScrollModel<ScrollNodeStatus>({
     graph,
     choices,
-    layout: layout?.nodes,
-    ...(portrait ? {} : { edgePrefs: layout?.edgePrefs, targetEdgePrefs: layout?.targetEdgePrefs }),
+    // 分章：子图重新排布，编辑器里存的整条线坐标与端点偏好不用
+    layout: scope ? scope.sub.layout : layout?.nodes,
+    ...(portrait || scope ? {} : { edgePrefs: layout?.edgePrefs, targetEdgePrefs: layout?.targetEdgePrefs }),
     orientation: portrait ? "tb" : "lr",
     focus,
     status,
     walked,
   });
+  // 卷尾出口比结局章大：放大命中框与取景范围
+  const nodes = scope ? raw.nodes.map((n) => (scope.exits.has(n.id) ? { ...n, outline: chapterExitBox(n.center, scope.packExit) } : n)) : raw.nodes;
+  const bounds = scope ? unionBox([raw.bounds, ...nodes.filter((n) => scope.exits.has(n.id)).map((n) => n.outline)]) : raw.bounds;
   // 玩家端：没走过的轨道画虚线；条件只给提示，不显示变量；全隐藏时没去过的幕不透露选项文字
   const fromSeen = (id: string) => views.get(id) === "seen";
   const model: ScrollModel<ScrollNodeStatus> = {
     ...raw,
+    nodes,
+    bounds,
     tracks: raw.tracks.map((tr) => ({
       ...tr,
       orphan: tr.orphan || tr.tier !== "route",
@@ -117,28 +151,39 @@ function buildLineView(
   };
 
   const outs = new Map<string, string[]>();
-  for (const l of [...graph.edges, ...choices]) outs.set(l.from, [...(outs.get(l.from) ?? []), l.to]);
-  const endings = raw.endings
-    .map((id) => graph.nodes.find((n) => n.id === id))
-    .filter((n): n is Extract<Graph["nodes"][number], { kind: "ending" }> => n?.kind === "ending")
-    .map((n) => ({ nodeId: n.id, shotId: n.shot }));
-  const scenes = graph.nodes.filter((n) => n.kind === "shot" || n.kind === "ending");
+  for (const l of [...full.edges, ...fullChoices]) outs.set(l.from, [...(outs.get(l.from) ?? []), l.to]);
+  const endingOf = (id: string) => {
+    const n = full.nodes.find((x) => x.id === id);
+    return n?.kind === "ending" ? { nodeId: n.id, shotId: n.shot } : null;
+  };
+  const endings = raw.endings.flatMap((id) => endingOf(id) ?? []);
+  const allEndings = scope ? full.nodes.flatMap((n) => (n.kind === "ending" ? [{ nodeId: n.id, shotId: n.shot }] : [])) : endings;
+  const scenes = graph.nodes.filter((n) => (n.kind === "shot" || n.kind === "ending") && !scope?.exits.has(n.id));
   return {
     line,
     model,
     views,
     focus,
-    depth: computeDepth(graph),
+    depth: computeDepth(full),
     outs,
     endings,
+    allEndings,
     sceneCount: scenes.length,
-    seenCount: scenes.filter((n) => visited.has(n.shot)).length,
+    seenCount: scenes.filter((n) => n.kind !== "start" && visited.has(n.shot)).length,
     roles: sceneRoles(graph, choices),
   };
 }
 
+function unionBox(boxes: { x: number; y: number; w: number; h: number }[]) {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const r = Math.max(...boxes.map((b) => b.x + b.w));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x, y, w: r - x, h: bottom - y };
+}
+
 export function GalleryScreen(props: GalleryScreenProps) {
-  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay } = props;
+  const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, voiceVolume, muted } = props;
   const t = useStrings();
   const scrollLabels = useMemo(() => ({ ending: t.scrollEnding, endingMissing: t.scrollEndingMissing, start: t.scrollStart }), [t]);
   const spoiler = normalizeGallery(bundle.gallery).spoiler;
@@ -146,16 +191,47 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const [lineId, setLineId] = useState(current?.storylineId ?? bundle.storylines[0]?.id);
   const line = bundle.storylines.find((l) => l.id === lineId) ?? bundle.storylines[0]!;
   const currentShot = current?.storylineId === line.id ? current.shotId : undefined;
+  // 一章一卷（ADR-064 E6）：这条线按章分卷时先看章节列表，点开一章看本章画卷；从游戏里打开时直接到当前所在的章
+  const chaptered = useMemo(() => lineChaptered(bundle, line), [bundle, line]);
+  const cards = useMemo(() => (chaptered ? lineChapters(bundle, line, progress, currentShot) : []), [chaptered, bundle, line, progress, currentShot]);
+  const [chapterId, setChapterId] = useState<string | null>(() => cards.find((c) => c.here && c.open)?.id ?? null);
+  const card = chapterId ? cards.find((c) => c.id === chapterId && c.open) : undefined;
+  const listMode = chaptered && !card;
+  const packExit = Boolean(getOrnament(theme.ornament)?.player?.scenery?.exit);
+  const scope = useMemo<ChapterScope | undefined>(() => {
+    if (!card) return undefined;
+    const opened = new Set(cards.filter((c) => c.open).map((c) => c.index));
+    const sub = chapterScroll(bundle, line, card.index, (i) => opened.has(i));
+    const exits = new Map(
+      sub.exits.map((x) => {
+        const no = chapterNo(t, x.index);
+        return [x.nodeId, { chapterId: x.chapterId, open: x.open, short: no, label: fill(x.open ? t.toChapter : t.chapterLocked, { n: no }) }] as const;
+      }),
+    );
+    return { sub, exits, packExit };
+  }, [card, cards, bundle, line, t, packExit]);
   const view = useMemo(
-    () => buildLineView(bundle, line, progress, spoiler, portrait, currentShot, t),
-    [bundle, line, progress, spoiler, portrait, currentShot, t],
+    () => buildLineView(bundle, line, progress, spoiler, portrait, currentShot, t, scope),
+    [bundle, line, progress, spoiler, portrait, currentShot, t, scope],
   );
   const [selected, setSelected] = useState<string | null>(portrait ? null : (view.focus ?? null));
-  const selectedNode = selected ? line.graph.nodes.find((n) => n.id === selected && n.kind !== "start") : undefined;
+  const selectedNode = selected && !listMode ? line.graph.nodes.find((n) => n.id === selected && n.kind !== "start") : undefined;
   const reached = new Set(progress.endings.map((e) => e.shot));
   // 本线的画卷背景优先，其次纹样包全景（ADR-063 C9）
   const panorama = galleryPanorama(line.backdrop, bundle.skin, portrait);
   const reachedHere = view.endings.filter((e) => reached.has(e.shotId)).length;
+  const [recapOf, setRecapOf] = useState<ChapterCard | null>(null);
+  const openChapter = (id: string | null) => {
+    setChapterId(id);
+    setSelected(null);
+  };
+  const switchLine = (id: string) => {
+    // 切换剧情线：停在同一章，那条线没有这一章（或还没进过）就回到章节列表
+    const next = bundle.storylines.find((l) => l.id === id);
+    const keep = Boolean(chapterId && next && lineChaptered(bundle, next) && lineChapters(bundle, next, progress).some((c) => c.id === chapterId && c.open));
+    setLineId(id);
+    openChapter(keep ? chapterId : null);
+  };
 
   const detail = (ps: Styles) => selectedNode && selectedNode.kind !== "start" ? (
     <SceneDetail
@@ -177,35 +253,61 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const mapInset = portrait
     ? { top: 118, bottom: 150, left: 0, right: 0 }
     : { top: 72, bottom: 164, left: 0, right: selectedNode ? 392 : 0 };
+  const lineName = (l: PlayStoryline) => l.title || (bundle.storylines.length > 1 ? `${t.storyline} ${bundle.storylines.indexOf(l) + 1}` : "");
 
   return (
     <ScrollLabelsContext.Provider value={scrollLabels}>
     <ScrollThemeScope theme={theme} style={s.galLayer}>
       <div role="region" aria-label={t.gallery} style={{ position: "absolute", inset: 0 }}>
       <ScrollBackdrop coverUrl={bundle.meta.coverUrl} panorama={panorama} />
-      <div style={{ ...s.galMap, ...mapInset }}>
-        <StoryMapView
-          key={`${line.id}:${portrait ? "tb" : "lr"}`}
-          model={view.model}
-          backdrop={false}
-          center={portrait ? view.focus : undefined}
-          onSelect={(id) => setSelected(id)}
-          maxZoom={portrait ? 1.1 : 1.3}
-          padding={24}
-          style={{ width: "100%", height: "100%" }}
-          ariaLabel={t.gallery}
-          scenery={view.roles}
-          decorSeed={`${bundle.meta.title}:${line.id}`}
-        />
-      </div>
-      <TopBar s={s} t={t} bundle={bundle} lineId={line.id} onLine={(id) => { setLineId(id); setSelected(null); }} view={view} reachedHere={reachedHere} canContinue={canContinue} portrait={portrait} onBack={onBack} onContinue={onContinue} />
-      {!portrait && <Legend s={s} t={t} />}
+      {listMode ? (
+        <ChapterList s={s} t={t} cards={cards} portrait={portrait} onOpen={openChapter} onRecap={setRecapOf} />
+      ) : (
+        <div style={{ ...s.galMap, ...mapInset }}>
+          <StoryMapView
+            key={`${line.id}:${card?.id ?? ""}:${portrait ? "tb" : "lr"}`}
+            model={view.model}
+            backdrop={false}
+            center={portrait ? view.focus : undefined}
+            onSelect={(id) => {
+              const exit = scope?.exits.get(id);
+              if (!exit) setSelected(id);
+              else if (exit.open) openChapter(exit.chapterId);
+            }}
+            maxZoom={portrait ? 1.1 : 1.3}
+            padding={24}
+            style={{ width: "100%", height: "100%" }}
+            ariaLabel={card ? chapterHeading(t, card.index, card.title) : t.gallery}
+            scenery={view.roles}
+            decorSeed={`${bundle.meta.title}:${line.id}${card ? `:${card.id}` : ""}`}
+          />
+        </div>
+      )}
+      <TopBar
+        s={s}
+        t={t}
+        bundle={bundle}
+        lineId={line.id}
+        onLine={switchLine}
+        title={card ? chapterHeading(t, card.index, card.title) : bundle.meta.title}
+        pills={listMode ? [] : [fill(t.seenScenes, { a: view.seenCount, b: view.sceneCount }), fill(t.endingsCount, { a: reachedHere, b: view.endings.length })]}
+        chapter={card ? { onList: () => openChapter(null), onRecap: card.recap ? () => setRecapOf(card) : undefined, recapLater: !card.recap && card.hasRecap } : undefined}
+        canContinue={canContinue}
+        portrait={portrait}
+        onBack={card ? () => openChapter(null) : onBack}
+        onContinue={onContinue}
+      />
+      {!portrait && !listMode && <Legend s={s} t={t} />}
       {!portrait && selectedNode ? (
         <PlayerPanel variant="card" style={s.galCard} glassStyle={s.galCardGlass} bodyStyle={s.galCardBody}>
           {detail}
         </PlayerPanel>
       ) : null}
-      <EndingStrip s={s} t={t} bundle={bundle} view={view} reached={reached} spoiler={spoiler} portrait={portrait} onPick={(id) => setSelected(id)} reachedHere={reachedHere} />
+      {listMode ? (
+        <ChapterListFooter s={s} t={t} bundle={bundle} line={line} lineName={lineName(line)} progress={progress} cards={cards} portrait={portrait} />
+      ) : (
+        <EndingStrip s={s} t={t} bundle={bundle} view={view} reached={reached} spoiler={spoiler} portrait={portrait} onPick={(id) => setSelected(id)} reachedHere={reachedHere} chapter={card} />
+      )}
       {portrait && selectedNode ? (
         <>
           <div style={s.galDim} onClick={() => setSelected(null)} />
@@ -219,24 +321,50 @@ export function GalleryScreen(props: GalleryScreenProps) {
           </PlayerPanel>
         </>
       ) : null}
+      {recapOf ? (
+        <EchoPanel
+          heading={`${chapterHeading(t, recapOf.index, recapOf.title)} · ${t.recapLabel}`}
+          lead={bundle.chapters?.[recapOf.index]?.recap?.event}
+          echoes={recapEchoes(bundle, recapOf)}
+          voiceVolume={voiceVolume}
+          muted={muted}
+          onClose={() => setRecapOf(null)}
+        />
+      ) : null}
       </div>
     </ScrollThemeScope>
     </ScrollLabelsContext.Provider>
   );
 }
 
+/** 回看结算：进度里记的评语（说话人、台词），配音取作品里同一句的 */
+function recapEchoes(bundle: PlayBundle, card: ChapterCard) {
+  const voiced = bundle.chapters?.[card.index]?.recap?.quotes ?? [];
+  return recapQuoteViews(
+    bundle,
+    (card.recap?.quotes ?? []).map((q) => {
+      const voice = voiced.find((v) => v.speaker === q.speaker && v.text === q.text)?.voice;
+      return voice ? { ...q, voice } : q;
+    }),
+  );
+}
+
 function TopBar({
-  s, t, bundle, lineId, onLine, view, reachedHere, canContinue, portrait, onBack, onContinue,
+  s, t, bundle, lineId, onLine, title, pills, chapter, canContinue, portrait, onBack, onContinue,
 }: {
-  s: Styles; t: PlayerStrings; bundle: PlayBundle; lineId: string; onLine: (id: string) => void; view: LineView; reachedHere: number;
+  s: Styles; t: PlayerStrings; bundle: PlayBundle; lineId: string; onLine: (id: string) => void; title: string; pills: string[];
+  /** 分章画卷：回到章节列表、回看本章结算 */
+  chapter?: { onList: () => void; onRecap?: () => void; recapLater: boolean };
   canContinue: boolean; portrait: boolean; onBack: () => void; onContinue: () => void;
 }) {
-  const scenes = fill(t.seenScenes, { a: view.seenCount, b: view.sceneCount });
-  const endings = fill(t.endingsCount, { a: reachedHere, b: view.endings.length });
   const lines = bundle.storylines;
+  const { compact } = useLayout();
+  // 手机横屏的分章画卷：顶栏只留章名与两个按钮，本章幕数与结局在底部已有，「离开本章后可回看结算」不占位
+  const tight = !!chapter && compact && !portrait;
+  const shown = tight ? [] : pills;
   const heading = (
     <div style={{ ...s.galHeading, ...(portrait ? { flex: "1 1 0", padding: "4px 10px" } : {}) }}>
-      <h2 style={{ ...s.galTitle, ...(portrait ? { fontSize: 17, letterSpacing: 1 } : {}) }}>{bundle.meta.title}</h2>
+      <h2 style={{ ...s.galTitle, ...(portrait ? { fontSize: 17, letterSpacing: 1 } : {}) }}>{title}</h2>
       <div style={s.galSub}>
         <span>{t.gallery}</span>
         {lines.length > 1
@@ -254,6 +382,20 @@ function TopBar({
       {canContinue ? t.continueGame : t.startGame}
     </button>
   );
+  const chapterTools = chapter ? (
+    <>
+      {chapter.onRecap ? (
+        <button type="button" style={{ ...s.galPill, ...s.galPillBtn }} data-chapter-recap="" onClick={chapter.onRecap}>
+          {t.chapterRecapReview}
+        </button>
+      ) : chapter.recapLater && !tight ? (
+        <span style={{ ...s.galPill, ...s.galPillMute }}>{t.chapterRecapLater}</span>
+      ) : null}
+      <button type="button" style={{ ...s.galPill, ...s.galPillBtn }} data-chapter-list="" onClick={chapter.onList}>
+        {t.allChapters}
+      </button>
+    </>
+  ) : null;
   if (portrait) {
     return (
       <div style={{ ...s.galTop, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
@@ -262,10 +404,14 @@ function TopBar({
           {heading}
           {primary}
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <span style={s.galPill}>{scenes}</span>
-          <span style={s.galPill}>{endings}</span>
-        </div>
+        {shown.length || chapterTools ? (
+          <div style={{ display: "flex", gap: 8, ...(chapterTools ? { flexWrap: "wrap" as const } : {}) }}>
+            {shown.map((p) => (
+              <span key={p} style={s.galPill}>{p}</span>
+            ))}
+            {chapterTools}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -274,8 +420,10 @@ function TopBar({
       <button type="button" style={s.galBack} onClick={onBack} aria-label={t.back}>‹</button>
       {heading}
       <div style={s.galSpacer} />
-      <span style={s.galPill}>{scenes}</span>
-      <span style={s.galPill}>{endings}</span>
+      {chapterTools}
+      {shown.map((p) => (
+        <span key={p} style={s.galPill}>{p}</span>
+      ))}
       {primary}
     </div>
   );
@@ -321,7 +469,7 @@ function SceneDetail({
       queue.push(to);
     }
   }
-  for (const e of view.endings) if (seenNodes.has(e.nodeId) && e.nodeId !== nodeId) ahead.push({ shotId: e.shotId, reached: reached.has(e.shotId) });
+  for (const e of view.allEndings) if (seenNodes.has(e.nodeId) && e.nodeId !== nodeId) ahead.push({ shotId: e.shotId, reached: reached.has(e.shotId) });
   const sceneNo = view.depth.get(nodeId);
 
   return (
@@ -385,16 +533,29 @@ function SceneDetail({
 }
 
 function EndingStrip({
-  s, t, bundle, view, reached, spoiler, portrait, onPick, reachedHere,
+  s, t, bundle, view, reached, spoiler, portrait, onPick, reachedHere, chapter,
 }: {
   s: Styles; t: PlayerStrings; bundle: PlayBundle; view: LineView; reached: Set<string>; spoiler: "hidden" | "names" | "open";
   portrait: boolean; onPick: (nodeId: string) => void; reachedHere: number;
+  /** 分章画卷：结局收藏与进度只算本章 */
+  chapter?: ChapterCard;
 }) {
-  const ratio = view.sceneCount ? view.seenCount / view.sceneCount : 0;
+  const explore = chapter?.exploration;
+  const ratio = chapter ? (explore?.total ? explore.visited / explore.total : 0) : view.sceneCount ? view.seenCount / view.sceneCount : 0;
+  const progressLine = chapter
+    ? explore
+      ? [
+          fill(explore.visited === explore.total ? t.chapterScenesAll : t.chapterScenesSome, { a: explore.visited, b: explore.total }),
+          explore.untried > 0 ? fill(t.recapUntried, { n: explore.untried }) : explore.visited > 0 ? t.chapterAllTried : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : fill(t.endingsCount, { a: reachedHere, b: view.endings.length })
+    : `${fill(t.seenScenes, { a: view.seenCount, b: view.sceneCount })} · ${fill(t.endingsCount, { a: reachedHere, b: view.endings.length })}`;
   return (
     <div style={{ ...s.galStrip, ...(portrait ? { height: "auto" } : {}) }}>
       <div style={s.galStripBody}>
-        <p style={s.galSection}>{t.endingCollection}</p>
+        {!chapter || view.endings.length > 0 ? <p style={s.galSection}>{t.endingCollection}</p> : null}
         <div style={s.galEndings}>
           {view.endings.map((e) => {
             const got = reached.has(e.shotId);
@@ -414,7 +575,7 @@ function EndingStrip({
         </div>
       </div>
       {!portrait && (
-        <div style={s.galProgress}>
+        <div style={s.galProgress} data-gallery-progress="">
           <svg width="54" height="54" viewBox="0 0 54 54" aria-hidden>
             <circle cx="27" cy="27" r="22" style={{ fill: "none", stroke: "currentColor", strokeOpacity: 0.18, strokeWidth: 5 }} />
             <circle
@@ -425,11 +586,100 @@ function EndingStrip({
             <text x="27" y="31" textAnchor="middle" style={{ fontSize: 12, fill: "currentColor" }}>{Math.round(ratio * 100)}%</text>
           </svg>
           <div style={{ minWidth: 0 }}>
-            <p style={{ ...s.galSceneNo, margin: 0 }}>{fill(t.seenScenes, { a: view.seenCount, b: view.sceneCount })} · {fill(t.endingsCount, { a: reachedHere, b: view.endings.length })}</p>
-            <p style={{ ...s.galNote, marginTop: 4 }}>{t.progressNote}</p>
+            {chapter ? <p style={{ ...s.galSection, marginBottom: 2 }}>{t.recapExplore}</p> : null}
+            <p style={{ ...s.galSceneNo, margin: 0 }}>{progressLine}</p>
+            {chapter ? null : <p style={{ ...s.galNote, marginTop: 4 }}>{t.progressNote}</p>}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * 章节列表（ADR-064 E6，设计稿「剧情回廊 · 章节列表」）：一行章节卷，卷首图、章序、章名、题记、本章探索与回看结算；
+ * 没进过的章只写「第 N 章 · 未解锁」，不能点开。
+ */
+function ChapterList({ s, t, cards, portrait, onOpen, onRecap }: { s: Styles; t: PlayerStrings; cards: ChapterCard[]; portrait: boolean; onOpen: (id: string) => void; onRecap: (card: ChapterCard) => void }) {
+  const { compact } = useLayout();
+  return (
+    <div style={{ ...s.galChapters, ...(portrait ? s.galChaptersPortrait : null) }}>
+      <div style={{ ...s.galChapterRow, ...(portrait ? s.galChapterRowPortrait : null) }} role="list" aria-label={t.chapterList}>
+      {cards.map((c) => {
+        const no = chapterNo(t, c.index);
+        const pct = c.exploration?.total ? Math.round((c.exploration.visited / c.exploration.total) * 100) : 0;
+        return (
+          <div key={c.id} role="listitem" style={{ ...s.galChapter, ...(portrait ? s.galChapterPortrait : compact ? s.galChapterCompact : null) }} data-chapter-card={c.open ? "open" : "locked"}>
+            <PlayerPanel variant="card" style={{ height: "100%" }} glassStyle={s.galChapterGlass} bodyStyle={s.galChapterBody}>
+              {(ps) => (
+                <>
+                  <button
+                    type="button"
+                    style={{ ...ps.galChapterOpen, ...(portrait ? { flexDirection: "row" as const } : null), ...(c.open ? null : ps.galChapterLocked) }}
+                    disabled={!c.open}
+                    aria-label={c.open ? `${chapterHeading(t, c.index, c.title)}，${fill(t.chapterExplore, { p: pct })}${c.here ? `，${t.youAreHere}` : ""}` : fill(t.chapterLocked, { n: no })}
+                    onClick={() => onOpen(c.id)}
+                  >
+                    <span style={{ ...ps.galChapterCoverBox, ...(portrait ? { width: 132, flex: "none" } : null) }}>
+                      {c.coverUrl ? <img src={c.coverUrl} alt="" style={ps.galChapterCover} /> : <span aria-hidden style={ps.galChapterCoverEmpty}>{c.open ? <PictureIcon /> : <LockIcon />}</span>}
+                      {c.here ? <span style={ps.galTag}>{t.youAreHere}</span> : null}
+                    </span>
+                    <span style={ps.galChapterText}>
+                      {c.open ? (
+                        <>
+                          <span style={ps.galChapterNo}>{no}</span>
+                          <span style={ps.galChapterTitle}>{c.title}</span>
+                          {c.epigraph && !compact ? <span style={ps.galChapterEpigraph}>{c.epigraph}</span> : null}
+                        </>
+                      ) : (
+                        <span style={{ ...ps.galChapterNo, color: undefined }}>{fill(t.chapterLocked, { n: no })}</span>
+                      )}
+                    </span>
+                  </button>
+                  {c.open ? (
+                    <div style={ps.galChapterMeta}>
+                      <span style={ps.galChapterBar} aria-hidden>
+                        <span style={{ ...ps.galChapterBarFill, width: `${pct}%` }} />
+                      </span>
+                      <span style={ps.galChapterPct}>{fill(t.chapterExplore, { p: pct })}</span>
+                      {c.recap ? (
+                        <button type="button" style={ps.galChapterRecap} data-chapter-recap="" onClick={() => onRecap(c)}>
+                          {t.chapterRecapReview}
+                        </button>
+                      ) : c.hasRecap ? (
+                        <span style={ps.galChapterLater}>{t.chapterRecapLater}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </PlayerPanel>
+          </div>
+        );
+      })}
+      </div>
+    </div>
+  );
+}
+
+/** 章节列表底部：这条线的探索与章节进度，右侧结局收藏（已达成 / 全部） */
+function ChapterListFooter({
+  s, t, bundle, line, lineName, progress, cards, portrait,
+}: {
+  s: Styles; t: PlayerStrings; bundle: PlayBundle; line: PlayStoryline; lineName: string; progress: PlayProgress; cards: ChapterCard[]; portrait: boolean;
+}) {
+  const sum = lineSummary(bundle, line, progress, cards);
+  const endings = line.graph.nodes.flatMap((n) => (n.kind === "ending" ? [n.shot] : []));
+  const reached = new Set(progress.endings.map((e) => e.shot));
+  const got = endings.filter((id) => reached.has(id)).length;
+  return (
+    <div style={{ ...s.galListFoot, ...(portrait ? { flexDirection: "column" as const, alignItems: "flex-start" } : null) }} data-chapter-summary="">
+      <div style={{ minWidth: 0 }}>
+        <p style={s.galListFootTitle}>{lineName ? fill(t.lineExplore, { line: lineName, p: sum.percent }) : fill(t.lineExploreAll, { p: sum.percent })}</p>
+        <p style={s.galNote}>{fill(t.lineProgress, { a: sum.scenesSeen, b: sum.scenesTotal, c: sum.chaptersEntered, d: sum.recapsSeen })}</p>
+      </div>
+      <div style={s.galSpacer} />
+      <span style={s.galPill}>{fill(t.endingsCount, { a: got, b: endings.length })}</span>
     </div>
   );
 }

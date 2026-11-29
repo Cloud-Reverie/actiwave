@@ -2,7 +2,7 @@
 import { useId, type CSSProperties } from "react";
 import type { SceneryGraphics } from "@actiwave/theme";
 import type { ChoiceDot, DecorPlacement, Road, ScrollNode, SceneRole, Track } from "@actiwave/story-map";
-import { CurrentMarker, OrnamentGlyph, Plaque, useOrnament, useScrollLabels, type ScrollNodeStatus } from "./parts";
+import { ChapterExitGlyph, CurrentMarker, OrnamentGlyph, Plaque, useOrnament, useScrollLabels, type ScrollNodeStatus } from "./parts";
 
 /**
  * 回廊中层造型（播放器皮肤 B2a）：纹样包提供 player.scenery 时，横向回廊把关键幕画成建筑（门窗里嵌分镜首帧）、
@@ -51,6 +51,7 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
     );
   }
 
+  if (status?.exit) return <ChapterExitGlyph node={node} exit={status.exit} />;
   if (role === "ending" && art.ending) return <SceneryEnding node={node} status={status} art={art.ending} />;
 
   const by = center.y + KEY_BASE;

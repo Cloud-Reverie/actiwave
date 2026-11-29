@@ -6,6 +6,7 @@
 import { definePack, type OrnamentShape } from "../ornaments";
 import { arc, around, circle, line, polar, rect } from "./geo";
 import { futureAmbient, futureBlip, futureEndingMotif, futureScenery } from "./future-scenery";
+import { futureExit } from "./chapter-exits";
 
 const reticle: OrnamentShape[] = [
   { d: circle(0, 0, 22), fill: "frame-mat", opacity: 0.85 },
@@ -54,7 +55,7 @@ export const futurePack = definePack({
   badges: { "tech-blip": { label: "信号点", ...futureBlip } },
   playerFont: "chakra-petch",
   player: {
-    scenery: futureScenery,
+    scenery: { ...futureScenery, exit: futureExit },
     backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
     endingMotif: futureEndingMotif,
     ambient: futureAmbient,

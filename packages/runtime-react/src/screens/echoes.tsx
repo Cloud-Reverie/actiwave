@@ -125,12 +125,18 @@ export function EchoPanel({
   muted = false,
   onVoiceActive,
   onClose,
+  heading,
+  lead,
 }: {
   echoes: EchoView[];
   voiceVolume?: number;
   muted?: boolean;
   onVoiceActive?: (active: boolean) => void;
   onClose: () => void;
+  /** 标题（缺省「回响」）；回廊回看章节结算时是章名 */
+  heading?: string;
+  /** 标题下的一行（回看结算时是本章事件） */
+  lead?: string;
 }) {
   const s = useS();
   const t = useStrings();
@@ -165,7 +171,7 @@ export function EchoPanel({
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-label={t.echoesHeading}
+        aria-label={heading ?? t.echoesHeading}
         style={s.echoPanel}
         glassStyle={s.settingsGlass}
         bodyStyle={s.echoBody}
@@ -176,7 +182,8 @@ export function EchoPanel({
             <button type="button" data-echo-close="" style={ps.peekClose} aria-label={t.close} title={t.close} onClick={onClose}>
               ✕
             </button>
-            <h2 style={ps.echoHeading}>{t.echoesHeading}</h2>
+            <h2 style={ps.echoHeading}>{heading ?? t.echoesHeading}</h2>
+            {lead ? <p style={ps.echoLead}>{lead}</p> : null}
             <ul style={ps.echoList}>
               {echoes.map((e, i) => (
                 <li key={`${e.speaker}-${i}`} style={ps.echoRow} data-echo={e.speaker}>

@@ -6,6 +6,7 @@
 import { definePack, type OrnamentShape } from "../ornaments";
 import { around, circle, dot, ellipse, petal, polar, rect } from "./geo";
 import { tangDecor, tangEndingHall } from "./tang-scenery";
+import { tangExit } from "./chapter-exits";
 
 const curl = "M-5,20C-5,6 0,-5 14,-5c5,0 7,4 4,7c-2,2 -5,0 -3.5,-2.5";
 const leaf = "M-5,10q-6,-3 -5,-10q5,4 5,10Z";
@@ -181,6 +182,7 @@ export const tangPack = definePack({
       },
       ending: tangEndingHall,
       decor: tangDecor,
+      exit: tangExit,
     },
     backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
     endingMotif: {

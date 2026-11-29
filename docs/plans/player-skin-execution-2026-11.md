@@ -450,6 +450,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 纹样包：`SceneryGraphics` 加章节出口造型（唐·宫阙牌坊、蒸汽朋克、未来科技各一个），没有时画通用出口。
 - `exploration` 按章拆分；底部结局收藏与进度改成本章的。
 - 矩阵加章节列表、分章画卷（含出口）、未解锁三组。
+- 进度（2026-11-28）：已完成。`runtime-react` 新增 `chapters.ts`（`lineChaptered`、`lineChapters`、`chapterScroll`、`lineSummary`，纯函数）；回廊按章分卷时先看章节列表、点开一章看分章画卷，从游戏里打开直接到当前章；分章画卷的出口画成结局形状的占位节点（`ScrollNodeStatus.exit`），`ChapterExitGlyph` 画纹样包出口或通用胶囊，回廊放大出口的命中框与取景范围；顶栏、底部结局收藏与进度改成本章的（手机横屏的分章画卷顶栏只留章名、「回看本章结算」与「全部章节」，幕数与结局看底部）；「回看本章结算」复用回响浮层（`EchoPanel` 加 `heading`、`lead`）。纹样包 `SceneryGraphics.exit`：唐·宫阙牌坊、蒸汽朋克舱门、未来科技光闸（`packs/chapter-exits.ts`），快照只新增。草稿里有没分章的幕时整条线仍是一卷。测试：`chapters.test.ts` 4 条、`gallery.test.tsx` 5 条；矩阵加 `chapters`（游戏里打开到本章、章节列表、第一章画卷的出口）与 `chapters-locked`（没玩过的章节列表、未解锁出口）两组，没有章节的作品零差异。播放器有变化，壳升到 0.3.9。
 
 ### E7 章节卷首图与画卷背景（S，计划 3.2，D9）
 

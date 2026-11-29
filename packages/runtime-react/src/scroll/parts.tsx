@@ -4,7 +4,7 @@
  * 同一套组件服务编辑器（包在 React Flow 节点 / 边里）与剧情回廊（StoryMapView）。
  */
 import { DEFAULT_THEME, getOrnament, resolveTheme, type Glyph, type OrnamentPack, type OrnamentPaint, type ThemeSpec } from "@actiwave/theme";
-import type { ChoiceDot, Gate, Orientation, ScrollNode, Tier, Track } from "@actiwave/story-map";
+import type { ChoiceDot, Gate, Orientation, Point, ScrollNode, Tier, Track } from "@actiwave/story-map";
 import { createContext, useContext, useId, useMemo, type CSSProperties, type ReactNode } from "react";
 import {
   diamond,
@@ -133,6 +133,11 @@ export interface ScrollNodeStatus {
   plaqueText?: string;
   /** 当前标记文字：「当前编辑」「你在这里」 */
   marker?: string;
+  /**
+   * 分章画卷卷尾的章节出口（ADR-064 E6，节点画成结局形状的占位）：short 写在牌匾上（「第三章」），
+   * label 写在出口下方（「前往第三章」「第四章 · 未解锁」）；没进过的章置灰加锁
+   */
+  exit?: { short: string; label: string; open: boolean };
 }
 
 export type FrameState = "normal" | "focus" | "missing" | "orphan" | "unseen" | "locked";
@@ -240,7 +245,7 @@ function PlaceholderGlyph({ x, y }: { x: number; y: number }) {
   );
 }
 
-function LockGlyph({ x, y }: { x: number; y: number }) {
+export function LockGlyph({ x, y }: { x: number; y: number }) {
   return (
     <g style={{ fill: "none", stroke: v("ink-dim"), strokeWidth: 1.6 }}>
       <path d={`M${x - 5},${y - 2}v-4a5,5 0 0 1 10,0v4`} />
@@ -713,6 +718,7 @@ export function ScrollNodeGlyph({
   const labels = useScrollLabels();
   const { rect, center } = node;
   if (node.kind === "start") return <StartMark cx={center.x} cy={center.y} r={geometry.startRadius} />;
+  if (status?.exit) return <ChapterExitGlyph node={node} exit={status.exit} />;
   if (node.kind === "ending") {
     const state: EndingState = status?.state === "locked" ? "locked" : status?.state === "unseen" ? "hidden" : status?.missing || !status?.thumbUrl ? "missing" : node.focus ? "focus" : "normal";
     return (
@@ -767,6 +773,90 @@ export function ScrollNodeGlyph({
           </text>
         </g>
       ))}
+    </g>
+  );
+}
+
+// ---------- 章节出口（ADR-064 E6） ----------
+
+/** 纹样包出口造型的缩放（设计约 170 宽 → 105 左右） */
+const EXIT_SCALE = 0.62;
+/** 造型落地点在节点中心下方多少：轨道从中心进来，出口立在轨道尽头 */
+const EXIT_BASE = 40;
+
+/**
+ * 出口占的外框（命中与取景用）：纹样包造型约 140 × 140，通用出口是一枚胶囊加下方文字。
+ * 回廊据此放大出口节点的 outline 与长卷 bounds。
+ */
+export function chapterExitBox(center: Point, pack: boolean): Box {
+  return pack
+    ? { x: center.x - 70, y: center.y + EXIT_BASE - 112, w: 140, h: 140 }
+    : { x: center.x - 64, y: center.y - 24, w: 128, h: 72 };
+}
+
+/** 卷尾出口：纹样包有出口造型时画造型（牌匾写章序），没有时画通用胶囊；下方写去向；没进过的章置灰加锁 */
+export function ChapterExitGlyph({ node, exit }: { node: ScrollNode<unknown>; exit: NonNullable<ScrollNodeStatus["exit"]> }) {
+  const art = useOrnament()?.player?.scenery?.exit;
+  const { center, outline } = node;
+  const muted = !exit.open;
+  const hit = <rect x={outline.x} y={outline.y} width={outline.w} height={outline.h} style={{ fill: "transparent" }} />;
+  const labelStyle: CSSProperties = {
+    ...FONT,
+    fontSize: 13,
+    fontWeight: 600,
+    letterSpacing: 2,
+    fill: muted ? v("label-idle") : v("label"),
+    stroke: v("halo"),
+    strokeWidth: 3.5,
+    paintOrder: "stroke",
+    strokeLinejoin: "round",
+  };
+  if (art) {
+    const by = center.y + EXIT_BASE;
+    const k = EXIT_SCALE;
+    const p = art.plaque;
+    const px = center.x + (p.x + p.w / 2) * k;
+    const py = by + (p.y + p.h / 2) * k;
+    return (
+      <g data-chapter-exit={exit.open ? "open" : "locked"} style={muted ? { opacity: 0.7 } : undefined}>
+        {hit}
+        <OrnamentGlyph glyph={art} muted={muted} transform={`translate(${center.x},${by}) scale(${k})`} />
+        {muted ? (
+          <LockGlyph x={px} y={py - 3} />
+        ) : (
+          <text x={px} y={py} dy="0.35em" textAnchor="middle" style={{ ...FONT, fontSize: Math.min(13, p.h * k * 0.62), fontWeight: 600, letterSpacing: 1, fill: v(art.ink) }}>
+            {exit.short}
+          </text>
+        )}
+        <text x={center.x} y={by + 20} textAnchor="middle" style={labelStyle}>
+          {exit.label}
+        </text>
+      </g>
+    );
+  }
+  const w = 112;
+  const h = 34;
+  const x = center.x - w / 2;
+  const y = center.y - h / 2;
+  return (
+    <g data-chapter-exit={exit.open ? "open" : "locked"}>
+      {hit}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={h / 2}
+        style={{ fill: v("plaque-bg"), stroke: muted ? v("idle") : v("primary"), strokeWidth: 1.5, strokeDasharray: muted ? "5 4" : undefined }}
+      />
+      {muted ? <LockGlyph x={x + 22} y={center.y - 2} /> : null}
+      <text x={muted ? center.x + 8 : center.x - 8} y={center.y} dy="0.35em" textAnchor="middle" style={{ ...FONT, fontSize: 14, fontWeight: 600, letterSpacing: 1, fill: muted ? v("label-idle") : v("plaque-ink") }}>
+        {exit.short}
+      </text>
+      {muted ? null : <path d={`M${x + w - 34},${center.y}h16m-5,-5l5,5l-5,5`} style={{ fill: "none", stroke: v("primary"), strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }} />}
+      <text x={center.x} y={y + h + 18} textAnchor="middle" style={labelStyle}>
+        {exit.label}
+      </text>
     </g>
   );
 }

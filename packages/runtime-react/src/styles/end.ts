@@ -33,6 +33,7 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
     echoPanel: { width: "min(560px, 90vw)", maxHeight: "86%", boxSizing: "border-box", display: "flex", flexDirection: "column", fontFamily: t.font, color: t.ink },
     echoBody: { position: "relative", display: "flex", flexDirection: "column", gap: 16, padding: "22px 26px 24px", minHeight: 0, overflowY: "auto" },
     echoHeading: { margin: 0, fontSize: 15, fontWeight: 400, letterSpacing: "0.6em", textIndent: "0.6em", color: t.inkMute, textAlign: "center" },
+    echoLead: { margin: "-6px 0 0", fontSize: 15, letterSpacing: 2, color: t.hl, textAlign: "center" },
     echoList: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 18 },
     echoRow: { display: "flex", gap: 14, alignItems: "flex-start" },
     echoAvatar: { ...avatar, objectFit: "cover", objectPosition: "top" },
