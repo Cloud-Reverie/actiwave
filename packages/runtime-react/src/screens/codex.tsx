@@ -24,7 +24,8 @@ export interface CodexScreenProps {
   onClose: () => void;
 }
 
-const CATEGORY_LABEL: Record<CodexCategory, keyof PlayerStrings> = {
+/** 图鉴分类的界面文案（图鉴分栏、结算页「新收入图鉴」） */
+export const CATEGORY_LABEL: Record<CodexCategory, keyof PlayerStrings> = {
   character: "codexCharacter",
   item: "codexItem",
   scene: "codexScene",

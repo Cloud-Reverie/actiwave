@@ -15,6 +15,7 @@ import { GraphicsSheet } from "./sheet";
  * - labels=1：图鉴自定义名称（C3），配合 codex 使用
  * - cast=1：开局多一个选角画面
  * - echo=1：结局「灯火可亲」带两句回响（C7），苏绾有配音、林照只有文字
+ * - recap=voice|text：两章（宫门、灯楼），s1 选「随她上楼」出第一章结算，结局「灯火可亲」点「继续」出第二章结算（ADR-064 E5）；voice 时苏绾的评语有配音
  * - backdrop=line：主线带自己的画卷背景（C9，借蒸汽朋克的全景），回廊优先用它
  * - idle=1|2：第一张选择卡带待机画面（C8）；1 是一段 1～3 秒循环，2 是 1～3 秒与 4 秒到结尾两段轮换。
  *   视频先现生成（tmp/ 不进仓库）：ffmpeg -f lavfi -i testsrc2=size=640x360:rate=24:duration=6 -pix_fmt yuv420p -c:v libx264 lab/tmp/idle.mp4
@@ -60,7 +61,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line" });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

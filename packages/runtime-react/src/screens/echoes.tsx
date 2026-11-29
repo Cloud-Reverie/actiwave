@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { EchoView } from "@actiwave/runtime-core";
+import type { EchoView, PlayVoice } from "@actiwave/runtime-core";
+import type { Styles } from "../styles";
 import { fill, useStrings } from "../i18n";
 import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
@@ -20,6 +21,98 @@ const PauseIcon = () => (
     <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" fill="currentColor" />
   </svg>
 );
+
+/**
+ * 一组语音条共用一个播放器（回响、章节结算的评语）：同一时间只播一句，再点同一句即停；
+ * 播放时经 onVoiceActive 通知播放器压低背景音乐，卸载即停播并恢复。返回的 audio 元素要挂进页面。
+ */
+export function useVoiceToggle(voices: Array<PlayVoice | undefined>, { voiceVolume = 1, muted = false, onVoiceActive }: { voiceVolume?: number; muted?: boolean; onVoiceActive?: (active: boolean) => void }) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState<number | null>(null);
+  const [progress, setProgress] = useState(0);
+  const voiceActive = useRef(onVoiceActive);
+  voiceActive.current = onVoiceActive;
+
+  // 卸载：停播，背景音乐恢复
+  useEffect(
+    () => () => {
+      audio.current?.pause();
+      voiceActive.current?.(false);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!audio.current) return;
+    audio.current.volume = voiceVolume;
+    audio.current.muted = muted;
+  }, [voiceVolume, muted]);
+
+  const stop = () => {
+    audio.current?.pause();
+    setPlaying(null);
+    setProgress(0);
+    voiceActive.current?.(false);
+  };
+  const toggle = (index: number) => {
+    const el = audio.current;
+    const voice = voices[index];
+    if (!el || !voice) return;
+    if (playing === index) {
+      stop();
+      return;
+    }
+    el.src = voice.url;
+    el.volume = voiceVolume;
+    el.muted = muted;
+    setPlaying(index);
+    setProgress(0);
+    voiceActive.current?.(true);
+    el.play().catch(stop);
+  };
+  const element = (
+    <audio
+      ref={audio}
+      preload="none"
+      onTimeUpdate={(ev) => {
+        const el = ev.currentTarget;
+        setProgress(el.duration ? el.currentTime / el.duration : 0);
+      }}
+      onEnded={stop}
+    />
+  );
+  return { playing, progress, toggle, element };
+}
+
+/** 头像（没有头像时取名字的第一个字） */
+export function EchoAvatar({ echo, styles: ps }: { echo: EchoView; styles: Styles }) {
+  return echo.portraitUrl ? (
+    <img src={echo.portraitUrl} alt="" style={ps.echoAvatar} />
+  ) : (
+    <span aria-hidden="true" style={ps.echoInitial}>
+      {[...echo.name][0]}
+    </span>
+  );
+}
+
+/** 语音条：长度随时长，播放中显示进度与暂停图标 */
+export function EchoVoiceButton({ echo, on, progress, onToggle, styles: ps }: { echo: EchoView; on: boolean; progress: number; onToggle: () => void; styles: Styles }) {
+  const t = useStrings();
+  if (!echo.voice) return null;
+  return (
+    <button
+      type="button"
+      data-echo-voice=""
+      aria-pressed={on}
+      aria-label={on ? t.echoPause : fill(t.echoPlay, { name: echo.name })}
+      style={{ ...ps.echoVoice, ...(on ? ps.echoVoiceOn : null), width: echoBarWidth(echo.voice.ms) }}
+      onClick={onToggle}
+    >
+      <span aria-hidden="true" style={{ ...ps.echoVoiceFill, width: `${on ? Math.round(progress * 100) : 0}%` }} />
+      <span style={ps.echoVoiceIcon}>{on ? <PauseIcon /> : <PlayIcon />}</span>
+      {echo.voice.ms > 0 ? <span style={ps.echoVoiceTime}>{seconds(echo.voice.ms)}</span> : null}
+    </button>
+  );
+}
 
 /**
  * 「聆听回响」（ADR-063 C7）：结局分镜上作者写的一到三句人物自白。每行头像、名字、语音条与台词；
@@ -43,11 +136,10 @@ export function EchoPanel({
   const t = useStrings();
   const preview = useIsPreview();
   const panel = useRef<HTMLElement | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState<number | null>(null);
-  const [progress, setProgress] = useState(0);
-  const voiceActive = useRef(onVoiceActive);
-  voiceActive.current = onVoiceActive;
+  const voice = useVoiceToggle(
+    echoes.map((e) => e.voice),
+    { voiceVolume, muted, onVoiceActive },
+  );
 
   useEffect(() => {
     if (preview) return;
@@ -60,43 +152,6 @@ export function EchoPanel({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [preview, onClose]);
-
-  // 关掉面板：停播，背景音乐恢复
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-      voiceActive.current?.(false);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!audio.current) return;
-    audio.current.volume = voiceVolume;
-    audio.current.muted = muted;
-  }, [voiceVolume, muted]);
-
-  const stop = () => {
-    audio.current?.pause();
-    setPlaying(null);
-    setProgress(0);
-    voiceActive.current?.(false);
-  };
-  const toggle = (index: number) => {
-    const el = audio.current;
-    const voice = echoes[index]?.voice;
-    if (!el || !voice) return;
-    if (playing === index) {
-      stop();
-      return;
-    }
-    el.src = voice.url;
-    el.volume = voiceVolume;
-    el.muted = muted;
-    setPlaying(index);
-    setProgress(0);
-    voiceActive.current?.(true);
-    el.play().catch(stop);
-  };
 
   return (
     <div
@@ -123,48 +178,18 @@ export function EchoPanel({
             </button>
             <h2 style={ps.echoHeading}>{t.echoesHeading}</h2>
             <ul style={ps.echoList}>
-              {echoes.map((e, i) => {
-                const on = playing === i;
-                return (
-                  <li key={`${e.speaker}-${i}`} style={ps.echoRow} data-echo={e.speaker}>
-                    {e.portraitUrl ? (
-                      <img src={e.portraitUrl} alt="" style={ps.echoAvatar} />
-                    ) : (
-                      <span aria-hidden="true" style={ps.echoInitial}>
-                        {[...e.name][0]}
-                      </span>
-                    )}
-                    <div style={ps.echoMain}>
-                      <span style={ps.echoName}>{e.name}</span>
-                      {e.voice ? (
-                        <button
-                          type="button"
-                          data-echo-voice=""
-                          aria-pressed={on}
-                          aria-label={on ? t.echoPause : fill(t.echoPlay, { name: e.name })}
-                          style={{ ...ps.echoVoice, ...(on ? ps.echoVoiceOn : null), width: echoBarWidth(e.voice.ms) }}
-                          onClick={() => toggle(i)}
-                        >
-                          <span aria-hidden="true" style={{ ...ps.echoVoiceFill, width: `${on ? Math.round(progress * 100) : 0}%` }} />
-                          <span style={ps.echoVoiceIcon}>{on ? <PauseIcon /> : <PlayIcon />}</span>
-                          {e.voice.ms > 0 ? <span style={ps.echoVoiceTime}>{seconds(e.voice.ms)}</span> : null}
-                        </button>
-                      ) : null}
-                      <p style={ps.echoText}>{e.text}</p>
-                    </div>
-                  </li>
-                );
-              })}
+              {echoes.map((e, i) => (
+                <li key={`${e.speaker}-${i}`} style={ps.echoRow} data-echo={e.speaker}>
+                  <EchoAvatar echo={e} styles={ps} />
+                  <div style={ps.echoMain}>
+                    <span style={ps.echoName}>{e.name}</span>
+                    <EchoVoiceButton echo={e} on={voice.playing === i} progress={voice.progress} onToggle={() => voice.toggle(i)} styles={ps} />
+                    <p style={ps.echoText}>{e.text}</p>
+                  </div>
+                </li>
+              ))}
             </ul>
-            <audio
-              ref={audio}
-              preload="none"
-              onTimeUpdate={(ev) => {
-                const el = ev.currentTarget;
-                setProgress(el.duration ? el.currentTime / el.duration : 0);
-              }}
-              onEnded={stop}
-            />
+            {voice.element}
           </>
         )}
       </PlayerPanel>

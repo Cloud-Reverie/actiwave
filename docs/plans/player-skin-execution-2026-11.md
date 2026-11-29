@@ -441,6 +441,7 @@ A12（埋点，ADR-062）不依赖其他工作包，可随时开工；S1（素�
 - 游戏内顶栏显示当前章名（有章节的作品才显示）。
 - 矩阵加 `recap` 组（跨章与结局后两张，配音与无配音）；改了播放器就升壳版本并盖章。
 - 去掉 E4 的过渡函数 `skipRecap`（`runtime-react/src/player.tsx`），`viewOf` 加结算页。
+- 进度（2026-11-28）：已完成。主题加槽位 `player.recap`（`classic`、`scroll`，唐·宫阙用 `scroll`）。`runtime-react` 新增 `recap.ts`（评语、本章探索、新收入图鉴、章序与章名，纯函数）与 `screens/recap.tsx`（两种版式共用正文与按钮），回响面板的语音播放抽成 `useVoiceToggle`、`EchoAvatar`、`EchoVoiceButton` 与结算页共用；结局页加 `onContinue`（本章有结算时底部只剩「继续」与「聆听回响」）；游戏顶栏有章节时显示章名。`skipRecap` 去掉，`viewOf` 加 `recap`，画面按引擎阶段切（`screenOfPhase`），回看走到换章即结束。试衣间加 `recap=voice|text`（两章、跨章一次、结局后一次），矩阵加 `recap`（结算页、结局页「继续」、结局之后）与 `recap-text`（顶栏章名、无配音的结算页）两组，无主题与已有画面零差异。测试：`recap.test.ts` 7 条、`screens/recap.test.tsx` 8 条，注册表一致性测试登记 `recap`。播放器有变化，壳升到 0.3.8。
 
 ### E6 回廊一章一卷（L，计划 3.2，D10）
 

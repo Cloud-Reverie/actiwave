@@ -132,8 +132,12 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; recap?: "voice" | "text" } = {}): PlayBundle {
   const live = options.codex === "live";
+  // 章节结算（ADR-064 E5，?recap=voice|text）：s1、endB 归第一章，s2、endA 归第二章；
+  // s1 选「随她上楼」跨章出第一章结算，走到 endA 后点「继续」出第二章结算。voice 时苏绾的评语有配音
+  const recap = options.recap;
+  const inChapter = (id: string) => (recap ? { chapter: id } : {});
   const entities: PlayEntity[] = [
     { id: "palace", name: "宫门", type: "scene", portraitUrl: NIGHT_PALACE },
     { id: "street", name: "灯市", type: "scene", portraitUrl: LANTERN_STREET },
@@ -154,6 +158,37 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       coverUrl: NIGHT_PALACE,
     },
     variables: [{ key: "token", type: "number", initial: 0 }],
+    ...(recap
+      ? {
+          chapters: [
+            {
+              id: "ch1",
+              title: "宫门",
+              epigraph: "上元夜，一封没有署名的信。",
+              recap: {
+                event: "收到来信",
+                quotes: [
+                  { speaker: "su", text: "你肯来，说明你还记得三年前的事。", ...(recap === "voice" ? { voice: { url: toneWav(1800), ms: 1800 } } : {}) },
+                  { speaker: "lin", text: "宫门外站着的那个人，比信上写的更犹豫。", condition: { var: "token", op: "gte" as const, value: 1 } },
+                  { speaker: "lin", text: "她来了。我还没想好第一句话。" },
+                ],
+              },
+            },
+            {
+              id: "ch2",
+              title: "灯楼",
+              epigraph: "满城灯火在脚下。",
+              recap: {
+                event: "灯楼重逢",
+                quotes: [
+                  { speaker: "lin", text: "三年前我错过了一次，今夜不会了。" },
+                  { speaker: "su", text: "我把信交出去的时候，就知道你会上楼。", ...(recap === "voice" ? { voice: { url: toneWav(2600), ms: 2600 } } : {}) },
+                ],
+              },
+            },
+          ],
+        }
+      : {}),
     codex: options.codex ? entities.map((e) => ({ ...e, player: CODEX_PLAYER[e.id] })) : entities,
     storylines: [
       {
@@ -199,6 +234,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
     shots: {
       s1: {
         id: "s1",
+        ...inChapter("ch1"),
         title: "宫门夜叩",
         summary: "上元夜，你按信上说的来到宫门外。",
         thumbUrl: thumb("#1a1630", "#e8a74a"),
@@ -234,6 +270,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       },
       s2: {
         id: "s2",
+        ...inChapter("ch2"),
         title: "灯楼",
         summary: "灯楼顶层，林照背对着你。",
         thumbUrl: thumb("#3a2620", "#f0b04a"),
@@ -247,6 +284,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       },
       endA: {
         id: "endA",
+        ...inChapter("ch2"),
         title: "灯火可亲",
         summary: "你留在了灯楼上，和他一起看完了这一夜的灯。",
         thumbUrl: thumb("#2a1a2e", "#d6a650"),
@@ -267,6 +305,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
       },
       endB: {
         id: "endB",
+        ...inChapter("ch1"),
         title: "宫门深似海",
         summary: "你转身离开，那封信再也没有下文。",
         thumbUrl: thumb("#0e1630", "#7b2d3a"),

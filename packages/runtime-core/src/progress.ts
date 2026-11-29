@@ -173,19 +173,25 @@ export function recordProgress(
   // 问询分支播完回到卡上(phase=choices)不算进入新的一幕
   const entered = !!pos && pos.beatIndex === 0 && after.phase === "beat" &&
     (!prev || prev.shot !== pos.shot || prev.beatIndex > 0 || option?.goto === pos.shot);
+  /** 走过的连线：选项跳转记选择线，其余记图边（从上一镜所在节点到目标节点） */
+  const linkTo = (target: string): string | undefined => {
+    if (!line) return undefined;
+    if (option?.goto === target) return `${line.id}|choice:${option.id}`;
+    const to = nodeOfShot(line, target);
+    const fromNode = prev ? nodeOfShot(line, prev.shot) : line.graph.nodes.find((x) => x.kind === "start");
+    return to && fromNode ? `${line.id}|${fromNode.id}->${to.id}` : undefined;
+  };
+  // 跨章先出结算(ADR-064):走的是哪条连线在进结算页这一步才知道(选项还在),那时就记;
+  // 确认后进下一章只记进镜,不再记连线(否则选项跳转会被记成一条并不存在的图边)
+  const nextAfterRecap = prev && after.phase === "recap" && before?.phase !== "recap" ? after.recap?.next : undefined;
+  const recapLink = nextAfterRecap ? linkTo(nextAfterRecap) : undefined;
+  if (recapLink && !progress.takenLinks.includes(recapLink)) edit().takenLinks = add(next.takenLinks, recapLink);
   if (entered && pos) {
     const n = edit();
     n.visitedShots = add(n.visitedShots, pos.shot);
     n.checkpoints[pos.shot] = { ...after, vars: { ...after.vars }, position: { ...pos } };
-    if (line) {
-      const to = nodeOfShot(line, pos.shot);
-      if (option?.goto === pos.shot) {
-        n.takenLinks = add(n.takenLinks, `${line.id}|choice:${option.id}`);
-      } else if (to) {
-        const fromNode = prev ? nodeOfShot(line, prev.shot) : line.graph.nodes.find((x) => x.kind === "start");
-        if (fromNode) n.takenLinks = add(n.takenLinks, `${line.id}|${fromNode.id}->${to.id}`);
-      }
-    }
+    const link = before?.phase === "recap" ? undefined : linkTo(pos.shot);
+    if (link) n.takenLinks = add(n.takenLinks, link);
   }
 
   // 章节结算(ADR-064):进入结算页时记下这一章挑中的评语(按当时的变量重挑,与指令一致)

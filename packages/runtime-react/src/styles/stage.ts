@@ -15,6 +15,9 @@ export function stageStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     spritePlaceholder: { padding: "12px 20px", background: veil(0.6), color: t.ink, borderRadius: 12, fontSize: 18 },
     hud: { position: "absolute", top: safe.top("12px"), left: safe.left("16px"), right: safe.right("16px"), display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 5 },
     hint: { fontSize: 13, color: t.inkMute, letterSpacing: 2, ...overImage },
+    /** 顶栏左侧：章名在前、状态提示在后（有章节的作品，ADR-064 E5） */
+    hudLeft: { display: "flex", alignItems: "baseline", gap: 16, minWidth: 0 },
+    hudChapter: { fontSize: 20, letterSpacing: 4, color: t.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...overImage },
     /** 画面层容器：只是包住背景、视频、立绘，不改变它们的定位（A9 推近用） */
     scene: { position: "absolute", inset: 0, transformOrigin: "50% 45%" },
     iconBtn: { marginLeft: 8, width: 34, height: 34, verticalAlign: "middle", borderRadius: 8, border: `1px solid ${glass(0.25)}`, background: veil(0.5), color: t.ink, cursor: "pointer", fontSize: 14 },
@@ -30,6 +33,8 @@ export const stageCompact: Styles = {
   hud: { top: safe.top("6px"), left: safe.left("10px"), right: safe.right("10px") },
   iconBtn: { width: 40, height: 40, marginLeft: 6 },
   hint: { fontSize: 12, letterSpacing: 1 },
+  hudLeft: { gap: 10 },
+  hudChapter: { fontSize: 15, letterSpacing: 2 },
   brand: { display: "none" },
   sprites: { inset: "0 0 30%" },
 };

@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { choiceIdle, idleAfterBeat, peekNextBeat, seenBeatKey, type EngineState, type PlayBundle, type PlayIdle, type SpriteView } from "@actiwave/runtime-core";
 import { useStrings } from "../i18n";
+import { chapterHeading, currentChapter } from "../recap";
 import { useS } from "../styles-context";
-import type { BeatTransition, View } from "../view";
+import type { BeatTransition, GameView } from "../view";
 import { Ambience, useBreath } from "./ambience";
 import { Choices } from "./choices";
 import { IdleLoop } from "./idle";
@@ -38,7 +39,7 @@ export function GameScreen({
   voiceVolume = 1,
   onSettings,
 }: {
-  view: View;
+  view: GameView;
   bundle: PlayBundle;
   engineState: EngineState | null;
   /** 看完过的拍(游玩进度);这些拍的视频不必播完,点击即可跳过(整改计划阶段 4) */
@@ -332,6 +333,8 @@ export function GameScreen({
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
   keyState.current = { clickable, onAdvance };
+  const hint = paused ? t.paused : stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
+  const chapter = currentChapter(bundle, "shot" in cmd ? cmd.shot : undefined);
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
       <audio ref={voiceRef} playsInline />
@@ -397,7 +400,17 @@ export function GameScreen({
       ) : null}
       {/* HUD */}
       <div style={s.hud}>
-        <span style={s.hint}>{paused ? t.paused : stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : ""}</span>
+        {/* 顶栏章名（ADR-064 E5）：有章节的作品、分镜分了章才显示；没有章节的作品顶栏与以前一致 */}
+        {chapter ? (
+          <span style={s.hudLeft}>
+            <span style={s.hudChapter} data-hud-chapter="">
+              {chapterHeading(t, chapter.index, chapter.title)}
+            </span>
+            <span style={s.hint}>{hint}</span>
+          </span>
+        ) : (
+          <span style={s.hint}>{hint}</span>
+        )}
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
           {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}

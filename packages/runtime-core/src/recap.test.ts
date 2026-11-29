@@ -309,6 +309,33 @@ describe("结算进度(ADR-064)", () => {
     expect(loaded).toBe(progress);
   });
 
+  it("跨章走的连线在进结算页时记:选项跳转记选择线,不会在确认后记成一条不存在的图边;读档停在结算页不记", () => {
+    const b = bundle();
+    // a1 的选项直接跳到 c2 的 b2(图里没有 na1 → nb2 这条边)
+    b.shots.a1!.choices[0]!.options.push({ id: "jump", label: "直奔", effects: [], goto: "b2" });
+    let progress = recordProgress(emptyProgress(), null, { type: "START" }, newGame(b).state, b);
+    let cur: StepResult = newGame(b);
+    for (const e of [A, pick("jump")] as EngineEvent[]) {
+      const next = transition(cur.state, e, b);
+      progress = recordProgress(progress, cur.state, e, next.state, b);
+      cur = next;
+    }
+    expect(cur.state).toMatchObject({ phase: "recap", recap: { chapter: "c1", next: "b2" } });
+    expect(progress.takenLinks).toEqual(["main|n0->na1", "main|choice:jump"]);
+    expect(progress.visitedShots).toEqual(["a1"]);
+    const loaded = recordProgress(progress, null, { type: "LOAD", save: serialize(cur.state) }, cur.state, b);
+    expect(loaded.takenLinks).toEqual(progress.takenLinks);
+    const next = transition(cur.state, C, b);
+    progress = recordProgress(progress, cur.state, C, next.state, b);
+    expect(progress.takenLinks).toEqual(["main|n0->na1", "main|choice:jump"]);
+    expect(progress.visitedShots).toEqual(["a1", "b2"]);
+    expect(Object.keys(progress.checkpoints)).toEqual(["a1", "b2"]);
+    // 沿图边跨章照样记图边
+    const edge = play(b, [A, pick("goB")]);
+    const viaEdge = recordProgress(emptyProgress(), edge[1]!.state, pick("goB"), edge[2]!.state, b);
+    expect(viaEdge.takenLinks).toEqual(["main|na1->nb1"]);
+  });
+
   it("读进度时清掉不合法的记录;合并时同一章取较晚的那次", () => {
     const raw = { recaps: { c1: { quotes: [{ speaker: "su", text: "好" }, { speaker: 1 }], at: "2026-11-01" }, bad: { quotes: "x", at: "y" } } };
     expect(normalizeProgress(raw).recaps).toEqual({ c1: { quotes: [{ speaker: "su", text: "好" }], at: "2026-11-01" } });

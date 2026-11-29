@@ -32,6 +32,8 @@ export const PLAYER_BADGES = ["dot"] as const;
 export const PLAYER_CODEX = ["sidebar", "book", "shelf", "hud"] as const;
 /** 结局页：classic 现状；seal 结局章版式（结局章 + 说明 + 已达成数 + 从关键选择重来，A7） */
 export const PLAYER_ENDING_LAYOUTS = ["classic", "seal"] as const;
+/** 章节结算（ADR-064 E5）：classic 朴素版（面板随 player.panel）；scroll 卷轴版（唐·宫阙） */
+export const PLAYER_RECAP_LAYOUTS = ["classic", "scroll"] as const;
 /** 先只有现状一个版式的页面，以后逐页增加 */
 export const PLAYER_CLASSIC_ONLY = ["classic"] as const;
 
@@ -44,7 +46,7 @@ export const PLAYER_SLOT_BASE = {
   badge: PLAYER_BADGES,
   codex: PLAYER_CODEX,
   ending: PLAYER_ENDING_LAYOUTS,
-  recap: PLAYER_CLASSIC_ONLY,
+  recap: PLAYER_RECAP_LAYOUTS,
   gallery: PLAYER_CLASSIC_ONLY,
   select: PLAYER_CLASSIC_ONLY,
   settings: PLAYER_CLASSIC_ONLY,
@@ -88,6 +90,8 @@ const PLAYER_READY_DEFAULT = {
   panel: { values: PLAYER_PANELS },
   // C2a（ADR-063）：图鉴页；shelf、hud 随对应纹样包再做
   codex: { values: ["sidebar", "book"] },
+  // E5（ADR-064）：章节结算
+  recap: { values: PLAYER_RECAP_LAYOUTS },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

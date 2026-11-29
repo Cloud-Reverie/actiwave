@@ -87,7 +87,7 @@ describe("首批文化纹样包", () => {
     expect(tang.endings?.["tang-baoxiang"]).toBeDefined();
     expect(tang.adds.badge).toEqual(["tang-plum"]);
     expect(Object.keys(tang.player ?? {}).sort()).toEqual(["ambient", "backdrop", "endingMotif", "rod", "rodCap", "scenery"]);
-    expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", codex: "book", ending: "seal" });
+    expect(tang.kit).toEqual({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", codex: "book", ending: "seal", recap: "scroll" });
     expect({ badges: tang.badges, player: tang.player }).toMatchSnapshot();
     // 正文字体（A3b）：声明的字体必须登记在 PLAYER_WEBFONTS
     expect(tang.playerFont).toBe("wenkai");

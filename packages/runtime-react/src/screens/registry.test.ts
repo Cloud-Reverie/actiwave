@@ -4,6 +4,7 @@ import { CHOICES_LAYOUTS } from "./choices";
 import { CODEX_LAYOUTS } from "./codex";
 import { RENDERED_PANELS } from "./panel";
 import { END_LAYOUTS } from "./end";
+import { RECAP_LAYOUTS } from "./recap";
 import { SELECT_LAYOUTS } from "./select";
 import { SUBTITLE_LAYOUTS } from "./subtitle";
 import { SETTINGS_LAYOUTS } from "./settings";
@@ -15,6 +16,7 @@ const PAGE_REGISTRIES: Partial<Record<PlayerSlot, Partial<Record<string, unknown
   subtitle: SUBTITLE_LAYOUTS,
   choices: CHOICES_LAYOUTS,
   ending: END_LAYOUTS,
+  recap: RECAP_LAYOUTS,
   select: SELECT_LAYOUTS,
   settings: SETTINGS_LAYOUTS,
   codex: CODEX_LAYOUTS,

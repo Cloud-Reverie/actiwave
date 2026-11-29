@@ -18,6 +18,7 @@ import {
   recordProgress,
   serialize,
   transition,
+  endingRecapIndex,
   type EngineCommand,
   type EngineEvent,
   type CodexAnnouncement,
@@ -25,7 +26,6 @@ import {
   type PlayBundle,
   type PlayEntity,
   type PlayProgress,
-  type StepResult,
 } from "@actiwave/runtime-core";
 import { endingsOf, exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
@@ -45,7 +45,9 @@ import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
 import { useBundleFont } from "./fonts";
 import { telemetryOfStep, type PlayTelemetryEvent } from "./telemetry";
-import { viewOf, type Screen, type View } from "./view";
+import { screenOfPhase, viewOf, type Screen, type View } from "./view";
+import { RecapScreen } from "./screens/recap";
+import { chapterExploration, chapterNewCodex, recapQuoteViews } from "./recap";
 
 /**
  * 凌波播放器(ADR-028):标题画面(封面+菜单)→ 开局选角(多线)→ AVG 游戏画面 → 结束画面;
@@ -90,18 +92,6 @@ export interface PlayerDebugApi {
 interface Rewatch {
   shotId: string;
   paused: { state: EngineState | null; view: View | null };
-}
-
-/**
- * 章节结算(ADR-064 E4 过渡):引擎已会在跨章与结局后发结算,结算页在 E5 接入。
- * 之前播放器先跳过:跨章的结算直接继续进下一章,结局之后的结算回到结局页,玩家看到的与以前一致;进度也不记结算。
- */
-function skipRecap(step: StepResult, bundle: PlayBundle): StepResult {
-  if (step.state.phase !== "recap") return step;
-  if (step.state.recap?.next) return transition(step.state, { type: "CONTINUE" }, bundle);
-  const { recap: _r, ...rest } = step.state;
-  const endingShot = rest.endingShot ?? "";
-  return { state: { ...rest, phase: "ended" }, commands: [{ type: "END", endingShot, title: bundle.shots[endingShot]?.title }] };
 }
 
 export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
@@ -220,8 +210,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   const load = useCallback(async () => {
     const save = await Promise.resolve(storage.load());
-    const loaded = save ? deserialize(save, bundle) : null;
-    const restored = loaded ? skipRecap(loaded, bundle) : null;
+    const restored = save ? deserialize(save, bundle) : null;
     if (!restored) {
       setBanner(t.saveUnreadable);
       setHasSave(false);
@@ -230,7 +219,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     apply(restored);
     emit([{ type: "start", key: "resume" }]);
     track(null, restored.commands, false);
-    setScreen(restored.state.phase === "ended" ? "ended" : "game");
+    setScreen(screenOfPhase(restored.state.phase));
   }, [apply, bundle, emit, storage, track]);
 
   const endRewatch = useCallback(() => {
@@ -244,10 +233,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const send = useCallback(
     (event: EngineEvent) => {
       if (!state) return;
-      const next = skipRecap(transition(state, event, bundle), bundle);
+      const next = transition(state, event, bundle);
       if (rewatch) {
-        // 回看:离开这一幕(或走到结局)即结束
-        if (next.state.phase === "ended" || next.state.position?.shot !== rewatch.shotId) endRewatch();
+        // 回看:离开这一幕(走到结局、跨章出结算)即结束
+        if (next.state.phase === "ended" || next.state.phase === "recap" || next.state.position?.shot !== rewatch.shotId) endRewatch();
         else {
           setState(next.state);
           setView(viewOf(next.commands));
@@ -258,7 +247,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       record(state, event, next.state);
       track(event, next.commands);
       if (event.type === "SELECT_OPTION" && state.position) lastChoiceShot.current = state.position.shot;
-      if (next.state.phase === "ended") setScreen("ended");
+      // 结局、结算页是单独的画面;从结算页「下一章」回到游戏
+      if (next.state.phase !== state.phase) setScreen(screenOfPhase(next.state.phase));
     },
     [apply, bundle, endRewatch, record, rewatch, state, track],
   );
@@ -374,7 +364,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
 
   /** 回廊「继续游戏」:游戏中暂离则回到游戏,否则读存档,没有存档就开始新游戏 */
   const continueFromGallery = useCallback(() => {
-    if (state && view && state.phase !== "ended" && state.phase !== "select_storyline") setScreen("game");
+    if (state && view && state.phase !== "ended" && state.phase !== "select_storyline") setScreen(screenOfPhase(state.phase));
     else if (hasSave) void load();
     else start();
   }, [hasSave, load, start, state, view]);
@@ -483,6 +473,23 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   /** 当前结局作者标的关键选择所在分镜（ADR-063） */
   const keyChoice = view?.kind === "end" ? bundle.shots[view.cmd.endingShot]?.ending?.hintShot : undefined;
   const lightTheme = bundle.theme?.mode === "light";
+  /** 结算页的数据（ADR-064 E5）；结局之后的标题上方写本局结局（作品只有一个结局时不带序号） */
+  const recapCmd = view?.kind === "recap" ? view.cmd : null;
+  const endingShot = state?.endingShot;
+  const storylineId = state?.storylineId;
+  const recapData = useMemo(() => {
+    if (!recapCmd) return null;
+    const at = endingShot ? endingItems.findIndex((e) => e.shot === endingShot) : -1;
+    return {
+      quotes: recapQuoteViews(bundle, recapCmd.quotes),
+      exploration: chapterExploration(bundle, progress, storylineId, recapCmd.chapter),
+      newCodex: chapterNewCodex(bundle, progress, recapCmd.index),
+      ending:
+        recapCmd.after === "ending" && endingShot
+          ? { title: bundle.shots[endingShot]?.title ?? t.endingFallback, ...(endingItems.length > 1 && at >= 0 ? { no: at + 1 } : {}) }
+          : undefined,
+    };
+  }, [recapCmd, bundle, progress, storylineId, endingShot, endingItems, t]);
 
   const gallery = (portrait: boolean) => (
     <GalleryScreen
@@ -556,7 +563,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         />
       ) : null}
       {screen === "gallery" && galleryOn ? gallery(false) : null}
-      {screen === "game" && view && !identity ? (
+      {screen === "game" && view && view.kind !== "recap" && !identity ? (
         <CodexLiveContext.Provider value={codexLive}>
         <GameScreen
           view={view}
@@ -618,6 +625,20 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           onKeyChoice={keyChoice && checkpointFor(progress, bundle, keyChoice) ? () => replayFrom(keyChoice) : undefined}
           onReplayChoice={lastChoiceShot.current && checkpointFor(progress, bundle, lastChoiceShot.current) ? () => replayFrom(lastChoiceShot.current!) : undefined}
           echoes={endingEchoes(bundle, view.cmd.endingShot)}
+          voiceVolume={prefs.voiceVolume}
+          muted={muted}
+          onVoiceActive={setVoiceActive}
+          onContinue={state && endingRecapIndex(state, bundle) >= 0 ? () => send({ type: "CONTINUE" }) : undefined}
+        />
+      ) : null}
+      {screen === "recap" && recapCmd && recapData ? (
+        <RecapScreen
+          cmd={recapCmd}
+          {...recapData}
+          onNext={() => send({ type: "CONTINUE" })}
+          onRestart={restart}
+          onGallery={galleryOn ? openGallery : undefined}
+          onMenu={() => setScreen("title")}
           voiceVolume={prefs.voiceVolume}
           muted={muted}
           onVoiceActive={setVoiceActive}

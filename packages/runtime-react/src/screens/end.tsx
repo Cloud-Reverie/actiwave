@@ -42,6 +42,11 @@ export interface EndScreenProps {
   muted?: boolean;
   /** 回响语音播放中：播放器据此压低背景音乐 */
   onVoiceActive?: (active: boolean) => void;
+  /**
+   * 结局之后还有本章结算（ADR-064 D7）：底部只剩一个「继续」（有回响时还有「聆听回响」），
+   * 重新开始、剧情回廊、主菜单挪到结算页
+   */
+  onContinue?: () => void;
 }
 
 /** 版式拿到的：多一个打开回响面板的回调（没有回响时缺省） */
@@ -57,7 +62,7 @@ function hintVisible(hint: string | undefined, endings: EndingItem[], current: s
  * 新内容不分版式（ADR-063 补充一）：结局提示放在标题下，作者标了关键选择且玩家走到过时多一个「去关键选择处」，
  * 基调染在标签上；没有结局信息的作品与改版前一致（不显示「从关键选择重来」）。
  */
-function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, tone, onKeyChoice, onEchoes }: EndLayoutProps) {
+function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, tone, onKeyChoice, onEchoes, onContinue }: EndLayoutProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, theme } = useSkinInfo();
@@ -74,31 +79,44 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
           {hint}
         </p>
       ) : null}
-      <div style={s.menu}>
-        <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
-          {t.restart}
-        </button>
-        {onEchoes ? (
-          <button type="button" style={s.menuBtn} data-echoes="" onClick={onEchoes}>
-            {t.listenEchoes}
+      {onContinue ? (
+        <div style={s.menu}>
+          <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} data-end-continue="" onClick={onContinue}>
+            {t.continueOn}
           </button>
-        ) : null}
-        {onKeyChoice ? (
-          <button type="button" style={s.menuBtn} onClick={onKeyChoice}>
-            {t.toKeyChoice}
+          {onEchoes ? (
+            <button type="button" style={s.menuBtn} data-echoes="" onClick={onEchoes}>
+              {t.listenEchoes}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div style={s.menu}>
+          <button type="button" style={{ ...s.menuBtn, ...s.primaryBtn }} onClick={onRestart}>
+            {t.restart}
           </button>
-        ) : null}
-        {onGallery ? (
-          <button type="button" style={s.menuBtn} onClick={onGallery}>
-            {t.gallery}
-          </button>
-        ) : null}
-        {onExit ? (
-          <button type="button" style={s.menuBtn} onClick={onExit}>
-            {t.back}
-          </button>
-        ) : null}
-      </div>
+          {onEchoes ? (
+            <button type="button" style={s.menuBtn} data-echoes="" onClick={onEchoes}>
+              {t.listenEchoes}
+            </button>
+          ) : null}
+          {onKeyChoice ? (
+            <button type="button" style={s.menuBtn} onClick={onKeyChoice}>
+              {t.toKeyChoice}
+            </button>
+          ) : null}
+          {onGallery ? (
+            <button type="button" style={s.menuBtn} onClick={onGallery}>
+              {t.gallery}
+            </button>
+          ) : null}
+          {onExit ? (
+            <button type="button" style={s.menuBtn} onClick={onExit}>
+              {t.back}
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -114,7 +132,7 @@ const ordinal = (n: number, zh: boolean) => (zh && n >= 1 && n <= ZH_NUM.length 
  * 结局信息（ADR-063）：还有没达成的结局时显示提示；作者标了关键选择且玩家走到过那一幕时，
  * 「去关键选择处」替代「从关键选择重来」；基调给结局章换点缀色。
  */
-function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice, onEchoes }: EndLayoutProps) {
+function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice, onEchoes, onContinue }: EndLayoutProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, ornament, theme } = useSkinInfo();
@@ -149,31 +167,44 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
           {hint}
         </p>
       ) : null}
-      <div style={s.sealActions}>
-        {onEchoes ? (
-          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} data-echoes="" onClick={onEchoes}>
-            {t.listenEchoes}
+      {onContinue ? (
+        <div style={s.sealActions}>
+          {onEchoes ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} data-echoes="" onClick={onEchoes}>
+              {t.listenEchoes}
+            </PlayerButton>
+          ) : null}
+          <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} data-end-continue="" onClick={onContinue}>
+            {t.continueOn}
           </PlayerButton>
-        ) : null}
-        {onGallery ? (
-          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onGallery}>
-            {t.gallery}
+        </div>
+      ) : (
+        <div style={s.sealActions}>
+          {onEchoes ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} data-echoes="" onClick={onEchoes}>
+              {t.listenEchoes}
+            </PlayerButton>
+          ) : null}
+          {onGallery ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onGallery}>
+              {t.gallery}
+            </PlayerButton>
+          ) : null}
+          <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} onClick={onRestart}>
+            {t.restart}
           </PlayerButton>
-        ) : null}
-        <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn }} shapedStyle={s.sealBtn!} onClick={onRestart}>
-          {t.restart}
-        </PlayerButton>
-        {replay ? (
-          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={replay.run}>
-            {replay.label}
-          </PlayerButton>
-        ) : null}
-        {onExit ? (
-          <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onExit}>
-            {t.back}
-          </PlayerButton>
-        ) : null}
-      </div>
+          {replay ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={replay.run}>
+              {replay.label}
+            </PlayerButton>
+          ) : null}
+          {onExit ? (
+            <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onExit}>
+              {t.back}
+            </PlayerButton>
+          ) : null}
+        </div>
+      )}
       {many ? (
         <div style={s.sealShelf} aria-label={t.endingCollection} role="list">
           <span style={s.sealShelfTitle}>{t.endingCollection}</span>
