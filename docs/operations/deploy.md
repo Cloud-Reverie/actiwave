@@ -101,7 +101,7 @@ Rocky / RHEL 系（坑见 P-22）：
 
 ## 构建机（builder）
 
-生产中 builder 是 compose 服务，随 Deploy 一起升级，无需单独运维。镜像构建前需要当前版本的通用壳：Deploy 工作流与 `deploy.sh` 会用 `gh release download shell-v<版本>` 下载到 `apps/builder/shell-assets/`（不进 git；`deploy.sh` 要求本机已登录 gh）。壳里的播放器是发布时编译进去的：改了 `apps/shell`，或改了它依赖的播放器包（`runtime-core`、`runtime-react`、`theme`、`dsl` 等）里面向玩家的行为，都要先提升 `tauri.conf.json` 与 `Cargo.toml` 的版本号、在 Actions 运行 **Shell Release**，再部署，然后重新导出已导出的作品（P-94）。升版本号后运行 `pnpm shell:stamp` 写入盖章，CI 的 `pnpm check:shell` 会检查进壳的代码变了而盖章没更新的情况。
+生产中 builder 是 compose 服务，随 Deploy 一起升级，无需单独运维。镜像构建前需要当前版本的通用壳：Deploy 工作流与 `deploy.sh` 会用 `gh release download shell-v<版本>` 下载到 `apps/builder/shell-assets/`（不进 git；`deploy.sh` 要求本机已登录 gh）。壳里的播放器是发布时编译进去的：改了 `apps/shell`，或改了它依赖的播放器包（`runtime-core`、`runtime-react`、`theme`、`dsl` 等）里面向玩家的行为，都要先提升 `tauri.conf.json` 与 `Cargo.toml` 的版本号、在 Actions 运行 **Shell Release**，再部署，然后重新导出已导出的作品（P-94）。顺序是升版本号、重新构建（`pnpm build` 或 `pnpm --filter @actiwave/shell build`，版本号会编进壳前端产物）、再运行 `pnpm shell:stamp` 写入盖章，CI 的 `pnpm check:shell` 会检查进壳的代码变了而盖章没更新的情况。
 
 远程模式（备用，例如需要在 macOS 上完成的步骤）：
 
