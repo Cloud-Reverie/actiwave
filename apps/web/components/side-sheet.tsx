@@ -6,7 +6,7 @@ import {
   confirmDiscardChanges,
 } from "@/lib/unsaved-changes";
 import { Overlay } from "./overlay";
-import { DraftChangeContext } from "./draft-change";
+import { DraftChangeContext, DraftSettledContext } from "./draft-change";
 
 /**
  * 通用右侧滑出面板:第一行「标题 + ✕」,下方依次排业务控件(children)。
@@ -73,13 +73,15 @@ export function SideSheet({
           </button>
         </div>
         <DraftChangeContext.Provider value={() => setChanged(true)}>
-          <div
-            className="side-sheet-body"
-            onChangeCapture={() => setChanged(true)}
-            onInputCapture={() => setChanged(true)}
-          >
-            {children}
-          </div>
+          <DraftSettledContext.Provider value={() => setChanged(false)}>
+            <div
+              className="side-sheet-body"
+              onChangeCapture={() => setChanged(true)}
+              onInputCapture={() => setChanged(true)}
+            >
+              {children}
+            </div>
+          </DraftSettledContext.Provider>
         </DraftChangeContext.Provider>
       </div>
     </Overlay>

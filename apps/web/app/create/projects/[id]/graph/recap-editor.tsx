@@ -3,7 +3,7 @@
 /**
  * 章节结算编辑器(ADR-064 E3,设计稿「章节结算」):完成事件与「他人眼中的你」的评语。
  * 评语逐条编辑说话人、台词、条件与配音。单条件用选项出现条件同一个编辑器(ADR-057);
- * AI 起草出的组合条件(且、或、非)只显示读法,可以清掉重设。
+ * AI 起草出的组合条件(且、或、非)由条件编辑器只显示读法,可以清掉重设。
  * 改动落在章节面板的草稿里,点「保存章节」整体写入。配音按已保存的章节取台词(先保存),
  * 完成后自动采纳、写进草稿那一条(台词还是生成时那句才挂),再保存生效;台词改过的标「需要重新配音」,播放器不播。
  */
@@ -16,7 +16,7 @@ import { Select } from "@/components/select";
 import { AiDraftButton, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { waitAudioUrl } from "@/components/voice-picker";
 import { ConditionEditor } from "./condition-editor";
-import { chapterOrdinal, conditionText, isLeafCondition, quoteVoiceStatus, speakersWithoutFallback } from "./chapter-view";
+import { chapterOrdinal, conditionText, quoteVoiceStatus, speakersWithoutFallback } from "./chapter-view";
 
 const MAX_EVENT = 60;
 const MAX_QUOTE = 120;
@@ -128,6 +128,7 @@ export function RecapEditor({
   const characters = entities.filter((e) => e.type === "character");
   const bySlug = new Map(entities.map((e) => [e.slug, e]));
   const nameOf = (slug: string) => bySlug.get(slug)?.name ?? slug;
+  const entityName = (slug: string) => bySlug.get(slug)?.name;
   const voiceOf = (speaker: string) => {
     const v = bySlug.get(speaker)?.voice;
     return v && parseVoiceRef(v) ? v : null;
@@ -205,7 +206,7 @@ export function RecapEditor({
               <div key={i} className="ai-draft-field">
                 <span className="ai-draft-label">
                   {nameOf(q.speaker)}
-                  {q.condition ? ` · 当 ${conditionText(q.condition)}` : " · 兜底"}
+                  {q.condition ? ` · 当 ${conditionText(q.condition, entityName)}` : " · 兜底"}
                 </span>
                 <span className="ai-draft-value">{q.text}</span>
               </div>
@@ -271,22 +272,14 @@ export function RecapEditor({
                   />
                   <div className="recap-condition">
                     <span className="recap-condition-label">{r.q.condition ? "当" : "条件"}</span>
-                    {r.q.condition && !isLeafCondition(r.q.condition) ? (
-                      <span className="recap-condition-text">
-                        {conditionText(r.q.condition)}
-                        <button type="button" className="graph-btn ghost" title="去掉条件(这条变成兜底评语),可以再选变量重设" onClick={() => updateQuote(r.i, { condition: undefined })}>
-                          ✕
-                        </button>
-                      </span>
-                    ) : (
-                      <ConditionEditor
-                        value={r.q.condition}
-                        variables={variables}
-                        removeTitle="去掉条件(这条变成兜底评语)"
-                        addPlaceholder="不带条件(兜底);选变量加条件…"
-                        onChange={(condition: Condition | undefined) => updateQuote(r.i, { condition })}
-                      />
-                    )}
+                    <ConditionEditor
+                      value={r.q.condition}
+                      variables={variables}
+                      entityName={entityName}
+                      removeTitle="去掉条件(这条变成兜底评语)"
+                      addPlaceholder="不带条件(兜底);选变量加条件…"
+                      onChange={(condition: Condition | undefined) => updateQuote(r.i, { condition })}
+                    />
                   </div>
                   <div className="shot-voice-ops">
                     <span className="shot-voice-status">

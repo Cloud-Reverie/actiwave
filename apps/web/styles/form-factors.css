@@ -816,7 +816,8 @@
   flex-direction: column;
   gap: 2px;
 }
-.outline-edges button {
+/* 只管去向行本身;「添加去向」里的下拉与取消按钮有自己的样式,不能被铺满、去边框 */
+.outline-edges > li > button {
   min-height: 40px;
   width: 100%;
   border: 0;

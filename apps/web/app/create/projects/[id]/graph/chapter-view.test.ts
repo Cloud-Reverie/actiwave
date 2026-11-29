@@ -10,7 +10,6 @@ import {
   coverFrames,
   conditionText,
   dimmedNodes,
-  isLeafCondition,
   quoteVoiceStatus,
   speakersWithoutFallback,
   isBackward,
@@ -142,15 +141,18 @@ describe("章节视图(ADR-064 E2)", () => {
     expect(unassignedReachable(g, shots, [], [])).toEqual([]);
   });
 
-  it("条件读法:单条件、实体变量、且或非组合(嵌套加括号);只有单条件能用条件编辑器改", () => {
+  it("条件读法:单条件、实体变量、且或非组合(嵌套加括号);实体变量显示设定集名字", () => {
     expect(conditionText({ var: "trust", op: "gte", value: 1 })).toBe("trust ≥ 1");
     expect(conditionText({ var: "met", entity: "su", op: "eq", value: true })).toBe("su.met = true");
     expect(conditionText({ all: [{ var: "a", op: "gt", value: 0 }, { any: [{ var: "b", op: "eq", value: "x" }, { not: { var: "c", op: "lt", value: 2 } }] }] })).toBe(
       "a > 0 且 (b = x 或 非(c < 2))",
     );
-    expect(isLeafCondition({ var: "a", op: "eq", value: 1 })).toBe(true);
-    expect(isLeafCondition({ all: [] })).toBe(false);
-    expect(isLeafCondition(undefined)).toBe(false);
+    // 实体变量按设定集名字读;查不到名字的按 id
+    const names = (id: string): string | undefined => (id === "su" ? "苏小小" : undefined);
+    expect(conditionText({ var: "met", entity: "su", op: "eq", value: true }, names)).toBe("苏小小.met = true");
+    expect(conditionText({ all: [{ var: "met", entity: "su", op: "eq", value: true }, { var: "trust", entity: "ghost", op: "gte", value: 2 }] }, names)).toBe(
+      "苏小小.met = true 且 ghost.trust ≥ 2",
+    );
   });
 
   it("评语配音状态与兜底提醒:只有带条件评语的说话人要补一条不带条件的", () => {

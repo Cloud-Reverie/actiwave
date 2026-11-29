@@ -14,6 +14,7 @@ import { OutlineView } from "./outline-view";
  * 自动布局只整理纵向(y),横向(x)保留用户手调的列分配。
  */
 import {
+  useCreatorCodex,
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
@@ -135,6 +136,9 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data: project, isError: projectFailed, refetch: refetchProject } = useCreatorProject(id);
+  // 设定集名字:守卫里的实体变量显示人物名(康阿罗.trust)
+  const { data: codex } = useCreatorCodex(id);
+  const entityName = useCallback((slug: string) => codex?.entities.find((e) => e.slug === slug)?.name, [codex]);
   // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(
@@ -385,6 +389,22 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     setEditEdge(null);
     setSidePanel(null);
   }, [data, id, activeLine, localLayoutKey, nodeExtras]);
+
+  // 分镜摘要(标题、意图、章节、首帧、版本)不是画布的编辑状态:后台重取到新的就跟上。
+  // 回到本页时先用缓存初始化,重取的新数据若被丢掉,「改名与简介」会拿分镜页改前的意图和旧版本去保存(P-108)。
+  useEffect(() => {
+    if (!data || initializedLineRef.current !== activeLine) return;
+    shotsRef.current = data.shots;
+    setShots(data.shots);
+    const byId = new Map(data.shots.map((s) => [s.id, s]));
+    setNodes((ns) =>
+      ns.map((n) => {
+        const sid = (n.data as { shotId?: string } | undefined)?.shotId;
+        const s = sid ? byId.get(sid) : undefined;
+        return s ? { ...n, data: { ...n.data, title: s.title ?? sid, intent: s.intent ?? null, missing: false } } : n;
+      }),
+    );
+  }, [data, activeLine]);
 
   // ---------- 连线端点拖拽(ADR-023 抽象:按住连线抓离鼠标较近的端;纯点击 → 编辑面板) ----------
   const [edgeDrag, setEdgeDrag] = useState<{
@@ -898,20 +918,14 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const takeDropPos = useCallback(() => {
     const at = dropAtRef.current ?? viewportCenter();
     dropAtRef.current = null;
-    // 长卷插入点:落在插入点所在列;与已有分镜重叠时上下让开一行
-    if (splitRef.current) {
-      const x = Math.round(at.x / LAYER_GAP) * LAYER_GAP;
-      const taken = (y: number) => nodesRef.current.some((n) => Math.abs(n.position.x - x) < 160 && Math.abs(n.position.y - y) < 130);
-      for (let k = 0; k < 12; k++) {
-        const y = at.y + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SLOT_GAP;
-        if (!taken(y)) return { x, y };
-      }
-      return { x, y: at.y };
+    // 落在落点(长卷插入点或视口中心)所在列;与已有卡片重叠时上下交替让开,一行一行找空位
+    const x = Math.round(at.x / LAYER_GAP) * LAYER_GAP;
+    const taken = (y: number) => nodesRef.current.some((n) => Math.abs(n.position.x - x) < 160 && Math.abs(n.position.y - y) < 130);
+    for (let k = 0; k < 24; k++) {
+      const y = at.y + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * SLOT_GAP;
+      if (!taken(y)) return { x, y };
     }
-    return {
-      x: Math.round(at.x / LAYER_GAP) * LAYER_GAP,
-      y: at.y + (Math.random() * 120 - 60),
-    };
+    return { x, y: at.y };
   }, []);
 
   const addToGraph = useCallback(
@@ -959,7 +973,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   );
 
   const createShot = useCallback(
-    async (title: string, intent: string) => {
+    async (title: string, intent: string): Promise<boolean> => {
       setCreatingShot(true);
       try {
         const s = await api.creatorCreateShot(id, {
@@ -969,8 +983,10 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         shotsRef.current = [...shotsRef.current, s]; // 同步镜像:addToGraph 立即可读
         setShots(shotsRef.current);
         addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
+        return true;
       } catch (err) {
         setSaveError(`分镜创建失败:${(err as Error).message}`);
+        return false;
       } finally {
         setCreatingShot(false);
       }
@@ -980,7 +996,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
 
   /** 添加结局:结局 = 完整分镜(同构化),快速创建一行结局分镜并挂为 ending 节点 */
   const createEnding = useCallback(
-    async (title: string) => {
+    async (title: string): Promise<boolean> => {
       setCreatingEnding(true);
       try {
         const s = await api.creatorCreateShot(id, { title, intent: "结局" });
@@ -990,8 +1006,10 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           { id: genId("n"), kind: "ending", shot: s.id },
           takeDropPos(),
         );
+        return true;
       } catch (err) {
         setSaveError(`结局创建失败:${(err as Error).message}`);
+        return false;
       } finally {
         setCreatingEnding(false);
       }
@@ -1438,7 +1456,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                         <button
                           type="button"
                           className="graph-btn"
-                          title="剧情回廊的底图(ADR-063 C9)"
+                          title="剧情回廊的底图:玩家在回廊里看到的这条线的画卷背景"
                           onClick={() => setSidePanel("backdrop")}
                         >
                           🖼 画卷背景
@@ -1447,7 +1465,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                           type="button"
                           className={`graph-btn${sidePanel === "chapters" ? " active" : ""}`}
                           aria-pressed={sidePanel === "chapters"}
-                          title="作品的章节(ADR-064):各条线共用"
+                          title="作品的章节:各条线共用,在这里分章、写章节结算"
                           onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
                         >
                           📑 章节
@@ -1615,6 +1633,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   }
                   onDelete={deleteNode}
                   chapterOf={chapterMarks}
+                  choiceLines={data?.choiceLines}
                 />
                 <div className="outline-savebar">
                   <span>{dirty ? "有未保存的结构修改" : "结构已保存"}</span>
@@ -1756,6 +1775,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   label={panelEdge.edge.label ?? ""}
                   guard={panelEdge.edge.guard}
                   variables={variables}
+                  entityName={entityName}
                   onPatch={(patch) => patchEdge(editEdge!, patch)}
                   onDelete={() => {
                     deleteEdgeKeys(new Set([editEdge!]));

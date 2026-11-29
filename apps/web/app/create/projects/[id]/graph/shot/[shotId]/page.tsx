@@ -8,6 +8,7 @@
  * 表头加号加一拍(默认行),行尾 ✕ 删拍(挂选择卡的拍不让删);「自动布局」重排各段并整图入屏。
  */
 import { ConditionEditor } from "../../condition-editor";
+import { varLabel, type EntityName } from "../../chapter-view";
 import {
   useCreatorAssetFiles,
   useCreatorAssetVideo,
@@ -16,7 +17,10 @@ import {
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorShot,
+  useCreatorStorylines,
+  creatorProjectsQueryRoot,
 } from "@actiwave/api/react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { ConflictReview } from "@/components/conflict-review";
 import { AUDIO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { api } from "@actiwave/api/client";
@@ -28,7 +32,6 @@ import {
   MENTION_RE,
   ShotSize,
   choiceWarnings,
-  displayVar,
   extractMentions,
   reachableShots,
   validateShotChoices,
@@ -290,7 +293,7 @@ function ChoiceCardNode({ data }: NodeProps) {
 
 /** 变量卡(派生视图,ADR-023):从选择卡 effects 扫描生成,不落库;展示声明与当前效果计数 */
 function VarCardNode({ data }: NodeProps) {
-  const d = data as { decl: VariableDecl };
+  const d = data as { decl: VariableDecl; label: string };
   return (
     <div
       className="canvas-node var-card"
@@ -301,7 +304,7 @@ function VarCardNode({ data }: NodeProps) {
     >
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">变量</span>
-      <h4>@{displayVar(d.decl.entity, d.decl.key)}</h4>
+      <h4>@{d.label}</h4>
       {d.decl.description?.trim() && (
         <p className="canvas-node-body">{d.decl.description}</p>
       )}
@@ -519,8 +522,28 @@ function ShotEditor() {
   const variables = project?.variables ?? [];
   /** goto 目标候选:项目全部分镜(含结局分镜;排除自身在面板里标灰提示) */
   const gotoTargets = graphData?.shots ?? [];
-  /** 当前剧情流的图(缺省主线,与 graphData 同一份缓存):判断是不是结局分镜、列关键选择候选 */
-  const { data: lineGraph } = useCreatorProjectGraph(id, search.get("storyline") ?? undefined);
+  /**
+   * 当前剧情流:地址带了就用;没带(从首帧墙、路径表等处直接打开)时按各线的图找这一幕在哪条线里是结局,
+   * 否则结局分镜的结局信息与「结局后不出本章结算」不显示。都不是结局时缺省主线。
+   */
+  const qc = useQueryClient();
+  const requestedLine = search.get("storyline");
+  const { data: lineList } = useCreatorStorylines(id);
+  const lineProbes = useQueries({
+    queries: requestedLine
+      ? []
+      : (lineList?.storylines ?? []).map((l) => ({
+          queryKey: [...creatorProjectsQueryRoot, id, "graph", l.slug],
+          queryFn: () => api.creatorProjectGraph(id, l.slug),
+          refetchOnWindowFocus: false,
+        })),
+  });
+  const endingLine = requestedLine
+    ? null
+    : ((lineList?.storylines ?? []).find((_, i) => lineProbes[i]?.data?.graph?.nodes.some((n) => n.kind === "ending" && n.shot === shotId))?.slug ?? null);
+  const storyline = requestedLine ?? endingLine ?? undefined;
+  /** 当前剧情流的图(与 graphData 同一份缓存):判断是不是结局分镜、列关键选择候选 */
+  const { data: lineGraph } = useCreatorProjectGraph(id, storyline);
   /** 结局信息的关键选择候选(ADR-063):本线从开始可达、有选择卡的分镜;不是结局分镜时为 null */
   const endingTargets = useMemo(() => {
     const graph = lineGraph?.graph;
@@ -574,6 +597,8 @@ function ShotEditor() {
     }
     return m;
   }, [entities]);
+  /** 实体变量显示人物名(康阿罗.trust),不露设定集 id */
+  const entityName = useCallback<EntityName>((slug) => entityIndex.get(slug)?.name, [entityIndex]);
 
   useEffect(() => {
     if (!data || initializedRef.current) return;
@@ -877,7 +902,7 @@ function ShotEditor() {
           }),
         ),
         ...varCards.map((v, i) =>
-          mk(`var:${v.id}`, "varCard", { decl: v.decl }),
+          mk(`var:${v.id}`, "varCard", { decl: v.decl, label: varLabel(v.decl.entity, v.decl.key, entityName) }),
         ),
       ];
     });
@@ -885,6 +910,7 @@ function ShotEditor() {
     activeChoices,
     referenced,
     entityIndex,
+    entityName,
     anchoredBeatIds,
     beatRowOf,
     choiceWarnMap,
@@ -1089,12 +1115,14 @@ function ShotEditor() {
       });
       revisionRef.current = saved.revision;
       lastSavedRef.current = structuredClone(d);
+      // 分支图的分镜摘要(标题、意图、版本)跟着刷新:回到分支图时「改名与简介」不能拿旧的覆盖
+      void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "graph"] });
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "保存失败,请重试");
     } finally {
       setSaving(false);
     }
-  }, [draft, contentDirty, id, shotId]);
+  }, [draft, contentDirty, id, shotId, qc]);
 
   const discard = useCallback(() => {
     const origin = lastSavedRef.current;
@@ -1194,7 +1222,7 @@ function ShotEditor() {
           onVideo={setBeatVideo}
           onCanvas={() => setCanvasView(true)}
           error={errorContent}
-          storyline={search.get("storyline")}
+          storyline={storyline ?? null}
         />
       )}
       <div className={`graph-canvas${canvasView ? "" : " canvas-dormant"}`}>
@@ -1317,9 +1345,10 @@ function ShotEditor() {
                 chapterTitle={chapterTitleOf(project, draft.chapter)}
                 effects={draft.effects ?? []}
                 variables={variables}
+                entityName={entityName}
                 projectId={id}
                 shotId={shotId}
-                storyline={search.get("storyline") ?? "main"}
+                storyline={storyline ?? "main"}
                 bgmAssetId={draft.bgm?.asset?.assetId ?? null}
                 busy={saving}
                 onCommit={commitInfo}
@@ -1358,7 +1387,7 @@ function ShotEditor() {
               <ShotEchoPanel
                 projectId={id}
                 shotSlug={shotId}
-                storyline={search.get("storyline") ?? "main"}
+                storyline={storyline ?? "main"}
                 echoes={draft.echoes ?? []}
                 dirty={Boolean(contentDirty)}
                 entities={entities}
@@ -1408,6 +1437,7 @@ function ShotEditor() {
                     projectId={id}
                     beats={draft.beats}
                     variables={variables}
+                    entityName={entityName}
                     shots={gotoTargets}
                     selfShotId={draft.id}
                     onPreview={setChoicePreview}
@@ -1484,10 +1514,12 @@ function effectsInvalid(effects: VarEffect[], variables: VariableDecl[]): boolea
 function EffectListEditor({
   effects,
   variables,
+  entityName,
   onChange,
 }: {
   effects: VarEffect[];
   variables: VariableDecl[];
+  entityName?: EntityName;
   onChange: (effects: VarEffect[]) => void;
 }) {
   const patch = (index: number, next: Partial<VarEffect>) =>
@@ -1522,7 +1554,7 @@ function EffectListEditor({
               }}
               options={variables.map((v) => ({
                 value: `${v.entity ?? ""}.${v.key}`,
-                label: `@${displayVar(v.entity, v.key)}(${v.type})`,
+                label: `@${varLabel(v.entity, v.key, entityName)}(${v.type})`,
               }))}
             />
             <Select<"set" | "add">
@@ -1588,6 +1620,7 @@ function ChoiceControls({
   projectId,
   beats,
   variables,
+  entityName,
   shots,
   selfShotId,
   onCommit,
@@ -1599,6 +1632,7 @@ function ChoiceControls({
   /** 草稿里的拍:待机画面从这里挑片段(C8) */
   beats: Beat[];
   variables: VariableDecl[];
+  entityName: EntityName;
   shots: { id: string; title: string | null }[];
   selfShotId: string;
   onCommit: (card: ChoiceCard) => void;
@@ -1682,6 +1716,7 @@ function ChoiceControls({
           <EffectListEditor
             effects={opt.effects}
             variables={variables}
+            entityName={entityName}
             onChange={(effects) => patchOption(opt.id, { effects })}
           />
           <div className="graph-panel-field">
@@ -1689,6 +1724,7 @@ function ChoiceControls({
             <ConditionEditor
               value={opt.condition}
               variables={variables}
+              entityName={entityName}
               addPlaceholder="选择变量,满足时才可选…"
               removeTitle="移除条件(总是可选)"
               onChange={(condition) =>
@@ -1886,6 +1922,7 @@ function ShotInfoControls({
   chapterTitle,
   effects: initEffects,
   variables,
+  entityName,
   projectId,
   shotId,
   storyline,
@@ -1903,6 +1940,7 @@ function ShotInfoControls({
   chapterTitle: string | null;
   effects: VarEffect[];
   variables: VariableDecl[];
+  entityName: EntityName;
   projectId: string;
   shotId: string;
   /** 当前剧情流(关键选择候选只看这条流里的选法) */
@@ -2021,7 +2059,7 @@ function ShotInfoControls({
       ) : null}
       <div className="graph-panel-field">
         进入本镜时
-        <EffectListEditor effects={effects} variables={variables} onChange={setEffects} />
+        <EffectListEditor effects={effects} variables={variables} entityName={entityName} onChange={setEffects} />
         <p className="graph-panel-hint dim">
           玩家每次进入本镜都会按序执行这些效果,先于第 1 拍。
         </p>

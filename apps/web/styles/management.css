@@ -1141,6 +1141,7 @@ tr.beat-anchored td.beat-anchor-cell {
   min-width: 0;
 }
 .recap-condition > .graph-guard-row,
+.recap-condition > .graph-guard-compound,
 .recap-condition > .graph-panel-hint {
   flex: 1;
   min-width: 0;
@@ -1150,19 +1151,6 @@ tr.beat-anchored td.beat-anchor-cell {
   flex: none;
   font-size: 12px;
   color: var(--ink-dim);
-}
-.recap-condition-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ink);
-}
-.recap-condition-text > button {
-  flex: none;
-  width: auto;
 }
 .recap-warn {
   margin: 0;

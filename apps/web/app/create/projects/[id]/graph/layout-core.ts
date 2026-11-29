@@ -305,3 +305,41 @@ export function toFlowNodes(
 export function genId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
+
+// ---------- 大纲视图 ----------
+
+type OutlineNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
+
+/**
+ * 大纲的顺序:从「开始」按连线与选项跳转(选择线)广度优先;都连不到的节点归「未接入」。
+ * 只靠选项跳到的分镜(没有连线进来)也算接入。
+ */
+export function outlineOrder(graph: Graph, choiceLines: ReadonlyArray<{ fromShot: string; toShot: string }> = []) {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const start = graph.nodes.find((n) => n.kind === "start");
+  const seen = new Set<string>();
+  const order: GraphNode[] = [];
+  const queue = start ? [start.id] : [];
+  while (queue.length) {
+    const nid = queue.shift()!;
+    if (seen.has(nid)) continue;
+    seen.add(nid);
+    const n = byId.get(nid);
+    if (!n) continue;
+    order.push(n);
+    for (const e of graph.edges) if (e.from === nid && !seen.has(e.to)) queue.push(e.to);
+    if (n.kind === "shot") {
+      for (const l of choiceLines) {
+        if (l.fromShot !== n.shot) continue;
+        for (const m of graph.nodes) if (m.kind !== "start" && m.shot === l.toShot && !seen.has(m.id)) queue.push(m.id);
+      }
+    }
+  }
+  const reached = order.filter((n): n is OutlineNode => n.kind !== "start");
+  return {
+    start,
+    ordered: reached.filter((n) => n.kind === "shot"),
+    ending: reached.filter((n) => n.kind === "ending"),
+    orphan: graph.nodes.filter((n): n is OutlineNode => n.kind !== "start" && !seen.has(n.id)),
+  };
+}

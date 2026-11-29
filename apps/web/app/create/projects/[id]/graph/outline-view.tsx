@@ -4,13 +4,15 @@ import { useMemo, useState } from "react";
 import type { Graph, GraphNode } from "@actiwave/dsl";
 import type { ShotSummary } from "@actiwave/api";
 import { Select } from "@/components/select";
+import { outlineOrder } from "./layout-core";
 
 type ContentNode = Extract<GraphNode, { kind: "shot" | "ending" }>;
+const NO_LINES: Array<{ fromShot: string; toShot: string }> = [];
 
 /**
  * 剧情分支的大纲视图(ADR-052):手机竖屏的默认视图,其它档位可切换。
  * 与画布共用同一份编辑副本与保存协议——这里只读 graph,改动全部回调给分支图页面。
- * 顺序:从「开始」按连线广度优先;连不到的节点放在最后「未接入」。
+ * 顺序:从「开始」按连线与选项跳转(选择线)广度优先;都连不到的节点放在最后「未接入」。
  */
 export function OutlineView({
   graph,
@@ -23,9 +25,12 @@ export function OutlineView({
   onConnect,
   onDelete,
   chapterOf,
+  choiceLines = NO_LINES,
 }: {
   graph: Graph;
   shots: ShotSummary[];
+  /** 选项跳转(goto)派生的选择线:只靠选项跳到的分镜也算接入,不进「未接入」 */
+  choiceLines?: Array<{ fromShot: string; toShot: string }>;
   /** 与 graph.edges 下标一一对应的稳定键(连线编辑面板用) */
   edgeKeys: string[];
   nodeTitle: (nodeId: string) => string;
@@ -41,31 +46,7 @@ export function OutlineView({
   const [menu, setMenu] = useState<string | null>(null);
   const intentOf = useMemo(() => new Map(shots.map((s) => [s.id, s.intent])), [shots]);
 
-  const { start, ordered, ending, orphan } = useMemo(() => {
-    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-    const start = graph.nodes.find((n) => n.kind === "start");
-    const seen = new Set<string>();
-    const order: GraphNode[] = [];
-    const queue = start ? [start.id] : [];
-    while (queue.length) {
-      const nid = queue.shift()!;
-      if (seen.has(nid)) continue;
-      seen.add(nid);
-      const n = byId.get(nid);
-      if (!n) continue;
-      order.push(n);
-      for (const e of graph.edges) if (e.from === nid && !seen.has(e.to)) queue.push(e.to);
-    }
-    const reached = order.filter((n): n is ContentNode => n.kind !== "start");
-    return {
-      start,
-      ordered: reached.filter((n) => n.kind === "shot"),
-      ending: reached.filter((n) => n.kind === "ending"),
-      orphan: graph.nodes.filter(
-        (n): n is ContentNode => n.kind !== "start" && !seen.has(n.id),
-      ),
-    };
-  }, [graph]);
+  const { start, ordered, ending, orphan } = useMemo(() => outlineOrder(graph, choiceLines), [graph, choiceLines]);
 
   const outgoing = (nid: string) =>
     graph.edges

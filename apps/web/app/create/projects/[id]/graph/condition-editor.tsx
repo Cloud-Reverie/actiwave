@@ -2,10 +2,13 @@
 
 /**
  * 单条件编辑器:变量 / 算子 / 值,值的控件跟随变量声明的类型。
- * 守卫边(ADR-016)与选项出现条件(ADR-057)共用;组合条件(且/或/非)仍未开放。
+ * 守卫边(ADR-016)、选项出现条件(ADR-057)与结算评语条件(ADR-064)共用。
+ * 组合条件(且/或/非,来自导入或 AI 起草)不能在这里改:只显示读法,可以清掉重设。
+ * 实体变量显示人物名(康阿罗.trust),不露设定集 id。
  */
 import type { Condition, VariableDecl } from "@actiwave/dsl";
 import { Select } from "@/components/select";
+import { conditionText, varLabel, type EntityName } from "./chapter-view";
 
 export const OPS_BY_TYPE: Record<string, Array<{ value: string; text: string }>> = {
   number: [
@@ -30,7 +33,7 @@ type Leaf = Condition & { var: string };
 type Op = NonNullable<Condition["op"]>;
 
 const declId = (v: { entity?: string; key: string }) => `${v.entity ?? ""}.${v.key}`;
-const declLabel = (v: VariableDecl) => (v.entity ? `${v.entity}.${v.key}` : v.key);
+const declLabel = (v: VariableDecl, entityName?: EntityName) => varLabel(v.entity, v.key, entityName);
 
 export function ConditionEditor({
   value,
@@ -38,6 +41,7 @@ export function ConditionEditor({
   onChange,
   removeTitle,
   addPlaceholder = "选择变量添加条件…",
+  entityName,
 }: {
   value: Condition | undefined;
   variables: VariableDecl[];
@@ -45,6 +49,8 @@ export function ConditionEditor({
   /** ✕ 按钮的说明(移除后语义因场景而异) */
   removeTitle: string;
   addPlaceholder?: string;
+  /** 设定集 id → 名字;不传时实体变量显示 id */
+  entityName?: EntityName;
 }) {
   const leaf = value?.var ? (value as Leaf) : undefined;
   const decl = leaf ? variables.find((v) => declId(v) === declId({ entity: leaf.entity, key: leaf.var })) : undefined;
@@ -60,6 +66,17 @@ export function ConditionEditor({
   };
   const patch = (p: Partial<Leaf>) => leaf && onChange({ ...leaf, ...p } as Leaf);
 
+  if (value && !leaf) {
+    return (
+      <div className="graph-guard-compound">
+        <span>{conditionText(value, entityName)}</span>
+        <button type="button" className="graph-btn ghost" title={`${removeTitle};组合条件在这里改不了,清掉后可以再选变量重设`} onClick={() => onChange(undefined)}>
+          ✕
+        </button>
+      </div>
+    );
+  }
+
   if (!leaf) {
     if (variables.length === 0) return <p className="graph-panel-hint">作品还没有声明变量,先在作品详情里添加。</p>;
     return (
@@ -68,7 +85,7 @@ export function ConditionEditor({
           value=""
           placeholder={addPlaceholder}
           onChange={(id) => id && pick(id)}
-          options={variables.map((v) => ({ value: declId(v), label: `${declLabel(v)}(${v.type})` }))}
+          options={variables.map((v) => ({ value: declId(v), label: `${declLabel(v, entityName)}(${v.type})` }))}
         />
       </div>
     );
@@ -79,7 +96,7 @@ export function ConditionEditor({
       <Select
         value={declId({ entity: leaf.entity, key: leaf.var })}
         onChange={pick}
-        options={variables.map((v) => ({ value: declId(v), label: declLabel(v) }))}
+        options={variables.map((v) => ({ value: declId(v), label: declLabel(v, entityName) }))}
       />
       <Select<Op>
         value={leaf.op ?? "eq"}

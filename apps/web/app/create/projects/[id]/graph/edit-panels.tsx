@@ -7,7 +7,8 @@
 import type { GraphHistoryItem, ShotSummary } from "@actiwave/api";
 import type { Chapter, Condition, VariableDecl } from "@actiwave/dsl";
 import { Select } from "@/components/select";
-import { chapterLabel } from "./chapter-view";
+import { useDraftSettled } from "@/components/draft-change";
+import { chapterLabel, type EntityName } from "./chapter-view";
 import { ConditionEditor } from "./condition-editor";
 import { useState } from "react";
 
@@ -24,10 +25,18 @@ export function ShotControls({
   usedShotIds: Set<string>;
   busy: boolean;
   onPickShot: (s: ShotSummary) => void;
-  onCreateShot: (title: string, intent: string) => void;
+  /** 创建成功返回 true:清空输入,面板关闭时不再确认放弃 */
+  onCreateShot: (title: string, intent: string) => Promise<boolean>;
 }) {
   const [title, setTitle] = useState("");
   const [intent, setIntent] = useState("");
+  const settled = useDraftSettled();
+  const create = async () => {
+    if (!(await onCreateShot(title.trim(), intent.trim()))) return;
+    setTitle("");
+    setIntent("");
+    settled();
+  };
   const available = shots.filter((s) => !usedShotIds.has(s.id));
   return (
     <>
@@ -59,7 +68,7 @@ export function ShotControls({
           type="button"
           className="graph-btn primary"
           disabled={busy || !title.trim()}
-          onClick={() => onCreateShot(title.trim(), intent.trim())}
+          onClick={() => void create()}
         >
           {busy ? "创建中…" : "创建并添加"}
         </button>
@@ -197,13 +206,16 @@ export function EndingControls({
   onSubmit,
 }: {
   busy?: boolean;
-  onSubmit: (title: string) => void;
+  /** 添加成功返回 true:清空输入支持连续添加,面板关闭时不再确认放弃;关面板由页面层负责 */
+  onSubmit: (title: string) => Promise<boolean>;
 }) {
   const [title, setTitle] = useState("");
-  const submit = () => {
+  const settled = useDraftSettled();
+  const submit = async () => {
     if (!title.trim() || busy) return;
-    onSubmit(title.trim());
-    setTitle(""); // 清空支持连续添加;关面板由页面层负责
+    if (!(await onSubmit(title.trim()))) return;
+    setTitle("");
+    settled();
   };
   return (
     <>
@@ -214,10 +226,10 @@ export function EndingControls({
         value={title}
         maxLength={100}
         onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && submit()}
+        onKeyDown={(e) => e.key === "Enter" && void submit()}
       />
       <div className="graph-panel-actions">
-        <button type="button" className="graph-btn primary" disabled={!title.trim() || busy} onClick={submit}>
+        <button type="button" className="graph-btn primary" disabled={!title.trim() || busy} onClick={() => void submit()}>
           {busy ? "添加中…" : "添加"}
         </button>
       </div>
@@ -232,6 +244,7 @@ export function EdgeEditPanel({
   label,
   guard,
   variables,
+  entityName,
   onPatch,
   onDelete,
   onClose,
@@ -241,6 +254,7 @@ export function EdgeEditPanel({
   label: string;
   guard: Condition | undefined;
   variables: VariableDecl[];
+  entityName?: EntityName;
   onPatch: (patch: { label?: string; guard?: Condition }) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -268,6 +282,7 @@ export function EdgeEditPanel({
         <ConditionEditor
           value={guard}
           variables={variables}
+          entityName={entityName}
           onChange={(next) => onPatch({ guard: next })}
           removeTitle="移除守卫(变为无条件兜底边)"
         />

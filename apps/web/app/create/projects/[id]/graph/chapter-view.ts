@@ -209,16 +209,22 @@ export function unassignedReachable(
 
 const OP_TEXT: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤" };
 
-/** 条件的读法(结算评语、AI 草稿预览):trust ≥ 1、ent_su.met = true;组合写成「且」「或」「非」 */
-export function conditionText(cond: Condition): string {
-  if (cond.all) return cond.all.map((c) => (c.any ? `(${conditionText(c)})` : conditionText(c))).join(" 且 ");
-  if (cond.any) return cond.any.map((c) => (c.all ? `(${conditionText(c)})` : conditionText(c))).join(" 或 ");
-  if (cond.not) return `非(${conditionText(cond.not)})`;
-  return `${displayVar(cond.entity, cond.var ?? "?")} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
+/** 设定集 id → 名字;查不到返回 undefined(按 id 显示) */
+export type EntityName = (id: string) => string | undefined;
+
+/** 变量的显示名:实体变量写设定集名字(康阿罗.trust),查不到名字时按 id */
+export const varLabel = (entity: string | undefined, key: string, entityName?: EntityName): string =>
+  displayVar(entity ? (entityName?.(entity) ?? entity) : undefined, key);
+
+/** 条件的读法(结算评语、AI 草稿预览、组合守卫):trust ≥ 1、苏小小.met = true;组合写成「且」「或」「非」 */
+export function conditionText(cond: Condition, entityName?: EntityName): string {
+  const sub = (c: Condition) => conditionText(c, entityName);
+  if (cond.all) return cond.all.map((c) => (c.any ? `(${sub(c)})` : sub(c))).join(" 且 ");
+  if (cond.any) return cond.any.map((c) => (c.all ? `(${sub(c)})` : sub(c))).join(" 或 ");
+  if (cond.not) return `非(${sub(cond.not)})`;
+  return `${varLabel(cond.entity, cond.var ?? "?", entityName)} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
 }
 
-/** 单条件(变量、算子、值)才能用条件编辑器改;组合条件只显示读法,可以清掉重设 */
-export const isLeafCondition = (cond: Condition | undefined): boolean => !!cond?.var;
 
 /** 一条评语的配音状态:有配音且台词没改过 = done;台词改过 = stale(播放器不播,ADR-058) */
 export function quoteVoiceStatus(quote: RecapQuote): "done" | "stale" | "none" {
