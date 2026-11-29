@@ -79,7 +79,14 @@ jobs:
           npm install --prefix $pw --no-save --no-audit --no-fund playwright-core@1.65.1 | Out-Null
           Copy-Item apps/shell/scripts/play-check.mjs $pw
           Remove-Item "$env:APPDATA/ai.actiwave.player/selftest" -ErrorAction SilentlyContinue
+          # 自检那次的 WebView2 浏览器进程可能还活着;新启动会复用它,调试端口参数就不生效
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep 2
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          # 同一参数也按 exe 名写进 WebView2 的注册表覆盖项,环境变量没被采纳时兜底
+          $key = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name (Split-Path $env:EXE -Leaf) -Value "--remote-debugging-port=9222" -Force | Out-Null
           $p = Start-Process $env:EXE -PassThru
           Start-Sleep 12
           # 整屏截图:确认窗口真的画出来了(标题栏是作品名)
@@ -88,6 +95,7 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$env:RUNNER_TEMP/out/desktop.png")
+          try { (Invoke-WebRequest http://127.0.0.1:9222/json/version -TimeoutSec 5).Content } catch { "调试端口未开:$($_.Exception.Message)" }
           node "$pw/play-check.mjs" --cdp http://127.0.0.1:9222 --out "$env:RUNNER_TEMP/out/play" --character "$env:CHARACTER" --route "$env:ROUTE" --minutes 15
           $code = $LASTEXITCODE
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

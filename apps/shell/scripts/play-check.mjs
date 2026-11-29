@@ -51,8 +51,10 @@ const playingVideos = (page) =>
       .map((v) => decodeURIComponent(v.currentSrc).split("/").pop()),
   );
 
+/** 90 秒内连不上调试端口就报错（端口没开时不必干等到总时限） */
 async function connect() {
   const endpoint = args.cdp ?? "http://127.0.0.1:9222";
+  const until = Math.min(deadline, Date.now() + 90_000);
   for (;;) {
     try {
       const browser = await chromium.connectOverCDP(endpoint);
@@ -63,7 +65,7 @@ async function connect() {
       }
       throw new Error("连上了但没有页面");
     } catch (e) {
-      if (Date.now() > deadline) throw e;
+      if (Date.now() > until) throw e;
       await sleep(1000);
     }
   }
@@ -93,7 +95,7 @@ async function main() {
       log("选角", args.character);
     }
   }
-  const claim = page.getByRole("button", { name: /^(领取身份|Claim)/ });
+  const claim = page.getByRole("button", { name: /^(领取身份|Take this role)$/ });
   if (await visible(claim, 6000)) {
     report.checks.identityCard = true;
     await shot(page, "identity");
@@ -183,7 +185,7 @@ async function main() {
   await shot(page, "ending");
   log("结局页", { hint: report.checks.endingHint, buttons: report.checks.endingButtons });
 
-  const listen = page.getByRole("button", { name: /^(聆听回响|Hear the echoes)$/ });
+  const listen = page.getByRole("button", { name: /^(聆听回响|Echoes)$/ });
   if (await visible(listen)) {
     await listen.click();
     await sleep(1500);
