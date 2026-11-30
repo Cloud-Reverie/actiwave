@@ -343,9 +343,6 @@ importers:
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(@opentelemetry/api@1.10.0)(pg@8.23.0)(postgres@3.4.9)
-      drizzle-zod:
-        specifier: ^0.8.3
-        version: 0.8.3(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(pg@8.23.0)(postgres@3.4.9))(zod@4.5.4)
       zod:
         specifier: ^4.0.0
         version: 4.5.4
@@ -359,6 +356,9 @@ importers:
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.18
+      drizzle-zod:
+        specifier: ^0.8.3
+        version: 0.8.3(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(pg@8.23.0)(postgres@3.4.9))(zod@4.5.4)
       react:
         specifier: ^19.0.0
         version: 19.2.8

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { EXPORT_TARGET_VALUES, PLAY_EVENT_TYPE_VALUES, PLAY_PLATFORM_VALUES } from "@actiwave/db";
+import { EXPORT_TARGET_VALUES, PLAY_EVENT_TYPE_VALUES, PLAY_PLATFORM_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 /**

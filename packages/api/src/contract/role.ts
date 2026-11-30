@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ROLE_VALUES } from "@actiwave/db";
+import { ROLE_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint, type EndpointDef } from "./common";
 import { RoleKeySchema } from "./user";
 

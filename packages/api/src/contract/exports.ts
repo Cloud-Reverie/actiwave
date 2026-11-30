@@ -1,6 +1,6 @@
 /** 导出契约(ADR-034 构建域):server 入队秒回,builder worker 异步构建,前端轮询到终态拿产物 */
 import { z } from "zod";
-import { EXPORT_STATUS_VALUES, EXPORT_TARGET_VALUES } from "@actiwave/db";
+import { EXPORT_STATUS_VALUES, EXPORT_TARGET_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint } from "./common";
 
 export const ExportStatusSchema = z.enum(EXPORT_STATUS_VALUES);

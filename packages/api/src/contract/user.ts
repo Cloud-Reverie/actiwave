@@ -1,7 +1,8 @@
-import { createSelectSchema } from "drizzle-zod";
 import type { InferSelectModel } from "drizzle-orm";
-import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES, users } from "@actiwave/db";
+import type { users } from "@actiwave/db";
+import { GENDER_VALUES, ROLE_VALUES, USER_STATUS_VALUES } from "@actiwave/db/enums";
 import { z } from "zod";
+import { publicUserColumns } from "./table-views.gen";
 import {
   defineEndpoint,
   createFilteredSchema,
@@ -46,25 +47,21 @@ export const UsernameSchema = z
 // ---------- 响应模型 ----------
 
 /**
- * 对外暴露的用户视图:存储行剥掉内部字段,roles 来自 user_roles 关联(service 拼装)。
- * 运行时 schema 用 drizzle-zod 从表派生(存储改列名/可空性,这里运行/编译期即报错)。
- * ⚠️ 类型必须走 InferSelectModel + Omit 的「惰性别名」并显式注解 schema:
+ * 对外暴露的用户视图:白名单,只列允许发给前端的列(ADR-066),roles 来自 user_roles 关联(service 拼装)。
+ * 给 users 表加列默认不外露;要外露时这里、src/derive/table-views.ts 与 server 的 toPublicUser 一起加。
+ * 取自表的列由 drizzle-zod 在构建期派生(src/derive/table-views.ts → table-views.gen.ts,P-115):
+ * 存储改列名/可空性时,派生测试与这里的类型注解都会报错;运行时不加载表定义。
+ * ⚠️ 类型必须走 InferSelectModel + Pick 的「惰性别名」并显式注解 schema:
  * TS 对「const = 复杂表达式」的声明发射会急切求值 drizzle-zod 的条件类型并劣化成
  * ZodType<Buffer>(实测,见 pitfalls.md P-11),别名则原样发射、消费方编译期才解析。
  * 请求 DTO(Register/Login/UpdateMe)不派生:那是接口策略,不是表的镜像。
  */
-export type PublicUser = Omit<
+export type PublicUser = Pick<
   InferSelectModel<typeof users>,
-  "passwordHash" | "email" | "createdAt" | "updatedAt"
+  "id" | "username" | "nickname" | "avatarUrl" | "gender" | "status" | "loginFailures" | "lockedUntil"
 > & { roles: string[] };
 
-export const PublicUserSchema: z.ZodType<PublicUser> = createSelectSchema(users)
-  .omit({
-    passwordHash: true,
-    email: true,
-    createdAt: true,
-    updatedAt: true,
-  })
+export const PublicUserSchema: z.ZodType<PublicUser> = publicUserColumns
   // 时间列经 JSON 变 ISO 字符串,而 drizzle-zod 派生 z.date():preprocess 归一回 Date
   // (锁定用户的 lockedUntil 有值时才触发,admin 本人恒 null 故登录路径此前未暴露)
   .extend({

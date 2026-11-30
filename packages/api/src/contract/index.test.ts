@@ -77,6 +77,13 @@ describe("响应模型", () => {
     expect(parsed).not.toHaveProperty("passwordHash");
   });
 
+  it("对外用户视图是白名单:表里新加的列与邮箱不进视图(ADR-066)", () => {
+    const parsed = PublicUserSchema.parse({ ...validUser, email: "a@example.com", internalNote: "仅服务端" });
+    expect(Object.keys(parsed).sort()).toEqual(
+      ["avatarUrl", "gender", "id", "lockedUntil", "loginFailures", "nickname", "roles", "status", "username"],
+    );
+  });
+
   it("AuthResultSchema 校验 token 结构", () => {
     const ok = AuthResultSchema.safeParse({
       user: validUser,

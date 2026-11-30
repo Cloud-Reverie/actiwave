@@ -3,7 +3,7 @@
  * 网站与 App 共用;App 经 /api/* 访问,登录态为 Bearer 令牌。
  */
 import { z } from "zod";
-import { REPORT_REASON_VALUES, REPORT_STATUS_VALUES } from "@actiwave/db";
+import { REPORT_REASON_VALUES, REPORT_STATUS_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint, type EndpointDef } from "./common";
 
 // ---------- 云存档 ----------

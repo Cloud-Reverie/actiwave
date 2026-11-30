@@ -3,7 +3,7 @@ import {
   CODEX_ENTITY_TYPE_VALUES,
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
-} from "@actiwave/db";
+} from "@actiwave/db/enums";
 import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";

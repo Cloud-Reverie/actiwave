@@ -1,6 +1,8 @@
 /**
  * 枚举值的唯一源头:DB pgEnum 与 API zod 契约都从这里展开。
  * (readonly tuple:pgEnum 展开成可变元组,z.enum 直接吃 readonly)
+ * 本文件零依赖,单独作为 `@actiwave/db/enums` 出口:契约(会打进浏览器与导出 App)只从这里取值,
+ * 不要从包根取,包根同一个模块里还有全部表定义(P-115)。
  */
 export const GENDER_VALUES = [
   "male",

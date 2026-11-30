@@ -47,7 +47,7 @@ pnpm dev                                     # 并行启动 server :3001、web :
 ## 代码约定
 
 - 端口：server 3001，web 3002。
-- 数据模型单源在 `packages/db`：先写表定义，再由 `@actiwave/api` 用 drizzle-zod 派生响应 schema。
+- 数据模型单源在 `packages/db`：先写表定义，再派生响应 schema。契约要用的列写进 `packages/api/src/derive/table-views.ts`（drizzle-zod），运行 `pnpm --filter @actiwave/api test -u` 生成 `src/contract/table-views.gen.ts`，契约引用生成文件再 extend。契约会打进浏览器和导出 App：运行时只从 `@actiwave/db/enums` 取枚举值，表定义只能 `import type`，`check:shell` 会拦（ADR-066、P-115）。对外视图用 `pick` 白名单列出允许的列，不用 `omit` 排除，服务端出口函数（如 `toPublicUser`）也逐字段列出。
 - API 契约单源在 `packages/api`，前后端共用。
 - `packages/dsl`、`packages/runtime-core` 保持纯 TS，不引入框架依赖。
 - git：main 分支，提交信息用 conventional commits（`feat:`、`fix:`、`docs:`、`chore:`）。远端为 GitHub `Cloud-Reverie/actiwave`（Gitee 已于 2026-11-22 停用）。

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { CasbinService } from "../src/common/casbin/casbin.service";
@@ -113,6 +113,30 @@ describe("注册 / 登录 / me 全流程(e2e)", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ id: userId, username, roles: ["user"] });
+  });
+
+  it("对外用户视图是白名单:用户行里多出来的列不会发出去(ADR-066)", async () => {
+    // 模拟以后给 users 表加了一列内部字段:仓储返回的行多一个 internalNote,对外响应里不能有它
+    const repo = app.get(UsersRepository);
+    const findById = repo.findById.bind(repo);
+    const spy = vi.spyOn(repo, "findById").mockImplementation(async (id) => {
+      const row = await findById(id);
+      return row && ({ ...row, internalNote: "仅服务端" } as typeof row);
+    });
+    try {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/users/me",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(spy).toHaveBeenCalled();
+      expect(Object.keys(res.json()).sort()).toEqual(
+        ["avatarUrl", "gender", "id", "lockedUntil", "loginFailures", "nickname", "roles", "status", "username"],
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("can 自查(ADR-012):普通用户 /admin=false;授予 admin 后经继承=true", async () => {

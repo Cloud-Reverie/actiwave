@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-114),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-115),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -40,6 +40,7 @@
 | P-58 | 数据库、迁移与契约 | MENTION_RE 截断集缺全角标点 | 现行 |
 | P-66 | 数据库、迁移与契约 | 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位 | 现行 |
 | P-67 | 数据库、迁移与契约 | 原始 Drizzle SQL 参数没有列编码器 | 现行 |
+| P-115 | 数据库、迁移与契约 | 契约在运行时从表定义派生、从 `@actiwave/db` 包根取枚举:浏览器与导出 App 的产物带着全部服务端表结构,只改服务端的表也让壳的指纹变化 | 已修复:取自表的列改在构建期派生(ADR-066),枚举走零依赖出口,`check:shell` 扫产物(2026-11-29) |
 | P-32 | 任务队列(pg-boss) | pg-boss v10:未 createQueue 的队列 send 静默返回 null | 现行 |
 | P-53 | 任务队列(pg-boss) | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务 | 现行 |
 | P-64 | 任务队列(pg-boss) | pg-boss v10 共用 Drizzle 事务的参数编码 | 现行 |
@@ -280,7 +281,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 根因:导出 = 通用壳 + 注入 content/(ADR-047),壳里的 `runtime-core` / `runtime-react` 是发布 Shell Release 时编译进去的。壳 0.1.0 发布于 2026-11-20,对白配音(ADR-058)是 11-25 加的。之前的文档只写「改了 `apps/shell` 才重发壳」,播放器包的改动不会触发。
 - 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
 - 补充(2026-11-29):顺序必须是先升版本号、再构建、再盖章。壳前端把 `tauri.conf.json` 的版本编进产物(`__APP_VERSION__`),先 `pnpm build` 后升版本再盖章,盖的是旧版本产物的指纹,本地 `check:shell` 能过,CI 重新构建后对不上(0.3.11 第一次推送就这样失败)。`shell:stamp` 现在发现产物里没有当前版本号时直接拒绝。
-- 补充(2026-11-29,P-114):壳经 `@actiwave/api` 把 `@actiwave/db` 的表定义也打进了产物,只改服务端的表(如加一列)也会让指纹变化。这类改动玩家看不到,用 `--same-version` 重新盖章。
+- 补充(2026-11-29,P-114 → P-115):P-114 时发现壳经 `@actiwave/api` 把 `@actiwave/db` 的表定义打进了产物,只改服务端的表(如加一列)也会让指纹变化。P-115 已把表定义切出壳产物:现在只改服务端的表,壳的产物和指纹都不变。改了契约用到的列(`packages/api/src/derive/table-views.ts` 里列出的,如 `users` 的对外字段)仍会改变指纹,这类改动通常玩家看不到,确认后用 `--same-version`。
 #### P-95 · tsup watch 启动时清空 dist,本地 `pnpm dev` 偶发起不来(2026-11-26)
 - 现象:`./scripts/run.sh --action=restart` 后 server 与 web 60 秒未就绪,日志里 `@actiwave/api:build` 报找不到 `@actiwave/dsl` 的类型、`runtime-react` 找不到 `@actiwave/theme`。重跑有时好有时不好。
 - 根因:`turbo run dev` 里上游包的 `tsup --watch`(持续任务)与下游包的 `build` 同时进行;各包 tsup 配置 `clean: true`,watch 一启动就先清空自己的 dist,下游此刻去读类型就失败。
@@ -366,6 +367,20 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 现象:在《上元灯楼·改编》的分镜页点「用定场图当首帧」,首帧区一直显示「生成中」,不报错也不结束。原作同样操作正常。
 - 根因:发布源快照里图组的 `provenance.items` 只记 `slot` / `ext`,有意不带每个槽位的生成提示词(不把原作者的提示词交给改编者);改编按快照重写成 `{ slot, ext, storageKey }`。资产信息接口(`infoOf`)和任务列表把 `it.prompt` 原样输出成 `undefined`,创作端 `AssetItemSchema` 要求 `prompt: string`,`creatorGetAsset` 解析抛错,轮询拿不到结果,页面把「还没拿到资产信息」当成生成中。
 - 对策:服务端输出图组槽位时 `prompt` 缺省为空串(资产信息与任务列表两处),已经改编出来的作品不用迁移;`itemsOf` 的类型标成可选,漏掉的输出点由类型检查拦住。集成测试 `imageset-partial-adopt` 覆盖改编形状。以后快照有意删掉的字段,读它的接口都要按可缺处理。
+
+#### P-115 · 契约在运行时从表定义派生,浏览器与导出 App 的产物带着全部服务端表结构(2026-11-29)
+- 现象:只给服务端的表 `c_generation_executions` 加一列(P-114),通用壳的 `check:shell` 指纹就变了。壳前端产物 1,023,461 字节,搜得到全部 35 张表的表名、60 个 `c_` 开头的表名与索引名,以及 drizzle 运行时;网页端每个页面(包括登录页)首屏都加载的客户端块里也有同样的内容。
+- 根因有两层。
+  - 契约在运行时用 drizzle-zod 从表派生 schema(`createSelectSchema(users)` 等 9 处)。`api` 客户端解析登录等响应要用 `PublicUserSchema`,于是 `users` 表对象、drizzle-orm 的列类和 drizzle-zod 都进了浏览器。
+  - 契约从 `@actiwave/db` 包根取枚举值,而包根产物里枚举和全部表定义在同一个模块,`pgTable(...)` 是打包器摇不掉的调用,取一个枚举就带上全部表。只改 import 不够:实测改完枚举来源,产物一个字节没少。
+  - 附带:drizzle-zod 把整个 `z` 命名空间当值传(`factory?.zodInstance ?? z`),zod 的 40 多种语言包全部留在产物里。
+- 对策:
+  - 取自表的列改在构建期派生(ADR-066),ADR-007 的「响应 schema 用 drizzle-zod 从表派生」不变。`packages/api/src/derive/table-views.ts` 用 drizzle-zod 写出各契约要的列,测试把结果印成 `src/contract/table-views.gen.ts`(提交进库),契约只引用生成文件再 extend。
+  - 表定义或 `table-views.ts` 变了,`pnpm --filter @actiwave/api test` 失败(生成文件对不上,`PublicUser` 等类型注解也会报错),运行 `pnpm --filter @actiwave/api test -u` 重新生成。
+  - 契约运行时只从新出口 `@actiwave/db/enums`(零依赖)取枚举值,表定义只能 `import type`。drizzle-zod 改为 `@actiwave/api` 的开发依赖。
+  - 对外视图用白名单(ADR-066):对外用户视图改为 `pick` 只列 8 列,`PublicUser` 改为 `Pick<…>`,服务端出口 `toPublicUser` 本来就是逐字段列出。原来的 `omit` 写法下,给 `users` 加一列会让 `toPublicUser` 的类型检查报「缺字段」,顺手补上就外露了;现在加列什么都不会坏,也不会发出去。`auth-users.e2e` 给用户行多塞一列,断言 `/users/me` 的响应里没有它。
+  - 守卫:`check:shell` 与 `shell:stamp` 先扫壳前端产物,搜到任一带下划线的表名(取自 `packages/db/src` 的 `pgTable("…")`)或 drizzle 的表标记就失败。`users`、`roles` 这种单个词不查:网页端的查询键 `["admin","users"]` 就会误报,真有表定义打进来时 drizzle 的表标记一定在。
+- 结果:壳产物 1,023,461 → 686,062 字节,表名与 drizzle 标记 0 处(zod 从约 348 KB 降到约 89 KB)。网页端用到 api 客户端的页面首屏 JS(gzip)各少约 86 kB,如登录页 303 → 217 kB、首页 292 → 206 kB、游玩页 355 → 269 kB,客户端块里也不再有表定义。只改服务端的表时壳产物不变,改契约用到的列仍会让派生测试失败、壳的指纹变化。
 
 ### 任务队列(pg-boss)
 
