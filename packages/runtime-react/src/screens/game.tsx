@@ -13,6 +13,7 @@ import { SelectScreen } from "./select";
 import { afterPaint, Backdrop, BLACK_MS, CodexIcon, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
 import { NewBadge } from "./badge";
 import { Subtitle } from "./subtitle";
+import { EMPTY_STAGE, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
 
 /**
  * 游戏画面：选角 / 拍 / 选择卡。舞台（背景、拍视频双缓冲、立绘、黑场、HUD）各版式共用；
@@ -71,7 +72,9 @@ export function GameScreen({
   // 视频拍播完自动接续;无视频拍按分镜时长定时走(上限 8s);选择卡永远停下等玩家。
   const beatCmd = view.kind === "beat" && view.cmd.type === "RENDER_BEAT" ? view.cmd : null;
   const beatVideo = beatCmd?.videoUrl;
-  const videoKey = beatVideo ?? "";
+  // 每进入一拍是一次新的播放(P-116):同一条视频再次成为当前拍也要从头播,换拍的各项重置都按它,不按视频地址
+  const playId = beatCmd ? playIdOf(beatCmd) : null;
+  const current: BeatPlay | null = playId !== null && beatVideo ? { play: playId, url: beatVideo } : null;
   const [videoDone, setVideoDone] = useState(!beatVideo);
   // 受限 autoplay 环境(嵌入式浏览器/iOS 低电量等)会把无手势自动播放强制暂停在 0 帧,
   // 届时放行点击推进(自动连播停住,降级手动模式);正常环境视频 500ms 内已起播,不会触发。
@@ -79,38 +82,22 @@ export function GameScreen({
   useEffect(() => {
     setVideoDone(!beatVideo);
     setStalled(false);
-  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
+  }, [playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
 
-  // ---- 视频双缓冲(A/B 槽):当前拍显示在 active 槽,下一拍 fetch 为 Blob 预载到另一槽,交叉淡化换拍 ----
+  // ---- 视频双缓冲(A/B 槽,./video-stage):当前拍显示在 active 槽,新一拍放进另一槽,载好后交叉淡化换拍;下一拍 fetch 为 Blob 预载 ----
   // 播放一律靠 autoPlay 属性原生触发(本环境的 Chromium 对无手势 JS play() 会强制暂停),翻转后以 load() kick。
   const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
   const blobMap = useRef<Map<string, string>>(new Map()); // 原始 url → objectURL
   const blobFetching = useRef<Set<string>>(new Set());
   const [blobTick, setBlobTick] = useState(0);
-  const [buffer, setBuffer] = useState<{
-    slots: [{ url: string } | null, { url: string } | null];
-    active: 0 | 1;
-    /** 想切到但尚未就绪的槽(就绪后翻 active;期间旧画面继续显示,不落黑底) */
-    pending?: 0 | 1;
-  }>({ slots: [null, null], active: 0 });
+  const [buffer, setBuffer] = useState<VideoStage>(EMPTY_STAGE);
   const srcOf = (url: string) => blobMap.current.get(url) ?? url;
 
-  // 新拍到来:把当前拍视频安排进槽。命中预载槽 → 就绪立即切,未就绪挂 pending;
-  // 未预载 → 占用非活跃槽(旧画面保持显示)并 pending,等 onCanPlay。
+  // 新拍到来:当前拍视频放进非活跃槽(新元素,从头加载;旧画面保持显示)并挂 pending,等 onCanPlay 再翻转
   useEffect(() => {
-    if (!beatVideo) return;
-    setBuffer((b) => {
-      if (b.slots[b.active]?.url === beatVideo) return b; // 同拍重渲染
-      const other = (b.active === 0 ? 1 : 0) as 0 | 1;
-      if (b.slots[other]?.url === beatVideo) {
-        const el = videoRefs.current[other];
-        return el && el.readyState >= 2 ? { slots: b.slots, active: other, pending: undefined } : { ...b, pending: other };
-      }
-      const slots: [{ url: string } | null, { url: string } | null] = [...b.slots];
-      slots[other] = { url: beatVideo };
-      return { slots, active: b.active, pending: other };
-    });
-  }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
+    if (!current) return;
+    setBuffer((b) => stageBeat(b, current));
+  }, [playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即安排
 
   // 预载下一拍(fetch 为 Blob,换拍即秒开)/背景图(引擎纯读路由;选择卡与结局处 peek 为 null)
   // 待机画面(ADR-063 C8):锚定拍播放时就预载它的片段;选择卡一弹出状态就变,这些不随换拍作废,只在卸载时丢
@@ -143,27 +130,21 @@ export function GameScreen({
     return () => {
       cancelled.v = true;
     };
-  }, [videoKey, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
+  }, [playId, engineState]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍/状态变化即预取
 
   // Blob 就绪后无需改槽:槽内统一存原始 url(kick/翻转匹配才稳定),
   // 渲染层 src={srcOf(slot.url)} 在 blobTick 驱动的重渲染中自动升级为 blob 秒载。
 
   // pending 槽就绪 → 翻转 active(交叉淡化由 opacity transition 完成)
-  const handleCanPlay = (i: 0 | 1) => {
-    setBuffer((b) => {
-      if (b.pending !== i) return b;
-      return { slots: b.slots, active: i, pending: undefined };
-    });
-  };
+  const handleCanPlay = (i: 0 | 1, play: number) => setBuffer((b) => stageReady(b, i, play));
 
   // 翻转/换拍后 kick:对承载当前拍却还没播的 active 槽置 autoplay 并 load() 重载,原生自动开播。
   // (React 对已挂载元素的 autoPlay property 更新不写 DOM,必须手动置位;load 算法末尾按 flag 自动播放)
   useEffect(() => {
     if (view.kind !== "beat") return; // choices 等待时保持停帧
     const el = videoRefs.current[buffer.active];
-    const url = buffer.slots[buffer.active]?.url;
-    if (!el || !url || url !== beatVideo) return;
-    if (!el.paused || el.currentTime > 0.1 || el.ended) return; // 已在播/已播过
+    if (!el || !servesPlay(buffer, buffer.active, current)) return; // 新元素还没载好,画面仍是上一拍
+    if (!el.paused || el.currentTime > 0.1 || el.ended) return; // 这次播放已在播/已播完(元素只属于这一次播放)
     el.autoplay = true;
     el.load();
     // 停摆看门狗:起播被环境拒绝(仍停 0 帧)则放行点击,避免受限政策下卡死在这一拍
@@ -238,7 +219,7 @@ export function GameScreen({
       if (voice && !voice.paused) voice.pause();
       return;
     }
-    if (video && beatVideo && !videoDone && video.paused && video.currentTime > 0) video.play().catch(() => undefined);
+    if (video && servesPlay(buffer, buffer.active, current) && !videoDone && video.paused && video.currentTime > 0) video.play().catch(() => undefined);
     if (voice && !voiceDone && voice.paused && voice.currentSrc) voice.play().catch(() => undefined);
   }, [halted]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在暂停状态切换时动作
 
@@ -294,7 +275,7 @@ export function GameScreen({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const video = beatVideo && !videoDone ? videoRefs.current[buffer.active] : null;
+      const video = !videoDone && servesPlay(buffer, buffer.active, current) ? videoRefs.current[buffer.active] : null;
       const action = gameKeyAction(e, { view: view.kind, suspended, targetTag: target?.tagName, editable: target?.isContentEditable, video: !!video, clickable: keyState.current.clickable });
       if (!action) return;
       e.preventDefault();
@@ -349,9 +330,10 @@ export function GameScreen({
         {buffer.slots.map((slot, i) => {
             if (!slot) return null;
             const isActive = i === buffer.active;
+            const slotIndex = i as 0 | 1;
             return (
               <video
-                key={i}
+                key={slotKey(slotIndex, slot)}
                 ref={(el) => {
                   videoRefs.current[i] = el;
                   // React 不写 muted attribute(只写 property),而 Chromium autoplay 政策按
@@ -364,12 +346,12 @@ export function GameScreen({
                 playsInline
                 preload="auto"
                 style={{ ...s.bgVideo, opacity: isActive ? 1 : 0, zIndex: isActive ? 2 : 1 }}
-                onCanPlay={() => handleCanPlay(i as 0 | 1)}
+                onCanPlay={() => handleCanPlay(slotIndex, slot.play)}
                 onEnded={() => {
-                  if (isActive && slot.url === visualVideo) setVideoDone(true);
+                  if (servesPlay(buffer, slotIndex, current)) setVideoDone(true);
                 }}
                 onError={() => {
-                  if (isActive && slot.url === visualVideo) setVideoDone(true); // 加载失败也放行,不卡玩家
+                  if (servesPlay(buffer, slotIndex, current)) setVideoDone(true); // 加载失败也放行,不卡玩家
                 }}
               />
             );
