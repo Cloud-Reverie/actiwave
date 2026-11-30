@@ -15,7 +15,7 @@ import {
   type PlayProgress,
   type PlayShot,
 } from "@actiwave/runtime-core";
-import { EMPTY_STAGE, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
+import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
 
 /**
  * 拍视频双缓冲槽：同一条视频再次成为当前拍（ADR-050 允许多个拍引用同一条视频）时要从头播，播完照常往下走。
@@ -107,9 +107,16 @@ function caravan(): PlayBundle {
 interface FakeVideo {
   play: number;
   loaded: boolean;
+  failed: boolean;
   playing: boolean;
   ended: boolean;
   time: number;
+}
+
+/** 网络状况：broken 里的地址加载失败（触发 error）；hung 里的地址一直挂着，既不就绪也不报错 */
+interface Network {
+  broken?: string[];
+  hung?: string[];
 }
 
 /**
@@ -118,10 +125,14 @@ interface FakeVideo {
  * - 待翻转的槽载完：stageReady
  * - kick：活跃槽承载这次播放、元素还没开播 → 从头播
  * - ended：活跃槽承载这次播放 → videoDone，自动连播往下走
+ * - error：承载这次播放的槽（活跃或待翻转）→ videoDone（P-117）
+ * - 久载不出：这次播放还没显示出来、也没放行 → 到点放行点击（P-117）
  */
-function videoLayer() {
+function videoLayer(network: Network = {}) {
   let stage: VideoStage = EMPTY_STAGE;
   const els = new Map<string, FakeVideo>();
+  const broken = new Set(network.broken ?? []);
+  const hung = new Set(network.hung ?? []);
   let current: BeatPlay | null = null;
   let done = true;
   const el = (i: 0 | 1) => {
@@ -129,7 +140,7 @@ function videoLayer() {
     if (!slot) return null;
     const key = `${slotKey(i, slot)}|${slot.url}`; // 同一元素换了 src，浏览器也会重新加载
     let v = els.get(key);
-    if (!v) els.set(key, (v = { play: slot.play, loaded: false, playing: false, ended: false, time: 0 }));
+    if (!v) els.set(key, (v = { play: slot.play, loaded: false, failed: false, playing: false, ended: false, time: 0 }));
     return v;
   };
   const settle = () => {
@@ -137,7 +148,15 @@ function videoLayer() {
       const p = stage.pending;
       if (p !== undefined) {
         const v = el(p)!;
-        if (!v.loaded) {
+        const url = stage.slots[p]!.url;
+        if (hung.has(url)) {
+          // 挂着：什么事件都不来
+        } else if (broken.has(url)) {
+          if (!v.failed) {
+            v.failed = true;
+            if (holdsPlay(stage, p, current)) done = true;
+          }
+        } else if (!v.loaded) {
           v.loaded = true;
           stage = stageReady(stage, p, v.play);
         }
@@ -158,6 +177,15 @@ function videoLayer() {
     },
     /** 画面上（活跃槽）的元素：已载入就有画面 */
     picture: () => el(stage.active),
+    /** 这一拍的视频还没显示出来、也没放行：等够时间就放行点击 */
+    waiting(): boolean {
+      settle();
+      return awaitsPlay(stage, current) && !done;
+    },
+    /** 网络恢复：挂着的地址能载了 */
+    arrive(url: string) {
+      hung.delete(url);
+    },
     /** 等这一拍的视频播到结尾；返回这一拍有没有放行，以及播的是哪次进入的元素 */
     playToEnd(): { done: boolean; play?: number } {
       settle();
@@ -174,9 +202,9 @@ function videoLayer() {
 }
 
 /** 照 ActiwavePlayer 驱动引擎：自动连播（视频播完才推进）、记进度、结局页「去关键选择处」从回放点接着玩 */
-function session(bundle: PlayBundle) {
+function session(bundle: PlayBundle, network: Network = {}) {
   let progress: PlayProgress = emptyProgress();
-  let layer = videoLayer();
+  let layer = videoLayer(network);
   let state: EngineState;
   let cmd: EngineCommand | undefined;
   const take = (next: { state: EngineState; commands: EngineCommand[] }) => {
@@ -210,6 +238,20 @@ function session(bundle: PlayBundle) {
       send({ type: "ADVANCE" });
       return at;
     },
+    /** 当前拍的视频加载失败：这一拍照样放行、画面留在上一拍，然后自动推进；没放行或换了画面就抛错 */
+    fails(): string {
+      if (cmd?.type !== "RENDER_BEAT") throw new Error(`应在播一拍，实际 ${cmd?.type}`);
+      const at = `${cmd.shot}#${cmd.beatIndex}`;
+      const before = layer.picture();
+      if (!layer.playToEnd().done) throw new Error(`卡在 ${at}（${cmd.videoUrl}）`);
+      if (layer.picture() !== before) throw new Error(`${at} 的视频加载失败，画面却换了`);
+      send({ type: "ADVANCE" });
+      return at;
+    },
+    /** 玩家点击推进（只在放行点击时才点得动，这里由用例先确认 waiting） */
+    tap() {
+      send({ type: "ADVANCE" });
+    },
     pick(optionId: string) {
       if (cmd?.type !== "SHOW_CHOICES") throw new Error(`应停在选择卡，实际 ${cmd?.type}`);
       send({ type: "SELECT_OPTION", optionId });
@@ -221,7 +263,7 @@ function session(bundle: PlayBundle) {
       const cp = hint ? checkpointFor(progress, bundle, hint) : null;
       const restored = cp ? deserialize(serialize(cp), bundle) : null;
       if (!restored) throw new Error("没有关键选择的回放点");
-      if (remount) layer = videoLayer();
+      if (remount) layer = videoLayer(network);
       take(restored);
     },
   };
@@ -283,6 +325,65 @@ describe("同一条视频再次成为当前拍：从头播，播完照常往下�
     expect(before).toMatchObject({ loaded: true, ended: true });
     expect(s.watch()).toBe("dock#1");
     expect(s.layer.picture()).not.toBe(before);
+  });
+});
+
+describe("这一拍的视频载不出来：不把玩家困住（P-117）", () => {
+  it("待翻转的新元素加载失败：这一拍照样放行，画面留在上一拍；下一拍照常换新元素播", () => {
+    const s = session(caravan(), { broken: [ASK] });
+    expect(s.watch()).toBe("hub#0");
+    s.pick("star");
+    expect(s.fails()).toBe("star#0");
+    expect(s.watch()).toBe("star#1");
+    s.pick("camp");
+    expect(s.fails()).toBe("camp#0");
+    expect(s.watch()).toBe("camp#1");
+    expect(s.cmd?.type).toBe("SHOW_CHOICES");
+  });
+
+  it("开局第一拍就加载失败（两个槽都空着）：同样放行", () => {
+    const s = session(caravan(), { broken: [OPEN] });
+    expect(s.fails()).toBe("hub#0");
+    expect(s.cmd?.type).toBe("SHOW_CHOICES");
+    s.pick("star");
+    expect([s.watch(), s.watch()]).toEqual(["star#0", "star#1"]);
+  });
+
+  it("新元素久载不出、也不报错：自动连播不跳过，但放行点击；点过去后下一拍照常播", () => {
+    const s = session(caravan(), { hung: [ASK] });
+    expect(s.watch()).toBe("hub#0");
+    s.pick("star");
+    expect(() => s.watch()).toThrow("卡在 star#0");
+    expect(s.layer.waiting()).toBe(true);
+    s.tap();
+    expect(s.layer.waiting()).toBe(false);
+    expect(s.watch()).toBe("star#1");
+  });
+
+  it("久载不出的视频后来载好了：照常翻转、从头播，不再放行点击", () => {
+    const s = session(caravan(), { hung: [ASK] });
+    expect(s.watch()).toBe("hub#0");
+    s.pick("star");
+    expect(s.layer.waiting()).toBe(true);
+    s.layer.arrive(ASK);
+    expect(s.layer.waiting()).toBe(false);
+    expect([s.watch(), s.watch()]).toEqual(["star#0", "star#1"]);
+  });
+
+  it("holdsPlay 认活跃槽和待翻转的槽，不认上一拍的元素；awaitsPlay 在这次播放显示出来之前都为真", () => {
+    const X = (play: number): BeatPlay => ({ play, url: "/v/x.mp4" });
+    expect(awaitsPlay(EMPTY_STAGE, X(1))).toBe(true); // 还没安排进槽
+    const shown = stageReady(stageBeat(EMPTY_STAGE, X(1)), 1, 1);
+    expect(holdsPlay(shown, 1, X(1))).toBe(true);
+    expect(awaitsPlay(shown, X(1))).toBe(false);
+    const next = stageBeat(shown, X(2)); // 第 2 次播放在槽 0 里加载，槽 1 还显示着第 1 次
+    expect(servesPlay(next, 0, X(2))).toBe(false);
+    expect(holdsPlay(next, 0, X(2))).toBe(true);
+    expect(holdsPlay(next, 1, X(2))).toBe(false); // 上一拍的元素迟到的 error 不放行这一拍
+    expect(awaitsPlay(next, X(2))).toBe(true);
+    expect(awaitsPlay(stageReady(next, 0, 2), X(2))).toBe(false);
+    expect(holdsPlay(next, 0, null)).toBe(false);
+    expect(awaitsPlay(next, null)).toBe(false);
   });
 });
 

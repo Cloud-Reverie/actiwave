@@ -21,6 +21,8 @@ import { GraphicsSheet } from "./sheet";
  * - backdrop=chapter：在 backdrop=line 之上第一章另有画卷背景（ADR-064 E7，借未来科技的全景），配合 recap 使用；分章画卷优先用本章的
  * - idle=1|2：第一张选择卡带待机画面（C8）；1 是一段 1～3 秒循环，2 是 1～3 秒与 4 秒到结尾两段轮换。
  *   视频先现生成（tmp/ 不进仓库）：ffmpeg -f lavfi -i testsrc2=size=640x360:rate=24:duration=6 -pix_fmt yuv420p -c:v libx264 lab/tmp/idle.mp4
+ * - video=ok|broken|hung：三拍都挂视频（同上面的 lab/tmp/idle.mp4）。ok 是三拍同一条（复用视频每拍从头播，P-116）；
+ *   broken 是第二拍的地址不存在，hung 是第二拍的地址永远不回应（加载失败或久载不出时不把玩家困住，P-117）
  * - player=title:poster,choices:row：播放器版式覆盖项（写进主题的 player；需要同时指定主题）。
  *   列出的取值在试衣间里临时登记为已实现（markPlayerReady），便于预览开发中的版式；真实发布仍受就绪闸门约束
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
@@ -63,7 +65,7 @@ function memoryStorage(): SaveStorage {
   };
 }
 
-const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1" });
+const base = labBundle({ theme, spoiler, cast: params.get("cast") === "1", endingInfo: params.get("ending") === "info", codex, codexLabels: params.get("labels") === "1", echoes: params.get("echo") === "1", idle: params.get("idle") === "1" ? 1 : params.get("idle") === "2" ? 2 : undefined, lineBackdrop: params.get("backdrop") === "line", chapterBackdrop: params.get("backdrop") === "chapter", recap: params.get("recap") === "voice" ? "voice" : params.get("recap") === "text" ? "text" : undefined, nameCard: params.get("namecard") === "1", video: (["ok", "broken", "hung"] as const).find((v) => v === params.get("video")) });
 /** 纹样包全景：试衣间把 packages/theme/assets 当静态目录（vite publicDir），地址形如 /<包>/<版本>/<相对路径>；真实发布包里是对象存储地址 */
 function labSkin(spec: ThemeSpec) {
   const normalized = normalizeTheme(spec);

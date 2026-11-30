@@ -132,8 +132,13 @@ function toneWav(ms: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; chapterBackdrop?: boolean; recap?: "voice" | "text"; nameCard?: boolean } = {}): PlayBundle {
+export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["spoiler"]; cast?: boolean; endingInfo?: boolean; codex?: boolean | "live"; codexLabels?: boolean; echoes?: boolean; idle?: 1 | 2; lineBackdrop?: boolean; chapterBackdrop?: boolean; recap?: "voice" | "text"; nameCard?: boolean; video?: "ok" | "broken" | "hung" } = {}): PlayBundle {
   const live = options.codex === "live";
+  // 拍视频（?video=ok|broken|hung）：三拍都挂视频，b1 与 b3 是同一条（P-116）；b2 是同一条、不存在的地址、或永远不回应的地址（P-117）。
+  // lab/tmp/idle.mp4 由 ffmpeg 现生成（见 main.tsx 说明），不进仓库
+  const clip = "/tmp/idle.mp4";
+  const video = (url: string) => (options.video ? { videoUrl: url } : {});
+  const second = options.video === "broken" ? "/tmp/missing.mp4" : options.video === "hung" ? "/__hang.mp4" : clip;
   // 章节结算（ADR-064 E5，?recap=voice|text）：s1、endB 归第一章，s2、endA 归第二章；
   // s1 选「随她上楼」跨章出第一章结算，走到 endA 后点「继续」出第二章结算。voice 时苏绾的评语有配音
   const recap = options.recap;
@@ -241,10 +246,13 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
         summary: "上元夜，你按信上说的来到宫门外。",
         thumbUrl: thumb("#1a1630", "#e8a74a"),
         beats: [
-          beat("b1", live ? "@palace 前灯火通明，上元夜守卫换岗的间隙，一道人影从侧门闪出。" : "@palace 前灯火通明，守卫换岗的间隙，一道人影从侧门闪出。"),
-          beat("b2", live ? "@palace @su @token 苏绾压低声音，把一块腰牌塞进你手里。" : "@palace @su 苏绾压低声音。", [
-            { speaker: "苏绾", text: "信是我写的。灯楼上有人在等你，可你得先想好，要不要跟我走。" },
-          ]),
+          { ...beat("b1", live ? "@palace 前灯火通明，上元夜守卫换岗的间隙，一道人影从侧门闪出。" : "@palace 前灯火通明，守卫换岗的间隙，一道人影从侧门闪出。"), ...video(clip) },
+          {
+            ...beat("b2", live ? "@palace @su @token 苏绾压低声音，把一块腰牌塞进你手里。" : "@palace @su 苏绾压低声音。", [
+              { speaker: "苏绾", text: "信是我写的。灯楼上有人在等你，可你得先想好，要不要跟我走。" },
+            ]),
+            ...video(second),
+          },
         ],
         choices: [
           {
@@ -283,6 +291,7 @@ export function labBundle(options: { theme?: ThemeSpec; spoiler?: PlayGallery["s
             ]),
             // 人名题卡（ADR-063 C6，?namecard=1）：林照在这一拍亮题卡，回看也亮
             ...(options.nameCard ? { card: { entity: "lin", title: "金吾卫中郎将·等信人" } } : {}),
+            ...video(clip),
           },
         ],
         choices: [],

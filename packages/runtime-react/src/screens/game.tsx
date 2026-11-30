@@ -13,7 +13,10 @@ import { SelectScreen } from "./select";
 import { afterPaint, Backdrop, BLACK_MS, CodexIcon, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
 import { NewBadge } from "./badge";
 import { Subtitle } from "./subtitle";
-import { EMPTY_STAGE, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
+import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
+
+/** 新一拍的视频这么久还没载出来（网络挂起时既没有 canplay 也没有 error），就放行点击（P-117） */
+const LOAD_WAIT_MS = 8000;
 
 /**
  * 游戏画面：选角 / 拍 / 选择卡。舞台（背景、拍视频双缓冲、立绘、黑场、HUD）各版式共用；
@@ -79,9 +82,15 @@ export function GameScreen({
   // 受限 autoplay 环境(嵌入式浏览器/iOS 低电量等)会把无手势自动播放强制暂停在 0 帧,
   // 届时放行点击推进(自动连播停住,降级手动模式);正常环境视频 500ms 内已起播,不会触发。
   const [stalled, setStalled] = useState(false);
+  // 这一拍的视频加载或解码失败(P-117):放行,并按没有视频的拍计时,不让台词一闪而过
+  const [videoFailed, setVideoFailed] = useState(false);
+  // 这一拍的视频久载不出(P-117):只放行点击,不自动跳过
+  const [loadSlow, setLoadSlow] = useState(false);
   useEffect(() => {
     setVideoDone(!beatVideo);
     setStalled(false);
+    setVideoFailed(false);
+    setLoadSlow(false);
   }, [playId]); // eslint-disable-line react-hooks/exhaustive-deps -- 换拍即重置
 
   // ---- 视频双缓冲(A/B 槽,./video-stage):当前拍显示在 active 槽,新一拍放进另一槽,载好后交叉淡化换拍;下一拍 fetch 为 Blob 预载 ----
@@ -159,6 +168,14 @@ export function GameScreen({
     const el = videoRefs.current[other];
     if (el && !el.paused) el.pause();
   });
+  // 新元素迟迟载不出来(P-117):到点放行点击,不把玩家困在这一拍。随后载好照常翻转开播,那时不再放行
+  const awaiting = awaitsPlay(buffer, current) && !videoDone;
+  useEffect(() => {
+    if (!awaiting) return;
+    const timer = setTimeout(() => setLoadSlow(true), LOAD_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [playId, awaiting]);
+  const loadStuck = loadSlow && awaiting;
 
   // ---- 逐行配音(ADR-058):换拍后按顺序播本拍有配音的行;播完(或失败)才算本拍语音结束 ----
   const voiceRef = useRef<HTMLAudioElement | null>(null);
@@ -229,7 +246,7 @@ export function GameScreen({
     if (!voiceDone) return; // 配音没念完,等它
     const beat = bundle.shots[beatCmd.shot]?.beats[beatCmd.beatIndex];
     // 有配音的拍:念完留 600ms 呼吸;视频拍仅留淡入间隙,衔接靠预载
-    const waitMs = voiceQueue.length > 0 ? 600 : beatVideo ? 120 : Math.min(beat?.durationMs ?? 3000, 8000);
+    const waitMs = voiceQueue.length > 0 ? 600 : beatVideo && !videoFailed ? 120 : Math.min(beat?.durationMs ?? 3000, 8000);
     const timer = setTimeout(onAdvance, waitMs);
     return () => clearTimeout(timer);
   }); // 无 deps:每次渲染重排计时,view/state 变化自然重置
@@ -309,12 +326,12 @@ export function GameScreen({
   const { cmd } = view; // beat | choices
   // 看过的拍(离开这一拍时才记进度,所以第一遍看的时候不会被当成看过)
   const seenBefore = !!beatCmd && seenBeats.includes(seenBeatKey(beatCmd.shot, beatCmd.beatIndex));
-  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled || seenBefore);
+  const clickable = view.kind === "beat" && (view.cmd.type !== "RENDER_BEAT" || !view.cmd.videoUrl || videoDone || stalled || loadStuck || seenBefore);
   // 画面统一来源:拍渲染时为当前拍;选择卡等待时沿用刚播完的拍(视频停在最后一帧,不黑屏)
   const visual = beatCmd ?? lastBeatRef.current;
   const visualVideo = visual?.videoUrl;
   keyState.current = { clickable, onAdvance };
-  const hint = paused ? t.paused : stalled ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
+  const hint = paused ? t.paused : stalled || loadStuck ? t.tapToContinue : beatVideo && !videoDone && seenBefore ? t.seenSkip : clickable ? (autoPlay && cmd.type === "RENDER_BEAT" ? t.autoPlaying : t.tapToContinue) : beatVideo ? t.videoPlaying : "";
   const chapter = currentChapter(bundle, "shot" in cmd ? cmd.shot : undefined);
   return (
     <div style={{ ...s.layer, ...(clickable ? s.clickable : {}) }} onClick={clickable ? onAdvance : undefined}>
@@ -351,7 +368,10 @@ export function GameScreen({
                   if (servesPlay(buffer, slotIndex, current)) setVideoDone(true);
                 }}
                 onError={() => {
-                  if (servesPlay(buffer, slotIndex, current)) setVideoDone(true); // 加载失败也放行,不卡玩家
+                  // 加载失败也放行,不卡玩家。待翻转的新元素失败时它还不是活跃槽(P-117):画面留在上一拍,这一拍照样走完
+                  if (!holdsPlay(buffer, slotIndex, current)) return;
+                  setVideoFailed(true);
+                  setVideoDone(true);
                 }}
               />
             );

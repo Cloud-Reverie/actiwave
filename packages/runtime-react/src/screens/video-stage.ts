@@ -76,3 +76,16 @@ export function slotKey(i: 0 | 1, slot: VideoSlot): string {
 export function servesPlay(stage: VideoStage, i: 0 | 1, beat: BeatPlay | null): boolean {
   return !!beat && i === stage.active && stage.slots[i]?.play === beat.play;
 }
+
+/**
+ * 槽 i 是不是承载着当前拍的这次播放，不管已经显示（活跃槽）还是还在加载（待翻转的槽）。
+ * 加载或解码失败（error）按它放行（P-117）：新元素在翻转之前就失败时它还不是活跃槽，只认活跃槽这一拍就停住了。
+ */
+export function holdsPlay(stage: VideoStage, i: 0 | 1, beat: BeatPlay | null): boolean {
+  return !!beat && stage.slots[i]?.play === beat.play;
+}
+
+/** 当前拍的这次播放还没显示出来：新元素还没安排进槽，或在待翻转的槽里还没载好。久等不来时放行点击（P-117） */
+export function awaitsPlay(stage: VideoStage, beat: BeatPlay | null): boolean {
+  return !!beat && !servesPlay(stage, stage.active, beat);
+}
