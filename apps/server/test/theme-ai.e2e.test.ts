@@ -106,7 +106,8 @@ describe("AI 生成主题", () => {
     expect(user).toContain("冷峻、潮湿");
     expect(user).toContain("#203040");
     expect(user).toContain("swallowtail"); // 形状清单
-    expect(user).toContain("title panel / menu / poster"); // 播放器版式清单
+    expect(user).toContain("title 主菜单：panel（"); // 播放器版式清单，每个取值带说明（ADR-067）
+    expect(user).toContain("controls 游戏内控件：buttons（");
     const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.skill, "work.theme"));
     expect(usage).toHaveLength(3);
     expect(usage.every((u) => !!u.operationId)).toBe(true);

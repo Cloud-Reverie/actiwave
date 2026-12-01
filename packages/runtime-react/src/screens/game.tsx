@@ -10,7 +10,8 @@ import { Choices } from "./choices";
 import { IdleLoop } from "./idle";
 import { gameKeyAction } from "./keys";
 import { SelectScreen } from "./select";
-import { afterPaint, Backdrop, BLACK_MS, CodexIcon, FadeInImg, FADE_MS, GalleryIcon, SettingsIcon } from "./stage";
+import { Controls } from "./controls";
+import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS } from "./stage";
 import { NewBadge } from "./badge";
 import { Subtitle } from "./subtitle";
 import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
@@ -415,39 +416,7 @@ export function GameScreen({
         )}
         {/* 控制按钮的点击不能冒泡到画面层,否则被当成「点击继续」跳过一拍 */}
         <span onClick={(e) => e.stopPropagation()}>
-          {/* 文字开关而非 ⏭/⏵ 图标:⏭ 惯常表示「跳过」,玩家会误按(创作者体验报告第六节) */}
-          <button
-            type="button"
-            style={{ ...s.iconBtn, ...s.textBtn, ...(autoPlay ? s.iconBtnActive : {}) }}
-            title={autoPlay ? t.autoOn : t.autoOff}
-            aria-label={autoPlay ? t.autoOn : t.autoOff}
-            aria-pressed={autoPlay}
-            onClick={onToggleAuto}
-          >
-            {t.autoShort}
-          </button>
-          <button type="button" style={s.iconBtn} onClick={onToggleMute}>{muted ? "🔇" : "🔊"}</button>
-          {onGallery ? (
-            <button type="button" style={s.iconBtn} title={t.galleryOpen} aria-label={t.galleryOpen} onClick={onGallery}>
-              <GalleryIcon />
-            </button>
-          ) : null}
-          {onCodex ? (
-            <button type="button" style={{ ...s.iconBtn, position: "relative" }} title={t.codexOpen} aria-label={t.codexOpen} onClick={onCodex}>
-              <CodexIcon />
-              {codexNew ? (
-                <span style={{ position: "absolute", top: 2, right: 2, display: "flex" }}>
-                  <NewBadge size={10} />
-                </span>
-              ) : null}
-            </button>
-          ) : null}
-          {onSettings ? (
-            <button type="button" style={s.iconBtn} title={t.settings} aria-label={t.settings} onClick={onSettings}>
-              <SettingsIcon />
-            </button>
-          ) : null}
-          {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
+          <Controls autoPlay={autoPlay} onToggleAuto={onToggleAuto} muted={muted} onToggleMute={onToggleMute} onGallery={onGallery} onCodex={onCodex} codexNew={codexNew} onSettings={onSettings} onExit={onExit} />
         </span>
       </div>
       {/* 字幕(旁白与对白) */}

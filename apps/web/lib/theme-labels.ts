@@ -76,6 +76,7 @@ export const PLAYER_SLOT_LABELS: Record<string, string> = {
   badge: "新内容角标",
   ending: "结局页",
   panel: "面板",
+  controls: "游戏内控件",
   settings: "设置页",
 };
 
@@ -87,5 +88,6 @@ export const PLAYER_VALUE_LABELS: Record<string, Record<string, string>> = {
   badge: { dot: "圆点" },
   ending: { classic: "经典", seal: "结局章" },
   panel: { glass: "毛玻璃", paper: "纸张", scroll: "卷轴", frame: "画框" },
+  controls: { buttons: "分开的按钮", strip: "连成一条" },
   settings: { classic: "经典" },
 };

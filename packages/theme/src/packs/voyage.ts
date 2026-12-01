@@ -64,6 +64,8 @@ export const voyagePack = definePack({
       { d: "M-7,0C-7,-5 -1,-5 0,0S7,5 7,0S1,-5 0,0S-7,5 -7,0", stroke: "primary", width: 1.2 },
     ],
   },
+  // 摊开的海图：左栏菜单、贴底字幕条、横排选项，制图飘带按钮，面板是卷起的海图
+  kit: { title: "menu", subtitle: "strip", choices: "row", button: "ribbon", panel: "scroll", ending: "seal" },
   note: "取 14–16 世纪航海图（波特兰海图）的绘制语言：从罗盘玫瑰放射出的恒向线、羊皮纸底色、制图飘带与黑白分度边框。罗盘玫瑰以 4 个主方位、4 个间方位与 8 个次间方位组成星形，是这一时期海图的通行画法。",
   sources: [
     "Tony Campbell, “Portolan Charts from the Late Thirteenth Century to 1500”, in J. B. Harley, David Woodward (eds.), The History of Cartography, Vol. 1, University of Chicago Press, 1987",

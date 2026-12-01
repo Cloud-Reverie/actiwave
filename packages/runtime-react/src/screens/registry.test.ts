@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BASE_PLAYER_KIT, PLAYER_SLOTS, PLAYER_SLOT_BASE, listOrnaments, playerSlotValues, readyPlayerValues, type PlayerSlot } from "@actiwave/theme";
 import { CHOICES_LAYOUTS } from "./choices";
 import { CODEX_LAYOUTS } from "./codex";
+import { CONTROLS_LAYOUTS } from "./controls";
 import { RENDERED_PANELS } from "./panel";
 import { END_LAYOUTS } from "./end";
 import { RECAP_LAYOUTS } from "./recap";
@@ -20,6 +21,7 @@ const PAGE_REGISTRIES: Partial<Record<PlayerSlot, Partial<Record<string, unknown
   select: SELECT_LAYOUTS,
   settings: SETTINGS_LAYOUTS,
   codex: CODEX_LAYOUTS,
+  controls: CONTROLS_LAYOUTS,
 };
 
 /** 已实现的基础件：按钮由 PlayerButton 统一渲染所有名牌外形与纹样包端饰（A5） */

@@ -80,6 +80,8 @@ export const decoPack = definePack({
       { d: "M-6,-5L-1,0L-6,5M0,-5L5,0L0,5", stroke: "primary", width: 1.4 },
     ],
   },
+  // 爵士年代的海报与霓虹招牌：整幅封面、贴底字幕条、横排选项，游戏内控件连成一条阶梯铭牌
+  kit: { title: "poster", subtitle: "strip", choices: "row", button: "deco-tiered", panel: "frame", ending: "seal", controls: "strip" },
   note: "取 20 世纪 20–30 年代的装饰艺术风格，得名于 1925 年巴黎「国际现代装饰与工业艺术博览会」。阶梯退台（呼应当时摩天楼的退台造型）、放射日芒、扇形与 V 形折线是代表母题，常用黑、金与翡翠绿。",
   sources: [
     "Charlotte Benton, Tim Benton, Ghislaine Wood (eds.), Art Deco 1910–1939, V&A Publications, 2003",

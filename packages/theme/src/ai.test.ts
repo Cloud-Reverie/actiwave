@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AiThemeOutputSchema, fillSecondaryColors, suggestionFromCandidate, suggestionsFromOutput, themeCatalogText, type AiThemeCandidate } from "./ai";
+import { AI_PLAYER_SLOTS, AI_PLAYER_VALUE_NOTES, AiThemeOutputSchema, fillSecondaryColors, suggestionFromCandidate, suggestionsFromOutput, themeCatalogText, type AiThemeCandidate } from "./ai";
+import { listOrnaments } from "./ornaments";
 import "./packs";
-import { ThemeSpecSchema } from "./schema";
+import { PLAYER_SLOT_BASE, ThemeSpecSchema, readyPlayerValues } from "./schema";
 
 const good: AiThemeCandidate = {
   name: "夜雨长街",
@@ -34,7 +35,7 @@ describe("AI 主题候选：播放器版式（A11）", () => {
 
   it("不给 player 时主题里没有 player；清单列出可选版式", () => {
     expect(suggestionFromCandidate(good).theme).not.toHaveProperty("player");
-    expect(themeCatalogText()).toMatch(/title panel \/ menu \/ poster/);
+    expect(themeCatalogText()).toMatch(/title 主菜单：panel（[^）]+） \/ menu（[^）]+） \/ poster/);
   });
 });
 
@@ -72,6 +73,29 @@ describe("AI 主题候选", () => {
     const text = themeCatalogText();
     expect(text).toContain("swallowtail");
     expect(text).toContain("lantern");
+  });
+
+  it("版式取值与纹样包都带说明（ADR-067）", () => {
+    const text = themeCatalogText();
+    // 基础取值都写了说明：新增取值忘了补会在这里失败
+    for (const slot of AI_PLAYER_SLOTS) {
+      for (const v of PLAYER_SLOT_BASE[slot]) {
+        if (!readyPlayerValues(slot).includes(v)) continue;
+        expect(AI_PLAYER_VALUE_NOTES[slot].values[v], `${slot}.${v}`).toBeTruthy();
+      }
+    }
+    expect(text).toContain("controls 游戏内控件");
+    expect(text).toContain("strip（连成一条的仪表条");
+    // 纹样包：适合的题材与默认版式
+    expect(text).toMatch(/deepsea（深海，适合海洋、潜航、十九世纪冒险.*默认版式 .*controls=strip/);
+    for (const o of listOrnaments()) expect(text, o.id).toContain(`  ${o.id}（${o.name}，适合`);
+  });
+
+  it("controls 可以由 AI 挑，非法取值丢弃", () => {
+    expect(suggestionFromCandidate({ ...good, player: { controls: "strip" } }).theme.player).toEqual({ controls: "strip" });
+    const bad = suggestionFromCandidate({ ...good, player: { controls: "dock" } });
+    expect(bad.theme.player).toBeUndefined();
+    expect(bad.dropped).toContain("player.controls");
   });
 
   it("漏给 exit/idle 时 schema 仍通过，并由主色推导从属色(P-91)", () => {

@@ -82,6 +82,8 @@ export const ukiyoePack = definePack({
       { d: [6, 4, 2].map((k) => upperHalf(0, 3, k)).join(""), stroke: "primary", width: 1.1 },
     ],
   },
+  // 版画的题签与留白：左栏菜单、无框大字、横排选项，题签按钮，面板用纸笺
+  kit: { title: "menu", subtitle: "caption", choices: "row", button: "ukiyoe-slip", panel: "paper", ending: "seal" },
   note: "取江户时代木版画的版面语言。青海波以同心圆弧层叠表现海浪；霞是横向的云带，用来分隔画面、交代远近；名牌取版画角上标题用的题签。19 世纪 30 年代起普及的普鲁士蓝（ベロ藍）是葛饰北斋、歌川广重风景版画的标志色，配朱色落款。",
   sources: [
     "The Metropolitan Museum of Art, Heilbrunn Timeline of Art History: “Art of the Pleasure Quarters and the Ukiyo-e Style”",

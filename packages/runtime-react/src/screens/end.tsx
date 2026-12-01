@@ -217,19 +217,26 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
         </div>
       )}
       {many ? (
-        <div style={s.sealShelf} aria-label={t.endingCollection} role="list">
+        // 收藏栏画的是主题的结局章（与上面的大章、回廊里的结局同一个部件）：达成的照常画，没达成的画成未解锁，序号写在下面
+        <ScrollThemeScope theme={theme ?? null} style={s.sealShelf}>
           <span style={s.sealShelfTitle}>{t.endingCollection}</span>
-          {endings.map((e, i) => {
-            const current = e.shot === cmd.endingShot;
-            const style = current ? s.sealCoinNow : e.reached ? s.sealCoinOn : s.sealCoin;
-            const state = current ? t.endingThis : e.reached ? t.reached : t.notReached;
-            return (
-              <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}，${state}`} style={style}>
-                {ordinal(i + 1, zh)}
-              </div>
-            );
-          })}
-        </div>
+          <div style={s.sealShelfList} aria-label={t.endingCollection} role="list">
+            {endings.map((e, i) => {
+              const current = e.shot === cmd.endingShot;
+              const got = current || e.reached;
+              const style = current ? s.sealCoinNow : e.reached ? s.sealCoinOn : s.sealCoin;
+              const state = current ? t.endingThis : e.reached ? t.reached : t.notReached;
+              return (
+                <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}，${state}`} data-ending-state={current ? "now" : got ? "reached" : "locked"} style={style}>
+                  <svg aria-hidden="true" viewBox="-30 -30 60 60" style={s.sealCoinMark}>
+                    <EndingSeal cx={0} cy={0} r={18} state={got ? "normal" : "locked"} subtitle="" />
+                  </svg>
+                  <span style={s.sealCoinNo}>{ordinal(i + 1, zh)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </ScrollThemeScope>
       ) : null}
     </div>
   );

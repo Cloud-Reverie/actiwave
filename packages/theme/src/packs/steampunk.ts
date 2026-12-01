@@ -90,7 +90,7 @@ export const steampunkPack = definePack({
     endingMotif: steamEndingMotif,
     ambient: steamAmbient,
   },
-  kit: { title: "poster", subtitle: "strip", choices: "grid", button: "steam-plate", panel: "frame", badge: "steam-rivet", ending: "seal" },
+  kit: { title: "poster", subtitle: "strip", choices: "grid", button: "steam-plate", panel: "frame", badge: "steam-rivet", ending: "seal", controls: "strip" },
   note: "蒸汽朋克是科幻的一个类型，1987 年由作家 K. W. Jeter 命名，想象蒸汽动力时代延续下去的技术美学：黄铜与铜绿、铆钉钢板、齿轮、管道与压力表。这里的纹样取自维多利亚时代锅炉与机械的外观，不对应任何具体作品。",
   sources: [
     "Jeff VanderMeer, S. J. Chambers, The Steampunk Bible, Abrams Image, 2011",

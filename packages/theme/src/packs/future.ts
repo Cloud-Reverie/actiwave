@@ -60,7 +60,7 @@ export const futurePack = definePack({
     endingMotif: futureEndingMotif,
     ambient: futureAmbient,
   },
-  kit: { title: "menu", subtitle: "caption", choices: "row", button: "terminal", panel: "frame", badge: "tech-blip", ending: "seal" },
+  kit: { title: "menu", subtitle: "caption", choices: "row", button: "terminal", panel: "frame", badge: "tech-blip", ending: "seal", controls: "strip" },
   note: "取科幻影视与游戏界面中常见的抬头显示（HUD）语言：取景框角标、刻度、瞄准环、电路走线与等宽字体，配琥珀色警示。这是虚构界面的类型惯例，不对应真实设备或某一部作品。",
   sources: [
     "Nathan Shedroff, Christopher Noessel, Make It So: Interaction Design Lessons from Science Fiction, Rosenfeld Media, 2012",

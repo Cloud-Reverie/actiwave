@@ -5,6 +5,7 @@ import { PLAQUES, playerSlotValues, readyPlayerValues, type PlayerSlot } from ".
 import { PRESETS } from "./presets";
 import { ThemeSpecSchema, normalizeTheme } from "./schema";
 import { resolveTheme } from "./derive";
+import { toOklch } from "./color";
 
 const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ...(pack.corner ? [["corner", pack.corner] as [string, Glyph]] : []),
@@ -35,8 +36,8 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
 const GROUND_PAINTS = new Set<string>(["stage-bg", "frame-mat", "plaque-bg"]);
 
 describe("首批文化纹样包", () => {
-  it("8 套已注册，id 与追加取值不重复", () => {
-    expect(CULTURE_PACKS.map((p) => p.name)).toEqual(["唐·宫阙", "浮世绘", "古埃及", "哥特彩窗", "蒸汽朋克", "大航海", "未来科技", "装饰艺术"]);
+  it("9 套已注册，id 与追加取值不重复", () => {
+    expect(CULTURE_PACKS.map((p) => p.name)).toEqual(["唐·宫阙", "浮世绘", "古埃及", "哥特彩窗", "蒸汽朋克", "大航海", "未来科技", "装饰艺术", "深海"]);
     for (const p of CULTURE_PACKS) expect(getOrnament(p.id)).toBe(p);
     const adds = CULTURE_PACKS.flatMap((p) => Object.values(p.adds).flat());
     expect(new Set(adds).size).toBe(adds.length);
@@ -111,9 +112,36 @@ describe("首批文化纹样包", () => {
     }
   });
 
+  it("深海（ADR-067）：套装每个取值都合法且已实现，结局章给平台的播放三角留了章心", () => {
+    const pack = CULTURE_PACKS.find((p) => p.id === "deepsea")!;
+    expect(Object.keys(pack.kit ?? {}).sort()).toEqual(["badge", "button", "choices", "codex", "controls", "ending", "panel", "subtitle", "title"]);
+    for (const [slot, value] of Object.entries(pack.kit ?? {})) {
+      expect(playerSlotValues(slot as PlayerSlot, "deepsea"), slot).toContain(value);
+      expect(readyPlayerValues(slot as PlayerSlot, "deepsea"), slot).toContain(value);
+    }
+    expect(pack.kit!.controls).toBe("strip");
+    // 克制：没有上沿中饰；回廊造型是矢量的，全景底图还没做（回廊背景仍是封面虚化）
+    expect(pack.crest).toBeUndefined();
+    expect(Object.keys(pack.player ?? {}).sort()).toEqual(["ambient", "endingMotif", "scenery"]);
+    const sc = pack.player!.scenery!;
+    expect(sc.key.window.w).toBeGreaterThan(0);
+    expect(sc.ending?.window.w).toBeGreaterThan(0);
+    expect(sc.decor?.some((d) => d.layer === "sky") && sc.decor?.some((d) => d.layer === "ground")).toBe(true);
+    // 暖色只给亮着的灯：没走过的舱灯里没有 accent
+    expect(sc.minorDark.shapes.some((s) => s.fill === "accent" || s.stroke === "accent")).toBe(false);
+    expect(sc.minorLit.shapes.some((s) => s.fill === "accent")).toBe(true);
+    expect(pack.endings!["sea-lamp"]!.core).toBe(11);
+    // 只有一种暖色：预设的主色与强调色同一色相（黄铜与灯焰），出口色是冷色
+    const { palette } = PRESETS.find((p) => p.id === "deepsea")!.theme;
+    const hue = (hex: string) => toOklch(hex).h;
+    expect(Math.abs(hue(palette.primary) - hue(palette.accent))).toBeLessThan(15);
+    expect(Math.abs(hue(palette.exit) - hue(palette.accent))).toBeGreaterThan(90);
+    expect({ badges: pack.badges, player: pack.player, kit: pack.kit }).toMatchSnapshot("deepsea");
+  });
+
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {
     const culture = PRESETS.filter((p) => p.group === "culture");
-    expect(culture).toHaveLength(8);
+    expect(culture).toHaveLength(9);
     for (const { theme } of culture) {
       expect(ThemeSpecSchema.safeParse(theme).success, theme.name).toBe(true);
       expect(normalizeTheme(theme)).toEqual(theme);

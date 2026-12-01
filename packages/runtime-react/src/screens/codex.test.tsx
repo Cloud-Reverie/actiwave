@@ -16,9 +16,12 @@ const noop = () => undefined;
 /** 示例作品看过宫门与灯楼两幕：人物、地点都收录，物品与词条没出现 */
 const seen: Pick<PlayProgress, "seenBeats" | "codexViewed"> = { seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] };
 
-function render(kit: Partial<PlayerKit>, props: Partial<CodexScreenProps> = {}, progress = seen, t: PlayerStrings = stringsFor("zh")) {
+function render(kit: Partial<PlayerKit>, props: Partial<CodexScreenProps> = {}, progress = seen, t: PlayerStrings = stringsFor("zh"), noImages = false) {
   const tokens = derivePlayerTokens(tang);
-  const state = codexState(labBundle({ codex: true }), progress);
+  const bundle = labBundle({ codex: true });
+  // 没配图的作品：实体只有名字与资料（图鉴条目可以不配图）
+  if (noImages) bundle.codex = bundle.codex?.map(({ portraitUrl: _p, fullFrontUrl: _f, ...rest }) => rest);
+  const state = codexState(bundle, progress);
   return renderToStaticMarkup(
     <LocaleContext.Provider value={t}>
       <StylesContext.Provider value={makePlayerStyles(tokens)}>
@@ -70,6 +73,35 @@ describe("图鉴页（ADR-063 C2a）", () => {
     const open = render({ codex: "sidebar" }, { focus: "token", spoiler: "open" });
     expect(open).toContain("金吾卫出入皇城的凭证");
     expect(open).toContain("尚未收录");
+  });
+
+  it("大图画进主题的画框：图片按画框形状裁切，角花来自纹样包", () => {
+    const figure = /<figure[\s\S]*?<\/figure>/.exec(render({ codex: "sidebar" }))![0];
+    expect(figure).toContain('role="img"');
+    expect(figure).toContain('aria-label="林照"');
+    expect(figure).toContain("<image");
+    expect(figure).toContain("clip-path");
+    // 唐·宫阙：四角角花各 4 笔 + 上沿中饰，远多于画框自己的 4 层
+    expect(figure.match(/<path/g)!.length).toBeGreaterThan(12);
+  });
+
+  it("大图：没配图的已知条目画名字的首字，看不到详情的画成未解锁、不露名字", () => {
+    const figure = /<figure[\s\S]*?<\/figure>/.exec(render({ codex: "sidebar" }, {}, seen, stringsFor("zh"), true))![0];
+    expect(figure).toMatch(/<text[^>]*>林<\/text>/);
+    expect(figure).not.toContain("<image");
+    const hidden = render({ codex: "sidebar" }, { focus: "token", spoiler: "hidden" });
+    const locked = /<figure[\s\S]*?<\/figure>/.exec(hidden)![0];
+    expect(locked).toContain('aria-label="？？？"');
+    expect(locked).not.toContain("<text");
+    expect(locked).not.toContain("<image");
+  });
+
+  it("列表缩略图：已知但没配图的写首字，问号剪影只给还没收录的", () => {
+    const html = render({ codex: "sidebar" }, {}, seen, stringsFor("zh"), true);
+    // 人物分类两条都已收录
+    expect(html.match(/<span aria-hidden="true"[^>]*>[林苏]<\/span>/g)).toHaveLength(2);
+    const hidden = render({ codex: "sidebar" }, { focus: "token", spoiler: "hidden" }, seen, stringsFor("zh"), true);
+    expect(hidden).toMatch(/<svg aria-hidden="true" viewBox="0 0 40 40"/);
   });
 
   it("相关条目：未收录的按剧透档位显示名字", () => {

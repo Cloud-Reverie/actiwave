@@ -56,6 +56,19 @@ describe("结局页 seal（A7）", () => {
     expect(html).toContain("从关键选择重来");
   });
 
+  it("收藏栏画主题的结局章：达成的照常画，没达成的画成未解锁（问号），本次达成单独标出", () => {
+    const three = [...two, { shot: "endC", title: "灯灭", reached: false }];
+    const html = render({ endings: three });
+    expect(html.match(/data-ending-state="now"/g)).toHaveLength(1);
+    expect(html.match(/data-ending-state="reached"/g)).toHaveLength(1);
+    expect(html.match(/data-ending-state="locked"/g)).toHaveLength(1);
+    // 没达成的那一格：结局章里是问号，不剧透名字
+    const locked = /data-ending-state="locked"[\s\S]*?<\/div>/.exec(html)![0];
+    expect(locked).toContain("？");
+    expect(html).not.toContain("灯灭");
+    expect(html).toContain("结局之三，未达成");
+  });
+
   it("空状态：只有一个结局时不显示序号、已达成数与收藏栏", () => {
     const html = render({ endings: [two[0]!] });
     expect(html).not.toContain("已达成");

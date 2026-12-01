@@ -4,6 +4,7 @@
 import { registerOrnament, type OrnamentPack } from "../ornaments";
 import type { ThemeSpec } from "../schema";
 import { decoPack } from "./deco";
+import { deepseaPack } from "./deepsea";
 import { egyptPack } from "./egypt";
 import { futurePack } from "./future";
 import { gothicPack } from "./gothic";
@@ -12,7 +13,7 @@ import { tangPack } from "./tang";
 import { ukiyoePack } from "./ukiyoe";
 import { voyagePack } from "./voyage";
 
-export const CULTURE_PACKS: readonly OrnamentPack[] = [tangPack, ukiyoePack, egyptPack, gothicPack, steampunkPack, voyagePack, futurePack, decoPack];
+export const CULTURE_PACKS: readonly OrnamentPack[] = [tangPack, ukiyoePack, egyptPack, gothicPack, steampunkPack, voyagePack, futurePack, decoPack, deepseaPack];
 for (const pack of CULTURE_PACKS) registerOrnament(pack);
 
 type Look = Omit<ThemeSpec, "version" | "source" | "preset" | "name" | "ornament" | "note">;
@@ -160,6 +161,24 @@ export const CULTURE_PRESETS: readonly CulturePreset[] = [
       marker: "deco-diamond",
       backdrop: { cover: 0.3, blur: 18, wash: 0.6, texture: "deco-sunrise" },
       font: "display",
+    },
+  },
+  {
+    id: "deepsea",
+    pack: deepseaPack,
+    summary: "夜海钢板与一盏灯：冷色的板缝、螺栓与舷窗，暖黄只留给亮着的东西。椭圆舷窗画框、防风灯结局章、铜盔标记。适合海洋、潜航、十九世纪冒险。",
+    tags: ["类型", "海洋", "深色"],
+    look: {
+      mode: "dark",
+      // 黄铜是没点亮的线与标签，灯焰是点亮的当前项与主操作；没有第二种暖色
+      palette: { bg: "#060b11", ink: "#dfe6ea", primary: "#b3925a", exit: "#7fa9b8", idle: "#2b3b48", accent: "#f2b955" },
+      frame: "oval",
+      plaque: "sea-plate",
+      track: { style: "double", meander: false },
+      ending: "sea-lamp",
+      marker: "sea-helmet",
+      backdrop: { cover: 0.3, blur: 18, wash: 0.6, texture: "sea-hull" },
+      font: "serif",
     },
   },
 ];

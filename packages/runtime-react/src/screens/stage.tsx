@@ -99,6 +99,28 @@ export function CodexIcon() {
   );
 }
 
+/**
+ * 声音图标（游戏内控件）：喇叭加两道声波，静音时声波换成一道斜线。
+ * 与回廊图标同规格、跟随文字色；不用 emoji（各平台字形与颜色不一，也不随主题变色）。
+ */
+export function SoundIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ display: "block", margin: "auto" }}>
+      <path d="M2,6.2h2.2l3.3,-2.6v8.8l-3.3,-2.6H2z" style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round" }} />
+      <path d={muted ? "M10.2,5.8l4,4.4M14.2,5.8l-4,4.4" : "M10,6a2.8,2.8 0 0 1 0,4M11.9,4.2a5.4,5.4 0 0 1 0,7.6"} style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" }} />
+    </svg>
+  );
+}
+
+/** 关闭 / 结束图标：两道交叉线，与回廊图标同规格；替代随字体变形的「✕」字符 */
+export function CloseIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ display: "block", margin: "auto" }}>
+      <path d="M3.5,3.5l9,9M12.5,3.5l-9,9" style={{ fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" }} />
+    </svg>
+  );
+}
+
 /** 设置图标（HUD，A8）：与回廊图标同规格 */
 export function SettingsIcon() {
   return (

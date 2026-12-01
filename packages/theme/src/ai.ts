@@ -8,7 +8,8 @@ import { z } from "zod";
 import { mix } from "./color";
 import { resolveTheme, type Correction } from "./derive";
 import { ENDINGS, FONTS, FRAMES, MARKERS, PLAQUES, TEXTURES, THEME_MODES, TRACKS, normalizeTheme, readyPlayerValues, type PlayerSlot, type ThemeSpec } from "./schema";
-import { listOrnaments } from "./ornaments";
+import { listOrnaments, type OrnamentPack } from "./ornaments";
+import { CULTURE_PRESETS } from "./packs";
 
 export const AI_THEME_CANDIDATES = 3;
 
@@ -26,7 +27,75 @@ export const AI_THEME_DIRECTIONS = [
  * AI 可以一并挑的播放器版式（ADR-061，A11）：只开放有多个已实现取值、且与气质相关的槽位。
  * 取值清单在提示词里按就绪闸门实时列出（themeCatalogText），schema 只收字符串，非法或未实现的丢弃。
  */
-export const AI_PLAYER_SLOTS = ["title", "subtitle", "choices", "button", "panel", "ending"] as const satisfies readonly PlayerSlot[];
+export const AI_PLAYER_SLOTS = ["title", "subtitle", "choices", "button", "panel", "ending", "controls"] as const satisfies readonly PlayerSlot[];
+
+/**
+ * 各版式取值长什么样、适合什么（ADR-067）：只给取值名时模型只能猜，写进提示词才选得准。
+ * 新增取值时在这里补一句；没写说明的取值仍会列出，只是没有注解（ai.test 要求基础取值都写了）。
+ */
+export const AI_PLAYER_VALUE_NOTES: Record<(typeof AI_PLAYER_SLOTS)[number], { label: string; values: Record<string, string> }> = {
+  title: {
+    label: "主菜单",
+    values: {
+      panel: "居中的小面板，朴素通用",
+      menu: "左栏大标题加入口列表，封面铺满，适合群像与长篇",
+      poster: "整幅封面像海报，按钮贴底，适合封面抢眼的作品",
+    },
+  },
+  subtitle: {
+    label: "字幕",
+    values: {
+      box: "带底的对话框，最稳妥",
+      caption: "无框大字加描边，像电影字幕，适合画面感强的作品",
+      strip: "贴底的通栏字幕条，适合机械、纪实、冷峻的气质",
+    },
+  },
+  choices: {
+    label: "选项",
+    values: {
+      card: "居中竖排的卡片",
+      row: "横排在画面下方，提问像字幕，适合两三个短选项",
+      grid: "2×2 排布，提问在上方，适合选项多或像操作面板的题材",
+    },
+  },
+  button: {
+    label: "按钮形状",
+    values: {
+      rounded: "圆角按钮，通用",
+      capsule: "胶囊",
+      swallowtail: "燕尾旗，古风、宫廷",
+      seal: "方印，文人、水墨",
+      terminal: "等宽终端标签，科幻",
+      cartouche: "两端圆弧的长牌，古文明",
+      ribbon: "飘带，中世纪、航海、童话",
+      plank: "方正的板牌，工业、写实",
+      bar: "只有一条底线的极简条",
+    },
+  },
+  panel: {
+    label: "面板底板",
+    values: {
+      glass: "毛玻璃，现代通用",
+      paper: "纸笺，浅纸深字，文艺、古典",
+      scroll: "两端带轴的卷轴，东方古风、海图",
+      frame: "带角花的画框，沿用主题面板色，机械、宫廷、哥特",
+    },
+  },
+  ending: {
+    label: "结局页",
+    values: {
+      classic: "只有标题与按钮",
+      seal: "主题结局章、背景纹与结局收藏，选了纹样包时更出彩",
+    },
+  },
+  controls: {
+    label: "游戏内控件",
+    values: {
+      buttons: "各自带底的一排小按钮，通用",
+      strip: "连成一条的仪表条，底板随按钮形状，适合机械、航行、科幻",
+    },
+  },
+};
 
 export const AiThemeCandidateSchema = z.object({
   name: z.string().describe("主题名，2~6 个汉字"),
@@ -58,6 +127,7 @@ export const AiThemeCandidateSchema = z.object({
       button: z.string().optional().describe("按钮形状"),
       panel: z.string().optional().describe("面板底板（设置、弹窗、卡片）"),
       ending: z.string().optional().describe("结局页版式"),
+      controls: z.string().optional().describe("游戏内控件版式"),
     })
     .optional()
     .describe("播放器版式，可选；只从清单里选，不确定就省略（按纹样包默认）"),
@@ -171,7 +241,22 @@ const addsText = (adds: Record<string, string[] | undefined>) => {
   return parts.length ? `，追加 ${parts.join("，")}` : "";
 };
 
-/** 提示词用：可选的形状、纹理与纹样包清单 */
+/** 一个槽位的取值清单，带一句说明：`menu（左栏大标题…）` */
+const slotText = (slot: (typeof AI_PLAYER_SLOTS)[number]) => {
+  const { label, values } = AI_PLAYER_VALUE_NOTES[slot];
+  const list = readyPlayerValues(slot).map((v) => (values[v] ? `${v}（${values[v]}）` : v));
+  return `  ${slot} ${label}：${list.join(" / ")}`;
+};
+
+/** 一套纹样包：名字、适合的题材、追加的形状、省略 player 时的默认版式 */
+const packText = (o: OrnamentPack) => {
+  const summary = CULTURE_PRESETS.find((c) => c.pack.id === o.id)?.summary;
+  const fits = summary?.match(/适合[^。]*/)?.[0];
+  const kit = Object.entries(o.kit ?? {}).filter(([slot]) => (AI_PLAYER_SLOTS as readonly string[]).includes(slot));
+  return `  ${o.id}（${o.name}${fits ? `，${fits}` : ""}${addsText(o.adds)}${kit.length ? `；默认版式 ${kit.map(([k, v]) => `${k}=${v}`).join(" ")}` : ""}）`;
+};
+
+/** 提示词用：可选的形状、纹理与纹样包清单，版式取值与纹样包各带一句说明（ADR-067） */
 export function themeCatalogText(): string {
   const ornaments = listOrnaments();
   return [
@@ -183,8 +268,8 @@ export function themeCatalogText(): string {
     `纹理 texture：${TEXTURES.join(" / ")}`,
     `字体 font：${FONTS.join(" / ")}`,
     ornaments.length
-      ? `纹样包 ornament（可选，选了即可用它追加的形状）：${ornaments.map((o) => `${o.id}（${o.name}${addsText(o.adds)}）`).join(" / ")}`
+      ? `纹样包 ornament（可选；题材对得上才选，选了即可用它追加的形状，省略 player 时用它的默认版式）：\n${ornaments.map(packText).join("\n")}`
       : "纹样包 ornament：暂无，省略该字段",
-    `播放器版式 player（可选，不确定就省略）：${AI_PLAYER_SLOTS.map((slot) => `${slot} ${readyPlayerValues(slot).join(" / ")}`).join("；")}；button 还可以用所选纹样包追加的名牌`,
+    `播放器版式 player（可选，不确定就省略；几项要像一套，比如仪表条配板牌按钮与画框面板）：\n${AI_PLAYER_SLOTS.map(slotText).join("\n")}\n  button 还可以用所选纹样包追加的名牌`,
   ].join("\n");
 }

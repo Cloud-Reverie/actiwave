@@ -7,6 +7,7 @@ import { useS } from "../styles-context";
 import { PlayerButton, PlayerPlate } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { CloseIcon } from "./stage";
 
 /** 开局选角的数据（所有版式共用） */
 export interface SelectScreenProps {
@@ -23,7 +24,11 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
     <div style={{ ...s.layer, ...s.selectLayer }}>
       <div style={s.hud}>
         <span style={s.hint}>{t.castHint}</span>
-        {onExit ? <button type="button" style={s.iconBtn} onClick={onExit}>✕</button> : null}
+        {onExit ? (
+          <button type="button" style={s.iconBtn} title={t.exit} aria-label={t.exit} onClick={onExit}>
+            <CloseIcon />
+          </button>
+        ) : null}
       </div>
       <h2 style={s.selectPrompt}>{cmd.prompt ?? t.castPrompt}</h2>
       <div style={s.candidates}>

@@ -288,7 +288,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(copy!.theme).toMatchObject({ source: "custom", basedOn: "tang", ornament: "tang-palace", plaque: "tang-cloud" });
     expect(copy!.theme.id).toMatch(/^t_[0-9a-f]{16}$/);
     expect(copy!.theme.id).not.toBe("t_original00000000");
-    expect(Object.keys(copy!.theme.player)).toHaveLength(12);
+    expect(Object.keys(copy!.theme.player)).toHaveLength(13);
     expect((await pg`select count(*)::int as n from c_projects`)[0]!.n).toBe(before[0]!.n+1);
     expect((await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json().remixable).toBe(true);
     const list = (await app.inject({ method: "GET", url: "/api/works?limit=50" })).json();

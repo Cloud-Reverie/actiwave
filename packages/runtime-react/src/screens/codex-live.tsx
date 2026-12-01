@@ -8,7 +8,7 @@ import { prefersReducedMotion } from "./ambience";
 import { NewBadge } from "./badge";
 import { PlayerButton, PlayerPlate } from "./button";
 import { PlayerPanel } from "./panel";
-import { afterPaint } from "./stage";
+import { afterPaint, CloseIcon } from "./stage";
 
 /**
  * 出场与收录（ADR-063 D2，播放器皮肤 C2b）：
@@ -207,7 +207,7 @@ export function CodexPeek({ entity, onClose, onOpenCodex }: { entity: PlayEntity
         {(ps) => (
           <>
             <button type="button" style={ps.peekClose} aria-label={t.close} title={t.close} onClick={onClose}>
-              ✕
+              <CloseIcon />
             </button>
             <div style={ps.peekRow}>
               {entity.portraitUrl ? <img src={entity.portraitUrl} alt="" style={ps.peekImg} /> : null}

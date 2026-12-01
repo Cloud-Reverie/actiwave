@@ -90,6 +90,8 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
     codexRow: row,
     codexRowOn: { ...row, background: glass(0.08), border: `1px solid ${glass(0.24)}` },
     codexThumb: { width: 40, height: 40, borderRadius: 8, objectFit: "cover", flexShrink: 0, background: glass(0.06) },
+    // 已知但没配图的条目：名字的首字
+    codexThumbInitial: { width: 40, height: 40, borderRadius: 8, flexShrink: 0, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 700, color: t.hl, background: glass(0.06), border: `1px solid ${hl(0.35)}` },
     codexRowText: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 },
     codexRowName: { fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
     codexRowNameLocked: { fontSize: 15, color: t.inkMute, letterSpacing: 2 },
@@ -99,6 +101,8 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
     codexSplit: { display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 24, alignItems: "start" },
     codexStack: { display: "flex", flexDirection: "column", gap: 18 },
     codexFigure: { margin: 0, borderRadius: 12, overflow: "hidden", background: glass(0.05), border: `1px solid ${glass(0.14)}` },
+    // 有主题时大图画进主题画框：画框自己带底与边，容器不再画
+    codexFramed: { margin: 0 },
     codexImgTall: { ...img, aspectRatio: "3 / 4" },
     codexImgSquare: { ...img, aspectRatio: "1 / 1", objectFit: "contain" },
     codexImgWide: { ...img, aspectRatio: "16 / 9" },
@@ -212,6 +216,7 @@ export const codexCompact: Styles = {
   codexRow: { minHeight: 44, padding: "4px 8px" },
   codexRowOn: { minHeight: 44, padding: "4px 8px" },
   codexThumb: { width: 32, height: 32 },
+  codexThumbInitial: { width: 32, height: 32, fontSize: 15 },
   codexRowName: { fontSize: 13 },
   codexRowNameLocked: { fontSize: 13 },
   codexSplit: { gap: 12 },

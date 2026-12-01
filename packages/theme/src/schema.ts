@@ -34,6 +34,12 @@ export const PLAYER_CODEX = ["sidebar", "book", "shelf", "hud"] as const;
 export const PLAYER_ENDING_LAYOUTS = ["classic", "seal"] as const;
 /** 章节结算（ADR-064 E5）：classic 朴素版（面板随 player.panel）；scroll 卷轴版（唐·宫阙） */
 export const PLAYER_RECAP_LAYOUTS = ["classic", "scroll"] as const;
+/**
+ * 游戏内控件（ADR-067）：自动播放、静音、回廊、图鉴、设置、结束这一组。buttons 现状（分开的圆角按钮）；
+ * strip 连成一条，外形用主题的按钮名牌（player.button）。槽位只管这组控件长什么样，不含位置：
+ * 位置现在由舞台统一摆放，以后做灵活排版时单独定。
+ */
+export const PLAYER_CONTROLS = ["buttons", "strip"] as const;
 /** 先只有现状一个版式的页面，以后逐页增加 */
 export const PLAYER_CLASSIC_ONLY = ["classic"] as const;
 
@@ -47,6 +53,7 @@ export const PLAYER_SLOT_BASE = {
   codex: PLAYER_CODEX,
   ending: PLAYER_ENDING_LAYOUTS,
   recap: PLAYER_RECAP_LAYOUTS,
+  controls: PLAYER_CONTROLS,
   gallery: PLAYER_CLASSIC_ONLY,
   select: PLAYER_CLASSIC_ONLY,
   settings: PLAYER_CLASSIC_ONLY,
@@ -92,6 +99,8 @@ const PLAYER_READY_DEFAULT = {
   codex: { values: ["sidebar", "book"] },
   // E5（ADR-064）：章节结算
   recap: { values: PLAYER_RECAP_LAYOUTS },
+  // ADR-067：游戏内控件
+  controls: { values: PLAYER_CONTROLS },
 } satisfies Record<PlayerSlot, ReadyEntry>;
 
 const ready = new Map<PlayerSlot, { values: Set<string>; pack: boolean }>();

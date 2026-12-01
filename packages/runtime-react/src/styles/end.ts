@@ -4,7 +4,8 @@ import type { Styles, StyleKit } from "./kit";
 
 export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
   const avatar: React.CSSProperties = { width: 56, height: 56, flexShrink: 0, borderRadius: "50%", boxSizing: "border-box", border: `1.5px solid ${hl(0.5)}`, background: glass(0.06) };
-  const coin: React.CSSProperties = { width: 40, height: 40, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, boxSizing: "border-box" };
+  // 收藏栏的一格：上面是结局章小样，下面是序号
+  const coin: React.CSSProperties = { display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 12, lineHeight: 1.2 };
   return {
     endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
     endLabel: { margin: 0, color: t.inkMute, letterSpacing: 8 },
@@ -25,9 +26,13 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
     sealBtn: { minWidth: "clamp(150px, 12vw, 240px)", minHeight: "clamp(46px, 3.6vw, 70px)", padding: "4px 44px", fontSize: "clamp(16px, 1.3vw, 26px)", letterSpacing: "0.3em", textIndent: "0.3em" },
     sealShelf: { position: "absolute", right: safe.right("clamp(20px, 3.8vw, 72px)"), top: "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 },
     sealShelfTitle: { writingMode: "vertical-rl", fontSize: 13, letterSpacing: 6, color: t.inkMute, marginBottom: 4 },
-    sealCoin: { ...coin, border: `1.5px solid ${hl(0.4)}`, color: t.inkFaint },
-    sealCoinOn: { ...coin, border: `1.5px solid ${t.hl}`, background: glass(0.08), color: t.ink },
-    sealCoinNow: { ...coin, border: `1.5px solid ${t.hl}`, background: t.accent, color: t.onAccent },
+    sealShelfList: { display: "flex", flexDirection: "column", alignItems: "center", gap: 8 },
+    sealCoin: { ...coin, color: t.inkMute },
+    sealCoinOn: { ...coin, color: t.inkSoft },
+    // 本次达成：章外一圈强调色光晕，序号用强调色
+    sealCoinNow: { ...coin, color: t.hl, filter: `drop-shadow(0 0 6px ${hl(0.75)})` },
+    sealCoinMark: { display: "block", width: 46, height: 46, overflow: "visible" },
+    sealCoinNo: { letterSpacing: 1 },
 
     // ---------- 聆听回响（ADR-063 C7）：浮层与关闭按钮沿用图鉴小卡 ----------
     echoPanel: { width: "min(560px, 90vw)", maxHeight: "86%", boxSizing: "border-box", display: "flex", flexDirection: "column", fontFamily: t.font, color: t.ink },
@@ -66,9 +71,9 @@ export const endCompact: Styles = {
   sealBtn: { minWidth: 120, minHeight: 40, padding: "2px 30px", fontSize: 14, letterSpacing: "0.15em", textIndent: "0.15em" },
   sealShelf: { right: safe.right("10px"), gap: 6 },
   sealShelfTitle: { display: "none" },
-  sealCoin: { width: 28, height: 28, fontSize: 13 },
-  sealCoinOn: { width: 28, height: 28, fontSize: 13 },
-  sealCoinNow: { width: 28, height: 28, fontSize: 13 },
+  sealShelfList: { gap: 2 },
+  sealCoinMark: { width: 30, height: 30 },
+  sealCoinNo: { display: "none" },
   echoPanel: { width: "min(520px, 92vw)", maxHeight: "92%" },
   echoBody: { gap: 10, padding: "12px 18px 14px" },
   echoHeading: { fontSize: 13 },

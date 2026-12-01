@@ -5,8 +5,10 @@ import { fill, useStrings } from "../i18n";
 import { useIsPreview, useLayout } from "../layout";
 import type { PlayerStrings } from "../strings";
 import type { Styles } from "../styles";
+import { ScrollFrame, ScrollThemeScope } from "../scroll";
 import { useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
+import { CloseIcon } from "./stage";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
@@ -102,11 +104,64 @@ function Silhouette({ type, size, style }: { type: CodexCategory; size?: number;
   );
 }
 
+/** 条目名的首字（按字素取，不拆开代理对） */
+const initialOf = (name: string) => Array.from(name.trim())[0] ?? "";
+
 function Thumb({ entry, spoiler }: { entry: CodexEntry; spoiler: GallerySpoiler }) {
   const s = useS();
-  const src = known(entry, spoiler).details ? imageOf(entry.entity) : undefined;
+  const shown = known(entry, spoiler).details;
+  const src = shown ? imageOf(entry.entity) : undefined;
   if (src) return <img src={src} alt="" style={s.codexThumb} />;
+  // 已知的条目没配图：写名字的首字。问号剪影只留给还没收录的条目，免得已收录的看起来像未知
+  if (shown) {
+    return (
+      <span aria-hidden="true" style={s.codexThumbInitial}>
+        {initialOf(entry.entity.name)}
+      </span>
+    );
+  }
   return <Silhouette type={entry.entity.type} style={{ ...s.codexThumb, background: "none" }} />;
+}
+
+/** 图鉴大图在画框里的画布：单位与回廊的标准画框（160 × 100）一致，四周留出纹样包角花的位置 */
+const FRAME_PAD = 16;
+const FRAME_SIZE: Record<CodexCategory, { w: number; h: number }> = {
+  character: { w: 150, h: 200 },
+  item: { w: 160, h: 160 },
+  scene: { w: 240, h: 135 },
+  custom: { w: 240, h: 135 },
+};
+
+/**
+ * 有主题时，图鉴大图画进主题的画框：与回廊同一个画框部件（ADR-061「播放器图形复用长卷部件」），
+ * 形状随主题的 frame（圆角、切角、拱形、椭圆……），角花与上沿中饰随纹样包。
+ * 没配图的已知条目画名字的首字；看不到详情的条目画成未解锁。
+ */
+function FramedFigure({ entity, src, locked, label }: { entity: PlayEntity; src?: string; locked: boolean; label: string }) {
+  const s = useS();
+  const { theme } = useSkinInfo();
+  const { w, h } = FRAME_SIZE[entity.type];
+  const box = { x: FRAME_PAD, y: FRAME_PAD, w, h };
+  const initial = (
+    <text
+      x={FRAME_PAD + w / 2}
+      y={FRAME_PAD + h / 2}
+      dy="0.36em"
+      textAnchor="middle"
+      style={{ fontFamily: "var(--sc-font)", fontSize: Math.round(Math.min(w, h) * 0.4), fontWeight: 700, fill: "var(--sc-ink-dim)" }}
+    >
+      {initialOf(entity.name)}
+    </text>
+  );
+  return (
+    <figure style={s.codexFramed}>
+      <ScrollThemeScope theme={theme ?? null}>
+        <svg role="img" aria-label={label} viewBox={`0 0 ${w + FRAME_PAD * 2} ${h + FRAME_PAD * 2}`} style={{ display: "block", width: "100%", height: "auto", overflow: "visible" }}>
+          <ScrollFrame box={box} thumbUrl={locked ? null : src} state={locked ? "locked" : "normal"} fit={entity.type === "item" ? "meet" : "slice"} empty={initial} />
+        </svg>
+      </ScrollThemeScope>
+    </figure>
+  );
 }
 
 function EntryRow({ entry, active, fresh, spoiler, onPick }: { entry: CodexEntry; active: boolean; fresh: boolean; spoiler: GallerySpoiler; onPick: () => void }) {
@@ -132,19 +187,24 @@ function EntryRow({ entry, active, fresh, spoiler, onPick }: { entry: CodexEntry
 function EntryDetail({ entry, byId, spoiler, book, onPick }: { entry: CodexEntry; byId: Map<string, CodexEntry>; spoiler: GallerySpoiler; book?: boolean; onPick: (id: string) => void }) {
   const s = useS();
   const t = useStrings();
+  const { theme } = useSkinInfo();
   const k = known(entry, spoiler);
   const e = entry.entity;
   const p = e.player;
   const src = k.details ? imageOf(e) : undefined;
   const split = e.type === "character" || e.type === "item";
   const imgStyle = e.type === "character" ? s.codexImgTall : e.type === "item" ? s.codexImgSquare : s.codexImgWide;
+  const name = k.name ? e.name : t.codexUnknown;
   const figure =
     src || e.type !== "custom" ? (
-      <figure style={book ? { ...s.codexFigure, ...s.codexBookFigure } : s.codexFigure}>
-        {src ? <img src={src} alt={e.name} style={imgStyle} /> : <Silhouette type={e.type} style={{ ...imgStyle, padding: "12%", boxSizing: "border-box" }} />}
-      </figure>
+      theme ? (
+        <FramedFigure entity={e} src={src} locked={!k.details} label={name} />
+      ) : (
+        <figure style={book ? { ...s.codexFigure, ...s.codexBookFigure } : s.codexFigure}>
+          {src ? <img src={src} alt={e.name} style={imgStyle} /> : <Silhouette type={e.type} style={{ ...imgStyle, padding: "12%", boxSizing: "border-box" }} />}
+        </figure>
+      )
     ) : null;
-  const name = k.name ? e.name : t.codexUnknown;
   const related = k.details ? (p?.related ?? []).map((id) => byId.get(id)).filter((r): r is CodexEntry => Boolean(r)) : [];
   // 书册：名字与头衔居中写在页眉，下面再排图与正文
   const head = book ? (
@@ -225,7 +285,7 @@ function SidebarCodex(props: CodexScreenProps) {
               <h2 style={p.codexTitle}>{t.codex}</h2>
               <span style={p.codexCount}>{fill(t.codexCollected, { a: state.collected.size, b: state.entries.length })}</span>
               <button type="button" style={p.codexClose} aria-label={t.close} title={t.close} onClick={onClose}>
-                ✕
+                <CloseIcon />
               </button>
             </header>
             <div style={p.codexGrid}>
@@ -281,7 +341,7 @@ function BookCodex(props: CodexScreenProps) {
               ))}
             </div>
             <button type="button" style={p.codexBookClose} aria-label={t.close} title={t.close} onClick={onClose}>
-              ✕
+              <CloseIcon />
             </button>
             <div style={p.codexSpread}>
               <div style={p.codexPage}>

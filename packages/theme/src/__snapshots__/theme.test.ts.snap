@@ -75,6 +75,81 @@ exports[`resolveTheme > 推导结果稳定（快照） > deco 1`] = `
 }
 `;
 
+exports[`resolveTheme > 推导结果稳定（快照） > deepsea 1`] = `
+{
+  "ambient": {
+    "--action": "#917139",
+    "--action-hover": "#82622a",
+    "--bg-abyss": "#f2f7fd",
+    "--font-title": ""Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif",
+    "--grad-brand": "linear-gradient(100deg, #917139, #e5b8a5)",
+    "--on-glint": "#250f06",
+    "--on-wave": "#ffffff",
+    "--wave": "#917139",
+    "--wave-bright": "#917139",
+    "--wave-deep": "#82622a",
+    "--wave-glint": "#eaae95",
+    "--wave-ink": "#736041",
+    "--wave-ink-mid": "#7e6b4d",
+    "--wave-ink-soft": "#7d6c50",
+    "--wave-line": "#d7ccb8",
+    "--wave-line-strong": "#cebfa6",
+    "--wave-tint": "#f5f2ed",
+    "--wave-wash": "#fbf9f7",
+  },
+  "corrections": [
+    {
+      "from": "#b3925a",
+      "reason": "contrast",
+      "to": "#917139",
+      "token": "--wave",
+    },
+  ],
+  "scroll": {
+    "--sc-accent": "#f2b955",
+    "--sc-accent-soft": "#3a3120",
+    "--sc-choice-bg": "#151a1f",
+    "--sc-ending-core-a": "#b3925a",
+    "--sc-ending-core-b": "#d3b178",
+    "--sc-ending-petal": "#544832",
+    "--sc-ending-petal-line": "#b3925a",
+    "--sc-exit": "#7fa9b8",
+    "--sc-font": ""Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif",
+    "--sc-frame-a": "#b3925a",
+    "--sc-frame-b": "#d3b178",
+    "--sc-frame-c": "#94743c",
+    "--sc-frame-lining": "#292620",
+    "--sc-frame-mat": "#151a1f",
+    "--sc-frame-missing": "#1c2832",
+    "--sc-gate-fill": "#3a3120",
+    "--sc-gate-ink": "#f2b955",
+    "--sc-gate-line": "#f2b955",
+    "--sc-glow": "#b3925a",
+    "--sc-halo": "#060b11",
+    "--sc-idle": "#2b3b48",
+    "--sc-ink": "#dfe6ea",
+    "--sc-ink-dim": "#93999e",
+    "--sc-label": "#dfe6ea",
+    "--sc-label-idle": "#7c8891",
+    "--sc-on-accent": "#1a0f00",
+    "--sc-on-primary": "#1a0f00",
+    "--sc-pip": "#b3925a",
+    "--sc-pip-empty": "#2b3b48",
+    "--sc-plaque-bg": "#1e1e1b",
+    "--sc-plaque-ink": "#dfe6ea",
+    "--sc-plaque-line": "#b3925a",
+    "--sc-port": "#b3925a",
+    "--sc-port-line": "#151a1f",
+    "--sc-primary": "#b3925a",
+    "--sc-primary-bright": "#d3b178",
+    "--sc-primary-deep": "#94743c",
+    "--sc-stage-bg": "#060b11",
+    "--sc-stage-wash": "#05080d",
+    "--sc-track-core": "#e1d3bd",
+  },
+}
+`;
+
 exports[`resolveTheme > 推导结果稳定（快照） > egypt 1`] = `
 {
   "ambient": {

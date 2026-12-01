@@ -37,6 +37,7 @@ describe("播放器槽位", () => {
       codex: "sidebar",
       ending: "classic",
       recap: "classic",
+      controls: "buttons",
       gallery: "classic",
       select: "classic",
       settings: "classic",

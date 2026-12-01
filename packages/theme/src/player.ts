@@ -47,6 +47,11 @@ export interface PlayerTokens {
   captionInk: string;
   /** 无框字幕的描边 / 光晕色：与 captionInk ≥ 4.5:1，压在任何画面上都读得出 */
   captionEdge: string;
+  /**
+   * 直接压在画面上的底板（按钮、游戏内控件）的最低不透明度：底色取 surface，叠在最坏的画面
+   * （纯白与纯黑里更不利的那个）上，正文仍对它 ≥ 4.5:1。由 overlayAlphaFor 推导，不写经验值
+   */
+  overlayAlpha: number;
   /** 拍没有背景图时的舞台底 */
   stageBg: string;
   /** 没有封面时标题画面的辉光 */
@@ -72,6 +77,7 @@ export const CLASSIC_PLAYER: PlayerTokens = {
   onAccent: WHITE,
   captionInk: "#f4f7fa",
   captionEdge: "#05080d",
+  overlayAlpha: overlayAlphaFor("#e8ecf1", "#080a10"),
   surface: "#080a10",
   surfaceBoost: 0,
   glass: WHITE,
@@ -84,6 +90,28 @@ export const CLASSIC_PLAYER: PlayerTokens = {
   coverGlow: "radial-gradient(ellipse at 30% 20%,rgba(125,211,252,.18),transparent 55%)",
   font: '"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif',
 };
+
+/**
+ * 半透明底板压在画面上时的最低不透明度：底板色 surface 以这个不透明度叠在最坏的画面上，ink 对叠出来的颜色仍 ≥ min。
+ * 最坏的画面取纯白与纯黑里更不利的那个。叠色按 sRGB 通道线性插值（与 CSS 半透明叠加一致）；
+ * 不透明度越高叠色越接近 surface，对比度单调变化，二分即可。向上取到百分位。
+ * ink 对 surface 本身不足 min 时返回 1（配色推导已保证不会发生）。
+ */
+export function overlayAlphaFor(ink: string, surface: string, min = TEXT_CONTRAST): number {
+  let worst = 0;
+  for (const footage of [WHITE, BLACK]) {
+    if (contrast(ink, footage) >= min && contrast(ink, surface) >= min) continue;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      if (contrast(ink, mix(footage, surface, mid)) >= min) hi = mid;
+      else lo = mid;
+    }
+    worst = Math.max(worst, hi);
+  }
+  return Math.min(1, Math.ceil(worst * 100) / 100);
+}
 
 /** 彩度很低的主色（墨、灰）不适合做强调，改用强调色（如水墨的朱红） */
 const LOW_CHROMA = 0.05;
@@ -130,6 +158,7 @@ export function derivePlayerTokens(theme: ThemeSpec | null | undefined): PlayerT
     onAccent,
     captionInk,
     captionEdge,
+    overlayAlpha: overlayAlphaFor(ink, surface),
     surface,
     surfaceBoost: dark ? 0 : 0.12,
     glass: dark ? WHITE : palette.ink,

@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme, resolvePlayerSkin, type PlayerKit } from "@actiwave/theme";
+import { LocaleContext, stringsFor } from "../i18n";
+import { makePlayerStyles } from "../styles";
+import { SkinContext, StylesContext } from "../styles-context";
+import { Controls, type ControlsProps } from "./controls";
+import { PlayerKitContext } from "./registry";
+
+const noop = () => undefined;
+const all: ControlsProps = { autoPlay: true, onToggleAuto: noop, muted: false, onToggleMute: noop, onGallery: noop, onCodex: noop, codexNew: true, onSettings: noop, onExit: noop };
+
+function render(presetId: string, kit: Partial<PlayerKit>, props: Partial<ControlsProps> = {}) {
+  const theme = normalizeTheme(getPreset(presetId)!.theme);
+  const tokens = derivePlayerTokens(theme);
+  return renderToStaticMarkup(
+    <LocaleContext.Provider value={stringsFor("zh")}>
+      <StylesContext.Provider value={makePlayerStyles(tokens)}>
+        <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
+          <SkinContext.Provider value={{ tokens, ornament: theme.ornament, theme }}>
+            <Controls {...all} {...props} />
+          </SkinContext.Provider>
+        </PlayerKitContext.Provider>
+      </StylesContext.Provider>
+    </LocaleContext.Provider>,
+  );
+}
+
+describe("游戏内控件（ADR-067 player.controls）", () => {
+  for (const controls of ["buttons", "strip"] as const) {
+    it(`${controls}：六个控件都在、都有名字，不用 emoji 与符号字`, () => {
+      const html = render("steampunk", { controls, button: "steam-plate" });
+      expect(html).toContain(`data-controls="${controls}"`);
+      expect(html.match(/<button/g)).toHaveLength(6);
+      for (const label of ["自动播放：开（点击关闭）", "静音", "打开剧情回廊", "打开图鉴", "设置", "结束游戏"]) expect(html, label).toContain(`aria-label="${label}"`);
+      expect(html).not.toMatch(/[🔊🔇✕]/u);
+      expect(html).toContain('aria-label="有新内容"');
+    });
+
+    it(`${controls}：没给回调的控件不出现`, () => {
+      const html = render("steampunk", { controls }, { onGallery: undefined, onCodex: undefined, onSettings: undefined, onExit: undefined });
+      expect(html.match(/<button/g)).toHaveLength(2);
+    });
+  }
+
+  it("strip：整组只有一块底板，里面的控件不各画底", () => {
+    const html = render("steampunk", { controls: "strip", button: "rounded" });
+    // 六个控件都是透明底，底板色（配色推导的 plate）只出现在外面那一条上
+    expect(html.match(/<button[^>]*background:none/g)).toHaveLength(6);
+    const plate = makePlayerStyles(derivePlayerTokens(normalizeTheme(getPreset("steampunk")!.theme))).iconBtn!.background as string;
+    expect(html.split(`background:${plate}`)).toHaveLength(2);
+  });
+
+  it("深海预设的套装解析出 strip，没有主题或没声明的包保持现状 buttons", () => {
+    expect(resolvePlayerSkin(normalizeTheme(getPreset("deepsea")!.theme)).kit.controls).toBe("strip");
+    expect(resolvePlayerSkin(normalizeTheme(getPreset("tang")!.theme)).kit.controls).toBe("buttons");
+    expect(resolvePlayerSkin(null).kit.controls).toBe("buttons");
+  });
+});

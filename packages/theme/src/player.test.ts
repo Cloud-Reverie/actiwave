@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLASSIC_PLAYER, PRESETS, contrast, derivePaperTokens, derivePlayerTokens, endingToneInk, mix, normalizeTheme } from "./index";
+import { CLASSIC_PLAYER, PRESETS, contrast, derivePaperTokens, derivePlayerTokens, endingToneInk, mix, normalizeTheme, overlayAlphaFor } from "./index";
 
 describe("derivePlayerTokens", () => {
   it("无主题沿用经典深色播放器", () => {
@@ -28,6 +28,29 @@ describe("derivePlayerTokens", () => {
         expect(Math.max(contrast(t.captionInk, scene), contrast(t.captionEdge, scene)), `${preset?.name ?? "经典"} ${scene}`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it("压在画面上的底板：按 overlayAlpha 叠在纯白、纯黑画面上，正文仍 ≥ 4.5:1，且没有多加", () => {
+    for (const [name, t] of [["经典", CLASSIC_PLAYER] as const, ...PRESETS.flatMap((p) => [[p.id, derivePlayerTokens(p.theme)] as const, [`${p.id} 纸面`, derivePaperTokens(p.theme)] as const])]) {
+      expect(t.overlayAlpha, name).toBeGreaterThan(0);
+      expect(t.overlayAlpha, name).toBeLessThanOrEqual(1);
+      for (const scene of ["#000000", "#ffffff"]) {
+        expect(contrast(t.ink, mix(scene, t.surface, t.overlayAlpha)), `${name} ${scene}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // 少两个百分点就至少有一种画面不达标：推导给的是下限，不是随手取的大数
+      const thinner = Math.max(0, t.overlayAlpha - 0.02);
+      expect(Math.min(...["#000000", "#ffffff"].map((scene) => contrast(t.ink, mix(scene, t.surface, thinner)))), `${name} 下限`).toBeLessThan(4.5);
+    }
+  });
+
+  it("overlayAlphaFor：字与画面本来就拉得开的一侧不需要底板，另一侧决定取值", () => {
+    // 浅字深底：黑画面不需要，白画面需要
+    const a = overlayAlphaFor("#e8ecf1", "#080a10");
+    expect(a).toBeGreaterThan(0.5);
+    expect(a).toBeLessThan(0.8);
+    expect(contrast("#e8ecf1", mix("#ffffff", "#080a10", a))).toBeGreaterThanOrEqual(4.5);
+    // 字色对底板本身都不够时只能取满
+    expect(overlayAlphaFor("#777777", "#808080")).toBe(1);
   });
 
   it("彩度很低的主色改用强调色（水墨用朱红）", () => {

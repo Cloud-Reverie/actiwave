@@ -63,6 +63,8 @@ export const egyptPack = definePack({
       { d: "M-1,0Q3,-4.5 8,0Q3,4.5 -1,0Z", fill: "primary", stroke: "stage-bg", width: 0.6 },
     ],
   },
+  // 壁画的分栏与王名圈：左栏菜单、2×2 选项，按钮与游戏内控件都是王名圈，面板用纸笺（莎草纸）
+  kit: { title: "menu", subtitle: "box", choices: "grid", button: "cartouche", panel: "paper", ending: "seal", controls: "strip" },
   note: "取古埃及墓室壁画与建筑装饰。画面常以彩色方块带分隔区域；睡莲（蓝睡莲与白睡莲）的开花与花苞交替排成饰带，也常组成团花；椭圆的王名圈（cartouche）原用于圈写法老之名，这里借作名牌外形。未使用圣甲虫、安卡等宗教符号。",
   sources: [
     "Owen Jones, The Grammar of Ornament, 1856（「埃及纹样」章：睡莲饰带与彩色饰带）",

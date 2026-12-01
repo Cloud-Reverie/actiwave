@@ -1,10 +1,8 @@
 /** 对白与旁白 */
 import { safe } from "../layout";
-import { alpha } from "@actiwave/theme";
-import type { Styles, StyleKit } from "./kit";
+import { captionHalo, type Styles, type StyleKit } from "./kit";
 
-/** 无框字幕的描边：四周贴字的实边 + 向下的柔光，压在任何画面上都有轮廓（ADR-061：caption 必须带描边或光晕） */
-export const captionHalo = (edge: string) => `0 0 2px ${edge}, 0 0 2px ${edge}, 0 0 3px ${edge}, 0 2px 10px ${alpha(edge, 0.9)}`;
+export { captionHalo };
 
 export function subtitleStyles({ t, veil, glass }: StyleKit): Styles {
   return {

@@ -49,7 +49,7 @@ export interface PlayerButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonE
 /**
  * 播放器按钮（ADR-061 player.button）：rounded 原样输出现状按钮；其余取值复用长卷名牌的外形，
  * 纹样包追加的名牌带端饰（如唐·宫阙的如意云头）。常态半透明面板底＋强调色描边，悬停与焦点为强调色填充，
- * 条件未满足时虚线描边、文字置灰。
+ * 条件未满足时虚线描边、文字置灰。bar 例外：只有上下两道线、不填底，主操作只加粗描边，字色不变。
  */
 export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...rest }: PlayerButtonProps) {
   const value = usePlayerKit().button;
@@ -76,9 +76,11 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
   const cap = packPlaque?.cap;
   const locked = state === "locked";
   const active = state === "active" || state === "primary";
+  // bar 只画上下两道线、不填底（同长卷 bar 名牌）：字始终压在面板底上，用 ink；主次靠加粗描边区分（P-119）
+  const bar = base === "bar";
   const ground = active ? t.accent : alpha(t.surface, Math.min(1, (locked ? 0.55 : 0.8) + t.surfaceBoost));
   const line = locked ? alpha(t.hl, 0.55) : t.hl;
-  const ink = active ? t.onAccent : locked ? t.inkMute : t.ink;
+  const ink = locked ? t.inkMute : active && !bar ? t.onAccent : t.ink;
   const paint = glyphPaint(t, { ground, line, muted: locked });
 
   let shape: ReactNode = null;
@@ -89,10 +91,10 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const ph = h - 2;
     const scale = ph / CAP_DESIGN_H;
     const d = plaquePath(base, w / 2, 1, pw, ph);
-    const bar = base === "bar";
     shape = (
       <svg aria-hidden="true" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}>
-        {bar && <rect x={inset} y={1} width={pw} height={ph} fill={alpha(t.surface, 0.55)} />}
+        {/* bar 的底板常直接压在成片上（选项、结局页）：不透明度不低于配色推导的下限，亮画面上字仍读得出 */}
+        {bar && <rect x={inset} y={1} width={pw} height={ph} fill={alpha(t.surface, Math.max(0.55, t.overlayAlpha))} />}
         <path d={d} fill={bar ? "none" : ground} stroke={line} strokeWidth={active ? 1.6 : 1.2} strokeDasharray={locked ? "4 3" : undefined} />
         {cap && (
           <>

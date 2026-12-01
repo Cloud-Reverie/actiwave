@@ -83,7 +83,7 @@ const SCREEN_OF_SLOT: Partial<Record<PlayerSlot, PlayerPreviewScreen>> = {
   settings: "settings",
 };
 /** 面板里列出的槽位（只列有两个以上已实现取值的） */
-const TUNE_SLOTS: PlayerSlot[] = ["title", "subtitle", "choices", "button", "badge", "ending", "panel", "settings"];
+const TUNE_SLOTS: PlayerSlot[] = ["title", "subtitle", "choices", "button", "badge", "ending", "panel", "controls", "settings"];
 
 const clone = (t: ThemeSpec): ThemeSpec => JSON.parse(JSON.stringify(t)) as ThemeSpec;
 const sameTheme = (a: ThemeSpec | null, b: ThemeSpec | null) => JSON.stringify(a) === JSON.stringify(b);

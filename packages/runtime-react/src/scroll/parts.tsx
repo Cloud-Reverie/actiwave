@@ -144,7 +144,23 @@ export type FrameState = "normal" | "focus" | "missing" | "orphan" | "unseen" | 
 
 // ---------- 画框 ----------
 
-export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thumbUrl?: string | null; state?: FrameState }) {
+/**
+ * fit：图片铺满裁切（slice，缺省）或完整放进画框（meet，图鉴里的物品图）。
+ * empty：没有图片时画框里画什么（图鉴画条目名的首字）；缺省画占位图标，未解锁画锁。
+ */
+export function ScrollFrame({
+  box,
+  thumbUrl,
+  state = "normal",
+  fit = "slice",
+  empty,
+}: {
+  box: Box;
+  thumbUrl?: string | null;
+  state?: FrameState;
+  fit?: "slice" | "meet";
+  empty?: ReactNode;
+}) {
   const { frame } = useScrollLook();
   const pack = useOrnament();
   const uid = safeId(useId());
@@ -195,7 +211,7 @@ export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thu
             y={box.y}
             width={box.w}
             height={box.h}
-            preserveAspectRatio="xMidYMid slice"
+            preserveAspectRatio={`xMidYMid ${fit}`}
             filter={state === "unseen" ? `url(#${uid}b)` : undefined}
           />
           {state === "unseen" && <rect x={box.x} y={box.y} width={box.w} height={box.h} style={{ fill: v("stage-bg"), opacity: 0.55 }} />}
@@ -203,7 +219,7 @@ export function ScrollFrame({ box, thumbUrl, state = "normal" }: { box: Box; thu
       ) : state === "locked" ? (
         <LockGlyph x={box.x + box.w / 2} y={box.y + box.h / 2} />
       ) : (
-        <PlaceholderGlyph x={box.x + box.w / 2} y={box.y + box.h / 2} />
+        (empty ?? <PlaceholderGlyph x={box.x + box.w / 2} y={box.y + box.h / 2} />)
       )}
       {state === "unseen" && (
         <text x={box.x + box.w / 2} y={box.y + box.h / 2 + 8} textAnchor="middle" style={{ ...FONT, fontSize: 24, fontWeight: 700, fill: v("ink-dim") }}>
