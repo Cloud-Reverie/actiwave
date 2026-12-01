@@ -209,6 +209,40 @@ test("shot workbench: edit a beat, preserve draft through canvas switch and save
   ).toBe("灯塔重新亮了起来。");
 });
 
+test("shot workbench survives a full load where the shot arrives before the project (P-118)", async ({
+  page,
+}) => {
+  const crashes: string[] = [];
+  page.on("pageerror", (error) => crashes.push(error.message));
+  page.on("console", (message) => {
+    if (/Maximum update depth/.test(message.text())) crashes.push(message.text());
+  });
+  // Hold the project detail until the shot draft is on screen, like a slow response on a cold load.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === `/api/creator/projects/${project}`,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  const shotLoaded = page.waitForResponse(
+    (r) => r.url().endsWith(`/api/creator/projects/${project}/shots/${shot}`) && r.ok(),
+  );
+  await page.goto(`/create/projects/${project}/graph/shot/${shot}`, { waitUntil: "commit" });
+  await shotLoaded;
+  await page.waitForTimeout(1_500);
+  expect(crashes).toEqual([]);
+  // The draft is mounted with no project yet (main content stays hidden until the work theme arrives).
+  const beatCell = page.getByRole("button", { name: "编辑第 1 拍情节", exact: true, includeHidden: true });
+  await expect(beatCell).toBeAttached();
+  release();
+  await page.waitForResponse((r) => r.url().endsWith(`/api/creator/projects/${project}`));
+  await expect(beatCell).toBeVisible();
+  expect(crashes).toEqual([]);
+});
+
 test("mobile drawer and portal: trapped focus, background inert, select keyboard and close restore", async ({
   page,
 }) => {

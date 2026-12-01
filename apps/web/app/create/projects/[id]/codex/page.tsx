@@ -140,7 +140,8 @@ function CodexContent() {
   const { data, isLoading, isError } = useCreatorCodex(id);
   const createEntity = useCreatorCodexCreate();
   const updateEntity = useCreatorCodexUpdate();
-  const entities = data?.entities ?? [];
+  /** 进节点 effect 的依赖:设定集没到时也要引用稳定(P-39) */
+  const entities = useMemo(() => data?.entities ?? [], [data]);
 
   const [nodes, setNodes] = useState<Node[]>([]);
   const [sidePanel, setSidePanel] = useState<"edit" | "create" | null>(null);

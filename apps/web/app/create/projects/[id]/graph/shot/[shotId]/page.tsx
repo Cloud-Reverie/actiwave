@@ -85,6 +85,7 @@ import { ShotVoicePanel } from "./shot-voice-panel";
 import { ShotEchoPanel } from "./shot-echo-panel";
 import { ChoiceIdleEditor } from "./choice-idle-editor";
 import { dropIdleBeat } from "./idle-clips";
+import { useVarCards } from "./var-cards";
 import { Select } from "@/components/select";
 import { AiDraftButton, AiDraftField, AiDraftPreview, useAiDraft } from "@/components/ai-draft";
 import { FitViewBridge } from "../../flow-parts";
@@ -519,7 +520,6 @@ function ShotEditor() {
   const { data: project } = useCreatorProject(id);
   const { data, isLoading, isError } = useCreatorShot(id, shotId);
   const { data: graphData } = useCreatorProjectGraph(id);
-  const variables = project?.variables ?? [];
   /** goto 目标候选:项目全部分镜(含结局分镜;排除自身在面板里标灰提示) */
   const gotoTargets = graphData?.shots ?? [];
   /**
@@ -587,7 +587,8 @@ function ShotEditor() {
   >(null);
   const vtRouter = useTransitionRouter();
 
-  const entities = data?.entities ?? [];
+  /** 进 effect 依赖链(实体索引 → @ 引用 → 节点重建),分镜没到时也要引用稳定(P-39) */
+  const entities = useMemo(() => data?.entities ?? [], [data]);
   /** 实体索引:name 与 slug 双键(@ 解析) */
   const entityIndex = useMemo(() => {
     const m = new Map<string, CodexEntityInfo>();
@@ -802,8 +803,6 @@ function ShotEditor() {
     }
     return m;
   }, [draft, lineGraph]);
-  /** 变量卡(派生视图,按需增减):选项 effects 引用到哪条声明,变量卡就显示哪条
-   *  (键=复合锚 `${entity ?? ""}.${key}`,实体变量同名 key 不互串);删掉引用卡即消失 */
   /** 生效中的选择卡集合:编辑中的卡用面板预览替换(变量卡/边实时跟随) */
   const activeChoices = useMemo(
     () =>
@@ -812,27 +811,8 @@ function ShotEditor() {
       ),
     [draft, choicePreview],
   );
-  const varCards = useMemo(() => {
-    const touch = new Map<string, number>();
-    for (const e of draft?.effects ?? []) {
-      const id = `${e.entity ?? ""}.${e.key}`;
-      touch.set(id, (touch.get(id) ?? 0) + 1);
-    }
-    for (const c of activeChoices) {
-      for (const o of c.options) {
-        for (const e of o.effects) {
-          const id = `${e.entity ?? ""}.${e.key}`;
-          touch.set(id, (touch.get(id) ?? 0) + 1);
-        }
-      }
-    }
-    return variables
-      .map((decl) => {
-        const id = `${decl.entity ?? ""}.${decl.key}`;
-        return { decl, id, touchedBy: touch.get(id) ?? 0 };
-      })
-      .filter((x) => x.touchedBy > 0);
-  }, [draft, activeChoices, variables]);
+  /** 变量卡(派生视图,按需增减,见 var-cards.ts);作品没到时 variables 也是同一个空数组(P-118) */
+  const { variables, varCards } = useVarCards(project, draft?.effects, activeChoices);
 
   /** 节点重建:保留现有位置;新节点落自动位(资产横排上方 / 表卡固定下方 / 选择卡·变量卡表左侧) */
   useEffect(() => {
