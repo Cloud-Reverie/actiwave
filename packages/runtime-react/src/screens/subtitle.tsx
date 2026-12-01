@@ -50,13 +50,16 @@ function CaptionSubtitle({ cmd }: SubtitleProps) {
   );
 }
 
-/** strip：贴底的通栏横条，左对齐 */
+/** strip：贴底的通栏横条，左对齐；上沿淡入与文字底分开，文字不落在淡入段上（P-120） */
 function StripSubtitle({ cmd }: SubtitleProps) {
   const s = useS();
   return (
     <div style={s.stripBox}>
-      <div style={s.stripInner}>
-        <Lines cmd={cmd} prefix="strip" />
+      <div style={s.stripFade} />
+      <div style={s.stripBody}>
+        <div style={s.stripInner}>
+          <Lines cmd={cmd} prefix="strip" />
+        </div>
       </div>
     </div>
   );
