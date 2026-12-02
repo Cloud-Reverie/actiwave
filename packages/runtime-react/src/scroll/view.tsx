@@ -12,6 +12,7 @@ import {
   OrnamentGlyph,
   ScrollLookProvider,
   ScrollNodeGlyph,
+  ScrollZoomContext,
   TrackLabelText,
   TrackPath,
   scrollThemeVars,
@@ -190,6 +191,14 @@ export interface StoryMapViewProps<S extends ScrollNodeStatus> {
   onSelect?: (nodeId: string) => void;
   /** 打开时居中到该节点；缺省整图入屏 */
   center?: string | null;
+  /**
+   * 整图入屏时缩放的下限（剧情回廊：首帧与名牌要看得清）。整图按它放不下时不再硬塞一屏，
+   * 改为从 anchor 那一幕（如「你在这里」）或长卷开头看起，其余靠拖动、滚轮。
+   */
+  readableZoom?: number;
+  anchor?: string | null;
+  /** 鼠标停在看过的幕上时，在节点上方浮出大图与标题（剧情回廊横屏用；触屏不触发） */
+  preview?: boolean;
   interactive?: boolean;
   minZoom?: number;
   maxZoom?: number;
@@ -219,7 +228,7 @@ function sceneryDrawn(role: SceneRole | undefined, art: { ending?: unknown }): b
 const TIER_ORDER: Record<Tier, number> = { idle: 0, exit: 1, route: 2 };
 
 export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProps<S>) {
-  const { model, theme, coverUrl, backdrop = true, onSelect, center, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷", scenery, decorSeed = "" } = props;
+  const { model, theme, coverUrl, backdrop = true, onSelect, center, readableZoom, anchor, preview = false, interactive = true, minZoom = 0.3, maxZoom = 2.5, padding = 32, className, style, children, ariaLabel = "剧情长卷", scenery, decorSeed = "" } = props;
   const labels = useScrollLabels();
   const outerLook = useScrollLook();
   const look: ScrollLook | null = theme === undefined ? null : (theme ?? DEFAULT_THEME);
@@ -234,6 +243,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
   const [view, setView] = useState<View | null>(null);
   const moved = useRef(false);
   const touched = useRef(false);
+  const [hover, setHover] = useState<string | null>(null);
 
   const fit = useCallback(() => {
     const el = box.current;
@@ -251,10 +261,18 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     if (target) {
       const kk = Math.max(k, Math.min(1, maxZoom));
       setView({ k: kk, x: width / 2 - target.center.x * kk, y: height / 2 - target.center.y * kk });
+    } else if (readableZoom && k < readableZoom) {
+      const kk = Math.min(readableZoom, maxZoom);
+      const focus = (anchor ? model.nodes.find((n) => n.id === anchor) : undefined) ?? model.nodes.find((n) => n.kind === "start");
+      setView({
+        k: kk,
+        x: fitPan(b.x, b.w, kk, width, padding, anchor ? focus?.center.x : undefined),
+        y: fitPan(b.y, b.h, kk, height, padding, focus?.center.y),
+      });
     } else {
       setView({ k, x: (width - b.w * k) / 2 - b.x * k, y: (height - b.h * k) / 2 - b.y * k });
     }
-  }, [model, center, minZoom, maxZoom, padding, art]);
+  }, [model, center, readableZoom, anchor, minZoom, maxZoom, padding, art]);
 
   useLayoutEffect(() => {
     if (!touched.current) fit();
@@ -314,7 +332,10 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     const dx = next.x - prev.x;
     const dy = next.y - prev.y;
     if (!moved.current && Math.hypot(dx, dy) < 3) return;
-    if (!moved.current) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    if (!moved.current) {
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      setHover(null);
+    }
     moved.current = true;
     touched.current = true;
     setView((cur) => (cur ? { ...cur, x: cur.x + dx, y: cur.y + dy } : cur));
@@ -328,6 +349,18 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     if (moved.current) return;
     onSelect?.(id);
   };
+
+  // 悬停预览：只认鼠标，拖动时收起
+  const hoverNode = preview && hover && pointers.current.size === 0 ? model.nodes.find((n) => n.id === hover) : undefined;
+  const hoverProps = (id: string) =>
+    preview
+      ? {
+          onPointerEnter: (e: React.PointerEvent) => {
+            if (e.pointerType === "mouse") setHover(id);
+          },
+          onPointerLeave: () => setHover((h) => (h === id ? null : h)),
+        }
+      : {};
   const onKey = (id: string) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -372,6 +405,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
                 style={{ cursor: onSelect ? "pointer" : undefined, outline: "none" }}
                 onClick={() => select(n.id)}
                 onKeyDown={onKey(n.id)}
+                {...hoverProps(n.id)}
               >
                 {art && sceneryDrawn(scenery?.get(n.id), art) ? (
                   <SceneryNodeGlyph node={n} role={scenery!.get(n.id)!} status={n.status} art={art} />
@@ -393,12 +427,64 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
           </g>
         )}
       </svg>
+      {view && hoverNode && <HoverPreview node={hoverNode} view={view} width={box.current?.clientWidth ?? 0} headroom={art ? SCENERY_HEADROOM : 0} />}
     </div>
   );
-  return look ? <ScrollLookProvider look={look}>{body}</ScrollLookProvider> : body;
+  return <ScrollZoomContext.Provider value={view?.k ?? 1}>{look ? <ScrollLookProvider look={look}>{body}</ScrollLookProvider> : body}</ScrollZoomContext.Provider>;
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+const PREVIEW_W = 288;
+const PREVIEW_H = (PREVIEW_W * 9) / 16 + 36;
+
+/**
+ * 悬停预览：看过的幕（或剧透全开）在节点上方浮出首帧大图与标题；上方放不下就放到节点下方。
+ * headroom：造型模式下建筑高出节点外框的那一截，预览要让开。
+ */
+function HoverPreview({ node, view, width, headroom }: { node: ScrollModel<ScrollNodeStatus>["nodes"][number]; view: View; width: number; headroom: number }) {
+  const st = node.status;
+  if (!st?.thumbUrl || st.exit || (st.state && st.state !== "seen")) return null;
+  const { outline } = node;
+  const sx = view.x + node.center.x * view.k;
+  const top = view.y + (outline.y - headroom) * view.k - 10;
+  const below = view.y + (outline.y + outline.h) * view.k + 10;
+  return (
+    <div
+      data-scroll-preview
+      aria-hidden
+      style={{
+        position: "absolute",
+        left: clamp(sx - PREVIEW_W / 2, 8, Math.max(8, width - PREVIEW_W - 8)),
+        top: top - PREVIEW_H >= 8 ? top - PREVIEW_H : below,
+        width: PREVIEW_W,
+        pointerEvents: "none",
+        borderRadius: 10,
+        overflow: "hidden",
+        background: v("plaque-bg"),
+        border: `1px solid ${v("plaque-line")}`,
+        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)",
+        zIndex: 2,
+      }}
+    >
+      <img src={st.thumbUrl} alt="" style={{ display: "block", width: "100%", aspectRatio: "16 / 9", objectFit: "cover" }} />
+      <div style={{ padding: "8px 12px", fontFamily: v("font"), fontSize: 14, fontWeight: 600, color: v("plaque-ink"), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {st.plaqueText ?? st.title}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 一个方向上的平移（缩放 k 已定）：内容 [start, start + size] 放得下就居中；放不下时让 focus 尽量居中，
+ * 但内容两端不离开视口边缘（留 pad），没有 focus 就从内容开头看起。
+ */
+export function fitPan(start: number, size: number, k: number, viewport: number, pad: number, focus?: number): number {
+  if (size * k <= viewport - 2 * pad) return (viewport - size * k) / 2 - start * k;
+  const head = pad - start * k;
+  const tail = viewport - pad - (start + size) * k;
+  return focus === undefined ? head : clamp(viewport / 2 - focus * k, tail, head);
+}
 
 /**
  * 滚轮缩放：以指针为中心，指针下的那一点缩放前后不动。步长与剧情分支画布（React Flow / d3-zoom）相同：

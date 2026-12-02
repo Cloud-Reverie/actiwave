@@ -29,6 +29,8 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
       ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
           part === "decor"
             ? (g as { id: string; glyph: Glyph }[]).map((d) => [`player:scenery:decor:${d.id}`, d.glyph])
+            : part === "minorWindow"
+            ? []
             : [[`player:scenery:${part}`, g as Glyph]],
         )
       : [[`player:${k}`, k === "ambient" ? (v as { glyph: Glyph }).glyph : (v as Glyph)]],
@@ -128,8 +130,12 @@ describe("首批文化纹样包", () => {
     expect(pack.crest).toBeUndefined();
     expect(Object.keys(pack.player ?? {}).sort()).toEqual(["ambient", "endingMotif", "scenery"]);
     const sc = pack.player!.scenery!;
-    expect(sc.key.window.w).toBeGreaterThan(0);
-    expect(sc.ending?.window.w).toBeGreaterThan(0);
+    // 回廊里首帧要看得清：观察窗按 0.62 缩放后约 119 宽、16:9；过场幕的舷窗嵌首帧（圆窗）；舱门窗按 0.5 缩放后约 80 宽
+    expect(sc.key.window.w * 0.62).toBeGreaterThanOrEqual(115);
+    expect(sc.key.window.w / sc.key.window.h).toBeCloseTo(16 / 9, 1);
+    expect(sc.minorWindow).toMatchObject({ round: true });
+    expect(sc.minorWindow!.w).toBeGreaterThanOrEqual(76);
+    expect(sc.ending!.window.w * 0.5).toBeGreaterThanOrEqual(76);
     expect(sc.decor?.some((d) => d.layer === "sky") && sc.decor?.some((d) => d.layer === "ground")).toBe(true);
     // 暖色只给亮着的灯：没走过的舱灯里没有 accent
     expect(sc.minorDark.shapes.some((s) => s.fill === "accent" || s.stroke === "accent")).toBe(false);
@@ -163,10 +169,10 @@ describe("首批文化纹样包", () => {
     }
   });
 
-  it("9 套都有主题背景：远景、光、边饰、四角齐全，图形版本 2；有全景位图的包，当前版本目录里有图", () => {
+  it("9 套都有主题背景：远景、光、边饰、四角齐全，图形版本至少 2；有全景位图的包，当前版本目录里有图", () => {
     for (const p of CULTURE_PACKS) {
       expect(Object.keys(p.stage ?? {}).sort(), p.id).toEqual(["corner", "edge", "far", "light"]);
-      expect(p.version, p.id).toBe(2);
+      expect(p.version, p.id).toBeGreaterThanOrEqual(2);
       // 边饰带贴边不压字：整条不超过 12 像素
       expect(p.stage!.edge!.h, p.id).toBeLessThanOrEqual(12);
       for (const rel of packAssetFiles(p)) expect(existsSync(fileURLToPath(new URL(`../assets/${p.id}/${p.version}/${rel}`, import.meta.url))), `${p.id} ${rel}`).toBe(true);
@@ -176,9 +182,9 @@ describe("首批文化纹样包", () => {
     expect(still.sort()).toEqual(["egypt", "voyage"]);
   });
 
-  it("深海的主题背景：光是冷色（暖黄只给亮着的灯），预设底纹是海雪，图形版本 2", () => {
+  it("深海的主题背景：光是冷色（暖黄只给亮着的灯），预设底纹是海雪；图形版本 3（回廊舷窗）", () => {
     const pack = CULTURE_PACKS.find((p) => p.id === "deepsea")!;
-    expect(pack.version).toBe(2);
+    expect(pack.version).toBe(3);
     expect(pack.stage?.light?.paint).toBe("exit");
     expect(Object.keys(pack.stage ?? {}).sort()).toEqual(["corner", "edge", "far", "light"]);
     expect(PRESETS.find((p) => p.id === "deepsea")!.theme.backdrop.texture).toBe("sea-snow");

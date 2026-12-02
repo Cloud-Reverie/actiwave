@@ -183,9 +183,14 @@ function unionBox(boxes: { x: number; y: number; w: number; h: number }[]) {
   return { x, y, w: r - x, h: bottom - y };
 }
 
+/** 横屏回廊打开时的缩放下限：1 倍时关键幕首帧约 120 宽、名牌 12–13 像素 */
+const GALLERY_READABLE = 1;
+const GALLERY_READABLE_COMPACT = 0.7;
+
 export function GalleryScreen(props: GalleryScreenProps) {
   const { bundle, progress, styles: s, current, canContinue, portrait, onBack, onContinue, onRewatch, onReplay, voiceVolume, muted } = props;
   const t = useStrings();
+  const { compact } = useLayout();
   const scrollLabels = useMemo(() => ({ ending: t.scrollEnding, endingMissing: t.scrollEndingMissing, start: t.scrollStart }), [t]);
   const spoiler = normalizeGallery(bundle.gallery).spoiler;
   const theme = useMemo(() => (bundle.theme ? normalizeTheme(bundle.theme) : DEFAULT_THEME), [bundle.theme]);
@@ -270,6 +275,10 @@ export function GalleryScreen(props: GalleryScreenProps) {
             model={view.model}
             backdrop={false}
             center={portrait ? view.focus : undefined}
+            // 横屏：首帧与名牌要看得清，一章放不下就从「你在这里」或本章开头看起（手机横屏屏幕矮，下限放低）
+            readableZoom={portrait ? undefined : compact ? GALLERY_READABLE_COMPACT : GALLERY_READABLE}
+            anchor={view.focus}
+            preview={!portrait}
             onSelect={(id) => {
               const exit = scope?.exits.get(id);
               if (!exit) setSelected(id);

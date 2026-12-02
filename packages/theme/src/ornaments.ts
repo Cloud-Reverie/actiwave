@@ -83,9 +83,13 @@ export interface PlayerGraphics {
 export interface SceneryGraphics {
   /** 关键幕建筑，约 220 宽；window 是嵌分镜首帧的门窗（图形坐标） */
   key: Glyph & { window: { x: number; y: number; w: number; h: number } };
-  /** 过场幕：走过（亮）与没走过（暗）各一，约 32 × 60 */
+  /**
+   * 过场幕：走过（亮）与没走过（暗）各一。没有 minorWindow 时是约 32 × 60 的小造型（灯笼、舱灯）；
+   * 有 minorWindow 时是约 100 宽、带小窗的造型，窗里嵌这一幕的首帧（图形坐标，按原尺寸画、不缩放）。
+   */
   minorLit: Glyph;
   minorDark: Glyph;
+  minorWindow?: { x: number; y: number; w: number; h: number; round?: boolean };
   /** 选项点，约 32 × 36 */
   choice: Glyph;
   /** 结局建筑（约 240 宽），window 嵌结局首帧；没有时结局仍画结局章 */

@@ -36,7 +36,8 @@ const lamp: OrnamentShape[] = [
 export const deepseaPack = definePack({
   id: "deepsea",
   // 2：加主题背景（ADR-068），预设底纹换成海雪
-  version: 2,
+  // 3：回廊过场幕改成嵌首帧的舷窗，观察窗与舱门窗加大（ADR-061 补充，2026-12-02）
+  version: 3,
   name: "深海",
   corner: {
     shapes: [

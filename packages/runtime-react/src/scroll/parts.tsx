@@ -83,6 +83,22 @@ export const useScrollLabels = () => useContext(ScrollLabelsContext);
 
 // ---------- 纹样包 ----------
 
+/**
+ * 长卷当前的缩放倍数：剧情回廊（StoryMapView）随平移缩放更新，编辑器不提供（按 1）。
+ * 名牌文字据此反向放大（Legible），缩小查看时仍读得清。
+ */
+export const ScrollZoomContext = createContext(1);
+
+/** 名牌文字最多放大到 1.5 倍：缩放到 0.67 以下才跟着变小，免得盖住相邻的节点 */
+const LEGIBLE_MAX = 1.5;
+
+/** 以 (x, y) 为原点反向放大文字，使缩放低于 1 时文字仍保持原来的屏幕字号 */
+export function Legible({ x, y, children }: { x: number; y: number; children: ReactNode }) {
+  const k = useContext(ScrollZoomContext);
+  const s = Math.min(LEGIBLE_MAX, Math.max(1, 1 / k));
+  return <g transform={s === 1 ? undefined : `translate(${x},${y}) scale(${s.toFixed(3)}) translate(${-x},${-y})`}>{children}</g>;
+}
+
 /** 当前主题选用的纹样包（未选或不存在时为 undefined） */
 export const useOrnament = (): OrnamentPack | undefined => getOrnament(useScrollLook().ornament);
 
@@ -761,15 +777,17 @@ export function ScrollNodeGlyph({
   return (
     <g>
       <ScrollFrame box={rect} thumbUrl={status?.thumbUrl} state={frameState} />
-      <Plaque
-        cx={center.x}
-        y={plaqueY}
-        w={plaqueW}
-        h={orientation === "tb" ? 22 : PLAQUE_H}
-        fontSize={fontSize}
-        text={status?.plaqueText ?? status?.title ?? ""}
-        state={node.focus ? "focus" : muted ? "muted" : "normal"}
-      />
+      <Legible x={center.x} y={plaqueY}>
+        <Plaque
+          cx={center.x}
+          y={plaqueY}
+          w={plaqueW}
+          h={orientation === "tb" ? 22 : PLAQUE_H}
+          fontSize={fontSize}
+          text={status?.plaqueText ?? status?.title ?? ""}
+          state={node.focus ? "focus" : muted ? "muted" : "normal"}
+        />
+      </Legible>
       {status?.beats && status.beats.length > 0 && <BeatPips cx={center.x} y={plaqueY + PLAQUE_H + 9} beats={status.beats} />}
       {lr ? (
         <>

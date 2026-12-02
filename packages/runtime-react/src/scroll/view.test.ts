@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { wheelZoom } from "./view";
+import { fitPan, wheelZoom } from "./view";
+
+describe("剧情回廊取景：缩放不低于看得清的下限，放不下就从锚点或开头看起", () => {
+  it("放得下就居中", () => {
+    // 内容 [100, 500]、缩放 1、视口 1000：留白两边各 300
+    expect(fitPan(100, 400, 1, 1000, 24)).toBe(200);
+  });
+
+  it("放不下、没有锚点：内容开头贴着左边距", () => {
+    expect(fitPan(100, 2000, 1, 1000, 24)).toBe(24 - 100);
+  });
+
+  it("放不下、有锚点：锚点居中，但内容两端不离开视口", () => {
+    expect(fitPan(0, 2000, 1, 1000, 24, 1200)).toBe(500 - 1200);
+    // 锚点在开头附近：不往左露出空白
+    expect(fitPan(0, 2000, 1, 1000, 24, 100)).toBe(24);
+    // 锚点在末尾附近：内容末端贴右边距
+    expect(fitPan(0, 2000, 1, 1000, 24, 1950)).toBe(1000 - 24 - 2000);
+  });
+});
 
 const cur = { k: 1, x: 100, y: 50 };
 const px = { deltaMode: 0, ctrlKey: false };

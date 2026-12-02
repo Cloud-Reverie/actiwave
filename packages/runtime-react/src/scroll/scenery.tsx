@@ -2,7 +2,7 @@
 import { useId, type CSSProperties } from "react";
 import type { SceneryGraphics } from "@actiwave/theme";
 import type { ChoiceDot, DecorPlacement, Road, ScrollNode, SceneRole, Track } from "@actiwave/story-map";
-import { ChapterExitGlyph, CurrentMarker, OrnamentGlyph, Plaque, useOrnament, useScrollLabels, type ScrollNodeStatus } from "./parts";
+import { ChapterExitGlyph, CurrentMarker, Legible, OrnamentGlyph, Plaque, useOrnament, useScrollLabels, type ScrollNodeStatus } from "./parts";
 
 /**
  * 回廊中层造型（播放器皮肤 B2a）：纹样包提供 player.scenery 时，横向回廊把关键幕画成建筑（门窗里嵌分镜首帧）、
@@ -34,19 +34,23 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
   if (role === "minor") {
     const lit = !muted;
     const by = center.y + MINOR_BASE;
+    const win = art.minorWindow;
     return (
       <g style={dim}>
         {hit}
         <OrnamentGlyph glyph={lit ? art.minorLit : art.minorDark} muted={!lit} transform={`translate(${center.x},${by})`} />
-        <text
-          x={center.x}
-          y={by + 18}
-          textAnchor="middle"
-          style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: lit ? v("label") : v("label-idle"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}
-        >
-          {label}
-        </text>
-        {status?.marker && <CurrentMarker cx={center.x} bottom={by - 64} text={status.marker} />}
+        {win && <KeyWindow x={center.x + win.x} y={by + win.y} w={win.w} h={win.h} round={win.round} state={state} thumbUrl={status?.thumbUrl} />}
+        <Legible x={center.x} y={by + 18}>
+          <text
+            x={center.x}
+            y={by + 18}
+            textAnchor="middle"
+            style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: lit ? v("label") : v("label-idle"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}
+          >
+            {label}
+          </text>
+        </Legible>
+        {status?.marker && <CurrentMarker cx={center.x} bottom={by + (win ? win.y - 30 : -64)} text={status.marker} />}
       </g>
     );
   }
@@ -67,7 +71,9 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
       {node.focus && <ellipse cx={center.x} cy={by - 70} rx={110} ry={86} style={{ fill: v("glow"), opacity: 0.14 }} />}
       <OrnamentGlyph glyph={art.key} muted={muted} transform={`translate(${center.x},${by}) scale(${k})`} />
       <KeyWindow x={wx} y={wy} w={ww} h={wh} state={state} thumbUrl={status?.thumbUrl} />
-      <Plaque cx={center.x} y={by + 4} w={112} h={24} fontSize={13} text={label} state={node.focus ? "focus" : muted ? "muted" : "normal"} />
+      <Legible x={center.x} y={by + 4}>
+        <Plaque cx={center.x} y={by + 4} w={112} h={24} fontSize={13} text={label} state={node.focus ? "focus" : muted ? "muted" : "normal"} />
+      </Legible>
       {status?.marker && <CurrentMarker cx={center.x} bottom={by - 136} text={status.marker} />}
     </g>
   );
@@ -88,34 +94,41 @@ function SceneryEnding({ node, status, art }: { node: ScrollNode<unknown>; statu
   return (
     <g style={!node.reachable ? { filter: "saturate(0.15)", opacity: 0.6 } : undefined}>
       <rect x={outline.x} y={outline.y} width={outline.w} height={outline.h} style={{ fill: "transparent" }} />
-      {node.focus && <ellipse cx={center.x} cy={by - 30} rx={60} ry={46} style={{ fill: v("glow"), opacity: 0.16 }} />}
+      {node.focus && <ellipse cx={center.x} cy={by + (win.y + win.h / 2) * k} rx={Math.max(60, win.w * k)} ry={Math.max(46, win.h * k)} style={{ fill: v("glow"), opacity: 0.16 }} />}
       <OrnamentGlyph glyph={art} muted={unknown || !status?.thumbUrl} transform={`translate(${center.x},${by}) scale(${k})`} />
       <KeyWindow x={center.x + win.x * k} y={by + win.y * k} w={win.w * k} h={win.h * k} state={state ?? (status?.thumbUrl ? undefined : "unseen")} thumbUrl={status?.thumbUrl} />
-      <text x={center.x} y={by + 16} textAnchor="middle" style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: unknown ? v("label-idle") : v("label"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}>
-        {title}
-      </text>
-      <text x={center.x} y={by + 30} textAnchor="middle" style={{ ...FONT, fontSize: 10, fill: v("ink-dim"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke", strokeLinejoin: "round" }}>
-        {labels.ending}
-      </text>
-      {status?.marker && <CurrentMarker cx={center.x} bottom={by - 60} text={status.marker} />}
+      <Legible x={center.x} y={by + 16}>
+        <text x={center.x} y={by + 16} textAnchor="middle" style={{ ...FONT, fontSize: 12, fontWeight: 600, fill: unknown ? v("label-idle") : v("label"), stroke: v("halo"), strokeWidth: 3.5, paintOrder: "stroke", strokeLinejoin: "round" }}>
+          {title}
+        </text>
+        <text x={center.x} y={by + 30} textAnchor="middle" style={{ ...FONT, fontSize: 10, fill: v("ink-dim"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke", strokeLinejoin: "round" }}>
+          {labels.ending}
+        </text>
+      </Legible>
+      {status?.marker && <CurrentMarker cx={center.x} bottom={by + win.y * k - 34} text={status.marker} />}
     </g>
   );
 }
 
-/** 门窗：首帧（看过、或剧透全开）、剪影 + ？（未体验）、锁（未解锁）、占位（缺首帧） */
-function KeyWindow({ x, y, w, h, state, thumbUrl }: { x: number; y: number; w: number; h: number; state?: ScrollNodeStatus["state"]; thumbUrl?: string | null }) {
+/**
+ * 门窗：首帧（看过、或剧透全开）、剪影 + ？（未体验）、锁（未解锁）、占位（缺首帧）。
+ * round 是圆窗（舷窗之类，取 w、h 的内切椭圆）：不画窗格，只描一圈窗沿。
+ */
+function KeyWindow({ x, y, w, h, round = false, state, thumbUrl }: { x: number; y: number; w: number; h: number; round?: boolean; state?: ScrollNodeStatus["state"]; thumbUrl?: string | null }) {
   const clip = `w${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const cx = x + w / 2;
   const cy = y + h / 2;
-  const grid = `M${x},${y}h${w}v${h}h${-w}Z M${x + w / 3},${y}v${h} M${x + (2 * w) / 3},${y}v${h} M${x},${cy}h${w}`;
+  const shape = (style?: CSSProperties) =>
+    round ? <ellipse cx={cx} cy={cy} rx={w / 2} ry={h / 2} style={style} /> : <rect x={x} y={y} width={w} height={h} style={style} />;
+  // 窗格只留一层淡线，免得压住首帧
+  const mullions = round ? null : `M${x + w / 3},${y}v${h} M${x + (2 * w) / 3},${y}v${h} M${x},${cy}h${w}`;
+  const edge = state === "unseen" || state === "locked" ? v("idle") : v("primary");
   return (
-    <g>
-      <rect x={x} y={y} width={w} height={h} style={{ fill: state === "locked" ? v("stage-bg") : v("frame-missing") }} />
+    <g data-window={round ? "round" : "rect"}>
+      {shape({ fill: state === "locked" ? v("stage-bg") : v("frame-missing") })}
       {thumbUrl && state !== "locked" ? (
         <>
-          <clipPath id={clip}>
-            <rect x={x} y={y} width={w} height={h} />
-          </clipPath>
+          <clipPath id={clip}>{shape()}</clipPath>
           <image
             href={thumbUrl}
             x={x}
@@ -138,7 +151,8 @@ function KeyWindow({ x, y, w, h, state, thumbUrl }: { x: number; y: number; w: n
           ？
         </text>
       ) : null}
-      <path d={grid} style={{ fill: "none", stroke: state === "unseen" || state === "locked" ? v("idle") : v("primary"), strokeWidth: 1.1 }} />
+      {mullions && <path d={mullions} style={{ fill: "none", stroke: edge, ...(thumbUrl && state !== "locked" ? { strokeWidth: 0.8, opacity: 0.3 } : { strokeWidth: 1.1 }) }} />}
+      {shape({ fill: "none", stroke: edge, strokeWidth: round ? 1.4 : 1.1 })}
     </g>
   );
 }

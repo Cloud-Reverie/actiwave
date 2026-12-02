@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getOrnament, getPreset, normalizeTheme } from "@actiwave/theme";
 import type { ScrollNode } from "@actiwave/story-map";
-import { ScrollThemeScope, type ScrollNodeStatus } from "./parts";
+import { ScrollThemeScope, ScrollZoomContext, type ScrollNodeStatus } from "./parts";
 import { DecorLayer, SceneryNodeGlyph } from "./scenery";
 
 const tang = normalizeTheme(getPreset("tang")!.theme);
@@ -50,6 +50,39 @@ describe("回廊中层造型（B2a）", () => {
     expect(lit).toContain("var(--sc-primary-bright)");
     expect(dark).not.toContain("var(--sc-primary-bright)");
     expect(dark).toContain("未体验");
+  });
+
+  it("过场幕带小窗（深海舷窗）：窗里嵌这一幕的首帧，圆窗；没有小窗的（唐灯笼）不嵌图", () => {
+    const deepsea = normalizeTheme(getPreset("deepsea")!.theme);
+    const sea = getOrnament(deepsea.ornament)!.player!.scenery!;
+    expect(sea.minorWindow?.round).toBe(true);
+    const seen = renderToStaticMarkup(
+      <ScrollThemeScope theme={deepsea}>
+        <svg>
+          <SceneryNodeGlyph node={node} role="minor" status={{ title: "灯楼", thumbUrl: "https://cdn/m.webp", state: "seen" }} art={sea} />
+        </svg>
+      </ScrollThemeScope>,
+    );
+    expect(seen).toContain('href="https://cdn/m.webp"');
+    expect(seen).toContain('data-window="round"');
+    expect(seen).toContain("灯楼");
+    expect(render("minor", { title: "灯楼", thumbUrl: "https://cdn/m.webp", state: "seen" })).not.toContain("<image");
+  });
+
+  it("名牌文字随缩放反向放大：缩小到 0.8 时放大 1.25 倍，最多 1.5 倍，1 倍以上不变", () => {
+    const at = (k: number) =>
+      renderToStaticMarkup(
+        <ScrollZoomContext.Provider value={k}>
+          <ScrollThemeScope theme={tang}>
+            <svg>
+              <SceneryNodeGlyph node={node} role="minor" status={{ title: "灯楼", state: "seen" }} art={art} />
+            </svg>
+          </ScrollThemeScope>
+        </ScrollZoomContext.Provider>,
+      );
+    expect(at(0.8)).toContain("scale(1.250)");
+    expect(at(0.3)).toContain("scale(1.500)");
+    expect(at(1.2)).not.toContain("scale(");
   });
 
   it("结局殿宇：达成的殿门嵌首帧，没达成打问号，名牌下写「结局」", () => {
