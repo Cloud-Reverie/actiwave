@@ -100,6 +100,19 @@ export function defaultView(
   return { mode: "browse", viewport: browseView(box, size, browseInsets, opts.startY) };
 }
 
+/** 定位一章时的放大上限:一两幕的短章不放到两倍大 */
+export const FOCUS_MAX_ZOOM = 1;
+
+/**
+ * 定位到一段(「只看本章」点选章节):这一段整段入屏看得清就整段居中(不超过 1 倍),
+ * 否则按高度适应、这一段的开头贴左边横向浏览。长卷上概览条一直在,底部总是留位。
+ */
+export function focusView(box: Box, size: Size, insets: Insets, reserveBottom = 0): Viewport {
+  const room = { ...insets, bottom: insets.bottom + reserveBottom };
+  if (fitZoom(box, size, room) >= READABLE_ZOOM) return fitAllView(box, size, room, FOCUS_MAX_ZOOM);
+  return browseView(box, size, room);
+}
+
 /** 最小缩放:平时 0.15;长卷整图入屏需要更小时放宽到刚好能看全(取两位小数,少触发重设) */
 export function minZoomFor(box: Box, size: Size, insets: Insets): number {
   return Math.min(BASE_MIN_ZOOM, Math.floor(fitZoom(box, size, insets) * 0.95 * 100) / 100);

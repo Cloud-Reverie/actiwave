@@ -127,6 +127,35 @@ export function chapterBands(
     }));
 }
 
+/**
+ * 「只看本章」点选后要定位的范围(画布坐标):本章(或未分章)节点的外接框,留白与章节色带一致,
+ * 色带上沿的章名也在框里。全部、或本线没有这一章的节点时返回 null。
+ */
+export function chapterFocusBox(
+  nodes: ReadonlyArray<{ id: string; position: { x: number; y: number } }>,
+  assign: ReadonlyMap<string, NodeChapter>,
+  filter: ChapterFilter,
+  box: { w: number; h: number },
+  pad = { x: 20, top: 44, bottom: 24 },
+): { x: number; y: number; w: number; h: number } | null {
+  if (filter === "all") return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const n of nodes) {
+    if (!assign.has(n.id)) continue;
+    const ch = assign.get(n.id) ?? null;
+    if (filter === "loose" ? ch !== null : ch?.id !== filter) continue;
+    x0 = Math.min(x0, n.position.x);
+    y0 = Math.min(y0, n.position.y);
+    x1 = Math.max(x1, n.position.x + box.w);
+    y1 = Math.max(y1, n.position.y + box.h);
+  }
+  if (x0 === Infinity) return null;
+  return { x: x0 - pad.x, y: y0 - pad.top, w: x1 - x0 + pad.x * 2, h: y1 - y0 + pad.top + pad.bottom };
+}
+
 /** 往前跨章(倒叙)的连线:目标所在章比出发所在章靠前;两端有一端没分章的不算 */
 export function isBackward(assign: ReadonlyMap<string, NodeChapter>, from: string, to: string): boolean {
   const a = assign.get(from);

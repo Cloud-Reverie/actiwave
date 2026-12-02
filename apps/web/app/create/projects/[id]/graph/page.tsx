@@ -63,6 +63,7 @@ import { StorylineBackdropPanel } from "./storyline-backdrop-panel";
 import { ChaptersPanel } from "./chapters-panel";
 import {
   chapterBands,
+  chapterFocusBox,
   chapterChips,
   chapterColor,
   chapterLabel,
@@ -98,7 +99,7 @@ import {
   type ViewportActions,
 } from "./flow-parts";
 import { OVERVIEW_RESERVE, ScrollOverview } from "./overview";
-import { contentBox, defaultView, fitAllView, minZoomFor, type Size } from "./viewport";
+import { contentBox, defaultView, fitAllView, focusView, minZoomFor, type Size } from "./viewport";
 import {
   EDGE_INTERACTION,
   choiceEdgesFrom,
@@ -645,6 +646,17 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   useEffect(() => {
     if (viewResetTick > 0) resetView(320);
   }, [viewResetTick, resetView]);
+  /** 「只看本章」点选:筛选之外再把视口移到这一章(全部 → 回到默认视图) */
+  const focusChapter = useCallback(
+    (filter: ChapterFilter) => {
+      const { size } = viewStateRef.current;
+      if (filter === "all") return resetView(420);
+      const target = chapterFocusBox(nodesRef.current, chapterAssign, filter, SCROLL_BOX);
+      if (!target || !size || !viewRef.current) return;
+      viewRef.current.set(focusView(target, size, stageInsets(viewRef.current.root()), OVERVIEW_RESERVE), { duration: 420 });
+    },
+    [chapterAssign, resetView],
+  );
   /** 最小缩放:平时 0.15;长卷整图入屏需要更小时放宽(控件占位按偏大估,保证放得下) */
   const minZoom = useMemo(
     () => (viewBox && stageSize ? minZoomFor(viewBox, stageSize, { top: 260, right: 0, bottom: 160, left: 0 }) : 0.15),
@@ -1650,7 +1662,10 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                         type="button"
                         className={`chapter-chip${chip.id === "loose" ? " loose" : ""}${activeFilter === chip.id ? " active" : ""}`}
                         aria-pressed={activeFilter === chip.id}
-                        onClick={() => setChapterFilter(chip.id)}
+                        onClick={() => {
+                          setChapterFilter(chip.id);
+                          focusChapter(chip.id);
+                        }}
                       >
                         <i aria-hidden="true" style={{ background: chip.color }} />
                         {chip.label}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Chapter, Graph } from "@actiwave/dsl";
 import {
   chapterBands,
+  chapterFocusBox,
   chapterChips,
   chapterColor,
   chapterOrdinal,
@@ -172,5 +173,38 @@ describe("章节视图(ADR-064 E2)", () => {
         ],
       }),
     ).toEqual(["li", "wu"]);
+  });
+});
+
+describe("只看本章:定位范围 chapterFocusBox", () => {
+  const nodes = [
+    { id: "a", position: { x: 0, y: 0 } },
+    { id: "b", position: { x: 300, y: 120 } },
+    { id: "c", position: { x: 600, y: 0 } },
+    { id: "d", position: { x: 900, y: 0 } },
+    { id: "s", position: { x: -200, y: 0 } },
+  ];
+  const assign = new Map<string, { id: string; index: number } | null>([
+    ["a", { id: "c1", index: 0 }],
+    ["b", { id: "c1", index: 0 }],
+    ["c", { id: "c2", index: 1 }],
+    ["d", null],
+  ]);
+  const box = { w: 160, h: 100 };
+  const pad = { x: 10, top: 30, bottom: 10 };
+
+  it("一章:本章节点的外接框加色带留白,与色带一致", () => {
+    expect(chapterFocusBox(nodes, assign, "c1", box, pad)).toEqual({ x: -10, y: -30, w: 480, h: 260 });
+    const band = chapterBands(nodes, assign, [{ id: "c1", title: "一" }, { id: "c2", title: "二" }] as never, box, pad)[0]!;
+    expect(chapterFocusBox(nodes, assign, "c1", box, pad)).toEqual({ x: band.x, y: band.y, w: band.w, h: band.h });
+  });
+
+  it("未分章:只框没分章的节点,开始节点不算", () => {
+    expect(chapterFocusBox(nodes, assign, "loose", box, pad)).toEqual({ x: 890, y: -30, w: 180, h: 140 });
+  });
+
+  it("全部、或本线没有这一章:不定位", () => {
+    expect(chapterFocusBox(nodes, assign, "all", box, pad)).toBeNull();
+    expect(chapterFocusBox(nodes, assign, "c9", box, pad)).toBeNull();
   });
 });

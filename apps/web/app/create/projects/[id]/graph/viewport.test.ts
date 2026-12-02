@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_MIN_ZOOM, BROWSE_MAX_ZOOM, centerOn, containsBox, defaultView, fitAllView, minZoomFor, READABLE_ZOOM, visibleBox } from "./viewport";
+import { BASE_MIN_ZOOM, BROWSE_MAX_ZOOM, centerOn, containsBox, defaultView, fitAllView, focusView, FOCUS_MAX_ZOOM, minZoomFor, READABLE_ZOOM, visibleBox } from "./viewport";
 
 const size = { w: 1320, h: 760 };
 const insets = { top: 130, right: 0, bottom: 70, left: 0 };
@@ -58,5 +58,35 @@ describe("概览条跳转 centerOn", () => {
     expect(next.y).toBe(300);
     const view = visibleBox(next, size);
     expect(view.x + view.w / 2).toBeCloseTo(4000);
+  });
+});
+
+describe("定位到一章 focusView", () => {
+  const area = { top: insets.top + 20, bottom: size.h - insets.bottom - 60 - 20 };
+  const inView = (b: { x: number; y: number; w: number; h: number }, v: { x: number; y: number; zoom: number }) => ({
+    left: b.x * v.zoom + v.x,
+    right: (b.x + b.w) * v.zoom + v.x,
+    top: b.y * v.zoom + v.y,
+    bottom: (b.y + b.h) * v.zoom + v.y,
+  });
+
+  it("短章:整章入屏、居中,不超过 1 倍,底部给概览条留位", () => {
+    const chapter = { x: 2000, y: -60, w: 700, h: 200 };
+    const v = focusView(chapter, size, insets, 60);
+    expect(v.zoom).toBe(FOCUS_MAX_ZOOM);
+    const r = inView(chapter, v);
+    expect(r.left).toBeGreaterThanOrEqual(0);
+    expect(r.right).toBeLessThanOrEqual(size.w);
+    expect(r.top).toBeGreaterThanOrEqual(area.top - 0.5);
+    expect(r.bottom).toBeLessThanOrEqual(area.bottom + 0.5);
+    expect(Math.abs((r.left + r.right) / 2 - size.w / 2)).toBeLessThan(1);
+  });
+
+  it("长章:按高度适应、夹在可读范围,本章开头贴左边", () => {
+    const chapter = { x: 4000, y: -210, w: 3600, h: 560 };
+    const v = focusView(chapter, size, insets, 60);
+    expect(v.zoom).toBeGreaterThanOrEqual(READABLE_ZOOM);
+    expect(v.zoom).toBeLessThanOrEqual(BROWSE_MAX_ZOOM);
+    expect(inView(chapter, v).left).toBeCloseTo(insets.left + 20, 5);
   });
 });
