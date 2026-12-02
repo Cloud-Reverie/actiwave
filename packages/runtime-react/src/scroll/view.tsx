@@ -251,7 +251,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
     return () => ro.disconnect();
   }, [fit]);
 
-  // 滚轮：平移；按住 Ctrl / 触控板捏合：缩放（非被动监听才能阻止页面滚动）
+  // 滚轮：以指针为中心缩放，与剧情分支画布（React Flow）一致；平移靠拖动（非被动监听才能阻止页面滚动）
   useEffect(() => {
     const el = box.current;
     if (!el || !interactive) return;
@@ -259,16 +259,7 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
       e.preventDefault();
       touched.current = true;
       const rect = el.getBoundingClientRect();
-      setView((cur) => {
-        if (!cur) return cur;
-        if (e.ctrlKey) {
-          const k = clamp(cur.k * Math.exp(-e.deltaY * 0.01), minZoom, maxZoom);
-          const px = e.clientX - rect.left;
-          const py = e.clientY - rect.top;
-          return { k, x: px - ((px - cur.x) * k) / cur.k, y: py - ((py - cur.y) * k) / cur.k };
-        }
-        return { ...cur, x: cur.x - e.deltaX, y: cur.y - e.deltaY };
-      });
+      setView((cur) => (cur ? wheelZoom(cur, e, { x: e.clientX - rect.left, y: e.clientY - rect.top }, minZoom, maxZoom) : cur));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -389,3 +380,21 @@ export function StoryMapView<S extends ScrollNodeStatus>(props: StoryMapViewProp
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/**
+ * 滚轮缩放：以指针为中心，指针下的那一点缩放前后不动。步长与剧情分支画布（React Flow / d3-zoom）相同：
+ * 像素模式每 100 像素约 15%，按行滚动的鼠标每格约 15%，触控板捏合（浏览器给的是 Ctrl + 滚轮）放大十倍。
+ * 横向滚动不处理（画布那边同样只认纵向），横向浏览靠拖动。
+ */
+export function wheelZoom(
+  cur: { k: number; x: number; y: number },
+  e: Pick<WheelEvent, "deltaY" | "deltaMode" | "ctrlKey">,
+  at: { x: number; y: number },
+  minZoom: number,
+  maxZoom: number,
+): { k: number; x: number; y: number } {
+  const step = e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002;
+  const k = clamp(cur.k * Math.pow(2, -e.deltaY * step * (e.ctrlKey ? 10 : 1)), minZoom, maxZoom);
+  if (k === cur.k) return cur;
+  return { k, x: at.x - ((at.x - cur.x) * k) / cur.k, y: at.y - ((at.y - cur.y) * k) / cur.k };
+}
