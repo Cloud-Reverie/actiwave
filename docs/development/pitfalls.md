@@ -288,6 +288,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 对策:`apps/shell` 及其依赖的包(`runtime-core`、`runtime-react`、`theme`、`dsl` 等)有面向玩家的改动时,提升 `apps/shell/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 的版本号,运行 `pnpm shell:stamp` 并提交,推送后运行 Shell Release,再部署让 builder 换上新壳,已导出的作品要重新导出。CI 的 `pnpm check:shell` 会拦住忘了这一步的提交:它对壳前端构建产物和原生代码算指纹,和 `apps/shell/shell-stamp.json` 对不上就失败;只改注释、测试或没打进壳的代码不会触发。确认改动对玩家没影响时可用 `pnpm shell:stamp --same-version` 只更新指纹。
 - 补充(2026-11-29):顺序必须是先升版本号、再构建、再盖章。壳前端把 `tauri.conf.json` 的版本编进产物(`__APP_VERSION__`),先 `pnpm build` 后升版本再盖章,盖的是旧版本产物的指纹,本地 `check:shell` 能过,CI 重新构建后对不上(0.3.11 第一次推送就这样失败)。`shell:stamp` 现在发现产物里没有当前版本号时直接拒绝。
 - 补充(2026-11-29,P-114 → P-115):P-114 时发现壳经 `@actiwave/api` 把 `@actiwave/db` 的表定义打进了产物,只改服务端的表(如加一列)也会让指纹变化。P-115 已把表定义切出壳产物:现在只改服务端的表,壳的产物和指纹都不变。改了契约用到的列(`packages/api/src/derive/table-views.ts` 里列出的,如 `users` 的对外字段)仍会改变指纹,这类改动通常玩家看不到,确认后用 `--same-version`。
+- 补充(2026-12-01):盖章前要跑完整的 `pnpm build`,不要只跑 `pnpm --filter @actiwave/shell build`。壳通过 `dist` 引用 `theme`、`runtime-react` 等包,只构建壳会用磁盘上现成的(可能过时的)包产物;turbo 的完整构建会先把各包的 `dist` 重建或按缓存恢复到与源码一致。0.3.18 第一次推送就因此在 CI 的 `check:shell` 失败,重新完整构建后用 `--same-version` 补盖(该版本尚未发布)。
 #### P-95 · tsup watch 启动时清空 dist,本地 `pnpm dev` 偶发起不来(2026-11-26)
 - 现象:`./scripts/run.sh --action=restart` 后 server 与 web 60 秒未就绪,日志里 `@actiwave/api:build` 报找不到 `@actiwave/dsl` 的类型、`runtime-react` 找不到 `@actiwave/theme`。重跑有时好有时不好。
 - 根因:`turbo run dev` 里上游包的 `tsup --watch`(持续任务)与下游包的 `build` 同时进行;各包 tsup 配置 `clean: true`,watch 一启动就先清空自己的 dist,下游此刻去读类型就失败。
