@@ -10,6 +10,7 @@ import { CATEGORY_LABEL } from "./codex";
 import { EchoAvatar, EchoVoiceButton, useVoiceToggle } from "./echoes";
 import { PlayerPanel } from "./panel";
 import { PlayerKitContext, usePlayerKit, useScreenLayout, type LayoutRegistry } from "./registry";
+import { PageBackdrop } from "./page-backdrop";
 
 /** 章节结算页的数据（所有版式共用；ADR-064 D7、D8） */
 export interface RecapScreenProps {
@@ -151,6 +152,7 @@ function ClassicRecap(props: RecapScreenProps) {
   );
   return (
     <div style={{ ...s.layer, ...s.recapLayer }} data-recap={props.cmd.after}>
+      <PageBackdrop />
       <PlayerPanel role="region" aria-label={heading} style={s.recapPanel} glassStyle={s.recapGlass} bodyStyle={s.recapBody}>
         {(ps) => (
           <>
@@ -200,6 +202,7 @@ function ScrollRecap(props: RecapScreenProps) {
   );
   return (
     <div style={{ ...s.layer, ...s.recapLayer }} data-recap={props.cmd.after}>
+      <PageBackdrop />
       <PlayerKitContext.Provider value={{ ...kit, panel: "scroll" }}>
         <PlayerPanel role="region" aria-label={heading} style={s.recapPanel} glassStyle={s.recapGlass} bodyStyle={s.recapBody}>
           {(ps) => (

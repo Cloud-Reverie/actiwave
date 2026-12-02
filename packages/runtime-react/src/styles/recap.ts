@@ -5,7 +5,7 @@ import type { Styles, StyleKit } from "./kit";
 export function recapStyles({ t, glass, hl }: StyleKit): Styles {
   const label: React.CSSProperties = { fontSize: 12, letterSpacing: 4, color: t.inkMute };
   return {
-    recapLayer: { alignItems: "center", justifyContent: "center", padding: `${safe.top("4vh")} 5vw ${safe.bottom("4vh")}`, background: t.endBg },
+    recapLayer: { isolation: "isolate", alignItems: "center", justifyContent: "center", padding: `${safe.top("4vh")} 5vw ${safe.bottom("4vh")}`, background: t.endBg },
     recapPanel: { width: "min(880px, 92vw)", maxHeight: "100%", display: "flex", flexDirection: "column", fontFamily: t.font, color: t.ink },
     recapGlass: { background: glass(0.06), border: `1px solid ${hl(0.3)}`, borderRadius: 20, backdropFilter: "blur(12px)" },
     recapBody: { position: "relative", display: "flex", flexDirection: "column", gap: 26, padding: "36px 44px 30px", minHeight: 0, boxSizing: "border-box" },

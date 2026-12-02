@@ -3,7 +3,7 @@
  * - ScrollBackdrop：封面虚化 → 洗色 → 主题纹理 → 内描边（规格 §3.1），HTML 层，铺满父容器。
  * - StoryMapView：不依赖 React Flow 的只读长卷，自带平移、缩放、点选；剧情回廊与样式面板预览用。
  */
-import { DEFAULT_THEME, getOrnament, type Glyph, type ThemeSpec, type Tile } from "@actiwave/theme";
+import { DEFAULT_THEME, getOrnament, type Glyph, type StageLayerSet, type ThemeSpec, type Tile } from "@actiwave/theme";
 import { roadsOf, scatterDecor, type SceneRole, type ScrollModel, type Tier } from "@actiwave/story-map";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -21,6 +21,7 @@ import {
   type ScrollNodeStatus,
 } from "./parts";
 import { DecorLayer, RoadPath, RoadStub, SceneryChoiceGlyph, SceneryNodeGlyph } from "./scenery";
+import { StageLayers } from "./stage";
 
 const v = (name: string) => `var(--sc-${name})`;
 const FILL: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
@@ -28,7 +29,18 @@ const FILL: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "no
 /**
  * panorama：纹样包全景位图（ADR-061 补充九），有就替代封面虚化与纹理，底部对齐铺满；洗色减半保证文字可读。
  */
-export function ScrollBackdrop({ coverUrl, panorama, look: lookProp }: { coverUrl?: string | null; panorama?: string | null; look?: ScrollLook }) {
+export function ScrollBackdrop({
+  coverUrl,
+  panorama,
+  look: lookProp,
+  stage = "canvas",
+}: {
+  coverUrl?: string | null;
+  panorama?: string | null;
+  look?: ScrollLook;
+  /** 主题背景用哪组层（ADR-068）：剧情分支画布与样式预览用 canvas，剧情回廊用 gallery */
+  stage?: StageLayerSet;
+}) {
   const ctx = useScrollLook();
   const look = lookProp ?? ctx;
   const { cover, blur, texture } = look.backdrop;
@@ -66,6 +78,7 @@ export function ScrollBackdrop({ coverUrl, panorama, look: lookProp }: { coverUr
         }}
       />
       {!panorama && <Texture kind={texture} ornament={look.ornament} />}
+      <StageLayers set={stage} ornament={look.ornament} panorama={!!panorama} />
       <div style={{ ...FILL, borderRadius: "inherit", boxShadow: `inset 0 0 0 1px ${v("plaque-line")}` }} />
     </div>
   );
@@ -93,6 +106,11 @@ function PackTexture({ texture }: { texture: { tile?: Tile; scene?: Glyph } }) {
       )}
     </>
   );
+}
+
+/** 主题纹理（底纹）：纹样包追加的或内置的；播放器的选角、结算、结局页也用它（PageBackdrop） */
+export function BackdropTexture({ kind, ornament }: { kind: string; ornament?: string }) {
+  return <Texture kind={kind} ornament={ornament} />;
 }
 
 function Texture({ kind, ornament }: { kind: string; ornament?: string }) {

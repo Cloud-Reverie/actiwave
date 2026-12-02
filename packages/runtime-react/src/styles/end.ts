@@ -7,7 +7,7 @@ export function endStyles({ t, glass, hl, overImage }: StyleKit): Styles {
   // 收藏栏的一格：上面是结局章小样，下面是序号
   const coin: React.CSSProperties = { display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 12, lineHeight: 1.2 };
   return {
-    endLayer: { alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
+    endLayer: { isolation: "isolate", alignItems: "center", justifyContent: "center", gap: 20, background: t.endBg },
     endLabel: { margin: 0, color: t.inkMute, letterSpacing: 8 },
     endTitle: { margin: 0, fontSize: 44, letterSpacing: 8 },
     endHint: { margin: 0, maxWidth: "min(560px, 80vw)", fontSize: 15, lineHeight: 1.8, color: t.inkSoft, textAlign: "center" },

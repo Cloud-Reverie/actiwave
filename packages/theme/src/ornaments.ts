@@ -137,6 +137,41 @@ export const PLAYER_WEBFONTS: Record<string, { family: string; file: string; lic
   },
 };
 
+/**
+ * 主题背景（ADR-068）：没有成片衬底的页面（剧情回廊、选角、章节结算、结局页）与剧情分支画布共用的分层背景。
+ * 底纹沿用主题的背景纹理（theme.backdrop.texture）；这里给其余几层，渲染端按页面挑层（STAGE_LAYER_SETS）。
+ * 坐标都在 1200 × 700 的舞台里。透明度直接写在图形上：压在文字下面，测试按预设配色核对正文对比度。
+ */
+export interface PackStage {
+  /** 远景：底部对齐的一整幅剪影（xMidYMax slice 铺满）；有回廊全景位图时由位图代替 */
+  far?: Glyph;
+  /**
+   * 主光源：舞台坐标里的位置与半径，strength 是光心的不透明度；
+   * rays 是从光源向下散开的光柱（count 道，张角 spread 度，长 length，根部宽 width）
+   */
+  light?: { x: number; y: number; r: number; paint: OrnamentPaint; strength: number; rays?: { count: number; spread: number; length: number; width: number } };
+  /** 边饰带：沿上边平铺的一条（单元 w × h，原点在单元左上角），下边上下镜像 */
+  edge?: Tile;
+  /** 屏幕四角的大角花：以左上角为原点向右下展开，约 140 × 140；其余三角镜像 */
+  corner?: Glyph;
+}
+
+/** 剧情分支画布上远景与光减淡到这个比例：节点卡片是主角 */
+export const STAGE_CANVAS_DIM = 0.6;
+
+/**
+ * 各页面用哪几层（ADR-068）。底纹（主题纹理）各页都有；浮动是纹样包的氛围粒子（player.ambient）低速常驻。
+ * - canvas：剧情分支画布，四边有工具条与进度条，不加边饰；编辑时不动
+ * - gallery：剧情回廊，顶栏与底部结局收藏占着四边，不加边饰
+ * - page：选角、身份、章节结算、结局页（结局背景纹在画面中间，远景在底部，两者不打架）
+ */
+export const STAGE_LAYER_SETS = {
+  canvas: ["far", "light", "vignette"],
+  gallery: ["far", "light", "vignette", "float"],
+  page: ["far", "light", "vignette", "edge", "corner", "float"],
+} as const satisfies Record<string, readonly ("far" | "light" | "vignette" | "edge" | "corner" | "float")[]>;
+export type StageLayerSet = keyof typeof STAGE_LAYER_SETS;
+
 export interface OrnamentPack {
   /** 播放器正文字体（A3b）：PLAYER_WEBFONTS 的 id；发布时按作品文字生成子集写进发布包，草稿试玩用系统字体栈 */
   playerFont?: string;
@@ -177,6 +212,8 @@ export interface OrnamentPack {
    * 作者在主题的 player 里逐页覆盖。
    */
   kit?: Partial<PlayerKit>;
+  /** 主题背景的其余几层（ADR-068）；没有时这些页面照旧只有底色与纹理 */
+  stage?: PackStage;
   /** 文化小注（显示在样式面板） */
   note: string;
   /** 资料来源（规格 §4.5：每套附可靠的文化资料来源） */

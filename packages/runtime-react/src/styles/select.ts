@@ -4,7 +4,7 @@ import type { Styles, StyleKit } from "./kit";
 
 export function selectStyles({ t, glass, hl }: StyleKit): Styles {
   return {
-    selectLayer: { alignItems: "center", justifyContent: "center", gap: 28, background: t.selectBg },
+    selectLayer: { isolation: "isolate", alignItems: "center", justifyContent: "center", gap: 28, background: t.selectBg },
     selectPrompt: { margin: 0, fontSize: 24, letterSpacing: 6 },
     candidates: { display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center", padding: "0 24px" },
     // 人物卡走 PlayerPanel（B1）：外层尺寸、glass 底板、内容区排版三份，glass 时合并即改版前的样子
@@ -17,7 +17,7 @@ export function selectStyles({ t, glass, hl }: StyleKit): Styles {
     candidateName: { fontSize: 19, letterSpacing: 3 },
     candidateIntro: { fontSize: 13, color: t.inkMute, lineHeight: 1.6, textAlign: "center" },
     // 身份题卡(C6):选角后亮出主角,停住等「领取身份」
-    identityLayer: { alignItems: "center", justifyContent: "center", gap: 18, background: t.selectBg },
+    identityLayer: { isolation: "isolate", alignItems: "center", justifyContent: "center", gap: 18, background: t.selectBg },
     identityHeading: { margin: 0, fontSize: 15, letterSpacing: 8, color: t.inkMute, fontWeight: 400 },
     identityPanel: { width: "min(400px, 86vw)", boxSizing: "border-box", fontFamily: t.font, color: t.ink },
     identityGlass: { background: glass(0.06), border: `1px solid ${glass(0.2)}`, borderRadius: 16, boxShadow: `0 16px 40px ${t.shadow}` },

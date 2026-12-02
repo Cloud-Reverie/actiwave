@@ -8,6 +8,7 @@ import { PlayerButton, PlayerPlate } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 import { CloseIcon } from "./stage";
+import { PageBackdrop } from "./page-backdrop";
 
 /** 开局选角的数据（所有版式共用） */
 export interface SelectScreenProps {
@@ -22,6 +23,7 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
   const t = useStrings();
   return (
     <div style={{ ...s.layer, ...s.selectLayer }}>
+      <PageBackdrop />
       <div style={s.hud}>
         <span style={s.hint}>{t.castHint}</span>
         {onExit ? (
@@ -78,6 +80,7 @@ export function IdentityScreen({ entity, portraitUrl, onClaim }: { entity: PlayE
   const p = entity.player;
   return (
     <div style={{ ...s.layer, ...s.identityLayer }} data-identity={entity.id}>
+      <PageBackdrop />
       <h2 style={s.identityHeading}>{t.identityHeading}</h2>
       <PlayerPanel variant="card" style={s.identityPanel} glassStyle={s.identityGlass} bodyStyle={s.identityBody}>
         {(ps) => (

@@ -260,7 +260,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
     <ScrollLabelsContext.Provider value={scrollLabels}>
     <ScrollThemeScope theme={theme} style={s.galLayer}>
       <div role="region" aria-label={t.gallery} style={{ position: "absolute", inset: 0 }}>
-      <ScrollBackdrop coverUrl={bundle.meta.coverUrl} panorama={panorama} />
+      <ScrollBackdrop coverUrl={bundle.meta.coverUrl} panorama={panorama} stage="gallery" />
       {listMode ? (
         <ChapterList s={s} t={t} cards={cards} portrait={portrait} onOpen={openChapter} onRecap={setRecapOf} />
       ) : (

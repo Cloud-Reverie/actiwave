@@ -3,4 +3,5 @@
  */
 export * from "./parts";
 export * from "./view";
+export * from "./stage";
 export * as scrollShapes from "./shapes";

@@ -1,10 +1,11 @@
 /**
  * 深海：十九世纪铁甲舰与潜水器具——铆接钢板、舷窗、铜盔、防风灯（ADR-067）。
  * 克制为先：没有上沿中饰，图形只有板缝、螺栓与圆窗；结局章是一盏灯，选择时有气泡缓缓上浮。
- * 回廊造型在 deepsea-scenery.ts；全景底图（位图）还没做，回廊背景仍是封面虚化。
+ * 回廊造型在 deepsea-scenery.ts，主题背景（远景、光、边饰）在 deepsea-stage.ts；全景底图（位图）还没做。
  */
 import { definePack, type OrnamentShape } from "../ornaments";
 import { deepseaScenery } from "./deepsea-scenery";
+import { deepseaStage, seaSnow } from "./deepsea-stage";
 import { around, circle, line, ngon, polar, rect } from "./geo";
 
 /** 钢板接缝：横缝上一排铆钉 */
@@ -34,6 +35,8 @@ const lamp: OrnamentShape[] = [
 
 export const deepseaPack = definePack({
   id: "deepsea",
+  // 2：加主题背景（ADR-068），预设底纹换成海雪
+  version: 2,
   name: "深海",
   corner: {
     shapes: [
@@ -71,6 +74,7 @@ export const deepseaPack = definePack({
   },
   textures: {
     "sea-hull": { label: "铆接船壳", scene: { shapes: hull } },
+    "sea-snow": { label: "海雪", tile: seaSnow },
   },
   trackMark: {
     shapes: [
@@ -103,6 +107,7 @@ export const deepseaPack = definePack({
       glyph: { shapes: [{ d: circle(0, 0, 6), stroke: "ink", width: 1.2, opacity: 0.3 }, { d: circle(-2, -2, 1.3), fill: "ink", opacity: 0.3 }] },
     },
   },
+  stage: deepseaStage,
   kit: { title: "menu", subtitle: "strip", choices: "grid", button: "sea-plate", panel: "frame", badge: "sea-bubble", ending: "seal", controls: "strip", codex: "sidebar" },
   note: "取十九世纪中后期铁甲舰与潜水器具的外观：铆钉连接的钢板与板缝、带螺栓的圆形舷窗、标准潜水服的铜头盔、船上的防风煤油灯。儒勒·凡尔纳 1870 年前后出版的《海底两万里》及其初版插图把这套形象带进了大众想象。纹样只取器物的外形，不对应任何具体作品。",
   sources: [

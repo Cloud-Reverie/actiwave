@@ -177,7 +177,7 @@ export const CULTURE_PRESETS: readonly CulturePreset[] = [
       track: { style: "double", meander: false },
       ending: "sea-lamp",
       marker: "sea-helmet",
-      backdrop: { cover: 0.3, blur: 18, wash: 0.6, texture: "sea-hull" },
+      backdrop: { cover: 0.18, blur: 22, wash: 0.6, texture: "sea-snow" },
       font: "serif",
     },
   },

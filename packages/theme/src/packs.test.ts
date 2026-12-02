@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CULTURE_PACKS } from "./packs";
-import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
+import { CULTURE_PACKS, CULTURE_PRESETS } from "./packs";
+import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, STAGE_LAYER_SETS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
 import { PLAQUES, playerSlotValues, readyPlayerValues, type PlayerSlot } from "./schema";
 import { PRESETS } from "./presets";
 import { ThemeSpecSchema, normalizeTheme } from "./schema";
 import { resolveTheme } from "./derive";
-import { toOklch } from "./color";
+import { contrast, mix, toOklch } from "./color";
+import { derivePlayerTokens } from "./player";
 
 const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ...(pack.corner ? [["corner", pack.corner] as [string, Glyph]] : []),
@@ -30,6 +31,7 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
         )
       : [[`player:${k}`, k === "ambient" ? (v as { glyph: Glyph }).glyph : (v as Glyph)]],
   ),
+  ...Object.entries(pack.stage ?? {}).flatMap(([k, v]): [string, Glyph][] => (k === "light" ? [] : [[`stage:${k}`, v as Glyph]])),
 ];
 
 /** 底色类语义色：只靠它们画出的图形在同色底上看不见 */
@@ -71,8 +73,8 @@ describe("首批文化纹样包", () => {
   it("每个图形至少有一处前景语义色，亮色与暗色主题下都看得见（颜色随主题推导，不写死色值）", () => {
     for (const p of CULTURE_PACKS) {
       for (const [where, glyph] of glyphsOf(p)) {
-        // 背景纹理与结局页背景纹本来就是淡淡一层，只要求用前景色
-        const faint = where.startsWith("texture:") || where === "player:endingMotif" || where === "player:ambient" || where.startsWith("player:scenery:decor:");
+        // 背景纹理、主题背景（ADR-068）与结局页背景纹本来就是淡淡一层，只要求用前景色
+        const faint = where.startsWith("texture:") || where.startsWith("stage:") || where === "player:endingMotif" || where === "player:ambient" || where.startsWith("player:scenery:decor:");
         const visible = glyph.shapes.some(
           (s) => [s.fill, s.stroke].some((paint) => paint && !GROUND_PAINTS.has(paint)) && (faint || (s.opacity ?? 1) >= 0.5),
         );
@@ -137,6 +139,36 @@ describe("首批文化纹样包", () => {
     expect(Math.abs(hue(palette.primary) - hue(palette.accent))).toBeLessThan(15);
     expect(Math.abs(hue(palette.exit) - hue(palette.accent))).toBeGreaterThan(90);
     expect({ badges: pack.badges, player: pack.player, kit: pack.kit }).toMatchSnapshot("deepsea");
+  });
+
+  it("主题背景（ADR-068）：远景、边饰、四角、底纹与光压在文字下面，正文对底仍 ≥ 4.5:1", () => {
+    const withStage = CULTURE_PRESETS.filter((c) => c.pack.stage);
+    expect(withStage.map((c) => c.id)).toContain("deepsea");
+    for (const c of withStage) {
+      const theme = PRESETS.find((p) => p.id === c.id)!.theme;
+      const vars = resolveTheme(theme).scroll as unknown as Record<string, string>;
+      const color = (paint: string) => vars[`--sc-${paint}`]!;
+      const bg = color("stage-bg");
+      const inks = [color("ink"), derivePlayerTokens(theme).ink];
+      const stage = c.pack.stage!;
+      const texture = c.pack.textures?.[theme.backdrop.texture];
+      const shapes = [stage.far, stage.edge, stage.corner, texture?.tile, texture?.scene].flatMap((g) => g?.shapes ?? []);
+      expect(shapes.length, c.id).toBeGreaterThan(0);
+      for (const sh of shapes)
+        for (const paint of [sh.fill, sh.stroke])
+          if (paint) for (const ink of inks) expect(contrast(ink, mix(bg, color(paint), sh.opacity ?? 1)), `${c.id} ${paint} ${sh.d.slice(0, 24)}`).toBeGreaterThanOrEqual(4.5);
+      if (stage.light) for (const ink of inks) expect(contrast(ink, mix(bg, color(stage.light.paint), stage.light.strength)), `${c.id} light`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("深海的主题背景：光是冷色（暖黄只给亮着的灯），预设底纹是海雪，图形版本 2", () => {
+    const pack = CULTURE_PACKS.find((p) => p.id === "deepsea")!;
+    expect(pack.version).toBe(2);
+    expect(pack.stage?.light?.paint).toBe("exit");
+    expect(Object.keys(pack.stage ?? {}).sort()).toEqual(["corner", "edge", "far", "light"]);
+    expect(PRESETS.find((p) => p.id === "deepsea")!.theme.backdrop.texture).toBe("sea-snow");
+    expect(STAGE_LAYER_SETS.canvas).not.toContain("float");
+    expect(STAGE_LAYER_SETS.gallery).not.toContain("corner");
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

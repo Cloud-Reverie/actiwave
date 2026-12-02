@@ -9,6 +9,7 @@ import { PlayerButton } from "./button";
 import { EchoPanel } from "./echoes";
 import { glyphPaint, PlayerGlyph } from "./glyph";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { PageBackdrop } from "./page-backdrop";
 
 /** 作品里的一个结局（结局页「结局收藏」栏） */
 export interface EndingItem {
@@ -69,6 +70,7 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
   const toneInk = endingToneInk(theme, tokens, tone);
   return (
     <div style={{ ...s.layer, ...s.endLayer }}>
+      <PageBackdrop />
       <p style={toneInk ? { ...s.endLabel, color: toneInk } : s.endLabel} data-tone={tone}>
         {t.endingLabel}
       </p>
@@ -154,6 +156,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
     : t.endingLabel;
   return (
     <div style={{ ...s.layer, ...s.endLayer, ...s.sealLayer }}>
+      <PageBackdrop />
       {motif ? (
         <svg aria-hidden="true" viewBox="-640 -360 1280 720" preserveAspectRatio="xMidYMid slice" style={s.sealMotif}>
           <PlayerGlyph glyph={motif} paint={glyphPaint(tokens, { ground: "none", line: tokens.hl })} transform="translate(0,-40)" />
