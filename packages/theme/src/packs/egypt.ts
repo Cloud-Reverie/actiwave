@@ -3,6 +3,7 @@
  */
 import { definePack, type OrnamentPaint, type OrnamentShape } from "../ornaments";
 import { around, circle, petal, rect } from "./geo";
+import { egyptStage } from "./egypt-stage";
 
 const BLOCKS: OrnamentPaint[] = ["primary", "accent", "exit", "ink-dim"];
 
@@ -41,6 +42,8 @@ const frieze = (() => {
 export const egyptPack = definePack({
   id: "egypt",
   name: "古埃及",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: { shapes: blocks },
   endings: {
     "egypt-lotus": {
@@ -63,9 +66,10 @@ export const egyptPack = definePack({
       { d: "M-1,0Q3,-4.5 8,0Q3,4.5 -1,0Z", fill: "primary", stroke: "stage-bg", width: 0.6 },
     ],
   },
+  stage: egyptStage,
   // 壁画的分栏与王名圈：左栏菜单、2×2 选项，按钮与游戏内控件都是王名圈，面板用纸笺（莎草纸）
   kit: { title: "menu", subtitle: "box", choices: "grid", button: "cartouche", panel: "paper", ending: "seal", controls: "strip" },
-  note: "取古埃及墓室壁画与建筑装饰。画面常以彩色方块带分隔区域；睡莲（蓝睡莲与白睡莲）的开花与花苞交替排成饰带，也常组成团花；椭圆的王名圈（cartouche）原用于圈写法老之名，这里借作名牌外形。未使用圣甲虫、安卡等宗教符号。",
+  note: "取古埃及墓室壁画与建筑装饰。画面常以彩色方块带分隔区域；睡莲（蓝睡莲与白睡莲）的开花与花苞交替排成饰带，也常组成团花；椭圆的王名圈（cartouche）原用于圈写法老之名，这里借作名牌外形。未使用圣甲虫、安卡等宗教符号。全屏页背景是尼罗河畔的沙丘、远处的金字塔、棕榈与河上的三角帆船，太阳只画成圆盘，不画末端带手的阿顿日轮。",
   sources: [
     "Owen Jones, The Grammar of Ornament, 1856（「埃及纹样」章：睡莲饰带与彩色饰带）",
     "大都会艺术博物馆藏 Nina de Garis Davies 底比斯墓室壁画摹本（20 世纪初）",

@@ -5,7 +5,7 @@
  * 颜色全走 --sc-* 变量（外层的 ScrollThemeScope 设好），纹样包没有 stage 时整层不画。
  */
 import { getOrnament, STAGE_CANVAS_DIM, STAGE_LAYER_SETS, type Glyph, type PackStage, type PlayerGraphics, type StageLayerSet, type Tile } from "@actiwave/theme";
-import { useEffect, useId, useRef, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { OrnamentGlyph } from "./parts";
 
 const v = (name: string) => `var(--sc-${name})`;
@@ -21,15 +21,20 @@ const unit = (i: number, salt: number) => {
   return x - Math.floor(x);
 };
 
-export function StageLayers({ set, ornament, panorama = false }: { set: StageLayerSet; ornament?: string; panorama?: boolean }) {
+/**
+ * children 是底纹（主题纹理），画在远景之后：纹理里的近景剪影（宫殿、浪带、管道）在远景前面，
+ * 平铺的微粒、铅条也压在远景上。纹样包没有 stage 时只画底纹。
+ */
+export function StageLayers({ set, ornament, panorama = false, children }: { set: StageLayerSet; ornament?: string; panorama?: boolean; children?: ReactNode }) {
   const pack = getOrnament(ornament);
   const stage = pack?.stage;
-  if (!stage) return null;
+  if (!stage) return <>{children}</>;
   const layers = new Set<string>(STAGE_LAYER_SETS[set]);
   const dim = set === "canvas" ? STAGE_CANVAS_DIM : 1;
   return (
     <div aria-hidden data-stage={set} style={{ ...FILL, overflow: "hidden", borderRadius: "inherit" }}>
-      {layers.has("light") && stage.light && <StageLight light={stage.light} dim={dim} />}
+      {/* 回廊全景位图是一整幅画，自带天空与光源，远景与光都让给它 */}
+      {layers.has("light") && stage.light && !panorama && <StageLight light={stage.light} dim={dim} />}
       {layers.has("far") && stage.far && !panorama && (
         <svg data-stage-far style={FILL} width="100%" height="100%" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice">
           <g opacity={dim}>
@@ -37,6 +42,7 @@ export function StageLayers({ set, ornament, panorama = false }: { set: StageLay
           </g>
         </svg>
       )}
+      {children}
       {layers.has("vignette") && (
         <div
           data-stage-vignette
@@ -51,14 +57,16 @@ export function StageLayers({ set, ornament, panorama = false }: { set: StageLay
 }
 
 /**
- * 主光源：一团光晕加几道光柱，光柱朝舞台中心散开。光晕与光柱各占 strength 的一部分，
- * 叠在一起最亮处也不超过 strength（纹样包测试按 strength 核对正文对比度）。
+ * 主光源：一团光晕，加几道朝舞台中心散开的光柱和 / 或光源本体（月亮、太阳）。
+ * 三者在光心叠加，按比例分 strength，叠在一起最亮处也不超过 strength（纹样包测试按 strength 核对正文对比度）。
  */
 function StageLight({ light, dim }: { light: NonNullable<PackStage["light"]>; dim: number }) {
   const id = svgId(useId());
-  const glow = light.strength * 0.4 * dim;
-  const beam = light.strength * 0.6 * dim;
   const rays = light.rays;
+  const [glowK, beamK, discK] = rays && light.disc ? [0.3, 0.45, 0.25] : rays ? [0.4, 0.6, 0] : [0.4, 0, 0.6];
+  const glow = light.strength * glowK * dim;
+  const beam = light.strength * beamK * dim;
+  const disc = light.strength * discK * dim;
   const dir = (Math.atan2(350 - light.y, 600 - light.x) * 180) / Math.PI;
   const rayPath = (i: number) => {
     if (!rays) return "";
@@ -87,6 +95,7 @@ function StageLight({ light, dim }: { light: NonNullable<PackStage["light"]>; di
       </defs>
       <rect x={-600} y={-400} width={2400} height={1500} style={{ fill: `url(#${id}g)` }} />
       {rays && Array.from({ length: rays.count }, (_, i) => <path key={i} d={rayPath(i)} style={{ fill: `url(#${id}r)` }} />)}
+      {light.disc && <circle data-stage-disc cx={light.x} cy={light.y} r={light.disc} style={{ fill: v(light.paint), opacity: disc }} />}
     </svg>
   );
 }

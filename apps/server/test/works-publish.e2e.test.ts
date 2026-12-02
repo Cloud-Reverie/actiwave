@@ -1,6 +1,7 @@
 import { freshEditRequest } from './helpers';
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
+import { getOrnament } from "@actiwave/theme";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername } from "./helpers";
@@ -262,7 +263,7 @@ describe("发布与消费域(e2e,ADR-028)", () => {
     expect(theme).toMatchObject({ ornament: "tang-palace", plaque: "tang-cloud", id: "t_original00000000" });
     // 发布包冻结的是已实现的版式(ADR-061 补充七):唐·宫阙的套装里 A5～A7 已上线的槽位生效,面板(scroll)还没实现,仍是现状
     expect(skin.kit).toMatchObject({ title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", ending: "seal" });
-    expect(skin.pack).toMatchObject({ id: "tang-palace", version: 1 });
+    expect(skin.pack).toMatchObject({ id: "tang-palace", version: getOrnament("tang-palace")!.version });
     expect(skin.pack.plaques["tang-cloud"]).toBeTruthy();
     expect(skin.pack.badges["tang-plum"]).toBeTruthy();
     expect(skin.pack.player.rodCap).toBeTruthy();

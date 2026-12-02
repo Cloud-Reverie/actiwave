@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CULTURE_PACKS, CULTURE_PRESETS } from "./packs";
-import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, STAGE_LAYER_SETS, getOrnament, ornamentLabel, type Glyph } from "./ornaments";
+import { ORNAMENT_PAINTS, PLAYER_WEBFONTS, STAGE_LAYER_SETS, getOrnament, ornamentLabel, packAssetFiles, type Glyph } from "./ornaments";
 import { PLAQUES, playerSlotValues, readyPlayerValues, type PlayerSlot } from "./schema";
 import { PRESETS } from "./presets";
 import { ThemeSpecSchema, normalizeTheme } from "./schema";
@@ -143,7 +145,7 @@ describe("首批文化纹样包", () => {
 
   it("主题背景（ADR-068）：远景、边饰、四角、底纹与光压在文字下面，正文对底仍 ≥ 4.5:1", () => {
     const withStage = CULTURE_PRESETS.filter((c) => c.pack.stage);
-    expect(withStage.map((c) => c.id)).toContain("deepsea");
+    expect(withStage).toHaveLength(9);
     for (const c of withStage) {
       const theme = PRESETS.find((p) => p.id === c.id)!.theme;
       const vars = resolveTheme(theme).scroll as unknown as Record<string, string>;
@@ -159,6 +161,19 @@ describe("首批文化纹样包", () => {
           if (paint) for (const ink of inks) expect(contrast(ink, mix(bg, color(paint), sh.opacity ?? 1)), `${c.id} ${paint} ${sh.d.slice(0, 24)}`).toBeGreaterThanOrEqual(4.5);
       if (stage.light) for (const ink of inks) expect(contrast(ink, mix(bg, color(stage.light.paint), stage.light.strength)), `${c.id} light`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("9 套都有主题背景：远景、光、边饰、四角齐全，图形版本 2；有全景位图的包，当前版本目录里有图", () => {
+    for (const p of CULTURE_PACKS) {
+      expect(Object.keys(p.stage ?? {}).sort(), p.id).toEqual(["corner", "edge", "far", "light"]);
+      expect(p.version, p.id).toBe(2);
+      // 边饰带贴边不压字：整条不超过 12 像素
+      expect(p.stage!.edge!.h, p.id).toBeLessThanOrEqual(12);
+      for (const rel of packAssetFiles(p)) expect(existsSync(fileURLToPath(new URL(`../assets/${p.id}/${p.version}/${rel}`, import.meta.url))), `${p.id} ${rel}`).toBe(true);
+    }
+    // 浮动复用氛围粒子：浮世绘、哥特彩窗、装饰艺术这次补上；古埃及、大航海是静的壁画与海图，不加
+    const still = CULTURE_PACKS.filter((p) => !p.player?.ambient).map((p) => p.id);
+    expect(still.sort()).toEqual(["egypt", "voyage"]);
   });
 
   it("深海的主题背景：光是冷色（暖黄只给亮着的灯），预设底纹是海雪，图形版本 2", () => {

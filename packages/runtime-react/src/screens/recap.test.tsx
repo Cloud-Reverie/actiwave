@@ -119,7 +119,9 @@ describe("章节结算页（ADR-064 E5）", () => {
     expect(render(<RecapScreen {...base} />)).toContain("backdrop-filter:blur(12px)");
     const paper = render(<RecapScreen {...base} />, { panel: "paper" });
     expect(paper).not.toContain("backdrop-filter:blur(12px)");
-    expect(paper).not.toContain("<pattern");
+    // 纸笺面板本身不铺纹理（页面背后的主题背景另算，ADR-068）
+    const panel = paper.slice(paper.indexOf('role="region"'));
+    expect(panel).not.toContain("<pattern");
   });
 });
 

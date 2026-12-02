@@ -147,9 +147,19 @@ export interface PackStage {
   far?: Glyph;
   /**
    * 主光源：舞台坐标里的位置与半径，strength 是光心的不透明度；
-   * rays 是从光源向下散开的光柱（count 道，张角 spread 度，长 length，根部宽 width）
+   * rays 是从光源向下散开的光柱（count 道，张角 spread 度，长 length，根部宽 width）；
+   * disc 是光源本体（月亮、太阳）的半径，和光晕画在同一层，不同宽高比下不会错位。
+   * 光晕、光柱、本体叠在一起最亮处不超过 strength。
    */
-  light?: { x: number; y: number; r: number; paint: OrnamentPaint; strength: number; rays?: { count: number; spread: number; length: number; width: number } };
+  light?: {
+    x: number;
+    y: number;
+    r: number;
+    paint: OrnamentPaint;
+    strength: number;
+    rays?: { count: number; spread: number; length: number; width: number };
+    disc?: number;
+  };
   /** 边饰带：沿上边平铺的一条（单元 w × h，原点在单元左上角），下边上下镜像 */
   edge?: Tile;
   /** 屏幕四角的大角花：以左上角为原点向右下展开，约 140 × 140；其余三角镜像 */

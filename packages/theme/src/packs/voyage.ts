@@ -3,6 +3,7 @@
  */
 import { definePack, type OrnamentShape } from "../ornaments";
 import { around, circle, line, needle, polar, rect } from "./geo";
+import { voyageStage } from "./voyage-stage";
 
 const compass: OrnamentShape[] = [
   { d: circle(0, 0, 23), fill: "frame-mat", stroke: "ink-dim", width: 0.8 },
@@ -42,6 +43,8 @@ const graticule: OrnamentShape[] = (() => {
 export const voyagePack = definePack({
   id: "voyage",
   name: "大航海",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: { shapes: graticule },
   endings: {
     "voyage-compass": { label: "罗盘玫瑰", core: 7.5, shapes: compass },
@@ -64,9 +67,10 @@ export const voyagePack = definePack({
       { d: "M-7,0C-7,-5 -1,-5 0,0S7,5 7,0S1,-5 0,0S-7,5 -7,0", stroke: "primary", width: 1.2 },
     ],
   },
+  stage: voyageStage,
   // 摊开的海图：左栏菜单、贴底字幕条、横排选项，制图飘带按钮，面板是卷起的海图
   kit: { title: "menu", subtitle: "strip", choices: "row", button: "ribbon", panel: "scroll", ending: "seal" },
-  note: "取 14–16 世纪航海图（波特兰海图）的绘制语言：从罗盘玫瑰放射出的恒向线、羊皮纸底色、制图飘带与黑白分度边框。罗盘玫瑰以 4 个主方位、4 个间方位与 8 个次间方位组成星形，是这一时期海图的通行画法。",
+  note: "取 14–16 世纪航海图（波特兰海图）的绘制语言：从罗盘玫瑰放射出的恒向线、羊皮纸底色、制图飘带与黑白分度边框。罗盘玫瑰以 4 个主方位、4 个间方位与 8 个次间方位组成星形，是这一时期海图的通行画法。全屏页背景按海图画法画海岸：岸线排线、小山包符号与表示港口的小城堡，海上是卡拉克帆船。",
   sources: [
     "Tony Campbell, “Portolan Charts from the Late Thirteenth Century to 1500”, in J. B. Harley, David Woodward (eds.), The History of Cartography, Vol. 1, University of Chicago Press, 1987",
     "美国国会图书馆地理与地图部，波特兰海图藏品（Portolan Charts）",

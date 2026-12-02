@@ -8,6 +8,8 @@ import { SkinContext } from "../styles-context";
 
 const deepsea = normalizeTheme(getPreset("deepsea")!.theme);
 const tang = normalizeTheme(getPreset("tang")!.theme);
+/** 基础预设：不带纹样包 */
+const plain = normalizeTheme(getPreset("gilt")!.theme);
 const backdrop = (theme: typeof deepsea, props: Parameters<typeof ScrollBackdrop>[0] = {}) =>
   renderToStaticMarkup(
     <ScrollThemeScope theme={theme}>
@@ -32,11 +34,27 @@ describe("主题背景（ADR-068）：各页按层组合", () => {
     expect(html).toMatch(/data-stage-far[^>]*>.*?<g opacity="0\.6"/);
   });
 
-  it("剧情回廊（gallery）：多了浮动，仍不加边饰与四角；有全景位图时不画远景", () => {
+  it("剧情回廊（gallery）：多了浮动，仍不加边饰与四角；有全景位图时远景与光都让给位图", () => {
     const html = backdrop(deepsea, { stage: "gallery" });
     expect(html).toContain("data-stage-float");
     expect(html).not.toContain("data-stage-corner");
-    expect(backdrop(deepsea, { stage: "gallery", panorama: "/p.webp" })).not.toContain("data-stage-far");
+    const withPanorama = backdrop(tang, { stage: "gallery", panorama: "/p.webp" });
+    expect(withPanorama).not.toContain("data-stage-far");
+    expect(withPanorama).not.toContain("data-stage-light");
+    expect(withPanorama).toContain("data-stage-vignette");
+  });
+
+  it("层序：光 → 远景 → 底纹 → 暗角，纹理里的近景剪影压在远景前面", () => {
+    const html = page(tang);
+    const at = (needle: string) => html.indexOf(needle);
+    expect(at("data-stage-light")).toBeGreaterThan(-1);
+    expect(at("data-stage-light")).toBeLessThan(at("data-stage-far"));
+    // 唐的预设底纹是宫阙剪影（scene）：在远景之后、暗角之前
+    const texture = html.indexOf('viewBox="0 0 1200 700"', at("data-stage-far") + 1);
+    expect(texture).toBeGreaterThan(at("data-stage-far"));
+    expect(texture).toBeLessThan(at("data-stage-vignette"));
+    // 唐的月亮是光源本体，和光晕画在同一层
+    expect(html).toMatch(/data-stage-light.*data-stage-disc/);
   });
 
   it("选角、结算、结局页（PageBackdrop）：底纹加全部几层，四角各一、边饰上下各一，垫在内容下面", () => {
@@ -52,8 +70,9 @@ describe("主题背景（ADR-068）：各页按层组合", () => {
   });
 
   it("纹样包没有主题背景、或没有主题时照旧：长卷背景不加层，页面不垫背景", () => {
-    expect(backdrop(tang)).not.toContain("data-stage");
-    expect(page(tang)).toBe("");
+    const html = backdrop(plain);
+    expect(html).not.toContain("data-stage");
+    expect(page(plain)).toBe("");
     expect(page(null)).toBe("");
   });
 });

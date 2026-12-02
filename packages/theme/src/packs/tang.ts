@@ -7,6 +7,7 @@ import { definePack, type OrnamentShape } from "../ornaments";
 import { around, circle, dot, ellipse, petal, polar, rect } from "./geo";
 import { tangDecor, tangEndingHall } from "./tang-scenery";
 import { tangExit } from "./chapter-exits";
+import { tangStage } from "./tang-stage";
 
 const curl = "M-5,20C-5,6 0,-5 14,-5c5,0 7,4 4,7c-2,2 -5,0 -3.5,-2.5";
 const leaf = "M-5,10q-6,-3 -5,-10q5,4 5,10Z";
@@ -68,6 +69,8 @@ const lantern = (lit: boolean): OrnamentShape[] => [
 export const tangPack = definePack({
   id: "tang-palace",
   name: "唐·宫阙",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: {
     shapes: [
       { d: curl, stroke: "stage-bg", width: 3.4 },
@@ -192,8 +195,9 @@ export const tangPack = definePack({
       ],
     },
   },
+  stage: tangStage,
   kit: { title: "menu", subtitle: "caption", choices: "row", button: "tang-cloud", panel: "scroll", badge: "tang-plum", codex: "book", ending: "seal", recap: "scroll" },
-  note: "取唐代宫殿建筑与织物纹样。宝相花是隋唐盛行的组合花纹，把莲花、牡丹等花形归纳成放射对称的团花；卷草纹以波状茎蔓连续延展，日本称「唐草」；名牌与播放器按钮两端是如意云头；播放器的新内容角标是梅花，面板做成卷轴；背景是庑殿顶与鸱尾的宫殿剪影，参照现存唐代木构佛光寺东大殿（857 年）的屋面比例。配色取朱漆、金饰与深色木构。",
+  note: "取唐代宫殿建筑与织物纹样。宝相花是隋唐盛行的组合花纹，把莲花、牡丹等花形归纳成放射对称的团花；卷草纹以波状茎蔓连续延展，日本称「唐草」；名牌与播放器按钮两端是如意云头；播放器的新内容角标是梅花，面板做成卷轴；背景是庑殿顶与鸱尾的宫殿剪影，参照现存唐代木构佛光寺东大殿（857 年）的屋面比例。配色取朱漆、金饰与深色木构。全屏页背景的远山前立着两座密檐方塔，取唐代砖塔常见的密檐形制（如西安小雁塔，707–709 年）。",
   sources: [
     "田自秉、吴淑生、田青《中国纹样史》，高等教育出版社，2003（隋唐纹样：宝相花、卷草纹）",
     "常沙娜主编《中国敦煌历代装饰图案》，清华大学出版社（唐代藻井与边饰）",

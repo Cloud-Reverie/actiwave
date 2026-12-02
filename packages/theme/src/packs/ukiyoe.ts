@@ -3,6 +3,7 @@
  */
 import { definePack } from "../ornaments";
 import { circle, upperHalf } from "./geo";
+import { ukiyoeStage, ukiyoeAmbient } from "./ukiyoe-stage";
 
 /** 青海波一排：每个波纹 = 上半圆底（遮住后排）+ 三道同心弧 */
 function seigaihaRow(y: number, r: number, x0: number, x1: number, offset: number) {
@@ -31,6 +32,8 @@ const kasumi = (x: number, y: number, w: number, h: number) =>
 export const ukiyoePack = definePack({
   id: "ukiyoe",
   name: "浮世绘",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: {
     shapes: [
       { d: kasumi(-9, -9, 32, 5) + kasumi(-9, -9, 5, 26), fill: "primary", stroke: "stage-bg", width: 0.8 },
@@ -82,9 +85,11 @@ export const ukiyoePack = definePack({
       { d: [6, 4, 2].map((k) => upperHalf(0, 3, k)).join(""), stroke: "primary", width: 1.1 },
     ],
   },
+  stage: ukiyoeStage,
+  player: { ambient: ukiyoeAmbient },
   // 版画的题签与留白：左栏菜单、无框大字、横排选项，题签按钮，面板用纸笺
   kit: { title: "menu", subtitle: "caption", choices: "row", button: "ukiyoe-slip", panel: "paper", ending: "seal" },
-  note: "取江户时代木版画的版面语言。青海波以同心圆弧层叠表现海浪；霞是横向的云带，用来分隔画面、交代远近；名牌取版画角上标题用的题签。19 世纪 30 年代起普及的普鲁士蓝（ベロ藍）是葛饰北斋、歌川广重风景版画的标志色，配朱色落款。",
+  note: "取江户时代木版画的版面语言。青海波以同心圆弧层叠表现海浪；霞是横向的云带，用来分隔画面、交代远近；名牌取版画角上标题用的题签。19 世纪 30 年代起普及的普鲁士蓝（ベロ藍）是葛饰北斋、歌川广重风景版画的标志色，配朱色落款。全屏页背景取风景版画常见的构图：远山、岸边的松、海上的帆船与低垂的红日，不临摹某一幅作品。",
   sources: [
     "The Metropolitan Museum of Art, Heilbrunn Timeline of Art History: “Art of the Pleasure Quarters and the Ukiyo-e Style”",
     "Library of Congress, “The Floating World of Ukiyo-e: Shadows, Dreams, and Substance”（2001 年展览）",

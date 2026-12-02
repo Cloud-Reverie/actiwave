@@ -15,7 +15,7 @@ describe("freezePlayerSkin（发布时）", () => {
     const skin = freezePlayerSkin(tang());
     expect(skin.kit).toEqual(resolvePlayerSkin(tang()).kit);
     expect(skin.pack?.id).toBe("tang-palace");
-    expect(skin.pack?.version).toBe(1);
+    expect(skin.pack?.version).toBe(tangPack.version);
     expect(skin.pack).not.toHaveProperty("note");
     expect(skin.pack).not.toHaveProperty("sources");
     expect(skin.pack?.plaques).toEqual(tangPack.plaques);
@@ -45,10 +45,10 @@ describe("freezePlayerSkin（发布时）", () => {
 describe("adoptFrozenSkin（玩家端）", () => {
   it("快照登记为「id@版本」，主题改指向它；创作端的纹样包列表不出现快照", () => {
     const { theme, kit } = adoptFrozenSkin(tang(), roundTrip(freezePlayerSkin(tang())));
-    expect(theme?.ornament).toBe("tang-palace@1");
-    expect(getOrnament("tang-palace@1")?.plaques).toEqual(tangPack.plaques);
+    expect(theme?.ornament).toBe(`tang-palace@${tangPack.version}`);
+    expect(getOrnament(`tang-palace@${tangPack.version}`)?.plaques).toEqual(tangPack.plaques);
     expect(kit).toEqual(resolvePlayerSkin(tang()).kit);
-    expect(listOrnaments().map((p) => p.id)).not.toContain("tang-palace@1");
+    expect(listOrnaments().map((p) => p.id)).not.toContain(`tang-palace@${tangPack.version}`);
     expect(normalizeTheme(theme)).toEqual(theme);
   });
 

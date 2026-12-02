@@ -14,8 +14,9 @@ export function PageBackdrop() {
   return (
     <ScrollThemeScope theme={theme} style={{ position: "absolute", inset: 0, zIndex: -1, pointerEvents: "none" }}>
       <div data-page-backdrop aria-hidden style={{ position: "absolute", inset: 0 }}>
-        <BackdropTexture kind={theme.backdrop.texture} ornament={ornament} />
-        <StageLayers set="page" ornament={ornament} />
+        <StageLayers set="page" ornament={ornament}>
+          <BackdropTexture kind={theme.backdrop.texture} ornament={ornament} />
+        </StageLayers>
       </div>
     </ScrollThemeScope>
   );

@@ -2,6 +2,10 @@
 
 素材规格见 [docs/design/ornament-pack-assets.md](../../../../docs/design/ornament-pack-assets.md)；管线见 ADR-061 补充九。本文件不在版本目录里，不进对象存储。
 
+## 版本 2
+
+图形版本因主题背景（ADR-068）升到 2，位图没有改：`2/backdrop/` 下两张与版本 1 逐字节相同，从 `1/backdrop/` 复制而来（同一版本目录写入后不再覆盖，升版本就要有新目录）。
+
 ## 版本 1
 
 | 文件 | 尺寸 | 体积 | 来源 |

@@ -62,7 +62,7 @@ describe("未来科技测试作品（B4）", () => {
     expect(bundle.skin.kit).toMatchObject(getOrnament("future-tech")!.kit!);
     expect(bundle.fonts).toEqual([expect.objectContaining({ family: "Chakra Petch" })]);
     for (const ch of "Signal from Kepler Station") expect(seenText).toContain(ch);
-    expect(bundle.skin.assets.backdrop.landscape).toMatch(/\/api\/files\/packs\/future-tech\/1\/backdrop\/landscape\.webp$/);
+    expect(bundle.skin.assets.backdrop.landscape.endsWith(`/api/files/packs/future-tech/${getOrnament("future-tech")!.version}/backdrop/landscape.webp`)).toBe(true);
     expect(enumeratePaths(bundle).paths.map((p) => [p.choices.map((c) => c.label).join(">"), p.shot])).toEqual([
       ["Answer it", "answer"],
       ["Cut the line", "silence"],

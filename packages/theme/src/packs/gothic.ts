@@ -3,6 +3,7 @@
  */
 import { definePack, type OrnamentShape } from "../ornaments";
 import { around, circle, dot, line, polar, wedge } from "./geo";
+import { gothicStage, gothicAmbient } from "./gothic-stage";
 
 const quatrefoil = (cx: number, cy: number, r: number) =>
   circle(cx - r, cy, r) + circle(cx + r, cy, r) + circle(cx, cy - r, r) + circle(cx, cy + r, r);
@@ -18,6 +19,8 @@ const rose: OrnamentShape[] = [
 export const gothicPack = definePack({
   id: "gothic-glass",
   name: "哥特彩窗",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: {
     shapes: [
       { d: quatrefoil(-7, -7, 3.2), fill: "accent", stroke: "stage-bg", width: 1.2 },
@@ -55,9 +58,11 @@ export const gothicPack = definePack({
       { d: quatrefoil(0, 0, 2.4), stroke: "primary", width: 1 },
     ],
   },
+  stage: gothicStage,
+  player: { ambient: gothicAmbient },
   // 彩窗前的手抄本：整幅封面、无框大字、2×2 选项，飘带按钮，面板用尖角画框
   kit: { title: "poster", subtitle: "caption", choices: "grid", button: "ribbon", panel: "frame", ending: "seal" },
-  note: "取 12–13 世纪哥特式大教堂彩色玻璃窗的构成：彩色玻璃片以铅条（lead came）嵌合，钴蓝与宝石红是这一时期最典型的玻璃色；尖拱、四叶饰与圆形玫瑰窗来自同期建筑的石质窗棂。只取建筑与工艺语言，不使用宗教人物与十字。",
+  note: "取 12–13 世纪哥特式大教堂彩色玻璃窗的构成：彩色玻璃片以铅条（lead came）嵌合，钴蓝与宝石红是这一时期最典型的玻璃色；尖拱、四叶饰与圆形玫瑰窗来自同期建筑的石质窗棂。只取建筑与工艺语言，不使用宗教人物与十字。全屏页背景是双塔立面、玫瑰窗与飞扶壁的剪影，塔顶用球形尖饰代替十字。",
   sources: [
     "The Metropolitan Museum of Art, Heilbrunn Timeline of Art History: “Stained Glass in Medieval Europe”",
     "沙特尔主教座堂（12–13 世纪彩窗与玫瑰窗），联合国教科文组织世界遗产",

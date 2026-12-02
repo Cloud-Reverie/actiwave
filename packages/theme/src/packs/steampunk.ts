@@ -7,6 +7,7 @@ import { definePack } from "../ornaments";
 import { around, circle, dot, gear, line, ngon, poly, polar, rect } from "./geo";
 import { steamAmbient, steamEndingMotif, steamRivet, steamScenery } from "./steampunk-scenery";
 import { steampunkExit } from "./chapter-exits";
+import { steampunkStage } from "./steampunk-stage";
 
 const pipes = (() => {
   // 底部横管 + 两根立管与弯头 + 法兰 + 压力表 + 角落大齿轮
@@ -27,6 +28,8 @@ const pipes = (() => {
 export const steampunkPack = definePack({
   id: "steampunk",
   name: "蒸汽朋克",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: {
     shapes: [
       { d: poly([[-7, -7], [17, -7], [17, -1.5], [-1.5, -1.5], [-1.5, 17], [-7, 17]]), fill: "primary", stroke: "stage-bg", width: 0.8 },
@@ -90,6 +93,7 @@ export const steampunkPack = definePack({
     endingMotif: steamEndingMotif,
     ambient: steamAmbient,
   },
+  stage: steampunkStage,
   kit: { title: "poster", subtitle: "strip", choices: "grid", button: "steam-plate", panel: "frame", badge: "steam-rivet", ending: "seal", controls: "strip" },
   note: "蒸汽朋克是科幻的一个类型，1987 年由作家 K. W. Jeter 命名，想象蒸汽动力时代延续下去的技术美学：黄铜与铜绿、铆钉钢板、齿轮、管道与压力表。这里的纹样取自维多利亚时代锅炉与机械的外观，不对应任何具体作品。",
   sources: [

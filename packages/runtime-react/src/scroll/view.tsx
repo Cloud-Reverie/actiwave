@@ -77,8 +77,9 @@ export function ScrollBackdrop({
           background: `linear-gradient(180deg, color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 100)}%, transparent), color-mix(in srgb, ${v("stage-wash")} ${Math.round(wash * 80)}%, transparent))`,
         }}
       />
-      {!panorama && <Texture kind={texture} ornament={look.ornament} />}
-      <StageLayers set={stage} ornament={look.ornament} panorama={!!panorama} />
+      <StageLayers set={stage} ornament={look.ornament} panorama={!!panorama}>
+        {!panorama && <Texture kind={texture} ornament={look.ornament} />}
+      </StageLayers>
       <div style={{ ...FILL, borderRadius: "inherit", boxShadow: `inset 0 0 0 1px ${v("plaque-line")}` }} />
     </div>
   );

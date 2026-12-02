@@ -7,6 +7,7 @@ import { definePack, type OrnamentShape } from "../ornaments";
 import { arc, around, circle, line, polar, rect } from "./geo";
 import { futureAmbient, futureBlip, futureEndingMotif, futureScenery } from "./future-scenery";
 import { futureExit } from "./chapter-exits";
+import { futureStage } from "./future-stage";
 
 const reticle: OrnamentShape[] = [
   { d: circle(0, 0, 22), fill: "frame-mat", opacity: 0.85 },
@@ -30,6 +31,8 @@ const circuit: OrnamentShape[] = [
 export const futurePack = definePack({
   id: "future-tech",
   name: "未来科技",
+  // 2：加主题背景（ADR-068）
+  version: 2,
   corner: {
     shapes: [
       { d: "M-6,16V-6H16", stroke: "primary", width: 1.8 },
@@ -60,6 +63,7 @@ export const futurePack = definePack({
     endingMotif: futureEndingMotif,
     ambient: futureAmbient,
   },
+  stage: futureStage,
   kit: { title: "menu", subtitle: "caption", choices: "row", button: "terminal", panel: "frame", badge: "tech-blip", ending: "seal", controls: "strip" },
   note: "取科幻影视与游戏界面中常见的抬头显示（HUD）语言：取景框角标、刻度、瞄准环、电路走线与等宽字体，配琥珀色警示。这是虚构界面的类型惯例，不对应真实设备或某一部作品。",
   sources: [

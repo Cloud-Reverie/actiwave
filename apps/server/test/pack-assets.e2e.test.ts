@@ -70,7 +70,7 @@ describe("纹样包位图素材(B2c)", () => {
     const id = await publishWith(tang);
     const { bundle } = (await app.inject({ method: "GET", url: `/api/works/${id}/versions/1/bundle` })).json();
     const backdrop = bundle.skin.assets.backdrop as { landscape: string; portrait: string };
-    expect(backdrop.landscape).toMatch(/\/api\/files\/packs\/tang-palace\/1\/backdrop\/landscape\.webp$/);
+    expect(backdrop.landscape.endsWith(`/api/files/packs/tang-palace/${getOrnament("tang-palace")!.version}/backdrop/landscape.webp`)).toBe(true);
     expect(backdrop.portrait).toMatch(/portrait\.webp$/);
     const [version] = await pg`select id, file_manifest from c_project_versions where project_id = ${id} and version = 1`;
     const urls = (version!.file_manifest as Array<{ url: string }>).map((f) => f.url);
