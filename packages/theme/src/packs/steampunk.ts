@@ -29,7 +29,8 @@ export const steampunkPack = definePack({
   id: "steampunk",
   name: "蒸汽朋克",
   // 2：加主题背景（ADR-068）
-  version: 2,
+  // 3：回廊关键幕与结局的窗加大，过场幕改成嵌首帧的压力表（ADR-061 补充，2026-12-02）
+  version: 3,
   corner: {
     shapes: [
       { d: poly([[-7, -7], [17, -7], [17, -1.5], [-1.5, -1.5], [-1.5, 17], [-7, 17]]), fill: "primary", stroke: "stage-bg", width: 0.8 },

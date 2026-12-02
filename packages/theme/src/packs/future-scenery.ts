@@ -1,37 +1,45 @@
 /**
- * 未来科技的回廊造型（播放器皮肤 B4）：关键幕是数据塔（屏幕嵌首帧）、过场幕是信标、选项点是六角节点台、结局是星门；
- * 点缀有天线塔、雷达碟、卫星、无人机。底层全景是位图（assets/future-tech/1/backdrop）。颜色一律语义色。
+ * 未来科技的回廊造型（播放器皮肤 B4）：关键幕是数据塔（大屏嵌首帧）、过场幕是全息圆屏（也嵌首帧）、选项点是六角节点台、结局是星门；
+ * 点缀有天线塔、雷达碟、卫星、无人机。底层全景是位图（assets/future-tech/<版本>/backdrop）。颜色一律语义色。
  */
 import type { Glyph, OrnamentShape, SceneryDecor, SceneryGraphics } from "../ornaments";
 import { arc, around, circle, line, ngon, poly, polar, rect } from "./geo";
 
-/** 数据塔（原点为平台底部中心，约 190 宽）：梯形机身、顶部桅杆、两侧灯带；屏幕嵌首帧 */
+/**
+ * 数据塔（原点为平台底部中心，约 250 宽）：梯形机身、顶部桅杆、两侧灯带；大屏嵌首帧
+ * （16:9，回廊里按 0.62 缩放后约 119 × 67）。
+ */
 const dataTower: OrnamentShape[] = [
-  { d: rect(-92, -8, 184, 8), fill: "idle" },
-  { d: "M-92,-8H92", stroke: "primary", width: 1, opacity: 0.7 },
-  { d: poly([[-78, -8], [-66, -108], [66, -108], [78, -8]]), fill: "stage-bg", stroke: "primary", width: 1.4 },
-  { d: poly([[-40, -108], [-30, -132], [30, -132], [40, -108]]), fill: "frame-mat", stroke: "primary", width: 1.2 },
-  { d: "M0,-132V-162M-10,-150H10", stroke: "primary", width: 1.6 },
-  { d: circle(0, -165, 3), fill: "accent" },
-  { d: rect(-56, -100, 112, 70), fill: "primary-deep" },
-  { d: "M-72,-20V-80M72,-20V-80", stroke: "primary-bright", width: 2.4, opacity: 0.8 },
-  { d: rect(-24, -24, 48, 8), fill: "frame-mat", stroke: "primary", width: 0.8 },
-  { d: "M-18,-20h6M-8,-20h6M2,-20h6M12,-20h6", stroke: "accent", width: 1.6 },
-  { d: "M-66,-108l-8,-6M66,-108l8,-6", stroke: "primary", width: 1.2 },
+  { d: rect(-128, -8, 256, 8), fill: "idle" },
+  { d: "M-128,-8H128", stroke: "primary", width: 1, opacity: 0.7 },
+  { d: poly([[-116, -8], [-104, -150], [104, -150], [116, -8]]), fill: "stage-bg", stroke: "primary", width: 1.4 },
+  { d: poly([[-50, -150], [-38, -170], [38, -170], [50, -150]]), fill: "frame-mat", stroke: "primary", width: 1.2 },
+  { d: "M0,-170V-186M-10,-180H10", stroke: "primary", width: 1.6 },
+  { d: circle(0, -189, 3), fill: "accent" },
+  { d: rect(-96, -142, 192, 108), fill: "primary-deep" },
+  { d: "M-104,-24V-120M104,-24V-120", stroke: "primary-bright", width: 2.4, opacity: 0.8 },
+  { d: rect(-24, -28, 48, 8), fill: "frame-mat", stroke: "primary", width: 0.8 },
+  { d: "M-18,-24h6M-8,-24h6M2,-24h6M12,-24h6", stroke: "accent", width: 1.6 },
+  { d: "M-104,-150l-8,-6M104,-150l8,-6", stroke: "primary", width: 1.2 },
 ];
 
-/** 信标（原点为底座中心） */
-const beacon = (lit: boolean): OrnamentShape[] => [
-  ...(lit
-    ? [
-        { d: circle(0, -50, 28), fill: "primary-bright" as const, opacity: 0.1 },
-        { d: circle(0, -50, 14), fill: "primary-bright" as const, opacity: 0.2 },
-      ]
-    : []),
-  { d: poly([[-12, 0], [-6, -8], [6, -8], [12, 0]]), fill: "ink-dim" },
-  { d: rect(-2, -42, 4, 34), fill: "ink-dim" },
-  { d: "M-8,-30L0,-36L8,-30", stroke: "idle", width: 1.4 },
-  { d: poly([[0, -60], [8, -50], [0, -40], [-8, -50]]), fill: lit ? "primary-bright" : "stage-bg", stroke: "idle", width: 1.4 },
+/** 全息圆屏的圆心与屏幕半径：过场幕的首帧嵌在圆屏里 */
+const HOLO = { cy: -66, r: 38 };
+
+/**
+ * 全息圆屏（过场幕，原点为底座底部中心，约 100 宽）：投影座托着一块圆屏，外圈四段取景弧与一圈刻度，顶上一点信号灯；
+ * 圆屏里嵌这一幕的首帧。走过的弧线发亮、信号灯亮，没走过的暗。
+ */
+const holo = (lit: boolean): OrnamentShape[] => [
+  ...(lit ? [{ d: circle(0, HOLO.cy, HOLO.r + 20), fill: "primary-bright" as const, opacity: 0.1 }] : []),
+  { d: poly([[-14, 0], [-8, -8], [8, -8], [14, 0]]), fill: "ink-dim" },
+  { d: rect(-2, -20, 4, 12), fill: "ink-dim" },
+  { d: "M-16,-22H16", stroke: lit ? "primary-bright" : "idle", width: 2 },
+  { d: circle(0, HOLO.cy, HOLO.r + 5), fill: "frame-mat", stroke: lit ? "primary" : "idle", width: 1.4 },
+  { d: circle(0, HOLO.cy, HOLO.r), fill: "primary-deep" },
+  { d: around(4, (_, a) => arc(HOLO.r + 10, a - 30, a + 30, [0, HOLO.cy]), 45), stroke: lit ? "primary-bright" : "idle", width: 2.2 },
+  { d: around(4, (_, a) => line([polar(HOLO.r + 7, a, [0, HOLO.cy]), polar(HOLO.r + 13, a, [0, HOLO.cy])])), stroke: lit ? "primary" : "idle", width: 1.2 },
+  { d: circle(0, HOLO.cy - HOLO.r - 18, 3), fill: lit ? "accent" : "idle" },
 ];
 
 /** 六角节点台 */
@@ -42,15 +50,20 @@ const hexPad: OrnamentShape[] = [
   { d: "M-5,-22L2,-17L-5,-12M1,-22L8,-17L1,-12", stroke: "accent", width: 1.8 },
 ];
 
-/** 结局星门（原点为平台底部中心，约 190 宽）：拱形门框 + 环形刻度；门里嵌结局首帧 */
+/**
+ * 结局星门（原点为平台底部中心，约 250 宽）：拱形门框 + 环形刻度；门里嵌结局首帧
+ * （160 × 104，回廊里按 0.5 缩放后约 80 × 52）。
+ */
+const GATE: [number, number] = [0, -100];
+const gateFrame = arc(100, -90, 90, GATE) + "M-100,-100V-24M100,-100V-24";
 const stargate: OrnamentShape[] = [
-  { d: rect(-94, -8, 188, 8), fill: "idle" },
-  { d: poly([[-70, -8], [-60, -24], [60, -24], [70, -8]]), fill: "ink-dim", opacity: 0.7 },
-  { d: arc(70, -90, 90, [0, -40]) + "M-70,-40V-24M70,-40V-24", stroke: "stage-bg", width: 14 },
-  { d: arc(70, -90, 90, [0, -40]) + "M-70,-40V-24M70,-40V-24", stroke: "primary", width: 7, opacity: 0.85 },
-  { d: [-80, -60, -40, -20, 0, 20, 40, 60, 80].map((a) => line([polar(60, a, [0, -40]), polar(64, a, [0, -40])])).join(""), stroke: "primary-bright", width: 1.2 },
-  { d: circle(0, -110, 4) + circle(-50, -90, 3) + circle(50, -90, 3), fill: "accent" },
-  { d: "M-80,-24h-10M80,-24h10", stroke: "primary", width: 2 },
+  { d: rect(-128, -8, 256, 8), fill: "idle" },
+  { d: poly([[-112, -8], [-100, -24], [100, -24], [112, -8]]), fill: "ink-dim", opacity: 0.7 },
+  { d: gateFrame, stroke: "stage-bg", width: 14 },
+  { d: gateFrame, stroke: "primary", width: 7, opacity: 0.85 },
+  { d: [-80, -60, -40, -20, 0, 20, 40, 60, 80].map((a) => line([polar(88, a, GATE), polar(93, a, GATE)])).join(""), stroke: "primary-bright", width: 1.2 },
+  { d: [0, -50, 50].map((a, i) => circle(...polar(100, a, GATE), i ? 3 : 4)).join(""), fill: "accent" },
+  { d: "M-110,-24h-12M110,-24h12", stroke: "primary", width: 2 },
 ];
 
 const antenna: Glyph = {
@@ -87,11 +100,12 @@ const drone: Glyph = {
 };
 
 export const futureScenery: SceneryGraphics = {
-  key: { shapes: dataTower, window: { x: -52, y: -96, w: 104, h: 62 } },
-  minorLit: { shapes: beacon(true) },
-  minorDark: { shapes: beacon(false) },
+  key: { shapes: dataTower, window: { x: -96, y: -142, w: 192, h: 108 } },
+  minorLit: { shapes: holo(true) },
+  minorDark: { shapes: holo(false) },
+  minorWindow: { x: -HOLO.r, y: HOLO.cy - HOLO.r, w: HOLO.r * 2, h: HOLO.r * 2, round: true },
   choice: { shapes: hexPad },
-  ending: { shapes: stargate, window: { x: -40, y: -86, w: 80, h: 60 } },
+  ending: { shapes: stargate, window: { x: -80, y: -138, w: 160, h: 104 } },
   decor: [
     { id: "antenna", glyph: antenna, layer: "ground", box: { x: -16, y: -143, w: 32, h: 143 } },
     { id: "dish", glyph: dish, layer: "ground", box: { x: -36, y: -84, w: 66, h: 84 } },

@@ -32,7 +32,8 @@ export const futurePack = definePack({
   id: "future-tech",
   name: "未来科技",
   // 2：加主题背景（ADR-068）
-  version: 2,
+  // 3：回廊关键幕与结局的窗加大，过场幕改成嵌首帧的全息圆屏（ADR-061 补充，2026-12-02）
+  version: 3,
   corner: {
     shapes: [
       { d: "M-6,16V-6H16", stroke: "primary", width: 1.8 },

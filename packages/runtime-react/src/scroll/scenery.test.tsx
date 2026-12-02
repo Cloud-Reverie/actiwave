@@ -44,7 +44,7 @@ describe("回廊中层造型（B2a）", () => {
     expect(unseen).toContain("？");
   });
 
-  it("过场幕：走过的石灯亮，没走过的暗（不画灯光）", () => {
+  it("过场幕：走过的团扇亮，没走过的暗（不画暖光）", () => {
     const lit = render("minor", { title: "灯楼", state: "seen" });
     const dark = render("minor", { title: "未体验", state: "unseen", plaqueText: "未体验" });
     expect(lit).toContain("var(--sc-primary-bright)");
@@ -52,7 +52,7 @@ describe("回廊中层造型（B2a）", () => {
     expect(dark).toContain("未体验");
   });
 
-  it("过场幕带小窗（深海舷窗）：窗里嵌这一幕的首帧，圆窗；没有小窗的（唐灯笼）不嵌图", () => {
+  it("过场幕带小窗（深海舷窗）：窗里嵌这一幕的首帧，圆窗；纹样包没给小窗时不嵌图", () => {
     const deepsea = normalizeTheme(getPreset("deepsea")!.theme);
     const sea = getOrnament(deepsea.ornament)!.player!.scenery!;
     expect(sea.minorWindow?.round).toBe(true);
@@ -66,7 +66,14 @@ describe("回廊中层造型（B2a）", () => {
     expect(seen).toContain('href="https://cdn/m.webp"');
     expect(seen).toContain('data-window="round"');
     expect(seen).toContain("灯楼");
-    expect(render("minor", { title: "灯楼", thumbUrl: "https://cdn/m.webp", state: "seen" })).not.toContain("<image");
+    const noWindow = renderToStaticMarkup(
+      <ScrollThemeScope theme={tang}>
+        <svg>
+          <SceneryNodeGlyph node={node} role="minor" status={{ title: "灯楼", thumbUrl: "https://cdn/m.webp", state: "seen" }} art={{ ...art, minorWindow: undefined }} />
+        </svg>
+      </ScrollThemeScope>,
+    );
+    expect(noWindow).not.toContain("<image");
   });
 
   it("名牌文字随缩放反向放大：缩小到 0.8 时放大 1.25 倍，最多 1.5 倍，1 倍以上不变", () => {

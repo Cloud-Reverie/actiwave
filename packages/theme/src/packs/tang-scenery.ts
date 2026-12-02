@@ -14,28 +14,32 @@ function cloud(x: number, y: number, s = 1): string {
 }
 const cloudTail = (x: number, y: number, s = 1, len = 90) => `M${f(x + 58 * s)},${f(y)}h${f(len)}`;
 
-/** 结局殿宇（中层，原点为台基底部中心，约 240 宽）：单层庑殿、宽台基、两侧宫灯；门里嵌结局首帧 */
-const hallRoof = "M-120,-96C-84,-100 -66,-116 -54,-142H54C66,-116 84,-100 120,-96L126,-106C114,-100 106,-100 102,-101H-102C-106,-100 -114,-100 -126,-106Z";
+/**
+ * 结局殿宇（中层，原点为台基底部中心，约 290 宽）：单层庑殿、宽台基、两侧宫灯；殿门开满三间，嵌结局首帧
+ * （160 × 104，回廊里按 0.5 缩放后约 80 × 52）。
+ */
+const hallRoof =
+  "M-140,-137C-95.2,-141 -77,-155 -64,-181H64C77,-155 95.2,-141 140,-137L146,-147C134,-141 128,-141 124,-142H-124C-128,-141 -134,-141 -146,-147Z";
 const endingHallShapes: OrnamentShape[] = [
-  { d: rect(-104, -10, 208, 10), fill: "idle" },
-  { d: rect(-94, -20, 188, 10), fill: "ink-dim", opacity: 0.55 },
-  { d: rect(-30, -10, 60, 10), fill: "ink-dim", opacity: 0.8 },
-  { d: "M-94,-20H94", stroke: "primary", width: 1, opacity: 0.6 },
-  { d: rect(-80, -92, 160, 72), fill: "stage-bg" },
-  { d: [-84, -44, 36, 76].map((x) => rect(x, -92, 8, 72)).join(""), fill: "accent" },
-  { d: rect(-90, -100, 180, 9), fill: "primary-deep" },
-  { d: "M-90,-100H90", stroke: "primary", width: 1 },
+  { d: rect(-128, -10, 256, 10), fill: "idle" },
+  { d: rect(-116, -20, 232, 10), fill: "ink-dim", opacity: 0.55 },
+  { d: rect(-36, -10, 72, 10), fill: "ink-dim", opacity: 0.8 },
+  { d: "M-116,-20H116", stroke: "primary", width: 1, opacity: 0.6 },
+  { d: rect(-96, -132, 192, 112), fill: "stage-bg" },
+  { d: rect(-101, -132, 9, 112) + rect(92, -132, 9, 112), fill: "accent" },
+  { d: rect(-108, -141, 216, 9), fill: "primary-deep" },
+  { d: "M-108,-141H108", stroke: "primary", width: 1 },
   { d: hallRoof, fill: "plaque-bg", stroke: "primary", width: 1.2 },
-  { d: "M-54,-142H54", stroke: "primary", width: 3 },
-  { d: "M-54,-142q-9,-7 -5,-18q5,2 5,9M54,-142q9,-7 5,-18q-5,2 -5,9", stroke: "primary", width: 2 },
-  { d: rect(-24, -124, 48, 16), fill: "accent", stroke: "primary-bright", width: 1 },
-  { d: "M-112,-98v8M112,-98v8", stroke: "primary", width: 1 },
-  { d: ellipse([-112, -82], 5, 7) + ellipse([112, -82], 5, 7), fill: "accent" },
-  { d: circle(-112, -82, 2) + circle(112, -82, 2), fill: "primary-bright" },
+  { d: "M-64,-181H64", stroke: "primary", width: 3 },
+  { d: "M-64,-181q-9,-7 -5,-18q5,2 5,9M64,-181q9,-7 5,-18q-5,2 -5,9", stroke: "primary", width: 2 },
+  { d: rect(-28, -170, 56, 17), fill: "accent", stroke: "primary-bright", width: 1 },
+  { d: "M-128,-140v8M128,-140v8", stroke: "primary", width: 1 },
+  { d: ellipse([-128, -124], 5, 7) + ellipse([128, -124], 5, 7), fill: "accent" },
+  { d: circle(-128, -124, 2) + circle(128, -124, 2), fill: "primary-bright" },
 ];
 export const tangEndingHall: Glyph & { window: { x: number; y: number; w: number; h: number } } = {
   shapes: endingHallShapes,
-  window: { x: -36, y: -88, w: 72, h: 68 },
+  window: { x: -80, y: -128, w: 160, h: 104 },
 };
 
 // ---------- 上层点缀（原点为落地点或中心） ----------

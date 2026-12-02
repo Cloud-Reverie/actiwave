@@ -1,6 +1,6 @@
 /**
- * 蒸汽朋克的回廊造型（播放器皮肤 B4）：关键幕是锅炉厂房、过场幕是煤气路灯、选项点是阀门台、结局是钟楼车站；
- * 点缀有烟囱、半埋的齿轮、飞艇、蒸汽团。底层全景是位图（assets/steampunk/1/backdrop）。颜色一律语义色。
+ * 蒸汽朋克的回廊造型（播放器皮肤 B4）：关键幕是锅炉厂房、过场幕是压力表（表盘嵌首帧）、选项点是阀门台、结局是钟楼车站；
+ * 点缀有烟囱、半埋的齿轮、飞艇、蒸汽团。底层全景是位图（assets/steampunk/<版本>/backdrop）。颜色一律语义色。
  */
 import type { Glyph, OrnamentShape, SceneryDecor, SceneryGraphics } from "../ornaments";
 import { around, circle, ellipse, gear, line, ngon, polar, rect } from "./geo";
@@ -11,39 +11,51 @@ const rivets = (y: number, x0: number, x1: number, step: number) => {
   return d;
 };
 
-/** 锅炉厂房（原点为台基底部中心，约 200 宽）：山墙顶、两根烟囱、压力表、侧面齿轮；正面大窗嵌首帧 */
+/**
+ * 锅炉厂房（原点为台基底部中心，约 250 宽）：山墙顶、两根烟囱、压力表、侧面齿轮；正面大窗嵌首帧
+ * （16:9，回廊里按 0.62 缩放后约 119 × 67）。
+ */
 const boilerHouse: OrnamentShape[] = [
-  { d: rect(-92, -10, 184, 10), fill: "idle" },
-  { d: rect(-60, -150, 16, 52) + rect(44, -140, 14, 42), fill: "ink-dim" },
-  { d: rect(-63, -156, 22, 7) + rect(41, -146, 20, 7), fill: "primary-deep", stroke: "primary", width: 1 },
-  { d: rect(-74, -104, 148, 94), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
-  { d: "M-74,-60H74M-74,-30H74", stroke: "primary-deep", width: 1, opacity: 0.6 },
-  { d: "M-84,-104L0,-134L84,-104Z", fill: "plaque-bg", stroke: "primary", width: 1.4 },
-  { d: rivets(-106, -70, 70, 14), fill: "primary" },
-  { d: circle(0, -116, 9), fill: "frame-mat", stroke: "primary", width: 1.4 },
-  { d: line([[0, -116], polar(7, -40, [0, -116])]), stroke: "accent", width: 1.4 },
-  { d: rect(-54, -98, 108, 70), fill: "primary-deep" },
-  { d: "M-74,-22H-96V-10M74,-40H92V-10", stroke: "primary", width: 4, opacity: 0.8 },
-  { d: rect(-100, -16, 8, 6) + rect(88, -16, 8, 6), fill: "primary-bright" },
-  { d: gear(10, 15, 12, [74, -76]), fill: "primary", stroke: "stage-bg", width: 1 },
-  { d: circle(74, -76, 5), fill: "stage-bg" },
+  { d: rect(-128, -10, 256, 10), fill: "idle" },
+  { d: rect(-84, -180, 18, 34) + rect(66, -172, 16, 26), fill: "ink-dim" },
+  { d: rect(-87, -186, 24, 6) + rect(63, -178, 22, 6), fill: "primary-deep", stroke: "primary", width: 1 },
+  { d: rect(-106, -146, 212, 136), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
+  { d: "M-106,-20H106", stroke: "primary-deep", width: 1, opacity: 0.6 },
+  { d: "M-118,-146L0,-178L118,-146Z", fill: "plaque-bg", stroke: "primary", width: 1.4 },
+  { d: rivets(-148, -100, 100, 14), fill: "primary" },
+  { d: circle(0, -159, 8), fill: "frame-mat", stroke: "primary", width: 1.4 },
+  { d: line([[0, -159], polar(6, -40, [0, -159])]), stroke: "accent", width: 1.4 },
+  { d: rect(-96, -138, 192, 108), fill: "primary-deep" },
+  { d: "M-106,-26H-122V-10M106,-60H120V-10", stroke: "primary", width: 4, opacity: 0.8 },
+  { d: rect(-126, -16, 8, 6) + rect(116, -16, 8, 6), fill: "primary-bright" },
+  { d: gear(10, 15, 12, [106, -104]), fill: "primary", stroke: "stage-bg", width: 1 },
+  { d: circle(106, -104, 5), fill: "stage-bg" },
 ];
 
-/** 煤气路灯（原点为灯座底部中心） */
-const gasLamp = (lit: boolean): OrnamentShape[] => [
-  ...(lit
-    ? [
-        { d: circle(0, -54, 30), fill: "primary-bright" as const, opacity: 0.1 },
-        { d: circle(0, -54, 16), fill: "primary-bright" as const, opacity: 0.18 },
-      ]
-    : []),
-  { d: rect(-10, -6, 20, 6), fill: "ink-dim" },
-  { d: rect(-2.5, -46, 5, 40), fill: "ink-dim" },
-  { d: "M-2.5,-30h-8v-4h8", fill: "ink-dim" },
-  { d: rect(-8, -62, 16, 16), fill: lit ? "primary-bright" : "stage-bg", stroke: "idle", width: 1.5 },
-  { d: "M0,-62V-46", stroke: "idle", width: 1 },
-  { d: "M-11,-62L0,-70L11,-62Z", fill: "idle" },
-  { d: circle(0, -72, 2.2), fill: "idle" },
+/** 压力表的圆心与表盘玻璃半径：过场幕的首帧嵌在表盘里 */
+const GAUGE = { cy: -68, r: 38 };
+
+/**
+ * 压力表（过场幕，原点为管座底部中心，约 100 宽）：立管托着黄铜表壳，一圈刻度与六颗铆钉，顶上一盏小气灯；
+ * 表盘玻璃里嵌这一幕的首帧。走过的表壳是黄铜、气灯亮，没走过的表壳暗、灯灭。
+ */
+const gauge = (lit: boolean): OrnamentShape[] => [
+  ...(lit ? [{ d: circle(0, GAUGE.cy, GAUGE.r + 20), fill: "primary-bright" as const, opacity: 0.1 }] : []),
+  { d: rect(-14, -6, 28, 6), fill: "ink-dim" },
+  { d: rect(-4, -22, 8, 16), fill: "ink-dim" },
+  { d: rect(-9, -24, 18, 4), fill: "primary-deep" },
+  { d: circle(0, GAUGE.cy, GAUGE.r + 10), fill: "frame-mat", stroke: lit ? "primary" : "idle", width: 2.6 },
+  { d: around(24, (_, a) => line([polar(GAUGE.r + 2, a, [0, GAUGE.cy]), polar(GAUGE.r + (a % 45 === 0 ? 6 : 4), a, [0, GAUGE.cy])])), stroke: lit ? "primary-bright" : "idle", width: 1 },
+  { d: circle(0, GAUGE.cy, GAUGE.r), fill: "primary-deep" },
+  {
+    d: around(6, (_, a) => {
+      const [x, y] = polar(GAUGE.r + 8, a, [0, GAUGE.cy]);
+      return circle(x, y, 1.8);
+    }, 30),
+    fill: lit ? "primary" : "idle",
+  },
+  { d: `M0,${GAUGE.cy - GAUGE.r - 10}V-122`, stroke: "idle", width: 1.4 },
+  { d: rect(-5, -132, 10, 10), fill: lit ? "primary-bright" : "stage-bg", stroke: "idle", width: 1.2 },
 ];
 
 /** 阀门台：底座 + 立管 + 手轮 */
@@ -56,21 +68,23 @@ const valve: OrnamentShape[] = [
   { d: circle(0, -22, 3.2), fill: "primary-bright" },
 ];
 
-/** 结局钟楼车站（原点为台基底部中心，约 190 宽）：车站正面 + 中央钟楼；拱门嵌结局首帧 */
+/**
+ * 结局钟楼车站（原点为台基底部中心，约 250 宽）：车站正面 + 中央钟楼；候车大厅的玻璃窗嵌结局首帧
+ * （160 × 104，回廊里按 0.5 缩放后约 80 × 52）。
+ */
 const clockStation: OrnamentShape[] = [
-  { d: rect(-94, -10, 188, 10), fill: "idle" },
-  { d: rect(-84, -86, 168, 76), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
-  { d: rect(-90, -94, 180, 9), fill: "primary-deep", stroke: "primary", width: 1 },
-  { d: rivets(-89.5, -84, 84, 12), fill: "primary" },
-  { d: rect(-74, -70, 18, 40) + rect(56, -70, 18, 40), fill: "primary-bright", opacity: 0.5 },
-  { d: rect(-30, -150, 60, 56), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
-  { d: "M-36,-150L0,-176L36,-150Z", fill: "plaque-bg", stroke: "primary", width: 1.4 },
-  { d: "M0,-176v-10", stroke: "primary", width: 2 },
-  { d: circle(0, -188, 3), fill: "primary" },
-  { d: circle(0, -124, 18), fill: "frame-mat", stroke: "primary", width: 2 },
-  { d: around(12, (_, a) => line([polar(14, a, [0, -124]), polar(16.5, a, [0, -124])])), stroke: "primary", width: 1 },
-  { d: line([[0, -124], [0, -136]]) + line([[0, -124], [8, -120]]), stroke: "accent", width: 1.6 },
-  { d: rect(-40, -92, 80, 4), fill: "primary" },
+  { d: rect(-128, -10, 256, 10), fill: "idle" },
+  { d: rect(-112, -132, 224, 122), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
+  { d: rect(-118, -140, 236, 9), fill: "primary-deep", stroke: "primary", width: 1 },
+  { d: rivets(-135.5, -112, 112, 14), fill: "primary" },
+  { d: rect(-106, -112, 16, 64) + rect(90, -112, 16, 64), fill: "primary-bright", opacity: 0.5 },
+  { d: rect(-30, -190, 60, 50), fill: "stage-bg", stroke: "primary-deep", width: 1.5 },
+  { d: "M-36,-190L0,-214L36,-190Z", fill: "plaque-bg", stroke: "primary", width: 1.4 },
+  { d: "M0,-214v-9", stroke: "primary", width: 2 },
+  { d: circle(0, -226, 3), fill: "primary" },
+  { d: circle(0, -165, 18), fill: "frame-mat", stroke: "primary", width: 2 },
+  { d: around(12, (_, a) => line([polar(14, a, [0, -165]), polar(16.5, a, [0, -165])])), stroke: "primary", width: 1 },
+  { d: line([[0, -165], [0, -177]]) + line([[0, -165], [8, -161]]), stroke: "accent", width: 1.6 },
 ];
 
 const smokestack: Glyph = {
@@ -105,11 +119,12 @@ const steamPuff: Glyph = {
 };
 
 export const steamScenery: SceneryGraphics = {
-  key: { shapes: boilerHouse, window: { x: -50, y: -94, w: 100, h: 62 } },
-  minorLit: { shapes: gasLamp(true) },
-  minorDark: { shapes: gasLamp(false) },
+  key: { shapes: boilerHouse, window: { x: -96, y: -138, w: 192, h: 108 } },
+  minorLit: { shapes: gauge(true) },
+  minorDark: { shapes: gauge(false) },
+  minorWindow: { x: -GAUGE.r, y: GAUGE.cy - GAUGE.r, w: GAUGE.r * 2, h: GAUGE.r * 2, round: true },
   choice: { shapes: valve },
-  ending: { shapes: clockStation, window: { x: -36, y: -84, w: 72, h: 66 } },
+  ending: { shapes: clockStation, window: { x: -80, y: -128, w: 160, h: 104 } },
   decor: [
     { id: "smokestack", glyph: smokestack, layer: "ground", box: { x: -12, y: -164, w: 62, h: 164 } },
     { id: "gears", glyph: halfGears, layer: "ground", box: { x: -62, y: -36, w: 120, h: 46 } },

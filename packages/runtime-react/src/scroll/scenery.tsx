@@ -21,6 +21,8 @@ const KEY_SCALE = 0.62;
 /** 建筑落地点在节点中心下方多少：道路从节点中心横穿，建筑立在路后 */
 const KEY_BASE = 12;
 const MINOR_BASE = 6;
+/** 「你在这里」标在关键幕建筑顶上：建筑设计高不超过约 230，缩放后约 143 */
+const KEY_TOP = 148;
 
 export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode<unknown>; role: SceneRole; status?: ScrollNodeStatus; art: SceneryGraphics }) {
   const { center, outline } = node;
@@ -74,7 +76,7 @@ export function SceneryNodeGlyph({ node, role, status, art }: { node: ScrollNode
       <Legible x={center.x} y={by + 4}>
         <Plaque cx={center.x} y={by + 4} w={112} h={24} fontSize={13} text={label} state={node.focus ? "focus" : muted ? "muted" : "normal"} />
       </Legible>
-      {status?.marker && <CurrentMarker cx={center.x} bottom={by - 136} text={status.marker} />}
+      {status?.marker && <CurrentMarker cx={center.x} bottom={by - KEY_TOP} text={status.marker} />}
     </g>
   );
 }

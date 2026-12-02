@@ -118,6 +118,20 @@ describe("首批文化纹样包", () => {
     }
   });
 
+  it("有回廊造型的 4 套：关键幕、过场幕、结局的门窗在回廊里都看得清（ADR-061 补充，2026-12-02）", () => {
+    const withScenery = CULTURE_PACKS.filter((p) => p.player?.scenery);
+    expect(withScenery.map((p) => p.id).sort()).toEqual(["deepsea", "future-tech", "steampunk", "tang-palace"]);
+    for (const p of withScenery) {
+      const sc = p.player!.scenery!;
+      // 关键幕按 0.62 缩放后约 119 宽、16:9；过场幕的小窗嵌首帧；结局按 0.5 缩放后约 80 宽
+      expect(sc.key.window.w * 0.62, p.id).toBeGreaterThanOrEqual(115);
+      expect(sc.key.window.w / sc.key.window.h, p.id).toBeCloseTo(16 / 9, 1);
+      expect(sc.minorWindow?.w, p.id).toBeGreaterThanOrEqual(76);
+      expect(sc.ending!.window.w * 0.5, p.id).toBeGreaterThanOrEqual(76);
+      expect(p.version, `${p.id} 改了已发布过的图形要升版本`).toBe(3);
+    }
+  });
+
   it("深海（ADR-067）：套装每个取值都合法且已实现，结局章给平台的播放三角留了章心", () => {
     const pack = CULTURE_PACKS.find((p) => p.id === "deepsea")!;
     expect(Object.keys(pack.kit ?? {}).sort()).toEqual(["badge", "button", "choices", "codex", "controls", "ending", "panel", "subtitle", "title"]);

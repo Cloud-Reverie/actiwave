@@ -1,6 +1,6 @@
 /**
  * 唐·宫阙：宝相花、卷草纹、如意云头、庑殿顶与鸱尾剪影。
- * 播放器（ADR-061）：主菜单竖排入口、书法字幕、横排选项、如意云头按钮、卷轴面板、梅花角标；回廊里关键幕是楼阁、过场幕是石灯、选项点是朱印石台（B2a）；
+ * 播放器（ADR-061）：主菜单竖排入口、书法字幕、横排选项、如意云头按钮、卷轴面板、梅花角标；回廊里关键幕是重檐楼阁、过场幕是团扇（扇面嵌首帧）、选项点是朱印石台（B2a）；
  * 版式套装里的取值在对应版式实现前不生效（就绪闸门，schema.ts）。
  */
 import { definePack, type OrnamentShape } from "../ornaments";
@@ -25,52 +25,66 @@ const roofs = [
   "M0,596L120,596Q160,620 214,632L200,638H-20V632Z M1080,596L1200,596V638H1000L986,632Q1040,620 1080,596Z",
 ];
 
-/** 回廊楼阁（两层，原点为台基底部中心）：设计稿「剧情回廊 · 唐·宫阙画卷」 */
-const roof1 = "M-106,-92C-72,-96 -58,-110 -46,-134H46C58,-110 72,-96 106,-92L112,-102C100,-96 94,-96 90,-97H-90C-94,-96 -100,-96 -112,-102Z";
-const roof2 = "M-74,-164C-52,-168 -42,-178 -34,-196H34C42,-178 52,-168 74,-164L80,-172C70,-168 66,-168 62,-169H-62C-66,-168 -70,-168 -80,-172Z";
+/**
+ * 回廊楼阁（重檐，原点为台基底部中心，约 280 宽）：设计稿「剧情回廊 · 唐·宫阙画卷」。
+ * 下层是开间满幅的大窗（16:9，回廊里按 0.62 缩放后约 119 × 67，嵌分镜首帧），上檐下只留一道矮墙，整体压在 230 高以内。
+ */
 const pavilion: OrnamentShape[] = [
-  { d: rect(-84, -9, 168, 9), fill: "idle" },
-  { d: rect(-74, -18, 148, 9), fill: "ink-dim", opacity: 0.55 },
-  { d: "M-74,-18H74", stroke: "primary", width: 1, opacity: 0.6 },
-  { d: rect(-56, -88, 112, 70), fill: "stage-bg" },
-  { d: rect(-62, -86, 9, 68) + rect(53, -86, 9, 68), fill: "accent" },
-  { d: rect(-68, -96, 136, 9), fill: "primary-deep" },
-  { d: "M-68,-96H68", stroke: "primary", width: 1 },
-  { d: [-50, -25, 0, 25, 50].map((x) => circle(x, -91.5, 2)).join(""), fill: "primary" },
-  { d: roof1, fill: "plaque-bg", stroke: "primary", width: 1.2 },
-  { d: "M-46,-134H46", stroke: "primary", width: 3 },
-  { d: "M-46,-134q-8,-6 -4,-16q4,2 4,8M46,-134q8,-6 4,-16q-4,2 -4,8", stroke: "primary", width: 2 },
-  { d: rect(-38, -166, 76, 32), fill: "stage-bg" },
-  { d: rect(-34, -162, 6, 28) + rect(28, -162, 6, 28), fill: "accent" },
-  { d: rect(-22, -158, 12, 18) + rect(-6, -158, 12, 18) + rect(10, -158, 12, 18), fill: "primary-bright", opacity: 0.8 },
-  { d: roof2, fill: "plaque-bg", stroke: "primary", width: 1.2 },
-  { d: "M-34,-196H34", stroke: "primary", width: 2.5 },
-  { d: "M0,-196v-10", stroke: "primary", width: 2 },
-  { d: circle(0, -209, 3.5), fill: "primary" },
-  { d: "M-100,-92v6M100,-92v6", stroke: "primary", width: 1 },
-  { d: circle(-100, -86, 4) + circle(100, -86, 4), fill: "primary-bright" },
+  { d: rect(-124, -9, 248, 9), fill: "idle" },
+  { d: rect(-114, -18, 228, 9), fill: "ink-dim", opacity: 0.55 },
+  { d: "M-114,-18H114", stroke: "primary", width: 1, opacity: 0.6 },
+  { d: rect(-104, -150, 208, 132), fill: "stage-bg" },
+  { d: rect(-113, -148, 9, 130) + rect(104, -148, 9, 130), fill: "accent" },
+  { d: rect(-118, -158, 236, 9), fill: "primary-deep" },
+  { d: "M-118,-158H118", stroke: "primary", width: 1 },
+  { d: [-100, -75, -50, -25, 0, 25, 50, 75, 100].map((x) => circle(x, -153.5, 2)).join(""), fill: "primary" },
+  { d: eave(136, -154, 34, 70), fill: "plaque-bg", stroke: "primary", width: 1.2 },
+  { d: "M-70,-188H70", stroke: "primary", width: 3 },
+  { d: "M-70,-188q-8,-6 -4,-16q4,2 4,8M70,-188q8,-6 4,-16q-4,2 -4,8", stroke: "primary", width: 2 },
+  { d: rect(-46, -198, 92, 12), fill: "stage-bg" },
+  { d: rect(-42, -197, 5, 10) + rect(37, -197, 5, 10), fill: "accent" },
+  { d: eave(78, -196, 20, 34), fill: "plaque-bg", stroke: "primary", width: 1.2 },
+  { d: "M-34,-216H34", stroke: "primary", width: 2.5 },
+  { d: "M0,-216v-7", stroke: "primary", width: 2 },
+  { d: circle(0, -226, 3.2), fill: "primary" },
+  { d: "M-126,-154v8M126,-154v8", stroke: "primary", width: 1 },
+  { d: circle(-126, -142, 4) + circle(126, -142, 4), fill: "primary-bright" },
 ];
-/** 石灯（原点为灯座底部中心） */
-const lantern = (lit: boolean): OrnamentShape[] => [
-  ...(lit
-    ? [
-        { d: circle(0, -36, 30), fill: "primary-bright" as const, opacity: 0.1 },
-        { d: circle(0, -36, 17), fill: "primary-bright" as const, opacity: 0.16 },
-      ]
-    : []),
-  { d: rect(-12, -6, 24, 6), fill: "ink-dim" },
-  { d: rect(-4, -26, 8, 20), fill: "ink-dim" },
-  { d: rect(-11, -44, 22, 18), fill: "ink-dim" },
-  { d: rect(-7, -41, 14, 12), fill: lit ? "primary-bright" : "stage-bg" },
-  { d: "M-16,-44L0,-55L16,-44Z", fill: "idle" },
-  { d: circle(0, -57, 2.5), fill: "idle" },
+
+/** 团扇圆心与扇面半径：过场幕的首帧嵌在扇面里 */
+const FAN = { cy: -70, r: 40 };
+
+/**
+ * 团扇（过场幕，原点为扇座底部中心，约 100 宽）：朱漆扇柄插在小座上，金边扇框一圈宝相花点；扇面嵌这一幕的首帧。
+ * 走过的扇框是金色、带一圈暖光，没走过的扇框暗。
+ */
+const fan = (lit: boolean): OrnamentShape[] => [
+  ...(lit ? [{ d: circle(0, FAN.cy, FAN.r + 18), fill: "primary-bright" as const, opacity: 0.1 }] : []),
+  { d: rect(-14, -6, 28, 6), fill: "ink-dim" },
+  { d: rect(-3, -24, 6, 18), fill: lit ? "accent" : "ink-dim" },
+  { d: circle(0, -25, 4), fill: lit ? "primary" : "idle" },
+  { d: circle(0, FAN.cy, FAN.r + 7), fill: "frame-mat", stroke: lit ? "primary" : "idle", width: 2.4 },
+  { d: circle(0, FAN.cy, FAN.r), fill: "primary-deep" },
+  {
+    d: around(12, (_, a) => {
+      const [x, y] = polar(FAN.r + 3.5, a, [0, FAN.cy]);
+      return circle(x, y, 1.5);
+    }),
+    fill: lit ? "primary-bright" : "idle",
+  },
 ];
+
+/** 庑殿檐口：半宽 w、檐口 y、举高 h、正脊半宽 ridge（屋面微凹，两端起翘） */
+function eave(w: number, y: number, h: number, ridge: number): string {
+  return `M${-w},${y}C${-w * 0.68},${y - 4} ${-w * 0.55},${y - 18} ${-ridge},${y - h}H${ridge}C${w * 0.55},${y - 18} ${w * 0.68},${y - 4} ${w},${y}L${w + 6},${y - 10}C${w - 6},${y - 4} ${w - 12},${y - 4} ${w - 16},${y - 5}H${-(w - 16)}C${-(w - 12)},${y - 4} ${-(w - 6)},${y - 4} ${-(w + 6)},${y - 10}Z`;
+}
 
 export const tangPack = definePack({
   id: "tang-palace",
   name: "唐·宫阙",
   // 2：加主题背景（ADR-068）
-  version: 2,
+  // 3：回廊楼阁与殿门的窗加大，过场幕改成嵌首帧的团扇（ADR-061 补充，2026-12-02）
+  version: 3,
   corner: {
     shapes: [
       { d: curl, stroke: "stage-bg", width: 3.4 },
@@ -172,9 +186,10 @@ export const tangPack = definePack({
       },
     },
     scenery: {
-      key: { shapes: pavilion, window: { x: -50, y: -84, w: 100, h: 62 } },
-      minorLit: { shapes: lantern(true) },
-      minorDark: { shapes: lantern(false) },
+      key: { shapes: pavilion, window: { x: -96, y: -142, w: 192, h: 108 } },
+      minorLit: { shapes: fan(true) },
+      minorDark: { shapes: fan(false) },
+      minorWindow: { x: -FAN.r, y: FAN.cy - FAN.r, w: FAN.r * 2, h: FAN.r * 2, round: true },
       choice: {
         shapes: [
           { d: rect(-16, -2, 32, 6), fill: "ink-dim" },
