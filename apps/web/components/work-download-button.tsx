@@ -24,6 +24,37 @@ function formatMB(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
+/**
+ * Mac 包暂为 ad-hoc 签名(未公证,ADR-069):浏览器下载会带隔离属性,macOS 15 起提示「已损坏,无法打开」,
+ * 右键 → 打开 与系统设置里的「仍要打开」都不再可用,只能清除隔离属性。
+ * 让玩家复制命令前缀、把 App 拖进终端补全路径,不依赖下载目录与 App 名。接入 Developer ID 公证后删掉这段。
+ */
+const MAC_UNQUARANTINE = "xattr -cr ";
+
+function MacOpenNote() {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(MAC_UNQUARANTINE).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+  return (
+    <div className="dl-note">
+      <p>macOS 首次打开如提示「已损坏，无法打开」：解压后先把 App 拖到「应用程序」，然后</p>
+      <ol>
+        <li>
+          打开「终端」，粘贴 <code>{MAC_UNQUARANTINE.trim()}</code>（末尾带空格）
+          <button type="button" className="dl-copy" onClick={copy}>
+            {copied ? "已复制" : "复制"}
+          </button>
+        </li>
+        <li>把 App 图标拖进终端窗口，按回车，再双击打开即可。</li>
+      </ol>
+    </div>
+  );
+}
+
 export function WorkDownloadButton({ title, downloads }: { title: string; downloads: WorkDownload[] }) {
   const [open, setOpen] = useState(false);
 
@@ -81,7 +112,7 @@ export function WorkDownloadButton({ title, downloads }: { title: string; downlo
                 })}
               </ul>
               {mac && (
-                <p className="dl-note">macOS 应用为 ad-hoc 签名:首次打开需右键 → 打开(或先执行 xattr -cr 清除隔离)。</p>
+                <MacOpenNote />
               )}
               {win && (
                 <p className="dl-note">Windows 版解压后运行其中的 exe;未签名时如提示「已保护你的电脑」,点「更多信息 → 仍要运行」。</p>

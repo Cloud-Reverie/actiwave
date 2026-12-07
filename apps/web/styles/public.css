@@ -292,6 +292,29 @@
   line-height: 1.6;
   color: var(--ink-faint);
 }
+.dl-note p {
+  margin: 0;
+}
+.dl-note ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.dl-note code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.dl-copy {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 .works-empty {
   margin-top: 48px;
   text-align: center;

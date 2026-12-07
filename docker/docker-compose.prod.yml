@@ -138,8 +138,14 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
       STORAGE_DIR: /repo/var/storage
+      # Mac 包 Developer ID 签名 + 公证(ADR-069):三项都留空则 ad-hoc。
+      # 值是容器内路径,文件由 scripts/install-apple-signing.sh 放到宿主 /opt/actiwave/apple-signing 并写入 .env
+      APPLE_SIGN_P12_FILE: ${APPLE_SIGN_P12_FILE:-}
+      APPLE_SIGN_P12_PASSWORD_FILE: ${APPLE_SIGN_P12_PASSWORD_FILE:-}
+      APPLE_NOTARY_API_KEY_FILE: ${APPLE_NOTARY_API_KEY_FILE:-}
     volumes:
       - storage:/repo/var/storage
+      - /opt/actiwave/apple-signing:/run/secrets/apple:ro
     healthcheck:
       test:
         - CMD
