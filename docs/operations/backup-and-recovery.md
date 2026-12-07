@@ -2,7 +2,7 @@
 
 ADR-042，W7。当前实现覆盖本地/生产共享卷；S3存储适配器尚未实现。
 
-2026-10-30用户因资源不足明确暂缓备份：保留实现，默认不执行数据库/文件备份，不配置异机资源，周期备份任务已注释。重新启用须用户明确恢复后设置BACKUP_ENABLED=1；下文为保留的实现与验收记录，不能理解为已经启用。
+2026-10-30用户因资源不足明确暂缓备份。2026-12-07用户决定恢复：异地放 Cloudflare R2，内测期只保留 2 份日快照（另留 1 份部署前快照），控制在 R2 免费 10GB 内；正式上线前会把服务改为计算、数据库、文件存储分离，届时重新设计备份。每日 03:30 的 cron 已恢复，但仍以宿主 backup.env 的 BACKUP_ENABLED=1 为准，没配置就照旧跳过。
 
 ## 文件与导出
 
@@ -26,7 +26,7 @@ DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑
 2. 在同一Repeatable Read只读事务导出Postgres快照。pg_dump使用该快照，业务关键行数、迁移记录、文件清单都从该事务读取。
 3. 已完成回填时复制该快照引用的就绪本地blob；旧库/未回填时额外保留全部物理文件及可定位的资产、历史Bundle、导出引用。非本地引用或缺失/损坏文件不能伪装备份成功。
 4. 文件按SHA-256存入blobs/<前两位>/<摘要>池，复用对象仍校验摘要。新增内容流式复制。数据库gzip、受控environment.secret和manifest先存.partial，完整后原子发布快照目录。manifest记录数据库、文件与配置摘要，不含密钥值。
-5. finally释放GC租约。失败保持最近成功快照，并将最近备份状态标红。保留7份日快照、4周代表和2份部署前快照；未被保留快照引用的池对象超过7天才清理，失败备份目录超过7天清理。恢复期间暂停备份维护。
+5. finally释放GC租约。失败保持最近成功快照，并将最近备份状态标红。默认保留7份日快照、4周代表和2份部署前快照（可配置，见对象存储一节）；未被保留快照引用的池对象超过7天才清理，失败备份目录超过7天清理。恢复期间暂停备份维护。
 
 备份根目录0700、内容0600；.env含解密渠道数据所需APP_SECRET等恢复配置，必须同样受控。不要把environment.secret或备份加入Git、普通日志或聊天。接收端应提供受控账户和磁盘保护。
 
@@ -42,6 +42,41 @@ BACKUP_SSH_PATH=/srv/backups/actiwave
 ```
 
 SSH身份由宿主现有SSH配置提供。目的目录须为空或已有本工具.actiwave-backup-target标记；拒绝覆盖其他非空目录。rsync通过SSH增量同步，专用目录执行滚动删除，失败时保留本机快照并返回非零，部署停止。未配置则明确记录unconfigured，不宣称有异地保障。当前未提供真实接收端，因此没有执行真实异机复制。
+
+### 对象存储目的地（Cloudflare R2 等 S3 兼容存储，2026-12 新增）
+
+不想另租一台机器时，可以改用对象存储。rclone 跑在官方容器 `rclone/rclone:1.76` 里，宿主不用安装；与 SSH 方式二选一，同时配置会直接失败。
+
+1. 在 Cloudflare 控制台建私有桶（如 `actiwave-backups`，不开公开访问），再建一个只对这个桶有「对象读写」权限的 R2 API 令牌，记下 Access Key ID、Secret Access Key 和账户端点 `https://<账户ID>.r2.cloudflarestorage.com`。
+2. 在宿主写 `/opt/actiwave/rclone/rclone.conf`（目录 0700、文件 0600，root 所有；密钥只放这里，不进 Git、不进聊天）：
+
+```ini
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id = <Access Key ID>
+secret_access_key = <Secret Access Key>
+endpoint = https://<账户ID>.r2.cloudflarestorage.com
+no_check_bucket = true
+```
+
+3. `/opt/actiwave/backup.env`：
+
+```bash
+BACKUP_ENABLED=1
+BACKUP_RCLONE_REMOTE=r2:actiwave-backups/prod
+# 内测期保留策略(默认 7/4/2)
+BACKUP_KEEP_DAILY=2
+BACKUP_KEEP_WEEKLY=0
+BACKUP_KEEP_PREDEPLOY=1
+# 可选:BACKUP_RCLONE_CONFIG_DIR=/opt/actiwave/rclone  BACKUP_RCLONE_IMAGE=rclone/rclone:1.76
+```
+
+行为与 SSH 方式一致：目标前缀必须为空或已有 `.actiwave-backup-target` 标记，否则拒绝同步；先传对象池 `blobs/` 再 `sync` 整个备份目录（按 SHA-256 校验、传完才删远端多余快照），远端随本机保留策略滚动；失败时本地快照保留、返回非零，部署前备份会因此阻断上线。`status.json`、`restore-status.json` 和 `.partial` 不上传。
+
+保留份数由 `BACKUP_KEEP_DAILY` / `BACKUP_KEEP_WEEKLY` / `BACKUP_KEEP_PREDEPLOY` 控制（0–100，三项之和至少 1），本机与远端一致。素材按内容去重，多留几份只多几份数据库 dump（每份几 MB）和这几天新增的素材，所以占用主要取决于当前素材总量，而不是份数。
+
+费用参考（以 Cloudflare 官网为准）：每月 10GB 内免费，超出按存储量计费，下载不收出站流量费。远端占用约等于「全部媒体一份 + 最多 13 份 gzip 数据库」。
 
 03:30周期备份目前已注释，恢复后才启用；04:15清理过期存储临时文件独立保留，不生成备份。脚本失败不继续迁移。首次初始化仍须deploy.sh显式initial-deployment且不存在旧数据库卷。
 
@@ -62,6 +97,19 @@ node apps/server/scripts/backup-runner.mjs restore SNAPSHOT_ID
 ```
 
 psql认证使用受控环境/PGPASSFILE，不把密码写入命令日志。容器方式可使用同一server镜像挂载备份与新存储，并为psql提供Postgres 17执行入口；内置集成测试演示docker exec协议。恢复完成后，用匹配备份迁移版本的代码启动隔离server，保留原APP_SECRET/JWT_SECRET，替换数据库和存储连接，禁止连接真实生成渠道。再验证登录、作品、历史Bundle和导出字节；主库GC门槛只能在真实生产快照演练验收后登记，不能使用本地夹具结果替代。
+
+### 恢复演练步骤（每月一次，或开启备份后立即做第一次）
+
+在生产以外的机器上做（本机电脑或临时云主机均可），全程不连生产库、不连真实生成渠道。
+
+1. 拉取异地副本：`rclone copy r2:actiwave-backups/prod /secure/backups`（SSH 方式用 rsync 反向拉取）。只拉要演练的快照也可以，但 `blobs/` 必须完整。
+2. 选最新快照：`ls /secure/backups/snapshots | sort | tail -1`，记为 `SNAPSHOT_ID`。
+3. 校验摘要：`BACKUP_DIR=/secure/backups node apps/server/scripts/backup-runner.mjs verify $SNAPSHOT_ID`，输出 `verified: true`。
+4. 起一个空的 Postgres 17：`docker run -d --name aw-restore -e POSTGRES_USER=restore -e POSTGRES_PASSWORD=<临时口令> -e POSTGRES_DB=actiwave_restore_drill -p 127.0.0.1:55432:5432 postgres:17-alpine`。
+5. 按上面的 `restore` 命令恢复，`RESTORE_DATABASE_URL` 指向 `actiwave_restore_drill`，`RESTORE_PSQL_COMMAND_JSON` 用 `["docker","exec","-i","aw-restore","psql","-X","-U","restore","-v","ON_ERROR_STOP=1","-d","actiwave_restore_drill"]`。协调器会自动比对关键表行数与迁移记录，不一致即失败。
+6. 冒烟：用与快照同版本的代码、快照里的 `environment.secret`（只取 APP_SECRET/JWT_SECRET，渠道相关配置置空）启动隔离 server，能登录、打开一部公开作品、读到历史 Bundle 和一个导出文件即通过。
+7. 记录：把 `restore-status.json` 回传到生产 `/opt/actiwave/backups/`，管理监控据此显示演练日期；在 `docs/overview.md`「运维」一行记下日期、快照时间、耗时。耗时即实际 RTO 参考。
+8. 清理：`docker rm -f aw-restore`，删除 `/secure/backups` 与恢复出的文件目录（含密钥）。
 
 status.json提供最近备份和异机状态，restore-status.json提供隔离演练结果。管理监控将备份超过24小时、演练超过30天标为过期；文件/备份卷可用空间低于30%/15%分别警示。没有状态文件显示未配置/未验证，读取失败显示异常。
 

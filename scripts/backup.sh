@@ -22,7 +22,9 @@ RUNNER=("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint node
   -v "$REMOTE_DIR/src/apps/server/scripts/backup-runner.mjs:/repo/apps/server/scripts/backup-runner.mjs:ro"
   -v "$BACKUP_DIR:/backup-work" -v "$REMOTE_DIR/.env:/backup-config/.env:ro"
   -e BACKUP_DIR=/backup-work -e STORAGE_DIR=/repo/var/storage
-  -e BACKUP_CONFIG_FILE=/backup-config/.env -e BACKUP_RUN_ID="$RUN_ID" server scripts/backup-runner.mjs)
+  -e BACKUP_CONFIG_FILE=/backup-config/.env -e BACKUP_RUN_ID="$RUN_ID"
+  -e BACKUP_KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}" -e BACKUP_KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-4}"
+  -e BACKUP_KEEP_PREDEPLOY="${BACKUP_KEEP_PREDEPLOY:-2}" server scripts/backup-runner.mjs)
 helper_pid=''
 cleanup() {
   if [[ -n "$helper_pid" ]]; then
@@ -49,7 +51,34 @@ mv "$STAGE/database.sql.gz.partial" "$STAGE/database.sql.gz"
 touch "$STAGE/dump.complete"
 wait "$helper_pid"
 helper_pid=''
-if [[ -n "${BACKUP_SSH_HOST:-}" && -n "${BACKUP_SSH_PATH:-}" ]]; then
+offsite_fail() {
+  "${RUNNER[@]}" offsite failed
+  echo "$1" >&2
+  exit 1
+}
+if [[ -n "${BACKUP_RCLONE_REMOTE:-}" && -n "${BACKUP_SSH_HOST:-}${BACKUP_SSH_PATH:-}" ]]; then
+  offsite_fail '异机配置只能二选一:BACKUP_RCLONE_REMOTE 或 BACKUP_SSH_HOST/BACKUP_SSH_PATH'
+fi
+if [[ -n "${BACKUP_RCLONE_REMOTE:-}" ]]; then
+  # 对象存储(如 Cloudflare R2):rclone 跑在官方容器里,宿主无需安装;凭据只在 root 管理的 rclone.conf。
+  RCLONE_CONFIG_DIR="${BACKUP_RCLONE_CONFIG_DIR:-$REMOTE_DIR/rclone}"
+  RCLONE_IMAGE="${BACKUP_RCLONE_IMAGE:-rclone/rclone:1.76}"
+  [[ "$BACKUP_RCLONE_REMOTE" =~ ^[A-Za-z0-9_-]+:[A-Za-z0-9_./-]+$ && "$BACKUP_RCLONE_REMOTE" != *..* && "$BACKUP_RCLONE_REMOTE" != */ ]] || offsite_fail '非法对象存储配置:BACKUP_RCLONE_REMOTE 须形如 r2:桶名/目录'
+  [[ -f "$RCLONE_CONFIG_DIR/rclone.conf" ]] || offsite_fail "缺少 $RCLONE_CONFIG_DIR/rclone.conf"
+  RCLONE=(docker run --rm --network host -v "$BACKUP_DIR:/data:ro" -v "$RCLONE_CONFIG_DIR:/config/rclone:ro" "$RCLONE_IMAGE")
+  EXCLUDES=(--exclude '.actiwave-backup-target' --exclude '.partial/**' --exclude '*.partial' --exclude 'status.json' --exclude 'restore-status.json')
+  # 与 SSH 目的地同一约定:目标须为空或带本工具标记,防止 sync 删掉别人的数据。
+  if listing="$("${RCLONE[@]}" lsf --max-depth 1 "$BACKUP_RCLONE_REMOTE" 2>/dev/null)" &&
+    { grep -qx '.actiwave-backup-target' <<<"$listing" || [[ -z "$listing" ]]; } &&
+    "${RCLONE[@]}" touch "$BACKUP_RCLONE_REMOTE/.actiwave-backup-target" &&
+    # 先传对象池再同步快照,远端任何时刻出现的快照引用的内容都已存在;sync 默认传完才删。
+    { [[ ! -d "$BACKUP_DIR/blobs" ]] || "${RCLONE[@]}" copy --checksum /data/blobs "$BACKUP_RCLONE_REMOTE/blobs" --exclude '*.partial'; } &&
+    "${RCLONE[@]}" sync --checksum "${EXCLUDES[@]}" /data "$BACKUP_RCLONE_REMOTE"; then
+    "${RUNNER[@]}" offsite ok
+  else
+    offsite_fail '对象存储复制失败(或目标非空且不是本工具目录),本地快照保留,部署必须停止'
+  fi
+elif [[ -n "${BACKUP_SSH_HOST:-}" && -n "${BACKUP_SSH_PATH:-}" ]]; then
   [[ "$BACKUP_SSH_HOST" =~ ^[A-Za-z0-9_@.-]+$ && "$BACKUP_SSH_PATH" =~ ^/[A-Za-z0-9_./-]+$ && "$BACKUP_SSH_PATH" != *..* && "$BACKUP_SSH_PATH" != / ]] || { echo '非法异机备份配置' >&2; exit 1; }
   if ssh -o BatchMode=yes "$BACKUP_SSH_HOST" "umask 077; mkdir -p '$BACKUP_SSH_PATH'; test -f '$BACKUP_SSH_PATH/.actiwave-backup-target' || test -z \"\$(ls -A '$BACKUP_SSH_PATH')\" || exit 1; touch '$BACKUP_SSH_PATH/.actiwave-backup-target'; chmod 700 '$BACKUP_SSH_PATH'" &&
     rsync -a --partial --delay-updates --delete-delay --exclude '.actiwave-backup-target' --exclude '.partial' --exclude 'status.json' --exclude 'restore-status.json' "$BACKUP_DIR/" "$BACKUP_SSH_HOST:$BACKUP_SSH_PATH/"; then
