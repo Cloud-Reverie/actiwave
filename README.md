@@ -3,7 +3,7 @@
 AI 原生互动影游（AVG）创作与发布平台，线上地址 <https://actiwave.ai>。
 
 ```
-apps/        server（NestJS API）· web（Next.js 唯一站点）· agent（生成 worker）· builder（导出构建机）· player（Flutter）
+apps/        server（NestJS API）· web（Next.js 唯一站点）· agent（生成 worker）· builder（导出构建机）· shell（Tauri 2 客户端壳：电脑端单作品 App 与移动端作品库）
 packages/    dsl · runtime-core · runtime-react · api · db · queue · llm · generation · storage · config
 docs/        项目文档（入口：docs/README.md）
 marketing/   投资人页、宣传概念页与宣传片脚本

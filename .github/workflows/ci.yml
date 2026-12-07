@@ -12,7 +12,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 只改文档(docs/、任意 *.md)时跳过构建与测试。
+  # 不用 on.paths-ignore:那样整个 CI 不运行,Deploy 的「该提交 CI 已通过」检查会找不到记录而失败,
+  # 将来设了必需检查也会让 PR 一直挂起。这里 CI 照常触发,build-test 按条件跳过,运行结果仍是 success。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request) range="$PR_BASE...$PR_HEAD" ;;
+            push) range="$PUSH_BEFORE..$GITHUB_SHA" ;;
+            *) range="" ;;
+          esac
+          # 手动触发、新分支首推、强推后找不到旧提交:一律跑完整 CI
+          if [ -z "$range" ] || [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ] \
+             || ! files=$(git diff --name-only "$range" 2>/dev/null); then
+            echo "无法确定改动范围,跑完整 CI"
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "改动文件:"; echo "$files"
+          # 只要有一个文件不是文档,就跑完整 CI
+          if grep -vqE '^docs/|\.md$' <<<"$files"; then code=true; else code=false; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   build-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
