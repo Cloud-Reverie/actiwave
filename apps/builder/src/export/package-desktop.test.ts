@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ResEdit from "resedit";
 import { afterEach, describe, expect, it } from "vitest";
-import { rewriteExeVersionInfo, safeName } from "./package-desktop";
+import { removeAppleDouble, rewriteExeVersionInfo, safeName } from "./package-desktop";
 
 /** 造一个带版本信息的最小 PE,模拟通用壳 exe */
 function fakeShellExe(): Buffer {
@@ -51,5 +51,26 @@ describe("rewriteExeVersionInfo", () => {
     const path = join(dir, "x.exe");
     await writeFile(path, Buffer.from(ResEdit.NtExecutable.createEmpty(false, false).generate()));
     await expect(rewriteExeVersionInfo(path, "x")).rejects.toThrow("版本信息");
+  });
+});
+
+describe("removeAppleDouble", () => {
+  let dir: string | undefined;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it("递归删掉 ._ 开头的文件,保留正常文件", async () => {
+    dir = await mkdtemp(join(tmpdir(), "aw-ad-"));
+    const app = join(dir, "X.app");
+    await mkdir(join(app, "Contents", "MacOS"), { recursive: true });
+    await writeFile(join(app, "._Contents"), "x");
+    await writeFile(join(app, "Contents", "._Info.plist"), "x");
+    await writeFile(join(app, "Contents", "Info.plist"), "<plist/>");
+    await writeFile(join(app, "Contents", "MacOS", "._player"), "x");
+    await writeFile(join(app, "Contents", "MacOS", "player"), "bin");
+    expect(await removeAppleDouble(app)).toBe(3);
+    expect((await readdir(join(app, "Contents"))).sort()).toEqual(["Info.plist", "MacOS"]);
+    expect(await readdir(join(app, "Contents", "MacOS"))).toEqual(["player"]);
   });
 });
