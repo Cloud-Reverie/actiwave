@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import plist from "plist";
 import * as ResEdit from "resedit";
@@ -22,6 +22,24 @@ export function safeName(title: string): string {
 /** 每部作品独立的 Bundle ID(只用 projectId 的字母数字) */
 export function bundleIdOf(projectId: string): string {
   return `ai.actiwave.work.${projectId.replace(/[^a-zA-Z0-9]/g, "").toLowerCase()}`;
+}
+
+/**
+ * 删掉 macOS 打包时混进来的 AppleDouble 文件(._xxx)。通用壳压缩包里带着它们,
+ * 会被当成资源封进签名,rcodesign 对其告警,公证也可能因此被拒。返回删除的个数。
+ */
+export async function removeAppleDouble(dir: string): Promise<number> {
+  let removed = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.name.startsWith("._")) {
+      await rm(path, { recursive: true, force: true });
+      removed++;
+    } else if (entry.isDirectory()) {
+      removed += await removeAppleDouble(path);
+    }
+  }
+  return removed;
 }
 
 /** 改写 Info.plist 中的名称与标识(纯 JS,不依赖 macOS 的 plutil) */
@@ -67,6 +85,7 @@ export async function packageDesktop(
     const appName = `${name}.app`;
     const appDir = join(input.workdir, appName);
     await cp(shell, appDir, { recursive: true, verbatimSymlinks: true });
+    await removeAppleDouble(appDir);
     await cp(input.contentDir, join(appDir, "Contents", "Resources", "content"), { recursive: true });
     await rewriteInfoPlist(join(appDir, "Contents", "Info.plist"), {
       CFBundleName: name,

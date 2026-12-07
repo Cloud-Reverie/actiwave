@@ -40,6 +40,9 @@ ENV NODE_ENV=production
 ENV SHELL_BUNDLED_DIR=/opt/actiwave-shell
 RUN corepack enable && corepack prepare pnpm@10.0.0 --activate
 COPY --from=tools /usr/local/bin/rcodesign /usr/local/bin/rcodesign
+# rcodesign 公证时经 HTTPS 上传到 Apple(S3),用系统 CA 证书库;slim 镜像没有,不带会 panic「no CA certificates found」
+COPY --from=tools /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY --from=tools /opt/actiwave-shell /opt/actiwave-shell
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ packages/
