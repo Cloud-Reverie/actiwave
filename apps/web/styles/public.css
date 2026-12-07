@@ -302,7 +302,7 @@
 .dl-note code {
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink);
 }
 .dl-copy {
