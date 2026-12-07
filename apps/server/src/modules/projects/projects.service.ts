@@ -40,6 +40,7 @@ import type {
   StorylinesView, StorylineSummary, ProjectSelection,
 } from "@actiwave/api";
 import type { JobTransaction } from "@actiwave/db/jobs";
+import { posterUrls, schedulePosters } from "../assets/video-poster";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
@@ -1194,7 +1195,8 @@ export class ProjectsService {
    * 分镜素材状态(剧情长卷画框与拍点,ADR-053),一次查询批量计算:
    * - 首帧 = 该拍最新一张已采纳的图片(provenance 记 shotId/beatId,ADR-027 首帧先行);
    * - 视频 = 拍上显式引用的视频(ADR-050),否则该拍最新已采纳的 AI 视频;video: null 表示明确不放;
-   * - 缩略图取第一个有首帧的拍。
+   * - 缩略图取第一个有画面的拍:有视频且已截好视频首帧图(ADR-070)就用它,否则用该拍的 AI 首帧图;
+   *   缺视频首帧图的视频顺手排队补截(不等结果,下次读到就有)。thumbAsset 只在用 AI 首帧图时给(卷首图只收图片资产)。
    */
   private async shotMedia(
     projectId: string,
@@ -1214,26 +1216,43 @@ export class ProjectsService {
       )
       .orderBy(desc(cAssets.createdAt));
     const frameOf = new Map<string, string>();
-    const hasVideo = new Set<string>();
+    const aiVideoOf = new Map<string, string>();
     // 首帧墙多次挑选时以最后一次为准(整改计划 3.3,chooseFrame);这里只看已采纳的
     for (const [k, beat] of latestByBeat(rows)) {
       const [shotId, beatId] = k.split("\u0000");
       const key = `${shotId}/${beatId}`;
-      if (beat.video) hasVideo.add(key);
+      if (beat.video) aiVideoOf.set(key, beat.video.id);
       if (beat.chosenFrame) frameOf.set(key, beat.chosenFrame.id);
     }
+    // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新已采纳 AI 视频
+    const videoOf = (shotId: string, b: Pick<Shot, "beats">["beats"][number]): string | null =>
+      b.video === null ? null : (b.video?.assetId ?? (b.id ? aiVideoOf.get(`${shotId}/${b.id}`) : undefined) ?? null);
+    const videoIds = shots.flatMap((sh) => sh.beats.flatMap((b) => videoOf(sh.id, b) ?? []));
+    const posters = await posterUrls(this.repo.conn, videoIds);
+    schedulePosters([...new Set(videoIds)].filter((id) => !posters.has(id)));
     const thumbAsset = new Map<string, string>();
     const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>();
     for (const shot of shots) {
       const beats = shot.beats.map<BeatMedia>((b) => {
         const key = b.id ? `${shot.id}/${b.id}` : null;
-        const video = b.video === null ? false : Boolean(b.video) || (key !== null && hasVideo.has(key));
+        const video = b.video === null ? false : Boolean(b.video) || (key !== null && aiVideoOf.has(key));
         if (video) return "video";
         return key && frameOf.has(key) ? "frame" : "none";
       });
-      const first = shot.beats.find((b) => b.id && frameOf.has(`${shot.id}/${b.id}`));
-      if (first) thumbAsset.set(shot.id, frameOf.get(`${shot.id}/${first.id}`)!);
       out.set(shot.id, { thumbUrl: null, beats });
+      for (const b of shot.beats) {
+        const video = videoOf(shot.id, b);
+        const poster = video ? posters.get(video) : undefined;
+        if (poster) {
+          out.get(shot.id)!.thumbUrl = poster;
+          break;
+        }
+        const frame = b.id ? frameOf.get(`${shot.id}/${b.id}`) : undefined;
+        if (frame) {
+          thumbAsset.set(shot.id, frame);
+          break;
+        }
+      }
     }
     const urls = await this.resolveSingleAssetUrls(projectId, [...new Set(thumbAsset.values())]);
     for (const [shotId, assetId] of thumbAsset) Object.assign(out.get(shotId)!, { thumbUrl: urls.get(assetId) ?? null, thumbAsset: assetId });

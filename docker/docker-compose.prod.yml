@@ -4,7 +4,7 @@
 # postgres 不对宿主机暴露。
 name: actiwave-prod
 
-# 容器日志轮转(ADR-041,防 P-48 磁盘打满重演):三服务 + postgres 统一 50m×3
+# 容器日志轮转(ADR-041,防 P-48 磁盘打满重演):各服务 + postgres 统一 50m×3
 x-logging: &default-logging
   driver: json-file
   options:
@@ -51,6 +51,8 @@ services:
       # 与 agent 同值:任务列表按它估排队时间(整改计划阶段 4)
       AGENT_IMAGE_TEAM_SIZE: ${AGENT_IMAGE_TEAM_SIZE:-2}
       BACKUP_STATUS_DIR: /backups
+      # 工具箱(ADR-070,截视频首帧);留空即关闭
+      TOOLBOX_URL: ${TOOLBOX_URL:-http://toolbox:8090}
       # seed 用(compose run --rm server node scripts/seed.mjs)
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
@@ -155,6 +157,36 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # 工具箱(ADR-070):ffmpeg 等依赖重、很少改的工具,只在内网给 server 调(截视频首帧等)。
+  # 不进 CI 打包上传:deploy-images.sh 按 apps/toolbox/VERSION 只在版本变化时就地构建,再打上 current 标签。
+  # 只读挂 storage;它不在时 server 照常工作,分镜缩略图退回 AI 首帧图。
+  toolbox:
+    image: actiwave-toolbox:current
+    build:
+      context: ../apps/toolbox
+    hostname: toolbox
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 256m
+    cpus: 1.0
+    environment:
+      STORAGE_DIR: /storage
+      PORT: 8090
+    volumes:
+      - storage:/storage:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8090/health').then((r) =>
+          process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   web:
     # node 不当 1 号进程:Nest 优雅停机最后会给自己补发 SIGTERM,1 号进程会忽略它,导致等满宽限期被强杀(P-69)

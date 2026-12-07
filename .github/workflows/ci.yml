@@ -87,6 +87,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # 工具箱截帧(ADR-070)的单测与 e2e 要真 ffmpeg;没有会跳过,所以这里装上
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
@@ -97,3 +99,8 @@ jobs:
         env:
           # job 上下文只能在 step 级 env 里引用(job 级 env 不支持)
           TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+      # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建),在这里先确认 Dockerfile 能建起来、ffmpeg 能用
+      - name: 工具箱镜像可构建
+        run: |
+          docker build -t toolbox-ci apps/toolbox
+          docker run --rm --entrypoint ffmpeg toolbox-ci -hide_banner -version | head -1

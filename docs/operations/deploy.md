@@ -64,7 +64,7 @@ cd /tmp/actiwave-release
 4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：同步源码 → 保留回滚标签 → 加载镜像 → 可选备份、迁移、seed → `up -d --no-build --wait` → 源站验证 → 写 `RELEASE_COMMIT`。
 5. 公网 `/api/health/deep` 验证。
 
-服务器不再编译。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
+服务器不再编译应用镜像。例外是工具箱 `toolbox`（ADR-070）：它不进 `images.tar.gz`，`actiwave-deploy-images` 发现 `apps/toolbox/VERSION` 对应的镜像不存在时才在服务器上构建一次（约半分钟，要能连 Alpine 软件源），再打 `actiwave-toolbox:current` 标签；改了 `apps/toolbox` 记得把 VERSION 加一。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
 
 正式绑定发布目标时，在本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器> [--port=<端口>]`。脚本创建 `deploy` 账号，只开放上述发布脚本的 sudo，验证密钥登录，再写入仓库 Secrets `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 和 Actions 变量 `DEPLOY_SSH_PORT`。重跑会换钥并更新正式发布目标。
 

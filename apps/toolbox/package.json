@@ -1,0 +1,10 @@
+{
+  "name": "@actiwave/toolbox",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "工具箱服务(ADR-070):独立镜像,内网提供 ffmpeg 等很少改的工具",
+  "scripts": {
+    "test": "node --test server.test.mjs"
+  }
+}
