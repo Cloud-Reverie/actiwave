@@ -16,7 +16,7 @@ COMMIT="${1:?用法: actiwave-deploy-images <commit-sha>}"
 INCOMING=/home/deploy/release
 REMOTE_DIR=/opt/actiwave
 DOMAIN=actiwave.ai
-COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env"
+COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env --profile toolbox"
 
 exec 9>"$REMOTE_DIR/ci-deploy.lock"
 flock -n 9 || { echo "已有部署在进行" >&2; exit 3; }

@@ -161,7 +161,10 @@ services:
   # 工具箱(ADR-070):ffmpeg 等依赖重、很少改的工具,只在内网给 server 调(截视频首帧等)。
   # 不进 CI 打包上传:deploy-images.sh 按 apps/toolbox/VERSION 只在版本变化时就地构建,再打上 current 标签。
   # 只读挂 storage;它不在时 server 照常工作,分镜缩略图退回 AI 首帧图。
+  # 放在 toolbox profile 里:部署脚本都带 --profile toolbox;旧版部署脚本(没装新副本前)不带,
+  # 这时它不启动也不报错,不会因为本机还没有工具箱镜像而让整次部署失败。
   toolbox:
+    profiles: ["toolbox"]
     image: actiwave-toolbox:current
     build:
       context: ../apps/toolbox
