@@ -767,3 +767,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 现象:部署「源站只认 Cloudflare 回源」(PR 4)后 deploy.sh 全绿、公网健康检查通过,但从服务器访问自己的公网 IP 仍拿到 200,源站封锁没生效;worker 进程启动时间还是 11 月 22 日。
 - 根因:新配置把 `limit_req_zone` 的键从 `$client_ip` 改成 `$binary_remote_addr`。共享内存区在 reload 时不能换键(改大小同理),主进程记下 `[emerg] limit_req "auth_limit" uses the "$binary_remote_addr" key while previously it used the "$client_ip" key` 后整份新配置作废。`systemctl reload` 只负责发 HUP,照样返回 0;`nginx -t` 只校验语法,也通过。
 - 对策:线上执行 `systemctl restart nginx`(80/443 中断约 1 秒)。deploy.sh 改用 `scripts/nginx-reload-checked.sh`:reload 后确认 worker 进程已更换,否则打印 error.log 末尾并让部署失败。以后改共享内存区的键或大小,要么部署时 restart,要么给区换新名字。
+
+#### P-123 · 小屏布局按「固定个数 / 固定卡宽」写,模块一多就折行,折叠屏右侧留白(2026-12-07)
+- 现象:手机竖屏作品内底部标签栏「发布」掉到第二行,标签栏占掉约 116px,还压住「资产」按钮;手机上设定集只有卡片区能滚(标题、分类、搜索固定在上方),390×844 下可滚区只剩约 400px;折叠屏内屏(约 784×852)首页与「我的作品」只有卡片区自己滚,首页可滚区只剩约 280px;卡片按固定宽度靠左排,一行两张时右侧空出一百多像素;390 宽手机顶栏「开始创作」「登录」「注册」各自折成两行。
+- 根因:标签栏写死 `repeat(5, …)`,后来加了「首帧」成 6 个;「整页一层滚动」只套在手机档,没套折叠屏档;卡片栅格 `repeat(auto-fill, var(--card-width))` 配 `justify-content: start` 是给桌面宽屏用的;顶栏图形标的切换点(380px)低于常见手机宽度。
+- 对策:首页(`.public-collection`)在所有尺寸都改成横幅、标题、筛选与作品区整页一起滚,分页条贴底(Cynthia 2026-12-07 确认的本意);标签栏改 `grid-auto-flow: column` 均分;列表页一层滚动扩到折叠屏档;设定集在手机档由 `.codex-library` 整页滚动、状态条贴底;宽 481–1199 的小屏卡片列宽均分整行;顶栏 ≤ 420px 换图形标、链接不折行。按固定个数写的栅格,增删模块时要搜一下有没有写死的列数。核对尺寸:390×844、344×882(折叠屏外屏)、741×832、784×852、884×1104、1104×884、844×390。

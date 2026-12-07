@@ -95,8 +95,30 @@
 .public-main {
   padding: 0;
 }
+/* 首页 / 创作者主页:顶部横幅、标题与筛选和作品区一起整页滚动,不再只有作品区单独滚;
+   分页条贴底。所有尺寸一致(小屏另见 form-factors.css 列表页一层滚动) */
+.public-collection.list-view {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 .public-collection .list-heading {
-  max-height: 62%;
+  flex: none;
+  max-height: none;
+  overflow: visible;
+}
+.public-collection .list-scroll {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+  overscroll-behavior-y: auto;
+  scrollbar-gutter: auto;
+}
+.public-collection .list-pager {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: auto;
 }
 .public-collection-toolbar {
   display: flex;
@@ -297,9 +319,6 @@
   }
 }
 @media (max-width: 760px) {
-  .public-collection .list-heading {
-    max-height: 52%;
-  }
   .discovery-hero {
     min-height: 220px;
   }
@@ -366,9 +385,6 @@
   }
 }
 @media (max-height: 650px) {
-  .public-collection .list-heading {
-    max-height: 38%;
-  }
   .discovery-hero {
     min-height: 120px;
   }

@@ -310,8 +310,17 @@
   .codex-toolbar {
     gap: 8px;
     padding: 12px var(--page-x);
-    max-height: 27%;
-    overflow: auto;
+  }
+  /* 整页一层滚动:标题、分类与搜索随内容滚走。原先只有卡片区滚,竖屏只剩不到一半高 */
+  .codex-library {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .codex-library > .editor-status {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
   }
   .codex-toolbar > .card-size-switch:first-child {
     width: 100%;
@@ -321,6 +330,8 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    flex: none;
+    overflow: visible;
   }
   .entity-roster {
     flex: none;

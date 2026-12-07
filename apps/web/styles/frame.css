@@ -409,6 +409,12 @@ a {
     padding: 0 10px;
     font-size: 12px;
   }
+  /* 顶栏只有一行:按钮与「登录 / 注册」不许折行 */
+  .site-nav > a,
+  .site-nav .nav-create {
+    flex: none;
+    white-space: nowrap;
+  }
   .site-nav .spacer {
     min-width: 0;
   }
@@ -486,7 +492,8 @@ a {
     max-width: calc(100vw - 24px);
   }
 }
-@media (max-width: 380px) {
+/* 常见手机宽 390–414:整幅字标加「开始创作」「登录」「注册」放不下一行,换成图形标 */
+@media (max-width: 420px) {
   .site-nav .brand-lockup {
     display: none;
   }
