@@ -26,7 +26,7 @@ const batch = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const post = (id: string, payload: unknown, headers: Record<string, string> = {}) =>
-  app.inject({ method: "POST", url: `/api/works/${id}/events`, payload: payload as Record<string, unknown>, headers: { "x-forwarded-for": "203.0.113.7", ...headers } });
+  app.inject({ method: "POST", url: `/api/works/${id}/events`, payload: payload as Record<string, unknown>, headers: { "x-real-ip": "203.0.113.7", ...headers } });
 
 async function createProject(title: string, publish: boolean): Promise<string> {
   const created = await app.inject({ method: "POST", url: "/api/creator/projects", headers: as(), payload: { title, synopsis: "e2e" } });
@@ -120,8 +120,8 @@ describe("游玩埋点上报(e2e,ADR-062)", () => {
     expect(big.statusCode).toBe(413);
     const svc = app.get(PlayEventsService);
     for (let i = 0; i < PLAY_EVENTS_RATE_PER_MIN; i++) svc.allow("198.51.100.9");
-    expect((await post(publishedId, batch(), { "x-forwarded-for": "198.51.100.9" })).statusCode).toBe(429);
-    expect((await post(publishedId, batch(), { "x-forwarded-for": "198.51.100.10" })).statusCode).toBe(204);
+    expect((await post(publishedId, batch(), { "x-real-ip": "198.51.100.9" })).statusCode).toBe(429);
+    expect((await post(publishedId, batch(), { "x-real-ip": "198.51.100.10" })).statusCode).toBe(204);
   });
 });
 

@@ -135,7 +135,7 @@ describe("移动端作品库(e2e,ADR-049)", () => {
 
   it("举报:游客可举报;同来源 24 小时内同作品只记一次;登录用户记录举报人", async () => {
     const url = `/api/works/${projectId}/report`;
-    const guest = { "cf-connecting-ip": "203.0.113.7" };
+    const guest = { "x-real-ip": "203.0.113.7" };
     expect((await app.inject({ method: "POST", url, headers: guest, payload: { reason: "spam", detail: "测试" } })).statusCode).toBe(204);
     expect((await app.inject({ method: "POST", url, headers: guest, payload: { reason: "spam" } })).statusCode).toBe(204);
     expect((await app.inject({ method: "POST", url, headers: as(player.token), payload: { reason: "violence" } })).statusCode).toBe(204);
