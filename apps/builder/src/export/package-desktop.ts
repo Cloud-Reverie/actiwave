@@ -3,11 +3,12 @@ import { join } from "node:path";
 import plist from "plist";
 import * as ResEdit from "resedit";
 import { run, zipDirectory } from "../jobs/shared";
+import { macSignCommands, macSigningFromEnv } from "./mac-signing";
 import { resolveShell, type DesktopTarget } from "./shell";
 
 /**
  * 电脑端单作品出包(ADR-047 / ADR-048):通用壳 + 注入 content/,不重新编译,Linux 与 macOS 上都能跑。
- *   macOS:复制 .app → Resources/content → 改 Info.plist 名称与标识 → rcodesign 临时签名 → zip
+ *   macOS:复制 .app → Resources/content → 改 Info.plist 名称与标识 → rcodesign 签名(配了 Developer ID 则签名 + 公证 + 装订,否则 ad-hoc)→ zip
  *   Windows:<作品名>/<作品名>.exe(改写版本信息里的名称)+ content/(便携目录,Steam depot 亦为此形态)→ zip
  * Apple 芯片要求可执行文件至少有临时签名;注入内容会改变资源摘要,所以必须在注入后重签。
  */
@@ -72,8 +73,10 @@ export async function packageDesktop(
       CFBundleDisplayName: name,
       CFBundleIdentifier: bundleIdOf(input.projectId),
     });
-    // 临时签名(ad-hoc);接入 Developer ID 后改为带证书签名 + 公证
-    await run(process.env.RCODESIGN_BIN ?? "rcodesign", ["sign", appDir], input.workdir);
+    // 签名方式见 mac-signing.ts(ADR-069):默认 ad-hoc;配齐 Developer ID 后签名 + 公证 + 装订票据,再打 zip
+    for (const args of macSignCommands(macSigningFromEnv(), appDir)) {
+      await run(process.env.RCODESIGN_BIN ?? "rcodesign", args, input.workdir);
+    }
     await zipDirectory(appDir, appName, input.zipPath);
     return;
   }

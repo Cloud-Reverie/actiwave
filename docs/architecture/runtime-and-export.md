@@ -84,7 +84,7 @@ ADR-034 构建域 + ADR-047 通用壳。
   → builder 容器（本地模式，ADR-048）消费队列，带租约与心跳
   → 从共享存储读指定发布版本的 bundle 与文件，逐个核对 SHA-256 → 组 .awpkg 内容包
   → 取镜像内置的通用壳（构建镜像时从 GitHub Release shell-v<版本> 下载）→ 注入内容
-      Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → rcodesign 临时签名 → zip（.app.zip）
+      Mac：复制 .app → Resources/content → 改 Info.plist 名称与 Bundle ID → rcodesign 签名（默认 ad-hoc；配了 Developer ID 则签名 + 公证 + 装订，ADR-069）→ zip（.app.zip）
       Windows：<作品名>/<作品名>.exe（改写版本信息里的名称）+ content/ 便携目录 → zip（.windows.zip）
   → 产物写入共享存储 → 消费端「下载 App」对应平台点亮
 （远程模式：外部机器轮询 /api/builder/tasks/next 领取、POST /api/builder/tasks/result 交付，打包代码相同）
@@ -98,6 +98,6 @@ ADR-034 构建域 + ADR-047 通用壳。
 
 ### 已知问题
 
-- Mac 为 ad-hoc 签名，macOS 15 起需用户到系统设置里手动放行；Windows 未签名，SmartScreen 会提示。正式分发需 Developer ID 公证与 Windows 代码签名。
+- Mac 默认 ad-hoc 签名：浏览器下载后 macOS 15 起提示「已损坏，无法打开」，右键打开与「仍要打开」都无效，只能清除隔离属性（下载弹层有步骤）。builder 已支持 Developer ID 签名 + 公证（ADR-069），配好三个证书文件即启用。Windows 未签名，SmartScreen 会提示，正式分发需 Windows 代码签名。
 - 所有单作品 App 共用编译时的标识 `ai.actiwave.player` 作为应用数据目录（存档按作品 id 区分，互不覆盖）。
 - Windows 包的 exe 版本信息（FileDescription、ProductName、InternalName、OriginalFilename）由 builder 用 `resedit` 改成作品名（纯 JS，Linux 上即可跑），任务管理器、任务栏与文件属性里显示作品名；公司名与版本号保留通用壳的。两端图标仍是通用壳的图标。接入 Windows 代码签名后，签名必须放在改写之后。
