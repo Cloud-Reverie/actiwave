@@ -10,7 +10,7 @@ if ! systemctl is-active --quiet nginx || [ ! -s "$pidfile" ]; then
   systemctl enable --now nginx
   exit 0
 fi
-workers() { pgrep -P "$(cat "$pidfile")" | sort | tr '\n' ' '; }
+workers() { { pgrep -P "$(cat "$pidfile")" || true; } | sort | tr '\n' ' '; }
 before=$(workers)
 systemctl reload nginx
 for _ in $(seq 1 10); do

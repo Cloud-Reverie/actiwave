@@ -34,7 +34,7 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 
 - **运行时**：背景换场、字幕显示情节描述、台词提及人物上立绘三个问题已于 2026-11-18 在引擎修复；部署新版 web 后对已发布作品生效，已导出的 App 需重新导出。见 [architecture/runtime-and-export.md](architecture/runtime-and-export.md)。
 - **运维**：数据库与全部媒体在单台 VPS 本地卷。2026-12-07 决定恢复备份：异地放 Cloudflare R2、内测期保留 2 份（见 [operations/backup-and-recovery.md](operations/backup-and-recovery.md)），宿主 backup.env 配好前仍不执行；正式上线前改为计算、数据库、文件存储分离。
-- **安全与成本**：~~源站 80/443 可直连，限流可伪造绕过~~（2026-12-07 nginx 只认 CF 回源、限流按 CF 采信的真实 IP，见 [operations/deploy.md](operations/deploy.md)；需用 `deploy.sh` 安装）；预算生产已于 2026-11-18 切 enforce，creator 档未配额度、只受平台日额约束（[protocols/budget.md](protocols/budget.md)）；令牌存 localStorage、7 天有效，改密不使旧令牌失效。
+- **安全与成本**：~~源站 80/443 可直连，限流可伪造绕过~~（2026-12-07 nginx 只认 CF 回源、限流按 CF 采信的真实 IP，见 [operations/deploy.md](operations/deploy.md)；2026-12-07 已上线，限流区换键需 restart nginx，见 P-122）；预算生产已于 2026-11-18 切 enforce，creator 档未配额度、只受平台日额约束（[protocols/budget.md](protocols/budget.md)）；令牌存 localStorage、7 天有效，改密不使旧令牌失效。
 - **合规**：无内容审核、举报下架、AI 生成标注。
 - **工程**：CI 已于 2026-11-18 在 GitHub Actions 跑通（ADR-046，单次约 4 分钟）；部署改为在 Actions 手动运行 Deploy，由 CI 构建镜像交付服务器。
 - **创作体验**（2026-11-25 补充）：按创作者身份做完两部示范作品后的问题清单与优先级，见 [product/research/creator-feedback-2026-11.md](product/research/creator-feedback-2026-11.md)。最突出的三项：创作者挂不上 BGM、也没有配音；没有批量生成与首帧审核流程；图组人物不一致。整改计划见 [archive/plans/creator-experience-remediation-2026-11.md](archive/plans/creator-experience-remediation-2026-11.md)（ADR-054～059），2026-11-26 上线，2026-11-29 归档；主题生成任务化（1.3）延后到换用支持图片的模型时做。

@@ -85,7 +85,7 @@ echo "== 4.5/6 启动服务"
 echo "== 5/6 宿主 nginx 配置 + 维护计划 + 重载"
 # 单独一次 ssh:nginx 没真正加载新配置要让部署失败(reload 返回 0 也可能被拒,见 nginx-reload-checked.sh)
 "${ssh_cmd[@]}" "$HOST" "set -e; cp $REMOTE_DIR/src/scripts/nginx-actiwave.conf /etc/nginx/conf.d/actiwave.conf; nginx -t >/dev/null; bash $REMOTE_DIR/src/scripts/nginx-reload-checked.sh; echo '   nginx 已就绪(新配置已加载)'"
-"${ssh_cmd[@]}" "$HOST" "cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   维护计划已安装(仅清理临时文件;备份暂缓)'; if id deploy >/dev/null 2>&1; then install -m 755 -o root -g root $REMOTE_DIR/src/scripts/deploy-images.sh /usr/local/sbin/actiwave-deploy-images && echo '   CI 部署脚本已同步'; fi"
+"${ssh_cmd[@]}" "$HOST" "cp $REMOTE_DIR/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup && chmod 644 /etc/cron.d/actiwave-backup && echo '   维护计划已安装(每日备份由 backup.env 的 BACKUP_ENABLED 控制;清理临时文件)'; if id deploy >/dev/null 2>&1; then install -m 755 -o root -g root $REMOTE_DIR/src/scripts/deploy-images.sh /usr/local/sbin/actiwave-deploy-images && echo '   CI 部署脚本已同步'; fi"
 
 echo "== 6/6 验证"
 "${ssh_cmd[@]}" "$HOST" "set -eu; curl -sf -H 'Host: $DOMAIN' http://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 80 OK(deep)'; curl -skf -H 'Host: $DOMAIN' https://127.0.0.1/api/health/deep >/dev/null; echo '   ← 源站 443 OK(deep)'"
