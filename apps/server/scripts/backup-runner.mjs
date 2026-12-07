@@ -96,6 +96,7 @@ export async function createBackup(options = {}) {
   const kind = options.kind ?? 'daily'; if (!['daily', 'weekly', 'predeploy'].includes(kind)) throw new Error('非法备份类型');
   const id = options.id ?? `${new Date().toISOString().replace(/[:.]/g, '-')}-${kind}-${randomUUID()}`;
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('非法备份ID');
+  const retention = options.retention ?? retentionFromEnv();
   const stage = join(root, '.partial', id), token = randomUUID();
   const databaseUrl = options.databaseUrl ?? process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('必须显式提供DATABASE_URL');
@@ -143,7 +144,7 @@ export async function createBackup(options = {}) {
     await mkdir(join(root, 'snapshots'), { recursive: true, mode: 0o700 });
     await rename(stage, join(root, 'snapshots', id));
     await updateStatus(root, { local: 'ok', lastSnapshotId: id, snapshotAt: manifest.snapshotAt, completedAt: manifest.completedAt, fileCount: manifest.files.length, configIncluded: !!manifest.config, error: null });
-    await retainBackups(root);
+    await retainBackups(root, retention);
     return manifest;
   } catch (error) { await updateStatus(root, { local: 'failed', error: '最近备份失败,请检查受控运维日志' }).catch(() => {}); throw error; }
   finally {
@@ -154,15 +155,27 @@ export async function createBackup(options = {}) {
   }
 }
 function weekOf(date) { const d = new Date(date); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
-export async function retainBackups(root) {
+function keepCount(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 100) throw new Error('非法备份保留份数');
+  return n;
+}
+export function retentionFromEnv(env = process.env) {
+  // 每日/每周/部署前三类各自保留的份数;默认7/4/2。内测期可设2/0/1以压低异地容量。
+  const policy = { daily: keepCount(env.BACKUP_KEEP_DAILY, 7), weekly: keepCount(env.BACKUP_KEEP_WEEKLY, 4), predeploy: keepCount(env.BACKUP_KEEP_PREDEPLOY, 2) };
+  if (policy.daily + policy.weekly + policy.predeploy < 1) throw new Error('至少保留一份备份');
+  return policy;
+}
+export async function retainBackups(root, policy = { daily: 7, weekly: 4, predeploy: 2 }) {
   const { rm } = await import('node:fs/promises');
   const snapshots = [];
   for (const dir of await readdir(join(root, 'snapshots'))) snapshots.push(JSON.parse(await readFile(join(root, 'snapshots', dir, 'manifest.json'), 'utf8')));
   snapshots.sort((a, b) => b.snapshotAt.localeCompare(a.snapshotAt));
-  const keep = new Set(snapshots.filter(s => s.kind === 'daily').slice(0, 7).map(s => s.id));
-  snapshots.filter(s => s.kind === 'predeploy').slice(0, 2).forEach(s => keep.add(s.id));
+  const keep = new Set(snapshots.filter(s => s.kind === 'daily').slice(0, policy.daily).map(s => s.id));
+  snapshots.filter(s => s.kind === 'predeploy').slice(0, policy.predeploy).forEach(s => keep.add(s.id));
   const weeks = new Set();
-  for (const s of snapshots.filter(s => s.kind !== 'predeploy')) { const week = weekOf(s.snapshotAt); if (!weeks.has(week) && weeks.size < 4) { keep.add(s.id); weeks.add(week); } }
+  for (const s of snapshots.filter(s => s.kind !== 'predeploy')) { const week = weekOf(s.snapshotAt); if (!weeks.has(week) && weeks.size < policy.weekly) { keep.add(s.id); weeks.add(week); } }
   // 只清理本工具生成的快照;文件池在独立维护窗口回收,不与备份并发删除共享对象。
   for (const s of snapshots) if (!keep.has(s.id) && /^[A-Za-z0-9_-]+$/.test(s.id)) await rm(join(root, 'snapshots', s.id), { recursive: true });
   const referenced = new Set(snapshots.filter(s => keep.has(s.id)).flatMap(s => (s.files ?? []).map(file => file.sha256)));

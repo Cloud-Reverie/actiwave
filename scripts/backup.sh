@@ -22,7 +22,9 @@ RUNNER=("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint node
   -v "$REMOTE_DIR/src/apps/server/scripts/backup-runner.mjs:/repo/apps/server/scripts/backup-runner.mjs:ro"
   -v "$BACKUP_DIR:/backup-work" -v "$REMOTE_DIR/.env:/backup-config/.env:ro"
   -e BACKUP_DIR=/backup-work -e STORAGE_DIR=/repo/var/storage
-  -e BACKUP_CONFIG_FILE=/backup-config/.env -e BACKUP_RUN_ID="$RUN_ID" server scripts/backup-runner.mjs)
+  -e BACKUP_CONFIG_FILE=/backup-config/.env -e BACKUP_RUN_ID="$RUN_ID"
+  -e BACKUP_KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}" -e BACKUP_KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-4}"
+  -e BACKUP_KEEP_PREDEPLOY="${BACKUP_KEEP_PREDEPLOY:-2}" server scripts/backup-runner.mjs)
 helper_pid=''
 cleanup() {
   if [[ -n "$helper_pid" ]]; then

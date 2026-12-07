@@ -33,7 +33,7 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 完整审计报告：<https://claude.ai/artifact/DEPQsvgsF66kVq99ksULrG>。摘要：
 
 - **运行时**：背景换场、字幕显示情节描述、台词提及人物上立绘三个问题已于 2026-11-18 在引擎修复；部署新版 web 后对已发布作品生效，已导出的 App 需重新导出。见 [architecture/runtime-and-export.md](architecture/runtime-and-export.md)。
-- **运维**：生产备份关闭，数据库与全部媒体在单台 VPS 本地卷；部署在生产机现场构建。
+- **运维**：数据库与全部媒体在单台 VPS 本地卷。2026-12-07 决定恢复备份：异地放 Cloudflare R2、内测期保留 2 份（见 [operations/backup-and-recovery.md](operations/backup-and-recovery.md)），宿主 backup.env 配好前仍不执行；正式上线前改为计算、数据库、文件存储分离。
 - **安全与成本**：源站 80/443 可直连，限流可伪造绕过；预算默认 shadow（只记录不拦截）；令牌存 localStorage、7 天有效。
 - **合规**：无内容审核、举报下架、AI 生成标注。
 - **工程**：CI 已于 2026-11-18 在 GitHub Actions 跑通（ADR-046，单次约 4 分钟）；部署改为在 Actions 手动运行 Deploy，由 CI 构建镜像交付服务器。

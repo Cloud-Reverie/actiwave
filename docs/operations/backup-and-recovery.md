@@ -2,7 +2,7 @@
 
 ADR-042，W7。当前实现覆盖本地/生产共享卷；S3存储适配器尚未实现。
 
-2026-10-30用户因资源不足明确暂缓备份：保留实现，默认不执行数据库/文件备份，不配置异机资源，周期备份任务已注释。重新启用须用户明确恢复后设置BACKUP_ENABLED=1；下文为保留的实现与验收记录，不能理解为已经启用。
+2026-10-30用户因资源不足明确暂缓备份。2026-12-07用户决定恢复：异地放 Cloudflare R2，内测期只保留 2 份日快照（另留 1 份部署前快照），控制在 R2 免费 10GB 内；正式上线前会把服务改为计算、数据库、文件存储分离，届时重新设计备份。每日 03:30 的 cron 已恢复，但仍以宿主 backup.env 的 BACKUP_ENABLED=1 为准，没配置就照旧跳过。
 
 ## 文件与导出
 
@@ -26,7 +26,7 @@ DB提交结果不明时可能保留尚未登记的唯一文件；维护时重跑
 2. 在同一Repeatable Read只读事务导出Postgres快照。pg_dump使用该快照，业务关键行数、迁移记录、文件清单都从该事务读取。
 3. 已完成回填时复制该快照引用的就绪本地blob；旧库/未回填时额外保留全部物理文件及可定位的资产、历史Bundle、导出引用。非本地引用或缺失/损坏文件不能伪装备份成功。
 4. 文件按SHA-256存入blobs/<前两位>/<摘要>池，复用对象仍校验摘要。新增内容流式复制。数据库gzip、受控environment.secret和manifest先存.partial，完整后原子发布快照目录。manifest记录数据库、文件与配置摘要，不含密钥值。
-5. finally释放GC租约。失败保持最近成功快照，并将最近备份状态标红。保留7份日快照、4周代表和2份部署前快照；未被保留快照引用的池对象超过7天才清理，失败备份目录超过7天清理。恢复期间暂停备份维护。
+5. finally释放GC租约。失败保持最近成功快照，并将最近备份状态标红。默认保留7份日快照、4周代表和2份部署前快照（可配置，见对象存储一节）；未被保留快照引用的池对象超过7天才清理，失败备份目录超过7天清理。恢复期间暂停备份维护。
 
 备份根目录0700、内容0600；.env含解密渠道数据所需APP_SECRET等恢复配置，必须同样受控。不要把environment.secret或备份加入Git、普通日志或聊天。接收端应提供受控账户和磁盘保护。
 
@@ -65,10 +65,16 @@ no_check_bucket = true
 ```bash
 BACKUP_ENABLED=1
 BACKUP_RCLONE_REMOTE=r2:actiwave-backups/prod
+# 内测期保留策略(默认 7/4/2)
+BACKUP_KEEP_DAILY=2
+BACKUP_KEEP_WEEKLY=0
+BACKUP_KEEP_PREDEPLOY=1
 # 可选:BACKUP_RCLONE_CONFIG_DIR=/opt/actiwave/rclone  BACKUP_RCLONE_IMAGE=rclone/rclone:1.76
 ```
 
 行为与 SSH 方式一致：目标前缀必须为空或已有 `.actiwave-backup-target` 标记，否则拒绝同步；先传对象池 `blobs/` 再 `sync` 整个备份目录（按 SHA-256 校验、传完才删远端多余快照），远端随本机保留策略滚动；失败时本地快照保留、返回非零，部署前备份会因此阻断上线。`status.json`、`restore-status.json` 和 `.partial` 不上传。
+
+保留份数由 `BACKUP_KEEP_DAILY` / `BACKUP_KEEP_WEEKLY` / `BACKUP_KEEP_PREDEPLOY` 控制（0–100，三项之和至少 1），本机与远端一致。素材按内容去重，多留几份只多几份数据库 dump（每份几 MB）和这几天新增的素材，所以占用主要取决于当前素材总量，而不是份数。
 
 费用参考（以 Cloudflare 官网为准）：每月 10GB 内免费，超出按存储量计费，下载不收出站流量费。远端占用约等于「全部媒体一份 + 最多 13 份 gzip 数据库」。
 
