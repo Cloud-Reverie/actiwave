@@ -7,6 +7,7 @@ import { useCreatorAssetFiles } from "@actiwave/api/react";
 import type { CodexEntityInfo } from "@actiwave/api";
 import type { AssetRef, Beat, BeatTransition, Shot } from "@actiwave/dsl";
 import { useAssetUploader, VIDEO_ACCEPT } from "@/components/asset-upload";
+import { firstFrameSrc } from "@/lib/video-first-frame";
 import { mergeDropProps, useAssetDrop } from "@/lib/asset-drag";
 export type BeatField =
   | "durationMs"
@@ -241,8 +242,9 @@ export function ShotWorkbench({
                 controls
                 playsInline
                 preload="metadata"
-                src={videoUrl}
-                poster={frame?.url ?? undefined}
+                // 不用首帧图当 poster：上传或选用的视频与 AI 首帧无关，会显示一张对不上的图；
+                // 让浏览器画视频自己的首帧（#t= 片段兼顾 iOS Safari）
+                src={firstFrameSrc(videoUrl)}
               />
             ) : frame?.url ? (
               <img src={frame.url} alt={`第 ${index + 1} 拍已生成首帧`} />

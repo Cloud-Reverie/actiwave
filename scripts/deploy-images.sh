@@ -16,7 +16,7 @@ COMMIT="${1:?用法: actiwave-deploy-images <commit-sha>}"
 INCOMING=/home/deploy/release
 REMOTE_DIR=/opt/actiwave
 DOMAIN=actiwave.ai
-COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env"
+COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env --profile toolbox"
 
 exec 9>"$REMOTE_DIR/ci-deploy.lock"
 flock -n 9 || { echo "已有部署在进行" >&2; exit 3; }
@@ -38,6 +38,15 @@ done
 
 step "加载镜像"
 gunzip -c "$INCOMING/images.tar.gz" | docker load
+
+# 工具箱(ADR-070)不随 CI 打包上传:版本号(apps/toolbox/VERSION)变了才在本机构建一次,
+# 旧版本标签保留(prune -f 只清悬空镜像),回滚时把 current 指回旧版本即可
+TOOLBOX_VERSION=$(tr -dc '0-9A-Za-z._-' < apps/toolbox/VERSION)
+if ! docker image inspect "actiwave-toolbox:v$TOOLBOX_VERSION" >/dev/null 2>&1; then
+  step "构建工具箱 v$TOOLBOX_VERSION(版本变化才建)"
+  docker build -t "actiwave-toolbox:v$TOOLBOX_VERSION" apps/toolbox
+fi
+docker image tag "actiwave-toolbox:v$TOOLBOX_VERSION" actiwave-toolbox:current
 
 step "可选备份 + 迁移 + seed"
 "$REMOTE_DIR/src/scripts/backup.sh" predeploy

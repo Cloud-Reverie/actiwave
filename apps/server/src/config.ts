@@ -42,6 +42,11 @@ const EnvSchema = z.object({
   PLAYER_FONT_DIR: z.string().default("/opt/fonts"),
   /** 纹样包位图素材目录(B2c,ADR-061 补充九):随代码在 packages/theme/assets,启动时同步进对象存储 */
   PACK_ASSET_DIR: z.string().optional(),
+  /**
+   * 工具箱服务地址(ADR-070,截视频首帧等):生产默认 compose 内网服务名;
+   * 本地默认不设=功能关闭(分镜缩略图沿用 AI 首帧图),要试就本地起 apps/toolbox 再指过去
+   */
+  TOOLBOX_URL: z.string().optional(),
   /** 日志级别(pino,ADR-041;默认 info) */
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
@@ -83,6 +88,8 @@ if (isProduction) {
 export const env = {
   NODE_ENV: e.NODE_ENV,
   PLAYER_FONT_DIR: e.PLAYER_FONT_DIR,
+  /** 空串=显式关闭 */
+  TOOLBOX_URL: (e.TOOLBOX_URL ?? (isProduction ? "http://toolbox:8090" : "")).replace(/\/+$/, "") || null,
   // 本地与镜像里服务端的工作目录都是 apps/server(镜像为 /repo/apps/server),素材在仓库 packages/theme/assets
   PACK_ASSET_DIR: e.PACK_ASSET_DIR ?? resolve(process.cwd(), "../../packages/theme/assets"),
   PORT: e.PORT,

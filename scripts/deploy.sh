@@ -45,7 +45,7 @@ fi
 
 REMOTE_DIR="/opt/actiwave"
 DOMAIN="actiwave.ai"
-COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env"
+COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env --profile toolbox"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

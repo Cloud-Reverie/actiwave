@@ -262,6 +262,8 @@ importers:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.20.1)(esbuild@0.28.2)(tsx@4.23.13)
 
+  apps/toolbox: {}
+
   apps/web:
     dependencies:
       '@actiwave/api':

@@ -58,6 +58,7 @@ export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
 import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
 import { readChapters } from "../projects/chapters";
+import { schedulePosters } from "./video-poster";
 
 type AssetRow = typeof cAssets.$inferSelect;
 type FolderRow = typeof cAssetFolders.$inferSelect;
@@ -1225,6 +1226,7 @@ export class AssetsService implements OnModuleInit {
       }
       return updated!;
     });
+    if (adopted.kind === 'video') schedulePosters([adopted.id]);
     return { ok: true, url: this.assetUrl((await hydrateAssetFiles(db, [adopted]))[0]!) ?? '' };
   }
 
@@ -1608,6 +1610,8 @@ export class AssetsService implements OnModuleInit {
       });
       saved.push(ready!);
     }
+    // 视频首帧图(ADR-070):后台补截,分镜缩略图随后就能用上
+    schedulePosters(saved.filter((r) => r.kind === "video").map((r) => r.id));
     return { files: this.expandAssetFiles(await hydrateAssetFiles(db, saved), ctx) };
   }
 
