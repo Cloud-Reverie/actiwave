@@ -105,8 +105,10 @@ Rocky / RHEL 系（坑见 P-22）：
 
 发壳之后要用新壳在 Mac、Windows 各导出一部带新功能的作品验收（发布页「导出 Mac 应用」「导出 Windows 应用」，产物在 `/api/files/<作品>/exports/…`，私有作品也能导出）：
 
-- **Mac**：下载 `.app.zip`，`ditto -x -k` 解开后直接打开（curl 下载不带隔离属性，不会被拦）。先核对 `Contents/Resources/content`：清单里每个文件都在、SHA-256 一致、`bundle.json` 里没有残留的 `/api/files` 或 http 地址。再实际玩一遍。用电脑操控点 App 时，App 窗口要和当前桌面在同一个空间：用户在全屏应用里时，后台空间的 WKWebView 不重绘，截图停在旧画面，点击也不可靠。
+- **Mac**：下载 `.app.zip`，`ditto -x -k` 解开后直接打开（curl 下载不带隔离属性，不会被拦；玩家用浏览器下载会带隔离属性，ad-hoc 包会被提示「已损坏」，见 ADR-069。验收是否能直接双击打开时要用浏览器下载）。先核对 `Contents/Resources/content`：清单里每个文件都在、SHA-256 一致、`bundle.json` 里没有残留的 `/api/files` 或 http 地址。再实际玩一遍。用电脑操控点 App 时，App 窗口要和当前桌面在同一个空间：用户在全屏应用里时，后台空间的 WKWebView 不重绘，截图停在旧画面，点击也不可靠。
 - **Windows**：在 Actions 运行 **Shell (Windows)**，`mode=export`，`export_url` 填 `.windows.zip` 的完整地址，`character` 填主角名，`route` 填依次要点的选项文字片段（逗号分隔）。工作流会先自检媒体，再用 `apps/shell/scripts/play-check.ps1` 经 UI Automation 按按钮名字从标题页玩到结局，看回响、从「去关键选择处」重走一遍，再看结局后的结算与剧情回廊；窗口截图与 `report.json` 在产物 `windows-export-check` 里（约 15 MB）。GitHub 的 Windows 机是英文系统，界面会是英文；没有显卡，视频走软件解码。导出 App 不能用 CDP 远程调试（P-112）。
+
+Mac 正式签名与公证（ADR-069，可选）：给 builder 配三个环境变量，值是容器内的文件路径——`APPLE_SIGN_P12_FILE`（Developer ID Application 证书 .p12）、`APPLE_SIGN_P12_PASSWORD_FILE`（.p12 密码，单行文本）、`APPLE_NOTARY_API_KEY_FILE`（App Store Connect API 密钥，用 `rcodesign encode-app-store-connect-api-key -o key.json <issuer-id> <key-id> <AuthKey_xxx.p8>` 生成）。文件从密码库取出后放在服务器上只有 root 可读的目录，以只读卷挂进 builder，不进仓库。三个都不配为 ad-hoc；只配一部分时 builder 启动告警、Mac 导出失败。builder 启动日志会写明当前是哪种签名。
 
 远程模式（备用，例如需要在 macOS 上完成的步骤）：
 

@@ -18,6 +18,7 @@ import { createStorage } from "@actiwave/storage";
 import { registerExportDesktopApp } from "./jobs/export-desktop-app";
 import { runRemoteLoop } from "./remote";
 import { cleanupWorkdirs } from './cleanup';
+import { checkMacSigningFiles, macSigningFromEnv } from "./export/mac-signing";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL 一处配置);
 // 生产构建机由环境注入,无文件,catch 跳过。
@@ -42,6 +43,18 @@ const hasTool = (cmd: string, args: string[]) =>
   });
 if (!(await hasTool(process.env.RCODESIGN_BIN ?? "rcodesign", ["--version"]))) {
   log.warn("[builder] ⚠️ 未找到 rcodesign:Mac 导出将失败(容器镜像已内置;本机可设 RCODESIGN_BIN)");
+}
+try {
+  const signing = macSigningFromEnv();
+  if (signing.mode === "ad-hoc") {
+    log.warn("[builder] Mac 导出为 ad-hoc 签名:玩家下载后 macOS 会提示「已损坏」,需自行清除隔离属性(配置 Developer ID 见 ADR-069)");
+  } else {
+    const problems = await checkMacSigningFiles(signing);
+    if (problems.length) log.warn(`[builder] ⚠️ Mac 正式签名文件有问题,Mac 导出将失败:${problems.join(";")}`);
+    else log.info("[builder] Mac 导出使用 Developer ID 签名 + 公证");
+  }
+} catch (error) {
+  log.warn(`[builder] ⚠️ ${String(error instanceof Error ? error.message : error)}`);
 }
 if (!process.env.SHELL_BUNDLED_DIR && !process.env.SHELL_MACOS_APP && !(await hasTool("gh", ["--version"]))) {
   log.warn("[builder] ⚠️ 未找到 gh CLI 且未内置通用壳:电脑端导出将失败");
