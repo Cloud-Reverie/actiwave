@@ -97,11 +97,11 @@ export function CanvasStackNav({
   const router = useTransitionRouter();
   const { layers, depth } = deriveCanvasStack(pathname);
 
-  // 栈底(作品画布)的后退 = 离开画布栈,回作品列表
+  // 栈底(作品结构)的后退 = 离开画布栈,回上一级「作品概览」(作品列表 → 概览 → 结构)
   const parent =
     depth >= 1
       ? layers[depth - 1]!
-      : { url: "/create/projects", label: "作品列表" };
+      : { url: `${layers[0]?.url}/overview`, label: "作品概览" };
 
   const go = useCallback(
     async (
