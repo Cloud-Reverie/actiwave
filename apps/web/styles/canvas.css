@@ -743,6 +743,11 @@
   cursor: pointer;
 }
 
+/* 链接形态的按钮(如「← 作品概览」)不带下划线,和按钮一致 */
+a.graph-btn {
+  text-decoration: none;
+}
+
 .graph-btn:hover:not(:disabled) {
   border-color: var(--wave-bright);
   color: var(--wave);

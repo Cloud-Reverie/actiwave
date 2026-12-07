@@ -592,6 +592,10 @@ export default function ProjectCanvasPage() {
           <strong>{draft?.title ?? project.title}</strong>
         </div>
         <div className="canvas-bar-actions">
+          {/* 回上一级(作品列表 → 作品概览 → 作品结构);未保存修改由全局链接守卫确认 */}
+          <Link className="graph-btn" href={`/create/projects/${id}/overview`}>
+            ← 作品概览
+          </Link>
           <div className="structure-add">
             <button
               type="button"
