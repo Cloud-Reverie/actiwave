@@ -125,8 +125,9 @@
 
 /* ======================= 列表页(阶段 1) ======================= */
 
-/* 手机竖屏 + 横屏:整页只留一层滚动,标题区随内容滚走,分页条贴底 */
-@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+/* 手机竖屏 + 横屏 + 折叠屏:整页只留一层滚动,标题区随内容滚走,分页条贴底。
+   折叠屏内屏近似方形(约 740–900 × 830–900),标题区固定时卡片区只剩三成高(会议反馈「滚动区域过小」) */
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px), (min-width: 761px) and (max-width: 1199px) and (min-height: 601px) {
   .list-view {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -623,6 +624,18 @@
   }
 }
 
+/* 卡片栅格:桌面按固定卡宽靠左排,宽 481–1199 的手机 / 折叠屏上一行放不下第三张时右侧空出一大块,
+   左右失衡(会议反馈「折叠屏比例不协调」)。这些档位让列宽均分整行,卡宽不小于规格宽 */
+@media (min-width: 481px) and (max-width: 760px), (min-width: 761px) and (max-width: 1199px) and (min-height: 601px) {
+  .card-grid,
+  .works-grid,
+  .card-grid.size-lg,
+  .card-grid.size-md,
+  .card-grid.size-sm {
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width, 300px), 100%), 1fr));
+  }
+}
+
 /* ======================= 作品内底部标签栏(阶段 2) ======================= */
 .project-tabbar {
   display: none;
@@ -637,7 +650,9 @@
   .project-tabbar {
     flex: none;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* 标签数随模块增减(现为 6 个),一律排成一行,不折到第二行 */
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     min-height: calc(58px + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
     background: var(--paper);
