@@ -762,3 +762,8 @@ PoC 项目在 `tmp/awplayer-poc`(仓库外,不进 git);结论:macOS+iOS 双端�
 - 现象:给唐·宫阙、蒸汽朋克、未来科技补主题背景(ADR-068)时图形版本从 1 升到 2。若只改 `version`,玩家端与发布包按 `packs/<id>/2/backdrop/*.webp` 取全景,对象存储里没有这个 key,回廊退回封面虚化;本地测试照样全绿。
 - 根因:全景位图按纹样包版本分目录(ADR-061 补充五、补充九),服务端启动时只同步 `packages/theme/assets/<id>/<version>/` 下的文件,同一版本目录写入后不再覆盖。版本号同时管着矢量图形快照的键(`id@版本`)和位图目录,升前者就连带后者。
 - 对策:升版本时把上一版的位图原样复制进新版本目录(git 里是同一份 blob,不增体积),在 `sources.md` 加一节说明位图未改;`packs.test.ts` 逐包核对 `packAssetFiles` 在当前版本目录里都存在。
+
+#### P-122 · nginx 限流区换了键,reload 被拒却返回成功,线上继续跑旧配置(2026-12-07)
+- 现象:部署「源站只认 Cloudflare 回源」(PR 4)后 deploy.sh 全绿、公网健康检查通过,但从服务器访问自己的公网 IP 仍拿到 200,源站封锁没生效;worker 进程启动时间还是 11 月 22 日。
+- 根因:新配置把 `limit_req_zone` 的键从 `$client_ip` 改成 `$binary_remote_addr`。共享内存区在 reload 时不能换键(改大小同理),主进程记下 `[emerg] limit_req "auth_limit" uses the "$binary_remote_addr" key while previously it used the "$client_ip" key` 后整份新配置作废。`systemctl reload` 只负责发 HUP,照样返回 0;`nginx -t` 只校验语法,也通过。
+- 对策:线上执行 `systemctl restart nginx`(80/443 中断约 1 秒)。deploy.sh 改用 `scripts/nginx-reload-checked.sh`:reload 后确认 worker 进程已更换,否则打印 error.log 末尾并让部署失败。以后改共享内存区的键或大小,要么部署时 restart,要么给区换新名字。
