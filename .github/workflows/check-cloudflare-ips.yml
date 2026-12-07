@@ -1,0 +1,19 @@
+name: Check Cloudflare IPs
+
+# 源站只接受 Cloudflare 回源(scripts/nginx-actiwave.conf)。CF 新增网段而配置没跟上时,
+# 新网段进来的访客会被断开,表现为网站间歇性打不开。每周对比一次,不一致就失败(GitHub 会邮件提醒)。
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-cloudflare-ips.sh

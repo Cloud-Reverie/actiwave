@@ -86,7 +86,7 @@ Rocky / RHEL 系（坑见 P-22）：
 4. acme.sh 用 DNS-01（Cloudflare API Token）签发 `actiwave.ai` 与 `*.actiwave.ai`，证书安装到 `/etc/nginx/ssl/actiwave.ai/`，reloadcmd 设为 reload nginx。
 5. 首次执行 `./scripts/deploy.sh --server=... --initial-deployment`。
 
-80/443 只接受 Cloudflare 回源网段（2026-12-07，审计 S3）：`scripts/nginx-actiwave.conf` 内置 CF 网段，非 CF、非本机的连接除 `/api/builder/`（构建机经 `BUILDER_UPLOAD_URL` 直传，靠 `BUILDER_TOKEN`）外一律断开；限流与应用层取到的客户端 IP 只在对端是 CF 时采信 `CF-Connecting-IP`。CF 偶尔增加网段，定期跑 `scripts/check-cloudflare-ips.sh` 核对，不一致就同时改 `set_real_ip_from` 与 `geo $actiwave_via_cf` 两处，再跑 `deploy.sh` 安装。防火墙层仍放行全部来源，TLS 握手还能完成，只是拿不到内容。
+80/443 只接受 Cloudflare 回源网段（2026-12-07，审计 S3）：`scripts/nginx-actiwave.conf` 内置 CF 网段，非 CF、非本机的连接除 `/api/builder/`（构建机经 `BUILDER_UPLOAD_URL` 直传，靠 `BUILDER_TOKEN`）外一律断开；限流与应用层取到的客户端 IP 只在对端是 CF 时采信 `CF-Connecting-IP`。CF 偶尔增加网段，工作流 Check Cloudflare IPs 每周一跑 `scripts/check-cloudflare-ips.sh` 核对、不一致即失败，不一致就同时改 `set_real_ip_from` 与 `geo $actiwave_via_cf` 两处，再跑 `deploy.sh` 安装。防火墙层仍放行全部来源，TLS 握手还能完成，只是拿不到内容。
 
 ## 回滚
 
