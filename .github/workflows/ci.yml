@@ -11,8 +11,17 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# changes 任务要查 PR 和 Actions 运行记录,判断能否沿用 PR 上的 CI 结果
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
 jobs:
-  # 只改文档(docs/、任意 *.md)时跳过构建与测试。
+  # 两种情况跳过构建与测试,运行结果仍是 success,Deploy 照常放行:
+  # 1. 只改文档(docs/、任意 *.md);
+  # 2. 推送到 main 的提交与某个 PR 上已完整通过 CI 的代码逐字节相同(合并时分支已与 main 同步),
+  #    条件见 .github/scripts/ci-pr-already-tested.sh。分支落后于 main 时合并结果没人测过,照常跑完整 CI。
   # 不用 on.paths-ignore:那样整个 CI 不运行,Deploy 的「该提交 CI 已通过」检查会找不到记录而失败,
   # 将来设了必需检查也会让 PR 一直挂起。这里 CI 照常触发,build-test 按条件跳过,运行结果仍是 success。
   changes:
@@ -30,6 +39,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           case "$EVENT" in
@@ -46,6 +56,10 @@ jobs:
           echo "改动文件:"; echo "$files"
           # 只要有一个文件不是文档,就跑完整 CI
           if grep -vqE '^docs/|\.md$' <<<"$files"; then code=true; else code=false; fi
+          if [ "$code" = true ] && [ "$EVENT" = push ] \
+             && bash .github/scripts/ci-pr-already-tested.sh "$PUSH_BEFORE" "$GITHUB_SHA"; then
+            code=false
+          fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   build-test:
