@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      toolbox: ${{ steps.diff.outputs.toolbox }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +52,7 @@ jobs:
           if [ -z "$range" ] || [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ] \
              || ! files=$(git diff --name-only "$range" 2>/dev/null); then
             echo "无法确定改动范围,跑完整 CI"
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "toolbox=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "改动文件:"; echo "$files"
           # 只要有一个文件不是文档,就跑完整 CI
@@ -61,6 +62,9 @@ jobs:
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          # 工具箱(ADR-070)及截帧接入有改动时才装 ffmpeg、构建工具箱镜像
+          if [ "$code" = true ] && grep -qE '^apps/toolbox/|video-poster' <<<"$files"; then toolbox=true; else toolbox=false; fi
+          echo "toolbox=$toolbox" | tee -a "$GITHUB_OUTPUT"
 
   build-test:
     needs: changes
@@ -87,8 +91,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # 工具箱截帧(ADR-070)的单测与 e2e 要真 ffmpeg;没有会跳过,所以这里装上
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      # 工具箱截帧(ADR-070)的单测与 e2e 要真 ffmpeg(没有就跳过);只在相关代码改动时装
+      - if: needs.changes.outputs.toolbox == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
@@ -99,8 +104,9 @@ jobs:
         env:
           # job 上下文只能在 step 级 env 里引用(job 级 env 不支持)
           TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-      # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建),在这里先确认 Dockerfile 能建起来、ffmpeg 能用
+      # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建);改了它才在这里确认 Dockerfile 能建起来、ffmpeg 能用
       - name: 工具箱镜像可构建
+        if: needs.changes.outputs.toolbox == 'true'
         run: |
           docker build -t toolbox-ci apps/toolbox
           docker run --rm --entrypoint ffmpeg toolbox-ci -hide_banner -version | head -1
