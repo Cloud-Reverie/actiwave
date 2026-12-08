@@ -76,6 +76,7 @@ import {
 } from "./chapter-view";
 import { SCROLL_BOX } from "./scroll-flow";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { islandFrameProps } from "@/lib/island-theme";
 import {
   EditShotControls,
   EdgeEditPanel,
@@ -1398,13 +1399,47 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     fitViewRef.current?.({ nodes: [{ id: nid }], padding: 1.2, maxZoom: 1.1, duration: 320 });
   };
 
+  const phone = formFactor === "phone";
+  // 航标岛:桌面浮在画布左上;手机竖屏收起后放进工作栏,代替标题(ADR-071)
+  const stackNav = (compact: boolean) => (
+    <CanvasStackNav
+      compact={compact}
+      variant={compact ? "inline" : "float"}
+      titles={{ project: project?.title ?? "作品" }}
+      actions={[
+        { key: "rename", label: "重命名这条线", icon: "rename", onSelect: () => setLineRename(activeLineTitle) },
+        { key: "backdrop", label: "画卷背景", icon: "image", onSelect: () => setSidePanel("backdrop") },
+      ]}
+      editor={lineRename === null ? undefined : lineRenameEditor}
+      trailing={
+        <IslandButton
+          className="isl-style"
+          collapsible
+          title="更换作品主题"
+          aria-label={`样式：${theme.name}`}
+          label={`样式 · ${theme.name}`}
+          onClick={() => setStyleOpen(true)}
+        >
+          <span className="isl-swatches" aria-hidden>
+            {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+              <i key={i} style={{ background: c }} />
+            ))}
+          </span>
+        </IslandButton>
+      }
+    />
+  );
   return (
     <div className="graph-page scroll-mode">
       <div className="canvas-workspace-bar">
-        <div>
-          <span className="eyebrow">BRANCHING STORIES</span>
-          <strong>{project?.title ?? "剧情分支"}</strong>
-        </div>
+        {phone ? (
+          <div className="canvas-bar-nav">{stackNav(true)}</div>
+        ) : (
+          <div>
+            <span className="eyebrow">BRANCHING STORIES</span>
+            <strong>{project?.title ?? "剧情分支"}</strong>
+          </div>
+        )}
         <div className="canvas-view-switch" role="group" aria-label="视图">
           <button
             type="button"
@@ -1433,33 +1468,10 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           </button>
         </div>
       </div>
-      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      <div className="canvas-frame" {...islandFrameProps(theme)}>
       {/* 航标岛:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
           否则画布收缩会带着球一起跑,ADR-017/071) */}
-      <CanvasStackNav
-        titles={{ project: project?.title ?? "作品" }}
-        actions={[
-          { key: "rename", label: "重命名这条线", icon: "rename", onSelect: () => setLineRename(activeLineTitle) },
-          { key: "backdrop", label: "画卷背景", icon: "image", onSelect: () => setSidePanel("backdrop") },
-        ]}
-        editor={lineRename === null ? undefined : lineRenameEditor}
-        trailing={
-          <IslandButton
-            className="isl-style"
-            collapsible
-            title="更换作品主题"
-            aria-label={`样式：${theme.name}`}
-            label={`样式 · ${theme.name}`}
-            onClick={() => setStyleOpen(true)}
-          >
-            <span className="isl-swatches" aria-hidden>
-              {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
-                <i key={i} style={{ background: c }} />
-              ))}
-            </span>
-          </IslandButton>
-        }
-      />
+      {!phone && stackNav(false)}
       {graph ? (
         <ScrollThemeScope
           theme={theme}

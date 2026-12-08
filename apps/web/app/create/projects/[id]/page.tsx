@@ -42,6 +42,8 @@ import "@xyflow/react/dist/style.css";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { islandFrameProps } from "@/lib/island-theme";
+import { useFormFactor } from "@/lib/form-factor";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import {
@@ -291,6 +293,7 @@ export default function ProjectCanvasPage() {
     });
   }, []);
   const vtRouter = useTransitionRouter();
+  const phone = useFormFactor() === "phone";
 
   /** 双击入口卡 → 方向感知转场下钻(设定集/剧情线;新画布自卡片扩散,本画布收进「作」球)。
    *  剧情线可带 slug 直达该线(主角链 storyline 卡下钻)。 */
@@ -585,46 +588,56 @@ export default function ProjectCanvasPage() {
     : [];
   const percent = milestones.length ? Math.round((milestones.filter(([, ok]) => ok).length / milestones.length) * 100) : 0;
 
+  // 航标岛:桌面浮在画布左上;手机竖屏收起后放进工作栏,代替标题(ADR-071)
+  const stackNav = (compact: boolean) => (
+    <CanvasStackNav
+      compact={compact}
+      variant={compact ? "inline" : "float"}
+      titles={{ project: draft?.title ?? project.title }}
+      trailing={
+        <IslandButton
+          className="isl-style"
+          collapsible
+          title="更换作品主题"
+          aria-label={`样式：${theme.name}`}
+          label={`样式 · ${theme.name}`}
+          onClick={() => {
+            if (dirty) {
+              setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
+              return;
+            }
+            vtRouter.push(`/create/projects/${id}/graph?style=1`);
+          }}
+        >
+          <span className="isl-swatches" aria-hidden>
+            {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+              <i key={i} style={{ background: c }} />
+            ))}
+          </span>
+        </IslandButton>
+      }
+    />
+  );
   return (
     <div className="graph-page realm-hub">
       <div className="canvas-workspace-bar">
-        <div>
-          <span className="eyebrow">STORY ARCHITECTURE</span>
-          <strong>{draft?.title ?? project.title}</strong>
-        </div>
+        {phone ? (
+          <div className="canvas-bar-nav">{stackNav(true)}</div>
+        ) : (
+          <div>
+            <span className="eyebrow">STORY ARCHITECTURE</span>
+            <strong>{draft?.title ?? project.title}</strong>
+          </div>
+        )}
         <div className="canvas-bar-actions">
           <button type="button" className="graph-btn primary" onClick={playDraft}>
             <IslandIcon name="play" size={16} /> 试玩草稿
           </button>
         </div>
       </div>
-      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      <div className="canvas-frame" {...islandFrameProps(theme)}>
       {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回作品概览 */}
-      <CanvasStackNav
-        titles={{ project: draft?.title ?? project.title }}
-        trailing={
-          <IslandButton
-            className="isl-style"
-            collapsible
-            title="更换作品主题"
-            aria-label={`样式：${theme.name}`}
-            label={`样式 · ${theme.name}`}
-            onClick={() => {
-              if (dirty) {
-                setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
-                return;
-              }
-              vtRouter.push(`/create/projects/${id}/graph?style=1`);
-            }}
-          >
-            <span className="isl-swatches" aria-hidden>
-              {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
-                <i key={i} style={{ background: c }} />
-              ))}
-            </span>
-          </IslandButton>
-        }
-      />
+      {!phone && stackNav(false)}
       {/* 作品主题全量档(ADR-053):没有主题按凌波渲染,与剧情长卷一致 */}
       <ScrollThemeScope theme={project.theme} className="graph-canvas scroll-stage structure-stage">
         <ReactFlowProvider>
