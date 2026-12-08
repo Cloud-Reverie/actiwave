@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCreatorOverview } from "@actiwave/api/react";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
-import { WorkBanner } from "@/components/work-banner";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 import { ExportScriptButton, ImportScriptButton } from "@/components/script-io";
 export default function ProjectOverviewPage({
   params,
@@ -33,10 +33,9 @@ export default function ProjectOverviewPage({
   const base = `/create/projects/${id}`;
   return (
     <main className="page overview-page">
-      <WorkBanner projectId={id} />
       <div className="page-heading">
         <div>
-          <div className="eyebrow">YOUR STORY, TAKING SHAPE</div>
+          <WorkEyebrow projectId={id} fallback="YOUR STORY, TAKING SHAPE" showTitle={false} />
           <h1>{p.title}</h1>
           <p>{p.synopsis || "每一个故事，都从一个念头开始。"}</p>
         </div>

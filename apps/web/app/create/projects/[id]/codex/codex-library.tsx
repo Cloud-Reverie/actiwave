@@ -8,6 +8,7 @@ import { useCreatorCodexAppearances } from "@actiwave/api/react";
 import { appearancesOf, coOccurring } from "@/lib/codex-relations";
 import { MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 import {
   CollectionControls,
   useCollectionPreferences,
@@ -64,7 +65,7 @@ export function CodexLibrary({
     <div className="codex-library">
       <div className="editor-page-heading">
         <div>
-          <div className="eyebrow">THE PEOPLE & PLACES OF YOUR STORY</div>
+          <WorkEyebrow projectId={id} fallback="THE PEOPLE & PLACES OF YOUR STORY" />
           <h1>人物与场景</h1>
           <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
         </div>
