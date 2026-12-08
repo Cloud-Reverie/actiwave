@@ -578,6 +578,7 @@ a.admin-menu-item.active {
 /* 创作端「改编自」角标(卡片左上角;链接阻断卡片跳转冒泡,作品新窗口开) */
 .proj-card-cover-wrap {
   position: relative;
+  text-decoration: none;
 }
 .proj-remix-badge {
   position: absolute;

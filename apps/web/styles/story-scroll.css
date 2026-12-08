@@ -933,53 +933,36 @@
   }
 }
 
-/* ---------- 作品封面横幅（氛围档：概览、设定集） ---------- */
+/* ---------- 作品眉标（氛围档：概览、人物与场景；替代原封面横幅） ---------- */
 
-.work-banner {
-  position: relative;
+.work-eyebrow {
   display: flex;
-  align-items: flex-end;
-  height: 128px;
-  margin-bottom: 18px;
-  padding: 18px 22px;
-  border-radius: 16px;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.work-banner.compact {
-  flex: none;
   align-items: center;
-  /* 左上角是画布栈导航（ADR-017），文字靠右 */
-  justify-content: flex-end;
-  height: 56px;
-  margin: 12px var(--page-x) 0;
-  padding: 0 18px;
-  border-radius: 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+  letter-spacing: 0.04em;
 }
-
-.work-banner-text {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  font-family: var(--sc-font);
-  color: var(--sc-ink);
-  text-shadow: 0 0 8px var(--sc-halo);
+.work-eyebrow-swatches {
+  display: inline-flex;
 }
-
-.work-banner-text strong {
-  font-size: 24px;
+.work-eyebrow-swatches i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--paper);
 }
-
-.work-banner.compact .work-banner-text strong {
-  font-size: 16px;
+.work-eyebrow-swatches i + i {
+  margin-left: -3px;
 }
-
-.work-banner-text span {
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: var(--sc-ink-dim);
+.work-eyebrow-title {
+  color: var(--ink);
+  font-family: var(--font-title, inherit);
+  letter-spacing: 0.02em;
+}
+.work-eyebrow-title::after {
+  content: "·";
+  margin-left: 8px;
+  color: var(--ink-faint);
 }
 
 /* ---------- 分镜编辑（氛围档）：中间画面预览区用主题舞台底 ---------- */

@@ -6,7 +6,6 @@
  * 旧链接里的 ?view=canvas 不再区分,一律显示档案视图。
  * 实体卡是独立资源(逐行 CRUD):SideSheet 编辑,提交即 PATCH。
  */
-import { WorkBanner } from "@/components/work-banner";
 import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate } from "@actiwave/api/react";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useRef, useState } from "react";
@@ -69,7 +68,6 @@ function CodexContent() {
 
   return (
     <div className="graph-page codex-library-page">
-      <WorkBanner projectId={id} compact />
       <CodexLibrary id={id} entities={entities} onEdit={openEdit} onCreate={openCreate} />
       <SideSheet
         guardChanges={false}

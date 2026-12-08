@@ -1,0 +1,24 @@
+/*
+ * 作品页工作区跟主题（ADR-053 修订，2026-12-08）。
+ * 变量由 components/work-theme.tsx 设在 .admin-main 与 body 上（deriveWorkspaceTokens）；
+ * 这里只补平台默认没有画底色的地方。
+ */
+.admin-main[data-theme-tier] {
+  background: var(--bg-abyss);
+  color: var(--ink);
+}
+body[data-work-theme="night"] {
+  color-scheme: dark;
+}
+/* 顶栏横版标志是位图式 SVG，夜色下换白字版 */
+body[data-work-theme="night"] .site-nav .brand-lockup {
+  content: url(/brand/brand-horizontal-dark.svg);
+}
+/* 正文里没有类名的链接用（主题）强调色，避免浏览器默认的 #0000ee 蓝紫 */
+.admin-main a:not([class]) {
+  color: var(--wave-ink);
+}
+/* 复选框、单选、进度条的系统强调色跟主题主色 */
+body[data-work-theme] {
+  accent-color: var(--action);
+}
