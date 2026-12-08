@@ -99,8 +99,8 @@ export default function ProjectOverviewPage({
       </div>
       <div className="overview-metrics">
         {[
-          [s.characters, "人物", `${base}/codex?view=library&type=character`],
-          [s.scenes, "场景", `${base}/codex?view=library&type=scene`],
+          [s.characters, "人物", `${base}/codex?type=character`],
+          [s.scenes, "场景", `${base}/codex?type=scene`],
           [s.storylines, "剧情线", `${base}/graph`],
           [s.shots, "分镜", `${base}/graph`],
           [s.beats, "拍", `${base}/graph`],
@@ -128,7 +128,7 @@ export default function ProjectOverviewPage({
                 "01",
                 "人物与场景",
                 "为故事中的每一次相遇留下轮廓。",
-                `${base}/codex?view=library`,
+                `${base}/codex`,
               ],
               [
                 "02",

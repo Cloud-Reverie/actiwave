@@ -1,9 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CodexLabelsButton } from "./codex-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
+import { useCreatorCodexAppearances } from "@actiwave/api/react";
+import { CanvasStackNav } from "@/components/canvas-stack";
+import { appearancesOf, coOccurring } from "@/lib/codex-relations";
 import { MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { ProjectNavigation } from "@/components/project-navigation";
 import {
@@ -49,7 +52,7 @@ export function CodexLibrary({
   const selected =
     items.find((e) => e.slug === search.get("entity")) ?? items[0];
   const url = (t: string, entity?: string) =>
-    `/create/projects/${id}/codex?${new URLSearchParams({ view: "library", type: t, ...(entity ? { entity } : {}) })}`;
+    `/create/projects/${id}/codex?${new URLSearchParams({ type: t, ...(entity ? { entity } : {}) })}`;
   const slots = selected
     ? [
         ...(
@@ -60,6 +63,9 @@ export function CodexLibrary({
     : [];
   return (
     <div className="codex-library">
+      <div className="stack-page-nav">
+        <CanvasStackNav variant="inline" />
+      </div>
       <div className="editor-page-heading">
         <div>
           <div className="eyebrow">THE PEOPLE & PLACES OF YOUR STORY</div>
@@ -67,12 +73,6 @@ export function CodexLibrary({
           <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
         </div>
         <div className="editor-heading-actions">
-          <Link
-            className="btn btn-secondary btn-sm"
-            href={`/create/projects/${id}/codex?view=canvas`}
-          >
-            关系画布
-          </Link>
           <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
           <button
             className="btn btn-primary btn-sm"
@@ -293,24 +293,12 @@ export function CodexLibrary({
               >
                 编辑档案
               </button>
-              <div className="planned-panel">
-                <span className="proj-pill">规划中</span>
-                <h3>
-                  {activeType === "scene"
-                    ? "空间参考"
-                    : activeType === "character"
-                      ? "人物关系"
-                      : "更多设定关联"}
-                </h3>
-                <p>
-                  {activeType === "scene"
-                    ? "目前可在文字档案中描述空间布局，并在资产库保存参考图。"
-                    : activeType === "character"
-                      ? "目前可在档案中描述人物关系，分镜中通过引用关联角色。"
-                      : "在档案中记录用途与联系，通过分镜引用加入故事。"}
-                </p>
-                <Link href={`/create/assets`}>打开资产库 →</Link>
-              </div>
+              <EntityRelations
+                projectId={id}
+                entity={selected}
+                entities={entities}
+                hrefOf={(e) => url(e.type, e.slug)}
+              />
             </aside>
           </div>
         )
@@ -319,6 +307,88 @@ export function CodexLibrary({
         当前分类 {items.length} 项 · 作品共 {entities.length} 项设定
         <span>编辑后手动保存 · 图片生成结果需确认采纳</span>
       </div>
+    </div>
+  );
+}
+
+/** 详情面板的「出场 / 常同场」:从分镜里的引用自动派生(只读;手写关系以后再加) */
+function EntityRelations({
+  projectId,
+  entity,
+  entities,
+  hrefOf,
+}: {
+  projectId: string;
+  entity: CodexEntityInfo;
+  entities: CodexEntityInfo[];
+  hrefOf: (e: CodexEntityInfo) => string;
+}) {
+  const { data, isLoading, isError } = useCreatorCodexAppearances(projectId);
+  const appear = useMemo(() => appearancesOf(data, entity.slug), [data, entity.slug]);
+  const together = useMemo(
+    () =>
+      coOccurring(data, entity.slug)
+        .map((c) => ({ ...c, entity: entities.find((e) => e.slug === c.slug) }))
+        .filter((c): c is typeof c & { entity: CodexEntityInfo } => c.entity !== undefined),
+    [data, entity.slug, entities],
+  );
+  const shotHref = (shot: string, line?: string) =>
+    `/create/projects/${projectId}/graph/shot/${encodeURIComponent(shot)}${line ? `?storyline=${encodeURIComponent(line)}` : ""}`;
+  if (isError) return <p className="entity-relations-note">出场信息暂时读不到,刷新后再试。</p>;
+  return (
+    <div className="entity-relations" aria-busy={isLoading}>
+      <section aria-labelledby="entity-appear-title">
+        <h3 id="entity-appear-title">
+          出场
+          {appear.total > 0 && <small>{appear.total} 个分镜</small>}
+        </h3>
+        {isLoading ? (
+          <p className="entity-relations-note">读取中…</p>
+        ) : appear.total === 0 ? (
+          <p className="entity-relations-note">
+            还没有分镜提到它。在分镜里用 @{entity.name} 引用,这里会自动列出来。
+          </p>
+        ) : (
+          appear.groups.map((g) => (
+            <div key={g.line?.slug ?? "-"} className="entity-appear-group">
+              <div className="entity-appear-line">{g.line?.title ?? "未接入剧情线"}</div>
+              <ul>
+                {g.shots.map((s) => (
+                  <li key={s.slug}>
+                    <Link href={shotHref(s.slug, g.line?.slug)}>{s.title || s.slug}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
+      </section>
+      <section aria-labelledby="entity-together-title">
+        <h3 id="entity-together-title">常同场</h3>
+        {isLoading ? null : together.length === 0 ? (
+          <p className="entity-relations-note">还没有和其它设定出现在同一个分镜里。</p>
+        ) : (
+          <ul className="entity-together">
+            {together.map((c) => (
+              <li key={c.slug}>
+                <Link href={hrefOf(c.entity)} title={`${c.entity.name}:同场 ${c.count} 个分镜`}>
+                  {imageOf(c.entity) ? (
+                    <img src={imageOf(c.entity)!} alt="" loading="lazy" />
+                  ) : (
+                    <span className="entity-roster-avatar">{c.entity.name.slice(0, 1)}</span>
+                  )}
+                  <span>
+                    <strong>{c.entity.name}</strong>
+                    <small>
+                      {labels[c.entity.type as keyof typeof labels] ?? "设定"} · 同场 {c.count}
+                    </small>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

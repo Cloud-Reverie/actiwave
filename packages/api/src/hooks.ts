@@ -415,6 +415,15 @@ export function useCreatorVariableUsage(id: string) {
   });
 }
 
+/** 设定集关系数据(人物与场景详情的出场 / 常同场;只读派生,不与编辑态冲突)。 */
+export function useCreatorCodexAppearances(id: string) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, id, "codex-appearances"],
+    queryFn: () => api.creatorCodexAppearances(id),
+    enabled: id.length > 0,
+  });
+}
+
 /** 设定集实体卡列表(设定集画布;同款关聚焦防覆盖)。 */
 export function useCreatorCodex(id: string) {
   return useQuery({

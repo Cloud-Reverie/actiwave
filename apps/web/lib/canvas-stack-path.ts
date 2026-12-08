@@ -9,7 +9,7 @@ export type CanvasKind = "project" | "codex" | "graph" | "shot";
 /** 每层的名字与图标；当前层胶囊用潮域色（--realm-*） */
 export const LAYER: Record<CanvasKind, { name: string; icon: IslandIconName }> = {
   project: { name: "作品结构", icon: "hub" },
-  codex: { name: "设定集", icon: "codex" },
+  codex: { name: "人物与场景", icon: "codex" },
   graph: { name: "剧情分支", icon: "graph" },
   shot: { name: "分镜", icon: "shot" },
 };

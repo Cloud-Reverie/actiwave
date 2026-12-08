@@ -556,12 +556,14 @@ button.isl-pill:hover {
   color: var(--isl-ink);
 }
 
-/* 分镜工作台：航标岛内嵌在页头上方 */
-.shot-workbench-nav {
+/* 非画布的栈页面（分镜工作台、人物与场景）：航标岛内嵌在页头上方 */
+.shot-workbench-nav,
+.stack-page-nav {
   display: flex;
   padding: var(--page-y) var(--page-x) 0;
 }
-.shot-workbench-nav + .editor-page-heading {
+.shot-workbench-nav + .editor-page-heading,
+.stack-page-nav + .editor-page-heading {
   padding-top: 16px;
 }
 

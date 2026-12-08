@@ -698,47 +698,6 @@ button.ghost {
   gap: 8px;
 }
 
-/* ---------- 实体卡槽位(ADR-025:画布卡槽位条 + 编辑面板槽位列表) ---------- */
-
-/* 画布卡槽位条:一排小方图,空槽虚线 + 号 */
-.canvas-entity-slots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 6px 0 2px;
-}
-
-.canvas-entity-slot {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--bg-island);
-  overflow: hidden;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  color: var(--ink-faint);
-  font-size: 13px;
-}
-
-.canvas-entity-slot img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.canvas-entity-slot.empty {
-  border-style: dashed;
-  color: var(--ink-dim);
-}
-
-.canvas-entity-slot:hover {
-  border-color: var(--wave);
-}
-
 /* 图鉴名称对话框(ADR-063 C3) */
 .codex-labels {
   display: flex;

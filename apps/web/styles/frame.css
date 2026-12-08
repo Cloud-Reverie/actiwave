@@ -284,9 +284,6 @@ p {
   min-height: 0;
   min-width: 0;
 }
-.graph-toolbar {
-  flex-wrap: wrap;
-}
 .graph-panel {
   max-width: calc(100% - 24px);
 }

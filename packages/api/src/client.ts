@@ -53,6 +53,9 @@ import {
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
   creatorCodexListEndpoint,
+  creatorCodexAppearancesEndpoint,
+  CodexAppearancesSchema,
+  type CodexAppearances,
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
@@ -470,6 +473,9 @@ export const api = {
     request("GET", fillPath(creatorCodexListEndpoint.path, { id })).then((d) =>
       z.object({ entities: z.array(CodexEntityInfoSchema) }).parse(d),
     ),
+  /** 设定集关系数据(人物与场景详情的出场 / 常同场) */
+  creatorCodexAppearances: (id: string): Promise<CodexAppearances> =>
+    request("GET", fillPath(creatorCodexAppearancesEndpoint.path, { id })).then((d) => CodexAppearancesSchema.parse(d)),
   /** 新建实体卡 */
   creatorCodexCreate: (id: string, input: CodexEntityCreateInput): Promise<CodexEntityInfo> =>
     request("POST", fillPath(creatorCodexCreateEndpoint.path, { id }), input).then((d) =>

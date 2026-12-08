@@ -24,7 +24,7 @@ import type {
   StorylineUpdateInput,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
-import type { VariableUsage, VariableUsageByLine } from "@actiwave/api";
+import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot,
   cleanEntityPlayer, collectConditionVars, displayVar, extractMentions,
@@ -473,6 +473,53 @@ export class ProjectsService {
       if (!t.adopted && t.status !== "failed") pendingAnchor.set(slug, { assetId: t.id, status: t.status });
     }
     return { entities: rows.map((r) => ({ ...this.toCodexInfo(r, urlOf), anchorCandidates: pendingAnchor.get(r.slug) ?? null })) };
+  }
+
+  /**
+   * 设定集关系数据(人物与场景详情的出场 / 常同场):逐镜收集引用到的实体
+   * (@ 提及按名或 slug 命中 + 人名题卡 + 回响说话人),再标出引用该镜的剧情线。
+   * 坏图静默跳过——这是辅助信息,不阻塞页面。
+   */
+  async codexAppearances(user: AuthUser, id: string): Promise<CodexAppearances> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const codex = await this.repo.listCodex(id);
+    const slugOf = new Map<string, string>();
+    for (const e of codex) slugOf.set(e.name, e.slug);
+    for (const e of codex) slugOf.set(e.slug, e.slug);
+    const linesOf = new Map<string, string[]>();
+    const lineRows = await this.repo.listStorylineRows(id);
+    for (const line of lineRows) {
+      const g = Graph.safeParse(line.doc);
+      if (!g.success) continue;
+      for (const node of g.data.nodes) {
+        if (node.kind === "start") continue;
+        const list = linesOf.get(node.shot) ?? [];
+        if (!list.includes(line.storylineSlug)) list.push(line.storylineSlug);
+        linesOf.set(node.shot, list);
+      }
+    }
+    const shots = (await this.allShots(id)).map((shot) => {
+      const entities: string[] = [];
+      const add = (token: string | undefined) => {
+        const slug = token ? slugOf.get(token) : undefined;
+        if (slug && !entities.includes(slug)) entities.push(slug);
+      };
+      for (const beat of shot.beats) {
+        extractMentions(beat.description).forEach(add);
+        for (const d of beat.dialogue) {
+          extractMentions(d.speaker).forEach(add);
+          extractMentions(d.text).forEach(add);
+        }
+        add(beat.card?.entity);
+      }
+      for (const echo of shot.echoes ?? []) {
+        add(echo.speaker);
+        extractMentions(echo.text).forEach(add);
+      }
+      return { slug: shot.id, title: shot.title ?? null, entities, lines: linesOf.get(shot.id) ?? [] };
+    });
+    return { shots, lines: lineRows.map((l) => ({ slug: l.storylineSlug, title: l.title })) };
   }
 
   /** 新建实体卡:slug 服务端生成(用户名常为中文,slug 是分镜/beat 的引用锚,不暴露编辑) */

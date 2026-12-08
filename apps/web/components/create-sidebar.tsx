@@ -102,7 +102,7 @@ export function CreateSidebar() {
               },
               {
                 label: "人物与场景",
-                href: `${base}/codex?view=library`,
+                href: `${base}/codex`,
                 matchPrefix: `${base}/codex`,
                 live: true,
                 icon: ICONS.codex,
