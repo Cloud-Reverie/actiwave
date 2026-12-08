@@ -76,6 +76,8 @@ import {
   useState,
 } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { islandFrameProps } from "@/lib/island-theme";
+import { DEFAULT_THEME } from "@actiwave/theme";
 import { Island, IslandButton, IslandSep, SaveStatus } from "@/components/canvas-island";
 import { ViewIsland } from "@/components/canvas-view-island";
 import { AutoTextarea } from "@/components/auto-textarea";
@@ -1223,7 +1225,10 @@ function ShotEditor() {
           error={errorContent}
         />
       )}
-      <div className={`canvas-frame${canvasView ? "" : " canvas-dormant"}`}>
+      <div
+        className={`canvas-frame${canvasView ? "" : " canvas-dormant"}`}
+        {...islandFrameProps(project?.theme ?? DEFAULT_THEME, "day")}
+      >
       {canvasView && navIsland("float")}
       <div className="graph-canvas">
         <ReactFlowProvider>

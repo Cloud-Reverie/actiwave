@@ -42,6 +42,7 @@ import "@xyflow/react/dist/style.css";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { islandFrameProps } from "@/lib/island-theme";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import {
@@ -598,7 +599,7 @@ export default function ProjectCanvasPage() {
           </button>
         </div>
       </div>
-      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      <div className="canvas-frame" {...islandFrameProps(theme)}>
       {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回作品概览 */}
       <CanvasStackNav
         titles={{ project: draft?.title ?? project.title }}

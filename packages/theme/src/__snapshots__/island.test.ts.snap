@@ -1,0 +1,313 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > deco 1`] = `
+{
+  "--isl-ball-bg": "#3b3e3e",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#625730",
+  "--isl-border": "#625730",
+  "--isl-fill": "#d4af37",
+  "--isl-hover": "#3b3e3e",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#4a452f",
+  "--isl-on-ink": "#d4af37",
+  "--isl-route": "#786832",
+  "--isl-save-bg": "#d4af37",
+  "--isl-save-ink": "#10161c",
+  "--isl-sep": "#474a4a",
+  "--isl-solid": "#2c2e2d",
+  "--isl-surface": "#2c2e2df2",
+  "--isl-track": "#3b3e3e",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > deepsea 1`] = `
+{
+  "--isl-ball-bg": "#303436",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#4f4736",
+  "--isl-border": "#4f4736",
+  "--isl-fill": "#b3925a",
+  "--isl-hover": "#303436",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#3a372f",
+  "--isl-on-ink": "#bd9b63",
+  "--isl-route": "#62553d",
+  "--isl-save-bg": "#b3925a",
+  "--isl-save-ink": "#060b11",
+  "--isl-sep": "#3d4043",
+  "--isl-solid": "#202325",
+  "--isl-surface": "#202325f2",
+  "--isl-track": "#303436",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > egypt 1`] = `
+{
+  "--isl-ball-bg": "#f8f2e5",
+  "--isl-ball-ink": "#5c687e",
+  "--isl-ball-line": "#b3c8c8",
+  "--isl-border": "#b3c8c8",
+  "--isl-fill": "#1f6f8b",
+  "--isl-hover": "#ede8dc",
+  "--isl-ink": "#182337",
+  "--isl-ink-muted": "#5c687e",
+  "--isl-ok": "#187458",
+  "--isl-on-bg": "#d1dad5",
+  "--isl-on-ink": "#126682",
+  "--isl-route": "#96b7bd",
+  "--isl-save-bg": "#1f6f8b",
+  "--isl-save-ink": "#ffffff",
+  "--isl-sep": "#d9d5cd",
+  "--isl-solid": "#f8f2e5",
+  "--isl-surface": "#f8f2e5f0",
+  "--isl-track": "#ede8dc",
+  "--isl-warn": "#996207",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > future 1`] = `
+{
+  "--isl-ball-bg": "#2b3640",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#235a6d",
+  "--isl-border": "#235a6d",
+  "--isl-fill": "#36c8f0",
+  "--isl-hover": "#2b3640",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#1f4353",
+  "--isl-on-ink": "#36c8f0",
+  "--isl-route": "#276f86",
+  "--isl-save-bg": "#36c8f0",
+  "--isl-save-ink": "#070b14",
+  "--isl-sep": "#38434d",
+  "--isl-solid": "#1a2630",
+  "--isl-surface": "#1a2630f2",
+  "--isl-track": "#2b3640",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > gilt 1`] = `
+{
+  "--isl-ball-bg": "#384045",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#68624f",
+  "--isl-border": "#68624f",
+  "--isl-fill": "#efcd85",
+  "--isl-hover": "#384045",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#4c4c43",
+  "--isl-on-ink": "#efcd85",
+  "--isl-route": "#827759",
+  "--isl-save-bg": "#efcd85",
+  "--isl-save-ink": "#0a1620",
+  "--isl-sep": "#444b51",
+  "--isl-solid": "#283035",
+  "--isl-surface": "#283035f2",
+  "--isl-track": "#384045",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > gothic 1`] = `
+{
+  "--isl-ball-bg": "#353949",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#31436d",
+  "--isl-border": "#31436d",
+  "--isl-fill": "#4a7bdc",
+  "--isl-hover": "#353949",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#2c3856",
+  "--isl-on-ink": "#71a2ff",
+  "--isl-route": "#364e82",
+  "--isl-save-bg": "#4a7bdc",
+  "--isl-save-ink": "#12141f",
+  "--isl-sep": "#414554",
+  "--isl-solid": "#252939",
+  "--isl-surface": "#252939f2",
+  "--isl-track": "#353949",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > ink 1`] = `
+{
+  "--isl-ball-bg": "#f9f6f1",
+  "--isl-ball-ink": "#5e6b81",
+  "--isl-ball-line": "#b7b3af",
+  "--isl-border": "#b7b3af",
+  "--isl-fill": "#2b2622",
+  "--isl-hover": "#eeebe8",
+  "--isl-ink": "#182337",
+  "--isl-ink-muted": "#5e6b81",
+  "--isl-ok": "#187458",
+  "--isl-on-bg": "#d4d1cc",
+  "--isl-on-ink": "#2b2622",
+  "--isl-route": "#9c9894",
+  "--isl-save-bg": "#2b2622",
+  "--isl-save-ink": "#ffffff",
+  "--isl-sep": "#dad8d7",
+  "--isl-solid": "#f9f6f1",
+  "--isl-surface": "#f9f6f1f0",
+  "--isl-track": "#eeebe8",
+  "--isl-warn": "#996207",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > lingbo 1`] = `
+{
+  "--isl-ball-bg": "#f7fafd",
+  "--isl-ball-ink": "#5e6b81",
+  "--isl-ball-line": "#afcaf2",
+  "--isl-border": "#afcaf2",
+  "--isl-fill": "#1765dc",
+  "--isl-hover": "#eceff3",
+  "--isl-ink": "#182337",
+  "--isl-ink-muted": "#5e6b81",
+  "--isl-ok": "#187458",
+  "--isl-on-bg": "#cfdff7",
+  "--isl-on-ink": "#085bd2",
+  "--isl-route": "#92b7ee",
+  "--isl-save-bg": "#1765dc",
+  "--isl-save-ink": "#ffffff",
+  "--isl-sep": "#d8dce1",
+  "--isl-solid": "#f7fafd",
+  "--isl-surface": "#f7fafdf0",
+  "--isl-track": "#eceff3",
+  "--isl-warn": "#996207",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > neon 1`] = `
+{
+  "--isl-ball-bg": "#2f3949",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#286578",
+  "--isl-border": "#286578",
+  "--isl-fill": "#3ee6ff",
+  "--isl-hover": "#2f3949",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#244b5d",
+  "--isl-on-ink": "#3ee6ff",
+  "--isl-route": "#2c7e92",
+  "--isl-save-bg": "#3ee6ff",
+  "--isl-save-ink": "#0b0c1c",
+  "--isl-sep": "#3b4554",
+  "--isl-solid": "#1e2939",
+  "--isl-surface": "#1e2939f2",
+  "--isl-track": "#2f3949",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > steampunk 1`] = `
+{
+  "--isl-ball-bg": "#443c35",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#644a2b",
+  "--isl-border": "#644a2b",
+  "--isl-fill": "#c8893a",
+  "--isl-hover": "#443c35",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#4f3d28",
+  "--isl-on-ink": "#df9f51",
+  "--isl-route": "#77562e",
+  "--isl-save-bg": "#c8893a",
+  "--isl-save-ink": "#1c1612",
+  "--isl-sep": "#4f4842",
+  "--isl-solid": "#352c24",
+  "--isl-surface": "#352c24f2",
+  "--isl-track": "#443c35",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > tang 1`] = `
+{
+  "--isl-ball-bg": "#443d37",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#695433",
+  "--isl-border": "#695433",
+  "--isl-fill": "#d6a650",
+  "--isl-hover": "#443d37",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#52432e",
+  "--isl-on-ink": "#ddac57",
+  "--isl-route": "#7d6339",
+  "--isl-save-bg": "#d6a650",
+  "--isl-save-ink": "#1b1512",
+  "--isl-sep": "#4f4944",
+  "--isl-solid": "#352d26",
+  "--isl-surface": "#352d26f2",
+  "--isl-track": "#443d37",
+  "--isl-warn": "#f0c878",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > ukiyoe 1`] = `
+{
+  "--isl-ball-bg": "#faf6ed",
+  "--isl-ball-ink": "#5e6b81",
+  "--isl-ball-line": "#b8c1c9",
+  "--isl-border": "#b8c1c9",
+  "--isl-fill": "#2c4f7c",
+  "--isl-hover": "#efebe4",
+  "--isl-ink": "#182337",
+  "--isl-ink-muted": "#5e6b81",
+  "--isl-ok": "#187458",
+  "--isl-on-bg": "#d5d8d9",
+  "--isl-on-ink": "#2c4f7c",
+  "--isl-route": "#9dabba",
+  "--isl-save-bg": "#2c4f7c",
+  "--isl-save-ink": "#ffffff",
+  "--isl-sep": "#dad8d4",
+  "--isl-solid": "#faf6ed",
+  "--isl-surface": "#faf6edf0",
+  "--isl-track": "#efebe4",
+  "--isl-warn": "#996207",
+}
+`;
+
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > voyage 1`] = `
+{
+  "--isl-ball-bg": "#f8f3e7",
+  "--isl-ball-ink": "#5c687e",
+  "--isl-ball-line": "#b3c4c4",
+  "--isl-border": "#b3c4c4",
+  "--isl-fill": "#1f5f7a",
+  "--isl-hover": "#ede9de",
+  "--isl-ink": "#182337",
+  "--isl-ink-muted": "#5c687e",
+  "--isl-ok": "#187458",
+  "--isl-on-bg": "#d1d8d3",
+  "--isl-on-ink": "#1f5f7a",
+  "--isl-route": "#96b0b6",
+  "--isl-save-bg": "#1f5f7a",
+  "--isl-save-ink": "#ffffff",
+  "--isl-sep": "#d9d6ce",
+  "--isl-solid": "#f8f3e7",
+  "--isl-surface": "#f8f3e7f0",
+  "--isl-track": "#ede9de",
+  "--isl-warn": "#996207",
+}
+`;

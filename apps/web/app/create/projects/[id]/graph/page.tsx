@@ -76,6 +76,7 @@ import {
 } from "./chapter-view";
 import { SCROLL_BOX } from "./scroll-flow";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { islandFrameProps } from "@/lib/island-theme";
 import {
   EditShotControls,
   EdgeEditPanel,
@@ -1433,7 +1434,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           </button>
         </div>
       </div>
-      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      <div className="canvas-frame" {...islandFrameProps(theme)}>
       {/* 航标岛:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
           否则画布收缩会带着球一起跑,ADR-017/071) */}
       <CanvasStackNav
