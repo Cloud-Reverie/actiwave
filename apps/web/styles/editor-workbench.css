@@ -402,9 +402,6 @@
   margin-left: auto;
   flex-wrap: wrap;
 }
-.graph-page:has(> .canvas-workspace-bar) > .canvas-stack-nav {
-  top: 80px;
-}
 .graph-page:has(> .canvas-workspace-bar) .graph-hint {
   font-size: 11px;
 }
@@ -767,20 +764,6 @@
   }
   .canvas-workspace-bar .select-field {
     width: 160px;
-  }
-  .graph-page:has(> .canvas-workspace-bar) > .canvas-stack-nav {
-    top: 110px;
-  }
-  .canvas-stack-nav {
-    gap: 5px;
-  }
-  .canvas-ball {
-    width: 28px;
-    height: 28px;
-    font-size: 11px;
-  }
-  .canvas-realm {
-    display: none;
   }
   .graph-toolbar {
     gap: 4px;

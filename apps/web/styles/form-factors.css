@@ -957,7 +957,7 @@
     flex-wrap: nowrap;
     overflow-x: auto;
   }
-  .graph-page:has(> .canvas-workspace-bar) > .canvas-stack-nav {
+  .graph-page:has(> .canvas-workspace-bar) .isl-nav:not(.inline) {
     display: none;
   }
 }

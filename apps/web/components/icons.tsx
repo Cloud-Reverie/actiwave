@@ -186,3 +186,120 @@ export const IconFolder = (p: IconProps) => (
     <path d="M3.5 6.5v-1.5h6l2 2" />
   </Icon>
 );
+
+/**
+ * 画布浮岛图标（ADR-071）：20 viewBox、描边 1.75、默认 18px，与浮岛按钮 36px 配套。
+ * 浮岛里只用这一套，不混 emoji 或文字符号。
+ */
+const ISLAND_PATHS = {
+  back: <path d="M12 4l-6 6 6 6" />,
+  plus: <path d="M10 4v12M4 10h12" />,
+  minus: <path d="M4 10h12" />,
+  layout: (
+    <>
+      <rect x="3" y="4" width="6" height="5" rx="1" />
+      <rect x="11" y="4" width="6" height="3" rx="1" />
+      <rect x="11" y="9" width="6" height="7" rx="1" />
+      <rect x="3" y="11" width="6" height="5" rx="1" />
+    </>
+  ),
+  chapter: <path d="M5 3h10v14l-5-3-5 3z" />,
+  history: (
+    <>
+      <path d="M3.5 10a6.5 6.5 0 1 0 2-4.7" />
+      <path d="M3 3v3.5h3.5" />
+      <path d="M10 6.5V10l2.5 1.5" />
+    </>
+  ),
+  fit: <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />,
+  locate: (
+    <>
+      <circle cx="10" cy="10" r="5" />
+      <path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="10" cy="10" r="7.5" />
+      <path d="M10 9v5M10 6.2v.1" />
+    </>
+  ),
+  minimap: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <rect x="9" y="9" width="5" height="4" rx="1" />
+    </>
+  ),
+  check: <path d="M4 10.5l4 4 8-9" />,
+  tree: (
+    <>
+      <circle cx="5" cy="5" r="2" />
+      <circle cx="15" cy="5" r="2" />
+      <circle cx="15" cy="15" r="2" />
+      <path d="M7 5h6M5 7v4c0 2 1 4 3 4h5" />
+    </>
+  ),
+  play: <path d="M6 4l10 6-10 6z" fill="currentColor" />,
+  hub: (
+    <>
+      <path d="M2 13c3-5 6-7 8-7s5 2 8 7" />
+      <path d="M2 16.5c3-1.5 5-1.5 8 0s5 1.5 8 0" />
+    </>
+  ),
+  codex: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M12.5 7.5l-1.8 4.2-4.2 1.8 1.8-4.2z" />
+    </>
+  ),
+  graph: (
+    <>
+      <path d="M2 10h5c3 0 4-5 10-5" />
+      <path d="M7 10c3 0 4 5 10 5" />
+    </>
+  ),
+  shot: (
+    <>
+      <rect x="3" y="5" width="14" height="10" rx="2" />
+      <path d="M8 8l4 2-4 2z" />
+    </>
+  ),
+  chevron: <path d="M6 8l4 4 4-4" />,
+  rename: <path d="M4 16h3l8.5-8.5-3-3L4 13v3zM11 6l3 3" />,
+  image: (
+    <>
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <circle cx="7.5" cy="8.5" r="1.5" />
+      <path d="M17 13l-4-4-7 7" />
+    </>
+  ),
+  ending: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <circle cx="10" cy="10" r="2.5" />
+    </>
+  ),
+  close: <path d="M5 5l10 10M15 5L5 15" />,
+} as const;
+
+export type IslandIconName = keyof typeof ISLAND_PATHS;
+
+export function IslandIcon({ name, size = 18, ...rest }: SVGProps<SVGSVGElement> & { name: IslandIconName; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      focusable="false"
+      {...rest}
+    >
+      {ISLAND_PATHS[name]}
+    </svg>
+  );
+}

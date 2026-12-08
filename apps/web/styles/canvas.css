@@ -700,37 +700,12 @@
   gap: 6px;
 }
 
-/* 右上工具条纵列:布局/保存按钮 + 当前剧情流 chip(改名入口)在其下方 */
+/* 右上纵列:编辑岛 + 选中分镜的检查器在其下方(ADR-071) */
 .graph-toolbar-col {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-}
-
-/* 分支图画布:当前剧情流名 chip(内联改名入口) */
-.graph-line-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-}
-
-.graph-line-chip .graph-line-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.graph-line-chip input {
-  width: 170px;
 }
 
 .graph-btn {
@@ -983,27 +958,6 @@ a.graph-btn {
   background: transparent;
 }
 
-/* 保存按钮:主行 + 结构/布局两行实时状态(小字号) */
-.graph-btn.save {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  padding: 5px 14px;
-  min-width: 66px;
-  line-height: 1.25;
-}
-
-.graph-btn.save .save-main {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.graph-btn.save .save-sub {
-  font-size: 10px;
-  opacity: 0.9;
-}
-
 /* 侧滑面板蒙层(近透明;点蒙层关面板) */
 .side-sheet-mask {
   position: fixed;
@@ -1143,91 +1097,6 @@ a.graph-btn {
 
 .graph-confirm p {
   margin: 0;
-}
-
-/* ---------- 画布栈导航(ADR-017):左上角后退球 + 悬浮球×N ----------
- * 独立转场组(挂在根组下,DOM 已移出画布容器):
- * 组不位移/不缩放(钉在左上角),内容交叉淡化(高亮切换渐变、进出沉浸层淡入淡出) */
-.canvas-stack-nav {
-  view-transition-name: canvas-stack-nav;
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 20;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.canvas-ball {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-  color: var(--ink-dim);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--shadow-card);
-  transition:
-    transform 0.12s ease,
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.canvas-ball:hover {
-  transform: scale(1.12);
-}
-
-.canvas-ball.back {
-  border: none;
-  background: var(--bg-island-2);
-  color: var(--ink);
-}
-
-/* 四境色阶:当前层球按境着色(微澜=浪青 / 波涛=浪青→梦紫 / 潮头=月金) */
-.canvas-ball.active {
-  background: var(--wave);
-  border-color: var(--wave);
-  color: var(--on-glint);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wave-glint) 25%, transparent);
-}
-.canvas-ball.active[data-kind="graph"] {
-  background: linear-gradient(135deg, var(--wave), var(--dream));
-  border-color: transparent;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dream-glint) 28%, transparent);
-}
-.canvas-ball.active[data-kind="shot"] {
-  background: var(--moon);
-  border-color: var(--moon);
-  color: var(--on-moon);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--moon-glint) 25%, transparent);
-}
-
-/* 当前境名标签(悬浮球右侧) */
-.canvas-realm {
-  margin-left: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  color: var(--wave-bright);
-}
-.canvas-realm em {
-  font-style: normal;
-  font-weight: 400;
-  color: var(--ink-faint);
-  margin-left: 8px;
-  letter-spacing: 0.06em;
-}
-.canvas-realm.realm-graph {
-  background: var(--grad-brand);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.canvas-realm.realm-shot {
-  color: var(--moon);
 }
 
 /* ---------- 画布下钻/返回动效(View Transitions, ADR-017) ----------

@@ -54,9 +54,9 @@ export function ShotWorkbench({
   onChoice,
   onPrompt,
   onVideo,
-  onCanvas,
+  nav,
+  viewSwitch,
   error,
-  storyline,
 }: {
   id: string;
   shot: Shot;
@@ -80,9 +80,11 @@ export function ShotWorkbench({
   onPrompt: (index: number) => void;
   /** 设置/移除本拍视频(ADR-050):写草稿,随保存草稿落库;null=明确不放视频 */
   onVideo: (index: number, video: AssetRef | null) => void;
-  onCanvas: () => void;
+  /** 航标岛(页头内嵌版,ADR-071) */
+  nav: ReactNode;
+  /** 工作台 | 关系 分段控件 */
+  viewSwitch: ReactNode;
   error: ReactNode;
-  storyline?: string | null;
 }) {
   const index = Math.min(selected, shot.beats.length - 1),
     beat = shot.beats[index]!;
@@ -141,6 +143,7 @@ export function ShotWorkbench({
             : String(beat[field] || "未填写");
   return (
     <div className="shot-workbench">
+      <div className="shot-workbench-nav">{nav}</div>
       <div className="editor-page-heading">
         <div>
           <div className="eyebrow">DIRECT YOUR STORY</div>
@@ -148,19 +151,7 @@ export function ShotWorkbench({
           <p>{shot.intent || "把一个场景，编排成可以走进的故事。"}</p>
         </div>
         <div className="editor-heading-actions">
-          <Link
-            className="btn btn-secondary btn-sm"
-            href={`/create/projects/${id}/graph${storyline ? "?storyline=" + encodeURIComponent(storyline) : ""}`}
-          >
-            ← 剧情分支
-          </Link>
-          <button
-            className="btn btn-secondary btn-sm"
-            type="button"
-            onClick={onCanvas}
-          >
-            关系画布
-          </button>
+          {viewSwitch}
           <button
             className="btn btn-primary btn-sm"
             type="button"

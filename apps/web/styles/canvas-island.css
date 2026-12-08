@@ -1,0 +1,602 @@
+/* ---------- 画布浮岛（ADR-071） ----------
+ * 一种材质：--isl-surface 底、1px 描边、圆角 16、内边距 6、按钮间距 4。
+ * 控件高 36（触控 44）；按钮圆角 10 = 浮岛圆角 − 内边距；悬停只变底色，不缩放。
+ * 层级球是页面上唯一的圆形控件。 */
+
+.isl {
+  display: flex;
+  align-items: center;
+  gap: var(--isl-gap);
+  padding: var(--isl-pad);
+  border-radius: var(--isl-radius);
+  border: 1px solid var(--isl-border);
+  background: var(--isl-surface);
+  color: var(--isl-ink);
+  box-shadow: var(--isl-shadow);
+  font-size: 13px;
+  backdrop-filter: blur(8px);
+}
+
+.isl-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--isl-sep-m);
+  background: var(--isl-sep);
+}
+
+.isl-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--isl-icon-gap);
+  height: var(--isl-ctl);
+  min-width: var(--isl-ctl);
+  box-sizing: border-box;
+  padding: 0 var(--isl-btn-px);
+  border: 0;
+  border-radius: var(--isl-btn-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.isl-btn.icon-only {
+  width: var(--isl-ctl);
+  padding: 0;
+}
+.isl-btn:hover:not(:disabled) {
+  background: var(--isl-hover);
+}
+.isl-btn.on,
+.isl-btn[aria-pressed="true"] {
+  background: var(--isl-on-bg);
+  color: var(--isl-on-ink);
+}
+.isl-btn.primary {
+  background: var(--isl-save-bg);
+  color: var(--isl-save-ink);
+}
+.isl-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--isl-save-bg) 88%, var(--shade));
+}
+.isl-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.isl-btn:focus-visible,
+.isl-pill:focus-visible,
+.isl-ball:focus-visible,
+.isl-menu [role="menuitem"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.isl-btn svg {
+  flex: none;
+}
+.isl-chev {
+  margin-left: -2px;
+  opacity: 0.6;
+}
+
+/* ---------- 状态文字（已保存 / 有改动） ---------- */
+
+.isl-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--isl-ctl);
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.isl-status.ok {
+  color: var(--isl-ok);
+}
+.isl-status.warn {
+  color: var(--isl-warn);
+  padding-right: 4px;
+}
+.isl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--isl-warn-dot);
+}
+
+/* ---------- 下拉菜单 ---------- */
+
+.isl-anchor {
+  position: relative;
+  flex: none;
+}
+.isl-menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 300px;
+  padding: var(--isl-pad);
+  border-radius: var(--isl-radius);
+  border: 1px solid var(--isl-border);
+  background: var(--isl-solid);
+  color: var(--isl-ink);
+  box-shadow: var(--isl-shadow-pop);
+}
+.isl-menu.dir-down {
+  top: calc(100% + 8px);
+}
+.isl-menu.dir-up {
+  bottom: calc(100% + 8px);
+}
+.isl-menu.align-end {
+  right: calc(-1 * var(--isl-pad));
+}
+.isl-menu.align-start {
+  left: calc(-1 * var(--isl-pad));
+}
+.isl-menu-heading {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--isl-ink-muted);
+}
+.isl-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: var(--isl-icon-gap);
+  min-height: var(--isl-ctl);
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--isl-btn-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.isl-menu [role="menuitem"] > span {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.isl-menu [role="menuitem"] strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.isl-menu [role="menuitem"] small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--isl-ink-muted);
+}
+.isl-menu [role="menuitem"]:hover:not(:disabled),
+.isl-menu [role="menuitem"]:focus-visible {
+  background: var(--isl-hover);
+}
+.isl-menu [role="menuitem"].current {
+  color: var(--isl-on-ink);
+}
+.isl-menu [role="menuitem"]:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.isl-menu-check {
+  flex: none;
+}
+.isl-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--isl-sep);
+}
+
+/* ---------- 航标岛：后退 · 祖先球 - - 当前胶囊 · 航线图 ---------- */
+
+.isl-nav {
+  view-transition-name: canvas-stack-nav;
+  position: absolute;
+  top: var(--isl-edge);
+  left: var(--isl-edge);
+  z-index: 20;
+  max-width: calc(100% - 2 * var(--isl-edge));
+}
+.isl-nav.inline {
+  view-transition-name: none;
+  position: static;
+  max-width: none;
+  box-shadow: none;
+}
+.isl-ball {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--isl-ball);
+  height: var(--isl-ball);
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--isl-ball-line);
+  background: var(--isl-ball-bg);
+  color: var(--isl-ball-ink);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.isl-ball:hover {
+  background: var(--isl-hover);
+  color: var(--isl-ink);
+}
+.isl-route {
+  flex: none;
+  width: var(--isl-dash);
+  border-top: 2px dashed var(--isl-route);
+}
+.isl-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--isl-ball);
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--realm-hub);
+  color: var(--on-realm);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.isl-pill[data-kind="codex"] {
+  background: var(--realm-codex);
+}
+.isl-pill[data-kind="graph"] {
+  background: var(--realm-graph);
+}
+.isl-pill[data-kind="shot"] {
+  background: var(--realm-shot);
+}
+button.isl-pill {
+  cursor: pointer;
+  padding-right: 10px;
+}
+button.isl-pill:hover {
+  filter: brightness(1.08);
+}
+.isl-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.isl-pill em {
+  font-style: normal;
+  font-weight: 500;
+  opacity: 0.88;
+}
+.isl-pill em::before {
+  content: "·";
+  margin: 0 6px;
+}
+.isl-pill svg {
+  flex: none;
+}
+.isl-pill .isl-chev {
+  margin-left: 0;
+  opacity: 0.85;
+}
+.isl-nav .isl-btn.icon-only.small {
+  width: var(--isl-ctl-sm);
+  min-width: var(--isl-ctl-sm);
+}
+
+/* 样式（主题）按钮：三色小圆点 + 主题名 */
+.isl-swatches {
+  display: inline-flex;
+}
+.isl-swatches i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--isl-solid);
+  margin-left: -4px;
+}
+.isl-swatches i:first-child {
+  margin-left: 0;
+}
+
+/* ---------- 航线图（整棵画布树） ---------- */
+
+.isl-tree {
+  min-width: 260px;
+  max-width: 320px;
+  max-height: min(480px, 70vh);
+  overflow: auto;
+}
+.isl-tree-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 6px 8px;
+}
+.isl-tree-recent button {
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--isl-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.isl-tree-recent button:hover {
+  background: var(--isl-hover);
+}
+.isl-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.isl-tree ul ul {
+  margin-left: 18px;
+  padding-left: 8px;
+  border-left: 1.5px dashed var(--isl-route);
+}
+.isl-tree [role="menuitem"].depth-0 strong {
+  font-weight: 700;
+}
+
+/* ---------- 进度岛与提示岛 ---------- */
+
+.isl.isl-progress {
+  gap: 16px;
+  min-height: 50px;
+  box-sizing: border-box;
+  padding: 0 18px;
+  font-size: 12px;
+  color: var(--isl-ink-muted);
+  white-space: nowrap;
+}
+.isl-progress strong {
+  color: var(--isl-ink);
+  font-size: 13px;
+}
+.isl-progress-track {
+  position: relative;
+  width: 140px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--isl-track);
+  overflow: hidden;
+}
+.isl-progress-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--isl-fill);
+}
+.isl-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.isl-milestone svg {
+  flex: none;
+}
+.isl-milestone.done {
+  color: var(--isl-ok);
+  font-weight: 600;
+}
+.isl-milestone .isl-ring {
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.isl.isl-notice {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 300px;
+  padding: 14px 16px;
+  font-size: 12px;
+  color: var(--isl-ink-muted);
+}
+.isl-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--isl-ink);
+}
+.isl-notice-tag {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--isl-hover);
+  font-weight: 700;
+}
+.isl-notice-tag.warn {
+  background: color-mix(in srgb, var(--isl-warn-dot) 24%, transparent);
+  color: var(--isl-warn);
+}
+.isl-notice p {
+  margin: 0;
+  line-height: 1.55;
+}
+.isl-notice ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.isl-notice li button {
+  max-width: 200px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--isl-btn-radius);
+  border: 1px solid var(--isl-border);
+  background: none;
+  color: var(--isl-ink);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.isl-notice li button:hover {
+  background: var(--isl-hover);
+}
+.isl-notice a {
+  color: var(--isl-on-ink);
+  font-weight: 600;
+}
+
+/* 视图岛的缩放读数 */
+.isl-zoom {
+  width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--isl-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 画布框：导航球与画布同框，球的位置不再按页头高度逐个断点覆盖 ---------- */
+
+.canvas-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 浮岛离画布边缘统一 16；React Flow 面板默认 15 */
+.graph-page .react-flow__panel:not(.react-flow__attribution) {
+  margin: var(--isl-edge);
+}
+
+/* 触控设备：控件 44 */
+@media (pointer: coarse) {
+  :root {
+    --isl-ctl: var(--isl-ctl-touch);
+    --isl-ball: 36px;
+  }
+}
+
+/* 窄画布：编辑岛、视图岛只留图标 */
+.stage-narrow .isl-btn.collapsible .isl-btn-label,
+.stage-narrow .collapsible-label {
+  display: none;
+}
+.stage-narrow .isl-btn.collapsible {
+  padding: 0 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .isl-btn,
+  .isl-ball {
+    transition: none;
+  }
+}
+
+/* 只给读屏的文字 */
+.isl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* 画布页本身作定位参照（分镜关系画布没有页头，航标岛贴着页面左上） */
+.graph-page {
+  position: relative;
+}
+
+/* 改名：替换当前层胶囊的输入框 */
+.isl-rename {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--isl-gap);
+}
+.isl-rename input {
+  width: 180px;
+  height: var(--isl-ball);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: var(--isl-btn-radius);
+  border: 1px solid var(--isl-ball-line);
+  background: var(--isl-solid);
+  color: var(--isl-ink);
+  font: inherit;
+}
+
+/* 大纲视图底部保存条里的「添加」 */
+.isl-outline-add .isl-btn {
+  border: 1px solid var(--isl-border);
+  background: var(--isl-solid);
+  color: var(--isl-ink);
+}
+
+/* 分镜工作台：航标岛内嵌在页头上方 */
+.shot-workbench-nav {
+  display: flex;
+  padding: var(--page-y) var(--page-x) 0;
+}
+.shot-workbench-nav + .editor-page-heading {
+  padding-top: 16px;
+}
+
+/* 大纲视图：列表让出左上的航标岛（手机上航标岛收起，不用让） */
+@media (min-width: 761px) {
+  .canvas-frame > .isl-nav ~ .graph-canvas .outline-view {
+    padding-top: calc(2 * var(--isl-edge) + var(--isl-ctl) + 2 * var(--isl-pad) + 2px);
+  }
+}
+
+/* 舞台按自身宽度收起进度岛的细节，免得压住两侧的岛（按画布宽度，不按视口，ADR-065） */
+.graph-canvas.scroll-stage {
+  container-type: inline-size;
+}
+@container (max-width: 1320px) {
+  .structure-stage .isl-progress-track {
+    display: none;
+  }
+}
+@container (max-width: 1040px) {
+  .structure-stage .isl-milestone {
+    display: none;
+  }
+}
+
+/* 航标岛在画布框里：长卷舞台左右各留 --page-x，岛贴着舞台左上 */
+.canvas-frame:has(> .scroll-stage) > .isl-nav {
+  left: calc(var(--page-x) + var(--isl-edge));
+}
+@container (max-width: 760px) {
+  .isl-btn.collapsible .isl-btn-label,
+  .collapsible-label {
+    display: none;
+  }
+  .isl-btn.collapsible {
+    padding: 0 8px;
+  }
+}

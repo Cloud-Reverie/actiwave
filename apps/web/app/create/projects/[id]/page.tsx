@@ -2,7 +2,6 @@
 import { ScrollBackdrop, ScrollThemeScope } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
-import Link from "next/link";
 
 /**
  * 作品结构画布 · 页面编排(画布栈栈底,ADR-017;ADR-060 改版)。
@@ -53,7 +52,10 @@ import {
   VarsListControls,
 } from "./canvas-panels";
 import { nodeTypes, structureEdgeTypes, type VarChipView } from "./canvas-parts";
-import { StageTitle } from "./graph/scroll-stage";
+import { ProgressIsland } from "./graph/scroll-stage";
+import { Island, IslandButton, IslandMenu, IslandSep, SaveStatus } from "@/components/canvas-island";
+import { ViewIsland } from "@/components/canvas-view-island";
+import { IslandIcon } from "@/components/icons";
 import {
   buildVarGroups,
   canvasPosKeyOf,
@@ -301,7 +303,7 @@ export default function ProjectCanvasPage() {
       const root = document.documentElement;
       root.style.setProperty("--vt-x", `${rect.left + rect.width / 2}px`);
       root.style.setProperty("--vt-y", `${rect.top + rect.height / 2}px`);
-      const activeBall = document.querySelector(".canvas-ball.active");
+      const activeBall = document.querySelector(".isl-nav .nav-current");
       if (activeBall) {
         const r = activeBall.getBoundingClientRect();
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
@@ -552,7 +554,6 @@ export default function ProjectCanvasPage() {
     return projectCanvasEdges(castEdgeRows, lineSlugs);
   }, [draft, castEdgeRows, lineSlugs]);
 
-  const [addOpen, setAddOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
   if (!id) return <p className="form-error">缺少作品 id</p>;
@@ -592,54 +593,38 @@ export default function ProjectCanvasPage() {
           <strong>{draft?.title ?? project.title}</strong>
         </div>
         <div className="canvas-bar-actions">
-          {/* 回上一级(作品列表 → 作品概览 → 作品结构);未保存修改由全局链接守卫确认 */}
-          <Link className="graph-btn" href={`/create/projects/${id}/overview`}>
-            ← 作品概览
-          </Link>
-          <div className="structure-add">
-            <button
-              type="button"
-              className="graph-btn"
-              aria-haspopup="menu"
-              aria-expanded={addOpen}
-              onClick={() => setAddOpen((o) => !o)}
-            >
-              ＋ 添加
-            </button>
-            {addOpen && (
-              <div className="structure-add-menu" role="menu" onMouseLeave={() => setAddOpen(false)}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAddOpen(false);
-                    openVarEdit(null);
-                  }}
-                >
-                  玩法变量
-                  <small>信任、线索、选择的后果</small>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAddOpen(false);
-                    openPanel("selection");
-                  }}
-                >
-                  主角与剧情线
-                  <small>开局可选的视角</small>
-                </button>
-              </div>
-            )}
-          </div>
           <button type="button" className="graph-btn primary" onClick={playDraft}>
-            ▶ 试玩草稿
+            <IslandIcon name="play" size={16} /> 试玩草稿
           </button>
         </div>
       </div>
-      {/* 画布栈悬浮球:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017) */}
-      <CanvasStackNav titles={{ project: draft?.title ?? project.title }} />
+      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      {/* 航标岛:必须在画布容器之外(转场组独立于 canvas-stage,ADR-017/071);栈底的后退回作品概览 */}
+      <CanvasStackNav
+        titles={{ project: draft?.title ?? project.title }}
+        trailing={
+          <IslandButton
+            className="isl-style"
+            collapsible
+            title="更换作品主题"
+            aria-label={`样式：${theme.name}`}
+            label={`样式 · ${theme.name}`}
+            onClick={() => {
+              if (dirty) {
+                setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
+                return;
+              }
+              vtRouter.push(`/create/projects/${id}/graph?style=1`);
+            }}
+          >
+            <span className="isl-swatches" aria-hidden>
+              {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+                <i key={i} style={{ background: c }} />
+              ))}
+            </span>
+          </IslandButton>
+        }
+      />
       {/* 作品主题全量档(ADR-053):没有主题按凌波渲染,与剧情长卷一致 */}
       <ScrollThemeScope theme={project.theme} className="graph-canvas scroll-stage structure-stage">
         <ReactFlowProvider>
@@ -673,55 +658,25 @@ export default function ProjectCanvasPage() {
             fitView
             fitViewOptions={{ padding: FIT_PADDING }}
           >
-            <Panel position="top-left">
-              <StageTitle
-                title={draft?.title ?? project.title}
-                label="作品结构"
-                themeName={theme.name}
-                swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
-                onStyle={() => {
-                  if (dirty) {
-                    setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
-                    return;
-                  }
-                  vtRouter.push(`/create/projects/${id}/graph?style=1`);
-                }}
-              />
-            </Panel>
             <Panel position="top-right">
-              <div className="graph-toolbar">
-                <button type="button" className="graph-btn" onClick={() => fitViewRef.current?.({ padding: FIT_PADDING, duration: 320 })}>
-                  适应画布
-                </button>
-                <button type="button" className="graph-btn" onClick={autoLayout}>
-                  自动布局
-                </button>
-                <button
-                  type="button"
-                  className={`graph-btn primary save one-line${contentDirty ? " attention" : ""}`}
-                  disabled={!contentDirty || saving}
-                  onClick={save}
-                >
-                  <span className="save-main">{saving ? "保存中…" : "保存"}</span>
-                  <span className="save-sub">{saving ? "…" : contentDirty ? "有改动" : "已保存"}</span>
-                </button>
-              </div>
+              <Island className="isl-edit" role="toolbar" aria-label="编辑">
+                <IslandMenu
+                  icon="plus"
+                  label="添加"
+                  ariaLabel="添加"
+                  collapsible
+                  items={[
+                    { key: "var", label: "玩法变量", note: "信任、线索、选择的后果", onSelect: () => openVarEdit(null) },
+                    { key: "cast", label: "主角与剧情线", note: "开局可选的视角", onSelect: () => openPanel("selection") },
+                  ]}
+                />
+                <IslandButton icon="layout" label="自动布局" collapsible title="恢复默认摆放" onClick={autoLayout} />
+                <IslandSep />
+                <SaveStatus dirty={Boolean(contentDirty)} saving={saving} collapsible dirtyText="有改动未保存" onSave={save} />
+              </Island>
             </Panel>
             <Panel position="bottom-center">
-              <div className="scroll-progress" role="group" aria-label="作品结构完整度">
-                <span className="scroll-progress-label">
-                  结构完整度 <strong>{percent}%</strong>
-                </span>
-                <span className="scroll-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-                  <span style={{ width: `${percent}%` }} />
-                </span>
-                {milestones.map(([text, done]) => (
-                  <span key={text} className={`scroll-milestone${done ? " done" : ""}`}>
-                    <span aria-hidden>{done ? "✓" : "○"}</span>
-                    {text}
-                  </span>
-                ))}
-              </div>
+              <ProgressIsland label="结构完整度" percent={percent} milestones={milestones} />
             </Panel>
             <Panel position="bottom-right">
               <div className="scroll-corner">
@@ -730,7 +685,7 @@ export default function ProjectCanvasPage() {
                     <header>
                       <strong>怎么用</strong>
                       <button type="button" onClick={() => setHelpOpen(false)} aria-label="关闭说明">
-                        ✕
+                        <IslandIcon name="close" size={16} />
                       </button>
                     </header>
                     <ul>
@@ -742,39 +697,13 @@ export default function ProjectCanvasPage() {
                     </ul>
                   </div>
                 )}
-                <div className="scroll-round-buttons">
-                  <button
-                    type="button"
-                    className={`scroll-round${helpOpen ? " active" : ""}`}
-                    aria-pressed={helpOpen}
-                    onClick={() => setHelpOpen((o) => !o)}
-                    title="使用说明"
-                  >
-                    <svg viewBox="0 0 20 20" aria-hidden>
-                      <circle cx="10" cy="10" r="7.5" />
-                      <path d="M10,9v5M10,6.2v.1" />
-                    </svg>
-                    <span>说明</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="scroll-round"
-                    onClick={() => fitViewRef.current?.({ nodes: [{ id: "hub" }], padding: 1.2, maxZoom: 1.1, duration: 320 })}
-                    title="把作品卡移到视口中央"
-                  >
-                    <svg viewBox="0 0 20 20" aria-hidden>
-                      <circle cx="10" cy="10" r="5" />
-                      <path d="M10,1.5v4M10,14.5v4M1.5,10h4M14.5,10h4" />
-                    </svg>
-                    <span>定位</span>
-                  </button>
-                  <button type="button" className="scroll-round primary" onClick={playDraft} title="试玩草稿(未保存的修改需先保存)">
-                    <svg viewBox="0 0 20 20" aria-hidden>
-                      <path d="M7,5l8,5l-8,5z" />
-                    </svg>
-                    <span>试玩</span>
-                  </button>
-                </div>
+                <ViewIsland
+                  onFit={() => fitViewRef.current?.({ padding: FIT_PADDING, duration: 320 })}
+                  onLocate={() => fitViewRef.current?.({ nodes: [{ id: "hub" }], padding: 1.2, maxZoom: 1.1, duration: 320 })}
+                  legendOpen={helpOpen}
+                  onLegend={() => setHelpOpen((o) => !o)}
+                  legendLabel="使用说明"
+                />
               </div>
             </Panel>
           </ReactFlow>
@@ -904,6 +833,7 @@ export default function ProjectCanvasPage() {
           </SideSheet>
         </ReactFlowProvider>
       </ScrollThemeScope>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,4 @@
 "use client";
-import { Select } from "@/components/select";
 import { useUnsavedChanges, confirmNavigation, confirmDiscardChanges } from "@/lib/unsaved-changes";
 import { useCoarsePointer, useFormFactor } from "@/lib/form-factor";
 import { OutlineView } from "./outline-view";
@@ -88,7 +87,9 @@ import { buildScrollModel, LAYER_GAP, SLOT_GAP, type ChoiceEdge } from "@actiwav
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
-import { Legend, OrphanPanel, ProgressBar, ReachPanel, RoundButtons, ScrollInspector, StageTitle, exitsOf, lineProgress } from "./scroll-stage";
+import { Legend, OrphanPanel, ProgressBar, ReachPanel, ScrollInspector, exitsOf, lineProgress } from "./scroll-stage";
+import { Island, IslandButton, IslandMenu, IslandSep, SaveStatus, type IslandMenuItem } from "@/components/canvas-island";
+import { ViewIsland } from "@/components/canvas-view-island";
 import { StylePanel, type PlayerPreviewInput, type PreviewView } from "./style-panel";
 import type { ThemeSpec } from "@actiwave/theme";
 import {
@@ -311,7 +312,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       const root = document.documentElement;
       root.style.setProperty("--vt-x", `${rect.left + rect.width / 2}px`);
       root.style.setProperty("--vt-y", `${rect.top + rect.height / 2}px`);
-      const activeBall = document.querySelector(".canvas-ball.active");
+      const activeBall = document.querySelector(".isl-nav .nav-current");
       if (activeBall) {
         const r = activeBall.getBoundingClientRect();
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
@@ -905,22 +906,6 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     };
     requestAnimationFrame(step);
   }, []);
-  const [layoutMenu, setLayoutMenu] = useState(false);
-  useEffect(() => {
-    if (!layoutMenu) return;
-    const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest(".graph-layout-menu-anchor")) setLayoutMenu(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLayoutMenu(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [layoutMenu]);
 
   // ---------- 结构编辑原语 ----------
 
@@ -1372,20 +1357,35 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       .map((n) => (n as { shot: string }).shot) ?? [],
   );
 
-  const lineSelect = (
-    <Select
-      value={activeLine}
-      ariaLabel="当前剧情线"
-      options={lines.map((l) => ({ value: l.slug, label: l.title }))}
-      onChange={async (slug) => {
-        if (await confirmNavigation())
-          vtRouter.push(
-            `/create/projects/${id}/graph?storyline=${encodeURIComponent(slug)}`,
-          );
-      }}
-    />
-  );
   const theme = project?.theme ?? DEFAULT_THEME;
+  const addItems: IslandMenuItem[] = [
+    { key: "shot", label: "分镜", icon: "shot", note: "新的一幕,接在任意分镜后面", onSelect: () => setSidePanel("shot") },
+    { key: "ending", label: "结局", icon: "ending", note: "剧情的终点", onSelect: () => setSidePanel("ending") },
+  ];
+  /** 当前线改名:替换航标岛里的当前层胶囊 */
+  const lineRenameEditor = (
+    <span className="isl-rename">
+      <input
+        autoFocus
+        value={lineRename ?? ""}
+        maxLength={200}
+        placeholder="剧情线名称"
+        aria-label="剧情线名称"
+        onChange={(e) => setLineRename(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commitLineRename();
+          if (e.key === "Escape") setLineRename(null);
+        }}
+      />
+      <IslandButton
+        primary
+        label={renameLine.isPending ? "…" : "保存"}
+        disabled={renameLine.isPending || !lineRename?.trim()}
+        onClick={commitLineRename}
+      />
+      <IslandButton label="取消" onClick={() => setLineRename(null)} />
+    </span>
+  );
   /** 窄画布:概览条与进度条收进右下角(圆按钮上方),不与左下的未接入、走不到提示抢底边 */
   const dockedBottom = stageSize !== null && stageSize.w < NARROW_STAGE;
   const focusNode = focusId ? graph?.nodes.find((n) => n.id === focusId) : undefined;
@@ -1427,29 +1427,39 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           <button
             className="graph-btn"
             type="button"
-            onClick={() => setSidePanel("shot")}
-          >
-            ＋ 分镜
-          </button>
-          <button
-            className="graph-btn"
-            type="button"
-            onClick={() => setSidePanel("ending")}
-          >
-            ＋ 结局
-          </button>
-          <button
-            className="graph-btn"
-            type="button"
             onClick={() => void openHistory()}
           >
             历史版本
           </button>
         </div>
       </div>
-      {/* 画布栈悬浮球:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
-          否则画布收缩会带着球一起跑,ADR-017) */}
-      <CanvasStackNav titles={{ project: project?.title ?? "作品" }} />
+      <div className="canvas-frame" data-stage={theme.mode === "dark" ? "night" : "day"}>
+      {/* 航标岛:必须在画布容器之外(DOM 与转场组都独立于 canvas-stage,
+          否则画布收缩会带着球一起跑,ADR-017/071) */}
+      <CanvasStackNav
+        titles={{ project: project?.title ?? "作品" }}
+        actions={[
+          { key: "rename", label: "重命名这条线", icon: "rename", onSelect: () => setLineRename(activeLineTitle) },
+          { key: "backdrop", label: "画卷背景", icon: "image", onSelect: () => setSidePanel("backdrop") },
+        ]}
+        editor={lineRename === null ? undefined : lineRenameEditor}
+        trailing={
+          <IslandButton
+            className="isl-style"
+            collapsible
+            title="更换作品主题"
+            aria-label={`样式：${theme.name}`}
+            label={`样式 · ${theme.name}`}
+            onClick={() => setStyleOpen(true)}
+          >
+            <span className="isl-swatches" aria-hidden>
+              {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+                <i key={i} style={{ background: c }} />
+              ))}
+            </span>
+          </IslandButton>
+        }
+      />
       {graph ? (
         <ScrollThemeScope
           theme={theme}
@@ -1492,136 +1502,51 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
             >
               <Panel position="top-right">
                 <div className="graph-toolbar-col">
-                  <div className="graph-toolbar">
-                    <button type="button" className="graph-btn" onClick={() => locate(null)} title="整张图放进画布">
-                      适应画布
-                    </button>
-                    <div className="graph-layout-menu-anchor">
-                      <button
-                        type="button"
-                        className={`graph-btn${layoutMenu ? " active" : ""}`}
-                        aria-haspopup="menu"
-                        aria-expanded={layoutMenu}
-                        onClick={() => setLayoutMenu((o) => !o)}
-                      >
-                        自动布局 ▾
-                      </button>
-                      {layoutMenu && (
-                        <div className="graph-layout-menu" role="menu" aria-label="自动布局">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setLayoutMenu(false);
-                              autoLayout("rows");
-                            }}
-                          >
-                            <strong>只整理上下</strong>
-                            <small>每个分镜留在现在的列，只重排上下位置</small>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setLayoutMenu(false);
-                              autoLayout("all");
-                            }}
-                          >
-                            <strong>全部重排</strong>
-                            <small>列与上下都按剧情顺序重排，手动挪过的列会被覆盖；点「保存」前可刷新放弃</small>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className={`graph-btn primary save${dirty || layoutDirty ? " attention" : ""}`}
-                      disabled={(!dirty && !layoutDirty) || saving}
-                      onClick={save}
-                    >
-                      <span className="save-main">
-                        {saving ? "保存中…" : "保存"}
-                      </span>
-                      <span className="save-sub">
-                        {saving ? "…" : dirty ? "结构未存" : "结构已存"}
-                      </span>
-                      <span className="save-sub">
-                        {saving ? "…" : layoutDirty ? "布局未存" : "布局已存"}
-                      </span>
-                    </button>
-                  </div>
-                  {/* 当前剧情流名 chip(内联改名入口;置于工具条下方,用户拍板) */}
-                  <div className="graph-line-chip">
-                    {lineRename === null ? (
-                      <>
-                        <span className="graph-line-name" title="当前剧情流">
-                          🧭 {activeLineTitle}
-                        </span>
-                        <button
-                          type="button"
-                          className="graph-btn"
-                          title="重命名剧情流"
-                          disabled={renameLine.isPending}
-                          onClick={() => setLineRename(activeLineTitle)}
-                        >
-                          ✏️ 改名
-                        </button>
-                        <button
-                          type="button"
-                          className="graph-btn"
-                          title="剧情回廊的底图:玩家在回廊里看到的这条线的画卷背景"
-                          onClick={() => setSidePanel("backdrop")}
-                        >
-                          🖼 画卷背景
-                        </button>
-                        <button
-                          type="button"
-                          className={`graph-btn${sidePanel === "chapters" ? " active" : ""}`}
-                          aria-pressed={sidePanel === "chapters"}
-                          title="作品的章节:各条线共用,在这里分章、写章节结算"
-                          onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
-                        >
-                          📑 章节
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <input
-                          autoFocus
-                          value={lineRename}
-                          maxLength={200}
-                          placeholder="剧情流名称"
-                          onChange={(e) => setLineRename(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitLineRename();
-                            if (e.key === "Escape") setLineRename(null);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="graph-btn primary"
-                          disabled={renameLine.isPending || !lineRename.trim()}
-                          onClick={commitLineRename}
-                        >
-                          {renameLine.isPending ? "…" : "保存"}
-                        </button>
-                        <button
-                          type="button"
-                          className="graph-btn"
-                          onClick={() => setLineRename(null)}
-                        >
-                          取消
-                        </button>
-                      </>
-                    )}
-                    {renameLine.error && (
-                      <span className="form-error">
-                        {renameLine.error instanceof Error
-                          ? renameLine.error.message
-                          : "改名失败,请重试"}
-                      </span>
-                    )}
-                  </div>
+                  <Island className="isl-edit" role="toolbar" aria-label="编辑">
+                    <IslandMenu icon="plus" label="添加" ariaLabel="添加" collapsible items={addItems} />
+                    <IslandMenu
+                      icon="layout"
+                      label="自动布局"
+                      ariaLabel="自动布局"
+                      collapsible
+                      items={[
+                        {
+                          key: "rows",
+                          label: "只整理上下",
+                          note: "每个分镜留在现在的列，只重排上下位置",
+                          onSelect: () => autoLayout("rows"),
+                        },
+                        {
+                          key: "all",
+                          label: "全部重排",
+                          note: "列与上下都按剧情顺序重排，手动挪过的列会被覆盖；点「保存」前可刷新放弃",
+                          onSelect: () => autoLayout("all"),
+                        },
+                      ]}
+                    />
+                    <IslandButton
+                      icon="chapter"
+                      label="章节"
+                      collapsible
+                      aria-label="章节"
+                      aria-pressed={sidePanel === "chapters"}
+                      title="作品的章节:各条线共用,在这里分章、写章节结算"
+                      onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
+                    />
+                    <IslandSep />
+                    <SaveStatus
+                      dirty={dirty || layoutDirty}
+                      saving={saving}
+                      collapsible
+                      dirtyText={dirty && layoutDirty ? "结构与布局未保存" : dirty ? "结构未保存" : "布局未保存"}
+                      onSave={save}
+                    />
+                  </Island>
+                  {renameLine.error && (
+                    <span className="form-error">
+                      {renameLine.error instanceof Error ? renameLine.error.message : "改名失败,请重试"}
+                    </span>
+                  )}
                   {focusNode && focusNode.kind !== "start" && sidePanel === null && (
                     <ScrollInspector
                       key={focusNode.id}
@@ -1645,16 +1570,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                 </div>
               </Panel>
               <Panel position="top-left">
-                <StageTitle
-                  title={project?.title ?? "剧情分支"}
-                  lineTitle={activeLineTitle}
-                  themeName={theme.name}
-                  swatches={[theme.palette.primary, theme.palette.exit, theme.palette.accent]}
-                  lineSwitch={lineSelect}
-                  onStyle={() => setStyleOpen(true)}
-                />
                 {chapters.length > 0 && (
-                  <div className="chapter-chips" role="group" aria-label="只看本章">
+                  <div className="isl chapter-chips" role="group" aria-label="只看本章">
                     <span>只看本章</span>
                     {chapterChips(chapters, chapterAssign).map((chip) => (
                       <button
@@ -1706,11 +1623,11 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                           <ProgressBar progress={lineProgress(graph, shots, scrollModel)} />
                         </div>
                       )}
-                      <RoundButtons
+                      <ViewIsland
+                        onFit={() => locate(null)}
+                        onLocate={() => locate(focusId)}
                         legendOpen={legendOpen}
                         onLegend={() => setLegendOpen((o) => !o)}
-                        onLocate={() => locate(focusId)}
-                        onList={() => setViewChoice("outline")}
                       />
                     </div>
                   </Panel>
@@ -1763,6 +1680,9 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   choiceLines={data?.choiceLines}
                 />
                 <div className="outline-savebar">
+                  <div className="isl-outline-add" data-stage="day">
+                    <IslandMenu icon="plus" label="添加" ariaLabel="添加" direction="up" align="start" items={addItems} />
+                  </div>
                   <span>{dirty ? "有未保存的结构修改" : "结构已保存"}</span>
                   {dirty && (
                     <button type="button" className="graph-btn" onClick={discard}>
@@ -1983,7 +1903,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           <div className="graph-empty">
             <h3>还没有分支图</h3>
             <p className="hint">
-              从 start 节点开始,用「+ 分镜 / + 结局」搭建剧情流。
+              从开始点出发,用右上角的「添加」搭建剧情流。
             </p>
             <button
               type="button"
@@ -1995,6 +1915,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -73,9 +73,6 @@
     min-height: 52px;
     padding: 6px 14px;
   }
-  .graph-page:has(> .canvas-workspace-bar) > .canvas-stack-nav {
-    top: 64px;
-  }
   .canvas-workspace-bar .eyebrow {
     display: none;
   }
