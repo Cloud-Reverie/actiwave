@@ -674,10 +674,6 @@
     color: var(--action);
     font-weight: 700;
   }
-  /* 有底部标签时,页内的模块标签行与侧栏里的「当前作品」重复,收起 */
-  .admin-shell:has(> .project-tabbar) .project-tabs {
-    display: none;
-  }
   /* 资产入口让到标签栏上方 */
   .site-frame:has(.project-tabbar) ~ .asset-dock-host .asset-dock-tab,
   body:has(.project-tabbar) .asset-dock-tab {
@@ -982,5 +978,16 @@
 @media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
   .graph-hint {
     display: none;
+  }
+}
+
+/* 页内的模块标签行与侧栏「当前作品」重复:侧栏在场时收起。
+   只在侧栏收进抽屉的手机横屏显示;手机竖屏由底部标签栏代替。 */
+.project-tabs {
+  display: none;
+}
+@media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  .project-tabs {
+    display: flex;
   }
 }
