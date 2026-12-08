@@ -279,7 +279,7 @@ test("browser Back preserves dirty edits and header menu closes on Escape", asyn
 }) => {
   await goto(page, `/create/projects/${project}/overview`);
   await page
-    .locator(".project-tabs")
+    .locator(".admin-sidebar")
     .getByRole("link", { name: "人物与场景", exact: true })
     .click();
   await page.getByRole("button", { name: "编辑档案", exact: true }).click();

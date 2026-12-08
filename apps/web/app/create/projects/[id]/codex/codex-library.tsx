@@ -5,9 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { useCreatorCodexAppearances } from "@actiwave/api/react";
-import { CanvasStackNav } from "@/components/canvas-stack";
 import { appearancesOf, coOccurring } from "@/lib/codex-relations";
-import { useFormFactor } from "@/lib/form-factor";
 import { MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { ProjectNavigation } from "@/components/project-navigation";
 import {
@@ -40,7 +38,6 @@ export function CodexLibrary({
   onCreate: () => void;
 }) {
   const search = useSearchParams();
-  const phone = useFormFactor() === "phone";
   const type = (search.get("type") ?? "character") as keyof typeof labels;
   const activeType = type in labels ? type : "character";
   const [q, setQ] = useState("");
@@ -65,9 +62,6 @@ export function CodexLibrary({
     : [];
   return (
     <div className="codex-library">
-      <div className="stack-page-nav">
-        <CanvasStackNav variant="inline" compact={phone} />
-      </div>
       <div className="editor-page-heading">
         <div>
           <div className="eyebrow">THE PEOPLE & PLACES OF YOUR STORY</div>
