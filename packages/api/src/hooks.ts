@@ -1,5 +1,7 @@
 import { useRef } from "react";
 import {
+  keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -47,14 +49,17 @@ export function useMe(enabled = true) {
 /**
  * 自查单条路径权限(ADR-012):页面守卫与菜单显隐共用,
  * 同 path+method 共享缓存,策略变更后至多 staleTime 内收敛。
+ * keepPrevious:path 变了、新结果还没回来时先沿用上一条路径的结论(isPlaceholderData 为 true),
+ * 页面守卫用它避免每切一次页面就把整个壳换成加载态(P-124)。
  */
-export function useCan(path: string, enabled = true) {
+export function useCan(path: string, enabled = true, options: { keepPrevious?: boolean } = {}) {
   return useQuery({
     queryKey: ["can", path],
     queryFn: () => api.can(path),
     enabled: enabled && path.length > 0,
     retry: false,
     staleTime: 60_000,
+    ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
 }
 
@@ -255,16 +260,47 @@ export function useCreatorProjects(page: number, pageSize: number, filters:Pick<
   });
 }
 
+/**
+ * 作品内各页首屏要等的查询(键 + 取数),hook 与预取共用一份,保证预取写进的正是页面要读的缓存。
+ * 只放键与取数;enabled、轮询、聚焦重取等观察者选项留在各 hook 里。
+ */
+export const creatorProjectQueries = {
+  project: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id], queryFn: () => api.creatorProject(id) }),
+  overview: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "overview"], queryFn: () => api.creatorOverview(id) }),
+  graph: (id: string, storyline?: string) =>
+    queryOptions({
+      queryKey: [...creatorProjectsQueryRoot, id, "graph", storyline ?? "main"],
+      queryFn: () => api.creatorProjectGraph(id, storyline),
+    }),
+  storylines: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "storylines"], queryFn: () => api.creatorStorylines(id) }),
+  variableUsage: (id: string) =>
+    queryOptions({
+      queryKey: [...creatorProjectsQueryRoot, id, "variable-usage"],
+      queryFn: () => api.creatorVariableUsage(id),
+    }),
+  codex: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "codex"], queryFn: () => api.creatorCodexList(id) }),
+  codexAppearances: (id: string) =>
+    queryOptions({
+      queryKey: [...creatorProjectsQueryRoot, id, "codex-appearances"],
+      queryFn: () => api.creatorCodexAppearances(id),
+    }),
+  frameWall: (id: string) =>
+    queryOptions({ queryKey: [...creatorProjectsQueryRoot, id, "frame-wall"], queryFn: () => api.creatorFrameWall(id) }),
+};
+
 export function useCreatorOverview(id:string) {
-  return useQuery({queryKey:[...creatorProjectsQueryRoot,id,"overview"],queryFn:()=>api.creatorOverview(id),enabled:Boolean(id)});
+  return useQuery({ ...creatorProjectQueries.overview(id), enabled: Boolean(id) });
 }
 
 /** 作品详情:画布化后是编辑器(premise/style/variables 就地编辑),
  *  与 graph hook 同款关聚焦自动重取——后台 refetch 会静默覆盖未保存编辑。 */
 export function useCreatorProject(id: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id],
-    queryFn: () => api.creatorProject(id),
+    ...creatorProjectQueries.project(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -275,8 +311,7 @@ export function useCreatorProject(id: string) {
  *  未保存的编辑(要看最新数据刷新页面或点「放弃」)。 */
 export function useCreatorProjectGraph(id: string, storyline?: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "graph", storyline ?? "main"],
-    queryFn: () => api.creatorProjectGraph(id, storyline),
+    ...creatorProjectQueries.graph(id, storyline),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -285,8 +320,7 @@ export function useCreatorProjectGraph(id: string, storyline?: string) {
 /** 剧情流列表 + 选角卡(ADR-028;编辑器防聚焦覆盖同 graph)。 */
 export function useCreatorStorylines(id: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "storylines"],
-    queryFn: () => api.creatorStorylines(id),
+    ...creatorProjectQueries.storylines(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -408,8 +442,7 @@ export function useProjectExports(id: string, enabled = true) {
 /** 变量引用计数(作品画布变量卡徽标;编辑器同款防聚焦覆盖)。 */
 export function useCreatorVariableUsage(id: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "variable-usage"],
-    queryFn: () => api.creatorVariableUsage(id),
+    ...creatorProjectQueries.variableUsage(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -418,8 +451,7 @@ export function useCreatorVariableUsage(id: string) {
 /** 设定集关系数据(人物与场景详情的出场 / 常同场;只读派生,不与编辑态冲突)。 */
 export function useCreatorCodexAppearances(id: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "codex-appearances"],
-    queryFn: () => api.creatorCodexAppearances(id),
+    ...creatorProjectQueries.codexAppearances(id),
     enabled: id.length > 0,
   });
 }
@@ -427,8 +459,7 @@ export function useCreatorCodexAppearances(id: string) {
 /** 设定集实体卡列表(设定集画布;同款关聚焦防覆盖)。 */
 export function useCreatorCodex(id: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "codex"],
-    queryFn: () => api.creatorCodexList(id),
+    ...creatorProjectQueries.codex(id),
     enabled: id.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -534,8 +565,7 @@ export function useCreatorAssetVideo(projectId: string) {
 /** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
 export function useCreatorFrameWall(projectId: string) {
   return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"],
-    queryFn: () => api.creatorFrameWall(projectId),
+    ...creatorProjectQueries.frameWall(projectId),
     enabled: projectId.length > 0,
     refetchOnWindowFocus: false,
     refetchInterval: (q) => {

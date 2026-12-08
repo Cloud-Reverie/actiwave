@@ -14,6 +14,8 @@ export interface SidebarItem {
   matchPrefix: string;
   live: boolean;
   icon: ReactNode;
+  /** 用户表现出要去这一项(移上、聚焦、按下)时调用,用来预取目标页的数据 */
+  onIntent?: () => void;
 }
 export function SidebarShell({
   areaName,
@@ -120,6 +122,9 @@ export function SidebarShell({
         key={item.matchPrefix}
         href={item.href}
         onClick={() => setMobileOpen(false)}
+        onPointerEnter={item.onIntent}
+        onFocus={item.onIntent}
+        onTouchStart={item.onIntent}
         className={`admin-menu-item${item.matchPrefix === active ? " active" : ""}`}
         aria-current={item.matchPrefix === active ? "page" : undefined}
         title={item.label}

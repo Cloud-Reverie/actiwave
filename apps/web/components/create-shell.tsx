@@ -10,6 +10,7 @@ import { SurfaceProvider } from "./surface";
 import { CreateSidebar } from "@/components/create-sidebar";
 import { ProjectTabBar } from "./project-tabbar";
 import { useWorkTheme } from "./work-theme";
+import { useIdlePrefetchProject } from "@/lib/project-prefetch";
 
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
@@ -20,6 +21,8 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
   useLongPressContextMenu(mainRef, coarse && canvasRoute);
   const workTheme = useWorkTheme(pathname);
+  // 作品内切页面时内容直接用缓存画出来,不整块换成加载态(见 lib/project-prefetch.ts)
+  useIdlePrefetchProject(projectIdFromPath(pathname));
   if (isImmersivePath(pathname)) return <>{children}</>;
   // 平台层永远浅色（ADR-053）：剧情长卷的舞台内部另用内容层变量
   const surface = "workbench";
