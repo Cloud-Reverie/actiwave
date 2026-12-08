@@ -1,71 +1,47 @@
 "use client";
 
 /**
- * 画布栈导航(ADR-017 框架):作品 → 分支图 → 分镜 的层级画布,左上角悬浮球可视化。
- * 关键设计:**栈是 URL 的函数**——层级已编码在路由里(/graph/shot/x ⊃ /graph ⊃ /project/id),
- * 无需独立栈状态:当前 URL 推导栈,点球=导航,刷新/分享可无损重建。
- * 左→右:圆形后退(pop 到父画布)+ 每层一个悬浮球,当前层高亮。
+ * 画布栈导航（ADR-017，ADR-071 改为「航标岛」）：作品结构 → 剧情分支 → 分镜 的层级画布。
+ * 关键设计：**栈是 URL 的函数**——层级已编码在路由里（/graph/shot/x ⊃ /graph ⊃ /project/id），
+ * 无需独立栈状态：当前 URL 推导栈，点球=导航，刷新/分享可无损重建。
+ * 航标岛从左到右：后退 | 祖先球 - - 当前层胶囊（▾ 切换同级） | 航线图（整棵画布树 + 最近）。
+ * 「最近」只是快捷入口，不参与栈推导。
  */
-import { usePathname, useRouter } from "next/navigation";
-import { confirmNavigation } from "@/lib/unsaved-changes";
-import { useCallback } from "react";
+import { useCreatorStorylines } from "@actiwave/api/react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTransitionRouter } from "next-view-transitions";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { confirmNavigation } from "@/lib/unsaved-changes";
+import { IslandButton, IslandSep, useDismiss } from "./canvas-island";
+import { IslandIcon, type IslandIconName } from "./icons";
 
-export type CanvasKind = "project" | "codex" | "graph" | "shot";
+import {
+  LAYER,
+  deriveCanvasStack,
+  pushRecent,
+  recentKey,
+  recentOthers,
+  type CanvasKind,
+  type RecentEntry,
+} from "@/lib/canvas-stack-path";
 
-/** 画布四境(ADR-037 §6):创作过程即「凌波逐浪,梦起千章」的生长曲线。
- *  微澜=设定集(纯浪青)→ 波涛=剧情流(浪青→梦紫)→ 潮头=分镜(月金点睛);发布=千章在发布弹层。 */
-const REALM: Record<CanvasKind, { name: string; sub: string } | null> = {
-  project: null,
-  codex: { name: "微澜", sub: "设定集" },
-  graph: { name: "波涛", sub: "剧情流" },
-  shot: { name: "潮头", sub: "分镜" },
-};
+export { deriveCanvasStack, type CanvasKind, type CanvasLayer } from "@/lib/canvas-stack-path";
 
-export interface CanvasLayer {
-  kind: CanvasKind;
-  url: string; // 目标路由(点球/后退导航到这里)
-  label: string; // 悬浮球 title
+function readRecent(projectId: string): RecentEntry[] {
+  try {
+    const raw = window.sessionStorage.getItem(recentKey(projectId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((e): e is RecentEntry => typeof e?.href === "string" && typeof e?.label === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
-/** 从路径推导画布栈(仅在沉浸画布路由下非空;栈底是作品层) */
-export function deriveCanvasStack(pathname: string): {
-  layers: CanvasLayer[];
-  depth: number;
-} {
-  // /create/projects/{id}[/graph[/shot/{shotId}] | /codex]
-  const m = pathname.match(
-    /^\/create\/projects\/([^/]+)(\/graph|\/codex)?(\/shot\/([^/]+))?\/?$/,
-  );
-  if (!m) return { layers: [], depth: -1 };
-  const projectId = m[1]!;
-  const branch = m[2]; // "/graph" | "/codex" | undefined
-  const shotId = m[4];
-  const layers: CanvasLayer[] = [
-    { kind: "project", url: `/create/projects/${projectId}`, label: "作品" },
-  ];
-  if (branch === "/codex")
-    layers.push({
-      kind: "codex",
-      url: `/create/projects/${projectId}/codex`,
-      label: "设定集",
-    });
-  if (branch === "/graph")
-    layers.push({
-      kind: "graph",
-      url: `/create/projects/${projectId}/graph`,
-      label: "剧情流",
-    });
-  if (shotId)
-    layers.push({
-      kind: "shot",
-      url: `/create/projects/${projectId}/graph/shot/${shotId}`,
-      label: "分镜",
-    });
-  return { layers, depth: layers.length - 1 };
-}
+// ---------- 转场坐标 ----------
 
-/** 写转场坐标对:expand 起点(--vt-x/y)与 collapse 终点(--vt-cx/cy),屏幕像素 */
+/** 写转场坐标对：expand 起点（--vt-x/y）与 collapse 终点（--vt-cx/cy），屏幕像素 */
 function setTransitionPoints(
   expand?: { x: number; y: number } | null,
   collapse?: { x: number; y: number } | null,
@@ -86,22 +62,63 @@ const centerOf = (el: Element) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 };
 
-/** 左上角悬浮球导航;画布栈每一层都渲染(含栈底作品画布)。
- *  转场方向感:离开的画布收进「后退球」,进入的画布从「目标层的球」扩散出来。 */
+/** 当前层胶囊的屏幕中心：下钻时旧画布收进这里 */
+export function currentLayerCenter(): { x: number; y: number } | null {
+  const el = document.querySelector(".isl-nav .nav-current");
+  return el ? centerOf(el) : null;
+}
+
+export interface NavAction {
+  key: string;
+  label: string;
+  icon?: IslandIconName;
+  onSelect: () => void;
+}
+
+/**
+ * 航标岛。每个画布栈页面渲染一次。
+ * - actions：当前层胶囊 ▾ 菜单里的操作（如剧情分支的「改名」「画卷背景」）
+ * - editor：给了就替换当前层胶囊（如改名输入框）
+ * - trailing：岛尾部的附加控件（如「样式」按钮）
+ * - variant="inline"：非画布页面放进页头
+ */
 export function CanvasStackNav({
   titles,
+  actions,
+  editor,
+  trailing,
+  variant = "float",
 }: {
   titles?: Partial<Record<CanvasKind, string>>;
+  actions?: NavAction[];
+  editor?: ReactNode;
+  trailing?: ReactNode;
+  variant?: "float" | "inline";
 }) {
   const pathname = usePathname() ?? "";
+  const search = useSearchParams();
   const router = useTransitionRouter();
   const { layers, depth } = deriveCanvasStack(pathname);
+  const base = layers[0]?.url ?? "";
+  const projectId = base.split("/").pop() ?? "";
+  const { data: storylinesView } = useCreatorStorylines(projectId);
+  const lines = storylinesView?.storylines ?? [];
+  const lineSlug = search?.get("storyline") ?? lines[0]?.slug ?? null;
+  const lineTitle = lines.find((l) => l.slug === lineSlug)?.title ?? null;
 
-  // 栈底(作品结构)的后退 = 离开画布栈,回上一级「作品概览」(作品列表 → 概览 → 结构)
+  /** 每层胶囊/球上的副标题：剧情分支=当前线，分镜=分镜名 */
+  const subOf = (kind: CanvasKind) =>
+    kind === "graph" ? lineTitle ?? undefined : kind === "shot" ? titles?.shot : undefined;
+  const fullName = (kind: CanvasKind) => {
+    const sub = subOf(kind);
+    return sub ? `${LAYER[kind].name} · ${sub}` : LAYER[kind].name;
+  };
+
+  // 栈底（作品结构）的后退 = 离开画布栈，回上一级「作品概览」（作品列表 → 概览 → 结构）
   const parent =
     depth >= 1
-      ? layers[depth - 1]!
-      : { url: `${layers[0]?.url}/overview`, label: "作品概览" };
+      ? { url: layers[depth - 1]!.url, label: fullName(layers[depth - 1]!.kind) }
+      : { url: `${base}/overview`, label: "作品概览" };
 
   const go = useCallback(
     async (
@@ -114,80 +131,286 @@ export function CanvasStackNav({
       if (!(await confirmNavigation())) return;
       setTransitionPoints(points.expand, points.collapse);
       const target = new URL(url, window.location.origin);
-      const storyline = new URLSearchParams(window.location.search).get(
-        "storyline",
-      );
-      if (target.pathname.endsWith("/graph") && storyline)
+      const storyline = new URLSearchParams(window.location.search).get("storyline");
+      if (target.pathname.endsWith("/graph") && storyline && !target.searchParams.has("storyline"))
         target.searchParams.set("storyline", storyline);
       router.push(target.pathname + target.search);
     },
     [router],
   );
 
-  if (depth < 0) return null;
+  // 记最近
+  const current = layers[depth];
+  const currentHref = current
+    ? current.kind === "graph" && lineSlug
+      ? `${current.url}?storyline=${encodeURIComponent(lineSlug)}`
+      : current.url
+    : "";
+  const currentLabel = current ? fullName(current.kind) : "";
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  useEffect(() => {
+    if (!projectId || !currentHref) return;
+    const next = pushRecent(readRecent(projectId), { href: currentHref, label: currentLabel });
+    try {
+      window.sessionStorage.setItem(recentKey(projectId), JSON.stringify(next));
+    } catch {
+      /* 隐私模式写不进去就不记 */
+    }
+    setRecent(next);
+  }, [projectId, currentHref, currentLabel]);
+
+  // 当前层胶囊菜单（同级切换 + 本层操作）与航线图
+  const [menu, setMenu] = useState<"pill" | "tree" | null>(null);
+  const anchor = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const treeRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setMenu(null), []);
+  useDismiss(menu !== null, close, anchor, menu === "tree" ? treeRef : pillRef);
+  useEffect(() => {
+    if (menu) anchor.current?.querySelector<HTMLButtonElement>(".isl-menu [role=menuitem]:not(:disabled)")?.focus();
+  }, [menu]);
+
+  if (depth < 0 || !current) return null;
+
+  const siblings = current.kind === "graph" && lines.length > 1 ? lines : [];
+  const hasMenu = siblings.length > 0 || (actions?.length ?? 0) > 0;
+  const pillCenter = () => currentLayerCenter();
+  const jump = (href: string) => {
+    setMenu(null);
+    void go(href, { collapse: pillCenter() });
+  };
+
+  const pillInner = (
+    <>
+      <IslandIcon name={LAYER[current.kind].icon} size={15} />
+      <span>
+        {LAYER[current.kind].name}
+        {subOf(current.kind) && <em>{subOf(current.kind)}</em>}
+      </span>
+    </>
+  );
+
   return (
-    <div className="canvas-stack-nav">
-      <button
-        type="button"
-        className="canvas-ball back"
+    <nav
+      ref={anchor}
+      className={`isl isl-nav${variant === "inline" ? " inline" : ""}`}
+      aria-label="画布层级"
+    >
+      <IslandButton
+        icon="back"
         aria-label={`返回${parent.label}`}
-        title={`返回${parent.label}`}
-        onClick={(e) =>
-          go(parent.url, {
-            collapse: centerOf(e.currentTarget), // 当前画布收进后退球
-            expand: document.querySelector(
-              `.canvas-ball[data-layer="${depth - 1}"]`,
-            )
-              ? centerOf(
-                  document.querySelector(
-                    `.canvas-ball[data-layer="${depth - 1}"]`,
-                  )!,
-                )
-              : centerOf(e.currentTarget), // 前一画布从它自己的球扩散
-          })
-        }
-      >
-        ←
-      </button>
-      {layers.map((layer, i) => (
-        <button
-          key={layer.url}
-          type="button"
-          data-layer={i}
-          data-kind={layer.kind}
-          className={`canvas-ball${i === depth ? " active" : ""}`}
-          aria-label={titles?.[layer.kind] ?? layer.label}
-          title={titles?.[layer.kind] ?? layer.label}
-          onClick={(e) => {
-            if (i === depth) return;
-            go(layer.url, {
-              expand: centerOf(e.currentTarget), // 进入的画布从被点球扩散
-              collapse: centerOf(
-                document.querySelector(
-                  '.canvas-ball[data-layer="' + depth + '"]',
-                ) ?? e.currentTarget,
-              ), // 当前画布收进自己的球
-            });
-          }}
-        >
-          {layer.kind === "project"
-            ? "作"
-            : layer.kind === "codex"
-              ? "设"
-              : layer.kind === "graph"
-                ? "剧"
-                : "镜"}
-        </button>
-      ))}
-      {REALM[layers[depth]!.kind] ? (
-        <span
-          className={`canvas-realm realm-${layers[depth]!.kind}`}
-          aria-hidden
-        >
-          {REALM[layers[depth]!.kind]!.name}
-          <em>{REALM[layers[depth]!.kind]!.sub}</em>
+        onClick={(e) => {
+          const prevBall = document.querySelector(`.isl-ball[data-layer="${depth - 1}"]`);
+          void go(parent.url, {
+            collapse: centerOf(e.currentTarget), // 当前画布收进后退键
+            expand: centerOf(prevBall ?? e.currentTarget), // 前一画布从它自己的球扩散
+          });
+        }}
+      />
+      <IslandSep />
+      {layers.slice(0, depth).map((layer, i) => (
+        <span key={layer.url} style={{ display: "contents" }}>
+          <button
+            type="button"
+            className="isl-ball"
+            data-layer={i}
+            data-kind={layer.kind}
+            aria-label={fullName(layer.kind)}
+            title={fullName(layer.kind)}
+            onClick={(e) =>
+              void go(layer.url, {
+                expand: centerOf(e.currentTarget), // 进入的画布从被点球扩散
+                collapse: pillCenter(), // 当前画布收进自己的胶囊
+              })
+            }
+          >
+            <IslandIcon name={LAYER[layer.kind].icon} size={15} />
+          </button>
+          <span className="isl-route" aria-hidden />
         </span>
-      ) : null}
+      ))}
+      {editor ??
+        (hasMenu ? (
+          <span className="isl-anchor">
+            <button
+              ref={pillRef}
+              type="button"
+              className="isl-pill nav-current"
+              data-layer={depth}
+              data-kind={current.kind}
+              aria-current="page"
+              aria-haspopup="menu"
+              aria-expanded={menu === "pill"}
+              title={current.kind === "graph" ? "切换剧情线、改名" : undefined}
+              onClick={() => setMenu((m) => (m === "pill" ? null : "pill"))}
+            >
+              {pillInner}
+              <IslandIcon name="chevron" size={14} className="isl-chev" />
+            </button>
+            {menu === "pill" && (
+              <div className="isl-menu align-start dir-down" role="menu" aria-label={`${LAYER[current.kind].name}菜单`}>
+                {siblings.length > 0 && <div className="isl-menu-heading">切换剧情线</div>}
+                {siblings.map((l) => (
+                  <button
+                    key={l.slug}
+                    type="button"
+                    role="menuitem"
+                    className={l.slug === lineSlug ? "current" : undefined}
+                    aria-current={l.slug === lineSlug ? "true" : undefined}
+                    onClick={() => {
+                      if (l.slug === lineSlug) return setMenu(null);
+                      jump(`${base}/graph?storyline=${encodeURIComponent(l.slug)}`);
+                    }}
+                  >
+                    <IslandIcon name="graph" />
+                    <span>
+                      <strong>{l.title}</strong>
+                    </span>
+                    {l.slug === lineSlug && <IslandIcon name="check" className="isl-menu-check" />}
+                  </button>
+                ))}
+                {siblings.length > 0 && (actions?.length ?? 0) > 0 && <div className="isl-menu-sep" />}
+                {actions?.map((a) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null);
+                      a.onSelect();
+                    }}
+                  >
+                    {a.icon && <IslandIcon name={a.icon} />}
+                    <span>
+                      <strong>{a.label}</strong>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+        ) : (
+          <span
+            className="isl-pill nav-current"
+            data-layer={depth}
+            data-kind={current.kind}
+            aria-current="page"
+            title={currentLabel}
+          >
+            {pillInner}
+          </span>
+        ))}
+      <span className="isl-anchor">
+        <IslandButton
+          ref={treeRef}
+          icon="tree"
+          className="small"
+          aria-label="航线图：整部作品的画布"
+          aria-haspopup="menu"
+          aria-expanded={menu === "tree"}
+          on={menu === "tree"}
+          onClick={() => setMenu((m) => (m === "tree" ? null : "tree"))}
+        />
+        {menu === "tree" && (
+          <CanvasTree
+            base={base}
+            lines={lines}
+            current={{ kind: current.kind, line: lineSlug }}
+            recent={recentOthers(recent, currentHref)}
+            onJump={jump}
+          />
+        )}
+      </span>
+      {trailing && (
+        <>
+          <IslandSep />
+          {trailing}
+        </>
+      )}
+    </nav>
+  );
+}
+
+/** 航线图：整部作品的画布树，顶部一行「最近」 */
+function CanvasTree({
+  base,
+  lines,
+  current,
+  recent,
+  onJump,
+}: {
+  base: string;
+  lines: { slug: string; title: string }[];
+  current: { kind: CanvasKind; line: string | null };
+  recent: RecentEntry[];
+  onJump: (href: string) => void;
+}) {
+  const item = (key: string, href: string, icon: IslandIconName, label: string, isCurrent: boolean, depth: number) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      className={`depth-${depth}${isCurrent ? " current" : ""}`}
+      aria-current={isCurrent ? "page" : undefined}
+      onClick={() => (isCurrent ? undefined : onJump(href))}
+    >
+      <IslandIcon name={icon} />
+      <span>
+        <strong>{label}</strong>
+      </span>
+      {isCurrent && <IslandIcon name="check" className="isl-menu-check" />}
+    </button>
+  );
+  const inGraph = current.kind === "graph";
+  return (
+    <div className="isl-menu isl-tree align-start dir-down" role="menu" aria-label="航线图">
+      {recent.length > 0 && (
+        <>
+          <div className="isl-menu-heading">最近</div>
+          <div className="isl-tree-recent">
+            {recent.map((r) => (
+              <button key={r.href} type="button" role="menuitem" title={r.label} onClick={() => onJump(r.href)}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="isl-menu-heading">航线图</div>
+      <ul>
+        <li>
+          {item("hub", base, LAYER.project.icon, LAYER.project.name, current.kind === "project", 0)}
+          <ul>
+            <li>{item("codex", `${base}/codex`, LAYER.codex.icon, LAYER.codex.name, current.kind === "codex", 1)}</li>
+            <li>
+              {item(
+                "graph",
+                `${base}/graph`,
+                LAYER.graph.icon,
+                LAYER.graph.name,
+                inGraph && lines.length <= 1,
+                1,
+              )}
+              {lines.length > 1 && (
+                <ul>
+                  {lines.map((l) => (
+                    <li key={l.slug}>
+                      {item(
+                        `line-${l.slug}`,
+                        `${base}/graph?storyline=${encodeURIComponent(l.slug)}`,
+                        "graph",
+                        l.title,
+                        inGraph && current.line === l.slug,
+                        2,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          </ul>
+        </li>
+      </ul>
     </div>
   );
 }

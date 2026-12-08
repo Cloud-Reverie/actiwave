@@ -2,7 +2,7 @@
 
 /**
  * 剧情长卷 · 舞台上的平台层部件（规格 §3.1、§3.4–§3.6）：
- * 标题与按钮、未接入区、制作进度条、圆形按钮、图例浮层、检查器。
+ * 进度岛、提示岛（未接入、走不到）、图例浮层、检查器（浮岛见 ADR-071）。
  * 都是平台层：只用平台 token，不随作品主题变化（图例里的示意图形除外，它画的是内容层）。
  */
 import type { ChoiceLine, ShotSummary } from "@actiwave/api";
@@ -21,46 +21,7 @@ import {
   type ScrollNodeStatus,
 } from "@actiwave/runtime-react/scroll";
 import { useState, type ReactNode } from "react";
-
-// ---------- 标题 ----------
-
-export function StageTitle({ title, lineTitle, label = "剧情长卷", themeName, swatches, lineSwitch, onStyle }: {
-  title: string;
-  lineTitle?: string;
-  /** 舞台名（剧情长卷 / 作品结构） */
-  label?: string;
-  themeName: string;
-  swatches: string[];
-  /** 「切换剧情线」控件（沿用页面的剧情线下拉）；作品结构画布没有 */
-  lineSwitch?: ReactNode;
-  onStyle?: () => void;
-}) {
-  return (
-    <div className="scroll-stage-title">
-      <h2>
-        <svg viewBox="0 0 20 16" aria-hidden className="scroll-stage-logo">
-          <path d="M0,6C4,0 7,0 10,5S16,10 20,3M0,12C4,7 7,7 10,11S16,15 20,9" />
-        </svg>
-        <span>{title}</span>
-        <small>
-          {lineTitle ? `${lineTitle} · ` : ""}
-          {label}
-        </small>
-      </h2>
-      <div className="scroll-stage-title-actions">
-        {lineSwitch}
-        <button type="button" className="scroll-pill" onClick={onStyle} disabled={!onStyle} title={onStyle ? "更换作品主题" : "样式面板即将开放"}>
-          <span className="scroll-swatches" aria-hidden>
-            {swatches.map((c, i) => (
-              <i key={i} style={{ background: c }} />
-            ))}
-          </span>
-          样式 · {themeName}
-        </button>
-      </div>
-    </div>
-  );
-}
+import { IslandIcon } from "@/components/icons";
 
 // ---------- 制作进度 ----------
 
@@ -103,65 +64,57 @@ export function lineProgress(graph: Graph, shots: ShotSummary[], model: ScrollMo
   };
 }
 
-export function ProgressBar({ progress }: { progress: LineProgress }) {
-  const milestones: [string, boolean][] = [
-    [`首帧齐 ${progress.framesReady}/${progress.shots}`, progress.shots > 0 && progress.framesReady === progress.shots],
-    [`视频齐 ${progress.videosReady}/${progress.shots}`, progress.shots > 0 && progress.videosReady === progress.shots],
-    ["可发布", progress.publishable],
-  ];
+/** 进度岛（下中）：标签 + 百分比 + 进度条 + 里程碑；作品结构画布同样用它 */
+export function ProgressIsland({
+  label,
+  percent,
+  milestones,
+}: {
+  label: string;
+  percent: number;
+  milestones: [string, boolean][];
+}) {
   return (
-    <div className="scroll-progress" role="group" aria-label="本线制作进度">
-      <span className="scroll-progress-label">
-        本线制作进度 <strong>{progress.percent}%</strong>
+    <div className="isl isl-progress" role="group" aria-label={label}>
+      <span>
+        {label} <strong>{percent}%</strong>
       </span>
-      <span className="scroll-progress-track" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ width: `${progress.percent}%` }} />
+      <span className="isl-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+        <span style={{ width: `${percent}%` }} />
       </span>
       {milestones.map(([text, done]) => (
-        <span key={text} className={`scroll-milestone${done ? " done" : ""}`}>
-          <span aria-hidden>{done ? "✓" : "○"}</span>
+        <span key={text} className={`isl-milestone${done ? " done" : ""}`}>
+          {done ? <IslandIcon name="check" size={14} /> : <i className="isl-ring" aria-hidden />}
           {text}
+          <span className="isl-sr">{done ? "（已完成）" : "（未完成）"}</span>
         </span>
       ))}
     </div>
   );
 }
 
-export function RoundButtons({ onLegend, legendOpen, onLocate, onList }: { onLegend: () => void; legendOpen: boolean; onLocate: () => void; onList: () => void }) {
+export function ProgressBar({ progress }: { progress: LineProgress }) {
   return (
-    <div className="scroll-round-buttons">
-      <button type="button" className={`scroll-round${legendOpen ? " active" : ""}`} aria-pressed={legendOpen} onClick={onLegend} title="长卷图例">
-        <svg viewBox="0 0 20 20" aria-hidden>
-          <circle cx="10" cy="10" r="7.5" />
-          <path d="M10,9v5M10,6.2v.1" />
-        </svg>
-        <span>图例</span>
-      </button>
-      <button type="button" className="scroll-round" onClick={onLocate} title="把当前分镜移到视口中央">
-        <svg viewBox="0 0 20 20" aria-hidden>
-          <circle cx="10" cy="10" r="5" />
-          <path d="M10,1.5v4M10,14.5v4M1.5,10h4M14.5,10h4" />
-        </svg>
-        <span>定位</span>
-      </button>
-      <button type="button" className="scroll-round primary" onClick={onList} title="全部分镜（大纲视图）">
-        <svg viewBox="0 0 20 20" aria-hidden>
-          <path d="M4,5h12M4,10h12M4,15h12" />
-        </svg>
-        <span>全部分镜</span>
-      </button>
-    </div>
+    <ProgressIsland
+      label="本线制作进度"
+      percent={progress.percent}
+      milestones={[
+        [`首帧齐 ${progress.framesReady}/${progress.shots}`, progress.shots > 0 && progress.framesReady === progress.shots],
+        [`视频齐 ${progress.videosReady}/${progress.shots}`, progress.shots > 0 && progress.videosReady === progress.shots],
+        ["可发布", progress.publishable],
+      ]}
+    />
   );
 }
 
-// ---------- 未接入区 ----------
+// ---------- 提示岛（左下）：未接入、走不到 ----------
 
 export function OrphanPanel({ ids, titleOf, onLocate }: { ids: string[]; titleOf: (id: string) => string; onLocate: (id: string) => void }) {
   if (!ids.length) return null;
   return (
-    <div className="scroll-orphans">
-      <div className="scroll-orphans-head">
-        <span className="scroll-orphans-tag">未接入</span>
+    <div className="isl isl-notice" role="region" aria-label="未接入的分镜">
+      <div className="isl-notice-head">
+        <span className="isl-notice-tag">未接入</span>
         <span>{ids.length} 个</span>
       </div>
       <p>从开始走不到，从任一分镜拖一条线进来</p>
@@ -201,25 +154,26 @@ export function ReachPanel({
   onLocate: (id: string) => void;
   pathsHref: string;
 }) {
-  const link = (
-    <a href={pathsHref} className="scroll-reach-link">
-      看路径表 →
-    </a>
-  );
+  const link = <a href={pathsHref}>看路径表 →</a>;
   if (dirty) return null;
-  if (running) return <div className="scroll-reach quiet">正在检查走不到的地方…</div>;
+  if (running)
+    return (
+      <div className="isl isl-notice" role="status">
+        <p>正在检查走不到的地方…</p>
+      </div>
+    );
   if (failed) return null;
   if (truncated)
     return (
-      <div className="scroll-reach">
+      <div className="isl isl-notice">
         <p>选法超过 2000 条，画布上不标注走不到的地方。{link}</p>
       </div>
     );
   if (nodes.length === 0 && edgeCount === 0) return null;
   return (
-    <div className="scroll-reach">
-      <div className="scroll-orphans-head">
-        <span className="scroll-reach-tag">走不到</span>
+    <div className="isl isl-notice" role="region" aria-label="走不到的地方">
+      <div className="isl-notice-head">
+        <span className="isl-notice-tag warn">走不到</span>
         <span>
           {nodes.length > 0 && `${nodes.length} 个分镜`}
           {nodes.length > 0 && edgeCount > 0 && "，"}

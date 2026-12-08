@@ -57,8 +57,8 @@ export function ViewportBridge({
 }
 
 /**
- * 平台控件在画布上下占去的像素,按实际 DOM 量:上沿取标题区与工具条(含剧情线名)的下边,
- * 下沿取进度条与圆按钮的上边。检查器、图例、未接入面板这类可开合的浮层不算,概览条由调用方另加。
+ * 平台控件在画布上下占去的像素,按实际 DOM 量:上沿取航标岛、编辑岛与章节筛选的下边,
+ * 下沿取进度岛与视图岛的上边(浮岛见 ADR-071)。检查器、图例、未接入面板这类可开合的浮层不算,概览条由调用方另加。
  */
 export function stageInsets(root: HTMLElement | null): Insets {
   const fallback = { top: 150, right: 0, bottom: 72, left: 0 };
@@ -66,8 +66,9 @@ export function stageInsets(root: HTMLElement | null): Insets {
   const box = root.getBoundingClientRect();
   if (box.height === 0) return fallback;
   const bottomOf = (sel: string) => [...root.querySelectorAll<HTMLElement>(sel)].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
-  const tops = bottomOf(".react-flow__panel.top.left, .graph-toolbar, .graph-line-chip");
-  const bottoms = bottomOf(".scroll-progress, .scroll-round-buttons");
+  const nav = [...document.querySelectorAll<HTMLElement>(".isl-nav")].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
+  const tops = [...bottomOf(".react-flow__panel.top.left, .isl-edit"), ...nav];
+  const bottoms = bottomOf(".isl-progress, .isl-view");
   return {
     top: tops.length ? Math.max(...tops.map((r) => r.bottom)) - box.top : fallback.top,
     right: 0,

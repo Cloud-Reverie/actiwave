@@ -51,7 +51,6 @@ import {
 import { useTransitionRouter } from "next-view-transitions";
 import {
   Background,
-  Controls,
   Handle,
   MiniMap,
   Panel,
@@ -77,6 +76,8 @@ import {
   useState,
 } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { Island, IslandButton, IslandSep, SaveStatus } from "@/components/canvas-island";
+import { ViewIsland } from "@/components/canvas-view-island";
 import { AutoTextarea } from "@/components/auto-textarea";
 import { Loading } from "@/components/loading";
 import { MentionInput, MentionTextarea } from "@/components/mention-field";
@@ -513,6 +514,7 @@ function ShotRoute() {
 function ShotEditor() {
   const search = useSearchParams();
   const [canvasView, setCanvasView] = useState(false);
+  const [minimapOpen, setMinimapOpen] = useState(false);
   const [selectedBeat, setSelectedBeat] = useState(0);
   const params = useParams<{ id: string; shotId: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
@@ -745,7 +747,7 @@ function ShotEditor() {
       const root = document.documentElement;
       root.style.setProperty("--vt-x", `${rect.left + rect.width / 2}px`);
       root.style.setProperty("--vt-y", `${rect.top + rect.height / 2}px`);
-      const activeBall = document.querySelector(".canvas-ball.active");
+      const activeBall = document.querySelector(".isl-nav .nav-current");
       if (activeBall) {
         const r = activeBall.getBoundingClientRect();
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
@@ -1153,6 +1155,20 @@ function ShotEditor() {
       )}
     </>
   );
+  /** 页头分段控件:工作台 | 关系(ADR-071:两个视图的层级在页头切换) */
+  const viewSwitch = (
+    <div className="canvas-view-switch" role="group" aria-label="视图">
+      <button type="button" className={canvasView ? "" : "active"} aria-pressed={!canvasView} onClick={() => setCanvasView(false)}>
+        工作台
+      </button>
+      <button type="button" className={canvasView ? "active" : ""} aria-pressed={canvasView} onClick={() => setCanvasView(true)}>
+        关系
+      </button>
+    </div>
+  );
+  const navIsland = (variant: "float" | "inline") => (
+    <CanvasStackNav variant={variant} titles={{ project: project?.title ?? "作品", shot: draft?.title ?? shotId }} />
+  );
   return (
     <div
       className={
@@ -1160,12 +1176,13 @@ function ShotEditor() {
       }
     >
       {canvasView && (
-        <CanvasStackNav
-          titles={{
-            project: project?.title ?? "作品",
-            shot: draft?.title ?? shotId,
-          }}
-        />
+        <div className="canvas-workspace-bar">
+          <div>
+            <span className="eyebrow">SHOT RELATIONS</span>
+            <strong>{draft?.title ?? "分镜"}</strong>
+          </div>
+          {viewSwitch}
+        </div>
       )}
       {!canvasView && draft && (
         <ShotWorkbench
@@ -1200,12 +1217,14 @@ function ShotEditor() {
           onChoice={openChoice}
           onPrompt={openVideoPrompt}
           onVideo={setBeatVideo}
-          onCanvas={() => setCanvasView(true)}
+          nav={navIsland("inline")}
+          viewSwitch={viewSwitch}
           error={errorContent}
-          storyline={storyline ?? null}
         />
       )}
-      <div className={`graph-canvas${canvasView ? "" : " canvas-dormant"}`}>
+      <div className={`canvas-frame${canvasView ? "" : " canvas-dormant"}`}>
+      {canvasView && navIsland("float")}
+      <div className="graph-canvas">
         <ReactFlowProvider>
           <FitViewBridge fitViewRef={fitViewRef} />
           <ReactFlow
@@ -1227,35 +1246,12 @@ function ShotEditor() {
             fitView
           >
             <Panel position="top-right">
-              <div className="graph-toolbar">
-                <button
-                  type="button"
-                  className="graph-btn"
-                  onClick={() => setCanvasView(false)}
-                >
-                  分镜工作台
-                </button>
-                <button
-                  type="button"
-                  className="graph-btn"
-                  onClick={autoLayout}
-                >
-                  自动布局
-                </button>
-                <button
-                  type="button"
-                  className={`graph-btn primary save one-line${contentDirty ? " attention" : ""}`}
-                  disabled={!contentDirty || saving}
-                  onClick={save}
-                >
-                  <span className="save-main">
-                    {saving ? "保存中…" : "保存"}
-                  </span>
-                  <span className="save-sub">
-                    {saving ? "…" : contentDirty ? "❌ 内容" : "✅ 内容"}
-                  </span>
-                </button>
-              </div>
+              <Island className="isl-edit" role="toolbar" aria-label="编辑">
+                <IslandButton icon="plus" label="加一拍" collapsible onClick={addBeat} />
+                <IslandButton icon="layout" label="自动布局" collapsible onClick={autoLayout} />
+                <IslandSep />
+                <SaveStatus dirty={Boolean(contentDirty)} saving={saving} collapsible dirtyText="内容未保存" onSave={save} />
+              </Island>
             </Panel>
             <Panel position="bottom-center">
               <span className="graph-hint">
@@ -1264,8 +1260,14 @@ function ShotEditor() {
               </span>
             </Panel>
             <Background gap={24} color="var(--canvas-grid)" />
-            <Controls showInteractive={false} />
-            <MiniMap pannable zoomable />
+            <Panel position="bottom-right">
+              <ViewIsland
+                onFit={() => fitViewRef.current?.({ padding: 0.2, duration: 320 })}
+                minimapOpen={minimapOpen}
+                onMinimap={() => setMinimapOpen((o) => !o)}
+              />
+            </Panel>
+            {minimapOpen && <MiniMap pannable zoomable position="bottom-left" />}
           </ReactFlow>
           {ctxMenu && (
             <div
@@ -1445,6 +1447,7 @@ function ShotEditor() {
             />
           )}
         </ReactFlowProvider>
+      </div>
       </div>
     </div>
   );

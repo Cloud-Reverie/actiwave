@@ -191,12 +191,13 @@ test("shot workbench: edit a beat, preserve draft through canvas switch and save
   await sheet.locator("textarea").fill("灯塔重新亮了起来。");
   await sheet.getByRole("button", { name: "保存到画布", exact: true }).click();
   await expect(page.locator(".editor-status")).toContainText("未保存");
-  await page.getByRole("button", { name: "关系画布", exact: true }).click();
-  await page.getByRole("button", { name: "分镜工作台", exact: true }).click();
+  await page.getByRole("button", { name: "关系", exact: true }).click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
   await expect(page.locator(".beat-fields")).toContainText(
     "灯塔重新亮了起来。",
   );
-  await page.getByRole("link", { name: "← 剧情分支", exact: true }).click();
+  // 航标岛的后退键（ADR-071）：回剧情分支，未保存修改先确认
+  await page.getByRole("button", { name: /^返回剧情分支/ }).click();
   await expect(
     page.getByRole("dialog", { name: "放弃未保存的修改？" }),
   ).toBeVisible();
@@ -581,7 +582,7 @@ test("full publish page updates a real version and exposes public playback witho
   await expect(page.locator(".player-surface")).toBeVisible();
 });
 
-test("storyline selector and browser history preserve the active graph and history panel", async ({
+test("storyline switcher and browser history preserve the active graph and history panel", async ({
   page,
 }) => {
   const base = `/creator/projects/${project}`;
@@ -600,10 +601,11 @@ test("storyline selector and browser history preserve the active graph and histo
       page,
       `/create/projects/${project}/graph?storyline=${lines[0].slug}`,
     );
-    const select = page.getByRole("combobox", { name: "当前剧情线" });
+    // 航标岛当前层胶囊的 ▾ 菜单切换同级剧情线（ADR-071）
+    const select = page.locator(".isl-nav .nav-current");
     await select.click();
     await page
-      .getByRole("option", { name: "验收第二视角", exact: true })
+      .getByRole("menuitem", { name: "验收第二视角", exact: true })
       .click();
     await expect(page).toHaveURL(new RegExp(`storyline=${extra.slug}`));
     await expect(select).toContainText("验收第二视角");

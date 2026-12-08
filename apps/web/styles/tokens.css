@@ -259,3 +259,78 @@
     --page-y: 18px;
   }
 }
+
+/*
+ * 画布浮岛（ADR-071）：作品结构、剧情分支、分镜关系三张画布上的浮层控件共用一套。
+ * 尺寸与潮域色属于平台层，不随主题；表面一组按画布容器的 data-stage（来自 theme.mode）切日夜两套。
+ */
+:root {
+  --isl-pad: 6px;
+  --isl-gap: 4px;
+  --isl-radius: 16px;
+  --isl-btn-radius: 10px;
+  --isl-ctl: 36px;
+  --isl-ctl-sm: 32px;
+  --isl-ctl-touch: 44px;
+  --isl-edge: 16px;
+  --isl-btn-px: 12px;
+  --isl-icon-gap: 8px;
+  --isl-sep-m: 6px;
+  --isl-dash: 14px;
+  --isl-ball: 28px;
+  /* 当前层胶囊：潮域色底 + 白字（对比度均 ≥ 4.5） */
+  --realm-hub: #1765dc;
+  --realm-codex: #1765dc;
+  --realm-graph: linear-gradient(100deg, #1765dc, #7453d4);
+  --realm-shot: #946414;
+  --on-realm: #ffffff;
+}
+:root,
+[data-stage="day"] {
+  --isl-surface: #fffffff0;
+  --isl-solid: #ffffff;
+  --isl-border: #e4eaf2;
+  --isl-sep: #e4eaf2;
+  --isl-ink: #182337;
+  --isl-ink-muted: #647187;
+  --isl-hover: #f0f4fa;
+  --isl-on-bg: #eaf2ff;
+  --isl-on-ink: #3566ac;
+  --isl-save-bg: #1765dc;
+  --isl-save-ink: #ffffff;
+  --isl-ok: #187458;
+  --isl-warn: #996207;
+  --isl-warn-dot: #fbbf24;
+  --isl-ball-bg: #ffffff;
+  --isl-ball-line: #c6d4e6;
+  --isl-ball-ink: #647187;
+  --isl-route: #a8c8f0;
+  --isl-track: #f0f4fa;
+  --isl-fill: #1765dc;
+  --isl-shadow: 0 4px 16px #2238551c;
+  --isl-shadow-pop: 0 18px 48px #22385529;
+}
+[data-stage="night"] {
+  --isl-surface: #17263cf2;
+  --isl-solid: #17263c;
+  --isl-border: #2a3b54;
+  --isl-sep: #2a3b54;
+  --isl-ink: #edf3fc;
+  --isl-ink-muted: #b1c0d5;
+  --isl-hover: #20314a;
+  --isl-on-bg: #21395f;
+  --isl-on-ink: #8cbdff;
+  --isl-save-bg: #2a6ad8;
+  --isl-save-ink: #ffffff;
+  --isl-ok: #72d5b0;
+  --isl-warn: #f0c878;
+  --isl-warn-dot: #fbbf24;
+  --isl-ball-bg: #20314a;
+  --isl-ball-line: #415777;
+  --isl-ball-ink: #b1c0d5;
+  --isl-route: #415777;
+  --isl-track: #20314a;
+  --isl-fill: #4c8dff;
+  --isl-shadow: 0 6px 20px #00000059;
+  --isl-shadow-pop: 0 18px 48px #00000073;
+}

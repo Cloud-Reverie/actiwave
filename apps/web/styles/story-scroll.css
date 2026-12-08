@@ -162,145 +162,10 @@
   pointer-events: none;
 }
 
-/* ---------- 标题（文字在舞台上，用内容层墨色；按钮是平台层） ---------- */
+/* ---------- 浮岛（ADR-071）：左上航标岛在画布外，左上面板（章节筛选）让到它下面 ---------- */
 
-/* 左上角让出画布栈导航（ADR-017 的后退球与悬浮球） */
 .scroll-stage .react-flow__panel.top.left {
-  margin-top: 56px;
-}
-
-.scroll-stage-title {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.scroll-stage-title h2 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
-  font-family: var(--sc-font);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--sc-ink);
-  text-shadow: 0 0 6px var(--sc-halo), 0 0 2px var(--sc-halo);
-}
-
-.scroll-stage-title h2 small {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--sc-ink-dim);
-}
-
-.scroll-stage-logo {
-  width: 22px;
-  height: 18px;
-  align-self: center;
-  fill: none;
-  stroke: var(--sc-primary);
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.scroll-stage-title-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.scroll-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--shadow-card);
-}
-
-.scroll-pill:disabled {
-  cursor: default;
-  color: var(--ink-dim);
-}
-
-.scroll-swatches {
-  display: inline-flex;
-}
-
-.scroll-swatches i {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.5px solid var(--paper);
-  margin-left: -4px;
-  box-shadow: 0 0 0 1px var(--line);
-}
-
-.scroll-swatches i:first-child {
-  margin-left: 0;
-}
-
-.scroll-stage-title .select-trigger,
-.scroll-stage-title [role="combobox"] {
-  border-radius: var(--r-pill);
-}
-
-/* ---------- 底部：进度条、圆形按钮、未接入区 ---------- */
-
-.scroll-progress {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 16px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg-island) 94%, transparent);
-  box-shadow: var(--shadow-card);
-  font-size: 12px;
-  color: var(--ink-dim);
-  white-space: nowrap;
-}
-
-.scroll-progress-label strong {
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.scroll-progress-track {
-  position: relative;
-  width: 140px;
-  height: 6px;
-  border-radius: var(--r-pill);
-  background: var(--bg-island-2);
-  overflow: hidden;
-}
-
-.scroll-progress-track > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  background: var(--wave);
-}
-
-.scroll-milestone {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-faint);
-}
-
-.scroll-milestone.done {
-  color: var(--success);
-  font-weight: 600;
+  margin-top: calc(2 * var(--isl-edge) + var(--isl-ctl) + 2 * var(--isl-pad) + 2px);
 }
 
 .scroll-corner {
@@ -308,104 +173,6 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-}
-
-.scroll-round-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.scroll-round {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-  color: var(--wave);
-  cursor: pointer;
-  box-shadow: var(--shadow-card);
-}
-
-.scroll-round svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.scroll-round > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-.scroll-round.active {
-  border-color: var(--wave);
-  background: var(--wave-tint);
-}
-
-.scroll-round.primary {
-  border-color: var(--action);
-  background: var(--action);
-  color: var(--on-wave);
-}
-
-.scroll-orphans {
-  max-width: 260px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1.5px dashed var(--line-strong);
-  background: color-mix(in srgb, var(--bg-island) 90%, transparent);
-  font-size: 12px;
-  color: var(--ink-dim);
-}
-
-.scroll-orphans-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.scroll-orphans-tag {
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  background: var(--bg-island-2);
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.scroll-orphans p {
-  margin: 6px 0;
-  line-height: 1.5;
-}
-
-.scroll-orphans ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.scroll-orphans button {
-  max-width: 200px;
-  padding: 3px 9px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-  color: var(--ink);
-  font-size: 12px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---------- 图例 ---------- */
@@ -1582,60 +1349,10 @@
   align-items: flex-start;
   gap: 10px;
 }
-.scroll-reach {
-  max-width: 280px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1.5px dashed color-mix(in srgb, var(--warning) 55%, transparent);
-  background: color-mix(in srgb, var(--bg-island) 92%, transparent);
-  font-size: 12px;
-  color: var(--ink-dim);
-}
-.scroll-reach.quiet {
-  border-style: solid;
-  border-color: var(--line);
-  color: var(--ink-faint);
-}
-.scroll-reach p {
-  margin: 6px 0;
-  line-height: 1.5;
-}
-.scroll-reach-tag {
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--warning) 16%, var(--bg-island));
-  color: var(--warning);
-  font-weight: 600;
-}
-.scroll-reach-link {
-  color: var(--wave);
-  white-space: nowrap;
-}
-.scroll-reach ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.scroll-reach button {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  background: var(--bg-island);
-  color: var(--ink);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-/* 作品结构画布 · 手机竖屏：完整度条只留百分比，移到圆形按钮上方；说明浮层不超出屏幕 */
+/* 作品结构画布 · 手机竖屏：完整度条只留百分比，移到视图岛上方；说明浮层不超出屏幕 */
 @media (max-width: 760px) {
-  .structure-stage .scroll-progress-track {
+  .structure-stage .isl-progress-track,
+  .structure-stage .isl-milestone {
     display: none;
   }
 
@@ -1728,30 +1445,30 @@
   pointer-events: none;
 }
 .chapter-chips {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
   max-width: 640px;
-  margin-top: 10px;
   font-size: 12px;
-  color: var(--ink-dim);
+  color: var(--isl-ink-muted);
 }
 .chapter-chips > span {
-  margin-right: 2px;
+  margin: 0 4px 0 6px;
 }
 .chapter-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 11px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line-strong);
-  background: var(--bg-island);
-  color: var(--ink);
+  border-radius: var(--isl-btn-radius);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--isl-ink);
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
+}
+.chapter-chip:hover {
+  background: var(--isl-hover);
 }
 .chapter-chip i {
   width: 8px;
@@ -1788,57 +1505,6 @@
   visibility: hidden;
 }
 
-.graph-layout-menu-anchor {
-  position: relative;
-}
-
-.graph-btn.active {
-  border-color: var(--wave);
-  color: var(--wave);
-}
-
-.graph-layout-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  width: 260px;
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--bg-island);
-  box-shadow: var(--shadow-pop);
-}
-
-.graph-layout-menu button {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--ink);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.graph-layout-menu button small {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ink-dim);
-}
-
-.graph-layout-menu button:hover,
-.graph-layout-menu button:focus-visible {
-  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
-  color: var(--wave);
-  outline: none;
-}
-
 .scroll-bottom-center {
   display: flex;
   flex-direction: column;
@@ -1848,11 +1514,11 @@
 
 .scroll-overview {
   display: flex;
-  padding: 6px 8px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg-island) 94%, transparent);
-  box-shadow: var(--shadow-card);
+  padding: var(--isl-pad) 8px;
+  border-radius: var(--isl-radius);
+  border: 1px solid var(--isl-border);
+  background: var(--isl-surface);
+  box-shadow: var(--isl-shadow);
 }
 
 .scroll-overview svg {
@@ -1903,21 +1569,7 @@
 }
 
 /* 窄画布（按画布宽度，不按视口）：进度条只留百分比，免得压住左下的提示 */
-.scroll-stage.stage-narrow .scroll-progress .scroll-milestone {
-  display: none;
-}
-
-/* 左上标题区不伸进右上工具条下方：放不下时剧情线下拉与样式按钮另起一行（按画布宽度；结构页工具条短，不受此限） */
-.scroll-stage:not(.structure-stage) .react-flow__panel.top.left {
-  max-width: calc(100% - 520px);
-}
-
-.scroll-stage.stage-narrow .react-flow__panel.top.left {
-  max-width: calc(100% - 300px);
-}
-
-/* 窄画布：右上剧情线条不再重复线名（左上下拉里有），省出宽度 */
-.scroll-stage.stage-narrow .graph-line-chip .graph-line-name {
+.scroll-stage.stage-narrow .isl-progress .isl-milestone {
   display: none;
 }
 
@@ -1926,28 +1578,13 @@
   align-items: flex-end;
 }
 
-/* 手机宽度：标题区挪到右上工具条下方，占满宽度；进度条只留百分比 */
+/* 手机宽度：章节筛选挪到编辑岛下方，占满宽度；进度条只留百分比 */
 .scroll-stage.stage-compact .react-flow__panel.top.left {
-  max-width: calc(100% - 30px);
+  max-width: calc(100% - 2 * var(--isl-edge));
   margin-top: 132px;
 }
 
-.scroll-stage.stage-compact .scroll-progress-track {
-  display: none;
-}
-
-.scroll-stage.stage-compact .scroll-stage-title h2 {
-  max-width: 100%;
-  font-size: 16px;
-}
-
-.scroll-stage.stage-compact .scroll-stage-title h2 > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scroll-stage.stage-compact .scroll-stage-title h2 small {
+.scroll-stage.stage-compact .isl-progress-track {
   display: none;
 }
 
