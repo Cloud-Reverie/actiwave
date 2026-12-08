@@ -46,6 +46,7 @@ import {
   type ShotUpdateInput,
   type ShotDetail,
   type VariableUsage,
+  type CodexAppearances,
   CodexEntityCreateSchema,
   CodexEntityUpdateSchema,
   CodexSlotSetSchema,
@@ -144,6 +145,15 @@ export class ProjectsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ): Promise<{ entities: CodexEntityInfo[] }> {
     return this.projects.codexList(user, id);
+  }
+
+  /** 设定集关系数据(出场 / 常同场;多段路径,与 :id/codex/:slug 的 PATCH 不冲突) */
+  @Get(":id/codex/appearances")
+  codexAppearances(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+  ): Promise<CodexAppearances> {
+    return this.projects.codexAppearances(user, id);
   }
 
   /** 新建实体卡 */

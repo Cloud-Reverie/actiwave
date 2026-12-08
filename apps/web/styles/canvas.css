@@ -249,17 +249,6 @@
   border: 1px solid;
 }
 
-/* 实体卡主图缩略图(视觉槽位产物,ADR-021):有图时代替类型徽标位 */
-.canvas-entity-thumb {
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  object-fit: cover;
-  border: 1px solid var(--line);
-  background: var(--bg-deep);
-}
-
 .canvas-entity-type.t-character {
   background: color-mix(in srgb, var(--rose-glint) 10%, transparent);
   border-color: color-mix(in srgb, var(--rose-glint) 45%, transparent);
@@ -282,18 +271,6 @@
   background: var(--bg-deep);
   border-color: var(--line-strong);
   color: var(--ink-dim);
-}
-
-.canvas-entity-media {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--ink-dim);
-}
-
-.canvas-entity-media em {
-  color: var(--line-strong);
-  font-style: normal;
-  font-size: 11px;
 }
 
 /* ---------- 分镜画布:分镜表大卡 + @ 引用高亮 ---------- */
@@ -694,11 +671,6 @@
 }
 
 /* ---------- 画布:编辑工具条与面板 ---------- */
-
-.graph-toolbar {
-  display: flex;
-  gap: 6px;
-}
 
 /* 右上纵列:编辑岛 + 选中分镜的检查器在其下方(ADR-071) */
 .graph-toolbar-col {

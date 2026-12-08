@@ -51,7 +51,7 @@ export function ProjectTabBar({ projectId }: { projectId: string }) {
     {
       key: "codex",
       label: "设定",
-      href: `${base}/codex?view=library`,
+      href: `${base}/codex`,
       match: (p: string) => p.startsWith(`${base}/codex`),
       icon: icon(
         <>

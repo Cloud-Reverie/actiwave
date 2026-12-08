@@ -83,7 +83,6 @@ const routes = (): [string, string][] => [
   ["project", `/create/projects/${project}`],
   ["overview", `/create/projects/${project}/overview`],
   ["codex", `/create/projects/${project}/codex`],
-  ["codex-library", `/create/projects/${project}/codex?view=library`],
   ["graph", `/create/projects/${project}/graph`],
   ["shot", `/create/projects/${project}/graph/shot/${shot}`],
   ["publish", `/create/projects/${project}/publish`],

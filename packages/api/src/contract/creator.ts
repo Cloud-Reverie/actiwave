@@ -563,6 +563,32 @@ export const creatorCodexListEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
+/** 设定集关系(人物与场景详情的「出场 / 常同场」):每个分镜引用了哪些实体、被哪些剧情线用到 */
+export const CodexAppearancesSchema = z.object({
+  shots: z.array(z.object({
+    slug: z.string(),
+    title: z.string().nullable(),
+    /** 本镜引用的实体 slug(@ 提及 + 人名题卡 + 回响说话人;去重,按首次出现排序) */
+    entities: z.array(z.string()),
+    /** 引用本镜的剧情线 slug(没挂到任何线上为空) */
+    lines: z.array(z.string()),
+  })),
+  lines: z.array(z.object({ slug: z.string(), title: z.string() })),
+});
+export type CodexAppearances = z.infer<typeof CodexAppearancesSchema>;
+
+export const creatorCodexAppearancesEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/codex/appearances",
+  summary: "设定集关系数据(各分镜引用的实体 + 所在剧情线;详情面板派生出场/常同场)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  response: CodexAppearancesSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
 export const creatorCodexCreateEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/codex",
@@ -900,6 +926,7 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
   creatorCodexListEndpoint,
+  creatorCodexAppearancesEndpoint,
   creatorCodexCreateEndpoint,
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,

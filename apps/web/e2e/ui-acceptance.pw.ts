@@ -148,7 +148,7 @@ test("shared collection: real filter, mode/size persistence, independent scroll 
 test("entity editing: keyboard, nested confirmation, focus return, persistence and two-session conflict", async ({
   page,
 }) => {
-  await goto(page, `/create/projects/${project}/codex?view=library`);
+  await goto(page, `/create/projects/${project}/codex`);
   await page.getByRole("button", { name: "编辑档案", exact: true }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
@@ -700,7 +700,6 @@ test("all route families and viewport sizes keep the footer, content and cards i
     base + "/overview",
     base + "/publish",
     base + "/codex",
-    base + "/codex?view=library",
     base + "/graph",
     base + "/graph/shot/" + shot,
   ];
@@ -852,7 +851,7 @@ test("small screens: tap-to-place an image onto an entity slot asks for confirma
   const context = await phoneContext(browser, baseURL);
   const page = await context.newPage();
   await goto(page, `/create/projects/${project}/codex`);
-  // 手机竖屏默认档案视图
+  // 设定集只有档案视图(ADR-071)
   await expect(page.locator(".codex-library")).toBeVisible();
   await page.getByRole("button", { name: "编辑档案" }).first().click();
   await page.locator(".asset-dock-tab").click();
@@ -949,7 +948,7 @@ test("small screens: vertical swipes keep scrolling the page after the first one
     for (const path of [
       "/",
       "/create/projects",
-      `/create/projects/${project}/codex?view=library`,
+      `/create/projects/${project}/codex`,
       `/create/projects/${project}/graph/shot/${shot}`,
       `/create/projects/${project}/overview`,
     ]) {

@@ -10,7 +10,7 @@ export function ProjectNavigation({
   const links = [
     ["overview", "概览", `${base}/overview`],
     ["structure", "作品结构", base],
-    ["codex", "人物与场景", `${base}/codex?view=library`],
+    ["codex", "人物与场景", `${base}/codex`],
     ["graph", "剧情分支", `${base}/graph`],
     ["frames", "首帧墙", `${base}/frames`],
     ["paths", "路径表", `${base}/paths`],

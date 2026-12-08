@@ -737,9 +737,9 @@ function ShotEditor() {
 
   useUnsavedChanges(Boolean(contentDirty));
 
-  /** 资产卡双击 → 设定集画布(方向感知:本画布收「镜」球,codex 自卡片扩散) */
+  /** 资产卡双击 → 人物与场景里这张卡的详情(方向感知:本画布收「镜」球,新页自卡片扩散) */
   const openCodex = useCallback(
-    (rect: DOMRect) => {
+    (rect: DOMRect, entity: { slug: string; type: string }) => {
       if (contentDirtyRef.current) {
         setSaveError("有未保存的修改,请先「保存」或「放弃」再跳转");
         return;
@@ -753,7 +753,8 @@ function ShotEditor() {
         root.style.setProperty("--vt-cx", `${r.left + r.width / 2}px`);
         root.style.setProperty("--vt-cy", `${r.top + r.height / 2}px`);
       }
-      vtRouter.push(`/create/projects/${id}/codex?view=canvas`);
+      const qs = new URLSearchParams({ type: entity.type, entity: entity.slug });
+      vtRouter.push(`/create/projects/${id}/codex?${qs}`);
     },
     [id, vtRouter],
   );
@@ -856,7 +857,7 @@ function ShotEditor() {
             type: e.type,
             name: e.name,
             profile: e.profile,
-            onOpen: (rect: DOMRect) => cbsRef.current.openCodex(rect),
+            onOpen: (rect: DOMRect) => cbsRef.current.openCodex(rect, e),
           }),
         ),
         mk("shot", "shotCard", {

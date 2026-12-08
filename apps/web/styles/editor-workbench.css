@@ -245,6 +245,108 @@
 .planned-panel p {
   color: var(--ink-dim);
 }
+/* 详情面板:出场 / 常同场(从分镜引用派生,ADR-071) */
+.entity-relations {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.entity-relations h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+.entity-relations h3 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.entity-relations-note {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ink-dim);
+  margin: 0;
+}
+.entity-appear-group + .entity-appear-group {
+  margin-top: 12px;
+}
+.entity-appear-line {
+  font-size: 12px;
+  color: var(--ink-dim);
+  margin-bottom: 6px;
+}
+.entity-appear-group ul,
+.entity-together {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.entity-appear-group ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.entity-appear-group a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+}
+.entity-appear-group a:hover,
+.entity-together a:hover {
+  border-color: var(--wave);
+  background: var(--wave-tint);
+}
+.entity-together {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.entity-together a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-island);
+  color: var(--ink);
+  text-decoration: none;
+}
+.entity-together img,
+.entity-together .entity-roster-avatar {
+  width: 32px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
+.entity-together span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.entity-together strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entity-together small {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
 .editor-status {
   flex: none;
   min-height: var(--status-h);
@@ -764,9 +866,6 @@
   }
   .canvas-workspace-bar .select-field {
     width: 160px;
-  }
-  .graph-toolbar {
-    gap: 4px;
   }
   .graph-btn {
     font-size: 11px;
