@@ -957,8 +957,20 @@
     flex-wrap: nowrap;
     overflow-x: auto;
   }
-  .graph-page:has(> .canvas-workspace-bar) .isl-nav:not(.inline) {
-    display: none;
+  /* 航标岛收起后放进工作栏代替标题(ADR-071);胶囊过长时截断 */
+  .canvas-workspace-bar:has(> .canvas-bar-nav) {
+    position: relative; /* 胶囊菜单与航线图要盖住下面的画布框，不能被工作栏裁掉 */
+    z-index: 30;
+    overflow: visible;
+  }
+  .canvas-workspace-bar > div.canvas-bar-nav:first-child {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* 有视图切换（剧情分支、分镜）时航标岛独占第一行，胶囊才放得下线名 */
+  .canvas-workspace-bar:has(.canvas-view-switch) > div.canvas-bar-nav:first-child {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {

@@ -218,6 +218,32 @@
   max-width: none;
   box-shadow: none;
 }
+/* 手机收起形态：后退 · 当前胶囊（只写副标题，过长截断）· 航线图 */
+.isl-nav.compact {
+  min-width: 0;
+  max-width: 100%;
+}
+.isl-nav.compact .isl-anchor:has(.nav-current),
+.isl-nav.compact > .nav-current {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.isl-nav.compact .nav-current {
+  max-width: 100%;
+  height: calc(var(--isl-ctl) - 8px); /* 触屏上约 36，胶囊是菜单入口 */
+}
+/* 航线图按钮在收起形态里靠右，菜单改为右对齐，免得伸出屏幕 */
+.isl-nav.compact .isl-tree.align-start {
+  left: auto;
+  right: calc(-1 * var(--isl-pad));
+  max-width: calc(100vw - 2 * var(--page-x));
+}
+.isl-nav.compact .nav-current > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .isl-ball {
   flex: none;
   display: grid;

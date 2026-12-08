@@ -77,6 +77,7 @@ import {
 } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { islandFrameProps } from "@/lib/island-theme";
+import { useFormFactor } from "@/lib/form-factor";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { Island, IslandButton, IslandSep, SaveStatus } from "@/components/canvas-island";
 import { ViewIsland } from "@/components/canvas-view-island";
@@ -522,6 +523,7 @@ function ShotEditor() {
   const id = typeof params?.id === "string" ? params.id : "";
   const shotId = typeof params?.shotId === "string" ? params.shotId : "";
   const { data: project } = useCreatorProject(id);
+  const phone = useFormFactor() === "phone";
   const { data, isLoading, isError } = useCreatorShot(id, shotId);
   const { data: graphData } = useCreatorProjectGraph(id);
   /** goto 目标候选:项目全部分镜(含结局分镜;排除自身在面板里标灰提示) */
@@ -1169,8 +1171,12 @@ function ShotEditor() {
       </button>
     </div>
   );
-  const navIsland = (variant: "float" | "inline") => (
-    <CanvasStackNav variant={variant} titles={{ project: project?.title ?? "作品", shot: draft?.title ?? shotId }} />
+  const navIsland = (variant: "float" | "inline", compact = false) => (
+    <CanvasStackNav
+      variant={variant}
+      compact={compact}
+      titles={{ project: project?.title ?? "作品", shot: draft?.title ?? shotId }}
+    />
   );
   return (
     <div
@@ -1180,10 +1186,14 @@ function ShotEditor() {
     >
       {canvasView && (
         <div className="canvas-workspace-bar">
-          <div>
-            <span className="eyebrow">SHOT RELATIONS</span>
-            <strong>{draft?.title ?? "分镜"}</strong>
-          </div>
+          {phone ? (
+            <div className="canvas-bar-nav">{navIsland("inline", true)}</div>
+          ) : (
+            <div>
+              <span className="eyebrow">SHOT RELATIONS</span>
+              <strong>{draft?.title ?? "分镜"}</strong>
+            </div>
+          )}
           {viewSwitch}
         </div>
       )}
@@ -1220,7 +1230,7 @@ function ShotEditor() {
           onChoice={openChoice}
           onPrompt={openVideoPrompt}
           onVideo={setBeatVideo}
-          nav={navIsland("inline")}
+          nav={navIsland("inline", phone)}
           viewSwitch={viewSwitch}
           error={errorContent}
         />
@@ -1229,7 +1239,7 @@ function ShotEditor() {
         className={`canvas-frame${canvasView ? "" : " canvas-dormant"}`}
         {...islandFrameProps(project?.theme ?? DEFAULT_THEME, "day")}
       >
-      {canvasView && navIsland("float")}
+      {canvasView && !phone && navIsland("float")}
       <div className="graph-canvas">
         <ReactFlowProvider>
           <FitViewBridge fitViewRef={fitViewRef} />

@@ -65,7 +65,9 @@ const centerOf = (el: Element) => {
 /** 当前层胶囊的屏幕中心：下钻时旧画布收进这里 */
 export function currentLayerCenter(): { x: number; y: number } | null {
   const el = document.querySelector(".isl-nav .nav-current");
-  return el ? centerOf(el) : null;
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 ? centerOf(el) : null;
 }
 
 export interface NavAction {
@@ -81,6 +83,7 @@ export interface NavAction {
  * - editor：给了就替换当前层胶囊（如改名输入框）
  * - trailing：岛尾部的附加控件（如「样式」按钮）
  * - variant="inline"：非画布页面放进页头
+ * - compact：手机竖屏的收起形态，只留后退、当前层胶囊（只写副标题）与航线图，放进页头工作栏
  */
 export function CanvasStackNav({
   titles,
@@ -88,12 +91,14 @@ export function CanvasStackNav({
   editor,
   trailing,
   variant = "float",
+  compact = false,
 }: {
   titles?: Partial<Record<CanvasKind, string>>;
   actions?: NavAction[];
   editor?: ReactNode;
   trailing?: ReactNode;
   variant?: "float" | "inline";
+  compact?: boolean;
 }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
@@ -183,17 +188,21 @@ export function CanvasStackNav({
   const pillInner = (
     <>
       <IslandIcon name={LAYER[current.kind].icon} size={15} />
-      <span>
-        {LAYER[current.kind].name}
-        {subOf(current.kind) && <em>{subOf(current.kind)}</em>}
-      </span>
+      {compact && subOf(current.kind) ? (
+        <span title={currentLabel}>{subOf(current.kind)}</span>
+      ) : (
+        <span>
+          {LAYER[current.kind].name}
+          {subOf(current.kind) && <em>{subOf(current.kind)}</em>}
+        </span>
+      )}
     </>
   );
 
   return (
     <nav
       ref={anchor}
-      className={`isl isl-nav${variant === "inline" ? " inline" : ""}`}
+      className={`isl isl-nav${variant === "inline" ? " inline" : ""}${compact ? " compact" : ""}`}
       aria-label="画布层级"
     >
       <IslandButton
@@ -208,7 +217,7 @@ export function CanvasStackNav({
         }}
       />
       <IslandSep />
-      {layers.slice(0, depth).map((layer, i) => (
+      {!compact && layers.slice(0, depth).map((layer, i) => (
         <span key={layer.url} style={{ display: "contents" }}>
           <button
             type="button"
@@ -321,7 +330,7 @@ export function CanvasStackNav({
           />
         )}
       </span>
-      {trailing && (
+      {trailing && !compact && (
         <>
           <IslandSep />
           {trailing}
