@@ -4,13 +4,16 @@
  * 路径表页与剧情分支画布共用;试玩数据的查询键与试玩页一致,保存后失效这个键即重算。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import type { PathReport, PlayBundle } from "@actiwave/runtime-core";
 
 export const PATHS_MAX = 2000;
 
 export const playdataQueryKey = (projectId: string) => ["creator", "projects", projectId, "playdata"] as const;
+/** 草稿试玩数据的查询(键 + 取数);路径表页与侧栏预取共用 */
+export const playdataQuery = (projectId: string) =>
+  queryOptions({ queryKey: playdataQueryKey(projectId), queryFn: () => api.creatorPlaydata(projectId) });
 
 export type PathRun =
   | { state: "idle" | "running" }
@@ -19,8 +22,7 @@ export type PathRun =
 
 export function usePathReport(projectId: string, enabled = true) {
   const playdata = useQuery({
-    queryKey: playdataQueryKey(projectId),
-    queryFn: () => api.creatorPlaydata(projectId),
+    ...playdataQuery(projectId),
     enabled: enabled && projectId.length > 0,
     retry: false,
     refetchOnWindowFocus: false,

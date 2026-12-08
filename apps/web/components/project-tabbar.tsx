@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { usePrefetchProjectTab, type ProjectTab } from "@/lib/project-prefetch";
 
 const icon = (d: ReactNode) => (
   <svg
@@ -28,7 +29,8 @@ const icon = (d: ReactNode) => (
 export function ProjectTabBar({ projectId }: { projectId: string }) {
   const pathname = usePathname();
   const base = `/create/projects/${projectId}`;
-  const tabs = [
+  const prefetch = usePrefetchProjectTab(projectId);
+  const tabs: Array<{ key: ProjectTab; label: string; href: string; match: (p: string) => boolean; icon: ReactNode }> = [
     {
       key: "overview",
       label: "概览",
@@ -106,6 +108,9 @@ export function ProjectTabBar({ projectId }: { projectId: string }) {
             href={t.href}
             className={active ? "active" : undefined}
             aria-current={active ? "page" : undefined}
+            onPointerEnter={() => prefetch(t.key)}
+            onFocus={() => prefetch(t.key)}
+            onTouchStart={() => prefetch(t.key)}
           >
             {t.icon}
             <span>{t.label}</span>

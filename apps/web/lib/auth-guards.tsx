@@ -30,6 +30,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
  * 区域访问守卫(ADR-012):按当前路径查 Casbin 策略(useCan),
  * 与 API 边界同一张规则表——给角色配一条页面路径规则即同时放行页面。
  * 这只是体验层;数据安全始终由服务端 API 鉴权兜底。
+ *
+ * 守卫包着整个区域壳(侧栏 + 主内容)。切到一条没查过的路径时,新结论回来前沿用上一条路径的结论,
+ * 不把整个壳换成加载态,否则每点一次侧栏都像整页刷新(P-124)。只有进入区域的第一次检查才显示加载态;
+ * 新路径若被拒,结论回来时再换成无权限提示。
  */
 export function RequireAccess({
   area,
@@ -47,7 +51,7 @@ export function RequireAccess({
   const token = useToken();
   const router = useRouter();
   const pathname = usePathname() ?? area;
-  const can = useCan(pathname || area, typeof token === "string");
+  const can = useCan(pathname || area, typeof token === "string", { keepPrevious: true });
 
   useEffect(() => {
     if (token === null) router.replace("/login");

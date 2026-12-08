@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { projectIdFromPath } from "@/lib/immersive";
+import { usePrefetchProjectTab } from "@/lib/project-prefetch";
 import { SidebarShell } from "./sidebar-shell";
 
 /** 创作端侧边栏:配置即用(壳在 sidebar-shell.tsx) */
@@ -80,6 +81,7 @@ const ICONS = {
 export function CreateSidebar() {
   const id = projectIdFromPath(usePathname());
   const base = id ? `/create/projects/${id}` : "";
+  const prefetch = usePrefetchProjectTab(id);
   return (
     <SidebarShell
       areaName="创作中心"
@@ -92,6 +94,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/overview`,
                 live: true,
                 icon: ICONS.projects,
+                onIntent: () => prefetch("overview"),
               },
               {
                 label: "作品结构",
@@ -99,6 +102,7 @@ export function CreateSidebar() {
                 matchPrefix: base,
                 live: true,
                 icon: ICONS.projects,
+                onIntent: () => prefetch("structure"),
               },
               {
                 label: "人物与场景",
@@ -106,6 +110,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/codex`,
                 live: true,
                 icon: ICONS.codex,
+                onIntent: () => prefetch("codex"),
               },
               {
                 label: "剧情分支",
@@ -113,6 +118,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/graph`,
                 live: true,
                 icon: ICONS.tasks,
+                onIntent: () => prefetch("graph"),
               },
               {
                 label: "首帧墙",
@@ -120,6 +126,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/frames`,
                 live: true,
                 icon: ICONS.assets,
+                onIntent: () => prefetch("frames"),
               },
               {
                 label: "路径表",
@@ -127,6 +134,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/paths`,
                 live: true,
                 icon: ICONS.tasks,
+                onIntent: () => prefetch("paths"),
               },
               {
                 label: "发布作品",
@@ -134,6 +142,7 @@ export function CreateSidebar() {
                 matchPrefix: `${base}/publish`,
                 live: true,
                 icon: ICONS.assets,
+                onIntent: () => prefetch("publish"),
               },
             ]
           : []
