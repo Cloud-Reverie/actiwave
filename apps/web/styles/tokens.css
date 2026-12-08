@@ -1,6 +1,10 @@
 /* ActiWave v2.6 — 浮光工作台 / 深水剧场. Source: docs/design/design-system.md. */
+/*
+ * 表面一组。作品页跟主题时（body[data-work-theme]，ADR-053 修订）这两组让位：
+ * 弹层、资产栏等挂在 body 上的表面直接继承作品工作区变量。:where() 不增加优先级。
+ */
 :root,
-[data-surface="workbench"] {
+:where(body:not([data-work-theme])) [data-surface="workbench"] {
   color-scheme: light;
   --bg-abyss: #f6f8fc;
   --bg-deep: #fff;
@@ -38,7 +42,7 @@
   --page-x: 34px;
   --page-y: 25px;
 }
-[data-surface="player"] {
+:where(body:not([data-work-theme])) [data-surface="player"] {
   color-scheme: dark;
   --bg-abyss: #0b1524;
   --bg-deep: #101e31;

@@ -24,8 +24,8 @@ export function CreateShell({ children }: { children: ReactNode }) {
   // 作品内切页面时内容直接用缓存画出来,不整块换成加载态(见 lib/project-prefetch.ts)
   useIdlePrefetchProject(projectIdFromPath(pathname));
   if (isImmersivePath(pathname)) return <>{children}</>;
-  // 平台层永远浅色（ADR-053）：剧情长卷的舞台内部另用内容层变量
-  const surface = "workbench";
+  // 作品页跟主题明暗（ADR-053 修订）：深色主题的作品页用夜色表面
+  const surface = workTheme.dark ? "player" : "workbench";
   // 编辑器路由带右侧资产栏(ADR-051);作品概览页(/create/projects/{id})不带
   const dockProject =
     isCanvasPath(pathname) && /\/(codex|graph)(\/|$)/.test(pathname) ? projectIdFromPath(pathname) : null;

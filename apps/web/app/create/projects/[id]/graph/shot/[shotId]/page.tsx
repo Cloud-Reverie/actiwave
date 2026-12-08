@@ -1237,7 +1237,7 @@ function ShotEditor() {
       )}
       <div
         className={`canvas-frame${canvasView ? "" : " canvas-dormant"}`}
-        {...islandFrameProps(project?.theme ?? DEFAULT_THEME, "day")}
+        {...islandFrameProps(project?.theme ?? DEFAULT_THEME)}
       >
       {canvasView && !phone && navIsland("float")}
       <div className="graph-canvas">
