@@ -91,9 +91,9 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
   );
 }
 
-function Cover({ meta }: { meta: PlayBundle["meta"] }) {
+function Cover({ meta, style }: { meta: PlayBundle["meta"]; style?: CSSProperties }) {
   const s = useS();
-  return meta.coverUrl ? <img src={meta.coverUrl} alt={meta.title} style={s.cover} /> : <div style={s.coverFallback} />;
+  return meta.coverUrl ? <img src={meta.coverUrl} alt={meta.title} style={{ ...s.cover, ...style }} /> : <div style={s.coverFallback} />;
 }
 
 // ---------- 平台线性图标（随强调色上色，不属于纹样包） ----------
@@ -544,8 +544,8 @@ function FramedTitle(props: TitleScreenProps) {
   const info = metaLine(t, e, storylineCount);
   return (
     <div style={{ ...s.layer, ...s.menuLayer }}>
-      <Cover meta={meta} />
-      <div style={s.menuFade} />
+      <Cover meta={meta} style={s.framedCover} />
+      <div style={s.framedFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
       <div style={s.menuLeft}>
         <h1 style={s.framedTitle}>{meta.title}</h1>

@@ -69,6 +69,9 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     framedEntryCount: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     framedEntryCountHover: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 },
     // 位图主按钮两端花饰较宽（约 1.06 倍按钮高），按钮放宽、字距收一点，四个字也落在两组菱形花饰之间
+    // 铭牌菜单（设计稿）封面不整体压暗，只在左侧标题与入口一带、底部探索度一带渐暗，保证字的对比
+    framedCover: { opacity: 1, filter: "none" },
+    framedFade: { position: "absolute", inset: 0, background: `linear-gradient(90deg, ${alpha(t.bg, 0.78)} 0%, ${alpha(t.bg, 0.45)} 28%, ${alpha(t.bg, 0)} 52%), linear-gradient(0deg, ${alpha(t.bg, 0.6)} 0%, ${alpha(t.bg, 0)} 24%)` },
     framedContinue: { width: "clamp(300px, 33vw, 600px)", fontSize: "clamp(24px, 2.5vw, 46px)", letterSpacing: "0.35em", textIndent: "0.35em", filter: `drop-shadow(0 0 14px ${hl(0.5)})` },
     // 位图圆钮（ADR-072 补充）：钮径随屏宽，符号占钮径一半
     roundSysDisc: { display: "flex", alignItems: "center", justifyContent: "center", width: "clamp(44px, 4.4vw, 64px)", height: "clamp(44px, 4.4vw, 64px)", backgroundSize: "100% 100%", filter: `drop-shadow(0 2px 4px ${alpha("#000000", 0.5)})` },
