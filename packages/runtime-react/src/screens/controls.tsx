@@ -5,7 +5,8 @@ import { useS } from "../styles-context";
 import { NewBadge } from "./badge";
 import { PlayerPlate } from "./button";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
-import { CloseIcon, CodexIcon, GalleryIcon, SettingsIcon, SoundIcon } from "./stage";
+import { CloseGlyph, PackIcon, useControlArt } from "./pack-art";
+import { CodexIcon, GalleryIcon, SettingsIcon, SoundIcon } from "./stage";
 
 /**
  * 游戏内控件（ADR-067 player.controls）：自动播放、静音、回廊、图鉴、设置、结束。
@@ -36,10 +37,13 @@ interface Item {
 /** 图标类控件（自动播放是文字开关，各版式自己画） */
 function useItems({ muted, onToggleMute, onGallery, onCodex, codexNew, onSettings }: ControlsProps): Item[] {
   const t = useStrings();
-  const items: Item[] = [{ key: "mute", label: t.mute, icon: <SoundIcon muted={muted} />, onClick: onToggleMute, pressed: muted }];
-  if (onGallery) items.push({ key: "gallery", label: t.galleryOpen, icon: <GalleryIcon />, onClick: onGallery });
-  if (onCodex) items.push({ key: "codex", label: t.codexOpen, icon: <CodexIcon />, onClick: onCodex, badge: codexNew });
-  if (onSettings) items.push({ key: "settings", label: t.settings, icon: <SettingsIcon />, onClick: onSettings });
+  // 纹样包有控制条图标时用位图（ADR-072 补充）
+  const art = useControlArt();
+  const icon = (src: string | undefined, vector: ReactNode) => (src ? <PackIcon src={src} size={22} /> : vector);
+  const items: Item[] = [{ key: "mute", label: t.mute, icon: icon(art && (muted ? art.soundOff : art.sound), <SoundIcon muted={muted} />), onClick: onToggleMute, pressed: muted }];
+  if (onGallery) items.push({ key: "gallery", label: t.galleryOpen, icon: icon(art?.gallery, <GalleryIcon />), onClick: onGallery });
+  if (onCodex) items.push({ key: "codex", label: t.codexOpen, icon: icon(art?.codex, <CodexIcon />), onClick: onCodex, badge: codexNew });
+  if (onSettings) items.push({ key: "settings", label: t.settings, icon: icon(art?.settings, <SettingsIcon />), onClick: onSettings });
   return items;
 }
 
@@ -74,7 +78,7 @@ function ButtonsControls(props: ControlsProps) {
       ))}
       {onExit ? (
         <button type="button" style={s.iconBtn} title={t.exit} aria-label={t.exit} onClick={onExit}>
-          <CloseIcon />
+          <CloseGlyph />
         </button>
       ) : null}
     </span>
@@ -111,7 +115,7 @@ function StripControls(props: ControlsProps) {
         <>
           <span aria-hidden="true" style={s.ctlRule} />
           <button type="button" style={s.ctlFlat} title={t.exit} aria-label={t.exit} onClick={onExit}>
-            <CloseIcon />
+            <CloseGlyph />
           </button>
         </>
       ) : null}

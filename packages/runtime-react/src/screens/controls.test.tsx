@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BASE_PLAYER_KIT, derivePlayerTokens, getPreset, normalizeTheme, resolvePlayerSkin, type PlayerKit } from "@actiwave/theme";
+import { BASE_PLAYER_KIT, derivePlayerTokens, getOrnament, getPreset, normalizeTheme, packAssetFiles, resolvePlayerSkin, type PlayerKit } from "@actiwave/theme";
 import { LocaleContext, stringsFor } from "../i18n";
 import { makePlayerStyles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
@@ -10,14 +10,14 @@ import { PlayerKitContext } from "./registry";
 const noop = () => undefined;
 const all: ControlsProps = { autoPlay: true, onToggleAuto: noop, muted: false, onToggleMute: noop, onGallery: noop, onCodex: noop, codexNew: true, onSettings: noop, onExit: noop };
 
-function render(presetId: string, kit: Partial<PlayerKit>, props: Partial<ControlsProps> = {}) {
+function render(presetId: string, kit: Partial<PlayerKit>, props: Partial<ControlsProps> = {}, files?: Record<string, string>) {
   const theme = normalizeTheme(getPreset(presetId)!.theme);
   const tokens = derivePlayerTokens(theme);
   return renderToStaticMarkup(
     <LocaleContext.Provider value={stringsFor("zh")}>
       <StylesContext.Provider value={makePlayerStyles(tokens)}>
         <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
-          <SkinContext.Provider value={{ tokens, ornament: theme.ornament, theme }}>
+          <SkinContext.Provider value={{ tokens, ornament: theme.ornament, theme, ...(files ? { files } : {}) }}>
             <Controls {...all} {...props} />
           </SkinContext.Provider>
         </PlayerKitContext.Provider>
@@ -27,6 +27,19 @@ function render(presetId: string, kit: Partial<PlayerKit>, props: Partial<Contro
 }
 
 describe("游戏内控件（ADR-067 player.controls）", () => {
+  it("鹦鹉螺位图图标（ADR-072 补充）：素材齐了换位图、静音换带叉的喇叭；缺一张整组退回矢量", () => {
+    const pack = getOrnament("nautilus")!;
+    const files = Object.fromEntries(packAssetFiles(pack).map((r) => [r, `/f/${r}`]));
+    const html = render("nautilus", { controls: "strip", button: "nautilus-plate" }, { muted: true }, files);
+    for (const rel of ["icons/sound-off.webp", "icons/gallery-small.webp", "icons/codex-small.webp", "icons/settings.webp", "icons/close.webp"]) expect(html, rel).toContain(`/f/${rel}`);
+    expect(html).not.toContain("/f/icons/sound.webp");
+    const partial = { ...files };
+    delete partial["icons/close.webp"];
+    const fallback = render("nautilus", { controls: "strip", button: "nautilus-plate" }, {}, partial);
+    expect(fallback).not.toContain("/f/icons/");
+    expect(fallback).toContain("<svg");
+  });
+
   for (const controls of ["buttons", "strip"] as const) {
     it(`${controls}：六个控件都在、都有名字，不用 emoji 与符号字`, () => {
       const html = render("steampunk", { controls, button: "steam-plate" });

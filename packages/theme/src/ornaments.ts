@@ -110,6 +110,14 @@ export interface PlayerGraphics {
   seal?: { normal: string; lit: string; size: number; glass: number };
   /** 人物立绘框（ADR-072 补充）：位图尺寸 size，opening 是透明开口（x, y, w, h，像素），头像先裁成椭圆再叠框 */
   portraitFrame?: { file: string; size: [number, number]; opening: [number, number, number, number] };
+  /** 设置页音量滑块的圆钮（ADR-072 补充）：常态、悬停两张正方形（size 像素）；轨道与填充借用 progress，没有 progress 时不用 */
+  slider?: { knob: string; knobActive: string; size: number };
+  /** 小铭牌（设置页开关与语言选项，ADR-072 补充）：常态、选中两张，横向三宫格拉伸，slice 是上、右、下、左（像素） */
+  chip?: { normal: string; active: string; size: [number, number]; slice: [number, number, number, number] };
+  /** 图鉴分类书签（book 版式，ADR-072 补充）：常态、选中两张，横向三宫格拉伸；位图宽度就是书签的最小宽度 */
+  tab?: { normal: string; active: string; size: [number, number]; slice: [number, number, number, number] };
+  /** 游戏内控制条与关闭钮的小图标（ADR-072 补充），正方形透明底；设置图标借用 roundButton.icons.settings */
+  controlIcons?: { sound: string; soundOff: string; gallery: string; codex: string; close: string };
 }
 
 export interface SceneryGraphics {
@@ -329,7 +337,7 @@ export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: st
 export function packAssetFiles(pack: OrnamentPack): string[] {
   const pl = pack.player;
   if (!pl) return [];
-  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o } = pl;
+  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o, slider: k, chip: c, tab: t, controlIcons: n } = pl;
   return [
     ...(b ? [b.landscape, b.portrait] : []),
     ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []),
@@ -339,5 +347,9 @@ export function packAssetFiles(pack: OrnamentPack): string[] {
     ...(f ? [f.file] : []),
     ...(e ? [e.normal, e.lit] : []),
     ...(o ? [o.file] : []),
+    ...(k ? [k.knob, k.knobActive] : []),
+    ...(c ? [c.normal, c.active] : []),
+    ...(t ? [t.normal, t.active] : []),
+    ...(n ? [n.sound, n.soundOff, n.gallery, n.codex, n.close] : []),
   ];
 }

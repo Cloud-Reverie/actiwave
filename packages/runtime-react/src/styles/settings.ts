@@ -3,6 +3,8 @@ import type { Styles, StyleKit } from "./kit";
 
 export function settingsStyles({ t, veil, glass, hl }: StyleKit): Styles {
   const toggle: React.CSSProperties = { minWidth: 72, minHeight: 36, padding: "6px 14px", fontSize: 14, fontFamily: "inherit", letterSpacing: 1, borderRadius: 8, cursor: "pointer", color: t.ink, background: glass(0.06), border: `1px solid ${glass(0.2)}` };
+  // 纹样包小铭牌（ADR-072 补充）：底与框由位图画，按钮本身透明
+  const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: "0 20px", fontSize: 14, fontFamily: "inherit", letterSpacing: 1, cursor: "pointer", color: t.ink, background: "none", border: 0 };
   return {
     settingsOverlay: { position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.45)" },
     // 底板分三份交给 PlayerPanel（B1）：外层尺寸、glass 底板、内容区排版；glass 时三份合并即改版前的样子
@@ -22,6 +24,8 @@ export function settingsStyles({ t, veil, glass, hl }: StyleKit): Styles {
     settingsValue: { width: 48, textAlign: "right", fontVariantNumeric: "tabular-nums", color: t.inkSoft, fontSize: 14 },
     settingsToggle: toggle,
     settingsToggleOn: { ...toggle, color: t.inkStrong, background: hl(0.18), border: `1px solid ${t.hl}` },
+    settingsChip: chip,
+    settingsChipOn: { ...chip, color: t.inkStrong },
     settingsSub: { margin: "18px 0 8px", fontSize: 15, letterSpacing: 2, color: t.inkSoft, fontWeight: 600 },
     settingsKeys: { margin: 0, display: "flex", flexDirection: "column", gap: 6 },
     settingsKeyRow: { display: "flex", gap: 14, alignItems: "baseline" },

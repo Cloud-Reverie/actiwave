@@ -6,7 +6,7 @@ import { fill, useStrings } from "../i18n";
 import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
 import { PlayerPanel } from "./panel";
-import { CloseIcon } from "./stage";
+import { CloseGlyph } from "./pack-art";
 
 /** 语音条长度随时长变化（像聊天里的语音消息）；时长未知时用最短的 */
 export const echoBarWidth = (ms: number) => Math.round(Math.min(220, Math.max(96, 80 + (ms / 1000) * 14)));
@@ -181,7 +181,7 @@ export function EchoPanel({
         {(ps) => (
           <>
             <button type="button" data-echo-close="" style={ps.peekClose} aria-label={t.close} title={t.close} onClick={onClose}>
-              <CloseIcon />
+              <CloseGlyph />
             </button>
             <h2 style={ps.echoHeading}>{heading ?? t.echoesHeading}</h2>
             {lead ? <p style={ps.echoLead}>{lead}</p> : null}
