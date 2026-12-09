@@ -783,6 +783,16 @@ tr.beat-anchored td.beat-anchor-cell {
   height: 100%;
   object-fit: cover;
 }
+/* 标题图(ADR-073):透明底的字,放深底上整张显示 */
+.title-image-cell {
+  aspect-ratio: 3 / 1;
+  background: var(--night-bg);
+}
+.title-image-cell img {
+  object-fit: contain;
+  padding: 4px 6px;
+  box-sizing: border-box;
+}
 .cover-cell.selected {
   border-color: var(--wave-bright);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--sky-glint) 35%, transparent);

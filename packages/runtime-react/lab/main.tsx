@@ -31,6 +31,7 @@ import { GraphicsSheet } from "./sheet";
  * - plate=0：不带纹样包位图铭牌与入口图标（看矢量退路）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
+ * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
  * 存档只放内存，每次打开都是全新开局。
  */
@@ -91,7 +92,8 @@ function labSkin(spec: ThemeSpec) {
   return Object.keys(assets).length ? { ...skin, assets } : skin;
 }
 const cover = params.get("cover");
-const withCover = cover ? { ...base, meta: { ...base.meta, coverUrl: cover } } : base;
+const titleImg = params.get("titleimg");
+const withCover = cover || titleImg ? { ...base, meta: { ...base.meta, ...(cover ? { coverUrl: cover } : {}), ...(titleImg ? { titleImageUrl: titleImg } : {}) } } : base;
 const bundle = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
 const storage = memoryStorage();
 

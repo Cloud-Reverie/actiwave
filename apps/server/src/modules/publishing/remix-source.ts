@@ -16,7 +16,7 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
   const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {
-      if (field === 'assetId' || field === 'coverAssetId') return assetIds.get(value) ?? value;
+      if (field === 'assetId' || field === 'coverAssetId' || field === 'titleImageAssetId') return assetIds.get(value) ?? value;
       if (keys.has(field)) return ids.get(value) ?? value;
       return value.replace(/@([A-Za-z_][A-Za-z0-9_-]*)/g, (full, id: string) => ids.has(id) ? `@${ids.get(id)}` : full);
     }

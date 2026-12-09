@@ -60,7 +60,7 @@ type PanelView = PreviewView | "screens";
 
 /** 样式面板「播放器」预览用的作品信息与草稿片段 */
 export interface PlayerPreviewInput {
-  meta: { title: string; synopsis?: string; coverUrl?: string };
+  meta: { title: string; synopsis?: string; coverUrl?: string; titleImageUrl?: string };
   sample?: PlayerPreviewSample;
 }
 

@@ -45,6 +45,14 @@ describe("主菜单（A6）", () => {
     });
   }
 
+  for (const title of ["panel", "menu", "poster", "framed"] as const) {
+    it(`${title}：作品给了标题图（ADR-073）就画图，标题文字只做替代文本`, () => {
+      const html = render({ title }, { meta: { title: "上元灯楼", titleImageUrl: "/t/title.png" } });
+      expect(html).toMatch(/<h1[^>]*><img src="\/t\/title.png" alt="上元灯楼"/);
+      expect(render({ title }, {})).toMatch(/<h1[^>]*>上元灯楼<\/h1>/);
+    });
+  }
+
   it("framed（ADR-072）：入口是名牌、名字超过 5 个字按字数缩小；探索度下方用菱形作结局图例；圆角按钮时退回圆角入口", () => {
     const html = render({ title: "framed", button: "tang-cloud" }, { exploration: e, onGallery: noop, onCodex: noop, codexCount: { collected: 3, total: 8 } });
     expect(html).toContain("剧情回廊");
