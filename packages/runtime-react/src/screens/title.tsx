@@ -10,6 +10,7 @@ import { NewBadge } from "./badge";
 import { PlayerButton, useIsoLayoutEffect } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { nineSlice } from "./nine-slice";
 
 /** 标题画面的数据（所有版式共用） */
 export interface TitleScreenProps {
@@ -544,7 +545,7 @@ function BitmapBar({ art, urls, percent, marks, reached, label }: {
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} style={{ position: "relative", flex: 1, height: h }}>
       <div
         aria-hidden="true"
-        style={{ position: "absolute", inset: 0, boxSizing: "border-box", borderStyle: "solid", borderColor: "transparent", borderWidth: `0 ${cap}px`, borderImage: `url("${urls.track}") 0 ${art.cap} 0 ${art.cap} fill / 0 ${cap}px stretch` }}
+        style={{ position: "absolute", inset: 0, ...nineSlice({ url: urls.track, slice: [0, art.cap, 0, art.cap], width: [0, cap, 0, cap], fill: true }) }}
       />
       <div
         aria-hidden="true"

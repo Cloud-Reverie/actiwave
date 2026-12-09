@@ -6,6 +6,7 @@ import type { Styles } from "../styles";
 import { buildPlayerStyles, SkinContext, StylesContext, usePackArt, useS, useSkinInfo, type PlayerSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
+import { nineSlice } from "./nine-slice";
 
 /**
  * 播放器面板底板（ADR-061 player.panel，播放器皮肤 B1）：设置、退出确认、回廊卡片、选角卡、经典标题面板共用。
@@ -244,7 +245,7 @@ function FrameDecor({ t, pack, compact }: { t: PlayerTokens; pack?: OrnamentPack
     return (
       <div
         aria-hidden="true"
-        style={{ ...decorBase, inset: 0, boxSizing: "border-box", borderStyle: "solid", borderColor: "transparent", borderWidth: corner, borderImage: `url("${file}") ${art.slice} / ${corner}px round` }}
+        style={{ ...decorBase, inset: 0, ...nineSlice({ url: file, slice: [art.slice, art.slice, art.slice, art.slice], width: [corner, corner, corner, corner], repeat: "round" }) }}
       />
     );
   }
