@@ -1,5 +1,5 @@
 /** 标题画面 */
-import { alpha } from "@actiwave/theme";
+import { alpha, mix } from "@actiwave/theme";
 import { clampLines, safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
@@ -11,6 +11,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
   const framedH = "clamp(54px, min(8.2vh, 5.4vw), 76px)";
   const framedEntry: React.CSSProperties = { width: framedW, height: framedH, transition: "filter .18s ease" };
   const framedRounded: React.CSSProperties = { display: "flex", alignItems: "center", width: framedW, height: framedH, padding: 0, color: t.ink, background: veil(0.7), border: `1px solid ${hl(0.6)}`, borderRadius: 10, fontFamily: "inherit", cursor: "pointer" };
+  // 铜框（framed 的图标方框与探索度条）：亮—本色—暗—本色—亮的光带，同名牌的金属质感
+  const brass = `linear-gradient(180deg, ${mix(t.hl, "#ffffff", 0.5)}, ${t.hl} 30%, ${mix(t.hl, "#000000", 0.45)} 52%, ${t.hl} 70%, ${mix(t.hl, "#ffffff", 0.35)}) 1`;
   const gem: React.CSSProperties = { width: 7, height: 7, transform: "rotate(45deg)", background: t.hl, flexShrink: 0 };
   const fmark: React.CSSProperties = { position: "absolute", top: "50%", marginTop: -6, width: 12, height: 12, transform: "rotate(45deg)", boxSizing: "border-box" };
   return {
@@ -61,7 +63,7 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     framedEntryRoundedHover: { ...framedRounded, background: t.accent, color: t.onAccent, borderColor: t.hl, boxShadow: `0 0 16px ${hl(0.45)}` },
     // 名牌内容区：左边让出端饰（约半个高度）与内框，图标、名字、计数一行排开
     framedEntryBody: { display: "flex", alignItems: "center", gap: "clamp(12px, 1.4vw, 22px)", width: `calc(${framedW} - ${framedH} - 40px)`, textAlign: "left" },
-    framedIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 4, border: `1px solid ${hl(0.75)}`, outline: `1px solid ${hl(0.3)}`, outlineOffset: 2, background: alpha(t.bg, 0.45), flexShrink: 0 },
+    framedIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 4, border: "2px solid", borderImage: brass, outline: `1px solid ${hl(0.35)}`, outlineOffset: 2, background: `linear-gradient(180deg, ${alpha(t.bg, 0.3)}, ${alpha(t.bg, 0.7)})`, boxShadow: `0 1px 2px ${alpha("#000000", 0.6)}`, flexShrink: 0 },
     framedEntryLabel: { flex: 1, fontSize: "clamp(20px, 2vw, 36px)", letterSpacing: "0.24em", whiteSpace: "nowrap" },
     framedEntryCount: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     framedEntryCountHover: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 },
@@ -71,8 +73,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     framedExploreRow: { display: "flex", alignItems: "center", gap: 16, fontSize: "clamp(15px, 1.15vw, 22px)", letterSpacing: "0.16em", color: t.ink, ...overImage },
     framedExploreLabel: { flexShrink: 0 },
     framedExplorePct: { flexShrink: 0, color: t.hl, letterSpacing: 1, fontVariantNumeric: "tabular-nums" },
-    framedBar: { position: "relative", flex: 1, height: 10, boxSizing: "border-box", border: `1px solid ${hl(0.7)}`, borderRadius: 5, background: alpha(t.surface, 0.6), boxShadow: `0 0 0 2px ${alpha(t.bg, 0.5)}` },
-    framedBarFill: { position: "absolute", left: 2, top: 2, bottom: 2, minWidth: 0, borderRadius: 3, background: `linear-gradient(90deg, ${hl(0.55)}, ${t.hl})` },
+    framedBar: { position: "relative", flex: 1, height: 12, boxSizing: "border-box", border: "2px solid", borderImage: brass, background: alpha(t.surface, 0.75), boxShadow: `0 2px 3px ${alpha("#000000", 0.55)}` },
+    framedBarFill: { position: "absolute", left: 1, top: 1, bottom: 1, minWidth: 0, background: `linear-gradient(90deg, ${hl(0.55)}, ${t.hl})` },
     framedMark: { ...fmark, background: t.surface, border: `2px solid ${t.hl}` },
     framedMarkOn: { ...fmark, background: t.hl, border: `2px solid ${t.surface}`, boxShadow: `0 0 6px ${hl(0.6)}` },
     framedExploreText: { display: "flex", flexWrap: "wrap", gap: "4px 18px", margin: "12px 0 0", fontSize: "clamp(13px, 0.95vw, 18px)", letterSpacing: 1, color: t.inkSoft, ...overImage },

@@ -4,7 +4,7 @@ import { alpha, derivePaperTokens, getOrnament, mix, type Glyph, type OrnamentPa
 import { useLayout } from "../layout";
 import type { Styles } from "../styles";
 import { buildPlayerStyles, SkinContext, StylesContext, useS, useSkinInfo, type PlayerSkinInfo } from "../styles-context";
-import { glyphPaint, PlayerGlyph } from "./glyph";
+import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
 
 /**
@@ -235,7 +235,12 @@ function RodCap({ at, glyph, paint, t, w, k }: { at: "top" | "bottom"; glyph?: G
 /** 画框：内衬一道细线，四角角花（镜像）与上沿中饰；没有纹样包时画直角线 */
 function FrameDecor({ t, pack, compact }: { t: PlayerTokens; pack?: OrnamentPack; compact: boolean }) {
   const k = compact ? 0.55 : 0.75;
-  const paint = glyphPaint(t, { ground: t.surface, line: t.hl });
+  const uid = useId().replace(/:/g, "");
+  // 金属质感（ADR-072）：角花的主色系换成铜色光带，加倒角
+  const metal = pack?.finish === "metal";
+  const flat = glyphPaint(t, { ground: t.surface, line: t.hl });
+  const paint = metal ? metalPaint(flat, `fm${uid}`) : flat;
+  const bevel = metal ? { shadow: alpha("#000000", 0.55), highlight: alpha("#fff6dc", 0.4) } : undefined;
   const size = 44 * k;
   const corners = [
     { left: 0, top: 0, sx: 1, sy: 1 },
@@ -248,9 +253,14 @@ function FrameDecor({ t, pack, compact }: { t: PlayerTokens; pack?: OrnamentPack
       <div aria-hidden="true" style={{ ...decorBase, inset: 5, border: `1px solid ${alpha(t.hl, 0.4)}` }} />
       {corners.map(({ sx, sy, ...pos }, i) => (
         <svg key={i} aria-hidden="true" width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ ...decorBase, ...pos, overflow: "visible" }}>
+          {metal ? (
+            <defs>
+              <MetalGradient id={`fm${uid}`} color={t.hl} from={[-6, -6]} to={[30, 30]} />
+            </defs>
+          ) : null}
           <g transform={`translate(${sx > 0 ? 0 : size},${sy > 0 ? 0 : size}) scale(${sx},${sy})`}>
             {pack?.corner ? (
-              <PlayerGlyph glyph={pack.corner} paint={paint} transform={`scale(${k})`} />
+              <PlayerGlyph glyph={pack.corner} paint={paint} bevel={bevel} transform={`scale(${k})`} />
             ) : (
               <path d={`M3,${18 * k + 3}V3H${18 * k + 3}`} fill="none" stroke={t.hl} strokeWidth={2} />
             )}

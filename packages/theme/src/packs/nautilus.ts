@@ -18,10 +18,14 @@ const lozenge = (x: number, y: number, s: number) => {
 
 /** 名牌端饰：上下一对卷草夹着一颗菱形饰钉（名牌左端中点为原点、向左展开，按 26 高设计） */
 const plateCap: OrnamentShape[] = [
-  { d: "M0,-7.5C-4.5,-7.5 -6.5,-4.2 -5.4,-1.6C-4.6,0.2 -2.2,0 -2.3,-1.8", stroke: "primary", width: 1.1 },
-  { d: "M0,7.5C-4.5,7.5 -6.5,4.2 -5.4,1.6C-4.6,-0.2 -2.2,0 -2.3,1.8", stroke: "primary", width: 1.1 },
-  { d: "M-6,0H-8.5", stroke: "primary", width: 1 },
-  { d: lozenge(-11.5, 0, 6.5), fill: "primary", stroke: "primary-deep", width: 0.6 },
+  // 外圈一对大 C 形卷草，收进内圈的小卷，中间一颗菱形饰钉，上下各一粒铜珠
+  { d: "M0,-11C-6.2,-11 -9.4,-7.2 -8.4,-3.4C-7.7,-0.8 -4.7,-1 -4.9,-3.1", stroke: "primary", width: 1.3 },
+  { d: "M0,11C-6.2,11 -9.4,7.2 -8.4,3.4C-7.7,0.8 -4.7,1 -4.9,3.1", stroke: "primary", width: 1.3 },
+  { d: "M0,-6C-2.8,-6 -3.6,-3.8 -2.7,-2.4M0,6C-2.8,6 -3.6,3.8 -2.7,2.4", stroke: "primary-deep", width: 0.9 },
+  { d: circle(-9.2, -7.6, 1) + circle(-9.2, 7.6, 1), fill: "primary-bright" },
+  { d: "M-7.5,0H-10", stroke: "primary", width: 1.1 },
+  { d: lozenge(-13, 0, 6.5), fill: "primary", stroke: "primary-deep", width: 0.6 },
+  { d: lozenge(-13, 0, 2.2), fill: "primary-bright" },
 ];
 
 /** 结局章：舷窗式的铜圈、八颗菱形饰钉、四向指针（标准半径 18；章心 11 留给平台的播放三角） */
@@ -87,6 +91,8 @@ export const nautilusPack = definePack({
   // 新包从 2 起：主题背景（ADR-068）落地后的包都至少是 2，和既有各包对齐
   version: 2,
   name: "鹦鹉螺",
+  // 名牌、端饰与面板角花画成抛光的铜件（金属渐变、倒角高光、投影）
+  finish: "metal",
   corner: { shapes: frameCorner },
   plaques: {
     "nautilus-plate": { label: "铜饰铭框", base: "notched", cap: { shapes: plateCap } },

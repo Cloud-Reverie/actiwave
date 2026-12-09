@@ -228,6 +228,11 @@ export interface OrnamentPack {
   kit?: Partial<PlayerKit>;
   /** 主题背景的其余几层（ADR-068）；没有时这些页面照旧只有底色与纹理 */
   stage?: PackStage;
+  /**
+   * 播放器里名牌与角花的质感（ADR-072）：metal 把主色系的线画成金属渐变，加倒角高光与投影，名牌底板带上下明暗；
+   * 缺省是平涂（现状）。只影响播放器，长卷照旧平涂。
+   */
+  finish?: "metal";
   /** 文化小注（显示在样式面板） */
   note: string;
   /** 资料来源（规格 §4.5：每套附可靠的文化资料来源） */
