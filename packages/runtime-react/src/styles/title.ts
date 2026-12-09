@@ -10,6 +10,7 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
   // 宽高比 4.6（设计稿铭牌 333 × 86 再留出右侧计数），宽跟着高走；图标、字号也按高度算，任何屏幕下比例一致、不压端饰
   const framedW = "clamp(258px, min(48.3vh, 28.5vw), 405px)";
   const framedH = "clamp(56px, min(10.5vh, 6.2vw), 88px)";
+  const framedBtnH = "clamp(64px, min(12.5vh, 7vw), 120px)";
   const framedEntry: React.CSSProperties = { width: framedW, height: framedH, transition: "filter .18s ease" };
   const framedRounded: React.CSSProperties = { display: "flex", alignItems: "center", width: framedW, height: framedH, padding: 0, color: t.ink, background: veil(0.7), border: `1px solid ${hl(0.6)}`, borderRadius: 10, fontFamily: "inherit", cursor: "pointer" };
   // 铜框（framed 的图标方框与探索度条）：亮—本色—暗—本色—亮的光带，同名牌的金属质感
@@ -70,16 +71,13 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     framedEntryCount: { fontSize: `calc(${framedH} * 0.18)`, letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     framedEntryCountHover: { fontSize: `calc(${framedH} * 0.18)`, letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 },
     framedLeft: { left: safe.left("clamp(24px, 5vw, 110px)") },
-    // 位图主按钮两端花饰较宽（约 1.06 倍按钮高），按钮放宽、字距收一点，四个字也落在两组菱形花饰之间
-    // 铭牌菜单（设计稿）封面不整体压暗，只在左侧标题与入口一带、底部探索度一带渐暗，保证字的对比
-    framedCover: { opacity: 1, filter: "none" },
-    framedFade: { position: "absolute", inset: 0, background: `linear-gradient(90deg, ${alpha(t.bg, 0.78)} 0%, ${alpha(t.bg, 0.45)} 28%, ${alpha(t.bg, 0)} 52%), linear-gradient(0deg, ${alpha(t.bg, 0.6)} 0%, ${alpha(t.bg, 0)} 24%)` },
-    framedContinue: { width: "clamp(300px, 33vw, 600px)", fontSize: "clamp(24px, 2.5vw, 46px)", letterSpacing: "0.35em", textIndent: "0.35em", filter: `drop-shadow(0 0 14px ${hl(0.5)})` },
+    // 主按钮比例贴近设计稿（「继续」铭板 322 × 98）：更高更短、宽高比 3.8，四个字也落在两组菱形花饰之间；字号按高度算
+    framedContinue: { height: framedBtnH, width: `calc(${framedBtnH} * 3.8)`, fontSize: `calc(${framedBtnH} * 0.3)`, letterSpacing: "0.3em", textIndent: "0.3em", filter: `drop-shadow(0 0 14px ${hl(0.5)})` },
     // 位图圆钮（ADR-072 补充）：钮径随屏宽，符号占钮径一半
     roundSysDisc: { display: "flex", alignItems: "center", justifyContent: "center", width: "clamp(44px, 4.4vw, 64px)", height: "clamp(44px, 4.4vw, 64px)", backgroundSize: "100% 100%", filter: `drop-shadow(0 2px 4px ${alpha("#000000", 0.5)})` },
     roundSysIcon: { width: "50%", height: "50%", display: "block" },
     framedSysBtn: { gap: 6, padding: "6px 10px", fontSize: 14, borderRadius: 10, background: alpha(t.surface, 0.55), border: `1px solid ${hl(0.3)}` },
-    framedExploreDock: { position: "absolute", left: safe.left("clamp(28px, 6.8vw, 140px)"), bottom: safe.bottom("clamp(24px, 7.5vh, 80px)"), width: "min(620px, 46vw)" },
+    framedExploreDock: { position: "absolute", left: safe.left("clamp(24px, 5vw, 110px)"), bottom: safe.bottom("clamp(24px, 7.5vh, 80px)"), width: "min(620px, 46vw)" },
     framedExploreRow: { display: "flex", alignItems: "center", gap: 16, fontSize: "clamp(15px, 1.15vw, 22px)", letterSpacing: "0.16em", color: t.ink, ...overImage },
     framedExploreLabel: { flexShrink: 0 },
     framedExplorePct: { flexShrink: 0, color: t.hl, letterSpacing: 1, fontVariantNumeric: "tabular-nums" },
@@ -128,7 +126,8 @@ export const titleCompact: Styles = {
   menuContinue: { width: 200, height: 50, fontSize: 22, letterSpacing: "0.3em", textIndent: "0.3em" },
   menuContinueRounded: { minWidth: 180, padding: "10px 24px", fontSize: 18 },
   menuNewGame: { fontSize: 12, letterSpacing: "0.15em", minHeight: 32 },
-  framedContinue: { width: 250, fontSize: 20, letterSpacing: "0.25em", textIndent: "0.25em" },
+  framedLeft: { left: safe.left("24px") },
+  framedContinue: { height: 58, width: 230, fontSize: 18, letterSpacing: "0.25em", textIndent: "0.25em" },
   framedTitle: { fontSize: 34 },
   framedMeta: { marginTop: 6, gap: 8, fontSize: 12, letterSpacing: "0.12em" },
   framedRule: { flexBasis: 36 },
