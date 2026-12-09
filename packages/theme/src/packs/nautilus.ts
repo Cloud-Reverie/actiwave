@@ -144,6 +144,10 @@ export const nautilusPack = definePack({
     panelFrame: { file: "panel/frame.webp", size: 512, slice: 128 },
     seal: { normal: "seal/normal.webp", lit: "seal/lit.webp", size: 256, glass: 124 },
     portraitFrame: { file: "portrait/frame.webp", size: [480, 640], opening: [40, 40, 399, 560] },
+    slider: { knob: "slider/knob.webp", knobActive: "slider/knob-active.webp", size: 64 },
+    chip: { normal: "chip/normal.webp", active: "chip/active.webp", size: [240, 88], slice: [32, 32, 32, 32] },
+    tab: { normal: "tab/normal.webp", active: "tab/active.webp", size: [176, 112], slice: [32, 24, 32, 24] },
+    controlIcons: { sound: "icons/sound.webp", soundOff: "icons/sound-off.webp", gallery: "icons/gallery-small.webp", codex: "icons/codex-small.webp", close: "icons/close.webp" },
     backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
     scenery: deepseaScenery,
     // 结局页背景：一扇大舷窗，外圈十六颗菱形饰钉

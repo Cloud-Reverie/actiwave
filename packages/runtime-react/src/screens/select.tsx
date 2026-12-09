@@ -7,7 +7,7 @@ import { useS } from "../styles-context";
 import { PlayerButton, PlayerPlate } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
-import { CloseIcon } from "./stage";
+import { CloseGlyph } from "./pack-art";
 import { PageBackdrop } from "./page-backdrop";
 
 /** 开局选角的数据（所有版式共用） */
@@ -28,7 +28,7 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
         <span style={s.hint}>{t.castHint}</span>
         {onExit ? (
           <button type="button" style={s.iconBtn} title={t.exit} aria-label={t.exit} onClick={onExit}>
-            <CloseIcon />
+            <CloseGlyph />
           </button>
         ) : null}
       </div>

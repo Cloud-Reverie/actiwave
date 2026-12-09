@@ -125,6 +125,9 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
     codexMarks: { display: "flex", gap: 6, marginLeft: 6, minHeight: 60, alignItems: "flex-start" },
     codexMark: mark,
     codexMarkOn: { ...mark, background: t.accent, color: t.onAccent, paddingBottom: 28 },
+    // 纹样包书签（ADR-072 补充）：底由位图画，按钮透明；选中只换图、字更亮
+    codexTabArt: { display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: "0 18px", border: 0, background: "none", color: t.inkSoft, fontFamily: "inherit", fontSize: 15, letterSpacing: 2, whiteSpace: "nowrap", cursor: "pointer", flexShrink: 0 },
+    codexTabArtOn: { display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: "0 18px", border: 0, background: "none", color: t.inkStrong, fontFamily: "inherit", fontSize: 15, letterSpacing: 2, whiteSpace: "nowrap", cursor: "pointer", flexShrink: 0 },
     codexBookClose: { ...close, position: "absolute", top: 14, right: 16 },
     codexSpread: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 28px minmax(0, 1.4fr)", marginTop: 4 },
     codexPage: { minHeight: 0, display: "flex", flexDirection: "column", gap: 12 },
@@ -231,6 +234,8 @@ export const codexCompact: Styles = {
   codexMarks: { minHeight: 42 },
   codexMark: { minWidth: 44, padding: "6px 8px 14px", fontSize: 12 },
   codexMarkOn: { minWidth: 44, padding: "6px 8px 20px", fontSize: 12 },
+  codexTabArt: { fontSize: 12, padding: "0 12px" },
+  codexTabArtOn: { fontSize: 12, padding: "0 12px" },
   codexBookClose: { width: 34, height: 34, top: 8, right: 10 },
   codexSpread: { gridTemplateColumns: "minmax(0, 1fr) 16px minmax(0, 1.4fr)" },
   codexPage: { gap: 8 },

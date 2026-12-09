@@ -6,6 +6,7 @@ import type { PlayerPrefs } from "../prefs";
 import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
 import { PlayerButton } from "./button";
+import { BitmapRange, ChipButton, useChipArt, useSliderArt } from "./pack-art";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
@@ -22,10 +23,15 @@ export interface SettingsProps {
 function VolumeRow({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const s = useS();
   const pct = Math.round(value * 100);
+  const art = useSliderArt();
   return (
     <label style={s.settingsRow}>
       <span style={s.settingsLabel}>{label}</span>
-      <input type="range" min={0} max={100} step={10} value={pct} onChange={(e) => onChange(Number(e.target.value) / 100)} style={s.settingsRange} aria-valuetext={`${pct}%`} />
+      {art ? (
+        <BitmapRange art={art} value={pct} onChange={(v) => onChange(v / 100)} valueText={`${pct}%`} />
+      ) : (
+        <input type="range" min={0} max={100} step={10} value={pct} onChange={(e) => onChange(Number(e.target.value) / 100)} style={s.settingsRange} aria-valuetext={`${pct}%`} />
+      )}
       <span style={s.settingsValue}>{pct}%</span>
     </label>
   );
@@ -43,6 +49,14 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
   useEffect(() => {
     if (!preview) panel.current?.querySelector<HTMLElement>("input,button")?.focus();
   }, [preview]);
+  const chip = useChipArt();
+  /** 开关与语言选项：纹样包有小铭牌时画位图（ADR-072 补充），否则平台样式 */
+  const toggle = (p: typeof s, on: boolean, props: { role: string; "aria-checked": boolean; "aria-label"?: string; onClick: () => void; children: string }, key?: string) =>
+    chip ? (
+      <ChipButton key={key} chip={chip} on={on} style={(on ? p.settingsChipOn : p.settingsChip)!} {...props} />
+    ) : (
+      <button key={key} type="button" style={on ? p.settingsToggleOn : p.settingsToggle} {...props} />
+    );
   const langs: { id: PlayerLocale; label: string }[] = [
     { id: "zh", label: "中文" },
     { id: "en", label: "English" },
@@ -66,17 +80,11 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
             <VolumeRow label={t.voiceVolume} value={prefs.voiceVolume} onChange={(v) => onChange({ voiceVolume: v })} />
             <div style={p.settingsRow}>
               <span style={p.settingsLabel}>{t.mute}</span>
-              <button type="button" role="switch" aria-checked={prefs.muted} aria-label={t.mute} style={prefs.muted ? p.settingsToggleOn : p.settingsToggle} onClick={() => onChange({ muted: !prefs.muted })}>
-                {prefs.muted ? t.on : t.off}
-              </button>
+              {toggle(p, prefs.muted, { role: "switch", "aria-checked": prefs.muted, "aria-label": t.mute, onClick: () => onChange({ muted: !prefs.muted }), children: prefs.muted ? t.on : t.off })}
             </div>
             <div style={p.settingsRow} role="radiogroup" aria-label={t.language}>
               <span style={p.settingsLabel}>{t.language}</span>
-              {langs.map((l) => (
-                <button key={l.id} type="button" role="radio" aria-checked={locale === l.id} style={locale === l.id ? p.settingsToggleOn : p.settingsToggle} onClick={() => onChange({ locale: l.id })}>
-                  {l.label}
-                </button>
-              ))}
+              {langs.map((l) => toggle(p, locale === l.id, { role: "radio", "aria-checked": locale === l.id, onClick: () => onChange({ locale: l.id }), children: l.label }, l.id))}
             </div>
             <h3 style={p.settingsSub}>{t.shortcuts}</h3>
             <dl style={p.settingsKeys}>

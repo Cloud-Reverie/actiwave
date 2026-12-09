@@ -8,7 +8,7 @@ import type { Styles } from "../styles";
 import { ScrollFrame, ScrollThemeScope } from "../scroll";
 import { usePackArt, useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
-import { CloseIcon } from "./stage";
+import { CloseGlyph, TabButton, useTabArt } from "./pack-art";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 
@@ -307,7 +307,7 @@ function SidebarCodex(props: CodexScreenProps) {
               <h2 style={p.codexTitle}>{t.codex}</h2>
               <span style={p.codexCount}>{fill(t.codexCollected, { a: state.collected.size, b: state.entries.length })}</span>
               <button type="button" style={p.codexClose} aria-label={t.close} title={t.close} onClick={onClose}>
-                <CloseIcon />
+                <CloseGlyph />
               </button>
             </header>
             <div style={p.codexGrid}>
@@ -349,21 +349,34 @@ function BookCodex(props: CodexScreenProps) {
   const nav = useCodexNav(props);
   const panel = useDialog(onClose);
   const index = nav.entry ? nav.entries.indexOf(nav.entry) : -1;
+  const tabArt = useTabArt();
   return (
     <div style={s.codexOverlay} onClick={onClose}>
       <PlayerPanel ref={panel} role="dialog" aria-modal="true" aria-label={t.codex} style={s.codexBookPanel} glassStyle={s.settingsGlass} bodyStyle={s.codexBookBody} onClick={(e) => e.stopPropagation()}>
         {(p) => (
           <>
             <div role="tablist" aria-label={t.codex} style={p.codexMarks}>
-              {state.categories.map((c) => (
-                <button key={c.type} type="button" role="tab" aria-selected={c.type === nav.category} style={c.type === nav.category ? p.codexMarkOn : p.codexMark} onClick={() => nav.pickCategory(c.type)}>
-                  {t[CATEGORY_LABEL[c.type]]}
-                  {hasFresh(c.entries, fresh) ? <NewBadge size={compact ? 10 : 12} /> : null}
-                </button>
-              ))}
+              {state.categories.map((c) => {
+                const on = c.type === nav.category;
+                const label = (
+                  <>
+                    {t[CATEGORY_LABEL[c.type]]}
+                    {hasFresh(c.entries, fresh) ? <NewBadge size={compact ? 10 : 12} /> : null}
+                  </>
+                );
+                return tabArt ? (
+                  <TabButton key={c.type} tab={tabArt} on={on} role="tab" aria-selected={on} style={(on ? p.codexTabArtOn : p.codexTabArt)!} onClick={() => nav.pickCategory(c.type)}>
+                    {label}
+                  </TabButton>
+                ) : (
+                  <button key={c.type} type="button" role="tab" aria-selected={on} style={on ? p.codexMarkOn : p.codexMark} onClick={() => nav.pickCategory(c.type)}>
+                    {label}
+                  </button>
+                );
+              })}
             </div>
             <button type="button" style={p.codexBookClose} aria-label={t.close} title={t.close} onClick={onClose}>
-              <CloseIcon />
+              <CloseGlyph />
             </button>
             <div style={p.codexSpread}>
               <div style={p.codexPage}>
