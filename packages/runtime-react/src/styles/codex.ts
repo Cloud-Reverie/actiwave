@@ -103,6 +103,7 @@ export function codexStyles({ t, veil, glass, hl }: StyleKit): Styles {
     codexFigure: { margin: 0, borderRadius: 12, overflow: "hidden", background: glass(0.05), border: `1px solid ${glass(0.14)}` },
     // 有主题时大图画进主题画框：画框自己带底与边，容器不再画
     codexFramed: { margin: 0 },
+    codexPortraitInitial: { fontSize: "clamp(32px, 4vw, 56px)", fontWeight: 700, color: t.inkMute },
     codexImgTall: { ...img, aspectRatio: "3 / 4" },
     codexImgSquare: { ...img, aspectRatio: "1 / 1", objectFit: "contain" },
     codexImgWide: { ...img, aspectRatio: "16 / 9" },

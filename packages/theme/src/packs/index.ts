@@ -8,12 +8,13 @@ import { deepseaPack } from "./deepsea";
 import { egyptPack } from "./egypt";
 import { futurePack } from "./future";
 import { gothicPack } from "./gothic";
+import { nautilusPack } from "./nautilus";
 import { steampunkPack } from "./steampunk";
 import { tangPack } from "./tang";
 import { ukiyoePack } from "./ukiyoe";
 import { voyagePack } from "./voyage";
 
-export const CULTURE_PACKS: readonly OrnamentPack[] = [tangPack, ukiyoePack, egyptPack, gothicPack, steampunkPack, voyagePack, futurePack, decoPack, deepseaPack];
+export const CULTURE_PACKS: readonly OrnamentPack[] = [tangPack, ukiyoePack, egyptPack, gothicPack, steampunkPack, voyagePack, futurePack, decoPack, deepseaPack, nautilusPack];
 for (const pack of CULTURE_PACKS) registerOrnament(pack);
 
 type Look = Omit<ThemeSpec, "version" | "source" | "preset" | "name" | "ornament" | "note">;
@@ -178,6 +179,24 @@ export const CULTURE_PRESETS: readonly CulturePreset[] = [
       ending: "sea-lamp",
       marker: "sea-helmet",
       backdrop: { cover: 0.18, blur: 22, wash: 0.6, texture: "sea-snow" },
+      font: "serif",
+    },
+  },
+  {
+    id: "nautilus",
+    pack: nautilusPack,
+    summary: "潜艇客厅的深青与旧金：四角内凹的双线铭框、卷草角花、菱形饰钉、铜圈舷窗结局章，主按钮填海青色。适合海洋、十九世纪冒险、复古奇幻。",
+    tags: ["类型", "海洋", "深色"],
+    look: {
+      mode: "dark",
+      // 旧金是线与标签，海青是点亮的当前项与主操作（设计稿的「继续」）
+      palette: { bg: "#0c1a1b", ink: "#e8e0c6", primary: "#c0a76a", exit: "#5aa39d", idle: "#2a4241", accent: "#2f6e6a" },
+      frame: "oval",
+      plaque: "nautilus-plate",
+      track: { style: "double", meander: false },
+      ending: "nautilus-porthole",
+      marker: "nautilus-compass",
+      backdrop: { cover: 0.3, blur: 18, wash: 0.6, texture: "nautilus-motes" },
       font: "serif",
     },
   },

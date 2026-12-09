@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import { alpha, getOrnament } from "@actiwave/theme";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { alpha, getOrnament, packFileGroup, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
-import { glyphPaint, PlayerGlyph } from "./glyph";
+import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
 
 /** 按钮状态：normal 常态、active 悬停或键盘焦点、primary 主按钮（常驻强调填充）、locked 条件未满足 */
@@ -68,10 +68,12 @@ export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...re
 }
 
 /** 名牌外形：量出元素尺寸后画名牌路径与端饰（形状按钮与提示牌共用） */
-function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState) {
-  const { tokens: t, ornament } = useSkinInfo();
+function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState, labelW?: number) {
+  const { tokens: t, ornament, files } = useSkinInfo();
   const { ref, size } = useBoxSize<T>();
-  const packPlaque = getOrnament(ornament)?.plaques?.[value];
+  const uid = useId().replace(/:/g, "");
+  const pack = getOrnament(ornament);
+  const packPlaque = pack?.plaques?.[value];
   const base = packPlaque?.base ?? value;
   const cap = packPlaque?.cap;
   const locked = state === "locked";
@@ -90,7 +92,24 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const pw = Math.max(0, w - inset * 2);
     const ph = h - 2;
     const scale = ph / CAP_DESIGN_H;
+    const art = pack?.player?.plate;
+    const plateUrls = art && art.plaque === value ? packFileGroup(files, { normal: art.normal, active: art.active }) : undefined;
+    if (art && plateUrls) {
+      // 主按钮有自己的一张（外形不同、自带切片）就用它，否则与悬停同用高亮那张。
+      // 那张两端花饰较宽：按钮放不下文字（字会压到花饰上）时也退回高亮那张
+      const pa = art.primary;
+      const fits = pa && labelW !== undefined && labelW + ((pa.slice[1] + pa.slice[3]) * h) / pa.size[1] <= w;
+      const primaryUrl = pa ? files?.[pa.file] : undefined;
+      const primary = state === "primary" && pa && fits && primaryUrl ? { ...pa, url: primaryUrl } : undefined;
+      const geo = primary ?? { size: art.size, slice: art.slice, url: active ? plateUrls.active : plateUrls.normal };
+      shape = <BitmapPlate geo={geo} h={h} locked={locked} />;
+      return { ref, shape, ink: locked ? t.inkMute : active ? t.onAccent : t.ink, locked };
+    }
     const d = plaquePath(base, w / 2, 1, pw, ph);
+    if (pack?.finish === "metal" && !bar) {
+      shape = <MetalPlaque uid={uid} band={base === "notched"} d={d} w={w} h={h} inset={inset} scale={scale} cap={cap} ground={ground} line={line} active={active} locked={locked} paint={paint} t={t} />;
+      return { ref, shape, ink, locked };
+    }
     shape = (
       <svg aria-hidden="true" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}>
         {/* bar 的底板常直接压在成片上（选项、结局页）：不透明度不低于配色推导的下限，亮画面上字仍读得出 */}
@@ -106,6 +125,80 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     );
   }
   return { ref, shape, ink, locked };
+}
+
+/**
+ * 位图铭牌（ADR-072 补充）：纹样包给的透明底位图按九宫格铺满按钮，切片按按钮高度等比缩放；
+ * 上下边按 round 平铺（饰钉不变形），左右边与中间拉伸。条件未满足时去色压暗。
+ */
+function BitmapPlate({ geo, h, locked }: { geo: { url: string; size: [number, number]; slice: [number, number, number, number] }; h: number; locked: boolean }) {
+  const { url } = geo;
+  const k = h / geo.size[1];
+  const [top, right, bottom, left] = geo.slice;
+  const px = (n: number) => `${Math.round(n * k * 10) / 10}px`;
+  const layer = (fill: boolean): CSSProperties => ({
+    position: "absolute",
+    inset: 0,
+    boxSizing: "border-box",
+    borderStyle: "solid",
+    borderColor: "transparent",
+    borderWidth: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}`,
+    borderImageSource: `url("${url}")`,
+    borderImageSlice: `${top} ${right} ${bottom} ${left}${fill ? " fill" : ""}`,
+    // 中间（面板）只能拉伸，平铺会有接缝；上下边要平铺，饰钉才不被拉扁。所以分两层：底层整张拉伸带中间，上层只画边与角、上下边平铺
+    borderImageRepeat: fill ? "stretch" : "round stretch",
+  });
+  return (
+    <span aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", filter: locked ? "grayscale(0.85) brightness(0.65)" : undefined, opacity: locked ? 0.75 : undefined }}>
+      <span style={layer(true)} />
+      <span style={layer(false)} />
+    </span>
+  );
+}
+
+/**
+ * 金属质感的名牌（纹样包 finish: metal，ADR-072）：底板上亮下暗，外框与内框是金属渐变描边，
+ * 下方垫一道暗影、上方压一道细高光，端饰同样处理；整体带一层投影。置灰时退回平涂虚线。
+ */
+function MetalPlaque({ uid, band, d, w, h, inset, scale, cap, ground, line, active, locked, paint, t }: {
+  uid: string; band: boolean; d: string; w: number; h: number; inset: number; scale: number; cap?: { shapes: OrnamentShape[] };
+  ground: string; line: string; active: boolean; locked: boolean; paint: ReturnType<typeof glyphPaint>; t: PlayerTokens;
+}) {
+  const metal = `pm${uid}`;
+  const capMetal = `pc${uid}`;
+  const fill = `pf${uid}`;
+  const bandId = `pb${uid}`;
+  const shadow = alpha("#000000", 0.55);
+  const highlight = alpha("#fff6dc", locked ? 0 : 0.42);
+  const stroke = locked ? line : `url(#${metal})`;
+  const capPaint = metalPaint(paint, capMetal, locked);
+  return (
+    <svg aria-hidden="true" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none", filter: `drop-shadow(0 2px 3px ${alpha("#000000", 0.6)})` }}>
+      <defs>
+        <MetalGradient id={metal} color={t.hl} from={[0, 0]} to={[0, h]} />
+        <MetalGradient id={bandId} color={t.hl} dim={0.55} from={[0, 0]} to={[0, h]} />
+        <MetalGradient id={capMetal} color={t.hl} from={[0, -CAP_DESIGN_H / 2]} to={[0, CAP_DESIGN_H / 2]} />
+        <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity={active ? 0.18 : 0.08} />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity={0} />
+          <stop offset="1" stopColor="#000000" stopOpacity={0.32} />
+        </linearGradient>
+      </defs>
+      <path d={d} transform="translate(0,1)" fill="none" stroke={shadow} strokeWidth={active ? 3 : 2.6} />
+      <path d={d} fill={ground} />
+      <path d={d} fill={`url(#${fill})`} />
+      {/* 双线铭框：外框与内框之间填一道铜带，像铸出来的厚框 */}
+      {band ? <path d={d} fillRule="evenodd" fill={locked ? "none" : `url(#${bandId})`} /> : null}
+      <path d={d} fill="none" stroke={stroke} strokeWidth={active ? 2 : 1.7} strokeDasharray={locked ? "4 3" : undefined} />
+      {!locked ? <path d={d} transform="translate(0,-0.6)" fill="none" stroke={highlight} strokeWidth={0.5} /> : null}
+      {cap && (
+        <>
+          <PlayerGlyph glyph={cap} paint={capPaint} bevel={locked ? undefined : { shadow, highlight }} transform={`translate(${inset},${h / 2}) scale(${scale})`} />
+          <PlayerGlyph glyph={cap} paint={capPaint} bevel={locked ? undefined : { shadow, highlight }} transform={`translate(${w - inset},${h / 2}) scale(${-scale},${scale})`} />
+        </>
+      )}
+    </svg>
+  );
 }
 
 /**
@@ -145,7 +238,8 @@ function ShapedButton({
   children,
   ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style"> & { plaque: string; state: ButtonState; style: CSSProperties; children: ReactNode }) {
-  const { ref, shape, ink, locked } = usePlaqueShape<HTMLButtonElement>(value, state);
+  const label = useBoxSize<HTMLSpanElement>();
+  const { ref, shape, ink, locked } = usePlaqueShape<HTMLButtonElement>(value, state, label.size?.w);
 
   return (
     <button
@@ -168,7 +262,7 @@ function ShapedButton({
       }}
     >
       {shape}
-      <span style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{children}</span>
+      <span ref={label.ref} style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{children}</span>
     </button>
   );
 }

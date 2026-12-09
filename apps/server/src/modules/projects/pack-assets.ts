@@ -57,16 +57,33 @@ export async function syncPackAssets(dir: string, packs: OrnamentPack[] = listOr
 /** 主题所选纹样包里已同步素材的地址；没有或不全时缺省 */
 export function packAssetUrls(ornament: string | undefined): PackAssetUrls | undefined {
   const pack = getOrnament(ornament);
-  const backdrop = pack?.player?.backdrop;
-  if (!pack || !backdrop) return undefined;
-  const keys = { landscape: packAssetKey(pack, backdrop.landscape), portrait: packAssetKey(pack, backdrop.portrait) };
-  if (!synced.has(keys.landscape) || !synced.has(keys.portrait)) return undefined;
-  return { backdrop: { landscape: storage.publicUrl(keys.landscape), portrait: storage.publicUrl(keys.portrait) } };
+  if (!pack) return undefined;
+  /** 一组素材全部同步好才给地址，缺一张就整组不给（播放器退回封面虚化或矢量名牌） */
+  const urls = <T extends Record<string, string>>(rels: T): T | undefined => {
+    const keys = Object.entries(rels).map(([k, rel]) => [k, packAssetKey(pack, rel)] as const);
+    if (!keys.every(([, key]) => synced.has(key))) return undefined;
+    return Object.fromEntries(keys.map(([k, key]) => [k, storage.publicUrl(key)])) as T;
+  };
+  const b = pack.player?.backdrop;
+  const backdrop = b ? urls({ landscape: b.landscape, portrait: b.portrait }) : undefined;
+  // 其余位图按相对路径逐张给（已同步的才给）；成组的完整性由播放器检查，缺一张就整组退回矢量
+  const panorama = new Set(b ? [b.landscape, b.portrait] : []);
+  const files: Record<string, string> = {};
+  for (const rel of packAssetFiles(pack)) {
+    const key = packAssetKey(pack, rel);
+    if (!panorama.has(rel) && synced.has(key)) files[rel] = storage.publicUrl(key);
+  }
+  const hasFiles = Object.keys(files).length > 0;
+  if (!backdrop && !hasFiles) return undefined;
+  return { ...(backdrop ? { backdrop } : {}), ...(hasFiles ? { files } : {}) };
 }
 
 /** 发布：发布包里用到的纹样包素材 → 文件清单条目（登记过的才收） */
 export async function packAssetManifest(assets: PackAssetUrls | undefined, conn: typeof db = db): Promise<FileManifestEntry[]> {
-  const urls = assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : [];
+  const urls = [
+    ...(assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : []),
+    ...Object.values(assets?.files ?? {}),
+  ];
   const out: FileManifestEntry[] = [];
   for (const url of urls) {
     const key = [...synced].find((k) => storage.publicUrl(k) === url);

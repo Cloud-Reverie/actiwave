@@ -6,7 +6,7 @@ import { useIsPreview, useLayout } from "../layout";
 import type { PlayerStrings } from "../strings";
 import type { Styles } from "../styles";
 import { ScrollFrame, ScrollThemeScope } from "../scroll";
-import { useS, useSkinInfo } from "../styles-context";
+import { usePackArt, useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
 import { CloseIcon } from "./stage";
 import { PlayerPanel } from "./panel";
@@ -142,6 +142,8 @@ function FramedFigure({ entity, src, locked, label }: { entity: PlayEntity; src?
   const { theme } = useSkinInfo();
   const { w, h } = FRAME_SIZE[entity.type];
   const box = { x: FRAME_PAD, y: FRAME_PAD, w, h };
+  // 人物立绘框（纹样包 player.portraitFrame，ADR-072 补充）：头像裁成椭圆叠在位图框下；素材缺时用主题画框
+  const portrait = usePackArt((p) => p.portraitFrame, (f) => ({ file: f.file }));
   const initial = (
     <text
       x={FRAME_PAD + w / 2}
@@ -153,6 +155,26 @@ function FramedFigure({ entity, src, locked, label }: { entity: PlayEntity; src?
       {initialOf(entity.name)}
     </text>
   );
+  if (portrait && entity.type === "character") {
+    const [{ size: [fw, fh], opening: [ox, oy, ow, oh] }, { file }] = portrait;
+    const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+    return (
+      <figure style={s.codexFramed}>
+        <div role="img" aria-label={label} style={{ position: "relative", width: "100%", aspectRatio: `${fw} / ${fh}` }}>
+          <div
+            style={{ position: "absolute", left: pct(ox, fw), top: pct(oy, fh), width: pct(ow, fw), height: pct(oh, fh), borderRadius: "50%", overflow: "hidden", background: "var(--frame-empty, rgba(0,0,0,0.35))", display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            {!locked && src ? (
+              <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+            ) : (
+              <span style={s.codexPortraitInitial}>{locked ? "？" : initialOf(entity.name)}</span>
+            )}
+          </div>
+          <img src={file} alt="" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+        </div>
+      </figure>
+    );
+  }
   return (
     <figure style={s.codexFramed}>
       <ScrollThemeScope theme={theme ?? null}>

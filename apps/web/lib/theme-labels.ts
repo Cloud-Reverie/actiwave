@@ -19,6 +19,7 @@ export const PLAQUE_LABELS: Record<string, string> = {
   ribbon: "飘带",
   plank: "木牌",
   bar: "上下细线",
+  notched: "内凹角铭框",
 };
 
 export const TRACK_LABELS: Record<string, string> = {
@@ -81,7 +82,7 @@ export const PLAYER_SLOT_LABELS: Record<string, string> = {
 };
 
 export const PLAYER_VALUE_LABELS: Record<string, Record<string, string>> = {
-  title: { panel: "经典面板", menu: "左栏菜单", poster: "海报" },
+  title: { panel: "经典面板", menu: "左栏菜单", poster: "海报", framed: "铭牌菜单" },
   subtitle: { box: "对白框", caption: "无框字幕", strip: "通栏横条" },
   choices: { card: "整卡", row: "横排", grid: "2×2 网格" },
   button: { rounded: "圆角", ...PLAQUE_LABELS },

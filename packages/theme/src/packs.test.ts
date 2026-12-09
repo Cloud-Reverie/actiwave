@@ -23,7 +23,8 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ]),
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
   ...Object.entries(pack.player ?? {}).flatMap(([k, v]): [string, Glyph][] =>
-    k === "backdrop"
+    // 位图素材（全景、铭牌、入口图标）不是图形
+    k === "backdrop" || k === "plate" || k === "menuIcons" || k === "roundButton" || k === "progress" || k === "panelFrame" || k === "seal" || k === "portraitFrame"
       ? []
       : k === "scenery"
       ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
@@ -42,8 +43,8 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
 const GROUND_PAINTS = new Set<string>(["stage-bg", "frame-mat", "plaque-bg"]);
 
 describe("首批文化纹样包", () => {
-  it("9 套已注册，id 与追加取值不重复", () => {
-    expect(CULTURE_PACKS.map((p) => p.name)).toEqual(["唐·宫阙", "浮世绘", "古埃及", "哥特彩窗", "蒸汽朋克", "大航海", "未来科技", "装饰艺术", "深海"]);
+  it("10 套已注册，id 与追加取值不重复", () => {
+    expect(CULTURE_PACKS.map((p) => p.name)).toEqual(["唐·宫阙", "浮世绘", "古埃及", "哥特彩窗", "蒸汽朋克", "大航海", "未来科技", "装饰艺术", "深海", "鹦鹉螺"]);
     for (const p of CULTURE_PACKS) expect(getOrnament(p.id)).toBe(p);
     const adds = CULTURE_PACKS.flatMap((p) => Object.values(p.adds).flat());
     expect(new Set(adds).size).toBe(adds.length);
@@ -120,7 +121,8 @@ describe("首批文化纹样包", () => {
 
   it("有回廊造型的 4 套：关键幕、过场幕、结局的门窗在回廊里都看得清（ADR-061 补充，2026-12-02）", () => {
     const withScenery = CULTURE_PACKS.filter((p) => p.player?.scenery);
-    expect(withScenery.map((p) => p.id).sort()).toEqual(["deepsea", "future-tech", "steampunk", "tang-palace"]);
+    // 鹦鹉螺沿用深海的回廊造型（同一艘潜艇，ADR-072）
+    expect(withScenery.map((p) => p.id).sort()).toEqual(["deepsea", "future-tech", "nautilus", "steampunk", "tang-palace"]);
     for (const p of withScenery) {
       const sc = p.player!.scenery!;
       // 关键幕按 0.62 缩放后约 119 宽、16:9；过场幕的小窗嵌首帧；结局按 0.5 缩放后约 80 宽
@@ -128,7 +130,8 @@ describe("首批文化纹样包", () => {
       expect(sc.key.window.w / sc.key.window.h, p.id).toBeCloseTo(16 / 9, 1);
       expect(sc.minorWindow?.w, p.id).toBeGreaterThanOrEqual(76);
       expect(sc.ending!.window.w * 0.5, p.id).toBeGreaterThanOrEqual(76);
-      expect(p.version, `${p.id} 改了已发布过的图形要升版本`).toBe(3);
+      // 鹦鹉螺是这之后的新包，没有发布过旧图形
+      if (p.id !== "nautilus") expect(p.version, `${p.id} 改了已发布过的图形要升版本`).toBe(3);
     }
   });
 
@@ -165,7 +168,7 @@ describe("首批文化纹样包", () => {
 
   it("主题背景（ADR-068）：远景、边饰、四角、底纹与光压在文字下面，正文对底仍 ≥ 4.5:1", () => {
     const withStage = CULTURE_PRESETS.filter((c) => c.pack.stage);
-    expect(withStage).toHaveLength(9);
+    expect(withStage).toHaveLength(10);
     for (const c of withStage) {
       const theme = PRESETS.find((p) => p.id === c.id)!.theme;
       const vars = resolveTheme(theme).scroll as unknown as Record<string, string>;
@@ -183,7 +186,7 @@ describe("首批文化纹样包", () => {
     }
   });
 
-  it("9 套都有主题背景：远景、光、边饰、四角齐全，图形版本至少 2；有全景位图的包，当前版本目录里有图", () => {
+  it("10 套都有主题背景：远景、光、边饰、四角齐全，图形版本至少 2；有全景位图的包，当前版本目录里有图", () => {
     for (const p of CULTURE_PACKS) {
       expect(Object.keys(p.stage ?? {}).sort(), p.id).toEqual(["corner", "edge", "far", "light"]);
       expect(p.version, p.id).toBeGreaterThanOrEqual(2);
@@ -206,9 +209,45 @@ describe("首批文化纹样包", () => {
     expect(STAGE_LAYER_SETS.gallery).not.toContain("corner");
   });
 
+  it("鹦鹉螺（ADR-072）：套装每个取值都合法且已实现；铭牌菜单与内凹角铭框；结局章给播放三角留了章心；主按钮海青、线旧金", () => {
+    const pack = CULTURE_PACKS.find((p) => p.id === "nautilus")!;
+    expect(Object.keys(pack.kit ?? {}).sort()).toEqual(["badge", "button", "choices", "codex", "controls", "ending", "panel", "subtitle", "title"]);
+    for (const [slot, value] of Object.entries(pack.kit ?? {})) {
+      expect(playerSlotValues(slot as PlayerSlot, "nautilus"), slot).toContain(value);
+      expect(readyPlayerValues(slot as PlayerSlot, "nautilus"), slot).toContain(value);
+    }
+    expect(pack.kit!.title).toBe("framed");
+    expect(pack.plaques!["nautilus-plate"]!.base).toBe("notched");
+    expect(pack.endings!["nautilus-porthole"]!.core).toBe(11);
+    // 海青主按钮上的字、旧金强调字对面板都 ≥ 4.5:1（推导保证，这里核对设计稿取色没被推导改得面目全非）
+    const theme = PRESETS.find((p) => p.id === "nautilus")!.theme;
+    const t = derivePlayerTokens(theme);
+    expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(Math.abs(toOklch(t.accent).h - toOklch(theme.palette.accent).h)).toBeLessThan(10);
+    expect(Math.abs(toOklch(t.hl).h - toOklch(theme.palette.primary).h)).toBeLessThan(10);
+    expect(theme.backdrop.texture).toBe("nautilus-motes");
+    // 位图铭牌（ADR-072 补充）：给的是本包自己的名牌；切片左右含端饰、上下之和不超过整高；素材都在当前版本目录里
+    const plate = pack.player!.plate!;
+    expect(plate.plaque).toBe("nautilus-plate");
+    const [top, right, bottom, left] = plate.slice;
+    expect(top + bottom).toBeLessThan(plate.size[1]);
+    expect(left + right).toBeLessThan(plate.size[0]);
+    expect(packAssetFiles(pack)).toHaveLength(20);
+    expect(new Set(packAssetFiles(pack)).size).toBe(20);
+    const g = pack.player!.progress!;
+    expect(g.cap * 2).toBeLessThan(g.trackSize[0]);
+    expect(pack.player!.panelFrame!.slice * 2).toBeLessThan(pack.player!.panelFrame!.size);
+    const [ox, oy, ow, oh] = pack.player!.portraitFrame!.opening;
+    expect(ox + ow).toBeLessThanOrEqual(pack.player!.portraitFrame!.size[0]);
+    expect(oy + oh).toBeLessThanOrEqual(pack.player!.portraitFrame!.size[1]);
+    const pr = plate.primary!;
+    expect(pr.slice[0] + pr.slice[2]).toBeLessThan(pr.size[1]);
+    expect(pr.slice[1] + pr.slice[3]).toBeLessThan(pr.size[0]);
+  });
+
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {
     const culture = PRESETS.filter((p) => p.group === "culture");
-    expect(culture).toHaveLength(9);
+    expect(culture).toHaveLength(10);
     for (const { theme } of culture) {
       expect(ThemeSpecSchema.safeParse(theme).success, theme.name).toBe(true);
       expect(normalizeTheme(theme)).toEqual(theme);

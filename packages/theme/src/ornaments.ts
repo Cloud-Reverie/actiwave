@@ -78,6 +78,38 @@ export interface PlayerGraphics {
    * （`packAssetKey`），发布时写进 `skin.assets` 并绑定到版本（ADR-061 补充九）。
    */
   backdrop?: { landscape: string; portrait: string };
+  /**
+   * 位图铭牌（ADR-072 补充）：某个名牌取值（plaque）在播放器里用两张透明底位图画（常态、高亮），按九宫格拉伸。
+   * size 是位图像素尺寸，slice 是上、右、下、左的切片（像素）；左右切片含端饰，上下切片之和接近整高（只留几像素竖向拉伸），
+   * 上下边按 round 平铺（边上的饰钉不变形）。位图按铭牌高度等比缩放；没有同步好的素材时退回矢量名牌。
+   * primary 可选：主按钮（如「继续」）另用一张外形不同的位图，自带尺寸与切片；没有时主按钮用 active。
+   */
+  plate?: {
+    plaque: string;
+    normal: string;
+    active: string;
+    size: [number, number];
+    slice: [number, number, number, number];
+    primary?: { file: string; size: [number, number]; slice: [number, number, number, number] };
+  };
+  /** 主菜单入口图标位图（铭牌菜单 title: framed 用，ADR-072 补充）：剧情回廊、图鉴、结局收藏各一张，正方形 */
+  menuIcons?: { gallery: string; codex: string; ending: string };
+  /**
+   * 圆形系统按钮（铭牌菜单右上「设置」「结束游戏」，ADR-072 补充）：常态、悬停两张空底钮（正方形），
+   * 符号另给透明底小图叠在钮上；文字由播放器写在钮下。
+   */
+  roundButton?: { normal: string; active: string; icons: { settings: string; quit: string } };
+  /**
+   * 探索度进度条（铭牌菜单底部，ADR-072 补充）：空轨道按横向三宫格拉伸（cap 是两端保留的像素），
+   * 填充图沿横向平铺后按进度裁切，节点分暗、亮两张。trackSize 是轨道位图尺寸，fillHeight 是填充图高度（像素）。
+   */
+  progress?: { track: string; fill: string; milestone: string; milestoneLit: string; trackSize: [number, number]; cap: number; fillHeight: number };
+  /** 面板边框（ADR-072 补充）：中心透明的九宫格边框，四边切片相同（slice），叠在面板底色上；替代矢量角花 */
+  panelFrame?: { file: string; size: number; slice: number };
+  /** 结局章（ADR-072 补充）：圆章暗、亮两张（正方形 size），中心玻璃直径 glass，结局符号叠在玻璃上 */
+  seal?: { normal: string; lit: string; size: number; glass: number };
+  /** 人物立绘框（ADR-072 补充）：位图尺寸 size，opening 是透明开口（x, y, w, h，像素），头像先裁成椭圆再叠框 */
+  portraitFrame?: { file: string; size: [number, number]; opening: [number, number, number, number] };
 }
 
 export interface SceneryGraphics {
@@ -228,6 +260,11 @@ export interface OrnamentPack {
   kit?: Partial<PlayerKit>;
   /** 主题背景的其余几层（ADR-068）；没有时这些页面照旧只有底色与纹理 */
   stage?: PackStage;
+  /**
+   * 播放器里名牌与角花的质感（ADR-072）：metal 把主色系的线画成金属渐变，加倒角高光与投影，名牌底板带上下明暗；
+   * 缺省是平涂（现状）。只影响播放器，长卷照旧平涂。
+   */
+  finish?: "metal";
   /** 文化小注（显示在样式面板） */
   note: string;
   /** 资料来源（规格 §4.5：每套附可靠的文化资料来源） */
@@ -290,6 +327,17 @@ export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: st
 
 /** 纹样包的全部位图素材相对路径（服务端同步、发布绑定用） */
 export function packAssetFiles(pack: OrnamentPack): string[] {
-  const b = pack.player?.backdrop;
-  return b ? [b.landscape, b.portrait] : [];
+  const pl = pack.player;
+  if (!pl) return [];
+  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o } = pl;
+  return [
+    ...(b ? [b.landscape, b.portrait] : []),
+    ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []),
+    ...(i ? [i.gallery, i.codex, i.ending] : []),
+    ...(r ? [r.normal, r.active, r.icons.settings, r.icons.quit] : []),
+    ...(g ? [g.track, g.fill, g.milestone, g.milestoneLit] : []),
+    ...(f ? [f.file] : []),
+    ...(e ? [e.normal, e.lit] : []),
+    ...(o ? [o.file] : []),
+  ];
 }

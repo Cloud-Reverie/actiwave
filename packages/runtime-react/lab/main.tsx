@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { emptyProgress, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
-import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
+import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, packAssetFiles, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
 import { GraphicsSheet } from "./sheet";
@@ -28,7 +28,10 @@ import { GraphicsSheet } from "./sheet";
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
  * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
  * - panorama=0：不带纹样包全景（看封面虚化退路）
+ * - plate=0：不带纹样包位图铭牌与入口图标（看矢量退路）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
+ * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
+ * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -55,7 +58,12 @@ const codex = codexParam === "live" ? ("live" as const) : codexParam === "1";
 
 function memoryStorage(): SaveStorage {
   let save: SaveData | null = null;
-  let progress: PlayProgress | null = codex === true ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] } : null;
+  let progress: PlayProgress | null =
+    codex === true
+      ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] }
+      : params.get("progress") === "some"
+      ? { ...emptyProgress(), visitedShots: ["s1", "endA"], endings: [{ shot: "endA", at: "2026-12-01T00:00:00Z" }], galleryOpenedAt: "2026-12-02T00:00:00Z" }
+      : null;
   return {
     load: () => save,
     save: (data) => void (save = data),
@@ -72,11 +80,19 @@ function labSkin(spec: ThemeSpec) {
   const skin = freezePlayerSkin(normalized);
   const pack = getOrnament(normalized.ornament);
   const b = pack?.player?.backdrop;
-  if (!pack || !b || params.get("panorama") === "0") return skin;
+  if (!pack) return skin;
   const url = (rel: string) => `/${pack.id}/${pack.version}/${rel}`;
-  return { ...skin, assets: { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } };
+  const backdrop = b && params.get("panorama") !== "0" ? { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } : {};
+  // plate=0：不带全景以外的位图（铭牌、图标、圆钮、进度条、边框、结局章、立绘框；看矢量退路）
+  const panorama = new Set(b ? [b.landscape, b.portrait] : []);
+  const rels = params.get("plate") !== "0" ? packAssetFiles(pack).filter((r) => !panorama.has(r)) : [];
+  const files = rels.length ? { files: Object.fromEntries(rels.map((r) => [r, url(r)])) } : {};
+  const assets = { ...backdrop, ...files };
+  return Object.keys(assets).length ? { ...skin, assets } : skin;
 }
-const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: labSkin(theme) } : base;
+const cover = params.get("cover");
+const withCover = cover ? { ...base, meta: { ...base.meta, coverUrl: cover } } : base;
+const bundle = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
 const storage = memoryStorage();
 
 const root = createRoot(document.getElementById("root")!);
