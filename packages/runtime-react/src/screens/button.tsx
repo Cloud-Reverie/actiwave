@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import { alpha, getOrnament, type OrnamentPack, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
+import { alpha, getOrnament, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
@@ -94,7 +94,10 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const scale = ph / CAP_DESIGN_H;
     const art = pack?.player?.plate;
     if (art && plateUrls && art.plaque === value) {
-      shape = <BitmapPlate art={art} url={active ? plateUrls.active : plateUrls.normal} h={h} locked={locked} />;
+      // 主按钮有自己的一张（外形不同、自带切片）就用它，否则与悬停同用高亮那张
+      const primary = state === "primary" && art.primary && plateUrls.primary ? { ...art.primary, url: plateUrls.primary } : undefined;
+      const geo = primary ?? { size: art.size, slice: art.slice, url: active ? plateUrls.active : plateUrls.normal };
+      shape = <BitmapPlate geo={geo} h={h} locked={locked} />;
       return { ref, shape, ink: locked ? t.inkMute : active ? t.onAccent : t.ink, locked };
     }
     const d = plaquePath(base, w / 2, 1, pw, ph);
@@ -123,9 +126,10 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
  * 位图铭牌（ADR-072 补充）：纹样包给的透明底位图按九宫格铺满按钮，切片按按钮高度等比缩放；
  * 上下边按 round 平铺（饰钉不变形），左右边与中间拉伸。条件未满足时去色压暗。
  */
-function BitmapPlate({ art, url, h, locked }: { art: NonNullable<NonNullable<OrnamentPack["player"]>["plate"]>; url: string; h: number; locked: boolean }) {
-  const k = h / art.size[1];
-  const [top, right, bottom, left] = art.slice;
+function BitmapPlate({ geo, h, locked }: { geo: { url: string; size: [number, number]; slice: [number, number, number, number] }; h: number; locked: boolean }) {
+  const { url } = geo;
+  const k = h / geo.size[1];
+  const [top, right, bottom, left] = geo.slice;
   const px = (n: number) => `${Math.round(n * k * 10) / 10}px`;
   const layer = (fill: boolean): CSSProperties => ({
     position: "absolute",

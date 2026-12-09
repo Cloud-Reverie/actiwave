@@ -232,7 +232,10 @@ describe("首批文化纹样包", () => {
     const [top, right, bottom, left] = plate.slice;
     expect(top + bottom).toBeLessThan(plate.size[1]);
     expect(left + right).toBeLessThan(plate.size[0]);
-    expect(packAssetFiles(pack).sort()).toEqual(["icons/codex.webp", "icons/ending.webp", "icons/gallery.webp", "plate/active.webp", "plate/normal.webp"]);
+    expect(packAssetFiles(pack).sort()).toEqual(["icons/codex.webp", "icons/ending.webp", "icons/gallery.webp", "plate/active.webp", "plate/normal.webp", "plate/primary.webp"]);
+    const pr = plate.primary!;
+    expect(pr.slice[0] + pr.slice[2]).toBeLessThan(pr.size[1]);
+    expect(pr.slice[1] + pr.slice[3]).toBeLessThan(pr.size[0]);
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

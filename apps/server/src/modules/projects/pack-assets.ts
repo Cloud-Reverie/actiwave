@@ -59,15 +59,15 @@ export function packAssetUrls(ornament: string | undefined): PackAssetUrls | und
   const pack = getOrnament(ornament);
   if (!pack) return undefined;
   /** 一组素材全部同步好才给地址，缺一张就整组不给（播放器退回封面虚化或矢量名牌） */
-  const urls = <K extends string>(rels: Record<K, string>): Record<K, string> | undefined => {
-    const keys = Object.entries(rels).map(([k, rel]) => [k, packAssetKey(pack, rel as string)] as const);
+  const urls = <T extends Record<string, string>>(rels: T): T | undefined => {
+    const keys = Object.entries(rels).map(([k, rel]) => [k, packAssetKey(pack, rel)] as const);
     if (!keys.every(([, key]) => synced.has(key))) return undefined;
-    return Object.fromEntries(keys.map(([k, key]) => [k, storage.publicUrl(key)])) as Record<K, string>;
+    return Object.fromEntries(keys.map(([k, key]) => [k, storage.publicUrl(key)])) as T;
   };
   const b = pack.player?.backdrop;
   const p = pack.player?.plate;
   const backdrop = b ? urls({ landscape: b.landscape, portrait: b.portrait }) : undefined;
-  const plate = p ? urls({ normal: p.normal, active: p.active }) : undefined;
+  const plate = p ? urls({ normal: p.normal, active: p.active, ...(p.primary ? { primary: p.primary.file } : {}) }) : undefined;
   const i = pack.player?.menuIcons;
   const menuIcons = i ? urls({ gallery: i.gallery, codex: i.codex, ending: i.ending }) : undefined;
   if (!backdrop && !plate && !menuIcons) return undefined;
@@ -78,7 +78,7 @@ export function packAssetUrls(ornament: string | undefined): PackAssetUrls | und
 export async function packAssetManifest(assets: PackAssetUrls | undefined, conn: typeof db = db): Promise<FileManifestEntry[]> {
   const urls = [
     ...(assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : []),
-    ...(assets?.plate ? [assets.plate.normal, assets.plate.active] : []),
+    ...(assets?.plate ? [assets.plate.normal, assets.plate.active, ...(assets.plate.primary ? [assets.plate.primary] : [])] : []),
     ...(assets?.menuIcons ? [assets.menuIcons.gallery, assets.menuIcons.codex, assets.menuIcons.ending] : []),
   ];
   const out: FileManifestEntry[] = [];

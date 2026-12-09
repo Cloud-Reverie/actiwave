@@ -31,8 +31,8 @@ export interface FrozenPlayerSkin {
 export interface PackAssetUrls {
   /** 回廊底层全景（B2c） */
   backdrop?: { landscape: string; portrait: string };
-  /** 位图铭牌的常态与高亮（ADR-072 补充） */
-  plate?: { normal: string; active: string };
+  /** 位图铭牌的常态与高亮，可带主按钮的一张（ADR-072 补充） */
+  plate?: PlateUrls;
   /** 主菜单入口图标（ADR-072 补充） */
   menuIcons?: { gallery: string; codex: string; ending: string };
 }
@@ -47,11 +47,21 @@ export function backdropOf(skin: unknown): { landscape: string; portrait: string
   return isBackdropUrl(landscape) && isBackdropUrl(portrait) ? { landscape, portrait } : undefined;
 }
 
-/** 发布包里的位图铭牌地址（规则同 backdropOf）；没有或不合格时 undefined，播放器退回矢量名牌 */
-export function plateOf(skin: unknown): { normal: string; active: string } | undefined {
+export interface PlateUrls {
+  normal: string;
+  active: string;
+  primary?: string;
+}
+
+/**
+ * 发布包里的位图铭牌地址（规则同 backdropOf）；常态或高亮没有、不合格时 undefined，播放器退回矢量名牌。
+ * 主按钮那张可选，不合格时只丢掉它（主按钮改用高亮那张）。
+ */
+export function plateOf(skin: unknown): PlateUrls | undefined {
   if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.plate)) return undefined;
-  const { normal, active } = skin.assets.plate;
-  return isBackdropUrl(normal) && isBackdropUrl(active) ? { normal, active } : undefined;
+  const { normal, active, primary } = skin.assets.plate;
+  if (!isBackdropUrl(normal) || !isBackdropUrl(active)) return undefined;
+  return isBackdropUrl(primary) ? { normal, active, primary } : { normal, active };
 }
 
 /** 发布包里主菜单入口图标的地址（规则同 backdropOf）；没有或不合格时 undefined，铭牌菜单画平台线性图标 */

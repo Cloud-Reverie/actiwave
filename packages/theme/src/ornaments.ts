@@ -82,8 +82,16 @@ export interface PlayerGraphics {
    * 位图铭牌（ADR-072 补充）：某个名牌取值（plaque）在播放器里用两张透明底位图画（常态、高亮），按九宫格拉伸。
    * size 是位图像素尺寸，slice 是上、右、下、左的切片（像素）；左右切片含端饰，上下切片之和接近整高（只留几像素竖向拉伸），
    * 上下边按 round 平铺（边上的饰钉不变形）。位图按铭牌高度等比缩放；没有同步好的素材时退回矢量名牌。
+   * primary 可选：主按钮（如「继续」）另用一张外形不同的位图，自带尺寸与切片；没有时主按钮用 active。
    */
-  plate?: { plaque: string; normal: string; active: string; size: [number, number]; slice: [number, number, number, number] };
+  plate?: {
+    plaque: string;
+    normal: string;
+    active: string;
+    size: [number, number];
+    slice: [number, number, number, number];
+    primary?: { file: string; size: [number, number]; slice: [number, number, number, number] };
+  };
   /** 主菜单入口图标位图（铭牌菜单 title: framed 用，ADR-072 补充）：剧情回廊、图鉴、结局收藏各一张，正方形、自带边框 */
   menuIcons?: { gallery: string; codex: string; ending: string };
 }
@@ -306,5 +314,5 @@ export function packAssetFiles(pack: OrnamentPack): string[] {
   const b = pack.player?.backdrop;
   const p = pack.player?.plate;
   const i = pack.player?.menuIcons;
-  return [...(b ? [b.landscape, b.portrait] : []), ...(p ? [p.normal, p.active] : []), ...(i ? [i.gallery, i.codex, i.ending] : [])];
+  return [...(b ? [b.landscape, b.portrait] : []), ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []), ...(i ? [i.gallery, i.codex, i.ending] : [])];
 }

@@ -129,8 +129,15 @@ export const nautilusPack = definePack({
     },
   },
   player: {
-    // 铭牌位图：scripts/render-nautilus-plates.mjs 渲染的铸铜件（来源见 assets/nautilus/sources.md）
-    plate: { plaque: "nautilus-plate", normal: "plate/normal.webp", active: "plate/active.webp", size: [760, 160], slice: [78, 132, 78, 132] },
+    // 铭牌位图：从同事的主菜单设计稿拆出的雕花底板（来源见 assets/nautilus/sources.md）；主按钮用设计稿里「继续」那块海青铭板
+    plate: {
+      plaque: "nautilus-plate",
+      normal: "plate/normal.webp",
+      active: "plate/active.webp",
+      size: [333, 86],
+      slice: [40, 64, 40, 64],
+      primary: { file: "plate/primary.webp", size: [322, 98], slice: [46, 104, 46, 104] },
+    },
     menuIcons: { gallery: "icons/gallery.webp", codex: "icons/codex.webp", ending: "icons/ending.webp" },
     scenery: deepseaScenery,
     // 结局页背景：一扇大舷窗，外圈十六颗菱形饰钉

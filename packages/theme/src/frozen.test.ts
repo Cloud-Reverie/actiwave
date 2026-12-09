@@ -118,6 +118,8 @@ describe("plateOf / menuIconsOf（ADR-072 补充）", () => {
     const { plateOf, menuIconsOf } = await import("./frozen");
     expect(plateOf({ assets: { plate: { normal: "/f/a.webp", active: "https://x.test/b.webp" } } })).toEqual({ normal: "/f/a.webp", active: "https://x.test/b.webp" });
     expect(plateOf({ assets: { plate: { normal: "/f/a.webp" } } })).toBeUndefined();
+    expect(plateOf({ assets: { plate: { normal: "/a", active: "/b", primary: "/c" } } })).toEqual({ normal: "/a", active: "/b", primary: "/c" });
+    expect(plateOf({ assets: { plate: { normal: "/a", active: "/b", primary: "url(x)" } } })).toEqual({ normal: "/a", active: "/b" });
     expect(plateOf({ assets: { plate: { normal: "javascript:alert(1)", active: "/b" } } })).toBeUndefined();
     expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "/c" } } })).toEqual({ gallery: "/a", codex: "/b", ending: "/c" });
     expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "url(x)" } } })).toBeUndefined();

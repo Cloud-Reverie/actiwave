@@ -68,7 +68,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     framedEntryLabel: { flex: 1, fontSize: "clamp(20px, 2vw, 36px)", letterSpacing: "0.24em", whiteSpace: "nowrap" },
     framedEntryCount: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     framedEntryCountHover: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 },
-    framedContinue: { filter: `drop-shadow(0 0 14px ${hl(0.5)})` },
+    // 位图主按钮两端花饰较宽（约 1.06 倍按钮高），按钮放宽、字距收一点，四个字也落在两组菱形花饰之间
+    framedContinue: { width: "clamp(300px, 33vw, 600px)", fontSize: "clamp(24px, 2.5vw, 46px)", letterSpacing: "0.35em", textIndent: "0.35em", filter: `drop-shadow(0 0 14px ${hl(0.5)})` },
     framedSysBtn: { gap: 6, padding: "6px 10px", fontSize: 14, borderRadius: 10, background: alpha(t.surface, 0.55), border: `1px solid ${hl(0.3)}` },
     framedExploreDock: { position: "absolute", left: safe.left("clamp(28px, 6.8vw, 140px)"), bottom: safe.bottom("clamp(24px, 7.5vh, 80px)"), width: "min(620px, 46vw)" },
     framedExploreRow: { display: "flex", alignItems: "center", gap: 16, fontSize: "clamp(15px, 1.15vw, 22px)", letterSpacing: "0.16em", color: t.ink, ...overImage },
@@ -119,6 +120,7 @@ export const titleCompact: Styles = {
   menuContinue: { width: 200, height: 50, fontSize: 22, letterSpacing: "0.3em", textIndent: "0.3em" },
   menuContinueRounded: { minWidth: 180, padding: "10px 24px", fontSize: 18 },
   menuNewGame: { fontSize: 12, letterSpacing: "0.15em", minHeight: 32 },
+  framedContinue: { width: 250, fontSize: 20, letterSpacing: "0.25em", textIndent: "0.25em" },
   framedTitle: { fontSize: 34 },
   framedMeta: { marginTop: 6, gap: 8, fontSize: 12, letterSpacing: "0.12em" },
   framedRule: { flexBasis: 36 },

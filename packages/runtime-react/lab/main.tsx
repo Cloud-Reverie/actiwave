@@ -86,7 +86,7 @@ function labSkin(spec: ThemeSpec) {
   const backdrop = b && params.get("panorama") !== "0" ? { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } : {};
   // plate=0：不带位图铭牌（看矢量退路）
   const i = pack?.player?.menuIcons;
-  const plate = p && params.get("plate") !== "0" ? { plate: { normal: url(p.normal), active: url(p.active) } } : {};
+  const plate = p && params.get("plate") !== "0" ? { plate: { normal: url(p.normal), active: url(p.active), ...(p.primary ? { primary: url(p.primary.file) } : {}) } } : {};
   const icons = i && params.get("plate") !== "0" ? { menuIcons: { gallery: url(i.gallery), codex: url(i.codex), ending: url(i.ending) } } : {};
   const assets = { ...backdrop, ...plate, ...icons };
   return Object.keys(assets).length ? { ...skin, assets } : skin;

@@ -21,7 +21,7 @@ export interface PlayerSkinInfo {
   /** 发布包自带的字体（A3b）；纸面面板重建样式表时要排在字体栈最前 */
   webFont?: string | null;
   /** 发布包里位图铭牌的地址（ADR-072 补充）；没有时名牌画矢量 */
-  plate?: { normal: string; active: string };
+  plate?: { normal: string; active: string; primary?: string };
   /** 发布包里主菜单入口图标的地址（ADR-072 补充）；没有时画平台线性图标 */
   menuIcons?: { gallery: string; codex: string; ending: string };
 }
