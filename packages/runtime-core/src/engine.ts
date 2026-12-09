@@ -236,7 +236,8 @@ export function normalizeGallery(input: unknown): PlayGallery {
  */
 export interface PlayBundle {
   schemaVersion: 1;
-  meta: { title: string; synopsis?: string; coverUrl?: string };
+  /** titleImageUrl:标题图(作品名的位图字,透明底;ADR-073),主菜单用它代替标题文字,title 留作替代文本 */
+  meta: { title: string; synopsis?: string; coverUrl?: string; titleImageUrl?: string };
   variables: VariableDecl[];
   codex: PlayEntity[];
   selection?: PlaySelection;

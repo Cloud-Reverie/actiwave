@@ -777,7 +777,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     const options = lines.filter((l) => l.fromShot === lines[0]?.fromShot).map((l) => l.label);
     const first = firstShot ? shotById.get(firstShot) : undefined;
     return {
-      meta: { title: project?.title ?? "", ...(project?.synopsis ? { synopsis: project.synopsis } : {}) },
+      meta: { title: project?.title ?? "", ...(project?.synopsis ? { synopsis: project.synopsis } : {}), ...(project?.titleImageUrl ? { titleImageUrl: project.titleImageUrl } : {}) },
       sample: {
         sceneTitle: first?.title ?? undefined,
         bgUrl: first?.thumbUrl ?? undefined,
@@ -785,7 +785,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         endingTitle: (ending ? shotById.get(ending)?.title : undefined) ?? undefined,
       },
     };
-  }, [graph, data, shotById, project?.title, project?.synopsis]);
+  }, [graph, data, shotById, project?.title, project?.synopsis, project?.titleImageUrl]);
   const applyTheme = useCallback(
     async (theme: ThemeSpec | null) => {
       if (!project) return;

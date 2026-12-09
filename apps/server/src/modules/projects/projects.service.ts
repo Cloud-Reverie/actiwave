@@ -278,12 +278,29 @@ export class ProjectsService {
     return {project,stats:{...await this.repo.overviewCounts(id),variables:project.variables.length}};
   }
 
-  /** 详情补封面 URL(单资产解析;未选返回 null) */
-  private async withCoverUrl(projectId: string, row: { coverAssetId: string | null }): Promise<ProjectDetail> {
+  /** 作品级单图(封面、标题图)的校验:属于本作品、是图片、已就绪 */
+  private async checkImageAsset(projectId: string, assetId: string, label: string): Promise<void> {
+    const asset = (
+      await this.repo.conn
+        .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status })
+        .from(cAssets)
+        .where(and(eq(cAssets.id, assetId), eq(cAssets.projectId, projectId)))
+        .limit(1)
+    )[0];
+    if (!asset) throw new BadRequestException(`${label}资产不存在(或不属于本作品)`);
+    if (asset.kind !== "image") throw new BadRequestException(`${label}必须是图片资产`);
+    if (asset.status !== "ready") throw new BadRequestException(`${label}资产尚未就绪(生成中或已失败)`);
+  }
+
+  /** 详情补封面与标题图 URL(单资产解析;未选返回 null) */
+  private async withCoverUrl(projectId: string, row: { coverAssetId: string | null; titleImageAssetId?: string | null }): Promise<ProjectDetail> {
     const detail = ProjectsRepository.toDetail(row as never);
-    if (row.coverAssetId) {
-      const url = (await this.resolveSingleAssetUrls(projectId, [row.coverAssetId])).get(row.coverAssetId);
-      if (url) detail.coverUrl = url;
+    const ids = [row.coverAssetId, row.titleImageAssetId].filter((x): x is string => Boolean(x));
+    if (ids.length) {
+      const urls = await this.resolveSingleAssetUrls(projectId, ids);
+      if (row.coverAssetId && urls.get(row.coverAssetId)) detail.coverUrl = urls.get(row.coverAssetId)!;
+      // 标题图(ADR-073)
+      if (row.titleImageAssetId && urls.get(row.titleImageAssetId)) detail.titleImageUrl = urls.get(row.titleImageAssetId)!;
     }
     return detail;
   }
@@ -1418,9 +1435,11 @@ export class ProjectsService {
     const bgmIds = shots.flatMap((s) => (s.bgm?.asset?.assetId ? [s.bgm.asset.assetId] : []));
     const singleUrls = await this.resolveSingleAssetUrls(projectId, [
       ...(row.coverAssetId ? [row.coverAssetId] : []),
+      ...(row.titleImageAssetId ? [row.titleImageAssetId] : []),
       ...bgmIds,
     ]);
     const coverUrl = row.coverAssetId ? singleUrls.get(row.coverAssetId) : undefined;
+    const titleImageUrl = row.titleImageAssetId ? singleUrls.get(row.titleImageAssetId) : undefined;
     const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
@@ -1533,7 +1552,7 @@ export class ProjectsService {
 
     return {
       schemaVersion: 1,
-      meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover },
+      meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}) },
       variables: skeleton.variables,
       codex: playEntities,
       ...(selection ? { selection } : {}),
@@ -1605,7 +1624,7 @@ export class ProjectsService {
       }
     };
     const chapters = readChapters(owned.chapters);
-    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId });
+    codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
     const usedIds = new Set<string>();
     for (const request of requested) {
       if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
@@ -1639,7 +1658,7 @@ export class ProjectsService {
     for (const asset of allAssets) if ((asset.kind === 'video' || beatFrame(asset)) && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
     const source: PublicationSource = { formatVersion: 1,
-      project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId,
+      project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}) },
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
@@ -1703,19 +1722,12 @@ export class ProjectsService {
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
     if (patch.coverAssetId !== undefined) {
-      if (patch.coverAssetId) {
-        const asset = (
-          await this.repo.conn
-            .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status })
-            .from(cAssets)
-            .where(and(eq(cAssets.id, patch.coverAssetId), eq(cAssets.projectId, id)))
-            .limit(1)
-        )[0];
-        if (!asset) throw new BadRequestException("封面资产不存在(或不属于本作品)");
-        if (asset.kind !== "image") throw new BadRequestException("封面必须是图片资产");
-        if (asset.status !== "ready") throw new BadRequestException("封面资产尚未就绪(生成中或已失败)");
-      }
+      if (patch.coverAssetId) await this.checkImageAsset(id, patch.coverAssetId, "封面");
       fields.coverAssetId = patch.coverAssetId;
+    }
+    if (patch.titleImageAssetId !== undefined) {
+      if (patch.titleImageAssetId) await this.checkImageAsset(id, patch.titleImageAssetId, "标题图");
+      fields.titleImageAssetId = patch.titleImageAssetId;
     }
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);

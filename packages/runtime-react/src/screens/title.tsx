@@ -37,6 +37,27 @@ export interface TitleScreenProps {
   codexNew?: boolean;
 }
 
+/**
+ * 作品标题（ADR-073）：作品给了标题图（作品名的位图字，透明底）就画图，标题文字留作替代文本；
+ * 没给或图加载失败就写文字。图高约 1.3 个字高，宽度不超过所在列，跟文字一样随标题的对齐方式摆放。
+ */
+function GameTitle({ meta, style }: { meta: TitleScreenProps["meta"]; style: CSSProperties }) {
+  const [broken, setBroken] = useState(false);
+  const url = meta.titleImageUrl;
+  if (!url || broken) return <h1 style={style}>{meta.title}</h1>;
+  return (
+    <h1 style={{ ...style, lineHeight: 1, textShadow: "none" }}>
+      <img
+        src={url}
+        alt={meta.title}
+        draggable={false}
+        onError={() => setBroken(true)}
+        style={{ display: "inline-block", verticalAlign: "top", height: "1.3em", width: "auto", maxWidth: "100%", objectFit: "contain", filter: "drop-shadow(0 4px 14px rgba(0, 0, 0, .55))" }}
+      />
+    </h1>
+  );
+}
+
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */
 function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSettings, onCodex, codexNew }: TitleScreenProps) {
   const s = useS();
@@ -47,7 +68,7 @@ function PanelTitle({ meta, hasSave, onStart, onLoad, onGallery, onExit, onSetti
       <PlayerPanel style={s.titlePanel} glassStyle={s.titlePanelGlass} bodyStyle={s.titlePanelBody}>
         {(p) => (
           <>
-            <h1 style={p.gameTitle}>{meta.title}</h1>
+            <GameTitle meta={meta} style={p.gameTitle!} />
             {meta.synopsis ? <p style={p.synopsis}>{meta.synopsis}</p> : null}
             <div style={{ ...p.menu, ...p.titleMenu }}>
               <button type="button" style={{ ...p.menuBtn, ...p.primaryBtn }} onClick={onStart}>
@@ -356,7 +377,7 @@ function MenuTitle(props: TitleScreenProps) {
       <div style={s.menuFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
       <div style={s.menuLeft}>
-        <h1 style={s.menuTitle}>{meta.title}</h1>
+        <GameTitle meta={meta} style={s.menuTitle!} />
         {info ? <p style={s.menuMeta}>{info}</p> : null}
         {onGallery || props.onCodex ? (
           <nav aria-label={t.gallery} style={s.menuNav}>
@@ -388,7 +409,7 @@ function PosterTitle(props: TitleScreenProps) {
       <div style={s.posterFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} />
       <div style={s.posterHead}>
-        <h1 style={s.posterTitle}>{meta.title}</h1>
+        <GameTitle meta={meta} style={s.posterTitle!} />
         {info ? <p style={s.menuMeta}>{info}</p> : null}
       </div>
       <div style={s.posterDock}>
@@ -548,14 +569,17 @@ function FramedTitle(props: TitleScreenProps) {
       <div style={s.framedFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
       <div style={{ ...s.menuLeft, ...s.framedLeft }}>
-        <h1 style={s.framedTitle}>{meta.title}</h1>
-        {info ? (
-          <p style={s.framedMeta}>
-            <Rule />
-            <span>{info}</span>
-            <Rule flip />
-          </p>
-        ) : null}
+        {/* 标题与信息行同宽：信息行两侧饰线伸到标题（文字或标题图）两端 */}
+        <div style={s.framedHead}>
+          <GameTitle meta={meta} style={s.framedTitle!} />
+          {info ? (
+            <p style={s.framedMeta}>
+              <Rule />
+              <span>{info}</span>
+              <Rule flip />
+            </p>
+          ) : null}
+        </div>
         {onGallery || props.onCodex ? (
           <nav aria-label={t.gallery} style={s.framedNav}>
             <FramedEntries {...props} />

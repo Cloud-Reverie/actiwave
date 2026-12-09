@@ -177,6 +177,8 @@ export const cProjects = pgTable("c_projects", {
   title: text("title").notNull(),
   synopsis: text("synopsis"),
   coverAssetId: uuid("cover_asset_id"), // 不 FK assets:互相引用成环,应用层校验
+  /** 标题图(作品名的位图字,透明底;ADR-073):主菜单用它代替标题文字;不 FK,理由同封面 */
+  titleImageAssetId: uuid("title_image_asset_id"),
   premise: text("premise").notNull().default(""),
   stylePrompt: text("style_prompt").notNull().default(""),
   styleRefAssetId: uuid("style_ref_asset_id"),
@@ -353,8 +355,8 @@ export const cAssets = pgTable(
 
 export interface PublicationSource {
   formatVersion: 1;
-  /** theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入) */
-  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown };
+  /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入) */
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown };
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
   shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
   /** backdrop:画卷背景(ADR-063 C9 起写入) */

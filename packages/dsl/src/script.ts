@@ -36,6 +36,8 @@ export interface ScriptProjectInfo {
   stylePrompt: string;
   narratorVoice?: string;
   coverAssetId?: string;
+  /** 标题图(ADR-073) */
+  titleImageAssetId?: string;
   /** 作品主题(ThemeSpec,服务端按主题规则校验) */
   theme?: unknown;
   /** 剧情回廊设置 */
@@ -201,6 +203,7 @@ const Envelope = z.object({
     stylePrompt: z.string().max(4000).default(""),
     narratorVoice: z.string().optional(),
     coverAssetId: z.string().optional(),
+    titleImageAssetId: z.string().optional(),
     theme: z.unknown().optional(),
     gallery: z.unknown().optional(),
     codexLabels: z.unknown().optional(),
@@ -409,6 +412,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   const info: ScriptProjectInfo = { ...clone(file.project) } as unknown as ScriptProjectInfo;
   delete info.chapters;
   if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
+  if (info.titleImageAssetId && !keep({ assetId: info.titleImageAssetId }, "project.titleImageAssetId")) delete info.titleImageAssetId;
 
   if (issues.length > 0) return { ok: false, issues };
 

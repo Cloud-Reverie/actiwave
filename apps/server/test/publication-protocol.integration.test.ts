@@ -201,3 +201,18 @@ it('图鉴名称(ADR-063 C3)归一后保存;进发布包与源快照;改编复�
  expect((await db.select().from(cProjects).where(eq(cProjects.id,id)))[0]!.codexLabels).toBeNull();
  const play=(await request('GET','/playdata')).json();expect(play).not.toHaveProperty('codexLabels');
 });
+it('标题图(ADR-073):校验是本作品的图片;详情回 URL;进发布包与文件清单;改编指向复制出的新资产;可清除',async()=>{
+ expect((await request('PATCH','',{baseRevision:2,titleImageAssetId:randomUUID()})).statusCode).toBe(400);
+ const set=await request('PATCH','',{baseRevision:2,titleImageAssetId:asset});expect(set.statusCode).toBe(200);
+ expect(set.json()).toMatchObject({titleImageAssetId:asset});expect(set.json().titleImageUrl).toEqual(expect.any(String));
+ expect((await publish()).statusCode).toBe(201);
+ const [v]=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));
+ expect((v!.bundle as any).meta.titleImageUrl).toBe(set.json().titleImageUrl);
+ expect(v!.fileManifest!.some(f=>f.url===set.json().titleImageUrl)).toBe(true);expect(v!.sourceSnapshot!.project.titleImageAssetId).toBe(asset);
+ const copied=await remix();expect(copied.statusCode).toBe(201);
+ const [target]=await db.select().from(cProjects).where(eq(cProjects.id,copied.json().projectId));
+ const [copy]=await db.select().from(cAssets).where(eq(cAssets.projectId,target!.id));
+ expect(target!.titleImageAssetId).toBe(copy!.id);expect(target!.coverAssetId).toBe(copy!.id);
+ const cleared=await request('PATCH','',{baseRevision:set.json().revision,titleImageAssetId:null});expect(cleared.statusCode).toBe(200);
+ expect(cleared.json()).toMatchObject({titleImageAssetId:null,titleImageUrl:null});
+});

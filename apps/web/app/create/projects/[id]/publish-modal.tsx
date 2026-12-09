@@ -82,6 +82,9 @@ export function PublishPanel({
   const [coverAssetId, setCoverAssetId] = useState<string | null | undefined>(
     projectProp?.coverAssetId,
   );
+  const [titleImageAssetId, setTitleImageAssetId] = useState<string | null | undefined>(
+    projectProp?.titleImageAssetId,
+  );
   const [metaBusy, setMetaBusy] = useState(false);
   const metaLock = useRef(false);
   const [metaMsg, setMetaMsg] = useState<string | null>(null);
@@ -91,6 +94,7 @@ export function PublishPanel({
     metaRevision.current = project.revision;
     setVisibility(project.visibility);
     setCoverAssetId(project.coverAssetId);
+    setTitleImageAssetId(project.titleImageAssetId);
     setHydrated(true);
   }
 
@@ -108,6 +112,7 @@ export function PublishPanel({
   const patchProject = async (patch: {
     visibility?: typeof visibility;
     coverAssetId?: string | null;
+    titleImageAssetId?: string | null;
     allowRemix?: boolean;
     gallery?: ProjectDetail["gallery"];
   }) => {
@@ -127,6 +132,7 @@ export function PublishPanel({
       setMetaMsg((err as Error).message || "保存失败");
       setVisibility(project?.visibility);
       setCoverAssetId(project?.coverAssetId);
+      setTitleImageAssetId(project?.titleImageAssetId);
     } finally {
       metaLock.current = false;
       setMetaBusy(false);
@@ -174,7 +180,7 @@ export function PublishPanel({
             <figure className="publish-title-preview">
               <PlayerTitlePreview
                 className="publish-title-screen"
-                meta={{ title: project.title, synopsis: project.synopsis ?? undefined, coverUrl: project.coverUrl ?? undefined }}
+                meta={{ title: project.title, synopsis: project.synopsis ?? undefined, coverUrl: project.coverUrl ?? undefined, titleImageUrl: project.titleImageUrl ?? undefined }}
                 theme={project.theme}
                 branding={<BrandLogo wordmark variant="dark" />}
               />
@@ -224,6 +230,39 @@ export function PublishPanel({
               onClick={() => {
                 setCoverAssetId(f.assetId);
                 void patchProject({ coverAssetId: f.assetId });
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.url ?? ""} alt={f.name} />
+            </button>
+          ))}
+        </div>
+
+        <label className="graph-panel-hint" style={{ marginTop: 14 }}>
+          标题图(可选;作品名的位图字,透明底 PNG。选了以后标题画面画这张图,不再写标题文字)
+        </label>
+        <div className="cover-grid">
+          <button
+            type="button"
+            disabled={metaBusy || publish.isPending}
+            className={`cover-cell title-image-cell${(titleImageAssetId === undefined ? (project.titleImageAssetId ?? null) : titleImageAssetId) === null ? " selected" : ""}`}
+            onClick={() => {
+              setTitleImageAssetId(null);
+              void patchProject({ titleImageAssetId: null });
+            }}
+          >
+            用文字
+          </button>
+          {images.map((f) => (
+            <button
+              type="button"
+              key={`title:${f.assetId}:${f.variant ?? ""}`}
+              disabled={metaBusy || publish.isPending}
+              className={`cover-cell title-image-cell${(titleImageAssetId === undefined ? project.titleImageAssetId : titleImageAssetId) === f.assetId ? " selected" : ""}`}
+              title={f.path}
+              onClick={() => {
+                setTitleImageAssetId(f.assetId);
+                void patchProject({ titleImageAssetId: f.assetId });
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}

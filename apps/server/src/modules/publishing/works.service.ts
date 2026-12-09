@@ -107,7 +107,7 @@ export class WorksService {
       const checkReferences = (value: unknown) => {
         if (Array.isArray(value)) value.forEach(checkReferences);
         else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
-          if ((key === 'assetId' || key === 'coverAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) throw new ConflictException('源快照含未绑定资产');
+          if ((key === 'assetId' || key === 'coverAssetId' || key === 'titleImageAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) throw new ConflictException('源快照含未绑定资产');
           checkReferences(v);
         }
       };
@@ -122,7 +122,7 @@ export class WorksService {
       if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
-        coverAssetId: project.coverAssetId, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
+        coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
         codexLabels: normalizeCodexLabels(source.project.codexLabels),
         // 章节(ADR-064):id 与评语说话人、条件实体、卷首图与背景、配音资产都已换成新作品的
         chapters: checked.chapters ?? null,

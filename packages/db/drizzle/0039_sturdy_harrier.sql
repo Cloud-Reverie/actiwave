@@ -1,0 +1,1 @@
+ALTER TABLE "c_projects" ADD COLUMN "title_image_asset_id" uuid;

@@ -130,6 +130,7 @@ export class ProjectsRepository {
       visibility: (typeof cProjects.$inferInsert)["visibility"];
       selection: unknown;
       coverAssetId: string | null;
+      titleImageAssetId: string | null;
       allowRemix: boolean;
       theme: unknown;
       gallery: unknown;
@@ -519,6 +520,8 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     stylePrompt: row.stylePrompt,
     variables: (row.variables as ProjectDetail["variables"]) ?? [],
     coverAssetId: row.coverAssetId ?? null,
+    titleImageAssetId: row.titleImageAssetId ?? null,
+    titleImageUrl: null,
     // 读出也归一:旧数据、枚举演进后的未知值都回落默认(ADR-053)
     theme: row.theme ? normalizeTheme(row.theme) : null,
     gallery: normalizeGallery(row.gallery),

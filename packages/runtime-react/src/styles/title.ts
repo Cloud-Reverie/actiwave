@@ -55,7 +55,8 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     // ---------- framed（ADR-072） ----------
     framedTitle: { margin: 0, fontSize: "clamp(44px, 6.2vw, 120px)", lineHeight: 1.05, letterSpacing: "0.06em", fontWeight: 600, color: t.ink, textShadow: `0 0 2px ${alpha(t.bg, 0.9)}, 0 0 28px ${hl(0.35)}` },
     framedMeta: { display: "flex", alignItems: "center", gap: 14, margin: "16px 0 0", fontSize: "clamp(15px, 1.2vw, 24px)", letterSpacing: "0.2em", color: t.ink, whiteSpace: "nowrap", ...overImage },
-    framedRule: { display: "inline-flex", alignItems: "center", flex: "0 1 72px", minWidth: 24 },
+    framedHead: { display: "flex", flexDirection: "column", alignSelf: "flex-start", maxWidth: "100%" },
+    framedRule: { display: "inline-flex", alignItems: "center", flex: "1 1 72px", minWidth: 24 },
     framedRuleLine: { flex: 1, height: 1, background: `linear-gradient(90deg, ${t.hl}, ${hl(0.15)})` },
     framedRuleGem: gem,
     framedNav: { marginTop: "clamp(24px, 6.5vh, 76px)", display: "flex", flexDirection: "column", gap: "clamp(10px, 2.4vh, 26px)" },
