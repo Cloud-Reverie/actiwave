@@ -57,16 +57,30 @@ export async function syncPackAssets(dir: string, packs: OrnamentPack[] = listOr
 /** 主题所选纹样包里已同步素材的地址；没有或不全时缺省 */
 export function packAssetUrls(ornament: string | undefined): PackAssetUrls | undefined {
   const pack = getOrnament(ornament);
-  const backdrop = pack?.player?.backdrop;
-  if (!pack || !backdrop) return undefined;
-  const keys = { landscape: packAssetKey(pack, backdrop.landscape), portrait: packAssetKey(pack, backdrop.portrait) };
-  if (!synced.has(keys.landscape) || !synced.has(keys.portrait)) return undefined;
-  return { backdrop: { landscape: storage.publicUrl(keys.landscape), portrait: storage.publicUrl(keys.portrait) } };
+  if (!pack) return undefined;
+  /** 一组素材全部同步好才给地址，缺一张就整组不给（播放器退回封面虚化或矢量名牌） */
+  const urls = <K extends string>(rels: Record<K, string>): Record<K, string> | undefined => {
+    const keys = Object.entries(rels).map(([k, rel]) => [k, packAssetKey(pack, rel as string)] as const);
+    if (!keys.every(([, key]) => synced.has(key))) return undefined;
+    return Object.fromEntries(keys.map(([k, key]) => [k, storage.publicUrl(key)])) as Record<K, string>;
+  };
+  const b = pack.player?.backdrop;
+  const p = pack.player?.plate;
+  const backdrop = b ? urls({ landscape: b.landscape, portrait: b.portrait }) : undefined;
+  const plate = p ? urls({ normal: p.normal, active: p.active }) : undefined;
+  const i = pack.player?.menuIcons;
+  const menuIcons = i ? urls({ gallery: i.gallery, codex: i.codex, ending: i.ending }) : undefined;
+  if (!backdrop && !plate && !menuIcons) return undefined;
+  return { ...(backdrop ? { backdrop } : {}), ...(plate ? { plate } : {}), ...(menuIcons ? { menuIcons } : {}) };
 }
 
 /** 发布：发布包里用到的纹样包素材 → 文件清单条目（登记过的才收） */
 export async function packAssetManifest(assets: PackAssetUrls | undefined, conn: typeof db = db): Promise<FileManifestEntry[]> {
-  const urls = assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : [];
+  const urls = [
+    ...(assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : []),
+    ...(assets?.plate ? [assets.plate.normal, assets.plate.active] : []),
+    ...(assets?.menuIcons ? [assets.menuIcons.gallery, assets.menuIcons.codex, assets.menuIcons.ending] : []),
+  ];
   const out: FileManifestEntry[] = [];
   for (const url of urls) {
     const key = [...synced].find((k) => storage.publicUrl(k) === url);

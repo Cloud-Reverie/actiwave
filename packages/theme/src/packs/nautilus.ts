@@ -129,6 +129,9 @@ export const nautilusPack = definePack({
     },
   },
   player: {
+    // 铭牌位图：scripts/render-nautilus-plates.mjs 渲染的铸铜件（来源见 assets/nautilus/sources.md）
+    plate: { plaque: "nautilus-plate", normal: "plate/normal.webp", active: "plate/active.webp", size: [760, 160], slice: [78, 132, 78, 132] },
+    menuIcons: { gallery: "icons/gallery.webp", codex: "icons/codex.webp", ending: "icons/ending.webp" },
     scenery: deepseaScenery,
     // 结局页背景：一扇大舷窗，外圈十六颗菱形饰钉
     endingMotif: {

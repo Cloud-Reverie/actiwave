@@ -78,6 +78,14 @@ export interface PlayerGraphics {
    * （`packAssetKey`），发布时写进 `skin.assets` 并绑定到版本（ADR-061 补充九）。
    */
   backdrop?: { landscape: string; portrait: string };
+  /**
+   * 位图铭牌（ADR-072 补充）：某个名牌取值（plaque）在播放器里用两张透明底位图画（常态、高亮），按九宫格拉伸。
+   * size 是位图像素尺寸，slice 是上、右、下、左的切片（像素）；左右切片含端饰，上下切片之和接近整高（只留几像素竖向拉伸），
+   * 上下边按 round 平铺（边上的饰钉不变形）。位图按铭牌高度等比缩放；没有同步好的素材时退回矢量名牌。
+   */
+  plate?: { plaque: string; normal: string; active: string; size: [number, number]; slice: [number, number, number, number] };
+  /** 主菜单入口图标位图（铭牌菜单 title: framed 用，ADR-072 补充）：剧情回廊、图鉴、结局收藏各一张，正方形、自带边框 */
+  menuIcons?: { gallery: string; codex: string; ending: string };
 }
 
 export interface SceneryGraphics {
@@ -296,5 +304,7 @@ export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: st
 /** 纹样包的全部位图素材相对路径（服务端同步、发布绑定用） */
 export function packAssetFiles(pack: OrnamentPack): string[] {
   const b = pack.player?.backdrop;
-  return b ? [b.landscape, b.portrait] : [];
+  const p = pack.player?.plate;
+  const i = pack.player?.menuIcons;
+  return [...(b ? [b.landscape, b.portrait] : []), ...(p ? [p.normal, p.active] : []), ...(i ? [i.gallery, i.codex, i.ending] : [])];
 }

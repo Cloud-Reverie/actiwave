@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import { alpha, getOrnament, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
+import { alpha, getOrnament, type OrnamentPack, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
@@ -69,7 +69,7 @@ export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...re
 
 /** 名牌外形：量出元素尺寸后画名牌路径与端饰（形状按钮与提示牌共用） */
 function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState) {
-  const { tokens: t, ornament } = useSkinInfo();
+  const { tokens: t, ornament, plate: plateUrls } = useSkinInfo();
   const { ref, size } = useBoxSize<T>();
   const uid = useId().replace(/:/g, "");
   const pack = getOrnament(ornament);
@@ -92,6 +92,11 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const pw = Math.max(0, w - inset * 2);
     const ph = h - 2;
     const scale = ph / CAP_DESIGN_H;
+    const art = pack?.player?.plate;
+    if (art && plateUrls && art.plaque === value) {
+      shape = <BitmapPlate art={art} url={active ? plateUrls.active : plateUrls.normal} h={h} locked={locked} />;
+      return { ref, shape, ink: locked ? t.inkMute : active ? t.onAccent : t.ink, locked };
+    }
     const d = plaquePath(base, w / 2, 1, pw, ph);
     if (pack?.finish === "metal" && !bar) {
       shape = <MetalPlaque uid={uid} band={base === "notched"} d={d} w={w} h={h} inset={inset} scale={scale} cap={cap} ground={ground} line={line} active={active} locked={locked} paint={paint} t={t} />;
@@ -112,6 +117,34 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     );
   }
   return { ref, shape, ink, locked };
+}
+
+/**
+ * 位图铭牌（ADR-072 补充）：纹样包给的透明底位图按九宫格铺满按钮，切片按按钮高度等比缩放；
+ * 上下边按 round 平铺（饰钉不变形），左右边与中间拉伸。条件未满足时去色压暗。
+ */
+function BitmapPlate({ art, url, h, locked }: { art: NonNullable<NonNullable<OrnamentPack["player"]>["plate"]>; url: string; h: number; locked: boolean }) {
+  const k = h / art.size[1];
+  const [top, right, bottom, left] = art.slice;
+  const px = (n: number) => `${Math.round(n * k * 10) / 10}px`;
+  const layer = (fill: boolean): CSSProperties => ({
+    position: "absolute",
+    inset: 0,
+    boxSizing: "border-box",
+    borderStyle: "solid",
+    borderColor: "transparent",
+    borderWidth: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}`,
+    borderImageSource: `url("${url}")`,
+    borderImageSlice: `${top} ${right} ${bottom} ${left}${fill ? " fill" : ""}`,
+    // 中间（面板）只能拉伸，平铺会有接缝；上下边要平铺，饰钉才不被拉扁。所以分两层：底层整张拉伸带中间，上层只画边与角、上下边平铺
+    borderImageRepeat: fill ? "stretch" : "round stretch",
+  });
+  return (
+    <span aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", filter: locked ? "grayscale(0.85) brightness(0.65)" : undefined, opacity: locked ? 0.75 : undefined }}>
+      <span style={layer(true)} />
+      <span style={layer(false)} />
+    </span>
+  );
 }
 
 /**

@@ -377,7 +377,8 @@ function PosterTitle(props: TitleScreenProps) {
 const framedLabelScale = (label: string) => Math.max(0.6, Math.min(1, 5 / [...label].length));
 
 /** 带框的入口：外形是主题的按钮名牌，图标嵌在双线小方框里；悬停与键盘焦点时填强调色并发光 */
-function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; label: string; count?: string; badge?: boolean; onClick: () => void }) {
+/** icon 是字符串时为纹样包的图标位图地址（自带边框），否则是平台线性图标（套方框） */
+function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode | string; label: string; count?: string; badge?: boolean; onClick: () => void }) {
   const s = useS();
   const [hover, setHover] = useState(false);
   const state = hover ? "active" : "normal";
@@ -393,7 +394,7 @@ function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; 
       onBlur={() => setHover(false)}
     >
       <span style={s.framedEntryBody}>
-        <span style={s.framedIcon}>{icon}</span>
+        {typeof icon === "string" ? <img src={icon} alt="" aria-hidden="true" style={s.framedIconImage} /> : <span style={s.framedIcon}>{icon}</span>}
         <span style={scaled(s.framedEntryLabel, framedLabelScale(label))}>{label}</span>
         {badge ? <NewBadge /> : null}
         {count ? <span style={hover ? s.framedEntryCountHover : s.framedEntryCount}>{count}</span> : null}
@@ -405,13 +406,14 @@ function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; 
 function FramedEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew }: TitleScreenProps) {
   const t = useStrings();
   const { compact } = useLayout();
+  const { menuIcons: art } = useSkinInfo();
   const size = compact ? 22 : 28;
   return (
     <>
-      {onGallery ? <FramedEntry icon={<ScrollIcon size={size} />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
-      {onCodex ? <FramedEntry icon={<CodexIcon size={size} />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
+      {onGallery ? <FramedEntry icon={art?.gallery ?? <ScrollIcon size={size} />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
+      {onCodex ? <FramedEntry icon={art?.codex ?? <CodexIcon size={size} />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
       {onGallery && e && e.endingsTotal > 0 ? (
-        <FramedEntry icon={<EndingIcon size={size} />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
+        <FramedEntry icon={art?.ending ?? <EndingIcon size={size} />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
       ) : null}
     </>
   );

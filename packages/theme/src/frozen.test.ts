@@ -113,6 +113,18 @@ describe("adoptFrozenSkin（玩家端）", () => {
   });
 });
 
+describe("plateOf / menuIconsOf（ADR-072 补充）", () => {
+  it("只认合规地址，缺一张整组不要", async () => {
+    const { plateOf, menuIconsOf } = await import("./frozen");
+    expect(plateOf({ assets: { plate: { normal: "/f/a.webp", active: "https://x.test/b.webp" } } })).toEqual({ normal: "/f/a.webp", active: "https://x.test/b.webp" });
+    expect(plateOf({ assets: { plate: { normal: "/f/a.webp" } } })).toBeUndefined();
+    expect(plateOf({ assets: { plate: { normal: "javascript:alert(1)", active: "/b" } } })).toBeUndefined();
+    expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "/c" } } })).toEqual({ gallery: "/a", codex: "/b", ending: "/c" });
+    expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "url(x)" } } })).toBeUndefined();
+    expect(menuIconsOf(undefined)).toBeUndefined();
+  });
+});
+
 describe("backdropOf（B2c）", () => {
   it("只认站内路径或 http(s)，缺一张或混入脚本都不用", async () => {
     const { backdropOf } = await import("./frozen");

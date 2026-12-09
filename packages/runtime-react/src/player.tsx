@@ -470,7 +470,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const webFont = useBundleFont(bundle.fonts);
   const s = usePlayerStyles(bundle.theme, layout.compact, webFont);
   const kit = useResolvedKit(bundle.theme, frozenKit);
-  const skinInfo = usePlayerSkinInfo(bundle.theme, webFont);
+  const skinInfo = usePlayerSkinInfo(bundle.theme, webFont, bundle.skin);
   const explored = useMemo(() => exploration(progress, bundle), [progress, bundle]);
   const endingItems = useMemo(() => endingsOf(bundle, progress), [bundle, progress]);
   /** 当前结局作者标的关键选择所在分镜（ADR-063） */

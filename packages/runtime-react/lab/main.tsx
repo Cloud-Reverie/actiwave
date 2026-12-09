@@ -28,6 +28,7 @@ import { GraphicsSheet } from "./sheet";
  * - ready=title:menu,button:pack：只登记已实现、不写覆盖项，用来预览纹样包套装（如唐·宫阙）上线后的样子
  * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
  * - panorama=0：不带纹样包全景（看封面虚化退路）
+ * - plate=0：不带纹样包位图铭牌与入口图标（看矢量退路）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
@@ -79,9 +80,16 @@ function labSkin(spec: ThemeSpec) {
   const skin = freezePlayerSkin(normalized);
   const pack = getOrnament(normalized.ornament);
   const b = pack?.player?.backdrop;
-  if (!pack || !b || params.get("panorama") === "0") return skin;
+  const p = pack?.player?.plate;
+  if (!pack) return skin;
   const url = (rel: string) => `/${pack.id}/${pack.version}/${rel}`;
-  return { ...skin, assets: { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } };
+  const backdrop = b && params.get("panorama") !== "0" ? { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } : {};
+  // plate=0：不带位图铭牌（看矢量退路）
+  const i = pack?.player?.menuIcons;
+  const plate = p && params.get("plate") !== "0" ? { plate: { normal: url(p.normal), active: url(p.active) } } : {};
+  const icons = i && params.get("plate") !== "0" ? { menuIcons: { gallery: url(i.gallery), codex: url(i.codex), ending: url(i.ending) } } : {};
+  const assets = { ...backdrop, ...plate, ...icons };
+  return Object.keys(assets).length ? { ...skin, assets } : skin;
 }
 const cover = params.get("cover");
 const withCover = cover ? { ...base, meta: { ...base.meta, coverUrl: cover } } : base;

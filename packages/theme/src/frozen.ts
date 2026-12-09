@@ -31,6 +31,10 @@ export interface FrozenPlayerSkin {
 export interface PackAssetUrls {
   /** 回廊底层全景（B2c） */
   backdrop?: { landscape: string; portrait: string };
+  /** 位图铭牌的常态与高亮（ADR-072 补充） */
+  plate?: { normal: string; active: string };
+  /** 主菜单入口图标（ADR-072 补充） */
+  menuIcons?: { gallery: string; codex: string; ending: string };
 }
 
 /**
@@ -41,6 +45,20 @@ export function backdropOf(skin: unknown): { landscape: string; portrait: string
   if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.backdrop)) return undefined;
   const { landscape, portrait } = skin.assets.backdrop;
   return isBackdropUrl(landscape) && isBackdropUrl(portrait) ? { landscape, portrait } : undefined;
+}
+
+/** 发布包里的位图铭牌地址（规则同 backdropOf）；没有或不合格时 undefined，播放器退回矢量名牌 */
+export function plateOf(skin: unknown): { normal: string; active: string } | undefined {
+  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.plate)) return undefined;
+  const { normal, active } = skin.assets.plate;
+  return isBackdropUrl(normal) && isBackdropUrl(active) ? { normal, active } : undefined;
+}
+
+/** 发布包里主菜单入口图标的地址（规则同 backdropOf）；没有或不合格时 undefined，铭牌菜单画平台线性图标 */
+export function menuIconsOf(skin: unknown): { gallery: string; codex: string; ending: string } | undefined {
+  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.menuIcons)) return undefined;
+  const { gallery, codex, ending } = skin.assets.menuIcons;
+  return isBackdropUrl(gallery) && isBackdropUrl(codex) && isBackdropUrl(ending) ? { gallery, codex, ending } : undefined;
 }
 
 /** 全景地址检查（同 backdropOf 的规则） */

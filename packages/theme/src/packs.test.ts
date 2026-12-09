@@ -23,7 +23,8 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ]),
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
   ...Object.entries(pack.player ?? {}).flatMap(([k, v]): [string, Glyph][] =>
-    k === "backdrop"
+    // 位图素材（全景、铭牌、入口图标）不是图形
+    k === "backdrop" || k === "plate" || k === "menuIcons"
       ? []
       : k === "scenery"
       ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
@@ -225,6 +226,13 @@ describe("首批文化纹样包", () => {
     expect(Math.abs(toOklch(t.accent).h - toOklch(theme.palette.accent).h)).toBeLessThan(10);
     expect(Math.abs(toOklch(t.hl).h - toOklch(theme.palette.primary).h)).toBeLessThan(10);
     expect(theme.backdrop.texture).toBe("nautilus-motes");
+    // 位图铭牌（ADR-072 补充）：给的是本包自己的名牌；切片左右含端饰、上下之和不超过整高；素材都在当前版本目录里
+    const plate = pack.player!.plate!;
+    expect(plate.plaque).toBe("nautilus-plate");
+    const [top, right, bottom, left] = plate.slice;
+    expect(top + bottom).toBeLessThan(plate.size[1]);
+    expect(left + right).toBeLessThan(plate.size[0]);
+    expect(packAssetFiles(pack).sort()).toEqual(["icons/codex.webp", "icons/ending.webp", "icons/gallery.webp", "plate/active.webp", "plate/normal.webp"]);
   });
 
   it("文化预设：严格 schema 通过、归一化不变、主色无需避让错误红", () => {

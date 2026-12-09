@@ -8,7 +8,7 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
   const mark: React.CSSProperties = { position: "absolute", top: -6, width: 12, height: 12, transform: "rotate(45deg)", boxSizing: "border-box" };
   // framed（ADR-072）：入口是名牌外形，宽度写死、高度必须写明（P-104）；内容区比名牌窄出端饰与内框
   const framedW = "clamp(280px, 31vw, 380px)";
-  const framedH = "clamp(54px, min(8.2vh, 5.4vw), 76px)";
+  const framedH = "clamp(56px, min(10.5vh, 6.2vw), 88px)";
   const framedEntry: React.CSSProperties = { width: framedW, height: framedH, transition: "filter .18s ease" };
   const framedRounded: React.CSSProperties = { display: "flex", alignItems: "center", width: framedW, height: framedH, padding: 0, color: t.ink, background: veil(0.7), border: `1px solid ${hl(0.6)}`, borderRadius: 10, fontFamily: "inherit", cursor: "pointer" };
   // 铜框（framed 的图标方框与探索度条）：亮—本色—暗—本色—亮的光带，同名牌的金属质感
@@ -64,6 +64,7 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     // 名牌内容区：左边让出端饰（约半个高度）与内框，图标、名字、计数一行排开
     framedEntryBody: { display: "flex", alignItems: "center", gap: "clamp(12px, 1.4vw, 22px)", width: `calc(${framedW} - ${framedH} - 40px)`, textAlign: "left" },
     framedIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 4, border: "2px solid", borderImage: brass, outline: `1px solid ${hl(0.35)}`, outlineOffset: 2, background: `linear-gradient(180deg, ${alpha(t.bg, 0.3)}, ${alpha(t.bg, 0.7)})`, boxShadow: `0 1px 2px ${alpha("#000000", 0.6)}`, flexShrink: 0 },
+    framedIconImage: { width: "clamp(40px, min(8vh, 4.7vw), 66px)", height: "auto", aspectRatio: "1", flexShrink: 0, display: "block" },
     framedEntryLabel: { flex: 1, fontSize: "clamp(20px, 2vw, 36px)", letterSpacing: "0.24em", whiteSpace: "nowrap" },
     framedEntryCount: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, color: t.inkSoft, whiteSpace: "nowrap", flexShrink: 0 },
     framedEntryCountHover: { fontSize: "clamp(13px, 1vw, 20px)", letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 },
@@ -128,6 +129,7 @@ export const titleCompact: Styles = {
   framedEntryRoundedHover: { width: "min(280px, 40vw)", height: 46 },
   framedEntryBody: { width: "calc(min(280px, 40vw) - 76px)", gap: 10 },
   framedIcon: { padding: 2, outlineOffset: 1 },
+  framedIconImage: { width: 34 },
   framedEntryLabel: { fontSize: 16, letterSpacing: "0.16em" },
   framedEntryCount: { fontSize: 12 },
   framedEntryCountHover: { fontSize: 12 },
