@@ -68,7 +68,7 @@ export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...re
 }
 
 /** 名牌外形：量出元素尺寸后画名牌路径与端饰（形状按钮与提示牌共用） */
-function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState) {
+function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState, labelW?: number) {
   const { tokens: t, ornament, plate: plateUrls } = useSkinInfo();
   const { ref, size } = useBoxSize<T>();
   const uid = useId().replace(/:/g, "");
@@ -94,8 +94,11 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const scale = ph / CAP_DESIGN_H;
     const art = pack?.player?.plate;
     if (art && plateUrls && art.plaque === value) {
-      // 主按钮有自己的一张（外形不同、自带切片）就用它，否则与悬停同用高亮那张
-      const primary = state === "primary" && art.primary && plateUrls.primary ? { ...art.primary, url: plateUrls.primary } : undefined;
+      // 主按钮有自己的一张（外形不同、自带切片）就用它，否则与悬停同用高亮那张。
+      // 那张两端花饰较宽：按钮放不下文字（字会压到花饰上）时也退回高亮那张
+      const pa = art.primary;
+      const fits = pa && labelW !== undefined && labelW + ((pa.slice[1] + pa.slice[3]) * h) / pa.size[1] <= w;
+      const primary = state === "primary" && pa && fits && plateUrls.primary ? { ...pa, url: plateUrls.primary } : undefined;
       const geo = primary ?? { size: art.size, slice: art.slice, url: active ? plateUrls.active : plateUrls.normal };
       shape = <BitmapPlate geo={geo} h={h} locked={locked} />;
       return { ref, shape, ink: locked ? t.inkMute : active ? t.onAccent : t.ink, locked };
@@ -233,7 +236,8 @@ function ShapedButton({
   children,
   ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style"> & { plaque: string; state: ButtonState; style: CSSProperties; children: ReactNode }) {
-  const { ref, shape, ink, locked } = usePlaqueShape<HTMLButtonElement>(value, state);
+  const label = useBoxSize<HTMLSpanElement>();
+  const { ref, shape, ink, locked } = usePlaqueShape<HTMLButtonElement>(value, state, label.size?.w);
 
   return (
     <button
@@ -256,7 +260,7 @@ function ShapedButton({
       }}
     >
       {shape}
-      <span style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{children}</span>
+      <span ref={label.ref} style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{children}</span>
     </button>
   );
 }
