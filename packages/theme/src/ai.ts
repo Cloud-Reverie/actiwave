@@ -40,6 +40,7 @@ export const AI_PLAYER_VALUE_NOTES: Record<(typeof AI_PLAYER_SLOTS)[number], { l
       panel: "居中的小面板，朴素通用",
       menu: "左栏大标题加入口列表，封面铺满，适合群像与长篇",
       poster: "整幅封面像海报，按钮贴底，适合封面抢眼的作品",
+      framed: "左栏大标题，入口是带框的铭牌、图标嵌在小方框里，适合华丽、复古、装饰感强的作品",
     },
   },
   subtitle: {
@@ -70,6 +71,7 @@ export const AI_PLAYER_VALUE_NOTES: Record<(typeof AI_PLAYER_SLOTS)[number], { l
       ribbon: "飘带，中世纪、航海、童话",
       plank: "方正的板牌，工业、写实",
       bar: "只有一条底线的极简条",
+      notched: "四角内凹的双线铭框，维多利亚、复古冒险、蒸汽时代",
     },
   },
   panel: {

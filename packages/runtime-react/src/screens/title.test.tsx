@@ -25,7 +25,7 @@ function render(kit: Partial<PlayerKit>, props: Partial<TitleScreenProps>) {
 }
 
 describe("主菜单（A6）", () => {
-  for (const title of ["menu", "poster"] as const) {
+  for (const title of ["menu", "poster", "framed"] as const) {
     it(`${title}：有存档时主按钮是「继续」，上方写停在哪，另有「重新开始」；探索度与作品信息`, () => {
       const html = render({ title, button: "tang-cloud", badge: "tang-plum" }, { hasSave: true, resume: { storyline: "裴照线", shot: "灯楼之下" }, exploration: e, storylineCount: 3, onGallery: noop, hasNew: true });
       expect(html).toContain("继续");
@@ -44,6 +44,18 @@ describe("主菜单（A6）", () => {
       expect(html).not.toContain("剧情回廊");
     });
   }
+
+  it("framed（ADR-072）：入口是名牌、名字超过 5 个字按字数缩小；探索度下方用菱形作结局图例；圆角按钮时退回圆角入口", () => {
+    const html = render({ title: "framed", button: "tang-cloud" }, { exploration: e, onGallery: noop, onCodex: noop, codexCount: { collected: 3, total: 8 } });
+    expect(html).toContain("剧情回廊");
+    expect(html).toContain("3 / 8");
+    expect(html).toContain("结局 2 / 4");
+    expect(html).toContain('role="progressbar"');
+    // 结局菱形只是标记，不进读屏
+    expect(html.match(/aria-hidden="true" style="position:absolute/g)?.length).toBe(4);
+    const rounded = render({ title: "framed" }, { onGallery: noop });
+    expect(rounded).toContain("border-radius:10px");
+  });
 
   it("panel（现状）不显示探索度与角标", () => {
     const html = render({}, { exploration: e, hasNew: true, onGallery: noop });

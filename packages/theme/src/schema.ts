@@ -11,7 +11,7 @@ export const THEME_VERSION = 1;
 export const THEME_SOURCES = ["preset", "ai", "custom"] as const;
 export const THEME_MODES = ["light", "dark"] as const;
 export const FRAMES = ["rounded", "chamfer", "hairline", "glow", "arch", "pointed", "oval", "stepped"] as const;
-export const PLAQUES = ["capsule", "swallowtail", "seal", "terminal", "cartouche", "ribbon", "plank", "bar"] as const;
+export const PLAQUES = ["capsule", "swallowtail", "seal", "terminal", "cartouche", "ribbon", "plank", "bar", "notched"] as const;
 export const TRACKS = ["double", "glow", "ink", "dashed", "pixel"] as const;
 export const ENDINGS = ["medallion", "seal", "hex", "lantern"] as const;
 export const MARKERS = ["logo", "seal", "cursor", "dot"] as const;
@@ -22,7 +22,7 @@ export const FONTS = ["sans", "serif", "mono", "display"] as const;
  * 播放器槽位（ADR-061）：各页面的版式与基础件。每个槽位基础值的第一个是改版前的外观（现状），
  * 新版式是 runtime-react 里写好的组件，这里只登记取值。纹样包可为 button（名牌）与 badge（角标）追加取值。
  */
-export const PLAYER_TITLES = ["panel", "menu", "poster"] as const;
+export const PLAYER_TITLES = ["panel", "menu", "poster", "framed"] as const;
 export const PLAYER_SUBTITLES = ["box", "caption", "strip"] as const;
 export const PLAYER_CHOICES = ["card", "row", "grid"] as const;
 /** rounded 是现状的圆角按钮；其余复用长卷名牌的取值 */
@@ -89,7 +89,7 @@ const PLAYER_READY_DEFAULT = {
   choices: { values: ["card", "row", "grid"] },
   button: { values: PLAYER_BUTTONS, pack: true },
   // A6：主菜单与新内容角标
-  title: { values: ["panel", "menu", "poster"] },
+  title: { values: ["panel", "menu", "poster", "framed"] },
   badge: { values: PLAYER_BADGES, pack: true },
   // A7：结局页
   ending: { values: PLAYER_ENDING_LAYOUTS },

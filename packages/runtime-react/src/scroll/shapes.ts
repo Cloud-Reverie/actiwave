@@ -108,10 +108,25 @@ export function plaquePath(kind: string, cx: number, y: number, w: number, h: nu
       return roundRect(b, 4);
     case "bar":
       return `M${r1(x)},${r1(y)}H${r1(x + w)}M${r1(x)},${r1(y + h)}H${r1(x + w)}`;
+    case "notched": {
+      // 四角内凹的双线铭框：外框与内框同向，填充时两层同色，描边出两道线
+      const k = Math.max(2.5, h * 0.1);
+      return notchedRect(b, h * 0.24) + notchedRect({ x: x + k, y: y + k, w: w - k * 2, h: h - k * 2 }, h * 0.2);
+    }
     case "capsule":
     default:
       return roundRect(b, h / 2);
   }
+}
+
+/** 四角向内凹成四分之一圆的矩形（notched 名牌） */
+function notchedRect({ x, y, w, h }: Box, n: number): string {
+  const c = Math.min(n, w / 2, h / 2);
+  const a = `A${r1(c)},${r1(c)} 0 0 0 `;
+  return (
+    `M${r1(x + c)},${r1(y)}H${r1(x + w - c)}${a}${r1(x + w)},${r1(y + c)}V${r1(y + h - c)}${a}${r1(x + w - c)},${r1(y + h)}` +
+    `H${r1(x + c)}${a}${r1(x)},${r1(y + h - c)}V${r1(y + c)}${a}${r1(x + c)},${r1(y)}Z`
+  );
 }
 
 /** 菱形（拍点、端口、条件闸）：中心 (x, y)，对角线长 size */

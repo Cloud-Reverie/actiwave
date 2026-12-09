@@ -192,6 +192,30 @@ exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > ling
 }
 `;
 
+exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > nautilus 1`] = `
+{
+  "--isl-ball-bg": "#37413f",
+  "--isl-ball-ink": "#b1c0d5",
+  "--isl-ball-line": "#585742",
+  "--isl-border": "#585742",
+  "--isl-fill": "#c0a76a",
+  "--isl-hover": "#37413f",
+  "--isl-ink": "#edf3fc",
+  "--isl-ink-muted": "#b1c0d5",
+  "--isl-ok": "#72d5b0",
+  "--isl-on-bg": "#43473a",
+  "--isl-on-ink": "#cab073",
+  "--isl-route": "#6c674a",
+  "--isl-save-bg": "#c0a76a",
+  "--isl-save-ink": "#0c1a1b",
+  "--isl-sep": "#434d4c",
+  "--isl-solid": "#27322f",
+  "--isl-surface": "#27322ff2",
+  "--isl-track": "#37413f",
+  "--isl-warn": "#f0c878",
+}
+`;
+
 exports[`deriveIslandTokens(浮岛跟主题,ADR-071) > 推导结果快照 > neon 1`] = `
 {
   "--isl-ball-bg": "#2f3949",

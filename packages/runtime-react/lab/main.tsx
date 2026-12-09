@@ -29,6 +29,8 @@ import { GraphicsSheet } from "./sheet";
  * - view=sheet&pack=tang-palace：纹样包图形样张（暗色与亮色语义色各一份）
  * - panorama=0：不带纹样包全景（看封面虚化退路）
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
+ * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
+ * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
  * 存档只放内存，每次打开都是全新开局。
  */
 const params = new URLSearchParams(location.search);
@@ -55,7 +57,12 @@ const codex = codexParam === "live" ? ("live" as const) : codexParam === "1";
 
 function memoryStorage(): SaveStorage {
   let save: SaveData | null = null;
-  let progress: PlayProgress | null = codex === true ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] } : null;
+  let progress: PlayProgress | null =
+    codex === true
+      ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] }
+      : params.get("progress") === "some"
+      ? { ...emptyProgress(), visitedShots: ["s1", "endA"], endings: [{ shot: "endA", at: "2026-12-01T00:00:00Z" }], galleryOpenedAt: "2026-12-02T00:00:00Z" }
+      : null;
   return {
     load: () => save,
     save: (data) => void (save = data),
@@ -76,7 +83,9 @@ function labSkin(spec: ThemeSpec) {
   const url = (rel: string) => `/${pack.id}/${pack.version}/${rel}`;
   return { ...skin, assets: { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } };
 }
-const bundle = theme && params.get("skin") !== "0" ? { ...base, skin: labSkin(theme) } : base;
+const cover = params.get("cover");
+const withCover = cover ? { ...base, meta: { ...base.meta, coverUrl: cover } } : base;
+const bundle = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
 const storage = memoryStorage();
 
 const root = createRoot(document.getElementById("root")!);

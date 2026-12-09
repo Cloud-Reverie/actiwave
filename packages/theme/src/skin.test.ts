@@ -50,7 +50,7 @@ describe("播放器槽位", () => {
     expect(playerSlotValues("button")).not.toContain("test-plate");
     expect(playerSlotValues("button", "test-kit")).toContain("test-plate");
     expect(playerSlotValues("badge", "test-kit")).toEqual(["dot", "test-plum"]);
-    expect(playerSlotValues("title", "test-kit")).toEqual(["panel", "menu", "poster"]);
+    expect(playerSlotValues("title", "test-kit")).toEqual(["panel", "menu", "poster", "framed"]);
   });
 });
 

@@ -3,6 +3,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type { Exploration } from "../exploration";
 import { fill, useStrings } from "../i18n";
+import { useLayout } from "../layout";
 import { useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
 import { PlayerButton, useIsoLayoutEffect } from "./button";
@@ -104,23 +105,23 @@ function Icon({ children, size = 30 }: { children: ReactNode; size?: number }) {
     </svg>
   );
 }
-const ScrollIcon = () => (
-  <Icon>
+const ScrollIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
     <rect x="8" y="10" width="24" height="20" rx="2" />
     <circle cx="8" cy="20" r="3" />
     <circle cx="32" cy="20" r="3" />
     <path d="M13 17h14M13 22h9" />
   </Icon>
 );
-const EndingIcon = () => (
-  <Icon>
+const EndingIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
     <circle cx="20" cy="20" r="13" />
     <circle cx="20" cy="20" r="7" />
     <path d="M20 7v-2M20 35v-2M7 20h-2M35 20h-2" />
   </Icon>
 );
-const CodexIcon = () => (
-  <Icon>
+const CodexIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
     <path d="M20 11c-3.5-2.6-8-3.2-12-2.2v21c4-1 8.5-.4 12 2.2c3.5-2.6 8-3.2 12-2.2v-21c-4-1-8.5-.4-12 2.2Z" />
     <path d="M20 11v21M12 15h4M24 15h4" />
   </Icon>
@@ -250,14 +251,19 @@ function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; la
 }
 
 /** 主按钮「继续 / 开始游戏」与「重新开始」 */
-function ResumeBlock({ hasSave, resume, onStart, onLoad, align }: Pick<TitleScreenProps, "hasSave" | "resume" | "onStart" | "onLoad"> & { align: "end" | "center" }) {
+function ResumeBlock({ hasSave, resume, onStart, onLoad, align, framed }: Pick<TitleScreenProps, "hasSave" | "resume" | "onStart" | "onLoad"> & { align: "end" | "center"; framed?: boolean }) {
   const s = useS();
   const t = useStrings();
   const line = hasSave ? resumeLine(t, resume) : null;
   return (
     <div style={{ ...s.menuResume, alignItems: align === "end" ? "flex-end" : "center" }}>
       {line ? <p style={s.menuResumeText}>{line}</p> : null}
-      <PlayerButton state="primary" roundedStyle={{ ...s.menuBtn, ...s.primaryBtn, ...s.menuContinueRounded }} shapedStyle={s.menuContinue!} onClick={hasSave ? onLoad : onStart}>
+      <PlayerButton
+        state="primary"
+        roundedStyle={{ ...s.menuBtn, ...s.primaryBtn, ...s.menuContinueRounded }}
+        shapedStyle={framed ? { ...s.menuContinue, ...s.framedContinue } : s.menuContinue!}
+        onClick={hasSave ? onLoad : onStart}
+      >
         {hasSave ? t.resume : t.start}
       </PlayerButton>
       {hasSave ? (
@@ -269,20 +275,21 @@ function ResumeBlock({ hasSave, resume, onStart, onLoad, align }: Pick<TitleScre
   );
 }
 
-function SystemBar({ onExit, onSettings }: Pick<TitleScreenProps, "onExit" | "onSettings">) {
+function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExit" | "onSettings"> & { framed?: boolean }) {
   const s = useS();
   const t = useStrings();
   if (!onExit && !onSettings) return null;
+  const btn = framed ? { ...s.menuSysBtn, ...s.framedSysBtn } : s.menuSysBtn;
   return (
     <div style={s.menuSys}>
       {onSettings ? (
-        <button type="button" style={s.menuSysBtn} onClick={onSettings}>
+        <button type="button" style={btn} onClick={onSettings}>
           <SettingsIcon />
           {t.settings}
         </button>
       ) : null}
       {onExit ? (
-        <button type="button" style={s.menuSysBtn} onClick={onExit}>
+        <button type="button" style={btn} onClick={onExit}>
           <ExitIcon />
           {t.exit}
         </button>
@@ -364,7 +371,136 @@ function PosterTitle(props: TitleScreenProps) {
   );
 }
 
-export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { panel: PanelTitle, menu: MenuTitle, poster: PosterTitle };
+// ---------- framed：铭牌菜单（ADR-072，鹦鹉螺设计稿） ----------
+
+/** 入口名超过 5 个字（作品自定义的图鉴名）时按字数等比缩小，最多缩到 0.6 */
+const framedLabelScale = (label: string) => Math.max(0.6, Math.min(1, 5 / [...label].length));
+
+/** 带框的入口：外形是主题的按钮名牌，图标嵌在双线小方框里；悬停与键盘焦点时填强调色并发光 */
+function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; label: string; count?: string; badge?: boolean; onClick: () => void }) {
+  const s = useS();
+  const [hover, setHover] = useState(false);
+  const state = hover ? "active" : "normal";
+  return (
+    <PlayerButton
+      state={state}
+      roundedStyle={hover ? s.framedEntryRoundedHover! : s.framedEntryRounded!}
+      shapedStyle={hover ? s.framedEntryHover! : s.framedEntry!}
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+    >
+      <span style={s.framedEntryBody}>
+        <span style={s.framedIcon}>{icon}</span>
+        <span style={scaled(s.framedEntryLabel, framedLabelScale(label))}>{label}</span>
+        {badge ? <NewBadge /> : null}
+        {count ? <span style={hover ? s.framedEntryCountHover : s.framedEntryCount}>{count}</span> : null}
+      </span>
+    </PlayerButton>
+  );
+}
+
+function FramedEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew }: TitleScreenProps) {
+  const t = useStrings();
+  const { compact } = useLayout();
+  const size = compact ? 22 : 28;
+  return (
+    <>
+      {onGallery ? <FramedEntry icon={<ScrollIcon size={size} />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
+      {onCodex ? <FramedEntry icon={<CodexIcon size={size} />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
+      {onGallery && e && e.endingsTotal > 0 ? (
+        <FramedEntry icon={<EndingIcon size={size} />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
+      ) : null}
+    </>
+  );
+}
+
+/** 作品信息行两侧的饰线：一道渐隐的线，外端一颗菱形 */
+function Rule({ flip }: { flip?: boolean }) {
+  const s = useS();
+  return (
+    <span aria-hidden="true" style={{ ...s.framedRule, flexDirection: flip ? "row-reverse" : "row" }}>
+      <span style={s.framedRuleGem} />
+      <span style={{ ...s.framedRuleLine, transform: flip ? "scaleX(-1)" : undefined }} />
+    </span>
+  );
+}
+
+/**
+ * 探索度一行：标签、带框的进度条、百分比；条上的菱形是结局（已达成实心），
+ * 下面一行用同样的菱形作图例写明「结局 a / b」，玩家不会以为菱形能点。
+ */
+function FramedExplore({ e }: { e: Exploration }) {
+  const s = useS();
+  const t = useStrings();
+  const marks = Math.min(e.endingsTotal, 6);
+  return (
+    <div style={s.menuExplore}>
+      <div style={s.framedExploreRow}>
+        <span style={s.framedExploreLabel}>{t.explored}</span>
+        <div style={s.framedBar} role="progressbar" aria-label={t.explored} aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.percent}>
+          <div style={{ ...s.framedBarFill, width: `calc(${e.percent}% - 4px)` }} />
+          {Array.from({ length: marks }, (_, i) => (
+            <div key={i} aria-hidden="true" style={{ ...(i < e.endingsReached ? s.framedMarkOn : s.framedMark), left: `calc(${((i + 1) / (marks + 1)) * 100}% - 6px)` }} />
+          ))}
+        </div>
+        <span style={s.framedExplorePct}>{e.percent}%</span>
+      </div>
+      <p style={s.framedExploreText}>
+        <span>{fill(t.exploredScenes, { a: e.shotsVisited, b: e.shotsTotal })}</span>
+        {e.linesTotal > 1 ? <span>{fill(t.exploredLines, { a: e.linesWalked, b: e.linesTotal })}</span> : null}
+        {e.endingsTotal > 0 ? (
+          <span style={s.framedLegend}>
+            <span aria-hidden="true" style={s.framedLegendGem} />
+            {fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })}
+          </span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+/** framed：menu 的骨架，入口换成带框的铭牌，作品信息行两侧饰线，探索度一行，主按钮发光（鹦鹉螺设计稿） */
+function FramedTitle(props: TitleScreenProps) {
+  const { meta, onGallery, exploration: e, storylineCount } = props;
+  const s = useS();
+  const t = useStrings();
+  const info = metaLine(t, e, storylineCount);
+  return (
+    <div style={{ ...s.layer, ...s.menuLayer }}>
+      <Cover meta={meta} />
+      <div style={s.menuFade} />
+      <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
+      <div style={s.menuLeft}>
+        <h1 style={s.framedTitle}>{meta.title}</h1>
+        {info ? (
+          <p style={s.framedMeta}>
+            <Rule />
+            <span>{info}</span>
+            <Rule flip />
+          </p>
+        ) : null}
+        {onGallery || props.onCodex ? (
+          <nav aria-label={t.gallery} style={s.framedNav}>
+            <FramedEntries {...props} />
+          </nav>
+        ) : null}
+      </div>
+      {e && e.shotsTotal > 0 ? (
+        <div style={s.framedExploreDock}>
+          <FramedExplore e={e} />
+        </div>
+      ) : null}
+      <div style={s.menuResumeDock}>
+        <ResumeBlock {...props} align="end" framed />
+      </div>
+    </div>
+  );
+}
+
+export const TITLE_LAYOUTS: LayoutRegistry<TitleScreenProps> = { panel: PanelTitle, menu: MenuTitle, poster: PosterTitle, framed: FramedTitle };
 
 export function TitleScreen(props: TitleScreenProps) {
   const Layout = useScreenLayout("title", TITLE_LAYOUTS);

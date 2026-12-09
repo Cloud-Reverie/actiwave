@@ -618,6 +618,87 @@ exports[`resolveTheme > 推导结果稳定（快照） > lingbo 1`] = `
 }
 `;
 
+exports[`resolveTheme > 推导结果稳定（快照） > nautilus 1`] = `
+{
+  "ambient": {
+    "--action": "#8b7337",
+    "--action-hover": "#7c6428",
+    "--bg-abyss": "#eff9fa",
+    "--font-title": ""Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif",
+    "--grad-brand": "linear-gradient(100deg, #8b7337, #f7ccb3)",
+    "--on-glint": "#241004",
+    "--on-wave": "#ffffff",
+    "--wave": "#8b7337",
+    "--wave-bright": "#8b7337",
+    "--wave-deep": "#7c6428",
+    "--wave-glint": "#e8b08f",
+    "--wave-ink": "#706240",
+    "--wave-ink-mid": "#7b6d4c",
+    "--wave-ink-soft": "#7a6d4f",
+    "--wave-line": "#d5cdb7",
+    "--wave-line-strong": "#cbc0a5",
+    "--wave-tint": "#f5f2ed",
+    "--wave-wash": "#faf9f7",
+  },
+  "corrections": [
+    {
+      "from": "#2f6e6a",
+      "reason": "contrast",
+      "to": "#4e8c87",
+      "token": "--sc-gate-ink",
+    },
+    {
+      "from": "#c0a76a",
+      "reason": "contrast",
+      "to": "#8b7337",
+      "token": "--wave",
+    },
+  ],
+  "scroll": {
+    "--sc-accent": "#2f6e6a",
+    "--sc-accent-soft": "#142c2c",
+    "--sc-choice-bg": "#1b2829",
+    "--sc-ending-core-a": "#c0a76a",
+    "--sc-ending-core-b": "#e0c789",
+    "--sc-ending-petal": "#5d593f",
+    "--sc-ending-petal-line": "#c0a76a",
+    "--sc-exit": "#5aa39d",
+    "--sc-font": ""Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif",
+    "--sc-frame-a": "#c0a76a",
+    "--sc-frame-b": "#e0c789",
+    "--sc-frame-c": "#a1884c",
+    "--sc-frame-lining": "#30362b",
+    "--sc-frame-mat": "#1b2829",
+    "--sc-frame-missing": "#1e3232",
+    "--sc-gate-fill": "#142c2c",
+    "--sc-gate-ink": "#4e8c87",
+    "--sc-gate-line": "#2f6e6a",
+    "--sc-glow": "#c0a76a",
+    "--sc-halo": "#0c1a1b",
+    "--sc-idle": "#2a4241",
+    "--sc-ink": "#e8e0c6",
+    "--sc-ink-dim": "#9b9b8a",
+    "--sc-label": "#e8e0c6",
+    "--sc-label-idle": "#7f897d",
+    "--sc-on-accent": "#ffffff",
+    "--sc-on-primary": "#181000",
+    "--sc-pip": "#c0a76a",
+    "--sc-pip-empty": "#2a4241",
+    "--sc-plaque-bg": "#252e26",
+    "--sc-plaque-ink": "#e8e0c6",
+    "--sc-plaque-line": "#c0a76a",
+    "--sc-port": "#c0a76a",
+    "--sc-port-line": "#1b2829",
+    "--sc-primary": "#c0a76a",
+    "--sc-primary-bright": "#e0c789",
+    "--sc-primary-deep": "#a1884c",
+    "--sc-stage-bg": "#0c1a1b",
+    "--sc-stage-wash": "#091414",
+    "--sc-track-core": "#e6dcc3",
+  },
+}
+`;
+
 exports[`resolveTheme > 推导结果稳定（快照） > neon 1`] = `
 {
   "ambient": {
