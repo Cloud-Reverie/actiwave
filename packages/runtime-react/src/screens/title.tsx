@@ -547,7 +547,7 @@ function FramedTitle(props: TitleScreenProps) {
       <Cover meta={meta} style={s.framedCover} />
       <div style={s.framedFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
-      <div style={s.menuLeft}>
+      <div style={{ ...s.menuLeft, ...s.framedLeft }}>
         <h1 style={s.framedTitle}>{meta.title}</h1>
         {info ? (
           <p style={s.framedMeta}>
