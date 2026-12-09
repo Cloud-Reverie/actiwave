@@ -4,6 +4,7 @@ import { useLayout } from "../layout";
 import { usePackArt } from "../styles-context";
 import { BitmapPlate } from "./button";
 import { CloseIcon } from "./stage";
+import { nineSlice } from "./nine-slice";
 
 /**
  * 纹样包的小件位图（ADR-072 补充，第三批）：控制条图标、关闭叉、设置页小铭牌与音量滑块、图鉴书签。
@@ -105,7 +106,7 @@ export function BitmapRange({ art: [art, urls], value, onChange, label, valueTex
     <span style={{ position: "relative", flex: 1, height: box, minWidth: 0 }}>
       <span
         aria-hidden="true"
-        style={{ position: "absolute", left: 0, right: 0, top: (box - h) / 2, height: h, boxSizing: "border-box", borderStyle: "solid", borderColor: "transparent", borderWidth: `0 ${cap}px`, borderImage: `url("${urls.track}") 0 ${art.bar.cap} 0 ${art.bar.cap} fill / 0 ${cap}px stretch` }}
+        style={{ position: "absolute", left: 0, right: 0, top: (box - h) / 2, height: h, ...nineSlice({ url: urls.track, slice: [0, art.bar.cap, 0, art.bar.cap], width: [0, cap, 0, cap], fill: true }) }}
       />
       <span
         aria-hidden="true"

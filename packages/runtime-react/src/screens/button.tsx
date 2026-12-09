@@ -5,6 +5,7 @@ import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
+import { nineSlice } from "./nine-slice";
 
 /** 按钮状态：normal 常态、active 悬停或键盘焦点、primary 主按钮（常驻强调填充）、locked 条件未满足 */
 export type ButtonState = "normal" | "active" | "primary" | "locked";
@@ -136,18 +137,11 @@ export function BitmapPlate({ geo, h, locked, edge = "round" }: { geo: { url: st
   const { url } = geo;
   const k = h / geo.size[1];
   const [top, right, bottom, left] = geo.slice;
-  const px = (n: number) => `${Math.round(n * k * 10) / 10}px`;
   const layer = (fill: boolean): CSSProperties => ({
     position: "absolute",
     inset: 0,
-    boxSizing: "border-box",
-    borderStyle: "solid",
-    borderColor: "transparent",
-    borderWidth: `${px(top)} ${px(right)} ${px(bottom)} ${px(left)}`,
-    borderImageSource: `url("${url}")`,
-    borderImageSlice: `${top} ${right} ${bottom} ${left}${fill ? " fill" : ""}`,
     // 中间（面板）只能拉伸，平铺会有接缝；上下边要平铺，饰钉才不被拉扁。所以分两层：底层整张拉伸带中间，上层只画边与角、上下边平铺
-    borderImageRepeat: fill || edge === "stretch" ? "stretch" : "round stretch",
+    ...nineSlice({ url, slice: geo.slice, width: [top * k, right * k, bottom * k, left * k], fill, repeat: fill || edge === "stretch" ? "stretch" : "round stretch" }),
   });
   return (
     <span aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", filter: locked ? "grayscale(0.85) brightness(0.65)" : undefined, opacity: locked ? 0.75 : undefined }}>
