@@ -569,14 +569,17 @@ function FramedTitle(props: TitleScreenProps) {
       <div style={s.framedFade} />
       <SystemBar onExit={props.onExit} onSettings={props.onSettings} framed />
       <div style={{ ...s.menuLeft, ...s.framedLeft }}>
-        <GameTitle meta={meta} style={s.framedTitle!} />
-        {info ? (
-          <p style={s.framedMeta}>
-            <Rule />
-            <span>{info}</span>
-            <Rule flip />
-          </p>
-        ) : null}
+        {/* 标题与信息行同宽：信息行两侧饰线伸到标题（文字或标题图）两端 */}
+        <div style={s.framedHead}>
+          <GameTitle meta={meta} style={s.framedTitle!} />
+          {info ? (
+            <p style={s.framedMeta}>
+              <Rule />
+              <span>{info}</span>
+              <Rule flip />
+            </p>
+          ) : null}
+        </div>
         {onGallery || props.onCodex ? (
           <nav aria-label={t.gallery} style={s.framedNav}>
             <FramedEntries {...props} />
