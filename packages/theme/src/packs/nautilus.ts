@@ -129,16 +129,22 @@ export const nautilusPack = definePack({
     },
   },
   player: {
-    // 铭牌位图：从同事的主菜单设计稿拆出的雕花底板（来源见 assets/nautilus/sources.md）；主按钮用设计稿里「继续」那块海青铭板
+    // 位图素材按设计稿重绘的 2 倍图（来源见 assets/nautilus/sources.md）；主按钮用设计稿「继续」那块海青铭板
     plate: {
       plaque: "nautilus-plate",
       normal: "plate/normal.webp",
       active: "plate/active.webp",
-      size: [333, 86],
-      slice: [40, 64, 40, 64],
-      primary: { file: "plate/primary.webp", size: [322, 98], slice: [46, 104, 46, 104] },
+      size: [666, 172],
+      slice: [80, 128, 80, 128],
+      primary: { file: "plate/primary.webp", size: [644, 196], slice: [92, 208, 92, 208] },
     },
     menuIcons: { gallery: "icons/gallery.webp", codex: "icons/codex.webp", ending: "icons/ending.webp" },
+    roundButton: { normal: "round/normal.webp", active: "round/active.webp", icons: { settings: "icons/settings.webp", quit: "icons/quit.webp" } },
+    progress: { track: "progress/track.webp", fill: "progress/fill.webp", milestone: "progress/milestone.webp", milestoneLit: "progress/milestone-lit.webp", trackSize: [1200, 40], cap: 48, fillHeight: 14 },
+    panelFrame: { file: "panel/frame.webp", size: 512, slice: 128 },
+    seal: { normal: "seal/normal.webp", lit: "seal/lit.webp", size: 256, glass: 124 },
+    portraitFrame: { file: "portrait/frame.webp", size: [480, 640], opening: [40, 40, 399, 560] },
+    backdrop: { landscape: "backdrop/landscape.webp", portrait: "backdrop/portrait.webp" },
     scenery: deepseaScenery,
     // 结局页背景：一扇大舷窗，外圈十六颗菱形饰钉
     endingMotif: {

@@ -1,10 +1,11 @@
 "use client";
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
+import type { PlayerGraphics } from "@actiwave/theme";
 import type { Exploration } from "../exploration";
 import { fill, useStrings } from "../i18n";
 import { useLayout } from "../layout";
-import { useS, useSkinInfo } from "../styles-context";
+import { usePackArt, useS, useSkinInfo } from "../styles-context";
 import { NewBadge } from "./badge";
 import { PlayerButton, useIsoLayoutEffect } from "./button";
 import { PlayerPanel } from "./panel";
@@ -278,7 +279,16 @@ function ResumeBlock({ hasSave, resume, onStart, onLoad, align, framed }: Pick<T
 function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExit" | "onSettings"> & { framed?: boolean }) {
   const s = useS();
   const t = useStrings();
+  const round = usePackArt((p) => p.roundButton, (r) => ({ normal: r.normal, active: r.active, settings: r.icons.settings, quit: r.icons.quit }))?.[1];
   if (!onExit && !onSettings) return null;
+  if (framed && round) {
+    return (
+      <div style={s.menuSys}>
+        {onSettings ? <RoundSysButton bg={round} icon={round.settings} label={t.settings} onClick={onSettings} /> : null}
+        {onExit ? <RoundSysButton bg={round} icon={round.quit} label={t.exit} onClick={onExit} /> : null}
+      </div>
+    );
+  }
   const btn = framed ? { ...s.menuSysBtn, ...s.framedSysBtn } : s.menuSysBtn;
   return (
     <div style={s.menuSys}>
@@ -295,6 +305,28 @@ function SystemBar({ onExit, onSettings, framed }: Pick<TitleScreenProps, "onExi
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** 位图圆钮（纹样包 player.roundButton，ADR-072 补充）：空底钮按悬停换图，符号图叠在中间，文字在钮下 */
+function RoundSysButton({ bg, icon, label, onClick }: { bg: { normal: string; active: string }; icon: string; label: string; onClick: () => void }) {
+  const s = useS();
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      style={s.menuSysBtn}
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+    >
+      <span aria-hidden="true" style={{ ...s.roundSysDisc, backgroundImage: `url("${hover ? bg.active : bg.normal}")` }}>
+        <img src={icon} alt="" style={s.roundSysIcon} />
+      </span>
+      {label}
+    </button>
   );
 }
 
@@ -406,7 +438,7 @@ function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode |
 function FramedEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew }: TitleScreenProps) {
   const t = useStrings();
   const { compact } = useLayout();
-  const { menuIcons: art } = useSkinInfo();
+  const art = usePackArt((p) => p.menuIcons, (i) => i)?.[1];
   const size = compact ? 22 : 28;
   return (
     <>
@@ -438,16 +470,21 @@ function FramedExplore({ e }: { e: Exploration }) {
   const s = useS();
   const t = useStrings();
   const marks = Math.min(e.endingsTotal, 6);
+  const bitmap = usePackArt((p) => p.progress, (g) => ({ track: g.track, fill: g.fill, milestone: g.milestone, milestoneLit: g.milestoneLit }));
   return (
     <div style={s.menuExplore}>
       <div style={s.framedExploreRow}>
         <span style={s.framedExploreLabel}>{t.explored}</span>
-        <div style={s.framedBar} role="progressbar" aria-label={t.explored} aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.percent}>
-          <div style={{ ...s.framedBarFill, width: `calc(${e.percent}% - 4px)` }} />
-          {Array.from({ length: marks }, (_, i) => (
-            <div key={i} aria-hidden="true" style={{ ...(i < e.endingsReached ? s.framedMarkOn : s.framedMark), left: `calc(${((i + 1) / (marks + 1)) * 100}% - 6px)` }} />
-          ))}
-        </div>
+        {bitmap ? (
+          <BitmapBar art={bitmap[0]} urls={bitmap[1]} percent={e.percent} marks={marks} reached={e.endingsReached} label={t.explored} />
+        ) : (
+          <div style={s.framedBar} role="progressbar" aria-label={t.explored} aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.percent}>
+            <div style={{ ...s.framedBarFill, width: `calc(${e.percent}% - 4px)` }} />
+            {Array.from({ length: marks }, (_, i) => (
+              <div key={i} aria-hidden="true" style={{ ...(i < e.endingsReached ? s.framedMarkOn : s.framedMark), left: `calc(${((i + 1) / (marks + 1)) * 100}% - 6px)` }} />
+            ))}
+          </div>
+        )}
         <span style={s.framedExplorePct}>{e.percent}%</span>
       </div>
       <p style={s.framedExploreText}>
@@ -460,6 +497,41 @@ function FramedExplore({ e }: { e: Exploration }) {
           </span>
         ) : null}
       </p>
+    </div>
+  );
+}
+
+/**
+ * 位图进度条（纹样包 player.progress，ADR-072 补充）：空轨道按横向三宫格拉伸（两端保留 cap），
+ * 填充图在两端之间横向平铺、按进度裁宽，结局节点按位置叠暗或亮的菱形。轨道高度跟布局走（紧凑 12 px，否则 18 px）。
+ */
+function BitmapBar({ art, urls, percent, marks, reached, label }: {
+  art: NonNullable<PlayerGraphics["progress"]>;
+  urls: { track: string; fill: string; milestone: string; milestoneLit: string };
+  percent: number;
+  marks: number;
+  reached: number;
+  label: string;
+}) {
+  const { compact } = useLayout();
+  const h = compact ? 12 : 18;
+  const k = h / art.trackSize[1];
+  const cap = Math.round(art.cap * k * 10) / 10;
+  const fillH = Math.max(2, Math.round(art.fillHeight * k));
+  const m = Math.round(h * 1.4);
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} style={{ position: "relative", flex: 1, height: h }}>
+      <div
+        aria-hidden="true"
+        style={{ position: "absolute", inset: 0, boxSizing: "border-box", borderStyle: "solid", borderColor: "transparent", borderWidth: `0 ${cap}px`, borderImage: `url("${urls.track}") 0 ${art.cap} 0 ${art.cap} fill / 0 ${cap}px stretch` }}
+      />
+      <div
+        aria-hidden="true"
+        style={{ position: "absolute", left: cap, top: (h - fillH) / 2, height: fillH, width: `calc((100% - ${cap * 2}px) * ${Math.max(0, Math.min(100, percent)) / 100})`, backgroundImage: `url("${urls.fill}")`, backgroundRepeat: "repeat-x", backgroundSize: `auto ${fillH}px` }}
+      />
+      {Array.from({ length: marks }, (_, i) => (
+        <img key={i} aria-hidden="true" alt="" src={i < reached ? urls.milestoneLit : urls.milestone} style={{ position: "absolute", top: (h - m) / 2, width: m, height: m, left: `calc(${((i + 1) / (marks + 1)) * 100}% - ${m / 2}px)` }} />
+      ))}
     </div>
   );
 }

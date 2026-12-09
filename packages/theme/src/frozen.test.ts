@@ -113,17 +113,16 @@ describe("adoptFrozenSkin（玩家端）", () => {
   });
 });
 
-describe("plateOf / menuIconsOf（ADR-072 补充）", () => {
-  it("只认合规地址，缺一张整组不要", async () => {
-    const { plateOf, menuIconsOf } = await import("./frozen");
-    expect(plateOf({ assets: { plate: { normal: "/f/a.webp", active: "https://x.test/b.webp" } } })).toEqual({ normal: "/f/a.webp", active: "https://x.test/b.webp" });
-    expect(plateOf({ assets: { plate: { normal: "/f/a.webp" } } })).toBeUndefined();
-    expect(plateOf({ assets: { plate: { normal: "/a", active: "/b", primary: "/c" } } })).toEqual({ normal: "/a", active: "/b", primary: "/c" });
-    expect(plateOf({ assets: { plate: { normal: "/a", active: "/b", primary: "url(x)" } } })).toEqual({ normal: "/a", active: "/b" });
-    expect(plateOf({ assets: { plate: { normal: "javascript:alert(1)", active: "/b" } } })).toBeUndefined();
-    expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "/c" } } })).toEqual({ gallery: "/a", codex: "/b", ending: "/c" });
-    expect(menuIconsOf({ assets: { menuIcons: { gallery: "/a", codex: "/b", ending: "url(x)" } } })).toBeUndefined();
-    expect(menuIconsOf(undefined)).toBeUndefined();
+describe("packFilesOf / packFileGroup（ADR-072 补充）", () => {
+  it("只收合格的相对路径与地址；整组缺一张就不给", async () => {
+    const { packFilesOf, packFileGroup } = await import("./frozen");
+    const files = packFilesOf({ assets: { files: { "plate/normal.webp": "/f/a.webp", "plate/active.webp": "https://x.test/b.webp", "../x": "/c", "icons/a.webp": "javascript:alert(1)", "Bad/Key": "/d" } } });
+    expect(files).toEqual({ "plate/normal.webp": "/f/a.webp", "plate/active.webp": "https://x.test/b.webp" });
+    expect(packFilesOf({ assets: { files: { "../x": "/c" } } })).toBeUndefined();
+    expect(packFilesOf(undefined)).toBeUndefined();
+    expect(packFileGroup(files, { normal: "plate/normal.webp", active: "plate/active.webp" })).toEqual({ normal: "/f/a.webp", active: "https://x.test/b.webp" });
+    expect(packFileGroup(files, { normal: "plate/normal.webp", primary: "plate/primary.webp" })).toBeUndefined();
+    expect(packFileGroup(undefined, { normal: "plate/normal.webp" })).toBeUndefined();
   });
 });
 

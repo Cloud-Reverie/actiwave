@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import { alpha, getOrnament, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
+import { alpha, getOrnament, packFileGroup, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
@@ -69,7 +69,7 @@ export function PlayerButton({ state, roundedStyle, shapedStyle, children, ...re
 
 /** 名牌外形：量出元素尺寸后画名牌路径与端饰（形状按钮与提示牌共用） */
 function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState, labelW?: number) {
-  const { tokens: t, ornament, plate: plateUrls } = useSkinInfo();
+  const { tokens: t, ornament, files } = useSkinInfo();
   const { ref, size } = useBoxSize<T>();
   const uid = useId().replace(/:/g, "");
   const pack = getOrnament(ornament);
@@ -93,12 +93,14 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
     const ph = h - 2;
     const scale = ph / CAP_DESIGN_H;
     const art = pack?.player?.plate;
-    if (art && plateUrls && art.plaque === value) {
+    const plateUrls = art && art.plaque === value ? packFileGroup(files, { normal: art.normal, active: art.active }) : undefined;
+    if (art && plateUrls) {
       // 主按钮有自己的一张（外形不同、自带切片）就用它，否则与悬停同用高亮那张。
       // 那张两端花饰较宽：按钮放不下文字（字会压到花饰上）时也退回高亮那张
       const pa = art.primary;
       const fits = pa && labelW !== undefined && labelW + ((pa.slice[1] + pa.slice[3]) * h) / pa.size[1] <= w;
-      const primary = state === "primary" && pa && fits && plateUrls.primary ? { ...pa, url: plateUrls.primary } : undefined;
+      const primaryUrl = pa ? files?.[pa.file] : undefined;
+      const primary = state === "primary" && pa && fits && primaryUrl ? { ...pa, url: primaryUrl } : undefined;
       const geo = primary ?? { size: art.size, slice: art.slice, url: active ? plateUrls.active : plateUrls.normal };
       shape = <BitmapPlate geo={geo} h={h} locked={locked} />;
       return { ref, shape, ink: locked ? t.inkMute : active ? t.onAccent : t.ink, locked };

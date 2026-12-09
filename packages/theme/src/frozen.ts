@@ -31,10 +31,11 @@ export interface FrozenPlayerSkin {
 export interface PackAssetUrls {
   /** 回廊底层全景（B2c） */
   backdrop?: { landscape: string; portrait: string };
-  /** 位图铭牌的常态与高亮，可带主按钮的一张（ADR-072 补充） */
-  plate?: PlateUrls;
-  /** 主菜单入口图标（ADR-072 补充） */
-  menuIcons?: { gallery: string; codex: string; ending: string };
+  /**
+   * 其余位图（ADR-072 补充：铭牌、入口图标、圆钮、进度条、面板边框、结局章、立绘框）：素材相对路径 → 地址。
+   * 外形（尺寸、切片）在纹样包定义里，渲染端按包里写的相对路径来查；一组缺一张就整组退回矢量。
+   */
+  files?: Record<string, string>;
 }
 
 /**
@@ -47,28 +48,27 @@ export function backdropOf(skin: unknown): { landscape: string; portrait: string
   return isBackdropUrl(landscape) && isBackdropUrl(portrait) ? { landscape, portrait } : undefined;
 }
 
-export interface PlateUrls {
-  normal: string;
-  active: string;
-  primary?: string;
+/** 素材相对路径：小写字母、数字与 - _ . /，不以 / 开头、不含 .. */
+const isPackRel = (k: string) => /^[a-z0-9][a-z0-9/_.-]*$/.test(k) && !k.includes("..");
+
+/** 发布包里纹样包位图的地址表（规则同 backdropOf）；不合格的条目丢掉，一条都没有时 undefined */
+export function packFilesOf(skin: unknown): Record<string, string> | undefined {
+  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.files)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [rel, url] of Object.entries(skin.assets.files)) if (isPackRel(rel) && isBackdropUrl(url)) out[rel] = url;
+  return Object.keys(out).length ? out : undefined;
 }
 
-/**
- * 发布包里的位图铭牌地址（规则同 backdropOf）；常态或高亮没有、不合格时 undefined，播放器退回矢量名牌。
- * 主按钮那张可选，不合格时只丢掉它（主按钮改用高亮那张）。
- */
-export function plateOf(skin: unknown): PlateUrls | undefined {
-  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.plate)) return undefined;
-  const { normal, active, primary } = skin.assets.plate;
-  if (!isBackdropUrl(normal) || !isBackdropUrl(active)) return undefined;
-  return isBackdropUrl(primary) ? { normal, active, primary } : { normal, active };
-}
-
-/** 发布包里主菜单入口图标的地址（规则同 backdropOf）；没有或不合格时 undefined，铭牌菜单画平台线性图标 */
-export function menuIconsOf(skin: unknown): { gallery: string; codex: string; ending: string } | undefined {
-  if (!isObject(skin) || !isObject(skin.assets) || !isObject(skin.assets.menuIcons)) return undefined;
-  const { gallery, codex, ending } = skin.assets.menuIcons;
-  return isBackdropUrl(gallery) && isBackdropUrl(codex) && isBackdropUrl(ending) ? { gallery, codex, ending } : undefined;
+/** 从地址表里按相对路径取一组地址；缺一张就 undefined（渲染端整组退回矢量） */
+export function packFileGroup<K extends string>(files: Record<string, string> | undefined, rels: Record<K, string>): Record<K, string> | undefined {
+  if (!files) return undefined;
+  const out = {} as Record<K, string>;
+  for (const [k, rel] of Object.entries(rels) as [K, string][]) {
+    const url = files[rel];
+    if (!url) return undefined;
+    out[k] = url;
+  }
+  return out;
 }
 
 /** 全景地址检查（同 backdropOf 的规则） */

@@ -82,16 +82,17 @@ describe("纹样包位图素材(B2c)", () => {
     expect(file.headers["content-type"]).toMatch(/image\/webp/);
   });
 
-  it("鹦鹉螺:发布包带位图铭牌与入口图标(没有全景),都绑定到版本(ADR-072 补充)", async () => {
+  it("鹦鹉螺:发布包带全景与其余位图的地址表,都绑定到版本(ADR-072 补充)", async () => {
     const id = await publishWith(normalizeTheme(getPreset("nautilus")!.theme));
     const { bundle } = (await app.inject({ method: "GET", url: `/api/works/${id}/versions/1/bundle` })).json();
-    const assets = bundle.skin.assets as { backdrop?: unknown; plate: { normal: string; active: string; primary: string }; menuIcons: { gallery: string; codex: string; ending: string } };
-    expect(assets.backdrop).toBeUndefined();
-    expect(assets.plate.normal).toMatch(/\/api\/files\/packs\/nautilus\/\d+\/plate\/normal\.webp$/);
-    const urls = [assets.plate.normal, assets.plate.active, assets.plate.primary, assets.menuIcons.gallery, assets.menuIcons.codex, assets.menuIcons.ending];
+    const assets = bundle.skin.assets as { backdrop: { landscape: string; portrait: string }; files: Record<string, string> };
+    expect(assets.backdrop.landscape).toMatch(/\/api\/files\/packs\/nautilus\/\d+\/backdrop\/landscape\.webp$/);
+    expect(Object.keys(assets.files)).toHaveLength(18);
+    expect(assets.files["plate/normal.webp"]).toMatch(/\/api\/files\/packs\/nautilus\/\d+\/plate\/normal\.webp$/);
+    const urls = [assets.backdrop.landscape, assets.backdrop.portrait, ...Object.values(assets.files)];
     const [version] = await pg`select id from c_project_versions where project_id = ${id} and version = 1`;
     const [bound] = await pg`select count(*)::int as n from c_version_files where version_id = ${version!.id} and url in ${pg(urls)}`;
-    expect(bound!.n).toBe(6);
+    expect(bound!.n).toBe(20);
   });
 
   it("没有纹样包的主题:不带素材地址", async () => {

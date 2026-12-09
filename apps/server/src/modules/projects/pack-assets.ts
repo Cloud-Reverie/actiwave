@@ -65,21 +65,24 @@ export function packAssetUrls(ornament: string | undefined): PackAssetUrls | und
     return Object.fromEntries(keys.map(([k, key]) => [k, storage.publicUrl(key)])) as T;
   };
   const b = pack.player?.backdrop;
-  const p = pack.player?.plate;
   const backdrop = b ? urls({ landscape: b.landscape, portrait: b.portrait }) : undefined;
-  const plate = p ? urls({ normal: p.normal, active: p.active, ...(p.primary ? { primary: p.primary.file } : {}) }) : undefined;
-  const i = pack.player?.menuIcons;
-  const menuIcons = i ? urls({ gallery: i.gallery, codex: i.codex, ending: i.ending }) : undefined;
-  if (!backdrop && !plate && !menuIcons) return undefined;
-  return { ...(backdrop ? { backdrop } : {}), ...(plate ? { plate } : {}), ...(menuIcons ? { menuIcons } : {}) };
+  // 其余位图按相对路径逐张给（已同步的才给）；成组的完整性由播放器检查，缺一张就整组退回矢量
+  const panorama = new Set(b ? [b.landscape, b.portrait] : []);
+  const files: Record<string, string> = {};
+  for (const rel of packAssetFiles(pack)) {
+    const key = packAssetKey(pack, rel);
+    if (!panorama.has(rel) && synced.has(key)) files[rel] = storage.publicUrl(key);
+  }
+  const hasFiles = Object.keys(files).length > 0;
+  if (!backdrop && !hasFiles) return undefined;
+  return { ...(backdrop ? { backdrop } : {}), ...(hasFiles ? { files } : {}) };
 }
 
 /** 发布：发布包里用到的纹样包素材 → 文件清单条目（登记过的才收） */
 export async function packAssetManifest(assets: PackAssetUrls | undefined, conn: typeof db = db): Promise<FileManifestEntry[]> {
   const urls = [
     ...(assets?.backdrop ? [assets.backdrop.landscape, assets.backdrop.portrait] : []),
-    ...(assets?.plate ? [assets.plate.normal, assets.plate.active, ...(assets.plate.primary ? [assets.plate.primary] : [])] : []),
-    ...(assets?.menuIcons ? [assets.menuIcons.gallery, assets.menuIcons.codex, assets.menuIcons.ending] : []),
+    ...Object.values(assets?.files ?? {}),
   ];
   const out: FileManifestEntry[] = [];
   for (const url of urls) {

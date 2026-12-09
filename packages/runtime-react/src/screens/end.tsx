@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
-import { DEFAULT_THEME, endingToneInk, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
+import { alpha, DEFAULT_THEME, endingToneInk, endingToneVars, getOrnament, type EndingToneName } from "@actiwave/theme";
 import type { EchoView, EngineCommand } from "@actiwave/runtime-core";
 import { fill, useStrings } from "../i18n";
 import { EndingSeal, ScrollThemeScope } from "../scroll";
-import { useS, useSkinInfo } from "../styles-context";
+import { usePackArt, useS, useSkinInfo } from "../styles-context";
 import { PlayerButton } from "./button";
 import { EchoPanel } from "./echoes";
 import { glyphPaint, PlayerGlyph } from "./glyph";
@@ -140,12 +140,37 @@ const ordinal = (n: number, zh: boolean) => (zh && n >= 1 && n <= ZH_NUM.length 
  * 结局信息（ADR-063）：还有没达成的结局时显示提示；作者标了关键选择且玩家走到过那一幕时，
  * 「去关键选择处」替代「从关键选择重来」；基调给结局章换点缀色。
  */
+/**
+ * 位图结局章（纹样包 player.seal，ADR-072 补充）：圆章暗、亮两张铺满容器，玻璃中心叠播放三角（达成）或问号（未达成）。
+ * 容器要 position: relative 并给出宽高。
+ */
+function BitmapSeal({ art: [geo, urls], lit, mark }: { art: [{ size: number; glass: number }, { normal: string; lit: string }]; lit: boolean; mark: "play" | "unknown" }) {
+  const { tokens } = useSkinInfo();
+  const g = (geo.glass / geo.size) * 50;
+  const r = g * 0.5;
+  return (
+    <>
+      <img src={lit ? urls.lit : urls.normal} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+      <svg viewBox="-50 -50 100 100" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}>
+        {mark === "play" ? (
+          <path d={`M${-r * 0.45},${-r * 0.8}L${r * 0.95},0L${-r * 0.45},${r * 0.8}Z`} fill={tokens.hl} stroke={alpha("#000000", 0.45)} strokeWidth={1.2} strokeLinejoin="round" />
+        ) : (
+          <text x={0} y={0} dy="0.36em" textAnchor="middle" style={{ fontSize: g * 0.9, fontWeight: 700, fill: tokens.inkMute }}>
+            ？
+          </text>
+        )}
+      </svg>
+    </>
+  );
+}
+
 function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onReplayChoice, hint, tone, onKeyChoice, onEchoes, onContinue }: EndLayoutProps) {
   const s = useS();
   const t = useStrings();
   const { tokens, ornament, theme } = useSkinInfo();
   const zh = t.lang === "zh";
   const motif = getOrnament(ornament)?.player?.endingMotif;
+  const sealArt = usePackArt((p) => p.seal, (e) => ({ normal: e.normal, lit: e.lit }));
   const index = endings.findIndex((e) => e.shot === cmd.endingShot);
   const many = endings.length > 1;
   const reached = endings.filter((e) => e.reached || e.shot === cmd.endingShot).length;
@@ -162,11 +187,17 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
           <PlayerGlyph glyph={motif} paint={glyphPaint(tokens, { ground: "none", line: tokens.hl })} transform="translate(0,-40)" />
         </svg>
       ) : null}
-      <ScrollThemeScope theme={theme ?? null} style={{ ...s.sealMedal, ...endingToneVars(theme ?? DEFAULT_THEME, tone) }}>
-        <svg role="img" aria-label={cmd.title ?? t.endingFallback} width="100%" height="100%" viewBox="-30 -30 60 60">
-          <EndingSeal cx={0} cy={0} r={18} subtitle="" />
-        </svg>
-      </ScrollThemeScope>
+      {sealArt ? (
+        <div role="img" aria-label={cmd.title ?? t.endingFallback} style={s.sealMedal}>
+          <BitmapSeal art={sealArt} lit mark="play" />
+        </div>
+      ) : (
+        <ScrollThemeScope theme={theme ?? null} style={{ ...s.sealMedal, ...endingToneVars(theme ?? DEFAULT_THEME, tone) }}>
+          <svg role="img" aria-label={cmd.title ?? t.endingFallback} width="100%" height="100%" viewBox="-30 -30 60 60">
+            <EndingSeal cx={0} cy={0} r={18} subtitle="" />
+          </svg>
+        </ScrollThemeScope>
+      )}
       <p style={s.sealLabel}>{label}</p>
       <h1 style={s.sealTitle}>{cmd.title ?? t.endingFallback}</h1>
       {summary ? <p style={s.sealSummary}>{summary}</p> : null}
@@ -231,9 +262,15 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
               const state = current ? t.endingThis : e.reached ? t.reached : t.notReached;
               return (
                 <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}，${state}`} data-ending-state={current ? "now" : got ? "reached" : "locked"} style={style}>
-                  <svg aria-hidden="true" viewBox="-30 -30 60 60" style={s.sealCoinMark}>
-                    <EndingSeal cx={0} cy={0} r={18} state={got ? "normal" : "locked"} subtitle="" />
-                  </svg>
+                  {sealArt ? (
+                    <span aria-hidden="true" style={{ ...s.sealCoinMark, position: "relative" }}>
+                      <BitmapSeal art={sealArt} lit={got} mark={got ? "play" : "unknown"} />
+                    </span>
+                  ) : (
+                    <svg aria-hidden="true" viewBox="-30 -30 60 60" style={s.sealCoinMark}>
+                      <EndingSeal cx={0} cy={0} r={18} state={got ? "normal" : "locked"} subtitle="" />
+                    </svg>
+                  )}
                   <span style={s.sealCoinNo}>{ordinal(i + 1, zh)}</span>
                 </div>
               );

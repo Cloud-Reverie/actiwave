@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { emptyProgress, type PlayProgress, type SaveData } from "@actiwave/runtime-core";
-import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
+import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, packAssetFiles, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
 import { GraphicsSheet } from "./sheet";
@@ -80,15 +80,14 @@ function labSkin(spec: ThemeSpec) {
   const skin = freezePlayerSkin(normalized);
   const pack = getOrnament(normalized.ornament);
   const b = pack?.player?.backdrop;
-  const p = pack?.player?.plate;
   if (!pack) return skin;
   const url = (rel: string) => `/${pack.id}/${pack.version}/${rel}`;
   const backdrop = b && params.get("panorama") !== "0" ? { backdrop: { landscape: url(b.landscape), portrait: url(b.portrait) } } : {};
-  // plate=0：不带位图铭牌（看矢量退路）
-  const i = pack?.player?.menuIcons;
-  const plate = p && params.get("plate") !== "0" ? { plate: { normal: url(p.normal), active: url(p.active), ...(p.primary ? { primary: url(p.primary.file) } : {}) } } : {};
-  const icons = i && params.get("plate") !== "0" ? { menuIcons: { gallery: url(i.gallery), codex: url(i.codex), ending: url(i.ending) } } : {};
-  const assets = { ...backdrop, ...plate, ...icons };
+  // plate=0：不带全景以外的位图（铭牌、图标、圆钮、进度条、边框、结局章、立绘框；看矢量退路）
+  const panorama = new Set(b ? [b.landscape, b.portrait] : []);
+  const rels = params.get("plate") !== "0" ? packAssetFiles(pack).filter((r) => !panorama.has(r)) : [];
+  const files = rels.length ? { files: Object.fromEntries(rels.map((r) => [r, url(r)])) } : {};
+  const assets = { ...backdrop, ...files };
   return Object.keys(assets).length ? { ...skin, assets } : skin;
 }
 const cover = params.get("cover");

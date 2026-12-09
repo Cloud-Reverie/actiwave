@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import { CLASSIC_PLAYER, derivePlayerTokens, menuIconsOf, normalizeTheme, plateOf, type PlayerTokens, type ThemeSpec } from "@actiwave/theme";
+import { CLASSIC_PLAYER, derivePlayerTokens, getOrnament, normalizeTheme, packFileGroup, packFilesOf, type PlayerGraphics, type PlayerTokens, type ThemeSpec } from "@actiwave/theme";
 import { compactOverrides, makePlayerStyles, mergeStyles, type Styles } from "./styles";
 
 /** 当前主题与布局下的样式表（ActiwavePlayer 计算后经 context 下发） */
@@ -20,16 +20,27 @@ export interface PlayerSkinInfo {
   theme?: ThemeSpec | null;
   /** 发布包自带的字体（A3b）；纸面面板重建样式表时要排在字体栈最前 */
   webFont?: string | null;
-  /** 发布包里位图铭牌的地址（ADR-072 补充）；没有时名牌画矢量 */
-  plate?: { normal: string; active: string; primary?: string };
-  /** 发布包里主菜单入口图标的地址（ADR-072 补充）；没有时画平台线性图标 */
-  menuIcons?: { gallery: string; codex: string; ending: string };
+  /** 发布包里纹样包位图的地址表（素材相对路径 → 地址，ADR-072 补充）；成组取用见 packFileGroup，缺一张就退回矢量 */
+  files?: Record<string, string>;
 }
 
 export const SkinContext = createContext<PlayerSkinInfo>({ tokens: CLASSIC_PLAYER });
 
 export function useSkinInfo(): PlayerSkinInfo {
   return useContext(SkinContext);
+}
+
+/**
+ * 纹样包的一组位图（ADR-072 补充）：pick 从包的 player 里挑出这组的外形定义与相对路径表，
+ * 返回 [外形定义, 地址表]；包里没有这组、或发布包缺其中任何一张时 undefined（调用方画矢量退路）。
+ */
+export function usePackArt<A, K extends string>(pick: (p: PlayerGraphics) => A | undefined, rels: (a: A) => Record<K, string>): [A, Record<K, string>] | undefined {
+  const { ornament, files } = useSkinInfo();
+  const player = getOrnament(ornament)?.player;
+  const art = player ? pick(player) : undefined;
+  if (art === undefined) return undefined;
+  const urls = packFileGroup(files, rels(art));
+  return urls ? [art, urls] : undefined;
 }
 
 function useNormalized(theme: PlayBundle["theme"]) {
@@ -39,11 +50,10 @@ function useNormalized(theme: PlayBundle["theme"]) {
 /** 主题 → 配色与纹样包 */
 export function usePlayerSkinInfo(theme: PlayBundle["theme"], webFont?: string | null, skin?: unknown): PlayerSkinInfo {
   const normalized = useNormalized(theme);
-  const plate = useMemo(() => plateOf(skin), [skin]);
-  const menuIcons = useMemo(() => menuIconsOf(skin), [skin]);
+  const files = useMemo(() => packFilesOf(skin), [skin]);
   return useMemo(
-    () => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized, webFont, ...(plate ? { plate } : {}), ...(menuIcons ? { menuIcons } : {}) }),
-    [normalized, webFont, plate, menuIcons],
+    () => ({ tokens: derivePlayerTokens(normalized), ornament: normalized?.ornament, theme: normalized, webFont, ...(files ? { files } : {}) }),
+    [normalized, webFont, files],
   );
 }
 

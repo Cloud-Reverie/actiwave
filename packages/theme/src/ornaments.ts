@@ -92,8 +92,24 @@ export interface PlayerGraphics {
     slice: [number, number, number, number];
     primary?: { file: string; size: [number, number]; slice: [number, number, number, number] };
   };
-  /** 主菜单入口图标位图（铭牌菜单 title: framed 用，ADR-072 补充）：剧情回廊、图鉴、结局收藏各一张，正方形、自带边框 */
+  /** 主菜单入口图标位图（铭牌菜单 title: framed 用，ADR-072 补充）：剧情回廊、图鉴、结局收藏各一张，正方形 */
   menuIcons?: { gallery: string; codex: string; ending: string };
+  /**
+   * 圆形系统按钮（铭牌菜单右上「设置」「结束游戏」，ADR-072 补充）：常态、悬停两张空底钮（正方形），
+   * 符号另给透明底小图叠在钮上；文字由播放器写在钮下。
+   */
+  roundButton?: { normal: string; active: string; icons: { settings: string; quit: string } };
+  /**
+   * 探索度进度条（铭牌菜单底部，ADR-072 补充）：空轨道按横向三宫格拉伸（cap 是两端保留的像素），
+   * 填充图沿横向平铺后按进度裁切，节点分暗、亮两张。trackSize 是轨道位图尺寸，fillHeight 是填充图高度（像素）。
+   */
+  progress?: { track: string; fill: string; milestone: string; milestoneLit: string; trackSize: [number, number]; cap: number; fillHeight: number };
+  /** 面板边框（ADR-072 补充）：中心透明的九宫格边框，四边切片相同（slice），叠在面板底色上；替代矢量角花 */
+  panelFrame?: { file: string; size: number; slice: number };
+  /** 结局章（ADR-072 补充）：圆章暗、亮两张（正方形 size），中心玻璃直径 glass，结局符号叠在玻璃上 */
+  seal?: { normal: string; lit: string; size: number; glass: number };
+  /** 人物立绘框（ADR-072 补充）：位图尺寸 size，opening 是透明开口（x, y, w, h，像素），头像先裁成椭圆再叠框 */
+  portraitFrame?: { file: string; size: [number, number]; opening: [number, number, number, number] };
 }
 
 export interface SceneryGraphics {
@@ -311,8 +327,17 @@ export function packAssetKey(pack: Pick<OrnamentPack, "id" | "version">, rel: st
 
 /** 纹样包的全部位图素材相对路径（服务端同步、发布绑定用） */
 export function packAssetFiles(pack: OrnamentPack): string[] {
-  const b = pack.player?.backdrop;
-  const p = pack.player?.plate;
-  const i = pack.player?.menuIcons;
-  return [...(b ? [b.landscape, b.portrait] : []), ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []), ...(i ? [i.gallery, i.codex, i.ending] : [])];
+  const pl = pack.player;
+  if (!pl) return [];
+  const { backdrop: b, plate: p, menuIcons: i, roundButton: r, progress: g, panelFrame: f, seal: e, portraitFrame: o } = pl;
+  return [
+    ...(b ? [b.landscape, b.portrait] : []),
+    ...(p ? [p.normal, p.active, ...(p.primary ? [p.primary.file] : [])] : []),
+    ...(i ? [i.gallery, i.codex, i.ending] : []),
+    ...(r ? [r.normal, r.active, r.icons.settings, r.icons.quit] : []),
+    ...(g ? [g.track, g.fill, g.milestone, g.milestoneLit] : []),
+    ...(f ? [f.file] : []),
+    ...(e ? [e.normal, e.lit] : []),
+    ...(o ? [o.file] : []),
+  ];
 }

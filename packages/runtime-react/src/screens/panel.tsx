@@ -3,7 +3,7 @@ import { forwardRef, useId, useMemo, type CSSProperties, type HTMLAttributes, ty
 import { alpha, derivePaperTokens, getOrnament, mix, type Glyph, type OrnamentPack, type PlayerTokens, type Tile } from "@actiwave/theme";
 import { useLayout } from "../layout";
 import type { Styles } from "../styles";
-import { buildPlayerStyles, SkinContext, StylesContext, useS, useSkinInfo, type PlayerSkinInfo } from "../styles-context";
+import { buildPlayerStyles, SkinContext, StylesContext, usePackArt, useS, useSkinInfo, type PlayerSkinInfo } from "../styles-context";
 import { glyphPaint, MetalGradient, metalPaint, PlayerGlyph } from "./glyph";
 import { usePlayerKit } from "./registry";
 
@@ -236,6 +236,18 @@ function RodCap({ at, glyph, paint, t, w, k }: { at: "top" | "bottom"; glyph?: G
 function FrameDecor({ t, pack, compact }: { t: PlayerTokens; pack?: OrnamentPack; compact: boolean }) {
   const k = compact ? 0.55 : 0.75;
   const uid = useId().replace(/:/g, "");
+  // 位图边框（纹样包 player.panelFrame，ADR-072 补充）：中心透明的九宫格，四角按固定大小、四边平铺；素材缺时画矢量
+  const bitmap = usePackArt((p) => p.panelFrame, (f) => ({ file: f.file }));
+  if (bitmap) {
+    const [art, { file }] = bitmap;
+    const corner = compact ? 40 : 60;
+    return (
+      <div
+        aria-hidden="true"
+        style={{ ...decorBase, inset: 0, boxSizing: "border-box", borderStyle: "solid", borderColor: "transparent", borderWidth: corner, borderImage: `url("${file}") ${art.slice} / ${corner}px round` }}
+      />
+    );
+  }
   // 金属质感（ADR-072）：角花的主色系换成铜色光带，加倒角
   const metal = pack?.finish === "metal";
   const flat = glyphPaint(t, { ground: t.surface, line: t.hl });

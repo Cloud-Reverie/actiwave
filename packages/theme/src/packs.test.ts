@@ -24,7 +24,7 @@ const glyphsOf = (pack: (typeof CULTURE_PACKS)[number]): [string, Glyph][] => [
   ...Object.entries(pack.badges ?? {}).map(([k, v]) => [`badge:${k}`, v] as [string, Glyph]),
   ...Object.entries(pack.player ?? {}).flatMap(([k, v]): [string, Glyph][] =>
     // 位图素材（全景、铭牌、入口图标）不是图形
-    k === "backdrop" || k === "plate" || k === "menuIcons"
+    k === "backdrop" || k === "plate" || k === "menuIcons" || k === "roundButton" || k === "progress" || k === "panelFrame" || k === "seal" || k === "portraitFrame"
       ? []
       : k === "scenery"
       ? Object.entries(v as Record<string, unknown>).flatMap(([part, g]): [string, Glyph][] =>
@@ -232,7 +232,14 @@ describe("首批文化纹样包", () => {
     const [top, right, bottom, left] = plate.slice;
     expect(top + bottom).toBeLessThan(plate.size[1]);
     expect(left + right).toBeLessThan(plate.size[0]);
-    expect(packAssetFiles(pack).sort()).toEqual(["icons/codex.webp", "icons/ending.webp", "icons/gallery.webp", "plate/active.webp", "plate/normal.webp", "plate/primary.webp"]);
+    expect(packAssetFiles(pack)).toHaveLength(20);
+    expect(new Set(packAssetFiles(pack)).size).toBe(20);
+    const g = pack.player!.progress!;
+    expect(g.cap * 2).toBeLessThan(g.trackSize[0]);
+    expect(pack.player!.panelFrame!.slice * 2).toBeLessThan(pack.player!.panelFrame!.size);
+    const [ox, oy, ow, oh] = pack.player!.portraitFrame!.opening;
+    expect(ox + ow).toBeLessThanOrEqual(pack.player!.portraitFrame!.size[0]);
+    expect(oy + oh).toBeLessThanOrEqual(pack.player!.portraitFrame!.size[1]);
     const pr = plate.primary!;
     expect(pr.slice[0] + pr.slice[2]).toBeLessThan(pr.size[1]);
     expect(pr.slice[1] + pr.slice[3]).toBeLessThan(pr.size[0]);
