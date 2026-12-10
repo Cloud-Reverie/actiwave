@@ -1,12 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { CodexLabelsButton } from "./codex-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { useCreatorCodexAppearances } from "@actiwave/api/react";
 import { appearancesOf, coOccurring } from "@/lib/codex-relations";
-import { MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { l10nKey, l10nPrefix, MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { DeskStatus, TranslationRows } from "@/components/edit-language";
+import { SideSheet } from "@/components/side-sheet";
+import { langName, shownText, unitsUnder } from "@/lib/localization";
+import type { TranslationDesk } from "@/lib/translation-desk";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
 import {
@@ -32,12 +36,25 @@ export function CodexLibrary({
   entities,
   onEdit,
   onCreate,
+  editSwitch = null,
+  translation = null,
+  sourceLang = "zh",
 }: {
   id: string;
   entities: CodexEntityInfo[];
   onEdit: (slug: string, slot?: string) => void;
   onCreate: () => void;
+  /** 页头「编辑语言」(ADR-074 第 6 期);作品没加别的语言时为空 */
+  editSwitch?: ReactNode;
+  /** 切到译文语言时的译文工作台:名字、头衔、简介原位改译文,图片与结构只读;看原文时为 null */
+  translation?: TranslationDesk | null;
+  sourceLang?: string;
 }) {
+  const tr = translation;
+  const units = tr?.view?.units ?? [];
+  /** 这种语言下显示的名字(没译显示原文) */
+  const nameOf = (e: CodexEntityInfo) => (tr ? shownText(tr.unitOf.get(l10nKey.entity(e.slug, "name")), e.name) : { text: e.name, translated: true });
+  const [labelsOpen, setLabelsOpen] = useState(false);
   const search = useSearchParams();
   const type = (search.get("type") ?? "character") as keyof typeof labels;
   const activeType = type in labels ? type : "character";
@@ -47,7 +64,9 @@ export function CodexLibrary({
   const items = entities.filter(
     (e) =>
       e.type === activeType &&
-      (!q || e.name.toLocaleLowerCase().includes(q.toLocaleLowerCase())),
+      (!q ||
+        e.name.toLocaleLowerCase().includes(q.toLocaleLowerCase()) ||
+        (tr ? nameOf(e).text.toLocaleLowerCase().includes(q.toLocaleLowerCase()) : false)),
   );
   const selected =
     items.find((e) => e.slug === search.get("entity")) ?? items[0];
@@ -70,17 +89,32 @@ export function CodexLibrary({
           <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
         </div>
         <div className="editor-heading-actions">
-          <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            onClick={onCreate}
-          >
-            ＋ 添加设定
-          </button>
+          {editSwitch}
+          {tr ? (
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setLabelsOpen(true)} title="图鉴名称与分类名的译文">
+              图鉴名称
+            </button>
+          ) : (
+            <>
+              <CodexLabelsButton projectId={id} className="btn btn-secondary btn-sm" />
+              <button
+                className="btn btn-primary btn-sm"
+                type="button"
+                onClick={onCreate}
+              >
+                ＋ 添加设定
+              </button>
+            </>
+          )}
         </div>
       </div>
       <ProjectNavigation id={id} active="codex" />
+      {tr ? <DeskStatus desk={tr} /> : null}
+      {tr ? (
+        <SideSheet open={labelsOpen} title={`图鉴名称 · ${langName(tr.lang)}`} onClose={() => setLabelsOpen(false)} width={520}>
+          <TranslationRows desk={tr} units={unitsUnder(units, l10nPrefix.codexLabels)} empty={<p className="hint">图鉴名称都用播放器的默认名,没有要译的(默认名有各语言的版本)。</p>} />
+        </SideSheet>
+      ) : null}
       <div className="codex-toolbar">
         <nav className="card-size-switch" aria-label="设定分类">
           {Object.entries(labels).map(([t, l]) => (
@@ -152,7 +186,7 @@ export function CodexLibrary({
                     <img
                       className="proj-card-cover"
                       src={imageOf(e)!}
-                      alt={e.name}
+                      alt={nameOf(e).text}
                       loading="lazy"
                     />
                   ) : (
@@ -162,7 +196,10 @@ export function CodexLibrary({
                   )}
                 </Link>
                 <div className="proj-card-body">
-                  <h2 className="proj-card-title">{e.name}</h2>
+                  <h2 className="proj-card-title" lang={tr && nameOf(e).translated ? tr.lang : undefined}>
+                    {nameOf(e).text}
+                    {!nameOf(e).translated ? <span className="inplace-untranslated">没译</span> : null}
+                  </h2>
                   <p className="proj-card-synopsis">
                     {e.profile || "尚未填写简介"}
                   </p>
@@ -170,13 +207,15 @@ export function CodexLibrary({
                     {e.media.slots.filter((s) => s.url).length} 张已挂接图片
                   </p>
                   <div className="proj-card-actions">
-                    <button
-                      className="row-action"
-                      type="button"
-                      onClick={() => onEdit(e.slug)}
-                    >
-                      编辑设定
-                    </button>
+                    {tr ? null : (
+                      <button
+                        className="row-action"
+                        type="button"
+                        onClick={() => onEdit(e.slug)}
+                      >
+                        编辑设定
+                      </button>
+                    )}
                     <Link
                       className="row-action"
                       href={url(activeType, e.slug)}
@@ -211,7 +250,7 @@ export function CodexLibrary({
                     </span>
                   )}
                   <span>
-                    <strong>{e.name}</strong>
+                    <strong lang={tr && nameOf(e).translated ? tr.lang : undefined}>{nameOf(e).text}</strong>
                     <small>
                       {e.media.slots.filter((s) => s.url).length} 张图片
                     </small>
@@ -231,13 +270,15 @@ export function CodexLibrary({
                 )}
                 <div className="entity-portrait-caption">
                   <span>{labels[activeType]} · 主视觉</span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onEdit(selected.slug, slots[0])}
-                  >
-                    换图 / 生成
-                  </button>
+                  {tr ? null : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onEdit(selected.slug, slots[0])}
+                    >
+                      换图 / 生成
+                    </button>
+                  )}
                 </div>
               </div>
               <section className="panel panel-pad entity-visuals">
@@ -245,13 +286,15 @@ export function CodexLibrary({
                   <h2>
                     {activeType === "character" ? "人物多视图" : "视觉参考"}
                   </h2>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onEdit(selected.slug)}
-                  >
-                    管理图组 →
-                  </button>
+                  {tr ? null : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => onEdit(selected.slug)}
+                    >
+                      管理图组 →
+                    </button>
+                  )}
                 </div>
                 <div className="entity-visual-grid">
                   {slots.map((slot) => {
@@ -262,6 +305,8 @@ export function CodexLibrary({
                       <button
                         key={slot}
                         type="button"
+                        disabled={Boolean(tr)}
+                        title={tr ? `图片切回${langName(sourceLang)}再改` : undefined}
                         onClick={() => onEdit(selected.slug, slot)}
                       >
                         {url ? (
@@ -277,19 +322,32 @@ export function CodexLibrary({
               </section>
             </section>
             <aside className="entity-details panel panel-pad">
-              <div className="eyebrow">{labels[activeType]}档案</div>
-              <h2>{selected.name}</h2>
-              <p className="preserve-lines">
-                {selected.profile ||
-                  "还没有简介。描述一次相遇、一段经历，或这处场景的独特氛围。"}
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onEdit(selected.slug)}
-              >
-                编辑档案
-              </button>
+              <div className="eyebrow">{labels[activeType]}档案{tr ? ` · ${langName(tr.lang)}` : ""}</div>
+              <h2 lang={tr && nameOf(selected).translated ? tr.lang : undefined}>{nameOf(selected).text}</h2>
+              {tr ? (
+                <>
+                  <h3 className="inplace-title">玩家看到的名字与资料</h3>
+                  <TranslationRows
+                    desk={tr}
+                    units={unitsUnder(units, l10nPrefix.entity(selected.slug))}
+                    empty={<p className="hint">这一项没有玩家看得到的文字。</p>}
+                  />
+                </>
+              ) : (
+                <>
+                  <p className="preserve-lines">
+                    {selected.profile ||
+                      "还没有简介。描述一次相遇、一段经历，或这处场景的独特氛围。"}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onEdit(selected.slug)}
+                  >
+                    编辑档案
+                  </button>
+                </>
+              )}
               <EntityRelations
                 projectId={id}
                 entity={selected}
@@ -302,7 +360,7 @@ export function CodexLibrary({
       )}
       <div className="editor-status">
         当前分类 {items.length} 项 · 作品共 {entities.length} 项设定
-        <span>编辑后手动保存 · 图片生成结果需确认采纳</span>
+        <span>{tr ? `正在改${langName(tr.lang)}译文,逐条保存 · 图片与设定结构切回${langName(sourceLang)}再改` : "编辑后手动保存 · 图片生成结果需确认采纳"}</span>
       </div>
     </div>
   );

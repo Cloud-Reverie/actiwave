@@ -440,3 +440,64 @@
 .tr-toolbar a.paths-chip {
   text-decoration: none;
 }
+
+/* ---------- 就地编辑(ADR-074 第 6 期):页头「编辑语言」与原位置的译文行 ---------- */
+.edit-lang {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edit-lang-label {
+  font-size: 12px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.edit-lang .canvas-view-switch button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.tr-inplace {
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.tr-inplace + .tr-inplace {
+  margin-top: 10px;
+}
+.tr-inplace .tr-row:first-child {
+  border-top: 0;
+}
+@container (max-width: 560px) {
+  .tr-inplace .tr-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .tr-inplace .tr-actions {
+    margin-left: 0;
+  }
+}
+.inplace-title {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  font-weight: 600;
+}
+.inplace-untranslated {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  vertical-align: middle;
+}
+.beat-fields.readonly > div {
+  grid-template-columns: 80px minmax(0, 1fr);
+}
+/* 改译文时画面缩小一些,这一拍的译文行不用滚很远 */
+.shot-workbench.translating .shot-media {
+  max-width: 440px;
+}

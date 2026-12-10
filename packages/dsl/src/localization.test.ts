@@ -4,6 +4,7 @@ import {
   displayWidth,
   langFallbacks,
   l10nKey,
+  l10nPrefix,
   localizationUnits,
   matchTranslations,
   readLanguages,
@@ -129,6 +130,23 @@ describe("localizationUnits", () => {
 
   it("key 不重复", () => {
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("l10nPrefix(就地编辑按对象取条目)", () => {
+  it("与 l10nKey 的拼法一致", () => {
+    expect(l10nKey.narration("s1", "b1").startsWith(l10nPrefix.beat("s1", "b1"))).toBe(true);
+    expect(l10nKey.line("s1", "b1", 0).startsWith(l10nPrefix.beat("s1", "b1"))).toBe(true);
+    expect(l10nKey.card("s1", "b1").startsWith(l10nPrefix.beat("s1", "b1"))).toBe(true);
+    expect(l10nKey.choiceNarration("s1", "c1").startsWith(l10nPrefix.choice("s1", "c1"))).toBe(true);
+    expect(l10nKey.optionLabel("s1", "c1", "o1").startsWith(l10nPrefix.choice("s1", "c1"))).toBe(true);
+    expect(l10nKey.optionHint("s1", "c1", "o1").startsWith(l10nPrefix.choice("s1", "c1"))).toBe(true);
+    expect(l10nKey.shot("s1", "title").startsWith(l10nPrefix.shot("s1"))).toBe(true);
+    expect(l10nKey.echo("s1", 0).startsWith(l10nPrefix.shot("s1"))).toBe(true);
+    expect(l10nKey.entity("e1", "bio").startsWith(l10nPrefix.entity("e1"))).toBe(true);
+    expect(l10nKey.codexLabel("characters").startsWith(l10nPrefix.codexLabels)).toBe(true);
+    // 前缀以 / 结尾:s1 的条目不会混进 s10
+    expect(l10nKey.narration("s10", "b1").startsWith(l10nPrefix.shot("s1"))).toBe(false);
   });
 });
 

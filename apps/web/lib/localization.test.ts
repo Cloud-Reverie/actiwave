@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LocalizationView } from "@actiwave/api";
-import { groupUnits, parseCsv, planCsvImport, rowState, toCsv, voiceBlock, voiceState, voiceTodo } from "./localization";
+import { groupUnits, parseCsv, planCsvImport, rowState, shotOwnUnits, shownText, toCsv, unitsUnder, voiceBlock, voiceState, voiceTodo } from "./localization";
+import { l10nPrefix } from "@actiwave/dsl";
 
 const unit = (key: string, source: string, extra: Partial<LocalizationView["units"][number]> = {}): LocalizationView["units"][number] => ({
   key,
@@ -115,5 +116,33 @@ describe("翻译页的配音(ADR-074 第 4 期)", () => {
 
   it("要配的:没配、译文改过、失败的;生成中、能播、不能配的不算", () => {
     expect(voiceTodo(v).map((u) => u.key)).toEqual(["shot/s1/beat/b1/line/0", "shot/s1/beat/b1/line/2", "shot/s1/beat/b1/line/4"]);
+  });
+});
+
+describe("就地编辑按对象取条目(ADR-074 第 6 期)", () => {
+  const keys = [
+    "shot/s1/title",
+    "shot/s1/summary",
+    "shot/s1/beat/b1/narration",
+    "shot/s1/beat/b2/line/0",
+    "shot/s1/beat/b2/line/1",
+    "shot/s1/choice/c1/narration",
+    "shot/s1/choice/c1/option/o1/label",
+    "shot/s1/echo/0",
+    "shot/s10/title",
+    "entity/lin/name",
+  ].map((key) => ({ key }));
+
+  it("一拍、一张选择卡、一幕自己的条目;s1 不混进 s10", () => {
+    expect(unitsUnder(keys, l10nPrefix.beat("s1", "b2")).map((u) => u.key)).toEqual(["shot/s1/beat/b2/line/0", "shot/s1/beat/b2/line/1"]);
+    expect(unitsUnder(keys, l10nPrefix.choice("s1", "c1"))).toHaveLength(2);
+    expect(shotOwnUnits(keys, "s1").map((u) => u.key)).toEqual(["shot/s1/title", "shot/s1/summary", "shot/s1/echo/0"]);
+    expect(unitsUnder(keys, l10nPrefix.entity("lin")).map((u) => u.key)).toEqual(["entity/lin/name"]);
+  });
+
+  it("显示这种语言的文字:有译文用译文(引用显示成名字),没有用原文", () => {
+    expect(shownText({ value: "@{Lin Zhao} waits." }, "林照等着。")).toEqual({ text: "Lin Zhao waits.", translated: true });
+    expect(shownText({ value: null }, "林照等着。")).toEqual({ text: "林照等着。", translated: false });
+    expect(shownText(undefined, "灯市")).toEqual({ text: "灯市", translated: false });
   });
 });
