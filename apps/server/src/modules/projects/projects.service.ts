@@ -53,7 +53,7 @@ import { storage } from "../../infra/storage";
 import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
 import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
-import { buildLanguageLayers, resolveMedia, workUnits, type LocalizationRowLite } from "./localization-layers";
+import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type LocalizationRowLite, type UrlSwaps } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
@@ -95,8 +95,8 @@ function withCodexLabels(raw: unknown): { codexLabels?: NonNullable<ReturnType<t
 }
 
 /** 译文行 → 拼装用的精简形状 */
-function toLite(r: LocalizationRow): LocalizationRowLite {
-  return { lang: r.lang, key: r.key, kind: r.kind, value: r.value, source: r.source, speech: r.speech, origin: r.origin, reviewed: r.reviewed };
+export function toLite(r: LocalizationRow): LocalizationRowLite {
+  return { lang: r.lang, key: r.key, kind: r.kind, value: r.value, source: r.source, speech: r.speech, origin: r.origin, reviewed: r.reviewed, voice: readRowVoice(r.voice) };
 }
 
 /** 发布包里的主题与皮肤快照(两者同时出现) */
@@ -1601,7 +1601,9 @@ export class ProjectsService {
     };
     const units = workUnits(work, (shotId, beatId) => Boolean(bundle.shots[shotId]?.beats.find((b) => b.id === beatId)?.videoUrl));
     const lite = rows.map(toLite);
-    const layers = buildLanguageLayers({ bundle, units, rows: lite, languages, targets, urlSwaps: await this.mediaUrlSwaps(projectId, lite, targets) });
+    // 译文的配音(ADR-074 第 4 期):同原文配音,只认本作品已采纳、已就绪的音频
+    const voiceMedia = await this.resolveVoiceMedia(projectId, lite.flatMap((r) => (r.voice ? [r.voice.asset.assetId] : [])));
+    const layers = buildLanguageLayers({ bundle, units, rows: lite, languages, targets, urlSwaps: await this.mediaUrlSwaps(projectId, lite, targets), voiceMedia });
     if (publish) {
       const gaps = targets.filter((l) => layers.missing[l]!.length > 0);
       if (gaps.length > 0) {
@@ -1618,13 +1620,14 @@ export class ProjectsService {
   /**
    * 素材语言版本的地址替换表(ADR-074),每种语言一张:原资产的每个文件地址 → 语言版本同一槽位的文件
    * (没有同名槽位用单文件)。原资产或语言版本不属于本作、没就绪、没采纳的跳过(显示原文素材)。
+   * 带人声的视频版本另放一张(speech),跟着玩家的配音设置换(ADR-074 第 4 期)。
    */
-  private async mediaUrlSwaps(projectId: string, rows: readonly LocalizationRowLite[], targets: readonly string[]): Promise<Map<string, Map<string, string>>> {
+  private async mediaUrlSwaps(projectId: string, rows: readonly LocalizationRowLite[], targets: readonly string[]): Promise<Map<string, UrlSwaps>> {
     const perLang = new Map(targets.map((l) => [l, resolveMedia(rows, l)] as const));
     const ids = new Set<string>();
     for (const media of perLang.values()) for (const [asset, v] of media) ids.add(asset).add(v.variant);
     const uuids = [...ids].filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
-    const out = new Map<string, Map<string, string>>();
+    const out = new Map<string, UrlSwaps>();
     if (uuids.length === 0) return out;
     const usable = await this.repo.conn
       .select({ id: cAssets.id })
@@ -1634,16 +1637,17 @@ export class ProjectsService {
     const files = (await assetFileRows(this.repo.conn, [...ok])).filter((f) => f.blob.state === "ready");
     const filesOf = (id: string) => files.filter((f) => f.assetId === id);
     for (const [lang, media] of perLang) {
-      const swaps = new Map<string, string>();
-      for (const [asset, { variant }] of media) {
+      const plain = new Map<string, string>();
+      const speech = new Map<string, string>();
+      for (const [asset, { variant, speech: talking }] of media) {
         if (!ok.has(asset) || !ok.has(variant)) continue;
         const target = filesOf(variant);
         for (const f of filesOf(asset)) {
           const to = target.find((x) => x.slot === f.slot) ?? target.find((x) => x.slot === "") ?? (f.slot === "" ? target[0] : undefined);
-          if (to) swaps.set(storage.publicUrl(f.blob.storageKey), storage.publicUrl(to.blob.storageKey));
+          if (to) (talking ? speech : plain).set(storage.publicUrl(f.blob.storageKey), storage.publicUrl(to.blob.storageKey));
         }
       }
-      out.set(lang, swaps);
+      out.set(lang, { plain, speech });
     }
     return out;
   }
@@ -1811,14 +1815,22 @@ export class ProjectsService {
     // 视频与各幕首帧(回廊、结局卡的缩略图)不由剧本 assetId 引用,按发布文件清单收进源快照,改编时才能复制过去
     const beatFrame = (a: (typeof allAssets)[number]) => a.kind === 'image' && typeof (a.provenance as { beatId?: unknown } | null)?.beatId === 'string';
     for (const asset of allAssets) if ((asset.kind === 'video' || beatFrame(asset)) && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
-    // 素材的语言版本(ADR-074):叠加层里用到的同样收进源快照
+    // 素材的语言版本与译文的配音(ADR-074):叠加层里用到的同样收进源快照
     const localizations = await this.repo.listLocalizations(id);
-    for (const l of localizations) if (l.kind === 'media' && references.some(f => f.assetId === l.value)) usedIds.add(l.value);
+    const voiceOfRow = (l: (typeof localizations)[number]) => (l.kind === 'text' ? readRowVoice(l.voice) : null);
+    for (const l of localizations) {
+      if (l.kind === 'media' && references.some(f => f.assetId === l.value)) usedIds.add(l.value);
+      const v = voiceOfRow(l);
+      if (v && references.some(f => f.assetId === v.asset.assetId)) usedIds.add(v.asset.assetId);
+    }
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
-    // 译文随源快照走(改编时一起复制);素材条目只留两头资产都在快照里的
+    // 译文、音色表随源快照走(改编时一起复制);素材条目只留两头资产都在快照里的,配音只留音频在快照里的
     const snapshotLocalizations = localizations
-      .filter(l => l.kind === 'text' || (l.kind === 'media' && usedIds.has(l.value) && usedIds.has(l.key.slice('asset/'.length))))
-      .map(l => ({ lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source, ...(l.speech ? { speech: true } : {}), origin: l.origin, reviewed: l.reviewed }));
+      .filter(l => l.kind !== 'media' || (usedIds.has(l.value) && usedIds.has(l.key.slice('asset/'.length))))
+      .map(l => {
+        const v = voiceOfRow(l);
+        return { lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source, ...(v && usedIds.has(v.asset.assetId) ? { voice: v } : {}), ...(l.speech ? { speech: true } : {}), origin: l.origin, reviewed: l.reviewed };
+      });
     const source: PublicationSource = { formatVersion: 1,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),

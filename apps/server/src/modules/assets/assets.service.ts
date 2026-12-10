@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, voicePreviewText } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
@@ -60,7 +60,9 @@ import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, v
 import { readChapters } from "../projects/chapters";
 import { schedulePosters } from "./video-poster";
 
-type AssetRow = typeof cAssets.$inferSelect;
+export type AssetRow = typeof cAssets.$inferSelect;
+/** 受理生成任务的事务(调用方可在同一事务里记下任务结果的去处) */
+export type AssetTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type FolderRow = typeof cAssetFolders.$inferSelect;
 
 /** 上传白名单单源(图片、H.264 视频、BGM 音频;契约 summary/extraErrors 文案同步) */
@@ -153,7 +155,6 @@ const ANCHOR_CONSISTENCY = "人物的相貌、发型、服装与参考图是同�
 
 /** 对白配音的路由键(admin 为它配 modality=audio 的模型;价格「输入」一栏记每千字符) */
 const VOICE_SKILL = "tts.dialogue";
-const VOICE_PREVIEW_TEXT = "你好,这是我的声音。接下来的故事,由我来讲给你听。";
 
 /** 旧单张任务的回填槽位(顶层 slot 字段;组任务的槽位集合在 provenance.items) */
 function strSlotsOf(provenance: unknown): string[] {
@@ -643,7 +644,12 @@ export class AssetsService implements OnModuleInit {
   }
 
   /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款) */
-  private async acceptAssets(inputs: Array<typeof cAssets.$inferInsert>, spec: JobSpec<{ assetId: string }>, batchLabel = ""): Promise<AssetRow[]> {
+  private async acceptAssets(
+    inputs: Array<typeof cAssets.$inferInsert>,
+    spec: JobSpec<{ assetId: string }>,
+    batchLabel = "",
+    record?: (tx: AssetTx, rows: AssetRow[]) => Promise<void>,
+  ): Promise<AssetRow[]> {
     try {
       return await db.transaction(async tx => {
         const out: AssetRow[] = [];
@@ -656,6 +662,7 @@ export class AssetsService implements OnModuleInit {
           if (!sent) throw new Error('queue.send returned null');
           out.push(asset);
         }
+        if (record) await record(tx, out);
         return out;
       });
     } catch (error) {
@@ -708,6 +715,23 @@ export class AssetsService implements OnModuleInit {
         return { beatId: p.beatId, lineIndex: p.lineIndex, text: p.text, assetId: r.id };
       }),
     };
+  }
+
+  /**
+   * 译文配音(ADR-074 第 4 期):与对白配音同一技能、计费与路由,每句一个音频任务,整批同一事务受理。
+   * 句子、说话人与音色由调用方(翻译)核对好;record 在同一事务里把配音记到译文上,受理失败一起回滚。
+   */
+  async acceptTranslationVoices(
+    user: AuthUser,
+    projectId: string,
+    plans: Array<{ key: string; lang: string; text: string; voice: string; speaker: string }>,
+    record: (tx: AssetTx, rows: AssetRow[]) => Promise<void>,
+  ): Promise<AssetRow[]> {
+    const inputs = plans.map((p) => ({
+      projectId, kind: "audio" as const, status: "pending" as const, createdBy: user.id,
+      provenance: { skill: VOICE_SKILL, text: p.text, voice: p.voice, speaker: p.speaker, lang: p.lang, l10nKey: p.key },
+    }));
+    return this.acceptAssets(inputs, assetGenerateJob, "整批未受理:", record);
   }
 
   /**
@@ -874,7 +898,7 @@ export class AssetsService implements OnModuleInit {
     await this.assertOwnedProject(user, projectId);
     if (!parseVoiceRef(voice)) throw new BadRequestException("音色 id 格式应为 minimax:<voice_id>");
     const row = await this.acceptAsset({ projectId, kind: "audio", status: "pending", createdBy: user.id,
-      provenance: { skill: VOICE_SKILL, text: VOICE_PREVIEW_TEXT, voice, purpose: "preview" } }, assetGenerateJob);
+      provenance: { skill: VOICE_SKILL, text: voicePreviewText(voice), voice, purpose: "preview" } }, assetGenerateJob);
     return { id: row.id };
   }
 

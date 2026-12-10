@@ -59,6 +59,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 - 执行：走 `asset.generate` 队列，agent 按资产 kind 分派。音频先以 data URL 写进执行结果以触发结算，落盘为 mp3 后在终态清空地址，执行记录不长期保存音频字节；时长写进资产 `provenance.durationMs`。
 - 计价：音频模型的 `pricePromptMilli` 表示「每千字符」单价，按实际计费字符结算；未配时退回 `pricePerCallMilli` 按次计价。
 - 挂载：采纳后在对白行（或回响、评语那一条）写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
+- 译文配音（ADR-074 第 4 期）：`POST /api/creator/projects/:id/localizations/:lang/voices`（`{keys: [条目位置]}`，一次至多 100 句）用这种语言音色表（`c_localizations` 里 `kind=voice` 的 `voice/<实体 id>`、`voice/narrator`）里说话人的音色念当前译文（`@{名字}` 念成这种语言的名字），同一技能、计费与整批受理；资产 `provenance` 记 `lang` 与 `l10nKey`。受理时就在译文行的 `voice` 列写 `{ asset, text }`（`text` 是生成时的译文），生成好后翻译页调 `POST …/localizations/:lang/voices/settle` 把就绪的音频采纳进作品。试听按音色的语言念（`voicePreviewText`）。
 
 ## 任务、计量与预算
 

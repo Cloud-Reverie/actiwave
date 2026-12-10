@@ -1,6 +1,18 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put } from "@nestjs/common";
 import { z } from "zod";
-import { LocalizationAiRequestSchema, LocalizationSaveSchema, type LocalizationAiRequest, type LocalizationAiResult, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
+import {
+  LocalizationAiRequestSchema,
+  LocalizationSaveSchema,
+  LocalizationVoiceRequestSchema,
+  type LocalizationAiRequest,
+  type LocalizationAiResult,
+  type LocalizationSaveInput,
+  type LocalizationSaveResult,
+  type LocalizationView,
+  type LocalizationVoiceRequest,
+  type LocalizationVoiceResult,
+  type LocalizationVoiceSettleResult,
+} from "@actiwave/api";
 import { LangCode } from "@actiwave/dsl";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -43,5 +55,28 @@ export class LocalizationsController {
     @Body(new ZodValidationPipe(LocalizationAiRequestSchema.default({}))) input: LocalizationAiRequest,
   ): Promise<LocalizationAiResult> {
     return this.localizations.aiTranslate(user, id, lang, input?.keys);
+  }
+
+  /** 按句生成译文配音(ADR-074 第 4 期),整批受理 */
+  @Post(":id/localizations/:lang/voices")
+  @HttpCode(200)
+  generateVoices(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+    @Body(new ZodValidationPipe(LocalizationVoiceRequestSchema)) input: LocalizationVoiceRequest,
+  ): Promise<LocalizationVoiceResult> {
+    return this.localizations.generateVoices(user, id, lang, input.keys);
+  }
+
+  /** 生成好的译文配音收进作品 */
+  @Post(":id/localizations/:lang/voices/settle")
+  @HttpCode(200)
+  settleVoices(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+  ): Promise<LocalizationVoiceSettleResult> {
+    return this.localizations.settleVoices(user, id, lang);
   }
 }

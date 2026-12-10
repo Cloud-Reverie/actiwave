@@ -1,8 +1,9 @@
 /**
- * 玩家偏好（播放器皮肤执行计划 A8）：音量、静音、界面语言。存本机，所有作品共用一份，
+ * 玩家偏好（播放器皮肤执行计划 A8）：音量、静音、界面语言、配音语言。存本机，所有作品共用一份，
  * 与存档、游玩进度分开（键 `actiwave.prefs`）；网页与导出 App 的壳都用 localStorage，重启后保留。
  */
 import { useCallback, useEffect, useState } from "react";
+import type { DubbingMode } from "@actiwave/runtime-core";
 import type { PlayerLocale } from "./i18n";
 
 export interface PlayerPrefs {
@@ -14,6 +15,8 @@ export interface PlayerPrefs {
   muted: boolean;
   /** 界面语言；缺省跟随宿主（网站或 App 按系统语言传入） */
   locale?: PlayerLocale;
+  /** 配音语言（ADR-074 第 4 期）：跟随语言（缺省，没有这种语言配音的句子不播）/ 原声（原声配音 + 译文字幕） */
+  dubbing?: DubbingMode;
 }
 
 export const PREFS_KEY = "actiwave.prefs";
@@ -31,6 +34,7 @@ export function normalizePrefs(input: unknown): PlayerPrefs {
     muted: v.muted === true,
   };
   if (v.locale === "zh" || v.locale === "en") out.locale = v.locale;
+  if (v.dubbing === "original") out.dubbing = "original";
   return out;
 }
 

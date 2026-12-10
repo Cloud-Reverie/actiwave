@@ -3,11 +3,12 @@
  * 翻译页的一行:左原文(@ 引用显示成小标签;原文改过时标出改了哪里),右译文(直接改)。
  * 改完 ⌘/Ctrl+Enter 保存并跳到下一行(标签类一行写完回车也行),Esc 撤销没存的改动。
  * AI 译的或原文改过的行,看过没问题点「确认」;「AI 重译」只重译这一行。
+ * 台词行另有配音(第 4 期):生成、试听、译文改过后重新生成。
  */
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { LocalizationEntry, LocalizationUnitView } from "@actiwave/api";
 import { displayWidth, isCjkLang, MENTION_RE, SENTENCE_STRETCH, translationIssues, translationMentions } from "@actiwave/dsl";
-import { ROW_STATE_LABEL, rowState } from "@/lib/localization";
+import { ROW_STATE_LABEL, rowState, voiceState } from "@/lib/localization";
 
 export interface MentionInfo {
   /** 引用 token → 实体 id */
@@ -97,6 +98,48 @@ function lengthHint(unit: LocalizationUnitView, value: string, lang: string): { 
 
 const rowsFor = (text: string) => Math.min(10, Math.max(1, text.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil([...l].length / 46)), 0)));
 
+/** 台词行的配音:状态、试听、生成;voiceBlock 是还不能配音的原因 */
+function VoiceControls({
+  unit,
+  block,
+  busy,
+  submitting,
+  onVoice,
+  onPlay,
+}: {
+  unit: LocalizationUnitView;
+  block: string | null;
+  busy: boolean;
+  submitting: boolean;
+  onVoice: (key: string) => void;
+  onPlay: (url: string) => void;
+}) {
+  const st = voiceState(unit);
+  const v = unit.voice;
+  const again = st === "stale" || st === "failed" || st === "ready";
+  return (
+    <span className="tr-voice-ctl">
+      {st === "pending" ? <span className="tr-voice pending">配音生成中…</span> : null}
+      {st === "ready" && v?.url ? (
+        <button type="button" className="tr-voice ok" title="试听这句配音" onClick={() => onPlay(v.url!)}>
+          ▶ 配音{v.ms ? ` ${(v.ms / 1000).toFixed(1)}s` : ""}
+        </button>
+      ) : null}
+      {st === "stale" ? <span className="tr-voice stale" title="配音念的是改之前的译文,玩家那边不播这句">译文改了,配音不播</span> : null}
+      {st === "failed" ? (
+        <span className="tr-voice failed" title={v?.error ?? "生成失败"}>
+          配音失败
+        </span>
+      ) : null}
+      {st !== "pending" ? (
+        <button type="button" className="graph-btn" disabled={busy || submitting || Boolean(block)} title={block ?? (again ? "用当前译文重新生成这句配音(按一次配音计费)" : "用当前译文生成这句配音(按一次配音计费)")} onClick={() => onVoice(unit.key)}>
+          {submitting ? "提交中…" : again ? "重新配音" : "生成配音"}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 export const UnitRow = memo(function UnitRow({
   unit,
   lang,
@@ -106,6 +149,10 @@ export const UnitRow = memo(function UnitRow({
   onSave,
   onAi,
   onNext,
+  voiceBlock = null,
+  voiceBusy = false,
+  onVoice,
+  onPlay,
 }: {
   unit: LocalizationUnitView;
   lang: string;
@@ -115,6 +162,11 @@ export const UnitRow = memo(function UnitRow({
   onSave: (entries: LocalizationEntry[]) => Promise<boolean>;
   onAi: (key: string) => void;
   onNext: (key: string) => void;
+  /** 台词行:还不能配音的原因(没译、说话人没选音色……);能配为 null */
+  voiceBlock?: string | null;
+  voiceBusy?: boolean;
+  onVoice?: (key: string) => void;
+  onPlay?: (url: string) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement | null>(null);
@@ -218,6 +270,9 @@ export const UnitRow = memo(function UnitRow({
               {i.message}
             </span>
           ))}
+          {unit.speaker && onVoice && onPlay ? (
+            <VoiceControls unit={unit} block={dirty ? "先保存译文" : voiceBlock} busy={busy} submitting={voiceBusy} onVoice={onVoice} onPlay={onPlay} />
+          ) : null}
           <span className="tr-actions">
             {dirty ? (
               <>

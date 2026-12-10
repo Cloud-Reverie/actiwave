@@ -28,6 +28,12 @@ describe("玩家偏好（A8）", () => {
     expect(normalizePrefs({ bgmVolume: 0.333333 }).bgmVolume).toBe(0.33);
   });
 
+  it("配音语言：只记「原声」，跟随语言是缺省不写；不认识的丢弃", () => {
+    expect(normalizePrefs({ dubbing: "original" }).dubbing).toBe("original");
+    expect(normalizePrefs({ dubbing: "follow" })).not.toHaveProperty("dubbing");
+    expect(normalizePrefs({ dubbing: "ja" })).not.toHaveProperty("dubbing");
+  });
+
   it("写入时也归一化；存储抛错不影响调用方", () => {
     const store = memory();
     savePrefs({ ...DEFAULT_PREFS, bgmVolume: 7 }, store);

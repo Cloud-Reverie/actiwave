@@ -305,7 +305,16 @@ export type OverlayPath = Array<string | number>;
 export type OverlayOp = [OverlayPath, unknown] | [OverlayPath];
 export interface PlayLocale {
   ops: OverlayOp[];
+  /**
+   * 跟随语言时再盖的一层(ADR-074 第 4 期):每句换成这种语言的配音(译了但没有这种语言配音的句子不播),
+   * 带人声的视频换成这种语言的版本(这样的拍不再叠合成配音)。玩家选「原声」时不盖:原片原声 + 译文字幕。
+   * 没有配音也没有带人声视频的语言、旧包都没有这一层
+   */
+  voice?: OverlayOp[];
 }
+
+/** 玩家的配音设置(ADR-074 第 4 期):跟随语言 / 原声 */
+export type DubbingMode = "follow" | "original";
 
 export interface PlayFont {
   family: string;

@@ -10,7 +10,19 @@ import {
   type LocalizationUnit,
   type ProjectLanguages,
 } from "@actiwave/dsl";
-import { applyBundleLocalization, localeOf, swapUrls, type PlayBundle, type PlayLocale } from "@actiwave/runtime-core";
+import { applyBundleLocalization, applyBundleVoices, localeOf, swapUrls, type PlayBundle, type PlayLocale, type PlayVoice } from "@actiwave/runtime-core";
+
+/** 一句译文的配音(ADR-074 第 4 期,同 ADR-058):text 是生成时的译文,与当前译文不一致就不播 */
+export interface RowVoice {
+  asset: { assetId: string };
+  text: string;
+}
+
+/** 库里的 voice 列 → 配音;格式不对当作没有 */
+export function readRowVoice(raw: unknown): RowVoice | null {
+  const v = raw as { asset?: { assetId?: unknown }; text?: unknown } | null;
+  return v && typeof v.asset?.assetId === "string" && typeof v.text === "string" ? { asset: { assetId: v.asset.assetId }, text: v.text } : null;
+}
 
 export interface LocalizationRowLite {
   lang: string;
@@ -21,6 +33,7 @@ export interface LocalizationRowLite {
   speech?: boolean;
   origin?: "human" | "ai";
   reviewed?: boolean;
+  voice?: RowVoice | null;
 }
 
 /** 可译条目:放视频的拍不显示旁白,不登记(hasVideo 按组装出的发布包或资产查询给出) */
@@ -72,9 +85,26 @@ export interface LanguageLayers {
   missing: Record<string, LocalizationUnit[]>;
 }
 
+/** 一种语言的素材地址替换表:plain 跟着语言换;speech 是带人声的视频版本,跟着配音设置换(ADR-074 第 4 期) */
+export interface UrlSwaps {
+  plain: ReadonlyMap<string, string>;
+  speech: ReadonlyMap<string, string>;
+}
+
+/**
+ * 一句译文在这种语言下的配音:有配音、生成时的译文与当前译文一致、音频可用才播(同 ADR-058);
+ * 译过但对不上返回 null(不播);没有译文返回 undefined(画面是原文,原文配音照旧)
+ */
+export function translatedVoice(t: ResolvedText | undefined, media: ReadonlyMap<string, PlayVoice>): PlayVoice | null | undefined {
+  if (!t) return undefined;
+  const v = t.row.voice;
+  return v && v.text === t.value ? (media.get(v.asset.assetId) ?? null) : null;
+}
+
 /**
  * 原文包 → 每种语言的叠加层。targets 是要做的语言(发布 = 对玩家开放的;草稿试玩 = 全部加上的);
- * urlSwaps 是每种语言的素材地址替换表(原地址 → 语言版本地址)。
+ * urlSwaps 是每种语言的素材地址替换表(原地址 → 语言版本地址);voiceMedia 是译文配音的音频(资产 id → 地址与时长)。
+ * 文字与不带人声的素材进 ops,配音与带人声的视频进 voice 一层(玩家选原声时不盖)
  */
 export function buildLanguageLayers(input: {
   bundle: PlayBundle;
@@ -82,16 +112,20 @@ export function buildLanguageLayers(input: {
   rows: readonly LocalizationRowLite[];
   languages: ProjectLanguages;
   targets: readonly string[];
-  urlSwaps: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  urlSwaps: ReadonlyMap<string, UrlSwaps>;
+  voiceMedia?: ReadonlyMap<string, PlayVoice>;
 }): LanguageLayers {
   const locales: Record<string, PlayLocale> = {};
   const missing: Record<string, LocalizationUnit[]> = {};
+  const media = input.voiceMedia ?? new Map<string, PlayVoice>();
   for (const lang of input.targets) {
     const texts = resolveTexts(input.units, input.rows, lang);
     missing[lang] = input.units.filter((u) => !texts.has(u.key));
+    const swaps = input.urlSwaps.get(lang);
     const localized = applyBundleLocalization(input.bundle, (key) => texts.get(key)?.value);
-    const swapped = swapUrls(localized, input.urlSwaps.get(lang) ?? new Map());
-    locales[lang] = localeOf(input.bundle, swapped);
+    const shown = swapUrls(localized, swaps?.plain ?? new Map());
+    const voiced = applyBundleVoices(shown, (key) => translatedVoice(texts.get(key), media), swaps?.speech ?? new Map());
+    locales[lang] = localeOf(input.bundle, shown, voiced);
   }
   return { languages: { source: input.languages.source, available: [input.languages.source, ...input.targets] }, locales, missing };
 }

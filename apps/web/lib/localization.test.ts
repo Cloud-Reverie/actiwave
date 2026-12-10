@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalizationView } from "@actiwave/api";
-import { groupUnits, parseCsv, planCsvImport, rowState, toCsv } from "./localization";
+import { groupUnits, parseCsv, planCsvImport, rowState, toCsv, voiceBlock, voiceState, voiceTodo } from "./localization";
 
 const unit = (key: string, source: string, extra: Partial<LocalizationView["units"][number]> = {}): LocalizationView["units"][number] => ({
   key,
@@ -21,6 +21,9 @@ const view = (units: LocalizationView["units"]): LocalizationView => ({
   counts: { total: units.length, done: 0, stale: 0, missing: units.length },
   orphans: [],
   assets: [],
+  speakers: [],
+  voices: {},
+  unsettled: 0,
 });
 
 describe("翻译页的译文表格与分组(ADR-074 第 3 期)", () => {
@@ -75,5 +78,42 @@ describe("翻译页的译文表格与分组(ADR-074 第 3 期)", () => {
     expect(rowState({ status: "done", origin: "human", reviewed: true })).toBe("reviewed");
     expect(rowState({ status: "stale", origin: "ai", reviewed: false })).toBe("stale");
     expect(rowState({ status: "done", from: "en" })).toBe("inherited");
+  });
+});
+
+describe("翻译页的配音(ADR-074 第 4 期)", () => {
+  const line = (n: number, extra: Partial<LocalizationView["units"][number]> = {}) =>
+    unit(`shot/s1/beat/b1/line/${n}`, `第 ${n} 句`, { speaker: "@lin", who: "lin", value: `Line ${n}`, status: "done", ...extra });
+  const v = {
+    ...view([
+      line(0),
+      line(1, { voice: { assetId: "00000000-0000-4000-8000-000000000001", status: "ready", matches: true, url: "/a.mp3", ms: 1200 } }),
+      line(2, { voice: { assetId: "00000000-0000-4000-8000-000000000002", status: "ready", matches: false, url: "/b.mp3" } }),
+      line(3, { voice: { assetId: "00000000-0000-4000-8000-000000000003", status: "pending", matches: true, url: null } }),
+      line(4, { voice: { assetId: "00000000-0000-4000-8000-000000000004", status: "failed", matches: true, url: null, error: "额度用完" } }),
+      line(5, { value: null, status: "missing" }),
+      line(6, { speaker: "路人", who: null }),
+      line(7, { speaker: "@su", who: "su" }),
+    ]),
+    speakers: [
+      { who: "lin", name: "林照", sourceVoice: "minimax:male-qn-jingying", lines: 7 },
+      { who: "su", name: "苏绾", sourceVoice: null, lines: 1 },
+    ],
+    voices: { lin: "minimax:English_Trustworth_Man" },
+  };
+
+  it("状态:没配、可播、译文改过、生成中、失败", () => {
+    expect(v.units.slice(0, 5).map(voiceState)).toEqual(["none", "ready", "stale", "pending", "failed"]);
+  });
+
+  it("不能配的原因:没译、临时说话人、说话人没选这种语言的音色", () => {
+    expect(voiceBlock(v.units[0]!, v)).toBeNull();
+    expect(voiceBlock(v.units[5]!, v)).toBe("先译好这句");
+    expect(voiceBlock(v.units[6]!, v)).toContain("不是设定集里的人物");
+    expect(voiceBlock(v.units[7]!, v)).toBe("先在「配音」一节给「苏绾」选英文音色");
+  });
+
+  it("要配的:没配、译文改过、失败的;生成中、能播、不能配的不算", () => {
+    expect(voiceTodo(v).map((u) => u.key)).toEqual(["shot/s1/beat/b1/line/0", "shot/s1/beat/b1/line/2", "shot/s1/beat/b1/line/4"]);
   });
 });

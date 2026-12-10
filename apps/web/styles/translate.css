@@ -351,6 +351,80 @@
 .variant-speech {
   margin-top: 8px;
 }
+/* 配音(ADR-074 第 4 期):每句旁的状态与按钮,「配音」一节的音色表 */
+.tr-voice-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tr-voice-ctl .graph-btn {
+  min-height: 0;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.tr-voice {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-island-2);
+  font-size: 12px;
+}
+.tr-voice.ok {
+  border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
+  color: var(--success);
+  cursor: pointer;
+}
+.tr-voice.pending {
+  color: var(--wave);
+}
+.tr-voice.stale {
+  color: var(--warning);
+}
+.tr-voice.failed {
+  color: var(--danger);
+}
+.tr-voices .tr-group-head .btn,
+.tr-voice-ask {
+  margin-left: auto;
+}
+.tr-voice-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.tr-voices > .graph-panel-hint {
+  padding: 10px 16px 0;
+}
+.tr-voice-table {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+.tr-voice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--success);
+  border-radius: var(--r-sm);
+  background: var(--bg-island-2);
+}
+.tr-voice-row.unset {
+  border-left-color: var(--warning);
+}
+.tr-voice-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.tr-voice-who .dim {
+  font-size: 12px;
+}
 @media (max-width: 760px) {
   .tr-row {
     grid-template-columns: minmax(0, 1fr);
@@ -362,4 +436,7 @@
   .tr-actions {
     margin-left: 0;
   }
+}
+.tr-toolbar a.paths-chip {
+  text-decoration: none;
 }

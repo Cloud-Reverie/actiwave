@@ -10,7 +10,7 @@ import type { PlayBundle } from "@actiwave/runtime-core";
 
 /**
  * 草稿试玩的调试条:作品加了别的语言时先给一个语言切换(ADR-074,同设置页「语言」,界面和内容一起换,
- * 存档不变),再是变量面板。
+ * 存档不变);换到别的语言且作品有配音时再给配音语言(同设置页,第 4 期),最后是变量面板。
  */
 export function PlaytestDebug({ bundle, api }: { bundle: PlayBundle; api: PlayerDebugApi }) {
   const multi = api.languages.length > 1;
@@ -25,6 +25,15 @@ export function PlaytestDebug({ bundle, api }: { bundle: PlayBundle; api: Player
                 {l === "zh" ? "中文" : "English"}
               </button>
             ))}
+        </div>
+      ) : null}
+      {multi && api.offersDubbing && api.contentLang !== bundle.languages?.source ? (
+        <div className="playtest-lang" role="group" aria-label="配音语言">
+          {(["follow", "original"] as const).map((d) => (
+            <button key={d} type="button" aria-pressed={api.dubbing === d} title={d === "follow" ? "播这种语言的配音,没配的句子不播" : "播原文配音,字幕是译文"} onClick={() => api.setDubbing(d)}>
+              {d === "follow" ? "跟随语言配音" : "原声"}
+            </button>
+          ))}
         </div>
       ) : null}
       <PlaytestVarsPanel bundle={bundle} api={api} />

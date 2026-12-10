@@ -2,7 +2,7 @@
 /**
  * 翻译页(ADR-074 第 3 期):一种语言的全部文字,左原文、右译文,按位置分组(作品信息、设定集、章节、剧情线、
  * 每一幕按拍序)。可按状态筛选、搜索,键盘逐条往下;AI 译的标「AI 未校对」,原文改过的标出改了哪里。
- * 末尾两节:原文删掉后留下的旧译文(一键清理),玩家会看到的素材及其语言版本。
+ * 末尾几节:原文删掉后留下的旧译文(一键清理),这种语言的配音(音色表与按句生成),玩家会看到的素材及其语言版本。
  * 译文表格(CSV)导出给外部译者、按条目位置导回来。
  */
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,12 +27,15 @@ import {
   useAiTranslate,
   useLocalization,
   viewResolver,
+  voiceBlock,
+  voiceState,
   type RowState,
 } from "@/lib/localization";
 import { UnitRow, type MentionInfo } from "./unit-row";
 import { MediaSection } from "./media-section";
+import { VoiceSection } from "./voice-section";
 
-type Filter = "all" | RowState | "issues";
+type Filter = "all" | RowState | "issues" | "novoice";
 
 const FILTERS: Array<[Filter, string]> = [
   ["all", "全部"],
@@ -40,8 +43,12 @@ const FILTERS: Array<[Filter, string]> = [
   ["ai", "AI 未校对"],
   ["stale", "原文已改"],
   ["issues", "有问题"],
+  ["novoice", "缺配音"],
   ["reviewed", "已校对"],
 ];
+
+/** 已译的台词还没有能播的配音(没配、译文改过、失败) */
+const needsVoice = (u: LocalizationView["units"][number]) => Boolean(u.speaker && u.value) && voiceState(u) !== "ready" && voiceState(u) !== "pending";
 
 export default function TranslatePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -218,14 +225,79 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
 
   const ai = useAiTranslate(id, lang, refresh, "从「AI 未校对」开始逐条看一遍吧。");
 
+  // ---------- 配音(第 4 期) ----------
+  const [voiceKeys, setVoiceKeys] = useState<Set<string>>(new Set());
+  const [voicing, setVoicing] = useState(false);
+  const player = useRef<HTMLAudioElement | null>(null);
+  const play = useCallback((url: string) => {
+    player.current ??= new Audio();
+    player.current.src = url;
+    void player.current.play().catch(() => setNotice({ text: "播放不了这句配音", error: true }));
+  }, []);
+  const generateVoices = useCallback(
+    async (keys: string[]) => {
+      if (!keys.length) return;
+      setVoicing(true);
+      setVoiceKeys((s) => new Set([...s, ...keys]));
+      let accepted = 0;
+      try {
+        for (let i = 0; i < keys.length; i += 100) {
+          const r = await api.creatorGenerateTranslationVoices(id, lang, keys.slice(i, i + 100));
+          accepted += r.accepted.length;
+          const byKey = new Map(r.accepted.map((a) => [a.key, a.assetId]));
+          qc.setQueryData<LocalizationView>(key, (old) =>
+            old && {
+              ...old,
+              units: old.units.map((u) => (byKey.has(u.key) ? { ...u, voice: { assetId: byKey.get(u.key)!, status: "pending" as const, matches: true, url: null } } : u)),
+            },
+          );
+        }
+        if (keys.length > 1) setNotice({ text: `已开始生成 ${accepted} 句配音,好了会自动出现在每句旁边。` });
+      } catch (err) {
+        setNotice({ text: `${accepted ? `${accepted} 句已开始生成;` : ""}${(err as Error).message || "配音任务没受理"}`, error: true });
+      } finally {
+        setVoicing(false);
+        setVoiceKeys((s) => {
+          const next = new Set(s);
+          for (const k of keys) next.delete(k);
+          return next;
+        });
+        void refresh();
+      }
+    },
+    [id, lang, qc, key, refresh],
+  );
+  const voiceOne = useCallback((unitKey: string) => void generateVoices([unitKey]), [generateVoices]);
+  const pickVoice = useCallback(
+    async (who: string, voice: string | null) => {
+      if (await save([{ key: `voice/${who}`, value: voice }])) await refresh();
+    },
+    [save, refresh],
+  );
+  // 生成好的配音收进作品(离开页面再回来也能补上);收完重取一遍
+  const settling = useRef(false);
+  const unsettled = view?.unsettled ?? 0;
+  useEffect(() => {
+    if (!unsettled || settling.current) return;
+    settling.current = true;
+    void api
+      .creatorSettleTranslationVoices(id, lang)
+      .then(() => refresh())
+      .catch(() => undefined)
+      .finally(() => {
+        settling.current = false;
+      });
+  }, [unsettled, id, lang, refresh]);
+
   const mentions = useMemo<MentionInfo>(() => (view ? { resolve: viewResolver(view), names: entityNames(view) } : { resolve: () => undefined, names: new Map() }), [view]);
 
   const counts = useMemo(() => {
-    const out: Record<Filter, number> = { all: 0, missing: 0, ai: 0, stale: 0, issues: 0, reviewed: 0, inherited: 0 };
+    const out: Record<Filter, number> = { all: 0, missing: 0, ai: 0, stale: 0, issues: 0, novoice: 0, reviewed: 0, inherited: 0 };
     for (const u of view?.units ?? []) {
       out.all++;
       out[rowState(u)]++;
       if (u.issues?.length) out.issues++;
+      if (needsVoice(u)) out.novoice++;
     }
     return out;
   }, [view]);
@@ -233,7 +305,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (view?.units ?? []).filter((u) => {
-      if (filter === "issues" ? !u.issues?.length : filter !== "all" && rowState(u) !== filter) return false;
+      if (filter === "issues" ? !u.issues?.length : filter === "novoice" ? !needsVoice(u) : filter !== "all" && rowState(u) !== filter) return false;
       if (!needle) return true;
       return u.source.toLowerCase().includes(needle) || (u.value ?? "").toLowerCase().includes(needle) || u.label.toLowerCase().includes(needle);
     });
@@ -325,6 +397,11 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
           {view.counts.missing ? <span className="paths-chip stuck">没译 {view.counts.missing}</span> : <span className="paths-chip ending">全部译完</span>}
           {counts.ai ? <span className="paths-chip loop">AI 未校对 {counts.ai}</span> : null}
           {view.counts.stale ? <span className="paths-chip loop">原文已改 {view.counts.stale}</span> : null}
+          {view.speakers.length ? (
+            <a className="paths-chip" href="#tr-voices" title="去「配音」一节选音色、生成配音">
+              配音 {view.units.filter((u) => voiceState(u) === "ready").length} / {view.units.filter((u) => u.speaker).length}
+            </a>
+          ) : null}
           <span className="dim">· {live ? `${label}已对玩家开放` : `${label}还没对玩家开放(在发布页打开)`}</span>
         </div>
         <div className="paths-actions">
@@ -391,7 +468,21 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
               {groupLink(id, g.kind, g.id)}
             </header>
             {g.units.map((u) => (
-              <UnitRow key={u.key} unit={u} lang={lang} mentions={mentions} busy={busy} aiBusy={aiKeys.has(u.key)} onSave={save} onAi={retranslate} onNext={focusNext} />
+              <UnitRow
+                key={u.key}
+                unit={u}
+                lang={lang}
+                mentions={mentions}
+                busy={busy}
+                aiBusy={aiKeys.has(u.key)}
+                onSave={save}
+                onAi={retranslate}
+                onNext={focusNext}
+                voiceBlock={u.speaker ? voiceBlock(u, view) : null}
+                voiceBusy={voiceKeys.has(u.key)}
+                onVoice={voiceOne}
+                onPlay={play}
+              />
             ))}
           </section>
         ))}
@@ -418,6 +509,8 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
           </ul>
         </section>
       ) : null}
+
+      <VoiceSection projectId={id} view={view} busy={busy} generating={voicing} onPickVoice={(who, v) => void pickVoice(who, v)} onGenerate={generateVoices} />
 
       <MediaSection projectId={id} view={view} langLabel={label} variantUrl={(a) => urlOf.get(a) ?? null} onPick={pickVariant} />
     </>
