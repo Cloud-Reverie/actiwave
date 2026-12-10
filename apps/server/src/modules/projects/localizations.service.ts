@@ -1,14 +1,28 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, eq, inArray } from "drizzle-orm";
 import { cAssets, type CProjectRow } from "@actiwave/db";
-import { assetIdOfKey, l10nKey, langFallbacks, LANG_NAMES, readLanguages, type LocalizationUnit } from "@actiwave/dsl";
-import type { LocalizationCounts, LocalizationSaveInput, LocalizationSaveResult, LocalizationView } from "@actiwave/api";
+import { assetIdOfKey, l10nKey, langFallbacks, LANG_NAMES, readLanguages, type LocalizableWork, type LocalizationUnit } from "@actiwave/dsl";
+import type { LocalizationAiResult, LocalizationCounts, LocalizationSaveInput, LocalizationSaveResult, LocalizationView } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import { mentionResolver, resolveTexts, translationIssues, workUnits, type LocalizationRowLite } from "./localization-layers";
+import { LlmService } from "../llm/llm.service";
+import { runDraftSkill } from "../llm/run-draft";
+import { acceptTranslations, aiTodo, AiTranslationSchema, glossaryLines, nextBatch, promptItems, repairMentions, whereOf } from "./localization-ai";
+import { mentionResolver, resolveTexts, translationIssues, workUnits, type LocalizationRowLite, type ResolvedText } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 实体 id → 这种语言的名字(译过的才有) */
+function localizedNames(work: Pick<LocalizableWork, "codex">, texts: ReadonlyMap<string, ResolvedText>): Map<string, string> {
+  return new Map(work.codex.flatMap((c) => {
+    const t = texts.get(l10nKey.entity(c.id, "name"));
+    return t ? [[c.id, t.value] as const] : [];
+  }));
+}
+
+/** 同一部作品的同一种语言同时只跑一轮 AI 翻译(单实例服务,进程内记着就够) */
+const translating = new Set<string>();
 
 /**
  * 作品内容多语言(ADR-074):某种语言的译文读写。条目由 dsl localizationUnits 登记,
@@ -19,6 +33,7 @@ export class LocalizationsService {
   constructor(
     private readonly repo: ProjectsRepository,
     private readonly projects: ProjectsService,
+    private readonly llm: LlmService,
   ) {}
 
   private async owned(user: AuthUser, id: string, lang: string): Promise<CProjectRow> {
@@ -58,11 +73,7 @@ export class LocalizationsService {
     const { work, units } = await this.unitsOf(id, row);
     const rows = await this.rowsOf(id, lang);
     const texts = resolveTexts(units, rows, lang);
-    const names = new Map(work.codex.flatMap((c) => {
-      const t = texts.get(l10nKey.entity(c.id, "name"));
-      return t ? [[c.id, t.value] as const] : [];
-    }));
-    const resolve = mentionResolver(work.codex, names);
+    const resolve = mentionResolver(work.codex, localizedNames(work, texts));
     return {
       lang,
       languages: readLanguages(row.languages),
@@ -121,16 +132,64 @@ export class LocalizationsService {
     // 存完重新对一遍:完成度与有问题的译文
     const rows = await this.rowsOf(id, lang);
     const texts = resolveTexts(units, rows, lang);
-    const names = new Map(work.codex.flatMap((c) => {
-      const t = texts.get(l10nKey.entity(c.id, "name"));
-      return t ? [[c.id, t.value] as const] : [];
-    }));
-    const resolve = mentionResolver(work.codex, names);
+    const resolve = mentionResolver(work.codex, localizedNames(work, texts));
     const issues = upserts.flatMap((u) => {
       const unit = unitOf.get(u.key);
       return unit ? translationIssues(unit, u.value, lang, resolve).map((i) => ({ key: u.key, ...i })) : [];
     });
     return { saved: upserts.length, removed, counts: LocalizationsService.counts(units, texts), issues };
+  }
+
+  /**
+   * AI 翻译下一批(ADR-074 第 2 期):名字没译完先译名字做词表,之后按批译正文;存下后返回还剩几条。
+   * 一次只调一次模型(几十秒),创作端反复调用直到译完;中途停下不丢已译的。
+   */
+  async aiTranslate(user: AuthUser, id: string, lang: string): Promise<LocalizationAiResult> {
+    const lock = `${id}:${lang}`;
+    if (translating.has(lock)) throw new ConflictException("这部作品正在翻译这种语言,等这一批译完再试");
+    translating.add(lock);
+    try {
+      const row = await this.owned(user, id, lang);
+      const { work, units } = await this.unitsOf(id, row);
+      const texts = resolveTexts(units, await this.rowsOf(id, lang), lang);
+      const todo = aiTodo(units, texts, lang);
+      if (!todo.length) return { phase: "done", translated: 0, remaining: 0, counts: LocalizationsService.counts(units, texts), issues: [] };
+
+      const batch = nextBatch(todo);
+      const source = readLanguages(row.languages).source;
+      const out = await runDraftSkill(
+        this.llm,
+        "work.translate",
+        {
+          title: work.title,
+          synopsis: [...(work.synopsis ?? "")].slice(0, 600).join(""),
+          from: LANG_NAMES[source] ?? source,
+          to: LANG_NAMES[lang] ?? lang,
+          glossary: glossaryLines(units, texts),
+          items: promptItems(batch.units, lang, (u) => whereOf(u, work)),
+        },
+        { userId: user.id, projectId: id, schema: AiTranslationSchema, what: "AI 翻译" },
+      );
+      const names = localizedNames(work, texts);
+      const resolve = mentionResolver(work.codex, names);
+      const accepted = acceptTranslations(batch.units, out, (unit, value) => repairMentions(unit, value, resolve, (entity) => names.get(entity)));
+      if (accepted.length) {
+        const upserts = accepted.map((a) => ({ key: a.unit.key, kind: "text" as const, value: a.value, source: a.unit.source, speech: false, origin: "ai" as const, reviewed: false }));
+        await this.repo.transaction(id, (repo) => repo.saveLocalizations(id, lang, upserts, [], user.id));
+      }
+
+      const after = resolveTexts(units, await this.rowsOf(id, lang), lang);
+      const resolveAfter = mentionResolver(work.codex, localizedNames(work, after));
+      return {
+        phase: batch.phase,
+        translated: accepted.length,
+        remaining: aiTodo(units, after, lang).length,
+        counts: LocalizationsService.counts(units, after),
+        issues: accepted.flatMap((a) => translationIssues(a.unit, a.value, lang, resolveAfter).map((i) => ({ key: a.unit.key, ...i }))),
+      };
+    } finally {
+      translating.delete(lock);
+    }
   }
 
   /** 素材的语言版本:两头都是本作的资产、同一种类;语言版本须已就绪、已采纳(发布时才收得进去) */

@@ -747,6 +747,47 @@ export const SKILLS: Record<string, SkillDef> = {
 
   // ---------- 图鉴与结局文字起草(ADR-063 C4) ----------
   ...DRAFT_SKILLS,
+
+  // ---------- 作品内容翻译(ADR-074 第 2 期) ----------
+  "work.translate": {
+    key: "work.translate",
+    summary: "作品内容翻译:把一批玩家看得到的文字(名字、旁白、对白、选项、图鉴等)译成另一种语言;先译名字做词表,正文照词表译",
+    vars: ["title", "synopsis", "from", "to", "glossary", "items"],
+    systemBackground:
+      "你是互动影游的本地化译者,把作品里玩家看得到的文字译成另一种语言。译文要读起来像用这种语言原创的作品:自然、有文学性,保留人物的口吻、身份与情绪,旁白保持叙述腔调,选项写成玩家会点的简短动作或回答。" +
+      "同一个名字全篇只用一种译法:词表里已有的照用。改编自名著、神话或真实历史的作品,人名、地名、物名、书名用目标语言里通行的写法(如原著原名);原创的人名按目标语言读者好读的方式音译或意译,全篇一致。",
+    systemOutput: "",
+    jsonFields: [
+      {
+        name: "items",
+        desc:
+          "数组,每条含 id 和 text。id 原样抄条目里的 id;text 是这一条的译文。条目一条不漏地都译,不合并、不拆分、不调换顺序",
+      },
+    ],
+    systemForbidden: [
+      "原文里的 @{…} 是引用记号(玩家看到的是名字,带高亮):译文里原样保留每一个 @{…},大括号里的字一个都不改,只可以挪到译文里合适的位置;原文没有的引用不要加",
+      "有上限的条目不超过上限(字母、字数按条目里写的算)",
+      "多行条目(别称)逐行翻译,一行一个,行数与原文相同",
+      "不加译注、括号说明、拼音标注,不使用 markdown",
+      "译文里需要引号时用弯引号 “ ” ‘ ’,不用直双引号",
+    ].join(";\n"),
+    userTemplate:
+      "作品:{{title}}\n作品简介:{{synopsis}}\n\n从{{from}}译成{{to}}。\n\n词表(已经定下的译名,照用):\n{{glossary}}\n\n" +
+      "要翻译的条目(每行一条 JSON:id、where 是它在作品里的位置、limit 是长度上限、text 是原文):\n{{items}}",
+    format: "json",
+    maxTokens: 12000, // 推理模型的思考段也计 token(P-60);一批正文至多约 1000 字原文,英文译文约 1000 token
+    temperature: 0.3,
+    variables(input) {
+      return {
+        title: String(input.title ?? "未命名"),
+        synopsis: String(input.synopsis ?? "") || "(未填写)",
+        from: String(input.from ?? "中文"),
+        to: String(input.to ?? "英文"),
+        glossary: String(input.glossary ?? "") || "(还没有,这一批就是名字)",
+        items: String(input.items ?? ""),
+      };
+    },
+  },
 };
 
 /** 实体类型 → imageset skill key(item/custom 共用 item 的) */

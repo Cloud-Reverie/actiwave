@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Put } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Put } from "@nestjs/common";
 import { z } from "zod";
-import { LocalizationSaveSchema, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
+import { LocalizationSaveSchema, type LocalizationAiResult, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
 import { LangCode } from "@actiwave/dsl";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -31,5 +31,16 @@ export class LocalizationsController {
     @Body(new ZodValidationPipe(LocalizationSaveSchema)) input: LocalizationSaveInput,
   ): Promise<LocalizationSaveResult> {
     return this.localizations.save(user, id, lang, input);
+  }
+
+  /** AI 翻译下一批并存下(ADR-074 第 2 期);创作端反复调用直到 remaining 为 0 */
+  @Post(":id/localizations/:lang/ai")
+  @HttpCode(200)
+  aiTranslate(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+  ): Promise<LocalizationAiResult> {
+    return this.localizations.aiTranslate(user, id, lang);
   }
 }

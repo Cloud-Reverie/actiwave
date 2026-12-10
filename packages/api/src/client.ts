@@ -1,11 +1,14 @@
 import {
   localizationGetEndpoint,
   localizationSaveEndpoint,
+  localizationAiEndpoint,
   LocalizationViewSchema,
   LocalizationSaveResultSchema,
+  LocalizationAiResultSchema,
   type LocalizationView,
   type LocalizationSaveInput,
   type LocalizationSaveResult,
+  type LocalizationAiResult,
   codexEntryDraftEndpoint,
   codexLabelsDraftEndpoint,
   endingHintDraftEndpoint,
@@ -626,6 +629,9 @@ export const api = {
   /** 按条目写入或删掉译文、素材语言版本(没列出的不动) */
   creatorSaveLocalizations: (id: string, lang: string, input: LocalizationSaveInput): Promise<LocalizationSaveResult> =>
     request("PUT", fillPath(localizationSaveEndpoint.path, { id, lang }), input).then((d) => LocalizationSaveResultSchema.parse(d)),
+  /** AI 翻译下一批(先名字后正文),存下后返回还剩几条;反复调用直到 remaining 为 0 */
+  creatorAiTranslate: (id: string, lang: string): Promise<LocalizationAiResult> =>
+    request("POST", fillPath(localizationAiEndpoint.path, { id, lang }), {}).then((d) => LocalizationAiResultSchema.parse(d)),
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),

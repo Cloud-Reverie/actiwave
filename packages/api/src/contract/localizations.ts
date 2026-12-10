@@ -103,4 +103,41 @@ export const localizationSaveEndpoint = defineEndpoint({
   extraErrors: { 400: "条目不存在、素材不合格或这种语言没有加进作品", 404: "作品不存在(或不属于你)" },
 });
 
-export const localizationEndpoints: EndpointDef[] = [localizationGetEndpoint, localizationSaveEndpoint];
+/**
+ * AI 翻译一批(ADR-074 第 2 期):先译名字(作品名、设定集名字与别称、临时说话人)做词表,再按批译正文。
+ * 一次请求只译一批并存下(AI 写的译文 origin=ai、未确认);创作端反复调用,remaining 为 0 时译完。
+ * 人写的或人确认过的译文不动;AI 译的、原文后来改过的会重译。
+ */
+export const LocalizationAiResultSchema = z.object({
+  /** names 这一批是名字;text 是正文;done 已经没有要译的了 */
+  phase: z.enum(["names", "text", "done"]),
+  /** 这一批存下了几条 */
+  translated: z.number().int().nonnegative(),
+  /** 还有几条要 AI 译 */
+  remaining: z.number().int().nonnegative(),
+  counts: LocalizationCountsSchema,
+  /** 这一批里存下了但有问题的译文(超长、@ 引用对不上) */
+  issues: z.array(TranslationIssueSchema.extend({ key: z.string() })),
+});
+export type LocalizationAiResult = z.infer<typeof LocalizationAiResultSchema>;
+
+export const localizationAiEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/localizations/{lang}/ai",
+  summary: "AI 翻译下一批还没译的条目并存下(反复调用直到 remaining 为 0)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), lang: LangCode },
+  response: LocalizationAiResultSchema,
+  successStatus: 200,
+  extraErrors: {
+    400: "这种语言没有加进作品",
+    404: "作品不存在(或不属于你)",
+    409: "这部作品的这种语言正在翻译",
+    429: "生成并发已满或额度用完",
+    502: "模型没有给出可用的译文",
+    503: "管理员尚未给翻译配置模型",
+  },
+});
+
+export const localizationEndpoints: EndpointDef[] = [localizationGetEndpoint, localizationSaveEndpoint, localizationAiEndpoint];
