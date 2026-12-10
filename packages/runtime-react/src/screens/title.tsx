@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type { PlayerGraphics } from "@actiwave/theme";
 import type { Exploration } from "../exploration";
@@ -11,6 +11,7 @@ import { PlayerButton, useIsoLayoutEffect } from "./button";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 import { nineSlice } from "./nine-slice";
+import { Content, scriptLang } from "../styles/tracking";
 
 /** 标题画面的数据（所有版式共用） */
 export interface TitleScreenProps {
@@ -45,9 +46,10 @@ export interface TitleScreenProps {
 function GameTitle({ meta, style }: { meta: TitleScreenProps["meta"]; style: CSSProperties }) {
   const [broken, setBroken] = useState(false);
   const url = meta.titleImageUrl;
-  if (!url || broken) return <h1 style={style}>{meta.title}</h1>;
+  const lang = scriptLang(meta.title);
+  if (!url || broken) return <h1 style={style} lang={lang}>{meta.title}</h1>;
   return (
-    <h1 style={{ ...style, lineHeight: 1, textShadow: "none" }}>
+    <h1 style={{ ...style, lineHeight: 1, textShadow: "none" }} lang={lang}>
       <img
         src={url}
         alt={meta.title}
@@ -171,13 +173,32 @@ function metaLine(t: ReturnType<typeof useStrings>, e: Exploration | undefined, 
     : fill(t.menuMetaSingle, { scenes: e.shotsTotal, endings: e.endingsTotal });
 }
 
-function resumeLine(t: ReturnType<typeof useStrings>, resume: TitleScreenProps["resume"]): string | null {
+/** 「上次停在 · 剧情线 · 「分镜」」：引号按界面语言，剧情线名与分镜名是作品内容，字距按内容的语言（P-126） */
+function ResumeLine({ resume, style }: { resume: TitleScreenProps["resume"]; style: CSSProperties | undefined }) {
+  const t = useStrings();
   if (!resume?.shot) return null;
-  return [t.resumeAt, resume.storyline, `「${resume.shot}」`].filter(Boolean).join(" · ");
+  return (
+    <p style={style}>
+      {t.resumeAt}
+      {resume.storyline ? (
+        <>
+          {" · "}
+          <Content text={resume.storyline} style={style} />
+        </>
+      ) : null}
+      {" · "}
+      {t.quoteOpen}
+      <Content text={resume.shot} style={style} />
+      {t.quoteClose}
+    </p>
+  );
 }
 
-/** 探索度条：进度 + 结局菱形（已达成实心） */
-function ExploreBar({ e }: { e: Exploration }) {
+/**
+ * 探索度条：进度 + 结局菱形（已达成实心）。
+ * 下面一行只写别处没有的数（P-126）：主菜单有「结局收藏」入口时结局数在入口上，这里不重复。
+ */
+function ExploreBar({ e, endingsEntry }: { e: Exploration; endingsEntry: boolean }) {
   const s = useS();
   const t = useStrings();
   const marks = Math.min(e.endingsTotal, 6);
@@ -194,7 +215,7 @@ function ExploreBar({ e }: { e: Exploration }) {
         ))}
       </div>
       <p style={s.menuExploreText}>
-        {[fill(t.exploredScenes, { a: e.shotsVisited, b: e.shotsTotal }), e.linesTotal > 1 ? fill(t.exploredLines, { a: e.linesWalked, b: e.linesTotal }) : null, fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })]
+        {[fill(t.exploredScenes, { a: e.shotsVisited, b: e.shotsTotal }), e.linesTotal > 1 ? fill(t.exploredLines, { a: e.linesWalked, b: e.linesTotal }) : null, endingsEntry ? null : fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })]
           .filter(Boolean)
           .join(" · ")}
       </p>
@@ -206,38 +227,78 @@ function ExploreBar({ e }: { e: Exploration }) {
 const FIT_MIN = 0.5;
 
 /**
+ * 一组入口共用一个字号缩放（P-126）：组里每个入口量出自己放得下要缩到多少，整组取最小，
+ * 入口名长短不一时（英文 Story Gallery 与 Codex、作品自定义的图鉴名）字号仍然一致。
+ */
+const FitGroupContext = createContext<{ scale: number; report: (id: string, need: number | null) => void } | null>(null);
+
+function FitGroup({ children }: { children: ReactNode }) {
+  const [needs, setNeeds] = useState<Record<string, number>>({});
+  const report = useCallback((id: string, need: number | null) => {
+    setNeeds((prev) => {
+      if (need === null) {
+        if (!(id in prev)) return prev;
+        const rest = { ...prev };
+        delete rest[id];
+        return rest;
+      }
+      return prev[id] === need ? prev : { ...prev, [id]: need };
+    });
+  }, []);
+  const scale = Math.min(1, ...Object.values(needs));
+  const value = useMemo(() => ({ scale, report }), [scale, report]);
+  return <FitGroupContext.Provider value={value}>{children}</FitGroupContext.Provider>;
+}
+
+/** 文字本身的宽度（Range 量字形），不受 flex 撑开的盒子影响；环境不支持时退回元素宽度 */
+function textWidth(el: HTMLElement): number {
+  if (typeof document !== "undefined" && typeof document.createRange === "function") {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const w = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect().width : 0;
+    if (w > 0) return w;
+  }
+  return el.getBoundingClientRect().width;
+}
+
+/**
  * 入口名放不下一行时按比例缩小字号（作品自定义的图鉴名最长 8 个字，C3）；放得下时不改样式。
  * 量的是入口里除名字外各项占掉的宽度，名字的自然宽度按当前缩放折回原字号；`layoutKey` 是入口里会变的内容（名字、角标、计数），
  * 变了就重量（进度异步读入后计数才出现，入口和名字的尺寸都不变，ResizeObserver 不会报）。
+ * 在 FitGroup 里时只上报自己的需要，用整组的最小值。
  */
-function useFitScale(entry: React.RefObject<HTMLButtonElement | null>, name: React.RefObject<HTMLSpanElement | null>, layoutKey: string): number {
-  const [scale, setScale] = useState(1);
-  const current = useRef(1);
+function useFitScale(box: React.RefObject<HTMLElement | null>, name: React.RefObject<HTMLSpanElement | null>, layoutKey: string): number {
+  const group = useContext(FitGroupContext);
+  const id = useId();
+  const [own, setOwn] = useState(1);
+  const applied = group ? group.scale : own;
+  const appliedRef = useRef(applied);
+  appliedRef.current = applied;
+  const report = group?.report;
   useIsoLayoutEffect(() => {
     const fit = () => {
-      const box = entry.current;
+      const host = box.current;
       const el = name.current;
-      if (!box || !el) return;
-      const cs = getComputedStyle(box);
-      const kids = [...box.children] as HTMLElement[];
+      if (!host || !el) return;
+      const cs = getComputedStyle(host);
+      const kids = [...host.children] as HTMLElement[];
       const others = kids.reduce((sum, k) => (k === el ? sum : sum + k.getBoundingClientRect().width), 0);
-      const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others - (parseFloat(cs.columnGap) || 0) * (kids.length - 1);
-      const natural = el.getBoundingClientRect().width / current.current;
-      const next = natural <= room ? 1 : Math.max(FIT_MIN, Math.floor((room / natural) * 100) / 100);
-      if (next !== current.current) {
-        current.current = next;
-        setScale(next);
-      }
+      const room = host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others - (parseFloat(cs.columnGap) || 0) * (kids.length - 1);
+      const natural = textWidth(el) / appliedRef.current;
+      const need = natural <= room ? 1 : Math.max(FIT_MIN, Math.floor((room / natural) * 100) / 100);
+      if (report) report(id, need);
+      else setOwn((prev) => (prev === need ? prev : need));
     };
     fit();
     // 入口变宽变窄（窗口尺寸）、名字变宽（网页字体载入后）都重量；缩放后的宽度折回原字号，结果不变就不再更新
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(fit);
-    if (entry.current) ro.observe(entry.current);
+    if (box.current) ro.observe(box.current);
     if (name.current) ro.observe(name.current);
     return () => ro.disconnect();
-  }, [layoutKey]);
-  return scale;
+  }, [layoutKey, report, id]);
+  useIsoLayoutEffect(() => () => report?.(id, null), [report, id]);
+  return applied;
 }
 
 function scaled(style: CSSProperties | undefined, scale: number): CSSProperties | undefined {
@@ -264,7 +325,7 @@ function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; la
       onBlur={() => setHover(false)}
     >
       {icon}
-      <span ref={name} style={scaled(s.menuEntryLabel, scale)}>
+      <span ref={name} style={scaled(s.menuEntryLabel, scale)} lang={scriptLang(label)}>
         {label}
       </span>
       {badge ? <NewBadge /> : null}
@@ -277,10 +338,9 @@ function MenuEntry({ icon, label, count, badge, onClick }: { icon: ReactNode; la
 function ResumeBlock({ hasSave, resume, onStart, onLoad, align, framed }: Pick<TitleScreenProps, "hasSave" | "resume" | "onStart" | "onLoad"> & { align: "end" | "center"; framed?: boolean }) {
   const s = useS();
   const t = useStrings();
-  const line = hasSave ? resumeLine(t, resume) : null;
   return (
     <div style={{ ...s.menuResume, alignItems: align === "end" ? "flex-end" : "center" }}>
-      {line ? <p style={s.menuResumeText}>{line}</p> : null}
+      {hasSave ? <ResumeLine resume={resume} style={s.menuResumeText} /> : null}
       <PlayerButton
         state="primary"
         roundedStyle={{ ...s.menuBtn, ...s.primaryBtn, ...s.menuContinueRounded }}
@@ -353,16 +413,17 @@ function RoundSysButton({ bg, icon, label, onClick }: { bg: { normal: string; ac
 }
 
 /** 主菜单入口：剧情回廊、图鉴（有条目时，ADR-063）、结局收藏 */
-function MenuEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew }: TitleScreenProps) {
+/** galleryPercent：版式里没有探索度条时（poster），探索度写在剧情回廊入口上；有探索度条时不重复（P-126，同一个数只出现一次） */
+function MenuEntries({ onGallery, onCodex, codexCount, codexNew, exploration: e, hasNew, galleryPercent }: TitleScreenProps & { galleryPercent?: boolean }) {
   const t = useStrings();
   return (
-    <>
-      {onGallery ? <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
+    <FitGroup>
+      {onGallery ? <MenuEntry icon={<ScrollIcon />} label={t.gallery} count={galleryPercent && e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
       {onCodex ? <MenuEntry icon={<CodexIcon />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
       {onGallery && e && e.endingsTotal > 0 ? (
         <MenuEntry icon={<EndingIcon />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
       ) : null}
-    </>
+    </FitGroup>
   );
 }
 
@@ -388,7 +449,7 @@ function MenuTitle(props: TitleScreenProps) {
       </div>
       {e && e.shotsTotal > 0 ? (
         <div style={s.menuExploreDock}>
-          <ExploreBar e={e} />
+          <ExploreBar e={e} endingsEntry={!!onGallery && e.endingsTotal > 0} />
         </div>
       ) : null}
       <div style={s.menuResumeDock}>
@@ -417,7 +478,7 @@ function PosterTitle(props: TitleScreenProps) {
         <ResumeBlock {...props} align="center" />
         {onGallery || props.onCodex ? (
           <div style={s.posterLinks}>
-            <MenuEntries {...props} />
+            <MenuEntries {...props} galleryPercent />
           </div>
         ) : null}
       </div>
@@ -427,15 +488,15 @@ function PosterTitle(props: TitleScreenProps) {
 
 // ---------- framed：铭牌菜单（ADR-072，鹦鹉螺设计稿） ----------
 
-/** 入口名超过 5 个字（作品自定义的图鉴名）时按字数等比缩小，最多缩到 0.6 */
-const framedLabelScale = (label: string) => Math.max(0.6, Math.min(1, 5 / [...label].length));
-
 /** 带框的入口：外形是主题的按钮名牌，图标嵌在双线小方框里；悬停与键盘焦点时填强调色并发光 */
 /** icon 是字符串时为纹样包的图标位图地址（自带边框），否则是平台线性图标（套方框） */
 function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode | string; label: string; count?: string; badge?: boolean; onClick: () => void }) {
   const s = useS();
   const [hover, setHover] = useState(false);
   const state = hover ? "active" : "normal";
+  const body = useRef<HTMLSpanElement | null>(null);
+  const name = useRef<HTMLSpanElement | null>(null);
+  const scale = useFitScale(body, name, `${label}|${badge ? 1 : 0}|${count ?? ""}`);
   return (
     <PlayerButton
       state={state}
@@ -447,9 +508,11 @@ function FramedEntry({ icon, label, count, badge, onClick }: { icon: ReactNode |
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
     >
-      <span style={s.framedEntryBody}>
+      <span ref={body} style={s.framedEntryBody}>
         {typeof icon === "string" ? <img src={icon} alt="" aria-hidden="true" style={s.framedIconImage} /> : <span style={s.framedIcon}>{icon}</span>}
-        <span style={scaled(s.framedEntryLabel, framedLabelScale(label))}>{label}</span>
+        <span ref={name} style={scaled(s.framedEntryLabel, scale)} lang={scriptLang(label)}>
+          {label}
+        </span>
         {badge ? <NewBadge /> : null}
         {count ? <span style={hover ? s.framedEntryCountHover : s.framedEntryCount}>{count}</span> : null}
       </span>
@@ -463,13 +526,13 @@ function FramedEntries({ onGallery, onCodex, codexCount, codexNew, exploration: 
   const art = usePackArt((p) => p.menuIcons, (i) => i)?.[1];
   const size = compact ? 22 : 28;
   return (
-    <>
-      {onGallery ? <FramedEntry icon={art?.gallery ?? <ScrollIcon size={size} />} label={t.gallery} count={e ? `${e.percent}%` : undefined} onClick={onGallery} /> : null}
+    <FitGroup>
+      {onGallery ? <FramedEntry icon={art?.gallery ?? <ScrollIcon size={size} />} label={t.gallery} onClick={onGallery} /> : null}
       {onCodex ? <FramedEntry icon={art?.codex ?? <CodexIcon size={size} />} label={t.codex} count={codexCount ? `${codexCount.collected} / ${codexCount.total}` : undefined} badge={codexNew} onClick={onCodex} /> : null}
       {onGallery && e && e.endingsTotal > 0 ? (
         <FramedEntry icon={art?.ending ?? <EndingIcon size={size} />} label={t.endingCollection} count={`${e.endingsReached} / ${e.endingsTotal}`} badge={hasNew} onClick={onGallery} />
       ) : null}
-    </>
+    </FitGroup>
   );
 }
 
@@ -486,9 +549,9 @@ function Rule({ flip }: { flip?: boolean }) {
 
 /**
  * 探索度一行：标签、带框的进度条、百分比；条上的菱形是结局（已达成实心），
- * 下面一行用同样的菱形作图例写明「结局 a / b」，玩家不会以为菱形能点。
+ * 下面一行用同样的菱形作图例写明「结局」，玩家不会以为菱形能点；有「结局收藏」入口时数字在入口上，图例只写「结局」（P-126）。
  */
-function FramedExplore({ e }: { e: Exploration }) {
+function FramedExplore({ e, endingsEntry }: { e: Exploration; endingsEntry: boolean }) {
   const s = useS();
   const t = useStrings();
   const marks = Math.min(e.endingsTotal, 6);
@@ -515,7 +578,7 @@ function FramedExplore({ e }: { e: Exploration }) {
         {e.endingsTotal > 0 ? (
           <span style={s.framedLegend}>
             <span aria-hidden="true" style={s.framedLegendGem} />
-            {fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })}
+            {endingsEntry ? t.endingsLegend : fill(t.endingsCount, { a: e.endingsReached, b: e.endingsTotal })}
           </span>
         ) : null}
       </p>
@@ -589,7 +652,7 @@ function FramedTitle(props: TitleScreenProps) {
       </div>
       {e && e.shotsTotal > 0 ? (
         <div style={s.framedExploreDock}>
-          <FramedExplore e={e} />
+          <FramedExplore e={e} endingsEntry={!!onGallery && e.endingsTotal > 0} />
         </div>
       ) : null}
       <div style={s.menuResumeDock}>

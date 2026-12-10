@@ -19,18 +19,20 @@ import { settingsCompact, settingsStyles } from "./settings";
 import { stageCompact, stageStyles } from "./stage";
 import { subtitleCompact, subtitleStyles } from "./subtitle";
 import { titleCompact, titleStyles } from "./title";
+import { withLocaleTracking } from "./tracking";
 
 export { mergeStyles, styleKit, type StyleKit, type Styles } from "./kit";
 export { SYSTEM_STYLES } from "./system";
+export { scriptLang, track, TrackingRules } from "./tracking";
 
 const PAGES = [baseStyles, titleStyles, menuStyles, stageStyles, subtitleStyles, choicesStyles, selectStyles, endStyles, recapStyles, galleryStyles, settingsStyles, codexStyles];
 
 export function makePlayerStyles(t: PlayerTokens): Styles {
   const kit = styleKit(t);
-  return Object.assign({}, ...PAGES.map((page) => page(kit))) as Styles;
+  return withLocaleTracking(Object.assign({}, ...PAGES.map((page) => page(kit))) as Styles);
 }
 
-export const compactOverrides: Styles = {
+export const compactOverrides: Styles = withLocaleTracking({
   ...titleCompact,
   ...menuCompact,
   ...stageCompact,
@@ -41,4 +43,4 @@ export const compactOverrides: Styles = {
   ...recapCompact,
   ...settingsCompact,
   ...codexCompact,
-};
+});

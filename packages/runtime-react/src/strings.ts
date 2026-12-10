@@ -33,6 +33,7 @@ export const STRINGS = {
     galleryInPortrait: "竖着也能浏览剧情回廊",
     seenScenes: "已体验 {a} / {b} 幕",
     endingsCount: "结局 {a} / {b}",
+    endingsLegend: "结局",
     continueGame: "继续游戏 ▸",
     startGame: "开始游戏 ▸",
     youAreHere: "你在这里",
@@ -140,6 +141,13 @@ export const STRINGS = {
     scrollEnding: "结局",
     scrollEndingMissing: "结局 · 待补画面",
     scrollStart: "开始",
+    choiceLockedHint: "条件未满足",
+    // 标点按界面语言（P-126）：冒号、并列分隔、引号、未知占位
+    colon: "：",
+    listSep: "，",
+    quoteOpen: "「",
+    quoteClose: "」",
+    unknownMark: "？",
   },
   en: {
     lang: "en",
@@ -168,6 +176,7 @@ export const STRINGS = {
     galleryInPortrait: "Browse the story gallery in portrait",
     seenScenes: "{a} / {b} scenes seen",
     endingsCount: "Endings {a} / {b}",
+    endingsLegend: "Endings",
     continueGame: "Continue ▸",
     startGame: "Start ▸",
     youAreHere: "You are here",
@@ -275,6 +284,12 @@ export const STRINGS = {
     scrollEnding: "Ending",
     scrollEndingMissing: "Ending · image missing",
     scrollStart: "Start",
+    choiceLockedHint: "Requirements not met",
+    colon: ": ",
+    listSep: ", ",
+    quoteOpen: "“",
+    quoteClose: "”",
+    unknownMark: "?",
   },
 } as const;
 

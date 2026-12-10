@@ -43,7 +43,7 @@ describe("图鉴页（ADR-063 C2a）", () => {
       expect(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1]!))).toBe(true);
       expect(html).toContain("林照");
       expect(html).toContain("金吾卫中郎将");
-      expect(html).toContain("又名：林大人");
+      expect(html.replace(/<[^>]+>/g, "")).toContain("又名：林大人");
       expect(html).toContain("奉命巡夜，却收到一封没有署名的信。");
       expect(html).toContain('role="dialog"');
     });

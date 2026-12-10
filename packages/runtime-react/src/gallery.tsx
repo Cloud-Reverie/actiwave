@@ -19,6 +19,7 @@ import { EchoPanel } from "./screens/echoes";
 import { PlayerPanel } from "./screens/panel";
 import { choiceEdgesOf, nodeOfShot } from "./story";
 import type { Styles } from "./player-styles";
+import { scriptLang, track } from "./styles/tracking";
 
 export interface GalleryScreenProps {
   bundle: PlayBundle;
@@ -369,12 +370,13 @@ function TopBar({
 }) {
   const lines = bundle.storylines;
   const { compact } = useLayout();
-  // 手机横屏的分章画卷：顶栏只留章名与两个按钮，本章幕数与结局在底部已有，「离开本章后可回看结算」不占位
+  // 手机横屏的分章画卷：顶栏只留章名与两个按钮，「离开本章后可回看结算」不占位
   const tight = !!chapter && compact && !portrait;
-  const shown = tight ? [] : pills;
+  // 幕数与结局数：横屏时右下角的进度卡已经写着，顶栏不重复（P-126）；竖屏没有进度卡，才放在顶栏
+  const shown = portrait ? pills : [];
   const heading = (
     <div style={{ ...s.galHeading, ...(portrait ? { flex: "1 1 0", padding: "4px 10px" } : {}) }}>
-      <h2 style={{ ...s.galTitle, ...(portrait ? { fontSize: 17, letterSpacing: 1 } : {}) }}>{title}</h2>
+      <h2 style={{ ...s.galTitle, ...(portrait ? { fontSize: 17, letterSpacing: track(1) } : {}) }} lang={scriptLang(title)}>{title}</h2>
       <div style={s.galSub}>
         <span>{t.gallery}</span>
         {lines.length > 1
@@ -383,7 +385,7 @@ function TopBar({
                 {l.title || `${t.storyline} ${i + 1}`}
               </button>
             ))
-          : lines[0]?.title ? <span>· {lines[0].title}</span> : null}
+          : lines[0]?.title && lines[0].title !== title ? <span>· {lines[0].title}</span> : null}
       </div>
     </div>
   );
@@ -493,7 +495,7 @@ function SceneDetail({
         {view.focus === nodeId ? <span style={s.galTag}>{t.youAreHere}</span> : null}
       </div>
       <div>
-        <h3 style={s.galSceneTitle}>{title}</h3>
+        <h3 style={s.galSceneTitle} lang={scriptLang(title)}>{title}</h3>
         {sceneNo ? <p style={s.galSceneNo}>{fill(t.sceneNo, { n: sceneNo })}</p> : null}
       </div>
       {reveal && shot?.summary ? <p style={s.galSummary}>{shot.summary}</p> : null}
@@ -520,7 +522,7 @@ function SceneDetail({
           <div style={s.galChips}>
             {ahead.map((e) => (
               <span key={e.shotId} style={{ ...s.galChip, ...(e.reached ? s.galChipReached : {}) }}>
-                {e.reached || spoiler !== "hidden" ? (bundle.shots[e.shotId]?.title ?? e.shotId) : "？"}
+                {e.reached || spoiler !== "hidden" ? (bundle.shots[e.shotId]?.title ?? e.shotId) : t.unknownMark}
                 {" · "}
                 {e.reached ? t.reached : t.notReached}
               </span>
@@ -571,7 +573,7 @@ function EndingStrip({
             const got = reached.has(e.shotId);
             const shot = bundle.shots[e.shotId];
             const locked = view.views.get(e.nodeId) === "locked";
-            const name = got || spoiler !== "hidden" ? (shot?.title ?? e.shotId) : locked ? t.hiddenEnding : "？";
+            const name = got || spoiler !== "hidden" ? (shot?.title ?? e.shotId) : locked ? t.hiddenEnding : t.unknownMark;
             const showImg = shot?.thumbUrl && (got || spoiler === "open");
             return (
               <button key={e.nodeId} type="button" style={{ ...s.galEnding, ...(got ? s.galEndingReached : {}), ...(portrait ? { width: 168, height: 96 } : {}) }} onClick={() => onPick(e.nodeId)}>
@@ -627,7 +629,7 @@ function ChapterList({ s, t, cards, portrait, onOpen, onRecap }: { s: Styles; t:
                     type="button"
                     style={{ ...ps.galChapterOpen, ...(portrait ? { flexDirection: "row" as const } : null), ...(c.open ? null : ps.galChapterLocked) }}
                     disabled={!c.open}
-                    aria-label={c.open ? `${chapterHeading(t, c.index, c.title)}，${fill(t.chapterExplore, { p: pct })}${c.here ? `，${t.youAreHere}` : ""}` : fill(t.chapterLocked, { n: no })}
+                    aria-label={c.open ? `${chapterHeading(t, c.index, c.title)}${t.listSep}${fill(t.chapterExplore, { p: pct })}${c.here ? `${t.listSep}${t.youAreHere}` : ""}` : fill(t.chapterLocked, { n: no })}
                     onClick={() => onOpen(c.id)}
                   >
                     <span style={{ ...ps.galChapterCoverBox, ...(portrait ? { width: 132, flex: "none" } : null) }}>
@@ -638,7 +640,7 @@ function ChapterList({ s, t, cards, portrait, onOpen, onRecap }: { s: Styles; t:
                       {c.open ? (
                         <>
                           <span style={ps.galChapterNo}>{no}</span>
-                          <span style={ps.galChapterTitle}>{c.title}</span>
+                          <span style={ps.galChapterTitle} lang={scriptLang(c.title)}>{c.title}</span>
                           {c.epigraph && !compact ? <span style={ps.galChapterEpigraph}>{c.epigraph}</span> : null}
                         </>
                       ) : (

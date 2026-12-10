@@ -374,14 +374,14 @@ describe("选项出现条件(ADR-057)", () => {
     return b;
   };
 
-  it("未满足:置灰带提示(缺省文案),隐藏的不下发;满足条件的选项 locked=false", () => {
+  it("未满足:置灰,作者没写提示时不带 hint(默认提示由播放器按界面语言给),隐藏的不下发;满足条件的选项 locked=false", () => {
     const out = drive(gatedBundle(), [{ type: "ADVANCE" }, { type: "ADVANCE" }]);
     const cmd = out.commands[0]!;
     if (cmd.type !== "SHOW_CHOICES") throw new Error("应弹出选择卡");
     expect(cmd.options).toEqual([
       { id: "optA", label: "深入查案", locked: false },
       { id: "optB", label: "谨慎撤退", locked: false },
-      { id: "optLocked", label: "强闯", locked: true, hint: "条件未满足" },
+      { id: "optLocked", label: "强闯", locked: true },
     ]);
     const custom = drive(gatedBundle("体力不足"), [{ type: "ADVANCE" }, { type: "ADVANCE" }]).commands[0]!;
     if (custom.type === "SHOW_CHOICES") expect(custom.options[2]!.hint).toBe("体力不足");
