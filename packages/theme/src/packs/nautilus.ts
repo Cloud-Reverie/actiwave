@@ -93,6 +93,8 @@ export const nautilusPack = definePack({
   name: "鹦鹉螺",
   // 名牌、端饰与面板角花画成抛光的铜件（金属渐变、倒角高光、投影）
   finish: "metal",
+  // 西文用 Old Standard（19 世纪书籍的现代体），只覆盖拉丁字符，中文仍走主题字体栈
+  playerFont: "old-standard",
   corner: { shapes: frameCorner },
   plaques: {
     "nautilus-plate": { label: "铜饰铭框", base: "notched", cap: { shapes: plateCap } },

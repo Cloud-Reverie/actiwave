@@ -46,6 +46,9 @@ ADD --checksum=sha256:a776fcb4ceb8bdf03e2967688ebdad42680de5b91a7e62c17e718ae212
   https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/apache/specialelite/SpecialElite-Regular.ttf /opt/fonts/SpecialElite-Regular.ttf
 ADD --checksum=sha256:98fcd638baa5c81ff0316b7538ce330ee3b23b1302726de3526d5933a8ecf986 --chmod=644 \
   https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/chakrapetch/ChakraPetch-Regular.ttf /opt/fonts/ChakraPetch-Regular.ttf
+# 鹦鹉螺的西文正文字体:Old Standard TT(OFL-1.1,无保留字体名),同一锁定提交
+ADD --checksum=sha256:42717a1280b523a506ca2b0285cca380e77fe214b1f6e3d75a8b925005f19eac --chmod=644 \
+  https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/oldstandardtt/OldStandard-Regular.ttf /opt/fonts/OldStandard-Regular.ttf
 ENV PLAYER_FONT_DIR=/opt/fonts
 WORKDIR /repo/apps/server
 EXPOSE 3001

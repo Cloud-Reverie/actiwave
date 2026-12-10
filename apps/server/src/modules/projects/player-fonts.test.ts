@@ -15,6 +15,7 @@ describe("播放器网页字体(A3b)", () => {
 
   it("只有声明了正文字体的纹样包才要字体", () => {
     expect(playerFontOf({ theme: normalizeTheme(getPreset("tang")!.theme) })?.family).toBe("LXGW WenKai");
+    expect(playerFontOf({ theme: normalizeTheme(getPreset("nautilus")!.theme) })?.family).toBe("Old Standard TT");
     expect(playerFontOf({ theme: normalizeTheme(getPreset("ink")!.theme) })).toBeNull();
     expect(playerFontOf({})).toBeNull();
   });
