@@ -1,0 +1,35 @@
+import { Body, Controller, Get, Param, Put } from "@nestjs/common";
+import { z } from "zod";
+import { LocalizationSaveSchema, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
+import { LangCode } from "@actiwave/dsl";
+import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { LocalizationsService } from "./localizations.service";
+
+/**
+ * 创作端 · 作品内容多语言(ADR-074):/api/creator/projects/:id/localizations/:lang。
+ * 授权同作品接口(creator 层路径规则);非作者一律 404。
+ */
+@Controller("creator/projects")
+export class LocalizationsController {
+  constructor(private readonly localizations: LocalizationsService) {}
+
+  @Get(":id/localizations/:lang")
+  get(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+  ): Promise<LocalizationView> {
+    return this.localizations.get(user, id, lang);
+  }
+
+  @Put(":id/localizations/:lang")
+  save(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+    @Body(new ZodValidationPipe(LocalizationSaveSchema)) input: LocalizationSaveInput,
+  ): Promise<LocalizationSaveResult> {
+    return this.localizations.save(user, id, lang, input);
+  }
+}

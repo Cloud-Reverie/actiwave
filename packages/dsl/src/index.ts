@@ -8,3 +8,4 @@ export * from "./validate";
 export * from "./normalize";
 export * from "./voices";
 export * from "./script";
+export * from "./localization";

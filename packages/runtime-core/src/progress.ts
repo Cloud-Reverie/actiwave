@@ -35,7 +35,8 @@ export interface PlayProgress {
 
 /** 一次章节结算的记录：挑中的评语（配音回看时按说话人与台词从发布包里找）与时间 */
 export interface RecapRecord {
-  quotes: Array<{ speaker: string; text: string }>;
+  /** index:评语在本章里的序号(ADR-074,换了语言回看时按它取当前语言的台词;旧记录没有,按台词找) */
+  quotes: Array<{ speaker: string; text: string; index?: number }>;
   at: string;
 }
 
@@ -82,8 +83,9 @@ function normalizeRecaps(input: unknown): Record<string, RecapRecord> | null {
     const r = (raw && typeof raw === "object" ? raw : {}) as { quotes?: unknown; at?: unknown };
     if (!Array.isArray(r.quotes) || typeof r.at !== "string") continue;
     const quotes = r.quotes.flatMap((q) => {
-      const x = (q && typeof q === "object" ? q : {}) as { speaker?: unknown; text?: unknown };
-      return typeof x.speaker === "string" && typeof x.text === "string" ? [{ speaker: x.speaker, text: x.text }] : [];
+      const x = (q && typeof q === "object" ? q : {}) as { speaker?: unknown; text?: unknown; index?: unknown };
+      if (typeof x.speaker !== "string" || typeof x.text !== "string") return [];
+      return [{ speaker: x.speaker, text: x.text, ...(Number.isInteger(x.index) && (x.index as number) >= 0 ? { index: x.index as number } : {}) }];
     });
     out[chapter] = { quotes, at: r.at };
   }
@@ -198,7 +200,7 @@ export function recordProgress(
   if (after.phase === "recap" && after.recap && !(before?.phase === "recap" && before.recap?.chapter === after.recap.chapter)) {
     const index = bundle.chapters?.findIndex((c) => c.id === after.recap!.chapter) ?? -1;
     const cmd = index >= 0 ? recapCommand(bundle, index, after, after.recap.next ? "next" : "ending") : null;
-    if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text })), at: now() } };
+    if (cmd) edit().recaps = { ...next.recaps, [cmd.chapter]: { quotes: cmd.quotes.map((q) => ({ speaker: q.speaker, text: q.text, ...(q.index !== undefined ? { index: q.index } : {}) })), at: now() } };
   }
 
   // 结局

@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -75,6 +75,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   narratorVoice: z.string().nullable().optional(),
   /** 章节(ADR-064 D5):顺序即章序;资产只给 id(创作端按资产接口取地址);null=没有章节 */
   chapters: z.array(Chapter).nullable().optional(),
+  /** 语言设置(ADR-074):原文语言与加上的语言;存量响应可缺 = 只有中文原文 */
+  languages: ProjectLanguages.optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -125,6 +127,8 @@ export const ProjectUpdateSchema = z
     narratorVoice: VoiceIdSchema.nullable().optional(),
     /** 章节(ADR-064):整体写入,顺序即章序;删掉的章,归它的分镜同一事务变成未分章;null 或空数组 = 去掉全部章节 */
     chapters: z.array(Chapter).max(MAX_CHAPTERS, `最多 ${MAX_CHAPTERS} 章`).nullable().optional(),
+    /** 语言设置(ADR-074):整体写入;去掉的语言译文保留(再加回来还在) */
+    languages: ProjectLanguages.optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",

@@ -50,6 +50,11 @@ export interface PlayEntity {
   fullFrontUrl?: string;
   /** 图鉴段(ADR-063):发布与试玩组装时写入;旧包没有 = 不启用图鉴与出场提示 */
   player?: PlayEntityPlayer;
+  /**
+   * 引用名(ADR-074):换了语言、名字译过时写入原文名字。@ 引用与对白说话人永远按原文写,
+   * 引擎解析引用时同时认这些名字,显示用 name(当前语言)
+   */
+  refNames?: string[];
 }
 
 /** 实体在播放器里的图鉴资料(由设定集卡片的 player 段生成,缺省已补齐) */
@@ -90,7 +95,15 @@ export interface PlayVoice {
  * 拍运行时视图:dsl Beat + 组装期解析的拍级视频 URL(影闭环,ADR-028 补)。
  * voices 与 dialogue 逐行对齐;没有配音、或台词改过与配音原文不符的行为 null(ADR-058)。
  */
-export type PlayBeat = Beat & { videoUrl?: string; voices?: (PlayVoice | null)[] };
+export type PlayBeat = Beat & {
+  videoUrl?: string;
+  voices?: (PlayVoice | null)[];
+  /**
+   * 玩家旁白的显示文字(ADR-074,只在语言叠加层里出现):情节描述留作画面推导(@ 引用按原文解析),
+   * 换了语言的旁白另放这里,@ 引用已换成当前语言的名字
+   */
+  narration?: string;
+};
 
 export interface PlayShot {
   id: string;
@@ -260,6 +273,27 @@ export interface PlayBundle {
   codexLabels?: PlayCodexLabels;
   /** 章节（ADR-064）：没有章节的作品与旧包没有 */
   chapters?: PlayChapter[];
+  /**
+   * 作品提供的语言(ADR-074):原文语言与对玩家开放的语言(原文在前)。旧包与只有原文的作品没有。
+   * 原文之外每种语言在 locales 里有一层叠加,播放器选好语言后用 localizeBundle 盖上;旧播放器不认,照常显示原文
+   */
+  languages?: PlayLanguages;
+  locales?: Record<string, PlayLocale>;
+}
+
+export interface PlayLanguages {
+  source: string;
+  available: string[];
+}
+
+/**
+ * 一种语言的叠加层:对原文包的改动,按路径列出(路径是键名与数组下标)。
+ * [路径, 值] = 把这里换成值(没有这一项就新加);[路径] = 删掉这一项。只改文字和文件地址,不改结构
+ */
+export type OverlayPath = Array<string | number>;
+export type OverlayOp = [OverlayPath, unknown] | [OverlayPath];
+export interface PlayLocale {
+  ops: OverlayOp[];
 }
 
 export interface PlayFont {
@@ -310,7 +344,8 @@ export interface RecapCommand {
   title: string;
   epigraph?: string;
   event: string;
-  quotes: Array<{ speaker: string; text: string; voice?: PlayVoice }>;
+  /** index:这句在本章评语里的序号(ADR-074:换了语言回看结算时按它取当前语言的台词) */
+  quotes: Array<{ speaker: string; text: string; index?: number; voice?: PlayVoice }>;
   after: "next" | "ending";
   /** after=next:要进入的那一章 */
   nextChapter?: string;
@@ -437,6 +472,8 @@ function entityIndex(bundle: PlayBundle): EntityIndex {
     idx.byToken.set(e.id, e);
     idx.byId.set(e.id, e);
   }
+  // 原文名字(ADR-074):引用永远按原文写;同名时当前语言的名字优先
+  for (const e of bundle.codex) for (const n of e.refNames ?? []) if (!idx.byToken.has(n)) idx.byToken.set(n, e);
   return idx;
 }
 
@@ -489,7 +526,18 @@ function stripMentions(text: string, idx: EntityIndex): string {
  */
 function beatNarration(bundle: PlayBundle, beat: PlayBeat): string {
   if (beat.dialogue.length > 0 || beat.videoUrl) return "";
+  // 换了语言的旁白(ADR-074)已是显示文字
+  if (beat.narration !== undefined) return beat.narration.trim();
   return stripMentions(beat.description, entityIndex(bundle));
+}
+
+/**
+ * 对白说话人的显示名(ADR-074):说话人写的是实体(名字、slug,可带 @)时显示当前语言的名字,
+ * 其他(旁白、临时说话人)原样
+ */
+function speakerName(speaker: string, idx: EntityIndex): string {
+  const token = speaker.startsWith("@") ? speaker.slice(1) : speaker;
+  return idx.byToken.get(token)?.name ?? speaker;
 }
 
 /**
@@ -513,7 +561,7 @@ export function beatCodexRefs(
     if (e && !present.includes(e.id)) present.push(e.id);
   }
   const texts = [
-    ...(beat.dialogue.length > 0 || beat.videoUrl ? [] : [beat.description]),
+    ...(beat.dialogue.length > 0 || beat.videoUrl ? [] : [beat.narration ?? beat.description]),
     ...beat.dialogue.map((l) => l.text),
     ...shot.choices.filter((c) => c.anchorBeat === beat.id).map((c) => c.narration),
   ];
@@ -626,7 +674,10 @@ export function recapCommand(
     title: chapter.title,
     ...(chapter.epigraph ? { epigraph: chapter.epigraph } : {}),
     event: chapter.recap.event,
-    quotes: pickRecapQuotes(chapter.recap.quotes.filter((q) => q.speaker !== state.playerCharacter), state.vars).map((q) => ({ speaker: q.speaker, text: q.text, ...(q.voice ? { voice: q.voice } : {}) })),
+    quotes: pickRecapQuotes(
+      chapter.recap.quotes.map((q, i) => ({ ...q, index: i })).filter((q) => q.speaker !== state.playerCharacter),
+      state.vars,
+    ).map((q) => ({ speaker: q.speaker, text: q.text, index: q.index, ...(q.voice ? { voice: q.voice } : {}) })),
     after,
     ...(next ? { nextChapter: next.id } : {}),
   };
@@ -695,6 +746,20 @@ function enterShot(state: EngineState, bundle: PlayBundle, storylineId: string, 
   return { state: next, commands: [renderBeat(next, bundle, shot, 0)] };
 }
 
+/** 下发给壳层的对白:说话人换成显示名(没变时原样返回同一个数组) */
+function dialogueView(bundle: PlayBundle, dialogue: DialogueLine[]): DialogueLine[] {
+  if (dialogue.length === 0) return dialogue;
+  const idx = entityIndex(bundle);
+  let changed = false;
+  const out = dialogue.map((l) => {
+    const name = speakerName(l.speaker, idx);
+    if (name === l.speaker) return l;
+    changed = true;
+    return { ...l, speaker: name };
+  });
+  return changed ? out : dialogue;
+}
+
 function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beatIndex: number): EngineCommand {
   const beat = shot.beats[beatIndex]!;
   const present = presentBeat(bundle, beat, state.bgUrl);
@@ -706,7 +771,7 @@ function renderBeat(state: EngineState, bundle: PlayBundle, shot: PlayShot, beat
     bgUrl: present.bgUrl,
     sprites: present.sprites,
     narration: beatNarration(bundle, beat),
-    dialogue: beat.dialogue,
+    dialogue: dialogueView(bundle, beat.dialogue),
     bgmUrl: shot.bgmUrl,
     videoUrl: beat.videoUrl,
     ...(beat.voices?.some(Boolean) ? { voices: beat.voices } : {}),
