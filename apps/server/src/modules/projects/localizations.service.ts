@@ -1,13 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, eq, inArray } from "drizzle-orm";
 import { cAssets, type CProjectRow } from "@actiwave/db";
-import { assetIdOfKey, l10nKey, langFallbacks, LANG_NAMES, readLanguages, type LocalizableWork, type LocalizationUnit } from "@actiwave/dsl";
+import { assetIdOfKey, l10nKey, langFallbacks, LANG_NAMES, mentionResolver, readLanguages, translationIssues, type LocalizableWork, type LocalizationUnit } from "@actiwave/dsl";
 import type { LocalizationAiResult, LocalizationCounts, LocalizationSaveInput, LocalizationSaveResult, LocalizationView } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { LlmService } from "../llm/llm.service";
 import { runDraftSkill } from "../llm/run-draft";
 import { acceptTranslations, aiTodo, AiTranslationSchema, glossaryLines, nextBatch, promptItems, repairMentions, whereOf } from "./localization-ai";
-import { mentionResolver, resolveTexts, translationIssues, workUnits, type LocalizationRowLite, type ResolvedText } from "./localization-layers";
+import { resolveTexts, workUnits, type LocalizationRowLite, type ResolvedText } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 
@@ -19,6 +19,19 @@ function localizedNames(work: Pick<LocalizableWork, "codex">, texts: ReadonlyMap
     const t = texts.get(l10nKey.entity(c.id, "name"));
     return t ? [[c.id, t.value] as const] : [];
   }));
+}
+
+/**
+ * 挪过位置的行(前面插了一句,原来的句子往下挪)在新位置存译文时,旧位置上那条已经跟着句子走的译文删掉;
+ * 留着的话旧位置会把它当成「原文已改」显示出来,而那个位置上其实是新插进来的句子
+ */
+function movedAway(texts: ReadonlyMap<string, ResolvedText>, lang: string, saving: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const key of saving) {
+    const t = texts.get(key);
+    if (t && t.lang === lang && t.from !== key && !saving.has(t.from)) out.push(t.from);
+  }
+  return out;
 }
 
 /** 同一部作品的同一种语言同时只跑一轮 AI 翻译(单实例服务,进程内记着就够) */
@@ -74,6 +87,11 @@ export class LocalizationsService {
     const rows = await this.rowsOf(id, lang);
     const texts = resolveTexts(units, rows, lang);
     const resolve = mentionResolver(work.codex, localizedNames(work, texts));
+    // 原文已删:这种语言自己的文字译文里,没有被任何条目认领的(条目删了、挪走后也没找回)
+    const claimed = new Set([...texts.values()].filter((t) => t.lang === lang).map((t) => t.from));
+    const orphans = rows
+      .filter((r) => r.lang === lang && r.kind === "text" && !claimed.has(r.key))
+      .map((r) => ({ key: r.key, value: r.value, source: r.source }));
     return {
       lang,
       languages: readLanguages(row.languages),
@@ -85,6 +103,7 @@ export class LocalizationsService {
           value: t?.value ?? null,
           status: t?.status ?? "missing",
           ...(t && t.lang !== lang ? { from: t.lang } : {}),
+          ...(t?.status === "stale" && t.row.source ? { was: t.row.source } : {}),
           ...(t?.row.origin ? { origin: t.row.origin } : {}),
           ...(t ? { reviewed: Boolean(t.row.reviewed) } : {}),
           ...(issues.length ? { issues } : {}),
@@ -97,6 +116,8 @@ export class LocalizationsService {
           return assetId && UUID_RE.test(assetId) && UUID_RE.test(r.value) ? [{ assetId, variantAssetId: r.value, speech: Boolean(r.speech) }] : [];
         }),
       counts: LocalizationsService.counts(units, texts),
+      orphans,
+      assets: await this.projects.playerAssets(id, row),
     };
   }
 
@@ -123,9 +144,11 @@ export class LocalizationsService {
       const unit = unitOf.get(e.key);
       if (!unit) throw new BadRequestException(`没有这个条目:${e.key}(原文可能已删掉)`);
       const origin = e.origin ?? "human";
-      upserts.push({ key: e.key, kind: "text", value: e.value, source: unit.source, speech: false, origin, reviewed: e.reviewed ?? origin === "human" });
+      upserts.push({ key: e.key, kind: "text", value: e.value, source: e.source ?? unit.source, speech: false, origin, reviewed: e.reviewed ?? origin === "human" });
     }
     if (media.length) await this.checkMedia(id, media);
+    const before = resolveTexts(units, await this.rowsOf(id, lang), lang);
+    removes.push(...movedAway(before, lang, new Set(upserts.filter((u) => u.kind === "text").map((u) => u.key))).filter((k) => !removes.includes(k)));
 
     const removed = await this.repo.transaction(id, (repo) => repo.saveLocalizations(id, lang, upserts, removes, user.id));
 
@@ -144,7 +167,7 @@ export class LocalizationsService {
    * AI 翻译下一批(ADR-074 第 2 期):名字没译完先译名字做词表,之后按批译正文;存下后返回还剩几条。
    * 一次只调一次模型(几十秒),创作端反复调用直到译完;中途停下不丢已译的。
    */
-  async aiTranslate(user: AuthUser, id: string, lang: string): Promise<LocalizationAiResult> {
+  async aiTranslate(user: AuthUser, id: string, lang: string, keys?: readonly string[]): Promise<LocalizationAiResult> {
     const lock = `${id}:${lang}`;
     if (translating.has(lock)) throw new ConflictException("这部作品正在翻译这种语言,等这一批译完再试");
     translating.add(lock);
@@ -153,9 +176,18 @@ export class LocalizationsService {
       const { work, units } = await this.unitsOf(id, row);
       const texts = resolveTexts(units, await this.rowsOf(id, lang), lang);
       const todo = aiTodo(units, texts, lang);
-      if (!todo.length) return { phase: "done", translated: 0, remaining: 0, counts: LocalizationsService.counts(units, texts), issues: [] };
-
-      const batch = nextBatch(todo);
+      let batch: ReturnType<typeof nextBatch>;
+      if (keys?.length) {
+        // 指定的几条:不管译没译过都重译(翻译页「AI 重译」),名字照样进词表
+        const unitOf = new Map(units.map((u) => [u.key, u]));
+        const picked = keys.map((k) => unitOf.get(k));
+        const missing = keys.filter((_k, i) => !picked[i]);
+        if (missing.length) throw new BadRequestException(`没有这个条目:${missing[0]}(原文可能已删掉)`);
+        batch = { phase: "text", units: [...new Set(picked as LocalizationUnit[])] };
+      } else {
+        if (!todo.length) return { phase: "done", translated: 0, remaining: 0, counts: LocalizationsService.counts(units, texts), issues: [] };
+        batch = nextBatch(todo);
+      }
       const source = readLanguages(row.languages).source;
       const out = await runDraftSkill(
         this.llm,
@@ -175,7 +207,8 @@ export class LocalizationsService {
       const accepted = acceptTranslations(batch.units, out, (unit, value) => repairMentions(unit, value, resolve, (entity) => names.get(entity)));
       if (accepted.length) {
         const upserts = accepted.map((a) => ({ key: a.unit.key, kind: "text" as const, value: a.value, source: a.unit.source, speech: false, origin: "ai" as const, reviewed: false }));
-        await this.repo.transaction(id, (repo) => repo.saveLocalizations(id, lang, upserts, [], user.id));
+        const moved = movedAway(texts, lang, new Set(upserts.map((u) => u.key)));
+        await this.repo.transaction(id, (repo) => repo.saveLocalizations(id, lang, upserts, moved, user.id));
       }
 
       const after = resolveTexts(units, await this.rowsOf(id, lang), lang);

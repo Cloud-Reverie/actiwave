@@ -124,16 +124,46 @@
 
 /* 试玩变量面板:浮在播放器顶部正中,不随作品主题。
  * 不放右上角:那里是播放器的回廊、图鉴、设置与退出按钮,面板会盖住它们(二期验收发现) */
-.playtest-vars {
+/* 草稿试玩的调试条:语言切换 + 变量面板,顶部居中 */
+.playtest-debug {
   position: fixed;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   width: max-content;
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   font-size: 13px;
   color: var(--paper);
+}
+.playtest-lang {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--paper) 25%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--scrim-deep) 72%, transparent);
+  backdrop-filter: blur(6px);
+}
+.playtest-lang button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.playtest-lang button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--paper) 18%, transparent);
+  opacity: 1;
+}
+.playtest-vars {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
 }
 .playtest-vars-toggle {
   display: block;

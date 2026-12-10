@@ -2,7 +2,7 @@
 /**
  * 创作端草稿试玩页(ADR-028):实时读库的 playdata → ActiwavePlayer。
  * 存档 tag=draft(与已发布版本隔离);校验不过 400 时展示 issues 文案。
- * 右上角「变量」面板可看当前变量并改值跳测(整改计划 3.1)。
+ * 顶部调试条:作品加了英文等语言时切试玩语言(ADR-074);「变量」面板可看当前变量并改值跳测(整改计划 3.1)。
  */
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +14,7 @@ import {
 import { BrandLogo } from "@/components/brand-logo";
 import Link from "next/link";
 import { Loading } from "@/components/loading";
-import { PlaytestVarsPanel } from "@/components/playtest-vars";
+import { PlaytestDebug } from "@/components/playtest-vars";
 
 export default function DraftPlayPage() {
   const params = useParams<{ id: string }>();
@@ -70,7 +70,7 @@ export default function DraftPlayPage() {
       bundle={bundle}
       saveStorage={createLocalStorageSaveStorage(id, "draft")}
       onExit={() => router.push(`/create/projects/${id}/overview`)}
-      debug={(dbg) => <PlaytestVarsPanel bundle={bundle} api={dbg} />}
+      debug={(dbg) => <PlaytestDebug bundle={bundle} api={dbg} />}
     />
   );
 }

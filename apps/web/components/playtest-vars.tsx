@@ -8,6 +8,30 @@ import { varKeyOf, type VarValue } from "@actiwave/dsl";
 import type { PlayerDebugApi } from "@actiwave/runtime-react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 
+/**
+ * 草稿试玩的调试条:作品加了别的语言时先给一个语言切换(ADR-074,同设置页「语言」,界面和内容一起换,
+ * 存档不变),再是变量面板。
+ */
+export function PlaytestDebug({ bundle, api }: { bundle: PlayBundle; api: PlayerDebugApi }) {
+  const multi = api.languages.length > 1;
+  return (
+    <div className="playtest-debug" onClick={(e) => e.stopPropagation()}>
+      {multi ? (
+        <div className="playtest-lang" role="group" aria-label="试玩语言">
+          {(["zh", "en"] as const)
+            .filter((l) => api.languages.some((c) => c === l || c.startsWith(`${l}-`)))
+            .map((l) => (
+              <button key={l} type="button" aria-pressed={api.locale === l} onClick={() => api.setLocale(l)}>
+                {l === "zh" ? "中文" : "English"}
+              </button>
+            ))}
+        </div>
+      ) : null}
+      <PlaytestVarsPanel bundle={bundle} api={api} />
+    </div>
+  );
+}
+
 export function PlaytestVarsPanel({ bundle, api }: { bundle: PlayBundle; api: PlayerDebugApi }) {
   const [open, setOpen] = useState(false);
   const { state, setVar } = api;

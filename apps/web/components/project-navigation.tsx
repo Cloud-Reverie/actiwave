@@ -14,6 +14,7 @@ export function ProjectNavigation({
     ["graph", "剧情分支", `${base}/graph`],
     ["frames", "首帧墙", `${base}/frames`],
     ["paths", "路径表", `${base}/paths`],
+    ["translate", "翻译", `${base}/translate`],
     ["publish", "发布", `${base}/publish`],
   ];
   return (

@@ -35,7 +35,7 @@ import {
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
 import { parseVoiceRef } from "@actiwave/generation";
-import type { BeatMedia } from "@actiwave/api";
+import type { BeatMedia, PlayerAsset } from "@actiwave/api";
 import type {
   CodexEntityCreateInput, CodexEntityInfo, CodexEntityUpdateInput, CodexSlotSetInput, CodexAnchorSetInput, ShotDetail,
   StorylinesView, StorylineSummary, ProjectSelection,
@@ -1644,6 +1644,46 @@ export class ProjectsService {
         }
       }
       out.set(lang, swaps);
+    }
+    return out;
+  }
+
+  /**
+   * 玩家会看到、听到的作品素材(ADR-074 翻译页「素材」一节):草稿试玩包(只有原文)里用到的文件对回资产。
+   * 配音(按句生成的语音)不算,它跟着台词走(第 4 期);纹样包位图不属于作品。草稿组装不出来时为 null。
+   */
+  async playerAssets(projectId: string, row: CProjectRow): Promise<PlayerAsset[] | null> {
+    let bundle: PlayBundle;
+    try {
+      bundle = await this.assemblePlayBundle(projectId, { languages: "none" });
+    } catch (err) {
+      if (err instanceof BadRequestException) return null;
+      throw err;
+    }
+    const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap((a) => Object.values(a ?? {})));
+    const urls = new Set(fileUrls(bundle).filter((u) => !packUrls.has(u)));
+    const assets = await this.repo.conn
+      .select()
+      .from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)));
+    const files = (await assetFileRows(this.repo.conn, assets.map((a) => a.id))).filter((f) => f.blob.state === "ready");
+    const shotTitle = new Map(Object.values(bundle.shots).map((s) => [s.id, s.title] as const));
+    const entityName = new Map(bundle.codex.map((e) => [e.id, e.name] as const));
+    const KIND_NAMES: Record<string, string> = { image: "图片", video: "视频", audio: "音频" };
+    const out: PlayerAsset[] = [];
+    for (const a of assets) {
+      if (a.kind !== "image" && a.kind !== "video" && a.kind !== "audio") continue;
+      const p = (a.provenance ?? {}) as { text?: unknown; shotId?: unknown; entitySlug?: unknown; storylineTitle?: unknown };
+      if (a.kind === "audio" && typeof p.text === "string") continue; // 按句生成的配音
+      const used = files.filter((f) => f.assetId === a.id && urls.has(storage.publicUrl(f.blob.storageKey)));
+      if (!used.length) continue;
+      const where: string[] = [];
+      if (a.id === row.coverAssetId) where.push("封面");
+      if (a.id === row.titleImageAssetId) where.push("标题图");
+      if (typeof p.shotId === "string") where.push(`分镜「${shotTitle.get(p.shotId) ?? p.shotId}」`);
+      if (typeof p.entitySlug === "string") where.push(`设定集「${entityName.get(p.entitySlug) ?? p.entitySlug}」`);
+      if (typeof p.storylineTitle === "string") where.push(`剧情线「${p.storylineTitle}」画卷`);
+      out.push({ assetId: a.id, kind: a.kind, name: a.displayName ?? KIND_NAMES[a.kind]!, url: storage.publicUrl(used[0]!.blob.storageKey), where });
     }
     return out;
   }

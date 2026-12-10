@@ -237,4 +237,17 @@ describe("AI 翻译作品内容 e2e(ADR-074 第 2 期)", () => {
     const pub = await app.inject({ method: "POST", url: api("/publish"), headers: creator, payload: { idempotencyKey: randomUUID() } });
     expect(pub.statusCode, pub.body).toBeLessThan(300);
   });
+
+  it("翻译页点名重译:人写的也重译成 AI 未校对;不存在的条目 400;一次最多 40 条", async () => {
+    const title = l10nKey.shot(deck, "title");
+    const bad = await app.inject({ method: "POST", url: api("/localizations/en/ai"), headers: creator, payload: { keys: ["shot/nope/title"] } });
+    expect(bad.statusCode).toBe(400);
+    const many = await app.inject({ method: "POST", url: api("/localizations/en/ai"), headers: creator, payload: { keys: Array.from({ length: 41 }, (_v, i) => `k${i}`) } });
+    expect(many.statusCode).toBe(400);
+    const r = await app.inject({ method: "POST", url: api("/localizations/en/ai"), headers: creator, payload: { keys: [title] } });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(LocalizationAiResultSchema.parse(r.json())).toMatchObject({ phase: "text", translated: 1 });
+    expect(lastUser).toContain('"text":"灯下重逢"');
+    expect(await valueOf(title)).toMatchObject({ value: "EN:灯下重逢", status: "done", origin: "ai", reviewed: false });
+  });
 });

@@ -24,6 +24,7 @@ import {
   type VariableDecl,
 } from "./types";
 import { validateProject } from "./validate";
+import { CONTENT_LANGS, LANG_CODE_RE, LOCALIZATION_KIND_VALUES, ProjectLanguages, type LocalizationKind } from "./localization";
 
 export const SCRIPT_FORMAT = "actiwave.script";
 export const SCRIPT_VERSION = 1;
@@ -48,6 +49,24 @@ export interface ScriptProjectInfo {
   selection?: { prompt?: string; candidates: Array<{ character: string; storyline: string; intro?: string }> };
   /** 章节(ADR-064):评语说话人与条件里的实体写名称,同回响 */
   chapters?: Chapter[];
+  /** 作品的语言设置(ADR-074) */
+  languages?: ProjectLanguages;
+}
+
+/**
+ * 译文与素材语言版本(ADR-074),同 c_localizations 的一行。key 里的实体、分镜、章节写 id(导出时文件里都带 id);
+ * 素材条目的两头资产不属于目标作品时去掉并警告。
+ */
+export interface ScriptLocalization {
+  lang: string;
+  key: string;
+  kind: LocalizationKind;
+  value: string;
+  /** 照哪句原文译的(原文改了就标「原文已改」) */
+  source?: string | null;
+  speech?: boolean;
+  origin?: "human" | "ai";
+  reviewed?: boolean;
 }
 
 export interface ScriptStoryline {
@@ -68,6 +87,8 @@ export interface ScriptFile {
   codex: EntityCard[];
   storylines: ScriptStoryline[];
   shots: Shot[];
+  /** 译文(ADR-074);旧文件没有这一段 */
+  localizations?: ScriptLocalization[];
 }
 
 export interface ScriptIssue {
@@ -158,6 +179,7 @@ export interface ScriptSource {
   codex: EntityCard[];
   storylines: ScriptStoryline[];
   shots: Shot[];
+  localizations?: ScriptLocalization[];
 }
 
 /** 导出:实体引用改写成名称(名称重复的保留 id),其余原样 */
@@ -186,6 +208,7 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
     codex: source.codex.map((c) => (c.player?.related ? { ...c, player: { ...c.player, related: c.player.related.map(toName) } } : c)),
     storylines: mapped.storylines,
     shots: mapped.shots,
+    ...(source.localizations?.length ? { localizations: source.localizations } : {}),
   };
 }
 
@@ -212,10 +235,26 @@ const Envelope = z.object({
       .object({ prompt: z.string().optional(), candidates: z.array(Rec) })
       .optional(),
     chapters: z.array(Rec).optional(),
+    languages: z.unknown().optional(),
   }),
   codex: z.array(Rec).default([]),
   storylines: z.array(Rec).default([]),
   shots: z.array(Rec).default([]),
+  localizations: z
+    .array(
+      z.object({
+        lang: z.string().regex(LANG_CODE_RE, "语言代码格式不对(如 zh、en)"),
+        key: z.string().min(1).max(300),
+        kind: z.enum(LOCALIZATION_KIND_VALUES).default("text"),
+        value: z.string().min(1).max(6000),
+        source: z.string().max(6000).nullable().optional(),
+        speech: z.boolean().optional(),
+        origin: z.enum(["human", "ai"]).optional(),
+        reviewed: z.boolean().optional(),
+      }),
+    )
+    .max(50_000)
+    .optional(),
 });
 
 export interface ScriptImportOptions {
@@ -231,6 +270,8 @@ export type ScriptImportResult =
       project: Project;
       info: ScriptProjectInfo;
       storylines: ScriptStoryline[];
+      /** 文件里有译文段时给出(可能为空数组);没有这一段为 undefined,覆盖导入时保留作品原有译文 */
+      localizations?: ScriptLocalization[];
       warnings: ScriptIssue[];
     }
   | { ok: false; issues: ScriptIssue[] };
@@ -413,6 +454,24 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   delete info.chapters;
   if (info.coverAssetId && !keep({ assetId: info.coverAssetId }, "project.coverAssetId")) delete info.coverAssetId;
   if (info.titleImageAssetId && !keep({ assetId: info.titleImageAssetId }, "project.titleImageAssetId")) delete info.titleImageAssetId;
+  // 语言设置与译文(ADR-074):语言设置不合规则整段丢掉并警告;素材条目的资产不属于目标作品就去掉
+  if (file.project.languages !== undefined) {
+    const langs = ProjectLanguages.safeParse(file.project.languages);
+    const supported = (l: string) => (CONTENT_LANGS as readonly string[]).includes(l);
+    if (!langs.success || !supported(langs.data.source)) {
+      delete info.languages;
+      warnings.push({ path: "project.languages", message: "语言设置格式不对,已忽略" });
+    } else {
+      const targets = langs.data.targets.filter((t) => supported(t.lang) && t.lang !== langs.data.source);
+      if (targets.length < langs.data.targets.length) warnings.push({ path: "project.languages", message: "有暂不支持的语言,已去掉" });
+      info.languages = { source: langs.data.source, targets };
+    }
+  }
+  const localizations = file.localizations?.filter((l, i) => {
+    if (l.kind !== "media") return true;
+    const asset = l.key.startsWith("asset/") ? l.key.slice("asset/".length) : "";
+    return keep({ assetId: asset }, `localizations[${i}].key`) && keep({ assetId: l.value }, `localizations[${i}].value`);
+  });
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -476,6 +535,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       ...((storylines[i] as { layout?: unknown }).layout !== undefined ? { layout: (storylines[i] as { layout?: unknown }).layout } : {}),
       ...(backdrops[i] ? { backdrop: backdrops[i] } : {}),
     })),
+    ...(localizations ? { localizations: localizations as ScriptLocalization[] } : {}),
     warnings,
   };
 }

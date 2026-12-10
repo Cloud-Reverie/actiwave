@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put } from "@nestjs/common";
 import { z } from "zod";
-import { LocalizationSaveSchema, type LocalizationAiResult, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
+import { LocalizationAiRequestSchema, LocalizationSaveSchema, type LocalizationAiRequest, type LocalizationAiResult, type LocalizationSaveInput, type LocalizationSaveResult, type LocalizationView } from "@actiwave/api";
 import { LangCode } from "@actiwave/dsl";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -40,7 +40,8 @@ export class LocalizationsController {
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("lang", new ZodValidationPipe(LangCode)) lang: string,
+    @Body(new ZodValidationPipe(LocalizationAiRequestSchema.default({}))) input: LocalizationAiRequest,
   ): Promise<LocalizationAiResult> {
-    return this.localizations.aiTranslate(user, id, lang);
+    return this.localizations.aiTranslate(user, id, lang, input?.keys);
   }
 }

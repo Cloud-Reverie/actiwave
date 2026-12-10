@@ -211,6 +211,34 @@ describe("作品内容多语言 e2e(ADR-074)", () => {
     expect(r.json().message).toContain("原文语言不能改");
   });
 
+  it("翻译页视图:原文已改带出旧原文;不再对应条目的旧译文列为无主译文,可删;素材清单列出封面", async () => {
+    const view = (await app.inject({ method: "GET", url: api("/localizations/en"), headers: creator })).json() as {
+      units: Array<{ key: string; status: string; was?: string }>;
+      orphans: Array<{ key: string; value: string; source: string | null }>;
+      assets: Array<{ assetId: string; kind: string; url: string | null; where: string[] }>;
+    };
+    expect(view.units.find((u) => u.key === l10nKey.narration(s2, "beat_c"))).toMatchObject({ status: "stale", was: "天亮了" });
+    expect(view.units.find((u) => u.key === l10nKey.narration(s1, "beat_a"))!.was).toBeUndefined();
+    // 「让一让！」那行改成了「让开！」又挪了位置:旧译文没人认领
+    expect(view.orphans).toEqual([{ key: l10nKey.line(s1, "beat_b", 1), value: "EN:让一让！", source: "让一让！" }]);
+    expect(view.assets).toEqual([expect.objectContaining({ assetId: cover, kind: "image", where: ["封面"] })]);
+    expect(view.assets[0]!.url).toBeTruthy();
+    // 照旧原文译的(译文表格导入):仍是原文已改;不带 source 存 = 照当前原文
+    expect((await saveEn([{ key: l10nKey.narration(s2, "beat_c"), value: "Dawn is near.", source: "天亮了" }])).statusCode).toBe(200);
+    expect((await getEn()).units.find((u) => u.key === l10nKey.narration(s2, "beat_c"))).toMatchObject({ status: "stale", value: "Dawn is near." });
+    expect((await saveEn([{ key: l10nKey.narration(s2, "beat_c"), value: "Dawn is near." }])).statusCode).toBe(200);
+    expect((await getEn()).units.find((u) => u.key === l10nKey.narration(s2, "beat_c"))).toMatchObject({ status: "done" });
+    // 无主译文一键清掉
+    const clean = await saveEn(view.orphans.map((o) => ({ key: o.key, value: null })));
+    expect(clean.json()).toMatchObject({ removed: 1 });
+    expect(((await app.inject({ method: "GET", url: api("/localizations/en"), headers: creator })).json() as { orphans: unknown[] }).orphans).toEqual([]);
+    // 挪下去的「你来了。」在新位置确认:旧位置的那条删掉,新插进来的第 0 行仍是没译(不会把「你来了」当原文已改显示)
+    expect((await saveEn([{ key: l10nKey.line(s1, "beat_b", 1), value: "EN:你来了。" }])).json()).toMatchObject({ removed: 1 });
+    const after = new Map((await getEn()).units.map((u) => [u.key, u]));
+    expect(after.get(l10nKey.line(s1, "beat_b", 0))).toMatchObject({ status: "missing", value: null });
+    expect(after.get(l10nKey.line(s1, "beat_b", 1))).toMatchObject({ status: "done", value: "EN:你来了。" });
+  });
+
   it("改编:译文复制过去,条目位置换成新作品的 id,素材语言版本换成复制出的资产", async () => {
     await db.update(cProjects).set({ allowRemix: true }).where(eq(cProjects.id, projectId));
     const other = await register("l10nremix");
@@ -226,5 +254,41 @@ describe("作品内容多语言 e2e(ADR-074)", () => {
     expect(en.meta.coverUrl).not.toBe(play.meta.coverUrl);
     const shot = Object.values(en.shots).find((s) => s.beats[0]?.narration?.startsWith("EN:"))!;
     expect(shot.beats[0]!.narration).toBe("EN:Palace Gate 外，Lin Zhao 等在灯下");
+  });
+
+  it("剧本文件:语言设置与译文随文件往返;新建作品去掉素材语言版本;覆盖导入整体替换译文,旧文件不动译文", async () => {
+    const exported = await app.inject({ method: "GET", url: api("/script"), headers: creator });
+    expect(exported.statusCode, exported.body).toBe(200);
+    const file = exported.json();
+    expect(file.project.languages).toEqual({ source: "zh", targets: [{ lang: "en", live: true }] });
+    expect(file.localizations).toEqual(expect.arrayContaining([expect.objectContaining({ lang: "en", key: l10nKey.workTitle, value: "Lantern Night", origin: "human", reviewed: true })]));
+    expect(file.localizations.some((l: { kind: string }) => l.kind === "media")).toBe(true);
+
+    const created = await app.inject({ method: "POST", url: "/api/creator/projects/import", headers: creator, payload: { script: file } });
+    expect(created.statusCode, created.body).toBe(201);
+    const newId = created.json().id as string;
+    expect(created.json().warnings).toEqual(expect.arrayContaining([expect.objectContaining({ path: expect.stringMatching(/^localizations\[\d+\]\.key$/) })]));
+    const copy = await db.select().from(cLocalizations).where(eq(cLocalizations.projectId, newId));
+    expect(copy.length).toBe(file.localizations.length - 1);
+    expect(copy.some((r) => r.kind === "media")).toBe(false);
+    const detail = (await app.inject({ method: "GET", url: api("", newId), headers: creator })).json();
+    expect(detail.languages).toEqual({ source: "zh", targets: [{ lang: "en", live: true }] });
+    const play = localizeBundle((await app.inject({ method: "GET", url: api("/playdata", newId), headers: creator })).json(), "en");
+    expect(play.meta.title).toBe("Lantern Night");
+
+    // 覆盖导入:文件里只留作品标题的译文 → 其余译文删掉
+    const revision = () => app.inject({ method: "GET", url: api(""), headers: creator }).then((r) => r.json().revision as number);
+    const trimmed = { ...file, localizations: file.localizations.filter((l: { key: string }) => l.key === l10nKey.workTitle) };
+    const over = await app.inject({ method: "PUT", url: api("/script"), headers: creator, payload: { script: trimmed, baseRevision: await revision() } });
+    expect(over.statusCode, over.body).toBe(200);
+    expect((await db.select().from(cLocalizations).where(eq(cLocalizations.projectId, projectId))).map((r) => r.key)).toEqual([l10nKey.workTitle]);
+    // 旧文件(没有语言与译文段)覆盖导入:语言设置与译文都保留
+    const { localizations: _l, ...old } = trimmed;
+    const { languages: _langs, ...legacyProject } = old.project;
+    const legacy = { ...old, project: legacyProject };
+    const again = await app.inject({ method: "PUT", url: api("/script"), headers: creator, payload: { script: legacy, baseRevision: await revision() } });
+    expect(again.statusCode, again.body).toBe(200);
+    expect((await db.select().from(cLocalizations).where(eq(cLocalizations.projectId, projectId))).length).toBe(1);
+    expect((await app.inject({ method: "GET", url: api(""), headers: creator })).json().languages.targets).toEqual([{ lang: "en", live: true }]);
   });
 });

@@ -332,4 +332,46 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     if (r.ok) return;
     expect(r.issues[0]!.message).toContain("有多个实体叫「尼摩」");
   });
+
+  it("语言设置与译文(ADR-074)随剧本往返;素材版本的资产不属于目标作品时去掉;旧文件没有译文段", () => {
+    const src = sample();
+    const base = fileOf(src);
+    expect(base.localizations).toBeUndefined();
+    const old = importScript(JSON.parse(JSON.stringify(base)));
+    expect(old.ok && old.localizations).toBeUndefined();
+
+    const file = JSON.parse(
+      JSON.stringify({
+        ...base,
+        project: { ...base.project, languages: { source: "zh", targets: [{ lang: "en", live: true }, { lang: "fr", live: false }] } },
+        localizations: [
+          { lang: "en", key: "entity/nemo/name", kind: "text", value: "Nemo", source: "尼摩", origin: "ai", reviewed: false },
+          { lang: "en", key: "asset/a-1", kind: "media", value: "a-2" },
+          { lang: "en", key: "asset/a-1", kind: "media", value: "a-9" },
+        ],
+      }),
+    );
+    const r = importScript(file, { knownAssetIds: new Set(["a-1", "a-2", "v-1"]) });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.info.languages).toEqual({ source: "zh", targets: [{ lang: "en", live: true }] });
+    expect(r.localizations).toEqual([
+      { lang: "en", key: "entity/nemo/name", kind: "text", value: "Nemo", source: "尼摩", origin: "ai", reviewed: false },
+      { lang: "en", key: "asset/a-1", kind: "media", value: "a-2" },
+    ]);
+    expect(r.warnings).toEqual([
+      { path: "project.languages", message: "有暂不支持的语言,已去掉" },
+      { path: "localizations[2].value", message: "资产 a-9 不在这个作品里,已去掉引用" },
+    ]);
+
+    const bad = JSON.parse(JSON.stringify(file));
+    bad.project.languages = { source: 1 };
+    const b = importScript(bad);
+    expect(b.ok && b.info.languages).toBeUndefined();
+    expect(b.ok && b.warnings).toContainEqual({ path: "project.languages", message: "语言设置格式不对,已忽略" });
+
+    const wrong = JSON.parse(JSON.stringify(file));
+    wrong.localizations[0].lang = "English";
+    expect(importScript(wrong)).toMatchObject({ ok: false });
+  });
 });
