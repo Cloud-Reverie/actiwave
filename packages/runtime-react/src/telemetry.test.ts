@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineCommand } from "@actiwave/runtime-core";
-import { telemetryOfStep } from "./telemetry";
+import { telemetryOfStep, withContentLang } from "./telemetry";
 
 const beat = (shot: string, beatIndex: number) => ({ type: "RENDER_BEAT", shot, beatIndex, sprites: [], narration: "", dialogue: [] }) as unknown as EngineCommand;
 
@@ -20,5 +20,18 @@ describe("telemetryOfStep", () => {
 
   it("没有停留时长时不带 ms", () => {
     expect(telemetryOfStep({ type: "SELECT_OPTION", optionId: "o1" }, [])).toEqual([{ type: "choice", key: "o1" }]);
+  });
+});
+
+describe("埋点记语言(ADR-074 第 5 期)", () => {
+  it("有内容语言时每条事件带上", () => {
+    expect(withContentLang([{ type: "start", key: "new" }, { type: "shot", key: "s1" }], "en")).toEqual([
+      { type: "start", key: "new", lang: "en" },
+      { type: "shot", key: "s1", lang: "en" },
+    ]);
+  });
+
+  it("作品只有原文时不带", () => {
+    expect(withContentLang([{ type: "ending", key: "s9" }], undefined)).toEqual([{ type: "ending", key: "s9" }]);
   });
 });

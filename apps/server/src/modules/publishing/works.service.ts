@@ -8,7 +8,7 @@ import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
 import { storage } from '../../infra/storage';
-import type { WorksListQuery, RemixSource, WorkDownload, WorkManifest, WorksDetail, WorksListItem } from '@actiwave/api';
+import type { WorksListQuery, RemixSource, WorkDownload, WorkListingLocale, WorkManifest, WorksDetail, WorksListItem } from '@actiwave/api';
 import type { FileManifestEntry } from '@actiwave/db';
 import { normalizeCodexLabels, type PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -21,6 +21,41 @@ function remixTheme(raw: unknown): ThemeSpec | null {
   const theme = normalizeTheme(raw);
   return theme.source === 'preset' ? theme : ownTheme(theme, themeIdFrom(randomUUID()));
 }
+/** 发布包每种语言的叠加层(只认对象,旧包与只有原文的作品为空) */
+const bundleLocales = sql`(case when jsonb_typeof(${cProjectVersions.bundle}->'locales') = 'object' then ${cProjectVersions.bundle}->'locales' else '{}'::jsonb end)`;
+const localeOps = sql`(case when jsonb_typeof(l.value->'ops') = 'array' then l.value->'ops' else '[]'::jsonb end)`;
+/** 作品库三项在叠加层里的路径(ADR-074 第 5 期):标题、简介、封面 */
+const LISTING_PATHS = sql`('["meta","title"]'::jsonb, '["meta","synopsis"]'::jsonb, '["meta","coverUrl"]'::jsonb)`;
+/** 每种语言改到这三项的那几条叠加:{ 语言: [[路径, 值] | [路径]] } */
+const listingOps = sql<Record<string, unknown> | null>`(select jsonb_object_agg(l.key, (select coalesce(jsonb_agg(op), '[]'::jsonb) from jsonb_array_elements(${localeOps}) op where op->0 in ${LISTING_PATHS})) from jsonb_each(${bundleLocales}) l)`;
+/** 任一语言的标题包含搜索词 */
+const localizedTitleMatches = (q: string) => sql`exists (select 1 from jsonb_each(${bundleLocales}) l, jsonb_array_elements(${localeOps}) op where op->0 = '["meta","title"]'::jsonb and position(lower(${q}) in lower(op->>1)) > 0)`;
+
+/** 叠加层里的三项 → 每种语言的作品库条目(没换的项不出现) */
+export function listingLocales(raw: unknown): Record<string, WorkListingLocale> {
+  const out: Record<string, WorkListingLocale> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [lang, ops] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(ops)) continue;
+    const entry: WorkListingLocale = {};
+    for (const op of ops) {
+      if (!Array.isArray(op) || !Array.isArray(op[0])) continue;
+      const field = op[0][1], value = op.length > 1 && typeof op[1] === 'string' ? op[1] : null;
+      if (field === 'title') { if (value) entry.title = value; }
+      else if (field === 'synopsis') entry.synopsis = value;
+      else if (field === 'coverUrl') entry.coverUrl = value;
+    }
+    out[lang] = entry;
+  }
+  return out;
+}
+function listingLanguages(raw: unknown): WorksListItem['languages'] {
+  if (!raw || typeof raw !== 'object') return null;
+  const { source, available } = raw as { source?: unknown; available?: unknown };
+  if (typeof source !== 'string' || !Array.isArray(available) || !available.every(a => typeof a === 'string')) return null;
+  return { source, available: available as string[] };
+}
+
 const publicFields = {
   id: cProjects.id, ownerId: cProjects.ownerId, authorNickname: users.nickname, allowRemix: cProjects.allowRemix,
   status: cProjects.status, visibility: cProjects.visibility, remixSource: cProjects.remixSource,
@@ -30,6 +65,8 @@ const publicFields = {
   premise: sql<string>`coalesce(${cProjectVersions.sourceSnapshot}->'project'->>'premise', '')`,
   coverUrl: sql<string | null>`${cProjectVersions.bundle}->'meta'->>'coverUrl'`,
   hasSource: sql<boolean>`${cProjectVersions.sourceSnapshot} is not null`,
+  languages: sql<unknown>`${cProjectVersions.bundle}->'languages'`,
+  listingOps,
 };
 @Injectable()
 export class WorksService {
@@ -42,13 +79,14 @@ export class WorksService {
     const offset = query.cursor ? Number.parseInt(query.cursor, 36) : 0;
     if (!Number.isFinite(offset) || offset < 0) throw new BadRequestException('游标不合法');
     const rows = await this.publicQuery().where(and(eq(cProjects.status, 'published'), eq(cProjects.visibility, 'public'), query.authorId ? eq(cProjects.ownerId, query.authorId) : undefined,
-      query.q ? sql`position(lower(${query.q}) in lower(${publicFields.title})) > 0` : undefined,
+      query.q ? sql`(position(lower(${query.q}) in lower(${publicFields.title})) > 0 or ${localizedTitleMatches(query.q)})` : undefined,
       query.remixable === undefined ? undefined : query.remixable ? and(eq(cProjects.allowRemix,true),sql`${cProjectVersions.sourceSnapshot} is not null`) : sql`(${cProjects.allowRemix} = false or ${cProjectVersions.sourceSnapshot} is null)`))
       .orderBy(desc(cProjectVersions.publishedAt),desc(cProjects.id)).limit(query.limit + 1).offset(offset);
     const page = rows.slice(0, query.limit), downloads = await this.resolveDownloads(page.map(r => r.id));
     return { items: page.map(r => ({ id: r.id, title: r.title, synopsis: r.synopsis, coverUrl: r.coverUrl,
       author: { id: r.ownerId, nickname: r.authorNickname }, latestVersion: r.version, publishedAt: r.publishedAt.toISOString(),
-      downloads: downloads.get(r.id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null })),
+      downloads: downloads.get(r.id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null,
+      languages: listingLanguages(r.languages), locales: listingLocales(r.listingOps) })),
       nextCursor: rows.length > query.limit ? (offset + query.limit).toString(36) : null };
   }
   async workDetail(id: string): Promise<WorksDetail> {
@@ -56,7 +94,8 @@ export class WorksService {
     if (!r || r.status !== 'published' || r.visibility === 'private') throw new NotFoundException('作品不存在或未公开');
     return { id: r.id, title: r.title, synopsis: r.synopsis, premise: r.premise, coverUrl: r.coverUrl,
       author: { id: r.ownerId, nickname: r.authorNickname }, latestVersion: r.version, publishedAt: r.publishedAt.toISOString(),
-      downloads: (await this.resolveDownloads([id])).get(id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null };
+      downloads: (await this.resolveDownloads([id])).get(id) ?? [], remixable: r.allowRemix && r.hasSource, remixSource: r.remixSource as RemixSource | null,
+      languages: listingLanguages(r.languages), locales: listingLocales(r.listingOps) };
   }
   async workBundle(id: string, version: string): Promise<{ version: number; bundle: PlayBundle }> {
     const [project] = await db.select().from(cProjects).where(eq(cProjects.id, id));

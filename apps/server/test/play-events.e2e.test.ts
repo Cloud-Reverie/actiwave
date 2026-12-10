@@ -82,13 +82,21 @@ afterAll(async () => {
 });
 
 describe("游玩埋点上报(e2e,ADR-062)", () => {
-  it("已发布作品:匿名上报写入,只存作品、版本、类型、参数、时长、端与会话", async () => {
+  it("已发布作品:匿名上报写入,只存作品、版本、类型、参数、时长、端、语言与会话", async () => {
     const r = await post(publishedId, batch());
     expect(r.statusCode).toBe(204);
     const rows = await pg`select * from c_play_events where project_id = ${publishedId} order by id`;
     expect(rows.map((x) => [x.type, x.key, x.ms])).toEqual([["start", "new", null], ["shot", "s1", null], ["choice", "o1", 4200]]);
-    expect(rows[0]).toMatchObject({ version: 1, platform: "web", session });
-    expect(Object.keys(rows[0]!).sort()).toEqual(["created_at", "id", "key", "ms", "platform", "project_id", "session", "type", "version"]);
+    expect(rows[0]).toMatchObject({ version: 1, platform: "web", session, lang: "" });
+    expect(Object.keys(rows[0]!).sort()).toEqual(["created_at", "id", "key", "lang", "ms", "platform", "project_id", "session", "type", "version"]);
+  });
+
+  it("事件带当时的内容语言就记下(ADR-074 第 5 期);语言代码不合法 400", async () => {
+    const r = await post(publishedId, batch({ events: [{ type: "start", key: "new", lang: "en" }, { type: "shot", key: "s1", lang: "en-US" }, { type: "load", ms: 900 }] }));
+    expect(r.statusCode).toBe(204);
+    const rows = await pg`select type, lang from c_play_events where project_id = ${publishedId} order by id`;
+    expect(rows.map((x) => [x.type, x.lang])).toEqual([["start", "en"], ["shot", "en-US"], ["load", ""]]);
+    expect((await post(publishedId, batch({ events: [{ type: "shot", key: "s1", lang: "English" }] }))).statusCode).toBe(400);
   });
 
   it("带登录令牌也不记账号(表里没有账号列)", async () => {
@@ -127,9 +135,9 @@ describe("游玩埋点上报(e2e,ADR-062)", () => {
 
 describe("埋点聚合与清理(ADR-062)", () => {
   const at = (iso: string) => new Date(iso);
-  async function seed(createdAt: string, type: string, key: string, sessionId: string, ms: number | null = null) {
-    await pg`insert into c_play_events (project_id, version, type, key, ms, platform, session, created_at)
-             values (${publishedId}, 1, ${type}, ${key}, ${ms}, 'web', ${sessionId}, ${createdAt})`;
+  async function seed(createdAt: string, type: string, key: string, sessionId: string, ms: number | null = null, lang = "") {
+    await pg`insert into c_play_events (project_id, version, type, key, ms, platform, lang, session, created_at)
+             values (${publishedId}, 1, ${type}, ${key}, ${ms}, 'web', ${lang}, ${sessionId}, ${createdAt})`;
   }
 
   it("按 UTC 天聚合事件数、去重会话、时长;当天不算;重复执行结果相同", async () => {
@@ -149,6 +157,15 @@ describe("埋点聚合与清理(ADR-062)", () => {
       { day: "2026-11-25", type: "start", key: "new", events: 3, sessions: 2, ms_sum: 0, ms_count: 0 },
       { day: "2026-11-26", type: "ending", key: "e1", events: 1, sessions: 1, ms_sum: 0, ms_count: 0 },
     ]);
+  });
+
+  it("按内容语言分开聚合(ADR-074 第 5 期)", async () => {
+    await seed("2026-11-25T01:00:00Z", "start", "new", "sa", null, "zh");
+    await seed("2026-11-25T02:00:00Z", "start", "new", "sb", null, "en");
+    await seed("2026-11-25T03:00:00Z", "start", "new", "sc", null, "en");
+    await rollupPlayEvents(drizzleDb, { now: at("2026-11-27T08:00:00Z") });
+    const rows = await pg`select lang, events, sessions from c_play_daily order by lang`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([{ lang: "en", events: 2, sessions: 2 }, { lang: "zh", events: 1, sessions: 1 }]);
   });
 
   it("超过保留期的原始事件被删除,聚合保留", async () => {

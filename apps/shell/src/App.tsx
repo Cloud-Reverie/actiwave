@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ActiwavePlayer, createLocalStorageSaveStorage } from "@actiwave/runtime-react";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { useCallback, useEffect, useState } from "react";
@@ -59,6 +60,10 @@ export function App() {
   }, []);
 
   const onAutoOpened = useCallback((o: OpenedWork) => void runSelfTest(o.bundle).catch(() => undefined), []);
+  // 单作品:窗口标题跟着作品显示的语言走(ADR-074 第 5 期;启动时 Rust 先用原文标题)
+  const onTitleChange = useCallback((title: string) => {
+    if (inTauri) void getCurrentWindow().setTitle(title).catch(() => undefined);
+  }, []);
 
   if (error) return <Center>出错:{error}</Center>;
   if (!info) return null;
@@ -72,6 +77,7 @@ export function App() {
         bundle={opened.bundle}
         locale={resolveLocale()}
         saveStorage={createLocalStorageSaveStorage(opened.projectId, `v${opened.version}`)}
+        onTitleChange={onTitleChange}
       />
       {/* 诊断面板是开发与排障工具：只在自检模式（AW_SELFTEST=1 或数据目录有 selftest 文件）与浏览器预览里出现，玩家看不到 */}
       {info.selftest || info.platform === "browser" ? (

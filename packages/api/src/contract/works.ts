@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { PlayBundle } from "@actiwave/runtime-core";
+import { LangCode } from "@actiwave/dsl";
+import { pickContentLang, type PlayBundle } from "@actiwave/runtime-core";
 import { EXPORT_TARGET_VALUES, PLAY_EVENT_TYPE_VALUES, PLAY_PLATFORM_VALUES } from "@actiwave/db/enums";
 import { defineEndpoint, type EndpointDef } from "./common";
 
@@ -32,6 +33,17 @@ export const RemixSourceSchema = z.object({
 });
 export type RemixSource = z.infer<typeof RemixSourceSchema>;
 
+/** 一种语言的作品库条目文字与封面(ADR-074 第 5 期):取自发布包这种语言的叠加层,没换的项不出现(用原文的) */
+export const WorkListingLocaleSchema = z.object({
+  title: z.string().optional(),
+  synopsis: z.string().nullable().optional(),
+  coverUrl: z.string().nullable().optional(),
+});
+export type WorkListingLocale = z.infer<typeof WorkListingLocaleSchema>;
+
+/** 作品提供的语言:原文语言与对玩家开放的语言(原文在前),同发布包 languages */
+export const WorkLanguagesSchema = z.object({ source: z.string(), available: z.array(z.string()) });
+
 export const WorksListItemSchema = z.object({
   id: z.uuid(),
   title: z.string(),
@@ -45,8 +57,30 @@ export const WorksListItemSchema = z.object({
   remixable: z.boolean(),
   /** 改编来源(本作品是改编品时非空;封面角标「改编自《…》—— @昵称」) */
   remixSource: RemixSourceSchema.nullable(),
+  /**
+   * 作品提供的语言(ADR-074);只有原文的作品与旧版本为 null。title / synopsis / coverUrl 是原文的。
+   * 解析时缺省补上:新 App 连到还没部署这两项的服务端也能用
+   */
+  languages: WorkLanguagesSchema.nullable().default(null),
+  /** 原文之外每种对玩家开放的语言的标题、简介、封面;App 作品库按 App 语言取(workListingIn) */
+  locales: z.record(z.string(), WorkListingLocaleSchema).default({}),
 });
 export type WorksListItem = z.infer<typeof WorksListItemSchema>;
+
+/** 作品库条目在某种界面语言下显示的标题、简介、封面:语言按播放器同一条回退链挑(en-US → en → 原文) */
+export function workListingIn(
+  work: Pick<WorksListItem, "title" | "synopsis" | "coverUrl" | "languages" | "locales">,
+  wanted: string | null | undefined,
+): { lang: string | undefined; title: string; synopsis: string | null; coverUrl: string | null } {
+  const lang = pickContentLang(work.languages ?? undefined, wanted);
+  const l = lang && lang !== work.languages?.source ? work.locales[lang] : undefined;
+  return {
+    lang,
+    title: l?.title?.trim() || work.title,
+    synopsis: l && l.synopsis !== undefined ? l.synopsis : work.synopsis,
+    coverUrl: l?.coverUrl ?? work.coverUrl,
+  };
+}
 
 export const WorksDetailSchema = WorksListItemSchema.extend({
   premise: z.string(),
@@ -174,6 +208,8 @@ export const PlayEventSchema = z.object({
   type: PlayEventTypeSchema,
   key: z.string().max(80).optional(),
   ms: z.number().int().min(0).max(3_600_000).optional(),
+  /** 当时显示的内容语言(ADR-074 第 5 期);作品只有原文或宿主自己记的事件(首屏加载)不带 */
+  lang: LangCode.max(35).optional(),
 });
 export type PlayEvent = z.infer<typeof PlayEventSchema>;
 

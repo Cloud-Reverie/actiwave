@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@actiwave/api/client";
-import type { BlockedUser, PublicUser, ReportReason, WorksListItem } from "@actiwave/api";
+import { workListingIn, type BlockedUser, type PublicUser, type ReportReason, type WorksListItem } from "@actiwave/api";
 import { ActiwavePlayer } from "@actiwave/runtime-react";
 import "./app.css";
 import { errorText } from "./errors";
@@ -146,7 +146,7 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
     );
   }
 
-  const common = { t, localById, progress, startDownload, play };
+  const common = { t, locale, localById, progress, startDownload, play };
 
   return (
     <div className="aw-app">
@@ -238,13 +238,15 @@ export function LibraryApp({ autoWork, onAutoOpened }: { autoWork?: string; onAu
 
 interface CommonProps {
   t: Strings;
+  /** App 界面语言:作品的标题、简介、封面按它挑作品提供的语言(ADR-074 第 5 期) */
+  locale: Locale;
   localById: Map<string, LocalWork>;
   progress: Record<string, DownloadProgress | "failed">;
   startDownload: (id: string) => void;
   play: (id: string) => void;
 }
 
-function Discover({ t, works, loading, error, onRetry, onOpen, localById }: CommonProps & {
+function Discover({ t, locale, works, loading, error, onRetry, onOpen, localById }: CommonProps & {
   works: WorksListItem[];
   loading: boolean;
   error: boolean;
@@ -266,11 +268,12 @@ function Discover({ t, works, loading, error, onRetry, onOpen, localById }: Comm
       <div className="aw-grid">
         {works.map((w) => {
           const mine = localById.get(w.id);
+          const shown = workListingIn(w, locale);
           return (
             <button key={w.id} className="aw-card" onClick={() => onOpen(w)}>
-              {w.coverUrl ? <img className="aw-cover" src={absolute(w.coverUrl)} alt="" loading="lazy" /> : <div className="aw-cover" />}
-              <div className="aw-card-title">
-                {w.title}
+              {shown.coverUrl ? <img className="aw-cover" src={absolute(shown.coverUrl)} alt="" loading="lazy" /> : <div className="aw-cover" />}
+              <div className="aw-card-title" lang={shown.lang}>
+                {shown.title}
                 {mine && (mine.version < w.latestVersion ? <span className="aw-badge">{t.updateAvailable}</span> : <span className="aw-badge">{t.downloaded}</span>)}
               </div>
               <div className="aw-card-sub">{w.author.nickname}</div>
@@ -331,7 +334,8 @@ function Detail(props: CommonProps & {
   onDelete: (id: string) => void;
   onBlockChanged: () => void;
 }) {
-  const { t, work, me, blocked, onBack, onDelete, onBlockChanged, localById } = props;
+  const { t, locale, work, me, blocked, onBack, onDelete, onBlockChanged, localById } = props;
+  const shown = workListingIn(work, locale);
   const [size, setSize] = useState<number | null>(null);
   const [reporting, setReporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -359,13 +363,17 @@ function Detail(props: CommonProps & {
         </button>
       </header>
       <main className="aw-body aw-detail">
-        {work.coverUrl ? <img className="aw-detail-cover" src={absolute(work.coverUrl)} alt="" /> : null}
-        <h2>{work.title}</h2>
+        {shown.coverUrl ? <img className="aw-detail-cover" src={absolute(shown.coverUrl)} alt="" /> : null}
+        <h2 lang={shown.lang}>{shown.title}</h2>
         <div className="aw-meta">
           {t.by} {work.author.nickname} · {t.version} {work.latestVersion}
           {size != null ? ` · ${t.size} ${formatBytes(size)}` : ""}
         </div>
-        {work.synopsis && <p className="aw-synopsis">{work.synopsis}</p>}
+        {shown.synopsis && (
+          <p className="aw-synopsis" lang={shown.lang}>
+            {shown.synopsis}
+          </p>
+        )}
         <div className="aw-actions">
           <DownloadButton {...props} id={work.id} latestVersion={work.latestVersion} />
           {mine && (
@@ -477,7 +485,7 @@ function Library(props: CommonProps & {
   onCancel: (id: string) => void;
   onOpen: (w: WorksListItem) => void;
 }) {
-  const { t, me, lang, onLang, onAuth, onLogout, onDeleted, onBlocked, onDelete, onOpen, localById, remote } = props;
+  const { t, locale, me, lang, onLang, onAuth, onLogout, onDeleted, onBlocked, onDelete, onOpen, localById, remote } = props;
   const local = [...localById.values()];
   const total = local.reduce((n, w) => n + w.bytes, 0);
   const remoteById = new Map(remote.map((w) => [w.id, w]));
@@ -529,12 +537,14 @@ function Library(props: CommonProps & {
         {local.length === 0 && <p className="aw-note">{t.noDownloads}</p>}
         {local.map((w) => {
           const r = remoteById.get(w.id);
+          // 联网时按 App 语言显示;离线只有下载时记下的原文标题
+          const shown = r ? workListingIn(r, locale) : null;
           return (
             <div key={w.id} className="aw-row">
-              {r?.coverUrl ? <img src={absolute(r.coverUrl)} alt="" /> : null}
+              {shown?.coverUrl ? <img src={absolute(shown.coverUrl)} alt="" /> : null}
               <div className="aw-grow" onClick={() => r && onOpen(r)}>
-                <div>
-                  {w.title}
+                <div lang={shown?.lang}>
+                  {shown?.title ?? w.title}
                   {r && w.version < r.latestVersion && <span className="aw-badge">{t.updateAvailable}</span>}
                 </div>
                 <div className="aw-card-sub">

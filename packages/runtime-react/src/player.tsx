@@ -48,7 +48,7 @@ import { ExitConfirm, SettingsScreen } from "./screens/settings";
 import { TitleScreen } from "./screens/title";
 import { usePrefs } from "./prefs";
 import { useBundleFont } from "./fonts";
-import { telemetryOfStep, type PlayTelemetryEvent } from "./telemetry";
+import { telemetryOfStep, withContentLang, type PlayTelemetryEvent } from "./telemetry";
 import { screenOfPhase, viewOf, type Screen, type View } from "./view";
 import { RecapScreen } from "./screens/recap";
 import { chapterExploration, chapterNewCodex, recapQuoteViews } from "./recap";
@@ -84,6 +84,11 @@ export interface ActiwavePlayerProps {
    * 只有网页播放页传入;草稿试玩与导出 App 不传 = 不上报。回看一幕不记。
    */
   onTelemetry?: (event: PlayTelemetryEvent) => void;
+  /**
+   * 作品名换了语言时告诉宿主(ADR-074 第 5 期):打开时一次,之后玩家切语言再来一次。
+   * 电脑端单作品 App 用它改窗口标题;其他宿主不传
+   */
+  onTitleChange?: (title: string) => void;
 }
 
 type VarValue = EngineState["vars"][string];
@@ -111,7 +116,7 @@ interface Rewatch {
   paused: { state: EngineState | null; view: View | null };
 }
 
-export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
+export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry, onTitleChange }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
   const { bundle: adopted, kit: frozenKit } = useAdoptedBundle(published);
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
@@ -157,10 +162,17 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   // 埋点(ADR-062):宿主回调放进 ref,换回调不重建下面的 callback;选择卡出现的时刻用来算停留时长
   const telemetryRef = useRef(onTelemetry);
   telemetryRef.current = onTelemetry;
+  // 事件记下当时显示的内容语言(ADR-074 第 5 期);只有原文的作品不带
+  const telemetryLang = useRef<string | undefined>(undefined);
+  telemetryLang.current = adopted.languages ? contentLang : undefined;
   const choicesShownAt = useRef<number | null>(null);
   const emit = useCallback((events: PlayTelemetryEvent[]) => {
-    for (const e of events) telemetryRef.current?.(e);
+    for (const e of withContentLang(events, telemetryLang.current)) telemetryRef.current?.(e);
   }, []);
+  const titleRef = useRef(onTitleChange);
+  titleRef.current = onTitleChange;
+  const shownTitle = bundle.meta.title;
+  useEffect(() => titleRef.current?.(shownTitle), [shownTitle]);
   /** 记一次引擎步骤;withShots=false 时只更新选择卡计时(读档、回放点续玩不算重新进入分镜) */
   const track = useCallback(
     (event: EngineEvent | null, commands: EngineCommand[], withShots = true) => {
