@@ -1,4 +1,11 @@
 import {
+  localizationGetEndpoint,
+  localizationSaveEndpoint,
+  LocalizationViewSchema,
+  LocalizationSaveResultSchema,
+  type LocalizationView,
+  type LocalizationSaveInput,
+  type LocalizationSaveResult,
   codexEntryDraftEndpoint,
   codexLabelsDraftEndpoint,
   endingHintDraftEndpoint,
@@ -612,6 +619,13 @@ export const api = {
     request("PUT", fillPath(creatorSelectionSaveEndpoint.path, { id }), { selection, baseRevision }).then((d) =>
       StorylinesViewSchema.parse(d),
     ),
+  // ---------- 创作端 · 作品内容多语言(ADR-074) ----------
+  /** 某种语言的全部可译条目、译文与素材语言版本 */
+  creatorLocalizations: (id: string, lang: string): Promise<LocalizationView> =>
+    request("GET", fillPath(localizationGetEndpoint.path, { id, lang })).then((d) => LocalizationViewSchema.parse(d)),
+  /** 按条目写入或删掉译文、素材语言版本(没列出的不动) */
+  creatorSaveLocalizations: (id: string, lang: string, input: LocalizationSaveInput): Promise<LocalizationSaveResult> =>
+    request("PUT", fillPath(localizationSaveEndpoint.path, { id, lang }), input).then((d) => LocalizationSaveResultSchema.parse(d)),
   /** 草稿试玩数据(实时读库组装;校验不过 400 带 issues) */
   creatorPlaydata: (id: string): Promise<PlayBundle> =>
     request("GET", fillPath(creatorPlaydataEndpoint.path, { id })).then((d) => d as PlayBundle),

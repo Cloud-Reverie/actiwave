@@ -47,7 +47,15 @@ function GameTitle({ meta, style }: { meta: TitleScreenProps["meta"]; style: CSS
   const [broken, setBroken] = useState(false);
   const url = meta.titleImageUrl;
   const lang = scriptLang(meta.title);
-  if (!url || broken) return <h1 style={style} lang={lang}>{meta.title}</h1>;
+  const ref = useRef<HTMLHeadingElement>(null);
+  const scale = useTitleFit(ref, style.fontSize, meta.title, !url || broken);
+  if (!url || broken) {
+    return (
+      <h1 ref={ref} style={{ ...style, ...scaledFont(style.fontSize, scale) }} lang={lang}>
+        {meta.title}
+      </h1>
+    );
+  }
   return (
     <h1 style={{ ...style, lineHeight: 1, textShadow: "none" }} lang={lang}>
       <img
@@ -59,6 +67,58 @@ function GameTitle({ meta, style }: { meta: TitleScreenProps["meta"]; style: CSS
       />
     </h1>
   );
+}
+
+/** 文字标题最多占几行:更长的标题(常见于西文作品名)整体缩小字号,不把下面的菜单挤乱(P-127) */
+const TITLE_MAX_LINES = 2;
+
+function scaledFont(base: CSSProperties["fontSize"], scale: number): CSSProperties {
+  if (scale >= 1 || base === undefined) return {};
+  return { fontSize: typeof base === "number" ? base * scale : `calc(${base} * ${scale})` };
+}
+
+/**
+ * 标题按量出来的行数缩字号(最多缩到一半):放得进 TITLE_MAX_LINES 行时不改样式。
+ * 在原字号上量,二分找最大的缩放;窗口变化、网页字体载入后重量。
+ */
+function useTitleFit(ref: React.RefObject<HTMLElement | null>, base: CSSProperties["fontSize"], text: string, enabled: boolean): number {
+  const [scale, setScale] = useState(1);
+  useIsoLayoutEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el || base === undefined) return;
+    const lines = () => {
+      const cs = getComputedStyle(el);
+      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+      return Math.round(el.getBoundingClientRect().height / lh);
+    };
+    const fit = () => {
+      const inline = el.style.fontSize;
+      const at = (k: number) => {
+        el.style.fontSize = typeof base === "number" ? `${base * k}px` : `calc(${base} * ${k})`;
+        return lines();
+      };
+      let next = 1;
+      if (at(1) > TITLE_MAX_LINES) {
+        let lo = FIT_MIN;
+        let hi = 1;
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          if (at(mid) > TITLE_MAX_LINES) hi = mid;
+          else lo = mid;
+        }
+        next = Math.floor(lo * 100) / 100;
+      }
+      el.style.fontSize = inline;
+      setScale((prev) => (prev === next ? prev : next));
+    };
+    fit();
+    const parent = el.parentElement;
+    const ro = typeof ResizeObserver === "undefined" || !parent ? null : new ResizeObserver(fit);
+    if (ro && parent) ro.observe(parent);
+    void document.fonts?.ready.then(fit);
+    return () => ro?.disconnect();
+  }, [base, text, enabled]);
+  return scale;
 }
 
 /** panel（现状）：封面 + 半透明面板 + 竖排菜单 */

@@ -11,10 +11,12 @@ import {
   deserialize,
   emptyProgress,
   hasNewEndings,
+  localizeBundle,
   mergeProgress,
   newGame,
   normalizeCodexLabels,
   normalizeGallery,
+  pickContentLang,
   recordProgress,
   serialize,
   transition,
@@ -66,7 +68,9 @@ export interface ActiwavePlayerProps {
   onExit?: () => void;
   /** Optional shell branding; the runtime has no knowledge of host routes or assets. */
   branding?: ReactNode;
-  /** 界面语言(ADR-049);缺省 zh,作品内容本身不翻译 */
+  /**
+   * 界面语言(ADR-049);缺省 zh。作品提供了这种语言时内容也跟着换(ADR-074),没有时显示原文
+   */
   locale?: PlayerLocale;
   /**
    * 草稿试玩的调试层(整改计划 3.1):拿到当前引擎状态,可以直接改变量跳测。
@@ -96,10 +100,13 @@ interface Rewatch {
 
 export function ActiwavePlayer({ bundle: published, saveStorage, onExit, branding, locale, debug, onTelemetry }: ActiwavePlayerProps) {
   // 先读入发布时的皮肤快照(必须在其他 hook 之前):之后所有地方都用改指向冻结纹样包的 bundle
-  const { bundle, kit: frozenKit } = useAdoptedBundle(published);
+  const { bundle: adopted, kit: frozenKit } = useAdoptedBundle(published);
   // 玩家偏好(A8):音量、静音、界面语言;语言没设时跟随宿主传入的 locale
   const [prefs, updatePrefs] = usePrefs();
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
+  // 作品内容的语言(ADR-074):作品提供界面语言就换上那一层,否则原文;引擎拿到的就是当前语言的包
+  const contentLang = pickContentLang(adopted.languages, activeLocale);
+  const bundle = useMemo(() => localizeBundle(adopted, contentLang), [adopted, contentLang]);
   // 作品的图鉴自定义名称盖在界面文案上（C3），没填时用当前语言的默认名
   const t = useMemo(() => withCodexLabels(stringsFor(activeLocale), normalizeCodexLabels(bundle.codexLabels)), [activeLocale, bundle.codexLabels]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -108,9 +115,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   /** 游戏中点关闭：先确认（B1） */
   const [exitAsk, setExitAsk] = useState(false);
   const cancelExit = useCallback(() => setExitAsk(false), []);
+  // 草稿存档按原文标题存:换语言不换存档
   const storage = useMemo(
-    () => saveStorage ?? createLocalStorageSaveStorage(bundle.meta.title, "draft"),
-    [saveStorage, bundle.meta.title],
+    () => saveStorage ?? createLocalStorageSaveStorage(adopted.meta.title, "draft"),
+    [saveStorage, adopted.meta.title],
   );
   const [screen, setScreen] = useState<Screen>("title");
   const [state, setState] = useState<EngineState | null>(null);
@@ -269,6 +277,16 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     },
     [apply, bundle, rewatch, state, storage],
   );
+
+  // 游戏中换了语言(设置里切换界面语言):按新语言重画当前画面,进度不动
+  const drawnLang = useRef(contentLang);
+  useEffect(() => {
+    if (drawnLang.current === contentLang) return;
+    drawnLang.current = contentLang;
+    if (!state) return;
+    const redrawn = deserialize(serialize(state), bundle);
+    if (redrawn) setView(viewOf(redrawn.commands));
+  }, [bundle, contentLang, state]);
 
   const openGallery = useCallback(() => {
     galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;

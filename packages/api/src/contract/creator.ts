@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
@@ -47,8 +47,12 @@ export const GallerySettingsSchema: z.ZodType<PlayGallery> = z.object({
 });
 export type GallerySettings = PlayGallery;
 
-/** 图鉴的自定义名称（ADR-063 C3）：每项 ≤ 8 字，空串 = 用默认名；服务端经 normalizeCodexLabels 归一 */
-const CodexLabel = z.string().trim().max(CODEX_LABEL_MAX, `每项最多 ${CODEX_LABEL_MAX} 个字`).optional();
+/** 图鉴的自定义名称（ADR-063 C3）：每项 ≤ 8 个汉字宽（西文字母半格），空串 = 用默认名；服务端经 normalizeCodexLabels 归一 */
+const CodexLabel = z
+  .string()
+  .trim()
+  .refine((v) => displayWidth(v) <= CODEX_LABEL_MAX, `每项最多 ${CODEX_LABEL_MAX} 个字(英文约 ${CODEX_LABEL_MAX * 2} 个字母)`)
+  .optional();
 export const CodexLabelsSchema: z.ZodType<PlayCodexLabels> = z
   .object({ title: CodexLabel, character: CodexLabel, item: CodexLabel, scene: CodexLabel, custom: CodexLabel })
   .strict();

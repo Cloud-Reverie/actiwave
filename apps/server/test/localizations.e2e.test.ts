@@ -167,7 +167,7 @@ describe("作品内容多语言 e2e(ADR-074)", () => {
     expect((await patchProject({ languages: { source: "zh", targets: [{ lang: "en", live: true }] } })).statusCode).toBe(200);
     const blocked = await publish();
     expect(blocked.statusCode).toBe(400);
-    expect(blocked.json().message).toContain("English还有 1 条文字没翻译");
+    expect(blocked.json().message).toContain("英文版还有 1 条文字没翻译");
     expect((await saveEn([{ key: l10nKey.narration(s2, "beat_c"), value: "Dawn breaks." }])).statusCode).toBe(200);
     const pub = await publish();
     expect(pub.statusCode, pub.body).toBe(201);

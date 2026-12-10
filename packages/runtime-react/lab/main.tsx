@@ -3,12 +3,14 @@ import { emptyProgress, type PlayProgress, type SaveData } from "@actiwave/runti
 import { PLAYER_SLOTS, freezePlayerSkin, getOrnament, getPreset, markPlayerReady, normalizeTheme, packAssetFiles, type PlayerSlot, type ThemeSpec } from "@actiwave/theme";
 import { ActiwavePlayer, type SaveStorage } from "../src";
 import { EXTREME_THEME, labBundle } from "./fixture";
+import { withLabEnglish } from "./fixture-en";
 import { GraphicsSheet } from "./sheet";
 
 /**
  * 查询参数：
  * - theme：none（无主题，经典播放器）| extreme（极端自定义主题）| 任一预设 id（lingbo、ink、tang、steampunk、future…）
- * - lang：zh | en
+ * - lang：zh | en（界面语言；作品有这种语言时内容也跟着换）
+ * - content=en：示例作品带英文版（ADR-074，原文中文 + 英文叠加层），配合 lang=en 看英文排版
  * - spoiler：hidden | names | open（回廊剧透档位）
  * - codex=1：实体带图鉴资料（ADR-063），进度里预先看过 s1、s2（物品与词条保持未收录），苏绾已在图鉴里看过
  * - codex=live：出场与收录（C2b），进度为空，第一拍提示词条、第二拍亮苏绾的出场卡与腰牌提示
@@ -100,7 +102,8 @@ function labSkin(spec: ThemeSpec) {
 const cover = params.get("cover");
 const titleImg = params.get("titleimg");
 const withCover = cover || titleImg ? { ...base, meta: { ...base.meta, ...(cover ? { coverUrl: cover } : {}), ...(titleImg ? { titleImageUrl: titleImg } : {}) } } : base;
-const bundle = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
+const skinned = theme && params.get("skin") !== "0" ? { ...withCover, skin: labSkin(theme) } : withCover;
+const bundle = params.get("content") === "en" ? withLabEnglish(skinned) : skinned;
 const storage = memoryStorage();
 
 const root = createRoot(document.getElementById("root")!);

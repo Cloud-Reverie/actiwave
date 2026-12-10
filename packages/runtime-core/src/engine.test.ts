@@ -518,12 +518,14 @@ describe("发布包可选字段(ADR-053)", () => {
     expect(normalizeGallery(undefined)).toEqual({ enabled: true, spoiler: "hidden" });
   });
 
-  it("图鉴名称（ADR-063 C3）：只留五个键的字符串，去空白、截到 8 个字、空项去掉，全空为 null", () => {
+  it("图鉴名称（ADR-063 C3）：只留五个键的字符串，去空白、截到 8 个汉字宽、空项去掉，全空为 null", () => {
     expect(normalizeCodexLabels({ title: " 风华录 ", character: "人物", item: "", scene: 3, custom: "长安百事通晓不止八字", extra: "x" })).toEqual({
       title: "风华录",
       character: "人物",
       custom: "长安百事通晓不止",
     });
+    // 按显示宽度截:西文字母半格,英文最多约 16 个字母(ADR-074)
+    expect(normalizeCodexLabels({ title: "People of the City", item: "Lantern Almanac" })).toEqual({ title: "People of the Ci", item: "Lantern Almanac" });
     expect(normalizeCodexLabels({ title: "   " })).toBeNull();
     expect(normalizeCodexLabels(null)).toBeNull();
     expect(normalizeCodexLabels("图鉴")).toBeNull();

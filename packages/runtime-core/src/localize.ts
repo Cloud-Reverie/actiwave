@@ -119,8 +119,8 @@ export function pickContentLang(languages: PlayLanguages | undefined, wanted: st
 
 // ---------- 换上译文与素材 ----------
 
-/** 按条目位置(l10nKey)取译文;没有译文返回 undefined */
-export type Translate = (key: string) => string | undefined;
+/** 按条目位置(l10nKey)取译文,source 是这里的原文;没有译文返回 undefined */
+export type Translate = (key: string, source: string) => string | undefined;
 
 function cloneJson<T>(v: T): T {
   if (Array.isArray(v)) return v.map(cloneJson) as T;
@@ -142,14 +142,14 @@ function cloneJson<T>(v: T): T {
  */
 export function applyBundleLocalization(source: PlayBundle, translate: Translate): PlayBundle {
   const b = cloneJson(source);
-  const tr = (key: string): string | undefined => {
-    const v = translate(key);
+  const tr = (key: string, src: string): string | undefined => {
+    const v = translate(key, src);
     return v !== undefined && v.trim() ? v : undefined;
   };
 
   // 名字先换好:其他文字里的引用要用新名字
   const nameById = new Map<string, string>();
-  for (const e of b.codex) nameById.set(e.id, tr(l10nKey.entity(e.id, "name"))?.trim() ?? e.name);
+  for (const e of b.codex) nameById.set(e.id, tr(l10nKey.entity(e.id, "name"), e.name)?.trim() ?? e.name);
   const idOfToken = new Map<string, string>();
   for (const e of source.codex) {
     idOfToken.set(e.id, e.id);
@@ -162,23 +162,23 @@ export function applyBundleLocalization(source: PlayBundle, translate: Translate
     return id ? nameById.get(id) : undefined;
   };
   /** 显示文字:引用换成当前语言的名字 */
-  const text = (key: string): string | undefined => {
-    const v = tr(key);
+  const text = (key: string, src: string): string | undefined => {
+    const v = tr(key, src);
     return v === undefined ? undefined : renderTranslatedMentions(v, nameOf);
   };
   const isEntitySpeaker = (speaker: string) => idOfToken.has(speaker.startsWith("@") ? speaker.slice(1) : speaker);
 
   // 作品信息
-  b.meta.title = tr(l10nKey.workTitle)?.trim() ?? b.meta.title;
-  if (b.meta.synopsis) b.meta.synopsis = text(l10nKey.workSynopsis) ?? b.meta.synopsis;
+  b.meta.title = tr(l10nKey.workTitle, b.meta.title)?.trim() ?? b.meta.title;
+  if (b.meta.synopsis) b.meta.synopsis = text(l10nKey.workSynopsis, b.meta.synopsis) ?? b.meta.synopsis;
   if (b.codexLabels) {
-    for (const k of CODEX_LABEL_KEYS) if (b.codexLabels[k]) b.codexLabels[k] = tr(l10nKey.codexLabel(k))?.trim() ?? b.codexLabels[k];
+    for (const k of CODEX_LABEL_KEYS) if (b.codexLabels[k]) b.codexLabels[k] = tr(l10nKey.codexLabel(k), b.codexLabels[k])?.trim() ?? b.codexLabels[k];
   }
   if (b.selection) {
-    if (b.selection.prompt) b.selection.prompt = text(l10nKey.selectionPrompt) ?? b.selection.prompt;
+    if (b.selection.prompt) b.selection.prompt = text(l10nKey.selectionPrompt, b.selection.prompt) ?? b.selection.prompt;
     for (const c of b.selection.candidates) {
       c.name = nameById.get(c.character) ?? c.name;
-      c.intro = text(l10nKey.candidateIntro(c.character)) ?? c.intro;
+      c.intro = text(l10nKey.candidateIntro(c.character), c.intro) ?? c.intro;
     }
   }
 
@@ -191,62 +191,62 @@ export function applyBundleLocalization(source: PlayBundle, translate: Translate
     }
     const p = e.player;
     if (!p) continue;
-    if (p.title) p.title = tr(l10nKey.entity(e.id, "title"))?.trim() ?? p.title;
-    if (p.intro) p.intro = text(l10nKey.entity(e.id, "intro")) ?? p.intro;
-    if (p.bio) p.bio = text(l10nKey.entity(e.id, "bio")) ?? p.bio;
+    if (p.title) p.title = tr(l10nKey.entity(e.id, "title"), p.title)?.trim() ?? p.title;
+    if (p.intro) p.intro = text(l10nKey.entity(e.id, "intro"), p.intro) ?? p.intro;
+    if (p.bio) p.bio = text(l10nKey.entity(e.id, "bio"), p.bio) ?? p.bio;
     if (p.aliases?.length) {
-      const aliases = (tr(l10nKey.entity(e.id, "aliases")) ?? "").split("\n").map((a) => a.trim()).filter(Boolean);
+      const aliases = (tr(l10nKey.entity(e.id, "aliases"), p.aliases.join("\n")) ?? "").split("\n").map((a) => a.trim()).filter(Boolean);
       if (aliases.length) p.aliases = aliases;
     }
   }
 
   // 剧情线
   for (const l of b.storylines) {
-    if (l.title) l.title = tr(l10nKey.storylineTitle(l.id))?.trim() ?? l.title;
+    if (l.title) l.title = tr(l10nKey.storylineTitle(l.id), l.title)?.trim() ?? l.title;
     const keys = edgeLabelKeys(l.id, l.graph);
     l.graph.edges.forEach((edge, i) => {
-      if (edge.label && keys[i]) edge.label = tr(keys[i]!)?.trim() ?? edge.label;
+      if (edge.label && keys[i]) edge.label = tr(keys[i]!, edge.label)?.trim() ?? edge.label;
     });
   }
 
   // 各幕
   for (const s of Object.values(b.shots)) {
-    if (s.title) s.title = tr(l10nKey.shot(s.id, "title"))?.trim() ?? s.title;
-    if (s.summary) s.summary = text(l10nKey.shot(s.id, "summary")) ?? s.summary;
-    if (s.ending?.hint) s.ending.hint = text(l10nKey.shot(s.id, "ending-hint")) ?? s.ending.hint;
+    if (s.title) s.title = tr(l10nKey.shot(s.id, "title"), s.title)?.trim() ?? s.title;
+    if (s.summary) s.summary = text(l10nKey.shot(s.id, "summary"), s.summary) ?? s.summary;
+    if (s.ending?.hint) s.ending.hint = text(l10nKey.shot(s.id, "ending-hint"), s.ending.hint) ?? s.ending.hint;
     s.echoes?.forEach((e, i) => {
-      e.text = text(l10nKey.echo(s.id, i)) ?? e.text;
+      e.text = text(l10nKey.echo(s.id, i), e.text) ?? e.text;
     });
     for (const beat of s.beats) {
       if (!beat.id) continue;
       const beatId = beat.id;
       if (beat.dialogue.length === 0) {
-        const narration = text(l10nKey.narration(s.id, beatId));
+        const narration = text(l10nKey.narration(s.id, beatId), beat.description);
         if (narration !== undefined) beat.narration = narration;
       }
       beat.dialogue.forEach((line, i) => {
-        line.text = text(l10nKey.line(s.id, beatId, i)) ?? line.text;
-        if (line.speaker !== NARRATOR_SPEAKER && !isEntitySpeaker(line.speaker)) line.speaker = tr(l10nKey.speaker(line.speaker))?.trim() ?? line.speaker;
+        line.text = text(l10nKey.line(s.id, beatId, i), line.text) ?? line.text;
+        if (line.speaker !== NARRATOR_SPEAKER && !isEntitySpeaker(line.speaker)) line.speaker = tr(l10nKey.speaker(line.speaker), line.speaker)?.trim() ?? line.speaker;
       });
-      if (beat.card?.title) beat.card.title = tr(l10nKey.card(s.id, beatId))?.trim() ?? beat.card.title;
+      if (beat.card?.title) beat.card.title = tr(l10nKey.card(s.id, beatId), beat.card.title)?.trim() ?? beat.card.title;
     }
     for (const c of s.choices) {
-      if (c.narration) c.narration = text(l10nKey.choiceNarration(s.id, c.id)) ?? c.narration;
+      if (c.narration) c.narration = text(l10nKey.choiceNarration(s.id, c.id), c.narration) ?? c.narration;
       for (const o of c.options) {
-        o.label = text(l10nKey.optionLabel(s.id, c.id, o.id)) ?? o.label;
-        if (o.lockedHint) o.lockedHint = text(l10nKey.optionHint(s.id, c.id, o.id)) ?? o.lockedHint;
+        o.label = text(l10nKey.optionLabel(s.id, c.id, o.id), o.label) ?? o.label;
+        if (o.lockedHint) o.lockedHint = text(l10nKey.optionHint(s.id, c.id, o.id), o.lockedHint) ?? o.lockedHint;
       }
     }
   }
 
   // 章节
   for (const c of b.chapters ?? []) {
-    c.title = tr(l10nKey.chapter(c.id, "title"))?.trim() ?? c.title;
-    if (c.epigraph) c.epigraph = text(l10nKey.chapter(c.id, "epigraph")) ?? c.epigraph;
+    c.title = tr(l10nKey.chapter(c.id, "title"), c.title)?.trim() ?? c.title;
+    if (c.epigraph) c.epigraph = text(l10nKey.chapter(c.id, "epigraph"), c.epigraph) ?? c.epigraph;
     if (c.recap) {
-      c.recap.event = text(l10nKey.chapter(c.id, "recap-event")) ?? c.recap.event;
+      c.recap.event = text(l10nKey.chapter(c.id, "recap-event"), c.recap.event) ?? c.recap.event;
       c.recap.quotes.forEach((q, i) => {
-        q.text = text(l10nKey.quote(c.id, i)) ?? q.text;
+        q.text = text(l10nKey.quote(c.id, i), q.text) ?? q.text;
       });
     }
   }

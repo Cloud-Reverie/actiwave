@@ -1606,8 +1606,8 @@ export class ProjectsService {
       const gaps = targets.filter((l) => layers.missing[l]!.length > 0);
       if (gaps.length > 0) {
         throw new BadRequestException(
-          gaps.map((l) => `${LANG_NAMES[l] ?? l}还有 ${layers.missing[l]!.length} 条文字没翻译(如「${layers.missing[l]![0]!.label}」)`).join("; ") +
-            "。译完再对玩家开放,或先在语言设置里关掉这种语言",
+          gaps.map((l) => `${LANG_NAMES[l] ?? l}版还有 ${layers.missing[l]!.length} 条文字没翻译(如「${layers.missing[l]![0]!.label}」)`).join("; ") +
+            "。译完再发布,或先在发布页「语言」里取消对玩家开放",
         );
       }
     }

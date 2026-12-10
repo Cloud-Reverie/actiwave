@@ -15,6 +15,7 @@
  * 没有章节、或章节没写结算的作品,行为与以前完全一致。
  */
 import {
+  displayWidth,
   extractMentions,
   MENTION_RE,
   varKeyOf,
@@ -217,10 +218,20 @@ export const DEFAULT_GALLERY: PlayGallery = { enabled: true, spoiler: "hidden" }
 export const CODEX_LABEL_KEYS = ["title", "character", "item", "scene", "custom"] as const;
 export type CodexLabelKey = (typeof CODEX_LABEL_KEYS)[number];
 export type PlayCodexLabels = Partial<Record<CodexLabelKey, string>>;
-/** 每项最多 8 个字 */
+/** 每项最多 8 个汉字宽(按显示宽度算:西文字母半格,英文约 16 个字母;ADR-074) */
 export const CODEX_LABEL_MAX = 8;
 
-/** 任何输入都得到合法名称：只留字符串、去首尾空白、超长截断、空项去掉；全空返回 null */
+/** 按显示宽度截断(汉字 1 格、西文半格;按字数截会把英文名截成半个词,P-127) */
+function clipWidth(text: string, max: number): string {
+  let out = "";
+  for (const ch of text) {
+    if (displayWidth(out + ch) > max) break;
+    out += ch;
+  }
+  return out;
+}
+
+/** 任何输入都得到合法名称：只留字符串、去首尾空白、超宽截断、空项去掉；全空返回 null */
 export function normalizeCodexLabels(input: unknown): PlayCodexLabels | null {
   if (!input || typeof input !== "object") return null;
   const v = input as Record<string, unknown>;
@@ -228,7 +239,7 @@ export function normalizeCodexLabels(input: unknown): PlayCodexLabels | null {
   for (const key of CODEX_LABEL_KEYS) {
     const raw = v[key];
     if (typeof raw !== "string") continue;
-    const text = [...raw.trim()].slice(0, CODEX_LABEL_MAX).join("").trim();
+    const text = clipWidth(raw.trim(), CODEX_LABEL_MAX).trim();
     if (text) out[key] = text;
   }
   return Object.keys(out).length ? out : null;

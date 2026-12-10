@@ -21,7 +21,8 @@ export const LangCode = z.string().regex(LANG_CODE_RE, "语言代码格式不对
 export const DEFAULT_SOURCE_LANG = "zh";
 /** 目前开放的内容语言:播放器界面文案有这几套,字体也覆盖得到 */
 export const CONTENT_LANGS = ["zh", "en"] as const;
-export const LANG_NAMES: Readonly<Record<string, string>> = { zh: "中文", en: "English" };
+/** 创作端提示里的语言名(创作端界面是中文) */
+export const LANG_NAMES: Readonly<Record<string, string>> = { zh: "中文", en: "英文" };
 export const MAX_TARGET_LANGS = 8;
 
 /** 作品的语言设置:原文语言 + 加上的语言(live = 对玩家开放) */

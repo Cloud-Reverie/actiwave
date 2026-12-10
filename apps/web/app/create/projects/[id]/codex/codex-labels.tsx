@@ -60,13 +60,13 @@ function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose:
   return (
     <Modal title="图鉴名称" onClose={onClose} width={440}>
       <div className="codex-labels">
-        <p className="graph-panel-hint">玩家在图鉴页、分类标签、主菜单入口和收录提示里看到这些名字。每项最多 {CODEX_LABEL_MAX} 个字；不填用默认名（英文界面显示英文默认名）。</p>
+        <p className="graph-panel-hint">玩家在图鉴页、分类标签、主菜单入口和收录提示里看到这些名字。每项最多 {CODEX_LABEL_MAX} 个字（英文约 {CODEX_LABEL_MAX * 2} 个字母）；不填用默认名（英文界面显示英文默认名）。</p>
         {CODEX_LABEL_KEYS.map((key) => (
           <label key={key} className="graph-panel-field">
             {DEFAULTS[key].label}
             <input
               value={current[key] ?? ""}
-              maxLength={CODEX_LABEL_MAX}
+              maxLength={CODEX_LABEL_MAX * 2}
               placeholder={DEFAULTS[key].fallback}
               disabled={!project}
               onChange={(e) => setDraft({ ...current, [key]: e.target.value })}
