@@ -4,7 +4,7 @@
  * 改完 ⌘/Ctrl+Enter 保存并跳到下一行(标签类一行写完回车也行),Esc 撤销没存的改动。
  * AI 译的或原文改过的行,看过没问题点「确认」;「AI 重译」只重译这一行。
  */
-import { memo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { LocalizationEntry, LocalizationUnitView } from "@actiwave/api";
 import { displayWidth, isCjkLang, MENTION_RE, SENTENCE_STRETCH, translationIssues, translationMentions } from "@actiwave/dsl";
 import { ROW_STATE_LABEL, rowState } from "@/lib/localization";
@@ -34,27 +34,52 @@ function withMentions(text: string, mark?: (s: string) => ReactNode): ReactNode[
   return out;
 }
 
-/** 两段文字的不同之处:去掉相同的开头和结尾,中间就是改动(作者通常只改一处) */
-function changedSpan(a: string, b: string): { head: number; tailA: number; tailB: number } {
+/**
+ * 两段文字逐字对比(最长公共子序列):返回两边各自的片段,changed 的是对方没有的字。
+ * 太长时退回「去掉相同的开头和结尾」,免得卡住页面
+ */
+type Piece = { text: string; changed: boolean };
+function diffPieces(a: string, b: string): { was: Piece[]; now: Piece[] } {
   const x = [...a];
   const y = [...b];
-  let head = 0;
-  while (head < x.length && head < y.length && x[head] === y[head]) head++;
-  let tail = 0;
-  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
-  return { head, tailA: x.length - tail, tailB: y.length - tail };
+  const push = (out: Piece[], ch: string, changed: boolean) => {
+    const last = out[out.length - 1];
+    if (last && last.changed === changed) last.text += ch;
+    else out.push({ text: ch, changed });
+  };
+  const was: Piece[] = [];
+  const now: Piece[] = [];
+  if (x.length * y.length > 250_000) {
+    let head = 0;
+    while (head < x.length && head < y.length && x[head] === y[head]) head++;
+    let tail = 0;
+    while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+    x.forEach((ch, i) => push(was, ch, i >= head && i < x.length - tail));
+    y.forEach((ch, i) => push(now, ch, i >= head && i < y.length - tail));
+    return { was, now };
+  }
+  const w = y.length + 1;
+  const len = new Uint16Array((x.length + 1) * w);
+  for (let i = x.length - 1; i >= 0; i--)
+    for (let j = y.length - 1; j >= 0; j--)
+      len[i * w + j] = x[i] === y[j] ? len[(i + 1) * w + j + 1]! + 1 : Math.max(len[(i + 1) * w + j]!, len[i * w + j + 1]!);
+  let i = 0;
+  let j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      push(was, x[i]!, false);
+      push(now, y[j]!, false);
+      i++;
+      j++;
+    } else if (j < y.length && (i >= x.length || len[i * w + j + 1]! >= len[(i + 1) * w + j]!)) push(now, y[j++]!, true);
+    else push(was, x[i++]!, true);
+  }
+  return { was, now };
 }
 
-function Diff({ text, from, to, tag }: { text: string; from: number; to: number; tag: "ins" | "del" }) {
-  const chars = [...text];
+function Diff({ pieces, tag }: { pieces: Piece[]; tag: "ins" | "del" }) {
   const Tag = tag;
-  return (
-    <>
-      {chars.slice(0, from).join("")}
-      {to > from ? <Tag>{chars.slice(from, to).join("")}</Tag> : null}
-      {chars.slice(to).join("")}
-    </>
-  );
+  return <>{pieces.map((p, i) => (p.changed ? <Tag key={i}>{p.text}</Tag> : <span key={i}>{p.text}</span>))}</>;
 }
 
 /** 长度提示:标签按显示宽度(汉字 1,字母 0.5),句子按字数(西文放宽 3 倍);接近上限才显示 */
@@ -145,7 +170,7 @@ export const UnitRow = memo(function UnitRow({
   };
 
   const stale = state === "stale" && unit.was !== undefined;
-  const span = stale ? changedSpan(unit.was!, unit.source) : null;
+  const diff = useMemo(() => (stale ? diffPieces(unit.was!, unit.source) : null), [stale, unit.was, unit.source]);
   const canConfirm = !dirty && Boolean(unit.value) && (state === "ai" || state === "stale" || state === "inherited");
 
   return (
@@ -153,12 +178,12 @@ export const UnitRow = memo(function UnitRow({
       <div className="tr-src">
         <span className="tr-label">{unit.label}</span>
         <p className="tr-text" lang="zh">
-          {span ? <Diff text={unit.source} from={span.head} to={span.tailB} tag="ins" /> : withMentions(unit.source)}
+          {diff ? <Diff pieces={diff.now} tag="ins" /> : withMentions(unit.source)}
         </p>
         {stale ? (
           <p className="tr-was">
-            <span>翻译时的原文</span>
-            <Diff text={unit.was!} from={span!.head} to={span!.tailA} tag="del" />
+            <span className="tr-was-label">翻译时的原文</span>
+            <Diff pieces={diff!.was} tag="del" />
           </p>
         ) : null}
       </div>

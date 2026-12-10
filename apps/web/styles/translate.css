@@ -122,7 +122,7 @@
   line-height: 1.5;
   white-space: pre-wrap;
 }
-.tr-was span {
+.tr-was-label {
   display: block;
   font-size: 11px;
   color: var(--ink-faint);
