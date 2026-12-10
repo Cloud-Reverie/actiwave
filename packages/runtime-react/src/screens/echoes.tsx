@@ -7,6 +7,7 @@ import { useIsPreview } from "../layout";
 import { useS } from "../styles-context";
 import { PlayerPanel } from "./panel";
 import { CloseGlyph } from "./pack-art";
+import { scriptLang } from "../styles/tracking";
 
 /** 语音条长度随时长变化（像聊天里的语音消息）；时长未知时用最短的 */
 export const echoBarWidth = (ms: number) => Math.round(Math.min(220, Math.max(96, 80 + (ms / 1000) * 14)));
@@ -190,7 +191,7 @@ export function EchoPanel({
                 <li key={`${e.speaker}-${i}`} style={ps.echoRow} data-echo={e.speaker}>
                   <EchoAvatar echo={e} styles={ps} />
                   <div style={ps.echoMain}>
-                    <span style={ps.echoName}>{e.name}</span>
+                    <span style={ps.echoName} lang={scriptLang(e.name)}>{e.name}</span>
                     <EchoVoiceButton echo={e} on={voice.playing === i} progress={voice.progress} onToggle={() => voice.toggle(i)} styles={ps} />
                     <p style={ps.echoText}>{e.text}</p>
                   </div>

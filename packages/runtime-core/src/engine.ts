@@ -760,16 +760,16 @@ function routeFromShot(
   return advanceTo(state, bundle, storylineId, target.shot);
 }
 
-/** 选择卡上的一个选项(ADR-057):locked=出现条件未满足,置灰显示 hint;隐藏的选项不下发 */
+/**
+ * 选择卡上的一个选项(ADR-057):locked=出现条件未满足,置灰显示 hint;隐藏的选项不下发。
+ * hint 只放作者写的提示;没写时不带,由播放器按界面语言给默认提示(引擎不产出界面文案,P-126)
+ */
 export interface ChoiceView {
   id: string;
   label: string;
   locked: boolean;
   hint?: string;
 }
-
-/** 未满足条件时的默认提示 */
-export const LOCKED_HINT_DEFAULT = "条件未满足";
 
 export const optionOpen = (o: ChoiceOption, vars: Record<string, VarValue>) => !o.condition || evalCondition(o.condition, vars);
 
@@ -844,7 +844,8 @@ function showChoices(shotId: string, card: ChoiceCard, vars: Record<string, VarV
     if (asked.includes(o.id)) return [];
     if (optionOpen(o, vars)) return [{ id: o.id, label: o.label, locked: false }];
     if (o.lockedDisplay === "hide") return [];
-    return [{ id: o.id, label: o.label, locked: true, hint: o.lockedHint?.trim() || LOCKED_HINT_DEFAULT }];
+    const hint = o.lockedHint?.trim();
+    return [{ id: o.id, label: o.label, locked: true, ...(hint ? { hint } : {}) }];
   });
   return { type: "SHOW_CHOICES", shot: shotId, cardId: card.id, narration: card.narration, options };
 }

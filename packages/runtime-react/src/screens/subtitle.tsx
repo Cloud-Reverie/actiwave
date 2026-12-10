@@ -3,6 +3,7 @@ import type { EngineCommand } from "@actiwave/runtime-core";
 import { useS } from "../styles-context";
 import { HighlightText } from "./codex-live";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { CONTENTS, scriptLang } from "../styles/tracking";
 
 /** 一拍的旁白与对白（所有字幕版式共用） */
 export interface SubtitleProps {
@@ -69,5 +70,11 @@ export const SUBTITLE_LAYOUTS: LayoutRegistry<SubtitleProps> = { box: BoxSubtitl
 
 export function Subtitle(props: SubtitleProps) {
   const Layout = useScreenLayout("subtitle", SUBTITLE_LAYOUTS);
-  return <Layout {...props} />;
+  // 字幕全是作品内容，字距按内容的语言走（P-126）；字距写在外框上，lang 要落在外框之上
+  const lang = scriptLang([props.cmd.narration ?? "", ...props.cmd.dialogue.map((d) => d.text)].join(""));
+  return (
+    <div lang={lang} style={CONTENTS}>
+      <Layout {...props} />
+    </div>
+  );
 }

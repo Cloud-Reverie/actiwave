@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BASE_PLAYER_KIT, derivePlayerTokens, getOrnament, getPreset, normalizeTheme, packAssetFiles, type PlayerKit } from "@actiwave/theme";
 import type { Exploration } from "../exploration";
+import { LocaleContext, stringsFor, type PlayerLocale } from "../i18n";
 import { makePlayerStyles } from "../styles";
 import { SkinContext, StylesContext } from "../styles-context";
 import { PlayerKitContext } from "./registry";
@@ -11,16 +12,21 @@ const tang = normalizeTheme(getPreset("tang")!.theme);
 const e: Exploration = { percent: 46, shotsVisited: 9, shotsTotal: 14, endingsReached: 2, endingsTotal: 4, linesWalked: 2, linesTotal: 3 };
 const noop = () => undefined;
 
-function render(kit: Partial<PlayerKit>, props: Partial<TitleScreenProps>, skin: { ornament?: string; files?: Record<string, string> } = {}) {
+/** 去掉标签后的可见文字（夹在界面文案里的作品内容带 lang 的 span） */
+const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
+
+function render(kit: Partial<PlayerKit>, props: Partial<TitleScreenProps>, skin: { ornament?: string; files?: Record<string, string> } = {}, locale: PlayerLocale = "zh") {
   const tokens = derivePlayerTokens(tang);
   return renderToStaticMarkup(
+    <LocaleContext.Provider value={stringsFor(locale)}>
     <StylesContext.Provider value={makePlayerStyles(tokens)}>
       <PlayerKitContext.Provider value={{ ...BASE_PLAYER_KIT, ...kit }}>
         <SkinContext.Provider value={{ tokens, ornament: tang.ornament, ...skin }}>
           <TitleScreen meta={{ title: "上元灯楼" }} hasSave={false} onStart={noop} onLoad={noop} {...props} />
         </SkinContext.Provider>
       </PlayerKitContext.Provider>
-    </StylesContext.Provider>,
+    </StylesContext.Provider>
+    </LocaleContext.Provider>,
   );
 }
 
@@ -29,12 +35,23 @@ describe("主菜单（A6）", () => {
     it(`${title}：有存档时主按钮是「继续」，上方写停在哪，另有「重新开始」；探索度与作品信息`, () => {
       const html = render({ title, button: "tang-cloud", badge: "tang-plum" }, { hasSave: true, resume: { storyline: "裴照线", shot: "灯楼之下" }, exploration: e, storylineCount: 3, onGallery: noop, hasNew: true });
       expect(html).toContain("继续");
-      expect(html).toContain("上次停在 · 裴照线 · 「灯楼之下」");
+      expect(textOf(html)).toContain("上次停在 · 裴照线 · 「灯楼之下」");
       expect(html).toContain("重新开始");
       expect(html).toContain("46%");
       expect(html).toContain("3 条剧情线 · 14 幕 · 4 种结局");
       expect(html).toContain("2 / 4");
       expect(html).toContain('aria-label="有新内容"');
+      // 同一个数只出现一次（P-126）：探索度百分比不再写在剧情回廊入口上，结局数在「结局收藏」入口上、探索度下方不重复
+      // poster 没有探索度条，百分比仍写在剧情回廊入口上
+      expect(textOf(html).split("46%").length - 1).toBe(1);
+      expect(textOf(html)).not.toContain("结局 2 / 4");
+    });
+
+    it(`${title}：英文界面的引号与标点按英文，作品内容带 lang 保留中文字距（P-126）`, () => {
+      const html = render({ title }, { hasSave: true, resume: { storyline: "裴照线", shot: "灯楼之下" }, exploration: e, onGallery: noop }, {}, "en");
+      expect(textOf(html)).toContain("Last stopped at · 裴照线 · “灯楼之下”");
+      expect(html).toMatch(/<h1[^>]*lang="zh"[^>]*>上元灯楼<\/h1>/);
+      expect(html).toMatch(/<span lang="zh" style="letter-spacing:calc\([^"]*var\(--aw-track, 1\)\);margin-inline-end:[^"]*">灯楼之下<\/span>/);
     });
 
     it(`${title}：没有存档时主按钮是「开始游戏」；没开回廊时不显示入口`, () => {
@@ -53,11 +70,13 @@ describe("主菜单（A6）", () => {
     });
   }
 
-  it("framed（ADR-072）：入口是名牌、名字超过 5 个字按字数缩小；探索度下方用菱形作结局图例；圆角按钮时退回圆角入口", () => {
+  it("framed（ADR-072）：入口是名牌；探索度下方用菱形作结局图例（结局数在入口上，没开回廊时才写在图例里）；圆角按钮时退回圆角入口", () => {
     const html = render({ title: "framed", button: "tang-cloud" }, { exploration: e, onGallery: noop, onCodex: noop, codexCount: { collected: 3, total: 8 } });
     expect(html).toContain("剧情回廊");
     expect(html).toContain("3 / 8");
-    expect(html).toContain("结局 2 / 4");
+    expect(textOf(html)).toContain("2 / 4");
+    expect(textOf(html)).not.toContain("结局 2 / 4");
+    expect(textOf(render({ title: "framed" }, { exploration: e, onCodex: noop }))).toContain("结局 2 / 4");
     expect(html).toContain('role="progressbar"');
     // 结局菱形只是标记，不进读屏
     expect(html.match(/aria-hidden="true" style="position:absolute/g)?.length).toBe(4);

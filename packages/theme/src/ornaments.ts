@@ -173,6 +173,13 @@ export const PLAYER_WEBFONTS: Record<string, { family: string; file: string; lic
     license: "Apache-2.0",
     source: "https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/apache/specialelite",
   },
+  // 鹦鹉螺：仿 19 世纪下半叶书籍「现代体」的正文字体，合凡尔纳的年代（2026-12-10 用户选定）
+  "old-standard": {
+    family: "Old Standard TT",
+    file: "OldStandard-Regular.ttf",
+    license: "OFL-1.1（无保留字体名）",
+    source: "https://github.com/google/fonts/tree/5026800714d07231937d92eb4cceabf06e05d74e/ofl/oldstandardtt",
+  },
   "chakra-petch": {
     family: "Chakra Petch",
     file: "ChakraPetch-Regular.ttf",

@@ -73,7 +73,10 @@ export function App() {
         locale={resolveLocale()}
         saveStorage={createLocalStorageSaveStorage(opened.projectId, `v${opened.version}`)}
       />
-      <Diag info={info} report={report} onSelfTest={async () => setReport(await runSelfTest(opened.bundle))} />
+      {/* 诊断面板是开发与排障工具：只在自检模式（AW_SELFTEST=1 或数据目录有 selftest 文件）与浏览器预览里出现，玩家看不到 */}
+      {info.selftest || info.platform === "browser" ? (
+        <Diag info={info} report={report} onSelfTest={async () => setReport(await runSelfTest(opened.bundle))} />
+      ) : null}
     </>
   );
 }

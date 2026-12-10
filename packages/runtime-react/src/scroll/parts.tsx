@@ -6,6 +6,7 @@
 import { DEFAULT_THEME, getOrnament, resolveTheme, type Glyph, type OrnamentPack, type OrnamentPaint, type ThemeSpec } from "@actiwave/theme";
 import type { ChoiceDot, Gate, Orientation, Point, ScrollNode, Tier, Track } from "@actiwave/story-map";
 import { createContext, useContext, useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import { track } from "../styles/tracking";
 import {
   diamond,
   fitText,
@@ -545,7 +546,7 @@ export function EndingSeal({
         </text>
       )}
       {subtitle && (
-        <text x={cx} y={cy + r + 37} textAnchor="middle" style={{ ...FONT, fontSize: 10, letterSpacing: "0.12em", fill: v("label-idle"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke" }}>
+        <text x={cx} y={cy + r + 37} textAnchor="middle" style={{ ...FONT, fontSize: 10, letterSpacing: track("0.12em"), fill: v("label-idle"), stroke: v("halo"), strokeWidth: 3, paintOrder: "stroke" }}>
           {subtitle}
         </text>
       )}
@@ -838,7 +839,7 @@ export function ChapterExitGlyph({ node, exit }: { node: ScrollNode<unknown>; ex
     ...FONT,
     fontSize: 13,
     fontWeight: 600,
-    letterSpacing: 2,
+    letterSpacing: track(2),
     fill: muted ? v("label-idle") : v("label"),
     stroke: v("halo"),
     strokeWidth: 3.5,

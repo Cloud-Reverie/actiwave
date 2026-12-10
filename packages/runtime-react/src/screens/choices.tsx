@@ -1,11 +1,13 @@
 "use client";
 import { useRef, useState } from "react";
 import type { EngineCommand } from "@actiwave/runtime-core";
+import { useStrings } from "../i18n";
 import { useS } from "../styles-context";
 import { HighlightText } from "./codex-live";
 import { PlayerButton, type ButtonState } from "./button";
 import { useEntrance, useOptionKeys } from "./keys";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { CONTENTS, scriptLang } from "../styles/tracking";
 
 /** 一张选择卡（所有选项版式共用） */
 export interface ChoicesProps {
@@ -32,6 +34,7 @@ const stateOf = (o: Option, active: string | null): ButtonState => (o.locked ? "
 /** card（现状）：右下角整卡（叙述 + 竖排选项），当前画面保持可见 */
 function CardChoices({ cmd, onSelect }: ChoicesProps) {
   const s = useS();
+  const t = useStrings();
   const { active, bind } = useActiveOption();
   const box = useRef<HTMLDivElement | null>(null);
   useOptionKeys(box);
@@ -50,7 +53,7 @@ function CardChoices({ cmd, onSelect }: ChoicesProps) {
               <PlayerButton key={o.id} state="locked" roundedStyle={s.choiceBtnLocked!} shapedStyle={s.cardPlate!} disabled aria-disabled="true">
                 <span style={s.choiceBullet}>🔒</span>
                 {o.label}
-                {o.hint ? <span style={s.choiceHint}>{o.hint}</span> : null}
+                <span style={s.choiceHint} lang={o.hint ? undefined : t.lang}>{o.hint ?? t.choiceLockedHint}</span>
               </PlayerButton>
             ) : (
               <PlayerButton
@@ -78,6 +81,7 @@ function CardChoices({ cmd, onSelect }: ChoicesProps) {
  */
 function PlateChoices({ cmd, onSelect, arrangement }: ChoicesProps & { arrangement: "row" | "grid" }) {
   const s = useS();
+  const t = useStrings();
   const { active, bind } = useActiveOption();
   const box = useRef<HTMLDivElement | null>(null);
   const overlay = useRef<HTMLDivElement | null>(null);
@@ -98,7 +102,7 @@ function PlateChoices({ cmd, onSelect, arrangement }: ChoicesProps & { arrangeme
           return o.locked ? (
             <PlayerButton key={o.id} state="locked" roundedStyle={{ ...s.choiceBtnLocked, ...plate, justifyContent: "center" }} shapedStyle={plate} disabled aria-disabled="true">
               <span>{o.label}</span>
-              {o.hint ? <span style={s.plateHint}>{o.hint}</span> : null}
+              <span style={s.plateHint} lang={o.hint ? undefined : t.lang}>{o.hint ?? t.choiceLockedHint}</span>
             </PlayerButton>
           ) : (
             <PlayerButton
@@ -126,5 +130,11 @@ export const CHOICES_LAYOUTS: LayoutRegistry<ChoicesProps> = { card: CardChoices
 
 export function Choices(props: ChoicesProps) {
   const Layout = useScreenLayout("choices", CHOICES_LAYOUTS);
-  return <Layout {...props} />;
+  // 选择卡里全是作品内容（问题、选项、作者写的条件提示），字距按内容的语言走（P-126）
+  const lang = scriptLang([props.cmd.narration, ...props.cmd.options.map((o) => o.label)].join(""));
+  return (
+    <div lang={lang} style={CONTENTS}>
+      <Layout {...props} />
+    </div>
+  );
 }

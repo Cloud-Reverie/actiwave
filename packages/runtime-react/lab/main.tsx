@@ -32,6 +32,7 @@ import { GraphicsSheet } from "./sheet";
  * - skin=0：不带皮肤快照（默认像真实发布包一样，有主题就带 freezePlayerSkin 的快照）
  * - cover=<地址>：换作品封面（如截图脚本拦截的本地图片），看主菜单压在不同封面上的效果
  * - titleimg=<地址>：作品标题图（ADR-073），主菜单画图不写字
+ * - keep=1：存档存进 sessionStorage，玩几拍后刷新，主菜单显示「继续」与「上次停在」
  * - progress=some：进度里预先走过 s1 并达成结局 endA（主菜单的探索度、结局菱形与计数有内容）
  * 存档只放内存，每次打开都是全新开局。
  */
@@ -58,7 +59,9 @@ const codexParam = params.get("codex");
 const codex = codexParam === "live" ? ("live" as const) : codexParam === "1";
 
 function memoryStorage(): SaveStorage {
-  let save: SaveData | null = null;
+  // keep=1：存档放进 sessionStorage，刷新后主菜单有「继续」与「上次停在」
+  const keep = params.get("keep") === "1";
+  let save: SaveData | null = keep ? (JSON.parse(sessionStorage.getItem("lab.save") ?? "null") as SaveData | null) : null;
   let progress: PlayProgress | null =
     codex === true
       ? { ...emptyProgress(), seenBeats: ["s1#0", "s1#1", "s2#0"], codexViewed: ["su"] }
@@ -67,7 +70,10 @@ function memoryStorage(): SaveStorage {
       : null;
   return {
     load: () => save,
-    save: (data) => void (save = data),
+    save: (data) => {
+      save = data;
+      if (keep) sessionStorage.setItem("lab.save", JSON.stringify(data));
+    },
     clear: () => void (save = null),
     loadProgress: () => progress,
     saveProgress: (p) => void (progress = p),

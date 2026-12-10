@@ -10,6 +10,7 @@ import { EchoPanel } from "./echoes";
 import { glyphPaint, PlayerGlyph } from "./glyph";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 import { PageBackdrop } from "./page-backdrop";
+import { scriptLang } from "../styles/tracking";
 
 /** 作品里的一个结局（结局页「结局收藏」栏） */
 export interface EndingItem {
@@ -74,7 +75,7 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
       <p style={toneInk ? { ...s.endLabel, color: toneInk } : s.endLabel} data-tone={tone}>
         {t.endingLabel}
       </p>
-      <h1 style={s.endTitle}>{cmd.title ?? t.endingFallback}</h1>
+      <h1 style={s.endTitle} lang={scriptLang(cmd.title)}>{cmd.title ?? t.endingFallback}</h1>
       {hintVisible(hint, endings, cmd.endingShot) ? (
         <p style={s.endHint} data-ending-hint="">
           <span style={s.endHintLabel}>{t.endingHint}</span>
@@ -199,7 +200,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
         </ScrollThemeScope>
       )}
       <p style={s.sealLabel}>{label}</p>
-      <h1 style={s.sealTitle}>{cmd.title ?? t.endingFallback}</h1>
+      <h1 style={s.sealTitle} lang={scriptLang(cmd.title)}>{cmd.title ?? t.endingFallback}</h1>
       {summary ? <p style={s.sealSummary}>{summary}</p> : null}
       {showHint ? (
         <p style={s.sealHint} data-ending-hint="">
@@ -261,7 +262,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
               const style = current ? s.sealCoinNow : e.reached ? s.sealCoinOn : s.sealCoin;
               const state = current ? t.endingThis : e.reached ? t.reached : t.notReached;
               return (
-                <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}，${state}`} data-ending-state={current ? "now" : got ? "reached" : "locked"} style={style}>
+                <div key={e.shot} role="listitem" aria-label={`${fill(t.endingNo, { n: ordinal(i + 1, zh) })}${t.listSep}${state}`} data-ending-state={current ? "now" : got ? "reached" : "locked"} style={style}>
                   {sealArt ? (
                     <span aria-hidden="true" style={{ ...s.sealCoinMark, position: "relative" }}>
                       <BitmapSeal art={sealArt} lit={got} mark={got ? "play" : "unknown"} />

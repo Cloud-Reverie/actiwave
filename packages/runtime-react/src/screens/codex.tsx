@@ -11,6 +11,7 @@ import { NewBadge } from "./badge";
 import { CloseGlyph, TabButton, useTabArt } from "./pack-art";
 import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
+import { scriptLang } from "../styles/tracking";
 
 /** 图鉴页的数据（所有版式共用，ADR-063） */
 export interface CodexScreenProps {
@@ -139,6 +140,7 @@ const FRAME_SIZE: Record<CodexCategory, { w: number; h: number }> = {
  */
 function FramedFigure({ entity, src, locked, label }: { entity: PlayEntity; src?: string; locked: boolean; label: string }) {
   const s = useS();
+  const t = useStrings();
   const { theme } = useSkinInfo();
   const { w, h } = FRAME_SIZE[entity.type];
   const box = { x: FRAME_PAD, y: FRAME_PAD, w, h };
@@ -167,7 +169,7 @@ function FramedFigure({ entity, src, locked, label }: { entity: PlayEntity; src?
             {!locked && src ? (
               <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
             ) : (
-              <span style={s.codexPortraitInitial}>{locked ? "？" : initialOf(entity.name)}</span>
+              <span style={s.codexPortraitInitial}>{locked ? t.unknownMark : initialOf(entity.name)}</span>
             )}
           </div>
           <img src={file} alt="" aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
@@ -196,7 +198,7 @@ function EntryRow({ entry, active, fresh, spoiler, onPick }: { entry: CodexEntry
       <button type="button" role="option" aria-selected={active} style={active ? s.codexRowOn : s.codexRow} onClick={onPick}>
         <Thumb entry={entry} spoiler={spoiler} />
         <span style={s.codexRowText}>
-          <span style={k.name ? s.codexRowName : s.codexRowNameLocked}>{k.name ? entry.entity.name : t.codexUnknown}</span>
+          <span style={k.name ? s.codexRowName : s.codexRowNameLocked} lang={k.name ? scriptLang(entry.entity.name) : undefined}>{k.name ? entry.entity.name : t.codexUnknown}</span>
           {title ? <span style={s.codexRowTitle}>{title}</span> : null}
         </span>
         {fresh ? <NewBadge size={14} /> : null}
@@ -231,10 +233,10 @@ function EntryDetail({ entry, byId, spoiler, book, onPick }: { entry: CodexEntry
   // 书册：名字与头衔居中写在页眉，下面再排图与正文
   const head = book ? (
     <header style={s.codexBookHead}>
-      <h3 style={s.codexBookName}>{name}</h3>
+      <h3 style={s.codexBookName} lang={scriptLang(name)}>{name}</h3>
       <div style={s.codexRule}>
         <span style={s.codexRuleLine} />
-        {k.details && p?.title ? <span>{p.title}</span> : <span aria-hidden="true">◆</span>}
+        {k.details && p?.title ? <span lang={scriptLang(p.title)}>{p.title}</span> : <span aria-hidden="true">◆</span>}
         <span style={s.codexRuleLine} />
       </div>
     </header>
@@ -243,8 +245,8 @@ function EntryDetail({ entry, byId, spoiler, book, onPick }: { entry: CodexEntry
     <div style={s.codexText}>
       {book ? null : (
         <>
-          {k.details && p?.title ? <p style={s.codexEntityTitle}>{p.title}</p> : null}
-          <h3 style={s.codexName}>{name}</h3>
+          {k.details && p?.title ? <p style={s.codexEntityTitle} lang={scriptLang(p.title)}>{p.title}</p> : null}
+          <h3 style={s.codexName} lang={scriptLang(name)}>{name}</h3>
         </>
       )}
       {!entry.collected ? (
@@ -256,8 +258,8 @@ function EntryDetail({ entry, byId, spoiler, book, onPick }: { entry: CodexEntry
       {k.details && p?.aliases?.length ? (
         <p style={s.codexAliases}>
           {t.codexAliases}
-          {t.lang === "zh" ? "：" : ": "}
-          {p.aliases.join(t.lang === "zh" ? "、" : ", ")}
+          {t.colon}
+          <span lang={scriptLang(p.aliases.join(""))}>{p.aliases.join(scriptLang(p.aliases.join("")) ? "、" : ", ")}</span>
         </p>
       ) : null}
       {k.details && p?.intro ? <p style={s.codexIntro}>{p.intro}</p> : null}

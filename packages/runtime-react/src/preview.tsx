@@ -11,7 +11,7 @@ import { LayoutContext } from "./layout";
 import { PlayerKitContext, useResolvedKit } from "./screens/registry";
 import { TitleScreen } from "./screens/title";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles, useS } from "./styles-context";
-import { SYSTEM_STYLES, type Styles } from "./styles";
+import { SYSTEM_STYLES, TrackingRules, type Styles } from "./styles";
 
 // ---------- 标题画面预览(发布页「玩家看到的标题画面」) ----------
 
@@ -70,8 +70,11 @@ function PreviewFrame({ theme, locale, className, children }: { theme?: PlayBund
               <SkinContext.Provider value={skinInfo}>
                 <div
                   inert
+                  data-aw-root=""
+                  lang={t.lang}
                   style={{ ...s.root, position: "absolute", inset: "auto", left: 0, top: 0, width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})`, transformOrigin: "0 0", zIndex: 0, pointerEvents: "none" }}
                 >
+                  <TrackingRules />
                   {children}
                 </div>
               </SkinContext.Provider>

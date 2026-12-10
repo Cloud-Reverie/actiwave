@@ -9,6 +9,7 @@ import { PlayerPanel } from "./panel";
 import { useScreenLayout, type LayoutRegistry } from "./registry";
 import { CloseGlyph } from "./pack-art";
 import { PageBackdrop } from "./page-backdrop";
+import { scriptLang } from "../styles/tracking";
 
 /** 开局选角的数据（所有版式共用） */
 export interface SelectScreenProps {
@@ -32,7 +33,7 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
           </button>
         ) : null}
       </div>
-      <h2 style={s.selectPrompt}>{cmd.prompt ?? t.castPrompt}</h2>
+      <h2 style={s.selectPrompt} lang={scriptLang(cmd.prompt)}>{cmd.prompt ?? t.castPrompt}</h2>
       <div style={s.candidates}>
         {cmd.candidates.map((c) => (
           <PlayerPanel as="button" variant="card" key={c.storylineId} style={s.candidate} glassStyle={s.candidateGlass} bodyStyle={s.candidateBody} onClick={() => onPick(c.storylineId)}>
@@ -90,8 +91,8 @@ export function IdentityScreen({ entity, portraitUrl, onClaim }: { entity: PlayE
                 <img src={img} alt={entity.name} style={ps.identityImg} />
               </div>
             ) : null}
-            {p?.title ? <span style={ps.identityTitle}>{p.title}</span> : null}
-            <PlayerPlate roundedStyle={ps.identityName!} shapedStyle={ps.identityPlate!}>
+            {p?.title ? <span style={ps.identityTitle} lang={scriptLang(p.title)}>{p.title}</span> : null}
+            <PlayerPlate roundedStyle={ps.identityName!} shapedStyle={ps.identityPlate!} lang={scriptLang(entity.name)}>
               {entity.name}
             </PlayerPlate>
             {p?.intro ? <p style={ps.identityIntro}>{p.intro}</p> : null}

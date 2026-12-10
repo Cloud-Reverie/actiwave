@@ -15,6 +15,7 @@ import { afterPaint, Backdrop, BLACK_MS, FadeInImg, FADE_MS } from "./stage";
 import { NewBadge } from "./badge";
 import { Subtitle } from "./subtitle";
 import { awaitsPlay, EMPTY_STAGE, holdsPlay, playIdOf, servesPlay, slotKey, stageBeat, stageReady, type BeatPlay, type VideoStage } from "./video-stage";
+import { scriptLang } from "../styles/tracking";
 
 /** 新一拍的视频这么久还没载出来（网络挂起时既没有 canplay 也没有 error），就放行点击（P-117） */
 const LOAD_WAIT_MS = 8000;
@@ -423,7 +424,7 @@ export function GameScreen({
       {cmd.type === "RENDER_BEAT" ? <Subtitle cmd={cmd} /> : null}
       {/* 选择卡:当前画面保持可见(视频停最后一帧),沉浸不黑屏 */}
       {cmd.type === "SHOW_CHOICES" ? <Choices cmd={cmd} onSelect={onSelectOption} /> : null}
-      <span style={s.brand}>· {bundle.meta.title} ·</span>
+      <span style={s.brand} lang={scriptLang(bundle.meta.title)}>· {bundle.meta.title} ·</span>
     </div>
   );
 }

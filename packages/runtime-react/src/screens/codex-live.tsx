@@ -10,6 +10,7 @@ import { PlayerButton, PlayerPlate } from "./button";
 import { PlayerPanel } from "./panel";
 import { CloseGlyph } from "./pack-art";
 import { afterPaint } from "./stage";
+import { scriptLang } from "../styles/tracking";
 
 /**
  * 出场与收录（ADR-063 D2，播放器皮肤 C2b）：
@@ -114,8 +115,8 @@ function IntroCard({ entity, title, halted, onDone }: { entity: PlayEntity; titl
           <>
             {entity.portraitUrl ? <img src={entity.portraitUrl} alt="" style={ps.introAvatar} /> : null}
             <div style={ps.introText}>
-              {shownTitle ? <span style={ps.introTitle}>{shownTitle}</span> : null}
-              <PlayerPlate roundedStyle={ps.introName!} shapedStyle={ps.introPlate!}>
+              {shownTitle ? <span style={ps.introTitle} lang={scriptLang(shownTitle)}>{shownTitle}</span> : null}
+              <PlayerPlate roundedStyle={ps.introName!} shapedStyle={ps.introPlate!} lang={scriptLang(entity.name)}>
                 {entity.name}
               </PlayerPlate>
               {p?.intro ? <p style={ps.introLine}>{p.intro}</p> : null}
@@ -135,7 +136,7 @@ function Toast({ item, halted, onDone }: { item: CodexAnnouncement; halted: bool
   const template = item.kind === "appear" ? t.codexAppeared : t.codexTermAdded;
   const parts = template.split(/(\{name\}|\{label\})/).map((part, i) =>
     part === "{name}" ? (
-      <span key={i} style={s.toastName}>
+      <span key={i} style={s.toastName} lang={scriptLang(item.entity.name)}>
         {item.entity.name}
       </span>
     ) : part === "{label}" ? (
@@ -213,8 +214,8 @@ export function CodexPeek({ entity, onClose, onOpenCodex }: { entity: PlayEntity
             <div style={ps.peekRow}>
               {entity.portraitUrl ? <img src={entity.portraitUrl} alt="" style={ps.peekImg} /> : null}
               <div style={ps.peekText}>
-                {p?.title ? <span style={ps.introTitle}>{p.title}</span> : null}
-                <h3 style={ps.peekName}>{entity.name}</h3>
+                {p?.title ? <span style={ps.introTitle} lang={scriptLang(p.title)}>{p.title}</span> : null}
+                <h3 style={ps.peekName} lang={scriptLang(entity.name)}>{entity.name}</h3>
                 {p?.intro ? <p style={ps.peekIntro}>{p.intro}</p> : null}
               </div>
             </div>

@@ -11,6 +11,7 @@ import { EchoAvatar, EchoVoiceButton, useVoiceToggle } from "./echoes";
 import { PlayerPanel } from "./panel";
 import { PlayerKitContext, usePlayerKit, useScreenLayout, type LayoutRegistry } from "./registry";
 import { PageBackdrop } from "./page-backdrop";
+import { scriptLang } from "../styles/tracking";
 
 /** 章节结算页的数据（所有版式共用；ADR-064 D7、D8） */
 export interface RecapScreenProps {
@@ -61,7 +62,7 @@ function RecapBody({ props, s, row }: { props: RecapScreenProps; s: Styles; row:
         {cmd.event.trim() ? (
           <section style={s.recapBlock}>
             <span style={s.recapBlockLabel}>{t.recapEvent}</span>
-            <span style={s.recapEvent} data-recap-event="">
+            <span style={s.recapEvent} data-recap-event="" lang={scriptLang(cmd.event)}>
               {cmd.event}
             </span>
           </section>
@@ -144,7 +145,7 @@ function ClassicRecap(props: RecapScreenProps) {
     <div style={ps.recapQuote}>
       <EchoAvatar echo={quote} styles={ps} />
       <div style={ps.echoMain}>
-        <span style={ps.echoName}>{quote.name}</span>
+        <span style={ps.echoName} lang={scriptLang(quote.name)}>{quote.name}</span>
         <EchoVoiceButton echo={quote} on={on} progress={progress} onToggle={onToggle} styles={ps} />
         <p style={ps.echoText}>{quote.text}</p>
       </div>
@@ -159,7 +160,7 @@ function ClassicRecap(props: RecapScreenProps) {
             <header style={ps.recapHead}>
               <p style={ps.recapKicker}>{kicker}</p>
               <h1 style={ps.recapTitle}>{heading}</h1>
-              {props.cmd.epigraph ? <p style={ps.recapEpigraph}>{props.cmd.epigraph}</p> : null}
+              {props.cmd.epigraph ? <p style={ps.recapEpigraph} lang={scriptLang(props.cmd.epigraph)}>{props.cmd.epigraph}</p> : null}
             </header>
             <RecapBody props={props} s={ps} row={row} />
             <RecapActions props={props} s={ps} shaped={ps.recapShapedBtn!} />
@@ -214,7 +215,7 @@ function ScrollRecap(props: RecapScreenProps) {
                   <h1 style={{ ...ps.recapTitle, color: ps.recapPanel?.color }}>{heading}</h1>
                   <Flourish flip style={ps.recapFlourish} />
                 </div>
-                {props.cmd.epigraph ? <p style={ps.recapEpigraph}>{props.cmd.epigraph}</p> : null}
+                {props.cmd.epigraph ? <p style={ps.recapEpigraph} lang={scriptLang(props.cmd.epigraph)}>{props.cmd.epigraph}</p> : null}
               </header>
               <RecapBody props={props} s={ps} row={row} />
               <RecapActions props={props} s={ps} shaped={ps.recapShapedBtn!} />

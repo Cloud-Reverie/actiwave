@@ -31,7 +31,7 @@ import { endingsOf, exploration, resumeOf } from "./exploration";
 import { GalleryScreen } from "./gallery";
 import { createLocalStorageSaveStorage, type SaveStorage } from "./save";
 import { LayoutContext, usePlayerLayout } from "./layout";
-import { SYSTEM_STYLES } from "./styles";
+import { scriptLang, SYSTEM_STYLES, TrackingRules } from "./styles";
 import { SkinContext, StylesContext, usePlayerSkinInfo, usePlayerStyles } from "./styles-context";
 import { LocaleContext, stringsFor, withCodexLabels, type PlayerLocale } from "./i18n";
 import { CodexScreen } from "./screens/codex";
@@ -517,15 +517,19 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     if (galleryOn && screen === "gallery") {
       return (
         <LocaleContext.Provider value={t}>
-          <div style={s.root}>{gallery(true)}</div>
+          <div style={s.root} data-aw-root="" lang={t.lang}>
+            <TrackingRules />
+            {gallery(true)}
+          </div>
         </LocaleContext.Provider>
       );
     }
     return (
-      <div style={SYSTEM_STYLES.rotate}>
+      <div style={SYSTEM_STYLES.rotate} data-aw-root="" lang={t.lang}>
+        <TrackingRules />
         <div style={SYSTEM_STYLES.rotateIcon}>⤾</div>
         <p style={SYSTEM_STYLES.rotateText}>{t.rotate}</p>
-        <p style={SYSTEM_STYLES.rotateHint}>{bundle.meta.title}</p>
+        <p style={SYSTEM_STYLES.rotateHint} lang={scriptLang(bundle.meta.title)}>{bundle.meta.title}</p>
         {galleryOn ? (
           <button type="button" style={SYSTEM_STYLES.rotateGallery} onClick={openGallery}>
             {t.galleryInPortrait}
@@ -541,7 +545,8 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     <StylesContext.Provider value={s}>
     <PlayerKitContext.Provider value={kit}>
     <SkinContext.Provider value={skinInfo}>
-    <div style={s.root}>
+    <div style={s.root} data-aw-root="" lang={t.lang}>
+      <TrackingRules />
       {branding && screen !== "game" && screen !== "gallery" && (
         <div style={SYSTEM_STYLES.branding}>
           <div style={lightTheme ? SYSTEM_STYLES.brandingPlate : undefined}>{branding}</div>
