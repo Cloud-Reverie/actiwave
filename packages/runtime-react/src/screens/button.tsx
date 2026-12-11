@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { alpha, getOrnament, packFileGroup, type OrnamentShape, type PlayerTokens } from "@actiwave/theme";
 import { plaquePath } from "../scroll/shapes";
 import { useSkinInfo } from "../styles-context";
@@ -232,6 +232,18 @@ function ShapedPlate({ plaque, style, children, ...rest }: Omit<HTMLAttributes<H
   );
 }
 
+/**
+ * 形状按钮里的一段文字(P-129):内容区要换行(条件提示另起一行),文字若按整句的宽度排,
+ * 一长就整段挤到下一行,把前面的「▸」「🔒」甩在上一行。文字从零宽起排、长到整句宽为止:
+ * 先和前面的小标记排在同一行,放不下就在自己的宽度里折行;短的不撑满,整组照样居中
+ */
+const TEXT_ITEM: CSSProperties = { flex: "1 1 0%", minWidth: 0, maxWidth: "max-content" };
+
+/** 直接写在按钮里的文字包成 TEXT_ITEM;元素(标记、提示)原样 */
+function textItems(children: ReactNode): ReactNode {
+  return Children.map(children, (c) => (typeof c === "string" || typeof c === "number" ? <span style={TEXT_ITEM}>{c}</span> : c));
+}
+
 function ShapedButton({
   plaque: value,
   state,
@@ -263,7 +275,7 @@ function ShapedButton({
       }}
     >
       {shape}
-      <span ref={label.ref} style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{children}</span>
+      <span ref={label.ref} style={{ position: "relative", display: "inline-flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{textItems(children)}</span>
     </button>
   );
 }

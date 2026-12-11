@@ -63,7 +63,7 @@ export const LAB_EN: Record<string, string> = {
     "I wrote the letter. Someone is waiting for you at the top of the tower, but first you must decide whether to come with me.",
   "要跟她上灯楼吗？": "Will you follow her up the tower?",
   随她上楼: "Follow her up",
-  转身离开: "Turn and leave",
+  转身离开: "Turn around and walk away, leaving her alone at the palace gate",
   "亮出信物，让她先说实话": "Show the keepsake and make her tell the truth first",
   需要先拿到金吾卫腰牌: "You need the Guard's Token first",
   "灯楼顶层，林照背对着你。": "At the top of the tower, Lin Zhao stands with his back to you.",

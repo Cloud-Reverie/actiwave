@@ -90,3 +90,22 @@ describe("PlayerButton 字色对它真正压着的底 ≥ 4.5:1", () => {
     expect(lowContrast(cases)).toEqual([]);
   });
 });
+
+describe("形状按钮里的文字与前面的小标记同排(P-129)", () => {
+  const theme = themes.find((x) => x.id === "nautilus")!.theme;
+  const html = render(
+    <PlayerButton state="normal" roundedStyle={{}} shapedStyle={{ width: 300, padding: "8px 44px" }}>
+      <span>▸</span>
+      {"Turn around and walk away, leaving her alone at the palace gate"}
+    </PlayerButton>,
+    "bar",
+    theme,
+    derivePlayerTokens(theme),
+  );
+  it("直接写的文字包成从零宽起排、最宽到整句的一段:长句不会整段挤到下一行", () => {
+    expect(html).toMatch(/<span style="flex:1 1 0%;min-width:0;max-width:max-content">Turn around and walk away/);
+  });
+  it("元素子节点(标记)原样,不额外包", () => {
+    expect(html).toContain("<span>▸</span>");
+  });
+});
