@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import type { DubbingMode } from "@actiwave/runtime-core";
 import type { PlayerLocale } from "../i18n";
 import { useStrings } from "../i18n";
 import type { PlayerPrefs } from "../prefs";
@@ -15,6 +16,8 @@ export interface SettingsProps {
   prefs: PlayerPrefs;
   /** 当前生效的界面语言（偏好没设时跟随宿主） */
   locale: PlayerLocale;
+  /** 给不给「配音语言」一项（ADR-074 第 4 期）：作品多语言而且有配音时才给 */
+  offerDubbing?: boolean;
   onChange: (patch: Partial<PlayerPrefs>) => void;
   onClose: () => void;
 }
@@ -38,10 +41,10 @@ function VolumeRow({ label, value, onChange }: { label: string; value: number; o
 }
 
 /**
- * classic：居中的面板（主题配色），音量、静音、语言与快捷键说明。新功能，所有作品都有（A8）。
+ * classic：居中的面板（主题配色），音量、静音、语言、配音语言与快捷键说明。新功能，所有作品都有（A8）。
  * 打开时自动聚焦第一个控件；Esc、点面板外、关闭按钮都能关。
  */
-function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
+function ClassicSettings({ prefs, locale, offerDubbing, onChange, onClose }: SettingsProps) {
   const s = useS();
   const t = useStrings();
   const panel = useRef<HTMLElement | null>(null);
@@ -60,6 +63,10 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
   const langs: { id: PlayerLocale; label: string }[] = [
     { id: "zh", label: "中文" },
     { id: "en", label: "English" },
+  ];
+  const dubbings: { id: DubbingMode; label: string }[] = [
+    { id: "follow", label: t.dubbingFollow },
+    { id: "original", label: t.dubbingOriginal },
   ];
   return (
     <div style={s.settingsOverlay} onClick={onClose}>
@@ -86,6 +93,15 @@ function ClassicSettings({ prefs, locale, onChange, onClose }: SettingsProps) {
               <span style={p.settingsLabel}>{t.language}</span>
               {langs.map((l) => toggle(p, locale === l.id, { role: "radio", "aria-checked": locale === l.id, onClick: () => onChange({ locale: l.id }), children: l.label }, l.id))}
             </div>
+            {offerDubbing ? (
+              <div style={p.settingsRow} role="radiogroup" aria-label={t.dubbing}>
+                <span style={p.settingsLabel}>{t.dubbing}</span>
+                {dubbings.map((d) => {
+                  const on = (prefs.dubbing ?? "follow") === d.id;
+                  return toggle(p, on, { role: "radio", "aria-checked": on, onClick: () => onChange({ dubbing: d.id }), children: d.label }, d.id);
+                })}
+              </div>
+            ) : null}
             <h3 style={p.settingsSub}>{t.shortcuts}</h3>
             <dl style={p.settingsKeys}>
               {[

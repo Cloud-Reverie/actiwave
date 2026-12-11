@@ -466,7 +466,7 @@ export class ProjectsRepository {
   async saveLocalizations(
     projectId: string,
     lang: string,
-    upserts: Array<Pick<LocalizationRow, "key" | "kind" | "value" | "source" | "speech" | "origin" | "reviewed">>,
+    upserts: Array<Pick<LocalizationRow, "key" | "kind" | "value" | "source" | "speech" | "origin" | "reviewed"> & { voice?: unknown }>,
     removes: string[],
     userId: string | null,
   ): Promise<number> {
@@ -485,6 +485,8 @@ export class ProjectsRepository {
             speech: sql`excluded.speech`,
             origin: sql`excluded.origin`,
             reviewed: sql`excluded.reviewed`,
+            // 配音另由生成写入;只有调用方带上配音时才覆盖(挪了位置的句子把配音带到新位置)
+            voice: sql`coalesce(excluded.voice, ${cLocalizations.voice})`,
             updatedBy: sql`excluded.updated_by`,
             updatedAt: now,
           },

@@ -2,6 +2,7 @@ import { Module, type OnApplicationBootstrap } from "@nestjs/common";
 import { env } from "../../config";
 import { syncPackAssets } from "./pack-assets";
 import { LlmModule } from "../llm/llm.module";
+import { AssetsModule } from "../assets/assets.module";
 import { ProjectsController } from "./projects.controller";
 import { WizardController } from "./wizard.controller";
 import { ProjectsRepository } from "./projects.repository";
@@ -12,7 +13,7 @@ import { LocalizationsController } from "./localizations.controller";
 import { LocalizationsService } from "./localizations.service";
 
 @Module({
-  imports: [LlmModule], // 视频 prompt 生成(ADR-026)与新建向导(ADR-038)复用 skill 执行(runSkillOnce)
+  imports: [LlmModule, AssetsModule], // 视频 prompt 生成(ADR-026)与新建向导(ADR-038)复用 skill 执行(runSkillOnce);译文配音复用资产受理(ADR-074)
   controllers: [WizardController, ProjectsController, LocalizationsController],
   providers: [ProjectsService, ProjectsRepository, WizardService, ScriptService, LocalizationsService],
   exports: [ProjectsService, ProjectsRepository], // PublishingModule 复用组装与仓库(ADR-028)

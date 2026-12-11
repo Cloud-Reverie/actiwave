@@ -186,6 +186,19 @@ export function speakerEntity(speaker: string, codex: readonly Pick<EntityCard, 
   return hit ? hit.id : null;
 }
 
+/** 旁白在每种语言音色表里的位置:voice/narrator(ADR-074 第 4 期) */
+export const NARRATOR_VOICE = "narrator";
+
+/**
+ * 说话人 → 音色表里的位置:旁白 → narrator,实体 → 实体 id;临时说话人(不是设定集里的人)没有音色,返回 null。
+ * 对白的说话人是原文写法(可带 @),回响与评语的是实体 id。
+ */
+export function voiceWhoOf(speaker: string, codex: readonly Pick<EntityCard, "id" | "name">[]): string | null {
+  const token = speaker.startsWith("@") ? speaker.slice(1).trim() : speaker.trim();
+  if (token === NARRATOR_SPEAKER) return NARRATOR_VOICE;
+  return speakerEntity(token, codex);
+}
+
 /** 连线标签的 key:按同一对起止出现的次序编号 */
 export function edgeLabelKeys(line: string, graph: Graph): Array<string | null> {
   const seen = new Map<string, number>();

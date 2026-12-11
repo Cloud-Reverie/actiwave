@@ -8,5 +8,6 @@ import { LlmModule } from "../llm/llm.module";
   imports: [LlmModule], // imageset 渲染 skill 配置(代码默认+admin 覆盖)
   controllers: [AssetsController, AssetTasksController, FilesController],
   providers: [AssetsService],
+  exports: [AssetsService], // 译文配音(ADR-074 第 4 期)复用受理与采纳
 })
 export class AssetsModule {}

@@ -7,7 +7,7 @@
  * 引用(@、说话人)仍按原文解析(实体的 refNames 记着原文名字),显示的都是当前语言。
  */
 import { edgeLabelKeys, l10nKey, NARRATOR_SPEAKER, renderTranslatedMentions } from "@actiwave/dsl";
-import { CODEX_LABEL_KEYS, type OverlayOp, type OverlayPath, type PlayBundle, type PlayLanguages, type PlayLocale } from "./engine";
+import { CODEX_LABEL_KEYS, type DubbingMode, type OverlayOp, type OverlayPath, type PlayBundle, type PlayLanguages, type PlayLocale, type PlayVoice } from "./engine";
 
 // ---------- 叠加层 ----------
 
@@ -87,17 +87,48 @@ export function applyOverlay<T>(base: T, ops: readonly OverlayOp[]): T {
   return root as T;
 }
 
-/** 原文包 → 某种语言的叠加层 */
-export function localeOf(source: PlayBundle, localized: PlayBundle): PlayLocale {
+/**
+ * 原文包 → 某种语言的叠加层。localized 是换上译文与素材语言版本的包;
+ * voiced(可缺)是在它上面再换上这种语言配音的包,两者的差异成为跟随语言时才盖的 voice 一层
+ */
+export function localeOf(source: PlayBundle, localized: PlayBundle, voiced?: PlayBundle): PlayLocale {
   const strip = ({ languages: _l, locales: _o, ...rest }: PlayBundle) => rest;
-  return { ops: diffJson(strip(source), strip(localized)) };
+  const shown = strip(localized);
+  const ops = diffJson(strip(source), shown);
+  if (!voiced) return { ops };
+  const voice = diffJson(shown, strip(voiced));
+  return voice.length ? { ops, voice } : { ops };
 }
 
-/** 盖上这种语言的叠加层;原文语言、没有这层或旧包原样返回 */
-export function localizeBundle(bundle: PlayBundle, lang: string | null | undefined): PlayBundle {
+/**
+ * 盖上这种语言的叠加层;原文语言、没有这层或旧包原样返回。
+ * dubbing 是玩家的配音设置:跟随语言(缺省)再盖配音层,原声只换文字与不带人声的素材
+ */
+export function localizeBundle(bundle: PlayBundle, lang: string | null | undefined, dubbing: DubbingMode = "follow"): PlayBundle {
   if (!lang || lang === bundle.languages?.source) return bundle;
-  const ops = bundle.locales?.[lang]?.ops;
-  return ops?.length ? applyOverlay(bundle, ops) : bundle;
+  const layer = bundle.locales?.[lang];
+  if (!layer) return bundle;
+  const shown = layer.ops.length ? applyOverlay(bundle, layer.ops) : bundle;
+  return dubbing === "follow" && layer.voice?.length ? applyOverlay(shown, layer.voice) : shown;
+}
+
+/** 包里有没有任何一句配音(对白、回响、评语) */
+function hasAnyVoice(b: Pick<PlayBundle, "shots" | "chapters">): boolean {
+  for (const s of Object.values(b.shots)) {
+    if (s.beats.some((beat) => beat.voices?.some(Boolean))) return true;
+    if (s.echoes?.some((e) => e.voice)) return true;
+  }
+  return (b.chapters ?? []).some((c) => c.recap?.quotes.some((q) => q.voice));
+}
+
+/**
+ * 设置页要不要给「配音语言」这一项:作品提供不止一种语言,而且原文有配音或某种语言有配音层。
+ * 只有原文、或哪种语言都没配音时两档听起来一样,不给
+ */
+export function offersDubbingChoice(bundle: PlayBundle): boolean {
+  const langs = bundle.languages;
+  if (!langs || new Set([langs.source, ...langs.available]).size < 2) return false;
+  return hasAnyVoice(bundle) || Object.values(bundle.locales ?? {}).some((l) => Boolean(l.voice?.length));
 }
 
 /**
@@ -138,7 +169,7 @@ function cloneJson<T>(v: T): T {
  * - 译文里的 @ 引用(`@{名字或 id}` 或 `@名字`)换成当前语言的名字;
  * - 旁白译文放进 beat.narration,情节描述原样留给画面推导;
  * - 不是实体的临时说话人按 speaker/<原文> 换;
- * - 配音不动(这一期播原声,字幕是译文)。
+ * - 配音不动:这种语言的配音另做一层(applyBundleVoices),玩家选「原声」时不盖。
  */
 export function applyBundleLocalization(source: PlayBundle, translate: Translate): PlayBundle {
   const b = cloneJson(source);
@@ -249,6 +280,51 @@ export function applyBundleLocalization(source: PlayBundle, translate: Translate
         q.text = text(l10nKey.quote(c.id, i), q.text) ?? q.text;
       });
     }
+  }
+  return b;
+}
+
+/**
+ * 一句在这种语言下的配音:PlayVoice = 播这个;null = 译过了但没有这种语言的(或译文改过、配音对不上)配音,不播;
+ * undefined = 这句没有译文(画面上还是原文),原文的配音照旧
+ */
+export type VoiceOf = (key: string) => PlayVoice | null | undefined;
+
+/**
+ * 跟随语言时的配音(ADR-074 第 4 期),在换好译文与素材的包上做:
+ * - 带人声的视频换成这种语言的版本(speechUrls:原地址 → 语言版本地址),换上了的拍不再叠合成配音;
+ * - 对白、回响、评语逐句换成这种语言的配音,条目位置同 applyBundleLocalization。
+ * 原件不动;与输入的差异就是叠加层里的 voice 一层
+ */
+export function applyBundleVoices(shown: PlayBundle, voiceOf: VoiceOf, speechUrls: ReadonlyMap<string, string> = new Map()): PlayBundle {
+  const b = cloneJson(swapUrls(shown, speechUrls));
+  const pick = (key: string, current: PlayVoice | null | undefined): PlayVoice | null => {
+    const v = voiceOf(key);
+    return v === undefined ? (current ?? null) : v;
+  };
+  for (const s of Object.values(b.shots)) {
+    const before = shown.shots[s.id];
+    s.beats.forEach((beat, bi) => {
+      if (!beat.id) return;
+      const beatId = beat.id;
+      const was = before?.beats[bi]?.videoUrl;
+      const talking = Boolean(was && speechUrls.has(was));
+      const voices = beat.dialogue.map((_line, i) => (talking ? null : pick(l10nKey.line(s.id, beatId, i), beat.voices?.[i])));
+      if (voices.some(Boolean)) beat.voices = voices;
+      else delete beat.voices;
+    });
+    s.echoes?.forEach((e, i) => {
+      const v = pick(l10nKey.echo(s.id, i), e.voice);
+      if (v) e.voice = v;
+      else delete e.voice;
+    });
+  }
+  for (const c of b.chapters ?? []) {
+    c.recap?.quotes.forEach((q, i) => {
+      const v = pick(l10nKey.quote(c.id, i), q.voice);
+      if (v) q.voice = v;
+      else delete q.voice;
+    });
   }
   return b;
 }

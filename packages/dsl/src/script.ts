@@ -64,6 +64,8 @@ export interface ScriptLocalization {
   value: string;
   /** 照哪句原文译的(原文改了就标「原文已改」) */
   source?: string | null;
+  /** 译文的配音(第 4 期):音频资产与生成时的译文;资产不属于目标作品时去掉并警告 */
+  voice?: { asset: { assetId: string }; text: string };
   speech?: boolean;
   origin?: "human" | "ai";
   reviewed?: boolean;
@@ -248,6 +250,7 @@ const Envelope = z.object({
         kind: z.enum(LOCALIZATION_KIND_VALUES).default("text"),
         value: z.string().min(1).max(6000),
         source: z.string().max(6000).nullable().optional(),
+        voice: z.object({ asset: z.object({ assetId: z.string().min(1) }), text: z.string().max(6000) }).optional(),
         speech: z.boolean().optional(),
         origin: z.enum(["human", "ai"]).optional(),
         reviewed: z.boolean().optional(),
@@ -467,10 +470,15 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       info.languages = { source: langs.data.source, targets };
     }
   }
-  const localizations = file.localizations?.filter((l, i) => {
-    if (l.kind !== "media") return true;
-    const asset = l.key.startsWith("asset/") ? l.key.slice("asset/".length) : "";
-    return keep({ assetId: asset }, `localizations[${i}].key`) && keep({ assetId: l.value }, `localizations[${i}].value`);
+  const localizations = file.localizations?.flatMap((l, i) => {
+    if (l.kind === "media") {
+      const asset = l.key.startsWith("asset/") ? l.key.slice("asset/".length) : "";
+      return keep({ assetId: asset }, `localizations[${i}].key`) && keep({ assetId: l.value }, `localizations[${i}].value`) ? [l] : [];
+    }
+    // 译文的配音:音频不属于目标作品时只去掉配音,译文留着
+    if (!l.voice || keep(l.voice.asset, `localizations[${i}].voice`)) return [l];
+    const { voice: _voice, ...rest } = l;
+    return [rest];
   });
 
   if (issues.length > 0) return { ok: false, issues };

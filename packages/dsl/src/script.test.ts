@@ -348,6 +348,9 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
           { lang: "en", key: "entity/nemo/name", kind: "text", value: "Nemo", source: "尼摩", origin: "ai", reviewed: false },
           { lang: "en", key: "asset/a-1", kind: "media", value: "a-2" },
           { lang: "en", key: "asset/a-1", kind: "media", value: "a-9" },
+          { lang: "en", key: "voice/nemo", kind: "voice", value: "minimax:English_Trustworth_Man" },
+          { lang: "en", key: "shot/s1/beat/b1/line/0", kind: "text", value: "Hi.", voice: { asset: { assetId: "v-1" }, text: "Hi." } },
+          { lang: "en", key: "shot/s1/beat/b1/line/1", kind: "text", value: "Go.", voice: { asset: { assetId: "v-9" }, text: "Go." } },
         ],
       }),
     );
@@ -358,10 +361,14 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.localizations).toEqual([
       { lang: "en", key: "entity/nemo/name", kind: "text", value: "Nemo", source: "尼摩", origin: "ai", reviewed: false },
       { lang: "en", key: "asset/a-1", kind: "media", value: "a-2" },
+      { lang: "en", key: "voice/nemo", kind: "voice", value: "minimax:English_Trustworth_Man" },
+      { lang: "en", key: "shot/s1/beat/b1/line/0", kind: "text", value: "Hi.", voice: { asset: { assetId: "v-1" }, text: "Hi." } },
+      { lang: "en", key: "shot/s1/beat/b1/line/1", kind: "text", value: "Go." },
     ]);
     expect(r.warnings).toEqual([
       { path: "project.languages", message: "有暂不支持的语言,已去掉" },
       { path: "localizations[2].value", message: "资产 a-9 不在这个作品里,已去掉引用" },
+      { path: "localizations[5].voice", message: "资产 v-9 不在这个作品里,已去掉引用" },
     ]);
 
     const bad = JSON.parse(JSON.stringify(file));

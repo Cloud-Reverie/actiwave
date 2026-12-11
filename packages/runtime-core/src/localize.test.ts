@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { l10nKey, type Beat } from "@actiwave/dsl";
 import { beatCodexRefs, newGame, transition, type PlayBundle, type PlayEntity } from "./engine";
-import { applyBundleLocalization, applyOverlay, diffJson, localeOf, localizeBundle, pickContentLang, swapUrls } from "./localize";
+import { applyBundleLocalization, applyBundleVoices, applyOverlay, diffJson, localeOf, localizeBundle, offersDubbingChoice, pickContentLang, swapUrls } from "./localize";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = []): Beat => ({
   id, durationMs: 1000, description, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue, sfx: "",
@@ -186,5 +186,85 @@ describe("换上译文(ADR-074)", () => {
     expect(out.codex[0]).toBe(src.codex[0]);
     expect(out.shots).toBe(src.shots);
     expect(src.meta.coverUrl).toBe("/f/cover-zh.jpg");
+  });
+});
+
+describe("配音层(ADR-074 第 4 期)", () => {
+  const zhVoice = (n: number) => ({ url: `/f/zh-${n}.mp3`, ms: 1000 + n });
+  const enVoice = (n: number) => ({ url: `/f/en-${n}.mp3`, ms: 2000 + n });
+  /** 原文有配音的包:对白三句、回响、评语都配了中文;b1 放一段视频 */
+  function voiced(): PlayBundle {
+    const b = source();
+    const b1 = b.shots.s1!.beats[1]!;
+    b1.voices = [zhVoice(0), null, zhVoice(2)];
+    b1.videoUrl = "/f/talk-zh.mp4";
+    b.shots.s2!.echoes = [{ speaker: "su", text: "我信你。", voice: zhVoice(3) }];
+    b.chapters![0]!.recap!.quotes = [{ speaker: "su", text: "走吧。", voice: zhVoice(4) }];
+    return b;
+  }
+
+  it("逐句换成这种语言的配音;译过但没配的不播;没译的保留原文配音", () => {
+    const shown = applyBundleLocalization(voiced(), (k) => EN[k]);
+    const voices: Record<string, ReturnType<typeof enVoice> | null> = {
+      [l10nKey.line("s1", "b1", 0)]: enVoice(0),
+      [l10nKey.line("s1", "b1", 2)]: null,
+      [l10nKey.echo("s2", 0)]: enVoice(3),
+    };
+    const out = applyBundleVoices(shown, (k) => (k in voices ? voices[k] : undefined));
+    expect(out.shots.s1!.beats[1]!.voices).toEqual([enVoice(0), null, null]);
+    expect(out.shots.s2!.echoes![0]!.voice).toEqual(enVoice(3));
+    // 评语没给这种语言的结果(没译):原文配音照旧
+    expect(out.chapters![0]!.recap!.quotes[0]!.voice).toEqual(zhVoice(4));
+    // 原件不动
+    expect(shown.shots.s1!.beats[1]!.voices).toEqual([zhVoice(0), null, zhVoice(2)]);
+  });
+
+  it("一句都没有配音的拍去掉 voices;回响、评语去掉 voice", () => {
+    const shown = applyBundleLocalization(voiced(), (k) => EN[k]);
+    const out = applyBundleVoices(shown, () => null);
+    expect(out.shots.s1!.beats[1]!.voices).toBeUndefined();
+    expect(out.shots.s2!.echoes![0]!.voice).toBeUndefined();
+    expect(out.chapters![0]!.recap!.quotes[0]!.voice).toBeUndefined();
+  });
+
+  it("带人声的视频换成这种语言的版本,这一拍不再叠合成配音", () => {
+    const shown = applyBundleLocalization(voiced(), (k) => EN[k]);
+    const out = applyBundleVoices(shown, () => enVoice(9), new Map([["/f/talk-zh.mp4", "/f/talk-en.mp4"]]));
+    const b1 = out.shots.s1!.beats[1]!;
+    expect(b1.videoUrl).toBe("/f/talk-en.mp4");
+    expect(b1.voices).toBeUndefined();
+    expect(out.shots.s2!.echoes![0]!.voice).toEqual(enVoice(9));
+  });
+
+  it("叠加层:跟随语言盖配音层;原声只换文字,原片原声", () => {
+    const src = voiced();
+    const shown = applyBundleLocalization(src, (k) => EN[k]);
+    const withVoices = applyBundleVoices(shown, (k) => (k === l10nKey.line("s1", "b1", 0) ? enVoice(0) : null), new Map([["/f/talk-zh.mp4", "/f/talk-en.mp4"]]));
+    const layer = localeOf(src, shown, withVoices);
+    expect(layer.voice?.length).toBeGreaterThan(0);
+    const published: PlayBundle = { ...src, languages: { source: "zh", available: ["zh", "en"] }, locales: { en: layer } };
+
+    const follow = localizeBundle(published, "en");
+    expect(follow.shots.s1!.beats[1]!.dialogue[0]!.text).toBe("Do you still keep that jade, Lin Zhao?");
+    expect(follow.shots.s1!.beats[1]!.videoUrl).toBe("/f/talk-en.mp4");
+    expect(follow.shots.s1!.beats[1]!.voices).toBeUndefined();
+    expect(follow.shots.s2!.echoes![0]!.voice).toBeUndefined();
+
+    const original = localizeBundle(published, "en", "original");
+    expect(original.shots.s1!.beats[1]!.dialogue[0]!.text).toBe("Do you still keep that jade, Lin Zhao?");
+    expect(original.shots.s1!.beats[1]!.videoUrl).toBe("/f/talk-zh.mp4");
+    expect(original.shots.s1!.beats[1]!.voices).toEqual([zhVoice(0), null, zhVoice(2)]);
+    expect(original.shots.s2!.echoes![0]!.voice).toEqual(zhVoice(3));
+    // 没有配音层的语言:两档一样
+    expect(localeOf(src, shown, shown).voice).toBeUndefined();
+  });
+
+  it("配音语言这一项:多语言且有配音时才给", () => {
+    const src = voiced();
+    const layered = (b: PlayBundle, voice?: PlayBundle["locales"]): PlayBundle => ({ ...b, languages: { source: "zh", available: ["zh", "en"] }, locales: voice ?? { en: { ops: [] } } });
+    expect(offersDubbingChoice(src)).toBe(false);
+    expect(offersDubbingChoice(layered(src))).toBe(true);
+    expect(offersDubbingChoice(layered(source()))).toBe(false);
+    expect(offersDubbingChoice(layered(source(), { en: { ops: [], voice: [[["shots", "s1", "beats", 1, "voices"], [enVoice(0), null, null]]] } }))).toBe(true);
   });
 });

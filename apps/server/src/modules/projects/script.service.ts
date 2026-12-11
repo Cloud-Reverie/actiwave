@@ -34,6 +34,7 @@ import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
 import { normalizeCodexLabels, normalizeGallery, type PlayBundle } from "@actiwave/runtime-core";
 import { normalizeTheme, ornamentIssue, ownTheme, themeIdFrom } from "@actiwave/theme";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
+import { readRowVoice } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 import { readChapters } from "./chapters";
@@ -273,19 +274,21 @@ function languagesOf(raw: unknown): Pick<ScriptProjectInfo, "languages"> {
 }
 
 /** 译文行 → 文件条目;配音条目第 4 期起随文件走 */
-function scriptLocalizations(rows: ReadonlyArray<Pick<LocalizationRow | PublicationLocalization, "lang" | "key" | "kind" | "value" | "source" | "speech" | "origin" | "reviewed">>): ScriptLocalization[] {
-  return rows
-    .filter((r) => r.kind !== "voice")
-    .map((r) => ({
+function scriptLocalizations(rows: ReadonlyArray<Pick<LocalizationRow | PublicationLocalization, "lang" | "key" | "kind" | "value" | "source" | "voice" | "speech" | "origin" | "reviewed">>): ScriptLocalization[] {
+  return rows.map((r) => {
+    const voice = r.kind === "text" ? readRowVoice(r.voice) : null;
+    return {
       lang: r.lang,
       key: r.key,
       kind: r.kind,
       value: r.value,
       ...(r.source ? { source: r.source } : {}),
+      ...(voice ? { voice } : {}),
       ...(r.speech ? { speech: true } : {}),
       origin: r.origin,
       reviewed: r.reviewed,
-    }));
+    };
+  });
 }
 
 /** 文件带译文段时整体替换作品的译文;没有这一段(undefined)不动 */
@@ -301,6 +304,7 @@ async function writeLocalizations(tx: ProjectsRepository["conn"], projectId: str
     kind: l.kind,
     value: l.value,
     source: l.source ?? null,
+    ...(l.kind === "text" && l.voice ? { voice: l.voice } : {}),
     speech: l.speech ?? false,
     origin: l.origin ?? "human",
     reviewed: l.reviewed ?? false,

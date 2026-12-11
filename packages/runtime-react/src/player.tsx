@@ -12,6 +12,7 @@ import {
   emptyProgress,
   hasNewEndings,
   localizeBundle,
+  offersDubbingChoice,
   mergeProgress,
   newGame,
   normalizeCodexLabels,
@@ -21,6 +22,7 @@ import {
   serialize,
   transition,
   endingRecapIndex,
+  type DubbingMode,
   type EngineCommand,
   type EngineEvent,
   type CodexAnnouncement,
@@ -97,6 +99,10 @@ export interface PlayerDebugApi {
   languages: string[];
   /** 切界面语言(同设置页「语言」,内容跟着换;存档、进度不变) */
   setLocale: (locale: PlayerLocale) => void;
+  /** 配音语言(ADR-074 第 4 期,同设置页);offersDubbing = 作品多语言而且有配音,设置页才有这一项 */
+  dubbing: DubbingMode;
+  offersDubbing: boolean;
+  setDubbing: (dubbing: DubbingMode) => void;
 }
 
 /** 回看一幕:不存档、不记进度,离开这一幕即回到回廊并恢复暂离的游戏 */
@@ -113,7 +119,10 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
   const activeLocale: PlayerLocale = prefs.locale ?? locale ?? "zh";
   // 作品内容的语言(ADR-074):作品提供界面语言就换上那一层,否则原文;引擎拿到的就是当前语言的包
   const contentLang = pickContentLang(adopted.languages, activeLocale);
-  const bundle = useMemo(() => localizeBundle(adopted, contentLang), [adopted, contentLang]);
+  // 配音语言(第 4 期):跟随语言时盖上这种语言的配音层,原声时只换文字;看原文时两档一样,设置页不给这一项
+  const dubbing: DubbingMode = prefs.dubbing ?? "follow";
+  const offersDubbing = useMemo(() => offersDubbingChoice(adopted), [adopted]);
+  const bundle = useMemo(() => localizeBundle(adopted, contentLang, dubbing), [adopted, contentLang, dubbing]);
   // 作品的图鉴自定义名称盖在界面文案上（C3），没填时用当前语言的默认名
   const t = useMemo(() => withCodexLabels(stringsFor(activeLocale), normalizeCodexLabels(bundle.codexLabels)), [activeLocale, bundle.codexLabels]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -285,15 +294,16 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
     [apply, bundle, rewatch, state, storage],
   );
 
-  // 游戏中换了语言(设置里切换界面语言):按新语言重画当前画面,进度不动
-  const drawnLang = useRef(contentLang);
+  // 游戏中换了语言或配音语言(设置里切换):按新的包重画当前画面,进度不动
+  const drawnAs = `${contentLang ?? ""}|${dubbing}`;
+  const drawnLang = useRef(drawnAs);
   useEffect(() => {
-    if (drawnLang.current === contentLang) return;
-    drawnLang.current = contentLang;
+    if (drawnLang.current === drawnAs) return;
+    drawnLang.current = drawnAs;
     if (!state) return;
     const redrawn = deserialize(serialize(state), bundle);
     if (redrawn) setView(viewOf(redrawn.commands));
-  }, [bundle, contentLang, state]);
+  }, [bundle, drawnAs, state]);
 
   const openGallery = useCallback(() => {
     galleryFrom.current = screen === "gallery" ? galleryFrom.current : screen;
@@ -691,7 +701,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
       {codexOpen && codexOn ? (
         <CodexScreen state={codex} fresh={codexFresh} spoiler={normalizeGallery(bundle.gallery).spoiler} focus={codexOpen.focus} onView={markCodexViewed} onClose={closeCodex} />
       ) : null}
-      {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} offerDubbing={offersDubbing && contentLang !== adopted.languages?.source} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {debug
         ? debug({
             state,
@@ -700,6 +710,9 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
             contentLang,
             languages: adopted.languages ? [...new Set([adopted.languages.source, ...adopted.languages.available])] : [],
             setLocale: (next) => updatePrefs({ locale: next }),
+            dubbing,
+            offersDubbing,
+            setDubbing: (next) => updatePrefs({ dubbing: next }),
           })
         : null}
       {banner ? (

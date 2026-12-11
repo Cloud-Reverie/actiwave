@@ -15,12 +15,13 @@ export const langName = (lang: string) => LANG_NAMES[lang] ?? lang;
 
 export const localizationKey = (id: string, lang: string) => ["creator", "projects", id, "localizations", lang] as const;
 
-/** 一种语言的译文视图;没加这种语言时不取 */
+/** 一种语言的译文视图;没加这种语言时不取。有配音在生成时每隔几秒重取一次,生成完就停 */
 export function useLocalization(id: string, lang: string, enabled = true) {
   return useQuery({
     queryKey: localizationKey(id, lang),
     queryFn: () => api.creatorLocalizations(id, lang),
     enabled: enabled && Boolean(id),
+    refetchInterval: (query) => (query.state.data?.units.some((u) => u.voice?.status === "pending") ? 5000 : false),
   });
 }
 
@@ -164,6 +165,40 @@ export function groupUnits(units: readonly LocalizationUnitView[], all: readonly
     g.units.push(u);
   }
   return out;
+}
+
+// ---------- 配音(第 4 期) ----------
+
+export type VoiceState = "none" | "pending" | "ready" | "stale" | "failed";
+
+/** 一句的配音状态:没配、生成中、可以播、译文改过(不播)、生成失败 */
+export function voiceState(u: Pick<LocalizationUnitView, "voice">): VoiceState {
+  const v = u.voice;
+  if (!v) return "none";
+  if (v.status === "pending") return "pending";
+  if (v.status === "failed") return "failed";
+  return v.matches ? "ready" : "stale";
+}
+
+/** 这句为什么还不能配音;能配返回 null */
+export function voiceBlock(u: LocalizationUnitView, view: Pick<LocalizationView, "voices" | "speakers" | "lang">): string | null {
+  if (!u.speaker) return "不是台词";
+  if (!u.value) return "先译好这句";
+  if (!u.who) return `「${u.speaker.replace(/^@/, "")}」不是设定集里的人物,没有音色`;
+  if (!view.voices[u.who]) {
+    const name = view.speakers.find((s) => s.who === u.who)?.name ?? u.speaker.replace(/^@/, "");
+    return `先在「配音」一节给「${name}」选${langName(view.lang)}音色`;
+  }
+  return null;
+}
+
+/** 要(重新)配音的句子:已译、说话人有音色,还没配、译文改过或上次失败的;生成中的不算 */
+export function voiceTodo(view: LocalizationView): LocalizationUnitView[] {
+  return view.units.filter((u) => {
+    if (!u.speaker || voiceBlock(u, view)) return false;
+    const st = voiceState(u);
+    return st === "none" || st === "stale" || st === "failed";
+  });
 }
 
 // ---------- @ 引用 ----------

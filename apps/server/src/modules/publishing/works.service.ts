@@ -154,11 +154,17 @@ export class WorksService {
           const variant = assets.get(l.value);
           return variant && key !== l.key ? [{ ...l, key, value: variant }] : [];
         }
-        return l.kind === 'text' ? [{ ...l, key, value: braced(transform.rewrite(l.value)), source: l.source === null ? null : transform.rewrite(l.source) }] : [];
+        // 音色表(第 4 期):key 里的实体 id 换成新的,音色 id 不变
+        if (l.kind === 'voice') return [{ ...l, key, voice: undefined }];
+        // 译文的配音:音频资产换成复制出的新资产;生成时的译文同样换引用,之后照常比对
+        const v = l.voice as { asset?: { assetId?: string }; text?: string } | undefined;
+        const voiceAsset = v?.asset?.assetId ? assets.get(v.asset.assetId) : undefined;
+        const voice = voiceAsset && typeof v?.text === 'string' ? { asset: { assetId: voiceAsset }, text: braced(transform.rewrite(v.text)) } : undefined;
+        return l.kind === 'text' ? [{ ...l, key, value: braced(transform.rewrite(l.value)), source: l.source === null ? null : transform.rewrite(l.source), voice }] : [];
       });
       for (let i = 0; i < localized.length; i += 500) {
         await tx.insert(cLocalizations).values(localized.slice(i, i + 500).map(l => ({ projectId, lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source,
-          speech: Boolean(l.speech), origin: l.origin, reviewed: l.reviewed, updatedBy: user.id })));
+          ...(l.voice ? { voice: l.voice } : {}), speech: Boolean(l.speech), origin: l.origin, reviewed: l.reviewed, updatedBy: user.id })));
       }
       // 画卷背景(ADR-063 C9)随剧情线复制,资产 id 换成复制出的新资产
       for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1,
