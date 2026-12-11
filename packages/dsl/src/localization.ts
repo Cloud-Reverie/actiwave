@@ -89,6 +89,18 @@ export const l10nKey = {
 } as const;
 
 /**
+ * 条目位置的前缀:一个对象名下的全部条目(就地编辑按它取一拍、一张选择卡、一个实体的条目,ADR-074 第 6 期)。
+ * 与上面 l10nKey 的拼法一致,由测试守着
+ */
+export const l10nPrefix = {
+  shot: (id: string) => `shot/${id}/`,
+  beat: (shot: string, beat: string) => `shot/${shot}/beat/${beat}/`,
+  choice: (shot: string, card: string) => `shot/${shot}/choice/${card}/`,
+  entity: (id: string) => `entity/${id}/`,
+  codexLabels: "codexLabels/",
+} as const;
+
+/**
  * 条目位置里的 id 换成新的(改编复制作品时 id 全部重新生成):按位置结构换,固定的词(title、line…)不动。
  * idOf 换实体 / 分镜 / 拍 / 选择卡 / 选项 / 章节 / 剧情线 / 节点 id,assetOf 换资产 id
  */

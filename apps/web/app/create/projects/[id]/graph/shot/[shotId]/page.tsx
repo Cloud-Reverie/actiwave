@@ -76,6 +76,8 @@ import {
   useState,
 } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
+import { EditLangSwitch, useEditLang } from "@/components/edit-language";
+import { useTranslationDesk } from "@/lib/translation-desk";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
 import { DEFAULT_THEME } from "@actiwave/theme";
@@ -523,6 +525,9 @@ function ShotEditor() {
   const id = typeof params?.id === "string" ? params.id : "";
   const shotId = typeof params?.shotId === "string" ? params.shotId : "";
   const { data: project } = useCreatorProject(id);
+  // 就地编辑(ADR-074 第 6 期):页头切到译文语言时,工作台原位改译文、结构只读
+  const editLang = useEditLang(id, project?.languages);
+  const desk = useTranslationDesk(id, editLang.lang);
   const phone = useFormFactor() === "phone";
   const { data, isLoading, isError } = useCreatorShot(id, shotId);
   const { data: graphData } = useCreatorProjectGraph(id);
@@ -1232,6 +1237,9 @@ function ShotEditor() {
           onVideo={setBeatVideo}
           nav={navIsland("inline", phone)}
           viewSwitch={viewSwitch}
+          editSwitch={<EditLangSwitch edit={editLang} blocked={contentDirty ? "先保存草稿,再切到译文" : null} />}
+          translation={editLang.lang ? desk : null}
+          sourceLang={editLang.source}
           error={errorContent}
         />
       )}

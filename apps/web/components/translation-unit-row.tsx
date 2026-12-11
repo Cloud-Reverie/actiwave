@@ -1,6 +1,6 @@
 "use client";
 /**
- * 翻译页的一行:左原文(@ 引用显示成小标签;原文改过时标出改了哪里),右译文(直接改)。
+ * 翻译页与就地编辑(分镜工作台、人物与场景,ADR-074 第 6 期)共用的一行:左原文(@ 引用显示成小标签;原文改过时标出改了哪里),右译文(直接改)。
  * 改完 ⌘/Ctrl+Enter 保存并跳到下一行(标签类一行写完回车也行),Esc 撤销没存的改动。
  * AI 译的或原文改过的行,看过没问题点「确认」;「AI 重译」只重译这一行。
  * 台词行另有配音(第 4 期):生成、试听、译文改过后重新生成。
@@ -8,14 +8,9 @@
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { LocalizationEntry, LocalizationUnitView } from "@actiwave/api";
 import { displayWidth, isCjkLang, MENTION_RE, SENTENCE_STRETCH, translationIssues, translationMentions } from "@actiwave/dsl";
-import { ROW_STATE_LABEL, rowState, voiceState } from "@/lib/localization";
+import { ROW_STATE_LABEL, rowState, voiceState, type MentionInfo } from "@/lib/localization";
 
-export interface MentionInfo {
-  /** 引用 token → 实体 id */
-  resolve: (token: string) => string | undefined;
-  /** 实体 id → 原文名与译名 */
-  names: ReadonlyMap<string, { name: string; translated: string | null }>;
-}
+export type { MentionInfo };
 
 /** 原文里的 @名字 换成小标签 */
 function withMentions(text: string, mark?: (s: string) => ReactNode): ReactNode[] {

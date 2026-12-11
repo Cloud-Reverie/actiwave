@@ -5,8 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import { useCreatorAssetFiles } from "@actiwave/api/react";
 import type { CodexEntityInfo } from "@actiwave/api";
-import type { AssetRef, Beat, BeatTransition, Shot } from "@actiwave/dsl";
+import { l10nKey, l10nPrefix, type AssetRef, type Beat, type BeatTransition, type Shot } from "@actiwave/dsl";
 import { useAssetUploader, VIDEO_ACCEPT } from "@/components/asset-upload";
+import { DeskStatus, TranslationRows } from "@/components/edit-language";
+import { langName, shotOwnUnits, shownText, unitsUnder } from "@/lib/localization";
+import type { TranslationDesk } from "@/lib/translation-desk";
 import { firstFrameSrc } from "@/lib/video-first-frame";
 import { mergeDropProps, useAssetDrop } from "@/lib/asset-drag";
 export type BeatField =
@@ -56,6 +59,9 @@ export function ShotWorkbench({
   onVideo,
   nav,
   viewSwitch,
+  editSwitch = null,
+  translation = null,
+  sourceLang = "zh",
   error,
 }: {
   id: string;
@@ -84,6 +90,12 @@ export function ShotWorkbench({
   nav: ReactNode;
   /** 工作台 | 关系 分段控件 */
   viewSwitch: ReactNode;
+  /** 页头「编辑语言」(ADR-074 第 6 期);作品没加别的语言时为空 */
+  editSwitch?: ReactNode;
+  /** 切到译文语言时的译文工作台:玩家看得到的文字原位改译文,结构类字段只读;看原文时为 null */
+  translation?: TranslationDesk | null;
+  /** 原文语言(只读提示里用) */
+  sourceLang?: string;
   error: ReactNode;
 }) {
   const index = Math.min(selected, shot.beats.length - 1),
@@ -131,6 +143,20 @@ export function ShotWorkbench({
     onVideo(index, { assetId: file.assetId }),
   );
   const choices = shot.choices.filter((c) => c.anchorBeat === beat.id);
+  // 就地编辑(第 6 期):这一拍、这几张选择卡、这一幕自己的条目
+  const tr = translation;
+  const units = tr?.view?.units ?? [];
+  const beatUnits = tr && beat.id ? unitsUnder(units, l10nPrefix.beat(shot.id, beat.id)) : [];
+  const covered = new Set(
+    beatUnits.flatMap((u) => (u.key === l10nKey.narration(shot.id, beat.id!) ? ["description" as const] : u.key.includes("/line/") ? ["dialogue" as const] : [])),
+  );
+  const shownTitle = tr ? shownText(tr.unitOf.get(l10nKey.shot(shot.id, "title")), shot.title || "分镜创作") : null;
+  /** 拍列表里每拍的一句:看译文时取这一拍第一条条目的译文 */
+  const beatLine = (b: Beat) => {
+    if (!tr || !b.id) return b.description || "等待你写下这一拍";
+    const first = unitsUnder(units, l10nPrefix.beat(shot.id, b.id))[0];
+    return first ? shownText(first, first.source).text : b.description || "这一拍没有玩家看得到的文字";
+  };
   const fieldText = (field: BeatField) =>
     field === "dialogue"
       ? beat.dialogue.map((d) => `${d.speaker || "旁白"}：${d.text}`).join("\n")
@@ -142,27 +168,34 @@ export function ShotWorkbench({
             ? `${beat.cameraMove}${beat.cameraMoveNote ? " · " + beat.cameraMoveNote : ""}`
             : String(beat[field] || "未填写");
   return (
-    <div className="shot-workbench">
+    <div className={tr ? "shot-workbench translating" : "shot-workbench"}>
       <div className="shot-workbench-nav">{nav}</div>
       <div className="editor-page-heading">
         <div>
           <div className="eyebrow">DIRECT YOUR STORY</div>
-          <h1>{shot.title || "分镜创作"}</h1>
+          <h1 lang={tr && shownTitle?.translated ? tr.lang : undefined}>
+            {shownTitle ? shownTitle.text : shot.title || "分镜创作"}
+            {shownTitle && !shownTitle.translated ? <span className="inplace-untranslated">没译</span> : null}
+          </h1>
           <p>{shot.intent || "把一个场景，编排成可以走进的故事。"}</p>
         </div>
         <div className="editor-heading-actions">
+          {editSwitch}
           {viewSwitch}
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            disabled={!dirty || saving}
-            onClick={onSave}
-          >
-            {saving ? "保存中…" : "保存草稿"}
-          </button>
+          {tr && !dirty ? null : (
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              disabled={!dirty || saving}
+              onClick={onSave}
+            >
+              {saving ? "保存中…" : "保存草稿"}
+            </button>
+          )}
         </div>
       </div>
       {error && <div className="workbench-error">{error}</div>}
+      {tr ? <DeskStatus desk={tr} /> : null}
       <div className="shot-workspace">
         <aside className="panel shot-beat-list">
           <div className="panel-title">
@@ -173,6 +206,7 @@ export function ShotWorkbench({
             <BeatListItem
               active={i === index}
               key={b.id ?? i}
+              readOnly={Boolean(tr)}
               onClick={() => onSelect(i)}
               onDropVideo={(assetId) => {
                 onVideo(i, { assetId });
@@ -187,46 +221,52 @@ export function ShotWorkbench({
                 <small>
                   {b.durationMs / 1000} 秒 · {b.shotSize}
                 </small>
-                <p>{b.description || "等待你写下这一拍"}</p>
+                <p lang={tr ? tr.lang : undefined}>{beatLine(b)}</p>
               </span>
             </BeatListItem>
           ))}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              onAddBeat();
-              onSelect(shot.beats.length);
-            }}
-          >
-            ＋ 添加一拍
-          </button>
+          {tr ? null : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                onAddBeat();
+                onSelect(shot.beats.length);
+              }}
+            >
+              ＋ 添加一拍
+            </button>
+          )}
         </aside>
         <section className="panel panel-pad shot-preview">
           <div className="panel-title">
             <h2>第 {index + 1} 拍 · 画面与叙事</h2>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onInfo}
-            >
-              编辑分镜信息
-            </button>
-            {onVoices && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onVoices}>
-                对白配音
-              </button>
-            )}
-            {onEchoes && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onEchoes}>
-                回响{shot.echoes?.length ? ` · ${shot.echoes.length}` : ""}
-              </button>
+            {tr ? null : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={onInfo}
+                >
+                  编辑分镜信息
+                </button>
+                {onVoices && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={onVoices}>
+                    对白配音
+                  </button>
+                )}
+                {onEchoes && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={onEchoes}>
+                    回响{shot.echoes?.length ? ` · ${shot.echoes.length}` : ""}
+                  </button>
+                )}
+              </>
             )}
           </div>
           <div
             className={`shot-media${uploader.dragging || videoDrop.over ? " dragging" : ""}${videoDrop.armed ? " asset-drop-armed" : ""}`}
             key={beat.id ?? index}
-            {...mergeDropProps(uploader.dropProps, videoDrop.dropProps)}
+            {...(tr ? {} : mergeDropProps(uploader.dropProps, videoDrop.dropProps))}
           >
             {videoUrl ? (
               <video
@@ -252,6 +292,7 @@ export function ShotWorkbench({
               {videoUrl ? videoSource : frame ? "已生成首帧" : "尚无就绪画面"} ·{" "}
               {beat.durationMs / 1000} 秒
             </span>
+            {tr ? null : (
             <span className="shot-media-actions">
               {uploader.button(
                 videoUrl ? "替换视频" : "上传本拍视频",
@@ -275,9 +316,10 @@ export function ShotWorkbench({
                 提示词与生成 →
               </button>
             </span>
+            )}
           </div>
           {uploader.error && <p className="form-error">{uploader.error}</p>}
-          {!uploader.error && (
+          {!uploader.error && !tr && (
             <p className="hint shot-media-hint">
               {uploader.dragging
                 ? "松开即可上传为本拍视频"
@@ -300,22 +342,34 @@ export function ShotWorkbench({
               </button>
             </p>
           )}
-          <dl className="beat-fields">
-            {(Object.keys(labels) as BeatField[]).map((field) => (
-              <div key={field}>
-                <dt>{labels[field]}</dt>
-                <dd>{fieldText(field)}</dd>
-                <button
-                  className="row-action"
-                  type="button"
-                  onClick={() => onCell(index, field)}
-                  aria-label={`编辑第 ${index + 1} 拍${labels[field]}`}
-                >
-                  编辑
-                </button>
-              </div>
-            ))}
+          {tr ? (
+            <>
+              <h3 className="inplace-title">这一拍玩家看到、听到的文字 · {langName(tr.lang)}</h3>
+              <TranslationRows desk={tr} units={beatUnits} empty={<p className="hint">这一拍没有玩家看得到的文字(有对白时情节描述只给创作用)。</p>} />
+              <h3 className="inplace-title">结构(只读,切回{langName(sourceLang)}再改)</h3>
+            </>
+          ) : null}
+          <dl className={tr ? "beat-fields readonly" : "beat-fields"}>
+            {(Object.keys(labels) as BeatField[])
+              .filter((field) => !covered.has(field as "description" | "dialogue"))
+              .map((field) => (
+                <div key={field}>
+                  <dt>{labels[field]}</dt>
+                  <dd>{fieldText(field)}</dd>
+                  {tr ? null : (
+                    <button
+                      className="row-action"
+                      type="button"
+                      onClick={() => onCell(index, field)}
+                      aria-label={`编辑第 ${index + 1} 拍${labels[field]}`}
+                    >
+                      编辑
+                    </button>
+                  )}
+                </div>
+              ))}
           </dl>
+          {tr ? null : (
           <div className="shot-beat-actions">
             <button
               type="button"
@@ -334,13 +388,22 @@ export function ShotWorkbench({
               删除本拍
             </button>
           </div>
+          )}
         </section>
         <aside className="panel panel-pad shot-inspector">
           <div className="panel-title">
             <h2>交互选择</h2>
             <span className="proj-pill">{choices.length} 张</span>
           </div>
-          {choices.length ? (
+          {tr ? (
+            choices.length ? (
+              choices.map((c) => (
+                <TranslationRows key={c.id} desk={tr} units={unitsUnder(units, l10nPrefix.choice(shot.id, c.id))} />
+              ))
+            ) : (
+              <p className="hint">这一拍没有交互选择。</p>
+            )
+          ) : choices.length ? (
             choices.map((c) => (
               <section className="shot-choice" key={c.id}>
                 <p>{c.narration || "在这里，故事有了不同的可能。"}</p>
@@ -379,6 +442,12 @@ export function ShotWorkbench({
               </button>
             </div>
           )}
+          {tr ? (
+            <>
+              <h3>这一幕 · 标题与简介</h3>
+              <TranslationRows desk={tr} units={shotOwnUnits(units, shot.id)} empty={<p className="hint">这一幕没有标题、简介这类要译的文字。</p>} />
+            </>
+          ) : null}
           <h3>引用的设定</h3>
           <div className="reference-tags">
             {referenced.length ? (
@@ -388,7 +457,7 @@ export function ShotWorkbench({
                   key={e.slug}
                   href={`/create/projects/${id}/codex?${new URLSearchParams({ view: "library", type: e.type, entity: e.slug })}`}
                 >
-                  @{e.name}
+                  @{tr?.mentions.names.get(e.slug)?.translated ?? e.name}
                 </Link>
               ))
             ) : (
@@ -404,7 +473,7 @@ export function ShotWorkbench({
       </div>
       <div className="editor-status">
         <span>
-          {dirty ? "有未保存的修改" : "草稿已保存"} · 第 {index + 1} /{" "}
+          {tr ? `正在改${langName(tr.lang)}译文,逐条保存` : dirty ? "有未保存的修改" : "草稿已保存"} · 第 {index + 1} /{" "}
           {shot.beats.length} 拍
         </span>
         {dirty && (
@@ -412,16 +481,18 @@ export function ShotWorkbench({
             放弃未保存修改
           </button>
         )}
-        <span>保存草稿后，试玩确认再发布。</span>
+        <span>{tr ? `时长、镜位、画面这些结构切回${langName(sourceLang)}再改。` : "保存草稿后，试玩确认再发布。"}</span>
         {/* 手机上标题区随内容滚走,保存按钮放进贴底状态条(ADR-052;桌面隐藏) */}
-        <button
-          className="btn btn-primary btn-sm status-save"
-          type="button"
-          disabled={!dirty || saving}
-          onClick={onSave}
-        >
-          {saving ? "保存中…" : "保存草稿"}
-        </button>
+        {tr && !dirty ? null : (
+          <button
+            className="btn btn-primary btn-sm status-save"
+            type="button"
+            disabled={!dirty || saving}
+            onClick={onSave}
+          >
+            {saving ? "保存中…" : "保存草稿"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -430,22 +501,26 @@ export function ShotWorkbench({
 /** 拍列表项:接资产栏拖来的视频,设为该拍视频(ADR-051) */
 function BeatListItem({
   active,
+  readOnly = false,
   onClick,
   onDropVideo,
   children,
 }: {
   active: boolean;
+  /** 改译文时不接拖来的视频(结构只读) */
+  readOnly?: boolean;
   onClick: () => void;
   onDropVideo: (assetId: string) => void;
   children: ReactNode;
 }) {
   const { dropProps, over, armed } = useAssetDrop("video", (file) => onDropVideo(file.assetId));
+  const drop = !readOnly;
   return (
     <button
-      className={`shot-beat-item${active ? " active" : ""}${over ? " asset-drop-over" : ""}${armed ? " asset-drop-armed" : ""}`}
+      className={`shot-beat-item${active ? " active" : ""}${drop && over ? " asset-drop-over" : ""}${drop && armed ? " asset-drop-armed" : ""}`}
       type="button"
       onClick={onClick}
-      {...dropProps}
+      {...(drop ? dropProps : {})}
     >
       {children}
     </button>

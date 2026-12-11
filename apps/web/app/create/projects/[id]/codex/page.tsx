@@ -6,7 +6,7 @@
  * 旧链接里的 ?view=canvas 不再区分,一律显示档案视图。
  * 实体卡是独立资源(逐行 CRUD):SideSheet 编辑,提交即 PATCH。
  */
-import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate } from "@actiwave/api/react";
+import { useCreatorCodex, useCreatorCodexCreate, useCreatorCodexUpdate, useCreatorProject } from "@actiwave/api/react";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
@@ -14,6 +14,8 @@ import { SideSheet } from "@/components/side-sheet";
 import { CodexLibrary } from "./codex-library";
 import { EntityControls } from "./entity-controls";
 import { confirmDiscardChanges } from "@/lib/unsaved-changes";
+import { EditLangSwitch, useEditLang } from "@/components/edit-language";
+import { useTranslationDesk } from "@/lib/translation-desk";
 
 export default function CodexPage() {
   return (
@@ -31,6 +33,10 @@ function CodexContent() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const { data, isLoading, isError } = useCreatorCodex(id);
+  // 就地编辑(ADR-074 第 6 期):页头切到译文语言时,名字与资料原位改译文、图片与结构只读
+  const { data: project } = useCreatorProject(id);
+  const editLang = useEditLang(id, project?.languages);
+  const desk = useTranslationDesk(id, editLang.lang);
   const createEntity = useCreatorCodexCreate();
   const updateEntity = useCreatorCodexUpdate();
   const entities = useMemo(() => data?.entities ?? [], [data]);
@@ -68,7 +74,15 @@ function CodexContent() {
 
   return (
     <div className="graph-page codex-library-page">
-      <CodexLibrary id={id} entities={entities} onEdit={openEdit} onCreate={openCreate} />
+      <CodexLibrary
+        id={id}
+        entities={entities}
+        onEdit={openEdit}
+        onCreate={openCreate}
+        editSwitch={<EditLangSwitch edit={editLang} blocked={sidePanel !== null ? "先关掉编辑面板,再切到译文" : null} />}
+        translation={editLang.lang ? desk : null}
+        sourceLang={editLang.source}
+      />
       <SideSheet
         guardChanges={false}
         open={sidePanel !== null}

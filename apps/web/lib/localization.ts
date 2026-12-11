@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@actiwave/api/react";
 import type { LocalizationEntry, LocalizationUnitView, LocalizationView } from "@actiwave/api";
-import { LANG_NAMES, l10nKey, mentionResolver } from "@actiwave/dsl";
+import { LANG_NAMES, l10nKey, l10nPrefix, mentionResolver } from "@actiwave/dsl";
 
 export const EN = "en";
 
@@ -99,6 +99,14 @@ export function useAiTranslate(id: string, lang: string, refresh: () => Promise<
 // ---------- 条目状态与分组 ----------
 
 /** 翻译页上的状态:没译、AI 译了没人看过、人写的或确认过、原文改过、沿用上一级语言 */
+/** 译文里 @ 引用的解析:原文名、译名、id 都认 */
+export interface MentionInfo {
+  /** 引用 token → 实体 id */
+  resolve: (token: string) => string | undefined;
+  /** 实体 id → 原文名与译名 */
+  names: ReadonlyMap<string, { name: string; translated: string | null }>;
+}
+
 export type RowState = "missing" | "ai" | "reviewed" | "stale" | "inherited";
 
 export function rowState(u: Pick<LocalizationUnitView, "status" | "origin" | "reviewed" | "from">): RowState {
@@ -234,6 +242,24 @@ export function translationsBySource(view: LocalizationView | undefined): Map<st
 /** 预览里显示的译文:@{名字} 换成名字(播放器里也是这样显示) */
 export function displayTranslation(text: string): string {
   return text.replace(/@\{([^{}\n]+)\}/g, "$1");
+}
+
+// ---------- 就地编辑(第 6 期):按对象取条目、显示这种语言的文字 ----------
+
+/** 条目位置在 prefix 下的条目(保持登记表顺序;prefix 用 dsl 的 l10nPrefix) */
+export function unitsUnder<T extends Pick<LocalizationUnitView, "key">>(units: readonly T[], prefix: string): T[] {
+  return units.filter((u) => u.key.startsWith(prefix));
+}
+
+/** 一幕自己的条目:标题、玩家简介、结局提示、回响(拍和选择卡的另取) */
+export function shotOwnUnits<T extends Pick<LocalizationUnitView, "key">>(units: readonly T[], shotId: string): T[] {
+  const own = l10nPrefix.shot(shotId);
+  return units.filter((u) => u.key.startsWith(own) && !u.key.startsWith(`${own}beat/`) && !u.key.startsWith(`${own}choice/`));
+}
+
+/** 这种语言下显示的文字:有译文用译文(@{名字} 显示成名字),没有用原文并标出来 */
+export function shownText(unit: Pick<LocalizationUnitView, "value"> | undefined, source: string): { text: string; translated: boolean } {
+  return unit?.value ? { text: displayTranslation(unit.value), translated: true } : { text: source, translated: false };
 }
 
 // ---------- 译文表格 ----------
