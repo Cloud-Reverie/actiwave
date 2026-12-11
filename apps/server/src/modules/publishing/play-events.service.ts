@@ -67,6 +67,7 @@ export class PlayEventsService {
       key: e.key ?? "",
       ms: e.ms ?? null,
       platform: batch.platform,
+      lang: e.lang ?? "",
       session: batch.session,
     }));
     await db.insert(cPlayEvents).values(rows);

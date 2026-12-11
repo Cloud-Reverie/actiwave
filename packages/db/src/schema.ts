@@ -796,6 +796,8 @@ export const cPlayEvents = pgTable(
     /** 时长类参数(选择卡停留、首屏加载),毫秒 */
     ms: integer("ms"),
     platform: text("platform").notNull(),
+    /** 当时显示的内容语言(ADR-074 第 5 期);作品只有原文、旧播放器与宿主自己记的事件为空串 */
+    lang: text("lang").notNull().default(""),
     /** 本机随机生成的游玩会话 id(每次打开播放页一份,不跨作品复用、不落本地存储) */
     session: text("session").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -813,12 +815,14 @@ export const cPlayDaily = pgTable(
     type: text("type").notNull(),
     key: text("key").notNull().default(""),
     platform: text("platform").notNull(),
+    /** 内容语言(同 c_play_events.lang) */
+    lang: text("lang").notNull().default(""),
     events: integer("events").notNull(),
     sessions: integer("sessions").notNull(),
     msSum: bigint("ms_sum", { mode: "number" }).notNull().default(0),
     msCount: integer("ms_count").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.day, t.projectId, t.version, t.type, t.key, t.platform] }), index("c_play_daily_project").on(t.projectId, t.day)],
+  (t) => [primaryKey({ columns: [t.day, t.projectId, t.version, t.type, t.key, t.platform, t.lang] }), index("c_play_daily_project").on(t.projectId, t.day)],
 );
 
 export type CCloudSaveRow = typeof cCloudSaves.$inferSelect;

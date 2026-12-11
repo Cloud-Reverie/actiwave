@@ -28,13 +28,13 @@ export async function rollupPlayEvents(db: Db, opts: { now?: Date; days?: number
       delete from c_play_daily
       where day >= (${today}::date - ${days}::int) and day < ${today}::date`);
     await tx.execute(sql`
-      insert into c_play_daily (day, project_id, version, type, key, platform, events, sessions, ms_sum, ms_count)
-      select (created_at at time zone 'UTC')::date, project_id, version, type, key, platform,
+      insert into c_play_daily (day, project_id, version, type, key, platform, lang, events, sessions, ms_sum, ms_count)
+      select (created_at at time zone 'UTC')::date, project_id, version, type, key, platform, lang,
              count(*)::int, count(distinct session)::int, coalesce(sum(ms), 0)::bigint, count(ms)::int
       from c_play_events
       where created_at >= (${today}::date - ${days}::int)::timestamp at time zone 'UTC'
         and created_at < ${today}::date::timestamp at time zone 'UTC'
-      group by 1, 2, 3, 4, 5, 6`);
+      group by 1, 2, 3, 4, 5, 6, 7`);
   });
 }
 

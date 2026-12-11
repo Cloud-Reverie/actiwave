@@ -55,7 +55,7 @@ where e.status in ('queued', 'submitted', 'materializing') order by e.next_dispa
 
 生成执行的 `queue_job_id` 是最近一次派发的 pg-boss job。agent 的恢复扫描每 10 秒检查一次：任务还在排队或已被取走，只续期，不补投；查不到或已结束才补投，并在 agent 日志里记一条「恢复扫描补投生成任务」（P-114）。查看补投情况：`$C logs agent 2>&1 | grep 恢复扫描补投`。
 
-游玩统计（ADR-062）：原始事件在 `c_play_events`，保留 30 天；agent 每小时把最近 3 个整天（UTC）重算进 `c_play_daily` 并清理过期原始事件，当天的数据要第二天才进聚合表。
+游玩统计（ADR-062）：原始事件在 `c_play_events`，保留 30 天；agent 每小时把最近 3 个整天（UTC）重算进 `c_play_daily` 并清理过期原始事件，当天的数据要第二天才进聚合表。聚合按端与内容语言（`lang`，ADR-074；只有原文的作品为空串）分开，看总数时要再加总。
 
 ```sql
 -- 某作品近 7 天：开始游玩的会话数、到达各结局的会话数
@@ -64,6 +64,9 @@ where project_id = '<作品 id>' and type in ('start', 'ending') and day >= curr
 -- 选择卡平均停留（秒）
 select key as option_id, sum(ms_sum)::float / nullif(sum(ms_count), 0) / 1000 as avg_s
 from c_play_daily where project_id = '<作品 id>' and type = 'choice' group by key;
+-- 各语言开始游玩的会话数（近 7 天）
+select lang, sum(sessions) from c_play_daily
+where project_id = '<作品 id>' and type = 'start' and day >= current_date - 7 group by lang;
 -- 今天的原始事件量（看接收是否正常）
 select type, count(*) from c_play_events where created_at >= current_date group by type;
 ```

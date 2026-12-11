@@ -6,6 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cLocalizations, cProjects, cProjectVersions } from "@actiwave/db";
 import { l10nKey } from "@actiwave/dsl";
 import { localizeBundle, type PlayBundle } from "@actiwave/runtime-core";
+import { workListingIn, type WorksListItem } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
 
@@ -182,6 +183,23 @@ describe("作品内容多语言 e2e(ADR-074)", () => {
     expect(snap.project.languages).toEqual({ source: "zh", targets: [{ lang: "en", live: true }] });
     expect(snap.localizations!.some((l) => l.kind === "media" && l.value === coverEn)).toBe(true);
     expect(snap.files.some((f) => f.assetId === coverEn)).toBe(true);
+  });
+
+  it("作品列表与详情带每种语言的标题、简介、封面;搜英文名也能找到(第 5 期)", async () => {
+    const list = await app.inject({ method: "GET", url: "/api/works?q=lantern" });
+    expect(list.statusCode).toBe(200);
+    const item = (list.json().items as WorksListItem[]).find((w) => w.id === projectId)!;
+    expect(item).toBeDefined();
+    expect(item.title).toBe("灯市");
+    expect(item.languages).toEqual({ source: "zh", available: ["zh", "en"] });
+    expect(item.locales.en!.title).toBe("Lantern Night");
+    expect(item.locales.en!.coverUrl).toBeTruthy();
+    expect(item.locales.en!.coverUrl).not.toBe(item.coverUrl);
+    expect(workListingIn(item, "en-US")).toMatchObject({ lang: "en", title: "Lantern Night", coverUrl: item.locales.en!.coverUrl });
+    expect(workListingIn(item, "zh")).toMatchObject({ title: "灯市", coverUrl: item.coverUrl });
+    const detail = (await app.inject({ method: "GET", url: `/api/works/${projectId}` })).json() as WorksListItem;
+    expect(detail.locales).toEqual(item.locales);
+    expect((await app.inject({ method: "GET", url: "/api/works?q=title" })).json().items.some((w: WorksListItem) => w.id === projectId)).toBe(false);
   });
 
   it("原文改了标「原文已改」;前面插一行台词,挪下去的行找回译文", async () => {
