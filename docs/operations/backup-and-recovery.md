@@ -78,6 +78,19 @@ BACKUP_KEEP_PREDEPLOY=1
 
 费用参考（以 Cloudflare 官网为准）：每月 10GB 内免费，超出按存储量计费，下载不收出站流量费。远端占用约等于「全部媒体一份 + 最多 13 份 gzip 数据库」。
 
+### 备份心跳（Moonwell 推送监控，2026-12-11 新增）
+
+2026-12-11 起服务器监控交给 Moonwell。它给 actiwave 每日备份发了一个 push 地址：超过 25 小时没收到成功上报就标红。
+
+- 配置：`/opt/actiwave/backup.env` 里加 `BACKUP_PUSH_URL='<push 地址>'`（单引号）。留空或不写就不上报。
+- 只有 `daily` 上报，`predeploy`、`weekly` 不报，免得部署前备份把每日任务的问题盖住。
+- 备份成功 GET 该地址；失败 GET `<地址>/fail?msg=daily backup failed: exit <退出码>`；配了地址却没开 `BACKUP_ENABLED=1` 时 GET `<地址>/fail?msg=backup disabled: ...`，监控如实显示「没在备份」。
+- `curl -fs -m 10 --retry 3`。上报失败只在日志记一行「心跳上报失败（curl 退出码 N）」，不改变备份本身的退出码。
+- push 地址算半个密钥：不进 Git、聊天和日志。脚本经 stdin 把地址交给 `curl -K -`（不出现在进程参数里），不打印地址，curl 的报错只保留退出码。`backup.env` 保持 root 0600。
+- 不要在服务器上手改 `/etc/cron.d/actiwave-backup`：`scripts/deploy.sh` 每次都会用仓库里的 `scripts/actiwave-backup.cron` 覆盖它（CI 的 Deploy 工作流不碰它）。
+
+一次性迁移：心跳最初是手工包在 cron 那一行外面的。带心跳的版本 Deploy 之后，在服务器上执行一次 `sudo bash /opt/actiwave/src/scripts/install-backup-heartbeat.sh`。它从当前 cron 文件取出地址写进 `backup.env`（取不到就提示粘贴，输入不回显），把原 cron 另存到 `/root/archive/` 后装回仓库版本，全程不打印地址、不跑备份。之后手动跑一次 `sudo /opt/actiwave/src/scripts/backup.sh daily 2>&1 | tee -a /var/log/actiwave-backup.log`，看到「心跳已上报: ok」，再到 Moonwell 服务器页确认「actiwave 备份」变绿。迁移之前请先别跑 `scripts/deploy.sh`，否则 cron 里的地址会被覆盖掉，只能手动粘贴。
+
 03:30周期备份目前已注释，恢复后才启用；04:15清理过期存储临时文件独立保留，不生成备份。脚本失败不继续迁移。首次初始化仍须deploy.sh显式initial-deployment且不存在旧数据库卷。
 
 ## 隔离恢复
