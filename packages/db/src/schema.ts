@@ -29,6 +29,8 @@ import {
   EXPORT_STATUS_VALUES,
   EXPORT_TARGET_VALUES,
   GENDER_VALUES,
+  LOCALIZATION_KIND_VALUES,
+  LOCALIZATION_ORIGIN_VALUES,
   GENERATION_EXECUTION_STATUS_VALUES,
   LLM_MODALITY_VALUES,
   LLM_BUDGET_SCOPE_VALUES,
@@ -207,9 +209,48 @@ export const cProjects = pgTable("c_projects", {
   codexLabels: jsonb("codex_labels"),
   /** 章节(ADR-064 D5):@actiwave/dsl Chapter[],顺序即章序;随修改作品接口整体写入;null=没有章节 */
   chapters: jsonb("chapters"),
+  /**
+   * 语言设置(ADR-074):@actiwave/dsl ProjectLanguages { source, targets[{ lang, live }] },读经 readLanguages;
+   * null = 只有中文原文,存量零迁移
+   */
+  languages: jsonb("languages"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const localizationKindEnum = pgEnum("localization_kind", [...LOCALIZATION_KIND_VALUES]);
+export const localizationOriginEnum = pgEnum("localization_origin", [...LOCALIZATION_ORIGIN_VALUES]);
+
+/**
+ * 作品内容的译文(ADR-074):一种语言的一个条目一行,key 是 dsl l10nKey 拼出的条目位置。
+ * text:value = 译文,source = 翻译时的原文(与当前原文不一致 = 原文已改);
+ * media:key = asset/<原资产 id>,value = 语言版本资产 id,speech = 这个版本带说话声(跟随配音设置);
+ * voice:配音(第 4 期起),voice = { asset, text }。
+ * 原文与结构只有一份(c_projects 等表),这里只存与原文不同的地方;作品删除时一起删
+ */
+export const cLocalizations = pgTable(
+  "c_localizations",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    lang: text("lang").notNull(),
+    key: text("key").notNull(),
+    kind: localizationKindEnum("kind").notNull().default("text"),
+    value: text("value").notNull(),
+    source: text("source"),
+    voice: jsonb("voice"),
+    speech: boolean("speech").notNull().default(false),
+    origin: localizationOriginEnum("origin").notNull().default("human"),
+    reviewed: boolean("reviewed").notNull().default(false),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("c_localizations_entry").on(t.projectId, t.lang, t.key)],
+);
+export type LocalizationRow = typeof cLocalizations.$inferSelect;
 
 /** 我的主题预设(ADR-053 T7):创作者个人收藏的主题,跨作品复用;theme = ThemeSpec(写入前 normalizeTheme) */
 export const cThemePresets = pgTable(
@@ -355,8 +396,10 @@ export const cAssets = pgTable(
 
 export interface PublicationSource {
   formatVersion: 1;
-  /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入) */
-  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown };
+  /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入);languages:语言设置(ADR-074 起写入) */
+  project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown; languages?: unknown };
+  /** 译文(ADR-074 起写入;没有译文的作品不写) */
+  localizations?: PublicationLocalization[];
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
   shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
   /** backdrop:画卷背景(ADR-063 C9 起写入) */
@@ -364,6 +407,7 @@ export interface PublicationSource {
   assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
   files: Array<{ assetId: string; slot: string; blobId: string }>;
 }
+export interface PublicationLocalization { lang: string; key: string; kind: 'text' | 'media' | 'voice'; value: string; source: string | null; voice?: unknown; speech?: boolean; origin: 'human' | 'ai'; reviewed: boolean }
 export interface FileManifestEntry { blobId: string; backend: string; storageKey: string; url: string; sha256: string; size: number; mime: string }
 /** 物理文件不可变,资产/版本/导出只持有引用。missing 不能伪造校验值。 */
 export const cBlobs = pgTable('c_blobs', {

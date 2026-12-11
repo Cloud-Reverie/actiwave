@@ -30,6 +30,7 @@ import {
   cleanEntityPlayer, collectConditionVars, displayVar, extractMentions,
   chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
+  CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
@@ -44,7 +45,7 @@ import { posterUrls, schedulePosters } from "../assets/video-poster";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
-import { cAssets, cBlobs, cProjects, cProjectVersions, type FileManifestEntry, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
+import { cAssets, cBlobs, cProjects, cProjectVersions, type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { repeatableRead } from "../../infra/db/transactions";
@@ -52,6 +53,7 @@ import { storage } from "../../infra/storage";
 import { packAssetManifest, packAssetUrls } from "./pack-assets";
 import { ProjectsRepository } from "./projects.repository";
 import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
+import { buildLanguageLayers, resolveMedia, workUnits, type LocalizationRowLite } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
@@ -90,6 +92,11 @@ function playBackdrop(b: StorylineBackdropRef | null | undefined, urls: Map<stri
 function withCodexLabels(raw: unknown): { codexLabels?: NonNullable<ReturnType<typeof normalizeCodexLabels>> } {
   const labels = normalizeCodexLabels(raw);
   return labels ? { codexLabels: labels } : {};
+}
+
+/** 译文行 → 拼装用的精简形状 */
+function toLite(r: LocalizationRow): LocalizationRowLite {
+  return { lang: r.lang, key: r.key, kind: r.kind, value: r.value, source: r.source, speech: r.speech, origin: r.origin, reviewed: r.reviewed };
 }
 
 /** 发布包里的主题与皮肤快照(两者同时出现) */
@@ -1356,7 +1363,7 @@ export class ProjectsService {
    * 全量 validateProject(含选角卡/每线图结构/实体变量)→ 资产 URL 全解析 → runtime-core 可直接消费。
    * 校验不过抛 400(首个 issue 起拼)。发布时另查章节覆盖(ADR-064 D6:草稿试玩不拦)。
    */
-  async assemblePlayBundle(projectId: string, opts: { publish?: boolean } = {}): Promise<PlayBundle> {
+  async assemblePlayBundle(projectId: string, opts: { publish?: boolean; languages?: "live" | "all" | "none" } = {}): Promise<PlayBundle> {
     const row = await this.repo.findById(projectId);
     if (!row) throw new NotFoundException("作品不存在");
     const codexRows = await this.repo.listCodex(projectId);
@@ -1550,7 +1557,7 @@ export class ProjectsService {
       };
     }
 
-    return {
+    const bundle: PlayBundle = {
       schemaVersion: 1,
       meta: { title: row.title, synopsis: row.synopsis ?? undefined, coverUrl: finalCover, ...(titleImageUrl ? { titleImageUrl } : {}) },
       variables: skeleton.variables,
@@ -1566,6 +1573,114 @@ export class ProjectsService {
       ...withCodexLabels(row.codexLabels),
       // 章节(ADR-064):没有章节的作品不写,发布包与之前一致
       ...(playChapters ? { chapters: playChapters } : {}),
+    };
+    // 语言叠加层(ADR-074):发布做对玩家开放的语言,草稿试玩做全部加上的语言;只有原文的作品不写
+    const which = opts.languages ?? (opts.publish ? "live" : "all");
+    if (which !== "none") await this.attachLanguages(projectId, row, skeleton, bundle, which, Boolean(opts.publish));
+    return bundle;
+  }
+
+  /**
+   * 给原文包加上语言叠加层(ADR-074)。发布时对玩家开放的语言还有没译的文字就拦下(素材没有语言版本时用原文的);
+   * 草稿试玩不拦,没译的显示原文。
+   */
+  private async attachLanguages(projectId: string, row: CProjectRow, skeleton: ProjectT, bundle: PlayBundle, which: "live" | "all", publish: boolean): Promise<void> {
+    const languages = readLanguages(row.languages);
+    const targets = languages.targets.filter((t) => which === "all" || t.live).map((t) => t.lang);
+    if (targets.length === 0) return;
+    const rows = await this.repo.listLocalizations(projectId, [...new Set(targets.flatMap(langFallbacks))]);
+    const work: LocalizableWork = {
+      title: row.title,
+      synopsis: row.synopsis,
+      codexLabels: normalizeCodexLabels(row.codexLabels),
+      selection: skeleton.selection ?? null,
+      codex: skeleton.codex,
+      storylines: skeleton.storylines,
+      shots: skeleton.shots,
+      chapters: skeleton.chapters ?? null,
+    };
+    const units = workUnits(work, (shotId, beatId) => Boolean(bundle.shots[shotId]?.beats.find((b) => b.id === beatId)?.videoUrl));
+    const lite = rows.map(toLite);
+    const layers = buildLanguageLayers({ bundle, units, rows: lite, languages, targets, urlSwaps: await this.mediaUrlSwaps(projectId, lite, targets) });
+    if (publish) {
+      const gaps = targets.filter((l) => layers.missing[l]!.length > 0);
+      if (gaps.length > 0) {
+        throw new BadRequestException(
+          gaps.map((l) => `${LANG_NAMES[l] ?? l}版还有 ${layers.missing[l]!.length} 条文字没翻译(如「${layers.missing[l]![0]!.label}」)`).join("; ") +
+            "。译完再发布,或先在发布页「语言」里取消对玩家开放",
+        );
+      }
+    }
+    bundle.languages = layers.languages;
+    bundle.locales = layers.locales;
+  }
+
+  /**
+   * 素材语言版本的地址替换表(ADR-074),每种语言一张:原资产的每个文件地址 → 语言版本同一槽位的文件
+   * (没有同名槽位用单文件)。原资产或语言版本不属于本作、没就绪、没采纳的跳过(显示原文素材)。
+   */
+  private async mediaUrlSwaps(projectId: string, rows: readonly LocalizationRowLite[], targets: readonly string[]): Promise<Map<string, Map<string, string>>> {
+    const perLang = new Map(targets.map((l) => [l, resolveMedia(rows, l)] as const));
+    const ids = new Set<string>();
+    for (const media of perLang.values()) for (const [asset, v] of media) ids.add(asset).add(v.variant);
+    const uuids = [...ids].filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
+    const out = new Map<string, Map<string, string>>();
+    if (uuids.length === 0) return out;
+    const usable = await this.repo.conn
+      .select({ id: cAssets.id })
+      .from(cAssets)
+      .where(and(inArray(cAssets.id, uuids), eq(cAssets.projectId, projectId), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)));
+    const ok = new Set(usable.map((r) => r.id));
+    const files = (await assetFileRows(this.repo.conn, [...ok])).filter((f) => f.blob.state === "ready");
+    const filesOf = (id: string) => files.filter((f) => f.assetId === id);
+    for (const [lang, media] of perLang) {
+      const swaps = new Map<string, string>();
+      for (const [asset, { variant }] of media) {
+        if (!ok.has(asset) || !ok.has(variant)) continue;
+        const target = filesOf(variant);
+        for (const f of filesOf(asset)) {
+          const to = target.find((x) => x.slot === f.slot) ?? target.find((x) => x.slot === "") ?? (f.slot === "" ? target[0] : undefined);
+          if (to) swaps.set(storage.publicUrl(f.blob.storageKey), storage.publicUrl(to.blob.storageKey));
+        }
+      }
+      out.set(lang, swaps);
+    }
+    return out;
+  }
+
+  /**
+   * 可译的作品内容与「这一拍放不放视频」(翻译页用;不做全量校验,草稿有问题也能翻)。
+   * 视频判定同组装:拍上显式引用优先,null = 明确不放,缺省看这一拍有没有已采纳的 AI 视频
+   */
+  async localizableWork(projectId: string, row: CProjectRow): Promise<{ work: LocalizableWork; hasVideo: (shotId: string, beatId: string) => boolean }> {
+    const cards = (await this.repo.listCodex(projectId)).flatMap((r) => {
+      const p = EntityCard.safeParse(r.doc);
+      return p.success ? [p.data] : [];
+    });
+    const shots = (await this.allShots(projectId)).map(({ revision: _revision, ...shot }) => shot);
+    const storylines = (await this.repo.listStorylineRows(projectId)).flatMap((l) => {
+      const g = Graph.safeParse(l.doc);
+      return g.success ? [{ id: l.storylineSlug, title: l.title, graph: g.data }] : [];
+    });
+    const selection = row.selection ? ProjectSelectionT.safeParse(row.selection) : null;
+    const aiVideos = await this.resolveBeatVideoUrls(projectId);
+    const explicit = new Map(shots.flatMap((s) => s.beats.flatMap((b) => (b.id ? [[`${s.id}/${b.id}`, b.video] as const] : []))));
+    const hasVideo = (shotId: string, beatId: string) => {
+      const v = explicit.get(`${shotId}/${beatId}`);
+      return v === null ? false : v ? true : aiVideos.has(`${shotId}/${beatId}`);
+    };
+    return {
+      work: {
+        title: row.title,
+        synopsis: row.synopsis,
+        codexLabels: normalizeCodexLabels(row.codexLabels),
+        selection: selection?.success ? selection.data : null,
+        codex: cards,
+        storylines,
+        shots,
+        chapters: readChapters(row.chapters),
+      },
+      hasVideo,
     };
   }
 
@@ -1656,10 +1771,19 @@ export class ProjectsService {
     // 视频与各幕首帧(回廊、结局卡的缩略图)不由剧本 assetId 引用,按发布文件清单收进源快照,改编时才能复制过去
     const beatFrame = (a: (typeof allAssets)[number]) => a.kind === 'image' && typeof (a.provenance as { beatId?: unknown } | null)?.beatId === 'string';
     for (const asset of allAssets) if ((asset.kind === 'video' || beatFrame(asset)) && references.some(f => f.assetId === asset.id)) usedIds.add(asset.id);
+    // 素材的语言版本(ADR-074):叠加层里用到的同样收进源快照
+    const localizations = await this.repo.listLocalizations(id);
+    for (const l of localizations) if (l.kind === 'media' && references.some(f => f.assetId === l.value)) usedIds.add(l.value);
     const selectedRefs = references.filter(f => usedIds.has(f.assetId));
+    // 译文随源快照走(改编时一起复制);素材条目只留两头资产都在快照里的
+    const snapshotLocalizations = localizations
+      .filter(l => l.kind === 'text' || (l.kind === 'media' && usedIds.has(l.value) && usedIds.has(l.key.slice('asset/'.length))))
+      .map(l => ({ lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source, ...(l.speech ? { speech: true } : {}), origin: l.origin, reviewed: l.reviewed }));
     const source: PublicationSource = { formatVersion: 1,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
-        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}) },
+        ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
+        ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
+      ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
       codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
@@ -1721,6 +1845,7 @@ export class ProjectsService {
     if (patch.codexLabels !== undefined) fields.codexLabels = normalizeCodexLabels(patch.codexLabels);
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
+    if (patch.languages !== undefined) fields.languages = await this.checkedLanguages(id, existing, patch.languages);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) await this.checkImageAsset(id, patch.coverAssetId, "封面");
       fields.coverAssetId = patch.coverAssetId;
@@ -1732,6 +1857,21 @@ export class ProjectsService {
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);
     return this.withCoverUrl(id, row!);
+  }
+
+  /**
+   * 语言设置(ADR-074):原文与加上的语言都得是播放器支持的语言(可带地区,如 en-US);
+   * 已经有译文时原文语言不能改(译文是照着原文译的)。去掉的语言译文保留,再加回来还在
+   */
+  private async checkedLanguages(id: string, existing: { languages: unknown }, next: NonNullable<ProjectUpdateInput["languages"]>): Promise<NonNullable<ProjectUpdateInput["languages"]>> {
+    const supported = (lang: string) => (CONTENT_LANGS as readonly string[]).includes(lang.split("-")[0]!);
+    const bad = [next.source, ...next.targets.map((t) => t.lang)].find((l) => !supported(l));
+    if (bad) throw new BadRequestException(`暂不支持这种语言:${bad}(目前支持 ${CONTENT_LANGS.join("、")})`);
+    const before = readLanguages(existing.languages);
+    if (next.source !== before.source && (await this.repo.listLocalizations(id)).length > 0) {
+      throw new BadRequestException("已经有译文了,原文语言不能改");
+    }
+    return next;
   }
 
   /**

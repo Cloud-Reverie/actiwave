@@ -4,16 +4,14 @@
  * - 关键选择只在路径分析给出的候选里取,模型写了别的一律丢掉;基调不在 good/neutral/bad 里也丢掉。
  * - 预算预占由 runSkillOnce 的计量 provider 负责;并发与主题生成共用 generationSlots。
  */
-import { BadGatewayException, BadRequestException, HttpException, Injectable, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { z, type ZodType } from "zod";
 import { Condition, ENDING_TONE_VALUES, validateCondition, type EndingTone } from "@actiwave/dsl";
-import { AnthropicRefusalError } from "@actiwave/llm";
 import { enumeratePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
 import { DRAFT_LIMITS, RECAP_DRAFT_QUOTES, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft, type RecapDraft } from "@actiwave/api";
-import { log } from "../../common/log";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
-import { generationSlots } from "../../common/generation-stream";
 import { LlmService } from "../llm/llm.service";
+import { runDraftSkill } from "../llm/run-draft";
 import { ProjectsService } from "../projects/projects.service";
 import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
 
@@ -45,21 +43,8 @@ export class DraftsService {
   ) {}
 
   /** 跑一次起草 skill;错误统一成创作端能直接显示的提示 */
-  private async run<T>(skill: string, input: Record<string, unknown>, user: AuthUser, projectId: string, schema: ZodType<T>): Promise<T> {
-    const release = await generationSlots.acquire().catch((err: unknown) => {
-      throw new HttpException(err instanceof Error ? err.message : "生成并发已达上限", 429);
-    });
-    try {
-      return (await this.llm.runSkillOnce(skill, input, { userId: user.id, projectId, schema })).data;
-    } catch (err) {
-      if (err instanceof NotFoundException) throw new ServiceUnavailableException("AI 起草暂未开放(管理员尚未配置模型)");
-      if (err instanceof HttpException) throw err;
-      if (err instanceof AnthropicRefusalError) throw new UnprocessableEntityException("模型拒绝了这次请求,请调整内容后重试");
-      log.warn(`${skill} 起草失败: ${err instanceof Error ? err.message : String(err)}`, { projectId });
-      throw new BadGatewayException("AI 起草失败,请稍后重试");
-    } finally {
-      release();
-    }
+  private run<T>(skill: string, input: Record<string, unknown>, user: AuthUser, projectId: string, schema: ZodType<T>): Promise<T> {
+    return runDraftSkill(this.llm, skill, input, { userId: user.id, projectId, schema });
   }
 
   /** 草稿还组装不出发布包(如还没有剧情线)时为 null */

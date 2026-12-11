@@ -171,6 +171,14 @@ export class LlmService {
       WHERE r.skill = 'ending.echoes'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 作品内容翻译(ADR-074 第 2 期):复制 chat 主路由的模型指向、不带参数;admin 可改指更擅长翻译的模型
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id)
+      SELECT 'work.translate', r.model_id
+      FROM c_llm_routes r
+      WHERE r.skill = 'codex.entity.character.profile.expand'
+      ON CONFLICT (skill) DO NOTHING
+    `);
     // 清理:首版复制误带 max_tokens=4000 的行回落代码默认;wizard.story 已拆两键,旧路由行删除
     await db.execute(sql`DELETE FROM c_llm_routes WHERE skill = 'wizard.story'`);
     await db.execute(

@@ -6,3 +6,4 @@ export * from "./engine";
 export * from "./progress";
 export * from "./paths";
 export * from "./codex";
+export * from "./localize";

@@ -67,3 +67,10 @@ export const REPORT_STATUS_VALUES = ["open", "dismissed", "actioned"] as const;
 export const PLAY_EVENT_TYPE_VALUES = ["start", "shot", "choice", "ending", "gallery", "codex", "load"] as const;
 /** 上报端:网页播放页;导出 App 默认不上报,留值备用 */
 export const PLAY_PLATFORM_VALUES = ["web", "app"] as const;
+
+// ---------- 作品内容多语言(ADR-074) ----------
+
+/** 译文条目的种类:text 文字;media 素材的语言版本(value = 语言版本资产 id);voice 配音(第 4 期起) */
+export const LOCALIZATION_KIND_VALUES = ["text", "media", "voice"] as const;
+/** 译文从哪来:human 作者写的或改过;ai AI 翻译(没改过) */
+export const LOCALIZATION_ORIGIN_VALUES = ["human", "ai"] as const;

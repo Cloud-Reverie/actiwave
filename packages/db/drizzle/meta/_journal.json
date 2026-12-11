@@ -281,6 +281,13 @@
       "when": 1796849604852,
       "tag": "0039_sturdy_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796931046547,
+      "tag": "0040_broad_mesmero",
+      "breakpoints": true
     }
   ]
 }

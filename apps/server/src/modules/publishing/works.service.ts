@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Project, validateProject } from '@actiwave/dsl';
-import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
+import { Project, readLanguages, remapL10nKey, validateProject } from '@actiwave/dsl';
+import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
@@ -126,6 +126,8 @@ export class WorksService {
         codexLabels: normalizeCodexLabels(source.project.codexLabels),
         // 章节(ADR-064):id 与评语说话人、条件实体、卷首图与背景、配音资产都已换成新作品的
         chapters: checked.chapters ?? null,
+        // 语言设置与译文(ADR-074):条目位置里的 id、译文里的 @ 引用、素材语言版本都换成新作品的
+        languages: source.project.languages ? readLanguages(source.project.languages) : null,
         remixSource: { projectId: workId, sourceVersion, title: source.project.title, authorId: src.ownerId, authorNickname: author?.nickname ?? '' } });
       for (const a of source.assets) {
         const refs = source.files.filter(f => f.assetId === a.id);
@@ -145,6 +147,19 @@ export class WorksService {
       }
       for (const card of source.codex) await tx.insert(cCodexEntities).values({ projectId, slug: transform.idOf(card.slug), type: card.type, name: card.name, doc: transform.rewrite(card.doc) });
       for (const shot of source.shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: transform.rewrite(shot.doc) });
+      const braced = (text: string) => text.replace(/@\{([^{}\n]+)\}/g, (_m, token: string) => `@{${transform.idOf(token)}}`);
+      const localized = (source.localizations ?? []).flatMap(l => {
+        const key = remapL10nKey(l.key, transform.idOf, a => assets.get(a) ?? a);
+        if (l.kind === 'media') {
+          const variant = assets.get(l.value);
+          return variant && key !== l.key ? [{ ...l, key, value: variant }] : [];
+        }
+        return l.kind === 'text' ? [{ ...l, key, value: braced(transform.rewrite(l.value)), source: l.source === null ? null : transform.rewrite(l.source) }] : [];
+      });
+      for (let i = 0; i < localized.length; i += 500) {
+        await tx.insert(cLocalizations).values(localized.slice(i, i + 500).map(l => ({ projectId, lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source,
+          speech: Boolean(l.speech), origin: l.origin, reviewed: l.reviewed, updatedBy: user.id })));
+      }
       // 画卷背景(ADR-063 C9)随剧情线复制,资产 id 换成复制出的新资产
       for (const line of source.storylines) await tx.insert(cStoryboardMaps).values({ projectId, storylineSlug: transform.idOf(line.slug), title: line.title, doc: transform.rewrite(line.doc), version: 1,
         ...(line.backdrop ? { backdrop: transform.rewrite(line.backdrop) } : {}) });

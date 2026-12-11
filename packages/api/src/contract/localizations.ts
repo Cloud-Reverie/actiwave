@@ -1,0 +1,143 @@
+import { z } from "zod";
+import { LOCALIZATION_ORIGIN_VALUES } from "@actiwave/db/enums";
+import { LangCode, ProjectLanguages, UNIT_FORM_VALUES, UNIT_GROUP_KIND_VALUES } from "@actiwave/dsl";
+import { defineEndpoint, type EndpointDef } from "./common";
+
+/**
+ * 作品内容多语言(ADR-074):某种语言的译文读写。
+ * 条目按 dsl localizationUnits 登记(原文一份,译文按条目位置 key 存);素材的语言版本 key = asset/<原资产 id>。
+ * 结构、变量、存档不分语言;发布时把每种对玩家开放的语言做成发布包上的一层叠加。
+ */
+
+export const TranslationStatusSchema = z.enum(["done", "stale", "missing"]);
+export const TranslationIssueSchema = z.object({ code: z.enum(["empty", "too_long", "mentions"]), message: z.string() });
+
+export const LocalizationUnitViewSchema = z.object({
+  key: z.string(),
+  /** 当前原文 */
+  source: z.string(),
+  form: z.enum(UNIT_FORM_VALUES),
+  max: z.number().int().positive().optional(),
+  group: z.object({ kind: z.enum(UNIT_GROUP_KIND_VALUES), id: z.string().optional() }),
+  label: z.string(),
+  speaker: z.string().optional(),
+  /** 译文;没有为 null */
+  value: z.string().nullable(),
+  /** done 已译;stale 原文改过(译文仍会显示);missing 没译 */
+  status: TranslationStatusSchema,
+  /** 译文来自上一级语言(如 en-US 沿用 en 的) */
+  from: LangCode.optional(),
+  origin: z.enum(LOCALIZATION_ORIGIN_VALUES).optional(),
+  reviewed: z.boolean().optional(),
+  issues: z.array(TranslationIssueSchema).optional(),
+});
+export type LocalizationUnitView = z.infer<typeof LocalizationUnitViewSchema>;
+
+/** 素材的语言版本:原资产在这种语言里换成哪个资产;speech = 这个版本带说话声(跟随配音设置) */
+export const LocalizationMediaSchema = z.object({ assetId: z.uuid(), variantAssetId: z.uuid(), speech: z.boolean() });
+export type LocalizationMedia = z.infer<typeof LocalizationMediaSchema>;
+
+export const LocalizationCountsSchema = z.object({
+  total: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
+  stale: z.number().int().nonnegative(),
+  missing: z.number().int().nonnegative(),
+});
+export type LocalizationCounts = z.infer<typeof LocalizationCountsSchema>;
+
+export const LocalizationViewSchema = z.object({
+  lang: LangCode,
+  languages: ProjectLanguages,
+  units: z.array(LocalizationUnitViewSchema),
+  media: z.array(LocalizationMediaSchema),
+  counts: LocalizationCountsSchema,
+});
+export type LocalizationView = z.infer<typeof LocalizationViewSchema>;
+
+export const LocalizationEntrySchema = z.object({
+  /** 条目位置(dsl l10nKey);素材写 asset/<原资产 id> */
+  key: z.string().min(1).max(300),
+  /** 文字条目是译文,素材条目是语言版本资产 id;null 或空串 = 删掉这条 */
+  value: z.string().max(6000).nullable(),
+  /** 素材条目:这个版本带说话声 */
+  speech: z.boolean().optional(),
+  /** 缺省 human;AI 翻译写 ai */
+  origin: z.enum(LOCALIZATION_ORIGIN_VALUES).optional(),
+  reviewed: z.boolean().optional(),
+});
+export type LocalizationEntry = z.infer<typeof LocalizationEntrySchema>;
+
+export const LocalizationSaveSchema = z.object({ entries: z.array(LocalizationEntrySchema).min(1).max(2000) });
+export type LocalizationSaveInput = z.infer<typeof LocalizationSaveSchema>;
+
+export const LocalizationSaveResultSchema = z.object({
+  saved: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  counts: LocalizationCountsSchema,
+  /** 存下了但有问题的译文(超长、@ 引用对不上),翻译页标出来 */
+  issues: z.array(TranslationIssueSchema.extend({ key: z.string() })),
+});
+export type LocalizationSaveResult = z.infer<typeof LocalizationSaveResultSchema>;
+
+export const localizationGetEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/localizations/{lang}",
+  summary: "某种语言的全部可译条目、译文与素材语言版本",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), lang: LangCode },
+  response: LocalizationViewSchema,
+  extraErrors: { 400: "这种语言没有加进作品", 404: "作品不存在(或不属于你)" },
+});
+
+export const localizationSaveEndpoint = defineEndpoint({
+  method: "PUT",
+  path: "/api/creator/projects/{id}/localizations/{lang}",
+  summary: "写入或删掉某种语言的译文与素材语言版本(按条目合并,没列出的不动)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), lang: LangCode },
+  body: LocalizationSaveSchema,
+  response: LocalizationSaveResultSchema,
+  successStatus: 200,
+  extraErrors: { 400: "条目不存在、素材不合格或这种语言没有加进作品", 404: "作品不存在(或不属于你)" },
+});
+
+/**
+ * AI 翻译一批(ADR-074 第 2 期):先译名字(作品名、设定集名字与别称、临时说话人)做词表,再按批译正文。
+ * 一次请求只译一批并存下(AI 写的译文 origin=ai、未确认);创作端反复调用,remaining 为 0 时译完。
+ * 人写的或人确认过的译文不动;AI 译的、原文后来改过的会重译。
+ */
+export const LocalizationAiResultSchema = z.object({
+  /** names 这一批是名字;text 是正文;done 已经没有要译的了 */
+  phase: z.enum(["names", "text", "done"]),
+  /** 这一批存下了几条 */
+  translated: z.number().int().nonnegative(),
+  /** 还有几条要 AI 译 */
+  remaining: z.number().int().nonnegative(),
+  counts: LocalizationCountsSchema,
+  /** 这一批里存下了但有问题的译文(超长、@ 引用对不上) */
+  issues: z.array(TranslationIssueSchema.extend({ key: z.string() })),
+});
+export type LocalizationAiResult = z.infer<typeof LocalizationAiResultSchema>;
+
+export const localizationAiEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/localizations/{lang}/ai",
+  summary: "AI 翻译下一批还没译的条目并存下(反复调用直到 remaining 为 0)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), lang: LangCode },
+  response: LocalizationAiResultSchema,
+  successStatus: 200,
+  extraErrors: {
+    400: "这种语言没有加进作品",
+    404: "作品不存在(或不属于你)",
+    409: "这部作品的这种语言正在翻译",
+    429: "生成并发已满或额度用完",
+    502: "模型没有给出可用的译文",
+    503: "管理员尚未给翻译配置模型",
+  },
+});
+
+export const localizationEndpoints: EndpointDef[] = [localizationGetEndpoint, localizationSaveEndpoint, localizationAiEndpoint];

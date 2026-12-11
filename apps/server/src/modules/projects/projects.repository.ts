@@ -4,16 +4,18 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import {
   cCodexEntities,
+  cLocalizations,
   cProjectHistory,
   cProjectVersions,
   cProjects,
   cShots,
   cStoryboardMaps,
   type StorylineBackdropRef,
-  type CProjectRow, type FileManifestEntry, type PublicationSource,
+  type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource,
 } from "@actiwave/db";
 import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
 import { readChapters } from "./chapters";
+import { readLanguages } from "@actiwave/dsl";
 
 /**
  * 创作端作品仓库:单表 CRUD + owner 归属过滤(资源级隔离与列级过滤同一处)。
@@ -137,6 +139,7 @@ export class ProjectsRepository {
       codexLabels: unknown;
       narratorVoice: string | null;
       chapters: unknown;
+      languages: unknown;
     }>,
     baseRevision?: number,
   ): Promise<CProjectRow | undefined> {
@@ -449,6 +452,52 @@ export class ProjectsRepository {
     return rows;
   }
 
+  /** 译文行(ADR-074);langs 缺省 = 全部语言 */
+  async listLocalizations(projectId: string, langs?: string[]): Promise<LocalizationRow[]> {
+    if (langs && langs.length === 0) return [];
+    return this.conn
+      .select()
+      .from(cLocalizations)
+      .where(and(eq(cLocalizations.projectId, projectId), langs ? inArray(cLocalizations.lang, langs) : undefined))
+      .orderBy(asc(cLocalizations.lang), asc(cLocalizations.key));
+  }
+
+  /** 按条目合并写入一种语言的译文:upserts 写入或覆盖,removes 删掉;返回实际删掉的条数 */
+  async saveLocalizations(
+    projectId: string,
+    lang: string,
+    upserts: Array<Pick<LocalizationRow, "key" | "kind" | "value" | "source" | "speech" | "origin" | "reviewed">>,
+    removes: string[],
+    userId: string | null,
+  ): Promise<number> {
+    const now = new Date();
+    for (let i = 0; i < upserts.length; i += 500) {
+      const chunk = upserts.slice(i, i + 500);
+      await this.conn
+        .insert(cLocalizations)
+        .values(chunk.map((u) => ({ ...u, projectId, lang, updatedBy: userId, updatedAt: now })))
+        .onConflictDoUpdate({
+          target: [cLocalizations.projectId, cLocalizations.lang, cLocalizations.key],
+          set: {
+            kind: sql`excluded.kind`,
+            value: sql`excluded.value`,
+            source: sql`excluded.source`,
+            speech: sql`excluded.speech`,
+            origin: sql`excluded.origin`,
+            reviewed: sql`excluded.reviewed`,
+            updatedBy: sql`excluded.updated_by`,
+            updatedAt: now,
+          },
+        });
+    }
+    if (!removes.length) return 0;
+    const gone = await this.conn
+      .delete(cLocalizations)
+      .where(and(eq(cLocalizations.projectId, projectId), eq(cLocalizations.lang, lang), inArray(cLocalizations.key, removes)))
+      .returning({ id: cLocalizations.id });
+    return gone.length;
+  }
+
   /** 设定集实体卡行(设定集画布;profile/媒体从 doc 提取) */
   async listCodex(projectId: string) {
     const rows = await this.conn
@@ -528,5 +577,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     codexLabels: normalizeCodexLabels(row.codexLabels),
     narratorVoice: row.narratorVoice ?? null,
     chapters: readChapters(row.chapters),
+    languages: readLanguages(row.languages),
   };
 }

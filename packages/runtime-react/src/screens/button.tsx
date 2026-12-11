@@ -12,17 +12,21 @@ export type ButtonState = "normal" | "active" | "primary" | "locked";
 
 export const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** 量出按钮的像素尺寸，形状路径按真实尺寸画，端饰不被拉伸 */
+/**
+ * 量出按钮的像素尺寸，形状路径按真实尺寸画，端饰不被拉伸。
+ * minH 是样式里的 min-height（px，没写为 0）：字多折行把按钮撑高时，端饰仍按这个单行高度定大小。
+ */
 function useBoxSize<T extends HTMLElement>() {
   const ref = useRef<T | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number; minH: number } | null>(null);
   useIsoLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () => {
       const w = el.offsetWidth;
       const h = el.offsetHeight;
-      setSize((cur) => (cur && cur.w === w && cur.h === h ? cur : { w, h }));
+      const minH = typeof getComputedStyle === "function" ? parseFloat(getComputedStyle(el).minHeight) || 0 : 0;
+      setSize((cur) => (cur && cur.w === w && cur.h === h && cur.minH === minH ? cur : { w, h, minH }));
     };
     update();
     if (typeof ResizeObserver === "undefined") return;
@@ -88,11 +92,13 @@ function usePlaqueShape<T extends HTMLElement>(value: string, state: ButtonState
 
   let shape: ReactNode = null;
   if (size && size.w > 0 && size.h > 0) {
-    const { w, h } = size;
-    const inset = cap ? h * CAP_REACH : 1;
+    const { w, h, minH } = size;
+    // 端饰按单行高度定大小：选项字多折成两三行时按钮变高，端饰若跟着放大会向内压到字上（P-128）
+    const capBox = minH > 0 ? Math.min(h, minH) : h;
+    const inset = cap ? capBox * CAP_REACH : 1;
     const pw = Math.max(0, w - inset * 2);
     const ph = h - 2;
-    const scale = ph / CAP_DESIGN_H;
+    const scale = (capBox - 2) / CAP_DESIGN_H;
     const art = pack?.player?.plate;
     const plateUrls = art && art.plaque === value ? packFileGroup(files, { normal: art.normal, active: art.active }) : undefined;
     if (art && plateUrls) {

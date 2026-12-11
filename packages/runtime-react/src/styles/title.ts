@@ -4,7 +4,8 @@ import { clampLines, safe } from "../layout";
 import type { Styles, StyleKit } from "./kit";
 
 export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles {
-  const entry: React.CSSProperties = { display: "flex", alignItems: "center", gap: 16, width: "min(400px, 34vw)", padding: "10px 2px", background: "none", border: 0, borderBottom: `1px solid ${hl(0.45)}`, color: t.ink, fontFamily: "inherit", cursor: "pointer", textAlign: "left", ...overImage };
+  // minWidth 0:横排(poster 底部一排)放不下时入口能收窄,名字再由 FitGroup 统一缩字号
+  const entry: React.CSSProperties = { display: "flex", alignItems: "center", gap: 16, width: "min(400px, 34vw)", minWidth: 0, padding: "10px 2px", background: "none", border: 0, borderBottom: `1px solid ${hl(0.45)}`, color: t.ink, fontFamily: "inherit", cursor: "pointer", textAlign: "left", ...overImage };
   const mark: React.CSSProperties = { position: "absolute", top: -6, width: 12, height: 12, transform: "rotate(45deg)", boxSizing: "border-box" };
   // framed（ADR-072）：入口是名牌外形，宽度写死、高度必须写明（P-104）；内容区比名牌窄出端饰与内框
   // 宽高比 4.6（设计稿铭牌 333 × 86 再留出右侧计数），宽跟着高走；图标、字号也按高度算，任何屏幕下比例一致、不压端饰
@@ -50,7 +51,7 @@ export function titleStyles({ t, veil, glass, hl, overImage }: StyleKit): Styles
     posterHead: { position: "absolute", left: 0, right: 0, top: safe.top("14vh"), textAlign: "center" },
     posterTitle: { margin: 0, fontSize: "clamp(44px, 6vw, 120px)", letterSpacing: "0.12em", fontWeight: 600, color: t.ink, textShadow: `0 2px 24px ${alpha(t.bg, 0.8)}` },
     posterDock: { position: "absolute", left: 0, right: 0, bottom: safe.bottom("clamp(20px, 6vh, 72px)"), display: "flex", flexDirection: "column", alignItems: "center", gap: 18 },
-    posterLinks: { display: "flex", gap: 28 },
+    posterLinks: { display: "flex", gap: 28, maxWidth: "calc(100% - 48px)" },
 
     // ---------- framed（ADR-072） ----------
     framedTitle: { margin: 0, fontSize: "clamp(44px, 6.2vw, 120px)", lineHeight: 1.05, letterSpacing: "0.06em", fontWeight: 600, color: t.ink, textShadow: `0 0 2px ${alpha(t.bg, 0.9)}, 0 0 28px ${hl(0.35)}` },

@@ -24,6 +24,7 @@ import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import Link from "next/link";
 import { unassignedReachable } from "./graph/chapter-view";
+import { LanguageSettings } from "./language-settings";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   private: "私有(仅作者)",
@@ -115,6 +116,7 @@ export function PublishPanel({
     titleImageAssetId?: string | null;
     allowRemix?: boolean;
     gallery?: ProjectDetail["gallery"];
+    languages?: ProjectDetail["languages"];
   }) => {
     if (metaLock.current) return;
     metaLock.current = true;
@@ -270,6 +272,14 @@ export function PublishPanel({
             </button>
           ))}
         </div>
+
+        <LanguageSettings
+          id={id}
+          project={project}
+          images={images}
+          disabled={metaBusy || publish.isPending}
+          onLanguages={(languages) => patchProject({ languages })}
+        />
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
           版本更新说明(可选)

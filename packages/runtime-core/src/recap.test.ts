@@ -143,8 +143,8 @@ describe("章节结算判定(ADR-064 D7)", () => {
         epigraph: "那一夜灯火如昼",
         event: "认出了写信的人",
         quotes: [
-          { speaker: "li", text: "走吧。", voice: { url: "/v/li.mp3", ms: 900 } },
-          { speaker: "su", text: "我信你。" },
+          { speaker: "li", text: "走吧。", index: 1, voice: { url: "/v/li.mp3", ms: 900 } },
+          { speaker: "su", text: "我信你。", index: 2 },
         ],
         after: "next",
         nextChapter: "c2",
@@ -310,8 +310,8 @@ describe("结算进度(ADR-064)", () => {
       cur = next;
     }
     expect(progress.recaps).toEqual({
-      c1: { quotes: [{ speaker: "li", text: "走吧。" }, { speaker: "su", text: "我信你。" }], at: expect.any(String) },
-      c2: { quotes: [{ speaker: "wu", text: "辛苦了。" }], at: expect.any(String) },
+      c1: { quotes: [{ speaker: "li", text: "走吧。", index: 1 }, { speaker: "su", text: "我信你。", index: 2 }], at: expect.any(String) },
+      c2: { quotes: [{ speaker: "wu", text: "辛苦了。", index: 0 }], at: expect.any(String) },
     });
     const loaded = recordProgress(progress, null, { type: "LOAD", save: serialize(cur.state) }, cur.state as EngineState, b);
     expect(loaded).toBe(progress);
@@ -345,8 +345,8 @@ describe("结算进度(ADR-064)", () => {
   });
 
   it("读进度时清掉不合法的记录;合并时同一章取较晚的那次", () => {
-    const raw = { recaps: { c1: { quotes: [{ speaker: "su", text: "好" }, { speaker: 1 }], at: "2026-11-01" }, bad: { quotes: "x", at: "y" } } };
-    expect(normalizeProgress(raw).recaps).toEqual({ c1: { quotes: [{ speaker: "su", text: "好" }], at: "2026-11-01" } });
+    const raw = { recaps: { c1: { quotes: [{ speaker: "su", text: "好", index: 2 }, { speaker: "li", text: "走", index: -1 }, { speaker: 1 }], at: "2026-11-01" }, bad: { quotes: "x", at: "y" } } };
+    expect(normalizeProgress(raw).recaps).toEqual({ c1: { quotes: [{ speaker: "su", text: "好", index: 2 }, { speaker: "li", text: "走" }], at: "2026-11-01" } });
     expect(normalizeProgress({}).recaps).toBeUndefined();
     const a = { ...emptyProgress(), recaps: { c1: { quotes: [], at: "2026-11-02" } } };
     const bb = { ...emptyProgress(), recaps: { c1: { quotes: [{ speaker: "su", text: "旧" }], at: "2026-11-01" }, c2: { quotes: [], at: "2026-10-01" } } };

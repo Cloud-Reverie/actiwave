@@ -348,14 +348,19 @@ export function GalleryScreen(props: GalleryScreenProps) {
   );
 }
 
-/** 回看结算：进度里记的评语（说话人、台词），配音取作品里同一句的 */
+/**
+ * 回看结算：进度里记的评语（说话人、台词、序号），台词与配音取作品里同一句的。
+ * 有序号且说话人对得上时按序号取（换了语言也是当前语言的台词，ADR-074）；旧记录按台词找
+ */
 function recapEchoes(bundle: PlayBundle, card: ChapterCard) {
   const voiced = bundle.chapters?.[card.index]?.recap?.quotes ?? [];
   return recapQuoteViews(
     bundle,
     (card.recap?.quotes ?? []).map((q) => {
-      const voice = voiced.find((v) => v.speaker === q.speaker && v.text === q.text)?.voice;
-      return voice ? { ...q, voice } : q;
+      const byIndex = q.index !== undefined && voiced[q.index]?.speaker === q.speaker ? voiced[q.index] : undefined;
+      const same = byIndex ?? voiced.find((v) => v.speaker === q.speaker && v.text === q.text);
+      const text = byIndex ? byIndex.text : q.text;
+      return same?.voice ? { ...q, text, voice: same.voice } : { ...q, text };
     }),
   );
 }

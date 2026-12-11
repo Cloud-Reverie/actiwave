@@ -13,6 +13,7 @@ export * from "./common";
 export * from "./creator";
 export * from "./wizard";
 export * from "./themes";
+export * from "./localizations";
 export * from "./exports";
 export * from "./builder";
 export * from "./works";
