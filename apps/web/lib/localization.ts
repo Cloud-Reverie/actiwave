@@ -13,6 +13,22 @@ export const EN = "en";
 
 export const langName = (lang: string) => LANG_NAMES[lang] ?? lang;
 
+/**
+ * 发布会带上哪些语言(同服务端 attachLanguages):原文加上对玩家开放的语言;加了但没开放的语言不进发布版本,
+ * 网页、App 与导出的安装包里都没有。发布页按它提醒,免得以为译完就发出去了
+ */
+export function publishedLanguages(languages: { source: string; targets: ReadonlyArray<{ lang: string; live: boolean }> } | null | undefined): {
+  included: string[];
+  hidden: string[];
+} {
+  if (!languages) return { included: [], hidden: [] };
+  const live = languages.targets.filter((t) => t.live).map((t) => t.lang);
+  return {
+    included: [...new Set([languages.source, ...live])],
+    hidden: languages.targets.filter((t) => !t.live && !live.includes(t.lang)).map((t) => t.lang),
+  };
+}
+
 export const localizationKey = (id: string, lang: string) => ["creator", "projects", id, "localizations", lang] as const;
 
 /** 一种语言的译文视图;没加这种语言时不取。有配音在生成时每隔几秒重取一次,生成完就停 */

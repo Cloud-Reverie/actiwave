@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalizationView } from "@actiwave/api";
-import { groupUnits, parseCsv, planCsvImport, rowState, shotOwnUnits, shownText, toCsv, unitsUnder, voiceBlock, voiceState, voiceTodo } from "./localization";
+import { groupUnits, parseCsv, planCsvImport, publishedLanguages, rowState, shotOwnUnits, shownText, toCsv, unitsUnder, voiceBlock, voiceState, voiceTodo } from "./localization";
 import { l10nPrefix } from "@actiwave/dsl";
 
 const unit = (key: string, source: string, extra: Partial<LocalizationView["units"][number]> = {}): LocalizationView["units"][number] => ({
@@ -144,5 +144,16 @@ describe("就地编辑按对象取条目(ADR-074 第 6 期)", () => {
     expect(shownText({ value: "@{Lin Zhao} waits." }, "林照等着。")).toEqual({ text: "Lin Zhao waits.", translated: true });
     expect(shownText({ value: null }, "林照等着。")).toEqual({ text: "林照等着。", translated: false });
     expect(shownText(undefined, "灯市")).toEqual({ text: "灯市", translated: false });
+  });
+});
+
+describe("发布会带上哪些语言", () => {
+  it("原文加上对玩家开放的语言,没开放的单列出来", () => {
+    expect(publishedLanguages({ source: "zh", targets: [{ lang: "en", live: false }] })).toEqual({ included: ["zh"], hidden: ["en"] });
+    expect(publishedLanguages({ source: "zh", targets: [{ lang: "en", live: true }] })).toEqual({ included: ["zh", "en"], hidden: [] });
+    expect(publishedLanguages({ source: "zh", targets: [] })).toEqual({ included: ["zh"], hidden: [] });
+  });
+  it("没有语言设置(只有原文的旧作品)两边都空", () => {
+    expect(publishedLanguages(null)).toEqual({ included: [], hidden: [] });
   });
 });
