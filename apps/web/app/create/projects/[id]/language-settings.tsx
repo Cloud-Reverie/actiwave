@@ -5,12 +5,14 @@
  * AI 一键翻译(第 2 期):一批一批地译(先名字后正文),每批存下就算数,可以中途停下、下次接着译。
  * 发布检查(第 3 期):对玩家开放的语言还有没译的文字时这里先提示(发布会被拦下),原文改过的只提示;
  * 逐条查看与修改去翻译页。
+ * 发布按钮旁(PublishLanguageNote):写明这次发布带哪些语言;加了却没对玩家开放的语言单独提醒,
+ * 因为它不进发布版本,网页、App 与导出的安装包里都没有。
  */
 import { useState } from "react";
 import Link from "next/link";
 import { api } from "@actiwave/api/react";
 import type { ProjectDetail } from "@actiwave/api";
-import { aiTodoCount, EN, useAiTranslate, useLocalization, useRefreshLocalization } from "@/lib/localization";
+import { aiTodoCount, EN, langName, publishedLanguages, useAiTranslate, useLocalization, useRefreshLocalization } from "@/lib/localization";
 
 type Languages = NonNullable<ProjectDetail["languages"]>;
 
@@ -186,5 +188,40 @@ function VariantPicker({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * 发布按钮旁的语言说明:这次发布带哪些语言。加了但没对玩家开放的语言不进发布版本
+ * (网页、App、导出的安装包都没有),这里直接说清楚,并给一键开放;只有原文的作品不显示
+ */
+export function PublishLanguageNote({
+  project,
+  disabled,
+  onLanguages,
+}: {
+  project: ProjectDetail;
+  disabled: boolean;
+  onLanguages: (next: Languages) => Promise<void>;
+}) {
+  const langs = project.languages;
+  const { included, hidden } = publishedLanguages(langs);
+  if (!langs || langs.targets.length === 0) return null;
+  const names = (codes: string[]) => codes.map(langName).join("、");
+  if (hidden.length === 0) return <p className="graph-panel-hint">这次发布包含:{names(included)}。</p>;
+  return (
+    <div className="chapters-loose publish-language-note" role="status">
+      <span>
+        {names(hidden)}版还没对玩家开放:这次发布只有{names(included)},网页、App 和导出的安装包里都看不到{names(hidden)}。
+      </span>
+      <button
+        type="button"
+        className="chapters-loose-link"
+        disabled={disabled}
+        onClick={() => void onLanguages({ ...langs, targets: langs.targets.map((t) => (hidden.includes(t.lang) ? { ...t, live: true } : t)) })}
+      >
+        对玩家开放{names(hidden)}版
+      </button>
+    </div>
   );
 }

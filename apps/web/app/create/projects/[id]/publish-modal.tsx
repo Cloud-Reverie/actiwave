@@ -24,8 +24,8 @@ import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import Link from "next/link";
 import { unassignedReachable } from "./graph/chapter-view";
-import { LanguageSettings } from "./language-settings";
-import { EN, displayTranslation, useLocalization } from "@/lib/localization";
+import { LanguageSettings, PublishLanguageNote } from "./language-settings";
+import { EN, displayTranslation, langName, publishedLanguages, useLocalization } from "@/lib/localization";
 import { l10nKey } from "@actiwave/dsl";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
@@ -117,6 +117,10 @@ export function PublishPanel({
     .filter((f, i, arr) => arr.findIndex((x) => x.assetId === f.assetId) === i);
 
   const showEn = hasEn && previewLang === "en";
+  // 发布会带上的语言与加了没开放的语言(没开放的不进发布版本)
+  const { included: publishedIn, hidden: hiddenLangs } = publishedLanguages(project?.languages);
+  // 发布时带上的语言(成功提示里写明;只有原文、没加过别的语言的作品不写)
+  const [publishedWith, setPublishedWith] = useState<string[]>([]);
   const textOf = (key: string) => {
     const v = enView?.units.find((u) => u.key === key)?.value;
     return v ? displayTranslation(v) : undefined;
@@ -215,7 +219,9 @@ export function PublishPanel({
               />
               <figcaption>
                 玩家看到的标题画面 · {project.theme?.name ?? "默认"}
-                <small>主题在下次发布后对玩家生效</small>
+                <small>
+                  {showEn && hiddenLangs.includes(EN) ? "英文版还没对玩家开放,这里只是预览;玩家暂时看不到" : "主题在下次发布后对玩家生效"}
+                </small>
                 {hasEn ? (
                   <span className="style-segment publish-preview-lang" role="group" aria-label="预览语言">
                     {(
@@ -353,6 +359,7 @@ export function PublishPanel({
           onChange={(gallery) => void patchProject({ gallery })}
         />
         <ChapterCheck id={id} project={project} open={open} />
+        <PublishLanguageNote project={project} disabled={metaBusy || publish.isPending} onLanguages={(languages) => patchProject({ languages })} />
         {publish.error ? (
           <p className="form-error">{(publish.error as Error).message}</p>
         ) : null}
@@ -361,6 +368,7 @@ export function PublishPanel({
             <span className="celebrate-title">梦起千章</span>
             <span className="celebrate-sub">
               已发布 v{publish.data.version}
+              {publishedWith.length ? `(${publishedWith.map(langName).join("、")})` : ""}
               ,已按当前可见范围生效。新版本将使用独立存档。
             </span>
           </div>
@@ -375,7 +383,10 @@ export function PublishPanel({
             type="button"
             className="graph-btn primary"
             disabled={publish.isPending || metaBusy || offline.isPending}
-            onClick={() => publish.mutate(changelog.trim() || undefined)}
+            onClick={() => {
+              setPublishedWith(project.languages?.targets.length ? publishedIn : []);
+              publish.mutate(changelog.trim() || undefined);
+            }}
           >
             {project.status === "published" ? "发布新版本" : "发布"}
           </button>
