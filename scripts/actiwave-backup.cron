@@ -2,6 +2,7 @@ CRON_TZ=Asia/Shanghai
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # 每日03:30备份。是否真正执行由 /opt/actiwave/backup.env 的 BACKUP_ENABLED=1 决定;未开启时脚本只打印"已暂缓"并退出。
 # 安装: cp /opt/actiwave/src/scripts/actiwave-backup.cron /etc/cron.d/actiwave-backup(scripts/deploy.sh 会自动安装)
+# 不要在服务器上手改本文件:scripts/deploy.sh 每次都会用仓库版本覆盖。备份心跳(Moonwell)写在 backup.env 的 BACKUP_PUSH_URL,由 backup.sh 上报。
 30 3 * * * root /opt/actiwave/src/scripts/backup.sh daily >> /var/log/actiwave-backup.log 2>&1
 # 仅清理超过24小时的上传临时文件,不生成备份。
 15 4 * * * root docker compose -f /opt/actiwave/src/docker/docker-compose.prod.yml --env-file /opt/actiwave/.env exec -T server node scripts/file-catalog.mjs cleanup --apply /tmp/actiwave-partials-report.json >> /var/log/actiwave-backup.log 2>&1

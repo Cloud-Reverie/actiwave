@@ -8,12 +8,51 @@ REMOTE_DIR="${ACTIWAVE_DIR:-/opt/actiwave}"
 BACKUP_DIR="${BACKUP_DIR:-$REMOTE_DIR/backups}"
 COMPOSE=(docker compose -f "$REMOTE_DIR/src/docker/docker-compose.prod.yml" --env-file "$REMOTE_DIR/.env")
 if [[ -f "$REMOTE_DIR/backup.env" ]]; then source "$REMOTE_DIR/backup.env"; fi
+# 可选心跳(推送式监控,如 Moonwell):只有每日备份上报,部署前/每周备份不报。
+# backup.env 里的 BACKUP_PUSH_URL 为空就跳过;成功 GET 该地址,失败或备份被关掉时 GET 地址/fail?msg=原因。
+# 地址算半个密钥:不进命令行参数(经 stdin 交给 curl -K -),不打印,curl 报错只留退出码;
+# 心跳失败只记一行日志,不改变备份本身的退出码。
+heartbeat() {
+  local result=$1 reason=${2:-} url="${BACKUP_PUSH_URL:-}" rc=0
+  local url_pattern='^https?://[^[:space:]"\\]+$'
+  [[ "$MODE" == daily && -n "$url" ]] || return 0
+  if [[ ! "$url" =~ $url_pattern ]]; then
+    echo '心跳未上报:BACKUP_PUSH_URL 格式不对(须为 http(s):// 开头、不含空白/引号/反斜杠;值不打印)' >&2
+    return 0
+  fi
+  url="${url%/}"
+  if [[ "$result" == ok ]]; then
+    printf 'url = "%s"\n' "$url" | curl -fs -m 10 --retry 3 -o /dev/null -K - 2>/dev/null || rc=$?
+  else
+    printf 'url = "%s/fail"\n' "$url" | curl -fs -m 10 --retry 3 -o /dev/null -K - --get --data-urlencode "msg=$reason" 2>/dev/null || rc=$?
+  fi
+  if (( rc == 0 )); then echo "心跳已上报: $result"; else echo "心跳上报失败(curl 退出码 $rc),不影响备份结果" >&2; fi
+}
 # 用户暂缓备份:默认不创建目录、不连接数据库、不复制文件。
 # 重新启用须明确设置BACKUP_ENABLED=1;关闭备份不影响自动数据库迁移。
 if [[ "${BACKUP_ENABLED:-0}" != 1 ]]; then
   echo '备份已暂缓,按配置跳过(未生成备份),不影响后续数据库迁移。'
+  # 配了心跳却关了备份:如实报失败,免得监控以为每天都备份成功了。
+  heartbeat fail 'backup disabled: BACKUP_ENABLED is not 1'
   exit 0
 fi
+helper_pid=''
+backup_done=0
+cleanup() {
+  if [[ -n "$helper_pid" ]]; then
+    mkdir -p "$STAGE"
+    touch "$STAGE/dump.failed"
+    kill "$helper_pid" 2>/dev/null || true
+  fi
+}
+on_exit() {
+  local status=$?
+  cleanup
+  if [[ "$backup_done" == 1 ]]; then heartbeat ok; else heartbeat fail "$MODE backup failed: exit $status"; fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 RUN_ID="$(date -u +%Y-%m-%dT%H-%M-%SZ)-$MODE-$$"
@@ -25,17 +64,6 @@ RUNNER=("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint node
   -e BACKUP_CONFIG_FILE=/backup-config/.env -e BACKUP_RUN_ID="$RUN_ID"
   -e BACKUP_KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}" -e BACKUP_KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-4}"
   -e BACKUP_KEEP_PREDEPLOY="${BACKUP_KEEP_PREDEPLOY:-2}" server scripts/backup-runner.mjs)
-helper_pid=''
-cleanup() {
-  if [[ -n "$helper_pid" ]]; then
-    mkdir -p "$STAGE"
-    touch "$STAGE/dump.failed"
-    kill "$helper_pid" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 "${RUNNER[@]}" create "$MODE" &
 helper_pid=$!
 for ((waits=0; waits<600; waits++)); do
@@ -96,4 +124,5 @@ else
   "${RUNNER[@]}" offsite unconfigured
   echo '异机目的地未配置;当前只有本机备份。'
 fi
+backup_done=1
 echo "备份完成: $RUN_ID"
