@@ -8,6 +8,8 @@
 import type { ScrollModel } from "@actiwave/story-map";
 import { StoryMapView, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { PlayerScreenPreview, type PlayerPreviewSample, type PlayerPreviewScreen } from "@actiwave/runtime-react";
+import { l10nKey } from "@actiwave/dsl";
+import { EN, displayTranslation, translationsBySource, useLocalization } from "@/lib/localization";
 import {
   DEFAULT_THEME,
   ENDINGS,
@@ -62,6 +64,8 @@ type PanelView = PreviewView | "screens";
 export interface PlayerPreviewInput {
   meta: { title: string; synopsis?: string; coverUrl?: string; titleImageUrl?: string };
   sample?: PlayerPreviewSample;
+  /** 作品加了英文版(ADR-074):预览可切英文,文字按原文查译文,封面与标题图换英文版 */
+  english?: { coverAssetId: string | null; titleImageAssetId: string | null };
 }
 
 const SCREENS: [PlayerPreviewScreen, string][] = [
@@ -127,6 +131,41 @@ export function StylePanel({
   const [tab, setTab] = useState<"preset" | "ai" | "tune">("preset");
   const [view, setView] = useState<PanelView>("edit");
   const [screen, setScreen] = useState<PlayerPreviewScreen>("title");
+  const [previewLang, setPreviewLang] = useState<"zh" | "en">("zh");
+  const showEn = Boolean(playerPreview?.english) && previewLang === "en";
+  const { data: enView } = useLocalization(projectId, EN, showEn);
+  const enImages = useQuery({ queryKey: ["creator", "projects", projectId, "cover-assets"], queryFn: () => api.creatorAssetFiles(projectId), enabled: showEn && Boolean(enView?.media.length) });
+  const shownPreview = useMemo<PlayerPreviewInput | undefined>(() => {
+    if (!showEn || !playerPreview || !enView) return playerPreview;
+    const bySource = translationsBySource(enView);
+    const tr = (s?: string) => (s && bySource.has(s) ? displayTranslation(bySource.get(s)!) : undefined);
+    const unit = (key: string) => enView.units.find((u) => u.key === key)?.value ?? undefined;
+    const variant = (assetId: string | null | undefined) => {
+      const v = assetId ? enView.media.find((m) => m.assetId === assetId)?.variantAssetId : undefined;
+      return v ? (enImages.data?.files.find((f) => f.assetId === v)?.url ?? undefined) : undefined;
+    };
+    const { meta, sample, english } = playerPreview;
+    const title = unit(l10nKey.workTitle);
+    const synopsis = unit(l10nKey.workSynopsis);
+    return {
+      meta: {
+        ...meta,
+        title: title ? displayTranslation(title) : meta.title,
+        ...(synopsis ? { synopsis: displayTranslation(synopsis) } : {}),
+        ...(variant(english?.coverAssetId) ? { coverUrl: variant(english?.coverAssetId) } : {}),
+        ...(variant(english?.titleImageAssetId) ? { titleImageUrl: variant(english?.titleImageAssetId) } : {}),
+      },
+      // 没译的示例文字留空,播放器预览用英文示例补上
+      sample: sample
+        ? {
+            sceneTitle: tr(sample.sceneTitle),
+            options: sample.options?.map((o) => tr(o)).filter((o): o is string => Boolean(o)),
+            endingTitle: tr(sample.endingTitle),
+            bgUrl: sample.bgUrl,
+          }
+        : undefined,
+    };
+  }, [showEn, playerPreview, enView, enImages.data]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -212,11 +251,30 @@ export function StylePanel({
                     </button>
                   ))}
                 </div>
+                {playerPreview?.english ? (
+                  <div className="style-segment" role="group" aria-label="预览语言">
+                    {(
+                      [
+                        ["zh", "中文"],
+                        ["en", "English"],
+                      ] as const
+                    ).map(([l, label]) => (
+                      <button key={l} type="button" aria-pressed={previewLang === l} className={previewLang === l ? "active" : ""} onClick={() => setPreviewLang(l)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <PlayerScreenPreview
                   screen={screen}
-                  meta={{ ...playerPreview?.meta, title: playerPreview?.meta.title || draft.name, ...(coverUrl ? { coverUrl } : {}) }}
+                  meta={{
+                    ...(coverUrl ? { coverUrl } : {}),
+                    ...shownPreview?.meta,
+                    title: shownPreview?.meta.title || draft.name,
+                  }}
                   theme={target}
-                  sample={playerPreview?.sample}
+                  sample={shownPreview?.sample}
+                  locale={showEn ? "en" : "zh"}
                   className="style-player-frame"
                 />
               </div>

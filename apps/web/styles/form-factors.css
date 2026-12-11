@@ -650,7 +650,7 @@
   .project-tabbar {
     flex: none;
     display: grid;
-    /* 标签数随模块增减(现为 6 个),一律排成一行,不折到第二行 */
+    /* 标签数随模块增减(现为 7 个),一律排成一行,不折到第二行 */
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     min-height: calc(58px + env(safe-area-inset-bottom));

@@ -25,6 +25,8 @@ import { Select } from "@/components/select";
 import Link from "next/link";
 import { unassignedReachable } from "./graph/chapter-view";
 import { LanguageSettings } from "./language-settings";
+import { EN, displayTranslation, useLocalization } from "@/lib/localization";
+import { l10nKey } from "@actiwave/dsl";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   private: "私有(仅作者)",
@@ -88,6 +90,10 @@ export function PublishPanel({
   );
   const [metaBusy, setMetaBusy] = useState(false);
   const metaLock = useRef(false);
+  // 标题画面预览切语言(ADR-074):加了英文版就能看英文的标题、简介、封面与标题图
+  const [previewLang, setPreviewLang] = useState<"zh" | "en">("zh");
+  const hasEn = Boolean(project?.languages?.targets.some((t) => t.lang === EN));
+  const { data: enView } = useLocalization(id, EN, open && hasEn);
   const [metaMsg, setMetaMsg] = useState<string | null>(null);
   // detail 异步到达时回填本地态(只回填一次,用户已改则不覆盖)
   const [hydrated, setHydrated] = useState(Boolean(projectProp));
@@ -109,6 +115,26 @@ export function PublishPanel({
   const images = (files?.files ?? [])
     .filter((f) => f.kind === "image" && f.url)
     .filter((f, i, arr) => arr.findIndex((x) => x.assetId === f.assetId) === i);
+
+  const showEn = hasEn && previewLang === "en";
+  const textOf = (key: string) => {
+    const v = enView?.units.find((u) => u.key === key)?.value;
+    return v ? displayTranslation(v) : undefined;
+  };
+  const variantUrl = (assetId: string | null | undefined, fallback: string | null | undefined) => {
+    const variant = assetId ? enView?.media.find((m) => m.assetId === assetId)?.variantAssetId : undefined;
+    return (variant ? images.find((f) => f.assetId === variant)?.url : undefined) ?? fallback ?? undefined;
+  };
+  const previewMeta = project
+    ? showEn
+      ? {
+          title: textOf(l10nKey.workTitle) ?? project.title,
+          synopsis: textOf(l10nKey.workSynopsis) ?? project.synopsis ?? undefined,
+          coverUrl: variantUrl(project.coverAssetId, project.coverUrl),
+          titleImageUrl: variantUrl(project.titleImageAssetId, project.titleImageUrl),
+        }
+      : { title: project.title, synopsis: project.synopsis ?? undefined, coverUrl: project.coverUrl ?? undefined, titleImageUrl: project.titleImageUrl ?? undefined }
+    : { title: "" };
 
   const patchProject = async (patch: {
     visibility?: typeof visibility;
@@ -182,13 +208,28 @@ export function PublishPanel({
             <figure className="publish-title-preview">
               <PlayerTitlePreview
                 className="publish-title-screen"
-                meta={{ title: project.title, synopsis: project.synopsis ?? undefined, coverUrl: project.coverUrl ?? undefined, titleImageUrl: project.titleImageUrl ?? undefined }}
+                meta={previewMeta}
                 theme={project.theme}
+                locale={showEn ? "en" : "zh"}
                 branding={<BrandLogo wordmark variant="dark" />}
               />
               <figcaption>
                 玩家看到的标题画面 · {project.theme?.name ?? "默认"}
                 <small>主题在下次发布后对玩家生效</small>
+                {hasEn ? (
+                  <span className="style-segment publish-preview-lang" role="group" aria-label="预览语言">
+                    {(
+                      [
+                        ["zh", "中文"],
+                        ["en", "English"],
+                      ] as const
+                    ).map(([l, label]) => (
+                      <button key={l} type="button" aria-pressed={previewLang === l} className={previewLang === l ? "active" : ""} onClick={() => setPreviewLang(l)}>
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
               </figcaption>
             </figure>
           </div>

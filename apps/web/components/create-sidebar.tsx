@@ -137,6 +137,14 @@ export function CreateSidebar() {
                 onIntent: () => prefetch("paths"),
               },
               {
+                label: "翻译",
+                href: `${base}/translate`,
+                matchPrefix: `${base}/translate`,
+                live: true,
+                icon: ICONS.codex,
+                onIntent: () => prefetch("translate"),
+              },
+              {
                 label: "发布作品",
                 href: `${base}/publish`,
                 matchPrefix: `${base}/publish`,

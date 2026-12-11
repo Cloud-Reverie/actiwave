@@ -3,16 +3,12 @@
  * 纯函数,读库在 ProjectsService / LocalizationsService 里做。
  */
 import {
-  checkTranslation,
-  extractMentions,
   langFallbacks,
   localizationUnits,
   matchTranslations,
-  type EntityCard,
   type LocalizableWork,
   type LocalizationUnit,
   type ProjectLanguages,
-  type TranslationIssue,
 } from "@actiwave/dsl";
 import { applyBundleLocalization, localeOf, swapUrls, type PlayBundle, type PlayLocale } from "@actiwave/runtime-core";
 
@@ -67,25 +63,6 @@ export function resolveMedia(rows: readonly LocalizationRowLite[], lang: string)
     }
   }
   return out;
-}
-
-/** 校验用:@ 引用 token → 实体 id(名字、id 都认) */
-export function mentionResolver(codex: readonly Pick<EntityCard, "id" | "name">[], localizedNames: ReadonlyMap<string, string> = new Map()): (token: string) => string | undefined {
-  const ids = new Map<string, string>();
-  for (const c of codex) {
-    ids.set(c.id, c.id);
-    if (!ids.has(c.name)) ids.set(c.name, c.id);
-  }
-  for (const [id, name] of localizedNames) if (!ids.has(name)) ids.set(name, id);
-  return (token) => ids.get(token);
-}
-
-/** 译文的问题(超长、@ 引用对不上);空译文不算(当作没译) */
-export function translationIssues(unit: LocalizationUnit, value: string, lang: string, resolve: (token: string) => string | undefined): TranslationIssue[] {
-  if (!value.trim()) return [];
-  // 原文没有 @ 引用时不查引用(省得把西文里普通的 @ 当问题)
-  const issues = checkTranslation(unit, value, lang, resolve);
-  return extractMentions(unit.source).length || value.includes("@") ? issues : issues.filter((i) => i.code !== "mentions");
 }
 
 export interface LanguageLayers {

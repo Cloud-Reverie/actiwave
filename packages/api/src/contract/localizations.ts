@@ -27,6 +27,8 @@ export const LocalizationUnitViewSchema = z.object({
   status: TranslationStatusSchema,
   /** 译文来自上一级语言(如 en-US 沿用 en 的) */
   from: LangCode.optional(),
+  /** 原文已改时:翻译那会儿的原文(翻译页做前后对比) */
+  was: z.string().optional(),
   origin: z.enum(LOCALIZATION_ORIGIN_VALUES).optional(),
   reviewed: z.boolean().optional(),
   issues: z.array(TranslationIssueSchema).optional(),
@@ -45,12 +47,31 @@ export const LocalizationCountsSchema = z.object({
 });
 export type LocalizationCounts = z.infer<typeof LocalizationCountsSchema>;
 
+/** 原文已删:条目没了、也没被别的条目认领的旧译文,翻译页可一键清理 */
+export const LocalizationOrphanSchema = z.object({ key: z.string(), value: z.string(), source: z.string().nullable() });
+export type LocalizationOrphan = z.infer<typeof LocalizationOrphanSchema>;
+
+/** 玩家会看到、听到的素材(草稿试玩包里用到的资产),翻译页的「素材」一节据此提醒挂语言版本 */
+export const PlayerAssetSchema = z.object({
+  assetId: z.uuid(),
+  kind: z.enum(["image", "video", "audio"]),
+  name: z.string(),
+  /** 预览地址(图组取首张) */
+  url: z.string().nullable(),
+  /** 用在哪(封面、标题图、某一幕、设定集某条) */
+  where: z.array(z.string()),
+});
+export type PlayerAsset = z.infer<typeof PlayerAssetSchema>;
+
 export const LocalizationViewSchema = z.object({
   lang: LangCode,
   languages: ProjectLanguages,
   units: z.array(LocalizationUnitViewSchema),
   media: z.array(LocalizationMediaSchema),
   counts: LocalizationCountsSchema,
+  orphans: z.array(LocalizationOrphanSchema),
+  /** 玩家会看到、听到的素材;草稿还组装不出试玩包时为 null */
+  assets: z.array(PlayerAssetSchema).nullable(),
 });
 export type LocalizationView = z.infer<typeof LocalizationViewSchema>;
 
@@ -64,6 +85,8 @@ export const LocalizationEntrySchema = z.object({
   /** 缺省 human;AI 翻译写 ai */
   origin: z.enum(LOCALIZATION_ORIGIN_VALUES).optional(),
   reviewed: z.boolean().optional(),
+  /** 这句译文是照哪句原文译的;缺省当前原文。导入外部译文时带上文件里的原文,原文对不上就标「原文已改」 */
+  source: z.string().max(6000).optional(),
 });
 export type LocalizationEntry = z.infer<typeof LocalizationEntrySchema>;
 
@@ -121,6 +144,12 @@ export const LocalizationAiResultSchema = z.object({
 });
 export type LocalizationAiResult = z.infer<typeof LocalizationAiResultSchema>;
 
+export const LocalizationAiRequestSchema = z.object({
+  /** 只译(重译)这几条,不管有没有译过;缺省 = 下一批没译的 */
+  keys: z.array(z.string().min(1).max(300)).min(1).max(40).optional(),
+});
+export type LocalizationAiRequest = z.infer<typeof LocalizationAiRequestSchema>;
+
 export const localizationAiEndpoint = defineEndpoint({
   method: "POST",
   path: "/api/creator/projects/{id}/localizations/{lang}/ai",
@@ -128,6 +157,7 @@ export const localizationAiEndpoint = defineEndpoint({
   tag: "创作端",
   auth: true,
   params: { id: z.uuid(), lang: LangCode },
+  body: LocalizationAiRequestSchema,
   response: LocalizationAiResultSchema,
   successStatus: 200,
   extraErrors: {

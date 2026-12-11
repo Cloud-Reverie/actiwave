@@ -13,6 +13,8 @@ import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ApiError } from "@actiwave/api/client";
 import {
+  api,
+  useCreatorProject,
   useCreatorAssetDelete,
   useCreatorAssetFolderCreate,
   useCreatorAssetFolderDelete,
@@ -20,6 +22,8 @@ import {
   useCreatorProjects,
 } from "@actiwave/api/react";
 import type { AssetFile, AssetFolder, ProjectSummary } from "@actiwave/api";
+import { AssetVariantPicker } from "@/components/asset-variant-picker";
+import { EN, langName, useLocalization, useRefreshLocalization } from "@/lib/localization";
 
 /** 与服务端 AI_FOLDER_NAME 对应:顶层保留名,breadcrumb[1] 命中即视为 AI 子树(只读) */
 const AI_ROOT = "AI";
@@ -152,6 +156,7 @@ function LibraryBrowser({
     accept: LIBRARY_ACCEPT,
   });
   const deleteAsset = useCreatorAssetDelete();
+  const variants = useLanguageVariants(project.id);
 
   const bc = data?.breadcrumb ?? [];
   // AI 子树判定:面包屑第 2 项(顶层目录)名为 AI 即系统目录(顶层保留名,用户建不出同名目录)
@@ -200,6 +205,7 @@ function LibraryBrowser({
 
   return (
     <>
+      {variants.picker}
       <AssetLibraryContents
         title={project.title}
         files={data?.files ?? []}
@@ -216,6 +222,7 @@ function LibraryBrowser({
         onExit={onExit}
         onFolder={setFolderId}
         onRetry={() => void refetch()}
+        fileExtra={variants.action}
         onDeleteFile={(f) =>
           setConfirmDelete({
             kind: "file",
@@ -327,4 +334,47 @@ function LibraryBrowser({
       )}
     </>
   );
+}
+
+/**
+ * 资产库里的「英文版」(ADR-074):作品加了英文时,每个图片、视频、音频多一个按钮,挂上它在英文下换成的版本
+ * (从本作资产里选或当场上传)。同翻译页「素材」一节,挂在资产上,作品里所有用到它的地方一起换。
+ */
+function useLanguageVariants(projectId: string) {
+  const { data: detail } = useCreatorProject(projectId);
+  const hasEn = Boolean(detail?.languages?.targets.some((t) => t.lang === EN));
+  const { data: view } = useLocalization(projectId, EN, hasEn);
+  const refresh = useRefreshLocalization(projectId, EN);
+  const [picking, setPicking] = useState<AssetFile | null>(null);
+  const label = `${langName(EN)}版`;
+  const variantOf = new Map((view?.media ?? []).map((m) => [m.assetId, m]));
+  const isVariant = new Set((view?.media ?? []).map((m) => m.variantAssetId));
+  const action = (f: AssetFile) => {
+    if (!hasEn || !view || f.kind === "other") return null;
+    if (isVariant.has(f.assetId)) return <span className="proj-pill">是别的素材的{label}</span>;
+    const has = variantOf.has(f.assetId);
+    return (
+      <button type="button" className="row-action" onClick={() => setPicking(f)}>
+        {has ? `${label} ✓` : `挂${label}`}
+      </button>
+    );
+  };
+  const picker =
+    picking && picking.kind !== "other" ? (
+      <AssetVariantPicker
+        projectId={projectId}
+        kind={picking.kind}
+        assetId={picking.assetId}
+        assetName={picking.name}
+        current={variantOf.get(picking.assetId)?.variantAssetId ?? null}
+        speech={variantOf.get(picking.assetId)?.speech ?? false}
+        langLabel={label}
+        onPick={async (variant, speech) => {
+          await api.creatorSaveLocalizations(projectId, EN, { entries: [{ key: `asset/${picking.assetId}`, value: variant, speech }] });
+          await refresh();
+        }}
+        onClose={() => setPicking(null)}
+      />
+    ) : null;
+  return { action, picker };
 }

@@ -9,12 +9,12 @@
  *   关了聚焦重取就是怕后台数据盖掉未保存的编辑;预取若重取已有查询会绕过这层保护。
  * - 预取失败就把那条空查询删掉(没人在用时),页面挂载时照常自己取,不先显示一个预取留下的错误。
  */
-import { creatorProjectQueries as q } from "@actiwave/api/react";
+import { api, creatorProjectQueries as q } from "@actiwave/api/react";
 import { useQueryClient, type FetchQueryOptions, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import { playdataQuery } from "./path-report";
 
-export type ProjectTab = "overview" | "structure" | "codex" | "graph" | "frames" | "paths" | "publish";
+export type ProjectTab = "overview" | "structure" | "codex" | "graph" | "frames" | "paths" | "translate" | "publish";
 
 /** 只在缓存里没有这条数据时取;失败且没人在用时删掉空查询 */
 export function fill<T, K extends QueryKey>(qc: QueryClient, options: FetchQueryOptions<T, Error, T, K>): Promise<T | undefined> {
@@ -53,6 +53,13 @@ const TABS: Record<ProjectTab, (qc: QueryClient, id: string) => void> = {
   paths: (qc, id) => {
     void fill(qc, q.project(id));
     void fill(qc, playdataQuery(id));
+  },
+  // 翻译页先要作品详情(加了哪些语言);译文视图要组装整部作品,不空闲预取,指到侧栏那一项时才取
+  translate: (qc, id) => {
+    void fill(qc, q.project(id)).then((project) => {
+      const lang = project?.languages?.targets[0]?.lang;
+      if (lang) void fill(qc, { queryKey: ["creator", "projects", id, "localizations", lang], queryFn: () => api.creatorLocalizations(id, lang) });
+    });
   },
   publish: (qc, id) => void fill(qc, q.project(id)),
 };

@@ -24,6 +24,7 @@ export function AssetLibraryContents({
   onDeleteFolder,
   actions,
   onRetry,
+  fileExtra,
 }: {
   title: string;
   files: AssetFile[];
@@ -38,6 +39,8 @@ export function AssetLibraryContents({
   onDeleteFolder: (folder: AssetFolder) => void;
   actions: ReactNode;
   onRetry: () => void;
+  /** 每个文件多出的操作(作品加了别的语言时的「英文版」,ADR-074) */
+  fileExtra?: (file: AssetFile) => ReactNode;
 }) {
   const [view, update] = useCollectionPreferences("assets");
   const [q, setQ] = useState("");
@@ -46,6 +49,7 @@ export function AssetLibraryContents({
   );
   const fileActions = (f: AssetFile) => (
     <div className="proj-card-actions">
+      {fileExtra?.(f)}
       {f.url && (
         <a className="row-action" href={f.url} target="_blank" rel="noreferrer">
           查看原文件 ↗

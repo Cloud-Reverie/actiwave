@@ -8,8 +8,10 @@ import {
   ProjectSelection,
   exportScript,
   importScript,
+  readLanguages,
   type ScriptFile,
   type ScriptIssue,
+  type ScriptLocalization,
   type ScriptProjectInfo,
   type ScriptStoryline,
   type VariableDecl,
@@ -17,12 +19,15 @@ import {
 import {
   cAssets,
   cCodexEntities,
+  cLocalizations,
   cProjectHistory,
   cProjectVersions,
   cProjects,
   cShots,
   cStoryboardMaps,
   type CProjectRow,
+  type LocalizationRow,
+  type PublicationLocalization,
   type PublicationSource,
 } from "@actiwave/db";
 import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
@@ -64,7 +69,8 @@ export class ScriptService {
       const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
       return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
     });
-    return exportScript({ project: this.infoOf(row), codex, storylines, shots }, new Date().toISOString());
+    const localizations = scriptLocalizations(await this.repo.listLocalizations(id));
+    return exportScript({ project: this.infoOf(row), codex, storylines, shots, localizations }, new Date().toISOString());
   }
 
   private async exportVersion(row: CProjectRow, version: number): Promise<ScriptFile> {
@@ -97,6 +103,7 @@ export class ScriptService {
           variables: (source.project.variables as VariableDecl[]) ?? [],
           ...(selection?.success ? { selection: selection.data } : {}),
           ...(readChapters(source.project.chapters) ? { chapters: readChapters(source.project.chapters)! } : {}),
+          ...languagesOf(source.project.languages),
         },
         codex: source.codex.map((c) => parse<EntityCard>(EntityCard, c.doc, `实体「${c.name}」`)),
         storylines: source.storylines.map((l) => {
@@ -104,6 +111,7 @@ export class ScriptService {
           return { id: l.slug, title: l.title, graph: parse<Graph>(Graph, l.doc, `剧情流「${l.title}」`), ...(layout ? { layout } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
         }),
         shots: source.shots.map((s) => parse<Shot>(Shot, s.doc, `分镜「${s.title ?? s.slug}」`)),
+        localizations: scriptLocalizations(source.localizations ?? []),
       },
       new Date().toISOString(),
     );
@@ -125,6 +133,7 @@ export class ScriptService {
       variables: (row.variables as VariableDecl[]) ?? [],
       ...(selection?.success ? { selection: selection.data } : {}),
       ...(readChapters(row.chapters) ? { chapters: readChapters(row.chapters)! } : {}),
+      ...languagesOf(row.languages),
     };
   }
 
@@ -178,9 +187,11 @@ export class ScriptService {
           gallery: r.gallery,
           codexLabels: r.codexLabels,
           chapters: r.project.chapters?.length ? r.project.chapters : null,
+          ...(r.info.languages ? { languages: r.info.languages } : {}),
         })
         .returning({ id: cProjects.id });
       await this.writeContent(tx as unknown as ProjectsRepository["conn"], row!.id, r);
+      await writeLocalizations(tx as unknown as ProjectsRepository["conn"], row!.id, r.localizations, user.id);
       return { id: row!.id, warnings: r.warnings };
     });
   }
@@ -209,6 +220,8 @@ export class ScriptService {
           gallery: r.gallery,
           codexLabels: r.codexLabels,
           chapters: r.project.chapters?.length ? r.project.chapters : null,
+          // 旧文件没有语言设置与译文段:保留作品原有的
+          ...(r.info.languages ? { languages: r.info.languages } : {}),
         },
         baseRevision,
       );
@@ -220,6 +233,7 @@ export class ScriptService {
       await tx.delete(cShots).where(eq(cShots.projectId, id));
       await tx.delete(cCodexEntities).where(eq(cCodexEntities.projectId, id));
       await this.writeContent(tx, id, r);
+      await writeLocalizations(tx, id, r.localizations, user.id);
       return { id, warnings: r.warnings };
     });
   }
@@ -250,4 +264,47 @@ export class ScriptService {
       });
     }
   }
+}
+
+/** 语言设置只在有目标语言时写进文件 */
+function languagesOf(raw: unknown): Pick<ScriptProjectInfo, "languages"> {
+  const langs = readLanguages(raw);
+  return langs.targets.length ? { languages: langs } : {};
+}
+
+/** 译文行 → 文件条目;配音条目第 4 期起随文件走 */
+function scriptLocalizations(rows: ReadonlyArray<Pick<LocalizationRow | PublicationLocalization, "lang" | "key" | "kind" | "value" | "source" | "speech" | "origin" | "reviewed">>): ScriptLocalization[] {
+  return rows
+    .filter((r) => r.kind !== "voice")
+    .map((r) => ({
+      lang: r.lang,
+      key: r.key,
+      kind: r.kind,
+      value: r.value,
+      ...(r.source ? { source: r.source } : {}),
+      ...(r.speech ? { speech: true } : {}),
+      origin: r.origin,
+      reviewed: r.reviewed,
+    }));
+}
+
+/** 文件带译文段时整体替换作品的译文;没有这一段(undefined)不动 */
+async function writeLocalizations(tx: ProjectsRepository["conn"], projectId: string, list: ScriptLocalization[] | undefined, userId: string) {
+  if (!list) return;
+  await tx.delete(cLocalizations).where(eq(cLocalizations.projectId, projectId));
+  const seen = new Map<string, ScriptLocalization>();
+  for (const l of list) seen.set(`${l.lang}\u0000${l.key}`, l);
+  const rows = [...seen.values()].map((l) => ({
+    projectId,
+    lang: l.lang,
+    key: l.key,
+    kind: l.kind,
+    value: l.value,
+    source: l.source ?? null,
+    speech: l.speech ?? false,
+    origin: l.origin ?? "human",
+    reviewed: l.reviewed ?? false,
+    updatedBy: userId,
+  }));
+  for (let i = 0; i < rows.length; i += 500) await tx.insert(cLocalizations).values(rows.slice(i, i + 500));
 }

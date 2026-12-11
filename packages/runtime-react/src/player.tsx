@@ -90,6 +90,13 @@ export interface PlayerDebugApi {
   state: EngineState | null;
   /** 改一个变量(复合键,同 EngineState.vars);停在选择卡时按新值重新判定选项是否可选 */
   setVar: (key: string, value: VarValue) => void;
+  /** 当前界面语言与内容语言(ADR-074):作品没有界面语言那一层时内容是原文;旧包没有语言信息时 contentLang 为 undefined */
+  locale: PlayerLocale;
+  contentLang: string | undefined;
+  /** 作品提供的内容语言(含原文);没有语言信息时为空 */
+  languages: string[];
+  /** 切界面语言(同设置页「语言」,内容跟着换;存档、进度不变) */
+  setLocale: (locale: PlayerLocale) => void;
 }
 
 /** 回看一幕:不存档、不记进度,离开这一幕即回到回廊并恢复暂离的游戏 */
@@ -685,7 +692,16 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
         <CodexScreen state={codex} fresh={codexFresh} spoiler={normalizeGallery(bundle.gallery).spoiler} focus={codexOpen.focus} onView={markCodexViewed} onClose={closeCodex} />
       ) : null}
       {settingsOpen ? <SettingsScreen prefs={prefs} locale={activeLocale} onChange={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
-      {debug ? debug({ state, setVar }) : null}
+      {debug
+        ? debug({
+            state,
+            setVar,
+            locale: activeLocale,
+            contentLang,
+            languages: adopted.languages ? [...new Set([adopted.languages.source, ...adopted.languages.available])] : [],
+            setLocale: (next) => updatePrefs({ locale: next }),
+          })
+        : null}
       {banner ? (
         <div style={SYSTEM_STYLES.banner} onClick={() => setBanner(null)}>
           {banner}

@@ -784,8 +784,11 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         options,
         endingTitle: (ending ? shotById.get(ending)?.title : undefined) ?? undefined,
       },
+      ...(project?.languages?.targets.some((t) => t.lang === "en")
+        ? { english: { coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null } }
+        : {}),
     };
-  }, [graph, data, shotById, project?.title, project?.synopsis, project?.titleImageUrl]);
+  }, [graph, data, shotById, project?.title, project?.synopsis, project?.titleImageUrl, project?.languages, project?.coverAssetId, project?.titleImageAssetId]);
   const applyTheme = useCallback(
     async (theme: ThemeSpec | null) => {
       if (!project) return;

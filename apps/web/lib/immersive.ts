@@ -27,6 +27,6 @@ export function themeTierOf(pathname: string | null | undefined): ThemeTier {
   if (!m || m[1] === "new") return "none";
   const rest = m[2] ?? "";
   if (rest === "" || rest === "/graph" || rest === "/play") return "full";
-  if (/^\/(overview|codex|publish|frames|paths)$/.test(rest) || /^\/graph\/shot\/[^/]+$/.test(rest)) return "ambient";
+  if (/^\/(overview|codex|publish|frames|paths|translate)$/.test(rest) || /^\/graph\/shot\/[^/]+$/.test(rest)) return "ambient";
   return "none";
 }

@@ -22,7 +22,7 @@ const icon = (d: ReactNode) => (
 );
 
 /**
- * 作品内底部标签栏(手机竖屏,ADR-052):五个编辑区单手可达。
+ * 作品内底部标签栏(手机竖屏,ADR-052):各编辑区单手可达。
  * 只在作品的一级页面出现;进入分镜等下一层时由页面自己的返回与保存条接管。
  * 显隐由 CSS 控制(只在宽 ≤ 760 显示),服务端与桌面无差异。
  */
@@ -87,6 +87,18 @@ export function ProjectTabBar({ projectId }: { projectId: string }) {
           <rect x="13" y="5" width="7.5" height="6" rx="1.2" />
           <rect x="3.5" y="13" width="7.5" height="6" rx="1.2" />
           <rect x="13" y="13" width="7.5" height="6" rx="1.2" />
+        </>,
+      ),
+    },
+    {
+      key: "translate",
+      label: "翻译",
+      href: `${base}/translate`,
+      match: (p: string) => p.startsWith(`${base}/translate`),
+      icon: icon(
+        <>
+          <path d="M4 6h9M8.5 4v2M6 6c.5 3 2.5 5.5 5 7M11 6c-.7 3.2-3 6-6.5 7.5" />
+          <path d="M12.5 20l3.5-8 3.5 8M13.6 17.5h4.8" />
         </>,
       ),
     },
