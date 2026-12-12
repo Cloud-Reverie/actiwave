@@ -5,6 +5,7 @@ import { configureApi } from "@actiwave/api/client";
 import { installFriendlyZodMessages } from "@actiwave/api";
 import { useState, type ReactNode } from "react";
 import { tokenStore } from "@/lib/token";
+import { currentPath, loginHref } from "@/lib/login-redirect";
 
 // 表单校验没写自定义文案时用中文兜底,不显示 zod 默认英文
 installFriendlyZodMessages();
@@ -15,7 +16,7 @@ configureApi({
   getToken: () => tokenStore.get(),
   onUnauthorized: () => {
     tokenStore.clear();
-    if (location.pathname !== "/login") location.assign("/login");
+    if (location.pathname !== "/login") location.assign(loginHref(currentPath()));
   },
 });
 

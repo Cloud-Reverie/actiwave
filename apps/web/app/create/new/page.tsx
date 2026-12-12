@@ -13,6 +13,7 @@ import { Modal } from "@/components/modal";
 import { BrandLogo } from "@/components/brand-logo";
 import type { WizardPolishResult } from "@actiwave/api";
 import { useToken } from "@/lib/token";
+import { loginHref } from "@/lib/login-redirect";
 
 /**
  * 新建项目 AI 引导向导(ADR-038):四步 + 预览确认 + 完成去向。
@@ -191,7 +192,7 @@ export default function WizardPage() {
 
   // 身份分路:未登录→登录页;登录非创作者→账号页(自助开通)
   useEffect(() => {
-    if (token === null) router.replace("/login");
+    if (token === null) router.replace(loginHref("/create/new"));
     else if (me.data && !isCreator) router.replace("/account");
   }, [token, me.data, isCreator, router]);
   // 离开页面中断 SSE

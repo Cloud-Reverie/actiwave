@@ -6,16 +6,26 @@ import { ApiError } from "@actiwave/api/client";
 import { useLogin } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { PasswordField } from "@/components/password-field";
-import { tokenStore } from "@/lib/token";
+import { tokenStore, useToken } from "@/lib/token";
+import { readNext } from "@/lib/login-redirect";
 import { AuthStory } from "@/components/auth-story";
+import { Loading } from "@/components/loading";
 
 export default function LoginPage() {
   const router = useRouter();
   const login = useLogin();
   const [formError, setFormError] = useState<string | null>(null);
+  const token = useToken();
+  // ?next= 只在浏览器里读(页面是静态预渲染的)
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => setNext(readNext()), []);
+  // 已登录:不再显示登录表单,直接去要去的页面(登录成功后也走这里)
+  useEffect(() => {
+    if (typeof token === "string") router.replace(readNext() ?? "/");
+  }, [token, router]);
   const {
     register,
     handleSubmit,
@@ -27,7 +37,6 @@ export default function LoginPage() {
     try {
       const result = await login.mutateAsync(values);
       tokenStore.set(result.accessToken);
-      router.replace("/");
     } catch (err) {
       setFormError(
         err instanceof ApiError ? err.message : "登录失败,请稍后重试",
@@ -35,11 +44,14 @@ export default function LoginPage() {
     }
   });
 
+  if (typeof token === "string") return <Loading />;
+
   return (
     <main className="auth-page">
       <AuthStory />
       <div className="auth-card">
         <h1>登录凌波</h1>
+        {next && <p className="hint auth-next-hint">这个页面需要先登录，登录后会自动回到刚才的页面。</p>}
         <form method="post" onSubmit={onSubmit} noValidate>
           <label>
             用户名

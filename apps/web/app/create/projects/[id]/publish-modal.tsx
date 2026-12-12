@@ -16,8 +16,9 @@ import {
   useCreateProjectExport,
   useProjectExports,
   useCreatorProject,
+  useCreatorFrameWall,
 } from "@actiwave/api/react";
-import type { ExportJob, ProjectDetail } from "@actiwave/api";
+import type { ExportJob, FrameWallItem, ProjectDetail } from "@actiwave/api";
 import { PlayerTitlePreview } from "@actiwave/runtime-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { Modal } from "@/components/modal";
@@ -33,6 +34,84 @@ const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
   unlisted: "链接可见(直链可玩,不进列表)",
   public: "公开(进消费端首页)",
 };
+
+/** 发布成功提示里的「现在谁能玩到」 */
+const VISIBILITY_DONE: Record<ProjectDetail["visibility"], string> = {
+  private: "目前只有你自己能玩到",
+  unlisted: "拿到链接的人都能玩，不会出现在首页",
+  public: "已出现在首页「发现好故事」里",
+};
+
+/** 一拍有没有画面 / 视频(分镜上明确选了视频或不放视频时以分镜为准,否则看 AI 视频是否生成好) */
+function beatMedia(i: FrameWallItem): { image: boolean; video: boolean } {
+  const video = i.beatVideoAssetId !== undefined ? Boolean(i.beatVideoAssetId) : i.video?.status === "ready";
+  return { image: i.chosenFrame?.status === "ready" || video, video };
+}
+
+/** 发布 / 下线前的确认:写清这次会发生什么,并提醒还没画面、没视频的拍(只提醒,不拦) */
+function PublishConfirm({
+  id,
+  project,
+  kind,
+  busy,
+  languages,
+  onCancel,
+  onConfirm,
+}: {
+  id: string;
+  project: ProjectDetail;
+  kind: "publish" | "offline";
+  busy: boolean;
+  languages: string[];
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const wall = useCreatorFrameWall(id);
+  const items = wall.data?.items ?? [];
+  const noImage = items.filter((i) => !beatMedia(i).image).length;
+  const noVideo = items.filter((i) => !beatMedia(i).video).length;
+  const next = project.status === "published" ? "新版本" : "第一个版本";
+  return (
+    <div className="publish-confirm" role="alertdialog" aria-label={kind === "publish" ? "确认发布" : "确认下线"}>
+      {kind === "publish" ? (
+        <>
+          <strong>确认发布{next}？</strong>
+          <ul>
+            <li>谁能玩到：{VISIBILITY_LABELS[project.visibility]}</li>
+            {languages.length > 0 && <li>包含语言：{languages.join("、")}</li>}
+            {wall.isLoading ? (
+              <li className="dim">正在检查画面…</li>
+            ) : items.length > 0 && (noImage > 0 || noVideo > 0) ? (
+              <li className="warn">
+                {noImage > 0 ? `${noImage} 拍还没有画面` : ""}
+                {noImage > 0 && noVideo > 0 ? "，" : ""}
+                {noVideo > 0 ? `${noVideo} 拍还没有视频` : ""}
+                （共 {items.length} 拍），玩家在这些地方只会看到文字。
+                <Link href={`/create/projects/${id}/frames`}>去首帧墙</Link>
+              </li>
+            ) : items.length > 0 ? (
+              <li>画面：{items.length} 拍都有视频了</li>
+            ) : null}
+          </ul>
+          <p className="dim">发布后再改草稿不会影响玩家；改好了再发布一次就是新版本。</p>
+        </>
+      ) : (
+        <>
+          <strong>确认下线？</strong>
+          <p>下线后玩家就玩不到这部作品了，首页也不再展示。已发布的版本都会保留，随时可以重新发布。</p>
+        </>
+      )}
+      <div className="publish-actions">
+        <button type="button" className={`graph-btn ${kind === "publish" ? "primary" : "danger"}`} disabled={busy} onClick={onConfirm}>
+          {busy ? "处理中…" : kind === "publish" ? "确认发布" : "确认下线"}
+        </button>
+        <button type="button" className="graph-btn" disabled={busy} onClick={onCancel}>
+          再想想
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function PublishModal(props: {
   open: boolean;
@@ -95,6 +174,9 @@ export function PublishPanel({
   const hasEn = Boolean(project?.languages?.targets.some((t) => t.lang === EN));
   const { data: enView } = useLocalization(id, EN, open && hasEn);
   const [metaMsg, setMetaMsg] = useState<string | null>(null);
+  // 发布 / 下线都先在面板里确认一步(之前一点就直接上线)
+  const [confirming, setConfirming] = useState<"publish" | "offline" | null>(null);
+  const [copied, setCopied] = useState(false);
   // detail 异步到达时回填本地态(只回填一次,用户已改则不覆盖)
   const [hydrated, setHydrated] = useState(Boolean(projectProp));
   if (!hydrated && project) {
@@ -364,47 +446,76 @@ export function PublishPanel({
           <p className="form-error">{(publish.error as Error).message}</p>
         ) : null}
         {publish.isSuccess ? (
-          <div className="publish-celebrate">
-            <span className="celebrate-title">梦起千章</span>
+          <div className="publish-celebrate" role="status">
+            <span className="celebrate-title">发布成功</span>
             <span className="celebrate-sub">
-              已发布 v{publish.data.version}
+              v{publish.data.version} 已上线
               {publishedWith.length ? `(${publishedWith.map(langName).join("、")})` : ""}
-              ,已按当前可见范围生效。新版本将使用独立存档。
+              ，{VISIBILITY_DONE[project.visibility]}。之后再改草稿不会影响这个版本，改好了再发布一次就是新版本；新版本的玩家存档和旧版本分开。
+            </span>
+            <span className="celebrate-actions">
+              <a className="btn btn-primary btn-sm" href={`/works/${id}/play`} target="_blank" rel="noreferrer">
+                去看看
+              </a>
+              {project.visibility !== "private" && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(`${location.origin}/works/${id}/play`).then(() => setCopied(true));
+                  }}
+                >
+                  {copied ? "已复制" : "复制作品链接"}
+                </button>
+              )}
             </span>
           </div>
         ) : null}
         {metaMsg ? <p className="graph-panel-hint">{metaMsg}</p> : null}
 
-        <div
-          className="graph-panel-actions"
-          style={{ display: "flex", gap: 8 }}
-        >
-          <button
-            type="button"
-            className="graph-btn primary"
-            disabled={publish.isPending || metaBusy || offline.isPending}
-            onClick={() => {
-              setPublishedWith(project.languages?.targets.length ? publishedIn : []);
-              publish.mutate(changelog.trim() || undefined);
+        {confirming ? (
+          <PublishConfirm
+            id={id}
+            project={project}
+            kind={confirming}
+            busy={publish.isPending || offline.isPending}
+            languages={project.languages?.targets.length ? publishedIn.map(langName) : []}
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => {
+              if (confirming === "publish") {
+                setPublishedWith(project.languages?.targets.length ? publishedIn : []);
+                setCopied(false);
+                publish.mutate(changelog.trim() || undefined, { onSettled: () => setConfirming(null) });
+              } else {
+                offline.mutate(undefined, {
+                  onSuccess: () => setMetaMsg("已下线:玩家暂时玩不到了,版本都还在,随时可以重新发布。"),
+                  onSettled: () => setConfirming(null),
+                });
+              }
             }}
-          >
-            {project.status === "published" ? "发布新版本" : "发布"}
-          </button>
-          {project.status === "published" ? (
+          />
+        ) : (
+          <div className="graph-panel-actions publish-actions publish-actions-main">
             <button
               type="button"
-              className="graph-btn danger"
-              disabled={offline.isPending || metaBusy || publish.isPending}
-              onClick={() =>
-                offline.mutate(undefined, {
-                  onSuccess: () => setMetaMsg("已下线(版本保留)"),
-                })
-              }
+              className="graph-btn primary"
+              disabled={publish.isPending || metaBusy || offline.isPending}
+              onClick={() => setConfirming("publish")}
             >
-              下线
+              {project.status === "published" ? "发布新版本" : "发布"}
             </button>
-          ) : null}
-        </div>
+            {project.status === "published" ? (
+              <button
+                type="button"
+                className="graph-btn danger"
+                disabled={offline.isPending || metaBusy || publish.isPending}
+                onClick={() => setConfirming("offline")}
+              >
+                下线
+              </button>
+            ) : null}
+          </div>
+        )}
         <p className="graph-panel-hint" style={{ marginTop: 10 }}>
           发布即快照:此后编辑不影响已发布版本;再次发布生成新版本。
         </p>
