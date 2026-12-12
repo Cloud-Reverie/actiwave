@@ -442,3 +442,53 @@
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* 发布 / 下线确认(发布页与「我的作品」里的发布弹窗共用) */
+.publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.publish-panel .publish-actions-main {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: var(--bg-island);
+}
+.publish-confirm {
+  margin: 10px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-island-2);
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.7;
+}
+.publish-confirm > strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.publish-confirm ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.publish-confirm .dim {
+  color: var(--ink-dim);
+}
+.publish-confirm .warn {
+  color: var(--warning);
+}
+.publish-confirm .warn a {
+  margin-left: 6px;
+}
+.publish-confirm p {
+  margin: 0 0 10px;
+}
+.publish-celebrate .celebrate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}

@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { StatusPage } from "@/components/status-page";
 
 /**
  * 分镜画布(画布栈第三层,ADR-018 分镜表):上方 @ 引用资产卡(复用设定集卡样式,
@@ -1127,9 +1129,16 @@ function ShotEditor() {
   if (isLoading) return <Loading />;
   if (isError || !data)
     return (
-      <main className="admin-content">
-        <p className="form-error">分镜加载失败,请返回重试</p>
-      </main>
+      <StatusPage
+        title="这个分镜打不开"
+        actions={
+          <Link className="btn btn-primary" href={`/create/projects/${id}/graph`}>
+            回到剧情分支
+          </Link>
+        }
+      >
+        它可能已经被删除，或者链接不完整。回到剧情分支，从画布上重新点开它。
+      </StatusPage>
     );
 
   const editingBeat =

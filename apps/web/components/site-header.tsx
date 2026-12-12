@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath } from "@/lib/immersive";
 import { tokenStore, useToken } from "@/lib/token";
+import { currentPath, loginHref } from "@/lib/login-redirect";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
 const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
@@ -112,7 +113,7 @@ export function SiteHeader() {
       </Link>
       {token === null && (
         <>
-          <Link href="/login">登录</Link>
+          <Link href={loginHref(pathname)}>登录</Link>
           <Link href="/register">注册</Link>
         </>
       )}
@@ -171,7 +172,7 @@ export function SiteHeader() {
             title="读取账号信息失败"
             onClick={() => {
               tokenStore.clear();
-              window.location.assign("/login");
+              window.location.assign(loginHref(currentPath()));
             }}
           >
             重新登录

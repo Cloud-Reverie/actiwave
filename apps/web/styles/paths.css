@@ -121,6 +121,13 @@
 .paths-table tr:last-child td {
   border-bottom: 0;
 }
+/* 窄屏:「选法」给够宽度,整张表在框里横向滑动,不再挤成一字一行 */
+.paths-table td:nth-child(2) {
+  min-width: 240px;
+}
+.paths-table td:nth-child(3) {
+  white-space: nowrap;
+}
 
 /* 试玩变量面板:浮在播放器顶部正中,不随作品主题。
  * 不放右上角:那里是播放器的回廊、图鉴、设置与退出按钮,面板会盖住它们(二期验收发现) */

@@ -7,6 +7,7 @@ import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Loading } from "@/components/loading";
 import { useToken } from "@/lib/token";
+import { currentPath, loginHref } from "@/lib/login-redirect";
 
 /**
  * token 三态:undefined = 水合中(渲染加载态,不决策);
@@ -18,7 +19,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const token = useToken();
   const router = useRouter();
   useEffect(() => {
-    if (token === null) router.replace("/login");
+    if (token === null) router.replace(loginHref(currentPath()));
   }, [token, router]);
   if (token === undefined || token === null) {
     return token === undefined ? <Loading /> : <p className="hint">请先登录…</p>;
@@ -54,7 +55,7 @@ export function RequireAccess({
   const can = useCan(pathname || area, typeof token === "string", { keepPrevious: true });
 
   useEffect(() => {
-    if (token === null) router.replace("/login");
+    if (token === null) router.replace(loginHref(currentPath()));
   }, [token, router]);
 
   if (token === undefined) return <Loading />;

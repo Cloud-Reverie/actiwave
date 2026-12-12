@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError, useMe, useRemixWork } from "@actiwave/api/react";
 import { useToken } from "@/lib/token";
+import { currentPath, loginHref } from "@/lib/login-redirect";
 
 /**
  * 消费端「我要改编」按钮:复制开放改编的公开作品到调用者作品库(创作者)。
@@ -23,7 +24,7 @@ export function WorkRemixButton({ workId, sourceVersion, disabled = false }: { w
   const onClick = () => {
     setHint(null);
     if (!loggedIn) {
-      router.push("/login");
+      router.push(loginHref(currentPath()));
       return;
     }
     if (!isCreator) {

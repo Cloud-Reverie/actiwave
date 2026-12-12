@@ -626,3 +626,18 @@ button.isl-pill:hover {
     padding: 0 8px;
   }
 }
+
+/* 窄画布：航标岛在画布框里、不在舞台内，跟着舞台一起收起「样式 · 主题名」文字，免得压住右侧编辑岛（折叠屏宽度） */
+.canvas-frame:has(> .stage-narrow) > .isl-nav .isl-btn.collapsible .isl-btn-label {
+  display: none;
+}
+.canvas-frame:has(> .stage-narrow) > .isl-nav .isl-btn.collapsible {
+  padding: 0 8px;
+}
+/* 胶囊只留线名（「剧情分支 · 顾晚秋线」→「顾晚秋线」），层名已由图标表示 */
+.canvas-frame:has(> .stage-narrow) > .isl-nav .nav-current .isl-pill-layer:has(+ em) {
+  display: none;
+}
+.canvas-frame:has(> .stage-narrow) > .isl-nav .nav-current .isl-pill-layer + em::before {
+  content: none;
+}

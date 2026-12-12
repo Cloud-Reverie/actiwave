@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { WorksListQuerySchema, WorksListResponseSchema } from "@actiwave/api";
 import { WorkCard } from "./work-card";
 import { PublicCollection } from "./public-collection";
@@ -22,6 +23,8 @@ export async function PublicWorks({
     authorId,
     limit: 24,
   });
+  // 创作者主页的 id 不合法 = 链接错了,直接走 404,而不是提示「清除筛选」
+  if (authorId && !query.success && query.error.issues.some((i) => i.path[0] === "authorId")) notFound();
   let error: string | null = null;
   let result: {
     items: import("@actiwave/api").WorksListItem[];
@@ -163,18 +166,22 @@ export async function PublicWorks({
           <h2>
             {search.q || search.remixable
               ? "还没有找到这个故事"
-              : "故事，正待开始"}
+              : authorId
+                ? "这里还没有公开作品"
+                : "故事，正待开始"}
           </h2>
           <p>
             {search.q || search.remixable
               ? "试试其他标题，或清除筛选。"
-              : "这里将展示创作者发布的公开作品。"}
+              : authorId
+                ? "这位创作者还没有发布公开作品，先去看看别的故事吧。"
+                : "这里将展示创作者发布的公开作品。"}
           </p>
           <Link
             className="btn btn-primary"
-            href={search.q || search.remixable ? path : "/create/new"}
+            href={search.q || search.remixable ? path : authorId ? "/" : "/create/new"}
           >
-            {search.q || search.remixable ? "清除筛选" : "开始创作"}
+            {search.q || search.remixable ? "清除筛选" : authorId ? "去发现作品" : "开始创作"}
           </Link>
         </div>
       )}

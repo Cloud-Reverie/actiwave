@@ -315,13 +315,44 @@ export interface ApiIssue {
 export class ApiError extends Error {
   readonly status: number;
   readonly issues: ApiIssue[];
+  /** 服务端/网络层原文(排查用,不给用户看);message 是 friendlyApiMessage 处理后的中文 */
+  readonly detail: string;
 
   constructor(status: number, message: string, issues: ApiIssue[] = []) {
-    super(message);
+    super(friendlyApiMessage(status, message));
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
+    this.detail = message;
   }
+}
+
+const CJK = /[\u4e00-\u9fff]/;
+
+/** 按状态码给的兜底中文(服务端原文不是中文、或含内部标识时用) */
+function statusMessage(status: number): string {
+  if (status === 0) return "网络连接失败，请检查网络后重试";
+  if (status === 400) return "填写的内容有误，请检查后重试";
+  if (status === 401) return "登录已过期，请重新登录";
+  if (status === 403) return "没有权限进行这个操作";
+  if (status === 404) return "要找的内容不存在，可能已被删除";
+  if (status === 409) return "内容已被其他操作更新，请刷新后重试";
+  if (status === 413) return "文件太大了，请换一个小一点的文件";
+  if (status === 429) return "操作太频繁，请稍后再试";
+  if (status >= 500) return "服务器开小差了，请稍后重试";
+  return `请求没有成功（${status}），请稍后重试`;
+}
+
+/**
+ * 把服务端/网络层报错转成给用户看的中文:
+ * 服务端已写好的中文提示原样保留;英文原文(框架默认报错、网络异常)与带内部标识的提示换成按状态码的说明。
+ */
+export function friendlyApiMessage(status: number, raw: string): string {
+  const text = raw.trim();
+  if (/未配置模型路由/.test(text)) return "这个 AI 功能还没有配置好，请联系管理员";
+  if (text === "参数校验失败") return statusMessage(400);
+  if (status === 0 || !CJK.test(text)) return statusMessage(status);
+  return text;
 }
 
 // ---------- 配置 ----------
@@ -370,7 +401,7 @@ async function request<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (err) {
-    throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
+    throw new ApiError(0, `network: ${(err as Error).message}`);
   }
 
   return handleResponse<T>(res);
@@ -975,7 +1006,7 @@ export const api = {
               body: form,
             });
     } catch (err) {
-      throw new ApiError(0, `网络请求失败: ${(err as Error).message}`);
+      throw new ApiError(0, `network: ${(err as Error).message}`);
     }
     const data = await handleResponse(res);
     return z.object({ files: z.array(AssetFileSchema) }).parse(data);

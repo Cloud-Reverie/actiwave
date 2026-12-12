@@ -460,8 +460,10 @@
     bottom: calc(76px + env(safe-area-inset-bottom));
     right: 12px;
     transform: none;
-    writing-mode: horizontal-tb;
-    letter-spacing: 0;
+    box-sizing: border-box;
+    width: auto;
+    line-height: normal;
+    word-break: normal;
     min-height: 40px;
     padding: 0 16px;
     border: 1px solid var(--line);
@@ -971,8 +973,10 @@
 }
 @media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
   /* 大纲视图底部有保存条,资产入口再往上让 */
+  /* 选择器要和上面「让到标签栏上方」那条一样具体,否则被它盖掉、压在保存条上 */
+  .site-frame:has(.outline-savebar) ~ .asset-dock-host .asset-dock-tab,
   body:has(.outline-savebar) .asset-dock-tab {
-    bottom: calc(128px + env(safe-area-inset-bottom));
+    bottom: calc(140px + env(safe-area-inset-bottom));
   }
 }
 @media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
