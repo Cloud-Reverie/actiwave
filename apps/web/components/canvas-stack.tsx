@@ -192,7 +192,7 @@ export function CanvasStackNav({
         <span title={currentLabel}>{subOf(current.kind)}</span>
       ) : (
         <span>
-          {LAYER[current.kind].name}
+          <span className="isl-pill-layer">{LAYER[current.kind].name}</span>
           {subOf(current.kind) && <em>{subOf(current.kind)}</em>}
         </span>
       )}

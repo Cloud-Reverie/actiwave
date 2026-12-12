@@ -623,6 +623,8 @@
 }
 .shot-media-empty > span {
   font-size: 46px;
+  line-height: 1;
+  margin-bottom: 14px;
   opacity: 0.6;
 }
 .shot-media-empty strong {

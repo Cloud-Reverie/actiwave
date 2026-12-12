@@ -1062,9 +1062,13 @@ button.ghost {
   top: 50%;
   z-index: 102;
   transform: translateY(-50%);
-  writing-mode: vertical-rl;
-  letter-spacing: 4px;
-  padding: 12px 6px;
+  /* 一字一行竖着排:不用 writing-mode 竖排,部分字体下「资」「产」会叠在一起、只露出半个 */
+  box-sizing: content-box;
+  width: 1em;
+  padding: 12px 8px;
+  line-height: 1.4;
+  text-align: center;
+  word-break: break-all;
   border: 1px solid var(--line);
   border-right: 0;
   border-radius: 8px 0 0 8px;

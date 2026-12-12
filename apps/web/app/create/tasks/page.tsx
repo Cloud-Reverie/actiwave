@@ -155,7 +155,7 @@ export default function TasksPage() {
         }
         toolbar={
           <>
-            <div className="view-switch" aria-label="任务类型">
+            <div className="card-size-switch" role="group" aria-label="任务类型">
               {(
                 [
                   ["all", "全部"],
