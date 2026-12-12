@@ -407,3 +407,42 @@
   white-space: nowrap;
   flex: none;
 }
+
+/* 整页状态(404 / 出错 / 内容不存在),components/status-page.tsx */
+.status-page {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 48px var(--page-x, 24px);
+}
+.status-card {
+  width: min(480px, 100%);
+  padding: 40px 32px;
+  text-align: center;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink-dim);
+}
+.status-code {
+  font-size: 13px;
+  letter-spacing: 4px;
+  color: var(--ink-faint);
+  margin-bottom: 8px;
+}
+.status-card h1 {
+  color: var(--ink);
+  font-size: 24px;
+  margin: 0 0 10px;
+}
+.status-card p {
+  margin: 0;
+  line-height: 1.7;
+}
+.status-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}

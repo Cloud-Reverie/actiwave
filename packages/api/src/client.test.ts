@@ -99,6 +99,22 @@ describe("api client", () => {
     expect((err as ApiError).message).toBe("用户名或密码错误");
   });
 
+  it("英文原文、内部标识与网络异常换成中文说明,原文留在 detail", async () => {
+    globalThis.fetch = mockFetchOnce(500, { statusCode: 500, message: "Internal server error" });
+    const e500 = (await api.me().catch((e) => e)) as ApiError;
+    expect(e500.message).toBe("服务器开小差了，请稍后重试");
+    expect(e500.detail).toBe("Internal server error");
+
+    globalThis.fetch = mockFetchOnce(404, { message: 'skill "wizard.polish" 未配置模型路由(admin /admin/llm)' });
+    const eSkill = (await api.me().catch((e) => e)) as ApiError;
+    expect(eSkill.message).toBe("这个 AI 功能还没有配置好，请联系管理员");
+
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const eNet = (await api.me().catch((e) => e)) as ApiError;
+    expect(eNet.status).toBe(0);
+    expect(eNet.message).toBe("网络连接失败，请检查网络后重试");
+  });
+
   it("401 触发 onUnauthorized 回调", async () => {
     const onUnauthorized = vi.fn();
     configureApi({ onUnauthorized });
