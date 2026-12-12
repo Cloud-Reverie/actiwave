@@ -94,13 +94,13 @@ export function HubControls({
   const [synopsis, setSynopsis] = useState(initialSynopsis ?? "");
   return (
     <>
-      <p className="graph-panel-hint">作品标题与一句话简介(列表页展示)。</p>
+      <p className="graph-panel-hint">作品标题与一句话简介（列表页展示）。</p>
       <input value={title} maxLength={100} placeholder="标题" onChange={(e) => setTitle(e.target.value)} />
       <textarea
         className="graph-panel-textarea"
         rows={4}
         maxLength={2000}
-        placeholder="简介(可选)"
+        placeholder="简介（可选）"
         value={synopsis}
         onChange={(e) => setSynopsis(e.target.value)}
       />
@@ -121,7 +121,7 @@ export function HubControls({
 /** 设定集入口占位(画布即将上线) */
 export function CodexPlaceholder() {
   return (
-    <p className="graph-panel-hint">设定集画布即将上线。实体卡(角色/场景)将在这里创建与管理,并被分镜与生成分支引用。</p>
+    <p className="graph-panel-hint">设定集画布即将上线。实体卡（角色/场景）将在这里创建与管理，并被分镜与生成分支引用。</p>
   );
 }
 
@@ -228,7 +228,7 @@ export function VarControls({
     : dupExists
       ? "同名变量已存在"
       : editing && deleteUsage > 0 && key !== decl!.key
-        ? `被 ${deleteUsage} 处引用,改名会断链;先清理引用再改名`
+        ? `被 ${deleteUsage} 处引用，改名会断链；先清理引用再改名`
         : null;
   const noCharacters = !editing && kind === "entity" && characters.length === 0;
   const min = minText.trim() === "" ? undefined : Number(minText);
@@ -332,7 +332,7 @@ export function VarControls({
               )}
             </span>
           </button>
-          <p className="graph-panel-hint dim">点卡片切换到其他主角,分别定义各自的这份变量。</p>
+          <p className="graph-panel-hint dim">点卡片切换到其他主角，分别定义各自的这份变量。</p>
         </div>
       )}
       {isEntityVar && !editing && (
@@ -340,8 +340,8 @@ export function VarControls({
           <label>归属主角</label>
           <p className="var-kind-readonly">
             {noCharacters
-              ? "设定集还没有人物实体——先到设定集创建主角,再建实体变量。"
-              : `保存后自动为每位主角各创建一份(共 ${characters.length} 位)。`}
+              ? "设定集还没有人物实体——先到设定集创建主角，再建实体变量。"
+              : `保存后自动为每位主角各创建一份（共 ${characters.length} 位）。`}
           </p>
         </div>
       )}
@@ -365,11 +365,11 @@ export function VarControls({
       {type === "number" && (
         <>
           <div className="var-field">
-            <label>最小值(可选)</label>
+            <label>最小值（可选）</label>
             <input value={minText} onChange={(e) => setMinText(e.target.value)} />
           </div>
           <div className="var-field">
-            <label>最大值(可选)</label>
+            <label>最大值（可选）</label>
             <input value={maxText} onChange={(e) => setMaxText(e.target.value)} />
           </div>
           {rangeError && <p className="form-error">{rangeError}</p>}
@@ -377,7 +377,7 @@ export function VarControls({
       )}
 
       <div className="var-field">
-        <label>说明(可选)</label>
+        <label>说明（可选）</label>
         <input value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
       </div>
 
@@ -392,18 +392,18 @@ export function VarControls({
             disabled={deleteUsage > 0}
             title={
               deleteUsage > 0
-                ? `被 ${deleteUsage} 处守卫/效果引用,先清理引用再删除`
+                ? `被 ${deleteUsage} 处守卫/效果引用，先清理引用再删除`
                 : isEntityVar
                   ? "删除该变量的全部主角声明"
                   : "从画布删除该变量"
             }
             onClick={() => onDelete(selfId)}
           >
-            删除{deleteUsage > 0 ? `(被引用 ${deleteUsage} 处)` : ""}
+            删除{deleteUsage > 0 ? `（被引用 ${deleteUsage} 处）` : ""}
           </button>
         )}
       </div>
-      <p className="graph-panel-hint dim">面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。</p>
+      <p className="graph-panel-hint dim">面板内的修改先落在画布草稿，顶栏「保存」才写入数据库。</p>
 
       {pickerOpen && (
         <Modal title="选择归属主角" onClose={() => setPickerOpen(false)} width={360}>
@@ -497,7 +497,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
       setLinkDone(true);
       invalidate();
     } catch (err) {
-      setLinkError(err instanceof Error ? err.message : "保存失败,请重试");
+      setLinkError(err instanceof Error ? err.message : "保存失败，请重试");
       // 冲突时保留本地编排,事务失败不留下半条新线。
     } finally {
       setLinkBusy(false);
@@ -506,13 +506,13 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
 
   /** 删未绑定线(至少保留一条由 server 拦);有内容的线二次确认 */
   const deleteUnbound = async (line: StorylineSummary) => {
-    if (line.shotCount > 0 && !window.confirm(`剧情流「${line.title}」含 ${line.shotCount} 个分镜节点,确定删除?(分镜本身保留,剧情图结构将清空)`)) return;
+    if (line.shotCount > 0 && !window.confirm(`剧情流「${line.title}」含 ${line.shotCount} 个分镜节点，确定删除？（分镜本身保留，剧情图结构将清空）`)) return;
     setDelBusy(line.slug);
     try {
       await api.creatorDeleteStoryline(id, line.slug);
       invalidate();
     } catch (err) {
-      setLinkError(err instanceof Error ? err.message : "删除失败,请重试");
+      setLinkError(err instanceof Error ? err.message : "删除失败，请重试");
     } finally {
       setDelBusy(null);
     }
@@ -527,16 +527,16 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
   return (
     <>
       <p className="graph-panel-hint">
-        开局选角:每行一位可选主角并绑定其剧情线——可手选已有剧情流,或留「自动新建」;
-        移除主角只解绑不删线。单主角也走选角画面;未配置选角卡时开始游戏直接进入第一条线。
+        开局选角：每行一位可选主角并绑定其剧情线——可手选已有剧情流，或留「自动新建」；
+        移除主角只解绑不删线。单主角也走选角画面；未配置选角卡时开始游戏直接进入第一条线。
       </p>
       {!view?.selection && currentRows.length === 0 && (
-        <p className="graph-panel-hint dim">尚未配置:点「➕ 主角」添加主角——已有剧情流(如 AI 生成的主线)可直接绑给主角,不必新建。</p>
+        <p className="graph-panel-hint dim">尚未配置：点「➕ 主角」添加主角——已有剧情流（如 AI 生成的主线）可直接绑给主角，不必新建。</p>
       )}
       <input
         value={prompt ?? ""}
         maxLength={2000}
-        placeholder="选角画面引导语(可选,如:选择你在本作的视角)"
+        placeholder="选角画面引导语（可选，如：选择你在本作的视角）"
         onChange={(e) => setPrompt(e.target.value)}
       />
       <ul className="graph-panel-list">
@@ -555,7 +555,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
                   title="该主角开局进入的剧情流"
                   onChange={(storyline) => setRows(currentRows.map((x, j) => (j === i ? { ...x, storyline } : x)))}
                   options={[
-                    { value: "", label: "➕ 自动新建(以人物名命名)" },
+                    { value: "", label: "➕ 自动新建（以人物名命名）" },
                     ...lines.map((l) => ({
                       value: l.slug,
                       label: `${l.title}${l.shotCount > 0 ? ` · ${l.shotCount}镜` : " · 空线"}`,
@@ -568,10 +568,10 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
                 <input
                   value={r.intro ?? ""}
                   maxLength={2000}
-                  placeholder="行内简介(可选,缺省用实体卡 profile)"
+                  placeholder="行内简介（可选，缺省用实体卡 profile）"
                   onChange={(e) => setRows(currentRows.map((x, j) => (j === i ? { ...x, intro: e.target.value } : x)))}
                 />
-                <button type="button" className="graph-btn danger" title="移除该主角(只解绑剧情流,不删线)" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
+                <button type="button" className="graph-btn danger" title="移除该主角（只解绑剧情流，不删线）" onClick={() => setRows(currentRows.filter((_, j) => j !== i))}>
                   🗑
                 </button>
               </div>
@@ -592,7 +592,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
           type="button"
           className="graph-btn"
           disabled={busy}
-          title="清除主角配置(开始游戏直接进入第一条线;剧情线保留)"
+          title="清除主角配置（开始游戏直接进入第一条线；剧情线保留）"
           onClick={() => {
             saveSel.mutate({ selection: null, baseRevision: view!.revision }, { onSuccess: invalidate });
             setRows([]);
@@ -612,7 +612,7 @@ export function SelectionControls({ id, lines }: { id: string; lines: StorylineS
       {unbound.length > 0 && (
         <>
           <p className="graph-panel-hint dim" style={{ marginTop: 12 }}>
-            未绑定主角的剧情流(玩家无法进入)——绑给主角或删除:
+            未绑定主角的剧情流（玩家无法进入）——绑给主角或删除：
           </p>
           <ul className="graph-panel-list">
             {unbound.map((l) => (

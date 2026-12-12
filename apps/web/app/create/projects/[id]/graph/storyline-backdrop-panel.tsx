@@ -33,7 +33,7 @@ async function waitImageUrl(projectId: string, assetId: string, timeoutMs = 180_
     if (st.status === "ready" && st.url) return st.url;
     if (st.status === "failed") throw new Error(typeof st.meta?.error === "string" ? st.meta.error : "生成失败");
   }
-  throw new Error("生成超时,可稍后在任务队列查看");
+  throw new Error("生成超时，可稍后在任务队列查看");
 }
 
 export function StorylineBackdropPanel({
@@ -55,10 +55,10 @@ export function StorylineBackdropPanel({
       busy={save.isPending}
       onApply={(next) => save.mutateAsync({ slug, backdrop: next })}
       onGenerate={(input) => api.creatorGenerateBackdrop(projectId, slug, input)}
-      intro={<>剧情回廊的底图:玩家在回廊里看「{lineTitle}」时铺在最底层,节点画在上面。没设时用主题纹样包的全景,再没有就把封面虚化。</>}
-      footer="生成按作品画风、本线各幕简介与出现的地点拼提示词,约半分钟一张,走作品的生成额度;设好后在试玩的剧情回廊里看效果,发布后玩家才看到。"
+      intro={<>剧情回廊的底图：玩家在回廊里看「{lineTitle}」时铺在最底层，节点画在上面。没设时用主题纹样包的全景，再没有就把封面虚化。</>}
+      footer="生成按作品画风、本线各幕简介与出现的地点拼提示词，约半分钟一张，走作品的生成额度；设好后在试玩的剧情回廊里看效果，发布后玩家才看到。"
       emptyLandscape="还没有画卷背景。"
-      emptyPortrait="没有竖版:手机竖屏先用纹样包的竖版,再没有就把横版裁切铺满。"
+      emptyPortrait="没有竖版：手机竖屏先用纹样包的竖版，再没有就把横版裁切铺满。"
     />
   );
 }
@@ -151,8 +151,8 @@ export function BackdropSlots({
     <div className="backdrop-panel">
       <p className="graph-panel-hint">{intro}</p>
       <label className="graph-panel-field">
-        补充描述(可选,生成时拼进提示词)
-        <input maxLength={200} placeholder="如:雪夜、黄昏的港口、只画远山和水面" value={note} onChange={(e) => setNote(e.target.value)} />
+        补充描述（可选，生成时拼进提示词）
+        <input maxLength={200} placeholder="如：雪夜、黄昏的港口、只画远山和水面" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       {(["landscape", "portrait"] as const).map((o) => {
         const current = backdrop?.[o];
@@ -165,14 +165,14 @@ export function BackdropSlots({
               <strong>{LABEL[o]}</strong>
               <span className="graph-panel-hint dim">
                 {size.width}×{size.height}
-                {o === "portrait" ? " · 可选,手机竖屏用" : ""}
+                {o === "portrait" ? " · 可选，手机竖屏用" : ""}
               </span>
             </div>
             {current ? (
               current.url ? (
                 <img className={`backdrop-preview ${o}`} src={current.url} alt={`当前${LABEL[o]}画卷背景`} />
               ) : (
-                <p className="graph-panel-hint">图片不可用(可能已被删除),换一张或移除。</p>
+                <p className="graph-panel-hint">图片不可用（可能已被删除），换一张或移除。</p>
               )
             ) : (
               <p className="graph-panel-hint">
@@ -182,9 +182,9 @@ export function BackdropSlots({
             {job && (
               <div className="backdrop-candidate">
                 {job.state === "running" ? (
-                  <p className="graph-panel-hint">生成中…约半分钟,可以先做别的,关掉面板后可在任务队列里找到。</p>
+                  <p className="graph-panel-hint">生成中…约半分钟，可以先做别的，关掉面板后可在任务队列里找到。</p>
                 ) : job.state === "failed" ? (
-                  <p className="form-error">生成失败:{job.error}</p>
+                  <p className="form-error">生成失败：{job.error}</p>
                 ) : (
                   <>
                     <img className={`backdrop-preview ${o}`} src={job.url} alt={`新生成的${LABEL[o]}`} />
@@ -222,7 +222,7 @@ export function BackdropSlots({
                   type="button"
                   className="graph-btn ghost"
                   disabled={busy}
-                  title={o === "landscape" && backdrop?.portrait ? "竖版不能单独存在,会一起移除" : undefined}
+                  title={o === "landscape" && backdrop?.portrait ? "竖版不能单独存在，会一起移除" : undefined}
                   onClick={() => void apply(o, null)}
                 >
                   移除

@@ -352,8 +352,18 @@ export function friendlyApiMessage(status: number, raw: string): string {
   if (/未配置模型路由/.test(text)) return "这个 AI 功能还没有配置好，请联系管理员";
   if (text === "参数校验失败") return statusMessage(400);
   if (status === 0 || !CJK.test(text)) return statusMessage(status);
-  return text;
+  return cjkPunctuation(text);
 }
+
+/** 服务端中文报错里夹着的半角标点换成全角(只换贴着汉字的,数字、英文、路径不动) */
+export function cjkPunctuation(text: string): string {
+  const han = "\u3400-\u9fff";
+  return text
+    .replace(new RegExp(`\\(([^()]*[${han}][^()]*)\\)`, "g"), "（$1）")
+    .replace(new RegExp(`([${han}）」])\\s*([,:;?!])`, "g"), (_, a: string, p: string) => a + FULL[p])
+    .replace(new RegExp(`([,:;])\\s*([${han}「（])`, "g"), (_, p: string, b: string) => FULL[p] + b);
+}
+const FULL: Record<string, string> = { ",": "，", ":": "：", ";": "；", "?": "？", "!": "！" };
 
 // ---------- 配置 ----------
 

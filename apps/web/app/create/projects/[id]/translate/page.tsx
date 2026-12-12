@@ -60,10 +60,10 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
       <div>
         <WorkEyebrow projectId={id} />
         <h1>翻译</h1>
-        <p>左边原文,右边译文。AI 译的先标「AI 未校对」,看过没问题点「确认」;原文改过的会标出改了哪里。</p>
+        <p>左边原文，右边译文。AI 译的先标「AI 未校对」，看过没问题点「确认」；原文改过的会标出改了哪里。</p>
       </div>
       <Link className="btn btn-secondary" href={`/create/projects/${id}/play`}>
-        ▷ 试玩(顶部可切语言)
+        ▷ 试玩（顶部可切语言）
       </Link>
     </div>
   );
@@ -106,7 +106,7 @@ function NoLanguage({ project, onAdded }: { project: ProjectDetail; onAdded: () 
       await api.creatorUpdateProject(project.id, { languages: { source, targets: [{ lang, live: false }] }, baseRevision: project.revision });
       onAdded();
     } catch (err) {
-      setError((err as Error).message || "没加上,刷新后再试");
+      setError((err as Error).message || "没加上，刷新后再试");
     } finally {
       setBusy(false);
     }
@@ -114,7 +114,7 @@ function NoLanguage({ project, onAdded }: { project: ProjectDetail; onAdded: () 
   return (
     <div className="list-state">
       <h2>这部作品还只有{langName(source)}</h2>
-      <p>加上一种语言后,这里会列出全部要翻译的文字和素材。加上不会马上给玩家看,发布页里「对玩家开放」打开后才会。</p>
+      <p>加上一种语言后，这里会列出全部要翻译的文字和素材。加上不会马上给玩家看，发布页里「对玩家开放」打开后才会。</p>
       {options.map((l) => (
         <button key={l} type="button" className="btn btn-primary" disabled={busy} onClick={() => void add(l)}>
           加上{langName(l)}版
@@ -212,13 +212,13 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
       return;
     }
     if (!plan.entries.length) {
-      setNotice({ text: `表格里没有新的译文${plan.unknown ? `(${plan.unknown} 条位置在这部作品里找不到)` : ""}。` });
+      setNotice({ text: `表格里没有新的译文${plan.unknown ? `（${plan.unknown} 条位置在这部作品里找不到）` : ""}。` });
       return;
     }
     if (!(await save(plan.entries))) return;
     await refresh();
     setNotice({
-      text: `导入了 ${plan.entries.length} 条${plan.changed ? `,其中 ${plan.changed} 条翻译时的原文和现在不一样,标成了「原文已改」` : ""}${plan.unknown ? `;${plan.unknown} 条位置找不到(原文可能已删),跳过了` : ""}。`,
+      text: `导入了 ${plan.entries.length} 条${plan.changed ? `，其中 ${plan.changed} 条翻译时的原文和现在不一样，标成了「原文已改」` : ""}${plan.unknown ? `;${plan.unknown} 条位置找不到（原文可能已删），跳过了` : ""}。`,
     });
   };
 
@@ -254,7 +254,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
               配音 {view.units.filter((u) => voiceState(u) === "ready").length} / {view.units.filter((u) => u.speaker).length}
             </a>
           ) : null}
-          <span className="dim">· {live ? `${label}已对玩家开放` : `${label}还没对玩家开放(在发布页打开)`}</span>
+          <span className="dim">· {live ? `${label}已对玩家开放` : `${label}还没对玩家开放（在发布页打开）`}</span>
         </div>
         <div className="paths-actions">
           {ai.running ? (
@@ -263,7 +263,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
             </button>
           ) : todo > 0 ? (
             <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void ai.start()}>
-              {view.counts.done > 0 ? `AI 翻译剩下的 ${todo} 条` : `AI 一键翻译(${todo} 条)`}
+              {view.counts.done > 0 ? `AI 翻译剩下的 ${todo} 条` : `AI 一键翻译（${todo} 条）`}
             </button>
           ) : null}
           <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv}>
@@ -308,7 +308,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
           </button>
         ) : null}
       </div>
-      <p className="tr-keys dim">⌘/Ctrl + Enter 保存(或确认)并跳到下一条;Esc 撤销没存的改动。</p>
+      <p className="tr-keys dim">⌘/Ctrl + Enter 保存（或确认）并跳到下一条；Esc 撤销没存的改动。</p>
 
       <div className="tr-list" ref={list}>
         {groups.length === 0 ? <p className="frame-wall-empty">{view.units.length ? "这个筛选下没有条目" : "作品里还没有要翻译的文字"}</p> : null}
@@ -349,7 +349,7 @@ function LanguageBoard({ id, project, lang }: { id: string; project: ProjectDeta
               全部清掉
             </button>
           </header>
-          <p className="graph-panel-hint">原文删掉或改写后挪了位置,这些译文没有对应的句子了,玩家看不到。留着不碍事,清掉更清爽。</p>
+          <p className="graph-panel-hint">原文删掉或改写后挪了位置，这些译文没有对应的句子了，玩家看不到。留着不碍事，清掉更清爽。</p>
           <ul>
             {view.orphans.slice(0, 30).map((o) => (
               <li key={o.key}>

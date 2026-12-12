@@ -120,14 +120,14 @@ function VoiceControls({
           ▶ 配音{v.ms ? ` ${(v.ms / 1000).toFixed(1)}s` : ""}
         </button>
       ) : null}
-      {st === "stale" ? <span className="tr-voice stale" title="配音念的是改之前的译文,玩家那边不播这句">译文改了,配音不播</span> : null}
+      {st === "stale" ? <span className="tr-voice stale" title="配音念的是改之前的译文，玩家那边不播这句">译文改了，配音不播</span> : null}
       {st === "failed" ? (
         <span className="tr-voice failed" title={v?.error ?? "生成失败"}>
           配音失败
         </span>
       ) : null}
       {st !== "pending" ? (
-        <button type="button" className="graph-btn" disabled={busy || submitting || Boolean(block)} title={block ?? (again ? "用当前译文重新生成这句配音(按一次配音计费)" : "用当前译文生成这句配音(按一次配音计费)")} onClick={() => onVoice(unit.key)}>
+        <button type="button" className="graph-btn" disabled={busy || submitting || Boolean(block)} title={block ?? (again ? "用当前译文重新生成这句配音（按一次配音计费）" : "用当前译文生成这句配音（按一次配音计费）")} onClick={() => onVoice(unit.key)}>
           {submitting ? "提交中…" : again ? "重新配音" : "生成配音"}
         </button>
       ) : null}
@@ -240,7 +240,7 @@ export const UnitRow = memo(function UnitRow({
           lang={lang}
           value={value}
           rows={rowsFor(value || unit.source)}
-          placeholder={state === "missing" ? "还没译,写在这里" : ""}
+          placeholder={state === "missing" ? "还没译，写在这里" : ""}
           aria-label={`${unit.label}的译文`}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKey}
@@ -252,7 +252,7 @@ export const UnitRow = memo(function UnitRow({
               key={c.token}
               type="button"
               className={`tr-chip${c.ok ? " ok" : ""}`}
-              title={c.ok ? "译文里有这个引用" : "译文里缺这个引用,点一下插到光标处"}
+              title={c.ok ? "译文里有这个引用" : "译文里缺这个引用，点一下插到光标处"}
               disabled={c.ok || busy}
               onClick={() => insert(c.label)}
             >
@@ -279,7 +279,7 @@ export const UnitRow = memo(function UnitRow({
                 </button>
               </>
             ) : canConfirm ? (
-              <button type="button" className="graph-btn primary" disabled={busy} title="看过没问题(⌘/Ctrl+Enter 确认并跳到下一条)" onClick={() => void save(false)}>
+              <button type="button" className="graph-btn primary" disabled={busy} title="看过没问题（⌘/Ctrl+Enter 确认并跳到下一条）" onClick={() => void save(false)}>
                 {state === "stale" ? "仍然适用" : "确认"}
               </button>
             ) : null}

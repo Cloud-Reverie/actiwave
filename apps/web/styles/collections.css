@@ -404,3 +404,26 @@
     max-height: 38%;
   }
 }
+
+/* 我的作品卡片按钮:原来 inline-block + 上下 padding,30px 高里字偏上(UI 巡检 2026-12) */
+.proj-card-actions .row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-size: 12px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+}
+.proj-card-actions .row-action.primary {
+  border-color: var(--wave);
+  color: var(--wave);
+  font-weight: 600;
+}
+.size-sm .proj-card-actions .row-action {
+  font-size: 11px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+}

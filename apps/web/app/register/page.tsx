@@ -53,7 +53,7 @@ export default function RegisterPage() {
         return;
       }
       setFormError(
-        err instanceof ApiError ? err.message : "注册失败,请稍后重试",
+        err instanceof ApiError ? err.message : "注册失败，请稍后重试",
       );
     }
   });
@@ -77,7 +77,7 @@ export default function RegisterPage() {
           )}
 
           <label>
-            密码(至少 8 位)
+            密码（至少 8 位）
             <PasswordField
               {...register("password")}
               autoComplete="new-password"
@@ -88,7 +88,7 @@ export default function RegisterPage() {
           )}
 
           <label>
-            昵称(可选,默认同用户名)
+            昵称（可选，默认同用户名）
             <input {...register("nickname")} />
           </label>
           {errors.nickname && (
@@ -114,7 +114,7 @@ export default function RegisterPage() {
           </button>
         </form>
         <p className="hint">
-          已有账号?
+          已有账号？
           <Link href="/login">登录</Link>
         </p>
       </div>

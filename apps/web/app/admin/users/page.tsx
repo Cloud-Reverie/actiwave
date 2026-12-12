@@ -18,12 +18,12 @@ export default function UserListPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const remove = async (id: string, username: string) => {
-    if (!window.confirm(`确定删除用户「${username}」?该操作不可恢复。`)) return;
+    if (!window.confirm(`确定删除用户「${username}」？该操作不可恢复。`)) return;
     setActionError(null);
     try {
       await deleteUser.mutateAsync(id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "删除失败,请重试");
+      setActionError(err instanceof Error ? err.message : "删除失败，请重试");
     }
   };
 
@@ -33,7 +33,7 @@ export default function UserListPage() {
     try {
       await unlockUser.mutateAsync(id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "解锁失败,请重试");
+      setActionError(err instanceof Error ? err.message : "解锁失败，请重试");
     }
   };
 
@@ -90,7 +90,7 @@ export default function UserListPage() {
     },
   ];
 
-  const error = [isError ? "用户列表加载失败,请刷新重试" : null, actionError]
+  const error = [isError ? "用户列表加载失败，请刷新重试" : null, actionError]
     .filter(Boolean)
     .join("; ");
 

@@ -37,7 +37,7 @@ export default function NewRolePage() {
         setFormError(err.issues.map((i) => i.message).join("; "));
         return;
       }
-      setFormError(err instanceof ApiError ? err.message : "创建失败,请重试");
+      setFormError(err instanceof ApiError ? err.message : "创建失败，请重试");
     }
   };
 
@@ -50,7 +50,7 @@ export default function NewRolePage() {
         <h1>新建角色</h1>
         <form onSubmit={submit} noValidate>
           <label>
-            标识(创建后不可修改)
+            标识（创建后不可修改）
             <input
               value={key}
               onChange={(e) => setKey(e.target.value)}
@@ -71,8 +71,8 @@ export default function NewRolePage() {
             <RoleCheckboxGroup value={inherits} onToggle={toggleInherit} />
           </fieldset>
           <p className="hint">
-            继承即获得该角色及其全部上级的规则;不继承 user
-            则该角色账号没有自助接口权限(如改资料)。创建后到「规则」页添加自有路径规则。
+            继承即获得该角色及其全部上级的规则；不继承 user
+            则该角色账号没有自助接口权限（如改资料）。创建后到「规则」页添加自有路径规则。
           </p>
           {formError && <p className="form-error">{formError}</p>}
           <button type="submit" disabled={createRole.isPending}>

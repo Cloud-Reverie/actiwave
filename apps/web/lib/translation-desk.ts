@@ -106,7 +106,7 @@ export function useTranslationDesk(id: string, lang: string | null): Translation
         refreshSoon();
         return true;
       } catch (err) {
-        setNotice({ text: (err as Error).message || "没存上,刷新后再试", error: true });
+        setNotice({ text: (err as Error).message || "没存上，刷新后再试", error: true });
         return false;
       } finally {
         setBusy(false);
@@ -121,7 +121,7 @@ export function useTranslationDesk(id: string, lang: string | null): Translation
       setAiKeys((s) => new Set(s).add(unitKey));
       try {
         const r = await api.creatorAiTranslate(id, lang, { keys: [unitKey] });
-        if (r.translated === 0) setNotice({ text: "AI 这次没译出这一条,再试一次", error: true });
+        if (r.translated === 0) setNotice({ text: "AI 这次没译出这一条，再试一次", error: true });
         await refresh();
       } catch (err) {
         setNotice({ text: (err as Error).message || "AI 翻译失败", error: true });
@@ -161,9 +161,9 @@ export function useTranslationDesk(id: string, lang: string | null): Translation
             },
           );
         }
-        if (keys.length > 1) setNotice({ text: `已开始生成 ${accepted} 句配音,好了会自动出现在每句旁边。` });
+        if (keys.length > 1) setNotice({ text: `已开始生成 ${accepted} 句配音，好了会自动出现在每句旁边。` });
       } catch (err) {
-        setNotice({ text: `${accepted ? `${accepted} 句已开始生成;` : ""}${(err as Error).message || "配音任务没受理"}`, error: true });
+        setNotice({ text: `${accepted ? `${accepted} 句已开始生成；` : ""}${(err as Error).message || "配音任务没受理"}`, error: true });
       } finally {
         setVoicing(false);
         setVoiceKeys((s) => {

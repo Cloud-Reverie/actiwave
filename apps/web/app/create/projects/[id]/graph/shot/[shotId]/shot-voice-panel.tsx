@@ -149,7 +149,7 @@ export function ShotVoicePanel({
   return (
     <div className="shot-voice">
       <div className="graph-panel-field">
-        旁白音色(整部作品的旁白都用它)
+        旁白音色（整部作品的旁白都用它）
         <VoicePicker projectId={projectId} value={narratorVoice} disabled={savingNarrator} onChange={(v) => void saveNarrator(v)} />
       </div>
       <p className="graph-panel-hint dim">人物的音色在「人物与场景」里每张人物卡上设置。</p>
@@ -159,15 +159,15 @@ export function ShotVoicePanel({
           type="button"
           className="graph-btn primary"
           disabled={dirty || submitting || todo.length === 0}
-          title={dirty ? "配音按已保存的台词生成,先保存草稿" : undefined}
+          title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
           onClick={() => void generate(todo.map((r) => ({ beatId: r.beatId, lineIndex: r.lineIndex })))}
         >
           {submitting ? "受理中…" : todo.length ? `为 ${todo.length} 句配音` : "没有待配音的句子"}
         </button>
       </div>
-      {dirty && <p className="graph-panel-hint">草稿有未保存的改动。配音按已保存的台词生成,先保存草稿。</p>}
+      {dirty && <p className="graph-panel-hint">草稿有未保存的改动。配音按已保存的台词生成，先保存草稿。</p>}
       {missingVoice.length > 0 && (
-        <p className="graph-panel-hint">有 {missingVoice.length} 句还没有音色,设好音色后才能配音。</p>
+        <p className="graph-panel-hint">有 {missingVoice.length} 句还没有音色，设好音色后才能配音。</p>
       )}
       {error && <p className="form-error">{error}</p>}
 
@@ -185,11 +185,11 @@ export function ShotVoicePanel({
                 {r.job?.state === "running"
                   ? "配音中…"
                   : r.job?.state === "failed"
-                    ? `失败:${r.job.error ?? ""}`
+                    ? `失败：${r.job.error ?? ""}`
                     : r.status === "done"
                       ? "已配音"
                       : r.status === "stale"
-                        ? "台词改过,需要重新配音"
+                        ? "台词改过，需要重新配音"
                         : r.voice
                           ? "未配音"
                           : "缺音色"}
@@ -212,7 +212,7 @@ export function ShotVoicePanel({
         ))}
       </ol>
       {rows.length === 0 && <p className="graph-panel-hint">本镜还没有对白或旁白。</p>}
-      <p className="graph-panel-hint dim">配音完成后写进草稿,保存草稿后在播放器里生效。</p>
+      <p className="graph-panel-hint dim">配音完成后写进草稿，保存草稿后在播放器里生效。</p>
     </div>
   );
 }

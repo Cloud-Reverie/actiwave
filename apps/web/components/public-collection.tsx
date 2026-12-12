@@ -34,7 +34,7 @@ export function PublicCollection({
           {children}
         </div>
       </div>
-      <div className="list-pager">{pager}</div>
+      {pager ? <div className="list-pager">{pager}</div> : null}
     </main>
   );
 }

@@ -265,13 +265,13 @@ function ChoiceCardNode({ data }: NodeProps) {
       <Handle id="l" type="target" position={Position.Left} />
       <Handle id="r" type="source" position={Position.Right} />
       <span className="canvas-node-kind">选择</span>
-      <h4>{d.card.narration || <em>(未写叙述)</em>}</h4>
+      <h4>{d.card.narration || <em>（未写叙述）</em>}</h4>
       <ul className="choice-options">
         {d.card.options.map((opt, i) => (
           <li key={opt.id}>
             <span className="choice-opt-no">{i + 1}</span>
-            {opt.condition && <span title={opt.lockedDisplay === "hide" ? "有出现条件,不满足时隐藏" : "有出现条件,不满足时置灰"}>🔒</span>}
-            {opt.revisit && <span className="choice-revisit" title="问询选项:问完回到这张卡,问过的不再显示">↺</span>}
+            {opt.condition && <span title={opt.lockedDisplay === "hide" ? "有出现条件，不满足时隐藏" : "有出现条件，不满足时置灰"}>🔒</span>}
+            {opt.revisit && <span className="choice-revisit" title="问询选项：问完回到这张卡，问过的不再显示">↺</span>}
             {opt.label}
             {opt.goto && <em className="choice-goto"> → {opt.goto}</em>}
             {opt.effects.length > 0 && (
@@ -308,7 +308,7 @@ function VarCardNode({ data }: NodeProps) {
       className="canvas-node var-card"
       title={
         d.decl.description?.trim() ||
-        "派生自选择卡的变量效果;变量在作品设置中声明"
+        "派生自选择卡的变量效果；变量在作品设置中声明"
       }
     >
       <Handle id="r" type="source" position={Position.Right} />
@@ -362,7 +362,7 @@ function BeatsTableNode({ data }: NodeProps) {
             <th className="col-desc">对白 / 旁白</th>
             <th>音效</th>
             <th>过渡</th>
-            <th title="这一拍亮一张人名题卡(出场卡的样式),可写这一刻的头衔">题卡</th>
+            <th title="这一拍亮一张人名题卡（出场卡的样式），可写这一刻的头衔">题卡</th>
             <th className="col-op" aria-label="操作" />
           </tr>
         </thead>
@@ -451,7 +451,7 @@ function BeatsTableNode({ data }: NodeProps) {
                 <button
                   type="button"
                   className="beat-vp-btn"
-                  title="视频 Prompt:聚合本拍信息生成分镜/运动双提示词(可编辑,随保存落库)"
+                  title="视频 Prompt：聚合本拍信息生成分镜/运动双提示词（可编辑，随保存落库）"
                   onClick={() => d.onVideoPrompt?.(i)}
                 >
                   🎬
@@ -474,7 +474,7 @@ function BeatsTableNode({ data }: NodeProps) {
                   className="beat-del"
                   title={
                     d.anchoredBeatIds.has(b.id ?? "")
-                      ? "先删除挂在该拍上的选择卡,再删本拍"
+                      ? "先删除挂在该拍上的选择卡，再删本拍"
                       : d.beats.length <= 1
                         ? "至少保留一拍"
                         : "删除本拍"
@@ -664,7 +664,7 @@ function ShotEditor() {
       if (!d || d.beats.length <= 1) return d;
       const beat = d.beats[index];
       if (beat?.id && d.choices.some((c) => c.anchorBeat === beat.id)) {
-        setSaveError("该拍挂有选择卡:请先双击选择卡删除它,再删本拍");
+        setSaveError("该拍挂有选择卡：请先双击选择卡删除它，再删本拍");
         return d;
       }
       // 待机画面(C8)引用这一拍的片段一起删掉
@@ -752,7 +752,7 @@ function ShotEditor() {
   const openCodex = useCallback(
     (rect: DOMRect, entity: { slug: string; type: string }) => {
       if (contentDirtyRef.current) {
-        setSaveError("有未保存的修改,请先「保存」或「放弃」再跳转");
+        setSaveError("有未保存的修改，请先「保存」或「放弃」再跳转");
         return;
       }
       const root = document.documentElement;
@@ -1087,7 +1087,7 @@ function ShotEditor() {
     if (!d || !contentDirty) return;
     // 回响(C7)的台词不能空:空着的那条要么写完要么删掉
     if (d.echoes?.some((e) => !e.text.trim())) {
-      setSaveError("有一条回响还没写台词,写好或删掉再保存");
+      setSaveError("有一条回响还没写台词，写好或删掉再保存");
       setSidePanel("echo");
       return;
     }
@@ -1112,7 +1112,7 @@ function ShotEditor() {
       // 分支图的分镜摘要(标题、意图、版本)跟着刷新:回到分支图时「改名与简介」不能拿旧的覆盖
       void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, id, "graph"] });
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "保存失败,请重试");
+      setSaveError(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
       setSaving(false);
     }
@@ -1246,7 +1246,7 @@ function ShotEditor() {
           onVideo={setBeatVideo}
           nav={navIsland("inline", phone)}
           viewSwitch={viewSwitch}
-          editSwitch={<EditLangSwitch edit={editLang} blocked={contentDirty ? "先保存草稿,再切到译文" : null} />}
+          editSwitch={<EditLangSwitch edit={editLang} blocked={contentDirty ? "先保存草稿，再切到译文" : null} />}
           translation={editLang.lang ? desk : null}
           sourceLang={editLang.source}
           error={errorContent}
@@ -1678,11 +1678,11 @@ function ChoiceControls({
   const exits = options.filter((o) => !o.revisit);
   const exitProblem =
     exits.length === 0
-      ? "至少留一个不是问询的选项,否则问完以后玩家无法离开。"
+      ? "至少留一个不是问询的选项，否则问完以后玩家无法离开。"
       : exits.every((o) => o.condition)
         ? exits.length < options.length
-          ? "至少留一个不设出现条件、也不是问询的选项,否则问完且条件都不满足时玩家无路可走。"
-          : "至少留一个不设出现条件的选项,否则条件都不满足时玩家无路可走。"
+          ? "至少留一个不设出现条件、也不是问询的选项，否则问完且条件都不满足时玩家无路可走。"
+          : "至少留一个不设出现条件的选项，否则条件都不满足时玩家无路可走。"
         : null;
   const invalid =
     options.some((o) => !o.label.trim()) ||
@@ -1696,12 +1696,12 @@ function ChoiceControls({
   return (
     <>
       <label className="graph-panel-field">
-        弹出叙述(本拍播完显示)
+        弹出叙述（本拍播完显示）
         <textarea
           className="graph-panel-textarea"
           rows={3}
           maxLength={2000}
-          placeholder="如:雨夜巷口,你握紧了手中的信封……"
+          placeholder="如：雨夜巷口，你握紧了手中的信封……"
           value={narration}
           onChange={(e) => setNarration(e.target.value)}
         />
@@ -1713,7 +1713,7 @@ function ChoiceControls({
             <span className="choice-opt-no">{i + 1}</span>
             <input
               maxLength={200}
-              placeholder={`选项 ${i + 1} 文案(游戏内按钮)`}
+              placeholder={`选项 ${i + 1} 文案（游戏内按钮）`}
               value={opt.label}
               onChange={(e) => patchOption(opt.id, { label: e.target.value })}
             />
@@ -1736,13 +1736,13 @@ function ChoiceControls({
             onChange={(effects) => patchOption(opt.id, { effects })}
           />
           <div className="graph-panel-field">
-            出现条件{opt.condition ? "" : "(可选,不设则总是可选)"}
+            出现条件{opt.condition ? "" : "（可选，不设则总是可选）"}
             <ConditionEditor
               value={opt.condition}
               variables={variables}
               entityName={entityName}
-              addPlaceholder="选择变量,满足时才可选…"
-              removeTitle="移除条件(总是可选)"
+              addPlaceholder="选择变量，满足时才可选…"
+              removeTitle="移除条件（总是可选）"
               onChange={(condition) =>
                 patchOption(opt.id, condition
                   ? { condition }
@@ -1767,7 +1767,7 @@ function ChoiceControls({
                 {(opt.lockedDisplay ?? "disable") === "disable" && (
                   <input
                     maxLength={60}
-                    placeholder="置灰提示(缺省「条件未满足」)"
+                    placeholder="置灰提示（缺省「条件未满足」）"
                     value={opt.lockedHint ?? ""}
                     onChange={(e) => patchOption(opt.id, { lockedHint: e.target.value || undefined })}
                   />
@@ -1781,17 +1781,17 @@ function ChoiceControls({
               checked={!!opt.revisit}
               onChange={(e) => patchOption(opt.id, { revisit: e.target.checked || undefined })}
             />
-            问询:问完回到这张卡(问过的不再显示)
+            问询：问完回到这张卡（问过的不再显示）
           </label>
           <label className="graph-panel-field">
-            {opt.revisit ? "问询时跳去(这一镜播完回到这张卡)" : "选后跳转"}
+            {opt.revisit ? "问询时跳去（这一镜播完回到这张卡）" : "选后跳转"}
             <Select
               value={opt.goto ?? ""}
               onChange={(goto) =>
                 patchOption(opt.id, { goto: goto || undefined })
               }
               options={[
-                { value: "", label: opt.revisit ? "不跳转(效果生效后直接回到这张卡)" : "顺序继续(不跳转)" },
+                { value: "", label: opt.revisit ? "不跳转（效果生效后直接回到这张卡）" : "顺序继续（不跳转）" },
                 ...shots
                   .filter((s) => s.id !== selfShotId)
                   .map((s) => ({ value: s.id, label: s.title ?? s.id })),
@@ -1808,7 +1808,7 @@ function ChoiceControls({
           disabled={options.length >= 4}
           onClick={() => setOptions((os) => [...os, emptyChoiceOption()])}
         >
-          ➕ 加选项(最多 4)
+          ➕ 加选项（最多 4）
         </button>
       </div>
 
@@ -1830,7 +1830,7 @@ function ChoiceControls({
             exitProblem
               ? exitProblem
               : invalid
-                ? "每个选项要有文案;变量效果必须引用已声明变量且类型匹配"
+                ? "每个选项要有文案；变量效果必须引用已声明变量且类型匹配"
                 : undefined
           }
           onClick={() =>
@@ -1849,8 +1849,8 @@ function ChoiceControls({
       </div>
       {exitProblem && <p className="form-error">{exitProblem}</p>}
       <p className="graph-panel-hint dim">
-        选择在本卡锚定的拍播完后弹出;效果在选项点击时按序执行;改动先落画布草稿,顶栏「保存」入库。
-        问询选项适合「向人物打听」:选了播完跳去的那一镜(不走连线)就回到这张卡,问完再选离开的选项。
+        选择在本卡锚定的拍播完后弹出；效果在选项点击时按序执行；改动先落画布草稿，顶栏「保存」入库。
+        问询选项适合「向人物打听」：选了播完跳去的那一镜（不走连线）就回到这张卡，问完再选离开的选项。
       </p>
     </>
   );
@@ -1888,8 +1888,8 @@ function ShotBgmField({
         value={value ?? ""}
         onChange={(v) => onChange(v || null)}
         options={[
-          { value: "", label: "无(本镜静音)" },
-          ...(value && !current ? [{ value, label: "当前配乐(早期视频封装)" }] : []),
+          { value: "", label: "无（本镜静音）" },
+          ...(value && !current ? [{ value, label: "当前配乐（早期视频封装）" }] : []),
           ...files.map((f) => ({ value: f.assetId, label: f.name })),
         ]}
       />
@@ -1899,14 +1899,14 @@ function ShotBgmField({
       <div className="graph-panel-actions">{uploader.button("上传音频", "graph-btn ghost")}</div>
       {uploader.error && <p className="form-error">{uploader.error}</p>}
       <p className="graph-panel-hint dim">
-        支持 MP3、M4A、OGG,20MB 以内。循环播放;下一镜选同一首时不会重新起播,选「无」则进入该镜时停止。
+        支持 MP3、M4A、OGG,20MB 以内。循环播放；下一镜选同一首时不会重新起播，选「无」则进入该镜时停止。
       </p>
     </div>
   );
 }
 
 const ENDING_TONE_OPTIONS: { value: EndingTone | "none"; label: string }[] = [
-  { value: "none", label: "不设(用主题原色)" },
+  { value: "none", label: "不设（用主题原色）" },
   { value: "good", label: "好结局" },
   { value: "neutral", label: "普通结局" },
   { value: "bad", label: "坏结局" },
@@ -1975,7 +1975,7 @@ function ShotInfoControls({
   const hintOptions = [
     { value: "", label: "不设" },
     ...(endingTargets ?? []),
-    ...(ending.hintShot && !endingTargets?.some((t) => t.value === ending.hintShot) ? [{ value: ending.hintShot, label: `${ending.hintShot}(本线走不到或已没有选择卡)` }] : []),
+    ...(ending.hintShot && !endingTargets?.some((t) => t.value === ending.hintShot) ? [{ value: ending.hintShot, label: `${ending.hintShot}（本线走不到或已没有选择卡）` }] : []),
   ];
   // AI 起草结局提示(C4):按已保存的剧情做路径分析,推荐的关键选择只会是候选之一
   const ai = useAiDraft(() => api.creatorDraftEndingHint(projectId, { shot: shotId, storyline }));
@@ -1995,12 +1995,12 @@ function ShotInfoControls({
         className="graph-panel-textarea"
         rows={4}
         maxLength={2000}
-        placeholder="导演意图:本镜要达成什么"
+        placeholder="导演意图：本镜要达成什么"
         value={intent}
         onChange={(e) => setIntent(e.target.value)}
       />
       <label className="graph-panel-hint" htmlFor="shot-summary">
-        玩家简介(剧情回廊里显示,可不填)
+        玩家简介（剧情回廊里显示，可不填）
       </label>
       <textarea
         id="shot-summary"
@@ -2015,7 +2015,7 @@ function ShotInfoControls({
         <div className="graph-panel-field">
           结局信息
           <label className="graph-panel-field">
-            基调(决定结局页结局章的颜色)
+            基调（决定结局页结局章的颜色）
             <Select
               value={ending.tone ?? "none"}
               onChange={(v) => setEnding((e) => ({ ...e, tone: v === "none" ? undefined : v }))}
@@ -2023,16 +2023,16 @@ function ShotInfoControls({
             />
           </label>
           <label className="graph-panel-field">
-            结局提示(玩家还有没达成的结局时显示)
+            结局提示（玩家还有没达成的结局时显示）
             <input
               value={ending.hint ?? ""}
               maxLength={60}
-              placeholder="如:若当时留在灯楼上,或许会看到不一样的灯火"
+              placeholder="如：若当时留在灯楼上，或许会看到不一样的灯火"
               onChange={(e) => setEnding((x) => ({ ...x, hint: e.target.value }))}
             />
           </label>
           <label className="graph-panel-field">
-            关键选择所在分镜(结局页「去关键选择处」跳到这里)
+            关键选择所在分镜（结局页「去关键选择处」跳到这里）
             <Select
               value={ending.hintShot ?? ""}
               onChange={(v) => setEnding((e) => ({ ...e, hintShot: v || undefined }))}
@@ -2040,7 +2040,7 @@ function ShotInfoControls({
             />
           </label>
           <p className="graph-panel-hint dim">
-            候选只列本剧情流里从开始走得到、带选择卡的分镜。玩家没走到过那一幕时,结局页只显示提示文字。
+            候选只列本剧情流里从开始走得到、带选择卡的分镜。玩家没走到过那一幕时，结局页只显示提示文字。
           </p>
           {chapterTitle !== null && (
             <label className="style-check-field">
@@ -2049,13 +2049,13 @@ function ShotInfoControls({
                 checked={ending.recap === false}
                 onChange={(e) => setEnding((x) => ({ ...x, recap: e.target.checked ? false : undefined }))}
               />
-              结局后不出本章结算(「{chapterTitle}」)
+              结局后不出本章结算（「{chapterTitle}」）
             </label>
           )}
-          <AiDraftButton state={ai} disabled={busy} title="AI 按已保存的剧情分析各结局的选法,起草结局提示、推荐关键选择与基调,先预览再采用" />
+          <AiDraftButton state={ai} disabled={busy} title="AI 按已保存的剧情分析各结局的选法，起草结局提示、推荐关键选择与基调，先预览再采用" />
           <AiDraftPreview
             state={ai}
-            heading="AI 草稿(采用后填进上面的表单,记得保存)"
+            heading="AI 草稿（采用后填进上面的表单，记得保存）"
             onAdopt={(d) =>
               setEnding((e) => ({ ...e, hint: d.hint, ...(d.hintShot ? { hintShot: d.hintShot } : {}), ...(d.tone ? { tone: d.tone } : {}) }))
             }
@@ -2066,7 +2066,7 @@ function ShotInfoControls({
                 <AiDraftField label="关键选择所在分镜" value={targetLabel(d.hintShot)} />
                 <AiDraftField label="基调" value={ENDING_TONE_OPTIONS.find((o) => o.value === d.tone)?.label} />
                 <span className="graph-panel-hint dim">
-                  {d.candidates ? `从 ${d.candidates} 个走得到这个结局的选择处里挑` : "没有走到这个结局的选法,只起草了提示"}
+                  {d.candidates ? `从 ${d.candidates} 个走得到这个结局的选择处里挑` : "没有走到这个结局的选法，只起草了提示"}
                 </span>
               </>
             )}
@@ -2077,7 +2077,7 @@ function ShotInfoControls({
         进入本镜时
         <EffectListEditor effects={effects} variables={variables} entityName={entityName} onChange={setEffects} />
         <p className="graph-panel-hint dim">
-          玩家每次进入本镜都会按序执行这些效果,先于第 1 拍。
+          玩家每次进入本镜都会按序执行这些效果，先于第 1 拍。
         </p>
       </div>
       <ShotBgmField projectId={projectId} value={bgm} onChange={setBgm} />
@@ -2221,7 +2221,7 @@ function BeatVideoPromptModal({
       // 生成结果即刻落库(打字编辑则在关闭弹层时统一落库)
       syncVideoprompt(next, expectedRevision);
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : "生成失败,请重试");
+      setGenError(err instanceof Error ? err.message : "生成失败，请重试");
     }
   };
 
@@ -2399,7 +2399,7 @@ function BeatVideoPromptModal({
       });
       setFrameAssetId(res.id);
     } catch (err) {
-      setVideoErr(err instanceof Error ? err.message : "首帧生成失败,请重试");
+      setVideoErr(err instanceof Error ? err.message : "首帧生成失败，请重试");
     }
   };
 
@@ -2424,7 +2424,7 @@ function BeatVideoPromptModal({
       setVideoAssetId(res.id);
     } catch (err) {
       setVideoErr(
-        err instanceof Error ? err.message : "视频任务创建失败,请重试",
+        err instanceof Error ? err.message : "视频任务创建失败，请重试",
       );
     }
   };
@@ -2449,12 +2449,12 @@ function BeatVideoPromptModal({
           </span>
           <span className="hint">
             {(beat.durationMs / 1000).toFixed(1)}s ·
-            快照不随源字段联动,可随时重新生成
+            快照不随源字段联动，可随时重新生成
           </span>
         </div>
 
         <label className="vp-label">
-          分镜提示词(画面定格描述)
+          分镜提示词（画面定格描述）
           <button
             type="button"
             className="graph-btn ghost"
@@ -2469,12 +2469,12 @@ function BeatVideoPromptModal({
           rows={5}
           maxLength={20000}
           value={shotPrompt}
-          placeholder="点下方「自动拼接」聚合本拍信息生成;或直接手写。"
+          placeholder="点下方「自动拼接」聚合本拍信息生成；或直接手写。"
           onChange={(e) => edit("shotPrompt", e.target.value)}
         />
 
         <label className="vp-label">
-          视频运动提示词(运动/时间轴文档)
+          视频运动提示词（运动/时间轴文档）
           <button
             type="button"
             className="graph-btn ghost"
@@ -2489,14 +2489,14 @@ function BeatVideoPromptModal({
           rows={10}
           maxLength={20000}
           value={motionPrompt}
-          placeholder="「自动拼接」后两栏同文;「✨ AI 生成」会展开为分段运动文档(含禁止/约束/站位)。"
+          placeholder="「自动拼接」后两栏同文；「✨ AI 生成」会展开为分段运动文档（含禁止/约束/站位）。"
           onChange={(e) => edit("motionPrompt", e.target.value)}
         />
 
         {refCards.length > 0 && (
           <div className="vp-refs">
             <span className="vp-label-inline" title={TERMS.slot}>
-              参考图 · 本拍 @ 引用实体的已采纳图(人物参考/场景首帧取自这里)
+              参考图 · 本拍 @ 引用实体的已采纳图（人物参考/场景首帧取自这里）
             </span>
             <span className="vp-term">{TERMS.slot}</span>
             <div className="vp-ref-row">
@@ -2520,7 +2520,7 @@ function BeatVideoPromptModal({
                     className="vp-ref empty"
                     title="该实体尚无已采纳图片"
                   >
-                    {r.name}:无图
+                    {r.name}：无图
                   </span>
                 ),
               )}
@@ -2540,7 +2540,7 @@ function BeatVideoPromptModal({
         {/* 视频试产(ADR-027):首帧先行两段任务;产物直出资产库 */}
         <div className="vp-video">
           <span className="vp-label-inline">
-            视频试产(首帧先行;无声 MP4,随渠道计费)
+            视频试产（首帧先行；无声 MP4，随渠道计费）
           </span>
           <span className="vp-term">{TERMS.frame}</span>
           <div className="vp-video-row">
@@ -2552,7 +2552,7 @@ function BeatVideoPromptModal({
                   {consistencyRefs.chars.length > 0 && (
                     <label
                       className="vp-ref-row"
-                      title="以定妆照为人物参考生成首帧,跨分镜锁定人脸/人身(MiniMax subject_reference)"
+                      title="以定妆照为人物参考生成首帧，跨分镜锁定人脸/人身（MiniMax subject_reference）"
                     >
                       人物参考
                       <Select
@@ -2563,12 +2563,12 @@ function BeatVideoPromptModal({
                           {
                             value: "auto",
                             label: autoWithRef
-                              ? `自动(${consistencyRefs.chars[0]!.name}${consistencyRefs.chars[0]!.isAnchor ? " 定妆照" : " 主图"})`
-                              : `自动(${beat.shotSize}不带参考,保构图)`,
+                              ? `自动（${consistencyRefs.chars[0]!.name}${consistencyRefs.chars[0]!.isAnchor ? " 定妆照" : " 主图"}）`
+                              : `自动（${beat.shotSize}不带参考，保构图）`,
                           },
                           ...consistencyRefs.chars.map((c) => ({
                             value: c.key,
-                            label: `${c.name}${c.isAnchor ? " 定妆照" : " 主图(未设定妆照)"}`,
+                            label: `${c.name}${c.isAnchor ? " 定妆照" : " 主图（未设定妆照）"}`,
                           })),
                           { value: "none", label: "无参考" },
                         ]}
@@ -2579,7 +2579,7 @@ function BeatVideoPromptModal({
                     <button
                       type="button"
                       className="graph-btn ghost"
-                      title="不消耗生成,直接复用场景定场图当首帧(同场景构图一致)"
+                      title="不消耗生成，直接复用场景定场图当首帧（同场景构图一致）"
                       onClick={() =>
                         setFrameAssetId(consistencyRefs.scene!.assetId)
                       }
@@ -2599,7 +2599,7 @@ function BeatVideoPromptModal({
                   用分镜提示词生成首帧
                 </button>
               )}
-              {frameBusy && <span className="hint">生成中…(约 1~2 分钟)</span>}
+              {frameBusy && <span className="hint">生成中…（约 1~2 分钟）</span>}
               {frameInfo?.status === "failed" && (
                 <>
                   <span className="form-error">
@@ -2629,11 +2629,11 @@ function BeatVideoPromptModal({
               )}
             </span>
             <span className="vp-video-cell">
-              <b>② 视频({durationSec > 6 ? 10 : 6}s)</b>
+              <b>② 视频（{durationSec > 6 ? 10 : 6}s）</b>
               {/* 生成控件常驻(非生成中):已有产物/失败后也能换方式重出,不困死在一版上 */}
               {videoBusy ? (
                 <span className="hint">
-                  生成中…(约 1~3 分钟;可关弹层稍后到任务队列/资产库看)
+                  生成中…（约 1~3 分钟；可关弹层稍后到任务队列/资产库看）
                 </span>
               ) : (
                 <>
@@ -2644,7 +2644,7 @@ function BeatVideoPromptModal({
                   >
                     <label
                       className="vp-ref-row"
-                      title="以首帧图为底做图生视频,构图准"
+                      title="以首帧图为底做图生视频，构图准"
                     >
                       <input
                         type="radio"
@@ -2656,7 +2656,7 @@ function BeatVideoPromptModal({
                     </label>
                     <label
                       className="vp-ref-row"
-                      title="以定妆照为人物参考直出视频(S2V-01,锁人脸;需 admin 配 S2V-01 视频路由)"
+                      title="以定妆照为人物参考直出视频（S2V-01，锁人脸；需 admin 配 S2V-01 视频路由）"
                       style={!videoRef ? { opacity: 0.5 } : undefined}
                     >
                       <input
@@ -2671,7 +2671,7 @@ function BeatVideoPromptModal({
                   </span>
                   {videoMode === "s2v" && !videoRef && (
                     <span className="hint">
-                      本拍没有可引用的人物定妆照——先在①人物参考里选定,或到设定集生成
+                      本拍没有可引用的人物定妆照——先在①人物参考里选定，或到设定集生成
                     </span>
                   )}
                   <button
@@ -2684,10 +2684,10 @@ function BeatVideoPromptModal({
                     }
                     title={
                       motionTooLong
-                        ? "运动提示词超过渠道 2000 字符上限,先压缩"
+                        ? "运动提示词超过渠道 2000 字符上限，先压缩"
                         : videoMode === "i2v"
                           ? "首帧就绪后出视频"
-                          : "以定妆照直出视频(锁人脸)"
+                          : "以定妆照直出视频（锁人脸）"
                     }
                     onClick={() => void genVideo()}
                   >
@@ -2701,7 +2701,7 @@ function BeatVideoPromptModal({
               )}
               {motionTooLong && (
                 <span className="form-error">
-                  运动提示词 {motionPrompt.length} 字,超渠道 2000 上限,请先压缩
+                  运动提示词 {motionPrompt.length} 字，超渠道 2000 上限，请先压缩
                 </span>
               )}
               {videoInfo?.status === "ready" && videoInfo.url && (
@@ -2735,7 +2735,7 @@ function BeatVideoPromptModal({
 
         <div className="vp-actions">
           <span className="hint">
-            生成结果即刻落库,重开弹层可恢复本拍首帧/视频;文本编辑关闭弹层时保存
+            生成结果即刻落库，重开弹层可恢复本拍首帧/视频；文本编辑关闭弹层时保存
           </span>
           <div>
             <button
@@ -2752,18 +2752,18 @@ function BeatVideoPromptModal({
               type="button"
               className="graph-btn primary"
               disabled={generate.isPending}
-              title="M3 生成双提示词(展开分段运动文档),预计 30~90 秒"
+              title="M3 生成双提示词（展开分段运动文档），预计 30~90 秒"
               onClick={() => void run("ai")}
             >
               {generate.isPending && generate.variables?.mode === "ai"
-                ? "AI 生成中(30~90s)…"
+                ? "AI 生成中（30~90s）…"
                 : "✨ AI 生成"}
             </button>
           </div>
         </div>
         {vpSyncError && (
           <p className="form-error">
-            视频提示词自动落库失败——画布顶栏「保存」可兜底,或稍后重开弹层重试
+            视频提示词自动落库失败——画布顶栏「保存」可兜底，或稍后重开弹层重试
           </p>
         )}
       </div>
@@ -2897,7 +2897,7 @@ function CellControls({
     <>
       {field === "durationMs" && (
         <label className="graph-panel-field">
-          时长(秒)
+          时长（秒）
           <input
             type="number"
             min={0.1}
@@ -2944,21 +2944,21 @@ function CellControls({
             />
           </label>
           <label className="graph-panel-field">
-            这一刻的头衔(20 字内,可不填)
+            这一刻的头衔（20 字内，可不填）
             <input
               maxLength={20}
               disabled={!cardEntity}
               placeholder={
                 characters.find((e) => e.slug === cardEntity)?.player?.title
-                  ? `不填就用图鉴头衔:${characters.find((e) => e.slug === cardEntity)!.player!.title}`
-                  : "如:新任大理寺少卿"
+                  ? `不填就用图鉴头衔：${characters.find((e) => e.slug === cardEntity)!.player!.title}`
+                  : "如：新任大理寺少卿"
               }
               value={cardTitle}
               onChange={(e) => setCardTitle(e.target.value)}
             />
           </label>
           <p className="graph-panel-hint">
-            每次播到这一拍都会亮出题卡(样式同出场卡),不受图鉴开关影响;这位人物在这一拍不再自动亮出场卡。
+            每次播到这一拍都会亮出题卡（样式同出场卡），不受图鉴开关影响；这位人物在这一拍不再自动亮出场卡。
           </p>
           {characters.length === 0 && (
             <p className="graph-panel-hint dim">设定集里还没有人物。</p>
@@ -2968,7 +2968,7 @@ function CellControls({
       {field === "cameraMove" && (
         <>
           <label className="graph-panel-field">
-            运镜(受控词表)
+            运镜（受控词表）
             <Select
               value={enumVal}
               onChange={setEnumVal}
@@ -2976,12 +2976,12 @@ function CellControls({
             />
           </label>
           <label className="graph-panel-field">
-            运镜描述(完整表达方向/节奏/目标,进视频 prompt)
+            运镜描述（完整表达方向/节奏/目标，进视频 prompt）
             <textarea
               className="graph-panel-textarea"
               rows={3}
               maxLength={500}
-              placeholder="如:缓推至顾晚秋面部特写,同步轻微右摇,末段定格两秒"
+              placeholder="如：缓推至顾晚秋面部特写，同步轻微右摇，末段定格两秒"
               value={moveNote}
               onChange={(e) => setMoveNote(e.target.value)}
             />
@@ -2992,7 +2992,7 @@ function CellControls({
         <MentionTextarea
           rows={6}
           maxLength={2000}
-          placeholder="情节描述(输入 @ 引用资产;自动布局展示关联卡)"
+          placeholder="情节描述（输入 @ 引用资产；自动布局展示关联卡）"
           value={text}
           onChange={setText}
           entities={entities}
@@ -3003,7 +3003,7 @@ function CellControls({
           className="graph-panel-textarea"
           rows={4}
           maxLength={2000}
-          placeholder="光影氛围(如:顶光,硬阴影,雾气泛蓝)"
+          placeholder="光影氛围（如：顶光，硬阴影，雾气泛蓝）"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -3011,7 +3011,7 @@ function CellControls({
       {field === "sfx" && (
         <input
           maxLength={500}
-          placeholder="音效(如:远处汽笛,由远及近)"
+          placeholder="音效（如：远处汽笛，由远及近）"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -3063,13 +3063,13 @@ function CellControls({
               ➕ 加一句
             </button>
           </div>
-          <p className="graph-panel-hint">说话人可 @角色名;旁白填「旁白」。</p>
+          <p className="graph-panel-hint">说话人可 @角色名；旁白填「旁白」。</p>
         </>
       )}
       {unknownMentions.size > 0 && (
         <p className="form-error">
-          未知引用:{[...unknownMentions].map((t) => `@${t}`).join("、")}
-          (不在设定集,保存会被拦截)
+          未知引用：{[...unknownMentions].map((t) => `@${t}`).join("、")}
+          （不在设定集，保存会被拦截）
         </p>
       )}
       <div className="graph-panel-actions">
@@ -3083,7 +3083,7 @@ function CellControls({
         </button>
       </div>
       <p className="graph-panel-hint dim">
-        面板内的修改先落在画布草稿,顶栏「保存」才写入数据库。
+        面板内的修改先落在画布草稿，顶栏「保存」才写入数据库。
       </p>
     </>
   );

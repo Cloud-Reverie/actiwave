@@ -58,17 +58,17 @@ export function LanguageSettings({
 
   const counts = view?.counts;
   const off = disabled || busy;
-  const ai = useAiTranslate(id, EN, refresh, "点「发布前试玩」,在顶部切到 English 看看效果;逐条校对去翻译页。");
+  const ai = useAiTranslate(id, EN, refresh, "点「发布前试玩」，在顶部切到 English 看看效果；逐条校对去翻译页。");
   const todo = view ? aiTodoCount(view) : 0;
   return (
     <div className="publish-languages">
       <label className="graph-panel-hint" style={{ marginTop: 14 }}>
-        语言(原文:中文)
+        语言（原文：中文）
       </label>
       <label className="publish-remix">
         <input type="checkbox" checked={Boolean(en)} disabled={off} onChange={(e) => void setEn(e.target.checked ? { lang: EN, live: false } : null)} />
         <span>
-          英文版 English<small>加上后试玩时把播放器设置里的语言切到 English 就能看到英文版;去掉不会删掉已有译文。</small>
+          英文版 English<small>加上后试玩时把播放器设置里的语言切到 English 就能看到英文版；去掉不会删掉已有译文。</small>
         </span>
       </label>
       {en && (
@@ -84,15 +84,15 @@ export function LanguageSettings({
           ) : counts ? (
             <>
               <p className="graph-panel-hint">
-                翻译进度:{counts.done} / {counts.total} 条
-                {counts.stale ? `,${counts.stale} 条原文改过(还显示旧译文,不拦发布)` : ""}
-                {counts.missing ? `,${counts.missing} 条没译` : ",全部译完"}
+                翻译进度：{counts.done} / {counts.total} 条
+                {counts.stale ? `,${counts.stale} 条原文改过（还显示旧译文，不拦发布）` : ""}
+                {counts.missing ? `,${counts.missing} 条没译` : "，全部译完"}
                 {" · "}
                 <Link href={`/create/projects/${id}/translate`}>去翻译页逐条看 →</Link>
               </p>
               {en.live && counts.missing ? (
                 <p className="form-error" role="alert">
-                  英文版对玩家开放了,但还有 {counts.missing} 条没译,现在发布会被拦下。先 AI 补齐或在翻译页译完,或者先取消「对玩家开放」。
+                  英文版对玩家开放了，但还有 {counts.missing} 条没译，现在发布会被拦下。先 AI 补齐或在翻译页译完，或者先取消「对玩家开放」。
                 </p>
               ) : null}
             </>
@@ -105,7 +105,7 @@ export function LanguageSettings({
                 </button>
               ) : (
                 <button type="button" className="graph-btn primary" disabled={disabled} onClick={() => void ai.start()}>
-                  {counts && counts.done > 0 ? `AI 翻译剩下的 ${todo} 条` : `AI 一键翻译(${todo} 条)`}
+                  {counts && counts.done > 0 ? `AI 翻译剩下的 ${todo} 条` : `AI 一键翻译（${todo} 条）`}
                 </button>
               )}
               {ai.running ? <span className="graph-panel-hint">{ai.status}</span> : null}
@@ -113,18 +113,18 @@ export function LanguageSettings({
           ) : null}
           {!ai.running && ai.status ? <p className="graph-panel-hint">{ai.status}</p> : null}
           <VariantPicker
-            label="英文版封面(不选 = 和中文一样)"
+            label="英文版封面（不选 = 和中文一样）"
             source={project.coverAssetId}
-            missing="先在上面选好中文封面,再挑它的英文版。"
+            missing="先在上面选好中文封面，再挑它的英文版。"
             images={images}
             selected={variantOf(project.coverAssetId)}
             disabled={off}
             onPick={(v) => project.coverAssetId && void pickVariant(project.coverAssetId, v)}
           />
           <VariantPicker
-            label="英文版标题图(不选 = 和中文一样)"
+            label="英文版标题图（不选 = 和中文一样）"
             source={project.titleImageAssetId ?? null}
-            missing="中文版用的是文字标题,英文版也写文字(作品标题的译文)。"
+            missing="中文版用的是文字标题，英文版也写文字（作品标题的译文）。"
             images={images}
             selected={variantOf(project.titleImageAssetId)}
             disabled={off}
@@ -208,11 +208,11 @@ export function PublishLanguageNote({
   const { included, hidden } = publishedLanguages(langs);
   if (!langs || langs.targets.length === 0) return null;
   const names = (codes: string[]) => codes.map(langName).join("、");
-  if (hidden.length === 0) return <p className="graph-panel-hint">这次发布包含:{names(included)}。</p>;
+  if (hidden.length === 0) return <p className="graph-panel-hint">这次发布包含：{names(included)}。</p>;
   return (
     <div className="chapters-loose publish-language-note" role="status">
       <span>
-        {names(hidden)}版还没对玩家开放:这次发布只有{names(included)},网页、App 和导出的安装包里都看不到{names(hidden)}。
+        {names(hidden)}版还没对玩家开放：这次发布只有{names(included)}，网页、App 和导出的安装包里都看不到{names(hidden)}。
       </span>
       <button
         type="button"

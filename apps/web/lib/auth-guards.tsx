@@ -62,7 +62,7 @@ export function RequireAccess({
   if (token === null) return <p className="hint">请先登录…</p>;
   if (can.isLoading) return <Loading />;
   if (can.isError || !can.data) {
-    return <p className="form-error">权限校验失败,请刷新重试</p>;
+    return <p className="form-error">权限校验失败，请刷新重试</p>;
   }
   if (!can.data.allowed) {
     return (
@@ -73,7 +73,7 @@ export function RequireAccess({
             <>
               当前账号未被授予此区域的访问权限。
               {area === "/create" && (
-                <>需要「创作者」身份,可在<Link href="/account">我的账号</Link>页自助开通。</>
+                <>需要「创作者」身份，可在<Link href="/account">我的账号</Link>页自助开通。</>
               )}
             </>
           )}

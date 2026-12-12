@@ -37,6 +37,8 @@ export const ProjectSummarySchema = z.object({
   allowRemix: z.boolean(),
   /** 改编来源快照(改编品非空;与 works.ts 的 RemixSource 同构,authorId 存量可缺) */
   remixSource: z.object({ projectId: z.uuid(), title: z.string(), authorNickname: z.string(), authorId: z.uuid().optional(), sourceVersion: z.number().int().positive().optional() }).nullable(),
+  /** 已就绪素材数(列表接口才带;资产库卡片用) */
+  assetCounts: z.object({ image: z.number().int().nonnegative(), video: z.number().int().nonnegative(), audio: z.number().int().nonnegative() }).optional(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 

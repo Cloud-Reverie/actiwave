@@ -126,7 +126,7 @@ export function ChaptersPanel({
           setDraft(structuredClone(saved));
           onSaved(project);
         },
-        onError: (err) => setError(err instanceof Error ? err.message : "保存失败,请重试"),
+        onError: (err) => setError(err instanceof Error ? err.message : "保存失败，请重试"),
       },
     );
   };
@@ -147,7 +147,7 @@ export function ChaptersPanel({
         {untitled ? (
           <span className="form-error">章名不能为空</span>
         ) : unfinished ? (
-          <span className="form-error">「{unfinished.title}」的结算还没填完(完成事件与每条评语的台词都要写)</span>
+          <span className="form-error">「{unfinished.title}」的结算还没填完（完成事件与每条评语的台词都要写）</span>
         ) : null}
       </div>
       {error && <p className="form-error">{error}</p>}
@@ -193,8 +193,8 @@ export function ChaptersPanel({
 
   return (
     <div className="chapters-panel">
-      <p className="graph-panel-hint">章节各条线共用,列表顺序就是章序;分镜在「编辑分镜」里选章(右键分镜卡)。</p>
-      {draft.length === 0 && <p className="graph-panel-hint dim">还没有章节。没有章节的作品不分卷、不出章节结算;建了章节后,发布前每条线走得到的分镜都要分好章。</p>}
+      <p className="graph-panel-hint">章节各条线共用，列表顺序就是章序；分镜在「编辑分镜」里选章（右键分镜卡）。</p>
+      {draft.length === 0 && <p className="graph-panel-hint dim">还没有章节。没有章节的作品不分卷、不出章节结算；建了章节后，发布前每条线走得到的分镜都要分好章。</p>}
       <ol className="chapters-list">
         {draft.map((c, i) => {
           const expanded = open === c.id;
@@ -229,7 +229,7 @@ export function ChaptersPanel({
                 <span className="chapters-dot" aria-hidden="true" style={{ background: chapterColor(i) }} />
                 <button type="button" className="chapters-head" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : c.id)}>
                   <strong>
-                    {chapterOrdinal(i + 1)}　{c.title || "(未命名)"}
+                    {chapterOrdinal(i + 1)}　{c.title || "（未命名）"}
                   </strong>
                   <span>{savedIds.has(c.id) ? chapterSummary(c, shots) : "新建 · 保存后可分镜归章"}</span>
                 </button>
@@ -241,8 +241,8 @@ export function ChaptersPanel({
                     <input value={c.title} maxLength={40} onChange={(e) => patch(c.id, { title: e.target.value })} />
                   </label>
                   <label className="graph-panel-field">
-                    题记(可选)
-                    <input value={c.epigraph ?? ""} maxLength={120} placeholder="一句话,章节结算与回廊卷首显示" onChange={(e) => patch(c.id, { epigraph: e.target.value })} />
+                    题记（可选）
+                    <input value={c.epigraph ?? ""} maxLength={120} placeholder="一句话，章节结算与回廊卷首显示" onChange={(e) => patch(c.id, { epigraph: e.target.value })} />
                   </label>
                   {savedIds.has(c.id) ? (
                     <div className="graph-panel-actions">
@@ -269,7 +269,7 @@ export function ChaptersPanel({
                   </div>
                   {removing === c.id && (
                     <div className="chapters-confirm" role="alert">
-                      <span>{count > 0 ? `删除后,归这一章的 ${count} 个分镜会变成未分章(保存章节后生效)。` : "这一章还没有分镜,可以直接删除。"}</span>
+                      <span>{count > 0 ? `删除后，归这一章的 ${count} 个分镜会变成未分章（保存章节后生效）。` : "这一章还没有分镜，可以直接删除。"}</span>
                       <div className="graph-panel-actions">
                         <button
                           type="button"
@@ -301,8 +301,8 @@ export function ChaptersPanel({
       {chapters.length > 0 && loose.length > 0 && (
         <div className="chapters-loose" role="status">
           <span>
-            {loose.length} 个分镜还没分章:{loose.slice(0, 5).map((l) => l.title).join("、")}
-            {loose.length > 5 ? " 等" : ""}。发布前要分好,草稿可以先放着。
+            {loose.length} 个分镜还没分章：{loose.slice(0, 5).map((l) => l.title).join("、")}
+            {loose.length > 5 ? " 等" : ""}。发布前要分好，草稿可以先放着。
           </span>
           <button type="button" className="chapters-loose-link" onClick={() => onLocate(loose[0]!.nodeId)}>
             在画布上定位

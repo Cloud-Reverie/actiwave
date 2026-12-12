@@ -19,15 +19,15 @@ export default function RoleListPage() {
       return;
     }
     if (role.userCount > 0) {
-      setActionError(`角色「${role.name}」仍有 ${role.userCount} 个用户绑定,请先移除`);
+      setActionError(`角色「${role.name}」仍有 ${role.userCount} 个用户绑定，请先移除`);
       return;
     }
-    if (!window.confirm(`确定删除角色「${role.name}」?其路径规则将一并删除。`)) return;
+    if (!window.confirm(`确定删除角色「${role.name}」？其路径规则将一并删除。`)) return;
     setActionError(null);
     try {
       await deleteRole.mutateAsync(role.key);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "删除失败,请重试");
+      setActionError(err instanceof Error ? err.message : "删除失败，请重试");
     }
   };
 
@@ -81,7 +81,7 @@ export default function RoleListPage() {
     },
   ];
 
-  const error = [isError ? "角色列表加载失败,请刷新重试" : null, actionError]
+  const error = [isError ? "角色列表加载失败，请刷新重试" : null, actionError]
     .filter(Boolean)
     .join("; ");
 
@@ -99,7 +99,7 @@ export default function RoleListPage() {
       loading={isLoading}
       error={error || null}
       emptyText="暂无角色"
-      footer={<span className="hint">共 {data?.length ?? 0} 条 · 角色为小集合,全量展示不分页</span>}
+      footer={<span className="hint">共 {data?.length ?? 0} 条 · 角色为小集合，全量展示不分页</span>}
     />
   );
 }

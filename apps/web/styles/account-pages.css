@@ -154,3 +154,23 @@
     padding: 22px;
   }
 }
+
+/* 账号页两栏对齐:输入框撑满,按钮按内容宽度靠左(UI 巡检 2026-12) */
+.account-profile > form,
+.account-sections > .change-password-form {
+  display: grid;
+  justify-items: stretch;
+}
+.account-profile > form > button[type="submit"],
+.account-profile > button,
+.account-sections > .change-password-form button[type="submit"] {
+  justify-self: start;
+  width: auto;
+  min-width: 120px;
+}
+/* 01 / 02 / 03 数字宽度不同,文字左边缘对不齐:等宽数字 + 固定宽度 */
+.auth-story li > b {
+  flex: none;
+  min-width: 2.2ch;
+  font-variant-numeric: tabular-nums;
+}

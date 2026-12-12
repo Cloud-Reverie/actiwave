@@ -3,21 +3,18 @@
 import { GENDER_VALUES, type Gender } from "@actiwave/api";
 import { ApiError } from "@actiwave/api/client";
 import {
-  meQueryKey,
   useBecomeCreator,
   useChangePassword,
   useMe,
   useUpdateMe,
 } from "@actiwave/api/react";
-import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loading } from "@/components/loading";
 import { Select } from "@/components/select";
 import { RequireAuth } from "@/lib/auth-guards";
-import { tokenStore, useToken } from "@/lib/token";
-import { useUnsavedChanges, confirmNavigation } from "@/lib/unsaved-changes";
+import { useToken } from "@/lib/token";
+import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
 const GENDER_LABELS: Record<Gender, string> = {
   male: "男",
@@ -34,9 +31,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 function AccountCard() {
   const token = useToken();
-  const router = useRouter();
   const { data: me, isLoading, isError } = useMe(!!token);
-  const qc = useQueryClient();
   const updateMe = useUpdateMe();
   const becomeCreator = useBecomeCreator();
   const [formError, setFormError] = useState<string | null>(null);
@@ -57,17 +52,10 @@ function AccountCard() {
     if (me && !form) setForm({ nickname: me.nickname, gender: me.gender });
   }, [me, form]);
 
-  const logout = async () => {
-    if (!(await confirmNavigation())) return;
-    tokenStore.clear();
-    // 清 me 缓存:避免下次登录/注册后短暂显示上一个用户
-    qc.removeQueries({ queryKey: meQueryKey });
-    router.replace("/login");
-  };
 
   if (isLoading) return <Loading />;
   if (isError || !me)
-    return <p className="form-error">无法获取用户信息,请重新登录</p>;
+    return <p className="form-error">无法获取用户信息，请重新登录</p>;
 
   return (
     <div className="account-sections">
@@ -98,7 +86,7 @@ function AccountCard() {
                 setSaved(true);
               } catch (err) {
                 setFormError(
-                  err instanceof ApiError ? err.message : "保存失败,请重试",
+                  err instanceof ApiError ? err.message : "保存失败，请重试",
                 );
               }
             }}
@@ -123,7 +111,13 @@ function AccountCard() {
             </label>
             {formError && <p className="form-error">{formError}</p>}
             {saved && <p className="form-ok">已保存</p>}
-            <button type="submit" disabled={updateMe.isPending}>
+            <button
+              type="submit"
+              disabled={
+                updateMe.isPending ||
+                (form.nickname === me.nickname && form.gender === me.gender)
+              }
+            >
               {updateMe.isPending ? "保存中…" : "保存"}
             </button>
           </form>
@@ -151,7 +145,7 @@ function AccountCard() {
                   await becomeCreator.mutateAsync(code ? { inviteCode: code } : {});
                 } catch (err) {
                   setFormError(
-                    err instanceof ApiError ? err.message : "开通失败,请重试",
+                    err instanceof ApiError ? err.message : "开通失败，请重试",
                   );
                 }
               }}
@@ -162,14 +156,11 @@ function AccountCard() {
         )}
         {me.roles.includes("creator") && (
           <p className="hint">
-            你已是创作者,进入
+            你已是创作者，进入
             <Link href="/create">创作端</Link>
           </p>
         )}
 
-        <button className="ghost" onClick={logout}>
-          退出登录
-        </button>
       </section>
       <ChangePasswordCard />
     </div>
@@ -210,7 +201,7 @@ function ChangePasswordCard() {
           setNewPassword("");
           setConfirmPassword("");
         } catch (err) {
-          setPwError(err instanceof ApiError ? err.message : "修改失败,请重试");
+          setPwError(err instanceof ApiError ? err.message : "修改失败，请重试");
         }
       }}
     >
@@ -225,7 +216,7 @@ function ChangePasswordCard() {
         />
       </label>
       <label>
-        新密码(至少 8 位)
+        新密码（至少 8 位）
         <input
           type="password"
           value={newPassword}
@@ -243,7 +234,7 @@ function ChangePasswordCard() {
         />
       </label>
       {pwError && <p className="form-error">{pwError}</p>}
-      {pwOk && <p className="form-ok">密码已修改,下次登录请使用新密码</p>}
+      {pwOk && <p className="form-ok">密码已修改，下次登录请使用新密码</p>}
       <button
         type="submit"
         className="ghost"

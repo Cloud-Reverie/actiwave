@@ -30,7 +30,7 @@ export function PlaytestDebug({ bundle, api }: { bundle: PlayBundle; api: Player
       {multi && api.offersDubbing && api.contentLang !== bundle.languages?.source ? (
         <div className="playtest-lang" role="group" aria-label="配音语言">
           {(["follow", "original"] as const).map((d) => (
-            <button key={d} type="button" aria-pressed={api.dubbing === d} title={d === "follow" ? "播这种语言的配音,没配的句子不播" : "播原文配音,字幕是译文"} onClick={() => api.setDubbing(d)}>
+            <button key={d} type="button" aria-pressed={api.dubbing === d} title={d === "follow" ? "播这种语言的配音，没配的句子不播" : "播原文配音，字幕是译文"} onClick={() => api.setDubbing(d)}>
               {d === "follow" ? "跟随语言配音" : "原声"}
             </button>
           ))}
@@ -78,7 +78,7 @@ export function PlaytestVarsPanel({ bundle, api }: { bundle: PlayBundle; api: Pl
               );
             })}
           </ul>
-          <p className="playtest-vars-hint">改值只影响这次试玩,不改作品。</p>
+          <p className="playtest-vars-hint">改值只影响这次试玩，不改作品。</p>
         </div>
       )}
     </div>

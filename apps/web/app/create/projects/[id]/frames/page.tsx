@@ -52,6 +52,19 @@ const canFrame = (i: FrameWallItem) => !!i.shotPrompt && !frameBusy(i);
 const canVideo = (i: FrameWallItem) =>
   !!i.chosenFrame && !!i.motionPrompt && i.motionPrompt.length <= 2000 && !busy(i.video?.status);
 
+/** 单拍按钮为什么是灰的(一行说明,UI 巡检 2026-12):先说首帧,首帧就绪后说视频 */
+function blockedReason(i: FrameWallItem): string | null {
+  if (!i.chosenFrame) {
+    if (!i.shotPrompt) return "先在分镜里写好这一拍的分镜提示词，才能生成首帧";
+    if (frameBusy(i)) return "首帧生成中，好了再挑";
+    return null;
+  }
+  if (busy(i.video?.status)) return "视频生成中";
+  if (!i.motionPrompt) return "先在分镜里写好运动提示词，才能放行视频";
+  if (i.motionPrompt.length > 2000) return "运动提示词超过 2000 字，删短一些才能放行视频";
+  return null;
+}
+
 /** 单张首帧的参考价(shot.beat.frame 定价 25 毫元/张);以实际路由定价为准 */
 const FRAME_PRICE_YUAN = 0.025;
 
@@ -115,8 +128,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
       });
       setNotice(
         kind === "frame" && candidates > 1
-          ? `已受理 ${targets.length} 拍、共 ${res.accepted.length} 张首帧候选,出图后在卡片下方点一张采纳。`
-          : `已受理 ${targets.length} 拍的${kind === "frame" ? "首帧" : "视频"}生成,完成后这里会自动刷新。`,
+          ? `已受理 ${targets.length} 拍、共 ${res.accepted.length} 张首帧候选，出图后在卡片下方点一张采纳。`
+          : `已受理 ${targets.length} 拍的${kind === "frame" ? "首帧" : "视频"}生成，完成后这里会自动刷新。`,
       );
       setPicked((s) => {
         const n = new Set(s);
@@ -149,7 +162,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
         <div>
           <WorkEyebrow projectId={id} />
           <h1>首帧墙</h1>
-          <p>先把每一拍的首帧铺开审一遍,满意的再放行生成视频,废片在首帧阶段就拦下。</p>
+          <p>先把每一拍的首帧铺开审一遍，满意的再放行生成视频，废片在首帧阶段就拦下。</p>
         </div>
       </div>
       <ProjectNavigation id={id} active="frames" />
@@ -182,7 +195,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
             title={selected.length > frameTargets.length ? "缺分镜提示词或首帧生成中的拍会被跳过" : undefined}
             onClick={() => setConfirm({ kind: "frame", items: frameTargets })}
           >
-            生成首帧({frameTargets.length})
+            生成首帧（{frameTargets.length}）
           </button>
           <button
             type="button"
@@ -191,19 +204,22 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
             title={selected.length > videoTargets.length ? "首帧未就绪、缺运动提示词或视频生成中的拍会被跳过" : undefined}
             onClick={() => setConfirm({ kind: "video", items: videoTargets })}
           >
-            放行视频({videoTargets.length})
+            放行视频（{videoTargets.length}）
           </button>
         </div>
       </div>
+      {selected.length === 0 && items.length > 0 && (
+        <p className="frame-wall-tip">勾选卡片（或「全选当前筛选」）后，可以批量生成首帧、放行视频。</p>
+      )}
 
       {notice && <p className="frame-wall-notice" role="status">{notice}</p>}
       {batch.error && <p className="form-error" role="alert">{batch.error.message}</p>}
-      {pick.error && <p className="form-error" role="alert">挑选没有成功:{pick.error.message}</p>}
+      {pick.error && <p className="form-error" role="alert">挑选没有成功：{pick.error.message}</p>}
 
       {items.length === 0 ? (
         <div className="list-state">
           <h2>还没有可以生成首帧的拍</h2>
-          <p>先在剧情分支里建好分镜和拍,并在分镜页为拍生成视频提示词。</p>
+          <p>先在剧情分支里建好分镜和拍，并在分镜页为拍生成视频提示词。</p>
           <Link className="btn btn-secondary" href={`${base}/graph`}>
             去剧情分支
           </Link>
@@ -211,7 +227,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
       ) : visible.length === 0 ? (
         <p className="frame-wall-empty">这个筛选下没有拍。</p>
       ) : (
-        groups.map((g) => (
+        <div className="frame-wall-shots">
+        {groups.map((g) => (
           <section key={g.shotId} className="frame-wall-shot">
             <header className="frame-wall-shot-head">
               <h2>{g.title}</h2>
@@ -233,7 +250,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
               ))}
             </div>
           </section>
-        ))
+        ))}
+        </div>
       )}
 
       {confirm && (
@@ -244,8 +262,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
         >
           <p>
             {confirm.kind === "frame"
-              ? `将为 ${confirm.items.length} 拍生成首帧,共 ${confirm.items.length * candidates} 张(约 ${(confirm.items.length * candidates * FRAME_PRICE_YUAN).toFixed(2)} 元)。已有首帧的拍会多出新图,旧图保留。`
-              : `将为 ${confirm.items.length} 拍生成视频(共 ${confirm.items.reduce((s, i) => s + (Math.round(i.durationMs / 1000) > 6 ? 10 : 6), 0)} 秒)。已有视频的拍,旧视频保留到新视频出来。`}
+              ? `将为 ${confirm.items.length} 拍生成首帧，共 ${confirm.items.length * candidates} 张（约 ${(confirm.items.length * candidates * FRAME_PRICE_YUAN).toFixed(2)} 元）。已有首帧的拍会多出新图，旧图保留。`
+              : `将为 ${confirm.items.length} 拍生成视频（共 ${confirm.items.reduce((s, i) => s + (Math.round(i.durationMs / 1000) > 6 ? 10 : 6), 0)} 秒）。已有视频的拍，旧视频保留到新视频出来。`}
           </p>
           {confirm.kind === "frame" && (
             <label className="frame-wall-candidates">
@@ -257,10 +275,10 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
                   </option>
                 ))}
               </select>
-              <span className="dim">多出几张挑一张,比做出废片再重做视频便宜得多</span>
+              <span className="dim">多出几张挑一张，比做出废片再重做视频便宜得多</span>
             </label>
           )}
-          <p className="graph-panel-hint dim">整批一起受理:预算不够时整批都不会提交,也不会扣费。</p>
+          <p className="graph-panel-hint dim">整批一起受理：预算不够时整批都不会提交，也不会扣费。</p>
           <div className="graph-panel-actions">
             <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)}>
               取消
@@ -338,10 +356,14 @@ function FrameCard({
           ))}
         </div>
       )}
-      <p className="frame-card-desc" title={i.description}>{i.description || "(无描述)"}</p>
+      <p className="frame-card-desc" title={i.description}>
+        <span className="frame-card-desc-label">这一拍</span>
+        {i.description || "（还没有描述）"}
+      </p>
       {stage === "failed" && (
         <p className="frame-card-error">{i.video?.status === "failed" ? i.video.error : i.frame?.error}</p>
       )}
+      {blockedReason(i) && <p className="frame-card-hint">{blockedReason(i)}</p>}
       <div className="frame-card-actions">
         <button type="button" className="graph-btn ghost" disabled={disabled || !canFrame(i)} onClick={onFrame}>
           {i.frame ? "重做首帧" : "生成首帧"}
@@ -381,7 +403,7 @@ function CandidateThumb({
       className={`frame-cand${chosen ? " chosen" : ""}`}
       aria-pressed={chosen}
       disabled={disabled || chosen}
-      title={chosen ? `候选 ${index}:当前首帧,视频按它生成` : `候选 ${index}:点一下采纳为首帧`}
+      title={chosen ? `候选 ${index}：当前首帧，视频按它生成` : `候选 ${index}：点一下采纳为首帧`}
       onClick={onPick}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}

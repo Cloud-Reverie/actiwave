@@ -7,9 +7,12 @@ import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { SidebarShell } from "./sidebar-shell";
 import { DiscardConfirmation } from "./discard-confirmation";
+import { useToken } from "@/lib/token";
 
 export function SiteFrame({ children }: { children: ReactNode }) {
   const path = usePathname();
+  // 游客侧栏只有「发现作品」:「我的作品」点了也是跳登录,登录后才显示
+  const signedIn = typeof useToken() === "string";
   if (isImmersivePath(path))
     return (
       <div className="player-surface" data-surface="player">
@@ -46,14 +49,18 @@ export function SiteFrame({ children }: { children: ReactNode }) {
                   icon: <NavIcon name="discover" />,
                   short: "发现",
                 },
-                {
-                  label: "我的作品",
-                  href: "/create/projects",
-                  matchPrefix: "/create/projects",
-                  live: true,
-                  icon: <NavIcon name="projects" />,
-                  short: "作品",
-                },
+                ...(signedIn
+                  ? [
+                      {
+                        label: "我的作品",
+                        href: "/create/projects",
+                        matchPrefix: "/create/projects",
+                        live: true,
+                        icon: <NavIcon name="projects" />,
+                        short: "作品",
+                      },
+                    ]
+                  : []),
               ]}
             />
             <div className="admin-main public-main">{children}</div>

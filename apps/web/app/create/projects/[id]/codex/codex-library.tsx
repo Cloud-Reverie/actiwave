@@ -112,7 +112,7 @@ export function CodexLibrary({
       {tr ? <DeskStatus desk={tr} /> : null}
       {tr ? (
         <SideSheet open={labelsOpen} title={`图鉴名称 · ${langName(tr.lang)}`} onClose={() => setLabelsOpen(false)} width={520}>
-          <TranslationRows desk={tr} units={unitsUnder(units, l10nPrefix.codexLabels)} empty={<p className="hint">图鉴名称都用播放器的默认名,没有要译的(默认名有各语言的版本)。</p>} />
+          <TranslationRows desk={tr} units={unitsUnder(units, l10nPrefix.codexLabels)} empty={<p className="hint">图鉴名称都用播放器的默认名，没有要译的（默认名有各语言的版本）。</p>} />
         </SideSheet>
       ) : null}
       <div className="codex-toolbar">
@@ -360,7 +360,7 @@ export function CodexLibrary({
       )}
       <div className="editor-status">
         当前分类 {items.length} 项 · 作品共 {entities.length} 项设定
-        <span>{tr ? `正在改${langName(tr.lang)}译文,逐条保存 · 图片与设定结构切回${langName(sourceLang)}再改` : "编辑后手动保存 · 图片生成结果需确认采纳"}</span>
+        <span>{tr ? `正在改${langName(tr.lang)}译文，逐条保存 · 图片与设定结构切回${langName(sourceLang)}再改` : "编辑后手动保存 · 图片生成结果需确认采纳"}</span>
       </div>
     </div>
   );
@@ -389,7 +389,7 @@ function EntityRelations({
   );
   const shotHref = (shot: string, line?: string) =>
     `/create/projects/${projectId}/graph/shot/${encodeURIComponent(shot)}${line ? `?storyline=${encodeURIComponent(line)}` : ""}`;
-  if (isError) return <p className="entity-relations-note">出场信息暂时读不到,刷新后再试。</p>;
+  if (isError) return <p className="entity-relations-note">出场信息暂时读不到，刷新后再试。</p>;
   return (
     <div className="entity-relations" aria-busy={isLoading}>
       <section aria-labelledby="entity-appear-title">
@@ -401,7 +401,7 @@ function EntityRelations({
           <p className="entity-relations-note">读取中…</p>
         ) : appear.total === 0 ? (
           <p className="entity-relations-note">
-            还没有分镜提到它。在分镜里用 @{entity.name} 引用,这里会自动列出来。
+            还没有分镜提到它。在分镜里用 @{entity.name} 引用，这里会自动列出来。
           </p>
         ) : (
           appear.groups.map((g) => (
@@ -426,7 +426,7 @@ function EntityRelations({
           <ul className="entity-together">
             {together.map((c) => (
               <li key={c.slug}>
-                <Link href={hrefOf(c.entity)} title={`${c.entity.name}:同场 ${c.count} 个分镜`}>
+                <Link href={hrefOf(c.entity)} title={`${c.entity.name}：同场 ${c.count} 个分镜`}>
                   {imageOf(c.entity) ? (
                     <img src={imageOf(c.entity)!} alt="" loading="lazy" />
                   ) : (

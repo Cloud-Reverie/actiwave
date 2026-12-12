@@ -13,8 +13,8 @@ import type { WorkDownload } from "@actiwave/api";
  */
 
 const PLATFORMS = [
-  { target: "macos-app", label: "macOS", desc: "Mac 应用(.app.zip)" },
-  { target: "windows-app", label: "Windows", desc: "Windows 应用(.zip,解压运行)" },
+  { target: "macos-app", label: "macOS", desc: "Mac 应用（.app.zip）" },
+  { target: "windows-app", label: "Windows", desc: "Windows 应用（.zip，解压运行）" },
   { target: "steam", label: "Steam", desc: "Steam 版" },
   { target: "ios", label: "iOS", desc: "App Store" },
   { target: "android", label: "Android", desc: "APK 安装包" },
@@ -115,7 +115,7 @@ export function WorkDownloadButton({ title, downloads }: { title: string; downlo
                 <MacOpenNote />
               )}
               {win && (
-                <p className="dl-note">Windows 版解压后运行其中的 exe;未签名时如提示「已保护你的电脑」,点「更多信息 → 仍要运行」。</p>
+                <p className="dl-note">Windows 版解压后运行其中的 exe；未签名时如提示「已保护你的电脑」，点「更多信息 → 仍要运行」。</p>
               )}
             </div>
           </div>,

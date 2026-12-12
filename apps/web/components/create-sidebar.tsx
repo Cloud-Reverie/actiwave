@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useCan } from "@actiwave/api/react";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
 import { NavIcon } from "./nav-icons";
@@ -12,6 +13,8 @@ export function CreateSidebar() {
   const id = projectIdFromPath(usePathname());
   const base = id ? `/create/projects/${id}` : "";
   const prefetch = usePrefetchProjectTab(id);
+  // 「规划中」的入口点进去没有东西,只给管理员看(UI 巡检 2026-12)
+  const canAdmin = useCan("/admin").data?.allowed === true;
   return (
     <SidebarShell
       areaName="创作中心"
@@ -118,13 +121,17 @@ export function CreateSidebar() {
           icon: <NavIcon name="assets" />,
           short: "资产",
         },
-        {
-          label: "设定集模板",
-          matchPrefix: "/create/codex-templates",
-          live: false,
-          icon: <NavIcon name="templates" />,
-          short: "模板",
-        },
+        ...(canAdmin
+          ? [
+              {
+                label: "设定集模板",
+                matchPrefix: "/create/codex-templates",
+                live: false,
+                icon: <NavIcon name="templates" />,
+                short: "模板",
+              },
+            ]
+          : []),
       ]}
     />
   );

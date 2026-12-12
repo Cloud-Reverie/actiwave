@@ -69,7 +69,7 @@ export function useAiTranslate(id: string, lang: string, refresh: () => Promise<
   const start = async () => {
     stopped.current = false;
     setRunning(true);
-    setStatus("AI 正在翻译名字(先定下人名地名的译法)…");
+    setStatus("AI 正在翻译名字（先定下人名地名的译法）…");
     let total = 0;
     let issues = 0;
     try {
@@ -81,24 +81,24 @@ export function useAiTranslate(id: string, lang: string, refresh: () => Promise<
         if (r.remaining === 0) {
           setStatus(
             total > 0
-              ? `译完了,这次译了 ${total} 条${issues ? `,其中 ${issues} 条可能要看一眼(超长或 @ 引用对不上)` : ""}。${doneHint}`
+              ? `译完了，这次译了 ${total} 条${issues ? `，其中 ${issues} 条可能要看一眼（超长或 @ 引用对不上）` : ""}。${doneHint}`
               : "都译好了。",
           );
           break;
         }
         if (r.translated === 0) {
-          setStatus(`还有 ${r.remaining} 条 AI 没译出来,再点一次试试。`);
+          setStatus(`还有 ${r.remaining} 条 AI 没译出来，再点一次试试。`);
           break;
         }
         if (stopped.current) {
-          setStatus(`已停下:这次译了 ${total} 条,还剩 ${r.remaining} 条,下次接着译。`);
+          setStatus(`已停下：这次译了 ${total} 条，还剩 ${r.remaining} 条，下次接着译。`);
           break;
         }
-        setStatus(`AI 正在翻译正文:这次已译 ${total} 条,还剩 ${r.remaining} 条…`);
+        setStatus(`AI 正在翻译正文：这次已译 ${total} 条，还剩 ${r.remaining} 条…`);
       }
     } catch (err) {
       await refresh();
-      setStatus(`${(err as Error).message || "AI 翻译失败"}${total ? `(这次已译的 ${total} 条已存下)` : ""}`);
+      setStatus(`${(err as Error).message || "AI 翻译失败"}${total ? `（这次已译的 ${total} 条已存下）` : ""}`);
     } finally {
       setRunning(false);
     }
@@ -208,7 +208,7 @@ export function voiceState(u: Pick<LocalizationUnitView, "voice">): VoiceState {
 export function voiceBlock(u: LocalizationUnitView, view: Pick<LocalizationView, "voices" | "speakers" | "lang">): string | null {
   if (!u.speaker) return "不是台词";
   if (!u.value) return "先译好这句";
-  if (!u.who) return `「${u.speaker.replace(/^@/, "")}」不是设定集里的人物,没有音色`;
+  if (!u.who) return `「${u.speaker.replace(/^@/, "")}」不是设定集里的人物，没有音色`;
   if (!view.voices[u.who]) {
     const name = view.speakers.find((s) => s.who === u.who)?.name ?? u.speaker.replace(/^@/, "");
     return `先在「配音」一节给「${name}」选${langName(view.lang)}音色`;
@@ -351,7 +351,7 @@ export function planCsvImport(view: LocalizationView, rows: string[][]): CsvImpo
   const keyCol = col("key");
   const valueCol = col("译文");
   const sourceCol = col("原文");
-  if (keyCol < 0 || valueCol < 0) return { error: "表头里要有 key 和「译文」两列(用「导出表格」导出的文件就有)" };
+  if (keyCol < 0 || valueCol < 0) return { error: "表头里要有 key 和「译文」两列（用「导出表格」导出的文件就有）" };
   const unitOf = new Map(view.units.map((u) => [u.key, u]));
   const plan: CsvImportPlan = { entries: [], changed: 0, unknown: 0, same: 0 };
   const seen = new Set<string>();

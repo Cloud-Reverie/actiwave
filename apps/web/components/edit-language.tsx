@@ -66,10 +66,10 @@ export function EditLangSwitch({ edit, blocked }: { edit: EditLang; blocked?: st
               className={on ? "active" : ""}
               aria-pressed={on}
               disabled={disabled}
-              title={disabled ? (blocked ?? undefined) : l ? `在原位置改${langName(l)}译文,结构类字段只读` : "改原文与结构"}
+              title={disabled ? (blocked ?? undefined) : l ? `在原位置改${langName(l)}译文，结构类字段只读` : "改原文与结构"}
               onClick={() => edit.setLang(l)}
             >
-              {l ? langName(l) : `${langName(edit.source)}(原文)`}
+              {l ? langName(l) : `${langName(edit.source)}（原文）`}
             </button>
           );
         })}

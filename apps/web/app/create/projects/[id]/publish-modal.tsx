@@ -30,9 +30,9 @@ import { EN, displayTranslation, langName, publishedLanguages, useLocalization }
 import { l10nKey } from "@actiwave/dsl";
 
 const VISIBILITY_LABELS: Record<ProjectDetail["visibility"], string> = {
-  private: "私有(仅作者)",
-  unlisted: "链接可见(直链可玩,不进列表)",
-  public: "公开(进消费端首页)",
+  private: "私有（仅作者）",
+  unlisted: "链接可见（直链可玩，不进列表）",
+  public: "公开（进消费端首页）",
 };
 
 /** 发布成功提示里的「现在谁能玩到」 */
@@ -266,7 +266,7 @@ export function PublishPanel({
         <div className="graph-panel">
           <p className="graph-panel-hint">
             {detailQuery.error
-              ? `加载失败:${(detailQuery.error as Error).message}`
+              ? `加载失败：${(detailQuery.error as Error).message}`
               : "加载作品信息…"}
           </p>
         </div>
@@ -302,7 +302,7 @@ export function PublishPanel({
               <figcaption>
                 玩家看到的标题画面 · {project.theme?.name ?? "默认"}
                 <small>
-                  {showEn && hiddenLangs.includes(EN) ? "英文版还没对玩家开放,这里只是预览;玩家暂时看不到" : "主题在下次发布后对玩家生效"}
+                  {showEn && hiddenLangs.includes(EN) ? "英文版还没对玩家开放，这里只是预览；玩家暂时看不到" : "主题在下次发布后对玩家生效"}
                 </small>
                 {hasEn ? (
                   <span className="style-segment publish-preview-lang" role="group" aria-label="预览语言">
@@ -337,7 +337,7 @@ export function PublishPanel({
         />
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
-          封面(从项目图片资产选;未选时播放器用首个场景图或渐变底)
+          封面（从项目图片资产选；未选时播放器用首个场景图或渐变底）
         </label>
         <div className="cover-grid">
           <button
@@ -370,7 +370,7 @@ export function PublishPanel({
         </div>
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
-          标题图(可选;作品名的位图字,透明底 PNG。选了以后标题画面画这张图,不再写标题文字)
+          标题图（可选；作品名的位图字，透明底 PNG。选了以后标题画面画这张图，不再写标题文字）
         </label>
         <div className="cover-grid">
           <button
@@ -411,14 +411,14 @@ export function PublishPanel({
         />
 
         <label className="graph-panel-hint" style={{ marginTop: 14 }}>
-          版本更新说明(可选)
+          版本更新说明（可选）
         </label>
         <input
           className="graph-panel-textarea"
           style={{ height: 38 }}
           value={changelog}
           maxLength={2000}
-          placeholder="如:第二幕视角线补完"
+          placeholder="如：第二幕视角线补完"
           onChange={(e) => setChangelog(e.target.value)}
         />
 
@@ -450,7 +450,7 @@ export function PublishPanel({
             <span className="celebrate-title">发布成功</span>
             <span className="celebrate-sub">
               v{publish.data.version} 已上线
-              {publishedWith.length ? `(${publishedWith.map(langName).join("、")})` : ""}
+              {publishedWith.length ? `（${publishedWith.map(langName).join("、")}）` : ""}
               ，{VISIBILITY_DONE[project.visibility]}。之后再改草稿不会影响这个版本，改好了再发布一次就是新版本；新版本的玩家存档和旧版本分开。
             </span>
             <span className="celebrate-actions">
@@ -488,7 +488,7 @@ export function PublishPanel({
                 publish.mutate(changelog.trim() || undefined, { onSettled: () => setConfirming(null) });
               } else {
                 offline.mutate(undefined, {
-                  onSuccess: () => setMetaMsg("已下线:玩家暂时玩不到了,版本都还在,随时可以重新发布。"),
+                  onSuccess: () => setMetaMsg("已下线：玩家暂时玩不到了，版本都还在，随时可以重新发布。"),
                   onSettled: () => setConfirming(null),
                 });
               }
@@ -517,7 +517,7 @@ export function PublishPanel({
           </div>
         )}
         <p className="graph-panel-hint" style={{ marginTop: 10 }}>
-          发布即快照:此后编辑不影响已发布版本;再次发布生成新版本。
+          发布即快照：此后编辑不影响已发布版本；再次发布生成新版本。
         </p>
 
         <ExportSection id={id} project={project} />
@@ -553,10 +553,10 @@ function ChapterCheck({ id, project, open }: { id: string; project: ProjectDetai
   });
   if (chapters.length === 0) return null;
   if (isLoading) return <p className="graph-panel-hint">正在检查章节…</p>;
-  if (!data || data.length === 0) return <p className="graph-panel-hint">章节:{chapters.length} 章,走得到的分镜都已分章。</p>;
+  if (!data || data.length === 0) return <p className="graph-panel-hint">章节：{chapters.length} 章，走得到的分镜都已分章。</p>;
   return (
     <div className="chapters-loose publish-chapter-check" role="alert">
-      <span>{data.length} 个分镜还没分章,发布前要分好:</span>
+      <span>{data.length} 个分镜还没分章，发布前要分好：</span>
       <ul>
         {data.slice(0, 8).map((x) => (
           <li key={`${x.slug}:${x.nodeId}`}>
@@ -571,9 +571,9 @@ function ChapterCheck({ id, project, open }: { id: string; project: ProjectDetai
 }
 
 const SPOILER_LABELS: Record<ProjectDetail["gallery"]["spoiler"], string> = {
-  hidden: "全隐藏:没走到的幕与结局只显示剪影和「？」",
-  names: "只显示名称:没走到的幕显示剪影和名称",
-  open: "全公开:所有画面与名称都可见",
+  hidden: "全隐藏：没走到的幕与结局只显示剪影和「？」",
+  names: "只显示名称：没走到的幕显示剪影和名称",
+  open: "全公开：所有画面与名称都可见",
 };
 
 /** 剧情回廊(ADR-053):开关与剧透档位;重新发布后对玩家生效 */
@@ -621,7 +621,7 @@ function GallerySettings({
 /** 电脑端导出(ADR-034 构建域 + ADR-047 通用壳):每个平台入队 → 轮询 → 下载链接;Mac 与 Windows 可并行。 */
 const EXPORT_PLATFORMS = [
   { target: "macos-app", label: "Mac 应用", file: ".app.zip" },
-  { target: "windows-app", label: "Windows 应用", file: ".zip(解压后运行 exe)" },
+  { target: "windows-app", label: "Windows 应用", file: ".zip（解压后运行 exe）" },
 ] as const;
 
 function ExportSection({
@@ -682,14 +682,14 @@ function ExportStatus({ job }: { job: ExportJob }) {
   if (job.status === "pending" || job.status === "running") {
     return (
       <span className="graph-panel-hint">
-        v{job.version} 构建中…(可在任务队列查看进度)
+        v{job.version} 构建中…（可在任务队列查看进度）
       </span>
     );
   }
   if (job.status === "failed") {
     return (
       <span className="form-error">
-        v{job.version} 导出失败:{job.error ?? "未知原因"}
+        v{job.version} 导出失败：{job.error ?? "未知原因"}
       </span>
     );
   }
@@ -706,8 +706,8 @@ function ExportStatus({ job }: { job: ExportJob }) {
       {mb}
       <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>
         {job.target === "windows-app"
-          ? "未签名:Windows 可能提示「已保护你的电脑」,点「更多信息 → 仍要运行」"
-          : "ad-hoc 签名:首次打开需右键 → 打开(或在终端 xattr -cr 清除隔离)"}
+          ? "未签名：Windows 可能提示「已保护你的电脑」，点「更多信息 → 仍要运行」"
+          : "ad-hoc 签名：首次打开需右键 → 打开（或在终端 xattr -cr 清除隔离）"}
       </span>
     </span>
   );

@@ -8,6 +8,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { isImmersivePath } from "@/lib/immersive";
 import { tokenStore, useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
+import { useLogout } from "@/lib/logout";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
 const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
@@ -71,6 +72,7 @@ export function SiteHeader() {
       document.removeEventListener("keydown", esc);
     };
   }, [menuOpen]);
+  const logout = useLogout();
   const token = useToken();
   const me = useMe(typeof token === "string");
   const canAdmin = useCan("/admin", typeof token === "string");
@@ -162,6 +164,17 @@ export function SiteHeader() {
               <Link role="menuitem" href="/account">
                 账号设置
               </Link>
+              <button
+                type="button"
+                role="menuitem"
+                className="dropdown-logout"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
+                }}
+              >
+                退出登录
+              </button>
             </div>
           </div>
         ) : me.isError ? (

@@ -8,7 +8,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "凌波 ActiWave · AI原生互动影游创作平台",
   description:
-    "凌波逐浪,梦起千章。Act on waves, where stories rise. AI原生互动影游创作平台。",
+    "凌波逐浪，梦起千章。Act on waves, where stories rise. AI原生互动影游创作平台。",
   icons: {
     icon: [
       { url: "/brand/favicon.svg", type: "image/svg+xml" },

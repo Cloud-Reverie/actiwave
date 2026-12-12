@@ -127,7 +127,7 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
             <span>
               <strong>已选「{picked.name}」</strong>
               <small>
-                {picked.kind === "video" ? "点亮起的分镜画面或拍,设为该拍视频" : "点亮起的槽位放入,会先确认再替换"}
+                {picked.kind === "video" ? "点亮起的分镜画面或拍，设为该拍视频" : "点亮起的槽位放入，会先确认再替换"}
               </small>
             </span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => pickAsset(null)}>
@@ -148,7 +148,7 @@ export function AssetDock({ projectId, surface }: { projectId: string; surface: 
             type="button"
             className="asset-dock-tab"
             onClick={() => toggle(true)}
-            title="打开资产栏:上传素材,拖到槽位或分镜上使用"
+            title="打开资产栏：上传素材，拖到槽位或分镜上使用"
           >
             资产
           </button>
@@ -246,8 +246,8 @@ function AssetDockBody({ projectId, onClose }: { projectId: string; onClose: () 
         {uploader.dragging
           ? "松开即可上传"
           : picked
-            ? `已选「${picked.name}」:点亮起的${picked.kind === "video" ? "分镜画面或拍" : "槽位"}放入,Esc 取消。`
-            : "拖到实体卡槽位(图片)或分镜画面、拍列表(视频);触屏可先点卡片,再点目标。"}
+            ? `已选「${picked.name}」：点亮起的${picked.kind === "video" ? "分镜画面或拍" : "槽位"}放入，Esc 取消。`
+            : "拖到实体卡槽位（图片）或分镜画面、拍列表（视频）；触屏可先点卡片，再点目标。"}
       </p>
       {(uploader.error || error) && (
         <p className="form-error">

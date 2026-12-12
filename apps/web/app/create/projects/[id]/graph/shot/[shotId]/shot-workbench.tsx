@@ -326,8 +326,8 @@ export function ShotWorkbench({
                 : videoDrop.over
                   ? "松开即可设为本拍视频"
                   : videoDrop.armed
-                    ? "点画面或左侧的拍,即可设为该拍视频"
-                  : "可上传 MP4(H.264 编码,80MB 以内),也可把视频文件或资产栏里的视频拖到画面上;保存草稿后生效。"}
+                    ? "点画面或左侧的拍，即可设为该拍视频"
+                  : "可上传 MP4(H.264 编码，80MB 以内），也可把视频文件或资产栏里的视频拖到画面上；保存草稿后生效。"}
             </p>
           )}
           {assets.isError && (
@@ -345,8 +345,8 @@ export function ShotWorkbench({
           {tr ? (
             <>
               <h3 className="inplace-title">这一拍玩家看到、听到的文字 · {langName(tr.lang)}</h3>
-              <TranslationRows desk={tr} units={beatUnits} empty={<p className="hint">这一拍没有玩家看得到的文字(有对白时情节描述只给创作用)。</p>} />
-              <h3 className="inplace-title">结构(只读,切回{langName(sourceLang)}再改)</h3>
+              <TranslationRows desk={tr} units={beatUnits} empty={<p className="hint">这一拍没有玩家看得到的文字（有对白时情节描述只给创作用）。</p>} />
+              <h3 className="inplace-title">结构（只读，切回{langName(sourceLang)}再改）</h3>
             </>
           ) : null}
           <dl className={tr ? "beat-fields readonly" : "beat-fields"}>
@@ -473,7 +473,7 @@ export function ShotWorkbench({
       </div>
       <div className="editor-status">
         <span>
-          {tr ? `正在改${langName(tr.lang)}译文,逐条保存` : dirty ? "有未保存的修改" : "草稿已保存"} · 第 {index + 1} /{" "}
+          {tr ? `正在改${langName(tr.lang)}译文，逐条保存` : dirty ? "有未保存的修改" : "草稿已保存"} · 第 {index + 1} /{" "}
           {shot.beats.length} 拍
         </span>
         {dirty && (

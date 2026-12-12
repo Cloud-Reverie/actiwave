@@ -38,22 +38,22 @@ export default function AdminReportsPage() {
   const act = async (r: AdminReport, action: "dismiss" | "takedown") => {
     setActionError(null);
     const label = action === "takedown" ? `下架《${r.projectTitle}》` : "驳回该举报";
-    const note = window.prompt(`${label}:可填写处理说明(可留空)`, "");
+    const note = window.prompt(`${label}：可填写处理说明（可留空）`, "");
     if (note === null) return;
     try {
       await handle.mutateAsync({ id: r.id, action, note: note.trim() || undefined });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "处理失败,请重试");
+      setActionError(err instanceof Error ? err.message : "处理失败，请重试");
     }
   };
 
   const unlock = async (r: AdminReport) => {
-    if (!window.confirm(`解除《${r.projectTitle}》的管理员下架?作者之后可以重新发布。`)) return;
+    if (!window.confirm(`解除《${r.projectTitle}》的管理员下架？作者之后可以重新发布。`)) return;
     setActionError(null);
     try {
       await release.mutateAsync(r.projectId);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "解除失败,请重试");
+      setActionError(err instanceof Error ? err.message : "解除失败，请重试");
     }
   };
 
@@ -108,7 +108,7 @@ export default function AdminReportsPage() {
     },
   ];
 
-  const error = [isError ? "举报列表加载失败,请刷新重试" : null, actionError].filter(Boolean).join("; ");
+  const error = [isError ? "举报列表加载失败，请刷新重试" : null, actionError].filter(Boolean).join("; ");
 
   return (
     <ListView

@@ -90,7 +90,7 @@ export default function MyProjectsPage() {
   };
   const actions = (p: ProjectSummary) => (
     <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
-      <Link className="row-action" href={`/create/projects/${p.id}/overview`}>
+      <Link className="row-action primary" href={`/create/projects/${p.id}/overview`}>
         继续创作
       </Link>
       <Link className="row-action" href={`/create/projects/${p.id}/play`}>

@@ -394,3 +394,23 @@ body {
 .site-footer a {
   color: inherit;
 }
+
+.user-dropdown .dropdown-logout {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.user-dropdown .dropdown-logout:hover {
+  background: var(--bg-island-2);
+  color: var(--danger);
+}

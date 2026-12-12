@@ -469,3 +469,19 @@
 .conflict-review button {
   margin: 6px 12px 6px 0;
 }
+
+/* 「下一步」灰着时说明还差什么(UI 巡检 2026-12) */
+.wz-need {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.wz-blank-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wz-blank-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}

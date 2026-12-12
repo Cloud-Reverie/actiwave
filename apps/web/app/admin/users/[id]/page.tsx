@@ -11,10 +11,10 @@ function describeError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 404) return "用户不存在";
     if (err.status === 403) return "无权查看该用户";
-    if (err.status === 0) return "网络异常,服务可能正在重启,请稍后重试";
-    return `加载失败(${err.status}),请重试`;
+    if (err.status === 0) return "网络异常，服务可能正在重启，请稍后重试";
+    return `加载失败（${err.status}），请重试`;
   }
-  return "加载失败,请重试";
+  return "加载失败，请重试";
 }
 
 /** 管理端 · 编辑用户:URL /admin/users/:id,查看与修改同一张卡片(权限由 layout 守卫) */

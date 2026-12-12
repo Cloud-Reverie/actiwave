@@ -45,10 +45,14 @@ function ListPager({
     page !== undefined &&
     pageSize !== undefined &&
     onPageChange !== undefined;
-  if (!showPager && !footer) return null;
   const totalPages = showPager
     ? Math.max(1, Math.ceil((total ?? 0) / (pageSize ?? 1)))
     : 1;
+  // 不管每页几条都只有一页时,分页条没有用,不显示(UI 巡检 2026-12)
+  const singlePage =
+    showPager && totalPages <= 1 && (total ?? 0) <= Math.min(pageSize, ...(pageSizeOptions ?? []));
+  if ((!showPager || singlePage) && !footer) return null;
+  if (singlePage) return <div className="list-pager">{footer}</div>;
   return (
     <div className="list-pager">
       {showPager ? (

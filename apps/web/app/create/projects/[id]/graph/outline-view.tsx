@@ -185,7 +185,7 @@ export function OutlineView({
       {ending.map((n) => card(n, null))}
       {orphan.length > 0 && (
         <>
-          <h3 className="outline-group">未接入(从开始走不到)</h3>
+          <h3 className="outline-group">未接入（从开始走不到）</h3>
           {orphan.map((n) => card(n, null))}
         </>
       )}
