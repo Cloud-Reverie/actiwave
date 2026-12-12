@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { isImmersivePath } from "@/lib/immersive";
+import { NavIcon } from "./nav-icons";
 import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { SidebarShell } from "./sidebar-shell";
@@ -42,21 +43,16 @@ export function SiteFrame({ children }: { children: ReactNode }) {
                   href: "/",
                   matchPrefix: "/",
                   live: true,
-                  icon: <span aria-hidden>◈</span>,
-                },
-                {
-                  label: "开始创作",
-                  href: "/create/new",
-                  matchPrefix: "/create/new",
-                  live: true,
-                  icon: <span aria-hidden>＋</span>,
+                  icon: <NavIcon name="discover" />,
+                  short: "发现",
                 },
                 {
                   label: "我的作品",
                   href: "/create/projects",
                   matchPrefix: "/create/projects",
                   live: true,
-                  icon: <span aria-hidden>▤</span>,
+                  icon: <NavIcon name="projects" />,
+                  short: "作品",
                 },
               ]}
             />

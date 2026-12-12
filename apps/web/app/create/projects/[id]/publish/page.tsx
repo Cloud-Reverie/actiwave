@@ -3,6 +3,7 @@ import { use } from "react";
 import Link from "next/link";
 import { PublishPanel } from "../publish-modal";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 export default function PublishPage({
   params,
 }: {
@@ -13,8 +14,8 @@ export default function PublishPage({
     <main className="page publish-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">FROM WAVES TO STORIES</div>
-          <h1>让故事，与世界相遇。</h1>
+          <WorkEyebrow projectId={id} />
+          <h1>发布作品</h1>
           <p>每一次发布都留下一份独立版本，草稿可以继续生长。</p>
         </div>
         <Link

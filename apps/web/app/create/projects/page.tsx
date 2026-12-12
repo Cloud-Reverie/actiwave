@@ -21,12 +21,9 @@ import { FilterDisclosure } from "@/components/filter-disclosure";
 import { Select } from "@/components/select";
 import { Modal } from "@/components/modal";
 import { ImportScriptButton } from "@/components/script-io";
-const VISIBILITY_LABELS = {
-  private: "私有",
-  unlisted: "链接可见",
-  public: "公开",
-};
-const STATUS_LABELS = { draft: "草稿", published: "已发布", offline: "已下线" };
+import { WORK_STATUS_LABELS, WORK_VISIBILITY_LABELS, visibilityText } from "@/lib/work-status";
+const VISIBILITY_LABELS = WORK_VISIBILITY_LABELS;
+const STATUS_LABELS = WORK_STATUS_LABELS;
 export default function MyProjectsPage() {
   const router = useRouter(),
     qc = useQueryClient();
@@ -295,7 +292,7 @@ export default function MyProjectsPage() {
                     {STATUS_LABELS[p.status]}
                   </span>
                   <span className="proj-pill">
-                    {VISIBILITY_LABELS[p.visibility]}
+                    {visibilityText(p.status, p.visibility)}
                   </span>
                   {p.allowRemix && <span className="proj-pill">可改编</span>}
                 </p>
@@ -334,7 +331,7 @@ export default function MyProjectsPage() {
             {
               key: "visibility",
               header: "可见范围",
-              render: (p) => VISIBILITY_LABELS[p.visibility],
+              render: (p) => visibilityText(p.status, p.visibility),
             },
             {
               key: "updated",

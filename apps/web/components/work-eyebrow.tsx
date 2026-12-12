@@ -1,32 +1,28 @@
 "use client";
 
 /**
- * 氛围档页面的作品眉标（替代原来的封面横幅）：主题三色点 + 作品名 · 主题名，平台层浅色排版。
- * 作品没有主题（凌波）时显示页面自己的英文眉标。
+ * 作品内页面的眉标:作品名(+ 主题三色点与主题名)。
+ * 页头统一成「眉标 = 作品名,大标题 = 页面名,一行说明」(UI 巡检 2026-12),
+ * 画布类页面(作品结构、剧情分支)用自己的紧凑顶栏,不用这个。
  */
 import { useCreatorProject } from "@actiwave/api/react";
 
-export function WorkEyebrow({
-  projectId,
-  fallback,
-  showTitle = true,
-}: {
-  projectId: string;
-  fallback: string;
-  showTitle?: boolean;
-}) {
+export function WorkEyebrow({ projectId }: { projectId: string }) {
   const { data: project } = useCreatorProject(projectId);
-  const theme = project?.theme;
-  if (!project || !theme) return <div className="eyebrow">{fallback}</div>;
+  // 加载前占住一行高度,避免标题跳动
+  if (!project) return <div className="eyebrow work-eyebrow" aria-hidden>&nbsp;</div>;
+  const theme = project.theme;
   return (
     <div className="eyebrow work-eyebrow">
-      <span className="work-eyebrow-swatches" aria-hidden>
-        {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
-          <i key={i} style={{ background: c }} />
-        ))}
-      </span>
-      {showTitle && <span className="work-eyebrow-title">{project.title}</span>}
-      <span>主题 · {theme.name}</span>
+      {theme && (
+        <span className="work-eyebrow-swatches" aria-hidden>
+          {[theme.palette.primary, theme.palette.exit, theme.palette.accent].map((c, i) => (
+            <i key={i} style={{ background: c }} />
+          ))}
+        </span>
+      )}
+      <span className="work-eyebrow-title">{project.title}</span>
+      {theme && <span>主题 · {theme.name}</span>}
     </div>
   );
 }

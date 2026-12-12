@@ -933,7 +933,7 @@
   }
 }
 
-/* ---------- 作品眉标（氛围档：概览、人物与场景；替代原封面横幅） ---------- */
+/* ---------- 作品眉标（作品内页面页头：作品名 + 主题） ---------- */
 
 .work-eyebrow {
   display: flex;
@@ -957,9 +957,10 @@
 .work-eyebrow-title {
   color: var(--ink);
   font-family: var(--font-title, inherit);
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
-.work-eyebrow-title::after {
+.work-eyebrow-title:not(:last-child)::after {
   content: "·";
   margin-left: 8px;
   color: var(--ink-faint);

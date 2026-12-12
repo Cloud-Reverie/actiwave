@@ -6,6 +6,7 @@ import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
 import { ExportScriptButton, ImportScriptButton } from "@/components/script-io";
+import { WORK_STATUS_LABELS, visibilityText } from "@/lib/work-status";
 export default function ProjectOverviewPage({
   params,
 }: {
@@ -35,8 +36,8 @@ export default function ProjectOverviewPage({
     <main className="page overview-page">
       <div className="page-heading">
         <div>
-          <WorkEyebrow projectId={id} fallback="YOUR STORY, TAKING SHAPE" showTitle={false} />
-          <h1>{p.title}</h1>
+          <WorkEyebrow projectId={id} />
+          <h1>作品概览</h1>
           <p>{p.synopsis || "每一个故事，都从一个念头开始。"}</p>
         </div>
         <div className="overview-actions">
@@ -61,18 +62,10 @@ export default function ProjectOverviewPage({
           )}
           <div className="overview-cover-info">
             <span className={`proj-pill s-${p.status}`}>
-              {
-                { draft: "创作中", published: "已发布", offline: "已下线" }[
-                  p.status
-                ]
-              }
+              {WORK_STATUS_LABELS[p.status]}
             </span>
             <span>
-              {
-                { private: "仅自己可见", unlisted: "链接可见", public: "公开" }[
-                  p.visibility
-                ]
-              }
+              {visibilityText(p.status, p.visibility)}
             </span>
             <Link href={`${base}/publish`}>编辑封面 →</Link>
           </div>

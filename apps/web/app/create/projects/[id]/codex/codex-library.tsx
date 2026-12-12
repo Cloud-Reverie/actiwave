@@ -84,7 +84,7 @@ export function CodexLibrary({
     <div className="codex-library">
       <div className="editor-page-heading">
         <div>
-          <WorkEyebrow projectId={id} fallback="THE PEOPLE & PLACES OF YOUR STORY" />
+          <WorkEyebrow projectId={id} />
           <h1>人物与场景</h1>
           <p>给故事中的每一次相遇，留下清晰的轮廓。</p>
         </div>

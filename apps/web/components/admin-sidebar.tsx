@@ -50,15 +50,15 @@ export function AdminSidebar() {
     <SidebarShell
       areaName="平台管理"
       items={[
-        { label: "用户管理", href: "/admin/users", matchPrefix: "/admin/users", live: true, icon: ICONS.users },
-        { label: "角色管理", href: "/admin/roles", matchPrefix: "/admin/roles", live: true, icon: ICONS.roles },
-        { label: "模型管理", href: "/admin/llm", matchPrefix: "/admin/llm", live: true, icon: ICONS.llm },
-        { label: "Skill 管理", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.llm },
-        { label: "路由管理", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.llm },
-        { label: "用量流水", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.llm },
-        { label: "服务监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
-        { label: "举报处理", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },
-        { label: "运营工具", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
+        { label: "用户管理", short: "用户", href: "/admin/users", matchPrefix: "/admin/users", live: true, icon: ICONS.users },
+        { label: "角色管理", short: "角色", href: "/admin/roles", matchPrefix: "/admin/roles", live: true, icon: ICONS.roles },
+        { label: "模型管理", short: "模型", href: "/admin/llm", matchPrefix: "/admin/llm", live: true, icon: ICONS.llm },
+        { label: "Skill 管理", short: "技能", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.llm },
+        { label: "路由管理", short: "路由", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.llm },
+        { label: "用量流水", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.llm },
+        { label: "服务监控", short: "监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
+        { label: "举报处理", short: "举报", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },
+        { label: "运营工具", short: "运营", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },
       ]}
     />
   );

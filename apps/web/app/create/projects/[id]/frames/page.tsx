@@ -8,11 +8,12 @@
  */
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
-import { useCreatorAssetBatch, useCreatorFrameWall, useCreatorPickFrame, useCreatorProject } from "@actiwave/api/react";
+import { useCreatorAssetBatch, useCreatorFrameWall, useCreatorPickFrame } from "@actiwave/api/react";
 import type { FrameWallAsset, FrameWallItem } from "@actiwave/api";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 
 type Filter = "all" | "no-frame" | "pick" | "review" | "video-busy" | "video-done" | "failed";
 
@@ -56,7 +57,6 @@ const FRAME_PRICE_YUAN = 0.025;
 
 export default function FrameWallPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { data: project } = useCreatorProject(id);
   const wall = useCreatorFrameWall(id);
   const batch = useCreatorAssetBatch(id);
   const pick = useCreatorPickFrame(id);
@@ -147,8 +147,8 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
     <main className="page frame-wall-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">FRAMES BEFORE FOOTAGE</div>
-          <h1>首帧墙{project ? ` · ${project.title}` : ""}</h1>
+          <WorkEyebrow projectId={id} />
+          <h1>首帧墙</h1>
           <p>先把每一拍的首帧铺开审一遍,满意的再放行生成视频,废片在首帧阶段就拦下。</p>
         </div>
       </div>

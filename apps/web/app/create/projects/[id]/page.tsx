@@ -44,6 +44,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStackNav } from "@/components/canvas-stack";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
+import { WORK_STATUS_LABELS } from "@/lib/work-status";
 import { Loading } from "@/components/loading";
 import { SideSheet } from "@/components/side-sheet";
 import {
@@ -109,10 +110,7 @@ const FIT_PADDING = { top: "112px", bottom: "76px", x: "40px" } as const;
 
 const TYPE_LABELS: Record<string, string> = { number: "数值", boolean: "开关", string: "文本" };
 
-const STATUS_LABELS: Record<string, string> = {
-  draft: "草稿",
-  published: "已发布",
-};
+const STATUS_LABELS: Record<string, string> = WORK_STATUS_LABELS;
 
 function draftOf(p: {
   status: string;
