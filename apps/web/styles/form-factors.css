@@ -33,10 +33,6 @@
   .site-frame:is([data-area="create"], [data-area="admin"]) .site-content {
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* 侧栏展开时也不放邀请卡,把高度留给导航 */
-  .sidebar-invite {
-    display: none;
-  }
 }
 
 /* ---------- 手机横屏 ---------- */

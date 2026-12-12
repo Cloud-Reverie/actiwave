@@ -5,11 +5,11 @@
  */
 import { use, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useCreatorProject } from "@actiwave/api/react";
 import { varKeyOf, type VarValue } from "@actiwave/dsl";
 import type { PathOutcome, PathReport } from "@actiwave/runtime-core";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 import { usePathReport } from "@/lib/path-report";
 
 const OUTCOME_LABEL: Record<PathOutcome, string> = {
@@ -38,7 +38,6 @@ const fmt = (v: VarValue | undefined) => (v === undefined ? "—" : typeof v ===
 export default function PathTablePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const base = `/create/projects/${id}`;
-  const { data: project } = useCreatorProject(id);
   const { playdata, run, refresh } = usePathReport(id);
   const [filter, setFilter] = useState<PathOutcome | "all">("all");
 
@@ -66,8 +65,8 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
   const heading = (
     <div className="page-heading">
       <div>
-        <div className="eyebrow">EVERY ROUTE, BEFORE PLAYERS FIND THEM</div>
-        <h1>路径表{project ? ` · ${project.title}` : ""}</h1>
+        <WorkEyebrow projectId={id} />
+        <h1>路径表</h1>
         <p>按当前草稿穷举玩家的全部选法,看每条路最后的变量和结局,找出走不到的结局和永远不成立的条件。</p>
       </div>
     </div>

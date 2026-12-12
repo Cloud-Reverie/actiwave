@@ -197,18 +197,6 @@ p {
   color: var(--ink-faint);
   font-size: 10px;
 }
-.sidebar-invite {
-  margin-top: auto;
-  padding: 16px 12px;
-  border: 1px solid var(--mist-line);
-  border-radius: 12px;
-  background: linear-gradient(130deg, var(--mist-blue), var(--mist-violet));
-  font-size: 12px;
-  color: var(--mist-ink-slate);
-}
-.sidebar-invite p {
-  margin: 7px 0 12px;
-}
 .admin-main {
   flex: 1;
   min-width: 0;
@@ -578,4 +566,20 @@ a {
   max-width: none;
   margin: var(--page-y) var(--page-x);
   align-self: stretch;
+}
+
+/* 收成图标栏:图标下面放两字简称,不用悬停也认得出(UI 巡检 2026-12-12) */
+.admin-sidebar.collapsed {
+  width: 72px;
+}
+.admin-sidebar.collapsed .admin-menu-item {
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 0 6px;
+}
+.menu-short {
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }

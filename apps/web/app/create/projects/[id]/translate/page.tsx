@@ -13,6 +13,7 @@ import type { LocalizationView, ProjectDetail } from "@actiwave/api";
 import { CONTENT_LANGS } from "@actiwave/dsl";
 import { Loading } from "@/components/loading";
 import { ProjectNavigation } from "@/components/project-navigation";
+import { WorkEyebrow } from "@/components/work-eyebrow";
 import {
   aiTodoCount,
   downloadText,
@@ -57,8 +58,8 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   const heading = (
     <div className="page-heading">
       <div>
-        <div className="eyebrow">ONE STORY, EVERY LANGUAGE</div>
-        <h1>翻译{project ? ` · ${project.title}` : ""}</h1>
+        <WorkEyebrow projectId={id} />
+        <h1>翻译</h1>
         <p>左边原文,右边译文。AI 译的先标「AI 未校对」,看过没问题点「确认」;原文改过的会标出改了哪里。</p>
       </div>
       <Link className="btn btn-secondary" href={`/create/projects/${id}/play`}>

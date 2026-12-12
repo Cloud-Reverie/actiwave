@@ -14,6 +14,8 @@ export interface SidebarItem {
   matchPrefix: string;
   live: boolean;
   icon: ReactNode;
+  /** 收成图标栏时图标下面的两字简称;缺省取 label 前两个字 */
+  short?: string;
   /** 用户表现出要去这一项(移上、聚焦、按下)时调用,用来预取目标页的数据 */
   onIntent?: () => void;
 }
@@ -130,7 +132,11 @@ export function SidebarShell({
         title={item.label}
       >
         {item.icon}
-        {!compact && <span className="menu-label">{item.label}</span>}
+        {compact ? (
+          <span className="menu-short">{item.short ?? item.label.slice(0, 2)}</span>
+        ) : (
+          <span className="menu-label">{item.label}</span>
+        )}
       </Link>
     ) : (
       <span
@@ -139,7 +145,9 @@ export function SidebarShell({
         title={`${item.label} · 规划中`}
       >
         {item.icon}
-        {!compact && (
+        {compact ? (
+          <span className="menu-short">{item.short ?? item.label.slice(0, 2)}</span>
+        ) : (
           <>
             <span className="menu-label">{item.label}</span>
             <span className="soon">规划中</span>
@@ -202,15 +210,6 @@ export function SidebarShell({
             {!compact && <span className="nav-label">当前作品</span>}
             {secondaryItems.map(render)}
           </nav>
-        )}
-        {!compact && !pathname.startsWith("/admin") && (
-          <div className="sidebar-invite">
-            <strong>让灵感，开始起浪。</strong>
-            <p>从一个念头，到可以亲自走进的故事。</p>
-            <Link className="btn btn-primary btn-sm" href="/create/new">
-              开始创作 →
-            </Link>
-          </div>
         )}
       </aside>
     </>

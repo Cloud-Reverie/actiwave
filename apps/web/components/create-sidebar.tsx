@@ -3,80 +3,10 @@
 import { usePathname } from "next/navigation";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
+import { NavIcon } from "./nav-icons";
 import { SidebarShell } from "./sidebar-shell";
 
 /** 创作端侧边栏:配置即用(壳在 sidebar-shell.tsx) */
-
-const ICONS = {
-  projects: (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="3.5" y="5" width="17" height="14" rx="2" />
-      <path d="M3.5 9.5h17" />
-      <path d="M7 14.5h6M7 16.8h3.5" />
-    </svg>
-  ),
-  assets: (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M4 16.5V8.2c0-.7.4-1.3 1-1.6l6.5-3.4 6.5 3.4c.6.3 1 .9 1 1.6v8.3" />
-      <path d="M4 16.5 12 20l8-3.5" />
-      <circle cx="12" cy="11" r="2.2" />
-    </svg>
-  ),
-  codex: (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M5 4.5h11.5a2 2 0 0 1 2 2V19.5H7a2 2 0 0 1-2-2V4.5Z" />
-      <path d="M5 17.5a2 2 0 0 1 2-2h11.5" />
-      <path d="M9 8.5h5M9 11h3.5" />
-    </svg>
-  ),
-  tasks: (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M4.5 6.5h9M4.5 12h9M4.5 17.5h6" />
-      <circle cx="17.5" cy="15.5" r="4" />
-      <path d="M17.5 13.7v1.8l1.3.9" />
-    </svg>
-  ),
-};
 
 export function CreateSidebar() {
   const id = projectIdFromPath(usePathname());
@@ -93,7 +23,8 @@ export function CreateSidebar() {
                 href: `${base}/overview`,
                 matchPrefix: `${base}/overview`,
                 live: true,
-                icon: ICONS.projects,
+                icon: <NavIcon name="overview" />,
+                short: "概览",
                 onIntent: () => prefetch("overview"),
               },
               {
@@ -101,7 +32,8 @@ export function CreateSidebar() {
                 href: base,
                 matchPrefix: base,
                 live: true,
-                icon: ICONS.projects,
+                icon: <NavIcon name="structure" />,
+                short: "结构",
                 onIntent: () => prefetch("structure"),
               },
               {
@@ -109,7 +41,8 @@ export function CreateSidebar() {
                 href: `${base}/codex`,
                 matchPrefix: `${base}/codex`,
                 live: true,
-                icon: ICONS.codex,
+                icon: <NavIcon name="codex" />,
+                short: "人物",
                 onIntent: () => prefetch("codex"),
               },
               {
@@ -117,7 +50,8 @@ export function CreateSidebar() {
                 href: `${base}/graph`,
                 matchPrefix: `${base}/graph`,
                 live: true,
-                icon: ICONS.tasks,
+                icon: <NavIcon name="graph" />,
+                short: "分支",
                 onIntent: () => prefetch("graph"),
               },
               {
@@ -125,7 +59,8 @@ export function CreateSidebar() {
                 href: `${base}/frames`,
                 matchPrefix: `${base}/frames`,
                 live: true,
-                icon: ICONS.assets,
+                icon: <NavIcon name="frames" />,
+                short: "首帧",
                 onIntent: () => prefetch("frames"),
               },
               {
@@ -133,7 +68,8 @@ export function CreateSidebar() {
                 href: `${base}/paths`,
                 matchPrefix: `${base}/paths`,
                 live: true,
-                icon: ICONS.tasks,
+                icon: <NavIcon name="paths" />,
+                short: "路径",
                 onIntent: () => prefetch("paths"),
               },
               {
@@ -141,7 +77,8 @@ export function CreateSidebar() {
                 href: `${base}/translate`,
                 matchPrefix: `${base}/translate`,
                 live: true,
-                icon: ICONS.codex,
+                icon: <NavIcon name="translate" />,
+                short: "翻译",
                 onIntent: () => prefetch("translate"),
               },
               {
@@ -149,7 +86,8 @@ export function CreateSidebar() {
                 href: `${base}/publish`,
                 matchPrefix: `${base}/publish`,
                 live: true,
-                icon: ICONS.assets,
+                icon: <NavIcon name="publish" />,
+                short: "发布",
                 onIntent: () => prefetch("publish"),
               },
             ]
@@ -157,38 +95,35 @@ export function CreateSidebar() {
       }
       items={[
         {
-          label: "开始创作",
-          href: "/create/new",
-          matchPrefix: "/create/new",
-          live: true,
-          icon: <span aria-hidden>＋</span>,
-        },
-        {
           label: "我的作品",
           href: "/create/projects",
           matchPrefix: "/create/projects",
           live: true,
-          icon: ICONS.projects,
+          icon: <NavIcon name="projects" />,
+          short: "作品",
         },
         {
           label: "任务队列",
           href: "/create/tasks",
           matchPrefix: "/create/tasks",
           live: true,
-          icon: ICONS.tasks,
+          icon: <NavIcon name="tasks" />,
+          short: "任务",
         },
         {
           label: "资产库",
           href: "/create/assets",
           matchPrefix: "/create/assets",
           live: true,
-          icon: ICONS.assets,
+          icon: <NavIcon name="assets" />,
+          short: "资产",
         },
         {
           label: "设定集模板",
           matchPrefix: "/create/codex-templates",
           live: false,
-          icon: ICONS.codex,
+          icon: <NavIcon name="templates" />,
+          short: "模板",
         },
       ]}
     />
