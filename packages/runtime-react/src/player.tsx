@@ -674,7 +674,7 @@ export function ActiwavePlayer({ bundle: published, saveStorage, onExit, brandin
           cmd={view.cmd}
           onRestart={restart}
           onGallery={galleryOn ? openGallery : undefined}
-          onExit={onExit}
+          onExit={() => setScreen("title")}
           endings={endingItems}
           summary={bundle.shots[view.cmd.endingShot]?.summary}
           hint={bundle.shots[view.cmd.endingShot]?.ending?.hint}

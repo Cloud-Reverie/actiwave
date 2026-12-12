@@ -121,7 +121,7 @@ function ClassicEnd({ cmd, onRestart, onGallery, onExit, endings = [], hint, ton
           ) : null}
           {onExit ? (
             <button type="button" style={s.menuBtn} onClick={onExit}>
-              {t.back}
+              {t.toTitle}
             </button>
           ) : null}
         </div>
@@ -246,7 +246,7 @@ function SealEnd({ cmd, onRestart, onGallery, onExit, endings = [], summary, onR
           ) : null}
           {onExit ? (
             <PlayerButton state="normal" roundedStyle={s.menuBtn!} shapedStyle={s.sealBtn!} onClick={onExit}>
-              {t.back}
+              {t.toTitle}
             </PlayerButton>
           ) : null}
         </div>

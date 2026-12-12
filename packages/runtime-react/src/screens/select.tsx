@@ -26,7 +26,8 @@ function ClassicSelect({ cmd, onPick, onExit }: SelectScreenProps) {
     <div style={{ ...s.layer, ...s.selectLayer }}>
       <PageBackdrop />
       <div style={s.hud}>
-        <span style={s.hint}>{t.castHint}</span>
+        {/* 左侧留空占位,关闭按钮仍靠右;原来这里显示内部标签「选角」(UI 巡检 2026-12) */}
+        <span style={s.hint} aria-hidden />
         {onExit ? (
           <button type="button" style={s.iconBtn} title={t.exit} aria-label={t.exit} onClick={onExit}>
             <CloseGlyph />
