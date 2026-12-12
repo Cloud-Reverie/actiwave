@@ -69,8 +69,8 @@ function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
       }}
       banner={
         <p className="admin-page-hint">
-          选择作品进入它的素材目录;AI
-          生成的图经「任务队列」采纳后,会自动归到作品内的 AI 目录。
+          素材按作品分开存放。点一部作品，进去管理它的图片、视频和音频；AI
+          生成的图在「任务队列」里采纳后，会自动归到作品的 AI 目录。
         </p>
       }
       renderCard={(p) => (
@@ -93,15 +93,18 @@ function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
           <div className="proj-card-body">
             <h4 className="proj-card-title">{p.title}</h4>
             <p className="proj-card-synopsis">{p.synopsis || "暂无简介"}</p>
-            <p className="proj-card-meta">
-              <span>
-                更新于{" "}
-                {new Date(p.updatedAt).toLocaleString("zh-CN", {
-                  dateStyle: "short",
-                  timeStyle: "short",
-                })}
-              </span>
+            <p className="proj-card-meta asset-card-counts">
+              {p.assetCounts ? (
+                <>
+                  <span>图片 {p.assetCounts.image}</span>
+                  <span>视频 {p.assetCounts.video}</span>
+                  <span>音频 {p.assetCounts.audio}</span>
+                </>
+              ) : null}
             </p>
+            <div className="proj-card-actions">
+              <span className="row-action primary">管理素材 →</span>
+            </div>
           </div>
         </>
       )}
@@ -112,9 +115,9 @@ function ProjectPicker({ onPick }: { onPick: (p: ProjectSummary) => void }) {
       onCardClick={onPick}
       emptyText={
         <>
-          还没有作品;
+          还没有作品；
           <Link href="/create/projects">先去创建一个</Link>
-          ,再回来管理它的素材。
+          ，再回来管理它的素材。
         </>
       }
     />
@@ -167,7 +170,7 @@ function LibraryBrowser({
     try {
       await fn();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "操作失败,请重试");
+      setActionError(err instanceof ApiError ? err.message : "操作失败，请重试");
     }
   };
 
@@ -267,7 +270,7 @@ function LibraryBrowser({
               value={folderName}
               maxLength={40}
               autoFocus
-              placeholder={folderId ? "子目录名" : "目录名(顶层不可用 AI)"}
+              placeholder={folderId ? "子目录名" : "目录名（顶层不可用 AI）"}
               onChange={(e) => setFolderName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") submitCreateFolder();
@@ -303,8 +306,8 @@ function LibraryBrowser({
             <p>
               确定删除
               {confirmDelete.kind === "folder"
-                ? `空目录「${confirmDelete.name}」?(非空目录会被拒绝)`
-                : `「${confirmDelete.path}」?`}
+                ? `空目录「${confirmDelete.name}」？（非空目录会被拒绝）`
+                : `「${confirmDelete.path}」？`}
               {confirmDelete.kind === "file" && (
                 <span className="hint">
                   被实体卡槽位引用时会删除失败并提示引用位置。

@@ -248,9 +248,9 @@ export const varLabel = (entity: string | undefined, key: string, entityName?: E
 /** 条件的读法(结算评语、AI 草稿预览、组合守卫):trust ≥ 1、苏小小.met = true;组合写成「且」「或」「非」 */
 export function conditionText(cond: Condition, entityName?: EntityName): string {
   const sub = (c: Condition) => conditionText(c, entityName);
-  if (cond.all) return cond.all.map((c) => (c.any ? `(${sub(c)})` : sub(c))).join(" 且 ");
-  if (cond.any) return cond.any.map((c) => (c.all ? `(${sub(c)})` : sub(c))).join(" 或 ");
-  if (cond.not) return `非(${sub(cond.not)})`;
+  if (cond.all) return cond.all.map((c) => (c.any ? `（${sub(c)}）` : sub(c))).join(" 且 ");
+  if (cond.any) return cond.any.map((c) => (c.all ? `（${sub(c)}）` : sub(c))).join(" 或 ");
+  if (cond.not) return `非（${sub(cond.not)}）`;
   return `${varLabel(cond.entity, cond.var ?? "?", entityName)} ${OP_TEXT[cond.op ?? "eq"] ?? cond.op} ${String(cond.value)}`;
 }
 

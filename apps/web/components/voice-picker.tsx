@@ -30,7 +30,7 @@ export async function waitAudioUrl(projectId: string, assetId: string, timeoutMs
     if (st.status === "ready" && st.url) return st.url;
     if (st.status === "failed") throw new Error(typeof st.meta?.error === "string" ? st.meta.error : "合成失败");
   }
-  throw new Error("合成超时,可稍后在任务队列查看");
+  throw new Error("合成超时，可稍后在任务队列查看");
 }
 
 export function VoicePicker({
@@ -80,13 +80,13 @@ export function VoicePicker({
           type="button"
           className="graph-btn"
           disabled={disabled || !current || previewing}
-          title="用这个音色念一句试听(按一次配音计费)"
+          title="用这个音色念一句试听（按一次配音计费）"
           onClick={() => void preview()}
         >
           {previewing ? "合成中…" : "试听"}
         </button>
       </div>
-      {legacy && <p className="graph-panel-hint">原来写的是音色描述「{value}」,配音需要选一个具体音色。</p>}
+      {legacy && <p className="graph-panel-hint">原来写的是音色描述「{value}」，配音需要选一个具体音色。</p>}
       {error && <p className="form-error">{error}</p>}
     </div>
   );

@@ -56,6 +56,13 @@ export async function PublicWorks({
     if (cursor) q.set("cursor", cursor);
     return `${path}${q.size ? "?" + q : ""}`;
   };
+  const remixToggle = (() => {
+    const q = new URLSearchParams();
+    if (search.q) q.set("q", search.q);
+    if (search.remixable !== "true") q.set("remixable", "true");
+    if (authorId && search.name) q.set("name", search.name);
+    return `${path}${q.size ? "?" + q : ""}`;
+  })();
   const name = result.items[0]?.author.nickname ?? search.name ?? "创作者";
   const header = authorId ? (
     <div className="creator-banner">
@@ -96,6 +103,7 @@ export async function PublicWorks({
             <h2>{authorId ? "已发布作品" : "发现好故事"}</h2>
             <span className="hint">走进故事，写下你的选择。</span>
           </div>
+          {/* 宽屏顶栏已有搜索框,这里的输入框只在手机/抽屉档显示(顶栏那档藏了搜索) */}
           <form
             className="public-search"
             action={path}
@@ -108,44 +116,39 @@ export async function PublicWorks({
               maxLength={100}
               aria-label="搜索作品标题"
               placeholder="搜索作品标题…"
+              enterKeyHint="search"
             />
-            <label className="remix-filter">
-              <input
-                name="remixable"
-                type="checkbox"
-                value="true"
-                defaultChecked={search.remixable === "true"}
-              />
-              可改编
-            </label>
-            <button type="submit" className="btn btn-secondary btn-sm">
-              筛选
-            </button>
+            {search.remixable === "true" && <input type="hidden" name="remixable" value="true" />}
           </form>
+          <Link
+            className={`filter-chip${search.remixable === "true" ? " active" : ""}`}
+            href={remixToggle}
+            aria-pressed={search.remixable === "true"}
+            scroll={false}
+          >
+            只看可改编
+          </Link>
         </>
       }
       pager={
-        <>
-          <span className="hint">
-            {error ? "加载失败" : `本批展示 ${result.items.length} 部作品`}
-          </span>
-          <span className="spacer" />
-          {search.cursor && (
-            <Link className="btn btn-secondary btn-sm" href={link()}>
-              返回首批
-            </Link>
-          )}
-          {result.nextCursor ? (
-            <Link
-              className="btn btn-secondary btn-sm"
-              href={link(result.nextCursor)}
-            >
-              下一批 →
-            </Link>
-          ) : (
-            !error && <span className="hint">已显示当前结果</span>
-          )}
-        </>
+        search.cursor || result.nextCursor ? (
+          <>
+            <span className="spacer" />
+            {search.cursor && (
+              <Link className="btn btn-secondary btn-sm" href={link()}>
+                返回首批
+              </Link>
+            )}
+            {result.nextCursor && (
+              <Link
+                className="btn btn-secondary btn-sm"
+                href={link(result.nextCursor)}
+              >
+                下一批 →
+              </Link>
+            )}
+          </>
+        ) : null
       }
     >
       {error ? (

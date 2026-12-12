@@ -39,7 +39,7 @@ export default function LoginPage() {
       tokenStore.set(result.accessToken);
     } catch (err) {
       setFormError(
-        err instanceof ApiError ? err.message : "登录失败,请稍后重试",
+        err instanceof ApiError ? err.message : "登录失败，请稍后重试",
       );
     }
   });
@@ -83,7 +83,7 @@ export default function LoginPage() {
           </button>
         </form>
         <p className="hint">
-          还没有账号?
+          还没有账号？
           <Link href="/register">注册</Link>
         </p>
       </div>

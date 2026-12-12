@@ -266,8 +266,20 @@ export class ProjectsService {
     const { rows, total } = await this.repo.listByOwner(user.id, query.page, query.pageSize, query);
     // 卡片列表需要封面:批量解析(未选封面返回 null,前端降级渐变底+标题)
     const coverUrlOf = await this.resolveCoverUrls(rows.map((r) => ({ id: r.id, coverAssetId: r.coverAssetId })));
+    // 资产库卡片显示每部作品的素材数:一次分组计数,只算已就绪的
+    const counted = rows.length
+      ? await this.repo.conn
+          .select({ projectId: cAssets.projectId, kind: cAssets.kind, n: sql<number>`count(*)::int` })
+          .from(cAssets)
+          .where(and(inArray(cAssets.projectId, rows.map((r) => r.id)), eq(cAssets.status, "ready")))
+          .groupBy(cAssets.projectId, cAssets.kind)
+      : [];
+    const countsOf = (id: string) => {
+      const n = (kind: string) => counted.find((c) => c.projectId === id && c.kind === kind)?.n ?? 0;
+      return { image: n("image"), video: n("video"), audio: n("audio") };
+    };
     return {
-      items: rows.map((r) => ({ ...ProjectsRepository.toSummary(r), coverUrl: coverUrlOf.get(r.id) ?? null })),
+      items: rows.map((r) => ({ ...ProjectsRepository.toSummary(r), coverUrl: coverUrlOf.get(r.id) ?? null, assetCounts: countsOf(r.id) })),
       total,
       page: query.page,
       pageSize: query.pageSize,

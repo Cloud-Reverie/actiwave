@@ -68,7 +68,7 @@ function CodexContent() {
   if (isError)
     return (
       <main className="admin-content">
-        <p className="form-error">设定集加载失败,请返回重试</p>
+        <p className="form-error">设定集加载失败，请返回重试</p>
       </main>
     );
 
@@ -79,7 +79,7 @@ function CodexContent() {
         entities={entities}
         onEdit={openEdit}
         onCreate={openCreate}
-        editSwitch={<EditLangSwitch edit={editLang} blocked={sidePanel !== null ? "先关掉编辑面板,再切到译文" : null} />}
+        editSwitch={<EditLangSwitch edit={editLang} blocked={sidePanel !== null ? "先关掉编辑面板，再切到译文" : null} />}
         translation={editLang.lang ? desk : null}
         sourceLang={editLang.source}
       />
@@ -104,7 +104,7 @@ function CodexContent() {
                 await createEntity.mutateAsync({ id, ...input });
                 setSidePanel(null);
               } catch (err) {
-                setPanelError(err instanceof Error ? err.message : "创建失败,请重试");
+                setPanelError(err instanceof Error ? err.message : "创建失败，请重试");
               }
             }}
           />
@@ -131,7 +131,7 @@ function CodexContent() {
                 });
                 setSidePanel(null);
               } catch (err) {
-                setPanelError(err instanceof Error ? err.message : "保存失败,请重试");
+                setPanelError(err instanceof Error ? err.message : "保存失败，请重试");
               }
             }}
           />

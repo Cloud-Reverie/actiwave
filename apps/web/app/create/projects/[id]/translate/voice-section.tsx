@@ -52,7 +52,7 @@ export function VoiceSection({
         {todo.length ? (
           asking ? (
             <span className="tr-voice-ask">
-              按句计费,生成 {todo.length} 句{lang}配音?
+              按句计费，生成 {todo.length} 句{lang}配音？
               <button
                 type="button"
                 className="graph-btn primary"
@@ -73,8 +73,8 @@ export function VoiceSection({
         ) : null}
       </header>
       <p className="graph-panel-hint">
-        给每个说话人选一个{lang}音色(原文的音色念{lang}口音重)。配音按句生成、按句计费;译文改过的句子配音不播,要重新生成。
-        玩家在设置里把「配音语言」选成「原声」时,听原文配音、看{lang}字幕。
+        给每个说话人选一个{lang}音色（原文的音色念{lang}口音重）。配音按句生成、按句计费；译文改过的句子配音不播，要重新生成。
+        玩家在设置里把「配音语言」选成「原声」时，听原文配音、看{lang}字幕。
       </p>
       <div className="tr-voice-table">
         {view.speakers.map((s) => (
@@ -82,7 +82,7 @@ export function VoiceSection({
             <div className="tr-voice-who">
               <strong>{s.name}</strong>
               <span className="dim">
-                {s.lines} 句 · 原文音色:{voiceLabel(s.sourceVoice)}
+                {s.lines} 句 · 原文音色：{voiceLabel(s.sourceVoice)}
               </span>
             </div>
             <VoicePicker projectId={projectId} lang={view.lang} value={view.voices[s.who] ?? null} disabled={busy} onChange={(v) => onPickVoice(s.who, v)} />
@@ -91,7 +91,7 @@ export function VoiceSection({
       </div>
       {noVoice.length ? (
         <p className="graph-panel-hint">
-          {noVoice.map((s) => `「${s.name}」`).join("")}还没选{lang}音色,对应的台词先不配。
+          {noVoice.map((s) => `「${s.name}」`).join("")}还没选{lang}音色，对应的台词先不配。
         </p>
       ) : null}
     </section>

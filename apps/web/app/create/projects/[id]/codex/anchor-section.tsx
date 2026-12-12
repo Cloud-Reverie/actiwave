@@ -117,7 +117,7 @@ export function AnchorSection({
   return (
     <section className="entity-anchor" aria-label="定妆照">
       <header className="entity-slot-header">
-        <span className="entity-slot-title">定妆照(全片引用这个人物时的唯一参考)</span>
+        <span className="entity-slot-title">定妆照（全片引用这个人物时的唯一参考）</span>
       </header>
       <div className="entity-anchor-body">
         {anchor?.url ? (
@@ -133,7 +133,7 @@ export function AnchorSection({
             type="button"
             className="graph-btn"
             disabled={disabled || busy}
-            title="生成 2 张腰部以上的正面肖像,挑一张作定妆照"
+            title="生成 2 张腰部以上的正面肖像，挑一张作定妆照"
             onClick={() => void generate()}
           >
             {busy ? "生成中…" : anchor ? "AI 重新生成" : "AI 生成 2 张候选"}
@@ -146,19 +146,19 @@ export function AnchorSection({
               type="button"
               className="graph-btn ghost"
               disabled={disabled || setAnchor.isPending}
-              title="移除定妆照(文件保留在资产库)"
+              title="移除定妆照（文件保留在资产库）"
               onClick={() => void apply(null)}
             >
               清空
             </button>
           )}
           <p className="graph-panel-hint dim">
-            有定妆照时,「生成全套」的每一张和近景首帧都以它为参考;也可以在下面的槽位上把某一张「设为定妆照」。
+            有定妆照时，「生成全套」的每一张和近景首帧都以它为参考；也可以在下面的槽位上把某一张「设为定妆照」。
           </p>
         </div>
       </div>
       {candidates?.error && ready.length === 0 && (
-        <p className="form-error">候选生成失败:{candidates.error}</p>
+        <p className="form-error">候选生成失败：{candidates.error}</p>
       )}
       {ready.length > 0 && (
         <div className="entity-anchor-candidates">

@@ -63,7 +63,7 @@ const OP_SYMBOL: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "�
 export function conditionText(c: Condition): string {
   if (c.all) return c.all.map(conditionText).join(" 且 ");
   if (c.any) return c.any.map(conditionText).join(" 或 ");
-  if (c.not) return `非(${conditionText(c.not)})`;
+  if (c.not) return `非（${conditionText(c.not)}）`;
   const value = typeof c.value === "boolean" ? (c.value ? "真" : "假") : c.value;
   return `${c.var} ${OP_SYMBOL[c.op ?? ""] ?? c.op} ${value}`;
 }

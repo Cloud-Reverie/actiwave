@@ -131,10 +131,10 @@ export function ShotEchoPanel({
   return (
     <div className="shot-voice shot-echo">
       <p className="graph-panel-hint">
-        玩家打出这个结局后,结局页多一个「聆听回响」:几位人物各说一句心里话,有配音的带语音条。最多 {MAX_ECHOES} 条。
+        玩家打出这个结局后，结局页多一个「聆听回响」：几位人物各说一句心里话，有配音的带语音条。最多 {MAX_ECHOES} 条。
       </p>
-      <AiDraftButton state={ai} title="AI 按结局内容、走到这里的选择与人物设定起草回响,先预览再采用" />
-      <AiDraftPreview state={ai} heading="AI 草稿(采用后替换下面的回响,记得保存)" onAdopt={(d) => onChange(d.echoes.map((e) => ({ speaker: e.speaker, text: e.text })))}>
+      <AiDraftButton state={ai} title="AI 按结局内容、走到这里的选择与人物设定起草回响，先预览再采用" />
+      <AiDraftPreview state={ai} heading="AI 草稿（采用后替换下面的回响，记得保存）" onAdopt={(d) => onChange(d.echoes.map((e) => ({ speaker: e.speaker, text: e.text })))}>
         {(d) => (
           <>
             {d.echoes.map((e, i) => (
@@ -148,7 +148,7 @@ export function ShotEchoPanel({
         )}
       </AiDraftPreview>
 
-      {characters.length === 0 && <p className="graph-panel-hint">设定集里还没有人物,先在「人物与场景」里建人物。</p>}
+      {characters.length === 0 && <p className="graph-panel-hint">设定集里还没有人物，先在「人物与场景」里建人物。</p>}
 
       <ol className="shot-voice-list">
         {rows.map((r) => (
@@ -172,7 +172,7 @@ export function ShotEchoPanel({
               className="graph-panel-textarea"
               rows={2}
               maxLength={MAX_ECHO_TEXT}
-              placeholder="这个人物在结局之后想说的一句话,如:三年前我错过了一次,今夜不会了。"
+              placeholder="这个人物在结局之后想说的一句话，如：三年前我错过了一次，今夜不会了。"
               aria-label={`第 ${r.index + 1} 条回响的台词`}
               value={r.echo.text}
               onChange={(e) => update(r.index, { text: e.target.value })}
@@ -182,14 +182,14 @@ export function ShotEchoPanel({
                 {r.job?.state === "running"
                   ? "配音中…"
                   : r.job?.state === "failed"
-                    ? `失败:${r.job.error ?? ""}`
+                    ? `失败：${r.job.error ?? ""}`
                     : r.status === "done"
                       ? "已配音"
                       : r.status === "stale"
-                        ? "台词改过,需要重新配音"
+                        ? "台词改过，需要重新配音"
                         : r.voice
-                          ? "未配音(只显示文字)"
-                          : "缺音色(在人物卡上设置)"}
+                          ? "未配音（只显示文字）"
+                          : "缺音色（在人物卡上设置）"}
               </span>
               {r.echo.voice && r.status === "done" && (
                 <button type="button" className="graph-btn ghost" onClick={() => void play(r.echo.voice!.asset.assetId)}>
@@ -200,7 +200,7 @@ export function ShotEchoPanel({
                 type="button"
                 className="graph-btn ghost"
                 disabled={dirty || submitting || !r.voice || !r.echo.text.trim() || r.job?.state === "running"}
-                title={dirty ? "配音按已保存的台词生成,先保存草稿" : undefined}
+                title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
                 onClick={() => void generate([r.index])}
               >
                 {r.status === "none" ? "配音" : "重做"}
@@ -224,15 +224,15 @@ export function ShotEchoPanel({
           type="button"
           className="graph-btn primary"
           disabled={dirty || submitting || todo.length === 0}
-          title={dirty ? "配音按已保存的台词生成,先保存草稿" : undefined}
+          title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
           onClick={() => void generate(todo.map((r) => r.index))}
         >
           {submitting ? "受理中…" : todo.length ? `为 ${todo.length} 条配音` : "没有待配音的回响"}
         </button>
       </div>
-      {dirty && <p className="graph-panel-hint">草稿有未保存的改动。配音按已保存的台词生成,先保存草稿。</p>}
+      {dirty && <p className="graph-panel-hint">草稿有未保存的改动。配音按已保存的台词生成，先保存草稿。</p>}
       {error && <p className="form-error">{error}</p>}
-      <p className="graph-panel-hint dim">改动先落在草稿,顶栏「保存」才写入;配音完成后写进草稿,保存后在播放器里生效。</p>
+      <p className="graph-panel-hint dim">改动先落在草稿，顶栏「保存」才写入；配音完成后写进草稿，保存后在播放器里生效。</p>
     </div>
   );
 }

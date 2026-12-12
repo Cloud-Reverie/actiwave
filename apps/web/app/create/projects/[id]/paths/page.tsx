@@ -24,16 +24,22 @@ const OUTCOME_LABEL: Record<PathOutcome, string> = {
 const OUTCOME_HINT: Record<PathOutcome, string> = {
   ending: "",
   dead_end: "停在一个不是结局、也没有出路的分镜",
-  stuck: "选择卡上的选项全被条件锁住,玩家无法继续",
-  loop: "回到了完全相同的位置和变量,玩家可以无限重复",
+  stuck: "选择卡上的选项全被条件锁住，玩家无法继续",
+  loop: "回到了完全相同的位置和变量，玩家可以无限重复",
   too_long: "推进步数超过上限",
-  error: "内容有误,引擎无法推进",
+  error: "内容有误，引擎无法推进",
 };
 
 /** 问询选项(C5)标「问」:路径表按「不问 / 全部问一遍」两种走法列出 */
 const choiceText = (c: PathReport["paths"][number]["choices"][number]) => (c.revisit ? `问「${c.label}」` : c.label);
 
 const fmt = (v: VarValue | undefined) => (v === undefined ? "—" : typeof v === "boolean" ? (v ? "是" : "否") : String(v));
+
+/** 表头用变量说明的短形式(去掉括号里的补充),写得太长或没写说明时退回变量名(UI 巡检 2026-12) */
+function shortVarLabel(description?: string): string | null {
+  const short = description?.replace(/[(（][^)）]*[)）]/g, "").trim();
+  return short && short.length <= 12 ? short : null;
+}
 
 export default function PathTablePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -46,8 +52,8 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
     const entity = new Map((bundle?.codex ?? []).map((e) => [e.id, e.name]));
     const vars = (bundle?.variables ?? []).map((v) => ({
       key: varKeyOf(v.entity, v.key),
-      label: v.entity ? `${entity.get(v.entity) ?? v.entity}.${v.key}` : v.key,
-      description: v.description,
+      label: shortVarLabel(v.description) ?? (v.entity ? `${entity.get(v.entity) ?? v.entity}.${v.key}` : v.key),
+      description: [v.entity ? `${entity.get(v.entity) ?? v.entity}.${v.key}` : v.key, v.description].filter(Boolean).join(" · "),
     }));
     const lines = new Map((bundle?.storylines ?? []).map((l) => [l.id, l.title ?? l.id]));
     return { vars, lines, multiLine: (bundle?.storylines.length ?? 0) > 1 };
@@ -67,7 +73,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
       <div>
         <WorkEyebrow projectId={id} />
         <h1>路径表</h1>
-        <p>按当前草稿穷举玩家的全部选法,看每条路最后的变量和结局,找出走不到的结局和永远不成立的条件。</p>
+        <p>按当前草稿穷举玩家的全部选法，看每条路最后的变量和结局，找出走不到的结局和永远不成立的条件。</p>
       </div>
     </div>
   );
@@ -79,7 +85,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
         {heading}
         <ProjectNavigation id={id} active="paths" />
         <div className="list-state" role="alert">
-          <h2>草稿暂时不能试玩,路径表也无法计算</h2>
+          <h2>草稿暂时不能试玩，路径表也无法计算</h2>
           <p className="form-error">{(playdata.error as Error | null)?.message ?? "内容校验未通过"}</p>
           <p>按提示在剧情分支里修好后再来。</p>
         </div>
@@ -114,7 +120,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
       <div className="paths-toolbar">
         <div className="paths-summary">
           {run.state === "running" && "正在穷举…"}
-          {run.state === "failed" && <span className="form-error">计算失败:{run.error}</span>}
+          {run.state === "failed" && <span className="form-error">计算失败：{run.error}</span>}
           {report && (
             <>
               共 <strong>{report.paths.length}</strong> 条路径
@@ -123,7 +129,6 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                   {OUTCOME_LABEL[k as PathOutcome]} {n}
                 </span>
               ))}
-              <span className="dim">· {run.state === "done" ? `${run.ms} ms` : ""}</span>
             </>
           )}
         </div>
@@ -139,14 +144,14 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
 
       {report?.truncated && (
         <p className="paths-warning">
-          选法超过 {report.maxPaths} 条,只展开了前 {report.maxPaths} 条。下面「没走到」的统计不完整,可能有实际走得到的被误报。
+          选法超过 {report.maxPaths} 条，只展开了前 {report.maxPaths} 条。下面「没走到」的统计不完整，可能有实际走得到的被误报。
         </p>
       )}
 
       {report && (
         <section className="paths-issues">
           <h2>需要留意{issueCount === 0 ? "" : ` · ${issueCount}`}</h2>
-          {issueCount === 0 && <p className="dim">没有发现问题:每个分镜和结局都走得到,每条连线都有人走,每个带条件的选项都有机会选。</p>}
+          {issueCount === 0 && <p className="dim">没有发现问题：每个分镜和结局都走得到，每条连线都有人走，每个带条件的选项都有机会选。</p>}
           {unreachedNodes.length > 0 && (
             <div className="paths-issue">
               <h3>走不到的分镜和结局</h3>
@@ -155,7 +160,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                   <li key={`${n.storylineId}/${n.nodeId}`}>
                     {lineTag(n.storylineId)}
                     {canvasLink(n.storylineId, n.nodeId, shotName(n.shot))}
-                    <span className="dim"> · {n.kind === "ending" ? "结局" : "分镜"},任何选法都到不了;在画布上已淡化标出</span>
+                    <span className="dim"> · {n.kind === "ending" ? "结局" : "分镜"}，任何选法都到不了；在画布上已淡化标出</span>
                   </li>
                 ))}
               </ul>
@@ -169,10 +174,10 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                   <li key={`${e.storylineId}#${e.index}`}>
                     {lineTag(e.storylineId)}
                     {canvasLink(e.storylineId, e.from, `${shotName(e.fromShot)} → ${shotName(e.toShot)}`)}
-                    {e.label ? `(${e.label})` : ""}
+                    {e.label ? `（${e.label}）` : ""}
                     <span className="dim">
                       {" "}
-                      · {e.guarded ? "守卫条件在任何选法下都不成立,或总被前面的连线抢先" : "总被前面的连线抢先,或出发的分镜走不到"}
+                      · {e.guarded ? "守卫条件在任何选法下都不成立，或总被前面的连线抢先" : "总被前面的连线抢先，或出发的分镜走不到"}
                     </span>
                   </li>
                 ))}
@@ -185,7 +190,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
               <ul>
                 {neverOpen.map((o) => (
                   <li key={`${o.shot}/${o.cardId}/${o.optionId}`}>
-                    {shotLink(o.shot)} · 「{o.label}」<span className="dim"> · 选择卡弹出 {o.shown} 次,一次都不能选</span>
+                    {shotLink(o.shot)} · 「{o.label}」<span className="dim"> · 选择卡弹出 {o.shown} 次，一次都不能选</span>
                   </li>
                 ))}
               </ul>
@@ -199,11 +204,11 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                   <li key={i}>
                     <span className={`paths-chip ${p.outcome}`}>{OUTCOME_LABEL[p.outcome]}</span>
                     {pathTag(p)}
-                    {p.choices.map(choiceText).join(" → ") || "(没有选择)"} · 停在 {shotLink(p.shot)}
+                    {p.choices.map(choiceText).join(" → ") || "（没有选择）"} · 停在 {shotLink(p.shot)}
                     <span className="dim"> · {p.error ?? OUTCOME_HINT[p.outcome]}</span>
                   </li>
                 ))}
-                {problemPaths.length > 20 && <li className="dim">还有 {problemPaths.length - 20} 条,见下表</li>}
+                {problemPaths.length > 20 && <li className="dim">还有 {problemPaths.length - 20} 条，见下表</li>}
               </ul>
             </div>
           )}
@@ -245,7 +250,7 @@ export default function PathTablePage({ params }: { params: Promise<{ id: string
                     <td className="dim">{report.paths.indexOf(p) + 1}</td>
                     <td>
                       {pathTag(p)}
-                      {p.choices.length ? p.choices.map(choiceText).join(" → ") : <span className="dim">(没有选择)</span>}
+                      {p.choices.length ? p.choices.map(choiceText).join(" → ") : <span className="dim">（没有选择）</span>}
                     </td>
                     <td>
                       {p.outcome === "ending" ? shotLink(p.shot) : (

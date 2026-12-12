@@ -35,17 +35,18 @@ export default function AdminLlmModelsPage() {
         { key: "model", header: "模型", render: (m) => <span className="mono">{m.model}</span> },
         { key: "modality", header: "模态", render: (m) => MODALITY_LABEL[m.modality] ?? m.modality },
         { key: "providerName", header: "渠道", render: (m) => m.providerName },
-        { key: "pricing", header: "价格(毫元;token 价按千 tokens)", render: m => <ModelPricing key={m.id} model={m} /> },
+        { key: "pricing", header: "价格（毫元；token 价按千 tokens）", render: m => <ModelPricing key={m.id} model={m} /> },
         { key: "enabled", header: "状态", render: (m) => (m.enabled ? "启用" : "停用") },
       ]}
       rows={data?.items}
       getRowKey={(m) => m.id}
       loading={isLoading}
-      emptyText="还没有注册模型:先在下方添加渠道,再注册模型"
+      emptyText="还没有注册模型：先在下方添加渠道，再注册模型"
       belowTable={
         <>
-          <RegisterModelSection />
+          {/* 先有渠道才能注册模型,按操作顺序排(UI 巡检 2026-12) */}
           <ProvidersSection />
+          <RegisterModelSection />
         </>
       }
     />
@@ -94,7 +95,7 @@ function RegisterModelSection() {
           options={providers.map((p: LlmProviderInfo) => ({ value: p.id, label: p.name }))}
         />
         <input
-          placeholder="模型名(如 MiniMax-M3)"
+          placeholder="模型名（如 MiniMax-M3）"
           value={form.model}
           onChange={(e) => setFormSafe({ model: e.target.value })}
         />
@@ -178,7 +179,7 @@ function ProvidersSection() {
                   type="button"
                   className="row-action danger"
                   onClick={() => {
-                    if (window.confirm(`删除渠道「${p.name}」?其模型注册与路由将一并删除。`)) remove.mutate(p.id);
+                    if (window.confirm(`删除渠道「${p.name}」？其模型注册与路由将一并删除。`)) remove.mutate(p.id);
                   }}
                 >
                   删除
@@ -200,13 +201,13 @@ function ProvidersSection() {
           onChange={(type) => setForm({ ...form, type, baseUrl: DEFAULT_BASE_URL[type] })}
           options={[
             { value: "minimax", label: "minimax" },
-            { value: "anthropic", label: "anthropic(Claude,支持图片)" },
-            { value: "mock", label: "mock(测试)" },
+            { value: "anthropic", label: "anthropic(Claude，支持图片）" },
+            { value: "mock", label: "mock（测试）" },
           ]}
         />
         <input placeholder="Base URL" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
         <input
-          placeholder="API Key(只写,不回显)"
+          placeholder="API Key（只写，不回显）"
           type="password"
           value={form.apiKey}
           onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
@@ -224,7 +225,7 @@ function ModelPricing({ model }: { model: LlmModelInfo }) {
   const qc = useQueryClient(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   // 语音(ADR-058)按字符计费:「输入」一栏记每千字符;按次价只在没配字符价时兜底
   const fields = model.modality === 'chat' ? ['pricePromptMilli', 'priceCompletionMilli'] as const : model.modality === 'image' ? ['pricePerImageMilli'] as const : model.modality === 'video' ? ['pricePerCallMilli', 'priceVideo6Milli', 'priceVideo10Milli'] as const : model.modality === 'audio' ? ['pricePromptMilli', 'pricePerCallMilli'] as const : ['pricePerCallMilli'] as const;
-  const labels = { pricePromptMilli: model.modality === 'audio' ? '每千字符' : '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: model.modality === 'audio' ? '按次(未配字符价时)' : '统一按次(覆盖全部规格)', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
+  const labels = { pricePromptMilli: model.modality === 'audio' ? '每千字符' : '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: model.modality === 'audio' ? '按次（未配字符价时）' : '统一按次（覆盖全部规格）', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
   return <form method="post" className="admin-inline-form" onSubmit={async e => {
     e.preventDefault(); if (busy) return; setBusy(true); setError(''); const form = new FormData(e.currentTarget);
     try { await api.adminLlmModelPricing(model.id, Object.fromEntries(fields.map(f => [f, form.get(f) === '' ? null : Number(form.get(f))]))); await qc.invalidateQueries({ queryKey: ['admin', 'llm', 'models'] }); }

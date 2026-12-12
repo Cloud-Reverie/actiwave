@@ -15,7 +15,7 @@ export function useAiDraft<T>(run: () => Promise<T>) {
     try {
       setDraft(await run());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "AI 起草失败,请重试");
+      setError(err instanceof Error ? err.message : "AI 起草失败，请重试");
     } finally {
       setBusy(false);
     }

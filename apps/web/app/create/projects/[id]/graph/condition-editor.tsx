@@ -70,7 +70,7 @@ export function ConditionEditor({
     return (
       <div className="graph-guard-compound">
         <span>{conditionText(value, entityName)}</span>
-        <button type="button" className="graph-btn ghost" title={`${removeTitle};组合条件在这里改不了,清掉后可以再选变量重设`} onClick={() => onChange(undefined)}>
+        <button type="button" className="graph-btn ghost" title={`${removeTitle}；组合条件在这里改不了，清掉后可以再选变量重设`} onClick={() => onChange(undefined)}>
           ✕
         </button>
       </div>
@@ -78,7 +78,7 @@ export function ConditionEditor({
   }
 
   if (!leaf) {
-    if (variables.length === 0) return <p className="graph-panel-hint">作品还没有声明变量,先在作品详情里添加。</p>;
+    if (variables.length === 0) return <p className="graph-panel-hint">作品还没有声明变量，先在作品详情里添加。</p>;
     return (
       <div className="graph-guard-row">
         <Select

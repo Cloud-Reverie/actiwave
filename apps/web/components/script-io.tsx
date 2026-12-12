@@ -30,7 +30,7 @@ export function ExportScriptButton({ projectId, title, className = "btn btn-seco
         type="button"
         className={className}
         disabled={busy}
-        title="下载整部作品的剧本 JSON(不含图片、视频等资产文件)"
+        title="下载整部作品的剧本 JSON（不含图片、视频等资产文件）"
         onClick={async () => {
           setBusy(true);
           setError(null);
@@ -122,15 +122,15 @@ export function ImportScriptButton(
         }}
       />
       {stage.kind === "confirm" && (
-        <Modal title={props.mode === "new" ? "导入剧本,新建作品" : "导入剧本,覆盖草稿"} onClose={close} width={480}>
+        <Modal title={props.mode === "new" ? "导入剧本，新建作品" : "导入剧本，覆盖草稿"} onClose={close} width={480}>
           <p>
-            文件:<strong>{stage.fileName}</strong>
+            文件：<strong>{stage.fileName}</strong>
           </p>
           {props.mode === "new" ? (
-            <p className="hint">会新建一部草稿作品。剧本里的图片、视频等资产不会带过来,对应的引用会去掉。</p>
+            <p className="hint">会新建一部草稿作品。剧本里的图片、视频等资产不会带过来，对应的引用会去掉。</p>
           ) : (
             <p className="hint">
-              当前草稿的设定集、分镜、剧情流会被剧本内容<strong>整体替换</strong>;已生成的资产保留在素材库,
+              当前草稿的设定集、分镜、剧情流会被剧本内容<strong>整体替换</strong>；已生成的资产保留在素材库，
               替换前的剧情流记进历史版本。已发布的版本不受影响。
             </p>
           )}
@@ -146,12 +146,12 @@ export function ImportScriptButton(
       )}
       {stage.kind === "failed" && (
         <Modal title="剧本没有导入" onClose={close} width={560}>
-          <p className="form-error">{stage.issues.length ? `剧本有 ${stage.issues.length} 处问题,一处都没有写入。改好后重新导入:` : stage.message}</p>
+          <p className="form-error">{stage.issues.length ? `剧本有 ${stage.issues.length} 处问题，一处都没有写入。改好后重新导入：` : stage.message}</p>
           {stage.issues.length > 0 && (
             <ol className="script-issues">
               {stage.issues.slice(0, 50).map((i, k) => (
                 <li key={k}>
-                  <code>{i.path || "(整体)"}</code> {i.message}
+                  <code>{i.path || "（整体）"}</code> {i.message}
                 </li>
               ))}
               {stage.issues.length > 50 && <li className="hint">还有 {stage.issues.length - 50} 处</li>}
@@ -166,7 +166,7 @@ export function ImportScriptButton(
       )}
       {stage.kind === "done" && (
         <Modal title="剧本已导入" onClose={() => router.push(`/create/projects/${stage.projectId}/overview`)} width={560}>
-          <p className="hint">导入成功。以下引用没有带过来:</p>
+          <p className="hint">导入成功。以下引用没有带过来：</p>
           <ol className="script-issues">
             {stage.warnings.slice(0, 50).map((w, k) => (
               <li key={k}>

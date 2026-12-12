@@ -76,10 +76,10 @@ export function ChapterArtEditor({
           coverUrl ? (
             <img className="chapter-art-cover" src={coverUrl} alt={`${chapter.title}的卷首图`} />
           ) : coverUrl === null ? (
-            <p className="graph-panel-hint">图片不可用(可能已被删除),换一张或恢复缺省。</p>
+            <p className="graph-panel-hint">图片不可用（可能已被删除），换一张或恢复缺省。</p>
           ) : null
         ) : (
-          <p className="graph-panel-hint">没设:回廊取本章在这条线上第一幕的首帧。</p>
+          <p className="graph-panel-hint">没设：回廊取本章在这条线上第一幕的首帧。</p>
         )}
         {fromFrame && <p className="graph-panel-hint dim">取自「{fromFrame.title || fromFrame.id}」的首帧</p>}
         <div className="graph-panel-actions">
@@ -125,10 +125,10 @@ export function ChapterArtEditor({
           busy={false}
           onApply={(next) => onChange({ backdrop: next ?? undefined })}
           onGenerate={(input) => api.creatorGenerateChapterBackdrop(projectId, chapter.id, input)}
-          intro="本章分章画卷的底图:设了就用本章的,没设用剧情线的画卷背景,再没有用主题纹样包的全景。"
-          footer="生成按作品画风、本章各幕简介与出现的地点拼提示词,约半分钟一张,走作品的生成额度。设好、换掉或移除都要点下面的「保存章节」才写入。"
-          emptyLandscape="还没有本章背景,回廊用剧情线的。"
-          emptyPortrait="没有竖版:手机竖屏先用纹样包的竖版,再没有就把本章横版裁切铺满。"
+          intro="本章分章画卷的底图：设了就用本章的，没设用剧情线的画卷背景，再没有用主题纹样包的全景。"
+          footer="生成按作品画风、本章各幕简介与出现的地点拼提示词，约半分钟一张，走作品的生成额度。设好、换掉或移除都要点下面的「保存章节」才写入。"
+          emptyLandscape="还没有本章背景，回廊用剧情线的。"
+          emptyPortrait="没有竖版：手机竖屏先用纹样包的竖版，再没有就把本章横版裁切铺满。"
         />
       </div>
 

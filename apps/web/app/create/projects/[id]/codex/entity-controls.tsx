@@ -209,7 +209,7 @@ export function EntityControls({
         entitySlug: initial.slug,
       });
       setImagesetNotice(
-        `已发起设定集生成任务(${res.slots.length} 张一套,在任务队列查看进度,完成后可整组采纳)`,
+        `已发起设定集生成任务（${res.slots.length} 张一套，在任务队列查看进度，完成后可整组采纳）`,
       );
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "生成发起失败");
@@ -399,7 +399,7 @@ export function EntityControls({
           title={
             allowType
               ? "先创建实体卡后再用 AI 扩写"
-              : "AI 生成简介草稿,可改再存"
+              : "AI 生成简介草稿，可改再存"
           }
           onClick={expandProfile}
         >
@@ -409,13 +409,13 @@ export function EntityControls({
           <section className="entity-slot-section" aria-label="视觉槽位">
             <header className="entity-slot-header">
               <span className="entity-slot-title">
-                视觉槽位(点击「换图」选用资产库图片)
+                视觉槽位（点击「换图」选用资产库图片）
               </span>
               <button
                 type="button"
                 className="graph-btn"
                 disabled={expanding || imagesetBusy || !name.trim()}
-                title="按类型生成全套槽位(人物=头像特写+前后左右全身 5 张;场景=全景定场;物品=本体图),在任务队列页查看进度与采纳"
+                title="按类型生成全套槽位（人物=头像特写+前后左右全身 5 张；场景=全景定场；物品=本体图），在任务队列页查看进度与采纳"
                 onClick={() => void generateImagesetAll()}
               >
                 {imagesetBusy ? "已发起…" : "🎞 生成全套"}
@@ -424,21 +424,21 @@ export function EntityControls({
             {askAnchorFirst && (
               <div className="entity-anchor-ask">
                 <p>
-                  还没有定妆照。先定一张,全套 5 张都会以它为参考,长得更像同一个人;也可以跳过,按原来的方式各自生成。
+                  还没有定妆照。先定一张，全套 5 张都会以它为参考，长得更像同一个人；也可以跳过，按原来的方式各自生成。
                 </p>
                 <div className="graph-panel-actions">
                   <button type="button" className="graph-btn" onClick={() => setAskAnchorFirst(false)}>
                     先去定妆照
                   </button>
                   <button type="button" className="graph-btn ghost" onClick={() => void generateImagesetAll(true)}>
-                    跳过,直接生成
+                    跳过，直接生成
                   </button>
                 </div>
               </div>
             )}
             {initial.type === "character" && (
               <div className="graph-panel-field">
-                配音音色(这个人物的对白都用它配音)
+                配音音色（这个人物的对白都用它配音）
                 <VoicePicker
                   projectId={projectId}
                   value={initial.voice}
@@ -495,7 +495,7 @@ export function EntityControls({
                       type="button"
                       className="graph-btn"
                       disabled={setSlotImage.isPending}
-                      title="从资产库(上传/AI 生成)选一张挂到此槽位"
+                      title="从资产库（上传/AI 生成）选一张挂到此槽位"
                       onClick={() =>
                         setPicker({ slot: row.slot, label: row.label })
                       }
@@ -511,7 +511,7 @@ export function EntityControls({
                         image?.status === "pending" ||
                         image?.status === "generating"
                       }
-                      title={`AI 生成此槽位图,预览后采纳(${row.label})`}
+                      title={`AI 生成此槽位图，预览后采纳（${row.label}）`}
                       onClick={() => void generatePortrait(row.slot)}
                     >
                       AI
@@ -521,7 +521,7 @@ export function EntityControls({
                         type="button"
                         className="graph-btn ghost"
                         disabled={setAnchor.isPending}
-                        title="把这一张设为定妆照(引用同一个文件,不复制)"
+                        title="把这一张设为定妆照（引用同一个文件，不复制）"
                         onClick={() => void markAsAnchor(row.ref!)}
                       >
                         设为定妆照
@@ -535,7 +535,7 @@ export function EntityControls({
                         onClick={() =>
                           setClearing({ slot: row.slot, label: row.label })
                         }
-                        title="移除此槽位的引用(文件保留在资产库)"
+                        title="移除此槽位的引用（文件保留在资产库）"
                       >
                         清空
                       </button>
@@ -571,7 +571,7 @@ export function EntityControls({
               </button>
             )}
             {image.status === "adopted" && (
-              <p className="graph-panel-hint">已采纳(转正存储)</p>
+              <p className="graph-panel-hint">已采纳（转正存储）</p>
             )}
           </div>
         )}
@@ -598,10 +598,10 @@ export function EntityControls({
             maxLength={2000}
             placeholder={
               type === "character"
-                ? "只写看得见的:年龄、发型、脸型、衣着、配饰。例:三十出头,黑色短须,深蓝立领制服"
+                ? "只写看得见的：年龄、发型、脸型、衣着、配饰。例：三十出头，黑色短须，深蓝立领制服"
                 : type === "scene"
-                  ? "只写看得见的:空间、陈设、材质、光线。例:狭长铁甲走廊,铆钉舷窗,冷白顶灯"
-                  : "只写看得见的:形状、材质、颜色、细节"
+                  ? "只写看得见的：空间、陈设、材质、光线。例：狭长铁甲走廊，铆钉舷窗，冷白顶灯"
+                  : "只写看得见的：形状、材质、颜色、细节"
             }
             value={visualPrompt}
             onChange={(e) => setVisualPrompt(e.target.value)}
@@ -687,7 +687,7 @@ export function EntityControls({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={confirming.file.url} alt={confirming.file.name} />
             <p>
-              将槽位「<strong>{confirming.label}</strong>」切换为:
+              将槽位「<strong>{confirming.label}</strong>」切换为：
               <br />
               <span className="slot-confirm-path">{confirming.file.path}</span>
             </p>
@@ -718,9 +718,9 @@ export function EntityControls({
         <Modal title="清空槽位" onClose={() => setClearing(null)}>
           <div className="slot-confirm">
             <p>
-              清空槽位「<strong>{clearing.label}</strong>」的图?
+              清空槽位「<strong>{clearing.label}</strong>」的图？
               <br />
-              <span className="hint">文件保留在资产库,可随时重新挂上。</span>
+              <span className="hint">文件保留在资产库，可随时重新挂上。</span>
             </p>
             <div className="slot-confirm-actions">
               <button
@@ -746,11 +746,11 @@ export function EntityControls({
         <Modal title="重新生成简介" onClose={() => setConfirmingExpand(false)}>
           <div className="slot-confirm">
             <p>
-              当前简介已有内容,重新生成将<strong>整段替换</strong>
-              (以落库版本为底稿)。
+              当前简介已有内容，重新生成将<strong>整段替换</strong>
+              （以落库版本为底稿）。
               <br />
               <span className="hint">
-                生成结果先进草稿,可改再存;不想替换就点取消。
+                生成结果先进草稿，可改再存；不想替换就点取消。
               </span>
             </p>
             {(error || aiError) && (

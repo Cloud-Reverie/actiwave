@@ -86,13 +86,13 @@ export function AssetVariantPicker({
   return (
     <Modal title={`「${assetName}」的${langLabel}`} onClose={onClose} width={640}>
       <p className="graph-panel-hint">
-        挑一个{KIND_NAME[kind]}当{langLabel}:作品里所有用到「{assetName}」的地方,在这种语言下都换成它。不选 = 和原文一样。
+        挑一个{KIND_NAME[kind]}当{langLabel}：作品里所有用到「{assetName}」的地方，在这种语言下都换成它。不选 = 和原文一样。
       </p>
       {kind === "video" ? (
         <label className="publish-remix variant-speech">
           <input type="checkbox" checked={withSpeech} disabled={busy} onChange={(e) => setWithSpeech(e.target.checked)} />
           <span>
-            这个版本带{langLabel.replace(/版$/, "")}人声<small>带人声的视频跟着播放器的「配音」设置走;画面里有字的版本不勾。</small>
+            这个版本带{langLabel.replace(/版$/, "")}人声<small>带人声的视频跟着播放器的「配音」设置走；画面里有字的版本不勾。</small>
           </span>
         </label>
       ) : null}

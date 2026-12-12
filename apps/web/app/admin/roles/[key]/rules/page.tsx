@@ -69,18 +69,18 @@ export default function RoleRulesPage() {
       setEditingId(undefined);
       await refetch();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "保存失败,请重试");
+      setFormError(err instanceof ApiError ? err.message : "保存失败，请重试");
     }
   };
 
   const remove = async (ruleId: string) => {
-    if (!window.confirm("确定删除该规则?删除立即影响授权判定。")) return;
+    if (!window.confirm("确定删除该规则？删除立即影响授权判定。")) return;
     setActionError(null);
     try {
       await deleteRule.mutateAsync({ key, ruleId });
       await refetch();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "删除失败,请重试");
+      setActionError(err instanceof ApiError ? err.message : "删除失败，请重试");
     }
   };
 
@@ -121,7 +121,7 @@ export default function RoleRulesPage() {
 
   const error = [
     roleError ? "角色不存在或加载失败" : null,
-    isError ? "规则加载失败,请刷新重试" : null,
+    isError ? "规则加载失败，请刷新重试" : null,
     actionError,
   ]
     .filter(Boolean)
@@ -129,7 +129,7 @@ export default function RoleRulesPage() {
 
   return (
     <ListView
-      title={role ? `路径规则:${role.name}` : "路径规则"}
+      title={role ? `路径规则：${role.name}` : "路径规则"}
       toolbar={
         !formOpen && (
           <button type="button" className="button-link" onClick={startCreate}>
@@ -143,14 +143,14 @@ export default function RoleRulesPage() {
             <Link href="/admin/roles">← 返回角色列表</Link>
           </p>
           <p className="hint">
-            命中 allow 放行,命中 deny 直接拒绝(deny 优先,慎用)。路径支持 *
-            通配与 :param 段:API 如 /api/projects/*,页面如 /admin、/admin/*
-            (ADR-012)。规则变更立即生效。
+            命中 allow 放行，命中 deny 直接拒绝（deny 优先，慎用）。路径支持 *
+            通配与：param 段：API 如 /api/projects/*，页面如 /admin、/admin/*
+            (ADR-012）。规则变更立即生效。
           </p>
           {formOpen && (
             <form onSubmit={save} noValidate className="rule-form">
               <label>
-                路径(以 / 开头;API 或页面)
+                路径（以 / 开头；API 或页面）
                 <input
                   value={form.pattern}
                   onChange={(e) => setForm({ ...form, pattern: e.target.value })}
@@ -172,8 +172,8 @@ export default function RoleRulesPage() {
                   value={form.effect}
                   onChange={(effect) => setForm({ ...form, effect })}
                   options={[
-                    { value: "allow", label: "允许(allow)" },
-                    { value: "deny", label: "拒绝(deny,优先于允许,慎用)" },
+                    { value: "allow", label: "允许（allow）" },
+                    { value: "deny", label: "拒绝（deny，优先于允许，慎用）" },
                   ]}
                 />
               </label>
@@ -201,12 +201,12 @@ export default function RoleRulesPage() {
         view && view.inherited.length > 0 ? (
           <div className="inherited-rules">
             <p className="hint">
-              有效规则还包含继承链上各级角色的自有规则(自近及远,deny 优先):
+              有效规则还包含继承链上各级角色的自有规则（自近及远，deny 优先）：
             </p>
             {view.inherited.map((block) => (
               <div key={block.key} className="inherited-block">
                 <h2>
-                  继承自「{roleLabel(block.key)}」({block.key})
+                  继承自「{roleLabel(block.key)}」（{block.key}）
                   <Link
                     className="row-action"
                     href={`/admin/roles/${block.key}/rules`}

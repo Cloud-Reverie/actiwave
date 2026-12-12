@@ -26,86 +26,86 @@ const STYLE_TEMPLATES = [
   {
     key: "palace",
     name: "宫廷争斗",
-    tagline: "步步惊心,凤仪天下",
-    hint: "宫廷权谋氛围,等级森严,礼制与刀光并存",
+    tagline: "步步惊心，凤仪天下",
+    hint: "宫廷权谋氛围，等级森严，礼制与刀光并存",
   },
   {
     key: "storm",
     name: "云诡波谲",
-    tagline: "风云激荡,棋局天下",
-    hint: "政治悬疑与多方博弈,情报、站队与反转",
+    tagline: "风云激荡，棋局天下",
+    hint: "政治悬疑与多方博弈，情报、站队与反转",
   },
   {
     key: "warm",
     name: "岁月静好",
-    tagline: "情窦初开,细水长流",
-    hint: "治愈日常质感,含蓄情感,生活细节",
+    tagline: "情窦初开，细水长流",
+    hint: "治愈日常质感，含蓄情感，生活细节",
   },
   {
     key: "mystery",
     name: "悬疑推理",
-    tagline: "迷雾重重,真相渐显",
-    hint: "本格推理气质,线索铺陈,层层剥茧",
+    tagline: "迷雾重重，真相渐显",
+    hint: "本格推理气质，线索铺陈，层层剥茧",
   },
   {
     key: "wuxia",
     name: "江湖武侠",
-    tagline: "刀光剑影,快意恩仇",
-    hint: "武侠江湖,门派恩怨,侠义与逍遥",
+    tagline: "刀光剑影，快意恩仇",
+    hint: "武侠江湖，门派恩怨，侠义与逍遥",
   },
   {
     key: "wasteland",
     name: "末世废土",
-    tagline: "残垣断壁,人性微光",
-    hint: "末日生存,资源稀缺,道德抉择",
+    tagline: "残垣断壁，人性微光",
+    hint: "末日生存，资源稀缺，道德抉择",
   },
   {
     key: "cyberpunk",
     name: "赛博朋克",
-    tagline: "霓虹雨夜,机械与心",
-    hint: "高科技低生活,义体与资本,雨夜霓虹",
+    tagline: "霓虹雨夜，机械与心",
+    hint: "高科技低生活，义体与资本，雨夜霓虹",
   },
   {
     key: "urban",
     name: "都市情感",
-    tagline: "灯火阑珊,聚散离合",
-    hint: "现代都市,职场与情感,现实质感",
+    tagline: "灯火阑珊，聚散离合",
+    hint: "现代都市，职场与情感，现实质感",
   },
   {
     key: "xianxia",
     name: "仙侠修真",
-    tagline: "御剑乘风,问道长生",
-    hint: "修真世界,境界体系,天劫与道心",
+    tagline: "御剑乘风，问道长生",
+    hint: "修真世界，境界体系，天劫与道心",
   },
   {
     key: "campus",
     name: "校园青春",
-    tagline: "少年意气,不负韶华",
-    hint: "校园日常,友情与成长,青涩情感",
+    tagline: "少年意气，不负韶华",
+    hint: "校园日常，友情与成长，青涩情感",
   },
   {
     key: "horror",
     name: "恐怖惊悚",
-    tagline: "寒意侵肌,步步紧逼",
-    hint: "心理恐怖,未知威胁,压抑氛围",
+    tagline: "寒意侵肌，步步紧逼",
+    hint: "心理恐怖，未知威胁，压抑氛围",
   },
   {
     key: "history",
     name: "历史演义",
-    tagline: "金戈铁马,王朝更迭",
-    hint: "历史群像,战争权谋,家国情怀",
+    tagline: "金戈铁马，王朝更迭",
+    hint: "历史群像，战争权谋，家国情怀",
   },
   {
     key: "family",
     name: "家庭伦理",
-    tagline: "柴米油盐,悲欢冷暖",
-    hint: "家庭关系,代际冲突,现实温度",
+    tagline: "柴米油盐，悲欢冷暖",
+    hint: "家庭关系，代际冲突，现实温度",
   },
   {
     key: "scifi",
     name: "科幻探索",
-    tagline: "星辰大海,文明抉择",
-    hint: "硬核科幻,星际探索,文明命题",
+    tagline: "星辰大海，文明抉择",
+    hint: "硬核科幻，星际探索，文明命题",
   },
 ] as const;
 
@@ -213,7 +213,7 @@ export default function WizardPage() {
       });
       setPolishPreview(r);
     } catch (err) {
-      setPolishError(err instanceof Error ? err.message : "润色失败,请重试");
+      setPolishError(err instanceof Error ? err.message : "润色失败，请重试");
     } finally {
       setPolishing(false);
     }
@@ -251,7 +251,7 @@ export default function WizardPage() {
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) {
         setFailedStage(cur);
-        setGenError(err instanceof Error ? err.message : "生成失败,请重试");
+        setGenError(err instanceof Error ? err.message : "生成失败，请重试");
       }
     } finally {
       setStage(null);
@@ -269,7 +269,7 @@ export default function WizardPage() {
       setCreatedId(created.id);
       router.push(`/create/projects/${created.id}/overview`);
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : "创建失败,请重试");
+      setGenError(err instanceof Error ? err.message : "创建失败，请重试");
     } finally {
       setCreating(false);
     }
@@ -285,7 +285,7 @@ export default function WizardPage() {
       setCreatedId(r.id);
       setStep(5);
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "创建失败,请重试");
+      setCreateError(err instanceof Error ? err.message : "创建失败，请重试");
     } finally {
       setCreating(false);
     }
@@ -330,7 +330,7 @@ export default function WizardPage() {
                     onChange={(e) => setNarrativeRoot(e.target.value)}
                     rows={5}
                     maxLength={2000}
-                    placeholder="用一段话写下你心中的故事:主角是谁、处境如何、核心冲突与悬念……(至少 10 字)"
+                    placeholder="用一段话写下你心中的故事：主角是谁、处境如何、核心冲突与悬念……（至少 10 字）"
                   />
                 </label>
                 <label className="wz-field">
@@ -342,7 +342,7 @@ export default function WizardPage() {
                     onChange={(e) => setStylePrompt(e.target.value)}
                     rows={2}
                     maxLength={1000}
-                    placeholder="如:水彩手绘风,暖色调,柔软光影……(可留空,交给 AI 建议)"
+                    placeholder="如：水彩手绘风，暖色调，柔软光影……（可留空，交给 AI 建议）"
                   />
                 </label>
                 {polishError && <p className="wz-error">{polishError}</p>}
@@ -353,9 +353,16 @@ export default function WizardPage() {
                     onClick={doPolish}
                     disabled={!canStep1 || polishing}
                   >
-                    {polishing ? "润色中…(约半分钟)" : "✨ 让 AI 润色"}
+                    {polishing ? "润色中…（约半分钟）" : "✨ 让 AI 润色"}
                   </button>
                   <span className="spacer" />
+                  {!canStep1 && (
+                    <span className="wz-need" aria-live="polite">
+                      {narrativeRoot.trim()
+                        ? `还差 ${10 - narrativeRoot.trim().length} 个字`
+                        : "先写下故事灵感（至少 10 个字）"}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -365,14 +372,35 @@ export default function WizardPage() {
                     下一步
                   </button>
                 </div>
+                <div className="wz-blank">
+                  <p>不想用 AI？起个名字，直接从空白作品开始自己编排。</p>
+                  <div className="wz-blank-row">
+                    <input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      maxLength={100}
+                      aria-label="作品名称"
+                      placeholder="作品名称"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={!canStep3 || creating}
+                      onClick={() => void createBlank()}
+                    >
+                      {creating ? "创建中…" : "创建空白作品"}
+                    </button>
+                  </div>
+                  {genError && <p className="wz-error">{genError}</p>}
+                </div>
               </section>
             )}
 
             {step === 2 && (
               <section className="wz-card">
                 <p className="wz-sub">
-                  选一个最贴近的故事气质(可不选)
-                  {styleTemplate ? `,已选「${styleTemplate.name}」` : ""}
+                  选一个最贴近的故事气质（可不选）
+                  {styleTemplate ? `，已选「${styleTemplate.name}」` : ""}
                 </p>
                 <div className="wz-style-grid">
                   {STYLE_TEMPLATES.map((t) => (
@@ -483,14 +511,14 @@ export default function WizardPage() {
                     <span className="ripple" aria-hidden />
                     <p className="wz-gen-stage">
                       {stage === "design"
-                        ? "构思设定集(世界观/实体/变量)…"
+                        ? "构思设定集（世界观/实体/变量）…"
                         : stage === "shots"
-                          ? "编排故事前段(5 分镜+抉择)…"
-                          : "写双结局(正向收束/负向落点)…"}
+                          ? "编排故事前段（5 分镜+抉择）…"
+                          : "写双结局（正向收束/负向落点）…"}
                     </p>
                     <WizardProgress activeKey={stage} />
                     <p className="wz-gen-sub">
-                      三段生成各约 1 分钟,请稍候;失败可手动重试。
+                      三段生成各约 1 分钟，请稍候；失败可手动重试。
                     </p>
                   </div>
                 )}
@@ -511,7 +539,7 @@ export default function WizardPage() {
                         className="btn btn-ghost"
                         onClick={() => void createBlank()}
                       >
-                        跳过 AI,创建空白作品
+                        跳过 AI，创建空白作品
                       </button>
                       <button
                         type="button"
@@ -525,7 +553,7 @@ export default function WizardPage() {
                 )}
                 {template && !stage && (
                   <div className="wz-preview">
-                    <h2>生成完毕,确认后创建</h2>
+                    <h2>生成完毕，确认后创建</h2>
                     <div className="wz-pv-block">
                       <h3>《{title}》</h3>
                       <p className="wz-pv-synopsis">
@@ -533,7 +561,7 @@ export default function WizardPage() {
                       </p>
                     </div>
                     <div className="wz-pv-block">
-                      <h4>设定集({template.design.entities.length} 实体)</h4>
+                      <h4>设定集（{template.design.entities.length} 实体）</h4>
                       <ul className="wz-pv-entities">
                         {template.design.entities.map((e) => (
                           <li key={e.name}>
@@ -548,10 +576,10 @@ export default function WizardPage() {
                     </div>
                     <div className="wz-pv-block">
                       <h4>
-                        故事线(5 分镜 → 双结局;变量{" "}
+                        故事线（5 分镜 → 双结局；变量{" "}
                         <em>{template.design.variable.name}</em>
                         {template.design.variable.min}~
-                        {template.design.variable.max},结局按其高低分流)
+                        {template.design.variable.max}，结局按其高低分流）
                       </h4>
                       <ol className="wz-pv-line">
                         {template.design &&
@@ -569,7 +597,7 @@ export default function WizardPage() {
                               </span>
                               {i === template.story.choice.atShotIndex && (
                                 <span className="wz-pv-choice">
-                                  抉择:
+                                  抉择：
                                   {template.story.choice.options
                                     .map((o) => o.label)
                                     .join(" / ")}
@@ -631,7 +659,7 @@ export default function WizardPage() {
               <section className="wz-card wz-done">
                 <h2>作品已创建</h2>
                 <p className="wz-done-title">
-                  《{title}》已进入你的作品库,梦起千章 ✦
+                  《{title}》已进入你的作品库，梦起千章 ✦
                 </p>
                 <p className="hint">
                   设定集、5

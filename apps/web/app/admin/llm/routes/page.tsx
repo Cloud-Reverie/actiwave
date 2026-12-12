@@ -49,12 +49,12 @@ export default function AdminLlmRoutesPage() {
       rows={data?.items}
       getRowKey={(r) => r.skill}
       loading={isLoading}
-      emptyText="还没有配置路由:skill 执行时会报「未配置模型路由」"
+      emptyText="还没有配置路由：skill 执行时会报「未配置模型路由」"
       belowTable={
         <section className="admin-subsection">
           <h2>新增 / 切换路由</h2>
           <p className="admin-page-hint">
-            这里配「skill → 模型」与参数,换厂商/模型零代码;提示词与输出格式在 Skill 管理页维护。
+            这里配「skill → 模型」与参数，换厂商/模型零代码；提示词与输出格式在 Skill 管理页维护。
           </p>
           <div className="admin-inline-form">
             <Select

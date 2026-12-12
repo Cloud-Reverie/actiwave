@@ -9,10 +9,10 @@ import { useAdminMonitorServices } from "@actiwave/api/react";
 import type { BackupProtection, HostMetrics, MonitoredService } from "@actiwave/api";
 
 const APP_SECTIONS: Array<{ app: MonitoredService["app"]; title: string; desc: string }> = [
-  { app: "server", title: "server · API 服务", desc: "NestJS :3001,契约与业务中枢" },
-  { app: "web", title: "web · 站点", desc: "Next.js :3002,一站三区" },
-  { app: "agent", title: "agent · 生成 worker", desc: "pg-boss 消费,图片/视频生成" },
-  { app: "builder", title: "builder · 导出构建", desc: "服务器容器,通用壳注入出 Mac / Windows 包" },
+  { app: "server", title: "server · API 服务", desc: "NestJS :3001，契约与业务中枢" },
+  { app: "web", title: "web · 站点", desc: "Next.js :3002，一站三区" },
+  { app: "agent", title: "agent · 生成 worker", desc: "pg-boss 消费，图片/视频生成" },
+  { app: "builder", title: "builder · 导出构建", desc: "服务器容器，通用壳注入出 Mac / Windows 包" },
 ];
 
 function fmtBytes(bytes: number): string {
@@ -79,7 +79,7 @@ function ServiceCard({ svc, snapshotHost }: { svc: MonitoredService; snapshotHos
             <span className="mono">{svc.proc.nodeVersion}</span>
           </>
         ) : (
-          <span className="row-sub">进程指标不可见(web 由 server 探活)</span>
+          <span className="row-sub">进程指标不可见（web 由 server 探活）</span>
         )}
       </div>
       {svc.lastSeenAt ? (
@@ -92,7 +92,7 @@ function ServiceCard({ svc, snapshotHost }: { svc: MonitoredService; snapshotHos
 const PROBE_LABELS: Record<string, string> = {
   database: "Postgres(select 1)",
   queue: "pg-boss 队列",
-  storage: "存储卷(写读删)",
+  storage: "存储卷（写读删）",
 };
 
 function BackupCard({ data }: { data: BackupProtection }) {
@@ -121,7 +121,7 @@ export default function AdminMonitorPage() {
         <div className="admin-bar-actions">
           <span className="row-sub">
             {dataUpdatedAt ? `最后更新 ${new Date(dataUpdatedAt).toLocaleTimeString("zh-CN")}` : "尚未获取"}
-            (每分钟自动刷新)
+            （每分钟自动刷新）
           </span>
           <button type="button" className="button-link" onClick={() => void refetch()} disabled={isFetching}>
             {isFetching ? "刷新中…" : "手动刷新"}
@@ -130,14 +130,14 @@ export default function AdminMonitorPage() {
       </div>
       <div className="admin-fill">
         {isLoading ? <p className="admin-page-hint">加载中…</p> : null}
-        {isError ? <p className="form-error">监控数据获取失败,请刷新重试。</p> : null}
+        {isError ? <p className="form-error">监控数据获取失败，请刷新重试。</p> : null}
         {data ? (
           <>
             <BackupCard data={data.backup} />
             <section className="admin-subsection">
               <h2>依赖探针</h2>
               <p className="admin-page-hint" style={{ margin: "0 0 10px" }}>
-                server 关键依赖实时探活(与 /api/health/deep 同源;任一失败部署检查即红)。
+                server 关键依赖实时探活（与 /api/health/deep 同源；任一失败部署检查即红）。
               </p>
               <div className="monitor-grid">
                 {data.probes.map((p) => (
@@ -158,7 +158,7 @@ export default function AdminMonitorPage() {
                   <h2>{sec.title}</h2>
                   <p className="admin-page-hint" style={{ margin: "0 0 10px" }}>{sec.desc}</p>
                   {instances.length === 0 ? (
-                    <p className="admin-page-hint">无实例上报(未部署或心跳未到)。</p>
+                    <p className="admin-page-hint">无实例上报（未部署或心跳未到）。</p>
                   ) : (
                     <div className="monitor-grid">
                       {instances.map((s) => (

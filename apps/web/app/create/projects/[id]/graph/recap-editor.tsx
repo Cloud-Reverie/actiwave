@@ -153,7 +153,7 @@ export function RecapEditor({
   const rows = quotes.map((q, i) => ({ i, q, status: quoteVoiceStatus(q), job: voices.job(chapter.id, i), voice: voiceOf(q.speaker) }));
   const todo = rows.filter((r) => r.status !== "done" && r.voice && r.q.text.trim() && r.job?.state !== "running");
   const noFallback = recap ? speakersWithoutFallback(recap) : [];
-  const unsavedTitle = saved ? undefined : "配音按已保存的台词生成,先保存章节";
+  const unsavedTitle = saved ? undefined : "配音按已保存的台词生成，先保存章节";
 
   const play = async (assetId: string) => {
     setPlayError(null);
@@ -179,18 +179,18 @@ export function RecapEditor({
         </strong>
       </div>
       <p className="graph-panel-hint">
-        玩家走完这一章时出现结算页:完成事件,再由几位人物各说一句「他人眼中的你」。每位人物最多显示一条:带条件且成立的优先,其次是不带条件的那条;最多显示{" "}
+        玩家走完这一章时出现结算页：完成事件，再由几位人物各说一句「他人眼中的你」。每位人物最多显示一条：带条件且成立的优先，其次是不带条件的那条；最多显示{" "}
         {RECAP_SHOWN_QUOTES} 位。
       </p>
 
       <AiDraftButton
         state={ai}
         disabled={!saved}
-        title={saved ? "AI 按本章各幕、变量与出场人物起草完成事件与评语,先预览再采用" : "AI 按已保存的章节起草,先保存章节"}
+        title={saved ? "AI 按本章各幕、变量与出场人物起草完成事件与评语，先预览再采用" : "AI 按已保存的章节起草，先保存章节"}
       />
       <AiDraftPreview
         state={ai}
-        heading="AI 草稿(采用后替换本章结算,记得保存章节)"
+        heading="AI 草稿（采用后替换本章结算，记得保存章节）"
         onAdopt={(d) => {
           voices.clearChapter(chapter.id);
           onChange({ event: d.event, quotes: d.quotes.map((q) => ({ speaker: q.speaker, text: q.text, ...(q.condition ? { condition: q.condition } : {}) })) });
@@ -212,7 +212,7 @@ export function RecapEditor({
               </div>
             ))}
             <span className="graph-panel-hint dim">
-              参考了本章 {d.scenes} 幕{d.dropped ? `;另有 ${d.dropped} 条说话人或条件不合格,已丢掉` : ""}
+              参考了本章 {d.scenes} 幕{d.dropped ? `；另有 ${d.dropped} 条说话人或条件不合格，已丢掉` : ""}
             </span>
           </>
         )}
@@ -220,11 +220,11 @@ export function RecapEditor({
 
       {!recap ? (
         <div className="recap-empty">
-          <p className="graph-panel-hint">这一章还没写结算,玩家走完这一章时不出结算页。</p>
+          <p className="graph-panel-hint">这一章还没写结算，玩家走完这一章时不出结算页。</p>
           <button type="button" className="graph-btn" disabled={characters.length === 0} onClick={() => onChange({ event: "", quotes: [{ speaker: characters[0]!.slug, text: "" }] })}>
             ＋ 手写结算
           </button>
-          {characters.length === 0 && <p className="graph-panel-hint">设定集里还没有人物,先在「人物与场景」里建人物。</p>}
+          {characters.length === 0 && <p className="graph-panel-hint">设定集里还没有人物，先在「人物与场景」里建人物。</p>}
         </div>
       ) : (
         <>
@@ -233,7 +233,7 @@ export function RecapEditor({
             <input
               value={recap.event}
               maxLength={MAX_EVENT}
-              placeholder="一句话:这一章玩家做成了什么,如:在灯市认出了写信的人"
+              placeholder="一句话：这一章玩家做成了什么，如：在灯市认出了写信的人"
               onChange={(e) => setRecap({ event: e.target.value })}
             />
           </label>
@@ -250,7 +250,7 @@ export function RecapEditor({
                       ariaLabel={`第 ${r.i + 1} 条评语的说话人`}
                       options={[
                         ...characters.map((e) => ({ value: e.slug, label: e.name })),
-                        ...(bySlug.get(r.q.speaker)?.type === "character" ? [] : [{ value: r.q.speaker, label: `${r.q.speaker}(不是人物)` }]),
+                        ...(bySlug.get(r.q.speaker)?.type === "character" ? [] : [{ value: r.q.speaker, label: `${r.q.speaker}（不是人物）` }]),
                       ]}
                       onChange={(speaker) => updateQuote(r.i, { speaker })}
                     />
@@ -265,7 +265,7 @@ export function RecapEditor({
                     className="graph-panel-textarea"
                     rows={2}
                     maxLength={MAX_QUOTE}
-                    placeholder="这个人物此刻对玩家的看法,如:你比我想的更沉得住气。"
+                    placeholder="这个人物此刻对玩家的看法，如：你比我想的更沉得住气。"
                     aria-label={`第 ${r.i + 1} 条评语的台词`}
                     value={r.q.text}
                     onChange={(e) => updateQuote(r.i, { text: e.target.value })}
@@ -276,8 +276,8 @@ export function RecapEditor({
                       value={r.q.condition}
                       variables={variables}
                       entityName={entityName}
-                      removeTitle="去掉条件(这条变成兜底评语)"
-                      addPlaceholder="不带条件(兜底);选变量加条件…"
+                      removeTitle="去掉条件（这条变成兜底评语）"
+                      addPlaceholder="不带条件（兜底）；选变量加条件…"
                       onChange={(condition: Condition | undefined) => updateQuote(r.i, { condition })}
                     />
                   </div>
@@ -286,14 +286,14 @@ export function RecapEditor({
                       {r.job?.state === "running"
                         ? "配音中…"
                         : r.job?.state === "failed"
-                          ? `失败:${r.job.error ?? ""}`
+                          ? `失败：${r.job.error ?? ""}`
                           : r.status === "done"
                             ? "已配音"
                             : r.status === "stale"
-                              ? "台词改过,需要重新配音"
+                              ? "台词改过，需要重新配音"
                               : r.voice
-                                ? "未配音(只显示文字)"
-                                : "缺音色(在人物卡上设置)"}
+                                ? "未配音（只显示文字）"
+                                : "缺音色（在人物卡上设置）"}
                     </span>
                     {r.q.voice && r.status === "done" && (
                       <button type="button" className="graph-btn ghost" onClick={() => void play(r.q.voice!.asset.assetId)}>
@@ -314,10 +314,10 @@ export function RecapEditor({
               ))}
             </ol>
           </div>
-          {quotes.length === 0 && <p className="form-error">至少要有一条评语;不想要结算就点下面的「删掉本章结算」。</p>}
+          {quotes.length === 0 && <p className="form-error">至少要有一条评语；不想要结算就点下面的「删掉本章结算」。</p>}
           {noFallback.length > 0 && (
             <p className="recap-warn" role="status">
-              {noFallback.map(nameOf).join("、")} 只有带条件的评语:条件都不成立时这位人物不出场。可以补一条不带条件的兜底。
+              {noFallback.map(nameOf).join("、")} 只有带条件的评语：条件都不成立时这位人物不出场。可以补一条不带条件的兜底。
             </p>
           )}
 
@@ -350,11 +350,11 @@ export function RecapEditor({
               删掉本章结算
             </button>
           </div>
-          {!saved && <p className="graph-panel-hint">章节有未保存的改动。配音按已保存的台词生成,先保存章节。</p>}
+          {!saved && <p className="graph-panel-hint">章节有未保存的改动。配音按已保存的台词生成，先保存章节。</p>}
         </>
       )}
       {(voices.error || playError) && <p className="form-error">{voices.error ?? playError}</p>}
-      <p className="graph-panel-hint dim">改动先落在章节面板,点「保存章节」才写入;配音完成后写进草稿,保存章节后在播放器里生效。</p>
+      <p className="graph-panel-hint dim">改动先落在章节面板，点「保存章节」才写入；配音完成后写进草稿，保存章节后在播放器里生效。</p>
     </div>
   );
 }

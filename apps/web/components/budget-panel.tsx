@@ -32,7 +32,7 @@ function LimitForm({ window: w }: { window: LlmBudgetWindow }) {
       setState({ busy: false, saved: true, error: '' });
     } catch (err) { setState({ busy: false, saved: false, error: err instanceof Error ? err.message : '保存失败' }); }
   }}>
-    <label>限额(元) <input name="limit" type="number" min="0" max="2000000" step="0.001" required defaultValue={w.limitMilli / 1000} onChange={() => state.saved && setState(s => ({ ...s, saved: false }))} /></label>
+    <label>限额（元） <input name="limit" type="number" min="0" max="2000000" step="0.001" required defaultValue={w.limitMilli / 1000} onChange={() => state.saved && setState(s => ({ ...s, saved: false }))} /></label>
     <button type="submit" disabled={state.busy}>{state.busy ? '保存中…' : '保存限额'}</button>
     {state.saved && <span role="status">已保存</span>}
     {state.error && <span role="alert">{state.error}</span>}

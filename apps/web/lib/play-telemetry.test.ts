@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayEventBatch } from "@actiwave/api";
 import { PLAY_FLUSH_MS, createPlayTelemetry, trackingRefused } from "./play-telemetry";
 
-describe("网页播放页埋点(ADR-062)", () => {
+describe("网页播放页埋点（ADR-062）", () => {
   let sent: { workId: string; batch: PlayEventBatch }[];
   const send = (workId: string, batch: PlayEventBatch) => void sent.push({ workId, batch });
   const make = (env = {}) => createPlayTelemetry({ workId: "w1", version: 3, send, env, session: "sess_abcdefgh", target: null });
@@ -13,7 +13,7 @@ describe("网页播放页埋点(ADR-062)", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("10 秒攒一批发出,带作品、版本、会话与端", () => {
+  it("10 秒攒一批发出，带作品、版本、会话与端", () => {
     const t = make();
     t.track({ type: "start", key: "new" });
     t.track({ type: "shot", key: "s1" });
@@ -22,7 +22,7 @@ describe("网页播放页埋点(ADR-062)", () => {
     expect(sent).toEqual([{ workId: "w1", batch: { version: 3, session: "sess_abcdefgh", platform: "web", events: [{ type: "start", key: "new" }, { type: "shot", key: "s1" }] } }]);
   });
 
-  it("满 20 条立即发;卸载时把剩下的发完;重新挂载后照常收(开发模式双挂载)", () => {
+  it("满 20 条立即发；卸载时把剩下的发完；重新挂载后照常收（开发模式双挂载）", () => {
     const t = make();
     for (let i = 0; i < 23; i++) t.track({ type: "shot", key: `s${i}` });
     expect(sent.map((s) => s.batch.events.length)).toEqual([20]);

@@ -417,7 +417,7 @@ function TopBar({
     return (
       <div style={{ ...s.galTop, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button type="button" style={s.galBack} onClick={onBack} aria-label={t.back}>‹</button>
+          <button type="button" style={s.galBack} onClick={onBack} title={t.back} aria-label={t.back}>‹</button>
           {heading}
           {primary}
         </div>
@@ -434,7 +434,7 @@ function TopBar({
   }
   return (
     <div style={s.galTop}>
-      <button type="button" style={s.galBack} onClick={onBack} aria-label={t.back}>‹</button>
+      <button type="button" style={s.galBack} onClick={onBack} title={t.back} aria-label={t.back}>‹</button>
       {heading}
       <div style={s.galSpacer} />
       {chapterTools}

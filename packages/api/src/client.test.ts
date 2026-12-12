@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, configureApi, getApiConfig } from "./client";
+import { api, ApiError, configureApi, getApiConfig, cjkPunctuation } from "./client";
 
 function mockFetchOnce(status: number, body: unknown): typeof fetch {
   return vi.fn().mockResolvedValue(
@@ -177,5 +177,13 @@ describe("api client · 端点模板路径填充(防 {id} 字面量回归)", () 
     await api.adminRole("admin");
     const url = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0];
     expect(String(url)).toBe("/api/admin/roles/admin");
+  });
+});
+
+describe("cjkPunctuation", () => {
+  it("贴着汉字的半角标点换成全角,数字、英文与路径不动", () => {
+    expect(cjkPunctuation("内容已被其他会话修改,本地草稿已保留,请比较后再应用")).toBe("内容已被其他会话修改，本地草稿已保留，请比较后再应用");
+    expect(cjkPunctuation("剧情流「序章」是旧格式(先打开一次):再导出")).toBe("剧情流「序章」是旧格式（先打开一次）：再导出");
+    expect(cjkPunctuation("限额 1,000 元 · see https://a.b/c (v2)")).toBe("限额 1,000 元 · see https://a.b/c (v2)");
   });
 });

@@ -40,7 +40,7 @@ export function ShotControls({
   const available = shots.filter((s) => !usedShotIds.has(s.id));
   return (
     <>
-      {available.length === 0 && <p className="graph-panel-hint">所有分镜都已在图中,可在下方新建。</p>}
+      {available.length === 0 && <p className="graph-panel-hint">所有分镜都已在图中，可在下方新建。</p>}
       <ul className="graph-panel-list">
         {available.map((s) => (
           <li key={s.id}>
@@ -58,7 +58,7 @@ export function ShotControls({
         onChange={(e) => setTitle(e.target.value)}
       />
       <input
-        placeholder="导演意图(可选,一句话)"
+        placeholder="导演意图（可选，一句话）"
         value={intent}
         maxLength={200}
         onChange={(e) => setIntent(e.target.value)}
@@ -115,7 +115,7 @@ export function HistoryControls({
       {pending && (
         <div className="graph-confirm">
           <p>
-            恢复到 <b>{fmt(pending.createdAt)}</b> 的版本?当前未保存的修改将丢失(当前图会自动存入历史,可再次恢复回来)。
+            恢复到 <b>{fmt(pending.createdAt)}</b> 的版本？当前未保存的修改将丢失（当前图会自动存入历史，可再次恢复回来）。
           </p>
           <div className="graph-panel-actions">
             <button
@@ -168,7 +168,7 @@ export function EditShotControls({
         onChange={(e) => setTitle(e.target.value)}
       />
       <input
-        placeholder="导演意图(一句话)"
+        placeholder="导演意图（一句话）"
         value={intent}
         maxLength={200}
         onChange={(e) => setIntent(e.target.value)}
@@ -219,10 +219,10 @@ export function EndingControls({
   };
   return (
     <>
-      <p className="graph-panel-hint">结局也是一张分镜卡:这里输入结局名,创建后双击卡片进入分镜画布写正文;结局没有出边。</p>
+      <p className="graph-panel-hint">结局也是一张分镜卡：这里输入结局名，创建后双击卡片进入分镜画布写正文；结局没有出边。</p>
       <input
         autoFocus
-        placeholder="结局名(如:真相大白)"
+        placeholder="结局名（如：真相大白）"
         value={title}
         maxLength={100}
         onChange={(e) => setTitle(e.target.value)}
@@ -269,7 +269,7 @@ export function EdgeEditPanel({
       <label className="graph-panel-field">
         <span>文案</span>
         <input
-          placeholder="连线上的选项文案(可选)"
+          placeholder="连线上的选项文案（可选）"
           value={labelDraft}
           maxLength={50}
           onChange={(e) => setLabelDraft(e.target.value)}
@@ -278,13 +278,13 @@ export function EdgeEditPanel({
         />
       </label>
       <label className="graph-panel-field">
-        <span>守卫{guard ? "" : "(可选)"}</span>
+        <span>守卫{guard ? "" : "（可选）"}</span>
         <ConditionEditor
           value={guard}
           variables={variables}
           entityName={entityName}
           onChange={(next) => onPatch({ guard: next })}
-          removeTitle="移除守卫(变为无条件兜底边)"
+          removeTitle="移除守卫（变为无条件兜底边）"
         />
       </label>
       <div className="graph-panel-actions">

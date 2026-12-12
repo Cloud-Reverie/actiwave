@@ -23,8 +23,8 @@ const card = (id: string, ...effects: VarEffect[][]): ChoiceCard => ({
   options: effects.map((e, i) => ({ id: `${id}-o${i}`, label: `选项 ${i}`, effects: e })),
 });
 
-describe("变量卡派生(ADR-023)", () => {
-  it("分镜效果与选项效果都算引用;没被引用的声明不出卡,顺序跟声明一致", () => {
+describe("变量卡派生（ADR-023）", () => {
+  it("分镜效果与选项效果都算引用；没被引用的声明不出卡，顺序跟声明一致", () => {
     const vars = [decl("courage"), decl("gold"), decl("fear")];
     const cards = deriveVarCards(vars, [fx("fear")], [card("c1", [fx("courage")], [fx("courage"), fx("fear")])]);
     expect(cards.map((c) => [c.id, c.touchedBy])).toEqual([
@@ -33,7 +33,7 @@ describe("变量卡派生(ADR-023)", () => {
     ]);
   });
 
-  it("实体变量与全局变量同名 key 不互串(P-40)", () => {
+  it("实体变量与全局变量同名 key 不互串（P-40）", () => {
     const vars = [decl("trust"), decl("trust", "kang")];
     const cards = deriveVarCards(vars, [fx("trust", "kang")], []);
     expect(cards.map((c) => c.id)).toEqual(["kang.trust"]);
@@ -61,18 +61,18 @@ function renderTwice(
   return seen;
 }
 
-describe("变量卡在重渲染之间引用不变(P-118)", () => {
+describe("变量卡在重渲染之间引用不变（P-118）", () => {
   const effects = [fx("courage")];
   const choices = [card("c1", [fx("courage")], [])];
 
-  it("作品还没返回:两次渲染给同一份(空)变量卡,节点重建 effect 不会被反复触发", () => {
+  it("作品还没返回：两次渲染给同一份（空）变量卡，节点重建 effect 不会被反复触发", () => {
     const seen = renderTwice(undefined, effects, choices);
     expect(seen).toHaveLength(2);
     expect(seen[0]).toEqual([]);
     expect(seen[1]).toBe(seen[0]);
   });
 
-  it("作品已返回:同样引用不变", () => {
+  it("作品已返回：同样引用不变", () => {
     const seen = renderTwice({ variables: [decl("courage")] }, effects, choices);
     expect(seen).toHaveLength(2);
     expect(seen[0]?.map((c) => c.id)).toEqual([".courage"]);

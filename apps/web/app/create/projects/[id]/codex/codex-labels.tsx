@@ -51,7 +51,7 @@ function CodexLabelsDialog({ projectId, onClose }: { projectId: string; onClose:
       await queryClient.invalidateQueries({ queryKey: creatorProjectsQueryRoot });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败,请重试");
+      setError(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
       setSaving(false);
     }

@@ -22,7 +22,7 @@ interface Source {
 
 const brief = (text: string, n = 14) => {
   const t = text.replace(/@/g, "").trim();
-  return t.length > n ? `${t.slice(0, n)}…` : t || "(未写描述)";
+  return t.length > n ? `${t.slice(0, n)}…` : t || "（未写描述）";
 };
 const keyOf = (clip: IdleClip) => ("beat" in clip.src ? `beat:${clip.src.beat}` : `asset:${clip.src.asset.assetId}`);
 const srcOf = (key: string): IdleClip["src"] =>
@@ -67,7 +67,7 @@ export function ChoiceIdleEditor({
 
   const beatSources: Source[] = beats.flatMap((b, i) =>
     b.id
-      ? [{ key: `beat:${b.id}`, label: `第 ${i + 1} 拍${b.id === anchorBeat ? "(选择卡前这一拍)" : ""} · ${brief(b.description)}`, url: beatUrl(b, i), beatSec: b.durationMs / 1000 }]
+      ? [{ key: `beat:${b.id}`, label: `第 ${i + 1} 拍${b.id === anchorBeat ? "（选择卡前这一拍）" : ""} · ${brief(b.description)}`, url: beatUrl(b, i), beatSec: b.durationMs / 1000 }]
       : [],
   );
   const sources: Source[] = [
@@ -86,7 +86,7 @@ export function ChoiceIdleEditor({
   const suggest = () => {
     const next = suggestIdleClips(beats, anchorBeat, (id) => !!sourceOf(`beat:${id}`)?.url);
     if (!next.length) {
-      setNote("这一幕的拍还没有视频:先在分镜工作台生成或选用拍视频,也可以直接从素材库挑。");
+      setNote("这一幕的拍还没有视频：先在分镜工作台生成或选用拍视频，也可以直接从素材库挑。");
       return;
     }
     setClips(next);
@@ -98,15 +98,15 @@ export function ChoiceIdleEditor({
 
   return (
     <div className="graph-panel-field choice-idle">
-      待机画面(可选)
+      待机画面（可选）
       <p className="graph-panel-hint">
-        选择卡等着玩家时循环播放这些片段,盖住停住的画面。只有一段时结尾淡回开头;几段时按顺序轮换,每次换段交叉淡化约 0.4 秒。片段静音播放。
+        选择卡等着玩家时循环播放这些片段，盖住停住的画面。只有一段时结尾淡回开头；几段时按顺序轮换，每次换段交叉淡化约 0.4 秒。片段静音播放。
       </p>
       {clips.map((clip, i) => {
         const key = keyOf(clip);
         const source = sourceOf(key);
         const duration = (source?.url && durations[source.url]) || source?.beatSec || 10;
-        const options = source ? sources : [...sources, { key, label: "beat" in clip.src ? "(这一拍已删除)" : "(素材不可用)" }];
+        const options = source ? sources : [...sources, { key, label: "beat" in clip.src ? "（这一拍已删除）" : "（素材不可用）" }];
         return (
           <div key={i} className="choice-idle-clip">
             <div className="choice-idle-head">
@@ -115,7 +115,7 @@ export function ChoiceIdleEditor({
                 size="sm"
                 value={key}
                 ariaLabel={`第 ${i + 1} 段待机片段的来源`}
-                options={options.map((s) => ({ value: s.key, label: s.url ? s.label : `${s.label}(还没有视频)` }))}
+                options={options.map((s) => ({ value: s.key, label: s.url ? s.label : `${s.label}（还没有视频）` }))}
                 onChange={(next) => patch(i, { src: srcOf(next) })}
               />
               <button type="button" className="graph-btn ghost" aria-label={`删除第 ${i + 1} 段待机片段`} onClick={() => setClips(clips.filter((_, j) => j !== i))}>
@@ -156,21 +156,21 @@ export function ChoiceIdleEditor({
                 </label>
               </>
             ) : (
-              <p className="graph-panel-hint">这一段还没有视频,播放时会跳过;换一个来源或先给这一拍配上视频。</p>
+              <p className="graph-panel-hint">这一段还没有视频，播放时会跳过；换一个来源或先给这一拍配上视频。</p>
             )}
           </div>
         );
       })}
       <div className="graph-panel-actions">
         <button type="button" className="graph-btn" disabled={clips.length >= MAX_IDLE_CLIPS || playable.length === 0} onClick={add}>
-          ➕ 加一段(最多 {MAX_IDLE_CLIPS})
+          ➕ 加一段（最多 {MAX_IDLE_CLIPS}）
         </button>
-        <button type="button" className="graph-btn ghost" title="按镜头固定、没有对白、动作少的拍挑一到两段,替换上面的片段" onClick={suggest}>
+        <button type="button" className="graph-btn ghost" title="按镜头固定、没有对白、动作少的拍挑一到两段，替换上面的片段" onClick={suggest}>
           推荐片段
         </button>
       </div>
       {note && <p className="graph-panel-hint">{note}</p>}
-      <p className="graph-panel-hint dim">推荐按分镜字段挑动得少的拍:选择卡前这一拍取最后三秒,与停住的画面衔接最自然。</p>
+      <p className="graph-panel-hint dim">推荐按分镜字段挑动得少的拍：选择卡前这一拍取最后三秒，与停住的画面衔接最自然。</p>
     </div>
   );
 }

@@ -50,7 +50,7 @@ export default function EditRolePage() {
       });
       router.push("/admin/roles");
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "保存失败,请重试");
+      setFormError(err instanceof ApiError ? err.message : "保存失败，请重试");
     }
   };
 
@@ -60,13 +60,13 @@ export default function EditRolePage() {
         <p className="back-link">
           <Link href="/admin/roles">← 返回角色列表</Link>
         </p>
-        <h1>角色:{key}</h1>
+        <h1>角色：{key}</h1>
         {isLoading && <Loading inline />}
         {isError && <p className="form-error">角色不存在或加载失败</p>}
         {role && (
           <form onSubmit={submit} noValidate>
             <label>
-              标识(不可修改)
+              标识（不可修改）
               <input value={role.key} disabled />
             </label>
             <label>
@@ -78,7 +78,7 @@ export default function EditRolePage() {
               />
             </label>
             <fieldset className="roles-fieldset">
-              <legend>继承自(勾选即获得其全部规则)</legend>
+              <legend>继承自（勾选即获得其全部规则）</legend>
               <RoleCheckboxGroup
                 value={currentInherits}
                 onToggle={toggleInherit}
@@ -87,10 +87,10 @@ export default function EditRolePage() {
             </fieldset>
             <p className="hint">
               不继承 user
-              则该角色账号没有自助接口权限(如改资料)。继承关系成环会被拒绝。
+              则该角色账号没有自助接口权限（如改资料）。继承关系成环会被拒绝。
             </p>
             <p className="hint">
-              自有规则:
+              自有规则：
               {role.rules.length > 0
                 ? role.rules.map((x) => `${x.method} ${x.pattern}`).join("、")
                 : "无"}

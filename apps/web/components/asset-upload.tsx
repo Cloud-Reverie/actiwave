@@ -53,14 +53,14 @@ export function useAssetUploader({
   const allowed = accept.split(",");
   const typeHint =
     accept === VIDEO_ACCEPT
-      ? "只支持 MP4 视频(H.264 编码)"
+      ? "只支持 MP4 视频（H.264 编码）"
       : accept === IMAGE_ACCEPT
         ? "只支持 PNG、JPG、WebP、GIF 图片"
         : accept === AUDIO_ACCEPT
           ? "只支持 MP3、M4A、OGG 音频"
           : accept === LIBRARY_ACCEPT
-            ? "只支持 PNG、JPG、WebP、GIF 图片,MP4(H.264)视频,MP3、M4A、OGG 音频"
-            : "只支持 PNG、JPG、WebP、GIF 图片或 MP4(H.264)视频";
+            ? "只支持 PNG、JPG、WebP、GIF 图片，MP4(H.264）视频，MP3、M4A、OGG 音频"
+            : "只支持 PNG、JPG、WebP、GIF 图片或 MP4(H.264）视频";
 
   const send = async (list: File[]) => {
     let files = list.map(withAudioType).filter((f) => allowed.includes(f.type));
@@ -70,11 +70,11 @@ export function useAssetUploader({
       return;
     }
     if (files.some((f) => f.type === VIDEO_ACCEPT && f.size > VIDEO_MAX_BYTES)) {
-      setError("视频超过 80MB,请压缩后再上传");
+      setError("视频超过 80MB，请压缩后再上传");
       return;
     }
     if (files.some((f) => f.type.startsWith("audio/") && f.size > AUDIO_MAX_BYTES)) {
-      setError("音频超过 20MB,请压缩后再上传");
+      setError("音频超过 20MB，请压缩后再上传");
       return;
     }
     setError(null);
@@ -83,7 +83,7 @@ export function useAssetUploader({
       const res = await upload.mutateAsync({ id: projectId, files, folderId, onProgress: setProgress });
       onUploaded?.(res.files);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "上传失败,请重试");
+      setError(err instanceof ApiError ? err.message : "上传失败，请重试");
     } finally {
       setProgress(null);
     }

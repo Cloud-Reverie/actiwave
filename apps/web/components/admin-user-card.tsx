@@ -114,7 +114,7 @@ export function AdminUserCard({
         setFormError(err.issues.map((i) => i.message).join("; "));
         return;
       }
-      setFormError(err instanceof ApiError ? err.message : "保存失败,请重试");
+      setFormError(err instanceof ApiError ? err.message : "保存失败，请重试");
     }
   };
 
@@ -124,7 +124,7 @@ export function AdminUserCard({
         <p className="back-link">
           <Link href="/admin/users">← 返回用户列表</Link>
         </p>
-        <h1>{mode === "create" ? "新建用户" : `编辑:@${user?.username}`}</h1>
+        <h1>{mode === "create" ? "新建用户" : `编辑：@${user?.username}`}</h1>
         <form method="post" onSubmit={submit} noValidate>
           <label>
             用户名
@@ -137,7 +137,7 @@ export function AdminUserCard({
             />
           </label>
           <label>
-            {mode === "create" ? "密码(至少 8 位)" : "重置密码(留空则不修改)"}
+            {mode === "create" ? "密码（至少 8 位）" : "重置密码（留空则不修改）"}
             <input
               type="password"
               value={password}

@@ -231,7 +231,7 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
     job.totalBytes != null ? `${(job.totalBytes / 1048576).toFixed(1)}MB` : "—";
   const rows: [string, ReactNode][] = [
     ["项目", job.projectTitle],
-    ["目标", "Mac 应用(.app.zip)"],
+    ["目标", "Mac 应用（.app.zip）"],
     ["版本", `v${job.version}`],
     ["状态", <StatusBadge key="s" status={job.status} />],
     ["资产数", `${job.fileCount ?? 0} 个`],
@@ -249,11 +249,11 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
               下载 .app.zip({mb})
             </a>
             <span className="hint" style={{ display: "block", marginTop: 6 }}>
-              ad-hoc 签名:首次打开需右键 → 打开(或终端 xattr -cr 清除隔离)
+              ad-hoc 签名：首次打开需右键 → 打开（或终端 xattr -cr 清除隔离）
             </span>
           </p>
         ) : job.status === "failed" ? (
-          <p className="form-error">{job.error ?? "构建失败(未记录原因)"}</p>
+          <p className="form-error">{job.error ?? "构建失败（未记录原因）"}</p>
         ) : (
           <p className="hint">
             {job.status === "pending"
@@ -353,7 +353,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
       "卡片 · 槽位",
       task.entityName
         ? `${task.entityName}${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`
-        : "自由生成(未挂卡片)",
+        : "自由生成（未挂卡片）",
     ],
     ["类型", KIND_LABEL[task.kind]],
     ["skill", task.skill ?? "—"],
@@ -407,7 +407,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                       type="button"
                       className="task-adopt-btn"
                       disabled={adopting}
-                      title="设为这个人物的定妆照;之后也可以改选另一张"
+                      title="设为这个人物的定妆照；之后也可以改选另一张"
                       onClick={() => void adoptAnchor(it.slot)}
                     >
                       设为定妆照
@@ -428,7 +428,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                   : adopting
                     ? "采纳中…"
                     : task.items.length > 1
-                      ? `整组采纳(${task.items.length} 张)挂到「${task.entityName}」`
+                      ? `整组采纳（${task.items.length} 张）挂到「${task.entityName}」`
                       : `采纳并挂到「${task.entityName}」${task.slot ? ` · ${slotLabel(task.slot)}` : ""}`}
               </button>
             )}
@@ -480,13 +480,13 @@ function TaskDetail({ task }: { task: AssetTask }) {
                   ? "已采纳到资产库 ✓"
                   : adopting
                     ? "采纳中…"
-                    : "采纳到资产库(AI 目录)"}
+                    : "采纳到资产库（AI 目录）"}
               </button>
             )}
           </>
         ) : task.status === "failed" ? (
           <>
-            <p className="form-error">{task.error ?? "生成失败(未记录原因)"}</p>
+            <p className="form-error">{task.error ?? "生成失败（未记录原因）"}</p>
             {failedSlots.length > 0 && (
               <ul className="task-slot-errors">
                 {failedSlots.map((it) => (
@@ -519,7 +519,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                     ? "已采纳成功的图 ✓"
                     : adopting
                       ? "采纳中…"
-                      : `只采纳成功的 ${okSlots.length} 张,挂到「${task.entityName}」(放弃失败的 ${failedSlots.length} 张)`}
+                      : `只采纳成功的 ${okSlots.length} 张，挂到「${task.entityName}」（放弃失败的 ${failedSlots.length} 张）`}
                 </button>
               </>
             )}
@@ -534,7 +534,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
                 : retrying
                   ? "重新入队中…"
                   : failedSlots.length > 0
-                    ? `重试(只补失败的 ${failedSlots.length} 张,已成功的不重生成)`
+                    ? `重试（只补失败的 ${failedSlots.length} 张，已成功的不重生成）`
                     : "重试"}
             </button>
           </>
@@ -543,11 +543,11 @@ function TaskDetail({ task }: { task: AssetTask }) {
             {task.error
               ? `恢复处理中：${task.error}`
               : task.status === "pending"
-                ? `排队中,等待 worker 领取…${queueText(task) ? `(${queueText(task)})` : ""}`
-                : `agent 生成中…${queueText(task) ? `(${queueText(task)})` : ""}`}
+                ? `排队中，等待 worker 领取…${queueText(task) ? `（${queueText(task)}）` : ""}`
+                : `agent 生成中…${queueText(task) ? `（${queueText(task)}）` : ""}`}
           </p>
         )}
-        {task.target === "anchor" && adopted && <p className="hint">已设为「{task.entityName}」的定妆照,可以随时改选另一张。</p>}
+        {task.target === "anchor" && adopted && <p className="hint">已设为「{task.entityName}」的定妆照，可以随时改选另一张。</p>}
         {actionError && <p className="form-error">{actionError}</p>}
         {(task.status === "ready" || task.status === "failed") && task.kind !== "audio" && (
           <p className="hint task-term">

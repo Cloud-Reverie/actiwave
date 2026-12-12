@@ -57,7 +57,7 @@ export function AssetPickerOverlay({
             <h4>
               选择图片 · 槽位「{slotName}」
               <span className="hint" style={{ marginLeft: 8, fontWeight: 400 }}>
-                上传与 AI 生成,共 {files.length} 张
+                上传与 AI 生成，共 {files.length} 张
               </span>
             </h4>
             <div className="asset-picker-tools">
@@ -94,7 +94,7 @@ export function AssetPickerOverlay({
               </div>
             ) : (
               <p className="hint">
-                还没有可选图片:点右上角「上传图片」或把图片拖进来,也可以在任务队列采纳
+                还没有可选图片：点右上角「上传图片」或把图片拖进来，也可以在任务队列采纳
                 AI 生成图。
               </p>
             )}

@@ -73,10 +73,23 @@
   font-size: 13px;
   color: var(--wave);
 }
+/* 分镜组按内容宽度并排:一个分镜只有一两拍时不再独占一整行(UI 巡检 2026-12) */
+.frame-wall-shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 28px;
+}
+.frame-wall-shot {
+  max-width: 100%;
+}
 .frame-wall-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+.frame-wall-grid > .frame-card {
+  width: 250px;
 }
 .frame-card {
   display: flex;
@@ -166,8 +179,11 @@
   flex: 1;
 }
 @media (max-width: 640px) {
-  .frame-wall-grid {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  .frame-wall-shot {
+    width: 100%;
+  }
+  .frame-wall-grid > .frame-card {
+    width: calc(50% - 6px);
   }
   .frame-wall-actions {
     width: 100%;
@@ -241,4 +257,24 @@
   font-size: 10px;
   background: color-mix(in srgb, var(--bg-deep) 85%, transparent);
   color: var(--wave);
+}
+
+.frame-card-desc-label {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-island-2);
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+.frame-card-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--warning);
+}
+.frame-wall-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ink-faint);
 }

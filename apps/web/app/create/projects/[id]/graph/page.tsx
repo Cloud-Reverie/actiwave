@@ -307,7 +307,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const openShotCanvas = useCallback(
     (shotId: string, rect: DOMRect) => {
       if (dirtyRef.current || layoutDirtyRef.current) {
-        setSaveError("有未保存的修改,请先「保存」或「放弃」再进入分镜画布");
+        setSaveError("有未保存的修改，请先「保存」或「放弃」再进入分镜画布");
         return;
       }
       const root = document.documentElement;
@@ -693,8 +693,8 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         nodes.has(e.from)
           ? "出发的分镜走不到"
           : e.guard
-            ? "任何选法下这条连线都没人走:条件从不成立,或总被前面的连线抢先"
-            : "任何选法下这条连线都没人走:总被前面的连线抢先",
+            ? "任何选法下这条连线都没人走：条件从不成立，或总被前面的连线抢先"
+            : "任何选法下这条连线都没人走：总被前面的连线抢先",
       );
     });
     return { truncated: false as const, nodes, edges };
@@ -1050,7 +1050,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         addToGraph({ id: genId("n"), kind: "shot", shot: s.id }, takeDropPos());
         return true;
       } catch (err) {
-        setSaveError(`分镜创建失败:${(err as Error).message}`);
+        setSaveError(`分镜创建失败：${(err as Error).message}`);
         return false;
       } finally {
         setCreatingShot(false);
@@ -1073,7 +1073,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
         );
         return true;
       } catch (err) {
-        setSaveError(`结局创建失败:${(err as Error).message}`);
+        setSaveError(`结局创建失败：${(err as Error).message}`);
         return false;
       } finally {
         setCreatingEnding(false);
@@ -1212,7 +1212,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
       });
       if (issues.length > 0) {
         setSaveError(
-          `无法保存:${issues
+          `无法保存：${issues
             .slice(0, 3)
             .map((i) => `${i.at}: ${i.message}`)
             .join("; ")}`,
@@ -1351,7 +1351,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   if (isError || !data)
     return (
       <main className="admin-content">
-        <p className="form-error">分支图加载失败,请返回列表重试</p>
+        <p className="form-error">分支图加载失败，请返回列表重试</p>
       </main>
     );
 
@@ -1363,7 +1363,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
 
   const theme = project?.theme ?? DEFAULT_THEME;
   const addItems: IslandMenuItem[] = [
-    { key: "shot", label: "分镜", icon: "shot", note: "新的一幕,接在任意分镜后面", onSelect: () => setSidePanel("shot") },
+    { key: "shot", label: "分镜", icon: "shot", note: "新的一幕，接在任意分镜后面", onSelect: () => setSidePanel("shot") },
     { key: "ending", label: "结局", icon: "ending", note: "剧情的终点", onSelect: () => setSidePanel("ending") },
   ];
   /** 当前线改名:替换航标岛里的当前层胶囊 */
@@ -1545,7 +1545,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                       collapsible
                       aria-label="章节"
                       aria-pressed={sidePanel === "chapters"}
-                      title="作品的章节:各条线共用,在这里分章、写章节结算"
+                      title="作品的章节：各条线共用，在这里分章、写章节结算"
                       onClick={() => setSidePanel(sidePanel === "chapters" ? null : "chapters")}
                     />
                     <IslandSep />
@@ -1559,7 +1559,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                   </Island>
                   {renameLine.error && (
                     <span className="form-error">
-                      {renameLine.error instanceof Error ? renameLine.error.message : "改名失败,请重试"}
+                      {renameLine.error instanceof Error ? renameLine.error.message : "改名失败，请重试"}
                     </span>
                   )}
                   {focusNode && focusNode.kind !== "start" && sidePanel === null && (
@@ -1918,7 +1918,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
           <div className="graph-empty">
             <h3>还没有分支图</h3>
             <p className="hint">
-              从开始点出发,用右上角的「添加」搭建剧情流。
+              从开始点出发，用右上角的「添加」搭建剧情流。
             </p>
             <button
               type="button"
@@ -1958,7 +1958,7 @@ function TouchNodeBar({
   const shotId = (node?.data as { shotId?: string } | undefined)?.shotId;
   if (!node || !shotId) return null;
   return (
-    <div className="touch-node-bar" role="toolbar" aria-label={`已选中:${nodeTitle(node.id)}`}>
+    <div className="touch-node-bar" role="toolbar" aria-label={`已选中：${nodeTitle(node.id)}`}>
       <span>{nodeTitle(node.id)}</span>
       <button
         type="button"

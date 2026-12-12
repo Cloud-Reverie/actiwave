@@ -298,7 +298,7 @@ export default function ProjectCanvasPage() {
   const openSubCanvas = useCallback(
     (branch: "graph" | "codex", rect: DOMRect, storyline?: string) => {
       if (dirty) {
-        setSaveError("有未保存的修改,请先「保存」或「放弃」再进入下级画布");
+        setSaveError("有未保存的修改，请先「保存」或「放弃」再进入下级画布");
         return;
       }
       const root = document.documentElement;
@@ -437,7 +437,7 @@ export default function ProjectCanvasPage() {
         0,
       );
       if (total > 0) {
-        setSaveError(`变量 "${src.key}" 被 ${total} 处守卫/效果引用,不能删除`);
+        setSaveError(`变量 "${src.key}" 被 ${total} 处守卫/效果引用，不能删除`);
         return;
       }
       const ids = new Set(targets.map((v) => `${v.entity ?? ""}.${v.key}`));
@@ -535,7 +535,7 @@ export default function ProjectCanvasPage() {
       lastSavedRef.current = structuredClone(next);
       setDraft(next);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "保存失败,请重试");
+      setSaveError(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
       setSaving(false);
     }
@@ -562,14 +562,14 @@ export default function ProjectCanvasPage() {
   if (isError || !project)
     return (
       <main className="admin-content">
-        <p className="form-error">作品不存在(或不属于你)</p>
+        <p className="form-error">作品不存在（或不属于你）</p>
       </main>
     );
 
   const theme = project.theme ?? DEFAULT_THEME;
   const playDraft = () => {
     if (dirty) {
-      setSaveError("有未保存的修改,请先「保存」或「放弃」再试玩");
+      setSaveError("有未保存的修改，请先「保存」或「放弃」再试玩");
       return;
     }
     vtRouter.push(`/create/projects/${id}/play`);
@@ -601,7 +601,7 @@ export default function ProjectCanvasPage() {
           label={`样式 · ${theme.name}`}
           onClick={() => {
             if (dirty) {
-              setSaveError("有未保存的修改,请先「保存」或「放弃」再换样式");
+              setSaveError("有未保存的修改，请先「保存」或「放弃」再换样式");
               return;
             }
             vtRouter.push(`/create/projects/${id}/graph?style=1`);
@@ -700,9 +700,9 @@ export default function ProjectCanvasPage() {
                       </button>
                     </header>
                     <ul>
-                      <li>从左往右读:根基 → 作品 → 主角 → 剧情线,玩法变量在最下方。</li>
-                      <li>单击卡片编辑;单击剧情线或设定集进入下一层画布。</li>
-                      <li>拖动卡片自由摆放,位置只记在这台设备上;「自动布局」恢复默认位置。</li>
+                      <li>从左往右读：根基 → 作品 → 主角 → 剧情线，玩法变量在最下方。</li>
+                      <li>单击卡片编辑；单击剧情线或设定集进入下一层画布。</li>
+                      <li>拖动卡片自由摆放，位置只记在这台设备上；「自动布局」恢复默认位置。</li>
                       <li>虚线表示还没有主角绑定的剧情线。</li>
                       <li>右键空白处可以放弃未保存的修改。</li>
                     </ul>
@@ -777,7 +777,7 @@ export default function ProjectCanvasPage() {
                           ? `编辑变量 ${editVarKey.replace(/^\./, "")}` // 全局变量复合锚带前导点,展示去掉
                           : "添加变量"
                         : sidePanel === "selection"
-                          ? "主角集(开局选角)"
+                          ? "主角集（开局选角）"
                           : "设定集"
             }
             onClose={() => setSidePanel(null)}
@@ -886,8 +886,8 @@ function buildNodes(
       data: {
         title: "故事设定",
         text: summarize(d.premise, 70),
-        empty: "还没写。世界、时代、基调与禁忌,生成剧情时都会参考",
-        hint: "故事设定:单击编辑",
+        empty: "还没写。世界、时代、基调与禁忌，生成剧情时都会参考",
+        hint: "故事设定：单击编辑",
         onActivate: () => cbs.openPanel("premise"),
       },
     },
@@ -899,7 +899,7 @@ function buildNodes(
         title: "画风",
         text: summarize(d.stylePrompt, 70),
         empty: "还没定。全片画面风格的锚点",
-        hint: "画风:单击编辑",
+        hint: "画风：单击编辑",
         onActivate: () => cbs.openPanel("style"),
       },
     },
@@ -914,7 +914,7 @@ function buildNodes(
             ? `角色 ${codexCount.characters} · 场景 ${codexCount.scenes} · 单击进入设定集`
             : "",
         empty: "还没有角色和场景。单击进入设定集",
-        hint: "设定集:单击进入",
+        hint: "设定集：单击进入",
         onActivate: (rect: DOMRect) => cbs.openSubCanvas("codex", rect),
       },
     },

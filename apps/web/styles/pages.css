@@ -149,18 +149,37 @@
   height: 36px;
   font-size: 12px;
 }
-.remix-filter {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  font-size: 12px;
-  margin: 0;
+/* 区块内搜索框只在抽屉档显示(那一档顶栏搜索藏起来了),宽屏用顶栏搜索,不重复 */
+.public-search {
+  display: none;
 }
-.remix-filter input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  .public-search {
+    display: flex;
+  }
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-island);
+  color: var(--ink-dim);
+  font-size: 12px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.filter-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.filter-chip.active {
+  border-color: var(--wave);
+  background: var(--bg-island-2);
+  color: var(--wave);
+  font-weight: 600;
 }
 .public-empty {
   grid-column: 1/-1;

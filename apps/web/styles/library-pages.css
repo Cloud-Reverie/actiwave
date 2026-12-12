@@ -103,3 +103,10 @@
   font-size: 11px;
   color: var(--ink-faint);
 }
+
+/* 资产库作品卡:素材数 + 「管理素材」(UI 巡检 2026-12) */
+.asset-card-counts {
+  display: flex;
+  gap: 12px;
+  color: var(--ink-dim);
+}

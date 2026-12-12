@@ -37,15 +37,15 @@ export function MediaSection({
         <h2>素材</h2>
         <span className="tr-group-count">
           {view.assets === null
-            ? "草稿暂时组装不出试玩包,修好后这里会列出素材"
+            ? "草稿暂时组装不出试玩包，修好后这里会列出素材"
             : assets.length
               ? `${done} / ${assets.length} 个有${langLabel}`
               : "作品里还没有玩家会看到的图片、视频或音乐"}
         </span>
       </header>
       <p className="graph-panel-hint">
-        玩家会看到、听到的图片、视频和音乐。不换也行,玩家看到原素材;画面里有中文字的(标题图、招牌、信件)和说话的视频最需要{langLabel}。
-        在这里挂上的{langLabel},作品里所有用到这个素材的地方都会一起换。
+        玩家会看到、听到的图片、视频和音乐。不换也行，玩家看到原素材；画面里有中文字的（标题图、招牌、信件）和说话的视频最需要{langLabel}。
+        在这里挂上的{langLabel}，作品里所有用到这个素材的地方都会一起换。
       </p>
       <div className="tr-media-grid">
         {shown.map((a) => {
@@ -76,7 +76,7 @@ export function MediaSection({
       </div>
       {sorted.length > shown.length ? (
         <button type="button" className="graph-btn" onClick={() => setAll(true)}>
-          还有 {sorted.length - shown.length} 个,全部列出
+          还有 {sorted.length - shown.length} 个，全部列出
         </button>
       ) : null}
       {picking ? (

@@ -90,7 +90,7 @@ export function HubNode({ data }: NodeProps) {
   const { w } = CARD.hub;
   const box = { x: 12, y: 10, w: w - 24, h: 136 };
   return (
-    <Card kind="hub" label="作品信息:单击编辑标题与简介" onActivate={d.onActivate}>
+    <Card kind="hub" label="作品信息：单击编辑标题与简介" onActivate={d.onActivate}>
       <Ports />
       <svg width={w} height={CARD.hub.h} overflow="visible" aria-hidden>
         <ScrollFrame box={box} thumbUrl={d.coverUrl} />
@@ -106,7 +106,7 @@ export function HubNode({ data }: NodeProps) {
 export function CastNode({ data }: NodeProps) {
   const d = data as { name: string; avatarUrl: string | null; intro: string | null; onActivate?: CardActivate };
   return (
-    <Card kind="cast" label={`主角 ${d.name}:单击编辑主角与剧情线`} onActivate={d.onActivate}>
+    <Card kind="cast" label={`主角 ${d.name}：单击编辑主角与剧情线`} onActivate={d.onActivate}>
       <Ports />
       <span className="structure-avatar">
         {d.avatarUrl ? (
@@ -128,11 +128,11 @@ export function CastNode({ data }: NodeProps) {
 export function CastPlaceholderNode({ data }: NodeProps) {
   const d = data as { lineCount: number; onActivate?: CardActivate };
   return (
-    <Card kind="root" className="structure-card-placeholder" label="配置主角:单击设置开局可选的主角" onActivate={d.onActivate}>
+    <Card kind="root" className="structure-card-placeholder" label="配置主角：单击设置开局可选的主角" onActivate={d.onActivate}>
       <Ports />
       <CardPlaque text="主角" width={CARD.root.w} muted />
       <p className="structure-card-text empty">
-        {d.lineCount} 条剧情线 · 还没有配置开局可选的主角,单击设置
+        {d.lineCount} 条剧情线 · 还没有配置开局可选的主角，单击设置
       </p>
     </Card>
   );
@@ -145,7 +145,7 @@ export function StorylineNode({ data }: NodeProps) {
   const { w } = CARD.line;
   const box = { x: 10, y: 8, w: w - 20, h: 102 };
   return (
-    <Card kind="line" label={`剧情线 ${d.title}:单击进入分支图`} onActivate={d.onActivate}>
+    <Card kind="line" label={`剧情线 ${d.title}：单击进入分支图`} onActivate={d.onActivate}>
       <Ports right={false} />
       <svg width={w} height={CARD.line.h} overflow="visible" aria-hidden>
         <ScrollFrame box={box} thumbUrl={d.thumbUrl} state={d.thumbUrl ? "normal" : "missing"} />
@@ -179,7 +179,7 @@ export function VarsNode({ data }: NodeProps) {
         <button type="button" className="structure-vars-title" onClick={() => d.onList?.()} title="管理全部变量">
           玩法变量 · {d.chips.length}
         </button>
-        <span>记录信任、线索与选择的后果,供分支条件与选项效果使用</span>
+        <span>记录信任、线索与选择的后果，供分支条件与选项效果使用</span>
         <button type="button" className="structure-vars-add" onClick={() => d.onEdit?.(null)}>
           ＋ 变量
         </button>
@@ -192,7 +192,7 @@ export function VarsNode({ data }: NodeProps) {
                 type="button"
                 className={`structure-var${c.entity ? " entity" : ""}`}
                 onClick={() => d.onEdit?.(c.declId)}
-                title={c.lines.length ? `用在:${c.lines.join("、")}` : "还没有分支条件或选项用到它"}
+                title={c.lines.length ? `用在：${c.lines.join("、")}` : "还没有分支条件或选项用到它"}
               >
                 <strong>{c.key}</strong>
                 {c.entity && c.entityCount > 1 && <span className="structure-var-mult">×{c.entityCount}</span>}
