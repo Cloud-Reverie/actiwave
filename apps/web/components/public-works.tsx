@@ -79,7 +79,7 @@ export async function PublicWorks({
       <div className="hero-copy">
         <div className="eyebrow">ACT ON WAVES, WHERE STORIES RISE</div>
         <h1>
-          让想象，<span>自由生长。</span>
+          凌波逐浪，<span>梦起千章</span>
         </h1>
         <p>用 AI 创作属于你的互动影游，让每一个选择都有回响。</p>
         <div className="hero-buttons">
