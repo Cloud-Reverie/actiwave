@@ -80,7 +80,7 @@
 }
 .entity-workspace {
   display: grid;
-  grid-template-columns: 185px minmax(0, 1fr) minmax(250px, 30%);
+  grid-template-columns: 200px minmax(0, 1fr);
   gap: 20px;
   flex: 1;
   min-height: 0;
@@ -88,7 +88,7 @@
   overflow: hidden;
 }
 .entity-roster,
-.entity-main,
+.entity-stage,
 .entity-details {
   min-height: 0;
   overflow: auto;
@@ -128,36 +128,61 @@
   background: linear-gradient(135deg, var(--mist-blue-deep), var(--mist-violet-deep));
   color: var(--mist-ink-soft);
 }
+.entity-roster a > span:last-child {
+  min-width: 0;
+}
 .entity-roster strong {
-  font-size: 12px;
+  font-size: 13px;
   display: block;
   word-break: break-all;
+  margin-bottom: 2px;
 }
 .entity-roster small {
-  font-size: 10px;
+  display: block;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--ink-faint);
-}
-.entity-main {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.codex-library .entity-portrait {
-  flex: 1 0 300px;
-  position: relative;
   overflow: hidden;
-  min-height: 300px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 详情:左边主图 + 多视图,右边档案(图鉴资料、简介、出场)。整块占满工作区高度,主图随高度缩放 */
+.entity-stage {
+  --entity-media-w: clamp(240px, 36%, 380px);
+  display: grid;
+  grid-template-columns: var(--entity-media-w) minmax(0, 1fr);
+  overflow: hidden;
+}
+.entity-stage.type-scene,
+.entity-stage.type-item,
+.entity-stage.type-custom {
+  --entity-media-w: minmax(0, 1.15fr);
+}
+.entity-media {
   display: flex;
   flex-direction: column;
-}
-.codex-library .entity-portrait > img {
-  height: 100%;
-  max-height: 540px;
-  width: 100%;
-  object-fit: contain;
-  flex: 1;
   min-height: 0;
+  border-right: 1px solid var(--line);
   background: var(--surface-muted);
+}
+.entity-hero-image {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 200px;
+  display: flex;
+}
+.entity-hero-image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.entity-hero-swap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  box-shadow: var(--shadow-card);
 }
 .entity-portrait-empty {
   flex: 1;
@@ -178,20 +203,32 @@
   font-size: 12px;
   letter-spacing: 0.2em;
 }
-.entity-portrait-caption {
+.entity-visuals {
+  flex: none;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.entity-visuals-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
-  font-size: 11px;
-  border-top: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+.entity-visuals-head h3 {
+  font-size: 13px;
+  margin: 0;
 }
 .entity-visual-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
-  gap: 10px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
 }
 .entity-visual-grid button {
+  flex: none;
+  width: 64px;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -201,30 +238,104 @@
   overflow: hidden;
   color: var(--ink-dim);
 }
+.entity-visual-grid button:hover:not(:disabled) {
+  border-color: var(--wave);
+}
+.entity-stage:not(.type-character) .entity-visual-grid button {
+  width: 104px;
+}
 .entity-visual-grid img,
 .entity-visual-grid button > span {
   width: 100%;
-  height: 110px;
-  object-fit: contain;
+  height: 80px;
+  object-fit: cover;
+  object-position: top;
   display: grid;
   place-items: center;
-  font-size: 23px;
+  font-size: 20px;
+}
+.entity-stage:not(.type-character) .entity-visual-grid img,
+.entity-stage:not(.type-character) .entity-visual-grid button > span {
+  height: 58px;
+  object-position: center;
 }
 .entity-visual-grid small {
-  padding: 8px;
+  padding: 5px 4px;
   font-size: 10px;
   border-top: 1px solid var(--line);
   width: 100%;
   background: var(--paper);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entity-details {
+  padding: 22px 26px 26px;
+}
+.entity-details-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
 }
 .entity-details h2 {
   font-size: 26px;
-  margin: 12px 0 18px;
+  margin: 8px 0 14px;
 }
-.entity-details > .preserve-lines {
+.entity-intro {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+  margin: 0 0 18px;
+  padding-left: 12px;
+  border-left: 3px solid var(--wave);
+}
+.entity-facts dl {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 0;
   font-size: 13px;
-  line-height: 1.9;
-  margin-bottom: 24px;
+  line-height: 1.8;
+}
+.entity-facts dt {
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.95;
+}
+.entity-facts dd {
+  margin: 0;
+  color: var(--ink);
+}
+.entity-facts-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.entity-facts-chips a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+}
+.entity-facts-chips a:hover {
+  border-color: var(--wave);
+  background: var(--wave-tint);
+}
+.entity-facts-note {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--line-strong);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-dim);
 }
 .planned-panel {
   padding: 18px;
@@ -374,25 +485,20 @@
 }
 @media (max-width: 1100px) {
   .entity-workspace {
-    grid-template-columns: 140px minmax(0, 1fr);
-    overflow: auto;
-    align-items: start;
-  }
-  .entity-details {
-    grid-column: 2;
-    overflow: visible;
+    grid-template-columns: 150px minmax(0, 1fr);
   }
   .entity-roster {
-    grid-row: 1/3;
-    max-height: 100%;
-    /* 外层 .entity-workspace 接管纵向滚动,角色栏到头要把竖划交出去(P-81) */
+    /* 角色栏到头要把竖划交出去(P-81) */
     overscroll-behavior-y: auto;
   }
-  .entity-main {
-    overflow: visible;
+  .entity-stage,
+  .entity-stage.type-scene,
+  .entity-stage.type-item,
+  .entity-stage.type-custom {
+    --entity-media-w: minmax(0, 1fr);
   }
-  .codex-library .entity-portrait {
-    flex-basis: 380px;
+  .entity-details {
+    padding: 18px 18px 22px;
   }
 }
 @media (max-width: 760px) {
@@ -445,18 +551,27 @@
     flex: none;
     min-width: 125px;
   }
-  .entity-main,
-  .entity-details {
+  .entity-stage {
+    display: flex;
+    flex-direction: column;
     width: 100%;
     flex: none;
     overflow: visible;
   }
-  .codex-library .entity-portrait {
-    min-height: 300px;
-    flex-basis: 330px;
+  .entity-media {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
   }
-  .entity-visual-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .entity-hero-image {
+    flex: none;
+    height: min(62vh, 420px);
+  }
+  .entity-stage:not(.type-character) .entity-hero-image {
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .entity-details {
+    overflow: visible;
   }
   .editor-status {
     min-height: var(--status-h);

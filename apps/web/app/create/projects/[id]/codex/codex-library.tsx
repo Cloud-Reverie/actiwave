@@ -31,6 +31,11 @@ function imageOf(e: CodexEntityInfo) {
       ?.url ?? e.media.slots.find((s) => s.url)?.url
   );
 }
+/** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数 */
+function rosterLines(e: CodexEntityInfo): string[] {
+  const lines = [e.player?.title, e.player?.intro].map((v) => v?.trim()).filter((v): v is string => Boolean(v));
+  return lines.length ? lines : [`${e.media.slots.filter((s) => s.url).length} 张图片`];
+}
 export function CodexLibrary({
   id,
   entities,
@@ -201,7 +206,7 @@ export function CodexLibrary({
                     {!nameOf(e).translated ? <span className="inplace-untranslated">没译</span> : null}
                   </h2>
                   <p className="proj-card-synopsis">
-                    {e.profile || "尚未填写简介"}
+                    {e.player?.intro || e.profile || "尚未填写简介"}
                   </p>
                   <p className="proj-card-meta">
                     {e.media.slots.filter((s) => s.url).length} 张已挂接图片
@@ -251,110 +256,94 @@ export function CodexLibrary({
                   )}
                   <span>
                     <strong lang={tr && nameOf(e).translated ? tr.lang : undefined}>{nameOf(e).text}</strong>
-                    <small>
-                      {e.media.slots.filter((s) => s.url).length} 张图片
-                    </small>
+                    {rosterLines(e).map((line, i) => (
+                      <small key={i}>{line}</small>
+                    ))}
                   </span>
                 </Link>
               ))}
             </nav>
-            <section className="entity-main">
-              <div className="entity-portrait panel">
-                {imageOf(selected) ? (
-                  <img src={imageOf(selected)!} alt={selected.name} />
-                ) : (
-                  <div className="entity-portrait-empty">
-                    <span>{selected.name.slice(0, 1)}</span>
-                    <p>形象，正待描绘。</p>
-                  </div>
-                )}
-                <div className="entity-portrait-caption">
-                  <span>{labels[activeType]} · 主视觉</span>
+            <section className={`entity-stage panel type-${selected.type}`}>
+              <div className="entity-media">
+                <div className="entity-hero-image">
+                  {imageOf(selected) ? (
+                    <img src={imageOf(selected)!} alt={selected.name} />
+                  ) : (
+                    <div className="entity-portrait-empty">
+                      <span>{selected.name.slice(0, 1)}</span>
+                      <p>形象，正待描绘。</p>
+                    </div>
+                  )}
                   {tr ? null : (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-secondary btn-sm entity-hero-swap"
                       onClick={() => onEdit(selected.slug, slots[0])}
                     >
                       换图 / 生成
                     </button>
                   )}
                 </div>
+                <div className="entity-visuals">
+                  <div className="entity-visuals-head">
+                    <h3>{activeType === "character" ? "人物多视图" : "视觉参考"}</h3>
+                    {tr ? null : (
+                      <button type="button" className="row-action" onClick={() => onEdit(selected.slug)}>
+                        管理图组 →
+                      </button>
+                    )}
+                  </div>
+                  <div className="entity-visual-grid">
+                    {slots.map((slot) => {
+                      const url = selected.media.slots.find((s) => s.slot === slot)?.url;
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          disabled={Boolean(tr)}
+                          title={tr ? `图片切回${langName(sourceLang)}再改` : slotLabel(slot)}
+                          onClick={() => onEdit(selected.slug, slot)}
+                        >
+                          {url ? <img src={url} alt={slotLabel(slot)} loading="lazy" /> : <span>＋</span>}
+                          <small>{slotLabel(slot)}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-              <section className="panel panel-pad entity-visuals">
-                <div className="panel-title">
-                  <h2>
-                    {activeType === "character" ? "人物多视图" : "视觉参考"}
-                  </h2>
+              <div className="entity-details">
+                <header className="entity-details-head">
+                  <div>
+                    <div className="eyebrow">{labels[activeType]}档案{tr ? ` · ${langName(tr.lang)}` : ""}</div>
+                    <h2 lang={tr && nameOf(selected).translated ? tr.lang : undefined}>{nameOf(selected).text}</h2>
+                  </div>
                   {tr ? null : (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => onEdit(selected.slug)}
-                    >
-                      管理图组 →
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onEdit(selected.slug)}>
+                      编辑档案
                     </button>
                   )}
-                </div>
-                <div className="entity-visual-grid">
-                  {slots.map((slot) => {
-                    const url = selected.media.slots.find(
-                      (s) => s.slot === slot,
-                    )?.url;
-                    return (
-                      <button
-                        key={slot}
-                        type="button"
-                        disabled={Boolean(tr)}
-                        title={tr ? `图片切回${langName(sourceLang)}再改` : undefined}
-                        onClick={() => onEdit(selected.slug, slot)}
-                      >
-                        {url ? (
-                          <img src={url} alt={slotLabel(slot)} loading="lazy" />
-                        ) : (
-                          <span>＋</span>
-                        )}
-                        <small>{slotLabel(slot)}</small>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                </header>
+                {tr ? (
+                  <>
+                    <h3 className="inplace-title">玩家看到的名字与资料</h3>
+                    <TranslationRows
+                      desk={tr}
+                      units={unitsUnder(units, l10nPrefix.entity(selected.slug))}
+                      empty={<p className="hint">这一项没有玩家看得到的文字。</p>}
+                    />
+                  </>
+                ) : (
+                  <EntityFacts entity={selected} entities={entities} hrefOf={(e) => url(e.type, e.slug)} />
+                )}
+                <EntityRelations
+                  projectId={id}
+                  entity={selected}
+                  entities={entities}
+                  hrefOf={(e) => url(e.type, e.slug)}
+                />
+              </div>
             </section>
-            <aside className="entity-details panel panel-pad">
-              <div className="eyebrow">{labels[activeType]}档案{tr ? ` · ${langName(tr.lang)}` : ""}</div>
-              <h2 lang={tr && nameOf(selected).translated ? tr.lang : undefined}>{nameOf(selected).text}</h2>
-              {tr ? (
-                <>
-                  <h3 className="inplace-title">玩家看到的名字与资料</h3>
-                  <TranslationRows
-                    desk={tr}
-                    units={unitsUnder(units, l10nPrefix.entity(selected.slug))}
-                    empty={<p className="hint">这一项没有玩家看得到的文字。</p>}
-                  />
-                </>
-              ) : (
-                <>
-                  <p className="preserve-lines">
-                    {selected.profile ||
-                      "还没有简介。描述一次相遇、一段经历，或这处场景的独特氛围。"}
-                  </p>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => onEdit(selected.slug)}
-                  >
-                    编辑档案
-                  </button>
-                </>
-              )}
-              <EntityRelations
-                projectId={id}
-                entity={selected}
-                entities={entities}
-                hrefOf={(e) => url(e.type, e.slug)}
-              />
-            </aside>
           </div>
         )
       )}
@@ -362,6 +351,75 @@ export function CodexLibrary({
         当前分类 {items.length} 项 · 作品共 {entities.length} 项设定
         <span>{tr ? `正在改${langName(tr.lang)}译文，逐条保存 · 图片与设定结构切回${langName(sourceLang)}再改` : "编辑后手动保存 · 图片生成结果需确认采纳"}</span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 详情面板的档案:图鉴资料(头衔、一句介绍、别称、相关条目、图鉴介绍)+ 给作者与 AI 看的简介。
+ * 图鉴资料平时只在编辑面板里能看到,这里摊开显示(只读),改仍走「编辑档案」。
+ */
+function EntityFacts({
+  entity,
+  entities,
+  hrefOf,
+}: {
+  entity: CodexEntityInfo;
+  entities: CodexEntityInfo[];
+  hrefOf: (e: CodexEntityInfo) => string;
+}) {
+  const p = entity.player ?? {};
+  const titleLabel = entity.type === "character" ? "头衔" : "类别";
+  const related = (p.related ?? [])
+    .map((slug) => entities.find((e) => e.slug === slug))
+    .filter((e): e is CodexEntityInfo => e !== undefined);
+  const hasPlayer = Boolean(p.title || p.intro || p.bio || p.aliases?.length || related.length);
+  return (
+    <div className="entity-facts">
+      {p.intro ? <p className="entity-intro">{p.intro}</p> : null}
+      <dl>
+        {p.title ? (
+          <>
+            <dt>{titleLabel}</dt>
+            <dd>{p.title}</dd>
+          </>
+        ) : null}
+        {p.aliases?.length ? (
+          <>
+            <dt>别称</dt>
+            <dd>{p.aliases.join("、")}</dd>
+          </>
+        ) : null}
+        {related.length ? (
+          <>
+            <dt>相关</dt>
+            <dd className="entity-facts-chips">
+              {related.map((e) => (
+                <Link key={e.slug} href={hrefOf(e)}>
+                  {e.name}
+                </Link>
+              ))}
+            </dd>
+          </>
+        ) : null}
+        <dt>简介</dt>
+        <dd className="preserve-lines">
+          {entity.profile || "还没有简介。描述一次相遇、一段经历，或这处场景的独特氛围。"}
+        </dd>
+        {p.bio ? (
+          <>
+            <dt>图鉴介绍</dt>
+            <dd className="preserve-lines">{p.bio}</dd>
+          </>
+        ) : null}
+      </dl>
+      {p.visible === false ? (
+        <p className="entity-facts-note">不放进图鉴：玩家在图鉴和字幕里看不到它。</p>
+      ) : !hasPlayer ? (
+        <p className="entity-facts-note">
+          还没填图鉴资料（{titleLabel}、一句介绍、别称…）。在「编辑档案」里补上，玩家的图鉴和出场卡会用到。
+        </p>
+      ) : null}
     </div>
   );
 }
