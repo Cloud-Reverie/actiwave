@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 
 # 同一分支的新推送取消旧运行,节省分钟数(ADR-046)
+# 跑在哪台机器上由仓库变量 CI_RUNS_ON 决定(ADR-077):
+#   不设 → GitHub 托管的 ubuntu-latest(按分钟计费);
+#   设为 ["self-hosted","ci"] → 组织的自托管 runner(不占分钟数),装法见 docs/operations/ci-runner.md。
+#   自托管机器离线时删掉这个变量(或改成 "ubuntu-latest")就切回 GitHub,不用改代码。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -25,7 +29,7 @@ jobs:
   # 不用 on.paths-ignore:那样整个 CI 不运行,Deploy 的「该提交 CI 已通过」检查会找不到记录而失败,
   # 将来设了必需检查也会让 PR 一直挂起。这里 CI 照常触发,build-test 按条件跳过,运行结果仍是 success。
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -69,7 +73,7 @@ jobs:
   build-test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
     services:
       postgres:
@@ -78,22 +82,22 @@ jobs:
           POSTGRES_USER: actiwave_test
           POSTGRES_PASSWORD: test-only
           POSTGRES_DB: postgres
-        ports: ["5432:5432"]
+        # 宿主端口随机分配:自托管机器上 5432 可能被占用,或同时跑着另一个任务
+        ports: ["5432/tcp"]
         options: >-
           --health-cmd "pg_isready -U actiwave_test -d postgres"
           --health-interval 5s --health-timeout 3s --health-retries 12
-    env:
-      TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # 自托管机器本地保留 pnpm store,不走 GitHub 缓存(来回上传下载反而慢)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-      # 工具箱截帧(ADR-070)的单测与 e2e 要真 ffmpeg(没有就跳过);只在相关代码改动时装
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+      # 工具箱截帧(ADR-070)的单测与 e2e 要真 ffmpeg(没有就跳过);只在相关代码改动时装,自托管机器已预装
       - if: needs.changes.outputs.toolbox == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        run: command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
@@ -103,6 +107,7 @@ jobs:
       - run: pnpm test:integration
         env:
           # job 上下文只能在 step 级 env 里引用(job 级 env 不支持)
+          TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建);改了它才在这里确认 Dockerfile 能建起来、ffmpeg 能用
       - name: 工具箱镜像可构建
