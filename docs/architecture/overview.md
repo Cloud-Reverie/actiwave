@@ -23,7 +23,7 @@
 | 路径 | 作用 |
 | --- | --- |
 | `apps/server` | NestJS（Fastify 适配器）模块化单体，API 前缀 `/api`，端口 3001 |
-| `apps/web` | Next.js 15 唯一站点：公开区（SSR）、`/create` 创作端、`/admin` 管理端，端口 3002 |
+| `apps/web` | Next.js 16 唯一站点：公开区（SSR）、`/create` 创作端、`/admin` 管理端，端口 3002 |
 | `apps/agent` | 常驻 worker，无 HTTP 面；消费 `asset.generate`、`asset.video` 队列，生成图片和视频 |
 | `apps/builder` | 导出 worker（ADR-048）：生产为 compose 中的 Linux 容器，本地模式消费导出队列，用镜像内置的通用壳注入作品内容出 Mac / Windows 包；远程模式（HTTPS 轮询 server）保留备用 |
 | `apps/shell` | 客户端壳层（Tauri 2，ADR-047）：电脑端单作品 App 与移动端作品库 App，界面复用 `runtime-react`；Rust 部分在 `src-tauri/`，iOS / Android 工程在 `src-tauri/gen/` |

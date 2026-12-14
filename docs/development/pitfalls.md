@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-129),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-130),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -18,6 +18,7 @@
 | P-43 | 依赖、构建与类型检查 | e2e(vitest/swc)全绿 ≠ tsc 构建通过:server 改动后跑 `pnpm --filter @actiwave/server... run build` | 现行 |
 | P-44 | 依赖、构建与类型检查 | 常驻 `tsup --watch` 会把 git stash/checkout 窗口里的旧 src 编进 dist(「dist 与 src 不一致」幽灵);server 的 `tsc --watch` 会对被换掉的文件永久失聪 | 现行 |
 | P-45 | 依赖、构建与类型检查 | agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它) | 现行 |
+| P-130 | 依赖、构建与类型检查 | Next 15.5 自带的 React 有水合「重放」bug:外框元素等服务端数据流时被重放,同一段 HTML 被认领两次,整页打开偶发 React #418、改为浏览器重画 | 已修复:升级到 Next 16(ADR-075,2026-12-14) |
 | P-04 | NestJS 与服务端 | tsx(及一切 esbuild 系)不发装饰器元数据 | 现行 |
 | P-05 | NestJS 与服务端 | DI 注入的类必须值导入 | 现行 |
 | P-36 | NestJS 与服务端 | drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code | 现行 |
@@ -186,6 +187,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-45 · agent 包改动后跑 `pnpm --filter @actiwave/agent typecheck`(e2e 不覆盖它)
 - 症状:ADR-029 落地时 agent 两个 worker 里 `string | null` 传给 `string | undefined` 参数的 TS2322 一直存在,e2e 99 全绿照跑(swc 转译不做类型检查),直到 ADR-030 才被 agent typecheck 翻出来。
 - 对策:改动 apps/agent 后把它纳入验证环(P-30/P-43 的 agent 面姊妹条);worker 收 loadImageDataUrl 的 `string | null` 一律 `?? undefined` 收敛。
+
+#### P-130 · Next 15.5 自带的 React 有水合「重放」bug,偶发 React #418(2026-12-14)
+- 现象:生产构建下整页打开(不是站内跳转)偶发 `Minified React error #418`(args HTML),路由、窗口尺寸都随机,同一页刷新就好;本地 `ui-acceptance.pw.ts` 的「all route families…」约每 300 次打开 2–6 次,main 上同样时好时坏。出错后 React 丢掉服务端 HTML、整页在浏览器重画(会闪一下,首屏变慢)。
+- 根因:React 的 bug,不是业务代码。页面主体(服务端组件)经 RSC 流送达;浏览器水合到 `SiteFrame` 里的 `div.site-content` / `div.admin-main` 时,主体那段流还没到,React 先挂起,等它到了再「重放」这个 div。重放时没把水合游标退回来,div 又从自己的第一个子节点认领一次:子节点是 `<main>` 就直接 #418;子节点恰好也是 div(创作端守卫的 `div.loading`)就错位认领,下一层的 `div.loading` 再报 #418。是否触发只看 HTML 流和脚本谁先到,所以随机。react-dom 19.3 的 `replaySuspendedUnitOfWork` 重放 HostComponent 前先把游标退回元素自身,修掉了;Next 15.5 自带 `19.2.0-canary-0bdb9206-20250818`,到 15.5.29 都没带上。
+- 对策:升级到 Next 16(ADR-075),自带的 React 19.3 canary 已含修复。以后再遇到随机 #418,先看自带 React 的 `replaySuspendedUnitOfWork` 有没有 `fiber === hydrationParentFiber` 这段。排查方法:`next build --no-mangling`,在独立部署副本的静态 chunk 里给 `throwOnHydrationMismatch` 插日志,打出 fiber 链与 `nextHydratableInstance`;游标指向「正在水合的元素自己的第一个子节点」就是这个 bug。
 
 ### NestJS 与服务端
 

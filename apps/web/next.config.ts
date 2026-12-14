@@ -7,6 +7,12 @@ const nextConfig = (phase: string): NextConfig => ({
   distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
   // 容器化运行:next build 产出自包含的 .next/standalone
   output: "standalone",
+  // Next 16 开发服务默认只放行 localhost 来的热更新等开发资源;本机用 127.0.0.1 打开时也要能热更新。
+  // 手机连局域网 IP 调试时,把那台电脑的 IP 临时加进来(ADR-075)
+  allowedDevOrigins: ["127.0.0.1"],
+  // 不让 next dev 往仓库里写 AGENTS.md(Next 16 默认会生成并改写)
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async rewrites() {
     // 开发态 API 同源化:页面请求 /api/* 由 Next 代理到本地 server,
     // 与生产(nginx 同域反代)路径完全一致,client 无环境分支

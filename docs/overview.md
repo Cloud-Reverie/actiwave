@@ -53,4 +53,4 @@ ActiWave · 凌波（actiwave.ai）是 AI 原生的互动影游（AVG）创作�
 
 ## 技术栈速览
 
-pnpm + Turborepo monorepo；NestJS（Fastify）API；Next.js 15 单站点（公开区 / `/create` / `/admin`）；Postgres 17 + Drizzle；pg-boss 队列；纯 TS 运行时引擎；Tauri 2 客户端壳（复用网页播放器）。详见 [architecture/overview.md](architecture/overview.md)。
+pnpm + Turborepo monorepo；NestJS（Fastify）API；Next.js 16 单站点（公开区 / `/create` / `/admin`）；Postgres 17 + Drizzle；pg-boss 队列；纯 TS 运行时引擎；Tauri 2 客户端壳（复用网页播放器）。详见 [architecture/overview.md](architecture/overview.md)。
