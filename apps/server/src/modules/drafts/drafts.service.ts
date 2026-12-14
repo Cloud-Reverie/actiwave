@@ -6,7 +6,7 @@
  */
 import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { z, type ZodType } from "zod";
-import { Condition, ENDING_TONE_VALUES, validateCondition, type EndingTone } from "@actiwave/dsl";
+import { Condition, ENDING_TONE_VALUES, entityProfileText, validateCondition, type EndingTone } from "@actiwave/dsl";
 import { enumeratePaths, normalizeCodexLabels, type PlayBundle, type PlayCodexLabels } from "@actiwave/runtime-core";
 import { DRAFT_LIMITS, RECAP_DRAFT_QUOTES, type CodexEntryDraft, type CodexLabelsDraft, type EchoesDraft, type EndingHintDraft, type RecapDraft } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
@@ -81,7 +81,7 @@ export class DraftsService {
         name: entity.name,
         type: entity.type,
         aliases: aliases.join("、"),
-        profile: clip(entity.profile, 800),
+        profile: clip(entityProfileText(entity), 800),
         visual: clip(entity.visualPrompt, 300),
         snippets: snippets.join("\n"),
         current,
@@ -163,7 +163,7 @@ export class DraftsService {
     const { entities } = await this.projects.codexList(user, projectId);
     const characters = entities
       .filter((e) => e.type === "character")
-      .map((e) => ({ slug: e.slug, name: e.name, profile: e.profile, aliases: e.player?.aliases ?? [] }));
+      .map((e) => ({ slug: e.slug, name: e.name, profile: entityProfileText(e), aliases: e.player?.aliases ?? [] }));
     const speakers = echoSpeakers(bundle, input.shot, characters, { storyline: input.storyline });
     if (!speakers.length) throw new BadRequestException("设定集里还没有人物,先建人物再起草回响");
     const candidates = keyChoiceCandidates(bundle, enumeratePaths(bundle).paths, input.shot, { storyline: input.storyline });
@@ -212,7 +212,7 @@ export class DraftsService {
     const { entities } = await this.projects.codexList(user, projectId);
     const characters = entities
       .filter((e) => e.type === "character")
-      .map((e) => ({ slug: e.slug, name: e.name, profile: e.profile, aliases: e.player?.aliases ?? [] }));
+      .map((e) => ({ slug: e.slug, name: e.name, profile: entityProfileText(e), aliases: e.player?.aliases ?? [] }));
     const speakers = recapSpeakers(bundle, chapter.id, characters);
     if (!speakers.length) throw new BadRequestException("设定集里还没有在剧情里出场的人物,先建人物再起草结算");
     const data = await this.run(

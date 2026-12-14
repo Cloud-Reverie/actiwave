@@ -4,7 +4,7 @@
  * 模板模式 shotPrompt=motionPrompt 同文(照 LibTV 自动拼接行为,快照自包含)。
  * 纯函数零 IO:AI 模式以 segments 为输入(见 llm/skills.ts 的 shot.beat.videoprompt)。
  */
-import { extractMentions, type Beat, type EntityCard } from "@actiwave/dsl";
+import { entityFactsLine, extractMentions, type Beat, type EntityCard } from "@actiwave/dsl";
 
 /** 运镜枚举 → 导演短语(受控词表是单字动词,视频模型需要动词化描述;代码单源) */
 const CAMERA_MOVE_PHRASES: Record<string, string> = {
@@ -19,9 +19,10 @@ const CAMERA_MOVE_PHRASES: Record<string, string> = {
   手持: "手持镜头,带自然晃动",
 };
 
-/** 单字段视觉摘要:profile 截 150 + visual.prompt 截 200(模板纪律:截断不吞首尾信息) */
+/** 单字段视觉摘要:结构化字段里进画面的几项 + profile 截 150 + visual.prompt 截 200(模板纪律:截断不吞首尾信息) */
 function visualSummaryOf(card: EntityCard): string {
   const parts = [
+    entityFactsLine(card, { visualOnly: true }),
     card.profile.trim().slice(0, 150),
     card.visual.prompt.trim().slice(0, 200),
   ].filter(Boolean);

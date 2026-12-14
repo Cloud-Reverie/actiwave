@@ -14,7 +14,7 @@ import {
   type CodexEntityInfo,
 } from "@actiwave/api";
 import { api } from "@actiwave/api/client";
-import { VISUAL_SLOT_TEMPLATES, type EntityPlayer } from "@actiwave/dsl";
+import { ENTITY_FACT_FIELDS, VISUAL_SLOT_TEMPLATES, entityFactsLine, type EntityPlayer } from "@actiwave/dsl";
 import Link from "next/link";
 import { ConflictReview } from "@/components/conflict-review";
 import { Modal } from "@/components/modal";
@@ -65,6 +65,8 @@ export function EntityControls({
     visualPrompt?: string;
     /** 图鉴资料(ADR-063);只在编辑已有实体时提交,null=清除 */
     player?: EntityPlayer | null;
+    /** 结构化设定字段;只在编辑已有实体、且改过时提交 */
+    text?: Record<string, string> | null;
     baseRevision?: number;
   }) => void;
 }) {
@@ -76,11 +78,13 @@ export function EntityControls({
   const [profile, setProfile] = useState(initial?.profile ?? "");
   const [visualPrompt, setVisualPrompt] = useState(initial?.visualPrompt ?? "");
   const [player, setPlayer] = useState<PlayerDraft>(() => playerDraftOf(initial?.player));
+  const [facts, setFacts] = useState<Record<string, string>>(() => factsOf(initial));
   const baseline = useRef({
     name: initial?.name ?? "",
     profile: initial?.profile ?? "",
     visualPrompt: initial?.visualPrompt ?? "",
     player: playerDraftOf(initial?.player),
+    facts: factsOf(initial),
   });
   const playerError = playerDraftError(player);
   // 相关条目的候选:同项目的其他实体(与页面同一份查询缓存)
@@ -89,7 +93,8 @@ export function EntityControls({
     name !== baseline.current.name ||
     profile !== baseline.current.profile ||
     visualPrompt !== baseline.current.visualPrompt ||
-    !samePlayer(player, baseline.current.player);
+    !samePlayer(player, baseline.current.player) ||
+    !sameFacts(facts, baseline.current.facts);
   useUnsavedChanges(dirty);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -239,7 +244,8 @@ export function EntityControls({
         PROFILE_EXPAND_SKILL_OF_TYPE[type],
         {
           name,
-          profile: initial?.profile ?? "",
+          // 结构化设定(表单里当前的值)放在现有简介前面,扩写时照着写
+          profile: [entityFactsLine({ type, text: facts }), initial?.profile ?? ""].filter((v) => v.trim()).join("\n"),
         },
       )) {
         if (ev.type === "delta") setProfile((p) => p + ev.text);
@@ -383,6 +389,27 @@ export function EntityControls({
         placeholder="资产名称"
         onChange={(e) => setName(e.target.value)}
       />
+      {initial && ENTITY_FACT_FIELDS[initial.type].length > 0 && (
+        <div className="entity-fact-fields" role="group" aria-label="结构化设定">
+          {ENTITY_FACT_FIELDS[initial.type].map((f) => (
+            <label key={f.key} className={f.max > 60 ? "wide" : undefined}>
+              <span>{f.label}</span>
+              <input
+                value={facts[f.key] ?? ""}
+                maxLength={f.max}
+                placeholder={f.placeholder}
+                onChange={(e) => setFacts((v) => ({ ...v, [f.key]: e.target.value }))}
+              />
+            </label>
+          ))}
+          <p className="graph-panel-hint dim">
+            {initial.type === "character"
+              ? "都可以不填。AI 写台词和小传时全部参考；生成形象图只用身份和年龄。"
+              : "都可以不填。AI 写剧情和生成画面时都会参考。"}
+          </p>
+          <span className="entity-fact-caption">简介</span>
+        </div>
+      )}
       <textarea
         className="graph-panel-textarea"
         rows={10}
@@ -638,11 +665,13 @@ export function EntityControls({
               profile: latest.profile,
               visualPrompt: latest.visualPrompt ?? "",
               player: playerDraftOf(latest.player),
+              facts: factsOf(latest),
             };
             setName(latest.name);
             setProfile(latest.profile);
             setVisualPrompt(latest.visualPrompt ?? "");
             setPlayer(playerDraftOf(latest.player));
+            setFacts(factsOf(latest));
           }}
           onRebase={(latest) => {
             formRevision.current = latest.revision;
@@ -661,6 +690,7 @@ export function EntityControls({
               profile: profile.trim(),
               ...(initial ? { visualPrompt: visualPrompt.trim() } : {}),
               ...(initial && !samePlayer(player, baseline.current.player) ? { player: playerOfDraft(player) } : {}),
+              ...(initial && !sameFacts(facts, baseline.current.facts) ? { text: facts } : {}),
               baseRevision: formRevision.current,
             })
           }
@@ -781,6 +811,17 @@ export function EntityControls({
 }
 
 /** 槽位行:接资产栏拖来的图片(ADR-051),走与「换图」相同的确认框 */
+/** 结构化设定字段的表单值:只取本类型的键(其他键服务端原样保留) */
+function factsOf(entity: Pick<CodexEntityInfo, "type" | "text"> | undefined): Record<string, string> {
+  if (!entity) return {};
+  return Object.fromEntries(ENTITY_FACT_FIELDS[entity.type].map((f) => [f.key, entity.text?.[f.key] ?? ""]));
+}
+
+function sameFacts(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((k) => (a[k] ?? "").trim() === (b[k] ?? "").trim());
+}
+
 function SlotDropRow({
   id,
   className,

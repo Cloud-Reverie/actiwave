@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
-import { isImmersivePath } from "@/lib/immersive";
+import { isImmersivePath, projectIdFromPath } from "@/lib/immersive";
+import { WorkSearch } from "@/components/work-search";
 import { tokenStore, useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
 import { useLogout } from "@/lib/logout";
@@ -76,6 +77,9 @@ export function SiteHeader() {
   const token = useToken();
   const me = useMe(typeof token === "string");
   const canAdmin = useCan("/admin", typeof token === "string");
+  // 在作品页里时,顶栏搜索改搜本作品(人物、场景、分镜)
+  const projectId = projectIdFromPath(pathname ?? "");
+  const workId = projectId && projectId !== "new" && typeof token === "string" ? projectId : null;
   // 沉浸式路由(画布等)隐藏顶部栏,让内容铺满视口
   if (isImmersivePath(pathname)) return null;
 
@@ -98,17 +102,21 @@ export function SiteHeader() {
       <Link href="/" className="site-nav-link">
         作品
       </Link>
-      <form className="header-search" action="/" method="get" role="search">
-        <input
-          name="q"
-          aria-label="搜索公开作品"
-          placeholder="搜索公开作品…"
-          maxLength={100}
-        />
-        <button type="submit" aria-label="搜索">
-          ⌕
-        </button>
-      </form>
+      {workId ? (
+        <WorkSearch key={workId} projectId={workId} />
+      ) : (
+        <form className="header-search" action="/" method="get" role="search">
+          <input
+            name="q"
+            aria-label="搜索公开作品"
+            placeholder="搜索公开作品…"
+            maxLength={100}
+          />
+          <button type="submit" aria-label="搜索">
+            ⌕
+          </button>
+        </form>
+      )}
       <span className="spacer" />
       <Link className="btn btn-primary nav-create" href="/create/new">
         ＋ 开始创作

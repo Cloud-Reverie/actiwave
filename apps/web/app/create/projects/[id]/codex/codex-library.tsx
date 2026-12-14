@@ -1,12 +1,12 @@
 "use client";
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { CodexLabelsButton } from "./codex-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { CodexEntityInfo } from "@actiwave/api";
 import { useCreatorCodexAppearances } from "@actiwave/api/react";
 import { appearancesOf, coOccurring } from "@/lib/codex-relations";
-import { l10nKey, l10nPrefix, MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
+import { entityFacts, l10nKey, l10nPrefix, MAIN_IMAGE_SLOT_ORDER, VISUAL_SLOT_TEMPLATES } from "@actiwave/dsl";
 import { DeskStatus, TranslationRows } from "@/components/edit-language";
 import { SideSheet } from "@/components/side-sheet";
 import { langName, shownText, unitsUnder } from "@/lib/localization";
@@ -33,7 +33,8 @@ function imageOf(e: CodexEntityInfo) {
 }
 /** 角色栏每行名字下的两行:头衔/类别 + 一句介绍(图鉴资料);都没填时退回图片数 */
 function rosterLines(e: CodexEntityInfo): string[] {
-  const lines = [e.player?.title, e.player?.intro].map((v) => v?.trim()).filter((v): v is string => Boolean(v));
+  // 没填头衔时用结构化设定的第一项(人物身份、场景位置)
+  const lines = [e.player?.title?.trim() || entityFacts(e)[0]?.value, e.player?.intro].map((v) => v?.trim()).filter((v): v is string => Boolean(v));
   return lines.length ? lines : [`${e.media.slots.filter((s) => s.url).length} 张图片`];
 }
 export function CodexLibrary({
@@ -374,6 +375,8 @@ function EntityFacts({
     .map((slug) => entities.find((e) => e.slug === slug))
     .filter((e): e is CodexEntityInfo => e !== undefined);
   const hasPlayer = Boolean(p.title || p.intro || p.bio || p.aliases?.length || related.length);
+  // 身份和头衔写成一样时只显示头衔
+  const facts = entityFacts(entity).filter(({ field, value }) => !(field.key === "identity" && value === p.title?.trim()));
   return (
     <div className="entity-facts">
       {p.intro ? <p className="entity-intro">{p.intro}</p> : null}
@@ -384,6 +387,12 @@ function EntityFacts({
             <dd>{p.title}</dd>
           </>
         ) : null}
+        {facts.map(({ field, value }) => (
+          <Fragment key={field.key}>
+            <dt>{field.label}</dt>
+            <dd className={field.key === "quote" ? "entity-facts-quote" : undefined}>{value}</dd>
+          </Fragment>
+        ))}
         {p.aliases?.length ? (
           <>
             <dt>别称</dt>

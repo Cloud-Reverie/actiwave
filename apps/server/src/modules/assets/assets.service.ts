@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, voicePreviewText } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
@@ -299,9 +299,11 @@ export class AssetsService implements OnModuleInit {
     const tail = (s: string) => s.replace(/[。，,.、;；!！?？\s]+$/u, "");
     // 外观描述优先(整改计划阶段 4,报告 10):填了就不再带简介,简介里的书名号、台词容易诱发画面文字;没填才截取简介
     const visualPrompt = tail(card.visual.prompt.trim().slice(0, 500));
+    // 结构化字段里进画面的几项(身份、年龄;位置、类型、关键词)总是带上:短、没有台词引号
+    const facts = tail(entityFactsLine(card, { visualOnly: true }));
     const vars = {
       name: card.name,
-      profile: visualPrompt ? "" : tail(card.profile.trim().slice(0, 300)),
+      profile: [facts, visualPrompt ? "" : tail(card.profile.trim().slice(0, 300))].filter(Boolean).join(";"),
       visualPrompt,
       // 画风从项目继承(ADR-022:skill 不写死画风);空串由 skill variables 兜底
       stylePrompt: tail(project.stylePrompt.trim()),

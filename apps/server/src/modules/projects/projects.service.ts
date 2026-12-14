@@ -27,7 +27,7 @@ import { GraphLayoutSchema } from "@actiwave/api";
 import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
   EntityCard, Graph, Project as ProjectT, Shot,
-  cleanEntityPlayer, collectConditionVars, displayVar, extractMentions,
+  cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
   chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
@@ -462,6 +462,7 @@ export class ProjectsService {
       visualPrompt: card.visual.prompt ?? "",
       voice: parseVoiceRef(card.audio?.voice) ? card.audio!.voice! : null,
       player: card.player ?? null,
+      ...(card.text && Object.keys(card.text).length ? { text: card.text } : {}),
       media: {
         images: card.visual.slots.length,
         audio: Boolean(card.audio?.voice || card.audio?.ambience),
@@ -602,6 +603,11 @@ export class ProjectsService {
       }
       if (player) card.player = player;
       else delete card.player;
+    }
+    if (input.text !== undefined) {
+      const text = cleanEntityText(card.type, input.text, card.text);
+      if (text) card.text = text;
+      else delete card.text;
     }
     const ok = await this.repo.updateCodex(id, slug, { name: card.name, doc: card }, input.baseRevision);
     if (!ok) this.editConflict(existing.revision);
@@ -803,7 +809,7 @@ export class ProjectsService {
     const roster = cards
       .filter((c) => mentions.has(c.name) || mentions.has(c.id))
       .map((c) => {
-        const summary = [c.profile.trim().slice(0, 150), c.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
+        const summary = [entityFactsLine(c, { visualOnly: true }), c.profile.trim().slice(0, 150), c.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
         return `- ${c.name}(${typeLabel[c.type]}):${summary || "(无摘要)"}`;
       })
       .join("\n");
