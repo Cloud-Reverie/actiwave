@@ -8,7 +8,8 @@
 #   2. 推送前的 main 是 PR 头提交的祖先,即合并时分支已与 main 同步。
 #      这样 PR 上 CI 测的合并结果(refs/pull/N/merge)与 PR 头提交的代码相同;
 #   3. 推送后的提交与 PR 头提交的目录树(tree)完全相同;
-#   4. PR 头提交有一次 pull_request 触发的 CI 运行成功,且其中 build-test 真的跑了并成功(不是被跳过)。
+#   4. PR 头提交有一次 pull_request 触发的 CI 运行成功,且其中构建测试真的跑了并成功(不是被跳过):
+#      看 build-test 任务里「集成测试」这一步(旧版工作流叫 Run pnpm test:integration)的结果。
 # 满足时,main 上这份代码与 PR 上测过的那份逐字节相同,重复构建测试没有意义。
 set -euo pipefail
 
@@ -45,7 +46,8 @@ runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pu
   --jq '.workflow_runs[].id')
 for run in $runs; do
   build=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=50" \
-    --jq '[.jobs[] | select(.name == "build-test")][0].conclusion // "none"')
+    --jq '[.jobs[] | select(.name == "build-test") | .steps[]?
+           | select(.name == "集成测试" or .name == "Run pnpm test:integration")][0].conclusion // "none"')
   if [ "$build" = "success" ]; then
     echo "PR #$number 的 CI 运行 $run 已对同一份代码完整通过 build-test,沿用该结果"
     echo "https://github.com/$repo/actions/runs/$run"
