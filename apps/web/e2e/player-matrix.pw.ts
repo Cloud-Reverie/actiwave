@@ -25,8 +25,8 @@ const SIZES = [
 const LANGS = ["zh", "en"] as const;
 
 const LABEL = {
-  zh: { start: "开始游戏", gallery: "剧情回廊", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续", openGallery: "打开剧情回廊" },
-  en: { start: "Start", gallery: "Story Gallery", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue", openGallery: "Open story gallery" },
+  zh: { start: "开始游戏", gallery: "剧情回廊", exit: "结束游戏", keepPlaying: "继续游戏", codex: "图鉴", claim: "领取身份", echoes: "聆听回响", next: "下一章", cont: "继续", openGallery: "打开剧情回廊" },
+  en: { start: "Start", gallery: "Story Gallery", exit: "Quit", keepPlaying: "Keep playing", codex: "Codex", claim: "Take this role", echoes: "Echoes", next: "Next chapter", cont: "Continue", openGallery: "Open story gallery" },
 } as const;
 
 /** 推进假时钟，让淡入、过渡和图片解码落定；示例作品每拍 8 秒，不会触发自动播放 */
@@ -96,7 +96,8 @@ for (const theme of THEMES) {
         await settle(page);
         await shoot(page, `${id}-dialogue`, failures);
 
-        await page.getByRole("button", { name: "✕" }).click();
+        // 结束键是图标按钮，按无障碍名称找（早先是「✕」字符）
+        await page.getByRole("button", { name: LABEL[lang].exit, exact: true }).click();
         await expect(page.getByRole("alertdialog")).toBeVisible();
         await shoot(page, `${id}-exit`, failures);
         await page.getByRole("button", { name: LABEL[lang].keepPlaying, exact: true }).click();

@@ -45,8 +45,13 @@ test("all admin subpages render at desktop and phone widths", async ({
       expect(
         await page.evaluate(() => document.body.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      const footer = await page.locator(".site-footer").boundingBox();
-      expect(footer!.y + footer!.height).toBe(900);
+      // 后台只在桌面档显示固定页脚,手机等小屏档不显示(ADR-052)
+      if (width < 1024) {
+        await expect(page.locator(".site-footer")).toBeHidden();
+      } else {
+        const footer = await page.locator(".site-footer").boundingBox();
+        expect(footer!.y + footer!.height).toBe(900);
+      }
     }
   }
   expect(errors).toEqual([]);

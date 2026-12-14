@@ -3,6 +3,7 @@ import {
   expect,
   type Page,
   type APIRequestContext,
+  type CDPSession,
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -122,7 +123,8 @@ test("shared collection: real filter, mode/size persistence, independent scroll 
     .getByRole("button", { name: "搜索", exact: true })
     .click();
   await expect(page.locator(".content-card")).toHaveCount(1);
-  await expect(page.locator(".list-pager")).toContainText("共 1 条");
+  // 不管每页几条都只有一页时不显示分页条(UI 巡检 2026-12)
+  await expect(page.locator(".list-pager")).toHaveCount(0);
   await page.getByRole("button", { name: "列表", exact: true }).click();
   await expect(page.locator(".admin-table tbody tr")).toHaveCount(1);
   await page.getByRole("button", { name: "卡片", exact: true }).click();
@@ -404,7 +406,8 @@ test("anonymous and ordinary accounts retain route permissions", async ({
   const anon = await browser.newContext();
   const p = await anon.newPage();
   await p.goto(baseURL + "/admin/users");
-  await p.waitForURL("**/login");
+  // 跳登录页时带上回跳地址,登录后回到原页面
+  await p.waitForURL(/\/login\?next=%2Fadmin%2Fusers$/);
   await anon.close();
 });
 
@@ -783,6 +786,19 @@ test("all route families and viewport sizes keep the footer, content and cards i
 });
 
 // ---------- 小屏适配(ADR-052):用触屏手机上下文验收 ----------
+/**
+ * 手指竖划:逐步发 touchStart / touchMove / touchEnd,走浏览器真实的触屏滚动链,能测出 P-81 的滚动陷阱。
+ * 不用 CDP 的 Input.synthesizeScrollGesture(touch):无头 Chromium 158 下它连普通长页面都划不动。
+ */
+async function touchDrag(cdp: CDPSession, x: number, y: number, dy: number) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 10; i++)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: y + (dy * i) / 10 }],
+    });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
 async function phoneContext(
   browser: import("@playwright/test").Browser,
   baseURL: string | undefined,
@@ -926,13 +942,8 @@ test("small screens: vertical swipes keep scrolling the page after the first one
   const tops: number[] = [await list.evaluate((el) => el.scrollTop)];
   for (let i = 0; i < 3; i++) {
     const box = (await cards.boundingBox())!;
-    await cdp.send("Input.synthesizeScrollGesture", {
-      x: box.x + box.width / 2,
-      y: Math.max(box.y + 40, 300),
-      yDistance: -150,
-      gestureSourceType: "touch",
-      speed: 1200,
-    });
+    await touchDrag(cdp, box.x + box.width / 2, Math.max(box.y + 40, 300), -150);
+    await page.waitForTimeout(300);
     tops.push(await list.evaluate((el) => el.scrollTop));
   }
   for (let i = 1; i < tops.length; i++) expect(tops[i], `swipe ${i}: ${tops}`).toBeGreaterThan(tops[i - 1]!);

@@ -632,7 +632,7 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 #### P-81 · 残留的 `overscroll-behavior: contain` 截住竖划:「第一下能划,之后划不动」(2026-11-23)
 - 现象:折叠屏外屏 / 手机竖屏上,作品列表、创作端各列表页、后台列表页第一下从标题区起手能滚,卡片区占满屏后再怎么划都不动;分镜工作台从拍条起手、折叠屏展开态的设定集角色栏起手也划不动。
 - 根因:桌面布局里 `.list-scroll`、`.shot-beat-list`、`.entity-roster` 是各自独立滚动的面板,带 `overscroll-behavior: contain` 防止滚到头带动整页。小屏(ADR-052)改成「整页一层滚动」后,它们变成只横向滚(`overflow-y: hidden`)或内容放得下、由外层接管纵向滚动,但 contain 还在:从它们上面起手的竖划自己滚不动,又不许链式传给外层,手势被吞。第一下之所以能划,是起手点恰好在标题区。
-- 对策:在这些档位给对应元素写 `overscroll-behavior-y: auto`(横向 contain 保留);真正独立滚动的面板(手机横屏三栏)保持 contain。判别:一个带 contain 的滚动容器自己纵向滚不动、祖先却能纵向滚,就是陷阱;`e2e/ui-acceptance.pw.ts` 的 P-81 用例在四种小屏视口上扫描这一条件,并用 CDP `Input.synthesizeScrollGesture`(touch)做真实连续竖划。Playwright 的 `dispatchEvent` 或滚轮模拟不走合成器的触屏滚动链,测不出这个坑。
+- 对策:在这些档位给对应元素写 `overscroll-behavior-y: auto`(横向 contain 保留);真正独立滚动的面板(手机横屏三栏)保持 contain。判别:一个带 contain 的滚动容器自己纵向滚不动、祖先却能纵向滚,就是陷阱;`e2e/ui-acceptance.pw.ts` 的 P-81 用例在四种小屏视口上扫描这一条件,并用 CDP `Input.dispatchTouchEvent` 逐步发 touchStart / touchMove / touchEnd 做真实连续竖划(`touchDrag`)。Playwright 的 `dispatchEvent` 或滚轮模拟不走合成器的触屏滚动链,测不出这个坑;原先用的 `Input.synthesizeScrollGesture`(touch)在无头 Chromium 158 上连普通长页面都划不动,用例因此一直报失败,2026-12-14 换掉(人为加回 contain 时新写法照样划不动、能抓到陷阱)。
 
 #### P-82 · 全局 `label` 规则是纵向 flex:复选框行竖排居中(2026-11-23)
 - 现象:样式面板里的「参考封面与场景图」等复选框,框在上、文字在下,整行居中;「微调」里的「长轨道加回纹装饰」同样如此。
