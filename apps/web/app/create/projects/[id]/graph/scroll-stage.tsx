@@ -20,6 +20,7 @@ import {
   TrackPath,
   type ScrollNodeStatus,
 } from "@actiwave/runtime-react/scroll";
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { IslandIcon } from "@/components/icons";
 
@@ -315,12 +316,40 @@ export function exitsOf(nodeId: string, graph: Graph, shotOfNode: string | undef
   return out;
 }
 
-export function ScrollInspector({ index, kind, shot, status, exits, onOpen, onEdit, onEditExit, onClose }: {
+/** 检查器「出场」里的一项:本镜引用到的人物 / 场景 / 物品(数据来自 codex/appearances) */
+export interface InspectorCastItem {
+  slug: string;
+  name: string;
+  type: string;
+  href: string;
+}
+
+const CAST_TYPE_ORDER = ["character", "scene", "item", "custom"];
+const CAST_TYPE_LABEL: Record<string, string> = { character: "人物", scene: "场景", item: "物品", custom: "其他" };
+
+const rank = (type: string) => {
+  const i = CAST_TYPE_ORDER.indexOf(type);
+  return i < 0 ? CAST_TYPE_ORDER.length : i;
+};
+
+/** 拍数与素材进度:首帧数含已出视频的拍(有视频必有首帧) */
+export function beatStats(beats: readonly string[] | undefined): { total: number; frames: number; videos: number } {
+  const list = beats ?? [];
+  return {
+    total: list.length,
+    frames: list.filter((b) => b !== "none").length,
+    videos: list.filter((b) => b === "video").length,
+  };
+}
+
+export function ScrollInspector({ index, kind, shot, status, exits, cast, onOpen, onEdit, onEditExit, onClose }: {
   index: number;
   kind: "shot" | "ending";
   shot: ShotSummary | undefined;
   status: ScrollNodeStatus | undefined;
   exits: InspectorExit[];
+  /** 本镜出场的设定(按人物、场景、物品排);undefined = 还在取 */
+  cast: InspectorCastItem[] | undefined;
   onOpen: () => void;
   onEdit: () => void;
   onEditExit: (key: string) => void;
@@ -328,6 +357,8 @@ export function ScrollInspector({ index, kind, shot, status, exits, onOpen, onEd
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const thumb = !imgFailed ? status?.thumbUrl : null;
+  const stats = beatStats(shot?.beats ?? status?.beats);
+  const orderedCast = cast ? [...cast].sort((a, b) => rank(a.type) - rank(b.type)) : undefined;
   return (
     <aside className="scroll-inspector" aria-label="分镜检查器">
       <header>
@@ -347,10 +378,57 @@ export function ScrollInspector({ index, kind, shot, status, exits, onOpen, onEd
           {thumb ? "更换首帧" : "去生成首帧"}
         </button>
       </div>
+      {shot && (
+        <dl className="scroll-inspector-stats" aria-label="分镜概况">
+          <div>
+            <dt>拍</dt>
+            <dd>{stats.total}</dd>
+          </div>
+          <div>
+            <dt>首帧</dt>
+            <dd>
+              {stats.frames}
+              <small>/{stats.total}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>视频</dt>
+            <dd>
+              {stats.videos}
+              <small>/{stats.total}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>选择卡</dt>
+            <dd>{shot.choices ?? 0}</dd>
+          </div>
+        </dl>
+      )}
       <section>
         <h4>导演意图</h4>
         <p className={shot?.intent ? "" : "muted"}>{shot?.intent || "还没有写导演意图"}</p>
       </section>
+      {shot && (
+        <section>
+          <h4>出场{orderedCast && orderedCast.length > 0 ? ` · ${orderedCast.length}` : ""}</h4>
+          {orderedCast === undefined ? (
+            <p className="muted">读取中…</p>
+          ) : orderedCast.length === 0 ? (
+            <p className="muted">还没有提到人物或场景：在分镜画布里用 @ 引用设定</p>
+          ) : (
+            <ul className="scroll-cast">
+              {orderedCast.map((c) => (
+                <li key={c.slug}>
+                  <Link href={c.href} className={`scroll-cast-chip type-${c.type}`} title={`在人物与场景里查看${c.name}`}>
+                    <em>{CAST_TYPE_LABEL[c.type] ?? c.type}</em>
+                    {c.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {kind === "shot" && (
         <section>
           <h4>出口与选项</h4>

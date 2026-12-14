@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useCoarsePointer } from "@/lib/form-factor";
 import { useLongPressContextMenu } from "@/lib/long-press";
 import { isCanvasPath, isImmersivePath, projectIdFromPath } from "@/lib/immersive";
@@ -11,6 +11,7 @@ import { CreateSidebar } from "@/components/create-sidebar";
 import { ProjectTabBar } from "./project-tabbar";
 import { useWorkTheme } from "./work-theme";
 import { useIdlePrefetchProject } from "@/lib/project-prefetch";
+import { recordLastEdit } from "@/lib/last-edit";
 
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
@@ -23,6 +24,10 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const workTheme = useWorkTheme(pathname);
   // 作品内切页面时内容直接用缓存画出来,不整块换成加载态(见 lib/project-prefetch.ts)
   useIdlePrefetchProject(projectIdFromPath(pathname));
+  // 作品概览「继续编辑」回到这里(只记编辑类页面,见 lib/last-edit.ts)
+  useEffect(() => {
+    if (pathname) recordLastEdit(pathname, window.location.search);
+  }, [pathname]);
   if (isImmersivePath(pathname)) return <>{children}</>;
   // 作品页跟主题明暗（ADR-053 修订）：深色主题的作品页用夜色表面
   const surface = workTheme.dark ? "player" : "workbench";

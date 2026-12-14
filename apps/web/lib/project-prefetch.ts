@@ -40,6 +40,7 @@ const TABS: Record<ProjectTab, (qc: QueryClient, id: string) => void> = {
   graph: (qc, id) => {
     void fill(qc, q.project(id));
     void fill(qc, q.codex(id));
+    void fill(qc, q.codexAppearances(id));
     // 画布默认打开第一条剧情线(与剧情分支页的 activeLine 取法一致);一条线都没有时页面会自己建主线
     void fill(qc, q.storylines(id)).then((view) => {
       const first = view?.storylines[0]?.slug;
