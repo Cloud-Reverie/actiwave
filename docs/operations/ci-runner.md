@@ -20,7 +20,7 @@
 - 隔离挡不住「其他人可读」的文件。脚本最后列出 `ghrunner` 能读到的疑似密钥文件;确认后用 `sudo RUNNER_LOCK_DIRS="/opt/xxx /opt/yyy" bash install-ci-runner.sh` 把所在目录改成其他人不可访问,原权限记在 `/root/ci-runner-chmod-backup.txt`。
 - 不要装在生产机或密码库(Vaultwarden)所在的机器上。
 - 建议 4G 以上内存(Next 构建 + Postgres 服务容器),脚本会在内存小于 16G 且没有交换分区时加 4G 交换文件。
-- runner 没有 sudo:工作流里 `sudo apt-get` 的步骤会失败,依赖由 root 预装(脚本已装 ffmpeg、git、gh),工作流里先检测已装就跳过。
+- runner 没有 sudo:工作流里 `sudo apt-get` 的步骤会失败,依赖由 root 预装(脚本已装 ffmpeg、git、gh,以及编译原生模块用的 build-essential),工作流里先检测已装就跳过。
 - 只需出站 HTTPS(runner 主动连 GitHub),不用开入站端口。
 - 现用机器:Oracle Always Free(ARM64,2 核 12G,SSH 端口 22222)。ARM 上 CI 构建出来的是 arm64 产物,只用于检查,不进生产。
 

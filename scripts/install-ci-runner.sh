@@ -55,11 +55,13 @@ if [ ! -f "$RUNNER_DIR/.runner" ] && [ "$PREPARE_ONLY" != 1 ]; then
 fi
 exec </dev/null
 
-echo "== 1/7 安装依赖(git、ffmpeg、rootless Docker 组件等)"
+echo "== 1/7 安装依赖(git、ffmpeg、编译工具、rootless Docker 组件等)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
+# build-essential:npm 包的原生模块(如 better-sqlite3)没有现成二进制时要现场编译,需要 make 和 g++
 apt-get install -y -qq --no-install-recommends \
   ca-certificates curl jq git tar gzip unzip zstd ffmpeg libicu-dev libkrb5-3 zlib1g \
+  build-essential python3 \
   uidmap dbus-user-session slirp4netns >/dev/null
 # 系统 Docker 已存在(别的服务在用)就不动它,只补 rootless 组件;没有才装 Ubuntu 的 docker.io,并停掉用不上的系统守护进程
 if command -v dockerd >/dev/null 2>&1; then
