@@ -58,3 +58,14 @@ runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
 ```
 
 再在该仓库设同名变量即可。注意固定宿主端口的服务容器(如 `ports: ["5432:5432"]`)改成随机端口(`["5432/tcp"]` 配合 `job.services.<名>.ports['5432']`),避免和机器上其他任务冲突。
+
+已接入的仓库:actiwave、moonwell(2026-12-14)。
+
+浏览器测试(Playwright):工作流里的 `playwright install --with-deps` 要 sudo,在 runner 上会失败。自托管机器上去掉 `--with-deps`,系统依赖由 root 按仓库用的 Playwright 版本预装一次。机器上没有系统 Node,借用 runner 工具缓存里的 Node:
+
+```bash
+nodebin=$(ls -d /opt/actions-runner/_work/_tool/node/*/*/bin | sort -V | tail -1)
+sudo env PATH="$nodebin:/usr/sbin:/usr/bin:/sbin:/bin" DEBIAN_FRONTEND=noninteractive npx -y playwright@1.66.0 install-deps chromium
+```
+
+工具缓存要等该机器跑过一次带 `actions/setup-node` 的任务才有。2026-12-14 已为中枢装过 1.66.0 的 Chromium 依赖(Ubuntu 26.04,新装 44 个包)。Playwright 大版本升级后依赖可能变化,再跑一次即可(已装的会跳过)。
