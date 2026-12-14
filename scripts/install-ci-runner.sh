@@ -2,8 +2,12 @@
 # 在一台专用 Linux 机器上安装 GitHub Actions 组织级自托管 runner,给组织里的私有仓库跑 CI(ADR-077)。
 # 以 root 执行:
 #   sudo bash install-ci-runner.sh
-# 运行中会提示粘贴注册令牌:GitHub 组织 Settings → Actions → Runners → New runner → New self-hosted runner,
+# 开头会提示粘贴注册令牌:GitHub 组织 Settings → Actions → Runners → New runner → New self-hosted runner,
 # 页面上 ./config.sh 那行 --token 后面的一串(1 小时内有效,只用于注册)。令牌不回显、不写入任何文件或日志。
+# 也可以从管道传入令牌(第一行),例如在有组织管理员权限的电脑上:
+#   gh api -X POST orgs/Cloud-Reverie/actions/runners/registration-token --jq .token \
+#     | ssh <机器> 'sudo bash install-ci-runner.sh'
+# 只装依赖和 runner 程序、先不注册:sudo RUNNER_PREPARE_ONLY=1 bash install-ci-runner.sh
 #
 # 只装在专用机器上:CI 会执行仓库代码和 npm 依赖的安装脚本,runner 用户在 docker 组里,权限等同 root。
 # 不要装在生产机、密码库(Vaultwarden)所在的机器或存放其他密钥的机器上。
@@ -33,11 +37,29 @@ case "$(uname -m)" in
 esac
 echo "组织 $ORG · runner 名 $NAME · 标签 self-hosted,Linux,$([ $ARCH = arm64 ] && echo ARM64 || echo X64),$LABELS"
 
+# 令牌在最开始读,之后的安装步骤不会误吞管道里的输入;读完把标准输入换成 /dev/null
+PREPARE_ONLY=${RUNNER_PREPARE_ONLY:-0}
+RUNNER_TOKEN=
+if [ ! -f "$RUNNER_DIR/.runner" ] && [ "$PREPARE_ONLY" != 1 ]; then
+  if [ -t 0 ]; then
+    read -rsp "粘贴注册令牌(输入不显示,回车确认):" RUNNER_TOKEN; echo
+  else
+    IFS= read -r RUNNER_TOKEN || true
+  fi
+  RUNNER_TOKEN=${RUNNER_TOKEN//[$'\r\n\t ']/}
+  [[ $RUNNER_TOKEN =~ ^[A-Za-z0-9]{20,64}$ ]] || { echo "令牌格式不对(应为一串字母和数字),未做任何改动" >&2; exit 1; }
+fi
+exec </dev/null
+
 echo "== 1/6 安装依赖(Docker、git、gh、ffmpeg 等)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl jq git gh tar gzip unzip zstd ffmpeg docker.io docker-buildx libicu-dev libkrb5-3 zlib1g >/dev/null
+  ca-certificates curl jq git tar gzip unzip zstd ffmpeg docker.io libicu-dev libkrb5-3 zlib1g >/dev/null
+# 以下两个包有的发行版没有,装不上不中止:gh 给 CI 查 PR 记录用,docker-buildx 给 docker/setup-buildx-action 用
+for pkg in gh docker-buildx; do
+  apt-get install -y -qq --no-install-recommends "$pkg" >/dev/null 2>&1 || echo "   警告:装不上 $pkg,用到它的 CI 步骤会失败" >&2
+done
 systemctl enable --now docker >/dev/null
 
 echo "== 2/6 准备 runner 用户 $RUNNER_USER"
@@ -63,6 +85,8 @@ docker run --rm mirror.gcr.io/library/alpine:3 wget -q --spider https://api.gith
 
 if [ -f "$RUNNER_DIR/.runner" ]; then
   echo "== 4/6 已注册过,跳过下载;5/6 跳过注册"
+elif [ -x "$RUNNER_DIR/config.sh" ]; then
+  echo "== 4/6 runner 程序已在 $RUNNER_DIR,跳过下载"
 else
   echo "== 4/6 下载最新 runner 并校验 SHA-256"
   release=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)
@@ -79,10 +103,17 @@ else
   chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
   rm -rf "$tmp"
   echo "   runner $version 已解压到 $RUNNER_DIR"
+fi
 
+if [ "$PREPARE_ONLY" = 1 ] && [ ! -f "$RUNNER_DIR/.runner" ]; then
+  echo
+  echo "准备完成(依赖、Docker、runner 程序都已就绪),还没注册。"
+  echo "注册:再跑一次 sudo bash $0,按提示粘贴令牌。"
+  exit 0
+fi
+
+if [ ! -f "$RUNNER_DIR/.runner" ]; then
   echo "== 5/6 注册到 https://github.com/$ORG"
-  read -rsp "   粘贴注册令牌(输入不显示,回车确认):" RUNNER_TOKEN; echo
-  [[ $RUNNER_TOKEN =~ ^[A-Za-z0-9]{20,64}$ ]] || { unset RUNNER_TOKEN; echo "令牌格式不对(应为一串字母和数字),未继续" >&2; exit 1; }
   export RUNNER_TOKEN RUNNER_ORG_URL="https://github.com/$ORG" RUNNER_NAME_FINAL="$NAME" RUNNER_LABELS_FINAL="$LABELS"
   # 令牌经环境变量交给 runner 用户的 shell,不出现在 sudo 日志里;输出里如果出现令牌也替换成 ***
   set +e
@@ -98,7 +129,7 @@ fi
 
 echo "== 6/6 安装为系统服务并启动"
 cd "$RUNNER_DIR"
-if ! systemctl list-unit-files 'actions.runner.*' --no-legend | grep -q .; then
+if [ -z "$(systemctl list-unit-files 'actions.runner.*' --no-legend)" ]; then
   ./svc.sh install "$RUNNER_USER" >/dev/null
 fi
 ./svc.sh start >/dev/null || true
