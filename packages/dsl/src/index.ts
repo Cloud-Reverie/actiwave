@@ -9,3 +9,4 @@ export * from "./normalize";
 export * from "./voices";
 export * from "./script";
 export * from "./localization";
+export * from "./entity-facts";

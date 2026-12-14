@@ -128,6 +128,7 @@ function CodexContent() {
                   profile: input.profile,
                   ...(input.visualPrompt !== undefined ? { visualPrompt: input.visualPrompt } : {}),
                   ...(input.player !== undefined ? { player: input.player } : {}),
+                  ...(input.text !== undefined ? { text: input.text } : {}),
                 });
                 setSidePanel(null);
               } catch (err) {

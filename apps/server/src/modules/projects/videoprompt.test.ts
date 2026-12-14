@@ -66,6 +66,21 @@ describe("assembleBeatVideoPrompt(ADR-026)", () => {
     expect(r.text).not.toContain("视觉风格:");
   });
 
+  it("视觉摘要带上结构化设定里进画面的字段(身份、年龄),不带性格和台词", () => {
+    const card = EntityCard.parse({
+      id: "ent_lin",
+      type: "character",
+      name: "林探长",
+      profile: "清瘦",
+      visual: { prompt: "风衣礼帽", slots: [] },
+      text: { identity: "私家侦探", age: "三十出头", personality: "寡言", quote: "雾会散的。" },
+    });
+    const r = assembleBeatVideoPrompt({ stylePrompt: "", beat: beat({ description: "@林探长 回望" }), entities: [card] });
+    expect(r.segments.scene).toContain("林探长(身份:私家侦探;年龄:三十出头;清瘦;风衣礼帽)");
+    expect(r.segments.scene).not.toContain("寡言");
+    expect(r.segments.scene).not.toContain("雾会散的");
+  });
+
   it("悬空 @ 保留原词并告警;slug 也能匹配", () => {
     const r = assembleBeatVideoPrompt({
       stylePrompt: "",

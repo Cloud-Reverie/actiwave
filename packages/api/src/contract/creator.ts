@@ -454,6 +454,8 @@ export const CodexEntityInfoSchema = z.object({
   voice: z.string().nullable().optional(),
   /** 图鉴资料(ADR-063);没写过为 null */
   player: EntityPlayer.nullable().optional(),
+  /** 结构化设定字段(EntityCard.text;键见 @actiwave/dsl ENTITY_FACT_FIELDS);没写过缺省 */
+  text: z.record(z.string(), z.string()).optional(),
   media: z.object({
     images: z.number().int().nonnegative(),
     audio: z.boolean(),
@@ -516,6 +518,8 @@ export const CodexEntityUpdateSchema = z
     voice: VoiceIdSchema.nullable().optional(),
     /** 图鉴资料(ADR-063;整段替换,空项去掉);null=清除 */
     player: EntityPlayer.nullable().optional(),
+    /** 结构化设定字段(整段替换本类型的字段,空项去掉、超长截断;其他键保留);null=清除 */
+    text: z.record(z.string(), z.string().max(400)).nullable().optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",

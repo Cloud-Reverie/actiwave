@@ -137,6 +137,31 @@ describe("AI 起草图鉴资料", () => {
     expect((codex.json().entities as Array<{ slug: string; player: unknown }>).find((e) => e.slug === nemo)!.player ?? null).toBeNull();
   });
 
+  it("结构化设定字段:只收本类型的键,空项去掉、超长截断、其他键保留;写进起草提示词", async () => {
+    const before = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/codex`, headers: creator });
+    const card = (before.json().entities as Array<{ slug: string; revision: number }>).find((e) => e.slug === nemo)!;
+    const patch = await app.inject({
+      method: "PATCH",
+      url: `/api/creator/projects/${projectId}/codex/${nemo}`,
+      headers: creator,
+      payload: { baseRevision: card.revision, text: { identity: " 船长 ", age: "", personality: "冷".repeat(130), location: "不是人物的键" } },
+    });
+    expect(patch.statusCode, JSON.stringify(patch.json())).toBe(200);
+    expect(patch.json().text).toEqual({ identity: "船长", personality: "冷".repeat(120) });
+    reply = () => JSON.stringify({ title: "船长", intro: "沉默的人", bio: "一位沉默的船长。" });
+    const r = await post("codex-entry", creator, { slug: nemo });
+    expect(r.statusCode).toBe(200);
+    expect(lastUser).toContain("身份:船长;性格:冷");
+    const cleared = await app.inject({
+      method: "PATCH",
+      url: `/api/creator/projects/${projectId}/codex/${nemo}`,
+      headers: creator,
+      payload: { baseRevision: patch.json().revision, text: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().text).toBeUndefined();
+  });
+
   it("条目不存在或作品不属于你 404;普通用户 403;输入越界 400", async () => {
     expect((await post("codex-entry", creator, { slug: "ent_nope" })).statusCode).toBe(404);
     expect((await post("codex-entry", other, { slug: nemo })).statusCode).toBe(404);
