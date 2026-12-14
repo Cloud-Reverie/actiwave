@@ -5,15 +5,17 @@ import { isCanvasPath } from "@/lib/immersive";
 
 /**
  * 创作端内容区切页动效（ADR-076）：壳（顶栏 / 侧栏 / 底部标签栏）不动，只有内容区有反馈。
- * - 点下站内链接到新页面提交之间：内容区顶部一条主题色进度条，旧内容稍稍变淡（都延迟出现，快的切换不闪）。
- * - 新页面提交后：内容淡入并轻微上浮。
- * - 作品主题还没到（data-theme-pending，内容先隐藏）时同样显示进度条。
- * - 画布之间的下钻 / 返回已有 View Transitions（canvas.css），这里不叠加。
- * - prefers-reduced-motion：进度条静止，不做淡入上浮。
+ * - 点下站内链接：旧内容整块淡出；新页面没马上到时，内容区顶部再出现一条主题色进度条（延迟出现，快的切换不闪）。
+ * - 新页面提交后：内容整块淡入。
+ * - 作品主题还没到（data-theme-pending，内容先隐藏）时同样显示进度条，主题到了淡入。
+ * - 画布之间的下钻 / 返回（不经链接，走 View Transitions，见 canvas.css）不叠加淡入。
+ * - prefers-reduced-motion：旧内容只变淡不淡出，进度条静止，不做淡入。
  */
 
 /** 安全兜底：被取消的跳转（如未保存提示里点了取消）不会让进度条一直挂着 */
 const PENDING_TIMEOUT_MS = 10_000;
+/** 新内容淡入的时长 */
+const FADE_IN_MS = 240;
 /** 进度条延迟出现的时长，与 controls.css 里 .nav-progress 的 animation-delay 一致 */
 const SHOW_DELAY_MS = 120;
 /** 进度条走完到 100% 再淡出的时长，与 controls.css 里 .nav-progress[data-state="done"] 一致 */
@@ -46,12 +48,15 @@ export function useContentTransition(
   const [navPending, setNavPending] = useState(false);
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
+  // 这次换页是不是点链接来的（画布下钻走 router.push，不算）
+  const viaLink = useRef(false);
 
   // 冒泡阶段监听：未保存提示（lib/unsaved-changes.ts）在捕获阶段拦下的点击到不了这里
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onClick = (e: MouseEvent) => {
       if (!navTargetOf(e, pathRef.current)) return;
+      viaLink.current = true;
       setNavPending(true);
       clearTimeout(timer);
       timer = setTimeout(() => setNavPending(false), PENDING_TIMEOUT_MS);
@@ -72,24 +77,22 @@ export function useContentTransition(
     const revealed = wasHidden.current && !themePending;
     prevPath.current = pathname;
     wasHidden.current = themePending;
-    if (changed) setNavPending(false);
+    const fromLink = viaLink.current;
+    if (changed) {
+      setNavPending(false);
+      viaLink.current = false;
+    }
     if (themePending || !(changed || revealed)) return;
-    // 画布之间走 View Transitions 的展开 / 收缩，不再叠一层淡入
-    if (changed && isCanvasPath(prev) && isCanvasPath(pathname)) return;
+    // 画布之间的下钻 / 返回走 View Transitions 的展开 / 收缩，不再叠一层淡入
+    if (changed && !fromLink && isCanvasPath(prev) && isCanvasPath(pathname)) return;
     const main = mainRef.current;
     if (!main || prefersReducedMotion() || typeof main.animate !== "function") return;
-    // 画布只淡入不位移：位移期间 React Flow 量尺寸会量到偏移后的位置
-    const rise = !isCanvasPath(pathname);
+    // 内容区的直接子元素同一时刻、同一曲线淡入，看起来是整块一起出现；只动透明度不位移
     for (const child of Array.from(main.children)) {
-      (child as HTMLElement).animate(
-        rise
-          ? [
-              { opacity: 0, transform: "translateY(8px)" },
-              { opacity: 1, transform: "none" },
-            ]
-          : [{ opacity: 0 }, { opacity: 1 }],
-        { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-      );
+      (child as HTMLElement).animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: FADE_IN_MS,
+        easing: "cubic-bezier(0.2, 0.6, 0.2, 1)",
+      });
     }
   }, [pathname, themePending, mainRef]);
 

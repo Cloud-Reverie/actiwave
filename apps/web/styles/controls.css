@@ -242,7 +242,7 @@ button.ghost {
   }
 }
 
-/* ---------- 创作端切页：内容区进度条与旧内容变淡（components/content-transition.tsx） ---------- */
+/* ---------- 创作端切页：内容区淡出淡入与进度条（components/content-transition.tsx） ---------- */
 
 .nav-progress {
   position: fixed;
@@ -310,13 +310,18 @@ button.ghost {
   }
 }
 
-/* 等新页面时旧内容稍稍变淡，表示点击已生效 */
+/* 点下链接旧内容整块淡出，新内容到了再整块淡入（淡入在 content-transition.tsx） */
 .admin-main[data-nav-pending] > * {
-  opacity: 0.55;
-  transition: opacity 0.2s ease 0.12s;
+  opacity: 0;
+  transition: opacity 0.16s ease-in;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .admin-main[data-nav-pending] > * {
+    opacity: 0.55;
+    transition: none;
+  }
   .nav-progress-bar {
     width: 100%;
     animation: none;
