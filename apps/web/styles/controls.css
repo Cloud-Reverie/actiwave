@@ -231,6 +231,100 @@ button.ghost {
   }
 }
 
+/* 加载态稍等再出现：缓存命中的页面几十毫秒就画出来，不闪一下转圈 */
+.loading {
+  animation: loading-appear 0.2s ease 0.15s both;
+}
+
+@keyframes loading-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- 创作端切页：内容区进度条与旧内容变淡（components/content-transition.tsx） ---------- */
+
+.nav-progress {
+  position: fixed;
+  z-index: 40;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--wave) 14%, transparent);
+  animation: loading-appear 0.16s ease 0.12s both;
+}
+
+.nav-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--wave) 0%, transparent),
+    var(--wave) 60%,
+    var(--wave-bright)
+  );
+  animation: nav-progress-sweep 1.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+@keyframes nav-progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* 新页面到了：进度条一口气走满再淡出 */
+.nav-progress[data-state="done"] {
+  animation: nav-progress-out 0.32s ease both;
+}
+
+.nav-progress[data-state="done"] .nav-progress-bar {
+  width: 100%;
+  border-radius: 0;
+  background: var(--wave);
+  animation: nav-progress-finish 0.2s ease-out both;
+}
+
+@keyframes nav-progress-finish {
+  from {
+    transform: scaleX(0.4);
+    transform-origin: left;
+  }
+  to {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+}
+
+@keyframes nav-progress-out {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 等新页面时旧内容稍稍变淡，表示点击已生效 */
+.admin-main[data-nav-pending] > * {
+  opacity: 0.55;
+  transition: opacity 0.2s ease 0.12s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar {
+    width: 100%;
+    animation: none;
+    background: var(--wave);
+    opacity: 0.6;
+  }
+}
+
 .hint {
   margin: 8px 0 0;
   font-size: 13px;
