@@ -315,6 +315,64 @@
   justify-content: flex-end;
   gap: 8px;
 }
+.overview-continue {
+  gap: 8px;
+}
+.overview-continue small {
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+.more-menu {
+  position: relative;
+}
+.more-menu.menu-open .caret {
+  transform: rotate(180deg);
+}
+.more-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 6px;
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shade) 8%, transparent);
+}
+.more-menu-panel[hidden] {
+  display: none;
+}
+.more-menu-panel .menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.more-menu-panel .menu-item:hover:not(:disabled) {
+  background: var(--bg-island-2);
+}
+.more-menu-panel .menu-item:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.more-menu-panel .form-error {
+  padding: 4px 10px;
+  font-size: 12px;
+}
 .script-issues {
   max-height: 320px;
   overflow-y: auto;
@@ -328,4 +386,18 @@
   border-radius: 4px;
   background: var(--bg-island-2);
   font-size: 12px;
+}
+/* 手机:主按钮「继续编辑」独占一行放最前,更多 / 试玩排在下面 */
+@media (max-width: 600px) {
+  .overview-actions {
+    justify-content: flex-start;
+  }
+  .overview-actions .overview-continue {
+    order: -1;
+    flex: 1 1 100%;
+  }
+  .more-menu-panel {
+    right: auto;
+    left: 0;
+  }
 }

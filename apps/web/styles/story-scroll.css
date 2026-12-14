@@ -324,6 +324,80 @@
   font-size: 12px;
 }
 
+.scroll-inspector-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.scroll-inspector-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-island-2);
+}
+
+.scroll-inspector-stats dt {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.scroll-inspector-stats dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.scroll-inspector-stats small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+.scroll-cast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scroll-cast-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px 3px 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scroll-cast-chip:hover {
+  border-color: var(--action);
+  color: var(--action);
+}
+
+.scroll-cast-chip em {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-style: normal;
+}
+
 .scroll-exits {
   margin: 0;
   padding: 0;

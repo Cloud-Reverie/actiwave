@@ -15,6 +15,7 @@ import { OutlineView } from "./outline-view";
  */
 import {
   useCreatorCodex,
+  useCreatorCodexAppearances,
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
@@ -88,7 +89,7 @@ import { buildScrollModel, LAYER_GAP, SLOT_GAP, type ChoiceEdge } from "@actiwav
 import { ScrollBackdrop, ScrollThemeScope, type ScrollNodeStatus } from "@actiwave/runtime-react/scroll";
 import { DEFAULT_THEME } from "@actiwave/theme";
 import { ScrollEditorContext, scrollEdgeTypes, scrollNodeTypes, type ScrollEditorContextValue } from "./scroll-flow";
-import { Legend, OrphanPanel, ProgressBar, ReachPanel, ScrollInspector, exitsOf, lineProgress } from "./scroll-stage";
+import { Legend, OrphanPanel, ProgressBar, ReachPanel, ScrollInspector, exitsOf, lineProgress, type InspectorCastItem } from "./scroll-stage";
 import { Island, IslandButton, IslandMenu, IslandSep, SaveStatus, type IslandMenuItem } from "@/components/canvas-island";
 import { ViewIsland } from "@/components/canvas-view-island";
 import { StylePanel, type PlayerPreviewInput, type PreviewView } from "./style-panel";
@@ -159,6 +160,21 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   // 设定集名字:守卫里的实体变量显示人物名(康阿罗.trust)
   const { data: codex } = useCreatorCodex(id);
   const entityName = useCallback((slug: string) => codex?.entities.find((e) => e.slug === slug)?.name, [codex]);
+  // 检查器「出场」:各分镜引用了哪些设定(与人物与场景详情的出场同源)
+  const { data: appearances } = useCreatorCodexAppearances(id);
+  const castOf = useCallback(
+    (shotSlug: string): InspectorCastItem[] | undefined => {
+      if (!appearances || !codex) return undefined;
+      const slugs = appearances.shots.find((s) => s.slug === shotSlug)?.entities ?? [];
+      return slugs.flatMap((slug) => {
+        const e = codex.entities.find((x) => x.slug === slug);
+        return e
+          ? [{ slug, name: e.name, type: e.type, href: `/create/projects/${id}/codex?${new URLSearchParams({ type: e.type, entity: slug })}` }]
+          : [];
+      });
+    },
+    [appearances, codex, id],
+  );
   // ---------- 剧情流(ADR-028):一视角一张图;tab 切换,首次进入无任何线时自动建主线 ----------
   const { data: storylinesView } = useCreatorStorylines(id);
   const lines = useMemo(
@@ -1570,6 +1586,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
                       shot={shotById.get(focusNode.shot)}
                       status={scrollModel?.nodes.find((n) => n.id === focusNode.id)?.status}
                       exits={exitsOf(focusNode.id, graph, focusNode.shot, data.choiceLines ?? [], edgeKeys, nodeTitle, nodeOfShot)}
+                      cast={castOf(focusNode.shot)}
                       onOpen={() => {
                         const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(focusNode.id)}"]`);
                         openShotCanvas(focusNode.shot, el?.getBoundingClientRect() ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0));
