@@ -123,6 +123,8 @@ fi
 SETUPTOOL=$(command -v dockerd-rootless-setuptool.sh || true)
 if [ -z "$SETUPTOOL" ] && [ -f /usr/share/docker.io/contrib/dockerd-rootless-setuptool.sh ]; then
   install -m 755 /usr/share/docker.io/contrib/dockerd-rootless-setuptool.sh /usr/share/docker.io/contrib/dockerd-rootless.sh /usr/local/bin/
+  # 安装工具按 dockerd-rootless.sh 所在目录找 docker 命令,补一个链接
+  [ -e /usr/local/bin/docker ] || ln -s "$(command -v docker)" /usr/local/bin/docker
   SETUPTOOL=/usr/local/bin/dockerd-rootless-setuptool.sh
 fi
 [ -n "$SETUPTOOL" ] || { echo "找不到 dockerd-rootless-setuptool.sh,rootless 组件没装上" >&2; exit 1; }
