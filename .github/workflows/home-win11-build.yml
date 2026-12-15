@@ -13,6 +13,8 @@ jobs:
       run:
         shell: pwsh
     env:
+      # Keep Cargo artifacts outside the checkout while allowing Git to clean the source tree.
+      CARGO_TARGET_DIR: 'D:\CI\cargo\target\actiwave-win-x64'
       CARGO_BUILD_JOBS: '4'
       CARGO_NET_RETRY: '4'
       CARGO_HTTP_TIMEOUT: '120'
@@ -41,7 +43,7 @@ jobs:
         run: pnpm tauri build --no-bundle
       - name: Verify the PE architecture and package the player
         run: |
-          $exe = 'apps/shell/src-tauri/target/release/actiwave-player.exe'
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'release/actiwave-player.exe'
           $pe = [IO.File]::ReadAllBytes((Resolve-Path $exe))
           $offset = [BitConverter]::ToInt32($pe,60)
           if ([BitConverter]::ToUInt32($pe,$offset) -ne 0x4550 -or [BitConverter]::ToUInt16($pe,$offset+4) -ne 0x8664) { throw 'Expected a Windows x64 executable' }
@@ -51,9 +53,11 @@ jobs:
       - name: Build the NSIS installer without publishing
         working-directory: apps/shell
         run: |
+          $started = [datetime]::UtcNow
           pnpm tauri bundle --bundles nsis
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = @(Get-ChildItem -File 'src-tauri/target/release/bundle/nsis/*-setup.exe')
+          $nsis = Join-Path $env:CARGO_TARGET_DIR 'release/bundle/nsis'
+          $files = @(Get-ChildItem -LiteralPath $nsis -File -Filter '*-setup.exe' | Where-Object { $_.LastWriteTimeUtc -ge $started.AddSeconds(-2) })
           if ($files.Count -ne 1) { throw 'Installer missing or ambiguous' }
           Copy-Item -LiteralPath $files[0].FullName -Destination "$env:RUNNER_TEMP/package"
       - name: Report sizes and SHA-256
