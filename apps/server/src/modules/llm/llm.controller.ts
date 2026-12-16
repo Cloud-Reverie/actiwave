@@ -232,6 +232,14 @@ export class LlmSkillController {
   }
 }
 
+/** 生成区可选的视频模型(ADR-078) */
+@Controller('creator/video-models')
+export class CreatorVideoModelsController {
+  constructor(private readonly llm: LlmService) {}
+  @Get()
+  list() { return this.llm.listVideoModels(); }
+}
+
 @Controller('creator/tasks')
 export class CreatorQuotaController {
   constructor(private readonly quota: QuotaService) {}

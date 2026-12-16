@@ -12,15 +12,20 @@ import type { Degradation } from "./degrade";
 export interface VideoSubmitRequest {
   /** 运动/时间轴提示词(Beat.videoprompt.motionPrompt);server 入口已限 2000,渠道各自上限由能力表声明 */
   prompt: string;
-  /** 首帧图 Data URL(base64;渠道要求公网 URL 或 dataURL,<20MB,短边>300px,宽高比 2:5~5:2) */
-  firstFrameDataUrl?: string;
-  /** 尾帧(Hailuo-02/可灵/Seedance 类模型;不支持的模型会被降级丢弃并记录) */
-  lastFrameDataUrl?: string;
-  /** 人物主体参考图(定妆照;S2V-01=1 张,H3/Seedance 类可多张,不支持的模型 fatal) */
-  refDataUrls?: string[];
+  /**
+   * 首帧图:data URL(base64)或公网 https 直链,由 capabilities().imageInput 决定 worker 给哪种
+   * (MiniMax 两种都收;AICloud 只收公网直链)。<20MB,短边>300px,宽高比 2:5~5:2
+   */
+  firstFrameImage?: string;
+  /** 尾帧(Hailuo-02/可灵/Seedance/H3;须配首帧;不支持的模型会被降级丢弃并记录) */
+  lastFrameImage?: string;
+  /** 人物主体参考图(定妆照;S2V-01=1 张,H3=9、Seedance 2.5=30;不支持的模型 fatal) */
+  refImages?: string[];
   durationSec?: number;
-  /** 分辨率档(如 "768p"/"1080p";不传=渠道默认) */
+  /** 分辨率档(如 "720p"/"768P";按能力表的写法比对,大小写不敏感;不传=渠道默认) */
   resolution?: string;
+  /** 宽高比:"adaptive"(跟随首帧/素材)或固定比例如 "16:9";不传=渠道默认 */
+  ratio?: string;
   /** 请求原生音频;不支持的模型自动降级为静音并记录 */
   generateAudio?: boolean;
   signal?: AbortSignal;
@@ -28,9 +33,22 @@ export interface VideoSubmitRequest {
 
 export interface VideoTaskStatus {
   status: "processing" | "succeeded" | "failed";
-  /** 成功时的产物 URL(临时签名,约 9h 过期)——调用方拿到后立即下载转存 */
+  /** 成功时的产物 URL(绝对地址,临时签名,几小时到 24 小时过期)——调用方拿到后立即下载转存 */
   videoUrl?: string;
   error?: string;
+  /** 渠道回报的用量(按 token 计费的模型用它结算,如 Seedance 的 usage.completion_tokens) */
+  usage?: { completionTokens?: number; totalTokens?: number };
+}
+
+/**
+ * 渠道明确拒绝、确定没有受理的提交(HTTP 400/401/402/403/429、或响应里的业务错误码)。
+ * worker 据此把执行标为失败、释放预占,不进人工核对;超时、断网、5xx 仍按「可能已受理」处理。
+ */
+export class VideoSubmitRejectedError extends Error {
+  constructor(message: string, readonly httpStatus?: number) {
+    super(message);
+    this.name = "VideoSubmitRejectedError";
+  }
 }
 
 /** 两段式:submit 只负责建渠道任务(秒级),query 由调用方轮询 */
@@ -58,6 +76,14 @@ export interface VideoCapabilities {
   durationRange?: { min: number; max: number };
   /** 支持的分辨率档;空=不限(由首帧比例决定,渠道默认) */
   resolutions: string[];
+  /** 不传分辨率时的缺省档(渠道必填分辨率时适配器补上;计费按它) */
+  defaultResolution?: string;
+  /** 支持的固定宽高比(如 16:9、9:16);空=不能指定比例(跟随首帧) */
+  ratios?: string[];
+  /** 首帧/尾帧模式只能用 adaptive(Seedance:填固定比例会参数校验失败) */
+  framesForceAdaptiveRatio?: boolean;
+  /** 素材图怎么给渠道:dataUrl=base64 内联(缺省);publicUrl=只收公网 https 直链 */
+  imageInput?: "dataUrl" | "publicUrl";
   /** 原生音频(Seedance 默认开/可灵 native/多数模型无) */
   audio: boolean;
   /** 提示词字符上限 */
@@ -109,8 +135,8 @@ export function degradeVideoRequest(
 ): DegradeVideoResult {
   const degradations: VideoDegradation[] = [];
   const out: VideoSubmitRequest = { ...req };
-  const hasRefs = (out.refDataUrls?.length ?? 0) > 0;
-  const hasFrames = Boolean(out.firstFrameDataUrl || out.lastFrameDataUrl);
+  const hasRefs = (out.refImages?.length ?? 0) > 0;
+  const hasFrames = Boolean(out.firstFrameImage || out.lastFrameImage);
 
   // ---- 语义级:不可降级,明确失败 ----
   if (hasRefs && caps.subjectRefs === 0) {
@@ -129,18 +155,18 @@ export function degradeVideoRequest(
   }
 
   // ---- 参数级:自动适配 + 记录 ----
-  if (hasRefs && out.refDataUrls!.length > caps.subjectRefs) {
-    const kept = out.refDataUrls!.slice(0, caps.subjectRefs);
-    degradations.push({ field: "refDataUrls", from: `${out.refDataUrls!.length} 张`, to: `${kept.length} 张(超出模型上限)` });
-    out.refDataUrls = kept;
+  if (hasRefs && out.refImages!.length > caps.subjectRefs) {
+    const kept = out.refImages!.slice(0, caps.subjectRefs);
+    degradations.push({ field: "refImages", from: `${out.refImages!.length} 张`, to: `${kept.length} 张(超出模型上限)` });
+    out.refImages = kept;
   }
-  if (out.firstFrameDataUrl && !caps.firstFrame) {
-    degradations.push({ field: "firstFrameDataUrl", from: "首帧", to: "丢弃(模型不支持 I2V 首帧)" });
-    delete out.firstFrameDataUrl;
+  if (out.firstFrameImage && !caps.firstFrame) {
+    degradations.push({ field: "firstFrameImage", from: "首帧", to: "丢弃(模型不支持 I2V 首帧)" });
+    delete out.firstFrameImage;
   }
-  if (out.lastFrameDataUrl && !caps.lastFrame) {
-    degradations.push({ field: "lastFrameDataUrl", from: "尾帧", to: "丢弃(模型不支持尾帧)" });
-    delete out.lastFrameDataUrl;
+  if (out.lastFrameImage && (!caps.lastFrame || !out.firstFrameImage)) {
+    degradations.push({ field: "lastFrameImage", from: "尾帧", to: caps.lastFrame ? "丢弃(尾帧须配首帧)" : "丢弃(模型不支持尾帧)" });
+    delete out.lastFrameImage;
   }
   if (out.durationSec !== undefined && !durationSupported(out.durationSec, caps)) {
     const snapped = snapDuration(out.durationSec, caps);
@@ -151,9 +177,25 @@ export function degradeVideoRequest(
     degradations.push({ field: "prompt", from: `${out.prompt.length} 字`, to: `截断至 ${caps.maxPromptChars} 字` });
     out.prompt = out.prompt.slice(0, caps.maxPromptChars);
   }
-  if (out.resolution && caps.resolutions.length > 0 && !caps.resolutions.includes(out.resolution)) {
-    degradations.push({ field: "resolution", from: out.resolution, to: "渠道默认" });
-    delete out.resolution;
+  if (out.resolution && caps.resolutions.length > 0) {
+    const hit = caps.resolutions.find((r) => r.toLowerCase() === out.resolution!.toLowerCase());
+    if (hit) out.resolution = hit;
+    else {
+      degradations.push({ field: "resolution", from: out.resolution, to: caps.defaultResolution ?? "渠道默认" });
+      if (caps.defaultResolution) out.resolution = caps.defaultResolution;
+      else delete out.resolution;
+    }
+  }
+  if (!out.resolution && caps.defaultResolution) out.resolution = caps.defaultResolution;
+  if (out.ratio) {
+    const framed = Boolean(out.firstFrameImage || out.lastFrameImage);
+    if (out.ratio !== "adaptive" && framed && caps.framesForceAdaptiveRatio) {
+      degradations.push({ field: "ratio", from: out.ratio, to: "adaptive(首帧模式只能跟随首帧)" });
+      out.ratio = "adaptive";
+    } else if (out.ratio !== "adaptive" && !(caps.ratios ?? []).includes(out.ratio)) {
+      degradations.push({ field: "ratio", from: out.ratio, to: "渠道默认" });
+      delete out.ratio;
+    }
   }
   if (out.generateAudio && !caps.audio) {
     degradations.push({ field: "generateAudio", from: "有声", to: "静音(模型不支持原生音频)" });

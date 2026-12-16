@@ -540,11 +540,24 @@ export const cLlmModels = pgTable(
     pricePerCallMilli: integer("price_per_call_milli"),
     priceVideo6Milli: integer("price_video_6_milli"),
     priceVideo10Milli: integer("price_video_10_milli"),
+    /** 视频按分辨率计价(ADR-078):按秒或按百万 token;配了它就不再看 6/10 秒两档价 */
+    videoPricing: jsonb("video_pricing").$type<VideoPricing>(),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("c_llm_models_unique").on(t.providerId, t.model)],
 );
+
+/**
+ * 视频按分辨率计价(ADR-078)。rates 的键是分辨率档(按模型能力表写法,比对时不分大小写),值是毫元:
+ * - second:每秒单价(如 MiniMax H3 768P 500 = 0.5 元/秒);
+ * - mtoken:每百万 token 单价(如 Seedance 2.5 720p 49000 = 49 元/百万 token),预占按
+ *   时长 × 宽 × 高 × 24 帧 ÷ 1024 估算,结算用渠道回报的 usage.completion_tokens。
+ */
+export interface VideoPricing {
+  unit: "second" | "mtoken";
+  rates: Record<string, number>;
+}
 
 /** 冻结的执行上下文不含密钥;已有任务允许通过 providerId 读取轮换后的凭据。 */
 export interface GenerationContext {
@@ -558,6 +571,7 @@ export interface GenerationContext {
   priceCompletionMilli?: number | null;
   priceVideo6Milli?: number | null;
   priceVideo10Milli?: number | null;
+  videoPricing?: VideoPricing | null;
 }
 export interface GenerationResult {
   sha256?: string;

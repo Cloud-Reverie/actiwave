@@ -23,6 +23,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
 import { QuotaService, type MeteredRoute } from "./quota.service";
+import { videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
+import type { VideoModelOption } from "@actiwave/api";
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -305,10 +307,41 @@ export class LlmService {
     return { id: row!.id };
   }
 
-  async setPricing(id: string, input: Partial<Pick<typeof cLlmModels.$inferInsert, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) {
+  async setPricing(id: string, input: Partial<Pick<typeof cLlmModels.$inferInsert, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli' | 'videoPricing'>>) {
     const rows = await db.update(cLlmModels).set(input).where(eq(cLlmModels.id, id)).returning();
     if (!rows.length) throw new NotFoundException('模型不存在');
     return { ok: true };
+  }
+
+  /**
+   * 生成区可选的视频模型(ADR-078):启用中的视频模型与渠道,能力表认识(认不出的不给选,免得用错协议),
+   * 且配了价格(未配价格的模型受理时会被拒,列出来只会让创作者白点)。video.beat 路由指向的标为缺省。
+   */
+  async listVideoModels(): Promise<{ items: VideoModelOption[] }> {
+    const rows = await db
+      .select({ model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmModels.modality, "video"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
+      .orderBy(cLlmModels.createdAt);
+    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "video.beat"));
+    const items: VideoModelOption[] = [];
+    for (const { model, provider } of rows) {
+      const capabilities = videoCapabilitiesOf(provider.type, model.model);
+      if (!capabilities) continue;
+      const priced = model.videoPricing != null || model.pricePerCallMilli != null || model.priceVideo6Milli != null || model.priceVideo10Milli != null;
+      if (!priced) continue;
+      const { imageInput: _imageInput, ...caps } = capabilities;
+      items.push({
+        id: model.id, model: model.model, label: videoModelLabel(model.model),
+        providerName: provider.name, providerType: provider.type, isDefault: route?.modelId === model.id,
+        capabilities: caps,
+        pricing: { video: model.videoPricing ?? null, perCallMilli: model.pricePerCallMilli, video6Milli: model.priceVideo6Milli, video10Milli: model.priceVideo10Milli },
+      });
+    }
+    // 缺省模型排第一
+    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    return { items };
   }
 
   async listModels() {

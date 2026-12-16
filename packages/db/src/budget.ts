@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { JobTransaction, GenerationExecution } from './jobs';
 import { cBudgetControl, cBudgetWindows, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions,
   cLlmBudgets, cLlmUsage, cLlmModels, cLlmProviders, cLlmRoutes, cProjects, roles, userRoles,
-  type GenerationContext } from './schema';
+  type GenerationContext, type VideoPricing } from './schema';
 import { LLM_BUDGET_PERIOD_VALUES } from './enums';
 
 export type BudgetPeriod = typeof LLM_BUDGET_PERIOD_VALUES[number];
@@ -36,20 +36,72 @@ function speechCost(context: GenerationContext, characters: number): number {
   return money(context.pricePerCallMilli);
 }
 
-export function quoteCost(context: GenerationContext, kind: 'chat' | GenerationKind, input?: { inputBytes: number; maxTokens?: number; characters?: number }) {
+/** 视频计价输入:受理时按请求估,结算时按实际提交(appliedRequest)与渠道回报用量 */
+export interface VideoBillingInput { durationSec?: number; resolution?: string; completionTokens?: number }
+
+/** 各分辨率档的画面面积(像素),按 Seedance 官方算例反推:同一档不同比例的面积基本相同 */
+const RESOLUTION_AREA: Record<string, number> = { '480p': 854 * 480, '720p': 1280 * 720, '768p': 1366 * 768, '1080p': 1920 * 1080, '2k': 2560 * 1440, '4k': 3840 * 2160 };
+/** Seedance 类 token 估算:时长 × 宽 × 高 × 24 帧 ÷ 1024(火山方舟公布的算法) */
+export function estimateVideoTokens(durationSec: number, resolution: string): number {
+  const area = RESOLUTION_AREA[resolution.toLowerCase()];
+  if (!area) throw new BudgetError(`无法估算分辨率 ${resolution} 的 token 用量,请管理员改成按秒计价`);
+  return Math.ceil((durationSec * area * 24) / 1024);
+}
+
+function rateOf(pricing: VideoPricing, resolution: string | undefined): number {
+  const entries = Object.entries(pricing.rates ?? {});
+  if (!entries.length) throw new BudgetError('模型缺少有效价格,请管理员配置后再生成');
+  // 没指定分辨率(旧请求):按最贵一档预占,宁多勿少
+  if (!resolution) return Math.max(...entries.map(([, v]) => money(v)));
+  const hit = entries.find(([k]) => k.toLowerCase() === resolution.toLowerCase());
+  if (!hit) throw new BudgetError(`模型没有配置 ${resolution} 的价格,请管理员补上后再生成`);
+  return money(hit[1]);
+}
+
+/** 按分辨率计价(ADR-078);没给分辨率时 token 估算按最大一档的面积 */
+export function videoCost(pricing: VideoPricing, input: VideoBillingInput): number {
+  const duration = input.durationSec;
+  if (duration == null || !Number.isFinite(duration) || duration <= 0) throw new BudgetError('视频缺少时长,无法计费');
+  const rate = rateOf(pricing, input.resolution);
+  if (pricing.unit === 'second') return money(Math.ceil(rate * duration));
+  if (pricing.unit !== 'mtoken') throw new BudgetError('模型计价方式无效,请管理员检查');
+  let tokens = input.completionTokens;
+  if (tokens == null || !Number.isFinite(tokens) || tokens <= 0) {
+    const res = input.resolution ?? Object.keys(pricing.rates).sort((a, b) => (RESOLUTION_AREA[b.toLowerCase()] ?? 0) - (RESOLUTION_AREA[a.toLowerCase()] ?? 0))[0]!;
+    tokens = estimateVideoTokens(duration, res);
+  }
+  return money(Math.ceil((tokens * rate) / 1_000_000));
+}
+
+export function quoteCost(context: GenerationContext, kind: 'chat' | GenerationKind, input?: { inputBytes: number; maxTokens?: number; characters?: number; video?: VideoBillingInput }) {
   if (kind === 'image') return money(context.pricePerImageMilli);
   if (kind === 'audio') return speechCost(context, input?.characters ?? 0);
+  if (kind === 'video' && context.videoPricing) return videoCost(context.videoPricing, { ...input?.video, completionTokens: undefined });
   if (kind === 'video') return context.priceVideo6Milli != null || context.priceVideo10Milli != null
     ? Math.max(money(context.priceVideo6Milli), money(context.priceVideo10Milli)) : money(context.pricePerCallMilli);
   const prompt = money(context.pricePromptMilli), completion = money(context.priceCompletionMilli);
   if (!input || !input.maxTokens || !Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1) throw new BudgetError('聊天调用缺少输出上限,无法预估费用');
   return money(Math.ceil((input.inputBytes * prompt + input.maxTokens * completion) / 1000));
 }
+
+/** 受理时的视频计价输入:请求里的时长与分辨率 */
+function requestedVideo(input: Record<string, unknown>): VideoBillingInput {
+  return { durationSec: typeof input.durationSec === 'number' ? input.durationSec : undefined,
+    resolution: typeof input.resolution === 'string' && input.resolution ? input.resolution : undefined };
+}
+
 export function generationActual(context: GenerationContext, kind: GenerationKind, input: Record<string, unknown>): number {
   if (kind === 'audio') {
     // 渠道回报的计费字符数(usage_characters)优先;没有时按受理时的文本长度
     const billed = (input.appliedRequest as { characters?: number } | undefined)?.characters;
     return speechCost(context, typeof billed === 'number' ? billed : textChars(input));
+  }
+  if (kind === 'video' && context.videoPricing) {
+    // 实际提交的规格(降级后)优先,渠道回报的 token 用量优先于估算
+    const applied = (input.appliedRequest ?? {}) as { durationSec?: number; resolution?: string; usage?: { completionTokens?: number } };
+    const asked = requestedVideo(input);
+    return videoCost(context.videoPricing, { durationSec: applied.durationSec ?? asked.durationSec,
+      resolution: applied.resolution ?? asked.resolution, completionTokens: applied.usage?.completionTokens });
   }
   if (kind === 'image' || context.priceVideo6Milli == null && context.priceVideo10Milli == null) return quoteCost(context, kind);
   const duration = (input.appliedRequest as { durationSec?: number } | undefined)?.durationSec;
@@ -62,16 +114,28 @@ export function chatActual(context: GenerationContext, usage?: { promptTokens: n
 }
 const textChars = (input: Record<string, unknown>) => [...(typeof input.text === 'string' ? input.text : '')].length;
 
-export async function resolveGenerationContext(tx: JobTransaction, skill: string, kind: GenerationKind) {
-  const [row] = await tx.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
-    .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId)).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-    .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmModels.modality, kind), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true))).for('share');
-  if (!row) throw new BudgetError(`skill "${skill}" 未配置可用的${kind === 'image' ? '图片' : kind === 'audio' ? '语音' : '视频'}模型路由`);
+/**
+ * 受理时冻结的模型与价格。modelId 是创作者在生成区选的模型(ADR-078,只认同模态、启用中的模型与渠道);
+ * 不传时按 skill 路由。
+ */
+export async function resolveGenerationContext(tx: JobTransaction, skill: string, kind: GenerationKind, modelId?: string) {
+  const usable = and(eq(cLlmModels.modality, kind), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true));
+  const [row] = modelId
+    ? await tx.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+      .where(and(eq(cLlmModels.id, modelId), usable)).for('share')
+    : await tx.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
+      .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId)).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+      .where(and(eq(cLlmRoutes.skill, skill), usable)).for('share');
+  const kindName = kind === 'image' ? '图片' : kind === 'audio' ? '语音' : '视频';
+  if (!row) throw new BudgetError(modelId ? `所选${kindName}模型已停用或不存在,请换一个模型` : `skill "${skill}" 未配置可用的${kindName}模型路由`, modelId ? 400 : 503);
+  const videoPricing = kind === 'video' ? row.model.videoPricing ?? null : null;
   const context: GenerationContext = { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model,
     pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
     priceVideo6Milli: row.model.priceVideo6Milli, priceVideo10Milli: row.model.priceVideo10Milli,
     ...(kind === 'audio' ? { pricePromptMilli: row.model.pricePromptMilli } : {}),
-    priceVersion: `${row.model.id}:${row.model.pricePerImageMilli}:${row.model.pricePerCallMilli}:${row.model.priceVideo6Milli}:${row.model.priceVideo10Milli}${kind === 'audio' ? `:${row.model.pricePromptMilli}` : ''}` };
+    ...(videoPricing ? { videoPricing } : {}),
+    priceVersion: `${row.model.id}:${row.model.pricePerImageMilli}:${row.model.pricePerCallMilli}:${row.model.priceVideo6Milli}:${row.model.priceVideo10Milli}${kind === 'audio' ? `:${row.model.pricePromptMilli}` : ''}${videoPricing ? `:${JSON.stringify(videoPricing)}` : ''}` };
   return { providerId: row.provider.id, modelId: row.model.id, context };
 }
 
@@ -147,9 +211,10 @@ export async function reserveGeneration(tx: JobTransaction, run: GenerationExecu
   if (old) return run;
   const legacy = !!run.vendorTaskId || !!run.result || run.status === 'needs_reconciliation' || run.status === 'calling';
   let frozen = run.context ? { context: run.context, providerId: run.providerId, modelId: run.modelId } : null;
-  if (!frozen && !legacy) frozen = await resolveGenerationContext(tx, String(run.input.skill), kind);
+  if (!frozen && !legacy) frozen = await resolveGenerationContext(tx, String(run.input.skill), kind,
+    typeof run.input.modelId === 'string' && run.input.modelId ? run.input.modelId : undefined);
   let quote: number | null = null;
-  try { if (frozen) quote = quoteCost(frozen.context, kind, { inputBytes: 0, characters: textChars(run.input) }); } catch (err) { if (!legacy) throw err; }
+  try { if (frozen) quote = quoteCost(frozen.context, kind, { inputBytes: 0, characters: textChars(run.input), video: requestedVideo(run.input) }); } catch (err) { if (!legacy) throw err; }
   const [project] = await tx.select({ id: cProjects.id, ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, run.projectId));
   await reserve(tx, { operationId: run.id, userId: project?.ownerId, projectId: project?.id, kind, quote, pricing: frozen?.context ?? null, legacy,
     acceptedAt: legacy ? run.createdAt : undefined });

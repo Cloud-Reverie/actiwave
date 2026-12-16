@@ -31,11 +31,11 @@ import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cLlmModels, cLlmProviders, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
-import { parseVoiceRef } from "@actiwave/generation";
+import { parseVoiceRef, videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
 import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
@@ -133,10 +133,17 @@ const GenerateVideoSchema = z.object({
   subjectRefAssetId: z.string().uuid().optional(),
   subjectRefVariant: z.string().min(1).max(32).optional(),
   skill: z.string().max(100).default("video.beat"),
-  durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
+  durationSec: z.number().int().min(1).max(30).default(6),
+  /** 生成区选项(ADR-078):尾帧、模型、分辨率、宽高比、声音 */
+  lastFrameAssetId: z.string().uuid().optional(),
+  modelId: z.string().uuid().optional(),
+  resolution: z.string().min(2).max(16).optional(),
+  ratio: z.enum(["adaptive", "16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]).optional(),
+  generateAudio: z.boolean().optional(),
   shotId: z.string().min(1).max(64).optional(),
   beatId: z.string().min(1).max(64).optional(),
 });
+type GenerateVideoInput = z.infer<typeof GenerateVideoSchema>;
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
 function imagesetSizeOf(slot: string): { width: number; height: number } {
@@ -338,15 +345,20 @@ export class AssetsService implements OnModuleInit {
     user: AuthUser,
 
     projectId: string,
-    input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; subjectRefVariant?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
+    input: GenerateVideoInput,
   ): Promise<{ id: string; status: string }> {
 
     await this.assertOwnedProject(user, projectId);
     if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
       throw new BadRequestException("首帧与人物主体参考至少传其一");
     }
+    if (input.lastFrameAssetId && !input.firstFrameAssetId) throw new BadRequestException("尾帧要和首帧一起用");
+    if (input.modelId) await this.assertVideoOptions(input);
     const frame = input.firstFrameAssetId
       ? await this.assertUsableImage(projectId, input.firstFrameAssetId, "首帧资产")
+      : null;
+    const lastFrame = input.lastFrameAssetId
+      ? await this.assertUsableImage(projectId, input.lastFrameAssetId, "尾帧资产")
       : null;
     const subjectRef = input.subjectRefAssetId
       ? await this.assertUsableImage(projectId, input.subjectRefAssetId, "人物主体参考图")
@@ -360,8 +372,14 @@ export class AssetsService implements OnModuleInit {
           skill: input.skill,
           durationSec: input.durationSec,
           firstFrameAssetId: frame?.id,
+          lastFrameAssetId: lastFrame?.id,
           subjectRefAssetId: subjectRef?.id,
           subjectRefVariant: subjectRef ? input.subjectRefVariant : undefined,
+          // 生成区选项(ADR-078):受理时按 modelId 冻结模型与价格,worker 按能力表降级并记录
+          modelId: input.modelId,
+          resolution: input.resolution,
+          ratio: input.ratio,
+          generateAudio: input.generateAudio,
           shotId: input.shotId,
           beatId: input.beatId,
         },
@@ -369,6 +387,29 @@ export class AssetsService implements OnModuleInit {
       }, assetVideoJob);
     const assetId = row.id;
     return { id: assetId, status: "pending" };
+  }
+
+  /**
+   * 生成区选了模型时(ADR-078)先按能力表核对时长与分辨率,给创作者明确的错,不让 worker 悄悄改写。
+   * 模型停用/不存在由受理时的预算冻结报 400。
+   */
+  private async assertVideoOptions(input: GenerateVideoInput) {
+    const [row] = await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+      .where(and(eq(cLlmModels.id, input.modelId!), eq(cLlmModels.modality, "video")));
+    if (!row) throw new BadRequestException("所选视频模型不存在,请换一个模型");
+    const caps = videoCapabilitiesOf(row.type, row.model);
+    if (!caps) throw new BadRequestException(`模型 ${row.model} 还不能在生成区使用`);
+    const label = videoModelLabel(row.model);
+    const okDuration = caps.durations.length ? caps.durations.includes(input.durationSec)
+      : caps.durationRange ? input.durationSec >= caps.durationRange.min && input.durationSec <= caps.durationRange.max : true;
+    if (!okDuration) {
+      const allowed = caps.durations.length ? caps.durations.join(" / ") : `${caps.durationRange!.min}~${caps.durationRange!.max}`;
+      throw new BadRequestException(`${label} 的时长只能是 ${allowed} 秒`);
+    }
+    if (input.resolution && caps.resolutions.length && !caps.resolutions.some(r => r.toLowerCase() === input.resolution!.toLowerCase())) {
+      throw new BadRequestException(`${label} 不支持 ${input.resolution},可选 ${caps.resolutions.join(" / ")}`);
+    }
   }
 
   /** 首帧墙(整改计划 1.2):全部分镜的拍(按分镜创建顺序),带提示词与最新首帧/视频任务 */
@@ -1766,15 +1807,7 @@ export class AssetsController {
   generateVideo(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateVideoSchema)) input: {
-      prompt: string;
-      firstFrameAssetId?: string;
-      subjectRefAssetId?: string;
-      skill: string;
-      durationSec: 6 | 10;
-      shotId?: string;
-      beatId?: string;
-    },
+    @Body(new ZodValidationPipe(GenerateVideoSchema)) input: GenerateVideoInput,
   ) {
     return this.assets.generateVideo(user, id, input);
   }

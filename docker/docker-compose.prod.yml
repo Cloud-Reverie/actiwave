@@ -99,6 +99,8 @@ services:
       # 图片并发(同时处理的图片任务数 / 图组内并行槽位数);按渠道限额调,server 估排队时间也读前者
       AGENT_IMAGE_TEAM_SIZE: ${AGENT_IMAGE_TEAM_SIZE:-2}
       AGENT_IMAGE_SLOT_CONCURRENCY: ${AGENT_IMAGE_SLOT_CONCURRENCY:-3}
+      # AICloud 视频模型只收公网图片链接:agent 用它拼 https://<域名>/api/files/<key>(ADR-078)
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://actiwave.ai}
     volumes:
       - storage:/repo/var/storage
     # No HTTP interface: probe DB connectivity (one-time connection via @actiwave/db/node); process-level heartbeat covered by monitor panel

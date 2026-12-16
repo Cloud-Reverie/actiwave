@@ -257,6 +257,8 @@ import {
   FrameWallItemSchema,
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
+  videoModelsEndpoint,
+  VideoModelOptionSchema,
   assetGetEndpoint,
   assetImagesetEndpoint,
   assetRetryEndpoint,
@@ -278,6 +280,7 @@ import type {
   FrameWallItem,
   AssetGenerateInput,
   AssetVideoGenerateInput,
+  VideoModelOption,
   AssetInfo,
   AssetTask,
   AssetFile,
@@ -859,7 +862,7 @@ export const api = {
   adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
   adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
-  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
+  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli' | 'videoPricing'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
   adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>
@@ -883,6 +886,9 @@ export const api = {
     request("POST", fillPath(assetVideoGenerateEndpoint.path, { id }), input).then((d) =>
       z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
     ),
+  /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
+  creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
+    request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */

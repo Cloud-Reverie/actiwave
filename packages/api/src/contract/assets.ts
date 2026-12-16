@@ -347,12 +347,71 @@ export const AssetVideoGenerateSchema = z.object({
   subjectRefVariant: z.string().min(1).max(32).optional(),
   /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
   skill: z.string().max(100).default("video.beat"),
-  durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
+  /** 视频时长(秒,整数);落不到模型档位时 worker 就近改写并记录(ADR-030/078) */
+  durationSec: z.number().int().min(1).max(30).default(6),
+  /** 尾帧资产(首尾帧模式,须同时有首帧;模型不支持时丢弃并记录) */
+  lastFrameAssetId: z.string().uuid().optional(),
+  /** 创作者在生成区选的视频模型(ADR-078);不传=按 skill 路由 */
+  modelId: z.string().uuid().optional(),
+  /** 分辨率档(写法同模型能力表,如 720p、768P;不传=模型缺省档) */
+  resolution: z.string().min(2).max(16).optional(),
+  /** 宽高比:adaptive 跟随首帧,或固定比例 */
+  ratio: z.enum(["adaptive", "16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]).optional(),
+  /** 是否要原生音频(模型不支持时降级为静音并记录) */
+  generateAudio: z.boolean().optional(),
   /** 溯源信息(任务列表展示/按拍过滤用,不参与生成) */
   shotId: z.string().min(1).max(64).optional(),
   beatId: z.string().min(1).max(64).optional(),
 });
 export type AssetVideoGenerateInput = z.infer<typeof AssetVideoGenerateSchema>;
+
+/** 视频模型能力(给生成区画选项用;与 @actiwave/generation 的 VideoCapabilities 同形) */
+export const VideoModelCapabilitiesSchema = z.object({
+  firstFrame: z.boolean(),
+  lastFrame: z.boolean(),
+  subjectRefs: z.number().int(),
+  refsExcludeFrames: z.boolean(),
+  durations: z.array(z.number().int()),
+  durationRange: z.object({ min: z.number().int(), max: z.number().int() }).optional(),
+  resolutions: z.array(z.string()),
+  defaultResolution: z.string().optional(),
+  ratios: z.array(z.string()).optional(),
+  framesForceAdaptiveRatio: z.boolean().optional(),
+  audio: z.boolean(),
+  maxPromptChars: z.number().int(),
+});
+export type VideoModelCapabilities = z.infer<typeof VideoModelCapabilitiesSchema>;
+
+export const VideoModelOptionSchema = z.object({
+  id: z.string().uuid(),
+  /** 渠道里的模型名(如 doubao-seedance-2-5-260628) */
+  model: z.string(),
+  /** 给创作者看的简称(如 Seedance 2.5) */
+  label: z.string(),
+  providerName: z.string(),
+  providerType: z.string(),
+  /** 是 video.beat 路由当前指向的模型(不选时用它) */
+  isDefault: z.boolean(),
+  capabilities: VideoModelCapabilitiesSchema,
+  /** 估价用:按分辨率计价,或旧的 6/10 秒两档、按次价(毫元) */
+  pricing: z.object({
+    video: z.object({ unit: z.enum(["second", "mtoken"]), rates: z.record(z.string(), z.number()) }).nullable(),
+    perCallMilli: z.number().int().nullable(),
+    video6Milli: z.number().int().nullable(),
+    video10Milli: z.number().int().nullable(),
+  }),
+});
+export type VideoModelOption = z.infer<typeof VideoModelOptionSchema>;
+
+export const videoModelsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/video-models",
+  summary: "生成区可选的视频模型(启用中、能力表认识、配了价格),带能力与单价",
+  tag: "创作端",
+  auth: true,
+  response: z.object({ items: z.array(VideoModelOptionSchema) }),
+  successStatus: 200,
+});
 
 export const assetVideoGenerateEndpoint = defineEndpoint({
     method: "POST",
@@ -634,6 +693,7 @@ export const voicePreviewEndpoint = defineEndpoint({
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
+  videoModelsEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
   assetAdoptPartialEndpoint,

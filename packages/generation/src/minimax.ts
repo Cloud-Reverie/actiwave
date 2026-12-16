@@ -27,7 +27,7 @@ export interface MiniMaxVideoConfig {
  * - 其余(Hailuo-2.3 及后续同形态模型,含缺省):仅首帧,6/10s。
  * 未知模型名按最保守的默认表(与 Hailuo-2.3 同)——宁可多降级,不虚报能力。
  */
-function minimaxVideoCapabilities(model: string | undefined): VideoCapabilities {
+export function minimaxVideoCapabilities(model: string | undefined): VideoCapabilities {
   const m = (model ?? "MiniMax-Hailuo-2.3").toLowerCase();
   if (/s2v/.test(m)) {
     return { firstFrame: false, lastFrame: false, subjectRefs: 1, refsExcludeFrames: false, durations: [6], resolutions: ["720p"], audio: false, maxPromptChars: 2000 };
@@ -69,11 +69,13 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
       model: this.cfg.model ?? "MiniMax-Hailuo-2.3",
       prompt: req.prompt,
     };
-    if (req.firstFrameDataUrl) body.first_frame_image = req.firstFrameDataUrl;
+    if (req.firstFrameImage) body.first_frame_image = req.firstFrameImage;
     if (req.durationSec) body.duration = req.durationSec;
+    // 分辨率档:渠道写法是大写 P(768P/1080P);不传=渠道默认
+    if (req.resolution) body.resolution = req.resolution.toUpperCase();
     // 主体参考(ADR-029,S2V-01 锁人脸):注意视频接口字段是 image 数组,与图片接口的 image_file 不同
-    if (req.refDataUrls?.length) {
-      body.subject_reference = req.refDataUrls.map((u) => ({ type: "character", image: [u] }));
+    if (req.refImages?.length) {
+      body.subject_reference = req.refImages.map((u) => ({ type: "character", image: [u] }));
     }
     let res: Response;
     try {

@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { BudgetSnapshotSchema } from "./budget";
 import { defineEndpoint } from "./common";
+import { VideoPricingSchema } from "./video-pricing";
 
 // ---------- schema ----------
 
@@ -20,8 +21,8 @@ export const LlmProviderInfoSchema = z.object({
 });
 export type LlmProviderInfo = z.infer<typeof LlmProviderInfoSchema>;
 
-/** 渠道类型(@actiwave/llm createChatProvider 支持的取值) */
-export const LLM_PROVIDER_TYPES = ["minimax", "anthropic", "mock"] as const;
+/** 渠道类型(@actiwave/llm createChatProvider、@actiwave/generation 工厂支持的取值;aicloud 目前只接视频,ADR-078) */
+export const LLM_PROVIDER_TYPES = ["minimax", "anthropic", "aicloud", "mock"] as const;
 
 export const LlmProviderCreateSchema = z.object({
   name: z.string().min(1).max(50),
@@ -44,6 +45,8 @@ export const LlmModelInfoSchema = z.object({
   pricePerCallMilli: z.number().int().nullable(),
   priceVideo6Milli: z.number().int().nullable(),
   priceVideo10Milli: z.number().int().nullable(),
+  /** 视频按分辨率计价(配了就优先于 6/10 秒两档价) */
+  videoPricing: VideoPricingSchema.nullable(),
   enabled: z.boolean(),
 });
 export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;
