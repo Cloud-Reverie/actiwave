@@ -26,7 +26,7 @@ docker stop actiwave-integration-pg
 
 ## CI
 
-GitHub Actions（ADR-046）：仓库托管在 GitHub 组织 Cloud-Reverie 下的私有仓库 `Cloud-Reverie/actiwave`（2026-11-22 起唯一远端，Gitee 已停用），`.github/workflows/ci.yml` 在推送 main 和 PR 时运行（Postgres 17 服务容器；依次为 frozen install、build、typecheck、`check:colors`（裸色值）、`check:shell`（通用壳盖章）、unit、integration，任一步失败后面全部跳过；集成测试不进入 Turbo 缓存）。推送前在本地按同样顺序跑一遍，两项检查不包含在 build 与测试里（P-106）。同一分支的新推送会取消旧运行。推送到 main 时，如果合并的 PR 分支已与 main 同步、合并后代码与 PR 头提交完全相同，且 PR 上的 build-test 已通过，就沿用 PR 的结果跳过 build-test（运行结果仍是 success，Deploy 照常放行）；分支落后于 main 时照常跑完整 CI。想省掉这一轮，合并前先在 PR 页面点 Update branch。用 `gh run list` / `gh run watch` 查看结果。
+GitHub Actions（ADR-046）：仓库托管在 GitHub 组织 Cloud-Reverie 下的私有仓库 `Cloud-Reverie/actiwave`（2026-11-22 起唯一远端，Gitee 已停用），`.github/workflows/ci.yml` 在推送 main 和 PR 时运行（Postgres 17 服务容器；依次为 frozen install、build、typecheck、`check:colors`（裸色值）、`check:shell`（通用壳盖章）、unit、integration，任一步失败后面全部跳过；集成测试不进入 Turbo 缓存）。推送前在本地按同样顺序跑一遍，两项检查不包含在 build 与测试里（P-106）。同一分支的新推送会取消旧运行。改动判断与构建测试在同一个任务里（GitHub 按任务向上取整到分钟计费）；build、typecheck、单测走 Turbo 本地缓存，缓存目录 `.turbo/cache` 经 actions/cache 在运行之间保留，没改动的包直接复用上次结果。推送到 main 时，如果合并的 PR 分支已与 main 同步、合并后代码与 PR 头提交完全相同，且 PR 上的构建测试已完整通过（「集成测试」一步成功），就沿用 PR 的结果跳过构建测试（运行结果仍是 success，Deploy 照常放行）；分支落后于 main 时照常跑完整 CI。想省掉这一轮，合并前先在 PR 页面点 Update branch。用 `gh run list` / `gh run watch` 查看结果。
 
 ## 本地构建纪律
 
