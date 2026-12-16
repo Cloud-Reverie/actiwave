@@ -12,6 +12,7 @@ import { ProjectTabBar } from "./project-tabbar";
 import { useWorkTheme } from "./work-theme";
 import { useIdlePrefetchProject } from "@/lib/project-prefetch";
 import { recordLastEdit } from "@/lib/last-edit";
+import { NavProgress, useContentTransition } from "./content-transition";
 
 /** 创作端壳:沉浸式路由(如分支图画布)下退壳全屏,否则侧边栏 + 主内容。 */
 export function CreateShell({ children }: { children: ReactNode }) {
@@ -22,6 +23,8 @@ export function CreateShell({ children }: { children: ReactNode }) {
   const canvasRoute = isCanvasPath(pathname) && !isImmersivePath(pathname);
   useLongPressContextMenu(mainRef, coarse && canvasRoute);
   const workTheme = useWorkTheme(pathname);
+  // 切页时只有内容区有反馈：顶部进度条 + 旧内容变淡 + 新内容淡入（壳不动，PR 18 / P-124）
+  const transition = useContentTransition(mainRef, pathname, workTheme.pending);
   // 作品内切页面时内容直接用缓存画出来,不整块换成加载态(见 lib/project-prefetch.ts)
   useIdlePrefetchProject(projectIdFromPath(pathname));
   // 作品概览「继续编辑」回到这里(只记编辑类页面,见 lib/last-edit.ts)
@@ -46,12 +49,14 @@ export function CreateShell({ children }: { children: ReactNode }) {
           data-surface={surface}
           data-theme-tier={workTheme.style ? workTheme.tier : undefined}
           data-theme-pending={workTheme.pending || undefined}
+          data-nav-pending={transition.navPending || undefined}
           style={workTheme.style}
           className={`admin-main${isCanvasPath(pathname) ? " canvas-main" : ""}`}
         >
           {children}
         </div>
       </SurfaceProvider>
+      <NavProgress busy={transition.busy} anchorRef={mainRef} />
       {/* 作品一级页面带底部标签栏(手机竖屏显示,ADR-052);分镜工作台是下一层,不带 */}
       {tabProject && <ProjectTabBar projectId={tabProject} />}
       {dockProject && <AssetDock key={dockProject} projectId={dockProject} surface={surface} />}
