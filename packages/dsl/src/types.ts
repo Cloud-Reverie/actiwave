@@ -25,6 +25,13 @@ export type AssetRef = z.infer<typeof AssetRef>;
 export const EntityId = z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/);
 export type EntityId = z.infer<typeof EntityId>;
 
+/**
+ * 分镜内部元素(拍、台词)的稳定 id:同一个分镜里唯一,改动、配音、译文都按它找回这一项,不按位置。
+ * 新建一律由 newContentId 生成(beat_/line_ 加 12 位十六进制);存量数据的拍 id 历来由各处生成,写法不一,所以只限长度。
+ */
+export const ContentId = z.string().min(1).max(200);
+export type ContentId = z.infer<typeof ContentId>;
+
 /** 变量名:camelCase */
 export const VarKey = z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/);
 export type VarKey = z.infer<typeof VarKey>;
@@ -256,6 +263,8 @@ export type CameraMove = z.infer<typeof CameraMove>;
 /** 对白/旁白一行:speaker=实体名或「旁白」(@ 解析的锚) */
 export const DialogueLine = z
   .object({
+    /** 台词 id(必填,分镜内唯一):改动、配音请求与溯源按它找回这一句 */
+    id: ContentId,
     speaker: z.string().min(1).max(100),
     text: z.string().min(1).max(2000),
     /**
@@ -304,12 +313,11 @@ export type BeatTransition = z.infer<typeof BeatTransition>;
  * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
  * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
  */
-// strict:旧判别联合 doc(带 kind 等字段)必须 parse 失败,逼服务端走懒迁移
-// (ADR-018);宽松 strip 会静默吞掉旧字段变成默认行。
+// strict:读不过就明确报错(读取时不再重建旧结构,改形状一律走一次性内容迁移);宽松 strip 会静默吞掉不认识的字段。
 export const Beat = z
   .object({
-    /** 拍锚 id(选择卡 anchorBeat 引用;旧数据缺省,server/编辑器保存时归一化补齐) */
-    id: z.string().optional(),
+    /** 拍 id(必填,分镜内唯一):选择卡 anchorBeat、待机片段、生成溯源与译文都按它引用 */
+    id: ContentId,
     durationMs: z.number().int().positive().default(2000),
     description: z.string().max(2000).default(""),
     shotSize: ShotSize.default("中景"),
@@ -330,6 +338,16 @@ export const Beat = z
   })
   .strict();
 export type Beat = z.infer<typeof Beat>;
+
+/**
+ * 整镜保存接口收的拍(第 1 期改成操作之前还在用):拍 id 与台词 id 可省,服务端用 withContentIds 补齐后再按 Shot 校验。
+ * 网页在新建拍和台词时就给 id,这里的补齐只是兜底。
+ */
+export const BeatInput = Beat.extend({
+  id: ContentId.optional(),
+  dialogue: z.array(DialogueLine.extend({ id: ContentId.optional() })).default([]),
+});
+export type BeatInput = z.infer<typeof BeatInput>;
 
 /**
  * @ 引用语法:正文导出正则,校验(extractMentions)与编辑器高亮共用。
@@ -468,8 +486,59 @@ export const Shot = z
       })
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((shot, ctx) => {
+    for (const issue of shotContentIdIssues(shot)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+  });
 export type Shot = z.infer<typeof Shot>;
+
+/** 分镜内的拍 id、台词 id 各自不能重复(Shot 校验与内容迁移共用) */
+export function shotContentIdIssues(shot: { beats: ReadonlyArray<{ id: string; dialogue: ReadonlyArray<{ id: string }> }> }): Array<{ path: Array<string | number>; message: string }> {
+  const issues: Array<{ path: Array<string | number>; message: string }> = [];
+  const beats = new Set<string>();
+  const lines = new Set<string>();
+  shot.beats.forEach((b, i) => {
+    if (beats.has(b.id)) issues.push({ path: ["beats", i, "id"], message: `拍 id "${b.id}" 重复` });
+    beats.add(b.id);
+    b.dialogue.forEach((l, j) => {
+      if (lines.has(l.id)) issues.push({ path: ["beats", i, "dialogue", j, "id"], message: `台词 id "${l.id}" 重复` });
+      lines.add(l.id);
+    });
+  });
+  return issues;
+}
+
+/** 新的拍或台词 id:前缀加 12 位十六进制随机数(浏览器与 Node 都有 crypto.getRandomValues) */
+export function newContentId(prefix: "beat" | "line"): string {
+  const bytes = new Uint8Array(6);
+  (globalThis as unknown as { crypto: { getRandomValues(a: Uint8Array): Uint8Array } }).crypto.getRandomValues(bytes);
+  return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * 新建路径用:给还没有 id 的拍和台词补上 id(已有的保留,和已有的重复时换新的),在 Shot 校验之前调用。
+ * 只认形状(beats 数组、每拍的 dialogue 数组),别的原样返回;不改入参。
+ */
+export function withContentIds<T>(raw: T): T {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { beats?: unknown }).beats)) return raw;
+  const beatIds = new Set<string>();
+  const lineIds = new Set<string>();
+  const take = (seen: Set<string>, value: unknown, prefix: "beat" | "line"): string => {
+    let id = typeof value === "string" && value.length > 0 && !seen.has(value) ? value : newContentId(prefix);
+    while (seen.has(id)) id = newContentId(prefix);
+    seen.add(id);
+    return id;
+  };
+  const beats = ((raw as unknown) as { beats: unknown[] }).beats.map((b) => {
+    if (!b || typeof b !== "object") return b;
+    const beat = b as { id?: unknown; dialogue?: unknown };
+    const dialogue = Array.isArray(beat.dialogue)
+      ? beat.dialogue.map((l) => (l && typeof l === "object" ? { ...(l as object), id: take(lineIds, (l as { id?: unknown }).id, "line") } : l))
+      : beat.dialogue;
+    return { ...beat, id: take(beatIds, beat.id, "beat"), ...(dialogue !== undefined ? { dialogue } : {}) };
+  });
+  return { ...(raw as object), beats } as T;
+}
 
 // ---------- 分支图 ----------
 

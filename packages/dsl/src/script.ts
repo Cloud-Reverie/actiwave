@@ -341,10 +341,23 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
   const shots = file.shots.map((s, i) => {
     const shot = { ...clone(s), id: shotId(s.id, `shots[${i}].id`, "shot") } as Record<string, unknown>;
     const beatId = taken("拍");
+    const dialogueLineId = taken("台词");
     if (Array.isArray(shot.beats))
-      shot.beats = shot.beats.map((b, j) =>
-        b && typeof b === "object" ? { ...b, id: beatId((b as { id?: unknown }).id, `shots[${i}].beats[${j}].id`, "beat") } : b,
-      );
+      shot.beats = shot.beats.map((b, j) => {
+        if (!b || typeof b !== "object") return b;
+        const beat = b as { id?: unknown; dialogue?: unknown };
+        return {
+          ...beat,
+          id: beatId(beat.id, `shots[${i}].beats[${j}].id`, "beat"),
+          ...(Array.isArray(beat.dialogue)
+            ? {
+                dialogue: beat.dialogue.map((l, k) =>
+                  l && typeof l === "object" ? { ...l, id: dialogueLineId((l as { id?: unknown }).id, `shots[${i}].beats[${j}].dialogue[${k}].id`, "line") } : l,
+                ),
+              }
+            : {}),
+        };
+      });
     const cardId = taken("选择卡");
     if (Array.isArray(shot.choices))
       shot.choices = shot.choices.map((c, j) => {

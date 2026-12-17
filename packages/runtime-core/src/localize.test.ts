@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { l10nKey, type Beat } from "@actiwave/dsl";
-import { beatCodexRefs, newGame, transition, type PlayBundle, type PlayEntity } from "./engine";
+import { l10nKey } from "@actiwave/dsl";
+import { beatCodexRefs, newGame, transition, type BundleBeat as Beat, type PlayBundle, type PlayEntity } from "./engine";
 import { applyBundleLocalization, applyBundleVoices, applyOverlay, diffJson, localeOf, localizeBundle, offersDubbingChoice, pickContentLang, swapUrls } from "./localize";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = []): Beat => ({

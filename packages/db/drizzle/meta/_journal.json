@@ -302,6 +302,20 @@
       "when": 1797439559022,
       "tag": "0042_old_mojo",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797529058829,
+      "tag": "0043_content_migrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797529080311,
+      "tag": "0044_shots_content_column",
+      "breakpoints": true
     }
   ]
 }

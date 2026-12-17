@@ -78,7 +78,7 @@ beforeAll(async () => {
     (await patchShot(s1, {
       beats: [
         { id: "beat_a", description: "@宫门 外，@林照 等在灯下", durationMs: 2000 },
-        { id: "beat_b", description: "对话", durationMs: 2000, dialogue: [{ speaker: "林照", text: "你来了。" }, { speaker: "路人", text: "让一让！" }] },
+        { id: "beat_b", description: "对话", durationMs: 2000, dialogue: [{ id: "line_t1", speaker: "林照", text: "你来了。" }, { id: "line_t2", speaker: "路人", text: "让一让！" }] },
       ],
     })).statusCode,
   ).toBe(200);
@@ -207,7 +207,7 @@ describe("作品内容多语言 e2e(ADR-074)", () => {
       (await patchShot(s1, {
         beats: [
           { id: "beat_a", description: "@宫门 外，@林照 等在灯下", durationMs: 2000 },
-          { id: "beat_b", description: "对话", durationMs: 2000, dialogue: [{ speaker: "路人", text: "新来的一句。" }, { speaker: "林照", text: "你来了。" }, { speaker: "路人", text: "让开！" }] },
+          { id: "beat_b", description: "对话", durationMs: 2000, dialogue: [{ id: "line_t3", speaker: "路人", text: "新来的一句。" }, { id: "line_t4", speaker: "林照", text: "你来了。" }, { id: "line_t5", speaker: "路人", text: "让开！" }] },
         ],
       })).statusCode,
     ).toBe(200);

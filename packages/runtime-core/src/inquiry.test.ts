@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Beat, ChoiceOption } from "@actiwave/dsl";
-import { deserialize, newGame, peekNextBeat, serialize, transition, type EngineCommand, type EngineEvent, type EngineState, type PlayBundle } from "./engine";
+import type { ChoiceOption } from "@actiwave/dsl";
+import { deserialize, newGame, peekNextBeat, serialize, transition, type BundleBeat as Beat, type EngineCommand, type EngineEvent, type EngineState, type PlayBundle } from "./engine";
 import { enumeratePaths } from "./paths";
 import { checkpointFor, emptyProgress, recordProgress } from "./progress";
 

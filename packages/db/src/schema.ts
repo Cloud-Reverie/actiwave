@@ -101,11 +101,27 @@ export const serviceHeartbeats = pgTable(
     instance: text("instance").notNull(),
     host: jsonb("host").notNull(),
     proc: jsonb("proc").notNull(),
+    /**
+     * 启动状态(内容迁移的开放闸门):starting 启动中 / waiting 等待开放 / open 已开放。
+     * 心跳在启动的最前面就开始跳;切换脚本按「这次启动之后写的、状态是 waiting」确认 agent 和导出服务起来了。旧版本不写,为 null
+     */
+    state: text("state"),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("service_heartbeats_app_instance").on(t.app, t.instance)],
 );
+
+/**
+ * 一次性内容迁移的完成记录(ADR-079)。表名和每一行的含义随服务器上部署脚本的那次重装定下,之后不改:
+ * 一行 = 一次已经提交的内容迁移(id 是迁移的名字);opened_at = 新版本确认正常之后写下的开放标记,写之前 server 只答健康检查、
+ * agent 和导出服务不领任务。装在服务器上的部署脚本自带的兜底检查只问「这张表在不在、有没有行」。
+ */
+export const contentMigrations = pgTable("content_migrations", {
+  id: text("id").primaryKey(),
+  completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+  openedAt: timestamp("opened_at", { withTimezone: true }),
+});
 
 export const users = pgTable("users", {
   id: id(),
@@ -312,7 +328,11 @@ export const cStoryboardMaps = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.storylineSlug] })],
 );
 
-/** 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源) */
+/**
+ * 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源)。
+ * 存内容的列在库里叫 content(分镜改版首批上线的内容迁移把原来的 doc 列改名):上线前的旧代码每条读写分镜的语句都带着 doc,
+ * 被放到转过的库上时只会被数据库拒绝,不会把读不过的分镜显示成空拍再存回去。只靠 SQL 迁移建的空库由 0044 改名。
+ */
 export const cShots = pgTable(
   "c_shots",
   {
@@ -323,7 +343,7 @@ export const cShots = pgTable(
       .references(() => cProjects.id, { onDelete: "cascade" }),
     slug: text("slug").notNull(),
     title: text("title"),
-    doc: jsonb("doc").notNull(),
+    doc: jsonb("content").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -394,8 +414,10 @@ export const cAssets = pgTable(
   ],
 );
 
+/** 源快照的格式版本:第 2 版起每拍、每句台词都有固定 id,分镜按严格结构存(ADR-079 首批内容迁移把旧快照一次转完,读取只认当前版) */
+export const PUBLICATION_SOURCE_FORMAT = 2 as const;
 export interface PublicationSource {
-  formatVersion: 1;
+  formatVersion: typeof PUBLICATION_SOURCE_FORMAT;
   /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入);languages:语言设置(ADR-074 起写入) */
   project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown; languages?: unknown };
   /** 译文(ADR-074 起写入;没有译文的作品不写) */

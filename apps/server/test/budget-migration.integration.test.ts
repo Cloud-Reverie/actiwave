@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { testAdminUrl } from './database-safety';
+import { contentGate, runContentMigrations } from '../src/content-migration';
 import { createDb } from '@actiwave/db/node';
 import { budgetSnapshot } from '@actiwave/db/budget';
 it('W2 升级账本:已知费用只计一次,旧默认0保持未知,显式0价可核对;迁移可重跑', async () => {
@@ -32,6 +33,9 @@ it('W2 升级账本:已知费用只计一次,旧默认0保持未知,显式0价�
       await pg`insert into c_llm_usage(id,operation_id,user_id,project_id,skill,model,cost_milli) values (${randomUUID()},${op},${user},${project},'old','old',${price ?? 0})`;
     }
     await migrate(migrationDb, { migrationsFolder: migrations }); await migrate(migrationDb, { migrationsFolder: migrations });
+    // 存量库升级到当前版本:SQL 迁移之后接着跑内容迁移并开放(ADR-079),可重跑
+    for (let i = 0; i < 2; i++) await runContentMigrations(pg, { open: true });
+    expect(await contentGate(pg)).toEqual({ state: 'open' });
     const rows = await pg`select status,actual_milli,held_milli from c_budget_reservations`;
     expect(rows).toHaveLength(3); expect(rows.filter(r => r.status === 'settled')).toHaveLength(2);
     expect(rows.find(r => r.status === 'needs_reconciliation')).toMatchObject({ actual_milli: null, held_milli: null });

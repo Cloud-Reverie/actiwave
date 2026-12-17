@@ -201,6 +201,14 @@ export const FrameWallItemSchema = z.object({
 });
 export type FrameWallItem = z.infer<typeof FrameWallItemSchema>;
 
+/** 读不过校验的分镜(没有改动它,墙上不列它的拍):at 是出错位置,不带内容 */
+export const FrameWallUnreadableSchema = z.object({
+  shotId: z.string(),
+  shotTitle: z.string().nullable(),
+  at: z.string(),
+});
+export type FrameWallUnreadable = z.infer<typeof FrameWallUnreadableSchema>;
+
 export const frameWallEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/frame-wall",
@@ -208,7 +216,7 @@ export const frameWallEndpoint = defineEndpoint({
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
-  response: z.object({ items: z.array(FrameWallItemSchema) }),
+  response: z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }),
   successStatus: 200,
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });

@@ -4,6 +4,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
 import { requestContext } from "./common/log";
 import { env } from "./config";
+import { isHealthPath, serverContentGate, UPGRADING_CODE } from "./infra/content-gate";
 
 /** 上传单文件上限(multipart 层;AssetsService.UPLOAD_RULES 的逐类型上限不高于它) */
 export const UPLOAD_SIZE_LIMIT = 80 * 1024 * 1024; // 拍视频 80MB(ADR-050);图片在 service 按 10MB 拒
@@ -29,6 +30,17 @@ export function configureApp(app: NestFastifyApplication): void {
   fastify.addHook("onRequest", (req, reply, done) => {
     reply.header("x-request-id", req.id);
     done();
+  });
+  // 内容迁移闸门(ADR-079):开放之前只放健康检查,其余回 503 + code "upgrading"(SSE 推送、导出服务的远程接口同样挡住)
+  fastify.addHook("onRequest", async (req, reply) => {
+    if (serverContentGate.isKnownOpen || isHealthPath(req.url)) return;
+    if (await serverContentGate.check()) return;
+    // async 钩子里提前回应:返回 reply,Fastify 就不再往下走
+    return reply
+      .code(503)
+      .header("content-type", "application/json; charset=utf-8")
+      .header("retry-after", "10")
+      .send({ code: UPGRADING_CODE, message: "正在升级,请稍后再试" });
   });
   // reqId 上下文贯穿(ADR-041):Fastify genReqId 已把 req.id 归一,
   // 此中间件把后续整条挂起链路包进 ALS,业务 log.* 自动携带

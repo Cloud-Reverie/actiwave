@@ -17,7 +17,7 @@ const beat = (id: string, patch: Partial<Beat> = {}): Beat => ({
 describe("推荐待机片段（ADR-063 C8）", () => {
   it("锚定拍、镜头固定、没有对白的拍得分高；描述里有激烈动作的扣分", () => {
     expect(calmScore(beat("a", { cameraMove: "固定" }), "a")).toBe(6);
-    expect(calmScore(beat("b", { dialogue: [{ speaker: "su", text: "嗯" }] }), "a")).toBe(0);
+    expect(calmScore(beat("b", { dialogue: [{ id: "line_t1", speaker: "su", text: "嗯" }] }), "a")).toBe(0);
     expect(calmScore(beat("c", { description: "他拔刀冲上前" }), "a")).toBe(-1);
   });
 
@@ -36,7 +36,7 @@ describe("推荐待机片段（ADR-063 C8）", () => {
   });
 
   it("得分都不高时仍给最好的一段", () => {
-    const clips = suggestIdleClips([beat("x", { description: "追", dialogue: [{ speaker: "su", text: "站住" }] })], "a", () => true);
+    const clips = suggestIdleClips([beat("x", { description: "追", dialogue: [{ id: "line_t2", speaker: "su", text: "站住" }] })], "a", () => true);
     expect(clips).toHaveLength(1);
   });
 });

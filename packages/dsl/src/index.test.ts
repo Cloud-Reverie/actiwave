@@ -84,7 +84,7 @@ function validProject(): ProjectT {
             shotSize: "中景",
             cameraMove: "推",
             lighting: "晨光斜照",
-            dialogue: [{ speaker: "主角", text: "这案子,接了。" }],
+            dialogue: [{ id: "line_t1", speaker: "主角", text: "这案子,接了。" }],
             sfx: "远处汽笛",
           },
           { id: "b_s1_2", durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
@@ -95,7 +95,7 @@ function validProject(): ProjectT {
         id: "s_end_good",
         title: "真相大白",
         intent: "好结局:晨光落地。",
-        beats: [{ id: "b_eg", durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ speaker: "旁白", text: "雾散了。" }], sfx: "" }],
+        beats: [{ id: "b_eg", durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ id: "line_t2", speaker: "旁白", text: "雾散了。" }], sfx: "" }],
         effects: [],
       },
       {
@@ -258,7 +258,7 @@ describe("dsl schema v1", () => {
   it("@ 引用不存在的实体 → 拒", () => {
     const p = validProject();
     p.shots[0]!.beats[0]!.description = "@ghost 现身,@主角 后退";
-    p.shots[0]!.beats[0]!.dialogue = [{ speaker: "旁白", text: "雾中传来 @ghost 的低语" }];
+    p.shots[0]!.beats[0]!.dialogue = [{ id: "line_g", speaker: "旁白", text: "雾中传来 @ghost 的低语" }];
     const issues = validateProject(p);
     expect(issues.filter((i) => i.message.includes("不在设定集中")).length).toBeGreaterThanOrEqual(2);
   });

@@ -22,6 +22,7 @@ import {
   ShotSize,
   validateProject,
   Beat,
+  newContentId,
   type Graph,
   type Project,
   type Shot as ShotT,
@@ -108,7 +109,7 @@ function toBeat(shotSlug: string, b: { description: string; shotSize?: string; c
     shotSize: mapShotSize(b.shotSize),
     cameraMove: mapCameraMove(b.cameraMove),
     lighting: fix.fixText(b.lighting ?? ""),
-    dialogue: (b.dialogue ?? []).map((d) => ({ speaker: fix.fixSpeaker(d.speaker), text: fix.fixText(d.text) })),
+    dialogue: (b.dialogue ?? []).map((d) => ({ id: newContentId("line"), speaker: fix.fixSpeaker(d.speaker), text: fix.fixText(d.text) })),
     sfx: b.sfx ?? "",
   });
 }

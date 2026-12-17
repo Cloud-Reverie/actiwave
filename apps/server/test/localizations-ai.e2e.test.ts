@@ -85,7 +85,7 @@ const script = () => ({
       title: "灯下",
       beats: [
         { id: "b1", description: "@宫门 外，@林照 等在灯下" },
-        { id: "b2", description: "对话", dialogue: [{ speaker: "林照", text: "你来了。" }, { speaker: "路人", text: "让一让！" }] },
+        { id: "b2", description: "对话", dialogue: [{ id: "line_t1", speaker: "林照", text: "你来了。" }, { id: "line_t2", speaker: "路人", text: "让一让！" }] },
       ],
     },
     { id: "dawn", title: "天明", beats: [{ id: "b3", description: "天亮了" }] },
@@ -204,7 +204,7 @@ describe("AI 翻译作品内容 e2e(ADR-074 第 2 期)", () => {
           title: "灯下重逢",
           beats: [
             { id: "b1", description: "@宫门 外，@林照 独自等在灯下" },
-            { id: "b2", description: "对话", dialogue: [{ speaker: "林照", text: "你来了。" }, { speaker: "路人", text: "让一让！" }] },
+            { id: "b2", description: "对话", dialogue: [{ id: "line_t3", speaker: "林照", text: "你来了。" }, { id: "line_t4", speaker: "路人", text: "让一让！" }] },
           ],
         },
       }),

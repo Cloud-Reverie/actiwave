@@ -61,7 +61,7 @@ const handwritten = () => ({
       id: "deck",
       title: "甲板夜谈",
       beats: [
-        { id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] },
+        { id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你愿意留下吗?" }] },
         { description: "海浪拍打船身" },
       ],
       choices: [

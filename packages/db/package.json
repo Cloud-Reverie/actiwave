@@ -37,6 +37,11 @@
       "types": "./dist/telemetry.d.ts",
       "import": "./dist/telemetry.js",
       "require": "./dist/telemetry.cjs"
+    },
+    "./content-gate": {
+      "types": "./dist/content-gate.d.ts",
+      "import": "./dist/content-gate.js",
+      "require": "./dist/content-gate.cjs"
     }
   },
   "files": [
@@ -80,6 +85,9 @@
       ],
       "telemetry": [
         "./dist/telemetry.d.ts"
+      ],
+      "content-gate": [
+        "./dist/content-gate.d.ts"
       ]
     }
   }

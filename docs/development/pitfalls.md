@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-130),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-131),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -42,6 +42,7 @@
 | P-66 | 数据库、迁移与契约 | 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位 | 现行 |
 | P-67 | 数据库、迁移与契约 | 原始 Drizzle SQL 参数没有列编码器 | 现行 |
 | P-115 | 数据库、迁移与契约 | 契约在运行时从表定义派生、从 `@actiwave/db` 包根取枚举:浏览器与导出 App 的产物带着全部服务端表结构,只改服务端的表也让壳的指纹变化 | 已修复:取自表的列改在构建期派生(ADR-066),枚举走零依赖出口,`check:shell` 扫产物(2026-11-29) |
+| P-131 | 数据库、迁移与契约 | `drizzle(client)` 会改掉传进去的 postgres.js 连接的 json/jsonb 解析和序列化:之后同一个连接读 jsonb 拿到字符串、`sql.json()` 写入报错 | 现行 |
 | P-32 | 任务队列(pg-boss) | pg-boss v10:未 createQueue 的队列 send 静默返回 null | 现行 |
 | P-53 | 任务队列(pg-boss) | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务 | 现行 |
 | P-64 | 任务队列(pg-boss) | pg-boss v10 共用 Drizzle 事务的参数编码 | 现行 |
@@ -400,6 +401,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
   - 对外视图用白名单(ADR-066):对外用户视图改为 `pick` 只列 8 列,`PublicUser` 改为 `Pick<…>`,服务端出口 `toPublicUser` 本来就是逐字段列出。原来的 `omit` 写法下,给 `users` 加一列会让 `toPublicUser` 的类型检查报「缺字段」,顺手补上就外露了;现在加列什么都不会坏,也不会发出去。`auth-users.e2e` 给用户行多塞一列,断言 `/users/me` 的响应里没有它。
   - 守卫:`check:shell` 与 `shell:stamp` 先扫壳前端产物,搜到任一带下划线的表名(取自 `packages/db/src` 的 `pgTable("…")`)或 drizzle 的表标记就失败。`users`、`roles` 这种单个词不查:网页端的查询键 `["admin","users"]` 就会误报,真有表定义打进来时 drizzle 的表标记一定在。
 - 结果:壳产物 1,023,461 → 686,062 字节,表名与 drizzle 标记 0 处(zod 从约 348 KB 降到约 89 KB)。网页端用到 api 客户端的页面首屏 JS(gzip)各少约 86 kB,如登录页 303 → 217 kB、首页 292 → 206 kB、游玩页 355 → 269 kB,客户端块里也不再有表定义。只改服务端的表时壳产物不变,改契约用到的列仍会让派生测试失败、壳的指纹变化。
+
+#### P-131 · `drizzle(client)` 改掉传入连接的 json 解析和序列化(2026-12-17,ADR-079)
+- 症状:迁移脚本先用 `migrate(drizzle(client))` 跑 SQL 迁移,再在同一个 `client` 上跑内容迁移:`tx.json(obj)` 写入报 `The "string" argument must be of type string ... Received an instance of Object`;读 jsonb 列拿到的是 JSON 文本字符串,`row.doc.beats` 是 undefined。没有数据的库(测试建库)不报错,有数据才暴露。
+- 根因:drizzle-orm 的 postgres-js 驱动在 `drizzle(client)` 时把 `client.options` 里 json(114)、jsonb(3802)和日期类型的解析、序列化换成原样透传(它自己负责编码),直接改的是传进来的那个连接,不是副本。
+- 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
 
 ### 任务队列(pg-boss)
 

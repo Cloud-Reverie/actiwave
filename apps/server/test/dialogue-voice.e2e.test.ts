@@ -44,8 +44,8 @@ beforeAll(async () => {
   slug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "尼摩" } })).json().slug;
   shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "舰桥" } })).json().id;
   const beats = [{ id: "beat_v1", description: "@尼摩 转身", durationMs: 4000, dialogue: [
-    { speaker: "@尼摩", text: "欢迎登上鹦鹉螺号。" },
-    { speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
+    { id: "line_t1", speaker: "@尼摩", text: "欢迎登上鹦鹉螺号。" },
+    { id: "line_t2", speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
   ] }];
   const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
   expect(save.statusCode).toBe(200);
@@ -112,8 +112,8 @@ describe("对白配音 e2e(ADR-058)", () => {
 
     const voice = { asset: { assetId: first.assetId }, text: "欢迎登上鹦鹉螺号。" };
     const beatsWith = (text: string) => [{ id: "beat_v1", description: "@尼摩 转身", durationMs: 4000, dialogue: [
-      { speaker: "@尼摩", text, voice },
-      { speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
+      { id: "line_t3", speaker: "@尼摩", text, voice },
+      { id: "line_t4", speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
     ] }];
     const patch = async (text: string) =>
       app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats: beatsWith(text) } }));

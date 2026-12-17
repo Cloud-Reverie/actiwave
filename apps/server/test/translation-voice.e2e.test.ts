@@ -78,9 +78,9 @@ beforeAll(async () => {
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/codex/${nemo}`), headers: creator, payload: { voice: "minimax:male-qn-jingying" } }))).statusCode).toBe(200);
   shotId = (await app.inject({ method: "POST", url: api("/shots"), headers: creator, payload: { title: "舰桥" } })).json().id;
   const beats = [{ id: "beat_v1", description: "@尼摩 转身", durationMs: 4000, dialogue: [
-    { speaker: "@尼摩", text: "欢迎登上鹦鹉螺号,@尼摩 在此。" },
-    { speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
-    { speaker: "路人", text: "让一让!" },
+    { id: "line_t1", speaker: "@尼摩", text: "欢迎登上鹦鹉螺号,@尼摩 在此。" },
+    { id: "line_t2", speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
+    { id: "line_t3", speaker: "路人", text: "让一让!" },
   ] }];
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shotId}`), headers: creator, payload: { beats } }))).statusCode).toBe(200);
   const graph = { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot: shotId }], edges: [{ from: "n_start", to: "n_end" }] };

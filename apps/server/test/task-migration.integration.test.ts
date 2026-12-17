@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { testAdminUrl } from './database-safety';
+import { contentGate, runContentMigrations } from '../src/content-migration';
 
 it('存量库升级:重复导出阻断并整体回滚,核对后升级不丢在途任务,迁移可重跑', async () => {
   const url = testAdminUrl(process.env.TEST_DATABASE_ADMIN_URL);
@@ -52,6 +53,9 @@ it('存量库升级:重复导出阻断并整体回滚,核对后升级不丢在�
     expect(rows[0]!.lease_expires_at).toBeTruthy();
     await migrate(db, { migrationsFolder: migrations });
     expect(await pg`select id from c_export_jobs`).toHaveLength(1);
+    // 存量库升级到当前版本:SQL 迁移之后接着跑内容迁移并开放(ADR-079),可重跑
+    for (let i = 0; i < 2; i++) await runContentMigrations(pg, { open: true });
+    expect(await contentGate(pg)).toEqual({ state: 'open' });
   } finally {
     await pg?.end();
     if (created) await admin`DROP DATABASE ${admin(name)} WITH (FORCE)`;

@@ -31,7 +31,7 @@ const remix=(version=1)=>app.inject({method:'POST',url:`/api/works/${id}/remix`,
 it('二十个同key发布重放只生成一个版本,双快照/文件引用/指针同时存在',async()=>{
  const key=randomUUID(),responses=await Promise.all(Array.from({length:20},()=>publish(key,'first')));
  expect(responses.every(r=>r.statusCode===201)).toBe(true);expect(new Set(responses.map(r=>r.json().version))).toEqual(new Set([1]));
- const rows=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));expect(rows).toHaveLength(1);expect(rows[0]!.sourceSnapshot?.formatVersion).toBe(1);expect(rows[0]!.fileManifest).toHaveLength(1);
+ const rows=await db.select().from(cProjectVersions).where(eq(cProjectVersions.projectId,id));expect(rows).toHaveLength(1);expect(rows[0]!.sourceSnapshot?.formatVersion).toBe(2);expect(rows[0]!.fileManifest).toHaveLength(1);
  expect(await db.select().from(cVersionFiles)).toHaveLength(1);expect((await db.select().from(cProjects).where(eq(cProjects.id,id)))[0]).toMatchObject({publishedVersion:1,status:'published'});
  expect((await publish(key,'different')).statusCode).toBe(409);
  const next=await Promise.all([publish(),publish()]);expect(next.map(r=>r.json().version).sort()).toEqual([2,3]);

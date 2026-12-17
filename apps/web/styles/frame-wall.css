@@ -47,6 +47,13 @@
   font-size: 13px;
   color: var(--ink-dim);
 }
+.frame-wall-unreadable {
+  margin: 4px 0 8px;
+}
+.frame-wall-unreadable ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
 .frame-wall-notice {
   margin: 4px 0 8px;
   color: var(--success);

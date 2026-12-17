@@ -96,7 +96,15 @@ export interface PlayVoice {
  * 拍运行时视图:dsl Beat + 组装期解析的拍级视频 URL(影闭环,ADR-028 补)。
  * voices 与 dialogue 逐行对齐;没有配音、或台词改过与配音原文不符的行为 null(ADR-058)。
  */
-export type PlayBeat = Beat & {
+/**
+ * 发布包里的一句台词(发布包按白名单组包):不带台词 id,玩家端用不到它;译文与配音按句序对齐(ADR-058、ADR-074)
+ */
+export type PlayDialogueLine = Omit<DialogueLine, "id">;
+
+/** 发布包里的一拍:dsl Beat 去掉只在创作端用的字段(视频提示词),台词按 PlayDialogueLine */
+export type BundleBeat = Omit<Beat, "dialogue" | "videoprompt"> & { dialogue: PlayDialogueLine[] };
+
+export type PlayBeat = BundleBeat & {
   videoUrl?: string;
   voices?: (PlayVoice | null)[];
   /**
@@ -338,7 +346,7 @@ export type EngineCommand =
       bgUrl?: string;
       sprites: SpriteView[];
       narration: string;
-      dialogue: DialogueLine[];
+      dialogue: PlayDialogueLine[];
       bgmUrl?: string;
       /** 拍级视频(组装期解析;存在时壳层播视频,播完才可推进) */
       videoUrl?: string;
@@ -501,7 +509,7 @@ function entityIndex(bundle: PlayBundle): EntityIndex {
  * 收集一拍"在场"的 @ 引用:情节描述 + 对白 speaker,按出现顺序去重。
  * 对白正文里的 @ 只是提及(如"去找 @顾晚秋"),不代表人物在场,不参与画面推导。
  */
-function beatMentions(beat: Beat): string[] {
+function beatMentions(beat: BundleBeat): string[] {
   const tokens = [beat.description, ...beat.dialogue.map((l) => l.speaker)].flatMap(extractMentions);
   // speaker 通常直接写实体名而不带 @
   for (const l of beat.dialogue) if (l.speaker && !l.speaker.includes("@")) tokens.push(l.speaker);
@@ -516,7 +524,7 @@ function beatMentions(beat: Beat): string[] {
  */
 function presentBeat(
   bundle: PlayBundle,
-  beat: Beat,
+  beat: BundleBeat,
   prevBgUrl: string | undefined,
 ): { bgUrl?: string; sprites: SpriteView[] } {
   const idx = entityIndex(bundle);
@@ -767,7 +775,7 @@ function enterShot(state: EngineState, bundle: PlayBundle, storylineId: string, 
 }
 
 /** 下发给壳层的对白:说话人换成显示名(没变时原样返回同一个数组) */
-function dialogueView(bundle: PlayBundle, dialogue: DialogueLine[]): DialogueLine[] {
+function dialogueView(bundle: PlayBundle, dialogue: PlayDialogueLine[]): PlayDialogueLine[] {
   if (dialogue.length === 0) return dialogue;
   const idx = entityIndex(bundle);
   let changed = false;

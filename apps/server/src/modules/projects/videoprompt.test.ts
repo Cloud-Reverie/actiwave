@@ -32,7 +32,7 @@ describe("assembleBeatVideoPrompt(ADR-026)", () => {
       beat: beat({
         description: "窄巷深处,雾气弥漫",
         lighting: "路灯昏黄",
-        dialogue: [{ speaker: "林探长", text: "案子不说谎。" }],
+        dialogue: [{ id: "line_t1", speaker: "林探长", text: "案子不说谎。" }],
         sfx: "脚步声",
       }),
       entities: [],
