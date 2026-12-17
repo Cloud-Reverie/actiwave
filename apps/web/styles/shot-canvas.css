@@ -1,0 +1,687 @@
+/* ---------- 新分镜页：一张全屏节点画布（ADR-080，方案「分镜画布新布局」） ----------
+ * 前缀 shc-（剧情长卷的 --sc-* 是另一套内容层变量，不混用）。
+ * 卡片结构全站一致，家族色只落在类型标签与端口上：叙事 = 主色，交互 = 月色，设定 = 梦紫，逻辑 = 成功绿。 */
+
+.shc-page {
+  --shc-narrative: var(--wave);
+  --shc-interaction: var(--moon);
+  --shc-setting: var(--dream);
+  --shc-logic: var(--success);
+}
+
+/* 顶栏：标题可点（本镜属性），右侧编辑语言与保存状态 */
+.shc-bar .shc-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  max-width: 48vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shc-bar .shc-title:hover {
+  color: var(--action);
+}
+.shc-bar .shc-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.shc-meta {
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+/* 提示条：预览恢复点、正在改译文、出错 */
+.shc-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 22px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--action) 8%, var(--bg-deep));
+  color: var(--ink);
+}
+.shc-banner.preview {
+  background: color-mix(in srgb, var(--moon) 14%, var(--bg-deep));
+}
+.shc-banner.error {
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-deep));
+  color: var(--danger);
+}
+.shc-banner span {
+  flex: 1;
+  min-width: 0;
+}
+
+.shc-link-btn {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--action);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.shc-link-btn:hover {
+  text-decoration: underline;
+}
+
+.shc-canvas {
+  position: relative;
+  outline: none;
+}
+
+/* ---------- 卡片 ---------- */
+
+.shc-node {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  background: var(--bg-island);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  font-size: 12px;
+  overflow: visible;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.shc-node:hover {
+  border-color: color-mix(in srgb, var(--action) 45%, var(--line-strong));
+}
+.shc-node.selected {
+  border-color: var(--action);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 22%, transparent), var(--shadow-card);
+}
+.react-flow__node:focus-visible .shc-node {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.react-flow__node.dragging .shc-node {
+  box-shadow: var(--shadow-pop);
+  cursor: grabbing;
+}
+
+.shc-issue-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.shc-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-muted);
+  color: var(--ink-dim);
+}
+.shc-chip.status-ready {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+.shc-chip.status-busy,
+.shc-chip.status-frame {
+  background: color-mix(in srgb, var(--action) 12%, transparent);
+  color: var(--action);
+}
+.shc-chip.status-pick,
+.shc-chip.status-revoice {
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+}
+
+/* 节拍 */
+.shc-beat {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  gap: 8px;
+  border-top: 3px solid var(--shc-narrative);
+}
+.shc-beat-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-dim);
+}
+.shc-beat-head strong {
+  font-size: 14px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.shc-beat-head .shc-chip {
+  margin-left: auto;
+}
+.shc-beat-body {
+  display: flex;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.shc-thumb {
+  flex: none;
+  width: 96px;
+  height: 54px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--media-bg);
+  pointer-events: none;
+}
+.shc-thumb.empty {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--surface-muted),
+    var(--surface-muted) 6px,
+    color-mix(in srgb, var(--line) 60%, transparent) 6px,
+    color-mix(in srgb, var(--line) 60%, transparent) 12px
+  );
+}
+.shc-beat-body p {
+  margin: 0;
+  min-width: 0;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+.shc-beat-body p.empty,
+.shc-choice-narration.empty {
+  color: var(--ink-faint);
+}
+.shc-beat-foot {
+  display: flex;
+  gap: 10px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 选择 */
+.shc-choice {
+  border-color: color-mix(in srgb, var(--shc-interaction) 55%, var(--line-strong));
+  background: color-mix(in srgb, var(--shc-interaction) 6%, var(--bg-island));
+  padding: 10px 0 8px;
+}
+.shc-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+.shc-kind {
+  font-size: 11px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--shc-interaction) 80%, var(--ink));
+}
+.shc-choice-narration {
+  margin: 4px 12px 6px;
+  height: 18px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shc-options {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+}
+.shc-options li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.shc-option-no {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--shc-interaction) 22%, transparent);
+}
+.shc-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shc-option-tag {
+  flex: none;
+  font-size: 10px;
+  color: var(--ink-dim);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: 0 6px;
+}
+
+/* 入口出口传送门 */
+.shc-portal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-style: dashed;
+}
+.shc-portal-thumb {
+  flex: none;
+  width: 54px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--surface-muted);
+}
+.shc-portal-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.shc-portal-text small {
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+.shc-portal-go {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shc-portal-go:hover {
+  color: var(--action);
+}
+
+/* 引用层：淡色、只读 */
+.shc-ref {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--bg-island) 70%, transparent);
+  box-shadow: none;
+  opacity: 0.9;
+}
+.shc-ref small {
+  font-size: 11px;
+  font-weight: 700;
+}
+.shc-ref.entity small {
+  color: var(--shc-setting);
+}
+.shc-ref.variable small {
+  color: var(--shc-logic);
+}
+.shc-ref span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 端口与连线 ---------- */
+
+/* 只是画线的落点，不能连 */
+.shc-page .react-flow__handle.shc-anchor {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+.shc-page .react-flow__handle.shc-port {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bg-island);
+  border: 2px solid var(--shc-narrative);
+  opacity: 1;
+  pointer-events: all;
+}
+.shc-page .react-flow__handle.shc-port.port-trigger,
+.shc-page .react-flow__handle.shc-port.port-story {
+  border-color: var(--shc-interaction);
+}
+.shc-page .react-flow__handle.shc-port.port-video {
+  border-color: var(--shc-narrative);
+}
+.shc-page .react-flow__handle.shc-port.connectingto,
+.shc-page .react-flow__handle.shc-port.valid {
+  background: var(--action);
+}
+.shc-page .react-flow__handle.shc-port:not(.connectable) {
+  opacity: 0.45;
+}
+
+.shc-page .shc-edge .react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-width: 1.75;
+}
+.shc-page .shc-edge.manual .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--shc-interaction) 75%, var(--edge));
+}
+.shc-page .shc-edge.readonly .react-flow__edge-path {
+  stroke: var(--edge-faint);
+}
+.shc-page .shc-edge.reference .react-flow__edge-path {
+  stroke: var(--edge-faint);
+  stroke-dasharray: 4 4;
+}
+.shc-page .shc-edge.judgment .react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-dasharray: 6 4;
+}
+.shc-page .shc-edge.selected .react-flow__edge-path,
+.shc-page .shc-edge:focus-visible .react-flow__edge-path {
+  stroke: var(--action);
+  stroke-width: 2.5;
+}
+
+/* ---------- 底部中间：提示、选中浮条、提示条 ---------- */
+
+.shc-hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--isl-edge);
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border-radius: var(--r-pill);
+  background: var(--isl-surface);
+  border: 1px solid var(--isl-border);
+  color: var(--isl-ink-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.shc-selbar {
+  position: absolute;
+  left: 50%;
+  bottom: var(--isl-edge);
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: calc(100% - 2 * var(--isl-edge));
+}
+.shc-selbar .isl-btn.danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.shc-selbar .isl-btn kbd {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.8;
+}
+a.isl-btn {
+  text-decoration: none;
+}
+.shc-kind-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--shc-narrative) 12%, transparent);
+  color: var(--shc-narrative);
+}
+.shc-kind-chip.kind-choice {
+  background: color-mix(in srgb, var(--shc-interaction) 16%, transparent);
+  color: color-mix(in srgb, var(--shc-interaction) 80%, var(--ink));
+}
+.shc-kind-chip.kind-entity {
+  background: color-mix(in srgb, var(--shc-setting) 14%, transparent);
+  color: var(--shc-setting);
+}
+.shc-kind-chip.kind-variable {
+  background: color-mix(in srgb, var(--shc-logic) 14%, transparent);
+  color: var(--shc-logic);
+}
+.shc-selbar-title {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.shc-selbar-meta {
+  color: var(--isl-ink-muted);
+  font-size: 12px;
+  padding: 0 4px;
+}
+.shc-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.shc-stepper-value {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.shc-selbar-preview {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  width: 360px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-pop);
+  background: var(--media-bg);
+}
+.shc-selbar-preview video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.shc-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--isl-edge) + var(--isl-ctl) + 2 * var(--isl-pad) + 14px);
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--r-md);
+  background: var(--isl-solid);
+  border: 1px solid var(--isl-border);
+  box-shadow: var(--isl-shadow-pop);
+  color: var(--isl-ink);
+  font-size: 13px;
+}
+.shc-toast span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 保存状态与恢复点 ---------- */
+
+.shc-save {
+  position: relative;
+}
+.shc-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shc-save-btn.status-saved {
+  color: var(--success);
+}
+.shc-save-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.shc-save-btn.status-saving .shc-save-dot {
+  background: var(--action);
+}
+.shc-save-btn.status-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.shc-save-btn.status-failed .shc-save-dot {
+  background: var(--danger);
+}
+.shc-save-count {
+  font-size: 11px;
+  color: var(--warning);
+}
+.shc-save-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.shc-save-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--bg-island);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 13px;
+}
+.shc-save-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.shc-save-pop h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+.shc-save-head span,
+.shc-save-note,
+.shc-save-foot {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.shc-save-note {
+  margin: 0 0 8px;
+  line-height: 1.6;
+}
+.shc-save-foot {
+  margin: 10px 0 0;
+}
+.shc-save-alert {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
+}
+.shc-save-alert p {
+  margin: 0 0 4px;
+  line-height: 1.6;
+}
+.shc-save-list {
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.shc-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+.shc-save-row span {
+  flex: 1;
+  min-width: 0;
+}
+.shc-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shc-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.shc-points li.current {
+  background: color-mix(in srgb, var(--moon) 10%, transparent);
+}
+.shc-point-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.shc-point-text span,
+.shc-point-text small {
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.shc-point-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shc-node {
+    transition: none;
+  }
+}

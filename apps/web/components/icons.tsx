@@ -280,6 +280,25 @@ const ISLAND_PATHS = {
     </>
   ),
   close: <path d="M5 5l10 10M15 5L5 15" />,
+  undo: (
+    <>
+      <path d="M7 5L3.5 8.5 7 12" />
+      <path d="M3.5 8.5H12a4.5 4.5 0 0 1 0 9H9" />
+    </>
+  ),
+  redo: (
+    <>
+      <path d="M13 5l3.5 3.5L13 12" />
+      <path d="M16.5 8.5H8a4.5 4.5 0 0 0 0 9h3" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="M10 3l7.5 4L10 11 2.5 7z" />
+      <path d="M2.5 10.5L10 14.5l7.5-4" />
+      <path d="M2.5 14L10 18l7.5-4" />
+    </>
+  ),
 } as const;
 
 export type IslandIconName = keyof typeof ISLAND_PATHS;

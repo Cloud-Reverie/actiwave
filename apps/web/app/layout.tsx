@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ViewTransitions } from "next-view-transitions";
 import type { ReactNode } from "react";
+import { SearchOnlyPopstateGuard } from "@/components/popstate-guard";
 import { SiteFrame } from "@/components/site-frame";
 import { Providers } from "./providers";
 import "./globals.css";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <ViewTransitions>
       <html lang="zh-CN">
         <body>
+          <SearchOnlyPopstateGuard />
           <Providers>
             <SiteFrame>{children}</SiteFrame>
           </Providers>

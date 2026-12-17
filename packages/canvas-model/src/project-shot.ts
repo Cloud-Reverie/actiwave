@@ -29,7 +29,7 @@ export interface CanvasEdge {
 
 export interface ShotCanvasContext {
   /** 作品里所有分镜(入口要看别的分镜的选项去向;传送门要显示标题) */
-  shots: ReadonlyArray<Pick<Shot, "id" | "title" | "choices">>;
+  shots: ReadonlyArray<{ id: string; title?: string | null; choices?: ReadonlyArray<{ options: ReadonlyArray<{ goto?: string }> }> }>;
   storylines: ReadonlyArray<Pick<Storyline, "id" | "graph">>;
   codex: ReadonlyArray<Pick<EntityCard, "id" | "name" | "type">>;
   variables: readonly VariableDecl[];

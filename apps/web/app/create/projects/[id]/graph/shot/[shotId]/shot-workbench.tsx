@@ -180,6 +180,10 @@ export function ShotWorkbench({
           <p>{shot.intent || "把一个场景，编排成可以走进的故事。"}</p>
         </div>
         <div className="editor-heading-actions">
+          {/* 新分镜页在集成分支上开发,第 2B 期切换时连同这个旧页面一起去掉 */}
+          <Link className="btn btn-secondary btn-sm" href={`/create/projects/${id}/graph/shot/${encodeURIComponent(shot.id)}/next`}>
+            新分镜页（开发中）
+          </Link>
           {editSwitch}
           {viewSwitch}
           {tr && !dirty ? null : (
