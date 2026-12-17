@@ -1,4 +1,5 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import postgres from "postgres";
 import { createTestApp } from "./app";
@@ -37,12 +38,6 @@ function multipart(filename: string, type: string, data: Buffer) {
 }
 
 /** 模拟「首帧先行」生成并采纳的首帧图:给上传图补上拍溯源(ADR-027) */
-async function markAsBeatFrame(assetId: string, shotId: string, beatId: string) {
-  assertTestDatabase(process.env.DATABASE_URL);
-  const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
-  await client`UPDATE c_assets SET provenance = ${client.json({ shotId, beatId })}, adopted = true WHERE id = ${assetId}`;
-  await client.end();
-}
 
 describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
   let auth: { authorization: string };
@@ -135,7 +130,21 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
     expect(up.statusCode).toBe(201);
     const file = up.json().files[0];
     frameUrl = file.url;
-    await markAsBeatFrame(file.assetId, shotId, "beat_b");
+    // 首帧口上的图就是这一拍的首帧(第 2A 期):把上传的图接到第二拍的首帧口
+    const wired = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${projectId}/shots/${shotId}/ops`,
+      headers: auth,
+      payload: {
+        batchId: randomUUID(),
+        ops: [
+          { op: "insert", list: { kind: "nodes" }, item: { id: "node_frame", kind: "image", asset: { assetId: file.assetId } }, after: null },
+          { op: "set", target: { kind: "beatBoard", beat: "beat_b" }, field: "first", value: { node: "node_frame" } },
+        ],
+      },
+    });
+    expect(wired.statusCode).toBe(200);
+    expect(wired.json().outcomes.map((o: { status: string }) => o.status)).toEqual(["applied", "applied"]);
 
     shot = (await graphOf()).shots.find((s: { id: string }) => s.id === shotId);
     // thumbAsset 是首帧的资产 id(章节卷首图「取某一幕的首帧」用,ADR-064 E7)

@@ -53,6 +53,14 @@ import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
 import { imageStorageKey, imageUsable } from "./usable-image";
+
+/** 一段内容里有没有指向这个素材的引用({assetId} 形状的对象) */
+function refersToAsset(value: unknown, assetId: string): boolean {
+  if (Array.isArray(value)) return value.some((v) => refersToAsset(v, assetId));
+  if (!value || typeof value !== "object") return false;
+  const object = value as Record<string, unknown>;
+  return object.assetId === assetId || Object.values(object).some((v) => refersToAsset(v, assetId));
+}
 import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type BackdropPromptInput } from "./backdrop-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
@@ -1667,6 +1675,10 @@ export class AssetsService implements OnModuleInit {
     // 画卷背景(ADR-063 C9)
     for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
+    }
+    // 画布板(第 2A 期):图片节点、视频节点上的素材,接没接线都算
+    for (const shot of await tx.select({ slug: cShots.slug, title: cShots.title, board: cShots.board }).from(cShots).where(eq(cShots.projectId, projectId))) {
+      if (refersToAsset(shot.board, assetId)) refs.push(`分镜「${shot.title ?? shot.slug}」的画布板`);
     }
     if (refs.length > 0) throw new ConflictException(`资产仍被引用:${refs.join(";")}`);
 
