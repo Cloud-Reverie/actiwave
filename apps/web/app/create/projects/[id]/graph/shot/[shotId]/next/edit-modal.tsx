@@ -194,7 +194,7 @@ export function EditModal(props: EditModalProps) {
               </span>
             )}
             <span className="shc-foot-spacer" />
-            {props.primary.aside && <span className="shc-foot-aside">{props.primary.aside}</span>}
+            {props.primary.aside && <div className="shc-foot-aside">{props.primary.aside}</div>}
             <button
               type="button"
               className="btn btn-primary"

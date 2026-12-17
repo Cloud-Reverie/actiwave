@@ -330,6 +330,13 @@
       "when": 1797540731799,
       "tag": "0046_shot_board",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797548948650,
+      "tag": "0047_project_gen_defaults",
+      "breakpoints": true
     }
   ]
 }

@@ -1842,6 +1842,117 @@ a.isl-btn {
   white-space: nowrap;
 }
 
+/* 本拍生成设置：页脚摘要 + 上方的小层（第 2B 期） */
+.shc-gen {
+  display: inline-flex;
+}
+.shc-gen-summary {
+  border: 1px solid transparent;
+  background: none;
+  border-radius: var(--r-sm, 8px);
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.shc-gen-summary:hover,
+.shc-gen-summary[aria-expanded="true"] {
+  border-color: var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+.shc-gen-summary.own::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--action);
+  vertical-align: middle;
+}
+.shc-gen-summary.warn {
+  color: var(--warning);
+}
+.shc-gen-pop {
+  position: fixed;
+  z-index: 60;
+  width: min(400px, calc(100vw - 16px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  background: var(--bg-island);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
+  white-space: normal;
+  color: var(--ink);
+  text-align: left;
+}
+.shc-gen-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.shc-gen-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.shc-gen-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.shc-gen-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.shc-gen-sec h5 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+.shc-gen-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.shc-gen-line small {
+  color: var(--warning);
+}
+.shc-gen-warn {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.shc-gen-total {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.shc-gen-total small {
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+.shc-gen-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* 生成前的确认：盖在弹层上面 */
 .shc-confirm-mask {
   position: fixed;

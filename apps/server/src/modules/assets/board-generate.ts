@@ -35,6 +35,8 @@ import {
   type BoardBatchResult,
   type BoardGenerateInput,
   type BoardGenerateResult,
+  type ProjectGenDefaults,
+  readGenDefaults,
 } from "@actiwave/api";
 import {
   addNodeOps,
@@ -114,6 +116,7 @@ interface BatchContext {
   projectId: string;
   userId: string;
   stylePrompt: string;
+  genDefaults: ProjectGenDefaults;
   codex: EntityCard[];
   assetOk: (ref: AssetRef) => boolean;
   /** 这一批所有任务共用的轮次(= idempotencyKey):每个节点这一批出的是一轮 */
@@ -127,9 +130,10 @@ export class BoardGenerateService {
 
   /** 读作品、分镜(剧本 + 画布板)和设定;带了版本号就核对 */
   private async load(user: AuthUser, projectId: string, slug: string, revision?: number) {
-    const [project] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt }).from(cProjects)
+    const [found] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt, genDefaults: cProjects.genDefaults }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1);
-    if (!project) throw new NotFoundException("作品不存在(或不属于你)");
+    if (!found) throw new NotFoundException("作品不存在(或不属于你)");
+    const project = { ...found, genDefaults: readGenDefaults(found.genDefaults) };
     const [row] = await db.select({ doc: cShots.doc, board: cShots.board, revision: cShots.revision }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug))).limit(1);
     if (!row) throw new NotFoundException("分镜不存在(或不属于你)");
@@ -172,18 +176,24 @@ export class BoardGenerateService {
   }
 
   /**
-   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelId),停用或认不出时回退并提示;否则后台 video.beat 路由。
-   * 作品生成默认在第 2B 期加进来,排在两者之间。
+   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelId)→ 作品生成默认 → 后台 video.beat 路由;
+   * 前两样停用或认不出时回退到下一样并提示(方案「视频生成设置怎么藏起来」)。
    */
-  private async videoModel(chosen: string | undefined, notices: string[]): Promise<(ModelPick & { caps: VideoCapabilities }) | { blocked: string }> {
-    const base = db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type, enabled: cLlmModels.enabled, providerEnabled: cLlmProviders.enabled })
-      .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId));
-    if (chosen && z.uuid().safeParse(chosen).success) {
-      const [row] = await base.where(and(eq(cLlmModels.id, chosen), eq(cLlmModels.modality, "video")));
+  private async videoModel(chosen: string | undefined, work: ProjectGenDefaults, notices: string[]): Promise<(ModelPick & { caps: VideoCapabilities }) | { blocked: string }> {
+    const pick = async (id: string | undefined) => {
+      if (!id || !z.uuid().safeParse(id).success) return undefined;
+      const [row] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type, enabled: cLlmModels.enabled, providerEnabled: cLlmProviders.enabled })
+        .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+        .where(and(eq(cLlmModels.id, id), eq(cLlmModels.modality, "video")));
       const caps = row && row.enabled && row.providerEnabled ? videoCapabilitiesOf(row.type, row.model) : null;
-      if (row && caps) return { id: row.id, label: videoModelLabel(row.model), providerType: row.type, caps };
-      notices.push(`这一拍单独选的视频模型${row ? `「${videoModelLabel(row.model)}」` : ""}已经不能用,这次用默认模型`);
-    }
+      return { row, usable: row && caps ? { id: row.id, label: videoModelLabel(row.model), providerType: row.type, caps } : undefined };
+    };
+    const own = await pick(chosen);
+    if (own?.usable) return own.usable;
+    const workPick = await pick(work.videoModelId);
+    if (own) notices.push(`这一拍单独选的视频模型${own.row ? `「${videoModelLabel(own.row.model)}」` : ""}已经不能用,这次用${workPick?.usable ? "作品默认" : "后台默认"}的模型`);
+    if (workPick?.usable) return workPick.usable;
+    if (workPick) notices.push(`作品默认的视频模型${workPick.row ? `「${videoModelLabel(workPick.row.model)}」` : ""}已经不能用,这次用后台默认的模型`);
     const [route] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmRoutes)
       .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId))
       .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
@@ -213,8 +223,13 @@ export class BoardGenerateService {
     return { id: route.id, label: route.model, providerType: route.type, subjectRefs: imageCapabilitiesOf(route.type)?.subjectRefs ?? 0 };
   }
 
-  /** 分辨率:这一拍选的档模型有就用它(按能力表的写法),没有时用模型的默认档并提示;能力表不限档时原样给 */
-  private resolutionOf(wanted: string | undefined, model: ModelPick & { caps: VideoCapabilities }, notices: string[]): string | undefined {
+  /**
+   * 分辨率:这一拍选的档 → 作品生成默认的档 → 模型的默认档。拍上选的档模型没有时用模型的默认档并提示;
+   * 作品默认的档这个模型没有(拍上换了别的模型)时不提示,直接用模型的默认档。能力表不限档时原样给。
+   */
+  private resolutionOf(beatWanted: string | undefined, workWanted: string | undefined, model: ModelPick & { caps: VideoCapabilities }, notices: string[]): string | undefined {
+    const fromWork = !beatWanted && workWanted && (model.caps.resolutions.length === 0 || model.caps.resolutions.some((r) => r.toLowerCase() === workWanted.toLowerCase()));
+    const wanted = beatWanted ?? (fromWork ? workWanted : undefined);
     const hit = wanted ? model.caps.resolutions.find((r) => r.toLowerCase() === wanted.toLowerCase()) : undefined;
     const resolution = !wanted ? model.caps.defaultResolution : model.caps.resolutions.length === 0 ? wanted : hit ?? model.caps.defaultResolution;
     if (wanted && model.caps.resolutions.length > 0 && !hit) notices.push(`${model.label} 没有 ${wanted} 这一档,这次用 ${resolution ?? "渠道默认"}`);
@@ -279,7 +294,7 @@ export class BoardGenerateService {
     if (!beat) throw new NotFoundException("这一拍已经不在了");
     const notices: string[] = [];
     const entry = doc.board.beats.find((b) => b.beatId === beatId);
-    const model = await this.videoModel(entry?.gen?.modelId, notices);
+    const model = await this.videoModel(entry?.gen?.modelId, project.genDefaults, notices);
     if ("blocked" in model) return { status: "blocked", reason: model.blocked };
 
     const prompt = beatVideoPromptOf(beat, { stylePrompt: project.stylePrompt, entities: codex }).text;
@@ -289,7 +304,7 @@ export class BoardGenerateService {
       src: { codex, assetOk },
     });
     if (plan.status !== "ready") return plan;
-    const resolution = this.resolutionOf(entry?.gen?.resolution, model, notices);
+    const resolution = this.resolutionOf(entry?.gen?.resolution, project.genDefaults.resolution, model, notices);
 
     const [row] = await this.assets.acceptAssets([{
       projectId,
@@ -343,7 +358,7 @@ export class BoardGenerateService {
    * 首帧口上是 AI 图片节点的出一轮;是上传的图或设定图的不用出图。视频:按这一拍的连线和模型。
    */
   async batch(user: AuthUser, projectId: string, input: BoardBatchInput): Promise<BoardBatchResult> {
-    const [project] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt }).from(cProjects)
+    const [project] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt, genDefaults: cProjects.genDefaults }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1);
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
     const prior = await this.batchReplay(db, projectId, input.idempotencyKey);
@@ -365,7 +380,7 @@ export class BoardGenerateService {
         return parsed.success ? [parsed.data] : [];
       });
     const assetOk = await this.usableRefs(projectId, [...shots.values()].flatMap((s) => this.boardAssetIds(s.doc, codex)));
-    const ctx: BatchContext = { projectId, userId: user.id, stylePrompt: project.stylePrompt, codex, assetOk, round: input.idempotencyKey, models: new Map() };
+    const ctx: BatchContext = { projectId, userId: user.id, stylePrompt: project.stylePrompt, genDefaults: readGenDefaults(project.genDefaults), codex, assetOk, round: input.idempotencyKey, models: new Map() };
 
     const missing = input.items.filter((it) => !shots.get(it.shotId)?.doc.beats.some((b) => b.id === it.beatId));
     if (missing.length > 0) throw new BadRequestException(`这些拍已经不在了:${missing.map((m) => `${m.shotId} / ${m.beatId}`).join("、")}`);
@@ -520,7 +535,7 @@ export class BoardGenerateService {
     const notices: string[] = [];
     const model = await this.cachedVideoModel(ctx, entry?.gen?.modelId, notices);
     if ("blocked" in model) return { category: "blocked", message: model.blocked };
-    const resolution = this.resolutionOf(entry?.gen?.resolution, model, notices);
+    const resolution = this.resolutionOf(entry?.gen?.resolution, ctx.genDefaults.resolution, model, notices);
     const seconds = snapVideoDuration(beat.durationMs / 1000, model.caps);
     const cost: BatchCost = { kind: "video", skill: "video.beat", modelId: model.id, amount: seconds, durationSec: seconds, resolution };
     const prompt = beatVideoPromptOf(beat, { stylePrompt: ctx.stylePrompt, entities: ctx.codex }).text;
@@ -572,7 +587,7 @@ export class BoardGenerateService {
     let hit = ctx.models.get(key) as { model: Awaited<ReturnType<BoardGenerateService["videoModel"]>>; notices: string[] } | undefined;
     if (!hit) {
       const own: string[] = [];
-      hit = { model: await this.videoModel(chosen, own), notices: own };
+      hit = { model: await this.videoModel(chosen, ctx.genDefaults, own), notices: own };
       ctx.models.set(key, hit);
     }
     notices.push(...hit.notices);

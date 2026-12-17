@@ -45,8 +45,10 @@ import {
   KINDS,
   LAYERS,
   addNodeOps,
-  beatModelOf,
+  beatGenSettings,
   beatPortStates,
+  beatVideoPromptOf,
+  nextBeatGen,
   connectImageOps,
   creatableFrom,
   deleteOp,
@@ -67,8 +69,11 @@ import {
   shotEdgeRule,
   shotIssues,
   splitPortId,
+  type BeatGenSettings,
   type BeatPortsView,
   type CanvasEdge,
+  type GenVideoModel,
+  type WorkVideoDefaults,
   type ImagePortRef,
   type NodeRef,
   type OpTarget,
@@ -104,6 +109,7 @@ import { SelectionBar } from "./selection-bar";
 import { useShotSession, type Refusal } from "./use-shot-session";
 import { genKey, useBoardGenerate, type GenTarget } from "./use-board-generate";
 import { GenConfirm, modelsFitting } from "./gen-confirm";
+import { GenSettingsAside } from "./gen-settings";
 
 const REF_LAYER_KEY = (projectId: string) => `actiwave.shotCanvas.refs.${projectId}`;
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -297,22 +303,27 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     [shown, images],
   );
-  // 这一拍用的视频模型:拍上指定的,否则默认模型(第 2B 期加上作品默认);模型列表没读到时口都亮着
+  // 这一拍用的视频模型:拍上单独选的 → 作品生成默认 → 后台的(第 2B 期,和服务端受理时同一个顺序);
+  // 模型列表没读到时口都亮着
   const videoModels = useCreatorVideoModels();
-  const portModels = useMemo<PortModel[]>(
-    () => (videoModels.data?.items ?? []).map((m) => ({ id: m.id, label: m.label, caps: m.capabilities })),
-    [videoModels.data],
-  );
-  const defaultModel = videoModels.data?.items.find((m) => m.isDefault)?.id;
+  const genModels = useMemo<GenVideoModel[]>(() => videoModels.data?.items ?? [], [videoModels.data]);
+  const portModels = useMemo<PortModel[]>(() => genModels.map((m) => ({ id: m.id, label: m.label, caps: m.capabilities })), [genModels]);
+  const workGen = useMemo<WorkVideoDefaults>(() => project?.genDefaults ?? {}, [project?.genDefaults]);
+  const genSettings = useMemo(() => {
+    const out = new Map<string, BeatGenSettings>();
+    if (!shown) return out;
+    for (const b of shown.beats) out.set(b.id, beatGenSettings(shown, b.id, genModels, workGen));
+    return out;
+  }, [shown, genModels, workGen]);
   const portViews = useMemo(() => {
     const out = new Map<string, BeatPortsView>();
     if (!shown) return out;
     for (const b of shown.beats) {
-      const model = portModels.length > 0 ? beatModelOf(shown, b.id, portModels, defaultModel) : undefined;
-      out.set(b.id, beatPortStates(shown, b.id, model, portModels));
+      const m = genModels.length > 0 ? genSettings.get(b.id)?.model : undefined;
+      out.set(b.id, beatPortStates(shown, b.id, m ? { id: m.id, label: m.label, caps: m.capabilities } : undefined, portModels));
     }
     return out;
-  }, [shown, portModels, defaultModel]);
+  }, [shown, genModels, genSettings, portModels]);
   const issues = useMemo(() => {
     if (!shown) return [];
     return shotIssues(shown, { codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)) });
@@ -829,17 +840,30 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     [gen, jump, addImage],
   );
-  /** 确认框「换模型」:记在这一拍的生成设置上,再按原来的回答生成 */
-  const switchModel = useCallback(
-    (beatId: string, modelId: string) => {
+  /** 本拍生成设置:写这一拍画布板上的 gen(undefined = 跟作品默认) */
+  const setBeatGen = useCallback(
+    (beatId: string, value: { modelId: string; resolution?: string } | undefined) => {
+      const cur = viewRef.current;
+      if (!cur) return false;
+      return apply([setOp(cur, { kind: "beatBoard", beat: beatId }, "gen", value ? JSON.parse(JSON.stringify(value)) : undefined)]);
+    },
+    [apply],
+  );
+  /** 「应用到本镜所有拍」:同一套设置写给这一镜的每一拍 */
+  const setAllBeatGen = useCallback(
+    (value: { modelId: string; resolution?: string } | undefined) => {
       const cur = viewRef.current;
       if (!cur) return;
-      const entry = cur.board.beats.find((b) => b.beatId === beatId);
-      const next = { ...(entry?.gen ?? {}), modelId: modelId === defaultModel ? undefined : modelId };
-      const value = next.modelId === undefined && next.resolution === undefined ? undefined : JSON.parse(JSON.stringify(next));
-      if (apply([setOp(cur, { kind: "beatBoard", beat: beatId }, "gen", value)])) gen.retry();
+      apply(cur.beats.map((b) => setOp(cur, { kind: "beatBoard", beat: b.id }, "gen", value ? JSON.parse(JSON.stringify(value)) : undefined)));
     },
-    [apply, gen, defaultModel],
+    [apply],
+  );
+  /** 确认框「换模型」:记在这一拍的生成设置上(换模型时分辨率跳到新模型的默认档),再按原来的回答生成 */
+  const switchModel = useCallback(
+    (beatId: string, modelId: string) => {
+      if (setBeatGen(beatId, nextBeatGen(genModels, workGen, { modelId }))) gen.retry();
+    },
+    [setBeatGen, gen, genModels, workGen],
   );
 
   /**
@@ -1183,14 +1207,27 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const stale = staleVoices(b);
       const status = media.get(b.id)?.status ?? "none";
       meta = `${b.shotSize} · ${b.cameraMove} · ${Number((b.durationMs / 1000).toFixed(1))} 秒 · ${BEAT_STATUS_LABEL[status]}${stale ? ` · ${stale} 句需重新配音` : ""}`;
-      const model = portViews.get(b.id)?.model;
       const target: GenTarget = { kind: "beat", beatId: b.id };
+      const settings = genSettings.get(b.id);
       primary = {
         label: status === "ready" ? "重新生成视频" : "生成视频",
         run: () => generate(target),
         busy: gen.busy.has(genKey(target)) || status === "busy",
         disabled: lockReason,
-        aside: model ? `${model.label} · ${Number((b.durationMs / 1000).toFixed(1))} 秒` : undefined,
+        aside: settings && videoModels.data ? (
+          <GenSettingsAside
+            key={b.id}
+            settings={settings}
+            models={genModels}
+            work={workGen}
+            ports={portViews.get(b.id)}
+            promptChars={beatVideoPromptOf(b, promptCtx).text.length}
+            beatCount={shown.beats.length}
+            locked={lockReason}
+            onSet={(value) => setBeatGen(b.id, value)}
+            onApplyAll={setAllBeatGen}
+          />
+        ) : undefined,
       };
     } else if (editorId === "imageAi") {
       const node = shown.board.nodes.find((n) => n.id === editRef.id);
