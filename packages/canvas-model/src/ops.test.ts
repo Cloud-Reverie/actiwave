@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Shot } from "@actiwave/dsl";
+import { joinShotDoc, type ShotDoc } from "./doc";
 import { applyOp, invertOp, keepMine, newAssetIds, opScope, replayOps, ShotOp, type OpOutcome } from "./ops";
 import { jsonEqual } from "./json";
 
-function shot(): Shot {
-  return Shot.parse({
+function shot(): ShotDoc {
+  return joinShotDoc(Shot.parse({
     id: "s1",
     title: "雨夜",
     beats: [
@@ -16,7 +17,7 @@ function shot(): Shot {
       id: "c1", anchorBeat: "b3", narration: "怎么办",
       options: [{ id: "o1", label: "留下" }, { id: "o2", label: "离开", goto: "s2" }],
     }],
-  });
+  }));
 }
 
 const beatIds = (s: Shot) => s.beats.map((b) => b.id);

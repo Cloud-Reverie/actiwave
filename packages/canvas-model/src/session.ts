@@ -9,7 +9,7 @@
  */
 import { jsonEqual, type Json } from "./json";
 import { applyOp, invertOp, keepMine, opScope, replayOps, type OpOutcome, type OpTarget, type ShotOp } from "./ops";
-import type { Shot } from "@actiwave/dsl";
+import type { ShotDoc } from "./doc";
 
 /** 一批里最多带多少个操作(和接口的上限一致) */
 export const SESSION_BATCH_MAX = 500;
@@ -39,14 +39,14 @@ interface UndoStep {
 
 export interface EditSession {
   /** 服务端已确认的内容和版本号 */
-  base: Shot;
+  base: ShotDoc;
   revision: number;
   /** 在路上的一批 */
   inflight?: { batchId: string; ops: ShotOp[] };
   /** 还没发出的操作 */
   pending: ShotOp[];
   /** 画面上看到的内容 */
-  view: Shot;
+  view: ShotDoc;
   undo: UndoStep[];
   redo: UndoStep[];
   conflicts: SessionConflict[];
@@ -55,7 +55,7 @@ export interface EditSession {
   seq: number;
 }
 
-export function openSession(shot: Shot, revision: number): EditSession {
+export function openSession(shot: ShotDoc, revision: number): EditSession {
   return { base: shot, revision, pending: [], view: shot, undo: [], redo: [], conflicts: [], rejections: [], seq: 0 };
 }
 
@@ -158,7 +158,7 @@ export function retryBatch(s: EditSession): { batchId: string; ops: ShotOp[] } |
  * 以更新的服务端内容为基线,把(在路上的 +)没发出的操作在上面重放。
  * 撞到同一个字段的操作从队列里拿出来,列进冲突;被拒绝的列进拒绝。
  */
-function rebaseOnto(s: EditSession, base: Shot, revision: number, keepInflight: boolean): EditSession {
+function rebaseOnto(s: EditSession, base: ShotDoc, revision: number, keepInflight: boolean): EditSession {
   const replay = [...(keepInflight && s.inflight ? s.inflight.ops : []), ...s.pending];
   let view = base;
   let seq = s.seq;
@@ -195,7 +195,7 @@ function dedupeConflicts(list: SessionConflict[]): SessionConflict[] {
 }
 
 /** 回包到了:库里的最新内容成为基线;这一批里冲突和被拒绝的列出来,没发出的在新基线上重放 */
-export function settle(s: EditSession, result: { batchId: string; revision: number; shot: Shot; outcomes: readonly OpOutcome[] }): EditSession {
+export function settle(s: EditSession, result: { batchId: string; revision: number; shot: ShotDoc; outcomes: readonly OpOutcome[] }): EditSession {
   if (!s.inflight || s.inflight.batchId !== result.batchId) return rebase(s, result.shot, result.revision);
   let seq = s.seq;
   const conflicts = [...s.conflicts];
@@ -214,7 +214,7 @@ export function settle(s: EditSession, result: { batchId: string; revision: numb
 }
 
 /** 别处写进来、拿到了更新的内容:以它为基线重放;不比手里新的不理 */
-export function rebase(s: EditSession, shot: Shot, revision: number): EditSession {
+export function rebase(s: EditSession, shot: ShotDoc, revision: number): EditSession {
   if (revision <= s.revision) return s;
   return rebaseOnto(s, shot, revision, true);
 }
@@ -242,6 +242,6 @@ export function conflictFor(s: EditSession, target: OpTarget, field: string): Se
 }
 
 /** 这些操作在当前画面上的效果(预览用,不进会话) */
-export function preview(s: EditSession, ops: readonly ShotOp[]): Shot {
+export function preview(s: EditSession, ops: readonly ShotOp[]): ShotDoc {
   return replayOps(s.view, ops).shot;
 }

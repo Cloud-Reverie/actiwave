@@ -79,6 +79,8 @@ export function targetKey(t: OpTarget): string {
     case "line": return `line:${t.beat}/${t.line}`;
     case "choice": return `choice:${t.choice}`;
     case "option": return `option:${t.choice}/${t.option}`;
+    case "node": return `node:${t.node}`;
+    case "beatBoard": return `beatBoard:${t.beat}`;
   }
 }
 

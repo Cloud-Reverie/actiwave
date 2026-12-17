@@ -323,6 +323,13 @@
       "when": 1797535432229,
       "tag": "0045_shot_ops_restore_points",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797540731799,
+      "tag": "0046_shot_board",
+      "breakpoints": true
     }
   ]
 }

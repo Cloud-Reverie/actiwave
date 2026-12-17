@@ -344,6 +344,11 @@ export const cShots = pgTable(
     slug: text("slug").notNull(),
     title: text("title"),
     doc: jsonb("content").notNull(),
+    /**
+     * 画布板(第 2A 期,@actiwave/dsl 的 ShotBoard):首帧、尾帧、参考图的连线,图片节点,拍级生成设置。
+     * 和剧本(content)同一个版本号、一起保存;不进发布包。带默认值,旧服务写入时不用管它。
+     */
+    board: jsonb("board").notNull().default(sql`'{"nodes":[],"beats":[]}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -390,6 +395,8 @@ export const cShotRestorePoints = pgTable(
     /** 留下时分镜的版本号 */
     revision: integer("revision").notNull(),
     content: jsonb("content").notNull(),
+    /** 留下时的画布板(第 2A 期起;之前留的按空画布板算) */
+    board: jsonb("board").notNull().default(sql`'{"nodes":[],"beats":[]}'::jsonb`),
     reason: text("reason").notNull(),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

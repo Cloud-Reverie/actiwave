@@ -508,8 +508,8 @@ export function shotContentIdIssues(shot: { beats: ReadonlyArray<{ id: string; d
   return issues;
 }
 
-/** 新的拍或台词 id:前缀加 12 位十六进制随机数(浏览器与 Node 都有 crypto.getRandomValues) */
-export function newContentId(prefix: "beat" | "line"): string {
+/** 新的拍、台词或画布板节点 id:前缀加 12 位十六进制随机数(浏览器与 Node 都有 crypto.getRandomValues) */
+export function newContentId(prefix: "beat" | "line" | "node"): string {
   const bytes = new Uint8Array(6);
   (globalThis as unknown as { crypto: { getRandomValues(a: Uint8Array): Uint8Array } }).crypto.getRandomValues(bytes);
   return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;

@@ -2,14 +2,17 @@
  * 保存时的检查分两类(ADR-080):
  * - 当场拒绝:数据形状不对、连线不合端口规则、这次操作新接上的素材不属于本作品或不可用、所属章节不存在。
  *   前三样里纯函数能判的在 ops.ts 的 applyOp 里,素材归属由服务端按 newAssetIds 查库。
- * - 不拦保存、进问题清单:@ 引用对不上、题卡和回响用的不是人物、选择的锚点和跳转目标、变量、关键选择所在的分镜。
+ * - 不拦保存、进问题清单:@ 引用对不上、题卡和回响用的不是人物、选择的锚点和跳转目标、变量、关键选择所在的分镜,
+ *   以及画布板里后来失效的引用(设定被删、定妆照被清空、素材被删):标在连线所在的节点上,生成时按没接处理。
  *   这里把它们标到画布的节点上;试玩和发布前的整体校验(validateProject)照旧。
  */
 import {
   choiceWarnings, displayVar, extractMentions, validateShotChoices, varKeyOf,
-  type EntityCard, type Shot, type VariableDecl,
+  type BoardSrc, type EntityCard, type Shot, type VariableDecl,
 } from "@actiwave/dsl";
 import type { NodeRef } from "./ids";
+import type { ShotDoc } from "./doc";
+import { entityImageOf } from "./board-auto";
 
 export interface ShotIssue {
   node: NodeRef;
@@ -23,7 +26,10 @@ export interface ShotIssue {
 }
 
 export interface ShotIssueContext {
-  codex: ReadonlyArray<Pick<EntityCard, "id" | "name" | "type">>;
+  /** 带上 visual 才查「设定图还在不在」 */
+  codex: ReadonlyArray<Pick<EntityCard, "id" | "name" | "type"> & Partial<Pick<EntityCard, "visual">>>;
+  /** 素材还能不能用(画布板上的图);不给就不查 */
+  assetOk?: (assetId: string) => boolean;
   variables: readonly VariableDecl[];
   shotIds: ReadonlySet<string>;
   /** 被结局节点引用的分镜(选择卡软警告用) */
@@ -32,7 +38,7 @@ export interface ShotIssueContext {
 
 const CHOICE_AT = /^choices\[(\d+)\](?:\.options\[(\d+)\])?/;
 
-export function shotIssues(shot: Shot, ctx: ShotIssueContext): ShotIssue[] {
+export function shotIssues(shot: Shot | ShotDoc, ctx: ShotIssueContext): ShotIssue[] {
   const out: ShotIssue[] = [];
   const shotNode: NodeRef = { kind: "shot", id: shot.id };
   const names = new Set(ctx.codex.flatMap((c) => [c.id, c.name]));
@@ -71,6 +77,46 @@ export function shotIssues(shot: Shot, ctx: ShotIssueContext): ShotIssue[] {
   };
   for (const i of validateShotChoices(shot, { variables: [...ctx.variables], shotIds: new Set(ctx.shotIds) })) mapChoiceAt(i.at, i.message, "issue");
   for (const w of choiceWarnings(shot, ctx.endingShots)) mapChoiceAt(w.at, w.message, "warning");
+  if ("board" in shot) out.push(...boardIssues(shot, ctx, byId));
+  return out;
+}
+
+const PORT_LABEL = { first: "首帧", last: "尾帧", refs: "参考图" } as const;
+
+/** 画布板里后来失效的引用:不拦保存,标在节点上 */
+function boardIssues(doc: ShotDoc, ctx: ShotIssueContext, byId: ReadonlyMap<string, ShotIssueContext["codex"][number]>): ShotIssue[] {
+  const out: ShotIssue[] = [];
+  const srcProblem = (src: BoardSrc): string | undefined => {
+    if (!("entity" in src)) return undefined;
+    const ent = byId.get(src.entity);
+    if (!ent) return "接着的设定不在设定集里了";
+    if (ent.visual && !entityImageOf({ visual: ent.visual }, src.slot)) return `「${ent.name}」还没有${src.slot ? "这张图" : "定妆照或主图"}`;
+    return undefined;
+  };
+  for (const b of doc.board.beats) {
+    const node: NodeRef = { kind: "beat", id: b.beatId };
+    for (const field of ["first", "last"] as const) {
+      const src = b[field];
+      const problem = src && srcProblem(src);
+      if (problem) out.push({ node, field, message: `${PORT_LABEL[field]}:${problem},生成时按没接处理`, level: "issue" });
+    }
+    for (const src of b.refs ?? []) {
+      const problem = srcProblem(src);
+      if (problem) out.push({ node, field: "refs", message: `参考图:${problem},生成时不带它`, level: "issue" });
+    }
+  }
+  for (const n of doc.board.nodes) {
+    const node: NodeRef = { kind: n.kind === "video" ? "video" : "image", id: n.id };
+    if (n.kind !== "imageAi") {
+      if (ctx.assetOk && !ctx.assetOk(n.asset.assetId)) out.push({ node, field: "asset", message: "文件不可用了(被删除或还没就绪)", level: "issue" });
+      continue;
+    }
+    if (n.picked && ctx.assetOk && !ctx.assetOk(n.picked.assetId)) out.push({ node, field: "picked", message: "挑中的图不可用了,重新挑一张", level: "issue" });
+    for (const src of n.refs ?? []) {
+      const problem = srcProblem(src);
+      if (problem) out.push({ node, field: "refs", message: `参考图:${problem},出图时不带它`, level: "issue" });
+    }
+  }
   return out;
 }
 
