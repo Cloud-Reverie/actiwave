@@ -10,10 +10,16 @@
  *  1. 分镜:ADR-018 之前的旧版分镜转成分镜表行;补拍 id 和台词 id;内容里的 id 必须等于 slug(表上的检查约束)
  *  2. 已发布版本的源快照:同一个转换,快照格式版本号改成 2
  *  3. 已发布的发布包:删掉每拍的视频提示词(播放器不用,新发布的包也不再带)
+ * 第 2A 期加上(first-frames.ts):
+ *  1. 分镜:旧首帧搬到画布板(首帧口上的 AI 图片节点或文件图片节点),首帧图的溯源补上节点 id
+ *  2. 源快照:只给快照里有首帧图的拍建节点并接线,没有图、写了首帧提示词的拍建还没出图的 AI 图片节点;每镜都带 board
  */
 import type * as Postgres from "postgres";
-import { Shot, withContentIds } from "@actiwave/dsl";
+import { Shot, ShotBoard, emptyBoard, withContentIds } from "@actiwave/dsl";
+import { parseShotDoc } from "@actiwave/canvas-model";
 import { convertLegacyShot, isLegacyShot } from "./legacy-shot";
+import { buildFirstFrameBoard, type BeatFrameFacts } from "./first-frames";
+import { chooseFrame } from "../modules/assets/frame-wall";
 
 export type MigrationTx = Postgres.TransactionSql;
 
@@ -123,9 +129,12 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
   }
   const namesOf = (projectId: string) => namesByProject.get(projectId) ?? new Map<string, string>();
 
+  // 首帧图和视频:按溯源归到拍上(新版本出的、已经有节点 id 的不算)
+  const frameFacts = await loadFrameFacts(tx);
+
   // 1. 分镜
-  const shots = await tx<{ id: string; project_id: string; slug: string; doc: string }[]>`
-    select id, project_id, slug, ${tx(column)}::text as doc from c_shots order by created_at, id`;
+  const shots = await tx<{ id: string; project_id: string; slug: string; doc: string; board: string; updated_at: string }[]>`
+    select id, project_id, slug, ${tx(column)}::text as doc, board::text as board, ${isoText(tx, "updated_at")} as updated_at from c_shots order by created_at, id`;
   bump(counts, "分镜总数", shots.length);
   for (const row of shots) {
     const result = convertShotDoc(parseJson(row.doc), row.slug, namesOf(row.project_id));
@@ -134,23 +143,35 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
       continue;
     }
     for (const rule of result.rules) bump(counts, `分镜:${rule}`);
-    if (!result.rules.length) continue;
+    const existing = ShotBoard.safeParse(parseJson(row.board) ?? emptyBoard());
+    if (!existing.success) {
+      failures.push(`分镜 ${row.project_id}/${row.slug}:画布板读不过`);
+      continue;
+    }
+    const built = buildFirstFrameBoard(result.doc, existing.data, frameFacts.get(`${row.project_id}/${row.slug}`) ?? new Map(), row.updated_at);
+    for (const rule of built.rules) bump(counts, `分镜:${rule}`);
+    if (!result.rules.length && !built.rules.length) continue;
     bump(counts, "分镜:写回");
     if (opts.write) {
-      await tx`update c_shots set ${tx(column)} = ${jsonText(result.doc)}::text::jsonb, revision = revision + 1 where id = ${row.id}`;
+      await tx`update c_shots set ${tx(column)} = ${jsonText(result.doc)}::text::jsonb, board = ${jsonText(built.board)}::text::jsonb, revision = revision + 1 where id = ${row.id}`;
+      for (const [assetId, nodeId] of built.nodeOf) {
+        await tx`update c_assets set provenance = provenance || jsonb_build_object('nodeId', ${nodeId}::text) where id = ${assetId}`;
+      }
     }
   }
 
   // 2. 已发布版本的源快照
-  const versions = await tx<{ id: string; project_id: string; version: number; source_snapshot: string }[]>`
-    select id, project_id, version, source_snapshot::text as source_snapshot from c_project_versions where source_snapshot is not null order by project_id, version`;
+  const versions = await tx<{ id: string; project_id: string; version: number; source_snapshot: string; published_at: string }[]>`
+    select id, project_id, version, source_snapshot::text as source_snapshot, ${isoText(tx, "published_at")} as published_at from c_project_versions where source_snapshot is not null order by project_id, version`;
   bump(counts, "源快照总数", versions.length);
   for (const v of versions) {
-    const snap = parseJson(v.source_snapshot) as { formatVersion?: unknown; shots?: Array<{ slug: string; doc: unknown }> } | null;
+    const snap = parseJson(v.source_snapshot) as { formatVersion?: unknown; shots?: Array<{ slug: string; doc: unknown; board?: unknown }>; assets?: unknown } | null;
     if (!snap || !Array.isArray(snap.shots)) {
       failures.push(`源快照 ${v.project_id} 第 ${v.version} 版:没有分镜列表`);
       continue;
     }
+    if (snap.formatVersion === SNAPSHOT_FORMAT_VERSION && snap.shots.every((s) => s.board !== undefined)) continue;
+    const snapFacts = snapshotFrameFacts(snap.assets);
     const nextShots: Array<Record<string, unknown>> = [];
     let ok = true;
     for (const s of snap.shots) {
@@ -161,11 +182,15 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
         continue;
       }
       for (const rule of result.rules) bump(counts, `源快照分镜:${rule}`);
-      nextShots.push({ ...s, doc: result.doc });
+      // 快照里只有发布包里出现过的首帧图:只给有图的拍建节点并接线;没有上传图的线索
+      const built = s.board !== undefined
+        ? { board: s.board, rules: [] as string[] }
+        : buildFirstFrameBoard(result.doc, emptyBoard(), snapFacts.get(s.slug) ?? new Map(), v.published_at);
+      for (const rule of built.rules) bump(counts, `源快照分镜:${rule}`);
+      nextShots.push({ ...s, doc: result.doc, board: built.board });
     }
     if (!ok) continue;
-    if (snap.formatVersion === SNAPSHOT_FORMAT_VERSION) continue;
-    bump(counts, "源快照:格式版本号改成 2 并写回");
+    bump(counts, "源快照:格式版本号改成 2、每镜带画布板并写回");
     if (opts.write) {
       const next = { ...snap, formatVersion: SNAPSHOT_FORMAT_VERSION, shots: nextShots };
       await tx`update c_project_versions set source_snapshot = ${jsonText(next)}::text::jsonb where id = ${v.id}`;
@@ -201,22 +226,90 @@ export async function verifyStoryboardRework(tx: Postgres.Sql | MigrationTx): Pr
   const failures: string[] = [];
   if ((await shotsContentColumn(tx)) !== "content") failures.push("c_shots 存内容的列还叫 doc");
   else {
-    for (const row of await tx<{ project_id: string; slug: string; content: string }[]>`select project_id, slug, content::text as content from c_shots`) {
-      const parsed = Shot.safeParse(parseJson(row.content));
-      if (!parsed.success) failures.push(`校验:分镜 ${row.project_id}/${row.slug} 读不过`);
+    for (const row of await tx<{ project_id: string; slug: string; content: string; board: string }[]>`select project_id, slug, content::text as content, board::text as board from c_shots`) {
+      const parsed = parseShotDoc({ ...(parseJson(row.content) as object), board: parseJson(row.board) });
+      if (!parsed.success) failures.push(`校验:分镜 ${row.project_id}/${row.slug} 读不过(${parsed.path})`);
       else if (parsed.data.id !== row.slug) failures.push(`校验:分镜 ${row.project_id}/${row.slug} 的 id 不等于 slug`);
     }
   }
   for (const v of await tx<{ project_id: string; version: number; source_snapshot: string | null; bundle: string }[]>`
     select project_id, version, source_snapshot::text as source_snapshot, bundle::text as bundle from c_project_versions`) {
-    const snap = parseJson(v.source_snapshot) as { formatVersion?: unknown; shots?: Array<{ slug: string; doc: unknown }> } | null;
+    const snap = parseJson(v.source_snapshot) as { formatVersion?: unknown; shots?: Array<{ slug: string; doc: unknown; board?: unknown }> } | null;
     if (snap) {
       if (snap.formatVersion !== SNAPSHOT_FORMAT_VERSION) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的格式版本号不是 ${SNAPSHOT_FORMAT_VERSION}`);
       for (const s of snap.shots ?? []) {
-        if (!Shot.safeParse(s.doc).success) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug} 读不过`);
+        if (s.board === undefined) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug} 没有画布板`);
+        else if (!parseShotDoc({ ...(s.doc as object), board: s.board }).success) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug} 读不过`);
       }
     }
     if (stripBundlePrompts(parseJson(v.bundle)).removed) failures.push(`校验:发布包 ${v.project_id} 第 ${v.version} 版还带着视频提示词`);
   }
   return failures;
+}
+
+/**
+ * 分镜里各拍的首帧事实(按「项目/分镜 slug」→ 拍 id):按溯源归到拍上的首帧图(各轮候选,含还在生成的;
+ * 新版本出的、已经带节点 id 的不算)、当前首帧(旧首帧墙的规则),以及最新一条已采纳视频用的首帧
+ * 不是这一拍 AI 出的图时(上传或素材库的图;这张图要还在、是图片、不是新版本某个节点出的图)
+ */
+async function loadFrameFacts(tx: Postgres.Sql | MigrationTx): Promise<Map<string, Map<string, BeatFrameFacts>>> {
+  const rows = await tx<{ id: string; project_id: string; kind: string; status: string; adopted: boolean; provenance: string; meta: string | null; created_at: string }[]>`
+    select id, project_id, kind::text as kind, status::text as status, adopted, provenance::text as provenance, meta::text as meta, ${isoText(tx, "created_at")} as created_at
+    from c_assets where kind in ('image', 'video') and provenance ? 'shotId' and provenance ? 'beatId' order by created_at desc, id`;
+  type Row = { id: string; kind: string; status: string; adopted: boolean; provenance: Record<string, unknown>; meta: unknown; createdAt: Date };
+  const byBeat = new Map<string, { project: string; shot: string; beat: string; images: Row[]; video?: Row }>();
+  for (const r of rows) {
+    const p = (parseJson(r.provenance) ?? {}) as Record<string, unknown>;
+    if (typeof p.shotId !== "string" || typeof p.beatId !== "string" || p.nodeId !== undefined) continue;
+    const key = `${r.project_id}/${p.shotId}/${p.beatId}`;
+    const slot = byBeat.get(key) ?? { project: r.project_id, shot: p.shotId, beat: p.beatId, images: [] };
+    const row: Row = { id: r.id, kind: r.kind, status: r.status, adopted: r.adopted, provenance: p, meta: parseJson(r.meta), createdAt: new Date(r.created_at) };
+    if (r.kind === "image") slot.images.push(row);
+    else if (!slot.video && r.adopted) slot.video = row;
+    byBeat.set(key, slot);
+  }
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const firstIds = [...new Set([...byBeat.values()].flatMap((s) => {
+    const first = s.video?.provenance.firstFrameAssetId;
+    return typeof first === "string" && uuid.test(first) ? [first] : [];
+  }))];
+  const images = firstIds.length
+    ? new Map((await tx<{ id: string; project_id: string }[]>`select id, project_id from c_assets where kind = 'image' and id = any(${firstIds}::uuid[]) and not coalesce(provenance ? 'nodeId', false)`).map((r) => [r.id, r.project_id]))
+    : new Map<string, string>();
+  const out = new Map<string, Map<string, BeatFrameFacts>>();
+  for (const s of byBeat.values()) {
+    const first = s.video?.provenance.firstFrameAssetId;
+    const uploaded = typeof first === "string" && images.get(first) === s.project && !s.images.some((i) => i.id === first) ? first : undefined;
+    if (!s.images.length && !uploaded) continue;
+    const current = chooseFrame(s.images)?.id;
+    const facts: BeatFrameFacts = { frames: s.images.map((i) => i.id), ...(current ? { current } : {}), ...(uploaded ? { uploaded } : {}) };
+    const key = `${s.project}/${s.shot}`;
+    const m = out.get(key) ?? new Map<string, BeatFrameFacts>();
+    m.set(s.beat, facts);
+    out.set(key, m);
+  }
+  return out;
+}
+
+/** 源快照里的首帧图(按分镜 slug → 拍 id):发布时收进来的、溯源记着分镜和拍的图片 */
+function snapshotFrameFacts(assets: unknown): Map<string, Map<string, BeatFrameFacts>> {
+  const out = new Map<string, Map<string, BeatFrameFacts>>();
+  for (const a of Array.isArray(assets) ? assets : []) {
+    const p = (a as { provenance?: { shotId?: unknown; beatId?: unknown } } | null)?.provenance;
+    const id = (a as { id?: unknown }).id;
+    if ((a as { kind?: unknown }).kind !== "image" || typeof id !== "string" || typeof p?.shotId !== "string" || typeof p.beatId !== "string") continue;
+    const m = out.get(p.shotId) ?? new Map<string, BeatFrameFacts>();
+    // 同一拍只会有一张(发布时的当前首帧);万一有多张,取第一张
+    if (!m.has(p.beatId)) m.set(p.beatId, { frames: [id], current: id });
+    out.set(p.shotId, m);
+  }
+  return out;
+}
+
+/**
+ * 时间列按 ISO 文本读(毫秒、UTC):drizzle 的迁移器把连接上时间类型的解析换成原样透传(见 pre-launch-db.ts 的说明),
+ * 按文本读,经不经 drizzle 都一样
+ */
+function isoText(tx: Postgres.Sql | MigrationTx, column: string) {
+  return tx.unsafe(`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`);
 }

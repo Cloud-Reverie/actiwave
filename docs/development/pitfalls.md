@@ -407,7 +407,7 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 #### P-131 · `drizzle(client)` 改掉传入连接的 json 解析和序列化(2026-12-17,ADR-079)
 - 症状:迁移脚本先用 `migrate(drizzle(client))` 跑 SQL 迁移,再在同一个 `client` 上跑内容迁移:`tx.json(obj)` 写入报 `The "string" argument must be of type string ... Received an instance of Object`;读 jsonb 列拿到的是 JSON 文本字符串,`row.doc.beats` 是 undefined。没有数据的库(测试建库)不报错,有数据才暴露。
 - 根因:drizzle-orm 的 postgres-js 驱动在 `drizzle(client)` 时把 `client.options` 里 json(114)、jsonb(3802)和日期类型的解析、序列化换成原样透传(它自己负责编码),直接改的是传进来的那个连接,不是副本。
-- 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
+- 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期;要读时间列时按 ISO 文本读(`to_char(col at time zone 'UTC', ...)`),拿到的不是 `Date`(第 2A 期迁移首帧时踩到:`row.created_at.getTime` 不是函数)。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
 
 ### 任务队列(pg-boss)
 
