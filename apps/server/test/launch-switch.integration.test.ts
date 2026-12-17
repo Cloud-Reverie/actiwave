@@ -21,6 +21,7 @@ const SERVICES = ['server', 'web', 'agent', 'builder'] as const;
 const OLD = 'aaaaaaa1111111111111111111111111111111111'.slice(0, 40);
 const NEW = 'bbbbbbb2222222222222222222222222222222222'.slice(0, 40);
 const NEXT = 'ccccccc3333333333333333333333333333333333'.slice(0, 40);
+const MID = 'ddddddd4444444444444444444444444444444444'.slice(0, 40);
 
 function whichSync(cmd: string): string | undefined {
   const r = spawnSync('bash', ['-c', `command -v ${cmd}`], { encoding: 'utf8' });
@@ -358,6 +359,34 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
       await worlds.pop()!();
     }
   }, 360_000);
+
+  it('重装之后、上线之前的平常 Deploy(源码里还没有切换脚本):兜底检查放行、走老流程、存下「正在运行的这一版」,接着上线能过停服前的核对', async () => {
+    const w = await makeWorld();
+    // 刚重装完:服务器上还没有「正在运行的这一版」
+    await rm(join(w.opt, 'running'), { recursive: true });
+    await w.setLoad(MID, 'old2');
+    await rm(join(w.incoming, 'src/scripts/launch'), { recursive: true });
+    const r = w.run(DEPLOY, [MID]);
+    expect(r.out).toContain('兜底检查通过');
+    expect(r.out).toContain('源站 80 OK(deep)');
+    expect(r.status).toBe(0);
+    for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:old2-${s}`, running: true });
+    const pointer = (await readFile(join(w.opt, 'running/current'), 'utf8')).trim();
+    expect((await readFile(join(pointer, 'COMMIT'), 'utf8')).trim()).toBe(MID);
+    expect(existsSync(join(pointer, 'src/docker/docker-compose.prod.yml'))).toBe(true);
+    expect((await readFile(join(w.opt, 'RELEASE_COMMIT'), 'utf8')).trim()).toBe(MID);
+    expect(existsSync(join(w.opt, 'deploy-restore-pending'))).toBe(false);
+    expect(existsSync(join(w.opt, 'launches'))).toBe(false);
+    expect(await gate(w).catch(() => 'no table')).toBe('no table');
+
+    await w.setLoad(NEW, 'new');
+    const launch = w.run(DEPLOY, [NEW]);
+    expect(launch.out).toContain('上线完成');
+    expect(launch.status).toBe(0);
+    const rec = await w.record();
+    expect(rec.fields.previous_commit).toBe(MID);
+    expect(await gate(w)).toEqual([{ id: '2026-12-storyboard-rework', opened: true }]);
+  }, 240_000);
 
   it('上线之后平常的 Deploy 不建记录;观察期后清理删留底库、上线标签和记录', async () => {
     const w = await makeWorld();
