@@ -5,11 +5,12 @@
  * - 主体:预览,有视频播视频,没有就显示首帧;
  * - 低频:时长、镜位、运镜(含补充)、过渡、光影、题卡;
  * - 高频:情节;对白与旁白逐句列出配音状态(加一句、全部配音);音效。
- * 视频提示词换成提示词编辑器、页脚的「生成视频」和本拍生成设置在第 2B 期接上;这一期弹层的主操作是「完成」。
+ * - 视频提示词(第 2A 期只读):就是这次发给视频模型的原文。写过的原样显示;没写过的跟随剧本现拼,标签自动标出。
+ * 页脚的主操作是「生成视频」(页面负责请求和生成前的确认)。提示词编辑器、本拍生成设置在第 2B 期接上。
  */
 import { useEffect, useState } from "react";
 import { BeatTransition, CameraMove, ShotSize, l10nPrefix, newContentId, type Beat, type DialogueLine } from "@actiwave/dsl";
-import { deleteOp, insertOp, moveToIndexOp, type OpTarget } from "@actiwave/canvas-model";
+import { beatVideoPromptOf, deleteOp, insertOp, moveToIndexOp, type OpTarget } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { unitsUnder } from "@/lib/localization";
 import { BEAT_STATUS_LABEL, type BeatMedia } from "./beat-media";
@@ -145,20 +146,36 @@ export function BeatEditor({ beatId }: { beatId: string }) {
           <Field label="音效" target={t} field="sfx">
             <TextBox value={beat.sfx} maxLength={500} placeholder="如：雨声、远处的汽笛" onCommit={(v) => setField(env, t, "sfx", v)} />
           </Field>
-          <Section title="视频提示词">
-            {beat.videoprompt ? (
-              <div className="shc-readonly-text">
-                <p>{beat.videoprompt.shotPrompt}</p>
-                {beat.videoprompt.motionPrompt && <p>{beat.videoprompt.motionPrompt}</p>}
-              </div>
-            ) : (
-              <p className="shc-hint-text">还没有生成过。</p>
-            )}
-            <p className="shc-hint-text">提示词编辑器在后面接上，现在到旧分镜页改。</p>
-          </Section>
+          <VideoPromptSection beat={beat} />
         </>
       }
     />
+  );
+}
+
+/** 视频提示词(只读):生成时发出去的就是这一段 */
+function VideoPromptSection({ beat }: { beat: Beat }) {
+  const env = useEditorEnv();
+  const prompt = beatVideoPromptOf(beat, env.board.promptCtx);
+  return (
+    <Section title="视频提示词" aside={<span className={`shc-chip prompt-${prompt.follows ? "follow" : "mine"}`}>{prompt.follows ? "跟随剧本" : "写过的"}</span>}>
+      {prompt.text ? (
+        <div className="shc-readonly-text">
+          <p>{prompt.text}</p>
+        </div>
+      ) : (
+        <p className="shc-hint-text">情节还空着，拼不出提示词。</p>
+      )}
+      {prompt.warnings.map((w) => (
+        <p key={w} className="shc-issue warning">
+          {w}
+        </p>
+      ))}
+      <p className="shc-hint-text">
+        {prompt.follows ? "跟随剧本：情节、对白、镜位、运镜、画风和 @ 到的人物外貌改了，这里跟着变。" : "这一段是以前写好的，生成时原样发出。"}
+        改写提示词的编辑器在后面接上。
+      </p>
+    </Section>
   );
 }
 

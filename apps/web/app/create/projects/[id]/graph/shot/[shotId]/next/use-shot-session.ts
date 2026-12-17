@@ -169,6 +169,18 @@ export function useShotSession(projectId: string, slug: string) {
     return !sessionRef.current || !hasUnsaved(sessionRef.current);
   }, [send]);
 
+  /** 生成之前:把攒下的改动发完,拿到服务端确认过的版本号;发不出去返回 null */
+  const readyRevision = useCallback(async (): Promise<number | null> => {
+    const ok = await flush();
+    return ok && sessionRef.current ? sessionRef.current.revision : null;
+  }, [flush]);
+  /** 服务端说版本对不上(别处刚改过):拉最新内容,把手里没发出的改动在上面重放 */
+  const catchUp = useCallback(async (): Promise<void> => {
+    const data = await qc.fetchQuery({ queryKey: key, queryFn: () => api.creatorShotGet(projectId, slug), staleTime: 0 });
+    const cur = sessionRef.current;
+    if (cur && data.revision > cur.revision) setSession(rebase(cur, joinShotDoc(data.shot, data.board), data.revision));
+  }, [qc, key, projectId, slug, setSession]);
+
   const after = useCallback(
     (r: { session: EditSession; refused: Refusal[] }) => {
       setSession(r.session);
@@ -255,6 +267,8 @@ export function useShotSession(projectId: string, slug: string) {
     keepMine,
     dismiss,
     flush,
+    readyRevision,
+    catchUp,
     reset,
     canUndo: (session?.undo.length ?? 0) > 0,
     canRedo: (session?.redo.length ?? 0) > 0,

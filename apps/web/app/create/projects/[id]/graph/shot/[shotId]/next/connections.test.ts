@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Shot } from "@actiwave/dsl";
-import { shotCanvas } from "@actiwave/canvas-model";
+import { shotCanvas, type ShotDoc } from "@actiwave/canvas-model";
 import { connectionsOf, editorOf, nodeLabel, siblingsOf } from "./connections";
 
 const shot = Shot.parse({
@@ -70,12 +70,71 @@ describe("connectionsOf", () => {
   });
 });
 
+// 画布板:第 1 拍首帧接一个 AI 图片节点(归属开始),它的参考口接一张上传的图;参考口接顾晚秋的设定图;还有一张草稿
+const doc: ShotDoc = {
+  ...shot,
+  board: {
+    nodes: [
+      { id: "n_ai", kind: "imageAi", owner: { beatId: "b1", when: "start" }, refs: [{ node: "n_file" }] },
+      { id: "n_file", kind: "image", asset: { assetId: "11111111-1111-4111-8111-111111111111" } },
+      { id: "n_draft", kind: "image", asset: { assetId: "22222222-2222-4222-8222-222222222222" } },
+    ],
+    beats: [{ beatId: "b1", first: { node: "n_ai" }, refs: [{ entity: "gu" }] }],
+  },
+};
+const boardCanvas = shotCanvas(doc, {
+  shots: [{ id: "s1", title: "雨夜" }],
+  storylines: [],
+  codex: [{ id: "gu", name: "顾晚秋", type: "character" }],
+  variables: [],
+});
+
+describe("connections on the board", () => {
+  it("groups a beat's image ports and offers 接入 only where the page says the port can take more", () => {
+    const groups = connectionsOf({ kind: "beat", id: "b1" }, doc, boardCanvas, { canAddImage: (p) => "beat" in p && p.port !== "first" });
+    const first = groups.find((g) => g.key === "image:first")!;
+    expect(first.rows.map((r) => [r.text, r.target?.id])).toEqual([["AI 图 · 第 1 拍开始时", "n_ai"]]);
+    expect(first.add).toBeUndefined();
+    expect(groups.find((g) => g.key === "image:last")!.add).toEqual({ kind: "imagePort", port: { beat: "b1", port: "last" } });
+    expect(groups.find((g) => g.key === "image:refs")!.rows.map((r) => r.text)).toEqual(["顾晚秋"]);
+    // 没给判断函数:一个「接入」都不给
+    expect(connectionsOf({ kind: "beat", id: "b1" }, doc, boardCanvas).some((g) => g.add?.kind === "imagePort")).toBe(false);
+  });
+
+  it("lists an image node's refs and where its picture goes", () => {
+    const ai = connectionsOf({ kind: "image", id: "n_ai" }, doc, boardCanvas, { imageName: (id) => (id === "n_file" ? "雨巷.png" : undefined) });
+    expect(ai.map((g) => g.key)).toEqual(["refs", "image"]);
+    expect(ai[0]!.rows.map((r) => r.text)).toEqual(["雨巷.png"]);
+    expect(ai[1]!.rows.map((r) => [r.text, r.note])).toEqual([["第 1 拍", "首帧"]]);
+    const file = connectionsOf({ kind: "image", id: "n_file" }, doc, boardCanvas);
+    expect(file.map((g) => g.key)).toEqual(["image"]);
+    expect(file[0]!.rows.map((r) => [r.target?.id, r.note])).toEqual([["n_ai", "当参考图"]]);
+    const draft = connectionsOf({ kind: "image", id: "n_draft" }, doc, boardCanvas);
+    expect(draft[0]!.rows).toEqual([]);
+    expect(draft[0]!.empty).toBe("还没接到哪里，是一张草稿");
+  });
+
+  it("names image nodes and switches between them with wired ones first", () => {
+    expect(nodeLabel({ kind: "image", id: "n_ai" }, doc, boardCanvas)).toBe("AI 图 · 第 1 拍开始时");
+    expect(nodeLabel({ kind: "image", id: "n_file" }, doc, boardCanvas, { imageName: () => "雨巷.png" })).toBe("雨巷.png");
+    expect(nodeLabel({ kind: "image", id: "n_draft" }, doc, boardCanvas)).toBe("图片");
+    expect(siblingsOf({ kind: "image", id: "n_draft" }, doc, boardCanvas).map((r) => r.id)).toEqual(["n_ai", "n_file", "n_draft"]);
+  });
+
+  it("shows where an entity's picture is wired", () => {
+    const groups = connectionsOf({ kind: "entity", id: "gu" }, doc, boardCanvas);
+    expect(groups.find((g) => g.key === "portrait")!.rows.map((r) => [r.text, r.note])).toEqual([["第 1 拍", "参考图"]]);
+  });
+});
+
 describe("editorOf / siblingsOf / nodeLabel", () => {
   it("maps nodes to editors", () => {
-    expect(editorOf({ kind: "shot", id: "s1" }, "s1")).toBe("shotProps");
-    expect(editorOf({ kind: "shot", id: "s2" }, "s1")).toBe("portal");
-    expect(editorOf({ kind: "entity", id: "gu" }, "s1")).toBe("entityRef");
-    expect(editorOf({ kind: "image", id: "x" }, "s1")).toBeNull();
+    expect(editorOf({ kind: "shot", id: "s1" }, shot)).toBe("shotProps");
+    expect(editorOf({ kind: "shot", id: "s2" }, shot)).toBe("portal");
+    expect(editorOf({ kind: "entity", id: "gu" }, shot)).toBe("entityRef");
+    expect(editorOf({ kind: "image", id: "x" }, shot)).toBeNull();
+    expect(editorOf({ kind: "image", id: "n_ai" }, doc)).toBe("imageAi");
+    expect(editorOf({ kind: "image", id: "n_file" }, doc)).toBe("imageFile");
   });
 
   it("switches beats in axis order and does not switch choices", () => {

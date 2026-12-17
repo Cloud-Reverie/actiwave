@@ -9,7 +9,7 @@
  */
 import { useMemo } from "react";
 import { useCreatorAssetFiles, useCreatorNodeRounds } from "@actiwave/api/react";
-import type { AssetInfo, CodexEntityInfo, NodeRound } from "@actiwave/api";
+import type { AssetFile, AssetInfo, CodexEntityInfo, NodeRound } from "@actiwave/api";
 import { entityImageOf, type ShotDoc } from "@actiwave/canvas-model";
 import { characterRefOf, type AssetRef, type BoardSrc, type EntityCard } from "@actiwave/dsl";
 
@@ -53,6 +53,8 @@ export interface BoardImages {
   urlOfAsset: (ref: AssetRef) => string | undefined;
   /** 素材库里这张图的名字 */
   nameOfAsset: (ref: AssetRef) => string | undefined;
+  /** 素材库里这张图的文件卡(来源、路径、大小) */
+  fileOf: (ref: AssetRef) => AssetFile | undefined;
   aiNode: (nodeId: string) => AiNodeState;
 }
 
@@ -66,10 +68,10 @@ export function useBoardImages(projectId: string, shotId: string, doc: ShotDoc |
   const rounds = useCreatorNodeRounds(projectId, shotId, hasAi);
   return useMemo(() => {
     const fileUrl = new Map<string, string>();
-    const fileName = new Map<string, string>();
+    const fileCard = new Map<string, AssetFile>();
     for (const f of files.data?.files ?? []) {
       if (f.url) fileUrl.set(keyOf(f.assetId, f.variant), f.url);
-      fileName.set(keyOf(f.assetId, f.variant), f.name);
+      fileCard.set(keyOf(f.assetId, f.variant), f);
     }
     const roundsOf = new Map((rounds.data?.nodes ?? []).map((n) => [n.nodeId, n.rounds]));
     const infoById = new Map<string, AssetInfo>();
@@ -108,7 +110,8 @@ export function useBoardImages(projectId: string, shotId: string, doc: ShotDoc |
       }
       return undefined;
     };
-    const nameOfAsset = (ref: AssetRef) => fileName.get(keyOf(ref.assetId, ref.variant)) ?? fileName.get(keyOf(ref.assetId));
-    return { urlOfSrc, urlOfAsset, nameOfAsset, aiNode };
+    const fileOf = (ref: AssetRef) => fileCard.get(keyOf(ref.assetId, ref.variant)) ?? fileCard.get(keyOf(ref.assetId));
+    const nameOfAsset = (ref: AssetRef) => fileOf(ref)?.name;
+    return { urlOfSrc, urlOfAsset, nameOfAsset, fileOf, aiNode };
   }, [files.data, rounds.data, entities, doc]);
 }

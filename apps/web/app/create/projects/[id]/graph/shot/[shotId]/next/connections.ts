@@ -1,17 +1,29 @@
 /**
  * 编辑弹层的右栏「连接」和页头 ← → 的顺序(方案「节点编辑弹层」):都从画布上的连线推出来,不另存。
  * - 连接按这个节点的端口分组,一条线一行;点一行跳到那个节点的弹层。
- * - 空着的口给出「接入」:节拍的触发口新建一张选择卡,选项口挑一镜去。
- * - ← → 在同一种节点之间切换:节拍按主轴顺序,出口 / 入口按画布上的顺序,引用的设定、变量按引用层顺序;选择和本镜属性不切换。
+ * - 空着的口给出「接入」:节拍的触发口新建一张选择卡,选项口挑一镜去,画面口(首帧、尾帧、参考图)弹出和画布上一样的接入菜单。
+ * - ← → 在同一种节点之间切换:节拍按主轴顺序,出口 / 入口按画布上的顺序,引用的设定、变量按引用层顺序,
+ *   图片节点按画面带再草稿的顺序;选择和本镜属性不切换。
  */
-import { sameNode, splitPortId, type CanvasEdge, type EditorId, type NodeRef, type ShotCanvas } from "@actiwave/canvas-model";
-import { varKeyOf, type Shot } from "@actiwave/dsl";
+import { sameNode, splitPortId, type CanvasEdge, type EditorId, type ImagePortRef, type NodeRef, type ShotCanvas, type ShotDoc } from "@actiwave/canvas-model";
+import { varKeyOf, type Shot, type ShotBoard } from "@actiwave/dsl";
 
 export type ConnAdd =
   /** 节拍的触发口空着:新建一张接在这一拍后面的选择卡 */
   | { kind: "newChoice"; beat: string }
   /** 选项口空着:挑一镜作为去向 */
-  | { kind: "pickShot"; choice: string; option: string };
+  | { kind: "pickShot"; choice: string; option: string }
+  /** 画面口还能再接:弹出接入菜单(上传、素材库、AI 生成、设定图) */
+  | { kind: "imagePort"; port: ImagePortRef };
+
+/** 连接栏和称呼要用到的名字,以及哪些画面口还能接 */
+export interface ConnContext {
+  entityName?: (id: string) => string | undefined;
+  /** 文件图片节点在素材库里的名字 */
+  imageName?: (nodeId: string) => string | undefined;
+  /** 这个画面口还能接(口亮着、没满);缺省 = 都不给「接入」 */
+  canAddImage?: (port: ImagePortRef) => boolean;
+}
 
 export interface ConnRow {
   key: string;
@@ -31,14 +43,20 @@ export interface ConnGroup {
   add?: ConnAdd;
 }
 
-/** 这个节点用哪种编辑器;画布上没有编辑器的节点返回 null */
-export function editorOf(ref: NodeRef, shotId: string): EditorId | null {
+const boardOf = (shot: Shot): ShotBoard | undefined => ("board" in shot ? (shot as ShotDoc).board : undefined);
+
+/** 这个节点用哪种编辑器;画布上没有编辑器的节点(视频节点在后面一期)返回 null */
+export function editorOf(ref: NodeRef, shot: Shot): EditorId | null {
   switch (ref.kind) {
     case "beat": return "beat";
     case "choice": return "choice";
-    case "shot": return ref.id === shotId ? "shotProps" : "portal";
+    case "shot": return ref.id === shot.id ? "shotProps" : "portal";
     case "entity": return "entityRef";
     case "variable": return "variableRef";
+    case "image": {
+      const node = boardOf(shot)?.nodes.find((n) => n.id === ref.id);
+      return node?.kind === "imageAi" ? "imageAi" : node?.kind === "image" ? "imageFile" : null;
+    }
     default: return null;
   }
 }
@@ -58,7 +76,7 @@ export function variableLabel(id: string, entityName?: (id: string) => string | 
 }
 
 /** 节点在弹层里的称呼 */
-export function nodeLabel(ref: NodeRef, shot: Shot, canvas: ShotCanvas, entityName?: (id: string) => string | undefined): string {
+export function nodeLabel(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx: ConnContext = {}): string {
   switch (ref.kind) {
     case "beat": {
       const i = shot.beats.findIndex((b) => b.id === ref.id);
@@ -70,7 +88,13 @@ export function nodeLabel(ref: NodeRef, shot: Shot, canvas: ShotCanvas, entityNa
       return text ? `选择 · ${text}` : "选择";
     }
     case "variable":
-      return variableLabel(ref.id, entityName);
+      return variableLabel(ref.id, ctx.entityName);
+    case "image": {
+      const label = canvas.nodes.find((n) => sameNode(n.ref, ref))?.label;
+      const node = boardOf(shot)?.nodes.find((n) => n.id === ref.id);
+      if (node?.kind === "image") return ctx.imageName?.(ref.id) ?? label ?? "图片";
+      return label && label !== "AI 图" ? `AI 图 · ${label}` : "AI 图";
+    }
     case "shot":
       if (ref.id === shot.id) return "本镜";
       return canvas.nodes.find((n) => sameNode(n.ref, ref))?.label ?? ref.id;
@@ -82,11 +106,26 @@ export function nodeLabel(ref: NodeRef, shot: Shot, canvas: ShotCanvas, entityNa
 const touches = (e: CanvasEdge, ref: NodeRef, side: "from" | "to", port?: string) =>
   sameNode(e[side].node, ref) && (port === undefined || splitPortId(e[side].port).port === port);
 
-export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, entityName?: (id: string) => string | undefined): ConnGroup[] {
-  const label = (r: NodeRef) => nodeLabel(r, shot, canvas, entityName);
+const IMAGE_PORT_GROUP: Record<"first" | "last" | "refs", { title: string; empty: string }> = {
+  first: { title: "首帧 · 这一拍从这张图开始", empty: "没接首帧" },
+  last: { title: "尾帧 · 这一拍落在这张图", empty: "没接尾帧" },
+  refs: { title: "参考图 · 出视频时参考", empty: "没接参考图" },
+};
+const TARGET_PORT_NOTE: Record<string, string> = { first: "首帧", last: "尾帧", refs: "参考图" };
+
+export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx: ConnContext = {}): ConnGroup[] {
+  const label = (r: NodeRef) => nodeLabel(r, shot, canvas, ctx);
   const row = (e: CanvasEdge, side: "from" | "to", note?: string): ConnRow => {
     const target = e[side].node;
     return { key: e.id, text: label(target), target, ...(note ? { note } : {}) };
+  };
+  const hasBoard = boardOf(shot) !== undefined;
+  /** 接到画面口的线:自动接上的标「自动」 */
+  const imageRow = (e: CanvasEdge): ConnRow => row(e, "from", e.style === "auto" ? "自动" : undefined);
+  /** 从一张图出去的线:接到哪一拍的哪个口,或者哪个 AI 图片节点的参考口 */
+  const outRow = (e: CanvasEdge): ConnRow => {
+    const port = splitPortId(e.to.port).port;
+    return { key: e.id, text: label(e.to.node), target: e.to.node, note: e.to.node.kind === "image" ? "当参考图" : (TARGET_PORT_NOTE[port] ?? port) };
   };
   const edges = canvas.edges;
   switch (ref.kind) {
@@ -96,6 +135,13 @@ export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, enti
       if (index === 0) {
         const rows = edges.filter((e) => touches(e, ref, "to", "entry")).map((e) => row(e, "from"));
         if (rows.length) groups.push({ key: "entry", title: "入口 · 从这些分镜过来", rows });
+      }
+      if (hasBoard) {
+        for (const port of ["first", "last", "refs"] as const) {
+          const rows = edges.filter((e) => touches(e, ref, "to", port)).map(imageRow);
+          const target: ImagePortRef = { beat: ref.id, port };
+          groups.push({ key: `image:${port}`, title: IMAGE_PORT_GROUP[port].title, rows, empty: IMAGE_PORT_GROUP[port].empty, ...(ctx.canAddImage?.(target) ? { add: { kind: "imagePort", port: target } } : {}) });
+        }
       }
       const trigger = edges.filter((e) => touches(e, ref, "from", "trigger")).map((e) => row(e, "to"));
       groups.push({ key: "trigger", title: "触发 · 播完弹出", rows: trigger, empty: "这一拍播完不弹选择", ...(trigger.length ? {} : { add: { kind: "newChoice", beat: ref.id } }) });
@@ -151,8 +197,24 @@ export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, enti
       if (out.length) groups.push({ key: "out", title: "那一镜来本镜", rows: out });
       return groups;
     }
-    case "entity":
-      return [{ key: "setting", title: "本镜里出现在", rows: edges.filter((e) => touches(e, ref, "from", "setting")).map((e) => row(e, "to")), empty: "本镜里没有用到" }];
+    case "entity": {
+      const groups: ConnGroup[] = [{ key: "setting", title: "本镜里出现在", rows: edges.filter((e) => touches(e, ref, "from", "setting")).map((e) => row(e, "to")), empty: "本镜里没有用到" }];
+      const out = edges.filter((e) => touches(e, ref, "from", "portrait")).map(outRow);
+      if (out.length) groups.push({ key: "portrait", title: "设定图 · 接到", rows: out });
+      return groups;
+    }
+    case "image": {
+      const node = boardOf(shot)?.nodes.find((n) => n.id === ref.id);
+      if (!node) return [];
+      const groups: ConnGroup[] = [];
+      if (node.kind === "imageAi") {
+        const rows = edges.filter((e) => touches(e, ref, "to", "refs")).map(imageRow);
+        const target: ImagePortRef = { node: ref.id, port: "refs" };
+        groups.push({ key: "refs", title: "参考图 · 出这张图时参考", rows, empty: "没接参考图", ...(ctx.canAddImage?.(target) ? { add: { kind: "imagePort", port: target } } : {}) });
+      }
+      groups.push({ key: "image", title: "画面 · 接到", rows: edges.filter((e) => touches(e, ref, "from", "image")).map(outRow), empty: "还没接到哪里，是一张草稿" });
+      return groups;
+    }
     case "variable": {
       const rows = edges.filter((e) => touches(e, ref, "to", "write")).map((e) => {
         const option = splitPortId(e.from.port).option;
@@ -184,6 +246,11 @@ export function siblingsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas): NodeRe
     case "entity":
     case "variable":
       return canvas.nodes.filter((n) => n.ref.kind === ref.kind).sort((a, b) => a.order - b.order).map((n) => n.ref);
+    case "image": {
+      // 画面带(按拍和口的顺序)在前,草稿在后
+      const rank = (band: string) => (band === "image" ? 0 : 1);
+      return canvas.nodes.filter((n) => n.ref.kind === "image").sort((a, b) => rank(a.band) - rank(b.band) || a.order - b.order).map((n) => n.ref);
+    }
     default:
       return [];
   }

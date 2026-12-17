@@ -15,7 +15,9 @@ import {
   opScope,
   setOp,
   type NodeRef,
+  type ImagePortRef,
   type OpTarget,
+  type PromptContext,
   type SessionConflict,
   type ShotIssue,
   type ShotOp,
@@ -25,6 +27,7 @@ import { MentionInput, MentionTextarea } from "@/components/mention-field";
 import { langName } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
 import type { BeatMedia } from "./beat-media";
+import type { BoardImages, CodexCard } from "./board-images";
 import type { VoiceJobs } from "./use-voice-jobs";
 
 export interface EditorEnv {
@@ -50,6 +53,14 @@ export interface EditorEnv {
   /** 跳到另一个节点的弹层(出现「‹ 返回」) */
   open: (ref: NodeRef) => void;
   media: ReadonlyMap<string, BeatMedia>;
+  /** 画布板:图从哪来、设定卡、拼提示词要的上下文、哪些画面口还能接 */
+  board: {
+    images: BoardImages;
+    codex: readonly CodexCard[];
+    promptCtx: PromptContext;
+    imageName: (nodeId: string) => string | undefined;
+    canAddImage: (port: ImagePortRef) => boolean;
+  };
   voice: VoiceJobs;
   /** 当前剧情线(结局信息的关键选择候选看这条线) */
   storyline: string;
