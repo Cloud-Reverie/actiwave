@@ -181,7 +181,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "店内暖黄与冷蓝雨夜对切,雨丝逆光",
           dialogue: [
-            { speaker: "旁白", text: "台风「白鹭」过境的深夜,城南老街只剩一盏灯还亮着。灯火便利店,开了二十年,台风夜也不打烊。" },
+            { id: "l_rs_1", speaker: "旁白", text: "台风「白鹭」过境的深夜,城南老街只剩一盏灯还亮着。灯火便利店,开了二十年,台风夜也不打烊。" },
           ],
           sfx: "大雨,风撼卷帘门,远处广告牌呻吟",
         },
@@ -193,8 +193,8 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "冷柜蓝光与煮锅暖雾交叠",
           dialogue: [
-            { speaker: "老周", text: "台风夜,关东煮半价。" },
-            { speaker: "江声", text: "……那就来一碗。" },
+            { id: "l_rs_2", speaker: "老周", text: "台风夜,关东煮半价。" },
+            { id: "l_rs_3", speaker: "江声", text: "……那就来一碗。" },
           ],
           sfx: "风铃,关东煮咕嘟,雨声隔着玻璃",
         },
@@ -206,7 +206,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "移",
           lighting: "收音机指示灯的微红,窗外雨幕流动",
           dialogue: [
-            { speaker: "旁白", text: "凌晨两点,店里坐着三个睡不着的人:一个要走的,一个不敢睡的,和一个二十年没关过灯的。" },
+            { id: "l_rs_4", speaker: "旁白", text: "凌晨两点,店里坐着三个睡不着的人:一个要走的,一个不敢睡的,和一个二十年没关过灯的。" },
           ],
           sfx: "收音机电流声,雨声,汤面热气声",
         },
@@ -228,7 +228,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "冷白灯管,隧道口深黑",
           dialogue: [
-            { speaker: "旁白", text: "23:47,开往省城的末班车。琴盒的背带磨破了他的肩——这座城市欠他的,和他欠这座城市的,好像刚好抵消。" },
+            { id: "l_rs_5", speaker: "旁白", text: "23:47,开往省城的末班车。琴盒的背带磨破了他的肩——这座城市欠他的,和他欠这座城市的,好像刚好抵消。" },
           ],
           sfx: "灯管电流声,隧道深处的风",
         },
@@ -241,8 +241,8 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMoveNote: "跟车灯方向轻晃,落在他按住琴盒提手的手上",
           lighting: "车灯暖白扫过脸,明暗交替",
           dialogue: [
-            { speaker: "车站广播", text: "开往省城方向的末班车即将发车,请旅客尽快上车。" },
-            { speaker: "旁白", text: "三十秒。他想起便利店那碗没喝完的汤,和老周说的——雨总会停。" },
+            { id: "l_rs_6", speaker: "车站广播", text: "开往省城方向的末班车即将发车,请旅客尽快上车。" },
+            { id: "l_rs_7", speaker: "旁白", text: "三十秒。他想起便利店那碗没喝完的汤,和老周说的——雨总会停。" },
           ],
           sfx: "进站风压,车门提示音,雨声从出入口灌进来",
         },
@@ -282,7 +282,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "城市灯火冷调,天台一盏顶灯",
           dialogue: [
-            { speaker: "旁白", text: "凌晨三点,抢救室的灯灭了一盏。三床的老人走了。临终前,他把一枚怀表塞进她手心:帮我交给我女儿,她叫小雨。" },
+            { id: "l_rs_8", speaker: "旁白", text: "凌晨三点,抢救室的灯灭了一盏。三床的老人走了。临终前,他把一枚怀表塞进她手心:帮我交给我女儿,她叫小雨。" },
           ],
           sfx: "雨声渐小,远处救护车由近及远",
         },
@@ -294,8 +294,8 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "天台灯下,纸面惨白",
           dialogue: [
-            { speaker: "沈可", text: "如果当时……先推肾上腺素,是不是就不一样。" },
-            { speaker: "旁白", text: "带教老师说过:写下去,是医生的职责;不写,也不会有人知道。可她自己知道。" },
+            { id: "l_rs_9", speaker: "沈可", text: "如果当时……先推肾上腺素,是不是就不一样。" },
+            { id: "l_rs_10", speaker: "旁白", text: "带教老师说过:写下去,是医生的职责;不写,也不会有人知道。可她自己知道。" },
           ],
           sfx: "笔帽按开的轻响,风",
         },
@@ -335,8 +335,8 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "摇",
           lighting: "雨后清晨柔光,水洼反光",
           dialogue: [
-            { speaker: "老周", text: "雨停了。" },
-            { speaker: "江声", text: "嗯。再拉最后一遍——这一遍,不算最后。" },
+            { id: "l_rs_11", speaker: "老周", text: "雨停了。" },
+            { id: "l_rs_12", speaker: "江声", text: "嗯。再拉最后一遍——这一遍,不算最后。" },
           ],
           sfx: "大提琴声,清晨鸟鸣,公交进站",
         },
@@ -348,7 +348,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "晨光穿过水汽",
           dialogue: [
-            { speaker: "旁白", text: "没有掌声,只有早班公交和店里那只猫。但这是他来澜城五年,第一次觉得自己属于这里。三个月后,便利店门口多了一张手写的演出海报——每周日清晨,雨或晴。" },
+            { id: "l_rs_13", speaker: "旁白", text: "没有掌声,只有早班公交和店里那只猫。但这是他来澜城五年,第一次觉得自己属于这里。三个月后,便利店门口多了一张手写的演出海报——每周日清晨,雨或晴。" },
           ],
           sfx: "琴声与收音机混在一起,晨风",
         },
@@ -368,7 +368,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "隧道灯扫过脸,明明灭灭",
           dialogue: [
-            { speaker: "旁白", text: "列车驶出澜城的时候,雨还没停。三年后,他在省城的录音棚里有了自己的谱架和一把好琴——只是再没在清晨拉过琴。" },
+            { id: "l_rs_14", speaker: "旁白", text: "列车驶出澜城的时候,雨还没停。三年后,他在省城的录音棚里有了自己的谱架和一把好琴——只是再没在清晨拉过琴。" },
           ],
           sfx: "车轮与轨道,隧道风",
         },
@@ -380,7 +380,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "录音棚暖光与老街冷清对切",
           dialogue: [
-            { speaker: "江声", text: "帮我点一首歌,送给一家便利店。……它叫灯火。" },
+            { id: "l_rs_15", speaker: "江声", text: "帮我点一首歌,送给一家便利店。……它叫灯火。" },
           ],
           sfx: "电话忙音,招牌落地的闷响",
         },
@@ -401,7 +401,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "清晨第一缕阳光斜进走廊",
           dialogue: [
-            { speaker: "旁白", text: "她写到了凌晨五点,一个字都没有省。停诊一周,全科会上她念完了那七分钟。没有人鼓掌,也没有人指责。" },
+            { id: "l_rs_16", speaker: "旁白", text: "她写到了凌晨五点,一个字都没有省。停诊一周,全科会上她念完了那七分钟。没有人鼓掌,也没有人指责。" },
           ],
           sfx: "医院晨间广播,走廊脚步声",
         },
@@ -413,7 +413,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "大厅天光,尘埃浮金",
           dialogue: [
-            { speaker: "旁白", text: "家属说:谢谢你说实话——这是我爸教我的最后一件事。怀表修好了,这一次,它继续走。" },
+            { id: "l_rs_17", speaker: "旁白", text: "家属说:谢谢你说实话——这是我爸教我的最后一件事。怀表修好了,这一次,它继续走。" },
           ],
           sfx: "挂钟走针,大厅人声渐起",
         },
@@ -433,7 +433,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "推",
           lighting: "更衣室顶灯冷白",
           dialogue: [
-            { speaker: "旁白", text: "那一栏空白后来由上级补了签名。规培结业那天她递了辞职信,理由栏写着:个人原因。只有她自己知道,那个夜里笔尖悬了多久。" },
+            { id: "l_rs_18", speaker: "旁白", text: "那一栏空白后来由上级补了签名。规培结业那天她递了辞职信,理由栏写着:个人原因。只有她自己知道,那个夜里笔尖悬了多久。" },
           ],
           sfx: "柜门合上,走廊广播模糊",
         },
@@ -445,7 +445,7 @@ export const RAINSTOP_PROJECT = Project.parse({
           cameraMove: "固定",
           lighting: "黄昏路灯初亮",
           dialogue: [
-            { speaker: "旁白", text: "怀表留在了柜子里。信里只装着一张便利店的收据,和一句话:对不起,还有——雨总会停的。" },
+            { id: "l_rs_19", speaker: "旁白", text: "怀表留在了柜子里。信里只装着一张便利店的收据,和一句话:对不起,还有——雨总会停的。" },
           ],
           sfx: "信纸入筒,晚风",
         },

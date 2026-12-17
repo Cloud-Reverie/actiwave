@@ -63,17 +63,19 @@ it('图保存失败不留幽灵历史,过期请求不增加历史行',async()=>{
   const outcomes=await Promise.all([call('PUT','/graph',{graph,baseVersion:1}),call('PUT','/graph',{graph,baseVersion:1})]);
   expect(outcomes.map(r=>r.statusCode).sort()).toEqual([200,409]);expect(await db.select().from(cProjectHistory)).toHaveLength(1);
 });
-it('两条剧情流并发删除至少保留一条;旧分镜GET只读,显式迁移可重跑',async()=>{
+it('两条剧情流并发删除至少保留一条;读不过严格校验的分镜GET报错且不改数据,显式迁移不碰分镜',async()=>{
   const a=(await call('POST','/storylines',{title:'a'})).json(),b=(await call('POST','/storylines',{title:'b'})).json();
   const deletes=await Promise.all([call('DELETE',`/storylines/${a.slug}`),call('DELETE',`/storylines/${b.slug}`)]);
   expect(deletes.map(r=>r.statusCode).sort()).toEqual([200,400]);expect(await db.select().from(cStoryboardMaps)).toHaveLength(1);
   const shot=(await call('POST','/shots',{title:'legacy'})).json();
   const legacy={id:shot.id,intent:'legacy',beats:[{kind:'narration',text:'old narration'}]};
   await db.update(cShots).set({doc:legacy}).where(eq(cShots.slug,shot.id));
-  expect((await call('GET',`/shots/${shot.id}`)).statusCode).toBe(200);
+  // 旧版分镜只由一次性内容迁移转换(ADR-079,见 content-migration.integration.test.ts);读取时不再兜底重建
+  const read=await call('GET',`/shots/${shot.id}`);
+  expect(read.statusCode).toBe(422);expect(read.json().message).toContain('没有做任何改动');
   expect((await db.select().from(cShots))[0]!.doc).toEqual(legacy);
   for(let i=0;i<2;i++)expect((await call('POST','/migrate-content')).statusCode).toBe(200);
-  expect((await db.select().from(cShots))[0]!.revision).toBe(2);
+  expect((await db.select().from(cShots))[0]).toMatchObject({doc:legacy,revision:1});
 });
 
 it('主角编排新线与绑定一起提交;后续候选校验失败整笔回滚',async()=>{

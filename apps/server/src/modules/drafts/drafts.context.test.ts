@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { Beat, ChoiceCard, VariableDecl } from "@actiwave/dsl";
+import { BeatInput, ChoiceCard, VariableDecl } from "@actiwave/dsl";
 import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
 import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
   title,
-  beats: beats.map((b) => Beat.parse(b)),
+  beats: beats.map((b) => BeatInput.parse(b)).map((b, i) => ({ ...b, id: b.id ?? `b${i}` })),
   choices: choices.map((c) => ChoiceCard.parse(c)),
   effects: [],
   ...extra,
@@ -50,7 +50,7 @@ const bundle = (): PlayBundle => ({
       "deck",
       "甲板夜谈",
       [
-        { id: "b1", description: "@ent_nemo 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] },
+        { id: "b1", description: "@ent_nemo 站在 @甲板 上", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你愿意留下吗?" }] },
         { id: "b2", description: "海浪拍打船身" },
         { id: "b3", description: "船长的烟斗熄了" },
       ],

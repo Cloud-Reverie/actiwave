@@ -32,7 +32,7 @@ import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cLlmModels, cLlmProviders, cLlmRoutes, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
+import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef, snapVideoDuration, videoCapabilitiesOf, videoModelLabel, type VideoCapabilities } from "@actiwave/generation";
@@ -56,7 +56,7 @@ import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type Backdr
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
 export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
-import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
+import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, readWallShot, videoDurationOf } from "./frame-wall";
 import { readChapters } from "../projects/chapters";
 import { schedulePosters } from "./video-poster";
 
@@ -424,12 +424,15 @@ export class AssetsService implements OnModuleInit {
   }
 
   /** 首帧墙(整改计划 1.2):全部分镜的拍(按分镜创建顺序),带提示词与最新首帧/视频任务 */
-  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[] }> {
+  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> {
     await this.assertOwnedProject(user, projectId);
-    const shots = (
+    const reads = (
       await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
         .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt)
-    ).flatMap((r) => parseWallShot(r) ?? []);
+    ).map((r) => readWallShot(r));
+    const shots = reads.flatMap((r) => (r.ok ? [r.wall] : []));
+    // 读不过校验的分镜不改、不跳过不提:列出来,墙上显示,创作者能看到哪一镜有问题
+    const unreadable = reads.flatMap((r) => (r.ok ? [] : [{ shotId: r.slug, shotTitle: r.title, at: r.at }]));
     const rows = await hydrateAssetFiles(db, await db.select().from(cAssets)
       .where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai"), inArray(cAssets.kind, ["image", "video"]),
         sql`${cAssets.provenance} ? 'beatId'`))
@@ -446,7 +449,6 @@ export class AssetsService implements OnModuleInit {
     const items: FrameWallItem[] = [];
     for (const { slug, title, shot } of shots) {
       shot.beats.forEach((beat, beatIndex) => {
-        if (!beat.id) return; // 从未保存过的旧拍没有 id,无法按拍追踪任务;在分镜页保存一次即补齐
         const hit = latest.get(beatKey(slug, beat.id));
         items.push({
           shotId: slug,
@@ -465,7 +467,7 @@ export class AssetsService implements OnModuleInit {
         });
       });
     }
-    return { items };
+    return { items, unreadable };
   }
 
   /**
@@ -498,7 +500,7 @@ export class AssetsService implements OnModuleInit {
     const shots = new Map((
       await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
         .where(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds)))
-    ).flatMap((r) => { const w = parseWallShot(r); return w ? [[w.slug, w] as const] : []; }));
+    ).map((r) => { const w = parseWallShot(r); return [w.slug, w] as const; }));
     const codexDocs = input.kind === "frame"
       ? (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((r) => r.doc)
       : [];
@@ -647,7 +649,7 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, status: "pending" };
   }
 
-  /** 某一拍的景别;分镜或拍不存在、旧结构 doc 时返回 undefined */
+  /** 某一拍的景别;分镜或拍不存在时返回 undefined(分镜读不过校验时明确报错) */
   private async beatShotSize(projectId: string, shotId: string, beatId: string) {
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
@@ -739,8 +741,8 @@ export class AssetsService implements OnModuleInit {
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    const ws = row ? parseWallShot(row) : null;
-    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    if (!row) throw new NotFoundException("分镜不存在");
+    const ws = parseWallShot(row);
     const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
     const voiceOf = new Map(cards.flatMap((c) => {
@@ -799,8 +801,8 @@ export class AssetsService implements OnModuleInit {
     await this.assertOwnedProject(user, projectId);
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    const ws = row ? parseWallShot(row) : null;
-    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    if (!row) throw new NotFoundException("分镜不存在");
+    const ws = parseWallShot(row);
     const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
     const seen = new Set<number>();
@@ -910,7 +912,7 @@ export class AssetsService implements OnModuleInit {
 
   private async backdropShots(where: SQL) {
     return (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(where))
-      .flatMap((r) => { const ws = parseWallShot(r); return ws ? [ws.shot] : []; });
+      .map((r) => parseWallShot(r).shot);
   }
 
   private async backdropCodex(projectId: string) {

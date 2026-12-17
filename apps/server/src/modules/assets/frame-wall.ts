@@ -1,6 +1,7 @@
 /**
  * 首帧墙与批量受理(整改计划 1.2,ADR-054)的纯函数部分:不碰数据库,便于单测。
  */
+import { UnprocessableEntityException } from "@nestjs/common";
 import { snapVideoDuration, type VideoCapabilities } from "@actiwave/generation";
 import { EntityCard, Shot, characterRefOf, extractMentions, type AssetRef, type Beat } from "@actiwave/dsl";
 
@@ -10,10 +11,21 @@ export interface WallShot {
   shot: Shot;
 }
 
-/** 分镜 doc → 可用于首帧墙的分镜;旧结构或损坏的 doc 返回 null(在分镜页保存一次即迁移) */
-export function parseWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShot | null {
+/** 严格读取一条分镜的结果:读不过时只带出错位置(不带内容),由首帧墙列出来 */
+export type WallShotRead = { ok: true; wall: WallShot } | { ok: false; slug: string; title: string | null; at: string };
+
+export function readWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShotRead {
   const parsed = Shot.safeParse(row.doc);
-  return parsed.success ? { slug: row.slug, title: row.title, shot: parsed.data } : null;
+  if (parsed.success) return { ok: true, wall: { slug: row.slug, title: row.title, shot: parsed.data } };
+  const at = parsed.error.issues.slice(0, 3).map((i) => i.path.join(".") || "(根)").join("、");
+  return { ok: false, slug: row.slug, title: row.title, at };
+}
+
+/** 严格读取:读不过就明确报错,不改数据(读取时不再重建旧结构,改形状一律走一次性内容迁移) */
+export function parseWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShot {
+  const read = readWallShot(row);
+  if (read.ok) return read.wall;
+  throw new UnprocessableEntityException(`分镜「${row.slug}」的内容读不过校验(${read.at}),没有做任何改动;请联系管理员处理`);
 }
 
 /** 本拍 @ 到的实体标记(描述、说话人、台词),按出现顺序 */

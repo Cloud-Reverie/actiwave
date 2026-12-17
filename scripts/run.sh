@@ -215,8 +215,8 @@ do_start_docker() {
   docker compose -f "$LOCAL_COMPOSE" build --quiet
   echo "… 启动容器"
   docker compose -f "$LOCAL_COMPOSE" up -d >/dev/null
-  echo "… 迁移 + seed(幂等;管理员 admin/admin12345,仅本地栈)"
-  docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/migrate.mjs 2>/dev/null | sed 's/^/    /'
+  echo "… 迁移(SQL + 内容迁移并开放)+ seed(幂等;管理员 admin/admin12345,仅本地栈)"
+  docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/migrate.mjs --content 2>/dev/null | sed 's/^/    /'
   docker compose -f "$LOCAL_COMPOSE" run --rm --no-deps server node scripts/seed.mjs 2>/dev/null | sed 's/^/    /'
   if wait_http http://localhost:8080/api/health "nginx→server→postgres 链路(:8080)"; then
     echo "✓ 本地 docker 栈就绪:"

@@ -63,7 +63,7 @@ const script = () => ({
     {
       id: "deck",
       title: "甲板夜谈",
-      beats: [{ id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] }],
+      beats: [{ id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你愿意留下吗?" }] }],
       choices: [
         {
           anchorBeat: "b1",

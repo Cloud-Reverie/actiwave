@@ -2,11 +2,13 @@
  * 幂等 seed:三个 RBAC 角色 + 管理员(生产用 SEED_ADMIN_* 环境变量)
  * + 演示作品《雾都疑云》(首个管理员名下,结构完整的最小可玩剧本,线上调试用)。
  * 导入编译产物 dist/(生产镜像无 tsx),本地跑前先 pnpm --filter @actiwave/server build。
+ * 只写角色、用户和演示作品;演示作品要等内容迁移完成之后才建(见 seedDemoProject)。
  */
 import { hash } from "@node-rs/argon2";
 import { and, eq } from "drizzle-orm";
 import dbModule from "../dist/infra/db/client.js";
 import * as schema from "@actiwave/db";
+import { describeContentGate, readContentGate } from "@actiwave/db/content-gate";
 import { DEMO_PROJECT } from "./demo-project.mjs";
 
 const { db, postgresClient } = dbModule;
@@ -74,8 +76,17 @@ async function main() {
   await postgresClient.end();
 }
 
-/** 演示作品《雾都疑云》:不存在才建(幂等,不回写用户的修改);三层内容一次入库 */
+/**
+ * 演示作品《雾都疑云》:不存在才建(幂等,不回写用户的修改);三层内容一次入库。
+ * 有内容迁移还没跑时不建(ADR-079):生产上 seed 在停服之前跑,那时分镜表还是旧结构,
+ * 按新结构写进去会失败、拦下整次部署;迁移完成后的下一次 seed 再建。
+ */
 async function seedDemoProject(ownerId) {
+  const gate = await readContentGate(postgresClient);
+  if (gate.state === "pending" || gate.state === "unknown") {
+    console.log(`[seed] 先不建演示作品:${describeContentGate(gate)}`);
+    return;
+  }
   const existing = await db
     .select({ id: cProjects.id })
     .from(cProjects)

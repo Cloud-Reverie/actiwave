@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Project, readLanguages, remapL10nKey, validateProject } from '@actiwave/dsl';
-import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
+import { newId, PUBLICATION_SOURCE_FORMAT, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
@@ -139,7 +139,7 @@ export class WorksService {
       if (sourceVersion > src.publishedVersion) throw new NotFoundException('指定源版本不存在');
       const [version] = await tx.select().from(cProjectVersions).where(and(eq(cProjectVersions.projectId, workId), eq(cProjectVersions.version, sourceVersion)));
       const source = version?.sourceSnapshot;
-      if (!source || source.formatVersion !== 1 || !version.fileManifest) throw new ConflictException('该版本没有可编辑源快照,作者重新发布后可改编');
+      if (!source || source.formatVersion !== PUBLICATION_SOURCE_FORMAT || !version.fileManifest) throw new ConflictException('该版本没有可编辑源快照,作者重新发布后可改编');
       const [author] = await tx.select({ nickname: users.nickname }).from(users).where(eq(users.id, src.ownerId));
       const assets = new Map(source.assets.map(a => [a.id, newId()]));
       const transform = remixIdentifiers(source, assets), projectId = newId();

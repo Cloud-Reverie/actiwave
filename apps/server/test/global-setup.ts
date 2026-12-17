@@ -6,6 +6,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { testAdminUrl } from './database-safety';
+import { runContentMigrations } from '../src/content-migration';
 
 export default async function setup() {
   // 校验在连接之前完成;随机库由当前进程独占,无需 DROP 任何已存在的库。
@@ -37,6 +38,8 @@ export default async function setup() {
     await migrate(drizzle(client), {
       migrationsFolder: join(import.meta.dirname, '../../../packages/db/drizzle'),
     });
+    // 和 db:migrate 一样:SQL 迁移之后跑内容迁移并写开放标记(ADR-079),否则 server 只回「正在升级」
+    await runContentMigrations(client, { open: true });
     await client.end();
     client = undefined;
     return cleanup;

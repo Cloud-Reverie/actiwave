@@ -17,9 +17,10 @@ $C logs server 2>&1 | grep -E '"level":[45]0'        # warn 及以上（锁定�
 
 ## 健康检查
 
-- `GET /api/health`：进程存活。
-- `GET /api/health/deep`：Postgres、pg-boss、存储卷读写删探针，任一失败返回 503。
+- `GET /api/health`：进程存活。回答里的 `opened` 是内容迁移闸门开没开（ADR-079）。
+- `GET /api/health/deep`：Postgres、pg-boss、存储卷读写删探针，任一失败返回 503。同样带 `opened`。
 - 管理端 `/admin/monitor`：server / web / agent / builder 心跳、主机资源、备份状态，每分钟刷新。
+- 健康检查都通过、其余接口却一律 503 `{"code":"upgrading"}`：内容迁移没跑完或者还没写开放标记，agent 和导出服务这时也不领任务（心跳表 `state` 是 `waiting`）。查完成记录：`select id, completed_at, opened_at from content_migrations;`。正常上线时由部署切换脚本写开放标记；不要手动写，先按运维文档查切换停在哪一步。
 
 ## 数据库
 

@@ -89,7 +89,7 @@ describe("拍级视频 prompt(ADR-026)e2e", () => {
             shotSize: "特写",
             cameraMove: "推",
             lighting: "路灯昏黄,逆光",
-            dialogue: [{ speaker: "林探长", text: "案子不说谎。" }],
+            dialogue: [{ id: "line_t1", speaker: "林探长", text: "案子不说谎。" }],
             sfx: "心跳声",
           },
         ],

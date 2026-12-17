@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import type {
   CastSaveInput,
@@ -26,7 +27,7 @@ import type {
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
-  EntityCard, Graph, Project as ProjectT, Shot,
+  EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
   chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
   MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
@@ -34,6 +35,7 @@ import {
 } from "@actiwave/dsl";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
+import { bundleBeat } from "./bundle-beat";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia, PlayerAsset } from "@actiwave/api";
 import type {
@@ -45,7 +47,7 @@ import { posterUrls, schedulePosters } from "../assets/video-poster";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
-import { cAssets, cBlobs, cProjects, cProjectVersions, type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
+import { cAssets, cBlobs, cProjects, cProjectVersions, PUBLICATION_SOURCE_FORMAT, type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { repeatableRead } from "../../infra/db/transactions";
@@ -117,87 +119,22 @@ export class ProjectsService {
   }
 
   /**
-   * 旧 beat 判别联合 → 拍平分镜表行(ADR-018 懒迁移;不做向前兼容,读到旧结构即转换)。
-   * 规则:shot→行;line/narration 并入前行 dialogue(speaker=角色 slug/旁白);sfx 并入前行;
-   * choice 选项效果并入 Shot.effects(玩法数据不丢,语义从"选择时"提前为"进场时");
-   * bgm→Shot.bgm;bg/sprite/wait 丢弃;scene/characters 转首行 @ 前缀。
+   * 严格读取一条分镜:读不过校验就明确报错,不改数据(读取时不再重建旧结构;改形状一律走一次性内容迁移,
+   * 见 content-migration/)。报错只带分镜 slug 和出错位置,不带内容。
    */
-  private migrateShotDoc(raw: unknown, nameOf: Map<string, string>): Shot {
-    const direct = Shot.safeParse(raw);
-    if (direct.success) return direct.data;
-    const legacy = raw as {
-      id: string; title?: string; intent?: string; scene?: string; characters?: string[];
-      effects?: Shot["effects"]; beats?: Array<Record<string, unknown>>;
-    };
-    const emptyRow = (): Beat => ({ durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
-    const rows: Beat[] = [];
-    const effects: Shot["effects"] = [...(legacy.effects ?? [])];
-    let bgm: Shot["bgm"];
-    const last = () => rows[rows.length - 1] ?? (rows.push(emptyRow()), rows[0]!);
-    for (const b of legacy.beats ?? []) {
-      switch (b.kind) {
-        case "shot":
-          rows.push({ ...emptyRow(), description: String(b.prompt ?? ""), durationMs: Number(b.durationMs) > 0 ? Number(b.durationMs) : 2000 });
-          break;
-        case "line": {
-          const who = String(b.character ?? "");
-          last().dialogue.push({ speaker: nameOf.get(who) ?? who, text: String(b.text ?? "") });
-          break;
-        }
-        case "narration":
-          last().dialogue.push({ speaker: "旁白", text: String(b.text ?? "") });
-          break;
-        case "sfx": {
-          const row = last();
-          const prompt = String(b.prompt ?? "").trim();
-          row.sfx = row.sfx ? `${row.sfx};${prompt}` : prompt;
-          break;
-        }
-        case "bgm":
-          bgm = { prompt: (b.prompt as string | undefined) ?? undefined };
-          break;
-        default:
-          break; // choice:选项效果互斥,并入进场会全部生效(语义错)→ 丢弃;bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,同弃
-      }
-    }
-    if (rows.length === 0) rows.push(emptyRow());
-    const sceneRefs = [legacy.scene, ...(legacy.characters ?? [])]
-      .filter((x): x is string => Boolean(x))
-      .map((x) => `@${nameOf.get(x) ?? x}`) // @ 用实体名(手写/生成语境);slug 兜底
-      .join(" ");
-    if (sceneRefs) {
-      const head = rows[0]!;
-      head.description = head.description ? `${sceneRefs} ${head.description}` : sceneRefs;
-    }
-    return Shot.parse({
-      id: legacy.id,
-      title: legacy.title,
-      intent: legacy.intent ?? "",
-      beats: rows,
-      effects,
-      ...(bgm ? { bgm } : {}),
-    });
+  private readShot(slug: string, raw: unknown): Shot {
+    const parsed = Shot.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const at = parsed.error.issues.slice(0, 3).map((i) => i.path.join(".") || "(根)").join("、");
+    throw new UnprocessableEntityException(`分镜「${slug}」的内容读不过校验(${at}),没有做任何改动;请联系管理员处理`);
   }
 
-  /** 读单条分镜并懒迁移(旧结构转换后回写;幂等收敛) */
-  private async ensureShotDoc(projectId: string, slug: string, raw: unknown, nameOf?: Map<string, string>): Promise<Shot> {
-    const direct = Shot.safeParse(raw);
-    if (direct.success) return direct.data;
-    const map = nameOf ?? new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
-    const migrated = this.migrateShotDoc(raw, map);
-    return migrated;
-  }
-
-  /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
+  /** 全量分镜(严格读取)——graph 页轻表/usage 计数的公共读路径 */
   async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
-    const rows = await this.repo.listShotRows(projectId);
-    const nameOf = new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
-    const shots: Array<Shot & { revision: number }> = [];
-    for (const r of rows) {
-      const shot = await this.ensureShotDoc(projectId, r.id, r.doc, nameOf);
-      shots.push({ ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined });
-    }
-    return shots;
+    return (await this.repo.listShotRows(projectId)).map((r) => {
+      const shot = this.readShot(r.id, r.doc);
+      return { ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined };
+    });
   }
 
   /**
@@ -230,13 +167,13 @@ export class ProjectsService {
       await this.repo.createShot(projectId, {
         slug,
         title: label,
-        doc: Shot.parse({
+        doc: Shot.parse(withContentIds({
           id: slug,
           title: label,
           intent: `结局:${label}`,
           beats: [{ durationMs: 3000, description: `「${label}」结局(待补充正文)` }],
           effects: [],
-        }),
+        })),
       });
       nodes.push({ id: nodeId, kind: "ending", shot: slug });
     }
@@ -246,11 +183,6 @@ export class ProjectsService {
   async migrateContent(user: AuthUser, id: string): Promise<{ ok: boolean }> {
     if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).migrateContent(user, id));
     if (!await this.repo.findOwned(id, user.id)) throw new NotFoundException('作品不存在');
-    const names = new Map((await this.repo.listCodex(id)).map(e => [e.slug, e.name]));
-    for (const row of await this.repo.listShotRows(id)) if (!Shot.safeParse(row.doc).success) {
-      const doc = this.migrateShotDoc(row.doc, names);
-      if (!await this.repo.updateShot(id, row.id, { title: doc.title ?? null, intent: doc.intent, doc }, row.revision)) this.editConflict(row.revision);
-    }
     for (const line of await this.repo.listStorylineRows(id)) if (!Graph.safeParse(line.doc).success) {
       const graph = await this.migrateGraphDoc(id, line.doc);
       await this.repo.appendHistory(id, line.storylineSlug, line.doc, { source: 'manual', createdBy: user.id });
@@ -757,7 +689,7 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotRow(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing.doc);
+    const shot = this.readShot(slug, existing.doc);
     const codexRows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, codexRows);
     const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
@@ -781,7 +713,7 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing);
+    const shot = this.readShot(slug, existing);
     const beat = this.locateBeat(shot, beatId, beatIndex);
     const index = shot.beats.indexOf(beat);
 
@@ -866,7 +798,7 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing);
+    const shot = this.readShot(slug, existing);
     const beat = this.locateBeat(shot, beatId, beatIndex);
     beat.videoprompt = videoprompt ?? undefined;
     Shot.parse(shot);
@@ -887,7 +819,7 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotDoc(id, shotId);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, shotId, existing);
+    const shot = this.readShot(shotId, existing);
     if (input.title !== undefined) shot.title = input.title;
     if (input.intent !== undefined) shot.intent = input.intent;
     if (input.summary !== undefined) {
@@ -911,14 +843,11 @@ export class ProjectsService {
     if (shot.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === shot.chapter)) {
       throw new BadRequestException(`chapter: 章节 "${shot.chapter}" 不存在`);
     }
-    if (input.beats !== undefined) shot.beats = input.beats;
+    // 新拍、新台词由网页给 id;没给的在这里补(已有的保留),整镜再按 Shot 严格校验
+    if (input.beats !== undefined) shot.beats = withContentIds({ beats: input.beats }).beats as Beat[];
     if (input.choices !== undefined) shot.choices = input.choices;
     if (input.effects !== undefined) shot.effects = input.effects;
     if (input.bgm !== undefined) shot.bgm = input.bgm;
-    // 拍锚 id 归一化:选择卡 anchorBeat 依赖拍 id,旧数据/新拍在保存时补齐(EntityId 格式)
-    for (const b of shot.beats) {
-      if (!b.id) b.id = `beat_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    }
     // @ 引用校验(ADR-018):description/dialogue 的 @token 必须命中实体名或 slug
     const codexRows = await this.repo.listCodex(id);
     const entityNames = new Set(codexRows.flatMap((e) => [e.slug, e.name]));
@@ -1056,13 +985,13 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const intent = input.intent ?? "";
-    const shotDoc = Shot.parse({
+    const shotDoc = Shot.parse(withContentIds({
       id: slug,
       title: input.title,
       intent,
       beats: [{ durationMs: 2000, description: input.title }],
       effects: [],
-    });
+    }));
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
     return { id: slug, revision: 1, title: input.title, intent };
   }
@@ -1508,7 +1437,7 @@ export class ProjectsService {
         beats: s.beats.map((b) => {
           const videoUrl = beatVideoOf(s.id, b);
           const voices = voicesOf(b);
-          return { ...b, ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
+          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
         }),
         // 待机画面另放 idles(解析成地址);选择卡里不再带原始引用
         choices: (s.choices ?? []).map(({ idle: _idle, ...card }) => card),
@@ -1849,12 +1778,12 @@ export class ProjectsService {
         const v = voiceOfRow(l);
         return { lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source, ...(v && usedIds.has(v.asset.assetId) ? { voice: v } : {}), ...(l.speech ? { speech: true } : {}), origin: l.origin, reviewed: l.reviewed };
       });
-    const source: PublicationSource = { formatVersion: 1,
+    const source: PublicationSource = { formatVersion: PUBLICATION_SOURCE_FORMAT,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
-      codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
+      codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc) }))),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];

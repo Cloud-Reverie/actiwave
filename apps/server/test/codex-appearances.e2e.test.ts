@@ -32,7 +32,7 @@ beforeAll(async () => {
     slugs[key] = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type, name } })).json().slug;
   }
   const beatsOf: Record<string, unknown[]> = {
-    a: [{ id: "beat_a1", description: "@林舟 走上 @旧码头", durationMs: 3000, dialogue: [{ speaker: "@苏晚", text: "你来了。" }] }],
+    a: [{ id: "beat_a1", description: "@林舟 走上 @旧码头", durationMs: 3000, dialogue: [{ id: "line_t1", speaker: "@苏晚", text: "你来了。" }] }],
     b: [{ id: "beat_b1", description: "空镜", durationMs: 3000, dialogue: [], card: { entity: slugs.lin } }],
     c: [{ id: "beat_c1", description: `@${slugs.su} 独自等待`, durationMs: 3000, dialogue: [] }],
   };

@@ -253,8 +253,9 @@ import {
   type VoiceBatchResult,
   assetBeatListEndpoint,
   frameWallEndpoint,
-  assetBatchEndpoint,
   FrameWallItemSchema,
+  FrameWallUnreadableSchema,
+  assetBatchEndpoint,
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
   videoModelsEndpoint,
@@ -278,6 +279,7 @@ import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
   AssetBatchInput,
   FrameWallItem,
+  FrameWallUnreadable,
   AssetGenerateInput,
   AssetVideoGenerateInput,
   VideoModelOption,
@@ -935,9 +937,9 @@ export const api = {
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
     ).then((d) => z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }).parse(d)),
   /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
-  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[] }> =>
+  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> =>
     request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
-      z.object({ items: z.array(FrameWallItemSchema) }).parse(d),
+      z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }).parse(d),
     ),
   /** 批量受理首帧/视频(ADR-054):整批成功或整批拒绝 */
   creatorAssetBatch: (

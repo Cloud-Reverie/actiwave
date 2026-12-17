@@ -40,7 +40,7 @@ function sample(): Project {
     ],
     shots: [
       shot("deck", {
-        beats: [{ id: "b1", description: "@尼摩 站在 @海 边", dialogue: [{ speaker: "尼摩", text: "你好", voice: { asset: { assetId: "v-1" }, text: "你好" } }] }],
+        beats: [{ id: "b1", description: "@尼摩 站在 @海 边", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你好", voice: { asset: { assetId: "v-1" }, text: "你好" } }] }],
         choices: [
           {
             id: "c1",

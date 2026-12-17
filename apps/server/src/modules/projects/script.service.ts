@@ -28,6 +28,7 @@ import {
   type CProjectRow,
   type LocalizationRow,
   type PublicationLocalization,
+  PUBLICATION_SOURCE_FORMAT,
   type PublicationSource,
 } from "@actiwave/db";
 import { GraphLayoutSchema, type ScriptImportResult } from "@actiwave/api";
@@ -81,7 +82,7 @@ export class ScriptService {
       .where(and(eq(cProjectVersions.projectId, row.id), eq(cProjectVersions.version, version)));
     if (!v) throw new NotFoundException("版本不存在");
     const source = v.source as PublicationSource | null;
-    if (!source || source.formatVersion !== 1) throw new ConflictException("这个版本没有可导出的源快照,重新发布后可导出");
+    if (!source || source.formatVersion !== PUBLICATION_SOURCE_FORMAT) throw new ConflictException("这个版本没有可导出的源快照,重新发布后可导出");
     const bundle = v.bundle as PlayBundle;
     const parse = <T>(schema: { safeParse: (x: unknown) => { success: boolean; data?: T } }, doc: unknown, what: string): T => {
       const r = schema.safeParse(doc);

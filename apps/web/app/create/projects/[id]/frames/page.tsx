@@ -80,6 +80,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
   const [notice, setNotice] = useState<string | null>(null);
 
   const items = wall.data?.items ?? [];
+  const unreadable = wall.data?.unreadable ?? [];
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { all: items.length, "no-frame": 0, pick: 0, review: 0, "video-busy": 0, "video-done": 0, failed: 0 };
     for (const i of items) c[stageOf(i)]++;
@@ -212,6 +213,18 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
         <p className="frame-wall-tip">勾选卡片（或「全选当前筛选」）后，可以批量生成首帧、放行视频。</p>
       )}
 
+      {unreadable.length > 0 && (
+        <div className="form-error frame-wall-unreadable" role="alert">
+          <p>有 {unreadable.length} 个分镜的内容读不过校验，没有改动它们，墙上也没有列出它们的拍。请联系管理员处理：</p>
+          <ul>
+            {unreadable.map((u) => (
+              <li key={u.shotId}>
+                {u.shotTitle ?? u.shotId}（出错位置：{u.at}）
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {notice && <p className="frame-wall-notice" role="status">{notice}</p>}
       {batch.error && <p className="form-error" role="alert">{batch.error.message}</p>}
       {pick.error && <p className="form-error" role="alert">挑选没有成功：{pick.error.message}</p>}

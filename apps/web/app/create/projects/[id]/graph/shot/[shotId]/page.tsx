@@ -49,6 +49,8 @@ import {
   type ShotEnding,
   type VarEffect,
   type VariableDecl,
+  newContentId,
+  withContentIds,
 } from "@actiwave/dsl";
 import { useTransitionRouter } from "next-view-transitions";
 import {
@@ -1486,18 +1488,14 @@ function ShotEditor() {
   );
 }
 
-/** 旧数据/新副本归一化:拍 id 补齐(选择卡锚点依赖)+ choices 兜底 */
+/** 新副本归一化:拍 id、台词 id 补齐(服务端读出来的都已齐全,这里只是兜底)+ choices 兜底 */
 function normalizeShot(shot: Shot): Shot {
-  return {
-    ...shot,
-    beats: shot.beats.map((b) => ({ ...b, id: b.id ?? freshId("beat") })),
-    choices: shot.choices ?? [],
-  };
+  return { ...withContentIds(shot), choices: shot.choices ?? [] };
 }
 
 function emptyBeat(): Beat {
   return {
-    id: freshId("beat"),
+    id: newContentId("beat"),
     durationMs: 2000,
     description: "",
     shotSize: "中景",
@@ -3057,7 +3055,7 @@ function CellControls({
               className="graph-btn"
               disabled={dialogue.length >= 8}
               onClick={() =>
-                setDialogue([...dialogue, { speaker: "旁白", text: "" }])
+                setDialogue([...dialogue, { id: newContentId("line"), speaker: "旁白", text: "" }])
               }
             >
               ➕ 加一句

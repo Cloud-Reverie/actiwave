@@ -25,9 +25,8 @@ interface Ctx {
   storage: StorageAdapter;
 }
 
+/** 只挂处理函数:队列声明(ensure)在入口里、等内容迁移开放之前做(ADR-079) */
 export async function registerExportDesktopApp(ctx: Ctx): Promise<void> {
-  // v10:未声明的队列 send/消费都不生效,worker 自持声明
-  await ctx.queue.ensure(exportDesktopAppJob);
   await ctx.queue.on(exportDesktopAppJob, async ({ jobId }) => {
     const claimed = await claimExport(ctx.db, jobId);
     if (!claimed) return;

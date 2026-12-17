@@ -1,7 +1,8 @@
 /**
  * apps/agent 入口:编排 worker(ADR-019 / docs/architecture/generation.md)。
  * 纯常驻进程,无 HTTP 面;通信只走队列(入队方 server)+ 共享 DB(状态回写),
- * 禁止与 server 互调 REST。启动 = 连 DB → 起队列 → 注册 workers;
+ * 禁止与 server 互调 REST。启动 = 连 DB → 心跳(starting)→ 起队列并声明 → 等内容迁移开放(心跳 waiting,ADR-079)
+ * → 心跳 open → 注册 workers、恢复扫描、播放汇总;开放之前不领任务。
  * SIGINT/SIGTERM 优雅退出:停止取新任务,等待在途任务完成后关闭连接。
  *
  * env:DATABASE_URL / APP_SECRET(解渠道密钥)必填;STORAGE_DIR 可选
@@ -10,7 +11,8 @@
 import { log } from "./log";
 import { join } from "node:path";
 import { createDb } from "@actiwave/db/node";
-import { createQueue } from "@actiwave/queue";
+import { assetGenerateJob, assetVideoJob, createQueue } from "@actiwave/queue";
+import { describeContentGate, waitForContentGate } from "@actiwave/db/content-gate";
 import { createStorage } from "@actiwave/storage";
 import { registerAssetGenerate } from "./jobs/asset-generate";
 import { registerAssetVideo } from "./jobs/asset-video";
@@ -50,24 +52,43 @@ const slotConcurrency = intEnv("AGENT_IMAGE_SLOT_CONCURRENCY", 3);
 const db = createDb(connectionString, 10); // 小池:图片任务 × 槽位并发 + 视频 + 恢复,单条执行内的写都是串行的
 const queue = createQueue(connectionString);
 
-await queue.start();
-await registerAssetGenerate({ db, queue, appSecret, storage, slotConcurrency }, imageTeamSize);
-// 只收公网图片链接的视频渠道(AICloud)用站点域名拼 /api/files 地址(ADR-078)
-const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
-await registerAssetVideo({ db, queue, appSecret, storage, publicOrigin });
-const stopRecovery = startRecovery({ db, queue });
-const stopPlayRollup = startPlayRollup({ db });
-const stopHeartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB
-log.info(`workers 就绪:asset.generate(任务×${imageTeamSize},槽位×${slotConcurrency})· asset.video · storage=${storage.name}`);
-
+const heartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB;一起来就跳(starting)
 let stopping = false;
+let stopRecovery: (() => Promise<void>) | undefined;
+let stopPlayRollup: (() => Promise<void>) | undefined;
+
+async function start(): Promise<void> {
+  await queue.start();
+  // 队列声明在开放之前做:server 开放后马上可能入队
+  await queue.ensure(assetGenerateJob);
+  await queue.ensure(assetVideoJob);
+  // 内容迁移闸门(ADR-079):开放之前不挂处理函数、不做恢复扫描和播放汇总,心跳写「等待开放」
+  const opened = await waitForContentGate(db.$client, {
+    onWaiting: async (gate) => {
+      log.warn(`等内容迁移开放后再领任务:${describeContentGate(gate)}`);
+      await heartbeat.setState("waiting");
+    },
+    onError: (err) => log.warn("查内容迁移闸门失败(下一秒再查)", { err: err instanceof Error ? err.message : String(err) }),
+    stopped: () => stopping,
+  });
+  if (!opened || stopping) return;
+  await heartbeat.setState("open");
+  await registerAssetGenerate({ db, queue, appSecret, storage, slotConcurrency }, imageTeamSize);
+  // 只收公网图片链接的视频渠道(AICloud)用站点域名拼 /api/files 地址(ADR-078)
+  const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
+  await registerAssetVideo({ db, queue, appSecret, storage, publicOrigin });
+  stopRecovery = startRecovery({ db, queue });
+  stopPlayRollup = startPlayRollup({ db });
+  log.info(`workers 就绪:asset.generate(任务×${imageTeamSize},槽位×${slotConcurrency})· asset.video · storage=${storage.name}`);
+}
+
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   log.info(`${signal} → 优雅退出(等待在途任务,至多 30s)…`);
-  stopHeartbeat();
-  await stopRecovery();
-  await stopPlayRollup();
+  heartbeat.stop();
+  await stopRecovery?.();
+  await stopPlayRollup?.();
   try {
     await queue.stop();
   } finally {
@@ -81,3 +102,5 @@ process.on("unhandledRejection", (err) => {
   // worker handler 内部已自管资产状态;这里的拒绝只打日志,不让进程带崩在途任务
   log.error("unhandledRejection", { err: err instanceof Error ? err.message : String(err) });
 });
+
+await start();
