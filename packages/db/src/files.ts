@@ -88,6 +88,19 @@ export async function backfillFiles(db: ActiwaveDb, storage: CatalogStorage) {
         manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: key, url, ...meta });
       } catch (e) { complete = false; issues.push({ kind: 'version', id: version.id, key, error: String(e) }); }
     }
+    // 源快照素材引用的文件(画布板的图等,不进发布包)也算进清单:只按发布包重建,回填一次就把它们去掉,之后改编会报「源快照文件清单不完整」
+    const snapshotBlobs = ((version.sourceSnapshot as { files?: Array<{ blobId?: unknown }> } | null)?.files ?? []).flatMap(f => typeof f.blobId === 'string' ? [f.blobId] : []);
+    for (const blobId of new Set(snapshotBlobs)) {
+      if (manifest.some(m => m.blobId === blobId)) continue;
+      const [known] = await db.select().from(cBlobs).where(eq(cBlobs.id, blobId));
+      if (!known) { complete = false; issues.push({ kind: 'version', id: version.id, key: blobId, error: '源快照引用的文件不在文件目录里' }); continue; }
+      try {
+        const meta = await storage.inspect(known.storageKey);
+        const url = storage.publicUrl(known.storageKey);
+        const blob = await db.transaction(async tx => { const b = await registerBlob(tx, { backend: known.backend, storageKey: known.storageKey, ...meta }); await bindVersionFile(tx, version.id, url, b.id); return b; });
+        manifest.push({ blobId: blob.id, backend: blob.backend, storageKey: blob.storageKey, url, ...meta });
+      } catch (e) { complete = false; issues.push({ kind: 'version', id: version.id, key: known.storageKey, error: String(e) }); }
+    }
     if (complete) { await db.update(cProjectVersions).set({ fileManifest: manifest }).where(eq(cProjectVersions.id, version.id)); versions++; }
   }
   for (const job of await db.select().from(cExportJobs)) if (job.storageKey && job.status === 'done') {

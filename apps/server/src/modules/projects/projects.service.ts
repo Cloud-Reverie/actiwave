@@ -59,9 +59,13 @@ import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type Locali
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
-import { assembleBeatVideoPrompt, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, type OpOutcome } from "@actiwave/canvas-model";
+import { assembleBeatVideoPrompt, boardImageRefs, firstImageOf, firstPortOf, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, wiredBoardOf, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
+import { imageStorageKey, imageUsable } from "../assets/usable-image";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
+
+/** 资产 id 的样子(旧 DSL 里的占位引用不是 uuid,没有文件) */
+const ASSET_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * 创作端作品服务:归属隔离(只读写自己的;非作者一律 404 不泄露)。
@@ -136,6 +140,14 @@ export class ProjectsService {
     return (await this.repo.listShotRows(projectId)).map((r) => {
       const shot = this.readShot(r.id, r.doc);
       return { ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined };
+    });
+  }
+
+  /** 全量分镜连画布板(严格读取,任何一镜读不过就拒绝):缩略图、发布快照要看画布板的地方用 */
+  async allShotDocs(projectId: string): Promise<Array<ShotDoc & { revision: number }>> {
+    return (await this.repo.listShotRows(projectId)).map((r) => {
+      const doc = readShotDoc(r.id, { doc: r.doc, board: r.board });
+      return { ...doc, revision: r.revision, title: doc.title ?? r.title ?? undefined };
     });
   }
 
@@ -308,7 +320,7 @@ export class ProjectsService {
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
-    const allShots = await this.allShots(id);
+    const allShots = await this.allShotDocs(id);
     const media = await this.shotMedia(id, allShots);
     const shots = allShots.map((sh) => ({
       id: sh.id,
@@ -1082,7 +1094,7 @@ export class ProjectsService {
       return g.success ? g.data : { nodes: [], edges: [] };
     });
     // 剧情线卡缩略图(ADR-060):从开始按连线顺序往后找第一个有首帧的分镜
-    const media = graphs.some((g) => g.nodes.length > 0) ? await this.shotMedia(projectId, await this.allShots(projectId)) : new Map();
+    const media = graphs.some((g) => g.nodes.length > 0) ? await this.shotMedia(projectId, await this.allShotDocs(projectId)) : new Map();
     const thumbOf = (g: Graph): string | null => {
       const byId = new Map(g.nodes.map((n) => [n.id, n]));
       const start = g.nodes.find((n) => n.kind === "start");
@@ -1280,14 +1292,16 @@ export class ProjectsService {
 
   /**
    * 分镜素材状态(剧情长卷画框与拍点,ADR-053),一次查询批量计算:
-   * - 首帧 = 该拍最新一张已采纳的图片(provenance 记 shotId/beatId,ADR-027 首帧先行);
+   * - 首帧 = 首帧口上的图(第 2A 期:AI 图片节点挑中的、上传的、设定图都算;图要能用,规则同生成时取图);
    * - 视频 = 拍上显式引用的视频(ADR-050),否则该拍最新已采纳的 AI 视频;video: null 表示明确不放;
-   * - 缩略图取第一个有画面的拍:有视频且已截好视频首帧图(ADR-070)就用它,否则用该拍的 AI 首帧图;
-   *   缺视频首帧图的视频顺手排队补截(不等结果,下次读到就有)。thumbAsset 只在用 AI 首帧图时给(卷首图只收图片资产)。
+   * - 缩略图(卷首图同)按拍序找第一个有画面的拍,不限第一拍:有视频且已截好视频首帧图(ADR-070)就用它,
+   *   没有视频才取首帧口上的图。缺视频首帧图的视频顺手排队补截(不等结果,下次读到就有)。
+   *   thumbAsset 只在用的是一张单独的图时给(卷首图只收整张图片资产,图组里的某一张给不了)。
    */
   private async shotMedia(
     projectId: string,
-    shots: Array<Pick<Shot, "id" | "beats">>,
+    shots: Array<Pick<ShotDoc, "id" | "beats" | "board">>,
+    codex?: EntityCard[],
   ): Promise<Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>> {
     const rows = await this.repo.conn
       .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance, meta: cAssets.meta, createdAt: cAssets.createdAt })
@@ -1295,54 +1309,73 @@ export class ProjectsService {
       .where(
         and(
           eq(cAssets.projectId, projectId),
-          inArray(cAssets.kind, ["image", "video"]),
+          eq(cAssets.kind, "video"),
           eq(cAssets.adopted, true),
           eq(cAssets.status, "ready"),
           sql`${cAssets.provenance} ? 'beatId'`,
         ),
       )
       .orderBy(desc(cAssets.createdAt));
-    const frameOf = new Map<string, string>();
     const aiVideoOf = new Map<string, string>();
-    // 首帧墙多次挑选时以最后一次为准(整改计划 3.3,chooseFrame);这里只看已采纳的
     for (const [k, beat] of latestByBeat(rows)) {
       const [shotId, beatId] = k.split("\u0000");
-      const key = `${shotId}/${beatId}`;
-      if (beat.video) aiVideoOf.set(key, beat.video.id);
-      if (beat.chosenFrame) frameOf.set(key, beat.chosenFrame.id);
+      if (beat.video) aiVideoOf.set(`${shotId}/${beatId}`, beat.video.id);
     }
+    // 首帧口上的图:按引用一次查出,能用的才算(和生成时取图同一条规则)
+    const cards =
+      codex ??
+      (await this.repo.listCodex(projectId)).flatMap((r) => {
+        const parsed = EntityCard.safeParse(r.doc);
+        return parsed.success ? [parsed.data] : [];
+      });
+    const firstRef = new Map<string, AssetRef>();
+    for (const shot of shots) for (const b of shot.beats) {
+      const ref = firstImageOf(firstPortOf(shot as ShotDoc, b.id, cards));
+      if (ref) firstRef.set(`${shot.id}/${b.id}`, ref);
+    }
+    const imageIds = [...new Set([...firstRef.values()].map((r) => r.assetId))].filter((x) => ASSET_ID_RE.test(x));
+    const imageRows = imageIds.length === 0 ? [] : await hydrateAssetFiles(this.repo.conn, await this.repo.conn
+      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), inArray(cAssets.id, imageIds))));
+    const imageRow = new Map(imageRows.map((r) => [r.id, r]));
+    const frameUrlOf = (key: string): { url: string; asset?: string } | undefined => {
+      const ref = firstRef.get(key);
+      const row = ref ? imageRow.get(ref.assetId) : undefined;
+      const storageKey = row ? imageStorageKey(row, ref!.variant) : null;
+      if (!storageKey) return undefined;
+      const whole = !ref!.variant && !Array.isArray((row!.provenance as { items?: unknown } | null)?.items);
+      return { url: storage.publicUrl(storageKey), ...(whole ? { asset: ref!.assetId } : {}) };
+    };
     // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新已采纳 AI 视频
     const videoOf = (shotId: string, b: Pick<Shot, "beats">["beats"][number]): string | null =>
-      b.video === null ? null : (b.video?.assetId ?? (b.id ? aiVideoOf.get(`${shotId}/${b.id}`) : undefined) ?? null);
+      b.video === null ? null : (b.video?.assetId ?? aiVideoOf.get(`${shotId}/${b.id}`) ?? null);
     const videoIds = shots.flatMap((sh) => sh.beats.flatMap((b) => videoOf(sh.id, b) ?? []));
     const posters = await posterUrls(this.repo.conn, videoIds);
     schedulePosters([...new Set(videoIds)].filter((id) => !posters.has(id)));
-    const thumbAsset = new Map<string, string>();
     const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>();
     for (const shot of shots) {
       const beats = shot.beats.map<BeatMedia>((b) => {
-        const key = b.id ? `${shot.id}/${b.id}` : null;
-        const video = b.video === null ? false : Boolean(b.video) || (key !== null && aiVideoOf.has(key));
-        if (video) return "video";
-        return key && frameOf.has(key) ? "frame" : "none";
+        if (videoOf(shot.id, b)) return "video";
+        return frameUrlOf(`${shot.id}/${b.id}`) ? "frame" : "none";
       });
-      out.set(shot.id, { thumbUrl: null, beats });
+      const media: { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] } = { thumbUrl: null, beats };
       for (const b of shot.beats) {
         const video = videoOf(shot.id, b);
         const poster = video ? posters.get(video) : undefined;
         if (poster) {
-          out.get(shot.id)!.thumbUrl = poster;
+          media.thumbUrl = poster;
           break;
         }
-        const frame = b.id ? frameOf.get(`${shot.id}/${b.id}`) : undefined;
+        const frame = frameUrlOf(`${shot.id}/${b.id}`);
         if (frame) {
-          thumbAsset.set(shot.id, frame);
+          media.thumbUrl = frame.url;
+          if (frame.asset) media.thumbAsset = frame.asset;
           break;
         }
       }
+      out.set(shot.id, media);
     }
-    const urls = await this.resolveSingleAssetUrls(projectId, [...new Set(thumbAsset.values())]);
-    for (const [shotId, assetId] of thumbAsset) Object.assign(out.get(shotId)!, { thumbUrl: urls.get(assetId) ?? null, thumbAsset: assetId });
     return out;
   }
 
@@ -1387,7 +1420,8 @@ export class ProjectsService {
       .map((r) => EntityCard.safeParse(r.doc))
       .filter((p) => p.success)
       .map((p) => (p as { data: EntityCard }).data);
-    const shots = await this.allShots(projectId);
+    const shotDocs = await this.allShotDocs(projectId);
+    const shots = shotDocs.map(({ board: _board, ...shot }) => shot);
     const lineRows = await this.repo.listStorylineRows(projectId);
     const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"]; backdrop?: PlayStoryline["backdrop"] }> = [];
     // 画卷背景(ADR-063 C9):横版不可用(资产删了、没采纳)就整条不带,竖版不可用只去掉竖版
@@ -1466,7 +1500,7 @@ export class ProjectsService {
     const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
-    const media = await this.shotMedia(projectId, shots);
+    const media = await this.shotMedia(projectId, shotDocs, cards);
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
     const beatVideoIds = shots.flatMap((s) => [
@@ -1784,7 +1818,23 @@ export class ProjectsService {
     }
 
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
-    const allAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
+    // 画布板(第 2A 期):已连线的部分进源快照,它引用的图收进这个版本的文件清单和快照素材,只供改编复制,不进发布包。
+    // 发布时不能用的图(没就绪、删了、还在生成)不拦发布,这条线不进快照;能不能用和生成时取图同一条规则,文件要已登记
+    const boardRefIds = [...new Set(shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId)))].filter(x => ASSET_ID_RE.test(x));
+    const boardRows = boardRefIds.length ? await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), inArray(cAssets.id, boardRefIds))) : [];
+    const boardFiles = await assetFileRows(this.repo.conn, boardRows.map(a => a.id));
+    const fileOf = <F extends { assetId: string; slot: string }>(files: F[], assetId: string, slot?: string): F | undefined => {
+      const refs = files.filter(f => f.assetId === assetId);
+      return refs.find(f => f.slot === (slot ?? '')) ?? refs.find(f => f.slot === '') ?? (slot ? undefined : refs[0]);
+    };
+    const boardUsable = (ref: AssetRef): boolean => {
+      const row = boardRows.find(a => a.id === ref.assetId);
+      return Boolean(row && imageUsable(row, ref.variant) && fileOf(boardFiles, ref.assetId, ref.variant)?.blob.state === 'ready');
+    };
+    const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }), boardUsable)]));
+    const boardRequests = [...snapshotBoards.values()].flatMap(b => boardImageRefs(b));
+    const adoptedAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
+    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && boardRequests.some(r => r.assetId === a.id))];
     const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
     // 纹样包素材(B2c)不属于作品资产,不参与下面的引用核对,另行绑定
     const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap(a => Object.values(a ?? {})));
@@ -1800,11 +1850,11 @@ export class ProjectsService {
     };
     const chapters = readChapters(owned.chapters);
     codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
+    for (const ref of boardRequests) requested.push({ id: ref.assetId, ...(ref.variant ? { slot: ref.variant } : {}) });
     const usedIds = new Set<string>();
     for (const request of requested) {
       if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
-      const refs = allReferences.filter(f => f.assetId === request.id);
-      const file = refs.find(f => f.slot === (request.slot ?? '')) ?? refs.find(f => f.slot === '') ?? (request.slot ? undefined : refs[0]);
+      const file = fileOf(allReferences, request.id, request.slot);
       if (!file || file.blob.state !== 'ready') throw new ConflictException('作品引用了未采纳、缺失或未完成回填的资产,请先核对');
       usedIds.add(request.id); urls.add(storage.publicUrl(file.blob.storageKey));
     }
@@ -1852,7 +1902,7 @@ export class ProjectsService {
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
-      codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc) }))),
+      codex, shots: shotRows.map(s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc), board: snapshotBoards.get(s.id)! })),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];

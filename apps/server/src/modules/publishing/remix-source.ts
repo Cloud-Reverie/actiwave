@@ -8,12 +8,14 @@ export function remixIdentifiers(source: PublicationSource, assetIds: Map<string
     if (Array.isArray(value)) value.forEach(collect);
     else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) { if (key === 'id' && typeof child === 'string') add(child); else collect(child); }
   };
-  source.codex.forEach(c => { add(c.slug); collect(c.doc); }); source.shots.forEach(s => { add(s.slug); collect(s.doc); });
+  // 画布板(第 2A 期):节点 id 一起换
+  source.codex.forEach(c => { add(c.slug); collect(c.doc); }); source.shots.forEach(s => { add(s.slug); collect(s.doc); collect(s.board); });
   source.storylines.forEach(l => { if (l.slug === 'main') ids.set(l.slug, 'main'); else add(l.slug); collect(l.doc); });
   // 章节 id(ADR-064):分镜的 chapter 指向它们
   collect(source.project.chapters);
-  // beat:待机片段引用的本幕拍(ADR-063 C8);chapter:分镜所属章节(ADR-064)
-  const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter']);
+  // beat:待机片段引用的本幕拍(ADR-063 C8);chapter:分镜所属章节(ADR-064);
+  // node、beatEnd、refsRemoved:画布板的连线来源、上一拍末帧、移除过的自动参考(第 2A 期;归属 owner 里是 beatId)
+  const keys = new Set(['id','shot','from','to','goto','anchorBeat','character','storyline','entity','shotId','beatId','speaker','hintShot','related','beat','chapter','node','beatEnd','refsRemoved']);
   const rewrite = (value: unknown, field = ''): any => {
     if (typeof value === 'string') {
       if (field === 'assetId' || field === 'coverAssetId' || field === 'titleImageAssetId') return assetIds.get(value) ?? value;

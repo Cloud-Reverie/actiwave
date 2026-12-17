@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Project, readLanguages, remapL10nKey, validateProject } from '@actiwave/dsl';
 import { newId, PUBLICATION_SOURCE_FORMAT, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
+import { boardForCopy, parseShotDoc, splitShotDoc, withoutSourceHash } from '@actiwave/canvas-model';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
@@ -150,11 +151,18 @@ export class WorksService {
           checkReferences(v);
         }
       };
-      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => checkReferences(s.doc)); source.storylines.forEach(l => checkReferences(l.backdrop));
+      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => { checkReferences(s.doc); checkReferences(s.board); }); source.storylines.forEach(l => checkReferences(l.backdrop));
+      // 分镜连画布板:id 和资产换成新作品的,去掉每拍单独选的模型和分辨率、所有提示词指纹,再整体校验一遍
+      const shots = source.shots.map(s => {
+        const parsed = parseShotDoc({ ...transform.rewrite(s.doc), board: transform.rewrite(s.board) });
+        if (!parsed.success) throw new ConflictException(`源快照里的分镜「${s.title ?? s.slug}」读不过(${parsed.path}:${parsed.message})`);
+        const { shot, board } = splitShotDoc(parsed.data);
+        return { slug: s.slug, title: s.title, shot: withoutSourceHash(shot), board: boardForCopy(board) };
+      });
       const project = transform.rewrite(source.project);
       const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
         style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
-        codex: source.codex.map(c => transform.rewrite(c.doc)), shots: source.shots.map(s => transform.rewrite(s.doc)),
+        codex: source.codex.map(c => transform.rewrite(c.doc)), shots: shots.map(s => s.shot),
         storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })),
         ...(project.chapters ? { chapters: project.chapters } : {}) });
       const issues = validateProject(checked);
@@ -185,7 +193,7 @@ export class WorksService {
         }
       }
       for (const card of source.codex) await tx.insert(cCodexEntities).values({ projectId, slug: transform.idOf(card.slug), type: card.type, name: card.name, doc: transform.rewrite(card.doc) });
-      for (const shot of source.shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: transform.rewrite(shot.doc) });
+      for (const shot of shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: shot.shot, board: shot.board });
       const braced = (text: string) => text.replace(/@\{([^{}\n]+)\}/g, (_m, token: string) => `@{${transform.idOf(token)}}`);
       const localized = (source.localizations ?? []).flatMap(l => {
         const key = remapL10nKey(l.key, transform.idOf, a => assets.get(a) ?? a);

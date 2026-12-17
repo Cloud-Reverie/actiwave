@@ -468,7 +468,10 @@ export const cAssets = pgTable(
   ],
 );
 
-/** 源快照的格式版本:第 2 版起每拍、每句台词都有固定 id,分镜按严格结构存(ADR-079 首批内容迁移把旧快照一次转完,读取只认当前版) */
+/**
+ * 源快照的格式版本:第 2 版起每拍、每句台词都有固定 id,分镜按严格结构存,每镜带画布板已连线的部分(ADR-079、ADR-080;
+ * 首批上线的内容迁移把旧快照一次转完,读取只认当前版)
+ */
 export const PUBLICATION_SOURCE_FORMAT = 2 as const;
 export interface PublicationSource {
   formatVersion: typeof PUBLICATION_SOURCE_FORMAT;
@@ -477,7 +480,8 @@ export interface PublicationSource {
   /** 译文(ADR-074 起写入;没有译文的作品不写) */
   localizations?: PublicationLocalization[];
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
-  shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
+  /** board:画布板已连线的部分(第 2 版起;引用的图在 assets/files 里,只供改编复制,不进发布包) */
+  shots: Array<{ slug: string; title: string | null; doc: unknown; board: unknown; revision: number }>;
   /** backdrop:画卷背景(ADR-063 C9 起写入) */
   storylines: Array<{ slug: string; title: string; doc: unknown; version: number; backdrop?: StorylineBackdropRef }>;
   assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
