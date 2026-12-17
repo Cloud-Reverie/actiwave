@@ -50,7 +50,7 @@ export function SelectionBar({
   const beat = ref.kind === "beat" ? shot.beats.find((b) => b.id === ref.id) : undefined;
   const beatNo = beat ? shot.beats.indexOf(beat) + 1 : 0;
   const card = ref.kind === "choice" ? shot.choices.find((c) => c.id === ref.id) : undefined;
-  const deletable = ref.kind === "beat" || ref.kind === "choice" || ref.kind === "image";
+  const deletable = ref.kind === "beat" || ref.kind === "choice" || ref.kind === "image" || ref.kind === "video";
   const editable = editableIn("shot", ref.kind);
   const title = beat ? `第 ${beatNo} 拍` : placed.node.label;
   const kindLabel = ref.kind === "shot" ? (placed.node.band === "entry" ? "入口" : "出口") : KINDS[ref.kind].label;

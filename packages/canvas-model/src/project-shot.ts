@@ -3,6 +3,8 @@
  * 节点按带排布,打开即整齐:主轴(节拍从左到右)、交互与出口(主轴右侧)、入口(最左)、引用层(设定、变量)、
  * 画面带(第 2A 期:接到各拍首帧、尾帧、参考口的图片节点,排在那一拍正上方;喂给它们的图跟着排)、
  * 草稿(没接到任何一拍的图片节点,自己记位置)。
+ * 指定成片(第 2B 期):拍上的 Beat.video 画成接在「指定成片」口上的视频节点(id 由拍 id 推出),排在这一拍的画面带最后;
+ * 画布板上的视频节点是还没指定给哪一拍的草稿。
  * 连线不另存,这里从字段推出来;只读的线(入口、引用)标出来,画布上不能改;自动连线(人物参考)是虚线,不存。
  * 入口线画到第一拍的 "entry"、引用线画到节拍的 "mention":这两个只是画线的落点,不是能连线的端口。
  */
@@ -20,6 +22,7 @@ import {
 import type { NodeRef } from "./ids";
 import type { ShotDoc } from "./doc";
 import { autoRefOf } from "./board-auto";
+import { wiredVideoNodeId } from "./video";
 
 export type CanvasBand = "axis" | "interaction" | "exit" | "entry" | "reference" | "image" | "draft";
 
@@ -228,6 +231,19 @@ export function shotCanvas(shot: Shot | ShotDoc, ctx: ShotCanvasContext): ShotCa
       );
     });
   }
+
+  // 指定成片:拍上指定的视频接在「指定成片」口上,排在这一拍画面带的最后;画布板上的视频节点是草稿
+  shot.beats.forEach((b, bi) => {
+    if (!b.video) return;
+    const node = ref("video", wiredVideoNodeId(b.id));
+    const rank = bi * 1000 + 900;
+    add({ ref: node, band: "image", order: rank, label: `第 ${bi + 1} 拍 · 指定成片`, readonly: false, anchor: { beat: b.id, rank } });
+    edge({ from: { node, port: "video" }, to: { node: ref("beat", b.id), port: "video" }, style: "manual" });
+  });
+  (board?.nodes ?? []).forEach((n, i) => {
+    if (n.kind !== "video") return;
+    add({ ref: ref("video", n.id), band: "draft", order: board!.nodes.length + i, label: "视频", readonly: false, ...(n.at ? { at: n.at } : {}) });
+  });
 
   // 引用层:本镜 @ 到的设定、题卡人物、选项改动的变量和进入时效果;画面口上接着的设定图也在这一层
   const entityRef = (token: string, beatId: string): void => {

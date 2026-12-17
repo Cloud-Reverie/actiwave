@@ -231,6 +231,30 @@ describe("分镜操作接口(ADR-080)", () => {
     expect((await getShot()).board.beats).toEqual([{ beatId: "beat_a", first: { node: "n_ok" } }]);
   });
 
+  it("指定成片(第 2B 期):草稿视频节点要本作品已就绪的视频;接到口上 = 写 Beat.video 并删掉草稿,一批一个版本号;节点 id 不能占 @ 开头", async () => {
+    const video = await addAsset({ kind: "video" });
+    const image = await addAsset({ kind: "image" });
+    const draft = (id: string, assetId: string) => ({ op: "insert", list: { kind: "nodes" }, item: { id, kind: "video", asset: { assetId } }, after: null });
+    const first = await ops({ ops: [draft("n_video", video), draft("n_img", image), draft("@beat_a", video)] });
+    expect(first.json().outcomes.map((o: { status: string; rule?: string }) => [o.status, o.rule ?? null])).toEqual([["applied", null], ["rejected", "asset"], ["rejected", "shape"]]);
+    const rev = first.json().revision;
+    const wire = await ops({
+      ops: [
+        setBeat("beat_b", "video", undefined, { assetId: video }),
+        { op: "delete", list: { kind: "nodes" }, id: "n_video", old: { id: "n_video", kind: "video", asset: { assetId: video } }, after: null },
+      ],
+    });
+    expect(wire.json().outcomes).toEqual([{ status: "applied" }, { status: "applied" }]);
+    expect(wire.json().revision).toBe(rev + 1);
+    expect(wire.json().shot.beats[1].video).toEqual({ assetId: video });
+    expect(wire.json().board.nodes.some((n: { kind: string }) => n.kind === "video")).toBe(false);
+    // 不放视频 = null;恢复用生成的 = 去掉字段
+    const none = await ops({ ops: [setBeat("beat_b", "video", { assetId: video }, null)] });
+    expect(none.json().shot.beats[1].video).toBeNull();
+    const back = await ops({ ops: [setBeat("beat_b", "video", null, undefined)] });
+    expect("video" in back.json().shot.beats[1]).toBe(false);
+  });
+
   it("旧的整镜保存接口删掉了拍:画布板跟着对齐(第 2B 期删掉这个接口之前)", async () => {
     const get = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${secondShotId}`, headers: creator })).json();
     const start = await get();

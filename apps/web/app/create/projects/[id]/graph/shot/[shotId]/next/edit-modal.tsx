@@ -17,6 +17,7 @@ import { connectionsOf, nodeLabel, type ConnAdd, type ConnContext, type ConnGrou
 import { BeatEditor } from "./editor-beat";
 import { ChoiceEditor } from "./editor-choice";
 import { ImageAiEditor, ImageFileEditor } from "./editor-image";
+import { VideoEditor } from "./editor-video";
 import { EditorEnvProvider, TextBox, setField, useEditorEnv, type EditorEnv } from "./editor-kit";
 import { EntityRefEditor, PortalEditor, VariableRefEditor } from "./editor-readonly";
 import { ShotPropsEditor } from "./editor-shot";
@@ -61,7 +62,12 @@ export interface EditModalProps {
   onClose: () => void;
   /** 连接栏的「＋ 接入」;at = 按钮的位置(画面口的接入菜单在这里弹出) */
   onAdd: (add: ConnAdd, opts: { shotId?: string; at?: { x: number; y: number } }) => void;
+  /** 节拍「指定成片」一组的四个操作 */
+  onBeatVideo: (beatId: string, action: BeatVideoAction) => void;
 }
+
+/** 指定成片的四个操作:上传视频、从素材库选、不放视频、恢复用生成的视频 */
+export type BeatVideoAction = "upload" | "library" | "none" | "generated";
 
 export function EditModal(props: EditModalProps) {
   const { edit, editor, env, canvas } = props;
@@ -118,7 +124,7 @@ export function EditModal(props: EditModalProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const names: ConnContext = { entityName: env.entityName, imageName: env.board.imageName, canAddImage: env.board.canAddImage };
+  const names: ConnContext = { entityName: env.entityName, imageName: env.board.imageName, canAddImage: env.board.canAddImage, videoName: env.board.videos.nameOf };
   const title = nodeLabel(edit, env.shot, canvas, names);
   const cols = width.left === null ? "two" : "three";
   return (
@@ -166,7 +172,7 @@ export function EditModal(props: EditModalProps) {
           )}
           <div className={`shc-modal-grid ${cols}`}>
             <Body editor={editor} edit={edit} />
-            <ConnectionsColumn groups={connectionsOf(edit, env.shot, canvas, names)} onAdd={props.onAdd} />
+            <ConnectionsColumn groups={connectionsOf(edit, env.shot, canvas, names)} onAdd={props.onAdd} onBeatVideo={props.onBeatVideo} />
           </div>
           <footer className="shc-modal-foot">
             <span className={`shc-m-save ${props.saveStatus}`}>{SAVE_LABEL[props.saveStatus]}</span>
@@ -218,6 +224,7 @@ function Body({ editor, edit }: { editor: EditorId; edit: NodeRef }) {
     case "choice": return <ChoiceEditor choiceId={edit.id} />;
     case "imageAi": return <ImageAiEditor nodeId={edit.id} />;
     case "imageFile": return <ImageFileEditor nodeId={edit.id} />;
+    case "video": return <VideoEditor nodeId={edit.id} />;
     case "shotProps": return <ShotPropsEditor />;
     case "portal": return <PortalEditor shotId={edit.id} />;
     case "entityRef": return <EntityRefEditor entityId={edit.id} />;
@@ -241,8 +248,15 @@ function ShotTitle() {
   );
 }
 
+const VIDEO_ACTIONS: ReadonlyArray<{ key: BeatVideoAction; label: string; title: string }> = [
+  { key: "upload", label: "上传视频", title: "MP4（H.264 编码），80MB 以内；传完就用它" },
+  { key: "library", label: "从素材库选", title: "上传过的、采纳过的视频都在素材库里；想用之前某一轮生成的，先在任务队列采纳它" },
+  { key: "none", label: "不放视频", title: "这一拍不播视频" },
+  { key: "generated", label: "恢复用生成的视频", title: "去掉指定，播这一拍最新生成好的视频" },
+];
+
 /** 右栏:按端口分组的连线;点一条跳过去(只读和改译文时也能跳),空口「＋ 接入」(只读和改译文时不显示) */
-function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: EditModalProps["onAdd"] }) {
+function ConnectionsColumn({ groups, onAdd, onBeatVideo }: { groups: ConnGroup[]; onAdd: EditModalProps["onAdd"]; onBeatVideo: EditModalProps["onBeatVideo"] }) {
   const env = useEditorEnv();
   const frozen = Boolean(env.lockReason);
   const [picking, setPicking] = useState<string | null>(null);
@@ -268,6 +282,18 @@ function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: Edit
             ),
           )}
           {g.rows.length === 0 && g.empty && <p className="shc-hint-text">{g.empty}</p>}
+          {g.video && !frozen && (
+            <div className="shc-conn-actions">
+              {VIDEO_ACTIONS.map((a) => {
+                const current = (a.key === "none" && g.video!.state === "none") || (a.key === "generated" && g.video!.state === "generated");
+                return (
+                  <button key={a.key} type="button" className="shc-conn-add" disabled={current} title={current ? "现在就是这样" : a.title} onClick={() => onBeatVideo(g.video!.beat, a.key)}>
+                    {a.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {g.add &&
             !frozen &&
             (g.add.kind === "pickShot" && picking === g.key ? (
