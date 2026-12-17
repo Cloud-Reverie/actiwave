@@ -4,14 +4,16 @@
  * 标准能力声明与降级引擎:视频(ADR-030)与图片(ADR-031)同构——
  * 适配器按模型名声明 capabilities(),调用方生成前过 degrade*Request()
  * 做参数级适配/语义级失败。
- * 实现:MiniMax(image-01 + /v1/video_generation 系)+ Mock(CI/本地)。
+ * 实现:MiniMax(image-01 + /v1/video_generation 系)+ AICloud(Seedance 2.5、MiniMax H3 视频,ADR-078)+ Mock(CI/本地)。
  */
+import type { AICloudVideoConfig } from "./aicloud";
+import { AICloudVideoGenerator, aicloudVideoCapabilities } from "./aicloud";
 import type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
-import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";
+import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator, minimaxVideoCapabilities } from "./minimax";
 import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 import type { SpeechGenerator } from "./speech";
 import type { ImageGenerator } from "./image";
-import type { VideoGenerator } from "./video";
+import type { VideoCapabilities, VideoGenerator } from "./video";
 
 export type { Degradation } from "./degrade";
 export * from "./image";
@@ -20,6 +22,8 @@ export * from "./speech";
 export { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 export type { MockImageOptions, MockVideoOptions } from "./mock";
 export { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";
+export { AICloudVideoGenerator, aicloudVideoCapabilities, aicloudVideoFamily } from "./aicloud";
+export type { AICloudVideoConfig } from "./aicloud";
 export type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
 
 /**
@@ -27,16 +31,48 @@ export type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from
  * 未知类型显式抛错——否则真实渠道配错 type 会静默拿 mock 产物,账单对不上。
  * 接新渠道:适配器实现接口(含 capabilities())+ 这里加 case + admin 下拉加 type。
  */
-export function createVideoGenerator(providerType: string, cfg?: MiniMaxVideoConfig): VideoGenerator {
+export function createVideoGenerator(providerType: string, cfg?: MiniMaxVideoConfig | AICloudVideoConfig): VideoGenerator {
   switch (providerType) {
     case "minimax":
       if (!cfg) throw new Error("minimax 视频生成器需要配置(apiKey)");
       return new MiniMaxVideoGenerator(cfg);
+    case "aicloud":
+      if (!cfg) throw new Error("aicloud 视频生成器需要配置(apiKey)");
+      return new AICloudVideoGenerator(cfg);
     case "mock":
       return new MockVideoGenerator();
     default:
-      throw new Error(`未知视频渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/mock)`);
+      throw new Error(`未知视频渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/aicloud/mock)`);
   }
+}
+
+/**
+ * 不建连接、只看能力表(创作端选模型、管理端配价时用):渠道类型 + 模型名 → 能力声明。
+ * 认不出的组合返回 null(这个模型不能在创作端选,也不会被 worker 用错协议)。
+ */
+export function videoCapabilitiesOf(providerType: string, model: string): VideoCapabilities | null {
+  switch (providerType) {
+    case "minimax":
+      return minimaxVideoCapabilities(model);
+    case "aicloud":
+      return aicloudVideoCapabilities(model);
+    case "mock":
+      return new MockVideoGenerator().capabilities();
+    default:
+      return null;
+  }
+}
+
+/** 给创作者看的模型名:认识的模型给简称,其余原样 */
+export function videoModelLabel(model: string): string {
+  const m = model.toLowerCase();
+  const seedance = /seedance-(\d+)-(\d+)/.exec(m);
+  if (seedance) return `Seedance ${seedance[1]}.${seedance[2]}`;
+  if (/^minimax-h3\b/.test(m)) return "MiniMax H3";
+  const hailuo = /hailuo-?(\d+(?:\.\d+)?)/.exec(m);
+  if (hailuo) return `Hailuo ${hailuo[1]}`;
+  if (/s2v-01/.test(m)) return "S2V-01";
+  return model;
 }
 
 export function createImageGenerator(providerType: string, cfg?: MiniMaxImageConfig): ImageGenerator {

@@ -132,7 +132,9 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
 
 /** 结果与资产投影共用事务,所有路径遵循 asset→execution 的锁顺序。 */
 export async function updateExecution(db: ActiwaveDb, id: string, token: string,
-  fields: Partial<typeof cGenerationExecutions.$inferInsert>): Promise<GenerationExecution | null> {
+  fields: Partial<typeof cGenerationExecutions.$inferInsert>,
+  /** notSubmitted:渠道明确拒绝了提交(确定未受理),从 calling 转失败时释放预占而不是进人工核对(ADR-078) */
+  opts: { notSubmitted?: boolean } = {}): Promise<GenerationExecution | null> {
   return db.transaction(async tx => {
     const [run] = await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id));
     if (!run) return null;
@@ -150,7 +152,7 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
         catch (error) { if (!(error instanceof BudgetError)) throw error; await markReservation(tx, updated.id, 'needs_reconciliation', error.message); }
       }
       else await markReservation(tx, updated.id, 'needs_reconciliation', '旧调用价格缺失,产物可取回但费用需人工核对');
-    } else if (updated?.status === 'needs_reconciliation' || updated?.status === 'failed' && (run.status === 'calling' || run.vendorTaskId)) {
+    } else if (updated?.status === 'needs_reconciliation' || updated?.status === 'failed' && !opts.notSubmitted && (run.status === 'calling' || run.vendorTaskId)) {
       await markReservation(tx, updated.id, 'needs_reconciliation', updated.error ?? '渠道结果和费用待核对');
     } else if (updated?.status === 'failed') {
       await markReservation(tx, updated.id, 'released', '渠道调用前失败,确认未发生费用');

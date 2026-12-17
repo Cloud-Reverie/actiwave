@@ -1,6 +1,7 @@
 /**
  * 首帧墙与批量受理(整改计划 1.2,ADR-054)的纯函数部分:不碰数据库,便于单测。
  */
+import { snapVideoDuration, type VideoCapabilities } from "@actiwave/generation";
 import { EntityCard, Shot, characterRefOf, extractMentions, type AssetRef, type Beat } from "@actiwave/dsl";
 
 export interface WallShot {
@@ -123,7 +124,7 @@ export function latestByBeat<T extends BeatAssetRow>(rows: T[]): Map<string, Bea
 
 export const beatKey = (shotId: string, beatId: string) => `${shotId}\u0000${beatId}`;
 
-/** 视频时长档位:渠道只支持 6 秒与 10 秒,超过 6 秒的拍取 10 秒(与分镜页一致) */
-export function videoDurationOf(beat: Beat): 6 | 10 {
-  return Math.round(beat.durationMs / 1000) > 6 ? 10 : 6;
+/** 视频时长 = 节拍时长按模型的范围取整(ADR-078);不知道模型时取整秒,由 worker 按能力表再降级 */
+export function videoDurationOf(beat: Beat, caps: VideoCapabilities | null): number {
+  return caps ? snapVideoDuration(beat.durationMs / 1000, caps) : Math.max(1, Math.round(beat.durationMs / 1000));
 }

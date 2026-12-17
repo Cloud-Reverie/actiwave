@@ -52,7 +52,9 @@ const queue = createQueue(connectionString);
 
 await queue.start();
 await registerAssetGenerate({ db, queue, appSecret, storage, slotConcurrency }, imageTeamSize);
-await registerAssetVideo({ db, queue, appSecret, storage });
+// 只收公网图片链接的视频渠道(AICloud)用站点域名拼 /api/files 地址(ADR-078)
+const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
+await registerAssetVideo({ db, queue, appSecret, storage, publicOrigin });
 const stopRecovery = startRecovery({ db, queue });
 const stopPlayRollup = startPlayRollup({ db });
 const stopHeartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s upsert 共享 DB
