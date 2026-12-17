@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { Shot } from '@actiwave/dsl';
 import { testAdminUrl } from './database-safety';
+import { JOURNAL, MIGRATIONS, PRE_LAUNCH_IDX, migrateUpTo, seedPreLaunch } from './pre-launch-db';
 import {
   ContentMigrationError,
   checkMigrationJournal,
@@ -19,17 +18,11 @@ import {
 } from '../src/content-migration';
 import { shotsContentColumn, verifyStoryboardRework } from '../src/content-migration/storyboard-rework';
 
-const MIGRATIONS = join(import.meta.dirname, '../../../packages/db/drizzle');
-const JOURNAL = join(MIGRATIONS, 'meta/_journal.json');
-/** 首批上线之前生产库的结构:0042 及以前(0043 建完成记录表,0044 是有条件的改名) */
-const PRE_LAUNCH_IDX = 42;
-
 /** 建一个随机测试库,按迁移日志迁到 uptoIdx(不传 = 全部);fn 结束后删库 */
 async function withDatabase(uptoIdx: number | undefined, fn: (pg: postgres.Sql, url: string) => Promise<void>): Promise<void> {
   const adminUrl = testAdminUrl(process.env.TEST_DATABASE_ADMIN_URL);
   const admin = postgres(adminUrl.toString(), { max: 1 });
   const name = `actiwave_test_${randomUUID().replaceAll('-', '')}`;
-  const folder = await mkdtemp(join(tmpdir(), 'aw-content-migration-'));
   let pg: postgres.Sql | undefined;
   let created = false;
   try {
@@ -38,51 +31,13 @@ async function withDatabase(uptoIdx: number | undefined, fn: (pg: postgres.Sql, 
     const target = new URL(adminUrl);
     target.pathname = `/${name}`;
     pg = postgres(target.toString(), { max: 1, onnotice: () => {} });
-    if (uptoIdx !== undefined) {
-      const journal = JSON.parse(await readFile(JOURNAL, 'utf8'));
-      journal.entries = journal.entries.filter((e: { idx: number }) => e.idx <= uptoIdx);
-      await mkdir(join(folder, 'meta'));
-      await writeFile(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
-      for (const entry of journal.entries) await copyFile(join(MIGRATIONS, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
-      await migrate(drizzle(pg), { migrationsFolder: folder });
-    }
+    if (uptoIdx !== undefined) await migrateUpTo(pg, uptoIdx);
     await fn(pg, target.toString());
   } finally {
     await pg?.end();
     if (created) await admin`DROP DATABASE ${admin(name)} WITH (FORCE)`;
     await admin.end();
-    await rm(folder, { recursive: true, force: true });
   }
-}
-
-/**
- * JSON 列按文本读写:drizzle 的迁移器会把传给它的连接的 json 解析/序列化换成原样透传(migrate.mjs 和测试建库都是这样),
- * 内容迁移按文本走,测试也一样,顺带覆盖「连接被 drizzle 包过」的情况。
- */
-const j = (value: unknown) => JSON.stringify(value);
-
-const beat = (id: string | undefined, lines: Array<{ id?: string; speaker: string; text: string }>, extra: Record<string, unknown> = {}) => ({
-  ...(id ? { id } : {}),
-  durationMs: 3000, description: '雾里', shotSize: '中景', cameraMove: '固定', lighting: '', dialogue: lines, sfx: '', ...extra,
-});
-
-/** 上线前形状的数据:旧版分镜、缺 id 的分镜、完整的分镜;一个带 1 版源快照和视频提示词的发布版本 */
-async function seedPreLaunch(pg: postgres.Sql, opts: { broken?: boolean } = {}) {
-  const user = randomUUID(), project = randomUUID();
-  await pg`insert into users (id, username, password_hash, nickname) values (${user}, ${user}, 'not-for-login', 'launch')`;
-  await pg`insert into c_projects (id, owner_id, title) values (${project}, ${user}, 'launch')`;
-  await pg`insert into c_codex_entities (id, project_id, type, slug, name, doc) values (${randomUUID()}, ${project}, 'character', 'shen_yan', '沈砚', ${j({ id: 'shen_yan', type: 'character', name: '沈砚' })}::text::jsonb)`;
-  const legacy = { id: 's_legacy', title: '旧版', characters: ['shen_yan'], beats: [{ kind: 'shot', prompt: '巷口', durationMs: 4000 }, { kind: 'line', character: 'shen_yan', text: '案子不说谎' }] };
-  const noIds = { id: 's_noids', intent: '', beats: [beat(undefined, [{ speaker: '旁白', text: '一' }], { videoprompt: { shotPrompt: '雾', motionPrompt: '推', origin: 'ai', edited: true } }), beat('b2', [{ id: 'l1', speaker: '旁白', text: '二' }, { speaker: '沈砚', text: '三' }])], effects: [] };
-  const ok = { id: 's_ok', intent: '', beats: [beat('b1', [{ id: 'l1', speaker: '旁白', text: '好' }])], effects: [] };
-  const shots: Array<[string, unknown]> = [['s_legacy', legacy], ['s_noids', noIds], ['s_ok', ok]];
-  // 字段类型不对:补 id 也读不过严格校验
-  if (opts.broken) shots.push(['s_broken', { id: 's_broken', intent: '', beats: [beat('b1', [], { durationMs: '很长' })], effects: [] }]);
-  for (const [slug, doc] of shots) await pg`insert into c_shots (id, project_id, slug, doc) values (${randomUUID()}, ${project}, ${slug}, ${j(doc)}::text::jsonb)`;
-  const snapshot = { formatVersion: 1, project: { title: 'launch' }, codex: [], shots: [{ slug: 's_noids', title: null, doc: noIds, revision: 1 }], storylines: [], assets: [], files: [] };
-  const bundle = { meta: { title: 'launch' }, shots: { s_noids: { id: 's_noids', beats: [{ id: 'b1', videoprompt: { text: '雾' }, dialogue: [] }] } } };
-  await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot) values (${randomUUID()}, ${project}, 1, ${j(bundle)}::text::jsonb, ${j(snapshot)}::text::jsonb)`;
-  return { project };
 }
 
 /** 公共 schema 的结构指纹:列、约束、索引 */

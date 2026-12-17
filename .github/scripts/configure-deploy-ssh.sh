@@ -24,4 +24,7 @@ Host actiwave-deploy
     StrictHostKeyChecking yes
     UserKnownHostsFile ~/.ssh/actiwave_known_hosts
     ConnectTimeout 15
+    # 上线那次 Deploy 要等生成任务结束、跟切换日志,中间可能长时间没有输出;保活免得被中间设备断开(ADR-079)
+    ServerAliveInterval 30
+    ServerAliveCountMax 10
 EOF

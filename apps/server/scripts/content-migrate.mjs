@@ -8,14 +8,21 @@
  *   run       正式迁移:待跑的全部在一个事务里转完、校验、写完成记录,不写开放标记;失败整体回滚,退出码 1。
  *             只在旧服务停掉之后跑
  *   open      写开放标记(切换脚本确认新服务正常之后)
+ *   wait-in-flight <秒>  等在途的生成跑完(P-87;停服之前、停掉 server 之后各一次),到上限还没完退出码 1(只读)
  * 退出码:0 成功;1 没通过或出错;2 用法不对。只输出状态、计数和名字,不输出连接串。
  */
 import { join } from "node:path";
 import postgres from "postgres";
 import contentMigrationModule from "../dist/content-migration/index.js";
 
-const { contentGate, dryRunContentMigrations, runContentMigrations, openContentMigrations, checkMigrationJournal } =
-  contentMigrationModule;
+const {
+  contentGate,
+  dryRunContentMigrations,
+  runContentMigrations,
+  openContentMigrations,
+  checkMigrationJournal,
+  waitForGenerationsInFlight,
+} = contentMigrationModule;
 
 try {
   process.loadEnvFile?.(join(import.meta.dirname, "..", ".env"));
@@ -23,13 +30,16 @@ try {
   // 无 .env 时依赖环境变量(容器场景)
 }
 
-const ACTIONS = ["gate", "journal", "dry-run", "run", "open"];
+const ACTIONS = ["gate", "journal", "dry-run", "run", "open", "wait-in-flight"];
 const args = process.argv.slice(2);
-if (args.length !== 1 || !ACTIONS.includes(args[0])) {
-  console.error(`[content-migrate] 用法:content-migrate.mjs <${ACTIONS.join(" | ")}>`);
+const action = args[0];
+const usageOk =
+  ACTIONS.includes(action) &&
+  (action === "wait-in-flight" ? args.length === 2 && /^[0-9]{1,6}$/.test(args[1]) : args.length === 1);
+if (!usageOk) {
+  console.error(`[content-migrate] 用法:content-migrate.mjs <${ACTIONS.join(" | ")}>(wait-in-flight 后面跟等待上限的秒数)`);
   process.exit(2);
 }
-const action = args[0];
 const url = process.env.DATABASE_URL ?? "postgres://actiwave:actiwave@localhost:5432/actiwave";
 const log = (line) => console.log(`[content-migrate] ${line}`);
 const journalPath = join(import.meta.dirname, "..", "..", "..", "packages", "db", "drizzle", "meta", "_journal.json");
@@ -62,6 +72,11 @@ try {
     case "run": {
       const r = await runContentMigrations(sql, { open: false, log });
       log(r.ran.length ? `内容迁移已提交(未开放):${r.ran.join("、")}` : "没有待跑的内容迁移");
+      break;
+    }
+    case "wait-in-flight": {
+      const done = await waitForGenerationsInFlight(sql, { limitMs: Number(args[1]) * 1000, log });
+      if (!done) process.exitCode = 1;
       break;
     }
     case "open": {

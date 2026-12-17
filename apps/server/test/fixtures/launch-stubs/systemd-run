@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# 上线切换脚本测试用的 systemd-run 替身:在后台起一个独立的进程组跑命令,输出接到 StandardOutput=append: 指定的文件。
+set -uo pipefail
+S=${STUB_STATE:?}
+echo "systemd-run $*" >>"$S/docker.log"
+[[ -e "$S/fail/systemd-run" ]] && { echo "systemd-run 失败(替身)" >&2; exit 1; }
+unit="" log=/dev/null envs=()
+while (($#)); do
+  case "$1" in
+    --unit=*) unit=${1#--unit=}; shift ;;
+    --collect|--quiet) shift ;;
+    --setenv=*) envs+=("${1#--setenv=}"); shift ;;
+    -p) case "$2" in StandardOutput=append:*) log=${2#StandardOutput=append:} ;; esac; shift 2 ;;
+    *) break ;;
+  esac
+done
+mkdir -p "$S/units"
+(
+  for e in "${envs[@]}"; do export "${e?}"; done
+  exec setsid "$@" >>"$log" 2>&1 </dev/null
+) &
+echo $! >"$S/units/$unit"

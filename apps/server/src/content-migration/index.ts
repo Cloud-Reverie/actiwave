@@ -8,7 +8,9 @@
  * 开发、测试和手动部署用 --content 时一次做完。
  */
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import type * as Postgres from "postgres";
+import { GENERATION_IN_FLIGHT } from "@actiwave/db/jobs";
 import {
   CONTENT_MIGRATIONS_TABLE,
   KNOWN_CONTENT_MIGRATIONS,
@@ -165,6 +167,44 @@ export async function checkMigrationJournal(
   const appliedAt = new Set(rows.map((r) => Number(r.created_at)));
   const missing = journal.entries.filter((e) => !appliedAt.has(e.when)).map((e) => e.tag);
   return { ok: rows.length === journal.entries.length && missing.length === 0, applied: rows.length, expected: journal.entries.length, missing };
+}
+
+/** 在途的生成执行(还需要 worker 推进的,和恢复扫描、运维文档的查询同一组状态),P-87 */
+export async function countGenerationsInFlight(sql: Postgres.Sql): Promise<number> {
+  const [present] = await sql<{ present: boolean }[]>`select to_regclass('public.c_generation_executions') is not null as present`;
+  if (!present?.present) return 0;
+  const [row] = await sql<{ n: number }[]>`
+    select count(*)::int as n from c_generation_executions where status in ${sql([...GENERATION_IN_FLIGHT])}`;
+  return row?.n ?? 0;
+}
+
+/**
+ * 等在途的生成跑完(停服之前、停掉 server 之后各等一次)。每 everyMs 查一次,超过 limitMs 还有就返回 false。
+ * 等待时每 30 秒说一句,免得跟日志的 SSH 连接长时间没有输出被断开。
+ */
+export async function waitForGenerationsInFlight(
+  sql: Postgres.Sql,
+  opts: { limitMs: number; everyMs?: number; log?: MigrationLog },
+): Promise<boolean> {
+  const every = opts.everyMs ?? 5_000;
+  const deadline = Date.now() + opts.limitMs;
+  let lastSaid = 0;
+  for (;;) {
+    const n = await countGenerationsInFlight(sql);
+    if (n === 0) {
+      opts.log?.("没有在途的生成");
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      opts.log?.(`还有 ${n} 个在途的生成,等到上限也没结束`);
+      return false;
+    }
+    if (Date.now() - lastSaid >= 30_000) {
+      opts.log?.(`还有 ${n} 个在途的生成,接着等`);
+      lastSaid = Date.now();
+    }
+    await delay(Math.min(every, Math.max(0, deadline - Date.now())));
+  }
 }
 
 /** 代码里的实现和 KNOWN_CONTENT_MIGRATIONS 是否一一对应(单测和启动自检用) */
