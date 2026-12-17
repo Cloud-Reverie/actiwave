@@ -231,6 +231,10 @@ export class ScriptService {
       for (const line of await repo.listStorylineRows(id)) {
         await tx.insert(cProjectHistory).values({ projectId: id, storylineSlug: line.storylineSlug, doc: { graph: line.doc }, source: "manual", createdBy: user.id });
       }
+      // 导入前给每个分镜留一个恢复点(ADR-080);恢复点按 slug 认,不随旧分镜一起删掉
+      for (const shot of await repo.listShotRows(id)) {
+        await repo.insertRestorePoint(id, shot.id, { revision: shot.revision, content: shot.doc, reason: "import", userId: user.id });
+      }
       await tx.delete(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, id));
       await tx.delete(cShots).where(eq(cShots.projectId, id));
       await tx.delete(cCodexEntities).where(eq(cCodexEntities.projectId, id));

@@ -316,6 +316,13 @@
       "when": 1797529080311,
       "tag": "0044_shots_content_column",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797535432229,
+      "tag": "0045_shot_ops_restore_points",
+      "breakpoints": true
     }
   ]
 }

@@ -7,3 +7,4 @@ export * from "./ports";
 export * from "./ops";
 export * from "./validate";
 export * from "./project-shot";
+export * from "./assets";

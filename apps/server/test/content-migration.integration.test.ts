@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -143,7 +144,9 @@ describe('首批内容迁移(ADR-079)', () => {
 
       const sqlOnly = runScript(url, ['--sql-only']);
       expect(sqlOnly.status, sqlOnly.stderr).toBe(0);
-      expect(await applied()).toBe(preLaunch + 2);
+      // 上线前之后的 SQL 迁移(0043 起)全部跑完
+      const journal = JSON.parse(readFileSync(JOURNAL, 'utf8')) as { entries: Array<{ idx: number }> };
+      expect(await applied()).toBe(preLaunch + journal.entries.filter((e) => e.idx > PRE_LAUNCH_IDX).length);
       expect(await shotsContentColumn(pg)).toBe('doc');
       expect((await contentGate(pg)).state).toBe('pending');
 
@@ -177,7 +180,8 @@ describe('首批内容迁移(ADR-079)', () => {
       await pg`delete from drizzle.__drizzle_migrations where id = (select max(id) from drizzle.__drizzle_migrations)`;
       const journal = cli('journal');
       expect(journal.status).toBe(1);
-      expect(journal.stdout).toContain('0044_shots_content_column');
+      const entries = (JSON.parse(readFileSync(JOURNAL, 'utf8')) as { entries: Array<{ tag: string }> }).entries;
+      expect(journal.stdout).toContain(entries.at(-1)!.tag);
     });
   });
 

@@ -350,6 +350,53 @@ export const cShots = pgTable(
   (t) => [uniqueIndex("c_shots_project_slug").on(t.projectId, t.slug)],
 );
 
+/**
+ * 分镜保存批次(ADR-080):网页的自动保存每一批带一个批次号,回包丢了重发时认出是同一批,直接返回上一次的结果。
+ * 只留最近一天的;写入时顺手清掉同一分镜更早的。outcomes = 当时每个操作的结局。
+ */
+export const cShotOpBatches = pgTable(
+  "c_shot_op_batches",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id").notNull(),
+    shotSlug: text("shot_slug").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    outcomes: jsonb("outcomes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.batchId] }),
+    index("c_shot_op_batches_shot_time").on(t.projectId, t.shotSlug, t.createdAt),
+  ],
+);
+
+/**
+ * 分镜恢复点(ADR-080):每段编辑开始前留一份整镜内容,保留 30 天。
+ * 按分镜的 slug 认,不挂在分镜行上:导入剧本整批替换分镜时,导入前留的恢复点不跟着旧分镜删掉。
+ * reason:idle = 距离上一次改动超过 30 分钟后的第一次改动;assistant = AI 小秘书应用或撤销之前;
+ * import = 导入剧本之前;restore = 恢复到某个恢复点之前。
+ * 以后每次改分镜内容的形状,还在保留期内的恢复点和分镜用同一个转换函数一起转(内容迁移「要转的存放处」)。
+ */
+export const cShotRestorePoints = pgTable(
+  "c_shot_restore_points",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    shotSlug: text("shot_slug").notNull(),
+    /** 留下时分镜的版本号 */
+    revision: integer("revision").notNull(),
+    content: jsonb("content").notNull(),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_shot_restore_points_shot_time").on(t.projectId, t.shotSlug, t.createdAt)],
+);
+
 /** 资产库目录(ADR-025):项目内树,顶层=项目根(parentId null);kind=system 的 AI 子树由
  *  采纳流程自动物化(AI → 实体目录),用户不可改删;兄弟目录同名由表达式唯一索引拦。 */
 export const cAssetFolders = pgTable(

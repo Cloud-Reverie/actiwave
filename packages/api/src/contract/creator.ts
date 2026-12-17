@@ -7,6 +7,8 @@ import {
 import { AssetRef, BeatInput, BeatVideoPrompt, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
+// 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
+import type { OpOutcome, ShotOp } from "@actiwave/canvas-model";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -500,6 +502,128 @@ export const creatorShotGetEndpoint = defineEndpoint({
   extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
 });
 
+// ---------- 分镜自动保存与恢复点(ADR-080) ----------
+
+/** 一批里的操作个数上限(网页停手约 1 秒发一批,正常远小于这个数) */
+export const MAX_SHOT_OPS_PER_BATCH = 500;
+
+/**
+ * 分镜保存:一批带旧值的操作;batchId 由网页生成,回包丢了重发同一批时服务端直接返回上一次的结果。
+ * 这里只描述外形(文档用);每个操作的确切形状是 @actiwave/canvas-model 的 ShotOp,服务端按它逐个校验。
+ */
+export const ShotOpsInputSchema = z
+  .object({
+    batchId: z.uuid(),
+    ops: z.array(z.record(z.string(), z.unknown()).describe("一个操作(set / insert / delete / move),形状见 @actiwave/canvas-model 的 ShotOp")).min(1).max(MAX_SHOT_OPS_PER_BATCH),
+  })
+  .strict();
+export type ShotOpsInput = { batchId: string; ops: ShotOp[] };
+
+/** 一个操作的结局(文档用的外形;类型是 canvas-model 的 OpOutcome) */
+const OpOutcomeDocSchema = z.object({
+  status: z.enum(["applied", "conflict", "rejected"]),
+  /** conflict:现在的值(缺省 = 现在没有这个字段) */
+  current: z.unknown().optional(),
+  /** rejected:哪条规则 */
+  rule: z.string().optional(),
+  message: z.string().optional(),
+});
+
+/**
+ * 保存结果:outcomes 与 ops 一一对应(应用了 / 冲突带上现在的值 / 被拒绝带上规则);
+ * revision 与 shot 是现在库里的最新内容,网页以它为基线,把还没发出的操作在上面重放。
+ * replayed = 这一批之前已经存过,这次是重发。
+ */
+export const ShotOpsResultSchema = z.object({
+  batchId: z.uuid(),
+  replayed: z.boolean(),
+  revision: BaseRevisionSchema,
+  shot: ShotT,
+  outcomes: z.array(OpOutcomeDocSchema),
+});
+export type ShotOpsResult = {
+  batchId: string;
+  replayed: boolean;
+  revision: number;
+  shot: z.infer<typeof ShotT>;
+  outcomes: OpOutcome[];
+};
+
+export const creatorShotOpsEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/ops",
+  summary: "分镜保存:在最新内容上按顺序重放一批带旧值的操作(同一字段两边都改了才算冲突;批次号防重复)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: ShotOpsInputSchema,
+  response: ShotOpsResultSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或分镜不存在(或不属于你)", 422: "库里的分镜内容读不过校验,没有做任何改动" },
+});
+
+export const RESTORE_POINT_REASON_VALUES = ["idle", "assistant", "import", "restore"] as const;
+export type RestorePointReason = (typeof RESTORE_POINT_REASON_VALUES)[number];
+
+/** 恢复点列表的一项:每段编辑开始前留的整镜内容(保留 30 天) */
+export const RestorePointSummarySchema = z.object({
+  id: z.uuid(),
+  createdAt: z.string(),
+  /** idle = 隔了 30 分钟以上的第一次改动之前;assistant = AI 小秘书改之前;import = 导入剧本之前;restore = 恢复到别的恢复点之前 */
+  reason: z.enum(RESTORE_POINT_REASON_VALUES),
+  /** 留下时分镜的版本号 */
+  revision: z.number().int(),
+  title: z.string().nullable(),
+  beats: z.number().int(),
+  lines: z.number().int(),
+});
+export type RestorePointSummary = z.infer<typeof RestorePointSummarySchema>;
+
+export const RestorePointListSchema = z.object({ items: z.array(RestorePointSummarySchema) });
+export type RestorePointList = z.infer<typeof RestorePointListSchema>;
+
+export const RestorePointDetailSchema = RestorePointSummarySchema.extend({ shot: ShotT });
+export type RestorePointDetail = RestorePointSummary & { shot: z.infer<typeof ShotT> };
+
+export const ShotRestoreResultSchema = z.object({ revision: BaseRevisionSchema, shot: ShotT });
+export type ShotRestoreResult = { revision: number; shot: z.infer<typeof ShotT> };
+
+export const creatorShotRestorePointsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points",
+  summary: "分镜恢复点列表(保留期 30 天内,新的在前)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  response: RestorePointListSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorShotRestorePointEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points/{pointId}",
+  summary: "预览一个恢复点的整镜内容",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), pointId: z.uuid() },
+  response: RestorePointDetailSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或恢复点不存在(或已过保留期)" },
+});
+
+export const creatorShotRestoreEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points/{pointId}/restore",
+  summary: "把分镜恢复到这个恢复点(恢复之前先给现在的内容留一个恢复点;版本号接着往上涨)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), pointId: z.uuid() },
+  response: ShotRestoreResultSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品、分镜或恢复点不存在(或已过保留期)" },
+});
+
 export const CodexEntityCreateSchema = z.object({
   type: z.enum(CODEX_ENTITY_TYPE_VALUES),
   name: z.string().trim().min(1, "名称不能为空").max(100),
@@ -931,6 +1055,10 @@ export const castSaveEndpoint = defineEndpoint({ method: 'POST', path: '/api/cre
 export const migrateContentEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/migrate-content', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '显式迁移旧内容(读取不回写)', response: z.object({ ok: z.boolean() }), successStatus: 200 });
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectOverviewEndpoint,
+  creatorShotOpsEndpoint,
+  creatorShotRestorePointsEndpoint,
+  creatorShotRestorePointEndpoint,
+  creatorShotRestoreEndpoint,
   castSaveEndpoint,
   migrateContentEndpoint,
   creatorProjectListEndpoint,

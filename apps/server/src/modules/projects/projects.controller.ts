@@ -24,6 +24,12 @@ import {
   SelectionSaveSchema,
   ShotCreateSchema,
   ShotUpdateSchema,
+  MAX_SHOT_OPS_PER_BATCH,
+  type ShotOpsInput,
+  type ShotOpsResult,
+  type RestorePointList,
+  type RestorePointDetail,
+  type ShotRestoreResult,
   StorylineCreateSchema,
   StorylineUpdateSchema,
   type ProjectSelection,
@@ -59,6 +65,10 @@ import {
 } from "@actiwave/api";
 import { z } from "zod";
 import { BeatVideoPrompt, type BeatVideoPrompt as BeatVideoPromptT } from "@actiwave/dsl";
+import { ShotOp } from "@actiwave/canvas-model";
+
+/** 分镜保存的请求体:每个操作按 canvas-model 的 ShotOp 严格校验(契约里只描述外形) */
+const shotOpsBody = z.object({ batchId: z.uuid(), ops: z.array(ShotOp).min(1).max(MAX_SHOT_OPS_PER_BATCH) }).strict();
 
 const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -303,6 +313,51 @@ export class ProjectsController {
     body: { videoprompt: BeatVideoPromptT | null; baseRevision: number },
   ): Promise<{ ok: boolean }> {
     return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex, body.baseRevision);
+  }
+
+  /** 分镜保存(ADR-080):一批带旧值的操作,在最新内容上重放;回包是每个操作的结局和库里的最新内容 */
+  @HttpCode(200)
+  @Post(":id/shots/:slug/ops")
+  shotOps(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(shotOpsBody)) input: ShotOpsInput,
+  ): Promise<ShotOpsResult> {
+    return this.projects.shotOps(user, id, slug, input);
+  }
+
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  @Get(":id/shots/:slug/restore-points")
+  shotRestorePoints(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+  ): Promise<RestorePointList> {
+    return this.projects.shotRestorePoints(user, id, slug);
+  }
+
+  /** 预览一个恢复点 */
+  @Get(":id/shots/:slug/restore-points/:pointId")
+  shotRestorePoint(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Param("pointId", new ZodValidationPipe(z.uuid())) pointId: string,
+  ): Promise<RestorePointDetail> {
+    return this.projects.shotRestorePoint(user, id, slug, pointId);
+  }
+
+  /** 恢复到这个恢复点(先给现在的内容留一个恢复点) */
+  @HttpCode(200)
+  @Post(":id/shots/:slug/restore-points/:pointId/restore")
+  restoreShot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Param("pointId", new ZodValidationPipe(z.uuid())) pointId: string,
+  ): Promise<ShotRestoreResult> {
+    return this.projects.restoreShot(user, id, slug, pointId);
   }
 
   @Patch(":id/shots/:shotId")
