@@ -106,6 +106,17 @@ function targetOf(shot: Obj, t: OpTarget): Obj | undefined {
   }
 }
 
+/** 读出操作指向的对象、列表和字段(拼操作时取旧值用) */
+export function readTarget(shot: Shot, t: OpTarget): Record<string, unknown> | undefined {
+  return targetOf(shot as unknown as Obj, t);
+}
+export function readList(shot: Shot, ref: ListRef): ReadonlyArray<Record<string, unknown>> | undefined {
+  return listOf(shot as unknown as Obj, ref);
+}
+export function readFieldOf(obj: Record<string, unknown>, field: string): unknown {
+  return readField(obj, field);
+}
+
 function readField(obj: Obj, field: string): unknown {
   const [head, sub] = field.split(".", 2) as [string, string | undefined];
   if (sub === undefined) return obj[head];

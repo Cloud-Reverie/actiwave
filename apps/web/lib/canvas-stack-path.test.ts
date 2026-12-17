@@ -11,6 +11,11 @@ describe("deriveCanvasStack 由 URL 推导画布栈", () => {
     expect(layers.map((l) => l.kind)).toEqual(["project", "graph", "shot"]);
     expect(layers[2]!.url).toBe("/create/projects/p1/graph/shot/s9");
   });
+  it("新分镜页(/next,第 2B 期切换前和旧页面并存)也是分镜层,当前层地址带着 /next", () => {
+    const { layers, depth } = deriveCanvasStack("/create/projects/p1/graph/shot/s9/next");
+    expect(depth).toBe(2);
+    expect(layers[2]!.url).toBe("/create/projects/p1/graph/shot/s9/next");
+  });
   it("非画布页面没有栈", () => {
     expect(deriveCanvasStack("/create/projects/p1/overview").depth).toBe(-1);
   });

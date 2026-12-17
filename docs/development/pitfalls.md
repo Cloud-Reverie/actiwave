@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-131),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-133),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -137,6 +137,8 @@
 | P-129 | Web UI 与 React Flow | 形状按钮里的选项（深海等位图铭牌）英文一长折成两行，前面的「▸」「🔒」单独占一行、文字被挤到下一行 | 已修复：按钮里直接写的文字包成从零宽起排、最宽到整句的一段（`flex: 1 1 0%` + `max-width: max-content`），与标记同排、在自己的宽度里折行（2026-12-11） |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
+| P-132 | Web UI 与 React Flow | next-view-transitions 在每次 popstate 都开转场、等路径变了才收尾:只改查询串的后退(关 ?edit= 弹层)让页面停在截图上几秒,然后报 DOM update timeout | 已绕开:SearchOnlyPopstateGuard(2026-12-17) |
+| P-133 | Web UI 与 React Flow | 受控 React Flow 节点不回写 dimensions 变更时,节点永远没有 measured,`useNodesInitialized()` 一直是 false,首屏 fitView 不跑 | 现行 |
 
 ## 详情
 
@@ -680,6 +682,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:创作端作品内第一次点左侧栏某一项(人物与场景、首帧墙、路径表、发布……),侧栏和主内容一起消失,只剩顶栏和居中的「加载中…」,随后整页重画,看着像浏览器刷新;60 秒内再点同一项不会。管理端同理。路由本身没问题:共享布局加 `next/link`,线上也确认是站内跳转。
 - 根因:`app/create/layout.tsx` 里 `RequireAccess` 包着 `CreateShell`(侧栏 + 主内容)。守卫按 ADR-012 用当前 `pathname` 查 `useCan`,查询键 `["can", path]` 每条新路径都是一次新查询,`isLoading` 为真时守卫返回 `<Loading />`,整个壳被卸载。壳回来后,新页面自己的首屏查询又让内容区再转一次「加载中…」。
 - 对策:`useCan` 加 `keepPrevious`(`placeholderData: keepPreviousData`),守卫打开它:新结论回来前沿用上一条路径的结论,壳不动;新路径被拒时结论回来再换成无权限提示,数据仍由 API 鉴权兜底。作品内各页首屏要的查询抽成 `creatorProjectQueries`,`lib/project-prefetch.ts` 在进入作品后空闲时、以及指针移上 / 聚焦 / 按下侧栏或底部标签栏某一项时只补缓存里没有的(`staleTime: Infinity`,编辑器的已有数据不碰),新页面直接用缓存画出来。核对办法:给 `.admin-sidebar` 打标记,点侧栏后看节点是否还是原来那个(验收时要确认跑的是新构建,`next-server` 进程名里没有 `server.js`,`pkill -f server.js` 杀不掉旧服务)。以后包着壳的守卫或 provider,查询键随路径变时都要保留上一份数据,不能在加载中返回占位把壳换掉。
+
+#### P-132 · 只改查询串的浏览器后退让页面卡几秒(next-view-transitions,2026-12-17)
+- 症状:新分镜页按回车打开弹层(`?edit=` 新增一条历史),浏览器后退关闭弹层后,页面停在后退前的样子三四秒、点什么都没反应,随后控制台报「Transition was aborted because of timeout in DOM update」。
+- 根因:next-view-transitions 在每一次 popstate 里调用 `document.startViewTransition`,更新回调返回的 promise 要等 `usePathname()` 变了才 resolve;只改查询串时路径不变,promise 一直不完成,浏览器等到超时才放弃转场,期间页面停在截图上。
+- 对策:根布局挂 `SearchOnlyPopstateGuard`(components/popstate-guard.tsx):捕获阶段先接住路径没变的 popstate,只在这一次派发里把 `startViewTransition` 换成立即完成的版本,派发完马上换回。不改依赖本身(不打补丁)。
+
+#### P-133 · 受控 React Flow 节点不回写尺寸,`useNodesInitialized()` 永远是 false(2026-12-17)
+- 症状:新分镜页的节点由排布算出、每次渲染重建,`onNodesChange` 只处理拖动;首屏「整图入屏」放在 `useNodesInitialized()` 之后,结果一直不执行,画布停在默认视口。
+- 根因:React Flow v12 量出来的尺寸以 dimensions 变更交给 `onNodesChange`,受控模式下由调用方写回节点的 `measured`;不写回,节点就一直没有 measured。
+- 对策:尺寸由排布定死的节点直接在数据里给 `measured: { width, height }`(和 width/height、style 一致);要靠 React Flow 量尺寸的受控节点必须用 `applyNodeChanges` 写回 dimensions 变更。
 
 ### 播放器与导出
 
