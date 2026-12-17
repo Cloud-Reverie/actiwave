@@ -701,6 +701,84 @@ export const voicePreviewEndpoint = defineEndpoint({
   successStatus: 201,
 });
 
+// ---------- 画布板上的生成(第 2A 期):服务端按版本号读剧本和画布板组装请求,先做生成前的检查 ----------
+
+/** 要创作者先回答的问题(和 canvas-model 的 GenQuestion 同形) */
+export const GenQuestionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("prefer"), message: z.string() }),
+  z.object({
+    kind: z.literal("unusable"),
+    message: z.string(),
+    items: z.array(z.object({ port: z.enum(["first", "last", "refs"]), reason: z.string() })),
+    keep: z.number().int().nonnegative().optional(),
+  }),
+  z.object({ kind: z.literal("noImage"), message: z.string(), nodeId: z.string().optional() }),
+]);
+export type GenQuestion = z.infer<typeof GenQuestionSchema>;
+
+/** 对确认项的回答:noImage=go 直接生成;unusable=drop 这次不带用不上的图 */
+export const GenAnswersSchema = z.object({ noImage: z.literal("go").optional(), unusable: z.literal("drop").optional() }).strict();
+export type GenAnswers = z.infer<typeof GenAnswersSchema>;
+
+/** revision:页面上这份分镜的版本号;和库里的对不上时 409,页面把没发出的改动发完后重发 */
+export const BoardGenerateSchema = z.object({
+  revision: z.number().int().positive(),
+  answers: GenAnswersSchema.optional(),
+}).strict();
+export type BoardGenerateInput = z.infer<typeof BoardGenerateSchema>;
+
+export const BoardGenerateResultSchema = z.discriminatedUnion("status", [
+  /** 已受理:视频一个任务,出图一轮几张候选各一个任务;notices 是按没接处理的连线 */
+  z.object({ status: z.literal("accepted"), assetIds: z.array(z.string().uuid()), notices: z.array(z.string()) }),
+  z.object({ status: z.literal("confirm"), questions: z.array(GenQuestionSchema) }),
+  /** 生成不了:reason 说明为什么;nodeId = 首帧口上还没出图的那个节点 */
+  z.object({ status: z.literal("blocked"), reason: z.string(), nodeId: z.string().optional() }),
+]);
+export type BoardGenerateResult = z.infer<typeof BoardGenerateResultSchema>;
+
+export const beatVideoGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/video",
+  summary: "按画布板生成这一拍的视频(服务端组装请求;先做生成前的检查,要确认的返回问题)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string().min(1).max(64), beatId: z.string().min(1).max(64) },
+  body: BoardGenerateSchema,
+  response: BoardGenerateResultSchema,
+  successStatus: 200,
+});
+
+export const nodeImageGenerateEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/nodes/{nodeId}/image",
+  summary: "AI 图片节点出一轮候选(提示词写过的用写过的,否则跟随归属的拍;参考口手动的优先,其次自动的人物参考)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string().min(1).max(64), nodeId: z.string().min(1).max(64) },
+  body: BoardGenerateSchema,
+  response: BoardGenerateResultSchema,
+  successStatus: 200,
+});
+
+/** AI 图片节点出过的一轮候选(溯源里记着节点 id 和轮次) */
+export const NodeRoundSchema = z.object({
+  round: z.string(),
+  createdAt: z.string(),
+  candidates: z.array(AssetInfoSchema),
+});
+export type NodeRound = z.infer<typeof NodeRoundSchema>;
+
+export const nodeRoundsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}/node-rounds",
+  summary: "这一镜各个 AI 图片节点出过的各轮候选(新→旧)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string().min(1).max(64) },
+  response: z.object({ nodes: z.array(z.object({ nodeId: z.string(), rounds: z.array(NodeRoundSchema) })) }),
+  successStatus: 200,
+});
+
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
@@ -720,6 +798,9 @@ export const assetEndpoints = [
   assetBeatListEndpoint,
   frameWallEndpoint,
   assetBatchEndpoint,
+  beatVideoGenerateEndpoint,
+  nodeImageGenerateEndpoint,
+  nodeRoundsEndpoint,
   assetLibraryEndpoint,
   assetFileListEndpoint,
   assetFolderCreateEndpoint,

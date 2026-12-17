@@ -51,6 +51,7 @@ import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
+import { imageUsable } from "./usable-image";
 import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type BackdropPromptInput } from "./backdrop-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
@@ -583,14 +584,7 @@ export class AssetsService implements OnModuleInit {
     )[0];
     if (!row) throw new NotFoundException(`${label}不存在(或不属于你)`);
     row = (await hydrateAssetFiles(db, [row]))[0]!;
-    let key: string | null = null;
-    if (row.kind === "image" && row.storageKey) {
-      if (row.status === "ready" && this.itemsOf(row.provenance).length === 0) key = row.storageKey;
-      else if (row.adopted) key = row.storageKey;
-    } else if (row.kind === "image" && row.source === "upload" && row.storageKey) {
-      key = row.storageKey;
-    }
-    if (!key) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
+    if (!imageUsable(row)) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
     return row;
   }
 
@@ -702,8 +696,8 @@ export class AssetsService implements OnModuleInit {
     return (await this.acceptAssets([input], spec))[0]!;
   }
 
-  /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款) */
-  private async acceptAssets(
+  /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款);画布板上的生成也走这里 */
+  async acceptAssets(
     inputs: Array<typeof cAssets.$inferInsert>,
     spec: JobSpec<{ assetId: string }>,
     batchLabel = "",
@@ -985,8 +979,8 @@ export class AssetsService implements OnModuleInit {
     return storage.publicUrl(row.storageKey);
   }
 
-  /** 资产行 → AssetInfo 契约形状(get 与按拍恢复共用) */
-  private infoOf(row: AssetRow) {
+  /** 资产行 → AssetInfo 契约形状(get、按拍恢复、画布板节点的各轮候选共用) */
+  infoOf(row: AssetRow) {
     const items = this.itemsOf(row.provenance);
     return {
       id: row.id,

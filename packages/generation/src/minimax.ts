@@ -149,6 +149,11 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
   }
 }
 
+/** image-01 家族:单人物参考;未知模型名同表(按模型名细分预留,原则同视频侧) */
+export function minimaxImageCapabilities(): ImageCapabilities {
+  return { subjectRefs: 1, maxPromptChars: 2000 };
+}
+
 export class MiniMaxImageGenerator implements ImageGenerator {
   readonly name = "minimax-image";
   private base: string;
@@ -157,8 +162,7 @@ export class MiniMaxImageGenerator implements ImageGenerator {
   }
 
   capabilities(): ImageCapabilities {
-    // image-01 家族:单人物参考;未知模型名同表(按模型名细分预留,原则同视频侧)
-    return { subjectRefs: 1, maxPromptChars: 2000 };
+    return minimaxImageCapabilities();
   }
 
   async generate(req: GenerateImageRequest) {

@@ -30,13 +30,18 @@ const gen = await import(join(ROOT, "packages/generation/dist/index.js")).catch(
   process.exit(2);
 });
 
+// 第 2A 期的两项用新的组装请求代码发出(canvas-model 的生成前检查,和服务端受理时同一份)
+const cm = await import(join(ROOT, "packages/canvas-model/dist/index.js")).catch(() => null);
+const dsl = await import(join(ROOT, "packages/dsl/dist/index.js")).catch(() => null);
+
 const SEEDANCE = "doubao-seedance-2-5-260628";
 const H3 = "MiniMax-H3";
 const HAILUO = "MiniMax-Hailuo-2.3";
 
 /**
  * 核对清单(方案「分期实施与工作量」第 0 期):Seedance 2.5 与 H3 各跑只用提示词、带首帧、带首尾帧;
- * 海螺 2.3 跑一次只用提示词。第 2A 期接通多张参考图后补两项(只带参考图;首尾帧和参考图都接了、选参考图)。
+ * 海螺 2.3 跑一次只用提示词。第 2A 期接通多张参考图后补两项(只带参考图;首尾帧和参考图都接了、选参考图),
+ * Seedance 2.5 和 H3 各跑一次;这两项带 board,请求由画布板经生成前检查组装出来,不是直接填的。
  */
 const CASES = [
   { id: "seedance-text", provider: "aicloud", model: SEEDANCE, images: [], durationSec: 5, resolution: "720p" },
@@ -46,6 +51,10 @@ const CASES = [
   { id: "h3-first", provider: "aicloud", model: H3, images: ["first"], durationSec: 6, resolution: "768P" },
   { id: "h3-first-last", provider: "aicloud", model: H3, images: ["first", "last"], durationSec: 6, resolution: "768P" },
   { id: "hailuo23-text", provider: "minimax", model: HAILUO, images: [], durationSec: 6, resolution: "768p" },
+  { id: "seedance-refs", provider: "aicloud", model: SEEDANCE, images: ["first", "last"], board: { refs: true }, durationSec: 5, resolution: "720p" },
+  { id: "seedance-frames-refs", provider: "aicloud", model: SEEDANCE, images: ["first", "last"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 5, resolution: "720p" },
+  { id: "h3-refs", provider: "aicloud", model: H3, images: ["first", "last"], board: { refs: true }, durationSec: 6, resolution: "768P" },
+  { id: "h3-frames-refs", provider: "aicloud", model: H3, images: ["first", "last"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 6, resolution: "768P" },
 ];
 const PROMPT = "清晨的海面，一艘小船缓缓驶过，镜头缓慢向前推进，海浪轻拍船身，光线柔和。";
 
@@ -80,7 +89,7 @@ const skipped = CASES.filter((c) => (!only || only.has(c.id)) && !selected.inclu
 if (!selected.length) fail("没有可跑的项:带图的项要给 --first / --last,或用 --only 选只用提示词的项");
 
 say(`要跑 ${selected.length} 项,每项是一次真实的付费生成:`);
-for (const c of selected) say(`  ${c.id.padEnd(20)} ${c.model} ${c.durationSec}s ${c.resolution} 图:${c.images.join("+") || "无"}`);
+for (const c of selected) say(`  ${c.id.padEnd(20)} ${c.model} ${c.durationSec}s ${c.resolution} 图:${c.board ? `画布板 ${JSON.stringify(c.board)}` : c.images.join("+") || "无"}`);
 for (const c of skipped) say(`  跳过 ${c.id}(缺 --${c.images.find((k) => typeof args[k] !== "string")})`);
 if (!args.yes) { say("\n加 --yes 才会真正提交。"); process.exit(0); }
 for (const c of selected) {
@@ -140,6 +149,34 @@ const ratioOf = ({ width, height }) => {
   return hit ? hit[0] : r.toFixed(3);
 };
 
+/**
+ * 带 board 的项:把 --first / --last 两张图当作画布板上的两个图片节点,按 board 接到这一拍的首帧、尾帧、参考口
+ * (参考口接两张),再用 planBeatVideo 走一遍生成前检查,得到的图才是这次请求带的图。
+ */
+function boardImages(c, caps) {
+  if (!cm || !dsl) throw new Error("找不到 packages/canvas-model/dist 或 packages/dsl/dist:先 pnpm --filter @actiwave/dsl --filter @actiwave/canvas-model build");
+  const urls = { first: args.first, last: args.last };
+  const wires = {
+    ...(c.board.first ? { first: { node: "first" } } : {}),
+    ...(c.board.last ? { last: { node: "last" } } : {}),
+    ...(c.board.refs ? { refs: [{ node: "first" }, { node: "last" }] } : {}),
+    ...(c.board.prefer ? { prefer: c.board.prefer } : {}),
+  };
+  const shot = dsl.Shot.parse({ id: "channel_check", beats: [{ id: "beat_check", description: PROMPT, durationMs: c.durationSec * 1000 }] });
+  const doc = cm.joinShotDoc(shot, {
+    nodes: [{ id: "first", kind: "image", asset: { assetId: "first" } }, { id: "last", kind: "image", asset: { assetId: "last" } }],
+    beats: [{ beatId: "beat_check", ...wires }],
+  });
+  const plan = cm.planBeatVideo({ doc, beatId: "beat_check", caps, modelLabel: c.model, prompt: PROMPT, src: { codex: [] } });
+  if (plan.status !== "ready") throw new Error(`生成前检查判为不能直接提交:${plan.status === "blocked" ? plan.reason : plan.questions.map((q) => q.message).join(" ")}`);
+  const url = (ref) => urls[ref.assetId];
+  return {
+    firstFrameImage: plan.first ? url(plan.first) : undefined,
+    lastFrameImage: plan.last ? url(plan.last) : undefined,
+    refImages: plan.refs.length ? plan.refs.map(url) : undefined,
+  };
+}
+
 mkdirSync(outDir, { recursive: true });
 const results = [];
 for (const c of selected) {
@@ -151,10 +188,13 @@ for (const c of selected) {
       ? gen.createVideoGenerator("aicloud", { apiKey: process.env.AICLOUD_API_KEY, baseUrl: aicloudBase, model: c.model })
       : gen.createVideoGenerator("minimax", { apiKey: process.env.MINIMAX_API_KEY, baseUrl: minimaxBase, model: c.model });
     const caps = generator.capabilities();
-    const degraded = gen.degradeVideoRequest({
-      prompt: PROMPT, durationSec: c.durationSec, resolution: c.resolution,
+    const images = c.board ? boardImages(c, caps) : {
       firstFrameImage: c.images.includes("first") ? args.first : undefined,
       lastFrameImage: c.images.includes("last") ? args.last : undefined,
+    };
+    row.sent = { first: Boolean(images.firstFrameImage), last: Boolean(images.lastFrameImage), refs: images.refImages?.length ?? 0 };
+    const degraded = gen.degradeVideoRequest({
+      prompt: PROMPT, durationSec: c.durationSec, resolution: c.resolution, ...images,
     }, caps, { model: c.model });
     row.degradations = degraded.degradations;
     if (degraded.fatal) throw new Error(`能力表判为不能提交:${degraded.fatal}`);
@@ -179,7 +219,7 @@ for (const c of selected) {
     writeFileSync(join(outDir, `${c.id}.json`), `${JSON.stringify(redact({
       case: c.id, provider: c.provider, model: c.model, capturedAt: new Date().toISOString(),
       request: { durationSec: degraded.request.durationSec, resolution: degraded.request.resolution, ratio: degraded.request.ratio ?? null,
-        images: c.images, generateAudio: degraded.request.generateAudio ?? false },
+        images: c.images, ...(c.board ? { board: c.board, sent: row.sent } : {}), generateAudio: degraded.request.generateAudio ?? false },
       elapsedSec: row.elapsedSec, video: row.video ?? null,
       responses: captured.map((r) => ({ ...r, body: parseBody(r.body) })),
     }), null, 2)}\n`);

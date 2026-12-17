@@ -16,6 +16,22 @@ import { log } from '../log';
 
 const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
+/**
+ * 视频请求带的参考图(第 2A 期起可以多张,按画布板上接的顺序):新任务记在 refAssets;
+ * 旧任务只有一张人物主体参考(subjectRefAssetId),照旧取。
+ */
+function refAssetsOf(input: Record<string, unknown>): Array<{ assetId: string; variant?: string }> {
+  if (Array.isArray(input.refAssets)) {
+    return input.refAssets.flatMap((r) => {
+      const ref = r as { assetId?: unknown; variant?: unknown };
+      const assetId = strOf(ref?.assetId);
+      return assetId ? [{ assetId, variant: strOf(ref.variant) }] : [];
+    });
+  }
+  const one = strOf(input.subjectRefAssetId);
+  return one ? [{ assetId: one, variant: strOf(input.subjectRefVariant) }] : [];
+}
+
 export interface ExecutionDeps {
   db: ActiwaveDb; queue: QueueAdapter; appSecret: string; storage: StorageAdapter;
   pollDelaySec?: number; timeoutMs?: number;
@@ -218,23 +234,26 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       const image = async (id: unknown, variant?: unknown) => typeof id !== 'string' ? undefined
         : caps.imageInput === 'publicUrl' ? loadImagePublicUrl(deps.db, deps.storage, asset.projectId, id, strOf(variant), deps.publicOrigin)
         : loadImageDataUrl(deps.db, deps.storage, asset.projectId, id, strOf(variant));
-      const first = await image(input.firstFrameAssetId), last = await image(input.lastFrameAssetId),
-        ref = await image(input.subjectRefAssetId, input.subjectRefVariant);
+      const first = await image(input.firstFrameAssetId, input.firstFrameVariant), last = await image(input.lastFrameAssetId, input.lastFrameVariant);
+      const refSpecs = refAssetsOf(input);
+      const refs = await Promise.all(refSpecs.map((r) => image(r.assetId, r.variant)));
       // 一张图都不带的请求(只用提示词生成)是否可行由降级引擎按能力表判断(ADR-078);这里只拦受理时带了、现在取不到的图
-      if ((input.firstFrameAssetId && !first) || (input.lastFrameAssetId && !last) || (input.subjectRefAssetId && !ref)) {
-        throw new Error('首帧、尾帧或人物主体参考资产不可用');
+      if ((input.firstFrameAssetId && !first) || (input.lastFrameAssetId && !last) || refs.some((r) => !r)) {
+        throw new Error('首帧、尾帧或参考图资产不可用');
       }
       const degraded = degradeVideoRequest({ prompt,
         durationSec: typeof input.durationSec === 'number' ? input.durationSec : undefined,
         resolution: strOf(input.resolution), ratio: strOf(input.ratio),
         generateAudio: typeof input.generateAudio === 'boolean' ? input.generateAudio : undefined,
-        firstFrameImage: first ?? undefined, lastFrameImage: last ?? undefined, refImages: ref ? [ref] : undefined,
+        firstFrameImage: first ?? undefined, lastFrameImage: last ?? undefined, refImages: refs.length ? (refs as string[]) : undefined,
         signal: abort.signal }, caps, { model: context.model });
       if (degraded.fatal) throw new Error(degraded.fatal);
       const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
         promptSha256: createHash('sha256').update(degraded.request.prompt).digest('hex'),
         promptChars: degraded.request.prompt.length, durationSec: degraded.request.durationSec,
         resolution: degraded.request.resolution, ratio: degraded.request.ratio, generateAudio: degraded.request.generateAudio ?? false,
+        firstFrame: Boolean(degraded.request.firstFrameImage), lastFrame: Boolean(degraded.request.lastFrameImage),
+        refImages: degraded.request.refImages?.length ?? 0,
         degradations: degraded.degradations,
       } } });
       if (!calling) return;

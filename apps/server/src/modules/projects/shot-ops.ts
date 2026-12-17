@@ -11,6 +11,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { applyOp, jsonEqual, newAssetIds, parseShotDoc, shotAssetUses, splitShotDoc, type AssetUse, type OpOutcome, type ShotDoc, type ShotOp } from "@actiwave/canvas-model";
 import { Shot } from "@actiwave/dsl";
 import { cAssets } from "@actiwave/db";
+import { hydrateAssetFiles } from "@actiwave/db/files";
+import { imageUsable, type ImageRowLike } from "../assets/usable-image";
 import { readChapters } from "./chapters";
 import type { ProjectsRepository } from "./projects.repository";
 
@@ -56,11 +58,11 @@ export function readShotDoc(slug: string, raw: { doc: unknown; board: unknown })
   throw new UnprocessableEntityException(`分镜「${slug}」的画布板读不过校验(${parsed.path}:${parsed.message}),没有做任何改动;请联系管理员处理`);
 }
 
-type AssetRow = { id: string; kind: string; status: string; adopted: boolean };
+type AssetRow = ImageRowLike & { id: string };
 
 /**
  * 素材在这个位置能不能用:拍的视频和待机片段要已就绪、已采纳的视频;配音要已就绪的音频;配乐要已就绪、已采纳的音频(早期作品有用视频封装音频的);
- * 画布板上的图要已就绪的图片(上传的、AI 出的候选都算,挑中就是用它);画布板上的视频要已就绪的视频
+ * 画布板上的图和生成时取图同一条规则(已就绪的单张图或已采纳的图组,见 usable-image.ts);画布板上的视频要已就绪的视频
  */
 export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
   if (!row || row.status !== "ready") return false;
@@ -68,7 +70,7 @@ export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
     case "video": return row.kind === "video" && row.adopted;
     case "voice": return row.kind === "audio";
     case "bgm": return (row.kind === "audio" || row.kind === "video") && row.adopted;
-    case "image": return row.kind === "image";
+    case "image": return imageUsable(row);
     case "boardVideo": return row.kind === "video";
   }
 }
@@ -97,10 +99,10 @@ export async function applyShotOps(repo: ProjectsRepository, input: ApplyShotOps
   const valid = wanted.filter((x) => UUID.test(x));
   const assets = new Map<string, AssetRow>();
   if (valid.length > 0) {
-    const rows = await repo.conn
-      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted })
+    const rows = await hydrateAssetFiles(repo.conn, await repo.conn
+      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
       .from(cAssets)
-      .where(and(inArray(cAssets.id, valid), eq(cAssets.projectId, projectId)));
+      .where(and(inArray(cAssets.id, valid), eq(cAssets.projectId, projectId))));
     for (const r of rows) assets.set(r.id, r);
   }
 
