@@ -35,7 +35,7 @@ import {
   useCreatorStorylines,
   type RestorePointSummary,
 } from "@actiwave/api/react";
-import { Beat, ChoiceCard, newContentId, type IdleClip, type Shot } from "@actiwave/dsl";
+import { Beat, ChoiceCard, newContentId, reachableShots, type IdleClip, type Shot } from "@actiwave/dsl";
 import {
   KINDS,
   deleteOp,
@@ -63,8 +63,14 @@ import { Loading } from "@/components/loading";
 import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
 import { langName } from "@/lib/localization";
+import { useTranslationDesk } from "@/lib/translation-desk";
+import { codexTypeLabel } from "../../../../codex/codex-parts";
 import { canvasSearch, readCanvasUrl, shotPageHref } from "./canvas-url";
-import { useBeatMedia } from "./beat-media";
+import { BEAT_STATUS_LABEL, staleVoices, useBeatMedia } from "./beat-media";
+import { editorOf, siblingsOf, nodeLabel, variableLabel, type ConnAdd } from "./connections";
+import { EditModal, type EditModalProps } from "./edit-modal";
+import type { EditorEnv } from "./editor-kit";
+import { useVoiceJobs } from "./use-voice-jobs";
 import { layoutShot, readingOrder, type PlacedNode } from "./shot-layout";
 import { ShotNodeEnvContext, shotNodeTypes, type ShotNodeEnv } from "./shot-nodes";
 import { SaveStatusButton, restorePointsKey, RESTORE_REASON_LABEL, formatPointTime } from "./restore-panel";
@@ -211,14 +217,18 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   }, [projectId]);
   const placed = useMemo(() => {
     if (!canvas || !shown) return [];
-    const nodes = showRefs ? canvas.nodes : canvas.nodes.filter((n) => n.band !== "reference");
+    const nameOf = (id: string) => codex.find((c) => c.id === id)?.name;
+    // 实体变量显示人物名(顾晚秋.trust),不露设定集 id
+    const nodes = (showRefs ? canvas.nodes : canvas.nodes.filter((n) => n.band !== "reference")).map((n) =>
+      n.ref.kind === "variable" ? { ...n, label: variableLabel(n.ref.id, nameOf) } : n,
+    );
     return layoutShot({
       nodes,
       anchors: new Map(shown.choices.map((c) => [c.id, c.anchorBeat])),
       optionCounts: new Map(shown.choices.map((c) => [c.id, c.options.length])),
       durations: new Map(shown.beats.map((b) => [b.id, b.durationMs])),
     });
-  }, [canvas, shown, showRefs]);
+  }, [canvas, shown, showRefs, codex]);
   const placedByKey = useMemo(() => new Map(placed.map((p) => [p.key, p])), [placed]);
   const order = useMemo(() => readingOrder(placed), [placed]);
 
@@ -267,6 +277,47 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     [s, router, projectId, search],
   );
 
+  // ---------- 弹层:跳转、返回、切换、关闭 ----------
+  const [crumbs, setCrumbs] = useState<NodeRef[]>([]);
+  useEffect(() => {
+    if (!url.edit) setCrumbs([]);
+  }, [url.edit]);
+  /** 从连接栏跳到另一个节点:替换当前这条历史,出现「‹ 返回」 */
+  const jump = useCallback(
+    (ref: NodeRef) => {
+      if (!url.edit) return openEditor(ref);
+      const from = url.edit;
+      setCrumbs((c) => [...c, from]);
+      writeUrl({ edit: ref }, "replace");
+    },
+    [url.edit, openEditor, writeUrl],
+  );
+  const back = useCallback(() => {
+    const prev = crumbs[crumbs.length - 1];
+    if (!prev) return;
+    setCrumbs((c) => c.slice(0, -1));
+    writeUrl({ edit: prev }, "replace");
+  }, [crumbs, writeUrl]);
+  /** 关闭后选中最后编辑的那个节点(在画布上的话) */
+  const pendingSelect = useRef<NodeRef | null>(null);
+  const closeEditor = useCallback(() => {
+    const cur = url.edit;
+    if (!cur) return;
+    const target = placedByKey.has(formatNodeRef(cur)) ? cur : undefined;
+    if (pushedEdit.current) {
+      pushedEdit.current = false;
+      pendingSelect.current = target ?? null;
+      window.history.back();
+    } else writeUrl(target ? { node: target } : {}, "replace");
+  }, [url.edit, placedByKey, writeUrl]);
+  useEffect(() => {
+    const t = pendingSelect.current;
+    if (url.edit || !t) return;
+    pendingSelect.current = null;
+    if (!sameNode(t, url.node)) select(t);
+  }, [url.edit, url.node, select]);
+  const [centerOn, setCenterOn] = useState<{ key: string; n: number } | null>(null);
+
   // ---------- 改动 ----------
   const [notice, setNotice] = useState<{ text: string; undo?: boolean } | null>(null);
   const report = useCallback((refused: Refusal[]) => {
@@ -286,6 +337,21 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     [locked, lockReason, report, s],
   );
+  /** 弹层里的改动:按最新内容拼操作;返回改不了的原因(null = 改了) */
+  const change = useCallback(
+    (build: (view: Shot) => ReadonlyArray<ShotOp | undefined>, undoKey?: string): string | null => {
+      if (locked) return lockReason ?? "现在不能改";
+      const refused = s.change(build, undoKey);
+      const first = refused.find((r) => r.outcome.status === "rejected");
+      if (first && first.outcome.status === "rejected") {
+        setNotice({ text: first.outcome.message });
+        return first.outcome.message;
+      }
+      return refused.length > 0 ? "这一处刚在别处改过，再试一次" : null;
+    },
+    [locked, lockReason, s],
+  );
+  const voice = useVoiceJobs({ projectId, shotId, entities: s.entities, narratorVoice: project?.narratorVoice, flush: s.flush, change: s.change });
 
   const beatIndex = useCallback((id: string) => view?.beats.findIndex((b) => b.id === id) ?? -1, [view]);
   const where = useCallback(
@@ -366,6 +432,50 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       apply([setOp(view, { kind: "beat", beat: beatId }, "durationMs", Math.max(500, Math.min(60000, Math.round(ms))))], `beat:${beatId}/durationMs`);
     },
     [view, apply],
+  );
+
+  /** 复制一拍(新的拍 id 和台词 id,排在原来那拍后面)或一张选择卡(接到一拍空着的上) */
+  const duplicateNode = useCallback(
+    (ref: NodeRef): NodeRef | undefined => {
+      if (!view) return undefined;
+      if (ref.kind === "beat") {
+        const beat = view.beats.find((b) => b.id === ref.id);
+        if (!beat) return undefined;
+        const copy = Beat.parse({ ...structuredClone(beat), id: newContentId("beat"), dialogue: beat.dialogue.map((l) => ({ ...structuredClone(l), id: newContentId("line") })) });
+        return apply([insertOp(view, { kind: "beats" }, copy, beat.id)]) ? { kind: "beat", id: copy.id } : undefined;
+      }
+      if (ref.kind === "choice") {
+        const card = view.choices.find((c) => c.id === ref.id);
+        const used = new Set(view.choices.map((c) => c.anchorBeat));
+        const anchor = [...view.beats].reverse().find((b) => !used.has(b.id))?.id;
+        if (!card || !anchor) return undefined;
+        const copy = ChoiceCard.parse({ ...structuredClone(card), id: freshId("ch"), anchorBeat: anchor, options: card.options.map((o) => ({ ...structuredClone(o), id: freshId("opt") })) });
+        return apply([insertOp(view, { kind: "choices" }, copy)]) ? { kind: "choice", id: copy.id } : undefined;
+      }
+      return undefined;
+    },
+    [view, apply],
+  );
+
+  /** 连接栏的「接入」:节拍的触发口新建一张选择卡;选项口接到一镜 */
+  const onConnAdd = useCallback(
+    (add: ConnAdd, target?: string) => {
+      if (!view) return;
+      if (add.kind === "newChoice") {
+        const card = ChoiceCard.parse({
+          id: freshId("ch"),
+          anchorBeat: add.beat,
+          options: [
+            { id: freshId("opt"), label: "选项一" },
+            { id: freshId("opt"), label: "选项二" },
+          ],
+        });
+        if (apply([insertOp(view, { kind: "choices" }, card)])) jump({ kind: "choice", id: card.id });
+      } else if (target) {
+        apply([setOp(view, { kind: "option", choice: add.choice, option: add.option }, "goto", target)]);
+      }
+    },
+    [view, apply, jump],
   );
 
   // ---------- 连线 ----------
@@ -606,6 +716,69 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const title = shown?.title?.trim() || shotId;
   const theme = project?.theme ?? DEFAULT_THEME;
 
+  // ---------- 编辑弹层 ----------
+  const desk = useTranslationDesk(projectId, editLang.lang);
+  /** 当前剧情线和结局信息的关键选择候选(这一镜在这条线里是结局才有;没指定线时找它是结局的那条) */
+  const ending = useMemo(() => {
+    const requested = search?.get("storyline") ?? null;
+    const graphs = graphsRef.current;
+    const isEnding = (i: number) => graphs[i]?.data?.graph?.nodes.some((n) => n.kind === "ending" && n.shot === shotId) ?? false;
+    const index = requested ? lines.findIndex((l) => l.slug === requested) : lines.findIndex((_, i) => isEnding(i));
+    const line = index >= 0 ? lines[index]!.slug : (requested ?? "main");
+    const data = index >= 0 ? graphs[index]?.data : undefined;
+    if (!data?.graph || !isEnding(index)) return { line, targets: null };
+    const reachable = reachableShots(data.graph, (sid) => data.choiceLines.filter((l) => l.fromShot === sid).map((l) => l.toShot));
+    return {
+      line,
+      targets: data.shots.filter((x) => x.id !== shotId && reachable.has(x.id) && (x.choices ?? 0) > 0).map((x) => ({ value: x.id, label: x.title || x.id })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, graphsStamp, search, shotId]);
+  const editRef = url.edit;
+  const editorId = editRef && shown ? editorOf(editRef, shown.id) : null;
+  const editIssues = useMemo(() => (editRef ? issues.filter((i) => sameNode(i.node, editRef)) : []), [issues, editRef]);
+  const editorEnv = useMemo<EditorEnv | null>(() => {
+    if (!shown || !editRef) return null;
+    return {
+      projectId,
+      project,
+      shot: shown,
+      lockReason,
+      desk: editLang.lang ? desk : null,
+      change,
+      conflicts: s.session?.conflicts ?? [],
+      keepMine: (id) => report(s.keepMine(id)),
+      dismiss: s.dismiss,
+      issues: editIssues,
+      entities: s.entities,
+      variables,
+      entityName: (id) => codex.find((c) => c.id === id)?.name,
+      shots: shotSummaries,
+      open: jump,
+      media,
+      voice,
+      storyline: ending.line,
+      endingTargets: ending.targets,
+      saved: s.status === "saved",
+    };
+  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, voice, ending]);
+  /** 网址里的弹层还在不在(删掉了、分享的旧链接):不在就不开,并从网址里去掉 */
+  const editExists = useMemo(() => {
+    if (!editRef || !shown || !editorId) return false;
+    switch (editorId) {
+      case "beat": return shown.beats.some((b) => b.id === editRef.id);
+      case "choice": return shown.choices.some((c) => c.id === editRef.id);
+      case "shotProps": return true;
+      case "entityRef": return codex.some((c) => c.id === editRef.id);
+      default: return Boolean(canvas?.nodes.some((n) => sameNode(n.ref, editRef)));
+    }
+  }, [editRef, shown, editorId, shotSummaries, codex, canvas]);
+  const loaded = Boolean(shown) && graphsReady && graphData !== undefined;
+  useEffect(() => {
+    // 节点没了(比如刚删掉):弹层关掉,选中也一并去掉,免得网址留着找不到的节点
+    if (url.edit && loaded && !editExists) writeUrl(selected ? { node: selected } : {}, "replace");
+  }, [url.edit, selected, loaded, editExists, writeUrl]);
+
   if (s.query.isError) {
     return (
       <div className="graph-page shc-page">
@@ -620,6 +793,82 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
 
   const env: ShotNodeEnv = { locked, issues: issueNodes, onEnterShot: enterShot };
   const selectedPlaced = selected ? placedByKey.get(formatNodeRef(selected)) : undefined;
+
+  let modal: React.ReactNode = null;
+  if (editorEnv && editRef && editorId && editExists && canvas) {
+    const onCanvas = placedByKey.has(formatNodeRef(editRef));
+    const usedAnchors = new Set(shown.choices.map((c) => c.anchorBeat));
+    let meta = "";
+    let primary: EditModalProps["primary"] = { label: "完成", run: closeEditor };
+    if (editRef.kind === "beat") {
+      const b = shown.beats.find((x) => x.id === editRef.id)!;
+      const stale = staleVoices(b);
+      meta = `${b.shotSize} · ${b.cameraMove} · ${Number((b.durationMs / 1000).toFixed(1))} 秒 · ${BEAT_STATUS_LABEL[media.get(b.id)?.status ?? "none"]}${stale ? ` · ${stale} 句需重新配音` : ""}`;
+    } else if (editRef.kind === "choice") {
+      const c = shown.choices.find((x) => x.id === editRef.id)!;
+      meta = `接在第 ${beatIndex(c.anchorBeat) + 1} 拍后 · ${c.options.length} 个选项`;
+    } else if (editorId === "shotProps") {
+      meta = `${shown.beats.length} 拍 · ${Number((totalMs / 1000).toFixed(1))} 秒${ending.targets ? " · 结局" : ""}`;
+    } else if (editorId === "portal") {
+      meta = canvas.nodes.find((n) => sameNode(n.ref, editRef))?.band === "entry" ? "入口 · 只读" : "出口 · 只读";
+      primary = { label: "进入那一镜", run: () => enterShot(editRef.id) };
+    } else if (editorId === "entityRef") {
+      const type = codex.find((c) => c.id === editRef.id)?.type;
+      meta = `${type ? codexTypeLabel(type) : "设定"} · 只读`;
+      primary = { label: "去人物与场景页编辑", run: () => router.push(`/create/projects/${projectId}/codex?${type ? `type=${type}&` : ""}entity=${encodeURIComponent(editRef.id)}`) };
+    } else if (editorId === "variableRef") {
+      meta = "变量 · 只读";
+      primary = { label: "去作品结构编辑", run: () => router.push(`/create/projects/${projectId}`) };
+    }
+    const structural = editRef.kind === "beat" || editRef.kind === "choice";
+    const removeBlock =
+      lockReason ??
+      (editRef.kind === "beat" && shown.beats.length <= 1
+        ? "分镜至少要有一拍"
+        : editRef.kind === "beat" && usedAnchors.has(editRef.id)
+          ? "后面接着选择卡，先改接或删掉它"
+          : null);
+    const copyBlock = lockReason ?? (editRef.kind === "choice" && shown.beats.every((b) => usedAnchors.has(b.id)) ? "每一拍都已经接了选择" : null);
+    modal = (
+      <EditModal
+        edit={editRef}
+        editor={editorId}
+        env={editorEnv}
+        canvas={canvas}
+        meta={meta}
+        crumb={crumbs.length ? nodeLabel(crumbs[crumbs.length - 1]!, shown, canvas, editorEnv.entityName) : null}
+        siblings={siblingsOf(editRef, shown, canvas)}
+        editLang={editLang}
+        saveStatus={s.status}
+        issueCount={editIssues.filter((i) => i.level === "issue").length}
+        primary={primary}
+        notice={notice ? { text: notice.text, undo: notice.undo ? () => { report(s.undo()); setNotice(null); } : undefined, close: () => setNotice(null) } : null}
+        menu={{
+          locate: onCanvas
+            ? () => {
+                closeEditor();
+                setCenterOn({ key: formatNodeRef(editRef), n: Date.now() });
+              }
+            : undefined,
+          duplicate: structural
+            ? {
+                label: editRef.kind === "beat" ? "复制这一拍" : "复制这张选择卡",
+                disabled: copyBlock,
+                run: () => {
+                  const copy = duplicateNode(editRef);
+                  if (copy) writeUrl({ edit: copy }, "replace");
+                },
+              }
+            : undefined,
+          remove: structural ? { label: editRef.kind === "beat" ? "删除这一拍" : "删除这张选择卡", disabled: removeBlock, run: () => void deleteNode(editRef) } : undefined,
+        }}
+        onBack={back}
+        onSwitch={(ref) => writeUrl({ edit: ref }, "replace")}
+        onClose={closeEditor}
+        onAdd={onConnAdd}
+      />
+    );
+  }
 
   return (
     <div className="graph-page shc-page" ref={rootRef}>
@@ -693,6 +942,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 nodes={flowNodes}
                 edges={flowEdges}
                 focusKey={selected ? formatNodeRef(selected) : null}
+                centerOn={centerOn}
                 ready={graphsReady}
                 onNodesChange={onNodesChange}
                 onNodeDragStop={onNodeDragStop}
@@ -767,7 +1017,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
             />
           )}
           {!selectedPlaced && !phone && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
-          {notice && (
+          {notice && !modal && (
             <div className="shc-toast" role="status">
               <span>{notice.text}</span>
               {notice.undo && (
@@ -789,6 +1039,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           )}
         </div>
       </div>
+      {modal}
     </div>
   );
 }
@@ -798,6 +1049,7 @@ function FlowView({
   nodes,
   edges,
   focusKey,
+  centerOn,
   ready,
   onNodesChange,
   onNodeDragStop,
@@ -813,6 +1065,8 @@ function FlowView({
   nodes: Node[];
   edges: Edge[];
   focusKey: string | null;
+  /** 弹层菜单里的「在画布上定位」:把这个节点移到中间 */
+  centerOn: { key: string; n: number } | null;
   ready: boolean;
   onNodesChange: (changes: NodeChange[]) => void;
   onNodeDragStop: (e: unknown, node: Node) => void;
@@ -840,6 +1094,11 @@ function FlowView({
       else void fitView({ padding: 0.18, maxZoom: 1 });
     });
   }, [nodes.length, ready, measured, focusKey, getNode, setCenter, getZoom, fitView]);
+  useEffect(() => {
+    if (!centerOn) return;
+    const target = getNode(centerOn.key);
+    if (target) void setCenter(target.position.x + (target.width ?? 0) / 2, target.position.y + (target.height ?? 0) / 2, { zoom: Math.max(getZoom(), 0.9), duration: 280 });
+  }, [centerOn, getNode, setCenter, getZoom]);
   const locate = useCallback(() => {
     const target = focusKey ? getNode(focusKey) : undefined;
     if (target) void setCenter(target.position.x + (target.width ?? 0) / 2, target.position.y + (target.height ?? 0) / 2, { zoom: getZoom(), duration: 280 });

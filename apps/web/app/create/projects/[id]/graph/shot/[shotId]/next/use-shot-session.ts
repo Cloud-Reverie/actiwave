@@ -10,6 +10,7 @@
  * - 点「生成」、切换语言、离开页面之前先发完(flush)。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Shot } from "@actiwave/dsl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@actiwave/api/client";
 import { creatorProjectsQueryRoot, type ShotDetail } from "@actiwave/api/react";
@@ -183,6 +184,17 @@ export function useShotSession(projectId: string, slug: string) {
     },
     [after],
   );
+  /** 按最新的画面内容拼操作再执行(弹层里连续打字时,旧值总是取刚应用完的那一版) */
+  const change = useCallback(
+    (build: (view: Shot) => ReadonlyArray<ShotOp | undefined>, undoKey?: string): Refusal[] => {
+      const s = sessionRef.current;
+      if (!s) return [];
+      const ops = build(s.view).filter((o): o is ShotOp => o !== undefined);
+      if (ops.length === 0) return [];
+      return after(edit(s, ops, undoKey ? { undoKey } : {}));
+    },
+    [after],
+  );
   const undo = useCallback(() => (sessionRef.current ? after(undoIn(sessionRef.current)) : []), [after]);
   const redo = useCallback(() => (sessionRef.current ? after(redoIn(sessionRef.current)) : []), [after]);
   const keepMine = useCallback((id: string) => (sessionRef.current ? after(keepMineFor(sessionRef.current, id)) : []), [after]);
@@ -234,6 +246,7 @@ export function useShotSession(projectId: string, slug: string) {
     status: (!session || !hasUnsaved(session) ? "saved" : failed ? "failed" : session.inflight ? "saving" : "pending") as SaveStatus,
     error,
     apply,
+    change,
     undo,
     redo,
     keepMine,
