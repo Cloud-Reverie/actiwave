@@ -13,9 +13,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EDITORS, EDITOR_WIDTHS, KINDS, sameNode, type EditorId, type NodeRef, type ShotCanvas } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { EditLangSwitch, type EditLang } from "@/components/edit-language";
-import { connectionsOf, nodeLabel, type ConnAdd, type ConnGroup } from "./connections";
+import { connectionsOf, nodeLabel, type ConnAdd, type ConnContext, type ConnGroup } from "./connections";
 import { BeatEditor } from "./editor-beat";
 import { ChoiceEditor } from "./editor-choice";
+import { ImageAiEditor, ImageFileEditor } from "./editor-image";
 import { EditorEnvProvider, TextBox, setField, useEditorEnv, type EditorEnv } from "./editor-kit";
 import { EntityRefEditor, PortalEditor, VariableRefEditor } from "./editor-readonly";
 import { ShotPropsEditor } from "./editor-shot";
@@ -30,6 +31,14 @@ export interface ModalAction {
   run: () => void;
 }
 
+/** 页脚的主操作:生成类的在跑时显示进行中,点不了时说明原因 */
+export interface PrimaryAction extends ModalAction {
+  busy?: boolean;
+  disabled?: string | null;
+  /** 主按钮左边的一行小字(节拍:模型摘要) */
+  aside?: ReactNode;
+}
+
 export interface EditModalProps {
   edit: NodeRef;
   editor: EditorId;
@@ -42,7 +51,7 @@ export interface EditModalProps {
   editLang: EditLang;
   saveStatus: SaveStatus;
   issueCount: number;
-  primary: ModalAction;
+  primary: PrimaryAction;
   /** 页面的提示条(改不了、删除后的撤销):弹层开着时显示在页脚 */
   notice: { text: string; undo?: () => void; close: () => void } | null;
   /** ⋯ 菜单 */
@@ -50,7 +59,8 @@ export interface EditModalProps {
   onBack: () => void;
   onSwitch: (ref: NodeRef) => void;
   onClose: () => void;
-  onAdd: (add: ConnAdd, shotId?: string) => void;
+  /** 连接栏的「＋ 接入」;at = 按钮的位置(画面口的接入菜单在这里弹出) */
+  onAdd: (add: ConnAdd, opts: { shotId?: string; at?: { x: number; y: number } }) => void;
 }
 
 export function EditModal(props: EditModalProps) {
@@ -97,7 +107,7 @@ export function EditModal(props: EditModalProps) {
         p.onClose();
       } else if (mod && e.key === "Enter") {
         e.preventDefault();
-        p.primary.run();
+        if (!p.primary.busy && !p.primary.disabled) p.primary.run();
       } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (e.altKey || !typing) && !mod) {
         if (p.siblings.length < 2) return;
         e.preventDefault();
@@ -108,7 +118,8 @@ export function EditModal(props: EditModalProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const title = nodeLabel(edit, env.shot, canvas, env.entityName);
+  const names: ConnContext = { entityName: env.entityName, imageName: env.board.imageName, canAddImage: env.board.canAddImage };
+  const title = nodeLabel(edit, env.shot, canvas, names);
   const cols = width.left === null ? "two" : "three";
   return (
     <EditorEnvProvider value={env}>
@@ -155,7 +166,7 @@ export function EditModal(props: EditModalProps) {
           )}
           <div className={`shc-modal-grid ${cols}`}>
             <Body editor={editor} edit={edit} />
-            <ConnectionsColumn groups={connectionsOf(edit, env.shot, canvas, env.entityName)} onAdd={props.onAdd} />
+            <ConnectionsColumn groups={connectionsOf(edit, env.shot, canvas, names)} onAdd={props.onAdd} />
           </div>
           <footer className="shc-modal-foot">
             <span className={`shc-m-save ${props.saveStatus}`}>{SAVE_LABEL[props.saveStatus]}</span>
@@ -183,8 +194,16 @@ export function EditModal(props: EditModalProps) {
               </span>
             )}
             <span className="shc-foot-spacer" />
-            <button type="button" className="btn btn-primary" onClick={props.primary.run}>
-              {props.primary.label} <kbd>{isMac() ? "⌘↵" : "Ctrl+↵"}</kbd>
+            {props.primary.aside && <span className="shc-foot-aside">{props.primary.aside}</span>}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={Boolean(props.primary.busy || props.primary.disabled)}
+              title={props.primary.disabled ?? undefined}
+              aria-busy={props.primary.busy || undefined}
+              onClick={props.primary.run}
+            >
+              {props.primary.busy ? "正在提交…" : props.primary.label} <kbd>{isMac() ? "⌘↵" : "Ctrl+↵"}</kbd>
             </button>
           </footer>
         </div>
@@ -197,6 +216,8 @@ function Body({ editor, edit }: { editor: EditorId; edit: NodeRef }) {
   switch (editor) {
     case "beat": return <BeatEditor beatId={edit.id} />;
     case "choice": return <ChoiceEditor choiceId={edit.id} />;
+    case "imageAi": return <ImageAiEditor nodeId={edit.id} />;
+    case "imageFile": return <ImageFileEditor nodeId={edit.id} />;
     case "shotProps": return <ShotPropsEditor />;
     case "portal": return <PortalEditor shotId={edit.id} />;
     case "entityRef": return <EntityRefEditor entityId={edit.id} />;
@@ -221,7 +242,7 @@ function ShotTitle() {
 }
 
 /** 右栏:按端口分组的连线;点一条跳过去(只读和改译文时也能跳),空口「＋ 接入」(只读和改译文时不显示) */
-function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: (add: ConnAdd, shotId?: string) => void }) {
+function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: EditModalProps["onAdd"] }) {
   const env = useEditorEnv();
   const frozen = Boolean(env.lockReason);
   const [picking, setPicking] = useState<string | null>(null);
@@ -258,7 +279,7 @@ function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: (add
                   options={env.shots.filter((s) => s.id !== env.shot.id).map((s) => ({ value: s.id, label: s.title?.trim() || s.id }))}
                   onChange={(id) => {
                     setPicking(null);
-                    if (id) onAdd(g.add!, id);
+                    if (id) onAdd(g.add!, { shotId: id });
                   }}
                 />
                 <button type="button" className="shc-link-btn" onClick={() => setPicking(null)}>
@@ -269,9 +290,13 @@ function ConnectionsColumn({ groups, onAdd }: { groups: ConnGroup[]; onAdd: (add
               <button
                 type="button"
                 className="shc-conn-add"
-                onClick={() => (g.add!.kind === "pickShot" ? setPicking(g.key) : onAdd(g.add!))}
+                onClick={(e) => {
+                  if (g.add!.kind === "pickShot") return setPicking(g.key);
+                  const r = e.currentTarget.getBoundingClientRect();
+                  onAdd(g.add!, { at: { x: r.left, y: r.bottom + 6 } });
+                }}
               >
-                ＋ 接入{g.add.kind === "newChoice" ? "：新建选择" : "：选一镜"}
+                ＋ 接入{g.add.kind === "newChoice" ? "：新建选择" : g.add.kind === "pickShot" ? "：选一镜" : ""}
               </button>
             ))}
         </section>
