@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# 上线切换脚本测试用的 docker 替身(launch-switch.integration.test.ts)。状态都在 $STUB_STATE 下:
+#   images                每行「标签 镜像id」;镜像 id 里带 new / old 表示新版本还是上线前的版本
+#   containers/<服务>     一行「容器id 镜像id 是否在运行」
+#   load                  docker load 时要加上的标签(每行「标签 镜像id」)
+#   fail/<名字>           故障注入:up-<服务>、run-<动作>、run-run-after-commit、server-unhealthy、pg-down
+#   docker.log            每次调用记一行
+# docker exec <数据库容器> psql … 转成对测试库的真实 psql;compose run … node scripts/<脚本> 跑仓库里的真实脚本(上线前的版本除外)。
+set -uo pipefail
+S=${STUB_STATE:?}
+STUB_EXEC_ENV=()
+mkdir -p "$S/containers" "$S/fail"
+touch "$S/images"
+echo "docker $*" >>"$S/docker.log"
+
+img_of_ref() { # 标签或 id → id
+  local ref=$1
+  if [[ "$ref" == sha256:* ]]; then grep -q " $ref\$" "$S/images" && { echo "$ref"; return 0; }; return 1; fi
+  [[ "$ref" == *:* ]] || ref="$ref:latest"
+  awk -v r="$ref" '$1 == r { print $2; found = 1 } END { exit !found }' "$S/images"
+}
+set_tag() { local ref=$1 id=$2; grep -v "^$ref " "$S/images" >"$S/images.tmp"; echo "$ref $id" >>"$S/images.tmp"; mv "$S/images.tmp" "$S/images"; }
+rm_tag() { grep -v "^$1 " "$S/images" >"$S/images.tmp"; mv "$S/images.tmp" "$S/images"; }
+container_line() { cat "$S/containers/$1" 2>/dev/null; }
+set_container() { echo "$2 $3 $4" >"$S/containers/$1"; }
+svc_of_cid() { local f; for f in "$S"/containers/*; do [[ -f "$f" ]] || continue; read -r c _ _ <"$f"; [[ "$c" == "$1" ]] && { basename "$f"; return 0; }; done; return 1; }
+flavor() { [[ "$1" == *new* ]] && echo new || echo old; }
+
+psql_real() { # psql 参数 → 对测试库执行
+  local args=() db="" envs=() a
+  while (($#)); do
+    a=$1; shift
+    case "$a" in
+      -U) shift ;;
+      -d) db=$1; shift ;;
+      *) args+=("$a") ;;
+    esac
+  done
+  [[ "$db" == actiwave ]] && db=${STUB_DB_ALIAS_ACTIWAVE:-actiwave}
+  if [[ -n "${STUB_PG_CONTAINER:-}" ]]; then
+    for a in "${STUB_EXEC_ENV[@]}"; do envs+=(-e "$a"); done
+    "$STUB_REAL_DOCKER" exec "${envs[@]}" "$STUB_PG_CONTAINER" psql -U "$STUB_PG_USER" -d "$db" "${args[@]}"
+  else
+    for a in "${STUB_EXEC_ENV[@]}"; do export "${a?}"; done
+    psql "$STUB_PG_URL_PREFIX$db" "${args[@]}"
+  fi
+}
+db_sql() { psql_real -X -q -At -v ON_ERROR_STOP=1 -d "$STUB_DB" -c "$1"; }
+
+heartbeat() { # 新版本的 agent / 导出服务启动时写心跳
+  local svc=$1 state=$2
+  db_sql "insert into service_heartbeats (id, app, instance, host, proc, state, seen_at, updated_at)
+    values (gen_random_uuid(), '$svc', '$svc', '{}', '{}', '$state', clock_timestamp(), clock_timestamp())
+    on conflict (app, instance) do update set state = excluded.state, seen_at = excluded.seen_at, updated_at = excluded.updated_at" >/dev/null
+}
+db_opened() { # 完成记录都已开放
+  local r
+  r=$(db_sql "select case when to_regclass('public.content_migrations') is null then 'f'
+    when exists (select 1 from content_migrations where opened_at is null) then 'f'
+    when exists (select 1 from content_migrations) then 't' else 'f' end") || return 1
+  [[ "$r" == t ]]
+}
+
+compose() {
+  local file="" sub
+  while (($#)); do
+    case "$1" in
+      -f) file=$2; shift 2 ;;
+      --env-file|--profile) shift 2 ;;
+      *) break ;;
+    esac
+  done
+  sub=$1; shift
+  echo "compose $sub $(dirname "$(dirname "$file")") $*" >>"$S/compose.log"
+  case "$sub" in
+    stop)
+      local svc line
+      for svc in "$@"; do
+        line=$(container_line "$svc") || continue
+        [[ -n "$line" ]] || continue
+        read -r c i _ <<<"$line"; set_container "$svc" "$c" "$i" false
+      done ;;
+    up)
+      local svcs=() svc ref id line c i
+      for a in "$@"; do [[ "$a" == -* ]] || svcs+=("$a"); done
+      ((${#svcs[@]})) || svcs=(server web agent builder toolbox)
+      for svc in "${svcs[@]}"; do [[ -e "$S/fail/up-$svc" ]] && { echo "up $svc 失败(替身)" >&2; return 1; }; done
+      for svc in "${svcs[@]}"; do
+        if [[ "$svc" == toolbox ]]; then ref=actiwave-toolbox:current; else ref="actiwave-prod-$svc:latest"; fi
+        id=$(img_of_ref "$ref") || { echo "没有镜像 $ref" >&2; return 1; }
+        line=$(container_line "$svc"); read -r c i _ <<<"${line:-x x x}"
+        [[ "$i" == "$id" ]] || c="c-$svc-$RANDOM$RANDOM"
+        set_container "$svc" "$c" "$id" true
+        if [[ ("$svc" == agent || "$svc" == builder) && $(flavor "$id") == new ]]; then
+          if db_opened; then heartbeat "$svc" open; else heartbeat "$svc" waiting; fi
+        fi
+      done ;;
+    images)
+      local line; line=$(container_line "$2"); [[ -n "$line" ]] && awk '{print $2}' <<<"$line" ;;
+    run)
+      local name="" a script action rc
+      while (($#)); do
+        case "$1" in
+          --rm|--no-deps|-T) shift ;;
+          --name) name=$2; shift 2 ;;
+          server) shift; break ;;
+          *) shift ;;
+        esac
+      done
+      # 剩下:node scripts/<脚本> 参数…
+      script=$2; action=${3:-}
+      local server_img; server_img=$(img_of_ref actiwave-prod-server:latest)
+      [[ -e "$S/fail/run-$action" ]] && { echo "[替身] $script $action 失败" >&2; return 1; }
+      if [[ $(flavor "$server_img") == old || "$script" == scripts/seed.mjs ]]; then
+        echo "[替身] $script $*"; return 0
+      fi
+      [[ -n "$name" ]] && echo "$name" >"$S/migration-container"
+      (cd "$STUB_REPO/apps/server" && DATABASE_URL="$STUB_DATABASE_URL" "$STUB_NODE" "$script" "${@:3}")
+      rc=$?
+      [[ -n "$name" ]] && rm -f "$S/migration-container"
+      [[ "$action" == run && -e "$S/fail/run-run-after-commit" ]] && { echo "[替身] 提交之后退出码 1" >&2; return 1; }
+      return $rc ;;
+    *) echo "compose 替身不认识:$sub" >&2; return 1 ;;
+  esac
+}
+
+cmd=$1; shift
+case "$cmd" in
+  compose) compose "$@"; exit $? ;;
+  ps)
+    all=false quiet=false service="" name="" fmt=""
+    while (($#)); do
+      case "$1" in
+        -a) all=true; shift ;;
+        -q) quiet=true; shift ;;
+        -aq|-qa) all=true; quiet=true; shift ;;
+        --filter)
+          case "$2" in
+            label=com.docker.compose.service=*) service=${2#label=com.docker.compose.service=} ;;
+            name=*) name=${2#name=} ;;
+          esac
+          shift 2 ;;
+        --format) fmt=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [[ -n "$name" ]]; then
+      [[ -f "$S/migration-container" ]] && echo "migration-cid"
+      exit 0
+    fi
+    if [[ "$service" == postgres ]]; then
+      [[ -e "$S/fail/pg-down" ]] || echo pgcid
+      exit 0
+    fi
+    for f in "$S"/containers/*; do
+      [[ -f "$f" ]] || continue
+      svc=$(basename "$f"); [[ -n "$service" && "$svc" != "$service" ]] && continue
+      read -r c i r <"$f"
+      [[ "$all" == true || "$r" == true ]] || continue
+      if [[ -n "$fmt" ]]; then echo "   $svc $r $i"; else echo "$c"; fi
+    done ;;
+  inspect)
+    [[ "$1" == -f ]] && { fmtx=$2; shift 2; }
+    svc=$(svc_of_cid "$1") || exit 1
+    read -r c i r <"$S/containers/$svc"
+    case "$fmtx" in
+      *State.Running*) echo "$r 0" ;;
+      *) echo "$i" ;;
+    esac ;;
+  stop)
+    while (($#)); do
+      case "$1" in
+        -t) shift 2 ;;
+        *) svc=$(svc_of_cid "$1") && { read -r c i _ <"$S/containers/$svc"; set_container "$svc" "$c" "$i" false; }; shift ;;
+      esac
+    done ;;
+  rm) [[ "${*: -1}" == actiwave-content-migration ]] && rm -f "$S/migration-container"; exit 0 ;;
+  exec)
+    STUB_EXEC_ENV=()
+    while (($#)); do
+      case "$1" in
+        # 真 docker exec -i 会把调用方的标准输入转进容器,吃掉后面「输入 cleanup」之类的确认;脚本里一律不带 -i
+        -i|-it|-t) echo "docker exec 不该带 $1(会吞掉调用方的输入)" >&2; exit 1 ;;
+        -e) STUB_EXEC_ENV+=("$2"); shift 2 ;;
+        *) break ;;
+      esac
+    done
+    [[ -e "$S/fail/pg-down" ]] && { echo "数据库没起来(替身)" >&2; exit 1; }
+    shift # 容器
+    [[ "$1" == psql ]] || { echo "exec 替身只认 psql" >&2; exit 1; }
+    shift
+    psql_real "$@"; exit $? ;;
+  image)
+    sub=$1; shift
+    case "$sub" in
+      inspect) [[ "$1" == -f ]] && shift 2; img_of_ref "$1" || { echo "No such image: $1" >&2; exit 1; } ;;
+      tag) id=$(img_of_ref "$1") || { echo "No such image: $1" >&2; exit 1; }; set_tag "$2" "$id" ;;
+      rm) img_of_ref "$1" >/dev/null || exit 1; rm_tag "$1" ;;
+      prune) exit 0 ;;
+    esac ;;
+  load) cat >/dev/null; while read -r ref id; do [[ -n "$ref" ]] && set_tag "$ref" "$id"; done <"$S/load"; echo "Loaded image(s)" ;;
+  build) [[ "$1" == -t ]] && set_tag "$2" "sha256:built-$RANDOM" ;;
+  info) echo "$STUB_STATE" ;;
+  *) echo "docker 替身不认识:$cmd" >&2; exit 1 ;;
+esac

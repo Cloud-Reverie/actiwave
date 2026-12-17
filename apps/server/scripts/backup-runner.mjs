@@ -93,7 +93,7 @@ export async function createBackup(options = {}) {
   const root = resolve(options.root ?? process.env.BACKUP_DIR ?? ''), storage = resolve(options.storage ?? process.env.STORAGE_DIR ?? '');
   if (!(options.root ?? process.env.BACKUP_DIR) || !(options.storage ?? process.env.STORAGE_DIR)) throw new Error('必须显式提供BACKUP_DIR和STORAGE_DIR');
   if (root === storage || root.startsWith(`${storage}/`)) throw new Error('备份目录不能位于业务文件目录内');
-  const kind = options.kind ?? 'daily'; if (!['daily', 'weekly', 'predeploy'].includes(kind)) throw new Error('非法备份类型');
+  const kind = options.kind ?? 'daily'; if (!['daily', 'weekly', 'predeploy', 'launch'].includes(kind)) throw new Error('非法备份类型');
   const id = options.id ?? `${new Date().toISOString().replace(/[:.]/g, '-')}-${kind}-${randomUUID()}`;
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('非法备份ID');
   const retention = options.retention ?? retentionFromEnv();
@@ -174,8 +174,10 @@ export async function retainBackups(root, policy = { daily: 7, weekly: 4, predep
   snapshots.sort((a, b) => b.snapshotAt.localeCompare(a.snapshotAt));
   const keep = new Set(snapshots.filter(s => s.kind === 'daily').slice(0, policy.daily).map(s => s.id));
   snapshots.filter(s => s.kind === 'predeploy').slice(0, policy.predeploy).forEach(s => keep.add(s.id));
+  // 内容迁移上线那次 Deploy 的部署前备份(ADR-079)不参加轮换,确认新版本稳定后由人删
+  snapshots.filter(s => s.kind === 'launch').forEach(s => keep.add(s.id));
   const weeks = new Set();
-  for (const s of snapshots.filter(s => s.kind !== 'predeploy')) { const week = weekOf(s.snapshotAt); if (!weeks.has(week) && weeks.size < policy.weekly) { keep.add(s.id); weeks.add(week); } }
+  for (const s of snapshots.filter(s => s.kind !== 'predeploy' && s.kind !== 'launch')) { const week = weekOf(s.snapshotAt); if (!weeks.has(week) && weeks.size < policy.weekly) { keep.add(s.id); weeks.add(week); } }
   // 只清理本工具生成的快照;文件池在独立维护窗口回收,不与备份并发删除共享对象。
   for (const s of snapshots) if (!keep.has(s.id) && /^[A-Za-z0-9_-]+$/.test(s.id)) await rm(join(root, 'snapshots', s.id), { recursive: true });
   const referenced = new Set(snapshots.filter(s => keep.has(s.id)).flatMap(s => (s.files ?? []).map(file => file.sha256)));
@@ -234,6 +236,6 @@ async function main() {
   else if (command === 'offsite') { if (!['ok','failed','unconfigured'].includes(argument)) throw new Error('非法异机状态'); await updateStatus(root, { offsite: argument, offsiteCheckedAt: new Date().toISOString(), ...(argument === 'ok' ? { offsiteSnapshotId: process.env.BACKUP_RUN_ID } : {}) }); }
   else if (command === 'verify') { const m = await verifyBackup(root, argument); console.log(JSON.stringify({ verified: true, id: m.id, files: m.files.length })); }
   else if (command === 'restore') console.log(JSON.stringify(await restoreBackup({ root, id: argument, databaseUrl: process.env.RESTORE_DATABASE_URL, storage: process.env.RESTORE_STORAGE_DIR, psqlCommand: JSON.parse(process.env.RESTORE_PSQL_COMMAND_JSON ?? 'null') })));
-  else throw new Error('用法: backup-runner.mjs create [daily|weekly|predeploy] | verify ID | restore ID | offsite [ok|failed|unconfigured]');
+  else throw new Error('用法: backup-runner.mjs create [daily|weekly|predeploy|launch] | verify ID | restore ID | offsite [ok|failed|unconfigured]');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(() => { console.error('备份/恢复失败;请在受控终端检查数据库、磁盘、引用与命令配置,密钥不会写入日志。'); process.exitCode = 1; });

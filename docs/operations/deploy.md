@@ -39,12 +39,12 @@ cd /tmp/actiwave-release
 
 `scripts/deploy.sh` 依次执行：
 
-1. rsync 源码到服务器（排除 node_modules、.git、dist、.env 等）。
-2. 确保 `/opt/actiwave/.env` 存在。
-3. 给当前 server/web/agent/builder 镜像打 `actiwave-rollback/<service>:previous` 标签，然后在服务器上 `docker compose build`。
-4. 备份（`BACKUP_ENABLED` 关闭时明确跳过）→ 自动执行数据库迁移与 seed（幂等）。迁移失败则中止，旧容器继续服务。
-5. `docker compose up -d` 切换。
-6. 安装 nginx 配置与 cron，`nginx -t` 后 reload。
+1. rsync 源码到服务器的暂存目录 `/opt/actiwave/manual-release/src`（排除 node_modules、.git、dist、.env 等）。
+2. 部署前检查（ADR-079，`scripts/launch/precheck.sh --manual`）：上一次切换还在跑、有没收场的上线、库里有这版代码不认识的内容迁移，或者有内容迁移待跑或还没开放，都在这里停下，源码目录还没动。内容迁移的上线只走 Deploy。首次部署（`--initial-deployment`）不做这一步，改成确认数据库卷不存在。
+3. 检查通过后把暂存目录同步进 `/opt/actiwave/src`；确保 `/opt/actiwave/.env` 存在。
+4. 给当前 server/web/agent/builder 镜像打 `actiwave-rollback/<service>:previous` 标签，然后在服务器上 `docker compose build`。
+5. 切换段 `scripts/launch/switch.sh --manual`（和 Deploy 用的是同一份）：备份（`BACKUP_ENABLED` 关闭时明确跳过）→ SQL 迁移（`--sql-only`）→ seed → `up -d --no-build --wait` → 源站验证。迁移失败则中止，旧容器继续服务。首次部署改为：起数据库 → `migrate.mjs --content`（SQL 迁移 + 内容迁移并开放）→ seed → 启动服务。
+6. 安装 nginx 配置与 cron，`nginx -t` 后 reload；有 deploy 账号时用 `scripts/install-deploy-commands.sh` 同步两条部署命令。
 7. 源站 80/443 与公网 `/api/health/deep` 验证，清理悬空镜像并输出磁盘占用。
 
 注意：
@@ -61,12 +61,15 @@ cd /tmp/actiwave-release
 1. 确认该提交的 CI 已通过，否则直接失败。
 2. 用 `docker/build-push-action` 构建 server、web、agent、builder 四个镜像（BuildKit + GHA 缓存，P-71），打包成 `images.tar.gz`。
 3. 以 `deploy` 账号把源码和镜像上传到服务器 `/home/deploy/release/`。
-4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：同步源码 → 保留回滚标签 → 加载镜像 → 可选备份、迁移、seed → `up -d --no-build --wait` → 源站验证 → 写 `RELEASE_COMMIT`。
+4. 执行 `sudo /usr/local/sbin/actiwave-deploy-images <commit>`（root 所有的 `scripts/deploy-images.sh` 安装副本）：部署前检查（同步之前，见下文「内容迁移上线」）→ 同步源码 → 保留回滚标签 → 加载镜像 → 交给切换脚本 `scripts/launch/switch.sh`（可选备份、SQL 迁移、seed、`up -d --no-build --wait`、源站验证；有内容迁移待跑时走上线流程）→ 存「正在运行的这一版」→ 写 `RELEASE_COMMIT`。重建容器之前失败或被打断时，退出时把默认镜像标签和源码目录恢复成正在运行的那一版，细节写进 `/opt/actiwave/deploy-restore.log`。
 5. 公网 `/api/health/deep` 验证。
+6. 不论成败，作业最后跑一次 `sudo /usr/local/sbin/actiwave-deploy-images status`，把状态写进作业日志（不改变作业结果）。
+
+数据库没起来时，Deploy 在开头的检查就停下（检查要查库），先把数据库恢复再重试。
 
 服务器不再编译应用镜像。例外是工具箱 `toolbox`（ADR-070）：它不进 `images.tar.gz`，`actiwave-deploy-images` 发现 `apps/toolbox/VERSION` 对应的镜像不存在时才在服务器上构建一次（约半分钟，要能连 Alpine 软件源），再打 `actiwave-toolbox:current` 标签；改了 `apps/toolbox` 记得把 VERSION 加一。工具箱在 compose 的 `toolbox` profile 里，部署脚本都带 `--profile toolbox`。首次启用：含工具箱的版本 Deploy 之后，在服务器上执行一次 `sudo bash /opt/actiwave/src/scripts/install-toolbox.sh`（装新版 `actiwave-deploy-images`、构建并启动工具箱）；在那之前旧部署脚本不启动它，部署照常成功，缩略图退回 AI 首帧图。耗时（2026-11-18 实测）：缓存命中时约 1.5 分钟，其中服务器端约 12 秒；缓存冷启动约 6 分钟；改了代码时介于两者之间，取决于改动落在哪层。nginx 配置和维护计划不在这条路径里，改了它们仍要用下面的 `deploy.sh`（它也会同步 `actiwave-deploy-images`）。
 
-正式绑定发布目标时，在本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器> [--port=<端口>]`。脚本创建 `deploy` 账号，只开放上述发布脚本的 sudo，验证密钥登录，再写入仓库 Secrets `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 和 Actions 变量 `DEPLOY_SSH_PORT`。重跑会换钥并更新正式发布目标。
+正式绑定发布目标时，在本机执行 `./scripts/setup-ci-deploy.sh --server=root@<服务器> [--port=<端口>]`。脚本创建 `deploy` 账号，经 `scripts/install-deploy-commands.sh` 安装 `actiwave-deploy-images` 和只有 root 能执行的 `actiwave-launch`，只开放前者的 sudo，验证密钥登录，再写入仓库 Secrets `DEPLOY_HOST`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS` 和 Actions 变量 `DEPLOY_SSH_PORT`。重跑会换钥并更新正式发布目标。
 
 **Deploy** 优先使用手动输入的 `ssh_port`，其次使用仓库变量 `DEPLOY_SSH_PORT`，两者都留空时使用 `22`。源码、镜像上传和远程发布共用同一 SSH 配置。非默认端口的 known_hosts 条目使用 `[主机]:端口`，公钥须经可信途径核对。
 
@@ -91,6 +94,64 @@ Rocky / RHEL 系（坑见 P-22）：
 ## 回滚
 
 应用回滚：把 `actiwave-rollback/<service>:previous` 重新打回 compose 使用的镜像标签后 `up -d`。数据库迁移不自动回退；有新迁移的版本回滚前必须确认旧代码与新表结构兼容。
+
+做过内容迁移的版本（ADR-079，从分镜改版首批上线起）不能这样回滚：上线前的版本只能和留底库一起回来，只走 `actiwave-launch rollback`（见下文）。切换成功后脚本会删掉 `actiwave-rollback/*` 标签，防止误用。
+
+## 内容迁移上线（ADR-079）
+
+有内容迁移待跑的那一次 Deploy 叫上线。它比平常的 Deploy 多一段：停服之前都在前台跑，从停服开始交给服务器上一个独立的系统任务（systemd 一次性任务 `actiwave-switch-<记录名>`），SSH 断开、作业被取消或超时都不打断它。所以**作业显示取消或失败，不等于切换没做完**，以状态命令为准。
+
+### 服务器上的两条命令
+
+- `/usr/local/sbin/actiwave-deploy-images`：Deploy 调用（部署账号经 sudo）。`actiwave-deploy-images status` 只查状态，不拿锁，部署进行中也能查。
+- `/usr/local/sbin/actiwave-launch`：root 所有，只有 root 能执行，不在部署账号的 sudo 里。人登录服务器后用：
+  - `actiwave-launch status`：查状态。看到「已开放,三个服务都在接活」才算上线完成。
+  - `actiwave-launch recover [--confirm-and-open]`：切换被强行杀掉、服务器或 Docker 中途重启、自动换回自己失败之后用。按库里的完成记录处理：没有记录 → 启动上线前的版本、删留底库；有记录没开放 → 默认换回留底库和上线前的版本，`--confirm-and-open` 要人明确选，启动新服务、确认后开放；已开放 → 只报状态。
+  - `actiwave-launch rollback`：上线开放之后发现转换有错时整体回退（要输入 `rollback` 确认）。整个库回到停服那一刻，上线后新注册的账号、新发布的作品、玩家存档、生成记录和额度扣减都留在被换下的库里，不会自动合并回来；已经付给渠道的钱和已经生成的文件不会回去。只是个别分镜转错时，优先在新版本上修数据。回滚之后修好的版本重新 Deploy，会把切换完整再走一遍。
+  - `actiwave-launch cleanup`：确认新页面稳定之后清理（要输入 `cleanup` 确认）。删留底库、开放之前换下的库、上线专用镜像标签 `actiwave-prelaunch/*` 和上线记录。回滚换下的库单独列出，默认不删；留下时名字和来历写进 `/opt/actiwave/kept-databases.txt`。有记录没收场、或者回滚之后还没把修好的版本上线成功时，清理不动手。
+- 两条命令都只做转交：具体步骤在随源码同步的 `scripts/launch/` 里，恢复、回滚、清理运行的是最近一次上线的源码副本里的脚本，以后调整不用重装。下面这些随安装定下，改了要再装一次：上线记录目录 `/opt/actiwave/launches/`（子目录名以切换开始的 UTC 时间开头，`.tmp-` 开头的是没建完的）、记号文件 `switch-unfinished`、副本位置 `<记录>/src`、副本里四个脚本 `scripts/launch/{status,recover,rollback,cleanup}.sh`、检查脚本和切换脚本的位置、`/opt/actiwave/running/current`（「正在运行的这一版」）、完成记录表 `content_migrations`。
+
+### 重装（上线之前做一次）
+
+服务器上这两条命令不随 Deploy 更新。从自己的电脑上、在集成分支的检出里执行：
+
+```bash
+git fetch origin integration/storyboard-rework && git checkout integration/storyboard-rework && git pull --ff-only
+./scripts/reinstall-deploy-commands.sh --server=root@<服务器地址> [--port=<SSH端口>]
+```
+
+它先取 origin 上这条分支，本地的三份（两条命令和安装脚本）和它不一样就拒绝，所以装上去的一定是分支上最新的那一版，输出里写明是哪个提交；然后只传这三份、以 root 安装，核对服务器上装好的两份和本地的指纹，再各查一次状态（此时应答「没有进行中的上线」），任何一步没过整条命令就失败。不碰密钥、服务和数据库。新装的这份和 main 的源码兼容（源码里没有检查脚本和切换脚本时走老流程），区别只有三处：开头多查一次库；成功后多存一份「正在运行的这一版」；重建容器之前失败时把镜像标签和源码目录恢复原样。所以早装更好。
+
+装上之后、上线之前，**至少要成功做一次平常的 Deploy，而且它得是上线前的最后一次部署**：「正在运行的这一版」是成功的 Deploy 存下的，上线那次停服之前要核对它和四个正在运行的镜像的提交号，对不上就不停服。手动部署现场构建的镜像没有提交号，核对不上。
+
+上线之前从 main 跑 `scripts/deploy.sh`、`scripts/setup-ci-deploy.sh` 或 `scripts/install-toolbox.sh`，都会把服务器上这份装回旧版：之后要再重装一次，并再成功做一次平常的 Deploy。
+
+### 上线清单
+
+1. 前一天告诉内测创作者上线时间：切换时还开着的旧页面，没保存的草稿存不进去，正在写的提示词要重新点一次。
+2. 确认服务器上这两条命令是重装过的那份，并且上线前最后一次部署是一次成功的平常 Deploy（`actiwave-deploy-images status` 里「正在运行的这一版」是它的提交号）。
+3. 确认部署前备份的开关开着（`/opt/actiwave/backup.env` 里 `BACKUP_ENABLED=1`）。上线这次的备份类型是 `launch`，不参加轮换，确认新版本稳定后手动删（`/opt/actiwave/backups/snapshots/` 下 kind 为 launch 的那份）。
+4. 避开每天 03:30 的备份和 04:15 的临时文件清理；看一眼在途的生成（运维手册里的查询，P-87），等它们跑完。脚本也会等（停服之前、停掉 server 之后各等一次，到上限还没完就不停服或把 server 启动回来）。
+5. 在 Actions 里运行 Deploy。
+6. 作业结束之后，**不管显示成功、失败还是取消**，都登录服务器跑 `actiwave-launch status`，看到「已开放,三个服务都在接活」才算上线完成。
+
+### 上线时发生什么
+
+停服之前（前台，被打断是安全的，旧服务没停过）：部署前检查 → 同步源码、加载镜像 → 备份 → SQL 迁移（只增不删）→ seed → SQL 迁移记录行数核对（P-42）→ 只读试转 → 等在途生成 → 建上线记录（源码副本、上线前那一版、「切换没有收场」记号）→ 核对「正在运行的这一版」和四个正在运行的镜像 → 给它们打 `actiwave-prelaunch/<服务>:<记录名>` 标签 → 检查库一级授权、磁盘空间。
+
+从停服开始（系统任务）：停 server → 再等在途生成 → 停 agent、导出服务（网页服务和工具箱不停）→ 确认业务库上没有别的连接 → 留底（整库复制成 `actiwave_keep_…`）→ 迁移任务（一个事务）→ 启动新的 server、网页服务并本机探深度健康 → 启动 agent、导出服务并确认它们在等开放 → nginx 到 server、到网页服务两段 → 写开放标记 → 等三个服务都报已开放 → 经 nginx 读 `/api/works` → 删回滚标签、存「正在运行的这一版」。网站不可用的时间从停服到开放，预计一两分钟以内，以演练实测为准。
+
+出问题时：停服之前停下，什么都没动；迁移提交之前出问题，旧服务原样启动回来、删留底库；迁移提交之后、开放之前出问题，自动换回（一个事务里把转过的库改名成 `actiwave_swapped_…` 留着备查、留底库改回业务库名，再用上线前的镜像和源码启动）；开放之后出问题，脚本不动数据库，由人决定修好重发还是 `actiwave-launch rollback`。
+
+日志：系统任务的输出在 `/opt/actiwave/launches/<记录>/switch.log`，阶段在同一目录的 `phase`，结局在 `record`。
+
+### 要人收尾的情况
+
+- 切换进行中服务器或 Docker 重启：一次性任务不会自己回来，停掉的旧容器保持停止，新容器起来后仍然不开放，网站停着。跑 `actiwave-launch recover`。
+- 自动换回自己失败：脚本停在原地，不启动任何服务。先 `actiwave-launch status` 看清楚，再 `actiwave-launch recover`。
+- 再触发 Deploy 被「切换没有收场」拒绝：同上，先跑恢复命令。
+- 上线之后不要从一份没更新的本地仓库执行 `scripts/deploy.sh`：它会在服务器上现场构建旧代码并启动，不经过检查（新版的 `deploy.sh` 有检查，旧版没有）。旧代码读写分镜的语句带着旧列名，会被数据库直接拒绝，数据不动，但页面报错。
+- 观察期内不要清理未使用的镜像（`docker image prune -a`），它会删掉回滚要用的那组上线前镜像；部署脚本结尾的 `prune -f` 只删没有标签的，不受影响。
 
 ## 本地运行生产同构栈
 

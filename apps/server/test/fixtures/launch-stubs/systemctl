@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# 上线切换脚本测试用的 systemctl 替身:只认 show -p ActiveState --value <unit>
+S=${STUB_STATE:?}
+unit=${*: -1}
+pid=$(cat "$S/units/$unit" 2>/dev/null) || { echo inactive; exit 0; }
+if kill -0 "$pid" 2>/dev/null; then echo active; else echo inactive; fi
