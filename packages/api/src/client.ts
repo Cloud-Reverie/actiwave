@@ -264,10 +264,11 @@ import {
   frameWallEndpoint,
   FrameWallItemSchema,
   FrameWallUnreadableSchema,
-  assetBatchEndpoint,
   beatVideoGenerateEndpoint,
   nodeImageGenerateEndpoint,
   nodeRoundsEndpoint,
+  boardBatchEndpoint,
+  BoardBatchResultSchema,
   BoardGenerateResultSchema,
   NodeRoundSchema,
   assetGenerateEndpoint,
@@ -291,7 +292,8 @@ import {
 import type { PlayBundle } from "@actiwave/runtime-core";
 import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
-  AssetBatchInput,
+  BoardBatchInput,
+  BoardBatchResult,
   BoardGenerateInput,
   BoardGenerateResult,
   NodeRound,
@@ -981,19 +983,9 @@ export const api = {
     request("GET", fillPath(nodeRoundsEndpoint.path, { id, slug })).then((d) =>
       z.object({ nodes: z.array(z.object({ nodeId: z.string(), rounds: z.array(NodeRoundSchema) })) }).parse(d),
     ),
-  /** 批量受理首帧/视频(ADR-054):整批成功或整批拒绝 */
-  creatorAssetBatch: (
-    id: string,
-    input: AssetBatchInput,
-  ): Promise<{ replayed: boolean; accepted: { shotId: string; beatId: string; assetId: string }[] }> =>
-    request("POST", fillPath(assetBatchEndpoint.path, { id }), input).then((d) =>
-      z
-        .object({
-          replayed: z.boolean(),
-          accepted: z.array(z.object({ shotId: z.string(), beatId: z.string(), assetId: z.string() })),
-        })
-        .parse(d),
-    ),
+  /** 批量出首帧或生成视频(第 2A 期,画布板口径):preview 只要汇总;回答之后整批受理 */
+  creatorBoardBatch: (id: string, input: BoardBatchInput): Promise<BoardBatchResult> =>
+    request("POST", fillPath(boardBatchEndpoint.path, { id }), input).then((d) => BoardBatchResultSchema.parse(d)),
   /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
   creatorImageset: (
     id: string,

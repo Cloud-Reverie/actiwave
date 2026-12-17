@@ -8,7 +8,7 @@ ADR-042，W2。受理与实际计费调用分离，队列只携带业务 id，�
 
 新资产、执行记录和 pg-boss job 在同一事务中写入，异常或非预期 null 全部回滚。重试的状态变化和入队也在同一事务。生成任务入队统一走 `@actiwave/db/jobs` 的 `dispatchGeneration`：同一事务把 job id 记到该资产全部在途执行的 `queue_job_id` 上。视频轮询的自我再投递先把下一条 job id 随执行记录写入，再入队。
 
-批量受理（`POST /assets/batch`，ADR-054，首帧墙使用）把至多 50 拍放进同一个事务：先逐拍校验（拍存在、有提示词、视频有就绪首帧），任何一拍不通过整批 400；随后逐拍写资产、执行记录、预算预留和 job，任何一拍预算不足整批回滚。首帧可带 `candidates`（1～4，缺省 1），每拍写 N 条独立图片任务成为一轮，在首帧墙挑一张采纳；视频取的「当前首帧」规则见 ADR-054 落地补充。`idempotencyKey` 写进各资产的 `provenance.batchKey`，事务内先取咨询锁再复查，重复提交返回首次结果。`@actiwave/db/jobs` 的 queueTransaction 绑定当前 Drizzle 事务，不能使用全局连接池代替。
+批量生成（`POST /board/batch`，ADR-054，分镜改版第 2A 期起按画布板，首帧墙使用）把至多 50 拍放进同一个事务。先逐拍按单拍生成的同一套生成前检查归类，`preview` 只返回汇总（分类、每拍估价、今日剩余额度）；回答之后受理：首帧口空着的拍先建归属于这一拍的 AI 图片节点接到首帧口，首尾帧和参考图二选一的答案写进拍上，这些画布板改动和资产、执行记录、预算预留、job 在同一事务里，任何一拍预算不足或分镜刚被改过整批回滚。`idempotencyKey` 写进各资产的 `provenance.batchKey`（每个节点这一批出的是一轮），事务内先取咨询锁再复查，重复提交返回首次结果。`@actiwave/db/jobs` 的 queueTransaction 绑定当前 Drizzle 事务，不能使用全局连接池代替。
 
 worker 通过条件 UPDATE 获取 leaseToken/leaseExpiresAt。状态和资产投影写入按 asset→execution 的顺序加锁，并检查 token、租约有效期和执行阶段；终态清空租约，不允许迟到 worker 覆盖。providerId/modelId 外键阻止物理删除已引用渠道，禁用仍允许已有任务续查。context 保存提交时的渠道类型、地址、模型和价格快照，不存明文密钥。
 

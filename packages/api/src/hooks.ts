@@ -24,7 +24,7 @@ import type {
   CodexAnchorSetInput,
   AssetFolderCreateInput,
   AssetVideoGenerateInput,
-  AssetBatchInput,
+  BoardBatchInput,
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
@@ -587,31 +587,22 @@ export function useCreatorFrameWall(projectId: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
-        [i.frame?.status, i.video?.status, ...(i.candidates ?? []).map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
+        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
       );
       return busy ? 5000 : false;
     },
   });
 }
 
-/** 批量受理首帧/视频(ADR-054);成功后刷新首帧墙与任务队列 */
-export function useCreatorAssetBatch(projectId: string) {
+/**
+ * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新首帧墙、任务队列和作品(批量可能新建了节点、记了选择)
+ */
+export function useCreatorBoardBatch(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: AssetBatchInput) => api.creatorAssetBatch(projectId, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"] });
-      void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
-    },
-  });
-}
-
-/** 首帧墙挑选候选(整改计划 3.3):采纳这一张,之后视频与缩略图都用它;刷新首帧墙与作品素材状态 */
-export function useCreatorPickFrame(projectId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (assetId: string) => api.creatorAdoptAsset(projectId, assetId),
-    onSuccess: () => {
+    mutationFn: (input: BoardBatchInput) => api.creatorBoardBatch(projectId, input),
+    onSuccess: (res) => {
+      if (res.status !== "accepted") return;
       void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId] });
       void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
     },

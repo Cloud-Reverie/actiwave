@@ -167,17 +167,30 @@ export const assetBeatListEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
-/** 首帧墙(整改计划 1.2):一拍一行,带最新首帧与视频的状态 */
+/** 首帧墙(整改计划 1.2):一拍一行,带首帧口上的图和视频的状态 */
 export const FrameWallAssetSchema = z.object({
   id: z.string(),
   status: AssetStatusSchema,
   url: z.string().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),
-  /** 已采纳(首帧墙里挑中过);只对首帧有意义 */
-  adopted: z.boolean().optional(),
 });
 export type FrameWallAsset = z.infer<typeof FrameWallAssetSchema>;
+
+const WallRefSchema = z.object({ assetId: z.string(), variant: z.string().optional() });
+
+/**
+ * 首帧口上接的是什么(第 2A 期,方案「首帧墙、缩略图与卷首图」;和 canvas-model 的 FirstPort 同义):
+ * none 空着;ai AI 图片节点(picked = 挑中的那张,改挑时当旧值带上);file 上传或素材库的图;entity 设定图;other 接了但拿不到图
+ */
+export const FrameWallFirstSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("ai"), nodeId: z.string(), picked: WallRefSchema.optional() }),
+  z.object({ kind: z.literal("file"), nodeId: z.string() }),
+  z.object({ kind: z.literal("entity"), entityId: z.string(), name: z.string() }),
+  z.object({ kind: z.literal("other"), message: z.string() }),
+]);
+export type FrameWallFirst = z.infer<typeof FrameWallFirstSchema>;
 
 export const FrameWallItemSchema = z.object({
   shotId: z.string(),
@@ -186,14 +199,11 @@ export const FrameWallItemSchema = z.object({
   beatIndex: z.number().int(),
   durationMs: z.number(),
   description: z.string(),
-  shotPrompt: z.string().nullable(),
-  motionPrompt: z.string().nullable(),
-  /** 最新首帧任务(无则 null) */
-  frame: FrameWallAssetSchema.nullable(),
-  /** 最新一轮的全部首帧候选(按候选编号;整改计划 3.3,旧响应缺省为空) */
-  candidates: z.array(FrameWallAssetSchema).default([]),
-  /** 当前首帧:挑中的那张优先;视频按它生成(无则 null) */
-  chosenFrame: FrameWallAssetSchema.nullable().default(null),
+  first: FrameWallFirstSchema,
+  /** 首帧口上现在的图(就绪、能用才有):AI 节点挑中的、上传的、设定图 */
+  frameUrl: z.string().nullable(),
+  /** 首帧口上 AI 图片节点最新一轮的候选(按候选编号);不是 AI 节点或还没出过图时为空 */
+  candidates: z.array(FrameWallAssetSchema),
   /** 最新 AI 视频任务(无则 null) */
   video: FrameWallAssetSchema.nullable(),
   /** 拍上显式引用的视频(ADR-050);null=明确不放视频;缺省=沿用最新已采纳 AI 视频 */
@@ -212,7 +222,7 @@ export type FrameWallUnreadable = z.infer<typeof FrameWallUnreadableSchema>;
 export const frameWallEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/frame-wall",
-  summary: "首帧墙:全部分镜的拍,带提示词、最新首帧与视频状态",
+  summary: "首帧墙:全部分镜的拍,带首帧口上的节点和图、最新一轮候选与视频状态",
   tag: "创作端",
   auth: true,
   params: { id: z.uuid() },
@@ -221,45 +231,6 @@ export const frameWallEndpoint = defineEndpoint({
   extraErrors: { 404: "作品不存在(或不属于你)" },
 });
 
-/** 批量受理(ADR-054):整批同一事务、整批预检预算;同一 idempotencyKey 重复提交返回首次结果 */
-export const AssetBatchSchema = z.object({
-  idempotencyKey: z.string().min(8).max(64),
-  kind: z.enum(["frame", "video"]),
-  /** 首帧每拍出几张候选(1～4,缺省 1;整改计划 3.3),视频忽略 */
-  candidates: z.number().int().min(1).max(4).optional(),
-  items: z
-    .array(
-      z.object({
-        shotId: z.string().min(1).max(64),
-        beatId: z.string().min(1).max(64),
-        /** 缺省取拍上的视频提示词快照(首帧=shotPrompt,视频=motionPrompt) */
-        prompt: z.string().min(1).max(2000).optional(),
-      }),
-    )
-    .min(1)
-    .max(50),
-});
-export type AssetBatchInput = z.infer<typeof AssetBatchSchema>;
-
-export const assetBatchEndpoint = defineEndpoint({
-  method: "POST",
-  path: "/api/creator/projects/{id}/assets/batch",
-  summary: "批量受理首帧或视频生成(至多 50 拍,整批成功或整批拒绝)",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid() },
-  body: AssetBatchSchema,
-  response: z.object({
-    replayed: z.boolean(),
-    accepted: z.array(z.object({ shotId: z.string(), beatId: z.string(), assetId: z.string() })),
-  }),
-  successStatus: 201,
-  extraErrors: {
-    400: "拍不存在、缺提示词、视频缺可用首帧或提示词超长(message 列出拍号)",
-    403: "个人额度不足(整批未受理)",
-    503: "平台额度不足或生成服务不可用(整批未受理)",
-  },
-});
 
 /** 文件直出(dev local-disk;S3/CDN 后由域名承担)。body 是二进制,契约声明宽容类型 */
 export const filesEndpoint = defineEndpoint({
@@ -779,6 +750,85 @@ export const nodeRoundsEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
+/**
+ * 批量生成(第 2A 期,方案「生成前的检查」最后一段):首帧墙勾选多拍出首帧或生成视频,开始前给一张汇总确认。
+ * 所选的拍分成几类:一张图都不带(跳过 / 直接生成)、接了用不上的图(跳过 / 不带它一起生成)、
+ * 首尾帧和参考图都接了还没选过用哪边(都用首尾帧 / 都用参考图,必须选,记在各拍上)、其余直接生成;
+ * 另列出生成不了的和不用出图的拍。出首帧时首帧口空着的拍各建一个归属于它的 AI 图片节点接到首帧口,再出图。
+ * 整批一个事务:建节点、记选择、受理任务、预占额度,额度不够整批不受理;同一 idempotencyKey 重发返回首次结果。
+ */
+export const BoardBatchAnswersSchema = z.object({
+  noImage: z.enum(["skip", "go"]).optional(),
+  unusable: z.enum(["skip", "drop"]).optional(),
+  prefer: z.enum(["frames", "refs"]).optional(),
+}).strict();
+export type BoardBatchAnswers = z.infer<typeof BoardBatchAnswersSchema>;
+
+export const BoardBatchSchema = z.object({
+  idempotencyKey: z.string().min(8).max(64),
+  kind: z.enum(["frame", "video"]),
+  items: z.array(z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }).strict()).min(1).max(50),
+  /** true = 只要汇总,不受理 */
+  preview: z.boolean().optional(),
+  /** 缺省:noImage、unusable 跳过;prefer 没有缺省,有这一类的拍时不给就只返回汇总 */
+  answers: BoardBatchAnswersSchema.optional(),
+}).strict();
+export type BoardBatchInput = z.infer<typeof BoardBatchSchema>;
+
+export const BOARD_BATCH_CATEGORY_VALUES = ["go", "noImage", "unusable", "prefer", "blocked", "skip"] as const;
+export type BoardBatchCategory = (typeof BOARD_BATCH_CATEGORY_VALUES)[number];
+
+export const BoardBatchSummaryItemSchema = z.object({
+  shotId: z.string(),
+  beatId: z.string(),
+  /** 「分镜标题」第 N 拍 */
+  label: z.string(),
+  /** go 直接生成;noImage / unusable / prefer 要选;blocked 生成不了;skip 不用出图(首帧口接的是上传的图或设定图) */
+  category: z.enum(BOARD_BATCH_CATEGORY_VALUES),
+  /** 给人看的一句说明(为什么在这一类) */
+  message: z.string().optional(),
+  /** 出首帧时首帧口空着,会新建 AI 图片节点 */
+  creates: z.boolean().optional(),
+  /** 出几张图(首帧)或几秒(视频) */
+  amount: z.number().int(),
+  /** 按受理时的价格估算(毫元);算不出时为 null */
+  estimateMilli: z.number().int().nullable(),
+});
+export type BoardBatchSummaryItem = z.infer<typeof BoardBatchSummaryItemSchema>;
+
+export const BoardBatchResultSchema = z.discriminatedUnion("status", [
+  /** remainingMilli:今日剩余额度(个人与平台的日额度取小;没有日限额时为 null) */
+  z.object({ status: z.literal("summary"), items: z.array(BoardBatchSummaryItemSchema), remainingMilli: z.number().int().nullable() }),
+  z.object({
+    status: z.literal("accepted"),
+    replayed: z.boolean(),
+    /** 受理了几拍 */
+    beats: z.number().int(),
+    assetIds: z.array(z.string()),
+    skipped: z.array(z.object({ shotId: z.string(), beatId: z.string(), reason: z.string() })),
+    notices: z.array(z.string()),
+  }),
+]);
+export type BoardBatchResult = z.infer<typeof BoardBatchResultSchema>;
+
+export const boardBatchEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/board/batch",
+  summary: "批量出首帧或生成视频(画布板口径):先给汇总,回答之后整批受理",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid() },
+  body: BoardBatchSchema,
+  response: BoardBatchResultSchema,
+  successStatus: 200,
+  extraErrors: {
+    400: "同一拍重复出现、拍不存在",
+    403: "个人额度不足(整批未受理)",
+    409: "分镜刚被别处改过(整批未受理,重新提交即可)",
+    503: "平台额度不足或生成服务不可用(整批未受理)",
+  },
+});
+
 export const assetEndpoints = [
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
@@ -797,10 +847,10 @@ export const assetEndpoints = [
   assetTaskListEndpoint,
   assetBeatListEndpoint,
   frameWallEndpoint,
-  assetBatchEndpoint,
   beatVideoGenerateEndpoint,
   nodeImageGenerateEndpoint,
   nodeRoundsEndpoint,
+  boardBatchEndpoint,
   assetLibraryEndpoint,
   assetFileListEndpoint,
   assetFolderCreateEndpoint,

@@ -285,3 +285,87 @@
   font-size: 12px;
   color: var(--ink-faint);
 }
+
+/* 首帧口上接的是什么 + 在分镜里打开(第 2A 期,画布板口径) */
+.frame-card-source {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.frame-card-source a {
+  flex: none;
+  color: var(--wave);
+}
+
+/* 批量生成前的汇总确认 */
+.frame-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.frame-batch-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(52vh, 480px);
+  overflow-y: auto;
+}
+.frame-batch p {
+  margin: 0;
+}
+.frame-batch-total {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.frame-batch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-island-2);
+}
+.frame-batch-group h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.frame-batch-group .dim {
+  font-size: 12px;
+}
+.frame-batch-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+}
+.frame-batch-choice label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.frame-batch-choice input[type="radio"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+.frame-batch-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.frame-batch-list.compact {
+  max-height: 72px;
+}

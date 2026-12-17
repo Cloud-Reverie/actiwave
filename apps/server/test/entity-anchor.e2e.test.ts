@@ -157,13 +157,18 @@ describe("定妆照 e2e(ADR-056)", () => {
     ];
     const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
     expect(save.statusCode).toBe(200);
+    // 首帧口空着:批量为每拍建一个归属于它的 AI 图片节点,自动参考按景别决定(第 2A 期,画布板口径)
     const res = await app.inject({
-      method: "POST", url: `/api/creator/projects/${projectId}/assets/batch`, headers: creator,
+      method: "POST", url: `/api/creator/projects/${projectId}/board/batch`, headers: creator,
       payload: { idempotencyKey: randomUUID(), kind: "frame", items: beats.map((b) => ({ shotId, beatId: b.id })) },
     });
-    expect(res.statusCode).toBe(201);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: "accepted", beats: 2 });
     const byBeat = new Map<string, Record<string, unknown>>();
-    for (const a of res.json().accepted) byBeat.set(a.beatId, (await readAsset(a.assetId)).provenance as Record<string, unknown>);
+    for (const id of res.json().assetIds) {
+      const p = (await readAsset(id)).provenance as Record<string, unknown>;
+      byBeat.set(p.beatId as string, p);
+    }
     expect(byBeat.get("beat_close")).toMatchObject({ referenceAssetId: setId, referenceVariant: "full_front" });
     expect(byBeat.get("beat_close")!.prompt).toContain(WAIST_UP_FRAME_HINT);
     expect(byBeat.get("beat_wide")!.referenceAssetId).toBeUndefined();
