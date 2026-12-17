@@ -352,6 +352,163 @@
   white-space: nowrap;
 }
 
+/* 图片节点（第 2A 期）：素材家族，图占满上半，底下一行写它是谁的图；草稿是虚线框 */
+.shc-image {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 6px;
+  border-top: 3px solid var(--shc-setting);
+}
+.shc-image.ai {
+  border-top-color: var(--action);
+}
+.shc-image.draft {
+  border-style: dashed;
+  border-top-style: solid;
+}
+.shc-image-thumb {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--media-bg);
+}
+.shc-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.shc-image-thumb .shc-chip {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+}
+.shc-image-thumb .shc-issue-dot {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+}
+.shc-image-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 11px;
+  color: var(--ink-dim);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--surface-muted),
+    var(--surface-muted) 6px,
+    color-mix(in srgb, var(--line) 60%, transparent) 6px,
+    color-mix(in srgb, var(--line) 60%, transparent) 12px
+  );
+}
+.shc-image-empty em {
+  font-style: normal;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-island);
+}
+.shc-image-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+}
+.shc-image-foot small {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--shc-setting);
+}
+.shc-image.ai .shc-image-foot small {
+  color: var(--action);
+}
+.shc-image-foot span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shc-chip.status-empty,
+.shc-chip.status-failed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+/* 节拍上方的画面口标签：点开「接入」，也能把图片文件拖上来 */
+.shc-port-tag {
+  position: absolute;
+  top: -26px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--shc-setting) 40%, var(--line));
+  background: var(--bg-island);
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shc-port-tag:hover:not(:disabled),
+.shc-port-tag.over {
+  border-color: var(--action);
+  color: var(--action);
+}
+.shc-port-tag.over {
+  background: color-mix(in srgb, var(--action) 12%, var(--bg-island));
+}
+.shc-port-tag:disabled {
+  cursor: not-allowed;
+}
+.shc-port-tag.off {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.shc-port-tag.warn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+.shc-port-tag.idle {
+  opacity: 0.6;
+}
+.shc-port-tag:focus-visible,
+.shc-prefer:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.shc-prefer {
+  position: absolute;
+  top: -50px;
+  right: 0;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--warning) 50%, var(--line));
+  background: color-mix(in srgb, var(--warning) 10%, var(--bg-island));
+  color: color-mix(in srgb, var(--warning) 80%, var(--ink));
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shc-prefer.unset {
+  font-weight: 700;
+}
+
+/* 从端口拖到空白处、点口标签弹出的接入菜单（挨着松手的地方） */
+.isl-menu.shc-float-menu {
+  position: fixed;
+  z-index: 60;
+}
+
 /* ---------- 端口与连线 ---------- */
 
 /* 只是画线的落点，不能连 */
@@ -381,6 +538,18 @@
 .shc-page .react-flow__handle.shc-port.port-video {
   border-color: var(--shc-narrative);
 }
+.shc-page .react-flow__handle.shc-port.port-image {
+  border-color: var(--shc-setting);
+  border-radius: 3px;
+}
+.shc-page .react-flow__handle.shc-port.port-image.off {
+  border-style: dashed;
+  opacity: 0.35;
+}
+.shc-page .react-flow__handle.shc-port.port-image.warn {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 25%, var(--bg-island));
+}
 .shc-page .react-flow__handle.shc-port.connectingto,
 .shc-page .react-flow__handle.shc-port.valid {
   background: var(--action);
@@ -406,6 +575,28 @@
 .shc-page .shc-edge.judgment .react-flow__edge-path {
   stroke: var(--edge);
   stroke-dasharray: 6 4;
+}
+.shc-page .shc-edge.image .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--shc-setting) 70%, var(--edge));
+}
+.shc-page .shc-edge.auto .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--shc-setting) 70%, var(--edge));
+  stroke-dasharray: 5 4;
+}
+.shc-page .shc-edge.warn .react-flow__edge-path {
+  stroke: var(--warning);
+  stroke-width: 2;
+}
+.shc-page .shc-edge.idle .react-flow__edge-path {
+  opacity: 0.35;
+}
+.shc-page .shc-edge .react-flow__edge-text {
+  font-size: 10px;
+  fill: var(--ink-dim);
+}
+.shc-page .shc-edge.warn .react-flow__edge-text {
+  fill: var(--warning);
+  font-weight: 700;
 }
 .shc-page .shc-edge.selected .react-flow__edge-path,
 .shc-page .shc-edge:focus-visible .react-flow__edge-path {

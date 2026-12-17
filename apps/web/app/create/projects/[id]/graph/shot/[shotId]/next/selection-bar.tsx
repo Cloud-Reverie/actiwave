@@ -37,7 +37,8 @@ export function SelectionBar({
   onConfirmDelete: (on: boolean) => void;
   onDelete: () => void;
   onDuration: (beatId: string, ms: number) => void;
-  onEdit: () => void;
+  /** 没有编辑器的节点不给 */
+  onEdit?: () => void;
   onEnterShot: (shotId: string) => void;
   projectId: string;
   /** 设定的类型(人物与场景页按类型分页) */
@@ -49,7 +50,7 @@ export function SelectionBar({
   const beat = ref.kind === "beat" ? shot.beats.find((b) => b.id === ref.id) : undefined;
   const beatNo = beat ? shot.beats.indexOf(beat) + 1 : 0;
   const card = ref.kind === "choice" ? shot.choices.find((c) => c.id === ref.id) : undefined;
-  const deletable = ref.kind === "beat" || ref.kind === "choice";
+  const deletable = ref.kind === "beat" || ref.kind === "choice" || ref.kind === "image";
   const editable = editableIn("shot", ref.kind);
   const title = beat ? `第 ${beatNo} 拍` : placed.node.label;
   const kindLabel = ref.kind === "shot" ? (placed.node.band === "entry" ? "入口" : "出口") : KINDS[ref.kind].label;
@@ -123,9 +124,11 @@ export function SelectionBar({
           {confirmDelete ? "确认删除" : "删除"}
         </button>
       )}
-      <button type="button" className="isl-btn primary" onClick={onEdit}>
-        {editable ? "编辑" : "详情"} <kbd>↵</kbd>
-      </button>
+      {onEdit && (
+        <button type="button" className="isl-btn primary" onClick={onEdit}>
+          {editable ? "编辑" : "详情"} <kbd>↵</kbd>
+        </button>
+      )}
     </div>
   );
 }

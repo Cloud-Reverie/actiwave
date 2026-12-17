@@ -563,6 +563,22 @@ export function useCreatorAssetVideo(projectId: string) {
 }
 
 /** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
+/** 这一镜各个 AI 图片节点出过的各轮候选(第 2A 期);有候选在生成时每 4 秒刷新 */
+export function useCreatorNodeRounds(projectId: string, slug: string, enabled = true) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "node-rounds", slug],
+    queryFn: () => api.creatorNodeRounds(projectId, slug),
+    enabled: enabled && projectId.length > 0 && slug.length > 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (q) => {
+      const busy = (q.state.data?.nodes ?? []).some((n) =>
+        n.rounds.some((r) => r.candidates.some((c) => c.status === "pending" || c.status === "generating")),
+      );
+      return busy ? 4000 : false;
+    },
+  });
+}
+
 export function useCreatorFrameWall(projectId: string) {
   return useQuery({
     ...creatorProjectQueries.frameWall(projectId),

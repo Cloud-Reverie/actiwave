@@ -1,7 +1,7 @@
 /**
  * 端口与连线规则:只有类型相同的输出口和输入口能连,连线的含义由目标端口决定,每条连线直接写进一个字段,没有单独的连线表。
  * 这里是纯函数,画布用它判断能不能松手,服务端用它检查保存上来的每一个操作。
- * 按模型能力亮灭(首帧、尾帧、参考图)在第 2A 期接上能力表。
+ * 按模型能力亮灭(首帧、尾帧、参考图)在 port-state.ts。
  */
 import type { NodeKind } from "./kinds";
 
@@ -65,6 +65,14 @@ export const PORTS: Partial<Record<NodeKind, readonly PortSpec[]>> = {
   ],
 };
 
+/** 已经开放的期次:写了期次、又不在这里的端口和连线还不能用 */
+export const RELEASED_PHASES: ReadonlySet<string> = new Set(["2A"]);
+
+/** 这个期次开放了没有(没写期次的首批就有) */
+export function phaseReleased(phase: string | undefined): boolean {
+  return phase === undefined || RELEASED_PHASES.has(phase);
+}
+
 /** 端口 id 拆成「口」和「选项 id」:option:opt_a → { port: "option", option: "opt_a" } */
 export function splitPortId(portId: string): { port: string; option?: string } {
   const at = portId.indexOf(":");
@@ -110,7 +118,7 @@ export const SHOT_EDGE_RULES: readonly EdgeRule[] = [
   { from: { kind: "video", port: "video" }, to: { kind: "choice", port: "idle" }, meaning: "等玩家选择时循环播放", writes: "剧本 choices[].idle.clips" },
 ];
 
-/** 这条线能不能连:端口存在、方向对、类型相同,并且是分镜层登记过的连线(首批可用的期次) */
+/** 这条线能不能连:端口存在、方向对、类型相同,并且是分镜层登记过、期次已开放的连线(includeLater 连后面几期的一起算) */
 export function shotEdgeRule(from: EdgeEnd, to: EdgeEnd, opts: { includeLater?: boolean } = {}): EdgeRule | undefined {
   const a = portSpec(from.kind, from.port);
   const b = portSpec(to.kind, to.port);
@@ -118,7 +126,7 @@ export function shotEdgeRule(from: EdgeEnd, to: EdgeEnd, opts: { includeLater?: 
   const fp = splitPortId(from.port).port;
   const tp = splitPortId(to.port).port;
   const rule = SHOT_EDGE_RULES.find((r) => r.from.kind === from.kind && r.from.port === fp && r.to.kind === to.kind && r.to.port === tp);
-  if (!rule || (rule.phase && !opts.includeLater)) return undefined;
+  if (!rule || (!phaseReleased(rule.phase) && !opts.includeLater)) return undefined;
   return rule;
 }
 
@@ -127,7 +135,7 @@ export function creatableFrom(end: EdgeEnd & { dir: "in" | "out" }, creatable: r
   const port = splitPortId(end.port).port;
   const kinds = new Set<NodeKind>();
   for (const r of SHOT_EDGE_RULES) {
-    if (r.phase && !opts.includeLater) continue;
+    if (!phaseReleased(r.phase) && !opts.includeLater) continue;
     if (end.dir === "in" && r.to.kind === end.kind && r.to.port === port && creatable.includes(r.from.kind)) kinds.add(r.from.kind);
     if (end.dir === "out" && r.from.kind === end.kind && r.from.port === port && creatable.includes(r.to.kind)) kinds.add(r.to.kind);
   }

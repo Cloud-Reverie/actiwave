@@ -64,4 +64,33 @@ describe("分镜画布排布", () => {
       "shot:s_from", "beat:b1", "beat:b2", "beat:b3", "choice:c_mid", "choice:c_end", "shot:s_to", "entity:nemo", "variable:trust",
     ]);
   });
+
+  it("画面带:图排在所接那一拍的正上方,宽的拍一行放两张,放不下往上叠;草稿回到自己记的位置,没记的排在最上面", () => {
+    const img = (id: string, beat: string, rank: number): CanvasNode => ({ ...n("image", id, "image", rank), anchor: { beat, rank } });
+    const list: CanvasNode[] = [
+      n("beat", "b1", "axis", 0),
+      n("beat", "b2", "axis", 1),
+      img("i1", "b1", 0), img("i2", "b1", 2), img("i3", "b1", 3),
+      img("i4", "b2", 1000),
+      { ...n("image", "d1", "draft", 0), at: { x: 900, y: -700 } },
+      n("image", "d2", "draft", 1),
+    ];
+    const out = layoutShot({ nodes: list, anchors: new Map(), durations: new Map([["b1", 11000], ["b2", 2000]]) });
+    const p = (key: string) => out.find((x) => x.key === key)!;
+    const b1 = p("beat:b1");
+    const b2 = p("beat:b2");
+    expect(b1.w).toBe(400);
+    // 400 宽的拍一行两张:i1、i2 同一行,i3 叠到上一行
+    expect(p("image:i1").y).toBe(p("image:i2").y);
+    expect(p("image:i3").y).toBeLessThan(p("image:i1").y);
+    expect(p("image:i1").y + p("image:i1").h).toBeLessThan(b1.y);
+    const mid = (x: { x: number; w: number }) => x.x + x.w / 2;
+    expect(Math.abs((p("image:i1").x + p("image:i2").x + NODE_SIZE.image.w) / 2 - mid(b1))).toBeLessThan(1);
+    expect(Math.abs(mid(p("image:i3")) - mid(b1))).toBeLessThan(1);
+    expect(Math.abs(mid(p("image:i4")) - mid(b2))).toBeLessThan(1);
+    expect(p("image:d1")).toMatchObject({ x: 900, y: -700 });
+    expect(p("image:d2").y + p("image:d2").h).toBeLessThan(p("image:i3").y);
+    // 相邻两拍的图不重叠
+    expect(p("image:i2").x + p("image:i2").w).toBeLessThan(p("image:i4").x);
+  });
 });

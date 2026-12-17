@@ -18,12 +18,17 @@ import type { AssetFile } from "@actiwave/api";
 export function AssetPickerOverlay({
   projectId,
   slotName,
+  title,
+  hint,
   onClose,
   onPick,
 }: {
   projectId: string;
   /** 正在换图的目标槽位(标题展示) */
-  slotName: string;
+  slotName?: string;
+  /** 不是换槽位图时的标题和说明(分镜画布从素材库选图) */
+  title?: string;
+  hint?: string;
   onClose: () => void;
   onPick: (file: AssetFile) => void;
 }) {
@@ -55,7 +60,7 @@ export function AssetPickerOverlay({
         >
           <div className="app-modal-head">
             <h4>
-              选择图片 · 槽位「{slotName}」
+              {title ?? `选择图片 · 槽位「${slotName ?? ""}」`}
               <span className="hint" style={{ marginLeft: 8, fontWeight: 400 }}>
                 上传与 AI 生成，共 {files.length} 张
               </span>
@@ -75,7 +80,7 @@ export function AssetPickerOverlay({
           <p className="asset-picker-hint">
             {uploader.dragging
               ? "松开即可上传到资产库"
-              : "选中后需确认才会切换槽位图。也可以把图片直接拖进来上传。"}
+              : (hint ?? "选中后需确认才会切换槽位图。也可以把图片直接拖进来上传。")}
           </p>
           {uploader.error && <p className="form-error">{uploader.error}</p>}
           <div className="asset-picker-scroll">

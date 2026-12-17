@@ -1,16 +1,21 @@
 "use client";
 
 /**
- * 分镜画布上的节点卡片(第 1 期:节拍、选择、入口出口传送门、引用层)。
+ * 分镜画布上的节点卡片:节拍、选择、入口出口传送门、引用层,以及第 2A 期的图片节点和节拍上方的三个画面口。
  * 卡片只管显示和端口;选中、打开、连线、拖动排序在页面里处理。端口 id 就是 canvas-model 里的端口 id。
  * 只读的落点(入口线落在第一拍的 entry、引用线落在拍的 mention、剧情分支判定线从最后一拍的 out 出发)不能连线。
+ * 画面口按这一拍所用的模型亮灭(灰的不能新接,悬停说明原因);口上的小标签可以点开「接入」菜单,也可以直接把图片文件拖上去。
  */
-import { createContext, memo, useContext } from "react";
+import { createContext, memo, useContext, useState, type DragEvent } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { ChoiceCard, Beat } from "@actiwave/dsl";
 import { formatNodeRef, type NodeRef } from "@actiwave/canvas-model";
 import { firstFrameSrc } from "@/lib/video-first-frame";
 import { BEAT_STATUS_LABEL, staleVoices, type BeatMedia } from "./beat-media";
+import type { AiNodeStatus } from "./board-images";
+
+/** 节拍的画面口:首帧、尾帧、参考图 */
+export type BeatImagePort = "first" | "last" | "refs";
 
 /** 页面给卡片的共享信息(不放进每个节点的 data,免得函数和大对象进 React Flow 的比较) */
 export interface ShotNodeEnv {
@@ -19,8 +24,40 @@ export interface ShotNodeEnv {
   /** 节点上有待处理问题(红点) */
   issues: ReadonlySet<string>;
   onEnterShot: (shotId: string) => void;
+  /** 点画面口的小标签:弹出「接入」菜单(el 是标签本身,菜单挨着它弹) */
+  onPortMenu: (beatId: string, port: BeatImagePort, el: HTMLElement) => void;
+  /** 把图片文件拖到画面口上:上传后建一个图片节点接上 */
+  onPortFiles: (beatId: string, port: BeatImagePort, files: File[]) => void;
+  /** 首尾帧与参考图二选一:换用另一边 */
+  onPrefer: (beatId: string, prefer: "frames" | "refs") => void;
 }
-export const ShotNodeEnvContext = createContext<ShotNodeEnv>({ locked: true, issues: new Set(), onEnterShot: () => {} });
+export const ShotNodeEnvContext = createContext<ShotNodeEnv>({
+  locked: true,
+  issues: new Set(),
+  onEnterShot: () => {},
+  onPortMenu: () => {},
+  onPortFiles: () => {},
+  onPrefer: () => {},
+});
+
+/** 一个画面口在卡片上的样子(由 canvas-model 的 beatPortStates 算出来) */
+export interface PortView {
+  enabled: boolean;
+  reason?: string;
+  used: number;
+  limit: number;
+  /** 有接着的线当前模型用不上 */
+  warn: boolean;
+  /** 二选一时没用的这一边 */
+  idle: boolean;
+}
+export interface BeatPortsData {
+  modelLabel?: string;
+  first: PortView;
+  last: PortView;
+  refs: PortView;
+  choose?: { current: "frames" | "refs" | undefined };
+}
 
 export interface BeatNodeData extends Record<string, unknown> {
   ref: NodeRef;
@@ -31,6 +68,8 @@ export interface BeatNodeData extends Record<string, unknown> {
   triggerUsed: boolean;
   /** 最后一拍:剧情分支的判定线从这里出去 */
   last: boolean;
+  /** 画面口(第 2A 期) */
+  ports: BeatPortsData;
 }
 export interface ChoiceNodeData extends Record<string, unknown> {
   ref: NodeRef;
@@ -47,6 +86,19 @@ export interface PortalNodeData extends Record<string, unknown> {
 export interface RefNodeData extends Record<string, unknown> {
   ref: NodeRef;
   label: string;
+  /** 设定有定妆照或主图:可以从它拖出画面线 */
+  hasImage?: boolean;
+}
+export interface ImageNodeData extends Record<string, unknown> {
+  ref: NodeRef;
+  /** image = 上传或素材库的图;imageAi = AI 生成的图 */
+  kind: "image" | "imageAi";
+  label: string;
+  url?: string;
+  /** AI 图片节点的出图状态 */
+  status?: AiNodeStatus;
+  /** 没接到任何一拍(草稿) */
+  draft: boolean;
 }
 
 const seconds = (ms: number) => `${Number((ms / 1000).toFixed(1))} 秒`;
@@ -60,6 +112,84 @@ function Thumb({ media }: { media?: BeatMedia }) {
   if (media?.videoUrl) return <video className="shc-thumb" src={firstFrameSrc(media.videoUrl)} preload="metadata" muted playsInline aria-hidden />;
   if (media?.frameUrl) return <img className="shc-thumb" src={media.frameUrl} alt="" draggable={false} />;
   return <span className="shc-thumb empty" aria-hidden />;
+}
+
+const PORT_LABEL: Record<BeatImagePort, string> = { first: "首帧", last: "尾帧", refs: "参考图" };
+
+/** 节拍上方的一个画面口:连线的落点,加一个能点、能拖文件上去的小标签 */
+function ImagePort({ beatId, port, label, left, view, modelLabel }: { beatId: string; port: BeatImagePort; label: string; left: string; view: PortView; modelLabel?: string }) {
+  const { locked, onPortMenu, onPortFiles } = useContext(ShotNodeEnvContext);
+  const [over, setOver] = useState(false);
+  const open = !locked && view.enabled;
+  const count = port === "refs" && view.used > 0 ? ` ${view.used}${modelLabel && view.enabled ? `/${view.limit}` : ""}` : "";
+  const title = !view.enabled
+    ? `${view.reason ?? `${PORT_LABEL[port]}现在不能接`}${view.warn ? "。接着的图这个模型用不上，生成前会问你换模型还是这次不带" : ""}`
+    : view.warn
+      ? `${PORT_LABEL[port]}：接着的图有的这个模型用不上（${modelLabel ?? "当前模型"}最多 ${view.limit} 张），生成前会问你换模型还是这次不带`
+      : view.idle
+        ? `${PORT_LABEL[port]}：这个模型首尾帧和参考图只能用一边，现在用的是另一边`
+        : `${PORT_LABEL[port]}：拖一张图连过来，或点这里接入；也可以把图片文件拖到这里`;
+  const files = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+  return (
+    <>
+      <Handle
+        type="target"
+        id={port}
+        position={Position.Top}
+        isConnectable={open}
+        className={`shc-port port-image${view.enabled ? "" : " off"}${view.warn ? " warn" : ""}${view.idle ? " idle" : ""}`}
+        style={{ left }}
+        title={title}
+      />
+      <button
+        type="button"
+        className={`shc-port-tag nodrag${view.enabled ? "" : " off"}${view.warn ? " warn" : ""}${view.idle ? " idle" : ""}${over ? " over" : ""}`}
+        style={{ left }}
+        title={title}
+        disabled={!open}
+        onClick={(e) => {
+          e.stopPropagation();
+          onPortMenu(beatId, port, e.currentTarget);
+        }}
+        onDragOver={(e) => {
+          if (!open || !files(e)) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          if (!open || !files(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          onPortFiles(beatId, port, Array.from(e.dataTransfer.files));
+        }}
+      >
+        {label}
+        {count}
+      </button>
+    </>
+  );
+}
+
+/** 首尾帧和参考图都接了、模型只能用一边:参考口旁边标出用哪边,点一下换 */
+function PreferPill({ beatId, current }: { beatId: string; current: "frames" | "refs" | undefined }) {
+  const { locked, onPrefer } = useContext(ShotNodeEnvContext);
+  const text = current === "refs" ? "用参考图" : current === "frames" ? "用首尾帧" : "还没选";
+  return (
+    <button
+      type="button"
+      className={`shc-prefer nodrag${current ? "" : " unset"}`}
+      disabled={locked}
+      title="这个模型首尾帧和参考图只能用一边。点一下换用另一边；还没选的，第一次生成前会问"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPrefer(beatId, current === "refs" ? "frames" : "refs");
+      }}
+    >
+      与首尾帧二选一 · {text} ⇄
+    </button>
+  );
 }
 
 export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
@@ -90,6 +220,10 @@ export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
         {b.card && <span>题卡</span>}
       </footer>
       <Handle type="target" id="mention" position={Position.Bottom} isConnectable={false} className="shc-anchor" />
+      <ImagePort beatId={d.ref.id} port="first" label="首帧" left="20%" view={d.ports.first} modelLabel={d.ports.modelLabel} />
+      <ImagePort beatId={d.ref.id} port="last" label="尾帧" left="44%" view={d.ports.last} modelLabel={d.ports.modelLabel} />
+      <ImagePort beatId={d.ref.id} port="refs" label="参考" left="70%" view={d.ports.refs} modelLabel={d.ports.modelLabel} />
+      {d.ports.choose && <PreferPill beatId={d.ref.id} current={d.ports.choose.current} />}
       <Handle
         type="source"
         id="trigger"
@@ -193,6 +327,7 @@ export const PortalNode = memo(function PortalNode({ data, selected }: NodeProps
 
 export const RefNode = memo(function RefNode({ data, selected }: NodeProps) {
   const d = data as RefNodeData;
+  const { locked } = useContext(ShotNodeEnvContext);
   const entity = d.ref.kind === "entity";
   return (
     <div className={`shc-node shc-ref ${d.ref.kind}${selected ? " selected" : ""}`}>
@@ -201,10 +336,59 @@ export const RefNode = memo(function RefNode({ data, selected }: NodeProps) {
       ) : (
         <Handle type="target" id="write" position={Position.Top} isConnectable={false} className="shc-anchor" />
       )}
+      {entity && (
+        <Handle
+          type="source"
+          id="portrait"
+          position={Position.Right}
+          isConnectable={!locked && Boolean(d.hasImage)}
+          className={`shc-port port-image${d.hasImage ? "" : " off"}`}
+          title={d.hasImage ? "定妆照 / 定场图：拖到节拍的首帧、参考图口，或 AI 图的参考口" : "这个设定还没有图，到人物与场景页加一张"}
+        />
+      )}
       <small>{entity ? "设定" : "变量"}</small>
       <span>{d.label}</span>
     </div>
   );
 });
 
-export const shotNodeTypes = { beat: BeatNode, choice: ChoiceNode, portal: PortalNode, ref: RefNode };
+const AI_STATUS_LABEL: Record<AiNodeStatus, string> = {
+  empty: "还没出图",
+  busy: "出图中",
+  pick: "待挑",
+  picked: "已挑",
+  failed: "出图失败",
+};
+
+/** 图片节点:上传或素材库的图,或者 AI 生成的图(带参考口) */
+export const ImageNode = memo(function ImageNode({ data, selected }: NodeProps) {
+  const d = data as ImageNodeData;
+  const { locked } = useContext(ShotNodeEnvContext);
+  const ai = d.kind === "imageAi";
+  return (
+    <div className={`shc-node shc-image${ai ? " ai" : ""}${d.draft ? " draft" : ""}${selected ? " selected" : ""}`}>
+      {ai && (
+        <Handle type="target" id="refs" position={Position.Top} isConnectable={!locked} className="shc-port port-image" title="参考图：出这张图时参考谁（拖一张图或设定连过来）" />
+      )}
+      <div className="shc-image-thumb">
+        {d.url ? <img src={d.url} alt="" draggable={false} /> : <span className="shc-image-empty"><em>{ai ? AI_STATUS_LABEL[d.status ?? "empty"] : "图读不到"}</em></span>}
+        {ai && d.status && d.status !== "picked" && d.url && <span className={`shc-chip status-${d.status}`}>{AI_STATUS_LABEL[d.status]}</span>}
+        <IssueDot node={d.ref} />
+      </div>
+      <footer className="shc-image-foot">
+        <small>{ai ? "AI 生成" : "图片"}</small>
+        <span>{d.draft ? `${d.label} · 草稿` : d.label}</span>
+      </footer>
+      <Handle
+        type="source"
+        id="image"
+        position={Position.Bottom}
+        isConnectable={!locked}
+        className="shc-port port-image"
+        title="画面：拖到节拍的首帧、尾帧、参考图口，或 AI 图的参考口"
+      />
+    </div>
+  );
+});
+
+export const shotNodeTypes = { beat: BeatNode, choice: ChoiceNode, portal: PortalNode, ref: RefNode, image: ImageNode };
