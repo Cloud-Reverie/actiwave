@@ -346,11 +346,13 @@ export class LlmService {
 
   async listModels() {
     const rows = await db
-      .select({ model: cLlmModels, providerName: cLlmProviders.name })
+      .select({ model: cLlmModels, providerName: cLlmProviders.name, providerType: cLlmProviders.type })
       .from(cLlmModels)
       .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
       .orderBy(cLlmModels.createdAt);
-    return { items: rows.map((r) => ({ ...r.model, providerName: r.providerName })) };
+    // 视频模型带上能力表里的分辨率档,管理端按档配价(ADR-078);认不出的模型给空数组
+    return { items: rows.map((r) => ({ ...r.model, providerName: r.providerName,
+      videoResolutions: r.model.modality === "video" ? videoCapabilitiesOf(r.providerType, r.model.model)?.resolutions ?? [] : [] })) };
   }
 
   async setRoute(input: { skill: string; modelId: string; maxTokens?: number; temperature?: number }) {

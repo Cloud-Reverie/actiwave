@@ -10,7 +10,7 @@
  * 两个模型都不支持回调,创建请求不按 Idempotency-Key 去重(worker 已保证不自动重复提交)。
  */
 import { friendlyAbort, withTimeout } from "./http";
-import { VideoSubmitRejectedError, type VideoCapabilities, type VideoGenerator, type VideoSubmitRequest, type VideoTaskStatus } from "./video";
+import { NO_FRAME_RATIO, VideoSubmitRejectedError, type VideoCapabilities, type VideoGenerator, type VideoSubmitRequest, type VideoTaskStatus } from "./video";
 
 export interface AICloudVideoConfig {
   apiKey: string;
@@ -32,12 +32,15 @@ export function aicloudVideoFamily(model: string | undefined): Family | null {
 
 const FIXED_RATIOS = ["16:9", "9:16", "4:3", "1:1", "3:4", "21:9"];
 
-/** 能力表(依据 AICloud 调用手册,2026-12):未知模型名返回 null,由工厂拒绝,不猜协议 */
+/**
+ * 能力表(依据 AICloud 调用手册,2026-12):未知模型名返回 null,由工厂拒绝,不猜协议。
+ * 两个模型都按能只用提示词生成声明;这一项和用量、画面比例由真实渠道核对脚本在上线前实测(scripts/check-video-channels.mjs)。
+ */
 export function aicloudVideoCapabilities(model: string | undefined): VideoCapabilities | null {
   const family = aicloudVideoFamily(model);
   if (family === "seedance") {
     return {
-      firstFrame: true, lastFrame: true, subjectRefs: 30, refsExcludeFrames: true,
+      firstFrame: true, textOnly: true, lastFrame: true, subjectRefs: 30, refsExcludeFrames: true,
       durations: [], durationRange: { min: 4, max: 30 },
       resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
       ratios: FIXED_RATIOS, framesForceAdaptiveRatio: true,
@@ -46,7 +49,7 @@ export function aicloudVideoCapabilities(model: string | undefined): VideoCapabi
   }
   if (family === "h3") {
     return {
-      firstFrame: true, lastFrame: true, subjectRefs: 9, refsExcludeFrames: true,
+      firstFrame: true, textOnly: true, lastFrame: true, subjectRefs: 9, refsExcludeFrames: true,
       durations: [], durationRange: { min: 4, max: 15 },
       resolutions: ["768P", "2K"], defaultResolution: "768P",
       ratios: FIXED_RATIOS, framesForceAdaptiveRatio: false,
@@ -138,8 +141,8 @@ export class AICloudVideoGenerator implements VideoGenerator {
     const framed = Boolean(req.firstFrameImage);
     const caps = this.capabilities();
     const resolution = req.resolution ?? caps.defaultResolution;
-    // 首帧模式 Seedance 只能 adaptive;纯参考图时没传比例也用 adaptive(两家都接受)
-    const ratio = framed && this.family === "seedance" ? "adaptive" : req.ratio ?? "adaptive";
+    // 首帧模式 Seedance 只能 adaptive;没有首帧时没有画面可跟随,缺省明确按 16:9(ADR-030 修订,降级引擎已写好)
+    const ratio = framed ? (this.family === "seedance" ? "adaptive" : req.ratio ?? "adaptive") : req.ratio ?? NO_FRAME_RATIO;
     const body: Record<string, unknown> = { model: this.model, content: this.content(req), resolution, ratio };
     if (req.durationSec) body.duration = req.durationSec;
     let path: string;

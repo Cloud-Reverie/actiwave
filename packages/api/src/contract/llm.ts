@@ -47,6 +47,8 @@ export const LlmModelInfoSchema = z.object({
   priceVideo10Milli: z.number().int().nullable(),
   /** 视频按分辨率计价(配了就优先于 6/10 秒两档价) */
   videoPricing: VideoPricingSchema.nullable(),
+  /** 视频模型能力表里的分辨率档(按档配价用;认不出的模型与非视频模型为空) */
+  videoResolutions: z.array(z.string()),
   enabled: z.boolean(),
 });
 export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;

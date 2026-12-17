@@ -64,6 +64,11 @@ export interface VideoGenerator {
 export interface VideoCapabilities {
   /** I2V 首帧 */
   firstFrame: boolean;
+  /**
+   * 只用提示词生成(T2V):一张图都不带也能出视频。不支持的模型收到不带图的请求时 fatal,不提交。
+   * 声明依据厂商文档,上线前由真实渠道核对脚本实测(ADR-078)。
+   */
+  textOnly: boolean;
   /** 尾帧(Hailuo-02/可灵/Seedance) */
   lastFrame: boolean;
   /** 主体参考上限,0=不支持(S2V-01=1;H3/Seedance=9;可灵 Omni=7) */
@@ -107,10 +112,23 @@ function modelCtx(opts?: { model?: string }): string {
   return opts?.model ? ` ${opts.model}` : "";
 }
 
+/** 不带首帧的请求一律按这个比例出片(ADR-030 修订:作品还没有画幅设置,横屏是平台缺省) */
+export const NO_FRAME_RATIO = "16:9";
+
 function durationSupported(sec: number, caps: VideoCapabilities): boolean {
   if (caps.durations.length > 0) return caps.durations.includes(sec);
   const r = caps.durationRange;
   return r ? sec >= r.min && sec <= r.max : true;
+}
+
+/**
+ * 生成时长按模型的范围取整(ADR-078 修订):节拍时长落不到档位或区间时取最近的一档,服务端受理时和 worker 降级时同一份算法。
+ * 先四舍五入到整秒;离散档取差值最小(平手取小的,省钱);区间模型 clamp;都不声明时原样返回整秒。
+ */
+export function snapVideoDuration(sec: number, caps: VideoCapabilities): number {
+  const whole = Math.max(1, Math.round(sec));
+  if (durationSupported(whole, caps)) return whole;
+  return snapDuration(whole, caps) ?? whole;
 }
 
 /** 时长落不到档位时的就近改写:离散档取差值最小(平手取小的,省钱);区间模型 clamp;都不声明=渠道默认 */
@@ -168,6 +186,15 @@ export function degradeVideoRequest(
     degradations.push({ field: "lastFrameImage", from: "尾帧", to: caps.lastFrame ? "丢弃(尾帧须配首帧)" : "丢弃(模型不支持尾帧)" });
     delete out.lastFrameImage;
   }
+  // 降级丢掉图之后再看:一张图都不带、模型又不能只用提示词生成,提交了只会被渠道拒绝或出废片
+  const imageless = !out.firstFrameImage && !out.lastFrameImage && (out.refImages?.length ?? 0) === 0;
+  if (imageless && !caps.textOnly) {
+    return {
+      request: req,
+      degradations,
+      fatal: `模型${modelCtx(opts)} 不能只用提示词生成,请接一张首帧或参考图,或换一个模型`,
+    };
+  }
   if (out.durationSec !== undefined && !durationSupported(out.durationSec, caps)) {
     const snapped = snapDuration(out.durationSec, caps);
     degradations.push({ field: "durationSec", from: `${out.durationSec}s`, to: snapped === undefined ? "渠道默认" : `${snapped}s` });
@@ -187,7 +214,13 @@ export function degradeVideoRequest(
     }
   }
   if (!out.resolution && caps.defaultResolution) out.resolution = caps.defaultResolution;
-  if (out.ratio) {
+  // 没有首帧时没有画面可跟随:明确按 16:9 出片,不交给渠道默认(ADR-030 修订)
+  if (!out.firstFrameImage && (caps.ratios ?? []).includes(NO_FRAME_RATIO)) {
+    if (out.ratio && out.ratio !== NO_FRAME_RATIO && out.ratio !== "adaptive") {
+      degradations.push({ field: "ratio", from: out.ratio, to: `${NO_FRAME_RATIO}(没有首帧时统一横屏)` });
+    }
+    out.ratio = NO_FRAME_RATIO;
+  } else if (out.ratio) {
     const framed = Boolean(out.firstFrameImage || out.lastFrameImage);
     if (out.ratio !== "adaptive" && framed && caps.framesForceAdaptiveRatio) {
       degradations.push({ field: "ratio", from: out.ratio, to: "adaptive(首帧模式只能跟随首帧)" });

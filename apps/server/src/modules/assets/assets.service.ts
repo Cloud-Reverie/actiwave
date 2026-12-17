@@ -31,11 +31,11 @@ import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cLlmModels, cLlmProviders, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cLlmModels, cLlmProviders, cLlmRoutes, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText } from "@actiwave/dsl";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
-import { parseVoiceRef, videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
+import { parseVoiceRef, snapVideoDuration, videoCapabilitiesOf, videoModelLabel, type VideoCapabilities } from "@actiwave/generation";
 import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
@@ -127,13 +127,14 @@ const GenerateAssetSchema = z.object({
 /** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
 const GenerateVideoSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  /** I2V 模式必填;S2V 主体参考模式可省(与 subjectRefAssetId 至少其一,service 校验) */
+  /** 首帧;和人物主体参考都不带时只用提示词生成,要模型支持(能力表 textOnly,service 校验) */
   firstFrameAssetId: z.string().uuid().optional(),
   /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
   subjectRefAssetId: z.string().uuid().optional(),
   subjectRefVariant: z.string().min(1).max(32).optional(),
   skill: z.string().max(100).default("video.beat"),
-  durationSec: z.number().int().min(1).max(30).default(6),
+  /** 节拍时长(秒);受理时按模型的范围取整,不因超出范围报错(ADR-078) */
+  durationSec: z.number().int().min(1).max(600).default(6),
   /** 生成区选项(ADR-078):尾帧、模型、分辨率、宽高比、声音 */
   lastFrameAssetId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),
@@ -349,11 +350,18 @@ export class AssetsService implements OnModuleInit {
   ): Promise<{ id: string; status: string }> {
 
     await this.assertOwnedProject(user, projectId);
-    if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
-      throw new BadRequestException("首帧与人物主体参考至少传其一");
-    }
     if (input.lastFrameAssetId && !input.firstFrameAssetId) throw new BadRequestException("尾帧要和首帧一起用");
-    if (input.modelId) await this.assertVideoOptions(input);
+    const model = await this.videoModelFor(input.modelId, input.skill);
+    if (input.modelId && !model) throw new BadRequestException("所选视频模型不存在,请换一个模型");
+    if (input.modelId && !model!.caps) throw new BadRequestException(`模型 ${model!.label} 还不能在生成区使用`);
+    if (!input.firstFrameAssetId && !input.subjectRefAssetId && !model?.caps?.textOnly) {
+      throw new BadRequestException(model?.caps
+        ? `${model.label} 不能只用提示词生成,请接一张首帧或人物参考,或换一个模型`
+        : "首帧与人物主体参考至少传其一");
+    }
+    if (input.modelId) this.assertVideoResolution(input, model!);
+    // 时长跟随节拍,按模型的范围取整(ADR-078):受理时就取整,预占和溯源都是实际会提交的秒数
+    if (model?.caps) input = { ...input, durationSec: snapVideoDuration(input.durationSec, model.caps) };
     const frame = input.firstFrameAssetId
       ? await this.assertUsableImage(projectId, input.firstFrameAssetId, "首帧资产")
       : null;
@@ -390,25 +398,28 @@ export class AssetsService implements OnModuleInit {
   }
 
   /**
-   * 生成区选了模型时(ADR-078)先按能力表核对时长与分辨率,给创作者明确的错,不让 worker 悄悄改写。
-   * 模型停用/不存在由受理时的预算冻结报 400。
+   * 受理时用哪个视频模型(ADR-078):生成区选了模型按它,否则按 skill 路由。
+   * 返回能力表(认不出的组合为 null)与给创作者看的名字;查不到模型返回 null,由受理时的预算冻结报错。
    */
-  private async assertVideoOptions(input: GenerateVideoInput) {
-    const [row] = await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-      .where(and(eq(cLlmModels.id, input.modelId!), eq(cLlmModels.modality, "video")));
-    if (!row) throw new BadRequestException("所选视频模型不存在,请换一个模型");
-    const caps = videoCapabilitiesOf(row.type, row.model);
-    if (!caps) throw new BadRequestException(`模型 ${row.model} 还不能在生成区使用`);
-    const label = videoModelLabel(row.model);
-    const okDuration = caps.durations.length ? caps.durations.includes(input.durationSec)
-      : caps.durationRange ? input.durationSec >= caps.durationRange.min && input.durationSec <= caps.durationRange.max : true;
-    if (!okDuration) {
-      const allowed = caps.durations.length ? caps.durations.join(" / ") : `${caps.durationRange!.min}~${caps.durationRange!.max}`;
-      throw new BadRequestException(`${label} 的时长只能是 ${allowed} 秒`);
-    }
+  private async videoModelFor(modelId: string | undefined, skill: string): Promise<{ label: string; caps: VideoCapabilities | null } | null> {
+    const usable = eq(cLlmModels.modality, "video");
+    const [row] = modelId
+      ? await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmModels)
+        .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+        .where(and(eq(cLlmModels.id, modelId), usable))
+      : await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmRoutes)
+        .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId))
+        .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
+        .where(and(eq(cLlmRoutes.skill, skill), usable, eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)));
+    if (!row) return null;
+    return { label: videoModelLabel(row.model), caps: videoCapabilitiesOf(row.type, row.model) };
+  }
+
+  /** 生成区选了分辨率时按能力表核对,给创作者明确的错,不让 worker 悄悄改写(时长不报错,受理时取整) */
+  private assertVideoResolution(input: GenerateVideoInput, model: { label: string; caps: VideoCapabilities | null }) {
+    const caps = model.caps!;
     if (input.resolution && caps.resolutions.length && !caps.resolutions.some(r => r.toLowerCase() === input.resolution!.toLowerCase())) {
-      throw new BadRequestException(`${label} 不支持 ${input.resolution},可选 ${caps.resolutions.join(" / ")}`);
+      throw new BadRequestException(`${model.label} 不支持 ${input.resolution},可选 ${caps.resolutions.join(" / ")}`);
     }
   }
 
@@ -498,6 +509,7 @@ export class AssetsService implements OnModuleInit {
           .orderBy(desc(cAssets.createdAt)))
       : new Map();
 
+    const videoModel = input.kind === "video" ? await this.videoModelFor(undefined, "video.beat") : null;
     const problems: string[] = [];
     const plans: Array<{ shotId: string; beatId: string; values: typeof cAssets.$inferInsert }> = [];
     for (const it of input.items) {
@@ -527,10 +539,12 @@ export class AssetsService implements OnModuleInit {
         if (!prompt?.trim()) { problems.push(`${label}缺视频运动提示词`); continue; }
         if (prompt.length > 2000) { problems.push(`${label}的运动提示词超过 2000 字`); continue; }
         const frame = frames.get(beatKey(it.shotId, it.beatId))?.chosenFrame;
-        if (!frame) { problems.push(`${label}还没有可用的首帧`); continue; }
+        // 没有首帧时只用提示词生成,要路由的模型支持(ADR-078)
+        if (!frame && !videoModel?.caps?.textOnly) { problems.push(`${label}还没有可用的首帧`); continue; }
         plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
           projectId, kind: "video", status: "pending", createdBy: user.id,
-          provenance: { ...base, prompt, skill: "video.beat", durationSec: videoDurationOf(beat), firstFrameAssetId: frame.id },
+          provenance: { ...base, prompt, skill: "video.beat", durationSec: videoDurationOf(beat, videoModel?.caps ?? null),
+            ...(frame ? { firstFrameAssetId: frame.id } : {}) },
         } });
       }
     }

@@ -139,10 +139,25 @@ describe("首帧墙与批量受理 e2e(ADR-054)", () => {
     expect(queued.every((t) => t.assetTask!.queue!.etaSec === null)).toBe(true);
   });
 
-  it("视频批量:没有可用首帧 → 400;首帧就绪后 → 201,取最新就绪首帧与时长档位", async () => {
+  it("视频批量:没有首帧时看路由模型能不能只用提示词生成;首帧就绪后 → 201,取最新就绪首帧,时长按模型取整", async () => {
+    // 路由指向不能文生的模型(S2V-01)时,没有首帧整批 400
+    const mm = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "minimax", baseUrl: "https://minimax.invalid/v1", apiKey: "not-used" } });
+    const s2v = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: mm.json().id, model: "S2V-01", modality: "video" } });
+    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${s2v.json().id}/pricing`, headers: admin, payload: { priceVideo6Milli: 2000 } });
+    const routes = (await app.inject({ method: "GET", url: "/api/admin/llm/routes", headers: admin })).json() as { items: Array<{ skill: string; modelId: string }> };
+    const mockVideo = routes.items.find((r) => r.skill === "video.beat")!.modelId;
+    await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "video.beat", modelId: s2v.json().id } });
     const noFrame = await batch({ idempotencyKey: randomUUID(), kind: "video", items: [{ shotId, beatId: beatIds[0] }] });
     expect(noFrame.statusCode).toBe(400);
     expect(noFrame.json().message).toContain("还没有可用的首帧");
+    await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "video.beat", modelId: mockVideo } });
+
+    // 能只用提示词生成的模型(mock):不带首帧照常受理(ADR-078)
+    const textOnly = await batch({ idempotencyKey: randomUUID(), kind: "video", items: [{ shotId, beatId: beatIds[0] }] });
+    expect(textOnly.statusCode).toBe(201);
+    const [t2v] = await db.select().from(cAssets).where(eq(cAssets.id, textOnly.json().accepted[0].assetId));
+    expect(t2v!.provenance).toMatchObject({ skill: "video.beat", durationSec: 6, prompt: "第 1 拍运动" });
+    expect(t2v!.provenance).not.toHaveProperty("firstFrameAssetId");
 
     // 模拟 agent 完成首帧(mock 渠道不在测试里跑 worker)
     await db.update(cAssets).set({ status: "ready", storageKey: `${projectId}/tmp/frame.png` })
@@ -152,10 +167,12 @@ describe("首帧墙与批量受理 e2e(ADR-054)", () => {
 
     const res = await batch({ idempotencyKey: randomUUID(), kind: "video", items: beatIds.slice(0, 2).map((beatId) => ({ shotId, beatId })) });
     expect(res.statusCode).toBe(201);
-    const videos = await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "video")));
+    const videos = (await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "video"))))
+      .filter((v) => v.id !== t2v!.id);
     const byBeat = new Map(videos.map((v) => [(v.provenance as { beatId: string }).beatId, v.provenance as Record<string, unknown>]));
     expect(byBeat.get(beatIds[0])).toMatchObject({ skill: "video.beat", durationSec: 6, firstFrameAssetId: frameOf(beatIds[0]!), prompt: "第 1 拍运动" });
-    expect(byBeat.get(beatIds[1])).toMatchObject({ durationSec: 10, firstFrameAssetId: frameOf(beatIds[1]!) });
+    // mock 不声明时长档,8 秒的拍按整秒提交;声明了档位的模型由 snapVideoDuration 取整(单测覆盖)
+    expect(byBeat.get(beatIds[1])).toMatchObject({ durationSec: 8, firstFrameAssetId: frameOf(beatIds[1]!) });
   });
 
   it("多候选(整改计划 3.3):一拍出 2 张成为一轮;挑一张即采纳,视频与分镜页都用它;可以改挑", async () => {

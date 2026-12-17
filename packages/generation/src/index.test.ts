@@ -10,6 +10,7 @@ import {
   parseVoiceRef,
   degradeImageRequest,
   degradeVideoRequest,
+  snapVideoDuration,
   type VideoCapabilities,
 } from "./index";
 
@@ -233,6 +234,42 @@ it("降级:能力全匹配时原样通过,零记录", () => {
   expect(r.request).toEqual(req);
   expect(r.degradations).toHaveLength(0);
   expect(r.fatal).toBeUndefined();
+});
+
+it("只用提示词生成(ADR-078):能力表声明;不能文生的模型收到不带图的请求 → fatal", () => {
+  expect(HAILUO_23_CAPS.textOnly).toBe(true);
+  expect(S2V_CAPS.textOnly).toBe(false);
+  expect(new MiniMaxVideoGenerator({ apiKey: "sk", model: "MiniMax-Hailuo-02" }).capabilities().textOnly).toBe(true);
+  expect(new MockVideoGenerator().capabilities().textOnly).toBe(true);
+  expect(degradeVideoRequest({ prompt: "x" }, HAILUO_23_CAPS).fatal).toBeUndefined();
+  const r = degradeVideoRequest({ prompt: "x" }, S2V_CAPS, { model: "S2V-01" });
+  expect(r.fatal).toMatch(/S2V-01 不能只用提示词生成/);
+  // 降级丢掉唯一的首帧之后同样不带图:按丢图之后的请求判断
+  expect(degradeVideoRequest({ prompt: "x", firstFrameImage: "data:;base64,F" }, S2V_CAPS).fatal).toMatch(/不能只用提示词生成/);
+});
+
+it("没有首帧时明确按 16:9 出片(ADR-030 修订);有首帧时照旧", () => {
+  const caps: VideoCapabilities = { ...HAILUO_23_CAPS, ratios: ["16:9", "9:16"], subjectRefs: 9, refsExcludeFrames: true };
+  expect(degradeVideoRequest({ prompt: "x" }, caps).request.ratio).toBe("16:9");
+  expect(degradeVideoRequest({ prompt: "x", ratio: "adaptive" }, caps).request.ratio).toBe("16:9");
+  expect(degradeVideoRequest({ prompt: "x", refImages: ["https://a/r.png"] }, caps).request.ratio).toBe("16:9");
+  const asked = degradeVideoRequest({ prompt: "x", ratio: "9:16" }, caps);
+  expect(asked.request.ratio).toBe("16:9");
+  expect(asked.degradations).toEqual([{ field: "ratio", from: "9:16", to: "16:9(没有首帧时统一横屏)" }]);
+  expect(degradeVideoRequest({ prompt: "x", firstFrameImage: "https://a/f.png", ratio: "adaptive" }, caps).request.ratio).toBe("adaptive");
+  expect(degradeVideoRequest({ prompt: "x", firstFrameImage: "https://a/f.png" }, caps).request.ratio).toBeUndefined();
+  // 不能指定比例的模型(海螺):不传,渠道按自己的缺省
+  expect(degradeVideoRequest({ prompt: "x" }, HAILUO_23_CAPS).request.ratio).toBeUndefined();
+});
+
+it("生成时长按模型范围取整:整秒、离散档就近、区间 clamp,服务端与 worker 同一份算法", () => {
+  const rangeCaps: VideoCapabilities = { ...HAILUO_23_CAPS, durations: [], durationRange: { min: 4, max: 15 } };
+  expect(snapVideoDuration(7.4, rangeCaps)).toBe(7);
+  expect(snapVideoDuration(2.2, rangeCaps)).toBe(4);
+  expect(snapVideoDuration(45, rangeCaps)).toBe(15);
+  expect(snapVideoDuration(8, HAILUO_23_CAPS)).toBe(6);
+  expect(snapVideoDuration(9, HAILUO_23_CAPS)).toBe(10);
+  expect(snapVideoDuration(0.3, { ...HAILUO_23_CAPS, durations: [] })).toBe(1);
 });
 
 it("工厂:minimax/mock 正确映射,未知类型显式抛错", () => {

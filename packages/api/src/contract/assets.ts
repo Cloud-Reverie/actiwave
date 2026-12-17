@@ -339,23 +339,23 @@ export const assetRetryEndpoint = defineEndpoint({
  */
 export const AssetVideoGenerateSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  /** 首帧资产(I2V 模式必填;S2V 主体参考模式可省) */
+  /** 首帧资产;和人物主体参考都不传时只用提示词生成,要模型支持(能力表 textOnly,ADR-078) */
   firstFrameAssetId: z.string().uuid().optional(),
-  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸;与首帧至少其一,server 校验) */
+  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
   subjectRefAssetId: z.string().uuid().optional(),
   /** 主体参考是图组时取哪个槽位的文件(ADR-056) */
   subjectRefVariant: z.string().min(1).max(32).optional(),
   /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
   skill: z.string().max(100).default("video.beat"),
-  /** 视频时长(秒,整数);落不到模型档位时 worker 就近改写并记录(ADR-030/078) */
-  durationSec: z.number().int().min(1).max(30).default(6),
+  /** 视频时长(秒,整数,通常是节拍时长);受理时按模型的范围取整,不报错(ADR-078) */
+  durationSec: z.number().int().min(1).max(600).default(6),
   /** 尾帧资产(首尾帧模式,须同时有首帧;模型不支持时丢弃并记录) */
   lastFrameAssetId: z.string().uuid().optional(),
   /** 创作者在生成区选的视频模型(ADR-078);不传=按 skill 路由 */
   modelId: z.string().uuid().optional(),
   /** 分辨率档(写法同模型能力表,如 720p、768P;不传=模型缺省档) */
   resolution: z.string().min(2).max(16).optional(),
-  /** 宽高比:adaptive 跟随首帧,或固定比例 */
+  /** 宽高比:adaptive 跟随首帧,或固定比例;没有首帧时一律 16:9(ADR-030 修订) */
   ratio: z.enum(["adaptive", "16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]).optional(),
   /** 是否要原生音频(模型不支持时降级为静音并记录) */
   generateAudio: z.boolean().optional(),
@@ -368,6 +368,8 @@ export type AssetVideoGenerateInput = z.infer<typeof AssetVideoGenerateSchema>;
 /** 视频模型能力(给生成区画选项用;与 @actiwave/generation 的 VideoCapabilities 同形) */
 export const VideoModelCapabilitiesSchema = z.object({
   firstFrame: z.boolean(),
+  /** 只用提示词生成(一张图都不带也能出视频,ADR-078) */
+  textOnly: z.boolean(),
   lastFrame: z.boolean(),
   subjectRefs: z.number().int(),
   refsExcludeFrames: z.boolean(),
@@ -423,7 +425,7 @@ export const assetVideoGenerateEndpoint = defineEndpoint({
     body: AssetVideoGenerateSchema,
     response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
     successStatus: 201,
-    extraErrors: { 400: "首帧/主体参考资产不可用或参数非法(两者至少传其一)", 404: "作品或引用资产不存在(或不属于你)" },
+    extraErrors: { 400: "首帧/主体参考资产不可用、参数非法,或不带图而模型不能只用提示词生成", 404: "作品或引用资产不存在(或不属于你)" },
 });
 
 // ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------

@@ -220,7 +220,8 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
         : loadImageDataUrl(deps.db, deps.storage, asset.projectId, id, strOf(variant));
       const first = await image(input.firstFrameAssetId), last = await image(input.lastFrameAssetId),
         ref = await image(input.subjectRefAssetId, input.subjectRefVariant);
-      if ((!first && !ref) || (input.firstFrameAssetId && !first) || (input.lastFrameAssetId && !last) || (input.subjectRefAssetId && !ref)) {
+      // 一张图都不带的请求(只用提示词生成)是否可行由降级引擎按能力表判断(ADR-078);这里只拦受理时带了、现在取不到的图
+      if ((input.firstFrameAssetId && !first) || (input.lastFrameAssetId && !last) || (input.subjectRefAssetId && !ref)) {
         throw new Error('首帧、尾帧或人物主体参考资产不可用');
       }
       const degraded = degradeVideoRequest({ prompt,

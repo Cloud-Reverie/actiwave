@@ -64,6 +64,16 @@ describe("AICloud Seedance 2.5", () => {
     });
   });
 
+  it("只用提示词:content 只有文字,比例缺省按 16:9(没有首帧可跟随)", async () => {
+    for (const model of [SEEDANCE, "MiniMax-H3"]) {
+      const calls = stub([{ url: /(generations\/tasks|video_generation)$/, method: "POST", body: { id: "cgt-3", code: 0, data: { task_id: "m-3" } } }]);
+      const g = new AICloudVideoGenerator({ apiKey: "sk", model });
+      await g.submit({ prompt: "海面日出", durationSec: 5 });
+      expect(calls[0]!.body).toMatchObject({ content: [{ type: "text", text: "海面日出" }], ratio: "16:9" });
+      expect((calls[0]!.body as { content: unknown[] }).content).toHaveLength(1);
+    }
+  });
+
   it("data URL 素材直接拒绝(渠道不收),不发请求", async () => {
     const calls = stub([]);
     const g = new AICloudVideoGenerator({ apiKey: "sk", model: SEEDANCE });

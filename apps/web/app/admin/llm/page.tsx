@@ -17,12 +17,15 @@ import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
+import { VideoPricingEditor } from "./video-pricing";
 
 type ProviderType = (typeof LLM_PROVIDER_TYPES)[number];
 /** 选类型时预填的接口地址(anthropic 填根地址,SDK 自带 /v1) */
 const DEFAULT_BASE_URL: Record<ProviderType, string> = {
   minimax: "https://api.minimax.chat/v1",
   anthropic: "https://api.anthropic.com",
+  // 京东云模型网关(ADR-078):填根地址,适配器按模型名拼 /v3/... 路径
+  aicloud: "https://aicloud-api.jdocloud.com",
   mock: "mock://local",
 };
 
@@ -35,7 +38,9 @@ export default function AdminLlmModelsPage() {
         { key: "model", header: "模型", render: (m) => <span className="mono">{m.model}</span> },
         { key: "modality", header: "模态", render: (m) => MODALITY_LABEL[m.modality] ?? m.modality },
         { key: "providerName", header: "渠道", render: (m) => m.providerName },
-        { key: "pricing", header: "价格（毫元；token 价按千 tokens）", render: m => <ModelPricing key={m.id} model={m} /> },
+        { key: "pricing", header: "价格（毫元；token 价按千 tokens）", render: m => m.modality === "video"
+          ? <><ModelPricing key={m.id} model={m} /><VideoPricingEditor key={`${m.id}:tiers`} model={m} /></>
+          : <ModelPricing key={m.id} model={m} /> },
         { key: "enabled", header: "状态", render: (m) => (m.enabled ? "启用" : "停用") },
       ]}
       rows={data?.items}
@@ -202,6 +207,7 @@ function ProvidersSection() {
           options={[
             { value: "minimax", label: "minimax" },
             { value: "anthropic", label: "anthropic(Claude，支持图片）" },
+            { value: "aicloud", label: "aicloud（京东云网关，视频：Seedance 2.5、MiniMax H3）" },
             { value: "mock", label: "mock（测试）" },
           ]}
         />
@@ -225,6 +231,7 @@ function ModelPricing({ model }: { model: LlmModelInfo }) {
   const qc = useQueryClient(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   // 语音(ADR-058)按字符计费:「输入」一栏记每千字符;按次价只在没配字符价时兜底
   const fields = model.modality === 'chat' ? ['pricePromptMilli', 'priceCompletionMilli'] as const : model.modality === 'image' ? ['pricePerImageMilli'] as const : model.modality === 'video' ? ['pricePerCallMilli', 'priceVideo6Milli', 'priceVideo10Milli'] as const : model.modality === 'audio' ? ['pricePromptMilli', 'pricePerCallMilli'] as const : ['pricePerCallMilli'] as const;
+  // 视频:配了下方的分辨率分档价就以它为准,这三项只给没配分档价的模型用(ADR-078)
   const labels = { pricePromptMilli: model.modality === 'audio' ? '每千字符' : '输入', priceCompletionMilli: '输出', pricePerImageMilli: '每张', pricePerCallMilli: model.modality === 'audio' ? '按次（未配字符价时）' : '统一按次（覆盖全部规格）', priceVideo6Milli: '6秒', priceVideo10Milli: '10秒' };
   return <form method="post" className="admin-inline-form" onSubmit={async e => {
     e.preventDefault(); if (busy) return; setBusy(true); setError(''); const form = new FormData(e.currentTarget);
