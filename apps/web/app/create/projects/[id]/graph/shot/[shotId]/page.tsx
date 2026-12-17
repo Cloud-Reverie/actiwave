@@ -1380,7 +1380,7 @@ function ShotEditor() {
                 entities={entities}
                 narratorVoice={project.narratorVoice ?? null}
                 projectRevision={project.revision}
-                onApply={(beatId, lineIndex, voice) =>
+                onApply={(beatId, lineId, voice) =>
                   setDraft((d) =>
                     d
                       ? {
@@ -1391,7 +1391,7 @@ function ShotEditor() {
                               : {
                                   ...b,
                                   // 只在台词仍是生成时那句时写入,期间改过台词的行不挂旧配音
-                                  dialogue: b.dialogue.map((l, i) => (i === lineIndex && l.text === voice.text ? { ...l, voice } : l)),
+                                  dialogue: b.dialogue.map((l) => (l.id === lineId && l.text === voice.text ? { ...l, voice } : l)),
                                 },
                           ),
                         }

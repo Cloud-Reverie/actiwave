@@ -60,9 +60,9 @@ afterAll(async () => {
   await db.$client.end();
 });
 
-const voices = (lines: Array<{ beatId: string; lineIndex: number }>) =>
+const voices = (lines: Array<{ beatId: string; lineId: string }>) =>
   app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotId}/voices`, headers: creator, payload: { lines } });
-const both = [{ beatId: "beat_v1", lineIndex: 0 }, { beatId: "beat_v1", lineIndex: 1 }];
+const both = [{ beatId: "beat_v1", lineId: "line_t1" }, { beatId: "beat_v1", lineId: "line_t2" }];
 
 describe("对白配音 e2e(ADR-058)", () => {
   it("没设音色 → 整批 400 并逐句说明,一条资产都不写", async () => {
@@ -89,19 +89,33 @@ describe("对白配音 e2e(ADR-058)", () => {
   it("逐句受理:每句一个音频任务,带台词原文与音色;不存在的句子 400", async () => {
     const res = await voices(both);
     expect(res.statusCode).toBe(201);
-    const accepted = res.json().accepted as Array<{ beatId: string; lineIndex: number; text: string; assetId: string }>;
+    const accepted = res.json().accepted as Array<{ beatId: string; lineId: string; text: string; assetId: string }>;
     expect(accepted.map((a) => a.text)).toEqual(["欢迎登上鹦鹉螺号。", "海水在舷窗外缓缓流动。"]);
     const rows = await Promise.all(accepted.map(async (a) => (await db.select().from(cAssets).where(eq(cAssets.id, a.assetId)))[0]!));
     expect(rows.every((r) => r.kind === "audio")).toBe(true);
-    expect(rows[0]!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:male-qn-jingying", speaker: "尼摩", shotId, beatId: "beat_v1", lineIndex: 0 });
-    expect(rows[1]!.provenance).toMatchObject({ voice: "minimax:Chinese (Mandarin)_Male_Announcer", lineIndex: 1 });
+    expect(rows[0]!.provenance).toMatchObject({ skill: "tts.dialogue", voice: "minimax:male-qn-jingying", speaker: "尼摩", shotId, beatId: "beat_v1", lineId: "line_t1" });
+    expect(rows[1]!.provenance).toMatchObject({ voice: "minimax:Chinese (Mandarin)_Male_Announcer", lineId: "line_t2" });
+    expect(accepted.map((a) => a.lineId)).toEqual(["line_t1", "line_t2"]);
 
-    const missing = await voices([{ beatId: "beat_v1", lineIndex: 9 }]);
+    const missing = await voices([{ beatId: "beat_v1", lineId: "line_nope" }]);
     expect(missing.statusCode).toBe(400);
+    expect(missing.json().message).toContain("line_nope");
+  });
+
+  it("按台词 id 认句子:前面插了一句,配的还是原来那句(ADR-080)", async () => {
+    const insert = await app.inject({
+      method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotId}/ops`, headers: creator,
+      payload: { batchId: randomUUID(), ops: [{ op: "insert", list: { kind: "lines", beat: "beat_v1" }, item: { id: "line_t0", speaker: "旁白", text: "潜艇缓缓下沉。" }, after: null }] },
+    });
+    expect(insert.statusCode).toBe(200);
+    expect(insert.json().outcomes).toEqual([{ status: "applied" }]);
+    const res = await voices([{ beatId: "beat_v1", lineId: "line_t2" }]);
+    expect(res.statusCode).toBe(201);
+    expect(res.json().accepted).toEqual([expect.objectContaining({ lineId: "line_t2", text: "海水在舷窗外缓缓流动。" })]);
   });
 
   it("配音挂到对白行后进入试玩数据;台词改过的行不播", async () => {
-    const [first] = (await voices([{ beatId: "beat_v1", lineIndex: 0 }])).json().accepted;
+    const [first] = (await voices([{ beatId: "beat_v1", lineId: "line_t1" }])).json().accepted;
     // 模拟 agent 完成并采纳
     const key = `${projectId}/tmp/${first.assetId}.mp3`;
     await storage.put(key, new Uint8Array([0xff, 0xfb, 0x90, 0x64]));

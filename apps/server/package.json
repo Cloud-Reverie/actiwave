@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",
+    "@actiwave/canvas-model": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/generation": "workspace:*",

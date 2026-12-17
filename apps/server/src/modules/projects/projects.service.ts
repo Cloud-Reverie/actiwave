@@ -59,6 +59,9 @@ import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type Locali
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
+import { applyShotOps, batchElsewhere, readShotContent } from "./shot-ops";
+import { jsonEqual, type OpOutcome } from "@actiwave/canvas-model";
+import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
 /**
@@ -805,6 +808,67 @@ export class ProjectsService {
     const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot }, baseRevision);
     if (!ok) this.editConflict((await this.repo.findShotRow(id, slug))!.revision);
     return { ok: true, revision: ok!.revision };
+  }
+
+  /**
+   * 分镜保存(ADR-080):一批带旧值的操作,在最新内容上重放;能应用的提交,冲突和被拒绝的交给网页。
+   * 批次号防重复:同一批再来一次(回包丢了重发)直接返回上一次的结局和现在的内容,不会把自己刚存下的改动当成冲突。
+   */
+  async shotOps(user: AuthUser, id: string, slug: string, input: ShotOpsInput): Promise<ShotOpsResult> {
+    return this.repo.transaction(id, async (repo) => {
+      const row = await repo.findOwned(id, user.id);
+      if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+      const seen = await repo.findOpBatch(id, input.batchId);
+      if (seen) {
+        if (seen.shotSlug !== slug) batchElsewhere();
+        const now = await repo.findShotRow(id, slug);
+        if (!now) throw new NotFoundException("分镜不存在(或不属于你)");
+        return { batchId: input.batchId, replayed: true, revision: now.revision, shot: readShotContent(slug, now.doc), outcomes: seen.outcomes as OpOutcome[] };
+      }
+      const r = await applyShotOps(repo, { projectId: id, slug, userId: user.id, ops: input.ops, restorePoint: "idle" });
+      await repo.insertOpBatch(id, slug, input.batchId, user.id, r.outcomes);
+      return { batchId: input.batchId, replayed: false, revision: r.revision, shot: r.shot, outcomes: r.outcomes };
+    });
+  }
+
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  async shotRestorePoints(user: AuthUser, id: string, slug: string): Promise<RestorePointList> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const items = await this.repo.listRestorePoints(id, slug);
+    return { items: items.map((p) => ({ id: p.id, createdAt: p.createdAt.toISOString(), reason: p.reason as RestorePointReason, revision: p.revision, title: p.title, beats: p.beats, lines: p.lines })) };
+  }
+
+  /** 预览一个恢复点 */
+  async shotRestorePoint(user: AuthUser, id: string, slug: string, pointId: string): Promise<RestorePointDetail> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const point = await this.repo.findRestorePoint(id, slug, pointId);
+    if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
+    const shot = readShotContent(slug, point.content);
+    return { id: point.id, createdAt: point.createdAt.toISOString(), reason: point.reason as RestorePointReason, revision: point.revision, title: shot.title ?? null, beats: shot.beats.length, lines: shot.beats.reduce((n, b) => n + b.dialogue.length, 0), shot };
+  }
+
+  /**
+   * 恢复到一个恢复点:先给现在的内容留一个恢复点,再把那份内容写回,版本号接着往上涨。
+   * 那份内容里的所属章节已经删了的,去掉所属章节(和删章节时一样);后来失效的素材引用不拦,进问题清单。
+   */
+  async restoreShot(user: AuthUser, id: string, slug: string, pointId: string): Promise<ShotRestoreResult> {
+    return this.repo.transaction(id, async (repo) => {
+      const row = await repo.findOwned(id, user.id);
+      if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+      const point = await repo.findRestorePoint(id, slug, pointId);
+      if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
+      const target = readShotContent(slug, point.content);
+      const locked = await repo.lockShotRow(id, slug);
+      if (!locked) throw new NotFoundException("分镜不存在(或不属于你)");
+      const current = readShotContent(slug, locked.doc);
+      if (target.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === target.chapter)) delete target.chapter;
+      if (jsonEqual(target, current)) return { revision: locked.revision, shot: current };
+      await repo.insertRestorePoint(id, slug, { revision: locked.revision, content: current, reason: "restore", userId: user.id });
+      const revision = await repo.writeShotContent(id, slug, target, locked.revision);
+      return { revision, shot: target };
+    });
   }
 
   /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */

@@ -8,6 +8,8 @@ import {
   cProjectHistory,
   cProjectVersions,
   cProjects,
+  cShotOpBatches,
+  cShotRestorePoints,
   cShots,
   cStoryboardMaps,
   type StorylineBackdropRef,
@@ -443,6 +445,94 @@ export class ProjectsRepository {
   }
 
   /** 分镜原始行(轻表层之上带 doc;service 层负责旧结构懒迁移后组意图) */
+  /**
+   * 锁住一条分镜行再读(操作服务、恢复到恢复点用;必须在事务里)。
+   * idle = 距离上一次改动已经超过 30 分钟(按数据库时间算),这一次有改动时先留一个恢复点。
+   */
+  async lockShotRow(projectId: string, slug: string): Promise<{ doc: unknown; revision: number; idle: boolean } | undefined> {
+    if (!this.inTransaction) throw new Error("lockShotRow 必须在事务里调用");
+    const [row] = await this.conn
+      .select({ doc: cShots.doc, revision: cShots.revision, idle: sql<boolean>`${cShots.updatedAt} < now() - interval '30 minutes'` })
+      .from(cShots)
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)))
+      .for("update");
+    return row;
+  }
+
+  /** 写回整镜内容,版本号加一(调用方已经锁住这一行并核对过版本号);返回新的版本号 */
+  async writeShotContent(projectId: string, slug: string, shot: { title?: string }, revision: number): Promise<number> {
+    const [row] = await this.conn
+      .update(cShots)
+      .set({ title: shot.title ?? null, doc: shot, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
+      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, revision)))
+      .returning({ revision: cShots.revision });
+    if (!row) throw new Error(`分镜 ${slug} 的版本号在锁住之后变了`);
+    return row.revision;
+  }
+
+  /** 保存批次(批次号防重复):没有返回 undefined */
+  async findOpBatch(projectId: string, batchId: string): Promise<{ shotSlug: string; outcomes: unknown } | undefined> {
+    const [row] = await this.conn
+      .select({ shotSlug: cShotOpBatches.shotSlug, outcomes: cShotOpBatches.outcomes })
+      .from(cShotOpBatches)
+      .where(and(eq(cShotOpBatches.projectId, projectId), eq(cShotOpBatches.batchId, batchId)));
+    return row;
+  }
+
+  /** 记下一批的结果,顺手清掉同一分镜一天以前的批次 */
+  async insertOpBatch(projectId: string, slug: string, batchId: string, userId: string, outcomes: unknown): Promise<void> {
+    await this.conn
+      .delete(cShotOpBatches)
+      .where(and(eq(cShotOpBatches.projectId, projectId), eq(cShotOpBatches.shotSlug, slug), sql`${cShotOpBatches.createdAt} < now() - interval '1 day'`));
+    await this.conn.insert(cShotOpBatches).values({ projectId, shotSlug: slug, batchId, userId, outcomes });
+  }
+
+  /** 留一个恢复点,顺手清掉这部作品 30 天以前的恢复点 */
+  async insertRestorePoint(
+    projectId: string,
+    slug: string,
+    input: { revision: number; content: unknown; reason: string; userId: string | null },
+  ): Promise<void> {
+    await this.conn
+      .delete(cShotRestorePoints)
+      .where(and(eq(cShotRestorePoints.projectId, projectId), sql`${cShotRestorePoints.createdAt} < now() - interval '30 days'`));
+    await this.conn.insert(cShotRestorePoints).values({
+      projectId,
+      shotSlug: slug,
+      revision: input.revision,
+      content: input.content,
+      reason: input.reason,
+      createdBy: input.userId,
+    });
+  }
+
+  /** 一个分镜保留期内的恢复点,新的在前(列表只要标题和拍数、句数,不取整份内容) */
+  async listRestorePoints(projectId: string, slug: string) {
+    const c = cShotRestorePoints.content;
+    return this.conn
+      .select({
+        id: cShotRestorePoints.id,
+        revision: cShotRestorePoints.revision,
+        reason: cShotRestorePoints.reason,
+        createdAt: cShotRestorePoints.createdAt,
+        title: sql<string | null>`${c} ->> 'title'`,
+        beats: sql<number>`coalesce(jsonb_array_length(${c} -> 'beats'), 0)::int`,
+        lines: sql<number>`coalesce((select sum(jsonb_array_length(b -> 'dialogue')) from jsonb_array_elements(${c} -> 'beats') as b), 0)::int`,
+      })
+      .from(cShotRestorePoints)
+      .where(and(eq(cShotRestorePoints.projectId, projectId), eq(cShotRestorePoints.shotSlug, slug), sql`${cShotRestorePoints.createdAt} >= now() - interval '30 days'`))
+      .orderBy(desc(cShotRestorePoints.createdAt), desc(cShotRestorePoints.id))
+      .limit(200);
+  }
+
+  async findRestorePoint(projectId: string, slug: string, pointId: string) {
+    const [row] = await this.conn
+      .select({ id: cShotRestorePoints.id, revision: cShotRestorePoints.revision, content: cShotRestorePoints.content, reason: cShotRestorePoints.reason, createdAt: cShotRestorePoints.createdAt })
+      .from(cShotRestorePoints)
+      .where(and(eq(cShotRestorePoints.projectId, projectId), eq(cShotRestorePoints.shotSlug, slug), eq(cShotRestorePoints.id, pointId), sql`${cShotRestorePoints.createdAt} >= now() - interval '30 days'`));
+    return row;
+  }
+
   async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown; revision: number }[]> {
     const rows = await this.conn
       .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc, revision: cShots.revision })

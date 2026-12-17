@@ -65,6 +65,15 @@ import {
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
   creatorShotUpdateEndpoint,
+  creatorShotOpsEndpoint,
+  creatorShotRestorePointsEndpoint,
+  creatorShotRestorePointEndpoint,
+  creatorShotRestoreEndpoint,
+  type ShotOpsInput,
+  type ShotOpsResult,
+  type RestorePointList,
+  type RestorePointDetail,
+  type ShotRestoreResult,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
@@ -556,6 +565,18 @@ export const api = {
   /** 分镜全量(分镜画布页:Shot + 实体轻表) */
   creatorShotGet: (id: string, slug: string): Promise<ShotDetail> =>
     request("GET", fillPath(creatorShotGetEndpoint.path, { id, slug })).then((d) => d as ShotDetail),
+  /** 分镜保存(ADR-080):一批带旧值的操作,回包是每个操作的结局和库里的最新内容 */
+  creatorShotOps: (id: string, slug: string, input: ShotOpsInput): Promise<ShotOpsResult> =>
+    request("POST", fillPath(creatorShotOpsEndpoint.path, { id, slug }), input).then((d) => d as ShotOpsResult),
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  creatorShotRestorePoints: (id: string, slug: string): Promise<RestorePointList> =>
+    request("GET", fillPath(creatorShotRestorePointsEndpoint.path, { id, slug })).then((d) => d as RestorePointList),
+  /** 预览一个恢复点 */
+  creatorShotRestorePoint: (id: string, slug: string, pointId: string): Promise<RestorePointDetail> =>
+    request("GET", fillPath(creatorShotRestorePointEndpoint.path, { id, slug, pointId })).then((d) => d as RestorePointDetail),
+  /** 恢复到这个恢复点(先给现在的内容留一个恢复点) */
+  creatorShotRestore: (id: string, slug: string, pointId: string): Promise<ShotRestoreResult> =>
+    request("POST", fillPath(creatorShotRestoreEndpoint.path, { id, slug, pointId })).then((d) => d as ShotRestoreResult),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
   creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
     request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
@@ -895,7 +916,7 @@ export const api = {
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务 */
-  creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>): Promise<VoiceBatchResult> =>
+  creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>): Promise<VoiceBatchResult> =>
     request("POST", fillPath(voiceBatchEndpoint.path, { id, shotId }), { lines }).then((d) => VoiceBatchResultSchema.parse(d)),
   /** 回响配音(ADR-063 C7):按已保存的结局分镜逐条建音频任务 */
   creatorGenerateEchoVoices: (id: string, shotId: string, echoes: number[]): Promise<EchoVoiceBatchResult> =>

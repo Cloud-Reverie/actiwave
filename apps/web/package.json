@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",
+    "@actiwave/canvas-model": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",
     "@actiwave/runtime-react": "workspace:*",

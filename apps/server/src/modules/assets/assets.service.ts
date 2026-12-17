@@ -733,9 +733,10 @@ export class AssetsService implements OnModuleInit {
 
   /**
    * 对白配音(ADR-058):按已保存的分镜取台词,每行一个音频任务,整批同一事务受理。
+   * 按台词 id 认是哪一句(ADR-080),溯源也记台词 id:别处在前面插一句、调了顺序,也不会配到另一句上。
    * 说话人是「旁白」用作品的旁白音色,否则按名字或标识找实体卡的音色;找不到音色的行整批拒绝并列出。
    */
-  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>) {
+  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>) {
     const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
@@ -752,26 +753,28 @@ export class AssetsService implements OnModuleInit {
     const seen = new Set<string>();
     const problems: string[] = [];
     const plans: Array<typeof cAssets.$inferInsert> = [];
-    for (const { beatId, lineIndex } of lines) {
-      const k = `${beatId}#${lineIndex}`;
+    for (const { beatId, lineId } of lines) {
+      const k = `${beatId}#${lineId}`;
       if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
       seen.add(k);
       const beatIndex = ws.shot.beats.findIndex((b) => b.id === beatId);
-      const line = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue[lineIndex] : undefined;
+      const dialogue = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue : [];
+      const lineIndex = dialogue.findIndex((l) => l.id === lineId);
+      const line = dialogue[lineIndex];
       const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
-      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : label}不存在(先保存分镜)`); continue; }
+      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : `第 ${beatIndex + 1} 拍的台词 ${lineId}`}不存在(先保存分镜)`); continue; }
       const speaker = line.speaker.replace(/^@/, "").trim();
       const voice = speaker === "旁白" ? project.narratorVoice : voiceOf.get(speaker);
       if (!voice) { problems.push(speaker === "旁白" ? `${label}是旁白,作品还没设旁白音色` : `${label}的「${speaker}」还没设音色`); continue; }
       plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
-        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineIndex } });
+        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineId } });
     }
     if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
     const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
     return {
       accepted: rows.map((r) => {
-        const p = r.provenance as { beatId: string; lineIndex: number; text: string };
-        return { beatId: p.beatId, lineIndex: p.lineIndex, text: p.text, assetId: r.id };
+        const p = r.provenance as { beatId: string; lineId: string; text: string };
+        return { beatId: p.beatId, lineId: p.lineId, text: p.text, assetId: r.id };
       }),
     };
   }

@@ -13,8 +13,9 @@ import { api } from "@actiwave/api/client";
 import { creatorProjectsQueryRoot } from "@actiwave/api/react";
 import { VoicePicker, waitAudioUrl } from "@/components/voice-picker";
 
-type LineKey = `${string}#${number}`;
-const keyOf = (beatId: string, lineIndex: number): LineKey => `${beatId}#${lineIndex}`;
+/** 按台词 id 认是哪一句(ADR-080):前面插一句、调了顺序,也不会配到另一句上 */
+type LineKey = `${string}#${string}`;
+const keyOf = (beatId: string, lineId: string): LineKey => `${beatId}#${lineId}`;
 
 interface Job {
   assetId: string;
@@ -42,7 +43,7 @@ export function ShotVoicePanel({
   narratorVoice: string | null;
   projectRevision: number;
   /** 一句配音完成:写进草稿对应行 */
-  onApply: (beatId: string, lineIndex: number, voice: NonNullable<DialogueLine["voice"]>) => void;
+  onApply: (beatId: string, lineId: string, voice: NonNullable<DialogueLine["voice"]>) => void;
 }) {
   const qc = useQueryClient();
   const [jobs, setJobs] = useState<Map<LineKey, Job>>(new Map());
@@ -72,7 +73,7 @@ export function ShotVoicePanel({
   const rows = shot.beats.flatMap((b, beatIndex) =>
     b.id
       ? b.dialogue.map((line, lineIndex) => {
-          const key = keyOf(b.id!, lineIndex);
+          const key = keyOf(b.id!, line.id);
           const job = jobs.get(key);
           const status: "done" | "stale" | "none" = line.voice ? (line.voice.text === line.text ? "done" : "stale") : "none";
           return { key, beatId: b.id!, beatIndex, lineIndex, line, status, job, voice: voiceOf(line.speaker) };
@@ -83,15 +84,15 @@ export function ShotVoicePanel({
   const missingVoice = rows.filter((r) => r.status !== "done" && !r.voice);
 
   /** 受理后逐个等结果;就绪即采纳并写进草稿 */
-  const follow = async (accepted: Array<{ beatId: string; lineIndex: number; text: string; assetId: string }>) => {
+  const follow = async (accepted: Array<{ beatId: string; lineId: string; text: string; assetId: string }>) => {
     await Promise.all(
       accepted.map(async (a) => {
-        const key = keyOf(a.beatId, a.lineIndex);
+        const key = keyOf(a.beatId, a.lineId);
         try {
           await waitAudioUrl(projectId, a.assetId, 120_000);
           await api.creatorAdoptAsset(projectId, a.assetId);
           if (!alive.current) return;
-          onApply(a.beatId, a.lineIndex, { asset: { assetId: a.assetId }, text: a.text });
+          onApply(a.beatId, a.lineId, { asset: { assetId: a.assetId }, text: a.text });
           setJobs((m) => { const n = new Map(m); n.delete(key); return n; });
         } catch (err) {
           if (!alive.current) return;
@@ -102,7 +103,7 @@ export function ShotVoicePanel({
     await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
   };
 
-  const generate = async (targets: Array<{ beatId: string; lineIndex: number }>) => {
+  const generate = async (targets: Array<{ beatId: string; lineId: string }>) => {
     if (targets.length === 0) return;
     setError(null);
     setSubmitting(true);
@@ -110,7 +111,7 @@ export function ShotVoicePanel({
       const res = await api.creatorGenerateVoices(projectId, shotSlug, targets);
       setJobs((m) => {
         const n = new Map(m);
-        for (const a of res.accepted) n.set(keyOf(a.beatId, a.lineIndex), { assetId: a.assetId, text: a.text, state: "running" });
+        for (const a of res.accepted) n.set(keyOf(a.beatId, a.lineId), { assetId: a.assetId, text: a.text, state: "running" });
         return n;
       });
       void follow(res.accepted);
@@ -160,7 +161,7 @@ export function ShotVoicePanel({
           className="graph-btn primary"
           disabled={dirty || submitting || todo.length === 0}
           title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
-          onClick={() => void generate(todo.map((r) => ({ beatId: r.beatId, lineIndex: r.lineIndex })))}
+          onClick={() => void generate(todo.map((r) => ({ beatId: r.beatId, lineId: r.line.id })))}
         >
           {submitting ? "受理中…" : todo.length ? `为 ${todo.length} 句配音` : "没有待配音的句子"}
         </button>
@@ -203,7 +204,7 @@ export function ShotVoicePanel({
                 type="button"
                 className="graph-btn ghost"
                 disabled={dirty || submitting || !r.voice || r.job?.state === "running"}
-                onClick={() => void generate([{ beatId: r.beatId, lineIndex: r.lineIndex }])}
+                onClick={() => void generate([{ beatId: r.beatId, lineId: r.line.id }])}
               >
                 {r.status === "none" ? "配音" : "重做"}
               </button>

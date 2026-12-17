@@ -7,6 +7,7 @@ import { EDITORS, KINDS, NODE_KINDS } from "./kinds";
 import { FIELDS, TARGET_KINDS } from "./fields";
 import { shotCanvas } from "./project-shot";
 import { shotIssues } from "./validate";
+import { shotAssetUses } from "./assets";
 
 describe("节点引用 种类:标识", () => {
   it("只在第一个冒号处分开;种类不认识、标识为空的不认", () => {
@@ -139,5 +140,27 @@ describe("问题清单(不拦保存)", () => {
     expect(issues.find((i) => i.line === "l1")?.message).toContain("@老板");
     const gone = shotIssues(s2, { codex, variables: [], shotIds: new Set(["s2"]) });
     expect(gone).toEqual([expect.objectContaining({ node: { kind: "choice", id: "c9" }, field: "options.p1", level: "issue" })]);
+  });
+});
+
+describe("分镜里引用素材的位置", () => {
+  it("拍的视频、台词配音、待机片段、回响配音、配乐各按位置报出来;拍引用的待机片段不算素材", () => {
+    const shot = Shot.parse({
+      id: "s1",
+      beats: [
+        { id: "ba", description: "", durationMs: 3000, video: { assetId: "v1" }, dialogue: [{ id: "l1", speaker: "旁白", text: "嗯", voice: { asset: { assetId: "a1" }, text: "嗯" } }] },
+        { id: "bb", description: "", durationMs: 3000, video: null },
+      ],
+      choices: [{ id: "c1", anchorBeat: "ba", options: [{ id: "o1", label: "左" }, { id: "o2", label: "右" }], idle: { clips: [{ src: { beat: "ba" } }, { src: { asset: { assetId: "v2" } } }] } }],
+      echoes: [{ speaker: "nemo", text: "我在", voice: { asset: { assetId: "a2" }, text: "我在" } }],
+      bgm: { asset: { assetId: "m1" } },
+    });
+    expect(shotAssetUses(shot)).toEqual([
+      { assetId: "v1", use: "video", at: "第 1 拍的视频" },
+      { assetId: "a1", use: "voice", at: "第 1 拍第 1 句的配音" },
+      { assetId: "v2", use: "video", at: "第 1 个选择第 2 段待机片段" },
+      { assetId: "a2", use: "voice", at: "第 1 条回响的配音" },
+      { assetId: "m1", use: "bgm", at: "本镜配乐" },
+    ]);
   });
 });

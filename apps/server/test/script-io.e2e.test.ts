@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cProjectHistory, cProjects } from "@actiwave/db";
+import { cProjectHistory, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
 import { enumeratePaths, type PlayBundle } from "@actiwave/runtime-core";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
@@ -166,8 +166,12 @@ describe("剧本导入导出 e2e(ADR-059)", () => {
     expect(stale.statusCode).toBe(409);
 
     const project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const shotsBefore = await db.select({ slug: cShots.slug, revision: cShots.revision }).from(cShots).where(eq(cShots.projectId, firstId));
     const ok = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: replaced, baseRevision: project.json().revision } });
     expect(ok.statusCode).toBe(200);
+    // 导入前给每个分镜留了恢复点(ADR-080),不随旧分镜一起删掉
+    const points = await db.select().from(cShotRestorePoints).where(eq(cShotRestorePoints.projectId, firstId));
+    expect(points.map((p) => [p.shotSlug, p.revision, p.reason]).sort()).toEqual(shotsBefore.map((s) => [s.slug, s.revision, "import"]).sort());
     const after = await exportOf(firstId);
     expect((after.project as { title: string }).title).toBe("鹦鹉螺号(修订)");
     expect((after.codex as unknown[]).length).toBe(1);

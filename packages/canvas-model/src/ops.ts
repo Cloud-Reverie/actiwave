@@ -46,13 +46,21 @@ export const ShotOp = z.discriminatedUnion("op", [
 export type ShotOp = z.infer<typeof ShotOp>;
 
 /** 当场拒绝的规则:形状不对、字段没登记、目标不在了、id 重复、端口容量、章节不存在、素材不可用(服务端查) */
-export type RejectRule = "shape" | "field" | "target-missing" | "duplicate-id" | "port-capacity" | "chapter-missing" | "asset";
+export const REJECT_RULES = ["shape", "field", "target-missing", "duplicate-id", "port-capacity", "chapter-missing", "asset"] as const;
+export type RejectRule = (typeof REJECT_RULES)[number];
 
 export type OpOutcome =
   | { status: "applied" }
   /** 同一个字段两边都改了:current 是现在的值(缺省 = 现在没有这个字段;move 时是现在排在谁后面) */
   | { status: "conflict"; current?: Json | null }
   | { status: "rejected"; rule: RejectRule; message: string };
+
+/** 一个操作的结局(接口回包用) */
+export const OpOutcomeSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("applied") }).strict(),
+  z.object({ status: z.literal("conflict"), current: z.unknown().optional() }).strict(),
+  z.object({ status: z.literal("rejected"), rule: z.enum(REJECT_RULES), message: z.string() }).strict(),
+]);
 
 export interface ReplayContext {
   /** 作品现有的章节 id;给了才检查「所属章节存在」 */

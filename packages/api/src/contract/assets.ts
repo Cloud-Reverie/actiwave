@@ -581,12 +581,13 @@ export const assetDeleteEndpoint = defineEndpoint({
 
 /** 为一个分镜的若干句对白配音;按已保存的分镜取台词 */
 export const VoiceBatchSchema = z.object({
-  lines: z.array(z.object({ beatId: z.string().min(1).max(64), lineIndex: z.number().int().min(0).max(50) })).min(1).max(100),
+  /** 按台词 id 认是哪一句(ADR-080):别处在前面插一句、调了顺序,也不会配到另一句上 */
+  lines: z.array(z.object({ beatId: z.string().min(1).max(200), lineId: z.string().min(1).max(200) })).min(1).max(100),
 });
 export type VoiceBatchInput = z.infer<typeof VoiceBatchSchema>;
 
 export const VoiceBatchResultSchema = z.object({
-  accepted: z.array(z.object({ beatId: z.string(), lineIndex: z.number().int(), text: z.string(), assetId: z.string().uuid() })),
+  accepted: z.array(z.object({ beatId: z.string(), lineId: z.string(), text: z.string(), assetId: z.string().uuid() })),
 });
 export type VoiceBatchResult = z.infer<typeof VoiceBatchResultSchema>;
 
