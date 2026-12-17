@@ -40,7 +40,8 @@ const getShot = async () => (await app.inject({ method: "GET", url: `/api/creato
 const addAsset = async (input: { project?: string; kind: "video" | "audio" | "image"; status?: "ready" | "pending"; adopted?: boolean }) => {
   const [row] = await db
     .insert(cAssets)
-    .values({ projectId: input.project ?? projectId, kind: input.kind, status: input.status ?? "ready", adopted: input.adopted ?? true, createdBy: creatorId, provenance: {} })
+    .values({ projectId: input.project ?? projectId, kind: input.kind, status: input.status ?? "ready", adopted: input.adopted ?? true, createdBy: creatorId, provenance: {},
+      ...(input.kind === "image" ? { storageKey: `test/${randomUUID()}.png` } : {}) })
     .returning({ id: cAssets.id });
   return row!.id;
 };
@@ -203,7 +204,7 @@ describe("分镜操作接口(ADR-080)", () => {
     expect(before.board).toEqual({ nodes: [], beats: [] });
     const image = await addAsset({ kind: "image" });
     const foreign = await addAsset({ project: otherProjectId, kind: "image" });
-    const pending = await addAsset({ kind: "image", status: "pending" });
+    const pending = await addAsset({ kind: "image", status: "pending", adopted: false });
     const node = (id: string, assetId: string) => ({ op: "insert", list: { kind: "nodes" }, item: { id, kind: "image", asset: { assetId } }, after: null });
     const res = await ops({
       ops: [

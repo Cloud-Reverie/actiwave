@@ -9,10 +9,10 @@
 import type { AICloudVideoConfig } from "./aicloud";
 import { AICloudVideoGenerator, aicloudVideoCapabilities } from "./aicloud";
 import type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
-import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator, minimaxVideoCapabilities } from "./minimax";
+import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator, minimaxImageCapabilities, minimaxVideoCapabilities } from "./minimax";
 import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 import type { SpeechGenerator } from "./speech";
-import type { ImageGenerator } from "./image";
+import type { ImageCapabilities, ImageGenerator } from "./image";
 import type { VideoCapabilities, VideoGenerator } from "./video";
 
 export type { Degradation } from "./degrade";
@@ -73,6 +73,18 @@ export function videoModelLabel(model: string): string {
   if (hailuo) return `Hailuo ${hailuo[1]}`;
   if (/s2v-01/.test(m)) return "S2V-01";
   return model;
+}
+
+/** 不建连接、只看能力表(受理出图时判断带不带人物参考用):认不出的渠道类型返回 null */
+export function imageCapabilitiesOf(providerType: string): ImageCapabilities | null {
+  switch (providerType) {
+    case "minimax":
+      return minimaxImageCapabilities();
+    case "mock":
+      return new MockImageGenerator().capabilities();
+    default:
+      return null;
+  }
 }
 
 export function createImageGenerator(providerType: string, cfg?: MiniMaxImageConfig): ImageGenerator {

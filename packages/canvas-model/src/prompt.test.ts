@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, EntityCard } from "@actiwave/dsl";
 import type { Beat as BeatT } from "@actiwave/dsl";
-import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
+import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./prompt";
 
 const entity = (name: string, id: string, profile: string, visualPrompt: string): EntityCard =>
   EntityCard.parse({

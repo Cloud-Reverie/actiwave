@@ -265,6 +265,11 @@ import {
   FrameWallItemSchema,
   FrameWallUnreadableSchema,
   assetBatchEndpoint,
+  beatVideoGenerateEndpoint,
+  nodeImageGenerateEndpoint,
+  nodeRoundsEndpoint,
+  BoardGenerateResultSchema,
+  NodeRoundSchema,
   assetGenerateEndpoint,
   assetVideoGenerateEndpoint,
   videoModelsEndpoint,
@@ -287,6 +292,9 @@ import type { PlayBundle } from "@actiwave/runtime-core";
 import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
   AssetBatchInput,
+  BoardGenerateInput,
+  BoardGenerateResult,
+  NodeRound,
   FrameWallItem,
   FrameWallUnreadable,
   AssetGenerateInput,
@@ -961,6 +969,17 @@ export const api = {
   creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> =>
     request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
       z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }).parse(d),
+    ),
+  /** 按画布板生成这一拍的视频(第 2A 期):要确认的返回问题,版本号对不上 409 */
+  creatorBeatVideo: (id: string, slug: string, beatId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
+    request("POST", fillPath(beatVideoGenerateEndpoint.path, { id, slug, beatId }), input).then((d) => BoardGenerateResultSchema.parse(d)),
+  /** AI 图片节点出一轮候选(第 2A 期) */
+  creatorNodeImage: (id: string, slug: string, nodeId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
+    request("POST", fillPath(nodeImageGenerateEndpoint.path, { id, slug, nodeId }), input).then((d) => BoardGenerateResultSchema.parse(d)),
+  /** 这一镜各个 AI 图片节点出过的各轮候选 */
+  creatorNodeRounds: (id: string, slug: string): Promise<{ nodes: Array<{ nodeId: string; rounds: NodeRound[] }> }> =>
+    request("GET", fillPath(nodeRoundsEndpoint.path, { id, slug })).then((d) =>
+      z.object({ nodes: z.array(z.object({ nodeId: z.string(), rounds: z.array(NodeRoundSchema) })) }).parse(d),
     ),
   /** 批量受理首帧/视频(ADR-054):整批成功或整批拒绝 */
   creatorAssetBatch: (

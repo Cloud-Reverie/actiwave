@@ -58,9 +58,8 @@ import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
 import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type LocalizationRowLite, type UrlSwaps } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
-import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
 import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
-import { fitBoardToShot, jsonEqual, splitShotDoc, type OpOutcome } from "@actiwave/canvas-model";
+import { assembleBeatVideoPrompt, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, type OpOutcome } from "@actiwave/canvas-model";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
