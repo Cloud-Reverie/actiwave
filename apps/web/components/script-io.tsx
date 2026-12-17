@@ -129,10 +129,17 @@ export function ImportScriptButton(
           {props.mode === "new" ? (
             <p className="hint">会新建一部草稿作品。剧本里的图片、视频等资产不会带过来，对应的引用会去掉。</p>
           ) : (
-            <p className="hint">
-              当前草稿的设定集、分镜、剧情流会被剧本内容<strong>整体替换</strong>；已生成的资产保留在素材库，
-              替换前的剧情流记进历史版本。已发布的版本不受影响。
-            </p>
+            <>
+              <p className="hint">
+                当前草稿的设定集、分镜、剧情流会被剧本内容<strong>整体替换</strong>；已生成的资产保留在素材库，
+                替换前的剧情流记进历史版本，每个分镜留一个恢复点。已发布的版本不受影响。
+              </p>
+              <p className="hint">
+                {Array.isArray(stage.script.boards)
+                  ? "分镜的画布板（首帧、尾帧、参考图的连线和图片节点）跟着换成剧本里的。"
+                  : "这个剧本里没有画布板，各分镜的画布板（首帧、尾帧、参考图的连线和图片节点）会被清空。"}
+              </p>
+            </>
           )}
           <div className="graph-panel-actions">
             <button type="button" className="btn btn-secondary" onClick={close}>

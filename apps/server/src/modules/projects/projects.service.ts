@@ -30,7 +30,7 @@ import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
   chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat, type BeatVideoPrompt,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
@@ -59,7 +59,7 @@ import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type Locali
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
-import { assembleBeatVideoPrompt, boardImageRefs, firstImageOf, firstPortOf, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, wiredBoardOf, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
+import { assembleBeatVideoPrompt, firstImageOf, firstPortOf, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
 import { imageStorageKey, imageUsable } from "../assets/usable-image";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
@@ -1831,7 +1831,7 @@ export class ProjectsService {
       const row = boardRows.find(a => a.id === ref.assetId);
       return Boolean(row && imageUsable(row, ref.variant) && fileOf(boardFiles, ref.assetId, ref.variant)?.blob.state === 'ready');
     };
-    const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }), boardUsable)]));
+    const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }).board, boardUsable)]));
     const boardRequests = [...snapshotBoards.values()].flatMap(b => boardImageRefs(b));
     const adoptedAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
     const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && boardRequests.some(r => r.assetId === a.id))];

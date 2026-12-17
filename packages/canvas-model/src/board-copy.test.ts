@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Shot, type ShotBoard } from "@actiwave/dsl";
-import { boardForCopy, boardImageRefs, wiredBoardOf, withoutSourceHash } from "./board-copy";
-import { joinShotDoc, parseShotDoc } from "./doc";
+import { Shot, boardForCopy, boardImageRefs, wiredBoardOf, withoutSourceHash, type ShotBoard } from "@actiwave/dsl";
+import { parseShotDoc } from "./doc";
 
 const shot = Shot.parse({ id: "s1", beats: [{ id: "b1" }, { id: "b2" }, { id: "b3" }] });
 const hash = { beat: "h1", style: "h2", entities: "h3" };
@@ -25,7 +24,7 @@ const usable = (ref: { assetId: string }) => ref.assetId.startsWith("ok-");
 
 describe("画布板被带走的那一份", () => {
   it("只带已连线的节点;不能用的上传图连同线一起去掉,AI 节点只去掉挑中的那张", () => {
-    const wired = wiredBoardOf(joinShotDoc(shot, board), usable);
+    const wired = wiredBoardOf(board, usable);
     expect(wired.nodes.map((n) => n.id)).toEqual(["ai1", "up1", "ai2"]);
     expect(wired.nodes.find((n) => n.id === "ai2")).toEqual({ id: "ai2", kind: "imageAi", owner: { beatId: "b2", when: "start" } });
     expect(wired.nodes.find((n) => n.id === "ai1")).toMatchObject({ picked: { assetId: "ok-1" }, refs: [{ node: "up1" }] });
@@ -40,12 +39,12 @@ describe("画布板被带走的那一份", () => {
   });
 
   it("没有连线时什么都不带", () => {
-    const wired = wiredBoardOf(joinShotDoc(shot, { nodes: board.nodes, beats: [] }), usable);
+    const wired = wiredBoardOf({ nodes: board.nodes, beats: [] }, usable);
     expect(wired).toEqual({ nodes: [], beats: [] });
   });
 
   it("给别人的那一份去掉每拍的模型设置和提示词指纹", () => {
-    const copy = boardForCopy(wiredBoardOf(joinShotDoc(shot, board), usable));
+    const copy = boardForCopy(wiredBoardOf(board, usable));
     expect(copy.beats[0]).toEqual({ beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }] });
     expect(JSON.stringify(copy)).not.toContain("sourceHash");
     expect(boardForCopy({ nodes: [], beats: [{ beatId: "b1", gen: { modelId: "m" } }] }).beats).toEqual([]);
