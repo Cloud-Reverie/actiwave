@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KNOWN_CONTENT_MIGRATIONS, contentGateOf } from "@actiwave/db/content-gate";
 import { CONTENT_MIGRATIONS, implementationsMatchKnownList } from "./index";
+import { PROMPT_TEXT_MAX, Shot, boardIntegrityIssues, emptyBoard, type ShotBoard } from "@actiwave/dsl";
+import { parseShotDoc } from "@actiwave/canvas-model";
+import { buildFirstFrameBoard, framePromptOf, type BeatFrameFacts } from "./first-frames";
 import { convertShotDoc, stripBundlePrompts } from "./storyboard-rework";
 
 const names = new Map([
@@ -132,5 +135,90 @@ describe("发布包去掉视频提示词", () => {
     expect(clean.removed).toBe(0);
     expect(clean.bundle).toBe(r.bundle);
     expect(stripBundlePrompts({ meta: { title: "legacy" } }).removed).toBe(0);
+  });
+});
+
+describe("旧首帧搬到画布板", () => {
+  const at = "2026-12-01T00:00:00.000Z";
+  const vp = (shotPrompt: string, origin: "template" | "ai", edited: boolean) => ({ videoprompt: { shotPrompt, motionPrompt: "推", origin, edited } });
+  const shot = Shot.parse({
+    id: "s1",
+    intent: "",
+    beats: [
+      { ...goodBeat("b1"), ...vp("雾里的巷口", "ai", false) },
+      { ...goodBeat("b2"), ...vp("改过的首帧", "template", true) },
+      { ...goodBeat("b3"), ...vp("只写了提示词", "ai", false) },
+      goodBeat("b4"),
+      { ...goodBeat("b5"), ...vp("模板生成的", "template", false) },
+      goodBeat("b6"),
+      { ...goodBeat("b7"), ...vp("  ", "ai", true) },
+    ],
+    effects: [],
+  });
+
+  it("首帧提示词:模板没改过的不存,AI 写没改过的记成 AI 写,改过的记成自己写,空的不存,超长截断", () => {
+    const [b1, b2, , , b5, b6, b7] = shot.beats;
+    expect(framePromptOf(b1!, at)).toEqual({ prompt: { src: "ai", text: "雾里的巷口", writtenAt: at }, truncated: false });
+    expect(framePromptOf(b2!, at)).toEqual({ prompt: { src: "mine", text: "改过的首帧", writtenAt: at }, truncated: false });
+    expect(framePromptOf(b5!, at)).toEqual({ truncated: false });
+    expect(framePromptOf(b6!, at)).toEqual({ truncated: false });
+    expect(framePromptOf(b7!, at)).toEqual({ truncated: false });
+    const long = framePromptOf({ ...b1!, videoprompt: { shotPrompt: "雾".repeat(PROMPT_TEXT_MAX + 5), motionPrompt: "", origin: "ai", edited: false } }, at);
+    expect(long.truncated).toBe(true);
+    expect(long.prompt?.text).toHaveLength(PROMPT_TEXT_MAX);
+  });
+
+  it("AI 首帧、上传的首帧、只有提示词、什么都没有、新版本已经接过线的拍,各按规则建节点", () => {
+    const existing: ShotBoard = {
+      nodes: [{ id: "node_b1_first", kind: "image", asset: { assetId: "kept" } }],
+      beats: [{ beatId: "b6", first: { node: "node_b1_first" } }],
+    };
+    const facts = new Map<string, BeatFrameFacts>([
+      ["b1", { frames: ["a1", "a2", "a0"], current: "a2" }],
+      ["b2", { frames: ["a3"], current: "a3", uploaded: "u1" }],
+      ["b5", { frames: [], uploaded: "u2" }],
+      ["b6", { frames: ["a9"], current: "a9" }],
+      ["b7", { frames: ["p1"] }],
+    ]);
+    const r = buildFirstFrameBoard(shot, existing, facts, at);
+
+    expect(r.board.beats.map((b) => b.beatId)).toEqual(["b1", "b2", "b3", "b5", "b6", "b7"]);
+    const byBeat = new Map(r.board.beats.map((b) => [b.beatId, b]));
+    const node = (id: string) => r.board.nodes.find((n) => n.id === id);
+    // b1:id 被占用时加后缀;AI 图片节点接首帧口,挑中当前首帧,提示词记成 AI 写
+    expect(byBeat.get("b1")).toEqual({ beatId: "b1", first: { node: "node_b1_first_2" } });
+    expect(node("node_b1_first_2")).toEqual({
+      id: "node_b1_first_2", kind: "imageAi", owner: { beatId: "b1", when: "start" },
+      picked: { assetId: "a2" }, prompt: { src: "ai", text: "雾里的巷口", writtenAt: at },
+    });
+    // b2:上传的图接首帧口,旧提示词和候选放进没接线的 AI 图片节点
+    expect(byBeat.get("b2")).toEqual({ beatId: "b2", first: { node: "node_b2_first" } });
+    expect(node("node_b2_first")).toEqual({ id: "node_b2_first", kind: "image", asset: { assetId: "u1" } });
+    expect(node("node_b2_draft")).toMatchObject({ kind: "imageAi", owner: { beatId: "b2", when: "start" }, picked: { assetId: "a3" }, prompt: { src: "mine" } });
+    // b3:还没出图的 AI 图片节点带着提示词
+    expect(byBeat.get("b3")).toEqual({ beatId: "b3", first: { node: "node_b3_first" } });
+    expect(node("node_b3_first")).toEqual({
+      id: "node_b3_first", kind: "imageAi", owner: { beatId: "b3", when: "start" }, prompt: { src: "ai", text: "只写了提示词", writtenAt: at },
+    });
+    // b4 什么都没有:不建;b5 只有上传的图、模板提示词:只建文件图片节点
+    expect(byBeat.has("b4")).toBe(false);
+    expect(r.board.nodes.filter((n) => n.id.startsWith("node_b5"))).toEqual([{ id: "node_b5_first", kind: "image", asset: { assetId: "u2" } }]);
+    // b6 新版本接过线:不动,它的图也不归节点
+    expect(byBeat.get("b6")).toEqual({ beatId: "b6", first: { node: "node_b1_first" } });
+    expect(node("node_b1_first")).toEqual(existing.nodes[0]);
+    // b7 只有还在生成的候选:节点不挑图
+    expect(node("node_b7_first")).toEqual({ id: "node_b7_first", kind: "imageAi", owner: { beatId: "b7", when: "start" } });
+
+    expect([...r.nodeOf]).toEqual([["a1", "node_b1_first_2"], ["a2", "node_b1_first_2"], ["a0", "node_b1_first_2"], ["a3", "node_b2_draft"], ["p1", "node_b7_first"]]);
+    expect(boardIntegrityIssues(r.board, new Set(shot.beats.map((b) => b.id)))).toEqual([]);
+    expect(parseShotDoc({ ...shot, board: r.board }).success).toBe(true);
+    expect(r.rules).toContain("首帧是上传或素材库的图:建文件图片节点接首帧口");
+    expect(r.rules).toContain("还没有首帧:建还没出图的 AI 图片节点接首帧口");
+  });
+
+  it("没有首帧、也没有要存的提示词:画布板原样,没有规则命中", () => {
+    const plain = Shot.parse({ id: "s2", intent: "", beats: [goodBeat("b1"), { ...goodBeat("b2"), ...vp("模板", "template", false) }], effects: [] });
+    const r = buildFirstFrameBoard(plain, emptyBoard(), new Map(), at);
+    expect(r).toEqual({ board: emptyBoard(), nodeOf: new Map(), rules: [] });
   });
 });

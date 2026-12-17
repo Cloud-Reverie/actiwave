@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { Shot } from '@actiwave/dsl';
+import { Shot, type ShotBoard } from '@actiwave/dsl';
 import { testAdminUrl } from './database-safety';
 import { JOURNAL, MIGRATIONS, PRE_LAUNCH_IDX, migrateUpTo, seedPreLaunch } from './pre-launch-db';
 import {
@@ -58,7 +58,7 @@ describe('首批内容迁移(ADR-079)', () => {
   it('停服前的 SQL 迁移不改名;试转不写库;正式迁移一个事务转完、改名、校验;开放后结构和全新库一致;可重跑', async () => {
     let migratedStructure: Awaited<ReturnType<typeof structureOf>> | undefined;
     await withDatabase(PRE_LAUNCH_IDX, async (pg) => {
-      const { project } = await seedPreLaunch(pg);
+      const { project, frames } = await seedPreLaunch(pg);
       const before = await pg`select slug, doc::text as doc, revision from c_shots order by slug`;
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
       // 有数据的库:0044 什么都不做,旧服务照常读写 doc
@@ -81,17 +81,49 @@ describe('首批内容迁移(ADR-079)', () => {
       const shots = (await pg<{ slug: string; content: string; revision: number }[]>`select slug, content::text as content, revision from c_shots where project_id = ${project} order by slug`)
         .map((r) => ({ ...r, content: JSON.parse(r.content) as unknown }));
       for (const s of shots) expect(Shot.parse(s.content).id).toBe(s.slug);
-      expect(shots.map((s) => [s.slug, s.revision])).toEqual([['s_legacy', 2], ['s_noids', 2], ['s_ok', 1]]);
-      const legacy = Shot.parse(shots[0]!.content);
+      expect(shots.map((s) => [s.slug, s.revision])).toEqual([['s_frames', 2], ['s_legacy', 2], ['s_noids', 2], ['s_ok', 1]]);
+      const legacy = Shot.parse(shots[1]!.content);
       expect(legacy.beats[0]!.dialogue[0]).toMatchObject({ speaker: '沈砚', text: '案子不说谎' });
-      const noIds = Shot.parse(shots[1]!.content);
+      const noIds = Shot.parse(shots[2]!.content);
       expect(noIds.beats[1]!.dialogue.map((l) => l.id)[0]).toBe('l1');
       expect(noIds.beats[0]!.videoprompt).toMatchObject({ shotPrompt: '雾', edited: true });
+      // 旧首帧搬到画布板:AI 首帧接首帧口并挑中后来选的那张,上传的首帧成文件图片节点,只有提示词的拍建还没出图的节点
+      const boards = new Map((await pg<{ slug: string; board: string }[]>`select slug, board::text as board from c_shots where project_id = ${project}`)
+        .map((r) => [r.slug, JSON.parse(r.board) as ShotBoard]));
+      const framesBoard = boards.get('s_frames')!;
+      expect(framesBoard.beats).toEqual([
+        { beatId: 'f1', first: { node: 'node_f1_first' } },
+        { beatId: 'f2', first: { node: 'node_f2_first' } },
+        { beatId: 'f3', first: { node: 'node_f3_first' } },
+      ]);
+      expect(framesBoard.nodes).toEqual([
+        { id: 'node_f1_first', kind: 'imageAi', owner: { beatId: 'f1', when: 'start' }, picked: { assetId: frames.a2 }, prompt: { src: 'ai', text: '巷口起雾', writtenAt: expect.any(String) } },
+        { id: 'node_f2_first', kind: 'image', asset: { assetId: frames.upload } },
+        { id: 'node_f3_first', kind: 'imageAi', owner: { beatId: 'f3', when: 'start' }, prompt: { src: 'mine', text: '只有提示词', writtenAt: expect.any(String) } },
+      ]);
+      expect(boards.get('s_noids')!.nodes).toMatchObject([{ kind: 'imageAi', prompt: { src: 'mine', text: '雾' } }]);
+      expect(boards.get('s_ok')).toEqual({ nodes: [], beats: [] });
+      const provenance = new Map((await pg<{ id: string; provenance: string | null }[]>`select id, provenance::text as provenance from c_assets where project_id = ${project}`)
+        .map((r) => [r.id, r.provenance === null ? null : JSON.parse(r.provenance) as Record<string, unknown>]));
+      for (const id of [frames.a1, frames.a2, frames.a3]) expect(provenance.get(id)).toMatchObject({ shotId: 's_frames', beatId: 'f1', nodeId: 'node_f1_first' });
+      expect(provenance.get(frames.upload)).toBeNull();
+      expect(provenance.get(frames.video)).not.toHaveProperty('nodeId');
+
       const [row] = await pg<{ source_snapshot: string; bundle: string }[]>`select source_snapshot::text as source_snapshot, bundle::text as bundle from c_project_versions`;
       const version = { source_snapshot: JSON.parse(row!.source_snapshot) as { formatVersion: number; shots: Array<{ doc: unknown }> }, bundle: JSON.parse(row!.bundle) as { shots: Record<string, { beats: object[] }> } };
       expect(version!.source_snapshot.formatVersion).toBe(2);
       expect(Shot.parse(version!.source_snapshot.shots[0]!.doc).beats[0]!.dialogue[0]!.id).toMatch(/^line_/);
       expect(version!.bundle.shots.s_noids!.beats[0]).not.toHaveProperty('videoprompt');
+      // 源快照每镜都带画布板:快照里有的首帧图接上,只有提示词的拍建还没出图的节点;上传的首帧快照里没有线索
+      const snapBoards = new Map((version.source_snapshot.shots as Array<{ slug: string; board: ShotBoard }>).map((s) => [s.slug, s.board]));
+      expect(snapBoards.get('s_frames')).toEqual({
+        nodes: [
+          { id: 'node_f1_first', kind: 'imageAi', owner: { beatId: 'f1', when: 'start' }, picked: { assetId: frames.a2 }, prompt: { src: 'ai', text: '巷口起雾', writtenAt: expect.any(String) } },
+          { id: 'node_f3_first', kind: 'imageAi', owner: { beatId: 'f3', when: 'start' }, prompt: { src: 'mine', text: '只有提示词', writtenAt: expect.any(String) } },
+        ],
+        beats: [{ beatId: 'f1', first: { node: 'node_f1_first' } }, { beatId: 'f3', first: { node: 'node_f3_first' } }],
+      });
+      expect(snapBoards.get('s_noids')!.beats).toHaveLength(1);
 
       expect(await openContentMigrations(pg)).toEqual(['2026-12-storyboard-rework']);
       expect(await contentGate(pg)).toEqual({ state: 'open' });
