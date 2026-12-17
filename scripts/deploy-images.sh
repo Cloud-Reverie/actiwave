@@ -33,9 +33,10 @@ DOMAIN=actiwave.ai
 PROJECT=actiwave-prod
 COMPOSE="docker compose -f docker/docker-compose.prod.yml --env-file $REMOTE_DIR/.env --profile toolbox"
 
+# 目录是空的、只有临时目录时 grep 什么都不选,退出码是 1:不当成出错(重装后、清理后都是这样)
 latest_record() {
   [[ -d "$LAUNCHES_DIR" ]] || return 0
-  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]{8}T[0-9]{6}Z' | LC_ALL=C sort | tail -n 1
+  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E '^[0-9]{8}T[0-9]{6}Z' || true; } | LC_ALL=C sort | tail -n 1
 }
 
 # ---- 查状态:排在最前面,在拿部署锁和做任何检查之前 ----
@@ -81,7 +82,7 @@ builtin_precheck() {
   if [[ -d "$LAUNCHES_DIR" ]]; then
     while IFS= read -r name; do
       [[ -e "$LAUNCHES_DIR/$name/switch-unfinished" ]] && { echo "上线记录 $name 的切换没有收场:先跑 actiwave-launch recover" >&2; return 1; }
-    done < <(find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]{8}T[0-9]{6}Z')
+    done < <(find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E '^[0-9]{8}T[0-9]{6}Z' || true; })
   fi
   return 0
 }

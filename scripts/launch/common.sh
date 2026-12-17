@@ -165,15 +165,16 @@ take_both_locks() {
 }
 
 # ---------- 上线记录 ----------
+# 目录是空的、只有临时目录时 grep 什么都不选(退出码 1),不当成出错:重装之后、清理之后都是这样
 
 latest_record() {
   [[ -d "$LAUNCHES_DIR" ]] || return 0
-  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E "$RECORD_NAME_RE" | LC_ALL=C sort | tail -n 1
+  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E "$RECORD_NAME_RE" || true; } | LC_ALL=C sort | tail -n 1
 }
 
 all_records() {
   [[ -d "$LAUNCHES_DIR" ]] || return 0
-  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E "$RECORD_NAME_RE" | LC_ALL=C sort
+  find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E "$RECORD_NAME_RE" || true; } | LC_ALL=C sort
 }
 
 # 从脚本自己的位置推出所在的上线记录(<记录>/src/scripts/launch/x.sh),并确认它就是最近的一条

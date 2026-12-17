@@ -116,11 +116,11 @@ Rocky / RHEL 系（坑见 P-22）：
 服务器上这两条命令不随 Deploy 更新。从自己的电脑上、在集成分支的检出里执行：
 
 ```bash
-git fetch origin integration/storyboard-rework && git checkout integration/storyboard-rework
+git fetch origin integration/storyboard-rework && git checkout integration/storyboard-rework && git pull --ff-only
 ./scripts/reinstall-deploy-commands.sh --server=root@<服务器地址> [--port=<SSH端口>]
 ```
 
-它只传这两条命令和安装脚本、以 root 安装，然后各查一次状态（此时应答「没有进行中的上线」）；不碰密钥、服务和数据库。新装的这份和 main 的源码兼容（源码里没有检查脚本和切换脚本时走老流程），区别只有三处：开头多查一次库；成功后多存一份「正在运行的这一版」；重建容器之前失败时把镜像标签和源码目录恢复原样。所以早装更好。
+它先取 origin 上这条分支，本地的三份（两条命令和安装脚本）和它不一样就拒绝，所以装上去的一定是分支上最新的那一版，输出里写明是哪个提交；然后只传这三份、以 root 安装，核对服务器上装好的两份和本地的指纹，再各查一次状态（此时应答「没有进行中的上线」），任何一步没过整条命令就失败。不碰密钥、服务和数据库。新装的这份和 main 的源码兼容（源码里没有检查脚本和切换脚本时走老流程），区别只有三处：开头多查一次库；成功后多存一份「正在运行的这一版」；重建容器之前失败时把镜像标签和源码目录恢复原样。所以早装更好。
 
 装上之后、上线之前，**至少要成功做一次平常的 Deploy，而且它得是上线前的最后一次部署**：「正在运行的这一版」是成功的 Deploy 存下的，上线那次停服之前要核对它和四个正在运行的镜像的提交号，对不上就不停服。手动部署现场构建的镜像没有提交号，核对不上。
 

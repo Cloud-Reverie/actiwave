@@ -31,7 +31,7 @@ printf '== 锁:%s\n' "${say_lock:-没有部署或切换在进行}"
 
 LATEST=""
 [[ -d "$LAUNCHES_DIR" ]] && LATEST=$(find "$LAUNCHES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
-  grep -E '^[0-9]{8}T[0-9]{6}Z' | LC_ALL=C sort | tail -n 1)
+  { grep -E '^[0-9]{8}T[0-9]{6}Z' || true; } | LC_ALL=C sort | tail -n 1)
 if [[ -n "$LATEST" ]]; then
   R="$LAUNCHES_DIR/$LATEST"
   printf '== 最近一次上线:%s\n' "$LATEST"

@@ -77,6 +77,7 @@ async function makeWorld(): Promise<World> {
   await tree(join(opt, 'src'), 'old');
   await writeFile(join(opt, '.env'), '');
   await writeFile(join(opt, 'launch-switch.lock'), '');
+  await mkdir(join(opt, 'launches')); // 安装脚本建好的空目录
   const running = join(opt, 'running', `20261201T000000Z-${OLD.slice(0, 7)}`);
   await tree(join(running, 'src'), 'old');
   await writeFile(join(running, 'COMMIT'), `${OLD}\n`);
@@ -376,7 +377,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(existsSync(join(pointer, 'src/docker/docker-compose.prod.yml'))).toBe(true);
     expect((await readFile(join(w.opt, 'RELEASE_COMMIT'), 'utf8')).trim()).toBe(MID);
     expect(existsSync(join(w.opt, 'deploy-restore-pending'))).toBe(false);
-    expect(existsSync(join(w.opt, 'launches'))).toBe(false);
+    expect(await readdir(join(w.opt, 'launches'))).toEqual([]);
     expect(await gate(w).catch(() => 'no table')).toBe('no table');
 
     await w.setLoad(NEW, 'new');

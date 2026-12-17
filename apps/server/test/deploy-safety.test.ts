@@ -97,6 +97,20 @@ it('部署脚本的 status:部署锁被占着也照答;参数多一个或差一�
     expect(holder.status).toBe(0);
     expect(run('deploy-images.sh', ['status', 'x']).status).toBe(2);
     expect(run('deploy-images.sh', ['Status']).status).toBe(2);
+    // 重装后(安装脚本建好空目录)、清理后,以及只剩复制到一半的临时目录:都算没有记录
+    await mkdir(join(opt, 'launches'));
+    for (const script of ['deploy-images.sh', 'actiwave-launch.sh']) {
+      const empty = run(script, ['status']);
+      expect(empty.out).toContain('没有进行中的上线');
+      expect(empty.status).toBe(0);
+    }
+    await mkdir(join(opt, 'launches/.tmp-20261220T010203Z-bbbbbbb.x1'));
+    for (const script of ['deploy-images.sh', 'actiwave-launch.sh']) {
+      const temp = run(script, ['status']);
+      expect(temp.out).toContain('没有进行中的上线');
+      expect(temp.status).toBe(0);
+    }
+    expect(run('actiwave-launch.sh', ['recover']).status).toBe(4);
     await mkdir(join(opt, 'launches/20261220T010203Z-bbbbbbb/src'), { recursive: true });
     const missing = run('deploy-images.sh', ['status']);
     expect(missing.status).toBe(5);
@@ -113,4 +127,91 @@ it('actiwave-launch 只认四个动作词;没有上线记录时只有 status 能
     expect(status.out).toContain('没有进行中的上线');
     for (const word of ['recover', 'rollback', 'cleanup']) expect(run('actiwave-launch.sh', [word]).status).toBe(4);
   });
+});
+
+/**
+ * 在自己电脑上执行的重装脚本:只装 origin 上 integration/storyboard-rework 那一版;装完核对服务器上的指纹;
+ * 两条查状态哪条没答上来都算失败。替身 ssh / scp 模拟服务器,不访问任何服务器。
+ */
+it('重装脚本:本地三份和 origin 上的分支不一样就拒绝;装完核对指纹;两条查状态有一条失败就失败', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'actiwave-reinstall-'));
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  try {
+    const origin = join(dir, 'origin.git'), local = join(dir, 'local'), stub = join(dir, 'stub');
+    git(dir, 'init', '-q', '--bare', origin);
+    git(dir, 'init', '-q', local);
+    await mkdir(join(local, 'scripts'));
+    for (const f of ['deploy-images.sh', 'actiwave-launch.sh', 'install-deploy-commands.sh', 'reinstall-deploy-commands.sh']) {
+      await writeFile(join(local, 'scripts', f), await readFile(resolve(`../../scripts/${f}`)), { mode: 0o755 });
+    }
+    git(local, 'checkout', '-q', '-b', 'integration/storyboard-rework');
+    git(local, 'add', '.');
+    git(local, 'commit', '-q', '-m', 'deploy commands');
+    git(local, 'remote', 'add', 'origin', origin);
+    git(local, 'push', '-q', 'origin', 'integration/storyboard-rework');
+
+    // 替身服务器:scp 收到的文件放在 stub/server,装好的两份放在 stub/sbin(装的就是收到的那份)
+    await mkdir(join(stub, 'server'), { recursive: true });
+    await mkdir(join(stub, 'sbin'));
+    await writeFile(join(stub, 'scp'), `#!/usr/bin/env bash
+args=(); while (($#)); do case "$1" in -q) shift ;; -P) shift 2 ;; *) args+=("$1"); shift ;; esac; done
+unset 'args[\${#args[@]}-1]'; cp "\${args[@]}" "$STUB/server/"
+`, { mode: 0o755 });
+    await writeFile(join(stub, 'ssh'), `#!/usr/bin/env bash
+cmd="\${*: -1}"; echo "$cmd" >>"$STUB/ssh.log"
+case "$cmd" in
+  *mktemp*) echo /root/actiwave-deploy-commands.Ab12cd ;;
+  *install-deploy-commands.sh*)
+    cp "$STUB/server/deploy-images.sh" "$STUB/sbin/actiwave-deploy-images"; cp "$STUB/server/actiwave-launch.sh" "$STUB/sbin/actiwave-launch"
+    [[ -n "\${STUB_TAMPER:-}" ]] && echo '# 改过' >>"$STUB/sbin/actiwave-launch"
+    echo installed ;;
+  *sha256sum*) cd "$STUB/sbin" && for f in actiwave-deploy-images actiwave-launch; do echo "$(sha256sum "$f" | cut -d' ' -f1)  /usr/local/sbin/$f"; done ;;
+  *status*) bash -c "\${cmd//\\/usr\\/local\\/sbin\\//$STUB/fake-}" ;;
+  *) echo "替身 ssh 不认识:$cmd" >&2; exit 9 ;;
+esac
+`, { mode: 0o755 });
+    const fake = (name: string, rcVar: string) =>
+      writeFile(join(stub, `fake-${name}`), `#!/usr/bin/env bash\necho "${name} $*: 没有进行中的上线"\nexit \${${rcVar}:-0}\n`, { mode: 0o755 });
+    await fake('actiwave-deploy-images', 'STUB_DEPLOY_STATUS_RC');
+    await fake('actiwave-launch', 'STUB_LAUNCH_STATUS_RC');
+    const run = (extra: NodeJS.ProcessEnv = {}) => {
+      const r = spawnSync('bash', [join(local, 'scripts/reinstall-deploy-commands.sh'), '--server=root@test.invalid', '--port=2222'], {
+        env: { ...process.env, PATH: `${stub}:${process.env.PATH}`, STUB: stub, ...extra }, encoding: 'utf8', timeout: 20_000,
+      });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+    const head = git(local, 'rev-parse', '--short=7', 'HEAD');
+
+    const ok = run();
+    expect(ok.out).toContain(`要装的是 ${head}`);
+    expect(ok.out).toContain('/usr/local/sbin/actiwave-launch 一致');
+    expect(ok.out).toContain(`重装完成(${head})`);
+    expect(ok.status).toBe(0);
+
+    // 两条查状态,哪一条没答上来都算失败
+    expect(run({ STUB_DEPLOY_STATUS_RC: '1' }).status).toBe(1);
+    expect(run({ STUB_LAUNCH_STATUS_RC: '1' }).status).toBe(1);
+    // 服务器上装好的和本地的不一样
+    const tampered = run({ STUB_TAMPER: '1' });
+    expect(tampered.out).toContain('和本地的 scripts/actiwave-launch.sh 不一样');
+    expect(tampered.status).toBe(1);
+
+    // 本地改过(没提交)或者落后于 origin:什么都不传
+    await rm(join(stub, 'ssh.log'));
+    await writeFile(join(local, 'scripts/deploy-images.sh'), '# 本地改过\n', { flag: 'a' });
+    const dirty = run();
+    expect(dirty.out).toContain('本地的 scripts/deploy-images.sh 和 origin 上的 integration/storyboard-rework');
+    expect(dirty.status).toBe(1);
+    git(local, 'commit', '-q', '-am', 'newer');
+    git(local, 'push', '-q', 'origin', 'integration/storyboard-rework');
+    git(local, 'reset', '-q', '--hard', 'HEAD~1');
+    expect(run().status).toBe(1);
+    expect(await readFile(join(stub, 'ssh.log'), 'utf8').catch(() => '')).toBe('');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
