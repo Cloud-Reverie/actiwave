@@ -1,23 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { Shot } from "@actiwave/dsl";
+import { joinShotDoc, type ShotDoc } from "./doc";
 import { applyOp, replayOps, type ShotOp } from "./ops";
 import { dismiss, edit, hasUnsaved, keepMineFor, openSession, rebase, redo, settle, takeBatch, undo, type EditSession } from "./session";
 
-function shot(): Shot {
-  return Shot.parse({
+function shot(): ShotDoc {
+  return joinShotDoc(Shot.parse({
     id: "s1",
     beats: [
       { id: "b1", description: "推门", dialogue: [{ id: "l1", speaker: "旁白", text: "夜深了" }] },
       { id: "b2", description: "灯亮" },
     ],
-  });
+  }));
 }
 
 const setDesc = (beat: string, old: string, value: string): ShotOp => ({ op: "set", target: { kind: "beat", beat }, field: "description", old, value });
 const desc = (s: Shot, i: number) => s.beats[i]!.description;
 
 /** 模拟服务端:在 server 内容上重放这一批 */
-function serve(server: { shot: Shot; revision: number }, batch: { batchId: string; ops: ShotOp[] }) {
+function serve(server: { shot: ShotDoc; revision: number }, batch: { batchId: string; ops: ShotOp[] }) {
   const r = replayOps(server.shot, batch.ops);
   if (r.changed) { server.shot = r.shot; server.revision += 1; }
   return { batchId: batch.batchId, revision: server.revision, shot: server.shot, outcomes: r.outcomes };

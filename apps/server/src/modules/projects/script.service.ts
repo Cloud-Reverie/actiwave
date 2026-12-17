@@ -233,7 +233,7 @@ export class ScriptService {
       }
       // 导入前给每个分镜留一个恢复点(ADR-080);恢复点按 slug 认,不随旧分镜一起删掉
       for (const shot of await repo.listShotRows(id)) {
-        await repo.insertRestorePoint(id, shot.id, { revision: shot.revision, content: shot.doc, reason: "import", userId: user.id });
+        await repo.insertRestorePoint(id, shot.id, { revision: shot.revision, content: shot.doc, board: shot.board, reason: "import", userId: user.id });
       }
       await tx.delete(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, id));
       await tx.delete(cShots).where(eq(cShots.projectId, id));

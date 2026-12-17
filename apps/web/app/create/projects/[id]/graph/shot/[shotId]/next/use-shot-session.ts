@@ -28,6 +28,8 @@ import {
   type EditSession,
   type OpOutcome,
   type ShotOp,
+  joinShotDoc,
+  splitShotDoc,
 } from "@actiwave/canvas-model";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
 
@@ -81,14 +83,15 @@ export function useShotSession(projectId: string, slug: string) {
     const data = query.data;
     if (!data) return;
     const current = sessionRef.current;
-    if (!current || current.base.id !== data.shot.id) setSession(openSession(data.shot, data.revision));
-    else if (data.revision > current.revision) setSession(rebase(current, data.shot, data.revision));
+    const doc = joinShotDoc(data.shot, data.board);
+    if (!current || current.base.id !== data.shot.id) setSession(openSession(doc, data.revision));
+    else if (data.revision > current.revision) setSession(rebase(current, doc, data.revision));
   }, [query.data, setSession]);
 
   /** 把确认过的内容写回共享缓存,别的页面和组件看到的是同一份 */
   const writeCache = useCallback(
     (s: EditSession) => {
-      qc.setQueryData<ShotDetail>(key, (old) => (old && old.revision < s.revision ? { ...old, shot: s.base, revision: s.revision } : old));
+      qc.setQueryData<ShotDetail>(key, (old) => (old && old.revision < s.revision ? { ...old, ...splitShotDoc(s.base), revision: s.revision } : old));
     },
     [qc, key],
   );
@@ -113,7 +116,7 @@ export function useShotSession(projectId: string, slug: string) {
           retries.current = 0;
           setError(null);
           setFailed(false);
-          const next = settle(sessionRef.current ?? s, result);
+          const next = settle(sessionRef.current ?? s, { ...result, shot: joinShotDoc(result.shot, result.board) });
           setSession(next);
           writeCache(next);
         } catch (err) {
@@ -206,9 +209,9 @@ export function useShotSession(projectId: string, slug: string) {
   );
   /** 恢复到某个恢复点之后:以服务端回来的内容重开会话(撤销栈清空,恢复本身靠恢复点撤回) */
   const reset = useCallback(
-    (detail: { shot: EditSession["base"]; revision: number }) => {
-      setSession(openSession(detail.shot, detail.revision));
-      qc.setQueryData<ShotDetail>(key, (old) => (old ? { ...old, shot: detail.shot, revision: detail.revision } : old));
+    (detail: { shot: ShotDetail["shot"]; board: ShotDetail["board"]; revision: number }) => {
+      setSession(openSession(joinShotDoc(detail.shot, detail.board), detail.revision));
+      qc.setQueryData<ShotDetail>(key, (old) => (old ? { ...old, shot: detail.shot, board: detail.board, revision: detail.revision } : old));
       setFailed(false);
       setError(null);
     },

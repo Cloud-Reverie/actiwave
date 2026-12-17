@@ -4,12 +4,15 @@
  * 字段名就是操作里的 field:目标对象上的键,结局信息这种小对象用一层点分(ending.tone)。
  */
 
-/** 操作能改的对象:分镜本身、节拍、台词、选择卡、选项 */
-export const TARGET_KINDS = ["shot", "beat", "line", "choice", "option"] as const;
+/** 操作能改的对象:分镜本身、节拍、台词、选择卡、选项;画布板上的节点、一拍的画面输入与生成设置(第 2A 期) */
+export const TARGET_KINDS = ["shot", "beat", "line", "choice", "option", "node", "beatBoard"] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
-/** body = 主体(左栏上);low = 低频设置(左栏下列表);high = 高频字段(中栏);wire = 由画布上的连线决定,弹层里只显示 */
-export type FieldZone = "body" | "low" | "high" | "wire";
+/**
+ * body = 主体(左栏上);low = 低频设置(左栏下列表);high = 高频字段(中栏);wire = 由画布上的连线决定,弹层里只显示;
+ * view = 视图态(草稿节点的位置),后写赢,不参与冲突判断
+ */
+export type FieldZone = "body" | "low" | "high" | "wire" | "view";
 
 export interface FieldSpec {
   field: string;
@@ -66,6 +69,24 @@ export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
     { field: "lockedDisplay", label: "锁定时怎么显示", zone: "low" },
     { field: "lockedHint", label: "锁定提示", zone: "low", translatable: true },
     { field: "revisit", label: "问询", zone: "high" },
+  ],
+  node: [
+    { field: "asset", label: "文件", zone: "body" },
+    { field: "picked", label: "挑中的图", zone: "body" },
+    { field: "owner", label: "归属", zone: "low" },
+    { field: "count", label: "每轮张数", zone: "low" },
+    { field: "modelId", label: "图片模型", zone: "low" },
+    { field: "prompt", label: "画面提示词", zone: "high" },
+    { field: "refs", label: "参考图", zone: "wire" },
+    { field: "refsRemoved", label: "移除的自动参考", zone: "wire" },
+    { field: "at", label: "位置", zone: "view" },
+  ],
+  beatBoard: [
+    { field: "first", label: "首帧", zone: "wire" },
+    { field: "last", label: "尾帧", zone: "wire" },
+    { field: "refs", label: "参考图", zone: "wire" },
+    { field: "prefer", label: "首尾帧与参考图用哪边", zone: "low" },
+    { field: "gen", label: "本拍生成设置", zone: "low" },
   ],
 };
 

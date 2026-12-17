@@ -405,16 +405,16 @@ export class ProjectsRepository {
     return row?.doc;
   }
 
-  /** 编辑分镜:title 走冗余列,intent 改 doc(事实源);返回更新后的 doc/title 行 */
+  /** 编辑分镜:title 走冗余列,intent 改 doc(事实源);给了 board 时画布板一起写;返回更新后的版本号 */
   async updateShot(
     projectId: string,
     slug: string,
-    input: { title: string | null; intent: string; doc: unknown },
+    input: { title: string | null; intent: string; doc: unknown; board?: unknown },
     baseRevision: number,
   ): Promise<{ revision: number } | undefined> {
     const rows = await this.conn
       .update(cShots)
-      .set({ title: input.title, doc: input.doc, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
+      .set({ title: input.title, doc: input.doc, ...(input.board !== undefined ? { board: input.board } : {}), revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, baseRevision)))
       .returning({ revision: cShots.revision });
     return rows[0];
@@ -449,21 +449,21 @@ export class ProjectsRepository {
    * 锁住一条分镜行再读(操作服务、恢复到恢复点用;必须在事务里)。
    * idle = 距离上一次改动已经超过 30 分钟(按数据库时间算),这一次有改动时先留一个恢复点。
    */
-  async lockShotRow(projectId: string, slug: string): Promise<{ doc: unknown; revision: number; idle: boolean } | undefined> {
+  async lockShotRow(projectId: string, slug: string): Promise<{ doc: unknown; board: unknown; revision: number; idle: boolean } | undefined> {
     if (!this.inTransaction) throw new Error("lockShotRow 必须在事务里调用");
     const [row] = await this.conn
-      .select({ doc: cShots.doc, revision: cShots.revision, idle: sql<boolean>`${cShots.updatedAt} < now() - interval '30 minutes'` })
+      .select({ doc: cShots.doc, board: cShots.board, revision: cShots.revision, idle: sql<boolean>`${cShots.updatedAt} < now() - interval '30 minutes'` })
       .from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)))
       .for("update");
     return row;
   }
 
-  /** 写回整镜内容,版本号加一(调用方已经锁住这一行并核对过版本号);返回新的版本号 */
-  async writeShotContent(projectId: string, slug: string, shot: { title?: string }, revision: number): Promise<number> {
+  /** 写回整镜内容(剧本和画布板),版本号加一(调用方已经锁住这一行并核对过版本号);返回新的版本号 */
+  async writeShotContent(projectId: string, slug: string, content: { shot: { title?: string }; board: unknown }, revision: number): Promise<number> {
     const [row] = await this.conn
       .update(cShots)
-      .set({ title: shot.title ?? null, doc: shot, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
+      .set({ title: content.shot.title ?? null, doc: content.shot, board: content.board, revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, revision)))
       .returning({ revision: cShots.revision });
     if (!row) throw new Error(`分镜 ${slug} 的版本号在锁住之后变了`);
@@ -491,7 +491,7 @@ export class ProjectsRepository {
   async insertRestorePoint(
     projectId: string,
     slug: string,
-    input: { revision: number; content: unknown; reason: string; userId: string | null },
+    input: { revision: number; content: unknown; board: unknown; reason: string; userId: string | null },
   ): Promise<void> {
     await this.conn
       .delete(cShotRestorePoints)
@@ -501,6 +501,7 @@ export class ProjectsRepository {
       shotSlug: slug,
       revision: input.revision,
       content: input.content,
+      board: input.board,
       reason: input.reason,
       createdBy: input.userId,
     });
@@ -527,15 +528,15 @@ export class ProjectsRepository {
 
   async findRestorePoint(projectId: string, slug: string, pointId: string) {
     const [row] = await this.conn
-      .select({ id: cShotRestorePoints.id, revision: cShotRestorePoints.revision, content: cShotRestorePoints.content, reason: cShotRestorePoints.reason, createdAt: cShotRestorePoints.createdAt })
+      .select({ id: cShotRestorePoints.id, revision: cShotRestorePoints.revision, content: cShotRestorePoints.content, board: cShotRestorePoints.board, reason: cShotRestorePoints.reason, createdAt: cShotRestorePoints.createdAt })
       .from(cShotRestorePoints)
       .where(and(eq(cShotRestorePoints.projectId, projectId), eq(cShotRestorePoints.shotSlug, slug), eq(cShotRestorePoints.id, pointId), sql`${cShotRestorePoints.createdAt} >= now() - interval '30 days'`));
     return row;
   }
 
-  async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown; revision: number }[]> {
+  async listShotRows(projectId: string): Promise<{ id: string; title: string | null; doc: unknown; board: unknown; revision: number }[]> {
     const rows = await this.conn
-      .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc, revision: cShots.revision })
+      .select({ id: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board, revision: cShots.revision })
       .from(cShots)
       .where(eq(cShots.projectId, projectId))
       .orderBy(cShots.createdAt);

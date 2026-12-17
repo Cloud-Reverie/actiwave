@@ -59,8 +59,8 @@ import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type Locali
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
-import { applyShotOps, batchElsewhere, readShotContent } from "./shot-ops";
-import { jsonEqual, type OpOutcome } from "@actiwave/canvas-model";
+import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
+import { fitBoardToShot, jsonEqual, splitShotDoc, type OpOutcome } from "@actiwave/canvas-model";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 
@@ -692,11 +692,11 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotRow(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = this.readShot(slug, existing.doc);
+    const { shot, board } = splitShotDoc(readShotDoc(slug, existing));
     const codexRows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, codexRows);
     const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
-    return { shot, entities, revision: existing.revision };
+    return { shot, board, entities, revision: existing.revision };
   }
 
   /**
@@ -805,6 +805,7 @@ export class ProjectsService {
     const beat = this.locateBeat(shot, beatId, beatIndex);
     beat.videoprompt = videoprompt ?? undefined;
     Shot.parse(shot);
+    // 只改了提示词,拍没有增减,画布板不用动
     const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot }, baseRevision);
     if (!ok) this.editConflict((await this.repo.findShotRow(id, slug))!.revision);
     return { ok: true, revision: ok!.revision };
@@ -823,11 +824,11 @@ export class ProjectsService {
         if (seen.shotSlug !== slug) batchElsewhere();
         const now = await repo.findShotRow(id, slug);
         if (!now) throw new NotFoundException("分镜不存在(或不属于你)");
-        return { batchId: input.batchId, replayed: true, revision: now.revision, shot: readShotContent(slug, now.doc), outcomes: seen.outcomes as OpOutcome[] };
+        return { batchId: input.batchId, replayed: true, revision: now.revision, ...splitShotDoc(readShotDoc(slug, now)), outcomes: seen.outcomes as OpOutcome[] };
       }
       const r = await applyShotOps(repo, { projectId: id, slug, userId: user.id, ops: input.ops, restorePoint: "idle" });
       await repo.insertOpBatch(id, slug, input.batchId, user.id, r.outcomes);
-      return { batchId: input.batchId, replayed: false, revision: r.revision, shot: r.shot, outcomes: r.outcomes };
+      return { batchId: input.batchId, replayed: false, revision: r.revision, ...splitShotDoc(r.shot), outcomes: r.outcomes };
     });
   }
 
@@ -845,8 +846,8 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const point = await this.repo.findRestorePoint(id, slug, pointId);
     if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
-    const shot = readShotContent(slug, point.content);
-    return { id: point.id, createdAt: point.createdAt.toISOString(), reason: point.reason as RestorePointReason, revision: point.revision, title: shot.title ?? null, beats: shot.beats.length, lines: shot.beats.reduce((n, b) => n + b.dialogue.length, 0), shot };
+    const { shot, board } = splitShotDoc(readShotDoc(slug, { doc: point.content, board: point.board }));
+    return { id: point.id, createdAt: point.createdAt.toISOString(), reason: point.reason as RestorePointReason, revision: point.revision, title: shot.title ?? null, beats: shot.beats.length, lines: shot.beats.reduce((n, b) => n + b.dialogue.length, 0), shot, board };
   }
 
   /**
@@ -859,15 +860,16 @@ export class ProjectsService {
       if (!row) throw new NotFoundException("作品不存在(或不属于你)");
       const point = await repo.findRestorePoint(id, slug, pointId);
       if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
-      const target = readShotContent(slug, point.content);
+      const target = readShotDoc(slug, { doc: point.content, board: point.board });
       const locked = await repo.lockShotRow(id, slug);
       if (!locked) throw new NotFoundException("分镜不存在(或不属于你)");
-      const current = readShotContent(slug, locked.doc);
+      const current = readShotDoc(slug, locked);
       if (target.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === target.chapter)) delete target.chapter;
-      if (jsonEqual(target, current)) return { revision: locked.revision, shot: current };
-      await repo.insertRestorePoint(id, slug, { revision: locked.revision, content: current, reason: "restore", userId: user.id });
-      const revision = await repo.writeShotContent(id, slug, target, locked.revision);
-      return { revision, shot: target };
+      if (jsonEqual(target, current)) return { revision: locked.revision, ...splitShotDoc(current) };
+      const now = splitShotDoc(current);
+      await repo.insertRestorePoint(id, slug, { revision: locked.revision, content: now.shot, board: now.board, reason: "restore", userId: user.id });
+      const revision = await repo.writeShotContent(id, slug, splitShotDoc(target), locked.revision);
+      return { revision, ...splitShotDoc(target) };
     });
   }
 
@@ -881,9 +883,10 @@ export class ProjectsService {
     if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).updateShot(user, id, shotId, input));
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, shotId);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = this.readShot(shotId, existing);
+    const existingRow = await this.repo.findShotRow(id, shotId);
+    if (!existingRow) throw new NotFoundException("分镜不存在(或不属于你)");
+    const shot = this.readShot(shotId, existingRow.doc);
+    const boardBefore = readShotDoc(shotId, existingRow).board;
     if (input.title !== undefined) shot.title = input.title;
     if (input.intent !== undefined) shot.intent = input.intent;
     if (input.summary !== undefined) {
@@ -983,10 +986,13 @@ export class ProjectsService {
     if (choiceIssues.length > 0) {
       throw new BadRequestException(choiceIssues.map((iss) => iss.message).join(";"));
     }
+    // 旧的整镜保存接口(第 2B 期删除)可能删掉了拍:画布板跟着对齐(删掉的拍的连线、归属一起去掉)
+    const board = fitBoardToShot(boardBefore, shot);
     const ok = await this.repo.updateShot(id, shotId, {
       title: shot.title ?? null,
       intent: shot.intent,
       doc: shot,
+      ...(jsonEqual(board, boardBefore) ? {} : { board }),
     }, input.baseRevision);
     if (!ok) this.editConflict((await this.repo.findShotRow(id, shotId))!.revision);
     return { id: shotId, revision: ok!.revision, title: shot.title ?? null, intent: shot.intent, ...(shot.chapter ? { chapter: shot.chapter } : {}) };

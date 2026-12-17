@@ -37,7 +37,7 @@ const setBeat = (beat: string, field: string, old: unknown, value: unknown) => (
 
 const getShot = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator })).json();
 
-const addAsset = async (input: { project?: string; kind: "video" | "audio"; status?: "ready" | "pending"; adopted?: boolean }) => {
+const addAsset = async (input: { project?: string; kind: "video" | "audio" | "image"; status?: "ready" | "pending"; adopted?: boolean }) => {
   const [row] = await db
     .insert(cAssets)
     .values({ projectId: input.project ?? projectId, kind: input.kind, status: input.status ?? "ready", adopted: input.adopted ?? true, createdBy: creatorId, provenance: {} })
@@ -198,6 +198,57 @@ describe("分镜操作接口(ADR-080)", () => {
     expect(voice.json().outcomes).toEqual([{ status: "applied" }]);
   });
 
+  it("画布板(第 2A 期)和剧本一起保存:加图片节点并接首帧,同一个版本号;图要本作品已就绪的图片", async () => {
+    const before = await getShot();
+    expect(before.board).toEqual({ nodes: [], beats: [] });
+    const image = await addAsset({ kind: "image" });
+    const foreign = await addAsset({ project: otherProjectId, kind: "image" });
+    const pending = await addAsset({ kind: "image", status: "pending" });
+    const node = (id: string, assetId: string) => ({ op: "insert", list: { kind: "nodes" }, item: { id, kind: "image", asset: { assetId } }, after: null });
+    const res = await ops({
+      ops: [
+        node("n_foreign", foreign),
+        node("n_pending", pending),
+        node("n_ok", image),
+        { op: "set", target: { kind: "beatBoard", beat: "beat_a" }, field: "first", value: { node: "n_ok" } },
+        { op: "set", target: { kind: "beatBoard", beat: "beat_b" }, field: "last", value: { node: "n_ok" } },
+      ],
+    });
+    const outcomes = res.json().outcomes;
+    expect(outcomes[0]).toMatchObject({ status: "rejected", rule: "asset" });
+    expect(outcomes[0].message).toContain("图片节点");
+    expect(outcomes[1]).toMatchObject({ status: "rejected", rule: "asset" });
+    expect(outcomes[2]).toEqual({ status: "applied" });
+    expect(outcomes[3]).toEqual({ status: "applied" });
+    expect(outcomes[4]).toMatchObject({ status: "rejected", rule: "shape" });
+    expect(res.json().revision).toBe(before.revision + 1);
+    expect(res.json().board).toEqual({ nodes: [{ id: "n_ok", kind: "image", asset: { assetId: image } }], beats: [{ beatId: "beat_a", first: { node: "n_ok" } }] });
+    expect("board" in res.json().shot).toBe(false);
+    const [row] = await db.select({ doc: cShots.doc, board: cShots.board }).from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId)));
+    expect("board" in (row!.doc as object)).toBe(false);
+    expect((row!.board as { beats: unknown[] }).beats).toHaveLength(1);
+    expect((await getShot()).board.beats).toEqual([{ beatId: "beat_a", first: { node: "n_ok" } }]);
+  });
+
+  it("旧的整镜保存接口删掉了拍:画布板跟着对齐(第 2B 期删掉这个接口之前)", async () => {
+    const get = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${secondShotId}`, headers: creator })).json();
+    const start = await get();
+    const first = start.shot.beats[0];
+    const added = await ops({ ops: [{ op: "insert", list: { kind: "beats" }, item: { id: "deck_2", description: "浪打上来" }, after: first.id }] }, secondShotId);
+    expect(added.json().outcomes).toEqual([{ status: "applied" }]);
+    const wired = await ops({
+      ops: [
+        { op: "set", target: { kind: "beatBoard", beat: "deck_2" }, field: "first", value: { entity: "nobody" } },
+        { op: "set", target: { kind: "beatBoard", beat: first.id }, field: "first", value: { beatEnd: "deck_2" } },
+        { op: "insert", list: { kind: "nodes" }, item: { id: "n_ai", kind: "imageAi", owner: { beatId: "deck_2", when: "start" } }, after: null },
+      ],
+    }, secondShotId);
+    expect(wired.json().outcomes).toEqual([{ status: "applied" }, { status: "applied" }, { status: "applied" }]);
+    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${secondShotId}`, headers: creator, payload: { beats: [first] } }));
+    expect(save.statusCode).toBe(200);
+    expect((await get()).board).toEqual({ nodes: [{ id: "n_ai", kind: "imageAi" }], beats: [] });
+  });
+
   it("@ 引用对不上不拦保存,进问题清单", async () => {
     const res = await ops({ ops: [setBeat("beat_b", "description", "船长回头", "@不存在的人 回头")] });
     expect(res.json().outcomes).toEqual([{ status: "applied" }]);
@@ -243,6 +294,8 @@ describe("分镜恢复点(ADR-080)", () => {
     expect(restore.json().revision).toBe(before.revision + 1);
     expect(restore.json().shot.beats[1].description).toBe("@不存在的人 回头");
     expect((await getShot()).shot).toEqual(restore.json().shot);
+    expect((await getShot()).board).toEqual(restore.json().board);
+    expect(preview.json().board).toEqual(restore.json().board);
 
     const list = await points();
     expect(list.map((p) => p.reason)).toEqual(["restore", "idle"]);

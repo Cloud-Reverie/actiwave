@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { AssetRef, BeatInput, BeatVideoPrompt, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { AssetRef, BeatInput, BeatVideoPrompt, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotBoard, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 // 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
@@ -477,15 +477,17 @@ export const CodexEntityInfoSchema = z.object({
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 
-/** 分镜画布数据:全量 Shot(懒迁移后)+ 实体轻表(@ 解析与上方资产卡) */
+/** 分镜画布数据:剧本(Shot)+ 画布板(第 2A 期,和剧本同一个版本号)+ 实体轻表(@ 解析与上方资产卡) */
 export const ShotDetailSchema: z.ZodType<ShotDetail> = z.object({
   revision: BaseRevisionSchema,
   shot: ShotT,
+  board: ShotBoard,
   entities: z.array(CodexEntityInfoSchema),
 });
 export type ShotDetail = {
   revision: number;
   shot: z.infer<typeof ShotT>;
+  board: z.infer<typeof ShotBoard>;
   entities: CodexEntityInfo[];
 };
 
@@ -531,7 +533,7 @@ const OpOutcomeDocSchema = z.object({
 
 /**
  * 保存结果:outcomes 与 ops 一一对应(应用了 / 冲突带上现在的值 / 被拒绝带上规则);
- * revision 与 shot 是现在库里的最新内容,网页以它为基线,把还没发出的操作在上面重放。
+ * revision、shot 与 board 是现在库里的最新内容(剧本和画布板),网页以它为基线,把还没发出的操作在上面重放。
  * replayed = 这一批之前已经存过,这次是重发。
  */
 export const ShotOpsResultSchema = z.object({
@@ -539,6 +541,7 @@ export const ShotOpsResultSchema = z.object({
   replayed: z.boolean(),
   revision: BaseRevisionSchema,
   shot: ShotT,
+  board: ShotBoard,
   outcomes: z.array(OpOutcomeDocSchema),
 });
 export type ShotOpsResult = {
@@ -546,6 +549,7 @@ export type ShotOpsResult = {
   replayed: boolean;
   revision: number;
   shot: z.infer<typeof ShotT>;
+  board: z.infer<typeof ShotBoard>;
   outcomes: OpOutcome[];
 };
 
@@ -582,11 +586,11 @@ export type RestorePointSummary = z.infer<typeof RestorePointSummarySchema>;
 export const RestorePointListSchema = z.object({ items: z.array(RestorePointSummarySchema) });
 export type RestorePointList = z.infer<typeof RestorePointListSchema>;
 
-export const RestorePointDetailSchema = RestorePointSummarySchema.extend({ shot: ShotT });
-export type RestorePointDetail = RestorePointSummary & { shot: z.infer<typeof ShotT> };
+export const RestorePointDetailSchema = RestorePointSummarySchema.extend({ shot: ShotT, board: ShotBoard });
+export type RestorePointDetail = RestorePointSummary & { shot: z.infer<typeof ShotT>; board: z.infer<typeof ShotBoard> };
 
-export const ShotRestoreResultSchema = z.object({ revision: BaseRevisionSchema, shot: ShotT });
-export type ShotRestoreResult = { revision: number; shot: z.infer<typeof ShotT> };
+export const ShotRestoreResultSchema = z.object({ revision: BaseRevisionSchema, shot: ShotT, board: ShotBoard });
+export type ShotRestoreResult = { revision: number; shot: z.infer<typeof ShotT>; board: z.infer<typeof ShotBoard> };
 
 export const creatorShotRestorePointsEndpoint = defineEndpoint({
   method: "GET",

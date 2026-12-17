@@ -39,7 +39,10 @@ import { Beat, ChoiceCard, newContentId, reachableShots, type IdleClip, type Sho
 import {
   KINDS,
   deleteOp,
+  duplicateBeatOps,
   formatNodeRef,
+  joinShotDoc,
+  removeBeatOps,
   insertOp,
   moveToIndexOp,
   parseNodeRef,
@@ -52,6 +55,7 @@ import {
   type CanvasEdge,
   type NodeRef,
   type OpTarget,
+  type ShotDoc,
   type ShotOp,
 } from "@actiwave/canvas-model";
 import { DEFAULT_THEME } from "@actiwave/theme";
@@ -135,14 +139,14 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
 
   // ---------- 预览恢复点:画布换成那一版,只读 ----------
-  const [preview, setPreview] = useState<{ point: RestorePointSummary; shot: Shot } | null>(null);
+  const [preview, setPreview] = useState<{ point: RestorePointSummary; shot: ShotDoc } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const openPreview = useCallback(
     async (point: RestorePointSummary) => {
       setPreviewError(null);
       try {
         const detail = await api.creatorShotRestorePoint(projectId, shotId, point.id);
-        setPreview({ point, shot: detail.shot });
+        setPreview({ point, shot: joinShotDoc(detail.shot, detail.board) });
       } catch (err) {
         setPreviewError(err instanceof Error ? err.message : "读不到这个恢复点");
       }
@@ -363,6 +367,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         case "line": return `${beatLabel(t.beat)}的一句台词`;
         case "choice": return "选择卡";
         case "option": return "选择卡的一个选项";
+        case "node": return "画布上的一个图片节点";
+        case "beatBoard": return `${beatLabel(t.beat)}的画面输入`;
       }
     },
     [beatIndex],
@@ -408,13 +414,9 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           setNotice({ text: "这一拍后面接着选择卡：先把选择卡改接到别的拍，或者先删掉它" });
           return false;
         }
-        const idleOps = view.choices.map((c) => {
-          const clips = c.idle?.clips.filter((x) => !("beat" in x.src && x.src.beat === ref.id));
-          if (!c.idle || clips?.length === c.idle.clips.length) return undefined;
-          return setOp(view, { kind: "choice", choice: c.id }, "idle", clips && clips.length > 0 ? { clips } : undefined);
-        });
+        // 画布板上它的连线、用它末帧的线、待机画面里它的片段一起清掉;归属于它的 AI 图变成草稿
         const i = beatIndex(ref.id);
-        if (!apply([...idleOps, deleteOp(view, { kind: "beats" }, ref.id)])) return false;
+        if (!apply(removeBeatOps(view, ref.id))) return false;
         setNotice({ text: `已删除第 ${i + 1} 拍`, undo: true });
       } else if (ref.kind === "choice") {
         if (!apply([deleteOp(view, { kind: "choices" }, ref.id)])) return false;
@@ -442,7 +444,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         const beat = view.beats.find((b) => b.id === ref.id);
         if (!beat) return undefined;
         const copy = Beat.parse({ ...structuredClone(beat), id: newContentId("beat"), dialogue: beat.dialogue.map((l) => ({ ...structuredClone(l), id: newContentId("line") })) });
-        return apply([insertOp(view, { kind: "beats" }, copy, beat.id)]) ? { kind: "beat", id: copy.id } : undefined;
+        // 归属于这一拍的 AI 图片节点和它的画面输入一起复制
+        return apply(duplicateBeatOps(view, beat.id, copy, () => newContentId("node"))) ? { kind: "beat", id: copy.id } : undefined;
       }
       if (ref.kind === "choice") {
         const card = view.choices.find((c) => c.id === ref.id);

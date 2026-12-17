@@ -8,7 +8,7 @@
  */
 import { BadRequestException, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { and, eq, inArray } from "drizzle-orm";
-import { applyOp, jsonEqual, newAssetIds, shotAssetUses, type AssetUse, type OpOutcome, type ShotOp } from "@actiwave/canvas-model";
+import { applyOp, jsonEqual, newAssetIds, parseShotDoc, shotAssetUses, splitShotDoc, type AssetUse, type OpOutcome, type ShotDoc, type ShotOp } from "@actiwave/canvas-model";
 import { Shot } from "@actiwave/dsl";
 import { cAssets } from "@actiwave/db";
 import { readChapters } from "./chapters";
@@ -32,7 +32,8 @@ export interface ApplyShotOpsInput {
 
 export interface ApplyShotOpsResult {
   revision: number;
-  shot: Shot;
+  /** 剧本加画布板 */
+  shot: ShotDoc;
   outcomes: OpOutcome[];
   changed: boolean;
 }
@@ -47,15 +48,28 @@ export function readShotContent(slug: string, raw: unknown): Shot {
   throw new UnprocessableEntityException(`分镜「${slug}」的内容读不过校验(${at}),没有做任何改动;请联系管理员处理`);
 }
 
+/** 读剧本加画布板:任何一边读不过(或画布板引用了剧本里没有的拍)就整个拒绝,什么都不改 */
+export function readShotDoc(slug: string, raw: { doc: unknown; board: unknown }): ShotDoc {
+  const shot = readShotContent(slug, raw.doc);
+  const parsed = parseShotDoc({ ...shot, board: raw.board });
+  if (parsed.success) return parsed.data;
+  throw new UnprocessableEntityException(`分镜「${slug}」的画布板读不过校验(${parsed.path}:${parsed.message}),没有做任何改动;请联系管理员处理`);
+}
+
 type AssetRow = { id: string; kind: string; status: string; adopted: boolean };
 
-/** 素材在这个位置能不能用:拍的视频和待机片段要已就绪、已采纳的视频;配音要已就绪的音频;配乐要已就绪、已采纳的音频(早期作品有用视频封装音频的) */
-function usable(row: AssetRow | undefined, use: AssetUse): boolean {
+/**
+ * 素材在这个位置能不能用:拍的视频和待机片段要已就绪、已采纳的视频;配音要已就绪的音频;配乐要已就绪、已采纳的音频(早期作品有用视频封装音频的);
+ * 画布板上的图要已就绪的图片(上传的、AI 出的候选都算,挑中就是用它);画布板上的视频要已就绪的视频
+ */
+export function usable(row: AssetRow | undefined, use: AssetUse): boolean {
   if (!row || row.status !== "ready") return false;
   switch (use) {
     case "video": return row.kind === "video" && row.adopted;
     case "voice": return row.kind === "audio";
     case "bgm": return (row.kind === "audio" || row.kind === "video") && row.adopted;
+    case "image": return row.kind === "image";
+    case "boardVideo": return row.kind === "video";
   }
 }
 
@@ -63,6 +77,8 @@ const USE_LABEL: Record<AssetUse, string> = {
   video: "需要本作品已就绪、已采纳的视频",
   voice: "需要本作品已就绪的配音",
   bgm: "需要本作品已就绪、已采纳的音频",
+  image: "需要本作品已就绪的图片",
+  boardVideo: "需要本作品已就绪的视频",
 };
 
 export async function applyShotOps(repo: ProjectsRepository, input: ApplyShotOpsInput): Promise<ApplyShotOpsResult> {
@@ -70,7 +86,7 @@ export async function applyShotOps(repo: ProjectsRepository, input: ApplyShotOps
   const { projectId, slug, ops } = input;
   const row = await repo.lockShotRow(projectId, slug);
   if (!row) throw new NotFoundException("分镜不存在(或不属于你)");
-  const before = readShotContent(slug, row.doc);
+  const before = readShotDoc(slug, row);
 
   const project = await repo.findById(projectId);
   if (!project) throw new NotFoundException("作品不存在(或不属于你)");
@@ -111,14 +127,16 @@ export async function applyShotOps(repo: ProjectsRepository, input: ApplyShotOps
   }
 
   if (input.restorePoint === "assistant" || row.idle) {
+    const { shot, board } = splitShotDoc(before);
     await repo.insertRestorePoint(projectId, slug, {
       revision: row.revision,
-      content: before,
+      content: shot,
+      board,
       reason: input.restorePoint === "assistant" ? "assistant" : "idle",
       userId: input.userId,
     });
   }
-  const revision = await repo.writeShotContent(projectId, slug, current, row.revision);
+  const revision = await repo.writeShotContent(projectId, slug, splitShotDoc(current), row.revision);
   return { revision, shot: current, outcomes, changed: true };
 }
 

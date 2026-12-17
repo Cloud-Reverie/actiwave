@@ -1,4 +1,5 @@
 export * from "./json";
+export * from "./doc";
 export * from "./kinds";
 export * from "./fields";
 export * from "./ids";
@@ -6,6 +7,8 @@ export * from "./layers";
 export * from "./ports";
 export * from "./ops";
 export * from "./build";
+export * from "./board-ops";
+export * from "./board-auto";
 export * from "./validate";
 export * from "./project-shot";
 export * from "./assets";
