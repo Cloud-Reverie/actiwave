@@ -105,13 +105,15 @@ Project
 ```json
 { "format": "actiwave.script", "schemaVersion": 1,
   "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "codexLabels", "variables", "selection", "chapters" },
-  "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout", "backdrop" }], "shots": [Shot] }
+  "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout", "backdrop" }], "shots": [Shot],
+  "localizations": [...], "boards": [{ "shot", "board": ShotBoard }] }
 ```
 
 - 结构与上面各层一一对应，只有两处差别：
   - **实体引用写名称**：变量归属、条件与效果的 `entity`、选角卡的 `character` 写实体名；导入时按名称解析，也认文件里的实体 id。名称重复的实体，导出时退回写 id，导入时用名称引用会报歧义。
   - **id 可省**：实体、分镜、剧情流、拍、选择卡、选项缺 id 时导入自动生成（`ent_`、`shot_`、`line_` 等前缀加随机串）；文件内的互相引用按作者写的 id 解析。导出带全部 id，原样导入后 `@` 引用、跳转、锚点都不变。
 - **资产**只按 id 引用，不含文件。不属于目标作品的资产引用被去掉并返回警告（新建作品时全部去掉）。
+- **画布板**（分镜改版第 2A 期，ADR-080）：可选的 `boards` 段，每镜只带已连线的部分，不带每拍单独选的模型和分辨率；实体引用写名称。导入时整批替换各分镜的画布板，文件里没有这一段时清空；不属于目标作品的素材连同接它的线去掉；提示词指纹一律去掉。覆盖导入时同名分镜的版本号接着往上涨。
 - **校验**：先查格式头和 id，再逐项 zod 校验，最后 `validateProject`。任何一处错误整体不受理，400 的 `issues` 逐条给出文件位置（如 `shots[0].beats[1].shotSize`）。主题按 `ornamentIssue` 校验；画布排布格式不对只警告并忽略。
 - **接口**：`GET /api/creator/projects/:id/script`（`?version=` 导出已发布版本的源快照）、`POST /api/creator/projects/import`（新建）、`PUT /api/creator/projects/:id/script`（覆盖草稿，带 `baseRevision`；设定集、分镜、剧情流整体替换，替换前的剧情流记进历史版本，资产保留）。请求体受 Fastify 默认 1 MB 限制，两部示范作品的剧本约 30～40 KB。
 - 设定集与分镜按文件顺序写入（`createdAt` 逐条递增）；剧情流按 slug 排序读出。未导出的平台字段：生成设置（`gen_*`，当前无人使用）、画风参考图 `style_ref_asset_id`、可见性与发布状态。

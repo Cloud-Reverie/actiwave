@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   EntityCard,
   Graph,
   Shot,
+  ShotBoard,
   ProjectSelection,
+  boardForCopy,
+  boardImageRefs,
+  emptyBoard,
   exportScript,
+  wiredBoardOf,
   importScript,
   readLanguages,
+  type ScriptBoard,
   type ScriptFile,
   type ScriptIssue,
   type ScriptLocalization,
@@ -39,6 +45,7 @@ import { readRowVoice } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 import { readChapters } from "./chapters";
+import { imageUsable } from "../assets/usable-image";
 
 /** 导入时的画布排布:手写剧本可只给节点坐标,出发点偏好缺省为空 */
 const ImportLayout = GraphLayoutSchema.extend({ edgePrefs: GraphLayoutSchema.shape.edgePrefs.default({}) });
@@ -64,7 +71,8 @@ export class ScriptService {
       const parsed = EntityCard.safeParse(r.doc);
       return parsed.success ? [parsed.data] : [];
     });
-    const shots = (await this.projects.allShots(id)).map(({ revision: _revision, ...shot }) => shot);
+    const docs = await this.projects.allShotDocs(id);
+    const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
     const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
       const graph = Graph.safeParse(l.doc);
       if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
@@ -72,7 +80,20 @@ export class ScriptService {
       return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
     });
     const localizations = scriptLocalizations(await this.repo.listLocalizations(id));
-    return exportScript({ project: this.infoOf(row), codex, storylines, shots, localizations }, new Date().toISOString());
+    // 画布板:只带已连线的部分,图要能用(和发布进源快照同一条规则),不带每拍单独选的模型和分辨率
+    const refIds = [...new Set(docs.flatMap((d) => boardImageRefs(d.board).map((r) => r.assetId)))];
+    const rows = refIds.length
+      ? await this.repo.conn
+          .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+          .from(cAssets)
+          .where(and(eq(cAssets.projectId, id), inArray(cAssets.id, refIds)))
+      : [];
+    const usable = (ref: { assetId: string; variant?: string }) => {
+      const r = rows.find((x) => x.id === ref.assetId);
+      return Boolean(r && imageUsable(r, ref.variant));
+    };
+    const boards = nonEmptyBoards(docs.map((d) => ({ shot: d.id, board: boardForCopy(wiredBoardOf(d.board, usable)) })));
+    return exportScript({ project: this.infoOf(row), codex, storylines, shots, localizations, boards }, new Date().toISOString());
   }
 
   private async exportVersion(row: CProjectRow, version: number): Promise<ScriptFile> {
@@ -114,6 +135,8 @@ export class ScriptService {
         }),
         shots: source.shots.map((s) => parse<Shot>(Shot, s.doc, `分镜「${s.title ?? s.slug}」`)),
         localizations: scriptLocalizations(source.localizations ?? []),
+        // 快照里的画布板本来就只有已连线的部分
+        boards: nonEmptyBoards(source.shots.map((s) => ({ shot: s.slug, board: boardForCopy(parse<ShotBoard>(ShotBoard, s.board, `分镜「${s.title ?? s.slug}」的画布板`)) }))),
       },
       new Date().toISOString(),
     );
@@ -232,23 +255,29 @@ export class ScriptService {
         await tx.insert(cProjectHistory).values({ projectId: id, storylineSlug: line.storylineSlug, doc: { graph: line.doc }, source: "manual", createdBy: user.id });
       }
       // 导入前给每个分镜留一个恢复点(ADR-080);恢复点按 slug 认,不随旧分镜一起删掉
-      for (const shot of await repo.listShotRows(id)) {
+      const before = await repo.listShotRows(id);
+      for (const shot of before) {
         await repo.insertRestorePoint(id, shot.id, { revision: shot.revision, content: shot.doc, board: shot.board, reason: "import", userId: user.id });
       }
       await tx.delete(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, id));
       await tx.delete(cShots).where(eq(cShots.projectId, id));
       await tx.delete(cCodexEntities).where(eq(cCodexEntities.projectId, id));
-      await this.writeContent(tx, id, r);
+      // 同名分镜的版本号接着原来的往上涨,不回到 1(打开着的分镜页按版本号认得出内容换了)
+      await this.writeContent(tx, id, r, new Map(before.map((s) => [s.id, s.revision])));
       await writeLocalizations(tx, id, r.localizations, user.id);
       return { id, warnings: r.warnings };
     });
   }
 
-  /** 写设定集、分镜、剧情流;设定集与分镜的 createdAt 逐条递增,读回时保持文件里的顺序(剧情流按 slug 排) */
+  /**
+   * 写设定集、分镜(连画布板,文件里没有的镜是空画布板)、剧情流;设定集与分镜的 createdAt 逐条递增,
+   * 读回时保持文件里的顺序(剧情流按 slug 排)。revisions = 覆盖导入前各镜的版本号
+   */
   private async writeContent(
     tx: ProjectsRepository["conn"],
     projectId: string,
-    r: { project: { codex: EntityCard[]; shots: Shot[] }; storylines: ScriptStoryline[]; layouts: Array<unknown | null> },
+    r: { project: { codex: EntityCard[]; shots: Shot[] }; storylines: ScriptStoryline[]; layouts: Array<unknown | null>; boards: ScriptBoard[] },
+    revisions: ReadonlyMap<string, number> = new Map(),
   ) {
     const base = Date.now();
     let n = 0;
@@ -257,7 +286,8 @@ export class ScriptService {
       await tx.insert(cCodexEntities).values({ projectId, type: card.type, slug: card.id, name: card.name, doc: card, createdAt: at() });
     }
     for (const shot of r.project.shots) {
-      await tx.insert(cShots).values({ projectId, slug: shot.id, title: shot.title ?? null, doc: shot, createdAt: at() });
+      const board = r.boards.find((b) => b.shot === shot.id)?.board ?? emptyBoard();
+      await tx.insert(cShots).values({ projectId, slug: shot.id, title: shot.title ?? null, doc: shot, board, revision: (revisions.get(shot.id) ?? 0) + 1, createdAt: at() });
     }
     for (const [i, line] of r.storylines.entries()) {
       await tx.insert(cStoryboardMaps).values({
@@ -270,6 +300,11 @@ export class ScriptService {
       });
     }
   }
+}
+
+/** 只写有内容的画布板 */
+function nonEmptyBoards(list: ScriptBoard[]): ScriptBoard[] {
+  return list.filter((b) => b.board.nodes.length > 0 || b.board.beats.length > 0);
 }
 
 /** 语言设置只在有目标语言时写进文件 */

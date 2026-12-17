@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Project, readLanguages, remapL10nKey, validateProject } from '@actiwave/dsl';
+import { Project, boardForCopy, readLanguages, remapL10nKey, validateProject, withoutSourceHash } from '@actiwave/dsl';
 import { newId, PUBLICATION_SOURCE_FORMAT, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
-import { boardForCopy, parseShotDoc, splitShotDoc, withoutSourceHash } from '@actiwave/canvas-model';
+import { parseShotDoc, splitShotDoc } from '@actiwave/canvas-model';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';

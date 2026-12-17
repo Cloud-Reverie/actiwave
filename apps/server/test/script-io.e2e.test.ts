@@ -214,4 +214,55 @@ describe("剧本导入导出 e2e(ADR-059)", () => {
     expect(fresh.json().warnings.map((w: { path: string }) => w.path)).toContain("storylines[0].backdrop.landscape");
     expect((await playdata(fresh.json().id)).storylines[0]).not.toHaveProperty("backdrop");
   });
+
+  it("画布板(第 2A 期)随剧本往返:只带已连线的部分;覆盖导入换回、版本号接着涨;文件没有这一段时清空;新作品去掉素材并警告", async () => {
+    const boundary = "--script-board";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="frame.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const up = await app.inject({ method: "POST", url: `/api/creator/projects/${firstId}/assets/upload`, headers: { ...creator, "content-type": `multipart/form-data; boundary=${boundary}` }, payload: body });
+    expect(up.statusCode).toBe(201);
+    const assetId = up.json().files[0].assetId as string;
+    const shots = (await exportOf(firstId)).shots as Array<{ id: string; beats: Array<{ id: string }> }>;
+    const shot = shots[0]!, beat = shot.beats[0]!.id;
+    const wired = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${firstId}/shots/${shot.id}/ops`,
+      headers: creator,
+      payload: {
+        batchId: crypto.randomUUID(),
+        ops: [
+          { op: "insert", list: { kind: "nodes" }, item: { id: "node_frame", kind: "image", asset: { assetId } }, after: null },
+          { op: "insert", list: { kind: "nodes" }, item: { id: "node_draft", kind: "imageAi", at: { x: 1, y: 2 } }, after: "node_frame" },
+          { op: "set", target: { kind: "beatBoard", beat }, field: "first", value: { node: "node_frame" } },
+        ],
+      },
+    });
+    expect(wired.json().outcomes.map((o: { status: string }) => o.status)).toEqual(["applied", "applied", "applied"]);
+    const exported = await exportOf(firstId);
+    const expected = { shot: shot.id, board: { nodes: [{ id: "node_frame", kind: "image", asset: { assetId } }], beats: [{ beatId: beat, first: { node: "node_frame" } }] } };
+    expect(exported.boards).toEqual([expected]);
+
+    // 覆盖导入:画布板换成文件里的;版本号接着原来的往上涨
+    const boardOf = async (projectId: string, slug: string) => (await db.select().from(cShots).where(eq(cShots.projectId, projectId))).find((r) => r.slug === slug)!;
+    const before = await boardOf(firstId, shot.id);
+    let project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const again = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: exported, baseRevision: project.json().revision } });
+    expect(again.statusCode).toBe(200);
+    const after = await boardOf(firstId, shot.id);
+    expect(after.board).toEqual(expected.board);
+    expect(after.revision).toBe(before.revision + 1);
+
+    // 文件里没有画布板段落:清空
+    const { boards: _boards, ...withoutBoards } = exported;
+    project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const cleared = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: withoutBoards, baseRevision: project.json().revision } });
+    expect(cleared.statusCode).toBe(200);
+    expect((await boardOf(firstId, shot.id)).board).toEqual({ nodes: [], beats: [] });
+
+    // 导入成新作品:素材不在新作品里,节点连同连线去掉并警告
+    const fresh = await importNew(exported);
+    expect(fresh.statusCode).toBe(201);
+    expect(fresh.json().warnings.map((w: { path: string }) => w.path)).toContain("boards[0].board.nodes[0].asset");
+    expect((await boardOf(fresh.json().id, shot.id)).board).toEqual({ nodes: [], beats: [] });
+  });
 });
