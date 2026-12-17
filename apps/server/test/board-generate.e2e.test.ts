@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cCodexEntities } from "@actiwave/db";
+import { cAssets, cCodexEntities, cLlmModels } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { MockVideoGenerator, type VideoSubmitRequest } from "@actiwave/generation";
 import type { QueueAdapter } from "@actiwave/queue";
@@ -193,6 +193,35 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
     await ops([{ op: "insert", list: { kind: "nodes" }, item: { id: "node_free", kind: "imageAi" }, after: "node_ai" }]);
     const res = await nodeImage("node_free");
     expect(res.json()).toMatchObject({ status: "blocked", reason: expect.stringContaining("先写画面提示词") });
+  });
+
+  it("作品生成默认(第 2B 期):没单独选的拍用作品默认的模型和档;默认的模型停用后回退到后台的并提示;写入时校验", async () => {
+    const patch = async (genDefaults: unknown) => {
+      const detail = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: creator })).json();
+      return app.inject({ method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { baseRevision: detail.revision, genDefaults } });
+    };
+    expect((await patch({ videoModelId: randomUUID() })).statusCode).toBe(400);
+    const noTier = await patch({ videoModelId: hailuoId, resolution: "4k" });
+    expect(noTier.statusCode).toBe(400);
+    expect(noTier.json().message).toContain("没有 4k 这一档");
+    const ok = await patch({ videoModelId: hailuoId, resolution: "1080P" });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().genDefaults).toEqual({ videoModelId: hailuoId, resolution: "1080p" });
+
+    const go = await video("beat_g2", { answers: { noImage: "go" } });
+    expect(go.json(), go.body).toMatchObject({ status: "accepted" });
+    expect(await provenanceOf(go.json().assetIds[0])).toMatchObject({ modelId: hailuoId, resolution: "1080p", durationSec: 6 });
+
+    await db.update(cLlmModels).set({ enabled: false }).where(eq(cLlmModels.id, hailuoId));
+    try {
+      const back = await video("beat_g2", { answers: { noImage: "go" } });
+      expect(back.json(), back.body).toMatchObject({ status: "accepted" });
+      expect(back.json().notices).toContain("作品默认的视频模型「Hailuo 2.3」已经不能用,这次用后台默认的模型");
+      expect(await provenanceOf(back.json().assetIds[0])).toMatchObject({ modelId: mockVideoId });
+    } finally {
+      await db.update(cLlmModels).set({ enabled: true }).where(eq(cLlmModels.id, hailuoId));
+      expect((await patch({})).json().genDefaults).toEqual({});
+    }
   });
 
   it("agent:多张参考图一路传到提交给渠道的请求里", async () => {

@@ -64,6 +64,29 @@ export const CodexLabelsSchema: z.ZodType<PlayCodexLabels> = z
 /** 音色 id(ADR-058):带供应商前缀,如 minimax:female-shaonv;voice_id 可含空格与括号(官方系统音色如此命名) */
 export const VoiceIdSchema = z.string().regex(/^minimax:[\w ()\-.]{1,80}$/, "音色 id 格式应为 minimax:<voice_id>");
 
+/**
+ * 作品生成默认(分镜改版第 2B 期):一部作品定一次。没定的项用后台路由(视频模型 = video.beat 路由,
+ * 分辨率 = 模型的默认档);拍上单独选的(画布板 beats[].gen)优先。整体写入,{} = 全部用后台的。
+ */
+export const ProjectGenDefaultsSchema = z
+  .object({
+    videoModelId: z.uuid().optional(),
+    resolution: z.string().trim().min(1).max(16).optional(),
+  })
+  .strict();
+export type ProjectGenDefaults = z.infer<typeof ProjectGenDefaultsSchema>;
+
+/** 读库里的作品生成默认:逐项取认得的,认不出的项当没定(不因为一项坏了丢掉其余的) */
+export function readGenDefaults(raw: unknown): ProjectGenDefaults {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: ProjectGenDefaults = {};
+  const model = z.uuid().safeParse(o.videoModelId);
+  if (model.success) out.videoModelId = model.data;
+  const res = ProjectGenDefaultsSchema.shape.resolution.safeParse(o.resolution);
+  if (res.success && res.data) out.resolution = res.data;
+  return out;
+}
+
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
@@ -85,6 +108,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   chapters: z.array(Chapter).nullable().optional(),
   /** 语言设置(ADR-074):原文语言与加上的语言;存量响应可缺 = 只有中文原文 */
   languages: ProjectLanguages.optional(),
+  /** 作品生成默认(第 2B 期);存量响应可缺 = 全部用后台的 */
+  genDefaults: ProjectGenDefaultsSchema.optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -137,6 +162,8 @@ export const ProjectUpdateSchema = z
     chapters: z.array(Chapter).max(MAX_CHAPTERS, `最多 ${MAX_CHAPTERS} 章`).nullable().optional(),
     /** 语言设置(ADR-074):整体写入;去掉的语言译文保留(再加回来还在) */
     languages: ProjectLanguages.optional(),
+    /** 作品生成默认(第 2B 期):整体写入;视频模型要在可选列表里,分辨率要是那个模型有的档 */
+    genDefaults: ProjectGenDefaultsSchema.optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",

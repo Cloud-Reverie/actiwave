@@ -16,6 +16,7 @@ import {
   type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource,
 } from "@actiwave/db";
 import type { ProjectSummary, ProjectDetail, ProjectListQuery } from "@actiwave/api";
+import { readGenDefaults } from "@actiwave/api";
 import { readChapters } from "./chapters";
 import { readLanguages } from "@actiwave/dsl";
 
@@ -142,6 +143,7 @@ export class ProjectsRepository {
       narratorVoice: string | null;
       chapters: unknown;
       languages: unknown;
+      genDefaults: unknown;
     }>,
     baseRevision?: number,
   ): Promise<CProjectRow | undefined> {
@@ -671,5 +673,6 @@ function toProjectDetail(row: CProjectRow): ProjectDetail {
     narratorVoice: row.narratorVoice ?? null,
     chapters: readChapters(row.chapters),
     languages: readLanguages(row.languages),
+    genDefaults: readGenDefaults(row.genDefaults),
   };
 }

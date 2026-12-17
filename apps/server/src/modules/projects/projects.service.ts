@@ -1964,6 +1964,7 @@ export class ProjectsService {
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
     if (patch.languages !== undefined) fields.languages = await this.checkedLanguages(id, existing, patch.languages);
+    if (patch.genDefaults !== undefined) fields.genDefaults = await this.checkedGenDefaults(patch.genDefaults);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) await this.checkImageAsset(id, patch.coverAssetId, "封面");
       fields.coverAssetId = patch.coverAssetId;
@@ -1975,6 +1976,26 @@ export class ProjectsService {
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);
     return this.withCoverUrl(id, row!);
+  }
+
+  /**
+   * 作品生成默认(分镜改版第 2B 期):视频模型要在创作者可选的列表里(启用、能力表认识、配了价格);
+   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存。之后模型被停用时,读的时候回退并提示,这里不管。
+   */
+  private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
+    const { items } = await this.llm.listVideoModels();
+    const chosen = next.videoModelId ? items.find((m) => m.id === next.videoModelId) : undefined;
+    if (next.videoModelId && !chosen) throw new BadRequestException("genDefaults.videoModelId: 这个视频模型现在不能选(没启用、没配价格或分镜页还不认识)");
+    const out: NonNullable<ProjectUpdateInput["genDefaults"]> = { ...(chosen ? { videoModelId: chosen.id } : {}) };
+    if (next.resolution) {
+      const model = chosen ?? items.find((m) => m.isDefault);
+      if (!model) throw new BadRequestException("genDefaults.resolution: 后台还没有可用的视频模型,先不能定分辨率");
+      const caps = model.capabilities.resolutions;
+      const hit = caps.find((r) => r.toLowerCase() === next.resolution!.toLowerCase());
+      if (caps.length > 0 && !hit) throw new BadRequestException(`genDefaults.resolution: ${model.label} 没有 ${next.resolution} 这一档`);
+      out.resolution = hit ?? next.resolution;
+    }
+    return out;
   }
 
   /**

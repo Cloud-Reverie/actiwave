@@ -230,6 +230,11 @@ export const cProjects = pgTable("c_projects", {
    * null = 只有中文原文,存量零迁移
    */
   languages: jsonb("languages"),
+  /**
+   * 作品生成默认(分镜改版第 2B 期):@actiwave/api ProjectGenDefaults { videoModelId?, resolution?, promptModelId? },
+   * 一部作品定一次;拍上单独选的(画布板 beats[].gen)优先,都没定时用后台路由。读写经 readGenDefaults。
+   */
+  genDefaults: jsonb("gen_defaults").notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
