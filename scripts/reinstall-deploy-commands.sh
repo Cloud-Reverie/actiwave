@@ -34,7 +34,7 @@ REF=$(git -C "$ROOT" rev-parse FETCH_HEAD)
 for f in $FILES; do
   want=$(git -C "$ROOT" show "$REF:scripts/$f" | sha_of) || die "origin 上的 $BRANCH 里没有 scripts/$f"
   have=$(sha_of <"$ROOT/scripts/$f")
-  [[ "$want" == "$have" ]] || die "本地的 scripts/$f 和 origin 上的 $BRANCH(${REF:0:7})不一样:先 git checkout $BRANCH && git pull,再重试"
+  [[ "$want" == "$have" ]] || die "本地的 scripts/$f 和 origin 上的 $BRANCH(${REF:0:7})不一样(本地改过,或者不是最新):先 git stash 或丢掉改动,git checkout $BRANCH && git pull --ff-only,再重试"
   bash -n "$ROOT/scripts/$f"
 done
 echo "   要装的是 ${REF:0:7}($(git -C "$ROOT" log -1 --format=%s "$REF"))"
