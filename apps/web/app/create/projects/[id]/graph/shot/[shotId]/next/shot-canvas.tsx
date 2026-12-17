@@ -7,6 +7,8 @@
  * - 改动是带旧值的小操作,停手约 1 秒自动保存(use-shot-session.ts);⌘Z / ⇧⌘Z 撤销重做;
  * - 顶栏右侧是保存状态,点开是恢复点;开了多语言的作品,旁边是编辑语言切换,切到译文时结构不能改;
  * - 快捷键只在焦点位于画布或弹层里时起作用(焦点在 AI 小秘书面板里不响应),⌘J 留给小秘书。
+ * - 第 2A 期:画布板上的图片节点(画面带、草稿)、节拍的首帧尾帧参考三个口(按这一拍的模型亮灭,用不上的线标琥珀色)、
+ *   AI 图片节点自动接上的人物参考(虚线,可移除);从画面口拖到空白处或点口上的标签弹出「接入」菜单,图片文件可以直接拖到口上。
  * 和旧分镜页并存到第 2B 期的切换。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +25,7 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type FinalConnectionState,
   type Node,
   type NodeChange,
 } from "@xyflow/react";
@@ -33,12 +36,24 @@ import {
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
+  useCreatorVideoModels,
   type RestorePointSummary,
 } from "@actiwave/api/react";
-import { Beat, ChoiceCard, newContentId, reachableShots, type IdleClip, type Shot } from "@actiwave/dsl";
+import type { AssetFile } from "@actiwave/api";
+import { Beat, ChoiceCard, boardSrcKey, newContentId, reachableShots, type BoardNode, type BoardSrc, type IdleClip, type Shot } from "@actiwave/dsl";
 import {
   KINDS,
+  LAYERS,
+  addNodeOps,
+  beatModelOf,
+  beatPortStates,
+  connectImageOps,
+  creatableFrom,
   deleteOp,
+  disconnectImageOps,
+  nodeImagePromptOf,
+  removeAutoRefOps,
+  removeNodeOps,
   duplicateBeatOps,
   formatNodeRef,
   joinShotDoc,
@@ -52,9 +67,12 @@ import {
   shotEdgeRule,
   shotIssues,
   splitPortId,
+  type BeatPortsView,
   type CanvasEdge,
+  type ImagePortRef,
   type NodeRef,
   type OpTarget,
+  type PortModel,
   type ShotDoc,
   type ShotOp,
 } from "@actiwave/canvas-model";
@@ -69,6 +87,8 @@ import { useFormFactor } from "@/lib/form-factor";
 import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
 import { codexTypeLabel } from "../../../../codex/codex-parts";
+import { AssetPickerOverlay } from "../../../../codex/asset-picker";
+import { useAssetUploader } from "@/components/asset-upload";
 import { canvasSearch, readCanvasUrl, shotPageHref } from "./canvas-url";
 import { BEAT_STATUS_LABEL, staleVoices, useBeatMedia } from "./beat-media";
 import { editorOf, siblingsOf, nodeLabel, variableLabel, type ConnAdd } from "./connections";
@@ -76,7 +96,9 @@ import { EditModal, type EditModalProps } from "./edit-modal";
 import type { EditorEnv } from "./editor-kit";
 import { useVoiceJobs } from "./use-voice-jobs";
 import { layoutShot, readingOrder, type PlacedNode } from "./shot-layout";
-import { ShotNodeEnvContext, shotNodeTypes, type ShotNodeEnv } from "./shot-nodes";
+import { ShotNodeEnvContext, shotNodeTypes, type BeatImagePort, type BeatPortsData, type ShotNodeEnv } from "./shot-nodes";
+import { entityCardOf, entityHasImage, useBoardImages } from "./board-images";
+import { FloatMenu, type FloatItem } from "./float-menu";
 import { SaveStatusButton, restorePointsKey, RESTORE_REASON_LABEL, formatPointTime } from "./restore-panel";
 import { SelectionBar } from "./selection-bar";
 import { useShotSession, type Refusal } from "./use-shot-session";
@@ -99,7 +121,32 @@ function flowType(p: PlacedNode): keyof typeof shotNodeTypes {
     case "entry":
     case "exit": return "portal";
     case "reference": return "ref";
+    case "image":
+    case "draft": return "image";
   }
+}
+
+const IMAGE_PORTS: ReadonlySet<string> = new Set(["first", "last", "refs"]);
+const PORT_NAME: Record<BeatImagePort, string> = { first: "首帧", last: "尾帧", refs: "参考图" };
+
+/** 画布上的线落在哪个画面口(节拍的首帧尾帧参考图、AI 图的参考口);不是画面口返回 undefined */
+function imagePortOf(to: { node: NodeRef; port: string }): ImagePortRef | undefined {
+  if (to.node.kind === "beat" && IMAGE_PORTS.has(to.port)) return { beat: to.node.id, port: to.port as BeatImagePort };
+  if (to.node.kind === "image" && to.port === "refs") return { node: to.node.id, port: "refs" };
+  return undefined;
+}
+
+/** 端口亮灭 → 卡片上画的样子 */
+function portsData(v: BeatPortsView): BeatPortsData {
+  const one = (p: BeatPortsView["first"]) => ({
+    enabled: p.enabled,
+    ...(p.reason ? { reason: p.reason } : {}),
+    used: p.used,
+    limit: p.limit,
+    warn: Object.keys(p.unusable).length > 0,
+    idle: p.idle,
+  });
+  return { ...(v.model ? { modelLabel: v.model.label } : {}), first: one(v.first), last: one(v.last), refs: one(v.refs), ...(v.choose ? { choose: v.choose } : {}) };
 }
 
 /** 拖动、删除这类结构改动在这几种情况下不能做 */
@@ -176,7 +223,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const locked = lockReason !== null;
 
   // ---------- 画布内容 ----------
-  const codex = useMemo(() => s.entities.map((e) => ({ id: e.slug, name: e.name, type: e.type })), [s.entities]);
+  // 设定卡(带外观里的图:算自动接上的人物参考、设定图连线要用)
+  const codex = useMemo(() => s.entities.map(entityCardOf), [s.entities]);
   const variables = useMemo(() => project?.variables ?? [], [project]);
   const shotSummaries = useMemo(() => graphData?.shots ?? [], [graphData]);
   const graphsReady = lineGraphs.every((q) => q.data);
@@ -223,7 +271,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     if (!canvas || !shown) return [];
     const nameOf = (id: string) => codex.find((c) => c.id === id)?.name;
     // 实体变量显示人物名(顾晚秋.trust),不露设定集 id
-    const nodes = (showRefs ? canvas.nodes : canvas.nodes.filter((n) => n.band !== "reference")).map((n) =>
+    // 关掉引用层时,画面口上接着的设定图留着(那是生成时要送出去的图)
+    const nodes = (showRefs ? canvas.nodes : canvas.nodes.filter((n) => n.band !== "reference" || n.wired)).map((n) =>
       n.ref.kind === "variable" ? { ...n, label: variableLabel(n.ref.id, nameOf) } : n,
     );
     return layoutShot({
@@ -237,6 +286,23 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const order = useMemo(() => readingOrder(placed), [placed]);
 
   const media = useBeatMedia(projectId, shown);
+  const images = useBoardImages(projectId, shotId, shown, s.entities);
+  // 这一拍用的视频模型:拍上指定的,否则默认模型(第 2B 期加上作品默认);模型列表没读到时口都亮着
+  const videoModels = useCreatorVideoModels();
+  const portModels = useMemo<PortModel[]>(
+    () => (videoModels.data?.items ?? []).map((m) => ({ id: m.id, label: m.label, caps: m.capabilities })),
+    [videoModels.data],
+  );
+  const defaultModel = videoModels.data?.items.find((m) => m.isDefault)?.id;
+  const portViews = useMemo(() => {
+    const out = new Map<string, BeatPortsView>();
+    if (!shown) return out;
+    for (const b of shown.beats) {
+      const model = portModels.length > 0 ? beatModelOf(shown, b.id, portModels, defaultModel) : undefined;
+      out.set(b.id, beatPortStates(shown, b.id, model, portModels));
+    }
+    return out;
+  }, [shown, portModels, defaultModel]);
   const issues = useMemo(() => {
     if (!shown) return [];
     return shotIssues(shown, { codex, variables, shotIds: new Set(shotSummaries.map((x) => x.id)) });
@@ -374,6 +440,15 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     [beatIndex],
   );
 
+  /** 跟随剧本现拼提示词要用的:画风和设定 */
+  const promptCtx = useMemo(
+    () => ({
+      stylePrompt: project?.stylePrompt ?? "",
+      entities: s.entities.map((e) => ({ id: e.slug, name: e.name, type: e.type, profile: e.profile, ...(e.text ? { text: e.text } : {}), visual: { prompt: e.visualPrompt } })),
+    }),
+    [project?.stylePrompt, s.entities],
+  );
+
   const addBeat = useCallback(() => {
     if (!view) return;
     const beat = Beat.parse({ id: newContentId("beat") });
@@ -415,17 +490,26 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           return false;
         }
         // 画布板上它的连线、用它末帧的线、待机画面里它的片段一起清掉;归属于它的 AI 图变成草稿
+        // (提示词还在跟随剧本的,把当时拼出的文字固定成「自己写」)
         const i = beatIndex(ref.id);
-        if (!apply(removeBeatOps(view, ref.id))) return false;
+        const followText = (nodeId: string) => {
+          const node = view.board.nodes.find((n) => n.id === nodeId);
+          return node ? nodeImagePromptOf(view, node, promptCtx)?.text : undefined;
+        };
+        if (!apply(removeBeatOps(view, ref.id, { followText }))) return false;
         setNotice({ text: `已删除第 ${i + 1} 拍`, undo: true });
       } else if (ref.kind === "choice") {
         if (!apply([deleteOp(view, { kind: "choices" }, ref.id)])) return false;
         setNotice({ text: "已删除选择卡", undo: true });
+      } else if (ref.kind === "image") {
+        // 先断开所有接着它的线
+        if (!apply(removeNodeOps(view, ref.id))) return false;
+        setNotice({ text: "已删除图片节点", undo: true });
       } else return false;
       select(undefined);
       return true;
     },
-    [view, apply, beatIndex, select],
+    [view, apply, beatIndex, select, promptCtx],
   );
 
   const setDuration = useCallback(
@@ -515,9 +599,26 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         const op = setOp(view, { kind: "choice", choice: card.id }, "idle", { clips: [...clips, { src: { beat: from.ref.id } }] });
         return op ? [op] : [];
       }
+      const imagePort = imagePortOf({ node: to.ref, port: toPort });
+      if (imagePort) {
+        if ("beat" in imagePort) {
+          const pv = portViews.get(imagePort.beat)?.[imagePort.port];
+          if (pv && !pv.enabled) return pv.reason ?? "这个口现在不能接";
+        }
+        let src: BoardSrc | undefined;
+        if (from.ref.kind === "image") src = { node: from.ref.id };
+        else if (from.ref.kind === "entity") {
+          const e = s.entities.find((x) => x.slug === from.ref.id);
+          if (!e || !entityHasImage(e)) return "这个设定还没有图";
+          src = { entity: from.ref.id };
+        }
+        if (!src) return "这两个口不能连";
+        const ops = connectImageOps(view, imagePort, src);
+        return Array.isArray(ops) ? ops : ops.refused;
+      }
       return "这条线在这一期还不能连";
     },
-    [view, endOf],
+    [view, endOf, portViews, s.entities],
   );
   const onConnect = useCallback(
     (c: Connection) => {
@@ -529,10 +630,164 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   const isValidConnection = useCallback((c: Connection | Edge) => !locked && typeof connectOps(c) !== "string", [connectOps, locked]);
 
-  /** 能在画布上删的线:选项去向、待机画面;弹出时机不能删(选择卡总要接在一拍后面) */
+  // ---------- 图片节点:接入菜单、上传、素材库、设定图 ----------
+  /** 异步回来(上传完、选完图)时按最新的内容拼操作 */
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [portMenu, setPortMenu] = useState<{ at: { x: number; y: number }; port: ImagePortRef; mode: "main" | "entity" } | null>(null);
+  /** 从素材库选:接到哪个口(undefined = 放成草稿) */
+  const [picker, setPicker] = useState<{ port?: ImagePortRef } | null>(null);
+  /** 下一次上传完接到哪个口(null = 放成草稿) */
+  const uploadTarget = useRef<ImagePortRef | null>(null);
+  const addImage = useCallback(
+    (node: BoardNode, port?: ImagePortRef) => {
+      const cur = viewRef.current;
+      if (!cur) return;
+      const ops = addNodeOps(cur, node, port);
+      if (!Array.isArray(ops)) setNotice({ text: ops.refused });
+      else if (apply(ops)) select({ kind: "image", id: node.id });
+    },
+    [apply, select],
+  );
+  const addFile = useCallback(
+    (file: AssetFile, port?: ImagePortRef) =>
+      addImage({ id: newContentId("node"), kind: "image", asset: { assetId: file.assetId, ...(file.variant ? { variant: file.variant } : {}) } }, port),
+    [addImage],
+  );
+  const uploader = useAssetUploader({
+    projectId,
+    multiple: false,
+    onUploaded: (files) => {
+      const f = files[0];
+      if (f) addFile(f, uploadTarget.current ?? undefined);
+    },
+  });
+  const connectEntity = useCallback(
+    (port: ImagePortRef, entity: string) => {
+      const cur = viewRef.current;
+      if (!cur) return;
+      const ops = connectImageOps(cur, port, { entity });
+      if (!Array.isArray(ops)) setNotice({ text: ops.refused });
+      else apply(ops);
+    },
+    [apply],
+  );
+  /** 能从这个口新建图片节点吗(类型匹配、本层允许新建;灰掉的口不行) */
+  const canCreateAt = useCallback(
+    (port: ImagePortRef): boolean => {
+      if (locked) return false;
+      if ("beat" in port && portViews.get(port.beat)?.[port.port].enabled === false) return false;
+      const end = "beat" in port ? { kind: "beat" as const, port: port.port, dir: "in" as const } : { kind: "image" as const, port: "refs", dir: "in" as const };
+      return creatableFrom(end, LAYERS.shot.create).includes("image");
+    },
+    [locked, portViews],
+  );
+  const openPortMenu = useCallback(
+    (port: ImagePortRef, at: { x: number; y: number }) => {
+      if (canCreateAt(port)) setPortMenu({ at, port, mode: "main" });
+    },
+    [canCreateAt],
+  );
+  const portMenuItems = useMemo<FloatItem[]>(() => {
+    if (!portMenu || !view) return [];
+    const { port } = portMenu;
+    if (portMenu.mode === "entity") {
+      const list = s.entities.filter(entityHasImage);
+      if (list.length === 0) return [{ key: "none", label: "还没有带图的设定", note: "到人物与场景页给人物、场景加图", disabled: true, onSelect: () => {} }];
+      return list.map((e) => ({ key: e.slug, label: e.name, note: `${codexTypeLabel(e.type)}${e.media.anchor ? " · 定妆照" : ""}`, onSelect: () => connectEntity(port, e.slug) }));
+    }
+    const items: FloatItem[] = [
+      {
+        key: "upload",
+        label: "上传图片",
+        note: "传到素材库，再接到这里",
+        onSelect: () => {
+          uploadTarget.current = port;
+          uploader.open();
+        },
+      },
+      { key: "library", label: "从素材库选", onSelect: () => setPicker({ port }) },
+    ];
+    // 从首帧口新建的 AI 图归属这一拍的开始、从尾帧口新建的归属结束,提示词跟随剧本;从参考口新建的没有归属,提示词要自己写
+    if ("beat" in port && port.port !== "refs") {
+      const when = port.port === "last" ? "end" : "start";
+      items.push({
+        key: "ai",
+        label: port.port === "last" ? "AI 生成尾帧" : "AI 生成首帧",
+        note: "新建一个 AI 图片节点，提示词跟随这一拍",
+        onSelect: () => addImage({ id: newContentId("node"), kind: "imageAi", owner: { beatId: port.beat, when } }, port),
+      });
+    } else {
+      items.push({
+        key: "ai",
+        label: "AI 生成",
+        note: "新建一个 AI 图片节点，不跟随哪一拍，画面提示词自己写",
+        onSelect: () => addImage({ id: newContentId("node"), kind: "imageAi" }, port),
+      });
+    }
+    items.push({ key: "entity", label: "用设定图", note: "人物的定妆照、场景的定场图；换图后自动跟随", onSelect: () => setPortMenu({ ...portMenu, mode: "entity" }) });
+    return items;
+  }, [portMenu, view, s.entities, connectEntity, uploader, addImage]);
+  const portMenuTitle = !portMenu
+    ? ""
+    : portMenu.mode === "entity"
+      ? "用哪个设定的图"
+      : "beat" in portMenu.port
+        ? `接入第 ${beatIndex(portMenu.port.beat) + 1} 拍的${PORT_NAME[portMenu.port.port]}`
+        : "接入参考图";
+  /** 从画面口拖到空白处松手:弹出接入菜单 */
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+      if (state.isValid || state.toNode || !state.fromNode || state.fromHandle?.type !== "target" || !state.fromHandle.id) return;
+      const ref = parseNodeRef(state.fromNode.id);
+      const port = ref ? imagePortOf({ node: ref, port: state.fromHandle.id }) : undefined;
+      if (!port) return;
+      const pt = "changedTouches" in event ? event.changedTouches[0] : event;
+      if (pt) openPortMenu(port, { x: pt.clientX, y: pt.clientY });
+    },
+    [openPortMenu],
+  );
+  /** 把图片文件拖到节拍的画面口上:上传后建一个图片节点接上 */
+  const onPortFiles = useCallback(
+    (beatId: string, port: BeatImagePort, files: File[]) => {
+      const target: ImagePortRef = { beat: beatId, port };
+      if (!canCreateAt(target)) return;
+      uploadTarget.current = target;
+      uploader.send(files);
+    },
+    [canCreateAt, uploader],
+  );
+  const onPrefer = useCallback(
+    (beatId: string, prefer: "frames" | "refs") => {
+      if (!view) return;
+      apply([setOp(view, { kind: "beatBoard", beat: beatId }, "prefer", prefer)]);
+    },
+    [view, apply],
+  );
+
+  /**
+   * 能在画布上删的线:选项去向、待机画面、画面连线(断开;图片节点断完了就变成草稿,留在原地);
+   * 自动接上的人物参考(移除,之后不再自动接)。弹出时机不能删(选择卡总要接在一拍后面)。
+   */
   const edgeDeleteOps = useCallback(
     (e: CanvasEdge): Array<ShotOp | undefined> | null => {
-      if (!view || e.style !== "manual") return null;
+      if (!view) return null;
+      if (e.style === "auto") return e.to.node.kind === "image" ? removeAutoRefOps(view, e.to.node.id, codex) : null;
+      if (e.style !== "manual") return null;
+      const imagePort = imagePortOf(e.to);
+      if (imagePort && e.src) {
+        const ops: Array<ShotOp | undefined> = disconnectImageOps(view, imagePort, e.src);
+        // 这是这个图片节点最后一条往外的线:断开后它变成草稿,记下现在的位置,免得跳走
+        if ("node" in e.src) {
+          const key = formatNodeRef({ kind: "image", id: e.src.node });
+          const others = (canvas?.edges ?? []).filter((x) => x.id !== e.id && x.style === "manual" && formatNodeRef(x.from.node) === key);
+          const here = placedByKey.get(key);
+          if (others.length === 0 && here && here.node.band === "image") {
+            ops.push(setOp(view, { kind: "node", node: e.src.node }, "at", { x: here.x, y: here.y }));
+          }
+        }
+        return ops;
+      }
       const port = splitPortId(e.from.port);
       if (e.from.node.kind === "choice" && port.port === "option" && port.option) {
         return [setOp(view, { kind: "option", choice: e.from.node.id, option: port.option }, "goto", undefined)];
@@ -544,7 +799,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       }
       return null;
     },
-    [view],
+    [view, codex, canvas, placedByKey],
   );
 
   // ---------- React Flow 的节点与线 ----------
@@ -565,7 +820,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           measured: { width: p.w, height: p.h },
           style: { width: p.w, height: p.h },
           selected: sameNode(selected, ref),
-          draggable: !locked && ref.kind === "beat" && (shown?.beats.length ?? 0) > 1,
+          // 拖节拍重排;草稿图片节点拖到哪儿放哪儿;画面带里的图跟着所接的拍排,不能拖
+          draggable: !locked && ((ref.kind === "beat" && (shown?.beats.length ?? 0) > 1) || p.node.band === "draft"),
           connectable: !locked,
           ariaLabel: `${KINDS[ref.kind].label} · ${p.node.label}`,
         };
@@ -580,8 +836,22 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               media: media.get(ref.id),
               triggerUsed: shown.choices.some((c) => c.anchorBeat === ref.id),
               last: ref.id === lastBeatId,
+              ports: portsData(portViews.get(ref.id) ?? beatPortStates(shown, ref.id, undefined)),
             },
           };
+        }
+        if (ref.kind === "image" && shown) {
+          const node = shown.board.nodes.find((n) => n.id === ref.id);
+          const ai = node?.kind === "imageAi" ? images.aiNode(node.id) : undefined;
+          const url = node?.kind === "image" ? images.urlOfAsset(node.asset) : ai?.url;
+          return {
+            ...base,
+            data: { ref, kind: node?.kind === "imageAi" ? "imageAi" : "image", label: (node?.kind === "image" ? images.nameOfAsset(node.asset) : undefined) ?? p.node.label, ...(url ? { url } : {}), ...(ai ? { status: ai.status } : {}), draft: p.node.band === "draft" },
+          };
+        }
+        if (ref.kind === "entity") {
+          const e = s.entities.find((x) => x.slug === ref.id);
+          return { ...base, data: { ref, label: p.node.label, hasImage: e ? entityHasImage(e) : false } };
         }
         if (ref.kind === "choice" && shown) {
           const card = shown.choices.find((c) => c.id === ref.id)!;
@@ -595,7 +865,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         }
         return { ...base, data: { ref, label: p.node.label } };
       }),
-    [placed, drag, selected, locked, shown, media, lastBeatId, shotSummaries],
+    [placed, drag, selected, locked, shown, media, lastBeatId, shotSummaries, portViews, images, s.entities],
   );
   const edgeById = useMemo(() => new Map((canvas?.edges ?? []).map((e) => [e.id, e])), [canvas]);
   const flowEdges = useMemo<Edge[]>(() => {
@@ -611,6 +881,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const target = formatNodeRef(e.to.node);
       if (!placedByKey.has(source) || !placedByKey.has(target)) return [];
       const deletable = !locked && edgeDeleteOps(e) !== null;
+      // 画面连线:当前模型用不上的标琥珀色;二选一时没用的那一边变淡
+      const port = imagePortOf(e.to);
+      const pv = port && "beat" in port ? portViews.get(port.beat)?.[port.port] : undefined;
+      const warn = pv && e.src ? pv.unusable[boardSrcKey(e.src)] : undefined;
+      const idle = pv?.idle && !warn;
+      // 用不上的线只标琥珀色(说明在口的标签上,几条线挤在一起时字会叠);自动接上的人物参考标「自动」
+      const label = e.style === "auto" ? "自动" : undefined;
       return [
         {
           id: e.id,
@@ -618,16 +895,18 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           sourceHandle,
           target,
           targetHandle: e.to.port,
-          className: `shc-edge ${e.style}`,
+          className: `shc-edge ${e.style}${e.src ? " image" : ""}${warn ? " warn" : ""}${idle ? " idle" : ""}`,
           selectable: deletable,
           deletable,
           focusable: deletable,
           selected: selectedEdge === e.id,
           zIndex: e.style === "reference" ? 0 : 1,
+          ...(label ? { label, labelShowBg: false } : {}),
+          ...(warn ? { ariaLabel: warn } : {}),
         },
       ];
     });
-  }, [canvas, shown, lastBeatId, placedByKey, locked, edgeDeleteOps, selectedEdge]);
+  }, [canvas, shown, lastBeatId, placedByKey, locked, edgeDeleteOps, selectedEdge, portViews]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
@@ -641,7 +920,15 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     (_: unknown, node: Node) => {
       setDrag(null);
       const ref = parseNodeRef(node.id);
-      if (!view || ref?.kind !== "beat") return;
+      if (!view) return;
+      // 草稿:记下新位置
+      if (ref?.kind === "image") {
+        if (placedByKey.get(node.id)?.node.band === "draft") {
+          apply([setOp(view, { kind: "node", node: ref.id }, "at", { x: Math.round(node.position.x), y: Math.round(node.position.y) })], `node:${ref.id}/at`);
+        }
+        return;
+      }
+      if (ref?.kind !== "beat") return;
       const me = placedByKey.get(node.id);
       const center = node.position.x + (me?.w ?? 0) / 2;
       const others = placed.filter((p) => p.node.band === "axis" && p.key !== node.id);
@@ -670,7 +957,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         return;
       }
       if (typing || url.edit) return;
-      if (e.key === "Enter" && selected) {
+      if (e.key === "Enter" && selected && shown && editorOf(selected, shown.id)) {
         e.preventDefault();
         openEditor(selected);
       } else if (e.key === "Escape") {
@@ -686,7 +973,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           const edge = edgeById.get(selectedEdge);
           const ops = edge ? edgeDeleteOps(edge) : null;
           if (ops && apply(ops)) setSelectedEdge(null);
-        } else if (selected && (selected.kind === "beat" || selected.kind === "choice")) {
+        } else if (selected && (selected.kind === "beat" || selected.kind === "choice" || selected.kind === "image")) {
           e.preventDefault();
           if (confirmDelete) {
             deleteNode(selected);
@@ -695,7 +982,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         }
       }
     },
-    [locked, report, s, url.edit, selected, openEditor, selectedEdge, select, order, edgeById, edgeDeleteOps, apply, confirmDelete, deleteNode],
+    [locked, report, s, url.edit, selected, shown, openEditor, selectedEdge, select, order, edgeById, edgeDeleteOps, apply, confirmDelete, deleteNode],
   );
 
   // 只在焦点位于画布或弹层里(或者哪儿都没有)时响应;焦点在别的面板里(AI 小秘书)时不动
@@ -794,7 +1081,17 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   }
   if (!shown) return <Loading />;
 
-  const env: ShotNodeEnv = { locked, issues: issueNodes, onEnterShot: enterShot };
+  const env: ShotNodeEnv = {
+    locked,
+    issues: issueNodes,
+    onEnterShot: enterShot,
+    onPortMenu: (beatId, port, el) => {
+      const r = el.getBoundingClientRect();
+      openPortMenu({ beat: beatId, port }, { x: r.left, y: r.bottom + 6 });
+    },
+    onPortFiles,
+    onPrefer,
+  };
   const selectedPlaced = selected ? placedByKey.get(formatNodeRef(selected)) : undefined;
 
   let modal: React.ReactNode = null;
@@ -950,6 +1247,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 onNodesChange={onNodesChange}
                 onNodeDragStop={onNodeDragStop}
                 onConnect={onConnect}
+                onConnectEnd={onConnectEnd}
                 isValidConnection={isValidConnection}
                 onNodeClick={(ref) => {
                   setSelectedEdge(null);
@@ -958,7 +1256,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 }}
                 onNodeDoubleClick={(ref) => {
                   if (ref.kind === "shot") enterShot(ref.id);
-                  else openEditor(ref);
+                  else if (editorOf(ref, shown.id)) openEditor(ref);
                 }}
                 onEdgeClick={(id) => {
                   select(undefined);
@@ -990,6 +1288,30 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                           disabled: locked || !freeBeat,
                           onSelect: addChoice,
                         },
+                        {
+                          key: "image-upload",
+                          label: "图片 · 上传",
+                          note: "先放成草稿，再连到要用它的口",
+                          disabled: locked,
+                          onSelect: () => {
+                            uploadTarget.current = null;
+                            uploader.open();
+                          },
+                        },
+                        {
+                          key: "image-library",
+                          label: "图片 · 从素材库选",
+                          note: "先放成草稿，再连到要用它的口",
+                          disabled: locked,
+                          onSelect: () => setPicker({}),
+                        },
+                        {
+                          key: "image-ai",
+                          label: "图片 · AI 生成",
+                          note: "不跟随哪一拍，画面提示词自己写；从节拍的首帧口新建的才跟随那一拍",
+                          disabled: locked,
+                          onSelect: () => addImage({ id: newContentId("node"), kind: "imageAi" }),
+                        },
                       ]}
                     />
                     <IslandSep />
@@ -1013,14 +1335,24 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               onConfirmDelete={setConfirmDelete}
               onDelete={() => selected && deleteNode(selected)}
               onDuration={setDuration}
-              onEdit={() => selected && openEditor(selected)}
+              onEdit={selected && editorOf(selected, shown.id) ? () => openEditor(selected) : undefined}
               onEnterShot={enterShot}
               projectId={projectId}
               entityType={selected?.kind === "entity" ? codex.find((c) => c.id === selected.id)?.type : undefined}
             />
           )}
           {!selectedPlaced && !phone && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
-          {notice && !modal && (
+          {(uploader.uploading || uploader.error) && (
+            <div className="shc-toast" role="status">
+              <span>{uploader.uploading ? `图片上传中${uploader.progress ? ` ${Math.round(uploader.progress * 100)}%` : "…"}` : uploader.error}</span>
+              {uploader.error && (
+                <button type="button" className="shc-link-btn" aria-label="关闭提示" onClick={uploader.clearError}>
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+          {notice && !modal && !uploader.uploading && !uploader.error && (
             <div className="shc-toast" role="status">
               <span>{notice.text}</span>
               {notice.undo && (
@@ -1043,6 +1375,21 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         </div>
       </div>
       {modal}
+      {uploader.fileInput}
+      {portMenu && portMenuItems.length > 0 && <FloatMenu at={portMenu.at} title={portMenuTitle} items={portMenuItems} onClose={() => setPortMenu(null)} />}
+      {picker && (
+        <AssetPickerOverlay
+          projectId={projectId}
+          title={picker.port ? "选一张图接上" : "选一张图放到画布上"}
+          hint="点一张就用它。也可以把图片直接拖进来上传。"
+          onClose={() => setPicker(null)}
+          onPick={(file) => {
+            const port = picker.port;
+            setPicker(null);
+            addFile(file, port);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1057,6 +1404,7 @@ function FlowView({
   onNodesChange,
   onNodeDragStop,
   onConnect,
+  onConnectEnd,
   isValidConnection,
   onNodeClick,
   onNodeDoubleClick,
@@ -1074,6 +1422,7 @@ function FlowView({
   onNodesChange: (changes: NodeChange[]) => void;
   onNodeDragStop: (e: unknown, node: Node) => void;
   onConnect: (c: Connection) => void;
+  onConnectEnd: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
   isValidConnection: (c: Connection | Edge) => boolean;
   onNodeClick: (ref: NodeRef) => void;
   onNodeDoubleClick: (ref: NodeRef) => void;
@@ -1114,6 +1463,7 @@ function FlowView({
       onNodesChange={onNodesChange}
       onNodeDragStop={onNodeDragStop}
       onConnect={onConnect}
+      onConnectEnd={onConnectEnd}
       isValidConnection={isValidConnection}
       onNodeClick={(_, n) => {
         const ref = parseNodeRef(n.id);

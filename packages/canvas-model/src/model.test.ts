@@ -44,21 +44,24 @@ describe("各层配置", () => {
 });
 
 describe("端口与连线规则", () => {
-  it("类型相同、方向对、登记过的线才能连;后面几期的线首批不开放", () => {
+  it("类型相同、方向对、登记过的线才能连;还没开放的期次不能连", () => {
     expect(shotEdgeRule({ kind: "beat", port: "trigger" }, { kind: "choice", port: "trigger" })?.writes).toBe("剧本 choices[].anchorBeat");
     expect(shotEdgeRule({ kind: "choice", port: "option:o1" }, { kind: "shot", port: "in" })?.writes).toBe("剧本 options[].goto");
     expect(shotEdgeRule({ kind: "choice", port: "option" }, { kind: "shot", port: "in" })).toBeUndefined(); // 选项口要带选项 id
     expect(shotEdgeRule({ kind: "choice", port: "trigger" }, { kind: "beat", port: "trigger" })).toBeUndefined();
     expect(shotEdgeRule({ kind: "beat", port: "trigger" }, { kind: "shot", port: "in" })).toBeUndefined();
-    expect(shotEdgeRule({ kind: "image", port: "image" }, { kind: "beat", port: "first" })).toBeUndefined();
-    expect(shotEdgeRule({ kind: "image", port: "image" }, { kind: "beat", port: "first" }, { includeLater: true })?.phase).toBe("2A");
+    expect(shotEdgeRule({ kind: "image", port: "image" }, { kind: "beat", port: "first" })?.writes).toBe("画布板 beats[].first");
+    expect(shotEdgeRule({ kind: "entity", port: "portrait" }, { kind: "image", port: "refs" })?.phase).toBe("2A");
+    expect(shotEdgeRule({ kind: "beat", port: "lastFrame" }, { kind: "beat", port: "first" })).toBeUndefined(); // 接续在第 3 期
+    expect(shotEdgeRule({ kind: "beat", port: "lastFrame" }, { kind: "beat", port: "first" }, { includeLater: true })?.phase).toBe("3");
+    expect(shotEdgeRule({ kind: "sound", port: "sound" }, { kind: "beat", port: "sound" })).toBeUndefined();
     expect(portSpec("choice", "idle")?.capacity).toBe(4);
   });
 
   it("从端口拖出来新建:只列类型匹配、本层允许新建的节点", () => {
     expect(creatableFrom({ kind: "beat", port: "trigger", dir: "out" }, LAYERS.shot.create)).toEqual(["choice"]);
     expect(creatableFrom({ kind: "choice", port: "idle", dir: "in" }, LAYERS.shot.create)).toEqual(["beat", "video"]);
-    expect(creatableFrom({ kind: "beat", port: "first", dir: "in" }, LAYERS.shot.create)).toEqual([]);
+    expect(creatableFrom({ kind: "beat", port: "first", dir: "in" }, LAYERS.shot.create)).toEqual(["image"]);
     expect(creatableFrom({ kind: "beat", port: "first", dir: "in" }, LAYERS.shot.create, { includeLater: true })).toEqual(["image", "beat"]);
   });
 });

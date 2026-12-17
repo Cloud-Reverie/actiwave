@@ -1,13 +1,27 @@
 /**
- * 剧本 → 分镜层画布上的节点与连线(第 1 期:主轴、选择、入口出口、引用层;画布板的图片节点和自动连线在第 2A 期)。
- * 节点按带排布,打开即整齐:主轴(节拍从左到右)、交互与出口(主轴右侧)、入口(最左)、引用层(设定、变量)。
- * 连线不另存,这里从字段推出来;只读的线(入口、引用)标出来,画布上不能改。
+ * 剧本 + 画布板 → 分镜层画布上的节点与连线。
+ * 节点按带排布,打开即整齐:主轴(节拍从左到右)、交互与出口(主轴右侧)、入口(最左)、引用层(设定、变量)、
+ * 画面带(第 2A 期:接到各拍首帧、尾帧、参考口的图片节点,排在那一拍正上方;喂给它们的图跟着排)、
+ * 草稿(没接到任何一拍的图片节点,自己记位置)。
+ * 连线不另存,这里从字段推出来;只读的线(入口、引用)标出来,画布上不能改;自动连线(人物参考)是虚线,不存。
  * 入口线画到第一拍的 "entry"、引用线画到节拍的 "mention":这两个只是画线的落点,不是能连线的端口。
  */
-import { displayVar, extractMentions, varKeyOf, type EntityCard, type Shot, type Storyline, type VariableDecl } from "@actiwave/dsl";
+import {
+  displayVar,
+  extractMentions,
+  varKeyOf,
+  type BoardSrc,
+  type BoardXY,
+  type EntityCard,
+  type Shot,
+  type Storyline,
+  type VariableDecl,
+} from "@actiwave/dsl";
 import type { NodeRef } from "./ids";
+import type { ShotDoc } from "./doc";
+import { autoRefOf } from "./board-auto";
 
-export type CanvasBand = "axis" | "interaction" | "exit" | "entry" | "reference";
+export type CanvasBand = "axis" | "interaction" | "exit" | "entry" | "reference" | "image" | "draft";
 
 export interface CanvasNode {
   ref: NodeRef;
@@ -17,21 +31,33 @@ export interface CanvasNode {
   label: string;
   /** 只读:入口出口传送门、设定和变量的引用 */
   readonly: boolean;
+  /** 画面带:排在哪一拍上方、在那一拍的图里排第几 */
+  anchor?: { beat: string; rank: number };
+  /** 草稿:自己记的位置(没有就排在默认的草稿区) */
+  at?: BoardXY;
+  /** 引用层的设定:有画面连线从它出去(关掉引用层也要留着) */
+  wired?: boolean;
 }
 
 export interface CanvasEdge {
   id: string;
   from: { node: NodeRef; port: string };
   to: { node: NodeRef; port: string };
-  /** manual = 实线(存成字段);readonly = 入口(来自别的分镜);reference = 引用层的虚线;judgment = 剧情分支里的判定线(只在那一层改) */
-  style: "manual" | "readonly" | "reference" | "judgment";
+  /**
+   * manual = 实线(存成字段);readonly = 入口(来自别的分镜);reference = 引用层的虚线;judgment = 剧情分支里的判定线(只在那一层改);
+   * auto = 自动接上的人物参考(虚线标「自动」,不存,可以固定或移除)
+   */
+  style: "manual" | "readonly" | "reference" | "judgment" | "auto";
+  /** 画面连线的来源(断线、标琥珀色时用) */
+  src?: BoardSrc;
 }
 
 export interface ShotCanvasContext {
   /** 作品里所有分镜(入口要看别的分镜的选项去向;传送门要显示标题) */
   shots: ReadonlyArray<{ id: string; title?: string | null; choices?: ReadonlyArray<{ options: ReadonlyArray<{ goto?: string }> }> }>;
   storylines: ReadonlyArray<Pick<Storyline, "id" | "graph">>;
-  codex: ReadonlyArray<Pick<EntityCard, "id" | "name" | "type">>;
+  /** 给了 visual 的设定才算得出自动接上的人物参考 */
+  codex: ReadonlyArray<Pick<EntityCard, "id" | "name" | "type"> & { visual?: EntityCard["visual"] }>;
   variables: readonly VariableDecl[];
 }
 
@@ -42,7 +68,9 @@ export interface ShotCanvas {
 
 const ref = (kind: NodeRef["kind"], id: string): NodeRef => ({ kind, id });
 
-export function shotCanvas(shot: Shot, ctx: ShotCanvasContext): ShotCanvas {
+const PORT_RANK = { first: 0, last: 1, refs: 2 } as const;
+
+export function shotCanvas(shot: Shot | ShotDoc, ctx: ShotCanvasContext): ShotCanvas {
   const nodes: CanvasNode[] = [];
   const edges: CanvasEdge[] = [];
   const seen = new Set<string>();
@@ -125,10 +153,83 @@ export function shotCanvas(shot: Shot, ctx: ShotCanvasContext): ShotCanvas {
     edge({ from: { node: ref("shot", id), port: "out" }, to: { node: ref("beat", shot.beats[0]!.id), port: "entry" }, style: "readonly" });
   });
 
-  // 引用层:本镜 @ 到的设定、题卡人物、选项改动的变量和进入时效果
+  // 画面带和草稿:画布板上的图片节点。接到某一拍画面口上的排在那一拍上方(接了几拍的排在最前面那一拍),
+  // 喂给它们的图(接在 AI 图片节点参考口上的)跟着排在同一拍;其余是草稿
   const entityOf = new Map<string, Pick<EntityCard, "id" | "name" | "type">>();
   for (const c of ctx.codex) { entityOf.set(c.id, c); entityOf.set(c.name, c); }
   let refOrder = 0;
+  const wiredEntities: string[] = [];
+  const board = "board" in shot ? shot.board : undefined;
+  if (board && board.nodes.length + board.beats.length > 0) {
+    const imageNodes = board.nodes.filter((n) => n.kind !== "video");
+    const known = new Set(imageNodes.map((n) => n.id));
+    const anchorOf = new Map<string, { beat: string; rank: number }>();
+    const srcFrom = (src: BoardSrc): { node: NodeRef; port: string } | undefined => {
+      if ("node" in src) return known.has(src.node) ? { node: ref("image", src.node), port: "image" } : undefined;
+      if ("entity" in src) {
+        if (!entityOf.has(src.entity)) return undefined;
+        if (!wiredEntities.includes(src.entity)) wiredEntities.push(src.entity);
+        return { node: ref("entity", src.entity), port: "portrait" };
+      }
+      return undefined; // 上一拍末帧:第 3 期
+    };
+    const wire = (src: BoardSrc, to: { node: NodeRef; port: string }, style: CanvasEdge["style"] = "manual") => {
+      const from = srcFrom(src);
+      if (from) edge({ from, to, style, src });
+    };
+    // 各拍的首帧、尾帧、参考口
+    shot.beats.forEach((b, bi) => {
+      const entry = board.beats.find((x) => x.beatId === b.id);
+      if (!entry) return;
+      const to = (port: keyof typeof PORT_RANK) => ({ node: ref("beat", b.id), port });
+      const take = (src: BoardSrc, rank: number) => {
+        if ("node" in src && known.has(src.node) && !anchorOf.has(src.node)) anchorOf.set(src.node, { beat: b.id, rank: bi * 1000 + rank });
+      };
+      if (entry.first) { wire(entry.first, to("first")); take(entry.first, PORT_RANK.first); }
+      if (entry.last) { wire(entry.last, to("last")); take(entry.last, PORT_RANK.last); }
+      entry.refs?.forEach((r, i) => { wire(r, to("refs")); take(r, PORT_RANK.refs + i); });
+    });
+    // AI 图片节点的参考口(手动接的;没接的话自动接上的人物参考)
+    const codexWithVisual = ctx.codex.filter((c): c is typeof c & { visual: EntityCard["visual"] } => c.visual !== undefined);
+    for (const n of imageNodes) {
+      if (n.kind !== "imageAi") continue;
+      const to = { node: ref("image", n.id), port: "refs" };
+      for (const r of n.refs ?? []) wire(r, to);
+      if (codexWithVisual.length > 0) {
+        const auto = autoRefOf(shot as ShotDoc, n, codexWithVisual);
+        if (auto) wire(auto, to, "auto");
+      }
+    }
+    // 喂给已排进画面带的 AI 图片节点的图,跟着排在同一拍(一层层往上找,不绕圈)
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const n of imageNodes) {
+        const a = anchorOf.get(n.id);
+        if (!a || n.kind !== "imageAi") continue;
+        (n.refs ?? []).forEach((r, i) => {
+          if ("node" in r && known.has(r.node) && !anchorOf.has(r.node)) {
+            anchorOf.set(r.node, { beat: a.beat, rank: a.rank + 0.01 * (i + 1) });
+            changed = true;
+          }
+        });
+      }
+    }
+    const beatNo = new Map(shot.beats.map((b, i) => [b.id, i + 1]));
+    imageNodes.forEach((n, i) => {
+      const owner = n.kind === "imageAi" && n.owner && beatNo.has(n.owner.beatId) ? n.owner : undefined;
+      const label = n.kind === "imageAi"
+        ? owner ? `第 ${beatNo.get(owner.beatId)} 拍${owner.when === "end" ? "结束时" : "开始时"}` : "AI 图"
+        : "图片";
+      const anchor = anchorOf.get(n.id);
+      add(
+        anchor
+          ? { ref: ref("image", n.id), band: "image", order: anchor.rank, label, readonly: false, anchor }
+          : { ref: ref("image", n.id), band: "draft", order: i, label, readonly: false, ...(n.at ? { at: n.at } : {}) },
+      );
+    });
+  }
+
+  // 引用层:本镜 @ 到的设定、题卡人物、选项改动的变量和进入时效果;画面口上接着的设定图也在这一层
   const entityRef = (token: string, beatId: string): void => {
     const ent = entityOf.get(token);
     if (!ent) return;
@@ -144,6 +245,11 @@ export function shotCanvas(shot: Shot, ctx: ShotCanvasContext): ShotCanvas {
     }
     if (b.card) entityRef(b.card.entity, b.id);
   }
+  for (const id of wiredEntities) {
+    const ent = entityOf.get(id)!;
+    add({ ref: ref("entity", ent.id), band: "reference", order: refOrder++, label: ent.name, readonly: true });
+  }
+  for (const n of nodes) if (n.ref.kind === "entity" && wiredEntities.includes(n.ref.id)) n.wired = true;
   for (const e of shot.effects) {
     const id = varKeyOf(e.entity, e.key);
     if (!varsTouched.some((v) => v.id === id)) varsTouched.push({ id, label: displayVar(e.entity, e.key) });
