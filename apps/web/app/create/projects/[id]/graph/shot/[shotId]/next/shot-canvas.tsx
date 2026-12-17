@@ -9,6 +9,8 @@
  * - 快捷键只在焦点位于画布或弹层里时起作用(焦点在 AI 小秘书面板里不响应),⌘J 留给小秘书。
  * - 第 2A 期:画布板上的图片节点(画面带、草稿)、节拍的首帧尾帧参考三个口(按这一拍的模型亮灭,用不上的线标琥珀色)、
  *   AI 图片节点自动接上的人物参考(虚线,可移除);从画面口拖到空白处或点口上的标签弹出「接入」菜单,图片文件可以直接拖到口上。
+ * - 第 2B 期:节拍的「指定成片」口和视频节点(口上的由 Beat.video 画出,画布板上的是草稿);资产栏的视频拖到节拍卡上 = 设为指定成片,
+ *   拖到空白处 = 放一个草稿视频节点。
  * 和旧分镜页并存到第 2B 期的切换。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -40,11 +42,21 @@ import {
   type RestorePointSummary,
 } from "@actiwave/api/react";
 import type { AssetFile } from "@actiwave/api";
-import { Beat, ChoiceCard, boardSrcKey, newContentId, reachableShots, type BoardNode, type BoardSrc, type IdleClip, type Shot } from "@actiwave/dsl";
+import { Beat, ChoiceCard, boardSrcKey, newContentId, reachableShots, type AssetRef, type BoardNode, type BoardSrc, type IdleClip, type Shot } from "@actiwave/dsl";
 import {
   KINDS,
   LAYERS,
   addNodeOps,
+  addVideoDraftOps,
+  beatVideoState,
+  removeVideoNodeOps,
+  replaceVideoOps,
+  setBeatVideoOps,
+  unwireVideoOps,
+  wireVideoOps,
+  videoNodeAsset,
+  wiredVideoBeat,
+  wiredVideoNodeId,
   beatGenSettings,
   beatPortStates,
   beatVideoPromptOf,
@@ -93,11 +105,13 @@ import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
 import { codexTypeLabel } from "../../../../codex/codex-parts";
 import { AssetPickerOverlay } from "../../../../codex/asset-picker";
-import { useAssetUploader } from "@/components/asset-upload";
+import { VIDEO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
+import { pickAsset, usePickedAsset } from "@/lib/asset-drag";
 import { canvasSearch, readCanvasUrl, shotPageHref } from "./canvas-url";
 import { BEAT_STATUS_LABEL, staleVoices, useBeatMedia } from "./beat-media";
 import { editorOf, siblingsOf, nodeLabel, variableLabel, type ConnAdd } from "./connections";
-import { EditModal, type EditModalProps } from "./edit-modal";
+import { EditModal, type BeatVideoAction, type EditModalProps } from "./edit-modal";
+import { useBoardVideos } from "./board-videos";
 import type { EditorEnv } from "./editor-kit";
 import { useVoiceJobs } from "./use-voice-jobs";
 import { layoutShot, readingOrder, type PlacedNode } from "./shot-layout";
@@ -112,6 +126,8 @@ import { GenConfirm, modelsFitting } from "./gen-confirm";
 import { GenSettingsAside } from "./gen-settings";
 
 const REF_LAYER_KEY = (projectId: string) => `actiwave.shotCanvas.refs.${projectId}`;
+/** 资产栏拖出视频卡的类型名(ADR-051,lib/asset-drag.ts) */
+const VIDEO_DRAG_MIME = "application/x-actiwave-asset-video";
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** 选择卡和选项的新 id(EntityId:小写字母开头) */
@@ -123,6 +139,7 @@ function freshId(prefix: "ch" | "opt"): string {
 
 /** 节点种类 → React Flow 的卡片类型 */
 function flowType(p: PlacedNode): keyof typeof shotNodeTypes {
+  if (p.node.ref.kind === "video") return "video";
   switch (p.node.band) {
     case "axis": return "beat";
     case "interaction": return "choice";
@@ -295,6 +312,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
 
   const media = useBeatMedia(projectId, shown);
   const images = useBoardImages(projectId, shotId, shown, s.entities);
+  const videos = useBoardVideos(projectId);
   /** 文件图片节点在素材库里的名字(弹层标题、连接栏) */
   const imageName = useCallback(
     (nodeId: string) => {
@@ -526,6 +544,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         // 先断开所有接着它的线
         if (!apply(removeNodeOps(view, ref.id))) return false;
         setNotice({ text: "已删除图片节点", undo: true });
+      } else if (ref.kind === "video") {
+        // 口上的:删掉这一拍的指定成片(回到用生成的视频),不留草稿;草稿:删掉它
+        const beatId = wiredVideoBeat(ref.id);
+        if (!apply(removeVideoNodeOps(view, ref.id))) return false;
+        setNotice({ text: beatId !== undefined ? `已去掉第 ${beatIndex(beatId) + 1} 拍的指定成片，改播生成的视频` : "已删除视频节点", undo: true });
       } else return false;
       select(undefined);
       return true;
@@ -586,6 +609,16 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     [view, apply, jump],
   );
 
+  // ---------- 指定成片(第 2B 期) ----------
+  /** 口上那个视频节点在画布上的位置(换下来、拔下来的那段留在这里) */
+  const wiredAt = useCallback(
+    (beatId: string) => {
+      const p = placedByKey.get(formatNodeRef({ kind: "video", id: wiredVideoNodeId(beatId) }));
+      return p ? { x: p.x, y: p.y } : undefined;
+    },
+    [placedByKey],
+  );
+
   // ---------- 连线 ----------
   const endOf = useCallback(
     (nodeId: string | null | undefined, handle: string | null | undefined) => {
@@ -620,6 +653,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         const op = setOp(view, { kind: "choice", choice: card.id }, "idle", { clips: [...clips, { src: { beat: from.ref.id } }] });
         return op ? [op] : [];
       }
+      if (from.ref.kind === "video" && to.ref.kind === "beat" && toPort === "video") {
+        // 接到指定成片口:写 Beat.video;草稿接上就删掉它,口上原来那段换下来变成草稿留在原处
+        const ops = wireVideoOps(view, to.ref.id, from.ref.id, { newNodeId: () => newContentId("node"), replacedAt: wiredAt(to.ref.id) });
+        return Array.isArray(ops) ? ops : ops.refused;
+      }
       const imagePort = imagePortOf({ node: to.ref, port: toPort });
       if (imagePort) {
         if ("beat" in imagePort) {
@@ -639,7 +677,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       }
       return "这条线在这一期还不能连";
     },
-    [view, endOf, portViews, s.entities],
+    [view, endOf, portViews, s.entities, wiredAt],
   );
   const onConnect = useCallback(
     (c: Connection) => {
@@ -655,6 +693,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   /** 异步回来(上传完、选完图)时按最新的内容拼操作 */
   const viewRef = useRef(view);
   viewRef.current = view;
+  /** 「指定成片」口的四个操作(点口上的标签、从口拖到空白处) */
+  const [videoMenu, setVideoMenu] = useState<{ beat: string; at: { x: number; y: number } } | null>(null);
   const [portMenu, setPortMenu] = useState<{ at: { x: number; y: number }; port: ImagePortRef; mode: "main" | "entity" } | null>(null);
   /** 从素材库选:接到哪个口(undefined = 放成草稿);replace = 给这个文件图片节点换图 */
   const [picker, setPicker] = useState<{ port?: ImagePortRef; replace?: string } | null>(null);
@@ -788,12 +828,17 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
       if (state.isValid || state.toNode || !state.fromNode || state.fromHandle?.type !== "target" || !state.fromHandle.id) return;
       const ref = parseNodeRef(state.fromNode.id);
+      const pt = "changedTouches" in event ? event.changedTouches[0] : event;
+      // 从「指定成片」口拖到空白处:弹出它的四个操作
+      if (ref?.kind === "beat" && state.fromHandle.id === "video") {
+        if (pt && !locked) setVideoMenu({ beat: ref.id, at: { x: pt.clientX, y: pt.clientY } });
+        return;
+      }
       const port = ref ? imagePortOf({ node: ref, port: state.fromHandle.id }) : undefined;
       if (!port) return;
-      const pt = "changedTouches" in event ? event.changedTouches[0] : event;
       if (pt) openPortMenu(port, { x: pt.clientX, y: pt.clientY });
     },
-    [openPortMenu],
+    [openPortMenu, locked],
   );
   /** 把图片文件拖到节拍的画面口上:上传后建一个图片节点接上 */
   const onPortFiles = useCallback(
@@ -811,6 +856,77 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       apply([setOp(view, { kind: "beatBoard", beat: beatId }, "prefer", prefer)]);
     },
     [view, apply],
+  );
+
+  // ---------- 指定成片:四个操作、上传、素材库、资产栏 ----------
+  /** 从素材库选视频:给哪一拍(指定成片)、给哪个视频节点换文件(replace);都没有 = 放成草稿 */
+  const [videoPicker, setVideoPicker] = useState<{ beat?: string; replace?: string } | null>(null);
+  /** 下一次视频传完给哪一拍(null = 放成草稿) */
+  const videoTarget = useRef<string | null>(null);
+  /** 这一拍的指定成片改成:一段视频 / null = 不放视频 / undefined = 恢复用生成的视频 */
+  const setBeatVideo = useCallback(
+    (beatId: string, value: AssetRef | null | undefined) => {
+      const cur = viewRef.current;
+      if (!cur) return;
+      const ops = setBeatVideoOps(cur, beatId, value);
+      if (ops.length === 0 || !apply(ops)) return;
+      const no = beatIndex(beatId) + 1;
+      setNotice({ text: value ? `第 ${no} 拍改播这段视频` : value === null ? `第 ${no} 拍不放视频` : `第 ${no} 拍改播生成的视频`, undo: true });
+    },
+    [apply, beatIndex],
+  );
+  /** 放一个草稿视频节点(资产栏拖到空白处、添加菜单) */
+  const addVideoDraft = useCallback(
+    (asset: AssetRef, at?: { x: number; y: number }) => {
+      const cur = viewRef.current;
+      if (!cur) return;
+      const id = newContentId("node");
+      const ops = addVideoDraftOps(cur, id, asset, at);
+      if (!Array.isArray(ops)) setNotice({ text: ops.refused });
+      else if (apply(ops) && !url.edit) select({ kind: "video", id });
+    },
+    [apply, select, url.edit],
+  );
+  const assetOf = (f: AssetFile): AssetRef => ({ assetId: f.assetId, ...(f.variant ? { variant: f.variant } : {}) });
+  const videoUploader = useAssetUploader({
+    projectId,
+    accept: VIDEO_ACCEPT,
+    multiple: false,
+    onUploaded: (files) => {
+      const f = files[0];
+      if (!f) return;
+      const beat = videoTarget.current;
+      if (beat) setBeatVideo(beat, assetOf(f));
+      else addVideoDraft(assetOf(f));
+    },
+  });
+  const beatVideoAction = (beatId: string, action: BeatVideoAction) => {
+    if (locked) return setNotice({ text: lockReason ?? "现在不能改" });
+    if (action === "upload") {
+      videoTarget.current = beatId;
+      videoUploader.open();
+    } else if (action === "library") setVideoPicker({ beat: beatId });
+    else setBeatVideo(beatId, action === "none" ? null : undefined);
+  };
+  const videoMenuBeat = videoMenu ? view?.beats.find((b) => b.id === videoMenu.beat) : undefined;
+  const videoMenuState = videoMenuBeat ? beatVideoState(videoMenuBeat).kind : undefined;
+  const videoMenuItems: FloatItem[] = videoMenu && videoMenuBeat
+    ? [
+        { key: "upload", label: "上传视频", note: "MP4（H.264 编码），80MB 以内；传完就用它", onSelect: () => beatVideoAction(videoMenu.beat, "upload") },
+        { key: "library", label: "从素材库选", note: "上传过的、采纳过的视频", onSelect: () => beatVideoAction(videoMenu.beat, "library") },
+        { key: "none", label: "不放视频", disabled: videoMenuState === "none", onSelect: () => beatVideoAction(videoMenu.beat, "none") },
+        { key: "generated", label: "恢复用生成的视频", note: "播这一拍最新生成好的视频", disabled: videoMenuState === "generated", onSelect: () => beatVideoAction(videoMenu.beat, "generated") },
+      ]
+    : [];
+  /** 资产栏的视频拖到画布空白处(或拿起后点空白处):放成草稿 */
+  const pickedAsset = usePickedAsset();
+  const onPaneVideo = useCallback(
+    (file: AssetFile, at: { x: number; y: number }) => {
+      if (locked) return setNotice({ text: lockReason ?? "现在不能改" });
+      addVideoDraft(assetOf(file), at);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locked, lockReason, addVideoDraft],
   );
 
   // ---------- 生成:拍的视频、AI 图片节点的一轮候选 ----------
@@ -889,6 +1005,10 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         }
         return ops;
       }
+      if (e.from.node.kind === "video" && e.to.node.kind === "beat" && e.to.port === "video") {
+        // 拔下:回到用生成的视频,原处留一个草稿,视频不会从画布上消失
+        return unwireVideoOps(view, e.to.node.id, { newNodeId: () => newContentId("node"), at: wiredAt(e.to.node.id) });
+      }
       const port = splitPortId(e.from.port);
       if (e.from.node.kind === "choice" && port.port === "option" && port.option) {
         return [setOp(view, { kind: "option", choice: e.from.node.id, option: port.option }, "goto", undefined)];
@@ -900,7 +1020,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       }
       return null;
     },
-    [view, codex, canvas, placedByKey],
+    [view, codex, canvas, placedByKey, wiredAt],
   );
 
   // ---------- React Flow 的节点与线 ----------
@@ -950,6 +1070,12 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
             data: { ref, kind: node?.kind === "imageAi" ? "imageAi" : "image", label: (node?.kind === "image" ? images.nameOfAsset(node.asset) : undefined) ?? p.node.label, ...(url ? { url } : {}), ...(ai ? { status: ai.status } : {}), draft: p.node.band === "draft" },
           };
         }
+        if (ref.kind === "video" && shown) {
+          const asset = videoNodeAsset(shown, ref.id);
+          const url = asset ? videos.urlOf(asset) : undefined;
+          const name = asset ? videos.nameOf(asset) : undefined;
+          return { ...base, data: { ref, label: p.node.label, ...(name ? { name } : {}), ...(url ? { url } : {}), draft: p.node.band === "draft" } };
+        }
         if (ref.kind === "entity") {
           const e = s.entities.find((x) => x.slug === ref.id);
           return { ...base, data: { ref, label: p.node.label, hasImage: e ? entityHasImage(e) : false } };
@@ -966,7 +1092,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         }
         return { ...base, data: { ref, label: p.node.label } };
       }),
-    [placed, drag, selected, locked, shown, media, lastBeatId, shotSummaries, portViews, images, s.entities],
+    [placed, drag, selected, locked, shown, media, lastBeatId, shotSummaries, portViews, images, videos, s.entities],
   );
   const edgeById = useMemo(() => new Map((canvas?.edges ?? []).map((e) => [e.id, e])), [canvas]);
   const flowEdges = useMemo<Edge[]>(() => {
@@ -1023,7 +1149,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const ref = parseNodeRef(node.id);
       if (!view) return;
       // 草稿:记下新位置
-      if (ref?.kind === "image") {
+      if (ref?.kind === "image" || ref?.kind === "video") {
         if (placedByKey.get(node.id)?.node.band === "draft") {
           apply([setOp(view, { kind: "node", node: ref.id }, "at", { x: Math.round(node.position.x), y: Math.round(node.position.y) })], `node:${ref.id}/at`);
         }
@@ -1074,7 +1200,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           const edge = edgeById.get(selectedEdge);
           const ops = edge ? edgeDeleteOps(edge) : null;
           if (ops && apply(ops)) setSelectedEdge(null);
-        } else if (selected && (selected.kind === "beat" || selected.kind === "choice" || selected.kind === "image")) {
+        } else if (selected && (selected.kind === "beat" || selected.kind === "choice" || selected.kind === "image" || selected.kind === "video")) {
           e.preventDefault();
           if (confirmDelete) {
             deleteNode(selected);
@@ -1147,13 +1273,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       shots: shotSummaries,
       open: jump,
       media,
-      board: { images, codex, promptCtx, imageName, canAddImage },
+      board: { images, codex, promptCtx, imageName, canAddImage, videos },
       voice,
       storyline: ending.line,
       endingTargets: ending.targets,
       saved: s.status === "saved",
     };
-  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, voice, ending]);
+  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, ending]);
   /** 网址里的弹层还在不在(删掉了、分享的旧链接):不在就不开,并从网址里去掉 */
   const editExists = useMemo(() => {
     if (!editRef || !shown || !editorId) return false;
@@ -1193,6 +1319,16 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     onPortFiles,
     onPrefer,
+    onVideoMenu: (beatId, el) => {
+      const r = el.getBoundingClientRect();
+      setVideoMenu({ beat: beatId, at: { x: r.left, y: r.bottom + 6 } });
+    },
+    onVideoFiles: (beatId, files) => {
+      if (locked) return;
+      videoTarget.current = beatId;
+      videoUploader.send(files);
+    },
+    onVideoAsset: (beatId, file) => setBeatVideo(beatId, { assetId: file.assetId, ...(file.variant ? { variant: file.variant } : {}) }),
   };
   const selectedPlaced = selected ? placedByKey.get(formatNodeRef(selected)) : undefined;
 
@@ -1249,6 +1385,10 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       const file = node?.kind === "image" ? images.fileOf(node.asset) : undefined;
       meta = `${file ? (file.source === "ai" ? "AI 生成" : "上传") : "素材库里找不到这张图"} · ${wires > 0 ? `接在 ${wires} 个口上` : "草稿"}`;
       primary = { label: "替换文件", run: () => setPicker({ replace: editRef.id }), disabled: lockReason };
+    } else if (editorId === "video") {
+      const beatId = wiredVideoBeat(editRef.id);
+      meta = beatId !== undefined ? `第 ${beatIndex(beatId) + 1} 拍直接播它` : "草稿 · 还没指定给哪一拍";
+      primary = { label: "替换文件", run: () => setVideoPicker({ replace: editRef.id }), disabled: lockReason };
     } else if (editRef.kind === "choice") {
       const c = shown.choices.find((x) => x.id === editRef.id)!;
       meta = `接在第 ${beatIndex(c.anchorBeat) + 1} 拍后 · ${c.options.length} 个选项`;
@@ -1281,7 +1421,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         env={editorEnv}
         canvas={canvas}
         meta={meta}
-        crumb={crumbs.length ? nodeLabel(crumbs[crumbs.length - 1]!, shown, canvas, { entityName: editorEnv.entityName, imageName }) : null}
+        crumb={crumbs.length ? nodeLabel(crumbs[crumbs.length - 1]!, shown, canvas, { entityName: editorEnv.entityName, imageName, videoName: videos.nameOf }) : null}
         siblings={siblingsOf(editRef, shown, canvas)}
         editLang={editLang}
         saveStatus={s.status}
@@ -1309,12 +1449,15 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
             ? { label: editRef.kind === "beat" ? "删除这一拍" : "删除这张选择卡", disabled: removeBlock, run: () => void deleteNode(editRef) }
             : editRef.kind === "image"
               ? { label: "删除这个图片节点", disabled: lockReason, run: () => void deleteNode(editRef) }
-              : undefined,
+              : editRef.kind === "video"
+                ? { label: wiredVideoBeat(editRef.id) !== undefined ? "去掉这一拍的指定成片" : "删除这个视频节点", disabled: lockReason, run: () => void deleteNode(editRef) }
+                : undefined,
         }}
         onBack={back}
         onSwitch={(ref) => writeUrl({ edit: ref }, "replace")}
         onClose={closeEditor}
         onAdd={(add, opts) => (add.kind === "imagePort" ? opts.at && openPortMenu(add.port, opts.at) : onConnAdd(add, opts.shotId))}
+        onBeatVideo={beatVideoAction}
       />
     );
   }
@@ -1411,10 +1554,16 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                   select(undefined);
                   setSelectedEdge(id);
                 }}
-                onPaneClick={() => {
+                onPaneClick={(at) => {
                   setSelectedEdge(null);
                   select(undefined);
+                  // 拿起了资产栏的一段视频:点空白处放成草稿
+                  if (pickedAsset?.kind === "video") {
+                    pickAsset(null);
+                    onPaneVideo(pickedAsset, at);
+                  }
                 }}
+                onPaneVideo={onPaneVideo}
                 editIsland={
                   <Island className="isl-edit" role="toolbar" aria-label="编辑">
                     <IslandMenu
@@ -1453,6 +1602,13 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                           note: "先放成草稿，再连到要用它的口",
                           disabled: locked,
                           onSelect: () => setPicker({}),
+                        },
+                        {
+                          key: "video-library",
+                          label: "视频 · 从素材库选",
+                          note: "先放成草稿，再连到节拍的「指定成片」口；也可以把资产栏的视频直接拖到节拍卡上",
+                          disabled: locked,
+                          onSelect: () => setVideoPicker({}),
                         },
                         {
                           key: "image-ai",
@@ -1501,7 +1657,17 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               )}
             </div>
           )}
-          {notice && !modal && !uploader.uploading && !uploader.error && (
+          {(videoUploader.uploading || videoUploader.error) && (
+            <div className="shc-toast" role="status">
+              <span>{videoUploader.uploading ? `视频上传中${videoUploader.progress ? ` ${Math.round(videoUploader.progress * 100)}%` : "…"}` : videoUploader.error}</span>
+              {videoUploader.error && (
+                <button type="button" className="shc-link-btn" aria-label="关闭提示" onClick={videoUploader.clearError}>
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+          {notice && !modal && !uploader.uploading && !uploader.error && !videoUploader.uploading && !videoUploader.error && (
             <div className="shc-toast" role="status">
               <span>{notice.text}</span>
               {notice.undo && (
@@ -1525,6 +1691,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       </div>
       {modal}
       {uploader.fileInput}
+      {videoUploader.fileInput}
       {gen.ask && (() => {
         const { target, question } = gen.ask;
         const beatId = target.kind === "beat" ? target.beatId : undefined;
@@ -1549,6 +1716,32 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         );
       })()}
       {portMenu && portMenuItems.length > 0 && <FloatMenu at={portMenu.at} title={portMenuTitle} items={portMenuItems} onClose={() => setPortMenu(null)} />}
+      {videoMenu && videoMenuItems.length > 0 && (
+        <FloatMenu at={videoMenu.at} title={`第 ${beatIndex(videoMenu.beat) + 1} 拍的指定成片`} items={videoMenuItems} onClose={() => setVideoMenu(null)} />
+      )}
+      {videoPicker && (
+        <AssetPickerOverlay
+          projectId={projectId}
+          kind="video"
+          title={videoPicker.replace ? "换一段视频" : videoPicker.beat ? `选一段视频给第 ${beatIndex(videoPicker.beat) + 1} 拍` : "选一段视频放到画布上"}
+          hint={
+            videoPicker.replace
+              ? "点一段就换成它。也可以把 MP4 直接拖进来上传。"
+              : videoPicker.beat
+                ? "点一段，这一拍就直接播它。想用之前某一轮生成的，先在任务队列采纳它。也可以把 MP4 直接拖进来上传。"
+                : "点一段就放成草稿。也可以把 MP4 直接拖进来上传。"
+          }
+          onClose={() => setVideoPicker(null)}
+          onPick={(file) => {
+            const { beat, replace } = videoPicker;
+            setVideoPicker(null);
+            const cur = viewRef.current;
+            if (replace && cur) apply(replaceVideoOps(cur, replace, assetOf(file)));
+            else if (beat) setBeatVideo(beat, assetOf(file));
+            else addVideoDraft(assetOf(file));
+          }}
+        />
+      )}
       {picker && (
         <AssetPickerOverlay
           projectId={projectId}
@@ -1583,6 +1776,7 @@ function FlowView({
   onNodeDoubleClick,
   onEdgeClick,
   onPaneClick,
+  onPaneVideo,
   editIsland,
   viewExtras,
 }: {
@@ -1600,11 +1794,14 @@ function FlowView({
   onNodeClick: (ref: NodeRef) => void;
   onNodeDoubleClick: (ref: NodeRef) => void;
   onEdgeClick: (id: string) => void;
-  onPaneClick: () => void;
+  /** at = 点的位置(画布坐标) */
+  onPaneClick: (at: { x: number; y: number }) => void;
+  /** 资产栏的视频拖到空白处松手(画布坐标) */
+  onPaneVideo: (file: AssetFile, at: { x: number; y: number }) => void;
   editIsland: React.ReactNode;
   viewExtras: React.ReactNode;
 }) {
-  const { fitView, getNode, setCenter, getZoom } = useReactFlow();
+  const { fitView, getNode, setCenter, getZoom, screenToFlowPosition } = useReactFlow();
   const measured = useNodesInitialized();
   const [minimap, setMinimap] = useState(false);
   const fit = useCallback(() => void fitView({ padding: 0.18, duration: 280, maxZoom: 1 }), [fitView]);
@@ -1647,7 +1844,24 @@ function FlowView({
         if (ref) onNodeDoubleClick(ref);
       }}
       onEdgeClick={(_, e) => onEdgeClick(e.id)}
-      onPaneClick={onPaneClick}
+      onPaneClick={(e) => onPaneClick(screenToFlowPosition({ x: e.clientX, y: e.clientY }))}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(VIDEO_DRAG_MIME)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(e) => {
+        // 落在节拍卡上的由节拍卡接(设为指定成片),这里只接空白处
+        if (e.defaultPrevented || !e.dataTransfer.types.includes(VIDEO_DRAG_MIME)) return;
+        e.preventDefault();
+        try {
+          const file = JSON.parse(e.dataTransfer.getData(VIDEO_DRAG_MIME)) as AssetFile;
+          const at = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          onPaneVideo(file, { x: at.x - 80, y: at.y - 61 });
+        } catch {
+          // 不是本应用拖出的同名类型
+        }
+      }}
       deleteKeyCode={null}
       selectionKeyCode={null}
       multiSelectionKeyCode={null}

@@ -52,6 +52,12 @@ export type GenPrompt = z.infer<typeof GenPrompt>;
 export const BoardNodeId = ContentId;
 
 /**
+ * 画布按剧本画出的节点(接在拍「指定成片」口上的视频,第 2B 期)用这个前缀加拍 id 当 id,
+ * 画布板上的节点 id 不能以它开头,两边不会撞
+ */
+export const DERIVED_NODE_ID_PREFIX = "@";
+
+/**
  * 接到口上的图从哪来:画布板上的图片节点;设定的定妆照或定场图(换图后自动跟随,slot 缺省 = 定妆照,
  * 没有定妆照取第一张主图);上一拍视频的末帧(第 3 期)。
  */
@@ -157,7 +163,7 @@ export function boardSrcKey(src: BoardSrc): string {
 }
 
 /**
- * 画布板自己的引用完整性(和剧本放在一起才查得了):每拍最多一条、拍要在、节点 id 不重复、
+ * 画布板自己的引用完整性(和剧本放在一起才查得了):每拍最多一条、拍要在、节点 id 不重复(也不能占画布推出来的 id)、
  * 来源里的节点要在并且是图、尾帧要先有首帧、归属的拍要在、节点不能参考自己。
  * 设定、素材后来失效不算在这里(进问题清单,不让整镜读不过)。
  */
@@ -169,6 +175,7 @@ export function boardIntegrityIssues(
   const nodes = new Map<string, BoardNode>();
   board.nodes.forEach((n, i) => {
     if (nodes.has(n.id)) issues.push({ path: ["nodes", i, "id"], message: `节点 id "${n.id}" 重复` });
+    if (n.id.startsWith(DERIVED_NODE_ID_PREFIX)) issues.push({ path: ["nodes", i, "id"], message: `节点 id 不能以 "${DERIVED_NODE_ID_PREFIX}" 开头` });
     nodes.set(n.id, n);
   });
   const srcIssue = (src: BoardSrc, path: Array<string | number>, self?: string) => {

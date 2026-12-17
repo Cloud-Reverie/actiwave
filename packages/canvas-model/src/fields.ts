@@ -49,7 +49,7 @@ export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
     { field: "description", label: "情节", zone: "high", prompt: true },
     { field: "sfx", label: "音效", zone: "high", prompt: true },
     { field: "videoprompt", label: "视频提示词", zone: "high" },
-    { field: "video", label: "指定视频", zone: "wire" },
+    { field: "video", label: "指定成片", zone: "wire" },
   ],
   line: [
     { field: "speaker", label: "说话人", zone: "high", prompt: true },

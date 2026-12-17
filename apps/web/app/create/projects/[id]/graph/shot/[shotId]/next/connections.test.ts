@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Shot } from "@actiwave/dsl";
-import { shotCanvas, type ShotDoc } from "@actiwave/canvas-model";
+import { joinShotDoc, shotCanvas, type ShotDoc } from "@actiwave/canvas-model";
 import { connectionsOf, editorOf, nodeLabel, siblingsOf } from "./connections";
 
 const shot = Shot.parse({
@@ -147,5 +147,33 @@ describe("editorOf / siblingsOf / nodeLabel", () => {
     expect(nodeLabel({ kind: "beat", id: "b2" }, shot, canvas)).toBe("第 2 拍");
     expect(nodeLabel({ kind: "choice", id: "ch_a" }, shot, canvas)).toBe("选择 · 要不要跟上去？");
     expect(nodeLabel({ kind: "shot", id: "s1" }, shot, canvas)).toBe("本镜");
+  });
+});
+
+describe("指定成片(第 2B 期)", () => {
+  const doc = joinShotDoc(
+    Shot.parse({ id: "s1", beats: [{ id: "b1", video: { assetId: "v1" } }, { id: "b2", video: null }, { id: "b3" }] }),
+    { nodes: [{ id: "n_v", kind: "video", asset: { assetId: "v2" }, at: { x: 0, y: 0 } }], beats: [] },
+  );
+  const c = shotCanvas(doc, { shots: [{ id: "s1" }], storylines: [], codex: [], variables: [] });
+  const names = { videoName: (r: { assetId: string }) => (r.assetId === "v1" ? "雨夜.mp4" : r.assetId === "v2" ? "备用.mp4" : undefined) };
+
+  it("节拍的「指定成片」一组写出现在的状态,接着的视频能跳过去", () => {
+    const g = (beat: string) => connectionsOf({ kind: "beat", id: beat }, doc, c, names).find((x) => x.key === "video")!;
+    expect(g("b1").rows.map((r) => [r.text, r.target])).toEqual([["雨夜.mp4", { kind: "video", id: "@b1" }]]);
+    expect(g("b1").video).toEqual({ beat: "b1", state: "asset" });
+    expect([g("b2").empty, g("b2").video?.state]).toEqual(["不放视频", "none"]);
+    expect(g("b3").video?.state).toBe("generated");
+  });
+
+  it("视频节点:编辑器、称呼、接到哪一拍、← → 口上的在前", () => {
+    expect(editorOf({ kind: "video", id: "@b1" }, doc)).toBe("video");
+    expect(editorOf({ kind: "video", id: "n_v" }, doc)).toBe("video");
+    expect(editorOf({ kind: "video", id: "@b3" }, doc)).toBeNull();
+    expect(nodeLabel({ kind: "video", id: "@b1" }, doc, c, names)).toBe("第 1 拍 · 指定成片");
+    expect(nodeLabel({ kind: "video", id: "n_v" }, doc, c, names)).toBe("备用.mp4");
+    expect(connectionsOf({ kind: "video", id: "@b1" }, doc, c, names)[0]!.rows.map((r) => [r.text, r.note])).toEqual([["第 1 拍", "指定成片"]]);
+    expect(connectionsOf({ kind: "video", id: "n_v" }, doc, c, names)[0]!.rows).toEqual([]);
+    expect(siblingsOf({ kind: "video", id: "n_v" }, doc, c).map((r) => r.id)).toEqual(["@b1", "n_v"]);
   });
 });

@@ -382,6 +382,32 @@
   display: block;
   pointer-events: none;
 }
+.shc-image-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+/* 视频节点(指定成片,第 2B 期):左上角一个播放标记,顶边是叙事色 */
+.shc-video {
+  border-top-color: var(--shc-narrative);
+}
+.shc-video .shc-image-foot small {
+  color: var(--shc-narrative);
+}
+.shc-video-mark {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg-island) 85%, transparent);
+  color: var(--ink);
+  font-size: 9px;
+  line-height: 16px;
+  pointer-events: none;
+}
 .shc-image-thumb .shc-chip {
   position: absolute;
   left: 6px;
@@ -478,6 +504,28 @@
 }
 .shc-port-tag.idle {
   opacity: 0.6;
+}
+/* 「指定成片」口:接着视频时实色,不放视频时划掉 */
+.shc-port-tag.video {
+  border-color: color-mix(in srgb, var(--shc-narrative) 40%, var(--line));
+}
+.shc-port-tag.video.asset {
+  border-color: var(--shc-narrative);
+  color: var(--shc-narrative);
+  font-weight: 700;
+}
+.shc-port-tag.video.none {
+  text-decoration: line-through;
+  border-style: dashed;
+}
+/* 资产栏的视频拖到节拍卡上 */
+.shc-beat.drop-video {
+  outline: 2px dashed color-mix(in srgb, var(--action) 60%, transparent);
+  outline-offset: 3px;
+}
+.shc-beat.drop-video.over {
+  outline-style: solid;
+  outline-color: var(--action);
 }
 .shc-port-tag:focus-visible,
 .shc-prefer:focus-visible {
@@ -1682,6 +1730,12 @@ a.isl-btn {
 .shc-conn-add:disabled {
   color: var(--ink-faint);
   cursor: default;
+}
+/* 指定成片一组的四个操作 */
+.shc-conn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .shc-conn-pick {
   display: flex;

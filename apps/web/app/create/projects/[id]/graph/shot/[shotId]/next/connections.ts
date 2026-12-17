@@ -2,10 +2,25 @@
  * 编辑弹层的右栏「连接」和页头 ← → 的顺序(方案「节点编辑弹层」):都从画布上的连线推出来,不另存。
  * - 连接按这个节点的端口分组,一条线一行;点一行跳到那个节点的弹层。
  * - 空着的口给出「接入」:节拍的触发口新建一张选择卡,选项口挑一镜去,画面口(首帧、尾帧、参考图)弹出和画布上一样的接入菜单。
+ * - 节拍的「指定成片」一组(第 2B 期)写出现在的状态,下面四个操作:上传视频、从素材库选、不放视频、恢复用生成的视频。
  * - ← → 在同一种节点之间切换:节拍按主轴顺序,出口 / 入口按画布上的顺序,引用的设定、变量按引用层顺序,
- *   图片节点按画面带再草稿的顺序;选择和本镜属性不切换。
+ *   图片节点、视频节点各按画面带再草稿的顺序;选择和本镜属性不切换。
  */
-import { sameNode, splitPortId, type CanvasEdge, type EditorId, type ImagePortRef, type NodeRef, type ShotCanvas, type ShotDoc } from "@actiwave/canvas-model";
+import {
+  beatVideoState,
+  sameNode,
+  splitPortId,
+  videoNodeAsset,
+  wiredVideoBeat,
+  type BeatVideoState,
+  type CanvasEdge,
+  type EditorId,
+  type ImagePortRef,
+  type NodeRef,
+  type ShotCanvas,
+  type ShotDoc,
+} from "@actiwave/canvas-model";
+import type { AssetRef } from "@actiwave/dsl";
 import { varKeyOf, type Shot, type ShotBoard } from "@actiwave/dsl";
 
 export type ConnAdd =
@@ -23,6 +38,8 @@ export interface ConnContext {
   imageName?: (nodeId: string) => string | undefined;
   /** 这个画面口还能接(口亮着、没满);缺省 = 都不给「接入」 */
   canAddImage?: (port: ImagePortRef) => boolean;
+  /** 素材库里这段视频的名字 */
+  videoName?: (ref: AssetRef) => string | undefined;
 }
 
 export interface ConnRow {
@@ -41,11 +58,13 @@ export interface ConnGroup {
   /** 没有线时显示的话 */
   empty?: string;
   add?: ConnAdd;
+  /** 节拍的「指定成片」一组:现在的状态(弹层在下面给出四个操作) */
+  video?: { beat: string; state: BeatVideoState["kind"] };
 }
 
 const boardOf = (shot: Shot): ShotBoard | undefined => ("board" in shot ? (shot as ShotDoc).board : undefined);
 
-/** 这个节点用哪种编辑器;画布上没有编辑器的节点(视频节点在后面一期)返回 null */
+/** 这个节点用哪种编辑器;画布上没有编辑器的节点(声音等后面几期的)返回 null */
 export function editorOf(ref: NodeRef, shot: Shot): EditorId | null {
   switch (ref.kind) {
     case "beat": return "beat";
@@ -57,6 +76,7 @@ export function editorOf(ref: NodeRef, shot: Shot): EditorId | null {
       const node = boardOf(shot)?.nodes.find((n) => n.id === ref.id);
       return node?.kind === "imageAi" ? "imageAi" : node?.kind === "image" ? "imageFile" : null;
     }
+    case "video": return "board" in shot && videoNodeAsset(shot as ShotDoc, ref.id) ? "video" : null;
     default: return null;
   }
 }
@@ -98,6 +118,15 @@ export function nodeLabel(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx: Con
     case "shot":
       if (ref.id === shot.id) return "本镜";
       return canvas.nodes.find((n) => sameNode(n.ref, ref))?.label ?? ref.id;
+    case "video": {
+      const beatId = wiredVideoBeat(ref.id);
+      if (beatId !== undefined) {
+        const i = shot.beats.findIndex((b) => b.id === beatId);
+        return i >= 0 ? `第 ${i + 1} 拍 · 指定成片` : "指定成片";
+      }
+      const asset = "board" in shot ? videoNodeAsset(shot as ShotDoc, ref.id) : undefined;
+      return (asset && ctx.videoName?.(asset)) ?? "视频";
+    }
     default:
       return canvas.nodes.find((n) => sameNode(n.ref, ref))?.label ?? ref.id;
   }
@@ -142,6 +171,22 @@ export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx:
           const target: ImagePortRef = { beat: ref.id, port };
           groups.push({ key: `image:${port}`, title: IMAGE_PORT_GROUP[port].title, rows, empty: IMAGE_PORT_GROUP[port].empty, ...(ctx.canAddImage?.(target) ? { add: { kind: "imagePort", port: target } } : {}) });
         }
+      }
+      // 指定成片:接着的视频(点它跳到那个节点)、用最新生成的视频、不放视频
+      const beat = shot.beats[index];
+      if (beat) {
+        const state = beatVideoState(beat);
+        const rows = edges.filter((e) => touches(e, ref, "to", "video")).map((e): ConnRow => {
+          const name = state.kind === "asset" ? ctx.videoName?.(state.asset) : undefined;
+          return { key: e.id, text: name ?? "指定的视频", target: e.from.node, note: "在播" };
+        });
+        groups.push({
+          key: "video",
+          title: "指定成片 · 这一拍直接播的视频",
+          rows,
+          empty: state.kind === "none" ? "不放视频" : "没指定：播这一拍最新生成好的视频",
+          video: { beat: beat.id, state: state.kind },
+        });
       }
       const trigger = edges.filter((e) => touches(e, ref, "from", "trigger")).map((e) => row(e, "to"));
       groups.push({ key: "trigger", title: "触发 · 播完弹出", rows: trigger, empty: "这一拍播完不弹选择", ...(trigger.length ? {} : { add: { kind: "newChoice", beat: ref.id } }) });
@@ -215,6 +260,10 @@ export function connectionsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas, ctx:
       groups.push({ key: "image", title: "画面 · 接到", rows: edges.filter((e) => touches(e, ref, "from", "image")).map(outRow), empty: "还没接到哪里，是一张草稿" });
       return groups;
     }
+    case "video": {
+      const rows = edges.filter((e) => touches(e, ref, "from", "video")).map((e): ConnRow => ({ key: e.id, text: label(e.to.node), target: e.to.node, note: "指定成片" }));
+      return [{ key: "video", title: "视频 · 接到", rows, empty: "还没指定给哪一拍，是一段草稿。拖到节拍的「指定成片」口上就用它" }];
+    }
     case "variable": {
       const rows = edges.filter((e) => touches(e, ref, "to", "write")).map((e) => {
         const option = splitPortId(e.from.port).option;
@@ -246,10 +295,11 @@ export function siblingsOf(ref: NodeRef, shot: Shot, canvas: ShotCanvas): NodeRe
     case "entity":
     case "variable":
       return canvas.nodes.filter((n) => n.ref.kind === ref.kind).sort((a, b) => a.order - b.order).map((n) => n.ref);
-    case "image": {
+    case "image":
+    case "video": {
       // 画面带(按拍和口的顺序)在前,草稿在后
       const rank = (band: string) => (band === "image" ? 0 : 1);
-      return canvas.nodes.filter((n) => n.ref.kind === "image").sort((a, b) => rank(a.band) - rank(b.band) || a.order - b.order).map((n) => n.ref);
+      return canvas.nodes.filter((n) => n.ref.kind === ref.kind).sort((a, b) => rank(a.band) - rank(b.band) || a.order - b.order).map((n) => n.ref);
     }
     default:
       return [];

@@ -5,11 +5,14 @@
  * 卡片只管显示和端口;选中、打开、连线、拖动排序在页面里处理。端口 id 就是 canvas-model 里的端口 id。
  * 只读的落点(入口线落在第一拍的 entry、引用线落在拍的 mention、剧情分支判定线从最后一拍的 out 出发)不能连线。
  * 画面口按这一拍所用的模型亮灭(灰的不能新接,悬停说明原因);口上的小标签可以点开「接入」菜单,也可以直接把图片文件拖上去。
+ * 第 2B 期:节拍的「指定成片」口(标签点开四个操作,MP4 文件可以直接拖上去),资产栏的视频拖到节拍卡上 = 设为指定成片;视频节点。
  */
 import { createContext, memo, useContext, useState, type DragEvent } from "react";
+import type { AssetFile } from "@actiwave/api";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { ChoiceCard, Beat } from "@actiwave/dsl";
-import { formatNodeRef, type NodeRef } from "@actiwave/canvas-model";
+import { beatVideoState, formatNodeRef, type NodeRef } from "@actiwave/canvas-model";
+import { useAssetDrop } from "@/lib/asset-drag";
 import { firstFrameSrc } from "@/lib/video-first-frame";
 import { BEAT_STATUS_LABEL, staleVoices, type BeatMedia } from "./beat-media";
 import type { AiNodeStatus } from "./board-images";
@@ -30,6 +33,12 @@ export interface ShotNodeEnv {
   onPortFiles: (beatId: string, port: BeatImagePort, files: File[]) => void;
   /** 首尾帧与参考图二选一:换用另一边 */
   onPrefer: (beatId: string, prefer: "frames" | "refs") => void;
+  /** 点「指定成片」口的标签:弹出四个操作(上传、素材库、不放视频、恢复用生成的) */
+  onVideoMenu: (beatId: string, el: HTMLElement) => void;
+  /** 把 MP4 文件拖到「指定成片」口上:上传后设为这一拍的指定成片 */
+  onVideoFiles: (beatId: string, files: File[]) => void;
+  /** 资产栏的视频拖到(或点选放到)节拍卡上:设为这一拍的指定成片 */
+  onVideoAsset: (beatId: string, file: AssetFile) => void;
 }
 export const ShotNodeEnvContext = createContext<ShotNodeEnv>({
   locked: true,
@@ -38,6 +47,9 @@ export const ShotNodeEnvContext = createContext<ShotNodeEnv>({
   onPortMenu: () => {},
   onPortFiles: () => {},
   onPrefer: () => {},
+  onVideoMenu: () => {},
+  onVideoFiles: () => {},
+  onVideoAsset: () => {},
 });
 
 /** 一个画面口在卡片上的样子(由 canvas-model 的 beatPortStates 算出来) */
@@ -97,6 +109,15 @@ export interface ImageNodeData extends Record<string, unknown> {
   url?: string;
   /** AI 图片节点的出图状态 */
   status?: AiNodeStatus;
+  /** 没接到任何一拍(草稿) */
+  draft: boolean;
+}
+export interface VideoNodeData extends Record<string, unknown> {
+  ref: NodeRef;
+  label: string;
+  /** 素材库里的名字 */
+  name?: string;
+  url?: string;
   /** 没接到任何一拍(草稿) */
   draft: boolean;
 }
@@ -172,6 +193,53 @@ function ImagePort({ beatId, port, label, left, view, modelLabel }: { beatId: st
   );
 }
 
+const VIDEO_TAG = { asset: "指定成片", generated: "成片", none: "不放视频" } as const;
+
+/** 节拍的「指定成片」口:接一段视频,这一拍就直接播它;标签点开四个操作,MP4 文件可以直接拖上去 */
+function VideoPort({ beat, left }: { beat: Beat; left: string }) {
+  const { locked, onVideoMenu, onVideoFiles } = useContext(ShotNodeEnvContext);
+  const [over, setOver] = useState(false);
+  const state = beatVideoState(beat).kind;
+  const title =
+    state === "asset"
+      ? "指定成片：这一拍直接播接着的视频。点这里换一段、不放视频或恢复用生成的；拔掉连线回到用生成的视频"
+      : state === "none"
+        ? "指定成片：这一拍不放视频。点这里上传、从素材库选，或恢复用生成的视频"
+        : "指定成片：现在播这一拍最新生成好的视频。拖一个视频节点连过来、把资产栏的视频拖到节拍卡上，或点这里上传、从素材库选";
+  const files = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+  return (
+    <>
+      <Handle type="target" id="video" position={Position.Top} isConnectable={!locked} className="shc-port port-video" style={{ left }} title={title} />
+      <button
+        type="button"
+        className={`shc-port-tag video ${state} nodrag${over ? " over" : ""}`}
+        style={{ left }}
+        title={title}
+        disabled={locked}
+        onClick={(e) => {
+          e.stopPropagation();
+          onVideoMenu(beat.id, e.currentTarget);
+        }}
+        onDragOver={(e) => {
+          if (locked || !files(e)) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          if (locked || !files(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          onVideoFiles(beat.id, Array.from(e.dataTransfer.files));
+        }}
+      >
+        {VIDEO_TAG[state]}
+      </button>
+    </>
+  );
+}
+
 /** 首尾帧和参考图都接了、模型只能用一边:参考口旁边标出用哪边,点一下换 */
 function PreferPill({ beatId, current }: { beatId: string; current: "frames" | "refs" | undefined }) {
   const { locked, onPrefer } = useContext(ShotNodeEnvContext);
@@ -194,13 +262,22 @@ function PreferPill({ beatId, current }: { beatId: string; current: "frames" | "
 
 export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
   const d = data as BeatNodeData;
-  const { locked } = useContext(ShotNodeEnvContext);
+  const { locked, onVideoAsset } = useContext(ShotNodeEnvContext);
   const b = d.beat;
+  // 资产栏的视频拖到节拍卡上(或拿起后点这里)= 设为这一拍的指定成片
+  const drop = useAssetDrop("video", (file) => {
+    if (!locked) onVideoAsset(b.id, file);
+  });
   const voiced = b.dialogue.filter((l) => l.voice && l.voice.text === l.text).length;
   const stale = staleVoices(b);
   const status = d.media?.status ?? "none";
   return (
-    <div className={`shc-node shc-beat${selected ? " selected" : ""}`} data-status={status}>
+    <div
+      className={`shc-node shc-beat${selected ? " selected" : ""}${!locked && (drop.over || drop.armed) ? " drop-video" : ""}${drop.over ? " over" : ""}`}
+      data-status={status}
+      {...(locked ? {} : drop.dropProps)}
+      title={!locked && drop.armed ? "点这里设为这一拍的指定成片" : undefined}
+    >
       <Handle type="target" id="entry" position={Position.Left} isConnectable={false} className="shc-anchor" />
       <header className="shc-beat-head">
         <strong>{String(d.index + 1).padStart(2, "0")}</strong>
@@ -220,9 +297,10 @@ export const BeatNode = memo(function BeatNode({ data, selected }: NodeProps) {
         {b.card && <span>题卡</span>}
       </footer>
       <Handle type="target" id="mention" position={Position.Bottom} isConnectable={false} className="shc-anchor" />
-      <ImagePort beatId={d.ref.id} port="first" label="首帧" left="20%" view={d.ports.first} modelLabel={d.ports.modelLabel} />
-      <ImagePort beatId={d.ref.id} port="last" label="尾帧" left="44%" view={d.ports.last} modelLabel={d.ports.modelLabel} />
-      <ImagePort beatId={d.ref.id} port="refs" label="参考" left="70%" view={d.ports.refs} modelLabel={d.ports.modelLabel} />
+      <ImagePort beatId={d.ref.id} port="first" label="首帧" left="14%" view={d.ports.first} modelLabel={d.ports.modelLabel} />
+      <ImagePort beatId={d.ref.id} port="last" label="尾帧" left="34%" view={d.ports.last} modelLabel={d.ports.modelLabel} />
+      <ImagePort beatId={d.ref.id} port="refs" label="参考" left="56%" view={d.ports.refs} modelLabel={d.ports.modelLabel} />
+      <VideoPort beat={b} left="84%" />
       {d.ports.choose && <PreferPill beatId={d.ref.id} current={d.ports.choose.current} />}
       <Handle
         type="source"
@@ -391,4 +469,39 @@ export const ImageNode = memo(function ImageNode({ data, selected }: NodeProps) 
   );
 });
 
-export const shotNodeTypes = { beat: BeatNode, choice: ChoiceNode, portal: PortalNode, ref: RefNode, image: ImageNode };
+/** 视频节点:接在某一拍「指定成片」口上的(由拍上的 Beat.video 画出),或还没指定给哪一拍的草稿 */
+export const VideoNode = memo(function VideoNode({ data, selected }: NodeProps) {
+  const d = data as VideoNodeData;
+  const { locked } = useContext(ShotNodeEnvContext);
+  return (
+    <div className={`shc-node shc-image shc-video${d.draft ? " draft" : ""}${selected ? " selected" : ""}`}>
+      <div className="shc-image-thumb">
+        {d.url ? (
+          <video src={firstFrameSrc(d.url)} preload="metadata" muted playsInline aria-hidden />
+        ) : (
+          <span className="shc-image-empty">
+            <em>视频读不到</em>
+          </span>
+        )}
+        <span className="shc-video-mark" aria-hidden>
+          ▶
+        </span>
+        <IssueDot node={d.ref} />
+      </div>
+      <footer className="shc-image-foot">
+        <small>{d.draft ? "视频" : "指定成片"}</small>
+        <span title={d.draft ? d.name : `${d.label}${d.name ? ` · ${d.name}` : ""}`}>{d.draft ? `${d.name ?? d.label} · 草稿` : (d.name ?? d.label)}</span>
+      </footer>
+      <Handle
+        type="source"
+        id="video"
+        position={Position.Bottom}
+        isConnectable={!locked}
+        className="shc-port port-video"
+        title="视频：拖到节拍的「指定成片」口，这一拍就直接播它"
+      />
+    </div>
+  );
+});
+
+export const shotNodeTypes = { beat: BeatNode, choice: ChoiceNode, portal: PortalNode, ref: RefNode, image: ImageNode, video: VideoNode };

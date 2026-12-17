@@ -28,6 +28,7 @@ import { langName } from "@/lib/localization";
 import type { TranslationDesk } from "@/lib/translation-desk";
 import type { BeatMedia } from "./beat-media";
 import type { BoardImages, CodexCard } from "./board-images";
+import type { BoardVideos } from "./board-videos";
 import type { VoiceJobs } from "./use-voice-jobs";
 
 export interface EditorEnv {
@@ -60,6 +61,8 @@ export interface EditorEnv {
     promptCtx: PromptContext;
     imageName: (nodeId: string) => string | undefined;
     canAddImage: (port: ImagePortRef) => boolean;
+    /** 视频节点(指定成片)的文件 */
+    videos: BoardVideos;
   };
   voice: VoiceJobs;
   /** 当前剧情线(结局信息的关键选择候选看这条线) */
