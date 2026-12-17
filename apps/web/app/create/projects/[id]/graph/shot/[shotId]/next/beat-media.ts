@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * 节拍卡上的画面与状态:读首帧墙(一拍一行,带最新首帧、候选和视频的状态,有进行中的任务时自己刷新),
- * 拍上指定的视频从素材文件里找地址。
- * 缩略图 = 视频的第一帧,没有视频时用首帧(方案「首帧墙、缩略图与卷首图」)。
+ * 节拍卡上的画面与状态:读首帧墙(一拍一行,带首帧口上的图、那个 AI 节点最新一轮候选和视频的状态,
+ * 有进行中的任务时自己刷新),拍上指定的视频从素材文件里找地址。
+ * 缩略图 = 视频的第一帧,没有视频时用首帧口上的图(方案「首帧墙、缩略图与卷首图」)。
  */
 import { useMemo } from "react";
 import { useCreatorAssetFiles, useCreatorFrameWall } from "@actiwave/api/react";
@@ -32,17 +32,19 @@ export interface BeatMedia {
 const busy = (s: string | undefined) => s === "pending" || s === "generating";
 
 export function beatMediaOf(beat: Beat, item: FrameWallItem | undefined, videoUrlOf: (assetId: string) => string | undefined): BeatMedia {
-  const frame = item?.chosenFrame?.status === "ready" ? item.chosenFrame.url ?? undefined : undefined;
+  const frame = item?.frameUrl ?? undefined;
   // 拍上指定的视频优先;null = 明确不放视频;缺省 = 最新的 AI 视频
   const video =
     beat.video === null ? undefined
       : beat.video ? videoUrlOf(beat.video.assetId)
         : item?.video?.status === "ready" ? item.video.url ?? undefined : undefined;
-  const generating = busy(item?.frame?.status) || busy(item?.video?.status) || (item?.candidates ?? []).some((c) => busy(c.status));
+  const generating = busy(item?.video?.status) || (item?.candidates ?? []).some((c) => busy(c.status));
+  // 首帧口上的 AI 节点出了图还没挑
+  const unpicked = item?.first.kind === "ai" && !item.first.picked && item.candidates.some((c) => c.status === "ready");
   const status: BeatMediaStatus = generating ? "busy"
     : video ? "ready"
       : frame ? "frame"
-        : (item?.candidates ?? []).some((c) => c.status === "ready") ? "pick"
+        : unpicked ? "pick"
           : "none";
   return { status, ...(video ? { videoUrl: video } : {}), ...(frame ? { frameUrl: frame } : {}) };
 }

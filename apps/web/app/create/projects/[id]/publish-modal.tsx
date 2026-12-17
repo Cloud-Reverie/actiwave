@@ -45,7 +45,7 @@ const VISIBILITY_DONE: Record<ProjectDetail["visibility"], string> = {
 /** 一拍有没有画面 / 视频(分镜上明确选了视频或不放视频时以分镜为准,否则看 AI 视频是否生成好) */
 function beatMedia(i: FrameWallItem): { image: boolean; video: boolean } {
   const video = i.beatVideoAssetId !== undefined ? Boolean(i.beatVideoAssetId) : i.video?.status === "ready";
-  return { image: i.chosenFrame?.status === "ready" || video, video };
+  return { image: Boolean(i.frameUrl) || video, video };
 }
 
 /** 发布 / 下线前的确认:写清这次会发生什么,并提醒还没画面、没视频的拍(只提醒,不拦) */
