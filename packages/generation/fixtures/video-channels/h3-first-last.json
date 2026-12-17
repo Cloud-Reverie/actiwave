@@ -1,0 +1,389 @@
+{
+  "case": "h3-first-last",
+  "provider": "aicloud",
+  "model": "MiniMax-H3",
+  "capturedAt": "2026-12-17T18:32:19.317Z",
+  "request": {
+    "durationSec": 6,
+    "resolution": "768P",
+    "ratio": null,
+    "images": [
+      "first",
+      "last"
+    ],
+    "generateAudio": false
+  },
+  "elapsedSec": 158,
+  "video": {
+    "width": 1152,
+    "height": 768,
+    "ratio": "3:2",
+    "bytes": 1920797
+  },
+  "responses": [
+    {
+      "method": "POST",
+      "path": "/v3/minimax/video_generation",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "status": "created",
+          "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532189,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532200,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532211,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532221,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532232,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532242,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532252,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532263,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532274,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532284,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532294,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532305,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532315,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532326,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797532337,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_SUCCEED",
+            "task_id": "media_d97a073d-164f-42bb-9a6d-cde4867b7bdf",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": [
+            {
+              "video_type": "mp4",
+              "video_url": "https://aicloud-api.jdocloud.com/v1/async/assets/asset_7b47a3db-3c71-4bee-93a8-3aeac4fec618?<签名参数已去掉>",
+              "video_url_ttl": "86398"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,293 @@
+{
+  "case": "hailuo23-text",
+  "provider": "minimax",
+  "model": "MiniMax-Hailuo-2.3",
+  "capturedAt": "2026-12-17T18:37:47.717Z",
+  "request": {
+    "durationSec": 6,
+    "resolution": "768p",
+    "ratio": null,
+    "images": [],
+    "generateAudio": false
+  },
+  "elapsedSec": 159,
+  "video": {
+    "width": 1366,
+    "height": 768,
+    "ratio": "16:9",
+    "bytes": 8518579
+  },
+  "responses": [
+    {
+      "method": "POST",
+      "path": "/v1/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Preparing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Queueing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Processing",
+        "file_id": "",
+        "video_width": 0,
+        "video_height": 0,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/query/video_generation",
+      "status": 200,
+      "body": {
+        "task_id": "475052466053738",
+        "status": "Success",
+        "file_id": "475052852851322",
+        "video_width": 1366,
+        "video_height": 768,
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/files/retrieve",
+      "status": 200,
+      "body": {
+        "file": {
+          "file_id": 475052852851322,
+          "bytes": 0,
+          "created_at": 1797532658,
+          "filename": "output_aigc.mp4",
+          "purpose": "video_generation",
+          "download_url": "https://mediares.cdn.minimax.cn/st0/g_003d6c4b0643c932/inference_output/video/2026-12-18/aba303a4-1fbd-4b6f-9f66-acaa5ce6de79/output_aigc.mp4?<签名参数已去掉>"
+        },
+        "base_resp": {
+          "status_code": 0,
+          "status_msg": "success"
+        }
+      }
+    }
+  ]
+}
