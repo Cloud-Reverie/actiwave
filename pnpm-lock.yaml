@@ -377,6 +377,28 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.1)(lightningcss@1.33.0)(tsx@4.23.13)
 
+  packages/canvas-model:
+    dependencies:
+      '@actiwave/dsl':
+        specifier: workspace:*
+        version: link:../dsl
+      zod:
+        specifier: ^4.0.0
+        version: 4.5.4
+    devDependencies:
+      '@actiwave/tsconfig':
+        specifier: workspace:*
+        version: link:../config
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(@swc/core@1.16.1(@swc/helpers@0.5.24))(postcss@8.5.33)(tsx@4.23.13)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.1)(lightningcss@1.33.0)(tsx@4.23.13)
+
   packages/config: {}
 
   packages/db:
