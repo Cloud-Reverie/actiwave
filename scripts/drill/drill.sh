@@ -503,16 +503,19 @@ mint_token() {
   printf '%s.%s.%s\n' "$h" "$p" "$s"
 }
 probe() {
-  local label=$1 method=$2 path=$3 body=${4:-} token=$5 code
-  code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" \
+  local label=$1 method=$2 path=$3 body=${4:-} token=$5 code out
+  out=$(mktemp "$DRILL/.probe-XXXXXX")
+  code=$(curl -s -m 20 -o "$out" -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" \
     ${body:+-H 'Content-Type: application/json' --data "$body"} "http://127.0.0.1:$NGINX_PORT$path" || true)
-  say "   $label → HTTP $code"
+  # 只在出错时带上回答的开头(错误码和说明),正常回答里是作品内容,不打印
+  if [[ "$code" =~ ^[45] ]]; then say "   $label → HTTP $code $(head -c 200 "$out" | tr '\n' ' ')"; else say "   $label → HTTP $code"; fi
+  rm -f "$out"
 }
 shots_digest() { dpsql actiwave "select md5(coalesce(string_agg(t::text, E'\n' order by t.id), '')) from c_shots t"; }
 projects_digest() { dpsql actiwave "select md5(coalesce(string_agg(t::text, E'\n' order by t.id), '')) from c_projects t"; }
 
 cmd_old_on_migrated() {
-  local rel old=$1 svc row owner pid sid slug rev token before_s before_p after_s after_p cur=() i deadline log
+  local rel old=$1 svc row owner pid sid slug rev token before_s before_p after_s after_p cur=() i deadline log cid
   rel=$(rel_dir "$old")
   [[ -d "$DRILL/src" ]] || die "还没有上线过"
   [[ "$(dpsql actiwave "select count(*) from content_migrations where opened_at is not null" 2>/dev/null)" =~ ^[1-9] ]] || die "库还没有迁移并开放"
@@ -534,9 +537,14 @@ cmd_old_on_migrated() {
     probe "读分镜 GET shots/:slug" GET "/api/creator/projects/$pid/shots/$slug" "" "$token"
     probe "改分镜 PATCH shots/:id" PATCH "/api/creator/projects/$pid/shots/$sid" "{\"baseRevision\":$rev,\"title\":\"drill\"}" "$token"
     sleep 5
+    # 换回新版本会重建容器,旧容器的日志就没了:先存下来,再把报错行摘出来看 500 是不是因为改了名的列
     for svc in "${SERVICES[@]}"; do
-      say "   $svc 容器:$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" --format '{{.State}} {{.Status}}' | head -n 1);日志里说列不存在的行数 $(docker logs --since 5m "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" | head -n 1)" 2>&1 | grep -c 'does not exist' || true)"
+      cid=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" --filter "label=com.docker.compose.oneoff=False" | head -n 1)
+      docker logs --since 5m "$cid" >"${log%.log}-$svc.log" 2>&1 || true
+      say "   $svc 容器:$(docker ps -a --filter "id=$cid" --format '{{.State}} {{.Status}}');日志 $(wc -l <"${log%.log}-$svc.log") 行,说列不存在的 $(grep -c 'does not exist' "${log%.log}-$svc.log" || true) 行"
     done
+    say "   server 日志里的报错行(最多 20 行,每行截到 300 字;全文 ${log%.log}-server.log):"
+    { grep -Ei 'error|exception|does not exist' "${log%.log}-server.log" || true; } | head -n 20 | cut -c1-300 | sed 's/^/     /'
     after_s=$(shots_digest); after_p=$(projects_digest)
     [[ "$before_s" == "$after_s" ]] && say "   分镜表一个字节都没变" || say "   !! 分镜表变了"
     [[ "$before_p" == "$after_p" ]] && say "   作品表一个字节都没变" || say "   !! 作品表变了"

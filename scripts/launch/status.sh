@@ -16,17 +16,24 @@ RUNNING_POINTER="$ACTIWAVE_DIR/running/current"
 DB_NAME="${ACTIWAVE_DB_NAME:-actiwave}"
 PROJECT=actiwave-prod
 
+# 和 common.sh 的 lock_held 同一个算法(这个脚本不引用别的文件):/proc/locks 按「主:次:inode」认文件,
+# 设备号从 stat 的 %d 按 glibc 的 major()/minor() 拆(%Hd / %Ld 要 coreutils 9,生产的 Rocky 9 是 8.32)。
+# 返回 0 = 有人占着,1 = 没人占,2 = 读不出来(当成占着:不连数据库)
 held() {
-  local maj min ino
+  local dev ino
   [[ -e "$1" ]] || return 1
-  read -r maj min ino < <(stat -L -c '%Hd %Ld %i' "$1") || return 1
-  grep -Eq "FLOCK +ADVISORY +WRITE +[0-9]+ +$(printf '%02x:%02x' "$maj" "$min"):$ino " /proc/locks
+  read -r dev ino < <(stat -L -c '%d %i' "$1" 2>/dev/null) || return 2
+  [[ "$dev" =~ ^[0-9]+$ && "$ino" =~ ^[0-9]+$ ]] || return 2
+  grep -Eq "FLOCK +ADVISORY +WRITE +[0-9]+ +$(printf '%02x:%02x' $(( ((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff) )) $(( (dev & 0xff) | ((dev >> 12) & ~0xff) ))):$ino " /proc/locks
 }
 field() { sed -n "s/^$2=//p" "$1/record" 2>/dev/null | tail -n 1; }
+indent() { sed 's/^/   /'; }
 
 say_lock=""
-held "$DEPLOY_LOCK" && say_lock+="有部署正在进行;"
-held "$SWITCH_LOCK" && say_lock+="有切换正在进行;"
+held "$DEPLOY_LOCK"
+case $? in 0) say_lock+="有部署正在进行;" ;; 2) say_lock+="部署锁读不出来;" ;; esac
+held "$SWITCH_LOCK"
+case $? in 0) say_lock+="有切换正在进行;" ;; 2) say_lock+="切换锁读不出来(当成有切换在进行);" ;; esac
 printf '== 锁:%s\n' "${say_lock:-没有部署或切换在进行}"
 
 LATEST=""
@@ -60,8 +67,8 @@ docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter "labe
   --format '   {{.Label "com.docker.compose.service"}}  {{.State}}  {{.Status}}  {{.Image}}' 2>/dev/null | sort
 docker ps -a --filter "name=^actiwave-content-migration$" --format '   迁移容器 {{.State}} {{.Status}}' 2>/dev/null
 
-if held "$SWITCH_LOCK"; then
-  printf '== 切换正在进行:不连数据库,以上是记录里的阶段和容器状态\n'
+if held "$SWITCH_LOCK" || [[ $? -eq 2 ]]; then
+  printf '== 切换正在进行(或切换锁读不出来):不连数据库,以上是记录里的阶段和容器状态\n'
   exit 0
 fi
 
@@ -81,7 +88,7 @@ ALL_OPEN=false
 if [[ "$exists" == t ]]; then
   rows=$(q "select id || '  完成于 ' || to_char(completed_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || 'Z  ' ||
     case when opened_at is null then '未开放' else '已开放' end from content_migrations order by id") || rows="(查询失败)"
-  printf '   %s\n' "${rows:-(没有完成记录)}"
+  printf '%s\n' "${rows:-(没有完成记录)}" | indent
   [[ -n "$rows" && "$rows" != *未开放* && "$rows" != *查询失败* ]] && ALL_OPEN=true
 else
   printf '   完成记录的表还不存在(首批上线之前的库)\n'
@@ -89,12 +96,13 @@ fi
 printf '== 心跳\n'
 beats=$(q "select app || '  ' || coalesce(state, '(旧版本不写)') || '  ' || extract(epoch from now() - seen_at)::int || ' 秒前'
   from service_heartbeats where app in ('agent', 'builder') order by app") || beats="(查询失败)"
-printf '   %s\n' "${beats:-(没有)}"
+printf '%s\n' "${beats:-(没有)}" | indent
 health=$(curl -s -m 4 http://127.0.0.1:3001/api/health 2>/dev/null || true)
 case "$health" in
   *'"opened":true'*) server=已开放 ;;
   *'"opened":false'*) server=未开放 ;;
-  *) server=没有回答 ;;
+  '') server=没有回答 ;;
+  *) server='回答了,但不报开放状态(上线前的旧版本)' ;;
 esac
 printf '== server:%s\n' "$server"
 fresh=$(q "select count(*) from service_heartbeats where app in ('agent', 'builder') and state = 'open' and seen_at > now() - interval '2 minutes'") || fresh=0
