@@ -14,7 +14,8 @@
  *  1. 分镜:旧首帧搬到画布板(首帧口上的 AI 图片节点或文件图片节点),首帧图的溯源补上节点 id
  *  2. 源快照:只给快照里有首帧图的拍建节点并接线,没有图、写了首帧提示词的拍建还没出图的 AI 图片节点;每镜都带 board
  * 第 2B 期加上(prompts.ts):
- *  1. 分镜和源快照:拍上的旧提示词转成新形状(视频提示词写回拍上,首帧提示词交给上面的首帧那一步)
+ *  1. 分镜和源快照:拍上的旧提示词转成新形状(视频提示词写回拍上,首帧提示词交给上面的首帧那一步);
+ *     每个转换后的源快照跑改编的检查(checkRemixSource:资产引用、每镜连画布板、整部作品校验),不过算失败
  *  2. 后台对 shot.beat.videoprompt 的自定义:出图那部分搬到新的 shot.beat.imageprompt(它的路由由服务启动时
  *     从 shot.beat.videoprompt 的路由复制,见 LlmService.onModuleInit)
  */
@@ -25,6 +26,8 @@ import { convertLegacyShot, isLegacyShot } from "./legacy-shot";
 import { buildFirstFrameBoard, type BeatFrameFacts } from "./first-frames";
 import { splitBeatPrompts, splitPromptSkillOverride, type SkillOverrideRow } from "./prompts";
 import { chooseFrame } from "../modules/assets/frame-wall";
+import { checkRemixSource } from "../modules/publishing/remix-source";
+import type { PublicationSource } from "@actiwave/db";
 
 export type MigrationTx = Postgres.TransactionSql;
 
@@ -203,12 +206,18 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
       if (result.rules.length || s.board === undefined) changed = true;
       nextShots.push({ ...s, doc: result.doc, board: built.board });
     }
-    if (!ok || !changed) continue;
-    bump(counts, "源快照:格式版本号改成 2、每镜带画布板并写回");
-    if (opts.write) {
-      const next = { ...snap, formatVersion: SNAPSHOT_FORMAT_VERSION, shots: nextShots };
-      await tx`update c_project_versions set source_snapshot = ${jsonText(next)}::text::jsonb where id = ${v.id}`;
+    if (!ok) continue;
+    const next = { ...snap, formatVersion: SNAPSHOT_FORMAT_VERSION, shots: nextShots };
+    // 转换后的快照要改编得了(只读试转和正式迁移都查,读不过的必须为零)
+    const remix = remixCheckOf(next);
+    if (remix) {
+      failures.push(`源快照 ${v.project_id} 第 ${v.version} 版:转换后改编检查不过(${remix})`);
+      continue;
     }
+    bump(counts, "源快照:转换后改编检查通过");
+    if (!changed) continue;
+    bump(counts, "源快照:格式版本号改成 2、每镜带画布板并写回");
+    if (opts.write) await tx`update c_project_versions set source_snapshot = ${jsonText(next)}::text::jsonb where id = ${v.id}`;
   }
 
   // 3. 已发布的发布包
@@ -255,7 +264,19 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
   return { counts, failures };
 }
 
-/** 全量严格校验:分镜、源快照读得过,发布包里没有视频提示词(迁移收尾和测试共用) */
+/** 源快照能不能改编(改编用的同一个检查;资产 id 不换):不过返回原因 */
+function remixCheckOf(snapshot: object): string | undefined {
+  const source = snapshot as PublicationSource;
+  const assets = new Map((Array.isArray(source.assets) ? source.assets : []).map((a) => [a.id, a.id]));
+  try {
+    const r = checkRemixSource(source, assets);
+    return r.ok ? undefined : r.reason;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** 全量严格校验:分镜、源快照读得过并且改编得了,发布包里没有视频提示词(迁移收尾和测试共用) */
 export async function verifyStoryboardRework(tx: Postgres.Sql | MigrationTx): Promise<string[]> {
   const failures: string[] = [];
   if ((await shotsContentColumn(tx)) !== "content") failures.push("c_shots 存内容的列还叫 doc");
@@ -271,10 +292,15 @@ export async function verifyStoryboardRework(tx: Postgres.Sql | MigrationTx): Pr
     const snap = parseJson(v.source_snapshot) as { formatVersion?: unknown; shots?: Array<{ slug: string; doc: unknown; board?: unknown }> } | null;
     if (snap) {
       if (snap.formatVersion !== SNAPSHOT_FORMAT_VERSION) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的格式版本号不是 ${SNAPSHOT_FORMAT_VERSION}`);
+      let readable = true;
       for (const s of snap.shots ?? []) {
         if (s.board === undefined) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug} 没有画布板`);
         else if (!parseShotDoc({ ...(s.doc as object), board: s.board }).success) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug} 读不过`);
+        else continue;
+        readable = false;
       }
+      const remix = readable ? remixCheckOf(snap) : undefined;
+      if (remix) failures.push(`校验:源快照 ${v.project_id} 第 ${v.version} 版改编检查不过(${remix})`);
     }
     if (stripBundlePrompts(parseJson(v.bundle)).removed) failures.push(`校验:发布包 ${v.project_id} 第 ${v.version} 版还带着视频提示词`);
   }

@@ -160,6 +160,7 @@ describe('首批内容迁移(ADR-079)', () => {
       const dry = await dryRunContentMigrations(pg);
       expect(dry.ok).toBe(false);
       expect(dry.failures.join('\n')).toContain('s_broken');
+      expect(dry.failures.join('\n')).toContain('第 2 版:转换后改编检查不过(源快照含未绑定资产)');
 
       const error = await runContentMigrations(pg, { open: true }).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ContentMigrationError);

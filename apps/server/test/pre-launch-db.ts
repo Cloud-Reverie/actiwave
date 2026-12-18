@@ -78,14 +78,26 @@ export async function seedPreLaunch(pg: postgres.Sql, opts: { broken?: boolean }
   await asset(frames.video, 'video', 'ready', true, { shotId: 's_frames', beatId: 'f2', firstFrameAssetId: frames.upload }, 10);
   // 配音也带着分镜和拍:不算首帧
   await asset(randomUUID(), 'audio', 'ready', true, { shotId: 's_frames', beatId: 'f4', lineId: 'x' }, 5);
+  // 转换后要改编得了:作品字段、一条走到结局的剧情线都齐(副本试跑对每个快照跑改编的检查)
   const snapshot = {
-    formatVersion: 1, project: { title: 'launch' }, codex: [],
+    formatVersion: 1, project: { title: 'launch', premise: '', stylePrompt: '', variables: [] },
+    codex: [{ slug: 'shen', type: 'character', name: '沈砚', doc: { id: 'shen', type: 'character', name: '沈砚', profile: '', visual: { prompt: '', slots: [] } } }],
     shots: [{ slug: 's_noids', title: null, doc: noIds, revision: 1 }, { slug: 's_frames', title: null, doc: withFrames, revision: 1 }],
-    storylines: [], files: [],
+    storylines: [{ slug: 'main', title: '主线', doc: {
+      nodes: [{ id: 'n_start', kind: 'start' }, { id: 'n_a', kind: 'shot', shot: 's_noids' }, { id: 'n_end', kind: 'ending', shot: 's_frames' }],
+      edges: [{ from: 'n_start', to: 'n_a' }, { from: 'n_a', to: 'n_end' }],
+    } }],
+    files: [],
     assets: [{ id: frames.a2, kind: 'image', source: 'ai', displayName: null, backend: 'local', provenance: f1 }],
   };
   const bundle = { meta: { title: 'launch' }, shots: { s_noids: { id: 's_noids', beats: [{ id: 'b1', videoprompt: { text: '雾' }, dialogue: [] }] } } };
   await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot) values (${randomUUID()}, ${project}, 1, ${j(bundle)}::text::jsonb, ${j(snapshot)}::text::jsonb)`;
+  // 改编不了的快照:引用了快照资产清单里没有的图
+  if (opts.broken) {
+    const stray = { ...snapshot, shots: [{ slug: 's_ok', title: null, doc: { ...(ok as object), beats: [beat('k1', [], { video: { assetId: randomUUID() } })] }, revision: 1 }],
+      storylines: [{ slug: 'main', title: '主线', doc: { nodes: [{ id: 'n_start', kind: 'start' }, { id: 'n_end', kind: 'ending', shot: 's_ok' }], edges: [{ from: 'n_start', to: 'n_end' }] } }] };
+    await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot) values (${randomUUID()}, ${project}, 2, ${j(bundle)}::text::jsonb, ${j(stray)}::text::jsonb)`;
+  }
   // 后台对旧 skill 的自定义:一个 skill 用 JSON 同时出两段(第 2B 期拆成两个 skill)
   await pg`insert into c_llm_skills (skill, format, json_field_descs) values ('shot.beat.videoprompt', 'json', ${j({ shotPrompt: '我的出图要求', motionPrompt: '我的视频要求' })}::text::jsonb)
     on conflict (skill) do update set format = excluded.format, json_field_descs = excluded.json_field_descs`;

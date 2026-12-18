@@ -77,6 +77,9 @@ async function pendingMigrations(sql: Postgres.Sql | MigrationTx): Promise<Conte
   return gate.state === "pending" ? implementationsOf(gate.ids) : [];
 }
 
+/** 用时(秒,两位小数):副本试跑记下迁移要多久,健康检查的宽限和停服时长按它定 */
+const seconds = (since: number) => ((Date.now() - since) / 1000).toFixed(2);
+
 function logReport(log: MigrationLog, id: string, report: StepReport): void {
   for (const [rule, n] of Object.entries(report.counts)) log(`  [${id}] ${rule}:${n}`);
   for (const f of report.failures) log(`  [${id}] 失败:${f}`);
@@ -102,8 +105,10 @@ export async function dryRunContentMigrations(
   const failures: string[] = [];
   for (const m of pending) {
     log(`试转「${m.id}」:${m.summary}`);
+    const started = Date.now();
     const report = await sql.begin("read only", (tx) => m.run(tx, { write: false }));
     logReport(log, m.id, report);
+    log(`  [${m.id}] 用时 ${seconds(started)} 秒`);
     failures.push(...report.failures.map((f) => `[${m.id}] ${f}`));
   }
   return { ok: failures.length === 0, ids: pending.map((m) => m.id), failures };
@@ -128,8 +133,10 @@ export async function runContentMigrations(
     const failures: string[] = [];
     for (const m of pending) {
       log(`迁移「${m.id}」:${m.summary}`);
+      const started = Date.now();
       const report = await m.run(tx, { write: true });
       logReport(log, m.id, report);
+      log(`  [${m.id}] 用时 ${seconds(started)} 秒(转换、写回、全量校验)`);
       failures.push(...report.failures.map((f) => `[${m.id}] ${f}`));
       if (failures.length) break;
       // 时间用库里的 now():drizzle 包过的连接不再序列化 JS 日期

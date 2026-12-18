@@ -126,6 +126,19 @@ git fetch origin integration/storyboard-rework && git checkout integration/story
 
 上线之前从 main 跑 `scripts/deploy.sh`、`scripts/setup-ci-deploy.sh` 或 `scripts/install-toolbox.sh`，都会把服务器上这份装回旧版：之后要再重装一次，并再成功做一次平常的 Deploy。
 
+### 副本试跑（上线之前）
+
+在一份生产备份还原出来的库上，用要上线的代码把迁移完整跑一遍，确认规则命中数、读不过的条数（必须为零）和迁移用时。这份库只给试跑用，不是生产库，也不连生产的服务。在集成分支（或合并后的 main）上 `pnpm install && pnpm turbo run build --filter=@actiwave/server...` 之后，`DATABASE_URL` 指向这份库：
+
+```bash
+node apps/server/scripts/migrate.mjs --sql-only        # SQL 迁移（备份是上线前的表结构）
+node apps/server/scripts/content-migrate.mjs journal   # SQL 迁移记录行数等于迁移日志条数（P-42）
+node apps/server/scripts/content-migrate.mjs dry-run   # 只读试转：每条规则命中多少、读不过的列出来、用时
+node apps/server/scripts/content-migrate.mjs run       # 正式迁移：转换、写回、列改名、全量严格校验，用时
+```
+
+三步都要通过：`journal` 对得上；`dry-run` 和 `run` 没有失败，两次的规则计数一致。正式迁移的全量校验除了每镜、每个源快照读得过，还对每个转换后的源快照跑改编的那套检查（资产引用、每镜连画布板换成新 id 后读得过、整部作品校验）。记下 `run` 的用时，健康检查的宽限和停服时长按它定。输出里只有计数、作品和分镜的标识，没有连接串和内容。
+
 ### 上线清单
 
 1. 前一天告诉内测创作者上线时间：切换时还开着的旧页面，没保存的草稿存不进去，正在写的提示词要重新点一次。
