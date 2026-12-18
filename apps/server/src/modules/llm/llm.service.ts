@@ -24,7 +24,11 @@ import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
 import { QuotaService, type MeteredRoute } from "./quota.service";
 import { videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
-import type { VideoModelOption } from "@actiwave/api";
+import type { TextModelOption, VideoModelOption } from "@actiwave/api";
+
+/** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
+const PROMPT_WRITE_INPUT_TOKENS = 2500;
+const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -127,6 +131,14 @@ export class LlmService {
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
+    // 画面提示词从 shot.beat.videoprompt 拆出(分镜改版第 2B 期):复制它的路由(须排在上一段之后)
+    await db.execute(sql`
+      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
+      SELECT 'shot.beat.imageprompt', r.model_id, r.max_tokens, r.temperature
+      FROM c_llm_routes r
+      WHERE r.skill = 'shot.beat.videoprompt'
+      ON CONFLICT (skill) DO NOTHING
+    `);
     // 新建向导 skill(ADR-038):复制 chat 主路由的模型指向,但**不带 max_tokens/temperature**——
     // 参数三级优先(路由>代码默认)下,继承 profile.expand 的 4000 会把向导大 JSON 的生成在
     // 思考段掐死(finish=length,实测教训);向导各 skill 的 token 预算差异大,以代码默认为单源。
@@ -214,15 +226,14 @@ export class LlmService {
   }
 
   /** 解析某 skill 的路由 → 实例化 provider(进程内缓存 provider 实例,配置改动即失效重建) */
-  async resolve(skill: string): Promise<MeteredRoute & { model: string; maxTokens?: number; temperature?: number }> {
-    const rows = await db
+  async resolve(skill: string, opts: { modelId?: string } = {}): Promise<MeteredRoute & { model: string; maxTokens?: number; temperature?: number }> {
+    const row = opts.modelId ? await this.chosenTextModel(skill, opts.modelId) : (await db
       .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
       .from(cLlmRoutes)
       .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
       .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
       .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmProviders.enabled, true), eq(cLlmModels.enabled, true)))
-      .limit(1);
-    const row = rows[0];
+      .limit(1))[0];
     if (!row) {
       throw new NotFoundException(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
     }
@@ -234,9 +245,25 @@ export class LlmService {
         pricePromptMilli: row.model.pricePromptMilli, priceCompletionMilli: row.model.priceCompletionMilli,
         priceVersion: `${row.model.id}:${row.model.pricePromptMilli}:${row.model.priceCompletionMilli}` },
       model: row.model.model,
-      maxTokens: row.route.maxTokens ?? undefined,
-      temperature: row.route.temperature !== null ? row.route.temperature / 100 : undefined,
+      maxTokens: row.route?.maxTokens ?? undefined,
+      temperature: row.route?.temperature != null ? row.route.temperature / 100 : undefined,
     };
+  }
+
+  /**
+   * 创作者为写提示词选的文本模型(分镜改版第 2B 期):要启用、开了「创作者可选」;参数沿用这个 skill 路由上的。
+   * 调用方已经核对过它在可选列表里,这里再查一次是防止核对之后被停用。
+   */
+  private async chosenTextModel(skill: string, modelId: string) {
+    const [hit] = await db
+      .select({ model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmModels.id, modelId), eq(cLlmModels.modality, "chat"), eq(cLlmModels.creatorSelectable, true), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
+      .limit(1);
+    if (!hit) throw new BadRequestException("这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
+    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill)).limit(1);
+    return { ...hit, route: route ?? null };
   }
 
   /** 工厂装配(ADR-031:switch 下沉 @actiwave/llm;未知类型维持 400 语义) */
@@ -342,6 +369,41 @@ export class LlmService {
     // 缺省模型排第一
     items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     return { items };
+  }
+
+  /**
+   * 写提示词可选的文本模型(分镜改版第 2B 期):启用中的文本模型与渠道,且后台开了「创作者可选」。
+   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘单价,没有实测;没配单价的给 null。
+   * 写提示词的 skill 路由指向的标为缺省,排第一。
+   */
+  async listTextModels(): Promise<{ items: TextModelOption[] }> {
+    const rows = await db
+      .select({ model: cLlmModels })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmModels.modality, "chat"), eq(cLlmModels.creatorSelectable, true), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
+      .orderBy(cLlmModels.createdAt);
+    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.videoprompt"));
+    const items = rows.map(({ model }) => ({
+      id: model.id,
+      label: model.model,
+      note: model.creatorNote,
+      estimateMilli: model.pricePromptMilli == null && model.priceCompletionMilli == null
+        ? null
+        : Math.round((PROMPT_WRITE_INPUT_TOKENS * (model.pricePromptMilli ?? 0) + PROMPT_WRITE_OUTPUT_TOKENS * (model.priceCompletionMilli ?? 0)) / 1000),
+      isDefault: route?.modelId === model.id,
+    }));
+    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    return { items };
+  }
+
+  /** admin:文本模型给不给创作者写提示词时选 */
+  async setModelCreator(id: string, input: { creatorSelectable: boolean; creatorNote: string | null }) {
+    const [row] = await db.select({ modality: cLlmModels.modality }).from(cLlmModels).where(eq(cLlmModels.id, id));
+    if (!row) throw new NotFoundException("模型不存在");
+    if (row.modality !== "chat") throw new BadRequestException("只有文本模型能给创作者写提示词时选");
+    await db.update(cLlmModels).set({ creatorSelectable: input.creatorSelectable, creatorNote: input.creatorNote || null }).where(eq(cLlmModels.id, id));
+    return { ok: true };
   }
 
   async listModels() {
@@ -521,13 +583,14 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelId?: string } = {},
   ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
 
-    const [resolved, override] = await Promise.all([this.resolve(skill), this.getSkillOverride(skill)]);
+    // modelId:创作者为写提示词选的文本模型(第 2B 期),缺省走 skill 路由
+    const [resolved, override] = await Promise.all([this.resolve(skill, opts.modelId ? { modelId: opts.modelId } : {}), this.getSkillOverride(skill)]);
     // 附图:渠道不支持图片时去掉图(不让渠道报错),并通过 imagesUsed 告知调用方
     const vision = resolved.provider.capabilities().vision === true;
     const withImages = vision && (def.images?.(input).length ?? 0) > 0;

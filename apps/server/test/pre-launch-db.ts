@@ -86,6 +86,9 @@ export async function seedPreLaunch(pg: postgres.Sql, opts: { broken?: boolean }
   };
   const bundle = { meta: { title: 'launch' }, shots: { s_noids: { id: 's_noids', beats: [{ id: 'b1', videoprompt: { text: '雾' }, dialogue: [] }] } } };
   await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot) values (${randomUUID()}, ${project}, 1, ${j(bundle)}::text::jsonb, ${j(snapshot)}::text::jsonb)`;
+  // 后台对旧 skill 的自定义:一个 skill 用 JSON 同时出两段(第 2B 期拆成两个 skill)
+  await pg`insert into c_llm_skills (skill, format, json_field_descs) values ('shot.beat.videoprompt', 'json', ${j({ shotPrompt: '我的出图要求', motionPrompt: '我的视频要求' })}::text::jsonb)
+    on conflict (skill) do update set format = excluded.format, json_field_descs = excluded.json_field_descs`;
   return { project, frames };
 }
 

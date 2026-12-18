@@ -27,21 +27,6 @@ it('同一作品版本并发修改恰好一个成功;旧客户端缺版本得到
   const missing=await call('PATCH','',{title:'old-client'});expect(missing.statusCode).toBe(400);expect(missing.body).toContain('基础版本');
   expect((await call('GET','')).json().revision).toBe(2);
 });
-it('整体分镜与单拍提示词竞争受同一版本保护,错误beatId不能按行号误写',async()=>{
-  const shot=(await call('POST','/shots',{title:'shot'})).json();
-  const doc=(await call('GET',`/shots/${shot.id}`)).json();
-  const beats=[{...doc.shot.beats[0],id:'beat_shared'}];
-  expect((await call('PATCH',`/shots/${shot.id}`,{baseRevision:1,beats})).statusCode).toBe(200);
-  const vp={shotPrompt:'server-prompt',motionPrompt:'motion',origin:'template',edited:false};
-  const responses=await Promise.all([
-    call('PATCH',`/shots/${shot.id}`,{baseRevision:2,beats:[{...beats[0],description:'whole-doc'}]}),
-    call('PUT',`/shots/${shot.id}/beats/beat_shared/videoprompt`,{baseRevision:2,videoprompt:vp}),
-  ]);
-  expect(responses.map(r=>r.statusCode).sort()).toEqual([200,409]);
-  const current=(await call('GET',`/shots/${shot.id}`)).json();expect(current.revision).toBe(3);
-  if(responses[0]!.statusCode===200)expect(current.shot.beats[0].description).toBe('whole-doc');else expect(current.shot.beats[0].videoprompt.shotPrompt).toBe('server-prompt');
-  expect((await call('PUT',`/shots/${shot.id}/beats/nonexistent/videoprompt?beatIndex=0`,{baseRevision:3,videoprompt:vp})).statusCode).toBe(404);
-});
 it('采纳槽位与简介更新竞争不会丢字段,旧实体版本不能覆盖采纳引用',async()=>{
   const entity=(await call('POST','/codex',{type:'character',name:'角色',profile:'original'})).json();
   const assetId=randomUUID(),key=`${id}/tmp/${assetId}.png`;

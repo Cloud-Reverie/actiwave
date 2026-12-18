@@ -721,7 +721,7 @@ describe("collectConditionVars(变量引用计数)", () => {
   });
 });
 
-describe("BeatVideoPrompt(ADR-026)", () => {
+describe("Beat.videoprompt(修订 ADR-026)", () => {
   const full = {
     id: "b1",
     durationMs: 3000,
@@ -731,36 +731,28 @@ describe("BeatVideoPrompt(ADR-026)", () => {
     lighting: "冷光",
     dialogue: [],
     sfx: "心跳",
-    videoprompt: {
-      shotPrompt: "分镜提示词文本",
-      motionPrompt: "运动提示词文本",
-      origin: "template",
-      edited: false,
-    },
+    videoprompt: { src: "ai", text: "AI 写的视频提示词", sourceHash: { beat: "a", style: "b", entities: "c" }, writtenAt: "2026-12-17T00:00:00.000Z" },
   };
 
-  it("带 videoprompt 的拍往返保留快照", () => {
-    const beat = Beat.parse(full);
-    expect(beat.videoprompt).toEqual(full.videoprompt);
+  it("AI 写的和自己写的往返保留", () => {
+    expect(Beat.parse(full).videoprompt).toEqual(full.videoprompt);
+    const mine = { src: "mine", text: "自己写的", writtenAt: "2026-12-17T00:00:00.000Z" };
+    expect(Beat.parse({ ...full, videoprompt: mine }).videoprompt).toEqual(mine);
   });
 
-  it("旧 doc(无 videoprompt)parse 通过,字段缺省 undefined(零迁移)", () => {
-    const { videoprompt: _drop, ...legacy } = full;
-    const beat = Beat.parse(legacy);
-    expect(beat.videoprompt).toBeUndefined();
-    expect(beat.shotSize).toBe("特写");
+  it("没有 videoprompt = 跟随剧本", () => {
+    const { videoprompt: _drop, ...follow } = full;
+    expect(Beat.parse(follow).videoprompt).toBeUndefined();
   });
 
-  it("strict:videoprompt 内未知字段拒绝", () => {
-    expect(() =>
-      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, extra: 1 } }),
-    ).toThrow();
+  it("旧形状(shotPrompt / motionPrompt / origin / edited)读不过,由内容迁移转换", () => {
+    expect(() => Beat.parse({ ...full, videoprompt: { shotPrompt: "x", motionPrompt: "y", origin: "ai", edited: false } })).toThrow();
   });
 
-  it("origin 受控枚举,非法值拒绝", () => {
-    expect(() =>
-      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, origin: "gpt" } }),
-    ).toThrow();
+  it("空文字、自己写的带指纹、未知字段都拒绝", () => {
+    expect(() => Beat.parse({ ...full, videoprompt: { ...full.videoprompt, text: "" } })).toThrow();
+    expect(() => Beat.parse({ ...full, videoprompt: { src: "mine", text: "x", writtenAt: "t", sourceHash: full.videoprompt.sourceHash } })).toThrow();
+    expect(() => Beat.parse({ ...full, videoprompt: { ...full.videoprompt, extra: 1 } })).toThrow();
   });
 });
 

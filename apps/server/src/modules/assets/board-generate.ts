@@ -36,6 +36,7 @@ import {
   type BoardGenerateInput,
   type BoardGenerateResult,
   type ProjectGenDefaults,
+  type PromptWriteTarget,
   readGenDefaults,
 } from "@actiwave/api";
 import {
@@ -202,6 +203,23 @@ export class BoardGenerateService {
     const caps = videoCapabilitiesOf(route.type, route.model);
     if (!caps) return { blocked: `默认视频模型 ${videoModelLabel(route.model)} 还不能在分镜页使用` };
     return { id: route.id, label: videoModelLabel(route.model), providerType: route.type, caps };
+  }
+
+  /**
+   * 写提示词时的字数上限(第 2B 期):视频提示词按这一拍会用的视频模型,画面提示词按节点会用的出图模型;
+   * 模型选法和生成时一样。算不出来(后台没有可用的模型、目标不在了)按 2000 字。
+   */
+  async promptLimitOf(doc: ShotDoc, target: PromptWriteTarget, work: ProjectGenDefaults): Promise<number> {
+    const fallback = 2000;
+    if (target.kind === "beat") {
+      if (!doc.beats.some((b) => b.id === target.beatId)) return fallback;
+      const model = await this.videoModel(beatBoardOf(doc, target.beatId)?.gen?.modelId, work, []);
+      return "blocked" in model ? fallback : model.caps.maxPromptChars;
+    }
+    const node = doc.board.nodes.find((n) => n.id === target.nodeId);
+    const model = await this.imageModel(node?.kind === "imageAi" ? node.modelId : undefined, []);
+    if ("blocked" in model) return fallback;
+    return imageCapabilitiesOf(model.providerType)?.maxPromptChars ?? fallback;
   }
 
   /** 出图模型:节点上选了就用它(停用时回退并提示),否则后台 shot.beat.frame 路由 */

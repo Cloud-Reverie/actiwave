@@ -627,6 +627,13 @@ export const cLlmModels = pgTable(
     priceVideo10Milli: integer("price_video_10_milli"),
     /** 视频按分辨率计价(ADR-078):按秒或按百万 token;配了它就不再看 6/10 秒两档价 */
     videoPricing: jsonb("video_pricing").$type<VideoPricing>(),
+    /**
+     * 创作者写提示词时可选(分镜改版第 2B 期,只对文本模型):开了才进 GET /api/creator/text-models。
+     * 启用的文本模型很多、各个 skill 都在用,不是每个都适合写提示词,所以要单独开。
+     */
+    creatorSelectable: boolean("creator_selectable").notNull().default(false),
+    /** 创作者选模型时看到的一句特点(可空) */
+    creatorNote: text("creator_note"),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

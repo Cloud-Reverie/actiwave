@@ -307,7 +307,15 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
 
   it("格式头不对直接拒绝", () => {
     expect(importScript({ format: "other", schemaVersion: 1, project: { title: "x" } })).toMatchObject({ ok: false });
-    expect(importScript({ format: SCRIPT_FORMAT, schemaVersion: 2, project: { title: "x" } })).toMatchObject({ ok: false });
+    expect(importScript({ format: SCRIPT_FORMAT, schemaVersion: 3, project: { title: "x" } })).toMatchObject({ ok: false });
+  });
+
+  it("升级之前导出的文件(schemaVersion 1)不再能导入,说明要从作品重新导出", () => {
+    const old = { ...JSON.parse(JSON.stringify(fileOf(sample()))), schemaVersion: 1 };
+    const r = importScript(old);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues).toEqual([{ path: "schemaVersion", message: expect.stringContaining("重新导出") }]);
   });
 
   it("不属于目标作品的资产引用去掉并警告", () => {
@@ -352,6 +360,18 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     // 没有这一段:清空
     const plain = importScript(JSON.parse(JSON.stringify(fileOf(src))));
     expect(plain.ok && plain.boards).toEqual([]);
+  });
+
+  it("拍上的视频提示词随剧本往返,导入时去掉指纹", () => {
+    const src = sample();
+    const vp = { src: "ai" as const, text: "镜头缓缓推近尼摩", sourceHash: { beat: "h1", style: "h2", entities: "h3" }, writtenAt: "t" };
+    src.shots[0]!.beats[0]!.videoprompt = vp;
+    const f = fileOf(src);
+    expect(f.shots[0]!.beats[0]!.videoprompt).toEqual(vp);
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.project.shots[0]!.beats[0]!.videoprompt).toEqual({ src: "ai", text: "镜头缓缓推近尼摩", writtenAt: "t" });
   });
 
   it("画布板:分镜不在文件里、同一镜两条、引用了不存在的拍、结构不对,都整体不受理并给出位置", () => {

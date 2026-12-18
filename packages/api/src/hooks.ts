@@ -532,25 +532,6 @@ export function useCreatorCodexSetAnchor() {
   });
 }
 
-/** 拍级视频 prompt 生成(ADR-026):写草稿由页面自行处理,成功后不失效任何 query(草稿是本地态) */
-export function useCreatorBeatVideoPrompt() {
-  return useMutation({
-    mutationFn: ({
-      id,
-      slug,
-      beatId,
-      mode,
-      beatIndex,
-    }: {
-      id: string;
-      slug: string;
-      beatId: string;
-      mode: "template" | "ai";
-      beatIndex?: number;
-    }) => api.creatorBeatVideoPrompt(id, slug, beatId, mode, beatIndex),
-  });
-}
-
 // ---------- 资产库(ADR-025) ----------
 
 /** 发起视频生成(ADR-027):秒回 assetId,状态用 useCreatorAssetWatch 轮询 */
@@ -815,6 +796,8 @@ export function useAdminLlmSetSkill() {
 
 /** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */
 export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator', 'video-models'], queryFn: () => api.creatorVideoModels(), staleTime: 5 * 60_000 }); }
+/** 写提示词可选的文本模型(第 2B 期) */
+export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
 export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }
 

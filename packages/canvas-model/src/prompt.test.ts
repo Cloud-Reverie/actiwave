@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Beat, EntityCard } from "@actiwave/dsl";
 import type { Beat as BeatT } from "@actiwave/dsl";
-import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./prompt";
+import { assembleBeatVideoPrompt, prevBeatSummaryOf, promptSourceHashOf, promptStaleSources, promptWriteInputOf, textFingerprint } from "./prompt";
+import { joinShotDoc, type ShotDoc } from "./doc";
+import { Shot } from "@actiwave/dsl";
 
 const entity = (name: string, id: string, profile: string, visualPrompt: string): EntityCard =>
   EntityCard.parse({
@@ -123,5 +125,75 @@ describe("prevBeatSummaryOf", () => {
   });
   it("首拍返回空串(skill 变量兜底文案)", () => {
     expect(prevBeatSummaryOf(beats, 0)).toBe("");
+  });
+});
+
+describe("指纹与「剧本已改」", () => {
+  const qing = entity("阿青", "qing", "少年剑客", "青衫");
+  const ctx = { stylePrompt: "水墨", entities: [qing, entity("老周", "zhou", "船夫", "斗笠")] };
+  const docOf = (patch: Record<string, unknown> = {}): ShotDoc =>
+    joinShotDoc(
+      Shot.parse({
+        id: "s1",
+        intent: "让玩家决定信不信她",
+        beats: [
+          { id: "b1", description: "雨夜渡口" },
+          { id: "b2", description: "@阿青 回头", dialogue: [{ id: "l1", speaker: "阿青", text: "走吧" }] },
+        ],
+        ...patch,
+      }),
+    );
+  const ai = (d: ShotDoc, beatId: string) => ({ src: "ai" as const, text: "AI 写的", sourceHash: promptSourceHashOf(d, beatId, ctx)!, writtenAt: "t" });
+
+  it("指纹按五类记;本镜第一拍没有上一拍;同样的内容同样的指纹", () => {
+    const d = docOf();
+    expect(Object.keys(promptSourceHashOf(d, "b1", ctx)!).sort()).toEqual(["beat", "entities", "shot", "style"]);
+    expect(Object.keys(promptSourceHashOf(d, "b2", ctx)!).sort()).toEqual(["beat", "entities", "prev", "shot", "style"]);
+    expect(promptSourceHashOf(docOf(), "b2", ctx)).toEqual(promptSourceHashOf(d, "b2", ctx));
+    expect(promptSourceHashOf(d, "nowhere", ctx)).toBeUndefined();
+    expect(textFingerprint("a")).not.toBe(textFingerprint("b"));
+  });
+
+  it("改了哪一类就标哪一类:本拍、导演意图、上一拍、画风、人物设定", () => {
+    const d = docOf();
+    const p = ai(d, "b2");
+    expect(promptStaleSources(p, d, "b2", ctx)).toEqual([]);
+    const beats = (desc1: string, desc2: string, text = "走吧") => [
+      { id: "b1", description: desc1 },
+      { id: "b2", description: desc2, dialogue: [{ id: "l1", speaker: "阿青", text }] },
+    ];
+    expect(promptStaleSources(p, docOf({ beats: beats("雨夜渡口", "@阿青 回头", "等等") }), "b2", ctx)).toEqual(["beat"]);
+    expect(promptStaleSources(p, docOf({ intent: "她在说谎" }), "b2", ctx)).toEqual(["shot"]);
+    expect(promptStaleSources(p, docOf({ beats: beats("雪夜渡口", "@阿青 回头") }), "b2", ctx)).toEqual(["prev"]);
+    expect(promptStaleSources(p, d, "b2", { ...ctx, stylePrompt: "油画" })).toEqual(["style"]);
+    expect(promptStaleSources(p, d, "b2", { ...ctx, entities: [entity("阿青", "qing", "少年剑客", "白衣"), ctx.entities[1]!] })).toEqual(["entities"]);
+    // 没 @ 到的设定改了不算
+    expect(promptStaleSources(p, d, "b2", { ...ctx, entities: [qing, entity("老周", "zhou", "船夫", "蓑衣")] })).toEqual([]);
+  });
+
+  it("只给 AI 的字段不进现拼,但会让 AI 写的标黄;不喂的字段改了不标", () => {
+    const d = docOf();
+    const p = ai(d, "b1");
+    expect(assembleBeatVideoPrompt({ stylePrompt: "水墨", beat: d.beats[0]!, entities: [] }).text).not.toContain("信不信");
+    expect(promptStaleSources(p, docOf({ summary: "玩家看到的简介改了", title: "新名字" }), "b1", ctx)).toEqual([]);
+  });
+
+  it("自己写的、跟随剧本的、没有指纹的、拍不在了都不标", () => {
+    const d = docOf();
+    const changed = docOf({ intent: "她在说谎" });
+    expect(promptStaleSources({ src: "mine", text: "x", writtenAt: "t" }, changed, "b1", ctx)).toEqual([]);
+    expect(promptStaleSources(undefined, changed, "b1", ctx)).toEqual([]);
+    expect(promptStaleSources({ src: "ai", text: "x", writtenAt: "t" }, changed, "b1", ctx)).toEqual([]);
+    expect(promptStaleSources(ai(d, "b1"), changed, "gone", ctx)).toEqual([]);
+  });
+
+  it("AI 写读的变量:导演意图、结局基调、上一拍、@ 到的设定;指纹就是读到的这些", () => {
+    const d = docOf({ ending: { tone: "bad" } });
+    const input = promptWriteInputOf(d, "b2", ctx)!;
+    expect(input.vars).toMatchObject({ intent: "让玩家决定信不信她", tone: "坏结局", style: "水墨", prevBeat: "第 1 拍:雨夜渡口" });
+    expect(input.vars.entities).toBe("- 阿青(角色):少年剑客;青衫");
+    expect(input.vars.audio).toContain("阿青:「走吧」");
+    expect(input.sourceHash).toEqual(promptSourceHashOf(d, "b2", ctx));
+    expect(promptWriteInputOf(d, "gone", ctx)).toBeUndefined();
   });
 });

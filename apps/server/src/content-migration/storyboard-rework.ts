@@ -13,12 +13,17 @@
  * 第 2A 期加上(first-frames.ts):
  *  1. 分镜:旧首帧搬到画布板(首帧口上的 AI 图片节点或文件图片节点),首帧图的溯源补上节点 id
  *  2. 源快照:只给快照里有首帧图的拍建节点并接线,没有图、写了首帧提示词的拍建还没出图的 AI 图片节点;每镜都带 board
+ * 第 2B 期加上(prompts.ts):
+ *  1. 分镜和源快照:拍上的旧提示词转成新形状(视频提示词写回拍上,首帧提示词交给上面的首帧那一步)
+ *  2. 后台对 shot.beat.videoprompt 的自定义:出图那部分搬到新的 shot.beat.imageprompt(它的路由由服务启动时
+ *     从 shot.beat.videoprompt 的路由复制,见 LlmService.onModuleInit)
  */
 import type * as Postgres from "postgres";
-import { Shot, ShotBoard, emptyBoard, withContentIds } from "@actiwave/dsl";
+import { Shot, ShotBoard, emptyBoard, withContentIds, type GenPrompt } from "@actiwave/dsl";
 import { parseShotDoc } from "@actiwave/canvas-model";
 import { convertLegacyShot, isLegacyShot } from "./legacy-shot";
 import { buildFirstFrameBoard, type BeatFrameFacts } from "./first-frames";
+import { splitBeatPrompts, splitPromptSkillOverride, type SkillOverrideRow } from "./prompts";
 import { chooseFrame } from "../modules/assets/frame-wall";
 
 export type MigrationTx = Postgres.TransactionSql;
@@ -32,12 +37,16 @@ export interface StepReport {
 
 export const SNAPSHOT_FORMAT_VERSION = 2;
 
-/** 一条分镜内容的转换:旧版结构先转;补 id;严格校验。返回新内容和这次用到的规则 */
+/**
+ * 一条分镜内容的转换:旧版结构先转;补 id;旧提示词转成新形状(首帧提示词交出来给首帧那一步);严格校验。
+ * 返回新内容、交出来的首帧提示词和这次用到的规则。writtenAt = 旧提示词的写入时间(分镜的最后修改时间或快照的发布时间)
+ */
 export function convertShotDoc(
   raw: unknown,
   slug: string,
   nameOf: ReadonlyMap<string, string>,
-): { ok: true; doc: Shot; rules: string[] } | { ok: false; reason: string } {
+  writtenAt: string,
+): { ok: true; doc: Shot; framePrompts: Map<string, GenPrompt>; rules: string[] } | { ok: false; reason: string } {
   const rules: string[] = [];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "内容不是一个对象" };
   let next: unknown = raw;
@@ -52,13 +61,16 @@ export function convertShotDoc(
       && ((b as { dialogue: unknown[] }).dialogue).some((l) => l && typeof l === "object" && !(l as { id?: unknown }).id))) rules.push("补台词 id");
   }
   next = withContentIds(next);
+  const prompts = splitBeatPrompts(next, writtenAt);
+  next = prompts.next;
+  rules.push(...prompts.rules);
   const parsed = Shot.safeParse(next);
   if (!parsed.success) {
     const at = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "(根)"}:${i.message}`).join(";");
     return { ok: false, reason: `读不过校验(${at})` };
   }
   if (parsed.data.id !== slug) return { ok: false, reason: `内容里的 id「${parsed.data.id}」不等于分镜 slug` };
-  return { ok: true, doc: parsed.data, rules };
+  return { ok: true, doc: parsed.data, framePrompts: prompts.framePrompts, rules };
 }
 
 /** 发布包里删掉每拍的视频提示词;返回删掉了几处(不改入参) */
@@ -137,7 +149,7 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
     select id, project_id, slug, ${tx(column)}::text as doc, board::text as board, ${isoText(tx, "updated_at")} as updated_at from c_shots order by created_at, id`;
   bump(counts, "分镜总数", shots.length);
   for (const row of shots) {
-    const result = convertShotDoc(parseJson(row.doc), row.slug, namesOf(row.project_id));
+    const result = convertShotDoc(parseJson(row.doc), row.slug, namesOf(row.project_id), row.updated_at);
     if (!result.ok) {
       failures.push(`分镜 ${row.project_id}/${row.slug}:${result.reason}`);
       continue;
@@ -148,7 +160,7 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
       failures.push(`分镜 ${row.project_id}/${row.slug}:画布板读不过`);
       continue;
     }
-    const built = buildFirstFrameBoard(result.doc, existing.data, frameFacts.get(`${row.project_id}/${row.slug}`) ?? new Map(), row.updated_at);
+    const built = buildFirstFrameBoard(result.doc, existing.data, frameFacts.get(`${row.project_id}/${row.slug}`) ?? new Map(), result.framePrompts);
     for (const rule of built.rules) bump(counts, `分镜:${rule}`);
     if (!result.rules.length && !built.rules.length) continue;
     bump(counts, "分镜:写回");
@@ -170,12 +182,13 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
       failures.push(`源快照 ${v.project_id} 第 ${v.version} 版:没有分镜列表`);
       continue;
     }
-    if (snap.formatVersion === SNAPSHOT_FORMAT_VERSION && snap.shots.every((s) => s.board !== undefined)) continue;
     const snapFacts = snapshotFrameFacts(snap.assets);
     const nextShots: Array<Record<string, unknown>> = [];
     let ok = true;
+    // 转换是幂等的:已经是新形状、每镜都带画布板、格式版本号对的快照不写回
+    let changed = snap.formatVersion !== SNAPSHOT_FORMAT_VERSION;
     for (const s of snap.shots) {
-      const result = convertShotDoc(s.doc, s.slug, namesOf(v.project_id));
+      const result = convertShotDoc(s.doc, s.slug, namesOf(v.project_id), v.published_at);
       if (!result.ok) {
         failures.push(`源快照 ${v.project_id} 第 ${v.version} 版的分镜 ${s.slug}:${result.reason}`);
         ok = false;
@@ -185,11 +198,12 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
       // 快照里只有发布包里出现过的首帧图:只给有图的拍建节点并接线;没有上传图的线索
       const built = s.board !== undefined
         ? { board: s.board, rules: [] as string[] }
-        : buildFirstFrameBoard(result.doc, emptyBoard(), snapFacts.get(s.slug) ?? new Map(), v.published_at);
+        : buildFirstFrameBoard(result.doc, emptyBoard(), snapFacts.get(s.slug) ?? new Map(), result.framePrompts);
       for (const rule of built.rules) bump(counts, `源快照分镜:${rule}`);
+      if (result.rules.length || s.board === undefined) changed = true;
       nextShots.push({ ...s, doc: result.doc, board: built.board });
     }
-    if (!ok) continue;
+    if (!ok || !changed) continue;
     bump(counts, "源快照:格式版本号改成 2、每镜带画布板并写回");
     if (opts.write) {
       const next = { ...snap, formatVersion: SNAPSHOT_FORMAT_VERSION, shots: nextShots };
@@ -208,15 +222,35 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
     if (opts.write) await tx`update c_project_versions set bundle = ${jsonText(stripped.bundle)}::text::jsonb where id = ${b.id}`;
   }
 
+  // 4. 后台对 shot.beat.videoprompt 的自定义:出图那部分搬到新 skill
+  const skillRows = await tx<Array<Omit<SkillOverrideRow, "json_field_descs"> & { json_field_descs: string | null }>>`
+    select skill, system_prompt, system_output, user_template, format, json_field_descs::text as json_field_descs, example_pos, example_neg
+    from c_llm_skills where skill in ('shot.beat.videoprompt', 'shot.beat.imageprompt')`;
+  const videoRow = skillRows.find((r) => r.skill === "shot.beat.videoprompt");
+  if (videoRow) {
+    const split = splitPromptSkillOverride(
+      { ...videoRow, json_field_descs: parseJson(videoRow.json_field_descs) as Record<string, string> | null },
+      skillRows.some((r) => r.skill === "shot.beat.imageprompt"),
+    );
+    for (const rule of split?.rules ?? []) bump(counts, `skill 自定义:${rule}`);
+    if (split && opts.write) {
+      const v = split.video;
+      await tx`update c_llm_skills set system_prompt = ${v.system_prompt}, system_output = ${v.system_output}, user_template = ${v.user_template},
+        format = ${v.format}, json_field_descs = ${v.json_field_descs === null ? null : jsonText(v.json_field_descs)}::text::jsonb,
+        example_pos = ${v.example_pos}, example_neg = ${v.example_neg}, updated_at = now() where skill = 'shot.beat.videoprompt'`;
+      if (split.image) await tx`insert into c_llm_skills (skill, system_output) values (${split.image.skill}, ${split.image.system_output})`;
+    }
+  }
+
   if (failures.length || !opts.write) return { counts, failures };
 
-  // 4. 存分镜内容的列改名:旧版本的读写语句都带着 doc,放到转过的库上只会被数据库拒绝
+  // 5. 存分镜内容的列改名:旧版本的读写语句都带着 doc,放到转过的库上只会被数据库拒绝
   if (column === "doc") {
     await tx`alter table c_shots rename column doc to content`;
     bump(counts, "c_shots.doc 改名为 content");
   }
 
-  // 5. 全量严格校验(读改名后的列)
+  // 6. 全量严格校验(读改名后的列)
   failures.push(...(await verifyStoryboardRework(tx)));
   return { counts, failures };
 }

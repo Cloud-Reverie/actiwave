@@ -10,7 +10,7 @@
 import type { Degradation } from "./degrade";
 
 export interface VideoSubmitRequest {
-  /** 运动/时间轴提示词(Beat.videoprompt.motionPrompt);server 入口已限 2000,渠道各自上限由能力表声明 */
+  /** 视频提示词(Beat.videoprompt 的文字,缺省时现拼);上限由模型能力表的 maxPromptChars 声明,server 生成前检查 */
   prompt: string;
   /**
    * 首帧图:data URL(base64)或公网 https 直链,由 capabilities().imageInput 决定 worker 给哪种

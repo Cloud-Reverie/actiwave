@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, HttpException, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
-import { BudgetControlInputSchema, BudgetLimitInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, ModelPricingSchema } from "@actiwave/api";
+import { BudgetControlInputSchema, BudgetLimitInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, LlmModelCreatorSchema, ModelPricingSchema, type LlmModelCreatorInput } from "@actiwave/api";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -125,6 +125,10 @@ export class LlmAdminController {
   }
   @Put('budget-control')
   budgetControl(@Body(new ZodValidationPipe(BudgetControlInputSchema)) body: z.infer<typeof BudgetControlInputSchema>) { return this.quota.control(body); }
+  @Patch('models/:id/creator')
+  modelCreator(@Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(LlmModelCreatorSchema)) body: LlmModelCreatorInput) {
+    return this.llm.setModelCreator(id, body);
+  }
   @Patch('models/:id/pricing')
   modelPricing(@Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(ModelPricingSchema)) body: z.infer<typeof ModelPricingSchema>) {
     return this.llm.setPricing(id, body);
@@ -238,6 +242,14 @@ export class CreatorVideoModelsController {
   constructor(private readonly llm: LlmService) {}
   @Get()
   list() { return this.llm.listVideoModels(); }
+}
+
+/** 写提示词可选的文本模型(分镜改版第 2B 期) */
+@Controller('creator/text-models')
+export class CreatorTextModelsController {
+  constructor(private readonly llm: LlmService) {}
+  @Get()
+  list() { return this.llm.listTextModels(); }
 }
 
 @Controller('creator/tasks')

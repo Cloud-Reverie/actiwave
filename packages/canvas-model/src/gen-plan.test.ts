@@ -133,7 +133,7 @@ describe("提示词现拼", () => {
     expect(follow.follows).toBe(true);
     expect(follow.text).toContain("阿青(");
     expect(follow.text).toContain("视觉风格:水墨");
-    const written = beatVideoPromptOf({ ...d.beats[0]!, videoprompt: { shotPrompt: "首帧", motionPrompt: "我写的", origin: "template", edited: true } }, pctx);
+    const written = beatVideoPromptOf({ ...d.beats[0]!, videoprompt: { src: "mine", text: "我写的", writtenAt: "2026-12-17T00:00:00.000Z" } }, pctx);
     expect(written).toEqual({ text: "我写的", follows: false, warnings: [] });
   });
 

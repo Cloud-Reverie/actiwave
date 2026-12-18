@@ -49,9 +49,22 @@ export const LlmModelInfoSchema = z.object({
   videoPricing: VideoPricingSchema.nullable(),
   /** 视频模型能力表里的分辨率档(按档配价用;认不出的模型与非视频模型为空) */
   videoResolutions: z.array(z.string()),
+  /** 创作者写提示词时可选(只对文本模型,分镜改版第 2B 期) */
+  creatorSelectable: z.boolean(),
+  /** 创作者选模型时看到的一句特点 */
+  creatorNote: z.string().nullable(),
   enabled: z.boolean(),
 });
 export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;
+
+/** 文本模型给不给创作者写提示词时选,以及选的时候看到的一句特点 */
+export const LlmModelCreatorSchema = z
+  .object({
+    creatorSelectable: z.boolean(),
+    creatorNote: z.string().trim().max(60).nullable(),
+  })
+  .strict();
+export type LlmModelCreatorInput = z.infer<typeof LlmModelCreatorSchema>;
 
 export const LlmModelCreateSchema = z.object({
   providerId: z.string().uuid(),
@@ -252,6 +265,18 @@ export const llmEndpoints = [
     body: LlmModelCreateSchema,
     response: z.object({ id: z.string().uuid() }),
     successStatus: 201,
+  }),
+  defineEndpoint({
+    method: "PATCH",
+    path: "/api/admin/llm/models/{id}/creator",
+    summary: "文本模型给不给创作者写提示词时选(分镜改版第 2B 期)",
+    tag: adminTag,
+    auth: true,
+    params: { id: z.uuid() },
+    body: LlmModelCreatorSchema,
+    response: z.object({ ok: z.boolean() }),
+    successStatus: 200,
+    extraErrors: { 400: "不是文本模型", 404: "模型不存在" },
   }),
   defineEndpoint({
     method: "GET",

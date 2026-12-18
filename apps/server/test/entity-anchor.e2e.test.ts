@@ -150,10 +150,9 @@ describe("定妆照 e2e(ADR-056)", () => {
   it("首帧批量:近景带定妆照并追加腰部以上约束,远景不带参考", async () => {
     const shot = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "甲板" } });
     const shotId = shot.json().id;
-    const vp = { shotPrompt: "@尼德·兰 握着鱼叉", motionPrompt: "抬手", origin: "template", edited: false };
     const beats = [
-      { id: "beat_close", description: "@尼德·兰 握紧鱼叉", shotSize: "近景", durationMs: 6000, videoprompt: vp },
-      { id: "beat_wide", description: "@尼德·兰 站在船头", shotSize: "全景", durationMs: 6000, videoprompt: vp },
+      { id: "beat_close", description: "@尼德·兰 握紧鱼叉", shotSize: "近景", durationMs: 6000 },
+      { id: "beat_wide", description: "@尼德·兰 站在船头", shotSize: "全景", durationMs: 6000 },
     ];
     const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
     expect(save.statusCode).toBe(200);

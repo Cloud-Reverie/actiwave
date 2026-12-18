@@ -10,4 +10,5 @@ export * from "./voices";
 export * from "./script";
 export * from "./localization";
 export * from "./entity-facts";
+export * from "./prompt";
 export * from "./board";

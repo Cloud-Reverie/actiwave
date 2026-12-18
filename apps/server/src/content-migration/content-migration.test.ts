@@ -5,7 +5,8 @@ import { KNOWN_CONTENT_MIGRATIONS, contentGateOf } from "@actiwave/db/content-ga
 import { CONTENT_MIGRATIONS, implementationsMatchKnownList } from "./index";
 import { PROMPT_TEXT_MAX, Shot, boardIntegrityIssues, emptyBoard, type ShotBoard } from "@actiwave/dsl";
 import { parseShotDoc } from "@actiwave/canvas-model";
-import { buildFirstFrameBoard, framePromptOf, type BeatFrameFacts } from "./first-frames";
+import { buildFirstFrameBoard, type BeatFrameFacts } from "./first-frames";
+import { convertOldPrompt, splitBeatPrompts, splitPromptSkillOverride, type SkillOverrideRow } from "./prompts";
 import { convertShotDoc, stripBundlePrompts } from "./storyboard-rework";
 
 const names = new Map([
@@ -74,7 +75,7 @@ describe("分镜内容的转换", () => {
         { kind: "choice", options: [] },
       ],
     };
-    const r = convertShotDoc(legacy, "s1", names);
+    const r = convertShotDoc(legacy, "s1", names, "2026-12-01T00:00:00.000Z");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.rules).toEqual(["旧版分镜转成分镜表行(ADR-018 之前)", "补拍 id", "补台词 id"]);
@@ -91,29 +92,29 @@ describe("分镜内容的转换", () => {
 
   it("现行结构只补缺的 id,已有的 id 不动;什么都不缺就没有规则命中", () => {
     const doc = { id: "s2", intent: "", beats: [goodBeat("b1", [{ id: "l1", speaker: "旁白", text: "一" }, { speaker: "旁白", text: "二" }])], effects: [] };
-    const r = convertShotDoc(doc, "s2", names);
+    const r = convertShotDoc(doc, "s2", names, "2026-12-01T00:00:00.000Z");
     expect(r.ok && r.rules).toEqual(["补台词 id"]);
     if (!r.ok) return;
     expect(r.doc.beats[0]!.id).toBe("b1");
     expect(r.doc.beats[0]!.dialogue[0]!.id).toBe("l1");
     expect(r.doc.beats[0]!.dialogue[1]!.id).toMatch(/^line_/);
 
-    const done = convertShotDoc(r.doc, "s2", names);
+    const done = convertShotDoc(r.doc, "s2", names, "2026-12-01T00:00:00.000Z");
     expect(done.ok && done.rules).toEqual([]);
   });
 
   it("内容里的 id 不等于 slug、读不过严格校验时失败,给出原因", () => {
     const doc = { id: "s3", intent: "", beats: [goodBeat("b1")], effects: [] };
-    const wrongSlug = convertShotDoc(doc, "other", names);
+    const wrongSlug = convertShotDoc(doc, "other", names, "2026-12-01T00:00:00.000Z");
     expect(wrongSlug.ok).toBe(false);
     expect(!wrongSlug.ok && wrongSlug.reason).toContain("不等于分镜 slug");
 
-    const extraKey = convertShotDoc({ ...doc, unexpected: 1 }, "s3", names);
+    const extraKey = convertShotDoc({ ...doc, unexpected: 1 }, "s3", names, "2026-12-01T00:00:00.000Z");
     expect(extraKey.ok).toBe(false);
     expect(!extraKey.ok && extraKey.reason).toContain("读不过校验");
 
-    expect(convertShotDoc({ id: "s3", beats: "x" }, "s3", names).ok).toBe(false);
-    expect(convertShotDoc(null, "s3", names).ok).toBe(false);
+    expect(convertShotDoc({ id: "s3", beats: "x" }, "s3", names, "2026-12-01T00:00:00.000Z").ok).toBe(false);
+    expect(convertShotDoc(null, "s3", names, "2026-12-01T00:00:00.000Z").ok).toBe(false);
   });
 });
 
@@ -138,10 +139,90 @@ describe("发布包去掉视频提示词", () => {
   });
 });
 
+describe("旧提示词转成新形状", () => {
+  const at = "2026-12-01T00:00:00.000Z";
+  const old = (shotPrompt: string, motionPrompt: string, origin: "template" | "ai", edited: boolean) => ({ videoprompt: { shotPrompt, motionPrompt, origin, edited } });
+
+  it("一段:模板没改过的不存,AI 写没改过的记成 AI 写(不带指纹),改过的记成自己写,空的不存,超长截断", () => {
+    expect(convertOldPrompt("雾里的巷口", { origin: "ai", edited: false }, at)).toEqual({ prompt: { src: "ai", text: "雾里的巷口", writtenAt: at }, truncated: false });
+    expect(convertOldPrompt(" 改过的 ", { origin: "template", edited: true }, at)).toEqual({ prompt: { src: "mine", text: "改过的", writtenAt: at }, truncated: false });
+    expect(convertOldPrompt("模板生成的", { origin: "template", edited: false }, at)).toEqual({ truncated: false });
+    expect(convertOldPrompt("  ", { origin: "ai", edited: true }, at)).toEqual({ truncated: false });
+    const long = convertOldPrompt("雾".repeat(PROMPT_TEXT_MAX + 5), { origin: "ai", edited: false }, at);
+    expect(long.truncated).toBe(true);
+    expect(long.prompt?.text).toHaveLength(PROMPT_TEXT_MAX);
+  });
+
+  it("一镜:视频提示词写回拍上,首帧提示词按拍交出来;新形状的不动;没有旧提示词时原样返回", () => {
+    const raw = {
+      id: "s1",
+      beats: [
+        { ...goodBeat("b1"), ...old("首帧 AI", "视频 AI", "ai", false) },
+        { ...goodBeat("b2"), ...old("首帧改过", "", "template", true) },
+        { ...goodBeat("b3"), ...old("模板首帧", "模板视频", "template", false) },
+        { ...goodBeat("b4"), videoprompt: { src: "mine", text: "新形状", writtenAt: at } },
+        goodBeat("b5"),
+      ],
+    };
+    const r = splitBeatPrompts(raw, at);
+    const beats = (r.next as { beats: Array<Record<string, unknown>> }).beats;
+    expect(beats[0]!.videoprompt).toEqual({ src: "ai", text: "视频 AI", writtenAt: at });
+    expect(beats[1]).not.toHaveProperty("videoprompt");
+    expect(beats[2]).not.toHaveProperty("videoprompt");
+    expect(beats[3]!.videoprompt).toEqual({ src: "mine", text: "新形状", writtenAt: at });
+    expect([...r.framePrompts]).toEqual([
+      ["b1", { src: "ai", text: "首帧 AI", writtenAt: at }],
+      ["b2", { src: "mine", text: "首帧改过", writtenAt: at }],
+    ]);
+    expect(r.rules).toEqual(["视频提示词记成 AI 写", "模板生成没改过的旧提示词去掉,回到跟随剧本"]);
+    expect(raw.beats[0]).toHaveProperty("videoprompt.shotPrompt");
+    const again = splitBeatPrompts(r.next, at);
+    expect(again.next).toBe(r.next);
+    expect(again.rules).toEqual([]);
+  });
+
+  it("整条分镜的转换带上提示词:转完严格校验读得过,再转一次没有规则命中", () => {
+    const raw = { id: "s9", beats: [{ ...goodBeat("b1"), ...old("首帧", "视频", "ai", true) }] };
+    const r = convertShotDoc(raw, "s9", names, at);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.doc.beats[0]!.videoprompt).toEqual({ src: "mine", text: "视频", writtenAt: at });
+    expect(r.framePrompts.get("b1")).toEqual({ src: "mine", text: "首帧", writtenAt: at });
+    expect(r.rules).toContain("视频提示词记成自己写");
+    const again = convertShotDoc(r.doc, "s9", names, at);
+    expect(again.ok && again.rules).toEqual([]);
+  });
+});
+
+describe("后台对旧 skill 的自定义拆开", () => {
+  const row = (patch: Partial<SkillOverrideRow> = {}): SkillOverrideRow => ({
+    skill: "shot.beat.videoprompt", system_prompt: null, system_output: null, user_template: null, format: null,
+    json_field_descs: null, example_pos: null, example_neg: null, ...patch,
+  });
+
+  it("出图那段搬到新 skill,视频那段成为产物描述,JSON 相关的去掉,自定义的用户消息模板补上新变量", () => {
+    const r = splitPromptSkillOverride(row({
+      json_field_descs: { shotPrompt: "我的出图要求", motionPrompt: "我的视频要求" }, format: "json",
+      system_prompt: "旧整段", example_pos: '{"shotPrompt":"x"}', user_template: "画面:{{scene}}\n字数上限:{{limit}} 字\n",
+    }), false)!;
+    expect(r.image).toEqual({ skill: "shot.beat.imageprompt", system_output: "我的出图要求" });
+    expect(r.video).toMatchObject({ system_output: "我的视频要求", json_field_descs: null, format: null, system_prompt: null, example_pos: null });
+    expect(r.video.user_template).toBe("画面:{{scene}}\n字数上限:{{limit}} 字\n结局基调:{{tone}}\n创作者的草稿:{{draft}}");
+  });
+
+  it("新 skill 已经有自定义时不搬;已经写过产物描述的不覆盖;什么都不用改时返回 undefined", () => {
+    const r = splitPromptSkillOverride(row({ json_field_descs: { shotPrompt: "出图", motionPrompt: "视频" }, system_output: "已经写过" }), true)!;
+    expect(r.image).toBeUndefined();
+    expect(r.video.system_output).toBe("已经写过");
+    expect(r.rules).toContain("shot.beat.imageprompt 已经有自定义,出图那段不搬");
+    expect(splitPromptSkillOverride(row({ system_output: "只改了产物描述" }), false)).toBeUndefined();
+  });
+});
+
 describe("旧首帧搬到画布板", () => {
   const at = "2026-12-01T00:00:00.000Z";
   const vp = (shotPrompt: string, origin: "template" | "ai", edited: boolean) => ({ videoprompt: { shotPrompt, motionPrompt: "推", origin, edited } });
-  const shot = Shot.parse({
+  const converted = convertShotDoc({
     id: "s1",
     intent: "",
     beats: [
@@ -154,19 +235,10 @@ describe("旧首帧搬到画布板", () => {
       { ...goodBeat("b7"), ...vp("  ", "ai", true) },
     ],
     effects: [],
-  });
-
-  it("首帧提示词:模板没改过的不存,AI 写没改过的记成 AI 写,改过的记成自己写,空的不存,超长截断", () => {
-    const [b1, b2, , , b5, b6, b7] = shot.beats;
-    expect(framePromptOf(b1!, at)).toEqual({ prompt: { src: "ai", text: "雾里的巷口", writtenAt: at }, truncated: false });
-    expect(framePromptOf(b2!, at)).toEqual({ prompt: { src: "mine", text: "改过的首帧", writtenAt: at }, truncated: false });
-    expect(framePromptOf(b5!, at)).toEqual({ truncated: false });
-    expect(framePromptOf(b6!, at)).toEqual({ truncated: false });
-    expect(framePromptOf(b7!, at)).toEqual({ truncated: false });
-    const long = framePromptOf({ ...b1!, videoprompt: { shotPrompt: "雾".repeat(PROMPT_TEXT_MAX + 5), motionPrompt: "", origin: "ai", edited: false } }, at);
-    expect(long.truncated).toBe(true);
-    expect(long.prompt?.text).toHaveLength(PROMPT_TEXT_MAX);
-  });
+  }, "s1", names, at);
+  if (!converted.ok) throw new Error(converted.reason);
+  const shot = converted.doc;
+  const framePrompts = converted.framePrompts;
 
   it("AI 首帧、上传的首帧、只有提示词、什么都没有、新版本已经接过线的拍,各按规则建节点", () => {
     const existing: ShotBoard = {
@@ -180,7 +252,7 @@ describe("旧首帧搬到画布板", () => {
       ["b6", { frames: ["a9"], current: "a9" }],
       ["b7", { frames: ["p1"] }],
     ]);
-    const r = buildFirstFrameBoard(shot, existing, facts, at);
+    const r = buildFirstFrameBoard(shot, existing, facts, framePrompts);
 
     expect(r.board.beats.map((b) => b.beatId)).toEqual(["b1", "b2", "b3", "b5", "b6", "b7"]);
     const byBeat = new Map(r.board.beats.map((b) => [b.beatId, b]));
@@ -217,8 +289,9 @@ describe("旧首帧搬到画布板", () => {
   });
 
   it("没有首帧、也没有要存的提示词:画布板原样,没有规则命中", () => {
-    const plain = Shot.parse({ id: "s2", intent: "", beats: [goodBeat("b1"), { ...goodBeat("b2"), ...vp("模板", "template", false) }], effects: [] });
-    const r = buildFirstFrameBoard(plain, emptyBoard(), new Map(), at);
+    const plain = convertShotDoc({ id: "s2", intent: "", beats: [goodBeat("b1"), { ...goodBeat("b2"), ...vp("模板", "template", false) }], effects: [] }, "s2", names, at);
+    if (!plain.ok) throw new Error(plain.reason);
+    const r = buildFirstFrameBoard(plain.doc, emptyBoard(), new Map(), plain.framePrompts);
     expect(r).toEqual({ board: emptyBoard(), nodeOf: new Map(), rules: [] });
   });
 });

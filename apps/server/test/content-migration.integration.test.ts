@@ -71,6 +71,7 @@ describe('首批内容迁移(ADR-079)', () => {
       expect(dry).toEqual({ ok: true, ids: ['2026-12-storyboard-rework'], failures: [] });
       expect(lines.join('\n')).toContain('旧版分镜转成分镜表行');
       expect(lines.join('\n')).toContain('发布包:删掉拍上的视频提示词:1');
+      expect(lines.join('\n')).toContain('skill 自定义:出图那段自定义搬到 shot.beat.imageprompt:1');
       expect(await pg`select slug, doc::text as doc, revision from c_shots order by slug`).toEqual(before);
       expect(await pg`select id from content_migrations`).toHaveLength(0);
 
@@ -86,7 +87,16 @@ describe('首批内容迁移(ADR-079)', () => {
       expect(legacy.beats[0]!.dialogue[0]).toMatchObject({ speaker: '沈砚', text: '案子不说谎' });
       const noIds = Shot.parse(shots[2]!.content);
       expect(noIds.beats[1]!.dialogue.map((l) => l.id)[0]).toBe('l1');
-      expect(noIds.beats[0]!.videoprompt).toMatchObject({ shotPrompt: '雾', edited: true });
+      // 旧提示词转成新形状:改过的记成自己写,AI 写没改过的记成 AI 写,模板没改过的回到跟随剧本
+      expect(noIds.beats[0]!.videoprompt).toEqual({ src: 'mine', text: '推', writtenAt: expect.any(String) });
+      const framesShot = Shot.parse(shots[0]!.content);
+      expect(framesShot.beats.map((b) => b.videoprompt && [b.videoprompt.src, b.videoprompt.text])).toEqual([['ai', '推'], undefined, ['mine', '推'], undefined]);
+      expect('sourceHash' in framesShot.beats[0]!.videoprompt!).toBe(false);
+      // 后台对旧 skill 的自定义:出图那段搬到新 skill,视频那段成为产物描述
+      const skills = new Map((await pg<{ skill: string; system_output: string | null; format: string | null; json_field_descs: string | null }[]>`
+        select skill, system_output, format, json_field_descs::text as json_field_descs from c_llm_skills where skill like 'shot.beat.%prompt'`).map((r) => [r.skill, r]));
+      expect(skills.get('shot.beat.videoprompt')).toMatchObject({ system_output: '我的视频要求', format: null, json_field_descs: null });
+      expect(skills.get('shot.beat.imageprompt')).toMatchObject({ system_output: '我的出图要求' });
       // 旧首帧搬到画布板:AI 首帧接首帧口并挑中后来选的那张,上传的首帧成文件图片节点,只有提示词的拍建还没出图的节点
       const boards = new Map((await pg<{ slug: string; board: string }[]>`select slug, board::text as board from c_shots where project_id = ${project}`)
         .map((r) => [r.slug, JSON.parse(r.board) as ShotBoard]));

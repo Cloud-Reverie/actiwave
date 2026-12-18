@@ -14,12 +14,17 @@ export type TargetKind = (typeof TARGET_KINDS)[number];
  */
 export type FieldZone = "body" | "low" | "high" | "wire" | "view";
 
+export type PromptFeed = "both" | "ai";
+
 export interface FieldSpec {
   field: string;
   label: string;
   zone: FieldZone;
-  /** 喂给视频提示词(第 2B 期现拼提示词时读) */
-  prompt?: boolean;
+  /**
+   * 喂给提示词(方案「提示词吃哪些信息」):both = 跟随剧本的现拼和 AI 写都用;ai = 只给 AI 当写作依据;
+   * 缺省 = 不用。现拼、AI 写和判断「剧本已改」都读这一份。
+   */
+  feeds?: PromptFeed;
   /** 可翻译:和翻译页是同一批条目(ADR-074) */
   translatable?: boolean;
 }
@@ -27,11 +32,11 @@ export interface FieldSpec {
 export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
   shot: [
     { field: "title", label: "名称", zone: "body", translatable: true },
-    { field: "intent", label: "导演意图", zone: "high" },
+    { field: "intent", label: "导演意图", zone: "high", feeds: "ai" },
     { field: "summary", label: "玩家看到的简介", zone: "high", translatable: true },
     { field: "chapter", label: "所属章节", zone: "low" },
     { field: "effects", label: "进入时效果", zone: "low" },
-    { field: "ending.tone", label: "结局基调", zone: "low" },
+    { field: "ending.tone", label: "结局基调", zone: "low", feeds: "ai" },
     { field: "ending.hint", label: "未达成提示", zone: "low", translatable: true },
     { field: "ending.hintShot", label: "关键选择", zone: "low" },
     { field: "ending.recap", label: "结算", zone: "low" },
@@ -39,21 +44,21 @@ export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
     { field: "bgm", label: "配乐", zone: "low" },
   ],
   beat: [
-    { field: "durationMs", label: "时长", zone: "low", prompt: true },
-    { field: "shotSize", label: "镜位", zone: "low", prompt: true },
-    { field: "cameraMove", label: "运镜", zone: "low", prompt: true },
-    { field: "cameraMoveNote", label: "运镜补充", zone: "low", prompt: true },
+    { field: "durationMs", label: "时长", zone: "low", feeds: "both" },
+    { field: "shotSize", label: "镜位", zone: "low", feeds: "both" },
+    { field: "cameraMove", label: "运镜", zone: "low", feeds: "both" },
+    { field: "cameraMoveNote", label: "运镜补充", zone: "low", feeds: "both" },
     { field: "transition", label: "过渡", zone: "low" },
-    { field: "lighting", label: "光影", zone: "low", prompt: true },
+    { field: "lighting", label: "光影", zone: "low", feeds: "both" },
     { field: "card", label: "题卡", zone: "low", translatable: true },
-    { field: "description", label: "情节", zone: "high", prompt: true },
-    { field: "sfx", label: "音效", zone: "high", prompt: true },
+    { field: "description", label: "情节", zone: "high", feeds: "both" },
+    { field: "sfx", label: "音效", zone: "high", feeds: "both" },
     { field: "videoprompt", label: "视频提示词", zone: "high" },
     { field: "video", label: "指定成片", zone: "wire" },
   ],
   line: [
-    { field: "speaker", label: "说话人", zone: "high", prompt: true },
-    { field: "text", label: "台词", zone: "high", prompt: true, translatable: true },
+    { field: "speaker", label: "说话人", zone: "high", feeds: "both" },
+    { field: "text", label: "台词", zone: "high", feeds: "both", translatable: true },
     { field: "voice", label: "配音", zone: "high" },
   ],
   choice: [

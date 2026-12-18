@@ -14,7 +14,7 @@ describe("发布包按白名单组拍", () => {
       dialogue: [{ id: "line_a", speaker: "林舟", text: "到了。", voice: { asset: { assetId: "v1" }, text: "到了。" } }],
       sfx: "海浪",
       cameraMoveNote: "缓推",
-      videoprompt: { shotPrompt: "画面", motionPrompt: "运动", origin: "ai", edited: false },
+      videoprompt: { src: "ai", text: "运动", writtenAt: "2026-12-17T00:00:00.000Z" },
       transition: "cut",
       video: { assetId: "vid1" },
     });

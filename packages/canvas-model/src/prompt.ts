@@ -1,11 +1,14 @@
 /**
- * 提示词现拼(ADR-026,第 2A 期起在共享包里):拍的剧本字段 + 作品画风 + @ 设定的外貌摘要 → 分段文本。
- * 前端算预览、服务端算请求,用的是这同一份代码(方案「数据放在哪里 · 存取规则」)。
- * 分段命名对齐 LibTV 契约(镜头规格/画面内容/光影氛围/运镜/声音/视觉风格)。
- * 纯函数零 IO:AI 写的模式以 segments 为输入(见 server 的 shot.beat.videoprompt skill)。
+ * 提示词(修订 ADR-026):跟随剧本的现拼、AI 写提示词读的内容、判断「剧本已改」的指纹,都在这一个文件里。
+ * - 现拼:拍的剧本字段 + 作品画风 + @ 设定的外貌摘要 → 分段文本。前端算预览、服务端算请求,用的是这同一份代码。
+ *   分段命名对齐 LibTV 契约(镜头规格/画面内容/光影氛围/运镜/声音/视觉风格)。
+ * - 吃哪些信息由字段登记的 feeds 决定(fields.ts):现拼只用 both,AI 写和指纹 both、ai 都用。
+ * - 指纹(sourceHash)只由服务端在写入 AI 写的提示词时记下;页面用同一份算法算现在的,比较后标「剧本已改」,自己不写指纹。
+ * 纯函数零 IO。
  */
-import { entityFactsLine, type Beat, type BoardNode, type EntityCard } from "@actiwave/dsl";
+import { entityFactsLine, extractMentions, type Beat, type BoardNode, type EntityCard, type GenPrompt, type PromptSourceHash } from "@actiwave/dsl";
 import type { ShotDoc } from "./doc";
+import { FIELDS, type PromptFeed, type TargetKind } from "./fields";
 
 /** 运镜枚举 → 导演短语(受控词表是单字动词,视频模型需要动词化描述;代码单源) */
 const CAMERA_MOVE_PHRASES: Record<string, string> = {
@@ -41,7 +44,7 @@ export interface BeatVideoPromptInput {
 }
 
 export interface BeatVideoPromptResult {
-  /** 分段(模板模式 join 成文;AI 模式作 skill 变量) */
+  /** 分段(跟随剧本时 join 成文) */
   segments: {
     spec: string;
     scene: string;
@@ -50,7 +53,7 @@ export interface BeatVideoPromptResult {
     audio: string;
     style: string;
   };
-  /** join 后的完整模板文本(shotPrompt 与 motionPrompt 同文) */
+  /** join 后的完整文本(跟随剧本时生成用的就是它) */
   text: string;
   /** 提示但不阻塞:悬空 @ / 时长偏长 */
   warnings: string[];
@@ -124,12 +127,9 @@ export interface ResolvedPrompt {
   warnings: string[];
 }
 
-/**
- * 拍的视频提示词。写过的(第 2B 期换成新形状之前是旧形状的 motionPrompt)原样用;
- * 没写过或写的是空的,跟随剧本现拼。
- */
+/** 拍的视频提示词:AI 写的或自己写的原样用;没写过(跟随剧本)现拼 */
 export function beatVideoPromptOf(beat: Beat, ctx: PromptContext): ResolvedPrompt {
-  const written = beat.videoprompt?.motionPrompt?.trim();
+  const written = beat.videoprompt?.text.trim();
   if (written) return { text: written, follows: false, warnings: [] };
   const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
   return { text: assembled.text, follows: true, warnings: assembled.warnings };
@@ -152,4 +152,145 @@ export function nodeImagePromptOf(doc: ShotDoc, node: BoardNode, ctx: PromptCont
   const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
   const text = owner.when === "end" ? `${FRAME_END_MOMENT}\n\n${assembled.text}` : assembled.text;
   return { text, follows: true, warnings: assembled.warnings };
+}
+
+// ---------- AI 写提示词读的内容与指纹 ----------
+
+/** 「剧本已改」按这几类比,标黄时说出是哪一类变了 */
+export const PROMPT_SOURCE_LABELS = { beat: "本拍", shot: "导演意图", prev: "上一拍", style: "画风", entities: "人物设定" } as const;
+export type PromptSourceKind = keyof typeof PROMPT_SOURCE_LABELS;
+const SOURCE_KINDS = Object.keys(PROMPT_SOURCE_LABELS) as PromptSourceKind[];
+
+const fed = (target: TargetKind, feeds: readonly PromptFeed[]) => FIELDS[target].filter((f) => f.feeds && feeds.includes(f.feeds)).map((f) => f.field);
+
+/** 按字段名取值,结局信息这种小对象用一层点分(ending.tone) */
+function valueAt(obj: unknown, field: string): unknown {
+  let cur: unknown = obj;
+  for (const key of field.split(".")) cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[key] : undefined;
+  return cur === undefined ? null : cur;
+}
+
+/** 这一拍 @ 到的设定(情节、说话人、台词里的 @;名字或标识精确匹配),按名字排,和顺序无关 */
+function mentionedEntities(beat: Beat, entities: readonly PromptEntity[]): PromptEntity[] {
+  const tokens = new Set([
+    ...extractMentions(beat.description),
+    ...beat.dialogue.flatMap((d) => [...extractMentions(d.speaker), ...extractMentions(d.text)]),
+  ]);
+  return entities.filter((e) => tokens.has(e.name) || tokens.has(e.id)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/**
+ * AI 写提示词时读到的内容,按来源分组成文本(指纹就是对它们求的)。
+ * beat = 本拍所有喂给提示词的字段和台词;shot = 只给 AI 的分镜字段(导演意图、结局基调);
+ * prev = 上一拍的情节(本镜第一拍没有);style = 作品画风;entities = @ 到的设定的外貌摘要。
+ */
+export function promptSourcesOf(doc: ShotDoc, beatId: string, ctx: PromptContext): Record<PromptSourceKind, string | undefined> | undefined {
+  const index = doc.beats.findIndex((b) => b.id === beatId);
+  const beat = doc.beats[index];
+  if (!beat) return undefined;
+  const all: PromptFeed[] = ["both", "ai"];
+  const beatPart = {
+    beat: fed("beat", all).map((f) => valueAt(beat, f)),
+    lines: beat.dialogue.map((l) => fed("line", all).map((f) => valueAt(l, f))),
+  };
+  const prev = index > 0 ? doc.beats[index - 1] : undefined;
+  return {
+    beat: JSON.stringify(beatPart),
+    shot: JSON.stringify(fed("shot", ["ai"]).map((f) => valueAt(doc, f))),
+    prev: prev ? JSON.stringify(prev.description) : undefined,
+    style: JSON.stringify(ctx.stylePrompt),
+    entities: JSON.stringify(mentionedEntities(beat, ctx.entities).map((e) => [e.name, visualSummaryOf(e)])),
+  };
+}
+
+/** 文本指纹(cyrb53,53 位,十六进制):只用来判断变没变,不涉及安全 */
+export function textFingerprint(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+/** 这一拍现在的指纹(服务端写入 AI 写的提示词时记下它;页面用它比较) */
+export function promptSourceHashOf(doc: ShotDoc, beatId: string, ctx: PromptContext): PromptSourceHash | undefined {
+  const sources = promptSourcesOf(doc, beatId, ctx);
+  if (!sources) return undefined;
+  const out: Record<string, string> = {};
+  for (const kind of SOURCE_KINDS) {
+    const text = sources[kind];
+    if (text !== undefined) out[kind] = textFingerprint(text);
+  }
+  return out as PromptSourceHash;
+}
+
+/**
+ * AI 写的提示词之后剧本改了哪几类(「AI 写 · 剧本已改」)。自己写的、跟随剧本的、没有指纹的(迁移来的、导入和改编清空了的)
+ * 都不标;归属的拍不在了也不标。beatId = 视频提示词所在的拍,或 AI 图片节点的归属。
+ */
+export function promptStaleSources(prompt: GenPrompt | undefined, doc: ShotDoc, beatId: string | undefined, ctx: PromptContext): PromptSourceKind[] {
+  if (prompt?.src !== "ai" || !prompt.sourceHash || !beatId) return [];
+  const now = promptSourceHashOf(doc, beatId, ctx);
+  if (!now) return [];
+  const then = prompt.sourceHash as Record<string, string | undefined>;
+  const current = now as Record<string, string | undefined>;
+  return SOURCE_KINDS.filter((k) => then[k] !== current[k]);
+}
+
+/** AI 写提示词的 skill 读的变量(shot.beat.videoprompt 和 shot.beat.imageprompt 共用这一组,各自再加自己的) */
+export interface PromptWriteVars {
+  intent: string;
+  tone: string;
+  scene: string;
+  lighting: string;
+  camera: string;
+  audio: string;
+  style: string;
+  duration: string;
+  entities: string;
+  prevBeat: string;
+}
+
+const TYPE_LABEL: Record<PromptEntity["type"], string> = { character: "角色", scene: "场景", item: "道具", custom: "设定" };
+const TONE_LABEL: Record<string, string> = { good: "好结局", neutral: "中性结局", bad: "坏结局" };
+
+/**
+ * AI 写这一拍的提示词时读什么,以及读到的内容的指纹。指纹和变量出自同一份内容,
+ * 所以「剧本已改」说的就是 AI 写的时候读到的那些字段。拍不在了返回 undefined。
+ */
+export function promptWriteInputOf(
+  doc: ShotDoc,
+  beatId: string,
+  ctx: PromptContext,
+): { vars: PromptWriteVars; sourceHash: PromptSourceHash; warnings: string[] } | undefined {
+  const index = doc.beats.findIndex((b) => b.id === beatId);
+  const beat = doc.beats[index];
+  const sourceHash = promptSourceHashOf(doc, beatId, ctx);
+  if (!beat || !sourceHash) return undefined;
+  const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
+  const seconds = Math.round(beat.durationMs / 100) / 10;
+  const roster = mentionedEntities(beat, ctx.entities)
+    .map((e) => `- ${e.name}(${TYPE_LABEL[e.type]}):${visualSummaryOf(e) || "(无摘要)"}`)
+    .join("\n");
+  return {
+    vars: {
+      intent: doc.intent,
+      tone: doc.ending?.tone ? TONE_LABEL[doc.ending.tone] ?? doc.ending.tone : "",
+      scene: assembled.segments.scene.replace(/^画面内容:/, ""),
+      lighting: assembled.segments.lighting.replace(/^光影氛围:/, ""),
+      camera: `${beat.shotSize},${seconds}秒,${assembled.segments.camera.replace(/^运镜:|。$/g, "")}`,
+      audio: assembled.segments.audio.replace(/^声音:/, ""),
+      style: ctx.stylePrompt.trim(),
+      duration: String(seconds),
+      entities: roster,
+      prevBeat: prevBeatSummaryOf(doc.beats, index),
+    },
+    sourceHash,
+    warnings: assembled.warnings,
+  };
 }

@@ -30,7 +30,11 @@ import { ShotBoard, boardForCopy, boardIntegrityIssues, wiredBoardOf, withoutSou
 import { CONTENT_LANGS, LANG_CODE_RE, LOCALIZATION_KIND_VALUES, ProjectLanguages, type LocalizationKind } from "./localization";
 
 export const SCRIPT_FORMAT = "actiwave.script";
-export const SCRIPT_VERSION = 1;
+/**
+ * 剧本文件的版本号。2 = 分镜改版首批上线(提示词新形状、画布板段落)。旧版本的文件不转换,也不再能导入:
+ * 作品还在的从作品重新导出一份(方案「内容迁移 · 要转的存放处」)。
+ */
+export const SCRIPT_VERSION = 2;
 
 /** 作品信息:Project 的 meta / premise / style 与平台列(封面、主题、剧情回廊)摊平在一起 */
 export interface ScriptProjectInfo {
@@ -272,7 +276,12 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
 const Rec = z.record(z.string(), z.unknown());
 const Envelope = z.object({
   format: z.literal(SCRIPT_FORMAT, { message: `format 应为 "${SCRIPT_FORMAT}"` }),
-  schemaVersion: z.literal(SCRIPT_VERSION, { message: `只支持 schemaVersion ${SCRIPT_VERSION}` }),
+  schemaVersion: z.literal(SCRIPT_VERSION, {
+    error: (iss) =>
+      typeof iss.input === "number" && iss.input < SCRIPT_VERSION
+        ? `这是升级之前导出的剧本文件(schemaVersion ${iss.input}),格式已经变了,不能再导入;请从作品重新导出一份`
+        : `只支持 schemaVersion ${SCRIPT_VERSION}`,
+  }),
   exportedAt: z.string().optional(),
   project: z.object({
     title: z.string().min(1, "作品标题不能为空").max(100),

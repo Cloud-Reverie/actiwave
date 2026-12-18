@@ -29,7 +29,7 @@ const userOf = (req: ChatRequest) => messageText(req.messages.find((m) => m.role
 
 const script = () => ({
   format: "actiwave.script",
-  schemaVersion: 1,
+  schemaVersion: 2,
   project: {
     title: "鹦鹉螺号",
     synopsis: "1868 年,一头海怪在大洋出没",
