@@ -139,6 +139,39 @@ node apps/server/scripts/content-migrate.mjs run       # 正式迁移：转换�
 
 三步都要通过：`journal` 对得上；`dry-run` 和 `run` 没有失败，两次的规则计数一致。正式迁移的全量校验除了每镜、每个源快照读得过，还对每个转换后的源快照跑改编的那套检查（资产引用、每镜连画布板换成新 id 后读得过、整部作品校验）。记下 `run` 的用时，健康检查的宽限和停服时长按它定。输出里只有计数、作品和分镜的标识，没有连接串和内容。
 
+### 上线演练（隔离栈，在生产服务器上）
+
+副本试跑和两次上线演练在生产服务器上和生产并排跑一套演练栈（2026-12-18 定，演练要做好隔离，停一会儿服务可以）。`scripts/drill/drill.sh` 以 root 在服务器上运行，`scripts/drill/make-release.sh` 把每份要用的源码副本改成演练用的名字，仓库里和生产上的脚本都不改，也不用重装：
+
+| 生产 | 演练 |
+| --- | --- |
+| 目录 `/opt/actiwave`、上传目录 `/home/deploy/release` | `/opt/actiwave-drill`、`/opt/actiwave-drill/incoming` |
+| 编排项目 `actiwave-prod`（容器、数据卷、网络、镜像 `actiwave-prod-*`） | `actiwave-drill`（自己的数据库容器和数据卷） |
+| 宿主端口 3001 / 3002，宿主 nginx 的 80 | 13001 / 13002，演练 nginx 容器 `127.0.0.1:18080`（宿主 nginx 不动） |
+| `actiwave-rollback/*`、`actiwave-prelaunch/*`、`actiwave-toolbox:*` | 前面加 `drill-` |
+| 系统任务 `actiwave-switch-*`、迁移容器 `actiwave-content-migration` | 前面加 `drill-` |
+| `/usr/local/sbin/actiwave-deploy-images`、`actiwave-launch` | `actiwave-drill-deploy-images`、`actiwave-drill-launch` |
+
+改名后自查，留着生产的名字就失败（`apps/server/test/drill-release.test.ts` 对着仓库跑同一套）。部署命令结尾的 `docker image prune -f` 在演练版里去掉（Docker 和生产共用）。演练的 `.env` 是新生成的随机值：演练库里的渠道密钥是用生产的 `APP_SECRET` 加密的，解不开，演练不会调用付费渠道。备份只在本机（`backup.env` 只有 `BACKUP_ENABLED=1`），生产备份的副本不离开服务器。
+
+顺序（源码用 `git archive --format=tar.gz <提交号> | ssh … 'cat > /opt/actiwave-drill/archives/<提交号>.tar.gz'` 传上去）：
+
+```bash
+drill.sh prepare                                   # 目录、.env、演练 nginx，记下生产现状
+drill.sh release <上线前的提交号>; drill.sh release <要上线的提交号>
+drill.sh install <要上线的短号>                      # 相当于重装
+drill.sh images-from-prod <上线前的短号>             # 生产正在运行的镜像打演练标签
+drill.sh shell-assets <要上线的短号> <目录>          # 或者把 shell-v<版本> 的两个 zip 放进目录
+drill.sh images-build <要上线的短号> <目录>
+drill.sh db-restore                                # 最新一份生产备份 → 演练库
+drill.sh trial <要上线的短号>                        # 副本试跑（另一个库 actiwave_trial）
+drill.sh deploy <上线前的短号>                       # 重装之后的那次平常 Deploy
+drill.sh watch start; drill.sh deploy <要上线的短号>; drill.sh watch stop   # 上线，量停服多久
+drill.sh report; drill.sh status
+```
+
+各种情形：`drill.sh reset <上线前的短号>` 回到「重装之后、平常 Deploy 之前」再来一遍；`drill.sh arm <阶段> term|kill|kill-migration|stop-nginx` 在下一次上线走到某个阶段时打断它（自动换回、被打断后的恢复）；`drill.sh hangup-when <部署日志里的文字>` 模拟前台阶段 SSH 断开；`old-on-migrated` 把旧镜像整套起在迁移过的库上看分镜读写是否都报错、数据不动；`deploy <上线前的短号>` 在上线之后应当被拒绝；回滚用 `echo rollback | actiwave-drill-launch rollback`。`arm <阶段> restart-docker` 会让生产的全部容器一起重启，要带 `DRILL_PROD_DOWNTIME_OK=yes`，时间由 Cynthia 定，避开 03:30 / 04:15（北京时间）。演练完 `drill.sh prod-check` 对比生产现状，`drill.sh teardown --yes` 拆掉全部演练的目录、容器、数据卷、镜像标签和两条命令（构建缓存留着）。
+
 ### 上线清单
 
 1. 前一天告诉内测创作者上线时间：切换时还开着的旧页面，没保存的草稿存不进去，正在写的提示词要重新点一次。

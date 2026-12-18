@@ -1,0 +1,238 @@
+{
+  "case": "seedance-refs",
+  "provider": "aicloud",
+  "model": "doubao-seedance-2-5-260628",
+  "capturedAt": "2026-12-18T04:04:38.316Z",
+  "request": {
+    "durationSec": 5,
+    "resolution": "720p",
+    "ratio": "16:9",
+    "images": [
+      "first",
+      "last"
+    ],
+    "board": {
+      "refs": true
+    },
+    "sent": {
+      "first": false,
+      "last": false,
+      "refs": 2
+    },
+    "generateAudio": false
+  },
+  "elapsedSec": 204,
+  "video": {
+    "width": 1280,
+    "height": 720,
+    "ratio": "16:9",
+    "bytes": 6321239
+  },
+  "responses": [
+    {
+      "method": "POST",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "running"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v3/bytedance-cn/metered/contents/generations/tasks/cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+      "status": 200,
+      "body": {
+        "content": {
+          "video_url": "https://aicloud-api.jdocloud.com/v1/async/assets/asset_60a4b6d9-66ab-49f0-9259-0702406d4bf0?<签名参数已去掉>"
+        },
+        "id": "cgt-0bd2f9eb-9f8a-453d-af0d-0cbfdd8c2e9c",
+        "model": "doubao-seedance-2-5-260628",
+        "status": "succeeded",
+        "usage": {
+          "completion_tokens": 108900,
+          "total_tokens": 108900
+        }
+      }
+    }
+  ]
+}
