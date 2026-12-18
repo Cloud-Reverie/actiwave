@@ -1608,7 +1608,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
                 }}
                 onPaneVideo={onPaneVideo}
                 editIsland={
-                  <Island className="isl-edit" role="toolbar" aria-label="编辑">
+                  // 手机上只看不改(第 6 期之前):不给添加、撤销重做
+                  phoneReadOnly ? null : <Island className="isl-edit" role="toolbar" aria-label="编辑">
                     <IslandMenu
                       icon="plus"
                       label="添加"
@@ -1683,7 +1684,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               onConfirmDelete={setConfirmDelete}
               onDelete={() => selected && deleteNode(selected)}
               onDuration={setDuration}
-              onEdit={selected && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
+              readOnly={phoneReadOnly}
+              onEdit={selected && !phoneReadOnly && editorOf(selected, shown) ? () => openEditor(selected) : undefined}
               onEnterShot={enterShot}
               projectId={projectId}
               entityType={selected?.kind === "entity" ? codex.find((c) => c.id === selected.id)?.type : undefined}
@@ -1914,7 +1916,7 @@ function FlowView({
       proOptions={{ hideAttribution: true }}
     >
       <Background gap={20} color="var(--canvas-grid)" />
-      <Panel position="top-right">{editIsland}</Panel>
+      {editIsland && <Panel position="top-right">{editIsland}</Panel>}
       <Panel position="bottom-right">
         <ViewIsland onFit={fit} onLocate={focusKey ? locate : undefined} minimapOpen={minimap} onMinimap={() => setMinimap((m) => !m)}>
           {viewExtras}

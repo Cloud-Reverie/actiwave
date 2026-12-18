@@ -910,6 +910,11 @@ test("small screens: phone landscape drops the sidebar and footer; the shot canv
   await expect(beat).toBeVisible();
   await expect(page.locator('[role="dialog"][aria-modal="false"]')).toHaveCount(0);
   await expect(beat).toHaveClass(/selected/);
+  // 不给添加、撤销重做和编辑、删除按钮
+  await expect(page.getByRole("toolbar", { name: "编辑" })).toHaveCount(0);
+  const bar = page.getByRole("toolbar", { name: "选中的节拍" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: /编辑|删除/ })).toHaveCount(0);
   await page.keyboard.press("Delete");
   await expect(page.getByText("手机上只能看，到电脑上改")).toBeVisible();
   await context.close();
