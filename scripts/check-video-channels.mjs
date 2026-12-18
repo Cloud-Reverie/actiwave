@@ -12,7 +12,11 @@
  *   AICLOUD_API_KEY=... MINIMAX_API_KEY=... node scripts/check-video-channels.mjs \
  *     --first=https://actiwave.ai/api/files/<首帧图的 key> --last=https://actiwave.ai/api/files/<尾帧图的 key> \
  *     [--only=seedance-text,h3-text] [--out=packages/generation/fixtures/video-channels] [--timeout-min=15] \
+ *     [--ref=https://actiwave.ai/api/files/<一张人物定妆照> --ref-prompt=<描写这个人物的提示词>] \
  *     [--minimax-base=<和后台渠道里一致的地址>] --yes
+ *   带参考图的四项要 --ref 和 --ref-prompt:提示词要写参考图里的人物或场景。2026-12-18 实测 H3 只带参考图时,
+ *   提示词和参考图对不上(风景图配「海面小船」)渠道约 20 秒判 provider_failed;人物定妆照配描写这个人物的提示词就出片,
+ *   不用在提示词里点名图片。
  *   不带 --yes 只列出要跑的项,不发请求。密钥只从环境变量读,不写进任何输出和文件;
  *   建议从密码库直接注入环境变量(不要写进 shell 历史)。
  *
@@ -51,10 +55,10 @@ const CASES = [
   { id: "h3-first", provider: "aicloud", model: H3, images: ["first"], durationSec: 6, resolution: "768P" },
   { id: "h3-first-last", provider: "aicloud", model: H3, images: ["first", "last"], durationSec: 6, resolution: "768P" },
   { id: "hailuo23-text", provider: "minimax", model: HAILUO, images: [], durationSec: 6, resolution: "768p" },
-  { id: "seedance-refs", provider: "aicloud", model: SEEDANCE, images: ["first", "last"], board: { refs: true }, durationSec: 5, resolution: "720p" },
-  { id: "seedance-frames-refs", provider: "aicloud", model: SEEDANCE, images: ["first", "last"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 5, resolution: "720p" },
-  { id: "h3-refs", provider: "aicloud", model: H3, images: ["first", "last"], board: { refs: true }, durationSec: 6, resolution: "768P" },
-  { id: "h3-frames-refs", provider: "aicloud", model: H3, images: ["first", "last"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 6, resolution: "768P" },
+  { id: "seedance-refs", provider: "aicloud", model: SEEDANCE, images: ["ref"], board: { refs: true }, durationSec: 5, resolution: "720p" },
+  { id: "seedance-frames-refs", provider: "aicloud", model: SEEDANCE, images: ["first", "last", "ref"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 5, resolution: "720p" },
+  { id: "h3-refs", provider: "aicloud", model: H3, images: ["ref"], board: { refs: true }, durationSec: 6, resolution: "768P" },
+  { id: "h3-frames-refs", provider: "aicloud", model: H3, images: ["first", "last", "ref"], board: { first: true, last: true, refs: true, prefer: "refs" }, durationSec: 6, resolution: "768P" },
 ];
 const PROMPT = "清晨的海面，一艘小船缓缓驶过，镜头缓慢向前推进，海浪轻拍船身，光线柔和。";
 
@@ -80,17 +84,21 @@ function mask(text) {
 const say = (...parts) => console.log(mask(parts.join(" ")));
 const fail = (msg) => { console.error(mask(msg)); process.exit(2); };
 
-for (const key of ["first", "last"]) {
+for (const key of ["first", "last", "ref"]) {
   const url = args[key];
   if (url !== undefined && (typeof url !== "string" || !url.startsWith("https://"))) fail(`--${key} 要是公网 https 图片地址(AICloud 不收 data URL 和内网地址)`);
 }
-const selected = CASES.filter((c) => (!only || only.has(c.id)) && c.images.every((k) => typeof args[k] === "string"));
+const hasRefPrompt = typeof args["ref-prompt"] === "string" && args["ref-prompt"].trim() !== "";
+/** 带参考图的项用描写参考图的提示词(见文件头),其余用固定的那句 */
+const promptOf = (c) => (c.board?.refs ? args["ref-prompt"] : PROMPT);
+const runnable = (c) => c.images.every((k) => typeof args[k] === "string") && (!c.board?.refs || hasRefPrompt);
+const selected = CASES.filter((c) => (!only || only.has(c.id)) && runnable(c));
 const skipped = CASES.filter((c) => (!only || only.has(c.id)) && !selected.includes(c));
 if (!selected.length) fail("没有可跑的项:带图的项要给 --first / --last,或用 --only 选只用提示词的项");
 
 say(`要跑 ${selected.length} 项,每项是一次真实的付费生成:`);
 for (const c of selected) say(`  ${c.id.padEnd(20)} ${c.model} ${c.durationSec}s ${c.resolution} 图:${c.board ? `画布板 ${JSON.stringify(c.board)}` : c.images.join("+") || "无"}`);
-for (const c of skipped) say(`  跳过 ${c.id}(缺 --${c.images.find((k) => typeof args[k] !== "string")})`);
+for (const c of skipped) say(`  跳过 ${c.id}(缺 --${c.images.find((k) => typeof args[k] !== "string") ?? "ref-prompt"})`);
 if (!args.yes) { say("\n加 --yes 才会真正提交。"); process.exit(0); }
 for (const c of selected) {
   const env = c.provider === "aicloud" ? "AICLOUD_API_KEY" : "MINIMAX_API_KEY";
@@ -155,19 +163,19 @@ const ratioOf = ({ width, height }) => {
  */
 function boardImages(c, caps) {
   if (!cm || !dsl) throw new Error("找不到 packages/canvas-model/dist 或 packages/dsl/dist:先 pnpm --filter @actiwave/dsl --filter @actiwave/canvas-model build");
-  const urls = { first: args.first, last: args.last };
+  const urls = { first: args.first, last: args.last, ref: args.ref };
   const wires = {
     ...(c.board.first ? { first: { node: "first" } } : {}),
     ...(c.board.last ? { last: { node: "last" } } : {}),
-    ...(c.board.refs ? { refs: [{ node: "first" }, { node: "last" }] } : {}),
+    ...(c.board.refs ? { refs: [{ node: "ref" }] } : {}),
     ...(c.board.prefer ? { prefer: c.board.prefer } : {}),
   };
-  const shot = dsl.Shot.parse({ id: "channel_check", beats: [{ id: "beat_check", description: PROMPT, durationMs: c.durationSec * 1000 }] });
+  const shot = dsl.Shot.parse({ id: "channel_check", beats: [{ id: "beat_check", description: promptOf(c), durationMs: c.durationSec * 1000 }] });
   const doc = cm.joinShotDoc(shot, {
-    nodes: [{ id: "first", kind: "image", asset: { assetId: "first" } }, { id: "last", kind: "image", asset: { assetId: "last" } }],
+    nodes: c.images.map((k) => ({ id: k, kind: "image", asset: { assetId: k } })),
     beats: [{ beatId: "beat_check", ...wires }],
   });
-  const plan = cm.planBeatVideo({ doc, beatId: "beat_check", caps, modelLabel: c.model, prompt: PROMPT, src: { codex: [] } });
+  const plan = cm.planBeatVideo({ doc, beatId: "beat_check", caps, modelLabel: c.model, prompt: promptOf(c), src: { codex: [] } });
   if (plan.status !== "ready") throw new Error(`生成前检查判为不能直接提交:${plan.status === "blocked" ? plan.reason : plan.questions.map((q) => q.message).join(" ")}`);
   const url = (ref) => urls[ref.assetId];
   return {
@@ -194,7 +202,7 @@ for (const c of selected) {
     };
     row.sent = { first: Boolean(images.firstFrameImage), last: Boolean(images.lastFrameImage), refs: images.refImages?.length ?? 0 };
     const degraded = gen.degradeVideoRequest({
-      prompt: PROMPT, durationSec: c.durationSec, resolution: c.resolution, ...images,
+      prompt: promptOf(c), durationSec: c.durationSec, resolution: c.resolution, ...images,
     }, caps, { model: c.model });
     row.degradations = degraded.degradations;
     if (degraded.fatal) throw new Error(`能力表判为不能提交:${degraded.fatal}`);
