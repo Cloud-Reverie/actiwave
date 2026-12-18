@@ -190,7 +190,9 @@ quiet_since=$SECONDS
 while :; do
   size=$(stat -c %s "$REC/switch.log" 2>/dev/null || echo 0)
   if (( size > offset )); then
-    tail -c +"$((offset + 1))" "$REC/switch.log" | head -c "$((size - offset))"
+    # 先截到量好的长度再跳过已经打印的:反过来写时 head 读够就关管道,日志恰好又长了的话 tail 写不进去报错,
+    # pipefail 加 set -e 让这里提前退出(切换照常跑完,但 Deploy 作业看起来失败了;CI 偶发,P-135)
+    head -c "$size" "$REC/switch.log" | tail -c +"$((offset + 1))"
     offset=$size
     quiet_since=$SECONDS
   fi
