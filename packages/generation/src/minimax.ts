@@ -1,5 +1,5 @@
 /** MiniMax 适配器:image-01(同步)+ /v1/video_generation 系(两段式);视频能力按模型名细分(ADR-030) */
-import { friendlyAbort, withTimeout } from "./http";
+import { friendlyAbort, withTimeout, ChannelHttpError } from "./http";
 import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import type { VideoCapabilities, VideoGenerator, VideoSubmitRequest, VideoTaskStatus } from "./video";
 import type { SpeechGenerator, SynthesizeSpeechRequest, SynthesizedSpeech } from "./speech";
@@ -91,7 +91,7 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
     } catch (err) {
       throw friendlyAbort(err, timeoutMs);
     }
-    if (!res.ok) throw new Error(`MiniMax video ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new ChannelHttpError(`MiniMax video ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
     const data = (await res.json()) as {
       task_id?: string;
       base_resp?: { status_code: number; status_msg: string };
@@ -115,7 +115,7 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
     } catch (err) {
       throw friendlyAbort(err, timeoutMs);
     }
-    if (!res.ok) throw new Error(`MiniMax video query ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new ChannelHttpError(`MiniMax video query ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
     const data = (await res.json()) as {
       status?: string;
       file_id?: string;
@@ -138,7 +138,7 @@ export class MiniMaxVideoGenerator implements VideoGenerator {
     } catch (err) {
       throw friendlyAbort(err, timeoutMs);
     }
-    if (!fileRes.ok) throw new Error(`MiniMax files/retrieve ${fileRes.status}: ${(await fileRes.text()).slice(0, 300)}`);
+    if (!fileRes.ok) throw new ChannelHttpError(`MiniMax files/retrieve ${fileRes.status}: ${(await fileRes.text()).slice(0, 300)}`, fileRes.status);
     const fileData = (await fileRes.json()) as { file?: { download_url?: string }; base_resp?: { status_code: number; status_msg: string } };
     const videoUrl = fileData.file?.download_url;
     if (!videoUrl) {
@@ -188,7 +188,7 @@ export class MiniMaxImageGenerator implements ImageGenerator {
     } catch (err) {
       throw friendlyAbort(err, timeoutMs);
     }
-    if (!res.ok) throw new Error(`MiniMax image ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new ChannelHttpError(`MiniMax image ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
     const data = (await res.json()) as {
       data?: { image_urls?: string[] };
       base_resp?: { status_code: number; status_msg: string };
@@ -239,7 +239,7 @@ export class MiniMaxSpeechGenerator implements SpeechGenerator {
     } catch (err) {
       throw friendlyAbort(err, timeoutMs);
     }
-    if (!res.ok) throw new Error(`MiniMax speech ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new ChannelHttpError(`MiniMax speech ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
     const data = (await res.json()) as {
       data?: { audio?: string; status?: number } | null;
       extra_info?: { audio_length?: number; usage_characters?: number };

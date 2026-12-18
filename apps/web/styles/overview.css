@@ -158,6 +158,9 @@
   align-items: center;
   gap: 8px;
 }
+.overview-gen-list dd.dim {
+  color: var(--ink-faint);
+}
 .overview-gen-list small,
 .overview-gen .hint.warn {
   font-size: 12px;

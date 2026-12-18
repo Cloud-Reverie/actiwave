@@ -68,7 +68,8 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
 
 function friendlyAbort(err: unknown, ms: number): Error {
   if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
-    return new Error(`模型请求超时(${Math.round(ms / 1000)}s),请重试`);
+    // 保留超时的 name 和原错误:渠道健康把超时算作渠道的毛病(ADR-082),调用方自己取消的不算
+    return Object.assign(new Error(`模型请求超时(${Math.round(ms / 1000)}s),请重试`, { cause: err }), err.name === "TimeoutError" ? { name: "TimeoutError" } : {});
   }
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -122,7 +123,7 @@ export abstract class OpenAICompatibleProvider implements LLMProvider {
       throw friendlyAbort(err, this.timeoutMs);
     }
     if (!res.ok || !res.body) {
-      throw new Error(`${this.label} ${stream ? "stream" : "chat"} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      throw Object.assign(new Error(`${this.label} ${stream ? "stream" : "chat"} ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status });
     }
     return res;
   }

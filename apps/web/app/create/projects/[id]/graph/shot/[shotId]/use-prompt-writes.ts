@@ -32,10 +32,10 @@ export interface PromptEnv {
   writes: PromptWrites;
   /** 后台开放给创作者选的文本模型;undefined = 还没读到或读不到 */
   models: readonly TextModelOption[] | undefined;
-  /** 作品选的写提示词模型(不在列表里了算没选) */
-  workModelId: string | undefined;
+  /** 作品选的写提示词模型(模型标识;不在列表里了算没选,已下线的照样列出,显示灰色) */
+  workModelKey: string | undefined;
   /** 改作品选的写提示词模型;undefined = 跟后台默认 */
-  choose: (modelId: string | undefined) => void;
+  choose: (modelKey: string | undefined) => void;
   choosing: boolean;
   /** 拍的视频提示词字数上限:这一拍会用的视频模型的;模型还没读到时 undefined */
   videoLimit: (beatId: string) => { max: number; model: string } | undefined;

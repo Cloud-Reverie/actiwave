@@ -77,7 +77,7 @@ select type, count(*) from c_play_events where created_at >= current_date group 
 | 现象 | 处理 |
 | --- | --- |
 | 全站 502，Postgres 反复重启 | 多半是磁盘满（P-48）：`df -h`，`docker image prune -f`，必要时 `docker builder prune` |
-| 新生成全部被拒 | 检查启用模型是否配置了价格（`/admin/llm`）；缺价会在调用渠道前被拒绝 |
+| 新生成全部被拒 | 看 `/admin/llm/channels` 渠道是否停用或在冷却中（连续失败 3 次自动冷却，最长 15 分钟），再看 `/admin/llm/models` 模型是否下线、价目是否配了用到的档；缺价会在调用渠道前被拒绝 |
 | 生成排队 429 | 文本生成全站只有 4 个并发槽，属已知限制 |
 | 图片、配音、视频排队很久 | 等 worker 属正常（并发见 ADR-041 与 `AGENT_IMAGE_TEAM_SIZE`）。恢复扫描对排队中的任务只续期；同一资产挂着多条 created 时按上面的查询核对，见 P-114 |
 | 导出一直"进行中" | 构建机是否在线（`/admin/monitor` 的 builder 卡片）；离线时任务会等待 |
@@ -86,4 +86,4 @@ select type, count(*) from c_play_events where created_at >= current_date group 
 ## 配置调整
 
 - 预算模式、在途上限、待核对费用：`/admin/llm/usage`。
-- 模型单价：`/admin/llm` 模型管理（视频支持统一按次价，或 6 秒 / 10 秒两档价）。
+- 模型成本价：`/admin/llm/models`（视频按分辨率每秒、每百万视频 token，或按时长每条；ADR-082）。

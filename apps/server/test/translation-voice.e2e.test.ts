@@ -11,6 +11,7 @@ import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
+import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
 
 /**
  * 多语言配音(ADR-074 第 4 期):每种语言的音色表、按句生成译文配音(缺音色整批拒绝)、
@@ -68,10 +69,9 @@ beforeAll(async () => {
   app = await createTestApp();
   admin = await register("tv_admin", "admin");
   creator = await register("tv_creator", "creator");
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: `voice-${randomUUID()}`, modality: "audio" } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: { pricePromptMilli: 300 } });
-  await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "tts.dialogue", modelId: m.json().id } });
+  // 每千字符 300 毫元
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  await setRoute(app, admin, "tts.dialogue", await createModel(app, admin, { channelId: mock, upstream: `voice-${randomUUID()}`, modality: "audio", cost: cost.kchar(300) }));
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "海底" } })).json().id;
   nemo = (await app.inject({ method: "POST", url: api("/codex"), headers: creator, payload: { type: "character", name: "尼摩" } })).json().slug;

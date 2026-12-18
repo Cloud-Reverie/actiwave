@@ -62,7 +62,7 @@ export class PromptWriteService {
     });
     const ctx = { stylePrompt: row.stylePrompt, entities };
     const read = beatId ? promptWriteInputOf(doc, beatId, ctx) : undefined;
-    const modelId = await this.modelFor(input.modelId, work.promptModelId);
+    const modelKey = await this.modelFor(input.modelKey, work.promptModelKey);
     const max = await this.board.promptLimitOf(doc, input.target, work);
 
     if (writing.has(input.writeId)) throw new BadRequestException("这次写提示词已经在进行了");
@@ -78,7 +78,7 @@ export class PromptWriteService {
           draft: input.mode === "polish" ? draft : "",
           ...(moment ? { moment } : {}),
         },
-        { userId: user.id, projectId, signal: abort.signal, ...(modelId ? { modelId } : {}) },
+        { userId: user.id, projectId, signal: abort.signal, ...(modelKey ? { modelKey } : {}) },
       );
       text = cleanPromptText(data);
     } catch (err) {
@@ -135,15 +135,26 @@ export class PromptWriteService {
     };
   }
 
-  /** 用哪个文本模型:请求带的要在可选列表里;作品选的还在列表里才用;都没有用 skill 路由上的 */
+  /**
+   * 用哪个文本模型(ADR-082):请求带的,或者作品选的;都没有用 skill 的默认模型。
+   * 创作者点名的模型不会被换掉:下线了、不在了就拦下来,让创作者换一个。
+   */
   private async modelFor(requested: string | undefined, work: string | undefined): Promise<string | undefined> {
-    if (!requested && !work) return undefined;
+    const key = requested ?? work;
+    if (!key) return undefined;
     const { items } = await this.llm.listTextModels();
-    if (requested) {
-      if (!items.some((m) => m.id === requested)) throw new BadRequestException("这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
-      return requested;
+    const hit = items.find((m) => m.key === key);
+    if (!hit) {
+      throw new BadRequestException(requested
+        ? "这个模型现在不能用来写提示词(没开放给创作者)"
+        : "作品默认的写提示词模型已经不在了,请在作品设置里换一个模型");
     }
-    return items.some((m) => m.id === work) ? work : undefined;
+    if (hit.offline) {
+      throw new BadRequestException(requested
+        ? `模型「${hit.label}」已下线,请换一个模型`
+        : `作品默认的写提示词模型「${hit.label}」已下线,请在作品设置里换一个模型`);
+    }
+    return key;
   }
 }
 

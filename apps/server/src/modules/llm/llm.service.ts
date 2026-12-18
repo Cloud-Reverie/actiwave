@@ -1,15 +1,12 @@
 /**
- * LLM 模块(ADR-019):渠道/模型/路由的 admin CRUD + 创作端 skill 执行。
- * 密钥 AES-256-GCM 加密落库(APP_SECRET),只写不读(接口永不回传明文)。
+ * LLM 模块(ADR-019):skill 的默认模型(路由)+ 创作端 skill 执行 + 创作端可选模型列表。
+ * 渠道与模型的后台管理在 ./ai-config.service.ts(ADR-082);密钥 AES-256-GCM 加密落库,只写不读。
  * skill registry(默认模板/变量逻辑)在 ./skills.ts 进 git;admin /admin/llm/skills 可覆盖文案与输出格式(ADR-020)。
  */
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import {
   createChatProvider,
-  decryptSecret,
   degradeChatRequest,
-  encryptSecret,
-  maskSecret,
   generateStructured,
   supportsChat,
   type ChatRequest,
@@ -17,60 +14,24 @@ import {
   type TokenUsage,
 } from "@actiwave/llm";
 import type { ZodType } from "zod";
-import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects } from "@actiwave/db";
+import { cAiChannels, cAiModels, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects } from "@actiwave/db";
+import { channelCooling, modelUnavailable } from "@actiwave/db/ai";
+import { freezeModel } from "@actiwave/db/budget";
+import { costToCnyMilli, priceAmount } from "@actiwave/db/price";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { AuthUser } from "../../common/decorators/current-user.decorator";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
 import { QuotaService, type MeteredRoute } from "./quota.service";
-import { imageCapabilitiesOf, videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
+import { decryptApiKey } from "./ai-config.service";
+import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import type { ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
 
 /** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
 const PROMPT_WRITE_INPUT_TOKENS = 2500;
 const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
 
-/** 文本模型输入、输出单价都配了(预算按两者预估,缺一个就受理不了) */
-function chatPriced(model: { pricePromptMilli: number | null; priceCompletionMilli: number | null }): boolean {
-  return model.pricePromptMilli != null && model.priceCompletionMilli != null;
-}
-// ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
-
-function appSecret(): string {
-  const s = process.env.APP_SECRET ?? "";
-  if (!s) throw new Error("APP_SECRET 未配置,无法加解密 LLM 渠道密钥");
-  return s;
-}
-
-export function encryptApiKey(plain: string): string {
-  return encryptSecret(plain, appSecret());
-}
-
-export function decryptApiKey(enc: string): string {
-  return decryptSecret(enc, appSecret());
-}
-
-export function maskApiKey(enc: string): string {
-  return maskSecret(enc);
-}
-
-// ---------- Service ----------
-
-export interface LlmModelRow {
-  id: string;
-  providerId: string;
-  model: string;
-  modality: "chat" | "image" | "audio" | "video" | "embedding";
-  enabled: boolean;
-  providerName: string;
-  providerType: string;
-  baseUrl: string;
-  apiKeyEnc: string;
-  pricePromptMilli: number | null;
-  priceCompletionMilli: number | null;
-  pricePerImageMilli: number | null;
-}
+export { decryptApiKey, encryptApiKey, maskApiKey } from "./ai-config.service";
 
 @Injectable()
 export class LlmService {
@@ -94,8 +55,8 @@ export class LlmService {
     ];
     await db.update(cLlmSkills).set({ userTemplate: null }).where(inArray(cLlmSkills.userTemplate, knownTemplates));
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT s.skill, r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT s.skill, r.model_key
       FROM c_llm_routes r
       CROSS JOIN (VALUES
         ('codex.entity.character.imageset.generate'),
@@ -107,8 +68,8 @@ export class LlmService {
     `);
     // 剧情线画卷背景(ADR-063 C9):复制首帧的图片路由(生产只有 shot.beat.frame 配了图片模型,image.entity 没有)
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT 'storyline.backdrop', r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT 'storyline.backdrop', r.model_key
       FROM c_llm_routes r
       WHERE r.skill = 'shot.beat.frame'
       ON CONFLICT (skill) DO NOTHING
@@ -116,8 +77,8 @@ export class LlmService {
     // profile.expand 按类型拆分(2026-09-09):旧单键路由复制到三个新键后删除;
     // skill 模板不物化进 c_llm_skills(代码默认即源,admin 编辑时才 upsert 落库,演进改代码即生效)
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
-      SELECT s.skill, r.model_id, r.max_tokens, r.temperature
+      INSERT INTO c_llm_routes (skill, model_key, max_tokens, temperature)
+      SELECT s.skill, r.model_key, r.max_tokens, r.temperature
       FROM c_llm_routes r
       CROSS JOIN (VALUES
         ('codex.entity.character.profile.expand'),
@@ -131,16 +92,16 @@ export class LlmService {
     // shot.beat.videoprompt(ADR-026):复制 chat 主路由(character.profile.expand 是 chat skill 的代表;
     // 须排在上一段之后——新键路由刚从旧键复制而来)
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
-      SELECT 'shot.beat.videoprompt', r.model_id, r.max_tokens, r.temperature
+      INSERT INTO c_llm_routes (skill, model_key, max_tokens, temperature)
+      SELECT 'shot.beat.videoprompt', r.model_key, r.max_tokens, r.temperature
       FROM c_llm_routes r
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
     // 画面提示词从 shot.beat.videoprompt 拆出(分镜改版第 2B 期):复制它的路由(须排在上一段之后)
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id, max_tokens, temperature)
-      SELECT 'shot.beat.imageprompt', r.model_id, r.max_tokens, r.temperature
+      INSERT INTO c_llm_routes (skill, model_key, max_tokens, temperature)
+      SELECT 'shot.beat.imageprompt', r.model_key, r.max_tokens, r.temperature
       FROM c_llm_routes r
       WHERE r.skill = 'shot.beat.videoprompt'
       ON CONFLICT (skill) DO NOTHING
@@ -149,8 +110,8 @@ export class LlmService {
     // 参数三级优先(路由>代码默认)下,继承 profile.expand 的 4000 会把向导大 JSON 的生成在
     // 思考段掐死(finish=length,实测教训);向导各 skill 的 token 预算差异大,以代码默认为单源。
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT s.skill, r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT s.skill, r.model_key
       FROM c_llm_routes r
       CROSS JOIN (VALUES
         ('wizard.polish'),
@@ -163,16 +124,16 @@ export class LlmService {
     `);
     // 作品主题(ADR-053 T7):同样复制 chat 主路由的模型指向、不带参数;admin 可改指 anthropic 渠道以启用看图
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT 'work.theme', r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT 'work.theme', r.model_key
       FROM c_llm_routes r
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
     `);
     // 图鉴与结局文字起草(ADR-063 C4):同样复制 chat 主路由的模型指向、不带参数(以代码默认为单源)
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT s.skill, r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT s.skill, r.model_key
       FROM c_llm_routes r
       CROSS JOIN (VALUES
         ('codex.bio'),
@@ -185,16 +146,16 @@ export class LlmService {
     `);
     // 章节结算起草(ADR-064 E3):复制回响起草的模型指向(admin 给回响换了模型,结算跟着用同一个),不带参数
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT 'chapter.recap', r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT 'chapter.recap', r.model_key
       FROM c_llm_routes r
       WHERE r.skill = 'ending.echoes'
       ON CONFLICT (skill) DO NOTHING
     `);
     // 作品内容翻译(ADR-074 第 2 期):复制 chat 主路由的模型指向、不带参数;admin 可改指更擅长翻译的模型
     await db.execute(sql`
-      INSERT INTO c_llm_routes (skill, model_id)
-      SELECT 'work.translate', r.model_id
+      INSERT INTO c_llm_routes (skill, model_key)
+      SELECT 'work.translate', r.model_key
       FROM c_llm_routes r
       WHERE r.skill = 'codex.entity.character.profile.expand'
       ON CONFLICT (skill) DO NOTHING
@@ -231,54 +192,56 @@ export class LlmService {
     return rows[0];
   }
 
-  /** 解析某 skill 的路由 → 实例化 provider(进程内缓存 provider 实例,配置改动即失效重建) */
-  async resolve(skill: string, opts: { modelId?: string } = {}): Promise<MeteredRoute & { model: string; maxTokens?: number; temperature?: number }> {
-    const row = opts.modelId ? await this.chosenTextModel(skill, opts.modelId) : (await db
-      .select({ route: cLlmRoutes, model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmRoutes)
-      .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmRoutes.skill, skill), eq(cLlmProviders.enabled, true), eq(cLlmModels.enabled, true)))
-      .limit(1))[0];
-    if (!row) {
-      throw new NotFoundException(`skill "${skill}" 未配置模型路由(admin /admin/llm)`);
-    }
-    return {
-      provider: this.instantiate(row.provider.type, row.provider.baseUrl, row.provider.apiKeyEnc),
-      providerId: row.provider.id, modelId: row.model.id,
-      context: { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model,
-        pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
-        pricePromptMilli: row.model.pricePromptMilli, priceCompletionMilli: row.model.priceCompletionMilli,
-        priceVersion: `${row.model.id}:${row.model.pricePromptMilli}:${row.model.priceCompletionMilli}` },
-      model: row.model.model,
-      maxTokens: row.route?.maxTokens ?? undefined,
-      temperature: row.route?.temperature != null ? row.route.temperature / 100 : undefined,
-    };
+  /** 某 skill 的路由(默认模型 + 参数);没配返回 null */
+  private async routeOf(skill: string) {
+    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill)).limit(1);
+    return route ?? null;
   }
 
   /**
-   * 创作者为写提示词选的文本模型(分镜改版第 2B 期):要启用、开了「创作者可选」;参数沿用这个 skill 路由上的。
-   * 调用方已经核对过它在可选列表里,这里再查一次是防止核对之后被停用。
+   * 解析一次文本调用用哪个模型(ADR-082):modelKey 是创作者点名的模型(写提示词时选的),不传走 skill 的默认模型(路由)。
+   * 点名的模型要开放给创作者,或者就是这个 skill 的默认模型;已下线、渠道停用不受理(创作者换一个),渠道冷却时提示稍后再试。
    */
-  private async chosenTextModel(skill: string, modelId: string) {
-    const [hit] = await db
-      .select({ model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmModels.id, modelId), eq(cLlmModels.modality, "chat"), eq(cLlmModels.creatorSelectable, true), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
+  async resolve(skill: string, opts: { modelKey?: string } = {}): Promise<MeteredRoute & { model: string; maxTokens?: number; temperature?: number }> {
+    const route = await this.routeOf(skill);
+    const key = opts.modelKey ?? route?.modelKey;
+    if (!key) throw new NotFoundException(`skill "${skill}" 未配置默认模型(后台「技能」)`);
+    const [row] = await db
+      .select({ model: cAiModels, channel: cAiChannels })
+      .from(cAiModels)
+      .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+      .where(eq(cAiModels.key, key))
       .limit(1);
-    if (!hit) throw new BadRequestException("这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
-    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill)).limit(1);
-    return { ...hit, route: route ?? null };
+    if (!row || row.model.modality !== "chat") {
+      if (opts.modelKey) throw new BadRequestException("所选的文本模型不存在,请换一个模型");
+      throw new NotFoundException(`skill "${skill}" 的默认模型不是文本模型(后台「技能」)`);
+    }
+    if (opts.modelKey && row.model.scope === "internal" && route?.modelKey !== row.model.key) {
+      throw new BadRequestException(`模型「${row.model.name}」没有开放给创作者,请换一个模型`);
+    }
+    const unavailable = modelUnavailable(row.model, row.channel);
+    if (unavailable) {
+      if (opts.modelKey && !channelCooling(row.channel)) throw new BadRequestException(unavailable);
+      throw new ServiceUnavailableException(unavailable);
+    }
+    return {
+      provider: this.instantiate(row.channel.protocol, row.channel.baseUrl, row.channel.apiKeyEnc),
+      channelId: row.channel.id,
+      modelKey: row.model.key,
+      context: freezeModel(row.model, row.channel),
+      model: row.model.upstream,
+      maxTokens: route?.maxTokens ?? undefined,
+      temperature: route?.temperature != null ? route.temperature / 100 : undefined,
+    };
   }
 
-  /** 工厂装配(ADR-031:switch 下沉 @actiwave/llm;未知类型维持 400 语义) */
-  private instantiate(type: string, baseUrl: string, apiKeyEnc: string): LLMProvider {
+  /** 工厂装配(ADR-031:switch 下沉 @actiwave/llm;未知协议维持 400 语义) */
+  private instantiate(protocol: string, baseUrl: string, apiKeyEnc: string): LLMProvider {
     const apiKey = decryptApiKey(apiKeyEnc);
     try {
-      return createChatProvider(type, { apiKey, baseUrl });
+      return createChatProvider(protocol, { apiKey, baseUrl });
     } catch (err) {
-      throw new BadRequestException(err instanceof Error ? err.message : `未知的 LLM 渠道类型 "${type}"`);
+      throw new BadRequestException(err instanceof Error ? err.message : `未知的渠道协议 "${protocol}"`);
     }
   }
 
@@ -291,177 +254,88 @@ export class LlmService {
     return request;
   }
 
-  /** admin:渠道列表(key 掩码)/ 新建 / 删除 */
-  async listProviders() {
-    const rows = await db.select().from(cLlmProviders).orderBy(cLlmProviders.createdAt);
-    return {
-      items: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        type: r.type,
-        baseUrl: r.baseUrl,
-        enabled: r.enabled,
-        apiKeyMasked: maskApiKey(r.apiKeyEnc),
-        createdAt: r.createdAt.toISOString(),
-      })),
-    };
-  }
-
-  async createProvider(input: { name: string; type: string; baseUrl: string; apiKey: string }) {
-    const apiKeyEnc = encryptApiKey(input.apiKey);
-    const [row] = await db
-      .insert(cLlmProviders)
-      .values({ name: input.name, type: input.type, baseUrl: input.baseUrl, apiKeyEnc })
-      .returning();
-    return { id: row!.id };
-  }
-
-  async deleteProvider(id: string) {
-    try {
-      const ok = (await db.delete(cLlmProviders).where(eq(cLlmProviders.id, id)).returning()).length > 0;
-      if (!ok) throw new NotFoundException("渠道不存在");
-      return { ok: true };
-    } catch (error) {
-      const code = (error as { code?: string; cause?: { code?: string } });
-      if (code.code === '23503' || code.cause?.code === '23503') throw new ConflictException("渠道已被生成执行记录引用,可禁用新提交但不能删除");
-      throw error;
-    }
-  }
-
-  async toggleProvider(id: string, enabled: boolean) {
-    const [row] = await db.update(cLlmProviders).set({ enabled, updatedAt: new Date() }).where(eq(cLlmProviders.id, id)).returning();
-    if (!row) throw new NotFoundException("渠道不存在");
-    return { ok: true };
-  }
-
-  /** admin:模型注册 / 路由配置 */
-  async registerModel(input: { providerId: string; model: string; modality: LlmModelRow["modality"] }) {
-    const [row] = await db.insert(cLlmModels).values(input).returning();
-    return { id: row!.id };
-  }
-
-  async setPricing(id: string, input: Partial<Pick<typeof cLlmModels.$inferInsert, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli' | 'videoPricing'>>) {
-    const rows = await db.update(cLlmModels).set(input).where(eq(cLlmModels.id, id)).returning();
-    if (!rows.length) throw new NotFoundException('模型不存在');
-    return { ok: true };
-  }
-
   /**
-   * 生成区可选的视频模型(ADR-078):启用中的视频模型与渠道,能力表认识(认不出的不给选,免得用错协议),
-   * 且配了价格(未配价格的模型受理时会被拒,列出来只会让创作者白点)。video.beat 路由指向的标为缺省。
+   * 创作端某个模态能选的模型(ADR-082):开放给创作者的,加上 skill 的默认模型(哪怕仅限技能内部,不选时本来就用它),
+   * 再加上已下线的(标 offline,选择器只在作品还选着它时显示成灰色「（已下线）」)。默认模型排第一,其余按后台排序。
    */
+  private async creatorModels(modality: "chat" | "image" | "video", defaultSkill: string) {
+    const [rows, route] = await Promise.all([
+      db
+        .select({ model: cAiModels, channel: cAiChannels })
+        .from(cAiModels)
+        .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+        .where(eq(cAiModels.modality, modality))
+        .orderBy(asc(cAiModels.sort), asc(cAiModels.createdAt)),
+      this.routeOf(defaultSkill),
+    ]);
+    const defaultKey = route?.modelKey ?? null;
+    return rows
+      .filter(({ model }) => model.scope !== "internal" || model.key === defaultKey)
+      .map(({ model, channel }) => ({
+        model,
+        channel,
+        isDefault: model.key === defaultKey,
+        offline: model.scope === "offline" || !channel.enabled,
+      }))
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  }
+
+  /** 生成区可选的视频模型(ADR-078/082):能力表认识的;video.beat 的默认模型标为缺省 */
   async listVideoModels(): Promise<{ items: VideoModelOption[] }> {
-    const rows = await db
-      .select({ model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmModels.modality, "video"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
-      .orderBy(cLlmModels.createdAt);
-    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "video.beat"));
     const items: VideoModelOption[] = [];
-    for (const { model, provider } of rows) {
-      const capabilities = videoCapabilitiesOf(provider.type, model.model);
+    for (const { model, channel, isDefault, offline } of await this.creatorModels("video", "video.beat")) {
+      const capabilities = videoCapabilitiesOf(channel.protocol, model.upstream);
       if (!capabilities) continue;
-      const priced = model.videoPricing != null || model.pricePerCallMilli != null || model.priceVideo6Milli != null || model.priceVideo10Milli != null;
-      if (!priced) continue;
       const { imageInput: _imageInput, ...caps } = capabilities;
       items.push({
-        id: model.id, model: model.model, label: videoModelLabel(model.model),
-        providerName: provider.name, providerType: provider.type, isDefault: route?.modelId === model.id,
-        capabilities: caps,
-        pricing: { video: model.videoPricing ?? null, perCallMilli: model.pricePerCallMilli, video6Milli: model.priceVideo6Milli, video10Milli: model.priceVideo10Milli },
+        key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
+        capabilities: caps, cost: { table: model.cost, currency: channel.currency },
       });
     }
-    // 缺省模型排第一
-    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     return { items };
   }
 
-  /**
-   * AI 图片节点可选的出图模型:启用中的图片模型与渠道,渠道类型能出图(认不出的不给选,免得用错协议),
-   * 且配了每张单价(没配价格的受理时会被拒)。shot.beat.frame 路由指向的标为缺省,排第一。
-   */
+  /** AI 图片节点可选的出图模型:能力表认识的;shot.beat.frame 的默认模型标为缺省 */
   async listImageModels(): Promise<{ items: ImageModelOption[] }> {
-    const rows = await db
-      .select({ model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmModels.modality, "image"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
-      .orderBy(cLlmModels.createdAt);
-    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
     const items: ImageModelOption[] = [];
-    for (const { model, provider } of rows) {
-      const caps = imageCapabilitiesOf(provider.type, model.model);
-      if (!caps || model.pricePerImageMilli == null) continue;
-      items.push({ id: model.id, model: model.model, providerName: provider.name, isDefault: route?.modelId === model.id,
-        perImageMilli: model.pricePerImageMilli, subjectRefs: caps.subjectRefs });
+    for (const { model, channel, isDefault, offline } of await this.creatorModels("image", "shot.beat.frame")) {
+      const caps = imageCapabilitiesOf(channel.protocol, model.upstream);
+      if (!caps) continue;
+      items.push({
+        key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
+        perImageMilli: costToCnyMilli(priceAmount(model.cost, { images: 1 }), channel.currency), subjectRefs: caps.subjectRefs,
+      });
     }
-    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     return { items };
   }
 
   /**
-   * 写提示词可选的文本模型(分镜改版第 2B 期):启用中的文本模型与渠道,后台开了「创作者可选」,且输入、输出单价都配了
-   * (没配价格的受理时会被预算拒掉,列出来也用不了)。
-   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘单价,没有实测。
-   * 写提示词的 skill 路由指向的标为缺省,排第一。
+   * 写提示词可选的文本模型(分镜改版第 2B 期):渠道协议能跑文本的。
+   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘成本价,没有实测。写提示词的默认模型标为缺省。
    */
   async listTextModels(): Promise<{ items: TextModelOption[] }> {
-    const rows = await db
-      .select({ model: cLlmModels, providerType: cLlmProviders.type })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmModels.modality, "chat"), eq(cLlmModels.creatorSelectable, true), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
-      .orderBy(cLlmModels.createdAt);
-    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.videoprompt"));
-    // 渠道类型跑不了文本的、没配价的不给选:选了写的时候才报错
-    const items = rows.filter((r) => supportsChat(r.providerType) && chatPriced(r.model)).map(({ model }) => ({
-      id: model.id,
-      label: model.model,
-      note: model.creatorNote,
-      estimateMilli: Math.round((PROMPT_WRITE_INPUT_TOKENS * model.pricePromptMilli! + PROMPT_WRITE_OUTPUT_TOKENS * model.priceCompletionMilli!) / 1000),
-      isDefault: route?.modelId === model.id,
-    }));
-    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    const items: TextModelOption[] = [];
+    for (const { model, channel, isDefault, offline } of await this.creatorModels("chat", "shot.beat.videoprompt")) {
+      if (!supportsChat(channel.protocol)) continue;
+      const micro = priceAmount(model.cost, { inputTokens: PROMPT_WRITE_INPUT_TOKENS, outputTokens: PROMPT_WRITE_OUTPUT_TOKENS });
+      items.push({
+        key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
+        estimateMilli: costToCnyMilli(micro, channel.currency),
+      });
+    }
     return { items };
   }
 
-  /** admin:文本模型给不给创作者写提示词时选 */
-  async setModelCreator(id: string, input: { creatorSelectable: boolean; creatorNote: string | null }) {
-    const [row] = await db
-      .select({ model: cLlmModels, providerType: cLlmProviders.type })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(eq(cLlmModels.id, id));
-    if (!row) throw new NotFoundException("模型不存在");
-    if (row.model.modality !== "chat") throw new BadRequestException("只有文本模型能给创作者写提示词时选");
-    if (input.creatorSelectable && !supportsChat(row.providerType)) {
-      throw new BadRequestException(`「${row.providerType}」类型的渠道还不能跑文本模型,开了也写不了提示词`);
-    }
-    if (input.creatorSelectable && !chatPriced(row.model)) {
-      throw new BadRequestException("先配好这个模型的输入、输出单价,再开放给创作者(没配价格写不了)");
-    }
-    await db.update(cLlmModels).set({ creatorSelectable: input.creatorSelectable, creatorNote: input.creatorNote || null }).where(eq(cLlmModels.id, id));
-    return { ok: true };
-  }
-
-  async listModels() {
-    const rows = await db
-      .select({ model: cLlmModels, providerName: cLlmProviders.name, providerType: cLlmProviders.type })
-      .from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .orderBy(cLlmModels.createdAt);
-    // 视频模型带上能力表里的分辨率档,管理端按档配价(ADR-078);认不出的模型给空数组
-    return { items: rows.map((r) => ({ ...r.model, providerName: r.providerName,
-      videoResolutions: r.model.modality === "video" ? videoCapabilitiesOf(r.providerType, r.model.model)?.resolutions ?? [] : [] })) };
-  }
-
-  async setRoute(input: { skill: string; modelId: string; maxTokens?: number; temperature?: number }) {
+  /** admin:给 skill 指定默认模型和参数。已下线的模型不能做默认 */
+  async setRoute(input: { skill: string; modelKey: string; maxTokens?: number; temperature?: number }) {
+    const [model] = await db.select().from(cAiModels).where(eq(cAiModels.key, input.modelKey)).limit(1);
+    if (!model) throw new BadRequestException(`模型「${input.modelKey}」不存在`);
+    if (model.scope === "offline") throw new BadRequestException(`模型「${model.name}」已下线,不能做默认模型`);
     await db
       .insert(cLlmRoutes)
       .values({
         skill: input.skill,
-        modelId: input.modelId,
+        modelKey: input.modelKey,
         maxTokens: input.maxTokens,
         temperature: input.temperature !== undefined ? Math.round(input.temperature * 100) : undefined,
       })
@@ -469,7 +343,7 @@ export class LlmService {
         target: cLlmRoutes.skill,
         // excluded.* = 本次 insert 值:切换路由时未传的参数一并清空(旧值残留曾漏掉 temperature)
         set: {
-          modelId: input.modelId,
+          modelKey: input.modelKey,
           maxTokens: sql`excluded.max_tokens`,
           temperature: sql`excluded.temperature`,
           updatedAt: new Date(),
@@ -481,9 +355,10 @@ export class LlmService {
   async listRoutes() {
     return {
       items: await db
-        .select({ skill: cLlmRoutes.skill, modelId: cLlmRoutes.modelId, model: cLlmModels.model })
+        .select({ skill: cLlmRoutes.skill, modelKey: cLlmRoutes.modelKey, model: cAiModels.name })
         .from(cLlmRoutes)
-        .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id)),
+        .innerJoin(cAiModels, eq(cLlmRoutes.modelKey, cAiModels.key))
+        .orderBy(asc(cLlmRoutes.skill)),
     };
   }
 
@@ -622,14 +497,14 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelId?: string } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string } = {},
   ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     const def = SKILLS[skill];
     if (!def) throw new NotFoundException(`未知 skill "${skill}"`);
 
-    // modelId:创作者为写提示词选的文本模型(第 2B 期),缺省走 skill 路由
-    const [resolved, override] = await Promise.all([this.resolve(skill, opts.modelId ? { modelId: opts.modelId } : {}), this.getSkillOverride(skill)]);
+    // modelKey:创作者为写提示词选的文本模型(第 2B 期),缺省走 skill 的默认模型
+    const [resolved, override] = await Promise.all([this.resolve(skill, opts.modelKey ? { modelKey: opts.modelKey } : {}), this.getSkillOverride(skill)]);
     // 附图:渠道不支持图片时去掉图(不让渠道报错),并通过 imagesUsed 告知调用方
     const vision = resolved.provider.capabilities().vision === true;
     const withImages = vision && (def.images?.(input).length ?? 0) > 0;

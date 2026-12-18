@@ -3,11 +3,12 @@
  * 模型的顺序:拍上单独选的(画布板 beats[].gen)→ 作品生成默认 → 后台 video.beat 路由;分辨率:拍上选的 → 作品默认的档
  * (这个模型有才算)→ 模型的默认档。和服务端受理时(board-generate.ts)同一套顺序;页面的摘要、小层只是提前算给人看。
  * 时长 = 节拍时长按模型范围取整(和 @actiwave/generation 的 snapVideoDuration 同一个算法,服务端测试对齐两边);
- * 估价和额度预占(@actiwave/db 的 quoteCost)同一个算法,服务端测试对齐两边。
+ * 估价和额度预占用同一段代码(@actiwave/db/price)。
  */
 import type { ShotDoc } from "./doc";
 import { beatBoardOf } from "./board-ops";
 import type { PlanVideoCaps } from "./gen-plan";
+import { costToCnyMilli, entryOf, estimateVideoTokens, priceAmount, unitRate, videoUsage, type Currency, type PriceTable } from "@actiwave/db/price";
 
 /** 能力表里生成设置要看的几项(和 @actiwave/api 的 VideoModelCapabilities 同名同义) */
 export interface GenVideoCaps extends PlanVideoCaps {
@@ -17,27 +18,28 @@ export interface GenVideoCaps extends PlanVideoCaps {
   defaultResolution?: string;
 }
 
-/** 价格(千分之一元;和 @actiwave/api 的 VideoModelOption.pricing 同形) */
-export interface GenVideoPricing {
-  video: { unit: "second" | "mtoken"; rates: Record<string, number> } | null;
-  perCallMilli: number | null;
-  video6Milli: number | null;
-  video10Milli: number | null;
+/** 成本价(和 @actiwave/api 的 VideoModelOption.cost 同形;价目表见 @actiwave/db/price,单价是渠道币种的微元) */
+export interface GenModelCost {
+  table: PriceTable;
+  currency: Currency;
 }
 
 /** 创作者能选的视频模型(GET /api/creator/video-models 的一项) */
 export interface GenVideoModel {
-  id: string;
+  /** 模型标识(作品里存它) */
+  key: string;
   label: string;
   /** 后台 video.beat 路由指向的那个 */
   isDefault: boolean;
+  /** 已下线:作品里还有人选着它才列出来,不能再用来生成,选择器里显示成灰色「（已下线）」 */
+  offline?: boolean;
   capabilities: GenVideoCaps;
-  pricing: GenVideoPricing;
+  cost: GenModelCost;
 }
 
 /** 作品生成默认里和视频有关的两项 */
 export interface WorkVideoDefaults {
-  videoModelId?: string;
+  videoModelKey?: string;
   resolution?: string;
 }
 
@@ -56,8 +58,10 @@ export interface BeatGenSettings {
   costMilli?: number;
   /** 这一拍单独改过(画布板上有 gen) */
   overridden: boolean;
-  /** 回退的说明:拍上选的模型或作品默认的模型现在不能用 */
+  /** 说明:选的分辨率这个模型没有,这次用了别的档 */
   notices: string[];
+  /** 生成不了的原因:点名的模型(拍上单独选的、作品默认)已下线或不认识,要创作者自己换一个;后台默认的模型不能用 */
+  blocked?: string;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -75,51 +79,36 @@ export function snapDurationSec(sec: number, caps: Pick<GenVideoCaps, "durations
   return r ? Math.min(Math.max(whole, r.min), r.max) : whole;
 }
 
-/** 各分辨率档的画面面积(像素),按 Seedance 官方算例反推(和 @actiwave/db 的 budget.ts 同一张表) */
-const RESOLUTION_AREA: Record<string, number> = { "480p": 854 * 480, "720p": 1280 * 720, "768p": 1366 * 768, "1080p": 1920 * 1080, "2k": 2560 * 1440, "4k": 3840 * 2160 };
-
-/** Seedance 类 token 估算:时长 × 宽 × 高 × 24 帧 ÷ 1024;认不出的档返回 undefined */
-export function estimateVideoTokens(durationSec: number, resolution: string): number | undefined {
-  const area = RESOLUTION_AREA[resolution.toLowerCase()];
-  return area ? Math.ceil((durationSec * area * 24) / 1024) : undefined;
-}
-
 /**
- * 一次视频生成大约多少钱(千分之一元),和受理时预占额度同一个算法:按分辨率计价时按这一档,没给档按最贵的一档;
- * 按 token 计价时按估算的用量;旧的 6/10 秒两档取贵的那档;都没配时按次价。算不出来时返回 undefined。
+ * 一次视频生成大约多少钱(千分之一元),和受理时预占额度同一个算法(@actiwave/db/price 的 videoUsage、priceAmount):
+ * 按秒计价按这一档,按 token 计价按估算的用量,按条计价按时长那一档;没给档按最贵的一档。算不出来时返回 undefined。
  */
-export function estimateVideoMilli(pricing: GenVideoPricing, durationSec: number, resolution: string | undefined): number | undefined {
-  const v = pricing.video;
-  if (v) {
-    const entries = Object.entries(v.rates);
-    if (entries.length === 0) return undefined;
-    const rate = resolution ? entries.find(([k]) => same(k, resolution))?.[1] : Math.max(...entries.map(([, x]) => x));
-    if (rate === undefined) return undefined;
-    if (v.unit === "second") return Math.ceil(rate * durationSec);
-    const res = resolution ?? Object.keys(v.rates).sort((a, b) => (RESOLUTION_AREA[b.toLowerCase()] ?? 0) - (RESOLUTION_AREA[a.toLowerCase()] ?? 0))[0]!;
-    const tokens = estimateVideoTokens(durationSec, res);
-    return tokens === undefined ? undefined : Math.ceil((tokens * rate) / 1_000_000);
+export function estimateVideoMilli(cost: GenModelCost, durationSec: number, resolution: string | undefined): number | undefined {
+  try {
+    return costToCnyMilli(priceAmount(cost.table, videoUsage(cost.table, { durationSec, resolution })), cost.currency);
+  } catch {
+    return undefined;
   }
-  if (pricing.video6Milli != null || pricing.video10Milli != null) return Math.max(pricing.video6Milli ?? 0, pricing.video10Milli ?? 0);
-  return pricing.perCallMilli ?? undefined;
 }
 
-/** 每秒大约多少钱(分辨率小块上显示);按次计价的模型没有每秒价 */
-export function perSecondMilli(pricing: GenVideoPricing, resolution: string): number | undefined {
-  const v = pricing.video;
-  if (!v) return undefined;
-  const rate = Object.entries(v.rates).find(([k]) => same(k, resolution))?.[1];
-  if (rate === undefined) return undefined;
-  if (v.unit === "second") return rate;
-  const tokens = estimateVideoTokens(1, resolution);
-  return tokens === undefined ? undefined : (tokens * rate) / 1_000_000;
+/** 每秒大约多少钱(千分之一元,分辨率小块上显示);按条计价的模型没有每秒价 */
+export function perSecondMilli(cost: GenModelCost, resolution: string): number | undefined {
+  const per = entryOf(cost.table, "second");
+  const mtok = entryOf(cost.table, "video_mtok");
+  try {
+    if (per) return costToCnyMilli(unitRate(per, resolution), cost.currency);
+    if (!mtok) return undefined;
+    return costToCnyMilli((estimateVideoTokens(1, resolution) * unitRate(mtok, resolution)) / 1_000_000, cost.currency);
+  } catch {
+    return undefined;
+  }
 }
 
 /** 计价方式的一句说明 */
-export function pricingNote(pricing: GenVideoPricing): string {
-  if (pricing.video?.unit === "mtoken") return "按用量计价，出片后按实际用量结算";
-  if (pricing.video?.unit === "second") return "按秒计价";
-  return "按次计价";
+export function pricingNote(cost: GenModelCost): string {
+  if (entryOf(cost.table, "video_mtok")) return "按用量计价，出片后按实际用量结算";
+  if (entryOf(cost.table, "second")) return "按秒计价";
+  return "按条计价";
 }
 
 /** 千分之一元 → 「¥4.23」;不到一分钱写「不到 ¥0.01」 */
@@ -136,27 +125,47 @@ export function resolutionFor(model: GenVideoModel, wanted: string | undefined):
   return hit ?? caps.defaultResolution ?? caps.resolutions[0];
 }
 
-/** 作品默认这一层落到的模型:作品默认在列表里就是它,否则后台的(列表里 isDefault 的那个) */
+/** 能用的(没下线的)模型 */
+const usable = (m: GenVideoModel | undefined): GenVideoModel | undefined => (m && !m.offline ? m : undefined);
+
+/** 作品默认这一层落到的模型:作品默认在列表里、没下线就是它,否则后台的(列表里 isDefault 的那个) */
 export function workVideoModelOf(models: readonly GenVideoModel[], work: WorkVideoDefaults): GenVideoModel | undefined {
-  return models.find((m) => m.id === work.videoModelId) ?? models.find((m) => m.isDefault);
+  return usable(models.find((m) => m.key === work.videoModelKey)) ?? models.find((m) => m.isDefault);
 }
 
-/** 一拍的生成设置。models 是创作者能选的模型(停用、没配价格的不在里面) */
+/** 列表里找不到的模型标识(后台删掉了):按已下线显示,名字用标识 */
+const goneModel = (key: string): GenVideoModel => ({
+  key, label: key, isDefault: false, offline: true,
+  capabilities: { firstFrame: false, lastFrame: false, subjectRefs: 0, refsExcludeFrames: false, textOnly: false, maxPromptChars: 2000, durations: [], resolutions: [] },
+  cost: { table: [], currency: "CNY" },
+});
+
+/**
+ * 一拍的生成设置。models 是创作者能选的模型,外加作品里还选着的已下线模型(offline)。
+ * 点名的模型(拍上单独选的、作品默认)已下线或不认识时不回退,blocked 写明原因,创作者自己换一个(ADR-082)。
+ */
 export function beatGenSettings(doc: ShotDoc, beatId: string, models: readonly GenVideoModel[], work: WorkVideoDefaults): BeatGenSettings {
   const beat = doc.beats.find((b) => b.id === beatId);
   const gen = beatBoardOf(doc, beatId)?.gen;
   const notices: string[] = [];
-  const own = gen?.modelId ? models.find((m) => m.id === gen.modelId) : undefined;
-  const workPick = work.videoModelId ? models.find((m) => m.id === work.videoModelId) : undefined;
+  const find = (key: string) => models.find((m) => m.key === key) ?? goneModel(key);
+  const own = gen?.modelKey ? find(gen.modelKey) : undefined;
+  const workPick = !own && work.videoModelKey ? find(work.videoModelKey) : undefined;
   const route = models.find((m) => m.isDefault);
-  if (gen?.modelId && !own) notices.push(`这一拍单独选的视频模型现在不能用，这次用${workPick ? "作品默认" : "后台默认"}的模型`);
-  if (work.videoModelId && !workPick) notices.push("作品默认的视频模型现在不能用，这次用后台默认的模型");
   const model = own ?? workPick ?? route;
   const modelFrom = own ? "beat" : workPick ? "work" : "route";
-  const workModel = workPick ?? route;
+  const workModel = workVideoModelOf(models, work);
+  let blocked: string | undefined;
+  if (model?.offline) {
+    blocked = modelFrom === "beat"
+      ? `这一拍选的视频模型「${model.label}」已下线，请换一个模型`
+      : modelFrom === "work"
+        ? `作品默认的视频模型「${model.label}」已下线，请换一个模型`
+        : `后台默认的视频模型「${model.label}」暂时不能用`;
+  }
 
   let resolution: string | undefined;
-  if (model) {
+  if (model && !blocked) {
     const workRes = work.resolution && (model.capabilities.resolutions.length === 0 || model.capabilities.resolutions.some((r) => same(r, work.resolution!)))
       ? work.resolution
       : undefined;
@@ -167,8 +176,8 @@ export function beatGenSettings(doc: ShotDoc, beatId: string, models: readonly G
     }
   }
   const beatSec = Math.round((beat?.durationMs ?? 0) / 100) / 10;
-  const durationSec = model ? snapDurationSec(beatSec, model.capabilities) : Math.max(1, Math.round(beatSec));
-  const costMilli = model ? estimateVideoMilli(model.pricing, durationSec, resolution) : undefined;
+  const durationSec = model && !blocked ? snapDurationSec(beatSec, model.capabilities) : Math.max(1, Math.round(beatSec));
+  const costMilli = model && !blocked ? estimateVideoMilli(model.cost, durationSec, resolution) : undefined;
   return {
     ...(model ? { model } : {}),
     modelFrom,
@@ -177,27 +186,28 @@ export function beatGenSettings(doc: ShotDoc, beatId: string, models: readonly G
     beatSec,
     durationSec,
     ...(costMilli !== undefined ? { costMilli } : {}),
-    overridden: Boolean(gen && (gen.modelId || gen.resolution)),
+    overridden: Boolean(gen && (gen.modelKey || gen.resolution)),
     notices,
+    ...(blocked ? { blocked } : {}),
   };
 }
 
 /**
  * 小层里选了模型或分辨率之后,这一拍画布板上 gen 该存什么:和作品默认这一层落到的完全一样时不存(回到跟随作品默认),
- * 否则存模型和分辨率两项。换模型时分辨率跳到新模型的默认档(作品默认的档新模型有时用它)。
+ * 否则存模型和分辨率两项。换模型时分辨率跳到新模型的默认档(作品默认的档新模型有时用它)。已下线的模型不能选。
  */
 export function nextBeatGen(
   models: readonly GenVideoModel[],
   work: WorkVideoDefaults,
-  pick: { modelId: string; resolution?: string },
-): { modelId: string; resolution?: string } | undefined {
-  const model = models.find((m) => m.id === pick.modelId);
+  pick: { modelKey: string; resolution?: string },
+): { modelKey: string; resolution?: string } | undefined {
+  const model = usable(models.find((m) => m.key === pick.modelKey));
   if (!model) return undefined;
   const workModel = workVideoModelOf(models, work);
   const workRes = workModel ? resolutionFor(workModel, work.resolution) : undefined;
-  const resolution = pick.resolution ? resolutionFor(model, pick.resolution) : resolutionFor(model, model.id === workModel?.id ? work.resolution : undefined);
-  if (workModel && model.id === workModel.id && (resolution ?? "") === (workRes ?? "")) return undefined;
-  return { modelId: model.id, ...(resolution ? { resolution } : {}) };
+  const resolution = pick.resolution ? resolutionFor(model, pick.resolution) : resolutionFor(model, model.key === workModel?.key ? work.resolution : undefined);
+  if (workModel && model.key === workModel.key && (resolution ?? "") === (workRes ?? "")) return undefined;
+  return { modelKey: model.key, ...(resolution ? { resolution } : {}) };
 }
 
 /** 能力的一句话(模型卡片上):首帧 · 尾帧 · 最多 30 张参考 · 4～30 秒 */

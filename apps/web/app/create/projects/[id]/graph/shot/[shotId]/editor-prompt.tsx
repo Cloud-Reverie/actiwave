@@ -133,7 +133,7 @@ export function PromptEditor(props: PromptEditorProps) {
 /** 「MiniMax-M4 · 约 ¥0.05」:写提示词的模型摘要,点开选模型 */
 function TextModelPill() {
   const env = useEditorEnv();
-  const { models, workModelId } = env.prompt;
+  const { models, workModelKey } = env.prompt;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -161,8 +161,12 @@ function TextModelPill() {
   }, [open]);
 
   const route = models?.find((m) => m.isDefault);
-  const current = (workModelId ? models?.find((m) => m.id === workModelId) : undefined) ?? route;
-  const summary = current ? [current.label, current.estimateMilli !== null ? `约 ${formatYuan(current.estimateMilli)}` : undefined].filter(Boolean).join(" · ") : "后台默认的模型";
+  const current = (workModelKey ? models?.find((m) => m.key === workModelKey) : undefined) ?? route;
+  const summary = !current
+    ? "后台默认的模型"
+    : current.offline
+      ? `${current.label}（已下线，请换一个）`
+      : [current.label, current.estimateMilli !== null ? `约 ${formatYuan(current.estimateMilli)}` : undefined].filter(Boolean).join(" · ");
   const locked = env.lockReason !== null || env.prompt.choosing;
 
   return (
@@ -192,7 +196,7 @@ function TextModelPill() {
             <p className="shc-gen-line">模型列表暂时读不到。</p>
           ) : (
             <>
-              <TextModelCards name="shc-text-model" models={models} selected={workModelId} disabled={locked} onPick={env.prompt.choose} />
+              <TextModelCards name="shc-text-model" models={models} selected={workModelKey} disabled={locked} onPick={env.prompt.choose} />
               {models.length === 0 && <p className="shc-gen-line">后台还没有开放可选的模型，先用后台默认的。</p>}
             </>
           )}

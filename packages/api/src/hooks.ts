@@ -24,8 +24,11 @@ import type {
   CodexAnchorSetInput,
   AssetFolderCreateInput,
   BoardBatchInput,
-  LlmProviderCreateInput,
-  LlmModelCreateInput,
+  AiChannelCreateInput,
+  AiChannelUpdateInput,
+  AiModelCreateInput,
+  AiModelUpdateInput,
+  AiModelCopyInput,
   LlmRouteSetInput,
   LlmSkillSetInput,
 } from "./contract";
@@ -682,17 +685,19 @@ export function useCreatorDeleteProject() {
 
 const llmQueryRoot = ["admin", "llm"];
 
-export function useAdminLlmProviders() {
+/** 渠道(ADR-082):健康状态会变,30 秒刷一次 */
+export function useAdminAiChannels() {
   return useQuery({
-    queryKey: [...llmQueryRoot, "providers"],
-    queryFn: () => api.adminLlmProviders(),
+    queryKey: [...llmQueryRoot, "channels"],
+    queryFn: () => api.adminAiChannels(),
+    refetchInterval: 30_000,
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmModels() {
+export function useAdminAiModels() {
   return useQuery({
     queryKey: [...llmQueryRoot, "models"],
-    queryFn: () => api.adminLlmModels(),
+    queryFn: () => api.adminAiModels(),
     refetchOnWindowFocus: false,
   });
 }
@@ -746,21 +751,37 @@ function useInvalidateLlm() {
   return () => qc.invalidateQueries({ queryKey: llmQueryRoot });
 }
 
-export function useAdminLlmCreateProvider() {
+export function useAdminAiCreateChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmProviderCreateInput) => api.adminLlmCreateProvider(input), onSuccess: invalidate });
+  return useMutation({ mutationFn: (input: AiChannelCreateInput) => api.adminAiCreateChannel(input), onSuccess: invalidate });
 }
-export function useAdminLlmToggleProvider() {
+export function useAdminAiUpdateChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (v: { id: string; enabled: boolean }) => api.adminLlmToggleProvider(v.id, v.enabled), onSuccess: invalidate });
+  return useMutation({ mutationFn: (v: { id: string; input: AiChannelUpdateInput }) => api.adminAiUpdateChannel(v.id, v.input), onSuccess: invalidate });
 }
-export function useAdminLlmDeleteProvider() {
+export function useAdminAiTestChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (id: string) => api.adminLlmDeleteProvider(id), onSuccess: invalidate });
+  return useMutation({ mutationFn: (id: string) => api.adminAiTestChannel(id), onSuccess: invalidate });
 }
-export function useAdminLlmRegisterModel() {
+export function useAdminAiDeleteChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmModelCreateInput) => api.adminLlmRegisterModel(input), onSuccess: invalidate });
+  return useMutation({ mutationFn: (id: string) => api.adminAiDeleteChannel(id), onSuccess: invalidate });
+}
+export function useAdminAiCreateModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (input: AiModelCreateInput) => api.adminAiCreateModel(input), onSuccess: invalidate });
+}
+export function useAdminAiUpdateModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (v: { key: string; input: AiModelUpdateInput }) => api.adminAiUpdateModel(v.key, v.input), onSuccess: invalidate });
+}
+export function useAdminAiCopyModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (v: { key: string; input: AiModelCopyInput }) => api.adminAiCopyModel(v.key, v.input), onSuccess: invalidate });
+}
+export function useAdminAiDeleteModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (key: string) => api.adminAiDeleteModel(key), onSuccess: invalidate });
 }
 export function useAdminLlmSetRoute() {
   const invalidate = useInvalidateLlm();

@@ -33,6 +33,13 @@ export type EntityId = z.infer<typeof EntityId>;
 export const ContentId = z.string().min(1).max(200);
 export type ContentId = z.infer<typeof ContentId>;
 
+/**
+ * 模型标识(ADR-082):平台模型的稳定名字(如 minimax-h3-jdo),作品、拍、节点里存它,不存数据库 id。
+ * 小写字母数字,用连字符分段,最长 64(和 c_ai_models.key 的检查约束一致)。
+ */
+export const ModelKey = z.string().max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "模型标识只能用小写字母、数字和连字符");
+export type ModelKey = z.infer<typeof ModelKey>;
+
 /** 变量名:camelCase */
 export const VarKey = z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/);
 export type VarKey = z.infer<typeof VarKey>;

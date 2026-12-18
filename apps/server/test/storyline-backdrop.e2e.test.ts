@@ -9,6 +9,7 @@ import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./hel
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
+import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
 
 /**
  * 剧情线画卷背景(ADR-063 C9):设背景(须是本作已采纳、已就绪的图片)、创作端列表与试玩数据带地址、
@@ -56,10 +57,8 @@ beforeAll(async () => {
       userId = r.json().user.id;
     }
   }
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const model = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: `image-${randomUUID()}`, modality: "image" } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${model.json().id}/pricing`, headers: admin, payload: { pricePerImageMilli: 200 } });
-  await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "shot.beat.frame", modelId: model.json().id } });
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  await setRoute(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: `image-${randomUUID()}`, modality: "image", cost: cost.image(200) }));
   // 启动迁移把首帧的图片路由复制给画卷背景(生产只有首帧配了图片模型)
   await app.get(LlmService).onModuleInit();
 

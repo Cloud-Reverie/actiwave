@@ -5,7 +5,7 @@
  * 画布板不进发布包;发布时只把已连线的部分收进源快照,供改编复制。
  */
 import { z } from "zod";
-import { AssetRef, ContentId, EntityId } from "./types";
+import { AssetRef, ContentId, EntityId, ModelKey } from "./types";
 import { GenPrompt } from "./prompt";
 
 
@@ -67,7 +67,8 @@ export const BoardNode = z.discriminatedUnion("kind", [
       /** 被移除的自动参考(人物 id),之后不再自动接 */
       refsRemoved: z.array(EntityId).max(50).optional(),
       count: z.number().int().min(1).max(IMAGE_NODE_COUNT_MAX).optional(),
-      modelId: z.string().min(1).max(200).optional(),
+      /** 节点上单独选的出图模型(模型标识,ADR-082);不选跟着后台默认 */
+      modelKey: ModelKey.optional(),
       at: BoardXY.optional(),
     })
     .strict(),
@@ -94,7 +95,7 @@ export const BeatBoard = z
     prefer: z.enum(["frames", "refs"]).optional(),
     /** 拍级覆盖;改编和剧本导出时去掉 */
     gen: z
-      .object({ modelId: z.string().min(1).max(200).optional(), resolution: z.string().min(1).max(40).optional() })
+      .object({ modelKey: ModelKey.optional(), resolution: z.string().min(1).max(40).optional() })
       .strict()
       .optional(),
   })
@@ -247,7 +248,7 @@ export function withoutSourceHash<T>(value: T): T {
 }
 
 /**
- * 给别人用的那一份(改编、剧本导出):去掉每拍单独选的模型和分辨率(gen,模型 id 是平台配置,对方用自己的作品默认),
+ * 给别人用的那一份(改编、剧本导出):去掉每拍单独选的模型和分辨率(gen,模型是平台配置,对方用自己的作品默认),
  * 去掉提示词指纹。只剩拍 id 的条目一起去掉。返回新的一份。
  */
 export function boardForCopy(board: ShotBoard): ShotBoard {

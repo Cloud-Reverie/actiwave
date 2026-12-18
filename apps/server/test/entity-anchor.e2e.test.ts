@@ -10,6 +10,7 @@ import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./hel
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { WAIST_UP_FRAME_HINT } from "../src/modules/assets/frame-prompt";
+import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
 
 /**
  * 定妆照(整改计划 2.2,ADR-056):候选生成 → 挑一张采纳写入 visual.anchor;
@@ -42,12 +43,9 @@ beforeAll(async () => {
     if (role === "admin") admin = headers;
     else creator = headers;
   }
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: `anchor-image-${randomUUID()}`, modality: "image" } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: { pricePerImageMilli: 25 } });
-  for (const skill of [IMAGESET_SKILL, "shot.beat.frame"]) {
-    await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: m.json().id } });
-  }
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  const image = await createModel(app, admin, { channelId: mock, upstream: `anchor-image-${randomUUID()}`, modality: "image", cost: cost.image(25) });
+  for (const skill of [IMAGESET_SKILL, "shot.beat.frame"]) await setRoute(app, admin, skill, image);
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "定妆照验收" } })).json().id;
   const ned = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "尼德·兰" } });

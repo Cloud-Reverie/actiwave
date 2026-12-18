@@ -2,9 +2,8 @@ import { z } from 'zod';
 import type { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cLlmBudgets } from '@actiwave/db';
 import type { InferSelectModel } from 'drizzle-orm';
 import { defineEndpoint } from './common';
-import { VideoPricingSchema } from './video-pricing';
 // 取自表定义的列在构建期派生(P-115):定义在 src/derive/table-views.ts,这里只 extend
-import { budgetAdjustmentColumns, budgetControlColumns, budgetLimitColumns, budgetReservationColumns, llmBudgetWindowColumns, modelPricingColumns } from './table-views.gen';
+import { budgetAdjustmentColumns, budgetControlColumns, budgetLimitColumns, budgetReservationColumns, llmBudgetWindowColumns } from './table-views.gen';
 type BudgetRule = Pick<InferSelectModel<typeof cLlmBudgets>, 'scope' | 'scopeKey' | 'period' | 'limitMilli'>;
 export type LlmBudgetWindow = BudgetRule & { spentMilli: number | null; heldMilli: number | null; unknownCount: number | null; availableMilli: number | null };
 export const LlmBudgetWindowSchema: z.ZodType<LlmBudgetWindow> = llmBudgetWindowColumns.extend({
@@ -18,10 +17,6 @@ export const BudgetSnapshotSchema: z.ZodType<BudgetSnapshot> = budgetControlColu
 export type BudgetReservation = Pick<InferSelectModel<typeof cBudgetReservations>, 'operationId' | 'userId' | 'projectId' | 'kind' | 'status' | 'heldMilli' | 'actualMilli' | 'reason' | 'wouldReject'> & { acceptedAt: string };
 export const BudgetReservationSchema: z.ZodType<BudgetReservation> = budgetReservationColumns.extend({ acceptedAt: z.string() });
 export const BudgetReconcileSchema = z.object({ actualMilli: z.number().int().min(0).max(2_000_000_000), reason: z.string().trim().min(3).max(1000), idempotencyKey: z.uuid() });
-const price = z.number().int().min(0).max(2_000_000_000).nullable().optional();
-export const ModelPricingSchema = modelPricingColumns.extend({ pricePromptMilli: price, priceCompletionMilli: price, pricePerImageMilli: price, pricePerCallMilli: price, priceVideo6Milli: price, priceVideo10Milli: price,
-  /** 视频按分辨率计价(ADR-078);null 清除,回到 6/10 秒两档价 */
-  videoPricing: VideoPricingSchema.nullable().optional() }).refine(v => Object.keys(v).length > 0, "至少提供一个价格字段");
 export const BudgetControlInputSchema = budgetControlColumns.extend({ inflightLimitMilli: z.number().int().min(0).max(2_000_000_000) });
 /** 配额窗口限额(ADR-041):按 (scope, scopeKey, period) 写入;platform 的 scopeKey 恒为空串 */
 export const BudgetLimitInputSchema = budgetLimitColumns.extend({
@@ -36,5 +31,4 @@ export const budgetEndpoints = [
   defineEndpoint({ method: 'POST', path: '/api/admin/llm/reconciliation/{operationId}', summary: '按证据调整费用(不重放生成)', tag: '管理端', auth: true, params: { operationId: z.uuid() }, body: BudgetReconcileSchema, response: BudgetAdjustmentSchema, successStatus: 200 }),
   defineEndpoint({ method: 'PUT', path: '/api/admin/llm/budget-control', summary: '预算影子/强制模式与平台在途上限', tag: '管理端', auth: true, body: BudgetControlInputSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
   defineEndpoint({ method: 'PUT', path: '/api/admin/llm/budgets', summary: '设置配额窗口限额(不存在则新建;已结算与预占不变)', tag: '管理端', auth: true, body: BudgetLimitInputSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
-  defineEndpoint({ method: 'PATCH', path: '/api/admin/llm/models/{id}/pricing', summary: '配置新调用单价(历史调用价格不变)', tag: '管理端', auth: true, params: { id: z.uuid() }, body: ModelPricingSchema, response: z.object({ ok: z.boolean() }), successStatus: 200 }),
 ] as const;

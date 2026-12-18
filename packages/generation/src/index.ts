@@ -19,6 +19,7 @@ export type { Degradation } from "./degrade";
 export * from "./image";
 export * from "./video";
 export * from "./speech";
+export { ChannelHttpError } from "./http";
 export { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 export type { MockImageOptions, MockVideoOptions } from "./mock";
 export { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";

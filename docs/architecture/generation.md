@@ -35,12 +35,12 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 ## 渠道、模型与路由（管理端）
 
-- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）、`aicloud`（OpenAI 兼容文本模型，如 DeepSeek；视频 Seedance 2.5、MiniMax H3；出图 MiniMax-H3-Image。接口地址填网关根，默认 `https://aicloud-api.jdocloud.com`；MiniMax-H3-Image 目前不在这个网关上，手册给的是另一个地址，见下）和 `mock`。
-- **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。视频模型另有按分辨率分档的价格（`video_pricing`：单位「每秒」或「每百万 token」，每档一个价），在 `/admin/llm` 模型列表的价格列编辑；档位来自适配器声明的分辨率。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。
+- **渠道**（`c_ai_channels`，ADR-082）：供应商的一个接入点：协议、接口地址、加密密钥（`APP_SECRET` 派生的 AES 密钥）、结算币种（人民币或美元）。协议有 `minimax`、`anthropic`（Anthropic 兼容接口，官方 SDK，支持看图与结构化输出，接口地址填根地址如 `https://api.anthropic.com`）、`aicloud`（OpenAI 兼容文本模型，如 DeepSeek；视频 Seedance 2.5、MiniMax H3；出图 MiniMax-H3-Image。接口地址填网关根，默认 `https://aicloud-api.jdocloud.com`；MiniMax-H3-Image 目前不在这个网关上，手册给的是另一个地址，见下）和 `mock`。地址和密钥可就地修改，对在途任务立刻生效。调用遇到 429、5xx、网络错误或超时记一次失败，连续 3 次进入冷却（2 分钟起翻倍、最多 15 分钟），冷却中不受理新调用。后台 `/admin/llm/channels`。
+- **模型**（`c_ai_models`）：以**标识**（如 `minimax-h3`）为主键，作品里存标识。绑一个渠道和上游模型名；同一个上游模型接两个渠道就是两个模型。成本价是统一价目表（`packages/db/src/price.ts`：计价单位 + 单价或按档的单价，渠道币种的微元），**没配价的模型不能建**；显式 0 表示免费。视频按分辨率分档（每秒或每百万视频 token）或按时长分档（每条，落到不短于时长的那一档）；档位来自适配器声明的分辨率与时长。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。开放范围：创作者可选、仅限技能内部、下线；作品里点名的模型下线后不回退，受理时拒绝并请创作者另选。后台 `/admin/llm/models`。
 - **视频能力**：适配器的 `capabilities()` 声明时长、分辨率、比例、首尾帧、参考图与 `textOnly`（能否只用提示词生成）。受理时时长按模型范围取整（`snapVideoDuration`），没有首帧的请求统一按 16:9 出片（`NO_FRAME_RATIO`），模型不支持只用提示词时在受理处就拒绝。能力按供应商文档声明，接真实渠道后用 `scripts/check-video-channels.mjs` 核对（会真的生成、要付费，默认只列出要跑的用例，加 `--yes` 才执行；密钥从环境变量读，输出里遮掉），结果存为 `packages/generation/fixtures/video-channels/` 的样本，结算测试用它核对计费（ADR-078）。
-- **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
+- **路由**（`c_llm_routes`）：Skill → 默认模型（模型标识）与参数，每次调用实时读取，改动无需重启。
 
-新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端选择对应类型。
+新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端新增渠道时选对应协议。
 
 ## 一致性锚点
 

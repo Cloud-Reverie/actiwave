@@ -46,15 +46,6 @@ export const budgetReservationColumns = z.object({
   wouldReject: z.boolean(),
 });
 
-export const modelPricingColumns = z.object({
-  pricePromptMilli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-  priceCompletionMilli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-  pricePerImageMilli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-  pricePerCallMilli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-  priceVideo6Milli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-  priceVideo10Milli: z.int().gte(-2147483648).lte(2147483647).nullable(),
-});
-
 export const budgetLimitColumns = z.object({
   scope: z.enum(LLM_BUDGET_SCOPE_VALUES),
   scopeKey: z.string(),

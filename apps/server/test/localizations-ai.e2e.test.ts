@@ -12,6 +12,7 @@ import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
+import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
 
 /**
  * AI 翻译作品内容(ADR-074 第 2 期):真实走路由、预算、skill 拼装与结构化解析,只把渠道换成 mock。
@@ -23,7 +24,7 @@ let admin: Record<string, string>, creator: Record<string, string>, other: Recor
 let projectId: string;
 let lin: string;
 let deck: string;
-let modelId: string;
+let modelKey: string;
 
 const NAMES: Record<string, string> = { 灯市: "Lantern Night", 林照: "Lin Zhao", 宫门: "Palace Gate", 路人: "Passerby", 阿照: "Zhao" };
 let lastUser = "";
@@ -112,10 +113,8 @@ beforeAll(async () => {
   lin = codex.find((e) => e.name === "林照")!.slug;
   deck = "deck"; // 剧本导入保留分镜 id
 
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const model = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: "mock-chat", modality: "chat" } });
-  modelId = model.json().id;
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${modelId}/pricing`, headers: admin, payload: { pricePromptMilli: 1, priceCompletionMilli: 1 } });
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  modelKey = await createModel(app, admin, { channelId: mock, upstream: "mock-chat", modality: "chat", cost: cost.chat(1, 1) });
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
     () => new MockProvider({ reply: (req) => ((calls += 1), (lastUser = userOf(req)), reply(lastUser)), get delayMs() { return delayMs; } }),
@@ -138,7 +137,7 @@ describe("AI 翻译作品内容 e2e(ADR-074 第 2 期)", () => {
     const off = await translate();
     expect(off.statusCode).toBe(503);
     expect(off.json().message).toContain("AI 翻译暂未开放");
-    const route = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "work.translate", modelId } });
+    const route = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "work.translate", modelKey } });
     expect(route.statusCode).toBeLessThan(300);
   });
 

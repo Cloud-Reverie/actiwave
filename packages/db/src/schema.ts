@@ -43,6 +43,7 @@ import {
   REPORT_STATUS_VALUES,
 } from "./enums";
 import { uuidv7 } from "uuidv7";
+import type { PriceTable } from "./price";
 
 /** 主键统一 UUIDv7(时间有序,利于索引局部性),由应用侧生成 */
 const id = () =>
@@ -231,7 +232,7 @@ export const cProjects = pgTable("c_projects", {
    */
   languages: jsonb("languages"),
   /**
-   * 作品生成默认(分镜改版第 2B 期):@actiwave/api ProjectGenDefaults { videoModelId?, resolution?, promptModelId? },
+   * 作品生成默认(分镜改版第 2B 期):@actiwave/api ProjectGenDefaults { videoModelKey?, resolution?, promptModelKey? },
    * 一部作品定一次;拍上单独选的(画布板 beats[].gen)优先,都没定时用后台路由。读写经 readGenDefaults。
    */
   genDefaults: jsonb("gen_defaults").notNull().default({}),
@@ -593,77 +594,92 @@ export const cExportJobs = pgTable(
 
 // ---------- LLM 管理面(ADR-019;admin /admin/llm 管"资源与路由",prompt/skill 在代码 registry) ----------
 /** LLM 渠道:密钥只写不读(应用层 AES-256-GCM 加密落库,页面永远显示掩码) */
-export const cLlmProviders = pgTable(
-  "c_llm_providers",
+/**
+ * 渠道(ADR-082):从哪儿买。一行 = 供应商、协议、接口地址、密钥、结算币种。
+ * 协议决定用哪个适配器(minimax / anthropic / aicloud / mock,开放集合);一个渠道可以同时供文本、图片、视频。
+ * 密钥 AES-256-GCM 加密、只写不读;改地址、换密钥就地生效,在途的视频任务用新密钥续查。
+ * 健康:连续失败(连不上、429、5xx)到一定次数就冷却到 cooldown_until,期间渠道上的模型提示暂时不可用。
+ */
+export const cAiChannels = pgTable(
+  "c_ai_channels",
   {
     id: id(),
     name: text("name").notNull(),
-    type: text("type").notNull(), // minimax / openai / glm / deepseek…(open set:新厂商零迁移)
+    /** 供应商(显示用,如「京东云」「MiniMax」) */
+    vendor: text("vendor").notNull().default(""),
+    protocol: text("protocol").notNull(),
     baseUrl: text("base_url").notNull(),
     apiKeyEnc: text("api_key_enc").notNull(),
+    keyUpdatedAt: timestamp("key_updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** 结算币种:成本价目按它记;产生成本记录后不能改 */
+    currency: text("currency").$type<"CNY" | "USD">().notNull().default("CNY"),
     enabled: boolean("enabled").notNull().default(true),
+    /** 连续失败次数(成功一次清零) */
+    failStreak: integer("fail_streak").notNull().default(0),
+    cooldownUntil: timestamp("cooldown_until", { withTimezone: true }),
+    lastError: text("last_error"),
+    lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("c_llm_providers_name").on(t.name)],
+  (t) => [
+    uniqueIndex("c_ai_channels_name").on(t.name),
+    check("c_ai_channels_currency", sql`${t.currency} in ('CNY', 'USD')`),
+  ],
 );
 
-/** LLM 模型注册:挂渠道下,标注模态与单价(计量计费的基础数据;价格单位=毫元/1k tokens 或 毫元/张) */
-export const cLlmModels = pgTable(
-  "c_llm_models",
+/** 模型的开放范围:创作者可选 / 只给技能内部用 / 下线 */
+export const AI_MODEL_SCOPES = ["creator", "internal", "offline"] as const;
+export type AiModelScope = (typeof AI_MODEL_SCOPES)[number];
+
+/**
+ * 模型(ADR-082):平台卖的一个模型,绑定一个渠道。主键是标识(key,如 minimax-h3-jdo),
+ * 作品、拍、节点里存的就是它;创建后不能改。同一个上游模型走两个渠道就登记成两个模型。
+ * 能力(时长、分辨率、参考图张数)仍由代码里的能力表按渠道协议和上游模型名声明,不进库。
+ * 成本价目按渠道币种记(price.ts,单价是微元),cost_version = 价目内容的 sha256。
+ */
+export const cAiModels = pgTable(
+  "c_ai_models",
   {
-    id: id(),
-    providerId: uuid("provider_id")
+    key: text("key").primaryKey(),
+    name: text("name").notNull(),
+    modality: llmModalityEnum("modality").notNull(),
+    channelId: uuid("channel_id")
       .notNull()
-      .references(() => cLlmProviders.id, { onDelete: "cascade" }),
-    model: text("model").notNull(),
-    modality: llmModalityEnum("modality").notNull().default("chat"),
-    pricePromptMilli: integer("price_prompt_milli"),
-    priceCompletionMilli: integer("price_completion_milli"),
-    pricePerImageMilli: integer("price_per_image_milli"),
-    /** 通用按次价(ADR-041:视频/音频等按次计费;图片仍用 pricePerImageMilli) */
-    pricePerCallMilli: integer("price_per_call_milli"),
-    priceVideo6Milli: integer("price_video_6_milli"),
-    priceVideo10Milli: integer("price_video_10_milli"),
-    /** 视频按分辨率计价(ADR-078):按秒或按百万 token;配了它就不再看 6/10 秒两档价 */
-    videoPricing: jsonb("video_pricing").$type<VideoPricing>(),
-    /**
-     * 创作者写提示词时可选(分镜改版第 2B 期,只对文本模型):开了才进 GET /api/creator/text-models。
-     * 启用的文本模型很多、各个 skill 都在用,不是每个都适合写提示词,所以要单独开。
-     */
-    creatorSelectable: boolean("creator_selectable").notNull().default(false),
-    /** 创作者选模型时看到的一句特点(可空) */
-    creatorNote: text("creator_note"),
-    enabled: boolean("enabled").notNull().default(true),
+      .references(() => cAiChannels.id, { onDelete: "restrict" }),
+    /** 上游模型名(调渠道时传的 model) */
+    upstream: text("upstream").notNull(),
+    cost: jsonb("cost").$type<PriceTable>().notNull(),
+    costVersion: text("cost_version").notNull(),
+    scope: text("scope").$type<AiModelScope>().notNull().default("internal"),
+    /** 一句特点(创作者选模型时看到) */
+    note: text("note"),
+    sort: integer("sort").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("c_llm_models_unique").on(t.providerId, t.model)],
+  (t) => [
+    uniqueIndex("c_ai_models_upstream").on(t.channelId, t.upstream),
+    check("c_ai_models_key", sql`${t.key} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(${t.key}) <= 64`),
+    check("c_ai_models_scope", sql`${t.scope} in ('creator', 'internal', 'offline')`),
+  ],
 );
 
 /**
- * 视频按分辨率计价(ADR-078)。rates 的键是分辨率档(按模型能力表写法,比对时不分大小写),值是毫元:
- * - second:每秒单价(如 MiniMax H3 768P 500 = 0.5 元/秒);
- * - mtoken:每百万 token 单价(如 Seedance 2.5 720p 49000 = 49 元/百万 token),预占按
- *   时长 × 宽 × 高 × 24 帧 ÷ 1024 估算,结算用渠道回报的 usage.completion_tokens。
+ * 受理时冻结在调用上的上下文(ADR-082),不含密钥;已有任务通过 channelId 读取轮换后的密钥。
+ * 成本价目和版本一起冻结,结算按它算。
  */
-export interface VideoPricing {
-  unit: "second" | "mtoken";
-  rates: Record<string, number>;
-}
-
-/** 冻结的执行上下文不含密钥;已有任务允许通过 providerId 读取轮换后的凭据。 */
 export interface GenerationContext {
-  providerType: string;
+  /** 渠道协议(选适配器) */
+  protocol: string;
   baseUrl: string;
-  model: string;
-  pricePerImageMilli: number | null;
-  pricePerCallMilli: number | null;
-  priceVersion: string;
-  pricePromptMilli?: number | null;
-  priceCompletionMilli?: number | null;
-  priceVideo6Milli?: number | null;
-  priceVideo10Milli?: number | null;
-  videoPricing?: VideoPricing | null;
+  /** 上游模型名 */
+  upstream: string;
+  modelKey: string;
+  channelId: string;
+  currency: "CNY" | "USD";
+  cost: PriceTable;
+  costVersion: string;
 }
 export interface GenerationResult {
   sha256?: string;
@@ -683,8 +699,8 @@ export const cGenerationExecutions = pgTable("c_generation_executions", {
   attempt: integer("attempt").notNull().default(1),
   status: generationExecutionStatusEnum("status").notNull().default("queued"),
   input: jsonb("input").$type<Record<string, unknown>>().notNull(),
-  providerId: uuid("provider_id").references(() => cLlmProviders.id, { onDelete: "restrict" }),
-  modelId: uuid("model_id").references(() => cLlmModels.id, { onDelete: "restrict" }),
+  channelId: uuid("channel_id").references(() => cAiChannels.id, { onDelete: "restrict" }),
+  modelKey: text("model_key").references(() => cAiModels.key, { onDelete: "restrict" }),
   context: jsonb("context").$type<GenerationContext>(),
   vendorTaskId: text("vendor_task_id"),
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
@@ -709,10 +725,9 @@ export const cGenerationExecutions = pgTable("c_generation_executions", {
 /** Skill 路由:skill 清单是代码常量(admin 不改 prompt);这里只配"用哪个模型 + 参数 + 降级" */
 export const cLlmRoutes = pgTable("c_llm_routes", {
   skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
-  modelId: uuid("model_id")
+  modelKey: text("model_key")
     .notNull()
-    .references(() => cLlmModels.id, { onDelete: "cascade" }),
-  fallbackModelId: uuid("fallback_model_id").references(() => cLlmModels.id, { onDelete: "set null" }),
+    .references(() => cAiModels.key, { onDelete: "restrict" }),
   temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
   maxTokens: integer("max_tokens"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -814,8 +829,8 @@ export const cBudgetAdjustments = pgTable('c_budget_adjustments', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type CLlmProviderRow = typeof cLlmProviders.$inferSelect;
-export type CLlmModelRow = typeof cLlmModels.$inferSelect;
+export type CAiChannelRow = typeof cAiChannels.$inferSelect;
+export type CAiModelRow = typeof cAiModels.$inferSelect;
 export type CLlmRouteRow = typeof cLlmRoutes.$inferSelect;
 export type CLlmSkillRow = typeof cLlmSkills.$inferSelect;
 export type CLlmUsageRow = typeof cLlmUsage.$inferSelect;

@@ -4,6 +4,7 @@
  * 视频模型卡片和分辨率小块(分镜改版第 2B 期):本拍生成设置小层和作品生成默认共用。
  * 每张卡写名字、能力(首帧、尾帧、最多几张参考、时长范围)和默认档的单价;分辨率只列当前模型有的档,每档带每秒单价。
  * 写提示词的模型卡片(TextModelCards):分镜页提示词编辑器的小层和作品生成默认共用,最前面一张是「跟后台默认」。
+ * 已下线的模型(ADR-082)只在正被选着时列出,显示成灰色「（已下线）」,不能再选,由创作者另选一个。
  */
 import type { ReactNode } from "react";
 import type { TextModelOption } from "@actiwave/api";
@@ -18,9 +19,10 @@ import {
 
 /** 模型卡片上的单价:按秒或按用量计价的写每秒价,按次计价的写每次价 */
 export function modelPriceText(model: GenVideoModel, resolution = resolutionFor(model, undefined)): string {
-  const per = resolution ? perSecondMilli(model.pricing, resolution) : undefined;
+  if (model.offline) return "已下线，请换一个模型";
+  const per = resolution ? perSecondMilli(model.cost, resolution) : undefined;
   if (per !== undefined) return `约 ${formatYuan(per)}/秒`;
-  const once = estimateVideoMilli(model.pricing, 6, resolution);
+  const once = estimateVideoMilli(model.cost, 6, resolution);
   return once !== undefined ? `约 ${formatYuan(once)}/次` : "还没配价格";
 }
 
@@ -29,18 +31,21 @@ export interface ModelCardsProps {
   name: string;
   models: readonly GenVideoModel[];
   selected?: string;
-  /** 挂在某一张上的小标签,如「作品默认」 */
-  tag?: { id: string; text: string };
+  /** 挂在某一张上的小标签,如「作品默认」(模型标识) */
+  tag?: { key: string; text: string };
   /** 排在最前面的一张(作品默认里的「用后台的」) */
   lead?: { label: string; desc: string; selected: boolean; onPick: () => void };
   disabled?: boolean;
-  onPick: (modelId: string) => void;
+  onPick: (modelKey: string) => void;
 }
 
+/** 已下线的模型名后面加「（已下线）」 */
+const offlineLabel = (m: { label: string; offline?: boolean }) => (m.offline ? `${m.label}（已下线）` : m.label);
+
 export function ModelCards(props: ModelCardsProps) {
-  const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode) => (
-    <label key={key} className={`gen-model-card${checked ? " on" : ""}`}>
-      <input type="radio" name={props.name} checked={checked} disabled={props.disabled} onChange={onPick} />
+  const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode, offline = false) => (
+    <label key={key} className={`gen-model-card${checked ? " on" : ""}${offline ? " offline" : ""}`}>
+      <input type="radio" name={props.name} checked={checked} disabled={props.disabled || offline} onChange={onPick} />
       {body}
     </label>
   );
@@ -53,18 +58,20 @@ export function ModelCards(props: ModelCardsProps) {
             <small>{props.lead.desc}</small>
           </span>
         ))}
-      {props.models.map((m) =>
-        card(m.id, props.selected === m.id, () => props.onPick(m.id), (
-          <span className="gen-model-body">
-            <strong>
-              {m.label}
-              {props.tag?.id === m.id && <em className="gen-model-tag">{props.tag.text}</em>}
-            </strong>
-            <small>{capabilityLine(m.capabilities)}</small>
-            <small className="gen-model-price">{modelPriceText(m)}</small>
-          </span>
-        )),
-      )}
+      {props.models
+        .filter((m) => !m.offline || props.selected === m.key)
+        .map((m) =>
+          card(m.key, props.selected === m.key, () => props.onPick(m.key), (
+            <span className="gen-model-body">
+              <strong>
+                {offlineLabel(m)}
+                {props.tag?.key === m.key && <em className="gen-model-tag">{props.tag.text}</em>}
+              </strong>
+              <small>{capabilityLine(m.capabilities)}</small>
+              <small className="gen-model-price">{modelPriceText(m)}</small>
+            </span>
+          ), m.offline),
+        )}
     </div>
   );
 }
@@ -84,7 +91,7 @@ export function ResolutionChips(props: ResolutionChipsProps) {
   return (
     <div className="gen-res-chips" role="radiogroup">
       {list.map((r) => {
-        const per = perSecondMilli(props.model.pricing, r);
+        const per = perSecondMilli(props.model.cost, r);
         const on = props.selected?.toLowerCase() === r.toLowerCase();
         return (
           <label key={r} className={`gen-res-chip${on ? " on" : ""}`}>
@@ -101,18 +108,18 @@ export function ResolutionChips(props: ResolutionChipsProps) {
 export interface TextModelCardsProps {
   name: string;
   models: readonly TextModelOption[];
-  /** 作品选的(还在列表里的);undefined = 跟后台默认 */
+  /** 作品选的(模型标识,还在列表里的);undefined = 跟后台默认 */
   selected?: string;
   disabled?: boolean;
-  onPick: (modelId: string | undefined) => void;
+  onPick: (modelKey: string | undefined) => void;
 }
 
 /** 写提示词的模型:每张写名字、后台写的一句特点、每次大约多少钱 */
 export function TextModelCards(props: TextModelCardsProps) {
   const route = props.models.find((m) => m.isDefault);
-  const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode) => (
-    <label key={key} className={`gen-model-card${checked ? " on" : ""}`}>
-      <input type="radio" name={props.name} checked={checked} disabled={props.disabled} onChange={onPick} />
+  const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode, offline = false) => (
+    <label key={key} className={`gen-model-card${checked ? " on" : ""}${offline ? " offline" : ""}`}>
+      <input type="radio" name={props.name} checked={checked} disabled={props.disabled || offline} onChange={onPick} />
       <span className="gen-model-body">{body}</span>
     </label>
   );
@@ -124,18 +131,22 @@ export function TextModelCards(props: TextModelCardsProps) {
           <small>{route ? `现在是 ${route.label}，后台换了跟着换` : "用后台给写提示词配的模型"}</small>
         </>
       ))}
-      {props.models.map((m) =>
-        card(m.id, props.selected === m.id, () => props.onPick(m.id), (
-          <>
-            <strong>
-              {m.label}
-              {m.isDefault && <em className="gen-model-tag">后台默认</em>}
-            </strong>
-            {m.note && <small>{m.note}</small>}
-            <small className="gen-model-price">{m.estimateMilli !== null ? `约 ${formatYuan(m.estimateMilli)}/次` : "还没配价格"}</small>
-          </>
-        )),
-      )}
+      {props.models
+        .filter((m) => !m.offline || props.selected === m.key)
+        .map((m) =>
+          card(m.key, props.selected === m.key, () => props.onPick(m.key), (
+            <>
+              <strong>
+                {offlineLabel(m)}
+                {m.isDefault && <em className="gen-model-tag">后台默认</em>}
+              </strong>
+              {m.note && <small>{m.note}</small>}
+              <small className="gen-model-price">
+                {m.offline ? "已下线，请换一个模型" : m.estimateMilli !== null ? `约 ${formatYuan(m.estimateMilli)}/次` : "还没配价格"}
+              </small>
+            </>
+          ), m.offline),
+        )}
     </div>
   );
 }

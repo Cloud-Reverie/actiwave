@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { Chapter, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Chapter, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ModelKey, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 // 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
@@ -71,10 +71,11 @@ export const VoiceIdSchema = z.string().regex(/^minimax:[\w ()\-.]{1,80}$/, "音
  */
 export const ProjectGenDefaultsSchema = z
   .object({
-    videoModelId: z.uuid().optional(),
+    /** 视频模型(模型标识,ADR-082) */
+    videoModelKey: ModelKey.optional(),
     resolution: z.string().trim().min(1).max(16).optional(),
-    /** 写提示词的模型(节拍和图片的提示词都用它,整部作品通用) */
-    promptModelId: z.uuid().optional(),
+    /** 写提示词的模型(节拍和图片的提示词都用它,整部作品通用;模型标识) */
+    promptModelKey: ModelKey.optional(),
   })
   .strict();
 export type ProjectGenDefaults = z.infer<typeof ProjectGenDefaultsSchema>;
@@ -83,12 +84,12 @@ export type ProjectGenDefaults = z.infer<typeof ProjectGenDefaultsSchema>;
 export function readGenDefaults(raw: unknown): ProjectGenDefaults {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const out: ProjectGenDefaults = {};
-  const model = z.uuid().safeParse(o.videoModelId);
-  if (model.success) out.videoModelId = model.data;
+  const model = ModelKey.safeParse(o.videoModelKey);
+  if (model.success) out.videoModelKey = model.data;
   const res = ProjectGenDefaultsSchema.shape.resolution.safeParse(o.resolution);
   if (res.success && res.data) out.resolution = res.data;
-  const prompt = z.uuid().safeParse(o.promptModelId);
-  if (prompt.success) out.promptModelId = prompt.data;
+  const prompt = ModelKey.safeParse(o.promptModelKey);
+  if (prompt.success) out.promptModelKey = prompt.data;
   return out;
 }
 
@@ -670,8 +671,8 @@ export const PromptWriteInputSchema = z
     target: PromptWriteTargetSchema,
     /** write = 按剧本写(或重写);polish = 在现在存着的那段上润色 */
     mode: z.enum(["write", "polish"]),
-    /** 这次用哪个文本模型(要在 GET /api/creator/text-models 的列表里);缺省 = 作品的写提示词模型,再缺省 = skill 路由上的 */
-    modelId: z.uuid().optional(),
+    /** 这次用哪个文本模型(模型标识,要在 GET /api/creator/text-models 的列表里);缺省 = 作品的写提示词模型,再缺省 = skill 路由上的 */
+    modelKey: ModelKey.optional(),
   })
   .strict();
 export type PromptWriteInput = z.infer<typeof PromptWriteInputSchema>;
@@ -722,12 +723,15 @@ export const creatorPromptWriteCancelEndpoint = defineEndpoint({
 
 /** 写提示词可选的文本模型:后台开了「创作者可选」的启用中的文本模型;estimateMilli = 写一次大约多少钱(按常见用量估) */
 export const TextModelOptionSchema = z.object({
-  id: z.uuid(),
+  /** 模型标识(作品生成默认里存它) */
+  key: z.string(),
   label: z.string(),
   note: z.string().nullable(),
   estimateMilli: z.number().int().nullable(),
   /** 写提示词的 skill 路由指向的就是它(作品没选时用的) */
   isDefault: z.boolean(),
+  /** 已下线:只在作品还选着它时列出来,不能再用 */
+  offline: z.boolean().optional(),
 });
 export type TextModelOption = z.infer<typeof TextModelOptionSchema>;
 

@@ -22,7 +22,7 @@ pnpm dev                                     # 并行启动 server :3001、web :
 
 `apps/server/.env` 可放本地配置（参考 `.env.example`）；agent 开发时也读取这个文件。未配置时开发默认值可直接运行：数据库 `postgres://actiwave:actiwave@localhost:5432/actiwave`，存储目录为仓库根的 `var/storage`。
 
-生成能力默认没有渠道：在 `/admin/llm` 新增渠道（可选 `mock` 类型，不产生费用）、注册模型并配置价格（mock 也要显式填 0），再到"路由管理"把 Skill 指向模型。
+生成能力默认没有渠道：在 `/admin/llm/channels` 新增渠道（可选 `mock` 协议，不产生费用），在 `/admin/llm/models` 新增模型并填成本价（mock 也要显式填 0），再到"路由管理"把 Skill 指向模型。
 
 ## 常用命令
 

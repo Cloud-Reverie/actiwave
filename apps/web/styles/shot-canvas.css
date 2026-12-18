@@ -1501,6 +1501,13 @@ a.isl-btn {
   color: var(--action);
   font-weight: 600;
 }
+/* 已下线的模型:正被选着时列出,灰色、不能再点 */
+.shc-seg button.offline,
+.shc-seg button.offline[aria-pressed="true"] {
+  background: var(--bg-island);
+  color: var(--ink-faint);
+  cursor: default;
+}
 .shc-modal .shc-stepper {
   align-items: flex-start;
   gap: 6px;

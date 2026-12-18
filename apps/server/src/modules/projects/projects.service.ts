@@ -1735,14 +1735,16 @@ export class ProjectsService {
   }
 
   /**
-   * 作品生成默认(分镜改版第 2B 期):视频模型要在创作者可选的列表里(启用、能力表认识、配了价格);
-   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里。之后模型被停用时,读的时候回退并提示,这里不管。
+   * 作品生成默认(分镜改版第 2B 期;ADR-082 存模型标识):视频模型要在创作者可选的列表里且没下线;
+   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里且没下线。
+   * 之后模型下线时,读的时候显示「（已下线）」,生成时拦下来让创作者换一个,这里不管。
    */
   private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
     const { items } = await this.llm.listVideoModels();
-    const chosen = next.videoModelId ? items.find((m) => m.id === next.videoModelId) : undefined;
-    if (next.videoModelId && !chosen) throw new BadRequestException("genDefaults.videoModelId: 这个视频模型现在不能选(没启用、没配价格或分镜页还不认识)");
-    const out: NonNullable<ProjectUpdateInput["genDefaults"]> = { ...(chosen ? { videoModelId: chosen.id } : {}) };
+    const chosen = next.videoModelKey ? items.find((m) => m.key === next.videoModelKey) : undefined;
+    if (next.videoModelKey && !chosen) throw new BadRequestException("genDefaults.videoModelKey: 这个视频模型现在不能选(没开放给创作者或分镜页还不认识)");
+    if (chosen?.offline) throw new BadRequestException(`genDefaults.videoModelKey: 模型「${chosen.label}」已下线,请换一个模型`);
+    const out: NonNullable<ProjectUpdateInput["genDefaults"]> = { ...(chosen ? { videoModelKey: chosen.key } : {}) };
     if (next.resolution) {
       const model = chosen ?? items.find((m) => m.isDefault);
       if (!model) throw new BadRequestException("genDefaults.resolution: 后台还没有可用的视频模型,先不能定分辨率");
@@ -1751,10 +1753,12 @@ export class ProjectsService {
       if (caps.length > 0 && !hit) throw new BadRequestException(`genDefaults.resolution: ${model.label} 没有 ${next.resolution} 这一档`);
       out.resolution = hit ?? next.resolution;
     }
-    if (next.promptModelId) {
+    if (next.promptModelKey) {
       const { items: text } = await this.llm.listTextModels();
-      if (!text.some((m) => m.id === next.promptModelId)) throw new BadRequestException("genDefaults.promptModelId: 这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
-      out.promptModelId = next.promptModelId;
+      const hit = text.find((m) => m.key === next.promptModelKey);
+      if (!hit) throw new BadRequestException("genDefaults.promptModelKey: 这个模型现在不能用来写提示词(没开放给创作者)");
+      if (hit.offline) throw new BadRequestException(`genDefaults.promptModelKey: 模型「${hit.label}」已下线,请换一个模型`);
+      out.promptModelKey = hit.key;
     }
     return out;
   }

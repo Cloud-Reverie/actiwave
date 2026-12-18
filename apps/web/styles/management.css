@@ -821,3 +821,210 @@
   line-height: 1.6;
   color: var(--ink);
 }
+
+/* 渠道与模型页(ADR-082):两行单元格、状态、开放范围标签、表单字段、价目编辑 */
+.ai-cell-two {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-cell-lines {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.ai-dim {
+  color: var(--ink-faint);
+}
+.ai-note {
+  margin-top: 12px;
+}
+.ai-group + .ai-group {
+  margin-top: 18px;
+}
+.ai-group h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+.ai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ai-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ai-status.ok {
+  color: var(--success);
+}
+.ai-status.warn {
+  color: var(--warning);
+}
+.ai-status.off {
+  color: var(--ink-faint);
+}
+.ai-status.ai-inline {
+  margin-left: 8px;
+  font-size: 12px;
+}
+.ai-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.ai-chip.creator {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+}
+.ai-chip.internal {
+  background: color-mix(in srgb, var(--ink-faint) 12%, transparent);
+  color: var(--ink-dim);
+}
+.ai-chip.offline {
+  border-color: var(--line-strong);
+  color: var(--ink-faint);
+}
+.ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ai-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ai-field-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-dim);
+}
+.ai-field-hint {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.ai-field input,
+.ai-tier-add input,
+.ai-money input {
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13.5px;
+  min-width: 0;
+  background: var(--bg-island);
+  color: var(--ink);
+}
+.ai-field input:disabled {
+  background: var(--bg-island-2);
+  color: var(--ink-dim);
+}
+.ai-seg {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  align-self: flex-start;
+}
+.ai-seg button {
+  border: none;
+  background: var(--bg-island);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.ai-seg button + button {
+  border-left: 1px solid var(--line-strong);
+}
+.ai-seg button[aria-pressed="true"] {
+  background: var(--wave);
+  color: var(--on-wave);
+}
+.ai-seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ai-box {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+}
+.ai-test {
+  font-size: 13px;
+}
+.ai-test.ok {
+  color: var(--success);
+}
+.ai-test.fail {
+  color: var(--danger);
+}
+.ai-sheet-actions {
+  margin-top: 8px;
+  align-items: center;
+}
+.ai-actions-left {
+  margin-right: auto;
+  display: inline-flex;
+  gap: 8px;
+}
+.ai-price-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+}
+.ai-price-editor .link-btn,
+.ai-field .link-btn {
+  font-size: 12.5px;
+  align-self: flex-start;
+  padding: 2px 0;
+}
+.ai-price-entry .admin-table td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.ai-money {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ai-money input {
+  width: 120px;
+}
+.ai-tier-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ai-tier-add input {
+  width: 150px;
+}

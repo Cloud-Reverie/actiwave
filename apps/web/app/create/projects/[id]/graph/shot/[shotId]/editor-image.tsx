@@ -50,13 +50,15 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
 
   const pick = (assetId: string) => env.change((view) => [setOp(view, t, "picked", { assetId })]);
 
-  // 图片模型:不选 = 后台 shot.beat.frame 路由上的;选了的停用了,出图时服务端回退到默认并提示
+  // 图片模型:不选 = 后台 shot.beat.frame 路由上的;选的是模型标识(ADR-082),它下线或不在了出图会被拦下,要另选一个
   const defaultModel = imageModels?.find((m) => m.isDefault);
-  const chosenModel = node.modelId ? imageModels?.find((m) => m.id === node.modelId) : undefined;
-  const modelValue = !node.modelId
-    ? defaultModel ? `默认（${defaultModel.model}）` : "默认"
-    : chosenModel ? chosenModel.model : imageModels === undefined ? "已选" : "选的模型现在不能用，出图时用默认";
-  const setModel = (modelId: string | undefined) => env.change((view) => [setOp(view, t, "modelId", modelId)], `node:${nodeId}/modelId`);
+  const chosenModel = node.modelKey ? imageModels?.find((m) => m.key === node.modelKey) : undefined;
+  const modelValue = !node.modelKey
+    ? defaultModel ? `默认（${defaultModel.label}）` : "默认"
+    : chosenModel
+      ? chosenModel.offline ? `${chosenModel.label}（已下线）` : chosenModel.label
+      : imageModels === undefined ? "已选" : "选的模型已经不在了，请换一个";
+  const setModel = (modelKey: string | undefined) => env.change((view) => [setOp(view, t, "modelKey", modelKey)], `node:${nodeId}/modelKey`);
 
   // 参考图:手动接的(一张),没有时自动接上的人物参考
   const auto = autoRefOf(doc, node, env.board.codex);
@@ -153,20 +155,28 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
       editor: (
         <div className="shc-field">
           <div className="shc-seg" role="group" aria-label="图片模型">
-            <button type="button" aria-pressed={!node.modelId} onClick={() => setModel(undefined)}>
-              {defaultModel ? `默认 · ${defaultModel.model} · 每张 ${formatYuan(defaultModel.perImageMilli)}` : "默认"}
+            <button type="button" aria-pressed={!node.modelKey} onClick={() => setModel(undefined)}>
+              {defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatYuan(defaultModel.perImageMilli)}` : "默认"}
             </button>
             {(imageModels ?? [])
-              .filter((m) => !m.isDefault)
-              .map((m) => (
-                <button key={m.id} type="button" aria-pressed={node.modelId === m.id} onClick={() => setModel(m.id)}>
-                  {m.model} · 每张 {formatYuan(m.perImageMilli)}
-                </button>
-              ))}
+              .filter((m) => !m.isDefault && (!m.offline || node.modelKey === m.key))
+              .map((m) =>
+                m.offline ? (
+                  <button key={m.key} type="button" aria-pressed disabled className="offline">
+                    {m.label}（已下线）
+                  </button>
+                ) : (
+                  <button key={m.key} type="button" aria-pressed={node.modelKey === m.key} onClick={() => setModel(m.key)}>
+                    {m.label} · 每张 {formatYuan(m.perImageMilli)}
+                  </button>
+                ),
+              )}
           </div>
           <p className="shc-hint-text">
             {imageModels === undefined
               ? "模型列表暂时读不到。"
+              : chosenModel?.offline || (node.modelKey && !chosenModel)
+                ? "选的模型已下线，出图前请换一个，或者改回「默认」。"
               : imageModels.length <= 1
                 ? "后台现在只开放了这一个出图模型。"
                 : "「默认」跟着后台的设置走；选了别的，只这个节点用它。"}

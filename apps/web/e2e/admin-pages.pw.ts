@@ -30,6 +30,8 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/roles/creator",
     "/admin/roles/creator/rules",
     "/admin/llm",
+    "/admin/llm/channels",
+    "/admin/llm/models",
     "/admin/llm/routes",
     "/admin/llm/skills",
     "/admin/llm/usage",
@@ -41,6 +43,7 @@ test("all admin subpages render at desktop and phone widths", async ({
       const response = await page.goto(path, { waitUntil: "networkidle" });
       expect(response?.status()).toBeLessThan(400);
       if (path === "/admin") await page.waitForURL("**/admin/users");
+      if (path === "/admin/llm") await page.waitForURL("**/admin/llm/models");
       await expect(page.locator("h1")).toBeVisible();
       expect(
         await page.evaluate(() => document.body.scrollWidth),

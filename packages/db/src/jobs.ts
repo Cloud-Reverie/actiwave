@@ -112,7 +112,7 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
   const errors = runs.filter(r => r.error).map(r => `${r.slot || '任务'}: ${r.error}`).join('; ');
   const items = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : null;
   const provenance = { ...p,
-    ...(context ? { model: context.model } : {}),
+    ...(context ? { model: context.upstream, modelKey: context.modelKey } : {}),
     ...(applied.length ? { degradations } : {}),
     ...(single?.result?.durationMs != null ? { durationMs: single.result.durationMs } : {}),
     ...(single?.vendorTaskId ? { vendorTaskId: single.vendorTaskId, submittedAt: single.submittedAt?.toISOString(), pollStartedAt: single.pollStartedAt?.toISOString() } : {}),

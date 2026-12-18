@@ -11,7 +11,7 @@
  *   pnpm --filter @actiwave/api test -u
  */
 import { createSelectSchema } from "drizzle-zod";
-import { cBlobs, cBudgetAdjustments, cBudgetControl, cBudgetReservations, cLlmBudgets, cLlmModels, users } from "@actiwave/db";
+import { cBlobs, cBudgetAdjustments, cBudgetControl, cBudgetReservations, cLlmBudgets, users } from "@actiwave/db";
 
 export const tableViews = {
   /**
@@ -30,10 +30,6 @@ export const tableViews = {
   /** 预算预占(budget.ts BudgetReservationSchema) */
   budgetReservationColumns: createSelectSchema(cBudgetReservations).pick({
     operationId: true, userId: true, projectId: true, kind: true, status: true, heldMilli: true, actualMilli: true, reason: true, wouldReject: true,
-  }),
-  /** 模型单价(budget.ts ModelPricingSchema) */
-  modelPricingColumns: createSelectSchema(cLlmModels).pick({
-    pricePromptMilli: true, priceCompletionMilli: true, pricePerImageMilli: true, pricePerCallMilli: true, priceVideo6Milli: true, priceVideo10Milli: true,
   }),
   /** 配额限额写入(budget.ts BudgetLimitInputSchema) */
   budgetLimitColumns: createSelectSchema(cLlmBudgets).pick({ scope: true, scopeKey: true, period: true }),

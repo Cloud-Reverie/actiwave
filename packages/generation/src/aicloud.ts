@@ -9,7 +9,7 @@
  * HTTP 200 但 code 非 0 或带 error 也是失败;产物地址可能是根相对路径,要补网关域名;签名 URL 原样使用。
  * 两个模型都不支持回调,创建请求不按 Idempotency-Key 去重(worker 已保证不自动重复提交)。
  */
-import { friendlyAbort, withTimeout } from "./http";
+import { friendlyAbort, withTimeout, ChannelHttpError } from "./http";
 import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import { NO_FRAME_RATIO, VideoSubmitRejectedError, type VideoCapabilities, type VideoGenerator, type VideoSubmitRequest, type VideoTaskStatus } from "./video";
 
@@ -160,7 +160,7 @@ export class AICloudVideoGenerator implements VideoGenerator {
     if (status >= 400) {
       const msg = `AICloud ${label} ${status}: ${errText(data).slice(0, 300)}`;
       if (REJECTED_STATUS.has(status)) throw new VideoSubmitRejectedError(msg, status);
-      throw new Error(msg);
+      throw new ChannelHttpError(msg, status);
     }
     const biz = businessError(data);
     if (biz) throw new VideoSubmitRejectedError(`AICloud ${label}: ${biz.slice(0, 300)}`, status);
@@ -182,7 +182,7 @@ export class AICloudVideoGenerator implements VideoGenerator {
 
   private async querySeedance(taskId: string): Promise<VideoTaskStatus> {
     const { status, data } = await this.call("GET", `/v3/bytedance-cn/metered/contents/generations/tasks/${encodeURIComponent(taskId)}`);
-    if (status >= 400) throw new Error(`AICloud Seedance query ${status}: ${errText(data).slice(0, 300)}`);
+    if (status >= 400) throw new ChannelHttpError(`AICloud Seedance query ${status}: ${errText(data).slice(0, 300)}`, status);
     const d = (data ?? {}) as {
       status?: string; content?: { video_url?: string }; error?: { code?: string; message?: string } | null;
       usage?: { completion_tokens?: number; total_tokens?: number }; code?: number | string;
@@ -204,7 +204,7 @@ export class AICloudVideoGenerator implements VideoGenerator {
 
   private async queryH3(taskId: string): Promise<VideoTaskStatus> {
     const { status, data } = await this.call("GET", `/v1/async/task-result?task_id=${encodeURIComponent(taskId)}`);
-    if (status >= 400) throw new Error(`AICloud H3 query ${status}: ${errText(data).slice(0, 300)}`);
+    if (status >= 400) throw new ChannelHttpError(`AICloud H3 query ${status}: ${errText(data).slice(0, 300)}`, status);
     const d = (data ?? {}) as {
       code?: number; message?: string;
       data?: { task?: { status?: string; reason?: string }; videos?: Array<{ video_url?: string }>; usage?: { completion_tokens?: number; total_tokens?: number } } | null;
@@ -312,7 +312,7 @@ export class AICloudImageGenerator implements ImageGenerator {
     const text = await res.text();
     let data: unknown = text;
     try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON 错误页原样带出 */ }
-    if (!res.ok) throw new Error(`AICloud H3 出图 ${res.status}: ${errText(data).slice(0, 300)}`);
+    if (!res.ok) throw new ChannelHttpError(`AICloud H3 出图 ${res.status}: ${errText(data).slice(0, 300)}`, res.status);
     const biz = businessError(data);
     if (biz) throw new Error(`AICloud H3 出图: ${biz.slice(0, 300)}`);
     const first = (data as { data?: Array<{ url?: string; error?: unknown }> } | null)?.data?.[0];
