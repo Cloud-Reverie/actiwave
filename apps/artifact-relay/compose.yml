@@ -1,0 +1,20 @@
+# 中转机上用:docker compose up -d --build(在本目录)
+# .env 只放两项:RELAY_TOKEN(和生产 .env 的 ARTIFACT_RELAY_TOKEN 相同,来自密码库)、RELAY_ALLOWED_HOSTS
+services:
+  artifact-relay:
+    build: .
+    image: actiwave-artifact-relay:current
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment:
+      RELAY_TOKEN: ${RELAY_TOKEN:?需要在 .env 提供}
+      RELAY_ALLOWED_HOSTS: ${RELAY_ALLOWED_HOSTS:-.sensecoreapi-oss.cn}
+    # 只听本机回环,由这台机器已有的反向代理(带 TLS)转进来
+    ports:
+      - "127.0.0.1:8095:8080"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

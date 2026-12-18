@@ -74,6 +74,6 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 ## 已知问题
 
 - 配音只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。视频另有 aicloud。
-- 出图除 MiniMax image-01 外有 aicloud 的 MiniMax-H3-Image（`/v1/images/generations`，带人物参考走 `/v1/images/edits`，收 data URL）。2026-12-18 实测 `aicloud-api.jdocloud.com` 上没有图片接口、模型列表里也没有它；手册的接口地址是 `https://token.ai-dev.jidouauto.com`，要用就单独建一个 aicloud 渠道填这个地址和对应的 key。它返回的图片链接在国内对象存储,从海外服务器下载很慢,产物下载因此单独放宽限时(P-136)。
+- 出图除 MiniMax image-01 外有 aicloud 的 MiniMax-H3-Image（`/v1/images/generations`，带人物参考走 `/v1/images/edits`，收 data URL）。2026-12-18 实测 `aicloud-api.jdocloud.com` 上没有图片接口、模型列表里也没有它；手册的接口地址是 `https://token.ai-dev.jidouauto.com`，要用就单独建一个 aicloud 渠道填这个地址和对应的 key。它返回的图片链接在国内对象存储,从海外服务器下载很慢,产物下载因此单独放宽限时(P-136),并可以配新加坡中转代下(ADR-081)。
 - 没有 BGM、音效生成（对白配音见上文「对白配音」）。分镜 BGM 目前由创作者上传音频（mp3 / m4a / ogg，20MB 以内，按文件头核对格式）后在分镜信息里选用。
 - 文本生成全站 4 个并发槽。

@@ -1,0 +1,28 @@
+# 产物下载中转（ADR-081）
+
+替生产 agent 代下国内对象存储上的成图（目前是 MiniMax-H3-Image 的 SenseCore OSS）。部署在离国内近的机器上，不进生产 compose，也不随 Deploy 构建。
+
+## 接口
+
+- `POST /fetch`，`Authorization: Bearer <RELAY_TOKEN>`，请求体 `{"url":"https://..."}`。上游的状态码、类型和字节原样返回，带 `x-relay-upstream: 1`；中转自己的错误带 `x-relay-error`（`unauthorized`、`host-not-allowed`、`too-large`、`busy`、`redirect`、`upstream-unreachable`）。
+- `GET /health` → `ok`。
+
+## 配置
+
+| 变量 | 说明 |
+| --- | --- |
+| `RELAY_TOKEN` | 必填。和生产 `.env` 的 `ARTIFACT_RELAY_TOKEN` 相同，放密码库 |
+| `RELAY_ALLOWED_HOSTS` | 必填。逗号分隔，点开头表示它和它的子域，默认 `.sensecoreapi-oss.cn` |
+| `RELAY_MAX_BYTES` / `RELAY_MAX_JOBS` / `RELAY_TIMEOUT_MS` / `RELAY_ATTEMPTS` | 可选，默认 300 MB / 8 / 5 分钟 / 3 次 |
+
+## 部署（在中转机上）
+
+1. 把本目录放到 `/opt/artifact-relay`，`.env` 只写 `RELAY_TOKEN=` 和 `RELAY_ALLOWED_HOSTS=`（令牌由本人从密码库填）。
+2. `docker compose up -d --build`。容器只读根文件系统、去掉全部权限、非 root、限 512 MB，只听 `127.0.0.1:8095`。
+3. 由那台机器已有的反向代理带 TLS 转进来（例如一个子域名）。反向代理如果是容器、连不到宿主机回环，就把中转接到它的 Docker 网络、去掉 `ports`，按服务名 `artifact-relay:8080` 转发。
+4. 先在中转机上自测：`curl -s localhost:8095/health`；再从生产服务器用令牌请求一次 `/fetch`（别把带签名的地址打印出来）。
+5. 生产 `.env` 填 `ARTIFACT_RELAY_URL`（中转的 https 根地址）和 `ARTIFACT_RELAY_TOKEN`，跑一次 Deploy。agent 启动日志会写「产物下载中转:… 走中转」。
+
+## 停用
+
+生产 `.env` 清空 `ARTIFACT_RELAY_URL` 再部署，agent 就回到直连；中转机上 `docker compose down`。

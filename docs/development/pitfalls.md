@@ -329,7 +329,7 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 #### P-136 · Node 内置 fetch 建连只等 10 秒,国内对象存储上的产物下不来(2026-12-18)
 - 现象:MiniMax-H3-Image 出图成功、已扣费,四张图一直停在「转存中」,日志只有 `fetch failed`。
 - 根因:渠道返回的签名链接在国内对象存储(SenseCore OSS,cn-yc-01);从美国的生产服务器建连要 6~25 秒,还常丢包。Node 内置 fetch(随 Node 打包的 undici)建连超时固定 10 秒(`UND_ERR_CONNECT_TIMEOUT`),外层 `AbortSignal.timeout` 只能缩短不能放宽;偶尔连上了,120 秒的整次限时又不够下完。每 30 秒重试一次也是一样,直到链接过期变成 403、进入待核对。
-- 对策:`apps/agent/src/jobs/artifact-download.ts` 用 `undici` 包自己的 `fetch` 加专用 `Agent`(建连 60 秒,等响应头和两段数据之间各 120 秒,整次 10 分钟,在队列任务 15 分钟过期之内),错误信息带上 cause 链里的错误码。不要把 `undici` 包的 Agent 传给内置 fetch(两边版本不同)。以后接新渠道,先从生产服务器 `curl -w` 测一下它产物链接的建连时间。
+- 对策:`apps/agent/src/jobs/artifact-download.ts` 用 `undici` 包自己的 `fetch` 加专用 `Agent`(建连 60 秒,等响应头和两段数据之间各 120 秒,整次 10 分钟,在队列任务 15 分钟过期之内),错误信息带上 cause 链里的错误码。不要把 `undici` 包的 Agent 传给内置 fetch(两边版本不同)。以后接新渠道,先从生产服务器 `curl -w` 测一下它产物链接的建连时间。补充:放宽后仍下不来(美国到这个对象存储十次握手零成功、还会被重置),最终办法是新加坡中转代下(ADR-081)。
 
 ### 数据库、迁移与契约
 

@@ -101,6 +101,10 @@ services:
       AGENT_IMAGE_SLOT_CONCURRENCY: ${AGENT_IMAGE_SLOT_CONCURRENCY:-3}
       # AICloud 视频模型只收公网图片链接:agent 用它拼 https://<域名>/api/files/<key>(ADR-078)
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://actiwave.ai}
+      # 国内对象存储上的成图走中转代下(ADR-081);地址和令牌在 .env,没配就直连
+      ARTIFACT_RELAY_URL: ${ARTIFACT_RELAY_URL:-}
+      ARTIFACT_RELAY_TOKEN: ${ARTIFACT_RELAY_TOKEN:-}
+      ARTIFACT_RELAY_HOSTS: ${ARTIFACT_RELAY_HOSTS:-.sensecoreapi-oss.cn}
     volumes:
       - storage:/repo/var/storage
     # No HTTP interface: probe DB connectivity (one-time connection via @actiwave/db/node); process-level heartbeat covered by monitor panel

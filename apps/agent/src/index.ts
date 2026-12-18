@@ -18,6 +18,7 @@ import { registerAssetGenerate } from "./jobs/asset-generate";
 import { registerAssetVideo } from "./jobs/asset-video";
 import { startPlayRollup } from "./jobs/play-rollup";
 import { startRecovery } from "./jobs/recovery";
+import { relayFromEnv } from "./jobs/artifact-download";
 import { startHeartbeat } from "./heartbeat";
 
 // dev 兜底:本地共享 .env 放 apps/server/.env(DATABASE_URL/APP_SECRET 一处配置);
@@ -77,6 +78,8 @@ async function start(): Promise<void> {
   // 只收公网图片链接的视频渠道(AICloud)用站点域名拼 /api/files 地址(ADR-078)
   const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
   await registerAssetVideo({ db, queue, appSecret, storage, publicOrigin });
+  const relay = relayFromEnv(process.env);
+  log.info(relay ? `产物下载中转:${relay.hosts.join(",")} 走中转(ADR-081)` : "产物下载中转:未配置,一律直连");
   stopRecovery = startRecovery({ db, queue });
   stopPlayRollup = startPlayRollup({ db });
   log.info(`workers 就绪:asset.generate(任务×${imageTeamSize},槽位×${slotConcurrency})· asset.video · storage=${storage.name}`);
