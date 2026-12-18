@@ -344,6 +344,13 @@
       "when": 1797551602771,
       "tag": "0048_text_models_creator",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797581136812,
+      "tag": "0049_image_models_creator",
+      "breakpoints": true
     }
   ]
 }

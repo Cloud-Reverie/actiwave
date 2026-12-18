@@ -244,6 +244,14 @@ export class CreatorVideoModelsController {
   list() { return this.llm.listVideoModels(); }
 }
 
+/** AI 图片节点可选的出图模型 */
+@Controller('creator/image-models')
+export class CreatorImageModelsController {
+  constructor(private readonly llm: LlmService) {}
+  @Get()
+  list() { return this.llm.listImageModels(); }
+}
+
 /** 写提示词可选的文本模型(分镜改版第 2B 期) */
 @Controller('creator/text-models')
 export class CreatorTextModelsController {

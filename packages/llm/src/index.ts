@@ -3,6 +3,7 @@ import type { MiniMaxConfig } from "./minimax";
 import { MiniMaxProvider } from "./minimax";
 import { MockProvider } from "./mock";
 import { AnthropicProvider } from "./anthropic";
+import { AICloudChatProvider } from "./aicloud";
 import type { LLMProvider } from "./types";
 
 export {
@@ -27,10 +28,20 @@ export {
   type StreamEvent,
   type TokenUsage,
 } from "./types";
-export { MiniMaxProvider, parseSSEChunk, type MiniMaxConfig } from "./minimax";
+export { MiniMaxProvider, type MiniMaxConfig } from "./minimax";
+export { parseSSEChunk, OpenAICompatibleProvider, type OpenAICompatibleConfig } from "./openai-compatible";
+export { AICloudChatProvider, aicloudChatBase, type AICloudChatConfig } from "./aicloud";
 export { MockProvider, type MockOptions } from "./mock";
 export { AnthropicProvider, AnthropicRefusalError, ANTHROPIC_DEFAULT_MODEL, type AnthropicConfig } from "./anthropic";
 export { encryptSecret, decryptSecret, maskSecret, deriveAesKey } from "./crypto";
+
+/** 能建 chat provider 的渠道类型(和下面的工厂一一对应) */
+export const CHAT_PROVIDER_TYPES = ["minimax", "anthropic", "aicloud", "mock"] as const;
+
+/** 这个渠道类型能不能跑文本模型(写提示词的模型列表、后台「创作者可选」开关用它把关) */
+export function supportsChat(providerType: string): boolean {
+  return (CHAT_PROVIDER_TYPES as readonly string[]).includes(providerType);
+}
 
 /**
  * provider type → chat provider 工厂(ADR-031,替代消费方私有 switch)。
@@ -44,9 +55,12 @@ export function createChatProvider(providerType: string, cfg?: MiniMaxConfig): L
     case "anthropic":
       if (!cfg) throw new Error("anthropic chat provider 需要配置(apiKey)");
       return new AnthropicProvider({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl });
+    case "aicloud":
+      if (!cfg) throw new Error("aicloud chat provider 需要配置(apiKey)");
+      return new AICloudChatProvider(cfg);
     case "mock":
       return new MockProvider();
     default:
-      throw new Error(`未知的 LLM 渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/anthropic/mock)`);
+      throw new Error(`未知的 LLM 渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/anthropic/aicloud/mock)`);
   }
 }

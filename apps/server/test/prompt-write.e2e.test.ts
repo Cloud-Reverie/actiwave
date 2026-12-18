@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
+import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { eq } from "drizzle-orm";
 import { MockProvider, messageText, type ChatRequest, type ChatResult } from "@actiwave/llm";
 import { PromptWriteResultSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -136,6 +138,96 @@ describe("写提示词可选的文本模型", () => {
     expect(admins.find((m) => m.id === pickable)).toMatchObject({ creatorSelectable: true, creatorNote: "快,便宜" });
     expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${randomUUID()}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } })).statusCode).toBe(404);
     expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${pickable}/creator`, headers: creator, payload: { creatorSelectable: false, creatorNote: null } })).statusCode).toBe(403);
+  });
+
+  it("没配输入、输出单价的开不了「创作者可选」;配了价的 aicloud 文本模型能开;渠道类型跑不了文本的不进列表", async () => {
+    const list = async () => ((await app.inject({ method: "GET", url: "/api/creator/text-models", headers: creator })).json().items as Array<{ id: string }>).map((m) => m.id);
+    const aicloud = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "aicloud", baseUrl: "https://aicloud.invalid", apiKey: "not-a-real-key" } });
+    const chat = (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: aicloud.json().id, model: "deepseek-v4.1-flash-1214", modality: "chat" } })).json().id as string;
+    const open = () => app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } });
+    let r = await open();
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toContain("单价");
+    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/pricing`, headers: admin, payload: { pricePromptMilli: 2, priceCompletionMilli: null } });
+    expect((await open()).statusCode).toBe(400);
+    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/pricing`, headers: admin, payload: { pricePromptMilli: 2, priceCompletionMilli: 8 } });
+    r = await open();
+    expect(r.statusCode).toBe(200);
+    expect(await list()).toContain(chat);
+    // 关掉总是可以的
+    expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/creator`, headers: admin, payload: { creatorSelectable: false, creatorNote: null } })).statusCode).toBe(200);
+    expect(await list()).not.toContain(chat);
+
+    // 早先开了、后来单价被清掉的,列表里也没有
+    await db.update(cLlmModels).set({ creatorSelectable: true, priceCompletionMilli: null }).where(eq(cLlmModels.id, chat));
+    expect(await list()).not.toContain(chat);
+    await db.update(cLlmModels).set({ creatorSelectable: false }).where(eq(cLlmModels.id, chat));
+
+    // 库里有一个工厂认不出的渠道类型(管理端建不出来,直接写库):开不了,早先开了的也不进列表
+    const [odd] = await db.insert(cLlmProviders).values({ name: randomUUID(), type: "videoonly", baseUrl: "https://odd.invalid", apiKeyEnc: "x" }).returning({ id: cLlmProviders.id });
+    const [oddModel] = await db.insert(cLlmModels).values({ providerId: odd!.id, model: "odd-chat", modality: "chat", pricePromptMilli: 1, priceCompletionMilli: 1 }).returning({ id: cLlmModels.id });
+    r = await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${oddModel!.id}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toContain("videoonly");
+    await db.update(cLlmModels).set({ creatorSelectable: true }).where(eq(cLlmModels.id, oddModel!.id));
+    expect(await list()).not.toContain(oddModel!.id);
+    await db.update(cLlmModels).set({ creatorSelectable: false }).where(eq(cLlmModels.id, oddModel!.id));
+  });
+});
+
+describe("AI 图片节点可选的出图模型", () => {
+  it("启用中、渠道和模型能出图、配了每张单价的才列出;shot.beat.frame 路由上的是缺省、排第一", async () => {
+    const list = async () => (await app.inject({ method: "GET", url: "/api/creator/image-models", headers: creator })).json().items as Array<Record<string, unknown>>;
+    const minimaxName = randomUUID();
+    const minimax = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: minimaxName, type: "minimax", baseUrl: "https://minimax.invalid", apiKey: "not-a-real-key" } });
+    const aicloud = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "aicloud", baseUrl: "https://aicloud.invalid", apiKey: "not-a-real-key" } });
+    const image = async (providerId: string, name: string, price?: number) => {
+      const id = (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId, model: name, modality: "image" } })).json().id as string;
+      if (price !== undefined) await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${id}/pricing`, headers: admin, payload: { pricePerImageMilli: price } });
+      return id;
+    };
+    const priced = await image(minimax.json().id, "image-01", 25);
+    const unpriced = await image(minimax.json().id, "image-01-unpriced");
+    const h3 = await image(aicloud.json().id, "MiniMax-H3-Image", 300);
+    const unsupported = await image(aicloud.json().id, "doubao-seedance-2-5-260628", 300);
+    const routed = await image(minimax.json().id, "image-01-route", 30);
+    // 测试文件共用一个库:借用 shot.beat.frame 路由,结束时还原
+    const [before] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+    try {
+      const route = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "shot.beat.frame", modelId: routed } });
+      expect(route.statusCode).toBeLessThan(300);
+
+      const items = await list();
+      const ids = items.map((m) => m.id);
+      expect(ids).toContain(priced);
+      expect(ids).not.toContain(unpriced);
+      expect(ids).not.toContain(unsupported);
+      expect(items.find((m) => m.id === h3)).toMatchObject({ model: "MiniMax-H3-Image", isDefault: false, perImageMilli: 300, subjectRefs: 1 });
+      expect(items[0]).toMatchObject({ id: routed, model: "image-01-route", isDefault: true, perImageMilli: 30 });
+      expect(items.find((m) => m.id === priced)).toMatchObject({ model: "image-01", providerName: minimaxName, isDefault: false, perImageMilli: 25, subjectRefs: 1 });
+      expect((await app.inject({ method: "GET", url: "/api/creator/image-models" })).statusCode).toBe(401);
+    } finally {
+      if (before) await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "shot.beat.frame", modelId: before.modelId } });
+      else await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+    }
+  });
+});
+
+describe("用量流水", () => {
+  it("列最近的 100 条,新的在前", async () => {
+    // 比库里已有的都新(放在将来),测完删掉,不影响别的测试文件
+    const base = Date.parse("2099-01-01T00:00:00Z");
+    const rows = await db.insert(cLlmUsage).values(Array.from({ length: 105 }, (_, i) => ({ skill: "usage.order.test", model: `m${i}`, createdAt: new Date(base + i * 1000) }))).returning({ id: cLlmUsage.id });
+    try {
+      const items = (await app.inject({ method: "GET", url: "/api/admin/llm/usage", headers: admin })).json().items as Array<{ model: string; createdAt: string }>;
+      expect(items).toHaveLength(100);
+      expect(items[0]).toMatchObject({ model: "m104", createdAt: new Date(base + 104_000).toISOString() });
+      expect(items[99]).toMatchObject({ model: "m5" });
+      expect(items.map((u) => u.createdAt)).toEqual([...items.map((u) => u.createdAt)].sort().reverse());
+    } finally {
+      await db.delete(cLlmUsage).where(eq(cLlmUsage.skill, "usage.order.test"));
+      expect(rows).toHaveLength(105);
+    }
   });
 });
 

@@ -277,6 +277,8 @@ import {
   NodeRoundSchema,
   videoModelsEndpoint,
   VideoModelOptionSchema,
+  imageModelsEndpoint,
+  ImageModelOptionSchema,
   assetGetEndpoint,
   assetImagesetEndpoint,
   assetRetryEndpoint,
@@ -301,6 +303,7 @@ import type {
   FrameWallItem,
   FrameWallUnreadable,
   VideoModelOption,
+  ImageModelOption,
   AssetInfo,
   AssetTask,
   AssetFile,
@@ -911,6 +914,9 @@ export const api = {
   /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
   creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
     request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),
+  /** AI 图片节点可选的出图模型(启用中、渠道能出图、配了每张单价) */
+  creatorImageModels: (): Promise<{ items: ImageModelOption[] }> =>
+    request("GET", imageModelsEndpoint.path).then((d) => z.object({ items: z.array(ImageModelOptionSchema) }).parse(d)),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */

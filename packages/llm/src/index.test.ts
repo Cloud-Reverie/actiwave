@@ -12,7 +12,7 @@ import {
   ThinkFilter,
   type LLMProvider,
 } from "./index";
-import { parseSSEChunk } from "./minimax";
+import { parseSSEChunk } from "./openai-compatible";
 
 describe("stripThink / ThinkFilter", () => {
   it("剥离完整与多个 think 段", () => {

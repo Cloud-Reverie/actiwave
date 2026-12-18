@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AICloudImageGenerator,
   AICloudVideoGenerator,
   VideoSubmitRejectedError,
+  createImageGenerator,
   createVideoGenerator,
+  degradeImageRequest,
+  h3ImageSize,
+  imageCapabilitiesOf,
   degradeVideoRequest,
   videoCapabilitiesOf,
   videoModelLabel,
@@ -167,5 +172,61 @@ describe("能力表与工厂", () => {
     expect(videoModelLabel(H3)).toBe("MiniMax H3");
     expect(videoModelLabel("MiniMax-Hailuo-2.3")).toBe("Hailuo 2.3");
     expect(videoModelLabel("custom-x")).toBe("custom-x");
+  });
+});
+
+describe("AICloud MiniMax-H3-Image 出图", () => {
+  const H3I = "MiniMax-H3-Image";
+  const IMG = "https://token.example/v1";
+
+  it("文生图:发到 {根}/v1/images/generations,size 用小写 x,出 jpeg;取 data[0].url", async () => {
+    const calls = stub([{ url: /\/v1\/images\/generations$/, method: "POST", body: { data: [{ url: "https://cdn.example/a.jpg?sig=1", size: "1536x1024" }], usage: { generated_images: 1 } } }]);
+    const g = new AICloudImageGenerator({ apiKey: "sk-i", baseUrl: IMG, model: H3I });
+    const out = await g.generate({ prompt: "元宵灯楼", width: 1536, height: 1024 });
+    expect(out).toEqual({ images: [{ url: "https://cdn.example/a.jpg?sig=1" }] });
+    expect(calls[0]!.url).toBe("https://token.example/v1/images/generations");
+    expect(calls[0]!.auth).toBe("Bearer sk-i");
+    expect(calls[0]!.body).toEqual({ model: H3I, prompt: "元宵灯楼", size: "1536x1024", output_format: "jpeg" });
+  });
+
+  it("带人物参考:走 /v1/images/edits,参考图(data URL)放 images,提示词点名 <Picture 1>", async () => {
+    const calls = stub([{ url: /\/v1\/images\/edits$/, method: "POST", body: { data: [{ url: "https://cdn.example/b.jpg" }] } }]);
+    const g = new AICloudImageGenerator({ apiKey: "sk-i", baseUrl: IMG, model: H3I });
+    await g.generate({ prompt: "阿兄站在灯下", width: 1536, height: 1024, subjectRefDataUrl: "data:image/png;base64,AAAA" });
+    expect(calls[0]!.url).toBe("https://token.example/v1/images/edits");
+    expect(calls[0]!.body).toMatchObject({ images: [{ image_url: "data:image/png;base64,AAAA" }], size: "1536x1024" });
+    expect(String(calls[0]!.body!.prompt)).toMatch(/^以 <Picture 1> 中的人物为主体参考.*阿兄站在灯下$/);
+  });
+
+  it("失败:HTTP 错误、200 里的 error、data[0].error 都报出来;没有链接返回空(由调用方判失败)", async () => {
+    const g = new AICloudImageGenerator({ apiKey: "sk-i", baseUrl: IMG, model: H3I });
+    stub([{ url: /generations$/, status: 400, body: { error: { code: "invalid_size", message: "size 和 aspect_ratio 不能同时传" } } }]);
+    await expect(g.generate({ prompt: "x" })).rejects.toThrow("AICloud H3 出图 400: invalid_size: size 和 aspect_ratio 不能同时传");
+    stub([{ url: /generations$/, body: { error: { code: "upstream_error", message: "上游超时" } } }]);
+    await expect(g.generate({ prompt: "x" })).rejects.toThrow("AICloud H3 出图: upstream_error: 上游超时");
+    stub([{ url: /generations$/, body: { data: [{ error: { code: "content_filter", message: "内容不合规" } }] } }]);
+    await expect(g.generate({ prompt: "x" })).rejects.toThrow("AICloud H3 出图失败: content_filter: 内容不合规");
+    stub([{ url: /generations$/, body: { data: [] } }]);
+    await expect(g.generate({ prompt: "x" })).resolves.toEqual({ images: [] });
+  });
+
+  it("尺寸:够大的原样;太小按比例放大到 655,360 像素以上;宽高比夹在 1:3 到 3:1", () => {
+    expect(h3ImageSize(1536, 1024)).toBe("1536x1024");
+    expect(h3ImageSize()).toBe("1024x1024");
+    const [w, h] = h3ImageSize(512, 512).split("x").map(Number);
+    expect(w! * h!).toBeGreaterThanOrEqual(655_360);
+    expect(w).toBe(h);
+    expect(h3ImageSize(3000, 500)).toBe("3000x1000");
+  });
+
+  it("能力与工厂:只认 MiniMax-H3-Image;别的 aicloud 模型不能出图", () => {
+    expect(imageCapabilitiesOf("aicloud", H3I)).toEqual({ subjectRefs: 1, maxPromptChars: 2000 });
+    expect(imageCapabilitiesOf("aicloud", "doubao-seedance-2-5-260628")).toBeNull();
+    expect(imageCapabilitiesOf("minimax", "image-01")).toEqual({ subjectRefs: 1, maxPromptChars: 2000 });
+    expect(createImageGenerator("aicloud", { apiKey: "k", model: H3I })).toBeInstanceOf(AICloudImageGenerator);
+    expect(() => createImageGenerator("aicloud", { apiKey: "k", model: "MiniMax-H3" })).toThrow(/尚未适配/);
+    // 提示词超长按 2000 字截断(参数级降级)
+    const d = degradeImageRequest({ prompt: "字".repeat(2100) }, imageCapabilitiesOf("aicloud", H3I)!);
+    expect(d.request.prompt).toHaveLength(2000);
   });
 });

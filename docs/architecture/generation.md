@@ -35,7 +35,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 ## 渠道、模型与路由（管理端）
 
-- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）、`aicloud`（视频：Seedance 2.5、MiniMax H3，接口地址默认 `https://aicloud-api.jdocloud.com`）和 `mock`。
+- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）、`aicloud`（OpenAI 兼容文本模型，如 DeepSeek；视频 Seedance 2.5、MiniMax H3；出图 MiniMax-H3-Image。接口地址填网关根，默认 `https://aicloud-api.jdocloud.com`；MiniMax-H3-Image 目前不在这个网关上，手册给的是另一个地址，见下）和 `mock`。
 - **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。视频模型另有按分辨率分档的价格（`video_pricing`：单位「每秒」或「每百万 token」，每档一个价），在 `/admin/llm` 模型列表的价格列编辑；档位来自适配器声明的分辨率。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。
 - **视频能力**：适配器的 `capabilities()` 声明时长、分辨率、比例、首尾帧、参考图与 `textOnly`（能否只用提示词生成）。受理时时长按模型范围取整（`snapVideoDuration`），没有首帧的请求统一按 16:9 出片（`NO_FRAME_RATIO`），模型不支持只用提示词时在受理处就拒绝。能力按供应商文档声明，接真实渠道后用 `scripts/check-video-channels.mjs` 核对（会真的生成、要付费，默认只列出要跑的用例，加 `--yes` 才执行；密钥从环境变量读，输出里遮掉），结果存为 `packages/generation/fixtures/video-channels/` 的样本，结算测试用它核对计费（ADR-078）。
 - **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
@@ -73,6 +73,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 ## 已知问题
 
-- 图片与配音只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。视频另有 aicloud。
+- 配音只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。视频另有 aicloud。
+- 出图除 MiniMax image-01 外有 aicloud 的 MiniMax-H3-Image（`/v1/images/generations`，带人物参考走 `/v1/images/edits`，收 data URL）。2026-12-18 实测 `aicloud-api.jdocloud.com` 上没有图片接口、模型列表里也没有它；手册的接口地址是 `https://token.ai-dev.jidouauto.com`，要用就单独建一个 aicloud 渠道填这个地址和对应的 key。
 - 没有 BGM、音效生成（对白配音见上文「对白配音」）。分镜 BGM 目前由创作者上传音频（mp3 / m4a / ogg，20MB 以内，按文件头核对格式）后在分镜信息里选用。
 - 文本生成全站 4 个并发槽。

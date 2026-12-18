@@ -21,7 +21,7 @@ export const LlmProviderInfoSchema = z.object({
 });
 export type LlmProviderInfo = z.infer<typeof LlmProviderInfoSchema>;
 
-/** 渠道类型(@actiwave/llm createChatProvider、@actiwave/generation 工厂支持的取值;aicloud 目前只接视频,ADR-078) */
+/** 渠道类型(@actiwave/llm createChatProvider、@actiwave/generation 工厂支持的取值;aicloud 接了文本、视频(ADR-078)和 MiniMax-H3-Image 出图) */
 export const LLM_PROVIDER_TYPES = ["minimax", "anthropic", "aicloud", "mock"] as const;
 
 export const LlmProviderCreateSchema = z.object({

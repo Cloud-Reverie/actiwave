@@ -219,7 +219,7 @@ export class BoardGenerateService {
     const node = doc.board.nodes.find((n) => n.id === target.nodeId);
     const model = await this.imageModel(node?.kind === "imageAi" ? node.modelId : undefined, []);
     if ("blocked" in model) return fallback;
-    return imageCapabilitiesOf(model.providerType)?.maxPromptChars ?? fallback;
+    return imageCapabilitiesOf(model.providerType, model.label)?.maxPromptChars ?? fallback;
   }
 
   /** 出图模型:节点上选了就用它(停用时回退并提示),否则后台 shot.beat.frame 路由 */
@@ -228,7 +228,7 @@ export class BoardGenerateService {
       const [row] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type, enabled: cLlmModels.enabled, providerEnabled: cLlmProviders.enabled })
         .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
         .where(and(eq(cLlmModels.id, chosen), eq(cLlmModels.modality, "image")));
-      const caps = row && row.enabled && row.providerEnabled ? imageCapabilitiesOf(row.type) : null;
+      const caps = row && row.enabled && row.providerEnabled ? imageCapabilitiesOf(row.type, row.model) : null;
       if (row && caps) return { id: row.id, label: row.model, providerType: row.type, subjectRefs: caps.subjectRefs };
       notices.push(`这个节点选的出图模型${row ? `「${row.model}」` : ""}已经不能用,这次用默认模型`);
     }
@@ -238,7 +238,7 @@ export class BoardGenerateService {
       .where(and(eq(cLlmRoutes.skill, "shot.beat.frame"), eq(cLlmModels.modality, "image"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)));
     if (!route) return { blocked: "后台还没有配可用的出图模型(shot.beat.frame 路由)" };
     // 认不出的渠道类型按不收参考图算:不发送自动参考,手动的会先问
-    return { id: route.id, label: route.model, providerType: route.type, subjectRefs: imageCapabilitiesOf(route.type)?.subjectRefs ?? 0 };
+    return { id: route.id, label: route.model, providerType: route.type, subjectRefs: imageCapabilitiesOf(route.type, route.model)?.subjectRefs ?? 0 };
   }
 
   /**

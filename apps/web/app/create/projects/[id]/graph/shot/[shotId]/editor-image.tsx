@@ -8,7 +8,8 @@
  * - 文件 · 880:主体是大图;详情是来源、尺寸、大小(只读);主操作「替换文件」(从素材库换)。
  */
 import { useEffect, useMemo, useState } from "react";
-import { autoRefOf, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
+import { autoRefOf, formatYuan, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
+import { useCreatorImageModels } from "@actiwave/api/react";
 import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/dsl";
 import { Select } from "@/components/select";
 import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
@@ -31,6 +32,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   const env = useEditorEnv();
   const doc = env.shot as ShotDoc;
   const node = useBoardNode(nodeId, "imageAi");
+  const imageModels = useCreatorImageModels().data?.items;
   const state = env.board.images.aiNode(nodeId);
   const rounds = state.rounds;
   const [roundIndex, setRoundIndex] = useState(0);
@@ -47,6 +49,14 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   const ownerText = owner ? `跟随第 ${beatNo(owner.beatId)} 拍 · ${owner.when === "end" ? "结束时" : "开始时"}的画面` : "不跟随哪一拍";
 
   const pick = (assetId: string) => env.change((view) => [setOp(view, t, "picked", { assetId })]);
+
+  // 图片模型:不选 = 后台 shot.beat.frame 路由上的;选了的停用了,出图时服务端回退到默认并提示
+  const defaultModel = imageModels?.find((m) => m.isDefault);
+  const chosenModel = node.modelId ? imageModels?.find((m) => m.id === node.modelId) : undefined;
+  const modelValue = !node.modelId
+    ? defaultModel ? `默认（${defaultModel.model}）` : "默认"
+    : chosenModel ? chosenModel.model : imageModels === undefined ? "已选" : "选的模型现在不能用，出图时用默认";
+  const setModel = (modelId: string | undefined) => env.change((view) => [setOp(view, t, "modelId", modelId)], `node:${nodeId}/modelId`);
 
   // 参考图:手动接的(一张),没有时自动接上的人物参考
   const auto = autoRefOf(doc, node, env.board.codex);
@@ -136,7 +146,34 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
         </div>
       ),
     },
-    { key: "model", label: "图片模型", value: "默认" },
+    {
+      key: "model",
+      label: "图片模型",
+      value: modelValue,
+      editor: (
+        <div className="shc-field">
+          <div className="shc-seg" role="group" aria-label="图片模型">
+            <button type="button" aria-pressed={!node.modelId} onClick={() => setModel(undefined)}>
+              {defaultModel ? `默认 · ${defaultModel.model} · 每张 ${formatYuan(defaultModel.perImageMilli)}` : "默认"}
+            </button>
+            {(imageModels ?? [])
+              .filter((m) => !m.isDefault)
+              .map((m) => (
+                <button key={m.id} type="button" aria-pressed={node.modelId === m.id} onClick={() => setModel(m.id)}>
+                  {m.model} · 每张 {formatYuan(m.perImageMilli)}
+                </button>
+              ))}
+          </div>
+          <p className="shc-hint-text">
+            {imageModels === undefined
+              ? "模型列表暂时读不到。"
+              : imageModels.length <= 1
+                ? "后台现在只开放了这一个出图模型。"
+                : "「默认」跟着后台的设置走；选了别的，只这个节点用它。"}
+          </p>
+        </div>
+      ),
+    },
     { key: "size", label: "出图尺寸", value: IMAGE_SIZE },
   ];
 
