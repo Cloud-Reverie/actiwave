@@ -1,0 +1,10 @@
+{
+  "name": "@actiwave/artifact-relay",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "产物下载中转(P-136):部署在离国内近的机器上,替 agent 代下国内对象存储上的成图",
+  "scripts": {
+    "test": "node --test server.test.mjs"
+  }
+}
