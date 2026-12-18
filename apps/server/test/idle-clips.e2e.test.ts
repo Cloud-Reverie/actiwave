@@ -6,7 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cProjectVersions } from "@actiwave/db";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -53,8 +53,8 @@ async function video(adopt = true): Promise<string> {
 }
 
 const card = (idle: unknown) => ({ id: "card_1", anchorBeat: "beat_b", narration: "", options: [{ id: "o1", label: "拔刀", effects: [] }, { id: "o2", label: "退后", effects: [] }], idle });
-const patch = async (payload: Record<string, unknown>) =>
-  app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload }));
+const patch = async (payload: Record<string, unknown>, opts?: { strict?: boolean }) =>
+  saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload }, opts);
 
 describe("待机画面 e2e(ADR-063 C8)", () => {
   it("片段解析成地址进试玩数据;拍没有视频的片段丢掉;选择卡里不带原始引用;发布清单带上片段资产", async () => {
@@ -82,11 +82,16 @@ describe("待机画面 e2e(ADR-063 C8)", () => {
     expect((version!.fileManifest as Array<{ storageKey: string }>).some((f) => f.storageKey.includes(clipVideo))).toBe(true);
   });
 
-  it("引用未采纳的视频、别的作品的资产、不在本幕的拍 → 400", async () => {
+  it("引用未采纳的视频、别的作品的资产、太短的片段 → 这个操作被拒;不在本幕的拍能存,试玩时拦下", async () => {
     const pending = await video(false);
-    expect((await patch({ choices: [card({ clips: [{ src: { asset: { assetId: pending } } }] })] })).statusCode).toBe(400);
-    expect((await patch({ choices: [card({ clips: [{ src: { asset: { assetId: randomUUID() } } }] })] })).statusCode).toBe(400);
-    expect((await patch({ choices: [card({ clips: [{ src: { beat: "beat_x" } }] })] })).statusCode).toBe(400);
-    expect((await patch({ choices: [card({ clips: [{ src: { beat: "beat_a" }, from: 2, to: 2.2 }] })] })).statusCode).toBe(400);
+    for (const assetId of [pending, randomUUID()]) {
+      const res = await patch({ choices: [card({ clips: [{ src: { asset: { assetId } } }] })] }, { strict: false });
+      expect(opsProblems(res)).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
+    }
+    const short = await patch({ choices: [card({ clips: [{ src: { beat: "beat_a" }, from: 2, to: 2.2 }] })] }, { strict: false });
+    expect(opsProblems(short)).toEqual([expect.objectContaining({ status: "rejected", rule: "shape", message: expect.stringContaining("至少 1 秒") })]);
+    expect((await patch({ choices: [card({ clips: [{ src: { beat: "beat_x" } }] })] })).statusCode).toBe(200);
+    const play = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: creator });
+    expect(play.statusCode, play.body).toBe(400);
   });
 });

@@ -5,7 +5,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cAssets, cShotOpBatches, cShotRestorePoints, cShots } from "@actiwave/db";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -65,7 +65,7 @@ beforeAll(async () => {
     { id: "beat_a", description: "镜头推近舷窗", durationMs: 4000, dialogue: [{ id: "line_a1", speaker: "旁白", text: "海很深。" }] },
     { id: "beat_b", description: "船长转身", durationMs: 3000, dialogue: [] },
   ];
-  const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
+  const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } });
   expect(save.statusCode).toBe(200);
 });
 
@@ -253,25 +253,6 @@ describe("分镜操作接口(ADR-080)", () => {
     expect(none.json().shot.beats[1].video).toBeNull();
     const back = await ops({ ops: [setBeat("beat_b", "video", null, undefined)] });
     expect("video" in back.json().shot.beats[1]).toBe(false);
-  });
-
-  it("旧的整镜保存接口删掉了拍:画布板跟着对齐(第 2B 期删掉这个接口之前)", async () => {
-    const get = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${secondShotId}`, headers: creator })).json();
-    const start = await get();
-    const first = start.shot.beats[0];
-    const added = await ops({ ops: [{ op: "insert", list: { kind: "beats" }, item: { id: "deck_2", description: "浪打上来" }, after: first.id }] }, secondShotId);
-    expect(added.json().outcomes).toEqual([{ status: "applied" }]);
-    const wired = await ops({
-      ops: [
-        { op: "set", target: { kind: "beatBoard", beat: "deck_2" }, field: "first", value: { entity: "nobody" } },
-        { op: "set", target: { kind: "beatBoard", beat: first.id }, field: "first", value: { beatEnd: "deck_2" } },
-        { op: "insert", list: { kind: "nodes" }, item: { id: "n_ai", kind: "imageAi", owner: { beatId: "deck_2", when: "start" } }, after: null },
-      ],
-    }, secondShotId);
-    expect(wired.json().outcomes).toEqual([{ status: "applied" }, { status: "applied" }, { status: "applied" }]);
-    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${secondShotId}`, headers: creator, payload: { beats: [first] } }));
-    expect(save.statusCode).toBe(200);
-    expect((await get()).board).toEqual({ nodes: [{ id: "n_ai", kind: "imageAi" }], beats: [] });
   });
 
   it("@ 引用对不上不拦保存,进问题清单", async () => {

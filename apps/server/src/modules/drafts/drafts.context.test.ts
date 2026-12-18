@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BeatInput, ChoiceCard, VariableDecl } from "@actiwave/dsl";
+import { Beat, ChoiceCard, VariableDecl, withContentIds } from "@actiwave/dsl";
 import { enumeratePaths, type PlayBundle, type PlayShot } from "@actiwave/runtime-core";
 import { candidateLines, chapterScenes, choicesToEnding, clip, echoSpeakers, endingLines, endingText, entitySnippets, keyChoiceCandidates, otherEndingsText, recapSpeakers, variableLines } from "./drafts.context";
 
 const shot = (id: string, title: string, beats: unknown[], choices: unknown[] = [], extra: Partial<PlayShot> = {}): PlayShot => ({
   id,
   title,
-  beats: beats.map((b) => BeatInput.parse(b)).map((b, i) => ({ ...b, id: b.id ?? `b${i}` })),
+  beats: (withContentIds({ beats: beats.map((b, i) => ({ id: `b${i}`, ...(b as object) })) }).beats as unknown[]).map((b) => Beat.parse(b)),
   choices: choices.map((c) => ChoiceCard.parse(c)),
   effects: [],
   ...extra,

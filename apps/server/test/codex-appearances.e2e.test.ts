@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
   };
   for (const key of ["a", "b", "c"]) {
     shots[key] = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: `镜${key}` } })).json().id;
-    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shots[key]}`, headers: creator, payload: { beats: beatsOf[key] } }));
+    const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shots[key]}`, headers: creator, payload: { beats: beatsOf[key] } });
     expect(save.statusCode, save.body).toBe(200);
   }
   // 主线只挂 a、b;c 没接入任何剧情线

@@ -325,16 +325,6 @@ export const Beat = z
 export type Beat = z.infer<typeof Beat>;
 
 /**
- * 整镜保存接口收的拍(第 1 期改成操作之前还在用):拍 id 与台词 id 可省,服务端用 withContentIds 补齐后再按 Shot 校验。
- * 网页在新建拍和台词时就给 id,这里的补齐只是兜底。
- */
-export const BeatInput = Beat.extend({
-  id: ContentId.optional(),
-  dialogue: z.array(DialogueLine.extend({ id: ContentId.optional() })).default([]),
-});
-export type BeatInput = z.infer<typeof BeatInput>;
-
-/**
  * @ 引用语法:正文导出正则,校验(extractMentions)与编辑器高亮共用。
  * 截断集含全角标点(,;:?!()——AI 生成的中文正文用全角逗号紧接引用
  * (如「@航海日志，指腹…」),半角集不截会把后续整句吞进 token 导致校验误报。

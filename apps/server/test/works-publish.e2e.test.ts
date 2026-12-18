@@ -4,7 +4,7 @@ import postgres from "postgres";
 import { getOrnament } from "@actiwave/theme";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { truncateUsers, uniqueUsername } from "./helpers";
+import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
 
 /**
  * 发布与消费域 e2e(ADR-028):剧情流/选角卡管理 → playdata 校验 → publish 版本快照 →
@@ -100,15 +100,14 @@ describe("发布与消费域(e2e,ADR-028)", () => {
         payload: { title: slug },
       });
       const realSlug = res.json().id as string;
-      const put = await app.inject(await freshEditRequest(app, {
-        method: "PATCH",
+      const put = await saveShot(app, {
         url: `/api/creator/projects/${projectId}/shots/${realSlug}`,
         headers: auth(),
         payload: {
           beats: [{ id: `b_${slug}`, durationMs: 2000, description }],
           ...extra,
         },
-      }));
+      });
       expect(put.statusCode).toBe(200);
       return realSlug;
     };

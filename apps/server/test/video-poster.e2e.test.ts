@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import postgres from "postgres";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 
 /**
  * 视频首帧图(ADR-070):上传并选用的拍视频由工具箱服务截出第一帧,挂到资产的 poster 槽位;
@@ -89,7 +89,7 @@ describe.skipIf(!hasFfmpeg)("视频首帧图 e2e(ADR-070)", () => {
     videoId = res.json().files[0].assetId;
 
     const shot = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth })).json().shot;
-    const patch = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats: [{ ...shot.beats[0], video: { assetId: videoId } }] } }));
+    const patch = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats: [{ ...shot.beats[0], video: { assetId: videoId } }] } });
     expect(patch.statusCode).toBe(200);
 
     let thumb: string | undefined;
@@ -128,7 +128,7 @@ describe.skipIf(!hasFfmpeg)("视频首帧图 e2e(ADR-070)", () => {
 
   it("拍上明确不放视频(video=null):缩略图不再用那段视频的首帧", async () => {
     const shot = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth })).json().shot;
-    await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats: [{ ...shot.beats[0], video: null }] } }));
+    await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats: [{ ...shot.beats[0], video: null }] } });
     expect((await playShot()).thumbUrl).toBeUndefined();
   });
 });

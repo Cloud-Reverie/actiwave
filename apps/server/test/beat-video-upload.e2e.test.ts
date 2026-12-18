@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
 
 /**
  * 拍视频上传(ADR-050):MP4 只收 H.264;拍上 video 引用须为本作品已就绪已采纳的视频;
@@ -63,8 +63,8 @@ describe("拍视频上传 e2e(ADR-050)", () => {
   };
   const getShot = async () =>
     (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth })).json().shot;
-  const patchBeats = async (beats: unknown[]) =>
-    app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats } }));
+  const patchBeats = async (beats: unknown[], opts?: { strict?: boolean }) =>
+    saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { beats } }, opts);
 
   it("前置:两位创作者各一部作品 + 分镜", async () => {
     for (const [i, name] of [uniqueUsername("vmaker"), uniqueUsername("vother")].entries()) {
@@ -116,10 +116,10 @@ describe("拍视频上传 e2e(ADR-050)", () => {
     expect(res.statusCode).toBe(413);
   });
 
-  it("拍上引用:他人视频 / 图片资产 → 400;本作品视频 → 200,试玩数据带 videoUrl", async () => {
+  it("拍上引用:他人视频 / 图片资产 → 这个操作被拒;本作品视频 → 200,试玩数据带 videoUrl", async () => {
     const beat = (await getShot()).beats[0];
-    expect((await patchBeats([{ ...beat, video: { assetId: foreignVideoId } }])).statusCode).toBe(400);
-    expect((await patchBeats([{ ...beat, video: { assetId: imageId } }])).statusCode).toBe(400);
+    expect(opsProblems(await patchBeats([{ ...beat, video: { assetId: foreignVideoId } }], { strict: false }))).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
+    expect(opsProblems(await patchBeats([{ ...beat, video: { assetId: imageId } }], { strict: false }))).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
     const ok = await patchBeats([{ ...beat, video: { assetId: videoId } }]);
     expect(ok.statusCode).toBe(200);
     expect((await getShot()).beats[0].video).toEqual({ assetId: videoId });

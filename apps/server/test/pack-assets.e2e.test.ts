@@ -1,4 +1,4 @@
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -22,10 +22,7 @@ async function publishWith(theme: unknown): Promise<string> {
   const id = created.json().id as string;
   const res = await app.inject({ method: "POST", url: `/api/creator/projects/${id}/shots`, headers: as(), payload: { title: "宫门" } });
   const slug = res.json().id as string;
-  await app.inject(await freshEditRequest(app, {
-    method: "PATCH", url: `/api/creator/projects/${id}/shots/${slug}`, headers: as(),
-    payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description: "灯火阑珊处。" }] },
-  }));
+  await saveShot(app, { url: `/api/creator/projects/${id}/shots/${slug}`, headers: as(), payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description: "灯火阑珊处。" }] } });
   await app.inject(await freshEditRequest(app, {
     method: "PUT", url: `/api/creator/projects/${id}/graph`, headers: as(),
     payload: { graph: { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot: slug }], edges: [{ from: "n_start", to: "n_end" }] }, baseVersion: 0 },

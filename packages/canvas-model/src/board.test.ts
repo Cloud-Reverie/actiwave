@@ -163,16 +163,3 @@ describe("问题清单与素材", () => {
     expect(shotAssetUses(d).filter((u) => u.use === "image").map((u) => u.assetId)).toEqual(["gone"]);
   });
 });
-
-describe("画布板对齐剧本", () => {
-  it("剧本里没有的拍:条目去掉、末帧线断开、归属清空", async () => {
-    const { fitBoardToShot } = await import("./doc");
-    const board = {
-      nodes: [{ id: "n1", kind: "imageAi" as const, owner: { beatId: "gone", when: "start" as const }, refs: [{ beatEnd: "gone" }] }],
-      beats: [{ beatId: "gone", prefer: "refs" as const }, { beatId: "b1", first: { beatEnd: "gone" }, last: { entity: "aqing" } }, { beatId: "b2", refs: [{ entity: "aqing" }] }],
-    };
-    const fitted = fitBoardToShot(board, doc());
-    expect(fitted).toEqual({ nodes: [{ id: "n1", kind: "imageAi" }], beats: [{ beatId: "b2", refs: [{ entity: "aqing" }] }] });
-    expect(parseShotDoc({ ...doc(), board: fitted }).success).toBe(true);
-  });
-});

@@ -3,7 +3,7 @@
  * 同一个版本号、一起保存;操作、重放、编辑会话都作用在这份合起来的内容上。
  * 剧本照旧按 Shot 校验(播放器、发布包、导出只看它),画布板另外校验,再查画布板对剧本的引用。
  */
-import { Shot, ShotBoard, boardIntegrityIssues, emptyBoard, type BoardSrc } from "@actiwave/dsl";
+import { Shot, ShotBoard, boardIntegrityIssues, emptyBoard } from "@actiwave/dsl";
 
 export type ShotDoc = Shot & { board: ShotBoard };
 
@@ -43,37 +43,4 @@ export function parseShotDoc(raw: unknown): ShotDocParse {
   const order = new Map(shot.data.beats.map((b, i) => [b.id, i]));
   const beats = [...board.data.beats].sort((a, b) => order.get(a.beatId)! - order.get(b.beatId)!);
   return { success: true, data: { ...shot.data, board: { ...board.data, beats } } };
-}
-
-/**
- * 让画布板对得上剧本(旧的整镜保存接口在第 2B 期删除之前、导入剧本时用):剧本里已经没有的拍,
- * 它的条目去掉、用它末帧的线断开、归属于它的 AI 图片节点清空归属(变成草稿)。返回新的一份,不改入参。
- */
-export function fitBoardToShot(board: ShotBoard, shot: Pick<Shot, "beats">): ShotBoard {
-  const ids = new Set(shot.beats.map((b) => b.id));
-  const keep = (src: BoardSrc) => !("beatEnd" in src) || ids.has(src.beatEnd);
-  const nodes = board.nodes.map((n) => {
-    if (n.kind !== "imageAi") return n;
-    const next = { ...n };
-    if (next.owner && !ids.has(next.owner.beatId)) delete next.owner;
-    if (next.refs) {
-      const refs = next.refs.filter(keep);
-      if (refs.length > 0) next.refs = refs;
-      else delete next.refs;
-    }
-    return next;
-  });
-  const beats = board.beats.flatMap((b) => {
-    if (!ids.has(b.beatId)) return [];
-    const next = { ...b };
-    if (next.first && !keep(next.first)) delete next.first;
-    if (next.last && (!next.first || !keep(next.last))) delete next.last;
-    if (next.refs) {
-      const refs = next.refs.filter(keep);
-      if (refs.length > 0) next.refs = refs;
-      else delete next.refs;
-    }
-    return Object.keys(next).length > 1 ? [next] : [];
-  });
-  return { nodes, beats };
 }

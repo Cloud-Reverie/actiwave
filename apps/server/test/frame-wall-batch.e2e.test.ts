@@ -6,7 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cBudgetControl, cCodexEntities, cLlmBudgets, cShots } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -86,7 +86,7 @@ beforeAll(async () => {
   portraitId = (await upload("尼摩.png")).assetId;
   const card = EntityCard.parse({ id: "nemo", type: "character", name: "尼摩", visual: { prompt: "船长", anchor: { assetId: portraitId } } });
   await db.insert(cCodexEntities).values({ projectId, type: "character", slug: "nemo", name: "尼摩", doc: card });
-  const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
+  const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } });
   expect(save.statusCode, save.body).toBe(200);
   beatIds = beats.map((b) => b.id);
 });

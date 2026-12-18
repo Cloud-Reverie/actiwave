@@ -55,12 +55,27 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     })
   ).slug;
   shot = (await api("POST", `${base}/shots`, { title: "灯塔" })).id;
-  await api("PATCH", `${base}/shots/${shot}`, {
-    baseRevision: 1,
-    beats: [
-      { id: "beat_test", durationMs: 2000, description: "@林舟 看见灯塔。" },
+  // 写分镜只走操作接口(ADR-080):加上测试用的拍,换掉建分镜时补的占位拍
+  const fresh = await api("GET", `${base}/shots/${shot}`);
+  const seeded = await api("POST", `${base}/shots/${shot}/ops`, {
+    batchId: randomUUID(),
+    ops: [
+      {
+        op: "insert",
+        list: { kind: "beats" },
+        item: { id: "beat_test", durationMs: 2000, description: "@林舟 看见灯塔。" },
+        after: null,
+      },
+      ...fresh.shot.beats.map((b: { id: string }) => ({
+        op: "delete",
+        list: { kind: "beats" },
+        id: b.id,
+        old: b,
+        after: "beat_test",
+      })),
     ],
   });
+  expect(seeded.outcomes.every((o: { status: string }) => o.status === "applied")).toBeTruthy();
   await api("PUT", `${base}/graph`, {
     baseVersion: 0,
     graph: {
