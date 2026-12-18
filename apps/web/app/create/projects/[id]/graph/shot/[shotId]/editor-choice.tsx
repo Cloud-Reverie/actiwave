@@ -11,9 +11,9 @@ import { ChoiceOption, l10nKey, l10nPrefix, type ChoiceCard } from "@actiwave/ds
 import { deleteOp, insertOp, setOp, type OpTarget } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { shownText, unitsUnder } from "@/lib/localization";
-import { ConditionEditor } from "../../../condition-editor";
-import { ChoiceIdleEditor } from "../choice-idle-editor";
-import { EffectListEditor } from "../shot-fields";
+import { ConditionEditor } from "../../condition-editor";
+import { ChoiceIdleEditor } from "./choice-idle-editor";
+import { EffectListEditor } from "./shot-fields";
 import { Columns, Field, LowList, Section, TextBox, TranslationSection, conflictOf, setField, useEditorEnv, type LowRow } from "./editor-kit";
 
 const NUMBERS = ["一", "二", "三", "四"];

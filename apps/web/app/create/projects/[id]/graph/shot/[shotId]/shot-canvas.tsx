@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 新分镜页(方案「分镜画布新布局」,ADR-080):一张全屏节点画布,不分屏。
+ * 分镜页(方案「分镜画布新布局」,ADR-080):一张全屏节点画布,不分屏。
  * - 节点按带排布,打开即整齐(shot-layout.ts);拖动节拍即重排;连线直接写进字段(canvas-model 的连线规则);
  * - 单击只选中(?node=),底部中间出现选中浮条;双击或回车打开编辑弹层(?edit=);
  * - 改动是带旧值的小操作,停手约 1 秒自动保存(use-shot-session.ts);⌘Z / ⇧⌘Z 撤销重做;
@@ -11,7 +11,7 @@
  *   AI 图片节点自动接上的人物参考(虚线,可移除);从画面口拖到空白处或点口上的标签弹出「接入」菜单,图片文件可以直接拖到口上。
  * - 第 2B 期:节拍的「指定成片」口和视频节点(口上的由 Beat.video 画出,画布板上的是草稿);资产栏的视频拖到节拍卡上 = 设为指定成片,
  *   拖到空白处 = 放一个草稿视频节点。
- * 和旧分镜页并存到第 2B 期的切换。
+ * 第 2B 期切换:旧分镜页(分镜表、侧滑面板、关系视图、提示词弹窗)删除,这一页换到原地址。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -104,8 +104,8 @@ import { islandFrameProps } from "@/lib/island-theme";
 import { useFormFactor } from "@/lib/form-factor";
 import { langName } from "@/lib/localization";
 import { useTranslationDesk } from "@/lib/translation-desk";
-import { codexTypeLabel } from "../../../../codex/codex-parts";
-import { AssetPickerOverlay } from "../../../../codex/asset-picker";
+import { codexTypeLabel } from "../../../codex/codex-parts";
+import { AssetPickerOverlay } from "../../../codex/asset-picker";
 import { VIDEO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { pickAsset, usePickedAsset } from "@/lib/asset-drag";
 import { canvasSearch, readCanvasUrl, shotPageHref } from "./canvas-url";
@@ -201,6 +201,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const qc = useQueryClient();
   const formFactor = useFormFactor();
   const phone = formFactor === "phone";
+  /** 手机竖屏和横屏在第 6 期之前只看不改(方案「手机与窄屏」);带 ?edit= 的地址只选中 */
+  const phoneReadOnly = phone || formFactor === "phone-l";
   const editLangRaw = useEditLang(projectId, project?.languages);
   // 切换语言前先把还没发出的改动发完(方案:不再要求「先保存草稿」)
   const editLang = useMemo(
@@ -243,7 +245,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const shown = preview?.shot ?? view;
   const lockReason = preview
     ? "正在预览恢复点，只能看"
-    : phone
+    : phoneReadOnly
       ? "手机上只能看，到电脑上改"
       : editLang.lang
         ? `正在改${langName(editLang.lang)}译文，结构切回原文再改`
@@ -352,7 +354,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const issueNodes = useMemo(() => new Set(issues.filter((i) => i.level === "issue").map((i) => formatNodeRef(i.node))), [issues]);
 
   // ---------- 网址:选中和弹层 ----------
-  const url = useMemo(() => readCanvasUrl(search, { readOnly: phone }), [search, phone]);
+  const url = useMemo(() => readCanvasUrl(search, { readOnly: phoneReadOnly }), [search, phoneReadOnly]);
   const selected = url.node && placedByKey.has(formatNodeRef(url.node)) ? url.node : undefined;
   /** 这一次打开弹层是不是我们新增的那条历史(是就后退关闭,否则替换) */
   const pushedEdit = useRef(false);
@@ -368,14 +370,14 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const select = useCallback((ref: NodeRef | undefined) => writeUrl(ref ? { node: ref } : {}, "replace"), [writeUrl]);
   const openEditor = useCallback(
     (ref: NodeRef) => {
-      if (phone) return select(ref);
+      if (phoneReadOnly) return select(ref);
       if (url.edit) writeUrl({ edit: ref }, "replace");
       else {
         pushedEdit.current = true;
         writeUrl({ edit: ref }, "push");
       }
     },
-    [phone, url.edit, writeUrl, select],
+    [phoneReadOnly, url.edit, writeUrl, select],
   );
   useEffect(() => {
     if (!url.edit) pushedEdit.current = false;
@@ -1236,14 +1238,15 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           if (ops && apply(ops)) setSelectedEdge(null);
         } else if (selected && (selected.kind === "beat" || selected.kind === "choice" || selected.kind === "image" || selected.kind === "video")) {
           e.preventDefault();
-          if (confirmDelete) {
+          if (locked) setNotice({ text: lockReason ?? "现在不能改" });
+          else if (confirmDelete) {
             deleteNode(selected);
             setConfirmDelete(false);
-          } else if (!locked) setConfirmDelete(true);
+          } else setConfirmDelete(true);
         }
       }
     },
-    [locked, report, s, url.edit, selected, shown, openEditor, selectedEdge, select, order, edgeById, edgeDeleteOps, apply, confirmDelete, deleteNode],
+    [locked, lockReason, report, s, url.edit, selected, shown, openEditor, selectedEdge, select, order, edgeById, edgeDeleteOps, apply, confirmDelete, deleteNode],
   );
 
   // 只在焦点位于画布或弹层里(或者哪儿都没有)时响应;焦点在别的面板里(AI 小秘书)时不动
@@ -1686,7 +1689,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               entityType={selected?.kind === "entity" ? codex.find((c) => c.id === selected.id)?.type : undefined}
             />
           )}
-          {!selectedPlaced && !phone && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
+          {!selectedPlaced && !phoneReadOnly && <div className="shc-hint">单击选中 · 双击或回车打开编辑 · 拖动节拍调顺序</div>}
           {(uploader.uploading || uploader.error) && (
             <div className="shc-toast" role="status">
               <span>{uploader.uploading ? `图片上传中${uploader.progress ? ` ${Math.round(uploader.progress * 100)}%` : "…"}` : uploader.error}</span>

@@ -30,28 +30,6 @@ export const AssetInfoSchema = z.object({
 });
 export type AssetInfo = z.infer<typeof AssetInfoSchema>;
 
-export const AssetGenerateSchema = z.object({
-  kind: z.literal("image"),
-  prompt: z.string().min(1).max(2000),
-  /** 生成 skill(路由键,须已配模型路由;如首帧用 shot.beat.frame)。不设缺省:旧缺省 image.entity 无路由,静默 503 */
-  skill: z.string().min(1, "缺少 skill(生成技能),如首帧用 shot.beat.frame").max(100),
-  width: z.number().int().min(256).max(2048).optional(),
-  height: z.number().int().min(256).max(2048).optional(),
-  /** 采纳时回填实体卡 visual.slots 的目标(ADR-021;缺省纯预览,不回填) */
-  entitySlug: z.string().min(1).max(64).optional(),
-  slot: z.string().min(1).max(32).optional(),
-  /** 溯源信息(ADR-027 首帧先行:首帧任务记拍/拍号;生成不消费,仅任务列表展示) */
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-  /** 拍秒数(首帧竖/横比推导的辅助信息;生成不消费) */
-  durationSec: z.number().int().min(1).max(15).optional(),
-  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference,跨分镜锁人脸/人身) */
-  referenceAssetId: z.string().uuid().optional(),
-  /** 参考图是图组时取哪个槽位的文件(ADR-056,P-89);缺省取首张 */
-  referenceVariant: z.string().min(1).max(32).optional(),
-});
-export type AssetGenerateInput = z.infer<typeof AssetGenerateSchema>;
-
 /**
  * 任务队列条目(ADR-019 创作端视图):c_assets 单源——
  * 输入 = provenance(prompt/skill/尺寸/回填目标),输出 = 产物 URL 或失败原因(meta.error)。
@@ -245,19 +223,6 @@ export const filesEndpoint = defineEndpoint({
   extraErrors: { 400: '非法文件路径', 404: '文件不存在', 416: '范围无效或不支持多Range' },
 });
 
-export const assetGenerateEndpoint = defineEndpoint({
-    method: "POST",
-    path: "/api/creator/projects/{id}/assets/generate",
-    summary: "发起资产生成(入队/后台执行,秒回 assetId)",
-    tag: "创作端",
-    auth: true,
-    params: { id: z.uuid() },
-    body: AssetGenerateSchema,
-    response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
-    successStatus: 201,
-    extraErrors: { 404: "作品不存在(或不属于你)" },
-});
-
 export const assetGetEndpoint = defineEndpoint({
     method: "GET",
     path: "/api/creator/projects/{id}/assets/{assetId}",
@@ -312,38 +277,6 @@ export const assetRetryEndpoint = defineEndpoint({
     extraErrors: { 400: "仅失败的任务可重试(视频在途任务需已提交渠道)", 404: "资产不存在(或不属于你)" },
 });
 
-/**
- * 视频生成任务(ADR-027):首帧+运动提示词 → 渠道 I2V 异步任务。
- * prompt 是渠道约束(MiniMax ≤2000 字符),与 videoprompt 快照的 20000 上限不同;超长先压缩再生成。
- */
-export const AssetVideoGenerateSchema = z.object({
-  prompt: z.string().min(1).max(2000),
-  /** 首帧资产;和人物主体参考都不传时只用提示词生成,要模型支持(能力表 textOnly,ADR-078) */
-  firstFrameAssetId: z.string().uuid().optional(),
-  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
-  subjectRefAssetId: z.string().uuid().optional(),
-  /** 主体参考是图组时取哪个槽位的文件(ADR-056) */
-  subjectRefVariant: z.string().min(1).max(32).optional(),
-  /** 视频 skill(路由键,admin /admin/llm 配 modality=video 的模型路由) */
-  skill: z.string().max(100).default("video.beat"),
-  /** 视频时长(秒,整数,通常是节拍时长);受理时按模型的范围取整,不报错(ADR-078) */
-  durationSec: z.number().int().min(1).max(600).default(6),
-  /** 尾帧资产(首尾帧模式,须同时有首帧;模型不支持时丢弃并记录) */
-  lastFrameAssetId: z.string().uuid().optional(),
-  /** 创作者在生成区选的视频模型(ADR-078);不传=按 skill 路由 */
-  modelId: z.string().uuid().optional(),
-  /** 分辨率档(写法同模型能力表,如 720p、768P;不传=模型缺省档) */
-  resolution: z.string().min(2).max(16).optional(),
-  /** 宽高比:adaptive 跟随首帧,或固定比例;没有首帧时一律 16:9(ADR-030 修订) */
-  ratio: z.enum(["adaptive", "16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]).optional(),
-  /** 是否要原生音频(模型不支持时降级为静音并记录) */
-  generateAudio: z.boolean().optional(),
-  /** 溯源信息(任务列表展示/按拍过滤用,不参与生成) */
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-});
-export type AssetVideoGenerateInput = z.infer<typeof AssetVideoGenerateSchema>;
-
 /** 视频模型能力(给生成区画选项用;与 @actiwave/generation 的 VideoCapabilities 同形) */
 export const VideoModelCapabilitiesSchema = z.object({
   firstFrame: z.boolean(),
@@ -392,19 +325,6 @@ export const videoModelsEndpoint = defineEndpoint({
   auth: true,
   response: z.object({ items: z.array(VideoModelOptionSchema) }),
   successStatus: 200,
-});
-
-export const assetVideoGenerateEndpoint = defineEndpoint({
-    method: "POST",
-    path: "/api/creator/projects/{id}/assets/video",
-    summary: "发起视频生成(首帧先行:建 kind=video 任务入队,agent 提交渠道并轮询;秒回 assetId)",
-    tag: "创作端",
-    auth: true,
-    params: { id: z.uuid() },
-    body: AssetVideoGenerateSchema,
-    response: z.object({ id: z.string().uuid(), status: AssetStatusSchema }),
-    successStatus: 201,
-    extraErrors: { 400: "首帧/主体参考资产不可用、参数非法,或不带图而模型不能只用提示词生成", 404: "作品或引用资产不存在(或不属于你)" },
 });
 
 // ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------
@@ -830,8 +750,6 @@ export const boardBatchEndpoint = defineEndpoint({
 });
 
 export const assetEndpoints = [
-  assetGenerateEndpoint,
-  assetVideoGenerateEndpoint,
   videoModelsEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,

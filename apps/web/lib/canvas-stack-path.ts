@@ -25,9 +25,9 @@ export function deriveCanvasStack(pathname: string): {
   layers: CanvasLayer[];
   depth: number;
 } {
-  // /create/projects/{id}[/graph[/shot/{shotId}[/next]] | /codex];/next 是新分镜页,和旧页面并存到第 2B 期的切换
+  // /create/projects/{id}[/graph[/shot/{shotId}] | /codex]
   const m = pathname.match(
-    /^\/create\/projects\/([^/]+)(\/graph|\/codex)?(\/shot\/([^/]+)(\/next)?)?\/?$/,
+    /^\/create\/projects\/([^/]+)(\/graph|\/codex)?(\/shot\/([^/]+))?\/?$/,
   );
   if (!m) return { layers: [], depth: -1 };
   const projectId = m[1]!;
@@ -37,7 +37,7 @@ export function deriveCanvasStack(pathname: string): {
   const layers: CanvasLayer[] = [{ kind: "project", url: base, label: LAYER.project.name }];
   if (branch === "/codex") layers.push({ kind: "codex", url: `${base}/codex`, label: LAYER.codex.name });
   if (branch === "/graph") layers.push({ kind: "graph", url: `${base}/graph`, label: LAYER.graph.name });
-  if (shotId) layers.push({ kind: "shot", url: `${base}/graph/shot/${shotId}${m[5] ?? ""}`, label: LAYER.shot.name });
+  if (shotId) layers.push({ kind: "shot", url: `${base}/graph/shot/${shotId}`, label: LAYER.shot.name });
   return { layers, depth: layers.length - 1 };
 }
 

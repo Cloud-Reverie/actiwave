@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FRAME_PROMPT_GUARD, WAIST_UP_FRAME_HINT, frameReferencePlan, guardFramePrompt } from "../src/modules/assets/frame-prompt";
+import { FRAME_PROMPT_GUARD, WAIST_UP_FRAME_HINT, guardFramePrompt } from "../src/modules/assets/frame-prompt";
 import { imageKeyOf } from "../../agent/src/jobs/asset-ref";
 
 describe("guardFramePrompt(首帧防文字护栏,P-90)", () => {
@@ -19,20 +19,7 @@ describe("guardFramePrompt(首帧防文字护栏,P-90)", () => {
   });
 });
 
-describe("frameReferencePlan(首帧按景别带参考,ADR-056 / P-88)", () => {
-  const ref = { assetId: "a1", variant: "anchor_a" };
-
-  it("中景及更远不带参考", () => {
-    for (const size of ["全景", "远景", "中景", "全身景"] as const) expect(frameReferencePlan(size, ref)).toEqual({});
-  });
-
-  it("近景 / 中近景带参考并追加腰部以上约束;特写只带参考", () => {
-    expect(frameReferencePlan("近景", ref)).toEqual({ ref, hint: WAIST_UP_FRAME_HINT });
-    expect(frameReferencePlan("中近景", ref)).toEqual({ ref, hint: WAIST_UP_FRAME_HINT });
-    expect(frameReferencePlan("特写", ref)).toEqual({ ref, hint: undefined });
-    expect(frameReferencePlan("近景", undefined)).toEqual({});
-  });
-
+describe("带参考的近景构图约束(ADR-056 / P-88)", () => {
   it("约束放在护栏之前,总长仍不超过渠道上限", () => {
     const out = guardFramePrompt("浪".repeat(2000), 2000, WAIST_UP_FRAME_HINT);
     expect(out.length).toBeLessThanOrEqual(2000);

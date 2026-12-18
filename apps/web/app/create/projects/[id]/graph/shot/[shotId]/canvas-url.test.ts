@@ -19,7 +19,7 @@ describe("分镜页的网址状态", () => {
     expect(canvasSearch(new URLSearchParams("node=beat:b1"), {})).toBe("");
   });
 
-  it("新分镜页的地址", () => {
-    expect(shotPageHref("p1", "s 1", "main")).toBe("/create/projects/p1/graph/shot/s%201/next?storyline=main");
+  it("分镜页的地址", () => {
+    expect(shotPageHref("p1", "s 1", "main")).toBe("/create/projects/p1/graph/shot/s%201?storyline=main");
   });
 });

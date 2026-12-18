@@ -12,7 +12,8 @@ import { processVideoJob } from "../../agent/src/jobs/asset-video";
 
 /**
  * 视频生成 e2e(ADR-027):
- * ① 创建端点(归属 404 / 首帧校验 400 / 参数校验 / 落库+入队);
+ * ① 受理(第 2B 期起只有按画布板生成这一个入口,`POST …/shots/:slug/beats/:beatId/video`;
+ *    生成前的检查、归属和版本号见 board-generate.e2e.test.ts):落库 + 入队,任务列表带拍;
  * ② worker 状态机(直接调 processVideoJob + FakeStorage + 记录型队列):
  *    pending→submit→generating(vendorTaskId 落库+延迟再投递)→poll 多次→ready 转存;
  *    无视频路由 → failed 且文案指向配置入口;submit 网络失败 → failed 可重试;
@@ -92,8 +93,24 @@ describe("视频生成 e2e(ADR-027)", () => {
   let intruderToken: string;
   let projectId: string;
   let frameAssetId: string;
+  let shotSlug: string;
+  const BEAT = "beat_1";
+  const auth = () => ({ authorization: `Bearer ${token}` });
+  const shotOps = async (list: unknown[]) => {
+    const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotSlug}/ops`, headers: auth(), payload: { batchId: randomUUID(), ops: list } });
+    expect(res.statusCode, res.body).toBe(200);
+    for (const o of res.json().outcomes) expect(o).toEqual({ status: "applied" });
+  };
+  /** 这一拍按画布板生成视频(首帧口接着上传的图),受理后返回资产 id */
+  const generateVideo = async () => {
+    const shot = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth() })).json();
+    const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotSlug}/beats/${BEAT}/video`, headers: auth(), payload: { revision: shot.revision } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: "accepted" });
+    return res.json().assetIds[0] as string;
+  };
 
-  it("前置:创作者×2 + 作品 + 上传首帧图", async () => {
+  it("前置:创作者×2 + 作品 + 上传首帧图 + 一镜一拍,首帧口接上这张图", async () => {
     const reg = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: maker, password: "password123" } });
     token = reg.json().accessToken;
     await app.inject({ method: "POST", url: "/api/users/me/become-creator", headers: { authorization: `Bearer ${token}` } });
@@ -118,33 +135,27 @@ describe("视频生成 e2e(ADR-027)", () => {
     });
     expect(up.statusCode).toBe(201);
     frameAssetId = up.json().files[0].assetId;
+
+    shotSlug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: auth(), payload: { title: "夜巷" } })).json().id;
+    await shotOps([
+      { op: "insert", list: { kind: "beats" }, item: { id: BEAT, description: "镜头缓缓推近,夜巷霓虹闪烁", durationMs: 6000, dialogue: [] }, after: null },
+      { op: "insert", list: { kind: "nodes" }, item: { id: "node_frame", kind: "image", asset: { assetId: frameAssetId } }, after: null },
+      { op: "set", target: { kind: "beatBoard", beat: BEAT }, field: "first", value: { node: "node_frame" } },
+    ]);
   });
 
   // ---------- ① 创建端点 ----------
 
-  it("视频任务创建 → 201 + kind=video pending;任务列表带 shotId/beatId/durationSec", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/video`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: {
-        prompt: "镜头缓缓推近,夜巷霓虹闪烁",
-        firstFrameAssetId: frameAssetId,
-        durationSec: 6,
-        shotId: "s1_night_alley",
-        beatId: "beat-1",
-      },
-    });
-    expect(res.statusCode).toBe(201);
-    expect(res.json().status).toBe("pending");
+  it("视频任务受理 → kind=video pending;任务列表带 shotId/beatId/durationSec", async () => {
+    const id = await generateVideo();
     // 受理与入队同事务,任务号记在执行记录上(P-114)
     const queued = await pg`select j.state from c_generation_executions e
-      join pgboss.job j on j.name = 'asset.video' and j.id = e.queue_job_id where e.asset_id = ${res.json().id}`;
+      join pgboss.job j on j.name = 'asset.video' and j.id = e.queue_job_id where e.asset_id = ${id}`;
     expect(queued.map((r) => r.state)).toEqual(["created"]);
 
     const detail = await app.inject({
       method: "GET",
-      url: `/api/creator/projects/${projectId}/assets/${res.json().id}`,
+      url: `/api/creator/projects/${projectId}/assets/${id}`,
       headers: { authorization: `Bearer ${token}` },
     });
     expect(detail.statusCode).toBe(200);
@@ -156,42 +167,9 @@ describe("视频生成 e2e(ADR-027)", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(tasks.statusCode).toBe(200);
-    const t = tasks.json().items.find((x: { id: string }) => x.id === res.json().id);
+    const t = tasks.json().items.find((x: { id: string }) => x.id === id);
     expect(t.kind).toBe("asset");
-    expect(t.assetTask).toMatchObject({ kind: "video", status: "pending", shotId: "s1_night_alley", beatId: "beat-1", durationSec: 6 });
-  });
-
-  it("首帧资产不存在 → 404;跨项目首帧 → 404;prompt>2000 → 400", async () => {
-    const r1 = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/video`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: { prompt: "x", firstFrameAssetId: randomUUID() },
-    });
-    expect(r1.statusCode).toBe(404);
-
-    // intruder 的作品 + 他自己的首帧;maker 拿别人的项目 id 建视频 → 404(归属)
-    const p2 = await app.inject({
-      method: "POST",
-      url: "/api/creator/projects",
-      headers: { authorization: `Bearer ${intruderToken}` },
-      payload: { title: "他人作品" },
-    });
-    const r2 = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${p2.json().id}/assets/video`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: { prompt: "x", firstFrameAssetId: frameAssetId },
-    });
-    expect(r2.statusCode).toBe(404);
-
-    const r3 = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/video`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: { prompt: "x".repeat(2001), firstFrameAssetId: frameAssetId },
-    });
-    expect(r3.statusCode).toBe(400);
+    expect(t.assetTask).toMatchObject({ kind: "video", status: "pending", shotId: shotSlug, beatId: BEAT, durationSec: 6 });
   });
 
   // ---------- ② worker 状态机(processVideoJob 直接驱动) ----------
@@ -199,17 +177,8 @@ describe("视频生成 e2e(ADR-027)", () => {
   const appSecret = process.env.APP_SECRET ?? "test-app-secret";
   let videoAssetId: string;
 
-  it("受理需有效路由;受理后渠道禁用在调用前失败并释放预占", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/creator/projects/${projectId}/assets/video`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: { prompt: "镜头推近", firstFrameAssetId: frameAssetId, skill: "video.beat" },
-    });
-    expect(res.statusCode).toBe(201);
-    const missing = await app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/assets/video`, headers: { authorization: `Bearer ${token}` }, payload: { prompt: 'p', firstFrameAssetId: frameAssetId, skill: 'video.missing' } });
-    expect(missing.statusCode).toBe(503);
-    videoAssetId = res.json().id;
+  it("受理后渠道禁用:在调用前失败并释放预占", async () => {
+    videoAssetId = await generateVideo();
     await pg`update c_llm_providers set enabled=false where name='w3-video-seed'`;
 
     // server 存储落 local-disk(dev 共享目录),worker 用同款根推导 FakeStorage 不行——用真实 storage 目录。
@@ -226,25 +195,9 @@ describe("视频生成 e2e(ADR-027)", () => {
     await db.$client.end({ timeout: 2 });
   });
 
-  it("worker:配 video.beat 路由(type=mock)→ submit→poll→ready 转存;不重复提交", async () => {
-    // 路由:type=mock provider + modality=video model + video.beat route
-    const enc = encryptSecret("sk-mock", appSecret);
-    await pg`
-      insert into c_llm_providers (id, name, type, base_url, api_key_enc, enabled)
-      values (${randomUUID()}::uuid, 'video-mock', 'mock', 'https://mock.local', ${enc}, true)
-      on conflict (name) do nothing
-    `;
-    const provider = await pg`select id from c_llm_providers where name = 'video-mock'`;
-    await pg`
-      insert into c_llm_models (id, provider_id, model, modality, enabled, price_per_call_milli)
-      values (${randomUUID()}::uuid, ${provider[0]!.id}::uuid, 'mock-video-1', 'video', true, 0)
-      on conflict (provider_id, model) do nothing
-    `;
-    const model = await pg`select id from c_llm_models where provider_id = ${provider[0]!.id}::uuid and model = 'mock-video-1'`;
-    await pg`
-      insert into c_llm_routes (skill, model_id) values ('video.beat', ${model[0]!.id}::uuid)
-      on conflict (skill) do update set model_id = excluded.model_id
-    `;
+  it("worker:渠道恢复启用后重试(type=mock)→ submit→poll→ready 转存;不重复提交", async () => {
+    // 受理时就定下了模型(溯源 modelId,ADR-078);渠道恢复启用后,重试沿用这个模型
+    await pg`update c_llm_providers set enabled=true where name='w3-video-seed'`;
 
     // 重试刚才 failed 的任务(未建渠道任务 → 置回 pending 重走 submit)
     const retry = await app.inject({
@@ -252,7 +205,7 @@ describe("视频生成 e2e(ADR-027)", () => {
       url: `/api/creator/projects/${projectId}/assets/${videoAssetId}/retry`,
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(retry.statusCode).toBe(200);
+    expect(retry.statusCode, retry.body).toBe(200);
 
     const { createStorage } = await import("@actiwave/storage");
     const storage = createStorage();
@@ -265,7 +218,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     expect(rows[0]!.status).toBe("generating");
     const prov = rows[0]!.provenance as { vendorTaskId?: string; model?: string };
     expect(prov.vendorTaskId).toMatch(/^mock-/);
-    expect(prov.model).toBe("mock-video-1");
+    expect(prov.model).toBe("seed-video");
     expect(sent.some((s) => s.assetId === videoAssetId && s.delaySec === 7)).toBe(true);
 
     // poll:Mock 立即 succeeded → ready + tmp 转存
@@ -388,7 +341,7 @@ describe("视频生成 e2e(ADR-027)", () => {
     await pg`
       insert into c_assets (id, project_id, kind, status, storage_key, provenance, source, created_by)
       values (${id}::uuid, ${projectId}::uuid, 'image', 'ready', ${key},
-        ${{ prompt: "p", skill: "shot.beat.frame", shotId: "s1_night_alley", beatId: "beat-1", slot: "front" }},
+        ${{ prompt: "p", skill: "shot.beat.frame", shotId: shotSlug, beatId: BEAT, slot: "front" }},
         'ai', (select id from users where username = ${maker} limit 1))
     `;
     const before = await app.inject({
@@ -420,7 +373,7 @@ describe("视频生成 e2e(ADR-027)", () => {
   it("beat-assets:按 shotId+beatId 恢复该拍产物(弹层重开不丢);过滤不匹配为空;他人 404", async () => {
     const hit = await app.inject({
       method: "GET",
-      url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-1`,
+      url: `/api/creator/projects/${projectId}/beat-assets?shotId=${shotSlug}&beatId=${BEAT}`,
       headers: { authorization: `Bearer ${token}` },
     });
     expect(hit.statusCode).toBe(200);
@@ -428,11 +381,11 @@ describe("视频生成 e2e(ADR-027)", () => {
     // 创建用例里带溯源的任务 + 上面直插的 image 任务都命中;返回行必须全部匹配该拍
     expect(assets.some((a) => a.kind === "video")).toBe(true);
     expect(assets.some((a) => a.kind === "image")).toBe(true);
-    expect(assets.every((a) => a.provenance?.shotId === "s1_night_alley" && a.provenance?.beatId === "beat-1")).toBe(true);
+    expect(assets.every((a) => a.provenance?.shotId === shotSlug && a.provenance?.beatId === BEAT)).toBe(true);
 
     const miss = await app.inject({
       method: "GET",
-      url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-other`,
+      url: `/api/creator/projects/${projectId}/beat-assets?shotId=${shotSlug}&beatId=beat_other`,
       headers: { authorization: `Bearer ${token}` },
     });
     expect(miss.statusCode).toBe(200);
@@ -442,7 +395,7 @@ describe("视频生成 e2e(ADR-027)", () => {
       (
         await app.inject({
           method: "GET",
-          url: `/api/creator/projects/${projectId}/beat-assets?shotId=s1_night_alley&beatId=beat-1`,
+          url: `/api/creator/projects/${projectId}/beat-assets?shotId=${shotSlug}&beatId=${BEAT}`,
           headers: { authorization: `Bearer ${intruderToken}` },
         })
       ).statusCode,

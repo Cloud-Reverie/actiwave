@@ -64,7 +64,7 @@ type DropProps = {
 /**
  * 放置目标:只接指定种类的资产卡。
  * over = 正拖在上方;armed = 已拿起一张同种类的卡,点这里即放下(两者都用于高亮)。
- * 不拦截文件拖入(Files),可与上传的 dropProps 叠加(见 mergeDropProps)。
+ * 不拦截文件拖入(Files),可与上传的 dropProps 叠加。
  */
 export function useAssetDrop(kind: DragAssetKind, onDrop: (file: AssetFile) => void) {
   const [over, setOver] = useState(false);
@@ -103,15 +103,4 @@ export function useAssetDrop(kind: DragAssetKind, onDrop: (file: AssetFile) => v
       : undefined,
   };
   return { dropProps, over, armed };
-}
-
-/** 同一元素同时接文件上传与资产卡:依次调用,各自按类型判断 */
-export function mergeDropProps(...list: DropProps[]): DropProps {
-  const clicks = list.map((p) => p.onClickCapture).filter(Boolean) as ((e: MouseEvent) => void)[];
-  return {
-    onDragOver: (e) => list.forEach((p) => p.onDragOver(e)),
-    onDragLeave: (e) => list.forEach((p) => p.onDragLeave(e)),
-    onDrop: (e) => list.forEach((p) => p.onDrop(e)),
-    onClickCapture: clicks.length ? (e) => clicks[0]!(e) : undefined,
-  };
 }

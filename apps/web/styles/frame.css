@@ -623,11 +623,6 @@ a {
   .roles-fieldset {
     flex-wrap: wrap;
   }
-  .graph-hint {
-    max-width: calc(100vw - 48px);
-    white-space: normal;
-    font-size: 10px;
-  }
 }
 .site-content > .auth-card {
   width: auto;
