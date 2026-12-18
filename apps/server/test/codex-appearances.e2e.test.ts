@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -32,13 +32,13 @@ beforeAll(async () => {
     slugs[key] = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type, name } })).json().slug;
   }
   const beatsOf: Record<string, unknown[]> = {
-    a: [{ id: "beat_a1", description: "@林舟 走上 @旧码头", durationMs: 3000, dialogue: [{ speaker: "@苏晚", text: "你来了。" }] }],
+    a: [{ id: "beat_a1", description: "@林舟 走上 @旧码头", durationMs: 3000, dialogue: [{ id: "line_t1", speaker: "@苏晚", text: "你来了。" }] }],
     b: [{ id: "beat_b1", description: "空镜", durationMs: 3000, dialogue: [], card: { entity: slugs.lin } }],
     c: [{ id: "beat_c1", description: `@${slugs.su} 独自等待`, durationMs: 3000, dialogue: [] }],
   };
   for (const key of ["a", "b", "c"]) {
     shots[key] = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: `镜${key}` } })).json().id;
-    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shots[key]}`, headers: creator, payload: { beats: beatsOf[key] } }));
+    const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shots[key]}`, headers: creator, payload: { beats: beatsOf[key] } });
     expect(save.statusCode, save.body).toBe(200);
   }
   // 主线只挂 a、b;c 没接入任何剧情线

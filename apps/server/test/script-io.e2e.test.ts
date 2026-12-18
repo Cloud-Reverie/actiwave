@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cProjectHistory, cProjects } from "@actiwave/db";
+import { cProjectHistory, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
 import { enumeratePaths, type PlayBundle } from "@actiwave/runtime-core";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
@@ -21,7 +21,7 @@ let ownerId: string;
 /** 外部作者写的剧本:实体按名称引用,实体与选项不写 id */
 const handwritten = () => ({
   format: "actiwave.script",
-  schemaVersion: 1,
+  schemaVersion: 2,
   project: {
     title: "鹦鹉螺号",
     synopsis: "导入验收",
@@ -61,7 +61,7 @@ const handwritten = () => ({
       id: "deck",
       title: "甲板夜谈",
       beats: [
-        { id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] },
+        { id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你愿意留下吗?" }] },
         { description: "海浪拍打船身" },
       ],
       choices: [
@@ -166,8 +166,12 @@ describe("剧本导入导出 e2e(ADR-059)", () => {
     expect(stale.statusCode).toBe(409);
 
     const project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const shotsBefore = await db.select({ slug: cShots.slug, revision: cShots.revision }).from(cShots).where(eq(cShots.projectId, firstId));
     const ok = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: replaced, baseRevision: project.json().revision } });
     expect(ok.statusCode).toBe(200);
+    // 导入前给每个分镜留了恢复点(ADR-080),不随旧分镜一起删掉
+    const points = await db.select().from(cShotRestorePoints).where(eq(cShotRestorePoints.projectId, firstId));
+    expect(points.map((p) => [p.shotSlug, p.revision, p.reason]).sort()).toEqual(shotsBefore.map((s) => [s.slug, s.revision, "import"]).sort());
     const after = await exportOf(firstId);
     expect((after.project as { title: string }).title).toBe("鹦鹉螺号(修订)");
     expect((after.codex as unknown[]).length).toBe(1);
@@ -209,5 +213,56 @@ describe("剧本导入导出 e2e(ADR-059)", () => {
     expect(fresh.statusCode).toBe(201);
     expect(fresh.json().warnings.map((w: { path: string }) => w.path)).toContain("storylines[0].backdrop.landscape");
     expect((await playdata(fresh.json().id)).storylines[0]).not.toHaveProperty("backdrop");
+  });
+
+  it("画布板(第 2A 期)随剧本往返:只带已连线的部分;覆盖导入换回、版本号接着涨;文件没有这一段时清空;新作品去掉素材并警告", async () => {
+    const boundary = "--script-board";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="frame.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const up = await app.inject({ method: "POST", url: `/api/creator/projects/${firstId}/assets/upload`, headers: { ...creator, "content-type": `multipart/form-data; boundary=${boundary}` }, payload: body });
+    expect(up.statusCode).toBe(201);
+    const assetId = up.json().files[0].assetId as string;
+    const shots = (await exportOf(firstId)).shots as Array<{ id: string; beats: Array<{ id: string }> }>;
+    const shot = shots[0]!, beat = shot.beats[0]!.id;
+    const wired = await app.inject({
+      method: "POST",
+      url: `/api/creator/projects/${firstId}/shots/${shot.id}/ops`,
+      headers: creator,
+      payload: {
+        batchId: crypto.randomUUID(),
+        ops: [
+          { op: "insert", list: { kind: "nodes" }, item: { id: "node_frame", kind: "image", asset: { assetId } }, after: null },
+          { op: "insert", list: { kind: "nodes" }, item: { id: "node_draft", kind: "imageAi", at: { x: 1, y: 2 } }, after: "node_frame" },
+          { op: "set", target: { kind: "beatBoard", beat }, field: "first", value: { node: "node_frame" } },
+        ],
+      },
+    });
+    expect(wired.json().outcomes.map((o: { status: string }) => o.status)).toEqual(["applied", "applied", "applied"]);
+    const exported = await exportOf(firstId);
+    const expected = { shot: shot.id, board: { nodes: [{ id: "node_frame", kind: "image", asset: { assetId } }], beats: [{ beatId: beat, first: { node: "node_frame" } }] } };
+    expect(exported.boards).toEqual([expected]);
+
+    // 覆盖导入:画布板换成文件里的;版本号接着原来的往上涨
+    const boardOf = async (projectId: string, slug: string) => (await db.select().from(cShots).where(eq(cShots.projectId, projectId))).find((r) => r.slug === slug)!;
+    const before = await boardOf(firstId, shot.id);
+    let project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const again = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: exported, baseRevision: project.json().revision } });
+    expect(again.statusCode).toBe(200);
+    const after = await boardOf(firstId, shot.id);
+    expect(after.board).toEqual(expected.board);
+    expect(after.revision).toBe(before.revision + 1);
+
+    // 文件里没有画布板段落:清空
+    const { boards: _boards, ...withoutBoards } = exported;
+    project = await app.inject({ method: "GET", url: `/api/creator/projects/${firstId}`, headers: creator });
+    const cleared = await app.inject({ method: "PUT", url: `/api/creator/projects/${firstId}/script`, headers: creator, payload: { script: withoutBoards, baseRevision: project.json().revision } });
+    expect(cleared.statusCode).toBe(200);
+    expect((await boardOf(firstId, shot.id)).board).toEqual({ nodes: [], beats: [] });
+
+    // 导入成新作品:素材不在新作品里,节点连同连线去掉并警告
+    const fresh = await importNew(exported);
+    expect(fresh.statusCode).toBe(201);
+    expect(fresh.json().warnings.map((w: { path: string }) => w.path)).toContain("boards[0].board.nodes[0].asset");
+    expect((await boardOf(fresh.json().id, shot.id)).board).toEqual({ nodes: [], beats: [] });
   });
 });

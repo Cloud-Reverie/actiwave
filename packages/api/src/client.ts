@@ -64,7 +64,15 @@ import {
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
-  creatorShotUpdateEndpoint,
+  creatorShotOpsEndpoint,
+  creatorShotRestorePointsEndpoint,
+  creatorShotRestorePointEndpoint,
+  creatorShotRestoreEndpoint,
+  type ShotOpsInput,
+  type ShotOpsResult,
+  type RestorePointList,
+  type RestorePointDetail,
+  type ShotRestoreResult,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
@@ -76,8 +84,14 @@ import {
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   creatorCodexAnchorSetEndpoint,
-  beatVideoPromptGenerateEndpoint,
-  beatVideopromptSetEndpoint,
+  creatorPromptWriteEndpoint,
+  creatorPromptWriteCancelEndpoint,
+  creatorTextModelsEndpoint,
+  PromptWriteResultSchema,
+  type PromptWriteInput,
+  type PromptWriteResult,
+  TextModelOptionSchema,
+  type TextModelOption,
   creatorStorylinesEndpoint,
   creatorStorylineCreateEndpoint,
   creatorStorylineUpdateEndpoint,
@@ -188,7 +202,6 @@ import {
   type GraphHistoryItem,
   type ShotCreateInput,
   type ShotSummary,
-  type ShotUpdateInput,
   type VariableUsage,
   type VariableUsageByLine,
   type CodexEntityInfo,
@@ -214,6 +227,7 @@ import {
   LlmProviderInfoSchema,
   LlmProviderCreateSchema,
   LlmModelInfoSchema,
+  type LlmModelCreatorInput,
   LlmModelCreateSchema,
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
@@ -230,7 +244,6 @@ import {
   type MonitorSnapshot,
   assetEndpoints,
   AssetInfoSchema,
-  AssetGenerateSchema,
   AssetTaskSchema,
   TaskQueueItemSchema,
   type TaskQueueItem,
@@ -253,10 +266,17 @@ import {
   type VoiceBatchResult,
   assetBeatListEndpoint,
   frameWallEndpoint,
-  assetBatchEndpoint,
   FrameWallItemSchema,
-  assetGenerateEndpoint,
-  assetVideoGenerateEndpoint,
+  FrameWallUnreadableSchema,
+  beatVideoGenerateEndpoint,
+  nodeImageGenerateEndpoint,
+  nodeRoundsEndpoint,
+  boardBatchEndpoint,
+  BoardBatchResultSchema,
+  BoardGenerateResultSchema,
+  NodeRoundSchema,
+  videoModelsEndpoint,
+  VideoModelOptionSchema,
   assetGetEndpoint,
   assetImagesetEndpoint,
   assetRetryEndpoint,
@@ -272,12 +292,15 @@ import {
   AssetFolderSchema,
 } from "./contract";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
-  AssetBatchInput,
+  BoardBatchInput,
+  BoardBatchResult,
+  BoardGenerateInput,
+  BoardGenerateResult,
+  NodeRound,
   FrameWallItem,
-  AssetGenerateInput,
-  AssetVideoGenerateInput,
+  FrameWallUnreadable,
+  VideoModelOption,
   AssetInfo,
   AssetTask,
   AssetFile,
@@ -551,11 +574,19 @@ export const api = {
   /** 分镜全量(分镜画布页:Shot + 实体轻表) */
   creatorShotGet: (id: string, slug: string): Promise<ShotDetail> =>
     request("GET", fillPath(creatorShotGetEndpoint.path, { id, slug })).then((d) => d as ShotDetail),
+  /** 分镜保存(ADR-080):一批带旧值的操作,回包是每个操作的结局和库里的最新内容 */
+  creatorShotOps: (id: string, slug: string, input: ShotOpsInput): Promise<ShotOpsResult> =>
+    request("POST", fillPath(creatorShotOpsEndpoint.path, { id, slug }), input).then((d) => d as ShotOpsResult),
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  creatorShotRestorePoints: (id: string, slug: string): Promise<RestorePointList> =>
+    request("GET", fillPath(creatorShotRestorePointsEndpoint.path, { id, slug })).then((d) => d as RestorePointList),
+  /** 预览一个恢复点 */
+  creatorShotRestorePoint: (id: string, slug: string, pointId: string): Promise<RestorePointDetail> =>
+    request("GET", fillPath(creatorShotRestorePointEndpoint.path, { id, slug, pointId })).then((d) => d as RestorePointDetail),
+  /** 恢复到这个恢复点(先给现在的内容留一个恢复点) */
+  creatorShotRestore: (id: string, slug: string, pointId: string): Promise<ShotRestoreResult> =>
+    request("POST", fillPath(creatorShotRestoreEndpoint.path, { id, slug, pointId })).then((d) => d as ShotRestoreResult),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
-  creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
-    request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
-      ShotSummarySchema.parse(d),
-    ),
   // ---------- 作品主题(ADR-053 T7) ----------
 
   /** AI 生成 3 套主题候选(同步,约 20~60s;走预算预占) */
@@ -843,6 +874,9 @@ export const api = {
     request("DELETE", fillPath("/api/admin/llm/providers/{id}", { id })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmModels: (): Promise<{ items: LlmModelInfo[] }> =>
     request("GET", "/api/admin/llm/models").then((d) => z.object({ items: z.array(LlmModelInfoSchema) }).parse(d)),
+  /** 文本模型给不给创作者写提示词时选(第 2B 期) */
+  adminLlmModelCreator: (id: string, input: LlmModelCreatorInput): Promise<{ ok: boolean }> =>
+    request("PATCH", `/api/admin/llm/models/${encodeURIComponent(id)}/creator`, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmRegisterModel: (input: LlmModelCreateInput): Promise<{ id: string }> =>
     request("POST", "/api/admin/llm/models", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
   adminLlmRoutes: (): Promise<{ items: LlmRouteInfo[] }> =>
@@ -859,7 +893,7 @@ export const api = {
   adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
   adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
-  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
+  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli' | 'videoPricing'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
   adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>
@@ -874,20 +908,14 @@ export const api = {
     request("POST", builderPingEndpoint.path, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
 
   // ---------- 资产(ADR-019 MVP#2) ----------
-  creatorGenerateAsset: (id: string, input: AssetGenerateInput): Promise<{ id: string; status: string }> =>
-    request("POST", fillPath(assetGenerateEndpoint.path, { id }), input).then((d) =>
-      z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
-    ),
-  /** 视频生成(ADR-027):首帧+运动提示词建 kind=video 任务,agent 两段式执行,轮询 creatorGetAsset */
-  creatorGenerateVideo: (id: string, input: AssetVideoGenerateInput): Promise<{ id: string; status: string }> =>
-    request("POST", fillPath(assetVideoGenerateEndpoint.path, { id }), input).then((d) =>
-      z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
-    ),
+  /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
+  creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
+    request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>
     request("GET", fillPath(assetGetEndpoint.path, { id, assetId })).then((d) => AssetInfoSchema.parse(d)),
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务 */
-  creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>): Promise<VoiceBatchResult> =>
+  creatorGenerateVoices: (id: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>): Promise<VoiceBatchResult> =>
     request("POST", fillPath(voiceBatchEndpoint.path, { id, shotId }), { lines }).then((d) => VoiceBatchResultSchema.parse(d)),
   /** 回响配音(ADR-063 C7):按已保存的结局分镜逐条建音频任务 */
   creatorGenerateEchoVoices: (id: string, shotId: string, echoes: number[]): Promise<EchoVoiceBatchResult> =>
@@ -929,23 +957,24 @@ export const api = {
       `${fillPath(assetBeatListEndpoint.path, { id })}?shotId=${encodeURIComponent(shotId)}&beatId=${encodeURIComponent(beatId)}`,
     ).then((d) => z.object({ assets: z.array(AssetInfoSchema), chosenFrameId: z.string().nullable().optional() }).parse(d)),
   /** 首帧墙(整改计划 1.2):全部拍 + 最新首帧/视频状态 */
-  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[] }> =>
+  creatorFrameWall: (id: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> =>
     request("GET", fillPath(frameWallEndpoint.path, { id })).then((d) =>
-      z.object({ items: z.array(FrameWallItemSchema) }).parse(d),
+      z.object({ items: z.array(FrameWallItemSchema), unreadable: z.array(FrameWallUnreadableSchema).default([]) }).parse(d),
     ),
-  /** 批量受理首帧/视频(ADR-054):整批成功或整批拒绝 */
-  creatorAssetBatch: (
-    id: string,
-    input: AssetBatchInput,
-  ): Promise<{ replayed: boolean; accepted: { shotId: string; beatId: string; assetId: string }[] }> =>
-    request("POST", fillPath(assetBatchEndpoint.path, { id }), input).then((d) =>
-      z
-        .object({
-          replayed: z.boolean(),
-          accepted: z.array(z.object({ shotId: z.string(), beatId: z.string(), assetId: z.string() })),
-        })
-        .parse(d),
+  /** 按画布板生成这一拍的视频(第 2A 期):要确认的返回问题,版本号对不上 409 */
+  creatorBeatVideo: (id: string, slug: string, beatId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
+    request("POST", fillPath(beatVideoGenerateEndpoint.path, { id, slug, beatId }), input).then((d) => BoardGenerateResultSchema.parse(d)),
+  /** AI 图片节点出一轮候选(第 2A 期) */
+  creatorNodeImage: (id: string, slug: string, nodeId: string, input: BoardGenerateInput): Promise<BoardGenerateResult> =>
+    request("POST", fillPath(nodeImageGenerateEndpoint.path, { id, slug, nodeId }), input).then((d) => BoardGenerateResultSchema.parse(d)),
+  /** 这一镜各个 AI 图片节点出过的各轮候选 */
+  creatorNodeRounds: (id: string, slug: string): Promise<{ nodes: Array<{ nodeId: string; rounds: NodeRound[] }> }> =>
+    request("GET", fillPath(nodeRoundsEndpoint.path, { id, slug })).then((d) =>
+      z.object({ nodes: z.array(z.object({ nodeId: z.string(), rounds: z.array(NodeRoundSchema) })) }).parse(d),
     ),
+  /** 批量出首帧或生成视频(第 2A 期,画布板口径):preview 只要汇总;回答之后整批受理 */
+  creatorBoardBatch: (id: string, input: BoardBatchInput): Promise<BoardBatchResult> =>
+    request("POST", fillPath(boardBatchEndpoint.path, { id }), input).then((d) => BoardBatchResultSchema.parse(d)),
   /** 生成设定集图组:一个任务一套图(人物 5 张/场景 1 张/物品 1 张),整组 ready/采纳 */
   creatorImageset: (
     id: string,
@@ -1033,42 +1062,15 @@ export const api = {
       CodexEntityInfoSchema.parse(d),
     ),
 
-  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果进画布草稿随保存落库 */
-  creatorBeatVideoPrompt: (
-    id: string,
-    slug: string,
-    beatId: string,
-    mode: "template" | "ai",
-    beatIndex?: number,
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> =>
-    request(
-      "POST",
-      `${fillPath(beatVideoPromptGenerateEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
-      { mode },
-    ).then((d) =>
-      z
-        .object({
-          shotPrompt: z.string(),
-          motionPrompt: z.string(),
-          warnings: z.array(z.string()),
-          durationMs: z.number().int().positive(),
-        })
-        .parse(d),
-    ),
-  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化;null=清除) */
-  creatorSetBeatVideoprompt: (
-    id: string,
-    slug: string,
-    beatId: string,
-    videoprompt: BeatVideoPrompt | null,
-    baseRevision: number,
-    beatIndex?: number,
-  ): Promise<{ ok: boolean; revision: number }> =>
-    request(
-      "PUT",
-      `${fillPath(beatVideopromptSetEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
-      { videoprompt, baseRevision },
-    ).then((d) => z.object({ ok: z.boolean(), revision: z.number().int() }).parse(d)),
+  /** AI 写提示词(第 2B 期):写好后服务端直接写入;要等 30~90 秒 */
+  creatorPromptWrite: (id: string, slug: string, input: PromptWriteInput): Promise<PromptWriteResult> =>
+    request("POST", fillPath(creatorPromptWriteEndpoint.path, { id, slug }), input).then((d) => PromptWriteResultSchema.parse(d) as PromptWriteResult),
+  /** 停止一次 AI 写提示词 */
+  creatorPromptWriteCancel: (id: string, writeId: string): Promise<{ cancelled: boolean }> =>
+    request("POST", fillPath(creatorPromptWriteCancelEndpoint.path, { id, writeId })).then((d) => z.object({ cancelled: z.boolean() }).parse(d)),
+  /** 写提示词可选的文本模型 */
+  creatorTextModels: (): Promise<{ items: TextModelOption[] }> =>
+    request("GET", creatorTextModelsEndpoint.path).then((d) => z.object({ items: z.array(TextModelOptionSchema) }).parse(d)),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
   runSkillStream: async function* (

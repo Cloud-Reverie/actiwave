@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EntityCard, type Beat } from "@actiwave/dsl";
+import { EntityCard } from "@actiwave/dsl";
 import { beatAnnouncements, beatNameCard, codexMatcher, codexNewIds, codexState, endingEchoes, playEntityPlayer } from "./codex";
-import type { PlayBundle, PlayEntity } from "./engine";
+import type { BundleBeat as Beat, PlayBundle, PlayEntity } from "./engine";
 
 const beat = (id: string, description: string, dialogue: Beat["dialogue"] = [], extra: Partial<Beat> = {}): Beat => ({
   id, durationMs: 1000, description, shotSize: "中景", cameraMove: "固定", lighting: "", dialogue, sfx: "", ...extra,

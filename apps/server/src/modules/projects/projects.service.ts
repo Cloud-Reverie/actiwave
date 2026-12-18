@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import type {
   CastSaveInput,
@@ -19,21 +20,21 @@ import type {
   ProjectSummary,
   ProjectUpdateInput,
   ShotCreateInput,
-  ShotUpdateInput,
   ShotSummary,
   StorylineUpdateInput,
 } from "@actiwave/api";
 import { GraphLayoutSchema } from "@actiwave/api";
 import type { CodexAppearances, VariableUsage, VariableUsageByLine } from "@actiwave/api";
 import {
-  EntityCard, Graph, Project as ProjectT, Shot,
+  EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
-  chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, type AssetRef, type Beat, type BeatVideoPrompt,
+  chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateVariables,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
 import { freezePlayerSkin, normalizeTheme, ornamentIssue, type ThemeSpec } from "@actiwave/theme";
+import { bundleBeat } from "./bundle-beat";
 import { parseVoiceRef } from "@actiwave/generation";
 import type { BeatMedia, PlayerAsset } from "@actiwave/api";
 import type {
@@ -45,7 +46,7 @@ import { posterUrls, schedulePosters } from "../assets/video-poster";
 import { assetFileRows, bindVersionFile, fileUrls, localKeyOf, hydrateAssetFiles, registerBlob } from "@actiwave/db/files";
 import { buildPlayerFont } from "./player-fonts";
 import { env } from "../../config";
-import { cAssets, cBlobs, cProjects, cProjectVersions, type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
+import { cAssets, cBlobs, cProjects, cProjectVersions, PUBLICATION_SOURCE_FORMAT, type CProjectRow, type FileManifestEntry, type LocalizationRow, type PublicationSource, type StorylineBackdropRef } from "@actiwave/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { repeatableRead } from "../../infra/db/transactions";
@@ -56,19 +57,19 @@ import { chapterImageIds, chapterVoiceIds, readChapters } from "./chapters";
 import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type LocalizationRowLite, type UrlSwaps } from "./localization-layers";
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
-import { assembleBeatVideoPrompt, prevBeatSummaryOf } from "./videoprompt";
+import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
+import { firstImageOf, firstPortOf, jsonEqual, splitShotDoc, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
+import { imageStorageKey, imageUsable } from "../assets/usable-image";
+import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
+
+/** 资产 id 的样子(旧 DSL 里的占位引用不是 uuid,没有文件) */
+const ASSET_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * 创作端作品服务:归属隔离(只读写自己的;非作者一律 404 不泄露)。
  * 变量集变更走最小 Project 骨架过 validateProject(声明自洽:重名/类型/范围)。
  */
-
-/** shot.beat.videoprompt skill 的 JSON 输出契约(ADR-026 双提示词) */
-const beatVideoPromptAISchema = z.object({
-  shotPrompt: z.string().min(1).max(20000),
-  motionPrompt: z.string().min(1).max(20000),
-});
 
 /** 图鉴名称(ADR-063 C3):归一后非空才写进发布包与源快照 */
 /** 画卷背景引用的资产 id(横版在前) */
@@ -117,87 +118,30 @@ export class ProjectsService {
   }
 
   /**
-   * 旧 beat 判别联合 → 拍平分镜表行(ADR-018 懒迁移;不做向前兼容,读到旧结构即转换)。
-   * 规则:shot→行;line/narration 并入前行 dialogue(speaker=角色 slug/旁白);sfx 并入前行;
-   * choice 选项效果并入 Shot.effects(玩法数据不丢,语义从"选择时"提前为"进场时");
-   * bgm→Shot.bgm;bg/sprite/wait 丢弃;scene/characters 转首行 @ 前缀。
+   * 严格读取一条分镜:读不过校验就明确报错,不改数据(读取时不再重建旧结构;改形状一律走一次性内容迁移,
+   * 见 content-migration/)。报错只带分镜 slug 和出错位置,不带内容。
    */
-  private migrateShotDoc(raw: unknown, nameOf: Map<string, string>): Shot {
-    const direct = Shot.safeParse(raw);
-    if (direct.success) return direct.data;
-    const legacy = raw as {
-      id: string; title?: string; intent?: string; scene?: string; characters?: string[];
-      effects?: Shot["effects"]; beats?: Array<Record<string, unknown>>;
-    };
-    const emptyRow = (): Beat => ({ durationMs: 2000, description: "", shotSize: "中景", cameraMove: "固定", lighting: "", dialogue: [], sfx: "" });
-    const rows: Beat[] = [];
-    const effects: Shot["effects"] = [...(legacy.effects ?? [])];
-    let bgm: Shot["bgm"];
-    const last = () => rows[rows.length - 1] ?? (rows.push(emptyRow()), rows[0]!);
-    for (const b of legacy.beats ?? []) {
-      switch (b.kind) {
-        case "shot":
-          rows.push({ ...emptyRow(), description: String(b.prompt ?? ""), durationMs: Number(b.durationMs) > 0 ? Number(b.durationMs) : 2000 });
-          break;
-        case "line": {
-          const who = String(b.character ?? "");
-          last().dialogue.push({ speaker: nameOf.get(who) ?? who, text: String(b.text ?? "") });
-          break;
-        }
-        case "narration":
-          last().dialogue.push({ speaker: "旁白", text: String(b.text ?? "") });
-          break;
-        case "sfx": {
-          const row = last();
-          const prompt = String(b.prompt ?? "").trim();
-          row.sfx = row.sfx ? `${row.sfx};${prompt}` : prompt;
-          break;
-        }
-        case "bgm":
-          bgm = { prompt: (b.prompt as string | undefined) ?? undefined };
-          break;
-        default:
-          break; // choice:选项效果互斥,并入进场会全部生效(语义错)→ 丢弃;bg/sprite/wait:画面改由描述+镜位+运镜+光影驱动,同弃
-      }
-    }
-    if (rows.length === 0) rows.push(emptyRow());
-    const sceneRefs = [legacy.scene, ...(legacy.characters ?? [])]
-      .filter((x): x is string => Boolean(x))
-      .map((x) => `@${nameOf.get(x) ?? x}`) // @ 用实体名(手写/生成语境);slug 兜底
-      .join(" ");
-    if (sceneRefs) {
-      const head = rows[0]!;
-      head.description = head.description ? `${sceneRefs} ${head.description}` : sceneRefs;
-    }
-    return Shot.parse({
-      id: legacy.id,
-      title: legacy.title,
-      intent: legacy.intent ?? "",
-      beats: rows,
-      effects,
-      ...(bgm ? { bgm } : {}),
+  private readShot(slug: string, raw: unknown): Shot {
+    const parsed = Shot.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const at = parsed.error.issues.slice(0, 3).map((i) => i.path.join(".") || "(根)").join("、");
+    throw new UnprocessableEntityException(`分镜「${slug}」的内容读不过校验(${at}),没有做任何改动;请联系管理员处理`);
+  }
+
+  /** 全量分镜(严格读取)——graph 页轻表/usage 计数的公共读路径 */
+  async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
+    return (await this.repo.listShotRows(projectId)).map((r) => {
+      const shot = this.readShot(r.id, r.doc);
+      return { ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined };
     });
   }
 
-  /** 读单条分镜并懒迁移(旧结构转换后回写;幂等收敛) */
-  private async ensureShotDoc(projectId: string, slug: string, raw: unknown, nameOf?: Map<string, string>): Promise<Shot> {
-    const direct = Shot.safeParse(raw);
-    if (direct.success) return direct.data;
-    const map = nameOf ?? new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
-    const migrated = this.migrateShotDoc(raw, map);
-    return migrated;
-  }
-
-  /** 全量分镜(懒迁移后)——graph 页轻表/usage 计数的公共读路径 */
-  async allShots(projectId: string): Promise<Array<Shot & { revision: number }>> {
-    const rows = await this.repo.listShotRows(projectId);
-    const nameOf = new Map((await this.repo.listCodex(projectId)).map((e) => [e.slug, e.name]));
-    const shots: Array<Shot & { revision: number }> = [];
-    for (const r of rows) {
-      const shot = await this.ensureShotDoc(projectId, r.id, r.doc, nameOf);
-      shots.push({ ...shot, revision: r.revision, title: shot.title ?? r.title ?? undefined });
-    }
-    return shots;
+  /** 全量分镜连画布板(严格读取,任何一镜读不过就拒绝):缩略图、发布快照要看画布板的地方用 */
+  async allShotDocs(projectId: string): Promise<Array<ShotDoc & { revision: number }>> {
+    return (await this.repo.listShotRows(projectId)).map((r) => {
+      const doc = readShotDoc(r.id, { doc: r.doc, board: r.board });
+      return { ...doc, revision: r.revision, title: doc.title ?? r.title ?? undefined };
+    });
   }
 
   /**
@@ -230,13 +174,13 @@ export class ProjectsService {
       await this.repo.createShot(projectId, {
         slug,
         title: label,
-        doc: Shot.parse({
+        doc: Shot.parse(withContentIds({
           id: slug,
           title: label,
           intent: `结局:${label}`,
           beats: [{ durationMs: 3000, description: `「${label}」结局(待补充正文)` }],
           effects: [],
-        }),
+        })),
       });
       nodes.push({ id: nodeId, kind: "ending", shot: slug });
     }
@@ -246,11 +190,6 @@ export class ProjectsService {
   async migrateContent(user: AuthUser, id: string): Promise<{ ok: boolean }> {
     if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).migrateContent(user, id));
     if (!await this.repo.findOwned(id, user.id)) throw new NotFoundException('作品不存在');
-    const names = new Map((await this.repo.listCodex(id)).map(e => [e.slug, e.name]));
-    for (const row of await this.repo.listShotRows(id)) if (!Shot.safeParse(row.doc).success) {
-      const doc = this.migrateShotDoc(row.doc, names);
-      if (!await this.repo.updateShot(id, row.id, { title: doc.title ?? null, intent: doc.intent, doc }, row.revision)) this.editConflict(row.revision);
-    }
     for (const line of await this.repo.listStorylineRows(id)) if (!Graph.safeParse(line.doc).success) {
       const graph = await this.migrateGraphDoc(id, line.doc);
       await this.repo.appendHistory(id, line.storylineSlug, line.doc, { source: 'manual', createdBy: user.id });
@@ -374,7 +313,7 @@ export class ProjectsService {
       const parsedLayout = GraphLayoutSchema.safeParse(graphRow.layout ?? null);
       layout = parsedLayout.success ? parsedLayout.data : null;
     }
-    const allShots = await this.allShots(id);
+    const allShots = await this.allShotDocs(id);
     const media = await this.shotMedia(id, allShots);
     const shots = allShots.map((sh) => ({
       id: sh.id,
@@ -757,246 +696,73 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const existing = await this.repo.findShotRow(id, slug);
     if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing.doc);
+    const { shot, board } = splitShotDoc(readShotDoc(slug, existing));
     const codexRows = await this.repo.listCodex(id);
     const urlOf = await this.buildUrlOf(id, codexRows);
     const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
-    return { shot, entities, revision: existing.revision };
+    return { shot, board, entities, revision: existing.revision };
   }
 
   /**
-   * 拍级视频 prompt 生成(ADR-026):8 列+画风+@ 实体锚 → 分镜/运动双提示词。
-   * template=确定性组装秒回;ai=组装结果喂 shot.beat.videoprompt skill(M3 非流式,30~90s)。
-   * 生成本身无副作用;结果由前端写进画布草稿并调 setBeatVideoprompt 即刻落库。
+   * 分镜保存(ADR-080):一批带旧值的操作,在最新内容上重放;能应用的提交,冲突和被拒绝的交给网页。
+   * 批次号防重复:同一批再来一次(回包丢了重发)直接返回上一次的结局和现在的内容,不会把自己刚存下的改动当成冲突。
    */
-  async generateBeatVideoPrompt(
-    user: AuthUser,
-    id: string,
-    slug: string,
-    beatId: string,
-    mode: "template" | "ai",
-    beatIndex?: number,
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, slug);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing);
-    const beat = this.locateBeat(shot, beatId, beatIndex);
-    const index = shot.beats.indexOf(beat);
-
-    const cards: EntityCard[] = [];
-    for (const r of await this.repo.listCodex(id)) {
-      const parsed = EntityCard.safeParse(r.doc);
-      if (parsed.success) cards.push(parsed.data);
-    }
-    const assembled = assembleBeatVideoPrompt({ stylePrompt: row.stylePrompt, beat, entities: cards });
-    if (mode === "template") {
-      return {
-        shotPrompt: assembled.text,
-        motionPrompt: assembled.text, // 模板模式同文(照 LibTV 自动拼接行为,快照自包含)
-        warnings: assembled.warnings,
-        durationMs: beat.durationMs,
-      };
-    }
-
-    // ai 模式:@ 命中的实体做摘要 roster(参考图对应这些实体的槽位图)
-    const mentions = new Set([
-      ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((d) => [...extractMentions(d.speaker), ...extractMentions(d.text)]),
-    ]);
-    const typeLabel: Record<EntityCard["type"], string> = { character: "角色", scene: "场景", item: "道具", custom: "设定" };
-    const roster = cards
-      .filter((c) => mentions.has(c.name) || mentions.has(c.id))
-      .map((c) => {
-        const summary = [entityFactsLine(c, { visualOnly: true }), c.profile.trim().slice(0, 150), c.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
-        return `- ${c.name}(${typeLabel[c.type]}):${summary || "(无摘要)"}`;
-      })
-      .join("\n");
-    const seconds = Math.round(beat.durationMs / 100) / 10;
-    const { data } = await this.llm.runSkillOnce(
-      "shot.beat.videoprompt",
-      {
-        intent: shot.intent,
-        scene: assembled.segments.scene.replace(/^画面内容:/, ""),
-        lighting: assembled.segments.lighting.replace(/^光影氛围:/, ""),
-        camera: `${beat.shotSize},${seconds}秒,${assembled.segments.camera.replace(/^运镜:|。$/g, "")}`,
-        audio: assembled.segments.audio.replace(/^声音:/, ""),
-        style: row.stylePrompt.trim(),
-        duration: String(seconds),
-        entities: roster,
-        prevBeat: prevBeatSummaryOf(shot.beats, index),
-      },
-      { userId: user.id, projectId: id, schema: beatVideoPromptAISchema },
-    );
-    return {
-      shotPrompt: data.shotPrompt,
-      motionPrompt: data.motionPrompt,
-      warnings: assembled.warnings,
-      durationMs: beat.durationMs,
-    };
+  async shotOps(user: AuthUser, id: string, slug: string, input: ShotOpsInput): Promise<ShotOpsResult> {
+    return this.repo.transaction(id, async (repo) => {
+      const row = await repo.findOwned(id, user.id);
+      if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+      const seen = await repo.findOpBatch(id, input.batchId);
+      if (seen) {
+        if (seen.shotSlug !== slug) batchElsewhere();
+        const now = await repo.findShotRow(id, slug);
+        if (!now) throw new NotFoundException("分镜不存在(或不属于你)");
+        return { batchId: input.batchId, replayed: true, revision: now.revision, ...splitShotDoc(readShotDoc(slug, now)), outcomes: seen.outcomes as OpOutcome[] };
+      }
+      const r = await applyShotOps(repo, { projectId: id, slug, userId: user.id, ops: input.ops, restorePoint: "idle" });
+      await repo.insertOpBatch(id, slug, input.batchId, user.id, r.outcomes);
+      return { batchId: input.batchId, replayed: false, revision: r.revision, ...splitShotDoc(r.shot), outcomes: r.outcomes };
+    });
   }
 
-  /** 定位拍:beatId 优先;旧数据从未保存过拍 id(归一化只在前端草稿)时按画布行号兜底 */
-  private locateBeat(shot: Shot, beatId: string, beatIndex?: number): Beat {
-    let index = shot.beats.findIndex((b) => b.id === beatId);
-    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length && !shot.beats[beatIndex]?.id) {
-      index = beatIndex;
-    }
-    if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
-    return shot.beats[index]!;
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  async shotRestorePoints(user: AuthUser, id: string, slug: string): Promise<RestorePointList> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const items = await this.repo.listRestorePoints(id, slug);
+    return { items: items.map((p) => ({ id: p.id, createdAt: p.createdAt.toISOString(), reason: p.reason as RestorePointReason, revision: p.revision, title: p.title, beats: p.beats, lines: p.lines })) };
+  }
+
+  /** 预览一个恢复点 */
+  async shotRestorePoint(user: AuthUser, id: string, slug: string, pointId: string): Promise<RestorePointDetail> {
+    const row = await this.repo.findOwned(id, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const point = await this.repo.findRestorePoint(id, slug, pointId);
+    if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
+    const { shot, board } = splitShotDoc(readShotDoc(slug, { doc: point.content, board: point.board }));
+    return { id: point.id, createdAt: point.createdAt.toISOString(), reason: point.reason as RestorePointReason, revision: point.revision, title: shot.title ?? null, beats: shot.beats.length, lines: shot.beats.reduce((n, b) => n + b.dialogue.length, 0), shot, board };
   }
 
   /**
-   * 拍级 videoprompt 单字段落库:AI 生成/弹层编辑即刻持久化,
-   * 不再依赖用户记得点顶栏「保存」(画布草稿随页面关闭即丢,30~90s 的 AI 结果不能这么存)。
-   * 只写该拍 videoprompt,beats 其余列原样回写,不会卷入画布上的其它未保存草稿。
+   * 恢复到一个恢复点:先给现在的内容留一个恢复点,再把那份内容写回,版本号接着往上涨。
+   * 那份内容里的所属章节已经删了的,去掉所属章节(和删章节时一样);后来失效的素材引用不拦,进问题清单。
    */
-  async setBeatVideoprompt(
-    user: AuthUser,
-    id: string,
-    slug: string,
-    beatId: string,
-    videoprompt: BeatVideoPrompt | null,
-    beatIndex: number | undefined,
-    baseRevision: number,
-  ): Promise<{ ok: true; revision: number }> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).setBeatVideoprompt(user, id, slug, beatId, videoprompt, beatIndex, baseRevision));
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, slug);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, slug, existing);
-    const beat = this.locateBeat(shot, beatId, beatIndex);
-    beat.videoprompt = videoprompt ?? undefined;
-    Shot.parse(shot);
-    const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot }, baseRevision);
-    if (!ok) this.editConflict((await this.repo.findShotRow(id, slug))!.revision);
-    return { ok: true, revision: ok!.revision };
-  }
-
-  /** 编辑分镜(标题/意图/beats/bgm;懒迁移旧结构后改;@ 引用对设定集校验) */
-  async updateShot(
-    user: AuthUser,
-    id: string,
-    shotId: string,
-    input: ShotUpdateInput,
-  ): Promise<ShotSummary> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).updateShot(user, id, shotId, input));
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, shotId);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = await this.ensureShotDoc(id, shotId, existing);
-    if (input.title !== undefined) shot.title = input.title;
-    if (input.intent !== undefined) shot.intent = input.intent;
-    if (input.summary !== undefined) {
-      if (input.summary) shot.summary = input.summary;
-      else delete shot.summary;
-    }
-    if (input.ending !== undefined) {
-      const ending = input.ending && Object.fromEntries(Object.entries(input.ending).filter(([, v]) => v !== undefined && v !== ""));
-      if (ending && Object.keys(ending).length > 0) shot.ending = ending;
-      else delete shot.ending;
-    }
-    if (input.echoes !== undefined) {
-      if (input.echoes?.length) shot.echoes = input.echoes;
-      else delete shot.echoes;
-    }
-    if (input.chapter !== undefined) {
-      if (input.chapter) shot.chapter = input.chapter;
-      else delete shot.chapter;
-    }
-    // 所属章节(ADR-064 D6):须是本作的章节(删章时已同一事务清空,这里只拦新写入的坏引用)
-    if (shot.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === shot.chapter)) {
-      throw new BadRequestException(`chapter: 章节 "${shot.chapter}" 不存在`);
-    }
-    if (input.beats !== undefined) shot.beats = input.beats;
-    if (input.choices !== undefined) shot.choices = input.choices;
-    if (input.effects !== undefined) shot.effects = input.effects;
-    if (input.bgm !== undefined) shot.bgm = input.bgm;
-    // 拍锚 id 归一化:选择卡 anchorBeat 依赖拍 id,旧数据/新拍在保存时补齐(EntityId 格式)
-    for (const b of shot.beats) {
-      if (!b.id) b.id = `beat_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    }
-    // @ 引用校验(ADR-018):description/dialogue 的 @token 必须命中实体名或 slug
-    const codexRows = await this.repo.listCodex(id);
-    const entityNames = new Set(codexRows.flatMap((e) => [e.slug, e.name]));
-    const checkText = (text: string, at: string) => {
-      for (const token of extractMentions(text)) {
-        if (!entityNames.has(token)) {
-          throw new BadRequestException(`${at}: @"${token}" 不在设定集中(引用实体名或 slug)`);
-        }
-      }
-    };
-    shot.beats.forEach((b, i) => {
-      checkText(b.description, `beats[${i}]`);
-      b.dialogue.forEach((line, j) => {
-        checkText(line.speaker, `beats[${i}].dialogue[${j}]`);
-        checkText(line.text, `beats[${i}].dialogue[${j}].text`);
-      });
-      // 人名题卡(ADR-063 C6):须是设定集里的人物
-      if (b.card) {
-        const ent = codexRows.find((e) => e.slug === b.card!.entity);
-        if (!ent) throw new BadRequestException(`beats[${i}].card: 人物 "${b.card.entity}" 不在设定集中`);
-        if (ent.type !== "character") throw new BadRequestException(`beats[${i}].card: 人名题卡只能用人物("${ent.name}" 是 ${ent.type})`);
-      }
+  async restoreShot(user: AuthUser, id: string, slug: string, pointId: string): Promise<ShotRestoreResult> {
+    return this.repo.transaction(id, async (repo) => {
+      const row = await repo.findOwned(id, user.id);
+      if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+      const point = await repo.findRestorePoint(id, slug, pointId);
+      if (!point) throw new NotFoundException("恢复点不存在(或已过保留期)");
+      const target = readShotDoc(slug, { doc: point.content, board: point.board });
+      const locked = await repo.lockShotRow(id, slug);
+      if (!locked) throw new NotFoundException("分镜不存在(或不属于你)");
+      const current = readShotDoc(slug, locked);
+      if (target.chapter && !(readChapters(row.chapters) ?? []).some((c) => c.id === target.chapter)) delete target.chapter;
+      if (jsonEqual(target, current)) return { revision: locked.revision, ...splitShotDoc(current) };
+      const now = splitShotDoc(current);
+      await repo.insertRestorePoint(id, slug, { revision: locked.revision, content: now.shot, board: now.board, reason: "restore", userId: user.id });
+      const revision = await repo.writeShotContent(id, slug, splitShotDoc(target), locked.revision);
+      return { revision, ...splitShotDoc(target) };
     });
-    // 回响(ADR-063 C7):说话人须是设定集里的人物;台词里的 @ 同样校验
-    shot.echoes?.forEach((echo, i) => {
-      const ent = codexRows.find((e) => e.slug === echo.speaker);
-      if (!ent) throw new BadRequestException(`echoes[${i}]: 说话人 "${echo.speaker}" 不在设定集中`);
-      if (ent.type !== "character") throw new BadRequestException(`echoes[${i}]: 回响只能由人物来说("${ent.name}" 是 ${ent.type})`);
-      checkText(echo.text, `echoes[${i}].text`);
-    });
-    // 选择卡与进镜效果校验(ADR-023):锚点存在(=删拍保护)/一拍一卡/goto 目标存在/effects 变量合法
-    // 拍视频引用(ADR-050):须为本作品已就绪、已采纳的视频资产(发布时按已采纳引用收文件)
-    const idleIds = (shot.choices ?? []).flatMap((c) => (c.idle?.clips ?? []).flatMap((clip) => ("asset" in clip.src ? [clip.src.asset.assetId] : [])));
-    const videoIds = [...new Set([...shot.beats.flatMap((b) => (b.video ? [b.video.assetId] : [])), ...idleIds])];
-    if (videoIds.length > 0) {
-      const uuidOk = videoIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x));
-      const found = uuidOk.length
-        ? await this.repo.conn
-            .select({ id: cAssets.id })
-            .from(cAssets)
-            .where(and(inArray(cAssets.id, uuidOk), eq(cAssets.projectId, id), eq(cAssets.kind, "video"), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)))
-        : [];
-      const okIds = new Set(found.map((r) => r.id));
-      const bad = shot.beats.findIndex((b) => b.video && !okIds.has(b.video.assetId));
-      if (bad >= 0) throw new BadRequestException(`beats[${bad}].video: 视频资产不存在、不属于本作品、尚未就绪或未采纳`);
-      const badIdle = idleIds.find((x) => !okIds.has(x));
-      if (badIdle) throw new BadRequestException(`待机片段的视频资产 ${badIdle} 不存在、不属于本作品、尚未就绪或未采纳`);
-    }
-    // 分镜 BGM(整改计划 1.1):须为本作品已就绪、已采纳的音频资产;兼容早期用 MP4 封装音频的作品
-    const bgmId = shot.bgm?.asset?.assetId;
-    if (bgmId) {
-      const uuidOk = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bgmId);
-      const found = uuidOk
-        ? await this.repo.conn
-            .select({ id: cAssets.id })
-            .from(cAssets)
-            .where(and(eq(cAssets.id, bgmId), eq(cAssets.projectId, id), inArray(cAssets.kind, ["audio", "video"]), eq(cAssets.status, "ready"), eq(cAssets.adopted, true)))
-            .limit(1)
-        : [];
-      if (found.length === 0) throw new BadRequestException("bgm.asset: 音频资产不存在、不属于本作品或尚未就绪");
-    }
-    const variables = (row.variables as ProjectDetail["variables"]) ?? [];
-    const shotIds = new Set((await this.repo.listShotRows(id)).map((r) => r.id));
-    const choiceIssues = validateShotChoices(shot, { variables, shotIds });
-    // 结局信息(ADR-063):保存时只查关键选择分镜存在;本线可达在发布与试玩的整体校验里查
-    const hintShot = shot.ending?.hintShot;
-    if (hintShot === shotId) choiceIssues.push({ at: "ending.hintShot", message: "ending.hintShot: 关键选择所在分镜不能是结局自己" });
-    else if (hintShot && !shotIds.has(hintShot)) choiceIssues.push({ at: "ending.hintShot", message: `ending.hintShot: 分镜 "${hintShot}" 不存在` });
-    if (choiceIssues.length > 0) {
-      throw new BadRequestException(choiceIssues.map((iss) => iss.message).join(";"));
-    }
-    const ok = await this.repo.updateShot(id, shotId, {
-      title: shot.title ?? null,
-      intent: shot.intent,
-      doc: shot,
-    }, input.baseRevision);
-    if (!ok) this.editConflict((await this.repo.findShotRow(id, shotId))!.revision);
-    return { id: shotId, revision: ok!.revision, title: shot.title ?? null, intent: shot.intent, ...(shot.chapter ? { chapter: shot.chapter } : {}) };
   }
 
   /** 历史版本列表(新→旧;图的快照取自历史 doc) */
@@ -1056,13 +822,13 @@ export class ProjectsService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const slug = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const intent = input.intent ?? "";
-    const shotDoc = Shot.parse({
+    const shotDoc = Shot.parse(withContentIds({
       id: slug,
       title: input.title,
       intent,
       beats: [{ durationMs: 2000, description: input.title }],
       effects: [],
-    });
+    }));
     await this.repo.createShot(id, { slug, title: input.title, doc: shotDoc });
     return { id: slug, revision: 1, title: input.title, intent };
   }
@@ -1084,7 +850,7 @@ export class ProjectsService {
       return g.success ? g.data : { nodes: [], edges: [] };
     });
     // 剧情线卡缩略图(ADR-060):从开始按连线顺序往后找第一个有首帧的分镜
-    const media = graphs.some((g) => g.nodes.length > 0) ? await this.shotMedia(projectId, await this.allShots(projectId)) : new Map();
+    const media = graphs.some((g) => g.nodes.length > 0) ? await this.shotMedia(projectId, await this.allShotDocs(projectId)) : new Map();
     const thumbOf = (g: Graph): string | null => {
       const byId = new Map(g.nodes.map((n) => [n.id, n]));
       const start = g.nodes.find((n) => n.kind === "start");
@@ -1282,14 +1048,16 @@ export class ProjectsService {
 
   /**
    * 分镜素材状态(剧情长卷画框与拍点,ADR-053),一次查询批量计算:
-   * - 首帧 = 该拍最新一张已采纳的图片(provenance 记 shotId/beatId,ADR-027 首帧先行);
+   * - 首帧 = 首帧口上的图(第 2A 期:AI 图片节点挑中的、上传的、设定图都算;图要能用,规则同生成时取图);
    * - 视频 = 拍上显式引用的视频(ADR-050),否则该拍最新已采纳的 AI 视频;video: null 表示明确不放;
-   * - 缩略图取第一个有画面的拍:有视频且已截好视频首帧图(ADR-070)就用它,否则用该拍的 AI 首帧图;
-   *   缺视频首帧图的视频顺手排队补截(不等结果,下次读到就有)。thumbAsset 只在用 AI 首帧图时给(卷首图只收图片资产)。
+   * - 缩略图(卷首图同)按拍序找第一个有画面的拍,不限第一拍:有视频且已截好视频首帧图(ADR-070)就用它,
+   *   没有视频才取首帧口上的图。缺视频首帧图的视频顺手排队补截(不等结果,下次读到就有)。
+   *   thumbAsset 只在用的是一张单独的图时给(卷首图只收整张图片资产,图组里的某一张给不了)。
    */
   private async shotMedia(
     projectId: string,
-    shots: Array<Pick<Shot, "id" | "beats">>,
+    shots: Array<Pick<ShotDoc, "id" | "beats" | "board">>,
+    codex?: EntityCard[],
   ): Promise<Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>> {
     const rows = await this.repo.conn
       .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, provenance: cAssets.provenance, meta: cAssets.meta, createdAt: cAssets.createdAt })
@@ -1297,54 +1065,73 @@ export class ProjectsService {
       .where(
         and(
           eq(cAssets.projectId, projectId),
-          inArray(cAssets.kind, ["image", "video"]),
+          eq(cAssets.kind, "video"),
           eq(cAssets.adopted, true),
           eq(cAssets.status, "ready"),
           sql`${cAssets.provenance} ? 'beatId'`,
         ),
       )
       .orderBy(desc(cAssets.createdAt));
-    const frameOf = new Map<string, string>();
     const aiVideoOf = new Map<string, string>();
-    // 首帧墙多次挑选时以最后一次为准(整改计划 3.3,chooseFrame);这里只看已采纳的
     for (const [k, beat] of latestByBeat(rows)) {
       const [shotId, beatId] = k.split("\u0000");
-      const key = `${shotId}/${beatId}`;
-      if (beat.video) aiVideoOf.set(key, beat.video.id);
-      if (beat.chosenFrame) frameOf.set(key, beat.chosenFrame.id);
+      if (beat.video) aiVideoOf.set(`${shotId}/${beatId}`, beat.video.id);
     }
+    // 首帧口上的图:按引用一次查出,能用的才算(和生成时取图同一条规则)
+    const cards =
+      codex ??
+      (await this.repo.listCodex(projectId)).flatMap((r) => {
+        const parsed = EntityCard.safeParse(r.doc);
+        return parsed.success ? [parsed.data] : [];
+      });
+    const firstRef = new Map<string, AssetRef>();
+    for (const shot of shots) for (const b of shot.beats) {
+      const ref = firstImageOf(firstPortOf(shot as ShotDoc, b.id, cards));
+      if (ref) firstRef.set(`${shot.id}/${b.id}`, ref);
+    }
+    const imageIds = [...new Set([...firstRef.values()].map((r) => r.assetId))].filter((x) => ASSET_ID_RE.test(x));
+    const imageRows = imageIds.length === 0 ? [] : await hydrateAssetFiles(this.repo.conn, await this.repo.conn
+      .select({ id: cAssets.id, kind: cAssets.kind, status: cAssets.status, adopted: cAssets.adopted, storageKey: cAssets.storageKey, provenance: cAssets.provenance })
+      .from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), inArray(cAssets.id, imageIds))));
+    const imageRow = new Map(imageRows.map((r) => [r.id, r]));
+    const frameUrlOf = (key: string): { url: string; asset?: string } | undefined => {
+      const ref = firstRef.get(key);
+      const row = ref ? imageRow.get(ref.assetId) : undefined;
+      const storageKey = row ? imageStorageKey(row, ref!.variant) : null;
+      if (!storageKey) return undefined;
+      const whole = !ref!.variant && !Array.isArray((row!.provenance as { items?: unknown } | null)?.items);
+      return { url: storage.publicUrl(storageKey), ...(whole ? { asset: ref!.assetId } : {}) };
+    };
     // 每拍实际放的视频:拍上显式引用优先,null=明确不放,缺省沿用该拍最新已采纳 AI 视频
     const videoOf = (shotId: string, b: Pick<Shot, "beats">["beats"][number]): string | null =>
-      b.video === null ? null : (b.video?.assetId ?? (b.id ? aiVideoOf.get(`${shotId}/${b.id}`) : undefined) ?? null);
+      b.video === null ? null : (b.video?.assetId ?? aiVideoOf.get(`${shotId}/${b.id}`) ?? null);
     const videoIds = shots.flatMap((sh) => sh.beats.flatMap((b) => videoOf(sh.id, b) ?? []));
     const posters = await posterUrls(this.repo.conn, videoIds);
     schedulePosters([...new Set(videoIds)].filter((id) => !posters.has(id)));
-    const thumbAsset = new Map<string, string>();
     const out = new Map<string, { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] }>();
     for (const shot of shots) {
       const beats = shot.beats.map<BeatMedia>((b) => {
-        const key = b.id ? `${shot.id}/${b.id}` : null;
-        const video = b.video === null ? false : Boolean(b.video) || (key !== null && aiVideoOf.has(key));
-        if (video) return "video";
-        return key && frameOf.has(key) ? "frame" : "none";
+        if (videoOf(shot.id, b)) return "video";
+        return frameUrlOf(`${shot.id}/${b.id}`) ? "frame" : "none";
       });
-      out.set(shot.id, { thumbUrl: null, beats });
+      const media: { thumbUrl: string | null; thumbAsset?: string; beats: BeatMedia[] } = { thumbUrl: null, beats };
       for (const b of shot.beats) {
         const video = videoOf(shot.id, b);
         const poster = video ? posters.get(video) : undefined;
         if (poster) {
-          out.get(shot.id)!.thumbUrl = poster;
+          media.thumbUrl = poster;
           break;
         }
-        const frame = b.id ? frameOf.get(`${shot.id}/${b.id}`) : undefined;
+        const frame = frameUrlOf(`${shot.id}/${b.id}`);
         if (frame) {
-          thumbAsset.set(shot.id, frame);
+          media.thumbUrl = frame.url;
+          if (frame.asset) media.thumbAsset = frame.asset;
           break;
         }
       }
+      out.set(shot.id, media);
     }
-    const urls = await this.resolveSingleAssetUrls(projectId, [...new Set(thumbAsset.values())]);
-    for (const [shotId, assetId] of thumbAsset) Object.assign(out.get(shotId)!, { thumbUrl: urls.get(assetId) ?? null, thumbAsset: assetId });
     return out;
   }
 
@@ -1389,7 +1176,8 @@ export class ProjectsService {
       .map((r) => EntityCard.safeParse(r.doc))
       .filter((p) => p.success)
       .map((p) => (p as { data: EntityCard }).data);
-    const shots = await this.allShots(projectId);
+    const shotDocs = await this.allShotDocs(projectId);
+    const shots = shotDocs.map(({ board: _board, ...shot }) => shot);
     const lineRows = await this.repo.listStorylineRows(projectId);
     const graphs: Array<{ id: string; title: string; graph: Graph; layout?: PlayStoryline["layout"]; backdrop?: PlayStoryline["backdrop"] }> = [];
     // 画卷背景(ADR-063 C9):横版不可用(资产删了、没采纳)就整条不带,竖版不可用只去掉竖版
@@ -1468,7 +1256,7 @@ export class ProjectsService {
     const finalCover = coverUrl ?? playEntities.find((e) => e.type === "scene")?.portraitUrl;
 
     const playShots: Record<string, PlayShot> = {};
-    const media = await this.shotMedia(projectId, shots);
+    const media = await this.shotMedia(projectId, shotDocs, cards);
     const videoUrls = await this.resolveBeatVideoUrls(projectId);
     // 拍上显式引用的视频(ADR-050):优先于按 provenance 找的 AI 视频;null = 明确不放
     const beatVideoIds = shots.flatMap((s) => [
@@ -1508,7 +1296,7 @@ export class ProjectsService {
         beats: s.beats.map((b) => {
           const videoUrl = beatVideoOf(s.id, b);
           const voices = voicesOf(b);
-          return { ...b, ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
+          return { ...bundleBeat(b), ...(videoUrl ? { videoUrl } : {}), ...(voices ? { voices } : {}) };
         }),
         // 待机画面另放 idles(解析成地址);选择卡里不再带原始引用
         choices: (s.choices ?? []).map(({ idle: _idle, ...card }) => card),
@@ -1786,7 +1574,23 @@ export class ProjectsService {
     }
 
     const codex = await this.repo.listCodex(id), shotRows = await this.repo.listShotRows(id), lines = await this.repo.listStorylineRows(id);
-    const allAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
+    // 画布板(第 2A 期):已连线的部分进源快照,它引用的图收进这个版本的文件清单和快照素材,只供改编复制,不进发布包。
+    // 发布时不能用的图(没就绪、删了、还在生成)不拦发布,这条线不进快照;能不能用和生成时取图同一条规则,文件要已登记
+    const boardRefIds = [...new Set(shotRows.flatMap(s => boardImageRefs(readShotDoc(s.id, { doc: s.doc, board: s.board }).board).map(r => r.assetId)))].filter(x => ASSET_ID_RE.test(x));
+    const boardRows = boardRefIds.length ? await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), inArray(cAssets.id, boardRefIds))) : [];
+    const boardFiles = await assetFileRows(this.repo.conn, boardRows.map(a => a.id));
+    const fileOf = <F extends { assetId: string; slot: string }>(files: F[], assetId: string, slot?: string): F | undefined => {
+      const refs = files.filter(f => f.assetId === assetId);
+      return refs.find(f => f.slot === (slot ?? '')) ?? refs.find(f => f.slot === '') ?? (slot ? undefined : refs[0]);
+    };
+    const boardUsable = (ref: AssetRef): boolean => {
+      const row = boardRows.find(a => a.id === ref.assetId);
+      return Boolean(row && imageUsable(row, ref.variant) && fileOf(boardFiles, ref.assetId, ref.variant)?.blob.state === 'ready');
+    };
+    const snapshotBoards = new Map(shotRows.map(s => [s.id, wiredBoardOf(readShotDoc(s.id, { doc: s.doc, board: s.board }).board, boardUsable)]));
+    const boardRequests = [...snapshotBoards.values()].flatMap(b => boardImageRefs(b));
+    const adoptedAssets = await this.repo.conn.select().from(cAssets).where(and(eq(cAssets.projectId, id), eq(cAssets.status, 'ready'), eq(cAssets.adopted, true)));
+    const allAssets = [...adoptedAssets, ...boardRows.filter(a => !adoptedAssets.some(x => x.id === a.id) && boardRequests.some(r => r.assetId === a.id))];
     const allReferences = await assetFileRows(this.repo.conn, allAssets.map(a => a.id));
     // 纹样包素材(B2c)不属于作品资产,不参与下面的引用核对,另行绑定
     const packUrls = new Set(Object.values(bundle.skin?.assets ?? {}).flatMap(a => Object.values(a ?? {})));
@@ -1802,11 +1606,11 @@ export class ProjectsService {
     };
     const chapters = readChapters(owned.chapters);
     codex.forEach(c => scan(c.doc)); shotRows.forEach(s => scan(s.doc)); lines.forEach(l => scan(l.backdrop)); scan(chapters); if (owned.coverAssetId) requested.push({ id: owned.coverAssetId }); if (owned.titleImageAssetId) requested.push({ id: owned.titleImageAssetId });
+    for (const ref of boardRequests) requested.push({ id: ref.assetId, ...(ref.variant ? { slot: ref.variant } : {}) });
     const usedIds = new Set<string>();
     for (const request of requested) {
       if (!/^[a-f0-9-]{36}$/i.test(request.id)) continue; // 旧DSL占位引用无实际文件,保持明确的空媒体。
-      const refs = allReferences.filter(f => f.assetId === request.id);
-      const file = refs.find(f => f.slot === (request.slot ?? '')) ?? refs.find(f => f.slot === '') ?? (request.slot ? undefined : refs[0]);
+      const file = fileOf(allReferences, request.id, request.slot);
       if (!file || file.blob.state !== 'ready') throw new ConflictException('作品引用了未采纳、缺失或未完成回填的资产,请先核对');
       usedIds.add(request.id); urls.add(storage.publicUrl(file.blob.storageKey));
     }
@@ -1849,12 +1653,12 @@ export class ProjectsService {
         const v = voiceOfRow(l);
         return { lang: l.lang, key: l.key, kind: l.kind, value: l.value, source: l.source, ...(v && usedIds.has(v.asset.assetId) ? { voice: v } : {}), ...(l.speech ? { speech: true } : {}), origin: l.origin, reviewed: l.reviewed };
       });
-    const source: PublicationSource = { formatVersion: 1,
+    const source: PublicationSource = { formatVersion: PUBLICATION_SOURCE_FORMAT,
       project: { title: owned.title, synopsis: owned.synopsis, premise: owned.premise, stylePrompt: owned.stylePrompt, variables: owned.variables, selection: owned.selection, coverAssetId: owned.coverAssetId, ...(owned.titleImageAssetId ? { titleImageAssetId: owned.titleImageAssetId } : {}),
         ...(owned.theme ? { theme: normalizeTheme(owned.theme) } : {}), ...withCodexLabels(owned.codexLabels), ...(chapters ? { chapters } : {}),
         ...(owned.languages ? { languages: readLanguages(owned.languages) } : {}) },
       ...(snapshotLocalizations.length ? { localizations: snapshotLocalizations } : {}),
-      codex, shots: await Promise.all(shotRows.map(async s => ({ slug: s.id, title: s.title, revision: s.revision, doc: await this.ensureShotDoc(id, s.id, s.doc) }))),
+      codex, shots: shotRows.map(s => ({ slug: s.id, title: s.title, revision: s.revision, doc: this.readShot(s.id, s.doc), board: snapshotBoards.get(s.id)! })),
       storylines: lines.map(l => ({ slug: l.storylineSlug, title: l.title, doc: l.doc, version: l.version, ...(l.backdrop ? { backdrop: l.backdrop } : {}) })),
       assets: allAssets.filter(a => selectedRefs.some(f => f.assetId === a.id)).map(a => {
         const p = (a.provenance ?? {}) as Record<string, unknown>, group = Array.isArray(p.items) ? p.items as Array<Record<string, unknown>> : [];
@@ -1916,6 +1720,7 @@ export class ProjectsService {
     if (patch.narratorVoice !== undefined) fields.narratorVoice = patch.narratorVoice;
     if (patch.chapters !== undefined) fields.chapters = await this.checkedChapters(id, existing, patch);
     if (patch.languages !== undefined) fields.languages = await this.checkedLanguages(id, existing, patch.languages);
+    if (patch.genDefaults !== undefined) fields.genDefaults = await this.checkedGenDefaults(patch.genDefaults);
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId) await this.checkImageAsset(id, patch.coverAssetId, "封面");
       fields.coverAssetId = patch.coverAssetId;
@@ -1927,6 +1732,31 @@ export class ProjectsService {
     const row = await this.repo.update(id, fields, patch.baseRevision);
     if (!row) this.editConflict(existing.revision);
     return this.withCoverUrl(id, row!);
+  }
+
+  /**
+   * 作品生成默认(分镜改版第 2B 期):视频模型要在创作者可选的列表里(启用、能力表认识、配了价格);
+   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里。之后模型被停用时,读的时候回退并提示,这里不管。
+   */
+  private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
+    const { items } = await this.llm.listVideoModels();
+    const chosen = next.videoModelId ? items.find((m) => m.id === next.videoModelId) : undefined;
+    if (next.videoModelId && !chosen) throw new BadRequestException("genDefaults.videoModelId: 这个视频模型现在不能选(没启用、没配价格或分镜页还不认识)");
+    const out: NonNullable<ProjectUpdateInput["genDefaults"]> = { ...(chosen ? { videoModelId: chosen.id } : {}) };
+    if (next.resolution) {
+      const model = chosen ?? items.find((m) => m.isDefault);
+      if (!model) throw new BadRequestException("genDefaults.resolution: 后台还没有可用的视频模型,先不能定分辨率");
+      const caps = model.capabilities.resolutions;
+      const hit = caps.find((r) => r.toLowerCase() === next.resolution!.toLowerCase());
+      if (caps.length > 0 && !hit) throw new BadRequestException(`genDefaults.resolution: ${model.label} 没有 ${next.resolution} 这一档`);
+      out.resolution = hit ?? next.resolution;
+    }
+    if (next.promptModelId) {
+      const { items: text } = await this.llm.listTextModels();
+      if (!text.some((m) => m.id === next.promptModelId)) throw new BadRequestException("genDefaults.promptModelId: 这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
+      out.promptModelId = next.promptModelId;
+    }
+    return out;
   }
 
   /**

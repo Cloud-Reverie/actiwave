@@ -6,7 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cCodexEntities } from "@actiwave/db";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { WAIST_UP_FRAME_HINT } from "../src/modules/assets/frame-prompt";
@@ -150,20 +150,24 @@ describe("定妆照 e2e(ADR-056)", () => {
   it("首帧批量:近景带定妆照并追加腰部以上约束,远景不带参考", async () => {
     const shot = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "甲板" } });
     const shotId = shot.json().id;
-    const vp = { shotPrompt: "@尼德·兰 握着鱼叉", motionPrompt: "抬手", origin: "template", edited: false };
     const beats = [
-      { id: "beat_close", description: "@尼德·兰 握紧鱼叉", shotSize: "近景", durationMs: 6000, videoprompt: vp },
-      { id: "beat_wide", description: "@尼德·兰 站在船头", shotSize: "全景", durationMs: 6000, videoprompt: vp },
+      { id: "beat_close", description: "@尼德·兰 握紧鱼叉", shotSize: "近景", durationMs: 6000 },
+      { id: "beat_wide", description: "@尼德·兰 站在船头", shotSize: "全景", durationMs: 6000 },
     ];
-    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
+    const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } });
     expect(save.statusCode).toBe(200);
+    // 首帧口空着:批量为每拍建一个归属于它的 AI 图片节点,自动参考按景别决定(第 2A 期,画布板口径)
     const res = await app.inject({
-      method: "POST", url: `/api/creator/projects/${projectId}/assets/batch`, headers: creator,
+      method: "POST", url: `/api/creator/projects/${projectId}/board/batch`, headers: creator,
       payload: { idempotencyKey: randomUUID(), kind: "frame", items: beats.map((b) => ({ shotId, beatId: b.id })) },
     });
-    expect(res.statusCode).toBe(201);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: "accepted", beats: 2 });
     const byBeat = new Map<string, Record<string, unknown>>();
-    for (const a of res.json().accepted) byBeat.set(a.beatId, (await readAsset(a.assetId)).provenance as Record<string, unknown>);
+    for (const id of res.json().assetIds) {
+      const p = (await readAsset(id)).provenance as Record<string, unknown>;
+      byBeat.set(p.beatId as string, p);
+    }
     expect(byBeat.get("beat_close")).toMatchObject({ referenceAssetId: setId, referenceVariant: "full_front" });
     expect(byBeat.get("beat_close")!.prompt).toContain(WAIST_UP_FRAME_HINT);
     expect(byBeat.get("beat_wide")!.referenceAssetId).toBeUndefined();

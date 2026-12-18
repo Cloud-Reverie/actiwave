@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-130),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-133),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -42,6 +42,7 @@
 | P-66 | 数据库、迁移与契约 | 子路径类型出口、迁移 snapshot 与 pg-boss 停机单位 | 现行 |
 | P-67 | 数据库、迁移与契约 | 原始 Drizzle SQL 参数没有列编码器 | 现行 |
 | P-115 | 数据库、迁移与契约 | 契约在运行时从表定义派生、从 `@actiwave/db` 包根取枚举:浏览器与导出 App 的产物带着全部服务端表结构,只改服务端的表也让壳的指纹变化 | 已修复:取自表的列改在构建期派生(ADR-066),枚举走零依赖出口,`check:shell` 扫产物(2026-11-29) |
+| P-131 | 数据库、迁移与契约 | `drizzle(client)` 会改掉传进去的 postgres.js 连接的 json/jsonb 解析和序列化:之后同一个连接读 jsonb 拿到字符串、`sql.json()` 写入报错 | 现行 |
 | P-32 | 任务队列(pg-boss) | pg-boss v10:未 createQueue 的队列 send 静默返回 null | 现行 |
 | P-53 | 任务队列(pg-boss) | pg-boss fetch 抢占式消费必须显式 complete,否则过期重投重跑任务 | 现行 |
 | P-64 | 任务队列(pg-boss) | pg-boss v10 共用 Drizzle 事务的参数编码 | 现行 |
@@ -136,6 +137,10 @@
 | P-129 | Web UI 与 React Flow | 形状按钮里的选项（深海等位图铭牌）英文一长折成两行，前面的「▸」「🔒」单独占一行、文字被挤到下一行 | 已修复：按钮里直接写的文字包成从零宽起排、最宽到整句的一段（`flex: 1 1 0%` + `max-width: max-content`），与标记同排、在自己的宽度里折行（2026-12-11） |
 | P-81 | Web UI 与 React Flow | 小屏把内层滚动区改成只横向滚或嵌进外层滚动后,残留的 `overscroll-behavior: contain` 截住竖划(「第一下能划,之后划不动」) | 现行 |
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
+| P-132 | Web UI 与 React Flow | next-view-transitions 在每次 popstate 都开转场、等路径变了才收尾:只改查询串的后退(关 ?edit= 弹层)让页面停在截图上几秒,然后报 DOM update timeout | 已绕开:SearchOnlyPopstateGuard(2026-12-17) |
+| P-133 | Web UI 与 React Flow | 受控 React Flow 节点不回写 dimensions 变更时,节点永远没有 measured,`useNodesInitialized()` 一直是 false,首屏 fitView 不跑 | 现行 |
+| P-134 | Docker、部署与生产运维 | `stat -c '%Hd %Ld'` 要 coreutils 9;生产的 Rocky 9 是 8.32,原样输出 `?d`,按 /proc/locks 认锁永远判成没人占 | 已修复:设备号从 `%d` 按 glibc 的 major()/minor() 拆(2026-12-18) |
+| P-135 | Docker、部署与生产运维 | `set -o pipefail` 下 `tail -c +N 文件 \| head -c M` 跟一个还在变长的日志:head 读够就关管道,tail 报 Broken pipe,整个脚本提前退出 | 已修复:先 `head -c 总长 文件` 再 `tail -c +N`(2026-12-18) |
 
 ## 详情
 
@@ -401,6 +406,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
   - 守卫:`check:shell` 与 `shell:stamp` 先扫壳前端产物,搜到任一带下划线的表名(取自 `packages/db/src` 的 `pgTable("…")`)或 drizzle 的表标记就失败。`users`、`roles` 这种单个词不查:网页端的查询键 `["admin","users"]` 就会误报,真有表定义打进来时 drizzle 的表标记一定在。
 - 结果:壳产物 1,023,461 → 686,062 字节,表名与 drizzle 标记 0 处(zod 从约 348 KB 降到约 89 KB)。网页端用到 api 客户端的页面首屏 JS(gzip)各少约 86 kB,如登录页 303 → 217 kB、首页 292 → 206 kB、游玩页 355 → 269 kB,客户端块里也不再有表定义。只改服务端的表时壳产物不变,改契约用到的列仍会让派生测试失败、壳的指纹变化。
 
+#### P-131 · `drizzle(client)` 改掉传入连接的 json 解析和序列化(2026-12-17,ADR-079)
+- 症状:迁移脚本先用 `migrate(drizzle(client))` 跑 SQL 迁移,再在同一个 `client` 上跑内容迁移:`tx.json(obj)` 写入报 `The "string" argument must be of type string ... Received an instance of Object`;读 jsonb 列拿到的是 JSON 文本字符串,`row.doc.beats` 是 undefined。没有数据的库(测试建库)不报错,有数据才暴露。
+- 根因:drizzle-orm 的 postgres-js 驱动在 `drizzle(client)` 时把 `client.options` 里 json(114)、jsonb(3802)和日期类型的解析、序列化换成原样透传(它自己负责编码),直接改的是传进来的那个连接,不是副本。
+- 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期;要读时间列时按 ISO 文本读(`to_char(col at time zone 'UTC', ...)`),拿到的不是 `Date`(第 2A 期迁移首帧时踩到:`row.created_at.getTime` 不是函数)。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
+
 ### 任务队列(pg-boss)
 
 #### P-32 · pg-boss v10:未 createQueue 的队列 send 静默返回 null
@@ -550,6 +560,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 根因:Deploy 重启 agent 容器,正在调用渠道的任务无法确认渠道是否已受理、是否计费;预算协议按设计不自动重提、不自动退款(见 `protocols/budget.md`)。
 - 对策:部署前看任务队列与用量页,等生成任务跑完再部署;已被打断的任务重新发起,待核对费用按渠道账单在 `/admin/llm/usage` 入账。判断跑完看在途执行记录(`operations/troubleshooting.md` 的生成查询),不要数 `pgboss.job`:P-114 修复前积下的重复任务会在队列里多挂一阵,资产已完成的被取到时直接跳过。
 
+#### P-134 · `stat` 的 `%Hd` / `%Ld` 在生产服务器上不认(2026-12-18,ADR-079)
+- 症状:上线演练(生产服务器上的隔离栈)里,`actiwave-launch status` 每次打出 6 行 `printf: ?d: invalid number`,不管有没有部署或切换在跑,都说「锁:没有部署或切换在进行」。
+- 根因:`scripts/launch/common.sh` 的 `lock_held` 和 `status.sh` 的 `held` 用 `stat -L -c '%Hd %Ld %i'` 取锁文件的主次设备号,再去 /proc/locks 里找「主:次:inode」。`%Hd` / `%Ld` 是 coreutils 9 才有的格式;Rocky 9 的 coreutils 是 8.32,原样输出 `?d`,拼出来的设备号是 `00:00`,永远对不上。开发机和 CI 是 coreutils 9,测试一直是绿的。后果:部署前检查的「上一次切换还在跑」拦不住;切换进行中查状态会连业务库(本来应当只报记录里的阶段)。真正拿锁的 `flock -n` 不受影响。
+- 对策:设备号从 `%d`(st_dev 十进制)按 glibc 的 `major()` / `minor()` 拆:`maj=((dev>>8)&0xfff)|((dev>>32)&~0xfff)`,`min=(dev&0xff)|((dev>>12)&~0xff)`,在服务器上核对过和 /proc/locks 一致。读不出来时按「占着」处理:部署前检查拒绝,查状态不连数据库。`launch-locks.test.ts` 用真的 flock 和 /proc/locks 测,stat 换成 8.32 的样子。写给生产服务器跑的脚本,用到 GNU 工具较新的选项前先在 Rocky 9 上试。
+
+#### P-135 · 跟日志的 `tail | head` 在 pipefail 下让切换的前台提前退出(2026-12-18,ADR-079)
+- 症状:CI 的 `launch-switch.integration.test.ts`「迁移提交之后新 server 没通过健康检查」偶发失败:部署命令非零退出,输出停在「内容迁移已提交(未开放)」,最后一行 `tail: Broken pipe`,没有「已自动换回」。切换任务本身照常跑完。
+- 根因:`switch.sh` 交给系统任务之后,前台每 2 秒量一次日志长度,用 `tail -c +(已打印+1) 日志 | head -c (新增长度)` 打印新增部分。量完长度到 tail 读文件之间日志又长了,head 读够就关管道,tail 写不进去报错(部署命令忽略 SIGPIPE,子进程拿到的是 EPIPE);`set -euo pipefail` 下这条管道失败,前台直接退出。生产上表现为 Deploy 作业失败,而切换其实在后台跑完了。
+- 对策:先 `head -c 量好的长度 日志` 再 `tail -c +(已打印+1)`,tail 读完 head 的全部输出才结束,不会提前关管道。跟一个还在写的文件时,别让读得少的一端放在管道后面。
+
 ### Web UI 与 React Flow
 
 #### P-19 · `.admin-content` 是表单卡片容器,不能当通用页面容器
@@ -674,6 +694,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:创作端作品内第一次点左侧栏某一项(人物与场景、首帧墙、路径表、发布……),侧栏和主内容一起消失,只剩顶栏和居中的「加载中…」,随后整页重画,看着像浏览器刷新;60 秒内再点同一项不会。管理端同理。路由本身没问题:共享布局加 `next/link`,线上也确认是站内跳转。
 - 根因:`app/create/layout.tsx` 里 `RequireAccess` 包着 `CreateShell`(侧栏 + 主内容)。守卫按 ADR-012 用当前 `pathname` 查 `useCan`,查询键 `["can", path]` 每条新路径都是一次新查询,`isLoading` 为真时守卫返回 `<Loading />`,整个壳被卸载。壳回来后,新页面自己的首屏查询又让内容区再转一次「加载中…」。
 - 对策:`useCan` 加 `keepPrevious`(`placeholderData: keepPreviousData`),守卫打开它:新结论回来前沿用上一条路径的结论,壳不动;新路径被拒时结论回来再换成无权限提示,数据仍由 API 鉴权兜底。作品内各页首屏要的查询抽成 `creatorProjectQueries`,`lib/project-prefetch.ts` 在进入作品后空闲时、以及指针移上 / 聚焦 / 按下侧栏或底部标签栏某一项时只补缓存里没有的(`staleTime: Infinity`,编辑器的已有数据不碰),新页面直接用缓存画出来。核对办法:给 `.admin-sidebar` 打标记,点侧栏后看节点是否还是原来那个(验收时要确认跑的是新构建,`next-server` 进程名里没有 `server.js`,`pkill -f server.js` 杀不掉旧服务)。以后包着壳的守卫或 provider,查询键随路径变时都要保留上一份数据,不能在加载中返回占位把壳换掉。
+
+#### P-132 · 只改查询串的浏览器后退让页面卡几秒(next-view-transitions,2026-12-17)
+- 症状:新分镜页按回车打开弹层(`?edit=` 新增一条历史),浏览器后退关闭弹层后,页面停在后退前的样子三四秒、点什么都没反应,随后控制台报「Transition was aborted because of timeout in DOM update」。
+- 根因:next-view-transitions 在每一次 popstate 里调用 `document.startViewTransition`,更新回调返回的 promise 要等 `usePathname()` 变了才 resolve;只改查询串时路径不变,promise 一直不完成,浏览器等到超时才放弃转场,期间页面停在截图上。
+- 对策:根布局挂 `SearchOnlyPopstateGuard`(components/popstate-guard.tsx):捕获阶段先接住路径没变的 popstate,只在这一次派发里把 `startViewTransition` 换成立即完成的版本,派发完马上换回。不改依赖本身(不打补丁)。
+
+#### P-133 · 受控 React Flow 节点不回写尺寸,`useNodesInitialized()` 永远是 false(2026-12-17)
+- 症状:新分镜页的节点由排布算出、每次渲染重建,`onNodesChange` 只处理拖动;首屏「整图入屏」放在 `useNodesInitialized()` 之后,结果一直不执行,画布停在默认视口。
+- 根因:React Flow v12 量出来的尺寸以 dimensions 变更交给 `onNodesChange`,受控模式下由调用方写回节点的 `measured`;不写回,节点就一直没有 measured。
+- 对策:尺寸由排布定死的节点直接在数据里给 `measured: { width, height }`(和 width/height、style 一致);要靠 React Flow 量尺寸的受控节点必须用 `applyNodeChanges` 写回 dimensions 变更。
 
 ### 播放器与导出
 

@@ -3,7 +3,7 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { truncateUsers, uniqueUsername } from "./helpers";
+import { saveShot, truncateUsers, uniqueUsername } from "./helpers";
 
 /**
  * 导出域 e2e(ADR-034):未发布 400 → 发布后创建 201(入队秒回) →
@@ -74,12 +74,11 @@ describe("导出域(e2e,ADR-034)", () => {
         payload: { title: description.slice(0, 8) },
       });
       const slug = res.json().id as string;
-      await app.inject(await freshEditRequest(app, {
-        method: "PATCH",
+      await saveShot(app, {
         url: `/api/creator/projects/${projectId}/shots/${slug}`,
         headers: auth(),
         payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description }] },
-      }));
+      });
       return slug;
     };
     const sOpen = await mkShot("@雾巷 雨夜。");

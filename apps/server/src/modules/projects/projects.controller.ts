@@ -23,7 +23,12 @@ import {
   PublishInputSchema,
   SelectionSaveSchema,
   ShotCreateSchema,
-  ShotUpdateSchema,
+  MAX_SHOT_OPS_PER_BATCH,
+  type ShotOpsInput,
+  type ShotOpsResult,
+  type RestorePointList,
+  type RestorePointDetail,
+  type ShotRestoreResult,
   StorylineCreateSchema,
   StorylineUpdateSchema,
   type ProjectSelection,
@@ -43,7 +48,6 @@ import {
   type ProjectUpdateInput,
   type ShotCreateInput,
   type ShotSummary,
-  type ShotUpdateInput,
   type ShotDetail,
   type VariableUsage,
   type CodexAppearances,
@@ -58,7 +62,10 @@ import {
   type CodexAnchorSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
-import { BeatVideoPrompt, type BeatVideoPrompt as BeatVideoPromptT } from "@actiwave/dsl";
+import { ShotOp } from "@actiwave/canvas-model";
+
+/** 分镜保存的请求体:每个操作按 canvas-model 的 ShotOp 严格校验(契约里只描述外形) */
+const shotOpsBody = z.object({ batchId: z.uuid(), ops: z.array(ShotOp).min(1).max(MAX_SHOT_OPS_PER_BATCH) }).strict();
 
 const restoreSchema = z.object({ baseVersion: z.number().int().min(0) });
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
@@ -262,8 +269,7 @@ export class ProjectsController {
     return this.projects.restoreGraph(user, id, historyId, body.baseVersion, storyline || "main");
   }
 
-  /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
-/** 分镜详情(分镜画布页:拍平 beats + 实体轻表) */
+  /** 分镜详情(分镜画布页:剧本 + 画布板 + 实体轻表);改分镜只走下面的操作接口(ADR-080) */
   @Get(":id/shots/:slug")
   getShot(
     @CurrentUser() user: AuthUser,
@@ -273,46 +279,49 @@ export class ProjectsController {
     return this.projects.getShot(user, id, slug);
   }
 
-  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果由前端进草稿随保存落库 */
+  /** 分镜保存(ADR-080):一批带旧值的操作,在最新内容上重放;回包是每个操作的结局和库里的最新内容 */
   @HttpCode(200)
-  @Post(":id/shots/:slug/beats/:beatId/videoprompt/generate")
-  generateBeatVideoPrompt(
+  @Post(":id/shots/:slug/ops")
+  shotOps(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("slug") slug: string,
-    @Param("beatId") beatId: string,
-    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
-    query: { beatIndex?: number },
-    @Body(new ZodValidationPipe(z.object({ mode: z.enum(["template", "ai"]) })))
-    body: { mode: "template" | "ai" },
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
-    return this.projects.generateBeatVideoPrompt(user, id, slug, beatId, body.mode, query.beatIndex);
+    @Body(new ZodValidationPipe(shotOpsBody)) input: ShotOpsInput,
+  ): Promise<ShotOpsResult> {
+    return this.projects.shotOps(user, id, slug, input);
   }
 
-  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化,不依赖顶栏整卡保存) */
-  @HttpCode(200)
-  @Put(":id/shots/:slug/beats/:beatId/videoprompt")
-  setBeatVideoprompt(
+  /** 分镜恢复点列表(保留 30 天,新的在前) */
+  @Get(":id/shots/:slug/restore-points")
+  shotRestorePoints(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
     @Param("slug") slug: string,
-    @Param("beatId") beatId: string,
-    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
-    query: { beatIndex?: number },
-    @Body(new ZodValidationPipe(z.object({ videoprompt: BeatVideoPrompt.nullable(), baseRevision: BaseRevisionSchema })))
-    body: { videoprompt: BeatVideoPromptT | null; baseRevision: number },
-  ): Promise<{ ok: boolean }> {
-    return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex, body.baseRevision);
+  ): Promise<RestorePointList> {
+    return this.projects.shotRestorePoints(user, id, slug);
   }
 
-  @Patch(":id/shots/:shotId")
-  updateShot(
+  /** 预览一个恢复点 */
+  @Get(":id/shots/:slug/restore-points/:pointId")
+  shotRestorePoint(
     @CurrentUser() user: AuthUser,
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Param("shotId") shotId: string,
-    @Body(new ZodValidationPipe(ShotUpdateSchema)) input: ShotUpdateInput,
-  ): Promise<ShotSummary> {
-    return this.projects.updateShot(user, id, shotId, input);
+    @Param("slug") slug: string,
+    @Param("pointId", new ZodValidationPipe(z.uuid())) pointId: string,
+  ): Promise<RestorePointDetail> {
+    return this.projects.shotRestorePoint(user, id, slug, pointId);
+  }
+
+  /** 恢复到这个恢复点(先给现在的内容留一个恢复点) */
+  @HttpCode(200)
+  @Post(":id/shots/:slug/restore-points/:pointId/restore")
+  restoreShot(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Param("pointId", new ZodValidationPipe(z.uuid())) pointId: string,
+  ): Promise<ShotRestoreResult> {
+    return this.projects.restoreShot(user, id, slug, pointId);
   }
 
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */

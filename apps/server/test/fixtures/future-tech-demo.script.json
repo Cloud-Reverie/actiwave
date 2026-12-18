@@ -1,6 +1,6 @@
 {
   "format": "actiwave.script",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "project": {
     "title": "Signal from Kepler Station",
     "synopsis": "A relay station wakes up after forty years of silence.",

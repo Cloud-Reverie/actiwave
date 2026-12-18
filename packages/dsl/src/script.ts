@@ -8,6 +8,8 @@
  *   导出带上全部 id,原样导入时 @ 引用、跳转、锚点都不变。
  *
  * 资产只按 id 引用,不含文件。导入时不属于目标作品的资产引用被去掉并给出警告,不算错误。
+ * 画布板(分镜改版第 2A 期)是可选的一段 boards:每镜只带已连线的部分,不带每拍单独选的模型和分辨率;
+ * 实体引用同样写名称。导入时整批替换目标作品的画布板,文件里没有这一段时清空;导入的提示词指纹一律去掉。
  * 纯函数,服务端导入接口与 AI 代理生成剧本共用。
  */
 import { z } from "zod";
@@ -24,10 +26,15 @@ import {
   type VariableDecl,
 } from "./types";
 import { validateProject } from "./validate";
+import { ShotBoard, boardForCopy, boardIntegrityIssues, wiredBoardOf, withoutSourceHash } from "./board";
 import { CONTENT_LANGS, LANG_CODE_RE, LOCALIZATION_KIND_VALUES, ProjectLanguages, type LocalizationKind } from "./localization";
 
 export const SCRIPT_FORMAT = "actiwave.script";
-export const SCRIPT_VERSION = 1;
+/**
+ * 剧本文件的版本号。2 = 分镜改版首批上线(提示词新形状、画布板段落)。旧版本的文件不转换,也不再能导入:
+ * 作品还在的从作品重新导出一份(方案「内容迁移 · 要转的存放处」)。
+ */
+export const SCRIPT_VERSION = 2;
 
 /** 作品信息:Project 的 meta / premise / style 与平台列(封面、主题、剧情回廊)摊平在一起 */
 export interface ScriptProjectInfo {
@@ -91,6 +98,15 @@ export interface ScriptFile {
   shots: Shot[];
   /** 译文(ADR-074);旧文件没有这一段 */
   localizations?: ScriptLocalization[];
+  /** 画布板(分镜改版第 2A 期);没有这一段时导入会清空各分镜的画布板 */
+  boards?: ScriptBoard[];
+}
+
+/** 一镜的画布板:只有已连线的部分,不带每拍单独选的模型和分辨率(gen) */
+export interface ScriptBoard {
+  /** 分镜 id */
+  shot: string;
+  board: ShotBoard;
 }
 
 export interface ScriptIssue {
@@ -112,6 +128,44 @@ const mapCondition = (cond: Condition | undefined, f: (e: string) => string): Co
 };
 const mapEffects = (effects: VarEffect[] | undefined, f: (e: string) => string) =>
   effects?.map((e) => (e.entity !== undefined ? { ...e, entity: f(e.entity) } : e));
+
+/** 画布板里的实体引用(设定图来源、移除过的自动参考);形状不对的原样留给 zod 报错 */
+function mapBoardEntities(board: unknown, f: (e: string) => string): unknown {
+  if (!board || typeof board !== "object") return board;
+  const b = board as { nodes?: unknown; beats?: unknown };
+  const src = (v: unknown) => (v && typeof v === "object" && typeof (v as { entity?: unknown }).entity === "string" ? { ...(v as object), entity: f((v as { entity: string }).entity) } : v);
+  const srcs = (v: unknown) => (Array.isArray(v) ? v.map(src) : v);
+  return {
+    ...b,
+    ...(Array.isArray(b.nodes)
+      ? {
+          nodes: b.nodes.map((n) => {
+            if (!n || typeof n !== "object") return n;
+            const node = n as { refs?: unknown; refsRemoved?: unknown };
+            return {
+              ...node,
+              ...(node.refs !== undefined ? { refs: srcs(node.refs) } : {}),
+              ...(Array.isArray(node.refsRemoved) ? { refsRemoved: node.refsRemoved.map((e) => (typeof e === "string" ? f(e) : e)) } : {}),
+            };
+          }),
+        }
+      : {}),
+    ...(Array.isArray(b.beats)
+      ? {
+          beats: b.beats.map((x) => {
+            if (!x || typeof x !== "object") return x;
+            const beat = x as { first?: unknown; last?: unknown; refs?: unknown };
+            return {
+              ...beat,
+              ...(beat.first !== undefined ? { first: src(beat.first) } : {}),
+              ...(beat.last !== undefined ? { last: src(beat.last) } : {}),
+              ...(beat.refs !== undefined ? { refs: srcs(beat.refs) } : {}),
+            };
+          }),
+        }
+      : {}),
+  };
+}
 
 interface RefParts {
   variables: VariableDecl[];
@@ -182,6 +236,8 @@ export interface ScriptSource {
   storylines: ScriptStoryline[];
   shots: Shot[];
   localizations?: ScriptLocalization[];
+  /** 已连线、去掉 gen 的画布板(调用方准备好);空的不必给 */
+  boards?: ScriptBoard[];
 }
 
 /** 导出:实体引用改写成名称(名称重复的保留 id),其余原样 */
@@ -211,6 +267,7 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
     storylines: mapped.storylines,
     shots: mapped.shots,
     ...(source.localizations?.length ? { localizations: source.localizations } : {}),
+    ...(source.boards?.length ? { boards: source.boards.map((b) => ({ shot: b.shot, board: mapBoardEntities(b.board, toName) as ShotBoard })) } : {}),
   };
 }
 
@@ -219,7 +276,12 @@ export function exportScript(source: ScriptSource, exportedAt?: string): ScriptF
 const Rec = z.record(z.string(), z.unknown());
 const Envelope = z.object({
   format: z.literal(SCRIPT_FORMAT, { message: `format 应为 "${SCRIPT_FORMAT}"` }),
-  schemaVersion: z.literal(SCRIPT_VERSION, { message: `只支持 schemaVersion ${SCRIPT_VERSION}` }),
+  schemaVersion: z.literal(SCRIPT_VERSION, {
+    error: (iss) =>
+      typeof iss.input === "number" && iss.input < SCRIPT_VERSION
+        ? `这是升级之前导出的剧本文件(schemaVersion ${iss.input}),格式已经变了,不能再导入;请从作品重新导出一份`
+        : `只支持 schemaVersion ${SCRIPT_VERSION}`,
+  }),
   exportedAt: z.string().optional(),
   project: z.object({
     title: z.string().min(1, "作品标题不能为空").max(100),
@@ -258,6 +320,7 @@ const Envelope = z.object({
     )
     .max(50_000)
     .optional(),
+  boards: z.array(z.object({ shot: z.string().min(1, "分镜 id 不能为空"), board: Rec })).optional(),
 });
 
 export interface ScriptImportOptions {
@@ -275,6 +338,8 @@ export type ScriptImportResult =
       storylines: ScriptStoryline[];
       /** 文件里有译文段时给出(可能为空数组);没有这一段为 undefined,覆盖导入时保留作品原有译文 */
       localizations?: ScriptLocalization[];
+      /** 画布板:文件里没有这一段时为空数组(导入就是清空);只有已连线的部分,素材已按目标作品过滤 */
+      boards: ScriptBoard[];
       warnings: ScriptIssue[];
     }
   | { ok: false; issues: ScriptIssue[] };
@@ -339,12 +404,26 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     id: chapterId(c.id, `project.chapters[${i}].id`, "ch"),
   }));
   const shots = file.shots.map((s, i) => {
-    const shot = { ...clone(s), id: shotId(s.id, `shots[${i}].id`, "shot") } as Record<string, unknown>;
+    // 提示词指纹一律去掉:导入的剧本和指纹记下的不是同一份,「剧本已改」从头算
+    const shot = { ...withoutSourceHash(clone(s)), id: shotId(s.id, `shots[${i}].id`, "shot") } as Record<string, unknown>;
     const beatId = taken("拍");
+    const dialogueLineId = taken("台词");
     if (Array.isArray(shot.beats))
-      shot.beats = shot.beats.map((b, j) =>
-        b && typeof b === "object" ? { ...b, id: beatId((b as { id?: unknown }).id, `shots[${i}].beats[${j}].id`, "beat") } : b,
-      );
+      shot.beats = shot.beats.map((b, j) => {
+        if (!b || typeof b !== "object") return b;
+        const beat = b as { id?: unknown; dialogue?: unknown };
+        return {
+          ...beat,
+          id: beatId(beat.id, `shots[${i}].beats[${j}].id`, "beat"),
+          ...(Array.isArray(beat.dialogue)
+            ? {
+                dialogue: beat.dialogue.map((l, k) =>
+                  l && typeof l === "object" ? { ...l, id: dialogueLineId((l as { id?: unknown }).id, `shots[${i}].beats[${j}].dialogue[${k}].id`, "line") } : l,
+                ),
+              }
+            : {}),
+        };
+      });
     const cardId = taken("选择卡");
     if (Array.isArray(shot.choices))
       shot.choices = shot.choices.map((c, j) => {
@@ -498,6 +577,13 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     const player = c.player as { related?: unknown } | undefined;
     if (player && Array.isArray(player.related)) player.related = player.related.map((r) => (typeof r === "string" ? toId(r) : r));
   }
+  // 画布板:实体名称换成 id 再按结构校验;素材过滤、对剧本的引用在分镜校验之后查
+  const boardEntries = (file.boards ?? []).flatMap((e, i) => {
+    const parsed = ShotBoard.safeParse(withoutSourceHash(mapBoardEntities(clone(e.board), toId)));
+    if (parsed.success) return [{ i, shot: e.shot, board: parsed.data }];
+    issues.push(...parsed.error.issues.map((x) => ({ path: pathText(["boards", i, "board", ...x.path]), message: x.message })));
+    return [];
+  });
   for (const name of ambiguous) issues.push({ path: "codex", message: `有多个实体叫「${name}」,引用它的地方请改写实体 id` });
   const candidate = {
     schemaVersion: 1,
@@ -525,6 +611,34 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
     return { ok: false, issues };
   }
   issues.push(...validateProject(parsed.data).map((i) => ({ path: i.at, message: i.message })));
+
+  // 5) 画布板:分镜要在文件里、每镜一条;不属于目标作品的素材去掉(连同接它的线),只留已连线的部分,
+  //    去掉每拍单独选的模型和分辨率,再查对剧本的引用(拍要在、来源节点要在等)
+  const boards: ScriptBoard[] = [];
+  for (const e of boardEntries) {
+    const shot = parsed.data.shots.find((s) => s.id === e.shot);
+    if (!shot) {
+      issues.push({ path: `boards[${e.i}].shot`, message: `分镜 "${e.shot}" 不在文件里` });
+      continue;
+    }
+    if (boards.some((b) => b.shot === e.shot)) {
+      issues.push({ path: `boards[${e.i}].shot`, message: `分镜 "${e.shot}" 的画布板有两条` });
+      continue;
+    }
+    const allowed = new Set<string>();
+    for (const [j, n] of e.board.nodes.entries()) {
+      const ref = n.kind === "imageAi" ? n.picked : n.asset;
+      if (ref && keep(ref, `boards[${e.i}].board.nodes[${j}].${n.kind === "imageAi" ? "picked" : "asset"}`)) allowed.add(ref.assetId);
+    }
+    const board = boardForCopy(wiredBoardOf(e.board, (ref) => allowed.has(ref.assetId)));
+    const beatIds = new Set(shot.beats.map((b) => b.id));
+    const bad = boardIntegrityIssues(board, beatIds);
+    if (bad.length > 0) {
+      issues.push(...bad.map((x) => ({ path: pathText(["boards", e.i, "board", ...x.path]), message: x.message })));
+      continue;
+    }
+    if (board.nodes.length > 0 || board.beats.length > 0) boards.push({ shot: e.shot, board });
+  }
   if (issues.length > 0) return { ok: false, issues };
 
   return {
@@ -544,6 +658,7 @@ export function importScript(raw: unknown, opts: ScriptImportOptions = {}): Scri
       ...(backdrops[i] ? { backdrop: backdrops[i] } : {}),
     })),
     ...(localizations ? { localizations: localizations as ScriptLocalization[] } : {}),
+    boards,
     warnings,
   };
 }

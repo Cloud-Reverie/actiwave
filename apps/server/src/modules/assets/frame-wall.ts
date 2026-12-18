@@ -1,7 +1,11 @@
 /**
- * 首帧墙与批量受理(整改计划 1.2,ADR-054)的纯函数部分:不碰数据库,便于单测。
+ * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径)的纯函数部分:不碰数据库,便于单测。
+ * chooseFrame 是旧的「当前首帧」规则:旧分镜页按拍恢复和缩略图还在用,缩略图改成首帧口口径之后只剩旧分镜页,第 2B 期一起删除;
+ * latestByBeat 另外用来找各拍最新的视频任务。
  */
-import { EntityCard, Shot, characterRefOf, extractMentions, type AssetRef, type Beat } from "@actiwave/dsl";
+import { UnprocessableEntityException } from "@nestjs/common";
+import { Shot } from "@actiwave/dsl";
+import { parseShotDoc, type ShotDoc } from "@actiwave/canvas-model";
 
 export interface WallShot {
   slug: string;
@@ -9,37 +13,37 @@ export interface WallShot {
   shot: Shot;
 }
 
-/** 分镜 doc → 可用于首帧墙的分镜;旧结构或损坏的 doc 返回 null(在分镜页保存一次即迁移) */
-export function parseWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShot | null {
+/** 严格读取一条分镜的结果:读不过时只带出错位置(不带内容),由首帧墙列出来 */
+export type WallShotRead = { ok: true; wall: WallShot } | { ok: false; slug: string; title: string | null; at: string };
+
+export function readWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShotRead {
   const parsed = Shot.safeParse(row.doc);
-  return parsed.success ? { slug: row.slug, title: row.title, shot: parsed.data } : null;
+  if (parsed.success) return { ok: true, wall: { slug: row.slug, title: row.title, shot: parsed.data } };
+  const at = parsed.error.issues.slice(0, 3).map((i) => i.path.join(".") || "(根)").join("、");
+  return { ok: false, slug: row.slug, title: row.title, at };
 }
 
-/** 本拍 @ 到的实体标记(描述、说话人、台词),按出现顺序 */
-export function beatMentions(beat: Beat): string[] {
-  return [
-    ...extractMentions(beat.description),
-    ...beat.dialogue.flatMap((l) => [...extractMentions(l.speaker), ...extractMentions(l.text)]),
-  ];
+/** 严格读取:读不过就明确报错,不改数据(读取时不再重建旧结构,改形状一律走一次性内容迁移) */
+export function parseWallShot(row: { slug: string; title: string | null; doc: unknown }): WallShot {
+  const read = readWallShot(row);
+  if (read.ok) return read.wall;
+  throw new UnprocessableEntityException(`分镜「${row.slug}」的内容读不过校验(${read.at}),没有做任何改动;请联系管理员处理`);
 }
 
-/**
- * 首帧人物参考:本拍第一个 @ 到的人物,取其定妆照,没有时取首个主图槽位(ADR-056,characterRefOf)。
- * 与分镜页单拍生成的「自动」参考一致;没有人物时不带参考。是否真正带上还要看景别(frameReferencePlan)。
- */
-export function firstCharacterRef(beat: Beat, codexDocs: unknown[]): AssetRef | undefined {
-  const cards = codexDocs.flatMap((d) => {
-    const parsed = EntityCard.safeParse(d);
-    return parsed.success ? [parsed.data] : [];
-  });
-  const byToken = new Map(cards.flatMap((c) => [[c.name, c], [c.id, c]] as const));
-  for (const token of beatMentions(beat)) {
-    const card = byToken.get(token);
-    if (!card || card.type !== "character") continue;
-    const ref = characterRefOf(card);
-    if (ref) return ref;
-  }
-  return undefined;
+export interface WallDoc {
+  slug: string;
+  title: string | null;
+  doc: ShotDoc;
+}
+
+/** 首帧墙读一条分镜(剧本加画布板,第 2A 期):读不过时只带出错位置(不带内容),由首帧墙列出来,不改数据 */
+export function readWallDoc(row: { slug: string; title: string | null; doc: unknown; board: unknown }):
+  { ok: true; wall: WallDoc } | { ok: false; slug: string; title: string | null; at: string } {
+  const shot = readWallShot(row);
+  if (!shot.ok) return shot;
+  const parsed = parseShotDoc({ ...shot.wall.shot, board: row.board });
+  if (!parsed.success) return { ok: false, slug: row.slug, title: row.title, at: parsed.path };
+  return { ok: true, wall: { slug: row.slug, title: row.title, doc: parsed.data } };
 }
 
 export interface BeatAssetRow {
@@ -123,7 +127,24 @@ export function latestByBeat<T extends BeatAssetRow>(rows: T[]): Map<string, Bea
 
 export const beatKey = (shotId: string, beatId: string) => `${shotId}\u0000${beatId}`;
 
-/** 视频时长档位:渠道只支持 6 秒与 10 秒,超过 6 秒的拍取 10 秒(与分镜页一致) */
-export function videoDurationOf(beat: Beat): 6 | 10 {
-  return Math.round(beat.durationMs / 1000) > 6 ? 10 : 6;
+/**
+ * 每个 AI 图片节点最新的一轮候选(按候选编号),键是 beatKey(分镜, 节点 id)。
+ * rows 须是溯源里记着 shotId 和 nodeId 的图片任务,已按 createdAt 新→旧排序。
+ */
+export function latestRoundByNode<T extends BeatAssetRow>(rows: T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  const firstKey = new Map<string, string>();
+  for (const row of rows) {
+    const p = (row.provenance ?? {}) as { shotId?: unknown; nodeId?: unknown };
+    if (row.kind !== "image" || typeof p.shotId !== "string" || typeof p.nodeId !== "string") continue;
+    const key = beatKey(p.shotId, p.nodeId);
+    const round = roundKeyOf(row);
+    if (!firstKey.has(key)) firstKey.set(key, round);
+    if (firstKey.get(key) !== round) continue;
+    out.set(key, [...(out.get(key) ?? []), row]);
+  }
+  const candidateNo = (r: T) => Number((r.provenance as { candidate?: unknown } | null)?.candidate) || 0;
+  for (const list of out.values()) list.sort((a, b) => candidateNo(a) - candidateNo(b));
+  return out;
 }
+

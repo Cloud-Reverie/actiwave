@@ -29,11 +29,12 @@ import {
 import { createHash } from "node:crypto";
 import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from "@actiwave/db/files";
 import { z } from "zod";
-import { eq, and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
-import { AssetBatchSchema, BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetBatchInput, type AssetTask, type FrameWallAsset, type FrameWallItem, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText } from "@actiwave/dsl";
+import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef } from "@actiwave/dsl";
+import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
@@ -50,13 +51,21 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
-import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
+import { imageStorageKey, imageUsable } from "./usable-image";
+
+/** 一段内容里有没有指向这个素材的引用({assetId} 形状的对象) */
+function refersToAsset(value: unknown, assetId: string): boolean {
+  if (Array.isArray(value)) return value.some((v) => refersToAsset(v, assetId));
+  if (!value || typeof value !== "object") return false;
+  const object = value as Record<string, unknown>;
+  return object.assetId === assetId || Object.values(object).some((v) => refersToAsset(v, assetId));
+}
 import { backdropPrompt, chapterContext, lineContext, lineShotOrder, type BackdropPromptInput } from "./backdrop-prompt";
 
 /** 画卷背景的生成技能(路由启动时从首帧 shot.beat.frame 复制) */
 export const BACKDROP_SKILL = "storyline.backdrop";
 import { estimateQueue, median, type QueueEstimate } from "./queue-eta";
-import { beatKey, chooseFrame, firstCharacterRef, latestByBeat, parseWallShot, videoDurationOf } from "./frame-wall";
+import { beatKey, chooseFrame, latestByBeat, latestRoundByNode, parseWallShot, readWallDoc } from "./frame-wall";
 import { readChapters } from "../projects/chapters";
 import { schedulePosters } from "./video-poster";
 
@@ -103,40 +112,6 @@ export function isH264Mp4(buf: Buffer): boolean {
 /** AI 子树根目录名(项目顶层保留名,用户目录不可占用) */
 const AI_FOLDER_NAME = "AI";
 const MAX_FOLDER_DEPTH = 5;
-
-const GenerateAssetSchema = z.object({
-  kind: z.literal("image"),
-  prompt: z.string().min(1).max(2000),
-  /** 生成 skill(路由键,须已配模型路由;如首帧用 shot.beat.frame)。不设缺省:旧缺省 image.entity 无路由,静默 503 */
-  skill: z.string().min(1, "缺少 skill(生成技能),如首帧用 shot.beat.frame").max(100),
-  width: z.number().int().min(256).max(2048).optional(),
-  height: z.number().int().min(256).max(2048).optional(),
-  /** 采纳时回填目标:实体卡 slug + 槽位名(ADR-021;缺省不回填,纯预览型生成) */
-  entitySlug: z.string().min(1).max(64).optional(),
-  slot: z.string().min(1).max(32).optional(),
-  /** 溯源信息(ADR-027 首帧先行:首帧任务记拍/拍号;生成不消费) */
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-  durationSec: z.number().int().min(1).max(15).optional(),
-  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
-  referenceAssetId: z.string().uuid().optional(),
-  /** 参考图是图组时取哪个槽位的文件(ADR-056,P-89) */
-  referenceVariant: z.string().min(1).max(32).optional(),
-});
-
-/** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
-const GenerateVideoSchema = z.object({
-  prompt: z.string().min(1).max(2000),
-  /** I2V 模式必填;S2V 主体参考模式可省(与 subjectRefAssetId 至少其一,service 校验) */
-  firstFrameAssetId: z.string().uuid().optional(),
-  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
-  subjectRefAssetId: z.string().uuid().optional(),
-  subjectRefVariant: z.string().min(1).max(32).optional(),
-  skill: z.string().max(100).default("video.beat"),
-  durationSec: z.union([z.literal(6), z.literal(10)]).default(6),
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-});
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
 function imagesetSizeOf(slot: string): { width: number; height: number } {
@@ -333,190 +308,82 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, slots };
   }
 
-  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务,agent 两段式执行 */
-  async generateVideo(
-    user: AuthUser,
-
-    projectId: string,
-    input: { prompt: string; firstFrameAssetId?: string; subjectRefAssetId?: string; subjectRefVariant?: string; skill: string; durationSec: 6 | 10; shotId?: string; beatId?: string },
-  ): Promise<{ id: string; status: string }> {
-
+  /**
+   * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按分镜创建顺序),
+   * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
+   */
+  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[]; unreadable: FrameWallUnreadable[] }> {
     await this.assertOwnedProject(user, projectId);
-    if (!input.firstFrameAssetId && !input.subjectRefAssetId) {
-      throw new BadRequestException("首帧与人物主体参考至少传其一");
-    }
-    const frame = input.firstFrameAssetId
-      ? await this.assertUsableImage(projectId, input.firstFrameAssetId, "首帧资产")
-      : null;
-    const subjectRef = input.subjectRefAssetId
-      ? await this.assertUsableImage(projectId, input.subjectRefAssetId, "人物主体参考图")
-      : null;
-    const row = await this.acceptAsset({
-        projectId,
-        kind: "video",
-        status: "pending",
-        provenance: {
-          prompt: input.prompt,
-          skill: input.skill,
-          durationSec: input.durationSec,
-          firstFrameAssetId: frame?.id,
-          subjectRefAssetId: subjectRef?.id,
-          subjectRefVariant: subjectRef ? input.subjectRefVariant : undefined,
-          shotId: input.shotId,
-          beatId: input.beatId,
-        },
-        createdBy: user.id,
-      }, assetVideoJob);
-    const assetId = row.id;
-    return { id: assetId, status: "pending" };
-  }
-
-  /** 首帧墙(整改计划 1.2):全部分镜的拍(按分镜创建顺序),带提示词与最新首帧/视频任务 */
-  async frameWall(user: AuthUser, projectId: string): Promise<{ items: FrameWallItem[] }> {
-    await this.assertOwnedProject(user, projectId);
-    const shots = (
-      await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
+    const reads = (
+      await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc, board: cShots.board }).from(cShots)
         .where(eq(cShots.projectId, projectId)).orderBy(cShots.createdAt)
-    ).flatMap((r) => parseWallShot(r) ?? []);
+    ).map((r) => readWallDoc(r));
+    const shots = reads.flatMap((r) => (r.ok ? [r.wall] : []));
+    // 读不过校验的分镜不改、不跳过不提:列出来,墙上显示,创作者能看到哪一镜有问题
+    const unreadable = reads.flatMap((r) => (r.ok ? [] : [{ shotId: r.slug, shotTitle: r.title, at: r.at }]));
+    const codex = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
+      .flatMap((r) => {
+        const parsed = EntityCard.safeParse(r.doc);
+        return parsed.success ? [parsed.data] : [];
+      });
+
+    const ports = new Map<string, FirstPort>();
+    for (const { slug, doc } of shots) for (const b of doc.beats) ports.set(beatKey(slug, b.id), firstPortOf(doc, b.id, codex));
+    const imageIds = [...new Set([...ports.values()].flatMap((p) => firstImageOf(p)?.assetId ?? []))]
+      .filter((x) => z.uuid().safeParse(x).success);
+    const images = new Map((imageIds.length === 0 ? [] : await hydrateAssetFiles(db, await db.select().from(cAssets)
+      .where(and(eq(cAssets.projectId, projectId), inArray(cAssets.id, imageIds))))).map((r) => [r.id, r]));
+    const urlOf = (ref: AssetRef | undefined): string | null => {
+      const row = ref ? images.get(ref.assetId) : undefined;
+      const key = row ? imageStorageKey(row, ref!.variant) : null;
+      return key ? storage.publicUrl(key) : null;
+    };
+
+    // AI 图片节点的各轮候选(溯源记着节点 id)和各拍的视频任务
     const rows = await hydrateAssetFiles(db, await db.select().from(cAssets)
-      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai"), inArray(cAssets.kind, ["image", "video"]),
-        sql`${cAssets.provenance} ? 'beatId'`))
+      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai"), or(
+        and(eq(cAssets.kind, "image"), sql`${cAssets.provenance} ? 'nodeId'`),
+        and(eq(cAssets.kind, "video"), sql`${cAssets.provenance} ? 'beatId'`),
+      )))
       .orderBy(desc(cAssets.createdAt)));
-    const latest = latestByBeat(rows);
+    const rounds = latestRoundByNode(rows);
+    const videos = latestByBeat(rows.filter((r) => r.kind === "video"));
     const brief = (row: AssetRow | undefined): FrameWallAsset | null => row ? {
       id: row.id,
       status: row.status,
       url: this.assetUrl(row),
       error: typeof (row.meta as { error?: unknown } | null)?.error === "string" ? (row.meta as { error: string }).error : null,
       createdAt: row.createdAt.toISOString(),
-      ...(row.kind === "image" ? { adopted: row.status === "ready" && row.adopted } : {}),
     } : null;
+    const wallFirst = (port: FirstPort): FrameWallFirst => {
+      switch (port.kind) {
+        case "ai": return { kind: "ai", nodeId: port.nodeId, ...(port.picked ? { picked: port.picked } : {}) };
+        case "file": return { kind: "file", nodeId: port.nodeId };
+        case "entity": return { kind: "entity", entityId: port.entityId, name: port.name };
+        default: return port;
+      }
+    };
+
     const items: FrameWallItem[] = [];
-    for (const { slug, title, shot } of shots) {
-      shot.beats.forEach((beat, beatIndex) => {
-        if (!beat.id) return; // 从未保存过的旧拍没有 id,无法按拍追踪任务;在分镜页保存一次即补齐
-        const hit = latest.get(beatKey(slug, beat.id));
+    for (const { slug, title, doc } of shots) {
+      doc.beats.forEach((beat, beatIndex) => {
+        const port = ports.get(beatKey(slug, beat.id))!;
         items.push({
           shotId: slug,
-          shotTitle: title ?? shot.title ?? null,
+          shotTitle: title ?? doc.title ?? null,
           beatId: beat.id,
           beatIndex,
           durationMs: beat.durationMs,
           description: beat.description.slice(0, 120),
-          shotPrompt: beat.videoprompt?.shotPrompt || null,
-          motionPrompt: beat.videoprompt?.motionPrompt || null,
-          frame: brief(hit?.frame),
-          candidates: (hit?.round ?? []).map((r) => brief(r)!),
-          chosenFrame: brief(hit?.chosenFrame),
-          video: brief(hit?.video),
+          first: wallFirst(port),
+          frameUrl: urlOf(firstImageOf(port)),
+          candidates: port.kind === "ai" ? (rounds.get(beatKey(slug, port.nodeId)) ?? []).map((r) => brief(r)!) : [],
+          video: brief(videos.get(beatKey(slug, beat.id))?.video),
           ...(beat.video !== undefined ? { beatVideoAssetId: beat.video?.assetId ?? null } : {}),
         });
       });
     }
-    return { items };
-  }
-
-  /**
-   * 批量受理首帧或视频(ADR-054):先逐拍解析并校验,任何一拍有问题整批 400;
-   * 再在同一事务里写资产行、执行行、预算预留与队列记录,任何一拍预算不足整批回滚。
-   * 幂等:provenance.batchKey 记录 idempotencyKey,事务内加咨询锁后复查,重复提交返回首次结果。
-   */
-  async generateBatch(user: AuthUser, projectId: string, raw: AssetBatchInput) {
-    const input = AssetBatchSchema.parse(raw);
-    await this.assertOwnedProject(user, projectId);
-    const replay = async (conn: Pick<typeof db, "select">) => {
-      const prior = await conn.select({ id: cAssets.id, provenance: cAssets.provenance }).from(cAssets)
-        .where(and(eq(cAssets.projectId, projectId), sql`${cAssets.provenance} @> ${JSON.stringify({ batchKey: input.idempotencyKey })}::jsonb`))
-        .orderBy(cAssets.createdAt);
-      return prior.map((r) => {
-        const p = r.provenance as { shotId: string; beatId: string };
-        return { shotId: p.shotId, beatId: p.beatId, assetId: r.id };
-      });
-    };
-    const already = await replay(db);
-    if (already.length) return { replayed: true, accepted: already };
-
-    const seen = new Set<string>();
-    for (const it of input.items) {
-      const k = beatKey(it.shotId, it.beatId);
-      if (seen.has(k)) throw new BadRequestException(`同一拍重复出现:${it.shotId} / ${it.beatId}`);
-      seen.add(k);
-    }
-    const shotIds = [...new Set(input.items.map((i) => i.shotId))];
-    const shots = new Map((
-      await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
-        .where(and(eq(cShots.projectId, projectId), inArray(cShots.slug, shotIds)))
-    ).flatMap((r) => { const w = parseWallShot(r); return w ? [[w.slug, w] as const] : []; }));
-    const codexDocs = input.kind === "frame"
-      ? (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((r) => r.doc)
-      : [];
-    const frames = input.kind === "video"
-      ? latestByBeat(await db.select().from(cAssets)
-          .where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "image"), eq(cAssets.status, "ready"),
-            sql`${cAssets.provenance} ? 'beatId'`))
-          .orderBy(desc(cAssets.createdAt)))
-      : new Map();
-
-    const problems: string[] = [];
-    const plans: Array<{ shotId: string; beatId: string; values: typeof cAssets.$inferInsert }> = [];
-    for (const it of input.items) {
-      const ws = shots.get(it.shotId);
-      const beatIndex = ws ? ws.shot.beats.findIndex((b) => b.id === it.beatId) : -1;
-      const label = ws ? `「${ws.title ?? ws.shot.title ?? it.shotId}」第 ${beatIndex + 1} 拍` : `分镜 ${it.shotId}`;
-      if (!ws || beatIndex < 0) { problems.push(`${label}不存在`); continue; }
-      const beat = ws.shot.beats[beatIndex]!;
-      const base = { shotId: it.shotId, beatId: it.beatId, batchKey: input.idempotencyKey };
-      if (input.kind === "frame") {
-        const prompt = it.prompt ?? beat.videoprompt?.shotPrompt;
-        if (!prompt?.trim()) { problems.push(`${label}缺分镜提示词`); continue; }
-        // 景别决定带不带人物参考(ADR-056,P-88):远景不带,近景带并追加腰部以上的构图约束
-        const plan = frameReferencePlan(beat.shotSize, firstCharacterRef(beat, codexDocs));
-        // 多候选(整改计划 3.3):同一拍出 N 张独立任务,共用 batchKey 成为一轮,在首帧墙里挑一张采纳
-        const candidates = input.candidates ?? 1;
-        for (let c = 1; c <= candidates; c++) {
-          plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
-            projectId, kind: "image", status: "pending", createdBy: user.id,
-            provenance: { ...base, prompt: guardFramePrompt(prompt.slice(0, 2000), 2000, plan.hint), skill: "shot.beat.frame", width: 1536, height: 1024,
-              durationSec: Math.max(1, Math.round(beat.durationMs / 1000)), referenceAssetId: plan.ref?.assetId, referenceVariant: plan.ref?.variant,
-              ...(candidates > 1 ? { candidate: c, candidates } : {}) },
-          } });
-        }
-      } else {
-        const prompt = it.prompt ?? beat.videoprompt?.motionPrompt;
-        if (!prompt?.trim()) { problems.push(`${label}缺视频运动提示词`); continue; }
-        if (prompt.length > 2000) { problems.push(`${label}的运动提示词超过 2000 字`); continue; }
-        const frame = frames.get(beatKey(it.shotId, it.beatId))?.chosenFrame;
-        if (!frame) { problems.push(`${label}还没有可用的首帧`); continue; }
-        plans.push({ shotId: it.shotId, beatId: it.beatId, values: {
-          projectId, kind: "video", status: "pending", createdBy: user.id,
-          provenance: { ...base, prompt, skill: "video.beat", durationSec: videoDurationOf(beat), firstFrameAssetId: frame.id },
-        } });
-      }
-    }
-    if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
-
-    const spec = input.kind === "video" ? assetVideoJob : assetGenerateJob;
-    try {
-      return await db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`asset-batch:${projectId}:${input.idempotencyKey}`}))`);
-        const again = await replay(tx);
-        if (again.length) return { replayed: true, accepted: again };
-        const accepted: { shotId: string; beatId: string; assetId: string }[] = [];
-        for (const plan of plans) {
-          const [asset] = await tx.insert(cAssets).values(plan.values).returning();
-          if (!asset) throw new Error("资产受理失败");
-          for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as "image" | "video");
-          const sent = await dispatchGeneration(tx, queue, spec, asset.id);
-          if (!sent) throw new Error("queue.send returned null");
-          accepted.push({ shotId: plan.shotId, beatId: plan.beatId, assetId: asset.id });
-        }
-        return { replayed: false, accepted };
-      });
-    } catch (error) {
-      if (error instanceof BudgetError) throw new HttpException(`整批未受理:${error.message}`, error.status);
-      log.error("批量生成受理回滚", { error: error instanceof Error ? error.message : String(error) });
-      throw new ServiceUnavailableException("生成服务暂时不可用,整批未受理,请稍后重试");
-    }
+    return { items, unreadable };
   }
 
   /** 可用图资产校验(视频首帧/人物参考共用):ready 单图任务、已采纳图组(tmp 残稿不行)、上传图片 */
@@ -526,77 +393,8 @@ export class AssetsService implements OnModuleInit {
     )[0];
     if (!row) throw new NotFoundException(`${label}不存在(或不属于你)`);
     row = (await hydrateAssetFiles(db, [row]))[0]!;
-    let key: string | null = null;
-    if (row.kind === "image" && row.storageKey) {
-      if (row.status === "ready" && this.itemsOf(row.provenance).length === 0) key = row.storageKey;
-      else if (row.adopted) key = row.storageKey;
-    } else if (row.kind === "image" && row.source === "upload" && row.storageKey) {
-      key = row.storageKey;
-    }
-    if (!key) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
+    if (!imageUsable(row)) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
     return row;
-  }
-
-  /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
-  async generate(
-    user: AuthUser,
-
-    projectId: string,
-    input: {
-      kind: "image";
-      prompt: string;
-      skill: string;
-      width?: number;
-      height?: number;
-      entitySlug?: string;
-      slot?: string;
-      shotId?: string;
-      beatId?: string;
-      durationSec?: number;
-      /** 人物主体参考图(ADR-029:定妆照 → MiniMax subject_reference) */
-      referenceAssetId?: string;
-      referenceVariant?: string;
-    },
-  ): Promise<{ id: string; status: string }> {
-
-    await this.assertOwnedProject(user, projectId);
-    if (input.referenceAssetId) {
-      await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
-    }
-    // 带参考的近景首帧追加腰部以上的构图约束(P-88);参考本身由创作者决定,这里不替他去掉
-    const hint = input.skill === "shot.beat.frame" && input.referenceAssetId && input.shotId && input.beatId
-      ? frameReferencePlan(await this.beatShotSize(projectId, input.shotId, input.beatId) ?? "中景", { assetId: input.referenceAssetId }).hint
-      : undefined;
-    const row = await this.acceptAsset({
-        projectId,
-        kind: input.kind,
-        status: "pending",
-        // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId);
-        // entitySlug/slot 是采纳时的回填目标,生成本身不消费
-        provenance: {
-          prompt: input.skill === "shot.beat.frame" ? guardFramePrompt(input.prompt, 2000, hint) : input.prompt,
-          skill: input.skill,
-          width: input.width,
-          height: input.height,
-          entitySlug: input.entitySlug,
-          slot: input.slot,
-          shotId: input.shotId,
-          beatId: input.beatId,
-          durationSec: input.durationSec,
-          referenceAssetId: input.referenceAssetId,
-          referenceVariant: input.referenceAssetId ? input.referenceVariant : undefined,
-        },
-        createdBy: user.id,
-      }, assetGenerateJob);
-    const assetId = row.id;
-    return { id: assetId, status: "pending" };
-  }
-
-  /** 某一拍的景别;分镜或拍不存在、旧结构 doc 时返回 undefined */
-  private async beatShotSize(projectId: string, shotId: string, beatId: string) {
-    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
-      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    return (row ? parseWallShot(row) : null)?.shot.beats.find((b) => b.id === beatId)?.shotSize;
   }
 
   /**
@@ -645,8 +443,8 @@ export class AssetsService implements OnModuleInit {
     return (await this.acceptAssets([input], spec))[0]!;
   }
 
-  /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款) */
-  private async acceptAssets(
+  /** 多个生成任务同一事务受理:任何一个预算不足或入队失败,整批回滚(ADR-054 同款);画布板上的生成也走这里 */
+  async acceptAssets(
     inputs: Array<typeof cAssets.$inferInsert>,
     spec: JobSpec<{ assetId: string }>,
     batchLabel = "",
@@ -676,16 +474,17 @@ export class AssetsService implements OnModuleInit {
 
   /**
    * 对白配音(ADR-058):按已保存的分镜取台词,每行一个音频任务,整批同一事务受理。
+   * 按台词 id 认是哪一句(ADR-080),溯源也记台词 id:别处在前面插一句、调了顺序,也不会配到另一句上。
    * 说话人是「旁白」用作品的旁白音色,否则按名字或标识找实体卡的音色;找不到音色的行整批拒绝并列出。
    */
-  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineIndex: number }>) {
+  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>) {
     const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    const ws = row ? parseWallShot(row) : null;
-    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    if (!row) throw new NotFoundException("分镜不存在");
+    const ws = parseWallShot(row);
     const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
     const voiceOf = new Map(cards.flatMap((c) => {
@@ -695,26 +494,28 @@ export class AssetsService implements OnModuleInit {
     const seen = new Set<string>();
     const problems: string[] = [];
     const plans: Array<typeof cAssets.$inferInsert> = [];
-    for (const { beatId, lineIndex } of lines) {
-      const k = `${beatId}#${lineIndex}`;
+    for (const { beatId, lineId } of lines) {
+      const k = `${beatId}#${lineId}`;
       if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
       seen.add(k);
       const beatIndex = ws.shot.beats.findIndex((b) => b.id === beatId);
-      const line = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue[lineIndex] : undefined;
+      const dialogue = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue : [];
+      const lineIndex = dialogue.findIndex((l) => l.id === lineId);
+      const line = dialogue[lineIndex];
       const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
-      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : label}不存在(先保存分镜)`); continue; }
+      if (!line) { problems.push(`${beatIndex < 0 ? `拍 ${beatId}` : `第 ${beatIndex + 1} 拍的台词 ${lineId}`}不存在(先保存分镜)`); continue; }
       const speaker = line.speaker.replace(/^@/, "").trim();
       const voice = speaker === "旁白" ? project.narratorVoice : voiceOf.get(speaker);
       if (!voice) { problems.push(speaker === "旁白" ? `${label}是旁白,作品还没设旁白音色` : `${label}的「${speaker}」还没设音色`); continue; }
       plans.push({ projectId, kind: "audio", status: "pending", createdBy: user.id,
-        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineIndex } });
+        provenance: { skill: VOICE_SKILL, text: line.text, voice, speaker, shotId, beatId, lineId } });
     }
     if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
     const rows = await this.acceptAssets(plans, assetGenerateJob, "整批未受理:");
     return {
       accepted: rows.map((r) => {
-        const p = r.provenance as { beatId: string; lineIndex: number; text: string };
-        return { beatId: p.beatId, lineIndex: p.lineIndex, text: p.text, assetId: r.id };
+        const p = r.provenance as { beatId: string; lineId: string; text: string };
+        return { beatId: p.beatId, lineId: p.lineId, text: p.text, assetId: r.id };
       }),
     };
   }
@@ -744,8 +545,8 @@ export class AssetsService implements OnModuleInit {
     await this.assertOwnedProject(user, projectId);
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    const ws = row ? parseWallShot(row) : null;
-    if (!ws) throw new NotFoundException("分镜不存在,或还没在分镜页保存过一次");
+    if (!row) throw new NotFoundException("分镜不存在");
+    const ws = parseWallShot(row);
     const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
     const seen = new Set<number>();
@@ -855,7 +656,7 @@ export class AssetsService implements OnModuleInit {
 
   private async backdropShots(where: SQL) {
     return (await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots).where(where))
-      .flatMap((r) => { const ws = parseWallShot(r); return ws ? [ws.shot] : []; });
+      .map((r) => parseWallShot(r).shot);
   }
 
   private async backdropCodex(projectId: string) {
@@ -925,8 +726,8 @@ export class AssetsService implements OnModuleInit {
     return storage.publicUrl(row.storageKey);
   }
 
-  /** 资产行 → AssetInfo 契约形状(get 与按拍恢复共用) */
-  private infoOf(row: AssetRow) {
+  /** 资产行 → AssetInfo 契约形状(get、按拍恢复、画布板节点的各轮候选共用) */
+  infoOf(row: AssetRow) {
     const items = this.itemsOf(row.provenance);
     return {
       id: row.id,
@@ -1688,6 +1489,10 @@ export class AssetsService implements OnModuleInit {
     for (const line of await tx.select({ title: cStoryboardMaps.title, backdrop: cStoryboardMaps.backdrop }).from(cStoryboardMaps).where(eq(cStoryboardMaps.projectId, projectId))) {
       if (line.backdrop?.landscape.assetId === assetId || line.backdrop?.portrait?.assetId === assetId) refs.push(`剧情线「${line.title}」的画卷背景`);
     }
+    // 画布板(第 2A 期):图片节点、视频节点上的素材,接没接线都算
+    for (const shot of await tx.select({ slug: cShots.slug, title: cShots.title, board: cShots.board }).from(cShots).where(eq(cShots.projectId, projectId))) {
+      if (refersToAsset(shot.board, assetId)) refs.push(`分镜「${shot.title ?? shot.slug}」的画布板`);
+    }
     if (refs.length > 0) throw new ConflictException(`资产仍被引用:${refs.join(";")}`);
 
     // ADR-042/W1:共享文件和历史快照尚无完整引用表,只删逻辑记录。
@@ -1743,41 +1548,6 @@ export class AssetsService implements OnModuleInit {
 @Controller("creator/projects")
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
-
-  @Post(":id/assets/generate")
-  generate(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateAssetSchema)) input: {
-      kind: "image";
-      prompt: string;
-      skill: string;
-      width?: number;
-      height?: number;
-      entitySlug?: string;
-      slot?: string;
-    } & { shotId?: string; beatId?: string; durationSec?: number; referenceAssetId?: string; referenceVariant?: string },
-  ) {
-    return this.assets.generate(user, id, input);
-  }
-
-  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务入队 */
-  @Post(":id/assets/video")
-  generateVideo(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateVideoSchema)) input: {
-      prompt: string;
-      firstFrameAssetId?: string;
-      subjectRefAssetId?: string;
-      skill: string;
-      durationSec: 6 | 10;
-      shotId?: string;
-      beatId?: string;
-    },
-  ) {
-    return this.assets.generateVideo(user, id, input);
-  }
 
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务,整批受理 */
   @Post(":id/shots/:shotId/voices")
@@ -1965,16 +1735,6 @@ export class AssetsController {
     @Param("id", new ZodValidationPipe(z.uuid())) id: string,
   ) {
     return this.assets.frameWall(user, id);
-  }
-
-  /** 批量受理首帧/视频(ADR-054) */
-  @Post(":id/assets/batch")
-  generateBatch(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(AssetBatchSchema)) input: AssetBatchInput,
-  ) {
-    return this.assets.generateBatch(user, id, input);
   }
 
   /** 图组部分采纳:放弃失败槽位,只采纳成功的(整改计划 2.1) */

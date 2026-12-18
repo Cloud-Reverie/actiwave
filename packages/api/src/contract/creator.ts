@@ -4,9 +4,11 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { AssetRef, Beat, BeatVideoPrompt, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Chapter, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
+// 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
+import type { OpOutcome, ShotOp } from "@actiwave/canvas-model";
 import { PagedSchema, PaginationQuerySchema, defineEndpoint, type EndpointDef } from "./common";
 
 // P-11:复杂派生导出显式注解 + 惰性别名,防声明发射劣化
@@ -62,6 +64,34 @@ export const CodexLabelsSchema: z.ZodType<PlayCodexLabels> = z
 /** 音色 id(ADR-058):带供应商前缀,如 minimax:female-shaonv;voice_id 可含空格与括号(官方系统音色如此命名) */
 export const VoiceIdSchema = z.string().regex(/^minimax:[\w ()\-.]{1,80}$/, "音色 id 格式应为 minimax:<voice_id>");
 
+/**
+ * 作品生成默认(分镜改版第 2B 期):一部作品定一次。没定的项用后台路由(视频模型 = video.beat 路由,
+ * 分辨率 = 模型的默认档,写提示词的模型 = 写提示词的 skill 路由);拍上单独选的(画布板 beats[].gen)优先。
+ * 整体写入,{} = 全部用后台的。
+ */
+export const ProjectGenDefaultsSchema = z
+  .object({
+    videoModelId: z.uuid().optional(),
+    resolution: z.string().trim().min(1).max(16).optional(),
+    /** 写提示词的模型(节拍和图片的提示词都用它,整部作品通用) */
+    promptModelId: z.uuid().optional(),
+  })
+  .strict();
+export type ProjectGenDefaults = z.infer<typeof ProjectGenDefaultsSchema>;
+
+/** 读库里的作品生成默认:逐项取认得的,认不出的项当没定(不因为一项坏了丢掉其余的) */
+export function readGenDefaults(raw: unknown): ProjectGenDefaults {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: ProjectGenDefaults = {};
+  const model = z.uuid().safeParse(o.videoModelId);
+  if (model.success) out.videoModelId = model.data;
+  const res = ProjectGenDefaultsSchema.shape.resolution.safeParse(o.resolution);
+  if (res.success && res.data) out.resolution = res.data;
+  const prompt = z.uuid().safeParse(o.promptModelId);
+  if (prompt.success) out.promptModelId = prompt.data;
+  return out;
+}
+
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
   premise: z.string(),
   stylePrompt: z.string(),
@@ -83,6 +113,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   chapters: z.array(Chapter).nullable().optional(),
   /** 语言设置(ADR-074):原文语言与加上的语言;存量响应可缺 = 只有中文原文 */
   languages: ProjectLanguages.optional(),
+  /** 作品生成默认(第 2B 期);存量响应可缺 = 全部用后台的 */
+  genDefaults: ProjectGenDefaultsSchema.optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -135,6 +167,8 @@ export const ProjectUpdateSchema = z
     chapters: z.array(Chapter).max(MAX_CHAPTERS, `最多 ${MAX_CHAPTERS} 章`).nullable().optional(),
     /** 语言设置(ADR-074):整体写入;去掉的语言译文保留(再加回来还在) */
     languages: ProjectLanguages.optional(),
+    /** 作品生成默认(第 2B 期):整体写入;视频模型要在可选列表里,分辨率要是那个模型有的档 */
+    genDefaults: ProjectGenDefaultsSchema.optional(),
   })
   .refine((v) => Object.entries(v).some(([k,x]) => k !== "baseRevision" && x !== undefined), {
     message: "至少提供一个要更新的字段",
@@ -226,33 +260,6 @@ export const ShotCreateSchema = z.object({
 });
 export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 
-/** 编辑分镜(画布双击分镜卡):标题/导演意图 */
-/** 拍平分镜表行(ADR-018):同构 Beat,镜位/运镜受控词表 */
-export const ShotUpdateSchema = z.object({
-    baseRevision: BaseRevisionSchema,
-  title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
-  intent: z.string().trim().max(2000).optional(),
-  /** 剧情回廊简介(ADR-053);空串 = 清除 */
-  summary: z.string().trim().max(200).optional(),
-  /** 结局信息(ADR-063;只对结局节点引用的分镜生效);null = 清除 */
-  ending: ShotEnding.nullable().optional(),
-  /** 所属章节(ADR-064);须是本作的章节,null = 设为未分章 */
-  chapter: EntityId.nullable().optional(),
-  /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,至多 3 条);null 或空数组 = 清除 */
-  echoes: z.array(ShotEcho).max(MAX_ECHOES).nullable().optional(),
-  beats: z.array(Beat).min(1).optional(),
-  /** 交互选择卡(ADR-023;锚 beat.id) */
-  choices: z.array(ChoiceCard).optional(),
-  /** 进镜效果(引擎进镜时按序执行;空数组 = 清除) */
-  effects: z.array(VarEffect).max(20).optional(),
-  bgm: z
-    .object({
-      asset: AssetRef.optional(),
-      prompt: z.string().max(2000).optional(),
-    })
-    .optional(),
-});
-export type ShotUpdateInput = z.infer<typeof ShotUpdateSchema>;
 
 
 // ---------- 端点 ----------
@@ -385,20 +392,6 @@ export const GraphHistoryItemSchema = z.object({
 });
 export type GraphHistoryItem = z.infer<typeof GraphHistoryItemSchema>;
 
-export const creatorShotUpdateEndpoint = defineEndpoint({
-  method: "PATCH",
-  path: "/api/creator/projects/{id}/shots/{shotId}",
-  summary: "编辑分镜(标题/导演意图;画布双击分镜卡)",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid(), shotId: z.string() },
-  body: ShotUpdateSchema,
-  response: ShotSummarySchema,
-  successStatus: 200,
-  extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
-});
-
-
 export const creatorGraphHistoryEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/projects/{id}/graph/history",
@@ -475,15 +468,17 @@ export const CodexEntityInfoSchema = z.object({
 });
 export type CodexEntityInfo = z.infer<typeof CodexEntityInfoSchema>;
 
-/** 分镜画布数据:全量 Shot(懒迁移后)+ 实体轻表(@ 解析与上方资产卡) */
+/** 分镜画布数据:剧本(Shot)+ 画布板(第 2A 期,和剧本同一个版本号)+ 实体轻表(@ 解析与上方资产卡) */
 export const ShotDetailSchema: z.ZodType<ShotDetail> = z.object({
   revision: BaseRevisionSchema,
   shot: ShotT,
+  board: ShotBoard,
   entities: z.array(CodexEntityInfoSchema),
 });
 export type ShotDetail = {
   revision: number;
   shot: z.infer<typeof ShotT>;
+  board: z.infer<typeof ShotBoard>;
   entities: CodexEntityInfo[];
 };
 
@@ -498,6 +493,130 @@ export const creatorShotGetEndpoint = defineEndpoint({
   response: ShotDetailSchema,
   successStatus: 200,
   extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
+});
+
+// ---------- 分镜自动保存与恢复点(ADR-080) ----------
+
+/** 一批里的操作个数上限(网页停手约 1 秒发一批,正常远小于这个数) */
+export const MAX_SHOT_OPS_PER_BATCH = 500;
+
+/**
+ * 分镜保存:一批带旧值的操作;batchId 由网页生成,回包丢了重发同一批时服务端直接返回上一次的结果。
+ * 这里只描述外形(文档用);每个操作的确切形状是 @actiwave/canvas-model 的 ShotOp,服务端按它逐个校验。
+ */
+export const ShotOpsInputSchema = z
+  .object({
+    batchId: z.uuid(),
+    ops: z.array(z.record(z.string(), z.unknown()).describe("一个操作(set / insert / delete / move),形状见 @actiwave/canvas-model 的 ShotOp")).min(1).max(MAX_SHOT_OPS_PER_BATCH),
+  })
+  .strict();
+export type ShotOpsInput = { batchId: string; ops: ShotOp[] };
+
+/** 一个操作的结局(文档用的外形;类型是 canvas-model 的 OpOutcome) */
+const OpOutcomeDocSchema = z.object({
+  status: z.enum(["applied", "conflict", "rejected"]),
+  /** conflict:现在的值(缺省 = 现在没有这个字段) */
+  current: z.unknown().optional(),
+  /** rejected:哪条规则 */
+  rule: z.string().optional(),
+  message: z.string().optional(),
+});
+
+/**
+ * 保存结果:outcomes 与 ops 一一对应(应用了 / 冲突带上现在的值 / 被拒绝带上规则);
+ * revision、shot 与 board 是现在库里的最新内容(剧本和画布板),网页以它为基线,把还没发出的操作在上面重放。
+ * replayed = 这一批之前已经存过,这次是重发。
+ */
+export const ShotOpsResultSchema = z.object({
+  batchId: z.uuid(),
+  replayed: z.boolean(),
+  revision: BaseRevisionSchema,
+  shot: ShotT,
+  board: ShotBoard,
+  outcomes: z.array(OpOutcomeDocSchema),
+});
+export type ShotOpsResult = {
+  batchId: string;
+  replayed: boolean;
+  revision: number;
+  shot: z.infer<typeof ShotT>;
+  board: z.infer<typeof ShotBoard>;
+  outcomes: OpOutcome[];
+};
+
+export const creatorShotOpsEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/ops",
+  summary: "分镜保存:在最新内容上按顺序重放一批带旧值的操作(同一字段两边都改了才算冲突;批次号防重复)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  body: ShotOpsInputSchema,
+  response: ShotOpsResultSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或分镜不存在(或不属于你)", 422: "库里的分镜内容读不过校验,没有做任何改动" },
+});
+
+export const RESTORE_POINT_REASON_VALUES = ["idle", "assistant", "import", "restore"] as const;
+export type RestorePointReason = (typeof RESTORE_POINT_REASON_VALUES)[number];
+
+/** 恢复点列表的一项:每段编辑开始前留的整镜内容(保留 30 天) */
+export const RestorePointSummarySchema = z.object({
+  id: z.uuid(),
+  createdAt: z.string(),
+  /** idle = 隔了 30 分钟以上的第一次改动之前;assistant = AI 小秘书改之前;import = 导入剧本之前;restore = 恢复到别的恢复点之前 */
+  reason: z.enum(RESTORE_POINT_REASON_VALUES),
+  /** 留下时分镜的版本号 */
+  revision: z.number().int(),
+  title: z.string().nullable(),
+  beats: z.number().int(),
+  lines: z.number().int(),
+});
+export type RestorePointSummary = z.infer<typeof RestorePointSummarySchema>;
+
+export const RestorePointListSchema = z.object({ items: z.array(RestorePointSummarySchema) });
+export type RestorePointList = z.infer<typeof RestorePointListSchema>;
+
+export const RestorePointDetailSchema = RestorePointSummarySchema.extend({ shot: ShotT, board: ShotBoard });
+export type RestorePointDetail = RestorePointSummary & { shot: z.infer<typeof ShotT>; board: z.infer<typeof ShotBoard> };
+
+export const ShotRestoreResultSchema = z.object({ revision: BaseRevisionSchema, shot: ShotT, board: ShotBoard });
+export type ShotRestoreResult = { revision: number; shot: z.infer<typeof ShotT>; board: z.infer<typeof ShotBoard> };
+
+export const creatorShotRestorePointsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points",
+  summary: "分镜恢复点列表(保留期 30 天内,新的在前)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string() },
+  response: RestorePointListSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品不存在(或不属于你)" },
+});
+
+export const creatorShotRestorePointEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points/{pointId}",
+  summary: "预览一个恢复点的整镜内容",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), pointId: z.uuid() },
+  response: RestorePointDetailSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品或恢复点不存在(或已过保留期)" },
+});
+
+export const creatorShotRestoreEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/shots/{slug}/restore-points/{pointId}/restore",
+  summary: "把分镜恢复到这个恢复点(恢复之前先给现在的内容留一个恢复点;版本号接着往上涨)",
+  tag: "创作端",
+  auth: true,
+  params: { id: z.uuid(), slug: z.string(), pointId: z.uuid() },
+  response: ShotRestoreResultSchema,
+  successStatus: 200,
+  extraErrors: { 404: "作品、分镜或恢复点不存在(或已过保留期)" },
 });
 
 export const CodexEntityCreateSchema = z.object({
@@ -526,8 +645,6 @@ export const CodexEntityUpdateSchema = z
   });
 export type CodexEntityUpdateInput = z.infer<typeof CodexEntityUpdateSchema>;
 
-/** 拍级视频 prompt 生成(ADR-026):template=确定性组装秒回;ai=skill 双提示词(30~90s)。
- *  无副作用——结果由前端写进画布草稿,随保存落库(Beat.videoprompt 快照)。 */
 /** 实体类型 → 卡简介扩写 skill key(server skills.ts 同名映射的共享副本;custom 共用 item 的) */
 export const PROFILE_EXPAND_SKILL_OF_TYPE: Record<(typeof CODEX_ENTITY_TYPE_VALUES)[number], string> = {
   character: "codex.entity.character.profile.expand",
@@ -536,39 +653,92 @@ export const PROFILE_EXPAND_SKILL_OF_TYPE: Record<(typeof CODEX_ENTITY_TYPE_VALU
   custom: "codex.entity.item.profile.expand",
 };
 
-export const beatVideoPromptGenerateEndpoint = defineEndpoint({
+/**
+ * AI 写提示词(修订 ADR-026,分镜改版第 2B 期):服务端读这一版的剧本、画布板和作品设置,用写提示词的 skill 写好后
+ * 直接作为一个操作写入(视频提示词写到拍上,画面提示词写到 AI 图片节点上),连同指纹(sourceHash)。
+ * 创作者在等待的 30~90 秒里关掉页面,结果也不会丢。writeId 由页面生成,「停止」按它取消,取消了就不写入。
+ */
+export const PromptWriteTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("beat"), beatId: z.string().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal("node"), nodeId: z.string().min(1).max(200) }).strict(),
+]);
+export type PromptWriteTarget = z.infer<typeof PromptWriteTargetSchema>;
+
+export const PromptWriteInputSchema = z
+  .object({
+    writeId: z.uuid(),
+    target: PromptWriteTargetSchema,
+    /** write = 按剧本写(或重写);polish = 在现在存着的那段上润色 */
+    mode: z.enum(["write", "polish"]),
+    /** 这次用哪个文本模型(要在 GET /api/creator/text-models 的列表里);缺省 = 作品的写提示词模型,再缺省 = skill 路由上的 */
+    modelId: z.uuid().optional(),
+  })
+  .strict();
+export type PromptWriteInput = z.infer<typeof PromptWriteInputSchema>;
+
+/**
+ * applied = 写入了:op 是写入的那个操作(页面放进撤销栈,撤销就是它的逆操作),revision 是写入后的版本号;
+ * conflict = 写的时候这段提示词被别处改了,没有写入,text 是 AI 写出的文字;
+ * cancelled = 被「停止」了,没有写入;gone = 拍或节点已经不在了。
+ */
+export const PromptWriteResultSchema = z.object({
+  status: z.enum(["applied", "conflict", "cancelled", "gone"]),
+  op: z.record(z.string(), z.unknown()).optional().describe("applied:写入的操作,形状见 @actiwave/canvas-model 的 ShotOp"),
+  revision: BaseRevisionSchema.optional(),
+  text: z.string().optional(),
+  warnings: z.array(z.string()),
+});
+export type PromptWriteResult =
+  | { status: "applied"; op: ShotOp; revision: number; text: string; warnings: string[] }
+  | { status: "conflict"; text: string; warnings: string[] }
+  | { status: "cancelled" | "gone"; warnings: string[] };
+
+export const creatorPromptWriteEndpoint = defineEndpoint({
   method: "POST",
-  path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/videoprompt/generate",
-  summary: "拍级视频 prompt 生成(8 列+画风+实体锚 → 分镜/运动双提示词)",
+  path: "/api/creator/projects/{id}/shots/{slug}/prompt-write",
+  summary: "AI 写提示词:写好后由服务端作为一个操作写入(视频提示词或 AI 图片节点的画面提示词)",
   tag: "创作端",
   auth: true,
-  params: { id: z.uuid(), slug: z.string(), beatId: z.string() },
-  query: z.object({ beatIndex: z.coerce.number().int().min(0).optional() }),
-  body: z.object({ mode: z.enum(["template", "ai"]) }),
-  response: z.object({
-    shotPrompt: z.string(),
-    motionPrompt: z.string(),
-    warnings: z.array(z.string()),
-    durationMs: z.number().int().positive(),
-  }),
+  params: { id: z.uuid(), slug: z.string() },
+  body: PromptWriteInputSchema,
+  response: PromptWriteResultSchema,
   successStatus: 200,
-  extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
+  extraErrors: {
+    400: "这个模型不能选;节点不是 AI 图片节点;没有归属的节点只能润色自己写的;润色时没有自己写的内容",
+    404: "作品或分镜不存在(或不属于你)",
+  },
 });
 
-/** 拍级 videoprompt 落库:只写该拍 videoprompt 单字段(不改 beats 其它列),AI 生成结果即刻持久化,
- *  不再依赖用户记得点顶栏「保存」(画布草稿随页面关闭即丢)。null=清除快照。 */
-export const beatVideopromptSetEndpoint = defineEndpoint({
-  method: "PUT",
-  path: "/api/creator/projects/{id}/shots/{slug}/beats/{beatId}/videoprompt",
-  summary: "写/清该拍视频 prompt 快照(单字段落库;与画布整体保存不冲突)",
+export const creatorPromptWriteCancelEndpoint = defineEndpoint({
+  method: "POST",
+  path: "/api/creator/projects/{id}/prompt-writes/{writeId}/cancel",
+  summary: "停止一次 AI 写提示词(还没写入的不再写入)",
   tag: "创作端",
   auth: true,
-  params: { id: z.uuid(), slug: z.string(), beatId: z.string() },
-  query: z.object({ beatIndex: z.coerce.number().int().min(0).optional() }),
-  body: z.object({ videoprompt: BeatVideoPrompt.nullable(), baseRevision: BaseRevisionSchema }),
-  response: z.object({ ok: z.boolean(), revision: BaseRevisionSchema }),
+  params: { id: z.uuid(), writeId: z.uuid() },
+  response: z.object({ cancelled: z.boolean() }),
   successStatus: 200,
-  extraErrors: { 404: "作品/分镜/拍不存在(或不属于你);旧拍缺 id 时先保存一次分镜" },
+});
+
+/** 写提示词可选的文本模型:后台开了「创作者可选」的启用中的文本模型;estimateMilli = 写一次大约多少钱(按常见用量估) */
+export const TextModelOptionSchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  note: z.string().nullable(),
+  estimateMilli: z.number().int().nullable(),
+  /** 写提示词的 skill 路由指向的就是它(作品没选时用的) */
+  isDefault: z.boolean(),
+});
+export type TextModelOption = z.infer<typeof TextModelOptionSchema>;
+
+export const creatorTextModelsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/text-models",
+  summary: "写提示词可选的文本模型(后台开了「创作者可选」的)",
+  tag: "创作端",
+  auth: true,
+  response: z.object({ items: z.array(TextModelOptionSchema) }),
+  successStatus: 200,
 });
 
 export const creatorCodexListEndpoint = defineEndpoint({
@@ -931,6 +1101,10 @@ export const castSaveEndpoint = defineEndpoint({ method: 'POST', path: '/api/cre
 export const migrateContentEndpoint = defineEndpoint({ method: 'POST', path: '/api/creator/projects/{id}/migrate-content', params: { id: z.uuid() }, tag: '创作端', auth: true, summary: '显式迁移旧内容(读取不回写)', response: z.object({ ok: z.boolean() }), successStatus: 200 });
 export const creatorEndpoints: EndpointDef[] = [
   creatorProjectOverviewEndpoint,
+  creatorShotOpsEndpoint,
+  creatorShotRestorePointsEndpoint,
+  creatorShotRestorePointEndpoint,
+  creatorShotRestoreEndpoint,
   castSaveEndpoint,
   migrateContentEndpoint,
   creatorProjectListEndpoint,
@@ -941,7 +1115,6 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectLayoutSaveEndpoint,
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
-  creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,
@@ -951,8 +1124,9 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   creatorCodexAnchorSetEndpoint,
-  beatVideoPromptGenerateEndpoint,
-  beatVideopromptSetEndpoint,
+  creatorPromptWriteEndpoint,
+  creatorPromptWriteCancelEndpoint,
+  creatorTextModelsEndpoint,
   creatorProjectUpdateEndpoint,
   creatorProjectDeleteEndpoint,
   creatorStorylinesEndpoint,

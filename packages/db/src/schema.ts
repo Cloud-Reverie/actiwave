@@ -101,11 +101,27 @@ export const serviceHeartbeats = pgTable(
     instance: text("instance").notNull(),
     host: jsonb("host").notNull(),
     proc: jsonb("proc").notNull(),
+    /**
+     * 启动状态(内容迁移的开放闸门):starting 启动中 / waiting 等待开放 / open 已开放。
+     * 心跳在启动的最前面就开始跳;切换脚本按「这次启动之后写的、状态是 waiting」确认 agent 和导出服务起来了。旧版本不写,为 null
+     */
+    state: text("state"),
     seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("service_heartbeats_app_instance").on(t.app, t.instance)],
 );
+
+/**
+ * 一次性内容迁移的完成记录(ADR-079)。表名和每一行的含义随服务器上部署脚本的那次重装定下,之后不改:
+ * 一行 = 一次已经提交的内容迁移(id 是迁移的名字);opened_at = 新版本确认正常之后写下的开放标记,写之前 server 只答健康检查、
+ * agent 和导出服务不领任务。装在服务器上的部署脚本自带的兜底检查只问「这张表在不在、有没有行」。
+ */
+export const contentMigrations = pgTable("content_migrations", {
+  id: text("id").primaryKey(),
+  completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+  openedAt: timestamp("opened_at", { withTimezone: true }),
+});
 
 export const users = pgTable("users", {
   id: id(),
@@ -214,6 +230,11 @@ export const cProjects = pgTable("c_projects", {
    * null = 只有中文原文,存量零迁移
    */
   languages: jsonb("languages"),
+  /**
+   * 作品生成默认(分镜改版第 2B 期):@actiwave/api ProjectGenDefaults { videoModelId?, resolution?, promptModelId? },
+   * 一部作品定一次;拍上单独选的(画布板 beats[].gen)优先,都没定时用后台路由。读写经 readGenDefaults。
+   */
+  genDefaults: jsonb("gen_defaults").notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -312,7 +333,11 @@ export const cStoryboardMaps = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.storylineSlug] })],
 );
 
-/** 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源) */
+/**
+ * 分镜场景:一行一条;doc = Shot(beats 时间轴,事实源)。
+ * 存内容的列在库里叫 content(分镜改版首批上线的内容迁移把原来的 doc 列改名):上线前的旧代码每条读写分镜的语句都带着 doc,
+ * 被放到转过的库上时只会被数据库拒绝,不会把读不过的分镜显示成空拍再存回去。只靠 SQL 迁移建的空库由 0044 改名。
+ */
 export const cShots = pgTable(
   "c_shots",
   {
@@ -323,11 +348,65 @@ export const cShots = pgTable(
       .references(() => cProjects.id, { onDelete: "cascade" }),
     slug: text("slug").notNull(),
     title: text("title"),
-    doc: jsonb("doc").notNull(),
+    doc: jsonb("content").notNull(),
+    /**
+     * 画布板(第 2A 期,@actiwave/dsl 的 ShotBoard):首帧、尾帧、参考图的连线,图片节点,拍级生成设置。
+     * 和剧本(content)同一个版本号、一起保存;不进发布包。带默认值,旧服务写入时不用管它。
+     */
+    board: jsonb("board").notNull().default(sql`'{"nodes":[],"beats":[]}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("c_shots_project_slug").on(t.projectId, t.slug)],
+);
+
+/**
+ * 分镜保存批次(ADR-080):网页的自动保存每一批带一个批次号,回包丢了重发时认出是同一批,直接返回上一次的结果。
+ * 只留最近一天的;写入时顺手清掉同一分镜更早的。outcomes = 当时每个操作的结局。
+ */
+export const cShotOpBatches = pgTable(
+  "c_shot_op_batches",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id").notNull(),
+    shotSlug: text("shot_slug").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    outcomes: jsonb("outcomes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.batchId] }),
+    index("c_shot_op_batches_shot_time").on(t.projectId, t.shotSlug, t.createdAt),
+  ],
+);
+
+/**
+ * 分镜恢复点(ADR-080):每段编辑开始前留一份整镜内容,保留 30 天。
+ * 按分镜的 slug 认,不挂在分镜行上:导入剧本整批替换分镜时,导入前留的恢复点不跟着旧分镜删掉。
+ * reason:idle = 距离上一次改动超过 30 分钟后的第一次改动;assistant = AI 小秘书应用或撤销之前;
+ * import = 导入剧本之前;restore = 恢复到某个恢复点之前。
+ * 以后每次改分镜内容的形状,还在保留期内的恢复点和分镜用同一个转换函数一起转(内容迁移「要转的存放处」)。
+ */
+export const cShotRestorePoints = pgTable(
+  "c_shot_restore_points",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => cProjects.id, { onDelete: "cascade" }),
+    shotSlug: text("shot_slug").notNull(),
+    /** 留下时分镜的版本号 */
+    revision: integer("revision").notNull(),
+    content: jsonb("content").notNull(),
+    /** 留下时的画布板(第 2A 期起;之前留的按空画布板算) */
+    board: jsonb("board").notNull().default(sql`'{"nodes":[],"beats":[]}'::jsonb`),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("c_shot_restore_points_shot_time").on(t.projectId, t.shotSlug, t.createdAt)],
 );
 
 /** 资产库目录(ADR-025):项目内树,顶层=项目根(parentId null);kind=system 的 AI 子树由
@@ -394,14 +473,20 @@ export const cAssets = pgTable(
   ],
 );
 
+/**
+ * 源快照的格式版本:第 2 版起每拍、每句台词都有固定 id,分镜按严格结构存,每镜带画布板已连线的部分(ADR-079、ADR-080;
+ * 首批上线的内容迁移把旧快照一次转完,读取只认当前版)
+ */
+export const PUBLICATION_SOURCE_FORMAT = 2 as const;
 export interface PublicationSource {
-  formatVersion: 1;
+  formatVersion: typeof PUBLICATION_SOURCE_FORMAT;
   /** titleImageAssetId:标题图(ADR-073 起写入);theme:作品主题(ADR-061 补充六起写入;更早的快照没有,改编出的作品没有主题);codexLabels:图鉴名称(ADR-063 C3 起写入);chapters:章节(ADR-064 起写入);languages:语言设置(ADR-074 起写入) */
   project: { title: string; synopsis: string | null; premise: string; stylePrompt: string; variables: unknown; selection: unknown; coverAssetId: string | null; titleImageAssetId?: string | null; theme?: unknown; codexLabels?: unknown; chapters?: unknown; languages?: unknown };
   /** 译文(ADR-074 起写入;没有译文的作品不写) */
   localizations?: PublicationLocalization[];
   codex: Array<{ slug: string; type: 'character' | 'scene' | 'item' | 'custom'; name: string; doc: unknown; revision: number }>;
-  shots: Array<{ slug: string; title: string | null; doc: unknown; revision: number }>;
+  /** board:画布板已连线的部分(第 2 版起;引用的图在 assets/files 里,只供改编复制,不进发布包) */
+  shots: Array<{ slug: string; title: string | null; doc: unknown; board: unknown; revision: number }>;
   /** backdrop:画卷背景(ADR-063 C9 起写入) */
   storylines: Array<{ slug: string; title: string; doc: unknown; version: number; backdrop?: StorylineBackdropRef }>;
   assets: Array<{ id: string; kind: 'image' | 'video' | 'audio' | 'other'; source: 'ai' | 'upload'; displayName: string | null; backend: string; provenance: unknown }>;
@@ -540,11 +625,31 @@ export const cLlmModels = pgTable(
     pricePerCallMilli: integer("price_per_call_milli"),
     priceVideo6Milli: integer("price_video_6_milli"),
     priceVideo10Milli: integer("price_video_10_milli"),
+    /** 视频按分辨率计价(ADR-078):按秒或按百万 token;配了它就不再看 6/10 秒两档价 */
+    videoPricing: jsonb("video_pricing").$type<VideoPricing>(),
+    /**
+     * 创作者写提示词时可选(分镜改版第 2B 期,只对文本模型):开了才进 GET /api/creator/text-models。
+     * 启用的文本模型很多、各个 skill 都在用,不是每个都适合写提示词,所以要单独开。
+     */
+    creatorSelectable: boolean("creator_selectable").notNull().default(false),
+    /** 创作者选模型时看到的一句特点(可空) */
+    creatorNote: text("creator_note"),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("c_llm_models_unique").on(t.providerId, t.model)],
 );
+
+/**
+ * 视频按分辨率计价(ADR-078)。rates 的键是分辨率档(按模型能力表写法,比对时不分大小写),值是毫元:
+ * - second:每秒单价(如 MiniMax H3 768P 500 = 0.5 元/秒);
+ * - mtoken:每百万 token 单价(如 Seedance 2.5 720p 49000 = 49 元/百万 token),预占按
+ *   时长 × 宽 × 高 × 24 帧 ÷ 1024 估算,结算用渠道回报的 usage.completion_tokens。
+ */
+export interface VideoPricing {
+  unit: "second" | "mtoken";
+  rates: Record<string, number>;
+}
 
 /** 冻结的执行上下文不含密钥;已有任务允许通过 providerId 读取轮换后的凭据。 */
 export interface GenerationContext {
@@ -558,6 +663,7 @@ export interface GenerationContext {
   priceCompletionMilli?: number | null;
   priceVideo6Milli?: number | null;
   priceVideo10Milli?: number | null;
+  videoPricing?: VideoPricing | null;
 }
 export interface GenerationResult {
   sha256?: string;

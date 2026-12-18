@@ -12,11 +12,13 @@
 cd code
 pnpm install
 pnpm db:up                                   # Postgres 17 :5432，库/用户/密码均为 actiwave
-pnpm --filter @actiwave/server db:migrate    # 执行 packages/db/drizzle 下全部迁移
+pnpm build                                   # 迁移和 seed 读 server 的编译产物（dist/）
+pnpm --filter @actiwave/server db:migrate    # packages/db/drizzle 下全部 SQL 迁移，接着跑内容迁移并写开放标记（ADR-079）
 SEED_ADMIN_PASSWORD=admin12345 pnpm --filter @actiwave/server db:seed   # 角色 + 本地管理员 admin
-pnpm build
 pnpm dev                                     # 并行启动 server :3001、web :3002、agent、builder（本地模式）及各库包 watch
 ```
+
+接口除健康检查外都回 503、错误码 `upgrading`，agent 日志写着「等内容迁移开放后再领任务」：库里有内容迁移没跑或者还没开放（比如只跑了 SQL 迁移，或者换到了新分支），再跑一次 `db:migrate` 即可，server 和 agent 不用重启（ADR-079）。
 
 `apps/server/.env` 可放本地配置（参考 `.env.example`）；agent 开发时也读取这个文件。未配置时开发默认值可直接运行：数据库 `postgres://actiwave:actiwave@localhost:5432/actiwave`，存储目录为仓库根的 `var/storage`。
 

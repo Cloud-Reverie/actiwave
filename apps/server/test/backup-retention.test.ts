@@ -30,3 +30,14 @@ it('保留份数配置非法时拒绝',()=>{
  expect(()=>retentionFromEnv({BACKUP_KEEP_DAILY:'abc'})).toThrow();
  expect(()=>retentionFromEnv({BACKUP_KEEP_DAILY:'0',BACKUP_KEEP_WEEKLY:'0',BACKUP_KEEP_PREDEPLOY:'0'})).toThrow();
 });
+it('内容迁移上线那次的部署前备份(launch)不参加轮换,也不占周代表(ADR-079)',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'backup-retain-launch-'));
+ try{
+  const put=async(id:string,kind:string,day:number)=>{await mkdir(join(root,'snapshots',id),{recursive:true});await writeFile(join(root,'snapshots',id,'manifest.json'),JSON.stringify({id,snapshotAt:new Date(Date.UTC(2026,11,20-day)).toISOString(),kind}));};
+  await put('launch-old','launch',30);
+  for(let day=0;day<10;day++)await put(`day-${day}`,'daily',day);
+  for(let day=0;day<3;day++)await put(`deploy-${day}`,'predeploy',day);
+  await retainBackups(root,retentionFromEnv({BACKUP_KEEP_DAILY:'2',BACKUP_KEEP_WEEKLY:'1',BACKUP_KEEP_PREDEPLOY:'1'}));
+  expect((await readdir(join(root,'snapshots'))).sort()).toEqual(['day-0','day-1','deploy-0','launch-old']);
+ }finally{await rm(root,{recursive:true,force:true});}
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beatKey, chooseFrame, latestByBeat, type BeatAssetRow } from "./frame-wall";
+import { beatKey, chooseFrame, latestByBeat, latestRoundByNode, type BeatAssetRow } from "./frame-wall";
 
 /** 当前首帧规则(整改计划 3.3) */
 let seq = 0;
@@ -75,5 +75,24 @@ describe("latestByBeat", () => {
     expect(hit.round.map((r) => r.id).sort()).toEqual([a.id, b.id].sort());
     expect(hit.chosenFrame).toBe(old);
     expect(hit.video).toBe(video);
+  });
+});
+
+describe("latestRoundByNode", () => {
+  const img = (min: number, nodeId: string, round: string, candidate?: number, shotId = "s1"): BeatAssetRow => ({
+    id: `n${++seq}`, kind: "image", status: "ready", createdAt: at(min), adopted: false, meta: null,
+    provenance: { shotId, nodeId, batchKey: round, ...(candidate ? { candidate, candidates: 2 } : {}) },
+  });
+
+  it("每个节点只取最新一轮,按候选编号排;分镜不同的同名节点分开", () => {
+    const old = img(1, "n1", "r1");
+    const b2 = img(3, "n1", "r2", 2);
+    const b1 = img(3, "n1", "r2", 1);
+    const other = img(2, "n1", "r9", undefined, "s2");
+    const video: BeatAssetRow = { id: "v", kind: "video", status: "ready", createdAt: at(4), provenance: { shotId: "s1", nodeId: "n1" } };
+    const out = latestRoundByNode(newestFirst([old, b2, b1, other, video]));
+    expect(out.get(beatKey("s1", "n1"))).toEqual([b1, b2]);
+    expect(out.get(beatKey("s2", "n1"))).toEqual([other]);
+    expect(out.size).toBe(2);
   });
 });

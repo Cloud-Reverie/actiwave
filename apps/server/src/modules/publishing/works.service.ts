@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Project, readLanguages, remapL10nKey, validateProject } from '@actiwave/dsl';
-import { newId, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
+import { readLanguages, remapL10nKey } from '@actiwave/dsl';
+import { newId, PUBLICATION_SOURCE_FORMAT, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
@@ -13,7 +13,7 @@ import type { FileManifestEntry } from '@actiwave/db';
 import { normalizeCodexLabels, type PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
-import { remixIdentifiers } from './remix-source';
+import { checkRemixSource, remixIdentifiers } from './remix-source';
 
 /** 改编带上原作主题:引用预设原样保留;自有主题复制成改编作品自己的一份(新 id,ADR-061 补充六) */
 function remixTheme(raw: unknown): ThemeSpec | null {
@@ -139,26 +139,14 @@ export class WorksService {
       if (sourceVersion > src.publishedVersion) throw new NotFoundException('指定源版本不存在');
       const [version] = await tx.select().from(cProjectVersions).where(and(eq(cProjectVersions.projectId, workId), eq(cProjectVersions.version, sourceVersion)));
       const source = version?.sourceSnapshot;
-      if (!source || source.formatVersion !== 1 || !version.fileManifest) throw new ConflictException('该版本没有可编辑源快照,作者重新发布后可改编');
+      if (!source || source.formatVersion !== PUBLICATION_SOURCE_FORMAT || !version.fileManifest) throw new ConflictException('该版本没有可编辑源快照,作者重新发布后可改编');
       const [author] = await tx.select({ nickname: users.nickname }).from(users).where(eq(users.id, src.ownerId));
       const assets = new Map(source.assets.map(a => [a.id, newId()]));
       const transform = remixIdentifiers(source, assets), projectId = newId();
-      const checkReferences = (value: unknown) => {
-        if (Array.isArray(value)) value.forEach(checkReferences);
-        else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
-          if ((key === 'assetId' || key === 'coverAssetId' || key === 'titleImageAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) throw new ConflictException('源快照含未绑定资产');
-          checkReferences(v);
-        }
-      };
-      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => checkReferences(s.doc)); source.storylines.forEach(l => checkReferences(l.backdrop));
-      const project = transform.rewrite(source.project);
-      const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
-        style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
-        codex: source.codex.map(c => transform.rewrite(c.doc)), shots: source.shots.map(s => transform.rewrite(s.doc)),
-        storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })),
-        ...(project.chapters ? { chapters: project.chapters } : {}) });
-      const issues = validateProject(checked);
-      if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
+      // 引用、每镜连画布板、整部作品的检查(内容迁移对转换后的快照跑同一个检查)
+      const check = checkRemixSource(source, assets, transform);
+      if (!check.ok) throw new ConflictException(check.reason);
+      const { shots, project, checked } = check;
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
         coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
@@ -185,7 +173,7 @@ export class WorksService {
         }
       }
       for (const card of source.codex) await tx.insert(cCodexEntities).values({ projectId, slug: transform.idOf(card.slug), type: card.type, name: card.name, doc: transform.rewrite(card.doc) });
-      for (const shot of source.shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: transform.rewrite(shot.doc) });
+      for (const shot of shots) await tx.insert(cShots).values({ projectId, slug: transform.idOf(shot.slug), title: shot.title, doc: shot.shot, board: shot.board });
       const braced = (text: string) => text.replace(/@\{([^{}\n]+)\}/g, (_m, token: string) => `@{${transform.idOf(token)}}`);
       const localized = (source.localizations ?? []).flatMap(l => {
         const key = remapL10nKey(l.key, transform.idOf, a => assets.get(a) ?? a);

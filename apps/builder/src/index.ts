@@ -13,7 +13,8 @@ import { collectHost, collectProc } from "./heartbeat";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createDb } from "@actiwave/db/node";
-import { createQueue } from "@actiwave/queue";
+import { createQueue, exportDesktopAppJob } from "@actiwave/queue";
+import { describeContentGate, waitForContentGate, type ServiceStartState } from "@actiwave/db/content-gate";
 import { createStorage } from "@actiwave/storage";
 import { registerExportDesktopApp } from "./jobs/export-desktop-app";
 import { runRemoteLoop } from "./remote";
@@ -77,22 +78,46 @@ if (remoteUrl) {
   const db = createDb(connectionString, 5); // 小池:worker 逐条消费
   const queue = createQueue(connectionString);
 
-  await queue.start();
-  await registerExportDesktopApp({ db, queue, storage });
-  log.info(`本地模式 · workers 就绪:export.macos-app(Mac / Windows)· storage=${storage.name}`);
-
-  // 监控心跳(ADR-036):本地模式直接写心跳表,形状与远程 ping 相同;容器里 hostname 固定为 builder
+  // 监控心跳(ADR-036):本地模式直接写心跳表,形状与远程 ping 相同;容器里 hostname 固定为 builder。
+  // 启动状态(ADR-079):一起来就跳 starting,队列起好、等内容迁移开放时 waiting,开放后 open,状态一变立即补跳
+  let state: ServiceStartState = "starting";
   const beat = async () => {
-    const values = { app: "builder", instance: hostname(), host: await collectHost(), proc: collectProc() };
+    const values = { app: "builder", instance: hostname(), host: await collectHost(), proc: collectProc(), state };
     await db.insert(serviceHeartbeats).values(values).onConflictDoUpdate({
       target: [serviceHeartbeats.app, serviceHeartbeats.instance],
-      set: { host: values.host, proc: values.proc, seenAt: new Date(), updatedAt: new Date() },
+      set: { host: values.host, proc: values.proc, state: values.state, seenAt: new Date(), updatedAt: new Date() },
     });
+  };
+  const setState = async (next: ServiceStartState) => {
+    state = next;
+    await beat().catch(() => undefined);
   };
   void beat().catch(() => undefined);
   const beatTimer = setInterval(() => void beat().catch(() => undefined), 30_000);
 
+  await queue.start();
+  // v10:未声明的队列 send/消费都不生效;声明在开放之前做,处理函数等开放后再挂
+  await queue.ensure(exportDesktopAppJob);
   let stopping = false;
+  // 内容迁移闸门(ADR-079):开放之前不领导出任务,心跳写「等待开放」
+  void (async () => {
+    const opened = await waitForContentGate(db.$client, {
+      onWaiting: async (gate) => {
+        log.warn(`等内容迁移开放后再领导出任务:${describeContentGate(gate)}`);
+        await setState("waiting");
+      },
+      onError: (err) => log.warn("查内容迁移闸门失败(下一秒再查)", { err: err instanceof Error ? err.message : String(err) }),
+      stopped: () => stopping,
+    });
+    if (!opened || stopping) return;
+    await setState("open");
+    await registerExportDesktopApp({ db, queue, storage });
+    log.info(`本地模式 · workers 就绪:export.macos-app(Mac / Windows)· storage=${storage.name}`);
+  })().catch((err) => {
+    log.error("挂导出处理函数失败,退出", { err: err instanceof Error ? err.message : String(err) });
+    process.exit(1);
+  });
+
   async function shutdown(signal: string): Promise<void> {
     if (stopping) return;
     stopping = true;

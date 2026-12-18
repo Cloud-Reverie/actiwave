@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# 上线切换脚本测试用的 curl 替身:按替身 docker 记的容器状态回答本机的几个地址(见同目录的 docker)。
+set -uo pipefail
+S=${STUB_STATE:?}
+url="" out=""
+while (($#)); do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -H|-m|-K|--data-urlencode) shift 2 ;;
+    http://*|https://*) url=$1; shift ;;
+    *) shift ;;
+  esac
+done
+echo "curl $url" >>"$S/curl.log"
+running() { local l; l=$(cat "$S/containers/$1" 2>/dev/null) || return 1; read -r _ i r <<<"$l"; [[ "$r" == true ]] && echo "$i"; }
+db() { STUB_STATE=$S docker exec pgcid psql -X -q -At -v ON_ERROR_STOP=1 -d "$STUB_DB" -c "$1"; }
+opened() {
+  [[ "$(db "select case when to_regclass('public.content_migrations') is null then 'f'
+    when exists (select 1 from content_migrations where opened_at is null) then 'f'
+    when exists (select 1 from content_migrations) then 't' else 'f' end")" == t ]]
+}
+emit() { if [[ -n "$out" ]]; then printf '%s' "$1" >"$out"; else printf '%s' "$1"; fi; }
+case "$url" in
+  http://127.0.0.1:3001/api/health*|http://127.0.0.1/api/health*)
+    img=$(running server) || exit 7
+    if [[ "$img" == *new* ]]; then
+      [[ -e "$S/fail/server-unhealthy" ]] && exit 22
+      if opened; then
+        # 新版本的服务轮询看到开放标记
+        for svc in agent builder; do
+          w=$(running "$svc") && [[ "$w" == *new* ]] && db "update service_heartbeats set state = 'open', seen_at = clock_timestamp() where app = '$svc'" >/dev/null
+        done
+        emit '{"ok":true,"service":"actiwave-server","opened":true}'
+      else
+        emit '{"ok":true,"service":"actiwave-server","opened":false}'
+      fi
+    else
+      emit '{"ok":true,"service":"actiwave-server"}'
+    fi ;;
+  http://127.0.0.1/privacy) running web >/dev/null || exit 7; emit '<html></html>' ;;
+  http://127.0.0.1/api/works*)
+    img=$(running server) || exit 7
+    [[ -e "$S/fail/works" ]] && exit 22
+    if [[ "$img" == *new* ]] && ! opened; then exit 22; fi
+    emit '{"items":[],"nextCursor":null}' ;;
+  *) echo "curl 替身不认识:$url" >&2; exit 6 ;;
+esac

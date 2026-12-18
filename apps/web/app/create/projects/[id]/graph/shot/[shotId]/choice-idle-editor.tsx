@@ -2,7 +2,7 @@
 
 /**
  * 选择时的待机画面(ADR-063 C8):选择卡等待期间循环播放的片段。片段取本幕某一拍正在用的视频,
- * 或素材库里的视频;每段可以截一个区间,预览按区间循环。改动随选择卡「保存到画布」进草稿。
+ * 或素材库里的视频;每段可以截一个区间,预览按区间循环。改动是选择卡 idle 字段的一次操作,随分镜页自动保存。
  */
 import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";

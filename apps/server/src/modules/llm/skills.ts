@@ -173,6 +173,24 @@ function makeProfileExpandSkills(): Record<string, SkillDef> {
   };
 }
 
+/** 写提示词两个 skill 共用的变量兜底(首拍、没有 @、没配画风、不是结局镜、没有草稿都有占位文案) */
+function promptWriteVariables(input: Record<string, unknown>): Record<string, string> {
+  return {
+    intent: String(input.intent ?? "") || "(未填写,按画面内容理解本镜意图)",
+    tone: String(input.tone ?? "") || "(不是结局镜)",
+    scene: String(input.scene ?? ""),
+    lighting: String(input.lighting ?? "") || "(未填写,按画面内容与画风自行定夺)",
+    camera: String(input.camera ?? ""),
+    audio: String(input.audio ?? "") || "(无对白与音效)",
+    duration: String(input.duration ?? ""),
+    style: String(input.style ?? "") || "(未配置项目画风,按题材选择统一的影视化画风)",
+    entities: String(input.entities ?? "") || "(本拍无 @ 引用实体)",
+    prevBeat: String(input.prevBeat ?? "") || "本镜首拍,无前一拍上下文",
+    limit: String(input.limit ?? "") || "2000",
+    draft: String(input.draft ?? "").trim() || "(没有,按上面的分镜信息写)",
+  };
+}
+
 /**
  * 图鉴与结局文字的起草 skill(ADR-063 C4)。上下文由 DraftsService 组装,产物经 zod 校验、服务端截断;
  * 只返回草稿,作者预览采纳后才写入。并入 SKILLS(拆出来只为好读)。
@@ -397,47 +415,41 @@ export const SKILLS: Record<string, SkillDef> = {
   // imageset 模板要求纯画面无人物,两头打架) ----------
   ...makeProfileExpandSkills(),
 
-  // ---------- 拍级视频 prompt 聚合(ADR-026) ----------
-  // 输入=assembleBeatVideoPrompt 的 segments + 实体摘要 + 前一拍上下文(调用方在 ProjectsService 组装);
-  // 输出 JSON {shotPrompt, motionPrompt},经 generateStructured 校验(字段名与 jsonFields 单源对齐)。
-  // 纪律三块拆进三段:背景=身份与任务;jsonFields=两个产物的结构要求;禁止=措辞纪律。
+  // ---------- 写提示词(修订 ADR-026,分镜改版第 2B 期) ----------
+  // 视频提示词和 AI 图片节点的画面提示词各一个 skill(以前一个 skill 同时出两段)。
+  // 输入由 @actiwave/canvas-model 的 promptWriteInputOf 组装(和「剧本已改」的指纹出自同一份内容),
+  // 调用方再补上字数上限、草稿(AI 润色时是创作者自己写的那段)和画面时刻(只有出图的有)。
+  // 输出就是要存下的提示词原文(text 格式)。作品选的写提示词的模型优先于这里的路由。
 
   "shot.beat.videoprompt": {
     key: "shot.beat.videoprompt",
-    summary: "分镜拍级视频 prompt:8 列+画风+实体锚 → 分镜/运动双提示词(生成视频时锁人物/场景一致性)",
-    vars: ["intent", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat"],
-    systemBackground: "你是互动影游的视频生成 prompt 工程师,把结构化分镜信息改写为分镜与运动两个提示词。",
-    systemOutput: "",
-    jsonFields: [
-      {
-        name: "shotPrompt",
-        desc: "分镜提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。只描述一个单一完整的镜头画面;不写对白原文,不用书名号和引号。",
-      },
-      {
-        name: "motionPrompt",
-        desc: [
-          "视频运动提示词——结构化时间轴文档,依次包含以下小节:",
-          "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
-          "背景场景:场景与关键道具的空间关系。",
-          "参考图使用规则(固定样板,逐字保留):",
-          "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
-          "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
-          "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
-          "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
-          "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
-          "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
-          "结尾附「[视觉风格:…]」。",
-        ].join("\n"),
-      },
-    ],
+    summary: "拍的视频提示词:分镜信息 + 画风 + @ 到的设定 → 发给视频模型的原文(AI 写、重写、润色)",
+    vars: ["intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "limit", "draft"],
+    systemBackground: "你是互动影游的视频生成 prompt 工程师,把结构化分镜信息写成发给视频模型的提示词。",
+    systemOutput: [
+      "视频提示词——结构化时间轴文档,依次包含以下小节:",
+      "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
+      "背景场景:场景与关键道具的空间关系。",
+      "参考图使用规则(固定样板,逐字保留):",
+      "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
+      "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
+      "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
+      "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
+      "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
+      "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
+      "结尾附「[视觉风格:…]」。",
+      "创作者给了草稿时,在草稿的基础上润色:保留它的意图、镜头和措辞重点,补齐缺的小节,改正和分镜信息冲突的地方。",
+      "只输出提示词正文,不加标题、解释或 markdown 围栏;总字数不超过给定的上限。",
+    ].join("\n"),
     systemForbidden: [
-      "以肯定式描述为主(产物「禁止」小节除外)",
+      "以肯定式描述为主(「禁止」小节除外)",
       "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
       "对白原样保留,不改写",
-      "shotPrompt 不用「分层」「上下两部分」「立绘」「设定图」「示意图」「分镜板」这类词,它们会把画面引向带文字的图解版式(P-90)",
+      "导演意图和结局基调只用来把握情绪和节奏,不要把这类抽象的话原样写进提示词",
     ].join(";\n"),
     userTemplate: [
       "镜头意图:{{intent}}",
+      "结局基调:{{tone}}",
       "画面内容:{{scene}}",
       "景别与运镜:{{camera}}",
       "光影氛围:{{lighting}}",
@@ -447,21 +459,56 @@ export const SKILLS: Record<string, SkillDef> = {
       "出场角色实体摘要(参考图对应这些实体):",
       "{{entities}}",
       "前一拍:{{prevBeat}}",
+      "字数上限:{{limit}} 字",
+      "创作者的草稿:{{draft}}",
     ].join("\n"),
-    format: "json",
-    maxTokens: 12000, // M3 推理段计入 token + 两份长文档(实测 800 会在思考段截断,给足)
+    format: "text",
+    maxTokens: 12000, // M3 推理段计入 token + 长文档(实测 800 会在思考段截断,给足)
+    temperature: 0.7,
+    variables(input) {
+      return promptWriteVariables(input);
+    },
+  },
+
+  "shot.beat.imageprompt": {
+    key: "shot.beat.imageprompt",
+    summary: "AI 图片节点的画面提示词:分镜信息 + 画风 + @ 到的设定 → 一张定格画面的描述(首帧、尾帧;AI 写、重写、润色)",
+    vars: ["moment", "intent", "tone", "scene", "lighting", "camera", "audio", "duration", "style", "entities", "prevBeat", "limit", "draft"],
+    systemBackground: "你是互动影游的分镜画面 prompt 工程师,把结构化分镜信息写成出图模型用的画面提示词,画的是这一拍某一时刻的定格画面。",
+    systemOutput: [
+      "画面提示词——一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;以「[视觉风格:…]」一段收尾,带出画风;不用列表,不分段标签。",
+      "只描述一个单一完整的镜头画面,画的是给定的画面时刻(这一拍开始时或结束时);不写对白原文,不用书名号和引号。",
+      "创作者给了草稿时,在草稿的基础上润色:保留它的意图和构图,补齐缺的要素,改正和分镜信息冲突的地方。",
+      "只输出提示词正文,不加标题、解释或 markdown 围栏;总字数不超过给定的上限。",
+    ].join("\n"),
+    systemForbidden: [
+      "不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造",
+      "不用「分层」「上下两部分」「立绘」「设定图」「示意图」「分镜板」这类词,它们会把画面引向带文字的图解版式(P-90)",
+      "导演意图和结局基调只用来把握情绪,不要把这类抽象的话原样写进提示词",
+    ].join(";\n"),
+    userTemplate: [
+      "画面时刻:{{moment}}",
+      "镜头意图:{{intent}}",
+      "结局基调:{{tone}}",
+      "画面内容:{{scene}}",
+      "景别与运镜:{{camera}}",
+      "光影氛围:{{lighting}}",
+      "声音(只用来理解画面,不写进提示词):{{audio}}",
+      "这一拍时长:{{duration}} 秒",
+      "视觉风格:{{style}}",
+      "出场角色实体摘要(参考图对应这些实体):",
+      "{{entities}}",
+      "前一拍:{{prevBeat}}",
+      "字数上限:{{limit}} 字",
+      "创作者的草稿:{{draft}}",
+    ].join("\n"),
+    format: "text",
+    maxTokens: 8000,
     temperature: 0.7,
     variables(input) {
       return {
-        intent: String(input.intent ?? "") || "(未填写,按画面内容理解本镜意图)",
-        scene: String(input.scene ?? ""),
-        lighting: String(input.lighting ?? "") || "(未填写,按画面内容与画风自行定夺)",
-        camera: String(input.camera ?? ""),
-        audio: String(input.audio ?? "") || "(无对白与音效)",
-        duration: String(input.duration ?? ""),
-        style: String(input.style ?? "") || "(未配置项目画风,按题材选择统一的影视化画风)",
-        entities: String(input.entities ?? "") || "(本拍无 @ 引用实体)",
-        prevBeat: String(input.prevBeat ?? "") || "本镜首拍,无前一拍上下文",
+        ...promptWriteVariables(input),
+        moment: String(input.moment ?? "") || "这一拍开始时的画面",
       };
     },
   },

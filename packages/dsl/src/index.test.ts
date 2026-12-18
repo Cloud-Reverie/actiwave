@@ -84,7 +84,7 @@ function validProject(): ProjectT {
             shotSize: "中景",
             cameraMove: "推",
             lighting: "晨光斜照",
-            dialogue: [{ speaker: "主角", text: "这案子,接了。" }],
+            dialogue: [{ id: "line_t1", speaker: "主角", text: "这案子,接了。" }],
             sfx: "远处汽笛",
           },
           { id: "b_s1_2", durationMs: 2000, description: "@主角 沉思", shotSize: "特写", cameraMove: "固定" },
@@ -95,7 +95,7 @@ function validProject(): ProjectT {
         id: "s_end_good",
         title: "真相大白",
         intent: "好结局:晨光落地。",
-        beats: [{ id: "b_eg", durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ speaker: "旁白", text: "雾散了。" }], sfx: "" }],
+        beats: [{ id: "b_eg", durationMs: 3000, description: "@主角 推开事务所的门,晨光散尽雾气。", shotSize: "全景", cameraMove: "固定", lighting: "晨光", dialogue: [{ id: "line_t2", speaker: "旁白", text: "雾散了。" }], sfx: "" }],
         effects: [],
       },
       {
@@ -258,7 +258,7 @@ describe("dsl schema v1", () => {
   it("@ 引用不存在的实体 → 拒", () => {
     const p = validProject();
     p.shots[0]!.beats[0]!.description = "@ghost 现身,@主角 后退";
-    p.shots[0]!.beats[0]!.dialogue = [{ speaker: "旁白", text: "雾中传来 @ghost 的低语" }];
+    p.shots[0]!.beats[0]!.dialogue = [{ id: "line_g", speaker: "旁白", text: "雾中传来 @ghost 的低语" }];
     const issues = validateProject(p);
     expect(issues.filter((i) => i.message.includes("不在设定集中")).length).toBeGreaterThanOrEqual(2);
   });
@@ -721,7 +721,7 @@ describe("collectConditionVars(变量引用计数)", () => {
   });
 });
 
-describe("BeatVideoPrompt(ADR-026)", () => {
+describe("Beat.videoprompt(修订 ADR-026)", () => {
   const full = {
     id: "b1",
     durationMs: 3000,
@@ -731,36 +731,28 @@ describe("BeatVideoPrompt(ADR-026)", () => {
     lighting: "冷光",
     dialogue: [],
     sfx: "心跳",
-    videoprompt: {
-      shotPrompt: "分镜提示词文本",
-      motionPrompt: "运动提示词文本",
-      origin: "template",
-      edited: false,
-    },
+    videoprompt: { src: "ai", text: "AI 写的视频提示词", sourceHash: { beat: "a", style: "b", entities: "c" }, writtenAt: "2026-12-17T00:00:00.000Z" },
   };
 
-  it("带 videoprompt 的拍往返保留快照", () => {
-    const beat = Beat.parse(full);
-    expect(beat.videoprompt).toEqual(full.videoprompt);
+  it("AI 写的和自己写的往返保留", () => {
+    expect(Beat.parse(full).videoprompt).toEqual(full.videoprompt);
+    const mine = { src: "mine", text: "自己写的", writtenAt: "2026-12-17T00:00:00.000Z" };
+    expect(Beat.parse({ ...full, videoprompt: mine }).videoprompt).toEqual(mine);
   });
 
-  it("旧 doc(无 videoprompt)parse 通过,字段缺省 undefined(零迁移)", () => {
-    const { videoprompt: _drop, ...legacy } = full;
-    const beat = Beat.parse(legacy);
-    expect(beat.videoprompt).toBeUndefined();
-    expect(beat.shotSize).toBe("特写");
+  it("没有 videoprompt = 跟随剧本", () => {
+    const { videoprompt: _drop, ...follow } = full;
+    expect(Beat.parse(follow).videoprompt).toBeUndefined();
   });
 
-  it("strict:videoprompt 内未知字段拒绝", () => {
-    expect(() =>
-      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, extra: 1 } }),
-    ).toThrow();
+  it("旧形状(shotPrompt / motionPrompt / origin / edited)读不过,由内容迁移转换", () => {
+    expect(() => Beat.parse({ ...full, videoprompt: { shotPrompt: "x", motionPrompt: "y", origin: "ai", edited: false } })).toThrow();
   });
 
-  it("origin 受控枚举,非法值拒绝", () => {
-    expect(() =>
-      Beat.parse({ ...full, videoprompt: { ...full.videoprompt, origin: "gpt" } }),
-    ).toThrow();
+  it("空文字、自己写的带指纹、未知字段都拒绝", () => {
+    expect(() => Beat.parse({ ...full, videoprompt: { ...full.videoprompt, text: "" } })).toThrow();
+    expect(() => Beat.parse({ ...full, videoprompt: { src: "mine", text: "x", writtenAt: "t", sourceHash: full.videoprompt.sourceHash } })).toThrow();
+    expect(() => Beat.parse({ ...full, videoprompt: { ...full.videoprompt, extra: 1 } })).toThrow();
   });
 });
 

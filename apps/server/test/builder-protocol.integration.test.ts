@@ -61,10 +61,16 @@ it('资产/执行记录/导出记录在入队异常或 null 时全部回滚', as
   const f = await fixture();
   const [provider] = await db.insert(cLlmProviders).values({ name: randomUUID(), type: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: 'unused-before-call' }).returning();
   const [model] = await db.insert(cLlmModels).values({ providerId: provider!.id, model: randomUUID(), modality: 'image', pricePerImageMilli: 0 }).returning();
-  await db.insert(cLlmRoutes).values({ skill: 'test', modelId: model!.id }).onConflictDoUpdate({ target: cLlmRoutes.skill, set: { modelId: model!.id } });
+  // 受理一张图走剧情线画卷背景;路由表各测试文件共用,这一条用完放回原样
+  const skill = 'storyline.backdrop';
+  const [saved] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
+  await db.insert(cLlmRoutes).values({ skill, modelId: model!.id }).onConflictDoUpdate({ target: cLlmRoutes.skill, set: { modelId: model!.id } });
+  const line = (await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/storylines`, headers: f.auth, payload: { title: '回滚线' } })).json().slug;
   const send = vi.spyOn(queue, 'send').mockRejectedValueOnce(new Error('injected queue outage'));
-  const image = await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/assets/generate`, headers: f.auth,
-    payload: { kind: 'image', prompt: 'p', skill: 'test' } });
+  const image = await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/storylines/${line}/backdrop`, headers: f.auth,
+    payload: { orientation: 'landscape' } });
+  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
+  if (saved) await db.insert(cLlmRoutes).values(saved);
   expect(image.statusCode).toBe(503);
   expect(send).toHaveBeenCalledTimes(1);
   expect(await db.select().from(cBudgetReservations)).toHaveLength(0);

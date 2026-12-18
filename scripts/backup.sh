@@ -3,7 +3,8 @@
 set -euo pipefail
 umask 077
 MODE="${1:-daily}"
-case "$MODE" in daily|weekly|predeploy) ;; *) echo '用法: backup.sh [daily|weekly|predeploy]' >&2; exit 1 ;; esac
+# launch:内容迁移上线那次 Deploy 的部署前备份(ADR-079),不参加轮换,确认新版本稳定后由人删
+case "$MODE" in daily|weekly|predeploy|launch) ;; *) echo '用法: backup.sh [daily|weekly|predeploy|launch]' >&2; exit 1 ;; esac
 REMOTE_DIR="${ACTIWAVE_DIR:-/opt/actiwave}"
 BACKUP_DIR="${BACKUP_DIR:-$REMOTE_DIR/backups}"
 COMPOSE=(docker compose -f "$REMOTE_DIR/src/docker/docker-compose.prod.yml" --env-file "$REMOTE_DIR/.env")

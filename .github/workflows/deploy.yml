@@ -99,6 +99,7 @@ jobs:
           ls -lh images.tar.gz
 
       - name: 配置 SSH
+        id: ssh
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_PORT: ${{ inputs.ssh_port || vars.DEPLOY_SSH_PORT || '22' }}
@@ -115,9 +116,18 @@ jobs:
             ./ actiwave-deploy:release/src/
           rsync -a --partial images.tar.gz actiwave-deploy:release/images.tar.gz
 
+      # 有内容迁移待跑时(ADR-079),停服之后的切换在服务器上作为独立的系统任务运行:
+      # 这一步断开、作业被取消或超时都不打断它,作业结果不等于切换的结果,以下面的状态和服务器上的状态命令为准
       - name: 服务器加载并切换
         run: |
           ssh actiwave-deploy "sudo /usr/local/sbin/actiwave-deploy-images $GITHUB_SHA"
 
       - name: 公网验证
         run: curl -sf https://actiwave.ai/api/health/deep
+
+      # 不论成败都查一次状态写进作业日志;不改变作业结果。上线清单里人工跑状态命令的那一步仍然要做
+      - name: 查一次上线状态
+        if: always() && steps.ssh.outcome == 'success'
+        timeout-minutes: 2
+        continue-on-error: true
+        run: ssh actiwave-deploy "sudo /usr/local/sbin/actiwave-deploy-images status"

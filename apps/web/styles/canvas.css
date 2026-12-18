@@ -84,89 +84,7 @@
   color: var(--wave);
 }
 
-/* ---------- 作品画布节点(ADR-017 栈底:hub + 卫星 + 变量子卡) ---------- */
-.canvas-node {
-  width: 230px;
-  box-sizing: border-box;
-  border-radius: 12px;
-  padding: 10px 14px;
-  background: var(--bg-island);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 8%, transparent);
-  font-size: 13px;
-  user-select: none;
-}
-
-.canvas-node .canvas-node-kind {
-  display: inline-block;
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  color: var(--ink-dim);
-  margin-bottom: 4px;
-}
-
-.canvas-node .canvas-node-body {
-  margin: 2px 0 0;
-  color: var(--ink);
-  line-height: 1.5;
-  word-break: break-all;
-}
-
-.canvas-node .canvas-node-body em,
-.canvas-node .canvas-node-meta em {
-  color: var(--ink-dim);
-  font-style: normal;
-}
-
-.canvas-node .canvas-node-meta {
-  margin: 4px 0 0;
-  color: var(--ink-dim);
-  font-size: 12px;
-}
-
-.canvas-node.hub {
-  width: 260px;
-  text-align: center;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--wave-glint) 10%, transparent),
-    color-mix(in srgb, var(--wave-glint) 16%, transparent)
-  );
-  border-color: var(--wave-bright);
-}
-
-.canvas-node.hub h3 {
-  margin: 2px 0;
-  font-size: 16px;
-  color: var(--dream-deep);
-}
-
-.canvas-node.vars {
-  background: var(--bg-deep);
-}
-
-.canvas-node.var {
-  width: 210px;
-  padding: 8px 12px;
-}
-
 /* 实体变量与全局变量底色区分(全局保持默认白) */
-.canvas-node.var.entity {
-  background: color-mix(in srgb, var(--dream-glint) 12%, transparent);
-}
-
-.canvas-node.var .canvas-var-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.canvas-node.var .canvas-var-key {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-weight: 600;
-  color: var(--ink);
-}
 
 .canvas-usage-badge {
   flex-shrink: 0;
@@ -184,32 +102,6 @@
   color: var(--ink-dim);
 }
 
-.canvas-node.entry {
-  text-align: center;
-  border-style: dashed;
-  border-color: var(--ink-dim);
-}
-
-.canvas-node.entry.placeholder {
-  opacity: 0.75;
-}
-
-.canvas-node.entry .canvas-node-icon {
-  font-size: 22px;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.canvas-node.entry h4 {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ink);
-}
-
-.canvas-node:hover {
-  border-color: var(--wave-bright);
-}
-
 /* 作品画布流光边:辉光光珠沿连线起点→终点滚动(SMIL animateMotion) */
 .canvas-flow-orb {
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--indigo-glint) 90%, transparent));
@@ -219,196 +111,6 @@
   .canvas-flow-orb {
     display: none;
   }
-}
-
-/* ---------- 设定集画布实体卡 ---------- */
-.canvas-node.entity {
-  width: 240px;
-}
-
-.canvas-node.entity .canvas-entity-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.canvas-node.entity h4 {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.canvas-entity-type {
-  flex-shrink: 0;
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid;
-}
-
-.canvas-entity-type.t-character {
-  background: color-mix(in srgb, var(--rose-glint) 10%, transparent);
-  border-color: color-mix(in srgb, var(--rose-glint) 45%, transparent);
-  color: var(--rose-glint);
-}
-
-.canvas-entity-type.t-scene {
-  background: color-mix(in srgb, var(--success-glint) 8%, transparent);
-  border-color: color-mix(in srgb, var(--success-glint) 45%, transparent);
-  color: var(--success);
-}
-
-.canvas-entity-type.t-item {
-  background: color-mix(in srgb, var(--warning-glint) 8%, transparent);
-  border-color: color-mix(in srgb, var(--warning-glint) 45%, transparent);
-  color: var(--warning);
-}
-
-.canvas-entity-type.t-custom {
-  background: var(--bg-deep);
-  border-color: var(--line-strong);
-  color: var(--ink-dim);
-}
-
-/* ---------- 分镜画布:分镜表大卡 + @ 引用高亮 ---------- */
-.canvas-node.beats-table {
-  width: min(920px, 86vw);
-  padding: 12px 16px 10px;
-}
-
-.canvas-node.beats-table .beats-table-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.canvas-node.beats-table h4 {
-  margin: 0;
-  font-size: 14px;
-  color: var(--ink);
-}
-
-.beats-table-grid {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: 8px;
-  font-size: 12.5px;
-}
-
-.beats-table-grid th {
-  text-align: left;
-  font-weight: 600;
-  color: var(--ink-dim);
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--line-strong);
-  white-space: nowrap;
-}
-
-.beats-table-grid td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-  color: var(--ink);
-}
-
-.beats-table-grid tbody tr:hover {
-  background: var(--bg-deep);
-}
-
-/* 可编辑单元格:双击弹 SideSheet 单列编辑 */
-.beats-table-grid td.editable {
-  cursor: pointer;
-}
-
-.beats-table-grid td.editable:hover {
-  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
-}
-
-/* 表头圆形加号(加一拍) */
-.beats-add-btn {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--wave-glint) 28%, transparent);
-  background: color-mix(in srgb, var(--wave-glint) 10%, transparent);
-  color: var(--wave-deep);
-  font-size: 15px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.beats-add-btn:hover {
-  background: var(--wave-deep);
-  border-color: var(--wave-deep);
-  color: var(--on-wave);
-}
-
-/* 操作列:删拍(至少保留一拍时禁用) */
-.beats-table-grid .col-op {
-  width: 28px;
-  padding: 4px 2px;
-  text-align: center;
-}
-
-.beat-del {
-  border: none;
-  background: none;
-  color: var(--line-strong);
-  font-size: 12px;
-  line-height: 1;
-  padding: 3px 5px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.beat-del:hover:not(:disabled) {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger-glint) 14%, transparent);
-}
-
-.beat-del:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.beats-table-grid td.num {
-  text-align: center;
-  color: var(--ink-dim);
-  white-space: nowrap;
-}
-
-.beats-table-grid .col-desc {
-  min-width: 180px;
-  max-width: 300px;
-}
-
-.beats-table-grid td em {
-  color: var(--line-strong);
-  font-style: normal;
-}
-
-.beat-line {
-  margin: 0 0 2px;
-  line-height: 1.5;
-}
-
-.beat-line strong {
-  color: var(--wave-deep);
-  font-weight: 600;
-  margin-right: 4px;
-}
-
-.beats-table-foot {
-  margin: 6px 0 0;
-  font-size: 11px;
-  color: var(--ink-dim);
 }
 
 /* @ 引用:命中实体蓝、未命中红(保存被服务端拦截) */
@@ -582,10 +284,6 @@
   color: var(--ink-dim);
 }
 
-.canvas-node.hub.shot h3 {
-  font-size: 15px;
-}
-
 /* SideSheet 面板三列(时长/镜位/运镜) */
 .graph-panel-field {
   display: flex;
@@ -606,12 +304,6 @@
 
 .graph-panel-field .select-field {
   width: 100%;
-}
-
-/* 写成复合选择器:同文件后面的 .graph-panel-row(两列)同优先级,单类会被盖掉,「✕」掉到下一行 */
-.graph-panel-row.beat-line-edit {
-  grid-template-columns: 100px 1fr 34px;
-  align-items: center;
 }
 
 /* ---------- SideSheet 内的表单补充(textarea/双列输入) ---------- */
@@ -657,17 +349,6 @@
 .graph-page .react-flow__node:hover .react-flow__handle {
   opacity: 1;
   pointer-events: all;
-}
-
-/* 画布底部操作提示 */
-.graph-hint {
-  padding: 4px 14px;
-  background: var(--bg-island);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--ink-dim);
-  white-space: nowrap;
 }
 
 /* ---------- 画布:编辑工具条与面板 ---------- */
@@ -1298,18 +979,6 @@ a.graph-btn {
 
 .shot-voice-row.stale {
   border-color: var(--warning);
-}
-
-.shot-voice-line {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
-}
-
-.shot-voice-where {
-  color: var(--ink-faint);
-  font-size: 12px;
 }
 
 .shot-voice-ops {

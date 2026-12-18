@@ -17,9 +17,10 @@ scripts/     run.sh（本地控制）· deploy.sh（生产发布）· nginx 配�
 corepack enable
 pnpm install
 pnpm db:up
-pnpm --filter @actiwave/server db:migrate
+pnpm build                    # 迁移和 seed 读 server 的编译产物
+pnpm --filter @actiwave/server db:migrate   # SQL 迁移 + 内容迁移并开放(ADR-079)
 SEED_ADMIN_PASSWORD=admin12345 pnpm --filter @actiwave/server db:seed
-pnpm build && pnpm dev        # server :3001 · web :3002
+pnpm dev                      # server :3001 · web :3002
 ```
 
 详细步骤与注意事项见 [docs/development/setup.md](docs/development/setup.md)。

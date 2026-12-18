@@ -53,7 +53,7 @@ function work(): LocalizableWork {
         summary: "雨夜,她来到码头。",
         beats: [
           { id: "b1", description: "@码头 大雨,@顾晚秋 撑伞走来。" },
-          { id: "b2", description: "她开口。", dialogue: [{ speaker: "顾晚秋", text: "又是这里。" }, { speaker: "路人", text: "快走吧!" }, { speaker: "旁白", text: "雨更大了。" }], card: { entity: "gu", title: "夜班记者" } },
+          { id: "b2", description: "她开口。", dialogue: [{ id: "line_t1", speaker: "顾晚秋", text: "又是这里。" }, { id: "line_t2", speaker: "路人", text: "快走吧!" }, { id: "line_t3", speaker: "旁白", text: "雨更大了。" }], card: { entity: "gu", title: "夜班记者" } },
         ],
         choices: [{ id: "c1", anchorBeat: "b2", narration: "怎么办?", options: [{ id: "o1", label: "上船" }, { id: "o2", label: "回去", lockedHint: "还没找到线索" }] }],
       }),
@@ -195,7 +195,7 @@ describe("matchTranslations", () => {
   it("对白插入一行后,译文按原文跟着句子走", () => {
     // 原来第 0 行「又是这里。」、第 1 行「快走吧!」;作者在前面插了一行
     const w = work();
-    w.shots[0]!.beats[1]!.dialogue.unshift({ speaker: "顾晚秋", text: "嗯?" });
+    w.shots[0]!.beats[1]!.dialogue.unshift({ id: "line_new", speaker: "顾晚秋", text: "嗯?" });
     const u = localizationUnits(w);
     const m = matchTranslations(u, [
       { key: l10nKey.line("s1", "b2", 0), value: "Here again.", source: "又是这里。" },

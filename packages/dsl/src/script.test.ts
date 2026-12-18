@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Project, Shot } from "./types";
-import { exportScript, importScript, SCRIPT_FORMAT, type ScriptFile } from "./script";
+import { exportScript, importScript, SCRIPT_FORMAT, type ScriptBoard, type ScriptFile } from "./script";
 
 const shot = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id, beats: [{ id: `${id}_b`, description: id }], ...extra });
 
@@ -40,7 +40,7 @@ function sample(): Project {
     ],
     shots: [
       shot("deck", {
-        beats: [{ id: "b1", description: "@尼摩 站在 @海 边", dialogue: [{ speaker: "尼摩", text: "你好", voice: { asset: { assetId: "v-1" }, text: "你好" } }] }],
+        beats: [{ id: "b1", description: "@尼摩 站在 @海 边", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你好", voice: { asset: { assetId: "v-1" }, text: "你好" } }] }],
         choices: [
           {
             id: "c1",
@@ -59,12 +59,13 @@ function sample(): Project {
   });
 }
 
-const fileOf = (p: Project): ScriptFile =>
+const fileOf = (p: Project, boards?: ScriptBoard[]): ScriptFile =>
   exportScript({
     project: { title: p.meta.title, synopsis: p.meta.synopsis, premise: p.premise, stylePrompt: p.style.prompt, variables: p.variables },
     codex: p.codex,
     storylines: p.storylines.map((l) => ({ id: l.id, title: l.title ?? l.id, graph: l.graph, layout: { nodes: { n_deck: { x: 10, y: 20 } } } })),
     shots: p.shots,
+    ...(boards ? { boards } : {}),
   });
 
 describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
@@ -306,7 +307,15 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
 
   it("格式头不对直接拒绝", () => {
     expect(importScript({ format: "other", schemaVersion: 1, project: { title: "x" } })).toMatchObject({ ok: false });
-    expect(importScript({ format: SCRIPT_FORMAT, schemaVersion: 2, project: { title: "x" } })).toMatchObject({ ok: false });
+    expect(importScript({ format: SCRIPT_FORMAT, schemaVersion: 3, project: { title: "x" } })).toMatchObject({ ok: false });
+  });
+
+  it("升级之前导出的文件(schemaVersion 1)不再能导入,说明要从作品重新导出", () => {
+    const old = { ...JSON.parse(JSON.stringify(fileOf(sample()))), schemaVersion: 1 };
+    const r = importScript(old);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues).toEqual([{ path: "schemaVersion", message: expect.stringContaining("重新导出") }]);
   });
 
   it("不属于目标作品的资产引用去掉并警告", () => {
@@ -316,6 +325,68 @@ describe("剧本导入导出(整改计划 3.2,ADR-059)", () => {
     expect(r.project.codex[0]!.visual.slots).toHaveLength(1);
     expect(r.project.shots[0]!.beats[0]!.dialogue[0]!.voice).toBeUndefined();
     expect(r.warnings).toEqual([{ path: "shots[0].beats[0].dialogue[0].voice", message: "资产 v-1 不在这个作品里,已去掉引用" }]);
+  });
+
+  it("画布板(第 2A 期)随剧本往返:实体写名称;素材不属于目标作品时连同连线去掉;提示词指纹去掉;没有这一段时为空", () => {
+    const src = sample();
+    const hash = { beat: "h1", style: "h2", entities: "h3" };
+    const board = {
+      nodes: [
+        { id: "node_up", kind: "image" as const, asset: { assetId: "a-up" } },
+        { id: "node_ai", kind: "imageAi" as const, owner: { beatId: "b1", when: "start" as const }, picked: { assetId: "a-ai" }, refs: [{ entity: "nemo" }], refsRemoved: ["sea"],
+          prompt: { src: "ai" as const, text: "@尼摩 在甲板上", sourceHash: hash, writtenAt: "t" } },
+      ],
+      beats: [{ beatId: "b1", first: { node: "node_ai" }, refs: [{ node: "node_up" }, { entity: "sea", slot: "night" }] }],
+    };
+    const f = fileOf(src, [{ shot: "deck", board }]);
+    expect(f.boards![0]!.board.nodes[1]).toMatchObject({ refs: [{ entity: "尼摩" }], refsRemoved: ["海"] });
+    expect(f.boards![0]!.board.beats[0]!.refs![1]).toEqual({ entity: "海", slot: "night" });
+
+    const r = importScript(JSON.parse(JSON.stringify(f)), { knownAssetIds: new Set(["a-1", "v-1", "a-ai"]) });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // 上传的图不属于这个作品:节点和接它的线一起去掉;指纹去掉
+    expect(r.boards).toEqual([
+      {
+        shot: "deck",
+        board: {
+          nodes: [{ id: "node_ai", kind: "imageAi", owner: { beatId: "b1", when: "start" }, picked: { assetId: "a-ai" }, refs: [{ entity: "nemo" }], refsRemoved: ["sea"], prompt: { src: "ai", text: "@尼摩 在甲板上", writtenAt: "t" } }],
+          beats: [{ beatId: "b1", first: { node: "node_ai" }, refs: [{ entity: "sea", slot: "night" }] }],
+        },
+      },
+    ]);
+    expect(r.warnings).toContainEqual({ path: "boards[0].board.nodes[0].asset", message: "资产 a-up 不在这个作品里,已去掉引用" });
+
+    // 没有这一段:清空
+    const plain = importScript(JSON.parse(JSON.stringify(fileOf(src))));
+    expect(plain.ok && plain.boards).toEqual([]);
+  });
+
+  it("拍上的视频提示词随剧本往返,导入时去掉指纹", () => {
+    const src = sample();
+    const vp = { src: "ai" as const, text: "镜头缓缓推近尼摩", sourceHash: { beat: "h1", style: "h2", entities: "h3" }, writtenAt: "t" };
+    src.shots[0]!.beats[0]!.videoprompt = vp;
+    const f = fileOf(src);
+    expect(f.shots[0]!.beats[0]!.videoprompt).toEqual(vp);
+    const r = importScript(JSON.parse(JSON.stringify(f)));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.project.shots[0]!.beats[0]!.videoprompt).toEqual({ src: "ai", text: "镜头缓缓推近尼摩", writtenAt: "t" });
+  });
+
+  it("画布板:分镜不在文件里、同一镜两条、引用了不存在的拍、结构不对,都整体不受理并给出位置", () => {
+    const f = JSON.parse(JSON.stringify(fileOf(sample()))) as ScriptFile & { boards: unknown[] };
+    f.boards = [
+      { shot: "nowhere", board: { nodes: [], beats: [] } },
+      { shot: "with", board: { nodes: [], beats: [{ beatId: "with_b", prefer: "refs" }] } },
+      { shot: "with", board: { nodes: [], beats: [] } },
+      { shot: "away", board: { nodes: [], beats: [{ beatId: "ghost", prefer: "refs" }] } },
+      { shot: "deck", board: { nodes: [{ id: "x", kind: "imageAi", count: 99 }], beats: [] } },
+    ];
+    const r = importScript(f);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues.map((i) => i.path)).toEqual(["boards[4].board.nodes[0].count", "boards[0].shot", "boards[2].shot", "boards[3].board.beats[0].beatId"]);
   });
 
   it("名称重复的实体导出时写 id;导入时用名称引用会报歧义", () => {

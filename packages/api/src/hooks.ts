@@ -23,8 +23,7 @@ import type {
   CodexSlotSetInput,
   CodexAnchorSetInput,
   AssetFolderCreateInput,
-  AssetVideoGenerateInput,
-  AssetBatchInput,
+  BoardBatchInput,
   LlmProviderCreateInput,
   LlmModelCreateInput,
   LlmRouteSetInput,
@@ -532,37 +531,25 @@ export function useCreatorCodexSetAnchor() {
   });
 }
 
-/** 拍级视频 prompt 生成(ADR-026):写草稿由页面自行处理,成功后不失效任何 query(草稿是本地态) */
-export function useCreatorBeatVideoPrompt() {
-  return useMutation({
-    mutationFn: ({
-      id,
-      slug,
-      beatId,
-      mode,
-      beatIndex,
-    }: {
-      id: string;
-      slug: string;
-      beatId: string;
-      mode: "template" | "ai";
-      beatIndex?: number;
-    }) => api.creatorBeatVideoPrompt(id, slug, beatId, mode, beatIndex),
-  });
-}
-
 // ---------- 资产库(ADR-025) ----------
 
-/** 发起视频生成(ADR-027):秒回 assetId,状态用 useCreatorAssetWatch 轮询 */
-export function useCreatorAssetVideo(projectId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: AssetVideoGenerateInput) => api.creatorGenerateVideo(projectId, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "tasks"] }),
+/** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
+/** 这一镜各个 AI 图片节点出过的各轮候选(第 2A 期);有候选在生成时每 4 秒刷新 */
+export function useCreatorNodeRounds(projectId: string, slug: string, enabled = true) {
+  return useQuery({
+    queryKey: [...creatorProjectsQueryRoot, projectId, "node-rounds", slug],
+    queryFn: () => api.creatorNodeRounds(projectId, slug),
+    enabled: enabled && projectId.length > 0 && slug.length > 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (q) => {
+      const busy = (q.state.data?.nodes ?? []).some((n) =>
+        n.rounds.some((r) => r.candidates.some((c) => c.status === "pending" || c.status === "generating")),
+      );
+      return busy ? 4000 : false;
+    },
   });
 }
 
-/** 首帧墙数据:有进行中的任务时 5s 刷新一次,全部终态后停止 */
 export function useCreatorFrameWall(projectId: string) {
   return useQuery({
     ...creatorProjectQueries.frameWall(projectId),
@@ -571,31 +558,22 @@ export function useCreatorFrameWall(projectId: string) {
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
       const busy = items.some((i) =>
-        [i.frame?.status, i.video?.status, ...(i.candidates ?? []).map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
+        [i.video?.status, ...i.candidates.map((c) => c.status)].some((st) => st === "pending" || st === "generating"),
       );
       return busy ? 5000 : false;
     },
   });
 }
 
-/** 批量受理首帧/视频(ADR-054);成功后刷新首帧墙与任务队列 */
-export function useCreatorAssetBatch(projectId: string) {
+/**
+ * 批量出首帧或生成视频(第 2A 期):preview 时只给汇总;受理后刷新首帧墙、任务队列和作品(批量可能新建了节点、记了选择)
+ */
+export function useCreatorBoardBatch(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: AssetBatchInput) => api.creatorAssetBatch(projectId, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId, "frame-wall"] });
-      void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
-    },
-  });
-}
-
-/** 首帧墙挑选候选(整改计划 3.3):采纳这一张,之后视频与缩略图都用它;刷新首帧墙与作品素材状态 */
-export function useCreatorPickFrame(projectId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (assetId: string) => api.creatorAdoptAsset(projectId, assetId),
-    onSuccess: () => {
+    mutationFn: (input: BoardBatchInput) => api.creatorBoardBatch(projectId, input),
+    onSuccess: (res) => {
+      if (res.status !== "accepted") return;
       void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId] });
       void qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
     },
@@ -672,16 +650,6 @@ export function useCreatorAssetDelete() {
     mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
       api.creatorDeleteAsset(id, assetId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["creator", "projects"] }),
-  });
-}
-
-/** 分镜全量(分镜画布页;编辑器同款关聚焦防覆盖)。 */
-export function useCreatorShot(id: string, slug: string) {
-  return useQuery({
-    queryKey: [...creatorProjectsQueryRoot, id, "shot", slug],
-    queryFn: () => api.creatorShotGet(id, slug),
-    enabled: id.length > 0 && slug.length > 0,
-    refetchOnWindowFocus: false,
   });
 }
 
@@ -806,6 +774,10 @@ export function useAdminLlmSetSkill() {
   });
 }
 
+/** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */
+export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator', 'video-models'], queryFn: () => api.creatorVideoModels(), staleTime: 5 * 60_000 }); }
+/** 写提示词可选的文本模型(第 2B 期) */
+export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
 export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }
 

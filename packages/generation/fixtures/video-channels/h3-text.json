@@ -1,0 +1,317 @@
+{
+  "case": "h3-text",
+  "provider": "aicloud",
+  "model": "MiniMax-H3",
+  "capturedAt": "2026-12-17T18:26:06.413Z",
+  "request": {
+    "durationSec": 6,
+    "resolution": "768P",
+    "ratio": "16:9",
+    "images": [],
+    "generateAudio": false
+  },
+  "elapsedSec": 127,
+  "video": {
+    "width": 1344,
+    "height": 768,
+    "ratio": "16:9",
+    "bytes": 2032380
+  },
+  "responses": [
+    {
+      "method": "POST",
+      "path": "/v3/minimax/video_generation",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "status": "created",
+          "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531848,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531858,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531869,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531880,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531890,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531901,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531911,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531921,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531932,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531943,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531953,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_PROCESSING",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/async/task-result",
+      "status": 200,
+      "body": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "audios": [],
+          "current_time": 1797531964,
+          "images": [],
+          "task": {
+            "eta": 0,
+            "progress_percent": 0,
+            "reason": "",
+            "status": "TASK_STATUS_SUCCEED",
+            "task_id": "media_e56d99a7-bcb1-43d3-8360-bf2012c18e4d",
+            "task_type": "VIDEO_GENERATION"
+          },
+          "videos": [
+            {
+              "video_type": "mp4",
+              "video_url": "https://aicloud-api.jdocloud.com/v1/async/assets/asset_707566b7-276c-4b84-bc0c-2f2406f6c80d?<签名参数已去掉>",
+              "video_url_ttl": "86394"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

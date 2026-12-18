@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 上线切换脚本测试用的 rsync 替身:只认 `rsync -a --delete [--no-owner --no-group] 源目录/ 目标目录/`(整份替换)
+set -euo pipefail
+args=()
+for a in "$@"; do [[ "$a" == -* ]] || args+=("$a"); done
+src=${args[0]%/} dst=${args[1]%/}
+[[ -d "$src" ]] || { echo "rsync 替身:没有 $src" >&2; exit 23; }
+mkdir -p "$dst"
+find "$dst" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+cp -a "$src/." "$dst/"

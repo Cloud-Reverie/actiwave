@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Beat } from "@actiwave/dsl";
-import { choiceIdle, idleAfterBeat, type PlayBundle } from "./engine";
+import { choiceIdle, idleAfterBeat, type BundleBeat as Beat, type PlayBundle } from "./engine";
 
 /** 选择时的待机画面（ADR-063 C8）：发布包里按选择卡 id 取解析好的片段 */
 

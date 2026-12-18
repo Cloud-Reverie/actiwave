@@ -8,13 +8,14 @@
     "start": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "db:migrate": "node scripts/migrate.mjs",
+    "db:migrate": "node scripts/migrate.mjs --content",
     "db:seed": "pnpm build >/dev/null && node scripts/seed.mjs",
     "test:unit": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@actiwave/api": "workspace:*",
+    "@actiwave/canvas-model": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/generation": "workspace:*",

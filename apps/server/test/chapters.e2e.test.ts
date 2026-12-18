@@ -6,7 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cProjectVersions, cProjects, cShots } from "@actiwave/db";
 import type { PlayBundle } from "@actiwave/runtime-core";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
 
 /**
  * 章节(ADR-064 E1):整体写入与校验、分镜归章、删章清空、草稿试玩不拦而发布拦未分章、
@@ -28,8 +28,8 @@ let voice: string;
 
 const api = (suffix: string, id = projectId) => `/api/creator/projects/${id}${suffix}`;
 const patchProject = async (payload: Record<string, unknown>) => app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload }));
-const patchShot = async (shot: string, payload: Record<string, unknown>) =>
-  app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shot}`), headers: creator, payload }));
+const patchShot = async (shot: string, payload: Record<string, unknown>, opts?: { strict?: boolean }) =>
+  saveShot(app, { url: api(`/shots/${shot}`), headers: creator, payload }, opts);
 const playdata = async (): Promise<PlayBundle> => (await app.inject({ method: "GET", url: api("/playdata"), headers: creator })).json();
 const publish = () => app.inject({ method: "POST", url: api("/publish"), headers: creator, payload: { idempotencyKey: randomUUID() } });
 
@@ -150,10 +150,10 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect((await app.inject({ method: "GET", url: api(""), headers: creator })).json().chapters).toEqual(twoChapters());
   });
 
-  it("分镜归章:指向不存在的章 → 400;null 设为未分章", async () => {
-    const wrong = await patchShot(shots[0]!, { chapter: "ch_nope" });
-    expect(wrong.statusCode).toBe(400);
-    expect(wrong.json().message).toContain('章节 "ch_nope" 不存在');
+  it("分镜归章:指向不存在的章 → 这个操作被拒;null 设为未分章", async () => {
+    const wrong = await patchShot(shots[0]!, { chapter: "ch_nope" }, { strict: false });
+    expect(wrong.statusCode).toBe(200);
+    expect(opsProblems(wrong)).toEqual([expect.objectContaining({ status: "rejected", rule: "chapter-missing", message: expect.stringContaining("ch_nope") })]);
     expect((await patchShot(shots[0]!, { chapter: "ch_lamp" })).statusCode).toBe(200);
     expect((await patchShot(shots[1]!, { chapter: "ch_feast" })).statusCode).toBe(200);
     const detail = await app.inject({ method: "GET", url: api(`/shots/${shots[0]}`), headers: creator });
@@ -161,7 +161,7 @@ describe("章节 e2e(ADR-064 E1)", () => {
     expect((await patchShot(shots[0]!, { chapter: null })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: api(`/shots/${shots[0]}`), headers: creator })).json().shot).not.toHaveProperty("chapter");
     const back = await patchShot(shots[0]!, { chapter: "ch_lamp" });
-    expect(back.json()).toMatchObject({ id: shots[0], chapter: "ch_lamp" });
+    expect(back.json().shot).toMatchObject({ chapter: "ch_lamp" });
     // 分支图接口的分镜表带所属章节(E2 画布着色用),未分章的不带
     const graph = (await app.inject({ method: "GET", url: api("/graph?storyline=main"), headers: creator })).json();
     const byId = new Map(graph.shots.map((s: { id: string; chapter?: string }) => [s.id, s]));

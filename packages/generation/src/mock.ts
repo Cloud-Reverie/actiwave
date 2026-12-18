@@ -38,7 +38,7 @@ export class MockVideoGenerator implements VideoGenerator {
   private submittedAt = new Map<string, number>();
   constructor(private opts: MockVideoOptions = {}) {}
   capabilities(): VideoCapabilities {
-    return { firstFrame: true, lastFrame: true, subjectRefs: 99, refsExcludeFrames: false, durations: [], resolutions: [], audio: true, maxPromptChars: 100_000 };
+    return { firstFrame: true, textOnly: true, lastFrame: true, subjectRefs: 99, refsExcludeFrames: false, durations: [], resolutions: [], audio: true, maxPromptChars: 100_000 };
   }
   async submit(req: VideoSubmitRequest) {
     const taskId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

@@ -11,6 +11,9 @@ describe("deriveCanvasStack 由 URL 推导画布栈", () => {
     expect(layers.map((l) => l.kind)).toEqual(["project", "graph", "shot"]);
     expect(layers[2]!.url).toBe("/create/projects/p1/graph/shot/s9");
   });
+  it("分镜下面再多一段不是画布栈", () => {
+    expect(deriveCanvasStack("/create/projects/p1/graph/shot/s9/next").depth).toBe(-1);
+  });
   it("非画布页面没有栈", () => {
     expect(deriveCanvasStack("/create/projects/p1/overview").depth).toBe(-1);
   });

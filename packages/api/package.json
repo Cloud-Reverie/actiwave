@@ -32,6 +32,7 @@
   "main": "./dist/contract/index.cjs",
   "types": "./dist/contract/index.d.ts",
   "dependencies": {
+    "@actiwave/canvas-model": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",

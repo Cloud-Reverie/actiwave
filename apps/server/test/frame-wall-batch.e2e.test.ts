@@ -3,16 +3,17 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cBudgetControl, cLlmBudgets } from "@actiwave/db";
+import { cAssets, cBudgetControl, cCodexEntities, cLlmBudgets, cShots } from "@actiwave/db";
+import { EntityCard } from "@actiwave/dsl";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
 /**
- * 首帧墙与批量受理(整改计划 1.2,ADR-054):
- * 逐拍校验不过整批 400;预算不足整批回滚;同一 idempotencyKey 重放返回首次结果;
- * 视频批量取该拍最新可用首帧。生成后端为 mock,不产生真实费用。
+ * 首帧墙与批量生成(第 2A 期,画布板口径):首帧墙显示每拍首帧口上的节点,挑图是节点操作;
+ * 批量先给汇总(分类、估价、今日剩余额度),回答之后整批一个事务受理:空着的首帧口建 AI 图片节点接上,
+ * 首尾帧和参考图二选一的答案记在拍上,额度不够整批不受理(节点也不建)。生成后端为 mock,不产生真实费用。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication;
@@ -21,10 +22,30 @@ let creator: Record<string, string>;
 let userId: string;
 let projectId: string;
 let shotId: string;
+let fileId: string;
+let fileUrl: string;
+let portraitId: string;
+let seedanceId: string;
 let beatIds: string[] = [];
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-const vp = (n: number) => ({ shotPrompt: `第 ${n} 拍画面`, motionPrompt: `第 ${n} 拍运动`, origin: "template", edited: false });
+
+function multipart(name: string) {
+  const boundary = "----actiwaveFrameWall";
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\ncontent-disposition: form-data; name="files"; filename="${name}"\r\ncontent-type: image/png\r\n\r\n`),
+    PNG,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return { payload, headers: { "content-type": `multipart/form-data; boundary=${boundary}` } };
+}
+
+const upload = async (name: string) => {
+  const { payload, headers } = multipart(name);
+  const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/upload`, headers: { ...creator, ...headers }, payload });
+  expect(res.statusCode).toBe(201);
+  return res.json().files[0] as { assetId: string; url: string };
+};
 
 beforeAll(async () => {
   await truncateUsers();
@@ -37,28 +58,36 @@ beforeAll(async () => {
     if (role === "admin") admin = headers;
     else { creator = headers; userId = r.json().user.id; }
   }
-  // mock 渠道 + 定价:批量受理要做预算预留,未定价的路由会拒绝受理
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  for (const [modality, skill, pricing] of [
-    ["image", "shot.beat.frame", { pricePerImageMilli: 25 }],
-    ["video", "video.beat", { priceVideo6Milli: 2000, priceVideo10Milli: 4000 }],
-  ] as const) {
-    const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: `wall-${modality}`, modality } });
+  // mock 渠道 + 定价:批量受理要做预算预留,未定价的路由会拒绝受理;Seedance 用来测首尾帧和参考图二选一
+  const provider = async (type: string) =>
+    (await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type, baseUrl: `https://${type}.invalid`, apiKey: "not-used" } })).json().id as string;
+  const mock = await provider("mock");
+  const aicloud = await provider("aicloud");
+  const model = async (providerId: string, name: string, modality: "image" | "video", pricing: Record<string, number>, skill?: string) => {
+    const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId, model: name, modality } });
     await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: pricing });
-    await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: m.json().id } });
-  }
+    if (skill) await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: m.json().id } });
+    return m.json().id as string;
+  };
+  await model(mock, "wall-image", "image", { pricePerImageMilli: 25 }, "shot.beat.frame");
+  await model(mock, "wall-video", "video", { priceVideo6Milli: 2000, priceVideo10Milli: 4000 }, "video.beat");
+  seedanceId = await model(aicloud, "doubao-seedance-2-5", "video", { priceVideo6Milli: 3000, priceVideo10Milli: 5000 });
 
-  const p = await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } });
-  projectId = p.json().id;
-  const shot = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } });
-  shotId = shot.json().id;
+  projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } })).json().id;
+  shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } })).json().id;
   const beats = [
-    { id: "beat_wall01", description: "舷窗外的海", durationMs: 6000, videoprompt: vp(1) },
-    { id: "beat_wall02", description: "尼摩转身", durationMs: 8000, videoprompt: vp(2) },
-    { id: "beat_wall03", description: "没有提示词的一拍", durationMs: 6000 },
+    { id: "beat_wall01", description: "舷窗外的海", durationMs: 6000, dialogue: [] },
+    { id: "beat_wall02", description: "@尼摩 转身", shotSize: "近景", durationMs: 8000, dialogue: [] },
+    { id: "beat_wall03", description: "仪表盘", durationMs: 6000, dialogue: [] },
   ];
-  const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
-  expect(save.statusCode).toBe(200);
+  const file = await upload("仪表盘.png");
+  fileId = file.assetId;
+  fileUrl = file.url;
+  portraitId = (await upload("尼摩.png")).assetId;
+  const card = EntityCard.parse({ id: "nemo", type: "character", name: "尼摩", visual: { prompt: "船长", anchor: { assetId: portraitId } } });
+  await db.insert(cCodexEntities).values({ projectId, type: "character", slug: "nemo", name: "尼摩", doc: card });
+  const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } });
+  expect(save.statusCode, save.body).toBe(200);
   beatIds = beats.map((b) => b.id);
 });
 
@@ -68,151 +97,176 @@ afterAll(async () => {
   await db.$client.end();
 });
 
-const wall = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/frame-wall`, headers: creator })).json().items;
-const batch = (payload: unknown) => app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/batch`, headers: creator, payload });
-const countAssets = async () => (await db.select().from(cAssets).where(eq(cAssets.projectId, projectId))).length;
+type WallItem = {
+  beatId: string; first: { kind: string; nodeId?: string; picked?: { assetId: string } }; frameUrl: string | null;
+  candidates: Array<{ id: string; status: string; url: string | null }>; video: { id: string } | null;
+};
+const wall = async () => (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/frame-wall`, headers: creator })).json().items as WallItem[];
+const batch = (payload: Record<string, unknown>) => app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/board/batch`, headers: creator, payload });
+const countAssets = async () => (await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai")))).length;
+const board = async () => (await db.select({ board: cShots.board }).from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))))[0]!.board as {
+  nodes: Array<{ id: string; kind: string; owner?: unknown; picked?: unknown }>; beats: Array<{ beatId: string; first?: { node: string }; prefer?: string }>;
+};
+const ops = async (list: unknown[]) => {
+  const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots/${shotId}/ops`, headers: creator, payload: { batchId: randomUUID(), ops: list } });
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().outcomes as Array<{ status: string }>;
+};
+const items = (ids: string[]) => ids.map((beatId) => ({ shotId, beatId }));
 
-describe("首帧墙与批量受理 e2e(ADR-054)", () => {
-  it("首帧墙列出全部拍,带提示词,尚无任务", async () => {
-    const items = await wall();
-    expect(items.map((i: { beatId: string }) => i.beatId)).toEqual(beatIds);
-    expect(items[0]).toMatchObject({ shotId, beatIndex: 0, shotPrompt: "第 1 拍画面", frame: null, video: null });
-    expect(items[2].shotPrompt).toBeNull();
+describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
+  it("首帧墙按首帧口列出全部拍;接了上传的图就显示那张图", async () => {
+    let list = await wall();
+    expect(list.map((i) => i.beatId)).toEqual(beatIds);
+    expect(list[0]).toMatchObject({ beatIndex: 0, first: { kind: "none" }, frameUrl: null, candidates: [], video: null });
+    expect(list[0]).not.toHaveProperty("shotPrompt");
+    expect(await ops([
+      { op: "insert", list: { kind: "nodes" }, item: { id: "node_file3", kind: "image", asset: { assetId: fileId } }, after: null },
+      { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "first", value: { node: "node_file3" } },
+    ])).toEqual([{ status: "applied" }, { status: "applied" }]);
+    list = await wall();
+    expect(list[2]).toMatchObject({ first: { kind: "file", nodeId: "node_file3" }, frameUrl: fileUrl, candidates: [] });
   });
 
-  it("有一拍缺提示词 → 整批 400,一条资产都不写", async () => {
-    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: beatIds.map((beatId) => ({ shotId, beatId })) });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().message).toContain("第 3 拍缺分镜提示词");
+  it("出首帧的汇总:空着的拍会新建节点、一轮 2 张;接了上传图的拍不用出图;不写任何东西", async () => {
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", preview: true, items: items(beatIds) });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({
+      status: "summary",
+      // 迁移带的平台日限额
+      remainingMilli: expect.any(Number),
+      items: [
+        { beatId: beatIds[0], category: "go", creates: true, amount: 2, estimateMilli: 50 },
+        { beatId: beatIds[1], category: "go", creates: true, amount: 2, estimateMilli: 50 },
+        { beatId: beatIds[2], category: "skip", message: expect.stringContaining("上传的图") },
+      ],
+    });
+    expect(res.json().items[0].label).toBe("「鹦鹉螺号」第 1 拍");
     expect(await countAssets()).toBe(0);
+    expect((await board()).nodes).toHaveLength(1);
   });
 
-  it("同一拍重复 → 400;拍不存在 → 400", async () => {
-    const dup = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: [{ shotId, beatId: beatIds[0] }, { shotId, beatId: beatIds[0] }] });
-    expect(dup.statusCode).toBe(400);
-    const missing = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: [{ shotId, beatId: "beat_nope" }] });
+  it("同一拍重复 400;拍不存在 400;他人作品 404", async () => {
+    expect((await batch({ idempotencyKey: randomUUID(), kind: "frame", items: [...items([beatIds[0]!]), ...items([beatIds[0]!])] })).statusCode).toBe(400);
+    const missing = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: items(["beat_nope"]) });
     expect(missing.statusCode).toBe(400);
-    expect(missing.json().message).toContain("不存在");
+    expect(missing.json().message).toContain("不在了");
+    const r = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername("wall_other"), password: "password123" } });
+    const other = { authorization: `Bearer ${r.json().accessToken}` };
+    await app.inject({ method: "POST", url: "/api/users/me/become-creator", headers: other });
+    expect((await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/frame-wall`, headers: other })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/board/batch`, headers: other, payload: { idempotencyKey: randomUUID(), kind: "frame", items: items([beatIds[0]!]) } })).statusCode).toBe(404);
   });
 
-  it("预算不足 → 整批回滚,一条资产都不写", async () => {
+  it("额度不够:汇总写出剩余额度;受理时整批回滚,任务不写、节点也不建", async () => {
     await app.inject({ method: "PUT", url: "/api/admin/llm/budget-control", headers: admin, payload: { mode: "enforce", inflightLimitMilli: 100_000 } });
-    // 个人日额度 30 毫元:第 1 张(25)够,第 2 张不够 → 整批拒绝
-    await db.insert(cLlmBudgets).values({ scope: "user", scopeKey: userId, period: "daily", limitMilli: 30 });
-    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: beatIds.slice(0, 2).map((beatId) => ({ shotId, beatId })) });
+    // 个人日额度 60 毫元:两拍各 2 张共 100 毫元,不够
+    await db.insert(cLlmBudgets).values({ scope: "user", scopeKey: userId, period: "daily", limitMilli: 60 });
+    const preview = await batch({ idempotencyKey: randomUUID(), kind: "frame", preview: true, items: items(beatIds.slice(0, 2)) });
+    expect(preview.json().remainingMilli).toBe(60);
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: items(beatIds.slice(0, 2)) });
     expect(res.statusCode).toBe(403);
     expect(res.json().message).toContain("整批未受理");
     expect(await countAssets()).toBe(0);
+    expect((await board()).nodes).toHaveLength(1);
     await db.delete(cLlmBudgets).where(and(eq(cLlmBudgets.scope, "user"), eq(cLlmBudgets.scopeKey, userId)));
     await db.update(cBudgetControl).set({ mode: "shadow" });
   });
 
-  it("首帧批量受理 → 201;同 key 重放返回首次结果;首帧墙显示任务", async () => {
+  it("出首帧受理:空着的首帧口建归属于这一拍的 AI 节点接上,各出一轮;同 key 重发返回首次结果;墙上显示候选", async () => {
     const key = randomUUID();
-    const items = beatIds.slice(0, 2).map((beatId) => ({ shotId, beatId }));
-    const first = await batch({ idempotencyKey: key, kind: "frame", items });
-    expect(first.statusCode).toBe(201);
-    expect(first.json().replayed).toBe(false);
-    expect(first.json().accepted).toHaveLength(2);
-    const again = await batch({ idempotencyKey: key, kind: "frame", items });
-    expect(again.json()).toEqual({ replayed: true, accepted: first.json().accepted });
-    expect(await countAssets()).toBe(2);
-    // 每拍一条队列任务,任务号记在执行记录上,恢复扫描凭它判断是否还在排队(P-114)
+    const res = await batch({ idempotencyKey: key, kind: "frame", items: items(beatIds) });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: "accepted", replayed: false, beats: 2, skipped: [{ beatId: beatIds[2] }] });
+    const assetIds = res.json().assetIds as string[];
+    expect(assetIds).toHaveLength(4);
+    const again = await batch({ idempotencyKey: key, kind: "frame", items: items(beatIds) });
+    expect(again.json()).toMatchObject({ status: "accepted", replayed: true, beats: 2, assetIds });
+    expect(await countAssets()).toBe(4);
+
+    const b = await board();
+    const ai = b.nodes.filter((n) => n.kind === "imageAi");
+    expect(ai.map((n) => n.owner)).toEqual([{ beatId: beatIds[0], when: "start" }, { beatId: beatIds[1], when: "start" }]);
+    expect(b.beats.find((e) => e.beatId === beatIds[0])!.first).toEqual({ node: ai[0]!.id });
+    const rows = await db.select().from(cAssets).where(inArray(cAssets.id, assetIds));
+    const second = rows.filter((r) => (r.provenance as { nodeId: string }).nodeId === ai[1]!.id).map((r) => r.provenance as Record<string, unknown>);
+    expect(second).toHaveLength(2);
+    // 近景、@ 到的人物有定妆照:自动参考带上;一轮两张共用这一批的轮次
+    expect(second[0]).toMatchObject({ skill: "shot.beat.frame", shotId, beatId: beatIds[1], batchKey: key, boardBatch: true, batchBeatId: beatIds[1],
+      candidates: 2, referenceAssetId: portraitId, referenceAuto: true, width: 1536, height: 1024 });
+    expect(second[0]!.prompt).toContain("不能出现任何文字");
+    // 每个任务一条队列任务
     const jobs = Array.from(await db.execute(sql`select j.state from c_generation_executions e
       join pgboss.job j on j.name = 'asset.generate' and j.id = e.queue_job_id
-      where e.asset_id in (${sql.join(first.json().accepted.map((a: { assetId: string }) => sql`${a.assetId}::uuid`), sql`, `)})`));
-    expect(jobs).toEqual([{ state: "created" }, { state: "created" }]);
+      where e.asset_id in (${sql.join(assetIds.map((id) => sql`${id}::uuid`), sql`, `)})`));
+    expect(jobs).toHaveLength(4);
 
-    const [row] = await db.select().from(cAssets).where(eq(cAssets.id, first.json().accepted[0].assetId));
-    expect(row!.provenance).toMatchObject({ skill: "shot.beat.frame", shotId, beatId: beatIds[0], width: 1536, height: 1024 });
-    expect((row!.provenance as { prompt: string }).prompt).toContain("不能出现任何文字");
-
-    const listed = await wall();
-    expect(listed[0].frame?.id).toBe(first.json().accepted[0].assetId);
-    expect(listed[2].frame).toBeNull();
-
-    // 任务列表带排队位置(整改计划阶段 4);测试库没有完成过的任务,只给位置不给时间
-    const tasks = await app.inject({ method: "GET", url: "/api/creator/tasks?limit=50", headers: creator });
-    const queued = (tasks.json().items as Array<{ assetTask: { id: string; queue: { ahead: number; etaSec: number | null } | null } | null }>)
-      .filter((t) => first.json().accepted.some((a: { assetId: string }) => a.assetId === t.assetTask?.id));
-    expect(queued.map((t) => t.assetTask!.queue!.ahead).sort()).toEqual([0, 1]);
-    expect(queued.every((t) => t.assetTask!.queue!.etaSec === null)).toBe(true);
+    const list = await wall();
+    expect(list[0]).toMatchObject({ first: { kind: "ai", nodeId: ai[0]!.id }, frameUrl: null });
+    expect(list[0]!.candidates.map((c) => c.status)).toEqual(["pending", "pending"]);
   });
 
-  it("视频批量:没有可用首帧 → 400;首帧就绪后 → 201,取最新就绪首帧与时长档位", async () => {
-    const noFrame = await batch({ idempotencyKey: randomUUID(), kind: "video", items: [{ shotId, beatId: beatIds[0] }] });
-    expect(noFrame.statusCode).toBe(400);
-    expect(noFrame.json().message).toContain("还没有可用的首帧");
-
-    // 模拟 agent 完成首帧(mock 渠道不在测试里跑 worker)
-    await db.update(cAssets).set({ status: "ready", storageKey: `${projectId}/tmp/frame.png` })
-      .where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "image"), sql`${cAssets.provenance} ? 'beatId'`));
-    const frames = await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "image")));
-    const frameOf = (beatId: string) => frames.find((f) => (f.provenance as { beatId: string }).beatId === beatId)!.id;
-
-    const res = await batch({ idempotencyKey: randomUUID(), kind: "video", items: beatIds.slice(0, 2).map((beatId) => ({ shotId, beatId })) });
-    expect(res.statusCode).toBe(201);
-    const videos = await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.kind, "video")));
-    const byBeat = new Map(videos.map((v) => [(v.provenance as { beatId: string }).beatId, v.provenance as Record<string, unknown>]));
-    expect(byBeat.get(beatIds[0])).toMatchObject({ skill: "video.beat", durationSec: 6, firstFrameAssetId: frameOf(beatIds[0]!), prompt: "第 1 拍运动" });
-    expect(byBeat.get(beatIds[1])).toMatchObject({ durationSec: 10, firstFrameAssetId: frameOf(beatIds[1]!) });
-  });
-
-  it("多候选(整改计划 3.3):一拍出 2 张成为一轮;挑一张即采纳,视频与分镜页都用它;可以改挑", async () => {
-    const beatId = beatIds[0]!;
-    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", candidates: 2, items: [{ shotId, beatId }] });
-    expect(res.statusCode).toBe(201);
-    const ids = (res.json().accepted as Array<{ assetId: string }>).map((a) => a.assetId);
-    expect(ids).toHaveLength(2);
-    const rows = await db.select().from(cAssets).where(inArray(cAssets.id, ids));
-    expect(rows.map((r) => (r.provenance as { candidate: number }).candidate).sort()).toEqual([1, 2]);
-    const previous = (await wall())[0].chosenFrame.id as string;
-
-    // 模拟 agent 出图:文件真实存在,采纳时才能通过文件校验
+  it("挑图是对节点的操作:墙上的首帧就是挑中的那张;再出一轮时墙上显示新一轮,首帧不变", async () => {
     const { createStorage } = await import("@actiwave/storage");
     const storage = createStorage();
-    for (const id of ids) {
-      const key = `${projectId}/tmp/${id}.png`;
+    const rows = await db.select().from(cAssets).where(and(eq(cAssets.projectId, projectId), eq(cAssets.source, "ai"), eq(cAssets.kind, "image")));
+    for (const r of rows) {
+      const key = `${projectId}/tmp/${r.id}.png`;
       await storage.put(key, PNG, "image/png");
-      await db.update(cAssets).set({ status: "ready", storageKey: key }).where(eq(cAssets.id, id));
+      await db.update(cAssets).set({ status: "ready", storageKey: key }).where(eq(cAssets.id, r.id));
     }
-    let item = (await wall())[0];
-    expect(item.candidates.map((c: { id: string }) => c.id).sort()).toEqual([...ids].sort());
-    expect(item.candidates.every((c: { adopted: boolean }) => c.adopted === false)).toBe(true);
-    // 还没挑:不自动顶替之前那张单张首帧
-    expect(item.chosenFrame.id).toBe(previous);
+    let item = (await wall())[0]!;
+    const nodeId = item.first.nodeId!;
+    const pick = item.candidates[1]!;
+    expect(await ops([{ op: "set", target: { kind: "node", node: nodeId }, field: "picked", value: { assetId: pick.id } }])).toEqual([{ status: "applied" }]);
+    item = (await wall())[0]!;
+    expect(item).toMatchObject({ first: { kind: "ai", nodeId, picked: { assetId: pick.id } }, frameUrl: pick.url });
 
-    const pickFrame = (id: string) => app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/assets/${id}/adopt`, headers: creator, payload: {} });
-    expect((await pickFrame(ids[1]!)).statusCode).toBe(200);
-    item = (await wall())[0];
-    expect(item.chosenFrame.id).toBe(ids[1]);
-    const beatAssets = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/beat-assets?shotId=${shotId}&beatId=${beatId}`, headers: creator });
-    expect(beatAssets.json().chosenFrameId).toBe(ids[1]);
-
-    await new Promise((r) => setTimeout(r, 5));
-    expect((await pickFrame(ids[0]!)).statusCode).toBe(200);
-    expect((await wall())[0].chosenFrame.id).toBe(ids[0]);
-    // 改挑回已采纳过的那张也生效
-    await new Promise((r) => setTimeout(r, 5));
-    expect((await pickFrame(ids[1]!)).statusCode).toBe(200);
-    expect((await wall())[0].chosenFrame.id).toBe(ids[1]);
-
-    const video = await batch({ idempotencyKey: randomUUID(), kind: "video", items: [{ shotId, beatId }] });
-    expect(video.statusCode).toBe(201);
-    const [v] = await db.select().from(cAssets).where(eq(cAssets.id, video.json().accepted[0].assetId));
-    expect((v!.provenance as { firstFrameAssetId: string }).firstFrameAssetId).toBe(ids[1]);
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: items([beatIds[0]!]) });
+    expect(res.json()).toMatchObject({ status: "accepted", beats: 1 });
+    item = (await wall())[0]!;
+    expect(item.candidates.map((c) => c.id).sort()).toEqual([...res.json().assetIds].sort());
+    expect(item.frameUrl).toBe(pick.url);
+    expect((await board()).nodes.filter((n) => n.kind === "imageAi")).toHaveLength(2);
   });
 
-  it("候选数超出 1～4 → 400", async () => {
-    const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", candidates: 5, items: [{ shotId, beatId: beatIds[1] }] });
-    expect(res.statusCode).toBe(400);
-  });
+  it("生成视频的汇总分类:有首帧的直接生成;没图的(默认跳过);首尾帧和参考图都接了的必须先选,选择记在拍上", async () => {
+    // 第 3 拍换成 Seedance,接上首帧(上传的图)之外再接参考图
+    expect(await ops([
+      { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "refs", value: [{ entity: "nemo" }] },
+      { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "gen", value: { modelId: seedanceId } },
+    ])).toEqual([{ status: "applied" }, { status: "applied" }]);
+    // 第 2 拍的首帧节点还没挑图:按首帧空着处理
+    const preview = await batch({ idempotencyKey: randomUUID(), kind: "video", preview: true, items: items(beatIds) });
+    expect(preview.json()).toMatchObject({
+      status: "summary",
+      items: [
+        { beatId: beatIds[0], category: "go", amount: 6, estimateMilli: 4000 },
+        { beatId: beatIds[1], category: "noImage", amount: 8, estimateMilli: 4000 },
+        { beatId: beatIds[2], category: "prefer", amount: 6 },
+      ],
+    });
+    // 没选二选一:还是只给汇总,什么都不受理
+    const unanswered = await batch({ idempotencyKey: randomUUID(), kind: "video", items: items(beatIds) });
+    expect(unanswered.json().status).toBe("summary");
+    const before = await countAssets();
 
-  it("他人作品 → 404", async () => {
-    const r = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: uniqueUsername("wall_other"), password: "password123" } });
-    const other = { authorization: `Bearer ${r.json().accessToken}` };
-    await app.inject({ method: "POST", url: "/api/users/me/become-creator", headers: other });
-    const res = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/frame-wall`, headers: other });
-    expect(res.statusCode).toBe(404);
+    const res = await batch({ idempotencyKey: randomUUID(), kind: "video", items: items(beatIds), answers: { prefer: "frames" } });
+    expect(res.json()).toMatchObject({ status: "accepted", beats: 2, skipped: [{ beatId: beatIds[1] }] });
+    expect(await countAssets()).toBe(before + 2);
+    expect((await board()).beats.find((e) => e.beatId === beatIds[2])!.prefer).toBe("frames");
+    const rows = await db.select().from(cAssets).where(inArray(cAssets.id, res.json().assetIds));
+    const byBeat = new Map(rows.map((r) => [(r.provenance as { beatId: string }).beatId, r.provenance as Record<string, unknown>]));
+    const picked = (await wall())[0]!.first.picked!.assetId;
+    expect(byBeat.get(beatIds[0]!)).toMatchObject({ skill: "video.beat", durationSec: 6, firstFrameAssetId: picked, boardBatch: true });
+    expect(byBeat.get(beatIds[2]!)).toMatchObject({ modelId: seedanceId, firstFrameAssetId: fileId });
+    expect(byBeat.get(beatIds[2]!)).not.toHaveProperty("refAssets");
+
+    // 「直接生成」:没图的那一拍也受理,只按提示词
+    const go = await batch({ idempotencyKey: randomUUID(), kind: "video", items: items([beatIds[1]!]), answers: { noImage: "go" } });
+    expect(go.json()).toMatchObject({ status: "accepted", beats: 1, skipped: [] });
+    const [v] = await db.select().from(cAssets).where(eq(cAssets.id, go.json().assetIds[0]));
+    expect(v!.provenance).not.toHaveProperty("firstFrameAssetId");
+    expect((await wall())[1]!.video?.id).toBe(go.json().assetIds[0]);
   });
 });

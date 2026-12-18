@@ -23,7 +23,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | --- | --- |
 | `codex.entity.{character,scene,item}.profile.expand` | 设定卡简介扩写 |
 | `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
-| `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
+| `shot.beat.videoprompt` / `shot.beat.imageprompt` | AI 写拍的视频提示词 / AI 图片节点的画面提示词（ADR-080「提示词」）：读本拍、导演意图、上一拍、画风、出场设定，输出正文，可带创作者的草稿做润色；服务端写回内容。`imageprompt` 的路由在启动时从 `videoprompt` 复制 |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
 | `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |
@@ -31,12 +31,13 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | `work.translate` | 作品内容翻译（ADR-074 第 2 期，`POST /api/creator/projects/:id/localizations/:lang/ai`，同步调用、**写库**）：一次只译一批并存进 `c_localizations`（`origin=ai`、未确认），返回还剩几条，创作端发布页「AI 一键翻译」反复调用直到译完，可中途停下、下次接着译。先译名字（作品名、设定集名字与别称、临时说话人）做词表，之后正文每批至多 40 条、约 1000 字原文，提示词带作品名与简介、词表（原文 → 译名）和每条的位置（所属分镜、章节或设定集条目）与长度上限；原文的 `@名字` 写成 `@{名字}` 给模型，译文漏了记号但写出了该实体的译名时自动包回去。人写的或确认过的译文不动，AI 译的原文改了会重译；同一作品同一语言同时只跑一轮（409）。纯函数在 `modules/projects/localization-ai.ts`。路由在启动时从 chat 主路由复制，不带参数 |
 | `shot.beat.frame`（路由名） | 拍首帧图片 |
 | `storyline.backdrop`（路由名） | 剧情线画卷背景（ADR-063 C9，`POST /api/creator/projects/:id/storylines/:slug/backdrop`，`{ orientation: landscape \| portrait, note? }`）：服务端按作品画风、本线各幕简介（从开始顺着连线排）与拍描述里出现的地点拼提示词（`backdrop-prompt.ts`，不调模型改写，构图要求沿用纹样包全景：远景长卷、中间一条留白放节点、低对比、不出文字与人物），横版 2048×576、竖版 576×2048 建一张图片任务。完成后创作端预览，作者点「用这张」才采纳并设为背景；采纳后素材库里叫「画卷背景·线名·横版/竖版」。路由在服务启动时从 `shot.beat.frame` 复制（生产只有它配了图片模型）。章节画卷背景（ADR-064 E7，`POST /api/creator/projects/:id/chapters/:chapterId/backdrop`，同一请求体与路由）：章节须已保存，提示词开头写「第 N 章「章名」」、带本章题记，经过与地点换成归这一章的分镜（各条线按连线顺序合起来排，不在线上的放最后）；`provenance` 记 `chapter`、`chapterTitle`，采纳后叫「画卷背景·章名·横版/竖版」，设为本章背景要随「保存章节」写入 |
-| `video.beat`（路由名） | 拍视频（首帧图生视频） |
+| `video.beat`（路由名） | 拍视频：有首帧时图生视频（可带尾帧、参考图），模型声明 `textOnly` 时也可只用提示词生成（ADR-078） |
 
 ## 渠道、模型与路由（管理端）
 
-- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）和 `mock`。
-- **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。
+- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）、`aicloud`（视频：Seedance 2.5、MiniMax H3，接口地址默认 `https://aicloud-api.jdocloud.com`）和 `mock`。
+- **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。视频模型另有按分辨率分档的价格（`video_pricing`：单位「每秒」或「每百万 token」，每档一个价），在 `/admin/llm` 模型列表的价格列编辑；档位来自适配器声明的分辨率。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。
+- **视频能力**：适配器的 `capabilities()` 声明时长、分辨率、比例、首尾帧、参考图与 `textOnly`（能否只用提示词生成）。受理时时长按模型范围取整（`snapVideoDuration`），没有首帧的请求统一按 16:9 出片（`NO_FRAME_RATIO`），模型不支持只用提示词时在受理处就拒绝。能力按供应商文档声明，接真实渠道后用 `scripts/check-video-channels.mjs` 核对（会真的生成、要付费，默认只列出要跑的用例，加 `--yes` 才执行；密钥从环境变量读，输出里遮掉），结果存为 `packages/generation/fixtures/video-channels/` 的样本，结算测试用它核对计费（ADR-078）。
 - **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
 
 新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端选择对应类型。
@@ -72,6 +73,6 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 ## 已知问题
 
-- 只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。
+- 图片与配音只有 MiniMax 一家供应商，且生产接的是国内站；出海需换国际站或海外供应商。视频另有 aicloud。
 - 没有 BGM、音效生成（对白配音见上文「对白配音」）。分镜 BGM 目前由创作者上传音频（mp3 / m4a / ogg，20MB 以内，按文件头核对格式）后在分镜信息里选用。
 - 文本生成全站 4 个并发槽。

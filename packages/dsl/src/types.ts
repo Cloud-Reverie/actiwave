@@ -6,6 +6,7 @@
  * 校验分两层:本文件 schema 只管单体结构;跨引用(边指向、实体类型、变量声明)在 validate.ts。
  */
 import { z } from "zod";
+import { GenPrompt } from "./prompt";
 
 /** 内容格式主版本号。发布 Bundle 必须携带;升级版本 = 运行时按 SUPPORTED_SCHEMA_VERSION 承诺兼容。 */
 export const SCHEMA_VERSION = 1;
@@ -24,6 +25,13 @@ export type AssetRef = z.infer<typeof AssetRef>;
 /** 实体/节点/分镜的稳定 ID:项目内唯一的人类可读 slug(不靠数组下标,编辑器重排不破坏引用) */
 export const EntityId = z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/);
 export type EntityId = z.infer<typeof EntityId>;
+
+/**
+ * 分镜内部元素(拍、台词)的稳定 id:同一个分镜里唯一,改动、配音、译文都按它找回这一项,不按位置。
+ * 新建一律由 newContentId 生成(beat_/line_ 加 12 位十六进制);存量数据的拍 id 历来由各处生成,写法不一,所以只限长度。
+ */
+export const ContentId = z.string().min(1).max(200);
+export type ContentId = z.infer<typeof ContentId>;
 
 /** 变量名:camelCase */
 export const VarKey = z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/);
@@ -256,6 +264,8 @@ export type CameraMove = z.infer<typeof CameraMove>;
 /** 对白/旁白一行:speaker=实体名或「旁白」(@ 解析的锚) */
 export const DialogueLine = z
   .object({
+    /** 台词 id(必填,分镜内唯一):改动、配音请求与溯源按它找回这一句 */
+    id: ContentId,
     speaker: z.string().min(1).max(100),
     text: z.string().min(1).max(2000),
     /**
@@ -266,22 +276,6 @@ export const DialogueLine = z
   })
   .strict();
 export type DialogueLine = z.infer<typeof DialogueLine>;
-
-/**
- * 拍级视频生成 prompt 快照(ADR-026,对齐 LibTV 双提示词契约):
- * - shotPrompt=分镜提示词(画面定格描述);motionPrompt=视频运动提示词(运动/时间轴文档)
- * - 快照语义:落库即固化,源(8 列/画风/实体卡)变更不追踪(LibTV 同款哲学)
- * - origin=生成来源;edited=用户是否手动改过(前端判断:生成置 false,一改即 true)
- */
-export const BeatVideoPrompt = z
-  .object({
-    shotPrompt: z.string().max(20000),
-    motionPrompt: z.string().max(20000),
-    origin: z.enum(["template", "ai"]),
-    edited: z.boolean(),
-  })
-  .strict();
-export type BeatVideoPrompt = z.infer<typeof BeatVideoPrompt>;
 
 /**
  * 拍的入场过渡(图片画面换场景/立绘、视频与图片互切时生效):
@@ -304,12 +298,11 @@ export type BeatTransition = z.infer<typeof BeatTransition>;
  * 拍 = 分镜表一行(同构,ADR-018):时长/情节描述/镜位/运镜/光影氛围/对白旁白/音效。
  * 镜号是视图序号不入库。description 与 dialogue 中 `@名` 引用实体(name/slug 精确匹配)。
  */
-// strict:旧判别联合 doc(带 kind 等字段)必须 parse 失败,逼服务端走懒迁移
-// (ADR-018);宽松 strip 会静默吞掉旧字段变成默认行。
+// strict:读不过就明确报错(读取时不再重建旧结构,改形状一律走一次性内容迁移);宽松 strip 会静默吞掉不认识的字段。
 export const Beat = z
   .object({
-    /** 拍锚 id(选择卡 anchorBeat 引用;旧数据缺省,server/编辑器保存时归一化补齐) */
-    id: z.string().optional(),
+    /** 拍 id(必填,分镜内唯一):选择卡 anchorBeat、待机片段、生成溯源与译文都按它引用 */
+    id: ContentId,
     durationMs: z.number().int().positive().default(2000),
     description: z.string().max(2000).default(""),
     shotSize: ShotSize.default("中景"),
@@ -319,8 +312,8 @@ export const Beat = z
     sfx: z.string().max(500).default(""),
     /** 运镜补充描述:受控词表说不清的方向/节奏/目标,自由文本完整描述(进 videoprompt) */
     cameraMoveNote: z.string().max(500).optional(),
-    /** 视频生成 prompt 快照(ADR-026):缺省=尚未生成;可选字段,旧 doc 零迁移 */
-    videoprompt: BeatVideoPrompt.optional(),
+    /** 视频提示词(修订 ADR-026):AI 写的或自己写的;缺省 = 跟随剧本,生成时现拼。不进发布包 */
+    videoprompt: GenPrompt.optional(),
     /** 入场过渡;缺省=fade */
     transition: BeatTransition.optional(),
     /** 本拍视频(ADR-050):AssetRef=播这个视频资产;null=明确不放视频;缺省=沿用该拍最新已采纳的 AI 视频 */
@@ -468,8 +461,59 @@ export const Shot = z
       })
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((shot, ctx) => {
+    for (const issue of shotContentIdIssues(shot)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+  });
 export type Shot = z.infer<typeof Shot>;
+
+/** 分镜内的拍 id、台词 id 各自不能重复(Shot 校验与内容迁移共用) */
+export function shotContentIdIssues(shot: { beats: ReadonlyArray<{ id: string; dialogue: ReadonlyArray<{ id: string }> }> }): Array<{ path: Array<string | number>; message: string }> {
+  const issues: Array<{ path: Array<string | number>; message: string }> = [];
+  const beats = new Set<string>();
+  const lines = new Set<string>();
+  shot.beats.forEach((b, i) => {
+    if (beats.has(b.id)) issues.push({ path: ["beats", i, "id"], message: `拍 id "${b.id}" 重复` });
+    beats.add(b.id);
+    b.dialogue.forEach((l, j) => {
+      if (lines.has(l.id)) issues.push({ path: ["beats", i, "dialogue", j, "id"], message: `台词 id "${l.id}" 重复` });
+      lines.add(l.id);
+    });
+  });
+  return issues;
+}
+
+/** 新的拍、台词或画布板节点 id:前缀加 12 位十六进制随机数(浏览器与 Node 都有 crypto.getRandomValues) */
+export function newContentId(prefix: "beat" | "line" | "node"): string {
+  const bytes = new Uint8Array(6);
+  (globalThis as unknown as { crypto: { getRandomValues(a: Uint8Array): Uint8Array } }).crypto.getRandomValues(bytes);
+  return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * 新建路径用:给还没有 id 的拍和台词补上 id(已有的保留,和已有的重复时换新的),在 Shot 校验之前调用。
+ * 只认形状(beats 数组、每拍的 dialogue 数组),别的原样返回;不改入参。
+ */
+export function withContentIds<T>(raw: T): T {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { beats?: unknown }).beats)) return raw;
+  const beatIds = new Set<string>();
+  const lineIds = new Set<string>();
+  const take = (seen: Set<string>, value: unknown, prefix: "beat" | "line"): string => {
+    let id = typeof value === "string" && value.length > 0 && !seen.has(value) ? value : newContentId(prefix);
+    while (seen.has(id)) id = newContentId(prefix);
+    seen.add(id);
+    return id;
+  };
+  const beats = ((raw as unknown) as { beats: unknown[] }).beats.map((b) => {
+    if (!b || typeof b !== "object") return b;
+    const beat = b as { id?: unknown; dialogue?: unknown };
+    const dialogue = Array.isArray(beat.dialogue)
+      ? beat.dialogue.map((l) => (l && typeof l === "object" ? { ...(l as object), id: take(lineIds, (l as { id?: unknown }).id, "line") } : l))
+      : beat.dialogue;
+    return { ...beat, id: take(beatIds, beat.id, "beat"), ...(dialogue !== undefined ? { dialogue } : {}) };
+  });
+  return { ...(raw as object), beats } as T;
+}
 
 // ---------- 分支图 ----------
 

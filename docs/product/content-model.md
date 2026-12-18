@@ -40,7 +40,7 @@ Project
 | 层级 | 字段 |
 | --- | --- |
 | Shot | `title`、`intent`（导演意图）、`summary?`（面向玩家的一两句简介，≤ 200 字，剧情回廊详情卡用，ADR-053）、`ending?`（结局信息，只对结局节点引用的分镜生效，ADR-063：`tone` 基调 `good` / `neutral` / `bad`、`hint` 结局提示 ≤ 60 字、`hintShot` 关键选择所在分镜，须在结局所在的某条剧情流里从开始可达，沿图边与选项 `goto` 算；改编时随分镜 id 重映射）、`echoes?`（回响，ADR-063 C7，只对结局节点引用的分镜生效：1～3 条 `{speaker, text, voice?}`，`speaker` 须是人物实体，`text` ≤ 120 字，`voice` 结构同对白配音 `{asset, text}`，台词与配音原文不一致时不播；改编时说话人随实体重映射、配音资产随源快照复制）、`chapter?`（所属章节，ADR-064，指向作品的 `chapters` 里的 id；结局信息另有 `ending.recap?`，写 `false` 时这个结局之后不出本章结算）、`beats[]`（≥1）、`choices[]`、进镜时的 `effects[]`、`bgm?` |
-| Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text, voice?}`，speaker 为"旁白"或实体名；`voice` 为配音 `{asset, text}`，`text` 记生成时的台词，与当前台词不一致时不播，ADR-058）、`sfx`、`videoprompt?`（视频提示词快照）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频。同一条视频可以挂在多个拍上，播放器每进入一拍都从头播，不用另传副本，P-116）、`card?`（人名题卡，ADR-063 C6：`{entity, title?}`，`entity` 须是人物实体，`title` ≤ 20 字、缺省用图鉴头衔；播到这一拍亮一张同出场卡样式的题卡，用于人物再次登场或换头衔的时刻） |
+| Beat（分镜表的一行） | `durationMs`、`description`（情节描述）、`shotSize`（12 种景别）、`cameraMove`（9 种运镜）、`lighting`、`dialogue[]`（`{speaker, text, voice?}`，speaker 为"旁白"或实体名；`voice` 为配音 `{asset, text}`，`text` 记生成时的台词，与当前台词不一致时不播，ADR-058）、`sfx`、`videoprompt?`（视频提示词，`{src: ai|mine, text, sourceHash?, writtenAt}`；没有 = 跟随剧本，生成时现拼；不进发布包，ADR-080）、`transition?`（进入这一拍的画面过渡：`fade` 淡入淡出〔缺省〕、`cut` 硬切、`black` 黑场渐亮）、`video?`（本拍视频，ADR-050：`AssetRef` 播该视频资产；`null` 明确不放；缺省沿用该拍最新已采纳的 AI 视频。同一条视频可以挂在多个拍上，播放器每进入一拍都从头播，不用另传副本，P-116）、`card?`（人名题卡，ADR-063 C6：`{entity, title?}`，`entity` 须是人物实体，`title` ≤ 20 字、缺省用图鉴头衔；播到这一拍亮一张同出场卡样式的题卡，用于人物再次登场或换头衔的时刻） |
 
 资产引用用 `@实体名` 写在 `description` 和对白里，解析规则见 `MENTION_RE`（含全角标点截断，见 P-58）。
 
@@ -103,15 +103,18 @@ Project
 作品可以整体导出为剧本文件，也可以用剧本文件新建作品或覆盖草稿。格式与校验在 `packages/dsl/src/script.ts`（`exportScript` / `importScript`），服务端接线在 `apps/server/src/modules/projects/script.service.ts`。
 
 ```json
-{ "format": "actiwave.script", "schemaVersion": 1,
+{ "format": "actiwave.script", "schemaVersion": 2,
   "project": { "title", "synopsis", "premise", "stylePrompt", "narratorVoice", "coverAssetId", "theme", "gallery", "codexLabels", "variables", "selection", "chapters" },
-  "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout", "backdrop" }], "shots": [Shot] }
+  "codex": [EntityCard], "storylines": [{ "id", "title", "graph", "layout", "backdrop" }], "shots": [Shot],
+  "localizations": [...], "boards": [{ "shot", "board": ShotBoard }] }
 ```
 
 - 结构与上面各层一一对应，只有两处差别：
   - **实体引用写名称**：变量归属、条件与效果的 `entity`、选角卡的 `character` 写实体名；导入时按名称解析，也认文件里的实体 id。名称重复的实体，导出时退回写 id，导入时用名称引用会报歧义。
   - **id 可省**：实体、分镜、剧情流、拍、选择卡、选项缺 id 时导入自动生成（`ent_`、`shot_`、`line_` 等前缀加随机串）；文件内的互相引用按作者写的 id 解析。导出带全部 id，原样导入后 `@` 引用、跳转、锚点都不变。
 - **资产**只按 id 引用，不含文件。不属于目标作品的资产引用被去掉并返回警告（新建作品时全部去掉）。
+- **画布板**（分镜改版第 2A 期，ADR-080）：可选的 `boards` 段，每镜只带已连线的部分，不带每拍单独选的模型和分辨率；实体引用写名称。导入时整批替换各分镜的画布板，文件里没有这一段时清空；不属于目标作品的素材连同接它的线去掉；提示词指纹一律去掉。覆盖导入时同名分镜的版本号接着往上涨。
+- **版本**：第 2 版随分镜改版第 2B 期启用（拍上提示词换了形状）；第 1 版的文件不能再导入，报错里让用户从作品重新导出。
 - **校验**：先查格式头和 id，再逐项 zod 校验，最后 `validateProject`。任何一处错误整体不受理，400 的 `issues` 逐条给出文件位置（如 `shots[0].beats[1].shotSize`）。主题按 `ornamentIssue` 校验；画布排布格式不对只警告并忽略。
 - **接口**：`GET /api/creator/projects/:id/script`（`?version=` 导出已发布版本的源快照）、`POST /api/creator/projects/import`（新建）、`PUT /api/creator/projects/:id/script`（覆盖草稿，带 `baseRevision`；设定集、分镜、剧情流整体替换，替换前的剧情流记进历史版本，资产保留）。请求体受 Fastify 默认 1 MB 限制，两部示范作品的剧本约 30～40 KB。
-- 设定集与分镜按文件顺序写入（`createdAt` 逐条递增）；剧情流按 slug 排序读出。未导出的平台字段：生成设置（`gen_*`，当前无人使用）、画风参考图 `style_ref_asset_id`、可见性与发布状态。
+- 设定集与分镜按文件顺序写入（`createdAt` 逐条递增）；剧情流按 slug 排序读出。未导出的平台字段：作品生成默认（`gen_defaults`，ADR-080）和旧的生成设置列（`gen_*`，当前无人使用）、画风参考图 `style_ref_asset_id`、可见性与发布状态。

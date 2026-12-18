@@ -107,6 +107,21 @@ export function useAssetUploader({
     },
   };
 
+  /** 隐藏的选文件框:用 button() 时已经带着;只用 open() 时把它放进页面 */
+  const fileInput = (
+    <input
+      ref={input}
+      type="file"
+      accept={accept.includes("audio/") ? `${accept},.mp3,.m4a,.ogg` : accept}
+      multiple={multiple}
+      hidden
+      onChange={(e) => {
+        void send(Array.from(e.target.files ?? []));
+        e.target.value = ""; // 允许连续选同一文件
+      }}
+    />
+  );
+
   const button = (label: ReactNode = "上传图片", className = "button-link") => (
     <>
       <button
@@ -121,22 +136,17 @@ export function useAssetUploader({
             : "上传中…"
           : label}
       </button>
-      <input
-        ref={input}
-        type="file"
-        accept={accept.includes("audio/") ? `${accept},.mp3,.m4a,.ogg` : accept}
-        multiple={multiple}
-        hidden
-        onChange={(e) => {
-          void send(Array.from(e.target.files ?? []));
-          e.target.value = ""; // 允许连续选同一文件
-        }}
-      />
+      {fileInput}
     </>
   );
 
   return {
     button,
+    fileInput,
+    /** 打开选文件框(要先把 fileInput 放进页面) */
+    open: () => input.current?.click(),
+    /** 直接上传这些文件(拖到别处松手时) */
+    send: (files: File[]) => void send(files),
     dropProps,
     dragging,
     uploading: upload.isPending,

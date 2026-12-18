@@ -1,0 +1,176 @@
+/**
+ * AI 写提示词(修订 ADR-026,分镜改版第 2B 期,方案「提示词:来源自动标出,AI 写可选模型」「连带的规则」)。
+ *
+ * - 视频提示词写到拍上(Beat.videoprompt),画面提示词写到 AI 图片节点上(imageAi.prompt),各用自己的 skill。
+ * - 服务端读这一版的剧本、画布板和设定,写好后直接作为一个操作写入(和网页保存同一个操作服务,在自己的事务里),
+ *   连同指纹(sourceHash)。指纹算的是 AI 当时读到的内容,只在这里算;创作者等待时关掉页面,结果也不会丢。
+ * - 操作的旧值是开始写时读到的那一版:写的时候这段提示词被别处改了,就是冲突,不写入,把文字交回页面。
+ * - 「停止」按页面给的 writeId 取消:正在等模型的直接中断,已经写完还没写入的不再写入。取消登记只在这个进程里,
+ *   服务重启时正在写的请求本来就断了。
+ * - 用哪个文本模型:这次请求带的(要在创作者可选的列表里)→ 作品的写提示词模型(还在列表里才用)→ skill 路由上的。
+ * - 字数上限按这一拍会用的视频模型(画面提示词按节点会用的出图模型),写的时候留一成余量。
+ */
+import { BadRequestException, Body, Controller, HttpCode, Injectable, NotFoundException, Param, Post } from "@nestjs/common";
+import { z } from "zod";
+import { promptWriteInputOf, type OpTarget, type ShotDoc, type ShotOp } from "@actiwave/canvas-model";
+import { EntityCard, PROMPT_TEXT_MAX, type GenPrompt } from "@actiwave/dsl";
+import { PromptWriteInputSchema, readGenDefaults, type PromptWriteInput, type PromptWriteResult } from "@actiwave/api";
+import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
+import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
+import { LlmService } from "../llm/llm.service";
+import { BoardGenerateService } from "../assets/board-generate";
+import { ProjectsRepository } from "./projects.repository";
+import { applyShotOps, readShotDoc } from "./shot-ops";
+
+/** 正在写的(停止用):writeId → 谁发起的、怎么中断 */
+const writing = new Map<string, { userId: string; projectId: string; abort: AbortController }>();
+
+/** 模型交回的文字:去掉首尾空白和 markdown 围栏,超过上限的截断 */
+export function cleanPromptText(raw: string): string {
+  let text = raw.trim();
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(text);
+  if (fenced) text = fenced[1]!.trim();
+  return text.slice(0, PROMPT_TEXT_MAX);
+}
+
+@Injectable()
+export class PromptWriteService {
+  constructor(
+    private readonly repo: ProjectsRepository,
+    private readonly llm: LlmService,
+    private readonly board: BoardGenerateService,
+  ) {}
+
+  async write(user: AuthUser, projectId: string, slug: string, input: PromptWriteInput): Promise<PromptWriteResult> {
+    const row = await this.repo.findOwned(projectId, user.id);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const shotRow = await this.repo.findShotRow(projectId, slug);
+    if (!shotRow) throw new NotFoundException("分镜不存在(或不属于你)");
+    const doc = readShotDoc(slug, shotRow);
+    const work = readGenDefaults(row.genDefaults);
+
+    const found = this.target(doc, input);
+    if (!found) return { status: "gone", warnings: [] };
+    const { target, field, old, beatId, moment, skill } = found;
+    const draft = old?.text ?? "";
+    if (input.mode === "polish" && !draft.trim()) throw new BadRequestException("还没有可以润色的内容,先写一段或者让 AI 按剧本写");
+    if (input.mode === "write" && !beatId) throw new BadRequestException("这个节点没有归属,没有剧本可以跟随,提示词要自己写(写了之后可以让 AI 润色)");
+
+    const entities: EntityCard[] = (await this.repo.listCodex(projectId)).flatMap((r) => {
+      const parsed = EntityCard.safeParse(r.doc);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const ctx = { stylePrompt: row.stylePrompt, entities };
+    const read = beatId ? promptWriteInputOf(doc, beatId, ctx) : undefined;
+    const modelId = await this.modelFor(input.modelId, work.promptModelId);
+    const max = await this.board.promptLimitOf(doc, input.target, work);
+
+    if (writing.has(input.writeId)) throw new BadRequestException("这次写提示词已经在进行了");
+    const abort = new AbortController();
+    writing.set(input.writeId, { userId: user.id, projectId, abort });
+    let text: string;
+    try {
+      const { data } = await this.llm.runSkillOnce<string>(
+        skill,
+        {
+          ...(read?.vars ?? { style: row.stylePrompt.trim() }),
+          limit: String(Math.floor(max * 0.9)),
+          draft: input.mode === "polish" ? draft : "",
+          ...(moment ? { moment } : {}),
+        },
+        { userId: user.id, projectId, signal: abort.signal, ...(modelId ? { modelId } : {}) },
+      );
+      text = cleanPromptText(data);
+    } catch (err) {
+      if (abort.signal.aborted) return { status: "cancelled", warnings: [] };
+      throw err;
+    } finally {
+      writing.delete(input.writeId);
+    }
+    if (abort.signal.aborted) return { status: "cancelled", warnings: [] };
+    const warnings = [...(read?.warnings ?? [])];
+    if (!text) throw new BadRequestException("AI 这次没有写出内容,再试一次或者换一个模型");
+    if (text.length > max) warnings.push(`AI 写了 ${text.length} 字,超过模型的 ${max} 字上限,生成前要压缩一下`);
+
+    const value: GenPrompt = { src: "ai", text, ...(read ? { sourceHash: read.sourceHash } : {}), writtenAt: new Date().toISOString() };
+    const op: ShotOp = { op: "set", target, field, ...(old !== undefined ? { old } : {}), value };
+    const result = await this.repo.transaction(projectId, (repo) =>
+      applyShotOps(repo, { projectId, slug, userId: user.id, ops: [op], restorePoint: "idle" }),
+    );
+    const outcome = result.outcomes[0]!;
+    if (outcome.status === "applied") return { status: "applied", op, revision: result.revision, text, warnings };
+    if (outcome.status === "conflict") return { status: "conflict", text, warnings };
+    if (outcome.rule === "target-missing") return { status: "gone", warnings };
+    throw new BadRequestException(outcome.message ?? "提示词没能写入");
+  }
+
+  /** 停止:只能停自己在这部作品里发起的 */
+  cancel(user: AuthUser, projectId: string, writeId: string): { cancelled: boolean } {
+    const w = writing.get(writeId);
+    if (!w || w.userId !== user.id || w.projectId !== projectId) return { cancelled: false };
+    w.abort.abort();
+    return { cancelled: true };
+  }
+
+  /** 写到哪:拍的视频提示词,或 AI 图片节点的画面提示词;不在了返回 undefined */
+  private target(doc: ShotDoc, input: PromptWriteInput):
+    | { target: OpTarget; field: string; old: GenPrompt | undefined; beatId?: string; moment?: string; skill: string }
+    | undefined {
+    if (input.target.kind === "beat") {
+      const beat = doc.beats.find((b) => b.id === (input.target as { beatId: string }).beatId);
+      if (!beat) return undefined;
+      return { target: { kind: "beat", beat: beat.id }, field: "videoprompt", old: beat.videoprompt, beatId: beat.id, skill: "shot.beat.videoprompt" };
+    }
+    const nodeId = input.target.nodeId;
+    const node = doc.board.nodes.find((n) => n.id === nodeId);
+    if (!node) return undefined;
+    if (node.kind !== "imageAi") throw new BadRequestException("只有 AI 图片节点有画面提示词");
+    const owner = node.owner && doc.beats.some((b) => b.id === node.owner!.beatId) ? node.owner : undefined;
+    return {
+      target: { kind: "node", node: node.id },
+      field: "prompt",
+      old: node.prompt,
+      ...(owner ? { beatId: owner.beatId, moment: owner.when === "end" ? "这一拍结束时的画面" : "这一拍开始时的画面" } : {}),
+      skill: "shot.beat.imageprompt",
+    };
+  }
+
+  /** 用哪个文本模型:请求带的要在可选列表里;作品选的还在列表里才用;都没有用 skill 路由上的 */
+  private async modelFor(requested: string | undefined, work: string | undefined): Promise<string | undefined> {
+    if (!requested && !work) return undefined;
+    const { items } = await this.llm.listTextModels();
+    if (requested) {
+      if (!items.some((m) => m.id === requested)) throw new BadRequestException("这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
+      return requested;
+    }
+    return items.some((m) => m.id === work) ? work : undefined;
+  }
+}
+
+@Controller("creator/projects")
+export class PromptWriteController {
+  constructor(private readonly prompts: PromptWriteService) {}
+
+  /** AI 写提示词:写好后由服务端作为一个操作写入(要等 30~90 秒) */
+  @Post(":id/shots/:slug/prompt-write")
+  @HttpCode(200)
+  write(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("slug") slug: string,
+    @Body(new ZodValidationPipe(PromptWriteInputSchema)) body: PromptWriteInput,
+  ): Promise<PromptWriteResult> {
+    return this.prompts.write(user, id, slug, body);
+  }
+
+  /** 停止一次 AI 写提示词 */
+  @Post(":id/prompt-writes/:writeId/cancel")
+  @HttpCode(200)
+  cancel(
+    @CurrentUser() user: AuthUser,
+    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
+    @Param("writeId", new ZodValidationPipe(z.uuid())) writeId: string,
+  ): { cancelled: boolean } {
+    return this.prompts.cancel(user, id, writeId);
+  }
+}

@@ -55,12 +55,27 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     })
   ).slug;
   shot = (await api("POST", `${base}/shots`, { title: "灯塔" })).id;
-  await api("PATCH", `${base}/shots/${shot}`, {
-    baseRevision: 1,
-    beats: [
-      { id: "beat_test", durationMs: 2000, description: "@林舟 看见灯塔。" },
+  // 写分镜只走操作接口(ADR-080):加上测试用的拍,换掉建分镜时补的占位拍
+  const fresh = await api("GET", `${base}/shots/${shot}`);
+  const seeded = await api("POST", `${base}/shots/${shot}/ops`, {
+    batchId: randomUUID(),
+    ops: [
+      {
+        op: "insert",
+        list: { kind: "beats" },
+        item: { id: "beat_test", durationMs: 2000, description: "@林舟 看见灯塔。" },
+        after: null,
+      },
+      ...fresh.shot.beats.map((b: { id: string }) => ({
+        op: "delete",
+        list: { kind: "beats" },
+        id: b.id,
+        old: b,
+        after: "beat_test",
+      })),
     ],
   });
+  expect(seeded.outcomes.every((o: { status: string }) => o.status === "applied")).toBeTruthy();
   await api("PUT", `${base}/graph`, {
     baseVersion: 0,
     graph: {
@@ -182,37 +197,34 @@ test("entity editing: keyboard, nested confirmation, focus return, persistence a
   await expect(sheet).toHaveCount(0);
 });
 
-test("shot workbench: edit a beat, preserve draft through canvas switch and save once", async ({
+test("shot canvas: edit a beat in the modal, autosave, undo and redo", async ({
   page,
 }) => {
-  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
-  await page
-    .getByRole("button", { name: "编辑第 1 拍情节", exact: true })
-    .click();
-  const sheet = page.getByRole("dialog");
-  await sheet.locator("textarea").fill("灯塔重新亮了起来。");
-  await sheet.getByRole("button", { name: "保存到画布", exact: true }).click();
-  await expect(page.locator(".editor-status")).toContainText("未保存");
-  await page.getByRole("button", { name: "关系", exact: true }).click();
-  await page.getByRole("button", { name: "工作台", exact: true }).click();
-  await expect(page.locator(".beat-fields")).toContainText(
-    "灯塔重新亮了起来。",
-  );
-  // 航标岛的后退键（ADR-071）：回剧情分支，未保存修改先确认
+  const description = async () =>
+    (await api("GET", `/creator/projects/${project}/shots/${shot}`)).shot.beats[0]
+      .description as string;
+  const before = await description();
+  // ?edit= 打开这一拍的编辑弹层(方案「分镜画布新布局」)
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}?edit=beat:beat_test`);
+  const modal = page.locator('[role="dialog"][aria-modal="false"]');
+  await expect(modal).toBeVisible();
+  const box = modal.getByPlaceholder("这一拍发生了什么；输入 @ 引用人物、场景、物品");
+  await box.fill("灯塔重新亮了起来。");
+  // 停手约 1 秒自动保存,没有保存按钮
+  await expect.poll(description, { timeout: 10_000 }).toBe("灯塔重新亮了起来。");
+  // ⌘Z / Ctrl+Z 撤销的是这一页的操作,撤销也会自动保存
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(description, { timeout: 10_000 }).toBe(before);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(description, { timeout: 10_000 }).toBe("灯塔重新亮了起来。");
+  await modal.getByRole("button", { name: "关闭（Esc）", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  // 航标岛的后退键回剧情分支:改动已经存好,不再问要不要放弃
   await page.getByRole("button", { name: /^返回剧情分支/ }).click();
-  await expect(
-    page.getByRole("dialog", { name: "放弃未保存的修改？" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
-  await expect(page.locator(".editor-status")).toContainText("草稿已保存");
-  expect(
-    (await api("GET", `/creator/projects/${project}/shots/${shot}`)).shot
-      .beats[0].description,
-  ).toBe("灯塔重新亮了起来。");
+  await expect(page).toHaveURL(new RegExp(`/create/projects/${project}/graph(\\?|$)`));
 });
 
-test("shot workbench survives a full load where the shot arrives before the project (P-118)", async ({
+test("shot canvas survives a full load where the shot arrives before the project (P-118)", async ({
   page,
 }) => {
   const crashes: string[] = [];
@@ -220,7 +232,7 @@ test("shot workbench survives a full load where the shot arrives before the proj
   page.on("console", (message) => {
     if (/Maximum update depth/.test(message.text())) crashes.push(message.text());
   });
-  // Hold the project detail until the shot draft is on screen, like a slow response on a cold load.
+  // Hold the project detail until the shot is on screen, like a slow response on a cold load.
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(
@@ -237,12 +249,9 @@ test("shot workbench survives a full load where the shot arrives before the proj
   await shotLoaded;
   await page.waitForTimeout(1_500);
   expect(crashes).toEqual([]);
-  // The draft is mounted with no project yet (main content stays hidden until the work theme arrives).
-  const beatCell = page.getByRole("button", { name: "编辑第 1 拍情节", exact: true, includeHidden: true });
-  await expect(beatCell).toBeAttached();
   release();
   await page.waitForResponse((r) => r.url().endsWith(`/api/creator/projects/${project}`));
-  await expect(beatCell).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="beat:beat_test"]')).toBeVisible();
   expect(crashes).toEqual([]);
 });
 
@@ -773,7 +782,7 @@ test("all route families and viewport sizes keep the footer, content and cards i
         expect(box!.width / box!.height).toBeCloseTo(0.8, 2);
       }
       const body = page
-        .locator(".list-scroll,.shot-workspace,.entity-workspace")
+        .locator(".list-scroll,.shc-page,.entity-workspace")
         .first();
       if (await body.count())
         expect(
@@ -887,22 +896,29 @@ test("small screens: tap-to-place an image onto an entity slot asks for confirma
   await context.close();
 });
 
-test("small screens: phone landscape drops the sidebar and footer; shot workbench saves from the status bar", async ({
+test("small screens: phone landscape drops the sidebar and footer; the shot canvas is read-only", async ({
   browser,
   baseURL,
 }) => {
   const context = await phoneContext(browser, baseURL, { width: 812, height: 375 });
   const page = await context.newPage();
-  await goto(page, `/create/projects/${project}/graph/shot/${shot}`);
+  // 第 6 期之前手机上只看不改:带 ?edit= 的地址当 ?node= 读,只选中那个节点,不开编辑弹层
+  await goto(page, `/create/projects/${project}/graph/shot/${shot}?edit=beat:beat_test`);
   await expect(page.locator(".admin-sidebar").first()).toBeHidden();
   await expect(page.locator(".site-footer")).toBeHidden();
-  const status = page.locator(".shot-workbench .status-save");
-  await expect(status).toBeVisible();
-  await expect(status).toBeDisabled();
-  const grid = await page
-    .locator(".shot-workspace")
-    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-  expect(grid).toBe(3);
+  const beat = page.locator('.react-flow__node[data-id="beat:beat_test"]');
+  await expect(beat).toBeVisible();
+  await expect(page.locator('[role="dialog"][aria-modal="false"]')).toHaveCount(0);
+  await expect(beat).toHaveClass(/selected/);
+  // 不给添加、撤销重做和编辑、删除按钮
+  await expect(page.getByRole("toolbar", { name: "编辑" })).toHaveCount(0);
+  const bar = page.getByRole("toolbar", { name: "选中的节拍" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: /编辑|删除/ })).toHaveCount(0);
+  // 资产栏入口也收起(拖素材到画布是改动;横屏时它还会压住视图岛)
+  await expect(page.locator(".asset-dock-tab")).toBeHidden();
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("手机上只能看，到电脑上改")).toBeVisible();
   await context.close();
 });
 

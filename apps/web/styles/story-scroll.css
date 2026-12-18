@@ -1040,25 +1040,6 @@
   color: var(--ink-faint);
 }
 
-/* ---------- 分镜编辑（氛围档）：中间画面预览区用主题舞台底 ---------- */
-
-.admin-main[data-theme-tier="ambient"] .shot-media {
-  background: var(--sc-stage-bg);
-}
-
-.admin-main[data-theme-tier="ambient"] .shot-media-empty {
-  background: radial-gradient(ellipse at 30% 30%, var(--sc-stage-wash), var(--sc-stage-bg));
-  color: var(--sc-ink-dim);
-}
-
-.admin-main[data-theme-tier="ambient"] .shot-media-empty strong {
-  color: var(--sc-ink);
-}
-
-.admin-main[data-theme-tier="ambient"] .shot-media-empty p {
-  color: var(--sc-ink-dim);
-}
-
 /* ---------- 作品结构画布（全量档，ADR-060）：卡片是内容层，随作品主题 ---------- */
 
 .structure-card {

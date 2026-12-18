@@ -582,15 +582,6 @@ button.isl-pill:hover {
   color: var(--isl-ink);
 }
 
-/* 分镜工作台：航标岛内嵌在页头上方 */
-.shot-workbench-nav {
-  display: flex;
-  padding: var(--page-y) var(--page-x) 0;
-}
-.shot-workbench-nav + .editor-page-heading {
-  padding-top: 16px;
-}
-
 /* 大纲视图：列表让出左上的航标岛（手机上航标岛收起，不用让） */
 @media (min-width: 761px) {
   .canvas-frame > .isl-nav ~ .graph-canvas .outline-view {

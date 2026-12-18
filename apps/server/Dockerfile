@@ -25,6 +25,7 @@ COPY packages/ packages/
 COPY apps/server/ apps/server/
 # 构建产物从 build 阶段拿(dockerignore 排除了源 dist)
 COPY --from=build /repo/packages/dsl/dist/ packages/dsl/dist/
+COPY --from=build /repo/packages/canvas-model/dist/ packages/canvas-model/dist/
 COPY --from=build /repo/packages/db/dist/ packages/db/dist/
 COPY --from=build /repo/packages/api/dist/ packages/api/dist/
 COPY --from=build /repo/packages/runtime-core/dist/ packages/runtime-core/dist/

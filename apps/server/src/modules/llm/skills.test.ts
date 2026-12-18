@@ -41,37 +41,41 @@ describe("codex.entity.*.profile.expand skills", () => {
   });
 });
 
-describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
-  const def = SKILLS["shot.beat.videoprompt"]!;
+describe("写提示词的两个 skill(视频提示词、画面提示词)", () => {
+  const video = SKILLS["shot.beat.videoprompt"]!;
+  const image = SKILLS["shot.beat.imageprompt"]!;
 
-  it("variables 空输入兜底:首拍/无实体/无画风都有占位文案", () => {
-    const vars = def.variables({});
+  it("variables 空输入兜底:首拍、无实体、无画风、不是结局镜、没有草稿都有占位文案", () => {
+    const vars = video.variables({});
     expect(vars.prevBeat).toContain("首拍");
     expect(vars.entities).toContain("无 @ 引用");
     expect(vars.style).toContain("未配置项目画风");
+    expect(vars.tone).toContain("不是结局镜");
+    expect(vars.draft).toContain("没有");
+    expect(image.variables({}).moment).toBe("这一拍开始时的画面");
   });
 
-  it("jsonFields 字段名与消费端 schema 一致(shotPrompt/motionPrompt),拼装带字段清单约束", () => {
-    expect(def.jsonFields?.map((f) => f.name)).toEqual(["shotPrompt", "motionPrompt"]);
-    const m = buildMessages(def, null, {});
-    const sys = messageText(m[0]!.content);
-    expect(sys).toContain("只输出 JSON 对象,仅含字段 {shotPrompt, motionPrompt}");
-    expect(sys).toContain("不要 markdown 围栏");
-    expect(sys).toContain("shotPrompt:");
-    expect(sys).toContain("motionPrompt:");
+  it("输出就是提示词原文(text 格式);视频的是时间轴文档,画面的是定格描述", () => {
+    expect(video.format).toBe("text");
+    expect(image.format).toBe("text");
+    const sys = messageText(buildMessages(video, null, {})[0]!.content);
     expect(sys).toContain("参考图使用规则");
     expect(sys).toContain("禁止事项:");
+    expect(sys).not.toContain("JSON");
+    expect(messageText(buildMessages(image, null, {})[0]!.content)).toContain("定格描述");
   });
 
-  it("admin 覆盖 jsonFieldDescs 单字段:其余字段仍用代码默认", () => {
-    const m = buildMessages(def, { jsonFieldDescs: { shotPrompt: "自定义的分镜描述要求" } }, {});
-    expect(messageText(m[0]!.content)).toContain("shotPrompt:自定义的分镜描述要求");
-    expect(messageText(m[0]!.content)).toContain("motionPrompt:"); // 未覆盖字段回落默认 desc
+  it("用户消息带上字数上限、草稿和画面时刻", () => {
+    const m = buildMessages(image, null, { limit: "1800", draft: "我写的草稿", moment: "这一拍结束时的画面" });
+    const user = messageText(m[1]!.content);
+    expect(user).toContain("字数上限:1800 字");
+    expect(user).toContain("创作者的草稿:我写的草稿");
+    expect(user).toContain("画面时刻:这一拍结束时的画面");
   });
 
   it("admin 覆盖三段:字段级 coalesce,空段跳过不拼,正反例拼入尾部", () => {
     const m = buildMessages(
-      def,
+      video,
       { systemBackground: "自定义背景。", systemForbidden: "", examplePos: "正例文本", exampleNeg: "反例文本" },
       {},
     );
@@ -80,7 +84,6 @@ describe("shot.beat.videoprompt skill(json 字段级产物)", () => {
     expect(sys).not.toContain("禁止事项:");
     expect(sys).toContain("【正例】\n正例文本");
     expect(sys).toContain("【反例·不要这样输出】\n反例文本");
-    expect(sys.indexOf("【正例】")).toBeGreaterThan(sys.indexOf("只输出 JSON 对象"));
   });
 });
 

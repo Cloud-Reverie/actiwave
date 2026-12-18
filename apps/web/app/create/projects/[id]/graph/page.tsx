@@ -61,6 +61,7 @@ import { usePathReport } from "@/lib/path-report";
 import { SideSheet } from "@/components/side-sheet";
 import { StorylineBackdropPanel } from "./storyline-backdrop-panel";
 import { ChaptersPanel } from "./chapters-panel";
+import { shotInfoOps, shotInfoProblem } from "./shot-info-ops";
 import {
   chapterBands,
   chapterFocusBox,
@@ -224,6 +225,7 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
   const [editEdge, setEditEdge] = useState<string | null>(null); // 编辑中的边 key
   const [editShot, setEditShot] = useState<string | null>(null); // 编辑中的分镜 slug
   const [editingShot, setEditingShot] = useState(false);
+  const shotProblemRef = useRef<string | null>(null); // 改分镜信息没写成的那句提示(写成后收掉)
   const [creatingEnding, setCreatingEnding] = useState(false);
   /** 历史版本(打开面板时拉取;恢复走乐观锁) */
   const [history, setHistory] = useState<GraphHistoryItem[] | null>(null);
@@ -1114,7 +1116,6 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     setDirty(true);
   }, []);
 
-  /** 编辑分镜(双击卡):标题/意图即时落库(独立资源,不进结构 dirty),卡片同步刷新 */
   /** 章节保存后(删章会清空分镜归属、分镜版本加一):只刷新分镜表,不动画布上未保存的结构 */
   const refreshShots = useCallback(async () => {
     try {
@@ -1126,34 +1127,48 @@ function ProjectGraphEditor({ initialLine, initialFocus }: { initialLine: string
     }
   }, [id]);
 
+  /**
+   * 编辑分镜(双击卡):标题、导演意图、所属章节即时落库(独立资源,不进结构 dirty),卡片同步刷新。
+   * 走分镜操作(ADR-080):只发改了的项、带旧值;别处也改了同一项的,那一项不写,面板留着让人再点一次。
+   */
   const saveShotEdit = useCallback(
     async (title: string, intent: string, chapter?: string | null) => {
       if (!editShot || editingShot) return;
+      const before = shotsRef.current.find((s) => s.id === editShot);
+      if (!before) return;
+      const ops = shotInfoOps(before, { title, intent, chapter });
+      const close = () => {
+        setSidePanel(null);
+        setEditShot(null);
+      };
+      if (ops.length === 0) return close();
       setEditingShot(true);
       try {
-        const s = await api.creatorUpdateShot(id, editShot, {
-          title,
-          intent,
-          ...(chapter !== undefined ? { chapter } : {}),
-          baseRevision: shotsRef.current.find((s) => s.id === editShot)!
-            .revision,
-        });
-        // 接口只回标题、意图、章节与版本:其余(首帧、拍点)保留画布上的;没回 chapter = 未分章
+        const res = await api.creatorShotOps(id, editShot, { batchId: crypto.randomUUID(), ops });
+        // 回包是库里的最新内容:冲突、被拒的项也照它显示;首帧、拍点等留画布上的
+        const latest = { title: res.shot.title ?? null, intent: res.shot.intent, chapter: res.shot.chapter };
         shotsRef.current = shotsRef.current.map((x) => {
-          if (x.id !== s.id) return x;
+          if (x.id !== editShot) return x;
           const { chapter: _old, ...rest } = x;
-          return { ...rest, ...s };
+          return { ...rest, revision: res.revision, title: latest.title, intent: latest.intent, ...(latest.chapter ? { chapter: latest.chapter } : {}) };
         });
         setShots(shotsRef.current);
         setNodes((ns) =>
           ns.map((n) =>
-            (n.data as { shotId?: string } | undefined)?.shotId === s.id
-              ? { ...n, data: { ...n.data, title: s.title, intent: s.intent } }
+            (n.data as { shotId?: string } | undefined)?.shotId === editShot
+              ? { ...n, data: { ...n.data, title: latest.title, intent: latest.intent } }
               : n,
           ),
         );
-        setSidePanel(null);
-        setEditShot(null);
+        const problem = shotInfoProblem(ops, res.outcomes);
+        // 上一次没写成的提示,这次写成了就收掉(别的保存错误不动)
+        const stale = shotProblemRef.current;
+        shotProblemRef.current = problem;
+        if (problem) setSaveError(problem);
+        else {
+          setSaveError((now) => (now !== null && now === stale ? null : now));
+          close();
+        }
       } catch (err) {
         setSaveError((err as Error).message || "分镜保存失败");
       } finally {

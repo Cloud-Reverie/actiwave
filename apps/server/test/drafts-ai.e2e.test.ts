@@ -7,7 +7,7 @@ import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema, RecapDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers } from "./helpers";
+import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -29,7 +29,7 @@ const userOf = (req: ChatRequest) => messageText(req.messages.find((m) => m.role
 
 const script = () => ({
   format: "actiwave.script",
-  schemaVersion: 1,
+  schemaVersion: 2,
   project: {
     title: "鹦鹉螺号",
     synopsis: "1868 年,一头海怪在大洋出没",
@@ -63,7 +63,7 @@ const script = () => ({
     {
       id: "deck",
       title: "甲板夜谈",
-      beats: [{ id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ speaker: "尼摩", text: "你愿意留下吗?" }] }],
+      beats: [{ id: "b1", description: "@尼摩 站在 @甲板 上", dialogue: [{ id: "line_t1", speaker: "尼摩", text: "你愿意留下吗?" }] }],
       choices: [
         {
           anchorBeat: "b1",
@@ -259,7 +259,7 @@ describe("AI 起草章节结算(ADR-064 E3)", () => {
     const patch = async (url: string, payload: Record<string, unknown>) =>
       app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}${url}`, headers: creator, payload }));
     expect((await patch("", { chapters: [{ id: "ch_ship", title: "登船", epigraph: "海怪原来是一艘船" }, { id: "ch_empty", title: "空章" }] })).statusCode).toBe(200);
-    expect((await patch("/shots/deck", { chapter: "ch_ship" })).statusCode).toBe(200);
+    expect((await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/deck`, headers: creator, payload: { chapter: "ch_ship" } })).statusCode).toBe(200);
 
     reply = () =>
       JSON.stringify({

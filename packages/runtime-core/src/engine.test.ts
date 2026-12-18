@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Beat } from "@actiwave/dsl";
+import type { BundleBeat as Beat } from "./engine";
 import {
   deserialize,
   evalCondition,
