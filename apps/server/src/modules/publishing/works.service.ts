@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Project, boardForCopy, readLanguages, remapL10nKey, validateProject, withoutSourceHash } from '@actiwave/dsl';
+import { readLanguages, remapL10nKey } from '@actiwave/dsl';
 import { newId, PUBLICATION_SOURCE_FORMAT, cAssets, cBlobs, cCodexEntities, cExportJobs, cLocalizations, cProjects, cProjectVersions, cShots, cStoryboardMaps, users } from '@actiwave/db';
 import { bindAssetFile } from '@actiwave/db/files';
-import { parseShotDoc, splitShotDoc } from '@actiwave/canvas-model';
 import { normalizeTheme, ownTheme, themeIdFrom, type ThemeSpec } from '@actiwave/theme';
 import { db } from '../../infra/db/client';
 import { repeatableRead } from '../../infra/db/transactions';
@@ -14,7 +13,7 @@ import type { FileManifestEntry } from '@actiwave/db';
 import { normalizeCodexLabels, type PlayBundle } from '@actiwave/runtime-core';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ProjectsRepository } from '../projects/projects.repository';
-import { remixIdentifiers } from './remix-source';
+import { checkRemixSource, remixIdentifiers } from './remix-source';
 
 /** 改编带上原作主题:引用预设原样保留;自有主题复制成改编作品自己的一份(新 id,ADR-061 补充六) */
 function remixTheme(raw: unknown): ThemeSpec | null {
@@ -144,29 +143,10 @@ export class WorksService {
       const [author] = await tx.select({ nickname: users.nickname }).from(users).where(eq(users.id, src.ownerId));
       const assets = new Map(source.assets.map(a => [a.id, newId()]));
       const transform = remixIdentifiers(source, assets), projectId = newId();
-      const checkReferences = (value: unknown) => {
-        if (Array.isArray(value)) value.forEach(checkReferences);
-        else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
-          if ((key === 'assetId' || key === 'coverAssetId' || key === 'titleImageAssetId') && typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v) && !assets.has(v)) throw new ConflictException('源快照含未绑定资产');
-          checkReferences(v);
-        }
-      };
-      checkReferences(source.project); source.codex.forEach(c => checkReferences(c.doc)); source.shots.forEach(s => { checkReferences(s.doc); checkReferences(s.board); }); source.storylines.forEach(l => checkReferences(l.backdrop));
-      // 分镜连画布板:id 和资产换成新作品的,去掉每拍单独选的模型和分辨率、所有提示词指纹,再整体校验一遍
-      const shots = source.shots.map(s => {
-        const parsed = parseShotDoc({ ...transform.rewrite(s.doc), board: transform.rewrite(s.board) });
-        if (!parsed.success) throw new ConflictException(`源快照里的分镜「${s.title ?? s.slug}」读不过(${parsed.path}:${parsed.message})`);
-        const { shot, board } = splitShotDoc(parsed.data);
-        return { slug: s.slug, title: s.title, shot: withoutSourceHash(shot), board: boardForCopy(board) };
-      });
-      const project = transform.rewrite(source.project);
-      const checked = Project.parse({ schemaVersion: 1, meta: { title: project.title, tags: [] }, premise: project.premise,
-        style: { prompt: project.stylePrompt }, variables: project.variables, ...(project.selection ? { selection: project.selection } : {}),
-        codex: source.codex.map(c => transform.rewrite(c.doc)), shots: shots.map(s => s.shot),
-        storylines: source.storylines.map(l => ({ id: transform.idOf(l.slug), title: l.title, graph: transform.rewrite(l.doc) })),
-        ...(project.chapters ? { chapters: project.chapters } : {}) });
-      const issues = validateProject(checked);
-      if (issues.length) throw new ConflictException(`源快照内容不完整: ${issues[0]!.message}`);
+      // 引用、每镜连画布板、整部作品的检查(内容迁移对转换后的快照跑同一个检查)
+      const check = checkRemixSource(source, assets, transform);
+      if (!check.ok) throw new ConflictException(check.reason);
+      const { shots, project, checked } = check;
       await tx.insert(cProjects).values({ id: projectId, ownerId: user.id, title: `${source.project.title.slice(0,96)}·改编`, synopsis: project.synopsis,
         premise: project.premise, stylePrompt: project.stylePrompt, variables: project.variables, selection: project.selection,
         coverAssetId: project.coverAssetId, titleImageAssetId: project.titleImageAssetId ?? null, status: 'draft', visibility: 'private', allowRemix: false, theme: remixTheme(source.project.theme),
