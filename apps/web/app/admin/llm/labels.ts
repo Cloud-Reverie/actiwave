@@ -1,8 +1,8 @@
 /**
  * 管理端 · 渠道、模型、技能的显示名与价目格式(ADR-019 / ADR-082)。
- * 成本价目的单价是渠道币种的微元(百万分之一元 / 美元);这里只做显示和输入换算,校验以服务端为准。
+ * 成本价目的单价是渠道币种的微元(百万分之一元 / 美元),售价价目的单价是千分之一点(ADR-085);这里只做显示和输入换算,校验以服务端为准。
  */
-import { UNIT_LABEL, type Currency, type PriceTable, type PriceUnit } from "@actiwave/api";
+import { UNIT_LABEL, formatPoints, type Currency, type PriceTable, type PriceUnit } from "@actiwave/api";
 
 export const MODALITY_LABEL: Record<string, string> = {
   chat: "文本",
@@ -78,25 +78,52 @@ export function parseMoney(text: string): number | null {
   return Number(m[1]) * 1_000_000 + Number((m[2] ?? "").padEnd(6, "0") || "0");
 }
 
-/** 成本价的摘要(列表里每个模型两三行) */
-export function costLines(table: PriceTable, currency: Currency): string[] {
-  const money = (v: number) => formatMoney(v, currency);
+/** 价目的摘要(列表里每个模型两三行):fmt 把单价变成文字,suffix 跟在数字后面(点数用「 点」) */
+function priceLines(table: PriceTable, fmt: (v: number) => string, suffix = ""): string[] {
   const priceOf = (unit: PriceUnit) => table.find((e) => e.unit === unit)?.price;
   const lines: string[] = [];
   const inP = priceOf("input_mtok");
   const outP = priceOf("output_mtok");
-  if (inP !== undefined && outP !== undefined) lines.push(`入 ${money(inP)} · 出 ${money(outP)} / 百万 token`);
-  else if (inP !== undefined) lines.push(`入 ${money(inP)} / 百万 token`);
+  if (inP !== undefined && outP !== undefined) lines.push(`入 ${fmt(inP)} · 出 ${fmt(outP)}${suffix} / 百万 token`);
+  else if (inP !== undefined) lines.push(`入 ${fmt(inP)}${suffix} / 百万 token`);
   const cacheR = priceOf("cache_read_mtok");
   const cacheW = priceOf("cache_write_mtok");
   if (cacheR !== undefined || cacheW !== undefined) {
-    lines.push([cacheR !== undefined ? `缓存读 ${money(cacheR)}` : "", cacheW !== undefined ? `缓存写 ${money(cacheW)}` : ""].filter(Boolean).join(" · "));
+    lines.push(
+      [cacheR !== undefined ? `缓存读 ${fmt(cacheR)}${suffix}` : "", cacheW !== undefined ? `缓存写 ${fmt(cacheW)}${suffix}` : ""].filter(Boolean).join(" · "),
+    );
   }
   for (const e of table) {
     if (e.unit.endsWith("_mtok") && e.unit !== "video_mtok") continue;
     const unit = UNIT_SHORT[e.unit];
-    if (e.price !== undefined) lines.push(`${money(e.price)} / ${unit}`);
-    for (const [tier, v] of Object.entries(e.tiers ?? {})) lines.push(`${tier} ${money(v)} / ${unit}`);
+    if (e.price !== undefined) lines.push(`${fmt(e.price)}${suffix} / ${unit}`);
+    for (const [tier, v] of Object.entries(e.tiers ?? {})) lines.push(`${tier} ${fmt(v)}${suffix} / ${unit}`);
   }
   return lines;
 }
+
+/** 成本价的摘要(渠道币种) */
+export const costLines = (table: PriceTable, currency: Currency) => priceLines(table, (v) => formatMoney(v, currency));
+
+/** 售价的摘要(ADR-085,单价是千分之一点) */
+export const saleLines = (table: PriceTable) => priceLines(table, (v) => formatPoints(v, false), " 点");
+
+/** 千分之一点 → 输入框里的点数(最多三位小数) */
+export function formatMilli(v: number): string {
+  const whole = Math.trunc(v / 1000);
+  const frac = Math.abs(v % 1000);
+  if (frac === 0) return String(whole);
+  return `${v < 0 && whole === 0 ? "-" : ""}${whole}.${String(frac).padStart(3, "0").replace(/0+$/, "")}`;
+}
+
+/** 输入框里的点数 → 千分之一点;空串 → null;写错(负数、超过三位小数、不是数)→ NaN */
+export function parseMilli(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  const m = /^(\d+)(?:\.(\d{0,3}))?$/.exec(t);
+  if (!m) return Number.NaN;
+  return Number(m[1]) * 1000 + Number((m[2] ?? "").padEnd(3, "0") || "0");
+}
+
+/** 千分比倍率 → 「1.00」 */
+export const ratioText = (permille: number) => (permille / 1000).toFixed(2);

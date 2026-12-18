@@ -320,6 +320,46 @@
   font-size: 14px;
   line-height: 1.6;
 }
+/* 按额度池分组的点数(ADR-085) */
+.frame-batch-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+.frame-batch-pools td {
+  font-variant-numeric: tabular-nums;
+}
+.frame-batch-pools tr.short td {
+  color: var(--danger);
+}
+.frame-batch-sum {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-island-2);
+}
+.frame-batch-sum span {
+  display: flex;
+  flex-direction: column;
+}
+.frame-batch-sum strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.frame-batch-sum small {
+  font-size: 12px;
+  color: var(--ink-faint);
+  text-align: right;
+}
+.frame-batch-sum span small {
+  text-align: left;
+}
 .frame-batch-group {
   display: flex;
   flex-direction: column;

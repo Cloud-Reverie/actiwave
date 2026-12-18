@@ -9,25 +9,25 @@ import { useAdminAiChannels, useAdminUsageReport } from "@actiwave/api/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Select } from "@/components/select";
-import { ORIGIN_LABEL, count, percent, stamp, utcDay, yuan } from "@/lib/usage-format";
+import { ORIGIN_LABEL, count, percent, points, stamp, utcDay, yuan } from "@/lib/usage-format";
 import { CostChart, CostLegend, ticksOf } from "../cost-chart";
 import { GroupTable } from "../group-table";
 import { Kpi, UsagePage } from "../usage-shell";
 
-const GROUP_LABEL: Record<UsageGroup, string> = { skill: "技能", model: "模型", channel: "渠道", payer: "创作者", project: "作品" };
+const GROUP_LABEL: Record<UsageGroup, string> = { skill: "技能", model: "模型", channel: "渠道", pool: "额度池", payer: "创作者", project: "作品" };
 const BUCKETS = [
   ["day", "按日"],
   ["week", "按周"],
   ["month", "按月"],
 ] as const;
-/** 明细页对应的筛选参数 */
-const LEDGER_PARAM: Record<UsageGroup, string> = { skill: "skill", model: "modelKey", channel: "channelId", payer: "payerId", project: "projectId" };
+/** 明细页对应的筛选参数(额度池没有明细筛选,不跳转) */
+const LEDGER_PARAM: Partial<Record<UsageGroup, string>> = { skill: "skill", model: "modelKey", channel: "channelId", payer: "payerId", project: "projectId" };
 
 function csvOf(rows: UsageGroupRow[], group: UsageGroup): string {
   const cell = (v: string | number) => (typeof v === "number" ? String(v) : `"${v.replace(/"/g, '""')}"`);
-  const head = [GROUP_LABEL[group], "标识", "调用", "失败", "成本（元）", "其中未交付（元）", "手动（元）", "批量（元）", "小秘书（元）"];
+  const head = [GROUP_LABEL[group], "标识", "调用", "失败", "成本（元）", "扣点（点）", "其中未交付（元）", "手动（元）", "批量（元）", "小秘书（元）"];
   const lines = rows.map((r) =>
-    [r.name, r.sub ?? r.key, r.calls, r.failed, r.costMilli / 1000, r.undeliveredMilli / 1000, r.manualMilli / 1000, r.batchMilli / 1000, r.assistantMilli / 1000]
+    [r.name, r.sub ?? r.key, r.calls, r.failed, r.costMilli / 1000, r.chargedMpt / 1000, r.undeliveredMilli / 1000, r.manualMilli / 1000, r.batchMilli / 1000, r.assistantMilli / 1000]
       .map(cell)
       .join(","),
   );
@@ -125,6 +125,7 @@ export default function AdminUsageReportPage() {
         <>
           <div className="usage-kpis five">
             <Kpi label="成本" value={yuan(totals.costMilli)}>
+              <span>创作者扣点 {points(totals.chargedMpt)}</span>
               <span>{change === null ? "上一段同长时间没有花费" : `较上一段同长时间 ${change >= 0 ? "+" : ""}${change.toFixed(0)}%`}</span>
             </Kpi>
             <Kpi label="调用" value={`${count(totals.calls)} 次`}>
@@ -162,8 +163,9 @@ export default function AdminUsageReportPage() {
               nameHeader={GROUP_LABEL[group]}
               byOrigin
               onRowClick={(r) => {
-                if (!r.key) return;
-                const q = new URLSearchParams({ from, to, [LEDGER_PARAM[group]]: r.key });
+                const param = LEDGER_PARAM[group];
+                if (!r.key || !param) return;
+                const q = new URLSearchParams({ from, to, [param]: r.key });
                 if (channelId) q.set("channelId", channelId);
                 if (origin) q.set("origin", origin);
                 router.push(`/admin/llm/usage/ledger?${q}`);

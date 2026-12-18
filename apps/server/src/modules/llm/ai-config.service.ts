@@ -4,12 +4,14 @@
  * - 渠道 = 从哪儿买:协议、地址、密钥(只写不读)、结算币种、健康。就地改,有模型时不能改协议,有调用记录后不能改币种。
  * - 模型 = 平台卖的一个模型,绑定一个渠道;标识(key)是主键,创建后不能改。同一个上游模型走两个渠道就是两个模型。
  * - 删除只给从没用过的;用过的渠道停用、用过的模型下线。
+ * - 售价(ADR-085):按系数(成本 × 系数折成点数,系数为空跟平台默认)或手填;成本、系数、汇率变了都出一版新售价(c_ai_prices)。
  */
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { asc, count, eq, isNotNull, sql } from "drizzle-orm";
-import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, cGenerationExecutions, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
+import { asc, count, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { cAiChannels, cAiModels, cAiPrices, cAiSkillModels, cAiSkillSettings, cGenerationExecutions, type CAiChannelRow, type CAiControlRow, type CAiModelRow, users } from "@actiwave/db";
 import { skillLabel } from "@actiwave/db/skills";
-import { channelCooling, priceVersion, recordChannelFailure, recordChannelSuccess } from "@actiwave/db/ai";
+import { channelCooling, priceVersion, recordChannelFailure, recordChannelSuccess, modelDiscount, refreshSalePrices, saleOf, saleRatioPermille } from "@actiwave/db/ai";
+import { readControl } from "@actiwave/db/credits";
 import { checkPriceTable, normalizePriceTable, type PriceModality, type PriceTable } from "@actiwave/db/price";
 import { createChatProvider, decryptSecret, encryptSecret, maskSecret, supportsChat } from "@actiwave/llm";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
@@ -23,6 +25,7 @@ import type {
   AiModelInfo,
   AiModelScope,
   AiModelUpdateInput,
+  AiPriceVersion,
 } from "@actiwave/api";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
@@ -184,7 +187,14 @@ export class AiConfigService {
       if (uniqueViolation(error) != null) throw new ConflictException(`渠道「${input.name}」已经有了,换个名称`);
       throw error;
     }
+    // 币种变了,按系数定价的模型折点数的方式跟着变
+    if (input.currency !== undefined && input.currency !== row.currency) await this.reprice();
     return { ok: true };
+  }
+
+  /** 重新算售价(keys 为空 = 全部模型),变了的出新版本 */
+  private reprice(keys?: string[], actorId?: string | null) {
+    return db.transaction((tx) => refreshSalePrices(tx, { keys, actorId }));
   }
 
   /** 只有没绑模型、没有调用记录的渠道能删;不想用了就停用 */
@@ -291,7 +301,7 @@ export class AiConfigService {
   // ---------- 模型 ----------
 
   async listModels(): Promise<{ items: AiModelInfo[] }> {
-    const [rows, routes, defaults, used] = await Promise.all([
+    const [rows, routes, defaults, used, control] = await Promise.all([
       db
         .select({ model: cAiModels, channel: cAiChannels })
         .from(cAiModels)
@@ -300,6 +310,7 @@ export class AiConfigService {
       db.select({ skill: cAiSkillModels.skill, modelKey: cAiSkillModels.modelKey }).from(cAiSkillModels).orderBy(asc(cAiSkillModels.skill)),
       db.select({ skill: cAiSkillSettings.skill, modelKey: cAiSkillSettings.defaultModel }).from(cAiSkillSettings).where(isNotNull(cAiSkillSettings.defaultModel)),
       db.selectDistinct({ modelKey: cGenerationExecutions.modelKey }).from(cGenerationExecutions).where(isNotNull(cGenerationExecutions.modelKey)),
+      readControl(db),
     ]);
     const skills = new Map<string, string[]>();
     for (const r of routes) skills.set(r.modelKey, [...(skills.get(r.modelKey) ?? []), r.skill]);
@@ -308,12 +319,14 @@ export class AiConfigService {
     const usedSet = new Set(used.map((r) => r.modelKey));
     return {
       items: rows.map(({ model, channel }) =>
-        this.modelInfo(model, channel, { skills: skills.get(model.key) ?? [], defaultFor: defaultFor.get(model.key) ?? [] }, usedSet.has(model.key)),
+        this.modelInfo(model, channel, { skills: skills.get(model.key) ?? [], defaultFor: defaultFor.get(model.key) ?? [] }, usedSet.has(model.key), control),
       ),
     };
   }
 
-  private modelInfo(m: CAiModelRow, c: CAiChannelRow, membership: { skills: string[]; defaultFor: string[] }, used: boolean): AiModelInfo {
+  private modelInfo(m: CAiModelRow, c: CAiChannelRow, membership: { skills: string[]; defaultFor: string[] }, used: boolean, control: CAiControlRow): AiModelInfo {
+    const sale = m.sale.length ? m.sale : saleOf(m, c.currency, control);
+    const ratio = saleRatioPermille(m, c.currency, control, sale);
     return {
       key: m.key,
       name: m.name,
@@ -335,6 +348,15 @@ export class AiConfigService {
       defaultFor: membership.defaultFor,
       used,
       createdAt: m.createdAt.toISOString(),
+      priceMode: m.priceMode,
+      priceCoefficientPermille: m.priceCoefficientPermille,
+      sale,
+      saleVersion: m.saleVersion,
+      discountPermille: m.discountPermille,
+      discountUntil: m.discountUntil?.toISOString() ?? null,
+      ratioPermille: ratio,
+      // 售价倍率乘模型折扣低于 1:这个模型折后卖得比成本便宜(额度池和套餐的折扣再另算)
+      belowCost: ratio !== null && ratio * modelDiscount(m) < 1_000_000,
     };
   }
 
@@ -401,29 +423,70 @@ export class AiConfigService {
       if (constraint != null) throw new ConflictException(this.conflictMessage(constraint, input.key, input.upstream));
       throw error;
     }
+    await this.reprice([input.key]);
     return { key: input.key };
   }
 
   /** 改价对之后受理的调用生效(已受理的按冻结的价目结算);下线前要先给用它做默认模型的技能换默认模型 */
-  async updateModel(key: string, input: AiModelUpdateInput): Promise<{ ok: true }> {
+  async updateModel(key: string, input: AiModelUpdateInput, actorId: string | null = null): Promise<{ ok: true }> {
     const { model, channel } = await this.modelOr404(key);
     if (input.scope !== undefined && input.scope !== model.scope) {
       this.checkScope(input.scope, channel.protocol, model.modality, model.upstream);
       if (input.scope === "offline") await this.assertNotDefault(key);
     }
     const priced = input.cost !== undefined ? this.checkedCost(model.modality, input.cost) : null;
+    const mode = input.priceMode ?? model.priceMode;
+    let sale: PriceTable | undefined;
+    if (input.sale !== undefined) {
+      if (mode !== "manual") throw new BadRequestException("按系数定价时售价跟着成本算,不能手填;先改成手填");
+      const problem = checkPriceTable(model.modality, input.sale);
+      if (problem) throw new BadRequestException(`售价:${problem}`);
+      sale = normalizePriceTable(input.sale);
+    } else if (input.priceMode === "manual" && model.priceMode !== "manual" && !model.sale.length) {
+      throw new BadRequestException("改成手填时要给出售价");
+    }
     await db
       .update(cAiModels)
       .set({
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(priced ?? {}),
+        ...(input.priceMode !== undefined ? { priceMode: input.priceMode } : {}),
+        ...(input.priceCoefficientPermille !== undefined ? { priceCoefficientPermille: input.priceCoefficientPermille } : {}),
+        ...(sale ? { sale } : {}),
+        ...(input.discountPermille !== undefined ? { discountPermille: input.discountPermille } : {}),
+        ...(input.discountUntil !== undefined ? { discountUntil: input.discountUntil ? new Date(input.discountUntil) : null } : {}),
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
         ...(input.note !== undefined ? { note: input.note?.trim() || null } : {}),
         ...(input.sort !== undefined ? { sort: input.sort } : {}),
         updatedAt: new Date(),
       })
       .where(eq(cAiModels.key, key));
+    // 成本、定法、系数、手填价变了:出一版新售价(之后受理的调用按它;已受理的按冻结的那一版)
+    if (priced || sale || input.priceMode !== undefined || input.priceCoefficientPermille !== undefined) await this.reprice([key], actorId);
     return { ok: true };
+  }
+
+  /** 售价版本(新的在前) */
+  async modelPrices(key: string): Promise<{ items: AiPriceVersion[] }> {
+    await this.modelOr404(key);
+    const rows = await db
+      .select({ price: cAiPrices, nickname: users.nickname, username: users.username })
+      .from(cAiPrices)
+      .leftJoin(users, eq(users.id, cAiPrices.createdBy))
+      .where(eq(cAiPrices.modelKey, key))
+      .orderBy(desc(cAiPrices.createdAt))
+      .limit(50);
+    return {
+      items: rows.map(({ price, nickname, username }) => ({
+        version: price.version,
+        mode: price.mode,
+        coefficientPermille: price.coefficientPermille,
+        usdRatePermille: price.usdRatePermille,
+        table: price.table,
+        createdAt: price.createdAt.toISOString(),
+        createdBy: nickname || username || null,
+      })),
+    };
   }
 
   /** 技能的默认模型不能下线(ADR-083):先在技能页换默认;只在模型顺序里的可以下线,调用时跳过 */
@@ -462,6 +525,11 @@ export class AiConfigService {
         upstream: model.upstream,
         cost: model.cost,
         costVersion: model.costVersion,
+        priceMode: model.priceMode,
+        priceCoefficientPermille: model.priceCoefficientPermille,
+        sale: model.priceMode === "manual" ? model.sale : [],
+        discountPermille: model.discountPermille,
+        discountUntil: model.discountUntil,
         scope: "internal",
         note: model.note,
         sort: model.sort + 1,
@@ -471,6 +539,7 @@ export class AiConfigService {
       if (constraint != null) throw new ConflictException(this.conflictMessage(constraint, input.key, model.upstream));
       throw error;
     }
+    await this.reprice([input.key]);
     return { key: input.key };
   }
 

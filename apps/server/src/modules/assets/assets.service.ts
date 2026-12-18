@@ -49,7 +49,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
-import { QuotaService } from "../llm/quota.service";
+import { QuotaService, budgetHttpError } from "../llm/quota.service";
 import { UsageService } from "../llm/usage.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { imageStorageKey, imageUsable } from "./usable-image";
@@ -468,7 +468,7 @@ export class AssetsService implements OnModuleInit {
         return out;
       });
     } catch (error) {
-      if (error instanceof BudgetError) throw new HttpException(`${batchLabel}${error.message}`, error.status);
+      if (error instanceof BudgetError) throw budgetHttpError(error, batchLabel);
       log.error('生成任务受理回滚', { error: error instanceof Error ? error.message : String(error) });
       throw new ServiceUnavailableException(`生成服务暂时不可用,${batchLabel || "任务未受理,"}请稍后重试`);
     }

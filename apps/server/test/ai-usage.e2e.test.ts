@@ -7,12 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cAiChannelBills, cAiChannelMonths, cAiLedger, cAssets, cGenerationExecutions } from '@actiwave/db';
+import { cAiChannelBills, cAiChannelMonths, cAiLedger, cAiPools, cAssets, cGenerationExecutions } from '@actiwave/db';
 import { beijingDay } from '@actiwave/db/ai';
 import { ChannelBillsSchema, LedgerDetailSchema, LedgerPageSchema, MyUsageSchema, PendingListSchema, UsageOverviewSchema, UsageReportSchema, WorkSpendSchema } from '@actiwave/api';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
 import { cost, createChannel, createModel } from './ai-fixtures';
+import { poolTypeId } from './credit-fixtures';
 import { UsersRepository } from '../src/modules/users/users.repository';
 import { CasbinService } from '../src/common/casbin/casbin.service';
 import { UsageService } from '../src/modules/llm/usage.service';
@@ -22,7 +23,7 @@ let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>;
 let creatorId: string, otherId: string, projectId: string, otherProjectId: string;
 let channelId: string, spareChannelId: string, videoModel: string, chatModel: string;
-let pendingCall: string;
+let pendingCall: string, poolId: string;
 const today = new Date().toISOString().slice(0, 10);
 const month = beijingDay(new Date()).slice(0, 7);
 
@@ -42,12 +43,18 @@ async function execution(project: string, status: 'needs_reconciliation' | 'succ
 }
 
 type Row = Partial<typeof cAiLedger.$inferInsert>;
+/** 点数按成本的 10 倍记(只为好算):预占按预估,已结算按成本,释放和未交付不扣 */
 async function ledger(rows: Row[]) {
-  await db.insert(cAiLedger).values(rows.map((r) => ({
-    payerId: creatorId, initiatorId: creatorId, projectId, skill: 'video.beat', kind: 'video' as const, modelKey: videoModel, channelId,
-    upstream: 'u-video', origin: 'manual' as const, status: 'settled' as const, estimatedMilli: 1000, costMilli: 1000, costMicro: 1_000_000,
-    currency: 'CNY' as const, mode: 'shadow' as const, acceptedAt: new Date(), settledAt: new Date(), ...r,
-  })));
+  await db.insert(cAiLedger).values(rows.map((r) => {
+    const row = {
+      payerId: creatorId, initiatorId: creatorId, projectId, skill: 'video.beat', kind: 'video' as const, modelKey: videoModel, channelId,
+      upstream: 'u-video', origin: 'manual' as const, status: 'settled' as const, estimatedMilli: 1000, costMilli: 1000, costMicro: 1_000_000,
+      currency: 'CNY' as const, mode: 'shadow' as const, acceptedAt: new Date(), settledAt: new Date(), ...r,
+    };
+    const tenfold = (n: number | null | undefined) => (n === null || n === undefined ? null : n * 10);
+    return { listMpt: tenfold(row.costMilli ?? row.estimatedMilli), heldMpt: tenfold(row.estimatedMilli),
+      chargedMpt: row.status === 'settled' ? tenfold(row.costMilli) : row.status === 'released' || row.status === 'undelivered' ? 0 : null, ...row };
+  }));
 }
 
 beforeAll(async () => {
@@ -62,15 +69,17 @@ beforeAll(async () => {
   videoModel = await createModel(app, admin, { channelId, upstream: 'u-video', modality: 'video', cost: cost.perSecond(200) });
   chatModel = await createModel(app, admin, { channelId, upstream: 'u-chat', modality: 'chat', cost: cost.chat(1, 1) });
   pendingCall = await execution(projectId);
+  [{ id: poolId }] = await db.insert(cAiPools).values({ userId: creatorId, poolTypeId: await poolTypeId(db, '创作池'), source: 'gift', grantedMpt: 100_000, reason: '用量测试' })
+    .returning({ id: cAiPools.id }) as [{ id: string }];
   await ledger([
-    { costMilli: 1000 },
-    { costMilli: 2000, costMicro: 2_000_000, origin: 'batch', originRef: 'batch-1' },
+    { costMilli: 1000, poolId },
+    { costMilli: 2000, costMicro: 2_000_000, origin: 'batch', originRef: 'batch-1', poolId },
     { skill: 'shot.beat.videoprompt', kind: 'chat', modelKey: chatModel, upstream: 'u-chat', costMilli: 5, costMicro: 5000, estimatedMilli: 8,
       origin: 'assistant', usage: { inputTokens: 1200, outputTokens: 300 } },
     { status: 'undelivered', costMilli: 170, costMicro: 170_000, estimatedMilli: 170, reason: '渠道已出结果，平台未能取回产物' },
     { status: 'undelivered', costMilli: 170, costMicro: 170_000, estimatedMilli: 170, reason: '渠道已出结果，平台未能取回产物' },
     { status: 'released', costMilli: 0, costMicro: 0, settledAt: null },
-    { callId: pendingCall, status: 'needs_reconciliation', costMilli: null, costMicro: null, estimatedMilli: 2500, settledAt: null, reason: '查询超时' },
+    { callId: pendingCall, status: 'needs_reconciliation', costMilli: null, costMicro: null, estimatedMilli: 2500, settledAt: null, reason: '查询超时', poolId },
     { payerId: otherId, initiatorId: otherId, projectId: otherProjectId, costMilli: 4000, costMicro: 4_000_000 },
   ]);
 });
@@ -166,10 +175,10 @@ describe('后台', () => {
 });
 
 describe('创作端', () => {
-  it('我的用量只有自己的:已用只算已结算,未交付按退还;按类型筛', async () => {
+  it('我的用量只有自己的:已用点数只算已结算,未交付按退还;按类型筛', async () => {
     const mine = MyUsageSchema.parse((await app.inject({ method: 'GET', url: '/api/creator/usage?days=1', headers: creator })).json());
     expect(mine.total).toBe(7);
-    expect(mine).toMatchObject({ usedMilli: 1000 + 2000 + 5, heldMilli: 0, refundedMilli: 170 * 2 + 2500 });
+    expect(mine).toMatchObject({ usedMpt: (1000 + 2000 + 5) * 10, heldMpt: 0, refundedMpt: (170 * 2 + 2500) * 10 });
     expect(mine.items.every((i) => !('payer' in i) && !('channel' in i))).toBe(true);
     const assistant = MyUsageSchema.parse((await app.inject({ method: 'GET', url: '/api/creator/usage?days=1&type=assistant', headers: creator })).json());
     expect(assistant.items).toMatchObject([{ skill: 'shot.beat.videoprompt' }]);
@@ -178,8 +187,17 @@ describe('创作端', () => {
 
   it('作品花费按功能拆,未交付单列;别人的作品 404', async () => {
     const spend = WorkSpendSchema.parse((await app.inject({ method: 'GET', url: `/api/creator/projects/${projectId}/ai-spend`, headers: creator })).json());
-    expect(spend).toMatchObject({ usedMilli: 3005, calls: 7, undelivered: { calls: 3, costMilli: 2640 } });
-    expect(spend.bySkill[0]).toMatchObject({ skill: 'video.beat', usedMilli: 3000 });
+    // 未交付退还预占的点数(待核对那笔预估 2.5 元,核对成未交付)
+    expect(spend).toMatchObject({ usedMpt: 30_050, calls: 7, undelivered: { calls: 3, refundedMpt: 28_400 } });
+    expect(spend.bySkill[0]).toMatchObject({ skill: 'video.beat', usedMpt: 30_000 });
+    // 按额度池(同一种额度池合在一起):只算已结算、记了额度池的那两笔
+    expect(spend.byPool).toEqual([{ id: await poolTypeId(db, '创作池'), name: '创作池', kind: 'normal', usedMpt: 30_000 }]);
     expect((await app.inject({ method: 'GET', url: `/api/creator/projects/${otherProjectId}/ai-spend`, headers: creator })).statusCode).toBe(404);
+  });
+
+  it('任务队列每行的花费带额度池名', async () => {
+    const [exec] = await db.select({ assetId: cGenerationExecutions.assetId }).from(cGenerationExecutions).where(eq(cGenerationExecutions.id, pendingCall));
+    const spend = await app.get(UsageService).taskSpend([exec!.assetId!]);
+    expect(spend.get(exec!.assetId!)).toMatchObject({ pool: '创作池' });
   });
 });

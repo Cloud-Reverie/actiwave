@@ -142,7 +142,7 @@ describe("写提示词可选的文本模型", () => {
     const r = await setModel(pickable, { scope: "creator", note: "快,便宜" });
     expect(r.statusCode, r.body).toBe(200);
     const items = await list();
-    expect(items.find((m) => m.key === pickable)).toEqual({ key: pickable, label: "mock-pick", note: "快,便宜", estimateMilli: 34, isDefault: false });
+    expect(items.find((m) => m.key === pickable)).toEqual({ key: pickable, label: "mock-pick", note: "快,便宜", estimateListMpt: 486, estimateMpt: 486, isDefault: false });
     expect(items[0]).toMatchObject({ key: routeModel, isDefault: true });
     const admins = (await app.inject({ method: "GET", url: "/api/admin/ai/models", headers: admin })).json().items as Array<Record<string, unknown>>;
     expect(admins.find((m) => m.key === pickable)).toMatchObject({ scope: "creator", note: "快,便宜", usable: true, known: true });
@@ -205,9 +205,9 @@ describe("AI 图片节点可选的出图模型", () => {
       const keys = items.map((m) => m.key);
       expect(keys).toContain(open);
       expect(keys).not.toContain(internal);
-      expect(items.find((m) => m.key === h3)).toMatchObject({ label: "MiniMax-H3-Image", isDefault: false, perImageMilli: 300, subjectRefs: 1 });
-      expect(items[0]).toMatchObject({ key: routed, label: "image-01-route", isDefault: true, perImageMilli: 30 });
-      expect(items.find((m) => m.key === open)).toMatchObject({ label: "image-01", isDefault: false, perImageMilli: 25, subjectRefs: 1 });
+      expect(items.find((m) => m.key === h3)).toMatchObject({ label: "MiniMax-H3-Image", isDefault: false, perImageListMpt: 4286, perImageMpt: 4286, subjectRefs: 1 });
+      expect(items[0]).toMatchObject({ key: routed, label: "image-01-route", isDefault: true, perImageListMpt: 429, perImageMpt: 429 });
+      expect(items.find((m) => m.key === open)).toMatchObject({ label: "image-01", isDefault: false, perImageListMpt: 358, perImageMpt: 358, subjectRefs: 1 });
       expect((await app.inject({ method: "GET", url: "/api/creator/image-models" })).statusCode).toBe(401);
     } finally {
       await restore();

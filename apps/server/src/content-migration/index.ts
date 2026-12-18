@@ -42,7 +42,7 @@ export const CONTENT_MIGRATIONS: readonly ContentMigration[] = [
   },
   {
     id: "2026-12-billing-layers",
-    summary: "计费改造:渠道与模型搬到新表、作品里的模型选择改存模型标识、路由和提示词覆盖搬进技能设置、旧账搬进账本",
+    summary: "计费改造:渠道与模型搬到新表、作品里的模型选择改存模型标识、路由和提示词覆盖搬进技能设置、旧账搬进账本、旧限额换成套餐与额度池",
     run: migrateBillingLayers,
   },
 ];

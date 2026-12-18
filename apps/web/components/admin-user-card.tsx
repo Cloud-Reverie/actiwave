@@ -11,7 +11,7 @@ import { ApiError } from "@actiwave/api/client";
 import { useAdminCreateUser, useAdminUpdateUser } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { RoleCheckboxGroup } from "./role-checkbox-group";
 import { Select } from "./select";
 import { useUnsavedChanges } from "@/lib/unsaved-changes";
@@ -48,9 +48,12 @@ export const ROLE_LABELS: Record<RoleKey, string> = {
 export function AdminUserCard({
   mode,
   user,
+  extra,
 }: {
   mode: "create" | "edit";
   user?: PublicUser;
+  /** 卡片下方追加的区块(编辑时的「套餐与额度」) */
+  extra?: ReactNode;
 }) {
   const router = useRouter();
   const createUser = useAdminCreateUser();
@@ -195,6 +198,7 @@ export function AdminUserCard({
           </button>
         </form>
       </div>
+      {extra}
     </main>
   );
 }

@@ -28,6 +28,11 @@
       "import": "./dist/budget.js",
       "require": "./dist/budget.cjs"
     },
+    "./credits": {
+      "types": "./dist/credits.d.ts",
+      "import": "./dist/credits.js",
+      "require": "./dist/credits.cjs"
+    },
     "./files": {
       "types": "./dist/files.d.ts",
       "import": "./dist/files.js",
@@ -112,6 +117,9 @@
       ],
       "skills": [
         "./dist/skills.d.ts"
+      ],
+      "credits": [
+        "./dist/credits.d.ts"
       ]
     }
   }

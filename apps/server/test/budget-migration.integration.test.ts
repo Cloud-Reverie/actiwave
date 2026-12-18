@@ -9,7 +9,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { testAdminUrl } from './database-safety';
 import { contentGate, runContentMigrations } from '../src/content-migration';
 import { createDb } from '@actiwave/db/node';
-import { budgetSnapshot } from '@actiwave/db/budget';
+import { fuseSnapshot } from '@actiwave/db/budget';
 it('W2 升级账本:已知费用只计一次,旧默认0保持未知,显式0价可核对;迁移可重跑', async () => {
   const url = testAdminUrl(process.env.TEST_DATABASE_ADMIN_URL), admin = postgres(url.toString(), { max: 1 });
   const name = `actiwave_test_${randomUUID().replaceAll('-', '')}`, folder = await mkdtemp(join(tmpdir(), 'aw-budget-upgrade-'));
@@ -41,13 +41,16 @@ it('W2 升级账本:已知费用只计一次,旧默认0保持未知,显式0价�
     expect(rows).toHaveLength(3); expect(rows.filter(r => r.status === 'settled')).toHaveLength(2);
     expect(rows.every(r => r.call_id !== null)).toBe(true);
     expect(rows.find(r => r.status === 'needs_reconciliation')).toMatchObject({ cost_milli: null, estimated_milli: null });
-    await pg`insert into c_llm_budgets (id, scope, period, limit_milli) values (${randomUUID()}, 'platform', 'daily', 50000)`;
+    // 第四期(ADR-085):旧限额换成按发起方的平台保险丝;旧账补上只供显示的点数(不挂额度池)
+    expect(rows.every(r => r.call_id !== null)).toBe(true);
+    const points = await pg`select status, pool_id, list_mpt::text as list from c_ai_ledger order by list_mpt nulls first`;
+    expect(points.map(r => [r.status, r.pool_id, r.list])).toEqual([['needs_reconciliation', null, null], ['settled', null, '0'], ['settled', null, '1429']]);
     const appDb = createDb(target.toString(), 1);
     try {
-      const snapshot = await appDb.transaction(tx => budgetSnapshot(tx)); expect(snapshot.inflightUnknownCount).toBe(1);
-      expect(snapshot.items.find(i => i.scope === 'platform' && i.period === 'daily')?.spentMilli).toBe(100);
+      const snapshot = await appDb.transaction(tx => fuseSnapshot(tx)); expect(snapshot.inflightUnknownCount).toBe(1);
+      expect(snapshot.items.find(i => i.initiator === 'manual')?.spentMilli).toBe(100);
     } finally { await appDb.$client.end(); }
-    for (const table of ['c_llm_usage', 'c_budget_reservations', 'c_budget_windows', 'c_budget_adjustments']) {
+    for (const table of ['c_llm_usage', 'c_budget_reservations', 'c_budget_windows', 'c_budget_adjustments', 'c_llm_budgets', 'c_budget_control']) {
       expect((await pg`select to_regclass(${`public.${table}`}) is null as gone`)[0]!.gone).toBe(true);
     }
   } finally {

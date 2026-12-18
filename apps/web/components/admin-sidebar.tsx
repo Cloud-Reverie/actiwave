@@ -59,6 +59,13 @@ const ICONS = {
       <path d="M15.5 10.5 20.5 8v7.5l-5-2.5" />
     </svg>
   ),
+  plans: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <ellipse cx="12" cy="6.5" rx="7" ry="2.8" />
+      <path d="M5 6.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5" />
+      <path d="M5 11.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5" />
+    </svg>
+  ),
   monitor: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3.5 12.5h3l2.5-6 3 12 2.5-6h6" />
@@ -76,6 +83,7 @@ export function AdminSidebar() {
         { label: "渠道", short: "渠道", href: "/admin/llm/channels", matchPrefix: "/admin/llm/channels", live: true, icon: ICONS.channels },
         { label: "模型", short: "模型", href: "/admin/llm/models", matchPrefix: "/admin/llm/models", live: true, icon: ICONS.llm },
         { label: "技能", short: "技能", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.skills },
+        { label: "套餐与额度池", short: "套餐", href: "/admin/llm/plans", matchPrefix: "/admin/llm/plans", live: true, icon: ICONS.plans },
         { label: "用量与对账", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.usage },
         { label: "服务监控", short: "监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
         { label: "举报处理", short: "举报", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },

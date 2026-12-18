@@ -65,7 +65,7 @@ Skill（技能）是一项生成能力的代码定义：技能清单（键、显
 ## 任务、计量与预算
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
-- 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage` 显式切到 enforce。
+- 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage/fuse`(平台保险丝)显式切到 enforce。点数、套餐与额度池见 ADR-085。
 - 图片 worker 并发：同时处理 `AGENT_IMAGE_TEAM_SIZE` 个图片任务（默认 2），每个图组内并发执行 `AGENT_IMAGE_SLOT_CONCURRENCY` 个槽位（默认 3）。两者相乘约等于同时在途的生图请求数，按渠道配额调整。生产在服务器 `.env` 设置，`docker-compose.prod.yml` 传给 agent；server 也读 `AGENT_IMAGE_TEAM_SIZE`，用来估排队时间。
 - 排队位置与预计时间：任务列表对排队中和生成中的任务给出「前面还有几个」和预计时间（`assets/queue-eta.ts`）。位置按全平台同类任务的创建顺序数；常规耗时取最近 20 个完成任务的生成耗时中位数，从执行的 `started_at`（worker 首次领取，`claimExecution` 写入）算到最后一次执行更新，不含排队。没有历史数据时只给位置。
 - 图组部分采纳：图组有槽位失败时，创作者可以放弃失败槽位，只采纳成功的几张（`POST …/assets/:assetId/adopt-partial`）。被放弃槽位的执行记录保留作费用核对，不再影响整组状态。

@@ -2,7 +2,8 @@
 
 /**
  * 视频模型卡片和分辨率小块(分镜改版第 2B 期):本拍生成设置小层和作品生成默认共用。
- * 每张卡写名字、能力(首帧、尾帧、最多几张参考、时长范围)和默认档的单价;分辨率只列当前模型有的档,每档带每秒单价。
+ * 每张卡写名字、能力(首帧、尾帧、最多几张参考、时长范围)和默认档的单价(点数,乘了模型折扣,ADR-085);
+ * 分辨率只列当前模型有的档,每档带每秒点数。
  * 写提示词的模型卡片(TextModelCards):分镜页提示词编辑器的小层和作品生成默认共用,最前面一张是「跟后台默认」。
  * 已下线的模型(ADR-082)只在正被选着时列出,显示成灰色「（已下线）」,不能再选,由创作者另选一个。
  */
@@ -10,9 +11,10 @@ import type { ReactNode } from "react";
 import type { TextModelOption } from "@actiwave/api";
 import {
   capabilityLine,
-  estimateVideoMilli,
-  formatYuan,
-  perSecondMilli,
+  estimateText,
+  estimateVideoPoints,
+  formatPts,
+  perSecondPoints,
   resolutionFor,
   type GenVideoModel,
 } from "@actiwave/canvas-model";
@@ -20,10 +22,11 @@ import {
 /** 模型卡片上的单价:按秒或按用量计价的写每秒价,按次计价的写每次价 */
 export function modelPriceText(model: GenVideoModel, resolution = resolutionFor(model, undefined)): string {
   if (model.offline) return "已下线，请换一个模型";
-  const per = resolution ? perSecondMilli(model.cost, resolution) : undefined;
-  if (per !== undefined) return `约 ${formatYuan(per)}/秒`;
-  const once = estimateVideoMilli(model.cost, 6, resolution);
-  return once !== undefined ? `约 ${formatYuan(once)}/次` : "还没配价格";
+  const per = resolution ? perSecondPoints(model.price, resolution) : undefined;
+  const off = model.price.discountPermille < 1000 ? ` · 优惠 ${(model.price.discountPermille / 100).toFixed(1).replace(/\.0$/, "")} 折` : "";
+  if (per !== undefined) return `约 ${formatPts(per)}/秒${off}`;
+  const once = estimateVideoPoints(model.price, 6, resolution);
+  return once !== undefined ? `${estimateText(once)}/次` : "还没配价格";
 }
 
 export interface ModelCardsProps {
@@ -91,13 +94,13 @@ export function ResolutionChips(props: ResolutionChipsProps) {
   return (
     <div className="gen-res-chips" role="radiogroup">
       {list.map((r) => {
-        const per = perSecondMilli(props.model.cost, r);
+        const per = perSecondPoints(props.model.price, r);
         const on = props.selected?.toLowerCase() === r.toLowerCase();
         return (
           <label key={r} className={`gen-res-chip${on ? " on" : ""}`}>
             <input type="radio" name={props.name} checked={on} disabled={props.disabled} onChange={() => props.onPick(r)} />
             <strong>{r}</strong>
-            {per !== undefined && <small>{formatYuan(per)}/秒</small>}
+            {per !== undefined && <small>{formatPts(per)}/秒</small>}
           </label>
         );
       })}
@@ -114,7 +117,7 @@ export interface TextModelCardsProps {
   onPick: (modelKey: string | undefined) => void;
 }
 
-/** 写提示词的模型:每张写名字、后台写的一句特点、每次大约多少钱 */
+/** 写提示词的模型:每张写名字、后台写的一句特点、每次大约多少点 */
 export function TextModelCards(props: TextModelCardsProps) {
   const route = props.models.find((m) => m.isDefault);
   const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode, offline = false) => (
@@ -142,7 +145,11 @@ export function TextModelCards(props: TextModelCardsProps) {
               </strong>
               {m.note && <small>{m.note}</small>}
               <small className="gen-model-price">
-                {m.offline ? "已下线，请换一个模型" : m.estimateMilli !== null ? `约 ${formatYuan(m.estimateMilli)}/次` : "还没配价格"}
+                {m.offline
+                  ? "已下线，请换一个模型"
+                  : m.estimateMpt !== null
+                    ? `${estimateText({ listMpt: m.estimateListMpt ?? m.estimateMpt, mpt: m.estimateMpt })}/次`
+                    : "还没配价格"}
               </small>
             </>
           ), m.offline),

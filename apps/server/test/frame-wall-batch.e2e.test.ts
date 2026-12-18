@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cBudgetControl, cCodexEntities, cLlmBudgets, cShots } from "@actiwave/db";
+import { cAssets, cCodexEntities, cShots } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
+import { planId, poolTypeId, resetControl } from "./credit-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -87,7 +88,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.update(cBudgetControl).set({ mode: "shadow", inflightLimitMilli: 50_000 });
+  await resetControl(db);
   await app.close();
   await db.$client.end();
 });
@@ -128,13 +129,15 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({
       status: "summary",
-      // 迁移带的平台日限额
-      remainingMilli: expect.any(Number),
+      // 每张 25 毫元 = 0.358 点(系数 1、汇率 7.000);开通创作者时加入「内测创作者」,从创作池扣
       items: [
-        { beatId: beatIds[0], category: "go", creates: true, amount: 2, estimateMilli: 50 },
-        { beatId: beatIds[1], category: "go", creates: true, amount: 2, estimateMilli: 50 },
+        { beatId: beatIds[0], category: "go", creates: true, amount: 2, estimateListMpt: 716, estimateMpt: 716, pool: { name: "创作池" } },
+        { beatId: beatIds[1], category: "go", creates: true, amount: 2, estimateListMpt: 716, estimateMpt: 716, pool: { name: "创作池" } },
         { beatId: beatIds[2], category: "skip", message: expect.stringContaining("上传的图") },
       ],
+      pools: [{ name: "创作池", beats: 2, amount: 4, listMpt: 1432, chargeMpt: 1432, balanceMpt: 715_000, discountPermille: 1000 }],
+      totalMpt: 1432, totalListMpt: 1432, shortMpt: 0,
+      options: expect.arrayContaining([expect.objectContaining({ name: "创作池", balanceMpt: 715_000 })]),
     });
     expect(res.json().items[0].label).toBe("「鹦鹉螺号」第 1 拍");
     expect(await countAssets()).toBe(0);
@@ -153,19 +156,23 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     expect((await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/board/batch`, headers: other, payload: { idempotencyKey: randomUUID(), kind: "frame", items: items([beatIds[0]!]) } })).statusCode).toBe(404);
   });
 
-  it("额度不够:汇总写出剩余额度;受理时整批回滚,任务不写、节点也不建", async () => {
-    await app.inject({ method: "PUT", url: "/api/admin/llm/budget-control", headers: admin, payload: { mode: "enforce", inflightLimitMilli: 100_000 } });
-    // 个人日额度 60 毫元:两拍各 2 张共 100 毫元,不够
-    await db.insert(cLlmBudgets).values({ scope: "user", scopeKey: userId, period: "daily", limitMilli: 60 });
+  it("点数不够:汇总写出还差多少;受理时整批回滚,任务不写、节点也不建", async () => {
+    await resetControl(db, { mode: "enforce" });
+    // 换到创作池每天只有 1 点的套餐:两拍各 2 张共 1.432 点,前两张放得下,后两张还差 0.716 点
+    const small = await app.inject({ method: "POST", url: "/api/admin/ai/plans", headers: admin, payload: { name: `首帧墙小套餐 ${Date.now()}`, discountPermille: 1000,
+      reason: "批量点数不够验收", pools: [{ poolTypeId: await poolTypeId(db, "创作池"), pointsMpt: 1000, period: "daily", discountPermille: 1000 }] } });
+    const switchTo = (id: string) => app.inject({ method: "PUT", url: "/api/admin/ai/user-plans", headers: admin, payload: { userIds: [userId], planId: id, reason: "批量点数不够验收" } });
+    expect((await switchTo(small.json().id)).statusCode).toBe(200);
     const preview = await batch({ idempotencyKey: randomUUID(), kind: "frame", preview: true, items: items(beatIds.slice(0, 2)) });
-    expect(preview.json().remainingMilli).toBe(60);
+    expect(preview.json()).toMatchObject({ totalMpt: 1432, shortMpt: 716, pools: [{ name: "创作池", chargeMpt: 716, balanceMpt: 1000 }] });
+    expect(preview.json().items.map((i: { pool: { name: string } | null }) => i.pool?.name ?? null)).toEqual(["创作池", null]);
     const res = await batch({ idempotencyKey: randomUUID(), kind: "frame", items: items(beatIds.slice(0, 2)) });
     expect(res.statusCode).toBe(403);
-    expect(res.json().message).toContain("整批未受理");
+    expect(res.json()).toMatchObject({ code: "credits", message: expect.stringContaining("整批未受理") });
     expect(await countAssets()).toBe(0);
     expect((await board()).nodes).toHaveLength(1);
-    await db.delete(cLlmBudgets).where(and(eq(cLlmBudgets.scope, "user"), eq(cLlmBudgets.scopeKey, userId)));
-    await db.update(cBudgetControl).set({ mode: "shadow" });
+    expect((await switchTo(await planId(db, "内测创作者"))).statusCode).toBe(200);
+    await resetControl(db);
   });
 
   it("出首帧受理:空着的首帧口建归属于这一拍的 AI 节点接上,各出一轮;同 key 重发返回首次结果;墙上显示候选", async () => {
@@ -236,8 +243,9 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     expect(preview.json()).toMatchObject({
       status: "summary",
       items: [
-        { beatId: beatIds[0], category: "go", amount: 6, estimateMilli: 2000 },
-        { beatId: beatIds[1], category: "noImage", amount: 8, estimateMilli: 4000 },
+        // 6 秒 2 元 = 28.572 点;8 秒按 10 秒档 4 元 = 57.143 点
+        { beatId: beatIds[0], category: "go", amount: 6, estimateListMpt: 28_572, estimateMpt: 28_572 },
+        { beatId: beatIds[1], category: "noImage", amount: 8, estimateListMpt: 57_143, estimateMpt: 57_143 },
         { beatId: beatIds[2], category: "prefer", amount: 6 },
       ],
     });

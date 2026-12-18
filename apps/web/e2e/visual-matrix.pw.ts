@@ -101,6 +101,8 @@ const routes = (): [string, string][] => [
   ["admin-llm-usage", "/admin/llm/usage"],
   ["admin-llm-usage-ledger", "/admin/llm/usage/ledger"],
   ["admin-llm-usage-bills", "/admin/llm/usage/bills"],
+  ["admin-llm-plans", "/admin/llm/plans"],
+  ["admin-llm-pools", "/admin/llm/plans/pools"],
   ["admin-monitor", "/admin/monitor"],
   ["admin-reports", "/admin/reports"],
 ];

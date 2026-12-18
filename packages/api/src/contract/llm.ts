@@ -1,10 +1,9 @@
 /**
- * AI 管理面契约:渠道与模型 /api/admin/ai/*(ADR-082)、技能 /api/admin/ai/skills(ADR-083)、限额 /api/admin/llm/*(用量与对账在 usage.ts)
+ * AI 管理面契约:渠道与模型 /api/admin/ai/*(ADR-082)、技能 /api/admin/ai/skills(ADR-083)(用量与对账在 usage.ts,套餐与额度池在 credits.ts)
  * + 创作端 skill 执行 /api/creator/projects/{id}/ai*。
  * 密钥只写不读:任何响应只有 apiKeyMasked。
  */
 import { z } from "zod";
-import { BudgetSnapshotSchema } from "./budget";
 import { defineEndpoint } from "./common";
 import { CurrencySchema, PriceTableSchema } from "./price-table";
 import { SKILL_CATEGORIES } from "@actiwave/db/skills";
@@ -115,8 +114,35 @@ export const AiModelInfoSchema = z.object({
   /** 有过调用记录(有就不能删) */
   used: z.boolean(),
   createdAt: z.string(),
+  /** 售价(ADR-085):定法、系数(千分比,null = 平台默认)、当前售价价目(千分之一点)和版本、模型折扣 */
+  priceMode: z.enum(["coefficient", "manual"]),
+  priceCoefficientPermille: z.number().int().nullable(),
+  sale: PriceTableSchema.or(z.array(z.any()).length(0)),
+  saleVersion: z.string(),
+  discountPermille: z.number().int(),
+  /** 模型折扣的到期时间(空 = 一直有效;过期后按不打折算) */
+  discountUntil: z.string().nullable(),
+  /** 售价倍率(售价 ÷ 成本,千分比);手填的取最低的一个单价;算不出为 null */
+  ratioPermille: z.number().int().nullable(),
+  /** 折后会低于成本(售价倍率 × 折扣 < 1) */
+  belowCost: z.boolean(),
 });
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>;
+
+/** 售价的一版(ADR-085,只追加;账本记版本号) */
+export const AiPriceVersionSchema = z.object({
+  version: z.string(),
+  mode: z.enum(["coefficient", "manual"]),
+  /** 按系数时用的系数和汇率(千分比);手填为空 */
+  coefficientPermille: z.number().int().nullable(),
+  usdRatePermille: z.number().int().nullable(),
+  /** 千分之一点的价目 */
+  table: PriceTableSchema.or(z.array(z.any()).length(0)),
+  createdAt: z.string(),
+  /** 操作人昵称;迁移或系统重算为空 */
+  createdBy: z.string().nullable(),
+});
+export type AiPriceVersion = z.infer<typeof AiPriceVersionSchema>;
 
 export const AiModelKeySchema = z.string().max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "标识只能用小写字母、数字和连字符,如 minimax-h3-jdo");
 
@@ -142,6 +168,12 @@ export const AiModelUpdateSchema = z
     scope: AiModelScopeSchema.optional(),
     note: z.string().trim().max(60).nullable().optional(),
     sort: z.number().int().min(0).max(100_000).optional(),
+    /** 售价(ADR-085):按系数(系数 null = 平台默认)或手填(sale 是千分之一点的价目) */
+    priceMode: z.enum(["coefficient", "manual"]).optional(),
+    priceCoefficientPermille: z.number().int().min(1).max(100_000).nullable().optional(),
+    sale: PriceTableSchema.optional(),
+    discountPermille: z.number().int().min(0).max(1000).optional(),
+    discountUntil: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, "至少改一项");
@@ -218,6 +250,13 @@ export const AiSkillInfoSchema = z.object({
     .nullable(),
   /** 可改提示词的技能才有 */
   prompt: AiSkillPromptSchema.nullable(),
+  /** 所在的额度池(ADR-085):包含这个技能的额度池类型,以及它在两个发起方挑池顺序里的位置(null = 这一方不用它) */
+  pools: z.array(z.object({ id: z.string().uuid(), name: z.string(), kind: z.enum(["normal", "compensation"]),
+    manualRank: z.number().int().nullable(), assistantRank: z.number().int().nullable(),
+    /** 发放方式摘要(「按日发放 · 内测创作者、免费」) */
+    grant: z.string() })),
+  /** 最近 7 天:调用、失败、平均每次实扣点数、合计点数 */
+  recent: z.object({ calls: z.number().int(), failed: z.number().int(), avgMpt: z.number().int().nullable(), totalMpt: z.number().int(), costMilli: z.number().int() }),
 });
 export type AiSkillInfo = z.infer<typeof AiSkillInfoSchema>;
 
@@ -388,6 +427,17 @@ export const llmEndpoints = [
     extraErrors: { 400: "价目不合规或能力表不认识却要开放给创作者", 404: "模型不存在" },
   }),
   defineEndpoint({
+    method: "GET",
+    path: "/api/admin/ai/models/{key}/prices",
+    summary: "模型的售价版本(新的在前,只追加)",
+    tag: adminTag,
+    auth: true,
+    params: { key: z.string() },
+    response: z.object({ items: z.array(AiPriceVersionSchema) }),
+    successStatus: 200,
+    extraErrors: { 404: "模型不存在" },
+  }),
+  defineEndpoint({
     method: "POST",
     path: "/api/admin/ai/models/{key}/copy",
     summary: "复制到其他渠道(同一个上游模型登记成另一个模型)",
@@ -430,15 +480,6 @@ export const llmEndpoints = [
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
     extraErrors: { 400: "模型不存在、模态不对、默认模型不在顺序里或已下线", 404: "未知技能(清单由代码决定)" },
-  }),
-  defineEndpoint({
-    method: "GET",
-    path: "/api/admin/llm/budgets",
-    summary: "配额窗口面板(ADR-041:启用窗口 + 当前消耗;platform 汇总,tier/user 为每人限额)",
-    tag: adminTag,
-    auth: true,
-    response: BudgetSnapshotSchema,
-    successStatus: 200,
   }),
   defineEndpoint({
     method: "GET",

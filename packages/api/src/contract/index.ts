@@ -24,8 +24,9 @@ export * from "./role";
 export * from "./user";
 export * from "./client-app";
 
-export * from "./budget";
+
 export * from "./usage";
+export * from "./credits";
 
 export * from "./files";
 export * from "./drafts";

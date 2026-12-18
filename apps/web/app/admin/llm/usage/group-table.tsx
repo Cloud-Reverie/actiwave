@@ -1,8 +1,8 @@
 "use client";
 
-/** 报表和总览共用的分组表:一组一行(技能、模型、渠道、创作者或作品),成本、调用、失败率、占比、按发起方拆分 */
+/** 报表和总览共用的分组表:一组一行(技能、模型、渠道、额度池、创作者或作品),成本、扣点、调用、失败率、占比、按发起方拆分 */
 import type { UsageGroupRow } from "@actiwave/api";
-import { count, percent, yuan } from "@/lib/usage-format";
+import { count, percent, points, yuan } from "@/lib/usage-format";
 import { Meter } from "./usage-shell";
 
 export function GroupTable({
@@ -27,6 +27,7 @@ export function GroupTable({
           <th className="num">调用</th>
           <th className="num">失败率</th>
           <th className="num">成本</th>
+          <th className="num">扣点</th>
           <th>成本占比</th>
           <th className="num">其中未交付</th>
           {byOrigin && (
@@ -65,6 +66,7 @@ export function GroupTable({
             <td className="num" data-label="调用">{count(r.calls)}</td>
             <td className="num" data-label="失败率">{percent(r.failed, r.calls)}</td>
             <td className="num" data-label="成本">{yuan(r.costMilli)}</td>
+            <td className="num" data-label="扣点">{points(r.chargedMpt)}</td>
             <td data-label="成本占比">
               <span className="usage-share">
                 <Meter pct={total ? (r.costMilli / total) * 100 : 0} />

@@ -3,7 +3,7 @@
 /**
  * 管理端 · 技能详情(ADR-083):模型顺序(拖动或方向键调整)、默认模型、创作者能否自选、文本技能的参数、提示词。
  * 「设为默认」不改变顺序;调用时默认模型排第一,其余按列表顺序。模型顺序、默认模型、自选开关和参数由「保存」一起提交;
- * 提示词在侧边面板单独保存。所在的额度池(第三期)和最近 7 天的用量(第四期)之后加到右栏。
+ * 提示词在侧边面板单独保存。右栏另有「所在的额度池」和最近 7 天的用量(ADR-085,只读)。
  */
 import { SKILL_CATEGORY_LABEL, skillLabel, type AiSkillInfo, type AiSkillUpdateInput } from "@actiwave/api";
 import { useAdminAiModels, useAdminAiSkills, useAdminAiUpdateSkill } from "@actiwave/api/react";
@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState, type DragEvent, type KeyboardEvent } from "react";
 import { FORMAT_LABEL, PROMPT_RESET, PromptEditor, promptOverrides } from "../prompt-editor";
+import { SkillPoolsCard, SkillRecentCard } from "../pools";
 
 /** 列表里的一个模型(技能已有的来自技能,新加的来自模型页) */
 interface OrderModel {
@@ -300,7 +301,7 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
               />
             </div>
             <p className="admin-page-hint ai-note">
-              受理时优先使用默认模型，再按列表顺序选用第一个可用的模型：未下线、渠道已启用且未冷却。调用时若渠道明确未受理请求（无法连接、429、5xx），切换到下一个模型并按实际模型重新计价；渠道已受理则不切换。图片、视频、配音只切换到支持本次参数的模型。创作者指定的模型不切换。创作者的模型选择器中，默认模型同样排在第一。
+              受理时优先使用默认模型，再按列表顺序选用第一个可用的模型：未下线、渠道已启用且未冷却、所选额度池允许、余额足够本次预估。调用时若渠道明确未受理请求（无法连接、429、5xx），切换到下一个模型并按实际模型重新计价；渠道已受理则不切换。图片、视频、配音只切换到支持本次参数的模型。创作者指定的模型不切换。创作者的模型选择器中，默认模型同样排在第一。
             </p>
           </section>
 
@@ -345,10 +346,18 @@ function SkillDetail({ skill }: { skill: AiSkillInfo }) {
               </span>
             </section>
           )}
+          {!skill.prompt && (
+            <>
+              <SkillPoolsCard skill={skill} />
+              <SkillRecentCard skill={skill} />
+            </>
+          )}
         </div>
 
         {skill.prompt && (
           <div className="ai-skill-col">
+            <SkillPoolsCard skill={skill} />
+            <SkillRecentCard skill={skill} />
             <section className="ai-skill-card">
               <div className="ai-box-head">
                 <h2>

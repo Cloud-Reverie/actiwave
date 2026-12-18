@@ -18,6 +18,8 @@ export interface SidebarItem {
   short?: string;
   /** 用户表现出要去这一项(移上、聚焦、按下)时调用,用来预取目标页的数据 */
   onIntent?: () => void;
+  /** 展开时跟在名称后面的小标记(如「我的额度」的可用点数) */
+  badge?: ReactNode;
 }
 export function SidebarShell({
   areaName,
@@ -135,7 +137,10 @@ export function SidebarShell({
         {compact ? (
           <span className="menu-short">{item.short ?? item.label.slice(0, 2)}</span>
         ) : (
-          <span className="menu-label">{item.label}</span>
+          <>
+            <span className="menu-label">{item.label}</span>
+            {item.badge}
+          </>
         )}
       </Link>
     ) : (

@@ -721,13 +721,14 @@ export const creatorPromptWriteCancelEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
-/** 写提示词可选的文本模型:后台开了「创作者可选」的启用中的文本模型;estimateMilli = 写一次大约多少钱(按常见用量估) */
+/** 写提示词可选的文本模型:后台开了「创作者可选」的启用中的文本模型;估价 = 写一次大约多少点(按常见用量估,标价和乘了模型折扣的) */
 export const TextModelOptionSchema = z.object({
   /** 模型标识(作品生成默认里存它) */
   key: z.string(),
   label: z.string(),
   note: z.string().nullable(),
-  estimateMilli: z.number().int().nullable(),
+  estimateListMpt: z.number().int().nullable(),
+  estimateMpt: z.number().int().nullable(),
   /** 写提示词的 skill 路由指向的就是它(作品没选时用的) */
   isDefault: z.boolean(),
   /** 已下线:只在作品还选着它时列出来,不能再用 */

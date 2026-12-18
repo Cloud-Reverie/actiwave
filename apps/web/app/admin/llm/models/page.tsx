@@ -3,25 +3,42 @@
 /**
  * 管理端 · 模型(ADR-082):平台向创作者和技能提供的模型。每个模型绑定一个渠道;同一上游模型接入两个渠道时登记为两个模型。
  * 标识(作品里存它)创建后不能改;渠道、上游模型名、模态也不能改,要换渠道用「复制到其他渠道」。
- * 成本价按渠道币种填;售价、折扣在第四期加。
+ * 成本价按渠道币种填;售价(ADR-085)按系数(成本 × 系数,按汇率折成点数)或手填点数,另有模型折扣(可设到期时间)。
+ * 价格修改对之后受理的调用生效;每出一版售价追加一条售价版本,账本记版本号。
  */
 import {
   useAdminAiChannels,
   useAdminAiCopyModel,
   useAdminAiCreateModel,
   useAdminAiDeleteModel,
+  useAdminAiModelPrices,
   useAdminAiModels,
   useAdminAiUpdateModel,
+  useAdminModelBill,
+  useAdminPriceSettings,
+  useAdminSetPriceSettings,
 } from "@actiwave/api/react";
-import { skillLabel, type AiModality, type AiModelInfo, type AiModelScope, type AiModelUpdateInput, type PriceTable } from "@actiwave/api";
+import {
+  saleFromCost,
+  skillLabel,
+  type AiModality,
+  type AiModelInfo,
+  type AiModelScope,
+  type AiModelUpdateInput,
+  type Currency,
+  type ModelBill,
+  type PriceTable,
+  type PriceUnit,
+} from "@actiwave/api";
 import { ListShell } from "@/components/list-view";
 import Link from "next/link";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { SideSheet } from "@/components/side-sheet";
 import { useMemo, useState } from "react";
-import { MODALITY_LABEL, MODALITY_ORDER, SCOPE_LABEL, costLines } from "../labels";
+import { MODALITY_LABEL, MODALITY_ORDER, SCOPE_LABEL, costLines, formatMoney, ratioText, saleLines, unitLabel } from "../labels";
 import { PriceEditor } from "../price-editor";
+import { discount as discountText, parseDiscount, points, stamp } from "@/lib/usage-format";
 
 type CostState = { table: PriceTable } | { error: string };
 
@@ -48,12 +65,61 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
   );
 }
 
+/** 「1.00」这类倍数 → 千分比;空串 → null;写错或超出范围 → NaN */
+function parseRatio(text: string, min: number, max: number): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return Number.NaN;
+  const v = Math.round(Number(t) * 1000);
+  return v >= min && v <= max ? v : Number.NaN;
+}
+
+/** 折扣到期时间 ↔ 日期输入框:「到 12-31」= 本地时间 12-31 当天结束 */
+const untilToInput = (iso: string) => {
+  const d = new Date(new Date(iso).getTime() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const inputToUntil = (day: string) => {
+  const d = new Date(`${day}T00:00:00`);
+  d.setDate(d.getDate() + 1);
+  return d.toISOString();
+};
+const untilShort = (iso: string) => untilToInput(iso).slice(5);
+
+/** 北京时间的本月(渠道账单按北京时间分月) */
+const beijingMonth = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7);
+
+function SaleCell({ model }: { model: AiModelInfo }) {
+  const lines = saleLines(model.sale as PriceTable);
+  if (!lines.length) return <span className="ai-status warn">未定价</span>;
+  return (
+    <span className="ai-cell-lines">
+      {lines.map((l, i) => (
+        <span key={l}>{i === 0 && model.priceMode === "manual" ? `手填 ${l}` : l}</span>
+      ))}
+    </span>
+  );
+}
+
+function DiscountChip({ model }: { model: AiModelInfo }) {
+  if (model.discountPermille === 1000) return <span className="ai-dim">—</span>;
+  const expired = model.discountUntil !== null && new Date(model.discountUntil).getTime() <= Date.now();
+  return (
+    <span className={`ai-chip ${expired ? "offline" : "amber"}`} title={expired ? "折扣已过期，按不打折计价" : undefined}>
+      {discountText(model.discountPermille)}
+      {expired ? " 已过期" : model.discountUntil ? ` 到 ${untilShort(model.discountUntil)}` : ""}
+    </span>
+  );
+}
+
 export default function AdminModelsPage() {
   const models = useAdminAiModels();
   const [query, setQuery] = useState("");
   /** null = 关着;"new" = 新增;否则是在编辑的模型标识 */
   const [editing, setEditing] = useState<string | null>(null);
   const [copying, setCopying] = useState<AiModelInfo | null>(null);
+  const [pricing, setPricing] = useState(false);
+  const settings = useAdminPriceSettings();
   const items = models.data?.items;
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -69,6 +135,9 @@ export default function AdminModelsPage() {
         toolbar={
           <>
             <input aria-label="搜索模型" placeholder="搜索模型名称或标识" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button type="button" className="graph-btn" onClick={() => setPricing(true)}>
+              售价设置
+            </button>
             <button type="button" className="graph-btn primary" onClick={() => setEditing("new")}>
               新增模型
             </button>
@@ -76,7 +145,10 @@ export default function AdminModelsPage() {
         }
         banner={
           <p className="admin-page-hint">
-            平台向创作者提供的模型。每个模型绑定一个渠道；同一上游模型接入两个渠道时，登记为两个模型。成本价以渠道币种计。
+            平台向创作者提供的模型。每个模型绑定一个渠道；同一上游模型接入两个渠道时，登记为两个模型。成本价以渠道币种计，售价以点数计（1 点 = 0.01
+            美元）。
+            {settings.data &&
+              `平台默认售价系数 ${ratioText(settings.data.saleCoefficientPermille)}，汇率 1 美元 = ${ratioText(settings.data.usdRatePermille)} 元，在「售价设置」中修改。`}
           </p>
         }
         error={models.error instanceof Error ? models.error.message : null}
@@ -96,6 +168,9 @@ export default function AdminModelsPage() {
                   <th>模型</th>
                   <th>渠道 · 上游模型名</th>
                   <th>成本价</th>
+                  <th>售价</th>
+                  <th>倍率</th>
+                  <th>折扣</th>
                   <th>开放范围</th>
                   <th />
                 </tr>
@@ -129,6 +204,16 @@ export default function AdminModelsPage() {
                       </span>
                     </td>
                     <td>
+                      <SaleCell model={m} />
+                    </td>
+                    <td>
+                      {m.ratioPermille !== null ? ratioText(m.ratioPermille) : "—"}
+                      {m.belowCost && <span className="ai-chip bad ai-inline">低于成本</span>}
+                    </td>
+                    <td>
+                      <DiscountChip model={m} />
+                    </td>
+                    <td>
                       <ScopeChip scope={m.scope} />
                     </td>
                     <td className="right">
@@ -157,6 +242,7 @@ export default function AdminModelsPage() {
         />
       )}
       {copying && <CopyModelModal model={copying} taken={new Set((items ?? []).map((m) => m.key))} onClose={() => setCopying(null)} />}
+      {pricing && settings.data && <PriceSettingsModal initial={settings.data} onClose={() => setPricing(false)} />}
     </>
   );
 }
@@ -327,13 +413,42 @@ function CreateModelSheet({ onClose, taken }: { onClose: () => void; taken: Read
 function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null; onClose: () => void; onCopy: (m: AiModelInfo) => void }) {
   const update = useAdminAiUpdateModel();
   const remove = useAdminAiDeleteModel();
+  const settings = useAdminPriceSettings();
   const { busy, error, run } = useRunner(onClose);
   const [name, setName] = useState(model?.name ?? "");
   const [note, setNote] = useState(model?.note ?? "");
   const [scope, setScope] = useState<AiModelScope>(model?.scope ?? "internal");
   const [cost, setCost] = useState<CostState | null>(null);
+  /** 「对照渠道账单」填入的成本价:换一次 seed 让成本价编辑器按它重新开始 */
+  const [costSeed, setCostSeed] = useState<{ n: number; table: PriceTable } | null>(null);
+  const [mode, setMode] = useState<AiModelInfo["priceMode"]>(model?.priceMode ?? "coefficient");
+  const [coefText, setCoefText] = useState(model?.priceCoefficientPermille != null ? ratioText(model.priceCoefficientPermille) : "");
+  const [sale, setSale] = useState<CostState | null>(null);
+  const [discText, setDiscText] = useState(model ? ratioText(model.discountPermille) : "1.00");
+  const [untilText, setUntilText] = useState(model?.discountUntil ? untilToInput(model.discountUntil) : "");
+  const [billOpen, setBillOpen] = useState(false);
   if (!model) return null;
   const canOpen = creatorAllowed(model.modality, model.known);
+  const rate = settings.data?.usdRatePermille ?? 7000;
+  const platformCoef = settings.data?.saleCoefficientPermille ?? 1000;
+  const coef = parseRatio(coefText, 1, 100_000);
+  const disc = parseDiscount(discText);
+  const until = untilText ? inputToUntil(untilText) : null;
+  const costTable = cost && "table" in cost ? cost.table : model.cost;
+  const saleTable =
+    mode === "coefficient"
+      ? Number.isNaN(coef)
+        ? null
+        : saleFromCost(costTable, model.currency, coef ?? platformCoef, rate)
+      : sale && "table" in sale
+        ? sale.table
+        : (model.sale as PriceTable);
+  const invalid =
+    !name.trim() ||
+    (cost !== null && "error" in cost) ||
+    (mode === "coefficient" && Number.isNaN(coef)) ||
+    (mode === "manual" && sale !== null && "error" in sale) ||
+    disc === null;
 
   const save = () =>
     run(async () => {
@@ -342,11 +457,20 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
       if ((note.trim() || null) !== model.note) patch.note = note.trim() || null;
       if (scope !== model.scope) patch.scope = scope;
       if (cost && "table" in cost) patch.cost = cost.table;
+      if (mode !== model.priceMode) patch.priceMode = mode;
+      if (mode === "coefficient" && !Number.isNaN(coef) && coef !== model.priceCoefficientPermille) patch.priceCoefficientPermille = coef;
+      if (mode === "manual") {
+        if (sale && "table" in sale) patch.sale = sale.table;
+        // 从按系数改成手填、没动售价:以现在的售价为起点
+        else if (model.priceMode !== "manual" && model.sale.length) patch.sale = model.sale as PriceTable;
+      }
+      if (disc !== null && disc !== model.discountPermille) patch.discountPermille = disc;
+      if (until !== model.discountUntil) patch.discountUntil = until;
       if (Object.keys(patch).length) await update.mutateAsync({ key: model.key, input: patch });
     });
 
   return (
-    <SideSheet open title={`编辑模型 · ${model.name}`} onClose={onClose} width={580}>
+    <SideSheet open title={`编辑模型 · ${model.name}`} onClose={onClose} width={640}>
       <p className="graph-panel-hint">价格修改对之后受理的调用生效；已受理的调用按受理时的价格结算。</p>
       <div className="ai-field-row">
         <label className="ai-field">
@@ -392,11 +516,104 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
               : "仅限技能内部：创作者的选择器里看不到，技能和小秘书仍可使用。"}
         </span>
       </div>
-      <div className="ai-field">
-        <span className="ai-field-label">成本价（{model.currency === "USD" ? "美元" : "人民币"}）</span>
-        <PriceEditor modality={model.modality} currency={model.currency} initial={model.cost} tierNames={model.tiers} onChange={setCost} />
-        {cost && "error" in cost && <span className="ai-field-hint">{cost.error}</span>}
-      </div>
+
+      <section className="ai-price-section">
+        <div className="ai-price-head">
+          <h3>成本价与售价</h3>
+          <span className="ai-price-tools">
+            <button type="button" className="graph-btn" aria-expanded={billOpen} onClick={() => setBillOpen((v) => !v)}>
+              对照渠道账单
+            </button>
+            <Seg<AiModelInfo["priceMode"]>
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "coefficient", label: "按系数" },
+                { value: "manual", label: "手填" },
+              ]}
+            />
+          </span>
+        </div>
+        {billOpen && (
+          <BillCheck
+            model={model}
+            cost={costTable}
+            onFill={(table) => {
+              setCostSeed((s) => ({ n: (s?.n ?? 0) + 1, table }));
+              setCost({ table });
+            }}
+          />
+        )}
+        <div className="ai-field">
+          <span className="ai-field-label">成本价（{model.currency === "USD" ? "美元" : "人民币"}）</span>
+          <PriceEditor
+            key={costSeed?.n ?? 0}
+            modality={model.modality}
+            currency={model.currency}
+            initial={costSeed?.table ?? model.cost}
+            tierNames={model.tiers}
+            onChange={setCost}
+          />
+          {cost && "error" in cost && <span className="ai-field-hint">{cost.error}</span>}
+        </div>
+        {mode === "coefficient" ? (
+          <div className="ai-price-coef">
+            <label className="ai-field">
+              <span className="ai-field-label">系数</span>
+              <span className="ai-money">
+                <input inputMode="decimal" value={coefText} placeholder={ratioText(platformCoef)} onChange={(e) => setCoefText(e.target.value)} />
+                × 成本
+              </span>
+            </label>
+            <span className="ai-field-hint">
+              {Number.isNaN(coef)
+                ? "系数写得不对：填 0.001～100 之间的数，最多三位小数；留空表示使用平台默认。"
+                : `留空表示使用平台默认 ${ratioText(platformCoef)}；汇率 1 美元 = ${ratioText(rate)} 元。成本或汇率变化时，自动生成新的售价版本。`}
+            </span>
+          </div>
+        ) : (
+          <div className="ai-field">
+            <span className="ai-field-label">售价（点数，1 点 = 0.01 美元）</span>
+            <PriceEditor
+              kind="sale"
+              modality={model.modality}
+              currency={model.currency}
+              initial={model.sale as PriceTable}
+              tierNames={model.tiers}
+              onChange={setSale}
+            />
+            {sale && "error" in sale ? (
+              <span className="ai-field-hint">{sale.error}</span>
+            ) : (
+              <span className="ai-field-hint">手填的售价不随成本和汇率变化。</span>
+            )}
+          </div>
+        )}
+        {saleTable && <PricePreview cost={costTable} sale={saleTable} currency={model.currency} rate={rate} discount={disc ?? 1000} />}
+      </section>
+
+      <section className="ai-price-section">
+        <h3>模型折扣</h3>
+        <div className="ai-price-coef">
+          <label className="ai-field">
+            <span className="ai-field-label">折扣</span>
+            <span className="ai-money">
+              ×
+              <input inputMode="decimal" aria-label="模型折扣" value={discText} onChange={(e) => setDiscText(e.target.value)} />
+            </span>
+          </label>
+          <label className="ai-field">
+            <span className="ai-field-label">有效期至（可空）</span>
+            <input type="date" aria-label="折扣有效期" value={untilText} onChange={(e) => setUntilText(e.target.value)} />
+          </label>
+        </div>
+        <span className="ai-field-hint">
+          {disc === null
+            ? "折扣写得不对：填 0～1 之间的数，如 0.8。"
+            : "不改变标价，创作者同时看到标价和折后价。与额度池、套餐的折扣相乘，乘积低于成本时标红提示。到期后按不打折计价。"}
+        </span>
+      </section>
+
       <div className="ai-field">
         <span className="ai-field-label">使用此模型的技能</span>
         {model.skills.length ? (
@@ -412,6 +629,7 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
           <span className="ai-field-hint">没有技能使用此模型</span>
         )}
       </div>
+      <PriceVersions modelKey={model.key} />
       {error && <p className="form-error">{error}</p>}
       <div className="graph-panel-actions ai-sheet-actions">
         <span className="ai-actions-left">
@@ -434,11 +652,249 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
         <button type="button" className="graph-btn" onClick={onClose}>
           取消
         </button>
-        <button type="button" className="graph-btn primary" disabled={busy || !name.trim() || (cost !== null && "error" in cost)} onClick={save}>
+        <button type="button" className="graph-btn primary" disabled={busy || invalid} onClick={save}>
           {busy ? "保存中…" : "保存"}
         </button>
       </div>
     </SideSheet>
+  );
+}
+
+/** 成本价和售价逐档对照:倍率 = 售价 ÷ 成本折合的点数;乘上模型折扣低于 1 标红 */
+function PricePreview({ cost, sale, currency, rate, discount }: { cost: PriceTable; sale: PriceTable; currency: Currency; rate: number; discount: number }) {
+  const base = saleFromCost(cost, currency, 1000, rate);
+  const rows: Array<{ unit: PriceUnit; tier: string | null; cost: number | undefined; sale: number | undefined; base: number | undefined }> = [];
+  for (const e of cost) {
+    const s = sale.find((x) => x.unit === e.unit);
+    const b = base.find((x) => x.unit === e.unit);
+    if (e.tiers) {
+      for (const [tier, v] of Object.entries(e.tiers)) rows.push({ unit: e.unit, tier, cost: v, sale: s?.tiers?.[tier] ?? s?.price, base: b?.tiers?.[tier] });
+    } else rows.push({ unit: e.unit, tier: null, cost: e.price, sale: s?.price, base: b?.price });
+  }
+  for (const e of sale) {
+    if (cost.some((c) => c.unit === e.unit)) continue;
+    if (e.tiers) for (const [tier, v] of Object.entries(e.tiers)) rows.push({ unit: e.unit, tier, cost: undefined, sale: v, base: undefined });
+    else rows.push({ unit: e.unit, tier: null, cost: undefined, sale: e.price, base: undefined });
+  }
+  if (!rows.length) return null;
+  return (
+    <table className="admin-table compact ai-price-preview">
+      <thead>
+        <tr>
+          <th>计价单位</th>
+          <th>分档</th>
+          <th>成本价</th>
+          <th>售价</th>
+          <th>倍率</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const ratio = r.sale !== undefined && r.base ? Math.floor((r.sale * 1000) / r.base) : null;
+          const below = ratio !== null && ratio * discount < 1_000_000;
+          return (
+            <tr key={`${r.unit}:${r.tier ?? ""}`}>
+              <td>{unitLabel(r.unit)}</td>
+              <td className="mono">{r.tier ?? "—"}</td>
+              <td>{r.cost !== undefined ? formatMoney(r.cost, currency) : <span className="ai-dim">未配置</span>}</td>
+              <td>{r.sale !== undefined ? points(r.sale) : <span className="ai-dim">未配置</span>}</td>
+              <td>
+                {ratio !== null ? ratioText(ratio) : "—"}
+                {below && <span className="ai-chip bad ai-inline">低于成本</span>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+const BILL_UNITS: Array<[keyof NonNullable<NonNullable<ModelBill["bill"]>["unitPrices"]>, PriceUnit, string]> = [
+  ["input", "input_mtok", "入"],
+  ["output", "output_mtok", "出"],
+  ["cacheRead", "cache_read_mtok", "缓存读"],
+  ["cacheWrite", "cache_write_mtok", "缓存写"],
+];
+
+/** 对照渠道账单:本月这个模型在渠道账单里的合计、渠道单价,对照平台记录的成本;文本模型可一键填入成本价 */
+function BillCheck({ model, cost, onFill }: { model: AiModelInfo; cost: PriceTable; onFill: (table: PriceTable) => void }) {
+  const month = beijingMonth();
+  const bill = useAdminModelBill(model.key, month);
+  const money = (micro: number) => formatMoney(micro, model.currency);
+  const d = bill.data;
+  if (bill.isLoading) return <div className="ai-bill-card">读取中…</div>;
+  if (bill.error) return <div className="ai-bill-card bad">{bill.error instanceof Error ? bill.error.message : "读取失败"}</div>;
+  if (!d) return null;
+  if (!d.billApi) {
+    return (
+      <div className="ai-bill-card">
+        渠道「{model.channelName}」没有账单接口。请在「用量与对账 · 渠道对账」中手填月度账单，按渠道核对成本。
+      </div>
+    );
+  }
+  const b = d.bill;
+  if (!b) {
+    return (
+      <div className="ai-bill-card">
+        本月渠道账单中还没有「{model.upstream}」。账单每天自动读取{d.billReadAt ? `，最近一次读取于 ${stamp(d.billReadAt)}` : ""}
+        {d.billError ? `；上次读取失败：${d.billError}` : ""}。
+      </div>
+    );
+  }
+  const fill: PriceTable | null =
+    model.modality === "chat" && b.unitPrices
+      ? BILL_UNITS.flatMap(([k, unit]) => (b.unitPrices![k] !== undefined ? [{ unit, price: b.unitPrices![k]! }] : []))
+      : null;
+  const same = fill !== null && fill.every((e) => cost.find((c) => c.unit === e.unit)?.price === e.price);
+  const usageText =
+    b.usageUnit === "token" && model.modality !== "chat"
+      ? `${(b.usage / 10_000).toLocaleString("en-US", { maximumFractionDigits: 1 })} 万 token`
+      : model.modality === "chat"
+        ? `入 ${(b.inputTokens / 10_000).toLocaleString("en-US", { maximumFractionDigits: 1 })} 万 · 出 ${(b.outputTokens / 10_000).toLocaleString("en-US", { maximumFractionDigits: 1 })} 万 token`
+        : `用量 ${b.usage.toLocaleString("en-US")}${b.usageUnit ? ` ${b.usageUnit}` : ""}`;
+  const rebate = b.originalMicro > 0 && b.settledMicro < b.originalMicro ? `，渠道折扣 ${ratioText(Math.round((b.settledMicro * 1000) / b.originalMicro))}` : "";
+  return (
+    <div className="ai-bill-card">
+      <div className="ai-bill-head">
+        <b>
+          渠道账单 · {model.channelName} · {Number(month.slice(5))} 月
+        </b>
+        <span className="ai-dim">数据截至 {d.through}</span>
+      </div>
+      <div>
+        {b.requests.toLocaleString("en-US")} 次 · {usageText} · 结算 {money(b.settledMicro)}（原价 {money(b.originalMicro)}
+        {rebate}）
+      </div>
+      <div className="ai-dim">
+        平台记录：{d.recorded.calls.toLocaleString("en-US")} 次 · 成本 {money(d.recorded.costMicro)}
+      </div>
+      {fill && fill.length > 0 && (
+        <div className="ai-bill-row">
+          <span>渠道单价：{fill.map((e) => `${BILL_UNITS.find((u) => u[1] === e.unit)![2]} ${money(e.price!)}`).join(" · ")} / 百万 token</span>
+          {same ? (
+            <span className="ai-status ok">与当前成本价一致</span>
+          ) : (
+            <button type="button" className="graph-btn" onClick={() => onFill(fill)}>
+              填入成本价
+            </button>
+          )}
+        </div>
+      )}
+      {b.mediaUnit && (
+        <div>
+          渠道单价 {money(b.mediaUnit.micro)} {b.mediaUnit.spec}（仅用于核对）
+        </div>
+      )}
+      {model.modality === "video" && b.usageUnit === "token" && b.usage > 0 && (
+        <div>折合 {money(Math.round((b.settledMicro * 1_000_000) / b.usage))} / 百万 token（各分辨率混合，按结算价）</div>
+      )}
+      <div className="ai-dim">
+        {model.modality === "chat"
+          ? "文本模型账单含分项单价，可一键填入成本价；保存后生成新的售价版本。"
+          : "视频和图片账单按模型汇总，无法区分分辨率，因此仅用于核对，不自动填入。"}
+      </div>
+    </div>
+  );
+}
+
+/** 售价版本:只追加,账本中每笔调用记录所用版本 */
+function PriceVersions({ modelKey }: { modelKey: string }) {
+  const prices = useAdminAiModelPrices(modelKey);
+  const items = prices.data?.items ?? [];
+  return (
+    <section className="ai-price-section">
+      <h3>售价版本</h3>
+      <span className="ai-field-hint">只追加，不可修改；账本中每笔调用记录所用版本。</span>
+      {items.length ? (
+        <table className="admin-table compact">
+          <thead>
+            <tr>
+              <th>版本</th>
+              <th>定价方式</th>
+              <th>售价</th>
+              <th>生效时间</th>
+              <th>操作人</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((v, i) => (
+              <tr key={`${v.version}:${v.createdAt}`}>
+                <td title={v.version}>
+                  v{items.length - i}
+                  {i === 0 ? "（当前）" : ""}
+                </td>
+                <td>
+                  {v.mode === "manual"
+                    ? "手填"
+                    : `按系数 ${ratioText(v.coefficientPermille ?? 1000)}${v.usdRatePermille ? ` · 汇率 ${ratioText(v.usdRatePermille)}` : ""}`}
+                </td>
+                <td>
+                  <span className="ai-cell-lines">
+                    {saleLines(v.table as PriceTable).map((l) => (
+                      <span key={l}>{l}</span>
+                    ))}
+                  </span>
+                </td>
+                <td>{stamp(v.createdAt)}</td>
+                <td>{v.createdBy ?? "系统"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <span className="ai-field-hint">{prices.isLoading ? "读取中…" : "还没有售价版本"}</span>
+      )}
+    </section>
+  );
+}
+
+/** 售价设置:平台默认售价系数和美元汇率;保存后按系数定价的模型立即出新的售价版本 */
+function PriceSettingsModal({ initial, onClose }: { initial: { saleCoefficientPermille: number; usdRatePermille: number }; onClose: () => void }) {
+  const save = useAdminSetPriceSettings();
+  const { busy, error, run } = useRunner(onClose);
+  const [coefText, setCoefText] = useState(ratioText(initial.saleCoefficientPermille));
+  const [rateText, setRateText] = useState(ratioText(initial.usdRatePermille));
+  const coef = parseRatio(coefText, 1, 100_000);
+  const rate = parseRatio(rateText, 1000, 100_000);
+  const ok = coef !== null && !Number.isNaN(coef) && rate !== null && !Number.isNaN(rate);
+  return (
+    <Modal title="售价设置" onClose={onClose} width={480}>
+      <p className="graph-panel-hint">
+        按系数定价的模型：售价 = 成本 × 系数，再按汇率折成点数（1 点 = 0.01 美元）。保存后这些模型立即生成新的售价版本，对之后受理的调用生效；手填售价的模型不受影响。
+      </p>
+      <div className="ai-field-row">
+        <label className="ai-field">
+          <span className="ai-field-label">平台默认售价系数</span>
+          <span className="ai-money">
+            <input inputMode="decimal" value={coefText} onChange={(e) => setCoefText(e.target.value)} />× 成本
+          </span>
+          <span className="ai-field-hint">内测期为 1.00（按成本价出售）</span>
+        </label>
+        <label className="ai-field">
+          <span className="ai-field-label">美元汇率</span>
+          <span className="ai-money">
+            1 美元 =
+            <input inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} />元
+          </span>
+        </label>
+      </div>
+      {!ok && <p className="ai-field-hint">系数填 0.001～100，汇率填 1～100，最多三位小数。</p>}
+      {error && <p className="form-error">{error}</p>}
+      <div className="graph-panel-actions">
+        <button type="button" className="graph-btn" onClick={onClose}>
+          取消
+        </button>
+        <button
+          type="button"
+          className="graph-btn primary"
+          disabled={busy || !ok}
+          onClick={() => ok && run(() => save.mutateAsync({ saleCoefficientPermille: coef, usdRatePermille: rate }))}
+        >
+          {busy ? "保存中…" : "保存"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

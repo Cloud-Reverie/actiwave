@@ -227,6 +227,7 @@ import {
   AiChannelInfoSchema,
   AiChannelTestResultSchema,
   AiModelInfoSchema,
+  AiPriceVersionSchema,
   type AiChannelCreateInput,
   type AiChannelUpdateInput,
   type AiChannelTestResult,
@@ -235,10 +236,14 @@ import {
   type AiModelCopyInput,
   AiSkillInfoSchema,
   type AiSkillUpdateInput,
-  BudgetSnapshotSchema,
-  type BudgetSnapshot, type BudgetLimitInput,
+  MyCreditsSchema, PlansSchema, PlanDetailSchema, PlanPreviewSchema, PoolTypesSchema, GiftListSchema, GiftPreviewSchema,
+  UserCreditsSchema, UserPlanPreviewSchema, NewUserConfigSchema, PriceSettingsSchema, FuseSchema,
+  type MyCredits, type Plans, type PlanDetail, type PlanDetailQuery, type PlanPreview, type PlanInput, type PlanSave, type PoolTypes,
+  type PoolTypeInput, type PickOrderInput, type Initiator, type GiftList, type GiftPreview, type GiftInput, type UserCredits,
+  type UserPlanPreview, type UserPlanPreviewInput, type UserPlanInput, type CompensationInput, type NewUserConfig, type NewUserInput,
+  type PriceSettings, type FuseState, type FuseInput,
   UsageOverviewSchema, UsageReportSchema, LedgerPageSchema, LedgerDetailSchema, PendingListSchema, LedgerAdjustmentSchema,
-  ChannelBillsSchema, BillRefreshResultSchema, MyUsageSchema, WorkSpendSchema,
+  ChannelBillsSchema, BillRefreshResultSchema, MyUsageSchema, WorkSpendSchema, ModelBillSchema, type ModelBill,
   type UsageOverview, type UsageReport, type UsageReportQuery, type LedgerPage, type LedgerQuery, type LedgerDetail, type PendingList,
   type LedgerAdjustment, type ReconcileInput, type ChannelBills, type ChannelMonthInput, type BillRefreshResult,
   type MyUsage, type MyUsageQuery, type WorkSpend,
@@ -318,8 +323,8 @@ import type {
   AssetLibrary,
   AiChannelInfo,
   AiModelInfo,
+  AiPriceVersion,
   AiSkillInfo,
-  LlmBudgetWindow,
 } from "./contract";
 import { z } from "zod";
 
@@ -891,6 +896,8 @@ export const api = {
     request("POST", "/api/admin/ai/models", input).then((d) => z.object({ key: z.string() }).parse(d)),
   adminAiUpdateModel: (key: string, input: AiModelUpdateInput): Promise<{ ok: boolean }> =>
     request("PATCH", fillPath("/api/admin/ai/models/{key}", { key }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminAiModelPrices: (key: string): Promise<{ items: AiPriceVersion[] }> =>
+    request("GET", fillPath("/api/admin/ai/models/{key}/prices", { key })).then((d) => z.object({ items: z.array(AiPriceVersionSchema) }).parse(d)),
   adminAiCopyModel: (key: string, input: AiModelCopyInput): Promise<{ key: string }> =>
     request("POST", fillPath("/api/admin/ai/models/{key}/copy", { key }), input).then((d) => z.object({ key: z.string() }).parse(d)),
   adminAiDeleteModel: (key: string): Promise<{ ok: boolean }> =>
@@ -899,10 +906,51 @@ export const api = {
     request("GET", "/api/admin/ai/skills").then((d) => z.object({ items: z.array(AiSkillInfoSchema) }).parse(d)),
   adminAiUpdateSkill: (skill: string, input: AiSkillUpdateInput): Promise<{ ok: boolean }> =>
     request("PATCH", fillPath("/api/admin/ai/skills/{skill}", { skill }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  /** 配额面板(ADR-041):启用窗口 + 平台当前消耗 */
-  adminLlmBudgets: (): Promise<BudgetSnapshot> =>
-    request("GET", "/api/admin/llm/budgets").then(d => BudgetSnapshotSchema.parse(d)),
-  creatorQuota: (): Promise<BudgetSnapshot> => request('GET', '/api/creator/tasks/quota').then(d => BudgetSnapshotSchema.parse(d)),
+  // ---------- 点数、额度池与套餐(ADR-085) ----------
+  creatorCredits: (): Promise<MyCredits> => request('GET', '/api/creator/credits').then(d => MyCreditsSchema.parse(d)),
+  adminPlans: (): Promise<Plans> => request('GET', '/api/admin/ai/plans').then(d => PlansSchema.parse(d)),
+  adminPlan: (id: string, q: PlanDetailQuery = {}): Promise<PlanDetail> =>
+    request('GET', `${fillPath('/api/admin/ai/plans/{id}', { id })}?${searchOf(q)}`).then(d => PlanDetailSchema.parse(d)),
+  adminCreatePlan: (body: PlanSave): Promise<{ id: string }> => request('POST', '/api/admin/ai/plans', body).then(d => z.object({ id: z.string() }).parse(d)),
+  adminPreviewPlan: (id: string, body: PlanInput): Promise<PlanPreview> =>
+    request('POST', fillPath('/api/admin/ai/plans/{id}/preview', { id }), body).then(d => PlanPreviewSchema.parse(d)),
+  adminSavePlan: (id: string, body: PlanSave): Promise<{ ok: boolean }> =>
+    request('PUT', fillPath('/api/admin/ai/plans/{id}', { id }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminArchivePlan: (id: string, restore = false): Promise<{ ok: boolean }> =>
+    request('POST', fillPath(restore ? '/api/admin/ai/plans/{id}/restore' : '/api/admin/ai/plans/{id}/archive', { id })).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminPoolTypes: (): Promise<PoolTypes> => request('GET', '/api/admin/ai/pool-types').then(d => PoolTypesSchema.parse(d)),
+  adminCreatePoolType: (body: PoolTypeInput): Promise<{ id: string }> =>
+    request('POST', '/api/admin/ai/pool-types', body).then(d => z.object({ id: z.string() }).parse(d)),
+  adminUpdatePoolType: (id: string, body: PoolTypeInput): Promise<{ ok: boolean }> =>
+    request('PATCH', fillPath('/api/admin/ai/pool-types/{id}', { id }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminArchivePoolType: (id: string, restore = false): Promise<{ ok: boolean }> =>
+    request('POST', fillPath(restore ? '/api/admin/ai/pool-types/{id}/restore' : '/api/admin/ai/pool-types/{id}/archive', { id })).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminSetPickOrder: (initiator: Initiator, body: PickOrderInput): Promise<{ ok: boolean }> =>
+    request('PUT', fillPath('/api/admin/ai/pick-orders/{initiator}', { initiator }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminGifts: (): Promise<GiftList> => request('GET', '/api/admin/ai/gifts').then(d => GiftListSchema.parse(d)),
+  adminPreviewGift: (body: Omit<GiftInput, 'reason'> & { reason?: string }): Promise<GiftPreview> =>
+    request('POST', '/api/admin/ai/gifts/preview', body).then(d => GiftPreviewSchema.parse(d)),
+  adminSendGift: (body: GiftInput): Promise<{ changeId: string; users: number }> =>
+    request('POST', '/api/admin/ai/gifts', body).then(d => z.object({ changeId: z.string(), users: z.number() }).parse(d)),
+  adminRevokeGift: (changeId: string, reason: string): Promise<{ ok: boolean }> =>
+    request('POST', fillPath('/api/admin/ai/gifts/{changeId}/revoke', { changeId }), { reason }).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminUserCredits: (id: string): Promise<UserCredits> =>
+    request('GET', fillPath('/api/admin/ai/users/{id}/credits', { id })).then(d => UserCreditsSchema.parse(d)),
+  adminCompensate: (id: string, body: CompensationInput): Promise<{ ok: boolean }> =>
+    request('POST', fillPath('/api/admin/ai/users/{id}/compensation', { id }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminPreviewUserPlan: (body: UserPlanPreviewInput): Promise<UserPlanPreview> =>
+    request('POST', '/api/admin/ai/user-plans/preview', body).then(d => UserPlanPreviewSchema.parse(d)),
+  adminSetUserPlan: (body: UserPlanInput): Promise<{ changed: number }> =>
+    request('PUT', '/api/admin/ai/user-plans', body).then(d => z.object({ changed: z.number() }).parse(d)),
+  adminNewUser: (): Promise<NewUserConfig> => request('GET', '/api/admin/ai/new-user').then(d => NewUserConfigSchema.parse(d)),
+  adminSetNewUser: (body: NewUserInput): Promise<{ ok: boolean }> =>
+    request('PUT', '/api/admin/ai/new-user', body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminPriceSettings: (): Promise<PriceSettings> => request('GET', '/api/admin/ai/price-settings').then(d => PriceSettingsSchema.parse(d)),
+  adminSetPriceSettings: (body: PriceSettings): Promise<{ ok: boolean; repriced: number }> =>
+    request('PUT', '/api/admin/ai/price-settings', body).then(d => z.object({ ok: z.boolean(), repriced: z.number() }).parse(d)),
+  adminFuse: (): Promise<FuseState> => request('GET', '/api/admin/ai/fuse').then(d => FuseSchema.parse(d)),
+  adminSetFuse: (body: FuseInput): Promise<{ ok: boolean }> =>
+    request('PUT', '/api/admin/ai/fuse', body).then(d => z.object({ ok: z.boolean() }).parse(d)),
   // ---------- 用量与对账(ADR-084) ----------
   adminUsageOverview: (): Promise<UsageOverview> => request('GET', '/api/admin/ai/usage/overview').then(d => UsageOverviewSchema.parse(d)),
   adminUsageReport: (q: UsageReportQuery): Promise<UsageReport> =>
@@ -917,12 +965,12 @@ export const api = {
     request('GET', `/api/admin/ai/usage/bills?${searchOf({ month })}`).then(d => ChannelBillsSchema.parse(d)),
   adminSetChannelMonth: (channelId: string, month: string, body: ChannelMonthInput): Promise<{ ok: boolean }> =>
     request('PUT', fillPath('/api/admin/ai/usage/bills/{channelId}/{month}', { channelId, month }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminModelBill: (key: string, month: string): Promise<ModelBill> =>
+    request('GET', `${fillPath('/api/admin/ai/usage/bills/models/{key}', { key })}?${searchOf({ month })}`).then(d => ModelBillSchema.parse(d)),
   adminRefreshBills: (): Promise<BillRefreshResult> => request('POST', '/api/admin/ai/usage/bills/refresh').then(d => BillRefreshResultSchema.parse(d)),
   creatorUsage: (q: MyUsageQuery): Promise<MyUsage> => request('GET', `/api/creator/usage?${searchOf(q)}`).then(d => MyUsageSchema.parse(d)),
   creatorWorkSpend: (projectId: string, days = 0): Promise<WorkSpend> =>
     request('GET', `${fillPath('/api/creator/projects/{id}/ai-spend', { id: projectId })}?${searchOf({ days })}`).then(d => WorkSpendSchema.parse(d)),
-  adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
-  adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
   /** 服务监控快照(ADR-036) */
   adminMonitorServices: (): Promise<MonitorSnapshot> =>
     request("GET", monitorServicesEndpoint.path).then((d) => MonitorSnapshotSchema.parse(d)),
