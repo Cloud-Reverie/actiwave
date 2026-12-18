@@ -152,7 +152,7 @@ node apps/server/scripts/content-migrate.mjs run       # 正式迁移：转换�
 | 系统任务 `actiwave-switch-*`、迁移容器 `actiwave-content-migration` | 前面加 `drill-` |
 | `/usr/local/sbin/actiwave-deploy-images`、`actiwave-launch` | `actiwave-drill-deploy-images`、`actiwave-drill-launch` |
 
-改名后自查，留着生产的名字就失败（`apps/server/test/drill-release.test.ts` 对着仓库跑同一套）。部署命令结尾的 `docker image prune -f` 在演练版里去掉（Docker 和生产共用）。演练的 `.env` 是新生成的随机值：演练库里的渠道密钥是用生产的 `APP_SECRET` 加密的，解不开，演练不会调用付费渠道。备份只在本机（`backup.env` 只有 `BACKUP_ENABLED=1`），生产备份的副本不离开服务器。
+改名后自查，留着生产的名字就失败（`apps/server/test/drill-release.test.ts` 对着仓库跑同一套）。部署命令结尾的 `docker image prune -f` 在演练版里去掉（Docker 和生产共用）。演练的 `.env` 是新生成的随机值：演练库里的渠道密钥是用生产的 `APP_SECRET` 加密的，解不开，演练不会调用付费渠道。备份只在本机（`backup.env` 只有 `BACKUP_ENABLED=1`），生产备份的副本不离开服务器。`db-restore` 在还原数据库之后也换演练存储卷（`scripts/drill/restore-storage.mjs`）：快照 `manifest.json` 列的文件从生产备份对象池复制，演练库里其余 ready 的文件从生产存储卷补，都核 sha256 和大小；对象池、存储卷、`manifest.json` 只读挂进一次性容器，快照里的 `environment.secret` 不进容器。只还原数据库的话，部署前备份会因为找不到被引用的文件而失败（2026-12-18 演练第一次就停在这里）。
 
 顺序（源码用 `git archive --format=tar.gz <提交号> | ssh … 'cat > /opt/actiwave-drill/archives/<提交号>.tar.gz'` 传上去）：
 
@@ -163,7 +163,7 @@ drill.sh install <要上线的短号>                      # 相当于重装
 drill.sh images-from-prod <上线前的短号>             # 生产正在运行的镜像打演练标签
 drill.sh shell-assets <要上线的短号> <目录>          # 或者把 shell-v<版本> 的两个 zip 放进目录
 drill.sh images-build <要上线的短号> <目录>
-drill.sh db-restore                                # 最新一份生产备份 → 演练库
+drill.sh db-restore                                # 最新一份生产备份 → 演练库和演练存储卷
 drill.sh trial <要上线的短号>                        # 副本试跑（另一个库 actiwave_trial）
 drill.sh deploy <上线前的短号>                       # 重装之后的那次平常 Deploy
 drill.sh watch start; drill.sh deploy <要上线的短号>; drill.sh watch stop   # 上线，量停服多久
