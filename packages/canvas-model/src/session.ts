@@ -6,6 +6,7 @@
  * - 别处写入(另一个标签页、小秘书、AI 写提示词落库):拿到比手里新的内容(rebase)就以它为基线重放。
  * - 冲突只在同一个字段两边都改了时出现:列进 conflicts,由创作者选「保留我的」(再发一次,旧值换成现在的值)或「用现在的」(丢掉)。
  * - 撤销重做是逆操作:管这一次打开页面期间在这个页面上做的改动;别处写进来的不进撤销栈。
+ *   例外是这个页面发起、由服务端写入的(AI 写提示词):内容照常靠 rebase 拿到,写入的操作用 recordServerStep 放进撤销栈。
  */
 import { jsonEqual, type Json } from "./json";
 import { applyOp, invertOp, keepMine, opScope, replayOps, type OpOutcome, type OpTarget, type ShotOp } from "./ops";
@@ -122,6 +123,15 @@ export function edit(s: EditSession, ops: readonly ShotOp[], opts: { undoKey?: s
     }
   }
   return { session: { ...s, view, pending, undo, redo: opts.recordUndo === false ? s.redo : [] }, refused };
+}
+
+/**
+ * 这个页面发起、服务端已经写入的一步(AI 写提示词):内容不在这里改(写入后的内容由 rebase 拿到),
+ * 只把操作放进撤销栈,撤销时发它的逆操作;重做栈清空,和页面上的一次改动一样。
+ */
+export function recordServerStep(s: EditSession, ops: readonly ShotOp[]): EditSession {
+  if (ops.length === 0) return s;
+  return { ...s, undo: [...s.undo, { ops: [...ops] }], redo: [] };
 }
 
 /** 撤销上一步:发出它的逆操作(倒着来)。别处已经又改过的字段撤不动,报给页面 */

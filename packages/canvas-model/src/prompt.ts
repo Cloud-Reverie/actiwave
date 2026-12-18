@@ -59,27 +59,33 @@ export interface BeatVideoPromptResult {
   warnings: string[];
 }
 
-export function assembleBeatVideoPrompt(input: BeatVideoPromptInput): BeatVideoPromptResult {
-  const { stylePrompt, beat, entities } = input;
-  const warnings: string[] = [];
+/**
+ * @名 → 名(视觉摘要):模型不认识 @ 语法。现拼和写过的提示词(发送时)都这样换;
+ * 悬空引用(设定不存在)保留原词,警告追加进 warnings(同一条只记一次)。
+ */
+export function expandPromptMentions(text: string, entities: readonly PromptEntity[], warnings: string[] = []): { text: string; warnings: string[] } {
   const byToken = new Map<string, PromptEntity>();
   for (const e of entities) {
     byToken.set(e.name, e);
     byToken.set(e.id, e);
   }
+  const out = text.replace(/@([^\s@,,。;:!?()【】""''\n\r]+)/g, (raw, token: string) => {
+    const hit = byToken.get(token);
+    if (!hit) {
+      const w = `@${token} 未匹配到实体卡,原样保留`;
+      if (!warnings.includes(w)) warnings.push(w);
+      return raw;
+    }
+    const summary = visualSummaryOf(hit);
+    return summary ? `${hit.name}(${summary})` : hit.name;
+  });
+  return { text: out, warnings };
+}
 
-  // @名 → 名(视觉摘要);视频模型不认识 @ 语法,悬空引用(实体不存在)保留原词并警告
-  const replaceMentions = (text: string): string =>
-    text.replace(/@([^\s@,,。;:!?()【】""''\n\r]+)/g, (raw, token: string) => {
-      const hit = byToken.get(token);
-      if (!hit) {
-        const w = `@${token} 未匹配到实体卡,原样保留`;
-        if (!warnings.includes(w)) warnings.push(w);
-        return raw;
-      }
-      const summary = visualSummaryOf(hit);
-      return summary ? `${hit.name}(${summary})` : hit.name;
-    });
+export function assembleBeatVideoPrompt(input: BeatVideoPromptInput): BeatVideoPromptResult {
+  const { stylePrompt, beat, entities } = input;
+  const warnings: string[] = [];
+  const replaceMentions = (text: string): string => expandPromptMentions(text, entities, warnings).text;
 
   const seconds = Math.round(beat.durationMs / 100) / 10;
   const spec = `镜头规格:${beat.shotSize},${seconds}秒。`;
@@ -127,10 +133,10 @@ export interface ResolvedPrompt {
   warnings: string[];
 }
 
-/** 拍的视频提示词:AI 写的或自己写的原样用;没写过(跟随剧本)现拼 */
+/** 拍的视频提示词:AI 写的或自己写的照文字用(@ 换成名字加外貌摘要);没写过(跟随剧本)现拼 */
 export function beatVideoPromptOf(beat: Beat, ctx: PromptContext): ResolvedPrompt {
   const written = beat.videoprompt?.text.trim();
-  if (written) return { text: written, follows: false, warnings: [] };
+  if (written) return { ...expandPromptMentions(written, ctx.entities), follows: false };
   const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
   return { text: assembled.text, follows: true, warnings: assembled.warnings };
 }
@@ -139,13 +145,13 @@ export function beatVideoPromptOf(beat: Beat, ctx: PromptContext): ResolvedPromp
 export const FRAME_END_MOMENT = "画面时刻:这一拍结束时的画面。";
 
 /**
- * AI 图片节点的画面提示词:写过的原样用;没写过时跟随归属的那一拍现拼(内容和拍的视频提示词同一份清单,
+ * AI 图片节点的画面提示词:写过的照文字用(@ 同样展开);没写过时跟随归属的那一拍现拼(内容和拍的视频提示词同一份清单,
  * 画结束时的画面时前面多一句画面时刻)。没写过又没有归属的节点没有剧本可跟随,返回 undefined。
  */
 export function nodeImagePromptOf(doc: ShotDoc, node: BoardNode, ctx: PromptContext): ResolvedPrompt | undefined {
   if (node.kind !== "imageAi") return undefined;
   const written = node.prompt?.text.trim();
-  if (written) return { text: written, follows: false, warnings: [] };
+  if (written) return { ...expandPromptMentions(written, ctx.entities), follows: false };
   const owner = node.owner;
   const beat = owner ? doc.beats.find((b) => b.id === owner.beatId) : undefined;
   if (!owner || !beat) return undefined;

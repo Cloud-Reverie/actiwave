@@ -1890,6 +1890,50 @@ a.isl-btn {
   background: color-mix(in srgb, var(--success) 14%, transparent);
   color: var(--success);
 }
+.shc-chip.prompt-stale {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+  white-space: normal;
+}
+.shc-chip.prompt-busy {
+  background: color-mix(in srgb, var(--action) 12%, transparent);
+  color: var(--action);
+}
+
+/* 提示词编辑器（第 2B 期）：标签一行、框（跟随剧本时灰底，AI 在写时变淡）、字数和 AI 按钮一行 */
+.shc-prompt .shc-sec-head {
+  justify-content: flex-start;
+}
+.shc-prompt-tagrow {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.shc-prompt-box.follow textarea {
+  background: var(--surface-muted);
+  color: var(--ink-dim);
+}
+.shc-prompt-box.writing textarea {
+  opacity: 0.55;
+}
+.shc-prompt-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.shc-prompt-count {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.shc-prompt-count.over {
+  color: var(--danger);
+  font-weight: 600;
+}
 .shc-foot-aside {
   font-size: 12px;
   color: var(--ink-dim);

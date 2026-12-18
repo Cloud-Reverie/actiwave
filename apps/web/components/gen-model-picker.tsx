@@ -3,8 +3,10 @@
 /**
  * 视频模型卡片和分辨率小块(分镜改版第 2B 期):本拍生成设置小层和作品生成默认共用。
  * 每张卡写名字、能力(首帧、尾帧、最多几张参考、时长范围)和默认档的单价;分辨率只列当前模型有的档,每档带每秒单价。
+ * 写提示词的模型卡片(TextModelCards):分镜页提示词编辑器的小层和作品生成默认共用,最前面一张是「跟后台默认」。
  */
 import type { ReactNode } from "react";
+import type { TextModelOption } from "@actiwave/api";
 import {
   capabilityLine,
   estimateVideoMilli,
@@ -92,6 +94,48 @@ export function ResolutionChips(props: ResolutionChipsProps) {
           </label>
         );
       })}
+    </div>
+  );
+}
+
+export interface TextModelCardsProps {
+  name: string;
+  models: readonly TextModelOption[];
+  /** 作品选的(还在列表里的);undefined = 跟后台默认 */
+  selected?: string;
+  disabled?: boolean;
+  onPick: (modelId: string | undefined) => void;
+}
+
+/** 写提示词的模型:每张写名字、后台写的一句特点、每次大约多少钱 */
+export function TextModelCards(props: TextModelCardsProps) {
+  const route = props.models.find((m) => m.isDefault);
+  const card = (key: string, checked: boolean, onPick: () => void, body: ReactNode) => (
+    <label key={key} className={`gen-model-card${checked ? " on" : ""}`}>
+      <input type="radio" name={props.name} checked={checked} disabled={props.disabled} onChange={onPick} />
+      <span className="gen-model-body">{body}</span>
+    </label>
+  );
+  return (
+    <div className="gen-model-cards" role="radiogroup">
+      {card("lead", !props.selected, () => props.onPick(undefined), (
+        <>
+          <strong>跟后台默认</strong>
+          <small>{route ? `现在是 ${route.label}，后台换了跟着换` : "用后台给写提示词配的模型"}</small>
+        </>
+      ))}
+      {props.models.map((m) =>
+        card(m.id, props.selected === m.id, () => props.onPick(m.id), (
+          <>
+            <strong>
+              {m.label}
+              {m.isDefault && <em className="gen-model-tag">后台默认</em>}
+            </strong>
+            {m.note && <small>{m.note}</small>}
+            <small className="gen-model-price">{m.estimateMilli !== null ? `约 ${formatYuan(m.estimateMilli)}/次` : "还没配价格"}</small>
+          </>
+        )),
+      )}
     </div>
   );
 }

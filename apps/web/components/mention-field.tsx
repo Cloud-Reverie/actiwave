@@ -151,7 +151,7 @@ export function MentionInput(props: FieldProps) {
 }
 
 /** 多行输入(@ 补全),如情节描述 */
-export function MentionTextarea(props: FieldProps & { rows?: number; className?: string }) {
+export function MentionTextarea(props: FieldProps & { rows?: number; className?: string; readOnly?: boolean; ariaLabel?: string }) {
   const f = useMentionField<HTMLTextAreaElement>(props);
   return (
     <div className="mention-box">
@@ -162,6 +162,8 @@ export function MentionTextarea(props: FieldProps & { rows?: number; className?:
         value={props.value}
         placeholder={props.placeholder}
         maxLength={props.maxLength}
+        readOnly={props.readOnly}
+        aria-label={props.ariaLabel}
         onChange={(e) => f.handleInput(e.currentTarget)}
         onBlur={f.close}
         onKeyDown={(e) => {

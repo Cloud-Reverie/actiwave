@@ -21,6 +21,7 @@ import {
   keepMineFor,
   openSession,
   rebase,
+  recordServerStep as recordServerStepIn,
   redo as redoIn,
   settle,
   takeBatch,
@@ -210,6 +211,13 @@ export function useShotSession(projectId: string, slug: string) {
     },
     [after],
   );
+  /** 这个页面发起、服务端已经写入的操作(AI 写提示词):放进撤销栈,内容由 catchUp 拿到 */
+  const recordServerStep = useCallback(
+    (ops: readonly ShotOp[]) => {
+      if (sessionRef.current) setSession(recordServerStepIn(sessionRef.current, ops));
+    },
+    [setSession],
+  );
   const undo = useCallback(() => (sessionRef.current ? after(undoIn(sessionRef.current)) : []), [after]);
   const redo = useCallback(() => (sessionRef.current ? after(redoIn(sessionRef.current)) : []), [after]);
   const keepMine = useCallback((id: string) => (sessionRef.current ? after(keepMineFor(sessionRef.current, id)) : []), [after]);
@@ -269,6 +277,7 @@ export function useShotSession(projectId: string, slug: string) {
     flush,
     readyRevision,
     catchUp,
+    recordServerStep,
     reset,
     canUndo: (session?.undo.length ?? 0) > 0,
     canRedo: (session?.redo.length ?? 0) > 0,

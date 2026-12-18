@@ -18,6 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MODALITY_LABEL } from "./labels";
 import { VideoPricingEditor } from "./video-pricing";
+import { CreatorPickEditor } from "./creator-pick";
 
 type ProviderType = (typeof LLM_PROVIDER_TYPES)[number];
 /** 选类型时预填的接口地址(anthropic 填根地址,SDK 自带 /v1) */
@@ -40,7 +41,9 @@ export default function AdminLlmModelsPage() {
         { key: "providerName", header: "渠道", render: (m) => m.providerName },
         { key: "pricing", header: "价格（毫元；token 价按千 tokens）", render: m => m.modality === "video"
           ? <><ModelPricing key={m.id} model={m} /><VideoPricingEditor key={`${m.id}:tiers`} model={m} /></>
-          : <ModelPricing key={m.id} model={m} /> },
+          : m.modality === "chat"
+            ? <><ModelPricing key={m.id} model={m} /><CreatorPickEditor key={`${m.id}:creator`} model={m} /></>
+            : <ModelPricing key={m.id} model={m} /> },
         { key: "enabled", header: "状态", render: (m) => (m.enabled ? "启用" : "停用") },
       ]}
       rows={data?.items}
