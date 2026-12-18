@@ -10,8 +10,8 @@ import type { Shot, ShotEcho } from "@actiwave/dsl";
 import { setOp, type OpTarget } from "@actiwave/canvas-model";
 import { Select } from "@/components/select";
 import { shotOwnUnits } from "@/lib/localization";
-import { ShotEchoPanel } from "../shot-echo-panel";
-import { ENDING_TONE_OPTIONS, EffectListEditor, ShotBgmField } from "../shot-fields";
+import { ShotEchoPanel } from "./shot-echo-panel";
+import { ENDING_TONE_OPTIONS, EffectListEditor, ShotBgmField } from "./shot-fields";
 import { Columns, Field, LowList, TextBox, TranslationSection, conflictOf, setField, useBuffer, useEditorEnv, type LowRow } from "./editor-kit";
 
 const SHOT: OpTarget = { kind: "shot" };

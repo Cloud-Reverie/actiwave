@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmUsage } from '@actiwave/db';
+import { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmRoutes, cLlmUsage } from '@actiwave/db';
 import { BudgetSnapshotSchema } from '@actiwave/api';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
@@ -11,10 +11,13 @@ import { UsersRepository } from '../src/modules/users/users.repository';
 import { CasbinService } from '../src/common/casbin/casbin.service';
 const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication, admin: Record<string, string>, creator: Record<string,string>, projectId: string, userId: string;
-let imageModel: string, providerId: string, chatModel: string, operationId: string;
-const skill = 'budget.image';
+let imageModel: string, providerId: string, chatModel: string, operationId: string, lineSlug: string;
+// 受理一张图走剧情线画卷背景(第 2B 期起没有任意 skill 的生成接口);路由表各测试文件共用,结束时放回原样
+const skill = 'storyline.backdrop';
+let savedRoute: typeof cLlmRoutes.$inferSelect | undefined;
 beforeAll(async () => {
   await truncateUsers(); app = await createTestApp();
+  [savedRoute] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
   for (const role of ['admin', 'creator'] as const) {
     const r = await app.inject({ method: 'POST', url: '/api/auth/register', payload: { username: `budget_${role}_${Date.now()}`, password: 'password123' } });
     const headers = { authorization: `Bearer ${r.json().accessToken}` };
@@ -22,6 +25,7 @@ beforeAll(async () => {
     if (role === 'admin') admin = headers; else { creator = headers; userId = r.json().user.id; }
   }
   const p = await app.inject({ method: 'POST', url: '/api/creator/projects', headers: creator, payload: { title: '预算 API 验收' } }); projectId = p.json().id;
+  lineSlug = (await app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/storylines`, headers: creator, payload: { title: '预算线' } })).json().slug;
   const provider = await app.inject({ method: 'POST', url: '/api/admin/llm/providers', headers: admin, payload: { name: randomUUID(), type: 'mock', baseUrl: 'https://mock.local', apiKey: 'mock-only' } }); providerId = provider.json().id;
   for (const modality of ['image', 'chat']) {
     const m = await app.inject({ method: 'POST', url: '/api/admin/llm/models', headers: admin, payload: { providerId, model: `same-${modality}`, modality } });
@@ -32,8 +36,13 @@ beforeAll(async () => {
   await app.inject({ method: 'PUT', url: '/api/admin/llm/budget-control', headers: admin, payload: { mode: 'enforce', inflightLimitMilli: 1000 } });
   await db.insert(cLlmBudgets).values({ scope: 'user', scopeKey: userId, period: 'daily', limitMilli: 500 });
 });
-afterAll(async () => { await db.update(cBudgetControl).set({ mode: 'shadow', inflightLimitMilli: 50_000 }); await app.close(); await db.$client.end(); });
-const image = () => app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/assets/generate`, headers: creator, payload: { kind: 'image', skill, prompt: 'no paid calls' } });
+afterAll(async () => {
+  await db.update(cBudgetControl).set({ mode: 'shadow', inflightLimitMilli: 50_000 });
+  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
+  if (savedRoute) await db.insert(cLlmRoutes).values(savedRoute);
+  await app.close(); await db.$client.end();
+});
+const image = () => app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/storylines/${lineSlug}/backdrop`, headers: creator, payload: { orientation: 'landscape' } });
 it('未配置价格拒绝受理,管理员可配置;非管理员不能改价/核账', async () => {
   const r = await image(); expect(r.statusCode).toBe(503); expect(r.json().message).toMatch(/价格/);
   expect(await db.select().from(cBudgetReservations)).toHaveLength(0);

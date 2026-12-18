@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import { MAIN_IMAGE_SLOT_ORDER, displayVar, varKeyOf } from "@actiwave/dsl";
-import { codexTypeLabel } from "../../../../codex/codex-parts";
+import { codexTypeLabel } from "../../../codex/codex-parts";
 import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
 import { shotQueryKey } from "./use-shot-session";
 

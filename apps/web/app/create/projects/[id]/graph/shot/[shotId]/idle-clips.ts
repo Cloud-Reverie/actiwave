@@ -38,15 +38,6 @@ export function suggestIdleClips(beats: Beat[], anchorBeat: string, hasVideo: (b
   }).slice(0, MAX_IDLE_CLIPS);
 }
 
-/** 删拍时把选择卡里引用它的片段一起删掉,一段不剩就去掉待机画面 */
-export function dropIdleBeat(card: ChoiceCard, beatId: string): ChoiceCard {
-  if (!card.idle) return card;
-  const clips = card.idle.clips.filter((c) => !("beat" in c.src) || c.src.beat !== beatId);
-  if (clips.length === card.idle.clips.length) return card;
-  const { idle: _idle, ...rest } = card;
-  return clips.length ? { ...rest, idle: { clips } } : rest;
-}
-
 /**
  * 拖动开始/结束时的新区间:两端夹到 [0, duration],间隔不少于 IDLE_CLIP_MIN_SEC;
  * 开始为 0、结束为整段末尾时不写(缺省即整段,视频换了长度也跟着走)。

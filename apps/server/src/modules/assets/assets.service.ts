@@ -31,12 +31,12 @@ import { hydrateAssetFiles, ensureAssetFiles, registerBlob, bindAssetFile } from
 import { z } from "zod";
 import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cLlmModels, cLlmProviders, cLlmRoutes, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
+import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
 import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef } from "@actiwave/dsl";
 import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
-import { parseVoiceRef, snapVideoDuration, videoCapabilitiesOf, videoModelLabel, type VideoCapabilities } from "@actiwave/generation";
+import { parseVoiceRef } from "@actiwave/generation";
 import { log } from "../../common/log";
 import { UPLOAD_SIZE_LIMIT } from "../../app.setup";
 import { db } from "../../infra/db/client";
@@ -51,7 +51,6 @@ import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
-import { frameReferencePlan, guardFramePrompt } from "./frame-prompt";
 import { imageStorageKey, imageUsable } from "./usable-image";
 
 /** 一段内容里有没有指向这个素材的引用({assetId} 形状的对象) */
@@ -113,48 +112,6 @@ export function isH264Mp4(buf: Buffer): boolean {
 /** AI 子树根目录名(项目顶层保留名,用户目录不可占用) */
 const AI_FOLDER_NAME = "AI";
 const MAX_FOLDER_DEPTH = 5;
-
-const GenerateAssetSchema = z.object({
-  kind: z.literal("image"),
-  prompt: z.string().min(1).max(2000),
-  /** 生成 skill(路由键,须已配模型路由;如首帧用 shot.beat.frame)。不设缺省:旧缺省 image.entity 无路由,静默 503 */
-  skill: z.string().min(1, "缺少 skill(生成技能),如首帧用 shot.beat.frame").max(100),
-  width: z.number().int().min(256).max(2048).optional(),
-  height: z.number().int().min(256).max(2048).optional(),
-  /** 采纳时回填目标:实体卡 slug + 槽位名(ADR-021;缺省不回填,纯预览型生成) */
-  entitySlug: z.string().min(1).max(64).optional(),
-  slot: z.string().min(1).max(32).optional(),
-  /** 溯源信息(ADR-027 首帧先行:首帧任务记拍/拍号;生成不消费) */
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-  durationSec: z.number().int().min(1).max(15).optional(),
-  /** 人物主体参考图资产(ADR-029:定妆照 → MiniMax subject_reference) */
-  referenceAssetId: z.string().uuid().optional(),
-  /** 参考图是图组时取哪个槽位的文件(ADR-056,P-89) */
-  referenceVariant: z.string().min(1).max(32).optional(),
-});
-
-/** 视频生成(ADR-027):prompt 上限是渠道约束(MiniMax ≤2000),超长先压缩再生成 */
-const GenerateVideoSchema = z.object({
-  prompt: z.string().min(1).max(2000),
-  /** 首帧;和人物主体参考都不带时只用提示词生成,要模型支持(能力表 textOnly,service 校验) */
-  firstFrameAssetId: z.string().uuid().optional(),
-  /** 人物主体参考资产(ADR-029:S2V-01 锁人脸) */
-  subjectRefAssetId: z.string().uuid().optional(),
-  subjectRefVariant: z.string().min(1).max(32).optional(),
-  skill: z.string().max(100).default("video.beat"),
-  /** 节拍时长(秒);受理时按模型的范围取整,不因超出范围报错(ADR-078) */
-  durationSec: z.number().int().min(1).max(600).default(6),
-  /** 生成区选项(ADR-078):尾帧、模型、分辨率、宽高比、声音 */
-  lastFrameAssetId: z.string().uuid().optional(),
-  modelId: z.string().uuid().optional(),
-  resolution: z.string().min(2).max(16).optional(),
-  ratio: z.enum(["adaptive", "16:9", "9:16", "4:3", "1:1", "3:4", "21:9"]).optional(),
-  generateAudio: z.boolean().optional(),
-  shotId: z.string().min(1).max(64).optional(),
-  beatId: z.string().min(1).max(64).optional(),
-});
-type GenerateVideoInput = z.infer<typeof GenerateVideoSchema>;
 
 /** 槽位 → 构图尺寸(全身竖图/定场横图,其余方形) */
 function imagesetSizeOf(slot: string): { width: number; height: number } {
@@ -351,88 +308,6 @@ export class AssetsService implements OnModuleInit {
     return { id: assetId, slots };
   }
 
-  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务,agent 两段式执行 */
-  async generateVideo(
-    user: AuthUser,
-
-    projectId: string,
-    input: GenerateVideoInput,
-  ): Promise<{ id: string; status: string }> {
-
-    await this.assertOwnedProject(user, projectId);
-    if (input.lastFrameAssetId && !input.firstFrameAssetId) throw new BadRequestException("尾帧要和首帧一起用");
-    const model = await this.videoModelFor(input.modelId, input.skill);
-    if (input.modelId && !model) throw new BadRequestException("所选视频模型不存在,请换一个模型");
-    if (input.modelId && !model!.caps) throw new BadRequestException(`模型 ${model!.label} 还不能在生成区使用`);
-    if (!input.firstFrameAssetId && !input.subjectRefAssetId && !model?.caps?.textOnly) {
-      throw new BadRequestException(model?.caps
-        ? `${model.label} 不能只用提示词生成,请接一张首帧或人物参考,或换一个模型`
-        : "首帧与人物主体参考至少传其一");
-    }
-    if (input.modelId) this.assertVideoResolution(input, model!);
-    // 时长跟随节拍,按模型的范围取整(ADR-078):受理时就取整,预占和溯源都是实际会提交的秒数
-    if (model?.caps) input = { ...input, durationSec: snapVideoDuration(input.durationSec, model.caps) };
-    const frame = input.firstFrameAssetId
-      ? await this.assertUsableImage(projectId, input.firstFrameAssetId, "首帧资产")
-      : null;
-    const lastFrame = input.lastFrameAssetId
-      ? await this.assertUsableImage(projectId, input.lastFrameAssetId, "尾帧资产")
-      : null;
-    const subjectRef = input.subjectRefAssetId
-      ? await this.assertUsableImage(projectId, input.subjectRefAssetId, "人物主体参考图")
-      : null;
-    const row = await this.acceptAsset({
-        projectId,
-        kind: "video",
-        status: "pending",
-        provenance: {
-          prompt: input.prompt,
-          skill: input.skill,
-          durationSec: input.durationSec,
-          firstFrameAssetId: frame?.id,
-          lastFrameAssetId: lastFrame?.id,
-          subjectRefAssetId: subjectRef?.id,
-          subjectRefVariant: subjectRef ? input.subjectRefVariant : undefined,
-          // 生成区选项(ADR-078):受理时按 modelId 冻结模型与价格,worker 按能力表降级并记录
-          modelId: input.modelId,
-          resolution: input.resolution,
-          ratio: input.ratio,
-          generateAudio: input.generateAudio,
-          shotId: input.shotId,
-          beatId: input.beatId,
-        },
-        createdBy: user.id,
-      }, assetVideoJob);
-    const assetId = row.id;
-    return { id: assetId, status: "pending" };
-  }
-
-  /**
-   * 受理时用哪个视频模型(ADR-078):生成区选了模型按它,否则按 skill 路由。
-   * 返回能力表(认不出的组合为 null)与给创作者看的名字;查不到模型返回 null,由受理时的预算冻结报错。
-   */
-  private async videoModelFor(modelId: string | undefined, skill: string): Promise<{ label: string; caps: VideoCapabilities | null } | null> {
-    const usable = eq(cLlmModels.modality, "video");
-    const [row] = modelId
-      ? await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmModels)
-        .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-        .where(and(eq(cLlmModels.id, modelId), usable))
-      : await db.select({ model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmRoutes)
-        .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId))
-        .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-        .where(and(eq(cLlmRoutes.skill, skill), usable, eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)));
-    if (!row) return null;
-    return { label: videoModelLabel(row.model), caps: videoCapabilitiesOf(row.type, row.model) };
-  }
-
-  /** 生成区选了分辨率时按能力表核对,给创作者明确的错,不让 worker 悄悄改写(时长不报错,受理时取整) */
-  private assertVideoResolution(input: GenerateVideoInput, model: { label: string; caps: VideoCapabilities | null }) {
-    const caps = model.caps!;
-    if (input.resolution && caps.resolutions.length && !caps.resolutions.some(r => r.toLowerCase() === input.resolution!.toLowerCase())) {
-      throw new BadRequestException(`${model.label} 不支持 ${input.resolution},可选 ${caps.resolutions.join(" / ")}`);
-    }
-  }
-
   /**
    * 首帧墙(整改计划 1.2;第 2A 期改成画布板口径):全部分镜的拍(按分镜创建顺序),
    * 每拍带首帧口上的节点和图、那个 AI 图片节点最新一轮的候选、最新视频任务。墙上挑图、重出都是对那个节点操作。
@@ -520,68 +395,6 @@ export class AssetsService implements OnModuleInit {
     row = (await hydrateAssetFiles(db, [row]))[0]!;
     if (!imageUsable(row)) throw new BadRequestException(`${label}不可用:需 ready 的图片任务、已采纳的图组或上传图片`);
     return row;
-  }
-
-  /** 发起生成:建 pending 记录 + 入队,秒回 assetId(生成在 agent,状态轮询) */
-  async generate(
-    user: AuthUser,
-
-    projectId: string,
-    input: {
-      kind: "image";
-      prompt: string;
-      skill: string;
-      width?: number;
-      height?: number;
-      entitySlug?: string;
-      slot?: string;
-      shotId?: string;
-      beatId?: string;
-      durationSec?: number;
-      /** 人物主体参考图(ADR-029:定妆照 → MiniMax subject_reference) */
-      referenceAssetId?: string;
-      referenceVariant?: string;
-    },
-  ): Promise<{ id: string; status: string }> {
-
-    await this.assertOwnedProject(user, projectId);
-    if (input.referenceAssetId) {
-      await this.assertUsableImage(projectId, input.referenceAssetId, "人物参考图");
-    }
-    // 带参考的近景首帧追加腰部以上的构图约束(P-88);参考本身由创作者决定,这里不替他去掉
-    const hint = input.skill === "shot.beat.frame" && input.referenceAssetId && input.shotId && input.beatId
-      ? frameReferencePlan(await this.beatShotSize(projectId, input.shotId, input.beatId) ?? "中景", { assetId: input.referenceAssetId }).hint
-      : undefined;
-    const row = await this.acceptAsset({
-        projectId,
-        kind: input.kind,
-        status: "pending",
-        // agent 从 provenance 读全部生成参数(DB 单源,job 只带 assetId);
-        // entitySlug/slot 是采纳时的回填目标,生成本身不消费
-        provenance: {
-          prompt: input.skill === "shot.beat.frame" ? guardFramePrompt(input.prompt, 2000, hint) : input.prompt,
-          skill: input.skill,
-          width: input.width,
-          height: input.height,
-          entitySlug: input.entitySlug,
-          slot: input.slot,
-          shotId: input.shotId,
-          beatId: input.beatId,
-          durationSec: input.durationSec,
-          referenceAssetId: input.referenceAssetId,
-          referenceVariant: input.referenceAssetId ? input.referenceVariant : undefined,
-        },
-        createdBy: user.id,
-      }, assetGenerateJob);
-    const assetId = row.id;
-    return { id: assetId, status: "pending" };
-  }
-
-  /** 某一拍的景别;分镜或拍不存在时返回 undefined(分镜读不过校验时明确报错) */
-  private async beatShotSize(projectId: string, shotId: string, beatId: string) {
-    const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
-      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
-    return (row ? parseWallShot(row) : null)?.shot.beats.find((b) => b.id === beatId)?.shotSize;
   }
 
   /**
@@ -1735,33 +1548,6 @@ export class AssetsService implements OnModuleInit {
 @Controller("creator/projects")
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
-
-  @Post(":id/assets/generate")
-  generate(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateAssetSchema)) input: {
-      kind: "image";
-      prompt: string;
-      skill: string;
-      width?: number;
-      height?: number;
-      entitySlug?: string;
-      slot?: string;
-    } & { shotId?: string; beatId?: string; durationSec?: number; referenceAssetId?: string; referenceVariant?: string },
-  ) {
-    return this.assets.generate(user, id, input);
-  }
-
-  /** 发起视频生成(ADR-027/029):首帧 I2V 或主体参考 S2V(两者至少其一),建 kind=video 任务入队 */
-  @Post(":id/assets/video")
-  generateVideo(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Body(new ZodValidationPipe(GenerateVideoSchema)) input: GenerateVideoInput,
-  ) {
-    return this.assets.generateVideo(user, id, input);
-  }
 
   /** 对白配音(ADR-058):按已保存的分镜逐句建音频任务,整批受理 */
   @Post(":id/shots/:shotId/voices")

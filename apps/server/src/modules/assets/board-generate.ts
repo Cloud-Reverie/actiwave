@@ -5,7 +5,7 @@
  *
  * 和 AI 小秘书约定的进程内方法(方案「与其它文档的同步」):参数是版本号、对确认项的回答,以及可选的来源运行 id;
  * 来源运行 id 先记在溯源里,c_generation_executions 上的那一列由小秘书第 0 期加。
- * 旧的生成接口(/assets/video、/assets/generate 的首帧)第 2B 期删除;旧的批量接口(/assets/batch)已由这里的批量生成替换。
+ * 拍和 AI 图片节点的生成只走这里:旧的 /assets/video、/assets/generate(第 2B 期)和 /assets/batch(第 2A 期)已删除。
  */
 import { randomUUID } from "node:crypto";
 import {

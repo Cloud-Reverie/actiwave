@@ -18,7 +18,7 @@ import { Columns, ConflictBox, Field, FieldIssues, LowList, Section, TextBox, Tr
 import { PromptEditor } from "./editor-prompt";
 import { LINE_VOICE_LABEL } from "./use-voice-jobs";
 
-export const TRANSITION_LABEL: Record<BeatTransition, string> = {
+const TRANSITION_LABEL: Record<BeatTransition, string> = {
   fade: "淡入淡出",
   cut: "硬切",
   black: "黑场渐亮",

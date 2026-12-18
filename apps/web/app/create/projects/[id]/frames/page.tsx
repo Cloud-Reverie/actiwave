@@ -16,7 +16,7 @@ import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
-import { shotPageHref } from "../graph/shot/[shotId]/next/canvas-url";
+import { shotPageHref } from "../graph/shot/[shotId]/canvas-url";
 
 type Filter = "all" | "no-frame" | "pick" | "review" | "video-busy" | "video-done" | "failed";
 type BatchKind = "frame" | "video";

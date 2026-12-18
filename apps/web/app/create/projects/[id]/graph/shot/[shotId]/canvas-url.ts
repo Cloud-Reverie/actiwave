@@ -8,12 +8,9 @@
  */
 import { formatNodeRef, parseNodeRef, type NodeRef } from "@actiwave/canvas-model";
 
-/** 新分镜页和旧页面并存到第 2B 期的切换;切换时去掉这一段 */
-export const NEXT_SUFFIX = "/next";
-
 export function shotPageHref(projectId: string, shotId: string, storyline?: string | null): string {
   const q = storyline ? `?storyline=${encodeURIComponent(storyline)}` : "";
-  return `/create/projects/${projectId}/graph/shot/${encodeURIComponent(shotId)}${NEXT_SUFFIX}${q}`;
+  return `/create/projects/${projectId}/graph/shot/${encodeURIComponent(shotId)}${q}`;
 }
 
 export interface CanvasUrlState {

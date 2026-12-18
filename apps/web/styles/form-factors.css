@@ -113,11 +113,7 @@
   .admin-menu-item {
     min-height: 44px;
   }
-  /* 「双击 / 右键」这类鼠标操作提示在触屏上无意义,且会与画布控件重叠 */
-  .graph-hint {
-    display: none;
   }
-}
 
 /* ======================= 列表页(阶段 1) ======================= */
 
@@ -473,145 +469,6 @@
   }
 }
 
-/* ======================= 分镜工作台(阶段 2) ======================= */
-.status-save {
-  display: none;
-}
-@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
-  /* 状态条显示保存状态与保存按钮 */
-  .shot-workbench .editor-status {
-    align-items: center;
-  }
-  .shot-workbench .editor-status > span:first-child {
-    display: inline;
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--ink-dim);
-  }
-  .shot-workbench .editor-status > span:nth-child(n + 2) {
-    display: none;
-  }
-  .shot-workbench .status-save {
-    display: inline-flex;
-    flex: none;
-  }
-  .shot-workbench .editor-heading-actions .btn-primary {
-    display: none;
-  }
-}
-
-/* 手机竖屏:整页一层滚动;拍列表改横条;状态条贴底 */
-@media (max-width: 760px) {
-  .shot-workbench {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .shot-workbench > .editor-page-heading {
-    padding-bottom: 12px;
-  }
-  .shot-workspace {
-    flex: none;
-    overflow: visible;
-    gap: 12px;
-    padding-bottom: 16px;
-  }
-  .shot-beat-list {
-    flex-direction: row;
-    align-items: stretch;
-    max-height: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-y: auto; /* P-81 */
-    padding: 8px;
-    gap: 8px;
-    scroll-snap-type: x proximity;
-  }
-  .shot-beat-list > .panel-title {
-    display: none;
-  }
-  .shot-beat-item {
-    min-width: 96px;
-    padding: 10px;
-    scroll-snap-align: start;
-  }
-  .shot-beat-list > .btn {
-    flex: none;
-    margin: 0;
-    white-space: nowrap;
-  }
-  .shot-preview,
-  .shot-inspector {
-    overflow: visible;
-  }
-  .shot-media-caption .shot-media-actions {
-    width: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .shot-media-actions .btn {
-    flex: 1 1 auto;
-  }
-  .shot-workbench .editor-status {
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    min-height: 60px;
-    padding: 8px var(--page-x);
-  }
-}
-
-/* 手机横屏:拍号竖条 | 画面与叙事 | 交互选择,三栏各自滚动 */
-@media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
-  .shot-workspace {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) minmax(200px, 32%);
-    gap: 10px;
-    padding: 0 var(--page-x) 8px;
-    overflow: hidden;
-    align-items: stretch;
-  }
-  .shot-beat-list {
-    grid-row: auto;
-    max-height: none;
-    overscroll-behavior-y: contain; /* 三栏各自滚动,外层不滚 */
-    padding: 6px;
-    gap: 6px;
-  }
-  .shot-beat-list > .panel-title,
-  .shot-beat-item strong,
-  .shot-beat-item p {
-    display: none;
-  }
-  .shot-beat-item {
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    padding: 8px 4px;
-  }
-  .shot-beat-item .beat-number {
-    margin: 0;
-    font-size: 14px;
-  }
-  .shot-beat-list > .btn {
-    padding: 6px 0;
-    font-size: 0;
-  }
-  .shot-beat-list > .btn::before {
-    content: "＋";
-    font-size: 16px;
-  }
-  .shot-preview,
-  .shot-inspector {
-    grid-column: auto;
-    overflow: auto;
-  }
-  .shot-media-hint {
-    display: none;
-  }
-}
-
 /* 卡片栅格:桌面按固定卡宽靠左排,宽 481–1199 的手机 / 折叠屏上一行放不下第三张时右侧空出一大块,
    左右失衡(会议反馈「折叠屏比例不协调」)。这些档位让列宽均分整行,卡宽不小于规格宽 */
 @media (min-width: 481px) and (max-width: 760px), (min-width: 761px) and (max-width: 1199px) and (min-height: 601px) {
@@ -963,11 +820,6 @@
   .site-frame:has(.outline-savebar) ~ .asset-dock-host .asset-dock-tab,
   body:has(.outline-savebar) .asset-dock-tab {
     bottom: calc(140px + env(safe-area-inset-bottom));
-  }
-}
-@media (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
-  .graph-hint {
-    display: none;
   }
 }
 

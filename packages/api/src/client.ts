@@ -246,7 +246,6 @@ import {
   type MonitorSnapshot,
   assetEndpoints,
   AssetInfoSchema,
-  AssetGenerateSchema,
   AssetTaskSchema,
   TaskQueueItemSchema,
   type TaskQueueItem,
@@ -278,8 +277,6 @@ import {
   BoardBatchResultSchema,
   BoardGenerateResultSchema,
   NodeRoundSchema,
-  assetGenerateEndpoint,
-  assetVideoGenerateEndpoint,
   videoModelsEndpoint,
   VideoModelOptionSchema,
   assetGetEndpoint,
@@ -305,8 +302,6 @@ import type {
   NodeRound,
   FrameWallItem,
   FrameWallUnreadable,
-  AssetGenerateInput,
-  AssetVideoGenerateInput,
   VideoModelOption,
   AssetInfo,
   AssetTask,
@@ -919,15 +914,6 @@ export const api = {
     request("POST", builderPingEndpoint.path, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
 
   // ---------- 资产(ADR-019 MVP#2) ----------
-  creatorGenerateAsset: (id: string, input: AssetGenerateInput): Promise<{ id: string; status: string }> =>
-    request("POST", fillPath(assetGenerateEndpoint.path, { id }), input).then((d) =>
-      z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
-    ),
-  /** 视频生成(ADR-027):首帧+运动提示词建 kind=video 任务,agent 两段式执行,轮询 creatorGetAsset */
-  creatorGenerateVideo: (id: string, input: AssetVideoGenerateInput): Promise<{ id: string; status: string }> =>
-    request("POST", fillPath(assetVideoGenerateEndpoint.path, { id }), input).then((d) =>
-      z.object({ id: z.string().uuid(), status: z.string() }).parse(d),
-    ),
   /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
   creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
     request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),

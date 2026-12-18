@@ -2,27 +2,13 @@
 
 /**
  * 分镜里几处共用的字段编辑:变量效果列表(选项效果与进镜效果)、本镜配乐、结局基调选项。
- * 旧分镜页和新分镜页的编辑弹层都用它们;旧页面在第 2B 期删除后只剩弹层在用。
+ * 分镜页的编辑弹层用它们(分镜属性、选择卡)。
  */
 import type { EndingTone, VarEffect, VariableDecl } from "@actiwave/dsl";
 import { useCreatorAssetFiles } from "@actiwave/api/react";
 import { AUDIO_ACCEPT, useAssetUploader } from "@/components/asset-upload";
 import { Select } from "@/components/select";
 import { varLabel, type EntityName } from "../../chapter-view";
-
-/** 变量效果是否非法:引用未声明变量、add 用在非 number、值类型与声明不符(复合键寻址实体变量) */
-export function effectsInvalid(effects: VarEffect[], variables: VariableDecl[]): boolean {
-  return effects.some((e) => {
-    const decl = variables.find(
-      (v) => `${v.entity ?? ""}.${v.key}` === `${e.entity ?? ""}.${e.key}`,
-    );
-    return (
-      !decl ||
-      (e.op === "add" && decl.type !== "number") ||
-      typeof e.value !== decl.type
-    );
-  });
-}
 
 /** 变量效果列表编辑(选项效果与进镜效果共用):@变量下拉 + 设为/增减 + 值 */
 export function EffectListEditor({

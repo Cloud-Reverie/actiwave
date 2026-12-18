@@ -2,8 +2,8 @@
 
 /**
  * 回响(ADR-063 C7):结局页「聆听回响」里的一到三句人物自白。
- * 文字直接改草稿(顶栏「保存」才落库);配音同对白配音(ADR-058):按已保存的分镜取台词,
- * 生成完成后自动采纳并写进草稿对应那一条,台词改过的标「需要重新配音」,播放器不播。
+ * 文字改动走分镜页的自动保存;配音同对白配音(ADR-058):按已保存的分镜取台词,
+ * 生成完成后自动采纳并写回对应那一条,台词改过的标「需要重新配音」,播放器不播。
  */
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,12 +37,12 @@ export function ShotEchoPanel({
   shotSlug: string;
   storyline: string;
   echoes: ShotEcho[];
-  /** 草稿有未保存改动:配音按已保存的台词生成,先保存 */
+  /** 还有没存上的改动:配音按已保存的台词生成,等存好 */
   dirty: boolean;
   entities: CodexEntityInfo[];
   /** 改了回响(空数组也传,由页面归一) */
   onChange: (next: ShotEcho[]) => void;
-  /** 一条配音完成:写进草稿对应那一条(台词仍是生成时那句才挂) */
+  /** 一条配音完成:写回对应那一条(台词仍是生成时那句才挂) */
   onApplyVoice: (index: number, voice: NonNullable<ShotEcho["voice"]>) => void;
 }) {
   const qc = useQueryClient();
@@ -134,7 +134,7 @@ export function ShotEchoPanel({
         玩家打出这个结局后，结局页多一个「聆听回响」：几位人物各说一句心里话，有配音的带语音条。最多 {MAX_ECHOES} 条。
       </p>
       <AiDraftButton state={ai} title="AI 按结局内容、走到这里的选择与人物设定起草回响，先预览再采用" />
-      <AiDraftPreview state={ai} heading="AI 草稿（采用后替换下面的回响，记得保存）" onAdopt={(d) => onChange(d.echoes.map((e) => ({ speaker: e.speaker, text: e.text })))}>
+      <AiDraftPreview state={ai} heading="AI 草稿（采用后替换下面的回响）" onAdopt={(d) => onChange(d.echoes.map((e) => ({ speaker: e.speaker, text: e.text })))}>
         {(d) => (
           <>
             {d.echoes.map((e, i) => (
@@ -200,7 +200,7 @@ export function ShotEchoPanel({
                 type="button"
                 className="graph-btn ghost"
                 disabled={dirty || submitting || !r.voice || !r.echo.text.trim() || r.job?.state === "running"}
-                title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
+                title={dirty ? "配音按已保存的台词生成，等改动存好再配" : undefined}
                 onClick={() => void generate([r.index])}
               >
                 {r.status === "none" ? "配音" : "重做"}
@@ -224,15 +224,14 @@ export function ShotEchoPanel({
           type="button"
           className="graph-btn primary"
           disabled={dirty || submitting || todo.length === 0}
-          title={dirty ? "配音按已保存的台词生成，先保存草稿" : undefined}
+          title={dirty ? "配音按已保存的台词生成，等改动存好再配" : undefined}
           onClick={() => void generate(todo.map((r) => r.index))}
         >
           {submitting ? "受理中…" : todo.length ? `为 ${todo.length} 条配音` : "没有待配音的回响"}
         </button>
       </div>
-      {dirty && <p className="graph-panel-hint">草稿有未保存的改动。配音按已保存的台词生成，先保存草稿。</p>}
+      {dirty && <p className="graph-panel-hint">改动还没存上。配音按已保存的台词生成，存好了再配。</p>}
       {error && <p className="form-error">{error}</p>}
-      <p className="graph-panel-hint dim">改动先落在草稿，顶栏「保存」才写入；配音完成后写进草稿，保存后在播放器里生效。</p>
     </div>
   );
 }

@@ -494,10 +494,3 @@
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   vertical-align: middle;
 }
-.beat-fields.readonly > div {
-  grid-template-columns: 80px minmax(0, 1fr);
-}
-/* 改译文时画面缩小一些,这一拍的译文行不用滚很远 */
-.shot-workbench.translating .shot-media {
-  max-width: 440px;
-}

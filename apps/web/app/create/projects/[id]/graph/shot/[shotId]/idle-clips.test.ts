@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Beat, ChoiceCard } from "@actiwave/dsl";
-import { calmScore, dropIdleBeat, setClipRange, suggestIdleClips } from "./idle-clips";
+import { calmScore, setClipRange, suggestIdleClips } from "./idle-clips";
 
 const beat = (id: string, patch: Partial<Beat> = {}): Beat => ({
   id,
@@ -41,21 +41,7 @@ describe("推荐待机片段（ADR-063 C8）", () => {
   });
 });
 
-describe("删拍与区间", () => {
-  const card: ChoiceCard = {
-    id: "c",
-    anchorBeat: "a",
-    narration: "",
-    options: [],
-    idle: { clips: [{ src: { beat: "a" } }, { src: { beat: "b" }, from: 1, to: 3 }] },
-  };
-
-  it("删拍时清掉引用它的片段，一段不剩就去掉待机画面", () => {
-    expect(dropIdleBeat(card, "b").idle).toEqual({ clips: [{ src: { beat: "a" } }] });
-    expect(dropIdleBeat(dropIdleBeat(card, "b"), "a")).not.toHaveProperty("idle");
-    expect(dropIdleBeat(card, "z")).toBe(card);
-  });
-
+describe("区间", () => {
   it("拖动两端：夹到视频时长内，至少隔一秒；回到 0 或末尾就不写", () => {
     const clip = { src: { beat: "a" } };
     expect(setClipRange(clip, "from", 2.04, 6)).toEqual({ src: { beat: "a" }, from: 2 });
