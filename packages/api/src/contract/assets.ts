@@ -327,6 +327,31 @@ export const videoModelsEndpoint = defineEndpoint({
   successStatus: 200,
 });
 
+/** AI 图片节点可选的出图模型:启用中、渠道类型能出图、配了每张单价;shot.beat.frame 路由指向的是缺省 */
+export const ImageModelOptionSchema = z.object({
+  id: z.string().uuid(),
+  /** 渠道里的模型名(如 image-01) */
+  model: z.string(),
+  providerName: z.string(),
+  /** 是 shot.beat.frame 路由当前指向的模型(节点没选时用它) */
+  isDefault: z.boolean(),
+  /** 每张多少钱(毫元) */
+  perImageMilli: z.number().int(),
+  /** 人物参考图最多几张,0 = 不收参考图 */
+  subjectRefs: z.number().int(),
+});
+export type ImageModelOption = z.infer<typeof ImageModelOptionSchema>;
+
+export const imageModelsEndpoint = defineEndpoint({
+  method: "GET",
+  path: "/api/creator/image-models",
+  summary: "AI 图片节点可选的出图模型(启用中、渠道能出图、配了每张单价)",
+  tag: "创作端",
+  auth: true,
+  response: z.object({ items: z.array(ImageModelOptionSchema) }),
+  successStatus: 200,
+});
+
 // ---------- 资产库(ADR-025:目录树 + 上传 + AI 子树只读) ----------
 
 export const AssetFolderKindSchema = z.enum(["user", "system"]);
@@ -751,6 +776,7 @@ export const boardBatchEndpoint = defineEndpoint({
 
 export const assetEndpoints = [
   videoModelsEndpoint,
+  imageModelsEndpoint,
   assetGetEndpoint,
   assetAdoptEndpoint,
   assetAdoptPartialEndpoint,

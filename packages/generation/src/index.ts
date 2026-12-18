@@ -4,10 +4,10 @@
  * 标准能力声明与降级引擎:视频(ADR-030)与图片(ADR-031)同构——
  * 适配器按模型名声明 capabilities(),调用方生成前过 degrade*Request()
  * 做参数级适配/语义级失败。
- * 实现:MiniMax(image-01 + /v1/video_generation 系)+ AICloud(Seedance 2.5、MiniMax H3 视频,ADR-078)+ Mock(CI/本地)。
+ * 实现:MiniMax(image-01 + /v1/video_generation 系)+ AICloud(Seedance 2.5、MiniMax H3 视频,ADR-078;MiniMax-H3-Image 出图)+ Mock(CI/本地)。
  */
-import type { AICloudVideoConfig } from "./aicloud";
-import { AICloudVideoGenerator, aicloudVideoCapabilities } from "./aicloud";
+import type { AICloudImageConfig, AICloudVideoConfig } from "./aicloud";
+import { AICloudImageGenerator, AICloudVideoGenerator, aicloudImageCapabilities, aicloudVideoCapabilities } from "./aicloud";
 import type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
 import { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator, minimaxImageCapabilities, minimaxVideoCapabilities } from "./minimax";
 import { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
@@ -22,8 +22,8 @@ export * from "./speech";
 export { MockImageGenerator, MockSpeechGenerator, MockVideoGenerator } from "./mock";
 export type { MockImageOptions, MockVideoOptions } from "./mock";
 export { MiniMaxImageGenerator, MiniMaxSpeechGenerator, MiniMaxVideoGenerator } from "./minimax";
-export { AICloudVideoGenerator, aicloudVideoCapabilities, aicloudVideoFamily } from "./aicloud";
-export type { AICloudVideoConfig } from "./aicloud";
+export { AICloudImageGenerator, AICloudVideoGenerator, aicloudImageCapabilities, aicloudVideoCapabilities, aicloudVideoFamily, h3ImageSize } from "./aicloud";
+export type { AICloudImageConfig, AICloudVideoConfig } from "./aicloud";
 export type { MiniMaxImageConfig, MiniMaxSpeechConfig, MiniMaxVideoConfig } from "./minimax";
 
 /**
@@ -75,11 +75,13 @@ export function videoModelLabel(model: string): string {
   return model;
 }
 
-/** 不建连接、只看能力表(受理出图时判断带不带人物参考用):认不出的渠道类型返回 null */
-export function imageCapabilitiesOf(providerType: string): ImageCapabilities | null {
+/** 不建连接、只看能力表(受理出图时判断带不带人物参考、创作端列可选的出图模型用):认不出的组合返回 null */
+export function imageCapabilitiesOf(providerType: string, model: string): ImageCapabilities | null {
   switch (providerType) {
     case "minimax":
       return minimaxImageCapabilities();
+    case "aicloud":
+      return aicloudImageCapabilities(model);
     case "mock":
       return new MockImageGenerator().capabilities();
     default:
@@ -87,15 +89,18 @@ export function imageCapabilitiesOf(providerType: string): ImageCapabilities | n
   }
 }
 
-export function createImageGenerator(providerType: string, cfg?: MiniMaxImageConfig): ImageGenerator {
+export function createImageGenerator(providerType: string, cfg?: MiniMaxImageConfig | AICloudImageConfig): ImageGenerator {
   switch (providerType) {
     case "minimax":
       if (!cfg) throw new Error("minimax 图片生成器需要配置(apiKey)");
       return new MiniMaxImageGenerator(cfg);
+    case "aicloud":
+      if (!cfg) throw new Error("aicloud 图片生成器需要配置(apiKey)");
+      return new AICloudImageGenerator(cfg);
     case "mock":
       return new MockImageGenerator();
     default:
-      throw new Error(`未知图片渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/mock)`);
+      throw new Error(`未知图片渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/aicloud/mock)`);
   }
 }
 

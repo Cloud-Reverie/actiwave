@@ -777,6 +777,7 @@ export function useAdminLlmSetSkill() {
 /** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */
 export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator', 'video-models'], queryFn: () => api.creatorVideoModels(), staleTime: 5 * 60_000 }); }
 /** 写提示词可选的文本模型(第 2B 期) */
+export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
 export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }

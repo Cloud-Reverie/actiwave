@@ -10,6 +10,7 @@
  * 两个模型都不支持回调,创建请求不按 Idempotency-Key 去重(worker 已保证不自动重复提交)。
  */
 import { friendlyAbort, withTimeout } from "./http";
+import type { GenerateImageRequest, ImageCapabilities, ImageGenerator } from "./image";
 import { NO_FRAME_RATIO, VideoSubmitRejectedError, type VideoCapabilities, type VideoGenerator, type VideoSubmitRequest, type VideoTaskStatus } from "./video";
 
 export interface AICloudVideoConfig {
@@ -234,4 +235,89 @@ function usageOf(u: { completion_tokens?: number; total_tokens?: number } | unde
   if (typeof u.completion_tokens === "number") out.completionTokens = u.completion_tokens;
   if (typeof u.total_tokens === "number") out.totalTokens = u.total_tokens;
   return Object.keys(out).length ? out : undefined;
+}
+
+// ---------- 出图:MiniMax-H3-Image(OpenAI 兼容 images 接口) ----------
+
+export interface AICloudImageConfig {
+  apiKey: string;
+  /** 网关根地址(误填了 /v1、/v3 后缀也能用);请求发到 {根}/v1/images/generations 或 /edits */
+  baseUrl?: string;
+  model?: string;
+  /** 同步出图,手册建议最长等 660 秒 */
+  timeoutMs?: number;
+}
+
+/**
+ * 出图能力表(依据《MiniMax-H3-Image 图片生成与编辑 API 调用手册》,2026-12):只认 MiniMax-H3-Image,其余返回 null。
+ * 参考图走 /edits,最多 16 张、收 data URL;我们的请求只带一张人物参考(定妆照)。
+ * 提示词手册上限 32000 字,这里按站内统一的 2000 字(写提示词的 AI 也按它控制长度)。
+ */
+export function aicloudImageCapabilities(model: string | undefined): ImageCapabilities | null {
+  if (!/^minimax-h3-image\b/i.test(model ?? "")) return null;
+  return { subjectRefs: 1, maxPromptChars: 2000 };
+}
+
+/** H3 的尺寸规则:宽高比 1:3 到 3:1,宽乘高至少 655,360;太小就按比例放大(取 8 的倍数) */
+export function h3ImageSize(width = 1024, height = 1024): string {
+  const ratio = Math.min(3, Math.max(1 / 3, width / height));
+  let w = width;
+  let h = Math.round(width / ratio);
+  const min = 655_360;
+  if (w * h < min) {
+    const k = Math.sqrt(min / (w * h));
+    w = Math.ceil((w * k) / 8) * 8;
+    h = Math.ceil((h * k) / 8) * 8;
+  }
+  return `${w}x${h}`;
+}
+
+export class AICloudImageGenerator implements ImageGenerator {
+  readonly name = "aicloud-image";
+  private root: string;
+  private model: string;
+  constructor(private cfg: AICloudImageConfig) {
+    this.root = gatewayRoot(cfg.baseUrl);
+    if (!cfg.model || !aicloudImageCapabilities(cfg.model)) throw new Error(`AICloud 出图模型 "${cfg.model ?? ""}" 尚未适配(目前支持 MiniMax-H3-Image)`);
+    this.model = cfg.model;
+  }
+
+  capabilities(): ImageCapabilities {
+    return aicloudImageCapabilities(this.model)!;
+  }
+
+  async generate(req: GenerateImageRequest) {
+    const timeoutMs = this.cfg.timeoutMs ?? 660_000;
+    const ref = req.subjectRefDataUrl;
+    // 有人物参考走编辑接口:<Picture 1> 指第一张参考图
+    const body: Record<string, unknown> = {
+      model: this.model,
+      prompt: ref ? `以 <Picture 1> 中的人物为主体参考,保持长相和服装一致。${req.prompt}` : req.prompt,
+      size: h3ImageSize(req.width, req.height),
+      output_format: "jpeg",
+    };
+    if (ref) body.images = [{ image_url: ref }];
+    const path = ref ? "/v1/images/edits" : "/v1/images/generations";
+    let res: Response;
+    try {
+      res = await fetch(`${this.root}${path}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: withTimeout(req.signal, timeoutMs),
+      });
+    } catch (err) {
+      throw friendlyAbort(err, timeoutMs);
+    }
+    const text = await res.text();
+    let data: unknown = text;
+    try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON 错误页原样带出 */ }
+    if (!res.ok) throw new Error(`AICloud H3 出图 ${res.status}: ${errText(data).slice(0, 300)}`);
+    const biz = businessError(data);
+    if (biz) throw new Error(`AICloud H3 出图: ${biz.slice(0, 300)}`);
+    const first = (data as { data?: Array<{ url?: string; error?: unknown }> } | null)?.data?.[0];
+    if (first?.error) throw new Error(`AICloud H3 出图失败: ${errText({ error: first.error }).slice(0, 300)}`);
+    if (!first?.url) return { images: [] };
+    return { images: [{ url: first.url.startsWith("/") ? `${this.root}${first.url}` : first.url }] };
+  }
 }

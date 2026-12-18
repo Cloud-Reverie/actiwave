@@ -11,6 +11,7 @@ import {
   encryptSecret,
   maskSecret,
   generateStructured,
+  supportsChat,
   type ChatRequest,
   type LLMProvider,
   type TokenUsage,
@@ -19,16 +20,21 @@ import type { ZodType } from "zod";
 import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmSkills, cLlmUsage, cProjects } from "@actiwave/db";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { AuthUser } from "../../common/decorators/current-user.decorator";
 import { SKILLS, buildMessages, legacySystemOverride, LEGACY_FLAT_SYSTEM_PROMPTS, LEGACY_FLAT_USER_TEMPLATES } from "./skills";
 import { QuotaService, type MeteredRoute } from "./quota.service";
-import { videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
-import type { TextModelOption, VideoModelOption } from "@actiwave/api";
+import { imageCapabilitiesOf, videoCapabilitiesOf, videoModelLabel } from "@actiwave/generation";
+import type { ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
 
 /** 写一次提示词的常见用量(估价用,没有实测):输入约 2500 token,输出约 1500 token */
 const PROMPT_WRITE_INPUT_TOKENS = 2500;
 const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
+
+/** 文本模型输入、输出单价都配了(预算按两者预估,缺一个就受理不了) */
+function chatPriced(model: { pricePromptMilli: number | null; priceCompletionMilli: number | null }): boolean {
+  return model.pricePromptMilli != null && model.priceCompletionMilli != null;
+}
 // ---------- 密钥加密(实现下沉 @actiwave/llm,server/agent 共用;只写不读,接口永不回传明文) ----------
 
 function appSecret(): string {
@@ -372,25 +378,48 @@ export class LlmService {
   }
 
   /**
-   * 写提示词可选的文本模型(分镜改版第 2B 期):启用中的文本模型与渠道,且后台开了「创作者可选」。
-   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘单价,没有实测;没配单价的给 null。
+   * AI 图片节点可选的出图模型:启用中的图片模型与渠道,渠道类型能出图(认不出的不给选,免得用错协议),
+   * 且配了每张单价(没配价格的受理时会被拒)。shot.beat.frame 路由指向的标为缺省,排第一。
+   */
+  async listImageModels(): Promise<{ items: ImageModelOption[] }> {
+    const rows = await db
+      .select({ model: cLlmModels, provider: cLlmProviders })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(and(eq(cLlmModels.modality, "image"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
+      .orderBy(cLlmModels.createdAt);
+    const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+    const items: ImageModelOption[] = [];
+    for (const { model, provider } of rows) {
+      const caps = imageCapabilitiesOf(provider.type, model.model);
+      if (!caps || model.pricePerImageMilli == null) continue;
+      items.push({ id: model.id, model: model.model, providerName: provider.name, isDefault: route?.modelId === model.id,
+        perImageMilli: model.pricePerImageMilli, subjectRefs: caps.subjectRefs });
+    }
+    items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    return { items };
+  }
+
+  /**
+   * 写提示词可选的文本模型(分镜改版第 2B 期):启用中的文本模型与渠道,后台开了「创作者可选」,且输入、输出单价都配了
+   * (没配价格的受理时会被预算拒掉,列出来也用不了)。
+   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘单价,没有实测。
    * 写提示词的 skill 路由指向的标为缺省,排第一。
    */
   async listTextModels(): Promise<{ items: TextModelOption[] }> {
     const rows = await db
-      .select({ model: cLlmModels })
+      .select({ model: cLlmModels, providerType: cLlmProviders.type })
       .from(cLlmModels)
       .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
       .where(and(eq(cLlmModels.modality, "chat"), eq(cLlmModels.creatorSelectable, true), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)))
       .orderBy(cLlmModels.createdAt);
     const [route] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.videoprompt"));
-    const items = rows.map(({ model }) => ({
+    // 渠道类型跑不了文本的、没配价的不给选:选了写的时候才报错
+    const items = rows.filter((r) => supportsChat(r.providerType) && chatPriced(r.model)).map(({ model }) => ({
       id: model.id,
       label: model.model,
       note: model.creatorNote,
-      estimateMilli: model.pricePromptMilli == null && model.priceCompletionMilli == null
-        ? null
-        : Math.round((PROMPT_WRITE_INPUT_TOKENS * (model.pricePromptMilli ?? 0) + PROMPT_WRITE_OUTPUT_TOKENS * (model.priceCompletionMilli ?? 0)) / 1000),
+      estimateMilli: Math.round((PROMPT_WRITE_INPUT_TOKENS * model.pricePromptMilli! + PROMPT_WRITE_OUTPUT_TOKENS * model.priceCompletionMilli!) / 1000),
       isDefault: route?.modelId === model.id,
     }));
     items.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
@@ -399,9 +428,19 @@ export class LlmService {
 
   /** admin:文本模型给不给创作者写提示词时选 */
   async setModelCreator(id: string, input: { creatorSelectable: boolean; creatorNote: string | null }) {
-    const [row] = await db.select({ modality: cLlmModels.modality }).from(cLlmModels).where(eq(cLlmModels.id, id));
+    const [row] = await db
+      .select({ model: cLlmModels, providerType: cLlmProviders.type })
+      .from(cLlmModels)
+      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
+      .where(eq(cLlmModels.id, id));
     if (!row) throw new NotFoundException("模型不存在");
-    if (row.modality !== "chat") throw new BadRequestException("只有文本模型能给创作者写提示词时选");
+    if (row.model.modality !== "chat") throw new BadRequestException("只有文本模型能给创作者写提示词时选");
+    if (input.creatorSelectable && !supportsChat(row.providerType)) {
+      throw new BadRequestException(`「${row.providerType}」类型的渠道还不能跑文本模型,开了也写不了提示词`);
+    }
+    if (input.creatorSelectable && !chatPriced(row.model)) {
+      throw new BadRequestException("先配好这个模型的输入、输出单价,再开放给创作者(没配价格写不了)");
+    }
     await db.update(cLlmModels).set({ creatorSelectable: input.creatorSelectable, creatorNote: input.creatorNote || null }).where(eq(cLlmModels.id, id));
     return { ok: true };
   }
@@ -448,11 +487,11 @@ export class LlmService {
     };
   }
 
-  /** admin:用量流水(新→旧,截断 100) */
+  /** admin:用量流水(新→旧,最近 100 条) */
   async listUsage() {
-    const rows = await db.select().from(cLlmUsage).orderBy(cLlmUsage.createdAt).limit(100);
+    const rows = await db.select().from(cLlmUsage).orderBy(desc(cLlmUsage.createdAt), desc(cLlmUsage.id)).limit(100);
     return {
-      items: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })).reverse(),
+      items: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
     };
   }
 

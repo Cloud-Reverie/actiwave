@@ -210,7 +210,7 @@ function ProvidersSection() {
           options={[
             { value: "minimax", label: "minimax" },
             { value: "anthropic", label: "anthropic(Claude，支持图片）" },
-            { value: "aicloud", label: "aicloud（京东云网关，视频：Seedance 2.5、MiniMax H3）" },
+            { value: "aicloud", label: "aicloud（京东云网关：文本、视频 Seedance 2.5 / MiniMax H3、出图 MiniMax-H3-Image）" },
             { value: "mock", label: "mock（测试）" },
           ]}
         />
