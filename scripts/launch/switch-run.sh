@@ -52,7 +52,7 @@ abort_before_migration() {
 # 停服之后、迁移提交之前出问题:先确认迁移停了、断开连接,再读完成记录
 migration_failed() {
   local why=$1 state
-  step "收场(迁移提交之前):$why"
+  step "收场(停服之后、开放之前):$why;先确认迁移停了,再看库有没有转过"
   remove_migration_container || { set_phase "$REC" stuck; finish 1 "$why;迁移容器删不掉,停在原地,网站不可用:按运维文档处理"; }
   terminate_sessions "$DB_NAME" || true
   if ! state=$(launch_migration_state "$(launch_ids)"); then
