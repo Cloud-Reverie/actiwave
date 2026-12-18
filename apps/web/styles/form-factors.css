@@ -822,6 +822,14 @@
     bottom: calc(140px + env(safe-area-inset-bottom));
   }
 }
+@media (max-width: 760px), (min-width: 761px) and (max-width: 1023px) and (max-height: 600px) {
+  /* 分镜画布在手机上只看不改(第 6 期之前):资产栏是把素材拖到画布上用的,入口收起;
+     不收的话横屏时它正好压在右下角的视图岛上 */
+  .site-frame:has(.shc-canvas) ~ .asset-dock-host .asset-dock-tab,
+  body:has(.shc-canvas) .asset-dock-tab {
+    display: none;
+  }
+}
 
 /* 页内的模块标签行与侧栏「当前作品」重复:侧栏在场时收起。
    只在侧栏收进抽屉的手机横屏显示;手机竖屏由底部标签栏代替。 */

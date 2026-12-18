@@ -915,6 +915,8 @@ test("small screens: phone landscape drops the sidebar and footer; the shot canv
   const bar = page.getByRole("toolbar", { name: "选中的节拍" });
   await expect(bar).toBeVisible();
   await expect(bar.getByRole("button", { name: /编辑|删除/ })).toHaveCount(0);
+  // 资产栏入口也收起(拖素材到画布是改动;横屏时它还会压住视图岛)
+  await expect(page.locator(".asset-dock-tab")).toBeHidden();
   await page.keyboard.press("Delete");
   await expect(page.getByText("手机上只能看，到电脑上改")).toBeVisible();
   await context.close();
