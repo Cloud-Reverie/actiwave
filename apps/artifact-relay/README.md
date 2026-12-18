@@ -19,7 +19,18 @@
 
 1. 把本目录放到 `/opt/artifact-relay`，`.env` 只写 `RELAY_TOKEN=` 和 `RELAY_ALLOWED_HOSTS=`（令牌由本人从密码库填）。
 2. `docker compose up -d --build`。容器只读根文件系统、去掉全部权限、非 root、限 512 MB，只听 `127.0.0.1:8095`。
-3. 由那台机器已有的反向代理带 TLS 转进来（例如一个子域名）。反向代理如果是容器、连不到宿主机回环，就把中转接到它的 Docker 网络、去掉 `ports`，按服务名 `artifact-relay:8080` 转发。
+3. 由那台机器已有的反向代理带 TLS 转进来。新加坡机（2026-12-18）：Caddy 是 Moonwell compose 里的容器，在桥接网络上，访问不到宿主机回环。做法：
+   - 中转只在自己的网络 `relay_edge` 上（compose 已写好），不加入 `moonwell_moonwell`，免得碰到同机的 Moonwell 和 Beszel。
+   - 把 Caddy 接进 `relay_edge`：先 `docker network connect relay_edge moonwell-caddy-1`，再在 Moonwell 仓库的 compose 里给 caddy 加上这个外部网络，否则下次部署 Moonwell 会丢。
+   - Caddyfile 加一个站点（同样要提交进 Moonwell 仓库），证书照抄 Moonwell 站点的 DNS-01 写法：
+     ```
+     relay.softwind.ai {
+       tls { dns cloudflare {env.CLOUDFLARE_API_TOKEN} }
+       reverse_proxy artifact-relay:8080
+     }
+     ```
+   - Caddyfile 是单文件挂载：换了文件（sed -i、rsync）容器里看到的还是旧内容，reload 不生效，要重启 caddy（443 断几秒）。改完进容器确认内容。
+   - Cloudflare 加 `relay.softwind.ai` 的 A 记录指向这台机器，开代理（橙云）。Cloudflare 免费版等源站响应最多 100 秒，中转是边下边转发，不受影响。
 4. 先在中转机上自测：`curl -s localhost:8095/health`；再从生产服务器用令牌请求一次 `/fetch`（别把带签名的地址打印出来）。
 5. 生产 `.env` 填 `ARTIFACT_RELAY_URL`（中转的 https 根地址）和 `ARTIFACT_RELAY_TOKEN`，跑一次 Deploy。agent 启动日志会写「产物下载中转:… 走中转」。
 

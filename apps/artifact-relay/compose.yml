@@ -12,9 +12,15 @@ services:
     environment:
       RELAY_TOKEN: ${RELAY_TOKEN:?需要在 .env 提供}
       RELAY_ALLOWED_HOSTS: ${RELAY_ALLOWED_HOSTS:-.sensecoreapi-oss.cn}
-    # 只听本机回环,由这台机器已有的反向代理(带 TLS)转进来
+    # 反向代理(Caddy 容器)经独立网络 relay_edge 用 artifact-relay:8080 访问;不加入其它服务的网络,
+    # 中转按地址去抓东西,隔开才碰不到同机的其它服务。8095 只给本机自测和健康检查用
+    networks: [edge]
     ports:
       - "127.0.0.1:8095:8080"
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+networks:
+  edge:
+    name: relay_edge
