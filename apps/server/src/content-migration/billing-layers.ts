@@ -1,0 +1,14 @@
+/**
+ * 计费改造上线的内容迁移「2026-12-billing-layers」(渠道、模型、技能与计费,ADR-082 起)。
+ *
+ * 只由部署脚本的切换步骤在旧服务停掉之后运行(开发与测试环境由 db:migrate --content 运行),在调用方开的一个事务里。
+ * 上线之前各期把自己的步骤加在这里(生产上还没跑过),四期一次上线、一次迁移。现在的步骤:
+ *  第一期(ai-models.ts):渠道与模型搬到 c_ai_channels / c_ai_models,作品里的模型选择改存模型标识,删掉旧表。
+ */
+import { migrateAiModels } from "./ai-models";
+import type { MigrationTx, StepReport } from "./storyboard-rework";
+
+export async function migrateBillingLayers(tx: MigrationTx, opts: { write: boolean }): Promise<StepReport> {
+  const models = await migrateAiModels(tx, opts);
+  return { counts: models.counts, failures: models.failures, notes: models.notes };
+}

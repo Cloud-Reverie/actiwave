@@ -224,11 +224,15 @@ import {
   type RoleView,
   fillPath,
   type UpdateMeInput,
-  LlmProviderInfoSchema,
-  LlmProviderCreateSchema,
-  LlmModelInfoSchema,
-  type LlmModelCreatorInput,
-  LlmModelCreateSchema,
+  AiChannelInfoSchema,
+  AiChannelTestResultSchema,
+  AiModelInfoSchema,
+  type AiChannelCreateInput,
+  type AiChannelUpdateInput,
+  type AiChannelTestResult,
+  type AiModelCreateInput,
+  type AiModelUpdateInput,
+  type AiModelCopyInput,
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
   BudgetSnapshotSchema, BudgetReservationSchema, BudgetAdjustmentSchema,
@@ -310,10 +314,8 @@ import type {
   AssetFolder,
   AssetFolderCreateInput,
   AssetLibrary,
-  LlmProviderInfo,
-  LlmProviderCreateInput,
-  LlmModelInfo,
-  LlmModelCreateInput,
+  AiChannelInfo,
+  AiModelInfo,
   LlmRouteInfo,
   LlmRouteSetInput,
   LlmBudgetWindow,
@@ -867,21 +869,27 @@ export const api = {
     ),
 
   // ---------- LLM 管理面(ADR-019) ----------
-  adminLlmProviders: (): Promise<{ items: LlmProviderInfo[] }> =>
-    request("GET", "/api/admin/llm/providers").then((d) => z.object({ items: z.array(LlmProviderInfoSchema) }).parse(d)),
-  adminLlmCreateProvider: (input: LlmProviderCreateInput): Promise<{ id: string }> =>
-    request("POST", "/api/admin/llm/providers", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
-  adminLlmToggleProvider: (id: string, enabled: boolean): Promise<{ ok: boolean }> =>
-    request("PATCH", fillPath("/api/admin/llm/providers/{id}", { id }), { enabled }).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  adminLlmDeleteProvider: (id: string): Promise<{ ok: boolean }> =>
-    request("DELETE", fillPath("/api/admin/llm/providers/{id}", { id })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  adminLlmModels: (): Promise<{ items: LlmModelInfo[] }> =>
-    request("GET", "/api/admin/llm/models").then((d) => z.object({ items: z.array(LlmModelInfoSchema) }).parse(d)),
-  /** 文本模型给不给创作者写提示词时选(第 2B 期) */
-  adminLlmModelCreator: (id: string, input: LlmModelCreatorInput): Promise<{ ok: boolean }> =>
-    request("PATCH", `/api/admin/llm/models/${encodeURIComponent(id)}/creator`, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  adminLlmRegisterModel: (input: LlmModelCreateInput): Promise<{ id: string }> =>
-    request("POST", "/api/admin/llm/models", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
+  // ---------- 渠道与模型(ADR-082) ----------
+  adminAiChannels: (): Promise<{ items: AiChannelInfo[] }> =>
+    request("GET", "/api/admin/ai/channels").then((d) => z.object({ items: z.array(AiChannelInfoSchema) }).parse(d)),
+  adminAiCreateChannel: (input: AiChannelCreateInput): Promise<{ id: string }> =>
+    request("POST", "/api/admin/ai/channels", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
+  adminAiUpdateChannel: (id: string, input: AiChannelUpdateInput): Promise<{ ok: boolean }> =>
+    request("PATCH", fillPath("/api/admin/ai/channels/{id}", { id }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminAiTestChannel: (id: string): Promise<AiChannelTestResult> =>
+    request("POST", fillPath("/api/admin/ai/channels/{id}/test", { id })).then((d) => AiChannelTestResultSchema.parse(d)),
+  adminAiDeleteChannel: (id: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath("/api/admin/ai/channels/{id}", { id })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminAiModels: (): Promise<{ items: AiModelInfo[] }> =>
+    request("GET", "/api/admin/ai/models").then((d) => z.object({ items: z.array(AiModelInfoSchema) }).parse(d)),
+  adminAiCreateModel: (input: AiModelCreateInput): Promise<{ key: string }> =>
+    request("POST", "/api/admin/ai/models", input).then((d) => z.object({ key: z.string() }).parse(d)),
+  adminAiUpdateModel: (key: string, input: AiModelUpdateInput): Promise<{ ok: boolean }> =>
+    request("PATCH", fillPath("/api/admin/ai/models/{key}", { key }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminAiCopyModel: (key: string, input: AiModelCopyInput): Promise<{ key: string }> =>
+    request("POST", fillPath("/api/admin/ai/models/{key}/copy", { key }), input).then((d) => z.object({ key: z.string() }).parse(d)),
+  adminAiDeleteModel: (key: string): Promise<{ ok: boolean }> =>
+    request("DELETE", fillPath("/api/admin/ai/models/{key}", { key })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmRoutes: (): Promise<{ items: LlmRouteInfo[] }> =>
     request("GET", "/api/admin/llm/routes").then((d) => z.object({ items: z.array(LlmRouteInfoSchema) }).parse(d)),
   adminLlmSetRoute: (input: LlmRouteSetInput): Promise<{ ok: boolean }> =>
@@ -896,7 +904,6 @@ export const api = {
   adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
   adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
-  adminLlmModelPricing: (id: string, body: Partial<Pick<LlmModelInfo, 'pricePromptMilli' | 'priceCompletionMilli' | 'pricePerImageMilli' | 'pricePerCallMilli' | 'priceVideo6Milli' | 'priceVideo10Milli' | 'videoPricing'>>) => request('PATCH', fillPath('/api/admin/llm/models/{id}/pricing', { id }), body),
   adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
     request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
   adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>
@@ -914,7 +921,7 @@ export const api = {
   /** 生成区可选的视频模型(ADR-078):能力与单价,画选项、估价用 */
   creatorVideoModels: (): Promise<{ items: VideoModelOption[] }> =>
     request("GET", videoModelsEndpoint.path).then((d) => z.object({ items: z.array(VideoModelOptionSchema) }).parse(d)),
-  /** AI 图片节点可选的出图模型(启用中、渠道能出图、配了每张单价) */
+  /** AI 图片节点可选的出图模型(开放给创作者的,加上节点还选着的已下线模型) */
   creatorImageModels: (): Promise<{ items: ImageModelOption[] }> =>
     request("GET", imageModelsEndpoint.path).then((d) => z.object({ items: z.array(ImageModelOptionSchema) }).parse(d)),
   creatorGetAsset: (id: string, assetId: string): Promise<AssetInfo> =>

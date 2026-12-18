@@ -42,6 +42,16 @@
       "types": "./dist/content-gate.d.ts",
       "import": "./dist/content-gate.js",
       "require": "./dist/content-gate.cjs"
+    },
+    "./price": {
+      "types": "./dist/price.d.ts",
+      "import": "./dist/price.js",
+      "require": "./dist/price.cjs"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "import": "./dist/ai.js",
+      "require": "./dist/ai.cjs"
     }
   },
   "files": [
@@ -88,6 +98,12 @@
       ],
       "content-gate": [
         "./dist/content-gate.d.ts"
+      ],
+      "price": [
+        "./dist/price.d.ts"
+      ],
+      "ai": [
+        "./dist/ai.d.ts"
       ]
     }
   }

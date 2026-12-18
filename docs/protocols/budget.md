@@ -4,7 +4,7 @@
 
 ## 受理和窗口
 
-每次可能计费的外部调用对应一个 `c_generation_executions.id` 和一条 `c_budget_reservations`。受理顺序是业务资产/调用身份 → 冻结 providerId/modelId/价格版本 → 预占 → pg-boss 入队,共用同一个事务。任一步失败全部回滚;图组逐槽位受理,其中一个窗口不足整组回滚。
+每次可能计费的外部调用对应一个 `c_generation_executions.id` 和一条 `c_budget_reservations`。受理顺序是业务资产/调用身份 → 冻结渠道、模型标识与价目（`context`，ADR-082） → 预占 → pg-boss 入队,共用同一个事务。任一步失败全部回滚;图组逐槽位受理,其中一个窗口不足整组回滚。
 
 所有金额决策先锁 `c_budget_control/global`。平台金额本身就是共享争用点,本轮用同库短事务串行化金额检查,避免进程内锁或缓存造成超受理。受理读取启用预算配置并持有共享锁,没有 60 秒缓存。每周期平台规则独立检查,个人规则取 user 覆盖 tier;会员档位接缝仍为 creator/free 角色映射。
 

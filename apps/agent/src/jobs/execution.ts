@@ -1,11 +1,12 @@
 /** 生成执行协议:一次计费调用一个 execution,所有回写受租约保护。 */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes } from '@actiwave/db';
+import { cAiChannels, cAiModels, cAssets, cLlmRoutes } from '@actiwave/db';
+import { recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import type { ActiwaveDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
   latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
-import { reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
+import { freezeModel, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
 import { decryptSecret } from '@actiwave/llm';
 import { createImageGenerator, createSpeechGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest, parseVoiceRef,
   VideoSubmitRejectedError } from '@actiwave/generation';
@@ -45,46 +46,55 @@ export interface ExecutionDeps {
   videoFactory?: typeof createVideoGenerator;
 }
 
-async function freezeContext(run: GenerationExecution, kind: GenerationKind, deps: ExecutionDeps) {
-  let row: { model: typeof cLlmModels.$inferSelect; provider: typeof cLlmProviders.$inferSelect } | undefined;
-  if (run.context && run.providerId) {
-    const [provider] = await deps.db.select().from(cLlmProviders).where(eq(cLlmProviders.id, run.providerId));
-    if (!provider) throw new Error('原提交渠道不存在,请核对任务');
-    if (!run.vendorTaskId && !run.result && !provider.enabled) throw new Error('渠道已禁用,未提交生成');
-    return { run, apiKey: decryptSecret(provider.apiKeyEnc, deps.appSecret) };
+/**
+ * 旧任务(执行表之前就提交到渠道的)没有冻结的上下文:只按上游模型名唯一匹配回填,不拿当前路由猜历史渠道;
+ * mock 渠道的任务例外(测试、本地),用 skill 的默认模型。
+ */
+async function legacyFreeze(run: GenerationExecution, kind: GenerationKind, deps: ExecutionDeps): Promise<GenerationExecution> {
+  if (run.context || !run.vendorTaskId) return run;
+  const pick = { model: cAiModels, channel: cAiChannels };
+  const candidates = typeof run.input.model === 'string'
+    ? await deps.db.select(pick).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+      .where(and(eq(cAiModels.upstream, run.input.model), eq(cAiModels.modality, kind)))
+    : [];
+  let row = candidates.length === 1 ? candidates[0] : undefined;
+  if (!row && run.vendorTaskId.startsWith('mock-')) {
+    const [route] = await deps.db.select(pick).from(cLlmRoutes)
+      .innerJoin(cAiModels, eq(cAiModels.key, cLlmRoutes.modelKey)).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+      .where(and(eq(cLlmRoutes.skill, String(run.input.skill)), eq(cAiModels.modality, kind)));
+    if (route?.channel.protocol === 'mock') row = route;
   }
-  // 创作者在生成区选了模型(ADR-078)就用它,否则按 skill 路由
-  const chosen = typeof run.input.modelId === 'string' && run.input.modelId ? run.input.modelId : undefined;
-  const route = () => chosen
-    ? deps.db.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmModels)
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmModels.id, chosen), eq(cLlmModels.modality, kind), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true))).limit(1)
-    : deps.db.select({ model: cLlmModels, provider: cLlmProviders }).from(cLlmRoutes)
-      .innerJoin(cLlmModels, eq(cLlmRoutes.modelId, cLlmModels.id))
-      .innerJoin(cLlmProviders, eq(cLlmModels.providerId, cLlmProviders.id))
-      .where(and(eq(cLlmRoutes.skill, String(run.input.skill)), eq(cLlmModels.modality, kind),
-        eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true))).limit(1);
-  if (run.vendorTaskId) {
-    // 旧任务缺上下文时只允许唯一模型身份回填,不能拿当前路由猜历史渠道。
-    const candidates = typeof run.input.model === 'string' ? await deps.db.select({ model: cLlmModels, provider: cLlmProviders })
-      .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-      .where(and(eq(cLlmModels.model, run.input.model), eq(cLlmModels.modality, kind))) : [];
-    if (candidates.length === 1) row = candidates[0];
-    else {
-      const [mock] = await route();
-      if (run.vendorTaskId.startsWith('mock-') && mock?.provider.type === 'mock') row = mock;
-      else throw new Error('历史渠道身份缺失或不唯一,需核对原 provider/model 后续查');
-    }
-  } else [row] = await route();
-  if (!row) throw new Error(`skill "${run.input.skill}" 未配置${kind === 'video' ? '视频' : kind === 'audio' ? '语音' : '图片'}模型路由(admin /admin/llm)`);
-  const prices = { pricePerImageMilli: row.model.pricePerImageMilli, pricePerCallMilli: row.model.pricePerCallMilli,
-    ...(kind === 'audio' ? { pricePromptMilli: row.model.pricePromptMilli } : {}),
-    ...(kind === 'video' && row.model.videoPricing ? { videoPricing: row.model.videoPricing } : {}) };
-  const context = { providerType: row.provider.type, baseUrl: row.provider.baseUrl, model: row.model.model, ...prices,
-    priceVersion: createHash('sha256').update(JSON.stringify({ modelId: row.model.id, ...prices })).digest('hex') };
-  const frozen = await updateExecution(deps.db, run.id, run.leaseToken!, { providerId: row.provider.id, modelId: row.model.id, context });
+  if (!row) throw new Error('历史渠道身份缺失或不唯一,需核对原渠道和模型后续查');
+  const frozen = await updateExecution(deps.db, run.id, run.leaseToken!, { channelId: row.channel.id, modelKey: row.model.key, context: freezeModel(row.model, row.channel) });
   if (!frozen) throw new Error('执行租约已失效');
-  return { run: frozen, apiKey: decryptSecret(row.provider.apiKeyEnc, deps.appSecret) };
+  return frozen;
+}
+
+/**
+ * 取这次调用的渠道密钥(ADR-082)。渠道和模型在受理时已经冻结在执行记录上(reserveGeneration);
+ * 密钥和接口地址按渠道当前的读,后台就地换密钥、改地址后,在途的视频任务也用新的续查。
+ */
+async function channelOf(run: GenerationExecution, deps: ExecutionDeps) {
+  if (!run.context || !run.channelId) throw new Error('调用缺少受理时冻结的渠道和模型,需核对任务');
+  const [channel] = await deps.db.select().from(cAiChannels).where(eq(cAiChannels.id, run.channelId));
+  if (!channel) throw new Error('原提交渠道不存在,请核对任务');
+  if (!run.vendorTaskId && !run.result && !channel.enabled) throw new Error('渠道已停用,未提交生成');
+  return { apiKey: decryptSecret(channel.apiKeyEnc, deps.appSecret), baseUrl: channel.baseUrl };
+}
+
+/** 渠道健康(ADR-082):渠道答上来记一次成功,连不上、超时、429、5xx 记一次失败;记不上不影响任务 */
+function channelHealth(deps: ExecutionDeps, channelId: string, signal: AbortSignal) {
+  return async <T>(call: () => Promise<T>): Promise<T> => {
+    let out: T;
+    try {
+      out = await call();
+    } catch (error) {
+      if (!signal.aborted) void recordChannelFailure(deps.db, channelId, error).catch(e => log.warn('渠道健康记录失败', { channelId, error: String(e) }));
+      throw error;
+    }
+    void recordChannelSuccess(deps.db, channelId).catch(e => log.warn('渠道健康记录失败', { channelId, error: String(e) }));
+    return out;
+  };
 }
 
 class ExpiredArtifactError extends Error {}
@@ -150,10 +160,11 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, asset.id)).for('update');
       return reserveGeneration(tx, run, asset.kind as GenerationKind);
     });
-    const frozen = await freezeContext(run, asset.kind as GenerationKind, deps);
-    run = frozen.run;
+    run = await legacyFreeze(run, asset.kind as GenerationKind, deps);
+    const channel = await channelOf(run, deps);
     const context = run.context!;
-    const cfg = { apiKey: frozen.apiKey, baseUrl: context.baseUrl, model: context.model };
+    const cfg = { apiKey: channel.apiKey, baseUrl: channel.baseUrl, model: context.upstream };
+    const tracked = channelHealth(deps, run.channelId!, abort.signal);
     const input = run.input;
     if (run.vendorTaskId) {
       phase = 'submitted';
@@ -163,8 +174,9 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
         await updateExecution(deps.db, run.id, token, { status: 'failed', error: '视频生成超时,可点重试继续等待原渠道任务', leaseExpiresAt: null });
         return;
       }
-      const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
-      const status = await generator.query(run.vendorTaskId);
+      const generator = (deps.videoFactory ?? createVideoGenerator)(context.protocol, cfg);
+      const vendorTaskId = run.vendorTaskId;
+      const status = await tracked(() => generator.query(vendorTaskId));
       if (status.status === 'processing') {
         const poll = randomUUID();
         const updated = await updateExecution(deps.db, run.id, token, { leaseExpiresAt: null, error: null,
@@ -190,13 +202,13 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       // 对白配音(ADR-058):同步合成,字节转 data URL 走同一条转存路径;计费字符与产物同一次写入,触发结算
       const text = strOf(input.text), voice = parseVoiceRef(strOf(input.voice));
       if (!text || !voice) throw new Error('配音任务缺少台词或音色');
-      const generator = (deps.speechFactory ?? createSpeechGenerator)(context.providerType, cfg);
+      const generator = (deps.speechFactory ?? createSpeechGenerator)(context.protocol, cfg);
       const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
         textSha256: createHash('sha256').update(text).digest('hex'), textChars: [...text].length, voice: voice.voiceId,
       } } });
       if (!calling) return;
       phase = 'calling';
-      const out = await generator.synthesize({ text, voiceId: voice.voiceId, signal: abort.signal });
+      const out = await tracked(() => generator.synthesize({ text, voiceId: voice.voiceId, signal: abort.signal }));
       const paid = await updateExecution(deps.db, run.id, token, {
         status: 'materializing',
         input: { ...calling.input, appliedRequest: { ...(calling.input.appliedRequest as object), characters: out.characters, durationMs: out.durationMs } },
@@ -210,11 +222,11 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
     const prompt = typeof input.prompt === 'string' ? input.prompt : '';
     if (!prompt) throw new Error('执行记录缺少 prompt');
     if (asset.kind === 'image') {
-      const generator = (deps.imageFactory ?? createImageGenerator)(context.providerType, cfg);
+      const generator = (deps.imageFactory ?? createImageGenerator)(context.protocol, cfg);
       const ref = typeof input.referenceAssetId === 'string' ? await loadImageDataUrl(deps.db, deps.storage, asset.projectId, input.referenceAssetId, strOf(input.referenceVariant)) : undefined;
       if (input.referenceAssetId && !ref) throw new Error('人物参考图资产不可用');
       const degraded = degradeImageRequest({ prompt, width: input.width as number | undefined, height: input.height as number | undefined,
-        subjectRefDataUrl: ref ?? undefined, signal: abort.signal }, generator.capabilities(), { model: context.model });
+        subjectRefDataUrl: ref ?? undefined, signal: abort.signal }, generator.capabilities(), { model: context.upstream });
       if (degraded.fatal) throw new Error(degraded.fatal);
       const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
         promptSha256: createHash('sha256').update(degraded.request.prompt).digest('hex'),
@@ -223,14 +235,14 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       } } });
       if (!calling) return;
       phase = 'calling';
-      const output = await generator.generate(degraded.request);
+      const output = await tracked(() => generator.generate(degraded.request));
       if (!output.images[0]?.url) throw new Error('渠道响应未包含图片,调用结果需核对');
       const paid = await updateExecution(deps.db, run.id, token, { status: 'materializing', result: { url: output.images[0].url } });
       if (!paid) return;
       phase = 'materializing'; run = paid;
       await materialize(run, asset, deps, abort.signal);
     } else {
-      const generator = (deps.videoFactory ?? createVideoGenerator)(context.providerType, cfg);
+      const generator = (deps.videoFactory ?? createVideoGenerator)(context.protocol, cfg);
       const caps = generator.capabilities();
       // 素材图:多数渠道收 data URL;AICloud 只收公网 https 直链(ADR-078)
       const image = async (id: unknown, variant?: unknown) => typeof id !== 'string' ? undefined
@@ -248,7 +260,7 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
         resolution: strOf(input.resolution), ratio: strOf(input.ratio),
         generateAudio: typeof input.generateAudio === 'boolean' ? input.generateAudio : undefined,
         firstFrameImage: first ?? undefined, lastFrameImage: last ?? undefined, refImages: refs.length ? (refs as string[]) : undefined,
-        signal: abort.signal }, caps, { model: context.model });
+        signal: abort.signal }, caps, { model: context.upstream });
       if (degraded.fatal) throw new Error(degraded.fatal);
       const calling = await updateExecution(deps.db, run.id, token, { status: 'calling', input: { ...input, appliedRequest: {
         promptSha256: createHash('sha256').update(degraded.request.prompt).digest('hex'),
@@ -262,7 +274,7 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       phase = 'calling';
       let taskId: string;
       try {
-        ({ taskId } = await generator.submit(degraded.request));
+        ({ taskId } = await tracked(() => generator.submit(degraded.request)));
       } catch (error) {
         // 渠道明确拒绝(4xx、业务错误码):确定没受理、没扣费,直接失败并释放预占,不进人工核对
         if (error instanceof VideoSubmitRejectedError) {

@@ -18,7 +18,7 @@ import {
 } from "@actiwave/canvas-model";
 import { ModelCards, ResolutionChips } from "@/components/gen-model-picker";
 
-type BeatGen = { modelId: string; resolution?: string } | undefined;
+type BeatGen = { modelKey: string; resolution?: string } | undefined;
 
 export interface GenSettingsAsideProps {
   settings: BeatGenSettings;
@@ -41,6 +41,7 @@ const PORT_LABEL = { first: "首帧", last: "尾帧", refs: "参考图" } as con
 /** 摘要:「默认 · Seedance 2.5 · 720p · 4 秒 · 约 ¥4.23」,改过的拍开头写「本拍单独」 */
 export function genSummaryText(s: BeatGenSettings): string {
   if (!s.model) return "后台还没有可用的视频模型";
+  if (s.blocked) return `${s.overridden ? "本拍单独" : "默认"} · ${s.model.label}（已下线）· 请换一个模型`;
   return [s.overridden ? "本拍单独" : "默认", s.model.label, s.resolution, `${s.durationSec} 秒`, s.costMilli !== undefined ? `约 ${formatYuan(s.costMilli)}` : undefined]
     .filter(Boolean)
     .join(" · ");
@@ -95,9 +96,10 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
   }, [open]);
 
   const model = s.model;
-  const pickModel = (modelId: string) => props.onSet(nextBeatGen(props.models, props.work, { modelId }));
-  const pickRes = (resolution: string) => model && props.onSet(nextBeatGen(props.models, props.work, { modelId: model.id, resolution }));
-  const current: BeatGen = s.overridden && model ? { modelId: model.id, ...(s.resolution ? { resolution: s.resolution } : {}) } : undefined;
+  const pickModel = (modelKey: string) => props.onSet(nextBeatGen(props.models, props.work, { modelKey }));
+  const pickRes = (resolution: string) => model && props.onSet(nextBeatGen(props.models, props.work, { modelKey: model.key, resolution }));
+  // 已下线的模型不能带到别的拍上
+  const current: BeatGen = s.overridden && model && !s.blocked ? { modelKey: model.key, ...(s.resolution ? { resolution: s.resolution } : {}) } : undefined;
   const warnings = capabilityWarnings(s, props.ports, props.promptChars);
   const note = durationNote(s);
   const locked = Boolean(props.locked);
@@ -116,7 +118,7 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
       <button
         ref={trigger}
         type="button"
-        className={`shc-gen-summary${s.overridden ? " own" : ""}${warnings.length > 0 || s.notices.length > 0 ? " warn" : ""}`}
+        className={`shc-gen-summary${s.overridden ? " own" : ""}${warnings.length > 0 || s.notices.length > 0 || s.blocked ? " warn" : ""}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="本拍生成设置"
@@ -135,6 +137,7 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
               恢复作品默认
             </button>
           </header>
+          {s.blocked && <p className="shc-gen-warn">{s.blocked}</p>}
           {s.notices.map((n) => (
             <p key={n} className="shc-gen-warn">
               {n}
@@ -149,13 +152,13 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
                 <ModelCards
                   name="shc-gen-model"
                   models={props.models}
-                  selected={model.id}
-                  tag={s.workModel ? { id: s.workModel.id, text: "作品默认" } : undefined}
+                  selected={model.key}
+                  tag={s.workModel ? { key: s.workModel.key, text: "作品默认" } : undefined}
                   disabled={locked}
                   onPick={pickModel}
                 />
               </section>
-              {model.capabilities.resolutions.length > 0 && (
+              {!s.blocked && model.capabilities.resolutions.length > 0 && (
                 <section className="shc-gen-sec">
                   <h5>分辨率</h5>
                   <ResolutionChips name="shc-gen-res" model={model} selected={s.resolution} disabled={locked} onPick={pickRes} />
@@ -175,7 +178,7 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
               ))}
               <p className="shc-gen-total">
                 <strong>本次{s.costMilli !== undefined ? `约 ${formatYuan(s.costMilli)}` : "费用算不出来（这一档没配价格）"}</strong>
-                <small>{pricingNote(model.pricing)}</small>
+                <small>{pricingNote(model.cost)}</small>
               </p>
             </>
           )}

@@ -351,6 +351,13 @@
       "when": 1797581136812,
       "tag": "0049_image_models_creator",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797618585165,
+      "tag": "0050_ai_channels_models",
+      "breakpoints": true
     }
   ]
 }

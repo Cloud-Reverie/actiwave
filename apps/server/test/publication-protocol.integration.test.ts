@@ -105,7 +105,7 @@ it('画布板已连线的部分随源快照进入改编:首帧口上的图当缩
   {id:'node_ai',kind:'imageAi',owner:{beatId:'beat_original',when:'start'},picked:{assetId:pending!.id},refs:[{node:'node_file'}],refsRemoved:[entity],
    prompt:{src:'ai',text:`@${entity} 站在雾里`,sourceHash:{beat:'h1',style:'h2',entities:'h3'},writtenAt:'2026-12-17T00:00:00Z'}},
   {id:'node_draft',kind:'image',asset:{assetId:draft},at:{x:10,y:20}},
- ],beats:[{beatId:'beat_original',first:{node:'node_file'},refs:[{node:'node_ai'},{entity}],gen:{modelId:'some-model'}}]};
+ ],beats:[{beatId:'beat_original',first:{node:'node_file'},refs:[{node:'node_ai'},{entity}],gen:{modelKey:'some-model'}}]};
  await db.update(cShots).set({board}).where(and(eq(cShots.projectId,id),eq(cShots.slug,shot)));
  // 画布板上的素材(接没接线都算)不能删
  const blocked=await request('DELETE',`/assets/${draft}`);expect(blocked.statusCode).toBe(409);expect(blocked.json().message).toContain('分镜「结局」的画布板');
@@ -116,7 +116,7 @@ it('画布板已连线的部分随源快照进入改编:首帧口上的图当缩
  const snapShot=v1!.sourceSnapshot!.shots.find(s=>s.slug===shot)!;
  expect((snapShot.board as any).nodes.map((n:any)=>n.id)).toEqual(['node_file','node_ai']);
  expect((snapShot.board as any).nodes[1].picked).toBeUndefined();
- expect((snapShot.board as any).beats[0].gen).toEqual({modelId:'some-model'});
+ expect((snapShot.board as any).beats[0].gen).toEqual({modelKey:'some-model'});
  expect(v1!.sourceSnapshot!.assets.map(a=>a.id)).toEqual(expect.arrayContaining([frame]));
  expect(v1!.sourceSnapshot!.assets.map(a=>a.id)).not.toContain(draft);
  expect(v1!.sourceSnapshot!.assets.map(a=>a.id)).not.toContain(pending!.id);

@@ -36,6 +36,8 @@ export interface StepReport {
   counts: Record<string, number>;
   /** 读不过、转不了的条目(有一条就整体失败) */
   failures: string[];
+  /** 给人过目的明细(比如搬过去的模型和它们的标识),只读试转和正式迁移都输出 */
+  notes?: string[];
 }
 
 export const SNAPSHOT_FORMAT_VERSION = 2;

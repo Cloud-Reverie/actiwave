@@ -6,76 +6,149 @@
 import { z } from "zod";
 import { BudgetSnapshotSchema } from "./budget";
 import { defineEndpoint } from "./common";
-import { VideoPricingSchema } from "./video-pricing";
+import { CurrencySchema, PriceTableSchema } from "./price-table";
 
 // ---------- schema ----------
 
-export const LlmProviderInfoSchema = z.object({
+/** 渠道协议(@actiwave/llm createChatProvider、@actiwave/generation 工厂支持的取值;aicloud 接了文本、视频(ADR-078)和 MiniMax-H3-Image 出图) */
+export const AI_PROTOCOLS = ["minimax", "anthropic", "aicloud", "mock"] as const;
+export type AiProtocol = (typeof AI_PROTOCOLS)[number];
+
+/** 渠道(ADR-082):密钥只写不读,只有掩码 */
+export const AiChannelInfoSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
-  type: z.string(),
+  vendor: z.string(),
+  protocol: z.string(),
   baseUrl: z.string(),
-  enabled: z.boolean(),
   apiKeyMasked: z.string(),
+  keyUpdatedAt: z.string(),
+  currency: CurrencySchema,
+  enabled: z.boolean(),
+  /** 连续失败次数 */
+  failStreak: z.number().int(),
+  /** 冷却到何时(没在冷却为 null) */
+  cooldownUntil: z.string().nullable(),
+  lastError: z.string().nullable(),
+  lastErrorAt: z.string().nullable(),
+  /** 绑定的模型个数(有模型时协议不能改、渠道不能删) */
+  modelCount: z.number().int(),
+  /** 有过调用记录(有就不能删、币种不能改) */
+  used: z.boolean(),
   createdAt: z.string(),
 });
-export type LlmProviderInfo = z.infer<typeof LlmProviderInfoSchema>;
+export type AiChannelInfo = z.infer<typeof AiChannelInfoSchema>;
 
-/** 渠道类型(@actiwave/llm createChatProvider、@actiwave/generation 工厂支持的取值;aicloud 接了文本、视频(ADR-078)和 MiniMax-H3-Image 出图) */
-export const LLM_PROVIDER_TYPES = ["minimax", "anthropic", "aicloud", "mock"] as const;
-
-export const LlmProviderCreateSchema = z.object({
-  name: z.string().min(1).max(50),
-  type: z.enum(LLM_PROVIDER_TYPES),
-  baseUrl: z.string().min(1),
-  apiKey: z.string().min(1).max(200),
-});
-export type LlmProviderCreateInput = z.infer<typeof LlmProviderCreateSchema>;
-
-export const LlmModelInfoSchema = z.object({
-  id: z.string().uuid(),
-  providerId: z.string().uuid(),
-  providerName: z.string(),
-  model: z.string(),
-  modality: z.enum(["chat", "image", "audio", "video", "embedding"]),
-  pricePromptMilli: z.number().int().nullable(),
-  priceCompletionMilli: z.number().int().nullable(),
-  pricePerImageMilli: z.number().int().nullable(),
-  /** 通用按次价(ADR-041:视频/音频等;图片仍用 pricePerImageMilli) */
-  pricePerCallMilli: z.number().int().nullable(),
-  priceVideo6Milli: z.number().int().nullable(),
-  priceVideo10Milli: z.number().int().nullable(),
-  /** 视频按分辨率计价(配了就优先于 6/10 秒两档价) */
-  videoPricing: VideoPricingSchema.nullable(),
-  /** 视频模型能力表里的分辨率档(按档配价用;认不出的模型与非视频模型为空) */
-  videoResolutions: z.array(z.string()),
-  /** 创作者写提示词时可选(只对文本模型,分镜改版第 2B 期) */
-  creatorSelectable: z.boolean(),
-  /** 创作者选模型时看到的一句特点 */
-  creatorNote: z.string().nullable(),
-  enabled: z.boolean(),
-});
-export type LlmModelInfo = z.infer<typeof LlmModelInfoSchema>;
-
-/** 文本模型给不给创作者写提示词时选,以及选的时候看到的一句特点 */
-export const LlmModelCreatorSchema = z
+export const AiChannelCreateSchema = z
   .object({
-    creatorSelectable: z.boolean(),
-    creatorNote: z.string().trim().max(60).nullable(),
+    name: z.string().trim().min(1).max(50),
+    vendor: z.string().trim().max(50).default(""),
+    protocol: z.enum(AI_PROTOCOLS),
+    baseUrl: z.string().trim().min(1).max(500),
+    apiKey: z.string().min(1).max(500),
+    currency: CurrencySchema.default("CNY"),
   })
   .strict();
-export type LlmModelCreatorInput = z.infer<typeof LlmModelCreatorSchema>;
+export type AiChannelCreateInput = z.input<typeof AiChannelCreateSchema>;
 
-export const LlmModelCreateSchema = z.object({
-  providerId: z.string().uuid(),
-  model: z.string().min(1).max(100),
-  modality: z.enum(["chat", "image", "audio", "video", "embedding"]).default("chat"),
+/** 就地改渠道:只带要改的项;apiKey 是换新密钥(只写) */
+export const AiChannelUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(50).optional(),
+    vendor: z.string().trim().max(50).optional(),
+    protocol: z.enum(AI_PROTOCOLS).optional(),
+    baseUrl: z.string().trim().min(1).max(500).optional(),
+    apiKey: z.string().min(1).max(500).optional(),
+    currency: CurrencySchema.optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, "至少改一项");
+export type AiChannelUpdateInput = z.infer<typeof AiChannelUpdateSchema>;
+
+/** 测试连通的结果:chat = 用渠道上的文本模型发了一条极短的请求;probe = 只调了查询接口(不产生费用) */
+export const AiChannelTestResultSchema = z.object({
+  ok: z.boolean(),
+  kind: z.enum(["chat", "probe"]),
+  latencyMs: z.number().int(),
+  message: z.string(),
 });
-export type LlmModelCreateInput = z.infer<typeof LlmModelCreateSchema>;
+export type AiChannelTestResult = z.infer<typeof AiChannelTestResultSchema>;
+
+export const AI_MODEL_SCOPES = ["creator", "internal", "offline"] as const;
+export const AiModelScopeSchema = z.enum(AI_MODEL_SCOPES);
+export type AiModelScope = z.infer<typeof AiModelScopeSchema>;
+export const AiModalitySchema = z.enum(["chat", "image", "audio", "video", "embedding"]);
+export type AiModality = z.infer<typeof AiModalitySchema>;
+
+/** 模型(ADR-082):绑定一个渠道,标识创建后不能改 */
+export const AiModelInfoSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  modality: AiModalitySchema,
+  channelId: z.string().uuid(),
+  channelName: z.string(),
+  protocol: z.string(),
+  upstream: z.string(),
+  /** 成本价目(渠道币种的微元) */
+  cost: PriceTableSchema,
+  costVersion: z.string(),
+  currency: CurrencySchema,
+  scope: AiModelScopeSchema,
+  note: z.string().nullable(),
+  sort: z.number().int(),
+  /** 能用来受理新调用:没下线、渠道启用、渠道没在冷却 */
+  usable: z.boolean(),
+  /** 能力表里的分档(视频的分辨率、按条计价的时长),配价时用;认不出的模型为空 */
+  tiers: z.object({ resolutions: z.array(z.string()), durations: z.array(z.number().int()) }),
+  /** 能力表认不认识这个模型(视频、图片认不出的不能开放给创作者) */
+  known: z.boolean(),
+  /** 用这个模型做默认的技能(路由) */
+  skills: z.array(z.string()),
+  /** 有过调用记录(有就不能删) */
+  used: z.boolean(),
+  createdAt: z.string(),
+});
+export type AiModelInfo = z.infer<typeof AiModelInfoSchema>;
+
+export const AiModelKeySchema = z.string().max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "标识只能用小写字母、数字和连字符,如 minimax-h3-jdo");
+
+export const AiModelCreateSchema = z
+  .object({
+    key: AiModelKeySchema,
+    name: z.string().trim().min(1).max(60),
+    modality: AiModalitySchema,
+    channelId: z.string().uuid(),
+    upstream: z.string().trim().min(1).max(200),
+    cost: PriceTableSchema,
+    scope: AiModelScopeSchema.default("internal"),
+    note: z.string().trim().max(60).nullable().optional(),
+  })
+  .strict();
+export type AiModelCreateInput = z.input<typeof AiModelCreateSchema>;
+
+/** 改模型:标识、渠道、上游模型名、模态不能改(要换渠道用「复制到其他渠道」) */
+export const AiModelUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    cost: PriceTableSchema.optional(),
+    scope: AiModelScopeSchema.optional(),
+    note: z.string().trim().max(60).nullable().optional(),
+    sort: z.number().int().min(0).max(100_000).optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, "至少改一项");
+export type AiModelUpdateInput = z.infer<typeof AiModelUpdateSchema>;
+
+/** 复制到其他渠道:同一个上游模型、同样的成本价和说明,在另一个渠道上登记成新模型(开放范围从「仅限技能内部」开始) */
+export const AiModelCopySchema = z
+  .object({ channelId: z.string().uuid(), key: AiModelKeySchema, name: z.string().trim().min(1).max(60) })
+  .strict();
+export type AiModelCopyInput = z.infer<typeof AiModelCopySchema>;
 
 export const LlmRouteSetSchema = z.object({
   skill: z.string().min(1).max(100),
-  modelId: z.string().uuid(),
+  modelKey: AiModelKeySchema,
   maxTokens: z.number().int().min(16).max(32000).optional(),
   temperature: z.number().min(0).max(2).optional(),
 });
@@ -83,7 +156,8 @@ export type LlmRouteSetInput = z.infer<typeof LlmRouteSetSchema>;
 
 export const LlmRouteInfoSchema = z.object({
   skill: z.string(),
-  modelId: z.string().uuid(),
+  modelKey: z.string(),
+  /** 模型的显示名 */
   model: z.string(),
 });
 export type LlmRouteInfo = z.infer<typeof LlmRouteInfoSchema>;
@@ -207,76 +281,112 @@ const adminTag = "管理端";
 export const llmEndpoints = [
   defineEndpoint({
     method: "GET",
-    path: "/api/admin/llm/providers",
-    summary: "LLM 渠道列表(密钥掩码,永不回传明文)",
+    path: "/api/admin/ai/channels",
+    summary: "渠道列表(密钥掩码,永不回传明文;带健康状态)",
     tag: adminTag,
     auth: true,
-    response: z.object({ items: z.array(LlmProviderInfoSchema) }),
+    response: z.object({ items: z.array(AiChannelInfoSchema) }),
     successStatus: 200,
   }),
   defineEndpoint({
     method: "POST",
-    path: "/api/admin/llm/providers",
-    summary: "新建 LLM 渠道(key 加密落库)",
+    path: "/api/admin/ai/channels",
+    summary: "新建渠道(密钥加密落库)",
     tag: adminTag,
     auth: true,
-    body: LlmProviderCreateSchema,
+    body: AiChannelCreateSchema,
     response: z.object({ id: z.string().uuid() }),
     successStatus: 201,
+    extraErrors: { 409: "渠道名称重复" },
   }),
   defineEndpoint({
     method: "PATCH",
-    path: "/api/admin/llm/providers/{id}",
-    summary: "渠道启停",
+    path: "/api/admin/ai/channels/{id}",
+    summary: "就地改渠道(名称、供应商、地址、换密钥、币种、启停);换密钥立即生效,在途任务用新密钥续查",
     tag: adminTag,
     auth: true,
     params: { id: z.uuid() },
-    body: z.object({ enabled: z.boolean() }),
+    body: AiChannelUpdateSchema,
     response: z.object({ ok: z.boolean() }),
+    successStatus: 200,
+    extraErrors: { 400: "绑定了模型时不能改协议;有调用记录后不能改币种", 404: "渠道不存在", 409: "渠道名称重复" },
+  }),
+  defineEndpoint({
+    method: "POST",
+    path: "/api/admin/ai/channels/{id}/test",
+    summary: "测试连通:有文本模型发一条极短请求,否则只调查询接口(不产生费用)",
+    tag: adminTag,
+    auth: true,
+    params: { id: z.uuid() },
+    response: AiChannelTestResultSchema,
     successStatus: 200,
     extraErrors: { 404: "渠道不存在" },
   }),
   defineEndpoint({
     method: "DELETE",
-    path: "/api/admin/llm/providers/{id}",
-    summary: "删除渠道(级联删模型)",
+    path: "/api/admin/ai/channels/{id}",
+    summary: "删除渠道(只有没绑定模型、没有调用记录的能删;否则停用)",
     tag: adminTag,
     auth: true,
     params: { id: z.uuid() },
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
-    extraErrors: { 404: "渠道不存在" },
+    extraErrors: { 400: "绑定了模型或有调用记录", 404: "渠道不存在" },
   }),
   defineEndpoint({
     method: "GET",
-    path: "/api/admin/llm/models",
-    summary: "模型注册列表(含单价,计量计费基础数据)",
+    path: "/api/admin/ai/models",
+    summary: "模型列表(含成本价、开放范围、能用的技能)",
     tag: adminTag,
     auth: true,
-    response: z.object({ items: z.array(LlmModelInfoSchema) }),
+    response: z.object({ items: z.array(AiModelInfoSchema) }),
     successStatus: 200,
   }),
   defineEndpoint({
     method: "POST",
-    path: "/api/admin/llm/models",
-    summary: "注册模型(挂渠道下)",
+    path: "/api/admin/ai/models",
+    summary: "新增模型(绑定一个渠道,标识创建后不能改)",
     tag: adminTag,
     auth: true,
-    body: LlmModelCreateSchema,
-    response: z.object({ id: z.string().uuid() }),
+    body: AiModelCreateSchema,
+    response: z.object({ key: z.string() }),
     successStatus: 201,
+    extraErrors: { 400: "价目不合规或能力表不认识却要开放给创作者", 409: "标识已存在,或这个渠道上已经有这个上游模型" },
   }),
   defineEndpoint({
     method: "PATCH",
-    path: "/api/admin/llm/models/{id}/creator",
-    summary: "文本模型给不给创作者写提示词时选(分镜改版第 2B 期)",
+    path: "/api/admin/ai/models/{key}",
+    summary: "改模型的显示名、成本价、开放范围、说明、排序(价格对之后受理的调用生效)",
     tag: adminTag,
     auth: true,
-    params: { id: z.uuid() },
-    body: LlmModelCreatorSchema,
+    params: { key: z.string() },
+    body: AiModelUpdateSchema,
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
-    extraErrors: { 400: "不是文本模型", 404: "模型不存在" },
+    extraErrors: { 400: "价目不合规或能力表不认识却要开放给创作者", 404: "模型不存在" },
+  }),
+  defineEndpoint({
+    method: "POST",
+    path: "/api/admin/ai/models/{key}/copy",
+    summary: "复制到其他渠道(同一个上游模型登记成另一个模型)",
+    tag: adminTag,
+    auth: true,
+    params: { key: z.string() },
+    body: AiModelCopySchema,
+    response: z.object({ key: z.string() }),
+    successStatus: 201,
+    extraErrors: { 400: "目标渠道协议不同", 404: "模型或渠道不存在", 409: "标识已存在,或目标渠道上已经有这个上游模型" },
+  }),
+  defineEndpoint({
+    method: "DELETE",
+    path: "/api/admin/ai/models/{key}",
+    summary: "删除模型(只有从没用过、没有技能指向它的能删;否则下线)",
+    tag: adminTag,
+    auth: true,
+    params: { key: z.string() },
+    response: z.object({ ok: z.boolean() }),
+    successStatus: 200,
+    extraErrors: { 400: "有调用记录或有技能指向它", 404: "模型不存在" },
   }),
   defineEndpoint({
     method: "GET",

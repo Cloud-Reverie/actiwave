@@ -5,10 +5,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import { cGenerationExecutions, cBudgetReservations, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
 import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle, type GenerationKind } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
+import { recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
 import { db } from '../../infra/db/client';
+import { log } from '../../common/log';
 export { windowStart } from '@actiwave/db/budget';
-export interface MeteredRoute { provider: LLMProvider; providerId: string; modelId: string; context: GenerationContext }
+/** 一次文本调用要用的模型:适配器实例、渠道 id、模型标识和冻结的上下文(ADR-082) */
+export interface MeteredRoute { provider: LLMProvider; channelId: string; modelKey: string; context: GenerationContext }
 export interface CallOwner { userId?: string; projectId?: string; skill: string }
 
 @Injectable()
@@ -44,7 +47,7 @@ export class QuotaService {
     const inputBytes = req.messages.reduce((n, m) => n + contentBytes(m.content) + 256, 0);
     try {
       return await db.transaction(async tx => {
-        const [op] = await tx.insert(cGenerationExecutions).values({ projectId: owner.projectId ?? '', status: 'running', providerId: route.providerId, modelId: route.modelId,
+        const [op] = await tx.insert(cGenerationExecutions).values({ projectId: owner.projectId ?? '', status: 'running', channelId: route.channelId, modelKey: route.modelKey,
           context: route.context, input: { skill: owner.skill, inputBytes, maxTokens: req.maxTokens,
             promptSha256: createHash('sha256').update(JSON.stringify(req.messages)).digest('hex') },
           leaseExpiresAt: new Date(Date.now() + 180_000), nextDispatchAt: new Date(Date.now() + 180_000) }).returning();
@@ -87,21 +90,30 @@ export class QuotaService {
       await tx.update(cGenerationExecutions).set({ status: 'needs_reconciliation', leaseExpiresAt: null, updatedAt: new Date() })
         .where(eq(cGenerationExecutions.id, id));
     });
+    // 渠道健康(ADR-082):渠道答上来记一次成功,连不上、429、5xx 记一次失败;记不上不影响这次调用
+    const healthy = () => { void recordChannelSuccess(db, route.channelId).catch(e => log.warn(`渠道健康记录失败: ${String(e)}`)); };
+    const faulty = (e: unknown) => { void recordChannelFailure(db, route.channelId, e).catch(err => log.warn(`渠道健康记录失败: ${String(err)}`)); };
     const chat = async (req: ChatRequest, direct = false): Promise<ChatResult> => {
       const id = await begin(req), stop = await start(id, req);
-      try { const out = await (direct && raw.chatDirect ? raw.chatDirect(req) : raw.chat(req)); await track(id, out.usage); return out; }
+      let out: ChatResult;
+      try { out = await (direct && raw.chatDirect ? raw.chatDirect(req) : raw.chat(req)); }
+      catch (e) { if (!req.signal?.aborted) faulty(e); await uncertain(id); stop(); throw e; }
+      healthy();
+      try { await track(id, out.usage); return out; }
       catch (e) { await uncertain(id); throw e; } finally { stop(); }
     };
     return { name: raw.name, capabilities: () => raw.capabilities(), chat: req => chat(req),
       ...(raw.chatDirect ? { chatDirect: (req: ChatRequest) => chat(req, true) } : {}),
       async *stream(req) {
-        const id = await begin(req), stop = await start(id, req); let done = false;
+        const id = await begin(req), stop = await start(id, req); let done = false, answered = false;
         try {
           for await (const event of raw.stream(req)) {
+            if (!answered) { answered = true; healthy(); }
             if (event.type === 'done') { await track(id, event.usage); done = true; }
             yield event;
           }
-        } finally { stop(); if (!done) await uncertain(id); }
+        } catch (e) { if (!answered && !req.signal?.aborted) faulty(e); throw e; }
+        finally { stop(); if (!done) await uncertain(id); }
       },
     };
   }

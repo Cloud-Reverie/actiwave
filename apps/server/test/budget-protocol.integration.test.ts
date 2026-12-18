@@ -1,16 +1,27 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { createDb } from '@actiwave/db/node';
-import { cBudgetControl, cBudgetWindows, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { cAiChannels, cAiModels, cBudgetControl, cBudgetWindows, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmUsage, cProjects, users, type GenerationContext } from '@actiwave/db';
+import type { PriceTable } from '@actiwave/db/price';
 import { budgetSnapshot, markReservation, reconcile, reserve, settle, windowStart } from '@actiwave/db/budget';
 import type { LLMProvider } from '@actiwave/llm';
 import { generateStructured } from '@actiwave/llm';
 import { QuotaService } from '../src/modules/llm/quota.service';
 import { truncateUsers } from './helpers';
 const db = createDb(process.env.DATABASE_URL!, 15);
-const context = { providerType: 'mock', baseUrl: '', model: 'same-name', priceVersion: 'v1', pricePerImageMilli: 100, pricePerCallMilli: 200, pricePromptMilli: 10, priceCompletionMilli: 20 };
+/** 文本价目:每千 token 输入 10、输出 20 毫元(= 每百万 token 10、20 元) */
+const chatCost = (inMilliPerK: number, outMilliPerK: number): PriceTable => [{ unit: 'input_mtok', price: inMilliPerK * 1_000_000 }, { unit: 'output_mtok', price: outMilliPerK * 1_000_000 }];
+const context: GenerationContext = { protocol: 'mock', baseUrl: '', upstream: 'same-name', modelKey: 'same-name', channelId: '00000000-0000-0000-0000-000000000000',
+  currency: 'CNY', cost: chatCost(10, 20), costVersion: 'v1' };
+/** 同一个上游模型名走两个渠道 = 两个模型(ADR-082):建一个渠道和它上面的 same-name 模型 */
+async function sameNameModel(cost: PriceTable) {
+  const [channel] = await db.insert(cAiChannels).values({ name: randomUUID(), protocol: 'mock', baseUrl: '', apiKeyEnc: 'fixture' }).returning();
+  const [model] = await db.insert(cAiModels).values({ key: `same-name-${randomUUID().slice(0, 8)}`, name: 'same-name', modality: 'chat', channelId: channel!.id,
+    upstream: 'same-name', cost, costVersion: JSON.stringify(cost) }).returning();
+  return { channelId: channel!.id, modelKey: model!.key };
+}
 let userId: string, projectId: string;
 beforeAll(async () => {});
 beforeEach(async () => {
@@ -82,19 +93,13 @@ it('structured 解析失败仍先结算;同名模型使用调用冻结价格;流
   const raw: LLMProvider = { name: 'fixture', capabilities: () => ({ streaming: true, temperature: true }),
     chat: async () => ({ content: 'invalid JSON', usage: { promptTokens: 100, completionTokens: 200 } }),
     async *stream() { yield { type: 'delta', text: 'part' }; throw new Error('disconnect'); } };
-  // provider/model 外键只在真实路由存在时设置;此测试只验证计量传输,用 resolve 的身份夹具。
-  const ids = await db.execute<{ provider: string; model: string }>(sql`
-    WITH p AS (INSERT INTO c_llm_providers(id,name,type,base_url,api_key_enc) VALUES (${randomUUID()},${randomUUID()},'mock','','fixture') RETURNING id),
-    m AS (INSERT INTO c_llm_models(id,provider_id,model,modality) SELECT ${randomUUID()},id,'same-name','chat' FROM p RETURNING id,provider_id)
-    SELECT id as model,provider_id as provider FROM m`);
-  const route = { provider: raw, providerId: ids[0]!.provider, modelId: ids[0]!.model, context };
+  // 渠道和模型的外键要真实存在;此测试只验证计量传输,用 resolve 的身份夹具
+  const first = await sameNameModel(context.cost);
+  const route = { provider: raw, ...first, context: { ...context, ...first } };
   await expect(generateStructured(q.meteredProvider(route, { userId, projectId, skill: 'parse' }), { model: 'same-name', messages: [{ role: 'user', content: 'x' }], maxTokens: 1000 }, z.object({ ok: z.boolean() }))).rejects.toThrow(/结构化/);
   expect((await db.select().from(cLlmUsage))[0]!.costMilli).toBe(5);
-  const second = await db.execute<{ provider: string; model: string }>(sql`
-    WITH p AS (INSERT INTO c_llm_providers(id,name,type,base_url,api_key_enc) VALUES (${randomUUID()},${randomUUID()},'mock','','fixture') RETURNING id),
-    m AS (INSERT INTO c_llm_models(id,provider_id,model,modality) SELECT ${randomUUID()},id,'same-name','chat' FROM p RETURNING id,provider_id)
-    SELECT id as model,provider_id as provider FROM m`);
-  const differentPrice = { ...route, providerId: second[0]!.provider, modelId: second[0]!.model, context: { ...context, pricePromptMilli: 100, priceCompletionMilli: 200, priceVersion: 'v2' } };
+  const second = await sameNameModel(chatCost(100, 200));
+  const differentPrice = { ...route, ...second, context: { ...context, ...second, cost: chatCost(100, 200), costVersion: 'v2' } };
   await q.meteredProvider(differentPrice, { userId, projectId, skill: 'expensive' }).chat({ model: 'same-name', messages: [], maxTokens: 1000 });
   expect((await db.select().from(cLlmUsage)).map(u => u.costMilli).sort((a,b) => a-b)).toEqual([5, 50]);
   const stream = q.meteredProvider(route, { userId, projectId, skill: 'stream' }).stream({ model: 'same-name', messages: [], maxTokens: 1000 });

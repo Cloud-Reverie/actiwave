@@ -1,39 +1,36 @@
 /**
- * LLM 控制器:admin 管理面(/api/admin/llm/*)+ 创作端 skill 执行(/api/creator/projects/:id/ai/:skill)。
+ * LLM 控制器:admin 管理面(/api/admin/llm/* 技能与路由、/api/admin/ai/* 渠道与模型)+ 创作端 skill 执行(/api/creator/projects/:id/ai/:skill)。
  * 授权:全局 CasbinGuard(admin 有 `*` 通配;creator 域规则迁移已覆盖 /api/creator/projects/*)。
  * skill 执行用 SSE 流式(Fastify 原生 reply),文本增量已滤推理段;结束写 usage 流水。
  */
 import { Body, Controller, Delete, Get, HttpException, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
-import { BudgetControlInputSchema, BudgetLimitInputSchema, BudgetReconcileSchema, LLM_PROVIDER_TYPES, LlmModelCreatorSchema, ModelPricingSchema, type LlmModelCreatorInput } from "@actiwave/api";
+import {
+  AiChannelCreateSchema,
+  AiChannelUpdateSchema,
+  AiModelCopySchema,
+  AiModelCreateSchema,
+  AiModelUpdateSchema,
+  BudgetControlInputSchema,
+  BudgetLimitInputSchema,
+  BudgetReconcileSchema,
+  LlmRouteSetSchema,
+  type AiChannelCreateInput,
+  type AiChannelUpdateInput,
+  type AiModelCopyInput,
+  type AiModelCreateInput,
+  type AiModelUpdateInput,
+  type LlmRouteSetInput,
+} from "@actiwave/api";
 import { streamOrChat } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "./llm.service";
+import { AiConfigService } from "./ai-config.service";
 import { QuotaService } from "./quota.service";
 import { SKILLS, buildMessages } from "./skills";
 import { generationSlots, GenerationStream } from "../../common/generation-stream";
-
-const ProviderCreateSchema = z.object({
-  name: z.string().min(1).max(50),
-  type: z.enum(LLM_PROVIDER_TYPES),
-  baseUrl: z.string().min(1),
-  apiKey: z.string().min(1).max(200),
-});
-
-const ModelCreateSchema = z.object({
-  providerId: z.string().uuid(),
-  model: z.string().min(1).max(100),
-  modality: z.enum(["chat", "image", "audio", "video", "embedding"]).default("chat"),
-});
-
-const RouteSetSchema = z.object({
-  skill: z.string().min(1).max(100),
-  modelId: z.string().uuid(),
-  maxTokens: z.number().int().min(16).max(32000).optional(),
-  temperature: z.number().min(0).max(2).optional(),
-});
 
 const SkillRunSchema = z.object({
   input: z.record(z.string(), z.unknown()).default({}),
@@ -59,43 +56,13 @@ export class LlmAdminController {
     private readonly quota: QuotaService,
   ) {}
 
-  @Get("providers")
-  listProviders() {
-    return this.llm.listProviders();
-  }
-
-  @Post("providers")
-  createProvider(@Body(new ZodValidationPipe(ProviderCreateSchema)) input: { name: string; type: string; baseUrl: string; apiKey: string }) {
-    return this.llm.createProvider(input);
-  }
-
-  @Patch("providers/:id")
-  toggleProvider(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(z.object({ enabled: z.boolean() }))) body: { enabled: boolean }) {
-    return this.llm.toggleProvider(id, body.enabled);
-  }
-
-  @Delete("providers/:id")
-  deleteProvider(@Param("id", new ZodValidationPipe(z.uuid())) id: string) {
-    return this.llm.deleteProvider(id);
-  }
-
-  @Get("models")
-  listModels() {
-    return this.llm.listModels();
-  }
-
-  @Post("models")
-  registerModel(@Body(new ZodValidationPipe(ModelCreateSchema)) input: { providerId: string; model: string; modality: "chat" | "image" | "audio" | "video" | "embedding" }) {
-    return this.llm.registerModel(input);
-  }
-
   @Get("routes")
   listRoutes() {
     return this.llm.listRoutes();
   }
 
   @Put("routes")
-  setRoute(@Body(new ZodValidationPipe(RouteSetSchema)) input: { skill: string; modelId: string; maxTokens?: number; temperature?: number }) {
+  setRoute(@Body(new ZodValidationPipe(LlmRouteSetSchema)) input: LlmRouteSetInput) {
     return this.llm.setRoute(input);
   }
 
@@ -125,14 +92,6 @@ export class LlmAdminController {
   }
   @Put('budget-control')
   budgetControl(@Body(new ZodValidationPipe(BudgetControlInputSchema)) body: z.infer<typeof BudgetControlInputSchema>) { return this.quota.control(body); }
-  @Patch('models/:id/creator')
-  modelCreator(@Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(LlmModelCreatorSchema)) body: LlmModelCreatorInput) {
-    return this.llm.setModelCreator(id, body);
-  }
-  @Patch('models/:id/pricing')
-  modelPricing(@Param('id', new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(ModelPricingSchema)) body: z.infer<typeof ModelPricingSchema>) {
-    return this.llm.setPricing(id, body);
-  }
 
   @Get("skills")
   listSkills() {
@@ -156,6 +115,63 @@ export class LlmAdminController {
     },
   ) {
     return this.llm.setSkillOverride({ skill, ...input });
+  }
+}
+
+/** 渠道与模型(ADR-082):后台「渠道与模型」页 */
+@Controller("admin/ai")
+export class AiAdminController {
+  constructor(private readonly ai: AiConfigService) {}
+
+  @Get("channels")
+  listChannels() {
+    return this.ai.listChannels();
+  }
+
+  @Post("channels")
+  createChannel(@Body(new ZodValidationPipe(AiChannelCreateSchema)) input: AiChannelCreateInput) {
+    return this.ai.createChannel(input);
+  }
+
+  @Patch("channels/:id")
+  updateChannel(@Param("id", new ZodValidationPipe(z.uuid())) id: string, @Body(new ZodValidationPipe(AiChannelUpdateSchema)) input: AiChannelUpdateInput) {
+    return this.ai.updateChannel(id, input);
+  }
+
+  @Post("channels/:id/test")
+  @HttpCode(200)
+  testChannel(@Param("id", new ZodValidationPipe(z.uuid())) id: string) {
+    return this.ai.testChannel(id);
+  }
+
+  @Delete("channels/:id")
+  deleteChannel(@Param("id", new ZodValidationPipe(z.uuid())) id: string) {
+    return this.ai.deleteChannel(id);
+  }
+
+  @Get("models")
+  listModels() {
+    return this.ai.listModels();
+  }
+
+  @Post("models")
+  createModel(@Body(new ZodValidationPipe(AiModelCreateSchema)) input: AiModelCreateInput) {
+    return this.ai.createModel(input);
+  }
+
+  @Patch("models/:key")
+  updateModel(@Param("key", new ZodValidationPipe(z.string().min(1).max(64))) key: string, @Body(new ZodValidationPipe(AiModelUpdateSchema)) input: AiModelUpdateInput) {
+    return this.ai.updateModel(key, input);
+  }
+
+  @Post("models/:key/copy")
+  copyModel(@Param("key", new ZodValidationPipe(z.string().min(1).max(64))) key: string, @Body(new ZodValidationPipe(AiModelCopySchema)) input: AiModelCopyInput) {
+    return this.ai.copyModel(key, input);
+  }
+
+  @Delete("models/:key")
+  deleteModel(@Param("key", new ZodValidationPipe(z.string().min(1).max(64))) key: string) {
+    return this.ai.deleteModel(key);
   }
 }
 

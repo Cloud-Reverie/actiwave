@@ -330,7 +330,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   // 模型列表没读到时口都亮着
   const videoModels = useCreatorVideoModels();
   const genModels = useMemo<GenVideoModel[]>(() => videoModels.data?.items ?? [], [videoModels.data]);
-  const portModels = useMemo<PortModel[]>(() => genModels.map((m) => ({ id: m.id, label: m.label, caps: m.capabilities })), [genModels]);
+  const portModels = useMemo<PortModel[]>(() => genModels.filter((m) => !m.offline).map((m) => ({ key: m.key, label: m.label, caps: m.capabilities })), [genModels]);
   const workGen = useMemo<WorkVideoDefaults>(() => project?.genDefaults ?? {}, [project?.genDefaults]);
   const genSettings = useMemo(() => {
     const out = new Map<string, BeatGenSettings>();
@@ -343,7 +343,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     if (!shown) return out;
     for (const b of shown.beats) {
       const m = genModels.length > 0 ? genSettings.get(b.id)?.model : undefined;
-      out.set(b.id, beatPortStates(shown, b.id, m ? { id: m.id, label: m.label, caps: m.capabilities } : undefined, portModels));
+      out.set(b.id, beatPortStates(shown, b.id, m ? { key: m.key, label: m.label, caps: m.capabilities } : undefined, portModels));
     }
     return out;
   }, [shown, genModels, genSettings, portModels]);
@@ -958,10 +958,10 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   const textModels = useCreatorTextModels();
   const [choosingPromptModel, setChoosingPromptModel] = useState(false);
   const choosePromptModel = useCallback(
-    (modelId: string | undefined) => {
+    (modelKey: string | undefined) => {
       if (!project) return;
       setChoosingPromptModel(true);
-      saveGenDefaults(projectId, project, (now) => withGenDefault(now, "promptModelId", modelId))
+      saveGenDefaults(projectId, project, (now) => withGenDefault(now, "promptModelKey", modelKey))
         .then(() => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId], exact: true }))
         .catch((err: unknown) => setNotice({ text: err instanceof Error && err.message ? `写提示词的模型没换成：${err.message}` : "写提示词的模型没换成，请重试" }))
         .finally(() => setChoosingPromptModel(false));
@@ -970,11 +970,11 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   const promptEnv = useMemo<PromptEnv>(() => {
     const models = textModels.data?.items;
-    const chosen = project?.genDefaults?.promptModelId;
+    const chosen = project?.genDefaults?.promptModelKey;
     return {
       writes: promptWrites,
       models,
-      workModelId: chosen && models?.some((m) => m.id === chosen) ? chosen : undefined,
+      workModelKey: chosen && models?.some((m) => m.key === chosen) ? chosen : undefined,
       choose: choosePromptModel,
       choosing: choosingPromptModel,
       videoLimit: (beatId) => {
@@ -982,7 +982,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         return m ? { max: m.capabilities.maxPromptChars, model: m.label } : undefined;
       },
     };
-  }, [textModels.data, project?.genDefaults?.promptModelId, promptWrites, choosePromptModel, choosingPromptModel, genSettings]);
+  }, [textModels.data, project?.genDefaults?.promptModelKey, promptWrites, choosePromptModel, choosingPromptModel, genSettings]);
   /** 确认框「先去出首帧」:首帧口上有还没出图的 AI 图片节点就打开它,否则新建一个接上 */
   const makeFirst = useCallback(
     (beatId: string, nodeId?: string) => {
@@ -994,7 +994,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   /** 本拍生成设置:写这一拍画布板上的 gen(undefined = 跟作品默认) */
   const setBeatGen = useCallback(
-    (beatId: string, value: { modelId: string; resolution?: string } | undefined) => {
+    (beatId: string, value: { modelKey: string; resolution?: string } | undefined) => {
       const cur = viewRef.current;
       if (!cur) return false;
       return apply([setOp(cur, { kind: "beatBoard", beat: beatId }, "gen", value ? JSON.parse(JSON.stringify(value)) : undefined)]);
@@ -1003,7 +1003,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   /** 「应用到本镜所有拍」:同一套设置写给这一镜的每一拍 */
   const setAllBeatGen = useCallback(
-    (value: { modelId: string; resolution?: string } | undefined) => {
+    (value: { modelKey: string; resolution?: string } | undefined) => {
       const cur = viewRef.current;
       if (!cur) return;
       apply(cur.beats.map((b) => setOp(cur, { kind: "beatBoard", beat: b.id }, "gen", value ? JSON.parse(JSON.stringify(value)) : undefined)));
@@ -1012,8 +1012,8 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
   );
   /** 确认框「换模型」:记在这一拍的生成设置上(换模型时分辨率跳到新模型的默认档),再按原来的回答生成 */
   const switchModel = useCallback(
-    (beatId: string, modelId: string) => {
-      if (setBeatGen(beatId, nextBeatGen(genModels, workGen, { modelId }))) gen.retry();
+    (beatId: string, modelKey: string) => {
+      if (setBeatGen(beatId, nextBeatGen(genModels, workGen, { modelKey }))) gen.retry();
     },
     [setBeatGen, gen, genModels, workGen],
   );
@@ -1746,7 +1746,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
           <GenConfirm
             question={question}
             what={target.kind === "beat" ? "video" : "image"}
-            fitModels={beatId && question.kind === "unusable" ? modelsFitting(portModels, question.items, refsWired, ports?.model?.id) : []}
+            fitModels={beatId && question.kind === "unusable" ? modelsFitting(portModels, question.items, refsWired, ports?.model?.key) : []}
             canMakeFirst={Boolean(beatId) && (question.kind === "noImage" && question.nodeId ? true : canCreateAt({ beat: beatId ?? "", port: "first" }))}
             onAnswer={gen.answer}
             onPrefer={(prefer) => {
@@ -1754,7 +1754,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
               onPrefer(beatId, prefer);
               gen.retry();
             }}
-            onModel={(modelId) => beatId && switchModel(beatId, modelId)}
+            onModel={(modelKey) => beatId && switchModel(beatId, modelKey)}
             onMakeFirst={() => beatId && makeFirst(beatId, question.kind === "noImage" ? question.nodeId : undefined)}
             onCancel={gen.cancel}
           />

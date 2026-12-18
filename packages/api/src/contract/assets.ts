@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_ECHOES, MAX_RECAP_QUOTES } from "@actiwave/dsl";
 import { defineEndpoint } from "./common";
 import { ExportQueueItemSchema } from "./exports";
+import { ModelCostSchema } from "./price-table";
 
 export const AssetStatusSchema = z.enum(["pending", "generating", "ready", "failed"]);
 export type AssetStatus = z.infer<typeof AssetStatusSchema>;
@@ -297,45 +298,44 @@ export const VideoModelCapabilitiesSchema = z.object({
 export type VideoModelCapabilities = z.infer<typeof VideoModelCapabilitiesSchema>;
 
 export const VideoModelOptionSchema = z.object({
-  id: z.string().uuid(),
-  /** 渠道里的模型名(如 doubao-seedance-2-5-260628) */
-  model: z.string(),
-  /** 给创作者看的简称(如 Seedance 2.5) */
+  /** 模型标识(拍和作品生成默认里存它,ADR-082) */
+  key: z.string(),
+  /** 给创作者看的名字(如 Seedance 2.5) */
   label: z.string(),
-  providerName: z.string(),
-  providerType: z.string(),
+  /** 一句特点 */
+  note: z.string().nullable(),
   /** 是 video.beat 路由当前指向的模型(不选时用它) */
   isDefault: z.boolean(),
+  /** 已下线:只在作品还选着它时列出来,不能再用来生成,选择器里显示成灰色「（已下线）」 */
+  offline: z.boolean().optional(),
   capabilities: VideoModelCapabilitiesSchema,
-  /** 估价用:按分辨率计价,或旧的 6/10 秒两档、按次价(毫元) */
-  pricing: z.object({
-    video: z.object({ unit: z.enum(["second", "mtoken"]), rates: z.record(z.string(), z.number()) }).nullable(),
-    perCallMilli: z.number().int().nullable(),
-    video6Milli: z.number().int().nullable(),
-    video10Milli: z.number().int().nullable(),
-  }),
+  /** 估价用的成本价(价目表 + 渠道币种,和受理时预占同一个算法) */
+  cost: ModelCostSchema,
 });
 export type VideoModelOption = z.infer<typeof VideoModelOptionSchema>;
 
 export const videoModelsEndpoint = defineEndpoint({
   method: "GET",
   path: "/api/creator/video-models",
-  summary: "生成区可选的视频模型(启用中、能力表认识、配了价格),带能力与单价",
+  summary: "生成区可选的视频模型(开放给创作者的,加上作品里还选着的已下线模型),带能力与成本价",
   tag: "创作端",
   auth: true,
   response: z.object({ items: z.array(VideoModelOptionSchema) }),
   successStatus: 200,
 });
 
-/** AI 图片节点可选的出图模型:启用中、渠道类型能出图、配了每张单价;shot.beat.frame 路由指向的是缺省 */
+/** AI 图片节点可选的出图模型:开放给创作者、渠道协议能出图的;shot.beat.frame 路由指向的是缺省 */
 export const ImageModelOptionSchema = z.object({
-  id: z.string().uuid(),
-  /** 渠道里的模型名(如 image-01) */
-  model: z.string(),
-  providerName: z.string(),
+  /** 模型标识(AI 图片节点里存它,ADR-082) */
+  key: z.string(),
+  /** 给创作者看的名字 */
+  label: z.string(),
+  note: z.string().nullable(),
   /** 是 shot.beat.frame 路由当前指向的模型(节点没选时用它) */
   isDefault: z.boolean(),
-  /** 每张多少钱(毫元) */
+  /** 已下线:只在节点还选着它时列出来 */
+  offline: z.boolean().optional(),
+  /** 每张多少钱(毫元,按人民币折算) */
   perImageMilli: z.number().int(),
   /** 人物参考图最多几张,0 = 不收参考图 */
   subjectRefs: z.number().int(),

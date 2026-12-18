@@ -80,7 +80,7 @@ export const FIELDS: Record<TargetKind, readonly FieldSpec[]> = {
     { field: "picked", label: "挑中的图", zone: "body" },
     { field: "owner", label: "归属", zone: "low" },
     { field: "count", label: "每轮张数", zone: "low" },
-    { field: "modelId", label: "图片模型", zone: "low" },
+    { field: "modelKey", label: "图片模型", zone: "low" },
     { field: "prompt", label: "画面提示词", zone: "high" },
     { field: "refs", label: "参考图", zone: "wire" },
     { field: "refsRemoved", label: "移除的自动参考", zone: "wire" },

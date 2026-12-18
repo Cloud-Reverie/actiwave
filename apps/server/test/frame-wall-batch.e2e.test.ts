@@ -7,6 +7,7 @@ import { cAssets, cBudgetControl, cCodexEntities, cLlmBudgets, cShots } from "@a
 import { EntityCard } from "@actiwave/dsl";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
+import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -25,7 +26,7 @@ let shotId: string;
 let fileId: string;
 let fileUrl: string;
 let portraitId: string;
-let seedanceId: string;
+let seedanceKey: string;
 let beatIds: string[] = [];
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -59,19 +60,11 @@ beforeAll(async () => {
     else { creator = headers; userId = r.json().user.id; }
   }
   // mock 渠道 + 定价:批量受理要做预算预留,未定价的路由会拒绝受理;Seedance 用来测首尾帧和参考图二选一
-  const provider = async (type: string) =>
-    (await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type, baseUrl: `https://${type}.invalid`, apiKey: "not-used" } })).json().id as string;
-  const mock = await provider("mock");
-  const aicloud = await provider("aicloud");
-  const model = async (providerId: string, name: string, modality: "image" | "video", pricing: Record<string, number>, skill?: string) => {
-    const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId, model: name, modality } });
-    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: pricing });
-    if (skill) await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: m.json().id } });
-    return m.json().id as string;
-  };
-  await model(mock, "wall-image", "image", { pricePerImageMilli: 25 }, "shot.beat.frame");
-  await model(mock, "wall-video", "video", { priceVideo6Milli: 2000, priceVideo10Milli: 4000 }, "video.beat");
-  seedanceId = await model(aicloud, "doubao-seedance-2-5", "video", { priceVideo6Milli: 3000, priceVideo10Milli: 5000 });
+  const mock = await createChannel(app, admin, { protocol: "mock" });
+  const aicloud = await createChannel(app, admin, { protocol: "aicloud" });
+  await setRoute(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: "wall-image", modality: "image", cost: cost.image(25) }));
+  await setRoute(app, admin, "video.beat", await createModel(app, admin, { channelId: mock, upstream: "wall-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }) }));
+  seedanceKey = await createModel(app, admin, { channelId: aicloud, upstream: "doubao-seedance-2-5", modality: "video", cost: cost.clip({ "6s": 3000, "10s": 5000 }), scope: "creator" });
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } })).json().id;
   shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } })).json().id;
@@ -234,14 +227,14 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     // 第 3 拍换成 Seedance,接上首帧(上传的图)之外再接参考图
     expect(await ops([
       { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "refs", value: [{ entity: "nemo" }] },
-      { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "gen", value: { modelId: seedanceId } },
+      { op: "set", target: { kind: "beatBoard", beat: beatIds[2] }, field: "gen", value: { modelKey: seedanceKey } },
     ])).toEqual([{ status: "applied" }, { status: "applied" }]);
     // 第 2 拍的首帧节点还没挑图:按首帧空着处理
     const preview = await batch({ idempotencyKey: randomUUID(), kind: "video", preview: true, items: items(beatIds) });
     expect(preview.json()).toMatchObject({
       status: "summary",
       items: [
-        { beatId: beatIds[0], category: "go", amount: 6, estimateMilli: 4000 },
+        { beatId: beatIds[0], category: "go", amount: 6, estimateMilli: 2000 },
         { beatId: beatIds[1], category: "noImage", amount: 8, estimateMilli: 4000 },
         { beatId: beatIds[2], category: "prefer", amount: 6 },
       ],
@@ -259,7 +252,7 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     const byBeat = new Map(rows.map((r) => [(r.provenance as { beatId: string }).beatId, r.provenance as Record<string, unknown>]));
     const picked = (await wall())[0]!.first.picked!.assetId;
     expect(byBeat.get(beatIds[0]!)).toMatchObject({ skill: "video.beat", durationSec: 6, firstFrameAssetId: picked, boardBatch: true });
-    expect(byBeat.get(beatIds[2]!)).toMatchObject({ modelId: seedanceId, firstFrameAssetId: fileId });
+    expect(byBeat.get(beatIds[2]!)).toMatchObject({ modelKey: seedanceKey, firstFrameAssetId: fileId });
     expect(byBeat.get(beatIds[2]!)).not.toHaveProperty("refAssets");
 
     // 「直接生成」:没图的那一拍也受理,只按提示词
