@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { cLlmUsage } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema, RecapDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -11,7 +11,7 @@ import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { clearSkill, cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * 图鉴与结局文字的 AI 起草(ADR-063 C4)。真实走路由、预算预占、skill 拼装、结构化解析与截断;
@@ -103,7 +103,7 @@ beforeAll(async () => {
 
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
   const model = await createModel(app, admin, { channelId: mock, upstream: "mock-chat", modality: "chat", cost: cost.chat(1, 1) });
-  for (const skill of SKILL_KEYS) await setRoute(app, admin, skill, model);
+  for (const skill of SKILL_KEYS) await setSkillModels(app, admin, skill, model);
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
     () => new MockProvider({ reply: (req) => ((lastUser = userOf(req)), reply(lastUser)) }),
@@ -301,8 +301,8 @@ describe("计量与未开放", () => {
     expect(new Set(usage.map((u) => u.skill))).toEqual(new Set(SKILL_KEYS));
   });
 
-  it("未配置模型路由时 503", async () => {
-    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.codexLabels"));
+  it("技能没配置模型时 503", async () => {
+    await clearSkill(db, "work.codexLabels");
     const r = await post("codex-labels", creator);
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toMatch(/暂未开放/);

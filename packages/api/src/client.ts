@@ -233,13 +233,11 @@ import {
   type AiModelCreateInput,
   type AiModelUpdateInput,
   type AiModelCopyInput,
-  LlmRouteInfoSchema,
-  LlmRouteSetSchema,
+  AiSkillInfoSchema,
+  type AiSkillUpdateInput,
   BudgetSnapshotSchema, BudgetReservationSchema, BudgetAdjustmentSchema,
   type BudgetSnapshot, type BudgetReservation, type BudgetLimitInput,
   LlmUsageItemSchema,
-  LlmSkillInfoSchema,
-  LlmSkillSetSchema,
   llmEndpoints,
   monitorServicesEndpoint,
   MonitorSnapshotSchema,
@@ -316,12 +314,9 @@ import type {
   AssetLibrary,
   AiChannelInfo,
   AiModelInfo,
-  LlmRouteInfo,
-  LlmRouteSetInput,
+  AiSkillInfo,
   LlmBudgetWindow,
   LlmUsageItem,
-  LlmSkillInfo,
-  LlmSkillSetInput,
 } from "./contract";
 import { z } from "zod";
 
@@ -890,10 +885,10 @@ export const api = {
     request("POST", fillPath("/api/admin/ai/models/{key}/copy", { key }), input).then((d) => z.object({ key: z.string() }).parse(d)),
   adminAiDeleteModel: (key: string): Promise<{ ok: boolean }> =>
     request("DELETE", fillPath("/api/admin/ai/models/{key}", { key })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  adminLlmRoutes: (): Promise<{ items: LlmRouteInfo[] }> =>
-    request("GET", "/api/admin/llm/routes").then((d) => z.object({ items: z.array(LlmRouteInfoSchema) }).parse(d)),
-  adminLlmSetRoute: (input: LlmRouteSetInput): Promise<{ ok: boolean }> =>
-    request("PUT", "/api/admin/llm/routes", input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
+  adminAiSkills: (): Promise<{ items: AiSkillInfo[] }> =>
+    request("GET", "/api/admin/ai/skills").then((d) => z.object({ items: z.array(AiSkillInfoSchema) }).parse(d)),
+  adminAiUpdateSkill: (skill: string, input: AiSkillUpdateInput): Promise<{ ok: boolean }> =>
+    request("PATCH", fillPath("/api/admin/ai/skills/{skill}", { skill }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmUsage: (): Promise<{ items: LlmUsageItem[] }> =>
     request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
   /** 配额面板(ADR-041):启用窗口 + 平台当前消耗 */
@@ -904,12 +899,6 @@ export const api = {
   adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
   adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
-  adminLlmSkills: (): Promise<{ items: LlmSkillInfo[] }> =>
-    request("GET", "/api/admin/llm/skills").then((d) => z.object({ items: z.array(LlmSkillInfoSchema) }).parse(d)),
-  adminLlmSetSkill: (skill: string, input: LlmSkillSetInput): Promise<{ ok: boolean }> =>
-    request("PUT", fillPath("/api/admin/llm/skills/{skill}", { skill }), input).then((d) =>
-      z.object({ ok: z.boolean() }).parse(d),
-    ),
   /** 服务监控快照(ADR-036) */
   adminMonitorServices: (): Promise<MonitorSnapshot> =>
     request("GET", monitorServicesEndpoint.path).then((d) => MonitorSnapshotSchema.parse(d)),

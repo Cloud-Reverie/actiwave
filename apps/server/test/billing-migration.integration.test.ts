@@ -1,7 +1,7 @@
 /**
- * 计费改造的内容迁移「2026-12-billing-layers」(ADR-082)第一期的步骤:对着分镜上线之后生产库的样子(迁到 0049、
- * 分镜的内容迁移已经开放)写进旧形状的渠道、模型、路由、调用记录、预占、生成任务溯源、画布板、源快照和作品生成默认,
- * 再跑 0050 和内容迁移。
+ * 计费改造的内容迁移「2026-12-billing-layers」:第一期(ADR-082)渠道与模型、第二期(ADR-083)技能设置。
+ * 对着分镜上线之后生产库的样子(迁到 0049、分镜的内容迁移已经开放)写进旧形状的渠道、模型、路由、提示词覆盖、调用记录、
+ * 预占、生成任务溯源、画布板、源快照和作品生成默认,再跑 0050、0051 和内容迁移。
  */
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -67,7 +67,13 @@ async function seedBeforeBilling(pg: postgres.Sql) {
   await route('shot.beat.frame', m.h3Image);
   await route('shot.beat.videoprompt', m.deepseek);
   await route('dialogue.voice', m.speech);
+  await route('tts.dialogue', m.speech);
+  await route('codex.entity.character.profile.expand', m.m3);
   await route('draft.write', m.noPrice);
+  // 后台改过的提示词和参数(c_llm_skills):一条改了参数和模板,一条是拆分前的整段提示词,一条不在技能清单里
+  await pg`insert into c_llm_skills (skill, max_tokens, temperature, user_template) values ('work.translate', 16000, 30, '译成英文:{{text}}')`;
+  await pg`insert into c_llm_skills (skill, system_prompt) values ('codex.bio', '你是老版本的整段提示词。')`;
+  await pg`insert into c_llm_skills (skill, format) values ('old.skill', 'json')`;
 
   await pg`insert into c_projects (id, owner_id, title, gen_defaults) values (${project}, ${user}, 'billing',
     ${j({ videoModelId: m.hailuo, resolution: '768P', promptModelId: m.noPrice })}::text::jsonb)`;
@@ -121,15 +127,18 @@ async function seedBeforeBilling(pg: postgres.Sql) {
   return { project, ch, m, assets, runs };
 }
 
-describe('计费改造的内容迁移:渠道与模型(ADR-082)', () => {
-  it('0050 不动有数据的旧表;试转不写库;正式迁移搬配置、换掉作品和记录里的模型 id、删旧表;结构和全新库一致;可重跑', async () => {
+describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(ADR-083)', () => {
+  it('0050、0051 不动有数据的旧表;试转不写库;正式迁移搬配置、换掉作品和记录里的模型 id、删旧表;结构和全新库一致;可重跑', async () => {
     let migratedStructure: Awaited<ReturnType<typeof structureOf>> | undefined;
     await withDatabase(BEFORE_BILLING_IDX, async (pg) => {
       const { project, ch, assets, runs } = await seedBeforeBilling(pg);
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
-      // 有数据的库:0050 只建新表、加新列,旧服务照常读写旧表
+      // 有数据的库:0050、0051 只建新表、加新列,旧服务照常读写旧表
       expect(await tableExists(pg, 'c_llm_providers')).toBe(true);
+      expect(await tableExists(pg, 'c_llm_routes')).toBe(true);
+      expect(await tableExists(pg, 'c_llm_skills')).toBe(true);
       expect(await tableExists(pg, 'c_ai_models')).toBe(true);
+      expect(await tableExists(pg, 'c_ai_skill_settings')).toBe(true);
       expect(await contentGate(pg)).toEqual({ state: 'pending', ids: ['2026-12-billing-layers'] });
 
       const lines: string[] = [];
@@ -143,7 +152,13 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)', () => {
       expect(log).toContain('模型 doubao-seedance-2-5-260628 ← JDO / doubao-seedance-2-5-260628(video,创作者可选,显示名「Seedance 2.5」)');
       expect(log).toContain('删掉路由 draft.write');
       expect(log).toContain('路由 video.beat 的备用模型不再保留');
+      expect(log).toContain('路由 dialogue.voice 不在技能清单里,不再保留');
+      expect(log).toContain('技能覆盖 old.skill 不在技能清单里,不再保留');
+      expect(log).toContain('技能 work.translate:没有自己的路由,照旧服务启动时的规则用 codex.entity.character.profile.expand 的模型');
+      expect(log).toContain('技能 codex.bio:拆分前的整段提示词转成了「背景设定」');
+      expect(log).toContain('技能 video.beat:默认 doubao-seedance-2-5-260628,顺序 doubao-seedance-2-5-260628 → minimax-hailuo-2-3 → minimax-h3');
       expect(await pg`select key from c_ai_models`).toHaveLength(0);
+      expect(await pg`select skill from c_ai_skill_settings`).toHaveLength(0);
       expect(await pg`select id from content_migrations where id = '2026-12-billing-layers'`).toHaveLength(0);
 
       expect(await runContentMigrations(pg, { open: false })).toEqual({ ran: ['2026-12-billing-layers'] });
@@ -182,13 +197,34 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)', () => {
       expect(models.find((r) => r.key === 'minimax-m3-minimax')!.note).toBe('写得稳');
       expect(models.find((r) => r.key === 'minimax-h3-image')!.channel_id).toBe(ch.jdoImageTest);
 
-      // 路由:换成标识,指向没搬的模型的删掉,备用模型那一列没了
-      expect(await pg`select skill, model_key, max_tokens from c_llm_routes order by skill`).toEqual([
-        { skill: 'dialogue.voice', model_key: 'speech-2-6-hd', max_tokens: 2048 },
-        { skill: 'shot.beat.frame', model_key: 'minimax-h3-image', max_tokens: 2048 },
-        { skill: 'shot.beat.videoprompt', model_key: 'deepseek-v3-2', max_tokens: 2048 },
-        { skill: 'video.beat', model_key: 'doubao-seedance-2-5-260628', max_tokens: 2048 },
-      ]);
+      // 路由和提示词覆盖搬进技能设置(第二期),旧表删掉:路由的模型排第一、做默认;有创作者选择器的技能把开放给创作者的同模态模型接在后面;
+      // 旧服务启动时补的路由照样补(翻译、向导等跟人物卡扩写);参数等于代码默认的存空;向导不带参数
+      expect(await tableExists(pg, 'c_llm_routes')).toBe(false);
+      expect(await tableExists(pg, 'c_llm_skills')).toBe(false);
+      const skillModels = await pg<{ skill: string; models: string[] }[]>`
+        select skill, array_agg(model_key order by position) as models from c_ai_skill_models group by skill order by skill`;
+      const m3 = ['minimax-m3-minimax'];
+      const prompt = ['deepseek-v3-2', 'minimax-m3-minimax'];
+      expect(Object.fromEntries(skillModels.map((r) => [r.skill, r.models]))).toEqual({
+        'chapter.recap': m3, 'codex.bio': m3, 'codex.entity.character.profile.expand': m3, 'ending.echoes': m3, 'ending.hint': m3,
+        'shot.beat.frame': ['minimax-h3-image'], 'shot.beat.imageprompt': prompt, 'shot.beat.videoprompt': prompt,
+        'storyline.backdrop': ['minimax-h3-image'], 'tts.dialogue': ['speech-2-6-hd'],
+        'video.beat': ['doubao-seedance-2-5-260628', 'minimax-hailuo-2-3', 'minimax-h3'],
+        'wizard.design': m3, 'wizard.polish': m3, 'wizard.story.endings': m3, 'wizard.story.shots': m3,
+        'work.codexLabels': m3, 'work.theme': m3, 'work.translate': m3,
+      });
+      const settings = new Map((await pg<{ skill: string; default_model: string | null; creator_choice: boolean; max_tokens: number | null; temperature: number | null;
+        user_template: string | null; system_background: string | null; system_output: string | null; example_pos: string | null }[]>`
+        select skill, default_model, creator_choice, max_tokens, temperature, user_template, system_background, system_output, example_pos from c_ai_skill_settings`)
+        .map((r) => [r.skill, r]));
+      expect(settings.size).toBe(skillModels.length);
+      expect(settings.get('video.beat')).toMatchObject({ default_model: 'doubao-seedance-2-5-260628', creator_choice: true, max_tokens: null });
+      expect(settings.get('shot.beat.videoprompt')).toMatchObject({ default_model: 'deepseek-v3-2', max_tokens: 2048, temperature: null });
+      expect(settings.get('shot.beat.imageprompt')).toMatchObject({ default_model: 'deepseek-v3-2', max_tokens: 2048 });
+      expect(settings.get('codex.entity.character.profile.expand')).toMatchObject({ max_tokens: 2048 });
+      expect(settings.get('wizard.polish')).toMatchObject({ default_model: 'minimax-m3-minimax', max_tokens: null, temperature: null });
+      expect(settings.get('work.translate')).toMatchObject({ max_tokens: 16000, temperature: null, user_template: '译成英文:{{text}}' });
+      expect(settings.get('codex.bio')).toMatchObject({ system_background: '你是老版本的整段提示词。', system_output: '', example_pos: '' });
 
       // 调用记录与预占:冻结的上下文换成新形状;停用渠道上的那次渠道、模型留空;排队的任务输入换成标识
       const execs = new Map((await pg<{ id: string; channel_id: string | null; model_key: string | null; context: string | null; input: string }[]>`
@@ -243,9 +279,11 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)', () => {
       const [work] = await pg<{ gen_defaults: string }[]>`select gen_defaults::text as gen_defaults from c_projects where id = ${project}`;
       expect(JSON.parse(work!.gen_defaults)).toEqual({ videoModelKey: 'minimax-hailuo-2-3', resolution: '768P' });
 
-      // 搬过去的配置能直接用:排队任务按输入里的标识冻结;技能内部的模型只有作为技能默认时才能点名
+      // 搬过去的配置能直接用:排队任务按输入里的标识冻结;不点名的按技能的调用顺序;技能内部的模型只有作为技能默认时才能点名
       const frozen = await drizzle(pg).transaction((tx) => resolveGenerationContext(tx, 'video.beat', 'video', 'minimax-hailuo-2-3'));
       expect(frozen).toMatchObject({ channelId: ch.minimax, modelKey: 'minimax-hailuo-2-3', context: { protocol: 'minimax', upstream: 'MiniMax-Hailuo-2.3' } });
+      expect(await drizzle(pg).transaction((tx) => resolveGenerationContext(tx, 'video.beat', 'video'))).toMatchObject({ modelKey: 'doubao-seedance-2-5-260628' });
+      expect(await drizzle(pg).transaction((tx) => resolveGenerationContext(tx, 'tts.dialogue', 'audio'))).toMatchObject({ modelKey: 'speech-2-6-hd' });
       await expect(drizzle(pg).transaction((tx) => resolveGenerationContext(tx, 'video.beat', 'video', 'image-01'))).rejects.toThrow();
 
       expect(await openContentMigrations(pg)).toEqual(['2026-12-billing-layers']);
@@ -257,8 +295,10 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)', () => {
     });
     await withDatabase(undefined, async (pg) => {
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
-      // 全新的空库:0050 在 SQL 迁移里删掉空的旧表和旧列
+      // 全新的空库:0050、0051 在 SQL 迁移里删掉空的旧表和旧列
       expect(await tableExists(pg, 'c_llm_providers')).toBe(false);
+      expect(await tableExists(pg, 'c_llm_routes')).toBe(false);
+      expect(await tableExists(pg, 'c_llm_skills')).toBe(false);
       await runContentMigrations(pg, { open: true });
       expect(await verifyAiModels(pg)).toEqual([]);
       expect(await structureOf(pg)).toEqual(migratedStructure);

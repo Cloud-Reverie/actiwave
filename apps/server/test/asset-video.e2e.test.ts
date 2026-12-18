@@ -33,7 +33,10 @@ beforeAll(async () => {
   const [channel] = await pg`select id from c_ai_channels where name='w3-video-seed'`;
   await pg`update c_ai_channels set enabled=true where id=${channel!.id}`;
   await pg`insert into c_ai_models (key,name,modality,channel_id,upstream,cost,cost_version) values ('w3-seed-video','seed-video','video',${channel!.id},'seed-video',${pg.json([{ unit: 'second', price: 0 }])},'v0') on conflict(key) do nothing`;
-  await pg`insert into c_llm_routes(skill,model_key) values ('video.beat','w3-seed-video') on conflict(skill) do update set model_key=excluded.model_key`;
+  // 技能「生成视频」只用这个模型(ADR-083)
+  await pg`insert into c_ai_skill_settings(skill,default_model) values ('video.beat','w3-seed-video') on conflict(skill) do update set default_model=excluded.default_model`;
+  await pg`delete from c_ai_skill_models where skill='video.beat'`;
+  await pg`insert into c_ai_skill_models(skill,model_key,position) values ('video.beat','w3-seed-video',0)`;
 
 });
 

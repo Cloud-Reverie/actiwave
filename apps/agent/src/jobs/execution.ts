@@ -1,15 +1,15 @@
 /** 生成执行协议:一次计费调用一个 execution,所有回写受租约保护。 */
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
-import { cAiChannels, cAiModels, cAssets, cLlmRoutes } from '@actiwave/db';
-import { recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
+import { and, eq, sql } from 'drizzle-orm';
+import { cAiChannels, cAiModels, cAssets, cGenerationExecutions } from '@actiwave/db';
+import { isNotAccepted, loadSkillPlan, recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import type { ActiwaveDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
   latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
-import { freezeModel, reserveGeneration, type GenerationKind } from '@actiwave/db/budget';
+import { freezeModel, reserveGeneration, switchGenerationModel, type GenerationKind } from '@actiwave/db/budget';
 import { decryptSecret } from '@actiwave/llm';
 import { createImageGenerator, createSpeechGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest, parseVoiceRef,
-  VideoSubmitRejectedError } from '@actiwave/generation';
+  supportsRequest, VideoSubmitRejectedError } from '@actiwave/generation';
 import type { StorageAdapter } from '@actiwave/storage';
 import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/queue';
 import { downloadArtifact } from './artifact-download';
@@ -47,8 +47,8 @@ export interface ExecutionDeps {
 }
 
 /**
- * 旧任务(执行表之前就提交到渠道的)没有冻结的上下文:只按上游模型名唯一匹配回填,不拿当前路由猜历史渠道;
- * mock 渠道的任务例外(测试、本地),用 skill 的默认模型。
+ * 旧任务(执行表之前就提交到渠道的)没有冻结的上下文:只按上游模型名唯一匹配回填,不拿技能当前的模型猜历史渠道;
+ * mock 渠道的任务例外(测试、本地),用技能调用顺序里的第一个模型。
  */
 async function legacyFreeze(run: GenerationExecution, kind: GenerationKind, deps: ExecutionDeps): Promise<GenerationExecution> {
   if (run.context || !run.vendorTaskId) return run;
@@ -59,10 +59,8 @@ async function legacyFreeze(run: GenerationExecution, kind: GenerationKind, deps
     : [];
   let row = candidates.length === 1 ? candidates[0] : undefined;
   if (!row && run.vendorTaskId.startsWith('mock-')) {
-    const [route] = await deps.db.select(pick).from(cLlmRoutes)
-      .innerJoin(cAiModels, eq(cAiModels.key, cLlmRoutes.modelKey)).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-      .where(and(eq(cLlmRoutes.skill, String(run.input.skill)), eq(cAiModels.modality, kind)));
-    if (route?.channel.protocol === 'mock') row = route;
+    const first = (await loadSkillPlan(deps.db, String(run.input.skill), kind)).order[0];
+    if (first?.channel.protocol === 'mock') row = first;
   }
   if (!row) throw new Error('历史渠道身份缺失或不唯一,需核对原渠道和模型后续查');
   const frozen = await updateExecution(deps.db, run.id, run.leaseToken!, { channelId: row.channel.id, modelKey: row.model.key, context: freezeModel(row.model, row.channel) });
@@ -142,7 +140,31 @@ async function schedulePoll(deps: ExecutionDeps, assetId: string, id: string) {
   if (!sent) throw new Error('视频轮询任务入队失败,等待恢复扫描补投');
 }
 
-async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps) {
+/**
+ * 渠道确定没收下请求(连不上、429、5xx,没拿到任务号)时换下一个模型(ADR-083):只换跟着技能默认走的调用,
+ * 换到技能调用顺序里排在后面、能用、原样支持这次请求的模型,按它重新报价、改预占,执行记录回到待调用。
+ * 点名的模型、没有能换的、新报价超出额度,返回 null,调用方照原来的失败处理。
+ */
+async function switchModel(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps, error: unknown): Promise<GenerationExecution | null> {
+  if (!isNotAccepted(error)) return null;
+  const kind = asset.kind as GenerationKind;
+  const next = await deps.db.transaction(async tx => {
+    await tx.select({ id: cAssets.id }).from(cAssets).where(eq(cAssets.id, asset.id)).for('update');
+    const [locked] = await tx.select().from(cGenerationExecutions).where(and(eq(cGenerationExecutions.id, run.id),
+      eq(cGenerationExecutions.leaseToken, run.leaseToken!), eq(cGenerationExecutions.status, 'calling'),
+      sql`${cGenerationExecutions.leaseExpiresAt} > now()`)).for('update');
+    if (!locked) return null;
+    const switched = await switchGenerationModel(tx, locked, kind, m => supportsRequest(kind, m.channel.protocol, m.model.upstream, locked.input));
+    if (!switched) return null;
+    const [ready] = await tx.update(cGenerationExecutions).set({ status: 'running', error: null, updatedAt: new Date() })
+      .where(eq(cGenerationExecutions.id, run.id)).returning();
+    return ready ?? null;
+  });
+  if (next) log.warn('渠道没收下请求,换下一个模型', { operationId: run.id, from: run.modelKey, to: next.modelKey, error: error instanceof Error ? error.message : String(error) });
+  return next;
+}
+
+async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSelect, deps: ExecutionDeps): Promise<void> {
   const token = run.leaseToken!;
   const abort = new AbortController();
   const timer = setInterval(() => {
@@ -276,8 +298,11 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       try {
         ({ taskId } = await tracked(() => generator.submit(degraded.request)));
       } catch (error) {
-        // 渠道明确拒绝(4xx、业务错误码):确定没受理、没扣费,直接失败并释放预占,不进人工核对
+        // 渠道明确拒绝(4xx、业务错误码):确定没受理、没扣费。429 先换下一个模型(ADR-083),
+        // 换不了就直接失败并释放预占,不进人工核对
         if (error instanceof VideoSubmitRejectedError) {
+          const next = await switchModel(run, asset, deps, error);
+          if (next) { clearInterval(timer); return await advance(next, asset, deps); }
           await updateExecution(deps.db, run.id, token, { status: 'failed', error: error.message, leaseExpiresAt: null }, { notSubmitted: true });
           return;
         }
@@ -292,6 +317,11 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       if (submitted) await schedulePoll(deps, asset.id, poll);
     }
   } catch (error) {
+    // 调用时渠道确定没收下请求:跟着技能默认走的换下一个模型接着提交(ADR-083)
+    if (phase === 'calling') {
+      const next = await switchModel(run, asset, deps, error).catch(e => { log.warn('换模型失败', { operationId: run.id, error: String(e) }); return null; });
+      if (next) { clearInterval(timer); return await advance(next, asset, deps); }
+    }
     const message = error instanceof Error ? error.message : String(error);
     log.error('生成执行失败', { operationId: run.id, assetId: asset.id, phase, error: message });
     // 已返回的产物只重试下载;已提交视频只 query;可能发出的请求绝不自动重新 submit。

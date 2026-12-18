@@ -2,10 +2,11 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { JobTransaction, GenerationExecution } from './jobs';
 import { cAiChannels, cAiModels, cBudgetControl, cBudgetWindows, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions,
-  cLlmBudgets, cLlmUsage, cLlmRoutes, cProjects, roles, userRoles,
+  cLlmBudgets, cLlmUsage, cProjects, roles, userRoles,
   type CAiChannelRow, type CAiModelRow, type GenerationContext } from './schema';
 import { costToCnyMilli, entryOf, priceAmount, PriceError, videoUsage, type PriceTable, type PriceUsage, type VideoBillingInput } from './price';
-import { channelCooling, modelUnavailable } from './ai';
+import { channelCooling, firstUsable, loadSkillPlan, modelUnavailable, namedModelProblem, type SkillModel } from './ai';
+import { skillLabel, skillOf } from './skills';
 import { LLM_BUDGET_PERIOD_VALUES } from './enums';
 
 export type BudgetPeriod = typeof LLM_BUDGET_PERIOD_VALUES[number];
@@ -101,26 +102,78 @@ export function freezeModel(model: CAiModelRow, channel: CAiChannelRow): Generat
 const KIND_NAME: Record<GenerationKind, string> = { image: '图片', audio: '语音', video: '视频' };
 
 /**
- * 受理时冻结的模型与价格。modelKey 是创作者在生成区选的模型(ADR-078/082,只认同模态、开放给创作者的模型,
- * 或者就是这个 skill 的默认模型);不传时按 skill 路由。模型下线或渠道停用、冷却时不受理。
+ * 受理时定模型并冻结价格(ADR-082、ADR-083)。
+ * modelKey 是创作者点名的模型(这一拍单独选的、作品默认、图片节点选的):要在技能的模型顺序里,并且是默认模型或开放给创作者;
+ * 已下线、渠道冷却时不受理,也不换成别的,请创作者自己换。
+ * 不点名时按技能的调用顺序(默认排第一)挑第一个能用的:没下线、渠道没在冷却。
+ * (参数支不支持只在调用时换模型才看,受理时选中的模型按能力表降级,和以前一样。)
  */
 export async function resolveGenerationContext(tx: JobTransaction, skill: string, kind: GenerationKind, modelKey?: string) {
-  const [row] = modelKey
-    ? await tx.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels)
+  const plan = await loadSkillPlan(tx, skill, kind);
+  let picked: SkillModel | null;
+  if (modelKey) {
+    const [row] = await tx.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels)
       .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-      .where(and(eq(cAiModels.key, modelKey), eq(cAiModels.modality, kind))).for('share')
-    : await tx.select({ model: cAiModels, channel: cAiChannels }).from(cLlmRoutes)
-      .innerJoin(cAiModels, eq(cAiModels.key, cLlmRoutes.modelKey)).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-      .where(and(eq(cLlmRoutes.skill, skill), eq(cAiModels.modality, kind))).for('share');
-  if (!row) throw new BudgetError(modelKey ? `所选${KIND_NAME[kind]}模型不存在,请换一个模型` : `skill "${skill}" 未配置可用的${KIND_NAME[kind]}模型路由`, modelKey ? 400 : 503);
-  if (modelKey && row.model.scope === 'internal') {
-    // 仅限技能内部的模型:只有它就是这个 skill 的默认模型时才能点名(创作端列表里的缺省项)
-    const [route] = await tx.select({ modelKey: cLlmRoutes.modelKey }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
-    if (route?.modelKey !== row.model.key) throw new BudgetError(`所选${KIND_NAME[kind]}模型不开放给创作者,请换一个模型`, 400);
+      .where(and(eq(cAiModels.key, modelKey), eq(cAiModels.modality, kind)));
+    if (!row) throw new BudgetError(`所选${KIND_NAME[kind]}模型不存在,请换一个模型`, 400);
+    const unavailable = modelUnavailable(row.model, row.channel);
+    if (unavailable) throw new BudgetError(unavailable, channelCooling(row.channel) ? 503 : 400);
+    const pickWith = skillOf(skill)?.pickWith;
+    const problem = namedModelProblem(row.model, pickWith ? [plan, await loadSkillPlan(tx, pickWith, kind)] : [plan]);
+    if (problem) throw new BudgetError(problem, 400);
+    picked = row;
+  } else {
+    if (!plan.order.length) throw new BudgetError(`技能「${skillLabel(skill)}」还没有配置${KIND_NAME[kind]}模型,请管理员在后台「技能」里配置`, 503);
+    picked = firstUsable(plan.order);
+    if (!picked) throw new BudgetError(`技能「${skillLabel(skill)}」暂时没有可用的${KIND_NAME[kind]}模型,请稍后再试`, 503);
   }
-  const unavailable = modelUnavailable(row.model, row.channel);
-  if (unavailable) throw new BudgetError(unavailable, modelKey && !channelCooling(row.channel) ? 400 : 503);
-  return { channelId: row.channel.id, modelKey: row.model.key, context: freezeModel(row.model, row.channel) };
+  // 受理事务里锁住选中的模型和渠道,改价、下线等它提交
+  await tx.select({ key: cAiModels.key }).from(cAiModels).innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+    .where(eq(cAiModels.key, picked.model.key)).for('share');
+  return { channelId: picked.channel.id, modelKey: picked.model.key, context: freezeModel(picked.model, picked.channel) };
+}
+
+/**
+ * 渠道确定没收下请求时换下一个模型(ADR-083):只换跟着技能默认走的调用(创作者点名的不换),
+ * 按调用顺序挑排在后面、没试过、能用、支持这次参数的模型,按它重新报价、重新检查额度并改预占,执行记录改成新模型。
+ * 没有能换的、或者新报价超出额度,返回 null,调用方照原来的失败处理。在调用方的事务里,执行记录已经锁住。
+ */
+export async function switchGenerationModel(tx: JobTransaction, run: GenerationExecution, kind: GenerationKind,
+  supports?: (m: SkillModel) => boolean): Promise<GenerationExecution | null> {
+  if (typeof run.input.modelKey === 'string' && run.input.modelKey) return null;
+  if (run.vendorTaskId || run.result) return null;
+  const tried = new Set([...triedModels(run.input), ...(run.modelKey ? [run.modelKey] : [])]);
+  const plan = await loadSkillPlan(tx, String(run.input.skill), kind);
+  const next = firstUsable(plan.order, { supports, skip: tried });
+  if (!next) return null;
+  const context = freezeModel(next.model, next.channel);
+  let quote: number;
+  try { quote = quoteCost(context, kind, { inputBytes: 0, characters: textChars(run.input), video: requestedVideo(run.input) }); }
+  catch (err) { if (err instanceof BudgetError) return null; throw err; }
+  const reason = `渠道没收下请求,从「${run.context?.upstream ?? run.modelKey}」换到「${next.model.name}」`;
+  if (!await requote(tx, run.id, quote, context, reason)) return null;
+  const [updated] = await tx.update(cGenerationExecutions).set({ channelId: next.channel.id, modelKey: next.model.key, context,
+    input: { ...run.input, triedModels: [...tried] }, updatedAt: new Date() }).where(eq(cGenerationExecutions.id, run.id)).returning();
+  return updated ?? null;
+}
+
+/** 这次调用已经试过、渠道没收下的模型 */
+export function triedModels(input: Record<string, unknown>): string[] {
+  return Array.isArray(input.triedModels) ? input.triedModels.filter((k): k is string => typeof k === 'string') : [];
+}
+
+/** 换模型后按新报价改预占:额度检查和受理一样(扣掉这笔原来的预占再算),强制模式下超了不改、返回 false */
+async function requote(tx: JobTransaction, operationId: string, quote: number, pricing: GenerationContext, reason: string): Promise<boolean> {
+  const control = await lockBudget(tx);
+  const [r] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, operationId));
+  if (!r || r.status !== 'held') return false;
+  const windows = await currentWindows(tx, r.userId ?? null, r.acceptedAt);
+  const rejection = await limitRejection(tx, control, windows, r.userId ?? null, quote - (r.heldMilli ?? 0));
+  if (rejection && control.mode === 'enforce') return false;
+  await tx.update(cBudgetReservations).set({ heldMilli: quote, pricing, wouldReject: r.wouldReject || !!rejection, reason, updatedAt: new Date() })
+    .where(eq(cBudgetReservations.operationId, operationId));
+  for (const w of windows) await refreshWindow(tx, w);
+  return true;
 }
 /** 窗口是可核对投影:旧无身份流水 + 受理时归属的调用账本。不把未知金额合并成零。 */
 async function refreshWindow(tx: JobTransaction, w: typeof cBudgetWindows.$inferSelect) {
@@ -164,6 +217,19 @@ async function applicable(tx: JobTransaction, userId: string | null) {
   return rows.filter(row => row.scope === 'platform' || row.scope === 'user' && row.scopeKey === userId ||
     userId && row.scope === 'tier' && row.scopeKey === tier && !rows.some(u => u.scope === 'user' && u.scopeKey === userId && u.period === row.period));
 }
+/** 再加 extra 毫元会不会超出平台、个人或在途上限;超了返回给创作者看的错误 */
+async function limitRejection(tx: JobTransaction, control: typeof cBudgetControl.$inferSelect, windows: Array<typeof cBudgetWindows.$inferSelect>,
+  userId: string | null, extra: number): Promise<BudgetError | undefined> {
+  const rules = await applicable(tx, userId);
+  let rejection: BudgetError | undefined;
+  for (const rule of rules) {
+    const w = windows.find(w => w.scope === (rule.scope === 'platform' ? 'platform' : 'user') && w.scopeKey === (rule.scope === 'platform' ? '' : userId) && w.period === rule.period)!;
+    if (w.unknownCount || w.spentMilli + w.heldMilli + extra > rule.limitMilli) rejection ??= new BudgetError(`${rule.scope === 'platform' ? '平台' : '个人'}${PERIOD_LABEL[rule.period]}额度不足(含在途预占),${PERIOD_RESET[rule.period]}重置;请核对用量或调整限额`, rule.scope === 'platform' ? 503 : 403);
+  }
+  const inflight = windows.at(-1)!;
+  if (inflight.unknownCount || inflight.heldMilli + extra > control.inflightLimitMilli) rejection ??= new BudgetError('平台在途金额已达上限或存在未知费用,请先核对');
+  return rejection;
+}
 export async function reserve(tx: JobTransaction, input: { operationId: string; userId?: string | null; projectId?: string | null;
   kind: 'chat' | GenerationKind; quote: number | null; pricing: GenerationContext | null; acceptedAt?: Date; legacy?: boolean; reason?: string }) {
   const control = await lockBudget(tx);
@@ -172,14 +238,7 @@ export async function reserve(tx: JobTransaction, input: { operationId: string; 
   if (!input.legacy) money(input.quote);
   const at = input.acceptedAt ?? new Date();
   const windows = await currentWindows(tx, input.userId ?? null, at);
-  const rules = await applicable(tx, input.userId ?? null);
-  let rejection: BudgetError | undefined;
-  for (const rule of rules) {
-    const w = windows.find(w => w.scope === (rule.scope === 'platform' ? 'platform' : 'user') && w.scopeKey === (rule.scope === 'platform' ? '' : input.userId) && w.period === rule.period)!;
-    if (w.unknownCount || w.spentMilli + w.heldMilli + (input.quote ?? 0) > rule.limitMilli) rejection ??= new BudgetError(`${rule.scope === 'platform' ? '平台' : '个人'}${PERIOD_LABEL[rule.period]}额度不足(含在途预占),${PERIOD_RESET[rule.period]}重置;请核对用量或调整限额`, rule.scope === 'platform' ? 503 : 403);
-  }
-  const inflight = windows.at(-1)!;
-  if (inflight.unknownCount || inflight.heldMilli + (input.quote ?? 0) > control.inflightLimitMilli) rejection ??= new BudgetError('平台在途金额已达上限或存在未知费用,请先核对');
+  const rejection = await limitRejection(tx, control, windows, input.userId ?? null, input.quote ?? 0);
   if (rejection && control.mode === 'enforce' && !input.legacy) throw rejection;
   const [row] = await tx.insert(cBudgetReservations).values({ operationId: input.operationId, userId: input.userId, projectId: input.projectId, kind: input.kind,
     heldMilli: input.quote, windowIds: windows.map(w => w.id), mode: control.mode, wouldReject: !!rejection, pricing: input.pricing,

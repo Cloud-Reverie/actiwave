@@ -7,7 +7,7 @@ import { cAssets, cBudgetControl, cCodexEntities, cLlmBudgets, cShots } from "@a
 import { EntityCard } from "@actiwave/dsl";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -62,9 +62,11 @@ beforeAll(async () => {
   // mock 渠道 + 定价:批量受理要做预算预留,未定价的路由会拒绝受理;Seedance 用来测首尾帧和参考图二选一
   const mock = await createChannel(app, admin, { protocol: "mock" });
   const aicloud = await createChannel(app, admin, { protocol: "aicloud" });
-  await setRoute(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: "wall-image", modality: "image", cost: cost.image(25) }));
-  await setRoute(app, admin, "video.beat", await createModel(app, admin, { channelId: mock, upstream: "wall-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }) }));
+  await setSkillModels(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: "wall-image", modality: "image", cost: cost.image(25) }));
+  const wallVideo = await createModel(app, admin, { channelId: mock, upstream: "wall-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }) });
   seedanceKey = await createModel(app, admin, { channelId: aicloud, upstream: "doubao-seedance-2-5", modality: "video", cost: cost.clip({ "6s": 3000, "10s": 5000 }), scope: "creator" });
+  // 创作者只能选技能「生成视频」模型顺序里的模型(ADR-083)
+  await setSkillModels(app, admin, "video.beat", [wallVideo, seedanceKey]);
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "首帧墙验收" } })).json().id;
   shotId = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "鹦鹉螺号" } })).json().id;

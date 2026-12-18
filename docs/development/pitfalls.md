@@ -24,7 +24,7 @@
 | P-36 | NestJS 与服务端 | drizzle 把驱动错误包进 cause:唯一约束冲突的 code 在 err.cause.code | 现行 |
 | P-38 | NestJS 与服务端 | NestJS 模块循环依赖:初始化即崩且错误几乎无信息 | 现行 |
 | P-47 | NestJS 与服务端 | generateStructured 对空响应未防护:模型偶发空 content → JSON.parse("") → 500,UI 静默失败 | 现行 |
-| P-59 | NestJS 与服务端 | skill 路由复制带 max_tokens 压过代码默认 | 现行 |
+| P-59 | NestJS 与服务端 | skill 路由复制带 max_tokens 压过代码默认 | 已失效:启动时不再复制路由,参数只有技能设置和代码默认两级(ADR-083) |
 | P-60 | NestJS 与服务端 | 推理模型(M3)结构化生成三连坑 | 现行 |
 | P-61 | NestJS 与服务端 | 全局异常过滤器两坑:content-type 未重置 + Fastify 原生错误 | 现行 |
 | P-62 | NestJS 与服务端 | 日志/队列依赖的两处版本形态 | 现行 |

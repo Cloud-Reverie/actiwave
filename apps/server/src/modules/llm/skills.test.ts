@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messageText } from "@actiwave/llm";
-import { SKILLS, buildMessages, legacySystemOverride, tidyPrompt } from "./skills";
+import { SKILL_CATALOG } from "@actiwave/db/skills";
+import { SKILLS, buildMessages, tidyPrompt } from "./skills";
 import { AiCodexEntrySchema, AiCodexLabelsSchema, AiEchoesSchema, AiEndingHintSchema, AiRecapSchema } from "../drafts/drafts.service";
 
 /** skill registry(ADR-032 结构化):system 三段拼装 / json 字段级产物 / legacy 兜底 / 正反例。
@@ -87,31 +88,6 @@ describe("写提示词的两个 skill(视频提示词、画面提示词)", () =>
   });
 });
 
-describe("legacy 整段覆盖兜底(ADR-032 拆分迁移期)", () => {
-  const def = SKILLS["codex.entity.scene.profile.expand"]!;
-
-  it("三段/字段描述全空且老列非空 → 整段替代背景+产物", () => {
-    const o = { systemPrompt: "拆分前的整段老配置" };
-    expect(legacySystemOverride(o)).toBe(true);
-    const sys = messageText(buildMessages(def, o, {})[0]!.content);
-    expect(sys.startsWith("拆分前的整段老配置")).toBe(true);
-    expect(sys).not.toContain("只写环境与氛围"); // 默认产物段被整段取代
-  });
-
-  it("任一新段有覆盖 → legacy 不生效,走三段拼装", () => {
-    const o = { systemPrompt: "老配置", systemForbidden: "新的禁止段" };
-    expect(legacySystemOverride(o)).toBe(false);
-    const sys = messageText(buildMessages(def, o, {})[0]!.content);
-    expect(sys).toContain("新的禁止段");
-    expect(sys).not.toContain("老配置");
-  });
-
-  it("无覆盖/老列为空 → 非legacy", () => {
-    expect(legacySystemOverride(null)).toBe(false);
-    expect(legacySystemOverride({ systemPrompt: null })).toBe(false);
-  });
-});
-
 describe("tidyPrompt", () => {
   it("连续句读与空白归一", () => {
     expect(tidyPrompt("甲。乙。。 丙。,丁  戊")).toBe("甲。乙。丙,丁 戊");
@@ -188,5 +164,16 @@ describe("起草 skill(ADR-063 C4)", () => {
 
   it("chapter.recap 预算给足:路由到 M3 推理模型时思考段也计 token,4000 会截断(线上 finish=length)", () => {
     expect(SKILLS["chapter.recap"]!.maxTokens).toBeGreaterThanOrEqual(12000);
+  });
+});
+
+describe("技能清单与提示词默认值对齐(ADR-083)", () => {
+  it("可改提示词的技能都有代码默认,有代码默认的都在清单里且标了可改提示词", () => {
+    const promptKeys = SKILL_CATALOG.filter((s) => s.prompt).map((s) => s.key).sort();
+    expect(Object.keys(SKILLS).sort()).toEqual(promptKeys);
+  });
+  it("文本技能都在 SKILLS 里(执行要用它的默认参数),小秘书的两个技能上线前除外", () => {
+    const chat = SKILL_CATALOG.filter((s) => s.modality === "chat" && !s.pending).map((s) => s.key);
+    for (const key of chat) expect(SKILLS[key], key).toBeDefined();
   });
 });

@@ -116,3 +116,42 @@ export function createSpeechGenerator(providerType: string, cfg?: MiniMaxSpeechC
       throw new Error(`未知语音渠道类型 "${providerType}"(admin /admin/llm 渠道 type 目前支持 minimax/mock)`);
   }
 }
+
+const strField = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+/**
+ * 换模型时用(ADR-083):这个模型能不能原样接下这次生成请求,不降级、不丢东西。只看能力表,认不出的模型不能接。
+ * input 是执行记录里的请求(时长、分辨率、比例、音频、首尾帧、参考图、提示词)。
+ * 例:要带声音或超过 15 秒的视频跳过 H3;带人物参考的图片跳过不收参考图的模型。
+ */
+export function supportsRequest(kind: "image" | "video" | "audio", providerType: string, model: string, input: Record<string, unknown>): boolean {
+  const prompt = typeof input.prompt === "string" ? input.prompt : "";
+  if (kind === "audio") return providerType === "minimax" || providerType === "mock";
+  if (kind === "image") {
+    const caps = imageCapabilitiesOf(providerType, model);
+    if (!caps) return false;
+    if (strField(input.referenceAssetId) && caps.subjectRefs === 0) return false;
+    return prompt.length <= caps.maxPromptChars;
+  }
+  const caps = videoCapabilitiesOf(providerType, model);
+  if (!caps) return false;
+  const first = Boolean(strField(input.firstFrameAssetId)), last = Boolean(strField(input.lastFrameAssetId));
+  const refs = Array.isArray(input.refAssets) ? input.refAssets.length : strField(input.subjectRefAssetId) ? 1 : 0;
+  if (first && !caps.firstFrame) return false;
+  if (last && !caps.lastFrame) return false;
+  if (refs > caps.subjectRefs) return false;
+  if (refs > 0 && (first || last) && caps.refsExcludeFrames) return false;
+  if (!first && !last && refs === 0 && !caps.textOnly) return false;
+  if (input.generateAudio === true && !caps.audio) return false;
+  if (prompt.length > caps.maxPromptChars) return false;
+  const sec = input.durationSec;
+  if (typeof sec === "number") {
+    const ok = caps.durations.length > 0 ? caps.durations.includes(sec) : caps.durationRange ? sec >= caps.durationRange.min && sec <= caps.durationRange.max : true;
+    if (!ok) return false;
+  }
+  const resolution = strField(input.resolution);
+  if (resolution && caps.resolutions.length > 0 && !caps.resolutions.some((r) => r.toLowerCase() === resolution.toLowerCase())) return false;
+  const ratio = strField(input.ratio);
+  if (ratio && ratio !== "adaptive" && caps.ratios && !caps.ratios.includes(ratio)) return false;
+  return true;
+}

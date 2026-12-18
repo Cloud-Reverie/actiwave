@@ -722,35 +722,40 @@ export const cGenerationExecutions = pgTable("c_generation_executions", {
   index("c_generation_executions_recovery").on(t.status, t.nextDispatchAt, t.leaseExpiresAt),
 ]);
 
-/** Skill 路由:skill 清单是代码常量(admin 不改 prompt);这里只配"用哪个模型 + 参数 + 降级" */
-export const cLlmRoutes = pgTable("c_llm_routes", {
-  skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
-  modelKey: text("model_key")
-    .notNull()
-    .references(() => cAiModels.key, { onDelete: "restrict" }),
-  temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
+/**
+ * 技能的后台配置(ADR-083):取代 c_llm_routes 和 c_llm_skills。一行 = 代码技能清单(@actiwave/db/skills)里的一个技能:
+ * 默认模型、创作者能否自选、参数和提示词覆盖;模型顺序在 c_ai_skill_models。
+ * 提示词各列为 NULL = 用代码默认(server 的 skills.ts 是默认值单源);技能有哪些、模板能用哪些变量是代码的事。
+ * 默认模型必须在这个技能的模型顺序里;调用时默认排第一,其余按顺序,用不了就换下一个。
+ */
+export const cAiSkillSettings = pgTable("c_ai_skill_settings", {
+  skill: text("skill").primaryKey(),
+  defaultModel: text("default_model").references(() => cAiModels.key, { onDelete: "restrict" }),
+  /** 创作者能不能自己选模型(只对有选择器的技能有意义);关掉后统一用默认模型 */
+  creatorChoice: boolean("creator_choice").notNull().default(true),
   maxTokens: integer("max_tokens"),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** Skill 配置覆盖:prompt 文案/输出格式/正反例/参数的 admin 覆盖层(ADR-020,ADR-032 结构化)。
- *  代码 registry(skills 默认模板/变量逻辑)是单源默认值;这里字段级 NULL = 用代码默认。
- *  skill 是否存在由代码 registry 决定——本表只覆盖文案,不增删能力。 */
-export const cLlmSkills = pgTable("c_llm_skills", {
-  skill: text("skill").primaryKey(), // 代码 registry 里的 skill key(如 codex.profile.expand)
-  systemPrompt: text("system_prompt"), // [legacy] 拆分前的整段覆盖:三段/字段描述全空时兜底生效,admin 保存即迁移为分段
-  userTemplate: text("user_template"), // NULL=用代码默认;{{var}} 占位由代码渲染
-  format: text("format"), // "text" | "json";NULL=用代码默认
+  temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
   systemBackground: text("system_background"), // 背景设定:你是谁/现在做什么
   systemOutput: text("system_output"), // 产物描述(text 格式整段;json 格式走 jsonFieldDescs 字段级)
   systemForbidden: text("system_forbidden"), // 禁止事项(拼装时置于尾部突出)
-  jsonFieldDescs: jsonb("json_field_descs").$type<Record<string, string>>(), // json 产物字段级描述(字段名代码写死,与消费端 schema 一致)
-  examplePos: text("example_pos"), // 正例(可选,填了才拼进 system)
-  exampleNeg: text("example_neg"), // 反例(可选)
-  maxTokens: integer("max_tokens"), // 参数覆盖(优先级:skill 覆盖 > 路由 > 代码默认)
-  temperature: integer("temperature"), // ×100 存整数(0.7 → 70)
+  jsonFieldDescs: jsonb("json_field_descs").$type<Record<string, string>>(), // json 产物字段级描述(字段名代码写死)
+  examplePos: text("example_pos"), // 正例(空串 = 显式清掉代码默认)
+  exampleNeg: text("example_neg"), // 反例
+  userTemplate: text("user_template"), // {{var}} 占位由代码渲染
+  format: text("format"), // "text" | "json"
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 技能的模型顺序(ADR-083):position 从 0 起;删模型前要先从所有技能里拿掉 */
+export const cAiSkillModels = pgTable(
+  "c_ai_skill_models",
+  {
+    skill: text("skill").notNull().references(() => cAiSkillSettings.skill, { onDelete: "cascade" }),
+    modelKey: text("model_key").notNull().references(() => cAiModels.key, { onDelete: "restrict" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.skill, t.modelKey] }), index("c_ai_skill_models_model").on(t.modelKey)],
+);
 
 /** LLM 用量流水:谁/哪个作品/哪个 skill/多少 token/估算成本(毫元);admin 列表 + 预算熔断的数据源 */
 export const cLlmUsage = pgTable(
@@ -831,8 +836,7 @@ export const cBudgetAdjustments = pgTable('c_budget_adjustments', {
 
 export type CAiChannelRow = typeof cAiChannels.$inferSelect;
 export type CAiModelRow = typeof cAiModels.$inferSelect;
-export type CLlmRouteRow = typeof cLlmRoutes.$inferSelect;
-export type CLlmSkillRow = typeof cLlmSkills.$inferSelect;
+export type CAiSkillSettingsRow = typeof cAiSkillSettings.$inferSelect;
 export type CLlmUsageRow = typeof cLlmUsage.$inferSelect;
 
 export type CProjectRow = typeof cProjects.$inferSelect;

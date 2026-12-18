@@ -95,7 +95,7 @@ const routes = (): [string, string][] => [
   ["admin-role-new", "/admin/roles/new"],
   ["admin-llm-channels", "/admin/llm/channels"],
   ["admin-llm-models", "/admin/llm/models"],
-  ["admin-llm-routes", "/admin/llm/routes"],
+  ["admin-llm-skill", "/admin/llm/skills/shot.beat.videoprompt"],
   ["admin-llm-skills", "/admin/llm/skills"],
   ["admin-llm-usage", "/admin/llm/usage"],
   ["admin-monitor", "/admin/monitor"],

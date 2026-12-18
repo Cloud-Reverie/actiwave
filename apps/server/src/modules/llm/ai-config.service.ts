@@ -7,7 +7,8 @@
  */
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { asc, count, eq, isNotNull, sql } from "drizzle-orm";
-import { cAiChannels, cAiModels, cGenerationExecutions, cLlmRoutes, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
+import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, cGenerationExecutions, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
+import { skillLabel } from "@actiwave/db/skills";
 import { channelCooling, priceVersion, recordChannelFailure, recordChannelSuccess } from "@actiwave/db/ai";
 import { checkPriceTable, normalizePriceTable, type PriceModality, type PriceTable } from "@actiwave/db/price";
 import { createChatProvider, decryptSecret, encryptSecret, maskSecret, supportsChat } from "@actiwave/llm";
@@ -290,22 +291,29 @@ export class AiConfigService {
   // ---------- 模型 ----------
 
   async listModels(): Promise<{ items: AiModelInfo[] }> {
-    const [rows, routes, used] = await Promise.all([
+    const [rows, routes, defaults, used] = await Promise.all([
       db
         .select({ model: cAiModels, channel: cAiChannels })
         .from(cAiModels)
         .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
         .orderBy(asc(cAiModels.modality), asc(cAiModels.sort), asc(cAiModels.createdAt)),
-      db.select({ skill: cLlmRoutes.skill, modelKey: cLlmRoutes.modelKey }).from(cLlmRoutes).orderBy(asc(cLlmRoutes.skill)),
+      db.select({ skill: cAiSkillModels.skill, modelKey: cAiSkillModels.modelKey }).from(cAiSkillModels).orderBy(asc(cAiSkillModels.skill)),
+      db.select({ skill: cAiSkillSettings.skill, modelKey: cAiSkillSettings.defaultModel }).from(cAiSkillSettings).where(isNotNull(cAiSkillSettings.defaultModel)),
       db.selectDistinct({ modelKey: cGenerationExecutions.modelKey }).from(cGenerationExecutions).where(isNotNull(cGenerationExecutions.modelKey)),
     ]);
     const skills = new Map<string, string[]>();
     for (const r of routes) skills.set(r.modelKey, [...(skills.get(r.modelKey) ?? []), r.skill]);
+    const defaultFor = new Map<string, string[]>();
+    for (const r of defaults) if (r.modelKey) defaultFor.set(r.modelKey, [...(defaultFor.get(r.modelKey) ?? []), r.skill]);
     const usedSet = new Set(used.map((r) => r.modelKey));
-    return { items: rows.map(({ model, channel }) => this.modelInfo(model, channel, skills.get(model.key) ?? [], usedSet.has(model.key))) };
+    return {
+      items: rows.map(({ model, channel }) =>
+        this.modelInfo(model, channel, { skills: skills.get(model.key) ?? [], defaultFor: defaultFor.get(model.key) ?? [] }, usedSet.has(model.key)),
+      ),
+    };
   }
 
-  private modelInfo(m: CAiModelRow, c: CAiChannelRow, skills: string[], used: boolean): AiModelInfo {
+  private modelInfo(m: CAiModelRow, c: CAiChannelRow, membership: { skills: string[]; defaultFor: string[] }, used: boolean): AiModelInfo {
     return {
       key: m.key,
       name: m.name,
@@ -323,7 +331,8 @@ export class AiConfigService {
       usable: m.scope !== "offline" && c.enabled && !channelCooling(c),
       tiers: modelTiers(c.protocol, m.modality, m.upstream),
       known: modelKnown(c.protocol, m.modality, m.upstream),
-      skills,
+      skills: membership.skills,
+      defaultFor: membership.defaultFor,
       used,
       createdAt: m.createdAt.toISOString(),
     };
@@ -395,12 +404,12 @@ export class AiConfigService {
     return { key: input.key };
   }
 
-  /** 改价对之后受理的调用生效(已受理的按冻结的价目结算);下线前要先给用它做默认的技能换模型 */
+  /** 改价对之后受理的调用生效(已受理的按冻结的价目结算);下线前要先给用它做默认模型的技能换默认模型 */
   async updateModel(key: string, input: AiModelUpdateInput): Promise<{ ok: true }> {
     const { model, channel } = await this.modelOr404(key);
     if (input.scope !== undefined && input.scope !== model.scope) {
       this.checkScope(input.scope, channel.protocol, model.modality, model.upstream);
-      if (input.scope === "offline") await this.assertNoRoutes(key, "下线");
+      if (input.scope === "offline") await this.assertNotDefault(key);
     }
     const priced = input.cost !== undefined ? this.checkedCost(model.modality, input.cost) : null;
     await db
@@ -417,10 +426,19 @@ export class AiConfigService {
     return { ok: true };
   }
 
-  private async assertNoRoutes(key: string, action: string) {
-    const routes = await db.select({ skill: cLlmRoutes.skill }).from(cLlmRoutes).where(eq(cLlmRoutes.modelKey, key));
-    if (routes.length) {
-      throw new BadRequestException(`技能 ${routes.map((r) => r.skill).join("、")} 还用它做默认模型,先给这些技能换模型再${action}`);
+  /** 技能的默认模型不能下线(ADR-083):先在技能页换默认;只在模型顺序里的可以下线,调用时跳过 */
+  private async assertNotDefault(key: string) {
+    const rows = await db.select({ skill: cAiSkillSettings.skill }).from(cAiSkillSettings).where(eq(cAiSkillSettings.defaultModel, key));
+    if (rows.length) {
+      throw new BadRequestException(`技能「${rows.map((r) => skillLabel(r.skill)).join("」「")}」用它做默认模型,先在技能页换默认模型再下线`);
+    }
+  }
+
+  /** 删模型前要先从所有技能的模型顺序里拿掉 */
+  private async assertInNoSkill(key: string) {
+    const rows = await db.select({ skill: cAiSkillModels.skill }).from(cAiSkillModels).where(eq(cAiSkillModels.modelKey, key));
+    if (rows.length) {
+      throw new BadRequestException(`技能「${rows.map((r) => skillLabel(r.skill)).join("」「")}」的模型顺序里有它,先在技能页拿掉再删除`);
     }
   }
 
@@ -459,7 +477,7 @@ export class AiConfigService {
   /** 只有从没用过、没有技能指向它的能删;用过的下线 */
   async deleteModel(key: string): Promise<{ ok: true }> {
     await this.modelOr404(key);
-    await this.assertNoRoutes(key, "删除");
+    await this.assertInNoSkill(key);
     const used = await db.select({ id: cGenerationExecutions.id }).from(cGenerationExecutions).where(eq(cGenerationExecutions.modelKey, key)).limit(1);
     if (used.length) throw new BadRequestException("这个模型已经有调用记录,不能删,可以下线");
     try {

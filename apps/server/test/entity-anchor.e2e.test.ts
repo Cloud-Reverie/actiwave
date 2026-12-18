@@ -10,7 +10,7 @@ import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./hel
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { WAIST_UP_FRAME_HINT } from "../src/modules/assets/frame-prompt";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * 定妆照(整改计划 2.2,ADR-056):候选生成 → 挑一张采纳写入 visual.anchor;
@@ -45,7 +45,7 @@ beforeAll(async () => {
   }
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
   const image = await createModel(app, admin, { channelId: mock, upstream: `anchor-image-${randomUUID()}`, modality: "image", cost: cost.image(25) });
-  for (const skill of [IMAGESET_SKILL, "shot.beat.frame"]) await setRoute(app, admin, skill, image);
+  for (const skill of [IMAGESET_SKILL, "shot.beat.frame"]) await setSkillModels(app, admin, skill, image);
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "定妆照验收" } })).json().id;
   const ned = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "尼德·兰" } });

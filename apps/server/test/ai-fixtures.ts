@@ -1,8 +1,11 @@
 /**
- * 测试用的渠道、模型、默认模型(ADR-082):走后台接口 /api/admin/ai/*,价格用旧测试习惯的毫元写,这里换成成本价目(微元)。
+ * 测试用的渠道、模型(ADR-082)、技能的模型顺序(ADR-083):走后台接口 /api/admin/ai/*,价格用旧测试习惯的毫元写,这里换成成本价目(微元)。
  */
 import { randomUUID } from "node:crypto";
 import type { PriceTable } from "@actiwave/db/price";
+import { cAiSkillModels, cAiSkillSettings } from "@actiwave/db";
+import type { ActiwaveDb } from "@actiwave/db/node";
+import { asc, eq } from "drizzle-orm";
 
 type Inject = { inject: (input: any) => Promise<any> };
 type Headers = Record<string, string>;
@@ -57,7 +60,50 @@ export async function createModel(
   return key;
 }
 
-export async function setRoute(app: Inject, headers: Headers, skill: string, modelKey: string, extra: { maxTokens?: number; temperature?: number } = {}) {
-  const r = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers, payload: { skill, modelKey, ...extra } });
-  if (r.statusCode !== 200) throw new Error(`设默认模型失败 ${skill} ${r.statusCode} ${r.body}`);
+/**
+ * 设技能的模型顺序(ADR-083,走后台接口):第一个是默认模型;extra 是文本技能的参数(不给 = 用代码默认)。
+ * 只能设代码技能清单里的技能;清单外的测试技能键用 writeSkillModels 直接写库。
+ */
+export async function setSkillModels(app: Inject, headers: Headers, skill: string, models: string | string[], extra: { maxTokens?: number; temperature?: number; creatorChoice?: boolean } = {}) {
+  const list = typeof models === "string" ? [models] : models;
+  const r = await app.inject({ method: "PATCH", url: `/api/admin/ai/skills/${encodeURIComponent(skill)}`, headers, payload: { models: list, defaultModel: list[0] ?? null, ...extra } });
+  if (r.statusCode !== 200) throw new Error(`设技能模型失败 ${skill} ${r.statusCode} ${r.body}`);
+}
+
+/** 直接写库设技能的模型顺序(第一个是默认模型),整串替换;清单外的技能键也能写 */
+export async function writeSkillModels(db: ActiwaveDb, skill: string, models: string[], settings: { creatorChoice?: boolean } = {}) {
+  await db.transaction(async (tx) => {
+    await tx.insert(cAiSkillSettings).values({ skill, defaultModel: models[0] ?? null, ...settings })
+      .onConflictDoUpdate({ target: cAiSkillSettings.skill, set: { defaultModel: models[0] ?? null, ...settings, updatedAt: new Date() } });
+    await tx.delete(cAiSkillModels).where(eq(cAiSkillModels.skill, skill));
+    if (models.length) await tx.insert(cAiSkillModels).values(models.map((modelKey, position) => ({ skill, modelKey, position })));
+  });
+}
+
+/** 存下技能当前的配置,返回还原函数(测试改了共享的技能配置,结束时放回去) */
+export async function snapshotSkill(db: ActiwaveDb, skill: string): Promise<() => Promise<void>> {
+  const [settings] = await db.select().from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill));
+  const models = await db.select().from(cAiSkillModels).where(eq(cAiSkillModels.skill, skill)).orderBy(asc(cAiSkillModels.position));
+  return async () => {
+    await db.transaction(async (tx) => {
+      await tx.delete(cAiSkillModels).where(eq(cAiSkillModels.skill, skill));
+      await tx.delete(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill));
+      if (settings) await tx.insert(cAiSkillSettings).values(settings);
+      if (models.length) await tx.insert(cAiSkillModels).values(models);
+    });
+  };
+}
+
+/** 清掉技能的配置(模型顺序和设置) */
+export async function clearSkill(db: ActiwaveDb, skill: string) {
+  await db.transaction(async (tx) => {
+    await tx.delete(cAiSkillModels).where(eq(cAiSkillModels.skill, skill));
+    await tx.delete(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill));
+  });
+}
+
+/** 技能现在的默认模型(没配置为 null) */
+export async function skillDefault(db: ActiwaveDb, skill: string): Promise<string | null> {
+  const [row] = await db.select({ defaultModel: cAiSkillSettings.defaultModel }).from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill));
+  return row?.defaultModel ?? null;
 }

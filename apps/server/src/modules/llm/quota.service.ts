@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { cGenerationExecutions, cBudgetReservations, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
 import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle, type GenerationKind } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
-import { recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
+import { isNotAccepted, recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
 import { db } from '../../infra/db/client';
 import { log } from '../../common/log';
@@ -90,6 +90,14 @@ export class QuotaService {
       await tx.update(cGenerationExecutions).set({ status: 'needs_reconciliation', leaseExpiresAt: null, updatedAt: new Date() })
         .where(eq(cGenerationExecutions.id, id));
     });
+    // 渠道确定没收下请求(连不上、429、5xx,ADR-083):没发生费用,释放预占(技能接着换下一个模型),不进待核对
+    const notAccepted = (id: string, e: unknown) => db.transaction(async tx => {
+      await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)).for('update');
+      await markReservation(tx, id, 'released', `渠道没收下请求:${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+      await tx.update(cGenerationExecutions).set({ status: 'failed', error: e instanceof Error ? e.message.slice(0, 500) : String(e), leaseExpiresAt: null, updatedAt: new Date() })
+        .where(eq(cGenerationExecutions.id, id));
+    });
+    const failed = (id: string, e: unknown) => isNotAccepted(e) ? notAccepted(id, e) : uncertain(id);
     // 渠道健康(ADR-082):渠道答上来记一次成功,连不上、429、5xx 记一次失败;记不上不影响这次调用
     const healthy = () => { void recordChannelSuccess(db, route.channelId).catch(e => log.warn(`渠道健康记录失败: ${String(e)}`)); };
     const faulty = (e: unknown) => { void recordChannelFailure(db, route.channelId, e).catch(err => log.warn(`渠道健康记录失败: ${String(err)}`)); };
@@ -97,7 +105,7 @@ export class QuotaService {
       const id = await begin(req), stop = await start(id, req);
       let out: ChatResult;
       try { out = await (direct && raw.chatDirect ? raw.chatDirect(req) : raw.chat(req)); }
-      catch (e) { if (!req.signal?.aborted) faulty(e); await uncertain(id); stop(); throw e; }
+      catch (e) { if (!req.signal?.aborted) faulty(e); await (req.signal?.aborted ? uncertain(id) : failed(id, e)); stop(); throw e; }
       healthy();
       try { await track(id, out.usage); return out; }
       catch (e) { await uncertain(id); throw e; } finally { stop(); }
@@ -105,15 +113,18 @@ export class QuotaService {
     return { name: raw.name, capabilities: () => raw.capabilities(), chat: req => chat(req),
       ...(raw.chatDirect ? { chatDirect: (req: ChatRequest) => chat(req, true) } : {}),
       async *stream(req) {
-        const id = await begin(req), stop = await start(id, req); let done = false, answered = false;
+        const id = await begin(req), stop = await start(id, req); let done = false, answered = false, refused: unknown;
         try {
           for await (const event of raw.stream(req)) {
             if (!answered) { answered = true; healthy(); }
             if (event.type === 'done') { await track(id, event.usage); done = true; }
             yield event;
           }
-        } catch (e) { if (!answered && !req.signal?.aborted) faulty(e); throw e; }
-        finally { stop(); if (!done) await uncertain(id); }
+        } catch (e) {
+          if (!answered && !req.signal?.aborted) { faulty(e); if (isNotAccepted(e)) refused = e; }
+          throw e;
+        }
+        finally { stop(); if (!done) await (refused ? notAccepted(id, refused) : uncertain(id)); }
       },
     };
   }
