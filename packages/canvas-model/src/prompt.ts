@@ -82,6 +82,12 @@ export function expandPromptMentions(text: string, entities: readonly PromptEnti
   return { text: out, warnings };
 }
 
+/** 台词加「」;创作者自己已经用「」括起来的不再套一层(否则成了「「…」」) */
+function quoteLine(text: string): string {
+  const t = text.trim();
+  return t.startsWith("「") && t.endsWith("」") ? t : `「${t}」`;
+}
+
 export function assembleBeatVideoPrompt(input: BeatVideoPromptInput): BeatVideoPromptResult {
   const { stylePrompt, beat, entities } = input;
   const warnings: string[] = [];
@@ -95,7 +101,7 @@ export function assembleBeatVideoPrompt(input: BeatVideoPromptInput): BeatVideoP
   const camera = `运镜:${CAMERA_MOVE_PHRASES[beat.cameraMove] ?? beat.cameraMove}${moveNote ? `,${moveNote}` : ""}。`;
   const soundParts: string[] = [];
   for (const line of beat.dialogue) {
-    soundParts.push(`${line.speaker}:「${line.text}」`);
+    soundParts.push(`${line.speaker}:${quoteLine(line.text)}`);
   }
   if (beat.sfx.trim()) soundParts.push(beat.sfx.trim());
   const audio = soundParts.length > 0 ? `声音:${soundParts.join(";")}` : "";
@@ -145,8 +151,24 @@ export function beatVideoPromptOf(beat: Beat, ctx: PromptContext): ResolvedPromp
 export const FRAME_END_MOMENT = "画面时刻:这一拍结束时的画面。";
 
 /**
- * AI 图片节点的画面提示词:写过的照文字用(@ 同样展开);没写过时跟随归属的那一拍现拼(内容和拍的视频提示词同一份清单,
- * 画结束时的画面时前面多一句画面时刻)。没写过又没有归属的节点没有剧本可跟随,返回 undefined。
+ * 拍的画面提示词(AI 图片节点跟随剧本时用):一张定格画面画不出声音和镜头运动,只取看得见的几段:
+ * 镜头规格(不带秒数)、画面内容、光影氛围、视觉风格;不带台词、音效和运镜。
+ * 台词原文和这类说明会被擅长写字的出图模型(MiniMax-H3-Image)当成字幕画进画面(P-90);AI 写的画面提示词也不写对白。
+ */
+export function assembleBeatImagePrompt(input: BeatVideoPromptInput): { text: string; warnings: string[] } {
+  const { stylePrompt, beat, entities } = input;
+  const warnings: string[] = [];
+  const description = beat.description.trim();
+  const scene = description ? `画面内容:${expandPromptMentions(description, entities, warnings).text}` : "";
+  const lighting = beat.lighting.trim() ? `光影氛围:${beat.lighting.trim()}` : "";
+  const style = stylePrompt.trim() ? `视觉风格:${stylePrompt.trim()}` : "";
+  const text = [`镜头规格:${beat.shotSize}。`, scene, lighting, style].filter(Boolean).join("\n\n");
+  return { text, warnings };
+}
+
+/**
+ * AI 图片节点的画面提示词:写过的照文字用(@ 同样展开);没写过时跟随归属的那一拍现拼(只取看得见的几段,
+ * 见 assembleBeatImagePrompt;画结束时的画面时前面多一句画面时刻)。没写过又没有归属的节点没有剧本可跟随,返回 undefined。
  */
 export function nodeImagePromptOf(doc: ShotDoc, node: BoardNode, ctx: PromptContext): ResolvedPrompt | undefined {
   if (node.kind !== "imageAi") return undefined;
@@ -155,7 +177,7 @@ export function nodeImagePromptOf(doc: ShotDoc, node: BoardNode, ctx: PromptCont
   const owner = node.owner;
   const beat = owner ? doc.beats.find((b) => b.id === owner.beatId) : undefined;
   if (!owner || !beat) return undefined;
-  const assembled = assembleBeatVideoPrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
+  const assembled = assembleBeatImagePrompt({ stylePrompt: ctx.stylePrompt, beat, entities: ctx.entities });
   const text = owner.when === "end" ? `${FRAME_END_MOMENT}\n\n${assembled.text}` : assembled.text;
   return { text, follows: true, warnings: assembled.warnings };
 }

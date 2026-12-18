@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, EntityCard } from "@actiwave/dsl";
 import type { Beat as BeatT } from "@actiwave/dsl";
-import { assembleBeatVideoPrompt, beatVideoPromptOf, prevBeatSummaryOf, promptSourceHashOf, promptStaleSources, promptWriteInputOf, textFingerprint } from "./prompt";
+import { assembleBeatImagePrompt, assembleBeatVideoPrompt, beatVideoPromptOf, prevBeatSummaryOf, promptSourceHashOf, promptStaleSources, promptWriteInputOf, textFingerprint } from "./prompt";
 import { joinShotDoc, type ShotDoc } from "./doc";
 import { Shot } from "@actiwave/dsl";
 
@@ -53,6 +53,15 @@ describe("assembleBeatVideoPrompt(ADR-026)", () => {
     expect(r.segments.audio).toContain("林探长:「案子不说谎。」");
     expect(r.segments.audio).toContain("脚步声");
     expect(r.warnings).toHaveLength(0);
+  });
+
+  it("台词已经自带「」时不再套一层", () => {
+    const r = assembleBeatVideoPrompt({
+      stylePrompt: "",
+      beat: beat({ dialogue: [{ id: "line_q1", speaker: "康塞尔", text: "「圆锥形。」" }, { id: "line_q2", speaker: "阿龙纳斯", text: "钢铁做不到。" }] }),
+      entities: [],
+    });
+    expect(r.segments.audio).toBe("声音:康塞尔:「圆锥形。」;阿龙纳斯:「钢铁做不到。」");
   });
 
   it("@名 替换为实体名(视觉摘要=profile+visual.prompt 截断)", () => {
@@ -207,5 +216,31 @@ describe("指纹与「剧本已改」", () => {
     expect(input.vars.audio).toContain("阿青:「走吧」");
     expect(input.sourceHash).toEqual(promptSourceHashOf(d, "b2", ctx));
     expect(promptWriteInputOf(d, "gone", ctx)).toBeUndefined();
+  });
+});
+
+describe("assembleBeatImagePrompt(AI 图片节点跟随剧本)", () => {
+  it("只取看得见的:镜头规格(不带秒数)、画面内容、光影氛围、视觉风格;不带台词、音效、运镜", () => {
+    const r = assembleBeatImagePrompt({
+      stylePrompt: "民国胶片质感",
+      beat: beat({
+        description: "@林探长 驻足回望,雾气弥漫",
+        lighting: "路灯昏黄",
+        dialogue: [{ id: "line_t1", speaker: "林探长", text: "案子不说谎。" }],
+        sfx: "脚步声",
+      }),
+      entities: [entity("林探长", "ent_lin", "32 岁私家侦探,清瘦", "风衣礼帽")],
+    });
+    expect(r.text).toBe(
+      "镜头规格:特写。\n\n画面内容:林探长(32 岁私家侦探,清瘦;风衣礼帽) 驻足回望,雾气弥漫\n\n光影氛围:路灯昏黄\n\n视觉风格:民国胶片质感",
+    );
+    for (const absent of ["运镜", "声音", "案子不说谎", "脚步声", "秒", "「"]) expect(r.text).not.toContain(absent);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("悬空 @ 照样提示;时长再长也不报拆拍(那是视频的事)", () => {
+    const r = assembleBeatImagePrompt({ stylePrompt: "", beat: beat({ description: "@无名氏 走过", durationMs: 30_000 }), entities: [] });
+    expect(r.text).toBe("镜头规格:特写。\n\n画面内容:@无名氏 走过");
+    expect(r.warnings).toEqual(["@无名氏 未匹配到实体卡,原样保留"]);
   });
 });

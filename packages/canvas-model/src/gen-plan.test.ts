@@ -146,7 +146,12 @@ describe("提示词现拼", () => {
     ]);
     const node = (id: string) => d.board.nodes.find((n) => n.id === id)!;
     const start = nodeImagePromptOf(d, node("n1"), pctx)!;
-    expect(start.text).toBe(beatVideoPromptOf(d.beats[0]!, pctx).text);
+    expect(start.follows).toBe(true);
+    expect(start.text).toContain("镜头规格:近景。");
+    expect(start.text).toContain("画面内容:阿青");
+    // 定格画面不带运镜、秒数和声音,和拍的视频提示词不是同一段
+    expect(start.text).not.toMatch(/运镜:|声音:|秒/);
+    expect(start.text).not.toBe(beatVideoPromptOf(d.beats[0]!, pctx).text);
     expect(nodeImagePromptOf(d, node("n2"), pctx)!.text.startsWith(FRAME_END_MOMENT)).toBe(true);
     expect(nodeImagePromptOf(d, node("n3"), pctx)).toBeUndefined();
     expect(nodeImagePromptOf(d, node("n4"), pctx)).toEqual({ text: "自己写的", follows: false, warnings: [] });
