@@ -1,4 +1,4 @@
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
@@ -45,10 +45,7 @@ describe("移动端作品库(e2e,ADR-049)", () => {
     const mkShot = async (description: string) => {
       const res = await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: as(creator.token), payload: { title: description.slice(0, 8) } });
       const slug = res.json().id as string;
-      await app.inject(await freshEditRequest(app, {
-        method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${slug}`, headers: as(creator.token),
-        payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description }] },
-      }));
+      await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${slug}`, headers: as(creator.token), payload: { beats: [{ id: `b_${slug}`, durationMs: 2000, description }] } });
       return slug;
     };
     const sOpen = await mkShot("@雾巷 雨夜。");

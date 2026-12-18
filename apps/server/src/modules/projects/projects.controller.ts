@@ -23,7 +23,6 @@ import {
   PublishInputSchema,
   SelectionSaveSchema,
   ShotCreateSchema,
-  ShotUpdateSchema,
   MAX_SHOT_OPS_PER_BATCH,
   type ShotOpsInput,
   type ShotOpsResult,
@@ -49,7 +48,6 @@ import {
   type ProjectUpdateInput,
   type ShotCreateInput,
   type ShotSummary,
-  type ShotUpdateInput,
   type ShotDetail,
   type VariableUsage,
   type CodexAppearances,
@@ -271,8 +269,7 @@ export class ProjectsController {
     return this.projects.restoreGraph(user, id, historyId, body.baseVersion, storyline || "main");
   }
 
-  /** 编辑分镜(画布双击分镜卡;标题/导演意图) */
-/** 分镜详情(分镜画布页:拍平 beats + 实体轻表) */
+  /** 分镜详情(分镜画布页:剧本 + 画布板 + 实体轻表);改分镜只走下面的操作接口(ADR-080) */
   @Get(":id/shots/:slug")
   getShot(
     @CurrentUser() user: AuthUser,
@@ -325,16 +322,6 @@ export class ProjectsController {
     @Param("pointId", new ZodValidationPipe(z.uuid())) pointId: string,
   ): Promise<ShotRestoreResult> {
     return this.projects.restoreShot(user, id, slug, pointId);
-  }
-
-  @Patch(":id/shots/:shotId")
-  updateShot(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Param("shotId") shotId: string,
-    @Body(new ZodValidationPipe(ShotUpdateSchema)) input: ShotUpdateInput,
-  ): Promise<ShotSummary> {
-    return this.projects.updateShot(user, id, shotId, input);
   }
 
   /** 快速创建分镜(画布添加分镜节点;服务端补占位 beats/场景) */

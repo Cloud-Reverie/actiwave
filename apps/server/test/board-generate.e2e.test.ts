@@ -8,7 +8,7 @@ import { EntityCard } from "@actiwave/dsl";
 import { MockVideoGenerator, type VideoSubmitRequest } from "@actiwave/generation";
 import type { QueueAdapter } from "@actiwave/queue";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { processVideoJob } from "../../agent/src/jobs/asset-video";
@@ -95,7 +95,7 @@ beforeAll(async () => {
   portraitId = await upload("定妆照.png");
   const card = EntityCard.parse({ id: "aqing", type: "character", name: "阿青", profile: "十九岁", visual: { prompt: "短发,蓝布衫", anchor: { assetId: portraitId } } });
   await db.insert(cCodexEntities).values({ projectId, type: "character", slug: "aqing", name: "阿青", doc: card });
-  const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${slug}`, headers: creator, payload: { beats } }));
+  const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${slug}`, headers: creator, payload: { beats } });
   expect(save.statusCode, save.body).toBe(200);
 });
 

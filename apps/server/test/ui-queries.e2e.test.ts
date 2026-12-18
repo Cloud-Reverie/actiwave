@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { truncateUsers, uniqueUsername } from "./helpers";
+import { saveShot, truncateUsers, uniqueUsername } from "./helpers";
 
 let app: NestFastifyApplication;
 let pg: postgres.Sql;
@@ -43,12 +43,15 @@ beforeAll(async () => {
     .id;
   expect(
     (
-      await request("PATCH", `/shots/${shot}`, {
-        baseRevision: 1,
-        beats: [
-          { id: "b1", durationMs: 2000, description: "第一拍" },
-          { id: "b2", durationMs: 2000, description: "第二拍" },
-        ],
+      await saveShot(app, {
+        url: `/api/creator/projects/${id}/shots/${shot}`,
+        headers: auth,
+        payload: {
+          beats: [
+            { id: "b1", durationMs: 2000, description: "第一拍" },
+            { id: "b2", durationMs: 2000, description: "第二拍" },
+          ],
+        },
       })
     ).statusCode,
   ).toBe(200);

@@ -8,7 +8,7 @@ import { l10nKey } from "@actiwave/dsl";
 import { localizeBundle, type PlayBundle } from "@actiwave/runtime-core";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 
@@ -82,7 +82,7 @@ beforeAll(async () => {
     { id: "line_t2", speaker: "旁白", text: "海水在舷窗外缓缓流动。" },
     { id: "line_t3", speaker: "路人", text: "让一让!" },
   ] }];
-  expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shotId}`), headers: creator, payload: { beats } }))).statusCode).toBe(200);
+  expect((await saveShot(app, { url: api(`/shots/${shotId}`), headers: creator, payload: { beats } })).statusCode).toBe(200);
   const graph = { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot: shotId }], edges: [{ from: "n_start", to: "n_end" }] };
   expect((await app.inject(await freshEditRequest(app, { method: "PUT", url: api("/graph?storyline=main"), headers: creator, payload: { graph, baseVersion: 0 } }))).statusCode).toBe(200);
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { languages: { source: "zh", targets: [{ lang: "en", live: false }] } } }))).statusCode).toBe(200);

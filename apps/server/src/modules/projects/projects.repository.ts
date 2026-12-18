@@ -407,21 +407,6 @@ export class ProjectsRepository {
     return row?.doc;
   }
 
-  /** 编辑分镜:title 走冗余列,intent 改 doc(事实源);给了 board 时画布板一起写;返回更新后的版本号 */
-  async updateShot(
-    projectId: string,
-    slug: string,
-    input: { title: string | null; intent: string; doc: unknown; board?: unknown },
-    baseRevision: number,
-  ): Promise<{ revision: number } | undefined> {
-    const rows = await this.conn
-      .update(cShots)
-      .set({ title: input.title, doc: input.doc, ...(input.board !== undefined ? { board: input.board } : {}), revision: sql`${cShots.revision} + 1`, updatedAt: new Date() })
-      .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug), eq(cShots.revision, baseRevision)))
-      .returning({ revision: cShots.revision });
-    return rows[0];
-  }
-
   /** 删掉的章节(ADR-064 D5):归它们的分镜去掉 chapter(变成未分章),分镜 revision +1;返回受影响的分镜数 */
   async clearShotChapters(projectId: string, chapterIds: string[]): Promise<number> {
     if (chapterIds.length === 0) return 0;

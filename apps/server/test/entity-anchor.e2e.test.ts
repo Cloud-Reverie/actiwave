@@ -6,7 +6,7 @@ import { createDb } from "@actiwave/db/node";
 import { cAssets, cCodexEntities } from "@actiwave/db";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { WAIST_UP_FRAME_HINT } from "../src/modules/assets/frame-prompt";
@@ -154,7 +154,7 @@ describe("定妆照 e2e(ADR-056)", () => {
       { id: "beat_close", description: "@尼德·兰 握紧鱼叉", shotSize: "近景", durationMs: 6000 },
       { id: "beat_wide", description: "@尼德·兰 站在船头", shotSize: "全景", durationMs: 6000 },
     ];
-    const save = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } }));
+    const save = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: creator, payload: { beats } });
     expect(save.statusCode).toBe(200);
     // 首帧口空着:批量为每拍建一个归属于它的 AI 图片节点,自动参考按景别决定(第 2A 期,画布板口径)
     const res = await app.inject({

@@ -8,7 +8,7 @@ import { l10nKey } from "@actiwave/dsl";
 import { LocalizationAiResultSchema } from "@actiwave/api";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers } from "./helpers";
+import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -195,20 +195,17 @@ describe("AI 翻译作品内容 e2e(ADR-074 第 2 期)", () => {
   });
 
   it("原文改了:AI 译的重译,人写的留着标「原文已改」", async () => {
-    const patch = await app.inject(
-      await freshEditRequest(app, {
-        method: "PATCH",
-        url: api(`/shots/${deck}`),
-        headers: creator,
-        payload: {
-          title: "灯下重逢",
-          beats: [
-            { id: "b1", description: "@宫门 外，@林照 独自等在灯下" },
-            { id: "b2", description: "对话", dialogue: [{ id: "line_t3", speaker: "林照", text: "你来了。" }, { id: "line_t4", speaker: "路人", text: "让一让！" }] },
-          ],
-        },
-      }),
-    );
+    const patch = await saveShot(app, {
+      url: api(`/shots/${deck}`),
+      headers: creator,
+      payload: {
+        title: "灯下重逢",
+        beats: [
+          { id: "b1", description: "@宫门 外，@林照 独自等在灯下" },
+          { id: "b2", description: "对话", dialogue: [{ id: "line_t3", speaker: "林照", text: "你来了。" }, { id: "line_t4", speaker: "路人", text: "让一让！" }] },
+        ],
+      },
+    });
     expect(patch.statusCode, patch.body).toBe(200);
     expect((await valueOf(l10nKey.narration(deck, "b1")))?.status).toBe("stale");
     const r = LocalizationAiResultSchema.parse((await translate()).json());

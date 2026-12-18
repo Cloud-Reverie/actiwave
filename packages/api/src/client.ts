@@ -64,7 +64,6 @@ import {
   creatorProjectUpdateEndpoint,
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
-  creatorShotUpdateEndpoint,
   creatorShotOpsEndpoint,
   creatorShotRestorePointsEndpoint,
   creatorShotRestorePointEndpoint,
@@ -203,7 +202,6 @@ import {
   type GraphHistoryItem,
   type ShotCreateInput,
   type ShotSummary,
-  type ShotUpdateInput,
   type VariableUsage,
   type VariableUsageByLine,
   type CodexEntityInfo,
@@ -589,10 +587,6 @@ export const api = {
   creatorShotRestore: (id: string, slug: string, pointId: string): Promise<ShotRestoreResult> =>
     request("POST", fillPath(creatorShotRestoreEndpoint.path, { id, slug, pointId })).then((d) => d as ShotRestoreResult),
   /** 编辑分镜(标题/导演意图;画布双击分镜卡) */
-  creatorUpdateShot: (id: string, shotId: string, input: ShotUpdateInput): Promise<ShotSummary> =>
-    request("PATCH", fillPath(creatorShotUpdateEndpoint.path, { id, shotId }), input).then((d) =>
-      ShotSummarySchema.parse(d),
-    ),
   // ---------- 作品主题(ADR-053 T7) ----------
 
   /** AI 生成 3 套主题候选(同步,约 20~60s;走预算预占) */

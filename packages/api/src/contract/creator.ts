@@ -4,7 +4,7 @@ import {
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
 } from "@actiwave/db/enums";
-import { AssetRef, BeatInput, Chapter, ChoiceCard, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, MAX_ECHOES, ProjectLanguages, Shot as ShotT, ShotBoard, ShotEcho, ShotEnding, StorylineBackdrop, VarEffect, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
+import { Chapter, displayWidth, EntityId, EntityPlayer, Graph, MAX_CHAPTERS, ProjectLanguages, Shot as ShotT, ShotBoard, StorylineBackdrop, VariableDecl, type Graph as GraphT, type VariableDecl as VariableDeclT } from "@actiwave/dsl";
 import { CODEX_LABEL_MAX, GALLERY_SPOILER_VALUES, type PlayBundle, type PlayCodexLabels, type PlayGallery } from "@actiwave/runtime-core";
 import { ThemeSpecSchema } from "@actiwave/theme";
 // 只取类型:canvas-model 不进契约的运行时(壳前端经 @actiwave/api/client 打进导出 App,P-94)
@@ -260,33 +260,6 @@ export const ShotCreateSchema = z.object({
 });
 export type ShotCreateInput = z.infer<typeof ShotCreateSchema>;
 
-/** 编辑分镜(画布双击分镜卡):标题/导演意图 */
-/** 拍平分镜表行(ADR-018):同构 Beat,镜位/运镜受控词表 */
-export const ShotUpdateSchema = z.object({
-    baseRevision: BaseRevisionSchema,
-  title: z.string().trim().min(1, "标题不能为空").max(100).optional(),
-  intent: z.string().trim().max(2000).optional(),
-  /** 剧情回廊简介(ADR-053);空串 = 清除 */
-  summary: z.string().trim().max(200).optional(),
-  /** 结局信息(ADR-063;只对结局节点引用的分镜生效);null = 清除 */
-  ending: ShotEnding.nullable().optional(),
-  /** 所属章节(ADR-064);须是本作的章节,null = 设为未分章 */
-  chapter: EntityId.nullable().optional(),
-  /** 回响(ADR-063 C7;只对结局节点引用的分镜生效,至多 3 条);null 或空数组 = 清除 */
-  echoes: z.array(ShotEcho).max(MAX_ECHOES).nullable().optional(),
-  beats: z.array(BeatInput).min(1).optional(),
-  /** 交互选择卡(ADR-023;锚 beat.id) */
-  choices: z.array(ChoiceCard).optional(),
-  /** 进镜效果(引擎进镜时按序执行;空数组 = 清除) */
-  effects: z.array(VarEffect).max(20).optional(),
-  bgm: z
-    .object({
-      asset: AssetRef.optional(),
-      prompt: z.string().max(2000).optional(),
-    })
-    .optional(),
-});
-export type ShotUpdateInput = z.infer<typeof ShotUpdateSchema>;
 
 
 // ---------- 端点 ----------
@@ -418,20 +391,6 @@ export const GraphHistoryItemSchema = z.object({
   createdAt: z.string(), // ISO
 });
 export type GraphHistoryItem = z.infer<typeof GraphHistoryItemSchema>;
-
-export const creatorShotUpdateEndpoint = defineEndpoint({
-  method: "PATCH",
-  path: "/api/creator/projects/{id}/shots/{shotId}",
-  summary: "编辑分镜(标题/导演意图;画布双击分镜卡)",
-  tag: "创作端",
-  auth: true,
-  params: { id: z.uuid(), shotId: z.string() },
-  body: ShotUpdateSchema,
-  response: ShotSummarySchema,
-  successStatus: 200,
-  extraErrors: { 404: "作品或分镜不存在(或不属于你)" },
-});
-
 
 export const creatorGraphHistoryEndpoint = defineEndpoint({
   method: "GET",
@@ -1156,7 +1115,6 @@ export const creatorEndpoints: EndpointDef[] = [
   creatorProjectLayoutSaveEndpoint,
   creatorShotCreateEndpoint,
   creatorShotGetEndpoint,
-  creatorShotUpdateEndpoint,
   creatorGraphHistoryEndpoint,
   creatorGraphRestoreEndpoint,
   creatorVariableUsageEndpoint,

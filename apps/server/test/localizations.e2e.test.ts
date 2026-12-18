@@ -8,7 +8,7 @@ import { l10nKey } from "@actiwave/dsl";
 import { localizeBundle, type PlayBundle } from "@actiwave/runtime-core";
 import { workListingIn, type WorksListItem } from "@actiwave/api";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 
 /**
  * 作品内容多语言(ADR-074 第 1 期):语言设置、译文读写与校验、草稿试玩与发布带语言叠加层、
@@ -30,7 +30,7 @@ let coverEn: string;
 const api = (suffix: string, id = projectId) => `/api/creator/projects/${id}${suffix}`;
 const patchProject = async (payload: Record<string, unknown>) => app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload }));
 const patchShot = async (shot: string, payload: Record<string, unknown>) =>
-  app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shot}`), headers: creator, payload }));
+  saveShot(app, { url: api(`/shots/${shot}`), headers: creator, payload });
 const playdata = async (): Promise<PlayBundle> => (await app.inject({ method: "GET", url: api("/playdata"), headers: creator })).json();
 const publish = () => app.inject({ method: "POST", url: api("/publish"), headers: creator, payload: { idempotencyKey: randomUUID() } });
 const getEn = async () => {

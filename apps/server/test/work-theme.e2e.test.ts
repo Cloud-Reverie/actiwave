@@ -4,7 +4,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import postgres from "postgres";
 import { createTestApp } from "./app";
 import { assertTestDatabase } from "./database-safety";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 
 /**
  * 作品主题与剧情回廊的数据与契约(ADR-053,改造方案 T2):
@@ -61,7 +61,7 @@ describe("作品主题与剧情回廊 e2e(ADR-053)", () => {
       { id: "beat_a", durationMs: 2000, description: "雨夜。" },
       { id: "beat_b", durationMs: 2000, description: "灯亮了。" },
     ];
-    const saved = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: auth, payload: { beats } }));
+    const saved = await saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotId}`, headers: auth, payload: { beats } });
     expect(saved.statusCode).toBe(200);
     const graph = {
       nodes: [

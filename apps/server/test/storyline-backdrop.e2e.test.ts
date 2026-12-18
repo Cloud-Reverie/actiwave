@@ -5,7 +5,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
 import { cAssets, cLlmRoutes, cProjectVersions } from "@actiwave/db";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -68,7 +68,7 @@ beforeAll(async () => {
   await app.inject({ method: "POST", url: api("/codex"), headers: creator, payload: { type: "scene", name: "宫门" } });
   const shot = (shotId = (await app.inject({ method: "POST", url: api("/shots"), headers: creator, payload: { title: "宫门夜叩" } })).json().id);
   const beats = [{ id: "beat_a", description: "@宫门 前灯火通明", durationMs: 3000 }];
-  expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shot}`), headers: creator, payload: { beats, summary: "宫门外收到腰牌" } }))).statusCode).toBe(200);
+  expect((await saveShot(app, { url: api(`/shots/${shot}`), headers: creator, payload: { beats, summary: "宫门外收到腰牌" } })).statusCode).toBe(200);
   const graph = { nodes: [{ id: "n_start", kind: "start" }, { id: "n_end", kind: "ending", shot }], edges: [{ from: "n_start", to: "n_end" }] };
   expect((await app.inject(await freshEditRequest(app, { method: "PUT", url: api("/graph?storyline=main"), headers: creator, payload: { graph, baseVersion: 0 } }))).statusCode).toBe(200);
   wide = await upload("wide.png");
@@ -140,7 +140,7 @@ describe("剧情线画卷背景 e2e(ADR-063 C9)", () => {
       await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { chapters: [{ id: "ch_gate", title: "宫门", epigraph: "夜叩宫门。" }] } }),
     );
     expect(patch.statusCode, patch.body).toBe(200);
-    const assign = await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(`/shots/${shotId}`), headers: creator, payload: { chapter: "ch_gate" } }));
+    const assign = await saveShot(app, { url: api(`/shots/${shotId}`), headers: creator, payload: { chapter: "ch_gate" } });
     expect(assign.statusCode, assign.body).toBe(200);
     const res = await app.inject({ method: "POST", url: api("/chapters/ch_gate/backdrop"), headers: creator, payload: { orientation: "landscape", note: "雪夜" } });
     expect(res.statusCode, res.body).toBe(201);

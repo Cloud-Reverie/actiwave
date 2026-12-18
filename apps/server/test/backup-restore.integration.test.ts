@@ -17,7 +17,7 @@ import { LocalDiskStorage } from '@actiwave/storage';
 import { createBackup, restoreBackup, verifyBackup } from '../scripts/backup-runner.mjs';
 import { db } from '../src/infra/db/client';
 import { createTestApp } from './app';
-import { truncateUsers } from './helpers';
+import { saveShot, truncateUsers } from './helpers';
 import { testAdminUrl } from './database-safety';
 
 it.runIf(!!process.env.TEST_POSTGRES_CONTAINER)('真实一致快照备份、增量文件、受控配置、隔离恢复及登录/历史播放/导出文件通过', async () => {
@@ -41,7 +41,7 @@ it.runIf(!!process.env.TEST_POSTGRES_CONTAINER)('真实一致快照备份、增�
     await bindAssetFile(db,asset!.id,'',blob.id);
     const api = (method:any,suffix:string,payload?:any) => app.inject({method,url:`/api/creator/projects/${id}${suffix}`,headers:auth,payload});
     const shot = (await api('POST','/shots',{title:'结局'})).json().id;
-    await api('PATCH',`/shots/${shot}`,{baseRevision:1,beats:[{id:'beat_restore',durationMs:1000,description:'恢复后仍可播放'}]});
+    await saveShot(app,{url:`/api/creator/projects/${id}/shots/${shot}`,headers:auth,payload:{beats:[{id:'beat_restore',durationMs:1000,description:'恢复后仍可播放'}]}});
     await api('PUT','/graph',{baseVersion:0,graph:{nodes:[{id:'start',kind:'start'},{id:'end',kind:'ending',shot}],edges:[{from:'start',to:'end'}]}});
     await api('PATCH','',{baseRevision:1,coverAssetId:asset!.id,visibility:'public',allowRemix:true});
     expect((await api('POST','/publish',{idempotencyKey:randomUUID()})).statusCode).toBe(201);

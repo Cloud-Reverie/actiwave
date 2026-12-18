@@ -472,9 +472,9 @@ export function validateGraph(
 }
 
 /**
- * 选择卡跨引用校验(ADR-023;硬错误:保存拦截):
+ * 选择卡跨引用校验(ADR-023;不拦保存,试玩与发布时拦):
  * 锚点 beat 存在、一拍至多一卡、goto 目标分镜存在、选项与进镜 effects 变量存在且类型匹配。
- * 单镜保存路径(server updateShot / 编辑器草稿检查)与项目级 validateProject 共用;
+ * 分镜页的问题清单(canvas-model shotIssues)与项目级 validateProject 共用;
  * shotIds 应传本线镜集合(goto 只能跳本线可达的分镜)。
  */
 export function validateShotChoices(

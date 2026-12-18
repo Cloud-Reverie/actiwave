@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createTestApp } from "./app";
-import { freshEditRequest, truncateUsers, uniqueUsername } from "./helpers";
+import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
 
 /**
  * 分镜 BGM(整改计划 1.1):上传收 mp3/m4a/ogg 并按文件头核对;
@@ -67,8 +67,8 @@ describe("分镜 BGM e2e(整改计划 1.1)", () => {
     const { payload, headers } = multipart(parts);
     return app.inject({ method: "POST", url: `/api/creator/projects/${pid}/assets/upload`, headers: { ...h, ...headers }, payload });
   };
-  const patchBgm = async (bgm: unknown) =>
-    app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { bgm } }));
+  const patchBgm = async (bgm: unknown, opts?: { strict?: boolean }) =>
+    saveShot(app, { url: `/api/creator/projects/${projectId}/shots/${shotSlug}`, headers: auth, payload: { bgm } }, opts);
 
   it("前置:两位创作者各一部作品 + 分镜", async () => {
     for (const [i, name] of [uniqueUsername("amaker"), uniqueUsername("aother")].entries()) {
@@ -127,8 +127,8 @@ describe("分镜 BGM e2e(整改计划 1.1)", () => {
   });
 
   it("分镜 bgm 引用:他人音频 / 图片 → 400;本作品音频 → 200,试玩数据带 bgmUrl", async () => {
-    expect((await patchBgm({ asset: { assetId: foreignBgmId } })).statusCode).toBe(400);
-    expect((await patchBgm({ asset: { assetId: imageId } })).statusCode).toBe(400);
+    expect(opsProblems(await patchBgm({ asset: { assetId: foreignBgmId } }, { strict: false }))).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
+    expect(opsProblems(await patchBgm({ asset: { assetId: imageId } }, { strict: false }))).toEqual([expect.objectContaining({ status: "rejected", rule: "asset" })]);
     const ok = await patchBgm({ asset: { assetId: bgmId } });
     expect(ok.statusCode).toBe(200);
     const play = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/playdata`, headers: auth });
