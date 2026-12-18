@@ -17,7 +17,7 @@
 
 ## 部署（在中转机上）
 
-1. 把本目录放到 `/opt/artifact-relay`，`.env` 只写 `RELAY_TOKEN=` 和 `RELAY_ALLOWED_HOSTS=`（令牌由本人从密码库填）。
+1. 把本目录放到 `/opt/artifact-relay`，`.env` 只写 `RELAY_TOKEN=` 和 `RELAY_ALLOWED_HOSTS=`（令牌由本人从密码库填：`sudo /opt/artifact-relay/set-token.sh` 后粘贴，不回显、不进命令历史；新加坡机没有任何编辑器）。
 2. `docker compose up -d --build`。容器只读根文件系统、去掉全部权限、非 root、限 512 MB，只听 `127.0.0.1:8095`。
 3. 由那台机器已有的反向代理带 TLS 转进来。新加坡机（2026-12-18）：Caddy 是 Moonwell compose 里的容器，在桥接网络上，访问不到宿主机回环。做法：
    - 中转只在自己的网络 `relay_edge` 上（compose 已写好），不加入 `moonwell_moonwell`，免得碰到同机的 Moonwell 和 Beszel。
