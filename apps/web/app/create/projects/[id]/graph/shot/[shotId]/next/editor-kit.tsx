@@ -29,6 +29,7 @@ import type { TranslationDesk } from "@/lib/translation-desk";
 import type { BeatMedia } from "./beat-media";
 import type { BoardImages, CodexCard } from "./board-images";
 import type { BoardVideos } from "./board-videos";
+import type { PromptEnv } from "./use-prompt-writes";
 import type { VoiceJobs } from "./use-voice-jobs";
 
 export interface EditorEnv {
@@ -65,6 +66,8 @@ export interface EditorEnv {
     videos: BoardVideos;
   };
   voice: VoiceJobs;
+  /** 提示词编辑器:AI 写、写提示词的模型、字数上限 */
+  prompt: PromptEnv;
   /** 当前剧情线(结局信息的关键选择候选看这条线) */
   storyline: string;
   /** 结局信息的关键选择候选;null = 这一镜不是结局 */
@@ -144,6 +147,7 @@ export function TextBox({
   placeholder,
   ariaLabel,
   className,
+  readOnly,
 }: {
   value: string;
   onCommit: (next: string) => string | null;
@@ -155,16 +159,30 @@ export function TextBox({
   placeholder?: string;
   ariaLabel?: string;
   className?: string;
+  /** 暂时不能改(例如 AI 正在写这一段) */
+  readOnly?: boolean;
 }) {
   const env = useEditorEnv();
   const buf = useBuffer(value, onCommit);
   let box: ReactNode;
   if (mention && multiline) {
-    box = <MentionTextarea entities={env.entities} value={buf.local} onChange={buf.update} rows={rows} maxLength={maxLength} placeholder={placeholder} className="shc-input shc-textarea" />;
+    box = (
+      <MentionTextarea
+        entities={env.entities}
+        value={buf.local}
+        onChange={buf.update}
+        rows={rows}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        className="shc-input shc-textarea"
+        readOnly={readOnly}
+        ariaLabel={ariaLabel}
+      />
+    );
   } else if (mention) {
     box = <MentionInput entities={env.entities} value={buf.local} onChange={buf.update} maxLength={maxLength} placeholder={placeholder} />;
   } else if (multiline) {
-    box = <textarea className="shc-input shc-textarea" rows={rows} value={buf.local} maxLength={maxLength} placeholder={placeholder} aria-label={ariaLabel} onChange={(e) => buf.update(e.target.value)} />;
+    box = <textarea className="shc-input shc-textarea" rows={rows} value={buf.local} maxLength={maxLength} placeholder={placeholder} aria-label={ariaLabel} readOnly={readOnly} onChange={(e) => buf.update(e.target.value)} />;
   } else {
     box = <input className="shc-input" value={buf.local} maxLength={maxLength} placeholder={placeholder} aria-label={ariaLabel} onChange={(e) => buf.update(e.target.value)} />;
   }

@@ -3,15 +3,16 @@
 /**
  * 图片节点的两种编辑器(方案「各节点的编辑器」,第 2A 期):
  * - AI 生成 · 1040:主体是挑中的图、这一轮的候选和轮次切换(点一张就挑它);低频是归属(跟随哪一拍、开始还是结束)、
- *   每轮张数、参考图(自动接上的可以固定或移除)、图片模型和出图尺寸;中栏是画面提示词(跟随剧本时现拼,只读)。
+ *   每轮张数、参考图(自动接上的可以固定或移除)、图片模型和出图尺寸;中栏是画面提示词(提示词编辑器,第 2B 期,editor-prompt.tsx)。
  *   主操作「生成一轮」在页脚(页面负责请求和生成前的确认)。
  * - 文件 · 880:主体是大图;详情是来源、尺寸、大小(只读);主操作「替换文件」(从素材库换)。
  */
 import { useEffect, useMemo, useState } from "react";
-import { autoRefOf, nodeImagePromptOf, pinAutoRefOps, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
+import { autoRefOf, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
 import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/dsl";
 import { Select } from "@/components/select";
-import { Columns, LowList, Section, useEditorEnv, type LowRow } from "./editor-kit";
+import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
+import { PromptEditor } from "./editor-prompt";
 
 /** 出图尺寸固定(和首帧一样) */
 const IMAGE_SIZE = "1536 × 1024";
@@ -140,7 +141,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   ];
 
   const prompt = nodeImagePromptOf(doc, node, env.board.promptCtx);
-  const tag = node.prompt ? (node.prompt.src === "ai" ? "AI 写" : "自己写") : prompt ? "跟随剧本" : null;
+  const stale = promptStaleSources(node.prompt, doc, node.owner?.beatId, env.board.promptCtx);
 
   return (
     <Columns
@@ -201,21 +202,16 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
       }
       low={<LowList rows={low} />}
       mid={
-        <Section title="画面提示词" aside={tag ? <span className={`shc-chip prompt-${node.prompt?.src ?? "follow"}`}>{tag}</span> : undefined}>
-          {prompt ? (
-            <div className="shc-readonly-text">
-              <p>{prompt.text}</p>
-            </div>
-          ) : (
-            <p className="shc-hint-text">这个节点不跟随哪一拍，没有剧本可以拼提示词。在左边「归属」里选一拍，提示词就跟随那一拍。</p>
-          )}
-          {prompt?.warnings.map((w) => (
-            <p key={w} className="shc-issue warning">
-              {w}
-            </p>
-          ))}
-          {!node.prompt && prompt && <p className="shc-hint-text">跟随剧本：情节、对白、镜位、运镜、画风和 @ 到的人物外貌改了，这里跟着变。</p>}
-        </Section>
+        <PromptEditor
+          title="画面提示词"
+          target={t}
+          field="prompt"
+          writeTarget={{ kind: "node", nodeId }}
+          value={node.prompt}
+          resolved={prompt}
+          stale={stale}
+          noScript={node.owner ? undefined : "这个节点不跟随哪一拍，没有剧本可以拼提示词：在左边「归属」里选一拍，或者在这里自己写"}
+        />
       }
     />
   );

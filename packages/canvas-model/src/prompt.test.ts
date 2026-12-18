@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Beat, EntityCard } from "@actiwave/dsl";
 import type { Beat as BeatT } from "@actiwave/dsl";
-import { assembleBeatVideoPrompt, prevBeatSummaryOf, promptSourceHashOf, promptStaleSources, promptWriteInputOf, textFingerprint } from "./prompt";
+import { assembleBeatVideoPrompt, beatVideoPromptOf, prevBeatSummaryOf, promptSourceHashOf, promptStaleSources, promptWriteInputOf, textFingerprint } from "./prompt";
 import { joinShotDoc, type ShotDoc } from "./doc";
 import { Shot } from "@actiwave/dsl";
 
@@ -112,6 +112,18 @@ describe("assembleBeatVideoPrompt(ADR-026)", () => {
       entities: [],
     });
     expect(r.segments.spec).toContain("2.5秒");
+  });
+});
+
+describe("写过的提示词发送时", () => {
+  it("@ 换成名字加外貌摘要,和现拼同一个规则;悬空的保留并告警;不再拼剧本", () => {
+    const ctx = { stylePrompt: "水墨", entities: [entity("林照", "ent_lin", "少卿", "青衫")] };
+    const b = beat({ description: "提灯", videoprompt: { src: "mine", text: "@林照 回头看 @无名", writtenAt: "t" } });
+    const r = beatVideoPromptOf(b, ctx);
+    expect(r.follows).toBe(false);
+    expect(r.text).toBe("林照(少卿;青衫) 回头看 @无名");
+    expect(r.warnings).toEqual(["@无名 未匹配到实体卡,原样保留"]);
+    expect(beatVideoPromptOf(beat({ description: "提灯" }), ctx).follows).toBe(true);
   });
 });
 

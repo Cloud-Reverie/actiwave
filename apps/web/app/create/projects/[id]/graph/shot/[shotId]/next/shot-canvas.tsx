@@ -38,6 +38,7 @@ import {
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorStorylines,
+  useCreatorTextModels,
   useCreatorVideoModels,
   type RestorePointSummary,
 } from "@actiwave/api/react";
@@ -122,6 +123,8 @@ import { SaveStatusButton, restorePointsKey, RESTORE_REASON_LABEL, formatPointTi
 import { SelectionBar } from "./selection-bar";
 import { useShotSession, type Refusal } from "./use-shot-session";
 import { genKey, useBoardGenerate, type GenTarget } from "./use-board-generate";
+import { usePromptWrites, type PromptEnv } from "./use-prompt-writes";
+import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
 import { GenConfirm, modelsFitting } from "./gen-confirm";
 import { GenSettingsAside } from "./gen-settings";
 
@@ -947,6 +950,37 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
     },
     [gen, locked, lockReason],
   );
+
+  // ---------- 提示词:AI 写(关掉弹层也继续)、写提示词的模型(整部作品一个)、字数上限 ----------
+  const promptWrites = usePromptWrites({ projectId, shotId, readyRevision: s.readyRevision, catchUp: s.catchUp, recordStep: s.recordServerStep, onNotice: genNotice });
+  const textModels = useCreatorTextModels();
+  const [choosingPromptModel, setChoosingPromptModel] = useState(false);
+  const choosePromptModel = useCallback(
+    (modelId: string | undefined) => {
+      if (!project) return;
+      setChoosingPromptModel(true);
+      saveGenDefaults(projectId, project, (now) => withGenDefault(now, "promptModelId", modelId))
+        .then(() => qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, projectId], exact: true }))
+        .catch((err: unknown) => setNotice({ text: err instanceof Error && err.message ? `写提示词的模型没换成：${err.message}` : "写提示词的模型没换成，请重试" }))
+        .finally(() => setChoosingPromptModel(false));
+    },
+    [project, projectId, qc],
+  );
+  const promptEnv = useMemo<PromptEnv>(() => {
+    const models = textModels.data?.items;
+    const chosen = project?.genDefaults?.promptModelId;
+    return {
+      writes: promptWrites,
+      models,
+      workModelId: chosen && models?.some((m) => m.id === chosen) ? chosen : undefined,
+      choose: choosePromptModel,
+      choosing: choosingPromptModel,
+      videoLimit: (beatId) => {
+        const m = genSettings.get(beatId)?.model;
+        return m ? { max: m.capabilities.maxPromptChars, model: m.label } : undefined;
+      },
+    };
+  }, [textModels.data, project?.genDefaults?.promptModelId, promptWrites, choosePromptModel, choosingPromptModel, genSettings]);
   /** 确认框「先去出首帧」:首帧口上有还没出图的 AI 图片节点就打开它,否则新建一个接上 */
   const makeFirst = useCallback(
     (beatId: string, nodeId?: string) => {
@@ -1275,11 +1309,12 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       media,
       board: { images, codex, promptCtx, imageName, canAddImage, videos },
       voice,
+      prompt: promptEnv,
       storyline: ending.line,
       endingTargets: ending.targets,
       saved: s.status === "saved",
     };
-  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, ending]);
+  }, [shown, editRef, projectId, project, lockReason, editLang.lang, desk, change, s, report, editIssues, variables, codex, shotSummaries, jump, media, images, promptCtx, imageName, canAddImage, videos, voice, promptEnv, ending]);
   /** 网址里的弹层还在不在(删掉了、分享的旧链接):不在就不开,并从网址里去掉 */
   const editExists = useMemo(() => {
     if (!editRef || !shown || !editorId) return false;
@@ -1345,11 +1380,16 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
       meta = `${b.shotSize} · ${b.cameraMove} · ${Number((b.durationMs / 1000).toFixed(1))} 秒 · ${BEAT_STATUS_LABEL[status]}${stale ? ` · ${stale} 句需重新配音` : ""}`;
       const target: GenTarget = { kind: "beat", beatId: b.id };
       const settings = genSettings.get(b.id);
+      const promptChars = beatVideoPromptOf(b, promptCtx).text.length;
+      const promptMax = settings?.model?.capabilities.maxPromptChars;
       primary = {
         label: status === "ready" ? "重新生成视频" : "生成视频",
         run: () => generate(target),
         busy: gen.busy.has(genKey(target)) || status === "busy",
-        disabled: lockReason,
+        disabled:
+          lockReason ??
+          (promptMax !== undefined && promptChars > promptMax ? `视频提示词 ${promptChars} 字，${settings!.model!.label} 最多 ${promptMax} 字，先压缩一下` : null) ??
+          (promptWrites.stateOf({ kind: "beat", beatId: b.id }) ? "AI 正在写视频提示词，写好了再生成" : null),
         aside: settings && videoModels.data ? (
           <GenSettingsAside
             key={b.id}
@@ -1357,7 +1397,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
             models={genModels}
             work={workGen}
             ports={portViews.get(b.id)}
-            promptChars={beatVideoPromptOf(b, promptCtx).text.length}
+            promptChars={promptChars}
             beatCount={shown.beats.length}
             locked={lockReason}
             onSet={(value) => setBeatGen(b.id, value)}
@@ -1377,7 +1417,7 @@ export function ShotCanvasPage({ projectId, shotId }: { projectId: string; shotI
         label: st.rounds.length > 0 ? "再生成一轮" : "生成一轮",
         run: () => generate(target),
         busy: gen.busy.has(genKey(target)) || st.status === "busy",
-        disabled: lockReason,
+        disabled: lockReason ?? (promptWrites.stateOf({ kind: "node", nodeId: editRef.id }) ? "AI 正在写画面提示词，写好了再生成" : null),
       };
     } else if (editorId === "imageFile") {
       const wires = canvas.edges.filter((e) => sameNode(e.from.node, editRef)).length;

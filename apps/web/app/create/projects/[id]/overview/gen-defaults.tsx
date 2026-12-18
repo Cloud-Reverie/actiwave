@@ -2,17 +2,17 @@
 
 /**
  * 作品概览 · 生成设置(分镜改版第 2B 期,方案「视频生成设置怎么藏起来」):作品生成默认的摘要卡片,点「修改」打开设置。
- * 一部作品定一次视频模型和分辨率;没定的用后台的。分镜里没单独选过的拍都用这里的,单独选过的不受影响。
+ * 一部作品定一次视频模型、分辨率和写提示词的模型;没定的用后台的。分镜里没单独选过的拍都用这里的,单独选过的不受影响。
  * 点选即保存(和分镜里的设置一样没有「取消」)。
  */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "@actiwave/api/client";
-import { creatorProjectsQueryRoot, useCreatorVideoModels } from "@actiwave/api/react";
-import type { ProjectDetail, ProjectGenDefaults } from "@actiwave/api";
+import { creatorProjectsQueryRoot, useCreatorTextModels, useCreatorVideoModels } from "@actiwave/api/react";
+import type { ProjectDetail, ProjectGenDefaults, TextModelOption } from "@actiwave/api";
 import { resolutionFor, workVideoModelOf, type GenVideoModel } from "@actiwave/canvas-model";
+import { saveGenDefaults, withGenDefault } from "@/lib/gen-defaults";
 import { Modal } from "@/components/modal";
-import { ModelCards, ResolutionChips, modelPriceText } from "@/components/gen-model-picker";
+import { ModelCards, ResolutionChips, TextModelCards, modelPriceText } from "@/components/gen-model-picker";
 
 export function GenDefaultsPanel({ projectId, project }: { projectId: string; project: ProjectDetail }) {
   const models = useCreatorVideoModels();
@@ -22,6 +22,8 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
   const route = list.find((m) => m.isDefault);
   const gone = Boolean(work.videoModelId && !list.some((m) => m.id === work.videoModelId));
   const resolution = model ? resolutionFor(model, work.resolution) : undefined;
+  const textModels = useCreatorTextModels();
+  const promptModel = promptModelOf(textModels.data?.items, work);
   const [open, setOpen] = useState(false);
 
   return (
@@ -50,39 +52,51 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
             {resolution ?? "渠道默认"}
             {!work.resolution ? <small>模型默认档</small> : null}
           </dd>
+          <dt>写提示词的模型</dt>
+          <dd>
+            {promptModel.model?.label ?? "后台默认"}
+            {promptModel.model && !promptModel.chosen ? <small>后台默认</small> : null}
+          </dd>
         </dl>
       )}
       {gone && <p className="hint warn">作品默认的视频模型现在不能用，生成时用后台默认的。</p>}
       <p className="hint">分镜里没单独改过的拍都按这里生成；单独改过的拍在节拍弹层的「本拍生成设置」里恢复。</p>
       {open && models.data && (
-        <GenDefaultsDialog projectId={projectId} project={project} models={list} route={route} onClose={() => setOpen(false)} />
+        <GenDefaultsDialog projectId={projectId} project={project} models={list} route={route} textModels={textModels.data?.items} onClose={() => setOpen(false)} />
       )}
     </section>
   );
 }
 
-function GenDefaultsDialog(props: { projectId: string; project: ProjectDetail; models: GenVideoModel[]; route?: GenVideoModel; onClose: () => void }) {
+/** 作品选的写提示词模型(还在可选列表里才算),没选或不能用了是后台默认的 */
+function promptModelOf(list: readonly TextModelOption[] | undefined, work: ProjectGenDefaults): { model?: TextModelOption; chosen: boolean } {
+  const chosen = work.promptModelId ? list?.find((m) => m.id === work.promptModelId) : undefined;
+  return chosen ? { model: chosen, chosen: true } : { model: list?.find((m) => m.isDefault), chosen: false };
+}
+
+function GenDefaultsDialog(props: {
+  projectId: string;
+  project: ProjectDetail;
+  models: GenVideoModel[];
+  route?: GenVideoModel;
+  textModels: readonly TextModelOption[] | undefined;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const [work, setWork] = useState<ProjectGenDefaults>(props.project.genDefaults ?? {});
   const [revision, setRevision] = useState(props.project.revision);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const model = workVideoModelOf(props.models, work);
+  const promptModel = promptModelOf(props.textModels, work);
 
-  const save = async (next: ProjectGenDefaults) => {
+  /** 在现在的值上改(作品刚在别处改过时在最新的值上改,不把别的项盖回去) */
+  const save = async (update: (now: ProjectGenDefaults) => ProjectGenDefaults) => {
     if (busy) return;
     setBusy(true);
     setMsg(null);
-    const send = (base: number) => api.creatorUpdateProject(props.projectId, { baseRevision: base, genDefaults: next });
     try {
-      let updated: ProjectDetail;
-      try {
-        updated = await send(revision);
-      } catch (err) {
-        // 作品刚在别处改过(版本号对不上):取最新的版本号再存一次
-        if ((err as { status?: number }).status !== 409) throw err;
-        updated = await send((await api.creatorProject(props.projectId)).revision);
-      }
+      const updated = await saveGenDefaults(props.projectId, { revision, genDefaults: work }, update);
       setRevision(updated.revision);
       setWork(updated.genDefaults ?? {});
       setMsg({ text: "已保存" });
@@ -99,9 +113,11 @@ function GenDefaultsDialog(props: { projectId: string; project: ProjectDetail; m
 
   const pickModel = (id: string | undefined) => {
     const target = id ? props.models.find((m) => m.id === id) : props.route;
-    // 换模型时原来定的档新模型没有就不留,用新模型的默认档
-    const keepRes = work.resolution && target && target.capabilities.resolutions.some((r) => r.toLowerCase() === work.resolution!.toLowerCase());
-    void save({ ...(id ? { videoModelId: id } : {}), ...(keepRes ? { resolution: work.resolution } : {}) });
+    void save((now) => {
+      // 换模型时原来定的档新模型没有就不留,用新模型的默认档
+      const keepRes = now.resolution && target && target.capabilities.resolutions.some((r) => r.toLowerCase() === now.resolution!.toLowerCase());
+      return withGenDefault(withGenDefault(now, "videoModelId", id), "resolution", keepRes ? now.resolution : undefined);
+    });
   };
 
   return (
@@ -131,15 +147,29 @@ function GenDefaultsDialog(props: { projectId: string; project: ProjectDetail; m
               model={model}
               selected={resolutionFor(model, work.resolution)}
               disabled={busy}
-              onPick={(r) => void save({ ...work, resolution: r })}
+              onPick={(r) => void save((now) => withGenDefault(now, "resolution", r))}
             />
             {work.resolution && (
-              <button type="button" className="row-action" disabled={busy} onClick={() => void save({ ...(work.videoModelId ? { videoModelId: work.videoModelId } : {}) })}>
+              <button type="button" className="row-action" disabled={busy} onClick={() => void save((now) => withGenDefault(now, "resolution", undefined))}>
                 用模型的默认档
               </button>
             )}
           </>
         )}
+        <h3>写提示词的模型</h3>
+        <p className="hint">节拍和图片的「AI 写」都用它，按实际用量结算；每次的价钱是按常见用量估的。</p>
+        {props.textModels === undefined ? (
+          <p className="hint">模型列表暂时读不到。</p>
+        ) : (
+          <TextModelCards
+            name="work-prompt-model"
+            models={props.textModels}
+            selected={promptModel.chosen ? promptModel.model?.id : undefined}
+            disabled={busy}
+            onPick={(id) => void save((now) => withGenDefault(now, "promptModelId", id))}
+          />
+        )}
+        {props.textModels?.length === 0 && <p className="hint">后台还没有开放可选的模型，先用后台默认的。</p>}
         <div className="gen-defaults-foot">
           {msg && (
             <span className={msg.error ? "form-error" : "hint"} role="status">

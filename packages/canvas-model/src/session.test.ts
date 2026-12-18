@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Shot } from "@actiwave/dsl";
 import { joinShotDoc, type ShotDoc } from "./doc";
 import { applyOp, replayOps, type ShotOp } from "./ops";
-import { dismiss, edit, hasUnsaved, keepMineFor, openSession, rebase, redo, settle, takeBatch, undo, type EditSession } from "./session";
+import { dismiss, edit, hasUnsaved, keepMineFor, openSession, rebase, recordServerStep, redo, settle, takeBatch, undo, type EditSession } from "./session";
 
 function shot(): ShotDoc {
   return joinShotDoc(Shot.parse({
@@ -155,5 +155,22 @@ describe("编辑会话:撤销重做", () => {
     const r = undo(s);
     expect(r.refused[0]!.outcome).toEqual({ status: "conflict", current: "缓缓推门" });
     expect(desc(r.session.view, 0)).toBe("缓缓推门");
+  });
+
+  it("这个页面发起、服务端写入的一步(AI 写提示词):内容靠 rebase 拿到,操作进撤销栈,撤销发逆操作", () => {
+    const server = { shot: shot(), revision: 1 };
+    let s = openSession(server.shot, 1);
+    s = edit(s, [setDesc("b2", "灯亮", "灯灭")]).session;
+    const written: ShotOp = { op: "set", target: { kind: "beat", beat: "b1" }, field: "videoprompt", value: { src: "ai", text: "推门而入", writtenAt: "t" } };
+    server.shot = applyOp(server.shot, written).shot;
+    server.revision += 1;
+    s = recordServerStep(rebase(s, server.shot, server.revision), [written]);
+    expect(s.view.beats[0]!.videoprompt?.text).toBe("推门而入");
+    expect(s.pending).toEqual([setDesc("b2", "灯亮", "灯灭")]); // 服务端写入的不再发一次
+    expect(s.redo).toEqual([]);
+    s = undo(s).session;
+    expect(s.view.beats[0]!.videoprompt).toBeUndefined();
+    expect(s.pending[s.pending.length - 1]).toEqual({ op: "set", target: { kind: "beat", beat: "b1" }, field: "videoprompt", old: { src: "ai", text: "推门而入", writtenAt: "t" } });
+    expect(recordServerStep(s, [])).toBe(s);
   });
 });
