@@ -188,14 +188,15 @@ it('文件已落盘但终态未提交时按摘要恢复,即使下载 URL 已不�
   const put = vi.spyOn(storage, 'put').mockImplementationOnce(async (key, body) => { await normal(key, body); throw new Error('crash after write'); });
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
   put.mockRestore();
-  expect((await readRun(f.execution.id)).result?.sha256).toBeTruthy();
-  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('URL expired'));
-  try {
-    await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
-    expect(fetch).not.toHaveBeenCalled();
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect((await readAsset(f.asset.id)).status).toBe('ready');
-  } finally { fetch.mockRestore(); }
+  const saved = await readRun(f.execution.id);
+  expect(saved.result?.sha256).toBeTruthy();
+  // 链接改成连不上的地址:若还去下载就会失败,资产停在转存中
+  await db.update(cGenerationExecutions).set({ result: { ...saved.result!, url: 'http://127.0.0.1:59999/expired.png' } })
+    .where(eq(cGenerationExecutions.id, saved.id));
+  await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect((await readRun(f.execution.id)).status).toBe('succeeded');
+  expect((await readAsset(f.asset.id)).status).toBe('ready');
 });
 
 it('旧 generating 无渠道身份必须待核对,不能在重投时自动重新付费', async () => {
