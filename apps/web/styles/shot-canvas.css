@@ -678,6 +678,21 @@
   z-index: 6;
   max-width: calc(100% - 2 * var(--isl-edge));
 }
+
+/*
+ * 画布按自身宽度排底部的岛(按画布宽度,不按视口,同 ADR-065):
+ * 窄到选中浮条和右下的视图岛放不进同一行时,浮条和操作提示抬到视图岛上面;
+ * 手机宽度下岛上的文字收起只留图标(canvas-island.css 的 @container 规则)。
+ */
+.graph-canvas.shc-canvas {
+  container-type: inline-size;
+}
+@container (max-width: 1180px) {
+  .shc-selbar,
+  .shc-hint {
+    bottom: calc(2 * var(--isl-edge) + var(--isl-ctl) + 2 * var(--isl-pad));
+  }
+}
 .shc-selbar .isl-btn.danger {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
