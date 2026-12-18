@@ -10,7 +10,7 @@ import { createGzip, createGunzip } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const coreTables = ['users', 'c_projects', 'c_codex_entities', 'c_shots', 'c_storyboard_maps', 'c_project_versions', 'c_assets', 'c_blobs', 'c_asset_files', 'c_version_files', 'c_export_jobs', 'c_generation_executions', 'c_budget_windows', 'c_budget_reservations', 'c_budget_adjustments'];
+const coreTables = ['users', 'c_projects', 'c_codex_entities', 'c_shots', 'c_storyboard_maps', 'c_project_versions', 'c_assets', 'c_blobs', 'c_asset_files', 'c_version_files', 'c_export_jobs', 'c_generation_executions', 'c_ai_ledger', 'c_ai_adjustments'];
 const delay = ms => new Promise(done => setTimeout(done, ms));
 const safeKey = key => { if (!key || key.startsWith('/') || key.includes('..') || key.includes('\\') || key.includes('\0')) throw new Error('备份存在非法文件key'); return key; };
 const exists = async path => { try { await stat(path); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; } };

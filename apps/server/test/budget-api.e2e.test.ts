@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmUsage } from '@actiwave/db';
+import { cAiAdjustments, cAiLedger, cBudgetControl, cGenerationExecutions, cLlmBudgets } from '@actiwave/db';
 import { BudgetSnapshotSchema } from '@actiwave/api';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
@@ -60,16 +60,18 @@ it('创作端可见规则来源/结算/预占/余额;价格变更不改已受理
 it('普通 SSE skill 也通过预占并同步结算,不是旁路异步 usage', async () => {
   const r = await app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/ai/codex.entity.character.profile.expand`, headers: creator, payload: { input: { name: 'fixture', profile: 'fictional profile' } } });
   expect(r.statusCode).toBe(200); expect(r.body).toContain('"type":"done"');
-  const usage = await db.select().from(cLlmUsage); expect(usage).toHaveLength(1); expect(usage[0]!.operationId).toBeTruthy();
+  const usage = await db.select().from(cAiLedger).where(eq(cAiLedger.kind, 'chat')); expect(usage).toHaveLength(1);
+  expect(usage[0]).toMatchObject({ status: 'settled', payerId: userId, projectId, skill: 'codex.entity.character.profile.expand', origin: 'manual' });
+  expect(usage[0]!.callId).toBeTruthy();
 });
 it('管理员核对未决费用,重复回执只追加一条调整;普通用户不能读取待核对列表', async () => {
-  await db.update(cBudgetReservations).set({ status: 'needs_reconciliation', reason: '响应丢失,请核对' }).where(eq(cBudgetReservations.operationId, operationId));
-  const list = await app.inject({ method: 'GET', url: '/api/admin/llm/reconciliation', headers: admin }); expect(list.statusCode).toBe(200); expect(list.json().items.some((r: { operationId: string }) => r.operationId === operationId)).toBe(true);
-  expect((await app.inject({ method: 'GET', url: '/api/admin/llm/reconciliation', headers: creator })).statusCode).toBe(403);
-  const payload = { actualMilli: 77, reason: '已核对渠道账单,费用77毫元', idempotencyKey: randomUUID() };
-  for (let i = 0; i < 2; i++) expect((await app.inject({ method: 'POST', url: `/api/admin/llm/reconciliation/${operationId}`, headers: admin, payload })).statusCode).toBe(200);
-  expect(await db.select().from(cBudgetAdjustments)).toHaveLength(1);
-  expect((await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, operationId)))[0]!.costMilli).toBe(77);
+  await db.update(cAiLedger).set({ status: 'needs_reconciliation', reason: '响应丢失,请核对' }).where(eq(cAiLedger.callId, operationId));
+  const list = await app.inject({ method: 'GET', url: '/api/admin/ai/usage/pending', headers: admin }); expect(list.statusCode).toBe(200); expect(list.json().items.some((r: { callId: string }) => r.callId === operationId)).toBe(true);
+  expect((await app.inject({ method: 'GET', url: '/api/admin/ai/usage/pending', headers: creator })).statusCode).toBe(403);
+  const payload = { outcome: 'settled', costMilli: 77, reason: '已核对渠道账单,费用77毫元', idempotencyKey: randomUUID() };
+  for (let i = 0; i < 2; i++) expect((await app.inject({ method: 'POST', url: `/api/admin/ai/usage/pending/${operationId}`, headers: admin, payload })).statusCode).toBe(200);
+  expect(await db.select().from(cAiAdjustments)).toHaveLength(1);
+  expect((await db.select().from(cAiLedger).where(eq(cAiLedger.callId, operationId)))[0]).toMatchObject({ status: 'settled', costMilli: 77 });
 });
 it('管理员可改窗口限额(已有则更新、没有则新建);非管理员 403;platform 不能带 scopeKey', async () => {
   const put = (headers: Record<string, string>, payload: object) => app.inject({ method: 'PUT', url: '/api/admin/llm/budgets', headers, payload });

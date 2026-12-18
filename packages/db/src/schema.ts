@@ -12,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   type AnyPgColumn,
@@ -21,7 +22,8 @@ import {
   ASSET_FOLDER_KIND_VALUES,
   BUDGET_MODE_VALUES,
   BLOB_STATE_VALUES,
-  RESERVATION_STATUS_VALUES,
+  AI_LEDGER_STATUS_VALUES,
+  AI_CALL_ORIGIN_VALUES,
   ASSET_KIND_VALUES,
   ASSET_SOURCE_VALUES,
   ASSET_STATUS_VALUES,
@@ -43,7 +45,7 @@ import {
   REPORT_STATUS_VALUES,
 } from "./enums";
 import { uuidv7 } from "uuidv7";
-import type { PriceTable } from "./price";
+import type { PriceTable, PriceUsage } from "./price";
 
 /** 主键统一 UUIDv7(时间有序,利于索引局部性),由应用侧生成 */
 const id = () =>
@@ -56,7 +58,8 @@ export const genderEnum = pgEnum("gender", [...GENDER_VALUES]);
 export const generationExecutionStatusEnum = pgEnum("generation_execution_status", [...GENERATION_EXECUTION_STATUS_VALUES]);
 export const blobStateEnum = pgEnum('blob_state', [...BLOB_STATE_VALUES]);
 export const budgetModeEnum = pgEnum('budget_mode', [...BUDGET_MODE_VALUES]);
-export const reservationStatusEnum = pgEnum('reservation_status', [...RESERVATION_STATUS_VALUES]);
+export const aiLedgerStatusEnum = pgEnum('ai_ledger_status', [...AI_LEDGER_STATUS_VALUES]);
+export const aiCallOriginEnum = pgEnum('ai_call_origin', [...AI_CALL_ORIGIN_VALUES]);
 export const userStatusEnum = pgEnum("user_status", [...USER_STATUS_VALUES]);
 
 /** RBAC 角色。角色→权限的映射在 server 的 common/rbac,不在存储层 */
@@ -619,6 +622,9 @@ export const cAiChannels = pgTable(
     cooldownUntil: timestamp("cooldown_until", { withTimezone: true }),
     lastError: text("last_error"),
     lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+    /** 账单接口(ADR-084):最近一次读取成功的时间、最近一次读取的错误(有账单接口的协议才有) */
+    billReadAt: timestamp("bill_read_at", { withTimezone: true }),
+    billError: text("bill_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -757,25 +763,6 @@ export const cAiSkillModels = pgTable(
   (t) => [primaryKey({ columns: [t.skill, t.modelKey] }), index("c_ai_skill_models_model").on(t.modelKey)],
 );
 
-/** LLM 用量流水:谁/哪个作品/哪个 skill/多少 token/估算成本(毫元);admin 列表 + 预算熔断的数据源 */
-export const cLlmUsage = pgTable(
-  "c_llm_usage",
-  {
-    id: id(),
-    /** 同一次实际生成调用只记一次;普通历史 LLM 流水暂为空。 */
-    operationId: uuid("operation_id").references(() => cGenerationExecutions.id, { onDelete: "restrict" }).unique(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "set null" }),
-    skill: text("skill").notNull(),
-    model: text("model").notNull(), // 模型名快照(模型记录可能后被删)
-    promptTokens: integer("prompt_tokens").notNull().default(0),
-    completionTokens: integer("completion_tokens").notNull().default(0),
-    costMilli: integer("cost_milli").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("c_llm_usage_user_time").on(t.userId, t.createdAt), index("c_llm_usage_project_time").on(t.projectId, t.createdAt)],
-);
-
 /**
  * LLM 配额窗口(ADR-041 成本闸门):平台/会员档/单用户 × 日/周/月。
  * 求值顺序 user 覆盖 > tier 默认 > platform 兜底;同主体可并存多周期窗口,任一超限即拒。
@@ -803,41 +790,134 @@ export const cBudgetControl = pgTable('c_budget_control', {
   mode: budgetModeEnum('mode').notNull().default('shadow'),
   inflightLimitMilli: bigint('inflight_limit_milli', { mode: 'number' }).notNull().default(50_000),
 });
-/** 所有周期都建窗,未启用的周期也记账;之后启用/降额不会漏掉已受理调用。 */
-export const cBudgetWindows = pgTable('c_budget_windows', {
-  id: id(), scope: llmBudgetScopeEnum('scope').notNull(), scopeKey: text('scope_key').notNull(),
-  period: llmBudgetPeriodEnum('period').notNull(), start: timestamp('start', { withTimezone: true }).notNull(),
-  spentMilli: bigint('spent_milli', { mode: 'number' }).notNull().default(0),
-  heldMilli: bigint('held_milli', { mode: 'number' }).notNull().default(0),
-  unknownCount: integer('unknown_count').notNull().default(0),
-}, t => [uniqueIndex('c_budget_windows_identity').on(t.scope, t.scopeKey, t.period, t.start)]);
-export const cBudgetReservations = pgTable('c_budget_reservations', {
-  operationId: uuid('operation_id').primaryKey().references(() => cGenerationExecutions.id, { onDelete: 'restrict' }),
-  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+/**
+ * 账本(ADR-084):一次可能计费的调用一行,取代 c_budget_reservations(预占)和 c_llm_usage(流水)。
+ * 受理时写入(预占 = 预估成本),结算、释放、待核对、未交付都改这一行;统计全从它出。
+ * call_id 指向调用记录(c_generation_executions,执行协议照旧);为空的是迁移来的旧流水(当时没有调用记录)。
+ * 付款人 = 发起人(平台自己发起的为空);来源:手动、批量(origin_ref = 批次键)、小秘书(某一轮)、平台。
+ * 金额都是人民币毫元:estimated_milli 预估成本(预占按它),cost_milli 实际成本;cost_micro 是渠道币种的微元原值。
+ * 未交付(undelivered):渠道收了费、平台没取回产物,成本照记,不算进创作者的用量。
+ */
+export const cAiLedger = pgTable('c_ai_ledger', {
+  id: id(),
+  callId: uuid('call_id').references(() => cGenerationExecutions.id, { onDelete: 'restrict' }).unique(),
+  payerId: uuid('payer_id').references(() => users.id, { onDelete: 'set null' }),
+  initiatorId: uuid('initiator_id').references(() => users.id, { onDelete: 'set null' }),
   projectId: uuid('project_id').references(() => cProjects.id, { onDelete: 'set null' }),
+  skill: text('skill').notNull(),
   kind: llmModalityEnum('kind').notNull(),
-  status: reservationStatusEnum('status').notNull().default('held'),
-  heldMilli: bigint('held_milli', { mode: 'number' }),
-  actualMilli: bigint('actual_milli', { mode: 'number' }),
-  windowIds: jsonb('window_ids').$type<string[]>().notNull(),
-  mode: budgetModeEnum('mode').notNull(), wouldReject: boolean('would_reject').notNull().default(false),
-  pricing: jsonb('pricing').$type<GenerationContext>(),
-  reason: text('reason'), acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+  modelKey: text('model_key').references(() => cAiModels.key, { onDelete: 'restrict' }),
+  channelId: uuid('channel_id').references(() => cAiChannels.id, { onDelete: 'restrict' }),
+  /** 上游模型名快照(旧流水没有模型标识时靠它) */
+  upstream: text('upstream').notNull().default(''),
+  origin: aiCallOriginEnum('origin').notNull().default('manual'),
+  originRef: text('origin_ref'),
+  status: aiLedgerStatusEnum('status').notNull().default('held'),
+  /** 实际用量(结算或渠道出结果时写):token、秒数与分辨率、张数、字符数 */
+  usage: jsonb('usage').$type<LedgerUsage>(),
+  estimatedMilli: bigint('estimated_milli', { mode: 'number' }),
+  costMilli: bigint('cost_milli', { mode: 'number' }),
+  costMicro: bigint('cost_micro', { mode: 'number' }),
+  currency: text('currency').$type<'CNY' | 'USD'>(),
+  costVersion: text('cost_version'),
+  mode: budgetModeEnum('mode').notNull(),
+  wouldReject: boolean('would_reject').notNull().default(false),
+  reason: text('reason'),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, t => [index('c_budget_reservations_status').on(t.status, t.acceptedAt)]);
-/** 人工对账只能追加,不可覆盖审计记录;幂等键防止网络重试重复调整。 */
-export const cBudgetAdjustments = pgTable('c_budget_adjustments', {
-  id: id(), operationId: uuid('operation_id').notNull().references(() => cBudgetReservations.operationId, { onDelete: 'restrict' }),
+}, t => [
+  index('c_ai_ledger_payer_time').on(t.payerId, t.acceptedAt),
+  index('c_ai_ledger_project_time').on(t.projectId, t.acceptedAt),
+  index('c_ai_ledger_status_time').on(t.status, t.acceptedAt),
+  index('c_ai_ledger_time').on(t.acceptedAt),
+  index('c_ai_ledger_updated').on(t.updatedAt),
+]);
+/** 账本里记的实际用量:计价用量(price.ts)加上规格,给明细和对账看 */
+export type LedgerUsage = PriceUsage & { resolution?: string; durationSec?: number };
+
+/** 人工核对(ADR-084,取代 c_budget_adjustments):只追加;幂等键防止网络重试重复核对。outcome = 核对后的账本状态 */
+export const cAiAdjustments = pgTable('c_ai_adjustments', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => cAiLedger.callId, { onDelete: 'restrict' }),
   actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
-  idempotencyKey: uuid('idempotency_key').notNull().unique(), reason: text('reason').notNull(),
-  previousMilli: bigint('previous_milli', { mode: 'number' }), actualMilli: bigint('actual_milli', { mode: 'number' }).notNull(),
+  idempotencyKey: uuid('idempotency_key').notNull().unique(),
+  outcome: aiLedgerStatusEnum('outcome').notNull(),
+  reason: text('reason').notNull(),
+  previousStatus: aiLedgerStatusEnum('previous_status').notNull(),
+  previousMilli: bigint('previous_milli', { mode: 'number' }),
+  costMilli: bigint('cost_milli', { mode: 'number' }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * 按天汇总(ADR-084,取代 c_budget_windows 这类投影):日期(UTC,按受理时间)× 付款人 × 作品 × 技能 × 模型 × 渠道 × 来源。
+ * 报表读它,明细读账本;agent 定时把有变动的日子整天重算(refreshUsageDaily),行可以随时从账本重建。
+ * 维度列不设外键(用户、作品删了也留着汇总);空值参与唯一约束(NULLS NOT DISTINCT)。
+ */
+export const cAiUsageDaily = pgTable('c_ai_usage_daily', {
+  id: id(),
+  day: date('day', { mode: 'string' }).notNull(),
+  payerId: uuid('payer_id'),
+  projectId: uuid('project_id'),
+  skill: text('skill').notNull(),
+  kind: llmModalityEnum('kind').notNull(),
+  modelKey: text('model_key'),
+  channelId: uuid('channel_id'),
+  origin: aiCallOriginEnum('origin').notNull(),
+  calls: integer('calls').notNull().default(0),
+  settled: integer('settled').notNull().default(0),
+  released: integer('released').notNull().default(0),
+  undelivered: integer('undelivered').notNull().default(0),
+  pending: integer('pending').notNull().default(0),
+  /** 平台成本:已结算 + 未交付的实际成本 */
+  costMilli: bigint('cost_milli', { mode: 'number' }).notNull().default(0),
+  /** 创作者用掉的:已结算的实际成本(未交付不算) */
+  chargedMilli: bigint('charged_milli', { mode: 'number' }).notNull().default(0),
+  undeliveredMilli: bigint('undelivered_milli', { mode: 'number' }).notNull().default(0),
+  /** 还没定的:预占中、待核对的预估成本 */
+  heldMilli: bigint('held_milli', { mode: 'number' }).notNull().default(0),
+  refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('c_ai_usage_daily_identity').on(t.day, t.payerId, t.projectId, t.skill, t.kind, t.modelKey, t.channelId, t.origin).nullsNotDistinct(),
+  index('c_ai_usage_daily_day').on(t.day),
+]);
+
+/**
+ * 渠道账单(ADR-084):有账单接口的渠道(AICloud)每天自动读一次,一行 = 一个渠道一天一个上游模型;
+ * 金额是渠道币种的微元。手填的月度账单金额在 c_ai_channel_months。
+ */
+export const cAiChannelBills = pgTable('c_ai_channel_bills', {
+  id: id(),
+  channelId: uuid('channel_id').notNull().references(() => cAiChannels.id, { onDelete: 'restrict' }),
+  /** 账单日(渠道自己的日界:AICloud 按北京时间) */
+  day: date('day', { mode: 'string' }).notNull(),
+  model: text('model').notNull(),
+  requests: integer('requests').notNull().default(0),
+  /** 渠道报的用量原样留存(token、条数、计量单位) */
+  usage: jsonb('usage').$type<Record<string, unknown>>().notNull(),
+  originalMicro: bigint('original_micro', { mode: 'number' }).notNull(),
+  settledMicro: bigint('settled_micro', { mode: 'number' }).notNull(),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex('c_ai_channel_bills_identity').on(t.channelId, t.day, t.model)]);
+
+/** 渠道月度对账(ADR-084):手填的账单金额(没有账单接口的渠道)和「已对平」标记 */
+export const cAiChannelMonths = pgTable('c_ai_channel_months', {
+  channelId: uuid('channel_id').notNull().references(() => cAiChannels.id, { onDelete: 'restrict' }),
+  /** 月份第一天 */
+  month: date('month', { mode: 'string' }).notNull(),
+  /** 手填的账单金额(渠道币种微元);空 = 没填 */
+  billMicro: bigint('bill_micro', { mode: 'number' }),
+  balancedAt: timestamp('balanced_at', { withTimezone: true }),
+  balancedBy: uuid('balanced_by').references(() => users.id, { onDelete: 'set null' }),
+  note: text('note'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.channelId, t.month] })]);
 
 export type CAiChannelRow = typeof cAiChannels.$inferSelect;
 export type CAiModelRow = typeof cAiModels.$inferSelect;
 export type CAiSkillSettingsRow = typeof cAiSkillSettings.$inferSelect;
-export type CLlmUsageRow = typeof cLlmUsage.$inferSelect;
+export type CAiLedgerRow = typeof cAiLedger.$inferSelect;
 
 export type CProjectRow = typeof cProjects.$inferSelect;
 export type CCodexEntityRow = typeof cCodexEntities.$inferSelect;

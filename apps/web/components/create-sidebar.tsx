@@ -114,6 +114,14 @@ export function CreateSidebar() {
           short: "任务",
         },
         {
+          label: "我的额度",
+          href: "/create/quota",
+          matchPrefix: "/create/quota",
+          live: true,
+          icon: <NavIcon name="quota" />,
+          short: "额度",
+        },
+        {
           label: "资产库",
           href: "/create/assets",
           matchPrefix: "/create/assets",

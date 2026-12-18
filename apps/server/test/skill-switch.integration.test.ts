@@ -4,9 +4,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { cAiChannels, cAiModels, cAssets, cBudgetReservations, cGenerationExecutions, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cGenerationExecutions, cProjects, users } from '@actiwave/db';
 import type { PriceTable } from '@actiwave/db/price';
 import { createDb } from '@actiwave/db/node';
 import { ensureGenerationExecutions } from '@actiwave/db/jobs';
@@ -68,7 +68,7 @@ async function task(kind: 'image' | 'video', skill: string, provenance: Record<s
 }
 const readRun = async (id: string) => (await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)))[0]!;
 const readAsset = async (id: string) => (await db.select().from(cAssets).where(eq(cAssets.id, id)))[0]!;
-const reservation = async (operationId: string) => (await db.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, operationId)))[0]!;
+const reservation = async (callId: string) => (await db.select().from(cAiLedger).where(eq(cAiLedger.callId, callId)))[0]!;
 
 describe('图片和视频:在执行时换模型', () => {
   it('图片:第一个模型的渠道返回 503,换到第二个,按第二个的价格结算,记下试过的模型', async () => {
@@ -87,9 +87,9 @@ describe('图片和视频:在执行时换模型', () => {
     expect(after).toMatchObject({ status: 'succeeded', modelKey: good.model.key, channelId: good.channel.id });
     expect(after.input.triedModels).toEqual([bad.model.key]);
     expect((await readAsset(asset.id)).status).toBe('ready');
-    const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, run.id));
+    const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, run.id), eq(cAiLedger.status, 'settled')));
     expect(usage.map((u) => u.costMilli)).toEqual([300]);
-    expect(await reservation(run.id)).toMatchObject({ status: 'settled', actualMilli: 300 });
+    expect(await reservation(run.id)).toMatchObject({ status: 'settled', costMilli: 300 });
   });
 
   it('图片:创作者点名的模型不换,渠道 503 照原来的处理(进人工核对)', async () => {
@@ -140,7 +140,7 @@ describe('图片和视频:在执行时换模型', () => {
     expect(after).toMatchObject({ modelKey: good.model.key, channelId: good.channel.id, vendorTaskId: expect.any(String) });
     expect(after.input.triedModels).toEqual([bad.model.key]);
     expect(after.context).toMatchObject({ modelKey: good.model.key, cost: cost.clip({ '6s': 500, '10s': 900 }) });
-    expect((await reservation(run.id)).heldMilli).toBe(500);
+    expect((await reservation(run.id)).estimatedMilli).toBe(500);
   });
 
   it('视频:顺序里没有别的能用的模型,照原来的处理', async () => {
@@ -184,10 +184,10 @@ describe('文本:在调用时换模型', () => {
     const [failed] = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.modelKey, bad.model.key));
     expect(failed).toMatchObject({ status: 'failed' });
     expect(await reservation(failed!.id)).toMatchObject({ status: 'released' });
-    expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, failed!.id))).toHaveLength(0);
+    expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, failed!.id), eq(cAiLedger.status, 'settled')))).toHaveLength(0);
     const [served] = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.modelKey, good.model.key));
     expect(served).toMatchObject({ status: 'succeeded' });
-    expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, served!.id))).toHaveLength(1);
+    expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, served!.id), eq(cAiLedger.status, 'settled')))).toHaveLength(1);
 
     await expect(llm.runSkillOnce(skill, { name: '沈砚' }, { modelKey: bad.model.key })).rejects.toThrow(/503/);
     expect(working.models).toEqual([good.model.upstream]);

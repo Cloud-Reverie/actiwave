@@ -64,7 +64,7 @@
 | 客户端与内容安全 | `c_cloud_saves`、`c_reports`、`c_user_blocks`（ADR-049） |
 | 内容 | `c_projects`、`c_codex_entities`、`c_storyboard_maps`、`c_shots`、`c_project_history`、`c_project_versions`、`c_theme_presets`（我的主题预设，ADR-053） |
 | 资产与文件 | `c_assets`、`c_asset_folders`、`c_blobs`、`c_asset_files`、`c_version_files`、`c_file_control` |
-| 生成与预算 | `c_ai_channels`、`c_ai_models`、`c_ai_skill_settings`、`c_ai_skill_models`、`c_llm_usage`、`c_llm_budgets`、`c_generation_executions`、`c_budget_*` |
+| 生成与预算 | `c_ai_channels`、`c_ai_models`、`c_ai_skill_settings`、`c_ai_skill_models`、`c_ai_ledger`、`c_ai_adjustments`、`c_ai_usage_daily`、`c_ai_channel_bills`、`c_ai_channel_months`、`c_llm_budgets`、`c_budget_control`、`c_generation_executions` |
 | 导出与监控 | `c_export_jobs`、`service_heartbeats` |
 
 迁移在 `packages/db/drizzle/`（0000–0030），部署时自动执行。

@@ -46,7 +46,15 @@ export const EXPORT_TARGET_VALUES = ["macos-app", "windows-app"] as const;
 /** 计费调用身份:calling 后结果不明不能自动重提,materializing 可续传已返回产物。 */
 export const GENERATION_EXECUTION_STATUS_VALUES = ["queued", "running", "calling", "submitted", "materializing", "succeeded", "failed", "needs_reconciliation"] as const;
 export const BUDGET_MODE_VALUES = ['shadow', 'enforce'] as const;
-export const RESERVATION_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation'] as const;
+/**
+ * 账本一行的状态(ADR-084):held 已预占(含渠道已出结果、正在取回) / settled 已结算 / released 已释放(没发生费用) /
+ * needs_reconciliation 待核对(结果不明,预占不放) / undelivered 未交付(渠道收了费、平台没取回产物:成本照记,不向创作者收)
+ */
+export const AI_LEDGER_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation', 'undelivered'] as const;
+/** 一次调用的来源(ADR-084):手动点的、某次批量、小秘书的某一轮、平台自己发起的 */
+export const AI_CALL_ORIGIN_VALUES = ['manual', 'batch', 'assistant', 'platform'] as const;
+/** 渠道账单的来源:账单接口自动读取 / 后台手填 */
+export const AI_BILL_SOURCE_VALUES = ['api', 'manual'] as const;
 
 export const BLOB_STATE_VALUES = ['ready', 'deleting', 'deleted', 'missing'] as const;
 

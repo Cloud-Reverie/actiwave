@@ -111,7 +111,7 @@ async function materialize(run: GenerationExecution, asset: typeof cAssets.$infe
   const response = await downloadArtifact(run.result.url, signal);
   if (!response.ok) {
     // 过期的签名链接:MiniMax 回 403/404,AICloud 回 401
-    if ([401, 403, 404, 410].includes(response.status)) throw new ExpiredArtifactError('产物地址已失效,已发生费用保留,请核对渠道取回产物');
+    if ([401, 403, 404, 410].includes(response.status)) throw new ExpiredArtifactError(`产物地址已失效（${response.status}）`);
     throw new Error(`产物下载失败 ${response.status},可继续转存,不会重新生成`);
   }
   const { body, mime } = response;
@@ -325,11 +325,13 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
     const message = error instanceof Error ? error.message : String(error);
     log.error('生成执行失败', { operationId: run.id, assetId: asset.id, phase, error: message });
     // 已返回的产物只重试下载;已提交视频只 query;可能发出的请求绝不自动重新 submit。
-    const status = error instanceof ExpiredArtifactError || (phase === 'materializing' && Date.now() - run.createdAt.getTime() > 24 * 60 * 60_000) ? 'needs_reconciliation'
+    // 产物地址失效、或者取回重试满 24 小时还没成:按未交付结束(ADR-084:渠道收了费,成本照记,不向创作者收)
+    const undelivered = error instanceof ExpiredArtifactError || (phase === 'materializing' && Date.now() - run.createdAt.getTime() > 24 * 60 * 60_000);
+    const status = undelivered ? 'failed'
       : phase === 'calling' ? 'needs_reconciliation' : phase === 'materializing' ? 'materializing'
       : phase === 'submitted' && run.context ? 'submitted' : phase === 'submitted' ? 'needs_reconciliation' : 'failed';
-    await updateExecution(deps.db, run.id, token, { status, error: message, leaseExpiresAt: null,
-      nextDispatchAt: new Date(Date.now() + 30_000) });
+    await updateExecution(deps.db, run.id, token, { status, error: undelivered ? `渠道已出结果，平台未能取回产物（${message}），费用已退还` : message,
+      leaseExpiresAt: null, nextDispatchAt: new Date(Date.now() + 30_000) }, { undelivered });
   } finally {
     clearInterval(timer);
   }

@@ -235,9 +235,13 @@ import {
   type AiModelCopyInput,
   AiSkillInfoSchema,
   type AiSkillUpdateInput,
-  BudgetSnapshotSchema, BudgetReservationSchema, BudgetAdjustmentSchema,
-  type BudgetSnapshot, type BudgetReservation, type BudgetLimitInput,
-  LlmUsageItemSchema,
+  BudgetSnapshotSchema,
+  type BudgetSnapshot, type BudgetLimitInput,
+  UsageOverviewSchema, UsageReportSchema, LedgerPageSchema, LedgerDetailSchema, PendingListSchema, LedgerAdjustmentSchema,
+  ChannelBillsSchema, BillRefreshResultSchema, MyUsageSchema, WorkSpendSchema,
+  type UsageOverview, type UsageReport, type UsageReportQuery, type LedgerPage, type LedgerQuery, type LedgerDetail, type PendingList,
+  type LedgerAdjustment, type ReconcileInput, type ChannelBills, type ChannelMonthInput, type BillRefreshResult,
+  type MyUsage, type MyUsageQuery, type WorkSpend,
   llmEndpoints,
   monitorServicesEndpoint,
   MonitorSnapshotSchema,
@@ -316,7 +320,6 @@ import type {
   AiModelInfo,
   AiSkillInfo,
   LlmBudgetWindow,
-  LlmUsageItem,
 } from "./contract";
 import { z } from "zod";
 
@@ -414,6 +417,13 @@ export function getApiConfig(): Readonly<ApiClientConfig> {
 interface ErrorBody {
   message?: unknown;
   issues?: Array<{ path?: unknown; message?: unknown }>;
+}
+
+/** 查询参数:去掉空值后按 URLSearchParams 编码 */
+function searchOf(q: object): string {
+  const out = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') out.set(k, String(v));
+  return out.toString();
 }
 
 async function request<T>(
@@ -889,14 +899,28 @@ export const api = {
     request("GET", "/api/admin/ai/skills").then((d) => z.object({ items: z.array(AiSkillInfoSchema) }).parse(d)),
   adminAiUpdateSkill: (skill: string, input: AiSkillUpdateInput): Promise<{ ok: boolean }> =>
     request("PATCH", fillPath("/api/admin/ai/skills/{skill}", { skill }), input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
-  adminLlmUsage: (): Promise<{ items: LlmUsageItem[] }> =>
-    request("GET", "/api/admin/llm/usage").then((d) => z.object({ items: z.array(LlmUsageItemSchema) }).parse(d)),
   /** 配额面板(ADR-041):启用窗口 + 平台当前消耗 */
   adminLlmBudgets: (): Promise<BudgetSnapshot> =>
     request("GET", "/api/admin/llm/budgets").then(d => BudgetSnapshotSchema.parse(d)),
   creatorQuota: (): Promise<BudgetSnapshot> => request('GET', '/api/creator/tasks/quota').then(d => BudgetSnapshotSchema.parse(d)),
-  adminLlmReconciliation: (): Promise<{ items: BudgetReservation[] }> => request('GET', '/api/admin/llm/reconciliation').then(d => z.object({ items: z.array(BudgetReservationSchema) }).parse(d)),
-  adminLlmReconcile: (operationId: string, body: { actualMilli: number; reason: string; idempotencyKey: string }) => request('POST', fillPath('/api/admin/llm/reconciliation/{operationId}', { operationId }), body).then(d => BudgetAdjustmentSchema.parse(d)),
+  // ---------- 用量与对账(ADR-084) ----------
+  adminUsageOverview: (): Promise<UsageOverview> => request('GET', '/api/admin/ai/usage/overview').then(d => UsageOverviewSchema.parse(d)),
+  adminUsageReport: (q: UsageReportQuery): Promise<UsageReport> =>
+    request('GET', `/api/admin/ai/usage/report?${searchOf(q)}`).then(d => UsageReportSchema.parse(d)),
+  adminLedger: (q: LedgerQuery): Promise<LedgerPage> => request('GET', `/api/admin/ai/usage/ledger?${searchOf(q)}`).then(d => LedgerPageSchema.parse(d)),
+  adminLedgerDetail: (id: string): Promise<LedgerDetail> =>
+    request('GET', fillPath('/api/admin/ai/usage/ledger/{id}', { id })).then(d => LedgerDetailSchema.parse(d)),
+  adminPendingCalls: (): Promise<PendingList> => request('GET', '/api/admin/ai/usage/pending').then(d => PendingListSchema.parse(d)),
+  adminReconcile: (callId: string, body: ReconcileInput): Promise<LedgerAdjustment> =>
+    request('POST', fillPath('/api/admin/ai/usage/pending/{callId}', { callId }), body).then(d => LedgerAdjustmentSchema.parse(d)),
+  adminChannelBills: (month: string): Promise<ChannelBills> =>
+    request('GET', `/api/admin/ai/usage/bills?${searchOf({ month })}`).then(d => ChannelBillsSchema.parse(d)),
+  adminSetChannelMonth: (channelId: string, month: string, body: ChannelMonthInput): Promise<{ ok: boolean }> =>
+    request('PUT', fillPath('/api/admin/ai/usage/bills/{channelId}/{month}', { channelId, month }), body).then(d => z.object({ ok: z.boolean() }).parse(d)),
+  adminRefreshBills: (): Promise<BillRefreshResult> => request('POST', '/api/admin/ai/usage/bills/refresh').then(d => BillRefreshResultSchema.parse(d)),
+  creatorUsage: (q: MyUsageQuery): Promise<MyUsage> => request('GET', `/api/creator/usage?${searchOf(q)}`).then(d => MyUsageSchema.parse(d)),
+  creatorWorkSpend: (projectId: string, days = 0): Promise<WorkSpend> =>
+    request('GET', `${fillPath('/api/creator/projects/{id}/ai-spend', { id: projectId })}?${searchOf({ days })}`).then(d => WorkSpendSchema.parse(d)),
   adminLlmBudgetControl: (body: { mode: 'shadow' | 'enforce'; inflightLimitMilli: number }) => request('PUT', '/api/admin/llm/budget-control', body),
   adminLlmBudgetSet: (body: BudgetLimitInput) => request('PUT', '/api/admin/llm/budgets', body),
   /** 服务监控快照(ADR-036) */

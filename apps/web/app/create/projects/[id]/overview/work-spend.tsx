@@ -1,0 +1,70 @@
+"use client";
+
+/**
+ * 作品概览 · 本作品的 AI 花费(ADR-084):已扣金额按功能拆分,可看近 7 天、30 天或全部;未交付退还的不计入。
+ * 只有作者本人能看到(接口按作者校验)。第四期金额换成点数并加按额度池拆分。
+ */
+import { skillLabel } from "@actiwave/api";
+import { useCreatorWorkSpend } from "@actiwave/api/react";
+import Link from "next/link";
+import { useState } from "react";
+import { yuan } from "@/lib/usage-format";
+
+const RANGES = [
+  [7, "7 天"],
+  [30, "30 天"],
+  [0, "全部"],
+] as const;
+
+export function WorkSpendPanel({ projectId }: { projectId: string }) {
+  const [days, setDays] = useState<number>(0);
+  const { data, error } = useCreatorWorkSpend(projectId, days);
+  const max = Math.max(1, ...(data?.bySkill.map((s) => s.usedMilli) ?? []));
+  return (
+    <section className="panel panel-pad work-spend">
+      <div className="panel-title">
+        <h2>本作品的 AI 花费</h2>
+        <span className="ai-seg" role="group" aria-label="时间范围">
+          {RANGES.map(([v, label]) => (
+            <button key={v} type="button" aria-pressed={days === v} onClick={() => setDays(v)}>
+              {label}
+            </button>
+          ))}
+        </span>
+      </div>
+      {error ? (
+        <p className="hint">暂时无法读取花费。</p>
+      ) : !data ? (
+        <p className="hint">正在读取…</p>
+      ) : data.calls === 0 ? (
+        <p className="hint">{days ? `近 ${days} 天` : "这部作品"}还没有使用 AI 功能。</p>
+      ) : (
+        <>
+          <div className="work-spend-total">
+            <strong>{yuan(data.usedMilli)}</strong>
+            <span>
+              {data.calls} 次调用{data.heldMilli > 0 ? ` · 另有 ${yuan(data.heldMilli)} 正在预占` : ""}
+            </span>
+          </div>
+          <div className="work-spend-bars">
+            {data.bySkill.map((s) => (
+              <div key={s.skill} className="work-spend-row">
+                <span>{skillLabel(s.skill)}</span>
+                <span className="usage-meter" aria-hidden>
+                  <span style={{ width: `${(s.usedMilli / max) * 100}%` }} />
+                </span>
+                <span className="work-spend-num">{yuan(s.usedMilli)}</span>
+              </div>
+            ))}
+          </div>
+          {data.undelivered.calls > 0 && (
+            <p className="hint">有 {data.undelivered.calls} 次渠道已出结果但平台未能取回，费用已退还，不计入合计。</p>
+          )}
+          <Link className="work-spend-link" href="/create/quota">
+            查看用量明细 →
+          </Link>
+        </>
+      )}
+    </section>
+  );
+}

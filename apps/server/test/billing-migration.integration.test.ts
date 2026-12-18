@@ -1,7 +1,7 @@
 /**
- * 计费改造的内容迁移「2026-12-billing-layers」:第一期(ADR-082)渠道与模型、第二期(ADR-083)技能设置。
+ * 计费改造的内容迁移「2026-12-billing-layers」:第一期(ADR-082)渠道与模型、第二期(ADR-083)技能设置、第三期(ADR-084)账本。
  * 对着分镜上线之后生产库的样子(迁到 0049、分镜的内容迁移已经开放)写进旧形状的渠道、模型、路由、提示词覆盖、调用记录、
- * 预占、生成任务溯源、画布板、源快照和作品生成默认,再跑 0050、0051 和内容迁移。
+ * 预占、生成任务溯源、画布板、源快照和作品生成默认,再跑 0050 到 0052 和内容迁移。
  */
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -124,17 +124,19 @@ async function seedBeforeBilling(pg: postgres.Sql) {
   };
   await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot)
     values (${randomUUID()}, ${project}, 1, ${j({ meta: { title: 'billing' }, shots: {} })}::text::jsonb, ${j(snapshot)}::text::jsonb)`;
-  return { project, ch, m, assets, runs };
+  return { user, project, ch, m, assets, runs };
 }
 
-describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(ADR-083)', () => {
+describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(ADR-083)、账本(ADR-084)', () => {
   it('0050、0051 不动有数据的旧表;试转不写库;正式迁移搬配置、换掉作品和记录里的模型 id、删旧表;结构和全新库一致;可重跑', async () => {
     let migratedStructure: Awaited<ReturnType<typeof structureOf>> | undefined;
     await withDatabase(BEFORE_BILLING_IDX, async (pg) => {
-      const { project, ch, assets, runs } = await seedBeforeBilling(pg);
+      const { user, project, ch, assets, runs } = await seedBeforeBilling(pg);
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
-      // 有数据的库:0050、0051 只建新表、加新列,旧服务照常读写旧表
+      // 有数据的库:0050 到 0052 只建新表、加新列,旧服务照常读写旧表
       expect(await tableExists(pg, 'c_llm_providers')).toBe(true);
+      expect(await tableExists(pg, 'c_budget_reservations')).toBe(true);
+      expect(await tableExists(pg, 'c_ai_ledger')).toBe(true);
       expect(await tableExists(pg, 'c_llm_routes')).toBe(true);
       expect(await tableExists(pg, 'c_llm_skills')).toBe(true);
       expect(await tableExists(pg, 'c_ai_models')).toBe(true);
@@ -156,6 +158,8 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(log).toContain('技能覆盖 old.skill 不在技能清单里,不再保留');
       expect(log).toContain('技能 work.translate:没有自己的路由,照旧服务启动时的规则用 codex.entity.character.profile.expand 的模型');
       expect(log).toContain('技能 codex.bio:拆分前的整段提示词转成了「背景设定」');
+      expect(log).toContain('账本:来自预占:1');
+      expect(log).toContain('旧账:1 行,已结算 2.92 元,未定的预占 0.00 元');
       expect(log).toContain('技能 video.beat:默认 doubao-seedance-2-5-260628,顺序 doubao-seedance-2-5-260628 → minimax-hailuo-2-3 → minimax-h3');
       expect(await pg`select key from c_ai_models`).toHaveLength(0);
       expect(await pg`select skill from c_ai_skill_settings`).toHaveLength(0);
@@ -242,8 +246,15 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(execs.get(runs.image)!.input).not.toHaveProperty('modelId');
       expect(execs.get(runs.image)!.input).not.toHaveProperty('modelKey');
       expect(execs.get(runs.queued)).toMatchObject({ channel_id: null, model_key: null, context: null, input: { modelKey: 'minimax-hailuo-2-3' } });
-      const [reservation] = await pg<{ pricing: string }[]>`select pricing::text as pricing from c_budget_reservations where operation_id = ${runs.video}`;
-      expect(JSON.parse(reservation!.pricing)).toEqual(execs.get(runs.video)!.context);
+      // 预占搬进账本(第三期):状态、金额照搬,技能、模型、渠道取自调用记录,发起人取资产的创建人(没有就是付款人);旧账表删掉
+      for (const t of ['c_budget_reservations', 'c_budget_windows', 'c_budget_adjustments', 'c_llm_usage']) expect(await tableExists(pg, t)).toBe(false);
+      const ledger = await pg`select call_id, payer_id, initiator_id, project_id, skill, kind, model_key, channel_id, upstream, origin, status,
+        estimated_milli, cost_milli, currency, cost_version, settled_at from c_ai_ledger`;
+      expect(ledger).toHaveLength(1);
+      expect(ledger[0]).toMatchObject({ call_id: runs.video, payer_id: user, initiator_id: user, project_id: project, skill: 'video.beat', kind: 'video',
+        model_key: 'doubao-seedance-2-5-260628', channel_id: ch.jdo, upstream: 'doubao-seedance-2-5-260628', origin: 'manual', status: 'settled',
+        estimated_milli: '3000', cost_milli: '2920', currency: 'CNY', cost_version: execs.get(runs.video)!.context!.costVersion });
+      expect(ledger[0]!.settled_at).not.toBeNull();
 
       // 生成任务的溯源:选的模型换成标识(重试按它重新入队),没搬的去掉
       const provenance = new Map((await pg<{ id: string; provenance: string }[]>`select id, provenance::text as provenance from c_assets`)
@@ -295,8 +306,10 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
     });
     await withDatabase(undefined, async (pg) => {
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
-      // 全新的空库:0050、0051 在 SQL 迁移里删掉空的旧表和旧列
+      // 全新的空库:0050、0051、0052 在 SQL 迁移里删掉空的旧表和旧列
       expect(await tableExists(pg, 'c_llm_providers')).toBe(false);
+      expect(await tableExists(pg, 'c_budget_reservations')).toBe(false);
+      expect(await tableExists(pg, 'c_llm_usage')).toBe(false);
       expect(await tableExists(pg, 'c_llm_routes')).toBe(false);
       expect(await tableExists(pg, 'c_llm_skills')).toBe(false);
       await runContentMigrations(pg, { open: true });

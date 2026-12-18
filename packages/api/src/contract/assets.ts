@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { MAX_ECHOES, MAX_RECAP_QUOTES } from "@actiwave/dsl";
 import { defineEndpoint } from "./common";
+import { TaskSpendSchema } from "./usage";
 import { ExportQueueItemSchema } from "./exports";
 import { ModelCostSchema } from "./price-table";
 
@@ -67,6 +68,8 @@ export const AssetTaskSchema = z.object({
   items: z.array(AssetItemSchema).optional(),
   /** 排队位置与预计剩余秒数(整改计划阶段 4;只对排队中/生成中的任务;etaSec 为估算,无历史数据时 null) */
   queue: z.object({ ahead: z.number().int().nonnegative(), etaSec: z.number().nullable() }).nullable().optional(),
+  /** 这个任务的花费(ADR-084,账本按调用汇总;上传资产和没记账的旧任务为 null) */
+  spend: TaskSpendSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

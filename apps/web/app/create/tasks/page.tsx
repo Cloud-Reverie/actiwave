@@ -11,7 +11,9 @@ import {
   type ExportQueueItem,
   type TaskQueueItem,
 } from "@actiwave/api/react";
-import { BudgetPanel } from "@/components/budget-panel";
+import type { TaskSpend } from "@actiwave/api";
+import Link from "next/link";
+import { yuan } from "@/lib/usage-format";
 import { TERMS } from "@/lib/terms";
 import { api } from "@actiwave/api/client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -75,6 +77,48 @@ function formatTime(iso: string): string {
   });
 }
 
+/** 一个生成任务的花费(ADR-084):预占中显示预估,完成显示实际扣费,未取回的显示已退还 */
+function SpendCell({ spend }: { spend: TaskSpend | null | undefined }) {
+  if (!spend) return <span className="ai-dim">—</span>;
+  const switched = spend.switched ? " · 已切换模型" : "";
+  if (spend.state === "running" || spend.state === "retrieving" || spend.state === "needs_reconciliation") {
+    return (
+      <span className="ai-cell-two">
+        <span>约 {yuan(spend.heldMilli + spend.usedMilli)}</span>
+        <span className="row-sub">
+          {spend.state === "needs_reconciliation" ? "预占中 · 待核对" : "预占中"}
+          {switched}
+        </span>
+      </span>
+    );
+  }
+  if (spend.usedMilli > 0 || spend.state === "settled") {
+    return (
+      <span className="ai-cell-two">
+        <span>{yuan(spend.usedMilli)}</span>
+        <span className="row-sub">
+          已扣 · 按实际用量{spend.refundedMilli > 0 ? ` · 另退还 ${yuan(spend.refundedMilli)}` : ""}
+          {switched}
+        </span>
+      </span>
+    );
+  }
+  if (spend.state === "undelivered") {
+    return (
+      <span className="ai-cell-two">
+        <span>¥0</span>
+        <span className="row-sub">已退还 {yuan(spend.refundedMilli)}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="ai-cell-two">
+      <span>¥0</span>
+      <span className="row-sub">未扣费</span>
+    </span>
+  );
+}
+
 /** 创作端 · 任务队列:生成 + 构建统一列表(跨项目),进行中自动刷新 */
 export default function TasksPage() {
   const { data, isLoading, error, refetch } = useCreatorTasks();
@@ -92,6 +136,8 @@ export default function TasksPage() {
         (t.status === "failed" || t.assetTask?.requiresReconciliation)),
   );
   const selected = items?.find((t) => t.id === selectedId) ?? null;
+  const todayRule = quota?.items.find((i) => i.scope !== "platform" && i.period === "daily");
+  const holding = items?.reduce((n, t) => n + (t.assetTask?.spend?.heldMilli ?? 0), 0) ?? 0;
   const activeCount =
     items?.filter((t) => t.status === "pending" || t.status === "running")
       .length ?? 0;
@@ -128,6 +174,12 @@ export default function TasksPage() {
           <em className="task-slot"> · {t.summary}</em>
         </>
       ),
+    },
+    {
+      key: "spend",
+      header: "花费",
+      align: "right",
+      render: (t) => (t.kind === "asset" ? <SpendCell spend={t.assetTask?.spend} /> : <span className="ai-dim">—</span>),
     },
     {
       key: "createdAt",
@@ -185,10 +237,22 @@ export default function TasksPage() {
           </>
         }
         banner={
-          <details className="task-budget-summary">
-            <summary>使用额度与预算</summary>
-            <BudgetPanel data={quota} />
-          </details>
+          <div className="task-spend-bar">
+            <div>
+              <small>今日可用</small>
+              <strong>{!todayRule ? "不限" : todayRule.availableMilli == null ? "待核对" : yuan(todayRule.availableMilli)}</strong>
+            </div>
+            <span className="task-spend-sep" aria-hidden />
+            <div>
+              <small>正在预占</small>
+              <strong>{yuan(holding)}</strong>
+            </div>
+            <span className="task-spend-sep" aria-hidden />
+            <p className="task-spend-note">
+              提交时按预估金额预占，完成后按实际用量结算；渠道失败不扣费，渠道已出结果但平台未能取回的全额退还。
+            </p>
+            <Link href="/create/quota">我的额度 →</Link>
+          </div>
         }
         columns={columns}
         rows={visible}

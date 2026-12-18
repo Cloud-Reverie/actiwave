@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAiChannels, cAiModels, cLlmUsage } from "@actiwave/db";
+import { cAiChannels, cAiModels } from "@actiwave/db";
 import { eq } from "drizzle-orm";
 import { MockProvider, messageText, type ChatRequest, type ChatResult } from "@actiwave/llm";
 import { PromptWriteResultSchema } from "@actiwave/api";
@@ -215,23 +215,6 @@ describe("AI 图片节点可选的出图模型", () => {
   });
 });
 
-describe("用量流水", () => {
-  it("列最近的 100 条,新的在前", async () => {
-    // 比库里已有的都新(放在将来),测完删掉,不影响别的测试文件
-    const base = Date.parse("2099-01-01T00:00:00Z");
-    const rows = await db.insert(cLlmUsage).values(Array.from({ length: 105 }, (_, i) => ({ skill: "usage.order.test", model: `m${i}`, createdAt: new Date(base + i * 1000) }))).returning({ id: cLlmUsage.id });
-    try {
-      const items = (await app.inject({ method: "GET", url: "/api/admin/llm/usage", headers: admin })).json().items as Array<{ model: string; createdAt: string }>;
-      expect(items).toHaveLength(100);
-      expect(items[0]).toMatchObject({ model: "m104", createdAt: new Date(base + 104_000).toISOString() });
-      expect(items[99]).toMatchObject({ model: "m5" });
-      expect(items.map((u) => u.createdAt)).toEqual([...items.map((u) => u.createdAt)].sort().reverse());
-    } finally {
-      await db.delete(cLlmUsage).where(eq(cLlmUsage.skill, "usage.order.test"));
-      expect(rows).toHaveLength(105);
-    }
-  });
-});
 
 describe("AI 写视频提示词", () => {
   it("写好后服务端直接写入:AI 写、带指纹,版本号加一;读到导演意图、@ 到的设定和字数上限", async () => {

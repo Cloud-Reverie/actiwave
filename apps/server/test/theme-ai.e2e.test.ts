@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmUsage, cThemePresets } from "@actiwave/db";
+import { cAiLedger, cThemePresets } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { ThemeGenerateResultSchema, THEME_PRESET_LIMIT } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -107,9 +107,9 @@ describe("AI 生成主题", () => {
     expect(user).toContain("swallowtail"); // 形状清单
     expect(user).toContain("title 主菜单：panel（"); // 播放器版式清单，每个取值带说明（ADR-067）
     expect(user).toContain("controls 游戏内控件：buttons（");
-    const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.skill, "work.theme"));
+    const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.skill, "work.theme"), eq(cAiLedger.status, 'settled')));
     expect(usage).toHaveLength(3);
-    expect(usage.every((u) => !!u.operationId)).toBe(true);
+    expect(usage.every((u) => !!u.callId)).toBe(true);
     expect(requests.map(userOf).map((u) => u.match(/本次方向\(只写这一套\):(.{2})/)?.[1]).sort()).toEqual(["正统", "反差", "取色"].sort());
   });
 

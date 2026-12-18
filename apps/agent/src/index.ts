@@ -17,6 +17,7 @@ import { createStorage } from "@actiwave/storage";
 import { registerAssetGenerate } from "./jobs/asset-generate";
 import { registerAssetVideo } from "./jobs/asset-video";
 import { startPlayRollup } from "./jobs/play-rollup";
+import { startAiRollup } from "./jobs/ai-rollup";
 import { startRecovery } from "./jobs/recovery";
 import { relayFromEnv } from "./jobs/artifact-download";
 import { startHeartbeat } from "./heartbeat";
@@ -57,6 +58,7 @@ const heartbeat = startHeartbeat(db.$client); // 服务监控心跳(ADR-036):30s
 let stopping = false;
 let stopRecovery: (() => Promise<void>) | undefined;
 let stopPlayRollup: (() => Promise<void>) | undefined;
+let stopAiRollup: (() => Promise<void>) | undefined;
 
 async function start(): Promise<void> {
   await queue.start();
@@ -82,6 +84,7 @@ async function start(): Promise<void> {
   log.info(relay ? `产物下载中转:${relay.hosts.join(",")} 走中转(ADR-081)` : "产物下载中转:未配置,一律直连");
   stopRecovery = startRecovery({ db, queue });
   stopPlayRollup = startPlayRollup({ db });
+  stopAiRollup = startAiRollup({ db, appSecret });
   log.info(`workers 就绪:asset.generate(任务×${imageTeamSize},槽位×${slotConcurrency})· asset.video · storage=${storage.name}`);
 }
 
@@ -92,6 +95,7 @@ async function shutdown(signal: string): Promise<void> {
   heartbeat.stop();
   await stopRecovery?.();
   await stopPlayRollup?.();
+  await stopAiRollup?.();
   try {
     await queue.stop();
   } finally {

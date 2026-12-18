@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { cAiChannels, cAiModels, cBudgetReservations, cAssets, cProjects, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cProjects, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
 import { queue } from '../src/infra/queue';
 import { storage } from '../src/infra/storage';
@@ -74,7 +74,7 @@ it('资产/执行记录/导出记录在入队异常或 null 时全部回滚', as
   await restore();
   expect(image.statusCode).toBe(503);
   expect(send).toHaveBeenCalledTimes(1);
-  expect(await db.select().from(cBudgetReservations)).toHaveLength(0);
+  expect(await db.select().from(cAiLedger)).toHaveLength(0);
   expect(await db.select().from(cAssets).where(eq(cAssets.projectId, f.projectId))).toHaveLength(0);
   expect(await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.projectId, f.projectId))).toHaveLength(0);
   send.mockResolvedValueOnce(null);
