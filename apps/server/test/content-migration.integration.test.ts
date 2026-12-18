@@ -60,9 +60,9 @@ describe('首批内容迁移(ADR-079)', () => {
       const framesShot = Shot.parse(shots[0]!.content);
       expect(framesShot.beats.map((b) => b.videoprompt && [b.videoprompt.src, b.videoprompt.text])).toEqual([['ai', '推'], undefined, ['mine', '推'], undefined]);
       expect('sourceHash' in framesShot.beats[0]!.videoprompt!).toBe(false);
-      // 后台对旧 skill 的自定义:出图那段搬到新 skill,视频那段成为产物描述
+      // 后台对旧 skill 的自定义:出图那段搬到新 skill,视频那段成为产物描述(计费改造第二期再搬进技能设置)
       const skills = new Map((await pg<{ skill: string; system_output: string | null; format: string | null; json_field_descs: string | null }[]>`
-        select skill, system_output, format, json_field_descs::text as json_field_descs from c_llm_skills where skill like 'shot.beat.%prompt'`).map((r) => [r.skill, r]));
+        select skill, system_output, format, json_field_descs::text as json_field_descs from c_ai_skill_settings where skill like 'shot.beat.%prompt'`).map((r) => [r.skill, r]));
       expect(skills.get('shot.beat.videoprompt')).toMatchObject({ system_output: '我的视频要求', format: null, json_field_descs: null });
       expect(skills.get('shot.beat.imageprompt')).toMatchObject({ system_output: '我的出图要求' });
       // 旧首帧搬到画布板:AI 首帧接首帧口并挑中后来选的那张,上传的首帧成文件图片节点,只有提示词的拍建还没出图的节点

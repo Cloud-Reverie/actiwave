@@ -29,8 +29,7 @@ import type {
   AiModelCreateInput,
   AiModelUpdateInput,
   AiModelCopyInput,
-  LlmRouteSetInput,
-  LlmSkillSetInput,
+  AiSkillUpdateInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -701,10 +700,12 @@ export function useAdminAiModels() {
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmRoutes() {
+/** 技能(ADR-083):模型的可用状态会变,30 秒刷一次 */
+export function useAdminAiSkills() {
   return useQuery({
-    queryKey: [...llmQueryRoot, "routes"],
-    queryFn: () => api.adminLlmRoutes(),
+    queryKey: [...llmQueryRoot, "skills"],
+    queryFn: () => api.adminAiSkills(),
+    refetchInterval: 30_000,
     refetchOnWindowFocus: false,
   });
 }
@@ -735,13 +736,6 @@ export function useAdminMonitorServices() {
     queryFn: () => api.adminMonitorServices(),
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
-    refetchOnWindowFocus: false,
-  });
-}
-export function useAdminLlmSkills() {
-  return useQuery({
-    queryKey: [...llmQueryRoot, "skills"],
-    queryFn: () => api.adminLlmSkills(),
     refetchOnWindowFocus: false,
   });
 }
@@ -783,16 +777,9 @@ export function useAdminAiDeleteModel() {
   const invalidate = useInvalidateLlm();
   return useMutation({ mutationFn: (key: string) => api.adminAiDeleteModel(key), onSuccess: invalidate });
 }
-export function useAdminLlmSetRoute() {
+export function useAdminAiUpdateSkill() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmRouteSetInput) => api.adminLlmSetRoute(input), onSuccess: invalidate });
-}
-export function useAdminLlmSetSkill() {
-  const invalidate = useInvalidateLlm();
-  return useMutation({
-    mutationFn: (v: { skill: string; input: LlmSkillSetInput }) => api.adminLlmSetSkill(v.skill, v.input),
-    onSuccess: invalidate,
-  });
+  return useMutation({ mutationFn: (v: { skill: string; input: AiSkillUpdateInput }) => api.adminAiUpdateSkill(v.skill, v.input), onSuccess: invalidate });
 }
 
 /** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */

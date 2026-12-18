@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmRoutes } from "@actiwave/db";
 import { l10nKey } from "@actiwave/dsl";
 import { LocalizationAiResultSchema } from "@actiwave/api";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
@@ -12,7 +11,7 @@ import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { clearSkill, cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * AI 翻译作品内容(ADR-074 第 2 期):真实走路由、预算、skill 拼装与结构化解析,只把渠道换成 mock。
@@ -133,12 +132,11 @@ describe("AI 翻译作品内容 e2e(ADR-074 第 2 期)", () => {
     const r = await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { languages: { source: "zh", targets: [{ lang: "en", live: false }] } } }));
     expect(r.statusCode, r.body).toBe(200);
     expect((await translate(other)).statusCode).toBe(404);
-    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.translate"));
+    await clearSkill(db, "work.translate");
     const off = await translate();
     expect(off.statusCode).toBe(503);
     expect(off.json().message).toContain("AI 翻译暂未开放");
-    const route = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "work.translate", modelKey } });
-    expect(route.statusCode).toBeLessThan(300);
+    await setSkillModels(app, admin, "work.translate", modelKey);
   });
 
   it("人写的译文先存一条:AI 不会动它", async () => {

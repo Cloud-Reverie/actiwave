@@ -32,7 +32,7 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/llm",
     "/admin/llm/channels",
     "/admin/llm/models",
-    "/admin/llm/routes",
+    "/admin/llm/skills/shot.beat.videoprompt",
     "/admin/llm/skills",
     "/admin/llm/usage",
     "/admin/monitor",

@@ -50,7 +50,7 @@
 | `admin` | 用户与角色、Casbin 路径规则管理 |
 | `projects` | 作品、设定集、分支图、分镜、剧情线、选角、草稿试玩、发布与下线、新建向导 |
 | `assets` | 资产库、上传、生成任务受理、任务列表；`files` 控制器提供 `/api/files/*` 公开读取（支持 Range） |
-| `llm` | 渠道/模型/路由/Skill 管理、Skill 执行（SSE）、用量与预算 |
+| `llm` | 渠道、模型、技能管理，技能执行（SSE），用量与预算 |
 | `publishing` | 公开作品列表、详情、版本 Bundle、改编 |
 | `exports`、`builder` | 导出任务创建；构建机领取、心跳、提交产物 |
 | `client-app` | 移动端作品库相关（ADR-049）：云存档、屏蔽、举报与管理员下架、账号删除 |
@@ -64,7 +64,7 @@
 | 客户端与内容安全 | `c_cloud_saves`、`c_reports`、`c_user_blocks`（ADR-049） |
 | 内容 | `c_projects`、`c_codex_entities`、`c_storyboard_maps`、`c_shots`、`c_project_history`、`c_project_versions`、`c_theme_presets`（我的主题预设，ADR-053） |
 | 资产与文件 | `c_assets`、`c_asset_folders`、`c_blobs`、`c_asset_files`、`c_version_files`、`c_file_control` |
-| 生成与预算 | `c_ai_channels`、`c_ai_models`、`c_llm_routes`、`c_llm_skills`、`c_llm_usage`、`c_llm_budgets`、`c_generation_executions`、`c_budget_*` |
+| 生成与预算 | `c_ai_channels`、`c_ai_models`、`c_ai_skill_settings`、`c_ai_skill_models`、`c_llm_usage`、`c_llm_budgets`、`c_generation_executions`、`c_budget_*` |
 | 导出与监控 | `c_export_jobs`、`service_heartbeats` |
 
 迁移在 `packages/db/drizzle/`（0000–0030），部署时自动执行。

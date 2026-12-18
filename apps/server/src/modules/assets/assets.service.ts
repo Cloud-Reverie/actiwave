@@ -252,7 +252,7 @@ export class AssetsService implements OnModuleInit {
 
     const skillKey = IMAGESET_SKILL_OF_TYPE[card.type];
     const def = SKILLS[skillKey]!;
-    const override = await this.llm.getSkillOverride(skillKey);
+    const override = await this.llm.skillSettings(skillKey);
     const userTemplate = override?.userTemplate ?? def.userTemplate;
 
     const anchorMode = input.target === "anchor";

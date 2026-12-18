@@ -9,7 +9,7 @@ import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * 对白配音(整改计划 2.4,ADR-058):音色设置、逐句受理(缺音色整批拒绝)、
@@ -37,7 +37,7 @@ beforeAll(async () => {
   }
   // 每千字符 300 毫元
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
-  await setRoute(app, admin, "tts.dialogue", await createModel(app, admin, { channelId: mock, upstream: `voice-${randomUUID()}`, modality: "audio", cost: cost.kchar(300) }));
+  await setSkillModels(app, admin, "tts.dialogue", await createModel(app, admin, { channelId: mock, upstream: `voice-${randomUUID()}`, modality: "audio", cost: cost.kchar(300) }));
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "配音验收" } })).json().id;
   slug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/codex`, headers: creator, payload: { type: "character", name: "尼摩" } })).json().slug;

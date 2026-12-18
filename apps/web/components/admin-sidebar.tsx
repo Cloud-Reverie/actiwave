@@ -46,14 +46,6 @@ const ICONS = {
       <path d="M5 9h3.2a2 2 0 1 1 3.6 0H15v3.2a2 2 0 1 1 0 3.6V19H5Z" />
     </svg>
   ),
-  // 路由:分岔箭头
-  routes: (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="6" cy="18" r="2" />
-      <path d="M6 16V9a3 3 0 0 1 3-3h9M15 3l3 3-3 3" />
-      <path d="M6 12h8a3 3 0 0 1 3 3v3M14.5 16.5 17 19l2.5-2.5" />
-    </svg>
-  ),
   // 用量流水:柱状图
   usage: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -83,8 +75,7 @@ export function AdminSidebar() {
         { label: "角色管理", short: "角色", href: "/admin/roles", matchPrefix: "/admin/roles", live: true, icon: ICONS.roles },
         { label: "渠道", short: "渠道", href: "/admin/llm/channels", matchPrefix: "/admin/llm/channels", live: true, icon: ICONS.channels },
         { label: "模型", short: "模型", href: "/admin/llm/models", matchPrefix: "/admin/llm/models", live: true, icon: ICONS.llm },
-        { label: "Skill 管理", short: "技能", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.skills },
-        { label: "路由管理", short: "路由", href: "/admin/llm/routes", matchPrefix: "/admin/llm/routes", live: true, icon: ICONS.routes },
+        { label: "技能", short: "技能", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.skills },
         { label: "用量流水", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.usage },
         { label: "服务监控", short: "监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
         { label: "举报处理", short: "举报", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },

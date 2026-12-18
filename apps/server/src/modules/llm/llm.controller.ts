@@ -1,5 +1,5 @@
 /**
- * LLM 控制器:admin 管理面(/api/admin/llm/* 技能与路由、/api/admin/ai/* 渠道与模型)+ 创作端 skill 执行(/api/creator/projects/:id/ai/:skill)。
+ * LLM 控制器:admin 管理面(/api/admin/ai/* 渠道、模型与技能,/api/admin/llm/* 用量与限额)+ 创作端 skill 执行(/api/creator/projects/:id/ai/:skill)。
  * 授权:全局 CasbinGuard(admin 有 `*` 通配;creator 域规则迁移已覆盖 /api/creator/projects/*)。
  * skill 执行用 SSE 流式(Fastify 原生 reply),文本增量已滤推理段;结束写 usage 流水。
  */
@@ -11,42 +11,29 @@ import {
   AiModelCopySchema,
   AiModelCreateSchema,
   AiModelUpdateSchema,
+  AiSkillUpdateSchema,
   BudgetControlInputSchema,
   BudgetLimitInputSchema,
   BudgetReconcileSchema,
-  LlmRouteSetSchema,
   type AiChannelCreateInput,
   type AiChannelUpdateInput,
   type AiModelCopyInput,
   type AiModelCreateInput,
   type AiModelUpdateInput,
-  type LlmRouteSetInput,
+  type AiSkillUpdateInput,
 } from "@actiwave/api";
-import { streamOrChat } from "@actiwave/llm";
+import { streamOrChat, type StreamEvent } from "@actiwave/llm";
 import { z } from "zod";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "./llm.service";
 import { AiConfigService } from "./ai-config.service";
 import { QuotaService } from "./quota.service";
-import { SKILLS, buildMessages } from "./skills";
+import { SKILLS } from "./skills";
 import { generationSlots, GenerationStream } from "../../common/generation-stream";
 
 const SkillRunSchema = z.object({
   input: z.record(z.string(), z.unknown()).default({}),
-});
-
-const SkillSetSchema = z.object({
-  systemBackground: z.string().max(20000).nullable().optional(),
-  systemOutput: z.string().max(20000).nullable().optional(),
-  systemForbidden: z.string().max(20000).nullable().optional(),
-  jsonFieldDescs: z.record(z.string(), z.string().max(20000)).nullable().optional(),
-  examplePos: z.string().max(20000).nullable().optional(),
-  exampleNeg: z.string().max(20000).nullable().optional(),
-  userTemplate: z.string().max(20000).nullable().optional(),
-  format: z.enum(["text", "json"]).nullable().optional(),
-  maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
-  temperature: z.number().min(0).max(2).nullable().optional(),
 });
 
 @Controller("admin/llm")
@@ -55,16 +42,6 @@ export class LlmAdminController {
     private readonly llm: LlmService,
     private readonly quota: QuotaService,
   ) {}
-
-  @Get("routes")
-  listRoutes() {
-    return this.llm.listRoutes();
-  }
-
-  @Put("routes")
-  setRoute(@Body(new ZodValidationPipe(LlmRouteSetSchema)) input: LlmRouteSetInput) {
-    return this.llm.setRoute(input);
-  }
 
   @Get("usage")
   listUsage() {
@@ -92,36 +69,25 @@ export class LlmAdminController {
   }
   @Put('budget-control')
   budgetControl(@Body(new ZodValidationPipe(BudgetControlInputSchema)) body: z.infer<typeof BudgetControlInputSchema>) { return this.quota.control(body); }
+}
+
+/** 渠道、模型与技能(ADR-082、ADR-083):后台「渠道」「模型」「技能」页 */
+@Controller("admin/ai")
+export class AiAdminController {
+  constructor(
+    private readonly ai: AiConfigService,
+    private readonly llm: LlmService,
+  ) {}
 
   @Get("skills")
   listSkills() {
     return this.llm.listSkills();
   }
 
-  @Put("skills/:skill")
-  setSkill(
-    @Param("skill", new ZodValidationPipe(z.string().min(1).max(100))) skill: string,
-    @Body(new ZodValidationPipe(SkillSetSchema)) input: {
-      systemBackground?: string | null;
-      systemOutput?: string | null;
-      systemForbidden?: string | null;
-      jsonFieldDescs?: Record<string, string> | null;
-      examplePos?: string | null;
-      exampleNeg?: string | null;
-      userTemplate?: string | null;
-      format?: string | null;
-      maxTokens?: number | null;
-      temperature?: number | null;
-    },
-  ) {
-    return this.llm.setSkillOverride({ skill, ...input });
+  @Patch("skills/:skill")
+  updateSkill(@Param("skill", new ZodValidationPipe(z.string().min(1).max(100))) skill: string, @Body(new ZodValidationPipe(AiSkillUpdateSchema)) input: AiSkillUpdateInput) {
+    return this.llm.updateSkill(skill, input);
   }
-}
-
-/** 渠道与模型(ADR-082):后台「渠道与模型」页 */
-@Controller("admin/ai")
-export class AiAdminController {
-  constructor(private readonly ai: AiConfigService) {}
 
   @Get("channels")
   listChannels() {
@@ -216,30 +182,29 @@ export class LlmSkillController {
     try {
       // 归属校验 + 注入作品上下文(叙事根/画风,skill variables 按需消费)
       const project = await this.llm.ownedProjectContext(user, projectId);
-      const [resolved, override] = await Promise.all([this.llm.resolve(skill), this.llm.getSkillOverride(skill)]);
-      const messages = buildMessages(def, override, { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined });
+      const [candidates, settings] = await Promise.all([this.llm.chatCandidates(skill), this.llm.skillSettings(skill)]);
+      const input = { ...body.input, projectId, synopsis: project.synopsis ?? undefined, stylePrompt: project.stylePrompt ?? undefined };
       if (stream.signal.aborted) return;
       try {
-        // 参数三级优先(ADR-032):skill 覆盖 > 路由 > 代码默认
-        const req = this.llm.fitRequest(resolved.provider, resolved.model, skill, {
-          model: resolved.model,
-          signal: stream.signal,
-          messages,
-          maxTokens: override?.maxTokens ?? resolved.maxTokens ?? def.maxTokens,
-          temperature:
-            override?.temperature != null ? override.temperature / 100 : resolved.temperature ?? def.temperature,
+        // 渠道确定没收下请求(第一个事件之前就失败)时换下一个模型(ADR-083);一旦开始出字就不换
+        const { events, first } = await this.llm.withCandidates(skill, candidates, stream.signal, async (c) => {
+          const { req } = this.llm.chatRequest(skill, c, settings, input, stream.signal);
+          const operationId = await this.quota.beginChat(c, req, { userId: user.id, projectId, skill });
+          const provider = this.quota.meteredProvider(c, { userId: user.id, projectId, skill }, operationId);
+          // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
+          const events = streamOrChat(provider, req)[Symbol.asyncIterator]();
+          return { events, first: await events.next() };
         });
-        const operationId = await this.quota.beginChat(resolved, req, { userId: user.id, projectId, skill });
-        const provider = this.quota.meteredProvider(resolved, { userId: user.id, projectId, skill }, operationId);
         stream.open();
-        // streamOrChat(ADR-031):模型不支持流式时自动降级为 chat 单 delta 流,消费无感
-        for await (const ev of streamOrChat(provider, req)) {
-          if (ev.type === "delta") {
-            stream.write({ type: "delta", text: ev.text });
-          } else {
-            stream.write({ type: "done", usage: ev.usage });
-
-          }
+        const write = (ev: StreamEvent) => {
+          if (ev.type === "delta") stream.write({ type: "delta", text: ev.text });
+          else stream.write({ type: "done", usage: ev.usage });
+        };
+        try {
+          if (!first.done) write(first.value);
+          for (let next = await events.next(); !next.done; next = await events.next()) write(next.value);
+        } finally {
+          await events.return?.();
         }
       } catch (err) {
         if (!res.raw.headersSent) res.code(err instanceof HttpException ? err.getStatus() : 500).send({ message: err instanceof Error ? err.message : '生成失败' });

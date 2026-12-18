@@ -6,6 +6,7 @@
  *  1. 配置:启用的渠道一个对一个搬过去(id 不变);渠道搬了、价格配齐了的模型搬过去,起一个稳定的标识。
  *     停用渠道下的模型、没配价的模型不搬(作品里选了它们的,选择去掉,跟着默认走)。停用的模型搬成「下线」。
  *  2. 路由:模型 id 换成标识;指向没搬的模型的路由删掉(那个技能回到「没配模型」,后台补上)。
+ *     路由随后由第二期的技能设置步骤(skill-settings.ts)搬进 c_ai_skill_settings,和 c_llm_skills 一起删掉。
  *  3. 调用记录(c_generation_executions):渠道 id、模型标识换成新列,冻结的上下文和预占里的价格换成新形状,
  *     任务输入里创作者选的模型 id 换成标识。
  *  4. 作品:分镜画布板(拍上的 gen、AI 图片节点)、恢复点、源快照里的画布板和资产溯源,生成任务的溯源,
@@ -223,11 +224,11 @@ const bump = (counts: Record<string, number>, rule: string, n = 1) => {
 const parseJson = (text: string | null): unknown => (text === null ? null : JSON.parse(text));
 const jsonText = (value: unknown): string => JSON.stringify(value);
 
-async function tableExists(tx: MigrationTx, name: string): Promise<boolean> {
+export async function tableExists(tx: MigrationTx, name: string): Promise<boolean> {
   const [row] = await tx<{ present: boolean }[]>`select to_regclass(${`public.${name}`}) is not null as present`;
   return Boolean(row?.present);
 }
-async function columnExists(tx: MigrationTx, table: string, column: string): Promise<boolean> {
+export async function columnExists(tx: MigrationTx, table: string, column: string): Promise<boolean> {
   const rows = await tx`select 1 from information_schema.columns where table_schema = 'public' and table_name = ${table} and column_name = ${column}`;
   return rows.length > 0;
 }
@@ -239,7 +240,11 @@ export interface ModelPlan {
   skipped: Array<{ channel: string; upstream: string; why: string }>;
 }
 
-export async function migrateAiModels(tx: MigrationTx, opts: { write: boolean }): Promise<StepReport & { notes: string[] }> {
+/** 搬过去的模型(给第二期的技能设置步骤用;只读试转时新表还是空的,技能设置照这份排) */
+export interface MovedModel { key: string; modality: string; scope: string; protocol: string; upstream: string; channelEnabled: boolean }
+
+export async function migrateAiModels(tx: MigrationTx, opts: { write: boolean }):
+  Promise<StepReport & { notes: string[]; keyOf: ReadonlyMap<string, string>; moved?: MovedModel[] }> {
   const counts: Record<string, number> = {};
   const failures: string[] = [];
   const notes: string[] = [];
@@ -247,6 +252,7 @@ export async function migrateAiModels(tx: MigrationTx, opts: { write: boolean })
   const keyOf = new Map<string, string>();
   const modalityOf = new Map<string, PriceModality>();
   const movedChannels = new Set<string>();
+  let moved: MovedModel[] | undefined;
 
   // 1. 配置
   if (legacy) {
@@ -286,6 +292,7 @@ export async function migrateAiModels(tx: MigrationTx, opts: { write: boolean })
       if (!movedChannels.has(p.id)) continue;
       plan.channels.push({ id: p.id, name: p.name, protocol: p.type, models: keep.filter((k) => k.p.id === p.id).length });
     }
+    moved = keep.map(({ m, p }) => ({ key: keys.get(m.id)!, modality: m.modality, scope: legacyScope(m, p.type), protocol: p.type, upstream: m.model, channelEnabled: true }));
     keep.forEach(({ m, p, cost }) => plan.models.push({
       id: m.id, key: keys.get(m.id)!, name: displayName(m.modality, m.model), channel: p.name, upstream: m.model,
       modality: m.modality, scope: legacyScope(m, p.type), cost,
@@ -425,21 +432,24 @@ export async function migrateAiModels(tx: MigrationTx, opts: { write: boolean })
     if (opts.write) await tx`update c_projects set gen_defaults = ${jsonText(r.value)}::text::jsonb where id = ${p.id}`;
   }
 
-  if (failures.length || !opts.write) return { counts, failures, notes };
+  if (failures.length || !opts.write) return { counts, failures, notes, keyOf, moved };
 
   // 5. 删旧列、旧表
   if (legacy) {
     await tx`alter table c_generation_executions drop column if exists provider_id`;
     await tx`alter table c_generation_executions drop column if exists model_id`;
-    await tx`alter table c_llm_routes drop column if exists model_id`;
-    await tx`alter table c_llm_routes drop column if exists fallback_model_id`;
-    await tx`alter table c_llm_routes alter column model_key set not null`;
+    // 旧路由表全空时 SQL 迁移 0051 已经删掉了(第二期,ADR-083)
+    if (await tableExists(tx, "c_llm_routes")) {
+      await tx`alter table c_llm_routes drop column if exists model_id`;
+      await tx`alter table c_llm_routes drop column if exists fallback_model_id`;
+      await tx`alter table c_llm_routes alter column model_key set not null`;
+    }
     await tx`drop table c_llm_models`;
     await tx`drop table c_llm_providers`;
     bump(counts, "删掉 c_llm_models、c_llm_providers 和旧的引用列");
   }
   failures.push(...(await verifyAiModels(tx)));
-  return { counts, failures, notes };
+  return { counts, failures, notes, keyOf, moved };
 }
 
 /** 全量校验:旧表旧列都没了,分镜和源快照读得过,作品里引用的模型标识都在(迁移收尾和测试共用) */

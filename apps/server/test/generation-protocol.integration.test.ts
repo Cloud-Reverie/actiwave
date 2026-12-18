@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { asc, eq, sql } from 'drizzle-orm';
-import { cAiChannels, cAiModels, cBudgetReservations, cAssets, cGenerationExecutions, cLlmRoutes, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { cAiChannels, cAiModels, cBudgetReservations, cAssets, cGenerationExecutions, cLlmUsage, cProjects, users } from '@actiwave/db';
 import type { PriceTable } from '@actiwave/db/price';
-import { cost } from './ai-fixtures';
+import { clearSkill, cost, writeSkillModels } from './ai-fixtures';
 import { createDb } from '@actiwave/db/node';
 import { claimExecution, dispatchGeneration, ensureGenerationExecutions, updateExecution } from '@actiwave/db/jobs';
 import { assetGenerateJob, assetVideoJob, createQueue, JOB_SPECS } from '@actiwave/queue';
@@ -32,7 +32,7 @@ async function fixture(kind: 'image' | 'video' | 'audio' = 'image', extra: Recor
   const table = kind === 'image' ? cost.image(100) : kind === 'video' ? cost.clip({ '6s': 200, '10s': 200 }) : cost.call(200);
   const [model] = await db.insert(cAiModels).values({ key: `gen-${unique.slice(0, 8)}`, name: unique, modality: kind, channelId: channel!.id, upstream: unique,
     cost: table, costVersion: JSON.stringify(table) }).returning();
-  await db.insert(cLlmRoutes).values({ skill: unique, modelKey: model!.key });
+  await writeSkillModels(db, unique, [model!.key]);
   const [asset] = await db.transaction(async tx => {
     const rows = await tx.insert(cAssets).values({ projectId: project!.id, kind, provenance: { prompt: 'test', skill: unique, ...extra } }).returning();
     await ensureGenerationExecutions(tx, rows[0]!);
@@ -125,7 +125,7 @@ it('视频固定提交时的模型和价格;改价、改路由、停用渠道后
   expect((await db.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, f.execution.id)))[0]!.heldMilli).toBe(200);
   await setCost(f.model.key, cost.clip({ '6s': 999, '10s': 999 }));
   await db.update(cAiChannels).set({ enabled: false, baseUrl: 'https://moved.local', apiKeyEnc: encryptSecret('rotated', appSecret) }).where(eq(cAiChannels.id, f.channel.id));
-  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, f.model.upstream));
+  await clearSkill(db, f.model.upstream);
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });
   expect(submit).toHaveBeenCalledTimes(1);
   expect(query).toHaveBeenCalledWith(submitted.vendorTaskId);

@@ -3,13 +3,12 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cLlmRoutes, cProjectVersions } from "@actiwave/db";
+import { cAssets, cProjectVersions } from "@actiwave/db";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
-import { LlmService } from "../src/modules/llm/llm.service";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * 剧情线画卷背景(ADR-063 C9):设背景(须是本作已采纳、已就绪的图片)、创作端列表与试玩数据带地址、
@@ -58,9 +57,7 @@ beforeAll(async () => {
     }
   }
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
-  await setRoute(app, admin, "shot.beat.frame", await createModel(app, admin, { channelId: mock, upstream: `image-${randomUUID()}`, modality: "image", cost: cost.image(200) }));
-  // 启动迁移把首帧的图片路由复制给画卷背景(生产只有首帧配了图片模型)
-  await app.get(LlmService).onModuleInit();
+  await setSkillModels(app, admin, "storyline.backdrop", await createModel(app, admin, { channelId: mock, upstream: `image-${randomUUID()}`, modality: "image", cost: cost.image(200) }));
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "上元灯楼", synopsis: "一封没有署名的信" } })).json().id;
   expect((await app.inject(await freshEditRequest(app, { method: "PATCH", url: api(""), headers: creator, payload: { stylePrompt: "唐代青绿山水,夜色" } }))).statusCode).toBe(200);
@@ -115,9 +112,7 @@ describe("剧情线画卷背景 e2e(ADR-063 C9)", () => {
     expect((version!.bundle as { storylines: Array<{ backdrop?: { landscape: string } }> }).storylines[0]!.backdrop?.landscape).toEqual(expect.any(String));
   });
 
-  it("生成:按作品画风、本线经过与地点拼提示词,建横版或竖版图片任务;路由已从首帧复制", async () => {
-    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, "storyline.backdrop"));
-    expect(route).toBeDefined();
+  it("生成:按作品画风、本线经过与地点拼提示词,建横版或竖版图片任务", async () => {
     const res = await app.inject({ method: "POST", url: api("/storylines/main/backdrop"), headers: creator, payload: { orientation: "landscape", note: "雪夜" } });
     expect(res.statusCode, res.body).toBe(201);
     const { assetId, prompt } = res.json();

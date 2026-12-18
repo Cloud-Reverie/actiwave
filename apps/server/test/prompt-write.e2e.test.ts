@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAiChannels, cAiModels, cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { cAiChannels, cAiModels, cLlmUsage } from "@actiwave/db";
 import { eq } from "drizzle-orm";
 import { MockProvider, messageText, type ChatRequest, type ChatResult } from "@actiwave/llm";
 import { PromptWriteResultSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers } from "./helpers";
-import { cost, createChannel, createModel, newModelKey, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, newModelKey, setSkillModels, snapshotSkill, writeSkillModels } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -115,9 +115,12 @@ beforeAll(async () => {
   const minimax = await createChannel(app, admin, { protocol: "minimax" });
   hailuoKey = await createModel(app, admin, { channelId: minimax, upstream: "MiniMax-Hailuo-2.3", name: "Hailuo 2.3", modality: "video",
     cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
+  // 创作者只能选技能模型顺序里的模型(ADR-083):写提示词的两个技能共用一个选择器
+  await setSkillModels(app, admin, "video.beat", hailuoKey);
   const defaults = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { genDefaults: { videoModelKey: hailuoKey } } }));
   expect(defaults.statusCode, defaults.body).toBe(200);
-  for (const skill of ["shot.beat.videoprompt", "shot.beat.imageprompt"]) await setRoute(app, admin, skill, routeModel);
+  await setSkillModels(app, admin, "shot.beat.videoprompt", [routeModel, pickable, hidden]);
+  await setSkillModels(app, admin, "shot.beat.imageprompt", routeModel);
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(() => new GatedProvider());
 });
 
@@ -156,6 +159,8 @@ describe("写提示词可选的文本模型", () => {
     expect(bad.statusCode).toBe(400);
     expect(bad.json().message).toContain("输出");
     const chat = await createModel(app, admin, { channelId: aicloud, upstream: "deepseek-v4.1-flash-1214", modality: "chat", cost: cost.chat(2, 8), scope: "creator" });
+    expect(await keys()).not.toContain(chat); // 还不在技能的模型顺序里
+    await setSkillModels(app, admin, "shot.beat.videoprompt", [routeModel, pickable, hidden, chat]);
     expect(await keys()).toContain(chat);
     // 收回总是可以的
     expect((await setModel(chat, { scope: "internal" })).statusCode).toBe(200);
@@ -169,8 +174,10 @@ describe("写提示词可选的文本模型", () => {
     expect(r.statusCode).toBe(400);
     expect(r.json().message).toContain("videoonly");
     await db.update(cAiModels).set({ scope: "creator" }).where(eq(cAiModels.key, oddKey));
+    await writeSkillModels(db, "shot.beat.videoprompt", [routeModel, pickable, hidden, chat, oddKey]);
     expect(await keys()).not.toContain(oddKey);
     await db.update(cAiModels).set({ scope: "internal" }).where(eq(cAiModels.key, oddKey));
+    await writeSkillModels(db, "shot.beat.videoprompt", [routeModel, pickable, hidden]);
   });
 });
 
@@ -190,10 +197,10 @@ describe("AI 图片节点可选的出图模型", () => {
       key: newModelKey("image"), name: "seedance", modality: "image", channelId: aicloud, upstream: "doubao-seedance-2-5-260628", cost: cost.image(300), scope: "creator" } });
     expect(unsupported.statusCode).toBe(400);
     expect(unsupported.json().message).toContain("能力表");
-    // 测试文件共用一个库:借用 shot.beat.frame 路由,结束时还原
-    const [before] = await db.select({ modelKey: cLlmRoutes.modelKey }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+    // 测试文件共用一个库:借用技能 shot.beat.frame 的配置,结束时还原。选择器只列技能模型顺序里的:默认 + 开放给创作者的
+    const restore = await snapshotSkill(db, "shot.beat.frame");
     try {
-      await setRoute(app, admin, "shot.beat.frame", routed);
+      await setSkillModels(app, admin, "shot.beat.frame", [routed, internal, open, h3]);
       const items = await list();
       const keys = items.map((m) => m.key);
       expect(keys).toContain(open);
@@ -203,8 +210,7 @@ describe("AI 图片节点可选的出图模型", () => {
       expect(items.find((m) => m.key === open)).toMatchObject({ label: "image-01", isDefault: false, perImageMilli: 25, subjectRefs: 1 });
       expect((await app.inject({ method: "GET", url: "/api/creator/image-models" })).statusCode).toBe(401);
     } finally {
-      if (before) await setRoute(app, admin, "shot.beat.frame", before.modelKey);
-      else await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+      await restore();
     }
   });
 });

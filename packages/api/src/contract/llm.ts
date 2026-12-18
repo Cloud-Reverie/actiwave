@@ -1,5 +1,5 @@
 /**
- * LLM 管理面契约(ADR-019):/api/admin/llm/*(渠道/模型/路由/用量/skill 清单)
+ * AI 管理面契约:渠道与模型 /api/admin/ai/*(ADR-082)、技能 /api/admin/ai/skills(ADR-083)、用量与限额 /api/admin/llm/*
  * + 创作端 skill 执行 /api/creator/projects/{id}/ai*。
  * 密钥只写不读:任何响应只有 apiKeyMasked。
  */
@@ -7,6 +7,11 @@ import { z } from "zod";
 import { BudgetSnapshotSchema } from "./budget";
 import { defineEndpoint } from "./common";
 import { CurrencySchema, PriceTableSchema } from "./price-table";
+import { SKILL_CATEGORIES } from "@actiwave/db/skills";
+
+/** 技能清单(代码定义,后台和任务显示名字用) */
+export { SKILL_CATALOG, SKILL_CATEGORIES, SKILL_CATEGORY_LABEL, skillLabel, skillOf } from "@actiwave/db/skills";
+export type { SkillCatalogEntry, SkillCategory, SkillModality } from "@actiwave/db/skills";
 
 // ---------- schema ----------
 
@@ -103,8 +108,10 @@ export const AiModelInfoSchema = z.object({
   tiers: z.object({ resolutions: z.array(z.string()), durations: z.array(z.number().int()) }),
   /** 能力表认不认识这个模型(视频、图片认不出的不能开放给创作者) */
   known: z.boolean(),
-  /** 用这个模型做默认的技能(路由) */
+  /** 模型顺序里有它的技能(技能键) */
   skills: z.array(z.string()),
+  /** 以它为默认模型的技能(技能键) */
+  defaultFor: z.array(z.string()),
   /** 有过调用记录(有就不能删) */
   used: z.boolean(),
   createdAt: z.string(),
@@ -146,22 +153,6 @@ export const AiModelCopySchema = z
   .strict();
 export type AiModelCopyInput = z.infer<typeof AiModelCopySchema>;
 
-export const LlmRouteSetSchema = z.object({
-  skill: z.string().min(1).max(100),
-  modelKey: AiModelKeySchema,
-  maxTokens: z.number().int().min(16).max(32000).optional(),
-  temperature: z.number().min(0).max(2).optional(),
-});
-export type LlmRouteSetInput = z.infer<typeof LlmRouteSetSchema>;
-
-export const LlmRouteInfoSchema = z.object({
-  skill: z.string(),
-  modelKey: z.string(),
-  /** 模型的显示名 */
-  model: z.string(),
-});
-export type LlmRouteInfo = z.infer<typeof LlmRouteInfoSchema>;
-
 export const LlmUsageItemSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid().nullable(),
@@ -175,12 +166,10 @@ export const LlmUsageItemSchema = z.object({
 });
 export type LlmUsageItem = z.infer<typeof LlmUsageItemSchema>;
 
-export const LlmSkillInfoSchema = z.object({
-  key: z.string(),
-  summary: z.string(),
-  /** user 模板可用变量(渲染逻辑在代码,admin 只引用) */
+/** 提示词字段(技能详情页的编辑器;生效视图 = 代码默认与后台覆盖逐字段合并) */
+export const AiSkillPromptSchema = z.object({
+  /** user 模板可用变量(渲染逻辑在代码,后台只引用) */
   vars: z.array(z.string()),
-  /** 生效视图:代码默认与 admin 覆盖逐字段合并后的值(编辑器直接展示/回填) */
   systemBackground: z.string(),
   systemOutput: z.string(),
   /** json 格式的字段级产物描述(字段名代码写死,与消费端 schema 一致;text 格式为空数组) */
@@ -188,15 +177,10 @@ export const LlmSkillInfoSchema = z.object({
   systemForbidden: z.string(),
   examplePos: z.string(),
   exampleNeg: z.string(),
-  /** legacy:拆分前的整段 system 覆盖仍在生效(编辑器提示保存后迁移为分段) */
-  legacySystem: z.boolean(),
-  /** 图片类 skill:prompt 只渲染成生图参数,不发消息组(system 配置不参与生图) */
+  /** 图片类技能:模板只渲染成生图提示词,不发消息组(system 配置不参与生图) */
   systemless: z.boolean(),
   userTemplate: z.string(),
   format: z.enum(["text", "json"]),
-  /** 生效参数(优先级:skill 覆盖 > 路由 > 代码默认;此处为 skill 覆盖 ?? 代码默认) */
-  maxTokens: z.number().int(),
-  temperature: z.number(),
   overridden: z.object({
     systemBackground: z.boolean(),
     systemOutput: z.boolean(),
@@ -206,26 +190,76 @@ export const LlmSkillInfoSchema = z.object({
     exampleNeg: z.boolean(),
     userTemplate: z.boolean(),
     format: z.boolean(),
-    maxTokens: z.boolean(),
-    temperature: z.boolean(),
   }),
 });
-export type LlmSkillInfo = z.infer<typeof LlmSkillInfoSchema>;
+export type AiSkillPrompt = z.infer<typeof AiSkillPromptSchema>;
 
-/** skill 配置覆盖:字段 null=还原代码默认(admin 全量提交);jsonFieldDescs 值对象亦整体替换 */
-export const LlmSkillSetSchema = z.object({
-  systemBackground: z.string().max(20000).nullable().optional(),
-  systemOutput: z.string().max(20000).nullable().optional(),
-  systemForbidden: z.string().max(20000).nullable().optional(),
-  jsonFieldDescs: z.record(z.string(), z.string().max(20000)).nullable().optional(),
-  examplePos: z.string().max(20000).nullable().optional(),
-  exampleNeg: z.string().max(20000).nullable().optional(),
-  userTemplate: z.string().max(20000).nullable().optional(),
-  format: z.enum(["text", "json"]).nullable().optional(),
-  maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
-  temperature: z.number().min(0).max(2).nullable().optional(),
+/** 技能模型顺序里的一项 */
+export const AiSkillModelSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  channelName: z.string(),
+  scope: AiModelScopeSchema,
+  /** 现在能用来受理:没下线、渠道启用、渠道没在冷却 */
+  usable: z.boolean(),
+  /** 已下线(模型下线或渠道停用) */
+  offline: z.boolean(),
 });
-export type LlmSkillSetInput = z.infer<typeof LlmSkillSetSchema>;
+export type AiSkillModel = z.infer<typeof AiSkillModelSchema>;
+
+/** 技能(ADR-083):清单在代码,后台配模型顺序、默认模型、创作者能否自选、参数和提示词 */
+export const AiSkillInfoSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  category: z.enum(SKILL_CATEGORIES),
+  modality: z.enum(["chat", "image", "video", "audio"]),
+  summary: z.string(),
+  /** 创作端有这个技能的模型选择器 */
+  creatorPick: z.boolean(),
+  /** 共用另一个技能的选择器(写画面提示词跟写视频提示词) */
+  pickWith: z.string().nullable(),
+  /** 还没有调用入口时的说明(小秘书上线前) */
+  pending: z.string().nullable(),
+  /** 模型顺序(列表顺序,不是调用顺序;调用时默认排第一) */
+  models: z.array(AiSkillModelSchema),
+  defaultModel: z.string().nullable(),
+  creatorChoice: z.boolean(),
+  /** 文本技能的参数:后台设的值(null = 用代码默认)和代码默认;其他技能为 null */
+  params: z
+    .object({ maxTokens: z.number().int().nullable(), temperature: z.number().nullable(), defaultMaxTokens: z.number().int(), defaultTemperature: z.number() })
+    .nullable(),
+  /** 可改提示词的技能才有 */
+  prompt: AiSkillPromptSchema.nullable(),
+});
+export type AiSkillInfo = z.infer<typeof AiSkillInfoSchema>;
+
+const PromptText = z.string().max(20000).nullable().optional();
+
+/** 改技能:没给的字段不动;参数和提示词字段给 null = 还原代码默认 */
+export const AiSkillUpdateSchema = z
+  .object({
+    /** 模型顺序(整串替换);给了就要同时给 defaultModel */
+    models: z.array(AiModelKeySchema).max(20).optional(),
+    defaultModel: AiModelKeySchema.nullable().optional(),
+    creatorChoice: z.boolean().optional(),
+    maxTokens: z.number().int().min(16).max(32000).nullable().optional(),
+    temperature: z.number().min(0).max(2).nullable().optional(),
+    prompt: z
+      .object({
+        systemBackground: PromptText,
+        systemOutput: PromptText,
+        systemForbidden: PromptText,
+        jsonFieldDescs: z.record(z.string(), z.string().max(20000)).nullable().optional(),
+        examplePos: PromptText,
+        exampleNeg: PromptText,
+        userTemplate: PromptText,
+        format: z.enum(["text", "json"]).nullable().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type AiSkillUpdateInput = z.infer<typeof AiSkillUpdateSchema>;
 
 // ---------- System Prompt 拼装(前后端单源:server buildMessages 与 admin 编辑器预览共用) ----------
 
@@ -390,22 +424,24 @@ export const llmEndpoints = [
   }),
   defineEndpoint({
     method: "GET",
-    path: "/api/admin/llm/routes",
-    summary: "skill 路由列表",
+    path: "/api/admin/ai/skills",
+    summary: "技能列表(清单在代码;每个技能的模型顺序、默认模型、创作者能否自选、参数和提示词)",
     tag: adminTag,
     auth: true,
-    response: z.object({ items: z.array(LlmRouteInfoSchema) }),
+    response: z.object({ items: z.array(AiSkillInfoSchema) }),
     successStatus: 200,
   }),
   defineEndpoint({
-    method: "PUT",
-    path: "/api/admin/llm/routes",
-    summary: "配置 skill 路由(skill 清单在代码 registry,这里只配模型与参数)",
+    method: "PATCH",
+    path: "/api/admin/ai/skills/{skill}",
+    summary: "改技能:模型顺序与默认模型、创作者能否自选、参数、提示词(没给的不动,null = 还原代码默认)",
     tag: adminTag,
     auth: true,
-    body: LlmRouteSetSchema,
+    params: { skill: z.string().min(1).max(100) },
+    body: AiSkillUpdateSchema,
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
+    extraErrors: { 400: "模型不存在、模态不对、默认模型不在顺序里或已下线", 404: "未知技能(清单由代码决定)" },
   }),
   defineEndpoint({
     method: "GET",
@@ -424,27 +460,6 @@ export const llmEndpoints = [
     auth: true,
     response: BudgetSnapshotSchema,
     successStatus: 200,
-  }),
-  defineEndpoint({
-    method: "GET",
-    path: "/api/admin/llm/skills",
-    summary: "skill 配置列表(代码默认 + admin 覆盖合并视图,overridden 标记被改字段)",
-    tag: adminTag,
-    auth: true,
-    response: z.object({ items: z.array(LlmSkillInfoSchema) }),
-    successStatus: 200,
-  }),
-  defineEndpoint({
-    method: "PUT",
-    path: "/api/admin/llm/skills/{skill}",
-    summary: "保存 skill 配置覆盖(三段 system/json 字段描述/正反例/模板/格式/参数;字段 null=还原代码默认)",
-    tag: adminTag,
-    auth: true,
-    params: { skill: z.string().min(1).max(100) },
-    body: LlmSkillSetSchema,
-    response: z.object({ ok: z.boolean() }),
-    successStatus: 200,
-    extraErrors: { 404: "未知 skill(清单由代码 registry 决定)" },
   }),
   defineEndpoint({
     method: "GET",

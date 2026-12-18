@@ -12,10 +12,10 @@ import {
   useAdminAiDeleteModel,
   useAdminAiModels,
   useAdminAiUpdateModel,
-  useAdminLlmSkills,
 } from "@actiwave/api/react";
-import type { AiModality, AiModelInfo, AiModelScope, AiModelUpdateInput, PriceTable } from "@actiwave/api";
+import { skillLabel, type AiModality, type AiModelInfo, type AiModelScope, type AiModelUpdateInput, type PriceTable } from "@actiwave/api";
 import { ListShell } from "@/components/list-view";
+import Link from "next/link";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { SideSheet } from "@/components/side-sheet";
@@ -327,14 +327,12 @@ function CreateModelSheet({ onClose, taken }: { onClose: () => void; taken: Read
 function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null; onClose: () => void; onCopy: (m: AiModelInfo) => void }) {
   const update = useAdminAiUpdateModel();
   const remove = useAdminAiDeleteModel();
-  const skills = useAdminLlmSkills();
   const { busy, error, run } = useRunner(onClose);
   const [name, setName] = useState(model?.name ?? "");
   const [note, setNote] = useState(model?.note ?? "");
   const [scope, setScope] = useState<AiModelScope>(model?.scope ?? "internal");
   const [cost, setCost] = useState<CostState | null>(null);
   if (!model) return null;
-  const summaryOf = new Map((skills.data?.items ?? []).map((s) => [s.key, s.summary]));
   const canOpen = creatorAllowed(model.modality, model.known);
 
   const save = () =>
@@ -404,13 +402,14 @@ function EditModelSheet({ model, onClose, onCopy }: { model: AiModelInfo | null;
         {model.skills.length ? (
           <span className="ai-chips">
             {model.skills.map((s) => (
-              <span key={s} className="ai-chip internal" title={s}>
-                {summaryOf.get(s) ?? s}（默认模型）
-              </span>
+              <Link key={s} href={`/admin/llm/skills/${encodeURIComponent(s)}`} className="ai-chip internal" title={s}>
+                {skillLabel(s)}
+                {model.defaultFor.includes(s) ? "（默认模型）" : ""}
+              </Link>
             ))}
           </span>
         ) : (
-          <span className="ai-field-hint">没有技能以它为默认模型</span>
+          <span className="ai-field-hint">没有技能使用此模型</span>
         )}
       </div>
       {error && <p className="form-error">{error}</p>}

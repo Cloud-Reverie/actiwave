@@ -1,13 +1,14 @@
 /**
- * 渠道与模型层的服务端公共件(ADR-082,server 和 agent 共用):价目版本、渠道健康(连续失败冷却)、
- * 取用模型时的可用性判断。只在 Node 进程里用(版本算法依赖 node:crypto)。
+ * 渠道、模型与技能层的服务端公共件(ADR-082、ADR-083,server 和 agent 共用):价目版本、渠道健康(连续失败冷却)、
+ * 取用模型时的可用性判断、技能的模型顺序与换下一个。只在 Node 进程里用(版本算法依赖 node:crypto)。
  */
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import type { ActiwaveDb } from './client';
 import type { JobTransaction } from './jobs';
 import { normalizePriceTable, type PriceTable } from './price';
-import { cAiChannels, type CAiChannelRow, type CAiModelRow } from './schema';
+import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, type CAiChannelRow, type CAiModelRow, type CAiSkillSettingsRow } from './schema';
+import { skillLabel, skillOf } from './skills';
 
 /** 价目版本:规整后内容的 sha256(十六进制)。同样的价目永远同一个版本 */
 export function priceVersion(table: PriceTable): string {
@@ -50,6 +51,23 @@ export function isChannelFault(err: unknown): boolean {
   }
   return false;
 }
+
+/**
+ * 渠道确定没收下请求(ADR-083,技能据此换下一个模型):连不上(拒绝连接、域名解析失败、网络不可达、建连超时),
+ * 或者渠道答了 429、5xx。超时、连接中途断开这类说不清渠道有没有收下的不算,照旧进待核对。
+ */
+export function isNotAccepted(err: unknown): boolean {
+  let e: unknown = err;
+  for (let depth = 0; depth < 5 && e && typeof e === 'object'; depth++) {
+    const o = e as { status?: unknown; httpStatus?: unknown; code?: unknown; cause?: unknown };
+    const status = typeof o.status === 'number' ? o.status : typeof o.httpStatus === 'number' ? o.httpStatus : undefined;
+    if (status !== undefined) return status === 429 || status >= 500;
+    if (typeof o.code === 'string' && NOT_CONNECTED_CODES.has(o.code)) return true;
+    e = o.cause;
+  }
+  return false;
+}
+const NOT_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
 type Db = Pick<ActiwaveDb, 'update'> | Pick<JobTransaction, 'update'>;
 
@@ -100,4 +118,57 @@ export function modelUnavailable(
   if (model.scope === 'offline' || !channel.enabled) return `模型「${model.name}」已下线,请换一个模型`;
   if (channelCooling(channel, now)) return `模型「${model.name}」暂时不可用,请稍后再试或换一个模型`;
   return null;
+}
+
+// ---------- 技能的模型顺序(ADR-083) ----------
+
+export interface SkillModel { model: CAiModelRow; channel: CAiChannelRow }
+
+/** 一个技能的后台配置和调用顺序(默认模型排第一,其余按模型顺序) */
+export interface SkillPlan {
+  skill: string;
+  settings: CAiSkillSettingsRow | null;
+  order: SkillModel[];
+}
+
+/** 读一个技能的配置和模型顺序;modality 给了就只留这个模态的模型 */
+export async function loadSkillPlan(db: Pick<ActiwaveDb, 'select'>, skill: string, modality?: CAiModelRow['modality']): Promise<SkillPlan> {
+  const [[settings], rows] = await Promise.all([
+    db.select().from(cAiSkillSettings).where(eq(cAiSkillSettings.skill, skill)).limit(1),
+    db.select({ model: cAiModels, channel: cAiChannels, position: cAiSkillModels.position }).from(cAiSkillModels)
+      .innerJoin(cAiModels, eq(cAiModels.key, cAiSkillModels.modelKey))
+      .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+      .where(eq(cAiSkillModels.skill, skill))
+      .orderBy(asc(cAiSkillModels.position)),
+  ]);
+  return { skill, settings: settings ?? null, order: callOrder(settings?.defaultModel ?? null, rows.filter((r) => !modality || r.model.modality === modality)) };
+}
+
+/** 调用顺序:默认模型排第一,其余保持列表顺序(「设为默认」不改列表顺序) */
+export function callOrder<T extends { model: { key: string } }>(defaultKey: string | null, list: T[]): T[] {
+  const first = list.find((r) => r.model.key === defaultKey);
+  return first ? [first, ...list.filter((r) => r !== first)] : list;
+}
+
+/**
+ * 按调用顺序挑第一个能用的:没下线、渠道启用、渠道没在冷却、支持这次的参数(supports,图片视频配音用)、不在 skip 里
+ * (skip = 这次调用已经试过的,渠道没收下请求时换下一个用)。都不能用返回 null。
+ */
+export function firstUsable(order: SkillModel[], opts: { supports?: (m: SkillModel) => boolean; skip?: ReadonlySet<string>; now?: Date } = {}): SkillModel | null {
+  return order.find((m) => !opts.skip?.has(m.model.key) && !modelUnavailable(m.model, m.channel, opts.now) && (opts.supports?.(m) ?? true)) ?? null;
+}
+
+/**
+ * 创作者点名的模型能不能用于这个技能(不看可用性):在这个技能(或共用选择器的技能)的模型顺序里,
+ * 并且是默认模型,或者开放给创作者、技能允许自选。合规返回 null,否则返回给创作者看的原因。
+ */
+export function namedModelProblem(model: CAiModelRow, plans: SkillPlan[]): string | null {
+  const own = plans[0]!;
+  const listed = plans.some((p) => p.order.some((m) => m.model.key === model.key));
+  const isDefault = plans.some((p) => p.settings?.defaultModel === model.key);
+  // 自选开关看选择器所在的技能(写画面提示词跟写视频提示词共用一个选择器)
+  const picker = plans.find((p) => p.skill === (skillOf(own.skill)?.pickWith ?? own.skill)) ?? own;
+  const choice = picker.settings?.creatorChoice ?? true;
+  if (listed && (isDefault || (model.scope === 'creator' && choice))) return null;
+  return `模型「${model.name}」不能用于「${skillLabel(own.skill)}」,请换一个模型`;
 }

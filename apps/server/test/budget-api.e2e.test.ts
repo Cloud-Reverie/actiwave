@@ -3,22 +3,22 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createDb } from '@actiwave/db/node';
-import { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmRoutes, cLlmUsage } from '@actiwave/db';
+import { cBudgetControl, cBudgetReservations, cBudgetAdjustments, cGenerationExecutions, cLlmBudgets, cLlmUsage } from '@actiwave/db';
 import { BudgetSnapshotSchema } from '@actiwave/api';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
-import { cost, createChannel, createModel, setRoute } from './ai-fixtures';
+import { cost, createChannel, createModel, setSkillModels, snapshotSkill } from './ai-fixtures';
 import { UsersRepository } from '../src/modules/users/users.repository';
 import { CasbinService } from '../src/common/casbin/casbin.service';
 const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication, admin: Record<string, string>, creator: Record<string,string>, projectId: string, userId: string;
 let imageModel: string, channelId: string, chatModel: string, operationId: string, lineSlug: string;
-// 受理一张图走剧情线画卷背景(第 2B 期起没有任意 skill 的生成接口);路由表各测试文件共用,结束时放回原样
+// 受理一张图走剧情线画卷背景(第 2B 期起没有任意 skill 的生成接口);技能配置各测试文件共用,结束时放回原样
 const skill = 'storyline.backdrop';
-let savedRoute: typeof cLlmRoutes.$inferSelect | undefined;
+let restoreSkill: () => Promise<void>;
 beforeAll(async () => {
   await truncateUsers(); app = await createTestApp();
-  [savedRoute] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
+  restoreSkill = await snapshotSkill(db, skill);
   for (const role of ['admin', 'creator'] as const) {
     const r = await app.inject({ method: 'POST', url: '/api/auth/register', payload: { username: `budget_${role}_${Date.now()}`, password: 'password123' } });
     const headers = { authorization: `Bearer ${r.json().accessToken}` };
@@ -30,15 +30,14 @@ beforeAll(async () => {
   channelId = await createChannel(app, admin, { protocol: 'mock', baseUrl: 'https://mock.local' });
   imageModel = await createModel(app, admin, { channelId, upstream: 'same-image', modality: 'image', cost: cost.image(100) });
   chatModel = await createModel(app, admin, { channelId, upstream: 'same-chat', modality: 'chat', cost: cost.chat(1, 1) });
-  await setRoute(app, admin, skill, imageModel);
-  await setRoute(app, admin, 'codex.entity.character.profile.expand', chatModel, { maxTokens: 100 });
+  await setSkillModels(app, admin, skill, imageModel);
+  await setSkillModels(app, admin, 'codex.entity.character.profile.expand', chatModel, { maxTokens: 100 });
   await app.inject({ method: 'PUT', url: '/api/admin/llm/budget-control', headers: admin, payload: { mode: 'enforce', inflightLimitMilli: 1000 } });
   await db.insert(cLlmBudgets).values({ scope: 'user', scopeKey: userId, period: 'daily', limitMilli: 500 });
 });
 afterAll(async () => {
   await db.update(cBudgetControl).set({ mode: 'shadow', inflightLimitMilli: 50_000 });
-  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
-  if (savedRoute) await db.insert(cLlmRoutes).values(savedRoute);
+  await restoreSkill();
   await app.close(); await db.$client.end();
 });
 const image = () => app.inject({ method: 'POST', url: `/api/creator/projects/${projectId}/storylines/${lineSlug}/backdrop`, headers: creator, payload: { orientation: 'landscape' } });

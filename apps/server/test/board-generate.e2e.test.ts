@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cCodexEntities } from "@actiwave/db";
+import { cAssets, cCodexEntities, cGenerationExecutions } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { MockVideoGenerator, type VideoSubmitRequest } from "@actiwave/generation";
 import type { QueueAdapter } from "@actiwave/queue";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { processVideoJob } from "../../agent/src/jobs/asset-video";
@@ -76,11 +76,12 @@ beforeAll(async () => {
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
   const minimax = await createChannel(app, admin, { protocol: "minimax", baseUrl: "https://minimax.invalid" });
   const image = await createModel(app, admin, { channelId: mock, upstream: "board-image", modality: "image", cost: cost.image(25) });
-  await setRoute(app, admin, "shot.beat.frame", image);
+  await setSkillModels(app, admin, "shot.beat.frame", image);
   mockVideoKey = await createModel(app, admin, { channelId: mock, upstream: "board-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
-  await setRoute(app, admin, "video.beat", mockVideoKey);
   hailuoKey = await createModel(app, admin, { channelId: minimax, upstream: "MiniMax-Hailuo-2.3", name: "Hailuo 2.3", modality: "video",
     cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
+  // 创作者只能选技能「生成视频」模型顺序里的模型(ADR-083)
+  await setSkillModels(app, admin, "video.beat", [mockVideoKey, hailuoKey]);
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "画布板生成验收" } })).json().id;
   slug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "雾巷" } })).json().id;
@@ -121,7 +122,11 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
     const go = await video("beat_g1", { answers: { noImage: "go" } });
     expect(go.json()).toMatchObject({ status: "accepted", notices: [] });
     const p = await provenanceOf(go.json().assetIds[0]);
-    expect(p).toMatchObject({ skill: "video.beat", shotId: slug, beatId: "beat_g1", modelKey: mockVideoKey, durationSec: 5, revision: (await getShot()).revision });
+    expect(p).toMatchObject({ skill: "video.beat", shotId: slug, beatId: "beat_g1", durationSec: 5, revision: (await getShot()).revision });
+    // 跟着技能默认走的不写进资产(渠道没收下请求时还能换下一个模型,ADR-083);受理时定下的模型记在执行记录上
+    expect(p).not.toHaveProperty("modelKey");
+    const [run] = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, go.json().assetIds[0]));
+    expect(run!.modelKey).toBe(mockVideoKey);
     expect(p.prompt).toContain("阿青(");
     expect(p).not.toHaveProperty("firstFrameAssetId");
   });

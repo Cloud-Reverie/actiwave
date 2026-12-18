@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmRoutes, cLlmUsage, cThemePresets } from "@actiwave/db";
+import { cLlmUsage, cThemePresets } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { ThemeGenerateResultSchema, THEME_PRESET_LIMIT } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -13,7 +13,7 @@ import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
 import { IMAGE_MAX_BYTES, imageSourceOf } from "../src/modules/themes/themes.service";
 import { storage } from "../src/infra/storage";
-import { cost, createChannel, createModel, setRoute } from "./ai-fixtures";
+import { clearSkill, cost, createChannel, createModel, setSkillModels, snapshotSkill } from "./ai-fixtures";
 
 /**
  * AI 生成主题与我的预设(ADR-053 T7)。真实走路由、预算预占、skill 拼装、结构化解析与归一;
@@ -62,7 +62,7 @@ beforeAll(async () => {
   const p = await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "雨夜长街", synopsis: "私家侦探追查雨夜失踪案" } });
   projectId = p.json().id;
   const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
-  await setRoute(app, admin, "work.theme", await createModel(app, admin, { channelId: mock, upstream: "mock-vision", modality: "chat", cost: cost.chat(1, 1) }));
+  await setSkillModels(app, admin, "work.theme", await createModel(app, admin, { channelId: mock, upstream: "mock-vision", modality: "chat", cost: cost.chat(1, 1) }));
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
     () => new MockProvider({ reply: (req) => ((lastRequest = req), requests.push(req), typeof reply === "function" ? reply(userOf(req)) : reply) }),
@@ -134,13 +134,13 @@ describe("AI 生成主题", () => {
     expect((await generate(creator, { basePalette: ["red"] })).statusCode).toBe(400);
   });
 
-  it("未配置模型路由时 503,提示先用预设", async () => {
-    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.theme"));
-    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.theme"));
+  it("技能没配置模型时 503,提示先用预设", async () => {
+    const restore = await snapshotSkill(db, "work.theme");
+    await clearSkill(db, "work.theme");
     const r = await generate(creator);
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toMatch(/预设/);
-    await db.insert(cLlmRoutes).values(route!);
+    await restore();
   });
 
   it("附图:站内图片读字节转 base64,超限与不支持的格式跳过", async () => {

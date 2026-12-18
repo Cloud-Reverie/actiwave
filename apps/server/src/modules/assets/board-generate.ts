@@ -24,8 +24,9 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { cAiChannels, cAiModels, cAssets, cCodexEntities, cLlmRoutes, cProjects, cShots, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
-import { channelCooling } from "@actiwave/db/ai";
+import { cAiChannels, cAiModels, cAssets, cCodexEntities, cProjects, cShots, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
+import { channelCooling, firstUsable, loadSkillPlan, namedModelProblem, type SkillPlan } from "@actiwave/db/ai";
+import { skillLabel } from "@actiwave/db/skills";
 import { hydrateAssetFiles } from "@actiwave/db/files";
 import {
   BoardBatchSchema,
@@ -88,6 +89,8 @@ export type BoardGenerateCall = BoardGenerateInput & { originRunId?: string };
 interface ModelPick {
   /** 模型标识 */
   key: string;
+  /** 创作者点名的(这一拍、作品默认、节点上选的);跟着技能默认走的为 false,调用时渠道没收下可以换下一个(ADR-083) */
+  named: boolean;
   /** 显示名 */
   label: string;
   /** 渠道协议、上游模型名(查能力表用) */
@@ -189,47 +192,50 @@ export class BoardGenerateService {
     return row;
   }
 
-  /** skill 的默认模型(后台路由)和它的渠道 */
-  private async routeModel(skill: string, modality: "image" | "video") {
-    const [row] = await db.select({ model: cAiModels, channel: cAiChannels }).from(cLlmRoutes)
-      .innerJoin(cAiModels, eq(cAiModels.key, cLlmRoutes.modelKey))
-      .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
-      .where(and(eq(cLlmRoutes.skill, skill), eq(cAiModels.modality, modality))).limit(1);
-    return row;
-  }
-
   /**
-   * 选中的模型能不能用(ADR-082):who 是「这一拍选的」「作品默认的」「这个节点选的」「后台默认的」。
-   * 创作者点名的模型不会被悄悄换掉:不在了、下线了、没开放就拦下来,让创作者换一个。
+   * 选中的模型能不能用(ADR-082、ADR-083):who 是「这一拍选的」「作品默认的」「这个节点选的」。
+   * 创作者点名的模型不会被悄悄换掉:不在了、下线了、不在技能的模型顺序里、没开放就拦下来,让创作者换一个。
    */
-  private modelProblem(
-    row: { model: CAiModelRow; channel: CAiChannelRow } | undefined,
-    who: string, kind: "视频" | "出图", defaultKey: string | undefined,
-  ): string | null {
+  private modelProblem(row: { model: CAiModelRow; channel: CAiChannelRow } | undefined, who: string, kind: "视频" | "出图", plan: SkillPlan): string | null {
     if (!row) return `${who}${kind}模型已经不在了,请换一个模型`;
     const { model, channel } = row;
     if (model.scope === "offline" || !channel.enabled) return `${who}${kind}模型「${model.name}」已下线,请换一个模型`;
-    if (model.scope === "internal" && model.key !== defaultKey) return `${who}${kind}模型「${model.name}」没有开放给创作者,请换一个模型`;
+    if (namedModelProblem(model, [plan])) return `${who}${kind}模型「${model.name}」不能用于「${skillLabel(plan.skill)}」,请换一个模型`;
     if (channelCooling(channel)) return `${who}${kind}模型「${model.name}」暂时不可用,请稍后再试或换一个模型`;
     return null;
   }
 
   /**
-   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelKey)→ 作品生成默认 → 后台 video.beat 的默认模型。
+   * 不点名时用技能调用顺序里第一个能用的模型(ADR-083);受理时同样这么挑,调用时渠道没收下请求再换下一个。
+   * 技能没配模型、都不能用时给出拦下的原因。
+   */
+  private skillPick(plan: SkillPlan, kind: "视频" | "出图"): { model: CAiModelRow; channel: CAiChannelRow } | { blocked: string } {
+    if (!plan.order.length) return { blocked: `后台还没有给「${skillLabel(plan.skill)}」配置${kind}模型` };
+    return firstUsable(plan.order) ?? { blocked: `「${skillLabel(plan.skill)}」的${kind}模型暂时都不可用,请稍后再试` };
+  }
+
+  /**
+   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelKey)→ 作品生成默认 → 「生成视频」技能调用顺序里第一个能用的。
    * 选了的那个不能用时不回退,拦下来让创作者换一个(ADR-082:创作者点名的模型不换)。
    */
   private async videoModel(chosen: string | undefined, work: ProjectGenDefaults, _notices: string[]): Promise<(ModelPick & { caps: VideoCapabilities }) | { blocked: string }> {
-    const route = await this.routeModel("video.beat", "video");
+    const plan = await loadSkillPlan(db, "video.beat", "video");
     const named = chosen ?? work.videoModelKey;
-    const who = chosen ? "这一拍选的" : named ? "作品默认的" : "后台默认的";
-    if (!named && !route) return { blocked: "后台还没有配可用的视频模型(video.beat 的默认模型)" };
-    const row = named ? await this.modelRow(named, "video") : route;
-    const problem = this.modelProblem(row, who, "视频", route?.model.key);
-    if (problem) return { blocked: problem };
-    const { model, channel } = row!;
+    let row: { model: CAiModelRow; channel: CAiChannelRow };
+    if (named) {
+      const hit = await this.modelRow(named, "video");
+      const problem = this.modelProblem(hit, chosen ? "这一拍选的" : "作品默认的", "视频", plan);
+      if (problem) return { blocked: problem };
+      row = hit!;
+    } else {
+      const pick = this.skillPick(plan, "视频");
+      if ("blocked" in pick) return pick;
+      row = pick;
+    }
+    const { model, channel } = row;
     const caps = videoCapabilitiesOf(channel.protocol, model.upstream);
-    if (!caps) return { blocked: `${who}视频模型「${model.name}」还不能在分镜页使用` };
-    return { key: model.key, label: model.name, protocol: channel.protocol, upstream: model.upstream, caps };
+    if (!caps) return { blocked: `视频模型「${model.name}」还不能在分镜页使用` };
+    return { key: model.key, named: Boolean(named), label: model.name, protocol: channel.protocol, upstream: model.upstream, caps };
   }
 
   /**
@@ -249,16 +255,23 @@ export class BoardGenerateService {
     return imageCapabilitiesOf(model.protocol, model.upstream)?.maxPromptChars ?? fallback;
   }
 
-  /** 出图模型:节点上选了就用它(不能用时拦下来让创作者换),否则后台 shot.beat.frame 的默认模型 */
+  /** 出图模型:节点上选了就用它(不能用时拦下来让创作者换),否则「AI 图片节点」技能调用顺序里第一个能用的 */
   private async imageModel(chosen: string | undefined, _notices: string[]): Promise<(ModelPick & { subjectRefs: number }) | { blocked: string }> {
-    const route = await this.routeModel("shot.beat.frame", "image");
-    if (!chosen && !route) return { blocked: "后台还没有配可用的出图模型(shot.beat.frame 的默认模型)" };
-    const row = chosen ? await this.modelRow(chosen, "image") : route;
-    const problem = this.modelProblem(row, chosen ? "这个节点选的" : "后台默认的", "出图", route?.model.key);
-    if (problem) return { blocked: problem };
-    const { model, channel } = row!;
+    const plan = await loadSkillPlan(db, "shot.beat.frame", "image");
+    let row: { model: CAiModelRow; channel: CAiChannelRow };
+    if (chosen) {
+      const hit = await this.modelRow(chosen, "image");
+      const problem = this.modelProblem(hit, "这个节点选的", "出图", plan);
+      if (problem) return { blocked: problem };
+      row = hit!;
+    } else {
+      const pick = this.skillPick(plan, "出图");
+      if ("blocked" in pick) return pick;
+      row = pick;
+    }
+    const { model, channel } = row;
     // 认不出的渠道协议按不收参考图算:不发送自动参考,手动的会先问
-    return { key: model.key, label: model.name, protocol: channel.protocol, upstream: model.upstream,
+    return { key: model.key, named: Boolean(chosen), label: model.name, protocol: channel.protocol, upstream: model.upstream,
       subjectRefs: imageCapabilitiesOf(channel.protocol, model.upstream)?.subjectRefs ?? 0 };
   }
 
@@ -286,7 +299,8 @@ export class BoardGenerateService {
       skill: "video.beat",
       // 时长跟随节拍,按模型的范围取整(ADR-078);预占和溯源都是实际会提交的秒数
       durationSec: snapVideoDuration(a.beat.durationMs / 1000, a.model.caps),
-      modelKey: a.model.key,
+      // 只记创作者点名的模型;跟着技能默认走的受理时按技能顺序挑(同一个),调用时渠道没收下可以换下一个(ADR-083)
+      ...(a.model.named ? { modelKey: a.model.key } : {}),
       ...(a.resolution ? { resolution: a.resolution } : {}),
       shotId: a.slug,
       beatId: a.beatId,
@@ -313,7 +327,7 @@ export class BoardGenerateService {
       prompt: text,
       skill: "shot.beat.frame",
       ...FRAME_SIZE,
-      ...(node.modelKey ? { modelKey: a.model.key } : {}),
+      ...(a.model.named ? { modelKey: a.model.key } : {}),
       shotId: a.slug,
       // 归属的拍:任务列表按它显示;节点 id 和轮次找回各轮候选
       ...(node.owner ? { beatId: node.owner.beatId } : {}),
@@ -544,7 +558,7 @@ export class BoardGenerateService {
     const model = await this.cachedImageModel(ctx, node.modelKey, notices);
     if ("blocked" in model) return { category: "blocked", message: model.blocked, creates };
     const count = roundSizeOf(node);
-    const cost: BatchCost = { kind: "image", skill: "shot.beat.frame", modelKey: node.modelKey ? model.key : undefined, amount: count, count };
+    const cost: BatchCost = { kind: "image", skill: "shot.beat.frame", modelKey: model.named ? model.key : undefined, amount: count, count };
     const prompt = nodeImagePromptOf(work, node, { stylePrompt: ctx.stylePrompt, entities: ctx.codex })?.text;
     const plan = planNodeImage({
       doc: work, nodeId, caps: { subjectRefs: model.subjectRefs }, modelLabel: model.label, prompt,
@@ -576,7 +590,7 @@ export class BoardGenerateService {
     if ("blocked" in model) return { category: "blocked", message: model.blocked };
     const resolution = this.resolutionOf(entry?.gen?.resolution, ctx.genDefaults.resolution, model, notices);
     const seconds = snapVideoDuration(beat.durationMs / 1000, model.caps);
-    const cost: BatchCost = { kind: "video", skill: "video.beat", modelKey: model.key, amount: seconds, durationSec: seconds, resolution };
+    const cost: BatchCost = { kind: "video", skill: "video.beat", modelKey: model.named ? model.key : undefined, amount: seconds, durationSec: seconds, resolution };
     const prompt = beatVideoPromptOf(beat, { stylePrompt: ctx.stylePrompt, entities: ctx.codex }).text;
     const run = (d: ShotDoc, a?: GenAnswers) => planBeatVideo({
       doc: d, beatId, caps: model.caps, modelLabel: model.label, prompt, answers: a, src: { codex: ctx.codex, assetOk: ctx.assetOk },
