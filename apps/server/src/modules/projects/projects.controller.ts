@@ -64,7 +64,6 @@ import {
   type CodexAnchorSetInput,
 } from "@actiwave/api";
 import { z } from "zod";
-import { BeatVideoPrompt, type BeatVideoPrompt as BeatVideoPromptT } from "@actiwave/dsl";
 import { ShotOp } from "@actiwave/canvas-model";
 
 /** 分镜保存的请求体:每个操作按 canvas-model 的 ShotOp 严格校验(契约里只描述外形) */
@@ -281,38 +280,6 @@ export class ProjectsController {
     @Param("slug") slug: string,
   ): Promise<ShotDetail> {
     return this.projects.getShot(user, id, slug);
-  }
-
-  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果由前端进草稿随保存落库 */
-  @HttpCode(200)
-  @Post(":id/shots/:slug/beats/:beatId/videoprompt/generate")
-  generateBeatVideoPrompt(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Param("slug") slug: string,
-    @Param("beatId") beatId: string,
-    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
-    query: { beatIndex?: number },
-    @Body(new ZodValidationPipe(z.object({ mode: z.enum(["template", "ai"]) })))
-    body: { mode: "template" | "ai" },
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
-    return this.projects.generateBeatVideoPrompt(user, id, slug, beatId, body.mode, query.beatIndex);
-  }
-
-  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化,不依赖顶栏整卡保存) */
-  @HttpCode(200)
-  @Put(":id/shots/:slug/beats/:beatId/videoprompt")
-  setBeatVideoprompt(
-    @CurrentUser() user: AuthUser,
-    @Param("id", new ZodValidationPipe(z.uuid())) id: string,
-    @Param("slug") slug: string,
-    @Param("beatId") beatId: string,
-    @Query(new ZodValidationPipe(z.object({ beatIndex: z.coerce.number().int().min(0).optional() })))
-    query: { beatIndex?: number },
-    @Body(new ZodValidationPipe(z.object({ videoprompt: BeatVideoPrompt.nullable(), baseRevision: BaseRevisionSchema })))
-    body: { videoprompt: BeatVideoPromptT | null; baseRevision: number },
-  ): Promise<{ ok: boolean }> {
-    return this.projects.setBeatVideoprompt(user, id, slug, beatId, body.videoprompt, query.beatIndex, body.baseRevision);
   }
 
   /** 分镜保存(ADR-080):一批带旧值的操作,在最新内容上重放;回包是每个操作的结局和库里的最新内容 */

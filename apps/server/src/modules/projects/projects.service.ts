@@ -30,7 +30,7 @@ import {
   EntityCard, Graph, Project as ProjectT, Shot, withContentIds,
   cleanEntityPlayer, cleanEntityText, entityFactsLine, collectConditionVars, displayVar, extractMentions,
   chapterCoverageIssues, validateChapters, validateGraph, validateProject, validateShotChoices, validateVariables,
-  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat, type BeatVideoPrompt,
+  MAIN_IMAGE_SLOT_ORDER, ProjectSelection as ProjectSelectionT, boardImageRefs, wiredBoardOf, type AssetRef, type Beat,
   CONTENT_LANGS, LANG_NAMES, langFallbacks, readLanguages, type LocalizableWork,
 } from "@actiwave/dsl";
 import { normalizeCodexLabels, normalizeGallery, playEntityPlayer, type PlayBundle, type PlayChapter, type PlayEntity, type PlayIdle, type PlayIdleClip, type PlayShot, type PlayStoryline, type PlayVoice, type SelectCandidateView } from "@actiwave/runtime-core";
@@ -59,7 +59,7 @@ import { buildLanguageLayers, readRowVoice, resolveMedia, workUnits, type Locali
 import { LlmService } from "../llm/llm.service";
 import { latestByBeat } from "../assets/frame-wall";
 import { applyShotOps, batchElsewhere, readShotContent, readShotDoc } from "./shot-ops";
-import { assembleBeatVideoPrompt, firstImageOf, firstPortOf, fitBoardToShot, jsonEqual, prevBeatSummaryOf, splitShotDoc, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
+import { firstImageOf, firstPortOf, fitBoardToShot, jsonEqual, splitShotDoc, type OpOutcome, type ShotDoc } from "@actiwave/canvas-model";
 import { imageStorageKey, imageUsable } from "../assets/usable-image";
 import type { RestorePointDetail, RestorePointList, RestorePointReason, ShotOpsInput, ShotOpsResult, ShotRestoreResult } from "@actiwave/api";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
@@ -71,12 +71,6 @@ const ASSET_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * 创作端作品服务:归属隔离(只读写自己的;非作者一律 404 不泄露)。
  * 变量集变更走最小 Project 骨架过 validateProject(声明自洽:重名/类型/范围)。
  */
-
-/** shot.beat.videoprompt skill 的 JSON 输出契约(ADR-026 双提示词) */
-const beatVideoPromptAISchema = z.object({
-  shotPrompt: z.string().min(1).max(20000),
-  motionPrompt: z.string().min(1).max(20000),
-});
 
 /** 图鉴名称(ADR-063 C3):归一后非空才写进发布包与源快照 */
 /** 画卷背景引用的资产 id(横版在前) */
@@ -708,118 +702,6 @@ export class ProjectsService {
     const urlOf = await this.buildUrlOf(id, codexRows);
     const entities = codexRows.map((r) => this.toCodexInfo(r, urlOf));
     return { shot, board, entities, revision: existing.revision };
-  }
-
-  /**
-   * 拍级视频 prompt 生成(ADR-026):8 列+画风+@ 实体锚 → 分镜/运动双提示词。
-   * template=确定性组装秒回;ai=组装结果喂 shot.beat.videoprompt skill(M3 非流式,30~90s)。
-   * 生成本身无副作用;结果由前端写进画布草稿并调 setBeatVideoprompt 即刻落库。
-   */
-  async generateBeatVideoPrompt(
-    user: AuthUser,
-    id: string,
-    slug: string,
-    beatId: string,
-    mode: "template" | "ai",
-    beatIndex?: number,
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> {
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, slug);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = this.readShot(slug, existing);
-    const beat = this.locateBeat(shot, beatId, beatIndex);
-    const index = shot.beats.indexOf(beat);
-
-    const cards: EntityCard[] = [];
-    for (const r of await this.repo.listCodex(id)) {
-      const parsed = EntityCard.safeParse(r.doc);
-      if (parsed.success) cards.push(parsed.data);
-    }
-    const assembled = assembleBeatVideoPrompt({ stylePrompt: row.stylePrompt, beat, entities: cards });
-    if (mode === "template") {
-      return {
-        shotPrompt: assembled.text,
-        motionPrompt: assembled.text, // 模板模式同文(照 LibTV 自动拼接行为,快照自包含)
-        warnings: assembled.warnings,
-        durationMs: beat.durationMs,
-      };
-    }
-
-    // ai 模式:@ 命中的实体做摘要 roster(参考图对应这些实体的槽位图)
-    const mentions = new Set([
-      ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((d) => [...extractMentions(d.speaker), ...extractMentions(d.text)]),
-    ]);
-    const typeLabel: Record<EntityCard["type"], string> = { character: "角色", scene: "场景", item: "道具", custom: "设定" };
-    const roster = cards
-      .filter((c) => mentions.has(c.name) || mentions.has(c.id))
-      .map((c) => {
-        const summary = [entityFactsLine(c, { visualOnly: true }), c.profile.trim().slice(0, 150), c.visual.prompt.trim().slice(0, 200)].filter(Boolean).join(";");
-        return `- ${c.name}(${typeLabel[c.type]}):${summary || "(无摘要)"}`;
-      })
-      .join("\n");
-    const seconds = Math.round(beat.durationMs / 100) / 10;
-    const { data } = await this.llm.runSkillOnce(
-      "shot.beat.videoprompt",
-      {
-        intent: shot.intent,
-        scene: assembled.segments.scene.replace(/^画面内容:/, ""),
-        lighting: assembled.segments.lighting.replace(/^光影氛围:/, ""),
-        camera: `${beat.shotSize},${seconds}秒,${assembled.segments.camera.replace(/^运镜:|。$/g, "")}`,
-        audio: assembled.segments.audio.replace(/^声音:/, ""),
-        style: row.stylePrompt.trim(),
-        duration: String(seconds),
-        entities: roster,
-        prevBeat: prevBeatSummaryOf(shot.beats, index),
-      },
-      { userId: user.id, projectId: id, schema: beatVideoPromptAISchema },
-    );
-    return {
-      shotPrompt: data.shotPrompt,
-      motionPrompt: data.motionPrompt,
-      warnings: assembled.warnings,
-      durationMs: beat.durationMs,
-    };
-  }
-
-  /** 定位拍:beatId 优先;旧数据从未保存过拍 id(归一化只在前端草稿)时按画布行号兜底 */
-  private locateBeat(shot: Shot, beatId: string, beatIndex?: number): Beat {
-    let index = shot.beats.findIndex((b) => b.id === beatId);
-    if (index < 0 && beatIndex !== undefined && beatIndex >= 0 && beatIndex < shot.beats.length && !shot.beats[beatIndex]?.id) {
-      index = beatIndex;
-    }
-    if (index < 0) throw new NotFoundException("拍不存在(或行号越界)");
-    return shot.beats[index]!;
-  }
-
-  /**
-   * 拍级 videoprompt 单字段落库:AI 生成/弹层编辑即刻持久化,
-   * 不再依赖用户记得点顶栏「保存」(画布草稿随页面关闭即丢,30~90s 的 AI 结果不能这么存)。
-   * 只写该拍 videoprompt,beats 其余列原样回写,不会卷入画布上的其它未保存草稿。
-   */
-  async setBeatVideoprompt(
-    user: AuthUser,
-    id: string,
-    slug: string,
-    beatId: string,
-    videoprompt: BeatVideoPrompt | null,
-    beatIndex: number | undefined,
-    baseRevision: number,
-  ): Promise<{ ok: true; revision: number }> {
-    if (!this.repo.inTransaction) return this.repo.transaction(id, repo => new ProjectsService(repo, this.llm).setBeatVideoprompt(user, id, slug, beatId, videoprompt, beatIndex, baseRevision));
-    const row = await this.repo.findOwned(id, user.id);
-    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const existing = await this.repo.findShotDoc(id, slug);
-    if (!existing) throw new NotFoundException("分镜不存在(或不属于你)");
-    const shot = this.readShot(slug, existing);
-    const beat = this.locateBeat(shot, beatId, beatIndex);
-    beat.videoprompt = videoprompt ?? undefined;
-    Shot.parse(shot);
-    // 只改了提示词,拍没有增减,画布板不用动
-    const ok = await this.repo.updateShot(id, slug, { title: shot.title ?? null, intent: shot.intent, doc: shot }, baseRevision);
-    if (!ok) this.editConflict((await this.repo.findShotRow(id, slug))!.revision);
-    return { ok: true, revision: ok!.revision };
   }
 
   /**
@@ -1980,7 +1862,7 @@ export class ProjectsService {
 
   /**
    * 作品生成默认(分镜改版第 2B 期):视频模型要在创作者可选的列表里(启用、能力表认识、配了价格);
-   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存。之后模型被停用时,读的时候回退并提示,这里不管。
+   * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里。之后模型被停用时,读的时候回退并提示,这里不管。
    */
   private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
     const { items } = await this.llm.listVideoModels();
@@ -1994,6 +1876,11 @@ export class ProjectsService {
       const hit = caps.find((r) => r.toLowerCase() === next.resolution!.toLowerCase());
       if (caps.length > 0 && !hit) throw new BadRequestException(`genDefaults.resolution: ${model.label} 没有 ${next.resolution} 这一档`);
       out.resolution = hit ?? next.resolution;
+    }
+    if (next.promptModelId) {
+      const { items: text } = await this.llm.listTextModels();
+      if (!text.some((m) => m.id === next.promptModelId)) throw new BadRequestException("genDefaults.promptModelId: 这个模型现在不能用来写提示词(没启用或后台没开放给创作者)");
+      out.promptModelId = next.promptModelId;
     }
     return out;
   }

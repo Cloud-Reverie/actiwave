@@ -55,7 +55,6 @@ export function ShotWorkbench({
   onRemoveBeat,
   onAddChoice,
   onChoice,
-  onPrompt,
   onVideo,
   nav,
   viewSwitch,
@@ -83,7 +82,6 @@ export function ShotWorkbench({
   onRemoveBeat: (index: number) => void;
   onAddChoice: (index: number) => void;
   onChoice: (id: string) => void;
-  onPrompt: (index: number) => void;
   /** 设置/移除本拍视频(ADR-050):写草稿,随保存草稿落库;null=明确不放视频 */
   onVideo: (index: number, video: AssetRef | null) => void;
   /** 航标岛(页头内嵌版,ADR-071) */
@@ -312,13 +310,6 @@ export function ShotWorkbench({
                   移除视频
                 </button>
               )}
-              <button
-                className="btn btn-primary btn-sm"
-                type="button"
-                onClick={() => onPrompt(index)}
-              >
-                提示词与生成 →
-              </button>
             </span>
             )}
           </div>

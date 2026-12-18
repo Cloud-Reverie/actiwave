@@ -6,6 +6,7 @@
  * 校验分两层:本文件 schema 只管单体结构;跨引用(边指向、实体类型、变量声明)在 validate.ts。
  */
 import { z } from "zod";
+import { GenPrompt } from "./prompt";
 
 /** 内容格式主版本号。发布 Bundle 必须携带;升级版本 = 运行时按 SUPPORTED_SCHEMA_VERSION 承诺兼容。 */
 export const SCHEMA_VERSION = 1;
@@ -277,22 +278,6 @@ export const DialogueLine = z
 export type DialogueLine = z.infer<typeof DialogueLine>;
 
 /**
- * 拍级视频生成 prompt 快照(ADR-026,对齐 LibTV 双提示词契约):
- * - shotPrompt=分镜提示词(画面定格描述);motionPrompt=视频运动提示词(运动/时间轴文档)
- * - 快照语义:落库即固化,源(8 列/画风/实体卡)变更不追踪(LibTV 同款哲学)
- * - origin=生成来源;edited=用户是否手动改过(前端判断:生成置 false,一改即 true)
- */
-export const BeatVideoPrompt = z
-  .object({
-    shotPrompt: z.string().max(20000),
-    motionPrompt: z.string().max(20000),
-    origin: z.enum(["template", "ai"]),
-    edited: z.boolean(),
-  })
-  .strict();
-export type BeatVideoPrompt = z.infer<typeof BeatVideoPrompt>;
-
-/**
  * 拍的入场过渡(图片画面换场景/立绘、视频与图片互切时生效):
  * fade=交叉淡化(缺省),cut=硬切,black=黑场渐亮。缺省字段即 fade,旧 doc 零迁移。
  */
@@ -327,8 +312,8 @@ export const Beat = z
     sfx: z.string().max(500).default(""),
     /** 运镜补充描述:受控词表说不清的方向/节奏/目标,自由文本完整描述(进 videoprompt) */
     cameraMoveNote: z.string().max(500).optional(),
-    /** 视频生成 prompt 快照(ADR-026):缺省=尚未生成;可选字段,旧 doc 零迁移 */
-    videoprompt: BeatVideoPrompt.optional(),
+    /** 视频提示词(修订 ADR-026):AI 写的或自己写的;缺省 = 跟随剧本,生成时现拼。不进发布包 */
+    videoprompt: GenPrompt.optional(),
     /** 入场过渡;缺省=fade */
     transition: BeatTransition.optional(),
     /** 本拍视频(ADR-050):AssetRef=播这个视频资产;null=明确不放视频;缺省=沿用该拍最新已采纳的 AI 视频 */

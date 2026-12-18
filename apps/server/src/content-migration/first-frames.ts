@@ -7,10 +7,10 @@
  * - 还没有首帧、写了首帧提示词:在首帧口上建一个还没出图的 AI 图片节点,带着这段提示词;
  * - 首帧是上传的图或素材库的图(按这一拍最新一条已采纳视频的溯源认:它用的首帧不是这一拍 AI 出的图):
  *   这张图成为接在首帧口上的文件图片节点;旧首帧提示词(和 AI 出过的候选)另建一个还没接线的 AI 图片节点。
- * 首帧提示词按「提示词怎么转」:模板生成没改过的不存(跟随剧本),AI 写没改过的记成 AI 写,改过的记成自己写;
- * 空的不存,指纹留空。已经有画布板条目的拍(新版本写过的)不动。纯函数,读写库在 storyboard-rework.ts。
+ * 首帧提示词按「提示词怎么转」转好再交进来(prompts.ts):模板生成没改过的不存(跟随剧本),AI 写没改过的记成 AI 写,
+ * 改过的记成自己写;空的不存,指纹留空。已经有画布板条目的拍(新版本写过的)不动。纯函数,读写库在 storyboard-rework.ts。
  */
-import { PROMPT_TEXT_MAX, type BeatBoard, type BoardNode, type GenPrompt, type Shot, type ShotBoard } from "@actiwave/dsl";
+import { type BeatBoard, type BoardNode, type GenPrompt, type Shot, type ShotBoard } from "@actiwave/dsl";
 
 export interface BeatFrameFacts {
   /** 这一拍按溯源归来的首帧图(还没有节点 id 的各轮候选,含还在生成的) */
@@ -28,22 +28,12 @@ export interface FirstFrameResult {
   rules: string[];
 }
 
-/** 旧首帧提示词(Beat.videoprompt.shotPrompt)转成节点的画面提示词;不存的返回 undefined */
-export function framePromptOf(beat: Shot["beats"][number], writtenAt: string): { prompt?: GenPrompt; truncated: boolean } {
-  const vp = beat.videoprompt;
-  const text = vp?.shotPrompt.trim() ?? "";
-  if (!vp || !text) return { truncated: false };
-  const src = vp.edited ? "mine" : vp.origin === "ai" ? "ai" : null;
-  if (!src) return { truncated: false };
-  const clipped = text.slice(0, PROMPT_TEXT_MAX);
-  return { prompt: { src, text: clipped, writtenAt }, truncated: clipped.length < text.length };
-}
-
+/** framePrompts = 各拍转成新形状的旧首帧提示词(prompts.ts 的 splitBeatPrompts 交出来的) */
 export function buildFirstFrameBoard(
   shot: Shot,
   existing: ShotBoard,
   facts: ReadonlyMap<string, BeatFrameFacts>,
-  writtenAt: string,
+  framePrompts: ReadonlyMap<string, GenPrompt>,
 ): FirstFrameResult {
   const nodes: BoardNode[] = [...existing.nodes];
   const beats: BeatBoard[] = [...existing.beats];
@@ -60,8 +50,7 @@ export function buildFirstFrameBoard(
   for (const beat of shot.beats) {
     if (existing.beats.some((b) => b.beatId === beat.id)) continue;
     const f = facts.get(beat.id) ?? { frames: [] };
-    const { prompt, truncated } = framePromptOf(beat, writtenAt);
-    if (truncated) rules.push("首帧提示词超过上限,截断");
+    const prompt = framePrompts.get(beat.id);
     const owner = { beatId: beat.id, when: "start" as const };
     const aiNode = (id: string): BoardNode => ({
       id,

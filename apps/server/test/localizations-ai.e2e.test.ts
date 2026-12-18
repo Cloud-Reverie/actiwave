@@ -56,7 +56,7 @@ const valueOf = async (key: string) => (await getEn()).units.find((u) => u.key =
 
 const script = () => ({
   format: "actiwave.script",
-  schemaVersion: 1,
+  schemaVersion: 2,
   project: { title: "灯市", synopsis: "上元夜,一封没有署名的信" },
   codex: [
     { type: "character", name: "林照", profile: "少卿", visual: { prompt: "青衫" }, player: { aliases: ["阿照"] } },

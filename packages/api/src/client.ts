@@ -85,8 +85,14 @@ import {
   creatorCodexUpdateEndpoint,
   creatorCodexSlotSetEndpoint,
   creatorCodexAnchorSetEndpoint,
-  beatVideoPromptGenerateEndpoint,
-  beatVideopromptSetEndpoint,
+  creatorPromptWriteEndpoint,
+  creatorPromptWriteCancelEndpoint,
+  creatorTextModelsEndpoint,
+  PromptWriteResultSchema,
+  type PromptWriteInput,
+  type PromptWriteResult,
+  TextModelOptionSchema,
+  type TextModelOption,
   creatorStorylinesEndpoint,
   creatorStorylineCreateEndpoint,
   creatorStorylineUpdateEndpoint,
@@ -223,6 +229,7 @@ import {
   LlmProviderInfoSchema,
   LlmProviderCreateSchema,
   LlmModelInfoSchema,
+  type LlmModelCreatorInput,
   LlmModelCreateSchema,
   LlmRouteInfoSchema,
   LlmRouteSetSchema,
@@ -290,7 +297,6 @@ import {
   AssetFolderSchema,
 } from "./contract";
 import type { PlayBundle } from "@actiwave/runtime-core";
-import type { BeatVideoPrompt } from "@actiwave/dsl";
 import type {
   BoardBatchInput,
   BoardBatchResult,
@@ -879,6 +885,9 @@ export const api = {
     request("DELETE", fillPath("/api/admin/llm/providers/{id}", { id })).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmModels: (): Promise<{ items: LlmModelInfo[] }> =>
     request("GET", "/api/admin/llm/models").then((d) => z.object({ items: z.array(LlmModelInfoSchema) }).parse(d)),
+  /** 文本模型给不给创作者写提示词时选(第 2B 期) */
+  adminLlmModelCreator: (id: string, input: LlmModelCreatorInput): Promise<{ ok: boolean }> =>
+    request("PATCH", `/api/admin/llm/models/${encodeURIComponent(id)}/creator`, input).then((d) => z.object({ ok: z.boolean() }).parse(d)),
   adminLlmRegisterModel: (input: LlmModelCreateInput): Promise<{ id: string }> =>
     request("POST", "/api/admin/llm/models", input).then((d) => z.object({ id: z.string().uuid() }).parse(d)),
   adminLlmRoutes: (): Promise<{ items: LlmRouteInfo[] }> =>
@@ -1073,42 +1082,15 @@ export const api = {
       CodexEntityInfoSchema.parse(d),
     ),
 
-  /** 拍级视频 prompt 生成(ADR-026):无副作用,结果进画布草稿随保存落库 */
-  creatorBeatVideoPrompt: (
-    id: string,
-    slug: string,
-    beatId: string,
-    mode: "template" | "ai",
-    beatIndex?: number,
-  ): Promise<{ shotPrompt: string; motionPrompt: string; warnings: string[]; durationMs: number }> =>
-    request(
-      "POST",
-      `${fillPath(beatVideoPromptGenerateEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
-      { mode },
-    ).then((d) =>
-      z
-        .object({
-          shotPrompt: z.string(),
-          motionPrompt: z.string(),
-          warnings: z.array(z.string()),
-          durationMs: z.number().int().positive(),
-        })
-        .parse(d),
-    ),
-  /** 拍级 videoprompt 单字段落库(AI 生成/弹层编辑即刻持久化;null=清除) */
-  creatorSetBeatVideoprompt: (
-    id: string,
-    slug: string,
-    beatId: string,
-    videoprompt: BeatVideoPrompt | null,
-    baseRevision: number,
-    beatIndex?: number,
-  ): Promise<{ ok: boolean; revision: number }> =>
-    request(
-      "PUT",
-      `${fillPath(beatVideopromptSetEndpoint.path, { id, slug, beatId })}${beatIndex !== undefined ? `?beatIndex=${beatIndex}` : ""}`,
-      { videoprompt, baseRevision },
-    ).then((d) => z.object({ ok: z.boolean(), revision: z.number().int() }).parse(d)),
+  /** AI 写提示词(第 2B 期):写好后服务端直接写入;要等 30~90 秒 */
+  creatorPromptWrite: (id: string, slug: string, input: PromptWriteInput): Promise<PromptWriteResult> =>
+    request("POST", fillPath(creatorPromptWriteEndpoint.path, { id, slug }), input).then((d) => PromptWriteResultSchema.parse(d) as PromptWriteResult),
+  /** 停止一次 AI 写提示词 */
+  creatorPromptWriteCancel: (id: string, writeId: string): Promise<{ cancelled: boolean }> =>
+    request("POST", fillPath(creatorPromptWriteCancelEndpoint.path, { id, writeId })).then((d) => z.object({ cancelled: z.boolean() }).parse(d)),
+  /** 写提示词可选的文本模型 */
+  creatorTextModels: (): Promise<{ items: TextModelOption[] }> =>
+    request("GET", creatorTextModelsEndpoint.path).then((d) => z.object({ items: z.array(TextModelOptionSchema) }).parse(d)),
 
   /** 执行创作端 AI skill(SSE 流式):增量已滤推理段;用 fetch 流解析,不进 request 管道 */
   runSkillStream: async function* (

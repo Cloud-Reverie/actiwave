@@ -14,7 +14,6 @@ import { varLabel, type EntityName } from "../../chapter-view";
 import {
   useCreatorAssetVideo,
   useCreatorAssetWatch,
-  useCreatorBeatVideoPrompt,
   useCreatorProject,
   useCreatorProjectGraph,
   useCreatorShot,
@@ -37,7 +36,6 @@ import {
   validateShotChoices,
   BeatTransition,
   type Beat,
-  type BeatVideoPrompt,
   type ChoiceCard,
   type ChoiceIdle,
   type AssetRef,
@@ -331,7 +329,6 @@ function BeatsTableNode({ data }: NodeProps) {
     onRemove?: (index: number) => void;
     onAdd?: () => void;
     onAddChoice?: (index: number) => void;
-    onVideoPrompt?: (index: number) => void;
   };
   const cell = (i: number, field: BeatField) => ({
     onDoubleClick: () => d.onCellEdit?.(i, field),
@@ -383,15 +380,6 @@ function BeatsTableNode({ data }: NodeProps) {
                   position={Position.Left}
                 />
                 {i + 1}
-                {b.videoprompt && (
-                  <span
-                    className={`vp-badge o-${b.videoprompt.origin}${b.videoprompt.edited ? " edited" : ""}`}
-                    title={`视频 Prompt:${b.videoprompt.origin === "ai" ? "AI 生成" : "自动拼接"}${b.videoprompt.edited ? " · 已手动编辑" : ""}`}
-                  >
-                    {b.videoprompt.origin === "ai" ? "AI" : "模"}
-                    {b.videoprompt.edited ? "·改" : ""}
-                  </span>
-                )}
               </td>
               <td className="num editable" {...cell(i, "durationMs")}>
                 {(b.durationMs / 1000).toFixed(1)}s
@@ -448,14 +436,6 @@ function BeatsTableNode({ data }: NodeProps) {
                 )}
               </td>
               <td className="col-op">
-                <button
-                  type="button"
-                  className="beat-vp-btn"
-                  title="视频 Prompt：聚合本拍信息生成分镜/运动双提示词（可编辑，随保存落库）"
-                  onClick={() => d.onVideoPrompt?.(i)}
-                >
-                  🎬
-                </button>
                 <button
                   type="button"
                   className="beat-choice-btn"
@@ -586,7 +566,6 @@ function ShotEditor() {
     field: BeatField;
   } | null>(null); // 正在编辑的单元格
   const [editChoiceId, setEditChoiceId] = useState<string | null>(null); // 正在编辑的选择卡
-  const [promptBeat, setPromptBeat] = useState<number | null>(null); // 视频 prompt 弹层(ADR-26 拍索引)
   const [nodes, setNodes] = useState<Node[]>([]);
   const nodesRef = useRef<Node[]>([]);
   useEffect(() => {
@@ -693,24 +672,6 @@ function ShotEditor() {
     },
     [draft],
   );
-  /** 视频 prompt 弹层(ADR-026):生成/编辑都写画布草稿 beats[i].videoprompt,顶栏「保存」落库 */
-  const openVideoPrompt = useCallback((index: number) => {
-    setSaveError(null);
-    setPromptBeat(index);
-  }, []);
-  const applyVideoPrompt = useCallback(
-    (index: number, next: BeatVideoPrompt | null) => {
-      setDraft((d) => {
-        if (!d) return d;
-        const beats = d.beats.map((b, i) =>
-          i === index ? { ...b, videoprompt: next ?? undefined } : b,
-        );
-        return { ...d, beats };
-      });
-    },
-    [],
-  );
-
   const openChoice = useCallback((cardId: string) => {
     setSaveError(null);
     setEditChoiceId(cardId);
@@ -779,7 +740,6 @@ function ShotEditor() {
     addChoice,
     openChoice,
     openCodex,
-    openVideoPrompt,
   });
   cbsRef.current = {
     openInfo,
@@ -789,7 +749,6 @@ function ShotEditor() {
     addChoice,
     openChoice,
     openCodex,
-    openVideoPrompt,
   };
 
   // ---------- 选择卡派生数据(ADR-023) ----------
@@ -885,7 +844,6 @@ function ShotEditor() {
           onRemove: (i: number) => cbsRef.current.removeBeat(i),
           onAdd: () => cbsRef.current.addBeat(),
           onAddChoice: (i: number) => cbsRef.current.addChoice(i),
-          onVideoPrompt: (i: number) => cbsRef.current.openVideoPrompt(i),
         }),
         ...draft.choices.map((card, i) =>
           mk(`choice:${card.id}`, "choice", {
@@ -1242,7 +1200,6 @@ function ShotEditor() {
           onRemoveBeat={removeBeat}
           onAddChoice={addChoice}
           onChoice={openChoice}
-          onPrompt={openVideoPrompt}
           onVideo={setBeatVideo}
           nav={navIsland("inline", phone)}
           viewSwitch={viewSwitch}
@@ -1462,23 +1419,6 @@ function ShotEditor() {
                 ) : null;
               })()}
           </SideSheet>
-          {draft && promptBeat !== null && draft.beats[promptBeat] && (
-            <BeatVideoPromptModal
-              key={`${draft.id}:${promptBeat}`}
-              projectId={id}
-              shotId={draft.id}
-              shotSlug={shotId}
-              beatIndex={promptBeat}
-              beat={draft.beats[promptBeat]!}
-              entities={entities}
-              onClose={() => setPromptBeat(null)}
-              revision={revisionRef.current}
-              onRevision={(revision) => {
-                revisionRef.current = revision;
-              }}
-              onApply={applyVideoPrompt}
-            />
-          )}
         </ReactFlowProvider>
       </div>
       </div>
@@ -1926,674 +1866,6 @@ function ShotInfoControls({
 }
 
 /** 单元格编辑:只编辑一拍的一列(时长/描述/镜位/运镜/光影/对白/音效) */
-
-/**
- * 拍级视频 Prompt 弹层(ADR-026):
- * - 状态徽标(模板/AI + 已编辑);双 textarea(分镜提示词/运动提示词)编辑即进画布草稿(edited=true)
- * - 生成走 server(模板秒回 / AI 非流式 30~90s),结果写草稿 edited=false;保存由顶栏「保存」落库
- * - 参考图行:@ 引用实体的槽位图(character=front/portrait、scene=establishing),对应 LibTV 参考图
- */
-function BeatVideoPromptModal({
-  projectId,
-  shotId,
-  shotSlug,
-  beatIndex,
-  beat,
-  entities,
-  onClose,
-  onApply,
-  revision,
-  onRevision,
-}: {
-  projectId: string;
-  /** 分镜 id(视频任务溯源 shotId,ADR-027) */
-  shotId: string;
-  shotSlug: string;
-  beatIndex: number;
-  beat: Beat;
-  entities: CodexEntityInfo[];
-  onClose: () => void;
-  onApply: (index: number, next: BeatVideoPrompt | null) => void;
-  revision: number;
-  onRevision: (revision: number) => void;
-}) {
-  const generate = useCreatorBeatVideoPrompt();
-  // 本地双缓冲:textarea 打字不经过草稿往返;生成完成/首挂载时从 beat 同步
-  const [shotPrompt, setShotPrompt] = useState(
-    beat.videoprompt?.shotPrompt ?? "",
-  );
-  const [motionPrompt, setMotionPrompt] = useState(
-    beat.videoprompt?.motionPrompt ?? "",
-  );
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [genError, setGenError] = useState<string | null>(null);
-
-  const beatId = beat.id;
-  const origin = beat.videoprompt?.origin;
-  const edited = beat.videoprompt?.edited ?? false;
-
-  // videoprompt 即刻落库:AI 生成完成与关闭弹层时写库(单字段端点,不卷入画布其它草稿),
-  // 不再依赖顶栏「保存」——页面一关草稿就丢,30~90s 的 AI 结果不能这么存
-  const [vpSyncError, setVpSyncError] = useState(false);
-  const syncedRef = useRef(JSON.stringify(beat.videoprompt ?? null));
-  const syncRevision = useRef(revision);
-  const syncVideoprompt = (
-    vp: BeatVideoPrompt | null,
-    expected = syncRevision.current,
-  ) => {
-    if (!beatId) return;
-    const payload = JSON.stringify(vp ?? null);
-    if (payload === syncedRef.current) return;
-    api
-      .creatorSetBeatVideoprompt(
-        projectId,
-        shotSlug,
-        beatId,
-        vp,
-        expected,
-        beatIndex,
-      )
-      .then((result) => {
-        syncRevision.current = result.revision;
-        onRevision(result.revision);
-        syncedRef.current = payload;
-        setVpSyncError(false);
-      })
-      .catch(() => setVpSyncError(true));
-  };
-  const closeWithSync = () => {
-    syncVideoprompt(beat.videoprompt ?? null);
-    onClose();
-  };
-
-  // 编辑:直接更新本地 + 草稿(edited=true;origin 保留生成来源,首次手写视为 template 底稿)
-  const edit = (kind: "shotPrompt" | "motionPrompt", text: string) => {
-    if (kind === "shotPrompt") setShotPrompt(text);
-    else setMotionPrompt(text);
-    const base = beat.videoprompt ?? {
-      shotPrompt: "",
-      motionPrompt: "",
-      origin: "template" as const,
-      edited: false,
-    };
-    onApply(beatIndex, { ...base, [kind]: text, edited: true });
-  };
-
-  const run = async (mode: "template" | "ai") => {
-    const expectedRevision = syncRevision.current;
-    if (!beatId || generate.isPending) return;
-    setGenError(null);
-    try {
-      const res = await generate.mutateAsync({
-        id: projectId,
-        slug: shotSlug,
-        beatId,
-        mode,
-        beatIndex,
-      });
-      setShotPrompt(res.shotPrompt);
-      setMotionPrompt(res.motionPrompt);
-      setWarnings(res.warnings);
-      const next: BeatVideoPrompt = {
-        shotPrompt: res.shotPrompt,
-        motionPrompt: res.motionPrompt,
-        origin: mode === "ai" ? "ai" : "template",
-        edited: false,
-      };
-      onApply(beatIndex, next);
-      // 生成结果即刻落库(打字编辑则在关闭弹层时统一落库)
-      syncVideoprompt(next, expectedRevision);
-    } catch (err) {
-      setGenError(err instanceof Error ? err.message : "生成失败，请重试");
-    }
-  };
-
-  const copy = async (kind: "shotPrompt" | "motionPrompt") => {
-    const text = kind === "shotPrompt" ? shotPrompt : motionPrompt;
-    if (!text) return;
-    await navigator.clipboard.writeText(text);
-    setCopied(kind);
-    setTimeout(() => setCopied(null), 1500);
-  };
-
-  // 参考图:@ 引用实体(character 取正面/头像,scene 取定场;MAIN_IMAGE_SLOT_ORDER 同源规则)
-  const refCards = useMemo(() => {
-    const byToken = new Map(
-      entities.flatMap(
-        (e) =>
-          [
-            [e.name, e],
-            [e.slug, e],
-          ] as const,
-      ),
-    );
-    const tokens = new Set([
-      ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((l) => [
-        ...extractMentions(l.speaker),
-        ...extractMentions(l.text),
-      ]),
-    ]);
-    const out: Array<{
-      name: string;
-      type: string;
-      slot: string;
-      url: string | null;
-    }> = [];
-    for (const t of tokens) {
-      const e = byToken.get(t);
-      if (!e) continue;
-      const slot = e.media.slots.find(
-        (ms) => ms.url && MAIN_IMAGE_SLOT_ORDER.includes(ms.slot),
-      );
-      out.push({
-        name: e.name,
-        type: e.type,
-        slot: slot?.slot ?? "",
-        url: slot?.url ?? null,
-      });
-    }
-    return out;
-  }, [entities, beat]);
-
-  // 一致性参考(ADR-029):本拍 @ 到的人物定妆照(锁人脸/人身)+ 场景定场图(直接当首帧)
-  const consistencyRefs = useMemo(() => {
-    const byToken = new Map(
-      entities.flatMap(
-        (e) =>
-          [
-            [e.name, e],
-            [e.slug, e],
-          ] as const,
-      ),
-    );
-    const tokens = [
-      ...extractMentions(beat.description),
-      ...beat.dialogue.flatMap((l) => [
-        ...extractMentions(l.speaker),
-        ...extractMentions(l.text),
-      ]),
-    ];
-    const chars: Array<{ key: string; name: string; assetId: string; variant?: string; url: string; isAnchor: boolean }> = [];
-    let scene: { name: string; assetId: string; url: string } | null = null;
-    const seen = new Set<string>();
-    for (const t of tokens) {
-      const e = byToken.get(t);
-      if (!e || seen.has(e.slug)) continue;
-      seen.add(e.slug);
-      // 首个有图的主图槽位(url=null 的是占位 ast_*,不可当参考)
-      const ms = e.media.slots.find(
-        (m) => m.url && MAIN_IMAGE_SLOT_ORDER.includes(m.slot),
-      );
-      // 人物优先取定妆照(ADR-056),没有时取首个主图槽位;图组文件带上槽位,agent 按它取图(P-89)
-      const anchor = e.type === "character" && e.media.anchor?.url ? e.media.anchor : null;
-      if (anchor) {
-        const variant = anchor.variant ?? undefined;
-        chars.push({ key: `${anchor.assetId}|${variant ?? ""}`, name: e.name, assetId: anchor.assetId, variant, url: anchor.url!, isAnchor: true });
-        continue;
-      }
-      if (!ms?.url) continue;
-      if (e.type === "character") {
-        const variant = ms.variant ?? undefined;
-        chars.push({ key: `${ms.assetId}|${variant ?? ""}`, name: e.name, assetId: ms.assetId, variant, url: ms.url, isAnchor: false });
-      } else if (e.type === "scene" && !scene)
-        scene = { name: e.name, assetId: ms.assetId, url: ms.url };
-    }
-    return { chars, scene };
-  }, [entities, beat]);
-  // 人物参考选择:"auto"=按景别决定(近景类带本拍第一个人物的定妆照,中景及更远不带,P-88);
-  // "none"=无参考;否则=指定人物(key=资产+槽位)
-  const [refChoice, setRefChoice] = useState<string>("auto");
-  const autoWithRef = REFERENCE_SHOT_SIZES.has(beat.shotSize);
-  const pickedRef =
-    refChoice === "none"
-      ? undefined
-      : refChoice === "auto"
-        ? autoWithRef ? consistencyRefs.chars[0] : undefined
-        : consistencyRefs.chars.find((c) => c.key === refChoice);
-  const refAssetId = pickedRef?.assetId;
-  const refVariant = pickedRef?.variant;
-  // S2V 视频没有构图问题,主体参考就是它的全部画面依据:自动模式总是带第一个人物
-  const videoRef = refChoice === "auto" ? consistencyRefs.chars[0] : pickedRef;
-
-  // ---------- 视频试产(ADR-027):首帧先行(shotPrompt→首帧图→I2V);产物经资产库轮询 ----------
-  const videoGen = useCreatorAssetVideo(projectId);
-  const [frameAssetId, setFrameAssetId] = useState<string | null>(null);
-  const [videoAssetId, setVideoAssetId] = useState<string | null>(null);
-  const [videoErr, setVideoErr] = useState<string | null>(null);
-  // 重开弹层恢复该拍历史任务(首帧/视频各取最新):在途的接着轮询,完成的直出产物——
-  // 按 provenance.shotId+beatId 匹配;拍 id 从未保存过的旧数据不恢复(与提示词一样,本身就没落库)
-  useEffect(() => {
-    if (!beatId) return;
-    let dead = false;
-    api
-      .creatorBeatAssets(projectId, shotId, beatId)
-      .then(({ assets, chosenFrameId }) => {
-        if (dead) return;
-        // 当前首帧(首帧墙挑中的优先,整改计划 3.3);旧接口没有这个字段时取最新一张
-        const frame = (chosenFrameId && assets.find((a) => a.id === chosenFrameId)) || assets.find((a) => a.kind === "image");
-        const video = assets.find((a) => a.kind === "video");
-        if (frame) setFrameAssetId((cur) => cur ?? frame.id);
-        if (video) setVideoAssetId((cur) => cur ?? video.id);
-      })
-      .catch(() => {
-        /* 恢复失败回落初始「未生成」态,不阻塞重新生成 */
-      });
-    return () => {
-      dead = true;
-    };
-  }, [projectId, shotId, beatId]);
-  const frame = useCreatorAssetWatch(projectId, frameAssetId);
-  const video = useCreatorAssetWatch(projectId, videoAssetId);
-  const frameInfo = frame.data ?? null;
-  const videoInfo = video.data ?? null;
-  const frameReady = frameInfo?.status === "ready" && !!frameInfo.url;
-  // 生成中判定:有任务但状态未回(轮询间隙)也按生成中,避免生成控件闪现一瞬又消失
-  const frameBusy =
-    (frameAssetId !== null && frameInfo === null) ||
-    frameInfo?.status === "pending" ||
-    frameInfo?.status === "generating";
-  const videoBusy =
-    (videoAssetId !== null && videoInfo === null) ||
-    videoInfo?.status === "pending" ||
-    videoInfo?.status === "generating";
-  const durationSec = Math.max(1, Math.round(beat.durationMs / 1000));
-  // 生成方式(ADR-029):i2v=首帧图生视频;s2v=主体参考直出(需人物定妆照 + admin 配 S2V-01 路由)
-  const [videoMode, setVideoMode] = useState<"i2v" | "s2v">("i2v");
-  // 渠道 prompt 上限 2000 字符(MiniMax);超长给压缩指引而不是直接报错
-  const motionTooLong = motionPrompt.length > 2000;
-
-  const genFrame = async () => {
-    if (!shotPrompt.trim() || frame.isFetching) return;
-    setVideoErr(null);
-    try {
-      const res = await api.creatorGenerateAsset(projectId, {
-        kind: "image",
-        prompt: shotPrompt.slice(0, 2000),
-        skill: "shot.beat.frame",
-        width: 1536,
-        height: 1024,
-        shotId,
-        beatId: beatId ?? undefined,
-        durationSec,
-        // ADR-029:带上人物定妆照参考(subject_reference),跨分镜锁人脸/人身
-        referenceAssetId: refAssetId,
-        referenceVariant: refAssetId ? refVariant : undefined,
-      });
-      setFrameAssetId(res.id);
-    } catch (err) {
-      setVideoErr(err instanceof Error ? err.message : "首帧生成失败，请重试");
-    }
-  };
-
-  const genVideo = async () => {
-    // i2v:首帧图生视频(构图准);s2v:主体参考直出(S2V-01 锁人脸,无需首帧)
-    if (videoMode === "i2v" && (!frameAssetId || !frameReady)) return;
-    if (videoMode === "s2v" && !videoRef) return;
-    if (motionTooLong) return;
-    setVideoErr(null);
-    try {
-      const res = await videoGen.mutateAsync({
-        prompt: motionPrompt.slice(0, 2000),
-        firstFrameAssetId:
-          videoMode === "i2v" ? (frameAssetId ?? undefined) : undefined,
-        subjectRefAssetId: videoMode === "s2v" ? videoRef?.assetId : undefined,
-        subjectRefVariant: videoMode === "s2v" ? videoRef?.variant : undefined,
-        skill: "video.beat",
-        durationSec: durationSec > 6 ? 10 : 6,
-        shotId,
-        beatId: beatId ?? undefined,
-      });
-      setVideoAssetId(res.id);
-    } catch (err) {
-      setVideoErr(
-        err instanceof Error ? err.message : "视频任务创建失败，请重试",
-      );
-    }
-  };
-
-  return (
-    <Modal
-      title={`第 ${beatIndex + 1} 拍 · 视频 Prompt`}
-      onClose={closeWithSync}
-      width={680}
-    >
-      <div className="vp-modal">
-        <div className="vp-status">
-          <span
-            className={`vp-badge lg o-${origin ?? "none"}${edited ? " edited" : ""}`}
-          >
-            {origin === "ai"
-              ? "AI 生成"
-              : origin === "template"
-                ? "自动拼接"
-                : "未生成"}
-            {edited ? " · 已编辑" : ""}
-          </span>
-          <span className="hint">
-            {(beat.durationMs / 1000).toFixed(1)}s ·
-            快照不随源字段联动，可随时重新生成
-          </span>
-        </div>
-
-        <label className="vp-label">
-          分镜提示词（画面定格描述）
-          <button
-            type="button"
-            className="graph-btn ghost"
-            disabled={!shotPrompt}
-            onClick={() => void copy("shotPrompt")}
-          >
-            {copied === "shotPrompt" ? "已复制" : "复制"}
-          </button>
-        </label>
-        <AutoTextarea
-          className="vp-text"
-          rows={5}
-          maxLength={20000}
-          value={shotPrompt}
-          placeholder="点下方「自动拼接」聚合本拍信息生成；或直接手写。"
-          onChange={(e) => edit("shotPrompt", e.target.value)}
-        />
-
-        <label className="vp-label">
-          视频运动提示词（运动/时间轴文档）
-          <button
-            type="button"
-            className="graph-btn ghost"
-            disabled={!motionPrompt}
-            onClick={() => void copy("motionPrompt")}
-          >
-            {copied === "motionPrompt" ? "已复制" : "复制"}
-          </button>
-        </label>
-        <AutoTextarea
-          className="vp-text"
-          rows={10}
-          maxLength={20000}
-          value={motionPrompt}
-          placeholder="「自动拼接」后两栏同文；「✨ AI 生成」会展开为分段运动文档（含禁止/约束/站位）。"
-          onChange={(e) => edit("motionPrompt", e.target.value)}
-        />
-
-        {refCards.length > 0 && (
-          <div className="vp-refs">
-            <span className="vp-label-inline" title={TERMS.slot}>
-              参考图 · 本拍 @ 引用实体的已采纳图（人物参考/场景首帧取自这里）
-            </span>
-            <span className="vp-term">{TERMS.slot}</span>
-            <div className="vp-ref-row">
-              {refCards.map((r) =>
-                r.url ? (
-                  <figure
-                    key={r.name}
-                    className="vp-ref"
-                    title={`${r.name} · ${slotLabel(r.slot)}`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出,非 next/image 托管 */}
-                    <img src={r.url} alt={r.name} />
-                    <figcaption>
-                      {r.name}
-                      <em>{slotLabel(r.slot)}</em>
-                    </figcaption>
-                  </figure>
-                ) : (
-                  <span
-                    key={r.name}
-                    className="vp-ref empty"
-                    title="该实体尚无已采纳图片"
-                  >
-                    {r.name}：无图
-                  </span>
-                ),
-              )}
-            </div>
-          </div>
-        )}
-
-        {warnings.length > 0 && (
-          <ul className="vp-warnings">
-            {warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        )}
-        {genError && <p className="form-error">{genError}</p>}
-
-        {/* 视频试产(ADR-027):首帧先行两段任务;产物直出资产库 */}
-        <div className="vp-video">
-          <span className="vp-label-inline">
-            视频试产（首帧先行；无声 MP4，随渠道计费）
-          </span>
-          <span className="vp-term">{TERMS.frame}</span>
-          <div className="vp-video-row">
-            <span className="vp-video-cell">
-              <b>① 首帧</b>
-              {/* 参考选择常驻(非生成中):已有首帧时也能换参考/改用定场图,再点重生成 */}
-              {!frameBusy && (
-                <>
-                  {consistencyRefs.chars.length > 0 && (
-                    <label
-                      className="vp-ref-row"
-                      title="以定妆照为人物参考生成首帧，跨分镜锁定人脸/人身（MiniMax subject_reference）"
-                    >
-                      人物参考
-                      <Select
-                        size="sm"
-                        value={refChoice}
-                        onChange={setRefChoice}
-                        options={[
-                          {
-                            value: "auto",
-                            label: autoWithRef
-                              ? `自动（${consistencyRefs.chars[0]!.name}${consistencyRefs.chars[0]!.isAnchor ? " 定妆照" : " 主图"}）`
-                              : `自动（${beat.shotSize}不带参考，保构图）`,
-                          },
-                          ...consistencyRefs.chars.map((c) => ({
-                            value: c.key,
-                            label: `${c.name}${c.isAnchor ? " 定妆照" : " 主图（未设定妆照）"}`,
-                          })),
-                          { value: "none", label: "无参考" },
-                        ]}
-                      />
-                    </label>
-                  )}
-                  {consistencyRefs.scene && (
-                    <button
-                      type="button"
-                      className="graph-btn ghost"
-                      title="不消耗生成，直接复用场景定场图当首帧（同场景构图一致）"
-                      onClick={() =>
-                        setFrameAssetId(consistencyRefs.scene!.assetId)
-                      }
-                    >
-                      用「{consistencyRefs.scene.name}」定场图当首帧
-                    </button>
-                  )}
-                </>
-              )}
-              {!frameAssetId && !frameBusy && (
-                <button
-                  type="button"
-                  className="graph-btn"
-                  disabled={!shotPrompt.trim()}
-                  onClick={() => void genFrame()}
-                >
-                  用分镜提示词生成首帧
-                </button>
-              )}
-              {frameBusy && <span className="hint">生成中…（约 1~2 分钟）</span>}
-              {frameInfo?.status === "failed" && (
-                <>
-                  <span className="form-error">
-                    {String(frameInfo.meta?.error ?? "首帧失败")}
-                  </span>
-                  <button
-                    type="button"
-                    className="graph-btn ghost"
-                    onClick={() => void genFrame()}
-                  >
-                    重新生成
-                  </button>
-                </>
-              )}
-              {frameReady && (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- 本地存储直出 */}
-                  <img className="vp-frame" src={frameInfo.url!} alt="首帧" />
-                  <button
-                    type="button"
-                    className="graph-btn ghost"
-                    onClick={() => void genFrame()}
-                  >
-                    重生成
-                  </button>
-                </>
-              )}
-            </span>
-            <span className="vp-video-cell">
-              <b>② 视频（{durationSec > 6 ? 10 : 6}s）</b>
-              {/* 生成控件常驻(非生成中):已有产物/失败后也能换方式重出,不困死在一版上 */}
-              {videoBusy ? (
-                <span className="hint">
-                  生成中…（约 1~3 分钟；可关弹层稍后到任务队列/资产库看）
-                </span>
-              ) : (
-                <>
-                  <span
-                    className="vp-ref-row"
-                    role="radiogroup"
-                    aria-label="视频生成方式"
-                  >
-                    <label
-                      className="vp-ref-row"
-                      title="以首帧图为底做图生视频，构图准"
-                    >
-                      <input
-                        type="radio"
-                        name="video-mode"
-                        checked={videoMode === "i2v"}
-                        onChange={() => setVideoMode("i2v")}
-                      />
-                      首帧 I2V
-                    </label>
-                    <label
-                      className="vp-ref-row"
-                      title="以定妆照为人物参考直出视频（S2V-01，锁人脸；需 admin 配 S2V-01 视频路由）"
-                      style={!videoRef ? { opacity: 0.5 } : undefined}
-                    >
-                      <input
-                        type="radio"
-                        name="video-mode"
-                        checked={videoMode === "s2v"}
-                        disabled={!videoRef}
-                        onChange={() => setVideoMode("s2v")}
-                      />
-                      主体参考 S2V
-                    </label>
-                  </span>
-                  {videoMode === "s2v" && !videoRef && (
-                    <span className="hint">
-                      本拍没有可引用的人物定妆照——先在①人物参考里选定，或到设定集生成
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="graph-btn primary"
-                    disabled={
-                      (videoMode === "i2v" ? !frameReady : !videoRef) ||
-                      motionTooLong ||
-                      videoGen.isPending
-                    }
-                    title={
-                      motionTooLong
-                        ? "运动提示词超过渠道 2000 字符上限，先压缩"
-                        : videoMode === "i2v"
-                          ? "首帧就绪后出视频"
-                          : "以定妆照直出视频（锁人脸）"
-                    }
-                    onClick={() => void genVideo()}
-                  >
-                    {videoGen.isPending
-                      ? "提交中…"
-                      : videoAssetId
-                        ? "🎬 重新生成"
-                        : "🎬 生成视频"}
-                  </button>
-                </>
-              )}
-              {motionTooLong && (
-                <span className="form-error">
-                  运动提示词 {motionPrompt.length} 字，超渠道 2000 上限，请先压缩
-                </span>
-              )}
-              {videoInfo?.status === "ready" && videoInfo.url && (
-                <>
-                  <video
-                    className="vp-player"
-                    src={videoInfo.url}
-                    controls
-                    muted
-                    playsInline
-                  />
-                  <a
-                    className="graph-btn ghost"
-                    href={`/create/assets?projectId=${projectId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    到资产库查看
-                  </a>
-                </>
-              )}
-              {videoInfo?.status === "failed" && (
-                <span className="form-error">
-                  {String(videoInfo.meta?.error ?? "视频生成失败")}
-                </span>
-              )}
-            </span>
-          </div>
-          {videoErr && <p className="form-error">{videoErr}</p>}
-        </div>
-
-        <div className="vp-actions">
-          <span className="hint">
-            生成结果即刻落库，重开弹层可恢复本拍首帧/视频；文本编辑关闭弹层时保存
-          </span>
-          <div>
-            <button
-              type="button"
-              className="graph-btn"
-              disabled={generate.isPending}
-              onClick={() => void run("template")}
-            >
-              {generate.isPending && generate.variables?.mode === "template"
-                ? "拼接中…"
-                : "⚙ 自动拼接"}
-            </button>
-            <button
-              type="button"
-              className="graph-btn primary"
-              disabled={generate.isPending}
-              title="M3 生成双提示词（展开分段运动文档），预计 30~90 秒"
-              onClick={() => void run("ai")}
-            >
-              {generate.isPending && generate.variables?.mode === "ai"
-                ? "AI 生成中（30~90s）…"
-                : "✨ AI 生成"}
-            </button>
-          </div>
-        </div>
-        {vpSyncError && (
-          <p className="form-error">
-            视频提示词自动落库失败——画布顶栏「保存」可兜底，或稍后重开弹层重试
-          </p>
-        )}
-      </div>
-    </Modal>
-  );
-}
 
 function CellControls({
   beat,

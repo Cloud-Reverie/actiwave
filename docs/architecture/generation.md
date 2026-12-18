@@ -23,7 +23,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | --- | --- |
 | `codex.entity.{character,scene,item}.profile.expand` | 设定卡简介扩写 |
 | `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
-| `shot.beat.videoprompt` | 由分镜表行、画风、实体锚点生成拍级视频双提示词 |
+| `shot.beat.videoprompt` / `shot.beat.imageprompt` | AI 写拍的视频提示词 / AI 图片节点的画面提示词（ADR-080「提示词」）：读本拍、导演意图、上一拍、画风、出场设定，输出正文，可带创作者的草稿做润色；服务端写回内容。`imageprompt` 的路由在启动时从 `videoprompt` 复制 |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
 | `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
 | `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |

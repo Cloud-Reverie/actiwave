@@ -21,7 +21,7 @@ let ownerId: string;
 /** 外部作者写的剧本:实体按名称引用,实体与选项不写 id */
 const handwritten = () => ({
   format: "actiwave.script",
-  schemaVersion: 1,
+  schemaVersion: 2,
   project: {
     title: "鹦鹉螺号",
     synopsis: "导入验收",
