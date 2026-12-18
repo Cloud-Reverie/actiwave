@@ -2,7 +2,8 @@
 # 上线演练的隔离栈(ADR-079;docs/operations/deploy.md「上线演练」)。在生产服务器上以 root 运行,和生产并排:
 #   目录 /opt/actiwave-drill、编排项目 actiwave-drill(自己的数据库容器和数据卷)、端口 127.0.0.1:13001/13002/18080、
 #   镜像名 actiwave-drill-*、两条命令 /usr/local/sbin/actiwave-drill-{deploy-images,launch}(make-release.sh 改名后的副本)。
-# 生产的目录、容器、数据卷、镜像标签、装好的两条命令、宿主 nginx 都不动;读的只有生产的备份文件和镜像(打演练自己的标签)。
+# 生产的目录、容器、数据卷、镜像标签、装好的两条命令、宿主 nginx 都不动;读的只有生产的备份文件、镜像(打演练自己的标签)
+# 和存储卷(只读挂进 db-restore 的一次性容器,补演练库里备份没收的 ready 文件)。
 # 演练库里的渠道密钥是用生产的 APP_SECRET 加密的,演练栈的 APP_SECRET 是新生成的,解不开,所以演练不会调用付费渠道。
 #
 #   drill.sh prepare                     建目录、演练用的 .env(随机生成,不打印)、只在本机的备份开关、演练 nginx,记下生产的现状
@@ -11,7 +12,7 @@
 #   drill.sh images-from-prod <短号>     生产正在运行的这一版镜像打上演练的标签,存成 releases/<短号>/images.tar.gz
 #   drill.sh shell-assets <短号> <目录>  目录里没有通用壳的两个 zip 时,从生产 builder 镜像里取出来重新打包
 #   drill.sh images-build <短号> <目录>  用 pristine 源码和目录里的通用壳 zip 构建四个镜像,存成 images.tar.gz(和 Deploy 一样两种标签)
-#   drill.sh db-restore [快照目录]       演练库换成生产备份(默认最新一份)的副本;停掉演练的应用服务
+#   drill.sh db-restore [快照目录]       演练库和演练存储卷换成生产备份(默认最新一份)的副本;停掉演练的应用服务
 #   drill.sh reset <上线前的短号>        回到「重装之后、平常 Deploy 之前」:清掉上线记录、正在运行的这一版、演练标签,再 db-restore
 #   drill.sh trial <短号> [快照目录]     副本试跑:另还原一份到 actiwave_trial,用新镜像跑 SQL 迁移、journal、dry-run、run,记用时
 #   drill.sh deploy <短号>               模拟 Deploy:源码和镜像放进 incoming/,调演练的部署命令,日志在 logs/
@@ -313,10 +314,26 @@ restore_into() {
   say "   已把 $(basename "$snap") 还原进 $db($((SECONDS - start)) 秒):作品 $(dpsql "$db" 'select count(*) from c_projects') 部,分镜 $(dpsql "$db" 'select count(*) from c_shots') 个"
 }
 
+# 演练存储卷换成同一份备份的文件(restore-storage.mjs):快照列的从生产备份对象池复制,库里其余 ready 文件从生产存储卷补。
+# 生产的对象池、存储卷、快照的 manifest.json 都只读挂进去(快照目录里的 environment.secret 不进容器);脚本自己再查一遍是只读挂载、不是同一个目录,不对就什么都不动。
+restore_storage() {
+  local dir=$1 snap=$2 prod_store
+  [[ -f "$HERE/restore-storage.mjs" ]] || die "没有 $HERE/restore-storage.mjs"
+  [[ -f "$snap/manifest.json" && -d "$PROD/backups/blobs" ]] || die "快照没有 manifest.json,或没有生产的备份对象池"
+  prod_store=$(docker volume inspect -f '{{.Mountpoint}}' "${PROD_PROJECT}_storage") || die "找不到生产的存储卷"
+  [[ -d "$prod_store" ]] || die "生产存储卷的目录不在"
+  step "演练存储卷换成同一份备份的文件"
+  compose_at "$dir" run --rm --no-deps -T --entrypoint node \
+    -v "$HERE/restore-storage.mjs:/repo/apps/server/scripts/drill-restore-storage.mjs:ro" \
+    -v "$snap/manifest.json:/drill-manifest.json:ro" -v "$PROD/backups/blobs:/drill-pool:ro" -v "$prod_store:/drill-prod-storage:ro" \
+    -e DRILL_STORAGE_RESTORE=actiwave-drill server scripts/drill-restore-storage.mjs || die "演练存储卷没换好"
+}
+
 cmd_db_restore() {
   local snap=${1:-} dir db
   [[ -n "$snap" ]] || snap=$(latest_snapshot)
   [[ -f "$snap/database.sql.gz" ]] || die "找不到备份快照"
+  snap=$(cd "$snap" && pwd -P)
   dir=$(any_compose_dir)
   step "停掉演练的应用服务,起演练的数据库"
   stop_drill_apps
@@ -327,6 +344,7 @@ cmd_db_restore() {
     say "   删掉演练库里的 $db"
   done
   restore_into actiwave "$snap"
+  restore_storage "$dir" "$snap"
   say "   库一级设置:$(dpsql postgres "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'actiwave'") 条,库一级授权:$(dpsql postgres "select coalesce(array_length(datacl, 1), 0) from pg_database where datname = 'actiwave'")"
 }
 
@@ -485,16 +503,19 @@ mint_token() {
   printf '%s.%s.%s\n' "$h" "$p" "$s"
 }
 probe() {
-  local label=$1 method=$2 path=$3 body=${4:-} token=$5 code
-  code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" \
+  local label=$1 method=$2 path=$3 body=${4:-} token=$5 code out
+  out=$(mktemp "$DRILL/.probe-XXXXXX")
+  code=$(curl -s -m 20 -o "$out" -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" \
     ${body:+-H 'Content-Type: application/json' --data "$body"} "http://127.0.0.1:$NGINX_PORT$path" || true)
-  say "   $label → HTTP $code"
+  # 只在出错时带上回答的开头(错误码和说明),正常回答里是作品内容,不打印
+  if [[ "$code" =~ ^[45] ]]; then say "   $label → HTTP $code $(head -c 200 "$out" | tr '\n' ' ')"; else say "   $label → HTTP $code"; fi
+  rm -f "$out"
 }
 shots_digest() { dpsql actiwave "select md5(coalesce(string_agg(t::text, E'\n' order by t.id), '')) from c_shots t"; }
 projects_digest() { dpsql actiwave "select md5(coalesce(string_agg(t::text, E'\n' order by t.id), '')) from c_projects t"; }
 
 cmd_old_on_migrated() {
-  local rel old=$1 svc row owner pid sid slug rev token before_s before_p after_s after_p cur=() i deadline log
+  local rel old=$1 svc row owner pid sid slug rev token before_s before_p after_s after_p cur=() i deadline log cid
   rel=$(rel_dir "$old")
   [[ -d "$DRILL/src" ]] || die "还没有上线过"
   [[ "$(dpsql actiwave "select count(*) from content_migrations where opened_at is not null" 2>/dev/null)" =~ ^[1-9] ]] || die "库还没有迁移并开放"
@@ -516,9 +537,14 @@ cmd_old_on_migrated() {
     probe "读分镜 GET shots/:slug" GET "/api/creator/projects/$pid/shots/$slug" "" "$token"
     probe "改分镜 PATCH shots/:id" PATCH "/api/creator/projects/$pid/shots/$sid" "{\"baseRevision\":$rev,\"title\":\"drill\"}" "$token"
     sleep 5
+    # 换回新版本会重建容器,旧容器的日志就没了:先存下来,再把报错行摘出来看 500 是不是因为改了名的列
     for svc in "${SERVICES[@]}"; do
-      say "   $svc 容器:$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" --format '{{.State}} {{.Status}}' | head -n 1);日志里说列不存在的行数 $(docker logs --since 5m "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" | head -n 1)" 2>&1 | grep -c 'does not exist' || true)"
+      cid=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc" --filter "label=com.docker.compose.oneoff=False" | head -n 1)
+      docker logs --since 5m "$cid" >"${log%.log}-$svc.log" 2>&1 || true
+      say "   $svc 容器:$(docker ps -a --filter "id=$cid" --format '{{.State}} {{.Status}}');日志 $(wc -l <"${log%.log}-$svc.log") 行,说列不存在的 $(grep -c 'does not exist' "${log%.log}-$svc.log" || true) 行"
     done
+    say "   server 日志里的报错行(最多 20 行,每行截到 300 字;全文 ${log%.log}-server.log):"
+    { grep -Ei 'error|exception|does not exist' "${log%.log}-server.log" || true; } | head -n 20 | cut -c1-300 | sed 's/^/     /'
     after_s=$(shots_digest); after_p=$(projects_digest)
     [[ "$before_s" == "$after_s" ]] && say "   分镜表一个字节都没变" || say "   !! 分镜表变了"
     [[ "$before_p" == "$after_p" ]] && say "   作品表一个字节都没变" || say "   !! 作品表变了"

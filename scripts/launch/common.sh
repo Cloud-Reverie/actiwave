@@ -147,12 +147,21 @@ default_image_ref() { printf 'actiwave-prod-%s:latest\n' "$1"; }
 
 # ---------- 锁 ----------
 
-# 只看锁有没有人占着,自己不拿(/proc/locks 按设备号和 inode 认文件)
+# 只看锁有没有人占着,自己不拿。/proc/locks 按「主设备号:次设备号:inode」认文件(设备号两段十六进制)。
+# 设备号从 stat 的 %d(st_dev)按 glibc 的 major()/minor() 拆:stat 的 %Hd / %Ld 要 coreutils 9 才有,
+# 生产服务器(Rocky 9)是 8.32,不认它们,锁会永远判成没人占(2026-12-18 演练发现)。
+# 返回 0 = 有人占着,1 = 没人占(或没有这个文件),2 = 读不出来;调用方把 2 当成占着
+lock_key() {
+  local dev ino
+  read -r dev ino < <(stat -L -c '%d %i' "$1" 2>/dev/null) || return 1
+  [[ "$dev" =~ ^[0-9]+$ && "$ino" =~ ^[0-9]+$ ]] || return 1
+  printf '%02x:%02x:%s\n' $(( ((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff) )) $(( (dev & 0xff) | ((dev >> 12) & ~0xff) )) "$ino"
+}
 lock_held() {
-  local file=$1 maj min ino
-  [[ -e "$file" ]] || return 1
-  read -r maj min ino < <(stat -L -c '%Hd %Ld %i' "$file") || return 1
-  grep -Eq "FLOCK +ADVISORY +WRITE +[0-9]+ +$(printf '%02x:%02x' "$maj" "$min"):$ino " /proc/locks
+  local key
+  [[ -e "$1" ]] || return 1
+  key=$(lock_key "$1") || return 2
+  grep -Eq "FLOCK +ADVISORY +WRITE +[0-9]+ +$key " /proc/locks
 }
 
 # 恢复、回滚、清理:部署锁和切换锁都拿在手里,有一把拿不到就不动手

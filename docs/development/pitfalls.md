@@ -139,6 +139,8 @@
 | P-82 | Web UI 与 React Flow | 全局 `label` 规则是纵向 flex:复选框行会变成「框在上、字在下」并居中 | 现行 |
 | P-132 | Web UI 与 React Flow | next-view-transitions 在每次 popstate 都开转场、等路径变了才收尾:只改查询串的后退(关 ?edit= 弹层)让页面停在截图上几秒,然后报 DOM update timeout | 已绕开:SearchOnlyPopstateGuard(2026-12-17) |
 | P-133 | Web UI 与 React Flow | 受控 React Flow 节点不回写 dimensions 变更时,节点永远没有 measured,`useNodesInitialized()` 一直是 false,首屏 fitView 不跑 | 现行 |
+| P-134 | Docker、部署与生产运维 | `stat -c '%Hd %Ld'` 要 coreutils 9;生产的 Rocky 9 是 8.32,原样输出 `?d`,按 /proc/locks 认锁永远判成没人占 | 已修复:设备号从 `%d` 按 glibc 的 major()/minor() 拆(2026-12-18) |
+| P-135 | Docker、部署与生产运维 | `set -o pipefail` 下 `tail -c +N 文件 \| head -c M` 跟一个还在变长的日志:head 读够就关管道,tail 报 Broken pipe,整个脚本提前退出 | 已修复:先 `head -c 总长 文件` 再 `tail -c +N`(2026-12-18) |
 
 ## 详情
 
@@ -557,6 +559,16 @@ Compose服务定义的/backups:ro不能假定由run -v同目标覆盖为可写�
 - 现象:部署后一组人物图组整组 failed,错误为「进程中断后无法确认渠道是否受理,请核对结果和费用,不会自动重提」,用量页多出一笔待核对费用。
 - 根因:Deploy 重启 agent 容器,正在调用渠道的任务无法确认渠道是否已受理、是否计费;预算协议按设计不自动重提、不自动退款(见 `protocols/budget.md`)。
 - 对策:部署前看任务队列与用量页,等生成任务跑完再部署;已被打断的任务重新发起,待核对费用按渠道账单在 `/admin/llm/usage` 入账。判断跑完看在途执行记录(`operations/troubleshooting.md` 的生成查询),不要数 `pgboss.job`:P-114 修复前积下的重复任务会在队列里多挂一阵,资产已完成的被取到时直接跳过。
+
+#### P-134 · `stat` 的 `%Hd` / `%Ld` 在生产服务器上不认(2026-12-18,ADR-079)
+- 症状:上线演练(生产服务器上的隔离栈)里,`actiwave-launch status` 每次打出 6 行 `printf: ?d: invalid number`,不管有没有部署或切换在跑,都说「锁:没有部署或切换在进行」。
+- 根因:`scripts/launch/common.sh` 的 `lock_held` 和 `status.sh` 的 `held` 用 `stat -L -c '%Hd %Ld %i'` 取锁文件的主次设备号,再去 /proc/locks 里找「主:次:inode」。`%Hd` / `%Ld` 是 coreutils 9 才有的格式;Rocky 9 的 coreutils 是 8.32,原样输出 `?d`,拼出来的设备号是 `00:00`,永远对不上。开发机和 CI 是 coreutils 9,测试一直是绿的。后果:部署前检查的「上一次切换还在跑」拦不住;切换进行中查状态会连业务库(本来应当只报记录里的阶段)。真正拿锁的 `flock -n` 不受影响。
+- 对策:设备号从 `%d`(st_dev 十进制)按 glibc 的 `major()` / `minor()` 拆:`maj=((dev>>8)&0xfff)|((dev>>32)&~0xfff)`,`min=(dev&0xff)|((dev>>12)&~0xff)`,在服务器上核对过和 /proc/locks 一致。读不出来时按「占着」处理:部署前检查拒绝,查状态不连数据库。`launch-locks.test.ts` 用真的 flock 和 /proc/locks 测,stat 换成 8.32 的样子。写给生产服务器跑的脚本,用到 GNU 工具较新的选项前先在 Rocky 9 上试。
+
+#### P-135 · 跟日志的 `tail | head` 在 pipefail 下让切换的前台提前退出(2026-12-18,ADR-079)
+- 症状:CI 的 `launch-switch.integration.test.ts`「迁移提交之后新 server 没通过健康检查」偶发失败:部署命令非零退出,输出停在「内容迁移已提交(未开放)」,最后一行 `tail: Broken pipe`,没有「已自动换回」。切换任务本身照常跑完。
+- 根因:`switch.sh` 交给系统任务之后,前台每 2 秒量一次日志长度,用 `tail -c +(已打印+1) 日志 | head -c (新增长度)` 打印新增部分。量完长度到 tail 读文件之间日志又长了,head 读够就关管道,tail 写不进去报错(部署命令忽略 SIGPIPE,子进程拿到的是 EPIPE);`set -euo pipefail` 下这条管道失败,前台直接退出。生产上表现为 Deploy 作业失败,而切换其实在后台跑完了。
+- 对策:先 `head -c 量好的长度 日志` 再 `tail -c +(已打印+1)`,tail 读完 head 的全部输出才结束,不会提前关管道。跟一个还在写的文件时,别让读得少的一端放在管道后面。
 
 ### Web UI 与 React Flow
 

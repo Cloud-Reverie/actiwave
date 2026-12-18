@@ -20,7 +20,9 @@ for arg in "$@"; do
 done
 refuse() { warn "部署前检查没过:$*。这次什么都没动"; exit 1; }
 
-if lock_held "$SWITCH_LOCK"; then refuse "上一次切换还在跑(用 actiwave-deploy-images status 查看)"; fi
+lock_held "$SWITCH_LOCK" && held=0 || held=$?
+[[ $held -eq 0 ]] && refuse "上一次切换还在跑(用 actiwave-deploy-images status 查看)"
+[[ $held -eq 1 ]] || refuse "读不出切换锁的状态"
 
 KNOWN=$(known_migrations "$SRC") || refuse "读不出这版源码认识的内容迁移"
 ROWS=$(completed_migrations) || refuse "查不了数据库(数据库没起来?先把它恢复再重试)"
