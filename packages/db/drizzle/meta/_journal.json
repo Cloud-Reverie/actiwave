@@ -365,6 +365,13 @@
       "when": 1797622726512,
       "tag": "0051_ai_skill_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797625469222,
+      "tag": "0052_ai_ledger",
+      "breakpoints": true
     }
   ]
 }

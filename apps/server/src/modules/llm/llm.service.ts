@@ -16,7 +16,7 @@ import {
   type TokenUsage,
 } from "@actiwave/llm";
 import type { ZodType } from "zod";
-import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, cLlmUsage, cProjects, type CAiSkillSettingsRow } from "@actiwave/db";
+import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, cProjects, type CAiSkillSettingsRow } from "@actiwave/db";
 import { channelCooling, isNotAccepted, loadSkillPlan, modelUnavailable, namedModelProblem, type SkillModel } from "@actiwave/db/ai";
 import { freezeModel } from "@actiwave/db/budget";
 import { costToCnyMilli, priceAmount } from "@actiwave/db/price";
@@ -238,14 +238,6 @@ export class LlmService {
       });
     }
     return { items };
-  }
-
-  /** admin:用量流水(新→旧,最近 100 条) */
-  async listUsage() {
-    const rows = await db.select().from(cLlmUsage).orderBy(desc(cLlmUsage.createdAt), desc(cLlmUsage.id)).limit(100);
-    return {
-      items: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-    };
   }
 
   // ---------- 后台技能页(ADR-083) ----------

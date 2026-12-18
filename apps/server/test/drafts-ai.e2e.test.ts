@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmUsage } from "@actiwave/db";
+import { cAiLedger } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema, RecapDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -297,7 +297,7 @@ describe("AI 起草章节结算(ADR-064 E3)", () => {
 
 describe("计量与未开放", () => {
   it("每次起草都记用量(带 skill)", async () => {
-    const usage = await db.select().from(cLlmUsage).where(inArray(cLlmUsage.skill, SKILL_KEYS));
+    const usage = await db.select().from(cAiLedger).where(and(inArray(cAiLedger.skill, SKILL_KEYS), eq(cAiLedger.status, 'settled')));
     expect(new Set(usage.map((u) => u.skill))).toEqual(new Set(SKILL_KEYS));
   });
 

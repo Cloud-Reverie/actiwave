@@ -80,6 +80,7 @@ const routes = (): [string, string][] => [
   ["create-assets", "/create/assets"],
   ["create-new", "/create/new"],
   ["create-tasks", "/create/tasks"],
+  ["create-quota", "/create/quota"],
   ["project", `/create/projects/${project}`],
   ["overview", `/create/projects/${project}/overview`],
   ["codex", `/create/projects/${project}/codex`],
@@ -98,6 +99,8 @@ const routes = (): [string, string][] => [
   ["admin-llm-skill", "/admin/llm/skills/shot.beat.videoprompt"],
   ["admin-llm-skills", "/admin/llm/skills"],
   ["admin-llm-usage", "/admin/llm/usage"],
+  ["admin-llm-usage-ledger", "/admin/llm/usage/ledger"],
+  ["admin-llm-usage-bills", "/admin/llm/usage/bills"],
   ["admin-monitor", "/admin/monitor"],
   ["admin-reports", "/admin/reports"],
 ];

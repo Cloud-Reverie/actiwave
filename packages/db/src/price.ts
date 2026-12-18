@@ -246,3 +246,8 @@ export function costToCnyMilli(micro: number, currency: Currency): number {
   const cny = currency === 'USD' ? micro * USD_CNY_RATE : micro;
   return Math.ceil(cny / 1000);
 }
+
+/** 人民币毫元折回渠道币种的微元(人工核对填的是人民币,对渠道账单时要按渠道币种比) */
+export function cnyMilliToMicro(milli: number, currency: Currency): number {
+  return currency === 'USD' ? Math.round((milli * 1000) / USD_CNY_RATE) : milli * 1000;
+}

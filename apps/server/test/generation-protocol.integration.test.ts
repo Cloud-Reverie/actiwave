@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { asc, eq, sql } from 'drizzle-orm';
-import { cAiChannels, cAiModels, cBudgetReservations, cAssets, cGenerationExecutions, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cGenerationExecutions, cProjects, users } from '@actiwave/db';
 import type { PriceTable } from '@actiwave/db/price';
 import { clearSkill, cost, writeSkillModels } from './ai-fixtures';
 import { createDb } from '@actiwave/db/node';
@@ -55,7 +55,7 @@ it('重复投递二十次只有一次真实图片调用和一次计费流水', a
   expect(generate).toHaveBeenCalledTimes(1);
   expect((await readRun(f.execution.id)).input.appliedRequest).toMatchObject({ promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')));
   expect(usage).toHaveLength(1);
   expect(usage[0]!.costMilli).toBe(100);
 });
@@ -67,12 +67,13 @@ it('已计费返回但转存失败,重投只下载原产物,不重新生成或�
   const put = vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('injected disk failure'));
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
   expect((await readRun(f.execution.id)).status).toBe('materializing');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id))).toHaveLength(1);
+  // 渠道已出图、产物还没存好:成本先记上,状态仍是预占(取回中),存好才结算
+  expect((await db.select().from(cAiLedger).where(eq(cAiLedger.callId, f.execution.id)))[0]).toMatchObject({ status: 'held', costMilli: 100 });
   put.mockRestore();
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
   expect(generate).toHaveBeenCalledTimes(1);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id))).toHaveLength(1);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')))).toHaveLength(1);
 });
 
 it('渠道请求发出后进程失联进入待核对,迟到响应不能覆盖或触发重提', async () => {
@@ -122,7 +123,7 @@ it('视频固定提交时的模型和价格;改价、改路由、停用渠道后
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });
   const submitted = await readRun(f.execution.id);
   expect(submitted.vendorTaskId).toBeTruthy();
-  expect((await db.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, f.execution.id)))[0]!.heldMilli).toBe(200);
+  expect((await db.select().from(cAiLedger).where(eq(cAiLedger.callId, f.execution.id)))[0]!.estimatedMilli).toBe(200);
   await setCost(f.model.key, cost.clip({ '6s': 999, '10s': 999 }));
   await db.update(cAiChannels).set({ enabled: false, baseUrl: 'https://moved.local', apiKeyEnc: encryptSecret('rotated', appSecret) }).where(eq(cAiChannels.id, f.channel.id));
   await clearSkill(db, f.model.upstream);
@@ -131,7 +132,7 @@ it('视频固定提交时的模型和价格;改价、改路由、停用渠道后
   expect(query).toHaveBeenCalledWith(submitted.vendorTaskId);
   expect(factory.mock.calls[1]).toMatchObject(['mock', { model: f.model.upstream, baseUrl: 'https://moved.local', apiKey: 'rotated' }]);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect((await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id)))[0]!.costMilli).toBe(200);
+  expect((await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled'))))[0]!.costMilli).toBe(200);
   await expect(db.delete(cAiChannels).where(eq(cAiChannels.id, f.channel.id))).rejects.toThrow();
 });
 
@@ -148,7 +149,7 @@ it('对白配音:合成音频落盘为 mp3,时长进资产,按渠道计费字符
   const run = await readRun(f.execution.id);
   expect(run.result).toMatchObject({ url: '', ext: 'mp3' });
   expect(run.input.appliedRequest).toMatchObject({ characters: 9, voice: 'male-qn-jingying' });
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')));
   expect(usage[0]!.costMilli).toBe(3); // 9 字 × 300 / 1000 向上取整
 });
 
@@ -167,7 +168,7 @@ it('图组槽位并发执行,并发数受 slotConcurrency 限制(整改计划 2.
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator, slotConcurrency: 3 });
   expect(peak).toBe(3);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(5);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(5);
 });
 
 it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', async () => {
@@ -182,7 +183,7 @@ it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', asy
   expect((asset.provenance as { items: unknown[] }).items[0]).toMatchObject({ slot: 'front', ext: 'svg' });
   const runs = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, f.asset.id));
   expect(runs.map(r => r.status).sort()).toEqual(['needs_reconciliation', 'succeeded']);
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')));
   expect(usage).toHaveLength(1);
 });
 
@@ -228,7 +229,7 @@ it('旧图组所有槽位已落盘但状态未就绪时直接恢复,不再次生
   expect(factory).not.toHaveBeenCalled();
   expect((await readAsset(f.asset.id)).status).toBe('ready');
   expect(await storage.get(`${f.project.id}/tmp/${f.asset.id}/front.png`)).toEqual(new Uint8Array([1]));
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(0);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(0);
 });
 
 
@@ -294,7 +295,7 @@ describe('恢复扫描不重复投递(P-114)', () => {
     await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
     expect(generate).toHaveBeenCalledTimes(2);
     expect((await readAsset(f.asset.id)).status).toBe('ready');
-    expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(2);
+    expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(2);
   });
 
   it('领取后进程崩溃:任务仍是 active,租约过期后补投一条,同组还没轮到的槽位跟着新任务走', async () => {

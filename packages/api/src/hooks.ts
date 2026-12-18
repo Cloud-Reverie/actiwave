@@ -9,6 +9,7 @@ import {
 import type { StorylineBackdrop } from "@actiwave/dsl";
 import { api } from "./client";
 import type {
+  UsageReportQuery, LedgerQuery, ReconcileInput, ChannelMonthInput, MyUsageQuery,
   AdminCreateUserInput,
   AdminUpdateUserInput,
   BecomeCreatorInput,
@@ -709,13 +710,6 @@ export function useAdminAiSkills() {
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmUsage() {
-  return useQuery({
-    queryKey: [...llmQueryRoot, "usage"],
-    queryFn: () => api.adminLlmUsage(),
-    refetchOnWindowFocus: false,
-  });
-}
 
 /** 配额面板(ADR-041 成本闸门) */
 export function useAdminLlmBudgets() {
@@ -788,7 +782,32 @@ export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator'
 export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
-export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }
+
+// ---------- 用量与对账(ADR-084) ----------
+const usageQueryRoot = ['admin', 'usage'] as const;
+export function useAdminUsageOverview() { return useQuery({ queryKey: [...usageQueryRoot, 'overview'], queryFn: () => api.adminUsageOverview(), refetchInterval: 60_000, refetchOnWindowFocus: false }); }
+export function useAdminUsageReport(q: UsageReportQuery) { return useQuery({ queryKey: [...usageQueryRoot, 'report', q], queryFn: () => api.adminUsageReport(q), placeholderData: keepPreviousData, refetchOnWindowFocus: false }); }
+export function useAdminLedger(q: LedgerQuery) { return useQuery({ queryKey: [...usageQueryRoot, 'ledger', q], queryFn: () => api.adminLedger(q), placeholderData: keepPreviousData, refetchOnWindowFocus: false }); }
+export function useAdminLedgerDetail(id: string | null) { return useQuery({ queryKey: [...usageQueryRoot, 'ledger-detail', id], queryFn: () => api.adminLedgerDetail(id!), enabled: !!id }); }
+export function useAdminPendingCalls() { return useQuery({ queryKey: [...usageQueryRoot, 'pending'], queryFn: () => api.adminPendingCalls(), refetchInterval: 30_000 }); }
+export function useAdminReconcile() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { callId: string; input: ReconcileInput }) => api.adminReconcile(v.callId, v.input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot] }) });
+}
+export function useAdminChannelBills(month: string) { return useQuery({ queryKey: [...usageQueryRoot, 'bills', month], queryFn: () => api.adminChannelBills(month), refetchOnWindowFocus: false }); }
+export function useAdminSetChannelMonth() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { channelId: string; month: string; input: ChannelMonthInput }) => api.adminSetChannelMonth(v.channelId, v.month, v.input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot, 'bills'] }) });
+}
+export function useAdminRefreshBills() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.adminRefreshBills(), onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot, 'bills'] }) });
+}
+/** 创作端:我的用量明细、作品的 AI 花费 */
+export function useCreatorUsage(q: MyUsageQuery) { return useQuery({ queryKey: ['creator', 'usage', q], queryFn: () => api.creatorUsage(q), placeholderData: keepPreviousData, refetchInterval: 30_000 }); }
+export function useCreatorWorkSpend(projectId: string, days = 0) { return useQuery({ queryKey: ['creator', 'work-spend', projectId, days], queryFn: () => api.creatorWorkSpend(projectId, days), placeholderData: keepPreviousData }); }
 
 // ---------- 管理端 · 举报处理(ADR-049) ----------
 const reportsQueryRoot = ["admin", "reports"];

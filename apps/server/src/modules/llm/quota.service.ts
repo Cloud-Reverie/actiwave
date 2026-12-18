@@ -2,8 +2,8 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { cGenerationExecutions, cBudgetReservations, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
-import { BudgetError, lockBudget, budgetSnapshot, chatActual, markReservation, quoteCost, reconcile, reserve, reserveGeneration, settle, type GenerationKind } from '@actiwave/db/budget';
+import { cGenerationExecutions, cBudgetControl, cLlmBudgets, type GenerationContext } from '@actiwave/db';
+import { BudgetError, lockBudget, budgetSnapshot, chatCost, markReservation, quoteCost, reserve, reserveGeneration, settle, type CallOrigin, type GenerationKind } from '@actiwave/db/budget';
 import type { GenerationExecution, JobTransaction } from '@actiwave/db/jobs';
 import { isNotAccepted, recordChannelFailure, recordChannelSuccess } from '@actiwave/db/ai';
 import { contentBytes, type ChatRequest, type ChatResult, type LLMProvider, type TokenUsage } from '@actiwave/llm';
@@ -12,7 +12,8 @@ import { log } from '../../common/log';
 export { windowStart } from '@actiwave/db/budget';
 /** 一次文本调用要用的模型:适配器实例、渠道 id、模型标识和冻结的上下文(ADR-082) */
 export interface MeteredRoute { provider: LLMProvider; channelId: string; modelKey: string; context: GenerationContext }
-export interface CallOwner { userId?: string; projectId?: string; skill: string }
+/** 谁发起、算在哪个作品、哪个技能;来源默认手动(小秘书发起的带上它这一轮的 id) */
+export interface CallOwner { userId?: string; projectId?: string; skill: string; origin?: CallOrigin; originRef?: string }
 
 @Injectable()
 export class QuotaService {
@@ -34,13 +35,6 @@ export class QuotaService {
     return { ok: true };
   }
   snapshot(userId?: string) { return db.transaction(tx => budgetSnapshot(tx, userId)); }
-  async unresolved() {
-    const rows = await db.select().from(cBudgetReservations).orderBy(cBudgetReservations.acceptedAt);
-    return { items: rows.filter(r => r.status === 'needs_reconciliation' || r.status === 'held' && r.acceptedAt.getTime() < Date.now() - 30 * 60_000).map(r => ({ ...r, acceptedAt: r.acceptedAt.toISOString(), updatedAt: r.updatedAt.toISOString() })) };
-  }
-  async reconcile(input: { operationId: string; actorId: string; actualMilli: number; reason: string; idempotencyKey: string }) {
-    try { const r = await db.transaction(tx => reconcile(tx, input)); return { ...r, createdAt: r.createdAt.toISOString() }; } catch (e) { this.rethrow(e); }
-  }
   /** SSE 可先预占再写响应头;structured 则由包装器按最终补充后的请求预占。 */
   async beginChat(route: MeteredRoute, req: ChatRequest, owner: CallOwner) {
     req.signal?.throwIfAborted();
@@ -51,7 +45,8 @@ export class QuotaService {
           context: route.context, input: { skill: owner.skill, inputBytes, maxTokens: req.maxTokens,
             promptSha256: createHash('sha256').update(JSON.stringify(req.messages)).digest('hex') },
           leaseExpiresAt: new Date(Date.now() + 180_000), nextDispatchAt: new Date(Date.now() + 180_000) }).returning();
-        await reserve(tx, { operationId: op!.id, userId: owner.userId, projectId: owner.projectId, kind: 'chat', quote: quoteCost(route.context, 'chat', { inputBytes, maxTokens: req.maxTokens }), pricing: route.context });
+        await reserve(tx, { callId: op!.id, payerId: owner.userId, projectId: owner.projectId, skill: owner.skill, kind: 'chat',
+          origin: owner.origin, originRef: owner.originRef, quote: quoteCost(route.context, 'chat', { inputBytes, maxTokens: req.maxTokens }), context: route.context });
         return op!.id;
       });
     } catch (e) { this.rethrow(e); }
@@ -65,11 +60,11 @@ export class QuotaService {
       return service.beginChat(route, req, owner);
     };
     const track = async (id: string, usage?: TokenUsage) => {
-      const cost = chatActual(route.context, usage);
+      const cost = chatCost(route.context, usage);
       await db.transaction(async tx => {
         await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)).for('update');
         if (cost === null) await markReservation(tx, id, 'needs_reconciliation', '渠道已返回但缺少 token 用量,费用待核对');
-        else await settle(tx, id, cost, usage);
+        else await settle(tx, id, cost.milli, cost);
         await tx.update(cGenerationExecutions).set({ status: cost === null ? 'needs_reconciliation' : 'succeeded', leaseExpiresAt: null, updatedAt: new Date() }).where(eq(cGenerationExecutions.id, id));
       });
     };

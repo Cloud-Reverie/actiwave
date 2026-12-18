@@ -35,6 +35,11 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/llm/skills/shot.beat.videoprompt",
     "/admin/llm/skills",
     "/admin/llm/usage",
+    "/admin/llm/usage/report",
+    "/admin/llm/usage/ledger",
+    "/admin/llm/usage/pending",
+    "/admin/llm/usage/bills",
+    "/admin/llm/usage/fuse",
     "/admin/monitor",
   ];
   for (const width of [320, 1440]) {

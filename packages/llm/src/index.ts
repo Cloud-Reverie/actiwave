@@ -34,6 +34,7 @@ export { AICloudChatProvider, aicloudChatBase, type AICloudChatConfig } from "./
 export { MockProvider, type MockOptions } from "./mock";
 export { AnthropicProvider, AnthropicRefusalError, ANTHROPIC_DEFAULT_MODEL, type AnthropicConfig } from "./anthropic";
 export { encryptSecret, decryptSecret, maskSecret, deriveAesKey } from "./crypto";
+export { channelBillApi, fetchAicloudBills, yuanToMicro, type ChannelBillLine } from "./bills";
 
 /** 能建 chat provider 的渠道类型(和下面的工厂一一对应) */
 export const CHAT_PROVIDER_TYPES = ["minimax", "anthropic", "aicloud", "mock"] as const;

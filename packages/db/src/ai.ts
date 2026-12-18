@@ -3,11 +3,11 @@
  * 取用模型时的可用性判断、技能的模型顺序与换下一个。只在 Node 进程里用(版本算法依赖 node:crypto)。
  */
 import { createHash } from 'node:crypto';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { ActiwaveDb } from './client';
 import type { JobTransaction } from './jobs';
 import { normalizePriceTable, type PriceTable } from './price';
-import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, type CAiChannelRow, type CAiModelRow, type CAiSkillSettingsRow } from './schema';
+import { cAiChannelBills, cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, type CAiChannelRow, type CAiModelRow, type CAiSkillSettingsRow } from './schema';
 import { skillLabel, skillOf } from './skills';
 
 /** 价目版本:规整后内容的 sha256(十六进制)。同样的价目永远同一个版本 */
@@ -171,4 +171,47 @@ export function namedModelProblem(model: CAiModelRow, plans: SkillPlan[]): strin
   const choice = picker.settings?.creatorChoice ?? true;
   if (listed && (isDefault || (model.scope === 'creator' && choice))) return null;
   return `模型「${model.name}」不能用于「${skillLabel(own.skill)}」,请换一个模型`;
+}
+
+// ---------- 渠道账单(ADR-084) ----------
+
+/** 一行渠道账单(渠道币种微元) */
+export interface BillLine { day: string; model: string; requests: number; usage: Record<string, unknown>; originalMicro: number; settledMicro: number }
+export interface BillReader {
+  /** 这个渠道有没有账单接口 */
+  supports(channel: CAiChannelRow): boolean;
+  /** 读一段日期(含首尾,渠道的日界)的按日账单 */
+  read(channel: CAiChannelRow, from: string, to: string): Promise<BillLine[]>;
+}
+
+/** 北京时间的日期(AICloud 账单按北京时间分日) */
+export const beijingDay = (at: Date) => new Date(at.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+
+/**
+ * 读有账单接口的渠道的账单(本月和上月,北京时间),整段替换进 c_ai_channel_bills,记下读取时间或错误。
+ * onlyStale:只读超过这么久没读过的(agent 每小时看一次,12 小时读一回)。读取失败只记在渠道上,不影响别的渠道。
+ */
+export async function refreshChannelBills(db: ActiwaveDb, reader: BillReader, opts: { now?: Date; onlyStaleMs?: number } = {}) {
+  const now = opts.now ?? new Date();
+  const today = beijingDay(now);
+  const from = `${new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10)}`;
+  const channels = (await db.select().from(cAiChannels).orderBy(asc(cAiChannels.name))).filter((c) => reader.supports(c)
+    && (!opts.onlyStaleMs || !c.billReadAt || now.getTime() - c.billReadAt.getTime() >= opts.onlyStaleMs));
+  const results: Array<{ channel: CAiChannelRow; rows: number; error: string | null }> = [];
+  for (const channel of channels) {
+    try {
+      const lines = await reader.read(channel, from, today);
+      await db.transaction(async (tx) => {
+        await tx.delete(cAiChannelBills).where(and(eq(cAiChannelBills.channelId, channel.id), gte(cAiChannelBills.day, from), lte(cAiChannelBills.day, today)));
+        if (lines.length) await tx.insert(cAiChannelBills).values(lines.map((l) => ({ channelId: channel.id, ...l, fetchedAt: now })));
+        await tx.update(cAiChannels).set({ billReadAt: now, billError: null }).where(eq(cAiChannels.id, channel.id));
+      });
+      results.push({ channel, rows: lines.length, error: null });
+    } catch (err) {
+      const error = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+      await db.update(cAiChannels).set({ billError: error }).where(eq(cAiChannels.id, channel.id));
+      results.push({ channel, rows: 0, error });
+    }
+  }
+  return results;
 }

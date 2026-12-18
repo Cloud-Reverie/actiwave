@@ -1,5 +1,5 @@
 /**
- * AI 管理面契约:渠道与模型 /api/admin/ai/*(ADR-082)、技能 /api/admin/ai/skills(ADR-083)、用量与限额 /api/admin/llm/*
+ * AI 管理面契约:渠道与模型 /api/admin/ai/*(ADR-082)、技能 /api/admin/ai/skills(ADR-083)、限额 /api/admin/llm/*(用量与对账在 usage.ts)
  * + 创作端 skill 执行 /api/creator/projects/{id}/ai*。
  * 密钥只写不读:任何响应只有 apiKeyMasked。
  */
@@ -153,18 +153,6 @@ export const AiModelCopySchema = z
   .strict();
 export type AiModelCopyInput = z.infer<typeof AiModelCopySchema>;
 
-export const LlmUsageItemSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid().nullable(),
-  projectId: z.string().uuid().nullable(),
-  skill: z.string(),
-  model: z.string(),
-  promptTokens: z.number().int(),
-  completionTokens: z.number().int(),
-  costMilli: z.number().int(),
-  createdAt: z.string(),
-});
-export type LlmUsageItem = z.infer<typeof LlmUsageItemSchema>;
 
 /** 提示词字段(技能详情页的编辑器;生效视图 = 代码默认与后台覆盖逐字段合并) */
 export const AiSkillPromptSchema = z.object({
@@ -442,15 +430,6 @@ export const llmEndpoints = [
     response: z.object({ ok: z.boolean() }),
     successStatus: 200,
     extraErrors: { 400: "模型不存在、模态不对、默认模型不在顺序里或已下线", 404: "未知技能(清单由代码决定)" },
-  }),
-  defineEndpoint({
-    method: "GET",
-    path: "/api/admin/llm/usage",
-    summary: "LLM 用量流水(新→旧,截断 100)",
-    tag: adminTag,
-    auth: true,
-    response: z.object({ items: z.array(LlmUsageItemSchema) }),
-    successStatus: 200,
   }),
   defineEndpoint({
     method: "GET",

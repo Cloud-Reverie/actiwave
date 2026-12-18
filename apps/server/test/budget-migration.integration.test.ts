@@ -36,14 +36,20 @@ it('W2 升级账本:已知费用只计一次,旧默认0保持未知,显式0价�
     // 存量库升级到当前版本:SQL 迁移之后接着跑内容迁移并开放(ADR-079),可重跑
     for (let i = 0; i < 2; i++) await runContentMigrations(pg, { open: true });
     expect(await contentGate(pg)).toEqual({ state: 'open' });
-    const rows = await pg`select status,actual_milli,held_milli from c_budget_reservations`;
+    // 第三期(ADR-084)把预占和流水合成账本:每次调用一行,旧表删掉
+    const rows = await pg`select status, cost_milli, estimated_milli, call_id from c_ai_ledger`;
     expect(rows).toHaveLength(3); expect(rows.filter(r => r.status === 'settled')).toHaveLength(2);
-    expect(rows.find(r => r.status === 'needs_reconciliation')).toMatchObject({ actual_milli: null, held_milli: null });
+    expect(rows.every(r => r.call_id !== null)).toBe(true);
+    expect(rows.find(r => r.status === 'needs_reconciliation')).toMatchObject({ cost_milli: null, estimated_milli: null });
+    await pg`insert into c_llm_budgets (id, scope, period, limit_milli) values (${randomUUID()}, 'platform', 'daily', 50000)`;
     const appDb = createDb(target.toString(), 1);
-    try { const snapshot = await appDb.transaction(tx => budgetSnapshot(tx)); expect(snapshot.inflightUnknownCount).toBe(1); }
-    finally { await appDb.$client.end(); }
-    expect((await pg`select spent_milli from c_budget_windows where scope='platform' and scope_key='' and period='daily'`)[0]!.spent_milli).toBe('100');
-    expect(await pg`select id from c_llm_usage`).toHaveLength(3);
+    try {
+      const snapshot = await appDb.transaction(tx => budgetSnapshot(tx)); expect(snapshot.inflightUnknownCount).toBe(1);
+      expect(snapshot.items.find(i => i.scope === 'platform' && i.period === 'daily')?.spentMilli).toBe(100);
+    } finally { await appDb.$client.end(); }
+    for (const table of ['c_llm_usage', 'c_budget_reservations', 'c_budget_windows', 'c_budget_adjustments']) {
+      expect((await pg`select to_regclass(${`public.${table}`}) is null as gone`)[0]!.gone).toBe(true);
+    }
   } finally {
     await pg?.end(); if (created) await admin`DROP DATABASE ${admin(name)} WITH (FORCE)`; await admin.end(); await rm(folder, { recursive: true, force: true });
   }

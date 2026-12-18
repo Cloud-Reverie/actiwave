@@ -2,9 +2,9 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { registerBlob, bindAssetFile } from './files';
-import { BudgetError, generationActual, markReservation, reserveGeneration, settle, type GenerationKind } from './budget';
+import { BudgetError, generationCost, markReservation, recordCost, reserveGeneration, settle, type GenerationKind } from './budget';
 import type { ActiwaveDb } from './client';
-import { cAssets, cExportJobs, cGenerationExecutions, cBudgetReservations } from './schema';
+import { cAiLedger, cAssets, cExportJobs, cGenerationExecutions } from './schema';
 
 export type JobTransaction = Parameters<Parameters<ActiwaveDb['transaction']>[0]>[0];
 export type GenerationExecution = typeof cGenerationExecutions.$inferSelect;
@@ -133,8 +133,11 @@ export async function syncGenerationAsset(tx: JobTransaction, assetId: string): 
 /** 结果与资产投影共用事务,所有路径遵循 asset→execution 的锁顺序。 */
 export async function updateExecution(db: ActiwaveDb, id: string, token: string,
   fields: Partial<typeof cGenerationExecutions.$inferInsert>,
-  /** notSubmitted:渠道明确拒绝了提交(确定未受理),从 calling 转失败时释放预占而不是进人工核对(ADR-078) */
-  opts: { notSubmitted?: boolean } = {}): Promise<GenerationExecution | null> {
+  /**
+   * notSubmitted:渠道明确拒绝了提交(确定未受理),从 calling 转失败时释放预占而不是进人工核对(ADR-078)。
+   * undelivered:渠道已经成功、给了产物地址,平台重试用尽仍没取回(ADR-084):成本照记,不向创作者收。
+   */
+  opts: { notSubmitted?: boolean; undelivered?: boolean } = {}): Promise<GenerationExecution | null> {
   return db.transaction(async tx => {
     const [run] = await tx.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id));
     if (!run) return null;
@@ -144,11 +147,21 @@ export async function updateExecution(db: ActiwaveDb, id: string, token: string,
         inArray(cGenerationExecutions.status, ['running', 'calling', 'submitted', 'materializing']),
         sql`${cGenerationExecutions.leaseExpiresAt} > now()`)).returning();
     const kind: GenerationKind = asset?.kind === 'video' || asset?.kind === 'audio' ? asset.kind : 'image';
-    if (updated?.result?.url && updated.context) {
+    // 语音的产物地址在终态提交时清空(整段音频已落盘),所以成功的终态也算出了结果
+    if (updated?.result && (updated.result.url || updated.status === 'succeeded') && updated.context) {
+      // 渠道已经出结果:先记上实际成本,产物存好才结算(只在创作者拿到结果时扣);取不回来按未交付
       await reserveGeneration(tx, updated, kind);
-      const [reservation] = await tx.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, updated.id));
-      if (reservation?.pricing && reservation.heldMilli !== null) {
-        try { await settle(tx, updated.id, generationActual(reservation.pricing, kind, updated.input)); }
+      const [entry] = await tx.select({ estimatedMilli: cAiLedger.estimatedMilli }).from(cAiLedger).where(eq(cAiLedger.callId, updated.id));
+      if (entry && entry.estimatedMilli !== null) {
+        try {
+          const cost = generationCost(updated.context, kind, updated.input);
+          if (updated.status === 'succeeded') await settle(tx, updated.id, cost.milli, cost);
+          else {
+            await recordCost(tx, updated.id, cost.milli, cost);
+            if (updated.status === 'failed' && opts.undelivered) await markReservation(tx, updated.id, 'undelivered', updated.error ?? '渠道已出结果，平台未能取回产物');
+            else if (updated.status === 'failed' || updated.status === 'needs_reconciliation') await markReservation(tx, updated.id, 'needs_reconciliation', updated.error ?? '产物和费用待核对');
+          }
+        }
         catch (error) { if (!(error instanceof BudgetError)) throw error; await markReservation(tx, updated.id, 'needs_reconciliation', error.message); }
       }
       else await markReservation(tx, updated.id, 'needs_reconciliation', '旧调用价格缺失,产物可取回但费用需人工核对');

@@ -25,6 +25,7 @@ export * from "./user";
 export * from "./client-app";
 
 export * from "./budget";
+export * from "./usage";
 
 export * from "./files";
 export * from "./drafts";

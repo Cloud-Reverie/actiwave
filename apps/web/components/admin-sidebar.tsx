@@ -46,7 +46,7 @@ const ICONS = {
       <path d="M5 9h3.2a2 2 0 1 1 3.6 0H15v3.2a2 2 0 1 1 0 3.6V19H5Z" />
     </svg>
   ),
-  // 用量流水:柱状图
+  // 用量与对账:柱状图
   usage: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4 20h16" />
@@ -76,7 +76,7 @@ export function AdminSidebar() {
         { label: "渠道", short: "渠道", href: "/admin/llm/channels", matchPrefix: "/admin/llm/channels", live: true, icon: ICONS.channels },
         { label: "模型", short: "模型", href: "/admin/llm/models", matchPrefix: "/admin/llm/models", live: true, icon: ICONS.llm },
         { label: "技能", short: "技能", href: "/admin/llm/skills", matchPrefix: "/admin/llm/skills", live: true, icon: ICONS.skills },
-        { label: "用量流水", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.usage },
+        { label: "用量与对账", short: "用量", href: "/admin/llm/usage", matchPrefix: "/admin/llm/usage", live: true, icon: ICONS.usage },
         { label: "服务监控", short: "监控", href: "/admin/monitor", matchPrefix: "/admin/monitor", live: true, icon: ICONS.monitor },
         { label: "举报处理", short: "举报", href: "/admin/reports", matchPrefix: "/admin/reports", live: true, icon: ICONS.review },
         { label: "运营工具", short: "运营", matchPrefix: "/admin/ops", live: false, icon: ICONS.ops },

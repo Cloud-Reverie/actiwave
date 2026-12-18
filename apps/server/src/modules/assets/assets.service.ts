@@ -50,6 +50,7 @@ import { Public } from "../../common/decorators/public.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { LlmService } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
+import { UsageService } from "../llm/usage.service";
 import { IMAGESET_SKILL_OF_TYPE, SKILLS, renderTemplate, tidyPrompt } from "../llm/skills";
 import { imageStorageKey, imageUsable } from "./usable-image";
 
@@ -159,6 +160,7 @@ export class AssetsService implements OnModuleInit {
   constructor(
     private readonly llm: LlmService,
     private readonly quota: QuotaService,
+    private readonly usage: UsageService,
   ) {}
 
   /**
@@ -913,6 +915,9 @@ export class AssetsService implements OnModuleInit {
       const eta = await this.queueEstimates();
       for (const t of assetTasks) t.queue = eta.get(t.id) ?? null;
     }
+    // 每行的花费(ADR-084):按资产汇总它在账本里的调用
+    const spend = await this.usage.taskSpend(assetTasks.map((t) => t.id));
+    for (const t of assetTasks) t.spend = spend.get(t.id) ?? null;
 
     // ---- 导出构建任务(c_export_jobs,归属=项目 owner;倒序 20 条) ----
     const exportRows = await db
