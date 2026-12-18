@@ -180,7 +180,7 @@ drill.sh report; drill.sh status
 2. 确认服务器上这两条命令是重装过的那份，并且上线前最后一次部署是一次成功的平常 Deploy（`actiwave-deploy-images status` 里「正在运行的这一版」是它的提交号）。
 3. 确认部署前备份的开关开着（`/opt/actiwave/backup.env` 里 `BACKUP_ENABLED=1`）。上线这次的备份类型是 `launch`，不参加轮换，确认新版本稳定后手动删（`/opt/actiwave/backups/snapshots/` 下 kind 为 launch 的那份）。
 4. 避开每天 03:30 的备份和 04:15 的临时文件清理；看一眼在途的生成（运维手册里的查询，P-87），等它们跑完。脚本也会等（停服之前、停掉 server 之后各等一次，到上限还没完就不停服或把 server 启动回来）。
-5. 在 Actions 里运行 Deploy。
+5. 在 Actions 里运行 Deploy。照 2026-12-18 的演练，服务器上整次约 65 秒，其中网站不可用 25～27 秒（停服之前约 35 秒服务照常）。
 6. 作业结束之后，**不管显示成功、失败还是取消**，都登录服务器跑 `actiwave-launch status`，看到「已开放,三个服务都在接活」才算上线完成。
 
 ### 上线时发生什么
