@@ -5,6 +5,7 @@
  * - 先把攒下的改动发完,带着服务端确认过的版本号去请求;版本对不上(别处刚改过)就拉最新内容再试一次。
  * - 服务端说要确认的,一次问一个(首尾帧和参考图用哪边、用不上的图带不带、一张图都不带要不要直接生成),
  *   回答攒起来再请求;「用哪边」记在这一拍上(画布板 prefer),是一次改动,不是这次请求的回答。
+ * - 带上创作者手动选的扣费额度池(ADR-085,lib/pool-choice;不选 = 自动)。
  * - 受理后刷新首帧墙(视频状态)或这一镜的各轮候选。
  */
 import { useCallback, useRef, useState } from "react";
@@ -12,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@actiwave/api/client";
 import { creatorProjectsQueryRoot } from "@actiwave/api/react";
 import type { BoardGenerateResult, GenAnswers, GenQuestion } from "@actiwave/api";
+import { usePoolChoice } from "@/lib/pool-choice";
 
 export type GenTarget = { kind: "beat"; beatId: string } | { kind: "node"; nodeId: string };
 
@@ -41,17 +43,18 @@ export function useBoardGenerate({
 }) {
   const qc = useQueryClient();
   const [ask, setAsk] = useState<GenAsk | null>(null);
+  const [poolTypeId] = usePoolChoice();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const busyRef = useRef(new Set<string>());
 
   const request = useCallback(
     (target: GenTarget, revision: number, answers: GenAnswers): Promise<BoardGenerateResult> => {
-      const input = { revision, ...(Object.keys(answers).length > 0 ? { answers } : {}) };
+      const input = { revision, ...(Object.keys(answers).length > 0 ? { answers } : {}), ...(poolTypeId ? { poolTypeId } : {}) };
       return target.kind === "beat"
         ? api.creatorBeatVideo(projectId, shotId, target.beatId, input)
         : api.creatorNodeImage(projectId, shotId, target.nodeId, input);
     },
-    [projectId, shotId],
+    [projectId, shotId, poolTypeId],
   );
 
   const run = useCallback(

@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infra/db/client";
 import { casbinRule, roles, userRoles, users, type NewUserRow, type UserRow } from "@actiwave/db";
+import { joinNewUserPlan } from "@actiwave/db/credits";
 
 export interface UserWithRoleKeys {
   user: UserRow;
@@ -54,6 +55,8 @@ export class UsersRepository {
       await tx.insert(userRoles).values(
         roleKeys.map((k) => ({ userId: row.id, roleId: byKey.get(k)! })),
       );
+      // 开通创作者 = 加入新用户默认套餐(ADR-085)
+      if (roleKeys.includes("creator")) await joinNewUserPlan(tx, row.id, { how: "管理员建号时授予创作者" });
       return { user: row, roleKeys };
     });
   }
@@ -69,10 +72,13 @@ export class UsersRepository {
       if (!role) {
         throw new Error(`角色不存在: ${roleKey}(请先跑 pnpm db:seed)`);
       }
-      await tx
+      const granted = await tx
         .insert(userRoles)
         .values({ userId, roleId: role.id })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ userId: userRoles.userId });
+      // 开通创作者 = 加入新用户默认套餐(ADR-085);已经是创作者的不动
+      if (roleKey === "creator" && granted.length) await joinNewUserPlan(tx, userId, { actorId: userId, how: "用邀请码开通创作者" });
       const rows = await tx
         .select({ key: roles.key })
         .from(userRoles)
@@ -122,12 +128,16 @@ export class UsersRepository {
       if (missing.length > 0) {
         throw new Error(`角色不存在: ${missing.join(", ")}(请先跑 pnpm db:seed)`);
       }
+      const wasCreator = (await tx.select({ id: userRoles.roleId }).from(userRoles)
+        .where(eq(userRoles.userId, userId))).some((r) => r.id === byKey.get("creator"));
       await tx.delete(userRoles).where(eq(userRoles.userId, userId));
       if (roleKeys.length > 0) {
         await tx
           .insert(userRoles)
           .values(roleKeys.map((k) => ({ userId, roleId: byKey.get(k)! })));
       }
+      // 管理员授予创作者 = 加入新用户默认套餐(ADR-085);拿掉创作者时套餐留着(没有角色也调不了生成)
+      if (!wasCreator && roleKeys.includes("creator")) await joinNewUserPlan(tx, userId, { how: "管理员授予创作者" });
       return [...roleKeys];
     });
   }

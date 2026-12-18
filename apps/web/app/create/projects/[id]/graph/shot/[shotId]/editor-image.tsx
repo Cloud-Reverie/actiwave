@@ -8,7 +8,7 @@
  * - 文件 · 880:主体是大图;详情是来源、尺寸、大小(只读);主操作「替换文件」(从素材库换)。
  */
 import { useEffect, useMemo, useState } from "react";
-import { autoRefOf, formatYuan, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
+import { autoRefOf, formatPts, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
 import { useCreatorImageModels } from "@actiwave/api/react";
 import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/dsl";
 import { Select } from "@/components/select";
@@ -156,7 +156,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
         <div className="shc-field">
           <div className="shc-seg" role="group" aria-label="图片模型">
             <button type="button" aria-pressed={!node.modelKey} onClick={() => setModel(undefined)}>
-              {defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatYuan(defaultModel.perImageMilli)}` : "默认"}
+              {defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatPts(defaultModel.perImageMpt)}` : "默认"}
             </button>
             {(imageModels ?? [])
               .filter((m) => !m.isDefault && (!m.offline || node.modelKey === m.key))
@@ -167,7 +167,7 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
                   </button>
                 ) : (
                   <button key={m.key} type="button" aria-pressed={node.modelKey === m.key} onClick={() => setModel(m.key)}>
-                    {m.label} · 每张 {formatYuan(m.perImageMilli)}
+                    {m.label} · 每张 {formatPts(m.perImageMpt)}
                   </button>
                 ),
               )}

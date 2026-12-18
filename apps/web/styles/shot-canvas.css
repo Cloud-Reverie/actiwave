@@ -2139,3 +2139,18 @@ a.isl-btn {
   gap: 8px;
   min-width: 200px;
 }
+
+/* 本拍生成设置 · 扣费额度池(ADR-085) */
+.pool-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pool-picker-warn {
+  font-size: 12px;
+  color: var(--warning);
+}
+.pool-picker-link {
+  align-self: flex-end;
+  font-size: 12px;
+}

@@ -10,6 +10,7 @@ import type { StorylineBackdrop } from "@actiwave/dsl";
 import { api } from "./client";
 import type {
   UsageReportQuery, LedgerQuery, ReconcileInput, ChannelMonthInput, MyUsageQuery,
+  PlanDetailQuery, PlanSave, PoolTypeInput, Initiator, GiftInput, CompensationInput, UserPlanInput, NewUserInput, PriceSettings, FuseInput,
   AdminCreateUserInput,
   AdminUpdateUserInput,
   BecomeCreatorInput,
@@ -701,6 +702,15 @@ export function useAdminAiModels() {
     refetchOnWindowFocus: false,
   });
 }
+/** 模型的售价版本(ADR-085) */
+export function useAdminAiModelPrices(key: string | null) {
+  return useQuery({
+    queryKey: [...llmQueryRoot, "model-prices", key],
+    queryFn: () => api.adminAiModelPrices(key!),
+    enabled: !!key,
+    refetchOnWindowFocus: false,
+  });
+}
 /** 技能(ADR-083):模型的可用状态会变,30 秒刷一次 */
 export function useAdminAiSkills() {
   return useQuery({
@@ -711,14 +721,6 @@ export function useAdminAiSkills() {
   });
 }
 
-/** 配额面板(ADR-041 成本闸门) */
-export function useAdminLlmBudgets() {
-  return useQuery({
-    queryKey: [...llmQueryRoot, "budgets"],
-    queryFn: () => api.adminLlmBudgets(),
-    refetchOnWindowFocus: false,
-  });
-}
 
 // ---------- 服务监控(ADR-036):1 分钟自动刷新,后台标签页也刷 ----------
 
@@ -781,7 +783,42 @@ export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator'
 /** 写提示词可选的文本模型(第 2B 期) */
 export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
-export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
+/** 我的点数(顶栏胶囊、「我的额度」、生成前选额度池;ADR-085) */
+export function useCreatorCredits() { return useQuery({ queryKey: ['creator', 'credits'], queryFn: () => api.creatorCredits(), refetchInterval: 30_000 }); }
+
+// ---------- 套餐与额度池(ADR-085) ----------
+const creditsQueryRoot = ['admin', 'credits'] as const;
+function useCreditsMutation<V, R>(fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => { void qc.invalidateQueries({ queryKey: [...creditsQueryRoot] }); void qc.invalidateQueries({ queryKey: [...llmQueryRoot] }); } });
+}
+export function useAdminPlans() { return useQuery({ queryKey: [...creditsQueryRoot, 'plans'], queryFn: () => api.adminPlans(), refetchOnWindowFocus: false }); }
+export function useAdminPlan(id: string, q: PlanDetailQuery = {}) {
+  return useQuery({ queryKey: [...creditsQueryRoot, 'plan', id, q], queryFn: () => api.adminPlan(id, q), placeholderData: keepPreviousData, refetchOnWindowFocus: false });
+}
+export function useAdminCreatePlan() { return useCreditsMutation((v: PlanSave) => api.adminCreatePlan(v)); }
+export function useAdminSavePlan() { return useCreditsMutation((v: { id: string; input: PlanSave }) => api.adminSavePlan(v.id, v.input)); }
+export function useAdminArchivePlan() { return useCreditsMutation((v: { id: string; restore?: boolean }) => api.adminArchivePlan(v.id, v.restore)); }
+export function useAdminPoolTypes() { return useQuery({ queryKey: [...creditsQueryRoot, 'pool-types'], queryFn: () => api.adminPoolTypes(), refetchOnWindowFocus: false }); }
+export function useAdminSavePoolType() {
+  return useCreditsMutation((v: { id?: string; input: PoolTypeInput }) => v.id ? api.adminUpdatePoolType(v.id, v.input).then(() => ({ id: v.id! })) : api.adminCreatePoolType(v.input));
+}
+export function useAdminArchivePoolType() { return useCreditsMutation((v: { id: string; restore?: boolean }) => api.adminArchivePoolType(v.id, v.restore)); }
+export function useAdminSetPickOrder() { return useCreditsMutation((v: { initiator: Initiator; poolTypeIds: string[] }) => api.adminSetPickOrder(v.initiator, { poolTypeIds: v.poolTypeIds })); }
+export function useAdminGifts() { return useQuery({ queryKey: [...creditsQueryRoot, 'gifts'], queryFn: () => api.adminGifts(), refetchOnWindowFocus: false }); }
+export function useAdminSendGift() { return useCreditsMutation((v: GiftInput) => api.adminSendGift(v)); }
+export function useAdminRevokeGift() { return useCreditsMutation((v: { changeId: string; reason: string }) => api.adminRevokeGift(v.changeId, v.reason)); }
+export function useAdminUserCredits(id: string | null) {
+  return useQuery({ queryKey: [...creditsQueryRoot, 'user', id], queryFn: () => api.adminUserCredits(id!), enabled: !!id, refetchOnWindowFocus: false });
+}
+export function useAdminCompensate() { return useCreditsMutation((v: { userId: string; input: CompensationInput }) => api.adminCompensate(v.userId, v.input)); }
+export function useAdminSetUserPlan() { return useCreditsMutation((v: UserPlanInput) => api.adminSetUserPlan(v)); }
+export function useAdminNewUser() { return useQuery({ queryKey: [...creditsQueryRoot, 'new-user'], queryFn: () => api.adminNewUser(), refetchOnWindowFocus: false }); }
+export function useAdminSetNewUser() { return useCreditsMutation((v: NewUserInput) => api.adminSetNewUser(v)); }
+export function useAdminPriceSettings() { return useQuery({ queryKey: [...creditsQueryRoot, 'price-settings'], queryFn: () => api.adminPriceSettings(), refetchOnWindowFocus: false }); }
+export function useAdminSetPriceSettings() { return useCreditsMutation((v: PriceSettings) => api.adminSetPriceSettings(v)); }
+export function useAdminFuse() { return useQuery({ queryKey: [...creditsQueryRoot, 'fuse'], queryFn: () => api.adminFuse(), refetchInterval: 30_000, refetchOnWindowFocus: false }); }
+export function useAdminSetFuse() { return useCreditsMutation((v: FuseInput) => api.adminSetFuse(v)); }
 
 // ---------- 用量与对账(ADR-084) ----------
 const usageQueryRoot = ['admin', 'usage'] as const;
@@ -794,6 +831,10 @@ export function useAdminReconcile() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (v: { callId: string; input: ReconcileInput }) => api.adminReconcile(v.callId, v.input),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot] }) });
+}
+/** 模型编辑页「对照渠道账单」:点了才读 */
+export function useAdminModelBill(key: string | null, month: string) {
+  return useQuery({ queryKey: [...usageQueryRoot, 'model-bill', key, month], queryFn: () => api.adminModelBill(key!, month), enabled: !!key, refetchOnWindowFocus: false });
 }
 export function useAdminChannelBills(month: string) { return useQuery({ queryKey: [...usageQueryRoot, 'bills', month], queryFn: () => api.adminChannelBills(month), refetchOnWindowFocus: false }); }
 export function useAdminSetChannelMonth() {

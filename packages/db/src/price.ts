@@ -236,18 +236,65 @@ export const CURRENCIES = ['CNY', 'USD'] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
 /**
- * 美元折人民币的汇率(第一期的固定值)。第四期起改由 c_ai_control 的「美元汇率」决定,
- * 现在所有渠道都是人民币结算,这个值只在新建美元渠道时用到。
+ * 美元折人民币汇率的默认值(千分比:7000 = 1 美元折 7 元)。第四期起平台的汇率在 c_ai_control(后台「售价设置」),
+ * 受理时冻结在调用上(GenerationContext.usdRatePermille);这里只是没冻结时(旧调用)的兜底。
  */
-export const USD_CNY_RATE = 7;
+export const DEFAULT_USD_RATE_PERMILLE = 7000;
 
 /** 成本(渠道币种的微元)折成预算用的人民币毫元,向上取整 */
-export function costToCnyMilli(micro: number, currency: Currency): number {
-  const cny = currency === 'USD' ? micro * USD_CNY_RATE : micro;
+export function costToCnyMilli(micro: number, currency: Currency, usdRatePermille = DEFAULT_USD_RATE_PERMILLE): number {
+  const cny = currency === 'USD' ? (micro * usdRatePermille) / 1000 : micro;
   return Math.ceil(cny / 1000);
 }
 
 /** 人民币毫元折回渠道币种的微元(人工核对填的是人民币,对渠道账单时要按渠道币种比) */
-export function cnyMilliToMicro(milli: number, currency: Currency): number {
-  return currency === 'USD' ? Math.round((milli * 1000) / USD_CNY_RATE) : milli * 1000;
+export function cnyMilliToMicro(milli: number, currency: Currency, usdRatePermille = DEFAULT_USD_RATE_PERMILLE): number {
+  return currency === 'USD' ? Math.round((milli * 1000 * 1000) / usdRatePermille) : milli * 1000;
+}
+
+// ---------- 点数(ADR-085) ----------
+
+/**
+ * 1 点 = 0.01 美元。账里的点数存千分之一点(mpt),界面显示到一位小数。
+ * 售价价目和成本价目同形,单价是千分之一点;折扣、售价系数和汇率都用千分比(1000 = ×1.00)。
+ */
+export const MPT_PER_POINT = 1000;
+
+/**
+ * 按系数定的售价:成本单价(渠道币种的微元)× 系数,按汇率折成点数,每个单价向上取整到千分之一点。
+ * 人民币:mpt = 微元 × 系数‰ × 0.1 ÷ 汇率‰;美元:mpt = 微元 × 系数‰ ÷ 10000。
+ */
+export function saleFromCost(cost: PriceTable, currency: Currency, coefficientPermille: number, usdRatePermille: number): PriceTable {
+  const conv = (micro: number) => Math.ceil(currency === 'USD'
+    ? (micro * coefficientPermille) / 10_000
+    : (micro * coefficientPermille) / (10 * usdRatePermille));
+  return normalizePriceTable(cost.map((e) => (e.tiers
+    ? { unit: e.unit, tiers: Object.fromEntries(Object.entries(e.tiers).map(([k, v]) => [k, conv(v)])) }
+    : { unit: e.unit, price: conv(e.price ?? 0) })));
+}
+
+/** 人民币毫元按汇率折成千分之一点(系数 1,旧账和人工核对的兜底),向上取整 */
+export function cnyMilliToMpt(milli: number, usdRatePermille = DEFAULT_USD_RATE_PERMILLE): number {
+  return Math.ceil((milli * 100_000) / usdRatePermille);
+}
+
+/** 千分之一点折回人民币毫元(按汇率,系数 1):估「额度用满时的成本」用 */
+export function mptToCnyMilli(mpt: number, usdRatePermille = DEFAULT_USD_RATE_PERMILLE): number {
+  return Math.round((mpt * usdRatePermille) / 100_000);
+}
+
+/** 标价点数乘三个折扣(模型、额度池、套餐,千分比),乘完最后一次向上取整 */
+export function discounted(listMpt: number, ...permilles: number[]): number {
+  let v = listMpt;
+  for (const p of permilles) v = (v * p) / 1000;
+  return Math.ceil(v - 1e-9);
+}
+
+/** 千分之一点 → 「75.6 点」;不到 0.1 点写「不到 0.1 点」,0 写「0 点」 */
+export function formatPoints(mpt: number, unit = true): string {
+  const suffix = unit ? ' 点' : '';
+  if (mpt > 0 && mpt < 100) return `不到 0.1${suffix}`;
+  if (mpt < 0 && mpt > -100) return `-0.1${suffix}`;
+  const v = Math.round(mpt / 100) / 10;
+  return `${v.toLocaleString('en-US', { minimumFractionDigits: v % 1 === 0 && Math.abs(v) >= 100 ? 0 : 1, maximumFractionDigits: 1 })}${suffix}`;
 }

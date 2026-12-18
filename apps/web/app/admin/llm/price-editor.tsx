@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * 成本价编辑(ADR-082):按模型的模态给出能用的计价单位,视频按分辨率或时长分档。
- * 金额按渠道币种的元(美元)填写,最多六位小数,存成微元。没填的档不计价(受理时选到它会被拒绝)。
+ * 价目编辑:按模型的模态给出能用的计价单位,视频按分辨率或时长分档。没填的档不计价(受理时选到它会被拒绝)。
+ * 成本价(ADR-082)按渠道币种的元(美元)填写,最多六位小数,存成微元;
+ * 手填的售价(ADR-085)按点数填写,最多三位小数,存成千分之一点。
  */
 import {
   MODALITY_UNITS,
@@ -14,7 +15,13 @@ import {
 } from "@actiwave/api";
 import { Select } from "@/components/select";
 import { useState } from "react";
-import { CURRENCY_LABEL, formatMicro, parseMoney, unitLabel } from "./labels";
+import { CURRENCY_LABEL, formatMicro, formatMilli, parseMilli, parseMoney, unitLabel } from "./labels";
+
+/** cost = 成本价(渠道币种);sale = 手填售价(点数) */
+export type PriceKind = "cost" | "sale";
+const FORMAT: Record<PriceKind, (v: number) => string> = { cost: formatMicro, sale: formatMilli };
+const PARSE: Record<PriceKind, (t: string) => number | null> = { cost: parseMoney, sale: parseMilli };
+const DIGITS: Record<PriceKind, string> = { cost: "最多六位小数", sale: "最多三位小数" };
 
 /** 编辑中的一条:单价或若干档(金额是输入框里的文字) */
 interface DraftEntry {
@@ -46,7 +53,8 @@ function blankEntry(unit: PriceUnit, tierNames: { resolutions: string[]; duratio
   return { unit, single: !TIERED.has(unit), price: "", tiers: names.map((name) => ({ name, price: "" })) };
 }
 
-function draftOf(modality: PriceModality, table: PriceTable | null, tierNames: { resolutions: string[]; durations: number[] }): DraftEntry[] {
+function draftOf(modality: PriceModality, table: PriceTable | null, tierNames: { resolutions: string[]; durations: number[] }, kind: PriceKind): DraftEntry[] {
+  const fmt = FORMAT[kind];
   const units = SINGLE_CHOICE[modality]
     ? [table?.[0]?.unit ?? SINGLE_CHOICE[modality]![0]!]
     : MODALITY_UNITS[modality].allowed;
@@ -58,35 +66,36 @@ function draftOf(modality: PriceModality, table: PriceTable | null, tierNames: {
     return {
       unit,
       single: e.price !== undefined,
-      price: e.price !== undefined ? formatMicro(e.price) : "",
-      tiers: names.map((name) => ({ name, price: e.tiers?.[name] !== undefined ? formatMicro(e.tiers[name]!) : "" })),
+      price: e.price !== undefined ? fmt(e.price) : "",
+      tiers: names.map((name) => ({ name, price: e.tiers?.[name] !== undefined ? fmt(e.tiers[name]!) : "" })),
     };
   });
 }
 
 /** 编辑中的价目 → 价目表;写错的金额返回原因 */
-export function tableOf(modality: PriceModality, draft: DraftEntry[]): { table: PriceTable } | { error: string } {
+function tableOf(modality: PriceModality, draft: DraftEntry[], kind: PriceKind): { table: PriceTable } | { error: string } {
+  const parse = PARSE[kind];
   const table: PriceTable = [];
   for (const d of draft) {
     const label = unitLabel(d.unit);
     if (!d.single) {
       const tiers: Record<string, number> = {};
       for (const t of d.tiers) {
-        const v = parseMoney(t.price);
+        const v = parse(t.price);
         if (v === null) continue;
-        if (Number.isNaN(v)) return { error: `「${label}」${t.name} 档的金额写得不对(最多六位小数)` };
+        if (Number.isNaN(v)) return { error: `「${label}」${t.name} 档的${kind === "sale" ? "点数" : "金额"}写得不对(${DIGITS[kind]})` };
         tiers[t.name] = v;
       }
       if (Object.keys(tiers).length) table.push({ unit: d.unit, tiers });
     } else {
-      const v = parseMoney(d.price);
+      const v = parse(d.price);
       if (v === null) continue;
-      if (Number.isNaN(v)) return { error: `「${label}」的金额写得不对(最多六位小数)` };
+      if (Number.isNaN(v)) return { error: `「${label}」的${kind === "sale" ? "点数" : "金额"}写得不对(${DIGITS[kind]})` };
       table.push({ unit: d.unit, price: v });
     }
   }
   const problem = checkPriceTable(modality, table);
-  return problem ? { error: problem } : { table };
+  return problem ? { error: kind === "sale" ? `售价:${problem}` : problem } : { table };
 }
 
 export function PriceEditor({
@@ -95,23 +104,29 @@ export function PriceEditor({
   initial,
   tierNames,
   onChange,
+  kind = "cost",
 }: {
   modality: PriceModality;
+  /** 成本价的币种(售价按点数填,不用它) */
   currency: Currency;
+  kind?: PriceKind;
   /** 现有价目(新建时 null) */
   initial: PriceTable | null;
   /** 能力表里的分档(新建时为空,手动加档) */
   tierNames: { resolutions: string[]; durations: number[] };
   onChange: (result: { table: PriceTable } | { error: string }) => void;
 }) {
-  const [draft, setDraftState] = useState<DraftEntry[]>(() => draftOf(modality, initial, tierNames));
+  const [draft, setDraftState] = useState<DraftEntry[]>(() => draftOf(modality, initial, tierNames, kind));
   const [newTier, setNewTier] = useState("");
   const setDraft = (next: DraftEntry[]) => {
     setDraftState(next);
-    onChange(tableOf(modality, next));
+    onChange(tableOf(modality, next, kind));
   };
   const choices = SINGLE_CHOICE[modality];
-  const sign = currency === "USD" ? "$" : "¥";
+  const sign = kind === "sale" ? "" : currency === "USD" ? "$" : "¥";
+  const after = kind === "sale" ? "点" : "";
+  const priceName = kind === "sale" ? "售价" : "成本价";
+  const unitNote = kind === "sale" ? "点数" : CURRENCY_LABEL[currency];
 
   const addTier = (index: number, name: string) => {
     const n = name.trim();
@@ -137,12 +152,12 @@ export function PriceEditor({
         <div key={d.unit} className="ai-price-entry">
           {!d.single ? (
             <>
-              <span className="ai-field-label">{unitLabel(d.unit)}（{CURRENCY_LABEL[currency]}，按档填，没填的档不能用）</span>
+              <span className="ai-field-label">{unitLabel(d.unit)}（{unitNote}，按档填，没填的档不能用）</span>
               <table className="admin-table compact">
                 <thead>
                   <tr>
                     <th>{d.unit === "clip" ? "时长" : "分辨率"}</th>
-                    <th>成本价</th>
+                    <th>{priceName}</th>
                     <th />
                   </tr>
                 </thead>
@@ -155,13 +170,14 @@ export function PriceEditor({
                           {sign}
                           <input
                             inputMode="decimal"
-                            aria-label={`${t.name} 档成本价`}
+                            aria-label={`${t.name} 档${priceName}`}
                             value={t.price}
                             placeholder="未配置"
                             onChange={(e) =>
                               setDraft(draft.map((x, i) => (i === index ? { ...x, tiers: x.tiers.map((y, j) => (j === ti ? { ...y, price: e.target.value } : y)) } : x)))
                             }
                           />
+                          {after}
                         </span>
                       </td>
                       <td className="right">
@@ -216,10 +232,12 @@ export function PriceEditor({
                 {sign}
                 <input
                   inputMode="decimal"
+                  aria-label={`${unitLabel(d.unit)}${priceName}`}
                   value={d.price}
                   placeholder="未配置"
                   onChange={(e) => setDraft(draft.map((x, i) => (i === index ? { ...x, price: e.target.value } : x)))}
                 />
+                {after}
               </span>
               {TIERED.has(d.unit) && d.unit !== "clip" && (
                 <button type="button" className="link-btn" onClick={() => setDraft(draft.map((x, i) => (i === index ? { ...x, single: false } : x)))}>

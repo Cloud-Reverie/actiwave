@@ -372,6 +372,13 @@
       "when": 1797625469222,
       "tag": "0052_ai_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797628105060,
+      "tag": "0053_ai_points_pools",
+      "breakpoints": true
     }
   ]
 }

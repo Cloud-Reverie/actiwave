@@ -2,7 +2,8 @@
  * 渠道账单接口(ADR-084):后台「渠道对账」每天自动读一次。目前只有 AICloud 有(同一把 API 密钥、只读、不收费):
  * GET {网关根}/v1/billing/apikey/bills?start_date&end_date&granularity=day&page&page_size
  * 依据 2026-12-18 的真实返回:日期按北京时间;一行 = 一天一个上游模型;金额是人民币字符串(original_amount 原价、
- * settlement_amount 结算价);视频模型给 usage + usage_unit,文本模型给输入、输出与缓存 token;分页带 has_more。
+ * settlement_amount 结算价);视频模型给 usage + usage_unit(按档计价的另给 media_unit_price 和规格),文本模型给输入、输出与缓存 token
+ * 和分项单价 unit_prices(元 / 百万 token);分页带 has_more。
  * MiniMax 的账单接口要另一把能建删密钥的管理密钥,不放进服务端;其他渠道手填。
  */
 
@@ -49,6 +50,11 @@ interface AicloudBillRow {
   usage?: number;
   usage_unit?: string;
   operation_type?: string;
+  /** 文本模型的分项单价(元 / 百万 token,原价和折后价) */
+  unit_prices?: Record<string, { original?: string; discounted?: string }> | null;
+  /** 视频按档计价时的单价(元)和规格文字,如「/秒 2k」 */
+  media_unit_price?: { original?: string; discounted?: string } | null;
+  media_price_spec?: string;
   original_amount?: string;
   settlement_amount?: string;
 }
@@ -84,6 +90,7 @@ export async function fetchAicloudBills(opts: {
         usage: {
           inputTokens: r.input_tokens ?? 0, outputTokens: r.output_tokens ?? 0, inputDetails: r.input_tokens_details ?? null,
           usage: r.usage ?? 0, unit: r.usage_unit ?? "", operation: r.operation_type ?? "",
+          unitPrices: r.unit_prices ?? null, mediaUnitPrice: r.media_unit_price ?? null, mediaPriceSpec: r.media_price_spec ?? "",
         },
         originalMicro: yuanToMicro(r.original_amount ?? "0"),
         settledMicro: yuanToMicro(r.settlement_amount ?? "0"),

@@ -3,7 +3,7 @@
 /**
  * 管理端 · 技能(ADR-083):平台的每项 AI 功能对应一个技能。技能清单由代码定义,按类别分组;
  * 每个技能在详情页配置模型顺序、默认模型、创作者能否自选、参数和提示词。列表只展示默认模型。
- * 所在的额度池(第三期)、单次平均(第四期)之后加列。
+ * 「所在的额度池」和「单次平均」(最近 7 天的实际扣点均值)来自第四期(ADR-085),额度池在「套餐与额度池」页配置。
  */
 import { SKILL_CATEGORIES, SKILL_CATEGORY_LABEL, skillLabel, type AiSkillInfo, type SkillCategory } from "@actiwave/api";
 import { useAdminAiSkills } from "@actiwave/api/react";
@@ -11,6 +11,7 @@ import { ListShell } from "@/components/list-view";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { SkillAvgCell, SkillPoolsCell } from "./pools";
 
 type Filter = "all" | SkillCategory;
 
@@ -64,7 +65,11 @@ export default function AdminSkillsPage() {
           ))}
         </div>
       }
-      banner={<p className="admin-page-hint">平台的每项 AI 功能对应一个技能。技能清单由代码定义；所用模型、模型顺序和提示词在此配置。</p>}
+      banner={
+        <p className="admin-page-hint">
+          平台的每项 AI 功能对应一个技能。技能清单由代码定义；所用模型、模型顺序和提示词在此配置。所在的额度池在「套餐与额度池 · 额度池」页配置，此处仅展示。
+        </p>
+      }
       error={skills.error instanceof Error ? skills.error.message : null}
       loading={skills.isLoading}
       isEmpty={!groups.length}
@@ -73,7 +78,7 @@ export default function AdminSkillsPage() {
       below={
         groups.length ? (
           <p className="admin-page-hint ai-note">
-            每个技能优先使用默认模型，不可用时按模型顺序依次切换（完整顺序见技能详情）。受理时依次检查：模型未下线、渠道已启用且未冷却；调用时若渠道明确未受理请求（无法连接、429、5xx），同样切换，并按实际模型重新计价。图片、视频、配音只切换到支持本次参数的模型。创作者指定的模型不切换。
+            每个技能优先使用默认模型，不可用时按模型顺序依次切换（完整顺序见技能详情）。受理时依次检查：模型未下线、渠道已启用且未冷却、所选额度池允许、余额足够本次预估；调用时若渠道明确未受理请求（无法连接、429、5xx），同样切换，并按实际模型重新计价。图片、视频、配音只切换到支持本次参数的模型。创作者指定的模型不切换。所有技能均可使用常驻补偿池（排在最后）。「单次平均」取最近 7 天的实际均值。
           </p>
         ) : null
       }
@@ -89,6 +94,8 @@ export default function AdminSkillsPage() {
                 <th>技能</th>
                 <th>默认模型</th>
                 <th>创作者自选</th>
+                <th>所在的额度池</th>
+                <th>单次平均</th>
               </tr>
             </thead>
             <tbody>
@@ -108,6 +115,12 @@ export default function AdminSkillsPage() {
                   </td>
                   <td>
                     <CreatorChoiceCell skill={s} />
+                  </td>
+                  <td>
+                    <SkillPoolsCell skill={s} />
+                  </td>
+                  <td>
+                    <SkillAvgCell skill={s} />
                   </td>
                 </tr>
               ))}

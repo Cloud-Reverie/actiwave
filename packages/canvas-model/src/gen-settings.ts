@@ -3,12 +3,12 @@
  * 模型的顺序:拍上单独选的(画布板 beats[].gen)→ 作品生成默认 → 后台 video.beat 路由;分辨率:拍上选的 → 作品默认的档
  * (这个模型有才算)→ 模型的默认档。和服务端受理时(board-generate.ts)同一套顺序;页面的摘要、小层只是提前算给人看。
  * 时长 = 节拍时长按模型范围取整(和 @actiwave/generation 的 snapVideoDuration 同一个算法,服务端测试对齐两边);
- * 估价和额度预占用同一段代码(@actiwave/db/price)。
+ * 估价和预占点数用同一段代码(@actiwave/db/price):售价价目 × 用量得标价点数,再乘模型折扣(ADR-085;额度池、套餐的折扣挑池时再乘)。
  */
 import type { ShotDoc } from "./doc";
 import { beatBoardOf } from "./board-ops";
 import type { PlanVideoCaps } from "./gen-plan";
-import { costToCnyMilli, entryOf, estimateVideoTokens, priceAmount, unitRate, videoUsage, type Currency, type PriceTable } from "@actiwave/db/price";
+import { discounted, entryOf, estimateVideoTokens, formatPoints, priceAmount, unitRate, videoUsage, type PriceTable } from "@actiwave/db/price";
 
 /** 能力表里生成设置要看的几项(和 @actiwave/api 的 VideoModelCapabilities 同名同义) */
 export interface GenVideoCaps extends PlanVideoCaps {
@@ -18,10 +18,16 @@ export interface GenVideoCaps extends PlanVideoCaps {
   defaultResolution?: string;
 }
 
-/** 成本价(和 @actiwave/api 的 VideoModelOption.cost 同形;价目表见 @actiwave/db/price,单价是渠道币种的微元) */
-export interface GenModelCost {
+/** 售价(和 @actiwave/api 的 VideoModelOption.price 同形;价目表见 @actiwave/db/price,单价是千分之一点)和模型折扣(千分比) */
+export interface GenModelPrice {
   table: PriceTable;
-  currency: Currency;
+  discountPermille: number;
+}
+
+/** 估出来的点数(千分之一点):标价和乘了模型折扣的 */
+export interface PointsEstimate {
+  listMpt: number;
+  mpt: number;
 }
 
 /** 创作者能选的视频模型(GET /api/creator/video-models 的一项) */
@@ -34,7 +40,7 @@ export interface GenVideoModel {
   /** 已下线:作品里还有人选着它才列出来,不能再用来生成,选择器里显示成灰色「（已下线）」 */
   offline?: boolean;
   capabilities: GenVideoCaps;
-  cost: GenModelCost;
+  price: GenModelPrice;
 }
 
 /** 作品生成默认里和视频有关的两项 */
@@ -54,8 +60,8 @@ export interface BeatGenSettings {
   beatSec: number;
   /** 按模型范围取整后的生成时长 */
   durationSec: number;
-  /** 估价(千分之一元);算不出来(没配这一档的价)时为 undefined */
-  costMilli?: number;
+  /** 估出来的点数;算不出来(没配这一档的价)时为 undefined */
+  estimate?: PointsEstimate;
   /** 这一拍单独改过(画布板上有 gen) */
   overridden: boolean;
   /** 说明:选的分辨率这个模型没有,这次用了别的档 */
@@ -80,41 +86,43 @@ export function snapDurationSec(sec: number, caps: Pick<GenVideoCaps, "durations
 }
 
 /**
- * 一次视频生成大约多少钱(千分之一元),和受理时预占额度同一个算法(@actiwave/db/price 的 videoUsage、priceAmount):
+ * 一次视频生成大约多少点,和受理时预占同一个算法(@actiwave/db/price 的 videoUsage、priceAmount、discounted):
  * 按秒计价按这一档,按 token 计价按估算的用量,按条计价按时长那一档;没给档按最贵的一档。算不出来时返回 undefined。
  */
-export function estimateVideoMilli(cost: GenModelCost, durationSec: number, resolution: string | undefined): number | undefined {
+export function estimateVideoPoints(price: GenModelPrice, durationSec: number, resolution: string | undefined): PointsEstimate | undefined {
   try {
-    return costToCnyMilli(priceAmount(cost.table, videoUsage(cost.table, { durationSec, resolution })), cost.currency);
+    const listMpt = priceAmount(price.table, videoUsage(price.table, { durationSec, resolution }));
+    return { listMpt, mpt: discounted(listMpt, price.discountPermille) };
   } catch {
     return undefined;
   }
 }
 
-/** 每秒大约多少钱(千分之一元,分辨率小块上显示);按条计价的模型没有每秒价 */
-export function perSecondMilli(cost: GenModelCost, resolution: string): number | undefined {
-  const per = entryOf(cost.table, "second");
-  const mtok = entryOf(cost.table, "video_mtok");
+/** 每秒大约多少点(千分之一点,乘了模型折扣,分辨率小块上显示);按条计价的模型没有每秒价 */
+export function perSecondPoints(price: GenModelPrice, resolution: string): number | undefined {
+  const per = entryOf(price.table, "second");
+  const mtok = entryOf(price.table, "video_mtok");
   try {
-    if (per) return costToCnyMilli(unitRate(per, resolution), cost.currency);
+    if (per) return discounted(unitRate(per, resolution), price.discountPermille);
     if (!mtok) return undefined;
-    return costToCnyMilli((estimateVideoTokens(1, resolution) * unitRate(mtok, resolution)) / 1_000_000, cost.currency);
+    return discounted((estimateVideoTokens(1, resolution) * unitRate(mtok, resolution)) / 1_000_000, price.discountPermille);
   } catch {
     return undefined;
   }
 }
 
 /** 计价方式的一句说明 */
-export function pricingNote(cost: GenModelCost): string {
-  if (entryOf(cost.table, "video_mtok")) return "按用量计价，出片后按实际用量结算";
-  if (entryOf(cost.table, "second")) return "按秒计价";
-  return "按条计价";
+export function pricingNote(price: GenModelPrice): string {
+  const note = entryOf(price.table, "video_mtok") ? "按用量计价，出片后按实际用量结算" : entryOf(price.table, "second") ? "按秒计价" : "按条计价";
+  return price.discountPermille < 1000 ? `${note} · 优惠 ${(price.discountPermille / 100).toFixed(1).replace(/\.0$/, "")} 折` : note;
 }
 
-/** 千分之一元 → 「¥4.23」;不到一分钱写「不到 ¥0.01」 */
-export function formatYuan(milli: number): string {
-  if (milli > 0 && milli < 10) return "不到 ¥0.01";
-  return `¥${(milli / 1000).toFixed(2)}`;
+/** 千分之一点 → 「12.3 点」(和服务端、后台同一规则) */
+export const formatPts = (mpt: number) => formatPoints(mpt);
+
+/** 估价的文字:「约 75.6 点」,打了折带上标价「约 60.5 点（原价 75.6）」 */
+export function estimateText(e: PointsEstimate): string {
+  return e.listMpt > e.mpt ? `约 ${formatPoints(e.mpt)}（原价 ${formatPoints(e.listMpt, false)}）` : `约 ${formatPoints(e.mpt)}`;
 }
 
 /** 这个模型用哪一档:想要的档模型有就用它(按能力表的写法),否则模型的默认档;能力表不限档时原样给 */
@@ -137,7 +145,7 @@ export function workVideoModelOf(models: readonly GenVideoModel[], work: WorkVid
 const goneModel = (key: string): GenVideoModel => ({
   key, label: key, isDefault: false, offline: true,
   capabilities: { firstFrame: false, lastFrame: false, subjectRefs: 0, refsExcludeFrames: false, textOnly: false, maxPromptChars: 2000, durations: [], resolutions: [] },
-  cost: { table: [], currency: "CNY" },
+  price: { table: [], discountPermille: 1000 },
 });
 
 /**
@@ -177,7 +185,7 @@ export function beatGenSettings(doc: ShotDoc, beatId: string, models: readonly G
   }
   const beatSec = Math.round((beat?.durationMs ?? 0) / 100) / 10;
   const durationSec = model && !blocked ? snapDurationSec(beatSec, model.capabilities) : Math.max(1, Math.round(beatSec));
-  const costMilli = model && !blocked ? estimateVideoMilli(model.cost, durationSec, resolution) : undefined;
+  const estimate = model && !blocked ? estimateVideoPoints(model.price, durationSec, resolution) : undefined;
   return {
     ...(model ? { model } : {}),
     modelFrom,
@@ -185,7 +193,7 @@ export function beatGenSettings(doc: ShotDoc, beatId: string, models: readonly G
     ...(resolution ? { resolution } : {}),
     beatSec,
     durationSec,
-    ...(costMilli !== undefined ? { costMilli } : {}),
+    ...(estimate !== undefined ? { estimate } : {}),
     overridden: Boolean(gen && (gen.modelKey || gen.resolution)),
     notices,
     ...(blocked ? { blocked } : {}),

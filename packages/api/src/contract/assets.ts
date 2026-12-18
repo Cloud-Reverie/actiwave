@@ -4,7 +4,7 @@ import { MAX_ECHOES, MAX_RECAP_QUOTES } from "@actiwave/dsl";
 import { defineEndpoint } from "./common";
 import { TaskSpendSchema } from "./usage";
 import { ExportQueueItemSchema } from "./exports";
-import { ModelCostSchema } from "./price-table";
+import { ModelPriceSchema } from "./price-table";
 
 export const AssetStatusSchema = z.enum(["pending", "generating", "ready", "failed"]);
 export type AssetStatus = z.infer<typeof AssetStatusSchema>;
@@ -312,8 +312,8 @@ export const VideoModelOptionSchema = z.object({
   /** 已下线:只在作品还选着它时列出来,不能再用来生成,选择器里显示成灰色「（已下线）」 */
   offline: z.boolean().optional(),
   capabilities: VideoModelCapabilitiesSchema,
-  /** 估价用的成本价(价目表 + 渠道币种,和受理时预占同一个算法) */
-  cost: ModelCostSchema,
+  /** 估价用的售价(千分之一点的价目 + 模型折扣,和受理时预占同一个算法,ADR-085) */
+  price: ModelPriceSchema,
 });
 export type VideoModelOption = z.infer<typeof VideoModelOptionSchema>;
 
@@ -338,8 +338,9 @@ export const ImageModelOptionSchema = z.object({
   isDefault: z.boolean(),
   /** 已下线:只在节点还选着它时列出来 */
   offline: z.boolean().optional(),
-  /** 每张多少钱(毫元,按人民币折算) */
-  perImageMilli: z.number().int(),
+  /** 每张多少点(千分之一点):标价和乘了模型折扣的 */
+  perImageListMpt: z.number().int(),
+  perImageMpt: z.number().int(),
   /** 人物参考图最多几张,0 = 不收参考图 */
   subjectRefs: z.number().int(),
 });
@@ -643,6 +644,8 @@ export type GenAnswers = z.infer<typeof GenAnswersSchema>;
 export const BoardGenerateSchema = z.object({
   revision: z.number().int().positive(),
   answers: GenAnswersSchema.optional(),
+  /** 指定从哪种额度池扣(ADR-085,额度池类型 id);不给 = 按挑池顺序自动挑 */
+  poolTypeId: z.string().uuid().optional(),
 }).strict();
 export type BoardGenerateInput = z.infer<typeof BoardGenerateSchema>;
 
@@ -718,6 +721,8 @@ export const BoardBatchSchema = z.object({
   items: z.array(z.object({ shotId: z.string().min(1).max(64), beatId: z.string().min(1).max(64) }).strict()).min(1).max(50),
   /** true = 只要汇总,不受理 */
   preview: z.boolean().optional(),
+  /** 指定从哪种额度池扣(ADR-085);只用它,不够整批不受理。不给 = 逐拍按挑池顺序自动挑 */
+  poolTypeId: z.string().uuid().optional(),
   /** 缺省:noImage、unusable 跳过;prefer 没有缺省,有这一类的拍时不给就只返回汇总 */
   answers: BoardBatchAnswersSchema.optional(),
 }).strict();
@@ -739,14 +744,25 @@ export const BoardBatchSummaryItemSchema = z.object({
   creates: z.boolean().optional(),
   /** 出几张图(首帧)或几秒(视频) */
   amount: z.number().int(),
-  /** 按受理时的价格估算(毫元);算不出时为 null */
-  estimateMilli: z.number().int().nullable(),
+  /** 按受理时的售价估算的点数(千分之一点):标价和折后(按挑中的额度池);算不出时为 null */
+  estimateListMpt: z.number().int().nullable(),
+  estimateMpt: z.number().int().nullable(),
+  /** 预计从哪种额度池扣;没有额度池够时为 null */
+  pool: z.object({ id: z.string().uuid(), name: z.string() }).nullable().optional(),
 });
 export type BoardBatchSummaryItem = z.infer<typeof BoardBatchSummaryItemSchema>;
 
 export const BoardBatchResultSchema = z.discriminatedUnion("status", [
-  /** remainingMilli:今日剩余额度(个人与平台的日额度取小;没有日限额时为 null) */
-  z.object({ status: z.literal("summary"), items: z.array(BoardBatchSummaryItemSchema), remainingMilli: z.number().int().nullable() }),
+  /**
+   * pools:要生成的拍按额度池分组(逐拍按挑池顺序挑,一个池子不够了后面的拍换下一个),每组的点数和扣除前后的余额;
+   * shortMpt:能用的额度池加起来还差多少点(> 0 时整批不受理)
+   */
+  z.object({ status: z.literal("summary"), items: z.array(BoardBatchSummaryItemSchema),
+    pools: z.array(z.object({ id: z.string().uuid(), name: z.string(), beats: z.number().int(), amount: z.number().int(),
+      listMpt: z.number().int(), chargeMpt: z.number().int(), balanceMpt: z.number().int(), discountPermille: z.number().int() })),
+    totalMpt: z.number().int(), totalListMpt: z.number().int(), shortMpt: z.number().int(),
+    /** 能选的额度池(手动发起的挑池顺序里、能用于这个技能的) */
+    options: z.array(z.object({ id: z.string().uuid(), name: z.string(), balanceMpt: z.number().int(), discountPermille: z.number().int() })) }),
   z.object({
     status: z.literal("accepted"),
     replayed: z.boolean(),

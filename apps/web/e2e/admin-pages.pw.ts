@@ -40,6 +40,10 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/llm/usage/pending",
     "/admin/llm/usage/bills",
     "/admin/llm/usage/fuse",
+    "/admin/llm/plans",
+    "/admin/llm/plans/pools",
+    "/admin/llm/plans/gifts",
+    "/admin/llm/plans/new-user",
     "/admin/monitor",
   ];
   for (const width of [320, 1440]) {

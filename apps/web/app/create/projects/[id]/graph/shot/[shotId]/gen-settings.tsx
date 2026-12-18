@@ -2,13 +2,14 @@
 
 /**
  * 本拍生成设置(分镜改版第 2B 期,方案「视频生成设置怎么藏起来」):节拍弹层页脚「生成视频」左边的一行摘要,
- * 点开在它上方弹出小层。从上到下:范围说明和「恢复作品默认」、模型卡片、分辨率、时长(只显示)、能力提醒、合计,
+ * 点开在它上方弹出小层。从上到下:范围说明和「恢复作品默认」、模型卡片、分辨率、时长(只显示)、扣费额度池(ADR-085)、能力提醒、
+ * 预计消耗的点数,
  * 最下面「应用到本镜所有拍」和「完成」。改动和弹层里别的字段一样自动保存(画布板 beats[].gen),没有取消;
  * Esc 或点外面收起。
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  formatYuan,
+  estimateText,
   nextBeatGen,
   pricingNote,
   type BeatGenSettings,
@@ -17,6 +18,8 @@ import {
   type WorkVideoDefaults,
 } from "@actiwave/canvas-model";
 import { ModelCards, ResolutionChips } from "@/components/gen-model-picker";
+import { PoolPicker } from "@/components/pool-picker";
+import { usePoolChoice } from "@/lib/pool-choice";
 
 type BeatGen = { modelKey: string; resolution?: string } | undefined;
 
@@ -38,11 +41,11 @@ export interface GenSettingsAsideProps {
 
 const PORT_LABEL = { first: "首帧", last: "尾帧", refs: "参考图" } as const;
 
-/** 摘要:「默认 · Seedance 2.5 · 720p · 4 秒 · 约 ¥4.23」,改过的拍开头写「本拍单独」 */
+/** 摘要:「默认 · Seedance 2.5 · 720p · 4 秒 · 约 60.5 点」,改过的拍开头写「本拍单独」 */
 export function genSummaryText(s: BeatGenSettings): string {
   if (!s.model) return "后台还没有可用的视频模型";
   if (s.blocked) return `${s.overridden ? "本拍单独" : "默认"} · ${s.model.label}（已下线）· 请换一个模型`;
-  return [s.overridden ? "本拍单独" : "默认", s.model.label, s.resolution, `${s.durationSec} 秒`, s.costMilli !== undefined ? `约 ${formatYuan(s.costMilli)}` : undefined]
+  return [s.overridden ? "本拍单独" : "默认", s.model.label, s.resolution, `${s.durationSec} 秒`, s.estimate !== undefined ? estimateText(s.estimate) : undefined]
     .filter(Boolean)
     .join(" · ");
 }
@@ -73,6 +76,7 @@ export function capabilityWarnings(s: BeatGenSettings, ports: BeatPortsView | un
 export function GenSettingsAside(props: GenSettingsAsideProps) {
   const { settings: s } = props;
   const [open, setOpen] = useState(false);
+  const [pool, setPool] = usePoolChoice();
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   /** 小层固定在摘要上方、右边对齐(弹层外壳裁掉溢出的部分,所以不跟着弹层定位) */
@@ -171,14 +175,18 @@ export function GenSettingsAside(props: GenSettingsAsideProps) {
                   {note && <small>{note}</small>}
                 </p>
               </section>
+              <section className="shc-gen-sec">
+                <h5>扣费额度池</h5>
+                <PoolPicker skill="video.beat" value={pool} onChange={setPool} estimateMpt={s.estimate?.mpt} disabled={locked} />
+              </section>
               {warnings.map((w) => (
                 <p key={w} className="shc-gen-warn">
                   {w}
                 </p>
               ))}
               <p className="shc-gen-total">
-                <strong>本次{s.costMilli !== undefined ? `约 ${formatYuan(s.costMilli)}` : "费用算不出来（这一档没配价格）"}</strong>
-                <small>{pricingNote(model.cost)}</small>
+                <strong>预计消耗{s.estimate !== undefined ? ` ${estimateText(s.estimate)}` : "算不出来（这一档没配价格）"}</strong>
+                <small>{pricingNote(model.price)} · 完成后按实际用量结算</small>
               </p>
             </>
           )}

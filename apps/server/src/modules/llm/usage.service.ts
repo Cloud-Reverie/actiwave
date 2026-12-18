@@ -1,21 +1,23 @@
 /**
  * 用量与对账(ADR-084):后台的总览、报表、明细、待核对与核对、渠道月度对账,创作端的我的用量和作品花费。
  * 明细读账本 c_ai_ledger,报表读按天汇总 c_ai_usage_daily(读之前先把有改动的日子重算一遍,和 agent 的定时重算共用一把锁)。
- * 日期一律按 UTC 分日(和额度窗口、以后的每日发放一致);渠道对账按北京时间分月(和渠道账单一致)。
+ * 日期一律按 UTC 分日(和保险丝、套餐的每日发放一致);渠道对账按北京时间分月(和渠道账单一致)。
+ * 后台看成本和点数,创作端只看点数(ADR-085)。
  */
 import { HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import {
-  cAiAdjustments, cAiChannelBills, cAiChannelMonths, cAiChannels, cAiLedger, cAiModels, cBudgetControl, cGenerationExecutions,
-  cLlmBudgets, cProjects, users, type CAiChannelRow, type LedgerUsage,
+  cAiAdjustments, cAiChannelBills, cAiChannelMonths, cAiChannels, cAiConfigChanges, cAiCreditMoves, cAiLedger, cAiModels, cAiPlans, cAiPools,
+  cAiPoolTypes, cGenerationExecutions, cProjects, users, type CAiChannelRow, type LedgerUsage,
 } from "@actiwave/db";
-import { BudgetError, reconcile, refreshUsageDaily } from "@actiwave/db/budget";
+import { BudgetError, fuseSnapshot, reconcile, refreshUsageDaily } from "@actiwave/db/budget";
+import { discounted } from "@actiwave/db/price";
 import { beijingDay, refreshChannelBills, type BillReader } from "@actiwave/db/ai";
 import { cnyMilliToMicro, UNIT_LABEL, type PriceTable } from "@actiwave/db/price";
 import { skillOf } from "@actiwave/db/skills";
-import { channelBillApi, fetchAicloudBills } from "@actiwave/llm";
+import { channelBillApi, fetchAicloudBills, yuanToMicro } from "@actiwave/llm";
 import type {
-  CategoryMilli, ChannelBills, ChannelMonthInput, LedgerDetail, LedgerEntry, LedgerPage, LedgerQuerySchema, MyUsage, MyUsageQuerySchema,
+  CategoryMilli, ChannelBills, ChannelMonthInput, CreditEvent, LedgerDetail, LedgerEntry, LedgerPage, LedgerQuerySchema, ModelBill, MyUsage, MyUsageQuerySchema,
   PendingList, ReconcileInput, TaskSpend, UsageAlert, UsageGroup, UsageGroupRow, UsageOverview, UsageReport, UsageReportQuerySchema,
   UsageState, WorkSpend,
 } from "@actiwave/api";
@@ -93,6 +95,7 @@ const entrySelect = {
   vendorTaskId: cGenerationExecutions.vendorTaskId,
   callError: cGenerationExecutions.error,
   callContext: cGenerationExecutions.context,
+  poolName: cAiPoolTypes.name,
 };
 function entries() {
   return db.select(entrySelect).from(cAiLedger)
@@ -100,7 +103,8 @@ function entries() {
     .leftJoin(cProjects, eq(cProjects.id, cAiLedger.projectId))
     .leftJoin(cAiModels, eq(cAiModels.key, cAiLedger.modelKey))
     .leftJoin(cAiChannels, eq(cAiChannels.id, cAiLedger.channelId))
-    .leftJoin(cGenerationExecutions, eq(cGenerationExecutions.id, cAiLedger.callId));
+    .leftJoin(cGenerationExecutions, eq(cGenerationExecutions.id, cAiLedger.callId))
+    .leftJoin(cAiPoolTypes, eq(cAiPoolTypes.id, cAiLedger.poolTypeId));
 }
 type EntryRow = Awaited<ReturnType<ReturnType<typeof entries>["execute"]>>[number];
 
@@ -116,6 +120,9 @@ function toEntry(r: EntryRow): LedgerEntry {
     origin: l.origin, originRef: l.originRef, status: l.status, state: stateOf(l.status, r.callStatus),
     estimatedMilli: l.estimatedMilli, costMilli: l.costMilli, switched: tried.length > 0,
     spec: specOf(l.kind, l.usage, r.callInput ?? null), reason: l.reason,
+    pool: l.poolTypeId ? { id: l.poolTypeId, name: r.poolName ?? "" } : null,
+    listMpt: l.listMpt, heldMpt: l.heldMpt, chargedMpt: l.chargedMpt,
+    discountPermille: discounted(1_000_000, l.modelDiscountPermille, l.poolDiscountPermille, l.planDiscountPermille) / 1000,
   };
 }
 
@@ -133,7 +140,7 @@ const dailyFilter = (f: ReportFilter) => sql.join([
   ...(f.origin ? [sql`d.origin = ${f.origin}`] : []),
 ], sql` and `);
 
-const GROUP_COLUMN: Record<UsageGroup, string> = { skill: "skill", model: "model_key", channel: "channel_id", payer: "payer_id", project: "project_id" };
+const GROUP_COLUMN: Record<UsageGroup, string> = { skill: "skill", model: "model_key", channel: "channel_id", payer: "payer_id", project: "project_id", pool: "pool_type_id" };
 
 @Injectable()
 export class UsageService {
@@ -149,17 +156,20 @@ export class UsageService {
   async overview(now = new Date()): Promise<UsageOverview> {
     await this.refresh();
     const today = utcDay(now), monthStart = `${today.slice(0, 7)}-01`, since30 = addDays(today, -29);
-    const [t] = await db.execute<{ cost: string; calls: number; undelivered: string }>(sql`
+    const [t] = await db.execute<{ cost: string; calls: number; undelivered: string; charged: string }>(sql`
       select coalesce(sum(cost_milli) filter (where status in ('settled', 'undelivered')), 0)::text as cost, count(*)::int as calls,
-        coalesce(sum(cost_milli) filter (where status = 'undelivered'), 0)::text as undelivered
+        coalesce(sum(cost_milli) filter (where status = 'undelivered'), 0)::text as undelivered,
+        coalesce(sum(charged_mpt) filter (where status = 'settled'), 0)::text as charged
       from c_ai_ledger where accepted_at >= ${dayStart(today).toISOString()}`);
-    const [m] = await db.execute<{ cost: string; calls: number; undelivered: string; creators: number }>(sql`
+    const [m] = await db.execute<{ cost: string; calls: number; undelivered: string; charged: string; creators: number }>(sql`
       select coalesce(sum(cost_milli), 0)::text as cost, coalesce(sum(calls), 0)::int as calls, coalesce(sum(undelivered_milli), 0)::text as undelivered,
-        (count(distinct payer_id) filter (where payer_id is not null))::int as creators
+        coalesce(sum(charged_mpt), 0)::text as charged, (count(distinct payer_id) filter (where payer_id is not null))::int as creators
       from c_ai_usage_daily where day >= ${monthStart}::date`);
-    const [limit] = await db.select({ limitMilli: cLlmBudgets.limitMilli }).from(cLlmBudgets)
-      .where(and(eq(cLlmBudgets.scope, "platform"), eq(cLlmBudgets.period, "daily"), eq(cLlmBudgets.enabled, true)));
-    const [control] = await db.select().from(cBudgetControl).where(eq(cBudgetControl.id, "global"));
+    const fuse = await db.transaction((tx) => fuseSnapshot(tx));
+    const fuseToday = (i: "manual" | "assistant") => {
+      const f = fuse.items.find((x) => x.initiator === i)!;
+      return { limitMilli: f.limitMilli, usedMilli: f.spentMilli + f.heldMilli };
+    };
     const [live] = await db.execute<{ held: string; running: number; retrieving: number; pending: number }>(sql`
       select coalesce(sum(l.estimated_milli), 0)::text as held,
         (count(*) filter (where l.status = 'held' and coalesce(e.status::text, '') <> 'materializing'))::int as running,
@@ -180,13 +190,15 @@ export class UsageService {
     }
     return {
       asOf: await this.asOf(),
-      today: { costMilli: Number(t!.cost), calls: t!.calls, undeliveredMilli: Number(t!.undelivered), limitMilli: limit?.limitMilli ?? null },
-      month: { costMilli: Number(m!.cost), calls: m!.calls, undeliveredMilli: Number(m!.undelivered), creators: m!.creators },
-      inflight: { heldMilli: Number(live!.held), limitMilli: control?.inflightLimitMilli ?? 50_000, mode: control?.mode ?? "shadow",
+      today: { costMilli: Number(t!.cost), calls: t!.calls, undeliveredMilli: Number(t!.undelivered), chargedMpt: Number(t!.charged),
+        manual: fuseToday("manual"), assistant: fuseToday("assistant") },
+      month: { costMilli: Number(m!.cost), calls: m!.calls, undeliveredMilli: Number(m!.undelivered), chargedMpt: Number(m!.charged), creators: m!.creators },
+      inflight: { heldMilli: Number(live!.held), limitMilli: fuse.inflightLimitMilli, mode: fuse.mode,
         running: live!.running, retrieving: live!.retrieving, pending: live!.pending },
       alerts: await this.alerts(now),
       daily: [...byDay].map(([day, v]) => ({ day, ...v })),
       byModel: await this.groupRows("model", monthStart, today, {}),
+      byPool: await this.groupRows("pool", monthStart, today, {}),
     };
   }
 
@@ -225,6 +237,16 @@ export class UsageService {
       out.push({ kind: "user", level: "warning", href: `/admin/llm/usage/ledger?payerId=${r.id}`,
         text: `${r.name} 今日花费 ${yuan(Number(r.today))}${avg > 0 ? `，为近 7 天日均的 ${(Number(r.today) / avg).toFixed(1)} 倍` : "，近 7 天无花费"}` });
     }
+    const fuse = await db.transaction((tx) => fuseSnapshot(tx));
+    if (fuse.alertNearLimit) {
+      for (const f of fuse.items) {
+        const used = f.spentMilli + f.heldMilli;
+        if (f.limitMilli > 0 && used >= f.limitMilli * 0.8) {
+          out.push({ kind: "fuse", level: used >= f.limitMilli ? "danger" : "warning", href: "/admin/llm/usage/fuse",
+            text: `平台保险丝：今日${f.initiator === "manual" ? "手动发起" : "小秘书发起"}的成本 ${yuan(used)}，已达上限 ${yuan(f.limitMilli)} 的 ${Math.floor((used / f.limitMilli) * 100)}%` });
+        }
+      }
+    }
     const [p] = await db.execute<{ n: number }>(sql`select count(*)::int as n from c_ai_ledger where status = 'needs_reconciliation'`);
     if (p && p.n > 0) out.push({ kind: "pending", level: "warning", text: `${p.n} 笔调用结果不明，等待核对`, href: "/admin/llm/usage/pending" });
     return out;
@@ -238,8 +260,9 @@ export class UsageService {
     if (span > 731) throw new HttpException("一次最多看两年", 400);
     await this.refresh();
     const where = sql`d.day >= ${q.from}::date and d.day <= ${q.to}::date and ${dailyFilter(q)}`;
-    const [t] = await db.execute<{ cost: string; calls: number; failed: number; creators: number }>(sql`
-      select coalesce(sum(cost_milli), 0)::text as cost, coalesce(sum(calls), 0)::int as calls, coalesce(sum(released + undelivered), 0)::int as failed,
+    const [t] = await db.execute<{ cost: string; charged: string; calls: number; failed: number; creators: number }>(sql`
+      select coalesce(sum(cost_milli), 0)::text as cost, coalesce(sum(charged_mpt), 0)::text as charged, coalesce(sum(calls), 0)::int as calls,
+        coalesce(sum(released + undelivered), 0)::int as failed,
         (count(distinct payer_id) filter (where payer_id is not null))::int as creators
       from c_ai_usage_daily d where ${where}`);
     const prevFrom = addDays(q.from, -span), prevTo = addDays(q.from, -1);
@@ -265,7 +288,7 @@ export class UsageService {
     }
     return {
       asOf: await this.asOf(),
-      totals: { costMilli: Number(t!.cost), calls: t!.calls, failed: t!.failed, creators: t!.creators, previousCostMilli: Number(prev!.cost) },
+      totals: { costMilli: Number(t!.cost), chargedMpt: Number(t!.charged), calls: t!.calls, failed: t!.failed, creators: t!.creators, previousCostMilli: Number(prev!.cost) },
       series: [...series].sort(([a], [b]) => a.localeCompare(b)).map(([bucket, v]) => ({ bucket, ...v })),
       rows: await this.groupRows(q.group, q.from, q.to, q),
     };
@@ -274,10 +297,10 @@ export class UsageService {
   /** 按一个维度汇总(从汇总表),名字再一次查齐 */
   private async groupRows(group: UsageGroup, from: string, to: string, filter: ReportFilter): Promise<UsageGroupRow[]> {
     const col = sql.raw(`d.${GROUP_COLUMN[group]}`);
-    const rows = await db.execute<{ key: string | null; kind: string; calls: number; failed: number; cost: string; undelivered: string;
+    const rows = await db.execute<{ key: string | null; kind: string; calls: number; failed: number; cost: string; charged: string; undelivered: string;
       manual: string; batch: string; assistant: string }>(sql`
       select ${col}::text as key, min(kind::text) as kind, sum(calls)::int as calls, sum(released + undelivered)::int as failed,
-        sum(cost_milli)::text as cost, sum(undelivered_milli)::text as undelivered,
+        sum(cost_milli)::text as cost, sum(charged_mpt)::text as charged, sum(undelivered_milli)::text as undelivered,
         coalesce(sum(cost_milli) filter (where origin = 'manual'), 0)::text as manual,
         coalesce(sum(cost_milli) filter (where origin = 'batch'), 0)::text as batch,
         coalesce(sum(cost_milli) filter (where origin = 'assistant'), 0)::text as assistant
@@ -296,14 +319,17 @@ export class UsageService {
         names.set(u.id, { name: u.name ?? u.username, sub: `@${u.username}` });
     } else if (keys.length && group === "project") {
       for (const p of await db.select({ id: cProjects.id, title: cProjects.title }).from(cProjects).where(inArray(cProjects.id, keys))) names.set(p.id, { name: p.title, sub: null });
+    } else if (keys.length && group === "pool") {
+      for (const p of await db.select({ id: cAiPoolTypes.id, name: cAiPoolTypes.name, archivedAt: cAiPoolTypes.archivedAt }).from(cAiPoolTypes).where(inArray(cAiPoolTypes.id, keys)))
+        names.set(p.id, { name: p.name, sub: p.archivedAt ? "已归档" : null });
     }
     return rows.map((r) => {
       const named = r.key ? names.get(r.key) : undefined;
       const name = group === "skill" ? skillOf(r.key ?? "")?.label ?? (r.key || "未知技能")
         : named?.name ?? (r.key ? (group === "model" ? r.key : group === "payer" ? "（已删除的用户）" : group === "project" ? "（已删除的作品）" : "（已删除的渠道）")
-          : group === "payer" ? "平台" : group === "project" ? "不属于作品" : "旧记录（无模型）");
+          : group === "payer" ? "平台" : group === "project" ? "不属于作品" : group === "pool" ? "不扣点（平台发起、旧记录）" : "旧记录（无模型）");
       return { key: r.key ?? "", name, sub: group === "skill" ? r.key : named?.sub ?? null, calls: r.calls, failed: r.failed,
-        costMilli: Number(r.cost), undeliveredMilli: Number(r.undelivered), manualMilli: Number(r.manual), batchMilli: Number(r.batch),
+        costMilli: Number(r.cost), chargedMpt: Number(r.charged), undeliveredMilli: Number(r.undelivered), manualMilli: Number(r.manual), batchMilli: Number(r.batch),
         assistantMilli: Number(r.assistant) };
     });
   }
@@ -369,6 +395,7 @@ export class UsageService {
     return {
       items: rows.map((r) => ({ ...toEntry(r), vendorTaskId: r.vendorTaskId ?? null, callStatus: r.callStatus ?? null, error: r.callError ?? null })),
       heldMilli: rows.reduce((n, r) => n + (r.l.estimatedMilli ?? 0), 0),
+      heldMpt: rows.reduce((n, r) => n + (r.l.heldMpt ?? 0), 0),
       oldest: rows[0]?.l.acceptedAt.toISOString() ?? null,
     };
   }
@@ -427,6 +454,65 @@ export class UsageService {
     return { month, rows, undelivered: undelivered.map(toEntry) };
   }
 
+  /**
+   * 模型编辑页「对照渠道账单」:这个模型(渠道 + 上游模型名)这个月的账单合计、渠道报的单价,和平台记录的同月成本。
+   * 账单按北京时间分月,账本也按北京时间的受理日期归月。
+   */
+  async modelBill(key: string, month: string): Promise<ModelBill> {
+    const [row] = await db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels)
+      .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId)).where(eq(cAiModels.key, key));
+    if (!row) throw new NotFoundException("模型不存在");
+    const { model, channel } = row;
+    const first = `${month}-01`;
+    const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10);
+    const from = new Date(dayStart(first).getTime() - 8 * 3600_000), to = new Date(dayStart(next).getTime() - 8 * 3600_000);
+    const lines = await db.select().from(cAiChannelBills)
+      .where(and(eq(cAiChannelBills.channelId, channel.id), eq(cAiChannelBills.model, model.upstream), gte(cAiChannelBills.day, first), lt(cAiChannelBills.day, next)))
+      .orderBy(desc(cAiChannelBills.day));
+    const [rec] = await db.execute<{ calls: number; micro: string; legacy: string }>(sql`
+      select count(*)::int as calls,
+        coalesce(sum(cost_micro) filter (where status in ('settled', 'undelivered') and cost_micro is not null), 0)::text as micro,
+        coalesce(sum(cost_milli) filter (where status in ('settled', 'undelivered') and cost_micro is null), 0)::text as legacy
+      from c_ai_ledger where model_key = ${key} and channel_id = ${channel.id}
+        and accepted_at >= ${from.toISOString()} and accepted_at < ${to.toISOString()}`);
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+    const price = (v: unknown) => {
+      const o = v as { discounted?: unknown; original?: unknown } | null | undefined;
+      const text = o?.discounted ?? o?.original;
+      if (text === undefined || text === null) return undefined;
+      try { return yuanToMicro(text); } catch { return undefined; }
+    };
+    let bill: ModelBill["bill"] = null;
+    if (lines.length) {
+      // 单价取最近一天报了的(渠道调价时以新的为准)
+      const priced = lines.find((l) => l.usage.unitPrices);
+      const raw = (priced?.usage.unitPrices ?? null) as Record<string, unknown> | null;
+      const media = lines.find((l) => l.usage.mediaUnitPrice);
+      const mediaMicro = media ? price(media.usage.mediaUnitPrice) : undefined;
+      const unitPrices = raw ? Object.fromEntries(Object.entries({
+        input: price(raw.input), output: price(raw.output), cacheRead: price(raw.cached_input), cacheWrite: price(raw.cache_write_input),
+      }).filter(([, v]) => v !== undefined)) : null;
+      bill = {
+        requests: lines.reduce((a, l) => a + l.requests, 0),
+        inputTokens: lines.reduce((a, l) => a + num(l.usage.inputTokens), 0),
+        outputTokens: lines.reduce((a, l) => a + num(l.usage.outputTokens), 0),
+        cachedTokens: lines.reduce((a, l) => a + num((l.usage.inputDetails as { cached_tokens?: unknown } | null)?.cached_tokens), 0),
+        usage: lines.reduce((a, l) => a + num(l.usage.usage), 0),
+        usageUnit: String(lines[0]!.usage.unit ?? ""),
+        originalMicro: lines.reduce((a, l) => a + l.originalMicro, 0),
+        settledMicro: lines.reduce((a, l) => a + l.settledMicro, 0),
+        unitPrices,
+        mediaUnit: mediaMicro !== undefined ? { micro: mediaMicro, spec: String(media!.usage.mediaPriceSpec ?? "") } : null,
+      };
+    }
+    return {
+      month, billApi: channelBillApi(channel.protocol, channel.baseUrl),
+      billReadAt: channel.billReadAt?.toISOString() ?? null, billError: channel.billError,
+      through: lines[0]?.day ?? null, bill,
+      recorded: { calls: rec?.calls ?? 0, costMicro: Number(rec?.micro ?? 0) + cnyMilliToMicro(Number(rec?.legacy ?? 0), channel.currency) },
+    };
+  }
+
   async setMonth(channelId: string, month: string, actorId: string, input: ChannelMonthInput) {
     const [channel] = await db.select({ id: cAiChannels.id }).from(cAiChannels).where(eq(cAiChannels.id, channelId));
     if (!channel) throw new NotFoundException("渠道不存在");
@@ -455,41 +541,85 @@ export class UsageService {
     const since = new Date(dayStart(utcDay(now)).getTime() - (q.days - 1) * DAY_MS);
     const typeWhere = q.type === "assistant" ? sql`${cAiLedger.origin} = 'assistant'`
       : q.type === "text" ? sql`${cAiLedger.kind} = 'chat' and ${cAiLedger.origin} <> 'assistant'`
-      : q.type === "generation" ? sql`${cAiLedger.kind} in ('image', 'video', 'audio')` : sql`true`;
+      : q.type === "generation" ? sql`${cAiLedger.kind} in ('image', 'video', 'audio')`
+      : q.type === "credits" ? sql`false` : sql`true`;
     const where = and(eq(cAiLedger.payerId, userId), gte(cAiLedger.acceptedAt, since), typeWhere);
     const [sum] = await db.select({
       n: sql<number>`count(*)::int`,
-      used: sql<string>`coalesce(sum(${cAiLedger.costMilli}) filter (where ${cAiLedger.status} = 'settled'), 0)::text`,
-      held: sql<string>`coalesce(sum(${cAiLedger.estimatedMilli}) filter (where ${cAiLedger.status} in ('held', 'needs_reconciliation')), 0)::text`,
-      refunded: sql<string>`coalesce(sum(${cAiLedger.estimatedMilli}) filter (where ${cAiLedger.status} = 'undelivered'), 0)::text`,
+      used: sql<string>`coalesce(sum(${cAiLedger.chargedMpt}) filter (where ${cAiLedger.status} = 'settled'), 0)::text`,
+      held: sql<string>`coalesce(sum(${cAiLedger.heldMpt}) filter (where ${cAiLedger.status} in ('held', 'needs_reconciliation')), 0)::text`,
+      refunded: sql<string>`coalesce(sum(${cAiLedger.heldMpt}) filter (where ${cAiLedger.status} = 'undelivered'), 0)::text`,
     }).from(cAiLedger).where(where);
-    const rows = await entries().where(where).orderBy(desc(cAiLedger.acceptedAt), desc(cAiLedger.id)).limit(pageSize).offset((q.page - 1) * pageSize);
+    const rows = q.type === "credits" ? [] : await entries().where(where).orderBy(desc(cAiLedger.acceptedAt), desc(cAiLedger.id)).limit(pageSize).offset((q.page - 1) * pageSize);
     return {
-      items: rows.map((r) => { const { payer: _p, channel: _c, reason: _r, ...rest } = toEntry(r); return rest; }),
+      items: rows.map((r) => {
+        const { payer: _p, channel: _c, reason: _r, estimatedMilli: _e, costMilli: _m, ...rest } = toEntry(r);
+        return rest;
+      }),
       total: sum?.n ?? 0, page: q.page, pageSize,
-      usedMilli: Number(sum?.used ?? 0), heldMilli: Number(sum?.held ?? 0), refundedMilli: Number(sum?.refunded ?? 0),
+      events: q.page === 1 && (q.type === "all" || q.type === "credits") ? await this.creditEvents(userId, since) : [],
+      usedMpt: Number(sum?.used ?? 0), heldMpt: Number(sum?.held ?? 0), refundedMpt: Number(sum?.refunded ?? 0),
     };
+  }
+
+  /**
+   * 点数的发放与调整(「我的额度」的明细里和调用混排):套餐每期发放、赠送这类独立池、平台补偿、
+   * 未交付退还进常驻补偿池、后台加减和收回赠送。按时间倒序,最多 200 条。
+   */
+  private async creditEvents(userId: string, since: Date): Promise<CreditEvent[]> {
+    const out: CreditEvent[] = [];
+    const grants = await db.select({ pool: cAiPools, typeName: cAiPoolTypes.name, planName: cAiPlans.name }).from(cAiPools)
+      .innerJoin(cAiPoolTypes, eq(cAiPoolTypes.id, cAiPools.poolTypeId)).leftJoin(cAiPlans, eq(cAiPlans.id, cAiPools.planId))
+      .where(and(eq(cAiPools.userId, userId), sql`${cAiPools.source} <> 'compensation'`, gte(cAiPools.startsAt, since), lt(cAiPools.startsAt, new Date())))
+      .orderBy(desc(cAiPools.startsAt)).limit(200);
+    const periodLabel = { daily: "每日发放", weekly: "每周发放", monthly: "每月发放" } as const;
+    for (const g of grants) {
+      const p = g.pool;
+      const plan = p.source === "plan";
+      out.push({ at: p.startsAt.toISOString(), kind: plan ? "plan" : "gift", label: plan ? periodLabel[p.period ?? "daily"] : p.source === "purchase" ? "加购" : p.source === "event" ? "活动赠送" : "赠送",
+        sub: plan ? g.planName ?? null : p.reason, pool: { id: p.poolTypeId, name: g.typeName }, amountMpt: p.grantedMpt });
+    }
+    const moves = await db.select({ m: cAiCreditMoves, source: cAiPools.source, poolTypeId: cAiPools.poolTypeId, typeName: cAiPoolTypes.name,
+      target: cAiConfigChanges.target, reason: cAiConfigChanges.reason }).from(cAiCreditMoves)
+      .innerJoin(cAiPools, eq(cAiPools.id, cAiCreditMoves.poolId)).innerJoin(cAiPoolTypes, eq(cAiPoolTypes.id, cAiPools.poolTypeId))
+      .leftJoin(cAiConfigChanges, eq(cAiConfigChanges.id, cAiCreditMoves.changeId))
+      .where(and(eq(cAiPools.userId, userId), gte(cAiCreditMoves.createdAt, since),
+        or(eq(cAiCreditMoves.kind, "adjust"), and(eq(cAiCreditMoves.kind, "refund"), eq(cAiPools.source, "compensation")))))
+      .orderBy(desc(cAiCreditMoves.createdAt)).limit(200);
+    for (const r of moves) {
+      const kind: CreditEvent["kind"] = r.m.kind === "refund" ? "refund" : r.target === "compensation" ? "compensation" : r.target === "gift_revoke" ? "revoke" : "adjust";
+      const label = { refund: "未交付退还", compensation: "平台补偿", revoke: "收回赠送", adjust: "平台调整", plan: "", gift: "" }[kind];
+      out.push({ at: r.m.createdAt.toISOString(), kind, label, sub: r.m.kind === "refund" ? r.m.note : r.reason || r.m.note,
+        pool: { id: r.poolTypeId, name: r.typeName }, amountMpt: r.m.amountMpt });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200);
   }
 
   async workSpend(userId: string, projectId: string, days: number, now = new Date()): Promise<WorkSpend> {
     const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, userId)));
     if (!project) throw new NotFoundException("作品不存在");
     const since = days > 0 ? new Date(dayStart(utcDay(now)).getTime() - (days - 1) * DAY_MS) : new Date(0);
-    const rows = await db.execute<{ skill: string; calls: number; used: string; held: string; undelivered_calls: number; undelivered: string }>(sql`
+    const rows = await db.execute<{ skill: string; calls: number; used: string; held: string; undelivered_calls: number; refunded: string }>(sql`
       select skill, count(*)::int as calls,
-        coalesce(sum(cost_milli) filter (where status = 'settled'), 0)::text as used,
-        coalesce(sum(estimated_milli) filter (where status in ('held', 'needs_reconciliation')), 0)::text as held,
+        coalesce(sum(charged_mpt) filter (where status = 'settled'), 0)::text as used,
+        coalesce(sum(held_mpt) filter (where status in ('held', 'needs_reconciliation')), 0)::text as held,
         (count(*) filter (where status = 'undelivered'))::int as undelivered_calls,
-        coalesce(sum(cost_milli) filter (where status = 'undelivered'), 0)::text as undelivered
+        coalesce(sum(held_mpt) filter (where status = 'undelivered'), 0)::text as refunded
       from c_ai_ledger where project_id = ${projectId} and payer_id = ${userId} and accepted_at >= ${since.toISOString()}
       group by skill`);
+    const pools = await db.execute<{ id: string; name: string; kind: string; used: string }>(sql`
+      select t.id, t.name, t.kind, sum(l.charged_mpt)::text as used
+      from c_ai_ledger l join c_ai_pools p on p.id = l.pool_id join c_ai_pool_types t on t.id = p.pool_type_id
+      where l.project_id = ${projectId} and l.payer_id = ${userId} and l.accepted_at >= ${since.toISOString()} and l.status = 'settled'
+      group by t.id, t.name, t.kind order by sum(l.charged_mpt) desc`);
     return {
-      usedMilli: rows.reduce((n, r) => n + Number(r.used), 0),
-      heldMilli: rows.reduce((n, r) => n + Number(r.held), 0),
+      byPool: pools.filter((p) => Number(p.used) > 0).map((p) => ({ id: p.id, name: p.name, kind: p.kind === "compensation" ? "compensation" as const : "normal" as const, usedMpt: Number(p.used) })),
+      usedMpt: rows.reduce((n, r) => n + Number(r.used), 0),
+      heldMpt: rows.reduce((n, r) => n + Number(r.held), 0),
       calls: rows.reduce((n, r) => n + r.calls, 0),
-      bySkill: rows.filter((r) => Number(r.used) > 0 || r.calls > 0).map((r) => ({ skill: r.skill, calls: r.calls, usedMilli: Number(r.used) }))
-        .sort((a, b) => b.usedMilli - a.usedMilli || b.calls - a.calls),
-      undelivered: { calls: rows.reduce((n, r) => n + r.undelivered_calls, 0), costMilli: rows.reduce((n, r) => n + Number(r.undelivered), 0) },
+      bySkill: rows.filter((r) => Number(r.used) > 0 || r.calls > 0).map((r) => ({ skill: r.skill, calls: r.calls, usedMpt: Number(r.used) }))
+        .sort((a, b) => b.usedMpt - a.usedMpt || b.calls - a.calls),
+      undelivered: { calls: rows.reduce((n, r) => n + r.undelivered_calls, 0), refundedMpt: rows.reduce((n, r) => n + Number(r.refunded), 0) },
     };
   }
 
@@ -498,18 +628,23 @@ export class UsageService {
     const out = new Map<string, TaskSpend>();
     if (!assetIds.length) return out;
     const rows = await db.select({ assetId: cGenerationExecutions.assetId, status: cAiLedger.status, callStatus: cGenerationExecutions.status,
-      estimated: cAiLedger.estimatedMilli, cost: cAiLedger.costMilli, input: cGenerationExecutions.input })
+      held: cAiLedger.heldMpt, charged: cAiLedger.chargedMpt, input: cGenerationExecutions.input, poolName: cAiPoolTypes.name })
       .from(cAiLedger).innerJoin(cGenerationExecutions, eq(cGenerationExecutions.id, cAiLedger.callId))
-      .where(inArray(cGenerationExecutions.assetId, assetIds));
+      .leftJoin(cAiPools, eq(cAiPools.id, cAiLedger.poolId))
+      .leftJoin(cAiPoolTypes, eq(cAiPoolTypes.id, cAiPools.poolTypeId))
+      .where(inArray(cGenerationExecutions.assetId, assetIds))
+      .orderBy(cAiLedger.acceptedAt);
     const rank: UsageState[] = ["needs_reconciliation", "running", "retrieving", "undelivered", "settled", "released"];
     for (const r of rows) {
       if (!r.assetId) continue;
-      const s = out.get(r.assetId) ?? { state: "released" as UsageState, heldMilli: 0, usedMilli: 0, refundedMilli: 0, switched: false };
+      const s = out.get(r.assetId) ?? { state: "released" as UsageState, heldMpt: 0, usedMpt: 0, refundedMpt: 0, switched: false, pool: null };
+      // 多次调用(重试、图组槽位)各自挑池时显示最后一次的
+      if (r.poolName) s.pool = r.poolName;
       const state = stateOf(r.status, r.callStatus);
       if (rank.indexOf(state) < rank.indexOf(s.state)) s.state = state;
-      if (r.status === "held" || r.status === "needs_reconciliation") s.heldMilli += r.estimated ?? 0;
-      if (r.status === "settled") s.usedMilli += r.cost ?? 0;
-      if (r.status === "undelivered") s.refundedMilli += r.estimated ?? 0;
+      if (r.status === "held" || r.status === "needs_reconciliation") s.heldMpt += r.held ?? 0;
+      if (r.status === "settled") s.usedMpt += r.charged ?? 0;
+      if (r.status === "undelivered") s.refundedMpt += r.held ?? 0;
       if (Array.isArray(r.input?.triedModels) && r.input.triedModels.length) s.switched = true;
       out.set(r.assetId, s);
     }

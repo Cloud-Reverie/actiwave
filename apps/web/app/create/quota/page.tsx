@@ -1,16 +1,17 @@
 "use client";
 
 /**
- * 创作端 · 我的额度(ADR-084):个人额度(今日、本周、本月)和用量明细。每次 AI 调用记录一行;
- * 预占的金额在任务完成后按实际用量结算,渠道失败不扣,渠道已出结果但平台未取回的退还。
- * 第三期金额按人民币显示;第四期换成点数和额度池。
+ * 创作端 · 我的额度(ADR-085):当前套餐、名下每个额度池的余额与重置时间,以及用量明细和发放记录。
+ * 每次 AI 调用记录一行,只从一个额度池扣点(不拆分);预占的点数在任务完成后按实际用量结算,
+ * 渠道失败不扣,渠道已出结果但平台未取回的退回原额度池(原额度池已到期则退进常驻补偿池)。1 点 = 0.01 美元。
  */
-import { skillLabel, type MyUsage, type MyUsageQuery, type UsageState } from "@actiwave/api";
-import { useCreatorQuota, useCreatorUsage } from "@actiwave/api/react";
+import { skillLabel, type CreditEvent, type CreditPool, type MyUsage, type MyUsageQuery, type UsageState } from "@actiwave/api";
+import { useCreatorCredits, useCreatorUsage } from "@actiwave/api/react";
 import { useState } from "react";
-import { ListView } from "@/components/list-view";
+import { ListShell, ListView } from "@/components/list-view";
 import { Select } from "@/components/select";
-import { CREATOR_STATE_LABEL, CREATOR_STATE_TONE, stamp, yuan } from "@/lib/usage-format";
+import { localStamp, pickOrder, poolScope, poolUse, poolWhen } from "@/lib/credits-format";
+import { CREATOR_STATE_LABEL, CREATOR_STATE_TONE, discount, points, stamp } from "@/lib/usage-format";
 
 type Row = MyUsage["items"][number];
 type UsageType = NonNullable<MyUsageQuery["type"]>;
@@ -20,6 +21,7 @@ const TYPES: [UsageType, string][] = [
   ["generation", "生成"],
   ["text", "文本"],
   ["assistant", "小秘书"],
+  ["credits", "发放与退还"],
 ];
 const DAYS: [string, string][] = [
   ["1", "今天"],
@@ -27,112 +29,191 @@ const DAYS: [string, string][] = [
   ["30", "近 30 天"],
   ["90", "近 90 天"],
 ];
-const PERIOD_LABEL = { daily: "今日", weekly: "本周", monthly: "本月" } as const;
-const PERIOD_RESET = { daily: "每日 UTC 零点重置", weekly: "每周一 UTC 零点重置", monthly: "每月 1 日 UTC 零点重置" } as const;
 
 const STATE_NOTE: Partial<Record<UsageState, string>> = {
   running: "完成后按实际用量结算",
   retrieving: "渠道已出结果，正在取回",
-  needs_reconciliation: "渠道未返回结果，待平台核对后结算",
-  undelivered: "渠道已出结果但未能取回，已退还",
-  released: "渠道未受理，不扣费",
+  needs_reconciliation: "渠道未返回结果，点数暂时预占，待平台核对",
+  undelivered: "渠道已出结果但未能取回，点数已退回",
+  released: "渠道未受理，不扣点",
 };
 
+const ORIGIN_NOTE: Record<Row["origin"], string | null> = { manual: null, assistant: "由小秘书发起", batch: "批量生成", platform: "平台发起" };
+
 function amount(r: Row) {
-  if (r.state === "settled") return yuan(r.costMilli);
-  if (r.state === "released") return "¥0";
-  if (r.state === "undelivered") return <span className="ai-dim">¥0（退还 {yuan(r.estimatedMilli)}）</span>;
-  return r.estimatedMilli != null ? <span className="ai-dim">约 {yuan(r.estimatedMilli)}</span> : <span className="ai-dim">待定</span>;
+  if (r.state === "settled") {
+    const off = r.listMpt !== null && r.chargedMpt !== null && r.listMpt > r.chargedMpt;
+    return (
+      <span className="ai-cell-two">
+        <span>{points(r.chargedMpt, false)}</span>
+        {off && <span className="row-sub credit-strike">{points(r.listMpt, false)}</span>}
+      </span>
+    );
+  }
+  if (r.state === "released") return "0";
+  if (r.state === "undelivered") return <span className="ai-dim">0（退回 {points(r.heldMpt, false)}）</span>;
+  return r.heldMpt != null ? <span className="ai-dim">约 {points(r.heldMpt, false)}</span> : <span className="ai-dim">待定</span>;
+}
+
+/** 额度池卡片底部的发放说明:套餐按期发,其余是一次性的 */
+const GRANT_LABEL: Record<CreditPool["source"], string> = { plan: "本期发放", gift: "赠送", purchase: "购买", event: "活动发放", compensation: "补偿" };
+
+function PoolCard({ pool }: { pool: CreditPool }) {
+  const use = poolUse(pool);
+  const pct = pool.kind !== "compensation" && pool.grantedMpt > 0 ? Math.max(0, Math.min(100, (pool.balanceMpt / pool.grantedMpt) * 100)) : null;
+  return (
+    <section className={`usage-card credit-pool ${use.tone}`}>
+      <div className="credit-pool-head">
+        <b>{pool.name}</b>
+        <span className={`credit-tag ${use.tone}`}>{use.text}</span>
+        {pool.discountPermille !== 1000 && <span className="ai-chip amber">{discount(pool.discountPermille)}</span>}
+      </div>
+      <div className={`credit-pool-balance${pool.balanceMpt < 0 ? " negative" : ""}`}>
+        {points(pool.balanceMpt, false)}
+        <span>点</span>
+      </div>
+      {pct !== null ? (
+        <span className="usage-meter" aria-hidden>
+          <span style={{ width: `${pct}%` }} />
+        </span>
+      ) : (
+        <span className="credit-pool-dash" aria-hidden />
+      )}
+      <div className="credit-pool-foot">
+        <span className="credit-pool-granted" title={pool.reason ?? undefined}>
+          {pool.kind === "compensation"
+            ? "退还与补偿计入此处"
+            : `${GRANT_LABEL[pool.source]} ${points(pool.grantedMpt)}${pool.source !== "plan" && pool.reason ? ` · ${pool.reason}` : ""}`}
+        </span>
+        <span>{poolWhen(pool)}</span>
+      </div>
+      <p className="credit-pool-scope">适用于：{poolScope(pool)}</p>
+    </section>
+  );
+}
+
+function EventsTable({ events }: { events: CreditEvent[] }) {
+  if (!events.length) return <p className="admin-page-hint">这段时间没有发放、赠送或退还记录。</p>;
+  return (
+    <table className="admin-table usage-table">
+      <thead>
+        <tr>
+          <th>时间</th>
+          <th>类型</th>
+          <th>额度池</th>
+          <th className="right">点数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {events.map((e, i) => (
+          <tr key={`${e.at}:${e.pool.id}:${i}`}>
+            <td>{stamp(e.at)}</td>
+            <td>
+              <span className="ai-cell-two">
+                <span>{e.label}</span>
+                {e.sub && <span className="row-sub">{e.sub}</span>}
+              </span>
+            </td>
+            <td>{e.pool.name}</td>
+            <td className={`right credit-delta${e.amountMpt < 0 ? " minus" : ""}`}>
+              {e.amountMpt > 0 ? "+" : ""}
+              {points(e.amountMpt, false)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 export default function MyQuotaPage() {
-  const quota = useCreatorQuota();
+  const credits = useCreatorCredits();
   const [type, setType] = useState<UsageType>("all");
   const [days, setDays] = useState("1");
   const [page, setPage] = useState(1);
   const usage = useCreatorUsage({ type, days: Number(days), page });
-  const own = quota.data?.items.filter((i) => i.scope !== "platform") ?? [];
   const sum = usage.data;
+  const c = credits.data;
+  const manual = c ? pickOrder(c.pools, "manual") : [];
+  const assistant = c ? pickOrder(c.pools, "assistant") : [];
+  const rangeLabel = DAYS.find(([v]) => v === days)?.[1] ?? "";
+
+  const toolbar = (
+    <>
+      <span className="ai-seg" role="group" aria-label="类型">
+        {TYPES.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={type === v}
+            onClick={() => {
+              setType(v);
+              setPage(1);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+      <Select
+        size="sm"
+        ariaLabel="时间范围"
+        value={days}
+        onChange={(v) => {
+          setDays(v);
+          setPage(1);
+        }}
+        options={DAYS.map(([value, label]) => ({ value, label }))}
+      />
+    </>
+  );
+
+  const banner = (
+    <>
+      <p className="admin-page-hint">
+        {c?.plan ? `当前套餐：${c.plan.name}。` : "你还没有套餐，暂时不能使用需要点数的 AI 功能。"}
+        {c?.nextResetAt ? `下次发放：${localStamp(c.nextResetAt)}，未用完的套餐额度不累积到下一期。` : ""}1 点 = 0.01 美元。
+      </p>
+      {c && c.pools.length > 0 && (
+        <div className="credit-pools">
+          {c.pools.map((p) => (
+            <PoolCard key={p.id} pool={p} />
+          ))}
+        </div>
+      )}
+      {c && c.pools.length > 0 && (
+        <p className="usage-note">
+          自动选择额度池：手动生成时，按 {manual.join(" → ") || "—"} 的顺序，选用第一个余额足够的；小秘书发起的任务按 {assistant.join(" → ") || "—"}。
+          生成前也可手动更换额度池。每笔只从一个额度池扣除，不拆分。
+        </p>
+      )}
+      <h2 className="quota-ledger-title">
+        {type === "credits" ? "发放与退还" : "用量明细"}
+        {sum && type !== "credits" && (
+          <span className="usage-card-sub">
+            {rangeLabel}已扣 {points(sum.usedMpt)} · 预占中 {points(sum.heldMpt)}
+            {sum.refundedMpt > 0 ? ` · 已退回 ${points(sum.refundedMpt)}` : ""}
+          </span>
+        )}
+      </h2>
+    </>
+  );
+  const error = usage.error instanceof Error ? usage.error.message : credits.error instanceof Error ? credits.error.message : null;
+
+  if (type === "credits") {
+    return (
+      <ListShell title="我的额度" toolbar={toolbar} banner={banner} error={error} loading={usage.isLoading} isEmpty={false} emptyText={null} pager={null}>
+        {sum && <EventsTable events={sum.events} />}
+      </ListShell>
+    );
+  }
 
   return (
     <ListView<Row>
       title="我的额度"
-      toolbar={
-        <>
-          <span className="ai-seg" role="group" aria-label="类型">
-            {TYPES.map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={type === v}
-                onClick={() => {
-                  setType(v);
-                  setPage(1);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
-          <Select
-            size="sm"
-            ariaLabel="时间范围"
-            value={days}
-            onChange={(v) => {
-              setDays(v);
-              setPage(1);
-            }}
-            options={DAYS.map(([value, label]) => ({ value, label }))}
-          />
-        </>
-      }
-      banner={
-        <>
-          <p className="admin-page-hint">每次 AI 调用记录一行。提交时按预估金额预占，完成后按实际用量结算；渠道失败不扣费，渠道已出结果但平台未能取回的全额退还。</p>
-          <div className="usage-kpis quota-cards">
-            {own.length === 0 ? (
-              <div className="usage-kpi">
-                <span className="usage-kpi-label">个人额度</span>
-                <span className="usage-kpi-value">不限</span>
-                <div className="usage-kpi-sub">
-                  <span>内测期间没有设置个人额度上限</span>
-                </div>
-              </div>
-            ) : (
-              own.map((b) => {
-                const used = (b.spentMilli ?? 0) + (b.heldMilli ?? 0);
-                return (
-                  <div className="usage-kpi" key={`${b.scope}:${b.period}`}>
-                    <span className="usage-kpi-label">{PERIOD_LABEL[b.period]}可用</span>
-                    <span className="usage-kpi-value">{b.availableMilli != null ? yuan(b.availableMilli) : "待核对"}</span>
-                    <div className="usage-kpi-sub">
-                      <span className={`usage-meter${used >= b.limitMilli ? " over" : ""}`} aria-hidden>
-                        <span style={{ width: `${Math.min(100, b.limitMilli ? (used / b.limitMilli) * 100 : 100)}%` }} />
-                      </span>
-                      <span>
-                        上限 {yuan(b.limitMilli)} · 已用 {yuan(b.spentMilli)} · 预占 {yuan(b.heldMilli)}
-                      </span>
-                      <span>{PERIOD_RESET[b.period]}</span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-            {sum && (
-              <div className="usage-kpi">
-                <span className="usage-kpi-label">{DAYS.find(([v]) => v === days)?.[1]}已用</span>
-                <span className="usage-kpi-value">{yuan(sum.usedMilli)}</span>
-                <div className="usage-kpi-sub">
-                  <span>正在预占 {yuan(sum.heldMilli)}</span>
-                  {sum.refundedMilli > 0 && <span>已退还 {yuan(sum.refundedMilli)}</span>}
-                </div>
-              </div>
-            )}
-          </div>
-          <h2 className="quota-ledger-title">用量明细</h2>
-        </>
-      }
-      error={usage.error instanceof Error ? usage.error.message : quota.error instanceof Error ? quota.error.message : null}
+      toolbar={toolbar}
+      banner={banner}
+      error={error}
       columns={[
         { key: "time", header: "时间", render: (r) => stamp(r.acceptedAt) },
         { key: "work", header: "作品", render: (r) => r.project?.title ?? "—" },
@@ -142,7 +223,7 @@ export default function MyQuotaPage() {
           render: (r) => (
             <span className="ai-cell-two">
               <span>{skillLabel(r.skill)}</span>
-              {r.origin !== "manual" && <span className="row-sub">{r.origin === "assistant" ? "由小秘书发起" : r.origin === "batch" ? "批量生成" : "平台发起"}</span>}
+              {ORIGIN_NOTE[r.origin] && <span className="row-sub">{ORIGIN_NOTE[r.origin]}</span>}
             </span>
           ),
         },
@@ -159,7 +240,8 @@ export default function MyQuotaPage() {
             </span>
           ),
         },
-        { key: "amount", header: "金额", align: "right", render: amount },
+        { key: "pool", header: "额度池", render: (r) => r.pool?.name ?? <span className="ai-dim">—</span> },
+        { key: "amount", header: "点数", align: "right", render: amount },
         {
           key: "state",
           header: "状态",

@@ -8,7 +8,7 @@ import { assertTestDatabase } from "./database-safety";
 export async function truncateUsers(): Promise<void> {
   assertTestDatabase(process.env.DATABASE_URL);
   const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
-  await client`TRUNCATE TABLE users, c_projects, c_ai_ledger, c_ai_usage_daily CASCADE`;
+  await client`TRUNCATE TABLE users, c_projects, c_ai_ledger, c_ai_usage_daily, c_ai_fuse_trips CASCADE`;
   await client.end();
 }
 

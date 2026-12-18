@@ -61,7 +61,9 @@ import {
 import { EntityCard, WAIST_UP_SHOT_SIZES, IMAGE_NODE_COUNT_MAX, newContentId, type AssetRef, type BoardNode } from "@actiwave/dsl";
 import type { GenerationContext } from "@actiwave/db";
 import { dispatchGeneration, ensureGenerationExecutions } from "@actiwave/db/jobs";
-import { BudgetError, quoteCost, reserveGeneration, resolveGenerationContext, type GenerationKind } from "@actiwave/db/budget";
+import { BudgetError, quote, reserveGeneration, resolveGenerationContext, type GenerationKind } from "@actiwave/db/budget";
+import { pickPool, type PoolOption } from "@actiwave/db/credits";
+import { discounted } from "@actiwave/db/price";
 import { imageCapabilitiesOf, snapVideoDuration, videoCapabilitiesOf, type VideoCapabilities } from "@actiwave/generation";
 import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
@@ -71,7 +73,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
 import { ProjectsRepository } from "../projects/projects.repository";
-import { QuotaService } from "../llm/quota.service";
+import { budgetHttpError } from "../llm/quota.service";
 import { AssetsService } from "./assets.service";
 import { WAIST_UP_FRAME_HINT, guardFramePrompt } from "./frame-prompt";
 import { beatKey, roundKeyOf } from "./frame-wall";
@@ -135,7 +137,7 @@ interface BatchContext {
 
 @Injectable()
 export class BoardGenerateService {
-  constructor(private readonly assets: AssetsService, private readonly quota: QuotaService) {}
+  constructor(private readonly assets: AssetsService) {}
 
   /** 读作品、分镜(剧本 + 画布板)和设定;带了版本号就核对 */
   private async load(user: AuthUser, projectId: string, slug: string, revision?: number) {
@@ -340,6 +342,12 @@ export class BoardGenerateService {
     }));
   }
 
+  /** 溯源里跟着这次调用走的:小秘书发起的那一轮、创作者选的额度池(受理时只从它扣,ADR-085) */
+  private callExtra(input: BoardGenerateCall): Record<string, unknown> | undefined {
+    const extra = { ...(input.originRunId ? { originRunId: input.originRunId } : {}), ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}) };
+    return Object.keys(extra).length ? extra : undefined;
+  }
+
   /** 生成这一拍的视频:检查 → 组装 → 受理(一个任务) */
   async generateBeatVideo(user: AuthUser, projectId: string, slug: string, beatId: string, input: BoardGenerateCall): Promise<BoardGenerateResult> {
     const { project, doc, codex, revision } = await this.load(user, projectId, slug, input.revision);
@@ -366,7 +374,7 @@ export class BoardGenerateService {
       createdBy: user.id,
       provenance: this.videoProvenance({
         slug, beatId, beat, prompt, revision, model, resolution, plan,
-        extra: input.originRunId ? { originRunId: input.originRunId } : undefined,
+        extra: this.callExtra(input),
       }),
     }], assetVideoJob);
     return { status: "accepted", assetIds: [row!.id], notices: [...notices, ...plan.notices] };
@@ -393,7 +401,7 @@ export class BoardGenerateService {
     const round = randomUUID();
     const rows = await this.assets.acceptAssets(this.imageProvenances({
       slug, doc, node, prompt: prompt!, revision, model, plan, round,
-      extra: input.originRunId ? { originRunId: input.originRunId } : undefined,
+      extra: this.callExtra(input),
     }).map((provenance) => ({
       projectId,
       kind: "image" as const,
@@ -454,7 +462,7 @@ export class BoardGenerateService {
 
     const needsPrefer = !input.preview && planned.some((p) => p.category === "prefer") && !input.answers?.prefer;
     if (input.preview || needsPrefer) {
-      const estimates = await this.estimates(planned.map((p) => p.cost));
+      const summary = await this.summarize(user.id, planned.map((p) => p.cost), input.poolTypeId);
       return {
         status: "summary",
         items: planned.map((p, i) => ({
@@ -462,9 +470,9 @@ export class BoardGenerateService {
           ...(p.message ? { message: p.message } : {}),
           ...(p.creates ? { creates: true } : {}),
           amount: p.cost?.amount ?? 0,
-          estimateMilli: estimates[i] ?? null,
+          ...summary.items[i]!,
         })),
-        remainingMilli: await this.remainingToday(user.id),
+        pools: summary.pools, totalMpt: summary.totalMpt, totalListMpt: summary.totalListMpt, shortMpt: summary.shortMpt, options: summary.options,
       };
     }
 
@@ -501,7 +509,7 @@ export class BoardGenerateService {
           for (const provenance of p.job!.provenances) {
             const [asset] = await tx.insert(cAssets).values({
               projectId, kind: input.kind === "video" ? "video" : "image", status: "pending", createdBy: user.id,
-              provenance: { ...provenance, revision },
+              provenance: { ...provenance, revision, ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}) },
             }).returning();
             if (!asset) throw new Error("资产受理失败");
             for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as GenerationKind);
@@ -513,7 +521,7 @@ export class BoardGenerateService {
         return { status: "accepted" as const, replayed: false, beats: jobs.length, assetIds, skipped, notices };
       });
     } catch (error) {
-      if (error instanceof BudgetError) throw new HttpException(`整批未受理:${error.message}`, error.status);
+      if (error instanceof BudgetError) throw budgetHttpError(error, "整批未受理:");
       if (error instanceof HttpException) throw error;
       log.error("批量生成受理回滚", { error: error instanceof Error ? error.message : String(error) });
       throw new ServiceUnavailableException("生成服务暂时不可用,整批未受理,请稍后重试");
@@ -659,33 +667,68 @@ export class BoardGenerateService {
     return hit.model;
   }
 
-  /** 按受理时的价格估每一拍(毫元);模型不能用时为 null */
-  private async estimates(costs: Array<BatchCost | undefined>): Promise<Array<number | null>> {
-    if (!costs.some(Boolean)) return costs.map(() => null);
+  /**
+   * 批量确认的点数汇总(ADR-085):按受理时的售价估每一拍,再照受理的规则逐次挑额度池(手动发起的挑池顺序;一笔不拆,
+   * 一个池子不够了后面的换下一个;指定了额度池就只用它)。一拍出几张图就是几次调用,各挑各的。
+   * 返回每拍的标价和折后点数、预计扣哪种额度池,按额度池分组的合计,放不下的还差多少点,以及能选的额度池。
+   */
+  private async summarize(userId: string, costs: Array<BatchCost | undefined>, poolTypeId?: string) {
     return db.transaction(async (tx) => {
       const contexts = new Map<string, GenerationContext | null>();
-      const out: Array<number | null> = [];
+      const pending = new Map<string, number>();
+      const groups = new Map<string, { id: string; name: string; beats: number; amount: number; listMpt: number; chargeMpt: number; balanceMpt: number; discountPermille: number }>();
+      const options = new Map<string, { id: string; name: string; balanceMpt: number; discountPermille: number }>();
+      const seenPools = new Set<string>();
+      const items: Array<{ estimateListMpt: number | null; estimateMpt: number | null; pool: { id: string; name: string } | null }> = [];
+      let shortMpt = 0, totalMpt = 0, totalListMpt = 0;
+      const offer = (o: PoolOption) => {
+        const g = options.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, balanceMpt: 0, discountPermille: o.pool.discountPermille };
+        if (!seenPools.has(`opt:${o.pool.id}`)) { seenPools.add(`opt:${o.pool.id}`); g.balanceMpt += Math.max(0, o.balanceMpt); }
+        options.set(o.pool.poolTypeId, g);
+      };
       for (const c of costs) {
-        if (!c) { out.push(null); continue; }
+        if (!c) { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
         const key = `${c.kind}:${c.skill}:${c.modelKey ?? ""}`;
         if (!contexts.has(key)) {
           try { contexts.set(key, (await resolveGenerationContext(tx, c.skill, c.kind, c.modelKey)).context); } catch { contexts.set(key, null); }
         }
         const context = contexts.get(key);
+        let listMpt: number;
         try {
-          out.push(!context ? null : c.kind === "image" ? quoteCost(context, "image") * c.count
-            : quoteCost(context, "video", { inputBytes: 0, video: { durationSec: c.durationSec, ...(c.resolution ? { resolution: c.resolution } : {}) } }));
-        } catch { out.push(null); }
+          if (!context) throw new Error("没有可用模型");
+          listMpt = c.kind === "image" ? quote(context, "image").listMpt
+            : quote(context, "video", { inputBytes: 0, video: { durationSec: c.durationSec, ...(c.resolution ? { resolution: c.resolution } : {}) } }).listMpt;
+        } catch { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
+        const calls = c.kind === "image" ? c.count : 1;
+        const modelDiscountPermille = context!.discountPermille ?? 1000;
+        let charge = 0, first: { id: string; name: string } | null = null;
+        const counted = new Set<string>();
+        for (let i = 0; i < calls; i++) {
+          const pick = await pickPool(tx, { userId, initiator: "manual", skill: c.skill, modelKey: context!.modelKey, listMpt, modelDiscountPermille,
+            poolTypeId, pending });
+          for (const o of pick.eligible) offer(o);
+          if (!pick.picked) {
+            const need = discounted(listMpt, modelDiscountPermille, pick.eligible[0]?.pool.discountPermille ?? 1000, pick.planDiscountPermille);
+            charge += need; shortMpt += need;
+            continue;
+          }
+          const o = pick.picked.option;
+          pending.set(o.pool.id, (pending.get(o.pool.id) ?? 0) + pick.picked.chargeMpt);
+          charge += pick.picked.chargeMpt;
+          first ??= { id: o.pool.poolTypeId, name: o.type.name };
+          const g = groups.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, beats: 0, amount: 0, listMpt: 0, chargeMpt: 0, balanceMpt: 0,
+            discountPermille: o.pool.discountPermille };
+          if (!seenPools.has(o.pool.id)) { seenPools.add(o.pool.id); g.balanceMpt += o.balanceMpt; }
+          if (!counted.has(o.pool.poolTypeId)) { counted.add(o.pool.poolTypeId); g.beats += 1; }
+          g.amount += c.kind === "image" ? 1 : c.amount;
+          g.listMpt += listMpt; g.chargeMpt += pick.picked.chargeMpt;
+          groups.set(o.pool.poolTypeId, g);
+        }
+        items.push({ estimateListMpt: listMpt * calls, estimateMpt: charge, pool: first });
+        totalMpt += charge; totalListMpt += listMpt * calls;
       }
-      return out;
+      return { items, pools: [...groups.values()], totalMpt, totalListMpt, shortMpt, options: [...options.values()] };
     });
-  }
-
-  /** 今日剩余额度:各条日限额里最小的可用额;没有日限额时为 null */
-  private async remainingToday(userId: string): Promise<number | null> {
-    const snap = await this.quota.snapshot(userId);
-    const daily = snap.items.filter((w) => w.period === "daily" && w.availableMilli !== null).map((w) => w.availableMilli!);
-    return daily.length > 0 ? Math.min(...daily) : null;
   }
 
   /** 这一镜各个 AI 图片节点出过的各轮候选(新→旧,一轮里按候选编号) */

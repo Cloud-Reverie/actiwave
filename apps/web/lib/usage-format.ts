@@ -1,6 +1,6 @@
 /**
- * 用量与对账(ADR-084)的显示格式:金额、状态、发起方、技能类别。后台和创作端共用。
- * 第三期金额一律按人民币显示;第四期换成点数。
+ * 用量与对账(ADR-084)和点数(ADR-085)的显示格式:金额、点数、折扣、状态、发起方、技能类别。后台和创作端共用。
+ * 成本(平台付给渠道的)按人民币显示;创作者花的一律是点数(1 点 = 0.01 美元)。
  */
 import type { CallOrigin, CategoryMilli, UsageState } from "@actiwave/api";
 
@@ -18,6 +18,40 @@ export function money(micro: number | null | undefined, currency: string): strin
   const v = micro / 1e6;
   const digits = micro !== 0 && Math.abs(micro) < 10_000 ? 4 : 2;
   return `${v < 0 ? "-" : ""}${sign}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/**
+ * 千分之一点 → 「12.3 点」:保留一位小数,整百以上去掉小数;不足 0.1 点的显示「不到 0.1 点」。
+ * unit=false 只要数字。和服务端 formatPoints 同一规则。
+ */
+export function points(mpt: number | null | undefined, unit = true): string {
+  if (mpt == null) return "—";
+  const suffix = unit ? " 点" : "";
+  if (mpt > 0 && mpt < 100) return `不到 0.1${suffix}`;
+  if (mpt < 0 && mpt > -100) return `-0.1${suffix}`;
+  const v = Math.round(mpt / 100) / 10;
+  return `${v.toLocaleString("en-US", { minimumFractionDigits: v % 1 === 0 && Math.abs(v) >= 100 ? 0 : 1, maximumFractionDigits: 1 })}${suffix}`;
+}
+
+/** 输入框里的点数(「715」「0.5」)→ 千分之一点;不合法返回 null */
+export function parsePoints(text: string): number | null {
+  const t = text.trim().replace(/,/g, "");
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
+  return Math.round(Number(t) * 1000);
+}
+
+/** 千分之一点 → 输入框里的文字(去掉多余的 0) */
+export const pointsInput = (mpt: number) => String(mpt / 1000);
+
+/** 折扣千分比 → 「×0.80」 */
+export const discount = (permille: number) => `×${(permille / 1000).toFixed(2)}`;
+
+/** 输入框里的折扣(「0.8」)→ 千分比(0 到 1);不合法返回 null */
+export function parseDiscount(text: string): number | null {
+  const t = text.trim().replace(/^×/, "");
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
+  const v = Math.round(Number(t) * 1000);
+  return v >= 0 && v <= 1000 ? v : null;
 }
 
 export const count = (n: number) => n.toLocaleString("en-US");

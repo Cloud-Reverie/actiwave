@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * 管理端 · 用量与对账 · 总览(ADR-084):今日成本对平台每日上限、本月合计、在途、提醒、近 30 天走势、本月按模型。
- * 数据来自账本和按天汇总表;读之前服务端先把有改动的日子重算一遍。金额按人民币(第四期换成点数)。
+ * 管理端 · 用量与对账 · 总览(ADR-084/085):今日成本对两道发起方保险丝、本月合计、在途、提醒、近 30 天走势、
+ * 本月按模型和按额度池。数据来自账本和按天汇总表;读之前服务端先把有改动的日子重算一遍。
+ * 成本按人民币,创作者花掉的按点数。
  */
 import { useAdminUsageOverview } from "@actiwave/api/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { count, stamp, utcDay, yuan } from "@/lib/usage-format";
+import { count, points, stamp, utcDay, yuan } from "@/lib/usage-format";
 import { CostChart, CostLegend, ticksOf } from "./cost-chart";
 import { GroupTable } from "./group-table";
 import { Kpi, Meter, UsagePage } from "./usage-shell";
@@ -23,18 +24,19 @@ export default function AdminUsageOverviewPage() {
         <>
           <div className="usage-kpis">
             <Kpi label="今日成本" value={yuan(today.costMilli)}>
-              {today.limitMilli != null ? (
-                <>
-                  <span>平台每日上限 {yuan(today.limitMilli)}</span>
-                  <Meter pct={today.limitMilli ? (today.costMilli / today.limitMilli) * 100 : 100} />
-                </>
-              ) : (
-                <span>未设平台每日上限</span>
-              )}
+              <span>
+                手动发起 {yuan(today.manual.usedMilli)} / {yuan(today.manual.limitMilli)}
+              </span>
+              <Meter pct={today.manual.limitMilli ? (today.manual.usedMilli / today.manual.limitMilli) * 100 : 100} />
+              <span>
+                小秘书发起 {yuan(today.assistant.usedMilli)} / {yuan(today.assistant.limitMilli)}
+              </span>
+              <Meter pct={today.assistant.limitMilli ? (today.assistant.usedMilli / today.assistant.limitMilli) * 100 : 100} tone="dream" />
               {today.undeliveredMilli > 0 && <span>其中未交付 {yuan(today.undeliveredMilli)}</span>}
             </Kpi>
             <Kpi label="今日调用" value={`${count(today.calls)} 次`}>
               <span>按受理时间计（UTC 日期）</span>
+              <span>扣点 {points(today.chargedMpt)}</span>
             </Kpi>
             <Kpi label="在途" value={yuan(inflight.heldMilli)}>
               <span>
@@ -97,6 +99,18 @@ export default function AdminUsageOverviewPage() {
             />
             <p className="admin-page-hint ai-note">{data.asOf ? `按日汇总，数据截至 ${stamp(data.asOf)}` : "按日汇总表还没有数据"}</p>
           </section>
+
+          {data.byPool.length > 0 && (
+            <section className="usage-section">
+              <h2>
+                本月按额度池
+                <Link className="usage-section-link" href="/admin/llm/plans">
+                  套餐与额度池 →
+                </Link>
+              </h2>
+              <GroupTable rows={data.byPool} nameHeader="额度池" />
+            </section>
+          )}
         </>
       )}
     </UsagePage>

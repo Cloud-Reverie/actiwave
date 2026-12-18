@@ -35,8 +35,11 @@ import {
   LOCALIZATION_ORIGIN_VALUES,
   GENERATION_EXECUTION_STATUS_VALUES,
   LLM_MODALITY_VALUES,
-  LLM_BUDGET_SCOPE_VALUES,
-  LLM_BUDGET_PERIOD_VALUES,
+  AI_CREDIT_MOVE_KIND_VALUES,
+  AI_FUSE_VALUES,
+  AI_INITIATOR_VALUES,
+  AI_POOL_PERIOD_VALUES,
+  AI_POOL_SOURCE_VALUES,
   PROJECT_STATUS_VALUES,
   PROJECT_VISIBILITY_VALUES,
   REVISION_SOURCE_VALUES,
@@ -60,6 +63,11 @@ export const blobStateEnum = pgEnum('blob_state', [...BLOB_STATE_VALUES]);
 export const budgetModeEnum = pgEnum('budget_mode', [...BUDGET_MODE_VALUES]);
 export const aiLedgerStatusEnum = pgEnum('ai_ledger_status', [...AI_LEDGER_STATUS_VALUES]);
 export const aiCallOriginEnum = pgEnum('ai_call_origin', [...AI_CALL_ORIGIN_VALUES]);
+export const aiInitiatorEnum = pgEnum('ai_initiator', [...AI_INITIATOR_VALUES]);
+export const aiPoolPeriodEnum = pgEnum('ai_pool_period', [...AI_POOL_PERIOD_VALUES]);
+export const aiPoolSourceEnum = pgEnum('ai_pool_source', [...AI_POOL_SOURCE_VALUES]);
+export const aiCreditMoveKindEnum = pgEnum('ai_credit_move_kind', [...AI_CREDIT_MOVE_KIND_VALUES]);
+export const aiFuseEnum = pgEnum('ai_fuse', [...AI_FUSE_VALUES]);
 export const userStatusEnum = pgEnum("user_status", [...USER_STATUS_VALUES]);
 
 /** RBAC 角色。角色→权限的映射在 server 的 common/rbac,不在存储层 */
@@ -185,8 +193,6 @@ export const assetSourceEnum = pgEnum("asset_source", [...ASSET_SOURCE_VALUES]);
 export const assetFolderKindEnum = pgEnum("asset_folder_kind", [...ASSET_FOLDER_KIND_VALUES]);
 export const revisionSourceEnum = pgEnum("revision_source", [...REVISION_SOURCE_VALUES]);
 export const llmModalityEnum = pgEnum("llm_modality", [...LLM_MODALITY_VALUES]);
-export const llmBudgetScopeEnum = pgEnum("llm_budget_scope", [...LLM_BUDGET_SCOPE_VALUES]);
-export const llmBudgetPeriodEnum = pgEnum("llm_budget_period", [...LLM_BUDGET_PERIOD_VALUES]);
 
 /** 项目实体行。premise=叙事根;style_*=视觉锚点;gen_*=生成参数;variables=玩法变量声明集 */
 export const cProjects = pgTable("c_projects", {
@@ -661,6 +667,19 @@ export const cAiModels = pgTable(
     /** 一句特点(创作者选模型时看到) */
     note: text("note"),
     sort: integer("sort").notNull().default(0),
+    /**
+     * 售价(ADR-085):coefficient 按成本乘系数(系数为空 = 平台默认系数),再按美元汇率折成点数,成本或汇率变了自动出新版;
+     * manual 手填点数,成本怎么变都不动。sale 是当前售价价目(单价是千分之一点),sale_version = 内容的 sha256,
+     * 每一版都追加进 c_ai_prices。
+     */
+    priceMode: text("price_mode").$type<AiPriceMode>().notNull().default("coefficient"),
+    priceCoefficientPermille: integer("price_coefficient_permille"),
+    sale: jsonb("sale").$type<PriceTable>().notNull().default(sql`'[]'::jsonb`),
+    saleVersion: text("sale_version").notNull().default(""),
+    /** 模型折扣(千分比,1000 = 不打折):限时活动用,和额度池、套餐的折扣相乘 */
+    discountPermille: integer("discount_permille").notNull().default(1000),
+    /** 模型折扣到期时间(空 = 一直有效);过了就按不打折算 */
+    discountUntil: timestamp("discount_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -668,8 +687,13 @@ export const cAiModels = pgTable(
     uniqueIndex("c_ai_models_upstream").on(t.channelId, t.upstream),
     check("c_ai_models_key", sql`${t.key} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(${t.key}) <= 64`),
     check("c_ai_models_scope", sql`${t.scope} in ('creator', 'internal', 'offline')`),
+    check("c_ai_models_price_mode", sql`${t.priceMode} in ('coefficient', 'manual')`),
+    check("c_ai_models_discount", sql`${t.discountPermille} between 0 and 1000`),
+    check("c_ai_models_coefficient", sql`${t.priceCoefficientPermille} is null or ${t.priceCoefficientPermille} between 1 and 100000`),
   ],
 );
+/** 售价的定法(ADR-085) */
+export type AiPriceMode = "coefficient" | "manual";
 
 /**
  * 受理时冻结在调用上的上下文(ADR-082),不含密钥;已有任务通过 channelId 读取轮换后的密钥。
@@ -686,6 +710,12 @@ export interface GenerationContext {
   currency: "CNY" | "USD";
   cost: PriceTable;
   costVersion: string;
+  /** 售价价目(千分之一点)和版本、模型折扣(千分比),受理时和成本一起冻结(ADR-085);第四期之前受理的调用没有 */
+  sale?: PriceTable;
+  saleVersion?: string;
+  discountPermille?: number;
+  /** 受理时平台的美元汇率(千分比),美元渠道的成本折人民币用 */
+  usdRatePermille?: number;
 }
 export interface GenerationResult {
   sha256?: string;
@@ -764,32 +794,28 @@ export const cAiSkillModels = pgTable(
 );
 
 /**
- * LLM 配额窗口(ADR-041 成本闸门):平台/会员档/单用户 × 日/周/月。
- * 求值顺序 user 覆盖 > tier 默认 > platform 兜底;同主体可并存多周期窗口,任一超限即拒。
- * scopeKey 约定:'' = platform(唯一);tier = 档位名(如 free/creator,会员体系接入时生效);
- * user = 用户 id。会员体系立项时只需在 users 加 tier 字段 + 插配置行,检查代码零改动。
+ * 平台开关(ADR-085,取代 c_budget_control),单行 id = global;所有金额决策先锁它。
+ * 保险丝按发起方:手动发起(含批量)和小秘书发起每天的成本上限(人民币毫元,按受理时间的 UTC 日,含在途预占)、
+ * 在途上限(还没定的调用的预估成本合计,不分日期)、影子 / 强制。和创作者的余额无关。
+ * 售价设置:平台默认售价系数(千分比)、美元汇率(1 美元折多少人民币,千分比);新用户默认套餐(开通创作者时加入)。
  */
-export const cLlmBudgets = pgTable(
-  "c_llm_budgets",
-  {
-    id: id(),
-    scope: llmBudgetScopeEnum("scope").notNull(),
-    scopeKey: text("scope_key").notNull().default(""),
-    period: llmBudgetPeriodEnum("period").notNull(),
-    limitMilli: integer("limit_milli").notNull(),
-    enabled: boolean("enabled").notNull().default(true),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [uniqueIndex("c_llm_budgets_unique").on(t.scope, t.scopeKey, t.period)],
-);
-
-/** 所有受理/结算先锁此单行,跨 server/worker 串行化金额决策。上线先 shadow 核对,显式切 enforce。 */
-export const cBudgetControl = pgTable('c_budget_control', {
+export const cAiControl = pgTable('c_ai_control', {
   id: text('id').primaryKey().default('global'),
   mode: budgetModeEnum('mode').notNull().default('shadow'),
+  manualDailyLimitMilli: bigint('manual_daily_limit_milli', { mode: 'number' }).notNull().default(50_000),
+  assistantDailyLimitMilli: bigint('assistant_daily_limit_milli', { mode: 'number' }).notNull().default(200_000),
   inflightLimitMilli: bigint('inflight_limit_milli', { mode: 'number' }).notNull().default(50_000),
-});
+  /** 达到上限的 80% 时在「总览」的提醒里显示 */
+  alertNearLimit: boolean('alert_near_limit').notNull().default(true),
+  saleCoefficientPermille: integer('sale_coefficient_permille').notNull().default(1000),
+  usdRatePermille: integer('usd_rate_permille').notNull().default(7000),
+  newUserPlanId: uuid('new_user_plan_id').references((): AnyPgColumn => cAiPlans.id, { onDelete: 'restrict' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('c_ai_control_singleton', sql`${t.id} = 'global'`),
+  check('c_ai_control_coefficient', sql`${t.saleCoefficientPermille} between 1 and 100000`),
+  check('c_ai_control_usd_rate', sql`${t.usdRatePermille} between 1000 and 100000`),
+]);
 /**
  * 账本(ADR-084):一次可能计费的调用一行,取代 c_budget_reservations(预占)和 c_llm_usage(流水)。
  * 受理时写入(预占 = 预估成本),结算、释放、待核对、未交付都改这一行;统计全从它出。
@@ -823,11 +849,26 @@ export const cAiLedger = pgTable('c_ai_ledger', {
   mode: budgetModeEnum('mode').notNull(),
   wouldReject: boolean('would_reject').notNull().default(false),
   reason: text('reason'),
+  /**
+   * 点数(ADR-085,千分之一点):pool_id 是受理时预占的额度池(结算永远落在它上面,平台发起的和旧账为空);
+   * list_mpt 标价点数(按售价、实际用量,结算前是预估);held_mpt 预占的点数(折后);charged_mpt 实扣点数(结算后,折后);
+   * 三个折扣(千分比)和售价版本受理时冻结。
+   */
+  poolId: uuid('pool_id').references((): AnyPgColumn => cAiPools.id, { onDelete: 'restrict' }),
+  poolTypeId: uuid('pool_type_id').references((): AnyPgColumn => cAiPoolTypes.id, { onDelete: 'restrict' }),
+  listMpt: bigint('list_mpt', { mode: 'number' }),
+  heldMpt: bigint('held_mpt', { mode: 'number' }),
+  chargedMpt: bigint('charged_mpt', { mode: 'number' }),
+  modelDiscountPermille: integer('model_discount_permille').notNull().default(1000),
+  poolDiscountPermille: integer('pool_discount_permille').notNull().default(1000),
+  planDiscountPermille: integer('plan_discount_permille').notNull().default(1000),
+  saleVersion: text('sale_version'),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
   settledAt: timestamp('settled_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   index('c_ai_ledger_payer_time').on(t.payerId, t.acceptedAt),
+  index('c_ai_ledger_pool').on(t.poolId),
   index('c_ai_ledger_project_time').on(t.projectId, t.acceptedAt),
   index('c_ai_ledger_status_time').on(t.status, t.acceptedAt),
   index('c_ai_ledger_time').on(t.acceptedAt),
@@ -865,6 +906,8 @@ export const cAiUsageDaily = pgTable('c_ai_usage_daily', {
   modelKey: text('model_key'),
   channelId: uuid('channel_id'),
   origin: aiCallOriginEnum('origin').notNull(),
+  /** 额度池类型(ADR-085;平台发起的和旧账为空) */
+  poolTypeId: uuid('pool_type_id'),
   calls: integer('calls').notNull().default(0),
   settled: integer('settled').notNull().default(0),
   released: integer('released').notNull().default(0),
@@ -877,9 +920,12 @@ export const cAiUsageDaily = pgTable('c_ai_usage_daily', {
   undeliveredMilli: bigint('undelivered_milli', { mode: 'number' }).notNull().default(0),
   /** 还没定的:预占中、待核对的预估成本 */
   heldMilli: bigint('held_milli', { mode: 'number' }).notNull().default(0),
+  /** 点数(千分之一点):已结算的实扣、还没定的预占 */
+  chargedMpt: bigint('charged_mpt', { mode: 'number' }).notNull().default(0),
+  heldMpt: bigint('held_mpt', { mode: 'number' }).notNull().default(0),
   refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
-  unique('c_ai_usage_daily_identity').on(t.day, t.payerId, t.projectId, t.skill, t.kind, t.modelKey, t.channelId, t.origin).nullsNotDistinct(),
+  unique('c_ai_usage_daily_identity').on(t.day, t.payerId, t.projectId, t.skill, t.kind, t.modelKey, t.channelId, t.origin, t.poolTypeId).nullsNotDistinct(),
   index('c_ai_usage_daily_day').on(t.day),
 ]);
 
@@ -914,10 +960,183 @@ export const cAiChannelMonths = pgTable('c_ai_channel_months', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.channelId, t.month] })]);
 
+// ---------- 点数、额度池与套餐(ADR-085) ----------
+
+/**
+ * 售价的历史版本(ADR-085):只追加。模型每出一版售价(改系数、改手填价、成本或汇率变了)追加一行;
+ * 账本记 sale_version,这里能查到那一版的价目。table 的单价是千分之一点。
+ */
+export const cAiPrices = pgTable('c_ai_prices', {
+  id: id(),
+  modelKey: text('model_key').notNull().references(() => cAiModels.key, { onDelete: 'cascade' }),
+  version: text('version').notNull(),
+  mode: text('mode').$type<AiPriceMode>().notNull(),
+  /** 按系数时用的系数和汇率(千分比);手填为空 */
+  coefficientPermille: integer('coefficient_permille'),
+  usdRatePermille: integer('usd_rate_permille'),
+  table: jsonb('table').$type<PriceTable>().notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('c_ai_prices_model').on(t.modelKey, t.createdAt)]);
+
+/**
+ * 额度池类型(ADR-085,界面上就叫「额度池」):模板,定能用在哪些技能(必要时再限定模型);每人每期各领一份(c_ai_pools)。
+ * models 为空 = 不限,跟着技能走。kind = compensation 的是系统的「常驻补偿池」:只有一行,能用于全部技能,
+ * 不能改、不能归档,挑池时固定排最后(不进 c_ai_pick_orders)。归档 = 软删除,历史账目照常显示。
+ */
+export const cAiPoolTypes = pgTable('c_ai_pool_types', {
+  id: id(),
+  name: text('name').notNull(),
+  kind: text('kind').$type<'normal' | 'compensation'>().notNull().default('normal'),
+  skills: text('skills').array().notNull().default(sql`'{}'::text[]`),
+  models: text('models').array(),
+  /** 后台和创作端的显示顺序 */
+  sort: integer('sort').notNull().default(0),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('c_ai_pool_types_name').on(t.name),
+  uniqueIndex('c_ai_pool_types_compensation').on(t.kind).where(sql`${t.kind} = 'compensation'`),
+  check('c_ai_pool_types_kind', sql`${t.kind} in ('normal', 'compensation')`),
+]);
+
+/** 挑池顺序(ADR-085):每个发起方一张有顺序的可用池列表;常驻补偿池固定排最后,不入表 */
+export const cAiPickOrders = pgTable('c_ai_pick_orders', {
+  initiator: aiInitiatorEnum('initiator').notNull(),
+  poolTypeId: uuid('pool_type_id').notNull().references(() => cAiPoolTypes.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull(),
+}, t => [primaryKey({ columns: [t.initiator, t.poolTypeId] })]);
+
+/** 套餐(ADR-085):包含哪些额度池(c_ai_plan_pools)、套餐折扣(千分比)。只发给创作者;归档 = 软删除 */
+export const cAiPlans = pgTable('c_ai_plans', {
+  id: id(),
+  name: text('name').notNull(),
+  /** 备注(仅后台可见) */
+  note: text('note').notNull().default(''),
+  discountPermille: integer('discount_permille').notNull().default(1000),
+  sort: integer('sort').notNull().default(0),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('c_ai_plans_name').on(t.name),
+  check('c_ai_plans_discount', sql`${t.discountPermille} between 0 and 1000`),
+]);
+
+/** 套餐里的一个额度池:每人每期发多少点(界面上叫「额度计划」,千分之一点)、多久一期、额度池折扣 */
+export const cAiPlanPools = pgTable('c_ai_plan_pools', {
+  planId: uuid('plan_id').notNull().references(() => cAiPlans.id, { onDelete: 'cascade' }),
+  poolTypeId: uuid('pool_type_id').notNull().references(() => cAiPoolTypes.id, { onDelete: 'restrict' }),
+  pointsMpt: bigint('points_mpt', { mode: 'number' }).notNull(),
+  period: aiPoolPeriodEnum('period').notNull().default('daily'),
+  discountPermille: integer('discount_permille').notNull().default(1000),
+  position: integer('position').notNull().default(0),
+}, t => [
+  primaryKey({ columns: [t.planId, t.poolTypeId] }),
+  check('c_ai_plan_pools_points', sql`${t.pointsMpt} >= 0`),
+  check('c_ai_plan_pools_discount', sql`${t.discountPermille} between 0 and 1000`),
+]);
+
+/** 用户当前的套餐(ADR-085):每人最多一个;没开通创作者的用户没有 */
+export const cAiUserPlans = pgTable('c_ai_user_plans', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  planId: uuid('plan_id').notNull().references(() => cAiPlans.id, { onDelete: 'restrict' }),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  note: text('note'),
+}, t => [index('c_ai_user_plans_plan').on(t.planId)]);
+
+/**
+ * 用户名下的一个额度池(ADR-085)= 用户 × 额度池类型 × 时间段。余额不存死数:发放点数 + c_ai_credit_moves 的合计。
+ * 套餐发的按天 / 周 / 月懒生成(当期第一次用到时才建),到期作废;赠送这类独立池发放时填点数、有效期(可以不设)和折扣;
+ * 常驻补偿池每人一个,不过期,发放点数为 0,全靠变动入账。revoked_at:换套餐作废、赠送收回余额,之后不能再用。
+ * 能用的技能和限定模型跟着额度池类型走。
+ */
+export const cAiPools = pgTable('c_ai_pools', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  poolTypeId: uuid('pool_type_id').notNull().references(() => cAiPoolTypes.id, { onDelete: 'restrict' }),
+  source: aiPoolSourceEnum('source').notNull(),
+  /** 套餐发的:哪个套餐、周期 */
+  planId: uuid('plan_id').references(() => cAiPlans.id, { onDelete: 'set null' }),
+  period: aiPoolPeriodEnum('period'),
+  grantedMpt: bigint('granted_mpt', { mode: 'number' }).notNull().default(0),
+  discountPermille: integer('discount_permille').notNull().default(1000),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull().defaultNow(),
+  /** 到期时间(不含);空 = 不过期 */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** 发放原因(赠送、补偿给创作者看)或支付单号 */
+  reason: text('reason'),
+  /** 发放这个池子的后台改动(赠送一批人时同一条) */
+  changeId: uuid('change_id').references((): AnyPgColumn => cAiConfigChanges.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('c_ai_pools_user').on(t.userId, t.expiresAt),
+  index('c_ai_pools_change').on(t.changeId),
+  uniqueIndex('c_ai_pools_plan_period').on(t.userId, t.poolTypeId, t.startsAt).where(sql`${t.source} = 'plan' and ${t.revokedAt} is null`),
+  uniqueIndex('c_ai_pools_compensation').on(t.userId).where(sql`${t.source} = 'compensation'`),
+  check('c_ai_pools_granted', sql`${t.grantedMpt} >= 0`),
+  check('c_ai_pools_discount', sql`${t.discountPermille} between 0 and 1000`),
+]);
+
+/**
+ * 点数的一次变动(ADR-085):只追加。预占记负数,结算记实扣与预占的差,释放和退还记正数,后台调整正负都有。
+ * 来自调用的带 call_id,来自后台改动的带 change_id。
+ */
+export const cAiCreditMoves = pgTable('c_ai_credit_moves', {
+  id: id(),
+  poolId: uuid('pool_id').notNull().references(() => cAiPools.id, { onDelete: 'cascade' }),
+  kind: aiCreditMoveKindEnum('kind').notNull(),
+  amountMpt: bigint('amount_mpt', { mode: 'number' }).notNull(),
+  callId: uuid('call_id'),
+  changeId: uuid('change_id').references((): AnyPgColumn => cAiConfigChanges.id, { onDelete: 'set null' }),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('c_ai_credit_moves_pool').on(t.poolId),
+  index('c_ai_credit_moves_call').on(t.callId),
+  index('c_ai_credit_moves_change').on(t.changeId),
+]);
+
+/**
+ * 后台改动记录(ADR-085):只追加。套餐、额度池类型、挑池顺序、换套餐、赠送与收回、补偿、新用户配置、保险丝、售价设置。
+ * target 是改的东西(plan / pool_type / pick_order / user_plan / gift / gift_revoke / compensation / new_user / fuse / price),
+ * target_id 是它的 id(用户、套餐、额度池类型、模型标识);affected_users / affected_mpt 是动到余额的人数和点数合计。
+ */
+export const cAiConfigChanges = pgTable('c_ai_config_changes', {
+  id: id(),
+  actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  target: text('target').notNull(),
+  targetId: text('target_id'),
+  summary: text('summary').notNull(),
+  before: jsonb('before').$type<unknown>(),
+  after: jsonb('after').$type<unknown>(),
+  reason: text('reason').notNull().default(''),
+  affectedUsers: integer('affected_users').notNull().default(0),
+  affectedMpt: bigint('affected_mpt', { mode: 'number' }).notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('c_ai_config_changes_target').on(t.target, t.targetId, t.createdAt)]);
+
+/** 保险丝触发记录(ADR-085):强制模式下某道保险丝当天第一次拦下调用记一行,之后只加次数和最后时间 */
+export const cAiFuseTrips = pgTable('c_ai_fuse_trips', {
+  day: date('day', { mode: 'string' }).notNull(),
+  fuse: aiFuseEnum('fuse').notNull(),
+  limitMilli: bigint('limit_milli', { mode: 'number' }).notNull(),
+  count: integer('count').notNull().default(1),
+  firstAt: timestamp('first_at', { withTimezone: true }).notNull().defaultNow(),
+  lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.day, t.fuse] })]);
+
 export type CAiChannelRow = typeof cAiChannels.$inferSelect;
 export type CAiModelRow = typeof cAiModels.$inferSelect;
 export type CAiSkillSettingsRow = typeof cAiSkillSettings.$inferSelect;
 export type CAiLedgerRow = typeof cAiLedger.$inferSelect;
+export type CAiControlRow = typeof cAiControl.$inferSelect;
+export type CAiPoolTypeRow = typeof cAiPoolTypes.$inferSelect;
+export type CAiPlanRow = typeof cAiPlans.$inferSelect;
+export type CAiPlanPoolRow = typeof cAiPlanPools.$inferSelect;
+export type CAiPoolRow = typeof cAiPools.$inferSelect;
 
 export type CProjectRow = typeof cProjects.$inferSelect;
 export type CCodexEntityRow = typeof cCodexEntities.$inferSelect;

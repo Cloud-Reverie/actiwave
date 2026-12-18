@@ -1,5 +1,5 @@
 /**
- * 计费改造的内容迁移「2026-12-billing-layers」:第一期(ADR-082)渠道与模型、第二期(ADR-083)技能设置、第三期(ADR-084)账本。
+ * 计费改造的内容迁移「2026-12-billing-layers」:第一期(ADR-082)渠道与模型、第二期(ADR-083)技能设置、第三期(ADR-084)账本、第四期(ADR-085)套餐与额度池。
  * 对着分镜上线之后生产库的样子(迁到 0049、分镜的内容迁移已经开放)写进旧形状的渠道、模型、路由、提示词覆盖、调用记录、
  * 预占、生成任务溯源、画布板、源快照和作品生成默认,再跑 0050 到 0052 和内容迁移。
  */
@@ -35,6 +35,16 @@ async function seedBeforeBilling(pg: postgres.Sql) {
     seedance: randomUUID(), h3: randomUUID(), deepseek: randomUUID(), m3Jdo: randomUUID(), h3ImageOld: randomUUID(), h3Image: randomUUID(),
   };
   await pg`insert into users (id, username, password_hash, nickname) values (${user}, ${user}, 'not-for-login', 'billing')`;
+  // 创作者角色(第四期:现有创作者加入新用户默认套餐);另一位不是创作者的用户不分配套餐
+  const reader = randomUUID(), creatorRole = randomUUID();
+  await pg`insert into users (id, username, password_hash, nickname) values (${reader}, ${reader}, 'not-for-login', 'reader')`;
+  await pg`insert into roles (id, key, name) values (${creatorRole}, 'creator', '创作者')`;
+  await pg`insert into user_roles (user_id, role_id) values (${user}, ${creatorRole})`;
+  // 旧限额(第四期换成平台保险丝):平台每日 30 元、强制模式、在途 80 元;档位和个人限额不再使用
+  await pg`update c_budget_control set mode = 'enforce', inflight_limit_milli = 80000 where id = 'global'`;
+  await pg`insert into c_llm_budgets (id, scope, scope_key, period, limit_milli, enabled) values
+    (${randomUUID()}, 'platform', '', 'daily', 30000, true), (${randomUUID()}, 'tier', 'free', 'daily', 5000, true),
+    (${randomUUID()}, 'user', ${user}, 'monthly', 9000, false)`;
   const provider = (id: string, name: string, type: string, enabled: boolean, minutesAgo: number) => pg`
     insert into c_llm_providers (id, name, type, base_url, api_key_enc, enabled, created_at)
     values (${id}, ${name}, ${type}, ${`https://${type}.example.test`}, ${`enc:${name}`}, ${enabled}, now() - make_interval(mins => ${minutesAgo}))`;
@@ -124,14 +134,14 @@ async function seedBeforeBilling(pg: postgres.Sql) {
   };
   await pg`insert into c_project_versions (id, project_id, version, bundle, source_snapshot)
     values (${randomUUID()}, ${project}, 1, ${j({ meta: { title: 'billing' }, shots: {} })}::text::jsonb, ${j(snapshot)}::text::jsonb)`;
-  return { user, project, ch, m, assets, runs };
+  return { user, reader, project, ch, m, assets, runs };
 }
 
-describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(ADR-083)、账本(ADR-084)', () => {
+describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(ADR-083)、账本(ADR-084)、套餐与额度池(ADR-085)', () => {
   it('0050、0051 不动有数据的旧表;试转不写库;正式迁移搬配置、换掉作品和记录里的模型 id、删旧表;结构和全新库一致;可重跑', async () => {
     let migratedStructure: Awaited<ReturnType<typeof structureOf>> | undefined;
     await withDatabase(BEFORE_BILLING_IDX, async (pg) => {
-      const { user, project, ch, assets, runs } = await seedBeforeBilling(pg);
+      const { user, reader, project, ch, assets, runs } = await seedBeforeBilling(pg);
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
       // 有数据的库:0050 到 0052 只建新表、加新列,旧服务照常读写旧表
       expect(await tableExists(pg, 'c_llm_providers')).toBe(true);
@@ -141,6 +151,9 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(await tableExists(pg, 'c_llm_skills')).toBe(true);
       expect(await tableExists(pg, 'c_ai_models')).toBe(true);
       expect(await tableExists(pg, 'c_ai_skill_settings')).toBe(true);
+      expect(await tableExists(pg, 'c_llm_budgets')).toBe(true);
+      expect(await tableExists(pg, 'c_budget_control')).toBe(true);
+      expect(await tableExists(pg, 'c_ai_plans')).toBe(true);
       expect(await contentGate(pg)).toEqual({ state: 'pending', ids: ['2026-12-billing-layers'] });
 
       const lines: string[] = [];
@@ -161,6 +174,10 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
       expect(log).toContain('账本:来自预占:1');
       expect(log).toContain('旧账:1 行,已结算 2.92 元,未定的预占 0.00 元');
       expect(log).toContain('技能 video.beat:默认 doubao-seedance-2-5-260628,顺序 doubao-seedance-2-5-260628 → minimax-hailuo-2-3 → minimax-h3');
+      expect(log).toContain('平台开关:强制模式,在途上限 80.00 元;手动发起每日上限 30.00 元(来自旧的平台每日上限)');
+      expect(log).toContain('不再使用的旧限额:tier/free daily 5.00 元');
+      expect(log).toContain(`不再使用的旧限额:user/${user} monthly 9.00 元(已停用)`);
+      expect(log).toContain('加入「内测创作者」的创作者:1');
       expect(await pg`select key from c_ai_models`).toHaveLength(0);
       expect(await pg`select skill from c_ai_skill_settings`).toHaveLength(0);
       expect(await pg`select id from content_migrations where id = '2026-12-billing-layers'`).toHaveLength(0);
@@ -255,6 +272,26 @@ describe('计费改造的内容迁移:渠道与模型(ADR-082)、技能设置(AD
         model_key: 'doubao-seedance-2-5-260628', channel_id: ch.jdo, upstream: 'doubao-seedance-2-5-260628', origin: 'manual', status: 'settled',
         estimated_milli: '3000', cost_milli: '2920', currency: 'CNY', cost_version: execs.get(runs.video)!.context!.costVersion });
       expect(ledger[0]!.settled_at).not.toBeNull();
+
+      // 第四期:旧限额换成平台保险丝,现有创作者加入新用户默认套餐,旧账补点数(1 点 = 0.01 美元,汇率 7.000),模型出第一版售价,旧表删掉
+      for (const t of ['c_llm_budgets', 'c_budget_control']) expect(await tableExists(pg, t)).toBe(false);
+      expect((await pg`select typname from pg_type where typname in ('llm_budget_scope', 'llm_budget_period')`)).toHaveLength(0);
+      const [control] = await pg`select mode::text as mode, inflight_limit_milli::text as inflight, manual_daily_limit_milli::text as manual,
+        assistant_daily_limit_milli::text as assistant from c_ai_control where id = 'global'`;
+      expect(control).toEqual({ mode: 'enforce', inflight: '80000', manual: '30000', assistant: '200000' });
+      const userPlans = await pg<{ user_id: string; name: string }[]>`select up.user_id, p.name from c_ai_user_plans up join c_ai_plans p on p.id = up.plan_id`;
+      expect(userPlans).toEqual([{ user_id: user, name: '内测创作者' }]);
+      expect(userPlans.map((r) => r.user_id)).not.toContain(reader);
+      expect(await pg`select summary, affected_users from c_ai_config_changes where target = 'user_plan'`).toEqual([
+        { summary: '计费改造上线:现有 1 位创作者加入「内测创作者」', affected_users: 1 },
+      ]);
+      const [points] = await pg`select pool_id, list_mpt::text as list, held_mpt::text as held, charged_mpt::text as charged from c_ai_ledger`;
+      // 2920 毫元 → ceil(2920 × 100000 / 7000) = 41715 毫点;预占 3000 毫元 → 42858 毫点
+      expect(points).toEqual({ pool_id: null, list: '41715', held: '42858', charged: '41715' });
+      expect(await pg`select key from c_ai_models where sale_version = ''`).toHaveLength(0);
+      const [priced] = await pg<{ n: number }[]>`select count(distinct model_key)::int as n from c_ai_prices`;
+      expect(priced!.n).toBe(models.length);
+      expect(await pg`select v1 from casbin_rule where ptype = 'p' and v1 = '/api/creator/tasks/quota'`).toHaveLength(0);
 
       // 生成任务的溯源:选的模型换成标识(重试按它重新入队),没搬的去掉
       const provenance = new Map((await pg<{ id: string; provenance: string }[]>`select id, provenance::text as provenance from c_assets`)

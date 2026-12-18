@@ -16,14 +16,16 @@ import {
   type TokenUsage,
 } from "@actiwave/llm";
 import type { ZodType } from "zod";
-import { cAiChannels, cAiModels, cAiSkillModels, cAiSkillSettings, cProjects, type CAiSkillSettingsRow } from "@actiwave/db";
-import { channelCooling, isNotAccepted, loadSkillPlan, modelUnavailable, namedModelProblem, type SkillModel } from "@actiwave/db/ai";
+import { cAiChannels, cAiModels, cAiPlanPools, cAiPlans, cAiPoolTypes, cAiSkillModels, cAiSkillSettings, cProjects,
+  type CAiChannelRow, type CAiControlRow, type CAiModelRow, type CAiSkillSettingsRow } from "@actiwave/db";
+import { channelCooling, isNotAccepted, loadSkillPlan, modelDiscount, modelUnavailable, namedModelProblem, saleOf, type SkillModel } from "@actiwave/db/ai";
 import { freezeModel } from "@actiwave/db/budget";
-import { costToCnyMilli, priceAmount } from "@actiwave/db/price";
+import { pickOrder, readControl } from "@actiwave/db/credits";
+import { discounted, formatPoints, priceAmount, type PriceTable } from "@actiwave/db/price";
 import { SKILL_CATALOG, skillLabel, skillOf } from "@actiwave/db/skills";
 import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { SKILLS, buildMessages, type SkillDef } from "./skills";
 import { QuotaService, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
@@ -35,6 +37,11 @@ const PROMPT_WRITE_INPUT_TOKENS = 2500;
 const PROMPT_WRITE_OUTPUT_TOKENS = 1500;
 
 export { decryptApiKey, encryptApiKey, maskApiKey } from "./ai-config.service";
+
+/** 模型现在的售价价目(千分之一点):已经出过版本的用模型上存的,还没出过的按现在的设置算 */
+export function saleTable(model: CAiModelRow, channel: Pick<CAiChannelRow, "currency">, control: Pick<CAiControlRow, "saleCoefficientPermille" | "usdRatePermille">): PriceTable {
+  return model.sale.length ? model.sale : saleOf(model, channel.currency, control);
+}
 
 /** 一次文本调用的一个候选模型:按技能的调用顺序排,渠道确定没收下请求时换下一个(ADR-083) */
 export interface ChatCandidate extends MeteredRoute {
@@ -51,22 +58,6 @@ export type PromptOverride = Pick<CAiSkillSettingsRow, "systemBackground" | "sys
 @Injectable()
 export class LlmService {
   constructor(private readonly quota: QuotaService) {}
-
-  /**
-   * 启动 seed(幂等):配额默认行(ADR-041,计费改造第四期换成套餐与额度池)。
-   * platform/daily 全平台兜底 + tier/free/daily 即「每人限额」;env 可调,已存在行不覆盖。
-   */
-  async onModuleInit(): Promise<void> {
-    const platformDaily = Number(process.env.LLM_PLATFORM_DAILY_MILLI ?? 50_000); // 50 元/日
-    const userDaily = Number(process.env.LLM_USER_DAILY_MILLI ?? 5_000); // 5 元/日/人
-    await db.execute(sql`
-      INSERT INTO c_llm_budgets (id, scope, scope_key, period, limit_milli, enabled)
-      VALUES
-        (gen_random_uuid(), 'platform', '', 'daily', ${platformDaily}, true),
-        (gen_random_uuid(), 'tier', 'free', 'daily', ${userDaily}, true)
-      ON CONFLICT (scope, scope_key, period) DO NOTHING
-    `);
-  }
 
   /** 归属校验 + skill 上下文:返回作品叙事根/画风(controller 注入 input,skill variables 按需消费) */
   async ownedProjectContext(
@@ -89,6 +80,7 @@ export class LlmService {
    */
   async chatCandidates(skill: string, opts: { modelKey?: string } = {}): Promise<ChatCandidate[]> {
     const plan = await loadSkillPlan(db, skill, "chat");
+    const rate = (await readControl(db)).usdRatePermille;
     if (opts.modelKey) {
       const [row] = await db
         .select({ model: cAiModels, channel: cAiChannels })
@@ -105,21 +97,21 @@ export class LlmService {
       const pickWith = skillOf(skill)?.pickWith;
       const problem = namedModelProblem(row.model, pickWith ? [plan, await loadSkillPlan(db, pickWith, "chat")] : [plan]);
       if (problem) throw new BadRequestException(problem);
-      return [this.candidate(row)];
+      return [this.candidate(row, rate)];
     }
     // 没配置模型用 404:调用方(起草、主题等)据此提示「暂未开放」
     if (!plan.order.length) throw new NotFoundException(`技能「${skillLabel(skill)}」还没有配置文本模型(后台「技能」)`);
     const usable = plan.order.filter((m) => !modelUnavailable(m.model, m.channel) && supportsChat(m.channel.protocol));
     if (!usable.length) throw new ServiceUnavailableException(`技能「${skillLabel(skill)}」暂时没有可用的文本模型,请稍后再试`);
-    return usable.map((m) => this.candidate(m));
+    return usable.map((m) => this.candidate(m, rate));
   }
 
-  private candidate({ model, channel }: SkillModel): ChatCandidate {
+  private candidate({ model, channel }: SkillModel, usdRatePermille: number): ChatCandidate {
     return {
       provider: this.instantiate(channel.protocol, channel.baseUrl, channel.apiKeyEnc),
       channelId: channel.id,
       modelKey: model.key,
-      context: freezeModel(model, channel),
+      context: freezeModel(model, channel, usdRatePermille),
       model: model.upstream,
       name: model.name,
     };
@@ -197,13 +189,14 @@ export class LlmService {
   /** 生成区可选的视频模型(ADR-078/083):能力表认识的;「生成视频」技能的默认模型标为缺省 */
   async listVideoModels(): Promise<{ items: VideoModelOption[] }> {
     const items: VideoModelOption[] = [];
+    const control = await readControl(db);
     for (const { model, channel, isDefault, offline } of await this.creatorModels("video", "video.beat")) {
       const capabilities = videoCapabilitiesOf(channel.protocol, model.upstream);
       if (!capabilities) continue;
       const { imageInput: _imageInput, ...caps } = capabilities;
       items.push({
         key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
-        capabilities: caps, cost: { table: model.cost, currency: channel.currency },
+        capabilities: caps, price: { table: saleTable(model, channel, control), discountPermille: modelDiscount(model) },
       });
     }
     return { items };
@@ -212,12 +205,13 @@ export class LlmService {
   /** AI 图片节点可选的出图模型:能力表认识的;「AI 图片节点」技能的默认模型标为缺省 */
   async listImageModels(): Promise<{ items: ImageModelOption[] }> {
     const items: ImageModelOption[] = [];
+    const control = await readControl(db);
     for (const { model, channel, isDefault, offline } of await this.creatorModels("image", "shot.beat.frame")) {
       const caps = imageCapabilitiesOf(channel.protocol, model.upstream);
       if (!caps) continue;
       items.push({
         key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
-        perImageMilli: costToCnyMilli(priceAmount(model.cost, { images: 1 }), channel.currency), subjectRefs: caps.subjectRefs,
+        ...perImage(estimatePoints(saleTable(model, channel, control), modelDiscount(model), { images: 1 })), subjectRefs: caps.subjectRefs,
       });
     }
     return { items };
@@ -225,16 +219,18 @@ export class LlmService {
 
   /**
    * 写提示词可选的文本模型(分镜改版第 2B 期):渠道协议能跑文本的,按「写视频提示词」技能的模型顺序(写画面提示词共用这个选择器)。
-   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘成本价,没有实测。默认模型标为缺省。
+   * 估价按写一次提示词的常见用量(输入约 2500、输出约 1500 token)乘售价,没有实测。默认模型标为缺省。
    */
   async listTextModels(): Promise<{ items: TextModelOption[] }> {
     const items: TextModelOption[] = [];
+    const control = await readControl(db);
     for (const { model, channel, isDefault, offline } of await this.creatorModels("chat", "shot.beat.videoprompt")) {
       if (!supportsChat(channel.protocol)) continue;
-      const micro = priceAmount(model.cost, { inputTokens: PROMPT_WRITE_INPUT_TOKENS, outputTokens: PROMPT_WRITE_OUTPUT_TOKENS });
+      const est = estimatePoints(saleTable(model, channel, control), modelDiscount(model),
+        { inputTokens: PROMPT_WRITE_INPUT_TOKENS, outputTokens: PROMPT_WRITE_OUTPUT_TOKENS });
       items.push({
         key: model.key, label: model.name, note: model.note, isDefault, ...(offline ? { offline } : {}),
-        estimateMilli: costToCnyMilli(micro, channel.currency),
+        estimateListMpt: est?.listMpt ?? null, estimateMpt: est?.mpt ?? null,
       });
     }
     return { items };
@@ -242,8 +238,33 @@ export class LlmService {
 
   // ---------- 后台技能页(ADR-083) ----------
 
-  /** 技能列表:代码清单 + 后台配置(模型顺序、默认、自选、参数、提示词生效视图) */
+  /**
+   * 技能列表:代码清单 + 后台配置(模型顺序、默认、自选、参数、提示词生效视图)
+   * + 所在的额度池(含两张挑池顺序里的位置、哪些套餐发)和最近 7 天的调用与点数(ADR-085)。
+   */
   async listSkills(): Promise<{ items: AiSkillInfo[] }> {
+    const [types, planPools, manual, assistant, recent] = await Promise.all([
+      db.select().from(cAiPoolTypes).where(isNull(cAiPoolTypes.archivedAt)).orderBy(asc(cAiPoolTypes.sort), asc(cAiPoolTypes.createdAt)),
+      db.select({ poolTypeId: cAiPlanPools.poolTypeId, plan: cAiPlans.name, pointsMpt: cAiPlanPools.pointsMpt, period: cAiPlanPools.period })
+        .from(cAiPlanPools).innerJoin(cAiPlans, eq(cAiPlans.id, cAiPlanPools.planId)).where(isNull(cAiPlans.archivedAt))
+        .orderBy(asc(cAiPlans.sort), asc(cAiPlans.createdAt)),
+      pickOrder(db, "manual"),
+      pickOrder(db, "assistant"),
+      db.execute<{ skill: string; calls: number; failed: number; settled: number; charged: string; cost: string }>(sql`
+        select skill, count(*)::int as calls, (count(*) filter (where status in ('released', 'undelivered')))::int as failed,
+          (count(*) filter (where status = 'settled' and charged_mpt is not null))::int as settled,
+          coalesce(sum(charged_mpt) filter (where status = 'settled'), 0)::text as charged,
+          coalesce(sum(cost_milli) filter (where status in ('settled', 'undelivered')), 0)::text as cost
+        from c_ai_ledger where accepted_at >= now() - interval '7 days' group by skill`),
+    ]);
+    const unit = { daily: "日", weekly: "周", monthly: "月" } as const;
+    const grantOf = (t: typeof types[number]) => {
+      if (t.kind === "compensation") return "退还与平台补偿";
+      const plans = planPools.filter((p) => p.poolTypeId === t.id);
+      return plans.length ? plans.map((p) => `${p.plan} ${formatPoints(p.pointsMpt)}/${unit[p.period]}`).join("、") : "独立发放（赠送等）";
+    };
+    const rankIn = (order: string[], t: typeof types[number]) => t.kind === "compensation" ? order.length : order.indexOf(t.id) >= 0 ? order.indexOf(t.id) : null;
+    const recentOf = new Map([...recent].map((r) => [r.skill, r]));
     const [settings, rows] = await Promise.all([
       db.select().from(cAiSkillSettings),
       db
@@ -284,6 +305,11 @@ export class LlmService {
             defaultTemperature: def.temperature,
           } : null,
           prompt: entry.prompt && def ? promptView(def, o) : null,
+          pools: types.filter((t) => t.kind === "compensation" || t.skills.includes(entry.key)).map((t) => ({
+            id: t.id, name: t.name, kind: t.kind, manualRank: rankIn(manual, t), assistantRank: rankIn(assistant, t), grant: grantOf(t),
+          })),
+          recent: ((r) => ({ calls: r?.calls ?? 0, failed: r?.failed ?? 0, avgMpt: r?.settled ? Math.round(Number(r.charged) / r.settled) : null,
+            totalMpt: Number(r?.charged ?? 0), costMilli: Number(r?.cost ?? 0) }))(recentOf.get(entry.key)),
         };
       }),
     };
@@ -389,6 +415,17 @@ export class LlmService {
 }
 
 /** 提示词生效视图:代码默认与覆盖逐字段合并;overridden 只数和代码默认有真实差异的字段 */
+/** 按售价估一次的点数:标价和乘了模型折扣的;价目算不了(缺单位)返回 null */
+function estimatePoints(table: PriceTable, discountPermille: number, usage: Parameters<typeof priceAmount>[1]): { listMpt: number; mpt: number } | null {
+  try {
+    const listMpt = priceAmount(table, usage);
+    return { listMpt, mpt: discounted(listMpt, discountPermille) };
+  } catch {
+    return null;
+  }
+}
+const perImage = (p: { listMpt: number; mpt: number } | null) => ({ perImageListMpt: p?.listMpt ?? 0, perImageMpt: p?.mpt ?? 0 });
+
 function promptView(def: SkillDef, o: PromptOverride | null): NonNullable<AiSkillInfo["prompt"]> {
   const fieldDescs = o?.jsonFieldDescs ?? {};
   const differs = (v: string | null | undefined, dflt: string) => v != null && v !== dflt;
