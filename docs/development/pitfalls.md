@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-133),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-136),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -30,6 +30,7 @@
 | P-62 | NestJS 与服务端 | 日志/队列依赖的两处版本形态 | 现行 |
 | P-06 | Node 运行时与模块解析 | Node 22 运行时读 package.json 的 `exports` | 现行 |
 | P-20 | Node 运行时与模块解析 | postgres 包无 require 条件,default 导入随 Node 版本崩溃 | 现行 |
+| P-136 | Node 运行时与模块解析 | Node 内置 fetch 建连只等 10 秒、没法单独调:渠道产物放在国内对象存储时,海外服务器每次下载都超时,直到签名链接过期 | 已修复:产物下载用自己的 undici 连接池(2026-12-18) |
 | P-10 | 数据库、迁移与契约 | zod v4 的 `.options` 是数组不是元组 | 现行 |
 | P-18 | 数据库、迁移与契约 | 端点对象的 path 是模板,客户端不能直接当 URL 用 | 现行 |
 | P-28 | 数据库、迁移与契约 | zod 默认 strip 未知键 = schema 演进的静默数据丢失(懒迁移永不触发) | 现行 |
@@ -323,6 +324,11 @@ FlowEdge 里写了 `curvature: props.curvature`,本地没跑 tsc,部署生产构
 - 症状:`postgres_1.default is not a function`,server/seed 一启动即崩;此前同一份代码与编译产物一直正常。
 - 根因:postgres@3.4.9 的 exports 只有 `import`/`default` 条件、无 `require`。Node ≤23.2 的 `require()` 会命中 `import` 条件(require(esm)),拿到带 `default` 的 ESM 命名空间;Node 23.3+/22.13+ 改为只认 `default` 条件,拿到裸 CJS 函数,`.default` 变 undefined。代码与 emit 都没变,是运行时解析变了(本项目即 Node 升到 24.19 后触发)。
 - 对策:CJS 运行时里对「无 require 条件的包」的 default 导入用命名空间兜底:`import * as m from "x"; const fn = m.default ?? m`(apps/server/src/infra/db/client.ts);新增依赖前查其 exports 是否含 require 条件。
+
+#### P-136 · Node 内置 fetch 建连只等 10 秒,国内对象存储上的产物下不来(2026-12-18)
+- 现象:MiniMax-H3-Image 出图成功、已扣费,四张图一直停在「转存中」,日志只有 `fetch failed`。
+- 根因:渠道返回的签名链接在国内对象存储(SenseCore OSS,cn-yc-01);从美国的生产服务器建连要 6~25 秒,还常丢包。Node 内置 fetch(随 Node 打包的 undici)建连超时固定 10 秒(`UND_ERR_CONNECT_TIMEOUT`),外层 `AbortSignal.timeout` 只能缩短不能放宽;偶尔连上了,120 秒的整次限时又不够下完。每 30 秒重试一次也是一样,直到链接过期变成 403、进入待核对。
+- 对策:`apps/agent/src/jobs/artifact-download.ts` 用 `undici` 包自己的 `fetch` 加专用 `Agent`(建连 60 秒,等响应头和两段数据之间各 120 秒,整次 10 分钟,在队列任务 15 分钟过期之内),错误信息带上 cause 链里的错误码。不要把 `undici` 包的 Agent 传给内置 fetch(两边版本不同)。以后接新渠道,先从生产服务器 `curl -w` 测一下它产物链接的建连时间。
 
 ### 数据库、迁移与契约
 

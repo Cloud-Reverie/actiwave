@@ -11,6 +11,7 @@ import { createImageGenerator, createSpeechGenerator, createVideoGenerator, degr
   VideoSubmitRejectedError } from '@actiwave/generation';
 import type { StorageAdapter } from '@actiwave/storage';
 import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/queue';
+import { downloadArtifact } from './artifact-download';
 import { loadImageDataUrl, loadImagePublicUrl } from './asset-ref';
 import { log } from '../log';
 
@@ -99,12 +100,13 @@ async function materialize(run: GenerationExecution, asset: typeof cAssets.$infe
       return;
     }
   }
-  const response = await fetch(run.result.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });
-  // 过期的签名链接:MiniMax 回 403/404,AICloud 回 401
-  if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410) throw new ExpiredArtifactError('产物地址已失效,已发生费用保留,请核对渠道取回产物');
-  if (!response.ok) throw new Error(`产物下载失败 ${response.status},可继续转存,不会重新生成`);
-  const body = new Uint8Array(await response.arrayBuffer());
-  const mime = response.headers.get('content-type')?.split(';')[0] ?? '';
+  const response = await downloadArtifact(run.result.url, signal);
+  if (!response.ok) {
+    // 过期的签名链接:MiniMax 回 403/404,AICloud 回 401
+    if ([401, 403, 404, 410].includes(response.status)) throw new ExpiredArtifactError('产物地址已失效,已发生费用保留,请核对渠道取回产物');
+    throw new Error(`产物下载失败 ${response.status},可继续转存,不会重新生成`);
+  }
+  const { body, mime } = response;
   const imageExt: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
   const ext = asset.kind === 'video' ? 'mp4' : asset.kind === 'audio' ? 'mp3' : imageExt[mime] ?? 'jpg';
   const key = run.result.storageKey ?? `blobs/${randomUUID()}.${ext}`;
