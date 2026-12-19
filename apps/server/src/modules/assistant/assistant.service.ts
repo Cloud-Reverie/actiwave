@@ -2,11 +2,13 @@
  * 小秘书的对话、运行、偏好与设置(ADR-086)。
  * - 发起一轮只建运行记录、把用户的话落库,交给执行器;请求立即返回,循环不绑在连接上。
  * - 同一个对话严格串行;同一个用户同时在跑的轮数有上限(后台设置,默认 1)。
- * - 进程重启或部署打断的轮次靠心跳判定:超过 60 秒没心跳的标为 interrupted,用户回来可以接着跑。
+ * - 循环在哪里跑看执行器(ADR-090):worker 形态下这里只排队、读事件表,worker 领走后每 10 秒更新心跳;
+ *   领走了却超过 60 秒没心跳的(worker 崩了)标为 interrupted,用户回来可以接着跑。部署时 worker 让出的轮次重新排队,不算打断。
+ *   进程内形态下,进程重启或部署打断的轮次同样靠心跳判定。
  * - 总开关默认关;关着时新对话和新一轮都不受理(正在跑的照常跑完)。
  */
 import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { and, asc, count, desc, eq, inArray, max, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql } from "drizzle-orm";
 import type { AssistantActionConfirm, AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
   AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
@@ -21,6 +23,7 @@ import { LlmService } from "../llm/llm.service";
 import { ChangesetService } from "./changesets";
 import { ActionService, actionStateOf } from "./actions";
 import { AssistantExecutor } from "./executor";
+import { appendEvents } from "./event-log";
 import { KERNEL_PROTOCOLS } from "./models";
 import { ASSISTANT_SKILL, historyOf } from "./runner";
 import { displayMessages, runView, threadView } from "./views";
@@ -35,6 +38,11 @@ const resumable = (run: { status: string; stopReason: string | null; action: unk
   run.action == null && (RESUMABLE.includes(run.status) || (run.status === "completed" && RESUMABLE_STOPS.includes(run.stopReason ?? "")));
 /** 心跳超过这么久没更新的轮次视为被打断 */
 const STALE_MS = 60_000;
+
+/** worker 形态:排队这么久还没人领(worker 一直不在)的标为 interrupted */
+const QUEUED_TOO_LONG_MS = 30 * 60_000;
+/** worker 形态:库里这一轮已经结束、事件表里却迟迟没有结局时,等这么久再从库里补一条 */
+const END_GRACE_MS = 5_000;
 
 const titleOf = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -55,12 +63,14 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     void this.sweep();
-    this.timers = [
-      setInterval(() => void this.heartbeat(), 10_000),
-      setInterval(() => void this.sweep(), 60_000),
-      // 小秘书发起的配音生成好之后写回台词(ADR-089)
-      setInterval(() => void this.actions.media.followVoices().catch((err) => log.warn(`小秘书配音写回失败: ${String(err)}`)), 10_000),
-    ];
+    this.timers = [setInterval(() => void this.sweep(), 60_000)];
+    if (this.executor.mode === "inline") {
+      this.timers.push(
+        setInterval(() => void this.heartbeat(), 10_000),
+        // 小秘书发起的配音生成好之后写回台词(ADR-089);worker 形态下由 worker 做
+        setInterval(() => void this.actions.media.followVoices().catch((err) => log.warn(`小秘书配音写回失败: ${String(err)}`)), 10_000),
+      );
+    }
     for (const t of this.timers) t.unref();
   }
 
@@ -76,18 +86,35 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       .catch((err) => log.warn(`小秘书心跳更新失败: ${String(err)}`));
   }
 
-  /** 心跳超时的轮次(进程重启、部署)标为被打断 */
+  /**
+   * 心跳超时的轮次标为被打断。进程内形态:排队和在跑的都看心跳(排队也在进程内存里)。
+   * worker 形态:只看被领走的;没人领的在库里排着,worker 起来就会领,排了 30 分钟还没人领才算打断。
+   */
   async sweep() {
-    const live = this.executor.liveRunIds();
-    const cutoff = new Date(Date.now() - STALE_MS);
-    await db.update(cAssistantRuns)
-      .set({ status: "interrupted", stopReason: "interrupted", error: "服务重启打断了这一轮,可以接着跑", finishedAt: new Date() })
-      .where(and(
-        inArray(cAssistantRuns.status, ["queued", "running"]),
-        sql`coalesce(${cAssistantRuns.heartbeatAt}, ${cAssistantRuns.createdAt}) < ${cutoff.toISOString()}::timestamptz`,
-        ...(live.length ? [notInArray(cAssistantRuns.id, live)] : []),
-      ))
+    const cutoff = new Date(Date.now() - STALE_MS).toISOString();
+    const beat = sql`coalesce(${cAssistantRuns.heartbeatAt}, ${cAssistantRuns.createdAt})`;
+    const interrupt = (error: string, where: ReturnType<typeof and>) => db.update(cAssistantRuns)
+      .set({ status: "interrupted", stopReason: "interrupted", error, finishedAt: new Date() })
+      .where(where)
       .catch((err) => log.warn(`小秘书打断检查失败: ${String(err)}`));
+    if (this.executor.mode === "inline") {
+      const live = this.executor.liveRunIds();
+      await interrupt("服务重启打断了这一轮,可以接着跑", and(
+        inArray(cAssistantRuns.status, ["queued", "running"]),
+        sql`${beat} < ${cutoff}::timestamptz`,
+        ...(live.length ? [notInArray(cAssistantRuns.id, live)] : []),
+      ));
+      return;
+    }
+    await interrupt("服务重启打断了这一轮,可以接着跑", and(
+      or(eq(cAssistantRuns.status, "running"), and(eq(cAssistantRuns.status, "queued"), isNotNull(cAssistantRuns.worker))),
+      sql`${beat} < ${cutoff}::timestamptz`,
+    ));
+    await interrupt("排队太久还没轮到,可以接着跑", and(
+      eq(cAssistantRuns.status, "queued"),
+      isNull(cAssistantRuns.worker),
+      sql`${cAssistantRuns.heartbeatAt} < ${new Date(Date.now() - QUEUED_TOO_LONG_MS).toISOString()}::timestamptz`,
+    ));
   }
 
   // ---------- 设置 ----------
@@ -374,7 +401,16 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const run = await this.ownedRun(user, id);
     if (!(ACTIVE as readonly string[]).includes(run.status)) return runView(run);
     await db.update(cAssistantRuns).set({ cancelRequested: true }).where(eq(cAssistantRuns.id, id));
-    if (this.executor.liveRunIds().includes(id)) this.executor.cancel(id);
+    if (this.executor.mode === "worker") {
+      // 还没人领的直接结束(补一条结局给事件流);领走了的由 worker 收到通知后打断
+      const [row] = await db.update(cAssistantRuns).set({ status: "cancelled", stopReason: "cancelled", finishedAt: new Date() })
+        .where(and(eq(cAssistantRuns.id, id), eq(cAssistantRuns.status, "queued"), isNull(cAssistantRuns.worker))).returning();
+      if (row) {
+        await appendEvents(id, [{ type: "status", status: "cancelled" }, { type: "end", run: runView(row) }]);
+        return runView(row);
+      }
+      this.executor.cancel(id);
+    } else if (this.executor.liveRunIds().includes(id)) this.executor.cancel(id);
     else {
       const stale = (run.heartbeatAt ?? run.createdAt).getTime() < Date.now() - STALE_MS;
       if (stale) {
@@ -405,7 +441,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
         wake?.();
       }
     };
-    const sub = this.executor.subscribe(id, after, send);
+    const sub = await this.executor.subscribe(id, after, send);
+    const queue = this.executor.mode === "worker";
     try {
       for (const event of sub?.replay ?? []) send(event);
       let status = run.status;
@@ -413,8 +450,18 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       signal.addEventListener("abort", onAbort, { once: true });
       try {
         while (!ended && !signal.aborted) {
-          // 本地在跑的由执行器推;它不在这里(别处在跑、早已结束、结束了却没发 end)才看库
-          if (!this.executor.liveRunIds().includes(id)) {
+          if (queue) {
+            // worker 形态:事件都从事件表来;库里已经结束、事件表里过了一会儿还没有结局(worker 崩了、事件早删了)才从库里补
+            const row = await this.runRow(id);
+            if (!row) break;
+            const active = (ACTIVE as readonly string[]).includes(row.status);
+            const finishedAt = row.finishedAt?.getTime() ?? 0;
+            if (!active && (Date.now() - finishedAt >= END_GRACE_MS || !sub?.replay.length && last === after)) {
+              send({ seq: last + 1, type: "end", run: runView(row) });
+            }
+            if (ended) break;
+          } else if (!this.executor.liveRunIds().includes(id)) {
+            // 进程内形态:本地在跑的由执行器推;它不在这里(别处在跑、早已结束、结束了却没发 end)才看库
             const row = await this.runRow(id);
             if (!row) break;
             const active = (ACTIVE as readonly string[]).includes(row.status);

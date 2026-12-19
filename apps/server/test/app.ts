@@ -1,7 +1,15 @@
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import { NestFactory } from "@nestjs/core";
+import { Module, type INestApplicationContext } from "@nestjs/common";
 import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app.setup";
+import { env } from "../src/config";
+import { AssistantCoreModule } from "../src/modules/assistant/assistant-core.module";
+import { AssistantWorker } from "../src/modules/assistant/worker";
+
+/** 小秘书 worker 形态的测试(ASSISTANT_EXECUTION=worker):同一个进程里另起 worker(不另连生成队列,测试应用已经连了) */
+@Module({ imports: [AssistantCoreModule], providers: [AssistantWorker] })
+class TestAssistantWorkerModule {}
 
 /** onRoute 钩子收集的实际业务路由(供文档漂移检查等测试比对) */
 export const collectedRoutes: Array<{ method: string; url: string }> = [];
@@ -24,5 +32,26 @@ export async function createTestApp(): Promise<NestFastifyApplication> {
   );
   configureApp(app);
   await app.init();
+  if (env.ASSISTANT_EXECUTION === "worker") {
+    await startAssistantWorker();
+    const close = app.close.bind(app);
+    app.close = async () => {
+      await assistantWorker?.close();
+      assistantWorker = null;
+      await close();
+    };
+  }
   return app;
+}
+
+/** worker 形态的测试里正在跑的 worker(测试模拟部署:关掉它、再起一个) */
+export let assistantWorker: INestApplicationContext | null = null;
+
+/** 起一个 worker(wait 为 false 时不等它开放,测内容迁移没开放的情形) */
+export async function startAssistantWorker(wait = true): Promise<INestApplicationContext> {
+  const worker = await NestFactory.createApplicationContext(TestAssistantWorkerModule, { logger: false });
+  await worker.init();
+  if (wait) await worker.get(AssistantWorker).ready;
+  assistantWorker = worker;
+  return worker;
 }

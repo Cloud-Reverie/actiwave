@@ -3376,6 +3376,66 @@
       },
       "isRLSEnabled": false
     },
+    "public.c_assistant_events": {
+      "name": "c_assistant_events",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "c_assistant_events_run_id_c_assistant_runs_id_fk": {
+          "name": "c_assistant_events_run_id_c_assistant_runs_id_fk",
+          "tableFrom": "c_assistant_events",
+          "tableTo": "c_assistant_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "c_assistant_events_run_id_seq_pk": {
+          "name": "c_assistant_events_run_id_seq_pk",
+          "columns": [
+            "run_id",
+            "seq"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.c_assistant_messages": {
       "name": "c_assistant_messages",
       "schema": "",
@@ -3691,6 +3751,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "worker": {
+          "name": "worker",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "action": {
           "name": "action",
@@ -6220,7 +6286,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'主线'"
+          "default": "'\u4e3b\u7ebf'"
         },
         "doc": {
           "name": "doc",

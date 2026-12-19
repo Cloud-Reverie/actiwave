@@ -1,5 +1,5 @@
 /**
- * AI 小秘书第零期(ADR-086)的 0054:只新建六张 c_assistant_* 表、给创作者加 /api/creator/assistant/* 的授权规则,不动已有的表。
+ * AI 小秘书第零期(ADR-086)的 0054:只新建七张 c_assistant_* 表(第四期加了事件表)、给创作者加 /api/creator/assistant/* 的授权规则,不动已有的表。
  * 回退 SQL(packages/db/rollback/0054_assistant_tables.down.sql)要让库回到 0053 的结构,再跑 migrate 能重新建出来。
  */
 import { describe, expect, it } from 'vitest';
@@ -10,12 +10,12 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { structureOf, withDatabase } from './migration-db';
 import { JOURNAL, MIGRATIONS } from './pre-launch-db';
 
-const TABLES = ['c_assistant_changesets', 'c_assistant_control', 'c_assistant_messages', 'c_assistant_prefs', 'c_assistant_runs', 'c_assistant_threads'];
+const TABLES = ['c_assistant_changesets', 'c_assistant_control', 'c_assistant_events', 'c_assistant_messages', 'c_assistant_prefs', 'c_assistant_runs', 'c_assistant_threads'];
 const ROLLBACK = join(MIGRATIONS, '../rollback/0054_assistant_tables.down.sql');
 const BEFORE_IDX = 53;
 
-describe('0054 AI 小秘书六张表', () => {
-  it('只新增六张表;回退 SQL 回到 0053 的结构,再迁移能重建', async () => {
+describe('0054 AI 小秘书七张表', () => {
+  it('只新增七张表;回退 SQL 回到 0053 的结构,再迁移能重建', async () => {
     const journal = JSON.parse(await readFile(JOURNAL, 'utf8')) as { entries: Array<{ idx: number; tag: string; when: number }> };
     const entry = journal.entries.find((e) => e.tag === '0054_assistant_tables');
     expect(entry).toBeDefined();
