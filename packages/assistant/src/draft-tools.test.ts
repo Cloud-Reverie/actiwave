@@ -57,10 +57,47 @@ describe("skill_draft:认目标", () => {
 
   it("图鉴资料带上现有文字;只给视频提示词用的参数不能混用", () => {
     expect(resolve({ kind: "codex_entry", target: "沈砚" })).toEqual({ kind: "codex_entry", label: "「沈砚」的图鉴资料", entity: "shen_yan", current: {} });
-    expect(() => resolve({ kind: "codex_entry", target: "沈砚", note: "冷一点" })).toThrow(/只用于 video_prompt/);
+    expect(() => resolve({ kind: "codex_entry", target: "沈砚", note: "冷一点" })).toThrow(/只用于提示词/);
+    expect(() => resolve({ kind: "codex_entry", target: "沈砚", nodes: ["node_ai1"] })).toThrow(/只用于 image_prompt/);
+    expect(() => resolve({ kind: "image_prompt", target: "s1_shen", beats: [1] })).toThrow(/用 nodes 指定/);
     expect(() => resolve({ kind: "codex_entry", target: "没这个人" })).toThrow(/没有找到设定条目/);
     const created = runEdit(EDIT_TOOLS.find((t) => t.spec.name === "codex_edit")!, { edits: [{ action: "create", type: "character", name: "陈探长" }] }, start());
     expect(() => resolve({ kind: "codex_entry", target: "陈探长" }, created.state)).toThrow(/还没应用/);
+  });
+});
+
+describe("skill_draft:AI 图的画面提示词", () => {
+  const board = {
+    nodes: [
+      { id: "node_ai1", kind: "imageAi" as const, owner: { beatId: "b_s1s_1", when: "start" as const } },
+      { id: "node_ai2", kind: "imageAi" as const, prompt: { src: "mine" as const, text: "雾里的灯", writtenAt: NOW } },
+      { id: "node_img", kind: "image" as const, asset: { assetId: "ast_1" } },
+    ],
+    beats: [],
+  };
+  const withBoard: WorkCopy = { ...base, boards: { s1_shen: board } };
+
+  it("节点要是这一镜的 AI 图;不归哪一拍的只能润色,没有提示词的不能润色", () => {
+    expect(resolve({ kind: "image_prompt", target: "s1_shen", nodes: ["node_ai1"], note: " 冷色 " }, start(withBoard))).toEqual({
+      kind: "image_prompt", label: "分镜「雾夜现场·沈砚」1 个 AI 图的画面提示词", shot: "s1_shen", nodes: ["node_ai1"], note: "冷色", polish: false,
+    });
+    expect(() => resolve({ kind: "image_prompt", target: "s1_shen" }, start(withBoard))).toThrow(/node_ai2」不归哪一拍/);
+    expect(resolve({ kind: "image_prompt", target: "s1_shen", nodes: ["node_ai2"], polish: true }, start(withBoard))).toMatchObject({ nodes: ["node_ai2"], polish: true });
+    expect(() => resolve({ kind: "image_prompt", target: "s1_shen", nodes: ["node_ai1"], polish: true }, start(withBoard))).toThrow(/还没有提示词,不能润色/);
+    expect(() => resolve({ kind: "image_prompt", target: "s1_shen", nodes: ["node_img"] }, start(withBoard))).toThrow(/不是这一镜画布板上的 AI 图片节点。节点:AI 图 node_ai1/);
+    expect(() => resolve({ kind: "image_prompt", target: "s1_shen" })).toThrow(/没有 AI 图片节点/);
+  });
+
+  it("稿子记为 AI 写,卡片写在画布板的节点上,应用再撤销回到原样", () => {
+    const req = resolve({ kind: "image_prompt", target: "s1_shen", nodes: ["node_ai1"] }, start(withBoard));
+    const value = { src: "ai" as const, text: "雨夜巷口,沈砚背影", writtenAt: NOW };
+    const r = stageDraft(req, { kind: "image_prompt", prompts: [{ node: "node_ai1", value }] }, start(withBoard));
+    expect(r.output.summary).toBe("AI 起草分镜「雾夜现场·沈砚」1 个 AI 图的画面提示词:暂存了 1 处修改");
+    expect(JSON.parse(r.output.text).note).toMatch(/画面提示词由技能写成/);
+    expect(r.state.work.boards.s1_shen!.nodes[0]).toMatchObject({ id: "node_ai1", prompt: value });
+    const [item] = describeChanges(withBoard, r.state.work, r.state.staged);
+    expect(item).toMatchObject({ where: expect.stringContaining("画布板 · AI 图 node_ai1"), before: "跟随剧本", after: "AI 写:雨夜巷口,沈砚背影" });
+    expect(roundTrip(withBoard, r.state.staged).boards).toEqual(withBoard.boards);
   });
 });
 

@@ -1533,6 +1533,8 @@
 }
 .asst-media-choice {
   display: flex;
+  /* 全局的 label 是竖排的 */
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
@@ -1540,5 +1542,8 @@
   cursor: pointer;
 }
 .asst-media-choice input {
+  width: auto;
+  margin: 0;
+  padding: 0;
   accent-color: var(--wave);
 }

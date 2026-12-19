@@ -10,6 +10,7 @@ import { EDIT_TOOLS, runEdit, type EditState } from "./edit-tools";
 import { applyGenOp, invertGenOp, type GenModels } from "./gen";
 import { READ_TOOLS } from "./read-tools";
 import { assetListOutput, resolveAssetQuery, AssetListInput } from "./asset-list";
+import { mediaSettingsPending, resolveMediaTargets, stagedForMedia } from "./media";
 import { ToolInputError } from "./tools";
 
 const caps = (o: Partial<GenVideoModel["capabilities"]> = {}): GenVideoModel["capabilities"] => ({
@@ -227,5 +228,33 @@ describe("第三期:shot_get 的画布板视图和 asset_list", () => {
     ], base, 2).text);
     expect(out.items[0]).toMatchObject({ id: "ast_pick", kind: "图片", status: "已就绪", where: "第 1 拍的AI 图(节点 node_ai1,第 2 张候选)", usedIn: ["AI 图 node_ai1(第 1 拍开头) 挑中的图"], canConnect: true });
     expect(out.items[1]).toMatchObject({ kind: "视频", status: "生成中", where: "第 2 拍生成的视频" });
+  });
+});
+
+describe("第三期:设置刚改、还没应用时不出生成卡", () => {
+  const targets = (shot = "s1_shen") => resolveMediaTargets(DEMO_PROJECT, { kind: "video", shots: [{ shot }] });
+
+  it("画布板刚改的分镜出首帧、视频不出卡;只改台词的照常出卡(卡上标先应用);配音不受影响", () => {
+    const r = boardEdit({ shot: "s1_shen", edits: [{ action: "set_gen", beats: [1], model: "海螺 H3" }] }, start());
+    const staged = stagedForMedia(r.state.staged);
+    expect([...staged.boards]).toEqual(["s1_shen"]);
+    expect(mediaSettingsPending("video", targets(), staged)).toMatch(/^「雾夜现场·沈砚」的画布板设置这一轮刚改过、还没应用/);
+    expect(mediaSettingsPending("frame", targets(), staged)).toBeDefined();
+    expect(mediaSettingsPending("voice", targets(), staged)).toBeUndefined();
+    expect(mediaSettingsPending("video", targets("s2_chase"), staged)).toBeUndefined();
+
+    const shotEdit = EDIT_TOOLS.find((t) => t.spec.name === "shot_edit")!;
+    const text = runEdit(shotEdit, shotEdit.spec.input.parse({ shot: "s1_shen", edits: [{ action: "set_shot", title: "雾夜·沈砚" }] }), start(), ids);
+    const textOnly = stagedForMedia(text.state.staged);
+    expect([...textOnly.shots]).toEqual(["s1_shen"]);
+    expect(textOnly.boards.size).toBe(0);
+    expect(mediaSettingsPending("video", targets(), textOnly)).toBeUndefined();
+  });
+
+  it("作品的生成默认刚改:所有分镜都先应用再出卡", () => {
+    const r = metaEdit({ genDefaults: { videoModel: "海螺 H3" } }, start());
+    const staged = stagedForMedia(r.state.staged);
+    expect(staged.defaults).toBe(true);
+    expect(mediaSettingsPending("video", targets("s2_chase"), staged)).toMatch(/^作品的生成默认这一轮刚改过/);
   });
 });

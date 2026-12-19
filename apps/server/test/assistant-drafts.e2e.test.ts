@@ -23,7 +23,7 @@ import { joinPlan, resetControl } from "./credit-fixtures";
  * 小秘书的模型换成按脚本回答的假模型,起草技能的渠道换成 mock(按测试给的回答)。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
-const DRAFT_SKILLS = ["shot.beat.videoprompt", "codex.bio", "ending.hint", "chapter.recap"] as const;
+const DRAFT_SKILLS = ["shot.beat.videoprompt", "shot.beat.imageprompt", "codex.bio", "ending.hint", "chapter.recap"] as const;
 let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>;
 const restores: Array<() => Promise<void>> = [];
@@ -169,6 +169,46 @@ describe("小秘书 skill_draft", () => {
     const beats = (shot!.doc as { beats: Array<{ videoprompt?: { src: string; text: string; sourceHash?: string } }> }).beats;
     expect(beats.map((b) => b.videoprompt?.src)).toEqual(["ai", "ai"]);
     expect(beats[0]!.videoprompt!.sourceHash).toBeTruthy();
+  });
+
+  it("画面提示词:AI 图节点按这一拍和开头时刻写,暂存为 AI 写,应用后写进画布板;不归哪一拍的节点只能润色", async () => {
+    const { projectId, threadId } = await fresh();
+    const board = {
+      nodes: [
+        { id: "node_ai1", kind: "imageAi", owner: { beatId: "b1", when: "start" } },
+        { id: "node_free", kind: "imageAi", prompt: { src: "mine", text: "雾里一盏灯", writtenAt: "2026-12-19T00:00:00.000Z" } },
+      ],
+      beats: [{ beatId: "b1", first: { node: "node_ai1" } }],
+    };
+    await db.update(cShots).set({ board }).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, "light")));
+    draftReply = (req) => (userOf(req).includes("雾里一盏灯") ? "浓雾中一盏孤灯,冷色" : "灯塔旋梯,老人背影,冷色");
+    script = steps(
+      draftCall({ kind: "image_prompt", target: "夜里点灯", nodes: ["node_ai1"], note: "冷色" }),
+      draftCall({ kind: "image_prompt", target: "夜里点灯", nodes: ["node_free"] }),
+      draftCall({ kind: "image_prompt", target: "夜里点灯", nodes: ["node_free"], polish: true }),
+    );
+    const { runId, events: ev } = await turn(threadId, "两张 AI 图的画面提示词都重写一下,冷色");
+    expect(ev.filter((e) => e.type === "tool_end").map((e) => (e as { isError: boolean }).isError)).toEqual([false, true, false]);
+    expect(toolResults(calls.at(-1)!)[1]).toContain("不归哪一拍");
+    expect(drafted).toHaveLength(2);
+    expect(userOf(drafted[0]!)).toContain("画面时刻:这一拍开始时的画面");
+    expect(userOf(drafted[0]!)).toContain("创作者对这次写法的要求:冷色");
+    expect(userOf(drafted[1]!)).toContain("雾里一盏灯");
+    expect((await ledgerOf(runId)).map((r) => r.skill)).toEqual(["shot.beat.imageprompt", "shot.beat.imageprompt"]);
+
+    const cs = await applyPending(threadId);
+    expect(cs.items.map((c) => [c.where, c.field, c.after])).toEqual([
+      [expect.stringContaining("AI 图 node_ai1"), "画面提示词", "AI 写:灯塔旋梯,老人背影,冷色"],
+      [expect.stringContaining("AI 图 node_free"), "画面提示词", "AI 写:浓雾中一盏孤灯,冷色"],
+    ]);
+    const [shot] = await db.select().from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, "light")));
+    const nodes = (shot!.board as { nodes: Array<{ id: string; prompt?: { src: string; text: string; sourceHash?: string } }> }).nodes;
+    expect(nodes.map((n) => [n.id, n.prompt?.src, n.prompt?.text])).toEqual([
+      ["node_ai1", "ai", "灯塔旋梯,老人背影,冷色"],
+      ["node_free", "ai", "浓雾中一盏孤灯,冷色"],
+    ]);
+    expect(nodes[0]!.prompt!.sourceHash).toBeTruthy();
+    expect(nodes[1]!.prompt!.sourceHash).toBeUndefined();
   });
 
   it("图鉴资料、结局提示、章节结算:各自暂存成对应字段,应用后写进条目、分镜和章节", async () => {

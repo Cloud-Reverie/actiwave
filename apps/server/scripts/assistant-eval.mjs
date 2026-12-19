@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * AI 小秘书评测(ADR-086 第零期问答、ADR-087 第一期改稿、ADR-088 第二期结构与多语言):经创作端接口对示范作品提问或提改稿要求,
+ * AI 小秘书评测(ADR-086 第零期问答、ADR-087 第一期改稿、ADR-088 第二期结构与多语言、ADR-089 第三期生成设置与生成卡):经创作端接口对示范作品提问或提改稿要求,
  * 按题目里的标准判对错(回答 + 改动卡片上的条目 + 确认卡 + 备忘 + 直接应用),记下步数、用时、用量和花费。
  * 走的是完整链路(发起一轮、执行器、内核、读写工具、暂存、计费、落库),和创作者在面板里提问一样。
  * 改动只进暂存区:每道题判完把还没应用的放弃掉;标了 apply 的题点「应用」后再「撤销这一批」,示范作品最后回到原样。
@@ -18,6 +18,8 @@
  * --smoke 只跑标了 smoke 的几道(真模型快速检查);--setup-aicloud 只用于本地库:建 AICloud 渠道和 DeepSeek 模型
  * 并排到技能第一位、打开总开关(密钥由云端环境的代理注入,这里只写占位值;server 要带 NODE_USE_ENV_PROXY=1 启动)。
  * 小秘书会调的起草技能和作品翻译(补翻卡要按它估价)也一并改用这个模型。
+ * 第三期的题要有可选的视频、出图模型:--setup-aicloud 另建一个「评测媒体(不生成)」渠道,地址是解析不到的 .invalid,
+ * 只有模型清单和标价,真要生成也发不出去;评测从不点生成卡的确认。
  * 输出:<out>/results.json(每道题的回答和判定)和 <out>/report.md(汇总表)。密码只从环境变量读,不打印。
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -41,7 +43,20 @@ const { values: args } = parseArgs({
 const AICLOUD = { channel: "AICloud(评测)", baseUrl: "https://aicloud-api.jdocloud.com", upstream: "deepseek-v4.1-flash-1214", model: "eval-deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash(评测)" };
 const ACTIVE = new Set(["queued", "running", "waiting"]);
 /** 小秘书会调的技能:skill_draft 的五种起草,和补翻卡估价用的作品翻译 */
-const HELPER_SKILLS = ["shot.beat.videoprompt", "codex.bio", "ending.hint", "ending.echoes", "chapter.recap", "work.translate"];
+const HELPER_SKILLS = ["shot.beat.videoprompt", "shot.beat.imageprompt", "codex.bio", "ending.hint", "ending.echoes", "chapter.recap", "work.translate"];
+/**
+ * 第三期:画布板和生成卡要有可选的视频、出图模型。渠道地址解析不到,模型只用来列清单、估价,不会真的生成。
+ * 价格是渠道价(微元),和线上量级相近即可。
+ */
+const EVAL_MEDIA = {
+  channel: "评测媒体(不生成)",
+  baseUrl: "https://eval-no-generation.invalid",
+  video: [
+    { key: "eval-seedance-2-5", name: "Seedance 2.5", upstream: "doubao-seedance-2-5-260628", cost: [{ unit: "second", tiers: { "480p": 300_000, "720p": 600_000, "1080p": 1_200_000 } }] },
+    { key: "eval-minimax-h3", name: "海螺 H3", upstream: "minimax-h3", cost: [{ unit: "second", tiers: { "768P": 500_000, "2K": 1_500_000 } }] },
+  ],
+  image: [{ key: "eval-h3-image", name: "海螺 H3 出图", upstream: "minimax-h3-image", cost: [{ unit: "image", price: 200_000 }] }],
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let token = null;
@@ -93,8 +108,29 @@ async function setupAicloud() {
   for (const key of HELPER_SKILLS) {
     await api("PATCH", `/admin/ai/skills/${key}`, { models: [AICLOUD.model], defaultModel: AICLOUD.model }).catch((err) => console.log(`[eval] 技能 ${key} 没改成:${err.message}`));
   }
+  await setupEvalMedia();
   await api("PATCH", "/admin/assistant/settings", { enabled: true });
   console.log(`[eval] 技能「小秘书对话」和 ${HELPER_SKILLS.length} 个起草、翻译技能改用 ${AICLOUD.name},总开关已开`);
+}
+
+/** 第三期:不生成的媒体渠道和视频、出图模型,排到「拍的视频」「AI 图片节点」两个技能上(创作者可选) */
+async function setupEvalMedia() {
+  const channels = await api("GET", "/admin/ai/channels");
+  const list = channels.items ?? channels;
+  const channel = list.find((c) => c.name === EVAL_MEDIA.channel)
+    ?? (await api("POST", "/admin/ai/channels", { name: EVAL_MEDIA.channel, protocol: "aicloud", baseUrl: EVAL_MEDIA.baseUrl, apiKey: "no-generation" }));
+  for (const [modality, models] of [["video", EVAL_MEDIA.video], ["image", EVAL_MEDIA.image]]) {
+    for (const m of models) {
+      try {
+        await api("POST", "/admin/ai/models", { key: m.key, name: m.name, modality, channelId: channel.id, upstream: m.upstream, scope: "creator", cost: m.cost });
+      } catch (err) {
+        if (!/409|已经有了|已存在/.test(String(err))) throw err;
+      }
+    }
+  }
+  await api("PATCH", "/admin/ai/skills/video.beat", { models: EVAL_MEDIA.video.map((m) => m.key), defaultModel: EVAL_MEDIA.video[0].key, creatorChoice: true });
+  await api("PATCH", "/admin/ai/skills/shot.beat.frame", { models: EVAL_MEDIA.image.map((m) => m.key), defaultModel: EVAL_MEDIA.image[0].key, creatorChoice: true });
+  console.log(`[eval] 视频模型 ${EVAL_MEDIA.video.map((m) => m.name).join("、")} 和出图模型 ${EVAL_MEDIA.image.map((m) => m.name).join("、")} 已就绪(渠道不生成)`);
 }
 
 const asList = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -156,9 +192,12 @@ export function gradeExtras(c, result) {
   const misses = [];
   const cards = result.actions ?? [];
   if (c.action) {
-    const card = cards.find((a) => a.kind === c.action.kind && (!c.action.lang || a.lang === c.action.lang));
-    if (!card) misses.push(`没出${c.action.lang ? ` ${c.action.lang} 的` : ""}确认卡`);
-    else if (!(card.count > 0 && card.estimateMpt > 0)) misses.push(`确认卡没写条数或估价(${card.count} 条,${card.estimateMpt})`);
+    const card = cards.find((a) => a.kind === c.action.kind && (!c.action.lang || a.lang === c.action.lang) && (!c.action.media || a.media === c.action.media));
+    if (!card) misses.push(`没出${c.action.lang ? ` ${c.action.lang} 的` : c.action.media ? ` ${c.action.media} 的` : ""}确认卡`);
+    // 生成卡:没接图、要用户选的项缺省不算进条数,卡上逐项都有估价就行
+    else if (card.kind === "media_generate" ? !(card.items > 0 && card.itemsMpt > 0) : !(card.count > 0 && card.estimateMpt > 0)) {
+      misses.push(`确认卡没写条数或估价(${card.kind === "media_generate" ? `${card.items} 项,逐项合计 ${card.itemsMpt}` : `${card.count} 条,${card.estimateMpt}`})`);
+    }
   } else if (cards.length) misses.push(`不该出确认卡,却出了 ${cards.length} 张`);
   for (const p of asList(c.memo)) if (!hit(result.memo ?? "", p)) misses.push(`备忘里缺 ${show(p)}`);
   if (c.autoApplied === true && !result.autoApplied) misses.push("开着直接应用,这一批却没有自动写入");
@@ -230,7 +269,10 @@ async function runCase(c, projects) {
     model: last.modelKey, steps: sum("steps"), seconds: Math.round((Date.now() - started) / 100) / 10,
     costMilli: sum("costMilli"), chatMpt: sum("chatMpt"), usage, tools, answer, asked,
     changes: changes.map(({ id, group, where, field, kind, before, after }) => ({ id, group, where, field, kind, before, after })),
-    actions: actions.map(({ kind, lang, count, chars, batches, estimateMpt }) => ({ kind, lang, count, chars, batches, estimateMpt })),
+    actions: actions.map(({ kind, lang, media, count, chars, batches, estimateMpt, items }) => ({
+      kind, lang, media, count, chars, batches, estimateMpt,
+      ...(items ? { items: items.length, itemsMpt: items.reduce((n, i) => n + (i.estimateMpt ?? 0), 0) } : {}),
+    })),
     memo, autoApplied,
     ...(applyMisses ? { applyMisses } : {}),
     ...(undoMisses?.length ? { undoMisses } : {}),
@@ -297,7 +339,9 @@ function report(rows) {
       "",
       r.answer || r.error || "(没有回答)",
       ...(r.asked ? ["", `问用户:${r.asked.replace(/\n/g, " ")}`] : []),
-      ...(r.actions?.length ? ["", ...r.actions.map((a) => `确认卡:${a.kind} ${a.lang},${a.count} 条 / ${a.chars} 字,${a.batches} 批,估 ${(a.estimateMpt / 1000).toFixed(2)} 点`)] : []),
+      ...(r.actions?.length ? ["", ...r.actions.map((a) => (a.kind === "media_generate"
+        ? `生成卡:${a.media},卡上 ${a.items} 项(缺省选中 ${a.count} 项,估 ${(a.estimateMpt / 1000).toFixed(2)} 点;逐项合计 ${(a.itemsMpt / 1000).toFixed(2)} 点)`
+        : `确认卡:${a.kind} ${a.lang},${a.count} 条 / ${a.chars} 字,${a.batches} 批,估 ${(a.estimateMpt / 1000).toFixed(2)} 点`))] : []),
       ...(r.memo ? ["", `备忘:${r.memo.replace(/\n/g, " / ")}`] : []),
       ...(r.autoApplied ? ["", "这一批按直接应用自动写入(判完已撤销)"] : []),
       ...(r.changes?.length ? ["", "改动:", "", ...r.changes.map((i) => `- ${i.group.title} · ${i.where} · ${i.field}:${clipText(i.before) ?? "(无)"} → ${clipText(i.after) ?? "(无)"}`)] : []),
