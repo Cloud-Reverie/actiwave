@@ -160,6 +160,35 @@ describe('runKernel(假模型)', () => {
     expect(out.stop).toBe('aborted');
   });
 
+  it('停止在最后一句回答说完之后才到:按答完算', async () => {
+    const ctrl = new AbortController();
+    const out = await runKernel({
+      model: scripted(() => ({ text: '想好了' })),
+      systemPrompt: 's', tools: [], history: [], prompt: 'x', signal: ctrl.signal,
+      // 回答落库(界面已经看到整句)之后停止才送到
+      hooks: { onEvent: (e) => { if (e.type === 'message' && e.message.role === 'assistant') ctrl.abort(); } },
+    });
+    expect(ctrl.signal.aborted).toBe(true);
+    expect(out.stop).toBe('completed');
+    expect(out.messages.at(-1)).toMatchObject({ role: 'assistant', stopReason: 'stop' });
+  });
+
+  it('停止在模型还没回答时送到:本轮以 aborted 结束,模型调用看得到停止', async () => {
+    const ctrl = new AbortController();
+    let seen: AbortSignal | undefined;
+    const out = await runKernel({
+      model: scripted(async ({ signal }) => {
+        seen = signal;
+        ctrl.abort();
+        await new Promise((r) => setTimeout(r, 10));
+        return { text: '来不及说了' };
+      }),
+      systemPrompt: 's', tools: [], history: [], prompt: 'x', signal: ctrl.signal,
+    });
+    expect(seen?.aborted).toBe(true);
+    expect(out.stop).toBe('aborted');
+  });
+
   it('模型出错:失败并带上原因', async () => {
     const out = await runKernel({ model: scripted(() => ({ error: '上游 500' })), systemPrompt: 's', tools: [], history: [], prompt: 'x' });
     expect(out.stop).toBe('failed');

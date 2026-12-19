@@ -30,7 +30,7 @@ export function scriptedStream(model: Model<any>, context: TranscriptContext, st
   void (async () => {
     let reply: ScriptedReply;
     try {
-      reply = await (script ?? defaultScript)({ step, messages, tools });
+      reply = await (script ?? defaultScript)({ step, messages, tools, ...(signal ? { signal } : {}) });
     } catch (err) {
       reply = { error: err instanceof Error ? err.message : String(err) };
     }
