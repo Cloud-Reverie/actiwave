@@ -202,6 +202,12 @@ describe("媒体生成(需确认,ADR-089)", () => {
     await finish(assets.map((a) => a.id));
     state = (await detail(threadId)).actions[0]!;
     expect(state.progress).toEqual({ ready: assets.length, failed: 0, pending: 0, written: 0, changed: 0 });
+    // 模拟 agent 结算:后台对话记录里这一轮的成本和点数按账本算(轮次记录里只有受理时的数)
+    await db.update(cAiLedger).set({ status: "settled", costMilli: 170, chargedMpt: sql`coalesce(${cAiLedger.listMpt}, 0) + 1000` })
+      .where(and(eq(cAiLedger.origin, "assistant"), eq(cAiLedger.originRef, run.id)));
+    const settled = await db.select({ charged: cAiLedger.chargedMpt }).from(cAiLedger).where(eq(cAiLedger.originRef, run.id));
+    const audit = (await api("GET", `admin/assistant/runs/${run.id}`, admin)).json() as { run: { costMilli: number; chatMpt: number; creationMpt: number } };
+    expect(audit.run).toMatchObject({ costMilli: 170 * assets.length, chatMpt: 0, creationMpt: settled.reduce((n, l) => n + Number(l.charged), 0) });
     await turn(threadId, "好了吗");
     expect(lastUserText(calls.at(-1)!)).toContain("已经全部结束");
     expect(lastUserText(calls.at(-1)!)).toContain("首帧口");

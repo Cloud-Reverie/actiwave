@@ -2,6 +2,8 @@
  * 小秘书后台审计(ADR-090):每一轮一行,按用户、作品、时间、状态查;一轮的详情里有这一轮的消息、
  * 工具调用(带参数和给模型的结果原文)、记在它名下的改动集和它的模型调用(账本里 origin = assistant、origin_ref = 轮次 id)。
  * 只读;日期按 UTC 划分,和用量明细一致。
+ * 每一轮的成本和点数按账本算(和用量明细同一本账):生成卡受理的图片、视频、配音在后台结算,轮次记录里存的是受理时的数,
+ * 后来结算的不会回写到轮次上。点数实扣,没结算的按标价;成本只算已结算的。
  */
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
@@ -17,6 +19,17 @@ const DAY_MS = 86_400_000;
 const dayStart = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const userName = sql<string>`coalesce(nullif(${users.nickname}, ''), ${users.username})`;
 
+/** 账本里记在小秘书名下的调用,按轮次汇总:成本、小秘书对话的点数、别的技能(起草、翻译、生成)的点数 */
+const spentByRun = sql`(select l.origin_ref,
+    coalesce(sum(coalesce(l.cost_milli, 0)), 0) as milli,
+    coalesce(sum(coalesce(l.charged_mpt, l.list_mpt, 0)) filter (where l.skill in ('assistant.chat', 'assistant.util')), 0) as chat_mpt,
+    coalesce(sum(coalesce(l.charged_mpt, l.list_mpt, 0)) filter (where l.skill not in ('assistant.chat', 'assistant.util')), 0) as creation_mpt
+  from c_ai_ledger l where l.origin = 'assistant' and l.origin_ref is not null group by l.origin_ref) as spent`;
+const spentMilli = sql<string>`coalesce(spent.milli, 0)`;
+const spentChatMpt = sql<string>`coalesce(spent.chat_mpt, 0)`;
+const spentCreationMpt = sql<string>`coalesce(spent.creation_mpt, 0)`;
+const spentJoin = sql`spent.origin_ref = ${cAssistantRuns.id}::text`;
+
 /** 列表和详情共用的一行:轮次、创作者、作品、对话标题、用户说的话、工具调用数、改动集数 */
 function rowsQuery() {
   return db.select({
@@ -27,10 +40,12 @@ function rowsQuery() {
     ask: sql<string | null>`(select m.text from c_assistant_messages m where m.run_id = ${cAssistantRuns.id} and m.role = 'user' order by m.seq limit 1)`,
     toolCalls: sql<number>`(select count(*)::int from c_assistant_messages m where m.run_id = ${cAssistantRuns.id} and m.role = 'toolResult')`,
     changesets: sql<number>`(select count(*)::int from c_assistant_changesets c where c.run_id = ${cAssistantRuns.id})`,
+    spentMilli, spentChatMpt, spentCreationMpt,
   }).from(cAssistantRuns)
     .innerJoin(users, eq(users.id, cAssistantRuns.userId))
     .innerJoin(cAssistantThreads, eq(cAssistantThreads.id, cAssistantRuns.threadId))
-    .leftJoin(cProjects, eq(cProjects.id, cAssistantRuns.projectId));
+    .leftJoin(cProjects, eq(cProjects.id, cAssistantRuns.projectId))
+    .leftJoin(spentByRun, spentJoin);
 }
 type Row = Awaited<ReturnType<ReturnType<typeof rowsQuery>["where"]>>[number];
 
@@ -38,6 +53,7 @@ function auditRun(x: Row): AssistantAuditRun {
   const r: CAssistantRunRow = x.r;
   return {
     ...runView(r),
+    costMilli: Number(x.spentMilli), chatMpt: Number(x.spentChatMpt), creationMpt: Number(x.spentCreationMpt),
     user: { id: r.userId, name: x.userName },
     project: r.projectId ? { id: r.projectId, title: x.projectTitle ?? "(已删除的作品)" } : null,
     threadTitle: x.threadTitle,
@@ -73,13 +89,14 @@ export class AssistantAudit {
     const where = conds.length ? and(...conds) : undefined;
     const [sum] = await db.select({
       n: sql<number>`count(*)::int`,
-      costMilli: sql<string>`coalesce(sum(${cAssistantRuns.costMilli}), 0)`,
-      chatMpt: sql<string>`coalesce(sum(${cAssistantRuns.chatMpt}), 0)`,
-      creationMpt: sql<string>`coalesce(sum(${cAssistantRuns.creationMpt}), 0)`,
+      costMilli: sql<string>`coalesce(sum(${spentMilli}), 0)`,
+      chatMpt: sql<string>`coalesce(sum(${spentChatMpt}), 0)`,
+      creationMpt: sql<string>`coalesce(sum(${spentCreationMpt}), 0)`,
     }).from(cAssistantRuns)
       .innerJoin(users, eq(users.id, cAssistantRuns.userId))
       .innerJoin(cAssistantThreads, eq(cAssistantThreads.id, cAssistantRuns.threadId))
       .leftJoin(cProjects, eq(cProjects.id, cAssistantRuns.projectId))
+      .leftJoin(spentByRun, spentJoin)
       .where(where);
     const rows = await rowsQuery().where(where).orderBy(desc(cAssistantRuns.createdAt), desc(cAssistantRuns.id))
       .limit(q.pageSize).offset((q.page - 1) * q.pageSize);

@@ -253,7 +253,11 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   const last = [...messages].reverse().find((m) => m.role === 'assistant') as unknown as AssistantMessage | undefined;
   let stop: KernelStop;
   let error: string | undefined;
-  if (opts.signal?.aborted || last?.stopReason === 'aborted') stop = 'aborted';
+  // 停止晚于最后一句回答送到(worker 形态的停止是通知过去的,可能在回答刚说完、落库之后才到):
+  // 这一轮其实已经答完,按答完算,不算被打断;否则界面会给一个「接着跑」,而服务端没有可接着跑的内容
+  const tail = messages.at(-1) as unknown as AssistantMessage | undefined;
+  const answered = tail?.role === 'assistant' && tail.stopReason === 'stop' && !tail.content.some((c) => c.type === 'toolCall');
+  if (last?.stopReason === 'aborted' || (opts.signal?.aborted && !answered)) stop = 'aborted';
   else if (thrown || hookError || last?.stopReason === 'error') { stop = 'failed'; error = hookError ?? thrown ?? last?.errorMessage ?? '模型调用失败'; }
   else if (endedBy) stop = endedBy;
   else if (terminated) stop = 'terminated';

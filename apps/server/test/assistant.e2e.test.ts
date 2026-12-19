@@ -256,7 +256,8 @@ describe("一轮", () => {
   it("同一个对话串行、同一个用户有并发上限;停止后从中断处接着跑", async () => {
     let open!: () => void;
     const gate = new Promise<void>((resolve) => { open = resolve; });
-    script = async () => { await gate; return { text: "慢慢想好了" }; };
+    let seen: AbortSignal | undefined;
+    script = async ({ signal }) => { seen = signal; await gate; return { text: "慢慢想好了" }; };
     const threadId = await newThread();
     const run = (await say(threadId, "慢一点回答")).json();
     await vi.waitFor(async () => expect(calls.length).toBe(1));
@@ -271,6 +272,8 @@ describe("一轮", () => {
 
     const stopped = await api("POST", `creator/assistant/runs/${run.id}/cancel`, creator);
     expect(stopped.statusCode).toBe(200);
+    // worker 形态的停止是通知过去的:等它真的送到正在进行的模型调用,再放模型回答
+    await vi.waitFor(() => expect(seen?.aborted).toBe(true));
     open();
     const end = (await events(run.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
     expect(end.run).toMatchObject({ status: "cancelled", stopReason: "cancelled" });

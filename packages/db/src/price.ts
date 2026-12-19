@@ -188,6 +188,17 @@ export function priceAmount(table: PriceTable, usage: PriceUsage): number {
 // ---------- 视频用量 ----------
 
 /** 视频计价输入:受理时按请求估,结算时按实际提交(appliedRequest)与渠道回报用量 */
+/**
+ * 配音的计费字符数(受理时预估和预占用):MiniMax 语音合成按 usage_characters 计费,一个汉字算 2 个字符,
+ * 字母、数字、标点和空格各算 1 个(2026-12-19 本地真生成核对:22 个汉字 + 4 个标点回报 48)。
+ * 结算以渠道回报的字符数为准,这里只让预估和预占不比实际少一半。
+ */
+export function speechBillingChars(text: string): number {
+  let n = 0;
+  for (const ch of text) n += /\p{Script=Han}/u.test(ch) ? 2 : 1;
+  return n;
+}
+
 export interface VideoBillingInput { durationSec?: number; resolution?: string; completionTokens?: number }
 
 /** 各分辨率档的画面面积(像素),按 Seedance 官方算例反推:同一档不同比例的面积基本相同 */

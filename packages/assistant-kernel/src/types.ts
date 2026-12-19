@@ -40,6 +40,8 @@ export interface ScriptedCall {
   messages: KernelMessage[];
   /** 这次请求里可用的工具名 */
   tools: string[];
+  /** 这次模型调用的停止信号(测试用它确认「停止」已经送到正在进行的调用) */
+  signal?: AbortSignal;
 }
 /** 假模型的一次回答 */
 export interface ScriptedReply {

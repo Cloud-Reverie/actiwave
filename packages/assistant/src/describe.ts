@@ -160,7 +160,7 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, baseWork: 
       if (t.kind === "beatBoard" && main.field === "first" && change.ops.some((o) => o.op === "set" && o.field === "last" && o !== main)) notes.push("尾帧要先有首帧,尾帧一起断开");
       if (t.kind === "beatBoard") return { where: `${beatLabel(t.beat)} · 画布板`, field: label, kind: "set", before: text(main.old), after: text(main.value), notes };
       const node = doc.board.nodes.find((n) => n.id === t.node);
-      return { where: `画布板 · ${node ? nodeLabel(doc, node) : t.node}`, field: label, kind: "set", before: text(main.old), after: text(main.value), notes };
+      return { where: `画布板 · ${node ? nodeLabel(doc, node, false) : "已经不在的节点"}`, field: label, kind: "set", before: text(main.old), after: text(main.value), notes };
     }
     case "insert": {
       if (main.list.kind === "lines") {

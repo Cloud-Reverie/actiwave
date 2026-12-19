@@ -11,7 +11,7 @@ import type { ActiwaveDb } from './client';
 import type { JobTransaction, GenerationExecution } from './jobs';
 import { cAiAdjustments, cAiChannels, cAiCreditMoves, cAiFuseTrips, cAiLedger, cAiModels, cAiPools, cAiPoolTypes, cAssets, cGenerationExecutions, cProjects,
   type CAiChannelRow, type CAiControlRow, type CAiLedgerRow, type CAiModelRow, type GenerationContext, type LedgerUsage } from './schema';
-import { cnyMilliToMicro, cnyMilliToMpt, costToCnyMilli, discounted, entryOf, formatPoints, priceAmount, PriceError, videoUsage,
+import { cnyMilliToMicro, cnyMilliToMpt, costToCnyMilli, discounted, entryOf, formatPoints, priceAmount, PriceError, speechBillingChars, videoUsage,
   type PriceTable, type PriceUsage, type VideoBillingInput } from './price';
 import { channelCooling, firstUsable, loadSkillPlan, modelDiscount, modelUnavailable, namedModelProblem, type SkillModel } from './ai';
 import { initiatorOf, lockControl, moveCredits, periodWindow, pickPool, poolBalances, poolTypeAllows, refundHold,
@@ -143,7 +143,8 @@ export function chatCost(context: GenerationContext, usage?: ChatUsage): Cost | 
 export function chatActual(context: GenerationContext, usage?: ChatUsage): number | null {
   return chatCost(context, usage)?.milli ?? null;
 }
-const textChars = (input: Record<string, unknown>) => [...(typeof input.text === 'string' ? input.text : '')].length;
+/** 配音文本的计费字符数(渠道没回报时的预估,和受理时的预占) */
+const textChars = (input: Record<string, unknown>) => speechBillingChars(typeof input.text === 'string' ? input.text : '');
 
 /**
  * 把模型和渠道冻结成调用上下文(server 受理和 agent 补冻结共用):成本价目、售价价目、模型折扣一起冻结,结算按它算。

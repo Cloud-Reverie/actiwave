@@ -167,8 +167,8 @@ describe("画布板与生成设置(暂存类,ADR-089)", () => {
     expect(cs.items.map((i) => [i.where, i.field, i.after])).toEqual([
       ["第 1 拍 · 画布板", "本拍生成设置", "H3 测试 · 2K"],
       ["第 1 拍 · 画布板", "首帧", "设定「老周」的定妆照(还没有图)"],
-      ["第 1 拍 · 画布板", "参考图", expect.stringMatching(/^图片 node_/)],
-      ["第 2 拍 · 画布板", "参考图", expect.stringMatching(/^图片 node_/)],
+      ["第 1 拍 · 画布板", "参考图", "画布上的图片"],
+      ["第 2 拍 · 画布板", "参考图", "画布上的图片"],
     ]);
     expect(cs.items[2]!.notes).toContain("在画布板上加一个图片节点接上");
 
