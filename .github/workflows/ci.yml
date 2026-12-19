@@ -87,7 +87,9 @@ jobs:
       - if: steps.diff.outputs.code == 'true'
         uses: actions/setup-node@v4
         with:
+          # 小秘书的内核(Pi,ADR-086)要 Node 22.19 及以上:取 22 的最新版,不用自托管机器上缓存的旧版
           node-version: 22
+          check-latest: true
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       # turbo 本地缓存:没改动的包直接复用上次的构建、类型检查和单测结果。
       # 键带提交号,每次都存一份新的;恢复时取同分支或 main 上最近的一份(GitHub 缓存按分支隔离,PR 能读 main 的)
