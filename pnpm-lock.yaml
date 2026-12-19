@@ -126,6 +126,12 @@ importers:
       '@actiwave/api':
         specifier: workspace:*
         version: link:../../packages/api
+      '@actiwave/assistant':
+        specifier: workspace:*
+        version: link:../../packages/assistant
+      '@actiwave/assistant-kernel':
+        specifier: workspace:*
+        version: link:../../packages/assistant-kernel
       '@actiwave/canvas-model':
         specifier: workspace:*
         version: link:../../packages/canvas-model
@@ -344,6 +350,9 @@ importers:
 
   packages/api:
     dependencies:
+      '@actiwave/assistant':
+        specifier: workspace:*
+        version: link:../assistant
       '@actiwave/canvas-model':
         specifier: workspace:*
         version: link:../canvas-model

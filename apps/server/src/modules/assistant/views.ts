@@ -1,0 +1,71 @@
+/**
+ * 表行 → 接口形状(ADR-086)。消息按 Pi 的消息 JSON 原样存库;给界面时用户消息只显示自己说的话(text 列),
+ * 助手消息带正文和这一步调用的工具,工具结果按 toolCallId 合进对应的工具调用。
+ */
+import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
+import { READ_TOOLS, personaOf } from "@actiwave/assistant";
+import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
+
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+const LABELS = new Map(READ_TOOLS.map((t) => [t.spec.name, t.spec.label] as const));
+/** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
+export const toolLabel = (name: string) => LABELS.get(name) ?? name;
+
+export function usageOf(raw: unknown): AssistantUsage {
+  const u = (raw ?? {}) as Partial<Record<keyof AssistantUsage, unknown>>;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0);
+  return { input: n(u.input), output: n(u.output), cacheRead: n(u.cacheRead), cacheWrite: n(u.cacheWrite) };
+}
+
+export function runView(r: CAssistantRunRow): AssistantRun {
+  return {
+    id: r.id, threadId: r.threadId, status: r.status, stopReason: r.stopReason, error: r.error, steps: r.steps, modelKey: r.modelKey,
+    persona: personaOf(r.persona).id, chatMpt: Number(r.chatMpt), creationMpt: Number(r.creationMpt), costMilli: Number(r.costMilli),
+    usage: usageOf(r.usage), createdAt: r.createdAt.toISOString(), startedAt: iso(r.startedAt), finishedAt: iso(r.finishedAt),
+  };
+}
+
+export function threadView(t: CAssistantThreadRow): AssistantThread {
+  return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
+}
+
+interface PiBlock { type?: string; text?: string; id?: string; name?: string }
+interface PiAssistant { content?: PiBlock[]; stopReason?: string }
+interface PiToolResult { toolCallId?: string; toolName?: string; isError?: boolean }
+
+/** 助手消息的正文:各段文字连起来(思考不显示) */
+export function assistantText(content: unknown): string {
+  const blocks = (content as PiAssistant).content ?? [];
+  return blocks.filter((b) => b.type === "text" && b.text).map((b) => b.text!).join("");
+}
+
+/** 一条助手消息(还没有工具结果时,工具的摘要为 null) */
+export function assistantView(row: CAssistantMessageRow, results: Map<string, { summary: string; isError: boolean }> = new Map()): AssistantMessage {
+  const msg = row.content as PiAssistant;
+  const tools: AssistantToolCall[] = (msg.content ?? [])
+    .filter((b) => b.type === "toolCall" && b.id && b.name)
+    .map((b) => {
+      const r = results.get(b.id!);
+      return { callId: b.id!, name: b.name!, label: toolLabel(b.name!), summary: r?.summary ?? null, isError: r?.isError ?? false };
+    });
+  return {
+    id: row.id, seq: row.seq, runId: row.runId, role: "assistant", text: row.text ?? assistantText(row.content), tools,
+    failed: msg.stopReason === "error" || msg.stopReason === "aborted", createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function userView(row: CAssistantMessageRow): AssistantMessage {
+  return { id: row.id, seq: row.seq, runId: row.runId, role: "user", text: row.text ?? "", tools: [], failed: false, createdAt: row.createdAt.toISOString() };
+}
+
+/** 一个对话的消息给界面:用户和助手各成条,工具结果合进工具调用 */
+export function displayMessages(rows: CAssistantMessageRow[]): AssistantMessage[] {
+  const results = new Map<string, { summary: string; isError: boolean }>();
+  for (const r of rows) {
+    if (r.role !== "toolResult") continue;
+    const m = r.content as PiToolResult;
+    if (m.toolCallId) results.set(m.toolCallId, { summary: r.text ?? "", isError: m.isError === true });
+  }
+  return rows.flatMap((r) => (r.role === "user" ? [userView(r)] : r.role === "assistant" ? [assistantView(r, results)] : []));
+}

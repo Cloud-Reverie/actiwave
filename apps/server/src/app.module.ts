@@ -16,6 +16,7 @@ import { ThemesModule } from "./modules/themes/themes.module";
 import { DraftsModule } from "./modules/drafts/drafts.module";
 import { AssetsModule } from "./modules/assets/assets.module";
 import { MonitorModule } from "./modules/monitor/monitor.module";
+import { AssistantModule } from "./modules/assistant/assistant.module";
 import { QueueLifecycle } from "./infra/queue";
 import { env } from "./config";
 
@@ -41,7 +42,7 @@ import { env } from "./config";
         customProps: (req) => ({ service: "actiwave-server", reqId: req.id }),
       },
     }),
-    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule, DraftsModule,
+    HealthModule, UsersModule, AuthModule, AdminModule, ProjectsModule, PublishingModule, ExportsModule, BuilderModule, LlmModule, AssetsModule, MonitorModule, DocsModule, ClientAppModule, ThemesModule, DraftsModule, AssistantModule,
   ],
   providers: [QueueLifecycle],
 })

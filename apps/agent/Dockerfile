@@ -29,6 +29,8 @@ COPY --from=build /repo/packages/storage/dist/ packages/storage/dist/
 COPY --from=build /repo/packages/db/dist/ packages/db/dist/
 COPY --from=build /repo/packages/dsl/dist/ packages/dsl/dist/
 COPY --from=build /repo/packages/api/dist/ packages/api/dist/
+# 契约里小秘书的设置和人设来自 @actiwave/assistant(纯逻辑,ADR-086)
+COPY --from=build /repo/packages/assistant/dist/ packages/assistant/dist/
 COPY --from=build /repo/packages/runtime-core/dist/ packages/runtime-core/dist/
 COPY --from=build /repo/packages/theme/dist/ packages/theme/dist/
 COPY --from=build /repo/apps/agent/dist/ apps/agent/dist/

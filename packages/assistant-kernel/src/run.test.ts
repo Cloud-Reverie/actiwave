@@ -99,6 +99,24 @@ describe('runKernel(假模型)', () => {
     expect(out.steps).toBe(2);
   });
 
+  it('afterStep 在这一步结算完之后才调,看得到这一步的费用', async () => {
+    let spent = 0;
+    const seen: number[] = [];
+    const out = await runKernel({
+      model: scripted(() => ({ toolCalls: [{ name: 'work_outline', args: {} }], usage: { input: 10, output: 10 } })),
+      systemPrompt: 's', tools: [outline], history: [], prompt: 'go',
+      hooks: {
+        async beforeCall() {
+          return { async finish() { await new Promise((r) => setTimeout(r, 20)); spent += 100; } };
+        },
+        async afterStep() { seen.push(spent); return spent >= 100 ? 'end' : 'continue'; },
+      },
+    });
+    expect(seen).toEqual([100]);
+    expect(out.stop).toBe('ended');
+    expect(out.steps).toBe(1);
+  });
+
   it('工具要求停下(等用户回答):本轮在这批工具之后结束', async () => {
     const ask: KernelTool = { name: 'ask_user', description: '问用户', parameters: { type: 'object', properties: {} },
       async execute() { return { text: '已向用户提问', terminate: true }; } };
@@ -216,5 +234,36 @@ describe('runKernel(OpenAI 兼容接口)', () => {
     });
     expect(out.stop).toBe('failed');
     expect(ends[0]!.outcome).toBe('error');
+    // 还没出内容就 503:渠道没收下,可以释放预占、换下一个模型
+    expect(ends[0]!.notAccepted).toBe(true);
+    expect(ends[0]!.status).toBe(503);
+  });
+
+  it('渠道返回 400:不是「没收下」,结算按出错处理', async () => {
+    const baseUrl = await fakeOpenAI((_body, res) => { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{"error":{"message":"bad"}}'); });
+    const ends: CallEnd[] = [];
+    await runKernel({
+      model: { api: 'openai-completions', baseUrl, upstream: 'm', apiKey: 'k' },
+      systemPrompt: 's', tools: [], history: [], prompt: 'x',
+      hooks: { async beforeCall() { return { async finish(end) { ends.push(end); } }; } },
+    });
+    expect(ends[0]!.outcome).toBe('error');
+    expect(ends[0]!.notAccepted).toBeUndefined();
+  });
+
+  it('连不上渠道:没收下', async () => {
+    // 先占一个端口再关掉:请求被拒绝(ECONNREFUSED)
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const ends: CallEnd[] = [];
+    await runKernel({
+      model: { api: 'openai-completions', baseUrl: `http://127.0.0.1:${port}/v1`, upstream: 'm', apiKey: 'k' },
+      systemPrompt: 's', tools: [], history: [], prompt: 'x',
+      hooks: { async beforeCall() { return { async finish(end) { ends.push(end); } }; } },
+    });
+    expect(ends[0]!.outcome).toBe('error');
+    expect(ends[0]!.notAccepted, ends[0]!.error).toBe(true);
   });
 });

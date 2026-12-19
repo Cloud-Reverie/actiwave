@@ -19,6 +19,7 @@ import {
   type ScriptIssue,
   type ScriptLocalization,
   type ScriptProjectInfo,
+  type ScriptSource,
   type ScriptStoryline,
   type VariableDecl,
 } from "@actiwave/dsl";
@@ -67,18 +68,7 @@ export class ScriptService {
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     if (version !== undefined) return this.exportVersion(row, version);
 
-    const codex = (await this.repo.listCodex(id)).flatMap((r) => {
-      const parsed = EntityCard.safeParse(r.doc);
-      return parsed.success ? [parsed.data] : [];
-    });
-    const docs = await this.projects.allShotDocs(id);
-    const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
-    const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
-      const graph = Graph.safeParse(l.doc);
-      if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
-      const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
-      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
-    });
+    const { codex, docs, shots, storylines } = await this.draftParts(id);
     const localizations = scriptLocalizations(await this.repo.listLocalizations(id));
     // 画布板:只带已连线的部分,图要能用(和发布进源快照同一条规则),不带每拍单独选的模型和分辨率
     const refIds = [...new Set(docs.flatMap((d) => boardImageRefs(d.board).map((r) => r.assetId)))];
@@ -94,6 +84,34 @@ export class ScriptService {
     };
     const boards = nonEmptyBoards(docs.map((d) => ({ shot: d.id, board: boardForCopy(wiredBoardOf(d.board, usable)) })));
     return exportScript({ project: this.infoOf(row), codex, storylines, shots, localizations, boards }, new Date().toISOString());
+  }
+
+  /**
+   * 草稿的剧本内容,实体按 id 引用(导出前的形状),不带译文和画布板:小秘书读作品用(ADR-086)。
+   * 只读自己的作品。
+   */
+  async draftSource(userId: string, id: string): Promise<ScriptSource> {
+    const row = await this.repo.findOwned(id, userId);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const { codex, shots, storylines } = await this.draftParts(id);
+    return { project: this.infoOf(row), codex, storylines, shots };
+  }
+
+  /** 草稿的设定、分镜(含画布板的原始行)、剧情流(含排布) */
+  private async draftParts(id: string) {
+    const codex = (await this.repo.listCodex(id)).flatMap((r) => {
+      const parsed = EntityCard.safeParse(r.doc);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const docs = await this.projects.allShotDocs(id);
+    const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
+    const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
+      const graph = Graph.safeParse(l.doc);
+      if (!graph.success) throw new ConflictException(`剧情流「${l.title}」是旧格式,先在剧情分支里打开一次再导出`);
+      const layout = GraphLayoutSchema.safeParse(l.layout ?? null);
+      return { id: l.storylineSlug, title: l.title, graph: graph.data, ...(layout.success ? { layout: layout.data } : {}), ...(l.backdrop ? { backdrop: l.backdrop } : {}) };
+    });
+    return { codex, docs, shots, storylines };
   }
 
   private async exportVersion(row: CProjectRow, version: number): Promise<ScriptFile> {

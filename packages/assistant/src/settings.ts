@@ -48,8 +48,16 @@ export const ASSISTANT_SETTING_FIELDS = {
 export const AssistantSettingsSchema = z.object(ASSISTANT_SETTING_FIELDS);
 export type AssistantSettings = z.infer<typeof AssistantSettingsSchema>;
 
-/** 写入时的校验:所有项都可省,省掉的保持原值 */
-export const AssistantSettingsPatchSchema = AssistantSettingsSchema.partial();
+type SettingFields = typeof ASSISTANT_SETTING_FIELDS;
+/**
+ * 写入时的校验:所有项都可省,省掉的保持原值。
+ * 不能用 AssistantSettingsSchema.partial():zod 4 会给省掉的项填上默认值,一次只改一项就把其他项全冲回默认(P-138)。
+ */
+export const AssistantSettingsPatchSchema = z.object(
+  Object.fromEntries(Object.entries(ASSISTANT_SETTING_FIELDS).map(([key, schema]) => [key, schema.unwrap().optional()])) as {
+    [K in keyof SettingFields]: z.ZodOptional<ReturnType<SettingFields[K]["unwrap"]>>;
+  },
+);
 export type AssistantSettingsPatch = z.infer<typeof AssistantSettingsPatchSchema>;
 
 /** 全部默认值 */

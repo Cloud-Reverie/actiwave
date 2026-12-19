@@ -95,6 +95,10 @@ export interface CallEnd {
   outcome: 'ok' | 'error' | 'aborted';
   usage: KernelUsage | null;
   error?: string;
+  /** 渠道确定没收下请求(还没出任何内容就连不上、429 或 5xx):没发生费用,预占可以释放,可以换下一个模型 */
+  notAccepted?: boolean;
+  /** 渠道回的 HTTP 状态码(能从错误里认出来时) */
+  status?: number;
 }
 /** 计费在调用前给出的句柄,调用结束时结算 */
 export interface CallMeter { finish(end: CallEnd): Promise<void> }
@@ -102,7 +106,7 @@ export interface CallMeter { finish(end: CallEnd): Promise<void> }
 export interface KernelHooks {
   /** 每次模型调用之前(预占额度);抛错则这次调用以错误结束,本轮停止 */
   beforeCall?(call: CallStart): Promise<CallMeter | void>;
-  /** 每一步(一次模型回答及其工具结果)结束后;返回 'end' 本轮就此结束(费用上限之类) */
+  /** 每一步(一次模型回答及其工具结果)结束、这一步的结算(meter.finish)完成之后;返回 'end' 本轮就此结束(费用上限之类) */
   afterStep?(step: { step: number; usage: KernelUsage; stopReason: string }): Promise<'continue' | 'end' | void>;
   /** 事件回调,带等待:落库完成之前不进入下一步 */
   onEvent?(event: KernelEvent): Promise<void> | void;
