@@ -36,7 +36,8 @@ describe('预算报价与 UTC 窗口', () => {
     expect(quoteCost(contextOf([{ unit: 'image', price: 1 }]), 'image')).toBe(1);
   });
   it('配音:有每千字符价按字符,否则按次', () => {
-    expect(generationActual(contextOf([{ unit: 'kchar', price: 200_000 }]), 'audio', { text: '一二三四五' })).toBe(1);
+    // 渠道没回报字符数时按计费字符数:5 个汉字算 10 个字符
+    expect(generationActual(contextOf([{ unit: 'kchar', price: 200_000 }]), 'audio', { text: '一二三四五' })).toBe(2);
     expect(generationActual(contextOf([{ unit: 'kchar', price: 200_000 }]), 'audio', { text: 'x', appliedRequest: { characters: 5000 } })).toBe(1000);
     expect(generationActual(contextOf([{ unit: 'call', price: 300_000 }]), 'audio', { text: '任意' })).toBe(300);
   });

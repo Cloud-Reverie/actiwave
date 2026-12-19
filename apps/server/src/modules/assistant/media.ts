@@ -17,7 +17,7 @@ import {
 } from "@actiwave/assistant";
 import { setOp, type ShotDoc } from "@actiwave/canvas-model";
 import type { Project } from "@actiwave/dsl";
-import { formatPoints } from "@actiwave/db/price";
+import { formatPoints, speechBillingChars } from "@actiwave/db/price";
 import { cAssets, cAssistantChangesets, cAssistantRuns, cProjects, cShots, type CAssistantRunRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
@@ -203,9 +203,9 @@ export class MediaActions {
           items[k] = { ...items[k]!, category: "noVoice", message: p.problem };
           return;
         }
-        const characters = [...(p.text ?? "")].length;
-        items[k] = { ...items[k]!, amount: characters };
-        costs[k] = { kind: "audio", skill: VOICE_SKILL, amount: 1, characters };
+        // 卡上写台词的字数;估价按渠道的计费字符数(汉字算 2 个)
+        items[k] = { ...items[k]!, amount: [...(p.text ?? "")].length };
+        costs[k] = { kind: "audio", skill: VOICE_SKILL, amount: 1, characters: speechBillingChars(p.text ?? "") };
       });
     }
     const summary = costs.some(Boolean) ? await summarizeCosts(owner.userId, costs, undefined, "assistant") : null;
