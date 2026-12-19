@@ -9,3 +9,7 @@ export * from "./tools";
 export * from "./format";
 export * from "./search";
 export * from "./read-tools";
+export * from "./codex-ops";
+export * from "./changeset";
+export * from "./describe";
+export * from "./edit-tools";
