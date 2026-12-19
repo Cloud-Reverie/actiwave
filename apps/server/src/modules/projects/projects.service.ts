@@ -777,6 +777,7 @@ export class ProjectsService {
         id: r.id,
         graph: parsed && parsed.success ? parsed.data : null,
         source: r.source,
+        ...(r.by ? { by: r.by } : {}),
         createdAt: r.createdAt.toISOString(),
       });
     }

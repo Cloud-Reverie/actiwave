@@ -32,7 +32,7 @@ export function findEntity(project: Project, ref: string): EntityCard | undefine
     ?? project.codex.find((c) => (c.player?.aliases ?? []).includes(key));
 }
 
-function findStoryline(project: Project, ref: string): Storyline | undefined {
+export function findStoryline(project: Project, ref: string): Storyline | undefined {
   const key = ref.trim();
   return project.storylines.find((l) => l.id === key) ?? project.storylines.find((l) => (l.title ?? "").trim() === key);
 }

@@ -1,29 +1,43 @@
 /**
- * 第一期的写类工具(方案「工具清单」):shot_edit、codex_edit、work_edit_meta、text_replace 是暂存类,ask_user 是交互类。
+ * 写类工具(方案「工具清单」):shot_edit、codex_edit、work_edit_meta、text_replace 是暂存类(第一期起),ask_user 是交互类;
+ * 剧情图和新建分镜的 story_edit、shot_create 在 structure-tools.ts(第二期)。
  * 暂存类工具只拼出带旧值的操作,在工作副本上试跑后并进改动集,不写库;这一轮结束后用户在改动卡片上点「应用」才落库。
- * - 操作的旧值一律从工作副本里读(build.ts 的 setOp 等),新加的拍、台词和设定条目的 id 由这里生成,不交给模型;
- * - 定位按 id(shot_get 给出的拍 id、台词 id、选择卡和选项 id),拍也可以写第几拍;
+ * - 操作的旧值一律从工作副本里读(build.ts 的 setOp 等),新加的拍、台词、选择卡、选项、设定条目、章节的 id 由这里生成,不交给模型;
+ * - 定位按 id(shot_get 给出的拍 id、台词 id、选择卡和选项 id),拍也可以写第几拍;分镜、人物、章节、变量也认名字;
  * - 参数不对、目标找不到时抛 ToolInputError,文字写明怎么改;
- * - 改完在工作副本上跑一遍校验,这一次新带出来的问题告诉模型(不拦暂存,卡片上也会列出)。
- * 第一期不提供删分镜、删设定条目、改变量效果和跳转这类结构改动(第二期随剧情图编辑一起做)。
+ * - 改完在工作副本上跑一遍校验,这一次新带出来的问题告诉模型(不拦暂存,卡片上也会列出);删除类的项带出新错误时整项不暂存。
+ * 第二期(ADR-088)起:分镜的所属章节、结局信息、进入时效果、视频提示词(只写用户给的原话,清空回到跟随剧本),
+ * 选择卡和选项的增删、跳转、效果、出现条件;删设定条目;加删章节和变量。
  */
 import { z } from "zod";
-import { ENTITY_FACT_FIELDS, newContentId, projectWarnings, validateProject, type Beat, type EntityCard, type Project, type Shot } from "@actiwave/dsl";
-import { deleteOp, insertOp, moveOp, readProjectField, removeBeatOps, setOp, type ShotOp, type ProjectOp, type ProjectTarget } from "@actiwave/canvas-model";
-import { changeIdAllocator, projectInfoOf, shotDocOf, stageChanges, type ChangeDraft, type StagedChange, type WorkCopy } from "./changeset";
+import { ENDING_TONE_VALUES, ENTITY_FACT_FIELDS, MAX_ECHOES, projectWarnings, validateProject, type EntityCard, type Project, type Shot } from "@actiwave/dsl";
+import { cloneJson, deleteOp, insertOp, moveOp, projectItemAfter, readProjectField, removeBeatOps, setOp, type ShotOp, type ProjectOp, type ProjectTarget } from "@actiwave/canvas-model";
+import { changeIdAllocator, projectInfoOf, shotDocOf, speakerUses, stageChanges, type ChangeDraft, type StagedChange, type WorkCopy } from "./changeset";
 import { CODEX_TYPES, readCodexField, type CodexOp } from "./codex-ops";
 import { changeLine, describeChanges } from "./describe";
-import { candidates, findEntity, findShot } from "./read-tools";
+import {
+  BeatRef,
+  beatOrThrow,
+  chapterOrThrow,
+  characterOrThrow,
+  conditionOrThrow,
+  ConditionInput,
+  EffectInput,
+  effectsOrThrow,
+  idsOf,
+  lineOrThrow,
+  randomId,
+  shotOrThrow,
+  speakerOrThrow,
+  variableLabel,
+  variableOrThrow,
+  type EditContext,
+} from "./edit-refs";
+import { candidates, findEntity } from "./read-tools";
 import { NARRATOR, SEARCH_KINDS, type SearchKind } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
 
-
-/** 处理函数的上下文:工作副本和 id 生成(测试里换成固定的) */
-export interface EditContext {
-  work: WorkCopy;
-  newContentId?: (prefix: "beat" | "line") => string;
-  newEntityId?: () => string;
-}
+export type { EditContext } from "./edit-refs";
 
 export interface EditPlan {
   drafts: ChangeDraft[];
@@ -38,47 +52,53 @@ export interface EditTool<I = unknown> {
 
 const json = (v: unknown) => JSON.stringify(v);
 
-// ---------- 定位 ----------
-
-function shotOrThrow(project: Project, ref: string): Shot {
-  const shot = findShot(project, ref);
-  if (!shot) throw new ToolInputError(`没有找到分镜「${ref}」。现有分镜:${candidates(project.shots.map((s) => `${s.title ?? s.id}(${s.id})`))}。`);
-  return shot;
+/** 一个修改接一个修改地拼:每个修改都在上一个修改之后的内容上拼,旧值才对得上 */
+export function draftBuilder(ctx: EditContext) {
+  let work = ctx.work;
+  const drafts: ChangeDraft[] = [];
+  return {
+    get work() { return work; },
+    drafts,
+    push(draft: ChangeDraft) {
+      if (!draft.ops.length) return;
+      const r = stageChanges(work, [], [draft], () => "x");
+      if (r.failures.length) {
+        const f = r.failures[0]!.outcome;
+        throw new ToolInputError(`这处修改没法做:${f.status === "rejected" ? f.message : "和现在的内容对不上"}。请先重新读相关内容再改。`);
+      }
+      work = r.work;
+      drafts.push(draft);
+    },
+  };
 }
 
-const BeatRef = z.union([z.string().min(1).max(200), z.number().int().min(1).max(500)]);
-
-function beatOrThrow(shot: Shot, ref: string | number): Beat {
-  const beat = typeof ref === "number" ? shot.beats[ref - 1] : shot.beats.find((b) => b.id === ref) ?? (/^\d+$/.test(ref) ? shot.beats[Number(ref) - 1] : undefined);
-  if (!beat) throw new ToolInputError(`分镜「${shot.title ?? shot.id}」里没有拍「${ref}」。这一镜有 ${shot.beats.length} 拍,拍 id:${candidates(shot.beats.map((b, i) => `${i + 1}=${b.id}`))}。`);
-  return beat;
+/** 这一镜所在的剧情线上有哪些分镜(选项只能跳到同一条线上的分镜) */
+function shotsOnLinesOf(project: Project, shotId: string): Set<string> | undefined {
+  const lines = project.storylines.filter((l) => l.graph.nodes.some((n) => n.kind !== "start" && n.shot === shotId));
+  if (!lines.length) return undefined;
+  return new Set(lines.flatMap((l) => l.graph.nodes.flatMap((n) => (n.kind === "start" ? [] : [n.shot]))));
 }
 
-function lineOrThrow(shot: Shot, lineId: string): { beat: Beat; index: number } {
-  for (const beat of shot.beats) {
-    const index = beat.dialogue.findIndex((l) => l.id === lineId);
-    if (index >= 0) return { beat, index };
-  }
-  throw new ToolInputError(`分镜「${shot.title ?? shot.id}」里没有台词「${lineId}」。台词 id 用 shot_get 返回的 lines[].id。`);
-}
-
-/** 说话人:人物名、条目 id 或「旁白」,统一写成名字 */
-function speakerOrThrow(project: Project, ref: string): string {
-  const key = ref.trim();
-  if (key === NARRATOR) return NARRATOR;
-  const entity = findEntity(project, key);
-  if (entity) return entity.name;
-  const people = project.codex.filter((c) => c.type === "character").map((c) => c.name);
-  throw new ToolInputError(`说话人「${ref}」不在设定里。可以用:${candidates([NARRATOR, ...people])};要新人物先用 codex_edit 建条目。`);
-}
-
-function newIdOf(ctx: EditContext) {
-  return (prefix: "beat" | "line") => (ctx.newContentId ?? newContentId)(prefix);
+function gotoOrThrow(project: Project, from: Shot, ref: string): string {
+  const target = shotOrThrow(project, ref);
+  const allowed = shotsOnLinesOf(project, from.id);
+  if (allowed && !allowed.has(target.id)) throw new ToolInputError(`选项只能跳到和「${from.title ?? from.id}」同一条剧情线上的分镜,「${target.title ?? target.id}」不在这条线上;要先用 story_edit 把它加进来。`);
+  return target.id;
 }
 
 // ---------- shot_edit ----------
 
 const Text = (max: number) => z.string().min(1).max(max);
+
+const OptionInput = z.object({
+  label: Text(200).describe("选项文案"),
+  goto: z.string().min(1).max(100).optional().describe("选了跳到哪一镜(分镜 id 或标题,要在同一条剧情线上);不填 = 选完照剧情图往下走"),
+  effects: z.array(EffectInput).max(8).optional().describe("选了以后改变量"),
+  condition: ConditionInput.optional().describe("出现条件:满足才能选"),
+  revisit: z.boolean().optional().describe("true = 问询选项:看完回到这张卡,可以再选别的"),
+  lockedHint: z.string().max(60).optional().describe("条件不满足时显示的提示"),
+}).strict();
+type OptionInput = z.infer<typeof OptionInput>;
 
 const ShotEditAction = z.discriminatedUnion("action", [
   z.object({
@@ -106,6 +126,7 @@ const ShotEditAction = z.discriminatedUnion("action", [
     description: z.string().max(2000).optional().describe("情节描述"),
     sfx: z.string().max(500).optional().describe("音效"),
     lighting: z.string().max(2000).optional().describe("光影"),
+    videoprompt: z.string().max(4000).optional().describe("视频提示词:只填用户亲口给出的原话(记为自己写);空字符串 = 清空,回到跟随剧本。不要自己拟提示词"),
   }).strict(),
   z.object({
     action: z.literal("add_beat"),
@@ -124,14 +145,52 @@ const ShotEditAction = z.discriminatedUnion("action", [
     title: z.string().max(100).optional().describe("这一镜的标题"),
     intent: z.string().max(2000).optional().describe("导演意图"),
     summary: z.string().max(200).optional().describe("玩家看到的简介;空字符串表示去掉"),
+    chapter: z.string().max(100).optional().describe("所属章节(章节 id 或章节名);空字符串表示不归任何章节"),
+    effects: z.array(EffectInput).max(8).optional().describe("进入这一镜时改变量(整组替换;空数组 = 去掉)"),
   }).strict(),
-  z.object({ action: z.literal("set_choice"), choice: z.string().min(1).max(200).describe("选择卡 id"), narration: z.string().max(2000).describe("弹卡时的一行叙述") }).strict(),
+  z.object({
+    action: z.literal("set_ending"),
+    tone: z.enum(ENDING_TONE_VALUES).nullable().optional().describe("结局基调:good 好结局、neutral 中性、bad 坏结局;null 去掉"),
+    hint: z.string().max(60).optional().describe("玩家还没达成这个结局时看到的提示;空字符串去掉"),
+    hintShot: z.string().max(100).nullable().optional().describe("关键选择所在的分镜(id 或标题);null 去掉"),
+    recap: z.boolean().optional().describe("这个结局后出不出本章结算,默认出"),
+    echoes: z.array(z.object({ speaker: Text(100).describe("人物名"), text: Text(120) }).strict()).max(MAX_ECHOES).optional()
+      .describe(`回响:结局页人物的一句自白,最多 ${MAX_ECHOES} 句(整组替换;空数组 = 去掉)`),
+  }).strict(),
+  z.object({
+    action: z.literal("add_choice"),
+    beat: BeatRef.describe("这一拍播完弹出选择卡(一拍只能接一张)"),
+    narration: z.string().max(2000).optional().describe("弹卡时的一行叙述"),
+    options: z.array(OptionInput).min(2).max(4).describe("两到四个选项;至少一个不设出现条件、也不是问询的选项"),
+  }).strict(),
+  z.object({ action: z.literal("remove_choice"), choice: z.string().min(1).max(200).describe("选择卡 id") }).strict(),
+  z.object({
+    action: z.literal("set_choice"),
+    choice: z.string().min(1).max(200).describe("选择卡 id"),
+    narration: z.string().max(2000).optional().describe("弹卡时的一行叙述"),
+    beat: BeatRef.optional().describe("改成在哪一拍播完后弹出"),
+  }).strict(),
+  z.object({
+    action: z.literal("add_option"),
+    choice: z.string().min(1).max(200).describe("选择卡 id"),
+    after: z.string().max(200).nullable().optional().describe("排在哪个选项后面(选项 id);null 排第一;不填排最后"),
+    option: OptionInput,
+  }).strict(),
+  z.object({
+    action: z.literal("remove_option"),
+    choice: z.string().min(1).max(200).describe("选择卡 id"),
+    option: z.string().min(1).max(200).describe("选项 id"),
+  }).strict(),
   z.object({
     action: z.literal("set_option"),
     choice: z.string().min(1).max(200).describe("选择卡 id"),
     option: z.string().min(1).max(200).describe("选项 id"),
     label: Text(200).optional().describe("选项文案"),
     lockedHint: z.string().max(60).optional().describe("锁定时的提示;空字符串表示去掉"),
+    goto: z.string().max(100).optional().describe("跳到哪一镜(id 或标题);空字符串 = 不跳,照剧情图往下走"),
+    effects: z.array(EffectInput).max(8).optional().describe("选了以后改变量(整组替换;空数组 = 去掉)"),
+    condition: ConditionInput.nullable().optional().describe("出现条件;null = 去掉"),
+    revisit: z.boolean().optional().describe("是不是问询选项"),
   }).strict(),
 ]);
 type ShotEditAction = z.infer<typeof ShotEditAction>;
@@ -147,33 +206,42 @@ export const shotEditSpec: ToolSpec<z.infer<typeof ShotEditInput>> = {
   tier: "stage",
   description:
     "改一个分镜,一次可以做多处修改:改台词原文或说话人(set_line)、加一句(add_line)、删一句(remove_line)、调台词顺序(move_line)、" +
-    "改一拍的情节描述、音效、光影(set_beat)、加一拍(add_beat)、删一拍(remove_beat)、调拍的顺序(move_beat)、" +
-    "改这一镜的标题、导演意图、玩家看到的简介(set_shot)、改选择卡的叙述(set_choice)和选项文案(set_option)。" +
+    "改一拍的情节描述、音效、光影、视频提示词(set_beat)、加一拍(add_beat)、删一拍(remove_beat)、调拍的顺序(move_beat)、" +
+    "改这一镜的标题、导演意图、玩家看到的简介、所属章节、进入时效果(set_shot)、结局信息(set_ending:基调、未达成提示、关键选择、回响)、" +
+    "加删选择卡(add_choice、remove_choice)、改弹卡叙述和弹出时机(set_choice)、加删选项(add_option、remove_option)、" +
+    "改选项文案、跳转、效果、出现条件、问询(set_option)。" +
     "改之前先用 shot_get 读这一镜,拿到拍 id、台词 id、选择卡和选项 id。旁白是说话人为「旁白」的台词。" +
+    "视频提示词只写用户亲口给出的原话;要 AI 重写提示词不要自己拟。" +
     "修改只进暂存区,不会马上写进作品:这一轮结束后用户在改动卡片上看过再应用。同一处再改一次会覆盖上一次的暂存。" +
-    "不能改变量效果、跳转、出现条件和画布板,也不能删整个分镜。",
+    "剧情图上的连线、结局节点和把分镜从剧情线上拿掉用 story_edit;新建分镜用 shot_create。",
   input: ShotEditInput,
 };
 
+function optionItem(project: Project, shot: Shot, o: OptionInput, id: string): Record<string, unknown> {
+  return {
+    id,
+    label: o.label,
+    effects: effectsOrThrow(project, o.effects ?? []),
+    ...(o.goto ? { goto: gotoOrThrow(project, shot, o.goto) } : {}),
+    ...(o.condition ? { condition: conditionOrThrow(project, o.condition) } : {}),
+    ...(o.lockedHint?.trim() ? { lockedHint: o.lockedHint.trim() } : {}),
+    ...(o.revisit ? { revisit: true } : {}),
+  };
+}
+
+function choiceOrThrow(doc: Shot, id: string) {
+  const card = doc.choices.find((c) => c.id === id);
+  if (!card) throw new ToolInputError(`这一镜没有选择卡「${id}」。现有:${doc.choices.length ? candidates(doc.choices.map((c) => c.id)) : "(没有选择卡)"}。`);
+  return card;
+}
+
 function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): EditPlan {
   const shot = shotOrThrow(ctx.work.project, input.shot);
-  const newId = newIdOf(ctx);
-  // 每个修改都在上一个修改之后的内容上拼,旧值才对得上
-  let work = ctx.work;
-  const drafts: ChangeDraft[] = [];
-  const push = (ops: Array<ShotOp | undefined>) => {
-    const list = ops.filter((o): o is ShotOp => !!o);
-    if (!list.length) return;
-    const draft: ChangeDraft = { res: "shot", shot: shot.id, ops: list };
-    const r = stageChanges(work, [], [draft], () => "x");
-    if (r.failures.length) {
-      const f = r.failures[0]!.outcome;
-      throw new ToolInputError(`这处修改没法做:${f.status === "rejected" ? f.message : "和现在的内容对不上"}。请先用 shot_get 重新读这一镜再改。`);
-    }
-    work = r.work;
-    drafts.push(draft);
-  };
-  const current = () => shotDocOf(work, shot.id)!;
+  const ids = idsOf(ctx);
+  const b = draftBuilder(ctx);
+  const push = (ops: Array<ShotOp | undefined>) => b.push({ res: "shot", shot: shot.id, ops: ops.filter((o): o is ShotOp => !!o) });
+  const current = () => shotDocOf(b.work, shot.id)!;
+  const project = () => b.work.project;
 
   for (const edit of input.edits as ShotEditAction[]) {
     const doc = current();
@@ -182,14 +250,14 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
         const { beat } = lineOrThrow(doc, edit.line);
         const target = { kind: "line" as const, beat: beat.id, line: edit.line };
         if (edit.text === undefined && edit.speaker === undefined) throw new ToolInputError("set_line 要给 text 或 speaker。");
-        if (edit.speaker !== undefined) push([setOp(doc, target, "speaker", speakerOrThrow(work.project, edit.speaker))]);
+        if (edit.speaker !== undefined) push([setOp(doc, target, "speaker", speakerOrThrow(project(), edit.speaker))]);
         if (edit.text !== undefined) push([setOp(current(), target, "text", edit.text)]);
         break;
       }
       case "add_line": {
         const beat = beatOrThrow(doc, edit.beat);
         if (edit.after) lineOrThrow({ ...doc, beats: [beat] }, edit.after);
-        const item = { id: newId("line"), speaker: speakerOrThrow(work.project, edit.speaker), text: edit.text };
+        const item = { id: ids.content("line"), speaker: speakerOrThrow(project(), edit.speaker), text: edit.text };
         push([insertOp(doc, { kind: "lines", beat: beat.id }, item, edit.after === undefined ? undefined : edit.after)]);
         break;
       }
@@ -207,18 +275,26 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
       case "set_beat": {
         const beat = beatOrThrow(doc, edit.beat);
         const target = { kind: "beat" as const, beat: beat.id };
-        if (edit.description === undefined && edit.sfx === undefined && edit.lighting === undefined) throw new ToolInputError("set_beat 要给 description、sfx 或 lighting。");
+        if (edit.description === undefined && edit.sfx === undefined && edit.lighting === undefined && edit.videoprompt === undefined) {
+          throw new ToolInputError("set_beat 要给 description、sfx、lighting 或 videoprompt。");
+        }
         for (const field of ["description", "sfx", "lighting"] as const) {
           if (edit[field] !== undefined) push([setOp(current(), target, field, edit[field])]);
+        }
+        if (edit.videoprompt !== undefined) {
+          const text = edit.videoprompt.trim();
+          const now = current().beats.find((x) => x.id === beat.id)?.videoprompt;
+          if (!text) push([setOp(current(), target, "videoprompt", undefined)]);
+          else if (!(now?.src === "mine" && now.text === text)) push([setOp(current(), target, "videoprompt", { src: "mine", text, writtenAt: ids.now() })]);
         }
         break;
       }
       case "add_beat": {
         const after = edit.after === undefined ? undefined : edit.after === null ? null : beatOrThrow(doc, edit.after).id;
         const item = {
-          id: newId("beat"),
+          id: ids.content("beat"),
           description: edit.description,
-          dialogue: (edit.lines ?? []).map((l) => ({ id: newId("line"), speaker: speakerOrThrow(work.project, l.speaker), text: l.text })),
+          dialogue: (edit.lines ?? []).map((l) => ({ id: ids.content("line"), speaker: speakerOrThrow(project(), l.speaker), text: l.text })),
         };
         push([insertOp(doc, { kind: "beats" }, item, after)]);
         break;
@@ -227,7 +303,7 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
         const beat = beatOrThrow(doc, edit.beat);
         if (doc.beats.length <= 1) throw new ToolInputError("一镜至少要留一拍,不能把最后一拍删掉。");
         const anchored = doc.choices.find((c) => c.anchorBeat === beat.id);
-        if (anchored) throw new ToolInputError("这一拍后面接着选择卡,删了选择卡就没处弹了;第一期不能挪选择卡,请保留这一拍或让用户在分镜页处理。");
+        if (anchored) throw new ToolInputError(`这一拍后面接着选择卡「${anchored.id}」;先用 remove_choice 删掉它,或用 set_choice 把它挪到别的拍,再删这一拍。`);
         push(removeBeatOps(doc, beat.id));
         break;
       }
@@ -238,31 +314,89 @@ function shotEditPlan(input: z.infer<typeof ShotEditInput>, ctx: EditContext): E
         break;
       }
       case "set_shot": {
-        if (edit.title === undefined && edit.intent === undefined && edit.summary === undefined) throw new ToolInputError("set_shot 要给 title、intent 或 summary。");
+        if (edit.title === undefined && edit.intent === undefined && edit.summary === undefined && edit.chapter === undefined && edit.effects === undefined) {
+          throw new ToolInputError("set_shot 要给 title、intent、summary、chapter 或 effects。");
+        }
         const target = { kind: "shot" as const };
         if (edit.title !== undefined) push([setOp(current(), target, "title", edit.title.trim() || undefined)]);
         if (edit.intent !== undefined) push([setOp(current(), target, "intent", edit.intent)]);
         if (edit.summary !== undefined) push([setOp(current(), target, "summary", edit.summary.trim() || undefined)]);
+        if (edit.chapter !== undefined) push([setOp(current(), target, "chapter", edit.chapter.trim() ? chapterOrThrow(project(), edit.chapter).id : undefined)]);
+        if (edit.effects !== undefined) push([setOp(current(), target, "effects", effectsOrThrow(project(), edit.effects))]);
+        break;
+      }
+      case "set_ending": {
+        const target = { kind: "shot" as const };
+        if (edit.tone === undefined && edit.hint === undefined && edit.hintShot === undefined && edit.recap === undefined && edit.echoes === undefined) {
+          throw new ToolInputError("set_ending 要给 tone、hint、hintShot、recap 或 echoes。");
+        }
+        if (edit.tone !== undefined) push([setOp(current(), target, "ending.tone", edit.tone ?? undefined)]);
+        if (edit.hint !== undefined) push([setOp(current(), target, "ending.hint", edit.hint.trim() || undefined)]);
+        if (edit.hintShot !== undefined) push([setOp(current(), target, "ending.hintShot", edit.hintShot ? shotOrThrow(project(), edit.hintShot).id : undefined)]);
+        if (edit.recap !== undefined) push([setOp(current(), target, "ending.recap", edit.recap ? undefined : false)]);
+        if (edit.echoes !== undefined) {
+          const echoes = edit.echoes.map((e) => ({ speaker: characterOrThrow(project(), e.speaker).id, text: e.text }));
+          push([setOp(current(), target, "echoes", echoes.length ? echoes : undefined)]);
+        }
+        break;
+      }
+      case "add_choice": {
+        const beat = beatOrThrow(doc, edit.beat);
+        const taken = doc.choices.find((c) => c.anchorBeat === beat.id);
+        if (taken) throw new ToolInputError(`这一拍已经接了选择卡「${taken.id}」(一拍只能接一张);改它用 add_option、set_option。`);
+        const item = {
+          id: ids.id("choice"),
+          anchorBeat: beat.id,
+          narration: edit.narration ?? "",
+          options: edit.options.map((o) => optionItem(project(), doc, o, ids.id("opt"))),
+        };
+        push([insertOp(doc, { kind: "choices" }, item)]);
+        break;
+      }
+      case "remove_choice": {
+        choiceOrThrow(doc, edit.choice);
+        push([deleteOp(doc, { kind: "choices" }, edit.choice)]);
         break;
       }
       case "set_choice": {
-        if (!doc.choices.some((c) => c.id === edit.choice)) throw new ToolInputError(`这一镜没有选择卡「${edit.choice}」。现有:${candidates(doc.choices.map((c) => c.id))}。`);
-        push([setOp(doc, { kind: "choice", choice: edit.choice }, "narration", edit.narration)]);
+        choiceOrThrow(doc, edit.choice);
+        if (edit.narration === undefined && edit.beat === undefined) throw new ToolInputError("set_choice 要给 narration 或 beat。");
+        const target = { kind: "choice" as const, choice: edit.choice };
+        if (edit.narration !== undefined) push([setOp(current(), target, "narration", edit.narration)]);
+        if (edit.beat !== undefined) push([setOp(current(), target, "anchorBeat", beatOrThrow(current(), edit.beat).id)]);
+        break;
+      }
+      case "add_option": {
+        const card = choiceOrThrow(doc, edit.choice);
+        if (card.options.length >= 4) throw new ToolInputError("一张选择卡最多 4 个选项。");
+        if (edit.after && !card.options.some((o) => o.id === edit.after)) throw new ToolInputError(`选择卡「${edit.choice}」里没有选项「${edit.after}」。`);
+        push([insertOp(doc, { kind: "options", choice: card.id }, optionItem(project(), doc, edit.option, ids.id("opt")), edit.after === undefined ? undefined : edit.after)]);
+        break;
+      }
+      case "remove_option": {
+        const card = choiceOrThrow(doc, edit.choice);
+        if (!card.options.some((o) => o.id === edit.option)) throw new ToolInputError(`选择卡「${edit.choice}」里没有选项「${edit.option}」。现有:${candidates(card.options.map((o) => `${o.label}(${o.id})`))}。`);
+        if (card.options.length <= 2) throw new ToolInputError("一张选择卡至少要有 2 个选项;要整张去掉用 remove_choice。");
+        push([deleteOp(doc, { kind: "options", choice: card.id }, edit.option)]);
         break;
       }
       case "set_option": {
-        const card = doc.choices.find((c) => c.id === edit.choice);
-        if (!card) throw new ToolInputError(`这一镜没有选择卡「${edit.choice}」。现有:${candidates(doc.choices.map((c) => c.id))}。`);
+        const card = choiceOrThrow(doc, edit.choice);
         if (!card.options.some((o) => o.id === edit.option)) throw new ToolInputError(`选择卡「${edit.choice}」里没有选项「${edit.option}」。现有:${candidates(card.options.map((o) => `${o.label}(${o.id})`))}。`);
         const target = { kind: "option" as const, choice: edit.choice, option: edit.option };
-        if (edit.label === undefined && edit.lockedHint === undefined) throw new ToolInputError("set_option 要给 label 或 lockedHint。");
+        const fields = ["label", "lockedHint", "goto", "effects", "condition", "revisit"] as const;
+        if (fields.every((f) => edit[f] === undefined)) throw new ToolInputError("set_option 要给 label、lockedHint、goto、effects、condition 或 revisit。");
         if (edit.label !== undefined) push([setOp(current(), target, "label", edit.label)]);
         if (edit.lockedHint !== undefined) push([setOp(current(), target, "lockedHint", edit.lockedHint.trim() || undefined)]);
+        if (edit.goto !== undefined) push([setOp(current(), target, "goto", edit.goto.trim() ? gotoOrThrow(project(), doc, edit.goto) : undefined)]);
+        if (edit.effects !== undefined) push([setOp(current(), target, "effects", effectsOrThrow(project(), edit.effects))]);
+        if (edit.condition !== undefined) push([setOp(current(), target, "condition", edit.condition ? conditionOrThrow(project(), edit.condition) : undefined)]);
+        if (edit.revisit !== undefined) push([setOp(current(), target, "revisit", edit.revisit || undefined)]);
         break;
       }
     }
   }
-  return { drafts };
+  return { drafts: b.drafts };
 }
 
 // ---------- codex_edit ----------
@@ -283,6 +417,10 @@ const CodexEditAction = z.discriminatedUnion("action", [
     name: z.string().min(1).max(100),
     profile: z.string().max(20_000).optional(),
   }).strict(),
+  z.object({
+    action: z.literal("remove"),
+    entity: z.string().min(1).max(100).describe("要删的条目的 id 或名称;台词、选角、变量、正文的 @ 引用里还用着它时不能删"),
+  }).strict(),
 ]);
 type CodexEditAction = z.infer<typeof CodexEditAction>;
 
@@ -293,8 +431,9 @@ export const codexEditSpec: ToolSpec<z.infer<typeof CodexEditInput>> = {
   label: "改设定",
   tier: "stage",
   description:
-    "改设定条目(人物、场景、道具):改名称、简介、外观描述和结构化设定(update),或新建一个条目(create)。改之前先用 codex_get 读这个条目。" +
-    "修改只进暂存区,这一轮结束后用户确认才写进作品。不能删条目,也不能改定妆照、槽位图和音色。",
+    "改设定条目(人物、场景、道具):改名称、简介、外观描述和结构化设定(update),新建一个条目(create),或删掉一个没人用的条目(remove)。" +
+    "改之前先用 codex_get 读这个条目。删之前先用 work_search 查它还在哪里出现:台词说话人、@ 引用、选角、人物变量还用着它时删不了,要先改掉那些地方。" +
+    "修改只进暂存区,这一轮结束后用户确认才写进作品。不能改定妆照、槽位图和音色。",
   input: CodexEditInput,
 };
 
@@ -325,6 +464,14 @@ function codexEditPlan(input: z.infer<typeof CodexEditInput>, ctx: EditContext):
   const drafts: ChangeDraft[] = [];
   const created = new Set<string>();
   for (const edit of input.edits as CodexEditAction[]) {
+    if (edit.action === "remove") {
+      const card = findEntity(project, edit.entity);
+      if (!card) throw new ToolInputError(`没有找到设定条目「${edit.entity}」。现有:${candidates(project.codex.map((c) => `${c.name}(${c.id})`))}。`);
+      const uses = speakerUses(project, card);
+      if (uses.length) throw new ToolInputError(`「${card.name}」还是 ${candidates(uses, 5)},删了这些台词就没有说话人了;先把说话人改掉(shot_edit 的 set_line)再删。`);
+      drafts.push({ res: "codex", ops: [{ op: "remove", entity: card.id, old: cloneJson(card) as unknown as Record<string, unknown> }] });
+      continue;
+    }
     if (edit.action === "create") {
       const name = edit.name.trim();
       if (name === NARRATOR) throw new ToolInputError("「旁白」是保留的说话人,不能用作条目名。");
@@ -367,10 +514,26 @@ export const WorkEditMetaInput = z.object({
     title: z.string().min(1).max(40).optional(),
     epigraph: z.string().max(120).optional().describe("章节题记;空字符串表示去掉"),
   }).strict()).max(30).optional().describe("改章节名和题记(不能增删章节)"),
+  addChapters: z.array(z.object({
+    title: z.string().min(1).max(40),
+    epigraph: z.string().max(120).optional().describe("章节题记"),
+    after: z.string().max(100).nullable().optional().describe("排在哪一章后面(章节 id 或章节名);null 排第一;不填排最后"),
+  }).strict()).max(10).optional().describe("加章节;分镜归哪一章用 shot_edit 的 set_shot.chapter 定"),
+  removeChapters: z.array(z.string().min(1).max(100)).max(10).optional().describe("删章节(章节 id 或章节名);还有分镜归在这一章时删不了,先把它们改到别的章"),
+  addVariables: z.array(z.object({
+    key: z.string().min(1).max(64).describe("变量名:小写字母开头,只用字母、数字、下划线(如 trust、met_gu)"),
+    entity: z.string().max(100).optional().describe("人物变量写人物名;全局变量不填"),
+    type: z.enum(["number", "boolean", "string"]),
+    initial: z.union([z.number(), z.boolean(), z.string().max(200)]).describe("初始值,类型要和 type 一致"),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    description: z.string().min(1).max(500).describe("变量说明,以中文名开头,如「信任(顾晚秋):玩家帮她时加一」"),
+  }).strict()).max(10).optional().describe("加变量(条件和效果要用新变量时先加)"),
+  removeVariables: z.array(z.string().min(1).max(100)).max(10).optional().describe("删变量(变量名或「人物名.变量名」);条件、效果里还用着时删不了"),
   variables: z.array(z.object({
     variable: z.string().min(1).max(100).describe("变量名;人物变量写成「人物名.变量名」"),
     description: z.string().max(500).describe("变量说明(整段替换);空字符串表示去掉。说明常以变量的中文名开头(如「人心所向(全局):」),作者靠它认变量,改写时保留这个名字,除非用户要改名"),
-  }).strict()).max(50).optional().describe("改变量的说明(不能增删变量、改类型和初始值)"),
+  }).strict()).max(50).optional().describe("改变量的说明(不能改类型和初始值)"),
 }).strict();
 
 export const workEditMetaSpec: ToolSpec<z.infer<typeof WorkEditMetaInput>> = {
@@ -378,8 +541,8 @@ export const workEditMetaSpec: ToolSpec<z.infer<typeof WorkEditMetaInput>> = {
   label: "改作品信息",
   tier: "stage",
   description:
-    "改作品信息:标题、简介、世界设定、画风描述,章节名和题记,变量说明。只给要改的项。" +
-    "修改只进暂存区,这一轮结束后用户确认才写进作品。不能增删章节或变量,也不能改发布、可见性这类设置。",
+    "改作品信息:标题、简介、世界设定、画风描述,章节名和题记,变量说明;加删章节(addChapters、removeChapters),加删变量(addVariables、removeVariables)。只给要改的项。" +
+    "修改只进暂存区,这一轮结束后用户确认才写进作品。不能改发布、可见性这类设置。",
   input: WorkEditMetaInput,
 };
 
@@ -417,7 +580,41 @@ function workEditMetaPlan(input: z.infer<typeof WorkEditMetaInput>, ctx: EditCon
     ops.push(projectSet(project, { kind: "variable", key: decl.key, ...(decl.entity ? { entity: decl.entity } : {}) }, "description", v.description.trim() || undefined));
   }
   const drafts: ChangeDraft[] = ops.filter((o): o is ProjectOp => !!o).map((op) => ({ res: "project", ops: [op] }));
-  return { drafts };
+  const b = draftBuilder({ ...ctx, work: ctx.work });
+  for (const d of drafts) b.push(d);
+  const ids = idsOf(ctx);
+  const info = () => projectInfoOf(b.work.project);
+  for (const c of input.addChapters ?? []) {
+    const chapters = b.work.project.chapters ?? [];
+    if (chapters.some((x) => x.title === c.title.trim())) throw new ToolInputError(`已经有叫「${c.title}」的章节了。`);
+    const after = c.after === undefined ? (chapters.length ? chapters[chapters.length - 1]!.id : null) : c.after === null ? null : chapterOrThrow(b.work.project, c.after).id;
+    const item = { id: ids.id("ch"), title: c.title.trim(), ...(c.epigraph?.trim() ? { epigraph: c.epigraph.trim() } : {}) };
+    b.push({ res: "project", ops: [{ op: "insert", list: "chapters", item, after }] });
+  }
+  for (const ref of input.removeChapters ?? []) {
+    const chapter = chapterOrThrow(b.work.project, ref);
+    const used = b.work.project.shots.filter((s) => s.chapter === chapter.id);
+    if (used.length) throw new ToolInputError(`还有 ${used.length} 个分镜归在「${chapter.title}」(${candidates(used.map((s) => s.title ?? s.id), 8)}),先用 shot_edit 把它们改到别的章再删。`);
+    b.push({ res: "project", ops: [{ op: "delete", list: "chapters", old: cloneJson(chapter) as unknown as Record<string, unknown>, after: projectItemAfter(info(), "chapters", chapter.id) }] });
+  }
+  for (const v of input.addVariables ?? []) {
+    if (typeof v.initial !== v.type) throw new ToolInputError(`变量「${v.key}」是 ${v.type},初始值 ${JSON.stringify(v.initial)} 类型不对。`);
+    const owner = v.entity?.trim() ? characterOrThrow(b.work.project, v.entity).id : undefined;
+    if (b.work.project.variables.some((x) => x.key === v.key && (x.entity ?? undefined) === owner)) throw new ToolInputError(`已经有变量「${v.key}」了,改说明用 variables。`);
+    const vars = b.work.project.variables;
+    const item = {
+      key: v.key, ...(owner ? { entity: owner } : {}), type: v.type, initial: v.initial,
+      ...(v.min !== undefined ? { min: v.min } : {}), ...(v.max !== undefined ? { max: v.max } : {}), description: v.description.trim(),
+    };
+    const last = vars[vars.length - 1];
+    b.push({ res: "project", ops: [{ op: "insert", list: "variables", item, after: last ? (last.entity ? `${last.entity}.${last.key}` : last.key) : null }] });
+  }
+  for (const ref of input.removeVariables ?? []) {
+    const decl = variableOrThrow(b.work.project, ref);
+    const key = decl.entity ? `${decl.entity}.${decl.key}` : decl.key;
+    b.push({ res: "project", ops: [{ op: "delete", list: "variables", old: cloneJson(decl) as unknown as Record<string, unknown>, after: projectItemAfter(info(), "variables", key) }] });
+  }
+  return { drafts: b.drafts };
 }
 
 // ---------- text_replace ----------

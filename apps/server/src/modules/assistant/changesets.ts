@@ -22,6 +22,7 @@ import {
   keepMineOp,
   projectInfoOf,
   readSettings,
+  shotDocOf,
   StagedChange,
   valueText,
   type AssistantSettings,
@@ -29,7 +30,7 @@ import {
   type WorkCopy,
 } from "@actiwave/assistant";
 import { jsonEqual, splitShotDoc, type OpOutcome, type ShotOp } from "@actiwave/canvas-model";
-import { EntityCard, type Project, type Shot, type ShotBoard, type VariableDecl } from "@actiwave/dsl";
+import { EntityCard, Graph, ProjectSelection, type Project, type Shot, type ShotBoard, type Storyline, type VariableDecl } from "@actiwave/dsl";
 import { cAssistantChangesets, cAssistantControl, cAssistantRuns, cProjects, type CAssistantChangesetRow } from "@actiwave/db";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
@@ -100,26 +101,33 @@ function markOf(outcome: Exclude<OpOutcome, { status: "applied" }>, phase: "appl
   return { state: phase === "apply" ? "rejected" : "missing", reason: outcome.message };
 }
 
-/** 作品行 + 设定 + 分镜 → 试跑用的作品(和 WorkSnapshots 读出来的同样取值:简介空串当没有、章节按 schema 读) */
-function projectOf(row: typeof cProjects.$inferSelect, codex: EntityCard[], shots: Shot[]): Project {
+/** 作品行 + 设定 + 分镜 + 剧情线 → 试跑用的作品(和 WorkSnapshots 读出来的同样取值:简介空串当没有、章节按 schema 读) */
+function projectOf(row: typeof cProjects.$inferSelect, codex: EntityCard[], shots: Shot[], storylines: Storyline[]): Project {
   const chapters = readChapters(row.chapters);
+  const selection = row.selection ? ProjectSelection.safeParse(row.selection) : null;
   return {
     schemaVersion: 1,
-    meta: { title: row.title, tags: [], ...(row.synopsis ? { synopsis: row.synopsis } : {}) },
+    meta: { title: row.title, tags: [], ...(row.synopsis ? { synopsis: row.synopsis } : {}), ...(row.narratorVoice ? { narratorVoice: row.narratorVoice } : {}) },
     premise: row.premise,
     style: { prompt: row.stylePrompt },
     variables: (row.variables as VariableDecl[]) ?? [],
     codex,
-    storylines: [],
+    ...(selection?.success ? { selection: selection.data } : {}),
+    storylines,
     shots,
     ...(chapters ? { chapters } : {}),
   } as Project;
 }
 
-/** 锁住的最新内容:作品信息、全部设定条目、这批改动涉及的分镜(锁行) */
+/**
+ * 锁住的最新内容:整部作品(删除前查引用、剧情图校验都要看全部)。调用方已经锁住作品行,
+ * 分镜操作、剧情图保存也都先锁作品行,所以这里读到的到写入时都不会变;这批改动涉及的分镜另外锁行(拿版本号)。
+ */
 interface LiveWork {
   work: WorkCopy;
   codexRevisions: Map<string, number>;
+  shotRevisions: Map<string, number>;
+  storylineVersions: Map<string, number>;
 }
 
 async function loadLive(repo: ProjectsRepository, projectId: string, changes: readonly StagedChange[]): Promise<LiveWork> {
@@ -131,24 +139,53 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
     const parsed = EntityCard.safeParse(r.doc);
     return parsed.success ? [parsed.data] : [];
   });
+  const lockedShots = new Map<string, { doc: unknown; board: unknown; revision: number }>();
+  for (const slug of new Set(changes.flatMap((c) => (c.res === "shot" || c.res === "newshot" ? [c.shot] : [])))) {
+    const raw = await repo.lockShotRow(projectId, slug);
+    if (raw) lockedShots.set(slug, raw); // 分镜已经删了:试跑时这一项报「目标不在了」
+  }
   const shots: Shot[] = [];
   const boards: Record<string, ShotBoard> = {};
-  for (const slug of new Set(changes.flatMap((c) => (c.res === "shot" ? [c.shot] : [])))) {
-    const raw = await repo.lockShotRow(projectId, slug);
-    if (!raw) continue; // 分镜已经删了:试跑时这一项报「目标不在了」
-    const { shot, board } = splitShotDoc(readShotDoc(slug, raw));
+  const shotRevisions = new Map<string, number>();
+  for (const r of await repo.listShotRows(projectId)) {
+    const raw = lockedShots.get(r.id) ?? r;
+    const { shot, board } = splitShotDoc(readShotDoc(r.id, raw));
     shots.push(shot);
-    boards[slug] = board;
+    boards[r.id] = board;
+    shotRevisions.set(r.id, raw.revision);
   }
-  return { work: { project: projectOf(row, codex, shots), boards }, codexRevisions };
+  const storylineVersions = new Map<string, number>();
+  const storylines = (await repo.listStorylineRows(projectId)).flatMap((l) => {
+    const graph = Graph.safeParse(l.doc);
+    if (!graph.success) return []; // 旧格式的线:改它的项报「目标不在了」
+    storylineVersions.set(l.storylineSlug, l.version);
+    return [{ id: l.storylineSlug, title: l.title, graph: graph.data }];
+  });
+  return { work: { project: projectOf(row, codex, shots, storylines), boards }, codexRevisions, shotRevisions, storylineVersions };
 }
 
 /**
  * 把试跑通过的改动写进库(在调用方的事务里)。live 是写之前的内容,next 是这些改动都做完之后的内容。
- * 分镜:同一镜的操作按先后合成一次,走分镜操作服务(先留恢复点);作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除。
+ * - 分镜:同一镜的操作按先后合成一次,走分镜操作服务(先留恢复点);新建的分镜插一行,撤销新建删这一行。
+ * - 剧情图:改到的线先把改之前的图存进历史(标明是小秘书改之前),再整图保存(版本号对得上才写)。
+ * - 作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除。
  */
 async function writeChanges(repo: ProjectsRepository, userId: string, projectId: string, live: LiveWork, next: WorkCopy, changes: readonly StagedChange[]): Promise<void> {
   const changed = () => new ConflictException("写入时作品又被改了,这批改动一项都没有写入,请再试一次");
+
+  const rows = new Map<string, "create" | "remove">();
+  for (const c of changes) if (c.res === "newshot") rows.set(c.shot, c.ops[0]!.op);
+  for (const [slug, op] of rows) {
+    const existed = live.work.project.shots.some((s) => s.id === slug);
+    const doc = shotDocOf(next, slug);
+    if (op === "create" && doc && !existed) {
+      const { shot, board } = splitShotDoc(doc);
+      await repo.createShot(projectId, { slug, title: shot.title ?? null, doc: shot, board });
+    } else if (op === "remove" && !doc && existed) {
+      if (!(await repo.deleteShot(projectId, slug, live.shotRevisions.get(slug) ?? -1))) throw changed();
+    }
+  }
+
   const shotOps = new Map<string, ShotOp[]>();
   for (const c of changes) if (c.res === "shot") shotOps.set(c.shot, [...(shotOps.get(c.shot) ?? []), ...c.ops]);
   for (const [slug, ops] of shotOps) {
@@ -156,7 +193,16 @@ async function writeChanges(repo: ProjectsRepository, userId: string, projectId:
     if (r.outcomes.some((o) => o.status !== "applied")) throw changed();
   }
 
-  const projectTargets = new Set(changes.flatMap((c) => (c.res === "project" ? c.ops.map((o) => o.target.kind) : [])));
+  for (const line of new Set(changes.flatMap((c) => (c.res === "graph" ? [c.line] : [])))) {
+    const before = live.work.project.storylines.find((l) => l.id === line);
+    const after = next.project.storylines.find((l) => l.id === line);
+    if (!before || !after) throw changed();
+    if (jsonEqual(before.graph, after.graph)) continue;
+    await repo.appendHistory(projectId, line, before.graph, { source: "manual", createdBy: userId, by: "assistant" });
+    if (!(await repo.saveGraph(projectId, line, after.graph, live.storylineVersions.get(line) ?? -1))) throw changed();
+  }
+
+  const projectTargets = new Set(changes.flatMap((c) => (c.res === "project" ? c.ops.map((o) => (o.op === "set" ? o.target.kind : o.list === "chapters" ? "chapter" : "variable")) : [])));
   if (projectTargets.size > 0) {
     const info = projectInfoOf(next.project);
     const fields: Parameters<ProjectsRepository["update"]>[1] = {};
@@ -425,7 +471,7 @@ export class ChangesetService {
         if (r.outcome.status === "conflict" && decisions[change.id] === "restore") {
           for (let guard = 0; guard <= inverse.ops.length && r.outcome.status === "conflict"; guard++) {
             const ops = inverse.ops.slice() as Array<(typeof inverse.ops)[number]>;
-            ops[r.at] = keepMineOp(change.res, ops[r.at]!, r.outcome) as never;
+            ops[r.at] = keepMineOp(change.res, ops[r.at]!, r.outcome, current) as never;
             inverse = { ...inverse, ops } as StagedChange;
             r = applyChange(current, inverse);
           }

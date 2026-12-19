@@ -13,3 +13,6 @@ export * from "./codex-ops";
 export * from "./changeset";
 export * from "./describe";
 export * from "./edit-tools";
+export * from "./edit-refs";
+export * from "./shot-rows";
+export * from "./structure-tools";

@@ -14,7 +14,7 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
@@ -226,7 +226,7 @@ export class AssistantRunner {
         return result(out);
       },
     }));
-    const write: KernelTool[] = EDIT_TOOLS.map((tool) => ({
+    const write: KernelTool[] = [...EDIT_TOOLS, ...STRUCTURE_TOOLS].map((tool) => ({
       name: tool.spec.name,
       label: tool.spec.label,
       description: tool.spec.description,
