@@ -46,6 +46,11 @@ import {
   USER_STATUS_VALUES,
   REPORT_REASON_VALUES,
   REPORT_STATUS_VALUES,
+  ASSISTANT_THREAD_STATUS_VALUES,
+  ASSISTANT_MESSAGE_ROLE_VALUES,
+  ASSISTANT_RUN_STATUS_VALUES,
+  ASSISTANT_CHANGESET_STATUS_VALUES,
+  ASSISTANT_MODE_VALUES,
 } from "./enums";
 import { uuidv7 } from "uuidv7";
 import type { PriceTable, PriceUsage } from "./price";
@@ -1254,15 +1259,6 @@ export type CReportRow = typeof cReports.$inferSelect;
 
 // ---------- AI 小秘书(ADR-086):六张表,不改任何现有的表;回退 SQL 只删这六张表和迁移记录 ----------
 
-export const ASSISTANT_THREAD_STATUS_VALUES = ["active", "archived"] as const;
-export const ASSISTANT_MESSAGE_ROLE_VALUES = ["user", "assistant", "toolResult"] as const;
-/**
- * 一轮的状态:queued 排队、running 在跑、waiting 等用户回答或确认、completed 正常结束、
- * cancelled 用户停止、failed 出错、interrupted 进程重启或部署打断(心跳超时判定,可以续跑)
- */
-export const ASSISTANT_RUN_STATUS_VALUES = ["queued", "running", "waiting", "completed", "cancelled", "failed", "interrupted"] as const;
-export const ASSISTANT_CHANGESET_STATUS_VALUES = ["pending", "applied", "discarded", "undone"] as const;
-export const ASSISTANT_MODE_VALUES = ["preview", "direct"] as const;
 export type AssistantRunStatus = (typeof ASSISTANT_RUN_STATUS_VALUES)[number];
 export type AssistantMessageRole = (typeof ASSISTANT_MESSAGE_ROLE_VALUES)[number];
 

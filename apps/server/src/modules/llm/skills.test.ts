@@ -172,8 +172,8 @@ describe("技能清单与提示词默认值对齐(ADR-083)", () => {
     const promptKeys = SKILL_CATALOG.filter((s) => s.prompt).map((s) => s.key).sort();
     expect(Object.keys(SKILLS).sort()).toEqual(promptKeys);
   });
-  it("文本技能都在 SKILLS 里(执行要用它的默认参数),小秘书的两个技能上线前除外", () => {
-    const chat = SKILL_CATALOG.filter((s) => s.modality === "chat" && !s.pending).map((s) => s.key);
+  it("文本技能都在 SKILLS 里(执行要用它的默认参数);小秘书的技能除外,参数在小秘书设置里(ADR-086)", () => {
+    const chat = SKILL_CATALOG.filter((s) => s.modality === "chat" && s.category !== "assistant").map((s) => s.key);
     for (const key of chat) expect(SKILLS[key], key).toBeDefined();
   });
 });

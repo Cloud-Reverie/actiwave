@@ -1,0 +1,223 @@
+/**
+ * AI 小秘书契约(ADR-086,第零期:只读问答)。
+ * 创作端 /api/creator/assistant/*:状态与偏好、对话(线程)、每一轮的运行、实时事件(SSE,带序号可续传)、停止。
+ * 后台 /api/admin/assistant/settings:全局设置(总开关与各项限额,缺项按默认值)。
+ * 一轮不绑在连接上:发起只是建一条运行记录;事件流断了凭最后收到的序号重连,缺的补发;每条消息都落库。
+ */
+import { z } from "zod";
+import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
+import { AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS } from "@actiwave/assistant";
+import { defineEndpoint } from "./common";
+
+export { AssistantSettingsSchema, AssistantSettingsPatchSchema, PERSONAS, PERSONA_IDS, DEFAULT_PERSONA, type AssistantSettings, type AssistantSettingsPatch, type Persona, type PersonaId } from "@actiwave/assistant";
+
+export const AssistantPersonaSchema = z.enum(PERSONA_IDS);
+export const AssistantModeSchema = z.enum(ASSISTANT_MODE_VALUES);
+export type AssistantMode = z.infer<typeof AssistantModeSchema>;
+export const AssistantRunStatusSchema = z.enum(ASSISTANT_RUN_STATUS_VALUES);
+export type AssistantRunStatus = z.infer<typeof AssistantRunStatusSchema>;
+export const AssistantThreadStatusSchema = z.enum(ASSISTANT_THREAD_STATUS_VALUES);
+
+/** 还在进行中的状态(界面据此显示「正在回答」和停止按钮) */
+export const ASSISTANT_ACTIVE_STATUSES: readonly AssistantRunStatus[] = ["queued", "running", "waiting"];
+
+/** 一轮的用量:没命中缓存的输入、输出、缓存读、缓存写(tokens) */
+export const AssistantUsageSchema = z.object({ input: z.number().int(), output: z.number().int(), cacheRead: z.number().int(), cacheWrite: z.number().int() });
+export type AssistantUsage = z.infer<typeof AssistantUsageSchema>;
+
+/**
+ * 小秘书能不能用:总开关开着、技能「小秘书对话」配了能用的模型。
+ * 不能用时 reason 说明原因(给创作者看的话);entry 按它决定入口是否显示。
+ */
+export const AssistantStatusSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.string().nullable(),
+  persona: AssistantPersonaSchema,
+  mode: AssistantModeSchema,
+});
+export type AssistantStatus = z.infer<typeof AssistantStatusSchema>;
+
+export const AssistantPrefsPatchSchema = z.object({
+  persona: AssistantPersonaSchema.optional(),
+  mode: AssistantModeSchema.optional(),
+});
+export type AssistantPrefsPatch = z.input<typeof AssistantPrefsPatchSchema>;
+
+/** 一轮运行 */
+export const AssistantRunSchema = z.object({
+  id: z.string().uuid(),
+  threadId: z.string().uuid(),
+  status: AssistantRunStatusSchema,
+  /** 结束原因:completed / max_steps / cost_limit / terminated / length / repeat_error / cancelled / failed / interrupted */
+  stopReason: z.string().nullable(),
+  error: z.string().nullable(),
+  steps: z.number().int(),
+  modelKey: z.string().nullable(),
+  persona: AssistantPersonaSchema,
+  /** 本轮花费:点数(千分之一点,对话与生成分开)和成本(人民币毫元) */
+  chatMpt: z.number().int(),
+  creationMpt: z.number().int(),
+  costMilli: z.number().int(),
+  usage: AssistantUsageSchema,
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+export type AssistantRun = z.infer<typeof AssistantRunSchema>;
+
+/** 工具调用的一行进度(界面显示「读了哪些内容」) */
+export const AssistantToolCallSchema = z.object({
+  callId: z.string(),
+  name: z.string(),
+  /** 给人看的名字 */
+  label: z.string(),
+  /** 结果的一行摘要;还没结束时为 null */
+  summary: z.string().nullable(),
+  isError: z.boolean(),
+});
+export type AssistantToolCall = z.infer<typeof AssistantToolCallSchema>;
+
+/**
+ * 给界面显示的一条消息。用户消息只显示自己说的话(发给模型时附带的作品上下文和界面线索不显示);
+ * 助手消息带正文和这一步调用的工具;工具结果合进对应的工具调用,不单独成条。
+ */
+export const AssistantMessageSchema = z.object({
+  id: z.string().uuid(),
+  seq: z.number().int(),
+  runId: z.string().uuid().nullable(),
+  role: z.enum(["user", "assistant"]),
+  text: z.string(),
+  tools: z.array(AssistantToolCallSchema),
+  /** 这条助手消息出错或被取消(模型没答完) */
+  failed: z.boolean(),
+  createdAt: z.string(),
+});
+export type AssistantMessage = z.infer<typeof AssistantMessageSchema>;
+
+export const AssistantThreadSchema = z.object({
+  id: z.string().uuid(),
+  projectId: z.string().uuid().nullable(),
+  title: z.string(),
+  status: AssistantThreadStatusSchema,
+  lastRunAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AssistantThread = z.infer<typeof AssistantThreadSchema>;
+
+export const AssistantThreadDetailSchema = z.object({
+  thread: AssistantThreadSchema,
+  messages: z.array(AssistantMessageSchema),
+  /** 最近一轮(没有为 null);在进行中时界面接着订阅它的事件 */
+  lastRun: AssistantRunSchema.nullable(),
+});
+export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
+
+export const AssistantThreadListQuerySchema = z.object({ projectId: z.uuid() });
+export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid() });
+export const AssistantThreadPatchSchema = z.object({
+  title: z.string().trim().min(1).max(60).optional(),
+  status: AssistantThreadStatusSchema.optional(),
+});
+
+/** 界面线索:当前页面、选中的对象、正在编辑的语言 */
+export const AssistantCueSchema = z.object({
+  page: z.string().trim().max(60).optional(),
+  selection: z.string().trim().max(200).optional(),
+  language: z.string().trim().max(20).optional(),
+});
+
+/** 发起一轮:text 是用户说的话;不给 text 表示从上次被打断、出错或停止的地方接着跑 */
+export const AssistantRunCreateSchema = z.object({
+  text: z.string().trim().min(1, "说点什么吧").max(4000).optional(),
+  cue: AssistantCueSchema.optional(),
+});
+export type AssistantRunCreate = z.input<typeof AssistantRunCreateSchema>;
+
+/**
+ * 事件流里的事件(每条带递增的 seq;断线后 GET events?after=<最后的 seq> 补发)。
+ * status 状态变化;step 第几次调用模型;text / thinking 正文和思考的增量;tool_start / tool_end 工具进度;
+ * message 一条落库的完整消息;end 本轮结束(带最终的运行记录,之后服务端关闭流)。
+ */
+export const AssistantEventSchema = z.discriminatedUnion("type", [
+  z.object({ seq: z.number().int(), type: z.literal("status"), status: AssistantRunStatusSchema }),
+  z.object({ seq: z.number().int(), type: z.literal("step"), step: z.number().int() }),
+  z.object({ seq: z.number().int(), type: z.literal("text"), delta: z.string() }),
+  z.object({ seq: z.number().int(), type: z.literal("thinking"), delta: z.string() }),
+  z.object({ seq: z.number().int(), type: z.literal("tool_start"), callId: z.string(), name: z.string(), label: z.string() }),
+  z.object({ seq: z.number().int(), type: z.literal("tool_end"), callId: z.string(), name: z.string(), isError: z.boolean(), summary: z.string() }),
+  z.object({ seq: z.number().int(), type: z.literal("message"), message: AssistantMessageSchema }),
+  z.object({ seq: z.number().int(), type: z.literal("end"), run: AssistantRunSchema }),
+]);
+export type AssistantEvent = z.infer<typeof AssistantEventSchema>;
+
+export const AssistantEventsQuerySchema = z.object({ after: z.coerce.number().int().min(0).optional() });
+
+/** 后台设置:当前值(缺项和不合法的项按默认值)、默认值、被换成默认值的项、模型配置情况 */
+export const AssistantAdminSettingsSchema = z.object({
+  settings: AssistantSettingsSchema,
+  defaults: AssistantSettingsSchema,
+  invalid: z.array(z.string()),
+  updatedAt: z.string().nullable(),
+  updatedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+  /** 技能「小秘书对话」现在能不能用(没配模型、模型都下线时给出原因) */
+  model: z.object({ ready: z.boolean(), name: z.string().nullable(), problem: z.string().nullable() }),
+});
+export type AssistantAdminSettings = z.infer<typeof AssistantAdminSettingsSchema>;
+
+/** SSE:响应是 text/event-stream,每个 data 是一条 AssistantEvent(另有不带 seq 的 ping 心跳) */
+export const AssistantEventStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !== undefined);
+
+const creatorTag = "创作端·小秘书";
+const ASSISTANT_ERRORS = { 404: "对话或运行不存在(或不属于你)", 409: "这个对话已经有一轮在进行,或你另一个对话正在进行", 503: "小秘书还没开放" };
+
+export const assistantEndpoints = [
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/status", summary: "小秘书能不能用,以及我的人设和默认模式", tag: creatorTag, auth: true,
+    response: AssistantStatusSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "PATCH", path: "/api/creator/assistant/prefs", summary: "改我的人设或默认模式", tag: creatorTag, auth: true,
+    body: AssistantPrefsPatchSchema, response: AssistantStatusSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/threads", summary: "这部作品里我和小秘书的对话(最近的在前)", tag: creatorTag, auth: true,
+    query: AssistantThreadListQuerySchema, response: z.object({ items: z.array(AssistantThreadSchema) }), successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/threads", summary: "新开一个对话", tag: creatorTag, auth: true,
+    body: AssistantThreadCreateSchema, response: AssistantThreadSchema, successStatus: 201, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/threads/{id}", summary: "一个对话的消息和最近一轮", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, response: AssistantThreadDetailSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "PATCH", path: "/api/creator/assistant/threads/{id}", summary: "改对话标题或归档", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, body: AssistantThreadPatchSchema, response: AssistantThreadSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/threads/{id}/runs", summary: "发起一轮(说一句话,或从上次中断处接着跑)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, body: AssistantRunCreateSchema, response: AssistantRunSchema, successStatus: 201, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/runs/{id}", summary: "一轮的状态与花费", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, response: AssistantRunSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/creator/assistant/runs/{id}/events", summary: "一轮的实时事件(text/event-stream;after = 最后收到的序号,缺的补发)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, query: AssistantEventsQuerySchema, response: AssistantEventStreamSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/runs/{id}/cancel", summary: "停止这一轮(已经落库的消息保留)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, response: AssistantRunSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/admin/assistant/settings", summary: "小秘书设置(总开关与各项限额)", tag: "管理端", auth: true,
+    response: AssistantAdminSettingsSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "PATCH", path: "/api/admin/assistant/settings", summary: "改小秘书设置(只改给出的项;正在跑的轮次不受影响)", tag: "管理端", auth: true,
+    body: AssistantSettingsPatchSchema, response: AssistantAdminSettingsSchema, successStatus: 200,
+  }),
+] as const;

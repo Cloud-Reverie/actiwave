@@ -29,6 +29,25 @@ function reported(u: KernelUsage): boolean {
   return u.input + u.output + u.cacheRead + u.cacheWrite > 0;
 }
 
+/** 连不上渠道时错误里带的系统错误码(和 @actiwave/db 的 isNotAccepted 一致) */
+const NOT_CONNECTED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
+
+/**
+ * 渠道确定没收下请求:还没出任何内容,错误是 429、5xx 或连不上。
+ * Pi 把渠道错误转成文字(openai SDK 的错误以状态码开头,连接错误后面带系统错误码),这里从文字里认。
+ */
+function refusal(msg: AssistantMessage): { status?: number } | null {
+  const produced = msg.content.some((c) => (c.type === 'text' && c.text) || (c.type === 'thinking' && c.thinking) || c.type === 'toolCall');
+  if (produced) return null;
+  const text = msg.errorMessage ?? '';
+  const status = /^(\d{3})\b/.exec(text.trim())?.[1];
+  if (status) {
+    const code = Number(status);
+    return code === 429 || code >= 500 ? { status: code } : null;
+  }
+  return NOT_CONNECTED.some((c) => text.includes(c)) ? {} : null;
+}
+
 /** 我们的模型描述 → Pi 的模型对象 */
 function piModel(m: KernelModel): Model<any> {
   const base = {
@@ -121,6 +140,8 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
   const toolNames = opts.tools.map((t) => t.name);
   // 要求停下的工具调用(ask_user 这类):一批工具全都要求停下时,本轮在这批之后结束
   const stopCalls = new Set<string>();
+  // 最近一次模型调用的结算:afterStep 之前等它完成,钩子据此看到的累计费用包含这一步
+  let stepSettled: Promise<void> = Promise.resolve();
 
   // 每次模型调用:先预占(beforeCall),调完按实际用量结算(meter.finish);结算放进 settling,本轮结束前都等完
   const streamFn: StreamFn = async (m, context, options) => {
@@ -142,9 +163,12 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
       const done = (stream as { result(): Promise<AssistantMessage> }).result().then(async (msg) => {
         const u = usageOf(msg.usage);
         const outcome = msg.stopReason === 'error' ? 'error' : msg.stopReason === 'aborted' ? 'aborted' : 'ok';
-        await meter.finish({ outcome, usage: outcome === 'ok' && !reported(u) ? null : u, ...(msg.errorMessage ? { error: msg.errorMessage } : {}) });
+        const refused = outcome === 'error' ? refusal(msg) : null;
+        await meter.finish({ outcome, usage: outcome === 'ok' && !reported(u) ? null : u, ...(msg.errorMessage ? { error: msg.errorMessage } : {}),
+          ...(refused ? { notAccepted: true, ...(refused.status ? { status: refused.status } : {}) } : {}) });
       });
-      settling.push(done.catch((err) => { hookError ??= `结算失败:${errorText(err)}`; }));
+      stepSettled = done.catch((err) => { hookError ??= `结算失败:${errorText(err)}`; });
+      settling.push(stepSettled);
     }
     return stream;
   };
@@ -166,6 +190,7 @@ export async function runKernel(opts: KernelRunOptions): Promise<KernelOutcome> 
       const stepUsage = usageOf(msg.usage);
       if (msg.stopReason === 'error' || msg.stopReason === 'aborted') return undefined;
       if (turn.toolResults.length && turn.toolResults.every((r) => stopCalls.has(r.toolCallId))) terminated = true;
+      await stepSettled;
       const decision = await hooks.afterStep?.({ step: steps, usage: stepUsage, stopReason: msg.stopReason });
       if (decision === 'end') { endedBy = 'ended'; return { action: 'end' }; }
       const wantsMore = turn.toolResults.length > 0 && !terminated;

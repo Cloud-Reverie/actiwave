@@ -32,13 +32,14 @@
   "main": "./dist/contract/index.cjs",
   "types": "./dist/contract/index.d.ts",
   "dependencies": {
+    "@actiwave/assistant": "workspace:*",
     "@actiwave/canvas-model": "workspace:*",
     "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "@actiwave/runtime-core": "workspace:*",
+    "@actiwave/theme": "workspace:*",
     "drizzle-orm": "^0.45.2",
-    "zod": "^4.0.0",
-    "@actiwave/theme": "workspace:*"
+    "zod": "^4.0.0"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.0.0",

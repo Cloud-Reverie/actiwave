@@ -91,8 +91,8 @@ export const SKILL_CATALOG: readonly SkillCatalogEntry[] = [
   { key: "tts.dialogue", label: "配音", category: "voice", modality: "audio",
     summary: "对白、回响、章节评语和音色试听的配音" },
   // ---------- 小秘书 ----------
-  { key: "assistant.chat", label: "小秘书对话", category: "assistant", modality: "chat", pending: "小秘书上线后使用",
-    summary: "小秘书的对话轮" },
+  { key: "assistant.chat", label: "小秘书对话", category: "assistant", modality: "chat",
+    summary: "小秘书的对话轮(输出上限、思考深度在「小秘书设置」里)" },
   { key: "assistant.util", label: "小秘书标题与摘要", category: "assistant", modality: "chat", pending: "小秘书上线后使用",
     summary: "给对话起标题、压缩长对话摘要" },
 ];

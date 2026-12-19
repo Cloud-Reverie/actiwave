@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-136),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-138),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -121,6 +121,7 @@
 | P-105 | Web UI 与 React Flow | 只在 effect 清理函数里置 false 的挂载标记,开发模式 StrictMode 挂载、卸载、再挂载后一直是 false,异步结果全被丢掉;生产里看不出来 | 现行 |
 | P-108 | Web UI 与 React Flow | 编辑器只在首次拿到数据时初始化,回到页面先用缓存初始化、后台重取的新摘要被丢掉,侧栏拿旧意图和旧版本去保存 | 现行 |
 | P-109 | 数据库、迁移与契约 | 改编复制来的图组槽位没有 `prompt`(源快照有意不带原作者提示词),资产信息照原样输出,创作端契约要求字符串,解析失败后面板一直停在「生成中」 | 现行 |
+| P-138 | 数据库、迁移与契约 | zod 4 的 `.partial()` 照样给省掉的项填 `.default()` 的默认值:「只改给出的项」的写入接口一次改一项,其他项全被冲回默认 | 现行 |
 | P-110 | 播放器与导出 | 新流程接管一页的按钮(章节结算接管结局页)时只搬了已知的几个,别的功能挂在那页的按钮(「去关键选择处」)悄悄消失;单功能的测试夹具没有章节,测不出组合 | 现行 |
 | P-111 | 播放器与导出 | 壳自检按后缀收媒体,把纹样包声明里的相对文件名也当图片去加载,报出假失败 | 已修复:只收地址(2026-11-29) |
 | P-112 | 播放器与导出 | Windows 导出 App 设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 或注册表覆盖项都开不了远程调试端口:wry 总会自己设附加参数,浏览器进程只认它 | 现行 |
@@ -423,6 +424,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 症状:迁移脚本先用 `migrate(drizzle(client))` 跑 SQL 迁移,再在同一个 `client` 上跑内容迁移:`tx.json(obj)` 写入报 `The "string" argument must be of type string ... Received an instance of Object`;读 jsonb 列拿到的是 JSON 文本字符串,`row.doc.beats` 是 undefined。没有数据的库(测试建库)不报错,有数据才暴露。
 - 根因:drizzle-orm 的 postgres-js 驱动在 `drizzle(client)` 时把 `client.options` 里 json(114)、jsonb(3802)和日期类型的解析、序列化换成原样透传(它自己负责编码),直接改的是传进来的那个连接,不是副本。
 - 对策:内容迁移一律按文本读写 JSON 列:读 `col::text` 再 `JSON.parse`,写 `${JSON.stringify(v)}::text::jsonb`(参数按 text 推断,不触发 P-46 的二次编码);时间用库里的 `now()`,不传 JS 日期;要读时间列时按 ISO 文本读(`to_char(col at time zone 'UTC', ...)`),拿到的不是 `Date`(第 2A 期迁移首帧时踩到:`row.created_at.getTime` 不是函数)。这样和连接有没有被 drizzle 包过无关。`content-migration.integration.test.ts` 在被 drizzle 包过的连接上跑整套迁移。
+
+#### P-138 · zod 4 的 `.partial()` 给省掉的项填默认值,「只改给出的项」变成「其他项全回默认」(2026-12-19,ADR-086)
+- 症状:小秘书后台设置 `PATCH {turnCostLimitMilli: 100}` 之后总开关被关掉、各项限额回到默认值;只有一次改全部项时看起来正常。
+- 根因:设置结构每项都带 `.default()`,写入结构用 `Schema.partial()` 派生。zod 4 里可选包着默认值时,缺的键照样解析成默认值(zod 3 是 undefined),合并 `{...现值, ...patch}` 就把没提到的项全覆盖了。类型上看不出来。
+- 对策:写入结构从每项的内层类型派生,不带默认值:`schema.unwrap().optional()`(`packages/assistant/src/settings.ts` 的 `AssistantSettingsPatchSchema`),单元测试断言 `parse({})` 是 `{}`。以后带默认值的结构要派生「部分更新」结构时都这样写。
 
 ### 任务队列(pg-boss)
 

@@ -1,0 +1,54 @@
+/**
+ * 小秘书看到的作品(ADR-086),从草稿的剧本内容(ScriptService.draftSource,和导出剧本同一份数据)组装:
+ * - project:dsl 的 Project(实体按 id 引用),读类工具在它上面检索、校验(第一期起换成工作副本 = 快照 + 已暂存的操作);
+ * - script:放进对话第一条消息的剧本文件(exportScript,实体写名称,ADR-059 为 AI 代理设计的形状),
+ *   去掉画布板、译文、主题、排布这些模型用不上又占篇幅的部分。
+ * 只读对话者自己的作品(draftSource 里做归属校验)。
+ */
+import { Injectable } from "@nestjs/common";
+import { exportScript, type Project } from "@actiwave/dsl";
+import { ScriptService } from "../projects/script.service";
+
+export interface WorkSnapshot {
+  project: Project;
+  script: Record<string, unknown>;
+}
+
+@Injectable()
+export class WorkSnapshots {
+  constructor(private readonly scripts: ScriptService) {}
+
+  async load(userId: string, projectId: string): Promise<WorkSnapshot> {
+    const source = await this.scripts.draftSource(userId, projectId);
+    const info = source.project;
+    const storylines = source.storylines.map((l) => ({ id: l.id, title: l.title, graph: l.graph }));
+    const project = {
+      schemaVersion: 1,
+      meta: { title: info.title, tags: [], ...(info.synopsis ? { synopsis: info.synopsis } : {}), ...(info.narratorVoice ? { narratorVoice: info.narratorVoice } : {}) },
+      premise: info.premise,
+      style: { prompt: info.stylePrompt },
+      variables: info.variables,
+      codex: source.codex,
+      ...(info.selection ? { selection: info.selection } : {}),
+      storylines,
+      shots: source.shots,
+      ...(info.chapters ? { chapters: info.chapters } : {}),
+    } as Project;
+    const file = exportScript({
+      project: {
+        title: info.title,
+        ...(info.synopsis ? { synopsis: info.synopsis } : {}),
+        premise: info.premise,
+        stylePrompt: info.stylePrompt,
+        variables: info.variables,
+        ...(info.selection ? { selection: info.selection } : {}),
+        ...(info.chapters ? { chapters: info.chapters } : {}),
+      },
+      codex: source.codex,
+      storylines,
+      shots: source.shots,
+    });
+    const { format: _format, schemaVersion: _version, ...script } = file;
+    return { project, script };
+  }
+}
