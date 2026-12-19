@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantMessage, AssistantRun } from "@actiwave/api";
-import { applyEvent, blocks, elapsed, groupTurns, inlines, isActive, mergeMessages, pageCue, replyTexts, startLive, toolRows, toolsLine } from "./assistant-view";
+import type { AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun } from "@actiwave/api";
+import {
+  applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed, groupChanges, groupSummary, groupTurns, inlines, isActive, mergeChangesets,
+  mergeMessages, pageCue, replyTexts, startLive, toolRows, toolsLine,
+} from "./assistant-view";
 
 const msg = (seq: number, role: "user" | "assistant", extra: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
@@ -167,5 +170,90 @@ describe("elapsed", () => {
     expect(elapsed(from, at(12))).toBe("12 秒");
     expect(elapsed(from, at(125))).toBe("2 分 05 秒");
     expect(elapsed(null)).toBe("");
+  });
+});
+
+const change = (id: string, extra: Partial<AssistantChange> = {}): AssistantChange => ({
+  id,
+  group: { res: "shot", id: "light", title: "夜里点灯" },
+  where: "第 1 拍 · 老周",
+  field: "台词",
+  kind: "set",
+  before: "今晚有雾。",
+  after: "雾大了。",
+  notes: [],
+  state: "pending",
+  current: null,
+  reason: null,
+  ...extra,
+});
+
+const changeset = (extra: Partial<AssistantChangeset> = {}): AssistantChangeset => ({
+  id: "cs-1",
+  threadId: "thread-1",
+  runId: "run-1",
+  status: "pending",
+  items: [change("c1")],
+  issues: [],
+  undoable: false,
+  createdAt: "2026-12-19T10:00:00.000Z",
+  appliedAt: null,
+  undoneAt: null,
+  ...extra,
+});
+
+describe("改动卡片", () => {
+  it("事件流推来的卡片替换库里同一批;新的一批排在后面", () => {
+    const stored = [changeset({ id: "a", createdAt: "2026-12-19T09:00:00.000Z", status: "applied" }), changeset({ id: "b" })];
+    const live = changeset({ id: "b", items: [change("c1"), change("c2")] });
+    expect(mergeChangesets(stored, live).map((c) => [c.id, c.items.length])).toEqual([["a", 1], ["b", 2]]);
+    expect(mergeChangesets(stored, null)).toBe(stored);
+    let state = startLive(run());
+    state = applyEvent(state, { seq: 1, type: "changeset", changeset: live });
+    expect(state.changeset).toBe(live);
+  });
+
+  it("卡片挂在最后改到它的那一问下面;找不到的挂在最后一问", () => {
+    const turns = groupTurns([msg(1, "user", { runId: "run-1" }), msg(2, "assistant"), msg(3, "user", { runId: "run-2" }), msg(4, "assistant", { runId: "run-2" })]);
+    const byTurn = cardsByTurn(turns, [changeset({ id: "a", runId: "run-1" }), changeset({ id: "b", runId: "run-9" })]);
+    expect(byTurn.get(turns[0]!.key)!.map((c) => c.id)).toEqual(["a"]);
+    expect(byTurn.get(turns[1]!.key)!.map((c) => c.id)).toEqual(["b"]);
+  });
+
+  it("按资源分组;已应用的一组收成一行", () => {
+    const items = [change("c1"), change("c2", { group: { res: "codex", id: "ent_1", title: "老周" }, where: "老周", field: "简介" }), change("c3", { field: "情节描述", where: "第 1 拍" }), change("c4")];
+    const groups = groupChanges(items);
+    expect(groups.map((g) => [g.res, g.title, g.items.map((i) => i.id)])).toEqual([["shot", "夜里点灯", ["c1", "c3", "c4"]], ["codex", "老周", ["c2"]]]);
+    expect(groupSummary(groups[0]!.items)).toBe("台词、情节描述 · 3 处");
+    expect(groupSummary(groups[1]!.items)).toBe("简介");
+    expect(changeLabel(items[0]!)).toBe("第 1 拍 · 老周 · 台词");
+    expect(changeLabel(change("x", { where: "夜里点灯", field: "标题" }))).toBe("标题");
+  });
+
+  it("右上角的状态:待应用、冲突、已应用、撤销到一半、已撤销、已放弃", () => {
+    const at = () => "03:24";
+    expect(cardStatus(changeset(), at)).toEqual({ label: "待应用", tone: "pending" });
+    expect(cardStatus(changeset({ items: [change("c1", { state: "conflict" }), change("c2")] }), at)).toEqual({ label: "1 项冲突", tone: "danger" });
+    expect(cardStatus(changeset({ status: "applied", appliedAt: "2026-12-19T10:00:00.000Z" }), at)).toEqual({ label: "已应用 03:24", tone: "applied" });
+    expect(cardStatus(changeset({ status: "applied", items: [change("c1", { state: "undone" }), change("c2", { state: "undo_conflict" })] }), at)).toEqual({ label: "已撤销 1 项", tone: "muted" });
+    expect(cardStatus(changeset({ status: "undone" }), at).label).toBe("已撤销");
+    expect(cardStatus(changeset({ status: "discarded" }), at).label).toBe("已放弃");
+  });
+
+  it("进度里改过的单独计数;提问不进进度,单独出卡片", () => {
+    const replies = [
+      msg(2, "assistant", {
+        tools: [
+          { callId: "c1", name: "shot_get", label: "看分镜", summary: "好", isError: false },
+          { callId: "c2", name: "shot_edit", label: "改分镜", summary: "暂存了 1 处", isError: false },
+          { callId: "c3", name: "ask_user", label: "问你", summary: "问你:改哪句", isError: false, ask: { question: "改哪句?", options: ["第一句", "第二句"] } },
+        ],
+      }),
+    ];
+    const rows = toolRows(replies);
+    expect(rows.map((r) => r.callId)).toEqual(["c1", "c2"]);
+    expect(toolsLine(rows)).toBe("读了 1 次、改了 1 次:看分镜、改分镜");
+    expect(askOf(replies)).toEqual({ question: "改哪句?", options: ["第一句", "第二句"] });
+    expect(askOf([msg(3, "assistant")])).toBeNull();
   });
 });

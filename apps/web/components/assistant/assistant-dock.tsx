@@ -2,11 +2,12 @@
 
 /**
  * 小秘书面板(ADR-086,设计稿「AI 小秘书界面设计稿」):在作品里从右侧展开,桌面挤开内容,折叠屏盖在内容上,手机是底部抽屉。
- * 第零期只读问答:读作品、回答,流式显示正文和读取进度;随时可停;被打断、出错、到了上限可以接着跑。
+ * 读作品、回答,流式显示正文和读取进度;随时可停;被打断、出错、到了上限可以接着跑。
+ * 第一期(ADR-087)起能改稿:改动出卡片(待应用 / 冲突 / 已应用 / 撤销),拿不准时出提问卡片。
  * 面板收起时组件仍挂着(只是不显示):正在跑的一轮照样接收事件,顶栏入口显示转圈或小圆点。
  */
 import { ApiError, api } from "@actiwave/api/client";
-import { PERSONAS, type AssistantRun, type AssistantThreadDetail, type PersonaId } from "@actiwave/api";
+import { PERSONAS, type AssistantChangeset, type AssistantRun, type AssistantThreadDetail, type PersonaId } from "@actiwave/api";
 import {
   assistantThreadKey,
   assistantThreadsKey,
@@ -24,9 +25,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { assistantDock, isDockShortcut, useAssistantDock } from "@/lib/assistant-dock";
 import {
   applyEvent,
+  askOf,
+  cardsByTurn,
   elapsed,
   groupTurns,
   isActive,
+  mergeChangesets,
   mergeMessages,
   pageCue,
   replyTexts,
@@ -36,6 +40,7 @@ import {
   type Turn,
 } from "@/lib/assistant-view";
 import { points } from "@/lib/usage-format";
+import { ChangesetCard, QuestionCard } from "./assistant-cards";
 import { HistoryView, PersonaAvatar, PersonaMenu, RichText, Spinner, ToolList, useDismiss } from "./assistant-parts";
 
 const threadStoreKey = (projectId: string) => `actiwave.assistant.thread:${projectId}`;
@@ -55,7 +60,7 @@ const writeThread = (projectId: string, id: string | null) => {
   }
 };
 
-const SUGGESTIONS = ["这部作品有几个结局,分别怎么到达?", "帮我看看有没有走不到的分镜", "主要人物都在哪些分镜出场?", "用三句话概括这部作品"];
+const SUGGESTIONS = ["这部作品有几个结局,分别怎么到达?", "帮我看看有没有走不到的分镜", "把主角的台词改得更口语一点", "用三句话概括这部作品"];
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
 
@@ -372,6 +377,9 @@ function ChatView({
 
   const messages = useMemo(() => mergeMessages(detail?.messages ?? [], live?.messages ?? []), [detail?.messages, live?.messages]);
   const turns = useMemo(() => groupTurns(messages), [messages]);
+  const changesets = useMemo(() => mergeChangesets(detail?.changesets ?? [], live?.changeset), [detail?.changesets, live?.changeset]);
+  const cards = useMemo(() => cardsByTurn(turns, changesets), [turns, changesets]);
+  const [refine, setRefine] = useState(false);
 
   // 新内容到了自动滚到底;用户往上翻了就不打扰。空白页从顶上看起
   const hasContent = turns.length > 0 || !!pending;
@@ -437,8 +445,8 @@ function ChatView({
         ) : empty ? (
           <div className="asst-empty">
             <PersonaAvatar persona={persona} size={44} />
-            <h3>我是{persona.name},在这部作品里帮你看稿、答疑。</h3>
-            <p>可以问这部作品里的任何事:剧情怎么走、谁在哪些分镜出场、哪里走不到。改稿功能很快就来。</p>
+            <h3>我是{persona.name},在这部作品里帮你看稿、改稿。</h3>
+            <p>可以问这部作品里的任何事,也可以让我改台词、情节、设定和作品信息。改动先放在卡片上,你看过点「应用」才写进作品,之后也能撤销。</p>
             <p className="asst-muted">可以这样开始</p>
             <div className="asst-suggestions">
               {SUGGESTIONS.map((s) => (
@@ -458,6 +466,15 @@ function ChatView({
                 personaId={personaId}
                 live={i === turns.length - 1 && running ? live : null}
                 running={i === turns.length - 1 && running}
+                cards={cards.get(turn.key) ?? []}
+                projectId={projectId}
+                threadRunning={running || sending}
+                askActive={i === turns.length - 1 && !running && !pending && run?.stopReason === "ask_user"}
+                onSend={(t) => void start({ text: t })}
+                onRefine={() => {
+                  setRefine(true);
+                  inputRef.current?.focus();
+                }}
               />
             ))}
             {pending && (
@@ -474,7 +491,7 @@ function ChatView({
         {empty && (
           <p className="asst-hint">
             <span className="asst-hint-key">⌘J / Ctrl+J 随时唤出或收起 · </span>
-            只读《{projectTitle || "这部作品"}》这一部
+            只看、只改《{projectTitle || "这部作品"}》这一部
           </p>
         )}
         {error && (
@@ -499,8 +516,9 @@ function ChatView({
               value={text}
               rows={2}
               maxLength={4000}
-              placeholder="问问这部作品的事,比如结局怎么到达"
+              placeholder={refine ? "说说哪里再改改,比如「第二句再软一点」" : "说说想怎么改,或者问这部作品的事"}
               aria-label="对小秘书说"
+              onBlur={() => setRefine(false)}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKey}
             />
@@ -523,13 +541,36 @@ function ChatView({
   );
 }
 
-function TurnView({ turn, personaId, live, running }: { turn: Turn; personaId: PersonaId; live: LiveRun | null; running: boolean }) {
+function TurnView({
+  turn,
+  personaId,
+  live,
+  running,
+  cards,
+  projectId,
+  threadRunning,
+  askActive,
+  onSend,
+  onRefine,
+}: {
+  turn: Turn;
+  personaId: PersonaId;
+  live: LiveRun | null;
+  running: boolean;
+  cards: AssistantChangeset[];
+  projectId: string;
+  threadRunning: boolean;
+  askActive: boolean;
+  onSend: (text: string) => void;
+  onRefine: () => void;
+}) {
   const persona = PERSONAS[personaId];
   const rows = toolRows(turn.replies, live?.tools);
   const texts = replyTexts(turn.replies);
+  const ask = askOf(turn.replies);
   const streaming = running && live?.text ? live.text : "";
   const failed = !running && turn.replies.length > 0 && turn.replies.at(-1)!.failed;
-  const hasReply = rows.length > 0 || texts.length > 0 || !!streaming || running;
+  const hasReply = rows.length > 0 || texts.length > 0 || !!streaming || running || cards.length > 0 || !!ask;
   return (
     <div className="asst-turn">
       {turn.user && (
@@ -548,6 +589,10 @@ function TurnView({ turn, personaId, live, running }: { turn: Turn; personaId: P
             <RichText key={i} text={t} />
           ))}
           {streaming && <RichText text={streaming} streaming />}
+          {ask && <QuestionCard ask={ask} active={askActive} busy={threadRunning} onAnswer={onSend} />}
+          {cards.map((cs) => (
+            <ChangesetCard key={cs.id} cs={cs} projectId={projectId} running={threadRunning} onSend={onSend} onRefine={onRefine} />
+          ))}
           {failed && <p className="asst-muted">(这次没答完)</p>}
         </div>
       )}
