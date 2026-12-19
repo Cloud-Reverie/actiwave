@@ -565,7 +565,7 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
   }
   return (
     <p className="asst-progress">
-      <Spinner /> {live?.text ? "正在回答" : "正在看"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止。
+      <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在想" : "正在看"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止。
     </p>
   );
 }
