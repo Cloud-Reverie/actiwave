@@ -1340,6 +1340,8 @@ export const cAssistantRuns = pgTable(
     creationMpt: bigint("creation_mpt", { mode: "number" }).notNull().default(0),
     usage: jsonb("usage").notNull().default({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
     cancelRequested: boolean("cancel_requested").notNull().default(false),
+    /** 领走这一轮的执行进程(第四期起,ADR-090):worker 的实例名;空 = 还在排队、没人领。部署时让出的轮次清空它,重新排队 */
+    worker: text("worker"),
     /** 动作轮(P2 起,ADR-088):执行的是用户确认过的哪张确认卡、执行到哪儿了;空 = 普通的一轮对话。形状见 @actiwave/assistant 的 ActionRecordSchema */
     action: jsonb("action"),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
@@ -1405,6 +1407,21 @@ export const cAssistantPrefs = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("c_assistant_prefs_mode", sql`${t.mode} in ('preview', 'direct')`)],
+);
+
+/**
+ * 一轮的事件(第四期起,ADR-090):worker 跑循环,把发给界面的事件按序号写在这里,对话接口读它推给浏览器,
+ * 断线重连凭最后收到的序号补发。连续的文字片段合成一条再写。一轮结束 10 分钟后删掉(正文都在消息表里)。
+ */
+export const cAssistantEvents = pgTable(
+  "c_assistant_events",
+  {
+    runId: uuid("run_id").notNull().references(() => cAssistantRuns.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    event: jsonb("event").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.seq] })],
 );
 
 export type CAssistantThreadRow = typeof cAssistantThreads.$inferSelect;

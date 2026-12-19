@@ -1,39 +1,32 @@
 import { Module } from "@nestjs/common";
-import { AssetsModule } from "../assets/assets.module";
-import { DraftsModule } from "../drafts/drafts.module";
-import { LlmModule } from "../llm/llm.module";
-import { ProjectsModule } from "../projects/projects.module";
+import { postgresClient } from "../../infra/db/client";
+import { env } from "../../config";
 import { AssistantAdminController, AssistantController } from "./assistant.controller";
 import { AssistantService } from "./assistant.service";
-import { ChangesetService } from "./changesets";
-import { ActionService } from "./actions";
-import { MediaActions } from "./media";
-import { AssistantDrafts } from "./drafts";
-import { AssistantAssets } from "./assets";
-import { AssistantExecutor, LocalAssistantExecutor } from "./executor";
+import { AssistantCoreModule } from "./assistant-core.module";
+import { AssistantExecutor, LocalAssistantExecutor, QueueAssistantExecutor } from "./executor";
+import { CANCEL_CHANNEL, EVENTS_CHANNEL, notify, readEvents, RUNS_CHANNEL } from "./event-log";
 import { AssistantRunner } from "./runner";
-import { WorkSnapshots } from "./work";
 
 /**
- * 小秘书(ADR-086)。执行器在第零期到第三期是进程内的;第四期换 worker 时只换 AssistantExecutor 的提供方。
- * 计费走 LlmModule 的 QuotaService(来源 assistant,关联到运行 id);读作品用 ProjectsModule 的剧本内容;
- * 改动集(ADR-087)的应用和撤销走分镜操作服务和作品仓库;媒体生成(ADR-089)走 AssetsModule 的画布板批量生成和对白配音。
+ * 小秘书的对话接口(ADR-086)。循环在哪里跑看 ASSISTANT_EXECUTION(ADR-090):
+ * worker 形态下这里只排队(运行记录 + 通知)、从事件表读事件;inline 形态下循环跑在这个进程里。
  */
 @Module({
-  imports: [LlmModule, ProjectsModule, DraftsModule, AssetsModule],
+  imports: [AssistantCoreModule],
   controllers: [AssistantController, AssistantAdminController],
   providers: [
     AssistantService,
-    AssistantRunner,
-    ChangesetService,
-    ActionService,
-    MediaActions,
-    AssistantDrafts,
-    AssistantAssets,
-    WorkSnapshots,
     {
       provide: AssistantExecutor,
-      useFactory: (runner: AssistantRunner) => new LocalAssistantExecutor((runId, ctx) => runner.run(runId, ctx)),
+      useFactory: (runner: AssistantRunner) =>
+        env.ASSISTANT_EXECUTION === "worker"
+          ? new QueueAssistantExecutor({
+            readEvents,
+            notify: (channel, runId) => notify(channel === "runs" ? RUNS_CHANNEL : CANCEL_CHANNEL, runId),
+            listenEvents: (onRunId) => postgresClient.listen(EVENTS_CHANNEL, (payload) => onRunId(payload)),
+          })
+          : new LocalAssistantExecutor((runId, ctx) => runner.run(runId, ctx)),
       inject: [AssistantRunner],
     },
   ],

@@ -1,8 +1,8 @@
--- AI 小秘书第零期(ADR-086):六张 c_assistant_* 表。
+-- AI 小秘书(ADR-086):七张 c_assistant_* 表。
 -- 对话(threads)、消息(messages)、每一轮的运行记录(runs)、每轮暂存的改动(changesets)、后台设置(control,单行)、
--- 每个创作者的偏好(prefs)。只新建,不给已有的表加列、不改已有数据;外键都指向已有表(users、c_projects)。
+-- 每个创作者的偏好(prefs),以及 worker 写给界面的每轮事件(events,第四期,ADR-090)。小秘书上线之前随各期往这一条里加。只新建,不给已有的表加列、不改已有数据;外键都指向已有表(users、c_projects)。
 -- 另给创作者角色加 /api/creator/assistant/* 的四条授权规则(和 /api/creator/projects/* 平级,keyMatch2 不会覆盖到)。
--- 回退:packages/db/rollback/0054_assistant_tables.down.sql 删掉这六张表、这四条规则和本条迁移记录,别的表不受影响。
+-- 回退:packages/db/rollback/0054_assistant_tables.down.sql 删掉这七张表、这四条规则和本条迁移记录,别的表不受影响。
 CREATE TABLE "c_assistant_changesets" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"run_id" uuid NOT NULL,
@@ -26,6 +26,14 @@ CREATE TABLE "c_assistant_control" (
 	"updated_by" uuid,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "c_assistant_control_singleton" CHECK ("c_assistant_control"."id" = 'global')
+);
+--> statement-breakpoint
+CREATE TABLE "c_assistant_events" (
+	"run_id" uuid NOT NULL,
+	"seq" integer NOT NULL,
+	"event" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "c_assistant_events_run_id_seq_pk" PRIMARY KEY("run_id","seq")
 );
 --> statement-breakpoint
 CREATE TABLE "c_assistant_messages" (
@@ -68,6 +76,7 @@ CREATE TABLE "c_assistant_runs" (
 	"creation_mpt" bigint DEFAULT 0 NOT NULL,
 	"usage" jsonb DEFAULT '{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}'::jsonb NOT NULL,
 	"cancel_requested" boolean DEFAULT false NOT NULL,
+	"worker" text,
 	"action" jsonb,
 	"heartbeat_at" timestamp with time zone,
 	"started_at" timestamp with time zone,
@@ -97,6 +106,7 @@ ALTER TABLE "c_assistant_changesets" ADD CONSTRAINT "c_assistant_changesets_thre
 ALTER TABLE "c_assistant_changesets" ADD CONSTRAINT "c_assistant_changesets_project_id_c_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."c_projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_assistant_changesets" ADD CONSTRAINT "c_assistant_changesets_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_assistant_control" ADD CONSTRAINT "c_assistant_control_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "c_assistant_events" ADD CONSTRAINT "c_assistant_events_run_id_c_assistant_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."c_assistant_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_assistant_messages" ADD CONSTRAINT "c_assistant_messages_thread_id_c_assistant_threads_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."c_assistant_threads"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_assistant_messages" ADD CONSTRAINT "c_assistant_messages_run_id_c_assistant_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."c_assistant_runs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "c_assistant_prefs" ADD CONSTRAINT "c_assistant_prefs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

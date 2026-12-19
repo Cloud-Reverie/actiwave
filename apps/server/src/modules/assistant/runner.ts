@@ -28,7 +28,7 @@ import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService, type KernelCandidate } from "../llm/llm.service";
 import { QuotaService } from "../llm/quota.service";
-import type { RunContext } from "./executor";
+import { ShutdownAbort, type RunContext } from "./executor";
 import { KERNEL_PROTOCOLS, kernelModelOf } from "./models";
 import { assistantView, runView, toolLabel, usageOf, userView } from "./views";
 import { ChangesetService, stagedOf } from "./changesets";
@@ -79,7 +79,8 @@ interface TurnState {
   draftMilli: number;
   drafts: number;
   modelKey: string | null;
-  endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | null;
+  /** yield:worker 要停了,这一步结束后让出(这一轮重新排队) */
+  endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | "yield" | null;
   lastNotAccepted: boolean;
   /** 连续相同的工具错误:键和次数 */
   lastError: { key: string; count: number } | null;
@@ -103,6 +104,15 @@ export class AssistantRunner {
     if (!run) return;
     const limits = run.limits as TurnLimits;
     const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, lastNotAccepted: false, lastError: null, summaries: new Map() };
+    // 部署时让出、重新领到的一轮(ADR-090):步数、用量和花费接着记,步数上限和费用软上限按整轮算
+    const resumed = run.startedAt != null && run.action == null;
+    if (resumed) {
+      const drafts = await this.drafting.spent(runId).catch(() => ({ mpt: 0, milli: 0 }));
+      Object.assign(state, {
+        steps: run.steps, usage: { ...ZERO_USAGE, ...(run.usage as KernelUsage) }, chatMpt: Number(run.chatMpt), modelKey: run.modelKey,
+        draftMpt: drafts.mpt, draftMilli: drafts.milli, drafts: drafts.mpt > 0 ? 1 : 0, costMilli: Math.max(0, Number(run.costMilli) - drafts.milli),
+      });
+    }
     // 本地的停止信号:执行器的停止和库里的停止标记都会触发它
     const local = new AbortController();
     const stopLocal = () => local.abort(ctx.signal.reason);
@@ -110,7 +120,7 @@ export class AssistantRunner {
     ctx.signal.addEventListener("abort", stopLocal, { once: true });
 
     const record = readActionRecord(run.action);
-    const finish = async (status: "completed" | "cancelled" | "failed", stopReason: string, error: string | null) => {
+    const finish = async (status: "completed" | "cancelled" | "failed" | "interrupted", stopReason: string, error: string | null) => {
       const now = new Date();
       // 动作轮不调模型:花费是记在这一轮名下的生成费用;对话轮的成本 = 对话 + 起草
       const spent = record ? await this.actions.settle(run) : await this.turnSpent(run.id, state);
@@ -130,10 +140,20 @@ export class AssistantRunner {
       ctx.emit({ type: "status", status });
       ctx.emit({ type: "end", run: runView(row!) });
     };
+    // 让出:记下到目前为止的步数和花费,重新排队(清掉领走它的 worker),不发结局;界面显示排队中,下一个 worker 接着跑
+    const requeue = async () => {
+      const spent = await this.turnSpent(run.id, state);
+      await db.update(cAssistantRuns)
+        .set({ status: "queued", worker: null, steps: state.steps, usage: state.usage, chatMpt: state.chatMpt, modelKey: state.modelKey, heartbeatAt: new Date(), ...spent })
+        .where(eq(cAssistantRuns.id, runId));
+      ctx.emit({ type: "status", status: "queued" });
+    };
+    const shutdown = () => ctx.signal.reason instanceof ShutdownAbort;
+    const stopped = () => (shutdown() ? finish("interrupted", "interrupted", "部署打断了这一轮,可以接着跑") : finish("cancelled", "cancelled", null));
 
     try {
-      if (local.signal.aborted) return await finish("cancelled", "cancelled", null);
-      await db.update(cAssistantRuns).set({ status: "running", startedAt: new Date(), heartbeatAt: new Date() }).where(eq(cAssistantRuns.id, runId));
+      if (local.signal.aborted) return await stopped();
+      await db.update(cAssistantRuns).set({ status: "running", startedAt: run.startedAt ?? new Date(), heartbeatAt: new Date() }).where(eq(cAssistantRuns.id, runId));
       ctx.emit({ type: "status", status: "running" });
 
       if (record) {
@@ -142,7 +162,7 @@ export class AssistantRunner {
           signal: local.signal,
           progress: (action) => ctx.emit({ type: "action", action }),
         });
-        if (local.signal.aborted) return await finish("cancelled", "cancelled", null);
+        if (local.signal.aborted) return await stopped();
         return await finish("completed", done.remaining ? "action_partial" : "action_done", null);
       }
 
@@ -174,8 +194,9 @@ export class AssistantRunner {
       }
       const o = outcome!;
       await edit.saving.catch(() => undefined);
+      if (o.stop === "ended" && state.endedBy === "yield") return await requeue();
       switch (o.stop) {
-        case "aborted": return await finish("cancelled", "cancelled", null);
+        case "aborted": return await stopped();
         case "failed": return await finish("failed", "failed", o.error ?? "模型调用失败");
         case "ended": return await finish("completed", state.endedBy ?? "ended", null);
         case "terminated": return await finish("completed", state.endedBy === "confirm" ? "confirm" : "ask_user", null);
@@ -183,7 +204,8 @@ export class AssistantRunner {
       }
     } catch (err) {
       log.warn(`小秘书运行 ${runId} 失败: ${err instanceof Error ? err.message : String(err)}`, { runId });
-      await finish(local.signal.aborted ? "cancelled" : "failed", local.signal.aborted ? "cancelled" : "failed", err instanceof Error ? err.message : String(err));
+      if (local.signal.aborted) await stopped();
+      else await finish("failed", "failed", err instanceof Error ? err.message : String(err));
     } finally {
       ctx.signal.removeEventListener("abort", stopLocal);
     }
@@ -509,6 +531,11 @@ export class AssistantRunner {
         if (state.endedBy === "repeat_error" || state.endedBy === "ask_user" || state.endedBy === "confirm") return "end";
         if (state.costMilli + state.draftMilli >= limits.turnCostLimitMilli) {
           state.endedBy = "cost_limit";
+          return "end";
+        }
+        // worker 要停了:这一步的消息和工具结果都已落库,在这里让出最干净(ADR-090)
+        if (ctx.yielding?.()) {
+          state.endedBy = "yield";
           return "end";
         }
         return "continue";
