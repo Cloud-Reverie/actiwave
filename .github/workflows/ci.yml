@@ -121,6 +121,13 @@ jobs:
           # job 上下文只能在 step 级 env 里引用(job 级 env 不支持)
           TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+      # 小秘书在生产上是 worker 形态(ADR-090):小秘书的测试再按 worker 形态跑一遍(上面一遍是进程内形态)
+      - name: 小秘书测试(worker 形态)
+        if: steps.diff.outputs.code == 'true'
+        run: pnpm test:assistant-worker
+        env:
+          TEST_DATABASE_ADMIN_URL: postgres://actiwave_test:test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+          TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       # 工具箱镜像不随 Deploy 构建(服务器按版本号就地建);改了它才在这里确认 Dockerfile 能建起来、ffmpeg 能用
       - name: 工具箱镜像可构建
         if: steps.diff.outputs.code == 'true' && steps.diff.outputs.toolbox == 'true'

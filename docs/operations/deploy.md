@@ -7,7 +7,7 @@
 - 一台 Linux VPS（Rocky Linux 9），Cloudflare 代理域名 actiwave.ai。
 - 宿主 nginx 监听 80/443（Let's Encrypt 证书由 acme.sh DNS-01 签发，路径 `/etc/nginx/ssl/actiwave.ai/`），配置源文件 `scripts/nginx-actiwave.conf`，由部署脚本安装，勿在服务器上手改。
 - docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`builder`、`assistant`、`web` 六个容器（另有 profile 里的工具箱 `toolbox`）；server/web 只绑 127.0.0.1。
-- `assistant` 是 AI 小秘书的 worker（ADR-090）：和 server 同一个镜像（`actiwave-prod-server:latest`），入口换成 `node dist/worker.js`，不多传镜像，装在服务器上的两条部署命令也不用为它重装。停机时正在跑的对话轮次在当前这一步结束后回到队列，新版本起来接着跑；40 秒内没走到一步结束的打断，用户可以接着跑。
+- `assistant` 是 AI 小秘书的 worker（ADR-090）：和 server 同一个镜像（`actiwave-prod-server:latest`），入口换成 `node dist/worker.js`，不多传镜像，装在服务器上的两条部署命令也不用为它重装。停机时正在跑的对话轮次在当前这一步结束后回到队列，新版本起来接着跑；40 秒内没走到一步结束的打断，用户可以接着跑。退回到没有小秘书的版本时，普通部署不会删掉编排里已经没有的这个容器，它会继续领活：先在后台关掉小秘书的总开关，再删掉它（`docker rm -f $(docker ps -aq --filter label=com.docker.compose.project=actiwave-prod --filter label=com.docker.compose.service=assistant)`），然后部署旧版本、跑回退 SQL（ADR-090）。
 - 服务器目录：`/opt/actiwave/src`（同步的源码）、`/opt/actiwave/.env`（生产环境变量）、`/opt/actiwave/backups`（备份目录）。
 - 导出构建 `builder` 在 compose 中以本地模式运行（ADR-048），镜像内置当前版本的通用壳与 rcodesign。
 

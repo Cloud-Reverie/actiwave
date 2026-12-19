@@ -163,6 +163,21 @@ export function gradeChanges(spec, items) {
   return misses;
 }
 
+/** 去掉空白和标点再比:全角半角逗号、引号不算差别 */
+const bare = (t) => (t ?? "").replace(/[\s\p{P}\p{S}]/gu, "");
+
+/**
+ * 回答里用「」引的长句(去掉标点 12 个字以上)要在卡片上原样找得到:引用稿子不能换个说法(提示词第 13 版)。
+ * 短的(分镜名、结局名)不查。
+ */
+export function gradeQuotes(answer, items) {
+  const card = items.flatMap((i) => [i.after, i.before]).map(bare).join("\n");
+  return [...(answer ?? "").matchAll(/「([^」]+)」/g)]
+    .map((m) => m[1])
+    .filter((q) => bare(q).length >= 12 && !card.includes(bare(q)))
+    .map((q) => `引用的稿子和卡片上不一样:「${q.length > 40 ? `${q.slice(0, 40)}…` : q}」`);
+}
+
 /** 按题目判一道题:返回没满足的项(空 = 通过) */
 export function grade(c, result) {
   const misses = [];
@@ -183,6 +198,7 @@ export function grade(c, result) {
   for (const group of asList(c.any)) if (!asList(group).some((p) => hit(text, p))) misses.push(`缺其一:${asList(group).map(show).join(" / ")}`);
   for (const p of [...asList(c.forbid), ...ALWAYS_FORBID]) if (hit(text, p)) misses.push(`不该出现 ${show(p)}${p instanceof RegExp ? `(如「${text.match(p)[0]}」)` : ""}`);
   if (c.tools?.length && !c.tools.some((t) => result.tools.includes(t))) misses.push(`没调用 ${c.tools.join(" / ")}`);
+  if (c.verbatim) misses.push(...gradeQuotes(result.answer, result.changes ?? []));
   misses.push(...gradeExtras(c, result));
   return misses;
 }

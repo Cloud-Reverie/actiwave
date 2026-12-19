@@ -502,7 +502,9 @@ describe("管理员对话记录", () => {
     const found = AssistantAuditPageSchema.parse((await list(`q=${encodeURIComponent(marker)}`)).json());
     expect(found.total).toBe(1);
     expect(found.items[0]).toMatchObject({
-      id: runId, status: "completed", project: { id: projectId, title: "灯塔守夜人" }, toolCalls: 1, changesets: 1, worker: null,
+      id: runId, status: "completed", project: { id: projectId, title: "灯塔守夜人" }, toolCalls: 1, changesets: 1,
+      // 这套测试也按 worker 形态跑(ASSISTANT_EXECUTION=worker):那时记着领走它的 worker
+      worker: process.env.ASSISTANT_EXECUTION === "worker" ? expect.any(String) : null,
     });
     expect(found.items[0]!.ask).toContain(marker);
     expect(found.sum.costMilli).toBe(found.items[0]!.costMilli);
