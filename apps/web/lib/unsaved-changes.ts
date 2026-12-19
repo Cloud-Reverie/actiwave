@@ -4,6 +4,8 @@ const drafts = new Map<string, boolean>();
 let askDiscard: (() => Promise<boolean>) | undefined;
 let approvedUntil = 0;
 const hasDraft = () => [...drafts.values()].some(Boolean);
+/** 页面上有没有还没保存的修改(小秘书应用、撤销改动之前看一眼,免得和没保存的修改互相覆盖) */
+export const hasUnsavedDrafts = hasDraft;
 export function installDiscardHandler(handler: () => Promise<boolean>) {
   askDiscard = handler;
   return () => {
