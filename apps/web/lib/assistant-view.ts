@@ -1,8 +1,18 @@
 /**
- * 小秘书面板的纯逻辑(ADR-086、ADR-087):界面线索、把消息分成一问一答、实时事件归并、改动卡片的分组和状态、助手正文的轻量排版。
- * 不依赖 React,单元测试覆盖。
+ * 小秘书面板的纯逻辑(ADR-086、ADR-087、ADR-088):界面线索、把消息分成一问一答、实时事件归并、改动卡片的分组和状态、
+ * 确认卡(补翻)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
  */
-import type { AssistantAsk, AssistantChange, AssistantChangeset, AssistantEvent, AssistantMessage, AssistantRun, AssistantRunStatus } from "@actiwave/api";
+import type {
+  AssistantActionProposal,
+  AssistantActionState,
+  AssistantAsk,
+  AssistantChange,
+  AssistantChangeset,
+  AssistantEvent,
+  AssistantMessage,
+  AssistantRun,
+  AssistantRunStatus,
+} from "@actiwave/api";
 
 export const ACTIVE_STATUSES: readonly AssistantRunStatus[] = ["queued", "running", "waiting"];
 export const isActive = (run: Pick<AssistantRun, "status"> | null | undefined): boolean => !!run && ACTIVE_STATUSES.includes(run.status);
@@ -64,6 +74,8 @@ export interface LiveTool {
   done: boolean;
   isError: boolean;
   summary: string | null;
+  /** 需确认的工具出的确认卡(补翻) */
+  action?: AssistantActionProposal | null;
 }
 
 /** 正在跑的一轮在界面上的状态 */
@@ -79,12 +91,14 @@ export interface LiveRun {
   messages: AssistantMessage[];
   /** 这一轮暂存出来的改动(最新的整张卡片) */
   changeset: AssistantChangeset | null;
+  /** 动作轮(确认了的补翻)的进度 */
+  action: AssistantActionState | null;
   /** 收到 end 后的最终运行记录 */
   final: AssistantRun | null;
 }
 
 export function startLive(run: AssistantRun): LiveRun {
-  return { runId: run.id, after: 0, status: run.status, text: "", thinking: "", step: run.steps, tools: {}, messages: [], changeset: null, final: null };
+  return { runId: run.id, after: 0, status: run.status, text: "", thinking: "", step: run.steps, tools: {}, messages: [], changeset: null, action: null, final: null };
 }
 
 /** 归并一条事件;序号不大于已收到的忽略(重连补发时去重) */
@@ -104,12 +118,17 @@ export function applyEvent(live: LiveRun, ev: AssistantEvent): LiveRun {
       return { ...next, tools: { ...live.tools, [ev.callId]: { name: ev.name, label: ev.label, done: false, isError: false, summary: null } } };
     case "tool_end": {
       const prev = live.tools[ev.callId];
-      return { ...next, tools: { ...live.tools, [ev.callId]: { name: ev.name, label: prev?.label ?? ev.name, done: true, isError: ev.isError, summary: ev.summary } } };
+      return {
+        ...next,
+        tools: { ...live.tools, [ev.callId]: { name: ev.name, label: prev?.label ?? ev.name, done: true, isError: ev.isError, summary: ev.summary, action: ev.action ?? null } },
+      };
     }
     case "message":
       return { ...next, messages: [...live.messages, ev.message], text: ev.message.role === "assistant" ? "" : live.text, thinking: ev.message.role === "assistant" ? "" : live.thinking };
     case "changeset":
       return { ...next, changeset: ev.changeset };
+    case "action":
+      return { ...next, action: ev.action };
     case "end":
       return { ...next, status: ev.run.status, final: ev.run, text: "", thinking: "" };
     default:
@@ -126,8 +145,21 @@ export interface ToolRow extends LiveTool {
 
 /** 提问不算进进度(单独出提问卡片) */
 const ASK_TOOL = "ask_user";
-/** 写类工具:进度那一行里算「改了几次」 */
-export const EDIT_TOOL_NAMES: readonly string[] = ["shot_edit", "codex_edit", "work_edit_meta", "text_replace"];
+/** 写类工具:进度那一行里算「改了几次」(起草、记备忘也算) */
+export const EDIT_TOOL_NAMES: readonly string[] = [
+  "shot_edit",
+  "codex_edit",
+  "work_edit_meta",
+  "text_replace",
+  "story_edit",
+  "shot_create",
+  "l10n_edit",
+  "skill_draft",
+  "memo_save",
+];
+
+/** 需确认的工具:进度那一行里算「出了几张确认卡」 */
+export const CONFIRM_TOOL_NAMES: readonly string[] = ["l10n_translate"];
 
 export function toolRows(replies: AssistantMessage[], live: Record<string, LiveTool> = {}): ToolRow[] {
   return replies.flatMap((m) =>
@@ -135,7 +167,8 @@ export function toolRows(replies: AssistantMessage[], live: Record<string, LiveT
       const l = live[t.callId];
       const summary = t.summary ?? l?.summary ?? null;
       const note = i === 0 && m.text.trim() ? m.text.trim() : null;
-      return { callId: t.callId, name: t.name, label: t.label, done: t.summary !== null || !!l?.done, isError: t.isError || !!l?.isError, summary, note };
+      const action = t.action ?? l?.action ?? null;
+      return { callId: t.callId, name: t.name, label: t.label, done: t.summary !== null || !!l?.done, isError: t.isError || !!l?.isError, summary, note, action };
     }),
   );
 }
@@ -150,8 +183,10 @@ export function toolsLine(rows: ToolRow[]): string {
   const labels = [...new Set(rows.map((r) => r.label))];
   const shown = labels.slice(0, 3).join("、");
   const edits = rows.filter((r) => EDIT_TOOL_NAMES.includes(r.name)).length;
-  const reads = rows.length - edits;
-  const counts = [reads ? `读了 ${reads} 次` : "", edits ? `改了 ${edits} 次` : ""].filter(Boolean).join("、");
+  // 需确认的工具(补翻)出的是确认卡,不算读也不算改(出错没出卡的算读了一次)
+  const confirms = rows.filter((r) => CONFIRM_TOOL_NAMES.includes(r.name) && !r.isError).length;
+  const reads = rows.length - edits - confirms;
+  const counts = [reads ? `读了 ${reads} 次` : "", edits ? `改了 ${edits} 次` : "", confirms ? `出了 ${confirms} 张确认卡` : ""].filter(Boolean).join("、");
   return `${counts}:${shown}${labels.length > 3 ? " 等" : ""}`;
 }
 
@@ -161,6 +196,100 @@ export function askOf(replies: AssistantMessage[]): AssistantAsk | null {
     const t = [...m.tools].reverse().find((x) => x.name === ASK_TOOL && x.ask);
     if (t?.ask) return t.ask;
   }
+  return null;
+}
+
+// ---------- 确认卡(补翻,ADR-088) ----------
+
+/** 一问里出的确认卡:按出卡的工具调用 */
+export interface ActionCardView {
+  callId: string;
+  proposal: AssistantActionProposal;
+}
+
+export function actionCardsOf(rows: ToolRow[]): ActionCardView[] {
+  return rows.flatMap((r) => (r.action && !r.isError ? [{ callId: r.callId, proposal: r.action }] : []));
+}
+
+/** 卡后来怎样了:正在跑的动作轮的进度优先,其次是对话详情里的 */
+export function actionStateOf(callId: string, states: AssistantActionState[], live: AssistantActionState | null | undefined): AssistantActionState | null {
+  if (live && live.callId === callId) return live;
+  return states.find((s) => s.callId === callId) ?? null;
+}
+
+export type ActionPhase = "awaiting" | "expired" | "declined" | "running" | "done" | "stopped" | "failed" | "interrupted";
+
+/** 卡片现在处在哪一步:没有记录的卡,在最后一问、这一轮也结束了是「等你确认」,否则已过期 */
+export function actionPhase(state: AssistantActionState | null, latest: boolean): ActionPhase {
+  if (!state) return latest ? "awaiting" : "expired";
+  if (state.status === "queued" || state.status === "running") return "running";
+  return state.status;
+}
+
+/**
+ * 一问里还算数的确认卡:同一种动作、同一种语言出了两张,只有后一张能确认(和服务端的过期规则一致)。
+ * 不在最后一问的卡另由调用方判过期(之后用户又说了话)。
+ */
+export function latestActionCalls(cards: ActionCardView[]): Set<string> {
+  const last = new Map<string, string>();
+  for (const c of cards) last.set(`${c.proposal.kind}:${c.proposal.lang}`, c.callId);
+  return new Set(last.values());
+}
+
+/** 动作轮进行中、结束后的一句话(卡片正文用);points 把千分之一点换成「12.3 点」 */
+export function actionResultText(state: AssistantActionState, langName: string, points: (mpt: number) => string): string {
+  const done = state.done;
+  const left = state.remaining ?? 0;
+  const issues = state.issues ? `,其中 ${state.issues} 条有提醒` : "";
+  const spent = state.spentMpt > 0 ? `花了 ${points(state.spentMpt)}` : "没花点数";
+  switch (state.status) {
+    case "queued":
+    case "running":
+      return state.total == null ? "正在准备…" : `已译 ${done} / ${state.total} 条${state.spentMpt > 0 ? ` · ${spent}` : ""}`;
+    case "done":
+      return left > 0
+        ? `译了 ${done} 条${issues},还有 ${left} 条没译成(可以再让小秘书补一次)。${spent}。`
+        : `${langName}译文补齐了:译了 ${done} 条${issues}。${spent}。`;
+    case "stopped":
+      return `已停止:译了 ${done} 条${left ? `,还剩 ${left} 条` : ""}。已译的都留着。${spent}。`;
+    case "failed":
+      return `出错了:${state.error ?? "翻译服务暂时用不了"}。已译的 ${done} 条留着。${spent}。`;
+    case "interrupted":
+      return `被服务更新打断了:已译的 ${done} 条留着${left ? `,还剩 ${left} 条` : ""}。要接着译,跟小秘书说一声。${spent}。`;
+    case "declined":
+      return "你没有确认,这次没有补翻。";
+  }
+}
+
+export const ACTION_PILL: Record<ActionPhase, { label: string; tone: "info" | "pending" | "applied" | "danger" | "muted" }> = {
+  awaiting: { label: "等你确认", tone: "info" },
+  expired: { label: "已过期", tone: "muted" },
+  declined: { label: "已取消", tone: "muted" },
+  running: { label: "翻译中", tone: "pending" },
+  done: { label: "已完成", tone: "applied" },
+  stopped: { label: "已停止", tone: "muted" },
+  failed: { label: "出错了", tone: "danger" },
+  interrupted: { label: "被打断", tone: "danger" },
+};
+
+// ---------- 创作备忘(ADR-088) ----------
+
+/** 和服务端的 AssistantMemoSchema 一致:一行一条,至多 20 条、每条至多 100 字 */
+export const MEMO_MAX_LINES = 20;
+export const MEMO_LINE_MAX = 100;
+
+export const memoLines = (memo: string): string[] =>
+  memo
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** 用户改的备忘有什么不合规的;没有返回 null */
+export function memoProblem(text: string): string | null {
+  const lines = memoLines(text);
+  if (lines.length > MEMO_MAX_LINES) return `最多 ${MEMO_MAX_LINES} 条,现在有 ${lines.length} 条`;
+  const long = lines.findIndex((l) => [...l].length > MEMO_LINE_MAX);
+  if (long >= 0) return `第 ${long + 1} 条超过了 ${MEMO_LINE_MAX} 字`;
   return null;
 }
 
@@ -227,7 +356,7 @@ export function cardStatus(cs: AssistantChangeset, at: (iso: string) => string):
     case "applied": {
       const undone = count(["undone", "kept", "missing"]);
       if (count(["undo_conflict"])) return { label: `已撤销 ${undone} 项`, tone: "muted" };
-      return { label: `已应用 ${cs.appliedAt ? at(cs.appliedAt) : ""}`.trim(), tone: "applied" };
+      return { label: `${cs.auto ? "已直接应用" : "已应用"} ${cs.appliedAt ? at(cs.appliedAt) : ""}`.trim(), tone: "applied" };
     }
     case "undone":
       return { label: "已撤销", tone: "muted" };
@@ -235,6 +364,13 @@ export function cardStatus(cs: AssistantChangeset, at: (iso: string) => string):
       return { label: "已放弃", tone: "muted" };
   }
 }
+
+/**
+ * 删除类的项(ADR-088,卡片里单独标出):删掉设定条目、新建的分镜、剧情线上的节点(kind remove),
+ * 以及作品里的章节、变量和剧情线上的连线。分镜里删一句台词、一拍、一个选项算普通修改,照常用「删」标。
+ */
+export const isRemovalItem = (item: AssistantChange): boolean =>
+  item.kind === "remove" || (item.kind === "delete" && (item.group.res === "project" || item.group.res === "graph"));
 
 /** 卡片上一项的标题:「第 1 拍 · 老周 · 台词」 */
 export const changeLabel = (item: AssistantChange) => (item.where && item.where !== item.group.title ? `${item.where} · ${item.field}` : item.field);

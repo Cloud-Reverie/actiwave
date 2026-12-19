@@ -911,7 +911,7 @@ export function useAssistantCreateThread() {
 export function useAssistantPatchThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived" } }) => api.assistantPatchThread(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived"; memo?: string } }) => api.assistantPatchThread(v.id, v.patch),
     onSuccess: (thread) => {
       if (thread.projectId) void qc.invalidateQueries({ queryKey: assistantThreadsKey(thread.projectId) });
       void qc.invalidateQueries({ queryKey: assistantThreadKey(thread.id) });

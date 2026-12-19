@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun } from "@actiwave/api";
+import type { AssistantActionProposal, AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun } from "@actiwave/api";
 import {
-  applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed, groupChanges, groupSummary, groupTurns, inlines, isActive, mergeChangesets,
-  mergeMessages, pageCue, replyTexts, startLive, toolRows, toolsLine,
+  ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed,
+  groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
+  replyTexts, startLive, toolRows, toolsLine,
 } from "./assistant-view";
 
 const msg = (seq: number, role: "user" | "assistant", extra: Partial<AssistantMessage> = {}): AssistantMessage => ({
@@ -257,5 +258,111 @@ describe("改动卡片", () => {
     expect(toolsLine(rows)).toBe("读了 1 次、改了 1 次:看分镜、改分镜");
     expect(askOf(replies)).toEqual({ question: "改哪句?", options: ["第一句", "第二句"] });
     expect(askOf([msg(3, "assistant")])).toBeNull();
+  });
+});
+
+describe("第二期:删除标记、直接应用", () => {
+  it("删掉条目、分镜、剧情线节点、章节、变量、连线单独标出;分镜里删一句不算", () => {
+    expect(isRemovalItem(change("a", { kind: "remove", group: { res: "codex", id: "ent_1", title: "老周" } }))).toBe(true);
+    expect(isRemovalItem(change("b", { kind: "remove", group: { res: "graph", id: "main", title: "主线" } }))).toBe(true);
+    expect(isRemovalItem(change("c", { kind: "delete", group: { res: "project", id: "project", title: "雾都疑云" } }))).toBe(true);
+    expect(isRemovalItem(change("d", { kind: "delete", group: { res: "graph", id: "main", title: "主线" } }))).toBe(true);
+    expect(isRemovalItem(change("e", { kind: "delete" }))).toBe(false);
+    expect(isRemovalItem(change("f"))).toBe(false);
+  });
+
+  it("直接应用写入的卡片标「已直接应用」", () => {
+    expect(cardStatus(changeset({ status: "applied", auto: true, appliedAt: "2026-12-19T10:00:00.000Z" }), () => "03:24")).toEqual({ label: "已直接应用 03:24", tone: "applied" });
+  });
+
+  it("备忘一行一条:去空行,最多 20 条、每条 100 字", () => {
+    expect(memoLines(" 全篇用第二人称 \n\n女主不带语气词\n")).toEqual(["全篇用第二人称", "女主不带语气词"]);
+    expect(memoProblem("一\n二")).toBeNull();
+    expect(memoProblem(Array.from({ length: 21 }, (_, i) => `第${i}条`).join("\n"))).toBe("最多 20 条,现在有 21 条");
+    expect(memoProblem(`短\n${"长".repeat(101)}`)).toBe("第 2 条超过了 100 字");
+  });
+});
+
+describe("第二期:确认卡(补翻)", () => {
+  const proposal = (extra: Partial<AssistantActionProposal> = {}): AssistantActionProposal => ({
+    kind: "l10n_translate",
+    lang: "en",
+    langName: "英语",
+    count: 120,
+    chars: 3400,
+    batches: 3,
+    estimateMpt: 4200,
+    pool: { name: "创作池", balanceMpt: 500000 },
+    short: false,
+    ...extra,
+  });
+  const state = (extra: Partial<AssistantActionState> = {}): AssistantActionState => ({
+    callId: "t1",
+    kind: "l10n_translate",
+    lang: "en",
+    status: "running",
+    runId: "00000000-0000-4000-8000-000000000009",
+    total: 120,
+    done: 40,
+    remaining: 80,
+    issues: 0,
+    spentMpt: 1500,
+    error: null,
+    ...extra,
+  });
+  const pts = (mpt: number) => `${mpt / 1000} 点`;
+
+  it("工具结果带的确认卡进 toolRows;出错的不出卡;事件流里的也认", () => {
+    const replies = [
+      msg(2, "assistant", {
+        tools: [
+          { callId: "t1", name: "l10n_translate", label: "批量补翻", summary: "出了确认卡", isError: false, action: proposal() },
+          { callId: "t2", name: "l10n_translate", label: "批量补翻", summary: "没有可补的", isError: true, action: null },
+        ],
+      }),
+    ];
+    expect(actionCardsOf(toolRows(replies)).map((c) => [c.callId, c.proposal.count])).toEqual([["t1", 120]]);
+    expect(toolsLine(toolRows(replies))).toBe("读了 1 次、出了 1 张确认卡:批量补翻");
+    let live = startLive(run());
+    live = applyEvent(live, { seq: 1, type: "tool_start", callId: "t3", name: "l10n_translate", label: "批量补翻" });
+    live = applyEvent(live, { seq: 2, type: "tool_end", callId: "t3", name: "l10n_translate", isError: false, summary: "出了确认卡", action: proposal({ lang: "ja" }) });
+    const liveRows = toolRows([msg(3, "assistant", { tools: [{ callId: "t3", name: "l10n_translate", label: "批量补翻", summary: null, isError: false }] })], live.tools);
+    expect(actionCardsOf(liveRows).map((c) => c.proposal.lang)).toEqual(["ja"]);
+  });
+
+  it("动作轮的进度事件:正在跑的优先,其次是对话详情里的", () => {
+    let live = startLive(run({ action: { kind: "l10n_translate", callId: "t1", lang: "en" } }));
+    live = applyEvent(live, { seq: 1, type: "action", action: state({ done: 80 }) });
+    expect(live.action?.done).toBe(80);
+    const stored = [state({ callId: "t0", status: "done" }), state({ done: 40 })];
+    expect(actionStateOf("t1", stored, live.action)?.done).toBe(80);
+    expect(actionStateOf("t0", stored, live.action)?.status).toBe("done");
+    expect(actionStateOf("t9", stored, null)).toBeNull();
+  });
+
+  it("没有记录的卡:最后一问里是等你确认,否则已过期;同一问里同样的卡只有后一张算数", () => {
+    expect(actionPhase(null, true)).toBe("awaiting");
+    expect(actionPhase(null, false)).toBe("expired");
+    expect(actionPhase(state({ status: "queued" }), false)).toBe("running");
+    expect(actionPhase(state({ status: "declined" }), true)).toBe("declined");
+    expect(ACTION_PILL.running.label).toBe("翻译中");
+    const cards = [
+      { callId: "a", proposal: proposal() },
+      { callId: "b", proposal: proposal({ lang: "ja" }) },
+      { callId: "c", proposal: proposal() },
+    ];
+    expect([...latestActionCalls(cards)].sort()).toEqual(["b", "c"]);
+  });
+
+  it("进度和结果的一句话", () => {
+    expect(actionResultText(state(), "英语", pts)).toBe("已译 40 / 120 条 · 花了 1.5 点");
+    expect(actionResultText(state({ total: null }), "英语", pts)).toBe("正在准备…");
+    expect(actionResultText(state({ done: 0, spentMpt: 0 }), "英语", pts)).toBe("已译 0 / 120 条");
+    expect(actionResultText(state({ status: "stopped", done: 0, remaining: 120, spentMpt: 0 }), "英语", pts)).toBe("已停止:译了 0 条,还剩 120 条。已译的都留着。没花点数。");
+    expect(actionResultText(state({ status: "done", done: 120, remaining: 0, issues: 2 }), "英语", pts)).toBe("英语译文补齐了:译了 120 条,其中 2 条有提醒。花了 1.5 点。");
+    expect(actionResultText(state({ status: "done", done: 118, remaining: 2 }), "英语", pts)).toBe("译了 118 条,还有 2 条没译成(可以再让小秘书补一次)。花了 1.5 点。");
+    expect(actionResultText(state({ status: "stopped" }), "英语", pts)).toBe("已停止:译了 40 条,还剩 80 条。已译的都留着。花了 1.5 点。");
+    expect(actionResultText(state({ status: "failed", error: "额度不够" }), "英语", pts)).toBe("出错了:额度不够。已译的 40 条留着。花了 1.5 点。");
+    expect(actionResultText(state({ status: "interrupted" }), "英语", pts)).toContain("被服务更新打断了");
   });
 });

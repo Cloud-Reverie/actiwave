@@ -6,21 +6,39 @@
  *   待应用时可以放弃、再改改、应用;应用前发现冲突时一项都不写,列出冲突项(原 / 今),可以跳过它们应用其余,或让小秘书按最新内容重做;
  *   已应用后收成每组一行,可以撤销这一轮;撤销时之后被改过的项逐项选「还原成应用前的」或「保留现在的」。
  * - 提问卡片:小秘书拿不准时给两到四个选项,点一个就当作回答;也可以直接打字。
+ * - 第二期(ADR-088):删除类的项在卡片里单独标出;「直接应用」自动写入的卡片标「已直接应用」,照样能撤销;
+ *   确认卡(批量补翻)写明条数、预估点数、扣哪个额度池和余额,点确认才执行,执行中显示进度,结束后显示结果。
  * 操作按钮的底栏贴在面板底部(卡片比面板高时也看得到)。
  */
 import Link from "next/link";
 import { useState } from "react";
 import { ApiError } from "@actiwave/api/client";
-import type { AssistantAsk, AssistantChange, AssistantChangeset, AssistantThreadDetail } from "@actiwave/api";
+import type { AssistantActionState, AssistantAsk, AssistantChange, AssistantChangeset, AssistantRun, AssistantThreadDetail } from "@actiwave/api";
+import { api } from "@actiwave/api/client";
 import {
   assistantThreadKey,
+  assistantThreadsKey,
   useAssistantApplyChangeset,
   useAssistantDiscardChangeset,
+  useAssistantStatus,
   useAssistantUndoChangeset,
   useCreatorCodex,
 } from "@actiwave/api/react";
-import { useQueryClient } from "@tanstack/react-query";
-import { cardStatus, changeLabel, GROUP_KIND, groupChanges, groupSummary, type ChangeGroupView } from "@/lib/assistant-view";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ACTION_PILL,
+  actionPhase,
+  actionResultText,
+  cardStatus,
+  changeLabel,
+  GROUP_KIND,
+  groupChanges,
+  groupSummary,
+  isRemovalItem,
+  type ActionCardView,
+  type ChangeGroupView,
+} from "@/lib/assistant-view";
+import { points } from "@/lib/usage-format";
 import { hasUnsavedDrafts } from "@/lib/unsaved-changes";
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
@@ -121,9 +139,13 @@ function DiffRow({ tag, text, kind }: { tag: string; text: string; kind: "old" |
 }
 
 function ItemDiff({ item }: { item: AssistantChange }) {
+  const removal = isRemovalItem(item);
   return (
-    <div className="asst-diff-item">
-      <div className="asst-diff-label">{changeLabel(item)}</div>
+    <div className={`asst-diff-item${removal ? " removal" : ""}`}>
+      <div className="asst-diff-label">
+        {removal && <span className="asst-removal-tag">删除</span>}
+        {changeLabel(item)}
+      </div>
       {item.kind === "move" ? (
         <DiffRow tag="挪" text={[item.before, item.after].filter(Boolean).join(" → ")} kind="new" />
       ) : (
@@ -288,6 +310,7 @@ export function ChangesetCard({
   const apply = useAssistantApplyChangeset();
   const discard = useAssistantDiscardChangeset();
   const undo = useAssistantUndoChangeset();
+  const direct = useAssistantStatus().data?.mode === "direct";
   const [error, setError] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const groups = groupChanges(cs.items);
@@ -354,7 +377,17 @@ export function ChangesetCard({
       </>
     );
   } else if (cs.status === "pending") {
-    body = <PendingGroups groups={groups} href={href} />;
+    const removals = cs.items.filter(isRemovalItem).length;
+    body = (
+      <>
+        {removals > 0 && (
+          <div className="asst-card-pad asst-card-lead">
+            <Notice>这一批要删掉 {removals} 样东西(标了「删除」),应用前看一眼;应用之后也能撤销。</Notice>
+          </div>
+        )}
+        <PendingGroups groups={groups} href={href} />
+      </>
+    );
     foot = (
       <>
         {cs.issues.length ? (
@@ -413,7 +446,9 @@ export function ChangesetCard({
     );
     foot = (
       <>
-        <span className="asst-card-foot-text">{locked ? (locked.reason ?? "系统升级后不能再撤销") : cs.undoable ? "已写入作品 · 可以撤销" : "已写入作品"}</span>
+        <span className="asst-card-foot-text">
+          {locked ? (locked.reason ?? "系统升级后不能再撤销") : `${cs.auto ? "按「直接应用」写入了作品" : "已写入作品"}${cs.undoable ? " · 可以撤销" : ""}`}
+        </span>
         <span className="asst-spacer" />
         {cs.undoable && (
           <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => doUndo()}>
@@ -452,6 +487,157 @@ export function ChangesetCard({
         </p>
       )}
       {running && cs.status === "pending" && <p className="asst-card-hint">小秘书还在改,这一轮结束后再应用。</p>}
+      {!running && direct && cs.status === "pending" && !blocked.length && (
+        <p className="asst-card-hint">「直接应用」只自动写入全是文字修改的一批;这一批不是,看过再点「应用」。</p>
+      )}
+      {foot && <footer className="asst-card-foot">{foot}</footer>}
+    </section>
+  );
+}
+
+/**
+ * 确认卡(补翻):等确认时列出条数、分批、预估点数和扣哪个额度池;点确认开一轮去执行(这一轮不调模型),
+ * 执行中显示进度条,结束后一句话说结果。过期(之后又说了话、后面又出了同样的卡)、已取消的只显示。
+ */
+export function ActionCard({
+  card,
+  state,
+  latest,
+  threadId,
+  projectId,
+  running,
+}: {
+  card: ActionCardView;
+  /** 卡后来怎样了(没有记录:还在等确认,或者已经过期) */
+  state: AssistantActionState | null;
+  /** 卡在最后一问,而且是这一问里同类的最后一张 */
+  latest: boolean;
+  threadId: string;
+  projectId: string;
+  /** 这个对话还有一轮在进行(按钮先停用) */
+  running: boolean;
+}) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const p = card.proposal;
+  const phase = actionPhase(state, latest);
+  const pill = ACTION_PILL[phase];
+  const refresh = () =>
+    Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) })]);
+  const confirm = useMutation({
+    mutationFn: () => api.assistantConfirmAction(threadId, card.callId),
+    onSuccess: (run: AssistantRun) => {
+      // 先把这一轮放进对话详情,面板马上订阅它的进度
+      qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (old) => (old ? { ...old, lastRun: run } : old));
+      void refresh();
+    },
+    onError: (e) => {
+      setError(errorText(e));
+      void refresh();
+    },
+  });
+  const decline = useMutation({
+    mutationFn: () => api.assistantDeclineAction(threadId, card.callId),
+    onSuccess: (next) => {
+      qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (old) => (old ? { ...old, actions: [...old.actions, next] } : old));
+      void refresh();
+    },
+    onError: (e) => {
+      setError(errorText(e));
+      void refresh();
+    },
+  });
+  const busy = running || confirm.isPending || decline.isPending;
+  const translateHref = `/create/projects/${projectId}/translate?${new URLSearchParams({ lang: p.lang })}`;
+
+  let body: React.ReactNode;
+  let foot: React.ReactNode = null;
+  if (phase === "awaiting" || phase === "expired" || phase === "declined") {
+    body = (
+      <div className="asst-card-pad">
+        <p className="asst-card-text">
+          把还没有{p.langName}译文的文字交给作品翻译补翻,译好直接写进作品的{p.langName}版本。
+        </p>
+        <dl className="asst-kv">
+          <dt>要译</dt>
+          <dd>
+            {p.count.toLocaleString("en-US")} 条 · 原文 {p.chars.toLocaleString("en-US")} 字
+          </dd>
+          <dt>分批</dt>
+          <dd>{p.batches} 批(一批调一次模型)</dd>
+          <dt>预估</dt>
+          <dd>
+            <strong>约 {points(p.estimateMpt)}</strong>
+          </dd>
+          <dt>扣点</dt>
+          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "没有能用的额度池"}</dd>
+        </dl>
+        {p.short && phase === "awaiting" && <Notice>额度可能不够付这次的预估。确认后点数用完就会停下,已译的会留着。</Notice>}
+        {phase === "awaiting" && <p className="asst-card-hint">实际花费按译出的字数算,可能和预估有出入。译完可以去翻译页逐条看、改。</p>}
+      </div>
+    );
+    if (phase === "awaiting") {
+      foot = (
+        <>
+          <span className="asst-spacer" />
+          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
+            不用了
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate())}>
+            确认补翻 {p.count.toLocaleString("en-US")} 条
+          </button>
+        </>
+      );
+    } else {
+      foot = (
+        <span className="asst-card-foot-text">
+          {phase === "declined" ? "你没有确认,这次没有补翻。" : "这张卡已经过期了。要补翻的话,跟小秘书再说一声。"}
+        </span>
+      );
+    }
+  } else {
+    const total = state?.total ?? p.count;
+    const done = state?.done ?? 0;
+    const ratio = total > 0 ? Math.min(1, done / total) : 0;
+    body = (
+      <div className="asst-card-pad">
+        {phase === "running" && (
+          <div className="asst-meter" role="progressbar" aria-label={`补翻${p.langName}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+            <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+          </div>
+        )}
+        <p className="asst-card-text">{state ? actionResultText(state, p.langName, (mpt) => points(mpt)) : null}</p>
+        {phase === "running" && <p className="asst-card-hint">一批一批地译,每批存好才接着下一批。</p>}
+      </div>
+    );
+    foot =
+      phase === "running" ? null : (
+        <>
+          <span className="asst-card-foot-text">预估 {points(p.estimateMpt)}</span>
+          <span className="asst-spacer" />
+          <Link className="asst-link" href={translateHref}>
+            去翻译页查看
+            <Glyph name="out" />
+          </Link>
+        </>
+      );
+  }
+
+  return (
+    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="需要你确认">
+      <header className="asst-card-head">
+        <Glyph name="l10n" />
+        <strong>补翻 · {p.langName}</strong>
+        <span className="asst-spacer" />
+        <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
+      </header>
+      {body}
+      {error && (
+        <p className="asst-card-warn" role="alert">
+          {error}
+        </p>
+      )}
+      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书这一轮说完后就能确认。</p>}
       {foot && <footer className="asst-card-foot">{foot}</footer>}
     </section>
   );

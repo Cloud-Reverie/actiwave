@@ -112,6 +112,7 @@
   display: none;
 }
 .asst-head {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -780,6 +781,150 @@
   line-height: 1.5;
 }
 
+/* ---------- 面板设置、创作备忘(ADR-088) ---------- */
+/* 设置按钮靠左,弹层贴着面板右边(相对顶栏定位),手机上也不出屏 */
+.asst-settings-menu {
+  top: calc(100% - 4px);
+  right: 10px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 10px;
+}
+.asst-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.asst-mode:hover:not(:disabled) {
+  background: var(--bg-island-2);
+}
+.asst-mode.current {
+  border-color: var(--wave);
+  background: var(--wave-wash);
+}
+.asst-mode-radio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+.asst-mode.current .asst-mode-radio {
+  border: 5px solid var(--wave);
+}
+.asst-mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.asst-mode-text span {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+.asst-pop-sep {
+  height: 1px;
+  margin: 8px 4px;
+  background: var(--line);
+}
+.asst-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.asst-pop-row:hover {
+  background: var(--bg-island-2);
+}
+.asst-pop-row > span:first-child {
+  flex: 1;
+}
+.asst-memo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.asst-memo-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.asst-memo-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-dim);
+}
+.asst-memo-body textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-island);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.75;
+  resize: vertical;
+}
+.asst-memo-body textarea:focus {
+  outline: none;
+  border-color: var(--wave);
+}
+.asst-memo-count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.asst-memo-count.bad {
+  color: var(--danger);
+}
+.asst-memo-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--line);
+}
+.asst-memo-foot p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}
+.asst-memo-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---------- 折叠屏:盖在内容右侧 ---------- */
 @media (min-width: 761px) and (max-width: 1199px) {
   .assistant-dock {
@@ -1256,4 +1401,54 @@
   height: 16px;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
+}
+
+/* ---------- 删除标记、确认卡(ADR-088) ---------- */
+.asst-removal-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+.asst-card-lead {
+  padding-bottom: 0;
+}
+.asst-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-island-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.asst-kv dt {
+  color: var(--ink-faint);
+}
+.asst-kv dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.asst-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-island-2);
+  overflow: hidden;
+}
+.asst-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--wave);
+  transition: width 0.4s ease;
 }
