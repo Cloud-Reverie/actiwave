@@ -623,6 +623,14 @@ export class ProjectsRepository {
     return res[0];
   }
 
+  /** 删实体卡(只有小秘书撤销「新建条目」时用;调用方已核对内容没被改过) */
+  async deleteCodex(projectId: string, slug: string): Promise<boolean> {
+    const rows = await this.conn
+      .delete(cCodexEntities)
+      .where(and(eq(cCodexEntities.projectId, projectId), eq(cCodexEntities.slug, slug)))
+      .returning({ slug: cCodexEntities.slug });
+    return rows.length > 0;
+  }
 }
 
 /** 行 → 契约视图(时间戳 ISO 化;camelCase 已对齐;coverUrl 默认 null,service 列表/详情按需解析覆盖) */

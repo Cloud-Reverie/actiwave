@@ -5,12 +5,18 @@
  * - 每条消息(用户、助手、工具结果)都落库,助手消息在它要的工具执行之前落库;
  * - 步数上限、每轮费用软上限、空转次数取运行记录上的限额快照;
  * - 停止:执行器的信号,加上库里的停止标记(第四期执行器在别的进程时靠它)。
- * 第零期只有读类工具;用户消息在发起时已经落库,内核总是从历史续跑。
+ * - 写类工具(ADR-087)在这一轮的工作副本上试跑:工作副本 = 作品现在的内容 + 这个对话里还没处理的暂存改动;
+ *   每次暂存都把整批改动写回库里那一批待应用的改动,并推一条 changeset 事件(卡片实时更新);读类工具读到的是工作副本。
+ * - ask_user 让这一轮停下来等用户回答(结束原因 ask_user)。
+ * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
-import { buildSystemPrompt, parseInput, personaOf, READ_TOOLS, toJsonSchema, toolError, ToolInputError, type ToolOutput, type TurnLimits } from "@actiwave/assistant";
+import {
+  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  type EditState, type StagedChange, type ToolOutput, type TurnLimits,
+} from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
 import { cAssistantMessages, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
@@ -20,7 +26,8 @@ import { QuotaService } from "../llm/quota.service";
 import type { RunContext } from "./executor";
 import { KERNEL_PROTOCOLS, kernelModelOf } from "./models";
 import { assistantView, runView, toolLabel, usageOf, userView } from "./views";
-import { WorkSnapshots, type WorkSnapshot } from "./work";
+import { ChangesetService, stagedOf } from "./changesets";
+import { WorkSnapshots } from "./work";
 
 export const ASSISTANT_SKILL = "assistant.chat";
 
@@ -47,6 +54,12 @@ export function historyOf(rows: CAssistantMessageRow[]): KernelMessage[] {
 
 const byteLength = (s: string) => Buffer.byteLength(s, "utf8");
 
+/** 这一轮的改动状态(写类工具改它)和正在进行的落库 */
+interface EditBox {
+  state: EditState;
+  saving: Promise<void>;
+}
+
 /** 本轮的累计:步数、用量、成本、点数,以及谁让本轮提前结束 */
 interface TurnState {
   steps: number;
@@ -54,7 +67,7 @@ interface TurnState {
   costMilli: number;
   chatMpt: number;
   modelKey: string | null;
-  endedBy: "cost_limit" | "repeat_error" | null;
+  endedBy: "cost_limit" | "repeat_error" | "ask_user" | null;
   lastNotAccepted: boolean;
   /** 连续相同的工具错误:键和次数 */
   lastError: { key: string; count: number } | null;
@@ -67,6 +80,7 @@ export class AssistantRunner {
     private readonly llm: LlmService,
     private readonly quota: QuotaService,
     private readonly works: WorkSnapshots,
+    private readonly changesets: ChangesetService,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
@@ -98,9 +112,9 @@ export class AssistantRunner {
 
       const candidates = await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
       if (!run.projectId) throw new Error("这个对话没有关联作品");
-      const work = await this.works.load(run.userId, run.projectId);
+      const edit = await this.editBox(run);
       const systemPrompt = buildSystemPrompt(personaOf(run.persona));
-      const tools = this.tools(work, limits, state);
+      const tools = this.tools(edit, limits, state, run, ctx);
       // 预占按整个请求估:消息之外还有系统提示和工具定义
       const overheadBytes = byteLength(systemPrompt) + byteLength(JSON.stringify(tools.map((t) => [t.name, t.description, t.parameters])));
       let nextSeq = await this.nextSeq(run.threadId);
@@ -123,10 +137,12 @@ export class AssistantRunner {
         break;
       }
       const o = outcome!;
+      await edit.saving.catch(() => undefined);
       switch (o.stop) {
         case "aborted": return await finish("cancelled", "cancelled", null);
         case "failed": return await finish("failed", "failed", o.error ?? "模型调用失败");
         case "ended": return await finish("completed", state.endedBy ?? "ended", null);
+        case "terminated": return await finish("completed", "ask_user", null);
         default: return await finish("completed", o.stop, null);
       }
     } catch (err) {
@@ -147,9 +163,54 @@ export class AssistantRunner {
     return (row?.seq ?? 0) + 1;
   }
 
-  /** 读类工具 → 内核工具:参数再校验一次,出错的结果还给模型;同一个错误连续出现到上限就让本轮收尾 */
-  private tools(work: WorkSnapshot, limits: TurnLimits, state: TurnState): KernelTool[] {
-    return READ_TOOLS.map(({ spec, run }) => ({
+  /** 这一轮的工作副本:作品现在的内容 + 这个对话里还没处理的暂存改动(对不上的项不进工作副本,下次暂存时从这一批里去掉) */
+  private async editBox(run: typeof cAssistantRuns.$inferSelect): Promise<EditBox> {
+    const snapshot = await this.works.load(run.userId, run.projectId!);
+    const base = { project: snapshot.project, boards: snapshot.boards };
+    const pending = await this.changesets.pendingOf(run.threadId);
+    let staged: StagedChange[] = [];
+    if (pending) {
+      try {
+        staged = stagedOf(pending);
+      } catch {
+        staged = [];
+      }
+    }
+    const rebuilt = rebuildWork(base, staged);
+    const stale = new Set(rebuilt.stale);
+    return { state: { base, work: rebuilt.work, staged: staged.filter((c) => !stale.has(c.id)) }, saving: Promise.resolve() };
+  }
+
+  /** 把这一轮的暂存改动写回库里,推一条 changeset 事件;一次一次排着写,写的总是当时最新的整批 */
+  private async savePending(box: EditBox, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): Promise<void> {
+    const next = box.saving.catch(() => undefined).then(async () => {
+      const { base, work, staged } = box.state;
+      const changeset = await this.changesets.savePending({ threadId: run.threadId, projectId: run.projectId!, userId: run.userId, runId: run.id, base, work, staged });
+      if (changeset) ctx.emit({ type: "changeset", changeset });
+    });
+    box.saving = next;
+    await next;
+  }
+
+  /**
+   * 工具 → 内核工具:参数再校验一次,出错的结果还给模型;同一个错误连续出现到上限就让本轮收尾。
+   * 读类工具读工作副本;写类工具在工作副本上试跑并暂存;ask_user 让这一轮停下等用户。
+   */
+  private tools(box: EditBox, limits: TurnLimits, state: TurnState, run: typeof cAssistantRuns.$inferSelect, ctx: RunContext): KernelTool[] {
+    const track = (name: string, args: unknown, out: ToolOutput) => {
+      if (out.isError) {
+        const key = `${name}\n${JSON.stringify(args ?? {})}\n${out.text}`;
+        state.lastError = state.lastError?.key === key ? { key, count: state.lastError.count + 1 } : { key, count: 1 };
+        if (state.lastError.count >= limits.repeatErrorLimit) state.endedBy = "repeat_error";
+      } else {
+        state.lastError = null;
+      }
+    };
+    const result = (out: ToolOutput, extra: Record<string, unknown> = {}) =>
+      ({ text: out.text, details: { summary: out.summary, ...extra }, ...(out.isError ? { isError: true } : {}) });
+    const message = (err: unknown, what: string) => (err instanceof ToolInputError ? err.message : `${what}出错:${err instanceof Error ? err.message : String(err)}`);
+
+    const read: KernelTool[] = READ_TOOLS.map(({ spec, run: exec }) => ({
       name: spec.name,
       label: spec.label,
       description: spec.description,
@@ -157,20 +218,54 @@ export class AssistantRunner {
       execute: async (args) => {
         let out: ToolOutput;
         try {
-          out = run(parseInput(spec, args), { project: work.project });
+          out = exec(parseInput(spec, args), { project: box.state.work.project });
         } catch (err) {
-          out = toolError(err instanceof ToolInputError ? err.message : `读取出错:${err instanceof Error ? err.message : String(err)}`);
+          out = toolError(message(err, "读取"));
         }
-        if (out.isError) {
-          const key = `${spec.name}\n${JSON.stringify(args ?? {})}\n${out.text}`;
-          state.lastError = state.lastError?.key === key ? { key, count: state.lastError.count + 1 } : { key, count: 1 };
-          if (state.lastError.count >= limits.repeatErrorLimit) state.endedBy = "repeat_error";
-        } else {
-          state.lastError = null;
-        }
-        return { text: out.text, details: { summary: out.summary }, ...(out.isError ? { isError: true } : {}) };
+        track(spec.name, args, out);
+        return result(out);
       },
     }));
+    const write: KernelTool[] = EDIT_TOOLS.map((tool) => ({
+      name: tool.spec.name,
+      label: tool.spec.label,
+      description: tool.spec.description,
+      parameters: toJsonSchema(tool.spec.input),
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          const before = box.state;
+          const r = runEdit(tool, parseInput(tool.spec, args), before);
+          box.state = r.state;
+          out = r.output;
+          if (r.state !== before) await this.savePending(box, run, ctx);
+        } catch (err) {
+          out = toolError(message(err, "修改"));
+        }
+        track(tool.spec.name, args, out);
+        return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
+      },
+    }));
+    const ask: KernelTool = {
+      name: askUserSpec.name,
+      label: askUserSpec.label,
+      description: askUserSpec.description,
+      parameters: toJsonSchema(askUserSpec.input),
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          out = askUserOutput(parseInput(askUserSpec, args));
+        } catch (err) {
+          out = toolError(message(err, "提问"));
+        }
+        track(askUserSpec.name, args, out);
+        if (out.isError) return result(out);
+        // 和别的工具一起调用时内核不会自己停,这一步做完由 afterStep 收尾
+        state.endedBy = "ask_user";
+        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
+      },
+    };
+    return [...read, ...write, ask];
   }
 
   private hooks(
@@ -224,7 +319,7 @@ export class AssistantRunner {
         await db.update(cAssistantRuns)
           .set({ steps: state.steps, usage: state.usage, modelKey: state.modelKey, heartbeatAt: new Date() })
           .where(eq(cAssistantRuns.id, run.id));
-        if (state.endedBy === "repeat_error") return "end";
+        if (state.endedBy === "repeat_error" || state.endedBy === "ask_user") return "end";
         if (state.costMilli >= limits.turnCostLimitMilli) {
           state.endedBy = "cost_limit";
           return "end";

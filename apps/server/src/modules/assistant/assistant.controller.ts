@@ -6,6 +6,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from 
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import {
+  AssistantApplySchema, AssistantUndoSchema, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
   AssistantEventsQuerySchema, AssistantPrefsPatchSchema, AssistantRunCreateSchema, AssistantSettingsPatchSchema,
   AssistantThreadCreateSchema, AssistantThreadListQuerySchema, AssistantThreadPatchSchema,
   type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
@@ -14,12 +15,16 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { GenerationStream } from "../../common/generation-stream";
 import { AssistantService } from "./assistant.service";
+import { ChangesetService } from "./changesets";
 
 const IdPipe = new ZodValidationPipe(z.uuid());
 
 @Controller("creator/assistant")
 export class AssistantController {
-  constructor(private readonly assistant: AssistantService) {}
+  constructor(
+    private readonly assistant: AssistantService,
+    private readonly changesets: ChangesetService,
+  ) {}
 
   @Get("status")
   status(@CurrentUser() user: AuthUser): Promise<AssistantStatus> {
@@ -101,6 +106,33 @@ export class AssistantController {
   @HttpCode(200)
   cancel(@CurrentUser() user: AuthUser, @Param("id", IdPipe) id: string): Promise<AssistantRun> {
     return this.assistant.cancel(user, id);
+  }
+
+  /** 应用一批改动(ADR-087):有冲突或被拒绝的项时 applied=false、一项都不写,除非 skipConflicts */
+  @Post("changesets/:id/apply")
+  @HttpCode(200)
+  apply(
+    @CurrentUser() user: AuthUser,
+    @Param("id", IdPipe) id: string,
+    @Body(new ZodValidationPipe(AssistantApplySchema)) body: z.output<typeof AssistantApplySchema>,
+  ): Promise<AssistantApplyResult> {
+    return this.changesets.apply(user, id, body);
+  }
+
+  @Post("changesets/:id/discard")
+  @HttpCode(200)
+  discard(@CurrentUser() user: AuthUser, @Param("id", IdPipe) id: string): Promise<AssistantChangeset> {
+    return this.changesets.discard(user, id);
+  }
+
+  @Post("changesets/:id/undo")
+  @HttpCode(200)
+  undo(
+    @CurrentUser() user: AuthUser,
+    @Param("id", IdPipe) id: string,
+    @Body(new ZodValidationPipe(AssistantUndoSchema)) body: z.output<typeof AssistantUndoSchema>,
+  ): Promise<AssistantUndoResult> {
+    return this.changesets.undo(user, id, body.decisions ?? {});
   }
 }
 

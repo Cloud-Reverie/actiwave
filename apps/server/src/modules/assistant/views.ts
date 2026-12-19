@@ -1,14 +1,15 @@
 /**
  * 表行 → 接口形状(ADR-086)。消息按 Pi 的消息 JSON 原样存库;给界面时用户消息只显示自己说的话(text 列),
- * 助手消息带正文和这一步调用的工具,工具结果按 toolCallId 合进对应的工具调用。
+ * 助手消息带正文和这一步调用的工具,工具结果按 toolCallId 合进对应的工具调用;ask_user 的调用带上问题和选项(提问卡片)。
  */
 import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
-import { READ_TOOLS, personaOf } from "@actiwave/assistant";
+import { askUserSpec, AskUserInput, EDIT_TOOLS, READ_TOOLS, personaOf } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
-const LABELS = new Map(READ_TOOLS.map((t) => [t.spec.name, t.spec.label] as const));
+const LABELS = new Map<string, string>([...READ_TOOLS, ...EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
+LABELS.set(askUserSpec.name, askUserSpec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
 export const toolLabel = (name: string) => LABELS.get(name) ?? name;
 
@@ -30,7 +31,7 @@ export function threadView(t: CAssistantThreadRow): AssistantThread {
   return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
 }
 
-interface PiBlock { type?: string; text?: string; id?: string; name?: string }
+interface PiBlock { type?: string; text?: string; id?: string; name?: string; arguments?: unknown }
 interface PiAssistant { content?: PiBlock[]; stopReason?: string }
 interface PiToolResult { toolCallId?: string; toolName?: string; isError?: boolean }
 
@@ -47,7 +48,11 @@ export function assistantView(row: CAssistantMessageRow, results: Map<string, { 
     .filter((b) => b.type === "toolCall" && b.id && b.name)
     .map((b) => {
       const r = results.get(b.id!);
-      return { callId: b.id!, name: b.name!, label: toolLabel(b.name!), summary: r?.summary ?? null, isError: r?.isError ?? false };
+      const ask = b.name === askUserSpec.name ? AskUserInput.safeParse(b.arguments) : null;
+      return {
+        callId: b.id!, name: b.name!, label: toolLabel(b.name!), summary: r?.summary ?? null, isError: r?.isError ?? false,
+        ...(ask?.success ? { ask: { question: ask.data.question, options: ask.data.options } } : {}),
+      };
     });
   return {
     id: row.id, seq: row.seq, runId: row.runId, role: "assistant", text: row.text ?? assistantText(row.content), tools,

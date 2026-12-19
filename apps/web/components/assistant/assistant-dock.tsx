@@ -261,6 +261,7 @@ function AssistantPanel({ projectId, open, persona: personaId }: { projectId: st
                 thread: t,
                 messages: [],
                 lastRun: null,
+                changesets: [],
               });
               setThreadId(t.id);
               return t.id;

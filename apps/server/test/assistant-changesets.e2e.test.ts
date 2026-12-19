@@ -1,0 +1,364 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createDb } from "@actiwave/db/node";
+import { cAssistantControl, cCodexEntities, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
+import type { KernelModel, ScriptedCall, ScriptedReply } from "@actiwave/assistant-kernel";
+import {
+  AssistantApplyResultSchema, AssistantChangesetSchema, AssistantEventSchema, AssistantThreadDetailSchema, AssistantUndoResultSchema,
+  type AssistantChangeset, type AssistantEvent,
+} from "@actiwave/api";
+import type { Shot } from "@actiwave/dsl";
+import { createTestApp } from "./app";
+import { truncateUsers } from "./helpers";
+import { UsersRepository } from "../src/modules/users/users.repository";
+import { CasbinService } from "../src/common/casbin/casbin.service";
+import { AssistantRunner } from "../src/modules/assistant/runner";
+import { lockAssistantChangesets } from "../src/content-migration/assistant-changesets";
+import type { MigrationTx } from "../src/content-migration/storyboard-rework";
+import type { KernelCandidate } from "../src/modules/llm/llm.service";
+import { cost, createChannel, createModel, setSkillModels, snapshotSkill } from "./ai-fixtures";
+import { resetControl } from "./credit-fixtures";
+
+/**
+ * 小秘书第一期(ADR-087):写类工具暂存、改动卡片、应用、放弃、撤销、冲突、提问暂停、数据结构升级后的锁定。
+ * 模型换成按脚本回答的假模型(不发网络请求)。每个用例导入一部新作品,互不影响。
+ */
+const db = createDb(process.env.DATABASE_URL!, 2);
+const SKILL = "assistant.chat";
+let app: NestFastifyApplication;
+let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>;
+let restoreSkill: () => Promise<void>;
+let script: (call: ScriptedCall) => ScriptedReply | Promise<ScriptedReply>;
+const calls: ScriptedCall[] = [];
+const usage = { input: 100, output: 50 };
+
+const work = () => ({
+  format: "actiwave.script",
+  schemaVersion: 2,
+  project: { title: "灯塔守夜人", synopsis: "海边灯塔里,守夜人等一艘不会回来的船" },
+  codex: [{ type: "character", name: "老周", profile: "守了三十年灯塔", visual: { prompt: "花白头发,旧棉袄" } }],
+  storylines: [{ id: "main", title: "主线", graph: {
+    nodes: [{ id: "n_start", kind: "start" }, { id: "n_a", kind: "shot", shot: "light" }, { id: "n_end", kind: "ending", shot: "dawn" }],
+    edges: [{ from: "n_start", to: "n_a" }, { from: "n_a", to: "n_end" }],
+  } }],
+  shots: [
+    { id: "light", title: "夜里点灯", beats: [{ id: "b1", description: "@老周 爬上灯塔", dialogue: [{ id: "l1", speaker: "老周", text: "今晚有雾。" }, { id: "l2", speaker: "老周", text: "船该回来了。" }] }] },
+    { id: "dawn", title: "天亮", beats: [{ description: "雾散了,海上空无一物" }] },
+  ],
+});
+
+const register = async (role: "admin" | "creator") => {
+  const r = await app.inject({ method: "POST", url: "/api/auth/register", payload: { username: `cs_${role}_${randomUUID().slice(0, 8)}`, password: "password123" } });
+  await app.get(UsersRepository).grantRole(r.json().user.id, role);
+  return { authorization: `Bearer ${r.json().accessToken}` };
+};
+
+const api = (method: "GET" | "POST" | "PATCH", url: string, headers: Record<string, string>, payload?: Record<string, unknown>) =>
+  app.inject({ method, url: `/api/${url}`, headers, ...(payload ? { payload } : {}) });
+
+async function events(runId: string): Promise<AssistantEvent[]> {
+  const r = await api("GET", `creator/assistant/runs/${runId}/events`, creator);
+  expect(r.statusCode, r.body).toBe(200);
+  return r.body.split("\n\n").map((b) => b.trim()).filter((b) => b.startsWith("data: "))
+    .map((b) => JSON.parse(b.slice(6))).filter((e) => e.type !== "ping").map((e) => AssistantEventSchema.parse(e));
+}
+
+/** 一部新作品和它上面的一个对话 */
+async function fresh(): Promise<{ projectId: string; threadId: string }> {
+  const imported = await api("POST", "creator/projects/import", creator, { script: work() });
+  expect(imported.statusCode, imported.body).toBe(201);
+  const projectId = imported.json().id as string;
+  const t = await api("POST", "creator/assistant/threads", creator, { projectId });
+  expect(t.statusCode, t.body).toBe(201);
+  return { projectId, threadId: t.json().id as string };
+}
+
+/** 说一句,等这一轮结束 */
+async function turn(threadId: string, text: string): Promise<AssistantEvent[]> {
+  const r = await api("POST", `creator/assistant/threads/${threadId}/runs`, creator, { text });
+  expect(r.statusCode, r.body).toBe(201);
+  return events(r.json().id);
+}
+
+/** 第一步调这些工具,第二步收尾 */
+const calling = (toolCalls: ScriptedReply["toolCalls"], reply = "改好了,请在卡片上看一下再应用。") =>
+  ({ step }: ScriptedCall): ScriptedReply => (step === 1 ? { text: "", toolCalls, usage } : { text: reply, usage });
+
+const setLine = (line: string, text: string) => ({ name: "shot_edit", args: { shot: "light", edits: [{ action: "set_line", line, text }] } });
+
+const detail = async (threadId: string) => AssistantThreadDetailSchema.parse((await api("GET", `creator/assistant/threads/${threadId}`, creator)).json());
+
+const shotOf = async (projectId: string, slug = "light") => {
+  const [row] = await db.select({ doc: cShots.doc, revision: cShots.revision }).from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug)));
+  return { shot: row!.doc as Shot, revision: row!.revision };
+};
+const lineText = async (projectId: string, line: string) => (await shotOf(projectId)).shot.beats.flatMap((b) => b.dialogue).find((l) => l.id === line)?.text;
+
+/** 网页编辑器那样改一句台词(带旧值) */
+async function editLine(projectId: string, line: string, old: string, value: string) {
+  const r = await api("POST", `creator/projects/${projectId}/shots/light/ops`, creator, {
+    batchId: randomUUID(), ops: [{ op: "set", target: { kind: "line", beat: "b1", line }, field: "text", old, value }],
+  });
+  expect(r.statusCode, r.body).toBe(200);
+}
+
+const apply = async (id: string, body: Record<string, unknown> = {}, headers = creator) => api("POST", `creator/assistant/changesets/${id}/apply`, headers, body);
+const undo = async (id: string, body: Record<string, unknown> = {}) => api("POST", `creator/assistant/changesets/${id}/undo`, creator, body);
+
+/** 这个对话里待应用的那一批 */
+async function pendingOf(threadId: string): Promise<AssistantChangeset> {
+  const cs = (await detail(threadId)).changesets.filter((c) => c.status === "pending");
+  expect(cs).toHaveLength(1);
+  return cs[0]!;
+}
+
+/** 最后一次模型调用收到的用户消息 */
+const lastUserText = (call: ScriptedCall) => JSON.stringify([...call.messages].reverse().find((m) => m.role === "user")?.content ?? "");
+
+beforeAll(async () => {
+  await truncateUsers();
+  await resetControl(db);
+  app = await createTestApp();
+  admin = await register("admin");
+  creator = await register("creator");
+  other = await register("creator");
+  await app.get(CasbinService).reload();
+  restoreSkill = await snapshotSkill(db, SKILL);
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  const model = await createModel(app, admin, { channelId: mock, upstream: "mock-chat", modality: "chat", cost: cost.chat(100, 100), name: "模拟对话" });
+  await setSkillModels(app, admin, SKILL, model);
+  const original = (AssistantRunner.prototype as unknown as { modelOf: (c: KernelCandidate, n: number) => KernelModel }).modelOf;
+  vi.spyOn(AssistantRunner.prototype as unknown as { modelOf: (c: KernelCandidate, n: number) => KernelModel }, "modelOf")
+    .mockImplementation(function (this: unknown, c: KernelCandidate, n: number) {
+      const m = original.call(this, c, n);
+      return m.api === "scripted" ? { ...m, script: (call: ScriptedCall) => (calls.push(call), script(call)) } : m;
+    });
+  await api("PATCH", "admin/assistant/settings", admin, { enabled: true, maxSteps: 16, turnCostLimitMilli: 3000, userConcurrency: 1 });
+});
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await restoreSkill?.();
+  await db.delete(cAssistantControl);
+  await app.close();
+  await db.$client.end();
+});
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+describe("暂存、应用、撤销", () => {
+  it("改台词:暂存不动作品,卡片实时推;应用写进作品并留恢复点;撤销逐字还原", async () => {
+    const { projectId, threadId } = await fresh();
+    const before = await shotOf(projectId);
+    script = calling([setLine("l1", "今晚雾很大,船怕是回不来了。")]);
+    const evs = await turn(threadId, "老周第一句改得重一点");
+
+    const pushed = evs.filter((e): e is Extract<AssistantEvent, { type: "changeset" }> => e.type === "changeset");
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]!.changeset.items).toEqual([expect.objectContaining({ kind: "set", before: "今晚有雾。", after: "今晚雾很大,船怕是回不来了。", state: "pending" })]);
+    expect((evs.at(-1) as Extract<AssistantEvent, { type: "end" }>).run.stopReason).toBe("completed");
+    // 模型拿到的结果说明只是暂存
+    expect(JSON.stringify(calls[1]!.messages.at(-1))).toContain("修改已暂存");
+    expect(calls[0]!.tools).toEqual(expect.arrayContaining(["shot_edit", "codex_edit", "work_edit_meta", "text_replace", "ask_user"]));
+    expect(await shotOf(projectId)).toEqual(before);
+
+    const card = await pendingOf(threadId);
+    expect(card).toMatchObject({ runId: (evs.at(-1) as Extract<AssistantEvent, { type: "end" }>).run.id, undoable: false, appliedAt: null });
+    const tools = (await detail(threadId)).messages[1]!.tools;
+    expect(tools).toEqual([expect.objectContaining({ name: "shot_edit", label: "改分镜", isError: false })]);
+
+    expect((await apply(card.id, {}, other)).statusCode).toBe(404);
+    const applied = AssistantApplyResultSchema.parse((await apply(card.id)).json());
+    expect(applied.applied).toBe(true);
+    expect(applied.changeset).toMatchObject({ status: "applied", undoable: true });
+    expect(applied.changeset.items[0]!.state).toBe("applied");
+    expect(await lineText(projectId, "l1")).toBe("今晚雾很大,船怕是回不来了。");
+    const points = await db.select().from(cShotRestorePoints).where(and(eq(cShotRestorePoints.projectId, projectId), eq(cShotRestorePoints.shotSlug, "light")));
+    expect(points.map((p) => p.reason)).toEqual(["assistant"]);
+    expect((await apply(card.id)).statusCode).toBe(409);
+
+    const undone = AssistantUndoResultSchema.parse((await undo(card.id)).json());
+    expect(undone.done).toBe(true);
+    expect(undone.changeset).toMatchObject({ status: "undone", undoable: false });
+    expect(undone.changeset.items[0]!.state).toBe("undone");
+    expect((await shotOf(projectId)).shot).toEqual(before.shot);
+    expect((await undo(card.id)).statusCode).toBe(409);
+  });
+
+  it("新建设定条目、改作品标题:应用写进去,撤销删掉新条目、标题还原", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([
+      { name: "codex_edit", args: { edits: [{ action: "create", type: "character", name: "阿海", profile: "老周的儿子,十年前出海" }] } },
+      { name: "work_edit_meta", args: { title: "雾港灯塔" } },
+    ]);
+    await turn(threadId, "加一个人物阿海,作品改名雾港灯塔");
+    const card = await pendingOf(threadId);
+    expect(card.items.map((i) => [i.group.res, i.kind])).toEqual([["codex", "create"], ["project", "set"]]);
+
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    const names = async () => (await db.select({ name: cCodexEntities.name }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((r) => r.name).sort();
+    const title = async () => (await db.select({ title: cProjects.title }).from(cProjects).where(eq(cProjects.id, projectId)))[0]!.title;
+    expect(await names()).toEqual(["老周", "阿海"].sort());
+    expect(await title()).toBe("雾港灯塔");
+
+    expect(AssistantUndoResultSchema.parse((await undo(card.id)).json()).done).toBe(true);
+    expect(await names()).toEqual(["老周"]);
+    expect(await title()).toBe("灯塔守夜人");
+  });
+
+  it("接着说「再改改」:改的是同一批,同一处只留一项(原 = 最初的,改 = 最后的)", async () => {
+    const { threadId } = await fresh();
+    script = calling([setLine("l1", "雾大了。")]);
+    await turn(threadId, "第一句改改");
+    const first = await pendingOf(threadId);
+    script = calling([setLine("l1", "雾越来越大了。")]);
+    await turn(threadId, "再重一点");
+    const second = await pendingOf(threadId);
+    expect(second.id).toBe(first.id);
+    expect(second.items).toEqual([expect.objectContaining({ before: "今晚有雾。", after: "雾越来越大了。" })]);
+  });
+
+  it("写类工具参数不对:错误还给模型,不暂存", async () => {
+    const { threadId } = await fresh();
+    script = calling([setLine("l_nope", "随便")], "那句台词没找到。");
+    const evs = await turn(threadId, "改一句不存在的");
+    expect(evs.some((e) => e.type === "changeset")).toBe(false);
+    expect(evs.find((e) => e.type === "tool_end")).toMatchObject({ name: "shot_edit", isError: true });
+    expect((await detail(threadId)).changesets).toEqual([]);
+  });
+});
+
+describe("冲突", () => {
+  it("应用时同一处已被改过:一项都不写,标出冲突;选跳过冲突项后应用其余", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "shot_edit", args: { shot: "light", edits: [
+      { action: "set_line", line: "l1", text: "雾大了。" },
+      { action: "set_beat", beat: 1, description: "@老周 提着灯爬上灯塔" },
+    ] } }]);
+    await turn(threadId, "改一下第一拍");
+    const card = await pendingOf(threadId);
+    expect(card.items).toHaveLength(2);
+    await editLine(projectId, "l1", "今晚有雾。", "我自己改的。");
+
+    const blocked = AssistantApplyResultSchema.parse((await apply(card.id)).json());
+    expect(blocked.applied).toBe(false);
+    expect(blocked.changeset.status).toBe("pending");
+    expect(blocked.changeset.items.map((i) => [i.state, i.current])).toEqual([["conflict", "我自己改的。"], ["pending", null]]);
+    expect((await shotOf(projectId)).shot.beats[0]!.description).toBe("@老周 爬上灯塔");
+
+    const done = AssistantApplyResultSchema.parse((await apply(card.id, { skipConflicts: true })).json());
+    expect(done.applied).toBe(true);
+    expect(done.changeset.items.map((i) => i.state)).toEqual(["skipped", "applied"]);
+    expect(await lineText(projectId, "l1")).toBe("我自己改的。");
+    expect((await shotOf(projectId)).shot.beats[0]!.description).toBe("@老周 提着灯爬上灯塔");
+  });
+
+  it("撤销时这一处之后又被改过:等用户决定;保留现在的或还原成应用前的", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "shot_edit", args: { shot: "light", edits: [
+      { action: "set_line", line: "l1", text: "雾大了。" },
+      { action: "set_line", line: "l2", text: "船回不来了。" },
+    ] } }]);
+    await turn(threadId, "两句都改");
+    const card = await pendingOf(threadId);
+    await apply(card.id);
+    await editLine(projectId, "l1", "雾大了。", "后来又改的。");
+    await editLine(projectId, "l2", "船回不来了。", "第二句也改了。");
+
+    const partial = AssistantUndoResultSchema.parse((await undo(card.id)).json());
+    expect(partial.done).toBe(false);
+    expect(partial.changeset).toMatchObject({ status: "applied", undoable: true });
+    expect(partial.changeset.items.map((i) => [i.state, i.current])).toEqual([["undo_conflict", "后来又改的。"], ["undo_conflict", "第二句也改了。"]]);
+
+    const [a, b] = partial.changeset.items;
+    const finished = AssistantUndoResultSchema.parse((await undo(card.id, { decisions: { [a!.id]: "keep", [b!.id]: "restore" } })).json());
+    expect(finished.done).toBe(true);
+    expect(finished.changeset.status).toBe("undone");
+    expect(finished.changeset.items.map((i) => i.state)).toEqual(["kept", "undone"]);
+    expect(await lineText(projectId, "l1")).toBe("后来又改的。");
+    expect(await lineText(projectId, "l2")).toBe("船该回来了。");
+  });
+
+  it("新一轮开始前:暂存里和最新内容对不上的项去掉,并告诉模型", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "shot_edit", args: { shot: "light", edits: [
+      { action: "set_line", line: "l1", text: "雾大了。" },
+      { action: "set_line", line: "l2", text: "船回不来了。" },
+    ] } }]);
+    await turn(threadId, "两句都改");
+    await editLine(projectId, "l1", "今晚有雾。", "我先改了。");
+
+    script = ({ step }) => (step === 1 ? { text: "好的。", usage } : { text: "", usage });
+    calls.length = 0;
+    await turn(threadId, "继续");
+    expect(lastUserText(calls[0]!)).toContain("对不上");
+    expect(lastUserText(calls[0]!)).toContain("雾大了。");
+    const card = await pendingOf(threadId);
+    expect(card.items).toEqual([expect.objectContaining({ after: "船回不来了。" })]);
+  });
+});
+
+describe("放弃、提问、权限", () => {
+  it("放弃之后:卡片标为放弃,下一轮告诉模型", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([setLine("l1", "雾大了。")]);
+    await turn(threadId, "改第一句");
+    const card = await pendingOf(threadId);
+    const r = await api("POST", `creator/assistant/changesets/${card.id}/discard`, creator);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(AssistantChangesetSchema.parse(r.json()).status).toBe("discarded");
+    expect((await api("POST", `creator/assistant/changesets/${card.id}/discard`, creator)).statusCode).toBe(409);
+    expect(await lineText(projectId, "l1")).toBe("今晚有雾。");
+
+    script = ({ step }) => (step === 1 ? { text: "好。", usage } : { text: "", usage });
+    calls.length = 0;
+    await turn(threadId, "那算了");
+    expect(lastUserText(calls[0]!)).toContain("用户放弃了");
+    calls.length = 0;
+    await turn(threadId, "嗯");
+    expect(lastUserText(calls[0]!)).not.toContain("放弃");
+  });
+
+  it("ask_user:这一轮停下等用户,消息里带问题和选项", async () => {
+    const { threadId } = await fresh();
+    script = () => ({ text: "", toolCalls: [{ name: "ask_user", args: { question: "要改哪一句?", options: ["第一句", "第二句"] } }], usage });
+    const evs = await turn(threadId, "改一句");
+    const end = evs.at(-1) as Extract<AssistantEvent, { type: "end" }>;
+    expect(end.run).toMatchObject({ status: "completed", stopReason: "ask_user", steps: 1 });
+    expect(calls).toHaveLength(1);
+    const tool = (await detail(threadId)).messages[1]!.tools[0]!;
+    expect(tool).toMatchObject({ name: "ask_user", label: "问你", ask: { question: "要改哪一句?", options: ["第一句", "第二句"] } });
+  });
+});
+
+describe("数据结构升级", () => {
+  it("锁定步骤:已应用的不能再撤销(写明原因),待应用的作废;同一次升级再跑不重复", async () => {
+    const { threadId } = await fresh();
+    script = calling([setLine("l1", "雾大了。")]);
+    await turn(threadId, "改第一句");
+    const appliedCard = await pendingOf(threadId);
+    await apply(appliedCard.id);
+    script = calling([setLine("l2", "船回不来了。")]);
+    await turn(threadId, "改第二句");
+    const pendingCard = await pendingOf(threadId);
+
+    const upgrade = { id: "test-upgrade", reason: "分镜结构升级了,这批修改不能再撤销" };
+    const run = (write: boolean) => db.$client.begin((tx) => lockAssistantChangesets(tx as unknown as MigrationTx, { write }, upgrade));
+    const dry = await run(false);
+    expect(dry.counts["小秘书改动·已应用的不能再撤销"]).toBeGreaterThanOrEqual(1);
+    await run(true);
+    expect((await run(false)).counts["小秘书改动·已应用的不能再撤销"]).toBe(0);
+
+    const cards = (await detail(threadId)).changesets;
+    const locked = cards.find((c) => c.id === appliedCard.id)!;
+    expect(locked).toMatchObject({ status: "applied", undoable: false });
+    expect(locked.items[0]).toMatchObject({ state: "locked", reason: upgrade.reason });
+    expect(cards.find((c) => c.id === pendingCard.id)!.status).toBe("discarded");
+    expect((await undo(appliedCard.id)).statusCode).toBe(409);
+    expect((await apply(pendingCard.id)).statusCode).toBe(409);
+  });
+});

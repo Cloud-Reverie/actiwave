@@ -1,11 +1,17 @@
 import {
   AssistantAdminSettingsSchema,
+  AssistantApplyResultSchema,
+  AssistantChangesetSchema,
   AssistantEventSchema,
   AssistantRunSchema,
   AssistantStatusSchema,
   AssistantThreadDetailSchema,
   AssistantThreadSchema,
+  AssistantUndoResultSchema,
   type AssistantAdminSettings,
+  type AssistantApply,
+  type AssistantApplyResult,
+  type AssistantChangeset,
   type AssistantEvent,
   type AssistantPrefsPatch,
   type AssistantRun,
@@ -14,6 +20,8 @@ import {
   type AssistantStatus,
   type AssistantThread,
   type AssistantThreadDetail,
+  type AssistantUndo,
+  type AssistantUndoResult,
 } from "./contract";
 import {
   localizationGetEndpoint,
@@ -1223,6 +1231,14 @@ export const api = {
     request("GET", `/api/creator/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantRunSchema.parse(d)),
   assistantCancelRun: (id: string): Promise<AssistantRun> =>
     request("POST", `/api/creator/assistant/runs/${encodeURIComponent(id)}/cancel`).then((d) => AssistantRunSchema.parse(d)),
+  /** 应用一批改动:有冲突或被拒绝的项时 applied=false、一项都不写,除非 skipConflicts */
+  assistantApplyChangeset: (id: string, body: AssistantApply = {}): Promise<AssistantApplyResult> =>
+    request("POST", `/api/creator/assistant/changesets/${encodeURIComponent(id)}/apply`, body).then((d) => AssistantApplyResultSchema.parse(d)),
+  assistantDiscardChangeset: (id: string): Promise<AssistantChangeset> =>
+    request("POST", `/api/creator/assistant/changesets/${encodeURIComponent(id)}/discard`).then((d) => AssistantChangesetSchema.parse(d)),
+  /** 撤销一批改动:decisions 给之后被改过的项选还原或保留;还有没决定的项时 done=false */
+  assistantUndoChangeset: (id: string, body: AssistantUndo = {}): Promise<AssistantUndoResult> =>
+    request("POST", `/api/creator/assistant/changesets/${encodeURIComponent(id)}/undo`, body).then((d) => AssistantUndoResultSchema.parse(d)),
   /** 一轮的事件流(SSE):after 是最后收到的序号,断线重连时缺的补发;服务端在 end 之后关流 */
   assistantEvents: async function* (runId: string, after = 0, signal?: AbortSignal): AsyncGenerator<AssistantEvent> {
     const t = config.getToken?.();
