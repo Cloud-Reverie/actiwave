@@ -9,6 +9,7 @@ import { ChangesetService } from "./changesets";
 import { ActionService } from "./actions";
 import { MediaActions } from "./media";
 import { AssistantDrafts } from "./drafts";
+import { AssistantAssets } from "./assets";
 import { AssistantExecutor, LocalAssistantExecutor } from "./executor";
 import { AssistantRunner } from "./runner";
 import { WorkSnapshots } from "./work";
@@ -28,6 +29,7 @@ import { WorkSnapshots } from "./work";
     ActionService,
     MediaActions,
     AssistantDrafts,
+    AssistantAssets,
     WorkSnapshots,
     {
       provide: AssistantExecutor,

@@ -13,7 +13,7 @@ const base: WorkCopy = { project: DEMO_PROJECT, boards: {} };
 const start = (work: WorkCopy = base): EditState => ({ base: work, work, staged: [] });
 let seq = 0;
 const ids = {
-  newContentId: (p: "beat" | "line") => `${p}_t${++seq}`,
+  newContentId: (p: string) => `${p}_t${++seq}`,
   newEntityId: () => `ent_t${++seq}`,
   newId: (p: string) => `${p}_t${++seq}`,
   now: () => "2026-12-19T00:00:00.000Z",

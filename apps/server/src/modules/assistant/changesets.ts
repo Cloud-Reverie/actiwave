@@ -3,7 +3,7 @@
  * - 一个对话最多一批待应用的改动(status pending),由正在跑的那一轮写;这一轮结束后用户在卡片上应用或放弃。
  * - 应用:锁住作品,在最新内容上先把整批试跑一遍(纯函数,不写库)。有冲突或被拒绝的项时一项都不写,卡片标出这些项,
  *   用户可以「跳过这些、应用其余」或让小秘书按最新内容重做。都对得上才写:分镜走分镜操作服务(写之前留恢复点),
- *   作品信息和设定条目直接写;整批在一个事务里,任何一处写不进去就整批回滚。
+ *   作品信息和设定条目直接写;作品的生成默认(第三期)按作品设置页的同一套规则检查后写;整批在一个事务里,任何一处写不进去就整批回滚。
  * - 撤销:逐项倒着做逆操作;之后被改过的项标成「撤销有冲突」,等用户选还原(用应用前的值覆盖现在的)还是保留现在的;
  *   目标已经不在了的项跳过。保留期按后台设置(天数、每部作品最近几批)。
  * - 应用、放弃、撤销和发起一轮用同一把按用户的锁,小秘书还在改的时候不能应用或撤销。
@@ -12,7 +12,7 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { AssistantApplyResult, AssistantChange, AssistantChangeset, AssistantChangeState, AssistantUndoResult } from "@actiwave/api";
+import { readGenDefaults, type AssistantApplyResult, type AssistantChange, type AssistantChangeset, type AssistantChangeState, type AssistantUndoResult } from "@actiwave/api";
 import {
   applyChange,
   changeLine,
@@ -39,7 +39,7 @@ import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { readChapters } from "../projects/chapters";
 import { ProjectsRepository } from "../projects/projects.repository";
-import { assistantL10nRows } from "../projects/projects.service";
+import { assistantL10nRows, ProjectsService } from "../projects/projects.service";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
 
 /** 改动集里存的操作格式;以后改形状时加一,数据结构升级时旧的批次按 lockAssistantChangesets 处理 */
@@ -169,16 +169,21 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
   });
   // 改译文的项:带上语言设置和译文(只按条目名找译文,不需要知道哪些拍放视频)
   const l10n = changes.some((c) => c.res === "l10n") ? await assistantL10nRows(repo, projectId, row) : undefined;
-  return { work: { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}) }, codexRevisions, shotRevisions, storylineVersions };
+  const work: WorkCopy = { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}), genDefaults: readGenDefaults(row.genDefaults) };
+  return { work, codexRevisions, shotRevisions, storylineVersions };
 }
+
+/** 作品的生成默认写入前的检查(作品设置页的同一套规则);撤销时放回原来的值,不查 */
+type GenCheck = (next: NonNullable<WorkCopy["genDefaults"]>) => Promise<NonNullable<WorkCopy["genDefaults"]>>;
 
 /**
  * 把试跑通过的改动写进库(在调用方的事务里)。live 是写之前的内容,next 是这些改动都做完之后的内容。
  * - 分镜:同一镜的操作按先后合成一次,走分镜操作服务(先留恢复点);新建的分镜插一行,撤销新建删这一行。
  * - 剧情图:改到的线先把改之前的图存进历史(标明是小秘书改之前),再整图保存(版本号对得上才写)。
  * - 作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除;译文:按前后对比写改了的行、删掉去掉的行。
+ * - 作品的生成默认:应用时按 checkGen 检查(模型下线了、档没了就整批不写,报出原因);撤销时不传 checkGen,原样放回。
  */
-async function writeChanges(repo: ProjectsRepository, userId: string, projectId: string, live: LiveWork, next: WorkCopy, changes: readonly StagedChange[]): Promise<void> {
+async function writeChanges(repo: ProjectsRepository, userId: string, projectId: string, live: LiveWork, next: WorkCopy, changes: readonly StagedChange[], checkGen?: GenCheck): Promise<void> {
   const changed = () => new ConflictException("写入时作品又被改了,这批改动一项都没有写入,请再试一次");
 
   const rows = new Map<string, "create" | "remove">();
@@ -218,6 +223,12 @@ async function writeChanges(repo: ProjectsRepository, userId: string, projectId:
     if (projectTargets.has("chapter")) fields.chapters = info.chapters ?? null;
     if (projectTargets.has("variable")) fields.variables = info.variables;
     if (!(await repo.update(projectId, fields))) throw changed();
+  }
+
+  if (changes.some((c) => c.res === "gen") && !jsonEqual(live.work.genDefaults ?? {}, next.genDefaults ?? {})) {
+    const gen = next.genDefaults ?? {};
+    const genDefaults = checkGen ? await checkGen(gen) : gen;
+    if (!(await repo.update(projectId, { genDefaults }))) throw changed();
   }
 
   for (const lang of new Set(changes.flatMap((c) => (c.res === "l10n" ? c.ops.map((o) => o.lang) : [])))) {
@@ -264,6 +275,8 @@ function tryAll(work: WorkCopy, changes: readonly StagedChange[]): { work: WorkC
 
 @Injectable()
 export class ChangesetService {
+  constructor(private readonly projects: ProjectsService) {}
+
   async settings(): Promise<AssistantSettings> {
     const [row] = await db.select().from(cAssistantControl).where(eq(cAssistantControl.id, "global"));
     return readSettings(row?.settings).settings;
@@ -448,7 +461,7 @@ export class ChangesetService {
           .where(eq(cAssistantChangesets.id, fresh.id)).returning();
         return { applied: false, changeset: this.view(saved!, false) };
       }
-      await writeChanges(repo, user.id, fresh.projectId, live, tried.work, tried.ok);
+      await writeChanges(repo, user.id, fresh.projectId, live, tried.work, tried.ok, (gen) => this.projects.checkedGenDefaults(gen));
       const items = Object.fromEntries([...tried.marks].map(([k, m]) => [k, m.state === "applied" ? m : { ...m, state: "skipped" as const }]));
       const { marks: _marks, ...rest } = diff;
       const [saved] = await repo.conn.update(cAssistantChangesets)

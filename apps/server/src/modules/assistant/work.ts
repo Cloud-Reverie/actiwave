@@ -1,7 +1,7 @@
 /**
  * 小秘书看到的作品(ADR-086),从草稿的剧本内容(ScriptService.draftSource,和导出剧本同一份数据)组装:
  * - project:dsl 的 Project(实体按 id 引用),读类工具在它上面检索、校验;boards:各分镜的画布板;
- *   l10n:加了别的语言的作品带上语言设置和各语言的文字译文(ADR-088)。
+ *   l10n:加了别的语言的作品带上语言设置和各语言的文字译文(ADR-088);genDefaults:作品的生成默认(第三期,ADR-089)。
  *   两者合起来是改动集的快照(ADR-087),工作副本 = 快照 + 这个对话里还没处理的暂存改动;
  * - script:放进对话第一条消息的剧本文件(exportScript,实体写名称,ADR-059 为 AI 代理设计的形状),
  *   去掉画布板、译文、主题、排布这些模型用不上又占篇幅的部分。
@@ -9,6 +9,7 @@
  */
 import { Injectable } from "@nestjs/common";
 import { exportScript, type Project } from "@actiwave/dsl";
+import { readGenDefaults } from "@actiwave/api";
 import type { WorkCopy } from "@actiwave/assistant";
 import { ProjectsRepository } from "../projects/projects.repository";
 import { ProjectsService } from "../projects/projects.service";
@@ -59,6 +60,6 @@ export class WorkSnapshots {
       shots: source.shots,
     });
     const { format: _format, schemaVersion: _version, ...script } = file;
-    return { project, boards: source.shotBoards, ...(l10n ? { l10n } : {}), script };
+    return { project, boards: source.shotBoards, ...(l10n ? { l10n } : {}), genDefaults: readGenDefaults(row?.genDefaults), script };
   }
 }

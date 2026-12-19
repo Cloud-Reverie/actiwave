@@ -14,6 +14,7 @@ import { ENDING_TONE_VALUES, ENTITY_FACT_FIELDS, MAX_ECHOES, projectWarnings, va
 import { cloneJson, deleteOp, insertOp, moveOp, projectItemAfter, readProjectField, removeBeatOps, setOp, type ShotOp, type ProjectOp, type ProjectTarget } from "@actiwave/canvas-model";
 import { changeIdAllocator, projectInfoOf, shotDocOf, speakerUses, stageChanges, type ChangeDraft, type StagedChange, type WorkCopy } from "./changeset";
 import { CODEX_TYPES, readCodexField, type CodexOp } from "./codex-ops";
+import { GenDefaultsInput, genDefaultsOps } from "./gen";
 import { changeLine, describeChanges } from "./describe";
 import {
   BeatRef,
@@ -534,6 +535,7 @@ export const WorkEditMetaInput = z.object({
     variable: z.string().min(1).max(100).describe("变量名;人物变量写成「人物名.变量名」"),
     description: z.string().max(500).describe("变量说明(整段替换);空字符串表示去掉。说明常以变量的中文名开头(如「人心所向(全局):」),作者靠它认变量,改写时保留这个名字,除非用户要改名"),
   }).strict()).max(50).optional().describe("改变量的说明(不能改类型和初始值)"),
+  genDefaults: GenDefaultsInput.optional().describe("作品的生成默认(第三期):默认视频模型、默认分辨率、写提示词的模型;只给要改的项。「全片换成某个模型」改这里"),
 }).strict();
 
 export const workEditMetaSpec: ToolSpec<z.infer<typeof WorkEditMetaInput>> = {
@@ -541,7 +543,8 @@ export const workEditMetaSpec: ToolSpec<z.infer<typeof WorkEditMetaInput>> = {
   label: "改作品信息",
   tier: "stage",
   description:
-    "改作品信息:标题、简介、世界设定、画风描述,章节名和题记,变量说明;加删章节(addChapters、removeChapters),加删变量(addVariables、removeVariables)。只给要改的项。" +
+    "改作品信息:标题、简介、世界设定、画风描述,章节名和题记,变量说明;加删章节(addChapters、removeChapters),加删变量(addVariables、removeVariables);" +
+    "作品的生成默认(genDefaults:默认视频模型、默认分辨率、写提示词的模型,能选的模型用 shot_get 带 board 时看)。只给要改的项。" +
     "修改只进暂存区,这一轮结束后用户确认才写进作品。不能改发布、可见性这类设置。",
   input: WorkEditMetaInput,
 };
@@ -614,7 +617,13 @@ function workEditMetaPlan(input: z.infer<typeof WorkEditMetaInput>, ctx: EditCon
     const key = decl.entity ? `${decl.entity}.${decl.key}` : decl.key;
     b.push({ res: "project", ops: [{ op: "delete", list: "variables", old: cloneJson(decl) as unknown as Record<string, unknown>, after: projectItemAfter(info(), "variables", key) }] });
   }
-  return { drafts: b.drafts };
+  let note: string | undefined;
+  if (input.genDefaults) {
+    const gen = genDefaultsOps(b.work, input.genDefaults);
+    if (gen.ops.length) b.push({ res: "gen", ops: gen.ops });
+    if (gen.notes.length) note = gen.notes.join(";");
+  }
+  return { drafts: b.drafts, ...(note ? { note } : {}) };
 }
 
 // ---------- text_replace ----------

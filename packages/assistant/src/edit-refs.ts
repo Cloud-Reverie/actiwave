@@ -12,12 +12,14 @@ import type { WorkCopy } from "./changeset";
 /** 处理函数的上下文:工作副本和 id 生成(测试里换成固定的) */
 export interface EditContext {
   work: WorkCopy;
-  newContentId?: (prefix: "beat" | "line") => string;
+  newContentId?: (prefix: "beat" | "line" | "node") => string;
   newEntityId?: () => string;
   /** 分镜、剧情图节点、章节、选择卡、选项的 id(EntityId 的写法) */
   newId?: (prefix: "shot" | "n" | "ch" | "choice" | "opt") => string;
   /** 现在的时间(视频提示词记下写入时间) */
   now?: () => string;
+  /** 本作品能接到画布板上的图片素材 id(第三期,服务端在调用改画布板的工具前按这次要接的素材查好) */
+  usableImages?: ReadonlySet<string>;
 }
 
 export function randomId(prefix: string): string {
@@ -28,7 +30,7 @@ export function randomId(prefix: string): string {
 
 export function idsOf(ctx: EditContext) {
   return {
-    content: (prefix: "beat" | "line") => (ctx.newContentId ?? newContentId)(prefix),
+    content: (prefix: "beat" | "line" | "node") => (ctx.newContentId ?? newContentId)(prefix),
     id: (prefix: "shot" | "n" | "ch" | "choice" | "opt") => (ctx.newId ?? randomId)(prefix),
     now: () => (ctx.now ?? (() => new Date().toISOString()))(),
   };

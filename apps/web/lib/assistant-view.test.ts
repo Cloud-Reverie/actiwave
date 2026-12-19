@@ -408,4 +408,14 @@ describe("第三期:生成卡(ADR-089)", () => {
     expect(mediaResultText(state({ total: 0, progress: null, spentMpt: 0 }), "video", pts)).toBe("按你选的,这次没有要生成的拍(都跳过了),没扣点数。");
     expect(mediaResultText(state({ status: "running", total: null, progress: null }), "video", pts)).toBe("正在受理…");
   });
+  it("进度那一行:生成卡算确认卡,没出卡的算读;改画布板算改", () => {
+    const row = (callId: string, name: string, label: string, action: MediaProposal | null) =>
+      ({ callId, name, label, done: true, isError: false, summary: "好", note: null, action });
+    expect(toolsLine([
+      row("1", "shot_get", "看分镜", null),
+      row("2", "shot_board_edit", "改画布板", null),
+      row("3", "media_generate", "生成图片、视频或配音", card()),
+      row("4", "media_generate", "生成图片、视频或配音", null),
+    ])).toBe("读了 2 次、改了 1 次、出了 1 张确认卡:看分镜、改画布板、生成图片、视频或配音");
+  });
 });
