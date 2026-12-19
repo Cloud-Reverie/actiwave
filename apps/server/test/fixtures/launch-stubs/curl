@@ -27,7 +27,7 @@ case "$url" in
       [[ -e "$S/fail/server-unhealthy" ]] && exit 22
       if opened; then
         # 新版本的服务轮询看到开放标记
-        for svc in agent builder; do
+        for svc in agent builder assistant; do
           w=$(running "$svc") && [[ "$w" == *new* ]] && db "update service_heartbeats set state = 'open', seen_at = clock_timestamp() where app = '$svc'" >/dev/null
         done
         emit '{"ok":true,"service":"actiwave-server","opened":true}'

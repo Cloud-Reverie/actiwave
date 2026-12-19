@@ -23,7 +23,9 @@ DB_NAME="${ACTIWAVE_DB_NAME:-actiwave}"
 MAINT_DB="${ACTIWAVE_MAINT_DB:-postgres}"
 DB_USER="actiwave"
 DOMAIN="actiwave.ai"
-APP_SERVICES=(server web agent builder)
+APP_SERVICES=(server web agent builder)       # 各有一个镜像:镜像标签、回滚标签、核对正在运行的镜像都按它
+# 用别的服务镜像的常驻服务:assistant 用 server 的镜像(ADR-090)。早于它的版本的编排文件里没有,按编排文件判断有没有
+EXTRA_SERVICES=(assistant)
 MIGRATION_CONTAINER="actiwave-content-migration"
 
 # 等待上限(秒),首次上线演练时按实测调
@@ -141,6 +143,19 @@ service_container() {
   docker ps "$flag" --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
     --filter "label=com.docker.compose.service=$svc" --filter "label=com.docker.compose.oneoff=False" | head -n 1
 }
+
+# 某一份源码的编排文件里有的常驻服务,一行一个:四个各有镜像的服务一直都有;EXTRA_SERVICES 看 services 下有没有写它
+run_services_of() {
+  local dir=$1 svc
+  printf '%s\n' "${APP_SERVICES[@]}"
+  for svc in "${EXTRA_SERVICES[@]}"; do
+    grep -qE "^  $svc:[[:space:]]*$" "$dir/docker/docker-compose.prod.yml" 2>/dev/null && printf '%s\n' "$svc"
+  done
+  return 0
+}
+
+# 等内容迁移开放、写心跳的服务(切换时按 app = instance = 服务名确认):agent、导出服务,编排文件里有的话还有小秘书
+worker_services_of() { run_services_of "$1" | grep -vxE 'server|web'; }
 
 image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
 default_image_ref() { printf 'actiwave-prod-%s:latest\n' "$1"; }

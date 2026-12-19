@@ -44,10 +44,12 @@ interface World {
 const worlds: Array<() => Promise<void>> = [];
 afterEach(async () => { while (worlds.length) await worlds.pop()!(); });
 
-async function tree(dir: string, flavor: 'old' | 'new') {
+/** 编排文件只写脚本看的部分:项目名和 services 下的服务名(小秘书 worker 在 ADR-090 之后才有) */
+async function tree(dir: string, flavor: 'old' | 'new', assistant = flavor === 'new') {
   await mkdir(join(dir, 'docker'), { recursive: true });
   await mkdir(join(dir, 'apps/toolbox'), { recursive: true });
-  await writeFile(join(dir, 'docker/docker-compose.prod.yml'), `name: actiwave-prod # ${flavor}\n`);
+  const services = ['server', 'web', 'agent', 'builder', ...(assistant ? ['assistant'] : []), 'toolbox'];
+  await writeFile(join(dir, 'docker/docker-compose.prod.yml'), `name: actiwave-prod # ${flavor}\nservices:\n${services.map((x) => `  ${x}:\n    init: true\n`).join('')}`);
   await writeFile(join(dir, 'apps/toolbox/VERSION'), '1\n');
   await writeFile(join(dir, 'VERSION_MARK'), flavor);
   await mkdir(join(dir, 'scripts'), { recursive: true });
@@ -59,7 +61,8 @@ async function tree(dir: string, flavor: 'old' | 'new') {
   }
 }
 
-async function makeWorld(): Promise<World> {
+/** oldHasAssistant:上线前那一版已经有小秘书 worker(ADR-090 之后的上线) */
+async function makeWorld(opts: { oldHasAssistant?: boolean } = {}): Promise<World> {
   const adminUrl = testAdminUrl(process.env.TEST_DATABASE_ADMIN_URL);
   const admin = postgres(adminUrl.toString(), { max: 1, onnotice: () => {} });
   const db = `lt_${randomBytes(6).toString('hex')}`;
@@ -74,12 +77,12 @@ async function makeWorld(): Promise<World> {
   const root = await mkdtemp(join(tmpdir(), 'aw-launch-'));
   const opt = join(root, 'opt'), incoming = join(root, 'incoming'), state = join(root, 'state');
   await mkdir(join(state, 'containers'), { recursive: true });
-  await tree(join(opt, 'src'), 'old');
+  await tree(join(opt, 'src'), 'old', opts.oldHasAssistant);
   await writeFile(join(opt, '.env'), '');
   await writeFile(join(opt, 'launch-switch.lock'), '');
   await mkdir(join(opt, 'launches')); // 安装脚本建好的空目录
   const running = join(opt, 'running', `20261201T000000Z-${OLD.slice(0, 7)}`);
-  await tree(join(running, 'src'), 'old');
+  await tree(join(running, 'src'), 'old', opts.oldHasAssistant);
   await writeFile(join(running, 'COMMIT'), `${OLD}\n`);
   await writeFile(join(opt, 'running/current'), `${running}\n`);
   const lines: string[] = ['actiwave-toolbox:v1 sha256:toolbox', 'actiwave-toolbox:current sha256:toolbox'];
@@ -87,6 +90,7 @@ async function makeWorld(): Promise<World> {
   await writeFile(join(state, 'images'), `${lines.join('\n')}\n`);
   for (const s of SERVICES) await writeFile(join(state, 'containers', s), `c-old-${s} sha256:old-${s} true\n`);
   await writeFile(join(state, 'containers/toolbox'), 'c-toolbox sha256:toolbox true\n');
+  if (opts.oldHasAssistant) await writeFile(join(state, 'containers/assistant'), 'c-old-assistant sha256:old-server true\n');
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -130,7 +134,7 @@ async function makeWorld(): Promise<World> {
     },
     async setLoad(commit, flavor) {
       await rm(incoming, { recursive: true, force: true });
-      await tree(join(incoming, 'src'), 'new');
+      await tree(join(incoming, 'src'), 'new', !flavor.startsWith('old'));
       await writeFile(join(incoming, 'src/VERSION_MARK'), flavor);
       execFileSync('bash', ['-c', `echo images | gzip > ${join(incoming, 'images.tar.gz')}`]);
       const lines = SERVICES.flatMap((s) => [`actiwave-prod-${s}:latest sha256:${flavor}-${s}`, `actiwave-prod-${s}:${commit.slice(0, 7)} sha256:${flavor}-${s}`]);
@@ -180,6 +184,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(rec.fields.previous_commit).toBe(OLD);
     const containers = await w.containers();
     for (const s of SERVICES) expect(containers[s]).toEqual({ image: `sha256:new-${s}`, running: true });
+    expect(containers.assistant).toEqual({ image: 'sha256:new-server', running: true });
     expect(containers.toolbox).toEqual({ image: 'sha256:toolbox', running: true });
     const images = await w.images();
     for (const s of SERVICES) {
@@ -190,25 +195,25 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect((await readFile(join(pointer, 'COMMIT'), 'utf8')).trim()).toBe(NEW);
     expect((await readFile(join(w.opt, 'RELEASE_COMMIT'), 'utf8')).trim()).toBe(NEW);
     expect(await readFile(join(rec.dir, 'previous/src/VERSION_MARK'), 'utf8')).toBe('old');
-    // 先停 server、再停 agent 和导出服务,迁移之后才启动新服务
+    // 先停 server 和小秘书 worker、再停 agent 和导出服务,迁移之后才启动新服务
     const compose = (await readFile(join(w.state, 'compose.log'), 'utf8')).trim().split('\n');
     const at = (re: RegExp) => compose.findIndex((l) => re.test(l));
-    expect(at(/^compose stop .* server$/)).toBeGreaterThan(-1);
+    expect(at(/^compose stop .* server assistant$/)).toBeGreaterThan(-1);
     const lastWait = compose.map((l, i) => (/wait-in-flight/.test(l) ? i : -1)).filter((i) => i >= 0).at(-1)!;
-    expect(at(/^compose stop .* server$/)).toBeLessThan(lastWait);
+    expect(at(/^compose stop .* server assistant$/)).toBeLessThan(lastWait);
     expect(lastWait).toBeLessThan(at(/^compose stop .* agent builder$/));
     expect(at(/^compose stop .* agent builder$/)).toBeLessThan(at(/content-migrate\.mjs run$/));
     expect(at(/content-migrate\.mjs run$/)).toBeLessThan(at(/^compose up .* server web$/));
-    expect(at(/^compose up .* server web$/)).toBeLessThan(at(/^compose up .* agent builder$/));
-    expect(at(/^compose up .* agent builder$/)).toBeLessThan(at(/content-migrate\.mjs open$/));
+    expect(at(/^compose up .* server web$/)).toBeLessThan(at(/^compose up .* agent builder assistant$/));
+    expect(at(/^compose up .* agent builder assistant$/)).toBeLessThan(at(/content-migrate\.mjs open$/));
     // 停服之后的 compose 都从这次上线的副本执行
-    const afterStop = compose.slice(at(/^compose stop .* server$/));
+    const afterStop = compose.slice(at(/^compose stop .* server assistant$/));
     expect(afterStop.every((l) => l.includes(join(rec.dir, 'src')))).toBe(true);
 
     const status = w.run(DEPLOY, ['status']);
     expect(status.status).toBe(0);
     expect(status.out).toContain(`用的是上线记录 ${rec.fields.name}`);
-    expect(status.out).toContain('已开放,三个服务都在接活');
+    expect(status.out).toContain('已开放,四个服务都在接活');
     expect(status.out).not.toContain(w.dbUrl);
 
     const rollback = w.run(LAUNCH, ['rollback'], 'rollback\n');
@@ -221,6 +226,8 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(await gate(w)).toEqual([]);
     expect(await shotsColumn(w)).toBe('doc');
     for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:old-${s}`, running: true });
+    // 上线前那一版没有小秘书 worker:回滚时停掉,不再起来
+    expect((await w.containers()).assistant).toEqual({ image: 'sha256:new-server', running: false });
     expect(await mark(w)).toBe('old');
     expect((await readFile(join(w.opt, 'running/current'), 'utf8')).trim()).toBe(join(after.dir, 'previous'));
 
@@ -229,8 +236,8 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(cleanup.out).toContain('「正在运行的这一版」指向上线记录里面');
   }, 180_000);
 
-  it('迁移任务没通过:旧服务原样回来,库没动,留底库删掉,镜像标签和源码目录换回上线前', async () => {
-    const w = await makeWorld();
+  it.each([false, true])('迁移任务没通过:旧服务原样回来,库没动,留底库删掉,镜像标签和源码目录换回上线前(上线前已有小秘书 worker:%s)', async (oldHasAssistant) => {
+    const w = await makeWorld({ oldHasAssistant });
     await w.setLoad(NEW, 'new');
     await mkdir(join(w.state, 'fail'), { recursive: true });
     await writeFile(join(w.state, 'fail/run-run'), '');
@@ -247,6 +254,16 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     for (const s of SERVICES) {
       expect(images[`actiwave-prod-${s}:latest`]).toBe(`sha256:old-${s}`);
       expect((await w.containers())[s]).toEqual({ image: `sha256:old-${s}`, running: true });
+    }
+    // 小秘书 worker 和 server 一起停;上线前那一版有它才按那一版起回来
+    const compose = (await readFile(join(w.state, 'compose.log'), 'utf8')).trim().split('\n');
+    expect(compose.some((l) => /^compose stop .* server assistant$/.test(l))).toBe(true);
+    if (oldHasAssistant) {
+      expect((await w.containers()).assistant).toEqual({ image: 'sha256:old-server', running: true });
+      expect(compose.some((l) => /^compose up .*previous\/src -d --no-build --no-deps server web agent builder assistant$/.test(l))).toBe(true);
+    } else {
+      expect((await w.containers()).assistant).toBeUndefined();
+      expect(compose.some((l) => /^compose up .*previous\/src -d --no-build --no-deps server web agent builder$/.test(l))).toBe(true);
     }
     expect(await mark(w)).toBe('old');
   }, 180_000);
@@ -355,6 +372,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
         expect(recover.status).toBe(0);
         expect(await gate(w)).toEqual([{ id: '2026-12-billing-layers', opened: true }, { id: '2026-12-storyboard-rework', opened: true }]);
         for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:new-${s}`, running: true });
+        expect((await w.containers()).assistant).toEqual({ image: 'sha256:new-server', running: true });
         expect(rec.phase).toBe('done');
       }
       await worlds.pop()!();
@@ -372,6 +390,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(r.out).toContain('源站 80 OK(deep)');
     expect(r.status).toBe(0);
     for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:old2-${s}`, running: true });
+    expect((await w.containers()).assistant).toBeUndefined();
     const pointer = (await readFile(join(w.opt, 'running/current'), 'utf8')).trim();
     expect((await readFile(join(pointer, 'COMMIT'), 'utf8')).trim()).toBe(MID);
     expect(existsSync(join(pointer, 'src/docker/docker-compose.prod.yml'))).toBe(true);
@@ -405,6 +424,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     const pointer = (await readFile(join(w.opt, 'running/current'), 'utf8')).trim();
     expect((await readFile(join(pointer, 'COMMIT'), 'utf8')).trim()).toBe(NEXT);
     for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:new2-${s}`, running: true });
+    expect((await w.containers()).assistant).toEqual({ image: 'sha256:new2-server', running: true });
 
     expect(w.run(LAUNCH, ['cleanup'], 'no\n').status).toBe(1);
     expect(await w.dbExists(rec.fields.keep_db!)).toBe(true);

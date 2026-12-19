@@ -23,10 +23,10 @@ restore_previous_tags_and_src() {
   return $ok
 }
 
-# 停掉四个应用服务(按编排标签找容器,不依赖哪一份编排文件);工具箱和数据库不动
+# 停掉应用服务(四个各有镜像的,加上小秘书 worker;按编排标签找容器,不依赖哪一份编排文件);工具箱和数据库不动
 stop_app_services() {
   local svc ids=()
-  for svc in "${APP_SERVICES[@]}"; do
+  for svc in "${APP_SERVICES[@]}" "${EXTRA_SERVICES[@]}"; do
     local cid; cid=$(service_container "$svc" running)
     [[ -n "$cid" ]] && ids+=("$cid")
   done
@@ -54,9 +54,11 @@ probe_server() {
   return 1
 }
 
-# 用上线前那一版的镜像、编排文件和源码目录启动旧服务
+# 用上线前那一版的镜像、编排文件和源码目录启动旧服务(那一版的编排文件里有哪些就起哪些)
 start_previous_services() {
-  compose_in "$(prev_dir)" up -d --no-build --no-deps "${APP_SERVICES[@]}" || return 1
+  local svcs
+  mapfile -t svcs < <(run_services_of "$(prev_dir)")
+  compose_in "$(prev_dir)" up -d --no-build --no-deps "${svcs[@]}" || return 1
   if probe_server "$LIMIT_SERVER"; then say "   旧版本的 server 已通过健康检查"; else warn "   旧版本的 server 在 ${LIMIT_SERVER} 秒内没有通过健康检查,请用状态命令再看"; return 1; fi
 }
 
@@ -118,10 +120,10 @@ check_nginx() {
   say "   nginx → server、nginx → 网页服务都通"
 }
 
-# agent 和导出服务:容器在运行、没有重启过、心跳是 since 之后写的并且状态是 want
+# agent、导出服务和小秘书 worker(这次上线的编排文件里有的):容器在运行、没有重启过、心跳是 since 之后写的并且状态是 want
 workers_confirmed() {
   local since=$1 want=$2 svc cid st row
-  for svc in agent builder; do
+  for svc in $(worker_services_of "$(copy_dir)"); do
     cid=$(service_container "$svc" running)
     [[ -n "$cid" ]] || return 1
     st=$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$cid" 2>/dev/null) || return 1
@@ -151,10 +153,12 @@ confirm_and_open() {
   step "本机探 server 的深度健康检查(每 ${POLL_SEC} 秒,上限 ${LIMIT_SERVER} 秒)"
   probe_server "$LIMIT_SERVER" || { warn "   新版本的 server 在上限内没有通过"; return 10; }
   say "   server 通过"
-  step "启动 agent 和导出服务并确认(在运行、没重启、这次启动之后的心跳、状态「等待开放」)"
-  compose_in "$(copy_dir)" up -d --no-build --no-deps agent builder || { warn "   agent / 导出服务没启动起来"; return 10; }
-  wait_workers "$since" waiting "$LIMIT_WORKERS" || { warn "   agent / 导出服务在上限内没确认下来"; return 10; }
-  say "   agent、导出服务都在等待开放"
+  step "启动 agent、导出服务和小秘书 worker 并确认(在运行、没重启、这次启动之后的心跳、状态「等待开放」)"
+  local workers
+  mapfile -t workers < <(worker_services_of "$(copy_dir)")
+  compose_in "$(copy_dir)" up -d --no-build --no-deps "${workers[@]}" || { warn "   ${workers[*]} 没启动起来"; return 10; }
+  wait_workers "$since" waiting "$LIMIT_WORKERS" || { warn "   ${workers[*]} 在上限内没确认下来"; return 10; }
+  say "   ${workers[*]} 都在等待开放"
   step "从 nginx 这一头验两段"
   check_nginx || return 10
   [[ -n "${REC:-}" ]] && set_phase "$REC" opening
@@ -169,12 +173,12 @@ confirm_and_open() {
   return 0
 }
 
-# 开放之后:等三个服务都报已开放,再经过 nginx 读一个真实的接口
+# 开放之后:等 server 和各个 worker 都报已开放,再经过 nginx 读一个真实的接口
 verify_opened() {
   local since=$1 deadline ok=0
-  step "等三个服务都报「已开放」(上限 ${LIMIT_OPENED} 秒)"
+  step "等 server、agent、导出服务、小秘书 worker 都报「已开放」(上限 ${LIMIT_OPENED} 秒)"
   probe_server "$LIMIT_OPENED" opened || { warn "   server 没报已开放"; ok=1; }
-  wait_workers "$since" open "$LIMIT_OPENED" || { warn "   agent / 导出服务没报已开放"; ok=1; }
+  wait_workers "$since" open "$LIMIT_OPENED" || { warn "   $(worker_services_of "$(copy_dir)" | tr '\n' ' ')里有没报已开放的"; ok=1; }
   (( ok == 0 )) || return 1
   step "经过 nginx 读一个真实的接口"
   deadline=$((SECONDS + 15))
@@ -182,7 +186,7 @@ verify_opened() {
     (( SECONDS < deadline )) || { warn "   /api/works 读不通"; return 1; }
     sleep "$POLL_SEC"
   done
-  say "   已开放,三个服务都在接活"
+  say "   已开放,四个服务都在接活"
 }
 
 # 上线成功收场:删掉指向上线前镜像的回滚标签(按镜像 id 打的上线专用标签留着),存「正在运行的这一版」

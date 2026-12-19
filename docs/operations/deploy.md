@@ -6,7 +6,8 @@
 
 - 一台 Linux VPS（Rocky Linux 9），Cloudflare 代理域名 actiwave.ai。
 - 宿主 nginx 监听 80/443（Let's Encrypt 证书由 acme.sh DNS-01 签发，路径 `/etc/nginx/ssl/actiwave.ai/`），配置源文件 `scripts/nginx-actiwave.conf`，由部署脚本安装，勿在服务器上手改。
-- docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`builder`、`web` 五个容器；server/web 只绑 127.0.0.1。
+- docker compose（`docker/docker-compose.prod.yml`，项目名 `actiwave-prod`）运行 `postgres`、`server`、`agent`、`builder`、`assistant`、`web` 六个容器（另有 profile 里的工具箱 `toolbox`）；server/web 只绑 127.0.0.1。
+- `assistant` 是 AI 小秘书的 worker（ADR-090）：和 server 同一个镜像（`actiwave-prod-server:latest`），入口换成 `node dist/worker.js`，不多传镜像，装在服务器上的两条部署命令也不用为它重装。停机时正在跑的对话轮次在当前这一步结束后回到队列，新版本起来接着跑；40 秒内没走到一步结束的打断，用户可以接着跑。
 - 服务器目录：`/opt/actiwave/src`（同步的源码）、`/opt/actiwave/.env`（生产环境变量）、`/opt/actiwave/backups`（备份目录）。
 - 导出构建 `builder` 在 compose 中以本地模式运行（ADR-048），镜像内置当前版本的通用壳与 rcodesign。
 
@@ -16,7 +17,7 @@
 | --- | --- |
 | `PGPASSWORD` | Postgres 密码 |
 | `JWT_SECRET` | JWT 签名密钥；更换会让所有登录失效 |
-| `APP_SECRET` | 渠道密钥加解密根钥，server 与 agent 必须一致；更换前需重新加密已存渠道密钥 |
+| `APP_SECRET` | 渠道密钥加解密根钥，server、agent、assistant 必须一致（compose 里三个服务读同一个值）；更换前需重新加密已存渠道密钥 |
 | `BUILDER_TOKEN` | 构建机鉴权令牌 |
 | `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` | 首次 seed 管理员；之后修改不影响已存在账号 |
 | `JWT_EXPIRES_IN` | 令牌有效期，默认 7d |
@@ -107,7 +108,7 @@ Rocky / RHEL 系（坑见 P-22）：
 
 - `/usr/local/sbin/actiwave-deploy-images`：Deploy 调用（部署账号经 sudo）。`actiwave-deploy-images status` 只查状态，不拿锁，部署进行中也能查。
 - `/usr/local/sbin/actiwave-launch`：root 所有，只有 root 能执行，不在部署账号的 sudo 里。人登录服务器后用：
-  - `actiwave-launch status`：查状态。看到「已开放,三个服务都在接活」才算上线完成。
+  - `actiwave-launch status`：查状态。看到「已开放,四个服务都在接活」（server、agent、导出服务、小秘书 worker）才算上线完成。
   - `actiwave-launch recover [--confirm-and-open]`：切换被强行杀掉、服务器或 Docker 中途重启、自动换回自己失败之后用。按库里的完成记录处理：没有记录 → 启动上线前的版本、删留底库；有记录没开放 → 默认换回留底库和上线前的版本，`--confirm-and-open` 要人明确选，启动新服务、确认后开放；已开放 → 只报状态。
   - `actiwave-launch rollback`：上线开放之后发现转换有错时整体回退（要输入 `rollback` 确认）。整个库回到停服那一刻，上线后新注册的账号、新发布的作品、玩家存档、生成记录和额度扣减都留在被换下的库里，不会自动合并回来；已经付给渠道的钱和已经生成的文件不会回去。只是个别分镜转错时，优先在新版本上修数据。回滚之后修好的版本重新 Deploy，会把切换完整再走一遍。
   - `actiwave-launch cleanup`：确认新页面稳定之后清理（要输入 `cleanup` 确认）。删留底库、开放之前换下的库、上线专用镜像标签 `actiwave-prelaunch/*` 和上线记录。回滚换下的库单独列出，默认不删；留下时名字和来历写进 `/opt/actiwave/kept-databases.txt`。有记录没收场、或者回滚之后还没把修好的版本上线成功时，清理不动手。
@@ -181,13 +182,13 @@ drill.sh report; drill.sh status
 3. 确认部署前备份的开关开着（`/opt/actiwave/backup.env` 里 `BACKUP_ENABLED=1`）。上线这次的备份类型是 `launch`，不参加轮换，确认新版本稳定后手动删（`/opt/actiwave/backups/snapshots/` 下 kind 为 launch 的那份）。
 4. 避开每天 03:30 的备份和 04:15 的临时文件清理；看一眼在途的生成（运维手册里的查询，P-87），等它们跑完。脚本也会等（停服之前、停掉 server 之后各等一次，到上限还没完就不停服或把 server 启动回来）。
 5. 在 Actions 里运行 Deploy。照 2026-12-18 的演练，服务器上整次约 65 秒，其中网站不可用 25～27 秒（停服之前约 35 秒服务照常）。
-6. 作业结束之后，**不管显示成功、失败还是取消**，都登录服务器跑 `actiwave-launch status`，看到「已开放,三个服务都在接活」才算上线完成。
+6. 作业结束之后，**不管显示成功、失败还是取消**，都登录服务器跑 `actiwave-launch status`，看到「已开放,四个服务都在接活」（server、agent、导出服务、小秘书 worker）才算上线完成。
 
 ### 上线时发生什么
 
 停服之前（前台，被打断是安全的，旧服务没停过）：部署前检查 → 同步源码、加载镜像 → 备份 → SQL 迁移（只增不删）→ seed → SQL 迁移记录行数核对（P-42）→ 只读试转 → 等在途生成 → 建上线记录（源码副本、上线前那一版、「切换没有收场」记号）→ 核对「正在运行的这一版」和四个正在运行的镜像 → 给它们打 `actiwave-prelaunch/<服务>:<记录名>` 标签 → 检查库一级授权、磁盘空间。
 
-从停服开始（系统任务）：停 server → 再等在途生成 → 停 agent、导出服务（网页服务和工具箱不停）→ 确认业务库上没有别的连接 → 留底（整库复制成 `actiwave_keep_…`）→ 迁移任务（一个事务）→ 启动新的 server、网页服务并本机探深度健康 → 启动 agent、导出服务并确认它们在等开放 → nginx 到 server、到网页服务两段 → 写开放标记 → 等三个服务都报已开放 → 经 nginx 读 `/api/works` → 删回滚标签、存「正在运行的这一版」。网站不可用的时间从停服到开放，预计一两分钟以内，以演练实测为准。
+从停服开始（系统任务）：停 server 和小秘书 worker（它不停的话还会发起新的模型调用，在途的生成等不完）→ 再等在途生成 → 停 agent、导出服务（网页服务和工具箱不停）→ 确认业务库上没有别的连接 → 留底（整库复制成 `actiwave_keep_…`）→ 迁移任务（一个事务）→ 启动新的 server、网页服务并本机探深度健康 → 启动 agent、导出服务、小秘书 worker 并确认它们在等开放 → nginx 到 server、到网页服务两段 → 写开放标记 → 等四个服务都报已开放 → 经 nginx 读 `/api/works` → 删回滚标签、存「正在运行的这一版」。网站不可用的时间从停服到开放，预计一两分钟以内，以演练实测为准。
 
 出问题时：停服之前停下，什么都没动；迁移提交之前出问题，旧服务原样启动回来、删留底库；迁移提交之后、开放之前出问题，自动换回（一个事务里把转过的库改名成 `actiwave_swapped_…` 留着备查、留底库改回业务库名，再用上线前的镜像和源码启动）；开放之后出问题，脚本不动数据库，由人决定修好重发还是 `actiwave-launch rollback`。
 

@@ -33,8 +33,8 @@ export type ProcMetrics = z.infer<typeof ProcMetricsSchema>;
 
 /** 监控快照里的服务实例(server 自采/web 探活/心跳表,三类来源统一投影) */
 export const MonitoredServiceSchema = z.object({
-  app: z.enum(["server", "web", "agent", "builder"]),
-  /** 实例名(server/web=部署标识;agent/builder=上报的 hostname) */
+  app: z.enum(["server", "web", "agent", "builder", "assistant"]),
+  /** 实例名(server/web=部署标识;agent/builder/assistant=上报的 hostname) */
   instance: z.string(),
   status: z.enum(["online", "offline"]),
   lastSeenAt: z.string().nullable(),
