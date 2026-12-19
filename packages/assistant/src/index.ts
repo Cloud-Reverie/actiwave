@@ -19,6 +19,7 @@ export * from "./structure-tools";
 export * from "./l10n";
 export * from "./l10n-tools";
 export * from "./actions";
+export * from "./media";
 export * from "./draft-tools";
 export * from "./memo";
 export * from "./direct";

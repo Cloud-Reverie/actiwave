@@ -17,7 +17,7 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  applyMemo, askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
@@ -122,7 +122,7 @@ export class AssistantRunner {
         const applied = prefs?.mode === "direct" ? await this.changesets.autoApply(run.userId, run.threadId, run.id) : null;
         if (applied) ctx.emit({ type: "changeset", changeset: applied });
       }
-      const action = record ? actionStateOf(row!) : null;
+      const action = record ? await this.actions.stateOf(row!) : null;
       if (action) ctx.emit({ type: "action", action });
       ctx.emit({ type: "status", status });
       ctx.emit({ type: "end", run: runView(row!) });
@@ -322,6 +322,31 @@ export class AssistantRunner {
         return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
       },
     };
+    const media: KernelTool = {
+      name: mediaGenerateSpec.name,
+      label: mediaGenerateSpec.label,
+      description: mediaGenerateSpec.description,
+      parameters: toJsonSchema(mediaGenerateSpec.input),
+      sequential: true,
+      execute: async (args) => {
+        let out: ToolOutput;
+        let card = false;
+        try {
+          const input = parseInput(mediaGenerateSpec, args);
+          const staged = new Set(box.state.staged.flatMap((c) => (c.res === "shot" || c.res === "newshot" ? [c.shot] : [])));
+          const r = await this.actions.proposeMedia({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.project, input, staged);
+          out = r.output;
+          card = r.card;
+        } catch (err) {
+          out = toolError(message(err, "生成"));
+        }
+        track(mediaGenerateSpec.name, args, out);
+        if (!card) return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
+        // 出了确认卡:这一轮到此结束,等用户确认
+        state.endedBy = "confirm";
+        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
+      },
+    };
     const draft: KernelTool = {
       name: skillDraftSpec.name,
       label: skillDraftSpec.label,
@@ -374,7 +399,7 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     };
-    return [...read, ...write, ask, translate, draft, memo];
+    return [...read, ...write, ask, translate, media, draft, memo];
   }
 
   /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */

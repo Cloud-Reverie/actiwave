@@ -1,17 +1,18 @@
 /**
- * 需确认的动作(ADR-088):确认卡的提议(算条数、预估点数、挑额度池)、确认与取消的校验、动作轮的执行、结果的状态更新。
- * 第二期只有批量补翻(l10n_translate)。
+ * 需确认的动作(ADR-088、ADR-089):确认卡的提议(算条数、预估点数、挑额度池)、确认与取消的校验、动作轮的执行、结果的状态更新。
+ * 批量补翻(l10n_translate)在这里;媒体生成(media_generate)的出卡、确认前检查、受理和配音写回在 ./media。
  * - 一张卡就是一条工具结果(details.action);确认或取消都记成一条运行记录(c_assistant_runs.action),取消的那条不执行;
- * - 卡还能确认:没有确认或取消过,之后用户没再说话,也没有同一种动作、同一种语言的新卡;
+ * - 卡还能确认:没有确认或取消过,之后用户没再说话,也没有同一范围(同一种动作、同一种语言或同几镜)的新卡;
  * - 补翻在动作轮里一批一批调翻译技能(来源 assistant、记在这一轮名下),每批存下就推一条进度;停止、出错都不丢已译的;
- * - 动作轮的结果在下一轮开头的状态更新里告诉模型一次。
+ * - 媒体生成在动作轮里受理完就结束,生成在后台继续;
+ * - 动作轮的结果在下一轮开头的状态更新里告诉模型一次(媒体生成:受理后的进度一次,全部结束后的结果再一次)。
  */
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import type { AssistantActionState } from "@actiwave/api";
 import {
-  actionNote, langName, langOrThrow, proposalOf, readActionRecord, toolError, ToolInputError,
-  type ActionProposal, type ActionRecord, type L10nState, type ToolOutput,
+  actionNote, langName, langOrThrow, mediaFinished, proposalOf, proposalScope, readActionRecord, toolError, ToolInputError,
+  type ActionProposal, type ActionRecord, type L10nState, type MediaAnswers, type MediaProposal, type ToolOutput,
 } from "@actiwave/assistant";
 import { quote } from "@actiwave/db/budget";
 import { pickPool } from "@actiwave/db/credits";
@@ -21,6 +22,7 @@ import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService } from "../llm/llm.service";
 import { LocalizationsService } from "../projects/localizations.service";
+import { MediaActions } from "./media";
 
 /** 一批最多重试几次:模型一条都没译成时再试一次,还不行就停(不会一直扣点数) */
 const EMPTY_BATCH_RETRIES = 1;
@@ -45,13 +47,20 @@ function stateOf(status: string): AssistantActionState["status"] {
   }
 }
 
+/** 运行记录 → 确认卡的状态(不查库;媒体生成的进度和实时花费由 ActionService.stateOf 补上) */
 export function actionStateOf(run: CAssistantRunRow): AssistantActionState | null {
   const record = readActionRecord(run.action);
   if (!record) return null;
+  const media = record.kind === "media_generate";
   return {
-    callId: record.callId, kind: record.kind, lang: record.lang,
+    callId: record.callId, kind: record.kind, lang: record.lang ?? null, media: record.media ?? null,
     status: record.decision === "declined" ? "declined" : stateOf(run.status),
-    runId: run.id, total: record.total ?? null, done: record.done ?? 0, remaining: record.remaining ?? null, issues: record.issues ?? 0,
+    runId: run.id,
+    total: media ? (record.assets ? record.assets.length : null) : record.total ?? null,
+    done: media ? 0 : record.done ?? 0,
+    remaining: media ? (record.skipped ?? null) : record.remaining ?? null,
+    issues: record.issues ?? 0,
+    progress: null,
     spentMpt: Number(run.creationMpt), error: run.error,
   };
 }
@@ -61,6 +70,7 @@ export class ActionService {
   constructor(
     private readonly l10n: LocalizationsService,
     private readonly llm: LlmService,
+    readonly media: MediaActions,
   ) {}
 
   // ---------- 提议 ----------
@@ -153,14 +163,24 @@ export class ActionService {
     for (const m of later) {
       if (m.role === "user") throw new ConflictException("这张卡已经过期了(之后又说过话);要做的话让小秘书再提一次");
       const other = m.role === "toolResult" ? proposalOf((m.content as { details?: unknown }).details) : null;
-      if (other && other.kind === proposal.kind && other.lang === proposal.lang) throw new ConflictException("后面又出了一张同样的卡,这张已经过期了");
+      if (other && proposalScope(other) === proposalScope(proposal)) throw new ConflictException("后面又出了一张同样的卡,这张已经过期了");
     }
     return { proposal, row };
   }
 
-  /** 动作轮的记录:确认 / 取消 */
-  recordOf(proposal: ActionProposal, callId: string, decision: ActionRecord["decision"]): ActionRecord {
-    return { kind: proposal.kind, callId, lang: proposal.lang, decision };
+  /** 动作轮的记录:确认 / 取消;媒体生成记下确认时的回答 */
+  recordOf(proposal: ActionProposal, callId: string, decision: ActionRecord["decision"], answers?: MediaAnswers): ActionRecord {
+    if (proposal.kind === "l10n_translate") return { kind: proposal.kind, callId, lang: proposal.lang, decision };
+    return { kind: proposal.kind, callId, media: proposal.media, decision, ...(answers ? { answers } : {}) };
+  }
+
+  /** 一张卡的状态:媒体生成补上生成任务现在的进度和实时花费(还没结算的按预占的算) */
+  async stateOf(run: CAssistantRunRow): Promise<AssistantActionState | null> {
+    const state = actionStateOf(run);
+    const record = readActionRecord(run.action);
+    if (!state || !record || record.kind !== "media_generate" || !record.assets?.length) return state;
+    const [progress, cost] = await Promise.all([this.media.progress(record), this.spent(run.id)]);
+    return { ...state, progress, spentMpt: cost.mpt };
   }
 
   /** 对话里各张卡后来怎样了 */
@@ -168,7 +188,21 @@ export class ActionService {
     const rows = await db.select().from(cAssistantRuns)
       .where(and(eq(cAssistantRuns.threadId, threadId), isNotNull(cAssistantRuns.action)))
       .orderBy(asc(cAssistantRuns.createdAt));
-    return rows.flatMap((r) => actionStateOf(r) ?? []);
+    const out: AssistantActionState[] = [];
+    for (const r of rows) {
+      const state = await this.stateOf(r);
+      if (state) out.push(state);
+    }
+    return out;
+  }
+
+  /** 动作轮要执行的那张卡(媒体生成受理时要卡上的各项) */
+  private async proposalOfRun(run: CAssistantRunRow, callId: string): Promise<ActionProposal | null> {
+    const [row] = await db.select({ content: cAssistantMessages.content }).from(cAssistantMessages).where(and(
+      eq(cAssistantMessages.threadId, run.threadId), eq(cAssistantMessages.role, "toolResult"),
+      sql`${cAssistantMessages.content}->>'toolCallId' = ${callId}`,
+    )).limit(1);
+    return row ? proposalOf((row.content as { details?: unknown }).details) : null;
   }
 
   // ---------- 执行 ----------
@@ -182,14 +216,34 @@ export class ActionService {
     return { mpt: Number(row?.mpt ?? 0), milli: Number(row?.milli ?? 0) };
   }
 
+  /** 执行动作轮:补翻一批批译;媒体生成受理完就返回(生成在后台继续) */
+  async execute(run: CAssistantRunRow, record: ActionRecord, ctx: ActionRunContext): Promise<ActionRecord> {
+    if (record.kind === "media_generate") return this.executeMedia(run, record, ctx);
+    return this.executeTranslate(run, record, ctx);
+  }
+
+  /** 媒体生成:按确认的卡受理,记下受理的任务,推一条进度 */
+  private async executeMedia(run: CAssistantRunRow, record: ActionRecord, ctx: ActionRunContext): Promise<ActionRecord> {
+    const proposal = await this.proposalOfRun(run, record.callId);
+    if (!proposal || proposal.kind !== "media_generate") throw new Error("找不到这张确认卡");
+    const next = await this.media.accept(run, record, proposal);
+    const cost = await this.spent(run.id);
+    const [row] = await db.update(cAssistantRuns).set({ action: next, creationMpt: cost.mpt, costMilli: cost.milli, heartbeatAt: new Date() })
+      .where(eq(cAssistantRuns.id, run.id)).returning();
+    const state = row ? await this.stateOf(row) : null;
+    if (state) ctx.progress(state);
+    return next;
+  }
+
   /**
    * 执行动作轮(补翻):按确认时的计划一批一批译,每批存下就更新运行记录、推一条进度。
    * 停止信号到了就在批与批之间停;一批一条都没译成重试一次还不行就停。出错往外抛(已译的照留),由运行器记失败。
    */
-  async execute(run: CAssistantRunRow, record: ActionRecord, ctx: ActionRunContext): Promise<ActionRecord> {
+  private async executeTranslate(run: CAssistantRunRow, record: ActionRecord, ctx: ActionRunContext): Promise<ActionRecord> {
     const owner = { id: run.userId };
     const projectId = run.projectId!;
-    const plan = await this.l10n.aiPlan(owner, projectId, record.lang);
+    const lang = record.lang ?? "";
+    const plan = await this.l10n.aiPlan(owner, projectId, lang);
     let current: ActionRecord = { ...record, total: plan.count, done: 0, remaining: plan.count, issues: 0 };
     const save = async (patch: Partial<ActionRecord>) => {
       current = { ...current, ...patch };
@@ -204,11 +258,11 @@ export class ActionService {
     let empty = 0;
     for (let i = 0; i < plan.batches.length + EXTRA_BATCHES; i++) {
       if (ctx.signal.aborted) break;
-      const r = await this.l10n.aiTranslate(owner, projectId, record.lang, undefined, { runId: run.id, signal: ctx.signal });
+      const r = await this.l10n.aiTranslate(owner, projectId, lang, undefined, { runId: run.id, signal: ctx.signal });
       await save({ done: (current.done ?? 0) + r.translated, remaining: r.remaining, issues: (current.issues ?? 0) + r.issues.length });
       if (r.phase === "done" || r.remaining === 0) break;
       if (r.translated === 0 && ++empty > EMPTY_BATCH_RETRIES) {
-        log.warn(`小秘书补翻:一批一条都没译成,停下`, { runId: run.id, lang: record.lang });
+        log.warn(`小秘书补翻:一批一条都没译成,停下`, { runId: run.id, lang });
         break;
       }
     }
@@ -223,7 +277,10 @@ export class ActionService {
 
   // ---------- 状态更新 ----------
 
-  /** 发起新一轮之前:各个动作轮后来怎样了,每个只说一次(说过的记 told) */
+  /**
+   * 发起新一轮之前:各个动作轮后来怎样了,每个只说一次(说过的记 told)。
+   * 媒体生成受理之后还在生成时先说一次进度(记 toldAccepted),全部结束后再说一次结果。
+   */
   async statusNotes(threadId: string): Promise<string[]> {
     const rows = await db.select().from(cAssistantRuns)
       .where(and(eq(cAssistantRuns.threadId, threadId), isNotNull(cAssistantRuns.action), sql`${cAssistantRuns.status} not in ('queued', 'running', 'waiting')`))
@@ -232,9 +289,30 @@ export class ActionService {
     for (const row of rows) {
       const record = readActionRecord(row.action);
       if (!record || record.told) continue;
-      notes.push(actionNote({ status: row.status, error: row.error, record, spent: formatPoints(Number(row.creationMpt)) }));
-      await db.update(cAssistantRuns).set({ action: { ...record, told: true } }).where(eq(cAssistantRuns.id, row.id));
+      let spentMpt = Number(row.creationMpt);
+      let progress = undefined;
+      if (record.kind === "media_generate" && record.assets?.length) {
+        progress = (await this.media.progress(record)) ?? undefined;
+        spentMpt = (await this.spent(row.id)).mpt;
+        if (!mediaFinished(progress) && record.toldAccepted) continue;
+      }
+      notes.push(actionNote({ status: row.status, error: row.error, record, spent: formatPoints(spentMpt), ...(progress ? { progress } : {}) }));
+      const told = mediaFinished(progress) ? { told: true } : { toldAccepted: true };
+      // 只改告诉过的标记(配音写回同时在改各句的状态)
+      await db.execute(sql`update c_assistant_runs set action = action || ${JSON.stringify(told)}::jsonb where id = ${row.id}`);
     }
     return notes;
+  }
+
+  // ---------- 媒体生成(ADR-089) ----------
+
+  /** media_generate 的处理函数:见 MediaActions.propose */
+  proposeMedia(...args: Parameters<MediaActions["propose"]>) {
+    return this.media.propose(...args);
+  }
+
+  /** 确认媒体生成卡之前的检查(在发起动作轮的锁外面做:要重算整张卡) */
+  checkMedia(owner: { userId: string; projectId: string; threadId: string }, proposal: MediaProposal, answers: MediaAnswers | undefined, proposedBy: string) {
+    return this.media.checkConfirm(owner, proposal, answers, proposedBy);
   }
 }

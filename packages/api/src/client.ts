@@ -12,6 +12,7 @@ import {
   type AssistantAdminSettings,
   type AssistantApply,
   type AssistantActionState,
+  type AssistantActionConfirm,
   type AssistantApplyResult,
   type AssistantChangeset,
   type AssistantEvent,
@@ -1234,8 +1235,8 @@ export const api = {
   assistantCancelRun: (id: string): Promise<AssistantRun> =>
     request("POST", `/api/creator/assistant/runs/${encodeURIComponent(id)}/cancel`).then((d) => AssistantRunSchema.parse(d)),
   /** 确认一张确认卡:新开一轮去执行,返回这一轮(过程看它的事件流) */
-  assistantConfirmAction: (threadId: string, callId: string): Promise<AssistantRun> =>
-    request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(callId)}/confirm`).then((d) => AssistantRunSchema.parse(d)),
+  assistantConfirmAction: (threadId: string, callId: string, body: AssistantActionConfirm = {}): Promise<AssistantRun> =>
+    request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(callId)}/confirm`, body).then((d) => AssistantRunSchema.parse(d)),
   /** 取消一张确认卡(不执行) */
   assistantDeclineAction: (threadId: string, callId: string): Promise<AssistantActionState> =>
     request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(callId)}/decline`).then((d) => AssistantActionStateSchema.parse(d)),

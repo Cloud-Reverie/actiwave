@@ -4,7 +4,7 @@
  */
 import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, memoSaveSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
+  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
@@ -14,6 +14,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const LABELS = new Map<string, string>([...READ_TOOLS, ...L10N_READ_TOOLS, ...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
 LABELS.set(askUserSpec.name, askUserSpec.label);
 LABELS.set(l10nTranslateSpec.name, l10nTranslateSpec.label);
+LABELS.set(mediaGenerateSpec.name, mediaGenerateSpec.label);
 LABELS.set(skillDraftSpec.name, skillDraftSpec.label);
 LABELS.set(memoSaveSpec.name, memoSaveSpec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
@@ -28,7 +29,7 @@ export function usageOf(raw: unknown): AssistantUsage {
 export function runView(r: CAssistantRunRow): AssistantRun {
   const action = readActionRecord(r.action);
   return {
-    action: action ? { kind: action.kind, callId: action.callId, lang: action.lang } : null,
+    action: action ? { kind: action.kind, callId: action.callId, lang: action.lang ?? null, media: action.media ?? null } : null,
     id: r.id, threadId: r.threadId, status: r.status, stopReason: r.stopReason, error: r.error, steps: r.steps, modelKey: r.modelKey,
     persona: personaOf(r.persona).id, chatMpt: Number(r.chatMpt), creationMpt: Number(r.creationMpt), costMilli: Number(r.costMilli),
     usage: usageOf(r.usage), createdAt: r.createdAt.toISOString(), startedAt: iso(r.startedAt), finishedAt: iso(r.finishedAt),

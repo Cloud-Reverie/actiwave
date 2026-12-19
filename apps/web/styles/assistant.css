@@ -1452,3 +1452,93 @@
   background: var(--wave);
   transition: width 0.4s ease;
 }
+
+/* ---------- 生成卡(ADR-089) ---------- */
+.asst-media-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.asst-media-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.asst-media-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.asst-media-list > li.off {
+  color: var(--ink-faint);
+}
+.asst-media-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.asst-media-text {
+  margin-left: 4px;
+  color: var(--ink-dim);
+}
+.asst-media-why {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.asst-media-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.asst-media-pts {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.asst-media-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--bg-island-2);
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+.asst-media-more {
+  margin: -2px 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.asst-media-ask {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+.asst-media-ask legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.asst-media-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.asst-media-choice input {
+  accent-color: var(--wave);
+}
