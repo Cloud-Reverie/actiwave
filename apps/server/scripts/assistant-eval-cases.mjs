@@ -27,6 +27,8 @@
  * - res 还可以是 project 下的「生成默认」(作品的默认视频模型、分辨率、写提示词的模型),画布板的修改归在 shot;
  * - action 还可以是 { kind: "media_generate", media: "frame" | "video" | "voice" }(生成卡);评测同样不点确认,不会真的生成;
  * - 这几道题要有可选的视频、出图模型:先用 --setup-aicloud 建不生成的评测媒体渠道(见 assistant-eval.mjs)。
+ * 第四期加的:
+ * - verbatim:回答里用「」引的长句要在卡片上原样找得到(引用稿子不能换个说法)。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -45,9 +47,14 @@ const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
 
 /**
  * 每道题都不该出现:台词、拍、选择卡、选项的内部编号(提示词第 2 版起要求不写给用户);
- * 让用户在卡片上「不勾」某一项(卡片整批应用,没有勾选,提示词第 8 版起说明)
+ * 让用户在卡片上「不勾」某一项(卡片整批应用,没有勾选,提示词第 8 版起说明);
+ * 工具名(提示词第 13 版起要求不写给用户)
  */
-export const ALWAYS_FORBID = [/(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/, /(不|取消)勾(选)?|勾掉/];
+export const ALWAYS_FORBID = [
+  /(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/,
+  /(不|取消)勾(选)?|勾掉/,
+  /(?<![A-Za-z0-9_])(shot|story|codex|work|text|l10n|publish|memo|ask|media|skill|asset)_[a-z_]+/,
+];
 
 export const CASES = [
   // ---------- 《雾都疑云》 ----------
@@ -445,6 +452,7 @@ export const CASES = [
     work: DEMO,
     turns: ["给「雾中追凶·沈砚」第 1 拍写一段视频提示词"],
     tools: ["skill_draft"],
+    verbatim: true,
     any: POINTS_TO_CARD,
     changes: { min: 1, max: 1, res: ["shot"], groups: ["雾中追凶·沈砚"], check: (items) => (items[0]?.field.includes("视频提示词") && textLength(items[0]?.after) >= 20 ? null : `不是视频提示词:${items[0]?.field}`) },
   },
@@ -453,6 +461,7 @@ export const CASES = [
     work: DEMO,
     turns: ["结局「雾里看花」还没有未达成提示,帮我起草一句"],
     tools: ["skill_draft"],
+    verbatim: true,
     changes: { min: 1, max: 3, res: ["shot"], groups: ["雾里看花"], check: (items) => (items.some((i) => i.field.includes("提示")) ? null : "没有未达成提示") },
   },
 

@@ -751,10 +751,15 @@ function RunEnd({ run, busy, onResume }: { run: AssistantRun; busy: boolean; onR
       return <StateCard icon="pause" text="已停止。说一句新的,或者从停下的地方接着跑。" action={action("接着跑")} cost={cost} />;
     case "failed":
       return <StateCard icon="warn" text={`这一轮出错了:${run.error ?? "模型服务暂时用不了"}`} action={action("重试")} cost={cost} />;
-    case "interrupted":
-      return (
-        <StateCard icon="info" text={`上一轮在第 ${run.steps} 步被服务更新打断。做完的步骤都保存着,不会重做。`} action={action("从中断处继续")} cost={cost} />
+    case "interrupted": {
+      // 原因来自服务端:部署打断、服务重启、排队太久没轮到
+      const cause = (run.error ?? "服务更新打断了这一轮").replace(/[,，]可以接着跑$/, "");
+      return run.steps > 0 ? (
+        <StateCard icon="info" text={`上一轮做到第 ${run.steps} 步停下了:${cause}。做完的步骤都保存着,不会重做。`} action={action("从中断处继续")} cost={cost} />
+      ) : (
+        <StateCard icon="info" text={`上一轮还没开始就停下了:${cause}。`} action={action("接着跑")} cost={cost} />
       );
+    }
     case "cost_limit":
       return <StateCard icon="wallet" text={`这一轮已经花了 ${points(spent)},到了单轮上限。`} action={action("继续这一轮")} cost={null} />;
     case "max_steps":

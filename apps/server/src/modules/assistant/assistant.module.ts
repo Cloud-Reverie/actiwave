@@ -3,6 +3,7 @@ import { postgresClient } from "../../infra/db/client";
 import { env } from "../../config";
 import { AssistantAdminController, AssistantController } from "./assistant.controller";
 import { AssistantService } from "./assistant.service";
+import { AssistantAudit } from "./audit";
 import { AssistantCoreModule } from "./assistant-core.module";
 import { AssistantExecutor, LocalAssistantExecutor, QueueAssistantExecutor } from "./executor";
 import { CANCEL_CHANNEL, EVENTS_CHANNEL, notify, readEvents, RUNS_CHANNEL } from "./event-log";
@@ -17,6 +18,7 @@ import { AssistantRunner } from "./runner";
   controllers: [AssistantController, AssistantAdminController],
   providers: [
     AssistantService,
+    AssistantAudit,
     {
       provide: AssistantExecutor,
       useFactory: (runner: AssistantRunner) =>

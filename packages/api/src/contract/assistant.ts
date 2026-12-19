@@ -1,13 +1,14 @@
 /**
  * AI 小秘书契约(ADR-086 第零期只读问答;ADR-087 第一期改稿:改动集、应用、撤销、提问)。
  * 创作端 /api/creator/assistant/*:状态与偏好、对话(线程)、每一轮的运行、实时事件(SSE,带序号可续传)、停止、改动集。
- * 后台 /api/admin/assistant/settings:全局设置(总开关与各项限额,缺项按默认值)。
+ * 后台 /api/admin/assistant/settings:全局设置(总开关与各项限额,缺项按默认值);/api/admin/assistant/runs:审计(ADR-090)。
  * 一轮不绑在连接上:发起只是建一条运行记录;事件流断了凭最后收到的序号重连,缺的补发;每条消息都落库。
  */
 import { z } from "zod";
 import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
 import { ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, MEDIA_KINDS, MediaAnswersSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS } from "@actiwave/assistant/contract";
 import { defineEndpoint } from "./common";
+import { LedgerEntrySchema } from "./usage";
 
 export { AssistantSettingsSchema, AssistantSettingsPatchSchema, PERSONAS, PERSONA_IDS, DEFAULT_PERSONA, type AssistantSettings, type AssistantSettingsPatch, type Persona, type PersonaId } from "@actiwave/assistant/contract";
 
@@ -303,6 +304,67 @@ export const AssistantAdminSettingsSchema = z.object({
 export type AssistantAdminSettings = z.infer<typeof AssistantAdminSettingsSchema>;
 
 /** SSE:响应是 text/event-stream,每个 data 是一条 AssistantEvent(另有不带 seq 的 ping 心跳) */
+/**
+ * 后台审计(ADR-090):小秘书的每一轮一行,按发起时间倒序。日期按 UTC 划分(和用量明细一致);
+ * 搜索创作者、作品、对话标题、轮次 ID 和用户说的话。
+ */
+export const AssistantAuditQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  userId: z.uuid().optional(),
+  projectId: z.uuid().optional(),
+  status: AssistantRunStatusSchema.optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type AssistantAuditQuery = z.input<typeof AssistantAuditQuerySchema>;
+
+export const AssistantAuditRunSchema = AssistantRunSchema.extend({
+  user: z.object({ id: z.uuid(), name: z.string() }),
+  project: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  threadTitle: z.string(),
+  /** 用户这一轮说的话(接着跑的一轮、确认卡执行的一轮为空) */
+  ask: z.string(),
+  /** 这一轮调了几次工具、留下几批改动(改动集记在最后改到它的那一轮名下) */
+  toolCalls: z.number().int(),
+  changesets: z.number().int(),
+  /** 跑这一轮的 worker 实例(在 server 进程里跑的为空) */
+  worker: z.string().nullable(),
+});
+export type AssistantAuditRun = z.infer<typeof AssistantAuditRunSchema>;
+
+export const AssistantAuditPageSchema = z.object({
+  items: z.array(AssistantAuditRunSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  /** 符合条件的全部轮次的合计(不只这一页) */
+  sum: z.object({ costMilli: z.number().int(), chatMpt: z.number().int(), creationMpt: z.number().int() }),
+});
+export type AssistantAuditPage = z.infer<typeof AssistantAuditPageSchema>;
+
+/** 审计里的工具调用:多带参数和给模型的结果原文(都截到 4000 字) */
+export const AssistantAuditToolCallSchema = AssistantToolCallSchema.extend({ args: z.string(), result: z.string().nullable() });
+export type AssistantAuditToolCall = z.infer<typeof AssistantAuditToolCallSchema>;
+export const AssistantAuditMessageSchema = AssistantMessageSchema.extend({ tools: z.array(AssistantAuditToolCallSchema) });
+export type AssistantAuditMessage = z.infer<typeof AssistantAuditMessageSchema>;
+
+export const AssistantAuditRunDetailSchema = z.object({
+  run: AssistantAuditRunSchema,
+  promptVersion: z.number().int(),
+  /** 发起时抄下的设置(限额、并发、思考深度) */
+  limits: z.record(z.string(), z.unknown()),
+  heartbeatAt: z.string().nullable(),
+  /** 这一轮的消息(用户说的话、模型每一步的正文和工具调用) */
+  messages: z.array(AssistantAuditMessageSchema),
+  /** 记在这一轮名下的改动集 */
+  changesets: z.array(AssistantChangesetSchema),
+  /** 这一轮的模型调用(账本一行一次,含它发起的生成) */
+  calls: z.array(LedgerEntrySchema),
+});
+export type AssistantAuditRunDetail = z.infer<typeof AssistantAuditRunDetailSchema>;
+
 export const AssistantEventStreamSchema = z.custom<ReadableStream<unknown>>((v) => v !== undefined);
 
 const creatorTag = "创作端·小秘书";
@@ -383,5 +445,13 @@ export const assistantEndpoints = [
   defineEndpoint({
     method: "PATCH", path: "/api/admin/assistant/settings", summary: "改小秘书设置(只改给出的项;正在跑的轮次不受影响)", tag: "管理端", auth: true,
     body: AssistantSettingsPatchSchema, response: AssistantAdminSettingsSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/admin/assistant/runs", summary: "小秘书对话记录(审计):每一轮一行,按发起时间倒序", tag: "管理端", auth: true,
+    query: AssistantAuditQuerySchema, response: AssistantAuditPageSchema, successStatus: 200,
+  }),
+  defineEndpoint({
+    method: "GET", path: "/api/admin/assistant/runs/{id}", summary: "一轮的审计详情:消息、工具调用、改动集和模型调用", tag: "管理端", auth: true,
+    params: { id: z.uuid() }, response: AssistantAuditRunDetailSchema, successStatus: 200, extraErrors: { 404: "这一轮不存在" },
   }),
 ] as const;

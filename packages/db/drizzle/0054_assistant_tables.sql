@@ -121,6 +121,8 @@ CREATE UNIQUE INDEX "c_assistant_messages_seq" ON "c_assistant_messages" USING b
 CREATE INDEX "c_assistant_messages_run" ON "c_assistant_messages" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "c_assistant_runs_thread" ON "c_assistant_runs" USING btree ("thread_id","created_at");--> statement-breakpoint
 CREATE INDEX "c_assistant_runs_user" ON "c_assistant_runs" USING btree ("user_id","created_at");--> statement-breakpoint
+CREATE INDEX "c_assistant_runs_created" ON "c_assistant_runs" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "c_assistant_runs_project" ON "c_assistant_runs" USING btree ("project_id","created_at");--> statement-breakpoint
 CREATE INDEX "c_assistant_runs_active" ON "c_assistant_runs" USING btree ("status") WHERE "c_assistant_runs"."status" in ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "c_assistant_threads_user_project" ON "c_assistant_threads" USING btree ("user_id","project_id","updated_at");--> statement-breakpoint
 INSERT INTO casbin_rule (id, ptype, v0, v1, v2)

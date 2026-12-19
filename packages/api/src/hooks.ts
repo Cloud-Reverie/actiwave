@@ -34,6 +34,7 @@ import type {
   AiSkillUpdateInput,
   AssistantPrefsPatch,
   AssistantSettingsPatch,
+  AssistantAuditQuery,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -949,6 +950,13 @@ export function useAssistantUndoChangeset() {
 }
 
 const assistantAdminKey = ["admin", "assistant", "settings"] as const;
+/** 后台审计(ADR-090):对话记录列表和一轮的详情 */
+export function useAdminAssistantRuns(q: AssistantAuditQuery) {
+  return useQuery({ queryKey: ["admin", "assistant", "runs", q], queryFn: () => api.adminAssistantRuns(q), placeholderData: keepPreviousData, refetchOnWindowFocus: false });
+}
+export function useAdminAssistantRun(id: string | null) {
+  return useQuery({ queryKey: ["admin", "assistant", "run", id], queryFn: () => api.adminAssistantRun(id!), enabled: !!id });
+}
 export function useAdminAssistantSettings() {
   return useQuery({ queryKey: assistantAdminKey, queryFn: () => api.adminAssistantSettings(), refetchOnWindowFocus: false });
 }

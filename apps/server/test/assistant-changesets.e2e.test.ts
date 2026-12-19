@@ -6,8 +6,8 @@ import { createDb } from "@actiwave/db/node";
 import { cAssistantControl, cCodexEntities, cLocalizations, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
 import type { KernelModel, ScriptedCall, ScriptedReply } from "@actiwave/assistant-kernel";
 import {
-  AssistantApplyResultSchema, AssistantChangesetSchema, AssistantEventSchema, AssistantThreadDetailSchema, AssistantUndoResultSchema,
-  type AssistantChangeset, type AssistantEvent,
+  AssistantApplyResultSchema, AssistantAuditPageSchema, AssistantAuditRunDetailSchema, AssistantChangesetSchema, AssistantEventSchema,
+  AssistantThreadDetailSchema, AssistantUndoResultSchema, type AssistantChangeset, type AssistantEvent,
 } from "@actiwave/api";
 import type { Graph, Shot } from "@actiwave/dsl";
 import { createTestApp } from "./app";
@@ -484,5 +484,54 @@ describe("数据结构升级", () => {
     expect(cards.find((c) => c.id === pendingCard.id)!.status).toBe("discarded");
     expect((await undo(appliedCard.id)).statusCode).toBe(409);
     expect((await apply(pendingCard.id)).statusCode).toBe(409);
+  });
+});
+
+describe("管理员对话记录", () => {
+  it("按说的话、作品、状态查每一轮;详情有消息、工具参数和结果、改动、模型调用;创作者看不到", async () => {
+    const { projectId, threadId } = await fresh();
+    const marker = `审计${randomUUID().slice(0, 6)}`;
+    script = calling([setLine("l1", "雾更大了。")]);
+    const r = await api("POST", `creator/assistant/threads/${threadId}/runs`, creator, { text: `${marker} 把第一句改得更重一点` });
+    expect(r.statusCode, r.body).toBe(201);
+    const runId = r.json().id as string;
+    await events(runId);
+    await apply((await pendingOf(threadId)).id);
+
+    const list = async (q: string, headers = admin) => api("GET", `admin/assistant/runs?${q}`, headers);
+    const found = AssistantAuditPageSchema.parse((await list(`q=${encodeURIComponent(marker)}`)).json());
+    expect(found.total).toBe(1);
+    expect(found.items[0]).toMatchObject({
+      id: runId, status: "completed", project: { id: projectId, title: "灯塔守夜人" }, toolCalls: 1, changesets: 1,
+      // 这套测试也按 worker 形态跑(ASSISTANT_EXECUTION=worker):那时记着领走它的 worker
+      worker: process.env.ASSISTANT_EXECUTION === "worker" ? expect.any(String) : null,
+    });
+    expect(found.items[0]!.ask).toContain(marker);
+    expect(found.sum.costMilli).toBe(found.items[0]!.costMilli);
+
+    // 按作品、状态、日期筛
+    expect(AssistantAuditPageSchema.parse((await list(`projectId=${projectId}`)).json()).items.map((i) => i.id)).toEqual([runId]);
+    expect((await list(`projectId=${projectId}&status=failed`)).json().total).toBe(0);
+    expect((await list(`projectId=${projectId}&from=2000-01-01&to=2000-01-02`)).json().total).toBe(0);
+    expect((await list(`userId=${found.items[0]!.user.id}&q=${encodeURIComponent(marker)}`)).json().total).toBe(1);
+    expect((await list(`q=${runId}`)).json().total).toBe(1);
+
+    const d = AssistantAuditRunDetailSchema.parse((await api("GET", `admin/assistant/runs/${runId}`, admin)).json());
+    expect(d.run.id).toBe(runId);
+    expect(d.messages[0]).toMatchObject({ role: "user" });
+    expect(d.messages[0]!.text).toContain(marker);
+    const tool = d.messages.flatMap((m) => m.tools)[0]!;
+    expect(tool).toMatchObject({ name: "shot_edit", isError: false });
+    expect(tool.args).toContain("雾更大了");
+    expect(tool.result).toBeTruthy();
+    expect(d.changesets).toHaveLength(1);
+    expect(d.changesets[0]).toMatchObject({ status: "applied" });
+    expect(d.calls.length).toBeGreaterThanOrEqual(2);
+    expect(d.calls.every((c) => c.origin === "assistant" && c.originRef === runId)).toBe(true);
+    expect(d.limits).toBeTruthy();
+
+    expect((await api("GET", `admin/assistant/runs/${randomUUID()}`, admin)).statusCode).toBe(404);
+    expect((await list("page=1", creator)).statusCode).toBe(403);
+    expect((await api("GET", `admin/assistant/runs/${runId}`, creator)).statusCode).toBe(403);
   });
 });

@@ -330,6 +330,14 @@ export class ChangesetService {
     return rows.map((r) => this.view(r, undoable.has(r.id)));
   }
 
+  /** 后台审计:记在某一轮名下的改动集(按创建先后) */
+  async forRun(runId: string, projectId: string | null): Promise<AssistantChangeset[]> {
+    const rows = await db.select().from(cAssistantChangesets).where(eq(cAssistantChangesets.runId, runId)).orderBy(asc(cAssistantChangesets.createdAt));
+    if (!rows.length) return [];
+    const undoable = projectId && rows.some((r) => r.status === "applied") ? await this.undoableIds(projectId) : new Set<string>();
+    return rows.map((r) => this.view(r, undoable.has(r.id)));
+  }
+
   async pendingOf(threadId: string): Promise<CAssistantChangesetRow | null> {
     const [row] = await db.select().from(cAssistantChangesets)
       .where(and(eq(cAssistantChangesets.threadId, threadId), eq(cAssistantChangesets.status, "pending")))
