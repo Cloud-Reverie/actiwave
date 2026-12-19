@@ -93,9 +93,14 @@ if [[ "$exists" == t ]]; then
 else
   printf '   完成记录的表还不存在(首批上线之前的库)\n'
 fi
+# 要报心跳的 worker:agent、导出服务一直都有;小秘书 worker(ADR-090)有容器才算(早于它的版本没有)
+WORKERS=(agent builder)
+[[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=assistant" \
+  --filter "label=com.docker.compose.oneoff=False" 2>/dev/null)" ]] && WORKERS+=(assistant)
+IN_LIST=$(printf "'%s', " "${WORKERS[@]}"); IN_LIST=${IN_LIST%, }
 printf '== 心跳\n'
 beats=$(q "select app || '  ' || coalesce(state, '(旧版本不写)') || '  ' || extract(epoch from now() - seen_at)::int || ' 秒前'
-  from service_heartbeats where app in ('agent', 'builder') order by app") || beats="(查询失败)"
+  from service_heartbeats where app in ($IN_LIST) order by app") || beats="(查询失败)"
 printf '%s\n' "${beats:-(没有)}" | indent
 health=$(curl -s -m 4 http://127.0.0.1:3001/api/health 2>/dev/null || true)
 case "$health" in
@@ -105,8 +110,9 @@ case "$health" in
   *) server='回答了,但不报开放状态(上线前的旧版本)' ;;
 esac
 printf '== server:%s\n' "$server"
-fresh=$(q "select count(*) from service_heartbeats where app in ('agent', 'builder') and state = 'open' and seen_at > now() - interval '2 minutes'") || fresh=0
-if [[ "$ALL_OPEN" == true && "$server" == 已开放 && "$fresh" == 2 ]]; then
-  printf '== 结论:已开放,三个服务都在接活\n'
+fresh=$(q "select count(distinct app) from service_heartbeats where app in ($IN_LIST) and state = 'open' and seen_at > now() - interval '2 minutes'") || fresh=0
+if [[ "$ALL_OPEN" == true && "$server" == 已开放 && "$fresh" == "${#WORKERS[@]}" ]]; then
+  COUNT=(零 一 两 三 四 五 六)
+  printf '== 结论:已开放,%s个服务都在接活\n' "${COUNT[$((${#WORKERS[@]} + 1))]}"
 fi
 exit 0

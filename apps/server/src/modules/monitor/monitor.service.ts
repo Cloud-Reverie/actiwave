@@ -9,13 +9,13 @@ import { collectHostMetrics, collectProcMetrics } from "./metrics";
 import { readBackupProtection } from './backup-status';
 
 /**
- * 服务监控聚合(ADR-036):server 实时自采 + web 主动探活 + agent/builder 心跳表,
+ * 服务监控聚合(ADR-036):server 实时自采 + web 主动探活 + agent/builder/assistant 心跳表,
  * 统一投影成 MonitorSnapshot。通道设计遵守各服务通信约束(agent 只走 DB,builder 只走 HTTP)。
  * ADR-041:快照附依赖探针(DB/队列/存储),与 /api/health/deep 同源。
  */
 @Injectable()
 export class MonitorService {
-  /** 心跳判在线阈值:agent/builder 30s 一跳,3 倍容差 */
+  /** 心跳判在线阈值:agent/builder/assistant 30s 一跳,3 倍容差 */
   private static readonly STALE_MS = 90_000;
   /** web 探活超时 */
   private static readonly PROBE_TIMEOUT_MS = 3_000;
@@ -41,11 +41,11 @@ export class MonitorService {
       },
       webProbe,
       ...beats
-        .filter((b) => b.app === "agent" || b.app === "builder")
+        .filter((b) => b.app === "agent" || b.app === "builder" || b.app === "assistant")
         .map((b) => {
           const online = now - b.seenAt.getTime() < MonitorService.STALE_MS;
           return {
-            app: b.app as "agent" | "builder",
+            app: b.app as "agent" | "builder" | "assistant",
             instance: b.instance,
             status: online ? ("online" as const) : ("offline" as const),
             lastSeenAt: b.seenAt.toISOString(),

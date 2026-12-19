@@ -3,9 +3,9 @@
 #   switch-run.sh <上线记录目录>
 # SSH 断开、Deploy 作业取消或超时都不打断它;输出写进记录里的 switch.log,结束时把退出码写进 result。
 #
-# 顺序:拿切换锁 → 停 server → 再等在途生成 → 停 agent、导出服务 → 确认库上没有别的连接 → 留底(整库复制)
+# 顺序:拿切换锁 → 停 server 和小秘书 worker → 再等在途生成 → 停 agent、导出服务 → 确认库上没有别的连接 → 留底(整库复制)
 #   → 迁移任务(一个事务:转换、校验、改列名、完成记录)→ 启动新服务并确认 → nginx 两段 → 写开放标记
-#   → 等三个服务报已开放 → 经 nginx 读真实接口 → 删回滚标签、存「正在运行的这一版」。
+#   → 等四个服务(server、agent、导出服务、小秘书 worker)报已开放 → 经 nginx 读真实接口 → 删回滚标签、存「正在运行的这一版」。
 # 出问题时按所在阶段收场(收到终止信号也一样,等正在执行的那条命令返回之后才开始):
 #   停服之前:把镜像标签和源码目录换回上线前,清掉记号。
 #   停服之后、迁移提交之前:先确认迁移容器已经退出、断开业务库上其余连接,再读完成记录;
@@ -109,11 +109,14 @@ if ! flock -n 8; then
 fi
 set_phase "$REC" stopping-server
 
-for svc in "${APP_SERVICES[@]}"; do record_set "$REC" "old_container_$svc" "$(service_container "$svc")"; done
+for svc in "${APP_SERVICES[@]}" "${EXTRA_SERVICES[@]}"; do record_set "$REC" "old_container_$svc" "$(service_container "$svc")"; done
 
 PHASE=stopping
-step "停 server(不再有新的生成任务进来)"
-compose_in "$(copy_dir)" stop server || abort "server 没停下来"
+# 小秘书 worker 和 server 一起停:它不停的话还会接着跑对话、发起新的模型调用,在途的生成等不完。
+# 它停的时候正在跑的轮次走完当前这一步就回到队列,上线开放之后新版本接着跑(ADR-090)
+step "停 server 和小秘书 worker(不再有新的生成任务进来)"
+mapfile -t FIRST_STOP < <(run_services_of "$(copy_dir)" | grep -vxE 'web|agent|builder')
+compose_in "$(copy_dir)" stop "${FIRST_STOP[@]}" || abort "${FIRST_STOP[*]} 没停下来"
 step "再等一次在途的生成(上限 ${LIMIT_IN_FLIGHT} 秒)"
 compose_in "$(copy_dir)" run --rm --no-deps -T server node scripts/content-migrate.mjs wait-in-flight "$LIMIT_IN_FLIGHT" \
   || abort "在途的生成在上限内没有结束"
@@ -186,4 +189,4 @@ if (( verified != 0 )); then
   finish 1 "已经开放,但之后的确认没过:脚本不动数据库,由人决定修好重发还是用 actiwave-launch rollback"
 fi
 set_phase "$REC" done
-finish 0 "上线完成:已开放,三个服务都在接活"
+finish 0 "上线完成:已开放,四个服务都在接活"

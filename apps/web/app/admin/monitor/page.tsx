@@ -2,7 +2,7 @@
 
 /**
  * 管理端 · 服务监控(ADR-036):按 apps/ 服务分 section,每 section 卡片=实例。
- * 数据源 GET /api/admin/monitor/services(server 自采+web 探活+agent/builder 心跳聚合);
+ * 数据源 GET /api/admin/monitor/services(server 自采+web 探活+agent/builder/assistant 心跳聚合);
  * 1 分钟自动刷新(refetchInterval,后台页签也刷)+ 手动刷新。
  */
 import { useAdminMonitorServices } from "@actiwave/api/react";
@@ -13,6 +13,7 @@ const APP_SECTIONS: Array<{ app: MonitoredService["app"]; title: string; desc: s
   { app: "web", title: "web · 站点", desc: "Next.js :3002，一站三区" },
   { app: "agent", title: "agent · 生成 worker", desc: "pg-boss 消费，图片/视频生成" },
   { app: "builder", title: "builder · 导出构建", desc: "服务器容器，通用壳注入出 Mac / Windows 包" },
+  { app: "assistant", title: "assistant · 小秘书 worker", desc: "领排队的对话轮次，跑 AI 小秘书的循环" },
 ];
 
 function fmtBytes(bytes: number): string {

@@ -257,6 +257,9 @@ describe("worker 形态", () => {
         const [beat] = await db.select().from(serviceHeartbeats).where(and(eq(serviceHeartbeats.app, WORKER_APP), eq(serviceHeartbeats.instance, instance)));
         expect(beat?.state).toBe("waiting");
       });
+      // 监控页按心跳列出小秘书 worker
+      const monitor = await api("GET", "admin/monitor/services", admin);
+      expect(monitor.json().services).toContainEqual(expect.objectContaining({ app: "assistant", instance, status: "online" }));
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(await runRow(run.id)).toMatchObject({ status: "queued", worker: null });
     } finally {
@@ -266,7 +269,7 @@ describe("worker 形态", () => {
     expect(endOf(await events(run.id)).run.status).toBe("completed");
   });
 
-  it("领走了却没了心跳(worker 崩了)的标为被打断;没人领的排队不算", async () => {
+  it("领走了却没了心跳(worker 崩了)的标为被打断;没人领的排队不算,排了 30 分钟以上的才结束", async () => {
     const threadId = await newThread();
     const done = (await say(threadId, "先说一句")).json();
     await events(done.id);
@@ -275,9 +278,12 @@ describe("worker 形态", () => {
     await assistantWorker!.close();
     const [ghost] = await db.insert(cAssistantRuns).values({ threadId, userId, projectId, status: "running", worker: "gone", persona: "lan", promptVersion: 1, limits: {}, heartbeatAt: old }).returning();
     const [queued] = await db.insert(cAssistantRuns).values({ threadId: await newThread(), userId, projectId, status: "queued", persona: "lan", promptVersion: 1, limits: {}, heartbeatAt: old }).returning();
+    const longAgo = new Date(Date.now() - 31 * 60_000);
+    const [stuck] = await db.insert(cAssistantRuns).values({ threadId: await newThread(), userId, projectId, status: "queued", persona: "lan", promptVersion: 1, limits: {}, createdAt: longAgo }).returning();
     await app.get(AssistantService).sweep();
     expect(await runRow(ghost!.id)).toMatchObject({ status: "interrupted" });
     expect(await runRow(queued!.id)).toMatchObject({ status: "queued" });
+    expect(await runRow(stuck!.id)).toMatchObject({ status: "interrupted", error: "排队太久还没轮到,可以接着跑" });
     await db.update(cAssistantRuns).set({ status: "cancelled" }).where(eq(cAssistantRuns.id, queued!.id));
     await startAssistantWorker();
   });

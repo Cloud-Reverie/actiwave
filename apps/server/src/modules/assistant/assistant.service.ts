@@ -113,7 +113,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     await interrupt("排队太久还没轮到,可以接着跑", and(
       eq(cAssistantRuns.status, "queued"),
       isNull(cAssistantRuns.worker),
-      sql`${cAssistantRuns.heartbeatAt} < ${new Date(Date.now() - QUEUED_TOO_LONG_MS).toISOString()}::timestamptz`,
+      sql`${beat} < ${new Date(Date.now() - QUEUED_TOO_LONG_MS).toISOString()}::timestamptz`,
     ));
   }
 

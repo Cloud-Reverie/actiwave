@@ -83,7 +83,8 @@ latest_snapshot() {
 
 stop_drill_apps() {
   local svc ids
-  for svc in "${SERVICES[@]}"; do
+  # 小秘书 worker(ADR-090)用 server 的镜像,不在 SERVICES 里(那份按镜像列),也要停:它连着库
+  for svc in "${SERVICES[@]}" assistant; do
     ids=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")
     [[ -n "$ids" ]] && docker stop -t 60 $ids >/dev/null
   done

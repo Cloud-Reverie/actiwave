@@ -53,6 +53,8 @@ services:
       BACKUP_STATUS_DIR: /backups
       # 工具箱(ADR-070,截视频首帧);留空即关闭
       TOOLBOX_URL: ${TOOLBOX_URL:-http://toolbox:8090}
+      # AI 小秘书(ADR-090):对话接口只把轮次排进队列、从事件表读进度,循环在下面的 assistant 服务里跑
+      ASSISTANT_EXECUTION: worker
       # seed 用(compose run --rm server node scripts/seed.mjs)
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
@@ -109,6 +111,48 @@ services:
       - storage:/repo/var/storage
     # No HTTP interface: probe DB connectivity (one-time connection via @actiwave/db/node); process-level heartbeat covered by monitor panel
     # Note $$client is compose escaping ($client would be interpolated as a variable into empty, healthcheck always failing—verified in production 2026-09-16)
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          import('@actiwave/db/node').then(async (m) => { const c =
+          m.createDb(process.env.DATABASE_URL, 1).$$client; await
+          c.unsafe('select 1'); await c.end(); process.exit(0);
+          }).catch(() => process.exit(1));
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # AI 小秘书的 worker(ADR-090):领排队的对话轮次、跑循环,进度写进事件表;无 HTTP 面,不暴露端口。
+  # 和 server 是同一个镜像(Deploy 不多传镜像,装在服务器上的部署命令也不用重装),只是入口换成 dist/worker.js。
+  # 停机时正在跑的轮次在当前这一步结束后让出、回到队列,新版本起来接着跑;40 秒内没走到一步结束的打断,标成可以接着跑
+  assistant:
+    image: actiwave-prod-server:latest
+    pull_policy: never
+    command: ["node", "dist/worker.js"]
+    # node 不当 1 号进程(P-69)
+    init: true
+    # 让出最多等 40 秒,打断之后再留 8 秒收尾(apps/server/src/modules/assistant/worker.ts)
+    stop_grace_period: 60s
+    # 固定 hostname:心跳按 (app, instance) 唯一,部署切换脚本按 instance = assistant 确认它
+    hostname: assistant
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://actiwave:${PGPASSWORD}@postgres:5432/actiwave
+      JWT_SECRET: ${JWT_SECRET:?需要在 .env 提供}
+      # 渠道密钥 AES 加解密密钥(与 server、agent 必须同值)
+      APP_SECRET: ${APP_SECRET:?需要在 .env 提供}
+      TOOLBOX_URL: ${TOOLBOX_URL:-http://toolbox:8090}
+    volumes:
+      - storage:/repo/var/storage
     healthcheck:
       test:
         - CMD
