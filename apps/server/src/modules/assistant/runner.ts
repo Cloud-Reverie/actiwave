@@ -17,7 +17,7 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, skillDraftSpec, stageDraft,
+  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, skillDraftSpec, stageDraft, stagedForMedia,
   BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
@@ -373,8 +373,7 @@ export class AssistantRunner {
         let card = false;
         try {
           const input = parseInput(mediaGenerateSpec, args);
-          const staged = new Set(box.state.staged.flatMap((c) => (c.res === "shot" || c.res === "newshot" ? [c.shot] : [])));
-          const r = await this.actions.proposeMedia({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.project, input, staged);
+          const r = await this.actions.proposeMedia({ userId: run.userId, projectId: run.projectId!, runId: run.id }, box.state.work.project, input, stagedForMedia(box.state.staged));
           out = r.output;
           card = r.card;
         } catch (err) {

@@ -11,7 +11,7 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  mediaAsks, mediaTotals, resolveMediaTargets, toolError, ToolInputError,
+  mediaAsks, mediaSettingsPending, mediaTotals, resolveMediaTargets, toolError, ToolInputError, type StagedForMedia,
   type ActionRecord, type MediaAnswers, type MediaGenerateArgs, type MediaItem, type MediaKind, type MediaProgress, type MediaProposal,
   type MediaTarget, type ToolOutput, type VoiceFollow,
 } from "@actiwave/assistant";
@@ -58,13 +58,14 @@ export class MediaActions {
 
   /**
    * media_generate 的处理函数。staged:这一轮暂存的改动涉及的分镜(卡上提醒先应用)。
-   * 一项都生成不了时不出卡,把原因告诉模型。
+   * 一项都生成不了时不出卡,把原因告诉模型;出首帧、视频时这几镜的画布板或作品的生成默认刚改、还没应用,也不出卡
+   * (卡按已应用的设置估价,会不准),请模型让用户先应用。
    */
   async propose(
     owner: { userId: string; projectId: string; runId: string },
     project: Project,
     args: MediaGenerateArgs,
-    staged: ReadonlySet<string>,
+    staged: StagedForMedia,
   ): Promise<{ output: ToolOutput; card: boolean }> {
     let targets: MediaTarget[];
     try {
@@ -73,6 +74,8 @@ export class MediaActions {
       if (err instanceof ToolInputError) return { output: toolError(err.message), card: false };
       throw err;
     }
+    const unapplied = mediaSettingsPending(args.kind, targets, staged);
+    if (unapplied) return { output: toolError(unapplied), card: false };
     const plan = await this.plan(owner, args.kind, targets, project);
     const what = MEDIA_WHAT[args.kind];
     const unit = MEDIA_UNIT[args.kind];
@@ -86,7 +89,7 @@ export class MediaActions {
       };
     }
     const totals = mediaTotals(plan.items, answers);
-    const pending = targets.some((t) => staged.has(t.shotId));
+    const pending = targets.some((t) => staged.shots.has(t.shotId));
     const proposal: MediaProposal = {
       kind: "media_generate", media: args.kind,
       shots: targets.map((t) => ({ id: t.shotId, title: t.title })),

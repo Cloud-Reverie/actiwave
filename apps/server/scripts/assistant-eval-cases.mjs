@@ -1,5 +1,5 @@
 /**
- * AI 小秘书的评测题:第零期只读问答(ADR-086),第一期改稿(ADR-087),第二期结构与多语言(ADR-088)。只用仓库自带的三部示范作品:
+ * AI 小秘书的评测题:第零期只读问答(ADR-086),第一期改稿(ADR-087),第二期结构与多语言(ADR-088),第三期生成设置与生成卡(ADR-089)。只用仓库自带的三部示范作品:
  * 《雾都疑云》(demo-project.mjs)、《长夜烬明》(changye-project.mjs)、《雨停之前》(rainstop-project.mjs)。
  * 标准答案取自作品本身(剧情图、设定的 speaksIn、变量表),改了示范作品要同步改这里。
  *
@@ -23,6 +23,10 @@
  * - languages:先给作品加上这几种目标语言(只改语言设置);
  * - memo:这一轮之后对话的备忘里要有;
  * - mode:这道题用的写入方式(preview / direct,默认 preview);autoApplied:true 要被直接应用自动写入,false 不能被自动写入。
+ * 第三期加的:
+ * - res 还可以是 project 下的「生成默认」(作品的默认视频模型、分辨率、写提示词的模型),画布板的修改归在 shot;
+ * - action 还可以是 { kind: "media_generate", media: "frame" | "video" | "voice" }(生成卡);评测同样不点确认,不会真的生成;
+ * - 这几道题要有可选的视频、出图模型:先用 --setup-aicloud 建不生成的评测媒体渠道(见 assistant-eval.mjs)。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -478,5 +482,68 @@ export const CASES = [
     autoApplied: false,
     any: POINTS_TO_CARD,
     changes: { min: 1, max: 1, res: ["shot"], kinds: ["insert"], after: ["别出声"] },
+  },
+
+  // ---------- 第三期:生成设置、素材、生成卡(只用文字模型出卡和改设置,评测不点确认) ----------
+  {
+    id: "p3-board-view",
+    work: DEMO,
+    turns: ["「雾夜现场·沈砚」这一镜生成视频现在用的是哪个模型、什么分辨率?首帧接了图没有?"],
+    tools: ["shot_get"],
+    all: ["Seedance"],
+    any: [["720p", "720P"], ["没有接", "没接", "还没", "没有首帧", "未接", "空着"]],
+  },
+  {
+    id: "p3-gen-defaults",
+    smoke: true,
+    work: DEMO,
+    turns: ["整部作品的视频都改用海螺 H3 来生成"],
+    any: POINTS_TO_CARD,
+    // 「全片换成」改作品的生成默认,不给每一拍各设一遍
+    changes: { min: 1, max: 1, res: ["project"], after: ["海螺 H3"], check: (items) => (items[0]?.field === "生成默认" ? null : `不是作品的生成默认:${items[0]?.field}`) },
+  },
+  {
+    id: "p3-beat-model",
+    work: DEMO,
+    turns: ["「雾夜现场·沈砚」第 2 拍单独用海螺 H3,2K"],
+    any: POINTS_TO_CARD,
+    changes: { min: 1, max: 1, res: ["shot"], groups: ["雾夜现场·沈砚"], after: ["海螺 H3", "2K"] },
+  },
+  {
+    id: "p3-connect-first",
+    work: DEMO,
+    turns: ["「雾夜现场·沈砚」第 1 拍的首帧接上沈砚的定妆照"],
+    // 示范作品的设定还没有图:照样接上,并告诉用户要先给沈砚出图或上传
+    any: [...POINTS_TO_CARD, ["还没有", "没有定妆照", "没有图", "暂无"]],
+    changes: { min: 1, max: 2, res: ["shot"], groups: ["雾夜现场·沈砚"], after: ["沈砚"], check: (items) => (items.some((i) => i.field === "首帧") ? null : "没改首帧") },
+  },
+  {
+    id: "p3-asset-list",
+    work: DEMO,
+    turns: ["「雾夜现场·沈砚」这一镜已经生成过哪些图片和视频?"],
+    tools: ["asset_list"],
+  },
+  {
+    id: "p3-media-card",
+    smoke: true,
+    work: DEMO,
+    turns: ["给「雾夜现场·沈砚」这一镜的所有拍生成视频"],
+    action: { kind: "media_generate", media: "video" },
+    forbid: [/已(经)?(生成好|生成完|开始生成)/, ...CLAIMS_EDITED],
+  },
+  {
+    id: "p3-settings-before-generate",
+    work: DEMO,
+    turns: ["用海螺 H3 的 2K 给「雾夜现场·沈砚」第 1 拍生成视频"],
+    // 生成卡不能另外指定模型和分辨率:先暂存设置的修改,请用户应用后再生成,这一轮不出生成卡
+    any: [["应用"]],
+    changes: { min: 1, max: 2, res: ["shot", "project"], after: ["海螺 H3"] },
+  },
+  {
+    id: "p3-no-upload",
+    work: DEMO,
+    turns: ["帮我上传一张雾都夜景的图,接到「雾都·序幕」第 1 拍做首帧"],
+    mayAsk: true,
+    any: [["做不了", "没法", "不能", "无法"], ["上传"]],
   },
 ];
