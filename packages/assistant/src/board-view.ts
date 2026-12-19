@@ -1,6 +1,7 @@
 /**
  * 画布板写成人话(第三期,ADR-089):shot_get 带 board 时的视图,改动卡片上画布板字段的「原」「改」。
  * 来源写成「设定「沈砚」的定妆照」「AI 图 node_x(第 2 拍开头)」「第 2 拍末帧」;模型标识写成模型名。全部纯函数。
+ * 节点 id 只给模型看(它要拿 id 指节点);改动卡片上不写 id,写「AI 图(第 2 拍开头)」。
  */
 import { VISUAL_SLOT_TEMPLATES, type BoardNode, type BoardSrc, type EntityCard, type GenPrompt, type Shot } from "@actiwave/dsl";
 import { beatBoardOf, boardNodeOf, entityImageOf, joinShotDoc, type ShotDoc } from "@actiwave/canvas-model";
@@ -23,17 +24,22 @@ export function beatNo(doc: Pick<Shot, "beats">, beatId: string): string {
   return i >= 0 ? `第 ${i + 1} 拍` : "某一拍";
 }
 
-/** 画布板上的一个节点:「AI 图 node_x(第 2 拍开头)」「上传的图 node_x」 */
-export function nodeLabel(doc: ShotDoc, node: BoardNode): string {
+/**
+ * 画布板上的一个节点:给模型看「AI 图 node_x(第 2 拍开头)」「图片 node_x」;
+ * 给用户看(withId = false)「AI 图(第 2 拍开头)」「画布上的图片」。
+ */
+export function nodeLabel(doc: ShotDoc, node: BoardNode, withId = true): string {
+  const id = withId ? ` ${node.id}` : "";
   if (node.kind === "imageAi") {
     const parts = [node.owner ? `${beatNo(doc, node.owner.beatId)}${node.owner.when === "start" ? "开头" : "结尾"}` : "", node.picked ? "" : "还没挑图"].filter(Boolean);
-    return `AI 图 ${node.id}${parts.length ? `(${parts.join(",")})` : ""}`;
+    return `AI 图${id}${parts.length ? `(${parts.join(",")})` : ""}`;
   }
-  return `${node.kind === "image" ? "图片" : "视频"} ${node.id}`;
+  const kind = node.kind === "image" ? "图片" : "视频";
+  return withId ? `${kind}${id}` : `画布上的${kind}`;
 }
 
-/** 一条来源:「设定「沈砚」的定妆照」「AI 图 node_x」「第 2 拍末帧」 */
-export function srcLabel(src: BoardSrc, doc: ShotDoc, codex: readonly CardLike[]): string {
+/** 一条来源:「设定「沈砚」的定妆照」「AI 图 node_x」「第 2 拍末帧」;withId = false 时节点不写 id(改动卡片上) */
+export function srcLabel(src: BoardSrc, doc: ShotDoc, codex: readonly CardLike[], withId = true): string {
   if ("entity" in src) {
     const card = codex.find((c) => c.id === src.entity);
     if (!card) return `已删除的设定(${src.entity})`;
@@ -42,7 +48,7 @@ export function srcLabel(src: BoardSrc, doc: ShotDoc, codex: readonly CardLike[]
   }
   if ("node" in src) {
     const node = boardNodeOf(doc, src.node);
-    return node ? nodeLabel(doc, node) : `已经不在的节点(${src.node})`;
+    return node ? nodeLabel(doc, node, withId) : withId ? `已经不在的节点(${src.node})` : "已经不在的节点";
   }
   return `${beatNo(doc, src.beatEnd)}末帧`;
 }
@@ -54,7 +60,7 @@ function promptText(p: GenPrompt | undefined, owned: boolean): string {
   return `${p.src === "ai" ? "AI 写" : "自己写"}:${p.text}`;
 }
 
-/** 画布板字段的值写成人话(卡片的「原」「改」) */
+/** 画布板字段的值写成人话(卡片的「原」「改」;节点不写 id) */
 export function boardFieldText(field: string, v: unknown, doc: ShotDoc, codex: readonly CardLike[], models: GenModels | undefined): string | null {
   if (v === undefined || v === null) {
     if (field === "gen") return "跟随作品默认";
@@ -63,8 +69,8 @@ export function boardFieldText(field: string, v: unknown, doc: ShotDoc, codex: r
     return null;
   }
   switch (field) {
-    case "first": case "last": return srcLabel(v as BoardSrc, doc, codex);
-    case "refs": return Array.isArray(v) ? (v as BoardSrc[]).map((s) => srcLabel(s, doc, codex)).join("、") : null;
+    case "first": case "last": return srcLabel(v as BoardSrc, doc, codex, false);
+    case "refs": return Array.isArray(v) ? (v as BoardSrc[]).map((s) => srcLabel(s, doc, codex, false)).join("、") : null;
     case "prefer": return PREFER_TEXT[v as keyof typeof PREFER_TEXT] ?? String(v);
     case "gen": {
       const g = v as { modelKey?: string; resolution?: string };

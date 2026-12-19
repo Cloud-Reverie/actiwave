@@ -106,6 +106,13 @@ describe("第三期:接线(connect / disconnect / set_prefer)", () => {
     expect(JSON.parse(r.output.text).note).toMatch(/设定「雾巷」还没有定妆照或主图/);
   });
 
+  it("换掉接着 AI 图节点的首帧:卡片上的原值写成人话,不写节点 id", () => {
+    const r = boardEdit({ shot: "s1_shen", edits: [{ action: "connect", beats: [1], port: "first", image: { entity: "沈砚" } }] }, start());
+    const [view] = describeChanges(r.state.base, r.state.work, r.state.staged);
+    expect(view).toMatchObject({ before: "AI 图(第 1 拍开头)", after: "设定「沈砚」的定妆照(还没有图)" });
+    expect(JSON.stringify(view)).not.toMatch(/node_/);
+  });
+
   it("接素材库的图:先加图片节点再接;同一张图第二拍直接接已有节点;不能用的素材报错", () => {
     const usableImages = new Set(["11111111-1111-4111-8111-111111111111"]);
     const r = boardEdit({ shot: "s1_shen", edits: [{ action: "connect", beats: "all", port: "refs", image: { asset: "11111111-1111-4111-8111-111111111111" } }] }, start(), { usableImages });
@@ -156,9 +163,9 @@ describe("第三期:接线(connect / disconnect / set_prefer)", () => {
     expect(node).toMatchObject({ refs: [{ entity: "shen_yan", slot: "front" }], prompt: { src: "mine", text: "雾中侧影,煤气灯逆光" }, modelKey: "image-01" });
     const views = describeChanges(r.state.base, r.state.work, r.state.staged);
     expect(views.map((v) => [v.where, v.field, v.after])).toEqual([
-      ["画布板 · AI 图 node_ai1(第 1 拍开头)", "参考图", "设定「沈砚」的front"],
-      ["画布板 · AI 图 node_ai1(第 1 拍开头)", "画面提示词", "自己写:雾中侧影,煤气灯逆光"],
-      ["画布板 · AI 图 node_ai1(第 1 拍开头)", "图片模型", "Image-01"],
+      ["画布板 · AI 图(第 1 拍开头)", "参考图", "设定「沈砚」的front"],
+      ["画布板 · AI 图(第 1 拍开头)", "画面提示词", "自己写:雾中侧影,煤气灯逆光"],
+      ["画布板 · AI 图(第 1 拍开头)", "图片模型", "Image-01"],
     ]);
     const applied = applyAll(base, r.state.staged);
     expect(applied.boards.s1_shen).toEqual(r.state.work.boards.s1_shen);

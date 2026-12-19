@@ -198,8 +198,8 @@ describe("小秘书 skill_draft", () => {
 
     const cs = await applyPending(threadId);
     expect(cs.items.map((c) => [c.where, c.field, c.after])).toEqual([
-      [expect.stringContaining("AI 图 node_ai1"), "画面提示词", "AI 写:灯塔旋梯,老人背影,冷色"],
-      [expect.stringContaining("AI 图 node_free"), "画面提示词", "AI 写:浓雾中一盏孤灯,冷色"],
+      ["画布板 · AI 图(第 1 拍开头,还没挑图)", "画面提示词", "AI 写:灯塔旋梯,老人背影,冷色"],
+      ["画布板 · AI 图(还没挑图)", "画面提示词", "AI 写:浓雾中一盏孤灯,冷色"],
     ]);
     const [shot] = await db.select().from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, "light")));
     const nodes = (shot!.board as { nodes: Array<{ id: string; prompt?: { src: string; text: string; sourceHash?: string } }> }).nodes;
