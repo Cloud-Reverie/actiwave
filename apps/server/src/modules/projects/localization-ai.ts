@@ -72,16 +72,22 @@ export function approxTokens(text: string): number {
   return Math.ceil(cjk * 0.75 + other / 3.5);
 }
 
-/** 每次调用不随条目变的输入:技能的系统提示、作品名和简介、条目外面的说明(按 work.translate 的提示词量过) */
-export const PROMPT_OVERHEAD_TOKENS = 900;
+/**
+ * 每次调用不随条目变的输入:技能的系统提示、作品名和简介、条目外面的说明。
+ * 2026-12 在 DeepSeek 上补翻两部示范作品量过(9 批):这部分每批约 450–500 token。
+ */
+export const PROMPT_OVERHEAD_TOKENS = 500;
 /** 每条在输入里的位置说明、长度上限和 JSON 外壳 */
 const ITEM_INPUT_TOKENS = 30;
 /** 每条输出的 JSON 外壳 */
 const ITEM_OUTPUT_TOKENS = 12;
 /** 译文相对原文的 token 倍数(中译英会变长,往多里估) */
 const OUTPUT_FACTOR = 1.5;
-/** 推理模型的思考段:每批一个底数,再按译文长度加 */
-const THINKING_BASE_TOKENS = 600;
+/**
+ * 推理模型的思考段:每批一个底数,再按译文长度加。思考长短每批不定,同样两部作品:
+ * 合起来估得准,单看一部偏差约两成(一部估低、一部估高),所以确认卡上写「约」。
+ */
+const THINKING_BASE_TOKENS = 700;
 const THINKING_FACTOR = 1;
 
 export interface AiBatchPlan { phase: AiPhase; units: number; chars: number; inputTokens: number; outputTokens: number }

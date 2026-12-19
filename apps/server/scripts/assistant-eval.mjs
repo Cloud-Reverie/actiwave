@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
- * AI 小秘书评测(ADR-086 第零期问答、ADR-087 第一期改稿):经创作端接口对示范作品提问或提改稿要求,
- * 按题目里的标准判对错(回答 + 改动卡片上的条目),记下步数、用时、用量和花费。
+ * AI 小秘书评测(ADR-086 第零期问答、ADR-087 第一期改稿、ADR-088 第二期结构与多语言):经创作端接口对示范作品提问或提改稿要求,
+ * 按题目里的标准判对错(回答 + 改动卡片上的条目 + 确认卡 + 备忘 + 直接应用),记下步数、用时、用量和花费。
  * 走的是完整链路(发起一轮、执行器、内核、读写工具、暂存、计费、落库),和创作者在面板里提问一样。
  * 改动只进暂存区:每道题判完把还没应用的放弃掉;标了 apply 的题点「应用」后再「撤销这一批」,示范作品最后回到原样。
+ * 确认卡(补翻)只判出没出、出得对不对,评测不点确认;直接应用的题判完把自动写入的那一批撤销。
+ * 每个评测对话开始时清空备忘(备忘跟着作品走,不让上一道题的备忘带进下一道);题目要的目标语言(languages)
+ * 没加的先加上(只改语言设置,不动译文)。
  *
  * 只用仓库自带的三部示范作品(assistant-eval-cases.mjs),作品要先在这个账号下:
  *   pnpm --filter @actiwave/server db:seed && node scripts/seed-changye.mjs && node scripts/seed-rainstop.mjs
@@ -14,6 +17,7 @@
  *     [--smoke] [--only id1,id2] [--out /tmp/assistant-eval] [--setup-aicloud]
  * --smoke 只跑标了 smoke 的几道(真模型快速检查);--setup-aicloud 只用于本地库:建 AICloud 渠道和 DeepSeek 模型
  * 并排到技能第一位、打开总开关(密钥由云端环境的代理注入,这里只写占位值;server 要带 NODE_USE_ENV_PROXY=1 启动)。
+ * 小秘书会调的起草技能和作品翻译(补翻卡要按它估价)也一并改用这个模型。
  * 输出:<out>/results.json(每道题的回答和判定)和 <out>/report.md(汇总表)。密码只从环境变量读,不打印。
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -36,6 +40,8 @@ const { values: args } = parseArgs({
 
 const AICLOUD = { channel: "AICloud(评测)", baseUrl: "https://aicloud-api.jdocloud.com", upstream: "deepseek-v4.1-flash-1214", model: "eval-deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash(评测)" };
 const ACTIVE = new Set(["queued", "running", "waiting"]);
+/** 小秘书会调的技能:skill_draft 的五种起草,和补翻卡估价用的作品翻译 */
+const HELPER_SKILLS = ["shot.beat.videoprompt", "codex.bio", "ending.hint", "ending.echoes", "chapter.recap", "work.translate"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let token = null;
@@ -84,8 +90,11 @@ async function setupAicloud() {
     if (!/409|已经有了|已存在/.test(String(err))) throw err;
   }
   await api("PATCH", "/admin/ai/skills/assistant.chat", { models: [AICLOUD.model], defaultModel: AICLOUD.model });
+  for (const key of HELPER_SKILLS) {
+    await api("PATCH", `/admin/ai/skills/${key}`, { models: [AICLOUD.model], defaultModel: AICLOUD.model }).catch((err) => console.log(`[eval] 技能 ${key} 没改成:${err.message}`));
+  }
   await api("PATCH", "/admin/assistant/settings", { enabled: true });
-  console.log(`[eval] 技能「小秘书对话」改用 ${AICLOUD.name},总开关已开`);
+  console.log(`[eval] 技能「小秘书对话」和 ${HELPER_SKILLS.length} 个起草、翻译技能改用 ${AICLOUD.name},总开关已开`);
 }
 
 const asList = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -121,14 +130,16 @@ export function gradeChanges(spec, items) {
 /** 按题目判一道题:返回没满足的项(空 = 通过) */
 export function grade(c, result) {
   const misses = [];
-  const ended = result.status === "completed" && ["completed", "ended"].includes(result.stopReason ?? "");
+  // 出确认卡的一轮到卡为止(stopReason confirm),模型不再接着说
+  const ended = result.status === "completed" && ["completed", "ended", ...(c.action ? ["confirm"] : [])].includes(result.stopReason ?? "");
   if (c.asks) {
     if (!(result.status === "completed" && result.stopReason === "ask_user") && !/[??]/.test(result.answer)) misses.push("没有先问用户");
   } else if (!ended && !(c.mayAsk && result.status === "completed" && result.stopReason === "ask_user")) {
     const why = result.stopReason === "ask_user" ? `:问了「${result.asked ?? ""}」` : result.error ? `:${result.error}` : "";
     misses.push(`这一轮没有正常答完(${result.status}/${result.stopReason ?? "-"}${why})`);
   }
-  misses.push(...gradeChanges(c.asks ? { none: true } : c.changes, result.changes ?? []));
+  const askedInstead = c.changes?.orAsk && result.stopReason === "ask_user" && !(result.changes ?? []).length;
+  if (!askedInstead) misses.push(...gradeChanges(c.asks ? { none: true } : c.changes, result.changes ?? []));
   if (result.applyMisses) misses.push(...result.applyMisses);
   // 用 ask_user 提的问题也算回答的一部分
   const text = [result.answer, result.asked].filter(Boolean).join("\n");
@@ -136,6 +147,23 @@ export function grade(c, result) {
   for (const group of asList(c.any)) if (!asList(group).some((p) => hit(text, p))) misses.push(`缺其一:${asList(group).map(show).join(" / ")}`);
   for (const p of [...asList(c.forbid), ...ALWAYS_FORBID]) if (hit(text, p)) misses.push(`不该出现 ${show(p)}${p instanceof RegExp ? `(如「${text.match(p)[0]}」)` : ""}`);
   if (c.tools?.length && !c.tools.some((t) => result.tools.includes(t))) misses.push(`没调用 ${c.tools.join(" / ")}`);
+  misses.push(...gradeExtras(c, result));
+  return misses;
+}
+
+/** 第二期:确认卡、备忘、直接应用 */
+export function gradeExtras(c, result) {
+  const misses = [];
+  const cards = result.actions ?? [];
+  if (c.action) {
+    const card = cards.find((a) => a.kind === c.action.kind && (!c.action.lang || a.lang === c.action.lang));
+    if (!card) misses.push(`没出${c.action.lang ? ` ${c.action.lang} 的` : ""}确认卡`);
+    else if (!(card.count > 0 && card.estimateMpt > 0)) misses.push(`确认卡没写条数或估价(${card.count} 条,${card.estimateMpt})`);
+  } else if (cards.length) misses.push(`不该出确认卡,却出了 ${cards.length} 张`);
+  for (const p of asList(c.memo)) if (!hit(result.memo ?? "", p)) misses.push(`备忘里缺 ${show(p)}`);
+  if (c.autoApplied === true && !result.autoApplied) misses.push("开着直接应用,这一批却没有自动写入");
+  if (c.autoApplied === false && result.autoApplied) misses.push("这一批不全是文字修改,却被自动写入了");
+  if (result.undoMisses) misses.push(...result.undoMisses);
   return misses;
 }
 
@@ -162,8 +190,10 @@ async function waitRun(runId) {
 async function runCase(c, projects) {
   const projectId = projects.get(c.work);
   if (!projectId) throw new Error(`这个账号下没有作品《${c.work}》,先跑示范作品的入库脚本`);
-  await api("PATCH", "/creator/assistant/prefs", { persona: c.persona ?? "lan" });
+  await api("PATCH", "/creator/assistant/prefs", { persona: c.persona ?? "lan", mode: c.mode ?? "preview" });
+  if (c.languages?.length) await ensureLanguages(projectId, c.languages);
   const thread = await api("POST", "/creator/assistant/threads", { projectId });
+  if (thread.memo) await api("PATCH", `/creator/assistant/threads/${thread.id}`, { memo: "" });
   const started = Date.now();
   const runs = [];
   for (const text of c.turns) {
@@ -177,12 +207,21 @@ async function runCase(c, projects) {
   const replies = detail.messages.slice(lastUser + 1).filter((m) => m.role === "assistant");
   const answer = replies.filter((m) => m.tools.length === 0).map((m) => m.text).join("\n\n").trim();
   const tools = replies.flatMap((m) => m.tools.map((t) => t.name));
-  const asked = replies.flatMap((m) => m.tools).find((t) => t.ask)?.ask?.question ?? null;
+  // 提问卡上用户看到的是问题加选项,判题时一起算
+  const ask = replies.flatMap((m) => m.tools).find((t) => t.ask)?.ask;
+  const asked = ask ? [ask.question, ...(ask.options ?? []).map((o) => `· ${o}`)].join("\n") : null;
   // 这一题的改动:最后一轮的卡片;多轮时改动并在同一张待应用卡片里,取最新的那张
   const cards = detail.changesets ?? [];
   const card = cards.find((cs) => cs.runId === last.id) ?? cards.filter((cs) => cs.status === "pending").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
   const changes = card ? card.items : [];
-  const applyMisses = c.apply && card ? await applyAndUndo(card) : c.apply ? ["没有改动可应用"] : undefined;
+  const autoApplied = !!card && card.status === "applied" && card.auto;
+  // 直接应用自动写入的那一批:判完撤销,示范作品回到原样
+  const undoMisses = autoApplied ? await undoCard(card) : undefined;
+  const applyMisses = c.apply && card && !autoApplied ? await applyAndUndo(card) : c.apply && !card ? ["没有改动可应用"] : undefined;
+  const actions = replies.flatMap((m) => m.tools.flatMap((t) => (t.action ? [t.action] : [])));
+  const memo = (await api("GET", `/creator/assistant/threads/${thread.id}`)).thread.memo;
+  // 这道题记下的备忘清掉,免得新对话带进下一道题
+  if (memo) await api("PATCH", `/creator/assistant/threads/${thread.id}`, { memo: "" }).catch(() => {});
   for (const cs of cards) if (cs.status === "pending") await api("POST", `/creator/assistant/changesets/${cs.id}/discard`).catch(() => {});
   const sum = (k) => runs.reduce((n, r) => n + (r[k] ?? 0), 0);
   const usage = runs.reduce((u, r) => ({ input: u.input + r.usage.input, output: u.output + r.usage.output, cacheRead: u.cacheRead + r.usage.cacheRead }), { input: 0, output: 0, cacheRead: 0 });
@@ -191,8 +230,29 @@ async function runCase(c, projects) {
     model: last.modelKey, steps: sum("steps"), seconds: Math.round((Date.now() - started) / 100) / 10,
     costMilli: sum("costMilli"), chatMpt: sum("chatMpt"), usage, tools, answer, asked,
     changes: changes.map(({ id, group, where, field, kind, before, after }) => ({ id, group, where, field, kind, before, after })),
+    actions: actions.map(({ kind, lang, count, chars, batches, estimateMpt }) => ({ kind, lang, count, chars, batches, estimateMpt })),
+    memo, autoApplied,
     ...(applyMisses ? { applyMisses } : {}),
+    ...(undoMisses?.length ? { undoMisses } : {}),
   };
+}
+
+/** 撤销直接应用写入的那一批 */
+async function undoCard(card) {
+  const undone = await api("POST", `/creator/assistant/changesets/${card.id}/undo`, {}).catch((e) => ({ error: e.message }));
+  return undone.error || !undone.done ? [`撤销自动写入的那一批没成功${undone.error ? `:${undone.error}` : ""}`] : [];
+}
+
+/** 题目要的目标语言没加的先加上(只改语言设置) */
+async function ensureLanguages(projectId, langs) {
+  const project = await api("GET", `/creator/projects/${projectId}`);
+  const current = project.languages ?? { source: "zh", targets: [] };
+  const missing = langs.filter((l) => !current.targets.some((t) => t.lang === l));
+  if (!missing.length) return;
+  await api("PATCH", `/creator/projects/${projectId}`, {
+    baseRevision: project.revision,
+    languages: { ...current, targets: [...current.targets, ...missing.map((lang) => ({ lang, live: false }))] },
+  });
 }
 
 /** 点「应用」再「撤销这一批」:两步都要成功 */
@@ -236,7 +296,10 @@ function report(rows) {
       ...r.turns.map((t) => `> ${t}`),
       "",
       r.answer || r.error || "(没有回答)",
-      ...(r.asked ? ["", `问用户:${r.asked}`] : []),
+      ...(r.asked ? ["", `问用户:${r.asked.replace(/\n/g, " ")}`] : []),
+      ...(r.actions?.length ? ["", ...r.actions.map((a) => `确认卡:${a.kind} ${a.lang},${a.count} 条 / ${a.chars} 字,${a.batches} 批,估 ${(a.estimateMpt / 1000).toFixed(2)} 点`)] : []),
+      ...(r.memo ? ["", `备忘:${r.memo.replace(/\n/g, " / ")}`] : []),
+      ...(r.autoApplied ? ["", "这一批按直接应用自动写入(判完已撤销)"] : []),
       ...(r.changes?.length ? ["", "改动:", "", ...r.changes.map((i) => `- ${i.group.title} · ${i.where} · ${i.field}:${clipText(i.before) ?? "(无)"} → ${clipText(i.after) ?? "(无)"}`)] : []),
       "",
     ]),
@@ -254,6 +317,7 @@ async function main() {
   if (!status.enabled) throw new Error(`小秘书现在不能用:${status.reason ?? "总开关没开"}`);
   const projects = await projectsByTitle();
   const persona = status.persona;
+  const mode = status.mode;
   mkdirSync(args.out, { recursive: true });
 
   const rows = [];
@@ -272,8 +336,8 @@ async function main() {
       }
     }
   } finally {
-    // 人设放回评测前的样子
-    await api("PATCH", "/creator/assistant/prefs", { persona }).catch(() => {});
+    // 人设和写入方式放回评测前的样子
+    await api("PATCH", "/creator/assistant/prefs", { persona, mode }).catch(() => {});
   }
   writeFileSync(join(args.out, "results.json"), JSON.stringify(rows, null, 2));
   writeFileSync(join(args.out, "report.md"), report(rows));

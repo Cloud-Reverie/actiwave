@@ -71,7 +71,7 @@ export class ActionService {
    */
   async proposeTranslate(owner: { userId: string; projectId: string }, l10nState: L10nState | undefined, ref: string | undefined): Promise<{ output: ToolOutput; card: boolean }> {
     if (!l10nState || !l10nState.targets.length) {
-      return { output: toolError("作品还没加别的语言,没有可以补翻的。加语言要作者自己在作品的语言设置里加。"), card: false };
+      return { output: toolError("作品还没加别的语言,没有可以补翻的。语言要用户自己在作品的「翻译」页(或发布页的「语言」)加上。"), card: false };
     }
     let lang: string;
     try {

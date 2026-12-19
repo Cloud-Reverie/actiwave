@@ -7,7 +7,7 @@
  * 批量补翻(l10n_translate)要花钱,走需确认的流程,不在这里。
  */
 import { z } from "zod";
-import { chapterCoverageIssues, langFallbacks, projectWarnings, validateProject, type LocalizationUnit } from "@actiwave/dsl";
+import { chapterCoverageIssues, CONTENT_LANGS, langFallbacks, projectWarnings, validateProject, type LocalizationUnit } from "@actiwave/dsl";
 import type { ChangeDraft } from "./changeset";
 import type { EditPlan, EditTool } from "./edit-tools";
 import type { EditContext } from "./edit-refs";
@@ -19,7 +19,11 @@ import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
 const json = (value: unknown) => JSON.stringify(value);
 
 function stateOrThrow(l10n: L10nState | undefined): L10nState {
-  if (!l10n || !l10n.targets.length) throw new ToolInputError("这部作品还没有加上别的语言。要加语言请用户在「多语言」页的语言设置里加。");
+  if (!l10n || !l10n.targets.length) {
+    const source = l10n?.source ?? "zh";
+    const addable = CONTENT_LANGS.filter((l) => !source.startsWith(l)).map(langName).join("、");
+    throw new ToolInputError(`这部作品还没有加上别的语言。语言要用户自己在作品的「翻译」页(或发布页的「语言」)加上,目前能加的只有:${addable}。`);
+  }
   return l10n;
 }
 
