@@ -1,7 +1,8 @@
 -- AI 小秘书第零期(ADR-086):六张 c_assistant_* 表。
 -- 对话(threads)、消息(messages)、每一轮的运行记录(runs)、每轮暂存的改动(changesets)、后台设置(control,单行)、
 -- 每个创作者的偏好(prefs)。只新建,不给已有的表加列、不改已有数据;外键都指向已有表(users、c_projects)。
--- 回退:packages/db/rollback/0054_assistant_tables.down.sql 删掉这六张表和本条迁移记录,别的表不受影响。
+-- 另给创作者角色加 /api/creator/assistant/* 的四条授权规则(和 /api/creator/projects/* 平级,keyMatch2 不会覆盖到)。
+-- 回退:packages/db/rollback/0054_assistant_tables.down.sql 删掉这六张表、这四条规则和本条迁移记录,别的表不受影响。
 CREATE TABLE "c_assistant_changesets" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"run_id" uuid NOT NULL,
@@ -109,4 +110,10 @@ CREATE INDEX "c_assistant_messages_run" ON "c_assistant_messages" USING btree ("
 CREATE INDEX "c_assistant_runs_thread" ON "c_assistant_runs" USING btree ("thread_id","created_at");--> statement-breakpoint
 CREATE INDEX "c_assistant_runs_user" ON "c_assistant_runs" USING btree ("user_id","created_at");--> statement-breakpoint
 CREATE INDEX "c_assistant_runs_active" ON "c_assistant_runs" USING btree ("status") WHERE "c_assistant_runs"."status" in ('queued', 'running');--> statement-breakpoint
-CREATE INDEX "c_assistant_threads_user_project" ON "c_assistant_threads" USING btree ("user_id","project_id","updated_at");
+CREATE INDEX "c_assistant_threads_user_project" ON "c_assistant_threads" USING btree ("user_id","project_id","updated_at");--> statement-breakpoint
+INSERT INTO casbin_rule (id, ptype, v0, v1, v2)
+SELECT gen_random_uuid(), 'p', 'creator', '/api/creator/assistant/*', m.act
+FROM (VALUES ('GET'), ('POST'), ('PATCH'), ('DELETE')) AS m(act)
+WHERE NOT EXISTS (
+  SELECT 1 FROM casbin_rule WHERE ptype = 'p' AND v0 = 'creator' AND v1 = '/api/creator/assistant/*' AND v2 = m.act
+);
