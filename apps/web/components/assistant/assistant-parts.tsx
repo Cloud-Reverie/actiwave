@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * 小秘书面板的小部件(ADR-086,设计稿):头像、正文排版、读取进度、人设选择、历史对话。
+ * 小秘书面板的小部件(ADR-086,设计稿):头像、正文排版、读取进度、人设选择、历史对话;
+ * 第二期(ADR-088)加了面板设置(改动怎么写进作品)和创作备忘。
  */
-import { PERSONAS, PERSONA_IDS, type AssistantThread, type Persona, type PersonaId } from "@actiwave/api";
+import { PERSONAS, PERSONA_IDS, type AssistantMode, type AssistantThread, type Persona, type PersonaId } from "@actiwave/api";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { blocks, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
+import { blocks, MEMO_LINE_MAX, MEMO_MAX_LINES, memoLines, memoProblem, toolsLine, type Inline, type ToolRow } from "@/lib/assistant-view";
 
 /** 占位头像:人设的单字(正式头像第一期起换) */
 export function PersonaAvatar({ persona, size = 28 }: { persona: Persona; size?: number }) {
@@ -188,6 +189,116 @@ export function PersonaMenu({ current, onPick, busy }: { current: PersonaId; onP
         );
       })}
       <p className="asst-pop-foot">只影响措辞。能力和确认规则完全一样;换了之后从下一轮生效。</p>
+    </div>
+  );
+}
+
+/** 面板设置:改动怎么写进作品(先给我看 / 文字修改直接应用),和创作备忘的入口 */
+export function SettingsMenu({
+  mode,
+  busy,
+  memoCount,
+  onMode,
+  onMemo,
+}: {
+  mode: AssistantMode;
+  busy: boolean;
+  memoCount: number;
+  onMode: (mode: AssistantMode) => void;
+  onMemo: () => void;
+}) {
+  const options: { id: AssistantMode; title: string; text: string }[] = [
+    { id: "preview", title: "先给我看", text: "改动放在卡片上,你看过点「应用」才写进作品。" },
+    {
+      id: "direct",
+      title: "文字修改直接应用",
+      text: "只改文字的一批,在这一轮说完时自动写进作品,卡片上能撤销。加删分镜、改剧情线、删东西和花点数的事仍然先问你。",
+    },
+  ];
+  return (
+    <div className="asst-pop asst-settings-menu" role="menu" aria-label="小秘书设置">
+      <p className="asst-pop-head">改动怎么写进作品</p>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={mode === o.id}
+          disabled={busy}
+          className={`asst-mode${mode === o.id ? " current" : ""}`}
+          onClick={() => onMode(o.id)}
+        >
+          <span className="asst-mode-radio" aria-hidden />
+          <span className="asst-mode-text">
+            <strong>{o.title}</strong>
+            <span>{o.text}</span>
+          </span>
+        </button>
+      ))}
+      <div className="asst-pop-sep" />
+      <button type="button" role="menuitem" className="asst-pop-row" onClick={onMemo}>
+        <span>创作备忘</span>
+        <span className="asst-dim">{memoCount ? `${memoCount} 条` : "还没有"}</span>
+        <span className="asst-caret" aria-hidden>
+          ›
+        </span>
+      </button>
+      <p className="asst-pop-foot">只对你自己生效,随时可以改回来。</p>
+    </div>
+  );
+}
+
+/** 创作备忘:小秘书在这部作品里一直遵守的约定,一行一条 */
+export function MemoView({ memo, saving, error, onSave, onBack }: { memo: string; saving: boolean; error: string | null; onSave: (memo: string) => void; onBack: () => void }) {
+  const [text, setText] = useState(() => memoLines(memo).join("\n"));
+  // 对话里小秘书刚记了新的一条:没在改的话跟着换
+  const [base, setBase] = useState(memo);
+  if (memo !== base) {
+    if (memoLines(text).join("\n") === memoLines(base).join("\n")) setText(memoLines(memo).join("\n"));
+    setBase(memo);
+  }
+  const problem = memoProblem(text);
+  const count = memoLines(text).length;
+  const changed = memoLines(text).join("\n") !== memoLines(memo).join("\n");
+  return (
+    <div className="asst-memo">
+      <div className="asst-history-head">
+        <h3>创作备忘</h3>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+          返回对话
+        </button>
+      </div>
+      <div className="asst-memo-body">
+        <p className="asst-memo-intro">
+          小秘书在这部作品里一直遵守的约定,比如「全篇用第二人称」「女主说话不带语气词」。你在对话里说过的长期约定,她也会自己记进来。
+        </p>
+        <textarea
+          value={text}
+          rows={8}
+          aria-label="创作备忘,一行一条"
+          placeholder={"一行一条,比如:\n全篇用第二人称\n女主说话不带语气词"}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <p className={`asst-memo-count${problem ? " bad" : ""}`}>
+          {problem ?? `${count} / ${MEMO_MAX_LINES} 条 · 每条 ${MEMO_LINE_MAX} 字以内`}
+        </p>
+        {error && (
+          <p className="asst-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="asst-memo-foot">
+        <p>新对话会带上这部作品最近一段对话的备忘。改了从下一句起生效。</p>
+        <div className="asst-memo-actions">
+          <button type="button" className="btn btn-ghost btn-sm" disabled={saving || !changed} onClick={() => setText(memoLines(memo).join("\n"))}>
+            还原
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" disabled={saving || !changed || !!problem} onClick={() => onSave(memoLines(text).join("\n"))}>
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -7,7 +7,15 @@
  * 面板收起时组件仍挂着(只是不显示):正在跑的一轮照样接收事件,顶栏入口显示转圈或小圆点。
  */
 import { ApiError, api } from "@actiwave/api/client";
-import { PERSONAS, type AssistantChangeset, type AssistantRun, type AssistantThreadDetail, type PersonaId } from "@actiwave/api";
+import {
+  PERSONAS,
+  type AssistantActionState,
+  type AssistantChangeset,
+  type AssistantMode,
+  type AssistantRun,
+  type AssistantThreadDetail,
+  type PersonaId,
+} from "@actiwave/api";
 import {
   assistantThreadKey,
   assistantThreadsKey,
@@ -24,12 +32,16 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { assistantDock, isDockShortcut, useAssistantDock } from "@/lib/assistant-dock";
 import {
+  actionCardsOf,
+  actionStateOf,
   applyEvent,
   askOf,
   cardsByTurn,
   elapsed,
   groupTurns,
   isActive,
+  latestActionCalls,
+  memoLines,
   mergeChangesets,
   mergeMessages,
   pageCue,
@@ -40,8 +52,8 @@ import {
   type Turn,
 } from "@/lib/assistant-view";
 import { points } from "@/lib/usage-format";
-import { ChangesetCard, QuestionCard } from "./assistant-cards";
-import { HistoryView, PersonaAvatar, PersonaMenu, RichText, Spinner, ToolList, useDismiss } from "./assistant-parts";
+import { ActionCard, ChangesetCard, QuestionCard } from "./assistant-cards";
+import { HistoryView, MemoView, PersonaAvatar, PersonaMenu, RichText, SettingsMenu, Spinner, ToolList, useDismiss } from "./assistant-parts";
 
 const threadStoreKey = (projectId: string) => `actiwave.assistant.thread:${projectId}`;
 const readThread = (projectId: string) => {
@@ -87,21 +99,27 @@ export function AssistantHost({ projectId }: { projectId: string }) {
   }, [enabled]);
 
   if (!enabled || !status.data) return null;
-  return <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} />;
+  return <AssistantPanel key={projectId} projectId={projectId} open={dock.open} persona={status.data.persona} mode={status.data.mode} />;
 }
 
-function AssistantPanel({ projectId, open, persona: personaId }: { projectId: string; open: boolean; persona: PersonaId }) {
+function AssistantPanel({ projectId, open, persona: personaId, mode }: { projectId: string; open: boolean; persona: PersonaId; mode: AssistantMode }) {
   const qc = useQueryClient();
   const pathname = usePathname();
   const project = useCreatorProject(projectId);
   const persona = PERSONAS[personaId];
-  const [view, setView] = useState<"chat" | "history">("chat");
+  const [view, setView] = useState<"chat" | "history" | "memo">("chat");
   const [threadId, setThreadIdState] = useState<string | null>(null);
   const [personaOpen, setPersonaOpen] = useState(false);
   const personaRef = useDismiss(
     personaOpen,
     useCallback(() => setPersonaOpen(false), []),
   );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useDismiss(
+    settingsOpen,
+    useCallback(() => setSettingsOpen(false), []),
+  );
+  const [memoError, setMemoError] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const patchPrefs = useAssistantPatchPrefs();
   const threads = useAssistantThreads(projectId);
@@ -120,6 +138,26 @@ function AssistantPanel({ projectId, open, persona: personaId }: { projectId: st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.error]);
   const archived = detail.data?.thread.status === "archived";
+  // 备忘跟着作品走:还没开对话时看最近一段对话的(新对话会带上它)
+  const memo = threadId ? (detail.data?.thread.memo ?? "") : (threads.data?.items.find((t) => t.status !== "archived")?.memo ?? "");
+  const memoSaving = createThread.isPending || patchThread.isPending;
+  const saveMemo = async (next: string) => {
+    setMemoError(null);
+    try {
+      let id = threadId;
+      if (!id) {
+        const t = await createThread.mutateAsync(projectId);
+        qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(t.id), { thread: t, messages: [], lastRun: null, changesets: [], actions: [] });
+        setThreadId(t.id);
+        id = t.id;
+      }
+      const t = await patchThread.mutateAsync({ id, patch: { memo: next } });
+      qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(id), (old) => (old ? { ...old, thread: t } : old));
+      void qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) });
+    } catch (err) {
+      setMemoError(errorText(err));
+    }
+  };
 
   const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -164,6 +202,46 @@ function AssistantPanel({ projectId, open, persona: personaId }: { projectId: st
             )}
           </div>
           <div className="asst-head-actions">
+            <div className="asst-settings" ref={settingsRef}>
+              <button
+                type="button"
+                className="asst-icon-btn"
+                title="设置和创作备忘"
+                aria-label="设置和创作备忘"
+                aria-haspopup="menu"
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen((v) => !v)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+                  <circle cx="15" cy="7" r="2" />
+                  <circle cx="9" cy="17" r="2" />
+                </svg>
+              </button>
+              {settingsOpen && (
+                <SettingsMenu
+                  mode={mode}
+                  busy={patchPrefs.isPending}
+                  memoCount={memoLines(memo).length}
+                  onMode={(m) => patchPrefs.mutate({ mode: m })}
+                  onMemo={() => {
+                    setSettingsOpen(false);
+                    setMemoError(null);
+                    setView("memo");
+                  }}
+                />
+              )}
+            </div>
             <button
               type="button"
               className="asst-icon-btn"
@@ -246,6 +324,8 @@ function AssistantPanel({ projectId, open, persona: personaId }: { projectId: st
             }}
             onRemove={removeThread}
           />
+        ) : view === "memo" ? (
+          <MemoView memo={memo} saving={memoSaving} error={memoError} onSave={(m) => void saveMemo(m)} onBack={() => setView("chat")} />
         ) : (
           <ChatView
             key={threadId ?? "new"}
@@ -360,6 +440,8 @@ function ChatView({
   const live = useLiveRun(projectId, threadId, lastRun, panelOpen);
   const run: AssistantRun | null = live?.final ?? lastRun;
   const running = isActive(lastRun) && !live?.final;
+  /** 在跑的是确认卡执行的那一轮:不调模型,上一问的读取进度不用展开,进度显示在卡上 */
+  const chatRunning = running && !lastRun?.action;
   const [text, setText] = useState("");
   const [cueOff, setCueOff] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -465,10 +547,14 @@ function ChatView({
                 key={turn.key}
                 turn={turn}
                 personaId={personaId}
-                live={i === turns.length - 1 && running ? live : null}
-                running={i === turns.length - 1 && running}
+                live={i === turns.length - 1 && chatRunning ? live : null}
+                running={i === turns.length - 1 && chatRunning}
                 cards={cards.get(turn.key) ?? []}
                 projectId={projectId}
+                threadId={threadId}
+                actions={detail?.actions ?? []}
+                liveAction={live?.action ?? null}
+                lastTurn={i === turns.length - 1 && !pending}
                 threadRunning={running || sending}
                 askActive={i === turns.length - 1 && !running && !pending && run?.stopReason === "ask_user"}
                 onSend={(t) => void start({ text: t })}
@@ -549,6 +635,10 @@ function TurnView({
   running,
   cards,
   projectId,
+  threadId,
+  actions,
+  liveAction,
+  lastTurn,
   threadRunning,
   askActive,
   onSend,
@@ -560,6 +650,12 @@ function TurnView({
   running: boolean;
   cards: AssistantChangeset[];
   projectId: string;
+  threadId: string | null;
+  /** 对话里各张确认卡后来怎样了,和正在跑的动作轮的进度 */
+  actions: AssistantActionState[];
+  liveAction: AssistantActionState | null;
+  /** 这是最后一问(之后用户没再说话):里面的确认卡还能确认 */
+  lastTurn: boolean;
   threadRunning: boolean;
   askActive: boolean;
   onSend: (text: string) => void;
@@ -569,6 +665,8 @@ function TurnView({
   const rows = toolRows(turn.replies, live?.tools);
   const texts = replyTexts(turn.replies);
   const ask = askOf(turn.replies);
+  const actionCards = actionCardsOf(rows);
+  const latestCalls = latestActionCalls(actionCards);
   const streaming = running && live?.text ? live.text : "";
   const failed = !running && turn.replies.length > 0 && turn.replies.at(-1)!.failed;
   const hasReply = rows.length > 0 || texts.length > 0 || !!streaming || running || cards.length > 0 || !!ask;
@@ -591,6 +689,18 @@ function TurnView({
           ))}
           {streaming && <RichText text={streaming} streaming />}
           {ask && <QuestionCard ask={ask} active={askActive} busy={threadRunning} onAnswer={onSend} />}
+          {threadId &&
+            actionCards.map((c) => (
+              <ActionCard
+                key={c.callId}
+                card={c}
+                state={actionStateOf(c.callId, actions, liveAction)}
+                latest={lastTurn && latestCalls.has(c.callId)}
+                threadId={threadId}
+                projectId={projectId}
+                running={threadRunning}
+              />
+            ))}
           {cards.map((cs) => (
             <ChangesetCard key={cs.id} cs={cs} projectId={projectId} running={threadRunning} onSend={onSend} onRefine={onRefine} />
           ))}
@@ -610,6 +720,14 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
       </p>
     );
   }
+  if (run.action) {
+    // 译了多少在确认卡上
+    return (
+      <p className="asst-progress">
+        <Spinner /> 正在补翻 · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止,已译的会留着。
+      </p>
+    );
+  }
   return (
     <p className="asst-progress">
       <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在想" : "正在看"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止。
@@ -619,6 +737,8 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
 
 /** 一轮结束后的说明:花费,以及停止、出错、被打断、到了上限时的下一步 */
 function RunEnd({ run, busy, onResume }: { run: AssistantRun; busy: boolean; onResume: () => void }) {
+  // 确认卡执行的那一轮(或点了取消记下的一条):结果和花费都在卡上,这里不再说,也不能「接着跑」
+  if (run.action) return null;
   const spent = run.chatMpt + run.creationMpt;
   const cost = spent > 0 ? `本轮 ${points(spent)}` : null;
   const action = (label: string) => (
