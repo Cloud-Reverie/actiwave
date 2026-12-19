@@ -20,12 +20,12 @@ const Detail = z.enum(["brief", "full"]).default("brief").describe("brief 精简
 
 // ---------- 名字解析:id、名称、标题都认 ----------
 
-function findShot(project: Project, ref: string): Shot | undefined {
+export function findShot(project: Project, ref: string): Shot | undefined {
   const key = ref.trim();
   return project.shots.find((s) => s.id === key) ?? project.shots.find((s) => (s.title ?? "").trim() === key);
 }
 
-function findEntity(project: Project, ref: string): EntityCard | undefined {
+export function findEntity(project: Project, ref: string): EntityCard | undefined {
   const key = ref.trim().replace(/^@/, "");
   return project.codex.find((c) => c.id === key)
     ?? project.codex.find((c) => c.name === key)
@@ -37,7 +37,7 @@ function findStoryline(project: Project, ref: string): Storyline | undefined {
   return project.storylines.find((l) => l.id === key) ?? project.storylines.find((l) => (l.title ?? "").trim() === key);
 }
 
-function candidates(list: string[], max = 30): string {
+export function candidates(list: string[], max = 30): string {
   return list.length > max ? `${list.slice(0, max).join("、")} 等 ${list.length} 个` : list.join("、");
 }
 

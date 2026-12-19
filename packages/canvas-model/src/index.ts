@@ -19,3 +19,4 @@ export * from "./first-port";
 export * from "./port-state";
 export * from "./gen-settings";
 export * from "./video";
+export * from "./project-ops";
