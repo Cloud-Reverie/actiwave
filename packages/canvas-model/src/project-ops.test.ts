@@ -38,6 +38,18 @@ describe("作品信息的操作", () => {
     expect("synopsis" in r.doc).toBe(false);
   });
 
+  it("章节结算整份替换,形状按章节结算校验", () => {
+    const recap = { event: "雾散了", quotes: [{ speaker: "gu", text: "原来如此" }] };
+    const t = { kind: "chapter" as const, chapter: "c1" };
+    const ok = applyProjectOp(doc, { op: "set", target: t, field: "recap", value: recap });
+    expect(ok.outcome.status).toBe("applied");
+    expect(ok.doc.chapters![0]!.recap).toEqual(recap);
+    const bad = applyProjectOp(doc, { op: "set", target: t, field: "recap", value: { event: "", quotes: [] } });
+    expect(bad.outcome.status).toBe("rejected");
+    const off = applyProjectOp(ok.doc, { op: "set", target: t, field: "recap", old: recap });
+    expect(off.doc.chapters![0]).toEqual({ id: "c1", title: "第一章" });
+  });
+
   it("逆操作把旧值放回", () => {
     const op = { op: "set" as const, target: { kind: "project" as const }, field: "synopsis", old: "民国上海", value: "新的" };
     const done = applyProjectOp(doc, op).doc;

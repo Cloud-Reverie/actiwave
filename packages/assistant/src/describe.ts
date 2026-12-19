@@ -242,7 +242,22 @@ function describeProject(change: Extract<StagedChange, { res: "project" }>, base
   const where = t.kind === "project" ? "作品"
     : t.kind === "chapter" ? `章节「${base.chapters?.find((c) => c.id === t.chapter)?.title ?? t.chapter}」`
       : `变量「${t.entity ? `${base.codex.find((c) => c.id === t.entity)?.name ?? t.entity}.` : ""}${t.key}」`;
+  if (op.field === "recap") {
+    const names = bothNames(base, work);
+    return { where, field: spec?.label ?? op.field, kind: "set", before: recapText(op.old, names), after: recapText(op.value, names), notes: [] };
+  }
   return { where, field: spec?.label ?? op.field, kind: "set", before: valueText(op.old), after: valueText(op.value), notes: [] };
+}
+
+/** 章节结算写成人话:完成事件一行,评语一句一行(有条件的写明条件) */
+function recapText(v: unknown, names: Names): string | null {
+  if (!v || typeof v !== "object") return valueText(v);
+  const r = v as { event?: unknown; quotes?: Array<{ speaker?: unknown; text?: unknown; condition?: Condition }> };
+  const quotes = (r.quotes ?? []).map((q) => {
+    const when = q.condition ? conditionText(q.condition, names) : "";
+    return `${names.entity(String(q.speaker ?? ""))}:${String(q.text ?? "")}${when ? `(${when}时)` : ""}`;
+  });
+  return clip([`完成事件:${String(r.event ?? "")}`, ...quotes].join("\n"), VALUE_MAX);
 }
 
 function describeCodex(change: Extract<StagedChange, { res: "codex" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {

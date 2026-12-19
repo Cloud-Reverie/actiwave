@@ -17,6 +17,7 @@ import {
   applyChange,
   changeLine,
   changesetIssues,
+  directApplicable,
   describeChanges,
   invertChange,
   keepMineOp,
@@ -34,6 +35,7 @@ import { jsonEqual, splitShotDoc, type OpOutcome, type ShotOp } from "@actiwave/
 import { EntityCard, Graph, ProjectSelection, type Project, type Shot, type ShotBoard, type Storyline, type VariableDecl } from "@actiwave/dsl";
 import { cAssistantChangesets, cAssistantControl, cAssistantRuns, cProjects, type CAssistantChangesetRow } from "@actiwave/db";
 import type { AuthUser } from "../../common/decorators/current-user.decorator";
+import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { readChapters } from "../projects/chapters";
 import { ProjectsRepository } from "../projects/projects.repository";
@@ -59,6 +61,8 @@ interface DiffDoc {
   marks?: Record<string, ItemMark>;
   told?: string;
   discarded?: { upgrade: string; reason: string };
+  /** 按直接应用模式自动应用的(ADR-088) */
+  auto?: boolean;
 }
 
 /** undo 列:应用和撤销时各项的结局;升级后不能撤销的原因 */
@@ -299,7 +303,7 @@ export class ChangesetService {
       return { ...v, state, current: m?.current ?? null, reason };
     });
     return {
-      id: row.id, threadId: row.threadId, runId: row.runId, status: row.status, items, issues: diff.issues, undoable,
+      id: row.id, threadId: row.threadId, runId: row.runId, status: row.status, items, issues: diff.issues, undoable, auto: !!diff.auto,
       createdAt: row.createdAt.toISOString(), appliedAt: row.appliedAt?.toISOString() ?? null, undoneAt: row.undoneAt?.toISOString() ?? null,
     };
   }
@@ -356,7 +360,9 @@ export class ChangesetService {
       const undo = readUndo(row.undo);
       const count = (state: AssistantChangeState) => Object.values(undo.items).filter((m) => m.state === state).length;
       const total = diff.items.length;
-      if (row.status === "applied") {
+      if (row.status === "applied" && diff.auto) {
+        notes.push(`你上一轮暂存的修改(${total} 处)全是文字修改,已经按用户开着的「直接应用」自动写进作品;用户可以在卡片上撤销。`);
+      } else if (row.status === "applied") {
         const skipped = count("skipped");
         notes.push(`你之前暂存的一批修改(${total} 处)用户已经应用了${skipped ? `,其中 ${skipped} 处因为和最新内容对不上被跳过,没有写进作品` : ""}。`);
       } else if (row.status === "discarded") {
@@ -400,7 +406,7 @@ export class ChangesetService {
 
   // ---------- 应用、放弃、撤销 ----------
 
-  private async owned(user: AuthUser, id: string): Promise<CAssistantChangesetRow> {
+  private async owned(user: Pick<AuthUser, "id">, id: string): Promise<CAssistantChangesetRow> {
     const [row] = await db.select().from(cAssistantChangesets).where(and(eq(cAssistantChangesets.id, id), eq(cAssistantChangesets.userId, user.id)));
     if (!row) throw new NotFoundException("改动不存在(或不属于你)");
     return row;
@@ -410,7 +416,7 @@ export class ChangesetService {
    * 在按用户的锁(和发起一轮同一把)和作品行锁之下做事:先拿用户锁再锁作品,
    * 和发起一轮(用户锁之后插运行记录,外键会碰作品行)的先后一致,不会互相等死。
    */
-  private async locked<T>(user: AuthUser, row: CAssistantChangesetRow, work: (repo: ProjectsRepository, fresh: CAssistantChangesetRow) => Promise<T>): Promise<T> {
+  private async locked<T>(user: Pick<AuthUser, "id">, row: CAssistantChangesetRow, work: (repo: ProjectsRepository, fresh: CAssistantChangesetRow) => Promise<T>): Promise<T> {
     return db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant:${user.id}`}))`);
       await tx.select({ id: cProjects.id }).from(cProjects).where(eq(cProjects.id, row.projectId)).for("update");
@@ -423,7 +429,10 @@ export class ChangesetService {
     });
   }
 
-  async apply(user: AuthUser, id: string, opts: { skipConflicts?: boolean }): Promise<AssistantApplyResult> {
+  /**
+   * 应用一批改动。auto = 直接应用模式在一轮结束时自动应用(ADR-088):有一项对不上就整批留着等用户,不跳过;应用了的记上 auto。
+   */
+  async apply(user: Pick<AuthUser, "id">, id: string, opts: { skipConflicts?: boolean; auto?: boolean }): Promise<AssistantApplyResult> {
     const row = await this.owned(user, id);
     return this.locked(user, row, async (repo, fresh) => {
       if (fresh.status !== "pending") throw new ConflictException("这批改动已经处理过了");
@@ -432,6 +441,7 @@ export class ChangesetService {
       const tried = tryAll(live.work, staged);
       const blocked = staged.filter((c) => tried.marks.get(c.id)?.state !== "applied");
       const diff = readDiff(fresh.diff);
+      if (opts.auto && blocked.length) return { applied: false, changeset: this.view(fresh, false) };
       if (tried.ok.length === 0 || (blocked.length && !opts.skipConflicts)) {
         const [saved] = await repo.conn.update(cAssistantChangesets)
           .set({ diff: { ...diff, marks: Object.fromEntries([...tried.marks].filter(([, m]) => m.state !== "applied")) } })
@@ -442,10 +452,27 @@ export class ChangesetService {
       const items = Object.fromEntries([...tried.marks].map(([k, m]) => [k, m.state === "applied" ? m : { ...m, state: "skipped" as const }]));
       const { marks: _marks, ...rest } = diff;
       const [saved] = await repo.conn.update(cAssistantChangesets)
-        .set({ status: "applied", appliedAt: new Date(), diff: rest, undo: { items } satisfies UndoDoc })
+        .set({ status: "applied", appliedAt: new Date(), diff: opts.auto ? { ...rest, auto: true } : rest, undo: { items } satisfies UndoDoc })
         .where(eq(cAssistantChangesets.id, fresh.id)).returning();
       return { applied: true, changeset: this.view(saved!, true) };
     });
+  }
+
+  /**
+   * 直接应用模式(ADR-088):一轮结束后,这一轮改到的那一批待应用改动全是文字修改就自动应用。
+   * 有结构改动、对不上的项,或者别的情况没应用成的,整批留着等用户;返回应用后的卡片(没应用为 null)。
+   */
+  async autoApply(userId: string, threadId: string, runId: string): Promise<AssistantChangeset | null> {
+    const pending = await this.pendingOf(threadId);
+    // 只管这一轮改到的那一批:之前留下、这一轮没碰的照旧等用户
+    if (!pending || pending.runId !== runId || !directApplicable(stagedOf(pending))) return null;
+    try {
+      const r = await this.apply({ id: userId }, pending.id, { auto: true });
+      return r.applied ? r.changeset : null;
+    } catch (err) {
+      log.warn(`小秘书直接应用没成: ${err instanceof Error ? err.message : String(err)}`, { threadId, changesetId: pending.id });
+      return null;
+    }
   }
 
   async discard(user: AuthUser, id: string): Promise<AssistantChangeset> {

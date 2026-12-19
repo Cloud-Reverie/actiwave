@@ -1,9 +1,12 @@
 import { Module } from "@nestjs/common";
+import { DraftsModule } from "../drafts/drafts.module";
 import { LlmModule } from "../llm/llm.module";
 import { ProjectsModule } from "../projects/projects.module";
 import { AssistantAdminController, AssistantController } from "./assistant.controller";
 import { AssistantService } from "./assistant.service";
 import { ChangesetService } from "./changesets";
+import { ActionService } from "./actions";
+import { AssistantDrafts } from "./drafts";
 import { AssistantExecutor, LocalAssistantExecutor } from "./executor";
 import { AssistantRunner } from "./runner";
 import { WorkSnapshots } from "./work";
@@ -14,12 +17,14 @@ import { WorkSnapshots } from "./work";
  * 改动集(ADR-087)的应用和撤销走分镜操作服务和作品仓库。
  */
 @Module({
-  imports: [LlmModule, ProjectsModule],
+  imports: [LlmModule, ProjectsModule, DraftsModule],
   controllers: [AssistantController, AssistantAdminController],
   providers: [
     AssistantService,
     AssistantRunner,
     ChangesetService,
+    ActionService,
+    AssistantDrafts,
     WorkSnapshots,
     {
       provide: AssistantExecutor,

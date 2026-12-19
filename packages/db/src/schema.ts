@@ -1270,8 +1270,10 @@ export const cAssistantThreads = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => cProjects.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
-    /** 创作备忘:长期有效的约定(P2 由 memo_save 写入) */
+    /** 创作备忘:长期有效的约定,一行一条(P2 由 memo_save 写入,用户也能在界面上改;新对话带上同一作品最近一个对话的备忘) */
     memo: text("memo").notNull().default(""),
+    /** 模型最近一次看到的备忘(对话第一句带上、memo_save 写过);和 memo 不同时下一句的状态更新里告诉模型 */
+    memoSeen: text("memo_seen").notNull().default(""),
     status: text("status").$type<(typeof ASSISTANT_THREAD_STATUS_VALUES)[number]>().notNull().default("active"),
     /** 线程开始时放进第一条消息的作品上下文:full 整份剧本文件 / overview 只放概况;tokens 是估算 */
     contextMode: text("context_mode"),
@@ -1338,6 +1340,8 @@ export const cAssistantRuns = pgTable(
     creationMpt: bigint("creation_mpt", { mode: "number" }).notNull().default(0),
     usage: jsonb("usage").notNull().default({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
     cancelRequested: boolean("cancel_requested").notNull().default(false),
+    /** 动作轮(P2 起,ADR-088):执行的是用户确认过的哪张确认卡、执行到哪儿了;空 = 普通的一轮对话。形状见 @actiwave/assistant 的 ActionRecordSchema */
+    action: jsonb("action"),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

@@ -33,10 +33,13 @@ import { storage } from "../../infra/storage";
 import { AssetsService } from "../assets/assets.service";
 import { LlmService } from "../llm/llm.service";
 import { runDraftSkill } from "../llm/run-draft";
-import { acceptTranslations, aiTodo, AiTranslationSchema, glossaryLines, nextBatch, promptItems, repairMentions, whereOf } from "./localization-ai";
+import { acceptTranslations, aiTodo, AiTranslationSchema, glossaryLines, nextBatch, planBatches, promptItems, repairMentions, whereOf, type AiPlan } from "./localization-ai";
 import { resolveTexts, workUnits, type LocalizationRowLite, type ResolvedText, type RowVoice } from "./localization-layers";
 import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService, toLite } from "./projects.service";
+
+/** 小秘书发起的补翻(ADR-088):费用记在哪一轮名下(来源 assistant),停止信号 */
+export interface AiTranslateBy { runId: string; signal?: AbortSignal }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,7 +102,7 @@ export class LocalizationsService {
     private readonly assets: AssetsService,
   ) {}
 
-  private async owned(user: AuthUser, id: string, lang: string): Promise<CProjectRow> {
+  private async owned(user: Pick<AuthUser, "id">, id: string, lang: string): Promise<CProjectRow> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const languages = readLanguages(row.languages);
@@ -281,10 +284,21 @@ export class LocalizationsService {
   }
 
   /**
+   * 补翻这种语言还要译多少(小秘书的补翻确认卡,ADR-088):条数、原文字数,按分批预估每次调用的 token。
+   * 和 aiTranslate 不带 keys 时挑的是同一批条目。
+   */
+  async aiPlan(user: Pick<AuthUser, "id">, id: string, lang: string): Promise<AiPlan> {
+    const row = await this.owned(user, id, lang);
+    const { units } = await this.unitsOf(id, row);
+    const texts = resolveTexts(units, await this.rowsOf(id, lang), lang);
+    return planBatches(aiTodo(units, texts, lang), [...glossaryLines(units, texts)].length);
+  }
+
+  /**
    * AI 翻译下一批(ADR-074 第 2 期):名字没译完先译名字做词表,之后按批译正文;存下后返回还剩几条。
    * 一次只调一次模型(几十秒),创作端反复调用直到译完;中途停下不丢已译的。
    */
-  async aiTranslate(user: AuthUser, id: string, lang: string, keys?: readonly string[]): Promise<LocalizationAiResult> {
+  async aiTranslate(user: Pick<AuthUser, "id">, id: string, lang: string, keys?: readonly string[], by?: AiTranslateBy): Promise<LocalizationAiResult> {
     const lock = `${id}:${lang}`;
     if (translating.has(lock)) throw new ConflictException("这部作品正在翻译这种语言,等这一批译完再试");
     translating.add(lock);
@@ -317,7 +331,10 @@ export class LocalizationsService {
           glossary: glossaryLines(units, texts),
           items: promptItems(batch.units, lang, (u) => whereOf(u, work)),
         },
-        { userId: user.id, projectId: id, schema: AiTranslationSchema, what: "AI 翻译" },
+        {
+          userId: user.id, projectId: id, schema: AiTranslationSchema, what: "AI 翻译",
+          ...(by ? { origin: "assistant" as const, originRef: by.runId, signal: by.signal } : {}),
+        },
       );
       const names = localizedNames(work, texts);
       const resolve = mentionResolver(work.codex, names);

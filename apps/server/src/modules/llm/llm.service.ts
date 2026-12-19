@@ -27,7 +27,7 @@ import { log } from "../../common/log";
 import { db } from "../../infra/db/client";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { SKILLS, buildMessages, type SkillDef } from "./skills";
-import { QuotaService, type MeteredRoute } from "./quota.service";
+import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service";
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import type { AiSkillInfo, AiSkillUpdateInput, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
@@ -426,7 +426,7 @@ export class LlmService {
   async runSkillOnce<T = string>(
     skill: string,
     input: Record<string, unknown>,
-    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string } = {},
+    opts: { userId?: string; projectId?: string; schema?: ZodType<T>; signal?: AbortSignal; modelKey?: string; origin?: CallOwner["origin"]; originRef?: string } = {},
   ): Promise<{ data: T; usage?: TokenUsage; imagesUsed: boolean }> {
     opts.signal?.throwIfAborted();
     if (!SKILLS[skill]) throw new NotFoundException(`未知 skill "${skill}"`);
@@ -436,7 +436,7 @@ export class LlmService {
     ]);
     return this.withCandidates(skill, candidates, opts.signal, async (c) => {
       const { req, imagesUsed } = this.chatRequest(skill, c, settings, { ...input, projectId: opts.projectId }, opts.signal);
-      const provider = this.quota.meteredProvider(c, { userId: opts.userId, projectId: opts.projectId, skill });
+      const provider = this.quota.meteredProvider(c, { userId: opts.userId, projectId: opts.projectId, skill, ...(opts.origin ? { origin: opts.origin, originRef: opts.originRef } : {}) });
       if (opts.schema) return { ...(await generateStructured(provider, req, opts.schema)), imagesUsed };
       const out = await provider.chat(req);
       return { data: out.content as T, usage: out.usage, imagesUsed };

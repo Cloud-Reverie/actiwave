@@ -3692,6 +3692,12 @@
           "notNull": true,
           "default": false
         },
+        "action": {
+          "name": "action",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "heartbeat_at": {
           "name": "heartbeat_at",
           "type": "timestamp with time zone",
@@ -3861,6 +3867,13 @@
         },
         "memo": {
           "name": "memo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "memo_seen": {
+          "name": "memo_seen",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

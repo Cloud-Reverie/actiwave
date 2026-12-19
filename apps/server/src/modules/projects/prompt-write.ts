@@ -104,6 +104,43 @@ export class PromptWriteService {
     throw new BadRequestException(outcome.message ?? "提示词没能写入");
   }
 
+  /**
+   * 小秘书的 skill_draft(ADR-088):按给的这一版分镜(小秘书的工作副本,可能带着还没应用的修改)写一拍的视频提示词,
+   * 不写库,交回带指纹的值,由小秘书暂存进改动卡片。模型、字数上限和网页「AI 写」一样;note 是用户对写法的要求,
+   * 跟在草稿后面带给技能;有草稿(polish)时在草稿上润色。费用来源记 assistant、记在那一轮名下。
+   */
+  async draftBeatPrompt(
+    owner: { userId: string; projectId: string; runId: string; signal?: AbortSignal },
+    doc: ShotDoc,
+    beatId: string,
+    opts: { note?: string; polish?: boolean },
+  ): Promise<{ value: GenPrompt; warnings: string[] }> {
+    const row = await this.repo.findOwned(owner.projectId, owner.userId);
+    if (!row) throw new NotFoundException("作品不存在(或不属于你)");
+    const beat = doc.beats.find((b) => b.id === beatId);
+    if (!beat) throw new BadRequestException("这一拍不在了");
+    const work = readGenDefaults(row.genDefaults);
+    const entities: EntityCard[] = (await this.repo.listCodex(owner.projectId)).flatMap((r) => {
+      const parsed = EntityCard.safeParse(r.doc);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const read = promptWriteInputOf(doc, beatId, { stylePrompt: row.stylePrompt, entities });
+    const modelKey = await this.modelFor(undefined, work.promptModelKey);
+    const max = await this.board.promptLimitOf(doc, { kind: "beat", beatId }, work);
+    const current = opts.polish ? (beat.videoprompt?.text ?? "") : "";
+    const draft = [current, opts.note?.trim() ? `创作者对这次写法的要求:${opts.note.trim()}` : ""].filter(Boolean).join("\n\n");
+    const { data } = await this.llm.runSkillOnce<string>(
+      "shot.beat.videoprompt",
+      { ...(read?.vars ?? { style: row.stylePrompt.trim() }), limit: String(Math.floor(max * 0.9)), draft },
+      { userId: owner.userId, projectId: owner.projectId, signal: owner.signal, origin: "assistant", originRef: owner.runId, ...(modelKey ? { modelKey } : {}) },
+    );
+    const text = cleanPromptText(data);
+    if (!text) throw new BadRequestException("AI 这次没有写出内容,再试一次");
+    const warnings = [...(read?.warnings ?? [])];
+    if (text.length > max) warnings.push(`AI 写了 ${text.length} 字,超过模型的 ${max} 字上限,生成前要压缩一下`);
+    return { value: { src: "ai", text, ...(read ? { sourceHash: read.sourceHash } : {}), writtenAt: new Date().toISOString() }, warnings };
+  }
+
   /** 停止:只能停自己在这部作品里发起的 */
   cancel(user: AuthUser, projectId: string, writeId: string): { cancelled: boolean } {
     const w = writing.get(writeId);
