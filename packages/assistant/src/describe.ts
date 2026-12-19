@@ -6,7 +6,9 @@
 import { fieldSpec, PROJECT_FIELDS, type GraphOp, type ShotOp } from "@actiwave/canvas-model";
 import type { Beat, ChoiceCard, ChoiceOption, Condition, DialogueLine, Project, Shot, ShotEnding, VarEffect, VariableDecl } from "@actiwave/dsl";
 import { codexFieldSpec, newCodexCard, type CodexOp } from "./codex-ops";
-import type { StagedChange, WorkCopy } from "./changeset";
+import { shotDocOf, type StagedChange, type WorkCopy } from "./changeset";
+import { boardFieldText, nodeLabel } from "./board-view";
+import { beatsWithOwnModel, GEN_FIELD_LABELS, modelLabel, type GenOp } from "./gen";
 import { clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { keyOf, langName, unitsOf } from "./l10n";
 
@@ -106,7 +108,9 @@ function optionText(o: Partial<ChoiceOption>, names: Names): string {
   return `${o.label ?? ""}${extra.length ? `(${extra.join(";")})` : ""}`;
 }
 
-function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
+function describeShot(change: Extract<StagedChange, { res: "shot" }>, baseWork: WorkCopy, workCopy: WorkCopy): Omit<ChangeView, "id" | "group"> {
+  const base = baseWork.project;
+  const work = workCopy.project;
   const names = bothNames(base, work);
   const before = base.shots.find((s) => s.id === change.shot);
   const after = work.shots.find((s) => s.id === change.shot);
@@ -147,7 +151,16 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
         const option = (before ?? after)?.choices.find((c) => c.id === t.choice)?.options.find((o) => o.id === t.option);
         return { where: `选项「${clip(option?.label ?? t.option, 20)}」`, field: label, kind: "set", before: fieldValue(main.field, main.old, names, base, work), after: fieldValue(main.field, main.value, names, base, work), notes };
       }
-      return { where: "画布板", field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
+      // 画布板(第三期):来源写成设定名、节点,模型写成名字
+      const doc = shotDocOf(workCopy, change.shot) ?? shotDocOf(baseWork, change.shot);
+      if (!doc) return { where: "画布板", field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
+      const codex = [...work.codex, ...base.codex];
+      const text = (v: unknown) => boardFieldText(main.field, v, doc, codex, workCopy.models ?? baseWork.models);
+      if (change.ops.some((o) => o.op === "insert" && o.list.kind === "nodes")) notes.push("在画布板上加一个图片节点接上");
+      if (t.kind === "beatBoard" && main.field === "first" && change.ops.some((o) => o.op === "set" && o.field === "last" && o !== main)) notes.push("尾帧要先有首帧,尾帧一起断开");
+      if (t.kind === "beatBoard") return { where: `${beatLabel(t.beat)} · 画布板`, field: label, kind: "set", before: text(main.old), after: text(main.value), notes };
+      const node = doc.board.nodes.find((n) => n.id === t.node);
+      return { where: `画布板 · ${node ? nodeLabel(doc, node) : t.node}`, field: label, kind: "set", before: text(main.old), after: text(main.value), notes };
     }
     case "insert": {
       if (main.list.kind === "lines") {
@@ -383,6 +396,22 @@ function describeL10n(change: Extract<StagedChange, { res: "l10n" }>, base: Work
   return { where, field: "译文", kind, before: op.old?.value ?? null, after: op.value?.value ?? null, notes };
 }
 
+/** 作品的生成默认(第三期):一项里可能同时换模型和分辨率,写成一行 */
+function describeGen(change: Extract<StagedChange, { res: "gen" }>, base: WorkCopy, work: WorkCopy): Omit<ChangeView, "id" | "group"> {
+  const models = work.models ?? base.models;
+  const shown = (op: GenOp, v: string | undefined) => {
+    if (v === undefined) return op.field === "resolution" ? "模型默认档" : "跟随后台默认";
+    return op.field === "resolution" ? v : modelLabel(models, v) ?? v;
+  };
+  const side = (which: "old" | "value") => change.ops.map((op) => `${GEN_FIELD_LABELS[op.field]}:${shown(op, op[which])}`).join("\n");
+  const notes: string[] = [];
+  if (change.ops.some((o) => o.field !== "promptModelKey")) {
+    const own = beatsWithOwnModel(work);
+    if (own.length) notes.push(`单独选了模型的拍不跟着变:${own.slice(0, 4).join(";")}${own.length > 4 ? ` 等 ${own.length} 镜` : ""}`);
+  }
+  return { where: "作品", field: "生成默认", kind: "set", before: side("old"), after: side("value"), notes };
+}
+
 function groupOf(change: StagedChange, base: Project, work: Project): ChangeGroup {
   switch (change.res) {
     case "l10n": {
@@ -401,7 +430,8 @@ function groupOf(change: StagedChange, base: Project, work: Project): ChangeGrou
       const shot = base.shots.find((s) => s.id === change.shot) ?? work.shots.find((s) => s.id === change.shot);
       return { res: "shot", id: change.shot, title: shotTitle(shot, change.shot) };
     }
-    case "project": return { res: "project", id: "project", title: "作品信息" };
+    case "project":
+    case "gen": return { res: "project", id: "project", title: "作品信息" };
     case "codex": {
       const op = change.ops[0]!;
       const id = op.op === "create" ? op.card.id : op.entity;
@@ -415,12 +445,13 @@ function groupOf(change: StagedChange, base: Project, work: Project): ChangeGrou
 export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly StagedChange[]): ChangeView[] {
   return staged.map((change) => {
     const group = groupOf(change, base.project, work.project);
-    const body = change.res === "shot" ? describeShot(change, base.project, work.project)
+    const body = change.res === "shot" ? describeShot(change, base, work)
       : change.res === "project" ? describeProject(change, base.project, work.project)
         : change.res === "graph" ? describeGraph(change, base.project, work.project)
           : change.res === "newshot" ? describeNewShot(change, base.project, work.project)
             : change.res === "l10n" ? describeL10n(change, base, work)
-              : describeCodex(change, base.project, work.project);
+              : change.res === "gen" ? describeGen(change, base, work)
+                : describeCodex(change, base.project, work.project);
     return { id: change.id, group, ...body };
   });
 }

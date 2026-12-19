@@ -156,13 +156,14 @@ export const EDIT_TOOL_NAMES: readonly string[] = [
   "text_replace",
   "story_edit",
   "shot_create",
+  "shot_board_edit",
   "l10n_edit",
   "skill_draft",
   "memo_save",
 ];
 
 /** 需确认的工具:进度那一行里算「出了几张确认卡」 */
-export const CONFIRM_TOOL_NAMES: readonly string[] = ["l10n_translate"];
+export const CONFIRM_TOOL_NAMES: readonly string[] = ["l10n_translate", "media_generate"];
 
 export function toolRows(replies: AssistantMessage[], live: Record<string, LiveTool> = {}): ToolRow[] {
   return replies.flatMap((m) =>
@@ -186,8 +187,8 @@ export function toolsLine(rows: ToolRow[]): string {
   const labels = [...new Set(rows.map((r) => r.label))];
   const shown = labels.slice(0, 3).join("、");
   const edits = rows.filter((r) => EDIT_TOOL_NAMES.includes(r.name)).length;
-  // 需确认的工具(补翻)出的是确认卡,不算读也不算改(出错没出卡的算读了一次)
-  const confirms = rows.filter((r) => CONFIRM_TOOL_NAMES.includes(r.name) && !r.isError).length;
+  // 需确认的工具(补翻、生成)出的是确认卡,不算读也不算改(出错或没什么可做、没出卡的算读了一次)
+  const confirms = rows.filter((r) => CONFIRM_TOOL_NAMES.includes(r.name) && !r.isError && !!r.action).length;
   const reads = rows.length - edits - confirms;
   const counts = [reads ? `读了 ${reads} 次` : "", edits ? `改了 ${edits} 次` : "", confirms ? `出了 ${confirms} 张确认卡` : ""].filter(Boolean).join("、");
   return `${counts}:${shown}${labels.length > 3 ? " 等" : ""}`;

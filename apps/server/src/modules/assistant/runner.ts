@@ -17,8 +17,9 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  applyMemo, askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
-  type EditState, type StagedChange, type ToolOutput, type TurnLimits,
+  applyMemo, askUserOutput, askUserSpec, assetListOutput, assetListSpec, boardAssetIds, buildSystemPrompt, l10nTranslateSpec, mediaGenerateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveAssetQuery, resolveDraft, shotBoardEditSpec, skillDraftSpec, stageDraft,
+  BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  type EditState, type GenModels, type ShotBoardEditInput, type StagedChange, type ToolOutput, type TurnLimits, type WorkCopy,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
 import { formatPoints } from "@actiwave/db/price";
@@ -34,6 +35,7 @@ import { ChangesetService, stagedOf } from "./changesets";
 import { WorkSnapshots } from "./work";
 import { ActionService, actionStateOf } from "./actions";
 import { AssistantDrafts } from "./drafts";
+import { AssistantAssets } from "./assets";
 
 export const ASSISTANT_SKILL = "assistant.chat";
 
@@ -93,6 +95,7 @@ export class AssistantRunner {
     private readonly changesets: ChangesetService,
     private readonly actions: ActionService,
     private readonly drafting: AssistantDrafts,
+    private readonly assets: AssistantAssets,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
@@ -198,8 +201,11 @@ export class AssistantRunner {
 
   /** 这一轮的工作副本:作品现在的内容 + 这个对话里还没处理的暂存改动(对不上的项不进工作副本,下次暂存时从这一批里去掉) */
   private async editBox(run: typeof cAssistantRuns.$inferSelect): Promise<EditBox> {
-    const snapshot = await this.works.load(run.userId, run.projectId!);
-    const base = { project: snapshot.project, boards: snapshot.boards, ...(snapshot.l10n ? { l10n: snapshot.l10n } : {}) };
+    const [snapshot, models] = await Promise.all([this.works.load(run.userId, run.projectId!), this.genModels()]);
+    const base: WorkCopy = {
+      project: snapshot.project, boards: snapshot.boards, ...(snapshot.l10n ? { l10n: snapshot.l10n } : {}),
+      ...(snapshot.genDefaults ? { genDefaults: snapshot.genDefaults } : {}), ...(models ? { models } : {}),
+    };
     const pending = await this.changesets.pendingOf(run.threadId);
     let staged: StagedChange[] = [];
     if (pending) {
@@ -212,6 +218,18 @@ export class AssistantRunner {
     const rebuilt = rebuildWork(base, staged);
     const stale = new Set(rebuilt.stale);
     return { state: { base, work: rebuilt.work, staged: staged.filter((c) => !stale.has(c.id)) }, saving: Promise.resolve() };
+  }
+
+  /** 创作者能选的模型(改画布板、改生成默认时认模型名用);读不到时这一轮照常跑,改生成设置的工具会说读不到 */
+  private async genModels(): Promise<GenModels | undefined> {
+    try {
+      const [video, image, text] = await Promise.all([this.llm.listVideoModels(), this.llm.listImageModels(), this.llm.listTextModels()]);
+      const choice = (m: { key: string; label: string; isDefault: boolean; offline?: boolean }) => ({ key: m.key, label: m.label, isDefault: m.isDefault, ...(m.offline ? { offline: true } : {}) });
+      return { video: video.items, image: image.items.map(choice), text: text.items.map(choice) };
+    } catch (err) {
+      log.warn(`小秘书:模型清单没读到: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
   }
 
   /** 把这一轮的暂存改动写回库里,推一条 changeset 事件;一次一次排着写,写的总是当时最新的整批 */
@@ -251,7 +269,7 @@ export class AssistantRunner {
       execute: async (args) => {
         let out: ToolOutput;
         try {
-          out = exec(parseInput(spec, args), { project: box.state.work.project, l10n: box.state.work.l10n });
+          out = exec(parseInput(spec, args), box.state.work);
         } catch (err) {
           out = toolError(message(err, "读取"));
         }
@@ -259,7 +277,26 @@ export class AssistantRunner {
         return result(out);
       },
     }));
-    const write: KernelTool[] = [...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
+    const assetList: KernelTool = {
+      name: assetListSpec.name,
+      label: assetListSpec.label,
+      description: assetListSpec.description,
+      parameters: toJsonSchema(assetListSpec.input),
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          const work = box.state.work;
+          const query = resolveAssetQuery(parseInput(assetListSpec, args), work.project);
+          const { rows, total } = await this.assets.list(run.projectId!, query, work);
+          out = assetListOutput(query, rows, work, total);
+        } catch (err) {
+          out = toolError(message(err, "读取"));
+        }
+        track(assetListSpec.name, args, out);
+        return result(out);
+      },
+    };
+    const write: KernelTool[] = [...EDIT_TOOLS, ...BOARD_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
       name: tool.spec.name,
       label: tool.spec.label,
       description: tool.spec.description,
@@ -268,7 +305,10 @@ export class AssistantRunner {
         let out: ToolOutput;
         try {
           const before = box.state;
-          const r = runEdit(tool, parseInput(tool.spec, args), before);
+          const input = parseInput(tool.spec, args);
+          // 改画布板要接素材库里的图时,先查这些素材是不是本作品能用的图
+          const usableImages = tool.spec.name === shotBoardEditSpec.name ? await this.assets.usableImages(run.projectId!, boardAssetIds(input as ShotBoardEditInput)) : undefined;
+          const r = runEdit(tool, input, box.state, usableImages ? { usableImages } : {});
           box.state = r.state;
           out = r.output;
           if (r.state !== before) await this.savePending(box, run, ctx);
@@ -399,7 +439,7 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     };
-    return [...read, ...write, ask, translate, media, draft, memo];
+    return [...read, assetList, ...write, ask, translate, media, draft, memo];
   }
 
   /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */

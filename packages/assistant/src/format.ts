@@ -45,3 +45,8 @@ export function clip(text: string, max: number): string {
   if (chars.length <= max) return text;
   return `${chars.slice(0, max).join("")}…(还有 ${chars.length - max} 字)`;
 }
+
+/** 候选清单写成一行:超过 max 个时只列前面的,带上总数 */
+export function candidates(list: string[], max = 30): string {
+  return list.length > max ? `${list.slice(0, max).join("、")} 等 ${list.length} 个` : list.join("、");
+}

@@ -21,7 +21,7 @@ const l10n: L10nState = {
 const base: WorkCopy = { project: DEMO_PROJECT, boards: {}, l10n };
 const start = (work: WorkCopy = base): EditState => ({ base: work, work, staged: [] });
 let seq = 0;
-const ids = { newContentId: (p: "beat" | "line") => `${p}_t${++seq}`, newEntityId: () => `ent_t${++seq}`, newId: (p: string) => `${p}_t${++seq}`, now: () => "2026-12-19T00:00:00.000Z" };
+const ids = { newContentId: (p: string) => `${p}_t${++seq}`, newEntityId: () => `ent_t${++seq}`, newId: (p: string) => `${p}_t${++seq}`, now: () => "2026-12-19T00:00:00.000Z" };
 const edit = (name: string, input: unknown, state: EditState) => runEdit(tool(name), tool(name).spec.input.parse(input), state, ids);
 const enOf = (w: WorkCopy, key: string) => textsOf(w.l10n!, unitsOf(w.project, w.l10n!), "en").get(key);
 

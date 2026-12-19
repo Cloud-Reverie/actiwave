@@ -6,8 +6,8 @@
  * - 暂存时合并:同一处改了两次只留一项(旧值取第一次的,新值取最后一次的,改回原样就去掉这一项);
  *   改刚加的台词或拍,直接改进「新加」那一项;删掉刚加的台词、章节、变量、设定条目,和「新加」那一项一起去掉;
  *   改这一批里新建的分镜,并进「新建分镜」那一项。
- * - 操作用六套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、
- *   设定条目(本包的 CodexOp)、新建分镜(本包的 ShotRowOp,第二期)、译文(本包的 L10nOp,第二期)。
+ * - 操作用七套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、
+ *   设定条目(本包的 CodexOp)、新建分镜(本包的 ShotRowOp,第二期)、译文(本包的 L10nOp,第二期)、作品的生成默认(本包的 GenOp,第三期)。
  * - 剧情图的项做完后查这条线的结构(和剧情分支页保存时同一套校验),带出新问题就整项不做(别人在这期间改过图时会遇到)。
  * - 删除类的项(删设定条目、章节、变量,从剧情线上拿掉一镜,撤销新建分镜)做完后在整部作品上跑一遍校验:
  *   带出了新的错误(有地方还在用它)就整项不做,原因写明是哪里在用。所以试跑删除类的项时,工作副本要是整部作品。
@@ -39,6 +39,7 @@ import {
 import { applyCodexOp, CodexOp, invertCodexOp, keepMineCodex } from "./codex-ops";
 import { applyShotRowOp, invertShotRowOp, keepMineShotRow, ShotRowOp } from "./shot-rows";
 import { applyL10nOp, invertL10nOp, keepMineL10n, L10nOp, type L10nState } from "./l10n";
+import { applyGenOp, GenOp, invertGenOp, keepMineGen, type GenDefaults, type GenModels } from "./gen";
 
 // ---------- 工作副本 ----------
 
@@ -48,6 +49,10 @@ export interface WorkCopy {
   boards: Readonly<Record<string, ShotBoard>>;
   /** 多语言(第二期):加了别的语言的作品才有;改译文的项在它上面试跑 */
   l10n?: L10nState;
+  /** 作品的生成默认(第三期):改它的项在它上面试跑 */
+  genDefaults?: GenDefaults;
+  /** 创作者能选的模型(第三期):读作品时一起带上的平台信息,不是作品内容,不进改动;工具认模型名、卡片写模型名用 */
+  models?: GenModels;
 }
 
 export function projectInfoOf(project: Project): ProjectInfoDoc {
@@ -91,6 +96,7 @@ export const StagedChange = z.discriminatedUnion("res", [
   z.object({ id: ChangeId, res: z.literal("graph"), line: EntityId, ops: z.array(GraphOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("newshot"), shot: EntityId, ops: z.array(ShotRowOp).length(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("l10n"), ops: z.array(L10nOp).length(1) }).strict(),
+  z.object({ id: ChangeId, res: z.literal("gen"), ops: z.array(GenOp).min(1).max(3) }).strict(),
 ]);
 export type StagedChange = z.infer<typeof StagedChange>;
 
@@ -101,10 +107,11 @@ export type ChangeDraft =
   | { res: "codex"; ops: CodexOp[] }
   | { res: "graph"; line: string; ops: GraphOp[] }
   | { res: "newshot"; shot: string; ops: ShotRowOp[] }
-  | { res: "l10n"; ops: L10nOp[] };
+  | { res: "l10n"; ops: L10nOp[] }
+  | { res: "gen"; ops: GenOp[] };
 
 type AnyChange = StagedChange | ChangeDraft;
-export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | ShotRowOp | L10nOp;
+export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | ShotRowOp | L10nOp | GenOp;
 
 /** 删除类的项:做完要在整部作品上查有没有地方还在用被删的东西 */
 export function isRemoval(change: AnyChange): boolean {
@@ -114,7 +121,8 @@ export function isRemoval(change: AnyChange): boolean {
     case "graph": return change.ops.some((o) => o.op === "node-remove");
     case "newshot": return change.ops[0]!.op === "remove";
     case "shot":
-    case "l10n": return false;
+    case "l10n":
+    case "gen": return false;
   }
 }
 
@@ -192,6 +200,11 @@ export function applyChangeOp(work: WorkCopy, change: AnyChange, op: AnyOp): { w
       if (r.outcome.status !== "applied" || r.l10n === work.l10n) return { work, outcome: r.outcome };
       return { work: { ...work, l10n: r.l10n }, outcome: r.outcome };
     }
+    case "gen": {
+      const r = applyGenOp(work.genDefaults, op as GenOp);
+      if (r.outcome.status !== "applied" || r.gen === work.genDefaults) return { work, outcome: r.outcome };
+      return { work: { ...work, genDefaults: r.gen }, outcome: r.outcome };
+    }
   }
 }
 
@@ -232,6 +245,7 @@ export function invertChange<T extends AnyChange>(change: T): T {
     case "graph": return { ...change, ops: change.ops.map(invertGraphOp).reverse() };
     case "newshot": return { ...change, ops: [invertShotRowOp(change.ops[0]!)] };
     case "l10n": return { ...change, ops: change.ops.map(invertL10nOp).reverse() };
+    case "gen": return { ...change, ops: change.ops.map(invertGenOp).reverse() };
   }
 }
 
@@ -244,6 +258,7 @@ export function keepMineOp(res: StagedChange["res"], op: AnyOp, conflict: Extrac
     case "graph": return keepMineGraph(op as GraphOp, conflict);
     case "newshot": return work ? keepMineShotRow(op as ShotRowOp, work) : op;
     case "l10n": return keepMineL10n(op as L10nOp, conflict);
+    case "gen": return keepMineGen(op as GenOp, conflict);
   }
 }
 

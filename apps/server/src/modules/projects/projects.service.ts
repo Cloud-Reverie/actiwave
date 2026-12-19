@@ -1755,8 +1755,9 @@ export class ProjectsService {
    * 作品生成默认(分镜改版第 2B 期;ADR-082 存模型标识):视频模型要在创作者可选的列表里且没下线;
    * 分辨率要是这部作品默认会用的那个模型有的档,按能力表的写法存;写提示词的模型要在创作者可选的文本模型里且没下线。
    * 之后模型下线时,读的时候显示「（已下线）」,生成时拦下来让创作者换一个,这里不管。
+   * AI 小秘书应用改作品生成默认的改动时也调它(在应用的事务里,ADR-089)。
    */
-  private async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
+  async checkedGenDefaults(next: NonNullable<ProjectUpdateInput["genDefaults"]>): Promise<NonNullable<ProjectUpdateInput["genDefaults"]>> {
     const { items } = await this.llm.listVideoModels();
     const chosen = next.videoModelKey ? items.find((m) => m.key === next.videoModelKey) : undefined;
     if (next.videoModelKey && !chosen) throw new BadRequestException("genDefaults.videoModelKey: 这个视频模型现在不能选(没开放给创作者或分镜页还不认识)");

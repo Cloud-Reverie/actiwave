@@ -6,15 +6,21 @@
  */
 import { z } from "zod";
 import { projectWarnings, reachableShots, validateProject, type EntityCard, type Graph, type Project, type Shot, type Storyline } from "@actiwave/dsl";
-import { clip, conditionText, effectText, namesOf, type Names } from "./format";
+import { candidates, clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { searchWork, SEARCH_KINDS } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
 import type { L10nState } from "./l10n";
+import type { ShotBoard } from "@actiwave/dsl";
+import { boardView, videoModelsView } from "./board-view";
+import { genDefaultsView, type GenDefaults, type GenModels } from "./gen";
 
-/** 读类工具看到的作品(多语言只在作品加了别的语言时有) */
+/** 读类工具看到的作品(多语言只在作品加了别的语言时有;画布板、生成默认和模型清单第三期起有) */
 export interface WorkView {
   project: Project;
   l10n?: L10nState;
+  boards?: Readonly<Record<string, ShotBoard>>;
+  genDefaults?: GenDefaults;
+  models?: GenModels;
 }
 
 const json = (value: unknown) => JSON.stringify(value);
@@ -39,9 +45,7 @@ export function findStoryline(project: Project, ref: string): Storyline | undefi
   return project.storylines.find((l) => l.id === key) ?? project.storylines.find((l) => (l.title ?? "").trim() === key);
 }
 
-export function candidates(list: string[], max = 30): string {
-  return list.length > max ? `${list.slice(0, max).join("、")} 等 ${list.length} 个` : list.join("、");
-}
+export { candidates } from "./format";
 
 // ---------- work_overview ----------
 
@@ -256,6 +260,7 @@ export function storyGet(input: z.infer<typeof StoryGetInput>, { project }: Work
 export const ShotGetInput = z.object({
   shots: z.array(z.string().min(1).max(100)).min(1).max(10).describe("分镜的 id 或标题,一次最多 10 个"),
   detail: Detail,
+  board: z.boolean().optional().describe("true = 带上画布板:每拍首帧、尾帧、参考图接了什么,用哪个视频模型和分辨率;画布上的图片节点;作品的生成默认和能选的视频模型。改画布板、生成之前看它"),
 }).strict();
 
 export const shotGetSpec: ToolSpec<z.infer<typeof ShotGetInput>> = {
@@ -264,7 +269,8 @@ export const shotGetSpec: ToolSpec<z.infer<typeof ShotGetInput>> = {
   tier: "read",
   description:
     "读一个或多个分镜的内容:导演意图、简介、各拍(第几拍、拍 id、情节描述、台词:台词 id、说话人、原文)、选择卡(锚定第几拍、叙述、选项文案、变量效果、跳转、出现条件)、" +
-    "进入时的变量效果、结局信息。改台词或分析某一场之前先读它。detail=full 时再带上景别、运镜、光影、音效、时长。",
+    "进入时的变量效果、结局信息。改台词或分析某一场之前先读它。detail=full 时再带上景别、运镜、光影、音效、时长;" +
+    "board=true 时带上画布板(首尾帧和参考图的连线、每拍的模型和分辨率、AI 图节点的画面提示词)。",
   input: ShotGetInput,
 };
 
@@ -304,7 +310,8 @@ function shotView(shot: Shot, project: Project, names: Names, full: boolean) {
   };
 }
 
-export function shotGet(input: z.infer<typeof ShotGetInput>, { project }: WorkView): ToolOutput {
+export function shotGet(input: z.infer<typeof ShotGetInput>, view: WorkView): ToolOutput {
+  const { project } = view;
   const names = namesOf(project);
   const found: Shot[] = [];
   const missing: string[] = [];
@@ -315,9 +322,21 @@ export function shotGet(input: z.infer<typeof ShotGetInput>, { project }: WorkVi
   if (!found.length) {
     throw new ToolInputError(`没有找到分镜 ${missing.map((m) => `「${m}」`).join("")}。现有分镜:${candidates(project.shots.map((s) => `${s.title ?? s.id}(${s.id})`))}。`);
   }
+  const withBoard = input.board === true;
   const out = {
-    shots: found.map((s) => shotView(s, project, names, input.detail === "full")),
+    shots: found.map((s) => ({
+      ...shotView(s, project, names, input.detail === "full"),
+      ...(withBoard ? { board: boardView({ project, boards: view.boards ?? {}, ...(view.genDefaults ? { genDefaults: view.genDefaults } : {}), ...(view.models ? { models: view.models } : {}) }, s) } : {}),
+    })),
     ...(missing.length ? { notFound: missing } : {}),
+    ...(withBoard ? {
+      genDefaults: genDefaultsView(view),
+      ...(view.models ? {
+        videoModels: videoModelsView(view.models),
+        imageModels: view.models.image.filter((m) => !m.offline).map((m) => m.label),
+        promptModels: view.models.text.filter((m) => !m.offline).map((m) => m.label),
+      } : {}),
+    } : {}),
   };
   const beats = found.reduce((n, s) => n + s.beats.length, 0);
   return {

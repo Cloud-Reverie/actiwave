@@ -11,7 +11,7 @@ const tool = (name: string) => EDIT_TOOLS.find((t) => t.spec.name === name)!;
 const base: WorkCopy = { project: DEMO_PROJECT, boards: {} };
 const start = (work: WorkCopy = base): EditState => ({ base: work, work, staged: [] });
 let seq = 0;
-const ids = { newContentId: (p: "beat" | "line") => `${p}_t${++seq}`, newEntityId: () => `ent_t${++seq}` };
+const ids = { newContentId: (p: string) => `${p}_t${++seq}`, newEntityId: () => `ent_t${++seq}` };
 const edit = (name: string, input: unknown, state: EditState) => runEdit(tool(name), tool(name).spec.input.parse(input), state, ids);
 const shot = (w: WorkCopy, id: string) => w.project.shots.find((s) => s.id === id)!;
 const line = (w: WorkCopy, shotId: string, lineId: string) => shot(w, shotId).beats.flatMap((b) => b.dialogue).find((l) => l.id === lineId);
