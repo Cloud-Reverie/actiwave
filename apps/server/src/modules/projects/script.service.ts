@@ -47,6 +47,7 @@ import { ProjectsRepository } from "./projects.repository";
 import { ProjectsService } from "./projects.service";
 import { readChapters } from "./chapters";
 import { imageUsable } from "../assets/usable-image";
+import { readShotDoc } from "./shot-ops";
 
 /** 导入时的画布排布:手写剧本可只给节点坐标,出发点偏好缺省为空 */
 const ImportLayout = GraphLayoutSchema.extend({ edgePrefs: GraphLayoutSchema.shape.edgePrefs.default({}) });
@@ -87,23 +88,26 @@ export class ScriptService {
   }
 
   /**
-   * 草稿的剧本内容,实体按 id 引用(导出前的形状),不带译文和画布板:小秘书读作品用(ADR-086)。
-   * 只读自己的作品。
+   * 草稿的剧本内容,实体按 id 引用(导出前的形状),不带译文;另给各分镜的画布板(shotBoards,按分镜 id):小秘书读作品、改作品用(ADR-086、ADR-087)。
+   * 分镜按库里原样给(不拿行上的标题补缺),小秘书的修改要和应用时从库里读到的对得上。只读自己的作品。
    */
-  async draftSource(userId: string, id: string): Promise<ScriptSource> {
+  async draftSource(userId: string, id: string): Promise<ScriptSource & { shotBoards: Record<string, ShotBoard> }> {
     const row = await this.repo.findOwned(id, userId);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const { codex, shots, storylines } = await this.draftParts(id);
-    return { project: this.infoOf(row), codex, storylines, shots };
+    const { codex, storylines } = await this.draftParts(id, { shots: false });
+    const docs = (await this.repo.listShotRows(id)).map((r) => readShotDoc(r.id, { doc: r.doc, board: r.board }));
+    const shots = docs.map(({ board: _board, ...shot }) => shot);
+    const shotBoards = Object.fromEntries(docs.map((d) => [d.id, d.board]));
+    return { project: this.infoOf(row), codex, storylines, shots, shotBoards };
   }
 
   /** 草稿的设定、分镜(含画布板的原始行)、剧情流(含排布) */
-  private async draftParts(id: string) {
+  private async draftParts(id: string, opts: { shots: boolean } = { shots: true }) {
     const codex = (await this.repo.listCodex(id)).flatMap((r) => {
       const parsed = EntityCard.safeParse(r.doc);
       return parsed.success ? [parsed.data] : [];
     });
-    const docs = await this.projects.allShotDocs(id);
+    const docs = opts.shots ? await this.projects.allShotDocs(id) : [];
     const shots = docs.map(({ revision: _revision, board: _board, ...shot }) => shot);
     const storylines: ScriptStoryline[] = (await this.repo.listStorylineRows(id)).map((l) => {
       const graph = Graph.safeParse(l.doc);

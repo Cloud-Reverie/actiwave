@@ -18,6 +18,7 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService } from "../llm/llm.service";
+import { ChangesetService } from "./changesets";
 import { AssistantExecutor } from "./executor";
 import { KERNEL_PROTOCOLS } from "./models";
 import { ASSISTANT_SKILL, historyOf } from "./runner";
@@ -46,6 +47,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly executor: AssistantExecutor,
     private readonly llm: LlmService,
     private readonly works: WorkSnapshots,
+    private readonly changesets: ChangesetService,
   ) {}
 
   onModuleInit() {
@@ -179,7 +181,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const thread = await this.ownedThread(user, id);
     const rows = await db.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, id)).orderBy(asc(cAssistantMessages.seq));
     const [last] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.threadId, id)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
-    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null };
+    const changesets = await this.changesets.forThread(id, thread.projectId);
+    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets };
   }
 
   async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> {
@@ -210,13 +213,15 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     if (body.text) {
       const [{ n }] = await db.select({ n: count() }).from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)) as [{ n: number }];
       let workContext: string | undefined;
+      const pending = n === 0 ? null : await this.changesets.pendingOf(threadId);
+      const work = n === 0 || pending ? await this.works.load(user.id, projectId) : null;
       if (n === 0) {
-        const work = await this.works.load(user.id, projectId);
-        const built = buildWorkContext({ script: work.script, overview: () => workOverview({}, { project: work.project }).text, maxTokens: settings.fullWorkContextTokens });
+        const built = buildWorkContext({ script: work!.script, overview: () => workOverview({}, { project: work!.project }).text, maxTokens: settings.fullWorkContextTokens });
         workContext = built.text;
         context = { mode: built.mode, tokens: built.tokens };
       }
-      content = composeUserMessage({ workContext, cue: body.cue, text: body.text });
+      const updates = n === 0 ? [] : await this.changeUpdates(threadId, pending, work);
+      content = composeUserMessage({ workContext, updates, cue: body.cue, text: body.text });
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
@@ -255,6 +260,25 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     });
     this.executor.start(run.id, settings.platformConcurrency);
     return runView(run);
+  }
+
+  /**
+   * 发起新一轮前给模型的状态说明(ADR-087):上一批改动后来怎样了;还没应用的改动里和最新内容对不上的项
+   * (这之后用户或别处改过同一处)从这一批里去掉,并说明去掉了哪些。
+   */
+  private async changeUpdates(threadId: string, pending: Awaited<ReturnType<ChangesetService["pendingOf"]>>, work: Awaited<ReturnType<WorkSnapshots["load"]>> | null): Promise<string[]> {
+    const notes = await this.changesets.statusNotes(threadId);
+    if (pending && work) {
+      try {
+        const dropped = await this.changesets.dropStale(pending, { project: work.project, boards: work.boards });
+        if (dropped.length) {
+          notes.push(`你暂存的修改里有 ${dropped.length} 处和作品的最新内容对不上(之后有人改过同一处),已经从改动卡片上去掉:\n${dropped.map((l) => `- ${l}`).join("\n")}\n需要的话按最新内容重新改。`);
+        }
+      } catch (err) {
+        log.warn(`小秘书检查暂存改动失败: ${err instanceof Error ? err.message : String(err)}`, { threadId });
+      }
+    }
+    return notes;
   }
 
   async ownedRun(user: AuthUser, id: string): Promise<CAssistantRunRow> {

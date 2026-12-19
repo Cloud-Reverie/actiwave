@@ -1,6 +1,6 @@
 /**
- * AI 小秘书契约(ADR-086,第零期:只读问答)。
- * 创作端 /api/creator/assistant/*:状态与偏好、对话(线程)、每一轮的运行、实时事件(SSE,带序号可续传)、停止。
+ * AI 小秘书契约(ADR-086 第零期只读问答;ADR-087 第一期改稿:改动集、应用、撤销、提问)。
+ * 创作端 /api/creator/assistant/*:状态与偏好、对话(线程)、每一轮的运行、实时事件(SSE,带序号可续传)、停止、改动集。
  * 后台 /api/admin/assistant/settings:全局设置(总开关与各项限额,缺项按默认值)。
  * 一轮不绑在连接上:发起只是建一条运行记录;事件流断了凭最后收到的序号重连,缺的补发;每条消息都落库。
  */
@@ -65,6 +65,10 @@ export const AssistantRunSchema = z.object({
 });
 export type AssistantRun = z.infer<typeof AssistantRunSchema>;
 
+/** 提问卡片:小秘书用 ask_user 问用户的问题和选项(这一轮到此暂停,用户点选项或打字回答) */
+export const AssistantAskSchema = z.object({ question: z.string(), options: z.array(z.string()) });
+export type AssistantAsk = z.infer<typeof AssistantAskSchema>;
+
 /** 工具调用的一行进度(界面显示「读了哪些内容」) */
 export const AssistantToolCallSchema = z.object({
   callId: z.string(),
@@ -74,6 +78,8 @@ export const AssistantToolCallSchema = z.object({
   /** 结果的一行摘要;还没结束时为 null */
   summary: z.string().nullable(),
   isError: z.boolean(),
+  /** ask_user 的问题和选项(其他工具没有) */
+  ask: AssistantAskSchema.nullable().optional(),
 });
 export type AssistantToolCall = z.infer<typeof AssistantToolCallSchema>;
 
@@ -105,11 +111,81 @@ export const AssistantThreadSchema = z.object({
 });
 export type AssistantThread = z.infer<typeof AssistantThreadSchema>;
 
+/**
+ * 改动卡片上的一项(ADR-087)。state:
+ * pending 待应用;stale 暂存之后作品被改过、和最新内容对不上;conflict 应用时同一处已被别人改过(current 是现在的值);
+ * rejected 应用时被保存规则拒绝(reason);applied 已应用;skipped 应用时跳过;
+ * undone 已撤销;kept 撤销时保留了现在的值;undo_conflict 撤销时这一处之后被改过,等用户选还原还是保留;
+ * missing 撤销时目标已经不在了;locked 数据结构升级后不能撤销(reason)。
+ */
+export const ASSISTANT_CHANGE_STATES = ["pending", "stale", "conflict", "rejected", "applied", "skipped", "undone", "kept", "undo_conflict", "missing", "locked"] as const;
+export type AssistantChangeState = (typeof ASSISTANT_CHANGE_STATES)[number];
+
+export const AssistantChangeSchema = z.object({
+  id: z.string(),
+  group: z.object({ res: z.enum(["shot", "project", "codex"]), id: z.string(), title: z.string() }),
+  /** 在哪里:「第 2 拍 · 沈砚」 */
+  where: z.string(),
+  /** 改的是什么:「台词」「新加一句」 */
+  field: z.string(),
+  kind: z.enum(["set", "insert", "delete", "move", "create", "remove"]),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  /** 连带影响:要重新配音、提示词标「剧本已改」、一并清掉的画布板设置 */
+  notes: z.array(z.string()),
+  state: z.enum(ASSISTANT_CHANGE_STATES),
+  /** 冲突时这一处现在的值 */
+  current: z.string().nullable(),
+  /** 被拒绝、不能撤销、目标不在了的原因 */
+  reason: z.string().nullable(),
+});
+export type AssistantChange = z.infer<typeof AssistantChangeSchema>;
+
+/** 一批改动(改动卡片):pending 待应用;applied 已应用(可撤销);discarded 已放弃;undone 已撤销 */
+export const AssistantChangesetSchema = z.object({
+  id: z.uuid(),
+  threadId: z.uuid(),
+  /** 最后改到它的那一轮(卡片显示在这一轮下面) */
+  runId: z.uuid(),
+  status: z.enum(["pending", "applied", "discarded", "undone"]),
+  items: z.array(AssistantChangeSchema),
+  /** 这批改动新带出来的校验问题(不拦应用) */
+  issues: z.array(z.string()),
+  /** 已应用的这一批现在还能不能撤销(保留期内、不是全部被锁) */
+  undoable: z.boolean(),
+  createdAt: z.string(),
+  appliedAt: z.string().nullable(),
+  undoneAt: z.string().nullable(),
+});
+export type AssistantChangeset = z.infer<typeof AssistantChangesetSchema>;
+
+export const AssistantApplySchema = z.object({
+  /** true = 跳过冲突和被拒绝的项,应用其余 */
+  skipConflicts: z.boolean().optional(),
+});
+export type AssistantApply = z.input<typeof AssistantApplySchema>;
+
+/** 应用的结果:applied=false 表示有冲突或被拒绝的项,一项都没有写入(卡片上标出这些项) */
+export const AssistantApplyResultSchema = z.object({ applied: z.boolean(), changeset: AssistantChangesetSchema });
+export type AssistantApplyResult = z.infer<typeof AssistantApplyResultSchema>;
+
+export const AssistantUndoSchema = z.object({
+  /** 撤销时有冲突的项怎么办:restore 还原成应用前的,keep 保留现在的 */
+  decisions: z.record(z.string(), z.enum(["restore", "keep"])).optional(),
+});
+export type AssistantUndo = z.input<typeof AssistantUndoSchema>;
+
+/** 撤销的结果:done=false 表示还有冲突的项等用户决定(其余已经撤销) */
+export const AssistantUndoResultSchema = z.object({ done: z.boolean(), changeset: AssistantChangesetSchema });
+export type AssistantUndoResult = z.infer<typeof AssistantUndoResultSchema>;
+
 export const AssistantThreadDetailSchema = z.object({
   thread: AssistantThreadSchema,
   messages: z.array(AssistantMessageSchema),
   /** 最近一轮(没有为 null);在进行中时界面接着订阅它的事件 */
   lastRun: AssistantRunSchema.nullable(),
+  /** 这个对话里的改动集(按创建先后,最近 20 批) */
+  changesets: z.array(AssistantChangesetSchema),
 });
 export type AssistantThreadDetail = z.infer<typeof AssistantThreadDetailSchema>;
 
@@ -137,7 +213,7 @@ export type AssistantRunCreate = z.input<typeof AssistantRunCreateSchema>;
 /**
  * 事件流里的事件(每条带递增的 seq;断线后 GET events?after=<最后的 seq> 补发)。
  * status 状态变化;step 第几次调用模型;text / thinking 正文和思考的增量;tool_start / tool_end 工具进度;
- * message 一条落库的完整消息;end 本轮结束(带最终的运行记录,之后服务端关闭流)。
+ * message 一条落库的完整消息;changeset 暂存的改动集变了(整张卡片);end 本轮结束(带最终的运行记录,之后服务端关闭流)。
  */
 export const AssistantEventSchema = z.discriminatedUnion("type", [
   z.object({ seq: z.number().int(), type: z.literal("status"), status: AssistantRunStatusSchema }),
@@ -147,6 +223,7 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   z.object({ seq: z.number().int(), type: z.literal("tool_start"), callId: z.string(), name: z.string(), label: z.string() }),
   z.object({ seq: z.number().int(), type: z.literal("tool_end"), callId: z.string(), name: z.string(), isError: z.boolean(), summary: z.string() }),
   z.object({ seq: z.number().int(), type: z.literal("message"), message: AssistantMessageSchema }),
+  z.object({ seq: z.number().int(), type: z.literal("changeset"), changeset: AssistantChangesetSchema }),
   z.object({ seq: z.number().int(), type: z.literal("end"), run: AssistantRunSchema }),
 ]);
 export type AssistantEvent = z.infer<typeof AssistantEventSchema>;
@@ -170,6 +247,7 @@ export const AssistantEventStreamSchema = z.custom<ReadableStream<unknown>>((v) 
 
 const creatorTag = "创作端·小秘书";
 const ASSISTANT_ERRORS = { 404: "对话或运行不存在(或不属于你)", 409: "这个对话已经有一轮在进行,或你另一个对话正在进行", 503: "小秘书还没开放" };
+const CHANGESET_ERRORS = { 404: "改动不存在(或不属于你)", 409: "改动的状态不对(已经应用、放弃或撤销过),或小秘书还在改" };
 
 export const assistantEndpoints = [
   defineEndpoint({
@@ -211,6 +289,18 @@ export const assistantEndpoints = [
   defineEndpoint({
     method: "POST", path: "/api/creator/assistant/runs/{id}/cancel", summary: "停止这一轮(已经落库的消息保留)", tag: creatorTag, auth: true,
     params: { id: z.uuid() }, response: AssistantRunSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/changesets/{id}/apply", summary: "应用一批改动(整体写入;有冲突时一项都不写,除非选择跳过冲突项)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, body: AssistantApplySchema, response: AssistantApplyResultSchema, successStatus: 200, extraErrors: CHANGESET_ERRORS,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/changesets/{id}/discard", summary: "放弃一批还没应用的改动", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, response: AssistantChangesetSchema, successStatus: 200, extraErrors: CHANGESET_ERRORS,
+  }),
+  defineEndpoint({
+    method: "POST", path: "/api/creator/assistant/changesets/{id}/undo", summary: "撤销一批已应用的改动(逐项判断;之后被改过的项等用户决定)", tag: creatorTag, auth: true,
+    params: { id: z.uuid() }, body: AssistantUndoSchema, response: AssistantUndoResultSchema, successStatus: 200, extraErrors: CHANGESET_ERRORS,
   }),
   defineEndpoint({
     method: "GET", path: "/api/admin/assistant/settings", summary: "小秘书设置(总开关与各项限额)", tag: "管理端", auth: true,

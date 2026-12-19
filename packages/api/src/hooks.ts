@@ -919,6 +919,35 @@ export function useAssistantPatchThread() {
   });
 }
 
+/** 应用、撤销改动之后:对话详情(卡片状态)和这部作品的各项数据都重新取 */
+function refreshAfterChangeset(qc: ReturnType<typeof useQueryClient>, v: { threadId: string; projectId: string }) {
+  void qc.invalidateQueries({ queryKey: assistantThreadKey(v.threadId) });
+  void qc.invalidateQueries({ queryKey: [...creatorProjectsQueryRoot, v.projectId] });
+}
+export function useAssistantApplyChangeset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; threadId: string; projectId: string; skipConflicts?: boolean }) =>
+      api.assistantApplyChangeset(v.id, v.skipConflicts ? { skipConflicts: true } : {}),
+    onSettled: (_data, _err, v) => refreshAfterChangeset(qc, v),
+  });
+}
+export function useAssistantDiscardChangeset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; threadId: string }) => api.assistantDiscardChangeset(v.id),
+    onSettled: (_data, _err, v) => qc.invalidateQueries({ queryKey: assistantThreadKey(v.threadId) }),
+  });
+}
+export function useAssistantUndoChangeset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; threadId: string; projectId: string; decisions?: Record<string, "restore" | "keep"> }) =>
+      api.assistantUndoChangeset(v.id, v.decisions ? { decisions: v.decisions } : {}),
+    onSettled: (_data, _err, v) => refreshAfterChangeset(qc, v),
+  });
+}
+
 const assistantAdminKey = ["admin", "assistant", "settings"] as const;
 export function useAdminAssistantSettings() {
   return useQuery({ queryKey: assistantAdminKey, queryFn: () => api.adminAssistantSettings(), refetchOnWindowFocus: false });

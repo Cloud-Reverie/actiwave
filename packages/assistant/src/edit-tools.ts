@@ -567,6 +567,12 @@ function issueKeys(project: Project): Map<string, string> {
   return out;
 }
 
+/** 这批改动新带出来的校验问题(改后的作品里有、改前没有的),卡片上列出来,不拦应用 */
+export function changesetIssues(base: Project, work: Project): string[] {
+  const before = issueKeys(base);
+  return [...issueKeys(work)].filter(([k]) => !before.has(k)).map(([, v]) => v);
+}
+
 export interface EditState {
   /** 这一轮开始时的作品(卡片上的「原」按它取名字) */
   base: WorkCopy;
