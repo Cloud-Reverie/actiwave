@@ -118,12 +118,29 @@ export function generationActual(context: GenerationContext, kind: GenerationKin
 /** 价目表里的单价全是 0(免费模型:渠道没回报用量也能记 0) */
 const allFree = (table: PriceTable) => table.every((e) => (e.price ?? 0) === 0 && Object.values(e.tiers ?? {}).every((v) => v === 0));
 
-/** 文本调用的实际成本;渠道没回报用量(又不是免费模型)返回 null,调用方转待核对 */
-export function chatCost(context: GenerationContext, usage?: { promptTokens: number; completionTokens: number }): Cost | null {
-  if (!usage) return allFree(context.cost) ? { milli: 0, micro: 0, usage: {}, listMpt: 0 } : null;
-  return priced(context, { inputTokens: money(usage.promptTokens), outputTokens: money(usage.completionTokens) });
+/**
+ * 文本调用回报的用量。promptTokens 是全部输入(含命中缓存和写入缓存的部分,和 OpenAI 兼容接口的 prompt_tokens 一样);
+ * 渠道回报了缓存时另给 cacheReadTokens / cacheWriteTokens(ADR-086:小秘书多步对话靠前缀缓存省钱)。
+ */
+export interface ChatUsage { promptTokens: number; completionTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
+
+/** 计价用量:缓存部分从输入里拆出来,按缓存单价算(没配缓存单价时 priceAmount 按输入价算,和不拆一样) */
+function chatUsage(usage: ChatUsage): PriceUsage {
+  const read = money(usage.cacheReadTokens ?? 0), write = money(usage.cacheWriteTokens ?? 0);
+  const prompt = money(usage.promptTokens);
+  if (!read && !write) return { inputTokens: prompt, outputTokens: money(usage.completionTokens) };
+  return {
+    inputTokens: Math.max(0, prompt - read - write), outputTokens: money(usage.completionTokens),
+    ...(read ? { cacheReadTokens: read } : {}), ...(write ? { cacheWriteTokens: write } : {}),
+  };
 }
-export function chatActual(context: GenerationContext, usage?: { promptTokens: number; completionTokens: number }): number | null {
+
+/** 文本调用的实际成本;渠道没回报用量(又不是免费模型)返回 null,调用方转待核对 */
+export function chatCost(context: GenerationContext, usage?: ChatUsage): Cost | null {
+  if (!usage) return allFree(context.cost) ? { milli: 0, micro: 0, usage: {}, listMpt: 0 } : null;
+  return priced(context, chatUsage(usage));
+}
+export function chatActual(context: GenerationContext, usage?: ChatUsage): number | null {
   return chatCost(context, usage)?.milli ?? null;
 }
 const textChars = (input: Record<string, unknown>) => [...(typeof input.text === 'string' ? input.text : '')].length;

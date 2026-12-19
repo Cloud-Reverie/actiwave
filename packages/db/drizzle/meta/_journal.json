@@ -379,6 +379,13 @@
       "when": 1797628105060,
       "tag": "0053_ai_points_pools",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797688744371,
+      "tag": "0054_assistant_tables",
+      "breakpoints": true
     }
   ]
 }
