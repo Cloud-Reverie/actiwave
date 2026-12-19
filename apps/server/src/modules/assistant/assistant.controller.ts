@@ -9,7 +9,7 @@ import {
   AssistantApplySchema, AssistantUndoSchema, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
   AssistantEventsQuerySchema, AssistantPrefsPatchSchema, AssistantRunCreateSchema, AssistantSettingsPatchSchema,
   AssistantThreadCreateSchema, AssistantThreadListQuerySchema, AssistantThreadPatchSchema,
-  type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
+  type AssistantActionState, type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
 } from "@actiwave/api";
 import { CurrentUser, type AuthUser } from "../../common/decorators/current-user.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
@@ -18,6 +18,8 @@ import { AssistantService } from "./assistant.service";
 import { ChangesetService } from "./changesets";
 
 const IdPipe = new ZodValidationPipe(z.uuid());
+/** 工具调用的 id 由模型的接口给,形状不固定:只限长度和字符 */
+const CallIdPipe = new ZodValidationPipe(z.string().min(1).max(200).regex(/^[\w.:|-]+$/));
 
 @Controller("creator/assistant")
 export class AssistantController {
@@ -106,6 +108,27 @@ export class AssistantController {
   @HttpCode(200)
   cancel(@CurrentUser() user: AuthUser, @Param("id", IdPipe) id: string): Promise<AssistantRun> {
     return this.assistant.cancel(user, id);
+  }
+
+  /** 确认一张确认卡(ADR-088):新开一轮去执行,返回这一轮 */
+  @Post("threads/:id/actions/:callId/confirm")
+  confirmAction(
+    @CurrentUser() user: AuthUser,
+    @Param("id", IdPipe) id: string,
+    @Param("callId", CallIdPipe) callId: string,
+  ): Promise<AssistantRun> {
+    return this.assistant.confirmAction(user, id, callId);
+  }
+
+  /** 取消一张确认卡(不执行) */
+  @Post("threads/:id/actions/:callId/decline")
+  @HttpCode(200)
+  declineAction(
+    @CurrentUser() user: AuthUser,
+    @Param("id", IdPipe) id: string,
+    @Param("callId", CallIdPipe) callId: string,
+  ): Promise<AssistantActionState> {
+    return this.assistant.declineAction(user, id, callId);
   }
 
   /** 应用一批改动(ADR-087):有冲突或被拒绝的项时 applied=false、一项都不写,除非 skipConflicts */

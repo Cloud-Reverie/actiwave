@@ -7,14 +7,15 @@
  * - 停止:执行器的信号,加上库里的停止标记(第四期执行器在别的进程时靠它)。
  * - 写类工具(ADR-087)在这一轮的工作副本上试跑:工作副本 = 作品现在的内容 + 这个对话里还没处理的暂存改动;
  *   每次暂存都把整批改动写回库里那一批待应用的改动,并推一条 changeset 事件(卡片实时更新);读类工具读到的是工作副本。
- * - ask_user 让这一轮停下来等用户回答(结束原因 ask_user)。
+ * - ask_user 让这一轮停下来等用户回答(结束原因 ask_user);需确认的工具(l10n_translate)出一张确认卡,这一轮同样到此结束(结束原因 confirm)。
+ * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, proposalOf, readActionRecord, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
@@ -28,6 +29,7 @@ import { KERNEL_PROTOCOLS, kernelModelOf } from "./models";
 import { assistantView, runView, toolLabel, usageOf, userView } from "./views";
 import { ChangesetService, stagedOf } from "./changesets";
 import { WorkSnapshots } from "./work";
+import { ActionService, actionStateOf } from "./actions";
 
 export const ASSISTANT_SKILL = "assistant.chat";
 
@@ -67,7 +69,7 @@ interface TurnState {
   costMilli: number;
   chatMpt: number;
   modelKey: string | null;
-  endedBy: "cost_limit" | "repeat_error" | "ask_user" | null;
+  endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | null;
   lastNotAccepted: boolean;
   /** 连续相同的工具错误:键和次数 */
   lastError: { key: string; count: number } | null;
@@ -81,6 +83,7 @@ export class AssistantRunner {
     private readonly quota: QuotaService,
     private readonly works: WorkSnapshots,
     private readonly changesets: ChangesetService,
+    private readonly actions: ActionService,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
@@ -94,13 +97,18 @@ export class AssistantRunner {
     if (ctx.signal.aborted) stopLocal();
     ctx.signal.addEventListener("abort", stopLocal, { once: true });
 
+    const record = readActionRecord(run.action);
     const finish = async (status: "completed" | "cancelled" | "failed", stopReason: string, error: string | null) => {
       const now = new Date();
+      // 动作轮不调模型:花费是记在这一轮名下的生成费用
+      const spent = record ? await this.actions.settle(run) : { costMilli: state.costMilli };
       const [row] = await db.update(cAssistantRuns)
-        .set({ status, stopReason, error: error ? error.slice(0, 500) : null, steps: state.steps, usage: state.usage, costMilli: state.costMilli,
-          chatMpt: state.chatMpt, modelKey: state.modelKey, finishedAt: now, heartbeatAt: now })
+        .set({ status, stopReason, error: error ? error.slice(0, 500) : null, steps: state.steps, usage: state.usage,
+          chatMpt: state.chatMpt, modelKey: state.modelKey, finishedAt: now, heartbeatAt: now, ...spent })
         .where(eq(cAssistantRuns.id, runId)).returning();
       await db.update(cAssistantThreads).set({ lastRunAt: now, updatedAt: now }).where(eq(cAssistantThreads.id, run.threadId));
+      const action = record ? actionStateOf(row!) : null;
+      if (action) ctx.emit({ type: "action", action });
       ctx.emit({ type: "status", status });
       ctx.emit({ type: "end", run: runView(row!) });
     };
@@ -109,6 +117,16 @@ export class AssistantRunner {
       if (local.signal.aborted) return await finish("cancelled", "cancelled", null);
       await db.update(cAssistantRuns).set({ status: "running", startedAt: new Date(), heartbeatAt: new Date() }).where(eq(cAssistantRuns.id, runId));
       ctx.emit({ type: "status", status: "running" });
+
+      if (record) {
+        if (record.decision !== "confirmed") return await finish("cancelled", "declined", null);
+        const done = await this.actions.execute(run, record, {
+          signal: local.signal,
+          progress: (action) => ctx.emit({ type: "action", action }),
+        });
+        if (local.signal.aborted) return await finish("cancelled", "cancelled", null);
+        return await finish("completed", done.remaining ? "action_partial" : "action_done", null);
+      }
 
       const candidates = await this.llm.kernelCandidates(ASSISTANT_SKILL, KERNEL_PROTOCOLS);
       if (!run.projectId) throw new Error("这个对话没有关联作品");
@@ -142,7 +160,7 @@ export class AssistantRunner {
         case "aborted": return await finish("cancelled", "cancelled", null);
         case "failed": return await finish("failed", "failed", o.error ?? "模型调用失败");
         case "ended": return await finish("completed", state.endedBy ?? "ended", null);
-        case "terminated": return await finish("completed", "ask_user", null);
+        case "terminated": return await finish("completed", state.endedBy === "confirm" ? "confirm" : "ask_user", null);
         default: return await finish("completed", o.stop, null);
       }
     } catch (err) {
@@ -265,7 +283,31 @@ export class AssistantRunner {
         return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
       },
     };
-    return [...read, ...write, ask];
+    const translate: KernelTool = {
+      name: l10nTranslateSpec.name,
+      label: l10nTranslateSpec.label,
+      description: l10nTranslateSpec.description,
+      parameters: toJsonSchema(l10nTranslateSpec.input),
+      sequential: true,
+      execute: async (args) => {
+        let out: ToolOutput;
+        let card = false;
+        try {
+          const input = parseInput(l10nTranslateSpec, args);
+          const r = await this.actions.proposeTranslate({ userId: run.userId, projectId: run.projectId! }, box.state.work.l10n, input.lang);
+          out = r.output;
+          card = r.card;
+        } catch (err) {
+          out = toolError(message(err, "补翻"));
+        }
+        track(l10nTranslateSpec.name, args, out);
+        if (!card) return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
+        // 出了确认卡:这一轮到此结束,等用户确认
+        state.endedBy = "confirm";
+        return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
+      },
+    };
+    return [...read, ...write, ask, translate];
   }
 
   private hooks(
@@ -319,7 +361,7 @@ export class AssistantRunner {
         await db.update(cAssistantRuns)
           .set({ steps: state.steps, usage: state.usage, modelKey: state.modelKey, heartbeatAt: new Date() })
           .where(eq(cAssistantRuns.id, run.id));
-        if (state.endedBy === "repeat_error" || state.endedBy === "ask_user") return "end";
+        if (state.endedBy === "repeat_error" || state.endedBy === "ask_user" || state.endedBy === "confirm") return "end";
         if (state.costMilli >= limits.turnCostLimitMilli) {
           state.endedBy = "cost_limit";
           return "end";
@@ -336,7 +378,8 @@ export class AssistantRunner {
             const summary = (event.details as { summary?: unknown } | null)?.summary;
             const text = typeof summary === "string" ? summary : event.text.slice(0, 120);
             state.summaries.set(event.callId, text);
-            ctx.emit({ type: "tool_end", callId: event.callId, name: event.name, isError: event.isError, summary: text });
+            const action = event.isError ? null : proposalOf(event.details);
+            ctx.emit({ type: "tool_end", callId: event.callId, name: event.name, isError: event.isError, summary: text, ...(action ? { action } : {}) });
             break;
           }
           case "message": await persist(event.message); break;

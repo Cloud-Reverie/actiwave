@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalizationUnit } from "@actiwave/dsl";
-import { acceptTranslations, aiTodo, AI_BATCH_CHARS, braceMentions, curlyQuotes, glossaryLines, limitText, nextBatch, promptItems, repairMentions } from "./localization-ai";
+import { acceptTranslations, aiTodo, AI_BATCH_CHARS, approxTokens, braceMentions, curlyQuotes, glossaryLines, limitText, nextBatch, planBatches, PROMPT_OVERHEAD_TOKENS, promptItems, repairMentions } from "./localization-ai";
 import type { ResolvedText } from "./localization-layers";
 
 const unit = (key: string, source: string, extra: Partial<LocalizationUnit> = {}): LocalizationUnit => ({
@@ -112,5 +112,31 @@ describe("收 AI 的译文", () => {
     expect(repairMentions(u, "Outside @{宫门}, @{Lin Zhao} waits.", resolve, (id) => names.get(id))).toBe("Outside @{宫门}, @{Lin Zhao} waits.");
     expect(repairMentions(u, "Someone waits.", resolve, (id) => names.get(id))).toBe("Someone waits.");
     expect(repairMentions(unit("b", "没有引用"), "Lin Zhao", resolve, (id) => names.get(id))).toBe("Lin Zhao");
+  });
+});
+
+describe("补翻的预估(小秘书确认卡,ADR-088)", () => {
+  it("token 粗估:汉字按字、西文按字符", () => {
+    expect(approxTokens("今晚有雾")).toBe(3);
+    expect(approxTokens("Thick fog tonight.")).toBe(6);
+  });
+
+  it("按 nextBatch 的分批走一遍:名字一批,正文按字数分批;名字译完词表变长,后面每批都带上", () => {
+    const units = [
+      unit("work/title", "灯市", { form: "label", group: { kind: "work" } }),
+      name("e1", "林照"),
+      unit("x", "长".repeat(900)),
+      unit("y", "短".repeat(300)),
+      unit("z", "末"),
+    ];
+    const plan = planBatches(units, 0);
+    expect(plan).toMatchObject({ count: 5, chars: 1205 });
+    expect(plan.batches.map((b) => [b.phase, b.units, b.chars])).toEqual([["names", 2, 4], ["text", 1, 900], ["text", 2, 301]]);
+    const [names, first] = plan.batches;
+    expect(names!.inputTokens).toBeGreaterThan(PROMPT_OVERHEAD_TOKENS);
+    // 词表进了后面的批:输入比只有条目时多
+    expect(first!.inputTokens).toBeGreaterThan(PROMPT_OVERHEAD_TOKENS + approxTokens("长".repeat(900)) + 30);
+    expect(first!.outputTokens).toBeGreaterThan(approxTokens("长".repeat(900)) * 2);
+    expect(planBatches([], 100)).toEqual({ count: 0, chars: 0, batches: [] });
   });
 });

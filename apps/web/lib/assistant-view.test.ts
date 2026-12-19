@@ -26,6 +26,7 @@ const run = (extra: Partial<AssistantRun> = {}): AssistantRun => ({
   steps: 0,
   modelKey: null,
   persona: "lan",
+  action: null,
   chatMpt: 0,
   creationMpt: 0,
   costMilli: 0,

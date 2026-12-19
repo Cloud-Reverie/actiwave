@@ -1,5 +1,6 @@
 import {
   AssistantAdminSettingsSchema,
+  AssistantActionStateSchema,
   AssistantApplyResultSchema,
   AssistantChangesetSchema,
   AssistantEventSchema,
@@ -10,6 +11,7 @@ import {
   AssistantUndoResultSchema,
   type AssistantAdminSettings,
   type AssistantApply,
+  type AssistantActionState,
   type AssistantApplyResult,
   type AssistantChangeset,
   type AssistantEvent,
@@ -1231,6 +1233,12 @@ export const api = {
     request("GET", `/api/creator/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantRunSchema.parse(d)),
   assistantCancelRun: (id: string): Promise<AssistantRun> =>
     request("POST", `/api/creator/assistant/runs/${encodeURIComponent(id)}/cancel`).then((d) => AssistantRunSchema.parse(d)),
+  /** 确认一张确认卡:新开一轮去执行,返回这一轮(过程看它的事件流) */
+  assistantConfirmAction: (threadId: string, callId: string): Promise<AssistantRun> =>
+    request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(callId)}/confirm`).then((d) => AssistantRunSchema.parse(d)),
+  /** 取消一张确认卡(不执行) */
+  assistantDeclineAction: (threadId: string, callId: string): Promise<AssistantActionState> =>
+    request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(callId)}/decline`).then((d) => AssistantActionStateSchema.parse(d)),
   /** 应用一批改动:有冲突或被拒绝的项时 applied=false、一项都不写,除非 skipConflicts */
   assistantApplyChangeset: (id: string, body: AssistantApply = {}): Promise<AssistantApplyResult> =>
     request("POST", `/api/creator/assistant/changesets/${encodeURIComponent(id)}/apply`, body).then((d) => AssistantApplyResultSchema.parse(d)),

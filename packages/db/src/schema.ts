@@ -1338,6 +1338,8 @@ export const cAssistantRuns = pgTable(
     creationMpt: bigint("creation_mpt", { mode: "number" }).notNull().default(0),
     usage: jsonb("usage").notNull().default({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
     cancelRequested: boolean("cancel_requested").notNull().default(false),
+    /** 动作轮(P2 起,ADR-088):执行的是用户确认过的哪张确认卡、执行到哪儿了;空 = 普通的一轮对话。形状见 @actiwave/assistant 的 ActionRecordSchema */
+    action: jsonb("action"),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

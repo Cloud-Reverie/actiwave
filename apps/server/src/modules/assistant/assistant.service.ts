@@ -7,7 +7,7 @@
  */
 import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { and, asc, count, desc, eq, inArray, max, ne, notInArray, sql } from "drizzle-orm";
-import type { AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
+import type { AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
   AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
   type AssistantSettings, type UiCue,
@@ -19,6 +19,7 @@ import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService } from "../llm/llm.service";
 import { ChangesetService } from "./changesets";
+import { ActionService, actionStateOf } from "./actions";
 import { AssistantExecutor } from "./executor";
 import { KERNEL_PROTOCOLS } from "./models";
 import { ASSISTANT_SKILL, historyOf } from "./runner";
@@ -29,8 +30,9 @@ const ACTIVE = ["queued", "running", "waiting"] as const;
 /** 可以接着跑的结局:被打断、出错、停止,以及到了步数或费用上限、模型还没回答完的 */
 const RESUMABLE = ["interrupted", "failed", "cancelled"];
 const RESUMABLE_STOPS = ["max_steps", "cost_limit"];
-const resumable = (run: { status: string; stopReason: string | null }) =>
-  RESUMABLE.includes(run.status) || (run.status === "completed" && RESUMABLE_STOPS.includes(run.stopReason ?? ""));
+/** 动作轮(确认卡的执行、取消)不能「接着跑」:它不调模型,要再做就让小秘书再提一次 */
+const resumable = (run: { status: string; stopReason: string | null; action: unknown }) =>
+  run.action == null && (RESUMABLE.includes(run.status) || (run.status === "completed" && RESUMABLE_STOPS.includes(run.stopReason ?? "")));
 /** 心跳超过这么久没更新的轮次视为被打断 */
 const STALE_MS = 60_000;
 
@@ -48,6 +50,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     private readonly llm: LlmService,
     private readonly works: WorkSnapshots,
     private readonly changesets: ChangesetService,
+    private readonly actions: ActionService,
   ) {}
 
   onModuleInit() {
@@ -182,7 +185,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     const rows = await db.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, id)).orderBy(asc(cAssistantMessages.seq));
     const [last] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.threadId, id)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
     const changesets = await this.changesets.forThread(id, thread.projectId);
-    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets };
+    const actions = await this.actions.states(id);
+    return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets, actions };
   }
 
   async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> {
@@ -235,7 +239,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       if (active.some((r) => r.threadId === threadId)) throw new ConflictException("这个对话还在回答上一句");
       if (active.length >= settings.userConcurrency) throw new ConflictException("你另一个对话还在进行,等它结束或先停止它");
       if (!content) {
-        const [last] = await tx.select({ status: cAssistantRuns.status, stopReason: cAssistantRuns.stopReason }).from(cAssistantRuns).where(eq(cAssistantRuns.threadId, threadId)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
+        const [last] = await tx.select({ status: cAssistantRuns.status, stopReason: cAssistantRuns.stopReason, action: cAssistantRuns.action }).from(cAssistantRuns).where(eq(cAssistantRuns.threadId, threadId)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
         const rows = await tx.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)).orderBy(asc(cAssistantMessages.seq));
         const tail = historyOf(rows).at(-1);
         if (!last || !resumable(last) || !tail || tail.role === "assistant") throw new ConflictException("没有可以接着跑的内容,直接说一句吧");
@@ -267,7 +271,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
    * (这之后用户或别处改过同一处)从这一批里去掉,并说明去掉了哪些。
    */
   private async changeUpdates(threadId: string, pending: Awaited<ReturnType<ChangesetService["pendingOf"]>>, work: Awaited<ReturnType<WorkSnapshots["load"]>> | null): Promise<string[]> {
-    const notes = await this.changesets.statusNotes(threadId);
+    const notes = [...await this.changesets.statusNotes(threadId), ...await this.actions.statusNotes(threadId)];
     if (pending && work) {
       try {
         const dropped = await this.changesets.dropStale(pending, { project: work.project, boards: work.boards });
@@ -279,6 +283,58 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return notes;
+  }
+
+  // ---------- 确认卡(ADR-088) ----------
+
+  /**
+   * 确认一张卡:在和发起一轮同一把用户锁下,检查卡还能确认、这个对话没有在进行的一轮、没超过同时进行的上限,
+   * 建一条动作轮交给执行器。动作轮不调模型,不带用户消息。
+   */
+  async confirmAction(user: AuthUser, threadId: string, callId: string): Promise<AssistantRun> {
+    const settings = await this.requireEnabled();
+    const thread = await this.ownedThread(user, threadId);
+    if (thread.status === "archived") throw new ConflictException("这个对话已归档,新开一个吧");
+    if (!thread.projectId) throw new ConflictException("这个对话没有关联作品");
+    const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
+    const limits = turnLimits(settings, plan?.planId ?? null);
+    const prefs = await this.prefsOf(user.id);
+    const run = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant:${user.id}`}))`);
+      const active = await tx.select({ threadId: cAssistantRuns.threadId }).from(cAssistantRuns)
+        .where(and(eq(cAssistantRuns.userId, user.id), inArray(cAssistantRuns.status, [...ACTIVE])));
+      if (active.some((r) => r.threadId === threadId)) throw new ConflictException("这个对话还在回答上一句");
+      if (active.length >= settings.userConcurrency) throw new ConflictException("你另一个对话还在进行,等它结束或先停止它");
+      const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
+      const [created] = await tx.insert(cAssistantRuns).values({
+        threadId, userId: user.id, projectId: thread.projectId, status: "queued", persona: prefs.persona, promptVersion: SYSTEM_PROMPT_VERSION,
+        limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed"),
+      }).returning();
+      await tx.update(cAssistantThreads).set({ updatedAt: new Date() }).where(eq(cAssistantThreads.id, threadId));
+      return created!;
+    });
+    this.executor.start(run.id, settings.platformConcurrency);
+    return runView(run);
+  }
+
+  /** 取消一张卡:记一条不执行的动作轮(已停止),下一轮开头告诉模型用户没确认 */
+  async declineAction(user: AuthUser, threadId: string, callId: string): Promise<AssistantActionState> {
+    const settings = await this.requireEnabled();
+    const thread = await this.ownedThread(user, threadId);
+    const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
+    const limits = turnLimits(settings, plan?.planId ?? null);
+    const prefs = await this.prefsOf(user.id);
+    const row = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assistant:${user.id}`}))`);
+      const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
+      const now = new Date();
+      const [created] = await tx.insert(cAssistantRuns).values({
+        threadId, userId: user.id, projectId: thread.projectId, status: "cancelled", stopReason: "declined", persona: prefs.persona,
+        promptVersion: SYSTEM_PROMPT_VERSION, limits, action: this.actions.recordOf(proposal, callId, "declined"), finishedAt: now,
+      }).returning();
+      return created!;
+    });
+    return actionStateOf(row)!;
   }
 
   async ownedRun(user: AuthUser, id: string): Promise<CAssistantRunRow> {

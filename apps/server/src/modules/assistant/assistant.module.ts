@@ -4,6 +4,7 @@ import { ProjectsModule } from "../projects/projects.module";
 import { AssistantAdminController, AssistantController } from "./assistant.controller";
 import { AssistantService } from "./assistant.service";
 import { ChangesetService } from "./changesets";
+import { ActionService } from "./actions";
 import { AssistantExecutor, LocalAssistantExecutor } from "./executor";
 import { AssistantRunner } from "./runner";
 import { WorkSnapshots } from "./work";
@@ -20,6 +21,7 @@ import { WorkSnapshots } from "./work";
     AssistantService,
     AssistantRunner,
     ChangesetService,
+    ActionService,
     WorkSnapshots,
     {
       provide: AssistantExecutor,

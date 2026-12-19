@@ -3,13 +3,17 @@
  * 助手消息带正文和这一步调用的工具,工具结果按 toolCallId 合进对应的工具调用;ask_user 的调用带上问题和选项(提问卡片)。
  */
 import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
-import { askUserSpec, AskUserInput, EDIT_TOOLS, READ_TOOLS, personaOf } from "@actiwave/assistant";
+import {
+  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, STRUCTURE_TOOLS,
+  type ActionProposal,
+} from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
-const LABELS = new Map<string, string>([...READ_TOOLS, ...EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
+const LABELS = new Map<string, string>([...READ_TOOLS, ...L10N_READ_TOOLS, ...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
 LABELS.set(askUserSpec.name, askUserSpec.label);
+LABELS.set(l10nTranslateSpec.name, l10nTranslateSpec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
 export const toolLabel = (name: string) => LABELS.get(name) ?? name;
 
@@ -20,7 +24,9 @@ export function usageOf(raw: unknown): AssistantUsage {
 }
 
 export function runView(r: CAssistantRunRow): AssistantRun {
+  const action = readActionRecord(r.action);
   return {
+    action: action ? { kind: action.kind, callId: action.callId, lang: action.lang } : null,
     id: r.id, threadId: r.threadId, status: r.status, stopReason: r.stopReason, error: r.error, steps: r.steps, modelKey: r.modelKey,
     persona: personaOf(r.persona).id, chatMpt: Number(r.chatMpt), creationMpt: Number(r.creationMpt), costMilli: Number(r.costMilli),
     usage: usageOf(r.usage), createdAt: r.createdAt.toISOString(), startedAt: iso(r.startedAt), finishedAt: iso(r.finishedAt),
@@ -33,7 +39,7 @@ export function threadView(t: CAssistantThreadRow): AssistantThread {
 
 interface PiBlock { type?: string; text?: string; id?: string; name?: string; arguments?: unknown }
 interface PiAssistant { content?: PiBlock[]; stopReason?: string }
-interface PiToolResult { toolCallId?: string; toolName?: string; isError?: boolean }
+interface PiToolResult { toolCallId?: string; toolName?: string; isError?: boolean; details?: unknown }
 
 /** 助手消息的正文:各段文字连起来(思考不显示) */
 export function assistantText(content: unknown): string {
@@ -41,8 +47,11 @@ export function assistantText(content: unknown): string {
   return blocks.filter((b) => b.type === "text" && b.text).map((b) => b.text!).join("");
 }
 
+/** 工具结果给界面的部分:摘要、是否出错、确认卡 */
+interface ResultView { summary: string; isError: boolean; action: ActionProposal | null }
+
 /** 一条助手消息(还没有工具结果时,工具的摘要为 null) */
-export function assistantView(row: CAssistantMessageRow, results: Map<string, { summary: string; isError: boolean }> = new Map()): AssistantMessage {
+export function assistantView(row: CAssistantMessageRow, results: Map<string, ResultView> = new Map()): AssistantMessage {
   const msg = row.content as PiAssistant;
   const tools: AssistantToolCall[] = (msg.content ?? [])
     .filter((b) => b.type === "toolCall" && b.id && b.name)
@@ -52,6 +61,7 @@ export function assistantView(row: CAssistantMessageRow, results: Map<string, { 
       return {
         callId: b.id!, name: b.name!, label: toolLabel(b.name!), summary: r?.summary ?? null, isError: r?.isError ?? false,
         ...(ask?.success ? { ask: { question: ask.data.question, options: ask.data.options } } : {}),
+        ...(r?.action ? { action: r.action } : {}),
       };
     });
   return {
@@ -66,11 +76,11 @@ export function userView(row: CAssistantMessageRow): AssistantMessage {
 
 /** 一个对话的消息给界面:用户和助手各成条,工具结果合进工具调用 */
 export function displayMessages(rows: CAssistantMessageRow[]): AssistantMessage[] {
-  const results = new Map<string, { summary: string; isError: boolean }>();
+  const results = new Map<string, ResultView>();
   for (const r of rows) {
     if (r.role !== "toolResult") continue;
     const m = r.content as PiToolResult;
-    if (m.toolCallId) results.set(m.toolCallId, { summary: r.text ?? "", isError: m.isError === true });
+    if (m.toolCallId) results.set(m.toolCallId, { summary: r.text ?? "", isError: m.isError === true, action: m.isError ? null : proposalOf(m.details) });
   }
   return rows.flatMap((r) => (r.role === "user" ? [userView(r)] : r.role === "assistant" ? [assistantView(r, results)] : []));
 }

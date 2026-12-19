@@ -68,6 +68,7 @@ CREATE TABLE "c_assistant_runs" (
 	"creation_mpt" bigint DEFAULT 0 NOT NULL,
 	"usage" jsonb DEFAULT '{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}'::jsonb NOT NULL,
 	"cancel_requested" boolean DEFAULT false NOT NULL,
+	"action" jsonb,
 	"heartbeat_at" timestamp with time zone,
 	"started_at" timestamp with time zone,
 	"finished_at" timestamp with time zone,
