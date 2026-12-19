@@ -49,7 +49,7 @@ export class PromptWriteService {
     const doc = readShotDoc(slug, shotRow);
     const work = readGenDefaults(row.genDefaults);
 
-    const found = this.target(doc, input);
+    const found = this.target(doc, input.target);
     if (!found) return { status: "gone", warnings: [] };
     const { target, field, old, beatId, moment, skill } = found;
     const draft = old?.text ?? "";
@@ -105,33 +105,37 @@ export class PromptWriteService {
   }
 
   /**
-   * 小秘书的 skill_draft(ADR-088):按给的这一版分镜(小秘书的工作副本,可能带着还没应用的修改)写一拍的视频提示词,
-   * 不写库,交回带指纹的值,由小秘书暂存进改动卡片。模型、字数上限和网页「AI 写」一样;note 是用户对写法的要求,
-   * 跟在草稿后面带给技能;有草稿(polish)时在草稿上润色。费用来源记 assistant、记在那一轮名下。
+   * 小秘书的 skill_draft(ADR-088/089):按给的这一版分镜(小秘书的工作副本,可能带着还没应用的修改)写一拍的视频提示词
+   * 或一个 AI 图片节点的画面提示词,不写库,交回带指纹的值,由小秘书暂存进改动卡片。目标、skill、模型、字数上限和
+   * 网页「AI 写」一样;note 是用户对写法的要求,跟在草稿后面带给技能;有草稿(polish)时在草稿上润色。
+   * 没有归属的图片节点没有剧本可以跟随,只能润色。费用来源记 assistant、记在那一轮名下。
    */
-  async draftBeatPrompt(
+  async draftPrompt(
     owner: { userId: string; projectId: string; runId: string; signal?: AbortSignal },
     doc: ShotDoc,
-    beatId: string,
+    to: PromptWriteInput["target"],
     opts: { note?: string; polish?: boolean },
   ): Promise<{ value: GenPrompt; warnings: string[] }> {
     const row = await this.repo.findOwned(owner.projectId, owner.userId);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
-    const beat = doc.beats.find((b) => b.id === beatId);
-    if (!beat) throw new BadRequestException("这一拍不在了");
+    const found = this.target(doc, to);
+    if (!found) throw new BadRequestException(to.kind === "beat" ? "这一拍不在了" : "这个图片节点不在了");
+    const { old, beatId, moment, skill } = found;
+    const current = old?.text ?? "";
+    if (opts.polish && !current.trim()) throw new BadRequestException("还没有可以润色的内容");
+    if (!opts.polish && !beatId) throw new BadRequestException("这个节点没有归属,没有剧本可以跟随,只能在现有提示词上润色");
     const work = readGenDefaults(row.genDefaults);
     const entities: EntityCard[] = (await this.repo.listCodex(owner.projectId)).flatMap((r) => {
       const parsed = EntityCard.safeParse(r.doc);
       return parsed.success ? [parsed.data] : [];
     });
-    const read = promptWriteInputOf(doc, beatId, { stylePrompt: row.stylePrompt, entities });
+    const read = beatId ? promptWriteInputOf(doc, beatId, { stylePrompt: row.stylePrompt, entities }) : undefined;
     const modelKey = await this.modelFor(undefined, work.promptModelKey);
-    const max = await this.board.promptLimitOf(doc, { kind: "beat", beatId }, work);
-    const current = opts.polish ? (beat.videoprompt?.text ?? "") : "";
-    const draft = [current, opts.note?.trim() ? `创作者对这次写法的要求:${opts.note.trim()}` : ""].filter(Boolean).join("\n\n");
+    const max = await this.board.promptLimitOf(doc, to, work);
+    const draft = [opts.polish ? current : "", opts.note?.trim() ? `创作者对这次写法的要求:${opts.note.trim()}` : ""].filter(Boolean).join("\n\n");
     const { data } = await this.llm.runSkillOnce<string>(
-      "shot.beat.videoprompt",
-      { ...(read?.vars ?? { style: row.stylePrompt.trim() }), limit: String(Math.floor(max * 0.9)), draft },
+      skill,
+      { ...(read?.vars ?? { style: row.stylePrompt.trim() }), limit: String(Math.floor(max * 0.9)), draft, ...(moment ? { moment } : {}) },
       { userId: owner.userId, projectId: owner.projectId, signal: owner.signal, origin: "assistant", originRef: owner.runId, ...(modelKey ? { modelKey } : {}) },
     );
     const text = cleanPromptText(data);
@@ -150,16 +154,15 @@ export class PromptWriteService {
   }
 
   /** 写到哪:拍的视频提示词,或 AI 图片节点的画面提示词;不在了返回 undefined */
-  private target(doc: ShotDoc, input: PromptWriteInput):
+  private target(doc: ShotDoc, to: PromptWriteInput["target"]):
     | { target: OpTarget; field: string; old: GenPrompt | undefined; beatId?: string; moment?: string; skill: string }
     | undefined {
-    if (input.target.kind === "beat") {
-      const beat = doc.beats.find((b) => b.id === (input.target as { beatId: string }).beatId);
+    if (to.kind === "beat") {
+      const beat = doc.beats.find((b) => b.id === to.beatId);
       if (!beat) return undefined;
       return { target: { kind: "beat", beat: beat.id }, field: "videoprompt", old: beat.videoprompt, beatId: beat.id, skill: "shot.beat.videoprompt" };
     }
-    const nodeId = input.target.nodeId;
-    const node = doc.board.nodes.find((n) => n.id === nodeId);
+    const node = doc.board.nodes.find((n) => n.id === to.nodeId);
     if (!node) return undefined;
     if (node.kind !== "imageAi") throw new BadRequestException("只有 AI 图片节点有画面提示词");
     const owner = node.owner && doc.beats.some((b) => b.id === node.owner!.beatId) ? node.owner : undefined;
