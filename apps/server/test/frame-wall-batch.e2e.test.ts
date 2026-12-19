@@ -272,4 +272,22 @@ describe("首帧墙与批量生成 e2e(第 2A 期)", () => {
     expect(v!.provenance).not.toHaveProperty("firstFrameAssetId");
     expect((await wall())[1]!.video?.id).toBe(go.json().assetIds[0]);
   });
+  it("小秘书发起的批量(进程内,带来源运行 id,ADR-089):汇总照样给;受理的任务来源记 assistant、记在那一轮名下", async () => {
+    const { BoardGenerateService } = await import("../src/modules/assets/board-generate");
+    const service = app.get(BoardGenerateService);
+    const user = { id: userId, username: "x", roles: ["creator"] } as never;
+    const runId = randomUUID();
+    const key = `call_${randomUUID().slice(0, 12)}`;
+    const preview = await service.batch(user, projectId, { idempotencyKey: key, kind: "video", items: items([beatIds[0]!]), preview: true, originRunId: runId });
+    expect(preview).toMatchObject({ status: "summary", items: [{ beatId: beatIds[0], category: "go", amount: 6 }] });
+    expect(await db.select().from(cAssets).where(sql`${cAssets.provenance} @> ${JSON.stringify({ originRunId: runId })}::jsonb`)).toHaveLength(0);
+    const res = await service.batch(user, projectId, { idempotencyKey: key, kind: "video", items: items([beatIds[0]!]), originRunId: runId });
+    expect(res).toMatchObject({ status: "accepted", beats: 1 });
+    const assetIds = (res as { assetIds: string[] }).assetIds;
+    const [asset] = await db.select().from(cAssets).where(eq(cAssets.id, assetIds[0]!));
+    expect(asset!.provenance).toMatchObject({ originRunId: runId, boardBatch: true, batchKey: key });
+    const ledger = Array.from(await db.execute(sql`select origin, origin_ref from c_ai_ledger l
+      join c_generation_executions e on e.id = l.call_id where e.asset_id = ${assetIds[0]}::uuid`)) as Array<{ origin: string; origin_ref: string }>;
+    expect(ledger).toEqual([{ origin: "assistant", origin_ref: runId }]);
+  });
 });

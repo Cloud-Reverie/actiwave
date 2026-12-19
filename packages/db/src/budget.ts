@@ -410,13 +410,19 @@ async function chargeTo(tx: JobTransaction, r: Pick<CAiLedgerRow, 'callId' | 'po
   await moveCredits(tx, { poolId: r.poolId, kind, amountMpt: delta, callId: r.callId, note: note ?? null });
 }
 
-/** 生成调用的发起人和来源:发起人是建资产的人(旧资产没记就是作品主人);批量受理的带批次键 */
+/**
+ * 生成调用的发起人和来源:发起人是建资产的人(旧资产没记就是作品主人);
+ * 小秘书发起的(溯源带 originRunId,ADR-089)来源是 assistant、记在那一轮名下,挑池顺序和保险丝按小秘书发起算;
+ * 其余批量受理的带批次键。
+ */
 async function generationOwner(tx: JobTransaction, run: GenerationExecution) {
   const [asset] = run.assetId ? await tx.select({ createdBy: cAssets.createdBy }).from(cAssets).where(eq(cAssets.id, run.assetId)) : [];
   const [project] = await tx.select({ id: cProjects.id, ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, run.projectId));
+  const payer = { payerId: asset?.createdBy ?? project?.ownerId ?? null, projectId: project?.id ?? null };
+  const runId = typeof run.input.originRunId === 'string' && run.input.originRunId ? run.input.originRunId : null;
+  if (runId) return { ...payer, origin: 'assistant' as CallOrigin, originRef: runId };
   const batchKey = typeof run.input.batchKey === 'string' && run.input.batchKey ? run.input.batchKey : null;
-  return { payerId: asset?.createdBy ?? project?.ownerId ?? null, projectId: project?.id ?? null,
-    origin: (batchKey ? 'batch' : 'manual') as CallOrigin, originRef: batchKey };
+  return { ...payer, origin: (batchKey ? 'batch' : 'manual') as CallOrigin, originRef: batchKey };
 }
 
 /** 创作者在生成设置里指定的额度池类型(执行输入里的 poolTypeId) */
