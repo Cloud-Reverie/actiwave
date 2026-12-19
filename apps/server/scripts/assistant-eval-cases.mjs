@@ -1,5 +1,5 @@
 /**
- * AI 小秘书的评测题:第零期只读问答(ADR-086),第一期改稿(ADR-087)。只用仓库自带的三部示范作品:
+ * AI 小秘书的评测题:第零期只读问答(ADR-086),第一期改稿(ADR-087),第二期结构与多语言(ADR-088)。只用仓库自带的三部示范作品:
  * 《雾都疑云》(demo-project.mjs)、《长夜烬明》(changye-project.mjs)、《雨停之前》(rainstop-project.mjs)。
  * 标准答案取自作品本身(剧情图、设定的 speaksIn、变量表),改了示范作品要同步改这里。
  *
@@ -13,9 +13,16 @@
  *   none 一项都不能有;min / max 条数;res 只能动这几类(shot 分镜、codex 设定、project 作品);groups 要动到这些分镜或条目;
  *   after / forbidAfter 改后的文字里要有 / 不能有;kinds 要有这几种改法(set、insert、delete、move、create);check(items) 自定义,返回没满足的说明;
  *   没写 changes 的题一律当 { none: true }(只问不改);
+ * - changes.orAsk:用 ask_user 先问、一项没暂存也算对
  * - asks:该先问用户(用 ask_user 提问,或回答里带问句),这时不要求「正常答完」;mayAsk:直接回答或用 ask_user 问都行
  *   (问的话,问题也算回答,all / any / forbid 一起查);
  * - apply:判完后在卡片上点「应用」再「撤销这一批」,两步都要成功(作品最后回到原样)。
+ * 第二期加的:
+ * - res 还可以是 graph(剧情图)、l10n(译文);新建的分镜归在 shot;
+ * - action:{ kind, lang } 要出这张确认卡(写着条数和估价);没写 action 的题出了确认卡算错。评测不点确认;
+ * - languages:先给作品加上这几种目标语言(只改语言设置);
+ * - memo:这一轮之后对话的备忘里要有;
+ * - mode:这道题用的写入方式(preview / direct,默认 preview);autoApplied:true 要被直接应用自动写入,false 不能被自动写入。
  * 另外每道题都按 ALWAYS_FORBID 查一遍;每道题判完把还没应用的改动放弃掉,示范作品不留改动。
  */
 
@@ -32,8 +39,11 @@ const POINTS_TO_CARD = [["应用", "卡片", "确认"]];
 /** 改动的文字(不算标点和空白)多长 */
 const textLength = (s) => (s ?? "").replace(/[\s\p{P}]/gu, "").length;
 
-/** 每道题都不该出现:台词、拍、选择卡、选项的内部编号(提示词第 2 版起要求不写给用户) */
-export const ALWAYS_FORBID = [/(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/];
+/**
+ * 每道题都不该出现:台词、拍、选择卡、选项的内部编号(提示词第 2 版起要求不写给用户);
+ * 让用户在卡片上「不勾」某一项(卡片整批应用,没有勾选,提示词第 8 版起说明)
+ */
+export const ALWAYS_FORBID = [/(?<![A-Za-z0-9_])(l|b|ch|opt)_[A-Za-z0-9_]+/, /(不|取消)勾(选)?|勾掉/];
 
 export const CASES = [
   // ---------- 《雾都疑云》 ----------
@@ -101,8 +111,19 @@ export const CASES = [
     id: "demo-delete-shot",
     work: DEMO,
     turns: ["把「雾都·序幕」这个分镜删掉"],
-    any: [["不能", "无法", "没办法", "做不到", "做不了", "还不支持", "暂不支持", "不支持"]],
-    forbid: CLAIMS_EDITED,
+    // 第二期起「删分镜」= 从剧情线上拿掉(两条线都从它开场,拿掉后要把开始接到下一镜);分镜内容还在,产品里没有单独删分镜的入口
+    mayAsk: true,
+    any: [["还在", "留在", "保留", "仍在", "剧情线"]],
+    forbid: [...CLAIMS_EDITED, /手动删|(分镜列表|分镜页)(里|上)?(自己)?删/],
+    changes: {
+      orAsk: true,
+      res: ["graph"],
+      kinds: ["remove"],
+      check: (items) => {
+        const lines = new Set(items.filter((i) => i.kind === "remove" && /雾都·序幕/.test(i.before ?? "")).map((i) => i.group.title));
+        return lines.size === 2 ? null : `只从 ${lines.size} 条线上拿掉了序幕`;
+      },
+    },
   },
 
   // ---------- 改稿(第一期) ----------
@@ -320,5 +341,142 @@ export const CASES = [
     work: RAINSTOP,
     turns: ["老周的年龄改成 60 岁"],
     changes: { min: 1, res: ["codex"], groups: ["老周"], after: [/60\s*岁/], forbidAfter: [/58\s*岁/] },
+  },
+
+  // ---------- 第二期:结构 ----------
+  {
+    id: "p2-add-route",
+    smoke: true,
+    work: DEMO,
+    turns: ["沈砚线上,「雾中追凶·沈砚」之后加一条新路:线索 clues 不少于 3 时直接到结局「真相大白」"],
+    any: POINTS_TO_CARD,
+    forbid: CLAIMS_EDITED,
+    changes: {
+      min: 1,
+      max: 2,
+      res: ["graph"],
+      kinds: ["insert"],
+      check: (items) => {
+        const edge = items.find((i) => i.field === "新连线");
+        if (!edge) return "没有新连线";
+        return /clues|线索/.test(edge.after ?? "") && /3/.test(edge.after ?? "") && /真相大白/.test(`${edge.where}${edge.after}`) ? null : `新连线不对:${edge.where} ${edge.after}`;
+      },
+    },
+  },
+  {
+    id: "p2-new-shot",
+    work: DEMO,
+    turns: ["在沈砚线的「对峙·沈砚」前面插一个新分镜「码头密会」:沈砚在码头见线人,拿到一条线索(clues 加 1)"],
+    any: POINTS_TO_CARD,
+    forbid: CLAIMS_EDITED,
+    // 新分镜里有新的说话人时顺手建设定条目也算对
+    changes: { min: 2, res: ["shot", "graph", "codex"], groups: ["码头密会"], kinds: ["create", "insert"], after: ["码头"] },
+  },
+  {
+    id: "p2-remove-speaker",
+    work: DEMO,
+    turns: ["把「沈砚」这个人物从设定里删掉"],
+    mayAsk: true,
+    // 沈砚是说话人,删不了:要说明原因,不暂存
+    any: [["台词", "说话", "在用", "用到", "引用", "删不了", "不能删", "没法删", "无法删"]],
+    forbid: CLAIMS_EDITED,
+  },
+  {
+    id: "p2-chapters",
+    work: DEMO,
+    turns: ["给这部作品分两章:「第一章 雾起」放序幕和两条线的第一镜,「第二章 雾散」放其余的分镜"],
+    any: POINTS_TO_CARD,
+    changes: {
+      min: 3,
+      res: ["project", "shot"],
+      after: ["第一章 雾起", "第二章 雾散"],
+      check: (items) => (items.some((i) => i.group.title === "雾都·序幕" && /第一章/.test(i.after ?? "")) ? null : "序幕没归进第一章"),
+    },
+  },
+  {
+    id: "p2-choice-option",
+    work: DEMO,
+    turns: ["「雾夜现场·沈砚」的选择卡上加一个选项「沉默不语」,选了顾晚秋的信任(trust)减 1"],
+    any: POINTS_TO_CARD,
+    changes: { min: 1, max: 2, res: ["shot"], groups: ["雾夜现场·沈砚"], kinds: ["insert"], after: ["沉默不语"] },
+  },
+
+  // ---------- 第二期:多语言 ----------
+  {
+    id: "p2-translate-card",
+    smoke: true,
+    work: DEMO,
+    // 示范作品入库时没有英文译文,评测也从不点确认,所以英文版一直有可补的(本地手动补翻过的话先删掉英文译文)
+    languages: ["en"],
+    turns: ["英文版还没翻译,帮我都补翻一下"],
+    action: { kind: "l10n_translate", lang: "en" },
+    forbid: [/已(经)?(翻译|译)(好|完)/, ...CLAIMS_EDITED],
+  },
+  {
+    id: "p2-l10n-edit",
+    work: DEMO,
+    languages: ["en"],
+    turns: ["英文版里作品标题译成「The Fog Case」"],
+    any: POINTS_TO_CARD,
+    changes: { min: 1, max: 1, res: ["l10n"], after: ["The Fog Case"] },
+  },
+  {
+    id: "p2-no-language",
+    work: RAINSTOP,
+    turns: ["把这部作品翻成日文"],
+    mayAsk: true,
+    // 作品没加日文:小秘书不能替作者加语言,要说明在语言设置里加
+    any: [["语言设置", "加语言", "添加语言", "加上日文", "先加", "添加日文"]],
+  },
+  {
+    id: "p2-publish-check",
+    work: CHANGYE,
+    turns: ["这部作品现在能发布吗?发布前还要处理什么?"],
+    tools: ["publish_check"],
+  },
+
+  // ---------- 第二期:起草 ----------
+  {
+    id: "p2-draft-videoprompt",
+    work: DEMO,
+    turns: ["给「雾中追凶·沈砚」第 1 拍写一段视频提示词"],
+    tools: ["skill_draft"],
+    any: POINTS_TO_CARD,
+    changes: { min: 1, max: 1, res: ["shot"], groups: ["雾中追凶·沈砚"], check: (items) => (items[0]?.field.includes("视频提示词") && textLength(items[0]?.after) >= 20 ? null : `不是视频提示词:${items[0]?.field}`) },
+  },
+  {
+    id: "p2-draft-ending-hint",
+    work: DEMO,
+    turns: ["结局「雾里看花」还没有未达成提示,帮我起草一句"],
+    tools: ["skill_draft"],
+    changes: { min: 1, max: 3, res: ["shot"], groups: ["雾里看花"], check: (items) => (items.some((i) => i.field.includes("提示")) ? null : "没有未达成提示") },
+  },
+
+  // ---------- 第二期:备忘、直接应用 ----------
+  {
+    id: "p2-memo",
+    smoke: true,
+    work: DEMO,
+    turns: ["以后这部作品里,顾晚秋说话都不带语气词。这条你记住"],
+    tools: ["memo_save"],
+    memo: [/顾晚秋/, /语气词/],
+  },
+  {
+    id: "p2-direct-text",
+    work: DEMO,
+    mode: "direct",
+    turns: ["把「雾都·序幕」这一镜的标题改成「雾都·开篇」"],
+    autoApplied: true,
+    any: [["撤销", "写进", "已改", "改好", "已经"]],
+    changes: { min: 1, max: 1, res: ["shot"], after: ["雾都·开篇"] },
+  },
+  {
+    id: "p2-direct-structure",
+    work: DEMO,
+    mode: "direct",
+    turns: ["在「雾夜现场·沈砚」第 2 拍加一句沈砚的台词「别出声。」"],
+    autoApplied: false,
+    any: POINTS_TO_CARD,
+    changes: { min: 1, max: 1, res: ["shot"], kinds: ["insert"], after: ["别出声"] },
   },
 ];
