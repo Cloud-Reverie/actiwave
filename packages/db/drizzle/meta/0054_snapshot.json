@@ -3872,6 +3872,13 @@
           "notNull": true,
           "default": "''"
         },
+        "memo_seen": {
+          "name": "memo_seen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "status": {
           "name": "status",
           "type": "text",

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { ASSISTANT_MODE_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_THREAD_STATUS_VALUES } from "@actiwave/db/enums";
-import { ActionProposalSchema, ACTION_KINDS, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS } from "@actiwave/assistant/contract";
+import { ActionProposalSchema, ACTION_KINDS, AssistantMemoSchema, AssistantSettingsPatchSchema, AssistantSettingsSchema, PERSONA_IDS } from "@actiwave/assistant/contract";
 import { defineEndpoint } from "./common";
 
 export { AssistantSettingsSchema, AssistantSettingsPatchSchema, PERSONAS, PERSONA_IDS, DEFAULT_PERSONA, type AssistantSettings, type AssistantSettingsPatch, type Persona, type PersonaId } from "@actiwave/assistant/contract";
@@ -138,6 +138,8 @@ export const AssistantThreadSchema = z.object({
   id: z.string().uuid(),
   projectId: z.string().uuid().nullable(),
   title: z.string(),
+  /** 创作备忘:一行一条长期有效的约定(ADR-088);新对话带上同一作品最近一个对话的备忘 */
+  memo: z.string(),
   status: AssistantThreadStatusSchema,
   lastRunAt: z.string().nullable(),
   createdAt: z.string(),
@@ -188,6 +190,8 @@ export const AssistantChangesetSchema = z.object({
   issues: z.array(z.string()),
   /** 已应用的这一批现在还能不能撤销(保留期内、不是全部被锁) */
   undoable: z.boolean(),
+  /** 按直接应用模式在这一轮结束时自动应用的(ADR-088) */
+  auto: z.boolean(),
   createdAt: z.string(),
   appliedAt: z.string().nullable(),
   undoneAt: z.string().nullable(),
@@ -231,6 +235,8 @@ export const AssistantThreadCreateSchema = z.object({ projectId: z.uuid() });
 export const AssistantThreadPatchSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
   status: AssistantThreadStatusSchema.optional(),
+  /** 整份替换创作备忘(一行一条;空 = 清空) */
+  memo: AssistantMemoSchema.optional(),
 });
 
 /** 界面线索:当前页面、选中的对象、正在编辑的语言 */
@@ -310,7 +316,7 @@ export const assistantEndpoints = [
     params: { id: z.uuid() }, response: AssistantThreadDetailSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
   }),
   defineEndpoint({
-    method: "PATCH", path: "/api/creator/assistant/threads/{id}", summary: "改对话标题或归档", tag: creatorTag, auth: true,
+    method: "PATCH", path: "/api/creator/assistant/threads/{id}", summary: "改对话标题、创作备忘或归档", tag: creatorTag, auth: true,
     params: { id: z.uuid() }, body: AssistantThreadPatchSchema, response: AssistantThreadSchema, successStatus: 200, extraErrors: ASSISTANT_ERRORS,
   }),
   defineEndpoint({

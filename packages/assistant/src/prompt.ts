@@ -8,7 +8,7 @@
 import type { Persona } from "./personas";
 
 /** 系统提示的版本:改了下面的文字就加一,运行记录里带上,方便对照评测结果 */
-export const SYSTEM_PROMPT_VERSION = 6;
+export const SYSTEM_PROMPT_VERSION = 7;
 
 const ROLE = `# 你的角色
 你是凌波创作平台里的 AI 小秘书,帮创作者读懂、整理和打磨他们自己的互动影视作品。
@@ -22,7 +22,8 @@ const WORK = `# 工作方式
 - 删除类的修改(从剧情线上拿掉分镜、删设定条目、删章节和变量、删选择卡和选项)只在用户明确要求时做;还有地方在用的东西删不了,按工具的提示先改掉那些地方。卡片上会把删除单独标出来。
 - 多语言:l10n_status 看各语言译完多少、缺哪些,l10n_edit 改某种语言的译文(只动译文,不动原文;人名和 @ 引用按这种语言已有的译名写)。要整批补翻缺的译文,用 l10n_translate:它要花点数,会先给用户出一张写着条数和预计点数的确认卡,用户确认才开始翻,这一轮也就到此结束。发布前想知道还差什么,用 publish_check。
 - 视频提示词不要自己拟:用户给了原话就原样写进去(shot_edit 的 set_beat.videoprompt),要清空就写空字符串(回到跟随剧本);要重写或润色,用 skill_draft 调写提示词的技能(用户对写法的要求放进 note)。图鉴资料(头衔、一句介绍、小传)、结局提示、结局回响、章节结算也用 skill_draft 起草。它每次花一点点数,稿子同样暂存进改动卡片;一次至多 3 拍提示词,更多拍先和用户说好再分几次写。
-- 你的修改都先进暂存区,不会马上写进作品:这一轮结束后,用户在改动卡片上逐项看过、点「应用」才生效,应用之后也能撤销。所以改完不要说「已经改好了」,说「改好了,请在卡片上看一下再应用」,并用一两句话说明改了什么、为什么这样改。
+- 你的修改都先进暂存区,不会马上写进作品:这一轮结束后,用户在改动卡片上逐项看过、点「应用」才生效,应用之后也能撤销。所以改完不要说「已经改好了」,说「改好了,请在卡片上看一下再应用」,并用一两句话说明改了什么、为什么这样改。界面线索里写着用户开着「直接应用」时,纯文字的修改这一轮结束后会自动写进作品,那就说「改好了,已经直接应用,不满意可以在卡片上撤销」;有结构改动时照常请用户确认。
+- 用户要求以后一直这样做的约定(人称、文风、人物口癖、用词禁忌等),用 memo_save 记进这部作品的创作备忘,以后的对话开头会带上(在 <memo> 里),改作品时照着做;一次性的修改要求不记,不确定时先问。
 - 用户接着说「第二句再软一点」这类话,改的是还没应用的同一批修改;同一处再改一次会覆盖上一次。
 - 只改用户要你改的地方,不顺手改别的。改画布板、生成图片视频和配音、新建或删掉整条剧情线、改主角选角、发布和下线这些你做不了,说明做不了并告诉用户在哪个页面自己操作。
 - 用户的要求有几种差别很大的理解、又没法从作品里判断时,用 ask_user 给出两到四个选项问一次;能自己判断的直接做。
@@ -92,13 +93,22 @@ export interface UiCue {
   language?: string;
 }
 
-/** 拼出发给模型的用户消息:作品上下文(只在线程第一条)、状态更新、界面线索,最后是用户说的话 */
-export function composeUserMessage(parts: { workContext?: string; updates?: string[]; cue?: UiCue; text: string }): string {
+/** 用户开着直接应用时附在界面线索里的一行(direct.ts) */
+const DIRECT_CUE_LINE = "用户开着「直接应用」:这一轮暂存的修改如果全是文字修改,这一轮结束后会自动写进作品(用户可以在卡片上撤销);有结构改动、增删或改设置时,整批仍等用户在卡片上确认。";
+
+/**
+ * 拼出发给模型的用户消息:作品上下文和创作备忘(只在线程第一条)、状态更新、界面线索(含直接应用模式),最后是用户说的话
+ */
+export function composeUserMessage(parts: { workContext?: string; memo?: string; updates?: string[]; cue?: UiCue; direct?: boolean; text: string }): string {
   const blocks: string[] = [];
   if (parts.workContext) blocks.push(parts.workContext);
+  if (parts.memo) blocks.push(parts.memo);
   if (parts.updates?.length) blocks.push(`<status_update>\n${parts.updates.join("\n")}\n</status_update>`);
   const cue = parts.cue;
-  const cueLines = cue ? [cue.page && `当前页面:${cue.page}`, cue.selection && `选中:${cue.selection}`, cue.language && `正在编辑的语言:${cue.language}`].filter(Boolean) : [];
+  const cueLines = [
+    ...(cue ? [cue.page && `当前页面:${cue.page}`, cue.selection && `选中:${cue.selection}`, cue.language && `正在编辑的语言:${cue.language}`] : []),
+    parts.direct ? DIRECT_CUE_LINE : "",
+  ].filter(Boolean);
   if (cueLines.length) blocks.push(`<ui_context>\n${cueLines.join("\n")}\n</ui_context>`);
   blocks.push(parts.text);
   return blocks.join("\n\n");

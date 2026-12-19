@@ -9,7 +9,7 @@ import { ConflictException, Injectable, NotFoundException, ServiceUnavailableExc
 import { and, asc, count, desc, eq, inArray, max, ne, notInArray, sql } from "drizzle-orm";
 import type { AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
-  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
+  AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
   type AssistantSettings, type UiCue,
 } from "@actiwave/assistant";
 import { cAiUserPlans, cAssistantControl, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
@@ -176,7 +176,11 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     await this.requireEnabled();
     const [project] = await db.select({ id: cProjects.id }).from(cProjects).where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id)));
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
-    const [row] = await db.insert(cAssistantThreads).values({ userId: user.id, projectId }).returning();
+    // 备忘跟着作品走(ADR-088):带上这位用户在这部作品上最近一个对话的备忘(那边清空了就是空的)
+    const [latest] = await db.select({ memo: cAssistantThreads.memo }).from(cAssistantThreads)
+      .where(and(eq(cAssistantThreads.userId, user.id), eq(cAssistantThreads.projectId, projectId)))
+      .orderBy(desc(cAssistantThreads.updatedAt)).limit(1);
+    const [row] = await db.insert(cAssistantThreads).values({ userId: user.id, projectId, memo: latest?.memo ?? "" }).returning();
     return threadView(row!);
   }
 
@@ -189,7 +193,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     return { thread: threadView(thread), messages: displayMessages(rows), lastRun: last ? runView(last) : null, changesets, actions };
   }
 
-  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> {
+  async patchThread(user: AuthUser, id: string, patch: { title?: string; status?: "active" | "archived"; memo?: string }): Promise<AssistantThread> {
     await this.ownedThread(user, id);
     if (patch.status === "archived") {
       const [active] = await db.select({ n: count() }).from(cAssistantRuns).where(and(eq(cAssistantRuns.threadId, id), inArray(cAssistantRuns.status, [...ACTIVE])));
@@ -214,6 +218,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
 
     let content: string | null = null;
     let context: { mode: string; tokens: number } | null = null;
+    let memoSeen: string | null = null;
+    const prefs = await this.prefsOf(user.id);
     if (body.text) {
       const [{ n }] = await db.select({ n: count() }).from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)) as [{ n: number }];
       let workContext: string | undefined;
@@ -225,11 +231,13 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
         context = { mode: built.mode, tokens: built.tokens };
       }
       const updates = n === 0 ? [] : await this.changeUpdates(threadId, pending, work);
-      content = composeUserMessage({ workContext, updates, cue: body.cue, text: body.text });
+      // 备忘:第一句带上整份;之后用户在界面上改过(和模型最近看到的不同)就在状态更新里说一次
+      if (n > 0 && thread.memo !== thread.memoSeen) updates.push(memoChangedNote(thread.memo));
+      if (n === 0 || thread.memo !== thread.memoSeen) memoSeen = thread.memo;
+      content = composeUserMessage({ workContext, memo: n === 0 ? memoBlock(thread.memo) : undefined, updates, cue: body.cue, direct: prefs.mode === "direct", text: body.text });
     }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
-    const prefs = await this.prefsOf(user.id);
 
     const run = await db.transaction(async (tx) => {
       // 同一个用户的发起一个一个来:并发上限和「对话里已有一轮」的判断不会被同时到达的请求绕过
@@ -258,6 +266,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       await tx.update(cAssistantThreads).set({
         ...(thread.title || !body.text ? {} : { title: titleOf(body.text) }),
         ...(context ? { contextMode: context.mode, contextTokens: context.tokens } : {}),
+        ...(memoSeen !== null ? { memoSeen } : {}),
         updatedAt: new Date(),
       }).where(eq(cAssistantThreads.id, threadId));
       return created!;

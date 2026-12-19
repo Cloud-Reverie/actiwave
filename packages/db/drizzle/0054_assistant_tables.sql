@@ -82,6 +82,7 @@ CREATE TABLE "c_assistant_threads" (
 	"project_id" uuid,
 	"title" text DEFAULT '' NOT NULL,
 	"memo" text DEFAULT '' NOT NULL,
+	"memo_seen" text DEFAULT '' NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
 	"context_mode" text,
 	"context_tokens" integer,

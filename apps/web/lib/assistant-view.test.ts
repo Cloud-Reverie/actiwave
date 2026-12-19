@@ -197,6 +197,7 @@ const changeset = (extra: Partial<AssistantChangeset> = {}): AssistantChangeset 
   items: [change("c1")],
   issues: [],
   undoable: false,
+  auto: false,
   createdAt: "2026-12-19T10:00:00.000Z",
   appliedAt: null,
   undoneAt: null,

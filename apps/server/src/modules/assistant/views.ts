@@ -4,7 +4,7 @@
  */
 import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
+  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, memoSaveSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
@@ -15,6 +15,7 @@ const LABELS = new Map<string, string>([...READ_TOOLS, ...L10N_READ_TOOLS, ...ED
 LABELS.set(askUserSpec.name, askUserSpec.label);
 LABELS.set(l10nTranslateSpec.name, l10nTranslateSpec.label);
 LABELS.set(skillDraftSpec.name, skillDraftSpec.label);
+LABELS.set(memoSaveSpec.name, memoSaveSpec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
 export const toolLabel = (name: string) => LABELS.get(name) ?? name;
 
@@ -35,7 +36,7 @@ export function runView(r: CAssistantRunRow): AssistantRun {
 }
 
 export function threadView(t: CAssistantThreadRow): AssistantThread {
-  return { id: t.id, projectId: t.projectId, title: t.title, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
+  return { id: t.id, projectId: t.projectId, title: t.title, memo: t.memo, status: t.status, lastRunAt: iso(t.lastRunAt), createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() };
 }
 
 interface PiBlock { type?: string; text?: string; id?: string; name?: string; arguments?: unknown }

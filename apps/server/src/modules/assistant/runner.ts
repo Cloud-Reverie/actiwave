@@ -10,18 +10,19 @@
  * - ask_user 让这一轮停下来等用户回答(结束原因 ask_user);需确认的工具(l10n_translate)出一张确认卡,这一轮同样到此结束(结束原因 confirm)。
  * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
  * - skill_draft(ADR-088)调起草技能,稿子和写类工具一样暂存;起草的费用记在这一轮名下的生成那一项,和对话的费用一起算软上限。
+ * - memo_save(ADR-088)当场改这个对话的创作备忘;用户开着直接应用时,这一轮正常结束后待应用的那一批全是文字修改就自动应用。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  applyMemo, askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, memoOutput, memoSaveSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
 import { formatPoints } from "@actiwave/db/price";
-import { cAssistantMessages, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
+import { cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
 import { LlmService, type KernelCandidate } from "../llm/llm.service";
@@ -115,6 +116,12 @@ export class AssistantRunner {
           chatMpt: state.chatMpt, modelKey: state.modelKey, finishedAt: now, heartbeatAt: now, ...spent })
         .where(eq(cAssistantRuns.id, runId)).returning();
       await db.update(cAssistantThreads).set({ lastRunAt: now, updatedAt: now }).where(eq(cAssistantThreads.id, run.threadId));
+      // 直接应用(ADR-088):这一轮改到的那一批全是文字修改就自动应用,卡片上留着撤销
+      if (!record && status === "completed") {
+        const [prefs] = await db.select({ mode: cAssistantPrefs.mode }).from(cAssistantPrefs).where(eq(cAssistantPrefs.userId, run.userId));
+        const applied = prefs?.mode === "direct" ? await this.changesets.autoApply(run.userId, run.threadId, run.id) : null;
+        if (applied) ctx.emit({ type: "changeset", changeset: applied });
+      }
       const action = record ? actionStateOf(row!) : null;
       if (action) ctx.emit({ type: "action", action });
       ctx.emit({ type: "status", status });
@@ -346,7 +353,28 @@ export class AssistantRunner {
         return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
       },
     };
-    return [...read, ...write, ask, translate, draft];
+    const memo: KernelTool = {
+      name: memoSaveSpec.name,
+      label: memoSaveSpec.label,
+      description: memoSaveSpec.description,
+      parameters: toJsonSchema(memoSaveSpec.input),
+      sequential: true,
+      execute: async (args) => {
+        let out: ToolOutput;
+        try {
+          const input = parseInput(memoSaveSpec, args);
+          const [thread] = await db.select({ memo: cAssistantThreads.memo }).from(cAssistantThreads).where(eq(cAssistantThreads.id, run.threadId));
+          const r = applyMemo(thread?.memo ?? "", input);
+          await db.update(cAssistantThreads).set({ memo: r.memo, memoSeen: r.memo, updatedAt: new Date() }).where(eq(cAssistantThreads.id, run.threadId));
+          out = memoOutput(r);
+        } catch (err) {
+          out = toolError(message(err, "记备忘"));
+        }
+        track(memoSaveSpec.name, args, out);
+        return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
+      },
+    };
+    return [...read, ...write, ask, translate, draft, memo];
   }
 
   /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */
