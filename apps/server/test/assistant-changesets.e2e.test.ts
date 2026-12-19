@@ -528,6 +528,9 @@ describe("管理员对话记录", () => {
     expect(d.changesets[0]).toMatchObject({ status: "applied" });
     expect(d.calls.length).toBeGreaterThanOrEqual(2);
     expect(d.calls.every((c) => c.origin === "assistant" && c.originRef === runId)).toBe(true);
+    // 成本和点数按账本算,和这一轮的模型调用加起来一样
+    expect(d.run.costMilli).toBe(d.calls.reduce((n, c) => n + (c.costMilli ?? 0), 0));
+    expect(d.run.chatMpt + d.run.creationMpt).toBe(d.calls.reduce((n, c) => n + (c.chargedMpt ?? c.listMpt ?? 0), 0));
     expect(d.limits).toBeTruthy();
 
     expect((await api("GET", `admin/assistant/runs/${randomUUID()}`, admin)).statusCode).toBe(404);
