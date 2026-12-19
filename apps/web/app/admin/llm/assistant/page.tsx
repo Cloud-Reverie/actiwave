@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 管理端 · 小秘书设置(ADR-086):总开关、每一轮的限额、并发、按套餐覆盖。
+ * 管理端 · 小秘书 · 设置(ADR-086):总开关、每一轮的限额、并发、按套餐覆盖。另一个页签是对话记录(审计,ADR-090)。
  * 每一项都有代码里的默认值;库里缺的、不合法的项按默认值走(页面提示哪些项被换成了默认值)。
  * 每一轮开始时把当时的设置抄进运行记录,改动只影响之后发起的轮次。
  */
@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 import { ListShell } from "@/components/list-view";
 import { stamp } from "@/lib/usage-format";
 import { useRunner } from "../plans/shared";
+import { ASSISTANT_TITLE, AssistantTabs } from "./tabs";
 
 type NumberKey = {
   [K in keyof AssistantSettings]: AssistantSettings[K] extends number ? K : never;
@@ -72,11 +73,14 @@ export default function AdminAssistantPage() {
   const q = useAdminAssistantSettings();
   return (
     <ListShell
-      title="小秘书设置"
+      title={ASSISTANT_TITLE}
       banner={
-        <p className="admin-page-hint">
-          小秘书(创作端顶栏右侧的入口)的总开关和每一轮的限额。改动从下一轮起生效,正在跑的轮次按发起时的设置跑完。
-        </p>
+        <>
+          <p className="admin-page-hint">
+            小秘书(创作端顶栏右侧的入口)的总开关和每一轮的限额。改动从下一轮起生效,正在跑的轮次按发起时的设置跑完。
+          </p>
+          <AssistantTabs active="settings" />
+        </>
       }
       error={q.error instanceof Error ? q.error.message : null}
       loading={q.isLoading}

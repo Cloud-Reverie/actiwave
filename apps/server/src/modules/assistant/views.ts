@@ -2,7 +2,7 @@
  * 表行 → 接口形状(ADR-086)。消息按 Pi 的消息 JSON 原样存库;给界面时用户消息只显示自己说的话(text 列),
  * 助手消息带正文和这一步调用的工具,工具结果按 toolCallId 合进对应的工具调用;ask_user 的调用带上问题和选项(提问卡片)。
  */
-import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
+import type { AssistantAuditMessage, AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
   askUserSpec, AskUserInput, assetListSpec, BOARD_TOOLS, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, mediaGenerateSpec, memoSaveSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
   type ActionProposal,
@@ -88,4 +88,21 @@ export function displayMessages(rows: CAssistantMessageRow[]): AssistantMessage[
     if (m.toolCallId) results.set(m.toolCallId, { summary: r.text ?? "", isError: m.isError === true, action: m.isError ? null : proposalOf(m.details) });
   }
   return rows.flatMap((r) => (r.role === "user" ? [userView(r)] : r.role === "assistant" ? [assistantView(r, results)] : []));
+}
+
+const clip = (s: string, n = 4000) => (s.length > n ? `${s.slice(0, n)}…(共 ${s.length} 字)` : s);
+
+/** 后台审计(ADR-090):一轮的消息,工具调用多带参数和给模型的结果原文(都截到 4000 字) */
+export function auditMessages(rows: CAssistantMessageRow[]): AssistantAuditMessage[] {
+  const args = new Map<string, string>();
+  const results = new Map<string, string>();
+  for (const r of rows) {
+    if (r.role === "assistant") {
+      for (const b of (r.content as PiAssistant).content ?? []) if (b.type === "toolCall" && b.id) args.set(b.id, clip(JSON.stringify(b.arguments ?? {})));
+    } else if (r.role === "toolResult") {
+      const m = r.content as PiToolResult & { content?: PiBlock[] };
+      if (m.toolCallId) results.set(m.toolCallId, clip((m.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("")));
+    }
+  }
+  return displayMessages(rows).map((m) => ({ ...m, tools: m.tools.map((t) => ({ ...t, args: args.get(t.callId) ?? "{}", result: results.get(t.callId) ?? null })) }));
 }

@@ -103,6 +103,8 @@ export const LedgerQuerySchema = z.object({
   skill: z.string().max(100).optional(),
   modelKey: z.string().max(100).optional(),
   origin: CallOriginSchema.optional(),
+  /** 来源编号:批次键、小秘书的某一轮(审计页链过来) */
+  originRef: z.string().max(100).optional(),
   state: UsageStateSchema.optional(),
   channelId: z.uuid().optional(),
   payerId: z.uuid().optional(),

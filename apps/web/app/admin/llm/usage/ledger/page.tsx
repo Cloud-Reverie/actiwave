@@ -16,9 +16,9 @@ import { USAGE_TITLE, UsageTabs } from "../usage-shell";
 import { LedgerDetailSheet } from "./detail";
 
 /** 从链接带来的条件:显示成标签,可以去掉 */
-const EXTRA_KEYS = ["modelKey", "channelId", "payerId", "projectId"] as const;
+const EXTRA_KEYS = ["modelKey", "channelId", "payerId", "projectId", "originRef"] as const;
 type ExtraKey = (typeof EXTRA_KEYS)[number];
-const EXTRA_LABEL: Record<ExtraKey, string> = { modelKey: "模型", channelId: "渠道", payerId: "创作者", projectId: "作品" };
+const EXTRA_LABEL: Record<ExtraKey, string> = { modelKey: "模型", channelId: "渠道", payerId: "创作者", projectId: "作品", originRef: "来源 ID" };
 
 export default function AdminLedgerPage() {
   return (
@@ -63,6 +63,7 @@ function Ledger() {
   };
   /** 筛选标签上显示的名字:从当前页的行里找(没有就显示「已选」) */
   const nameOf = (k: ExtraKey, id: string) => {
+    if (k === "originRef") return id.slice(0, 8);
     const row = data?.items.find((r) =>
       k === "modelKey" ? r.modelKey === id : k === "channelId" ? r.channel?.id === id : k === "payerId" ? r.payer?.id === id : r.project?.id === id,
     );

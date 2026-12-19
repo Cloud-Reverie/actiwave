@@ -1,12 +1,13 @@
 /**
- * 小秘书接口(ADR-086):/api/creator/assistant/* 创作者自己的对话与运行,/api/admin/assistant/settings 后台设置。
+ * 小秘书接口(ADR-086):/api/creator/assistant/* 创作者自己的对话与运行,/api/admin/assistant/settings 后台设置,
+ * /api/admin/assistant/runs 后台审计(ADR-090)。
  * 发起一轮立即返回运行记录;过程从 runs/:id/events 的事件流里看,断线带 after 重连补发。
  */
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import {
-  AssistantActionConfirmSchema, AssistantApplySchema, AssistantUndoSchema, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
+  AssistantActionConfirmSchema, AssistantApplySchema, AssistantAuditQuerySchema, AssistantUndoSchema, type AssistantAuditPage, type AssistantAuditRunDetail, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
   AssistantEventsQuerySchema, AssistantPrefsPatchSchema, AssistantRunCreateSchema, AssistantSettingsPatchSchema,
   AssistantThreadCreateSchema, AssistantThreadListQuerySchema, AssistantThreadPatchSchema,
   type AssistantActionState, type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
@@ -15,6 +16,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { GenerationStream } from "../../common/generation-stream";
 import { AssistantService } from "./assistant.service";
+import { AssistantAudit } from "./audit";
 import { ChangesetService } from "./changesets";
 
 const IdPipe = new ZodValidationPipe(z.uuid());
@@ -162,7 +164,20 @@ export class AssistantController {
 
 @Controller("admin/assistant")
 export class AssistantAdminController {
-  constructor(private readonly assistant: AssistantService) {}
+  constructor(
+    private readonly assistant: AssistantService,
+    private readonly audit: AssistantAudit,
+  ) {}
+
+  @Get("runs")
+  runs(@Query(new ZodValidationPipe(AssistantAuditQuerySchema)) q: z.output<typeof AssistantAuditQuerySchema>): Promise<AssistantAuditPage> {
+    return this.audit.list(q);
+  }
+
+  @Get("runs/:id")
+  run(@Param("id", IdPipe) id: string): Promise<AssistantAuditRunDetail> {
+    return this.audit.detail(id);
+  }
 
   @Get("settings")
   settings(): Promise<AssistantAdminSettings> {

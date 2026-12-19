@@ -1352,6 +1352,9 @@ export const cAssistantRuns = pgTable(
   (t) => [
     index("c_assistant_runs_thread").on(t.threadId, t.createdAt),
     index("c_assistant_runs_user").on(t.userId, t.createdAt),
+    // 后台审计(ADR-090):按时间、按作品查
+    index("c_assistant_runs_created").on(t.createdAt),
+    index("c_assistant_runs_project").on(t.projectId, t.createdAt),
     index("c_assistant_runs_active").on(t.status).where(sql`${t.status} in ('queued', 'running')`),
     check("c_assistant_runs_status", sql`${t.status} in ('queued', 'running', 'waiting', 'completed', 'cancelled', 'failed', 'interrupted')`),
   ],

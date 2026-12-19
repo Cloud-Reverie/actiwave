@@ -1,5 +1,7 @@
 import {
   AssistantAdminSettingsSchema,
+  AssistantAuditPageSchema,
+  AssistantAuditRunDetailSchema,
   AssistantActionStateSchema,
   AssistantApplyResultSchema,
   AssistantChangesetSchema,
@@ -10,6 +12,9 @@ import {
   AssistantThreadSchema,
   AssistantUndoResultSchema,
   type AssistantAdminSettings,
+  type AssistantAuditPage,
+  type AssistantAuditQuery,
+  type AssistantAuditRunDetail,
   type AssistantApply,
   type AssistantActionState,
   type AssistantActionConfirm,
@@ -1291,6 +1296,10 @@ export const api = {
     request("GET", "/api/admin/assistant/settings").then((d) => AssistantAdminSettingsSchema.parse(d)),
   adminPatchAssistantSettings: (patch: AssistantSettingsPatch): Promise<AssistantAdminSettings> =>
     request("PATCH", "/api/admin/assistant/settings", patch).then((d) => AssistantAdminSettingsSchema.parse(d)),
+  adminAssistantRuns: (q: AssistantAuditQuery): Promise<AssistantAuditPage> =>
+    request("GET", `/api/admin/assistant/runs?${searchOf(q)}`).then((d) => AssistantAuditPageSchema.parse(d)),
+  adminAssistantRun: (id: string): Promise<AssistantAuditRunDetail> =>
+    request("GET", `/api/admin/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantAuditRunDetailSchema.parse(d)),
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>
