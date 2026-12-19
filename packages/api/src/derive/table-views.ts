@@ -3,7 +3,7 @@
  *
  * 这里是唯一用 drizzle-zod 从 @actiwave/db 表定义派生契约的地方:每一项 = 某张表的
  * createSelectSchema 再 pick/omit 出契约要用的列。table-views.test.ts 把结果印成
- * ../contract/table-views.gen.ts,契约(user.ts、files.ts、budget.ts)只引用生成文件再 extend。
+ * ../contract/table-views.gen.ts,契约(user.ts、files.ts)只引用生成文件再 extend。
  * 这样契约在运行时不加载表定义与 drizzle,浏览器和导出 App 的产物里没有服务端表结构,
  * 只改服务端的表也不会让通用壳的指纹变化(P-94)。
  *
@@ -11,7 +11,7 @@
  *   pnpm --filter @actiwave/api test -u
  */
 import { createSelectSchema } from "drizzle-zod";
-import { cBlobs, cBudgetAdjustments, cBudgetControl, cBudgetReservations, cLlmBudgets, cLlmModels, users } from "@actiwave/db";
+import { cBlobs, users } from "@actiwave/db";
 
 export const tableViews = {
   /**
@@ -23,20 +23,4 @@ export const tableViews = {
   }),
   /** 导出文件清单项(files.ts FileManifestEntrySchema) */
   fileManifestEntryColumns: createSelectSchema(cBlobs).pick({ backend: true, storageKey: true, sha256: true, size: true, mime: true }),
-  /** 配额窗口(budget.ts LlmBudgetWindowSchema) */
-  llmBudgetWindowColumns: createSelectSchema(cLlmBudgets).pick({ scope: true, scopeKey: true, period: true, limitMilli: true }),
-  /** 预算控制(budget.ts BudgetSnapshotSchema、BudgetControlInputSchema) */
-  budgetControlColumns: createSelectSchema(cBudgetControl).omit({ id: true }),
-  /** 预算预占(budget.ts BudgetReservationSchema) */
-  budgetReservationColumns: createSelectSchema(cBudgetReservations).pick({
-    operationId: true, userId: true, projectId: true, kind: true, status: true, heldMilli: true, actualMilli: true, reason: true, wouldReject: true,
-  }),
-  /** 模型单价(budget.ts ModelPricingSchema) */
-  modelPricingColumns: createSelectSchema(cLlmModels).pick({
-    pricePromptMilli: true, priceCompletionMilli: true, pricePerImageMilli: true, pricePerCallMilli: true, priceVideo6Milli: true, priceVideo10Milli: true,
-  }),
-  /** 配额限额写入(budget.ts BudgetLimitInputSchema) */
-  budgetLimitColumns: createSelectSchema(cLlmBudgets).pick({ scope: true, scopeKey: true, period: true }),
-  /** 人工对账记录(budget.ts BudgetAdjustmentSchema) */
-  budgetAdjustmentColumns: createSelectSchema(cBudgetAdjustments),
 };

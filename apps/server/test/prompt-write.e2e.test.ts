@@ -2,12 +2,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { cAiChannels, cAiModels } from "@actiwave/db";
 import { eq } from "drizzle-orm";
 import { MockProvider, messageText, type ChatRequest, type ChatResult } from "@actiwave/llm";
 import { PromptWriteResultSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers } from "./helpers";
+import { cost, createChannel, createModel, newModelKey, setSkillModels, snapshotSkill, writeSkillModels } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
@@ -21,10 +22,14 @@ const db = createDb(process.env.DATABASE_URL!, 2);
 let app: NestFastifyApplication;
 let admin: Record<string, string>, creator: Record<string, string>, other: Record<string, string>;
 let projectId: string;
+/** 写提示词的默认模型(仅限技能内部,但它是默认,创作者也能点名) */
 let routeModel: string;
+/** 后台开放给创作者的文本模型 */
 let pickable: string;
+/** 仅限技能内部、也不是默认的文本模型:创作者不能点名 */
+let hidden: string;
 /** 作品默认的视频模型(海螺 2.3,提示词上限 2000 字):别的测试文件建的 video.beat 路由不影响这里的字数上限 */
-let hailuoId: string;
+let hailuoKey: string;
 /** 最近一次发给模型的用户消息和模型名 */
 let lastUser = "";
 let lastModel = "";
@@ -97,27 +102,25 @@ beforeAll(async () => {
   expect(imported.statusCode, JSON.stringify(imported.json())).toBe(201);
   projectId = imported.json().id;
 
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const model = async (name: string) => (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: name, modality: "chat" } })).json().id as string;
-  routeModel = await model("mock-route");
-  pickable = await model("mock-pick");
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${pickable}/pricing`, headers: admin, payload: { pricePromptMilli: 4, priceCompletionMilli: 16 } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${routeModel}/pricing`, headers: admin, payload: { pricePromptMilli: 1, priceCompletionMilli: 1 } });
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  routeModel = await createModel(app, admin, { channelId: mock, upstream: "mock-route", modality: "chat", cost: cost.chat(1, 1) });
+  pickable = await createModel(app, admin, { channelId: mock, upstream: "mock-pick", modality: "chat", cost: cost.chat(4, 16) });
+  hidden = await createModel(app, admin, { channelId: mock, upstream: "mock-hidden", modality: "chat", cost: cost.chat(1, 1) });
   // 两个 AI 图片节点:一个画第 2 拍结束时的画面,一个没有归属
   const added = await ops([
     { op: "insert", list: { kind: "nodes" }, item: { id: "node_end", kind: "imageAi", owner: { beatId: "b2", when: "end" } }, after: null },
     { op: "insert", list: { kind: "nodes" }, item: { id: "node_free", kind: "imageAi" }, after: "node_end" },
   ]);
   expect(added.json().outcomes.map((o: { status: string }) => o.status)).toEqual(["applied", "applied"]);
-  const minimax = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "minimax", baseUrl: "https://minimax.invalid", apiKey: "not-a-real-key" } });
-  hailuoId = (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: minimax.json().id, model: "MiniMax-Hailuo-2.3", modality: "video" } })).json().id;
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${hailuoId}/pricing`, headers: admin, payload: { priceVideo6Milli: 2000, priceVideo10Milli: 4000 } });
-  const defaults = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { genDefaults: { videoModelId: hailuoId } } }));
+  const minimax = await createChannel(app, admin, { protocol: "minimax" });
+  hailuoKey = await createModel(app, admin, { channelId: minimax, upstream: "MiniMax-Hailuo-2.3", name: "Hailuo 2.3", modality: "video",
+    cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
+  // 创作者只能选技能模型顺序里的模型(ADR-083):写提示词的两个技能共用一个选择器
+  await setSkillModels(app, admin, "video.beat", hailuoKey);
+  const defaults = await app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { genDefaults: { videoModelKey: hailuoKey } } }));
   expect(defaults.statusCode, defaults.body).toBe(200);
-  for (const skill of ["shot.beat.videoprompt", "shot.beat.imageprompt"]) {
-    const r = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: routeModel } });
-    expect(r.statusCode).toBeLessThan(300);
-  }
+  await setSkillModels(app, admin, "shot.beat.videoprompt", [routeModel, pickable, hidden]);
+  await setSkillModels(app, admin, "shot.beat.imageprompt", routeModel);
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(() => new GatedProvider());
 });
 
@@ -128,108 +131,90 @@ afterAll(async () => {
 });
 
 describe("写提示词可选的文本模型", () => {
-  it("后台开了「创作者可选」才进列表;带一句特点和写一次的估价;只有文本模型能开", async () => {
-    const list = async () => (await app.inject({ method: "GET", url: "/api/creator/text-models", headers: creator })).json().items as Array<Record<string, unknown>>;
-    expect((await list()).map((m) => m.id)).not.toContain(pickable);
-    const r = await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${pickable}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: "快,便宜" } });
-    expect(r.statusCode).toBe(200);
-    expect((await list()).find((m) => m.id === pickable)).toEqual({ id: pickable, label: "mock-pick", note: "快,便宜", estimateMilli: 34, isDefault: false });
-    const admins = (await app.inject({ method: "GET", url: "/api/admin/llm/models", headers: admin })).json().items as Array<Record<string, unknown>>;
-    expect(admins.find((m) => m.id === pickable)).toMatchObject({ creatorSelectable: true, creatorNote: "快,便宜" });
-    expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${randomUUID()}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } })).statusCode).toBe(404);
-    expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${pickable}/creator`, headers: creator, payload: { creatorSelectable: false, creatorNote: null } })).statusCode).toBe(403);
+  const list = async () => (await app.inject({ method: "GET", url: "/api/creator/text-models", headers: creator })).json().items as Array<Record<string, unknown>>;
+  const keys = async () => (await list()).map((m) => m.key);
+  const setModel = (key: string, payload: Record<string, unknown>, headers = admin) =>
+    app.inject({ method: "PATCH", url: `/api/admin/ai/models/${key}`, headers, payload });
+
+  it("开放给创作者的才进列表,写提示词的默认模型也在(标缺省、排第一);带一句特点和写一次的估价", async () => {
+    expect(await keys()).not.toContain(pickable);
+    expect(await keys()).not.toContain(hidden);
+    const r = await setModel(pickable, { scope: "creator", note: "快,便宜" });
+    expect(r.statusCode, r.body).toBe(200);
+    const items = await list();
+    expect(items.find((m) => m.key === pickable)).toEqual({ key: pickable, label: "mock-pick", note: "快,便宜", estimateListMpt: 486, estimateMpt: 486, isDefault: false });
+    expect(items[0]).toMatchObject({ key: routeModel, isDefault: true });
+    const admins = (await app.inject({ method: "GET", url: "/api/admin/ai/models", headers: admin })).json().items as Array<Record<string, unknown>>;
+    expect(admins.find((m) => m.key === pickable)).toMatchObject({ scope: "creator", note: "快,便宜", usable: true, known: true });
+    expect(admins.find((m) => m.key === routeModel)).toMatchObject({ scope: "internal", skills: ["shot.beat.imageprompt", "shot.beat.videoprompt"] });
+    expect((await setModel("no-such-model", { scope: "creator" })).statusCode).toBe(404);
+    expect((await setModel(pickable, { scope: "internal" }, creator)).statusCode).toBe(403);
   });
 
-  it("没配输入、输出单价的开不了「创作者可选」;配了价的 aicloud 文本模型能开;渠道类型跑不了文本的不进列表", async () => {
-    const list = async () => ((await app.inject({ method: "GET", url: "/api/creator/text-models", headers: creator })).json().items as Array<{ id: string }>).map((m) => m.id);
-    const aicloud = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "aicloud", baseUrl: "https://aicloud.invalid", apiKey: "not-a-real-key" } });
-    const chat = (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: aicloud.json().id, model: "deepseek-v4.1-flash-1214", modality: "chat" } })).json().id as string;
-    const open = () => app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } });
-    let r = await open();
-    expect(r.statusCode).toBe(400);
-    expect(r.json().message).toContain("单价");
-    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/pricing`, headers: admin, payload: { pricePromptMilli: 2, priceCompletionMilli: null } });
-    expect((await open()).statusCode).toBe(400);
-    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/pricing`, headers: admin, payload: { pricePromptMilli: 2, priceCompletionMilli: 8 } });
-    r = await open();
-    expect(r.statusCode).toBe(200);
-    expect(await list()).toContain(chat);
-    // 关掉总是可以的
-    expect((await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${chat}/creator`, headers: admin, payload: { creatorSelectable: false, creatorNote: null } })).statusCode).toBe(200);
-    expect(await list()).not.toContain(chat);
+  it("价目不全的建不了;aicloud 文本模型能开放;协议跑不了文本的开放不了,早先开了的也不进列表", async () => {
+    const aicloud = await createChannel(app, admin, { protocol: "aicloud" });
+    const bad = await app.inject({ method: "POST", url: "/api/admin/ai/models", headers: admin, payload: {
+      key: newModelKey("chat"), name: "DeepSeek", modality: "chat", channelId: aicloud, upstream: "deepseek-v4.1-flash-1214",
+      cost: [{ unit: "input_mtok", price: 2_000_000 }], scope: "creator" } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().message).toContain("输出");
+    const chat = await createModel(app, admin, { channelId: aicloud, upstream: "deepseek-v4.1-flash-1214", modality: "chat", cost: cost.chat(2, 8), scope: "creator" });
+    expect(await keys()).not.toContain(chat); // 还不在技能的模型顺序里
+    await setSkillModels(app, admin, "shot.beat.videoprompt", [routeModel, pickable, hidden, chat]);
+    expect(await keys()).toContain(chat);
+    // 收回总是可以的
+    expect((await setModel(chat, { scope: "internal" })).statusCode).toBe(200);
+    expect(await keys()).not.toContain(chat);
 
-    // 早先开了、后来单价被清掉的,列表里也没有
-    await db.update(cLlmModels).set({ creatorSelectable: true, priceCompletionMilli: null }).where(eq(cLlmModels.id, chat));
-    expect(await list()).not.toContain(chat);
-    await db.update(cLlmModels).set({ creatorSelectable: false }).where(eq(cLlmModels.id, chat));
-
-    // 库里有一个工厂认不出的渠道类型(管理端建不出来,直接写库):开不了,早先开了的也不进列表
-    const [odd] = await db.insert(cLlmProviders).values({ name: randomUUID(), type: "videoonly", baseUrl: "https://odd.invalid", apiKeyEnc: "x" }).returning({ id: cLlmProviders.id });
-    const [oddModel] = await db.insert(cLlmModels).values({ providerId: odd!.id, model: "odd-chat", modality: "chat", pricePromptMilli: 1, priceCompletionMilli: 1 }).returning({ id: cLlmModels.id });
-    r = await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${oddModel!.id}/creator`, headers: admin, payload: { creatorSelectable: true, creatorNote: null } });
+    // 库里有一个工厂认不出的渠道协议(后台建不出来,直接写库):开放不了,早先开了的也不进列表
+    const [odd] = await db.insert(cAiChannels).values({ name: randomUUID(), protocol: "videoonly", baseUrl: "https://odd.invalid", apiKeyEnc: "x" }).returning({ id: cAiChannels.id });
+    const oddKey = newModelKey("odd");
+    await db.insert(cAiModels).values({ key: oddKey, name: "odd-chat", modality: "chat", channelId: odd!.id, upstream: "odd-chat", cost: cost.chat(1, 1), costVersion: "v" });
+    const r = await setModel(oddKey, { scope: "creator" });
     expect(r.statusCode).toBe(400);
     expect(r.json().message).toContain("videoonly");
-    await db.update(cLlmModels).set({ creatorSelectable: true }).where(eq(cLlmModels.id, oddModel!.id));
-    expect(await list()).not.toContain(oddModel!.id);
-    await db.update(cLlmModels).set({ creatorSelectable: false }).where(eq(cLlmModels.id, oddModel!.id));
+    await db.update(cAiModels).set({ scope: "creator" }).where(eq(cAiModels.key, oddKey));
+    await writeSkillModels(db, "shot.beat.videoprompt", [routeModel, pickable, hidden, chat, oddKey]);
+    expect(await keys()).not.toContain(oddKey);
+    await db.update(cAiModels).set({ scope: "internal" }).where(eq(cAiModels.key, oddKey));
+    await writeSkillModels(db, "shot.beat.videoprompt", [routeModel, pickable, hidden]);
   });
 });
 
 describe("AI 图片节点可选的出图模型", () => {
-  it("启用中、渠道和模型能出图、配了每张单价的才列出;shot.beat.frame 路由上的是缺省、排第一", async () => {
+  it("开放给创作者、能力表认识的才列出;shot.beat.frame 的默认模型也在,标缺省、排第一", async () => {
     const list = async () => (await app.inject({ method: "GET", url: "/api/creator/image-models", headers: creator })).json().items as Array<Record<string, unknown>>;
-    const minimaxName = randomUUID();
-    const minimax = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: minimaxName, type: "minimax", baseUrl: "https://minimax.invalid", apiKey: "not-a-real-key" } });
-    const aicloud = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "aicloud", baseUrl: "https://aicloud.invalid", apiKey: "not-a-real-key" } });
-    const image = async (providerId: string, name: string, price?: number) => {
-      const id = (await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId, model: name, modality: "image" } })).json().id as string;
-      if (price !== undefined) await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${id}/pricing`, headers: admin, payload: { pricePerImageMilli: price } });
-      return id;
-    };
-    const priced = await image(minimax.json().id, "image-01", 25);
-    const unpriced = await image(minimax.json().id, "image-01-unpriced");
-    const h3 = await image(aicloud.json().id, "MiniMax-H3-Image", 300);
-    const unsupported = await image(aicloud.json().id, "doubao-seedance-2-5-260628", 300);
-    const routed = await image(minimax.json().id, "image-01-route", 30);
-    // 测试文件共用一个库:借用 shot.beat.frame 路由,结束时还原
-    const [before] = await db.select({ modelId: cLlmRoutes.modelId }).from(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+    const minimax = await createChannel(app, admin, { protocol: "minimax" });
+    const aicloud = await createChannel(app, admin, { protocol: "aicloud" });
+    const image = (channelId: string, upstream: string, price: number, scope: "creator" | "internal" = "creator") =>
+      createModel(app, admin, { channelId, upstream, modality: "image", cost: cost.image(price), scope });
+    const open = await image(minimax, "image-01", 25);
+    const internal = await image(minimax, "image-01-internal", 25, "internal");
+    const h3 = await image(aicloud, "MiniMax-H3-Image", 300);
+    const routed = await image(minimax, "image-01-route", 30, "internal");
+    // 能力表不认识的出图模型开放不了
+    const unsupported = await app.inject({ method: "POST", url: "/api/admin/ai/models", headers: admin, payload: {
+      key: newModelKey("image"), name: "seedance", modality: "image", channelId: aicloud, upstream: "doubao-seedance-2-5-260628", cost: cost.image(300), scope: "creator" } });
+    expect(unsupported.statusCode).toBe(400);
+    expect(unsupported.json().message).toContain("能力表");
+    // 测试文件共用一个库:借用技能 shot.beat.frame 的配置,结束时还原。选择器只列技能模型顺序里的:默认 + 开放给创作者的
+    const restore = await snapshotSkill(db, "shot.beat.frame");
     try {
-      const route = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "shot.beat.frame", modelId: routed } });
-      expect(route.statusCode).toBeLessThan(300);
-
+      await setSkillModels(app, admin, "shot.beat.frame", [routed, internal, open, h3]);
       const items = await list();
-      const ids = items.map((m) => m.id);
-      expect(ids).toContain(priced);
-      expect(ids).not.toContain(unpriced);
-      expect(ids).not.toContain(unsupported);
-      expect(items.find((m) => m.id === h3)).toMatchObject({ model: "MiniMax-H3-Image", isDefault: false, perImageMilli: 300, subjectRefs: 1 });
-      expect(items[0]).toMatchObject({ id: routed, model: "image-01-route", isDefault: true, perImageMilli: 30 });
-      expect(items.find((m) => m.id === priced)).toMatchObject({ model: "image-01", providerName: minimaxName, isDefault: false, perImageMilli: 25, subjectRefs: 1 });
+      const keys = items.map((m) => m.key);
+      expect(keys).toContain(open);
+      expect(keys).not.toContain(internal);
+      expect(items.find((m) => m.key === h3)).toMatchObject({ label: "MiniMax-H3-Image", isDefault: false, perImageListMpt: 4286, perImageMpt: 4286, subjectRefs: 1 });
+      expect(items[0]).toMatchObject({ key: routed, label: "image-01-route", isDefault: true, perImageListMpt: 429, perImageMpt: 429 });
+      expect(items.find((m) => m.key === open)).toMatchObject({ label: "image-01", isDefault: false, perImageListMpt: 358, perImageMpt: 358, subjectRefs: 1 });
       expect((await app.inject({ method: "GET", url: "/api/creator/image-models" })).statusCode).toBe(401);
     } finally {
-      if (before) await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "shot.beat.frame", modelId: before.modelId } });
-      else await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "shot.beat.frame"));
+      await restore();
     }
   });
 });
 
-describe("用量流水", () => {
-  it("列最近的 100 条,新的在前", async () => {
-    // 比库里已有的都新(放在将来),测完删掉,不影响别的测试文件
-    const base = Date.parse("2099-01-01T00:00:00Z");
-    const rows = await db.insert(cLlmUsage).values(Array.from({ length: 105 }, (_, i) => ({ skill: "usage.order.test", model: `m${i}`, createdAt: new Date(base + i * 1000) }))).returning({ id: cLlmUsage.id });
-    try {
-      const items = (await app.inject({ method: "GET", url: "/api/admin/llm/usage", headers: admin })).json().items as Array<{ model: string; createdAt: string }>;
-      expect(items).toHaveLength(100);
-      expect(items[0]).toMatchObject({ model: "m104", createdAt: new Date(base + 104_000).toISOString() });
-      expect(items[99]).toMatchObject({ model: "m5" });
-      expect(items.map((u) => u.createdAt)).toEqual([...items.map((u) => u.createdAt)].sort().reverse());
-    } finally {
-      await db.delete(cLlmUsage).where(eq(cLlmUsage.skill, "usage.order.test"));
-      expect(rows).toHaveLength(105);
-    }
-  });
-});
 
 describe("AI 写视频提示词", () => {
   it("写好后服务端直接写入:AI 写、带指纹,版本号加一;读到导演意图、@ 到的设定和字数上限", async () => {
@@ -252,19 +237,25 @@ describe("AI 写视频提示词", () => {
     expect(lastUser).toContain("创作者的草稿:(没有");
   });
 
-  it("选模型:这次带的要在可选列表里;作品选的写提示词模型在列表里才用", async () => {
-    expect((await write({ target: { kind: "beat", beatId: "b1" }, modelId: routeModel })).statusCode).toBe(400);
-    expect((await write({ target: { kind: "beat", beatId: "b1" }, modelId: pickable })).statusCode).toBe(200);
+  it("选模型:这次带的要在可选列表里(默认模型也能点名);作品选的模型下线后拦下来,不悄悄换", async () => {
+    expect((await write({ target: { kind: "beat", beatId: "b1" }, modelKey: hidden })).statusCode).toBe(400);
+    expect((await write({ target: { kind: "beat", beatId: "b1" }, modelKey: routeModel })).statusCode).toBe(200);
+    expect(lastModel).toBe("mock-route");
+    expect((await write({ target: { kind: "beat", beatId: "b1" }, modelKey: pickable })).statusCode).toBe(200);
     expect(lastModel).toBe("mock-pick");
 
     const patch = async (genDefaults: Record<string, unknown>) =>
-      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { genDefaults: { videoModelId: hailuoId, ...genDefaults } } }));
-    expect((await patch({ promptModelId: routeModel })).statusCode).toBe(400);
-    expect((await patch({ promptModelId: pickable })).statusCode).toBe(200);
+      app.inject(await freshEditRequest(app, { method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { genDefaults: { videoModelKey: hailuoKey, ...genDefaults } } }));
+    expect((await patch({ promptModelKey: hidden })).statusCode).toBe(400);
+    expect((await patch({ promptModelKey: pickable })).statusCode).toBe(200);
     await write({ target: { kind: "beat", beatId: "b2" } });
     expect(lastModel).toBe("mock-pick");
-    // 后台关掉之后,作品选的不再用,回到路由上的
-    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${pickable}/creator`, headers: admin, payload: { creatorSelectable: false, creatorNote: null } });
+    // 后台把它下线:作品选的不能再用,拦下来让创作者换一个(ADR-082)
+    await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${pickable}`, headers: admin, payload: { scope: "offline" } });
+    const blocked = await write({ target: { kind: "beat", beatId: "b2" } });
+    expect(blocked.statusCode).toBe(400);
+    expect(blocked.json().message).toBe("作品默认的写提示词模型「mock-pick」已下线,请在作品设置里换一个模型");
+    expect((await patch({})).statusCode).toBe(200);
     await write({ target: { kind: "beat", beatId: "b2" } });
     expect(lastModel).toBe("mock-route");
     expect(lastUser).toContain("前一拍:第 1 拍:@林照 提灯走进巷口");

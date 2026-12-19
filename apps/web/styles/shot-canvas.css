@@ -1501,6 +1501,13 @@ a.isl-btn {
   color: var(--action);
   font-weight: 600;
 }
+/* 已下线的模型:正被选着时列出,灰色、不能再点 */
+.shc-seg button.offline,
+.shc-seg button.offline[aria-pressed="true"] {
+  background: var(--bg-island);
+  color: var(--ink-faint);
+  cursor: default;
+}
 .shc-modal .shc-stepper {
   align-items: flex-start;
   gap: 6px;
@@ -2131,4 +2138,19 @@ a.isl-btn {
   align-items: center;
   gap: 8px;
   min-width: 200px;
+}
+
+/* 本拍生成设置 · 扣费额度池(ADR-085) */
+.pool-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pool-picker-warn {
+  font-size: 12px;
+  color: var(--warning);
+}
+.pool-picker-link {
+  align-self: flex-end;
+  font-size: 12px;
 }

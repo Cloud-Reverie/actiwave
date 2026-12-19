@@ -2,12 +2,13 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { cLlmModels, cLlmProviders, cLlmRoutes, cBudgetReservations, cAssets, cProjects, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cProjects, cExportJobs, cGenerationExecutions, cProjectVersions } from '@actiwave/db';
 import { createDb } from '@actiwave/db/node';
 import { queue } from '../src/infra/queue';
 import { storage } from '../src/infra/storage';
 import { createTestApp } from './app';
 import { truncateUsers } from './helpers';
+import { snapshotSkill, writeSkillModels } from './ai-fixtures';
 import { recoverJobs } from '../../agent/src/jobs/recovery';
 
 let app: NestFastifyApplication;
@@ -59,21 +60,21 @@ it('二十次并发导出受理只有一个任务,其余明确 409', async () =>
 
 it('资产/执行记录/导出记录在入队异常或 null 时全部回滚', async () => {
   const f = await fixture();
-  const [provider] = await db.insert(cLlmProviders).values({ name: randomUUID(), type: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: 'unused-before-call' }).returning();
-  const [model] = await db.insert(cLlmModels).values({ providerId: provider!.id, model: randomUUID(), modality: 'image', pricePerImageMilli: 0 }).returning();
-  // 受理一张图走剧情线画卷背景;路由表各测试文件共用,这一条用完放回原样
+  const [channel] = await db.insert(cAiChannels).values({ name: randomUUID(), protocol: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: 'unused-before-call' }).returning();
+  const [model] = await db.insert(cAiModels).values({ key: `builder-${randomUUID().slice(0, 8)}`, name: 'builder-image', modality: 'image', channelId: channel!.id,
+    upstream: randomUUID(), cost: [{ unit: 'image', price: 0 }], costVersion: 'v0' }).returning();
+  // 受理一张图走剧情线画卷背景;技能配置各测试文件共用,这一条用完放回原样
   const skill = 'storyline.backdrop';
-  const [saved] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
-  await db.insert(cLlmRoutes).values({ skill, modelId: model!.id }).onConflictDoUpdate({ target: cLlmRoutes.skill, set: { modelId: model!.id } });
+  const restore = await snapshotSkill(db, skill);
+  await writeSkillModels(db, skill, [model!.key]);
   const line = (await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/storylines`, headers: f.auth, payload: { title: '回滚线' } })).json().slug;
   const send = vi.spyOn(queue, 'send').mockRejectedValueOnce(new Error('injected queue outage'));
   const image = await app.inject({ method: 'POST', url: `/api/creator/projects/${f.projectId}/storylines/${line}/backdrop`, headers: f.auth,
     payload: { orientation: 'landscape' } });
-  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, skill));
-  if (saved) await db.insert(cLlmRoutes).values(saved);
+  await restore();
   expect(image.statusCode).toBe(503);
   expect(send).toHaveBeenCalledTimes(1);
-  expect(await db.select().from(cBudgetReservations)).toHaveLength(0);
+  expect(await db.select().from(cAiLedger)).toHaveLength(0);
   expect(await db.select().from(cAssets).where(eq(cAssets.projectId, f.projectId))).toHaveLength(0);
   expect(await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.projectId, f.projectId))).toHaveLength(0);
   send.mockResolvedValueOnce(null);

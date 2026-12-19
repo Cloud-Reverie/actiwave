@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@actiwave/db": "workspace:*",
     "@actiwave/dsl": "workspace:*",
     "zod": "^4.0.0"
   },

@@ -2,7 +2,7 @@
 /**
  * 首帧墙(整改计划 1.2,ADR-054;第 2A 期改成画布板口径):把全部拍的首帧铺开,先审首帧、再生成视频。
  * - 每张卡显示这一拍首帧口上的节点:AI 图片节点(最新一轮候选,点一张就是挑中,写成对这个节点的操作)、上传的图、设定图。
- * - 勾选多拍后「出首帧」或「生成视频」:先给一张汇总确认(分几类、合计估价、今日剩余额度),回答后整批受理。
+ * - 勾选多拍后「出首帧」或「生成视频」:先给一张汇总确认(分几类、按额度池分组的点数、扣除后余额,ADR-085),回答后整批受理。
  *   首帧口空着的拍由这次批量各建一个归属于它的 AI 图片节点接上再出图;接了上传的图或设定图的拍不用出图。
  * - 改提示词、换图、换模型在分镜页里做;这里只负责铺开、挑选、批量生成。
  */
@@ -11,7 +11,9 @@ import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@actiwave/api/client";
 import { creatorProjectsQueryRoot, useCreatorBoardBatch, useCreatorFrameWall } from "@actiwave/api/react";
-import type { BoardBatchAnswers, BoardBatchSummaryItem, FrameWallAsset, FrameWallItem } from "@actiwave/api";
+import type { BoardBatchAnswers, BoardBatchResult, BoardBatchSummaryItem, FrameWallAsset, FrameWallItem } from "@actiwave/api";
+import { Select } from "@/components/select";
+import { points } from "@/lib/usage-format";
 import { Loading } from "@/components/loading";
 import { Modal } from "@/components/modal";
 import { ProjectNavigation } from "@/components/project-navigation";
@@ -77,8 +79,6 @@ function blockedReason(i: FrameWallItem): string | null {
   return null;
 }
 
-const yuan = (milli: number) => `${(milli / 1000).toFixed(2)} 元`;
-
 export default function FrameWallPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const qc = useQueryClient();
@@ -101,7 +101,7 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
   });
   const [filter, setFilter] = useState<Filter>("all");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [summary, setSummary] = useState<{ kind: BatchKind; targets: FrameWallItem[]; key: string; items: BoardBatchSummaryItem[]; remainingMilli: number | null } | null>(null);
+  const [summary, setSummary] = useState<{ kind: BatchKind; targets: FrameWallItem[]; key: string; poolTypeId?: string; result: BatchPreview } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const items = wall.data?.items ?? [];
@@ -143,14 +143,19 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
       return n;
     });
 
-  /** 先要汇总:同一个 idempotencyKey 用到受理,重复点「开始」只受理一次 */
-  const openSummary = async (kind: BatchKind, targets: FrameWallItem[]) => {
+  /** 先要汇总:同一个 idempotencyKey 用到受理,重复点「开始」只受理一次;换扣费额度池时用同一个 key 重新汇总 */
+  const openSummary = async (kind: BatchKind, targets: FrameWallItem[], poolTypeId?: string, key = crypto.randomUUID()) => {
     setNotice(null);
     pick.reset();
-    const key = crypto.randomUUID();
     try {
-      const res = await batch.mutateAsync({ idempotencyKey: key, kind, preview: true, items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })) });
-      if (res.status === "summary") setSummary({ kind, targets, key, items: res.items, remainingMilli: res.remainingMilli });
+      const res = await batch.mutateAsync({
+        idempotencyKey: key,
+        kind,
+        preview: true,
+        items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })),
+        ...(poolTypeId ? { poolTypeId } : {}),
+      });
+      if (res.status === "summary") setSummary({ kind, targets, key, ...(poolTypeId ? { poolTypeId } : {}), result: res });
     } catch {
       /* 错误信息由 batch.error 显示 */
     }
@@ -158,12 +163,18 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
 
   const start = async (answers: BoardBatchAnswers) => {
     if (!summary) return;
-    const { kind, targets, key } = summary;
+    const { kind, targets, key, poolTypeId } = summary;
     try {
-      const res = await batch.mutateAsync({ idempotencyKey: key, kind, answers, items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })) });
+      const res = await batch.mutateAsync({
+        idempotencyKey: key,
+        kind,
+        answers,
+        items: targets.map((t) => ({ shotId: t.shotId, beatId: t.beatId })),
+        ...(poolTypeId ? { poolTypeId } : {}),
+      });
       if (res.status === "summary") {
         // 内容刚变过,多出了要选的一类:按新的汇总再确认一次
-        setSummary({ ...summary, items: res.items, remainingMilli: res.remainingMilli });
+        setSummary({ ...summary, result: res });
         return;
       }
       const head = kind === "frame"
@@ -308,10 +319,11 @@ export default function FrameWallPage({ params }: { params: Promise<{ id: string
 
       {summary && (
         <BatchSummary
-          key={summary.key + summary.items.map((x) => x.category).join()}
+          key={summary.key + summary.result.items.map((x) => x.category).join()}
           kind={summary.kind}
-          items={summary.items}
-          remainingMilli={summary.remainingMilli}
+          result={summary.result}
+          poolTypeId={summary.poolTypeId}
+          onPool={(poolTypeId) => void openSummary(summary.kind, summary.targets, poolTypeId, summary.key)}
           busy={batch.isPending}
           error={batch.error?.message ?? null}
           onCancel={() => {
@@ -460,28 +472,34 @@ const GROUP_TITLE: Record<"noImage" | "unusable" | "prefer", string> = {
   prefer: "首尾帧和参考图都接了，还没选过用哪边",
 };
 
+type BatchPreview = Extract<BoardBatchResult, { status: "summary" }>;
+
 /**
- * 批量生成前的汇总确认(方案「生成前的检查」最后一段):所选的拍分成几类,每类选一次。
+ * 批量生成前的汇总确认(方案「生成前的检查」最后一段;点数和额度池见 ADR-085):所选的拍分成几类,每类选一次。
  * 一张图都不带的、接了用不上的图的,默认跳过;首尾帧和参考图二选一没有默认,选完才能开始;其余直接生成。
- * 写出这次生成几拍、合计估价和今日剩余额度;额度不够时整批不受理。
+ * 按额度池分组写出这次要生成的拍、点数和扣除后的余额(自动时逐拍按挑池顺序挑,一个额度池不够了后面的拍换下一个);
+ * 也可以指定一个额度池,只从它扣。点数不够时整批不受理。
  */
 function BatchSummary({
   kind,
-  items,
-  remainingMilli,
+  result,
+  poolTypeId,
+  onPool,
   busy: submitting,
   error,
   onCancel,
   onStart,
 }: {
   kind: BatchKind;
-  items: BoardBatchSummaryItem[];
-  remainingMilli: number | null;
+  result: BatchPreview;
+  poolTypeId: string | undefined;
+  onPool: (poolTypeId: string | undefined) => void;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
   onStart: (answers: BoardBatchAnswers) => void;
 }) {
+  const items = result.items;
   const [noImage, setNoImage] = useState<"skip" | "go">("skip");
   const [unusable, setUnusable] = useState<"skip" | "drop">("skip");
   const [prefer, setPrefer] = useState<"frames" | "refs" | undefined>(undefined);
@@ -496,22 +514,104 @@ function BatchSummary({
     ...(prefer ? groups.prefer : []),
   ];
   const amount = going.reduce((s, x) => s + x.amount, 0);
-  const unpriced = going.some((x) => x.estimateMilli === null);
-  const total = going.reduce((s, x) => s + (x.estimateMilli ?? 0), 0);
-  const short = remainingMilli !== null && total > remainingMilli;
+  const unpriced = going.some((x) => x.estimateMpt === null);
+  const total = going.reduce((s, x) => s + (x.estimateMpt ?? 0), 0);
+  const totalList = going.reduce((s, x) => s + (x.estimateListMpt ?? 0), 0);
+  // 要生成的拍按预计扣点的额度池分组(服务端逐拍挑好的);没有额度池够的拍单独一组
+  const byPool = new Map<string, { id: string | null; name: string; beats: number; amount: number; mpt: number; listMpt: number }>();
+  for (const x of going) {
+    if (x.estimateMpt === null) continue;
+    const id = x.pool?.id ?? null;
+    const g = byPool.get(id ?? "") ?? { id, name: x.pool?.name ?? "余额不足", beats: 0, amount: 0, mpt: 0, listMpt: 0 };
+    g.beats += 1;
+    g.amount += x.amount;
+    g.mpt += x.estimateMpt;
+    g.listMpt += x.estimateListMpt ?? x.estimateMpt;
+    byPool.set(id ?? "", g);
+  }
+  const balanceOf = (id: string | null) => result.options.find((o) => o.id === id)?.balanceMpt ?? result.pools.find((p) => p.id === id)?.balanceMpt ?? 0;
+  const short = going.some((x) => x.estimateMpt !== null && !x.pool);
   const needPrefer = groups.prefer.length > 0 && !prefer;
   const creates = going.filter((x) => x.creates).length;
   const title = kind === "frame" ? "出首帧" : "生成视频";
+  const unit = kind === "frame" ? "张" : "秒";
+  const named = poolTypeId ? result.options.find((o) => o.id === poolTypeId) : undefined;
 
   return (
-    <Modal title={`${title} · 开始前确认`} onClose={onCancel} width={520}>
+    <Modal title={`${title} · 开始前确认`} onClose={onCancel} width={600}>
       <div className="frame-batch">
         <p className="frame-batch-total">
           这次{title} <strong>{going.length}</strong> 拍{kind === "frame" ? `，共 ${amount} 张图` : `，共 ${amount} 秒`}
-          {going.length > 0 && <>，合计约 <strong>{yuan(total)}</strong>{unpriced ? "（有的拍算不出价格，没算进去）" : ""}</>}。
-          {remainingMilli !== null && <> 今日剩余额度 {yuan(remainingMilli)}。</>}
+          {unpriced ? "（有的拍算不出点数，没算进去）" : ""}。
         </p>
-        {short && <p className="form-error" role="alert">按估算，今日额度不够这一批；真不够时整批都不会受理，可以少选几拍，或者明天再来。</p>}
+        {result.options.length > 0 && (
+          <label className="frame-batch-pool">
+            <span>扣费额度池</span>
+            <Select<string>
+              size="sm"
+              ariaLabel="扣费额度池"
+              value={named ? named.id : "auto"}
+              disabled={submitting}
+              onChange={(v) => onPool(v === "auto" ? undefined : v)}
+              options={[
+                { value: "auto", label: "自动（推荐）：逐拍选择额度池，一个不够时使用下一个" },
+                ...result.options.map((o) => ({ value: o.id, label: `只用「${o.name}」· 余额 ${points(o.balanceMpt)}` })),
+              ]}
+            />
+          </label>
+        )}
+        {going.length > 0 && byPool.size > 0 && (
+          <table className="admin-table compact frame-batch-pools">
+            <thead>
+              <tr>
+                <th>额度池</th>
+                <th>拍数</th>
+                <th className="right">点数</th>
+                <th className="right">扣除后余额</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...byPool.values()].map((g) => (
+                <tr key={g.id ?? "short"} className={g.id ? undefined : "short"}>
+                  <td>{g.name}</td>
+                  <td>
+                    {g.beats} 拍 · {g.amount} {unit}
+                  </td>
+                  <td className="right">
+                    {g.listMpt > g.mpt && <s className="dim">{points(g.listMpt, false)}</s>} {points(g.mpt)}
+                  </td>
+                  <td className="right">
+                    {g.id ? (
+                      <>
+                        {points(balanceOf(g.id), false)} → <b>{points(balanceOf(g.id) - g.mpt, false)}</b>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {going.length > 0 && (
+          <div className="frame-batch-sum">
+            <span>
+              <small>本批合计</small>
+              <strong>{points(total)}</strong>
+            </span>
+            <small>
+              {totalList > total ? `标价 ${points(totalList)}，含额度池或模型折扣。` : ""}完成后按实际用量结算。
+            </small>
+          </div>
+        )}
+        {short && (
+          <p className="form-error" role="alert">
+            {named
+              ? `「${named.name}」余额不足这一批；指定额度池时不会改用其他额度池。可以改成自动，或少选几拍。`
+              : "按估算，能用的额度池加起来不够这一批；点数不足时整批都不会受理，可以少选几拍，或等下次发放后再来。"}
+          </p>
+        )}
         {kind === "frame" && creates > 0 && (
           <p className="dim">其中 {creates} 拍的首帧口空着，会各新建一个 AI 图片节点接上再出图，在分镜里可以撤销。</p>
         )}
@@ -534,7 +634,7 @@ function BatchSummary({
           {go.length > 0 && <BatchGroup title="直接生成" items={go} compact />}
           {out.length > 0 && <BatchGroup title="这次不生成" items={out} />}
         </div>
-        <p className="graph-panel-hint dim">整批一起受理：额度不够时整批都不会提交，也不会扣费。</p>
+        <p className="graph-panel-hint dim">整批统一受理：点数不足时整批不提交，也不扣点。</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="graph-panel-actions">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
@@ -543,11 +643,11 @@ function BatchSummary({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={submitting || needPrefer || going.length === 0}
-            title={needPrefer ? "先选首尾帧还是参考图" : going.length === 0 ? "这一批没有要生成的拍" : undefined}
+            disabled={submitting || needPrefer || going.length === 0 || short}
+            title={needPrefer ? "先选首尾帧还是参考图" : going.length === 0 ? "这一批没有要生成的拍" : short ? "点数不够这一批，少选几拍再试" : undefined}
             onClick={() => onStart({ noImage, unusable, ...(prefer ? { prefer } : {}) })}
           >
-            {submitting ? "提交中…" : `开始${title}`}
+            {submitting ? "提交中…" : `${title} ${going.length} 拍${total > 0 ? ` · ${points(total)}` : ""}`}
           </button>
         </div>
       </div>

@@ -36,6 +36,8 @@ export interface StepReport {
   counts: Record<string, number>;
   /** 读不过、转不了的条目(有一条就整体失败) */
   failures: string[];
+  /** 给人过目的明细(比如搬过去的模型和它们的标识),只读试转和正式迁移都输出 */
+  notes?: string[];
 }
 
 export const SNAPSHOT_FORMAT_VERSION = 2;
@@ -232,7 +234,9 @@ export async function migrateStoryboardRework(tx: MigrationTx, opts: { write: bo
   }
 
   // 4. 后台对 shot.beat.videoprompt 的自定义:出图那部分搬到新 skill
-  const skillRows = await tx<Array<Omit<SkillOverrideRow, "json_field_descs"> & { json_field_descs: string | null }>>`
+  //    (c_llm_skills 在计费改造第二期并进 c_ai_skill_settings;全新的库建好时就没有这张表,没有就跳过)
+  const [table] = await tx<{ present: boolean }[]>`select to_regclass('public.c_llm_skills') is not null as present`;
+  const skillRows = !table?.present ? [] : await tx<Array<Omit<SkillOverrideRow, "json_field_descs"> & { json_field_descs: string | null }>>`
     select skill, system_prompt, system_output, user_template, format, json_field_descs::text as json_field_descs, example_pos, example_neg
     from c_llm_skills where skill in ('shot.beat.videoprompt', 'shot.beat.imageprompt')`;
   const videoRow = skillRows.find((r) => r.skill === "shot.beat.videoprompt");

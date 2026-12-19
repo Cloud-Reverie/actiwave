@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cCodexEntities, cLlmModels } from "@actiwave/db";
+import { cAssets, cCodexEntities, cGenerationExecutions } from "@actiwave/db";
 import { EntityCard } from "@actiwave/dsl";
 import { MockVideoGenerator, type VideoSubmitRequest } from "@actiwave/generation";
 import type { QueueAdapter } from "@actiwave/queue";
 import { createTestApp } from "./app";
 import { truncateUsers, uniqueUsername, saveShot } from "./helpers";
+import { cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { processVideoJob } from "../../agent/src/jobs/asset-video";
@@ -24,8 +25,8 @@ let admin: Record<string, string>;
 let creator: Record<string, string>;
 let projectId: string;
 let slug: string;
-let hailuoId: string;
-let mockVideoId: string;
+let hailuoKey: string;
+let mockVideoKey: string;
 let frameId: string;
 let refId: string;
 let portraitId: string;
@@ -72,17 +73,15 @@ beforeAll(async () => {
     if (role === "admin") admin = { authorization: `Bearer ${r.json().accessToken}` };
     else creator = { authorization: `Bearer ${r.json().accessToken}` };
   }
-  const mock = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const minimax = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "minimax", baseUrl: "https://minimax.invalid", apiKey: "not-a-real-key" } });
-  const model = async (providerId: string, name: string, modality: "image" | "video", pricing: Record<string, number>, skill?: string) => {
-    const m = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId, model: name, modality } });
-    await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${m.json().id}/pricing`, headers: admin, payload: pricing });
-    if (skill) await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: m.json().id } });
-    return m.json().id as string;
-  };
-  await model(mock.json().id, "board-image", "image", { pricePerImageMilli: 25 }, "shot.beat.frame");
-  mockVideoId = await model(mock.json().id, "board-video", "video", { priceVideo6Milli: 2000, priceVideo10Milli: 4000 }, "video.beat");
-  hailuoId = await model(minimax.json().id, "MiniMax-Hailuo-2.3", "video", { priceVideo6Milli: 2000, priceVideo10Milli: 4000 });
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  const minimax = await createChannel(app, admin, { protocol: "minimax", baseUrl: "https://minimax.invalid" });
+  const image = await createModel(app, admin, { channelId: mock, upstream: "board-image", modality: "image", cost: cost.image(25) });
+  await setSkillModels(app, admin, "shot.beat.frame", image);
+  mockVideoKey = await createModel(app, admin, { channelId: mock, upstream: "board-video", modality: "video", cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
+  hailuoKey = await createModel(app, admin, { channelId: minimax, upstream: "MiniMax-Hailuo-2.3", name: "Hailuo 2.3", modality: "video",
+    cost: cost.clip({ "6s": 2000, "10s": 4000 }), scope: "creator" });
+  // 创作者只能选技能「生成视频」模型顺序里的模型(ADR-083)
+  await setSkillModels(app, admin, "video.beat", [mockVideoKey, hailuoKey]);
 
   projectId = (await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "画布板生成验收" } })).json().id;
   slug = (await app.inject({ method: "POST", url: `/api/creator/projects/${projectId}/shots`, headers: creator, payload: { title: "雾巷" } })).json().id;
@@ -123,7 +122,11 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
     const go = await video("beat_g1", { answers: { noImage: "go" } });
     expect(go.json()).toMatchObject({ status: "accepted", notices: [] });
     const p = await provenanceOf(go.json().assetIds[0]);
-    expect(p).toMatchObject({ skill: "video.beat", shotId: slug, beatId: "beat_g1", modelId: mockVideoId, durationSec: 5, revision: (await getShot()).revision });
+    expect(p).toMatchObject({ skill: "video.beat", shotId: slug, beatId: "beat_g1", durationSec: 5, revision: (await getShot()).revision });
+    // 跟着技能默认走的不写进资产(渠道没收下请求时还能换下一个模型,ADR-083);受理时定下的模型记在执行记录上
+    expect(p).not.toHaveProperty("modelKey");
+    const [run] = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, go.json().assetIds[0]));
+    expect(run!.modelKey).toBe(mockVideoKey);
     expect(p.prompt).toContain("阿青(");
     expect(p).not.toHaveProperty("firstFrameAssetId");
   });
@@ -144,14 +147,14 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
   it("这一拍单独选了海螺 2.3:尾帧和参考图用不上,先问;「这次不带它」后只带首帧,时长按模型取整", async () => {
     await ops([
       { op: "set", target: { kind: "beatBoard", beat: "beat_g1" }, field: "last", value: { node: "node_ref" } },
-      { op: "set", target: { kind: "beatBoard", beat: "beat_g1" }, field: "gen", value: { modelId: hailuoId } },
+      { op: "set", target: { kind: "beatBoard", beat: "beat_g1" }, field: "gen", value: { modelKey: hailuoKey } },
     ]);
     const asked = await video("beat_g1");
     expect(asked.json()).toMatchObject({ status: "confirm", questions: [{ kind: "unusable", items: [{ port: "last" }, { port: "refs" }] }] });
     const drop = await video("beat_g1", { answers: { unusable: "drop" } });
     expect(drop.json()).toMatchObject({ status: "accepted" });
     const p = await provenanceOf(drop.json().assetIds[0]);
-    expect(p).toMatchObject({ modelId: hailuoId, firstFrameAssetId: frameId, durationSec: 6 });
+    expect(p).toMatchObject({ modelKey: hailuoKey, firstFrameAssetId: frameId, durationSec: 6 });
     expect(p).not.toHaveProperty("lastFrameAssetId");
     expect(p).not.toHaveProperty("refAssets");
     // 线留在画布上
@@ -159,7 +162,7 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
   });
 
   it("接的图不能用了(这里把它改成失败的任务):按没接处理并提示", async () => {
-    await ops([{ op: "set", target: { kind: "beatBoard", beat: "beat_g1" }, field: "gen", old: { modelId: hailuoId }, value: undefined }]);
+    await ops([{ op: "set", target: { kind: "beatBoard", beat: "beat_g1" }, field: "gen", old: { modelKey: hailuoKey }, value: undefined }]);
     const [before] = await db.select().from(cAssets).where(eq(cAssets.id, refId));
     await db.update(cAssets).set({ status: "failed", adopted: false }).where(eq(cAssets.id, refId));
     const res = await video("beat_g1");
@@ -195,31 +198,35 @@ describe("画布板上的生成 e2e(第 2A 期)", () => {
     expect(res.json()).toMatchObject({ status: "blocked", reason: expect.stringContaining("先写画面提示词") });
   });
 
-  it("作品生成默认(第 2B 期):没单独选的拍用作品默认的模型和档;默认的模型停用后回退到后台的并提示;写入时校验", async () => {
+  it("作品生成默认(第 2B 期):没单独选的拍用作品默认的模型和档;默认的模型下线后拦下来让创作者换;写入时校验", async () => {
     const patch = async (genDefaults: unknown) => {
       const detail = (await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}`, headers: creator })).json();
       return app.inject({ method: "PATCH", url: `/api/creator/projects/${projectId}`, headers: creator, payload: { baseRevision: detail.revision, genDefaults } });
     };
-    expect((await patch({ videoModelId: randomUUID() })).statusCode).toBe(400);
-    const noTier = await patch({ videoModelId: hailuoId, resolution: "4k" });
+    expect((await patch({ videoModelKey: "no-such-model" })).statusCode).toBe(400);
+    const noTier = await patch({ videoModelKey: hailuoKey, resolution: "4k" });
     expect(noTier.statusCode).toBe(400);
     expect(noTier.json().message).toContain("没有 4k 这一档");
-    const ok = await patch({ videoModelId: hailuoId, resolution: "1080P" });
+    const ok = await patch({ videoModelKey: hailuoKey, resolution: "1080P" });
     expect(ok.statusCode, ok.body).toBe(200);
-    expect(ok.json().genDefaults).toEqual({ videoModelId: hailuoId, resolution: "1080p" });
+    expect(ok.json().genDefaults).toEqual({ videoModelKey: hailuoKey, resolution: "1080p" });
 
     const go = await video("beat_g2", { answers: { noImage: "go" } });
     expect(go.json(), go.body).toMatchObject({ status: "accepted" });
-    expect(await provenanceOf(go.json().assetIds[0])).toMatchObject({ modelId: hailuoId, resolution: "1080p", durationSec: 6 });
+    expect(await provenanceOf(go.json().assetIds[0])).toMatchObject({ modelKey: hailuoKey, resolution: "1080p", durationSec: 6 });
 
-    await db.update(cLlmModels).set({ enabled: false }).where(eq(cLlmModels.id, hailuoId));
+    // 作品默认的模型下线了:不悄悄换成后台默认的,拦下来让创作者换一个(ADR-082)
+    const offline = await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${hailuoKey}`, headers: admin, payload: { scope: "offline" } });
+    expect(offline.statusCode, offline.body).toBe(200);
     try {
       const back = await video("beat_g2", { answers: { noImage: "go" } });
-      expect(back.json(), back.body).toMatchObject({ status: "accepted" });
-      expect(back.json().notices).toContain("作品默认的视频模型「Hailuo 2.3」已经不能用,这次用后台默认的模型");
-      expect(await provenanceOf(back.json().assetIds[0])).toMatchObject({ modelId: mockVideoId });
+      expect(back.json(), back.body).toEqual({ status: "blocked", reason: "作品默认的视频模型「Hailuo 2.3」已下线,请换一个模型" });
+      // 下线的模型仍列给创作者(标 offline),选择器显示成灰色;不能再选它做作品默认
+      const listed = (await app.inject({ method: "GET", url: "/api/creator/video-models", headers: creator })).json().items as Array<{ key: string; offline?: boolean }>;
+      expect(listed.find((m) => m.key === hailuoKey)).toMatchObject({ offline: true });
+      expect((await patch({ videoModelKey: hailuoKey })).statusCode).toBe(400);
     } finally {
-      await db.update(cLlmModels).set({ enabled: true }).where(eq(cLlmModels.id, hailuoId));
+      await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${hailuoKey}`, headers: admin, payload: { scope: "creator" } });
       expect((await patch({})).json().genDefaults).toEqual({});
     }
   });

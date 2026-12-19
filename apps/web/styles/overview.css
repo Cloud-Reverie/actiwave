@@ -127,6 +127,89 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 22px;
 }
+/* 本作品的 AI 花费（ADR-084）：排在生成设置下面，整行宽 */
+.work-spend {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.work-spend .panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.work-spend-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.work-spend-total strong {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.work-spend-total span {
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.work-spend-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+.work-spend-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 90px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.work-spend-num {
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.work-spend-link {
+  align-self: flex-start;
+  font-size: 13px;
+}
+/* 按功能 | 按额度池(ADR-085) */
+.work-spend-split {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+}
+.work-spend-split .work-spend-bars {
+  flex: 1;
+  min-width: 320px;
+}
+.work-spend-pools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+}
+.work-spend-pools-title {
+  font-weight: 600;
+}
+.work-spend-pool {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-dim);
+}
+.work-spend-pool b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 /* 生成设置（作品生成默认，第 2B 期）：排在「故事变量」下面一行 */
 .overview-gen {
   grid-column: 1 / -1;
@@ -157,6 +240,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.overview-gen-list dd.dim {
+  color: var(--ink-faint);
 }
 .overview-gen-list small,
 .overview-gen .hint.warn {

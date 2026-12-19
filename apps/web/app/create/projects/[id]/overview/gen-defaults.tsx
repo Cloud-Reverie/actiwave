@@ -4,6 +4,7 @@
  * 作品概览 · 生成设置(分镜改版第 2B 期,方案「视频生成设置怎么藏起来」):作品生成默认的摘要卡片,点「修改」打开设置。
  * 一部作品定一次视频模型、分辨率和写提示词的模型;没定的用后台的。分镜里没单独选过的拍都用这里的,单独选过的不受影响。
  * 点选即保存(和分镜里的设置一样没有「取消」)。
+ * 选的模型(模型标识)已下线或不在了不回退:摘要里标灰「（已下线）」,生成会被拦下,要创作者在这里换一个(ADR-082)。
  */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,10 +19,12 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
   const models = useCreatorVideoModels();
   const list: GenVideoModel[] = models.data?.items ?? [];
   const work = project.genDefaults ?? {};
+  const chosenVideo = work.videoModelKey ? list.find((m) => m.key === work.videoModelKey) : undefined;
+  /** 作品默认的视频模型已下线或不在了 */
+  const staleVideo = Boolean(work.videoModelKey && (!chosenVideo || chosenVideo.offline));
   const model = workVideoModelOf(list, work);
   const route = list.find((m) => m.isDefault);
-  const gone = Boolean(work.videoModelId && !list.some((m) => m.id === work.videoModelId));
-  const resolution = model ? resolutionFor(model, work.resolution) : undefined;
+  const resolution = model && !staleVideo ? resolutionFor(model, work.resolution) : undefined;
   const textModels = useCreatorTextModels();
   const promptModel = promptModelOf(textModels.data?.items, work);
   const [open, setOpen] = useState(false);
@@ -43,23 +46,24 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
       ) : (
         <dl className="overview-gen-list">
           <dt>视频模型</dt>
-          <dd>
-            {model.label}
-            {!work.videoModelId || gone ? <small>后台默认</small> : null}
+          <dd className={staleVideo ? "dim" : undefined}>
+            {staleVideo ? `${chosenVideo?.label ?? work.videoModelKey}（已下线）` : model.label}
+            {!work.videoModelKey ? <small>后台默认</small> : null}
           </dd>
           <dt>分辨率</dt>
           <dd>
-            {resolution ?? "渠道默认"}
-            {!work.resolution ? <small>模型默认档</small> : null}
+            {staleVideo ? "—" : (resolution ?? "渠道默认")}
+            {!staleVideo && !work.resolution ? <small>模型默认档</small> : null}
           </dd>
           <dt>写提示词的模型</dt>
-          <dd>
-            {promptModel.model?.label ?? "后台默认"}
+          <dd className={promptModel.stale ? "dim" : undefined}>
+            {promptModel.stale ? `${promptModel.model?.label ?? work.promptModelKey}（已下线）` : (promptModel.model?.label ?? "后台默认")}
             {promptModel.model && !promptModel.chosen ? <small>后台默认</small> : null}
           </dd>
         </dl>
       )}
-      {gone && <p className="hint warn">作品默认的视频模型现在不能用，生成时用后台默认的。</p>}
+      {staleVideo && <p className="hint warn">作品默认的视频模型已下线：没单独选过模型的拍生成时会被拦下，请点「修改」换一个。</p>}
+      {promptModel.stale && <p className="hint warn">作品默认的写提示词模型已下线：AI 写提示词会被拦下，请点「修改」换一个。</p>}
       <p className="hint">分镜里没单独改过的拍都按这里生成；单独改过的拍在节拍弹层的「本拍生成设置」里恢复。</p>
       {open && models.data && (
         <GenDefaultsDialog projectId={projectId} project={project} models={list} route={route} textModels={textModels.data?.items} onClose={() => setOpen(false)} />
@@ -68,10 +72,13 @@ export function GenDefaultsPanel({ projectId, project }: { projectId: string; pr
   );
 }
 
-/** 作品选的写提示词模型(还在可选列表里才算),没选或不能用了是后台默认的 */
-function promptModelOf(list: readonly TextModelOption[] | undefined, work: ProjectGenDefaults): { model?: TextModelOption; chosen: boolean } {
-  const chosen = work.promptModelId ? list?.find((m) => m.id === work.promptModelId) : undefined;
-  return chosen ? { model: chosen, chosen: true } : { model: list?.find((m) => m.isDefault), chosen: false };
+/**
+ * 作品选的写提示词模型;没选是后台默认的。选的已下线或不在了(列表读到了才判断)时 stale,不回退到后台默认。
+ */
+function promptModelOf(list: readonly TextModelOption[] | undefined, work: ProjectGenDefaults): { model?: TextModelOption; chosen: boolean; stale: boolean } {
+  const chosen = work.promptModelKey ? list?.find((m) => m.key === work.promptModelKey) : undefined;
+  if (chosen) return { model: chosen, chosen: true, stale: Boolean(chosen.offline) };
+  return { model: list?.find((m) => m.isDefault), chosen: false, stale: Boolean(work.promptModelKey && list) };
 }
 
 function GenDefaultsDialog(props: {
@@ -111,14 +118,16 @@ function GenDefaultsDialog(props: {
     }
   };
 
-  const pickModel = (id: string | undefined) => {
-    const target = id ? props.models.find((m) => m.id === id) : props.route;
+  const pickModel = (key: string | undefined) => {
+    const target = key ? props.models.find((m) => m.key === key) : props.route;
     void save((now) => {
       // 换模型时原来定的档新模型没有就不留,用新模型的默认档
       const keepRes = now.resolution && target && target.capabilities.resolutions.some((r) => r.toLowerCase() === now.resolution!.toLowerCase());
-      return withGenDefault(withGenDefault(now, "videoModelId", id), "resolution", keepRes ? now.resolution : undefined);
+      return withGenDefault(withGenDefault(now, "videoModelKey", key), "resolution", keepRes ? now.resolution : undefined);
     });
   };
+  const chosenVideo = work.videoModelKey ? props.models.find((m) => m.key === work.videoModelKey) : undefined;
+  const staleVideo = Boolean(work.videoModelKey && (!chosenVideo || chosenVideo.offline));
 
   return (
     <Modal title="作品生成默认" width={520} onClose={props.onClose}>
@@ -128,18 +137,19 @@ function GenDefaultsDialog(props: {
         <ModelCards
           name="work-gen-model"
           models={props.models}
-          selected={work.videoModelId}
-          tag={props.route ? { id: props.route.id, text: "后台默认" } : undefined}
+          selected={work.videoModelKey}
+          tag={props.route ? { key: props.route.key, text: "后台默认" } : undefined}
           lead={{
             label: "跟后台默认",
             desc: props.route ? `现在是 ${props.route.label}（${modelPriceText(props.route)}），后台换了跟着换` : "后台还没有可用的视频模型",
-            selected: !work.videoModelId,
+            selected: !work.videoModelKey,
             onPick: () => pickModel(undefined),
           }}
           disabled={busy}
           onPick={pickModel}
         />
-        {model && model.capabilities.resolutions.length > 0 && (
+        {staleVideo && <p className="hint warn">选的视频模型已下线，请换一个，或者改回「跟后台默认」。</p>}
+        {model && !staleVideo && model.capabilities.resolutions.length > 0 && (
           <>
             <h3>分辨率</h3>
             <ResolutionChips
@@ -164,9 +174,9 @@ function GenDefaultsDialog(props: {
           <TextModelCards
             name="work-prompt-model"
             models={props.textModels}
-            selected={promptModel.chosen ? promptModel.model?.id : undefined}
+            selected={promptModel.chosen ? promptModel.model?.key : undefined}
             disabled={busy}
-            onPick={(id) => void save((now) => withGenDefault(now, "promptModelId", id))}
+            onPick={(key) => void save((now) => withGenDefault(now, "promptModelKey", key))}
           />
         )}
         {props.textModels?.length === 0 && <p className="hint">后台还没有开放可选的模型，先用后台默认的。</p>}

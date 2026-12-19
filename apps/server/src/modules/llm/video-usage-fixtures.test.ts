@@ -8,6 +8,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GenerationContext } from "@actiwave/db";
+import type { PriceTable } from "@actiwave/db/price";
 import { estimateVideoTokens, generationActual } from "@actiwave/db/budget";
 import { AICloudVideoGenerator } from "@actiwave/generation";
 
@@ -21,10 +23,13 @@ interface Fixture {
   responses: Array<{ method: string; path: string; status: number; body: unknown }>;
 }
 
-const context = { providerType: "aicloud", baseUrl: "", model: "m", priceVersion: "v1", pricePerImageMilli: null, pricePerCallMilli: null, pricePromptMilli: null, priceCompletionMilli: null };
-// 单价只影响算术,不影响要核对的关系:Seedance 按百万 token(官方 7 折),H3 按秒
-const SEEDANCE_PRICING = { unit: "mtoken" as const, rates: { "480p": 49000, "720p": 49000, "1080p": 53900 } };
-const H3_PRICING = { unit: "second" as const, rates: { "768P": 500, "2K": 800 } };
+const contextOf = (cost: PriceTable): GenerationContext => ({
+  protocol: "aicloud", baseUrl: "", upstream: "m", modelKey: "m", channelId: "00000000-0000-0000-0000-000000000000", currency: "CNY", cost, costVersion: "v1",
+});
+// 单价只影响算术,不影响要核对的关系:Seedance 按百万 token(官方 7 折),H3 按秒;单价是毫元(价目表里 ×1000 成微元)
+const SEEDANCE_PRICING = { "480p": 49000, "720p": 49000, "1080p": 53900 };
+const H3_PRICING = { "768P": 500, "2K": 800 };
+const micro = (rates: Record<string, number>) => Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, v * 1000]));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,7 +46,8 @@ function settle(f: Pick<Fixture, "model" | "request">, usage: { completionTokens
   const seedance = /seedance/i.test(f.model);
   const input = { durationSec: f.request.durationSec, resolution: f.request.resolution,
     appliedRequest: { durationSec: f.request.durationSec, resolution: f.request.resolution, ...(usage ? { usage } : {}) } };
-  return generationActual({ ...context, videoPricing: seedance ? SEEDANCE_PRICING : H3_PRICING }, "video", input);
+  const cost: PriceTable = seedance ? [{ unit: "video_mtok", tiers: micro(SEEDANCE_PRICING) }] : [{ unit: "second", tiers: micro(H3_PRICING) }];
+  return generationActual(contextOf(cost), "video", input);
 }
 
 function checkFixture(f: Fixture, status: Awaited<ReturnType<typeof usageFrom>>) {
@@ -49,13 +55,13 @@ function checkFixture(f: Fixture, status: Awaited<ReturnType<typeof usageFrom>>)
   if (/seedance/i.test(f.model)) {
     const tokens = status.usage?.completionTokens;
     expect(tokens, `${f.case}:Seedance 要回报 completion_tokens,结算靠它`).toBeGreaterThan(0);
-    const rate = Object.entries(SEEDANCE_PRICING.rates).find(([k]) => k.toLowerCase() === f.request.resolution.toLowerCase())![1];
+    const rate = Object.entries(SEEDANCE_PRICING).find(([k]) => k.toLowerCase() === f.request.resolution.toLowerCase())![1];
     expect(settle(f, status.usage)).toBe(Math.ceil((tokens! * rate) / 1_000_000));
     // 预占按估算:估少超过一成说明公式和渠道对不上,要改估算或按秒计价
     expect(tokens!, `${f.case}:实际 token 比受理时的估算多一成以上`).toBeLessThanOrEqual(estimateVideoTokens(f.request.durationSec, f.request.resolution) * 1.1);
   } else {
     // 按秒计价的模型不依赖用量:实际提交的秒数 × 单价
-    const rate = Object.entries(H3_PRICING.rates).find(([k]) => k.toLowerCase() === f.request.resolution.toLowerCase())![1];
+    const rate = Object.entries(H3_PRICING).find(([k]) => k.toLowerCase() === f.request.resolution.toLowerCase())![1];
     expect(settle(f, status.usage)).toBe(rate * f.request.durationSec);
   }
 }

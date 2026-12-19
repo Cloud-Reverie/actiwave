@@ -28,6 +28,11 @@
       "import": "./dist/budget.js",
       "require": "./dist/budget.cjs"
     },
+    "./credits": {
+      "types": "./dist/credits.d.ts",
+      "import": "./dist/credits.js",
+      "require": "./dist/credits.cjs"
+    },
     "./files": {
       "types": "./dist/files.d.ts",
       "import": "./dist/files.js",
@@ -42,6 +47,21 @@
       "types": "./dist/content-gate.d.ts",
       "import": "./dist/content-gate.js",
       "require": "./dist/content-gate.cjs"
+    },
+    "./price": {
+      "types": "./dist/price.d.ts",
+      "import": "./dist/price.js",
+      "require": "./dist/price.cjs"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "import": "./dist/ai.js",
+      "require": "./dist/ai.cjs"
+    },
+    "./skills": {
+      "types": "./dist/skills.d.ts",
+      "import": "./dist/skills.js",
+      "require": "./dist/skills.cjs"
     }
   },
   "files": [
@@ -88,6 +108,18 @@
       ],
       "content-gate": [
         "./dist/content-gate.d.ts"
+      ],
+      "price": [
+        "./dist/price.d.ts"
+      ],
+      "ai": [
+        "./dist/ai.d.ts"
+      ],
+      "skills": [
+        "./dist/skills.d.ts"
+      ],
+      "credits": [
+        "./dist/credits.d.ts"
       ]
     }
   }

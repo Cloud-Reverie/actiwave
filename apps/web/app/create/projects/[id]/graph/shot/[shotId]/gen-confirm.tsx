@@ -18,7 +18,7 @@ const PORT_LABEL: Record<"first" | "last" | "refs", string> = { first: "首帧",
 export function modelsFitting(models: readonly PortModel[], items: ReadonlyArray<{ port: "first" | "last" | "refs" }>, refsNeeded: number, current?: string): PortModel[] {
   return models.filter(
     (m) =>
-      m.id !== current &&
+      m.key !== current &&
       items.every((i) => (i.port === "first" ? m.caps.firstFrame : i.port === "last" ? m.caps.lastFrame : m.caps.subjectRefs >= Math.max(1, refsNeeded))),
   );
 }
@@ -33,7 +33,7 @@ export interface GenConfirmProps {
   canMakeFirst: boolean;
   onAnswer: (answer: { noImage?: "go"; unusable?: "drop" }) => void;
   onPrefer: (prefer: "frames" | "refs") => void;
-  onModel: (modelId: string) => void;
+  onModel: (modelKey: string) => void;
   onMakeFirst: () => void;
   onCancel: () => void;
 }
@@ -79,8 +79,8 @@ export function GenConfirm(props: GenConfirmProps) {
           value=""
           ariaLabel="换成哪个模型"
           placeholder="换成…"
-          options={props.fitModels.map((m) => ({ value: m.id, label: m.label }))}
-          onChange={(id) => id && props.onModel(id)}
+          options={props.fitModels.map((m) => ({ value: m.key, label: m.label }))}
+          onChange={(key) => key && props.onModel(key)}
         />
         <button type="button" className="shc-link-btn" onClick={() => setPicking(false)}>
           取消

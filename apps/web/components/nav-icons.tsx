@@ -8,6 +8,7 @@ export type NavIconName =
   | "discover"
   | "projects"
   | "tasks"
+  | "quota"
   | "assets"
   | "templates"
   | "overview"
@@ -40,6 +41,14 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <path d="M4.5 6.5h9M4.5 12h7M4.5 17.5h5" />
       <circle cx="17.5" cy="15.5" r="4" />
       <path d="M17.5 13.7v1.8l1.3.9" />
+    </>
+  ),
+  // 我的额度:一摞硬币
+  quota: (
+    <>
+      <ellipse cx="12" cy="6.5" rx="6.5" ry="2.5" />
+      <path d="M5.5 6.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
+      <path d="M5.5 11.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
     </>
   ),
   // 资产库:图片 + 文件夹

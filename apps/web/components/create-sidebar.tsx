@@ -1,13 +1,30 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCan } from "@actiwave/api/react";
+import { useCan, useCreatorCredits } from "@actiwave/api/react";
+import { points } from "@/lib/usage-format";
 import { projectIdFromPath } from "@/lib/immersive";
 import { usePrefetchProjectTab } from "@/lib/project-prefetch";
 import { NavIcon } from "./nav-icons";
 import { SidebarShell } from "./sidebar-shell";
 
 /** 创作端侧边栏:配置即用(壳在 sidebar-shell.tsx) */
+
+/**
+ * 「我的额度」后面的可用点数(ADR-085):手动发起能用的额度池合计(负数按 0),低于本期发放的一成时标黄。
+ * 没有套餐(还不是创作者)时不显示。30 秒刷新一次。
+ */
+function CreditsBadge() {
+  const { data } = useCreatorCredits();
+  if (!data?.plan) return null;
+  const granted = data.pools.filter((p) => p.kind !== "compensation" && p.manualRank !== null).reduce((n, p) => n + p.grantedMpt, 0);
+  const low = granted > 0 && data.generateMpt < granted / 10;
+  return (
+    <span className={`menu-credits${low ? " low" : ""}`} title={low ? "可用于生成的点数不多了" : "可用于生成的点数"}>
+      {points(data.generateMpt)}
+    </span>
+  );
+}
 
 export function CreateSidebar() {
   const id = projectIdFromPath(usePathname());
@@ -112,6 +129,15 @@ export function CreateSidebar() {
           live: true,
           icon: <NavIcon name="tasks" />,
           short: "任务",
+        },
+        {
+          label: "我的额度",
+          href: "/create/quota",
+          matchPrefix: "/create/quota",
+          live: true,
+          icon: <NavIcon name="quota" />,
+          short: "额度",
+          badge: <CreditsBadge />,
         },
         {
           label: "资产库",

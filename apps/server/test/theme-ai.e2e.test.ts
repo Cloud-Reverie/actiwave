@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmRoutes, cLlmUsage, cThemePresets } from "@actiwave/db";
+import { cAiLedger, cThemePresets } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { ThemeGenerateResultSchema, THEME_PRESET_LIMIT } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -13,6 +13,7 @@ import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
 import { IMAGE_MAX_BYTES, imageSourceOf } from "../src/modules/themes/themes.service";
 import { storage } from "../src/infra/storage";
+import { clearSkill, cost, createChannel, createModel, setSkillModels, snapshotSkill } from "./ai-fixtures";
 
 /**
  * AI 生成主题与我的预设(ADR-053 T7)。真实走路由、预算预占、skill 拼装、结构化解析与归一;
@@ -60,10 +61,8 @@ beforeAll(async () => {
 
   const p = await app.inject({ method: "POST", url: "/api/creator/projects", headers: creator, payload: { title: "雨夜长街", synopsis: "私家侦探追查雨夜失踪案" } });
   projectId = p.json().id;
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const model = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: "mock-vision", modality: "chat" } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${model.json().id}/pricing`, headers: admin, payload: { pricePromptMilli: 1, priceCompletionMilli: 1 } });
-  await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill: "work.theme", modelId: model.json().id } });
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  await setSkillModels(app, admin, "work.theme", await createModel(app, admin, { channelId: mock, upstream: "mock-vision", modality: "chat", cost: cost.chat(1, 1) }));
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
     () => new MockProvider({ reply: (req) => ((lastRequest = req), requests.push(req), typeof reply === "function" ? reply(userOf(req)) : reply) }),
@@ -108,9 +107,9 @@ describe("AI 生成主题", () => {
     expect(user).toContain("swallowtail"); // 形状清单
     expect(user).toContain("title 主菜单：panel（"); // 播放器版式清单，每个取值带说明（ADR-067）
     expect(user).toContain("controls 游戏内控件：buttons（");
-    const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.skill, "work.theme"));
+    const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.skill, "work.theme"), eq(cAiLedger.status, 'settled')));
     expect(usage).toHaveLength(3);
-    expect(usage.every((u) => !!u.operationId)).toBe(true);
+    expect(usage.every((u) => !!u.callId)).toBe(true);
     expect(requests.map(userOf).map((u) => u.match(/本次方向\(只写这一套\):(.{2})/)?.[1]).sort()).toEqual(["正统", "反差", "取色"].sort());
   });
 
@@ -135,13 +134,13 @@ describe("AI 生成主题", () => {
     expect((await generate(creator, { basePalette: ["red"] })).statusCode).toBe(400);
   });
 
-  it("未配置模型路由时 503,提示先用预设", async () => {
-    const [route] = await db.select().from(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.theme"));
-    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.theme"));
+  it("技能没配置模型时 503,提示先用预设", async () => {
+    const restore = await snapshotSkill(db, "work.theme");
+    await clearSkill(db, "work.theme");
     const r = await generate(creator);
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toMatch(/预设/);
-    await db.insert(cLlmRoutes).values(route!);
+    await restore();
   });
 
   it("附图:站内图片读字节转 base64,超限与不支持的格式跳过", async () => {

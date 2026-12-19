@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import dbModule from "../dist/infra/db/client.js";
 import * as schema from "@actiwave/db";
 import { describeContentGate, readContentGate } from "@actiwave/db/content-gate";
+import { joinNewUserPlan } from "@actiwave/db/credits";
 import { DEMO_PROJECT } from "./demo-project.mjs";
 
 const { db, postgresClient } = dbModule;
@@ -45,6 +46,7 @@ async function main() {
         .onConflictDoNothing();
     }
     console.log(`[seed] 管理员 "${username}" 已存在,角色已补齐(${roleRows.map((r) => r.key).join(",")})`);
+    await joinPlan(existing[0].id);
     await seedDemoProject(existing[0].id);
     await postgresClient.end();
     return;
@@ -72,8 +74,15 @@ async function main() {
     .values(roleRows.map((r) => ({ userId: admin.id, roleId: r.id })));
 
   console.log(`[seed] 已创建管理员 ${username}(user+creator+admin 三角色)`);
+  await joinPlan(admin.id);
   await seedDemoProject(admin.id);
   await postgresClient.end();
+}
+
+/** 管理员也是创作者:还没有套餐就加入新用户默认套餐(ADR-085;已有套餐的不动) */
+async function joinPlan(userId) {
+  const plan = await db.transaction((tx) => joinNewUserPlan(tx, userId, { how: "初始化管理员时授予创作者" }));
+  if (plan) console.log(`[seed] 管理员加入新用户默认套餐「${plan.name}」`);
 }
 
 /**

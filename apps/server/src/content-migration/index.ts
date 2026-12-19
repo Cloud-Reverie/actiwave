@@ -21,6 +21,7 @@ import {
   type ContentGate,
 } from "@actiwave/db/content-gate";
 import { migrateStoryboardRework, type MigrationTx, type StepReport } from "./storyboard-rework";
+import { migrateBillingLayers } from "./billing-layers";
 
 export type { StepReport } from "./storyboard-rework";
 
@@ -38,6 +39,11 @@ export const CONTENT_MIGRATIONS: readonly ContentMigration[] = [
     id: "2026-12-storyboard-rework",
     summary: "分镜改版首批上线:分镜补 id 并严格校验、存内容的列改名、源快照升到第 2 版、发布包去掉视频提示词",
     run: migrateStoryboardRework,
+  },
+  {
+    id: "2026-12-billing-layers",
+    summary: "计费改造:渠道与模型搬到新表、作品里的模型选择改存模型标识、路由和提示词覆盖搬进技能设置、旧账搬进账本、旧限额换成套餐与额度池",
+    run: migrateBillingLayers,
   },
 ];
 
@@ -82,6 +88,7 @@ const seconds = (since: number) => ((Date.now() - since) / 1000).toFixed(2);
 
 function logReport(log: MigrationLog, id: string, report: StepReport): void {
   for (const [rule, n] of Object.entries(report.counts)) log(`  [${id}] ${rule}:${n}`);
+  for (const n of report.notes ?? []) log(`  [${id}] ${n}`);
   for (const f of report.failures) log(`  [${id}] 失败:${f}`);
 }
 

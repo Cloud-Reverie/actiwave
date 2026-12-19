@@ -351,6 +351,34 @@
       "when": 1797581136812,
       "tag": "0049_image_models_creator",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797618585165,
+      "tag": "0050_ai_channels_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797622726512,
+      "tag": "0051_ai_skill_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797625469222,
+      "tag": "0052_ai_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797628105060,
+      "tag": "0053_ai_points_pools",
+      "breakpoints": true
     }
   ]
 }

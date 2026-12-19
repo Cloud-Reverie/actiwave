@@ -30,9 +30,20 @@ test("all admin subpages render at desktop and phone widths", async ({
     "/admin/roles/creator",
     "/admin/roles/creator/rules",
     "/admin/llm",
-    "/admin/llm/routes",
+    "/admin/llm/channels",
+    "/admin/llm/models",
+    "/admin/llm/skills/shot.beat.videoprompt",
     "/admin/llm/skills",
     "/admin/llm/usage",
+    "/admin/llm/usage/report",
+    "/admin/llm/usage/ledger",
+    "/admin/llm/usage/pending",
+    "/admin/llm/usage/bills",
+    "/admin/llm/usage/fuse",
+    "/admin/llm/plans",
+    "/admin/llm/plans/pools",
+    "/admin/llm/plans/gifts",
+    "/admin/llm/plans/new-user",
     "/admin/monitor",
   ];
   for (const width of [320, 1440]) {
@@ -41,6 +52,7 @@ test("all admin subpages render at desktop and phone widths", async ({
       const response = await page.goto(path, { waitUntil: "networkidle" });
       expect(response?.status()).toBeLessThan(400);
       if (path === "/admin") await page.waitForURL("**/admin/users");
+      if (path === "/admin/llm") await page.waitForURL("**/admin/llm/models");
       await expect(page.locator("h1")).toBeVisible();
       expect(
         await page.evaluate(() => document.body.scrollWidth),

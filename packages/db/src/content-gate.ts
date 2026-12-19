@@ -23,6 +23,7 @@ export const CONTENT_MIGRATIONS_TABLE = "content_migrations";
 export const KNOWN_CONTENT_MIGRATIONS: readonly string[] = [
   // known-content-migrations:start
   "2026-12-storyboard-rework",
+  "2026-12-billing-layers",
   // known-content-migrations:end
 ];
 

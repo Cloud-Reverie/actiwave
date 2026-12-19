@@ -393,6 +393,9 @@ importers:
 
   packages/canvas-model:
     dependencies:
+      '@actiwave/db':
+        specifier: workspace:*
+        version: link:../db
       '@actiwave/dsl':
         specifier: workspace:*
         version: link:../dsl

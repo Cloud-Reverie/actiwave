@@ -7,6 +7,7 @@ import { ProjectNavigation } from "@/components/project-navigation";
 import { WorkEyebrow } from "@/components/work-eyebrow";
 import { OverviewActions } from "./overview-actions";
 import { GenDefaultsPanel } from "./gen-defaults";
+import { WorkSpendPanel } from "./work-spend";
 import { WORK_STATUS_LABELS, visibilityText } from "@/lib/work-status";
 export default function ProjectOverviewPage({
   params,
@@ -165,6 +166,7 @@ export default function ProjectOverviewPage({
           </p>
         </section>
         <GenDefaultsPanel projectId={id} project={p} />
+        <WorkSpendPanel projectId={id} />
       </div>
       <p className="overview-count-note">
         统计来自当前草稿：分镜按作品去重，结局按各剧情线中的结局节点计数。

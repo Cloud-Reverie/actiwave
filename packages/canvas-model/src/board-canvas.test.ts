@@ -81,20 +81,20 @@ describe("画布:画布板投到画面带和草稿", () => {
 });
 
 const models: PortModel[] = [
-  { id: "seedance", label: "Seedance 2.5", caps: { firstFrame: true, lastFrame: true, subjectRefs: 30, refsExcludeFrames: true } },
-  { id: "h3", label: "H3", caps: { firstFrame: true, lastFrame: true, subjectRefs: 9, refsExcludeFrames: true } },
-  { id: "hailuo", label: "海螺 2.3", caps: { firstFrame: true, lastFrame: false, subjectRefs: 0, refsExcludeFrames: false } },
-  { id: "s2v", label: "S2V-01", caps: { firstFrame: false, lastFrame: false, subjectRefs: 1, refsExcludeFrames: false } },
+  { key: "seedance", label: "Seedance 2.5", caps: { firstFrame: true, lastFrame: true, subjectRefs: 30, refsExcludeFrames: true } },
+  { key: "h3", label: "H3", caps: { firstFrame: true, lastFrame: true, subjectRefs: 9, refsExcludeFrames: true } },
+  { key: "hailuo", label: "海螺 2.3", caps: { firstFrame: true, lastFrame: false, subjectRefs: 0, refsExcludeFrames: false } },
+  { key: "s2v", label: "S2V-01", caps: { firstFrame: false, lastFrame: false, subjectRefs: 1, refsExcludeFrames: false } },
 ];
 
 describe("端口随模型能力亮灭", () => {
   it("模型不支持的口变灰并说明能用的模型;已经接着的线标琥珀色", () => {
     const d = doc({
       nodes: [{ id: "n1", kind: "image", asset: { assetId: "a1" } }, { id: "n2", kind: "image", asset: { assetId: "a2" } }],
-      beats: [{ beatId: "b1", first: { node: "n1" }, last: { node: "n2" }, refs: [{ entity: "aqing" }], gen: { modelId: "hailuo" } }],
+      beats: [{ beatId: "b1", first: { node: "n1" }, last: { node: "n2" }, refs: [{ entity: "aqing" }], gen: { modelKey: "hailuo" } }],
     });
     const model = beatModelOf(d, "b1", models, "seedance")!;
-    expect(model.id).toBe("hailuo");
+    expect(model.key).toBe("hailuo");
     const v = beatPortStates(d, "b1", model, models);
     expect(v.first).toMatchObject({ enabled: true, used: 1, unusable: {} });
     expect(v.last).toMatchObject({ enabled: false, reason: "海螺 2.3 不支持尾帧，换 Seedance 2.5 可用" });

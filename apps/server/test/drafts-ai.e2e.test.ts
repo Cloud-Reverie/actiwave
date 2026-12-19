@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cLlmRoutes, cLlmUsage } from "@actiwave/db";
+import { cAiLedger } from "@actiwave/db";
 import { MockProvider, messageText, type ChatRequest } from "@actiwave/llm";
 import { CodexEntryDraftSchema, CodexLabelsDraftSchema, EchoesDraftSchema, EndingHintDraftSchema, RecapDraftSchema } from "@actiwave/api";
 import { createTestApp } from "./app";
@@ -11,6 +11,7 @@ import { freshEditRequest, truncateUsers, saveShot } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
 import { CasbinService } from "../src/common/casbin/casbin.service";
 import { LlmService } from "../src/modules/llm/llm.service";
+import { clearSkill, cost, createChannel, createModel, setSkillModels } from "./ai-fixtures";
 
 /**
  * 图鉴与结局文字的 AI 起草(ADR-063 C4)。真实走路由、预算预占、skill 拼装、结构化解析与截断;
@@ -100,13 +101,9 @@ beforeAll(async () => {
   const codex = await app.inject({ method: "GET", url: `/api/creator/projects/${projectId}/codex`, headers: creator });
   nemo = (codex.json().entities as Array<{ slug: string; name: string }>).find((e) => e.name === "尼摩")!.slug;
 
-  const provider = await app.inject({ method: "POST", url: "/api/admin/llm/providers", headers: admin, payload: { name: randomUUID(), type: "mock", baseUrl: "https://mock.local", apiKey: "mock-only" } });
-  const model = await app.inject({ method: "POST", url: "/api/admin/llm/models", headers: admin, payload: { providerId: provider.json().id, model: "mock-chat", modality: "chat" } });
-  await app.inject({ method: "PATCH", url: `/api/admin/llm/models/${model.json().id}/pricing`, headers: admin, payload: { pricePromptMilli: 1, priceCompletionMilli: 1 } });
-  for (const skill of SKILL_KEYS) {
-    const r = await app.inject({ method: "PUT", url: "/api/admin/llm/routes", headers: admin, payload: { skill, modelId: model.json().id } });
-    expect(r.statusCode).toBeLessThan(300);
-  }
+  const mock = await createChannel(app, admin, { protocol: "mock", baseUrl: "https://mock.local" });
+  const model = await createModel(app, admin, { channelId: mock, upstream: "mock-chat", modality: "chat", cost: cost.chat(1, 1) });
+  for (const skill of SKILL_KEYS) await setSkillModels(app, admin, skill, model);
 
   vi.spyOn(LlmService.prototype as unknown as { instantiate: () => unknown }, "instantiate").mockImplementation(
     () => new MockProvider({ reply: (req) => ((lastUser = userOf(req)), reply(lastUser)) }),
@@ -300,12 +297,12 @@ describe("AI 起草章节结算(ADR-064 E3)", () => {
 
 describe("计量与未开放", () => {
   it("每次起草都记用量(带 skill)", async () => {
-    const usage = await db.select().from(cLlmUsage).where(inArray(cLlmUsage.skill, SKILL_KEYS));
+    const usage = await db.select().from(cAiLedger).where(and(inArray(cAiLedger.skill, SKILL_KEYS), eq(cAiLedger.status, 'settled')));
     expect(new Set(usage.map((u) => u.skill))).toEqual(new Set(SKILL_KEYS));
   });
 
-  it("未配置模型路由时 503", async () => {
-    await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, "work.codexLabels"));
+  it("技能没配置模型时 503", async () => {
+    await clearSkill(db, "work.codexLabels");
     const r = await post("codex-labels", creator);
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toMatch(/暂未开放/);

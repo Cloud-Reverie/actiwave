@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminUserCard } from "@/components/admin-user-card";
+import { UserCreditsPanel } from "@/app/admin/llm/plans/user-credits";
 import { Loading } from "@/components/loading";
 import { ApiError } from "@actiwave/api/client";
 import { useAdminUser } from "@actiwave/api/react";
@@ -38,5 +39,5 @@ export default function EditUserPage() {
         </button>
       </main>
     );
-  return <AdminUserCard mode="edit" user={user} />;
+  return <AdminUserCard mode="edit" user={user} extra={<UserCreditsPanel userId={id} />} />;
 }

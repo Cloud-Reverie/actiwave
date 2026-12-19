@@ -12,7 +12,7 @@ import type { GenPort, PlanVideoCaps } from "./gen-plan";
 
 /** 画布上能选的视频模型(给人看的名字和能力) */
 export interface PortModel {
-  id: string;
+  key: string;
   label: string;
   caps: Pick<PlanVideoCaps, "firstFrame" | "lastFrame" | "subjectRefs" | "refsExcludeFrames">;
 }
@@ -48,9 +48,9 @@ const supports = (caps: PortModel["caps"], port: GenPort) =>
   port === "first" ? caps.firstFrame : port === "last" ? caps.lastFrame : caps.subjectRefs > 0;
 
 /** 这一拍用的模型:拍上指定的(在列表里才算),否则默认的那个 */
-export function beatModelOf(doc: ShotDoc, beatId: string, models: readonly PortModel[], defaultId?: string): PortModel | undefined {
-  const chosen = beatBoardOf(doc, beatId)?.gen?.modelId;
-  return models.find((m) => m.id === chosen) ?? models.find((m) => m.id === defaultId) ?? models[0];
+export function beatModelOf(doc: ShotDoc, beatId: string, models: readonly PortModel[], defaultKey?: string): PortModel | undefined {
+  const chosen = beatBoardOf(doc, beatId)?.gen?.modelKey;
+  return models.find((m) => m.key === chosen) ?? models.find((m) => m.key === defaultKey) ?? models[0];
 }
 
 /** 一拍的三个画面口现在的样子。model 缺省(模型列表还没读到)= 都亮着、不标琥珀色 */
@@ -71,7 +71,7 @@ export function beatPortStates(doc: ShotDoc, beatId: string, model: PortModel | 
     const out: BeatPortState = { port, enabled: true, used, limit, unusable: {}, idle: false };
     if (!model) return out;
     if (!supports(model.caps, port)) {
-      const alt = models.find((m) => m.id !== model.id && supports(m.caps, port));
+      const alt = models.find((m) => m.key !== model.key && supports(m.caps, port));
       out.enabled = false;
       out.reason = `${model.label} 不支持${PORT_LABEL[port]}${alt ? `，换 ${alt.label} 可用` : ""}`;
       for (const key of wired[port]) out.unusable[key] = `这个模型用不上：${model.label} 不收${PORT_LABEL[port]}`;

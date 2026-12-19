@@ -1215,6 +1215,16 @@ button.ghost {
   border-color: var(--action);
   background: color-mix(in srgb, var(--action) 8%, transparent);
 }
+/* 已下线的模型(ADR-082):只在正被选着时列出,灰色、不能再选 */
+.gen-model-card.offline {
+  cursor: default;
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: transparent;
+}
+.gen-model-card.offline strong {
+  color: var(--ink-faint);
+}
 .gen-model-card input {
   margin: 3px 0 0;
   padding: 0;

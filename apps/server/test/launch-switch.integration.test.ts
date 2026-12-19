@@ -171,7 +171,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(r.out).toContain('部署前备份(launch)');
     expect(r.status).toBe(0);
 
-    expect(await gate(w)).toEqual([{ id: '2026-12-storyboard-rework', opened: true }]);
+    expect(await gate(w)).toEqual([{ id: '2026-12-billing-layers', opened: true }, { id: '2026-12-storyboard-rework', opened: true }]);
     expect(await shotsColumn(w)).toBe('content');
     const rec = await w.record();
     expect(rec.phase).toBe('done');
@@ -267,7 +267,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(await shotsColumn(w)).toBe('doc');
     const swapped = postgres(w.dbUrl.replace(`/${w.db}`, `/${rec.fields.swapped_db}`), { max: 1 });
     try {
-      expect(await swapped`select id, opened_at from content_migrations`).toEqual([{ id: '2026-12-storyboard-rework', opened_at: null }]);
+      expect(await swapped`select id, opened_at from content_migrations order by id`).toEqual([{ id: '2026-12-billing-layers', opened_at: null }, { id: '2026-12-storyboard-rework', opened_at: null }]);
     } finally { await swapped.end(); }
     for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:old-${s}`, running: true });
     expect(await mark(w)).toBe('old');
@@ -338,7 +338,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
       expect(r.out).toContain('没有写下结果');
       let rec = await w.record();
       expect(rec.marker).toBe(true);
-      expect(await gate(w)).toEqual([{ id: '2026-12-storyboard-rework', opened: false }]);
+      expect(await gate(w)).toEqual([{ id: '2026-12-billing-layers', opened: false }, { id: '2026-12-storyboard-rework', opened: false }]);
       w.env.ACTIWAVE_PATH_PREFIX = STUBS;
       w.env.PATH = `${STUBS}:${process.env.PATH}`;
       const again = w.run(DEPLOY, [NEW]);
@@ -353,7 +353,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
         for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:old-${s}`, running: true });
       } else {
         expect(recover.status).toBe(0);
-        expect(await gate(w)).toEqual([{ id: '2026-12-storyboard-rework', opened: true }]);
+        expect(await gate(w)).toEqual([{ id: '2026-12-billing-layers', opened: true }, { id: '2026-12-storyboard-rework', opened: true }]);
         for (const s of SERVICES) expect((await w.containers())[s]).toEqual({ image: `sha256:new-${s}`, running: true });
         expect(rec.phase).toBe('done');
       }
@@ -386,7 +386,7 @@ describe.runIf(pgMode)('上线切换脚本(ADR-079)', () => {
     expect(launch.status).toBe(0);
     const rec = await w.record();
     expect(rec.fields.previous_commit).toBe(MID);
-    expect(await gate(w)).toEqual([{ id: '2026-12-storyboard-rework', opened: true }]);
+    expect(await gate(w)).toEqual([{ id: '2026-12-billing-layers', opened: true }, { id: '2026-12-storyboard-rework', opened: true }]);
   }, 240_000);
 
   it('上线之后平常的 Deploy 不建记录;观察期后清理删留底库、上线标签和记录', async () => {

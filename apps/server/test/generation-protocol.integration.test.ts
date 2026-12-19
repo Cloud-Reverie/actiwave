@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { asc, eq, sql } from 'drizzle-orm';
-import { cBudgetReservations, cAssets, cGenerationExecutions, cLlmModels, cLlmProviders, cLlmRoutes, cLlmUsage, cProjects, users } from '@actiwave/db';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { cAiLedger, cAiChannels, cAiModels, cAssets, cGenerationExecutions, cProjects, users } from '@actiwave/db';
+import type { PriceTable } from '@actiwave/db/price';
+import { clearSkill, cost, writeSkillModels } from './ai-fixtures';
 import { createDb } from '@actiwave/db/node';
 import { claimExecution, dispatchGeneration, ensureGenerationExecutions, updateExecution } from '@actiwave/db/jobs';
 import { assetGenerateJob, assetVideoJob, createQueue, JOB_SPECS } from '@actiwave/queue';
@@ -25,17 +27,22 @@ async function fixture(kind: 'image' | 'video' | 'audio' = 'image', extra: Recor
   const unique = randomUUID();
   const [user] = await db.insert(users).values({ username: unique, nickname: 'fixture', passwordHash: 'not-for-login' }).returning();
   const [project] = await db.insert(cProjects).values({ ownerId: user!.id, title: '执行协议' }).returning();
-  const [provider] = await db.insert(cLlmProviders).values({ name: unique, type: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: encryptSecret('mock', appSecret) }).returning();
-  const [model] = await db.insert(cLlmModels).values({ providerId: provider!.id, model: unique, modality: kind, pricePerImageMilli: 100, pricePerCallMilli: 200 }).returning();
-  await db.insert(cLlmRoutes).values({ skill: unique, modelId: model!.id });
+  const [channel] = await db.insert(cAiChannels).values({ name: unique, protocol: 'mock', baseUrl: 'https://mock.local', apiKeyEnc: encryptSecret('mock', appSecret) }).returning();
+  // 默认价目:图片每张 100 毫元,视频每条 200,配音每次 200
+  const table = kind === 'image' ? cost.image(100) : kind === 'video' ? cost.clip({ '6s': 200, '10s': 200 }) : cost.call(200);
+  const [model] = await db.insert(cAiModels).values({ key: `gen-${unique.slice(0, 8)}`, name: unique, modality: kind, channelId: channel!.id, upstream: unique,
+    cost: table, costVersion: JSON.stringify(table) }).returning();
+  await writeSkillModels(db, unique, [model!.key]);
   const [asset] = await db.transaction(async tx => {
     const rows = await tx.insert(cAssets).values({ projectId: project!.id, kind, provenance: { prompt: 'test', skill: unique, ...extra } }).returning();
     await ensureGenerationExecutions(tx, rows[0]!);
     return rows;
   });
   const [execution] = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, asset!.id));
-  return { asset: asset!, execution: execution!, model: model!, provider: provider!, project: project!, user: user! };
+  return { asset: asset!, execution: execution!, model: model!, channel: channel!, project: project!, user: user! };
 }
+/** 改模型的成本价目(受理前改才影响这次) */
+const setCost = (key: string, table: PriceTable) => db.update(cAiModels).set({ cost: table, costVersion: JSON.stringify(table) }).where(eq(cAiModels.key, key));
 const readAsset = async (id: string) => (await db.select().from(cAssets).where(eq(cAssets.id, id)))[0]!;
 const readRun = async (id: string) => (await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.id, id)))[0]!;
 
@@ -48,7 +55,7 @@ it('重复投递二十次只有一次真实图片调用和一次计费流水', a
   expect(generate).toHaveBeenCalledTimes(1);
   expect((await readRun(f.execution.id)).input.appliedRequest).toMatchObject({ promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')));
   expect(usage).toHaveLength(1);
   expect(usage[0]!.costMilli).toBe(100);
 });
@@ -60,12 +67,13 @@ it('已计费返回但转存失败,重投只下载原产物,不重新生成或�
   const put = vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('injected disk failure'));
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
   expect((await readRun(f.execution.id)).status).toBe('materializing');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id))).toHaveLength(1);
+  // 渠道已出图、产物还没存好:成本先记上,状态仍是预占(取回中),存好才结算
+  expect((await db.select().from(cAiLedger).where(eq(cAiLedger.callId, f.execution.id)))[0]).toMatchObject({ status: 'held', costMilli: 100 });
   put.mockRestore();
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
   expect(generate).toHaveBeenCalledTimes(1);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id))).toHaveLength(1);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')))).toHaveLength(1);
 });
 
 it('渠道请求发出后进程失联进入待核对,迟到响应不能覆盖或触发重提', async () => {
@@ -102,9 +110,9 @@ it('安全阶段的恢复与队列入队同事务,入队失败不留下半次恢
   expect((await readRun(f.execution.id)).leaseToken).toBe(second!.leaseToken);
 });
 
-it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原任务', async () => {
+it('视频固定提交时的模型和价格;改价、改路由、停用渠道后仍续查原任务,渠道换的地址和密钥就地生效', async () => {
   const f = await fixture('video', { firstFrameAssetId: randomUUID(), durationSec: 6 });
-  await db.update(cLlmModels).set({ priceVideo6Milli: 200, priceVideo10Milli: 300 }).where(eq(cLlmModels.id, f.model.id));
+  await setCost(f.model.key, cost.clip({ '6s': 200, '10s': 300 }));
   const frameId = String((f.asset.provenance as Record<string, unknown>).firstFrameAssetId);
   await db.insert(cAssets).values({ id: frameId, projectId: f.project.id, kind: 'image', status: 'ready', source: 'upload', storageKey: 'frame.png' });
   await storage.put('frame.png', new Uint8Array([1, 2, 3]));
@@ -115,22 +123,22 @@ it('视频固定提交渠道/价格,改路由和禁用原渠道后仍续查原�
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });
   const submitted = await readRun(f.execution.id);
   expect(submitted.vendorTaskId).toBeTruthy();
-  expect((await db.select().from(cBudgetReservations).where(eq(cBudgetReservations.operationId, f.execution.id)))[0]!.heldMilli).toBe(300);
-  await db.update(cLlmModels).set({ pricePerCallMilli: 999, priceVideo6Milli: 999, priceVideo10Milli: 999 }).where(eq(cLlmModels.id, f.model.id));
-  await db.update(cLlmProviders).set({ enabled: false, baseUrl: 'https://wrong.local' }).where(eq(cLlmProviders.id, f.provider.id));
-  await db.delete(cLlmRoutes).where(eq(cLlmRoutes.skill, f.model.model));
+  expect((await db.select().from(cAiLedger).where(eq(cAiLedger.callId, f.execution.id)))[0]!.estimatedMilli).toBe(200);
+  await setCost(f.model.key, cost.clip({ '6s': 999, '10s': 999 }));
+  await db.update(cAiChannels).set({ enabled: false, baseUrl: 'https://moved.local', apiKeyEnc: encryptSecret('rotated', appSecret) }).where(eq(cAiChannels.id, f.channel.id));
+  await clearSkill(db, f.model.upstream);
   await processVideoJob(f.asset.id, { ...deps, videoFactory: factory });
   expect(submit).toHaveBeenCalledTimes(1);
   expect(query).toHaveBeenCalledWith(submitted.vendorTaskId);
-  expect(factory.mock.calls[1]).toMatchObject(['mock', { model: f.model.model, baseUrl: 'https://mock.local' }]);
+  expect(factory.mock.calls[1]).toMatchObject(['mock', { model: f.model.upstream, baseUrl: 'https://moved.local', apiKey: 'rotated' }]);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect((await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id)))[0]!.costMilli).toBe(200);
-  await expect(db.delete(cLlmProviders).where(eq(cLlmProviders.id, f.provider.id))).rejects.toThrow();
+  expect((await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled'))))[0]!.costMilli).toBe(200);
+  await expect(db.delete(cAiChannels).where(eq(cAiChannels.id, f.channel.id))).rejects.toThrow();
 });
 
 it('对白配音:合成音频落盘为 mp3,时长进资产,按渠道计费字符结算,执行记录不留音频字节(ADR-058)', async () => {
   const f = await fixture('audio', { text: '欢迎登上鹦鹉螺号。', voice: 'minimax:male-qn-jingying' });
-  await db.update(cLlmModels).set({ pricePromptMilli: 300 }).where(eq(cLlmModels.id, f.model.id));
+  await setCost(f.model.key, cost.kchar(300));
   const generator = new MockSpeechGenerator();
   const synth = vi.spyOn(generator, 'synthesize');
   await processImageJob(f.asset.id, { ...deps, speechFactory: () => generator });
@@ -141,7 +149,7 @@ it('对白配音:合成音频落盘为 mp3,时长进资产,按渠道计费字符
   const run = await readRun(f.execution.id);
   expect(run.result).toMatchObject({ url: '', ext: 'mp3' });
   expect(run.input.appliedRequest).toMatchObject({ characters: 9, voice: 'male-qn-jingying' });
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.operationId, f.execution.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.callId, f.execution.id), eq(cAiLedger.status, 'settled')));
   expect(usage[0]!.costMilli).toBe(3); // 9 字 × 300 / 1000 向上取整
 });
 
@@ -160,7 +168,7 @@ it('图组槽位并发执行,并发数受 slotConcurrency 限制(整改计划 2.
   await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator, slotConcurrency: 3 });
   expect(peak).toBe(3);
   expect((await readAsset(f.asset.id)).status).toBe('ready');
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(5);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(5);
 });
 
 it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', async () => {
@@ -175,7 +183,7 @@ it('图组逐槽位落盘,部分结果不明仍保留成功槽位与费用', asy
   expect((asset.provenance as { items: unknown[] }).items[0]).toMatchObject({ slot: 'front', ext: 'svg' });
   const runs = await db.select().from(cGenerationExecutions).where(eq(cGenerationExecutions.assetId, f.asset.id));
   expect(runs.map(r => r.status).sort()).toEqual(['needs_reconciliation', 'succeeded']);
-  const usage = await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id));
+  const usage = await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')));
   expect(usage).toHaveLength(1);
 });
 
@@ -221,7 +229,7 @@ it('旧图组所有槽位已落盘但状态未就绪时直接恢复,不再次生
   expect(factory).not.toHaveBeenCalled();
   expect((await readAsset(f.asset.id)).status).toBe('ready');
   expect(await storage.get(`${f.project.id}/tmp/${f.asset.id}/front.png`)).toEqual(new Uint8Array([1]));
-  expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(0);
+  expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(0);
 });
 
 
@@ -237,7 +245,7 @@ async function accept(kind: 'image' | 'video' | 'audio', extra: Record<string, u
 }
 async function videoFixture() {
   const f = await fixture('video', { firstFrameAssetId: randomUUID(), durationSec: 6 });
-  await db.update(cLlmModels).set({ priceVideo6Milli: 200, priceVideo10Milli: 300 }).where(eq(cLlmModels.id, f.model.id));
+  await setCost(f.model.key, cost.clip({ '6s': 200, '10s': 300 }));
   const frameId = String((f.asset.provenance as Record<string, unknown>).firstFrameAssetId);
   await db.insert(cAssets).values({ id: frameId, projectId: f.project.id, kind: 'image', status: 'ready', source: 'upload', storageKey: `${frameId}.png` });
   await storage.put(`${frameId}.png`, new Uint8Array([1, 2, 3]));
@@ -287,7 +295,7 @@ describe('恢复扫描不重复投递(P-114)', () => {
     await processImageJob(f.asset.id, { ...deps, imageFactory: () => generator });
     expect(generate).toHaveBeenCalledTimes(2);
     expect((await readAsset(f.asset.id)).status).toBe('ready');
-    expect(await db.select().from(cLlmUsage).where(eq(cLlmUsage.projectId, f.project.id))).toHaveLength(2);
+    expect(await db.select().from(cAiLedger).where(and(eq(cAiLedger.projectId, f.project.id), eq(cAiLedger.status, 'settled')))).toHaveLength(2);
   });
 
   it('领取后进程崩溃:任务仍是 active,租约过期后补投一条,同组还没轮到的槽位跟着新任务走', async () => {

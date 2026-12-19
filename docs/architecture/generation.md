@@ -13,7 +13,7 @@
 
 ## Skill
 
-Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills.ts`）：输入变量、提示词模板、输出格式，可选的推理力度（`effort`）与附图（`images(input)`）。管理端可按字段覆盖提示词与参数（优先级：管理端覆盖 > 路由参数 > 代码默认）。
+Skill（技能）是一项生成能力的代码定义：技能清单（键、显示名、类别、模态、有没有创作者选择器）在 `packages/db/src/skills.ts`，文本技能的输入变量、提示词模板、输出格式、可选的推理力度（`effort`）与附图（`images(input)`）在 `apps/server/src/modules/llm/skills.ts`。后台「技能」页给每个技能配有序的模型列表和默认模型、是否允许创作者选择、文本技能的最多输出与温度，并可按字段覆盖提示词（空 = 代码默认），ADR-083。
 
 **附图**：消息内容可以是文字与图片片段（`ContentPart`）。只有声明 `capabilities().vision` 的渠道接受图片；skill 在渠道不支持看图时去掉附图并返回 `imagesUsed: false`，不让渠道报错。
 
@@ -23,24 +23,24 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 | --- | --- |
 | `codex.entity.{character,scene,item}.profile.expand` | 设定卡简介扩写 |
 | `codex.entity.{character,scene,item}.imageset.generate` | 设定卡图组（人物 5 张、场景 1 张、物品 1 张） |
-| `shot.beat.videoprompt` / `shot.beat.imageprompt` | AI 写拍的视频提示词 / AI 图片节点的画面提示词（ADR-080「提示词」）：读本拍、导演意图、上一拍、画风、出场设定，输出正文，可带创作者的草稿做润色；服务端写回内容。`imageprompt` 的路由在启动时从 `videoprompt` 复制 |
+| `shot.beat.videoprompt` / `shot.beat.imageprompt` | AI 写拍的视频提示词 / AI 图片节点的画面提示词（ADR-080「提示词」）：读本拍、导演意图、上一拍、画风、出场设定，输出正文，可带创作者的草稿做润色；服务端写回内容。两个技能共用创作者的模型选择器（自选开关看 `videoprompt`） |
 | `wizard.polish` / `wizard.design` / `wizard.story.shots` / `wizard.story.endings` | 新建向导：润色、世界观定稿、前段剧情、结局 |
-| `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前路由模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
-| `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。路由在启动时从 chat 主路由复制，不带参数 |
-| `chapter.recap` | 章节结算的 AI 起草（ADR-064 E3，`POST /api/creator/projects/:id/ai/recap`，同步调用、不写库）：按本章各幕（标题、简介、内容节选、进入时与各选项改了哪些变量）、变量声明（本章改过的在前）与本章出场的人物（各线主角排最后并标出，本章没人出场时退回全作品）起草完成事件与 3～6 句评语，评语可带条件。说话人不在候选里、条件形状不对、引用了没声明的变量或类型不符的评语整条丢掉（留下会变成无条件那条，意思就反了），返回里报丢了几条；完成事件截到 60 字、台词截到 120 字。上下文在 `drafts.context.ts`（`chapterScenes`、`variableLines`、`recapSpeakers`）。路由在启动时从 `ending.echoes` 复制，不带参数 |
-| `work.translate` | 作品内容翻译（ADR-074 第 2 期，`POST /api/creator/projects/:id/localizations/:lang/ai`，同步调用、**写库**）：一次只译一批并存进 `c_localizations`（`origin=ai`、未确认），返回还剩几条，创作端发布页「AI 一键翻译」反复调用直到译完，可中途停下、下次接着译。先译名字（作品名、设定集名字与别称、临时说话人）做词表，之后正文每批至多 40 条、约 1000 字原文，提示词带作品名与简介、词表（原文 → 译名）和每条的位置（所属分镜、章节或设定集条目）与长度上限；原文的 `@名字` 写成 `@{名字}` 给模型，译文漏了记号但写出了该实体的译名时自动包回去。人写的或确认过的译文不动，AI 译的原文改了会重译；同一作品同一语言同时只跑一轮（409）。纯函数在 `modules/projects/localization-ai.ts`。路由在启动时从 chat 主路由复制，不带参数 |
-| `shot.beat.frame`（路由名） | 拍首帧图片 |
-| `storyline.backdrop`（路由名） | 剧情线画卷背景（ADR-063 C9，`POST /api/creator/projects/:id/storylines/:slug/backdrop`，`{ orientation: landscape \| portrait, note? }`）：服务端按作品画风、本线各幕简介（从开始顺着连线排）与拍描述里出现的地点拼提示词（`backdrop-prompt.ts`，不调模型改写，构图要求沿用纹样包全景：远景长卷、中间一条留白放节点、低对比、不出文字与人物），横版 2048×576、竖版 576×2048 建一张图片任务。完成后创作端预览，作者点「用这张」才采纳并设为背景；采纳后素材库里叫「画卷背景·线名·横版/竖版」。路由在服务启动时从 `shot.beat.frame` 复制（生产只有它配了图片模型）。章节画卷背景（ADR-064 E7，`POST /api/creator/projects/:id/chapters/:chapterId/backdrop`，同一请求体与路由）：章节须已保存，提示词开头写「第 N 章「章名」」、带本章题记，经过与地点换成归这一章的分镜（各条线按连线顺序合起来排，不在线上的放最后）；`provenance` 记 `chapter`、`chapterTitle`，采纳后叫「画卷背景·章名·横版/竖版」，设为本章背景要随「保存章节」写入 |
-| `video.beat`（路由名） | 拍视频：有首帧时图生视频（可带尾帧、参考图），模型声明 `textOnly` 时也可只用提示词生成（ADR-078） |
+| `work.theme` | 作品主题：读简介、画风、结局与封面/场景图，给 3 套主题候选（`POST /api/creator/projects/:id/ai/theme`，同步调用；三个方向〔正统 / 取色 / 反差〕并行各调一次、各写一套，P-93）。当前的默认模型不收图片；换成多模态模型前先完成 ADR-055 任务化，否则带图调用可能超过 Cloudflare 100 秒上限、计费后丢结果 |
+| `codex.bio` / `work.codexLabels` / `ending.hint` / `ending.echoes` | 图鉴与结局文字的 AI 起草（ADR-063 C4、C7，`POST /api/creator/projects/:id/ai/{codex-entry,codex-labels,ending-hint,echoes}`，同步调用、不写库）：回响按结局内容、走到这个结局的选法与候选说话人（本线主角、结局里出场的人物在前，每人带设定与剧情片段，最多 6 人）起草一到三句人物自白，说话人不在候选里就丢掉、每人一条；图鉴条目的头衔或类别、一句介绍与图鉴介绍（参考设定与该实体出场的剧情片段，最多 10 段）；三套图鉴名称；结局提示、关键选择所在分镜与基调。上下文在 `modules/drafts/drafts.context.ts` 组装（纯函数）；关键选择候选来自路径分析（`enumeratePaths`）里走到这个结局的选法，模型给的分镜不在候选里就丢掉；各项长度在服务端截断。 |
+| `chapter.recap` | 章节结算的 AI 起草（ADR-064 E3，`POST /api/creator/projects/:id/ai/recap`，同步调用、不写库）：按本章各幕（标题、简介、内容节选、进入时与各选项改了哪些变量）、变量声明（本章改过的在前）与本章出场的人物（各线主角排最后并标出，本章没人出场时退回全作品）起草完成事件与 3～6 句评语，评语可带条件。说话人不在候选里、条件形状不对、引用了没声明的变量或类型不符的评语整条丢掉（留下会变成无条件那条，意思就反了），返回里报丢了几条；完成事件截到 60 字、台词截到 120 字。上下文在 `drafts.context.ts`（`chapterScenes`、`variableLines`、`recapSpeakers`） |
+| `work.translate` | 作品内容翻译（ADR-074 第 2 期，`POST /api/creator/projects/:id/localizations/:lang/ai`，同步调用、**写库**）：一次只译一批并存进 `c_localizations`（`origin=ai`、未确认），返回还剩几条，创作端发布页「AI 一键翻译」反复调用直到译完，可中途停下、下次接着译。先译名字（作品名、设定集名字与别称、临时说话人）做词表，之后正文每批至多 40 条、约 1000 字原文，提示词带作品名与简介、词表（原文 → 译名）和每条的位置（所属分镜、章节或设定集条目）与长度上限；原文的 `@名字` 写成 `@{名字}` 给模型，译文漏了记号但写出了该实体的译名时自动包回去。人写的或确认过的译文不动，AI 译的原文改了会重译；同一作品同一语言同时只跑一轮（409）。纯函数在 `modules/projects/localization-ai.ts` |
+| `shot.beat.frame` | 拍首帧图片、AI 图片节点 |
+| `storyline.backdrop` | 剧情线画卷背景（ADR-063 C9，`POST /api/creator/projects/:id/storylines/:slug/backdrop`，`{ orientation: landscape \| portrait, note? }`）：服务端按作品画风、本线各幕简介（从开始顺着连线排）与拍描述里出现的地点拼提示词（`backdrop-prompt.ts`，不调模型改写，构图要求沿用纹样包全景：远景长卷、中间一条留白放节点、低对比、不出文字与人物），横版 2048×576、竖版 576×2048 建一张图片任务。完成后创作端预览，作者点「用这张」才采纳并设为背景；采纳后素材库里叫「画卷背景·线名·横版/竖版」。章节画卷背景（ADR-064 E7，`POST /api/creator/projects/:id/chapters/:chapterId/backdrop`，同一请求体与技能）：章节须已保存，提示词开头写「第 N 章「章名」」、带本章题记，经过与地点换成归这一章的分镜（各条线按连线顺序合起来排，不在线上的放最后）；`provenance` 记 `chapter`、`chapterTitle`，采纳后叫「画卷背景·章名·横版/竖版」，设为本章背景要随「保存章节」写入 |
+| `video.beat` | 拍视频：有首帧时图生视频（可带尾帧、参考图），模型声明 `textOnly` 时也可只用提示词生成（ADR-078） |
 
-## 渠道、模型与路由（管理端）
+## 渠道、模型与技能（管理端）
 
-- **渠道**（`c_llm_providers`）：供应商账号与密钥，密钥以 `APP_SECRET` 派生的 AES 密钥加密存储。类型有 `minimax`、`anthropic`（Claude，官方 SDK，支持看图与结构化输出，默认模型 `claude-opus-5-5`，接口地址填 `https://api.anthropic.com`）、`aicloud`（OpenAI 兼容文本模型，如 DeepSeek；视频 Seedance 2.5、MiniMax H3；出图 MiniMax-H3-Image。接口地址填网关根，默认 `https://aicloud-api.jdocloud.com`；MiniMax-H3-Image 目前不在这个网关上，手册给的是另一个地址，见下）和 `mock`。
-- **模型**（`c_llm_models`）：模态（chat / image / video）与单价。**未配置价格的模型会被拒绝调用**；显式 0 表示免费。视频模型另有按分辨率分档的价格（`video_pricing`：单位「每秒」或「每百万 token」，每档一个价），在 `/admin/llm` 模型列表的价格列编辑；档位来自适配器声明的分辨率。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。
+- **渠道**（`c_ai_channels`，ADR-082）：供应商的一个接入点：协议、接口地址、加密密钥（`APP_SECRET` 派生的 AES 密钥）、结算币种（人民币或美元）。协议有 `minimax`、`anthropic`（Anthropic 兼容接口，官方 SDK，支持看图与结构化输出，接口地址填根地址如 `https://api.anthropic.com`）、`aicloud`（OpenAI 兼容文本模型，如 DeepSeek；视频 Seedance 2.5、MiniMax H3；出图 MiniMax-H3-Image。接口地址填网关根，默认 `https://aicloud-api.jdocloud.com`；MiniMax-H3-Image 目前不在这个网关上，手册给的是另一个地址，见下）和 `mock`。地址和密钥可就地修改，对在途任务立刻生效。调用遇到 429、5xx、网络错误或超时记一次失败，连续 3 次进入冷却（2 分钟起翻倍、最多 15 分钟），冷却中不受理新调用。后台 `/admin/llm/channels`。
+- **模型**（`c_ai_models`）：以**标识**（如 `minimax-h3`）为主键，作品里存标识。绑一个渠道和上游模型名；同一个上游模型接两个渠道就是两个模型。成本价是统一价目表（`packages/db/src/price.ts`：计价单位 + 单价或按档的单价，渠道币种的微元），**没配价的模型不能建**；显式 0 表示免费。视频按分辨率分档（每秒或每百万视频 token）或按时长分档（每条，落到不短于时长的那一档）；档位来自适配器声明的分辨率与时长。按 token 计价的模型受理时按时长、分辨率与帧率估 token 预占，结算按供应商回报的实际 token。开放范围：创作者可选、仅限技能内部、下线；作品里点名的模型下线后不回退，受理时拒绝并请创作者另选。后台 `/admin/llm/models`。
 - **视频能力**：适配器的 `capabilities()` 声明时长、分辨率、比例、首尾帧、参考图与 `textOnly`（能否只用提示词生成）。受理时时长按模型范围取整（`snapVideoDuration`），没有首帧的请求统一按 16:9 出片（`NO_FRAME_RATIO`），模型不支持只用提示词时在受理处就拒绝。能力按供应商文档声明，接真实渠道后用 `scripts/check-video-channels.mjs` 核对（会真的生成、要付费，默认只列出要跑的用例，加 `--yes` 才执行；密钥从环境变量读，输出里遮掉），结果存为 `packages/generation/fixtures/video-channels/` 的样本，结算测试用它核对计费（ADR-078）。
-- **路由**（`c_llm_routes`）：Skill → 模型的映射与参数，每次调用实时读取，改动无需重启。
+- **技能**（`c_ai_skill_settings`、`c_ai_skill_models`，ADR-083）：每个技能一个有序模型列表和默认模型，每次调用实时读取，改动无需重启。调用顺序是默认模型在前、其余按列表顺序；受理时挑第一个能用的（没下线、渠道启用、没在冷却）。调用时渠道明确没收下请求（连不上、429、5xx）就换下一个，按新模型重新计价；图片、视频、配音只换到支持这次参数的模型（`supportsRequest`）；超时、4xx 不换；创作者点名的模型不换。创作者的选择器只列技能列表里的：默认排第一，再是开放给创作者的（技能允许自选时）。后台 `/admin/llm/skills`。
 
-新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端选择对应类型。
+新增供应商：在 `packages/llm` 或 `packages/generation` 实现适配器（含 `capabilities()` 能力声明），在工厂函数加分支，再在管理端新增渠道时选对应协议。
 
 ## 一致性锚点
 
@@ -48,7 +48,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 定妆照（ADR-056）：人物卡的 `visual.anchor` 是全片引用这个人物时的唯一参考，独立于图组槽位。来源有三种：
 
-- AI 生成：`POST …/assets/imageset` 带 `target: "anchor"`，一次出 `anchor_a`、`anchor_b` 两张腰部以上正面肖像，沿用人物图组的技能与路由。采纳时 `{ variant }` 指定用哪一张，写入 `visual.anchor`，不动槽位。
+- AI 生成：`POST …/assets/imageset` 带 `target: "anchor"`，一次出 `anchor_a`、`anchor_b` 两张腰部以上正面肖像，沿用人物图组的技能。采纳时 `{ variant }` 指定用哪一张，写入 `visual.anchor`，不动槽位。
 - 从资产库选，或把图组的某一张设为定妆照：`PUT …/codex/:slug/anchor`，引用同一资产，不复制文件。
 - 有定妆照时，「生成全套」的每个槽位都以它作主体参考，并要求与参考图是同一个人；首帧与视频引用人物时优先取定妆照，没有时取首个主图槽位，图组文件按槽位定位（`characterRefOf`）。首帧是否带参考看景别（`frameReferencePlan`，见 P-88）。
 
@@ -56,7 +56,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 
 - 适配器：`packages/generation` 的 `SpeechGenerator`，首家 MiniMax `POST /v1/t2a_v2`（模型如 `speech-02-hd`，返回十六进制 mp3，时长取 `extra_info.audio_length`，计费字符取 `usage_characters`）；mock 返回静音帧。
 - 音色 id 带供应商前缀：`minimax:<voice_id>`，`parseVoiceRef` 解析；不符合格式的旧描述文字按「未设置」处理。人物音色在实体卡 `audio.voice`，旁白音色在作品 `narrator_voice`。
-- 受理：`POST /api/creator/projects/:id/shots/:shotId/voices`（逐句 `{beatId, lineIndex}`）按已保存的分镜取台词，每句一个 `kind=audio` 资产，同一事务受理；有一句缺音色就整批拒绝。结局的回响（ADR-063 C7）走 `POST …/shots/:shotId/echo-voices`（`{echoes: [序号]}`），用说话人实体的音色，资产 `provenance` 记 `echo` 序号而不是拍与行，其余相同。章节结算的评语（ADR-064 E3）走 `POST …/chapters/:chapterId/recap-voices`（`{quotes: [序号]}`），按已保存的章节取台词，`provenance` 记 `chapter` 与 `quote`。试听走 `POST …/voice-preview`，同一路由、固定台词。技能键 `tts.dialogue`。
+- 受理：`POST /api/creator/projects/:id/shots/:shotId/voices`（逐句 `{beatId, lineIndex}`）按已保存的分镜取台词，每句一个 `kind=audio` 资产，同一事务受理；有一句缺音色就整批拒绝。结局的回响（ADR-063 C7）走 `POST …/shots/:shotId/echo-voices`（`{echoes: [序号]}`），用说话人实体的音色，资产 `provenance` 记 `echo` 序号而不是拍与行，其余相同。章节结算的评语（ADR-064 E3）走 `POST …/chapters/:chapterId/recap-voices`（`{quotes: [序号]}`），按已保存的章节取台词，`provenance` 记 `chapter` 与 `quote`。试听走 `POST …/voice-preview`，同一技能、固定台词。技能键 `tts.dialogue`。
 - 执行：走 `asset.generate` 队列，agent 按资产 kind 分派。音频先以 data URL 写进执行结果以触发结算，落盘为 mp3 后在终态清空地址，执行记录不长期保存音频字节；时长写进资产 `provenance.durationMs`。
 - 计价：音频模型的 `pricePromptMilli` 表示「每千字符」单价，按实际计费字符结算；未配时退回 `pricePerCallMilli` 按次计价。
 - 挂载：采纳后在对白行（或回响、评语那一条）写 `voice: { asset, text }`，`text` 是生成时的台词。台词改过与 `text` 不一致时，播放数据不下发这一句，配音面板标「需要重新配音」。
@@ -65,7 +65,7 @@ Skill 是一项生成能力的代码定义（`apps/server/src/modules/llm/skills
 ## 任务、计量与预算
 
 - 受理、租约、恢复和费用身份：[protocols/task.md](../protocols/task.md)。
-- 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage` 显式切到 enforce。
+- 预算预占与结算：[protocols/budget.md](../protocols/budget.md)。默认 **shadow** 模式只记录超额、不拦截；需在 `/admin/llm/usage/fuse`(平台保险丝)显式切到 enforce。点数、套餐与额度池见 ADR-085。
 - 图片 worker 并发：同时处理 `AGENT_IMAGE_TEAM_SIZE` 个图片任务（默认 2），每个图组内并发执行 `AGENT_IMAGE_SLOT_CONCURRENCY` 个槽位（默认 3）。两者相乘约等于同时在途的生图请求数，按渠道配额调整。生产在服务器 `.env` 设置，`docker-compose.prod.yml` 传给 agent；server 也读 `AGENT_IMAGE_TEAM_SIZE`，用来估排队时间。
 - 排队位置与预计时间：任务列表对排队中和生成中的任务给出「前面还有几个」和预计时间（`assets/queue-eta.ts`）。位置按全平台同类任务的创建顺序数；常规耗时取最近 20 个完成任务的生成耗时中位数，从执行的 `started_at`（worker 首次领取，`claimExecution` 写入）算到最后一次执行更新，不含排队。没有历史数据时只给位置。
 - 图组部分采纳：图组有槽位失败时，创作者可以放弃失败槽位，只采纳成功的几张（`POST …/assets/:assetId/adopt-partial`）。被放弃槽位的执行记录保留作费用核对，不再影响整组状态。

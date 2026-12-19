@@ -46,7 +46,33 @@ export const EXPORT_TARGET_VALUES = ["macos-app", "windows-app"] as const;
 /** 计费调用身份:calling 后结果不明不能自动重提,materializing 可续传已返回产物。 */
 export const GENERATION_EXECUTION_STATUS_VALUES = ["queued", "running", "calling", "submitted", "materializing", "succeeded", "failed", "needs_reconciliation"] as const;
 export const BUDGET_MODE_VALUES = ['shadow', 'enforce'] as const;
-export const RESERVATION_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation'] as const;
+/**
+ * 账本一行的状态(ADR-084):held 已预占(含渠道已出结果、正在取回) / settled 已结算 / released 已释放(没发生费用) /
+ * needs_reconciliation 待核对(结果不明,预占不放) / undelivered 未交付(渠道收了费、平台没取回产物:成本照记,不向创作者收)
+ */
+export const AI_LEDGER_STATUS_VALUES = ['held', 'settled', 'released', 'needs_reconciliation', 'undelivered'] as const;
+/** 一次调用的来源(ADR-084):手动点的、某次批量、小秘书的某一轮、平台自己发起的 */
+export const AI_CALL_ORIGIN_VALUES = ['manual', 'batch', 'assistant', 'platform'] as const;
+/** 渠道账单的来源:账单接口自动读取 / 后台手填 */
+export const AI_BILL_SOURCE_VALUES = ['api', 'manual'] as const;
+
+// ---------- 点数、额度池与套餐(ADR-085) ----------
+
+/** 挑池顺序的发起方:手动点的(含批量)、小秘书发起的。平台自己发起的不扣创作者的池子 */
+export const AI_INITIATOR_VALUES = ['manual', 'assistant'] as const;
+/** 套餐里额度池的周期:按天 / 按周(周一起)/ 按月(1 号起),都按 UTC 零点换期 */
+export const AI_POOL_PERIOD_VALUES = ['daily', 'weekly', 'monthly'] as const;
+/** 额度池的来源:套餐发放 / 管理员赠送 / 加购(收费后) / 活动 / 常驻补偿池 */
+export const AI_POOL_SOURCE_VALUES = ['plan', 'gift', 'purchase', 'event', 'compensation'] as const;
+/**
+ * 点数的一次变动:hold 预占(负) / settle 结算(实扣与预占的差) / release 释放(退回预占) /
+ * refund 未交付退还(退回原池子或常驻补偿池) / adjust 后台调整(加减点数、收回、补偿)
+ */
+export const AI_CREDIT_MOVE_KIND_VALUES = ['hold', 'settle', 'release', 'refund', 'adjust'] as const;
+/** 售价的定法:按成本乘系数 / 手填点数 */
+export const AI_PRICE_MODE_VALUES = ['coefficient', 'manual'] as const;
+/** 平台保险丝:手动发起每天的成本上限、小秘书发起每天的成本上限、在途上限 */
+export const AI_FUSE_VALUES = ['manual', 'assistant', 'inflight'] as const;
 
 export const BLOB_STATE_VALUES = ['ready', 'deleting', 'deleted', 'missing'] as const;
 

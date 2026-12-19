@@ -9,6 +9,8 @@ import {
 import type { StorylineBackdrop } from "@actiwave/dsl";
 import { api } from "./client";
 import type {
+  UsageReportQuery, LedgerQuery, ReconcileInput, ChannelMonthInput, MyUsageQuery,
+  PlanDetailQuery, PlanSave, PoolTypeInput, Initiator, GiftInput, CompensationInput, UserPlanInput, NewUserInput, PriceSettings, FuseInput,
   AdminCreateUserInput,
   AdminUpdateUserInput,
   BecomeCreatorInput,
@@ -24,10 +26,12 @@ import type {
   CodexAnchorSetInput,
   AssetFolderCreateInput,
   BoardBatchInput,
-  LlmProviderCreateInput,
-  LlmModelCreateInput,
-  LlmRouteSetInput,
-  LlmSkillSetInput,
+  AiChannelCreateInput,
+  AiChannelUpdateInput,
+  AiModelCreateInput,
+  AiModelUpdateInput,
+  AiModelCopyInput,
+  AiSkillUpdateInput,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -682,43 +686,41 @@ export function useCreatorDeleteProject() {
 
 const llmQueryRoot = ["admin", "llm"];
 
-export function useAdminLlmProviders() {
+/** 渠道(ADR-082):健康状态会变,30 秒刷一次 */
+export function useAdminAiChannels() {
   return useQuery({
-    queryKey: [...llmQueryRoot, "providers"],
-    queryFn: () => api.adminLlmProviders(),
+    queryKey: [...llmQueryRoot, "channels"],
+    queryFn: () => api.adminAiChannels(),
+    refetchInterval: 30_000,
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmModels() {
+export function useAdminAiModels() {
   return useQuery({
     queryKey: [...llmQueryRoot, "models"],
-    queryFn: () => api.adminLlmModels(),
+    queryFn: () => api.adminAiModels(),
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmRoutes() {
+/** 模型的售价版本(ADR-085) */
+export function useAdminAiModelPrices(key: string | null) {
   return useQuery({
-    queryKey: [...llmQueryRoot, "routes"],
-    queryFn: () => api.adminLlmRoutes(),
+    queryKey: [...llmQueryRoot, "model-prices", key],
+    queryFn: () => api.adminAiModelPrices(key!),
+    enabled: !!key,
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmUsage() {
+/** 技能(ADR-083):模型的可用状态会变,30 秒刷一次 */
+export function useAdminAiSkills() {
   return useQuery({
-    queryKey: [...llmQueryRoot, "usage"],
-    queryFn: () => api.adminLlmUsage(),
+    queryKey: [...llmQueryRoot, "skills"],
+    queryFn: () => api.adminAiSkills(),
+    refetchInterval: 30_000,
     refetchOnWindowFocus: false,
   });
 }
 
-/** 配额面板(ADR-041 成本闸门) */
-export function useAdminLlmBudgets() {
-  return useQuery({
-    queryKey: [...llmQueryRoot, "budgets"],
-    queryFn: () => api.adminLlmBudgets(),
-    refetchOnWindowFocus: false,
-  });
-}
 
 // ---------- 服务监控(ADR-036):1 分钟自动刷新,后台标签页也刷 ----------
 
@@ -733,45 +735,47 @@ export function useAdminMonitorServices() {
     refetchOnWindowFocus: false,
   });
 }
-export function useAdminLlmSkills() {
-  return useQuery({
-    queryKey: [...llmQueryRoot, "skills"],
-    queryFn: () => api.adminLlmSkills(),
-    refetchOnWindowFocus: false,
-  });
-}
 
 function useInvalidateLlm() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: llmQueryRoot });
 }
 
-export function useAdminLlmCreateProvider() {
+export function useAdminAiCreateChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmProviderCreateInput) => api.adminLlmCreateProvider(input), onSuccess: invalidate });
+  return useMutation({ mutationFn: (input: AiChannelCreateInput) => api.adminAiCreateChannel(input), onSuccess: invalidate });
 }
-export function useAdminLlmToggleProvider() {
+export function useAdminAiUpdateChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (v: { id: string; enabled: boolean }) => api.adminLlmToggleProvider(v.id, v.enabled), onSuccess: invalidate });
+  return useMutation({ mutationFn: (v: { id: string; input: AiChannelUpdateInput }) => api.adminAiUpdateChannel(v.id, v.input), onSuccess: invalidate });
 }
-export function useAdminLlmDeleteProvider() {
+export function useAdminAiTestChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (id: string) => api.adminLlmDeleteProvider(id), onSuccess: invalidate });
+  return useMutation({ mutationFn: (id: string) => api.adminAiTestChannel(id), onSuccess: invalidate });
 }
-export function useAdminLlmRegisterModel() {
+export function useAdminAiDeleteChannel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmModelCreateInput) => api.adminLlmRegisterModel(input), onSuccess: invalidate });
+  return useMutation({ mutationFn: (id: string) => api.adminAiDeleteChannel(id), onSuccess: invalidate });
 }
-export function useAdminLlmSetRoute() {
+export function useAdminAiCreateModel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({ mutationFn: (input: LlmRouteSetInput) => api.adminLlmSetRoute(input), onSuccess: invalidate });
+  return useMutation({ mutationFn: (input: AiModelCreateInput) => api.adminAiCreateModel(input), onSuccess: invalidate });
 }
-export function useAdminLlmSetSkill() {
+export function useAdminAiUpdateModel() {
   const invalidate = useInvalidateLlm();
-  return useMutation({
-    mutationFn: (v: { skill: string; input: LlmSkillSetInput }) => api.adminLlmSetSkill(v.skill, v.input),
-    onSuccess: invalidate,
-  });
+  return useMutation({ mutationFn: (v: { key: string; input: AiModelUpdateInput }) => api.adminAiUpdateModel(v.key, v.input), onSuccess: invalidate });
+}
+export function useAdminAiCopyModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (v: { key: string; input: AiModelCopyInput }) => api.adminAiCopyModel(v.key, v.input), onSuccess: invalidate });
+}
+export function useAdminAiDeleteModel() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (key: string) => api.adminAiDeleteModel(key), onSuccess: invalidate });
+}
+export function useAdminAiUpdateSkill() {
+  const invalidate = useInvalidateLlm();
+  return useMutation({ mutationFn: (v: { skill: string; input: AiSkillUpdateInput }) => api.adminAiUpdateSkill(v.skill, v.input), onSuccess: invalidate });
 }
 
 /** 生成区可选的视频模型(ADR-078);模型配置很少变,缓存 5 分钟 */
@@ -779,8 +783,72 @@ export function useCreatorVideoModels() { return useQuery({ queryKey: ['creator'
 /** 写提示词可选的文本模型(第 2B 期) */
 export function useCreatorImageModels() { return useQuery({ queryKey: ['creator', 'image-models'], queryFn: () => api.creatorImageModels(), staleTime: 5 * 60_000 }); }
 export function useCreatorTextModels() { return useQuery({ queryKey: ['creator', 'text-models'], queryFn: () => api.creatorTextModels(), staleTime: 5 * 60_000 }); }
-export function useCreatorQuota() { return useQuery({ queryKey: ['creator', 'quota'], queryFn: () => api.creatorQuota(), refetchInterval: 10_000 }); }
-export function useAdminLlmReconciliation() { return useQuery({ queryKey: [...llmQueryRoot, 'reconciliation'], queryFn: () => api.adminLlmReconciliation(), refetchInterval: 10_000 }); }
+/** 我的点数(顶栏胶囊、「我的额度」、生成前选额度池;ADR-085) */
+export function useCreatorCredits() { return useQuery({ queryKey: ['creator', 'credits'], queryFn: () => api.creatorCredits(), refetchInterval: 30_000 }); }
+
+// ---------- 套餐与额度池(ADR-085) ----------
+const creditsQueryRoot = ['admin', 'credits'] as const;
+function useCreditsMutation<V, R>(fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => { void qc.invalidateQueries({ queryKey: [...creditsQueryRoot] }); void qc.invalidateQueries({ queryKey: [...llmQueryRoot] }); } });
+}
+export function useAdminPlans() { return useQuery({ queryKey: [...creditsQueryRoot, 'plans'], queryFn: () => api.adminPlans(), refetchOnWindowFocus: false }); }
+export function useAdminPlan(id: string, q: PlanDetailQuery = {}) {
+  return useQuery({ queryKey: [...creditsQueryRoot, 'plan', id, q], queryFn: () => api.adminPlan(id, q), placeholderData: keepPreviousData, refetchOnWindowFocus: false });
+}
+export function useAdminCreatePlan() { return useCreditsMutation((v: PlanSave) => api.adminCreatePlan(v)); }
+export function useAdminSavePlan() { return useCreditsMutation((v: { id: string; input: PlanSave }) => api.adminSavePlan(v.id, v.input)); }
+export function useAdminArchivePlan() { return useCreditsMutation((v: { id: string; restore?: boolean }) => api.adminArchivePlan(v.id, v.restore)); }
+export function useAdminPoolTypes() { return useQuery({ queryKey: [...creditsQueryRoot, 'pool-types'], queryFn: () => api.adminPoolTypes(), refetchOnWindowFocus: false }); }
+export function useAdminSavePoolType() {
+  return useCreditsMutation((v: { id?: string; input: PoolTypeInput }) => v.id ? api.adminUpdatePoolType(v.id, v.input).then(() => ({ id: v.id! })) : api.adminCreatePoolType(v.input));
+}
+export function useAdminArchivePoolType() { return useCreditsMutation((v: { id: string; restore?: boolean }) => api.adminArchivePoolType(v.id, v.restore)); }
+export function useAdminSetPickOrder() { return useCreditsMutation((v: { initiator: Initiator; poolTypeIds: string[] }) => api.adminSetPickOrder(v.initiator, { poolTypeIds: v.poolTypeIds })); }
+export function useAdminGifts() { return useQuery({ queryKey: [...creditsQueryRoot, 'gifts'], queryFn: () => api.adminGifts(), refetchOnWindowFocus: false }); }
+export function useAdminSendGift() { return useCreditsMutation((v: GiftInput) => api.adminSendGift(v)); }
+export function useAdminRevokeGift() { return useCreditsMutation((v: { changeId: string; reason: string }) => api.adminRevokeGift(v.changeId, v.reason)); }
+export function useAdminUserCredits(id: string | null) {
+  return useQuery({ queryKey: [...creditsQueryRoot, 'user', id], queryFn: () => api.adminUserCredits(id!), enabled: !!id, refetchOnWindowFocus: false });
+}
+export function useAdminCompensate() { return useCreditsMutation((v: { userId: string; input: CompensationInput }) => api.adminCompensate(v.userId, v.input)); }
+export function useAdminSetUserPlan() { return useCreditsMutation((v: UserPlanInput) => api.adminSetUserPlan(v)); }
+export function useAdminNewUser() { return useQuery({ queryKey: [...creditsQueryRoot, 'new-user'], queryFn: () => api.adminNewUser(), refetchOnWindowFocus: false }); }
+export function useAdminSetNewUser() { return useCreditsMutation((v: NewUserInput) => api.adminSetNewUser(v)); }
+export function useAdminPriceSettings() { return useQuery({ queryKey: [...creditsQueryRoot, 'price-settings'], queryFn: () => api.adminPriceSettings(), refetchOnWindowFocus: false }); }
+export function useAdminSetPriceSettings() { return useCreditsMutation((v: PriceSettings) => api.adminSetPriceSettings(v)); }
+export function useAdminFuse() { return useQuery({ queryKey: [...creditsQueryRoot, 'fuse'], queryFn: () => api.adminFuse(), refetchInterval: 30_000, refetchOnWindowFocus: false }); }
+export function useAdminSetFuse() { return useCreditsMutation((v: FuseInput) => api.adminSetFuse(v)); }
+
+// ---------- 用量与对账(ADR-084) ----------
+const usageQueryRoot = ['admin', 'usage'] as const;
+export function useAdminUsageOverview() { return useQuery({ queryKey: [...usageQueryRoot, 'overview'], queryFn: () => api.adminUsageOverview(), refetchInterval: 60_000, refetchOnWindowFocus: false }); }
+export function useAdminUsageReport(q: UsageReportQuery) { return useQuery({ queryKey: [...usageQueryRoot, 'report', q], queryFn: () => api.adminUsageReport(q), placeholderData: keepPreviousData, refetchOnWindowFocus: false }); }
+export function useAdminLedger(q: LedgerQuery) { return useQuery({ queryKey: [...usageQueryRoot, 'ledger', q], queryFn: () => api.adminLedger(q), placeholderData: keepPreviousData, refetchOnWindowFocus: false }); }
+export function useAdminLedgerDetail(id: string | null) { return useQuery({ queryKey: [...usageQueryRoot, 'ledger-detail', id], queryFn: () => api.adminLedgerDetail(id!), enabled: !!id }); }
+export function useAdminPendingCalls() { return useQuery({ queryKey: [...usageQueryRoot, 'pending'], queryFn: () => api.adminPendingCalls(), refetchInterval: 30_000 }); }
+export function useAdminReconcile() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { callId: string; input: ReconcileInput }) => api.adminReconcile(v.callId, v.input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot] }) });
+}
+/** 模型编辑页「对照渠道账单」:点了才读 */
+export function useAdminModelBill(key: string | null, month: string) {
+  return useQuery({ queryKey: [...usageQueryRoot, 'model-bill', key, month], queryFn: () => api.adminModelBill(key!, month), enabled: !!key, refetchOnWindowFocus: false });
+}
+export function useAdminChannelBills(month: string) { return useQuery({ queryKey: [...usageQueryRoot, 'bills', month], queryFn: () => api.adminChannelBills(month), refetchOnWindowFocus: false }); }
+export function useAdminSetChannelMonth() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: { channelId: string; month: string; input: ChannelMonthInput }) => api.adminSetChannelMonth(v.channelId, v.month, v.input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot, 'bills'] }) });
+}
+export function useAdminRefreshBills() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.adminRefreshBills(), onSuccess: () => qc.invalidateQueries({ queryKey: [...usageQueryRoot, 'bills'] }) });
+}
+/** 创作端:我的用量明细、作品的 AI 花费 */
+export function useCreatorUsage(q: MyUsageQuery) { return useQuery({ queryKey: ['creator', 'usage', q], queryFn: () => api.creatorUsage(q), placeholderData: keepPreviousData, refetchInterval: 30_000 }); }
+export function useCreatorWorkSpend(projectId: string, days = 0) { return useQuery({ queryKey: ['creator', 'work-spend', projectId, days], queryFn: () => api.creatorWorkSpend(projectId, days), placeholderData: keepPreviousData }); }
 
 // ---------- 管理端 · 举报处理(ADR-049) ----------
 const reportsQueryRoot = ["admin", "reports"];

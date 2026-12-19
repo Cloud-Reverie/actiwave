@@ -11,6 +11,7 @@ import {
   degradeImageRequest,
   degradeVideoRequest,
   snapVideoDuration,
+  supportsRequest,
   type VideoCapabilities,
 } from "./index";
 
@@ -345,5 +346,34 @@ describe("语音合成(ADR-058)", () => {
     } finally {
       fetchMock.mockRestore();
     }
+  });
+});
+
+describe("supportsRequest:渠道没收下请求时换下一个模型,只换到支持这次参数的(ADR-083)", () => {
+  const seedance = ["aicloud", "doubao-seedance-2-5-260628"] as const;
+  const h3 = ["aicloud", "MiniMax-H3"] as const;
+  const hailuo = ["minimax", "MiniMax-Hailuo-2.3"] as const;
+
+  it("视频:首尾帧、参考图、音频、时长、分辨率、画幅都要对得上", () => {
+    const base = { prompt: "雾巷", durationSec: 6, resolution: "720p" };
+    expect(supportsRequest("video", ...seedance, base)).toBe(true);
+    expect(supportsRequest("video", ...hailuo, base)).toBe(false); // 海螺没有 720p
+    expect(supportsRequest("video", ...hailuo, { ...base, resolution: "768p" })).toBe(true);
+    expect(supportsRequest("video", ...hailuo, { ...base, resolution: "768p", lastFrameAssetId: "a" })).toBe(false); // 没有尾帧
+    expect(supportsRequest("video", ...hailuo, { ...base, resolution: "768p", durationSec: 8 })).toBe(false); // 只有 6、10 秒
+    expect(supportsRequest("video", ...seedance, { ...base, generateAudio: true })).toBe(true);
+    expect(supportsRequest("video", ...h3, { prompt: "雾巷", durationSec: 6, generateAudio: true })).toBe(false); // H3 不出声音
+    expect(supportsRequest("video", ...h3, { prompt: "雾巷", durationSec: 20 })).toBe(false); // 超出 4~15 秒
+    expect(supportsRequest("video", ...seedance, { ...base, firstFrameAssetId: "a", refAssets: [{ assetId: "r" }] })).toBe(false); // 帧和参考图二选一
+    expect(supportsRequest("video", ...seedance, { ...base, ratio: "2:1" })).toBe(false);
+    expect(supportsRequest("video", "aicloud", "unknown-video", base)).toBe(false); // 能力表不认识
+  });
+
+  it("图片:能力表认识、参考图要有主体参考位、提示词不超长;配音只有 MiniMax 和 mock", () => {
+    expect(supportsRequest("image", "aicloud", "MiniMax-H3-Image", { prompt: "巷口", referenceAssetId: "a" })).toBe(true);
+    expect(supportsRequest("image", "aicloud", "MiniMax-H3-Image", { prompt: "巷".repeat(2001) })).toBe(false);
+    expect(supportsRequest("image", "aicloud", "doubao-seedance-2-5-260628", { prompt: "巷口" })).toBe(false);
+    expect(supportsRequest("audio", "minimax", "speech-2.6-hd", { text: "你好" })).toBe(true);
+    expect(supportsRequest("audio", "aicloud", "speech", { text: "你好" })).toBe(false);
   });
 });

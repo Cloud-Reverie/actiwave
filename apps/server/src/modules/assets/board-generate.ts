@@ -24,7 +24,9 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { cAssets, cCodexEntities, cLlmModels, cLlmProviders, cLlmRoutes, cProjects, cShots } from "@actiwave/db";
+import { cAiChannels, cAiModels, cAssets, cCodexEntities, cProjects, cShots, type CAiChannelRow, type CAiModelRow } from "@actiwave/db";
+import { channelCooling, firstUsable, loadSkillPlan, namedModelProblem, type SkillPlan } from "@actiwave/db/ai";
+import { skillLabel } from "@actiwave/db/skills";
 import { hydrateAssetFiles } from "@actiwave/db/files";
 import {
   BoardBatchSchema,
@@ -59,8 +61,10 @@ import {
 import { EntityCard, WAIST_UP_SHOT_SIZES, IMAGE_NODE_COUNT_MAX, newContentId, type AssetRef, type BoardNode } from "@actiwave/dsl";
 import type { GenerationContext } from "@actiwave/db";
 import { dispatchGeneration, ensureGenerationExecutions } from "@actiwave/db/jobs";
-import { BudgetError, quoteCost, reserveGeneration, resolveGenerationContext, type GenerationKind } from "@actiwave/db/budget";
-import { imageCapabilitiesOf, snapVideoDuration, videoCapabilitiesOf, videoModelLabel, type VideoCapabilities } from "@actiwave/generation";
+import { BudgetError, quote, reserveGeneration, resolveGenerationContext, type GenerationKind } from "@actiwave/db/budget";
+import { pickPool, type PoolOption } from "@actiwave/db/credits";
+import { discounted } from "@actiwave/db/price";
+import { imageCapabilitiesOf, snapVideoDuration, videoCapabilitiesOf, type VideoCapabilities } from "@actiwave/generation";
 import { assetGenerateJob, assetVideoJob } from "@actiwave/queue";
 import { db } from "../../infra/db/client";
 import { queue } from "../../infra/queue";
@@ -69,7 +73,7 @@ import { CurrentUser, type AuthUser } from "../../common/decorators/current-user
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
 import { ProjectsRepository } from "../projects/projects.repository";
-import { QuotaService } from "../llm/quota.service";
+import { budgetHttpError } from "../llm/quota.service";
 import { AssetsService } from "./assets.service";
 import { WAIST_UP_FRAME_HINT, guardFramePrompt } from "./frame-prompt";
 import { beatKey, roundKeyOf } from "./frame-wall";
@@ -85,9 +89,15 @@ const FRAME_PROMPT_LIMIT = 2000;
 export type BoardGenerateCall = BoardGenerateInput & { originRunId?: string };
 
 interface ModelPick {
-  id: string;
+  /** 模型标识 */
+  key: string;
+  /** 创作者点名的(这一拍、作品默认、节点上选的);跟着技能默认走的为 false,调用时渠道没收下可以换下一个(ADR-083) */
+  named: boolean;
+  /** 显示名 */
   label: string;
-  providerType: string;
+  /** 渠道协议、上游模型名(查能力表用) */
+  protocol: string;
+  upstream: string;
 }
 
 /** 一轮出几张(节点上记的每轮张数,缺省一轮 2 张) */
@@ -97,8 +107,8 @@ function roundSizeOf(node: Extract<BoardNode, { kind: "imageAi" }>): number {
 
 /** 估价要的东西:出几张图,或几秒视频 */
 type BatchCost =
-  | { kind: "image"; skill: string; modelId?: string; amount: number; count: number }
-  | { kind: "video"; skill: string; modelId?: string; amount: number; durationSec: number; resolution?: string };
+  | { kind: "image"; skill: string; modelKey?: string; amount: number; count: number }
+  | { kind: "video"; skill: string; modelKey?: string; amount: number; durationSec: number; resolution?: string };
 
 interface BatchPlan {
   category: BoardBatchCategory;
@@ -127,7 +137,7 @@ interface BatchContext {
 
 @Injectable()
 export class BoardGenerateService {
-  constructor(private readonly assets: AssetsService, private readonly quota: QuotaService) {}
+  constructor(private readonly assets: AssetsService) {}
 
   /** 读作品、分镜(剧本 + 画布板)和设定;带了版本号就核对 */
   private async load(user: AuthUser, projectId: string, slug: string, revision?: number) {
@@ -176,69 +186,95 @@ export class BoardGenerateService {
     return ids;
   }
 
+  /** 按标识取某个模态的模型和它的渠道;不在了返回 undefined */
+  private async modelRow(key: string, modality: "image" | "video") {
+    const [row] = await db.select({ model: cAiModels, channel: cAiChannels }).from(cAiModels)
+      .innerJoin(cAiChannels, eq(cAiChannels.id, cAiModels.channelId))
+      .where(and(eq(cAiModels.key, key), eq(cAiModels.modality, modality))).limit(1);
+    return row;
+  }
+
   /**
-   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelId)→ 作品生成默认 → 后台 video.beat 路由;
-   * 前两样停用或认不出时回退到下一样并提示(方案「视频生成设置怎么藏起来」)。
+   * 选中的模型能不能用(ADR-082、ADR-083):who 是「这一拍选的」「作品默认的」「这个节点选的」。
+   * 创作者点名的模型不会被悄悄换掉:不在了、下线了、不在技能的模型顺序里、没开放就拦下来,让创作者换一个。
    */
-  private async videoModel(chosen: string | undefined, work: ProjectGenDefaults, notices: string[]): Promise<(ModelPick & { caps: VideoCapabilities }) | { blocked: string }> {
-    const pick = async (id: string | undefined) => {
-      if (!id || !z.uuid().safeParse(id).success) return undefined;
-      const [row] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type, enabled: cLlmModels.enabled, providerEnabled: cLlmProviders.enabled })
-        .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-        .where(and(eq(cLlmModels.id, id), eq(cLlmModels.modality, "video")));
-      const caps = row && row.enabled && row.providerEnabled ? videoCapabilitiesOf(row.type, row.model) : null;
-      return { row, usable: row && caps ? { id: row.id, label: videoModelLabel(row.model), providerType: row.type, caps } : undefined };
-    };
-    const own = await pick(chosen);
-    if (own?.usable) return own.usable;
-    const workPick = await pick(work.videoModelId);
-    if (own) notices.push(`这一拍单独选的视频模型${own.row ? `「${videoModelLabel(own.row.model)}」` : ""}已经不能用,这次用${workPick?.usable ? "作品默认" : "后台默认"}的模型`);
-    if (workPick?.usable) return workPick.usable;
-    if (workPick) notices.push(`作品默认的视频模型${workPick.row ? `「${videoModelLabel(workPick.row.model)}」` : ""}已经不能用,这次用后台默认的模型`);
-    const [route] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmRoutes)
-      .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId))
-      .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-      .where(and(eq(cLlmRoutes.skill, "video.beat"), eq(cLlmModels.modality, "video"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)));
-    if (!route) return { blocked: "后台还没有配可用的视频模型(video.beat 路由)" };
-    const caps = videoCapabilitiesOf(route.type, route.model);
-    if (!caps) return { blocked: `默认视频模型 ${videoModelLabel(route.model)} 还不能在分镜页使用` };
-    return { id: route.id, label: videoModelLabel(route.model), providerType: route.type, caps };
+  private modelProblem(row: { model: CAiModelRow; channel: CAiChannelRow } | undefined, who: string, kind: "视频" | "出图", plan: SkillPlan): string | null {
+    if (!row) return `${who}${kind}模型已经不在了,请换一个模型`;
+    const { model, channel } = row;
+    if (model.scope === "offline" || !channel.enabled) return `${who}${kind}模型「${model.name}」已下线,请换一个模型`;
+    if (namedModelProblem(model, [plan])) return `${who}${kind}模型「${model.name}」不能用于「${skillLabel(plan.skill)}」,请换一个模型`;
+    if (channelCooling(channel)) return `${who}${kind}模型「${model.name}」暂时不可用,请稍后再试或换一个模型`;
+    return null;
+  }
+
+  /**
+   * 不点名时用技能调用顺序里第一个能用的模型(ADR-083);受理时同样这么挑,调用时渠道没收下请求再换下一个。
+   * 技能没配模型、都不能用时给出拦下的原因。
+   */
+  private skillPick(plan: SkillPlan, kind: "视频" | "出图"): { model: CAiModelRow; channel: CAiChannelRow } | { blocked: string } {
+    if (!plan.order.length) return { blocked: `后台还没有给「${skillLabel(plan.skill)}」配置${kind}模型` };
+    return firstUsable(plan.order) ?? { blocked: `「${skillLabel(plan.skill)}」的${kind}模型暂时都不可用,请稍后再试` };
+  }
+
+  /**
+   * 用哪个视频模型:这一拍单独选的(画布板 gen.modelKey)→ 作品生成默认 → 「生成视频」技能调用顺序里第一个能用的。
+   * 选了的那个不能用时不回退,拦下来让创作者换一个(ADR-082:创作者点名的模型不换)。
+   */
+  private async videoModel(chosen: string | undefined, work: ProjectGenDefaults, _notices: string[]): Promise<(ModelPick & { caps: VideoCapabilities }) | { blocked: string }> {
+    const plan = await loadSkillPlan(db, "video.beat", "video");
+    const named = chosen ?? work.videoModelKey;
+    let row: { model: CAiModelRow; channel: CAiChannelRow };
+    if (named) {
+      const hit = await this.modelRow(named, "video");
+      const problem = this.modelProblem(hit, chosen ? "这一拍选的" : "作品默认的", "视频", plan);
+      if (problem) return { blocked: problem };
+      row = hit!;
+    } else {
+      const pick = this.skillPick(plan, "视频");
+      if ("blocked" in pick) return pick;
+      row = pick;
+    }
+    const { model, channel } = row;
+    const caps = videoCapabilitiesOf(channel.protocol, model.upstream);
+    if (!caps) return { blocked: `视频模型「${model.name}」还不能在分镜页使用` };
+    return { key: model.key, named: Boolean(named), label: model.name, protocol: channel.protocol, upstream: model.upstream, caps };
   }
 
   /**
    * 写提示词时的字数上限(第 2B 期):视频提示词按这一拍会用的视频模型,画面提示词按节点会用的出图模型;
-   * 模型选法和生成时一样。算不出来(后台没有可用的模型、目标不在了)按 2000 字。
+   * 模型选法和生成时一样。算不出来(模型不能用、目标不在了)按 2000 字。
    */
   async promptLimitOf(doc: ShotDoc, target: PromptWriteTarget, work: ProjectGenDefaults): Promise<number> {
     const fallback = 2000;
     if (target.kind === "beat") {
       if (!doc.beats.some((b) => b.id === target.beatId)) return fallback;
-      const model = await this.videoModel(beatBoardOf(doc, target.beatId)?.gen?.modelId, work, []);
+      const model = await this.videoModel(beatBoardOf(doc, target.beatId)?.gen?.modelKey, work, []);
       return "blocked" in model ? fallback : model.caps.maxPromptChars;
     }
     const node = doc.board.nodes.find((n) => n.id === target.nodeId);
-    const model = await this.imageModel(node?.kind === "imageAi" ? node.modelId : undefined, []);
+    const model = await this.imageModel(node?.kind === "imageAi" ? node.modelKey : undefined, []);
     if ("blocked" in model) return fallback;
-    return imageCapabilitiesOf(model.providerType, model.label)?.maxPromptChars ?? fallback;
+    return imageCapabilitiesOf(model.protocol, model.upstream)?.maxPromptChars ?? fallback;
   }
 
-  /** 出图模型:节点上选了就用它(停用时回退并提示),否则后台 shot.beat.frame 路由 */
-  private async imageModel(chosen: string | undefined, notices: string[]): Promise<(ModelPick & { subjectRefs: number }) | { blocked: string }> {
-    if (chosen && z.uuid().safeParse(chosen).success) {
-      const [row] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type, enabled: cLlmModels.enabled, providerEnabled: cLlmProviders.enabled })
-        .from(cLlmModels).innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-        .where(and(eq(cLlmModels.id, chosen), eq(cLlmModels.modality, "image")));
-      const caps = row && row.enabled && row.providerEnabled ? imageCapabilitiesOf(row.type, row.model) : null;
-      if (row && caps) return { id: row.id, label: row.model, providerType: row.type, subjectRefs: caps.subjectRefs };
-      notices.push(`这个节点选的出图模型${row ? `「${row.model}」` : ""}已经不能用,这次用默认模型`);
+  /** 出图模型:节点上选了就用它(不能用时拦下来让创作者换),否则「AI 图片节点」技能调用顺序里第一个能用的 */
+  private async imageModel(chosen: string | undefined, _notices: string[]): Promise<(ModelPick & { subjectRefs: number }) | { blocked: string }> {
+    const plan = await loadSkillPlan(db, "shot.beat.frame", "image");
+    let row: { model: CAiModelRow; channel: CAiChannelRow };
+    if (chosen) {
+      const hit = await this.modelRow(chosen, "image");
+      const problem = this.modelProblem(hit, "这个节点选的", "出图", plan);
+      if (problem) return { blocked: problem };
+      row = hit!;
+    } else {
+      const pick = this.skillPick(plan, "出图");
+      if ("blocked" in pick) return pick;
+      row = pick;
     }
-    const [route] = await db.select({ id: cLlmModels.id, model: cLlmModels.model, type: cLlmProviders.type }).from(cLlmRoutes)
-      .innerJoin(cLlmModels, eq(cLlmModels.id, cLlmRoutes.modelId))
-      .innerJoin(cLlmProviders, eq(cLlmProviders.id, cLlmModels.providerId))
-      .where(and(eq(cLlmRoutes.skill, "shot.beat.frame"), eq(cLlmModels.modality, "image"), eq(cLlmModels.enabled, true), eq(cLlmProviders.enabled, true)));
-    if (!route) return { blocked: "后台还没有配可用的出图模型(shot.beat.frame 路由)" };
-    // 认不出的渠道类型按不收参考图算:不发送自动参考,手动的会先问
-    return { id: route.id, label: route.model, providerType: route.type, subjectRefs: imageCapabilitiesOf(route.type, route.model)?.subjectRefs ?? 0 };
+    const { model, channel } = row;
+    // 认不出的渠道协议按不收参考图算:不发送自动参考,手动的会先问
+    return { key: model.key, named: Boolean(chosen), label: model.name, protocol: channel.protocol, upstream: model.upstream,
+      subjectRefs: imageCapabilitiesOf(channel.protocol, model.upstream)?.subjectRefs ?? 0 };
   }
 
   /**
@@ -265,7 +301,8 @@ export class BoardGenerateService {
       skill: "video.beat",
       // 时长跟随节拍,按模型的范围取整(ADR-078);预占和溯源都是实际会提交的秒数
       durationSec: snapVideoDuration(a.beat.durationMs / 1000, a.model.caps),
-      modelId: a.model.id,
+      // 只记创作者点名的模型;跟着技能默认走的受理时按技能顺序挑(同一个),调用时渠道没收下可以换下一个(ADR-083)
+      ...(a.model.named ? { modelKey: a.model.key } : {}),
       ...(a.resolution ? { resolution: a.resolution } : {}),
       shotId: a.slug,
       beatId: a.beatId,
@@ -292,7 +329,7 @@ export class BoardGenerateService {
       prompt: text,
       skill: "shot.beat.frame",
       ...FRAME_SIZE,
-      ...(node.modelId && a.model.id === node.modelId ? { modelId: a.model.id } : {}),
+      ...(a.model.named ? { modelKey: a.model.key } : {}),
       shotId: a.slug,
       // 归属的拍:任务列表按它显示;节点 id 和轮次找回各轮候选
       ...(node.owner ? { beatId: node.owner.beatId } : {}),
@@ -305,6 +342,12 @@ export class BoardGenerateService {
     }));
   }
 
+  /** 溯源里跟着这次调用走的:小秘书发起的那一轮、创作者选的额度池(受理时只从它扣,ADR-085) */
+  private callExtra(input: BoardGenerateCall): Record<string, unknown> | undefined {
+    const extra = { ...(input.originRunId ? { originRunId: input.originRunId } : {}), ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}) };
+    return Object.keys(extra).length ? extra : undefined;
+  }
+
   /** 生成这一拍的视频:检查 → 组装 → 受理(一个任务) */
   async generateBeatVideo(user: AuthUser, projectId: string, slug: string, beatId: string, input: BoardGenerateCall): Promise<BoardGenerateResult> {
     const { project, doc, codex, revision } = await this.load(user, projectId, slug, input.revision);
@@ -312,7 +355,7 @@ export class BoardGenerateService {
     if (!beat) throw new NotFoundException("这一拍已经不在了");
     const notices: string[] = [];
     const entry = doc.board.beats.find((b) => b.beatId === beatId);
-    const model = await this.videoModel(entry?.gen?.modelId, project.genDefaults, notices);
+    const model = await this.videoModel(entry?.gen?.modelKey, project.genDefaults, notices);
     if ("blocked" in model) return { status: "blocked", reason: model.blocked };
 
     const prompt = beatVideoPromptOf(beat, { stylePrompt: project.stylePrompt, entities: codex }).text;
@@ -331,7 +374,7 @@ export class BoardGenerateService {
       createdBy: user.id,
       provenance: this.videoProvenance({
         slug, beatId, beat, prompt, revision, model, resolution, plan,
-        extra: input.originRunId ? { originRunId: input.originRunId } : undefined,
+        extra: this.callExtra(input),
       }),
     }], assetVideoJob);
     return { status: "accepted", assetIds: [row!.id], notices: [...notices, ...plan.notices] };
@@ -344,7 +387,7 @@ export class BoardGenerateService {
     if (!node) throw new NotFoundException("这个节点已经不在了");
     if (node.kind !== "imageAi") throw new BadRequestException("只有 AI 图片节点能出图");
     const notices: string[] = [];
-    const model = await this.imageModel(node.modelId, notices);
+    const model = await this.imageModel(node.modelKey, notices);
     if ("blocked" in model) return { status: "blocked", reason: model.blocked };
 
     const prompt = nodeImagePromptOf(doc, node, { stylePrompt: project.stylePrompt, entities: codex })?.text;
@@ -358,7 +401,7 @@ export class BoardGenerateService {
     const round = randomUUID();
     const rows = await this.assets.acceptAssets(this.imageProvenances({
       slug, doc, node, prompt: prompt!, revision, model, plan, round,
-      extra: input.originRunId ? { originRunId: input.originRunId } : undefined,
+      extra: this.callExtra(input),
     }).map((provenance) => ({
       projectId,
       kind: "image" as const,
@@ -419,7 +462,7 @@ export class BoardGenerateService {
 
     const needsPrefer = !input.preview && planned.some((p) => p.category === "prefer") && !input.answers?.prefer;
     if (input.preview || needsPrefer) {
-      const estimates = await this.estimates(planned.map((p) => p.cost));
+      const summary = await this.summarize(user.id, planned.map((p) => p.cost), input.poolTypeId);
       return {
         status: "summary",
         items: planned.map((p, i) => ({
@@ -427,9 +470,9 @@ export class BoardGenerateService {
           ...(p.message ? { message: p.message } : {}),
           ...(p.creates ? { creates: true } : {}),
           amount: p.cost?.amount ?? 0,
-          estimateMilli: estimates[i] ?? null,
+          ...summary.items[i]!,
         })),
-        remainingMilli: await this.remainingToday(user.id),
+        pools: summary.pools, totalMpt: summary.totalMpt, totalListMpt: summary.totalListMpt, shortMpt: summary.shortMpt, options: summary.options,
       };
     }
 
@@ -466,7 +509,7 @@ export class BoardGenerateService {
           for (const provenance of p.job!.provenances) {
             const [asset] = await tx.insert(cAssets).values({
               projectId, kind: input.kind === "video" ? "video" : "image", status: "pending", createdBy: user.id,
-              provenance: { ...provenance, revision },
+              provenance: { ...provenance, revision, ...(input.poolTypeId ? { poolTypeId: input.poolTypeId } : {}) },
             }).returning();
             if (!asset) throw new Error("资产受理失败");
             for (const run of await ensureGenerationExecutions(tx, asset)) await reserveGeneration(tx, run, asset.kind as GenerationKind);
@@ -478,7 +521,7 @@ export class BoardGenerateService {
         return { status: "accepted" as const, replayed: false, beats: jobs.length, assetIds, skipped, notices };
       });
     } catch (error) {
-      if (error instanceof BudgetError) throw new HttpException(`整批未受理:${error.message}`, error.status);
+      if (error instanceof BudgetError) throw budgetHttpError(error, "整批未受理:");
       if (error instanceof HttpException) throw error;
       log.error("批量生成受理回滚", { error: error instanceof Error ? error.message : String(error) });
       throw new ServiceUnavailableException("生成服务暂时不可用,整批未受理,请稍后重试");
@@ -520,10 +563,10 @@ export class BoardGenerateService {
     if (!node || node.kind !== "imageAi") return { category: "blocked", message: "首帧口上的节点不在了" };
     const creates = port.kind === "none";
     const notices: string[] = [];
-    const model = await this.cachedImageModel(ctx, node.modelId, notices);
+    const model = await this.cachedImageModel(ctx, node.modelKey, notices);
     if ("blocked" in model) return { category: "blocked", message: model.blocked, creates };
     const count = roundSizeOf(node);
-    const cost: BatchCost = { kind: "image", skill: "shot.beat.frame", modelId: node.modelId && model.id === node.modelId ? model.id : undefined, amount: count, count };
+    const cost: BatchCost = { kind: "image", skill: "shot.beat.frame", modelKey: model.named ? model.key : undefined, amount: count, count };
     const prompt = nodeImagePromptOf(work, node, { stylePrompt: ctx.stylePrompt, entities: ctx.codex })?.text;
     const plan = planNodeImage({
       doc: work, nodeId, caps: { subjectRefs: model.subjectRefs }, modelLabel: model.label, prompt,
@@ -551,11 +594,11 @@ export class BoardGenerateService {
     const beat = doc.beats.find((b) => b.id === beatId)!;
     const entry = beatBoardOf(doc, beatId);
     const notices: string[] = [];
-    const model = await this.cachedVideoModel(ctx, entry?.gen?.modelId, notices);
+    const model = await this.cachedVideoModel(ctx, entry?.gen?.modelKey, notices);
     if ("blocked" in model) return { category: "blocked", message: model.blocked };
     const resolution = this.resolutionOf(entry?.gen?.resolution, ctx.genDefaults.resolution, model, notices);
     const seconds = snapVideoDuration(beat.durationMs / 1000, model.caps);
-    const cost: BatchCost = { kind: "video", skill: "video.beat", modelId: model.id, amount: seconds, durationSec: seconds, resolution };
+    const cost: BatchCost = { kind: "video", skill: "video.beat", modelKey: model.named ? model.key : undefined, amount: seconds, durationSec: seconds, resolution };
     const prompt = beatVideoPromptOf(beat, { stylePrompt: ctx.stylePrompt, entities: ctx.codex }).text;
     const run = (d: ShotDoc, a?: GenAnswers) => planBeatVideo({
       doc: d, beatId, caps: model.caps, modelLabel: model.label, prompt, answers: a, src: { codex: ctx.codex, assetOk: ctx.assetOk },
@@ -624,33 +667,68 @@ export class BoardGenerateService {
     return hit.model;
   }
 
-  /** 按受理时的价格估每一拍(毫元);模型没配价格或停用时为 null */
-  private async estimates(costs: Array<BatchCost | undefined>): Promise<Array<number | null>> {
-    if (!costs.some(Boolean)) return costs.map(() => null);
+  /**
+   * 批量确认的点数汇总(ADR-085):按受理时的售价估每一拍,再照受理的规则逐次挑额度池(手动发起的挑池顺序;一笔不拆,
+   * 一个池子不够了后面的换下一个;指定了额度池就只用它)。一拍出几张图就是几次调用,各挑各的。
+   * 返回每拍的标价和折后点数、预计扣哪种额度池,按额度池分组的合计,放不下的还差多少点,以及能选的额度池。
+   */
+  private async summarize(userId: string, costs: Array<BatchCost | undefined>, poolTypeId?: string) {
     return db.transaction(async (tx) => {
       const contexts = new Map<string, GenerationContext | null>();
-      const out: Array<number | null> = [];
+      const pending = new Map<string, number>();
+      const groups = new Map<string, { id: string; name: string; beats: number; amount: number; listMpt: number; chargeMpt: number; balanceMpt: number; discountPermille: number }>();
+      const options = new Map<string, { id: string; name: string; balanceMpt: number; discountPermille: number }>();
+      const seenPools = new Set<string>();
+      const items: Array<{ estimateListMpt: number | null; estimateMpt: number | null; pool: { id: string; name: string } | null }> = [];
+      let shortMpt = 0, totalMpt = 0, totalListMpt = 0;
+      const offer = (o: PoolOption) => {
+        const g = options.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, balanceMpt: 0, discountPermille: o.pool.discountPermille };
+        if (!seenPools.has(`opt:${o.pool.id}`)) { seenPools.add(`opt:${o.pool.id}`); g.balanceMpt += Math.max(0, o.balanceMpt); }
+        options.set(o.pool.poolTypeId, g);
+      };
       for (const c of costs) {
-        if (!c) { out.push(null); continue; }
-        const key = `${c.kind}:${c.skill}:${c.modelId ?? ""}`;
+        if (!c) { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
+        const key = `${c.kind}:${c.skill}:${c.modelKey ?? ""}`;
         if (!contexts.has(key)) {
-          try { contexts.set(key, (await resolveGenerationContext(tx, c.skill, c.kind, c.modelId)).context); } catch { contexts.set(key, null); }
+          try { contexts.set(key, (await resolveGenerationContext(tx, c.skill, c.kind, c.modelKey)).context); } catch { contexts.set(key, null); }
         }
         const context = contexts.get(key);
+        let listMpt: number;
         try {
-          out.push(!context ? null : c.kind === "image" ? quoteCost(context, "image") * c.count
-            : quoteCost(context, "video", { inputBytes: 0, video: { durationSec: c.durationSec, ...(c.resolution ? { resolution: c.resolution } : {}) } }));
-        } catch { out.push(null); }
+          if (!context) throw new Error("没有可用模型");
+          listMpt = c.kind === "image" ? quote(context, "image").listMpt
+            : quote(context, "video", { inputBytes: 0, video: { durationSec: c.durationSec, ...(c.resolution ? { resolution: c.resolution } : {}) } }).listMpt;
+        } catch { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
+        const calls = c.kind === "image" ? c.count : 1;
+        const modelDiscountPermille = context!.discountPermille ?? 1000;
+        let charge = 0, first: { id: string; name: string } | null = null;
+        const counted = new Set<string>();
+        for (let i = 0; i < calls; i++) {
+          const pick = await pickPool(tx, { userId, initiator: "manual", skill: c.skill, modelKey: context!.modelKey, listMpt, modelDiscountPermille,
+            poolTypeId, pending });
+          for (const o of pick.eligible) offer(o);
+          if (!pick.picked) {
+            const need = discounted(listMpt, modelDiscountPermille, pick.eligible[0]?.pool.discountPermille ?? 1000, pick.planDiscountPermille);
+            charge += need; shortMpt += need;
+            continue;
+          }
+          const o = pick.picked.option;
+          pending.set(o.pool.id, (pending.get(o.pool.id) ?? 0) + pick.picked.chargeMpt);
+          charge += pick.picked.chargeMpt;
+          first ??= { id: o.pool.poolTypeId, name: o.type.name };
+          const g = groups.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, beats: 0, amount: 0, listMpt: 0, chargeMpt: 0, balanceMpt: 0,
+            discountPermille: o.pool.discountPermille };
+          if (!seenPools.has(o.pool.id)) { seenPools.add(o.pool.id); g.balanceMpt += o.balanceMpt; }
+          if (!counted.has(o.pool.poolTypeId)) { counted.add(o.pool.poolTypeId); g.beats += 1; }
+          g.amount += c.kind === "image" ? 1 : c.amount;
+          g.listMpt += listMpt; g.chargeMpt += pick.picked.chargeMpt;
+          groups.set(o.pool.poolTypeId, g);
+        }
+        items.push({ estimateListMpt: listMpt * calls, estimateMpt: charge, pool: first });
+        totalMpt += charge; totalListMpt += listMpt * calls;
       }
-      return out;
+      return { items, pools: [...groups.values()], totalMpt, totalListMpt, shortMpt, options: [...options.values()] };
     });
-  }
-
-  /** 今日剩余额度:各条日限额里最小的可用额;没有日限额时为 null */
-  private async remainingToday(userId: string): Promise<number | null> {
-    const snap = await this.quota.snapshot(userId);
-    const daily = snap.items.filter((w) => w.period === "daily" && w.availableMilli !== null).map((w) => w.availableMilli!);
-    return daily.length > 0 ? Math.min(...daily) : null;
   }
 
   /** 这一镜各个 AI 图片节点出过的各轮候选(新→旧,一轮里按候选编号) */

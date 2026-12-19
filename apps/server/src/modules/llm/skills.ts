@@ -1,7 +1,7 @@
 /**
- * Skill registry(ADR-020):每个 skill = 代码默认配置(消息模板/输出格式/参数)+ 变量计算逻辑。
- * 代码是默认值单源(进 git);admin /admin/llm/skills 可按字段覆盖(ADR-032 结构化:
- * system 三段/json 字段描述/正反例/参数,c_llm_skills,NULL=用默认)。
+ * 文本技能的提示词默认值(ADR-020):每个 skill = 代码默认配置(消息模板/输出格式/参数)+ 变量计算逻辑。
+ * 代码是默认值单源(进 git);后台技能页可按字段覆盖(ADR-032 结构化:system 三段/json 字段描述/正反例/参数,
+ * 存在 c_ai_skill_settings,NULL=用默认,ADR-083)。技能清单(名字、类别、模态)在 @actiwave/db/skills。
  * 分工:模板「能引用什么变量」「有哪些 skill」是代码活;文案怎么写、输出格式选什么 admin 可改。
  */
 import type { ChatMessage, Effort, ImageSource } from "@actiwave/llm";
@@ -39,9 +39,8 @@ export interface SkillDef {
   variables(input: Record<string, unknown>): Record<string, string>;
 }
 
-/** admin 覆盖层(来自 c_llm_skills,字段 null=用默认);systemPrompt 为拆分前的 legacy 整段 */
+/** 后台覆盖层(c_ai_skill_settings 的提示词列,字段 null=用默认) */
 export interface SkillOverride {
-  systemPrompt: string | null;
   systemBackground: string | null;
   systemOutput: string | null;
   systemForbidden: string | null;
@@ -50,8 +49,6 @@ export interface SkillOverride {
   exampleNeg: string | null;
   userTemplate: string | null;
   format: string | null;
-  maxTokens: number | null;
-  temperature: number | null;
 }
 
 /** {{var}} 渲染;未知占位原样保留(便于暴露模板笔误) */
@@ -69,17 +66,6 @@ export function tidyPrompt(s: string): string {
     .trim();
 }
 
-/** legacy 判定:拆分前的整段 system 覆盖仍在生效(三段/字段描述全空且老列非空) */
-export function legacySystemOverride(override: Partial<SkillOverride> | null): boolean {
-  if (!override?.systemPrompt) return false;
-  const structured =
-    override.systemBackground ??
-    override.systemOutput ??
-    override.systemForbidden ??
-    (override.jsonFieldDescs && Object.keys(override.jsonFieldDescs).length > 0 ? override.jsonFieldDescs : null);
-  return structured == null;
-}
-
 /** 组装消息:覆盖层字段级 coalesce 代码默认;system 三段+json 约束+正反例拼装(拼装规则单源 @actiwave/api) */
 export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | null, input: Record<string, unknown>): ChatMessage[] {
   const format = ((override?.format as "text" | "json" | null) ?? def.format) === "json" ? "json" : "text";
@@ -92,14 +78,6 @@ export function buildMessages(def: SkillDef, override: Partial<SkillOverride> | 
     exampleNeg: override?.exampleNeg ?? def.exampleNeg ?? "",
     format,
   };
-  // legacy 兜底(ADR-032 拆分迁移期):老整段覆盖替代背景+产物,admin 在新编辑器保存一次即迁移为分段
-  if (legacySystemOverride(override)) {
-    parts.background = override!.systemPrompt!;
-    parts.output = "";
-    parts.jsonFields = [];
-    parts.examplePos = "";
-    parts.exampleNeg = "";
-  }
   const user = renderTemplate(override?.userTemplate ?? def.userTemplate, def.variables(input));
   const images = def.images?.(input) ?? [];
   return [
@@ -844,42 +822,3 @@ export const IMAGESET_SKILL_OF_TYPE: Record<"character" | "scene" | "item" | "cu
   item: "codex.entity.item.imageset.generate",
   custom: "codex.entity.item.imageset.generate",
 };
-
-/** [legacy] 拆分前(ADR-032 之前)物化/默认过的整段 system_prompt 集合,仅迁移比对用,勿改:
- *  onModuleInit 把等于这些值的行清 NULL(回落新三段代码默认),真改过的保留走 legacy 兜底。
- *  除拆分前的 videoprompt 整段与空串外,还含 profile.expand 拆三键时物化的三个旧默认整段(语义=新三段拼装)。 */
-export const LEGACY_FLAT_SYSTEM_PROMPTS: readonly string[] = [
-  "",
-  "你是互动影游的编剧助手。帮作者扩写人物卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,聚焦人物本身的性格与外观要点,不写剧情,不使用 markdown。",
-  "你是互动影游的编剧助手。帮作者扩写场景卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,只写环境与氛围(空间、光线、天气、时代与生活痕迹),不要出现人物或人物动作——人物属于角色卡,且本场景的定场图生成要求画面无人物,不写剧情,不使用 markdown。",
-  "你是互动影游的编剧助手。帮作者扩写物品卡的简介:贴合作品的世界观与画风,保持中文,80~150 字,聚焦物品本体(形态、材质、用途与来历暗示),不要展开人物,不写剧情,不使用 markdown。",
-  [
-    "你是互动影游的视频生成 prompt 工程师。把结构化分镜信息改写为两个 prompt,只输出 JSON 对象:{\"shotPrompt\": string, \"motionPrompt\": string},不要 markdown 围栏。",
-    "",
-    "【shotPrompt=分镜提示词】一段连贯的中文画面定格描述:出场主体的外形/服装/状态、场景与关键道具、构图与视角、氛围光影;结尾附「[视觉风格:…]」一段带出画风;不用列表,不分段标签。",
-    "",
-    "【motionPrompt=视频运动提示词】结构化时间轴文档,依次包含以下小节:",
-    "出场角色:每个角色的外形要点(来自实体摘要;禁止编造摘要之外的外形数值或设定)。",
-    "背景场景:场景与关键道具的空间关系。",
-    "参考图使用规则(固定样板,逐字保留):",
-    "角色参考图:只参考此图中的角色形象;不参考角度、构图、姿势、表情;若此参考图是角色多视图,则必须确保角色不能重复出现(除非明确要求角色分身)。",
-    "场景参考图:只参考此图中的场景位置、大小、形状、结构关系;不参考角度、构图、多角色站位;氛围、色调、光影、元素风格等根据剧情内容来酌情参考。",
-    "道具参考图:只参考此图中的道具大小、形状、结构;不参考角度、构图、位置;具有正反面或多角度差异的道具需符合正反面逻辑。",
-    "前一拍:上一拍画面摘要(保持动作、站位、光线的连续性;首拍则概述本镜开场状态)。",
-    "分段描述:按总时长拆 1~3 个时间段(如「0-2 秒:」),每段含:画面 / 禁止(面部畸变、无关人物、色调漂移、物理不合理等) / 约束(必须保持的连贯性,肯定式) / 站位与朝向 / 运镜 / 音效。",
-    "输出约束:编号列出跨段一致性要求(角色面部发型服装连贯、道具物理尺寸一致、光线方向随时间合理推进、运镜速度符合情绪等)。",
-    "结尾附「[视觉风格:…]」。",
-    "",
-    "措辞纪律:以肯定式描述为主(「禁止」小节除外);不添加分镜信息之外的新事实;实体摘要里没有的外形细节不要臆造;对白原样保留不改写。",
-  ].join("\n"),
-];
-
-/** [legacy] userTemplate 的历史代码默认(imageset 第一轮措辞修正所替换),仅迁移比对用,勿改:
- *  物化时代落库的行会盖住代码新默认,onModuleInit 把等于当前/历史默认的 user_template 清 NULL。 */
-export const LEGACY_FLAT_USER_TEMPLATES: readonly string[] = [
-  // 2026-11-25 前的人物图组默认(「立绘」措辞诱发设定稿,P-90)
-  "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。背景必须是纯白色,不得出现任何街景、室内、自然环境、天气或环境光影;画面中只有这一个人物(随身配饰与持物可保留)。{{stylePrompt}} 仅约束人物造型与画风的色调质感,不得据此渲染任何背景环境。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
-  "游戏角色立绘素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,只画人物本身。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
-  "游戏场景概念图:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯画面,无人物。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
-  "游戏美术素材:{{name}}。{{visualPrompt}} {{profile}}。{{compositionHint}}。{{stylePrompt}},纯白色背景,轻微投影。画面中绝对不能出现任何文字、字母、数字、水印、签名、边框。",
-];

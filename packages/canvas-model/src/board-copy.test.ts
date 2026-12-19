@@ -15,7 +15,7 @@ const board: ShotBoard = {
     { id: "vid", kind: "video", asset: { assetId: "ok-v" }, at: { x: 3, y: 4 } },
   ],
   beats: [
-    { beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }, { node: "up2" }], gen: { modelId: "m1" } },
+    { beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }, { node: "up2" }], gen: { modelKey: "m1" } },
     { beatId: "b2", first: { node: "up2" }, last: { node: "ai2" }, prefer: "refs" },
     { beatId: "b3", first: { node: "ai2" } },
   ],
@@ -29,7 +29,7 @@ describe("画布板被带走的那一份", () => {
     expect(wired.nodes.find((n) => n.id === "ai2")).toEqual({ id: "ai2", kind: "imageAi", owner: { beatId: "b2", when: "start" } });
     expect(wired.nodes.find((n) => n.id === "ai1")).toMatchObject({ picked: { assetId: "ok-1" }, refs: [{ node: "up1" }] });
     expect(wired.beats).toEqual([
-      { beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }], gen: { modelId: "m1" } },
+      { beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }], gen: { modelKey: "m1" } },
       // 首帧那张图不能用:首帧去掉,尾帧跟着去掉,留下偏好
       { beatId: "b2", prefer: "refs" },
       { beatId: "b3", first: { node: "ai2" } },
@@ -47,7 +47,7 @@ describe("画布板被带走的那一份", () => {
     const copy = boardForCopy(wiredBoardOf(board, usable));
     expect(copy.beats[0]).toEqual({ beatId: "b1", first: { node: "ai1" }, refs: [{ entity: "aqing" }] });
     expect(JSON.stringify(copy)).not.toContain("sourceHash");
-    expect(boardForCopy({ nodes: [], beats: [{ beatId: "b1", gen: { modelId: "m" } }] }).beats).toEqual([]);
+    expect(boardForCopy({ nodes: [], beats: [{ beatId: "b1", gen: { modelKey: "m" } }] }).beats).toEqual([]);
     expect(withoutSourceHash({ a: [{ sourceHash: hash, text: "x" }] })).toEqual({ a: [{ text: "x" }] });
   });
 

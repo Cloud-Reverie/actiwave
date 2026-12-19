@@ -28,13 +28,15 @@ beforeAll(async () => {
   await truncateUsers();
   app = await createTestApp();
   pg = postgres(process.env.DATABASE_URL!, { max: 1 });
-  const providerId = randomUUID(), modelId = randomUUID();
-  await pg`insert into c_llm_providers (id,name,type,base_url,api_key_enc) values (${providerId},'w3-video-seed','mock','https://mock.local',${encryptSecret('mock', process.env.APP_SECRET!)}) on conflict(name) do nothing`;
-  const [provider] = await pg`select id from c_llm_providers where name='w3-video-seed'`;
-  await pg`update c_llm_providers set enabled=true where id=${provider!.id}`;
-  await pg`insert into c_llm_models (id,provider_id,model,modality,price_per_call_milli) values (${modelId},${provider!.id},'seed-video','video',0) on conflict(provider_id,model) do nothing`;
-  const [model] = await pg`select id from c_llm_models where provider_id=${provider!.id} and model='seed-video'`;
-  await pg`insert into c_llm_routes(skill,model_id) values ('video.beat',${model!.id}) on conflict(skill) do update set model_id=excluded.model_id`;
+  // 渠道 + 每秒 0 元的视频模型(ADR-082)
+  await pg`insert into c_ai_channels (id,name,protocol,base_url,api_key_enc) values (${randomUUID()},'w3-video-seed','mock','https://mock.local',${encryptSecret('mock', process.env.APP_SECRET!)}) on conflict(name) do nothing`;
+  const [channel] = await pg`select id from c_ai_channels where name='w3-video-seed'`;
+  await pg`update c_ai_channels set enabled=true where id=${channel!.id}`;
+  await pg`insert into c_ai_models (key,name,modality,channel_id,upstream,cost,cost_version) values ('w3-seed-video','seed-video','video',${channel!.id},'seed-video',${pg.json([{ unit: 'second', price: 0 }])},'v0') on conflict(key) do nothing`;
+  // 技能「生成视频」只用这个模型(ADR-083)
+  await pg`insert into c_ai_skill_settings(skill,default_model) values ('video.beat','w3-seed-video') on conflict(skill) do update set default_model=excluded.default_model`;
+  await pg`delete from c_ai_skill_models where skill='video.beat'`;
+  await pg`insert into c_ai_skill_models(skill,model_key,position) values ('video.beat','w3-seed-video',0)`;
 
 });
 
@@ -179,7 +181,7 @@ describe("视频生成 e2e(ADR-027)", () => {
 
   it("受理后渠道禁用:在调用前失败并释放预占", async () => {
     videoAssetId = await generateVideo();
-    await pg`update c_llm_providers set enabled=false where name='w3-video-seed'`;
+    await pg`update c_ai_channels set enabled=false where name='w3-video-seed'`;
 
     // server 存储落 local-disk(dev 共享目录),worker 用同款根推导 FakeStorage 不行——用真实 storage 目录。
     // 但 e2e 里 server 上传走 storage infra(local-disk),processVideoJob 的 storage 必须读得到首帧:
@@ -191,13 +193,13 @@ describe("视频生成 e2e(ADR-027)", () => {
     await processVideoJob(videoAssetId, { db, queue, appSecret, storage, pollDelaySec: 1 });
     const rows = await pg`select status, meta from c_assets where id = ${videoAssetId}`;
     expect(rows[0]!.status).toBe("failed");
-    expect((rows[0]!.meta as { error?: string })?.error).toMatch(/渠道已禁用/);
+    expect((rows[0]!.meta as { error?: string })?.error).toMatch(/渠道已停用/);
     await db.$client.end({ timeout: 2 });
   });
 
   it("worker:渠道恢复启用后重试(type=mock)→ submit→poll→ready 转存;不重复提交", async () => {
-    // 受理时就定下了模型(溯源 modelId,ADR-078);渠道恢复启用后,重试沿用这个模型
-    await pg`update c_llm_providers set enabled=true where name='w3-video-seed'`;
+    // 受理时就定下了模型(溯源 modelKey,ADR-078/082);渠道恢复启用后,重试沿用这个模型
+    await pg`update c_ai_channels set enabled=true where name='w3-video-seed'`;
 
     // 重试刚才 failed 的任务(未建渠道任务 → 置回 pending 重走 submit)
     const retry = await app.inject({

@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { Shot, type ShotBoard } from '@actiwave/dsl';
-import { testAdminUrl } from './database-safety';
-import { JOURNAL, MIGRATIONS, PRE_LAUNCH_IDX, migrateUpTo, seedPreLaunch } from './pre-launch-db';
+import { structureOf, withDatabase } from './migration-db';
+import { JOURNAL, MIGRATIONS, PRE_LAUNCH_IDX, seedPreLaunch } from './pre-launch-db';
 import {
   ContentMigrationError,
   checkMigrationJournal,
@@ -18,36 +16,6 @@ import {
   runContentMigrations,
 } from '../src/content-migration';
 import { shotsContentColumn, verifyStoryboardRework } from '../src/content-migration/storyboard-rework';
-
-/** 建一个随机测试库,按迁移日志迁到 uptoIdx(不传 = 全部);fn 结束后删库 */
-async function withDatabase(uptoIdx: number | undefined, fn: (pg: postgres.Sql, url: string) => Promise<void>): Promise<void> {
-  const adminUrl = testAdminUrl(process.env.TEST_DATABASE_ADMIN_URL);
-  const admin = postgres(adminUrl.toString(), { max: 1 });
-  const name = `actiwave_test_${randomUUID().replaceAll('-', '')}`;
-  let pg: postgres.Sql | undefined;
-  let created = false;
-  try {
-    await admin`CREATE DATABASE ${admin(name)}`;
-    created = true;
-    const target = new URL(adminUrl);
-    target.pathname = `/${name}`;
-    pg = postgres(target.toString(), { max: 1, onnotice: () => {} });
-    if (uptoIdx !== undefined) await migrateUpTo(pg, uptoIdx);
-    await fn(pg, target.toString());
-  } finally {
-    await pg?.end();
-    if (created) await admin`DROP DATABASE ${admin(name)} WITH (FORCE)`;
-    await admin.end();
-  }
-}
-
-/** 公共 schema 的结构指纹:列、约束、索引 */
-async function structureOf(pg: postgres.Sql) {
-  const columns = await pg`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' order by table_name, column_name`;
-  const constraints = await pg`select conrelid::regclass::text as rel, conname, pg_get_constraintdef(oid) as def from pg_constraint where connamespace = 'public'::regnamespace order by rel, conname`;
-  const indexes = await pg`select tablename, indexname, indexdef from pg_indexes where schemaname = 'public' order by tablename, indexname`;
-  return { columns, constraints, indexes };
-}
 
 const runScript = (url: string, args: string[], script = 'migrate.mjs') =>
   spawnSync(process.execPath, [join(import.meta.dirname, '../scripts', script), ...args], {
@@ -63,21 +31,21 @@ describe('首批内容迁移(ADR-079)', () => {
       await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS });
       // 有数据的库:0044 什么都不做,旧服务照常读写 doc
       expect(await shotsContentColumn(pg)).toBe('doc');
-      expect(await contentGate(pg)).toEqual({ state: 'pending', ids: ['2026-12-storyboard-rework'] });
+      expect(await contentGate(pg)).toEqual({ state: 'pending', ids: ['2026-12-storyboard-rework', '2026-12-billing-layers'] });
       expect(await checkMigrationJournal(pg, JOURNAL)).toMatchObject({ ok: true, missing: [] });
 
       const lines: string[] = [];
       const dry = await dryRunContentMigrations(pg, (l) => lines.push(l));
-      expect(dry).toEqual({ ok: true, ids: ['2026-12-storyboard-rework'], failures: [] });
+      expect(dry).toEqual({ ok: true, ids: ['2026-12-storyboard-rework', '2026-12-billing-layers'], failures: [] });
       expect(lines.join('\n')).toContain('旧版分镜转成分镜表行');
       expect(lines.join('\n')).toContain('发布包:删掉拍上的视频提示词:1');
       expect(lines.join('\n')).toContain('skill 自定义:出图那段自定义搬到 shot.beat.imageprompt:1');
       expect(await pg`select slug, doc::text as doc, revision from c_shots order by slug`).toEqual(before);
       expect(await pg`select id from content_migrations`).toHaveLength(0);
 
-      expect(await runContentMigrations(pg, { open: false })).toEqual({ ran: ['2026-12-storyboard-rework'] });
+      expect(await runContentMigrations(pg, { open: false })).toEqual({ ran: ['2026-12-storyboard-rework', '2026-12-billing-layers'] });
       expect(await shotsContentColumn(pg)).toBe('content');
-      expect(await contentGate(pg)).toEqual({ state: 'sealed', ids: ['2026-12-storyboard-rework'] });
+      expect(await contentGate(pg)).toEqual({ state: 'sealed', ids: ['2026-12-billing-layers', '2026-12-storyboard-rework'] });
       expect(await verifyStoryboardRework(pg)).toEqual([]);
       const shots = (await pg<{ slug: string; content: string; revision: number }[]>`select slug, content::text as content, revision from c_shots where project_id = ${project} order by slug`)
         .map((r) => ({ ...r, content: JSON.parse(r.content) as unknown }));
@@ -92,9 +60,9 @@ describe('首批内容迁移(ADR-079)', () => {
       const framesShot = Shot.parse(shots[0]!.content);
       expect(framesShot.beats.map((b) => b.videoprompt && [b.videoprompt.src, b.videoprompt.text])).toEqual([['ai', '推'], undefined, ['mine', '推'], undefined]);
       expect('sourceHash' in framesShot.beats[0]!.videoprompt!).toBe(false);
-      // 后台对旧 skill 的自定义:出图那段搬到新 skill,视频那段成为产物描述
+      // 后台对旧 skill 的自定义:出图那段搬到新 skill,视频那段成为产物描述(计费改造第二期再搬进技能设置)
       const skills = new Map((await pg<{ skill: string; system_output: string | null; format: string | null; json_field_descs: string | null }[]>`
-        select skill, system_output, format, json_field_descs::text as json_field_descs from c_llm_skills where skill like 'shot.beat.%prompt'`).map((r) => [r.skill, r]));
+        select skill, system_output, format, json_field_descs::text as json_field_descs from c_ai_skill_settings where skill like 'shot.beat.%prompt'`).map((r) => [r.skill, r]));
       expect(skills.get('shot.beat.videoprompt')).toMatchObject({ system_output: '我的视频要求', format: null, json_field_descs: null });
       expect(skills.get('shot.beat.imageprompt')).toMatchObject({ system_output: '我的出图要求' });
       // 旧首帧搬到画布板:AI 首帧接首帧口并挑中后来选的那张,上传的首帧成文件图片节点,只有提示词的拍建还没出图的节点
@@ -135,7 +103,7 @@ describe('首批内容迁移(ADR-079)', () => {
       });
       expect(snapBoards.get('s_noids')!.beats).toHaveLength(1);
 
-      expect(await openContentMigrations(pg)).toEqual(['2026-12-storyboard-rework']);
+      expect((await openContentMigrations(pg)).sort()).toEqual(['2026-12-billing-layers', '2026-12-storyboard-rework']);
       expect(await contentGate(pg)).toEqual({ state: 'open' });
       expect(await runContentMigrations(pg, { open: true })).toEqual({ ran: [] });
       // 开放之后再跑 SQL 迁移(之后的平常 Deploy):什么都不变
