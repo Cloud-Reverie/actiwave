@@ -430,7 +430,7 @@ export class ProjectsService {
     };
   }
 
-  async codexList(user: AuthUser, id: string): Promise<{ entities: CodexEntityInfo[] }> {
+  async codexList(user: Pick<AuthUser, "id">, id: string): Promise<{ entities: CodexEntityInfo[] }> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     const rows = await this.repo.listCodex(id);
@@ -1552,7 +1552,7 @@ export class ProjectsService {
   }
 
   /** 草稿试玩数据(作者;实时读库) */
-  async playdata(user: AuthUser, id: string): Promise<PlayBundle> {
+  async playdata(user: Pick<AuthUser, "id">, id: string): Promise<PlayBundle> {
     const row = await this.repo.findOwned(id, user.id);
     if (!row) throw new NotFoundException("作品不存在(或不属于你)");
     return this.assemblePlayBundle(id);

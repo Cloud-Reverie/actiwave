@@ -8,5 +8,6 @@ import { DraftsService } from "./drafts.service";
   imports: [LlmModule, ProjectsModule],
   controllers: [DraftsController],
   providers: [DraftsService],
+  exports: [DraftsService], // 小秘书的 skill_draft 复用起草(ADR-088)
 })
 export class DraftsModule {}

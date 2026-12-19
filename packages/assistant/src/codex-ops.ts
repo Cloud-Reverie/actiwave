@@ -1,7 +1,8 @@
 /**
  * 设定条目(人物、场景、道具)的操作(ADR-087):设定在画布上只有引用形态,本体在「人物与场景」页编辑,
  * 所以它的操作留在小秘书自己的包里,写法和分镜的操作一样:带旧值,能重放、能求逆。
- * - set:改一个条目的名称、简介、外观描述或一项结构化设定(text.身份 这类,键取 ENTITY_FACT_FIELDS);
+ * - set:改一个条目的名称、简介、外观描述、一项结构化设定(text.身份 这类,键取 ENTITY_FACT_FIELDS)
+ *   或一项图鉴资料(player.title / intro / bio,第二期起,只经 skill_draft 起草);
  * - create:新建一个条目(id 由处理函数生成);remove 只作为 create 的逆操作出现(撤销新建),第一期不提供删除条目的工具。
  * 全部纯函数,不改入参。
  */
@@ -40,6 +41,10 @@ export function codexFields(type: CodexType): CodexFieldSpec[] {
     { field: "profile", label: "简介", max: 20_000, optional: false },
     { field: "visual.prompt", label: "外观描述", max: 2000, optional: false },
     ...ENTITY_FACT_FIELDS[type].map((f) => ({ field: `text.${f.key}`, label: f.label, max: f.max, optional: true })),
+    // 图鉴资料(玩家看到的,ADR-063 C4):小秘书只经 skill_draft 起草后暂存(ADR-088)
+    { field: "player.title", label: type === "character" ? "图鉴头衔" : "图鉴类别", max: 20, optional: true },
+    { field: "player.intro", label: "图鉴一句介绍", max: 40, optional: true },
+    { field: "player.bio", label: "图鉴小传", max: 600, optional: true },
   ];
 }
 
@@ -67,8 +72,8 @@ function writeCodexField(card: Obj, field: string, value: unknown): void {
   const parent = { ...((card[head] && typeof card[head] === "object" ? card[head] : {}) as Obj) };
   if (value === undefined) delete parent[sub];
   else parent[sub] = value;
-  // 结构化设定全空时整个 text 去掉(和设定页保存时一样);visual 一直在
-  if (head === "text" && Object.keys(parent).length === 0) delete card[head];
+  // 结构化设定、图鉴资料全空时整个去掉(和设定页保存时一样);visual 一直在
+  if ((head === "text" || head === "player") && Object.keys(parent).length === 0) delete card[head];
   else card[head] = parent;
 }
 

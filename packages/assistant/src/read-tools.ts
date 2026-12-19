@@ -78,7 +78,7 @@ export function workOverview(_input: z.infer<typeof WorkOverviewInput>, { projec
       endings: endingsOf(l.graph).map((id) => ({ shot: id, title: names.shot(id) })),
     })),
     ...(project.selection ? { selection: project.selection.candidates.map((c) => ({ character: names.entity(c.character), storyline: c.storyline })) } : {}),
-    chapters: (project.chapters ?? []).map((c) => ({ id: c.id, title: c.title, shots: project.shots.filter((s) => s.chapter === c.id).length })),
+    chapters: (project.chapters ?? []).map((c) => ({ id: c.id, title: c.title, shots: project.shots.filter((s) => s.chapter === c.id).length, ...(c.recap ? { recap: true } : {}) })),
     counts: { shots: project.shots.length, beats: project.shots.reduce((n, s) => n + s.beats.length, 0), lines },
     characters: byType("character"),
     scenes: byType("scene"),
@@ -338,7 +338,7 @@ export const codexGetSpec: ToolSpec<z.infer<typeof CodexGetInput>> = {
   label: "看设定",
   tier: "read",
   description:
-    "读人物、场景、道具等设定条目的详情:类型、人设与口吻(profile)、文本设定、别称、关联条目、配音音色、属于它的变量,以及它在哪些分镜里说话。" +
+    "读人物、场景、道具等设定条目的详情:类型、人设与口吻(profile)、文本设定、图鉴资料(头衔或类别 title、一句介绍 intro、小传 bio)、别称、关联条目、配音音色、属于它的变量,以及它在哪些分镜里说话。" +
     "要按人物口吻改台词、或核对设定时先读它。",
   input: CodexGetInput,
 };
@@ -364,6 +364,8 @@ export function codexGet(input: z.infer<typeof CodexGetInput>, { project }: Work
       ...(c.text && Object.keys(c.text).length ? { text: c.text } : {}),
       ...(c.player?.aliases?.length ? { aliases: c.player.aliases } : {}),
       ...(c.player?.title ? { title: c.player.title } : {}),
+      ...(c.player?.intro ? { intro: c.player.intro } : {}),
+      ...(c.player?.bio ? { bio: clip(c.player.bio, 600) } : {}),
       ...(c.player?.related?.length ? { related: c.player.related.map((id) => names.entity(id)) } : {}),
       ...(c.audio?.voice ? { voice: c.audio.voice } : {}),
       visualPrompt: clip(c.visual.prompt, 400),

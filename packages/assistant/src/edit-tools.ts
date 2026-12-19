@@ -450,7 +450,7 @@ function randomEntityId(): string {
   return `ent_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-function codexSet(card: EntityCard, field: string, value: string | undefined): CodexOp | undefined {
+export function codexSet(card: EntityCard, field: string, value: string | undefined): CodexOp | undefined {
   const old = readCodexField(card, field);
   if (old === value) return undefined;
   const op: CodexOp = { op: "set", entity: card.id, field };

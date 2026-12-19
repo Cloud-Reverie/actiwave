@@ -9,16 +9,18 @@
  *   每次暂存都把整批改动写回库里那一批待应用的改动,并推一条 changeset 事件(卡片实时更新);读类工具读到的是工作副本。
  * - ask_user 让这一轮停下来等用户回答(结束原因 ask_user);需确认的工具(l10n_translate)出一张确认卡,这一轮同样到此结束(结束原因 confirm)。
  * - 动作轮(ADR-088):用户确认了一张卡,这一轮不调模型,按卡执行(补翻),每批推一条 action 事件,花费记在生成那一项。
+ * - skill_draft(ADR-088)调起草技能,稿子和写类工具一样暂存;起草的费用记在这一轮名下的生成那一项,和对话的费用一起算软上限。
  * 用户消息在发起时已经落库,内核总是从历史续跑。
  */
 import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, proposalOf, readActionRecord, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  askUserOutput, askUserSpec, buildSystemPrompt, l10nTranslateSpec, proposalOf, readActionRecord, resolveDraft, skillDraftSpec, stageDraft, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
+import { formatPoints } from "@actiwave/db/price";
 import { cAssistantMessages, cAssistantRuns, cAssistantThreads, type CAiLedgerRow, type CAssistantMessageRow } from "@actiwave/db";
 import { db } from "../../infra/db/client";
 import { log } from "../../common/log";
@@ -30,6 +32,7 @@ import { assistantView, runView, toolLabel, usageOf, userView } from "./views";
 import { ChangesetService, stagedOf } from "./changesets";
 import { WorkSnapshots } from "./work";
 import { ActionService, actionStateOf } from "./actions";
+import { AssistantDrafts } from "./drafts";
 
 export const ASSISTANT_SKILL = "assistant.chat";
 
@@ -68,6 +71,10 @@ interface TurnState {
   usage: KernelUsage;
   costMilli: number;
   chatMpt: number;
+  /** skill_draft 的起草费用(记在这一轮名下、对话之外的技能) */
+  draftMpt: number;
+  draftMilli: number;
+  drafts: number;
   modelKey: string | null;
   endedBy: "cost_limit" | "repeat_error" | "ask_user" | "confirm" | null;
   lastNotAccepted: boolean;
@@ -84,13 +91,14 @@ export class AssistantRunner {
     private readonly works: WorkSnapshots,
     private readonly changesets: ChangesetService,
     private readonly actions: ActionService,
+    private readonly drafting: AssistantDrafts,
   ) {}
 
   async run(runId: string, ctx: RunContext): Promise<void> {
     const [run] = await db.select().from(cAssistantRuns).where(eq(cAssistantRuns.id, runId));
     if (!run) return;
     const limits = run.limits as TurnLimits;
-    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, modelKey: null, endedBy: null, lastNotAccepted: false, lastError: null, summaries: new Map() };
+    const state: TurnState = { steps: 0, usage: { ...ZERO_USAGE }, costMilli: 0, chatMpt: 0, draftMpt: 0, draftMilli: 0, drafts: 0, modelKey: null, endedBy: null, lastNotAccepted: false, lastError: null, summaries: new Map() };
     // 本地的停止信号:执行器的停止和库里的停止标记都会触发它
     const local = new AbortController();
     const stopLocal = () => local.abort(ctx.signal.reason);
@@ -100,8 +108,8 @@ export class AssistantRunner {
     const record = readActionRecord(run.action);
     const finish = async (status: "completed" | "cancelled" | "failed", stopReason: string, error: string | null) => {
       const now = new Date();
-      // 动作轮不调模型:花费是记在这一轮名下的生成费用
-      const spent = record ? await this.actions.settle(run) : { costMilli: state.costMilli };
+      // 动作轮不调模型:花费是记在这一轮名下的生成费用;对话轮的成本 = 对话 + 起草
+      const spent = record ? await this.actions.settle(run) : await this.turnSpent(run.id, state);
       const [row] = await db.update(cAssistantRuns)
         .set({ status, stopReason, error: error ? error.slice(0, 500) : null, steps: state.steps, usage: state.usage,
           chatMpt: state.chatMpt, modelKey: state.modelKey, finishedAt: now, heartbeatAt: now, ...spent })
@@ -307,7 +315,52 @@ export class AssistantRunner {
         return { ...result(out, (out.details as Record<string, unknown> | undefined) ?? {}), terminate: true };
       },
     };
-    return [...read, ...write, ask, translate];
+    const draft: KernelTool = {
+      name: skillDraftSpec.name,
+      label: skillDraftSpec.label,
+      description: skillDraftSpec.description,
+      parameters: toJsonSchema(skillDraftSpec.input),
+      sequential: true,
+      execute: async (args, { signal }) => {
+        let out: ToolOutput;
+        const before = state.draftMpt;
+        try {
+          const request = resolveDraft(parseInput(skillDraftSpec, args), box.state);
+          state.drafts++;
+          try {
+            const { result: drafted, warning } = await this.drafting.run({ userId: run.userId, projectId: run.projectId!, runId: run.id, signal }, request, box.state);
+            const r = stageDraft(request, drafted, box.state);
+            const changed = r.state !== box.state;
+            box.state = r.state;
+            out = warning ? { ...r.output, text: `${r.output.text}\n${warning}` } : r.output;
+            if (changed) await this.savePending(box, run, ctx);
+          } finally {
+            await this.refreshDraftSpend(run.id, state);
+          }
+          const cost = state.draftMpt - before;
+          if (cost > 0) out = { ...out, text: `${out.text}\n这次起草花了 ${formatPoints(cost)}。` };
+        } catch (err) {
+          out = toolError(message(err, "起草"));
+        }
+        track(skillDraftSpec.name, args, out);
+        return result(out, (out.details as Record<string, unknown> | undefined) ?? {});
+      },
+    };
+    return [...read, ...write, ask, translate, draft];
+  }
+
+  /** 起草费用重新从账本上算(每次起草后):写回运行记录,软上限按对话加起草算 */
+  private async refreshDraftSpend(runId: string, state: TurnState): Promise<void> {
+    const s = await this.drafting.spent(runId);
+    state.draftMpt = s.mpt;
+    state.draftMilli = s.milli;
+    await db.update(cAssistantRuns).set({ creationMpt: s.mpt, costMilli: state.costMilli + s.milli }).where(eq(cAssistantRuns.id, runId));
+  }
+
+  /** 对话轮结束时的花费:起草过就再从账本上取一次(停止、出错时也要) */
+  private async turnSpent(runId: string, state: TurnState): Promise<{ costMilli: number; creationMpt?: number }> {
+    if (state.drafts > 0) await this.refreshDraftSpend(runId, state).catch((err: unknown) => log.warn("小秘书:起草费用没取到", { runId, err: String(err) }));
+    return { costMilli: state.costMilli + state.draftMilli, ...(state.drafts > 0 ? { creationMpt: state.draftMpt } : {}) };
   }
 
   private hooks(
@@ -319,7 +372,7 @@ export class AssistantRunner {
     const addCost = async (row: CAiLedgerRow) => {
       state.costMilli += Number(row.costMilli ?? 0);
       state.chatMpt += Number(row.chargedMpt ?? row.listMpt ?? 0);
-      await db.update(cAssistantRuns).set({ costMilli: state.costMilli, chatMpt: state.chatMpt }).where(eq(cAssistantRuns.id, run.id));
+      await db.update(cAssistantRuns).set({ costMilli: state.costMilli + state.draftMilli, chatMpt: state.chatMpt }).where(eq(cAssistantRuns.id, run.id));
     };
     const persist = async (message: KernelMessage) => {
       const role = message.role;
@@ -362,7 +415,7 @@ export class AssistantRunner {
           .set({ steps: state.steps, usage: state.usage, modelKey: state.modelKey, heartbeatAt: new Date() })
           .where(eq(cAssistantRuns.id, run.id));
         if (state.endedBy === "repeat_error" || state.endedBy === "ask_user" || state.endedBy === "confirm") return "end";
-        if (state.costMilli >= limits.turnCostLimitMilli) {
+        if (state.costMilli + state.draftMilli >= limits.turnCostLimitMilli) {
           state.endedBy = "cost_limit";
           return "end";
         }

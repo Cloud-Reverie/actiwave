@@ -1,5 +1,5 @@
 /**
- * 作品信息的操作与重放(ADR-087,和分镜的操作同一套写法,见 ops.ts):作品标题、简介、世界设定、画风、章节名与题记、变量说明。
+ * 作品信息的操作与重放(ADR-087,和分镜的操作同一套写法,见 ops.ts):作品标题、简介、世界设定、画风、章节名与题记、章节结算、变量说明。
  * - 带旧值:重放时现在的值和旧值对得上才应用,对不上就是冲突,带上现在的值;同一个字段两边都改了才算冲突。
  * - 章节按 id 认,变量按 (实体, 变量名) 认,不按「第几个」定位。
  * - 逆操作就是旧值和新值对调;小秘书的撤销和应用走同一个重放。
@@ -8,7 +8,7 @@
  *   有没有地方还在用要删的章节或变量(分镜归属、条件、效果),这里看不到,由调用方在整部作品上查。
  */
 import { z } from "zod";
-import { Chapter, MAX_CHAPTERS, VariableDecl } from "@actiwave/dsl";
+import { Chapter, ChapterRecap, MAX_CHAPTERS, VariableDecl } from "@actiwave/dsl";
 import { cloneJson, jsonEqual, type Json } from "./json";
 import type { OpOutcome, RejectRule } from "./ops";
 
@@ -66,8 +66,8 @@ export interface ProjectInfoDoc {
 export interface ProjectFieldSpec {
   field: string;
   label: string;
-  /** 新值的形状:缺省(undefined)表示去掉这个字段,只有 optional 的字段允许 */
-  value: z.ZodType<string>;
+  /** 新值的形状:缺省(undefined)表示去掉这个字段,只有 optional 的字段允许;章节结算是对象,其余是文字 */
+  value: z.ZodType<unknown>;
   optional: boolean;
 }
 
@@ -81,6 +81,8 @@ export const PROJECT_FIELDS: Record<ProjectTarget["kind"], readonly ProjectField
   chapter: [
     { field: "title", label: "章节名", value: z.string().trim().min(1, "章节名不能为空").max(40, "章节名最多 40 字"), optional: false },
     { field: "epigraph", label: "章节题记", value: z.string().max(120, "章节题记最多 120 字"), optional: true },
+    // 章节结算(ADR-064 D8)整份替换:小秘书的 skill_draft 起草后暂存(ADR-088)
+    { field: "recap", label: "章节结算", value: ChapterRecap, optional: true },
   ],
   variable: [
     { field: "description", label: "变量说明", value: z.string().max(500, "变量说明最多 500 字"), optional: true },

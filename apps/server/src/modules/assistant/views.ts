@@ -4,7 +4,7 @@
  */
 import type { AssistantMessage, AssistantRun, AssistantThread, AssistantToolCall, AssistantUsage } from "@actiwave/api";
 import {
-  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, STRUCTURE_TOOLS,
+  askUserSpec, AskUserInput, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, l10nTranslateSpec, personaOf, proposalOf, readActionRecord, READ_TOOLS, skillDraftSpec, STRUCTURE_TOOLS,
   type ActionProposal,
 } from "@actiwave/assistant";
 import type { CAssistantMessageRow, CAssistantRunRow, CAssistantThreadRow } from "@actiwave/db";
@@ -14,6 +14,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const LABELS = new Map<string, string>([...READ_TOOLS, ...L10N_READ_TOOLS, ...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((t) => [t.spec.name, t.spec.label] as const));
 LABELS.set(askUserSpec.name, askUserSpec.label);
 LABELS.set(l10nTranslateSpec.name, l10nTranslateSpec.label);
+LABELS.set(skillDraftSpec.name, skillDraftSpec.label);
 /** 工具给人看的名字;不认识的(以后删掉的工具)用原名 */
 export const toolLabel = (name: string) => LABELS.get(name) ?? name;
 
