@@ -3,16 +3,20 @@
  * 按改动项算,不做文本比对:操作自带旧值和新值。位置写人话(第几拍、谁的台词),名字取改动之前的作品,新加的取工作副本。
  * 连带影响写在 notes 里:要重新配音的台词、会标「剧本已改」的视频提示词、删拍时一并清掉的画布板设置。
  */
-import { fieldSpec, PROJECT_FIELDS, type ShotOp } from "@actiwave/canvas-model";
-import type { Beat, DialogueLine, Project, Shot } from "@actiwave/dsl";
+import { fieldSpec, PROJECT_FIELDS, type GraphOp, type ShotOp } from "@actiwave/canvas-model";
+import type { Beat, ChoiceCard, ChoiceOption, Condition, DialogueLine, Project, Shot, ShotEnding, VarEffect, VariableDecl } from "@actiwave/dsl";
 import { codexFieldSpec, newCodexCard, type CodexOp } from "./codex-ops";
 import type { StagedChange, WorkCopy } from "./changeset";
-import { clip } from "./format";
+import { clip, conditionText, effectText, namesOf, type Names } from "./format";
+import { keyOf, langName, unitsOf } from "./l10n";
 
 export type ChangeKind = "set" | "insert" | "delete" | "move" | "create" | "remove";
 
+/** 卡片上的分组:新建的分镜和它所在的分镜同组(res 记成 shot) */
+export type GroupRes = "shot" | "project" | "codex" | "graph" | "l10n";
+
 export interface ChangeGroup {
-  res: StagedChange["res"];
+  res: GroupRes;
   /** 分镜 id、条目 id;作品信息是 "project" */
   id: string;
   title: string;
@@ -61,7 +65,49 @@ function promptNote(beat: Beat | undefined, kind: "beat" | "line", field: string
   return fieldSpec(kind, field)?.feeds ? "这一拍 AI 写的视频提示词会标上「剧本已改」" : undefined;
 }
 
+const TONE: Record<string, string> = { good: "好结局", neutral: "中性结局", bad: "坏结局" };
+
+function bothNames(base: Project, work: Project): Names {
+  const a = namesOf(base);
+  const b = namesOf(work);
+  return { entity: (id) => (a.entity(id) !== id ? a.entity(id) : b.entity(id)), shot: (id) => (a.shot(id) !== id ? a.shot(id) : b.shot(id)) };
+}
+
+function effectsText(list: unknown, names: Names): string | null {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  return (list as VarEffect[]).map((e) => effectText(e, names)).join(",");
+}
+
+/** 分镜里结构字段的值写成人话:章节写章节名,去向写分镜名,条件、效果、结局信息写成一行 */
+function fieldValue(field: string, v: unknown, names: Names, base: Project, work: Project): string | null {
+  if (v === undefined || v === null) return null;
+  switch (field) {
+    case "chapter": return [...(base.chapters ?? []), ...(work.chapters ?? [])].find((c) => c.id === v)?.title ?? String(v);
+    case "goto": case "ending.hintShot": return `「${names.shot(String(v))}」`;
+    case "condition": return conditionText(v as Condition, names) || null;
+    case "effects": return effectsText(v, names);
+    case "ending.tone": return TONE[String(v)] ?? String(v);
+    case "ending.recap": return v ? "结局后出本章结算" : "结局后不出本章结算";
+    case "revisit": return v ? "问询(问完回到这张卡)" : "普通选项";
+    case "videoprompt": return typeof v === "object" && v && "text" in v ? String((v as { text: unknown }).text) : valueText(v);
+    case "echoes": return Array.isArray(v) ? v.map((e: { speaker: string; text: string }) => `${names.entity(e.speaker)}:${e.text}`).join("\n") : valueText(v);
+    case "anchorBeat": return valueText(v);
+    default: return valueText(v);
+  }
+}
+
+function optionText(o: Partial<ChoiceOption>, names: Names): string {
+  const extra = [
+    o.goto ? `去「${names.shot(o.goto)}」` : "",
+    o.condition ? `出现条件 ${conditionText(o.condition, names)}` : "",
+    effectsText(o.effects, names) ?? "",
+    o.revisit ? "问询" : "",
+  ].filter(Boolean);
+  return `${o.label ?? ""}${extra.length ? `(${extra.join(";")})` : ""}`;
+}
+
 function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
+  const names = bothNames(base, work);
   const before = base.shots.find((s) => s.id === change.shot);
   const after = work.shots.find((s) => s.id === change.shot);
   const main = change.ops[change.ops.length - 1]! as ShotOp;
@@ -74,11 +120,14 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
     case "set": {
       const t = main.target;
       const label = fieldSpec(t.kind, main.field)?.label ?? main.field;
-      if (t.kind === "shot") return { where: "这一镜", field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
+      const was = fieldValue(main.field, main.old, names, base, work);
+      const now = fieldValue(main.field, main.value, names, base, work);
+      if (t.kind === "shot") return { where: main.field.startsWith("ending.") || main.field === "echoes" ? "结局信息" : "这一镜", field: label, kind: "set", before: was, after: now, notes };
       if (t.kind === "beat") {
         const note = promptNote(beatAt(before, t.beat)?.beat, "beat", main.field);
         if (note) notes.push(note);
-        return { where: beatLabel(t.beat), field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
+        if (main.field === "videoprompt" && main.value === undefined) notes.push("清空后回到跟随剧本");
+        return { where: beatLabel(t.beat), field: label, kind: "set", before: was, after: now, notes };
       }
       if (t.kind === "line") {
         const old = lineOf(before, t.beat, t.line) ?? lineOf(after, t.beat, t.line);
@@ -88,12 +137,15 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
         return { where: `${beatLabel(t.beat)} · ${old?.speaker ?? "台词"}`, field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
       }
       if (t.kind === "choice") {
-        const card = before?.choices.find((c) => c.id === t.choice);
+        const card = (before ?? after)?.choices.find((c) => c.id === t.choice);
+        if (main.field === "anchorBeat") {
+          return { where: "选择卡", field: "弹出时机", kind: "set", before: main.old ? `${beatLabel(String(main.old))}之后` : null, after: main.value ? `${beatLabel(String(main.value))}之后` : null, notes };
+        }
         return { where: `选择卡${card ? `(${beatLabel(card.anchorBeat)}之后)` : ""}`, field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
       }
       if (t.kind === "option") {
-        const option = before?.choices.find((c) => c.id === t.choice)?.options.find((o) => o.id === t.option);
-        return { where: `选项「${clip(option?.label ?? t.option, 20)}」`, field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
+        const option = (before ?? after)?.choices.find((c) => c.id === t.choice)?.options.find((o) => o.id === t.option);
+        return { where: `选项「${clip(option?.label ?? t.option, 20)}」`, field: label, kind: "set", before: fieldValue(main.field, main.old, names, base, work), after: fieldValue(main.field, main.value, names, base, work), notes };
       }
       return { where: "画布板", field: label, kind: "set", before: valueText(main.old), after: valueText(main.value), notes };
     }
@@ -106,6 +158,15 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
         const lines = (item.dialogue ?? []).map(lineText);
         const text = [item.description ? `情节:${item.description}` : "", ...lines].filter(Boolean).join("\n");
         return { where: `新的一拍(${beatLabel(String(item.id))})`, field: "新加一拍", kind: "insert", before: null, after: text || "(空的一拍)", notes };
+      }
+      if (main.list.kind === "choices") {
+        const card = main.item as Partial<ChoiceCard>;
+        const text = [card.narration ?? "", ...(card.options ?? []).map((o) => `· ${optionText(o, names)}`)].filter(Boolean).join("\n");
+        return { where: `${beatLabel(String(card.anchorBeat))}之后`, field: "新加选择卡", kind: "insert", before: null, after: text, notes };
+      }
+      if (main.list.kind === "options") {
+        const card = (after ?? before)?.choices.find((c) => c.id === (main.list as { choice: string }).choice);
+        return { where: `选择卡${card ? `(${beatLabel(card.anchorBeat)}之后)` : ""}`, field: "新加选项", kind: "insert", before: null, after: optionText(main.item as Partial<ChoiceOption>, names), notes };
       }
       return { where: "这一镜", field: "新加", kind: "insert", before: null, after: valueText(main.item), notes };
     }
@@ -122,6 +183,15 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
         const text = [old.description ? `情节:${old.description}` : "", ...(old.dialogue ?? []).map(lineText)].filter(Boolean).join("\n");
         const at = beatAt(before, main.id);
         return { where: at ? `第 ${at.n} 拍` : "某一拍", field: "删去这一拍", kind: "delete", before: text || "(空的一拍)", after: null, notes };
+      }
+      if (main.list.kind === "choices") {
+        const card = main.old as Partial<ChoiceCard>;
+        const text = [card.narration ?? "", ...(card.options ?? []).map((o) => `· ${optionText(o, names)}`)].filter(Boolean).join("\n");
+        return { where: `${beatLabel(String(card.anchorBeat))}之后`, field: "删去选择卡", kind: "delete", before: text, after: null, notes };
+      }
+      if (main.list.kind === "options") {
+        const card = (before ?? after)?.choices.find((c) => c.id === (main.list as { choice: string }).choice);
+        return { where: `选择卡${card ? `(${beatLabel(card.anchorBeat)}之后)` : ""}`, field: "删去选项", kind: "delete", before: optionText(main.old as Partial<ChoiceOption>, names), after: null, notes };
       }
       return { where: "这一镜", field: "删去", kind: "delete", before: valueText(main.old), after: null, notes };
     }
@@ -144,8 +214,29 @@ function describeShot(change: Extract<StagedChange, { res: "shot" }>, base: Proj
   }
 }
 
-function describeProject(change: Extract<StagedChange, { res: "project" }>, base: Project): Omit<ChangeView, "id" | "group"> {
+function varDisplay(v: Partial<VariableDecl>, names: Names): string {
+  return `${v.entity ? `${names.entity(v.entity)}.` : ""}${v.key ?? ""}`;
+}
+
+function variableText(v: Partial<VariableDecl>): string {
+  const type = v.type === "number" ? "数字" : v.type === "boolean" ? "是非" : "文字";
+  const range = v.min !== undefined || v.max !== undefined ? `,范围 ${v.min ?? "…"}~${v.max ?? "…"}` : "";
+  return [`${type},初始 ${JSON.stringify(v.initial)}${range}`, v.description ?? ""].filter(Boolean).join("\n");
+}
+
+function describeProject(change: Extract<StagedChange, { res: "project" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
   const op = change.ops[change.ops.length - 1]!;
+  if (op.op !== "set") {
+    const item = (op.op === "insert" ? op.item : op.old) as Record<string, unknown>;
+    const inserting = op.op === "insert";
+    if (op.list === "chapters") {
+      const text = [String(item.title ?? ""), item.epigraph ? `题记:${String(item.epigraph)}` : ""].filter(Boolean).join("\n");
+      return { where: `章节「${String(item.title ?? item.id)}」`, field: inserting ? "新加章节" : "删掉章节", kind: inserting ? "insert" : "delete", before: inserting ? null : text, after: inserting ? text : null, notes: [] };
+    }
+    const names = bothNames(base, work);
+    const text = variableText(item as Partial<VariableDecl>);
+    return { where: `变量「${varDisplay(item as Partial<VariableDecl>, names)}」`, field: inserting ? "新加变量" : "删掉变量", kind: inserting ? "insert" : "delete", before: inserting ? null : text, after: inserting ? text : null, notes: [] };
+  }
   const spec = PROJECT_FIELDS[op.target.kind].find((f) => f.field === op.field);
   const t = op.target;
   const where = t.kind === "project" ? "作品"
@@ -161,7 +252,11 @@ function describeCodex(change: Extract<StagedChange, { res: "codex" }>, base: Pr
       const card = newCodexCard(op.card);
       return { where: "设定", field: "新建条目", kind: "create", before: null, after: [card.name, card.profile].filter(Boolean).join("\n"), notes: [] };
     }
-    case "remove": return { where: "设定", field: "去掉条目", kind: "remove", before: valueText((op.old as { name?: unknown }).name), after: null, notes: [] };
+    case "remove": {
+      const old = op.old as { name?: unknown; profile?: unknown; visual?: { slots?: unknown[] } };
+      const notes = old.visual?.slots?.length ? ["这个条目的定妆照和槽位图留在素材库里"] : [];
+      return { where: "设定", field: "删掉条目", kind: "remove", before: [valueText(old.name), clip(String(old.profile ?? ""), 120)].filter(Boolean).join("\n"), after: null, notes };
+    }
     case "set": {
       const card = base.codex.find((c) => c.id === op.entity) ?? work.codex.find((c) => c.id === op.entity);
       const label = card ? codexFieldSpec(card.type, op.field)?.label ?? op.field : op.field;
@@ -170,8 +265,123 @@ function describeCodex(change: Extract<StagedChange, { res: "codex" }>, base: Pr
   }
 }
 
+// ---------- 剧情图、新建分镜 ----------
+
+function nodeName(project: Project, line: string, node: string, names: Names): string {
+  const n = project.storylines.find((l) => l.id === line)?.graph.nodes.find((x) => x.id === node);
+  if (!n) return node;
+  return n.kind === "start" ? "开始" : names.shot(n.shot);
+}
+
+function edgeText(e: { guard?: Condition; label?: string }, names: Names): string {
+  return [e.guard ? `条件 ${conditionText(e.guard, names)}` : "不设条件", e.label ? `连线上写「${e.label}」` : ""].filter(Boolean).join(",");
+}
+
+function describeGraph(change: Extract<StagedChange, { res: "graph" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
+  const names = bothNames(base, work);
+  const node = (id: string) => {
+    const a = nodeName(work, change.line, id, names);
+    return a !== id ? a : nodeName(base, change.line, id, names);
+  };
+  const ops = change.ops as GraphOp[];
+  const add = ops.find((o) => o.op === "node-add");
+  const remove = ops.find((o) => o.op === "node-remove");
+  const notes: string[] = [];
+  if (add?.op === "node-add") {
+    const into = ops.filter((o): o is Extract<GraphOp, { op: "edge-add" }> => o.op === "edge-add" && o.edge.to === add.node.id);
+    const out = ops.filter((o): o is Extract<GraphOp, { op: "edge-add" }> => o.op === "edge-add" && o.edge.from === add.node.id);
+    const lines = [
+      `${add.node.kind === "ending" ? "结局" : "分镜"}「${names.shot(add.node.shot)}」`,
+      ...into.map((o) => `从「${node(o.edge.from)}」接过来:${edgeText(o.edge, names)}`),
+      ...out.map((o) => `往后接「${node(o.edge.to)}」:${edgeText(o.edge, names)}`),
+    ];
+    for (const o of ops) {
+      if (o.op === "edge-remove" && into.some((i) => i.edge.from === o.edge.from) && out.some((i) => i.edge.to === o.edge.to)) {
+        notes.push(`插在「${node(o.edge.from)}」和「${node(o.edge.to)}」之间,原来两镜直连的那条连线换成经过它`);
+      }
+    }
+    return { where: into.length ? `「${node(into[0]!.edge.from)}」之后` : "剧情线上", field: "加进剧情线", kind: "insert", before: null, after: lines.join("\n"), notes };
+  }
+  if (remove?.op === "node-remove") {
+    const cut = ops.filter((o) => o.op === "edge-remove").length;
+    if (cut) notes.push(`连着它的 ${cut} 条连线一并删掉`);
+    notes.push("这一镜的内容还在,只是不在这条剧情线上了");
+    return { where: "剧情线上", field: "从剧情线拿掉", kind: "remove", before: `${remove.node.kind === "ending" ? "结局" : "分镜"}「${names.shot(remove.node.shot)}」`, after: null, notes };
+  }
+  const main = ops[ops.length - 1]!;
+  switch (main.op) {
+    case "node-kind": {
+      const label = (k: string) => (k === "ending" ? "结局" : "普通分镜");
+      return { where: `「${node(main.node)}」`, field: "是不是结局", kind: "set", before: label(main.old), after: label(main.value), notes };
+    }
+    case "edge-add":
+      return { where: `「${node(main.edge.from)}」→「${node(main.edge.to)}」`, field: "新连线", kind: "insert", before: null, after: edgeText(main.edge, names), notes };
+    case "edge-remove":
+      return { where: `「${node(main.edge.from)}」→「${node(main.edge.to)}」`, field: "删掉连线", kind: "delete", before: edgeText(main.edge, names), after: null, notes };
+    case "edge-set": {
+      const text = (v: unknown) => (v === undefined || v === null ? null : main.field === "guard" ? conditionText(v as Condition, names) : String(v));
+      return { where: `「${node(main.from)}」→「${node(main.to)}」`, field: main.field === "guard" ? "条件" : "连线文字", kind: "set", before: text(main.old), after: text(main.value), notes };
+    }
+    case "edge-move":
+      return { where: `「${node(main.from)}」→「${node(main.to)}」`, field: "调整先后", kind: "move", before: `第 ${main.oldAt + 1} 条`, after: `第 ${main.at + 1} 条`, notes: ["同一镜往后的连线按先后判断条件,第一条满足的通行"] };
+    default:
+      return { where: "剧情线上", field: "改剧情图", kind: "set", before: null, after: null, notes };
+  }
+}
+
+function shotText(shot: Partial<Shot>, names: Names): string {
+  const parts = [
+    shot.intent ? `导演意图:${shot.intent}` : "",
+    ...(shot.beats ?? []).map((b, i) => [`第 ${i + 1} 拍:${b.description ?? ""}`, ...(b.dialogue ?? []).map((l) => `  ${lineText(l)}`)].join("\n")),
+    ...(shot.choices ?? []).map((c) => `选择卡:${[c.narration, ...c.options.map((o) => optionText(o, names))].filter(Boolean).join(" / ")}`),
+  ].filter(Boolean);
+  return clip(parts.join("\n"), VALUE_MAX);
+}
+
+function describeNewShot(change: Extract<StagedChange, { res: "newshot" }>, base: Project, work: Project): Omit<ChangeView, "id" | "group"> {
+  const op = change.ops[0]!;
+  const doc = op.doc as Partial<Shot> & { ending?: ShotEnding };
+  const names = bothNames(base, work);
+  const chapter = doc.chapter ? fieldValue("chapter", doc.chapter, names, base, work) : null;
+  const notes = chapter ? [`归到章节「${chapter}」`] : [];
+  if (op.op === "create") return { where: "新分镜", field: "新建分镜", kind: "create", before: null, after: `「${doc.title ?? change.shot}」\n${shotText(doc, names)}`, notes };
+  return { where: "这一镜", field: "删掉新建的分镜", kind: "remove", before: `「${doc.title ?? change.shot}」`, after: null, notes };
+}
+
+/** 译文这一行:位置写「哪一镜第几拍 · 对白 · 谁」,说明里带原文 */
+function describeL10n(change: Extract<StagedChange, { res: "l10n" }>, base: WorkCopy, work: WorkCopy): Omit<ChangeView, "id" | "group"> {
+  const op = change.ops[0]!;
+  const unit = [work, base].flatMap((w) => {
+    const key = w.l10n ? keyOf(w.project, op.entry) : undefined;
+    const hit = key ? unitsOf(w.project, w.l10n!).find((u) => u.key === key) : undefined;
+    return hit ? [{ unit: hit, project: w.project }] : [];
+  })[0];
+  let where = op.entry;
+  if (unit) {
+    const m = /^shot\/([^/]+)\/(?:beat\/([^/]+)\/)?/.exec(unit.unit.key);
+    const shot = m ? unit.project.shots.find((s) => s.id === m[1]) : undefined;
+    const beat = shot && m?.[2] ? shot.beats.findIndex((b) => b.id === m[2]) : -1;
+    where = `${shot ? `「${shotTitle(shot, shot.id)}」${beat >= 0 ? `第 ${beat + 1} 拍` : ""} · ` : ""}${unit.unit.label}`;
+  }
+  const notes = unit ? [`原文:${clip(unit.unit.source, 120)}`] : [];
+  const kind = op.old && op.value ? "set" : op.value ? "insert" : "delete";
+  return { where, field: "译文", kind, before: op.old?.value ?? null, after: op.value?.value ?? null, notes };
+}
+
 function groupOf(change: StagedChange, base: Project, work: Project): ChangeGroup {
   switch (change.res) {
+    case "l10n": {
+      const lang = change.ops[0]!.lang;
+      return { res: "l10n", id: lang, title: `译文 · ${langName(lang)}` };
+    }
+    case "graph": {
+      const line = base.storylines.find((l) => l.id === change.line) ?? work.storylines.find((l) => l.id === change.line);
+      return { res: "graph", id: change.line, title: `剧情线「${line?.title?.trim() || change.line}」` };
+    }
+    case "newshot": {
+      const title = (change.ops[0]!.doc as { title?: string }).title?.trim() || change.shot;
+      return { res: "shot", id: change.shot, title };
+    }
     case "shot": {
       const shot = base.shots.find((s) => s.id === change.shot) ?? work.shots.find((s) => s.id === change.shot);
       return { res: "shot", id: change.shot, title: shotTitle(shot, change.shot) };
@@ -191,8 +401,11 @@ export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly
   return staged.map((change) => {
     const group = groupOf(change, base.project, work.project);
     const body = change.res === "shot" ? describeShot(change, base.project, work.project)
-      : change.res === "project" ? describeProject(change, base.project)
-        : describeCodex(change, base.project, work.project);
+      : change.res === "project" ? describeProject(change, base.project, work.project)
+        : change.res === "graph" ? describeGraph(change, base.project, work.project)
+          : change.res === "newshot" ? describeNewShot(change, base.project, work.project)
+            : change.res === "l10n" ? describeL10n(change, base, work)
+              : describeCodex(change, base.project, work.project);
     return { id: change.id, group, ...body };
   });
 }

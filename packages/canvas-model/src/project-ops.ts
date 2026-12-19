@@ -4,10 +4,11 @@
  * - 章节按 id 认,变量按 (实体, 变量名) 认,不按「第几个」定位。
  * - 逆操作就是旧值和新值对调;小秘书的撤销和应用走同一个重放。
  * - 全部纯函数,不改入参。落库由服务端按这里算出的结果整份写回作品行(沿用作品行的版本号)。
- * 第一期只开放文字字段;章节的增删、变量的增删和类型属于结构改动,随剧情图编辑(第二期)一起做。
+ * - 增删(ADR-088):章节和变量是有顺序的列表,加记「排在谁后面」,删带上整项;章节按 id 认,变量按「实体.变量名」认。
+ *   有没有地方还在用要删的章节或变量(分镜归属、条件、效果),这里看不到,由调用方在整部作品上查。
  */
 import { z } from "zod";
-import type { Chapter, VariableDecl } from "@actiwave/dsl";
+import { Chapter, MAX_CHAPTERS, VariableDecl } from "@actiwave/dsl";
 import { cloneJson, jsonEqual, type Json } from "./json";
 import type { OpOutcome, RejectRule } from "./ops";
 
@@ -20,15 +21,37 @@ export const ProjectTarget = z.discriminatedUnion("kind", [
 ]);
 export type ProjectTarget = z.infer<typeof ProjectTarget>;
 
-/** old / value 缺省 = 没有这个字段(简介、题记、变量说明可以没有) */
-export const ProjectOp = z.object({
-  op: z.literal("set"),
-  target: ProjectTarget,
-  field: z.string().min(1).max(64),
-  old: z.unknown().optional(),
-  value: z.unknown().optional(),
-}).strict();
+/** 有顺序、能增删的列表:章节、变量 */
+export const PROJECT_LISTS = ["chapters", "variables"] as const;
+export type ProjectList = (typeof PROJECT_LISTS)[number];
+
+const Item = z.record(z.string(), z.unknown());
+/** 排在哪一项后面(章节 id、变量的「实体.变量名」);null = 排第一 */
+const After = z.string().min(1).max(200).nullable();
+
+/** set 的 old / value 缺省 = 没有这个字段(简介、题记、变量说明可以没有);delete 带上被删的整项,逆操作据此加回 */
+export const ProjectOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("set"), target: ProjectTarget, field: z.string().min(1).max(64), old: z.unknown().optional(), value: z.unknown().optional() }).strict(),
+  z.object({ op: z.literal("insert"), list: z.enum(PROJECT_LISTS), item: Item, after: After }).strict(),
+  z.object({ op: z.literal("delete"), list: z.enum(PROJECT_LISTS), old: Item, after: After }).strict(),
+]);
 export type ProjectOp = z.infer<typeof ProjectOp>;
+
+/** 列表项的认法:章节按 id,变量按「实体.变量名」(全局变量就是变量名) */
+export function projectItemKey(list: ProjectList, item: Record<string, unknown>): string {
+  if (list === "chapters") return String(item.id ?? "");
+  return item.entity ? `${String(item.entity)}.${String(item.key ?? "")}` : String(item.key ?? "");
+}
+
+/** 一项排在谁后面(拼删除操作时取 after 用) */
+export function projectItemAfter(doc: ProjectInfoDoc, list: ProjectList, key: string): string | null {
+  const items = (doc[list] ?? []) as unknown as Record<string, unknown>[];
+  const i = items.findIndex((x) => projectItemKey(list, x) === key);
+  return i > 0 ? projectItemKey(list, items[i - 1]!) : null;
+}
+
+const ITEM_SCHEMA = { chapters: Chapter, variables: VariableDecl } as const;
+const LIST_LABEL: Record<ProjectList, string> = { chapters: "章节", variables: "变量" };
 
 /** 作品信息里能经操作改的部分(作品行上的这几列) */
 export interface ProjectInfoDoc {
@@ -93,8 +116,37 @@ export function readProjectField(doc: ProjectInfoDoc, t: ProjectTarget, field: s
   return targetOf(doc, t)?.[field];
 }
 
+function applyListOp(doc: ProjectInfoDoc, op: Exclude<ProjectOp, { op: "set" }>): { doc: ProjectInfoDoc; outcome: OpOutcome } {
+  const label = LIST_LABEL[op.list];
+  const items = (doc[op.list] ?? []) as unknown as Obj[];
+  const item = op.op === "insert" ? op.item : op.old;
+  const key = projectItemKey(op.list, item);
+  const existing = items.find((x) => projectItemKey(op.list, x) === key);
+  if (op.op === "delete") {
+    if (!existing) return { doc, outcome: { status: "applied" } }; // 别处已经删了,目的已经达到
+    const old = ITEM_SCHEMA[op.list].safeParse(op.old);
+    if (!jsonEqual(existing, old.success ? old.data : op.old)) return { doc, outcome: { status: "conflict", current: cloneJson(existing) as Json } };
+    const next = cloneJson(doc);
+    const list = next[op.list] as unknown as Obj[];
+    list.splice(list.findIndex((x) => projectItemKey(op.list, x) === key), 1);
+    if (op.list === "chapters" && list.length === 0) delete next.chapters;
+    return { doc: next, outcome: { status: "applied" } };
+  }
+  const parsed = ITEM_SCHEMA[op.list].safeParse(op.item);
+  if (!parsed.success) return { doc, outcome: rejected("shape", `新加的${label}不对:${parsed.error.issues[0]?.message ?? "形状不对"}`) };
+  if (existing) return { doc, outcome: jsonEqual(existing, parsed.data) ? { status: "applied" } : rejected("duplicate-id", `${label}「${key}」已经有了`) };
+  if (op.list === "chapters" && items.length >= MAX_CHAPTERS) return { doc, outcome: rejected("shape", `章节最多 ${MAX_CHAPTERS} 个`) };
+  const next = cloneJson(doc);
+  const list = (next[op.list] ?? []) as unknown as Obj[];
+  const at = op.after === null ? 0 : list.findIndex((x) => projectItemKey(op.list, x) === op.after) + 1;
+  list.splice(op.after !== null && at === 0 ? list.length : at, 0, cloneJson(parsed.data) as Obj);
+  (next as unknown as Obj)[op.list] = list;
+  return { doc: next, outcome: { status: "applied" } };
+}
+
 /** 执行一个操作:返回新的内容(没改动时是同一个对象)和这个操作的结局 */
 export function applyProjectOp(doc: ProjectInfoDoc, op: ProjectOp): { doc: ProjectInfoDoc; outcome: OpOutcome } {
+  if (op.op !== "set") return applyListOp(doc, op);
   const spec = projectFieldSpec(op.target.kind, op.field);
   if (!spec) return { doc, outcome: rejected("field", `「${op.field}」不是能改的字段`) };
   const found = targetOf(doc, op.target);
@@ -127,8 +179,10 @@ export function replayProjectOps(doc: ProjectInfoDoc, ops: readonly ProjectOp[])
   return { doc: current, outcomes, changed: current !== doc };
 }
 
-/** 逆操作:旧值和新值对调 */
+/** 逆操作:加和删对调,旧值和新值对调 */
 export function invertProjectOp(op: ProjectOp): ProjectOp {
+  if (op.op === "insert") return { op: "delete", list: op.list, old: op.item, after: op.after };
+  if (op.op === "delete") return { op: "insert", list: op.list, item: op.old, after: op.after };
   const inv: ProjectOp = { op: "set", target: op.target, field: op.field };
   if (op.value !== undefined) inv.old = op.value;
   if (op.old !== undefined) inv.value = op.old;
@@ -137,6 +191,8 @@ export function invertProjectOp(op: ProjectOp): ProjectOp {
 
 /** 冲突时选「用我的」:旧值换成现在的值再发一次 */
 export function keepMineProject(op: ProjectOp, conflict: Extract<OpOutcome, { status: "conflict" }>): ProjectOp {
+  if (op.op === "delete") return conflict.current && typeof conflict.current === "object" && !Array.isArray(conflict.current) ? { ...op, old: conflict.current as Obj } : op;
+  if (op.op === "insert") return op;
   const next: ProjectOp = { op: "set", target: op.target, field: op.field };
   if (conflict.current !== undefined) next.old = conflict.current;
   if (op.value !== undefined) next.value = op.value;

@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssistantControl, cCodexEntities, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
+import { cAssistantControl, cCodexEntities, cLocalizations, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
 import type { KernelModel, ScriptedCall, ScriptedReply } from "@actiwave/assistant-kernel";
 import {
   AssistantApplyResultSchema, AssistantChangesetSchema, AssistantEventSchema, AssistantThreadDetailSchema, AssistantUndoResultSchema,
   type AssistantChangeset, type AssistantEvent,
 } from "@actiwave/api";
-import type { Shot } from "@actiwave/dsl";
+import type { Graph, Shot } from "@actiwave/dsl";
 import { createTestApp } from "./app";
 import { truncateUsers } from "./helpers";
 import { UsersRepository } from "../src/modules/users/users.repository";
@@ -22,7 +22,8 @@ import { cost, createChannel, createModel, setSkillModels, snapshotSkill } from 
 import { resetControl } from "./credit-fixtures";
 
 /**
- * 小秘书第一期(ADR-087):写类工具暂存、改动卡片、应用、放弃、撤销、冲突、提问暂停、数据结构升级后的锁定。
+ * 小秘书第一期(ADR-087):写类工具暂存、改动卡片、应用、放弃、撤销、冲突、提问暂停、数据结构升级后的锁定;
+ * 第二期(ADR-088):新建分镜、剧情图、删除前查引用。
  * 模型换成按脚本回答的假模型(不发网络请求)。每个用例导入一部新作品,互不影响。
  */
 const db = createDb(process.env.DATABASE_URL!, 2);
@@ -55,7 +56,7 @@ const register = async (role: "admin" | "creator") => {
   return { authorization: `Bearer ${r.json().accessToken}` };
 };
 
-const api = (method: "GET" | "POST" | "PATCH", url: string, headers: Record<string, string>, payload?: Record<string, unknown>) =>
+const api = (method: "GET" | "POST" | "PATCH" | "PUT", url: string, headers: Record<string, string>, payload?: Record<string, unknown>) =>
   app.inject({ method, url: `/api/${url}`, headers, ...(payload ? { payload } : {}) });
 
 async function events(runId: string): Promise<AssistantEvent[]> {
@@ -332,6 +333,129 @@ describe("放弃、提问、权限", () => {
     expect(calls).toHaveLength(1);
     const tool = (await detail(threadId)).messages[1]!.tools[0]!;
     expect(tool).toMatchObject({ name: "ask_user", label: "问你", ask: { question: "要改哪一句?", options: ["第一句", "第二句"] } });
+  });
+});
+
+describe("结构改动", () => {
+  const graphOf = async (projectId: string) => {
+    const r = await api("GET", `creator/projects/${projectId}/graph?storyline=main`, creator);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json() as { graph: Graph; version: number };
+  };
+  const shotRow = async (projectId: string, slug: string) =>
+    (await db.select({ title: cShots.title, doc: cShots.doc }).from(cShots).where(and(eq(cShots.projectId, projectId), eq(cShots.slug, slug))))[0];
+  const nextOf = (g: Graph, from: string) => g.edges.filter((e) => e.from === from).map((e) => e.to);
+
+  it("新建分镜插在两镜之间:应用插一行分镜,剧情图先存历史(标明小秘书改之前)再保存;撤销删掉这一镜、图回到原样", async () => {
+    const { projectId, threadId } = await fresh();
+    const before = await graphOf(projectId);
+    script = calling([{ name: "shot_create", args: {
+      title: "雾里来船", beats: [{ description: "雾里亮起一盏船灯", lines: [{ speaker: "老周", text: "是你吗?" }] }], after: "夜里点灯", before: "天亮",
+    } }]);
+    await turn(threadId, "点灯和天亮之间加一镜,雾里来了一条船");
+    const card = await pendingOf(threadId);
+    expect(card.items.map((i) => [i.group.res, i.field, i.kind])).toEqual([["shot", "新建分镜", "create"], ["graph", "加进剧情线", "insert"]]);
+    expect(await graphOf(projectId)).toEqual(before);
+
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    const after = await graphOf(projectId);
+    expect(after.version).toBe(before.version + 1);
+    const node = after.graph.nodes.find((n) => n.kind === "shot" && n.shot !== "light") as Extract<Graph["nodes"][number], { kind: "shot" }>;
+    expect(nextOf(after.graph, "n_a")).toEqual([node.id]);
+    expect(nextOf(after.graph, node.id)).toEqual(["n_end"]);
+    const row = await shotRow(projectId, node.shot);
+    expect(row?.title).toBe("雾里来船");
+    expect((row?.doc as Shot).beats[0]!.dialogue[0]).toMatchObject({ speaker: "老周", text: "是你吗?" });
+    const history = (await api("GET", `creator/projects/${projectId}/graph/history?storyline=main`, creator)).json().items;
+    expect(history[0]).toMatchObject({ by: "assistant", graph: before.graph });
+
+    expect(AssistantUndoResultSchema.parse((await undo(card.id)).json()).done).toBe(true);
+    expect(await shotRow(projectId, node.shot)).toBeUndefined();
+    expect((await graphOf(projectId)).graph).toEqual(before.graph);
+  });
+
+  it("应用前别人在剧情分支页存过图:改动在最新的图上重放,两边的修改都在", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "story_edit", args: { edits: [{ action: "set_edge", from: "夜里点灯", to: "天亮", label: "等到天亮" }] } }]);
+    await turn(threadId, "点灯到天亮的连线写上「等到天亮」");
+    const card = await pendingOf(threadId);
+    const mine = await graphOf(projectId);
+    const graph = { ...mine.graph, edges: mine.graph.edges.map((e) => (e.from === "n_start" ? { ...e, label: "开场" } : e)) };
+    const saved = await api("PUT", `creator/projects/${projectId}/graph?storyline=main`, creator, { graph, baseVersion: mine.version });
+    expect(saved.statusCode, saved.body).toBe(200);
+
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    const now = await graphOf(projectId);
+    expect(now.version).toBe(mine.version + 2);
+    expect(now.graph.edges.map((e) => e.label ?? null)).toEqual(["开场", "等到天亮"]);
+  });
+
+  it("删除前查引用:还在台词里说话的人物不让删;暂存时没人用、应用前被用上了的,应用时拦下", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "codex_edit", args: { edits: [{ action: "remove", entity: "老周" }] } }], "老周还在说台词,删不了。");
+    const evs = await turn(threadId, "把老周删了");
+    expect(evs.find((e) => e.type === "tool_end")).toMatchObject({ name: "codex_edit", isError: true });
+    expect((await detail(threadId)).changesets).toEqual([]);
+
+    script = calling([{ name: "codex_edit", args: { edits: [{ action: "create", type: "character", name: "阿海" }] } }]);
+    await turn(threadId, "加个人物阿海");
+    await apply((await pendingOf(threadId)).id);
+    script = calling([{ name: "codex_edit", args: { edits: [{ action: "remove", entity: "阿海" }] } }]);
+    await turn(threadId, "阿海还是删了吧");
+    const card = await pendingOf(threadId);
+    expect(card.items).toEqual([expect.objectContaining({ group: expect.objectContaining({ res: "codex" }), kind: "remove" })]);
+    const r = await api("POST", `creator/projects/${projectId}/shots/light/ops`, creator, {
+      batchId: randomUUID(), ops: [{ op: "set", target: { kind: "beat", beat: "b1" }, field: "description", old: "@老周 爬上灯塔", value: "@老周 和 @阿海 爬上灯塔" }],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+
+    const blocked = AssistantApplyResultSchema.parse((await apply(card.id)).json());
+    expect(blocked.applied).toBe(false);
+    expect(blocked.changeset.items[0]).toMatchObject({ state: "rejected", reason: expect.stringContaining("还有地方在用它") });
+    const names = (await db.select({ name: cCodexEntities.name }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((x) => x.name).sort();
+    expect(names).toEqual(["老周", "阿海"].sort());
+  });
+
+  it("改译文:台词按台词 id 认,前面插了句也对得上;应用写进译文表,撤销还原", async () => {
+    const { projectId, threadId } = await fresh();
+    await db.update(cProjects).set({ languages: { source: "zh-CN", targets: [{ lang: "en", live: true }] } }).where(eq(cProjects.id, projectId));
+    await db.insert(cLocalizations).values({ projectId, lang: "en", key: "shot/light/beat/b1/line/0", kind: "text", value: "Foggy tonight.", source: "今晚有雾。", origin: "human", reviewed: true });
+    script = calling([{ name: "l10n_edit", args: { lang: "英语", edits: [
+      { entry: "shot/light/line/l1", text: "Thick fog tonight." },
+      { entry: "shot/light/line/l2", text: "The boat should be back." },
+    ] } }]);
+    await turn(threadId, "英文版第一句改成 Thick fog tonight,第二句补上");
+    const card = await pendingOf(threadId);
+    expect(card.items.map((i) => [i.group.res, i.kind, i.before, i.after])).toEqual([
+      ["l10n", "set", "Foggy tonight.", "Thick fog tonight."],
+      ["l10n", "insert", null, "The boat should be back."],
+    ]);
+    const en = async () => Object.fromEntries((await db.select({ key: cLocalizations.key, value: cLocalizations.value }).from(cLocalizations)
+      .where(and(eq(cLocalizations.projectId, projectId), eq(cLocalizations.lang, "en")))).map((r) => [r.key, r.value]));
+
+    // 应用之前有人在这一拍开头插了一句:两句台词往后挪,译文跟着台词 id 走
+    const r = await api("POST", `creator/projects/${projectId}/shots/light/ops`, creator, {
+      batchId: randomUUID(), ops: [{ op: "insert", list: { kind: "lines", beat: "b1" }, item: { id: "l0", speaker: "旁白", text: "海上起了雾。" }, after: null }],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    expect(await en()).toEqual({ "shot/light/beat/b1/line/1": "Thick fog tonight.", "shot/light/beat/b1/line/2": "The boat should be back." });
+
+    expect(AssistantUndoResultSchema.parse((await undo(card.id)).json()).done).toBe(true);
+    expect(await en()).toEqual({ "shot/light/beat/b1/line/1": "Foggy tonight." });
+  });
+
+  it("加章节:应用写进作品,撤销去掉", async () => {
+    const { projectId, threadId } = await fresh();
+    script = calling([{ name: "work_edit_meta", args: { addChapters: [{ title: "第一夜", epigraph: "雾从海上来" }] } }]);
+    await turn(threadId, "加一章「第一夜」");
+    const card = await pendingOf(threadId);
+    expect(card.items).toEqual([expect.objectContaining({ field: "新加章节", kind: "insert" })]);
+    const chapters = async () => ((await db.select({ chapters: cProjects.chapters }).from(cProjects).where(eq(cProjects.id, projectId)))[0]!.chapters as { title: string }[] | null)?.map((c) => c.title) ?? [];
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    expect(await chapters()).toEqual(["第一夜"]);
+    expect(AssistantUndoResultSchema.parse((await undo(card.id)).json()).done).toBe(true);
+    expect(await chapters()).toEqual([]);
   });
 });
 
