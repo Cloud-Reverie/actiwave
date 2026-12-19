@@ -300,6 +300,14 @@ describe("一轮", () => {
     const costRun = (await say(await newThread(), "一直读")).json();
     const costEnd = (await events(costRun.id)).at(-1) as Extract<AssistantEvent, { type: "end" }>;
     expect(costEnd.run).toMatchObject({ status: "completed", stopReason: "cost_limit", steps: 1 });
+    // 到了上限、模型还没回答完:可以不说新话接着跑
+    await settings({ turnCostLimitMilli: 3000 });
+    script = () => ({ text: "读完了" });
+    const goOn = await say(costRun.threadId);
+    expect(goOn.statusCode, goOn.body).toBe(201);
+    expect(((await events(goOn.json().id)).at(-1) as Extract<AssistantEvent, { type: "end" }>).run.status).toBe("completed");
+    expect((await say(costRun.threadId)).statusCode).toBe(409);
+    script = () => ({ toolCalls: [{ name: "work_overview", args: {} }], usage: { input: 1000, output: 1000 } });
 
     await settings({ turnCostLimitMilli: 3000, maxSteps: 2 });
     const stepRun = (await say(await newThread(), "一直读")).json();

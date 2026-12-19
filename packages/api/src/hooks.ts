@@ -32,6 +32,8 @@ import type {
   AiModelUpdateInput,
   AiModelCopyInput,
   AiSkillUpdateInput,
+  AssistantPrefsPatch,
+  AssistantSettingsPatch,
 } from "./contract";
 
 export const meQueryKey = ["me"] as const;
@@ -874,5 +876,60 @@ export function useReleaseTakedown() {
   return useMutation({
     mutationFn: (projectId: string) => api.adminTakedownRelease(projectId),
     onSuccess: () => qc.invalidateQueries({ queryKey: reportsQueryRoot }),
+  });
+}
+
+// ---------- AI 小秘书(ADR-086) ----------
+export const assistantQueryRoot = ["creator", "assistant"] as const;
+export const assistantThreadsKey = (projectId: string) => [...assistantQueryRoot, "threads", projectId] as const;
+export const assistantThreadKey = (id: string) => [...assistantQueryRoot, "thread", id] as const;
+
+/** 小秘书能不能用、我的人设和默认模式(入口按 enabled 决定是否显示) */
+export function useAssistantStatus(enabled = true) {
+  return useQuery({ queryKey: [...assistantQueryRoot, "status"], queryFn: () => api.assistantStatus(), enabled, staleTime: 60_000 });
+}
+export function useAssistantPatchPrefs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: AssistantPrefsPatch) => api.assistantPatchPrefs(patch),
+    onSuccess: (status) => qc.setQueryData([...assistantQueryRoot, "status"], status),
+  });
+}
+export function useAssistantThreads(projectId: string | null) {
+  return useQuery({ queryKey: assistantThreadsKey(projectId ?? ""), queryFn: () => api.assistantThreads(projectId!), enabled: !!projectId });
+}
+export function useAssistantThread(id: string | null) {
+  return useQuery({ queryKey: assistantThreadKey(id ?? ""), queryFn: () => api.assistantThread(id!), enabled: !!id });
+}
+export function useAssistantCreateThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => api.assistantCreateThread(projectId),
+    onSuccess: (thread) => thread.projectId && qc.invalidateQueries({ queryKey: assistantThreadsKey(thread.projectId) }),
+  });
+}
+export function useAssistantPatchThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; patch: { title?: string; status?: "active" | "archived" } }) => api.assistantPatchThread(v.id, v.patch),
+    onSuccess: (thread) => {
+      if (thread.projectId) void qc.invalidateQueries({ queryKey: assistantThreadsKey(thread.projectId) });
+      void qc.invalidateQueries({ queryKey: assistantThreadKey(thread.id) });
+    },
+  });
+}
+
+const assistantAdminKey = ["admin", "assistant", "settings"] as const;
+export function useAdminAssistantSettings() {
+  return useQuery({ queryKey: assistantAdminKey, queryFn: () => api.adminAssistantSettings(), refetchOnWindowFocus: false });
+}
+export function useAdminPatchAssistantSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: AssistantSettingsPatch) => api.adminPatchAssistantSettings(patch),
+    onSuccess: (data) => {
+      qc.setQueryData(assistantAdminKey, data);
+      void qc.invalidateQueries({ queryKey: [...assistantQueryRoot, "status"] });
+    },
   });
 }

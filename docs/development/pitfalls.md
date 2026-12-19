@@ -1,6 +1,6 @@
 # 技术坑清单
 
-> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-138),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
+> 随代码版本化的坑单。**ID 即身份**:分配后不变、不复用,新条目取下一个号(当前最大 P-139),写进对应分类并在索引加一行。代码注释与文档一律按 ID 引用(如 `P-06`)。
 >
 > 守卫写在诱惑现场(代码注释);决策叙事进 [ADR](../adr/README.md);本机环境与运维凭据不入库,放工作区 memory/。
 
@@ -59,6 +59,7 @@
 | P-65 | 本地开发与工程纪律 | 集成测试不得重建固定库 | 现行 |
 | P-85 | 本地开发与工程纪律 | Playwright `getByRole("alert")` 会先命中 Next.js 的路由播报节点 | 现行 |
 | P-106 | 本地开发与工程纪律 | 推送前没跑 CI 里的 `pnpm check:colors`,裸色值到 CI 才被拦下,后面的测试全被跳过 | 现行 |
+| P-139 | 本地开发与工程纪律 | 本地 `next dev` 的 `/api` 转发把 SSE 压缩后攒着,事件整轮结束才一起到 | 现行 |
 | P-12 | Docker、部署与生产运维 | `.dockerignore` 必须排除 `**/.env` | 现行 |
 | P-13 | Docker、部署与生产运维 | server 生产镜像新增 workspace 依赖时,运行层要补 COPY | 现行 |
 | P-14 | Docker、部署与生产运维 | pnpm workspace 下 next standalone 的 server.js 在 `.next/standalone/apps/web/server.js` | 现行 |
@@ -505,6 +506,11 @@ Beat schema 拍平重定义后,旧 doc(带 kind 等旧字段)`safeParse` **仍�
 - 现象:播放器皮肤第二期第三批(ADR-063 C7～C9)本地跑过单测、集成测试、web 构建和截图矩阵，推送后 CI 仍在 `pnpm check:colors` 失败:C8 待机预览和 C9 画卷预览在 `apps/web/styles/management.css` 各写了一处 `background: #000`。CI 遇到第一个失败就停，后面的 `check:shell`、`test:unit`、`test:integration` 都被跳过，只能补一个修复提交再等一轮 CI,发布因此推迟。
 - 根因:`check:colors`(禁止裸色值,ADR-053)和 `check:shell`(通用壳盖章指纹,见 P-94)是 CI 里单独的步骤，不包含在 `pnpm build`、`typecheck`、`test` 里。next build 不检查色值；截图矩阵也比不出差别，因为 `#000` 与应改用的 `--media-bg` 取值相同。
 - 对策:推送前按 `.github/workflows/ci.yml` 的顺序跑一遍:`pnpm build`、`pnpm typecheck`、`pnpm check:colors`、`pnpm check:shell`、`pnpm test:unit`、`pnpm test:integration`,退出码按 P-09 的方式看。两项检查各只要几秒。写颜色前先在 `apps/web/styles/tokens.css` 找语义变量(图片、视频预览的底色用 `--media-bg`),没有合适的再新增，规则见 [设计系统](../design/design-system.md)。
+
+#### P-139 · 本地 `next dev` 的 `/api` 转发把 SSE 压缩后攒着,事件整轮结束才一起到(2026-12-19,ADR-086)
+- 现象:本地开发时小秘书面板一直显示「正在看」,读取进度和正文都不动,一轮结束后一次刷出来。直连 server(:3001)或用 curl 经 :3002 看事件流都是逐条到的。
+- 根因:浏览器请求带 `accept-encoding: gzip`,`next dev` 的转发给 `text/event-stream` 响应加了 `Content-Encoding: gzip`,压缩流攒够一块才往外写。curl 默认不要压缩,所以复现不出来。生产经 nginx(`/api/` 已关 `proxy_buffering`,不压缩 SSE)不受影响。
+- 对策:`GenerationStream` 打开事件流时设 `cache-control: no-cache, no-transform`(压缩中间件见到 `no-transform` 不压缩)和 `x-accel-buffering: no`(nginx 不缓冲)。以后新加的流式接口都经 `GenerationStream`,或带上这两个头。排查流式问题时用浏览器或带 `-H 'accept-encoding: gzip'` 的 curl,看响应头里有没有 `Content-Encoding`。
 
 ### Docker、部署与生产运维
 

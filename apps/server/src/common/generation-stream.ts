@@ -22,7 +22,9 @@ export class GenerationStream {
     this.signal.throwIfAborted();
     this.reply.hijack();
     this.reply.raw.setHeader('content-type', 'text/event-stream');
-    this.reply.raw.setHeader('cache-control', 'no-cache');
+    // no-transform:中间层(next dev 的转发、压缩中间件)不压缩、不攒包;x-accel-buffering:nginx 不缓冲(P-139)
+    this.reply.raw.setHeader('cache-control', 'no-cache, no-transform');
+    this.reply.raw.setHeader('x-accel-buffering', 'no');
     this.reply.raw.setHeader('connection', 'keep-alive');
     this.reply.raw.flushHeaders?.();
     this.heartbeat = setInterval(() => this.write({ type: 'ping' }), 15_000);

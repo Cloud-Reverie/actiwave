@@ -25,8 +25,11 @@ import { displayMessages, runView, threadView } from "./views";
 import { WorkSnapshots } from "./work";
 
 const ACTIVE = ["queued", "running", "waiting"] as const;
-/** 可以接着跑的结局 */
+/** 可以接着跑的结局:被打断、出错、停止,以及到了步数或费用上限、模型还没回答完的 */
 const RESUMABLE = ["interrupted", "failed", "cancelled"];
+const RESUMABLE_STOPS = ["max_steps", "cost_limit"];
+const resumable = (run: { status: string; stopReason: string | null }) =>
+  RESUMABLE.includes(run.status) || (run.status === "completed" && RESUMABLE_STOPS.includes(run.stopReason ?? ""));
 /** 心跳超过这么久没更新的轮次视为被打断 */
 const STALE_MS = 60_000;
 
@@ -227,10 +230,10 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       if (active.some((r) => r.threadId === threadId)) throw new ConflictException("这个对话还在回答上一句");
       if (active.length >= settings.userConcurrency) throw new ConflictException("你另一个对话还在进行,等它结束或先停止它");
       if (!content) {
-        const [last] = await tx.select({ status: cAssistantRuns.status }).from(cAssistantRuns).where(eq(cAssistantRuns.threadId, threadId)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
+        const [last] = await tx.select({ status: cAssistantRuns.status, stopReason: cAssistantRuns.stopReason }).from(cAssistantRuns).where(eq(cAssistantRuns.threadId, threadId)).orderBy(desc(cAssistantRuns.createdAt)).limit(1);
         const rows = await tx.select().from(cAssistantMessages).where(eq(cAssistantMessages.threadId, threadId)).orderBy(asc(cAssistantMessages.seq));
         const tail = historyOf(rows).at(-1);
-        if (!last || !RESUMABLE.includes(last.status) || !tail || tail.role === "assistant") throw new ConflictException("没有可以接着跑的内容,直接说一句吧");
+        if (!last || !resumable(last) || !tail || tail.role === "assistant") throw new ConflictException("没有可以接着跑的内容,直接说一句吧");
       }
       const [created] = await tx.insert(cAssistantRuns).values({
         threadId, userId: user.id, projectId, status: "queued", persona: prefs.persona, promptVersion: SYSTEM_PROMPT_VERSION,
