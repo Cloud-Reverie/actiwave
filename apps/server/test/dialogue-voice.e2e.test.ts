@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssets, cProjectVersions, cShots } from "@actiwave/db";
+import { cAssets, cProjects, cProjectVersions, cShots } from "@actiwave/db";
 import { createStorage } from "@actiwave/storage";
 import { createTestApp } from "./app";
 import { freshEditRequest, truncateUsers, uniqueUsername, saveShot, opsProblems } from "./helpers";
@@ -99,6 +99,26 @@ describe("对白配音 e2e(ADR-058)", () => {
     const missing = await voices([{ beatId: "beat_v1", lineId: "line_nope" }]);
     expect(missing.statusCode).toBe(400);
     expect(missing.json().message).toContain("line_nope");
+  });
+
+  it("小秘书发起(进程内,ADR-089):计划逐句给溯源或原因;带来源运行 id 受理的任务来源记 assistant、记在那一轮名下", async () => {
+    const { AssetsService } = await import("../src/modules/assets/assets.service");
+    const service = app.get(AssetsService);
+    const [owner] = await db.select({ ownerId: cProjects.ownerId }).from(cProjects).where(eq(cProjects.id, projectId));
+    const user = { id: owner!.ownerId, username: "x", roles: ["creator"] } as never;
+    const plans = await service.planVoices(user, projectId, shotId, [...both, { beatId: "beat_v1", lineId: "line_nope" }]);
+    expect(plans.map((p) => [p.lineId, p.label, !!p.provenance, p.problem ?? null])).toEqual([
+      ["line_t1", "第 1 拍第 1 句", true, null],
+      ["line_t2", "第 1 拍第 2 句", true, null],
+      ["line_nope", "第 1 拍的台词 line_nope", false, expect.stringContaining("不存在")],
+    ]);
+    const runId = randomUUID();
+    const res = await service.generateVoices(user, projectId, shotId, [both[0]!], { originRunId: runId });
+    const [asset] = await db.select().from(cAssets).where(eq(cAssets.id, res.accepted[0]!.assetId));
+    expect(asset!.provenance).toMatchObject({ originRunId: runId, lineId: "line_t1" });
+    const ledger = Array.from(await db.execute(sql`select origin, origin_ref from c_ai_ledger l
+      join c_generation_executions e on e.id = l.call_id where e.asset_id = ${asset!.id}::uuid`)) as Array<{ origin: string; origin_ref: string }>;
+    expect(ledger).toEqual([{ origin: "assistant", origin_ref: runId }]);
   });
 
   it("按台词 id 认句子:前面插了一句,配的还是原来那句(ADR-080)", async () => {
