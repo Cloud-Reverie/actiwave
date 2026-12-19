@@ -16,3 +16,5 @@ export * from "./edit-tools";
 export * from "./edit-refs";
 export * from "./shot-rows";
 export * from "./structure-tools";
+export * from "./l10n";
+export * from "./l10n-tools";

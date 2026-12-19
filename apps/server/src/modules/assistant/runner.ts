@@ -14,7 +14,7 @@ import { Injectable } from "@nestjs/common";
 import { asc, eq, max } from "drizzle-orm";
 import { addUsage, runKernel, ZERO_USAGE, type CallEnd, type KernelEvent, type KernelHooks, type KernelMessage, type KernelOutcome, type KernelTool, type KernelUsage } from "@actiwave/assistant-kernel";
 import {
-  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
+  askUserOutput, askUserSpec, buildSystemPrompt, EDIT_TOOLS, L10N_EDIT_TOOLS, L10N_READ_TOOLS, STRUCTURE_TOOLS, parseInput, personaOf, READ_TOOLS, rebuildWork, runEdit, toJsonSchema, toolError, ToolInputError,
   type EditState, type StagedChange, type ToolOutput, type TurnLimits,
 } from "@actiwave/assistant";
 import type { ChatUsage } from "@actiwave/db/budget";
@@ -166,7 +166,7 @@ export class AssistantRunner {
   /** 这一轮的工作副本:作品现在的内容 + 这个对话里还没处理的暂存改动(对不上的项不进工作副本,下次暂存时从这一批里去掉) */
   private async editBox(run: typeof cAssistantRuns.$inferSelect): Promise<EditBox> {
     const snapshot = await this.works.load(run.userId, run.projectId!);
-    const base = { project: snapshot.project, boards: snapshot.boards };
+    const base = { project: snapshot.project, boards: snapshot.boards, ...(snapshot.l10n ? { l10n: snapshot.l10n } : {}) };
     const pending = await this.changesets.pendingOf(run.threadId);
     let staged: StagedChange[] = [];
     if (pending) {
@@ -210,7 +210,7 @@ export class AssistantRunner {
       ({ text: out.text, details: { summary: out.summary, ...extra }, ...(out.isError ? { isError: true } : {}) });
     const message = (err: unknown, what: string) => (err instanceof ToolInputError ? err.message : `${what}出错:${err instanceof Error ? err.message : String(err)}`);
 
-    const read: KernelTool[] = READ_TOOLS.map(({ spec, run: exec }) => ({
+    const read: KernelTool[] = [...READ_TOOLS, ...L10N_READ_TOOLS].map(({ spec, run: exec }) => ({
       name: spec.name,
       label: spec.label,
       description: spec.description,
@@ -218,7 +218,7 @@ export class AssistantRunner {
       execute: async (args) => {
         let out: ToolOutput;
         try {
-          out = exec(parseInput(spec, args), { project: box.state.work.project });
+          out = exec(parseInput(spec, args), { project: box.state.work.project, l10n: box.state.work.l10n });
         } catch (err) {
           out = toolError(message(err, "读取"));
         }
@@ -226,7 +226,7 @@ export class AssistantRunner {
         return result(out);
       },
     }));
-    const write: KernelTool[] = [...EDIT_TOOLS, ...STRUCTURE_TOOLS].map((tool) => ({
+    const write: KernelTool[] = [...EDIT_TOOLS, ...STRUCTURE_TOOLS, ...L10N_EDIT_TOOLS].map((tool) => ({
       name: tool.spec.name,
       label: tool.spec.label,
       description: tool.spec.description,

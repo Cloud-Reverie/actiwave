@@ -9,10 +9,12 @@ import { projectWarnings, reachableShots, validateProject, type EntityCard, type
 import { clip, conditionText, effectText, namesOf, type Names } from "./format";
 import { searchWork, SEARCH_KINDS } from "./search";
 import { ToolInputError, type ToolOutput, type ToolSpec } from "./tools";
+import type { L10nState } from "./l10n";
 
-/** 读类工具看到的作品 */
+/** 读类工具看到的作品(多语言只在作品加了别的语言时有) */
 export interface WorkView {
   project: Project;
+  l10n?: L10nState;
 }
 
 const json = (value: unknown) => JSON.stringify(value);

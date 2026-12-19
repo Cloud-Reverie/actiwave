@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createDb } from "@actiwave/db/node";
-import { cAssistantControl, cCodexEntities, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
+import { cAssistantControl, cCodexEntities, cLocalizations, cProjects, cShotRestorePoints, cShots } from "@actiwave/db";
 import type { KernelModel, ScriptedCall, ScriptedReply } from "@actiwave/assistant-kernel";
 import {
   AssistantApplyResultSchema, AssistantChangesetSchema, AssistantEventSchema, AssistantThreadDetailSchema, AssistantUndoResultSchema,
@@ -414,6 +414,35 @@ describe("结构改动", () => {
     expect(blocked.changeset.items[0]).toMatchObject({ state: "rejected", reason: expect.stringContaining("还有地方在用它") });
     const names = (await db.select({ name: cCodexEntities.name }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId))).map((x) => x.name).sort();
     expect(names).toEqual(["老周", "阿海"].sort());
+  });
+
+  it("改译文:台词按台词 id 认,前面插了句也对得上;应用写进译文表,撤销还原", async () => {
+    const { projectId, threadId } = await fresh();
+    await db.update(cProjects).set({ languages: { source: "zh-CN", targets: [{ lang: "en", live: true }] } }).where(eq(cProjects.id, projectId));
+    await db.insert(cLocalizations).values({ projectId, lang: "en", key: "shot/light/beat/b1/line/0", kind: "text", value: "Foggy tonight.", source: "今晚有雾。", origin: "human", reviewed: true });
+    script = calling([{ name: "l10n_edit", args: { lang: "英语", edits: [
+      { entry: "shot/light/line/l1", text: "Thick fog tonight." },
+      { entry: "shot/light/line/l2", text: "The boat should be back." },
+    ] } }]);
+    await turn(threadId, "英文版第一句改成 Thick fog tonight,第二句补上");
+    const card = await pendingOf(threadId);
+    expect(card.items.map((i) => [i.group.res, i.kind, i.before, i.after])).toEqual([
+      ["l10n", "set", "Foggy tonight.", "Thick fog tonight."],
+      ["l10n", "insert", null, "The boat should be back."],
+    ]);
+    const en = async () => Object.fromEntries((await db.select({ key: cLocalizations.key, value: cLocalizations.value }).from(cLocalizations)
+      .where(and(eq(cLocalizations.projectId, projectId), eq(cLocalizations.lang, "en")))).map((r) => [r.key, r.value]));
+
+    // 应用之前有人在这一拍开头插了一句:两句台词往后挪,译文跟着台词 id 走
+    const r = await api("POST", `creator/projects/${projectId}/shots/light/ops`, creator, {
+      batchId: randomUUID(), ops: [{ op: "insert", list: { kind: "lines", beat: "b1" }, item: { id: "l0", speaker: "旁白", text: "海上起了雾。" }, after: null }],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(AssistantApplyResultSchema.parse((await apply(card.id)).json()).applied).toBe(true);
+    expect(await en()).toEqual({ "shot/light/beat/b1/line/1": "Thick fog tonight.", "shot/light/beat/b1/line/2": "The boat should be back." });
+
+    expect(AssistantUndoResultSchema.parse((await undo(card.id)).json()).done).toBe(true);
+    expect(await en()).toEqual({ "shot/light/beat/b1/line/1": "Foggy tonight." });
   });
 
   it("加章节:应用写进作品,撤销去掉", async () => {

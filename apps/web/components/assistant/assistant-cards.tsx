@@ -29,7 +29,7 @@ const clock = (iso: string) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-function Glyph({ name }: { name: "shot" | "codex" | "project" | "graph" | "chev-down" | "chev-right" | "out" | "undo" | "alert" | "check" }) {
+function Glyph({ name }: { name: "shot" | "codex" | "project" | "graph" | "l10n" | "chev-down" | "chev-right" | "out" | "undo" | "alert" | "check" }) {
   const common = { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
   switch (name) {
     case "shot":
@@ -60,6 +60,13 @@ function Glyph({ name }: { name: "shot" | "codex" | "project" | "graph" | "chev-
           <circle cx="12.5" cy="4" r="1.5" />
           <circle cx="12.5" cy="12" r="1.5" />
           <path d="M5 7.3 11 4.7M5 8.7l6 2.6" />
+        </svg>
+      );
+    case "l10n":
+      return (
+        <svg {...common}>
+          <path d="M2.5 4h6M5.5 2.5V4c0 3-1.5 5-3 6M4 7c.8 1.4 2 2.4 3.5 3" />
+          <path d="m8.5 13.5 2.5-6 2.5 6M9.3 11.6h3.4" />
         </svg>
       );
     case "chev-down":
@@ -143,6 +150,7 @@ function useGroupHref(projectId: string, groups: ChangeGroupView[]) {
     if (g.res === "shot") return `${base}/graph/shot/${encodeURIComponent(g.id)}`;
     if (g.res === "project") return `${base}/overview`;
     if (g.res === "graph") return `${base}/graph?${new URLSearchParams({ storyline: g.id })}`;
+    if (g.res === "l10n") return `${base}/translate?${new URLSearchParams({ lang: g.id })}`;
     const type = codex.data?.entities.find((e) => e.slug === g.id)?.type ?? "character";
     return `${base}/codex?${new URLSearchParams({ type, entity: g.id })}`;
   };

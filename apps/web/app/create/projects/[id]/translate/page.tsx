@@ -7,6 +7,7 @@
  */
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, useCreatorProject } from "@actiwave/api/react";
 import type { LocalizationView, ProjectDetail } from "@actiwave/api";
@@ -52,7 +53,8 @@ export default function TranslatePage({ params }: { params: Promise<{ id: string
   const { id } = use(params);
   const { data: project, isLoading, refetch } = useCreatorProject(id);
   const targets = project?.languages?.targets ?? [];
-  const [picked, setPicked] = useState<string | null>(null);
+  // ?lang= 打开时先选这种语言(小秘书改动卡片的「译文」组头跳过来)
+  const [picked, setPicked] = useState<string | null>(useSearchParams().get("lang"));
   const lang = picked && targets.some((t) => t.lang === picked) ? picked : (targets[0]?.lang ?? null);
 
   const heading = (

@@ -8,11 +8,12 @@ import type { Beat, ChoiceCard, ChoiceOption, Condition, DialogueLine, Project, 
 import { codexFieldSpec, newCodexCard, type CodexOp } from "./codex-ops";
 import type { StagedChange, WorkCopy } from "./changeset";
 import { clip, conditionText, effectText, namesOf, type Names } from "./format";
+import { keyOf, langName, unitsOf } from "./l10n";
 
 export type ChangeKind = "set" | "insert" | "delete" | "move" | "create" | "remove";
 
 /** 卡片上的分组:新建的分镜和它所在的分镜同组(res 记成 shot) */
-export type GroupRes = "shot" | "project" | "codex" | "graph";
+export type GroupRes = "shot" | "project" | "codex" | "graph" | "l10n";
 
 export interface ChangeGroup {
   res: GroupRes;
@@ -347,8 +348,32 @@ function describeNewShot(change: Extract<StagedChange, { res: "newshot" }>, base
   return { where: "这一镜", field: "删掉新建的分镜", kind: "remove", before: `「${doc.title ?? change.shot}」`, after: null, notes };
 }
 
+/** 译文这一行:位置写「哪一镜第几拍 · 对白 · 谁」,说明里带原文 */
+function describeL10n(change: Extract<StagedChange, { res: "l10n" }>, base: WorkCopy, work: WorkCopy): Omit<ChangeView, "id" | "group"> {
+  const op = change.ops[0]!;
+  const unit = [work, base].flatMap((w) => {
+    const key = w.l10n ? keyOf(w.project, op.entry) : undefined;
+    const hit = key ? unitsOf(w.project, w.l10n!).find((u) => u.key === key) : undefined;
+    return hit ? [{ unit: hit, project: w.project }] : [];
+  })[0];
+  let where = op.entry;
+  if (unit) {
+    const m = /^shot\/([^/]+)\/(?:beat\/([^/]+)\/)?/.exec(unit.unit.key);
+    const shot = m ? unit.project.shots.find((s) => s.id === m[1]) : undefined;
+    const beat = shot && m?.[2] ? shot.beats.findIndex((b) => b.id === m[2]) : -1;
+    where = `${shot ? `「${shotTitle(shot, shot.id)}」${beat >= 0 ? `第 ${beat + 1} 拍` : ""} · ` : ""}${unit.unit.label}`;
+  }
+  const notes = unit ? [`原文:${clip(unit.unit.source, 120)}`] : [];
+  const kind = op.old && op.value ? "set" : op.value ? "insert" : "delete";
+  return { where, field: "译文", kind, before: op.old?.value ?? null, after: op.value?.value ?? null, notes };
+}
+
 function groupOf(change: StagedChange, base: Project, work: Project): ChangeGroup {
   switch (change.res) {
+    case "l10n": {
+      const lang = change.ops[0]!.lang;
+      return { res: "l10n", id: lang, title: `译文 · ${langName(lang)}` };
+    }
     case "graph": {
       const line = base.storylines.find((l) => l.id === change.line) ?? work.storylines.find((l) => l.id === change.line);
       return { res: "graph", id: change.line, title: `剧情线「${line?.title?.trim() || change.line}」` };
@@ -379,7 +404,8 @@ export function describeChanges(base: WorkCopy, work: WorkCopy, staged: readonly
       : change.res === "project" ? describeProject(change, base.project, work.project)
         : change.res === "graph" ? describeGraph(change, base.project, work.project)
           : change.res === "newshot" ? describeNewShot(change, base.project, work.project)
-            : describeCodex(change, base.project, work.project);
+            : change.res === "l10n" ? describeL10n(change, base, work)
+              : describeCodex(change, base.project, work.project);
     return { id: change.id, group, ...body };
   });
 }

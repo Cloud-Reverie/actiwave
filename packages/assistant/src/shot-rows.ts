@@ -40,7 +40,7 @@ export function applyShotRowOp(work: WorkCopy, op: ShotRowOp): { work: WorkCopy;
       return { work, outcome: same ? { status: "applied" } : { status: "rejected", rule: "duplicate-id", message: `分镜 id「${op.shot}」已经有了` } };
     }
     const { shot, board } = splitShotDoc(doc);
-    return { work: { project: { ...project, shots: [...project.shots, shot as Shot] }, boards: { ...work.boards, [op.shot]: board } }, outcome: { status: "applied" } };
+    return { work: { ...work, project: { ...project, shots: [...project.shots, shot as Shot] }, boards: { ...work.boards, [op.shot]: board } }, outcome: { status: "applied" } };
   }
   if (index < 0) return { work, outcome: { status: "applied" } }; // 已经不在了,目的已经达到
   const current = joinShotDoc(project.shots[index]!, work.boards[op.shot]);
@@ -50,7 +50,7 @@ export function applyShotRowOp(work: WorkCopy, op: ShotRowOp): { work: WorkCopy;
   const shots = project.shots.slice();
   shots.splice(index, 1);
   const { [op.shot]: _drop, ...boards } = work.boards;
-  return { work: { project: { ...project, shots }, boards }, outcome: { status: "applied" } };
+  return { work: { ...work, project: { ...project, shots }, boards }, outcome: { status: "applied" } };
 }
 
 export function invertShotRowOp(op: ShotRowOp): ShotRowOp {

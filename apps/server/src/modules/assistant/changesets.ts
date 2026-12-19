@@ -20,6 +20,7 @@ import {
   describeChanges,
   invertChange,
   keepMineOp,
+  l10nWrites,
   projectInfoOf,
   readSettings,
   shotDocOf,
@@ -36,6 +37,7 @@ import type { AuthUser } from "../../common/decorators/current-user.decorator";
 import { db } from "../../infra/db/client";
 import { readChapters } from "../projects/chapters";
 import { ProjectsRepository } from "../projects/projects.repository";
+import { assistantL10nRows } from "../projects/projects.service";
 import { applyShotOps, readShotDoc } from "../projects/shot-ops";
 
 /** 改动集里存的操作格式;以后改形状时加一,数据结构升级时旧的批次按 lockAssistantChangesets 处理 */
@@ -161,14 +163,16 @@ async function loadLive(repo: ProjectsRepository, projectId: string, changes: re
     storylineVersions.set(l.storylineSlug, l.version);
     return [{ id: l.storylineSlug, title: l.title, graph: graph.data }];
   });
-  return { work: { project: projectOf(row, codex, shots, storylines), boards }, codexRevisions, shotRevisions, storylineVersions };
+  // 改译文的项:带上语言设置和译文(只按条目名找译文,不需要知道哪些拍放视频)
+  const l10n = changes.some((c) => c.res === "l10n") ? await assistantL10nRows(repo, projectId, row) : undefined;
+  return { work: { project: projectOf(row, codex, shots, storylines), boards, ...(l10n ? { l10n } : {}) }, codexRevisions, shotRevisions, storylineVersions };
 }
 
 /**
  * 把试跑通过的改动写进库(在调用方的事务里)。live 是写之前的内容,next 是这些改动都做完之后的内容。
  * - 分镜:同一镜的操作按先后合成一次,走分镜操作服务(先留恢复点);新建的分镜插一行,撤销新建删这一行。
  * - 剧情图:改到的线先把改之前的图存进历史(标明是小秘书改之前),再整图保存(版本号对得上才写)。
- * - 作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除。
+ * - 作品信息:写改到的那几列;设定条目:按前后对比更新、新建或删除;译文:按前后对比写改了的行、删掉去掉的行。
  */
 async function writeChanges(repo: ProjectsRepository, userId: string, projectId: string, live: LiveWork, next: WorkCopy, changes: readonly StagedChange[]): Promise<void> {
   const changed = () => new ConflictException("写入时作品又被改了,这批改动一项都没有写入,请再试一次");
@@ -210,6 +214,14 @@ async function writeChanges(repo: ProjectsRepository, userId: string, projectId:
     if (projectTargets.has("chapter")) fields.chapters = info.chapters ?? null;
     if (projectTargets.has("variable")) fields.variables = info.variables;
     if (!(await repo.update(projectId, fields))) throw changed();
+  }
+
+  for (const lang of new Set(changes.flatMap((c) => (c.res === "l10n" ? c.ops.map((o) => o.lang) : [])))) {
+    const { upserts, removes } = l10nWrites(live.work.l10n, next.l10n, lang);
+    if (!upserts.length && !removes.length) continue;
+    await repo.saveLocalizations(projectId, lang, upserts.map((r) => ({
+      key: r.key, kind: "text" as const, value: r.value, source: r.source, speech: false, origin: r.origin ?? "ai", reviewed: r.reviewed ?? true,
+    })), removes, userId);
   }
 
   const entities = new Set(changes.flatMap((c) => (c.res === "codex" ? c.ops.map((o) => (o.op === "create" ? o.card.id : o.entity)) : [])));

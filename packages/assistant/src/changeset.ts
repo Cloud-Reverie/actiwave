@@ -6,8 +6,8 @@
  * - 暂存时合并:同一处改了两次只留一项(旧值取第一次的,新值取最后一次的,改回原样就去掉这一项);
  *   改刚加的台词或拍,直接改进「新加」那一项;删掉刚加的台词、章节、变量、设定条目,和「新加」那一项一起去掉;
  *   改这一批里新建的分镜,并进「新建分镜」那一项。
- * - 操作用五套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、
- *   设定条目(本包的 CodexOp)、新建分镜(本包的 ShotRowOp,第二期)。
+ * - 操作用六套:分镜(canvas-model 的 ShotOp)、作品信息(canvas-model 的 ProjectOp)、剧情图(canvas-model 的 GraphOp,第二期)、
+ *   设定条目(本包的 CodexOp)、新建分镜(本包的 ShotRowOp,第二期)、译文(本包的 L10nOp,第二期)。
  * - 剧情图的项做完后查这条线的结构(和剧情分支页保存时同一套校验),带出新问题就整项不做(别人在这期间改过图时会遇到)。
  * - 删除类的项(删设定条目、章节、变量,从剧情线上拿掉一镜,撤销新建分镜)做完后在整部作品上跑一遍校验:
  *   带出了新的错误(有地方还在用它)就整项不做,原因写明是哪里在用。所以试跑删除类的项时,工作副本要是整部作品。
@@ -38,6 +38,7 @@ import {
 } from "@actiwave/canvas-model";
 import { applyCodexOp, CodexOp, invertCodexOp, keepMineCodex } from "./codex-ops";
 import { applyShotRowOp, invertShotRowOp, keepMineShotRow, ShotRowOp } from "./shot-rows";
+import { applyL10nOp, invertL10nOp, keepMineL10n, L10nOp, type L10nState } from "./l10n";
 
 // ---------- 工作副本 ----------
 
@@ -45,6 +46,8 @@ export interface WorkCopy {
   project: Project;
   /** 各分镜的画布板(按分镜 id);删拍时要连带清掉画布板上它的连线和设置 */
   boards: Readonly<Record<string, ShotBoard>>;
+  /** 多语言(第二期):加了别的语言的作品才有;改译文的项在它上面试跑 */
+  l10n?: L10nState;
 }
 
 export function projectInfoOf(project: Project): ProjectInfoDoc {
@@ -87,6 +90,7 @@ export const StagedChange = z.discriminatedUnion("res", [
   z.object({ id: ChangeId, res: z.literal("codex"), ops: z.array(CodexOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("graph"), line: EntityId, ops: z.array(GraphOp).min(1) }).strict(),
   z.object({ id: ChangeId, res: z.literal("newshot"), shot: EntityId, ops: z.array(ShotRowOp).length(1) }).strict(),
+  z.object({ id: ChangeId, res: z.literal("l10n"), ops: z.array(L10nOp).length(1) }).strict(),
 ]);
 export type StagedChange = z.infer<typeof StagedChange>;
 
@@ -96,10 +100,11 @@ export type ChangeDraft =
   | { res: "project"; ops: ProjectOp[] }
   | { res: "codex"; ops: CodexOp[] }
   | { res: "graph"; line: string; ops: GraphOp[] }
-  | { res: "newshot"; shot: string; ops: ShotRowOp[] };
+  | { res: "newshot"; shot: string; ops: ShotRowOp[] }
+  | { res: "l10n"; ops: L10nOp[] };
 
 type AnyChange = StagedChange | ChangeDraft;
-export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | ShotRowOp;
+export type AnyOp = ShotOp | ProjectOp | CodexOp | GraphOp | ShotRowOp | L10nOp;
 
 /** 删除类的项:做完要在整部作品上查有没有地方还在用被删的东西 */
 export function isRemoval(change: AnyChange): boolean {
@@ -108,7 +113,8 @@ export function isRemoval(change: AnyChange): boolean {
     case "project": return change.ops.some((o) => o.op === "delete");
     case "graph": return change.ops.some((o) => o.op === "node-remove");
     case "newshot": return change.ops[0]!.op === "remove";
-    case "shot": return false;
+    case "shot":
+    case "l10n": return false;
   }
 }
 
@@ -158,7 +164,7 @@ export function applyChangeOp(work: WorkCopy, change: AnyChange, op: AnyOp): { w
       const { shot, board } = splitShotDoc(r.shot);
       const shots = project.shots.slice();
       shots[i] = shot;
-      return { work: { project: { ...project, shots }, boards: { ...work.boards, [change.shot]: board } }, outcome: r.outcome };
+      return { work: { ...work, project: { ...project, shots }, boards: { ...work.boards, [change.shot]: board } }, outcome: r.outcome };
     }
     case "project": {
       const r = applyProjectOp(projectInfoOf(project), op as ProjectOp);
@@ -181,6 +187,11 @@ export function applyChangeOp(work: WorkCopy, change: AnyChange, op: AnyOp): { w
       return { work: { ...work, project: { ...project, storylines } }, outcome: r.outcome };
     }
     case "newshot": return applyShotRowOp(work, op as ShotRowOp);
+    case "l10n": {
+      const r = applyL10nOp(project, work.l10n, op as L10nOp);
+      if (r.outcome.status !== "applied" || r.l10n === work.l10n) return { work, outcome: r.outcome };
+      return { work: { ...work, l10n: r.l10n }, outcome: r.outcome };
+    }
   }
 }
 
@@ -220,6 +231,7 @@ export function invertChange<T extends AnyChange>(change: T): T {
     case "codex": return { ...change, ops: change.ops.map(invertCodexOp).reverse() };
     case "graph": return { ...change, ops: change.ops.map(invertGraphOp).reverse() };
     case "newshot": return { ...change, ops: [invertShotRowOp(change.ops[0]!)] };
+    case "l10n": return { ...change, ops: change.ops.map(invertL10nOp).reverse() };
   }
 }
 
@@ -231,6 +243,7 @@ export function keepMineOp(res: StagedChange["res"], op: AnyOp, conflict: Extrac
     case "codex": return keepMineCodex(op as CodexOp, conflict);
     case "graph": return keepMineGraph(op as GraphOp, conflict);
     case "newshot": return work ? keepMineShotRow(op as ShotRowOp, work) : op;
+    case "l10n": return keepMineL10n(op as L10nOp, conflict);
   }
 }
 
@@ -240,6 +253,10 @@ const sameSet = (a: AnyChange, b: AnyChange): boolean => {
   if (a.res !== b.res || a.ops.length !== 1 || b.ops.length !== 1) return false;
   const x = a.ops[0]!;
   const y = b.ops[0]!;
+  if (a.res === "l10n") {
+    const p = x as L10nOp, q = y as L10nOp;
+    return p.lang === q.lang && p.entry === q.entry;
+  }
   if (x.op !== "set" || y.op !== "set" || a.res === "graph" || a.res === "newshot") return false;
   if (a.res === "shot" && b.res === "shot" && a.shot !== b.shot) return false;
   const tx = "target" in x ? x.target : (x as { entity: string }).entity;
