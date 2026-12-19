@@ -10,6 +10,7 @@ import { WorkSearch } from "@/components/work-search";
 import { tokenStore, useToken } from "@/lib/token";
 import { currentPath, loginHref } from "@/lib/login-redirect";
 import { useLogout } from "@/lib/logout";
+import { AssistantEntry } from "@/components/assistant/assistant-entry";
 
 /** 头像底色:按用户名稳定取色,同一用户恒定(深水剧场色板,ADR-037) */
 const AVATAR_COLORS = [1, 2, 3, 4, 5].map((i) => `var(--avatar-${i})`);
@@ -118,6 +119,8 @@ export function SiteHeader() {
         </form>
       )}
       <span className="spacer" />
+      {/* 小秘书入口:只在作品里(ADR-086) */}
+      {workId && <AssistantEntry />}
       <Link className="btn btn-primary nav-create" href="/create/new">
         ＋ 开始创作
       </Link>

@@ -1,4 +1,21 @@
 import {
+  AssistantAdminSettingsSchema,
+  AssistantEventSchema,
+  AssistantRunSchema,
+  AssistantStatusSchema,
+  AssistantThreadDetailSchema,
+  AssistantThreadSchema,
+  type AssistantAdminSettings,
+  type AssistantEvent,
+  type AssistantPrefsPatch,
+  type AssistantRun,
+  type AssistantRunCreate,
+  type AssistantSettingsPatch,
+  type AssistantStatus,
+  type AssistantThread,
+  type AssistantThreadDetail,
+} from "./contract";
+import {
   localizationGetEndpoint,
   localizationSaveEndpoint,
   localizationAiEndpoint,
@@ -1183,6 +1200,72 @@ export const api = {
       }
     }
   },
+
+  // ---------- AI 小秘书(ADR-086) ----------
+  assistantStatus: (): Promise<AssistantStatus> =>
+    request("GET", "/api/creator/assistant/status").then((d) => AssistantStatusSchema.parse(d)),
+  assistantPatchPrefs: (patch: AssistantPrefsPatch): Promise<AssistantStatus> =>
+    request("PATCH", "/api/creator/assistant/prefs", patch).then((d) => AssistantStatusSchema.parse(d)),
+  assistantThreads: (projectId: string): Promise<{ items: AssistantThread[] }> =>
+    request("GET", `/api/creator/assistant/threads?${searchOf({ projectId })}`).then((d) =>
+      z.object({ items: z.array(AssistantThreadSchema) }).parse(d),
+    ),
+  assistantCreateThread: (projectId: string): Promise<AssistantThread> =>
+    request("POST", "/api/creator/assistant/threads", { projectId }).then((d) => AssistantThreadSchema.parse(d)),
+  assistantThread: (id: string): Promise<AssistantThreadDetail> =>
+    request("GET", `/api/creator/assistant/threads/${encodeURIComponent(id)}`).then((d) => AssistantThreadDetailSchema.parse(d)),
+  assistantPatchThread: (id: string, patch: { title?: string; status?: "active" | "archived" }): Promise<AssistantThread> =>
+    request("PATCH", `/api/creator/assistant/threads/${encodeURIComponent(id)}`, patch).then((d) => AssistantThreadSchema.parse(d)),
+  /** 发起一轮:text 是这句话;不给 text 表示从上次中断处接着跑 */
+  assistantCreateRun: (threadId: string, body: AssistantRunCreate): Promise<AssistantRun> =>
+    request("POST", `/api/creator/assistant/threads/${encodeURIComponent(threadId)}/runs`, body).then((d) => AssistantRunSchema.parse(d)),
+  assistantRun: (id: string): Promise<AssistantRun> =>
+    request("GET", `/api/creator/assistant/runs/${encodeURIComponent(id)}`).then((d) => AssistantRunSchema.parse(d)),
+  assistantCancelRun: (id: string): Promise<AssistantRun> =>
+    request("POST", `/api/creator/assistant/runs/${encodeURIComponent(id)}/cancel`).then((d) => AssistantRunSchema.parse(d)),
+  /** 一轮的事件流(SSE):after 是最后收到的序号,断线重连时缺的补发;服务端在 end 之后关流 */
+  assistantEvents: async function* (runId: string, after = 0, signal?: AbortSignal): AsyncGenerator<AssistantEvent> {
+    const t = config.getToken?.();
+    const res = await fetch(`${getApiConfig().baseUrl}/api/creator/assistant/runs/${encodeURIComponent(runId)}/events?${searchOf({ after })}`, {
+      headers: { ...(t ? { authorization: `Bearer ${t}` } : {}), accept: "text/event-stream" },
+      signal,
+    });
+    if (res.status === 401) config.onUnauthorized?.();
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      let message = `请求失败(${res.status})`;
+      try {
+        const body = JSON.parse(text) as { message?: unknown };
+        if (typeof body.message === "string") message = body.message;
+      } catch {
+        // 非 JSON 响应体,用状态码
+      }
+      throw new ApiError(res.status, message);
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += value;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        const raw = JSON.parse(payload) as { type?: string };
+        if (raw.type === "ping") continue;
+        const parsed = AssistantEventSchema.safeParse(raw);
+        if (parsed.success) yield parsed.data;
+      }
+    }
+  },
+  adminAssistantSettings: (): Promise<AssistantAdminSettings> =>
+    request("GET", "/api/admin/assistant/settings").then((d) => AssistantAdminSettingsSchema.parse(d)),
+  adminPatchAssistantSettings: (patch: AssistantSettingsPatch): Promise<AssistantAdminSettings> =>
+    request("PATCH", "/api/admin/assistant/settings", patch).then((d) => AssistantAdminSettingsSchema.parse(d)),
 
   // ---------- 角色路径规则 ----------
   adminRoleRules: (key: string): Promise<RoleRulesView> =>
