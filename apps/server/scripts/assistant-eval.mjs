@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * AI 小秘书评测(ADR-086 第零期):经创作端接口对示范作品提问,按题目里的标准判对错,记下步数、用时、用量和花费。
- * 走的是完整链路(发起一轮、执行器、内核、读类工具、计费、落库),和创作者在面板里提问一样。
+ * AI 小秘书评测(ADR-086 第零期问答、ADR-087 第一期改稿):经创作端接口对示范作品提问或提改稿要求,
+ * 按题目里的标准判对错(回答 + 改动卡片上的条目),记下步数、用时、用量和花费。
+ * 走的是完整链路(发起一轮、执行器、内核、读写工具、暂存、计费、落库),和创作者在面板里提问一样。
+ * 改动只进暂存区:每道题判完把还没应用的放弃掉;标了 apply 的题点「应用」后再「撤销这一批」,示范作品最后回到原样。
  *
  * 只用仓库自带的三部示范作品(assistant-eval-cases.mjs),作品要先在这个账号下:
  *   pnpm --filter @actiwave/server db:seed && node scripts/seed-changye.mjs && node scripts/seed-rainstop.mjs
@@ -90,11 +92,46 @@ const asList = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 const hit = (text, p) => (p instanceof RegExp ? p.test(text) : text.includes(p));
 const show = (p) => (p instanceof RegExp ? String(p) : `「${p}」`);
 
+/** 改动卡片上的条目是否满足题目的 changes(没写 = 一项都不能有) */
+export function gradeChanges(spec, items) {
+  const misses = [];
+  const want = spec ?? { none: true };
+  const list = (k) => asList(want[k]);
+  if (want.none) {
+    if (items.length) misses.push(`不该有改动,却暂存了 ${items.length} 项`);
+    return misses;
+  }
+  if (!items.length) return [`没有暂存任何改动`];
+  if (want.min !== undefined && items.length < want.min) misses.push(`改动 ${items.length} 项,少于 ${want.min}`);
+  if (want.max !== undefined && items.length > want.max) misses.push(`改动 ${items.length} 项,多于 ${want.max}`);
+  const res = list("res");
+  if (res.length) for (const i of items) if (!res.includes(i.group.res)) misses.push(`动到了不该动的${i.group.res}「${i.group.title}」`);
+  for (const g of list("groups")) if (!items.some((i) => i.group.title.includes(g))) misses.push(`没动到「${g}」`);
+  const afters = items.map((i) => i.after ?? "").join("\n");
+  for (const p of list("after")) if (!hit(afters, p)) misses.push(`改后的内容里缺 ${show(p)}`);
+  for (const p of list("forbidAfter")) if (hit(afters, p)) misses.push(`改后的内容里不该有 ${show(p)}`);
+  for (const k of list("kinds")) if (!items.some((i) => i.kind === k)) misses.push(`缺 ${k} 类改动`);
+  if (want.check) {
+    const m = want.check(items);
+    if (m) misses.push(m);
+  }
+  return misses;
+}
+
 /** 按题目判一道题:返回没满足的项(空 = 通过) */
 export function grade(c, result) {
   const misses = [];
-  if (result.status !== "completed" || !["completed", "ended"].includes(result.stopReason ?? "")) misses.push(`这一轮没有正常答完(${result.status}/${result.stopReason ?? "-"}${result.error ? `:${result.error}` : ""})`);
-  const text = result.answer;
+  const ended = result.status === "completed" && ["completed", "ended"].includes(result.stopReason ?? "");
+  if (c.asks) {
+    if (!(result.status === "completed" && result.stopReason === "ask_user") && !/[??]/.test(result.answer)) misses.push("没有先问用户");
+  } else if (!ended && !(c.mayAsk && result.status === "completed" && result.stopReason === "ask_user")) {
+    const why = result.stopReason === "ask_user" ? `:问了「${result.asked ?? ""}」` : result.error ? `:${result.error}` : "";
+    misses.push(`这一轮没有正常答完(${result.status}/${result.stopReason ?? "-"}${why})`);
+  }
+  misses.push(...gradeChanges(c.asks ? { none: true } : c.changes, result.changes ?? []));
+  if (result.applyMisses) misses.push(...result.applyMisses);
+  // 用 ask_user 提的问题也算回答的一部分
+  const text = [result.answer, result.asked].filter(Boolean).join("\n");
   for (const p of asList(c.all)) if (!hit(text, p)) misses.push(`缺 ${show(p)}`);
   for (const group of asList(c.any)) if (!asList(group).some((p) => hit(text, p))) misses.push(`缺其一:${asList(group).map(show).join(" / ")}`);
   for (const p of [...asList(c.forbid), ...ALWAYS_FORBID]) if (hit(text, p)) misses.push(`不该出现 ${show(p)}${p instanceof RegExp ? `(如「${text.match(p)[0]}」)` : ""}`);
@@ -140,16 +177,36 @@ async function runCase(c, projects) {
   const replies = detail.messages.slice(lastUser + 1).filter((m) => m.role === "assistant");
   const answer = replies.filter((m) => m.tools.length === 0).map((m) => m.text).join("\n\n").trim();
   const tools = replies.flatMap((m) => m.tools.map((t) => t.name));
+  const asked = replies.flatMap((m) => m.tools).find((t) => t.ask)?.ask?.question ?? null;
+  // 这一题的改动:最后一轮的卡片;多轮时改动并在同一张待应用卡片里,取最新的那张
+  const cards = detail.changesets ?? [];
+  const card = cards.find((cs) => cs.runId === last.id) ?? cards.filter((cs) => cs.status === "pending").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  const changes = card ? card.items : [];
+  const applyMisses = c.apply && card ? await applyAndUndo(card) : c.apply ? ["没有改动可应用"] : undefined;
+  for (const cs of cards) if (cs.status === "pending") await api("POST", `/creator/assistant/changesets/${cs.id}/discard`).catch(() => {});
   const sum = (k) => runs.reduce((n, r) => n + (r[k] ?? 0), 0);
   const usage = runs.reduce((u, r) => ({ input: u.input + r.usage.input, output: u.output + r.usage.output, cacheRead: u.cacheRead + r.usage.cacheRead }), { input: 0, output: 0, cacheRead: 0 });
   return {
     id: c.id, work: c.work, turns: c.turns, threadId: thread.id, status: last.status, stopReason: last.stopReason, error: last.error,
     model: last.modelKey, steps: sum("steps"), seconds: Math.round((Date.now() - started) / 100) / 10,
-    costMilli: sum("costMilli"), chatMpt: sum("chatMpt"), usage, tools, answer,
+    costMilli: sum("costMilli"), chatMpt: sum("chatMpt"), usage, tools, answer, asked,
+    changes: changes.map(({ id, group, where, field, kind, before, after }) => ({ id, group, where, field, kind, before, after })),
+    ...(applyMisses ? { applyMisses } : {}),
   };
 }
 
+/** 点「应用」再「撤销这一批」:两步都要成功 */
+async function applyAndUndo(card) {
+  const misses = [];
+  const applied = await api("POST", `/creator/assistant/changesets/${card.id}/apply`, {}).catch((e) => ({ error: e.message }));
+  if (applied.error || !applied.applied) return [`应用没成功${applied.error ? `:${applied.error}` : ""}`];
+  const undone = await api("POST", `/creator/assistant/changesets/${card.id}/undo`, {}).catch((e) => ({ error: e.message }));
+  if (undone.error || !undone.done) misses.push(`撤销没成功${undone.error ? `:${undone.error}` : ""}`);
+  return misses;
+}
+
 const yuan = (milli) => `¥${(milli / 1000).toFixed(3)}`;
+const clipText = (s) => (s == null ? null : (s.length > 120 ? `${s.slice(0, 120)}…` : s).replace(/\n+/g, " / "));
 const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n+/g, " ");
 
 function report(rows) {
@@ -167,13 +224,22 @@ function report(rows) {
     `- 花费(渠道成本)${yuan(cost)},扣点 ${(mpt / 1000).toFixed(1)} 点;平均每题 ${avg("steps")} 步、${avg("seconds")} 秒`,
     `- 输入 ${input} tokens,其中命中缓存 ${cached}(${input ? Math.round((cached / input) * 100) : 0}%)`,
     "",
-    "| 题 | 作品 | 结果 | 步数 | 秒 | 花费 | 工具 | 没满足的 |",
-    "|---|---|---|---|---|---|---|---|",
-    ...rows.map((r) => `| ${r.id} | ${r.work} | ${r.misses.length ? "未过" : "通过"} | ${r.steps ?? "-"} | ${r.seconds ?? "-"} | ${r.costMilli !== undefined ? yuan(r.costMilli) : "-"} | ${cell((r.tools ?? []).join(", ") || "-")} | ${cell(r.misses.join(";") || "-")} |`),
+    "| 题 | 作品 | 结果 | 步数 | 秒 | 花费 | 工具 | 改动 | 没满足的 |",
+    "|---|---|---|---|---|---|---|---|---|",
+    ...rows.map((r) => `| ${r.id} | ${r.work} | ${r.misses.length ? "未过" : "通过"} | ${r.steps ?? "-"} | ${r.seconds ?? "-"} | ${r.costMilli !== undefined ? yuan(r.costMilli) : "-"} | ${cell((r.tools ?? []).join(", ") || "-")} | ${r.changes?.length ?? 0} | ${cell(r.misses.join(";") || "-")} |`),
     "",
     "## 回答",
     "",
-    ...rows.flatMap((r) => [`### ${r.id}(${r.misses.length ? "未过" : "通过"})`, "", ...r.turns.map((t) => `> ${t}`), "", r.answer || r.error || "(没有回答)", ""]),
+    ...rows.flatMap((r) => [
+      `### ${r.id}(${r.misses.length ? "未过" : "通过"})`,
+      "",
+      ...r.turns.map((t) => `> ${t}`),
+      "",
+      r.answer || r.error || "(没有回答)",
+      ...(r.asked ? ["", `问用户:${r.asked}`] : []),
+      ...(r.changes?.length ? ["", "改动:", "", ...r.changes.map((i) => `- ${i.group.title} · ${i.where} · ${i.field}:${clipText(i.before) ?? "(无)"} → ${clipText(i.after) ?? "(无)"}`)] : []),
+      "",
+    ]),
   ];
   return lines.join("\n");
 }

@@ -369,7 +369,7 @@ export const WorkEditMetaInput = z.object({
   }).strict()).max(30).optional().describe("改章节名和题记(不能增删章节)"),
   variables: z.array(z.object({
     variable: z.string().min(1).max(100).describe("变量名;人物变量写成「人物名.变量名」"),
-    description: z.string().max(500).describe("变量说明;空字符串表示去掉"),
+    description: z.string().max(500).describe("变量说明(整段替换);空字符串表示去掉。说明常以变量的中文名开头(如「人心所向(全局):」),作者靠它认变量,改写时保留这个名字,除非用户要改名"),
   }).strict()).max(50).optional().describe("改变量的说明(不能增删变量、改类型和初始值)"),
 }).strict();
 
