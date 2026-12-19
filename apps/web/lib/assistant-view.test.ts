@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantActionProposal, AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun } from "@actiwave/api";
+import type { AssistantActionState, AssistantChange, AssistantChangeset, AssistantMessage, AssistantRun, MediaProposal, TranslateProposal } from "@actiwave/api";
 import {
   ACTION_PILL, actionCardsOf, actionPhase, actionResultText, actionStateOf, applyEvent, askOf, blocks, cardStatus, cardsByTurn, changeLabel, elapsed,
   groupChanges, groupSummary, groupTurns, inlines, isActive, isRemovalItem, latestActionCalls, memoLines, memoProblem, mergeChangesets, mergeMessages, pageCue,
-  replyTexts, startLive, toolRows, toolsLine,
+  mediaResultText, replyTexts, startLive, toolRows, toolsLine,
 } from "./assistant-view";
+import { mediaAsks, mediaTotals } from "@actiwave/api";
 
 const msg = (seq: number, role: "user" | "assistant", extra: Partial<AssistantMessage> = {}): AssistantMessage => ({
   id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
@@ -284,7 +285,7 @@ describe("第二期:删除标记、直接应用", () => {
 });
 
 describe("第二期:确认卡(补翻)", () => {
-  const proposal = (extra: Partial<AssistantActionProposal> = {}): AssistantActionProposal => ({
+  const proposal = (extra: Partial<TranslateProposal> = {}): TranslateProposal => ({
     kind: "l10n_translate",
     lang: "en",
     langName: "英语",
@@ -300,6 +301,8 @@ describe("第二期:确认卡(补翻)", () => {
     callId: "t1",
     kind: "l10n_translate",
     lang: "en",
+    media: null,
+    progress: null,
     status: "running",
     runId: "00000000-0000-4000-8000-000000000009",
     total: 120,
@@ -321,17 +324,17 @@ describe("第二期:确认卡(补翻)", () => {
         ],
       }),
     ];
-    expect(actionCardsOf(toolRows(replies)).map((c) => [c.callId, c.proposal.count])).toEqual([["t1", 120]]);
+    expect(actionCardsOf(toolRows(replies)).map((c) => [c.callId, c.proposal.kind === "l10n_translate" && c.proposal.count])).toEqual([["t1", 120]]);
     expect(toolsLine(toolRows(replies))).toBe("读了 1 次、出了 1 张确认卡:批量补翻");
     let live = startLive(run());
     live = applyEvent(live, { seq: 1, type: "tool_start", callId: "t3", name: "l10n_translate", label: "批量补翻" });
     live = applyEvent(live, { seq: 2, type: "tool_end", callId: "t3", name: "l10n_translate", isError: false, summary: "出了确认卡", action: proposal({ lang: "ja" }) });
     const liveRows = toolRows([msg(3, "assistant", { tools: [{ callId: "t3", name: "l10n_translate", label: "批量补翻", summary: null, isError: false }] })], live.tools);
-    expect(actionCardsOf(liveRows).map((c) => c.proposal.lang)).toEqual(["ja"]);
+    expect(actionCardsOf(liveRows).map((c) => c.proposal.kind === "l10n_translate" && c.proposal.lang)).toEqual(["ja"]);
   });
 
   it("动作轮的进度事件:正在跑的优先,其次是对话详情里的", () => {
-    let live = startLive(run({ action: { kind: "l10n_translate", callId: "t1", lang: "en" } }));
+    let live = startLive(run({ action: { kind: "l10n_translate", callId: "t1", lang: "en", media: null } }));
     live = applyEvent(live, { seq: 1, type: "action", action: state({ done: 80 }) });
     expect(live.action?.done).toBe(80);
     const stored = [state({ callId: "t0", status: "done" }), state({ done: 40 })];
@@ -364,5 +367,45 @@ describe("第二期:确认卡(补翻)", () => {
     expect(actionResultText(state({ status: "stopped" }), "英语", pts)).toBe("已停止:译了 40 条,还剩 80 条。已译的都留着。花了 1.5 点。");
     expect(actionResultText(state({ status: "failed", error: "额度不够" }), "英语", pts)).toBe("出错了:额度不够。已译的 40 条留着。花了 1.5 点。");
     expect(actionResultText(state({ status: "interrupted" }), "英语", pts)).toContain("被服务更新打断了");
+  });
+});
+
+describe("第三期:生成卡(ADR-089)", () => {
+  const item = (beatId: string, category: MediaProposal["items"][number]["category"], estimateMpt: number | null = 1000) => ({
+    shotId: "s1", beatId, label: `「夜里点灯」第 ${beatId} 拍`, category, amount: 6, estimateListMpt: estimateMpt, estimateMpt,
+  });
+  const card = (extra: Partial<MediaProposal> = {}): MediaProposal => ({
+    kind: "media_generate", media: "video", shots: [{ id: "s1", title: "夜里点灯" }],
+    items: [item("1", "go"), item("2", "noImage"), item("3", "blocked", null)], answers: {},
+    count: 1, estimateMpt: 1000, pool: { name: "创作池", balanceMpt: 50000 }, short: false, pending: false, ...extra,
+  });
+  const state = (extra: Partial<AssistantActionState> = {}): AssistantActionState => ({
+    callId: "m1", kind: "media_generate", lang: null, media: "video", status: "done", runId: "00000000-0000-4000-8000-000000000009",
+    total: 2, done: 0, remaining: 1, issues: 0, progress: { ready: 1, failed: 0, pending: 1, written: 0, changed: 0 }, spentMpt: 4000, error: null, ...extra,
+  });
+  const pts = (mpt: number) => `${mpt / 1000} 点`;
+
+  it("按卡上的回答合计;同几镜的同一种生成卡只有后一张算数,出首帧和视频各算各的", () => {
+    expect(mediaTotals(card().items, {})).toEqual({ count: 1, amount: 6, estimateMpt: 1000 });
+    expect(mediaTotals(card().items, { noImage: "go" })).toEqual({ count: 2, amount: 12, estimateMpt: 2000 });
+    expect(mediaAsks(card().items)).toEqual(["noImage"]);
+    const cards = [
+      { callId: "a", proposal: card() },
+      { callId: "b", proposal: card({ media: "frame" }) },
+      { callId: "c", proposal: card() },
+      { callId: "d", proposal: card({ shots: [{ id: "s2", title: "天亮" }] }) },
+    ];
+    expect([...latestActionCalls(cards)].sort()).toEqual(["b", "c", "d"]);
+  });
+
+  it("受理之后的一句话:生成中、都结束了、配音写回、没受理、都跳过了", () => {
+    expect(mediaResultText(state(), "video", pts)).toBe("受理了 2 个任务,跳过 1 拍:出好 1 个,还有 1 个在生成。目前记在这次名下 4 点。");
+    expect(mediaResultText(state({ progress: { ready: 2, failed: 0, pending: 0, written: 0, changed: 0 } }), "frame", pts))
+      .toBe("受理了 2 个任务,跳过 1 拍,都结束了:出好 2 个。到分镜页各拍的首帧节点上挑用哪张。目前记在这次名下 4 点。");
+    expect(mediaResultText(state({ media: "voice", remaining: 0, progress: { ready: 2, failed: 0, pending: 0, written: 1, changed: 1 } }), "voice", pts))
+      .toBe("受理了 2 个任务,都结束了:出好 2 个。已写回台词 1 句,1 句生成好时台词已经改了,没写回(音频在素材库里)。目前记在这次名下 4 点。");
+    expect(mediaResultText(state({ status: "failed", total: null, progress: null, error: "额度不够" }), "video", pts)).toBe("没有受理:额度不够。没有生成,也没扣点数。");
+    expect(mediaResultText(state({ total: 0, progress: null, spentMpt: 0 }), "video", pts)).toBe("按你选的,这次没有要生成的拍(都跳过了),没扣点数。");
+    expect(mediaResultText(state({ status: "running", total: null, progress: null }), "video", pts)).toBe("正在受理…");
   });
 });

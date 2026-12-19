@@ -172,7 +172,7 @@ describe("补翻译文(需确认)", () => {
     const r = await confirm(threadId, callId);
     expect(r.statusCode, r.body).toBe(201);
     const run = AssistantRunSchema.parse(r.json());
-    expect(run.action).toEqual({ kind: "l10n_translate", callId, lang: "en" });
+    expect(run.action).toEqual({ kind: "l10n_translate", callId, lang: "en", media: null });
     const evs = await events(run.id);
     const progress = evs.flatMap((e) => (e.type === "action" ? [e.action] : []));
     expect(progress.length).toBeGreaterThanOrEqual(3);
@@ -214,7 +214,7 @@ describe("补翻译文(需确认)", () => {
     expect((await confirm(threadId, callId)).statusCode).toBe(409);
     expect((await decline(threadId, callId)).statusCode).toBe(409);
     expect(await enRows(projectId)).toEqual([]);
-    expect((await detail(threadId)).lastRun?.action).toEqual({ kind: "l10n_translate", callId, lang: "en" });
+    expect((await detail(threadId)).lastRun?.action).toEqual({ kind: "l10n_translate", callId, lang: "en", media: null });
 
     script = say("好的");
     await turn(threadId, "那先不翻了");

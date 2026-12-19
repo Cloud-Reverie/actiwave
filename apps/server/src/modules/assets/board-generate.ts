@@ -417,7 +417,7 @@ export class BoardGenerateService {
    * 出首帧:首帧口空着的拍建一个归属于它的 AI 图片节点接到首帧口(和在画布上从首帧口新建同一个操作);
    * 首帧口上是 AI 图片节点的出一轮;是上传的图或设定图的不用出图。视频:按这一拍的连线和模型。
    */
-  async batch(user: AuthUser, projectId: string, input: BoardBatchCall): Promise<BoardBatchResult> {
+  async batch(user: Pick<AuthUser, "id">, projectId: string, input: BoardBatchCall): Promise<BoardBatchResult> {
     const [project] = await db.select({ id: cProjects.id, stylePrompt: cProjects.stylePrompt, genDefaults: cProjects.genDefaults }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1);
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");

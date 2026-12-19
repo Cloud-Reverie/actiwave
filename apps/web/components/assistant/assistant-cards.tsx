@@ -8,12 +8,25 @@
  * - 提问卡片:小秘书拿不准时给两到四个选项,点一个就当作回答;也可以直接打字。
  * - 第二期(ADR-088):删除类的项在卡片里单独标出;「直接应用」自动写入的卡片标「已直接应用」,照样能撤销;
  *   确认卡(批量补翻)写明条数、预估点数、扣哪个额度池和余额,点确认才执行,执行中显示进度,结束后显示结果。
+ * - 第三期(ADR-089):生成卡(出首帧、生成视频、配音)逐项列出会不会生成,要选的几类在卡上选,受理后显示生成进度。
  * 操作按钮的底栏贴在面板底部(卡片比面板高时也看得到)。
  */
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@actiwave/api/client";
-import type { AssistantActionState, AssistantAsk, AssistantChange, AssistantChangeset, AssistantRun, AssistantThreadDetail } from "@actiwave/api";
+import { mediaAsks, mediaItemGoes, mediaTotals } from "@actiwave/api";
+import type {
+  AssistantActionState,
+  AssistantAsk,
+  AssistantChange,
+  AssistantChangeset,
+  AssistantRun,
+  AssistantThreadDetail,
+  MediaAnswers,
+  MediaKind,
+  MediaProposal,
+  TranslateProposal,
+} from "@actiwave/api";
 import { api } from "@actiwave/api/client";
 import {
   assistantThreadKey,
@@ -35,6 +48,11 @@ import {
   groupChanges,
   groupSummary,
   isRemovalItem,
+  MEDIA_AMOUNT,
+  MEDIA_CATEGORY,
+  mediaResultText,
+  MEDIA_TITLE,
+  MEDIA_UNIT,
   type ActionCardView,
   type ChangeGroupView,
 } from "@/lib/assistant-view";
@@ -495,39 +513,33 @@ export function ChangesetCard({
   );
 }
 
-/**
- * 确认卡(补翻):等确认时列出条数、分批、预估点数和扣哪个额度池;点确认开一轮去执行(这一轮不调模型),
- * 执行中显示进度条,结束后一句话说结果。过期(之后又说了话、后面又出了同样的卡)、已取消的只显示。
- */
-export function ActionCard({
-  card,
-  state,
-  latest,
-  threadId,
-  projectId,
-  running,
-}: {
+interface ActionCardProps {
   card: ActionCardView;
   /** 卡后来怎样了(没有记录:还在等确认,或者已经过期) */
   state: AssistantActionState | null;
-  /** 卡在最后一问,而且是这一问里同类的最后一张 */
+  /** 卡在最后一问,而且是这一问里同范围的最后一张 */
   latest: boolean;
   threadId: string;
   projectId: string;
   /** 这个对话还有一轮在进行(按钮先停用) */
   running: boolean;
-}) {
+}
+
+/** 确认卡:补翻(ADR-088)或生成(出首帧、生成视频、配音,ADR-089) */
+export function ActionCard(props: ActionCardProps) {
+  const p = props.card.proposal;
+  return p.kind === "media_generate" ? <MediaActionCard {...props} p={p} /> : <TranslateActionCard {...props} p={p} />;
+}
+
+/** 确认和取消:成功后刷新对话详情;确认时把新开的一轮先放进详情,面板马上订阅它的进度 */
+function useActionMutations(threadId: string, projectId: string, callId: string) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const p = card.proposal;
-  const phase = actionPhase(state, latest);
-  const pill = ACTION_PILL[phase];
   const refresh = () =>
     Promise.all([qc.invalidateQueries({ queryKey: assistantThreadKey(threadId) }), qc.invalidateQueries({ queryKey: assistantThreadsKey(projectId) })]);
   const confirm = useMutation({
-    mutationFn: () => api.assistantConfirmAction(threadId, card.callId),
+    mutationFn: (answers: MediaAnswers | undefined) => api.assistantConfirmAction(threadId, callId, answers ? { answers } : {}),
     onSuccess: (run: AssistantRun) => {
-      // 先把这一轮放进对话详情,面板马上订阅它的进度
       qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (old) => (old ? { ...old, lastRun: run } : old));
       void refresh();
     },
@@ -537,7 +549,7 @@ export function ActionCard({
     },
   });
   const decline = useMutation({
-    mutationFn: () => api.assistantDeclineAction(threadId, card.callId),
+    mutationFn: () => api.assistantDeclineAction(threadId, callId),
     onSuccess: (next) => {
       qc.setQueryData<AssistantThreadDetail>(assistantThreadKey(threadId), (old) => (old ? { ...old, actions: [...old.actions, next] } : old));
       void refresh();
@@ -547,6 +559,17 @@ export function ActionCard({
       void refresh();
     },
   });
+  return { confirm, decline, error, setError, refresh };
+}
+
+/**
+ * 确认卡(补翻):等确认时列出条数、分批、预估点数和扣哪个额度池;点确认开一轮去执行(这一轮不调模型),
+ * 执行中显示进度条,结束后一句话说结果。过期(之后又说了话、后面又出了同样的卡)、已取消的只显示。
+ */
+function TranslateActionCard({ card, p, state, latest, threadId, projectId, running }: ActionCardProps & { p: TranslateProposal }) {
+  const { confirm, decline, error, setError } = useActionMutations(threadId, projectId, card.callId);
+  const phase = actionPhase(state, latest);
+  const pill = ACTION_PILL[phase];
   const busy = running || confirm.isPending || decline.isPending;
   const translateHref = `/create/projects/${projectId}/translate?${new URLSearchParams({ lang: p.lang })}`;
 
@@ -583,7 +606,7 @@ export function ActionCard({
           <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
             不用了
           </button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate())}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => (setError(null), confirm.mutate(undefined))}>
             确认补翻 {p.count.toLocaleString("en-US")} 条
           </button>
         </>
@@ -628,6 +651,199 @@ export function ActionCard({
       <header className="asst-card-head">
         <Glyph name="l10n" />
         <strong>补翻 · {p.langName}</strong>
+        <span className="asst-spacer" />
+        <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
+      </header>
+      {body}
+      {error && (
+        <p className="asst-card-warn" role="alert">
+          {error}
+        </p>
+      )}
+      {running && phase === "awaiting" && <p className="asst-card-hint">小秘书这一轮说完后就能确认。</p>}
+      {foot && <footer className="asst-card-foot">{foot}</footer>}
+    </section>
+  );
+}
+
+
+/** 卡上要用户选的三类:问法、两个选项(第一个是缺省) */
+const MEDIA_ASKS: Record<"noImage" | "unusable" | "prefer", { question: (n: number) => string; options: Array<[string, string]> }> = {
+  prefer: { question: (n) => `${n} 拍首尾帧和参考图都接了,这次用哪边?`, options: [["frames", "用首尾帧"], ["refs", "用参考图"]] },
+  unusable: { question: (n) => `${n} 拍接了当前模型用不上的图:`, options: [["skip", "这几拍先跳过"], ["drop", "不带那张图,照常生成"]] },
+  noImage: { question: (n) => `${n} 拍一张图都没接:`, options: [["skip", "这几拍先跳过"], ["go", "只按提示词直接生成"]] },
+};
+const MEDIA_LEAD: Record<MediaKind, string> = {
+  frame: "按分镜页上的设置给这些拍出首帧图,出好后在分镜页各拍的首帧节点上挑用哪张。",
+  video: "按分镜页上的模型、分辨率和接的图生成视频;没指定成片的拍会播最新生成的这段。",
+  voice: "按设定里的音色给这些台词配音,配好后自动写回台词(那时台词改过的不写)。",
+};
+/** 卡上先列几项,多了收起来 */
+const MEDIA_ROWS = 6;
+
+/**
+ * 生成卡(ADR-089):等确认时逐拍(逐句)列出会不会生成、为什么跳过,要选的几类在卡上选(和手动批量生成的缺省一样),
+ * 按选的合计预估点数;确认后受理(这一轮不调模型),之后显示各任务的进度,生成中每几秒刷新一次。
+ */
+function MediaActionCard({ card, p, state, latest, threadId, projectId, running }: ActionCardProps & { p: MediaProposal }) {
+  const { confirm, decline, error, setError, refresh } = useActionMutations(threadId, projectId, card.callId);
+  const [answers, setAnswers] = useState<MediaAnswers>(p.answers);
+  const [all, setAll] = useState(false);
+  const phase = actionPhase(state, latest);
+  const asks = mediaAsks(p.items);
+  const totals = mediaTotals(p.items, answers);
+  const unit = MEDIA_UNIT[p.media];
+  const generating = phase === "done" && (state?.progress?.pending ?? 0) > 0;
+  const pill = phase === "running" ? { label: "受理中", tone: "pending" as const } : generating ? { label: "生成中", tone: "pending" as const } : ACTION_PILL[phase];
+  const busy = running || confirm.isPending || decline.isPending;
+  const needPrefer = asks.includes("prefer") && !answers.prefer;
+  const title = p.shots.length === 1 ? `「${p.shots[0]!.title}」` : `${p.shots.length} 镜`;
+  const shotHref = (id: string) => `/create/projects/${projectId}/graph/shot/${encodeURIComponent(id)}`;
+
+  // 生成中:每 5 秒刷新一次对话详情(进度从任务状态算,配音写回也在后台)
+  useEffect(() => {
+    if (!generating) return;
+    const t = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(t);
+  }, [generating, threadId]);
+
+  let body: React.ReactNode;
+  let foot: React.ReactNode = null;
+  if (phase === "awaiting" || phase === "expired" || phase === "declined") {
+    const rows = all ? p.items : p.items.slice(0, MEDIA_ROWS);
+    body = (
+      <div className="asst-card-pad">
+        <p className="asst-card-text">{MEDIA_LEAD[p.media]}</p>
+        <ul className="asst-media-list">
+          {rows.map((it) => {
+            const goes = mediaItemGoes(it, answers);
+            return (
+              <li key={`${it.shotId}/${it.beatId}/${it.lineId ?? ""}`} className={goes ? "" : "off"}>
+                <span className="asst-media-label">
+                  {it.label}
+                  {it.text && <span className="asst-media-text">「{it.text}」</span>}
+                  {it.message && <span className="asst-media-why">{it.message}</span>}
+                </span>
+                <span className="asst-media-side">
+                  {goes ? (
+                    <>
+                      {it.amount > 0 && `${it.amount} ${MEDIA_AMOUNT[p.media]}`}
+                      {it.estimateMpt != null && <span className="asst-media-pts">约 {points(it.estimateMpt)}</span>}
+                    </>
+                  ) : (
+                    <span className="asst-media-tag">{it.category === "noImage" || it.category === "unusable" || it.category === "prefer" ? "跳过" : MEDIA_CATEGORY[it.category]}</span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        {p.items.length > MEDIA_ROWS && (
+          <button type="button" className="asst-link asst-media-more" onClick={() => setAll(!all)}>
+            {all ? "收起" : `还有 ${p.items.length - MEDIA_ROWS} 项,全部展开`}
+          </button>
+        )}
+        {phase === "awaiting" &&
+          asks.map((k) => {
+            const ask = MEDIA_ASKS[k];
+            const n = p.items.filter((i) => i.category === k).length;
+            return (
+              <fieldset key={k} className="asst-media-ask">
+                <legend>{ask.question(n)}</legend>
+                {ask.options.map(([value, label]) => (
+                  <label key={value} className="asst-media-choice">
+                    <input
+                      type="radio"
+                      name={`${card.callId}-${k}`}
+                      value={value}
+                      checked={(answers[k] ?? (k === "prefer" ? undefined : "skip")) === value}
+                      disabled={busy}
+                      onChange={() => setAnswers((a) => ({ ...a, [k]: value }))}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+            );
+          })}
+        <dl className="asst-kv">
+          <dt>生成</dt>
+          <dd>
+            {totals.count} {unit}
+            {totals.amount > 0 && ` · 共 ${totals.amount.toLocaleString("en-US")} ${MEDIA_AMOUNT[p.media]}`}
+          </dd>
+          <dt>预估</dt>
+          <dd>
+            <strong>约 {points(totals.estimateMpt)}</strong>
+          </dd>
+          <dt>扣点</dt>
+          <dd>{p.pool ? `${p.pool.name} · 现有 ${points(p.pool.balanceMpt)}` : "没有能用的额度池"}</dd>
+        </dl>
+        {p.pending && phase === "awaiting" && <Notice>这几镜还有小秘书改了但没应用的内容:先在改动卡片上应用,再确认生成。</Notice>}
+        {p.short && phase === "awaiting" && <Notice>额度可能不够付这次的预估;不够时整批不受理,也不扣点数。</Notice>}
+        {phase === "awaiting" && <p className="asst-card-hint">实际花费按生成结果结算,可能和预估有出入。生成在后台进行,关掉面板也会继续。</p>}
+      </div>
+    );
+    if (phase === "awaiting") {
+      foot = (
+        <>
+          <span className="asst-spacer" />
+          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => (setError(null), decline.mutate())}>
+            不用了
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy || needPrefer || totals.count === 0}
+            onClick={() => (setError(null), confirm.mutate(answers))}
+          >
+            {needPrefer ? "先选用哪边" : totals.count === 0 ? `没有要生成的${unit}` : `确认生成 ${totals.count} ${unit}`}
+          </button>
+        </>
+      );
+    } else {
+      foot = (
+        <span className="asst-card-foot-text">
+          {phase === "declined" ? "你没有确认,这次没有生成。" : "这张卡已经过期了。要生成的话,跟小秘书再说一声。"}
+        </span>
+      );
+    }
+  } else {
+    const total = state?.total ?? 0;
+    const prog = state?.progress;
+    const ratio = total > 0 && prog ? Math.min(1, (prog.ready + prog.failed) / total) : 0;
+    body = (
+      <div className="asst-card-pad">
+        {(phase === "running" || generating) && (
+          <div className="asst-meter" role="progressbar" aria-label={MEDIA_TITLE[p.media]} aria-valuemin={0} aria-valuemax={total} aria-valuenow={prog ? prog.ready + prog.failed : 0}>
+            <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+          </div>
+        )}
+        <p className="asst-card-text">{state ? mediaResultText(state, p.media, (mpt) => points(mpt)) : null}</p>
+      </div>
+    );
+    foot =
+      phase === "running" ? null : (
+        <>
+          <span className="asst-card-foot-text">预估 {points(p.estimateMpt)}</span>
+          <span className="asst-spacer" />
+          {p.shots.length === 1 && (
+            <Link className="asst-link" href={shotHref(p.shots[0]!.id)}>
+              去分镜页看
+              <Glyph name="out" />
+            </Link>
+          )}
+        </>
+      );
+  }
+
+  return (
+    <section className={`asst-card${phase === "expired" || phase === "declined" ? " faded" : ""}`} aria-label="需要你确认">
+      <header className="asst-card-head">
+        <Glyph name="shot" />
+        <strong>
+          {MEDIA_TITLE[p.media]} · {title}
+        </strong>
         <span className="asst-spacer" />
         <span className={`asst-pill ${pill.tone}`}>{pill.label}</span>
       </header>

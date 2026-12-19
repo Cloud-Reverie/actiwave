@@ -6,7 +6,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from 
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
 import {
-  AssistantApplySchema, AssistantUndoSchema, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
+  AssistantActionConfirmSchema, AssistantApplySchema, AssistantUndoSchema, type AssistantApplyResult, type AssistantChangeset, type AssistantUndoResult,
   AssistantEventsQuerySchema, AssistantPrefsPatchSchema, AssistantRunCreateSchema, AssistantSettingsPatchSchema,
   AssistantThreadCreateSchema, AssistantThreadListQuerySchema, AssistantThreadPatchSchema,
   type AssistantActionState, type AssistantAdminSettings, type AssistantRun, type AssistantStatus, type AssistantThread, type AssistantThreadDetail,
@@ -110,14 +110,15 @@ export class AssistantController {
     return this.assistant.cancel(user, id);
   }
 
-  /** 确认一张确认卡(ADR-088):新开一轮去执行,返回这一轮 */
+  /** 确认一张确认卡(ADR-088):新开一轮去执行,返回这一轮;媒体生成卡带上用户选的回答(ADR-089) */
   @Post("threads/:id/actions/:callId/confirm")
   confirmAction(
     @CurrentUser() user: AuthUser,
     @Param("id", IdPipe) id: string,
     @Param("callId", CallIdPipe) callId: string,
+    @Body(new ZodValidationPipe(AssistantActionConfirmSchema.optional())) body: z.output<typeof AssistantActionConfirmSchema> | undefined,
   ): Promise<AssistantRun> {
-    return this.assistant.confirmAction(user, id, callId);
+    return this.assistant.confirmAction(user, id, callId, body ?? {});
   }
 
   /** 取消一张确认卡(不执行) */

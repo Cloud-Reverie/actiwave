@@ -1,10 +1,13 @@
 /**
  * 小秘书面板的纯逻辑(ADR-086、ADR-087、ADR-088):界面线索、把消息分成一问一答、实时事件归并、改动卡片的分组和状态、
- * 确认卡(补翻)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
+ * 确认卡(补翻;第三期的出首帧、生成视频、配音,ADR-089)的状态、助手正文的轻量排版。不依赖 React,单元测试覆盖。
  */
+import { proposalScope } from "@actiwave/api";
 import type {
   AssistantActionProposal,
   AssistantActionState,
+  MediaItemCategory,
+  MediaKind,
   AssistantAsk,
   AssistantChange,
   AssistantChangeset,
@@ -227,12 +230,12 @@ export function actionPhase(state: AssistantActionState | null, latest: boolean)
 }
 
 /**
- * 一问里还算数的确认卡:同一种动作、同一种语言出了两张,只有后一张能确认(和服务端的过期规则一致)。
+ * 一问里还算数的确认卡:同一范围(同一种动作、同一种语言或同几镜)出了两张,只有后一张能确认(和服务端的过期规则一致)。
  * 不在最后一问的卡另由调用方判过期(之后用户又说了话)。
  */
 export function latestActionCalls(cards: ActionCardView[]): Set<string> {
   const last = new Map<string, string>();
-  for (const c of cards) last.set(`${c.proposal.kind}:${c.proposal.lang}`, c.callId);
+  for (const c of cards) last.set(proposalScope(c.proposal), c.callId);
   return new Set(last.values());
 }
 
@@ -259,6 +262,56 @@ export function actionResultText(state: AssistantActionState, langName: string, 
     case "declined":
       return "你没有确认,这次没有补翻。";
   }
+}
+
+// ---------- 生成卡(出首帧、生成视频、配音,ADR-089) ----------
+
+export const MEDIA_TITLE: Record<MediaKind, string> = { frame: "出首帧", video: "生成视频", voice: "配音" };
+/** 一项是什么:拍或句 */
+export const MEDIA_UNIT: Record<MediaKind, string> = { frame: "拍", video: "拍", voice: "句" };
+/** 数量的单位:张图、秒视频、个字 */
+export const MEDIA_AMOUNT: Record<MediaKind, string> = { frame: "张", video: "秒", voice: "字" };
+
+export const MEDIA_CATEGORY: Record<MediaItemCategory, string> = {
+  go: "生成",
+  noImage: "没接图",
+  unusable: "图用不上",
+  prefer: "要选一边",
+  blocked: "生成不了",
+  skip: "不用出图",
+  done: "已配好",
+  noVoice: "配不了",
+};
+
+/** 生成卡受理之后的一句话(卡片正文用) */
+export function mediaResultText(state: AssistantActionState, media: MediaKind, points: (mpt: number) => string): string {
+  const spent = state.spentMpt > 0 ? `目前记在这次名下 ${points(state.spentMpt)}` : "没花点数";
+  const unit = MEDIA_UNIT[media];
+  switch (state.status) {
+    case "queued":
+    case "running":
+      return "正在受理…";
+    case "declined":
+      return "你没有确认,这次没有生成。";
+    case "failed":
+    case "interrupted":
+    case "stopped":
+      if (!state.total) return `没有受理:${state.error ?? "生成服务暂时用不了"}。没有生成,也没扣点数。`;
+      break;
+    case "done":
+      break;
+  }
+  const total = state.total ?? 0;
+  if (total === 0) return `按你选的,这次没有要生成的${unit}(都跳过了),没扣点数。`;
+  const p = state.progress ?? { ready: 0, failed: 0, pending: total, written: 0, changed: 0 };
+  const skipped = state.remaining ? `,跳过 ${state.remaining} ${unit}` : "";
+  const head = `受理了 ${total} 个任务${skipped}`;
+  const failed = p.failed ? `,失败 ${p.failed} 个` : "";
+  if (p.pending > 0) return `${head}:出好 ${p.ready} 个${failed},还有 ${p.pending} 个在生成。${spent}。`;
+  const tail = media === "voice"
+    ? `已写回台词 ${p.written} 句${p.changed ? `,${p.changed} 句生成好时台词已经改了,没写回(音频在素材库里)` : ""}`
+    : media === "frame" ? "到分镜页各拍的首帧节点上挑用哪张" : "没指定成片的拍会播最新生成的这段";
+  return `${head},都结束了:出好 ${p.ready} 个${failed}。${tail}。${spent}。`;
 }
 
 export const ACTION_PILL: Record<ActionPhase, { label: string; tone: "info" | "pending" | "applied" | "danger" | "muted" }> = {

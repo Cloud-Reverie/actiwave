@@ -7,10 +7,10 @@
  */
 import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { and, asc, count, desc, eq, inArray, max, ne, notInArray, sql } from "drizzle-orm";
-import type { AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
+import type { AssistantActionConfirm, AssistantActionState, AssistantAdminSettings, AssistantEvent, AssistantRun, AssistantStatus, AssistantThread, AssistantThreadDetail } from "@actiwave/api";
 import {
   AssistantSettingsPatchSchema, buildWorkContext, composeUserMessage, memoBlock, memoChangedNote, personaOf, readSettings, SYSTEM_PROMPT_VERSION, turnLimits, workOverview,
-  type AssistantSettings, type UiCue,
+  type AssistantSettings, type MediaAnswers, type UiCue,
 } from "@actiwave/assistant";
 import { cAiUserPlans, cAssistantControl, cAssistantMessages, cAssistantPrefs, cAssistantRuns, cAssistantThreads, cProjects, users, type CAssistantRunRow, type CAssistantThreadRow } from "@actiwave/db";
 import type { z } from "zod";
@@ -58,6 +58,8 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
     this.timers = [
       setInterval(() => void this.heartbeat(), 10_000),
       setInterval(() => void this.sweep(), 60_000),
+      // 小秘书发起的配音生成好之后写回台词(ADR-089)
+      setInterval(() => void this.actions.media.followVoices().catch((err) => log.warn(`小秘书配音写回失败: ${String(err)}`)), 10_000),
     ];
     for (const t of this.timers) t.unref();
   }
@@ -300,11 +302,17 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
    * 确认一张卡:在和发起一轮同一把用户锁下,检查卡还能确认、这个对话没有在进行的一轮、没超过同时进行的上限,
    * 建一条动作轮交给执行器。动作轮不调模型,不带用户消息。
    */
-  async confirmAction(user: AuthUser, threadId: string, callId: string): Promise<AssistantRun> {
+  async confirmAction(user: AuthUser, threadId: string, callId: string, body: AssistantActionConfirm = {}): Promise<AssistantRun> {
     const settings = await this.requireEnabled();
     const thread = await this.ownedThread(user, threadId);
     if (thread.status === "archived") throw new ConflictException("这个对话已归档,新开一个吧");
     if (!thread.projectId) throw new ConflictException("这个对话没有关联作品");
+    // 媒体生成卡(ADR-089):先看这几镜有没有没应用的改动、按最新内容重算一遍(要读整张卡涉及的分镜,不放在锁里)
+    let answers: MediaAnswers | undefined;
+    const first = await this.actions.pendingProposal(db, threadId, callId);
+    if (first.proposal.kind === "media_generate") {
+      answers = await this.actions.checkMedia({ userId: user.id, projectId: thread.projectId, threadId }, first.proposal, body.answers, first.row.runId ?? callId);
+    }
     const [plan] = await db.select({ planId: cAiUserPlans.planId }).from(cAiUserPlans).where(eq(cAiUserPlans.userId, user.id));
     const limits = turnLimits(settings, plan?.planId ?? null);
     const prefs = await this.prefsOf(user.id);
@@ -317,7 +325,7 @@ export class AssistantService implements OnModuleInit, OnModuleDestroy {
       const { proposal } = await this.actions.pendingProposal(tx, threadId, callId);
       const [created] = await tx.insert(cAssistantRuns).values({
         threadId, userId: user.id, projectId: thread.projectId, status: "queued", persona: prefs.persona, promptVersion: SYSTEM_PROMPT_VERSION,
-        limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed"),
+        limits, heartbeatAt: new Date(), action: this.actions.recordOf(proposal, callId, "confirmed", answers),
       }).returning();
       await tx.update(cAssistantThreads).set({ updatedAt: new Date() }).where(eq(cAssistantThreads.id, threadId));
       return created!;

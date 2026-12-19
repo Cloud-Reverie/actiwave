@@ -33,7 +33,7 @@ import { eq, and, desc, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { cAssetFolders, cAssets, cCodexEntities, cExportJobs, cProjects, cGenerationExecutions, cShots, cStoryboardMaps } from "@actiwave/db";
 import { BackdropGenerateSchema, type BackdropGenerateInput, type BackdropGenerateResult, EchoVoiceBatchSchema, RecapVoiceBatchSchema, VoiceBatchSchema, VoicePreviewSchema, type EchoVoiceBatchInput, type RecapVoiceBatchInput, type VoiceBatchInput, type AssetTask, type FrameWallAsset, type FrameWallFirst, type FrameWallItem, type FrameWallUnreadable, type TaskQueueItem } from "@actiwave/api";
-import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef } from "@actiwave/dsl";
+import { BACKDROP_SIZE, EntityCard, Graph, VISUAL_SLOT_TEMPLATES, entityFactsLine, voicePreviewText, type AssetRef, type Shot } from "@actiwave/dsl";
 import { firstImageOf, firstPortOf, type FirstPort } from "@actiwave/canvas-model";
 import { assetGenerateJob, assetVideoJob, type JobSpec } from "@actiwave/queue";
 import { parseVoiceRef } from "@actiwave/generation";
@@ -492,7 +492,7 @@ export class AssetsService implements OnModuleInit {
    * 说话人是「旁白」用作品的旁白音色,否则按名字或标识找实体卡的音色;找不到音色的行整批拒绝并列出。
    * 小秘书发起的带来源运行 id(ADR-089):记在那一轮名下,按小秘书发起的挑池顺序扣。
    */
-  async generateVoices(user: AuthUser, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>, opts: { originRunId?: string } = {}) {
+  async generateVoices(user: Pick<AuthUser, "id">, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>, opts: { originRunId?: string } = {}) {
     const planned = await this.planVoices(user, projectId, shotId, lines);
     const problems = planned.flatMap((p) => (p.problem ? [p.problem] : []));
     if (problems.length) throw new BadRequestException(`整批未受理:${problems.join(";")}`);
@@ -509,16 +509,16 @@ export class AssetsService implements OnModuleInit {
 
   /**
    * 对白配音的计划(不受理):每句的溯源,或者为什么配不了(句子不在了、缺音色)。
-   * 受理和小秘书的确认卡(估价、列出配不了的句子)共用。
+   * 受理和小秘书的确认卡(估价、列出配不了的句子)共用;content:按这份剧本算(小秘书出卡时用带着暂存改动的内容),缺省读库里已保存的。
    */
-  async planVoices(user: Pick<AuthUser, "id">, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>): Promise<VoicePlan[]> {
+  async planVoices(user: Pick<AuthUser, "id">, projectId: string, shotId: string, lines: Array<{ beatId: string; lineId: string }>, opts: { content?: Shot } = {}): Promise<VoicePlan[]> {
     const project = (await db.select({ id: cProjects.id, narratorVoice: cProjects.narratorVoice }).from(cProjects)
       .where(and(eq(cProjects.id, projectId), eq(cProjects.ownerId, user.id))).limit(1))[0];
     if (!project) throw new NotFoundException("作品不存在(或不属于你)");
     const [row] = await db.select({ slug: cShots.slug, title: cShots.title, doc: cShots.doc }).from(cShots)
       .where(and(eq(cShots.projectId, projectId), eq(cShots.slug, shotId))).limit(1);
     if (!row) throw new NotFoundException("分镜不存在");
-    const ws = parseWallShot(row);
+    const shot = opts.content ?? parseWallShot(row).shot;
     const cards = (await db.select({ doc: cCodexEntities.doc }).from(cCodexEntities).where(eq(cCodexEntities.projectId, projectId)))
       .flatMap((r) => { const p = EntityCard.safeParse(r.doc); return p.success ? [p.data] : []; });
     const voiceOf = new Map(cards.flatMap((c) => {
@@ -531,8 +531,8 @@ export class AssetsService implements OnModuleInit {
       const k = `${beatId}#${lineId}`;
       if (seen.has(k)) throw new BadRequestException(`同一句重复出现:${k}`);
       seen.add(k);
-      const beatIndex = ws.shot.beats.findIndex((b) => b.id === beatId);
-      const dialogue = beatIndex >= 0 ? ws.shot.beats[beatIndex]!.dialogue : [];
+      const beatIndex = shot.beats.findIndex((b) => b.id === beatId);
+      const dialogue = beatIndex >= 0 ? shot.beats[beatIndex]!.dialogue : [];
       const lineIndex = dialogue.findIndex((l) => l.id === lineId);
       const line = dialogue[lineIndex];
       const label = `第 ${beatIndex + 1} 拍第 ${lineIndex + 1} 句`;
@@ -1034,7 +1034,7 @@ export class AssetsService implements OnModuleInit {
 
   /** 采纳:tmp 复制到正式 key(迁移期保留旧 URL);组图整组转正+逐槽位回填,旧单张回填单槽(ADR-021/022)。
    *  同时物化 AI/{实体名} 系统目录并挂 folderId(ADR-025 资产库归类)。 */
-  async adopt(user: AuthUser, projectId: string, assetId: string, variant?: string): Promise<{ ok: true; url: string }> {
+  async adopt(user: Pick<AuthUser, "id">, projectId: string, assetId: string, variant?: string): Promise<{ ok: true; url: string }> {
     const hit = (
       await db
         .select({ a: cAssets })
