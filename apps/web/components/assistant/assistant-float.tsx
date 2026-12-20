@@ -151,7 +151,7 @@ export function useEntryDrag(persona: PersonaView | undefined) {
     onCancel: () => setPoint(null),
   });
   const ghost =
-    point && persona ? <DragGhost persona={persona} point={point} hint={belowHeader(point, measure()) ? "松手变成浮动图标" : "往下拖到页面上"} /> : null;
+    point && persona ? <DragGhost persona={persona} point={point} hint={belowHeader(point, measure()) ? "松开后转为浮动图标" : "向下拖到页面中"} /> : null;
   return { handlers, ghost, dragging: point !== null };
 }
 
@@ -189,8 +189,8 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
       style={{ ...style, ...handlers.style }}
       hidden={hidden}
       aria-pressed={dock.open}
-      aria-label={`小秘书(${key})${dock.busy && !dock.open ? ",正在回答" : ""}${dock.waiting && !dock.open ? ",有新回答" : ""}`}
-      title={`${dock.open ? "收起" : "打开"}小秘书(${key})· 按住可以拖到别处,拖回顶栏就放回去`}
+      aria-label={`小秘书（${key}）${dock.busy && !dock.open ? "，正在回答" : ""}${dock.waiting && !dock.open ? "，有新回答" : ""}`}
+      title={`${dock.open ? "收起" : "打开"}小秘书（${key}）· 按住可拖动，拖回顶栏即恢复`}
       onPointerDown={handlers.onPointerDown}
       onPointerMove={handlers.onPointerMove}
       onPointerUp={handlers.onPointerUp}
@@ -202,7 +202,7 @@ export function AssistantBubble({ persona, hidden }: { persona: PersonaView; hid
         <PersonaAvatar persona={persona} size={40} />
         {dock.waiting && !dock.open && <span className="asst-entry-dot" aria-hidden />}
       </span>
-      {backToHeader && <span className="asst-drag-hint">松手放回顶栏</span>}
+      {backToHeader && <span className="asst-drag-hint">松开后放回顶栏</span>}
     </button>
   );
 }

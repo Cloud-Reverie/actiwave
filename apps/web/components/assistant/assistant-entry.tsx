@@ -33,8 +33,8 @@ export function AssistantEntry() {
         type="button"
         className={`asst-entry${dock.open ? " open" : ""}${drag.dragging ? " lifting" : ""}`}
         aria-pressed={dock.open}
-        aria-label={`小秘书(${key})${dock.busy && !dock.open ? ",正在回答" : ""}${dock.waiting && !dock.open ? ",有新回答" : ""}`}
-        title={`${dock.open ? "收起" : "打开"}小秘书(${key})· 按住往下拖,可以变成浮在页面上的图标`}
+        aria-label={`小秘书（${key}）${dock.busy && !dock.open ? "，正在回答" : ""}${dock.waiting && !dock.open ? "，有新回答" : ""}`}
+        title={`${dock.open ? "收起" : "打开"}小秘书（${key}）· 按住向下拖动，可转为浮动图标`}
         style={drag.handlers.style}
         onPointerDown={drag.handlers.onPointerDown}
         onPointerMove={drag.handlers.onPointerMove}

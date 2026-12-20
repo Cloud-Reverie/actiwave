@@ -189,7 +189,7 @@ export function PersonaMenu({ current, onPick, busy }: { current: string; onPick
   );
   return (
     <div className="asst-pop asst-persona-menu" role="menu" aria-label="更换人设">
-      <p className="asst-pop-head">更换人设。下面是同一件事的三种说法。</p>
+      <p className="asst-pop-head">更换人设。以下为同一内容的三种表述。</p>
       {(personas.data?.presets ?? []).map(row)}
       {custom.length > 0 && (
         <>
@@ -305,13 +305,13 @@ export function MemoView({ memo, saving, error, onSave, onBack }: { memo: string
       </div>
       <div className="asst-memo-body">
         <p className="asst-memo-intro">
-          小秘书在这部作品里一直遵守的约定,比如「全篇用第二人称」「女主说话不带语气词」。你在对话里说过的长期约定,她也会自己记进来。
+          小秘书在这部作品中始终遵守的约定，例如「全篇用第二人称」「女主说话不带语气词」。你在对话中提出的长期约定，小秘书也会自动记录。
         </p>
         <textarea
           value={text}
           rows={8}
-          aria-label="创作备忘,一行一条"
-          placeholder={"一行一条,比如:\n全篇用第二人称\n女主说话不带语气词"}
+          aria-label="创作备忘，一行一条"
+          placeholder={"一行一条，例如：\n全篇用第二人称\n女主说话不带语气词"}
           onChange={(e) => setText(e.target.value)}
         />
         <p className={`asst-memo-count${problem ? " bad" : ""}`}>
@@ -324,7 +324,7 @@ export function MemoView({ memo, saving, error, onSave, onBack }: { memo: string
         )}
       </div>
       <div className="asst-memo-foot">
-        <p>新对话会带上这部作品最近一段对话的备忘。改了从下一句起生效。</p>
+        <p>备忘对这部作品的所有对话生效，修改后从下一轮起适用。</p>
         <div className="asst-memo-actions">
           <button type="button" className="btn btn-ghost btn-sm" disabled={saving || !changed} onClick={() => setText(memoLines(memo).join("\n"))}>
             还原
@@ -398,10 +398,10 @@ export function HistoryView({
             {group("更早", earlier)}
           </>
         ) : (
-          <p className="row-sub">还没有对话</p>
+          <p className="row-sub">暂无对话</p>
         )}
       </div>
-      <p className="asst-history-foot">对话跟着作品保存,删除作品时一并删除;也可以单独移走某一段。</p>
+      <p className="asst-history-foot">对话随作品保存，删除作品时一并删除；也可单独归档某段对话，归档的对话在「小秘书 · 对话」中查看。</p>
     </div>
   );
 }
@@ -429,7 +429,7 @@ function HistoryItem({ thread, current, onPick, onRemove, now }: { thread: Assis
                 onRemove();
               }}
             >
-              从列表移走
+              归档
             </button>
           </div>
         )}

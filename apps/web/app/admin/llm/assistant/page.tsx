@@ -31,7 +31,7 @@ interface NumberField {
 }
 
 const TURN: NumberField[] = [
-  { key: "maxSteps", label: "每轮最多调用模型几次", hint: "到了就收尾,创作者可以点「继续这一轮」", unit: "次", min: 1, max: 64 },
+  { key: "maxSteps", label: "每轮最多调用模型几次", hint: "到了就收尾,创作者可以点「继续本轮」", unit: "次", min: 1, max: 64 },
   { key: "turnCostLimitMilli", label: "每轮费用软上限", hint: "对话和生成合计,按成本;到了停下来问是否继续", unit: "元", money: true, min: 100, max: 1_000_000 },
   { key: "maxOutputTokens", label: "每次调用的输出上限", hint: "预占按它估", unit: "tokens", min: 512, max: 64_000 },
   { key: "repeatErrorLimit", label: "同一个错误连续几次就停", hint: "相同工具、相同参数、相同错误", unit: "次", min: 2, max: 10 },

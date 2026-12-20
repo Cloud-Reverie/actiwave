@@ -89,9 +89,9 @@ function takeLinkedThread(): string | null {
   }
 }
 
-const SUGGESTIONS = ["这部作品有几个结局,分别怎么到达?", "帮我看看有没有走不到的分镜", "把主角的台词改得更口语一点", "用三句话概括这部作品"];
+const SUGGESTIONS = ["这部作品有几个结局，分别怎么到达？", "帮我看看有没有走不到的分镜", "把主角的台词改得更口语一点", "用三句话概括这部作品"];
 
-const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "出错了,请重试");
+const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "操作失败，请重试。");
 
 /**
  * 作品页里的小秘书:没开放(总开关关、没配模型)时什么都不显示。
@@ -349,7 +349,7 @@ function AssistantPanel({
                 <path d="m17.5 4 2.5 2.5-7.5 7.5H10v-2.5Z" />
               </svg>
             </button>
-            <button type="button" className="asst-icon-btn" title="收起(⌘J / Ctrl+J)" aria-label="收起小秘书" onClick={() => assistantDock.setOpen(false)}>
+            <button type="button" className="asst-icon-btn" title="收起（⌘J / Ctrl+J）" aria-label="收起小秘书" onClick={() => assistantDock.setOpen(false)}>
               <svg
                 viewBox="0 0 24 24"
                 width="18"
@@ -582,12 +582,12 @@ function ChatView({
     <>
       <div className="asst-body" ref={scrollRef} onScroll={onScroll}>
         {loading ? (
-          <p className="asst-muted asst-pad">读取对话…</p>
+          <p className="asst-muted asst-pad">正在读取对话…</p>
         ) : empty ? (
           <div className="asst-empty">
             <PersonaAvatar persona={persona} size={44} />
-            <h3>我是{persona.name},在这部作品里帮你看稿、改稿。</h3>
-            <p>可以问这部作品里的任何事,也可以让我改台词、情节、设定和作品信息。改动先放在卡片上,你看过点「应用」才写进作品,之后也能撤销。</p>
+            <h3>我是{persona.name}，在这部作品中协助你审阅与修改。</h3>
+            <p>可以询问这部作品的任何内容，也可以让我修改台词、情节、设定和作品信息。改动先在卡片中展示，点击「应用」后才写入作品，应用后仍可撤销。</p>
             <p className="asst-muted">可以这样开始</p>
             <div className="asst-suggestions">
               {SUGGESTIONS.map((s) => (
@@ -635,8 +635,8 @@ function ChatView({
       <div className="asst-foot">
         {empty && (
           <p className="asst-hint">
-            <span className="asst-hint-key">⌘J / Ctrl+J 随时唤出或收起 · </span>
-            只看、只改《{projectTitle || "这部作品"}》这一部
+            <span className="asst-hint-key">⌘J / Ctrl+J 随时打开或收起 · </span>
+            仅查看和修改《{projectTitle || "这部作品"}》
           </p>
         )}
         {error && (
@@ -655,7 +655,7 @@ function ChatView({
           <div className="asst-composer">
             {cue && !cueOff && (
               <span className="asst-cue">
-                当前:<strong>{cue}</strong>
+                当前：<strong>{cue}</strong>
                 <button type="button" aria-label="不带上当前页面" onClick={() => setCueOff(true)}>
                   ×
                 </button>
@@ -666,7 +666,7 @@ function ChatView({
               value={text}
               rows={2}
               maxLength={4000}
-              placeholder={refine ? "说说哪里再改改,比如「第二句再软一点」" : "说说想怎么改,或者问这部作品的事"}
+              placeholder={refine ? "请说明需要继续修改的地方，例如「第二句再柔和一些」" : "描述想要的修改，或询问这部作品的内容"}
               aria-label="对小秘书说"
               onBlur={() => setRefine(false)}
               onChange={(e) => setText(e.target.value)}
@@ -766,7 +766,7 @@ function TurnView({
           {cards.map((cs) => (
             <ChangesetCard key={cs.id} cs={cs} projectId={projectId} running={threadRunning} onSend={onSend} onRefine={onRefine} />
           ))}
-          {failed && <p className="asst-muted">(这次没答完)</p>}
+          {failed && <p className="asst-muted">（本次回答未完成）</p>}
         </div>
       )}
     </div>
@@ -778,7 +778,7 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
   if (status === "queued") {
     return (
       <p className="asst-state">
-        <Spinner /> 排队中,轮到后自动开始。也可以点停止。
+        <Spinner /> 排队中，轮到后自动开始；也可点击停止。
       </p>
     );
   }
@@ -786,13 +786,13 @@ function RunProgress({ run, live, now }: { run: AssistantRun; live: LiveRun | nu
     // 译了多少在确认卡上
     return (
       <p className="asst-progress">
-        <Spinner /> 正在补翻 · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止,已译的会留着。
+        <Spinner /> 正在补翻 · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止，已完成的译文会保留。
       </p>
     );
   }
   return (
     <p className="asst-progress">
-      <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在想" : "正在看"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。随时可以停止。
+      <Spinner /> {live?.text ? "正在回答" : live?.thinking ? "正在思考" : "正在查阅"} · 已进行 {elapsed(run.startedAt ?? run.createdAt, now)}。可随时停止。
     </p>
   );
 }
@@ -810,24 +810,24 @@ function RunEnd({ run, busy, onResume }: { run: AssistantRun; busy: boolean; onR
   );
   switch (run.status === "completed" ? run.stopReason : run.status) {
     case "cancelled":
-      return <StateCard icon="pause" text="已停止。说一句新的,或者从停下的地方接着跑。" action={action("接着跑")} cost={cost} />;
+      return <StateCard icon="pause" text="已停止。可以发送新的消息，或从停止处继续。" action={action("继续")} cost={cost} />;
     case "failed":
-      return <StateCard icon="warn" text={`这一轮出错了:${run.error ?? "模型服务暂时用不了"}`} action={action("重试")} cost={cost} />;
+      return <StateCard icon="warn" text={`本轮出错：${run.error ?? "模型服务暂不可用"}`} action={action("重试")} cost={cost} />;
     case "interrupted": {
       // 原因来自服务端:部署打断、服务重启、排队太久没轮到
-      const cause = (run.error ?? "服务更新打断了这一轮").replace(/[,，]可以接着跑$/, "");
+      const cause = (run.error ?? "服务更新打断了这一轮").replace(/[,，]可以接着跑$/, "").replace(/[。.]$/, "");
       return run.steps > 0 ? (
-        <StateCard icon="info" text={`上一轮做到第 ${run.steps} 步停下了:${cause}。做完的步骤都保存着,不会重做。`} action={action("从中断处继续")} cost={cost} />
+        <StateCard icon="info" text={`上一轮在第 ${run.steps} 步中断：${cause}。已完成的步骤均已保存，不会重复执行。`} action={action("从中断处继续")} cost={cost} />
       ) : (
-        <StateCard icon="info" text={`上一轮还没开始就停下了:${cause}。`} action={action("接着跑")} cost={cost} />
+        <StateCard icon="info" text={`上一轮在开始前中断：${cause}。`} action={action("继续")} cost={cost} />
       );
     }
     case "cost_limit":
-      return <StateCard icon="wallet" text={`这一轮已经花了 ${points(spent)},到了单轮上限。`} action={action("继续这一轮")} cost={null} />;
+      return <StateCard icon="wallet" text={`本轮已花费 ${points(spent)}，达到单轮费用上限。`} action={action("继续本轮")} cost={null} />;
     case "max_steps":
-      return <StateCard icon="info" text={`这一轮已经读了 ${run.steps} 次,到了单轮步数上限。`} action={action("继续这一轮")} cost={cost} />;
+      return <StateCard icon="info" text={`本轮已执行 ${run.steps} 步，达到单轮步数上限。`} action={action("继续本轮")} cost={cost} />;
     case "repeat_error":
-      return <StateCard icon="warn" text="同一个读取连续出错,先停在这里。换个说法再试试。" action={null} cost={cost} />;
+      return <StateCard icon="warn" text="同一读取操作连续出错，已暂停。请换一种说法再试。" action={null} cost={cost} />;
     default:
       return cost ? <p className="asst-cost">{cost}</p> : null;
   }
