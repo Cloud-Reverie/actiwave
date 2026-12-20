@@ -37,6 +37,7 @@ test('写文字:按输出格式返回,带用量;对话开在空目录、只读�
   const args = JSON.parse(readFileSync(argsFile, 'utf8'));
   assert.ok(args.includes('shell_tool') && args.includes('shell_snapshot'), '关掉命令执行和环境快照');
   assert.ok(!args.includes('code_mode_host'), 'Code Mode 宿主要留着(出图经过它)');
+  assert.ok(args.includes('notify=[]'), '关掉使用者配的回合结束通知程序');
 });
 
 test('Codex 要执行命令:一律拒绝', async () => {
@@ -64,6 +65,13 @@ test('超时和取消:中断这一轮', async () => {
 
 test('有关不掉的 MCP 服务:不接任务', async () => {
   await withCodex({ FAKE_CODEX_MCP: 'node_repl' }, async (codex) => {
+    await assert.rejects(codex.runText({ instructions: 'x', input: 'y', outputSchema: null, timeoutMs: 5_000 }), (e) => e.code === 'unsupported');
+  });
+});
+
+test('查不到 MCP 服务的状态:也不接任务', async () => {
+  await withCodex({ FAKE_CODEX_MCP: 'fail' }, async (codex) => {
+    assert.match(codex.blocked, /查不到/);
     await assert.rejects(codex.runText({ instructions: 'x', input: 'y', outputSchema: null, timeoutMs: 5_000 }), (e) => e.code === 'unsupported');
   });
 });

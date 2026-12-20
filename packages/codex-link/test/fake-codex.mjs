@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CI 用的假 Codex:只实现连接器用到的那几条 app-server 协议(JSONL over stdio),不联网、不调模型。
 // 环境变量:FAKE_CODEX_DELAY_MS 每轮耗时;FAKE_CODEX_FAIL=1 每轮都失败;FAKE_CODEX_ASK=1 每轮先请求执行一条命令(看连接器拒不拒);
-// FAKE_CODEX_LOGGED_OUT=1 没登录;FAKE_CODEX_MCP=名字 报一个关不掉的 MCP 服务;FAKE_CODEX_ARGS_FILE 把启动参数写进这个文件。
+// FAKE_CODEX_LOGGED_OUT=1 没登录;FAKE_CODEX_MCP=名字 报一个关不掉的 MCP 服务,FAKE_CODEX_MCP=fail 查 MCP 状态时报错;FAKE_CODEX_ARGS_FILE 把启动参数写进这个文件。
 // 出图(系统提示里有「出图器」的一轮):出一张 320×256 的 PNG,放在 result(base64)里;FAKE_CODEX_IMAGE=saved 改放 savedPath,
 // FAKE_CODEX_IMAGE=none 不出图只回一句话,FAKE_CODEX_IMAGE=tiny 出一张 16×16 的(平台该拒收);FAKE_CODEX_PLAN 账号的套餐(缺省 plus);
 // FAKE_CODEX_TURN_FILE 把最近一轮的输入写进这个文件。
@@ -95,7 +95,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       { id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol', isDefault: false, hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }], defaultReasoningEffort: 'low' },
       { id: 'secret-model', model: 'secret-model', displayName: 'Hidden', isDefault: false, hidden: true, supportedReasoningEfforts: [], defaultReasoningEffort: null },
     ] });
-    case 'mcpServerStatus/list': return reply({ data: process.env.FAKE_CODEX_MCP ? [{ name: process.env.FAKE_CODEX_MCP, tools: { run: {} } }] : [] });
+    case 'mcpServerStatus/list':
+      if (process.env.FAKE_CODEX_MCP === 'fail') return send({ id: msg.id, error: { code: -32603, message: 'mcp status unavailable' } });
+      return reply({ data: process.env.FAKE_CODEX_MCP ? [{ name: process.env.FAKE_CODEX_MCP, tools: { run: {} } }] : [] });
     case 'thread/start': {
       const id = `thread-${++n}`;
       threads.set(id, { params: msg.params });

@@ -75,7 +75,7 @@ try {
   mkdirSync(work, { recursive: true });
   codex = await new Codex({ bin, cwd: work, clientVersion: pkg.version }).start();
   check('Codex 启动', true, { mcpConfigured: configuredMcpServers().length, agentsMdBytes: globalAgentsMdBytes() });
-  check('没有关不掉的 MCP 服务', codex.liveMcp.length === 0, { liveMcp: codex.liveMcp.length });
+  check('没有关不掉的 MCP 服务', !codex.blocked, { liveMcp: codex.liveMcp.length, ...(codex.blocked ? { blocked: codex.blocked } : {}) });
 
   const account = await codex.account();
   check('已登录', account.type, { type: account.type, planType: account.planType });

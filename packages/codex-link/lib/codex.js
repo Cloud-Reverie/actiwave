@@ -4,7 +4,8 @@
 // - 关掉命令执行和其他外部能力(--disable,见 DISABLE)。实测(2026-12-20,Codex 0.179):真正关掉命令执行的是 shell_tool,
 //   unified_exec 那一项不生效;shell_snapshot 会在开对话时跑一次登录 shell 拍环境快照,也关掉;
 // - 使用者在 config.toml 里配的 MCP 服务逐个关掉(-c mcp_servers.<名字>.enabled=false),启动后再查一遍,
-//   还有带工具的服务就拒绝接任务;
+//   还有带工具的服务、或者查不到状态,就拒绝接任务;
+// - 使用者配的回合结束通知程序(notify)也关掉,不让 Codex 在这台电脑上跑别的程序;
 // - 每个对话在空目录里、只读沙箱、approvalPolicy on-request,Codex 要执行命令、改文件、加权限一律拒绝;
 // - Code Mode 宿主保留:这一版 Codex 的工具(包括出图)都要经过它,它本身是 V8 沙箱,不能读写文件或联网。
 import { spawn, spawnSync } from 'node:child_process';
@@ -84,11 +85,13 @@ export class Codex {
     this.approvalsDeclined = 0;
     this.exited = false;
     this.stderrTail = [];
+    /** 不能接任务的原因(MCP 服务关不掉或查不到状态);null 表示可以接 */
+    this.blocked = null;
   }
 
   async start() {
     const mcp = configuredMcpServers();
-    const args = ['app-server', ...DISABLE.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}',
+    const args = ['app-server', ...DISABLE.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}', '-c', 'notify=[]',
       ...mcp.flatMap((n) => ['-c', `mcp_servers.${tomlKey(n)}.enabled=false`])];
     this.child = spawn(this.bin, args, { cwd: this.cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: process.env.RUST_LOG ?? 'warn' },
       shell: process.platform === 'win32' && this.bin.endsWith('.cmd'), windowsHide: true });
@@ -103,9 +106,15 @@ export class Codex {
     const init = await this.request('initialize', { clientInfo: { name: 'actiwave_codex_link', title: 'Actiwave Codex Link', version: this.clientVersion }, capabilities: null }, 30_000);
     this.send({ method: 'initialized' });
     this.userAgent = init?.userAgent ?? null;
-    // 再查一遍:还有带工具的 MCP 服务(没写在 config.toml 里的)就不接任务
-    const status = await this.request('mcpServerStatus/list', {}, 30_000).catch(() => ({ data: [] }));
-    this.liveMcp = (status.data ?? []).filter((s) => Object.keys(s.tools ?? {}).length > 0).map((s) => s.name);
+    // 再查一遍:还有带工具的 MCP 服务(没写在 config.toml 里的)就不接任务;查不到状态也不接(宁可不干活,不冒险)
+    try {
+      const status = await this.request('mcpServerStatus/list', {}, 30_000);
+      this.liveMcp = (status?.data ?? []).filter((s) => Object.keys(s.tools ?? {}).length > 0).map((s) => s.name);
+      if (this.liveMcp.length) this.blocked = `Codex 里有关不掉的 MCP 服务:${this.liveMcp.join('、')}`;
+    } catch (e) {
+      this.liveMcp = [];
+      this.blocked = `查不到 Codex 里 MCP 服务的状态(${e.message})`;
+    }
     return this;
   }
 
@@ -180,7 +189,7 @@ export class Codex {
    * 收齐 agentMessage 的文字、imageGeneration 的结果和用量。signal 取消时中断这一轮。
    */
   async turn({ instructions, input, outputSchema, model, effort, timeoutMs, signal }) {
-    if (this.liveMcp?.length) throw new CodexError('unsupported', `Codex 里有关不掉的 MCP 服务:${this.liveMcp.join('、')}`);
+    if (this.blocked) throw new CodexError('unsupported', this.blocked);
     const t0 = Date.now();
     const started = await this.request('thread/start', {
       cwd: this.cwd, sandbox: 'read-only', approvalPolicy: 'on-request', ephemeral: true, baseInstructions: instructions,
