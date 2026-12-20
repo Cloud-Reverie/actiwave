@@ -47,13 +47,24 @@ function load() {
   } catch {
     // 无痕模式等读不到本机存储:按收起
   }
+  // 别的标签页挪了图标(拖出来、放回顶栏、换了位置):这里跟着变,不然两边各记一份,对不上。
+  // 只跟图标位置;面板开没开各标签页自己管。这一页正拖着时不打断。
+  window.addEventListener("storage", (e) => {
+    if (e.key !== PLACE_KEY || state.dragging) return;
+    const placed = readFloatPlacement(e.newValue);
+    set({ placement: placed.placement, floatMode: placed.mode, float: placed.pos }, false);
+  });
 }
 
-function set(patch: Partial<AssistantDockState>) {
+const sameFloat = (a: FloatPos, b: FloatPos) => a.side === b.side && a.y === b.y && a.x === b.x;
+
+/** persist = false:变化来自别的标签页写的本机存储,不再写回去 */
+function set(patch: Partial<AssistantDockState>, persist = true) {
   load();
   const next = { ...state, ...patch };
+  if (patch.float && sameFloat(patch.float, state.float)) next.float = state.float;
   if ((Object.keys(next) as Array<keyof AssistantDockState>).every((k) => next[k] === state[k])) return;
-  if (patch.placement !== undefined || patch.float !== undefined || patch.floatMode !== undefined) {
+  if (persist && (patch.placement !== undefined || patch.float !== undefined || patch.floatMode !== undefined)) {
     try {
       localStorage.setItem(PLACE_KEY, JSON.stringify({ placement: next.placement, mode: next.floatMode, ...next.float }));
     } catch {

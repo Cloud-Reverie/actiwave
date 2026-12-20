@@ -114,6 +114,9 @@ describe("连接口令和电脑", () => {
     expect(body.command).toMatch(/^npx -y --package=http:\/\/studio\.test\/api\/codex-link\/pkg\/codex-link-\d+\.\d+\.\d+\.tgz codex-link install --server http:\/\/studio\.test --token cxt_/);
     expect(body.paragraph).toContain(body.command);
     expect(body.paragraph).toContain("10 分钟内有效");
+    // 连接器会读的东西和自动更新都要事先说明(创作者的 Codex 会拿安装包核对)
+    expect(body.paragraph).toContain("AGENTS.md 的大小");
+    expect(body.paragraph).toContain("自动更新");
     const token = /--token (cxt_\S+)/.exec(body.command)![1]!;
     expect((await redeem("cxt_not-a-real-token-at-all")).statusCode).toBe(400);
     const first = await redeem(token);
