@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { autoRefOf, formatPts, nodeImagePromptOf, pinAutoRefOps, promptStaleSources, removeAutoRefOps, disconnectImageOps, setOp, type OpTarget, type ShotDoc } from "@actiwave/canvas-model";
 import { useCreatorImageModels } from "@actiwave/api/react";
+import type { ImageModelOption } from "@actiwave/api";
 import { IMAGE_NODE_COUNT_MAX, type BoardNode, type BoardSrc } from "@actiwave/dsl";
 import { Select } from "@/components/select";
 import { Columns, LowList, useEditorEnv, type LowRow } from "./editor-kit";
@@ -55,13 +56,20 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
   const pick = (assetId: string) => env.change((view) => [setOp(view, t, "picked", { assetId })]);
 
   // 图片模型:不选 = 后台 shot.beat.frame 路由上的;选的是模型标识(ADR-082),它下线或不在了出图会被拦下,要另选一个
-  const defaultModel = imageModels?.find((m) => m.isDefault);
+  // 「我的 Codex（本机）」(ADR-092 第三期):「创作时默认使用我的 Codex」开着时,「默认」出图走它
+  const localModel = imageModels?.find((m) => m.local);
+  const defaultModel = localModel?.local?.defaultOn ? localModel : imageModels?.find((m) => m.isDefault);
   const chosenModel = node.modelKey ? imageModels?.find((m) => m.key === node.modelKey) : undefined;
   const modelValue = !node.modelKey
     ? defaultModel ? `默认（${defaultModel.label}）` : "默认"
     : chosenModel
-      ? chosenModel.offline ? `${chosenModel.label}（已下线）` : chosenModel.label
+      ? chosenModel.offline ? `${chosenModel.label}（${chosenModel.local ? "已停用" : "已下线"}）` : chosenModel.label
       : imageModels === undefined ? "已选" : "选的模型已经不在了，请换一个";
+  const priceText = (m: ImageModelOption) => (m.local ? "0 点" : `每张 ${formatPts(m.perImageMpt)}`);
+  const localHint = (local: NonNullable<ImageModelOption["local"]>) =>
+    local.problem ?? (local.online
+      ? `在你的电脑「${local.device ?? "未命名"}」上出图，使用你的 ChatGPT 额度，不扣点数。`
+      : `你的电脑「${local.device ?? "未命名"}」现在离线，出图会等它上线；不会自动改用平台模型。`);
   const setModel = (modelKey: string | undefined) => env.change((view) => [setOp(view, t, "modelKey", modelKey)], `node:${nodeId}/modelKey`);
 
   // 参考图:手动接的(一张),没有时自动接上的人物参考
@@ -164,17 +172,23 @@ export function ImageAiEditor({ nodeId }: { nodeId: string }) {
             value={node.modelKey ?? DEFAULT_MODEL}
             onChange={(v) => setModel(v === DEFAULT_MODEL ? undefined : v)}
             items={[
-              { value: DEFAULT_MODEL, label: defaultModel ? `默认 · ${defaultModel.label} · 每张 ${formatPts(defaultModel.perImageMpt)}` : "默认" },
+              { value: DEFAULT_MODEL, label: defaultModel ? `默认 · ${defaultModel.label} · ${priceText(defaultModel)}` : "默认" },
               ...(imageModels ?? [])
-                .filter((m) => !m.isDefault && (!m.offline || node.modelKey === m.key))
-                .map((m) => (m.offline ? { value: m.key, label: `${m.label}（已下线）`, disabled: true } : { value: m.key, label: `${m.label} · 每张 ${formatPts(m.perImageMpt)}` })),
+                .filter((m) => m !== defaultModel && (!m.offline || node.modelKey === m.key))
+                .map((m) => (m.offline
+                  ? { value: m.key, label: `${m.label}（${m.local ? "已停用" : "已下线"}）`, disabled: true }
+                  : { value: m.key, label: `${m.label} · ${priceText(m)}` })),
             ]}
           />
           <p className="shc-hint-text">
             {imageModels === undefined
               ? "模型列表暂时读不到。"
+              : chosenModel?.local
+                ? localHint(chosenModel.local)
               : chosenModel?.offline || (node.modelKey && !chosenModel)
                 ? "选的模型已下线，出图前请换一个，或者改回「默认」。"
+              : !node.modelKey && defaultModel?.local
+                ? `「默认」现在是我的 Codex（在「自带模型」里可以关掉）。${localHint(defaultModel.local)}`
               : imageModels.length <= 1
                 ? "后台现在只开放了这一个出图模型。"
                 : "「默认」跟着后台的设置走；选了别的，只这个节点用它。"}

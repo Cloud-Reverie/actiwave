@@ -9,7 +9,7 @@ import { db } from "../../infra/db/client";
 
 /** 估价要的东西:出几张图、几秒视频,或几个字的配音 */
 export type BatchCost =
-  | { kind: "image"; skill: string; modelKey?: string; amount: number; count: number }
+  | { kind: "image"; skill: string; modelKey?: string; amount: number; count: number; local?: boolean }
   | { kind: "video"; skill: string; modelKey?: string; amount: number; durationSec: number; resolution?: string }
   | { kind: "audio"; skill: string; modelKey?: string; amount: number; characters: number };
 
@@ -25,7 +25,7 @@ export async function summarizeCosts(userId: string, costs: Array<BatchCost | un
     const groups = new Map<string, { id: string; name: string; beats: number; amount: number; listMpt: number; chargeMpt: number; balanceMpt: number; discountPermille: number }>();
     const options = new Map<string, { id: string; name: string; balanceMpt: number; discountPermille: number }>();
     const seenPools = new Set<string>();
-    const items: Array<{ estimateListMpt: number | null; estimateMpt: number | null; pool: { id: string; name: string } | null }> = [];
+    const items: Array<{ estimateListMpt: number | null; estimateMpt: number | null; pool: { id: string; name: string } | null; local?: boolean }> = [];
     let shortMpt = 0, totalMpt = 0, totalListMpt = 0;
     const offer = (o: PoolOption) => {
       const g = options.get(o.pool.poolTypeId) ?? { id: o.pool.poolTypeId, name: o.type.name, balanceMpt: 0, discountPermille: o.pool.discountPermille };
@@ -34,6 +34,8 @@ export async function summarizeCosts(userId: string, costs: Array<BatchCost | un
     };
     for (const c of costs) {
       if (!c) { items.push({ estimateListMpt: null, estimateMpt: null, pool: null }); continue; }
+      // 在创作者自己电脑上出的(我的 Codex,ADR-092):不扣点数,不挑额度池
+      if (c.kind === "image" && c.local) { items.push({ estimateListMpt: 0, estimateMpt: 0, pool: null, local: true }); continue; }
       const key = `${c.kind}:${c.skill}:${c.modelKey ?? ""}`;
       if (!contexts.has(key)) {
         try { contexts.set(key, (await resolveGenerationContext(tx, c.skill, c.kind, c.modelKey)).context); } catch { contexts.set(key, null); }

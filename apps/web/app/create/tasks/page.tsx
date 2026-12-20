@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { slotLabel } from "@/lib/slot-label";
 import { ListView, type ListViewColumn } from "@/components/list-view";
 import { SideSheet } from "@/components/side-sheet";
 import {
   useCreatorCredits,
+  useCreatorImageModels,
   useCreatorTasks,
   type AssetTask,
   type ExportQueueItem,
@@ -61,6 +62,33 @@ function queueText(task: AssetTask | null | undefined): string | null {
   if (task.status === "generating") return eta ? `预计还要${eta}` : null;
   const pos = q.ahead === 0 ? "下一个就轮到" : `前面还有 ${q.ahead} 个`;
   return eta ? `${pos} · ${eta}后完成` : pos;
+}
+
+/** 每秒刷新一次的当前时间(只在有电脑正在出的图时走,显示「已用 N 秒」) */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+/**
+ * 在创作者自己电脑上出的图(我的 Codex,ADR-092 第三期):排队等电脑、电脑在出(已用几秒)。
+ * 平台的排队估算对它没有意义,用这一句代替
+ */
+function localText(task: AssetTask | null | undefined, now: number): string | null {
+  const local = task?.local;
+  if (!local || (local.state !== "queued" && local.state !== "running")) return null;
+  const device = local.device ?? "你的电脑";
+  if (local.state === "running") {
+    const sec = local.startedAt ? Math.max(0, Math.round((now - Date.parse(local.startedAt)) / 1000)) : null;
+    return `在你的电脑上生成中 · ${device}${sec !== null ? ` · 已用 ${sec} 秒` : ""}`;
+  }
+  if (!local.online) return `等你的电脑「${device}」上线`;
+  return local.ahead > 0 ? `等你的电脑完成前面 ${local.ahead} 张` : "等你的电脑领取";
 }
 
 function formatTime(iso: string): string {
@@ -143,6 +171,11 @@ export default function TasksPage() {
   const activeCount =
     items?.filter((t) => t.status === "pending" || t.status === "running")
       .length ?? 0;
+  // 我的 Codex(ADR-092):在线状态取自电脑上出的图;没有这类任务时不显示
+  const localTasks = items?.filter((t) => t.assetTask?.local) ?? [];
+  const localActive = localTasks.filter((t) => t.status === "pending" || t.status === "running").length;
+  const localOnline = localTasks.some((t) => t.assetTask?.local?.online);
+  const now = useNow(localTasks.some((t) => t.assetTask?.local?.state === "running"));
 
   const columns: ListViewColumn<TaskQueueItem>[] = [
     {
@@ -151,10 +184,12 @@ export default function TasksPage() {
       render: (t) => (
         <>
           <StatusBadge
-            status={t.status}
+            status={t.assetTask?.local?.state === "queued" ? "pending" : t.status}
             reconcile={t.assetTask?.requiresReconciliation}
           />
-          {queueText(t.assetTask) && <span className="task-queue">{queueText(t.assetTask)}</span>}
+          {t.assetTask?.local
+            ? localText(t.assetTask, now) && <span className="task-queue">{localText(t.assetTask, now)}</span>
+            : queueText(t.assetTask) && <span className="task-queue">{queueText(t.assetTask)}</span>}
         </>
       ),
     },
@@ -180,13 +215,30 @@ export default function TasksPage() {
     {
       key: "pool",
       header: "额度池",
-      render: (t) => (t.kind === "asset" && t.assetTask?.spend?.pool ? t.assetTask.spend.pool : <span className="ai-dim">—</span>),
+      render: (t) =>
+        t.assetTask?.local ? (
+          <span className="ai-chip self">自带</span>
+        ) : t.kind === "asset" && t.assetTask?.spend?.pool ? (
+          t.assetTask.spend.pool
+        ) : (
+          <span className="ai-dim">—</span>
+        ),
     },
     {
       key: "spend",
       header: "点数",
       align: "right",
-      render: (t) => (t.kind === "asset" ? <SpendCell spend={t.assetTask?.spend} /> : <span className="ai-dim">—</span>),
+      render: (t) =>
+        t.assetTask?.local ? (
+          <span className="ai-cell-two">
+            <span>{points(0)}</span>
+            <span className="row-sub">不扣点数</span>
+          </span>
+        ) : t.kind === "asset" ? (
+          <SpendCell spend={t.assetTask?.spend} />
+        ) : (
+          <span className="ai-dim">—</span>
+        ),
     },
     {
       key: "createdAt",
@@ -248,6 +300,18 @@ export default function TasksPage() {
               <strong>{points(holding)}</strong>
             </div>
             <span className="task-spend-sep" aria-hidden />
+            {localTasks.length > 0 && (
+              <>
+                <div>
+                  <small>我的 Codex</small>
+                  <strong className={localOnline ? "task-local on" : "task-local"}>
+                    {localOnline ? "在线" : "离线"}
+                    {localActive > 0 ? ` · ${localActive} 个任务进行中` : ""}
+                  </strong>
+                </div>
+                <span className="task-spend-sep" aria-hidden />
+              </>
+            )}
             <p className="task-spend-note">
               预占的点数在任务完成后按实际用量结算；渠道失败不扣点，渠道已出结果但平台未能取回的退回原额度池。
             </p>
@@ -343,6 +407,9 @@ function ExportDetail({ job }: { job: ExportQueueItem }) {
 
 function TaskDetail({ task }: { task: AssetTask }) {
   const qc = useQueryClient();
+  const now = useNow(task.local?.state === "running");
+  // 「改用平台模型重试」按平台默认的出图模型估价(ADR-092 第三期)
+  const platformModel = useCreatorImageModels().data?.items.find((m) => m.isDefault);
   const [adopting, setAdopting] = useState(false);
   // 已采纳来自服务端显式状态,本地置 true 只做点击后的即时反馈
   const [adopted, setAdopted] = useState(task.adopted);
@@ -380,11 +447,11 @@ function TaskDetail({ task }: { task: AssetTask }) {
   };
 
   /** 重试只补失败槽位:已成功的产物不重生成(按槽位失败语义,server /retry + agent 按 items[].ext 跳过) */
-  const retry = async () => {
+  const retry = async (route?: "platform") => {
     setRetrying(true);
     setActionError(null);
     try {
-      await api.creatorRetryAsset(task.projectId, task.id);
+      await api.creatorRetryAsset(task.projectId, task.id, route);
       await qc.invalidateQueries({ queryKey: ["creator", "tasks"] });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "重试失败");
@@ -421,7 +488,7 @@ function TaskDetail({ task }: { task: AssetTask }) {
     ],
     ["类型", KIND_LABEL[task.kind]],
     ["skill", task.skill ?? "—"],
-    ["模型", task.model ?? "—"],
+    ["模型", task.local ? `我的 Codex（本机）${task.local.device ? ` · ${task.local.device}` : ""}` : task.model ?? "—"],
     [
       "尺寸",
       task.width && task.height ? `${task.width} × ${task.height}` : "—",
@@ -591,21 +658,31 @@ function TaskDetail({ task }: { task: AssetTask }) {
               type="button"
               className="task-adopt-btn"
               disabled={retrying || task.requiresReconciliation}
-              onClick={retry}
+              onClick={() => void retry()}
             >
               {task.requiresReconciliation
                 ? "待核对渠道结果和费用"
                 : retrying
                   ? "重新入队中…"
+                  : task.local
+                    ? "重试（还用我的 Codex）"
                   : failedSlots.length > 0
                     ? `重试（只补失败的 ${failedSlots.length} 张，已成功的不重生成）`
                     : "重试"}
             </button>
+            {task.local && (
+              <button type="button" className="task-adopt-btn" disabled={retrying} onClick={() => void retry("platform")}>
+                改用平台模型重试{platformModel ? ` · ${platformModel.label} · ${points(platformModel.perImageMpt)}` : ""}
+              </button>
+            )}
+            {task.local && <p className="hint">「我的 Codex」没出成的图不会自动改用平台模型；改用平台模型时按平台价格扣点。</p>}
           </>
         ) : (
           <p className="hint">
             {task.error
               ? `恢复处理中：${task.error}`
+              : task.local
+                ? localText(task, now) ?? "我的 Codex 处理中…"
               : task.status === "pending"
                 ? `排队中，等待 worker 领取…${queueText(task) ? `（${queueText(task)}）` : ""}`
                 : `agent 生成中…${queueText(task) ? `（${queueText(task)}）` : ""}`}

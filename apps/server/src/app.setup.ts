@@ -8,6 +8,8 @@ import { isHealthPath, serverContentGate, UPGRADING_CODE } from "./infra/content
 
 /** 上传单文件上限(multipart 层;AssetsService.UPLOAD_RULES 的逐类型上限不高于它) */
 export const UPLOAD_SIZE_LIMIT = 80 * 1024 * 1024; // 拍视频 80MB(ADR-050);图片在 service 按 10MB 拒
+/** 本机连接器交回的一张图最大多少(超过的由 Fastify 直接回 413;service 里还会按 IMAGE_MAX_BYTES 再看一次) */
+const CODEX_IMAGE_BODY_LIMIT = 26 * 1024 * 1024;
 
 /** 应用级配置:main.ts 与测试共用,保证行为一致 */
 export function configureApp(app: NestFastifyApplication): void {
@@ -27,6 +29,9 @@ export function configureApp(app: NestFastifyApplication): void {
   app.useGlobalFilters(new AllExceptionsFilter());
   // 响应回写 reqId(ADR-041):客户端/日志互相对照
   const fastify = app.getHttpAdapter().getInstance();
+  // 本机连接器交回的图片(ADR-092 第三期):请求体就是图片字节,只有 /api/codex-link/jobs/:id/image 用
+  fastify.addContentTypeParser(["image/png", "image/jpeg", "image/webp"], { parseAs: "buffer", bodyLimit: CODEX_IMAGE_BODY_LIMIT },
+    (_req, body, done) => done(null, body));
   fastify.addHook("onRequest", (req, reply, done) => {
     reply.header("x-request-id", req.id);
     done();
@@ -44,7 +49,7 @@ export function configureApp(app: NestFastifyApplication): void {
   });
   // reqId 上下文贯穿(ADR-041):Fastify genReqId 已把 req.id 归一,
   // 此中间件把后续整条挂起链路包进 ALS,业务 log.* 自动携带
-  // 请求头 x-ai-route: platform = 网页的「改用平台模型」(ADR-092):这次文字调用不走创作者本机
+  // 请求头 x-ai-route: platform = 网页的「改用平台模型」(ADR-092):这次文字调用、这次重试的出图不走创作者本机
   app.use((req: { id?: unknown; headers?: Record<string, unknown> }, _res: unknown, next: () => void) => {
     const id = req.id;
     requestContext.run(

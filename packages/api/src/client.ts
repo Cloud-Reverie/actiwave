@@ -1134,8 +1134,9 @@ export const api = {
       z.object({ ok: z.boolean(), url: z.string() }).parse(d),
     ),
   /** 重试失败任务:图组只补失败槽位(agent 按 items[].ext 判断),已成功的不重生成 */
-  creatorRetryAsset: (id: string, assetId: string): Promise<{ ok: boolean }> =>
-    request("POST", fillPath(assetRetryEndpoint.path, { id, assetId })).then((d) =>
+  /** route = platform:「我的 Codex」出的图改用平台模型重试(ADR-092 第三期) */
+  creatorRetryAsset: (id: string, assetId: string, route?: "platform"): Promise<{ ok: boolean }> =>
+    request("POST", fillPath(assetRetryEndpoint.path, { id, assetId }), undefined, route).then((d) =>
       z.object({ ok: z.boolean() }).parse(d),
     ),
   /** 任务队列:本用户的 agent 生成任务全量(进行中/完成/失败) */

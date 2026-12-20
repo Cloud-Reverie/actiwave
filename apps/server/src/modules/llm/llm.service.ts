@@ -31,7 +31,8 @@ import { QuotaService, type CallOwner, type MeteredRoute } from "./quota.service
 import { decryptApiKey, modelKnown } from "./ai-config.service";
 import { imageCapabilitiesOf, videoCapabilitiesOf } from "@actiwave/generation";
 import { CodexLinkService } from "../codex-link/codex-link.service";
-import { CREATOR_LOCAL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
+import { CREATOR_LOCAL, LOCAL_IMAGE_MODEL, LOCAL_TEXT_MODEL } from "../codex-link/local-text";
+import { LOCAL_IMAGE_REFS } from "../codex-link/local-image";
 import { generationSlots } from "../../common/generation-stream";
 import type { AiSkillInfo, AiSkillUpdateInput, CodexLinkFallback, ImageModelOption, TextModelOption, VideoModelOption } from "@actiwave/api";
 
@@ -274,8 +275,16 @@ export class LlmService {
   }
 
   /** AI 图片节点可选的出图模型:能力表认识的;「AI 图片节点」技能的默认模型标为缺省 */
-  async listImageModels(): Promise<{ items: ImageModelOption[] }> {
+  async listImageModels(userId?: string): Promise<{ items: ImageModelOption[] }> {
     const items: ImageModelOption[] = [];
+    // 「我的 Codex（本机）」排最前(ADR-092 第三期),规则和写提示词的一样;defaultOn 时节点选「默认」也走它
+    const local = userId ? await this.codexLink.imageOption(userId, "shot.beat.frame") : null;
+    if (local) {
+      items.push({
+        key: LOCAL_IMAGE_MODEL, label: "我的 Codex（本机）", note: null, isDefault: false, perImageListMpt: 0, perImageMpt: 0, subjectRefs: LOCAL_IMAGE_REFS,
+        ...(local.problem ? { offline: true } : {}), local: { device: local.device, online: local.online, problem: local.problem, defaultOn: local.defaultOn },
+      });
+    }
     const control = await readControl(db);
     for (const { model, channel, isDefault, offline } of await this.creatorModels("image", "shot.beat.frame")) {
       const caps = imageCapabilitiesOf(channel.protocol, model.upstream);

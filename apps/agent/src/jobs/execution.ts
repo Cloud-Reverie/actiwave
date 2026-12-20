@@ -6,7 +6,7 @@ import { isNotAccepted, loadSkillPlan, recordChannelFailure, recordChannelSucces
 import type { ActiwaveDb } from '@actiwave/db/node';
 import { claimExecution, ensureGenerationExecutions, heartbeatExecution, JOB_HEARTBEAT_MS,
   latestExecutions, updateExecution, type GenerationExecution } from '@actiwave/db/jobs';
-import { freezeModel, reserveGeneration, switchGenerationModel, type GenerationKind } from '@actiwave/db/budget';
+import { CREATOR_LOCAL_PROTOCOL, freezeModel, reserveGeneration, switchGenerationModel, type GenerationKind } from '@actiwave/db/budget';
 import { decryptSecret } from '@actiwave/llm';
 import { createImageGenerator, createSpeechGenerator, createVideoGenerator, degradeImageRequest, degradeVideoRequest, parseVoiceRef,
   supportsRequest, VideoSubmitRejectedError } from '@actiwave/generation';
@@ -14,6 +14,7 @@ import type { StorageAdapter } from '@actiwave/storage';
 import { assetGenerateJob, assetVideoJob, type QueueAdapter } from '@actiwave/queue';
 import { downloadArtifact } from './artifact-download';
 import { loadImageDataUrl, loadImagePublicUrl } from './asset-ref';
+import { advanceLocal } from './local-image';
 import { log } from '../log';
 
 const strOf = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
@@ -42,6 +43,8 @@ export interface ExecutionDeps {
   /** 同一图组内并发执行的槽位数(整改计划 2.1);缺省 3。视频每个资产只有一个执行,不受影响 */
   slotConcurrency?: number;
   imageFactory?: typeof createImageGenerator;
+  /** 本机出图(ADR-092)隔多久看一次结果(秒);缺省 15 */
+  localPollSec?: number;
   speechFactory?: typeof createSpeechGenerator;
   videoFactory?: typeof createVideoGenerator;
 }
@@ -172,7 +175,7 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       if (!ok) abort.abort(new Error('执行租约已失效'));
     }).catch(err => { log.warn('执行心跳失败', { operationId: run.id, error: String(err) }); abort.abort(err); });
   }, JOB_HEARTBEAT_MS);
-  let phase = run.status;
+  let phase: string = run.status;
   try {
     if (run.status === 'materializing') {
       await materialize(run, asset, deps, abort.signal);
@@ -183,6 +186,12 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
       return reserveGeneration(tx, run, asset.kind as GenerationKind);
     });
     run = await legacyFreeze(run, asset.kind as GenerationKind, deps);
+    // 在创作者自己电脑上出的图(ADR-092 第三期):交给连接器,不调渠道;失败都是确定没花钱的,自己记,不进下面的待核对
+    if (run.context?.protocol === CREATOR_LOCAL_PROTOCOL) {
+      phase = 'local';
+      await advanceLocal(run, asset, deps);
+      return;
+    }
     const channel = await channelOf(run, deps);
     const context = run.context!;
     const cfg = { apiKey: channel.apiKey, baseUrl: channel.baseUrl, model: context.upstream };
@@ -324,6 +333,13 @@ async function advance(run: GenerationExecution, asset: typeof cAssets.$inferSel
     }
     const message = error instanceof Error ? error.message : String(error);
     log.error('生成执行失败', { operationId: run.id, assetId: asset.id, phase, error: message });
+    if (phase === 'local') {
+      // 本机出图出了意外(多半是数据库一时连不上):已交给电脑的过一会儿接着查,还没交出去的算失败(没花钱)
+      await updateExecution(deps.db, run.id, token, run.vendorTaskId
+        ? { status: 'submitted', error: message, leaseExpiresAt: null, nextDispatchAt: new Date(Date.now() + 30_000) }
+        : { status: 'failed', error: message, leaseExpiresAt: null }, { notSubmitted: true });
+      return;
+    }
     // 已返回的产物只重试下载;已提交视频只 query;可能发出的请求绝不自动重新 submit。
     // 产物地址失效、或者取回重试满 24 小时还没成:按未交付结束(ADR-084:渠道收了费,成本照记,不向创作者收)
     const undelivered = error instanceof ExpiredArtifactError || (phase === 'materializing' && Date.now() - run.createdAt.getTime() > 24 * 60 * 60_000);

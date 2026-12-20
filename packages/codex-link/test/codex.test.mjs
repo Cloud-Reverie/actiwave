@@ -75,3 +75,28 @@ test('从 config.toml 读 MCP 服务名(带引号的也认)', () => {
   process.env.CODEX_HOME = home;
   try { assert.deepEqual(configuredMcpServers(), ['node_repl', 'computer-use']); } finally { process.env.CODEX_HOME = saved; }
 });
+
+test('出图:让 Codex 出一张,按比例说尺寸,参考图按本机文件附上', async () => {
+  const turnFile = join(cwd, 'turn.json');
+  const ref = join(cwd, 'ref.png');
+  writeFileSync(ref, 'x');
+  await withCodex({ FAKE_CODEX_TURN_FILE: turnFile }, async (codex) => {
+    const r = await codex.runImage({ prompt: '雾夜码头', width: 1536, height: 1024, refPaths: [ref], timeoutMs: 5_000 });
+    assert.equal(r.mime, 'image/png');
+    assert.ok(r.bytes.length > 100);
+  });
+  const turn = JSON.parse(readFileSync(turnFile, 'utf8'));
+  assert.match(turn.input[0].text, /雾夜码头/);
+  assert.match(turn.input[0].text, /3:2（横幅）/);
+  assert.deepEqual(turn.input[1], { type: 'localImage', path: ref });
+});
+
+test('出图:图放在 savedPath 也能取到;没出图报错', async () => {
+  await withCodex({ FAKE_CODEX_IMAGE: 'saved' }, async (codex) => {
+    const r = await codex.runImage({ prompt: 'x', width: 1024, height: 1024, timeoutMs: 5_000 });
+    assert.equal(r.mime, 'image/png');
+  });
+  await withCodex({ FAKE_CODEX_IMAGE: 'none' }, async (codex) => {
+    await assert.rejects(codex.runImage({ prompt: 'x', width: 1024, height: 1024, timeoutMs: 5_000 }), (e) => e.code === 'codex' && /没有出图/.test(e.message));
+  });
+});

@@ -252,7 +252,7 @@ export class CreatorVideoModelsController {
 export class CreatorImageModelsController {
   constructor(private readonly llm: LlmService) {}
   @Get()
-  list() { return this.llm.listImageModels(); }
+  list(@CurrentUser() user: AuthUser) { return this.llm.listImageModels(user.id); }
 }
 
 /** 写提示词可选的文本模型(分镜改版第 2B 期);有「自带模型」的创作者多一项「我的 Codex（本机）」(ADR-092) */

@@ -157,12 +157,23 @@ export const CodexLinkTextPayloadSchema = z.object({
   outputSchema: z.record(z.string(), z.unknown()).nullable(),
 });
 export type CodexLinkTextPayload = z.infer<typeof CodexLinkTextPayloadSchema>;
+/**
+ * 出图任务交给连接器的内容(第三期):提示词、想要的尺寸(Codex 只认比例,按它说),参考图几张。
+ * 参考图凭电脑凭证从 GET /api/codex-link/jobs/:id/refs/:n 取(n 从 0 起),图做好了 POST 到 /api/codex-link/jobs/:id/image。
+ */
+export const CodexLinkImagePayloadSchema = z.object({
+  prompt: z.string(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  refs: z.number().int().min(0),
+});
+export type CodexLinkImagePayload = z.infer<typeof CodexLinkImagePayloadSchema>;
 export const CodexLinkJobSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(CODEX_LINK_JOB_KIND),
   model: z.string().nullable(),
   effort: z.string().nullable(),
-  payload: CodexLinkTextPayloadSchema,
+  payload: z.union([CodexLinkTextPayloadSchema, CodexLinkImagePayloadSchema]),
   deadlineAt: z.string(),
 });
 export type CodexLinkJob = z.infer<typeof CodexLinkJobSchema>;
@@ -236,6 +247,8 @@ export const codexLinkEndpoints = [
   defineEndpoint({ method: "POST", path: "/api/codex-link/heartbeat", summary: "连接器:心跳(报电脑情况、正在跑的任务,拿要取消的任务)", tag, auth: false, body: CodexLinkHeartbeatSchema, response: CodexLinkHeartbeatResultSchema, successStatus: 200 }),
   defineEndpoint({ method: "POST", path: "/api/codex-link/jobs/next", summary: "连接器:长轮询领一个任务(最多挂 25 秒)", tag, auth: false, body: CodexLinkNextSchema, response: CodexLinkNextResultSchema, successStatus: 200 }),
   defineEndpoint({ method: "POST", path: "/api/codex-link/jobs/{id}/result", summary: "连接器:交任务结果", tag, auth: false, params: { id: z.uuid() }, body: CodexLinkResultSchema, response: ok, successStatus: 200 }),
+  defineEndpoint({ method: "GET", path: "/api/codex-link/jobs/{id}/refs/{n}", summary: "连接器:取出图任务的第 n 张参考图(从 0 起,图片本身)", tag, auth: false, params: { id: z.uuid(), n: z.coerce.number().int().min(0).max(8) }, response: z.unknown(), successStatus: 200 }),
+  defineEndpoint({ method: "POST", path: "/api/codex-link/jobs/{id}/image", summary: "连接器:交回出图结果(请求体是图片本身,模型、思考强度和用时在请求头)", tag, auth: false, params: { id: z.uuid() }, body: z.unknown(), response: ok, successStatus: 200 }),
   defineEndpoint({ method: "DELETE", path: "/api/codex-link/device", summary: "连接器:卸载时注销这台电脑", tag, auth: false, response: ok, successStatus: 200 }),
   defineEndpoint({ method: "GET", path: "/api/codex-link/pkg/{file}", summary: "连接器安装包(npm tarball)", tag, auth: false, params: { file: z.string() }, response: z.unknown(), successStatus: 200 }),
 ] as const;

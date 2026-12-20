@@ -109,7 +109,14 @@ export function generationCost(context: GenerationContext, kind: GenerationKind,
     return priced(context, () => videoUsage(context.cost, { durationSec, resolution, completionTokens: applied.usage?.completionTokens }),
       { durationSec, resolution });
   }
-  return priced(context, { images: 1 });
+  const cost = priced(context, { images: 1 });
+  // 在创作者电脑上出的图(ADR-092):流水记下哪台电脑、实际用的 Codex 模型和用时(agent 写在 appliedRequest 里)
+  const applied = (input.appliedRequest ?? {}) as { local?: boolean; device?: unknown; codexModel?: unknown; codexEffort?: unknown; ms?: unknown };
+  if (context.protocol === CREATOR_LOCAL_PROTOCOL && applied.local && typeof applied.device === 'string') {
+    cost.usage = { ...cost.usage, local: { device: applied.device, model: typeof applied.codexModel === 'string' ? applied.codexModel : '',
+      effort: typeof applied.codexEffort === 'string' ? applied.codexEffort : null, ...(typeof applied.ms === 'number' ? { ms: applied.ms } : {}) } };
+  }
+  return cost;
 }
 export function generationActual(context: GenerationContext, kind: GenerationKind, input: Record<string, unknown>): number {
   return generationCost(context, kind, input).milli;
@@ -167,7 +174,8 @@ async function currentRate(tx: JobTransaction): Promise<number> {
 
 /**
  * 受理时能用的模型(ADR-082、ADR-083):
- * modelKey 是创作者点名的模型(这一拍单独选的、作品默认、图片节点选的):要在技能的模型顺序里,并且是默认模型或开放给创作者;
+ * modelKey 是创作者点名的模型(这一拍单独选的、作品默认、图片节点选的):要在技能的模型顺序里,并且是默认模型或开放给创作者
+ * (创作者本机的模型除外,见下);
  * 已下线、渠道冷却时不受理,也不换成别的,请创作者自己换。
  * 不点名时按技能的调用顺序(默认排第一)列出能用的:没下线、渠道没在冷却(额度池够不够在预占时逐个试)。
  */
@@ -180,6 +188,8 @@ async function candidateModels(tx: JobTransaction, skill: string, kind: Generati
     if (!row) throw new BudgetError(`所选${KIND_NAME[kind]}模型不存在,请换一个模型`, 400);
     const unavailable = modelUnavailable(row.model, row.channel);
     if (unavailable) throw new BudgetError(unavailable, channelCooling(row.channel) ? 503 : 400);
+    // 「我的 Codex」不在技能的模型顺序里(ADR-092):能不能用(套餐、技能开关、连着电脑)由 server 受理前按创作者查过
+    if (row.channel.protocol === CREATOR_LOCAL_PROTOCOL) return { named: true, list: [row] };
     const pickWith = skillOf(skill)?.pickWith;
     const problem = namedModelProblem(row.model, pickWith ? [plan, await loadSkillPlan(tx, pickWith, kind)] : [plan]);
     if (problem) throw new BudgetError(problem, 400);

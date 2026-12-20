@@ -1,11 +1,12 @@
 // 后台服务的主循环:启动 Codex、定时心跳、长轮询领任务、跑完交结果。
 // 平台说这台电脑已作废(410)时卸掉后台服务、删掉凭证后退出;连接器版本太旧(426)时只心跳不领任务。
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { ApiError, api } from './api.js';
+import { join } from 'node:path';
+import { ApiError, api, rawApi } from './api.js';
 import { Codex, CodexError, codexVersion } from './codex.js';
 import { info, warn } from './log.js';
-import { CONFIG, STATE, WORK, ensureDirs, readJson, writeJson } from './paths.js';
+import { CONFIG, REFS, STATE, WORK, ensureDirs, readJson, writeJson } from './paths.js';
 import { uninstall } from './service.js';
 
 const sleep = (ms, signal) => new Promise((resolve) => {
@@ -19,6 +20,7 @@ export class Runner {
     this.version = version;
     this.inService = inService;
     this.call = api(config.server, config.deviceToken);
+    this.raw = rawApi(config.server, config.deviceToken);
     this.settings = { textLanes: 2, imageLanes: 1, heartbeatSec: 30, pollSec: 25, minVersion: '0.0.0', latestVersion: version };
     this.running = new Map(); // 任务 id → { kind, abort }
     this.stopping = new AbortController();
@@ -64,8 +66,9 @@ export class Runner {
   free() {
     const count = (kinds) => [...this.running.values()].filter((j) => kinds.includes(j.kind)).length;
     const textLeft = Math.max(0, this.settings.textLanes - count(['text', 'step']));
-    // 出图第三期才接;这一版只领文字和小秘书的一步
-    return { text: textLeft, step: textLeft, image: 0 };
+    // 这台电脑登录的 ChatGPT 是免费套餐时不领出图任务(平台那边也不会派)
+    const imageLeft = this.codexInfo.planType === 'free' ? 0 : Math.max(0, this.settings.imageLanes - count(['image']));
+    return { text: textLeft, step: textLeft, image: imageLeft };
   }
 
   async runJob(job) {
@@ -80,6 +83,11 @@ export class Runner {
       const supported = known ? this.codexInfo.models.find((m) => m.id === job.model).efforts : null;
       const effort = job.effort && (!supported || supported.includes(job.effort)) ? job.effort : null;
       const timeoutMs = Math.max(5_000, new Date(job.deadlineAt).getTime() - Date.now() - 2_000);
+      if (job.kind === 'image') {
+        await this.runImage(codex, job, { model, effort, timeoutMs, signal: abort.signal });
+        info(`任务 ${job.id.slice(0, 8)} 完成(image,${Date.now() - t0} ms)`);
+        return;
+      }
       const r = await codex.runText({ ...job.payload, model, effort, timeoutMs, signal: abort.signal });
       body = { ok: true, text: r.text, model: r.model || model || '', effort: r.effort, usage: r.usage, ms: r.ms };
       info(`任务 ${job.id.slice(0, 8)} 完成(${job.kind},${Date.now() - t0} ms)`);
@@ -96,6 +104,38 @@ export class Runner {
       await this.call('POST', `/api/codex-link/jobs/${job.id}/result`, body);
     } catch (e) {
       if (!(await this.handleGone(e))) warn(`交结果失败:${e.message}`);
+    }
+  }
+
+  /**
+   * 出图:参考图下载到连接器自己的目录(不放进 Codex 的工作目录),让 Codex 出一张,图片字节原样交给平台;
+   * 平台那边认格式、量尺寸,不合格的不收。参考图用完就删;Codex 自己在 ~/.codex/generated_images 留的副本不动。
+   */
+  async runImage(codex, job, { model, effort, timeoutMs, signal }) {
+    const dir = join(REFS, job.id);
+    const refPaths = [];
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      for (let n = 0; n < (job.payload.refs ?? 0); n++) {
+        const ref = await this.raw('GET', `/api/codex-link/jobs/${job.id}/refs/${n}`, { signal, timeoutMs: 60_000 });
+        const ext = ref.mime === 'image/png' ? 'png' : ref.mime === 'image/webp' ? 'webp' : 'jpg';
+        const file = join(dir, `ref-${n + 1}.${ext}`);
+        writeFileSync(file, ref.bytes, { mode: 0o600 });
+        refPaths.push(file);
+      }
+      const r = await codex.runImage({ prompt: job.payload.prompt, width: job.payload.width, height: job.payload.height, refPaths, model, effort, timeoutMs, signal });
+      if (signal.aborted) return;
+      try {
+        await this.raw('POST', `/api/codex-link/jobs/${job.id}/image`, {
+          body: r.bytes, mime: r.mime, signal, timeoutMs: 180_000,
+          headers: { 'x-codex-model': r.model || model || '', 'x-codex-effort': r.effort ?? '', 'x-codex-ms': String(r.ms) },
+        });
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 413 || e.status === 415)) throw new CodexError('rejected', e.status === 413 ? '图片太大，平台没有收' : `图片格式平台不收(${r.mime})`);
+        throw e;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   }
 

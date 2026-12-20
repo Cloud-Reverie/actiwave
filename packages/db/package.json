@@ -67,6 +67,11 @@
       "types": "./dist/features.d.ts",
       "import": "./dist/features.js",
       "require": "./dist/features.cjs"
+    },
+    "./codex-link": {
+      "types": "./dist/codex-link.d.ts",
+      "import": "./dist/codex-link.js",
+      "require": "./dist/codex-link.cjs"
     }
   },
   "files": [
@@ -128,6 +133,9 @@
       ],
       "features": [
         "./dist/features.d.ts"
+      ],
+      "codex-link": [
+        "./dist/codex-link.d.ts"
       ]
     }
   }

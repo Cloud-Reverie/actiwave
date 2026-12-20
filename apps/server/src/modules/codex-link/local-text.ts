@@ -14,29 +14,17 @@ import type { ChatMessage, ChatRequest, ChatResult, LLMProvider, LlmCapabilities
 import { messageText } from "@actiwave/llm";
 import type { CodexLinkErrorCode, CodexLinkTextPayload } from "@actiwave/api";
 import type { CCodexLinkJobRow } from "@actiwave/db";
+import { codexFailureMessage, codexJobFailure } from "@actiwave/db/codex-link";
 import { requestContext } from "../../common/log";
 
 /** 本机模型的标识(迁移 0056 的种子) */
-export const LOCAL_TEXT_MODEL = "codex-local-text";
-export const LOCAL_IMAGE_MODEL = "codex-local-image";
+export { LOCAL_IMAGE_MODEL, LOCAL_TEXT_MODEL } from "@actiwave/db/codex-link";
 export const CREATOR_LOCAL = "creator-local";
 
 /** 这次请求要不要绕开本机(网页「改用平台模型」) */
 export function platformForced(): boolean {
   return requestContext.getStore()?.aiRoute === "platform";
 }
-
-/** 失败的类别 → 给创作者看的说明 */
-const REASON_TEXT: Record<CodexLinkErrorCode | "disabled", string> = {
-  offline: "你的电脑没有连上，任务没有送出去。请确认电脑开着、没有睡眠，连接器在运行。",
-  timeout: "Codex 没有在规定时间内完成。",
-  quota: "你的 ChatGPT 额度用完了。",
-  codex: "Codex 出错了。",
-  rejected: "结果没有通过检查。",
-  cancelled: "已取消。",
-  unsupported: "这台电脑上的 Codex 做不了这件事。",
-  disabled: "「我的 Codex」现在用不了。",
-};
 
 /** 本机模型用不了或这次失败了:不换平台模型,由网页给「重试」和「改用平台模型」 */
 export class LocalModelError extends HttpException {
@@ -46,11 +34,7 @@ export class LocalModelError extends HttpException {
 }
 
 export function localModelError(reason: CodexLinkErrorCode | "disabled", skill: string, detail?: string): LocalModelError {
-  const base = REASON_TEXT[reason];
-  const said = detail?.trim().slice(0, 300) ?? "";
-  // 用不了的原因是平台自己写的整句话;其余是 Codex 或连接器的原话,放在括号里
-  const extra = !said ? "" : reason === "disabled" ? `${said.replace(/[。.]$/, "")}。` : `（${said}）`;
-  return new LocalModelError(reason, `我的 Codex：${base}${extra}`, skill);
+  return new LocalModelError(reason, codexFailureMessage(reason, detail), skill);
 }
 
 /** 交给本机的一次文字调用 */
@@ -109,10 +93,10 @@ export class CodexLocalProvider implements LLMProvider {
     if (req.signal?.aborted) req.signal.throwIfAborted();
     const result = row.result as { text?: unknown; model?: unknown; effort?: unknown; ms?: unknown; usage?: Record<string, number> | null } | null;
     if (row.status !== "done" || !result || typeof result.text !== "string") {
-      const code = (row.errorCode ?? (row.status === "expired" ? "timeout" : "codex")) as CodexLinkErrorCode;
-      // 排队时电脑一直没来领:算离线
-      const reason: CodexLinkErrorCode = row.status === "expired" && !row.claimedAt ? "offline" : code;
-      throw localModelError(reason, this.job.skill, reason === "offline" ? undefined : row.error ?? undefined);
+      const failure = codexJobFailure(row);
+      // 中途断开对网页来说也是离线(给「重试」和「改用平台模型」),说明换成中途断开的
+      const reason = (failure.code === "lost" ? "offline" : failure.code) as CodexLinkErrorCode;
+      throw new LocalModelError(reason, codexFailureMessage(failure.code, failure.detail), this.job.skill);
     }
     const u = result.usage;
     // Codex 的输入 token 含缓存命中的部分(结算时按 cacheReadTokens 拆出来)

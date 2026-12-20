@@ -161,10 +161,10 @@ export class Codex {
   }
 
   /**
-   * 跑一轮文字:新开一个临时对话(不存历史),系统提示换成任务给的,按 outputSchema 约束输出。
-   * signal 取消时中断这一轮。
+   * 跑一轮:新开一个临时对话(不存历史,只读沙箱,在空目录里),系统提示换成任务给的;input 是这一轮的输入项。
+   * 收齐 agentMessage 的文字、imageGeneration 的结果和用量。signal 取消时中断这一轮。
    */
-  async runText({ instructions, input, outputSchema, model, effort, timeoutMs, signal }) {
+  async turn({ instructions, input, outputSchema, model, effort, timeoutMs, signal }) {
     if (this.liveMcp?.length) throw new CodexError('unsupported', `Codex 里有关不掉的 MCP 服务:${this.liveMcp.join('、')}`);
     const t0 = Date.now();
     const started = await this.request('thread/start', {
@@ -174,6 +174,7 @@ export class Codex {
     const threadId = started?.thread?.id ?? started?.threadId;
     if (!threadId) throw new CodexError('codex', 'Codex 没有返回对话');
     const texts = [];
+    const images = [];
     let usage = null;
     let turnId = null;
     let listener;
@@ -183,6 +184,7 @@ export class Codex {
         const p = msg.params ?? {};
         if (p.threadId && p.threadId !== threadId) return;
         if (msg.method === 'item/completed' && p.item?.type === 'agentMessage') texts.push(p.item.text ?? '');
+        if (msg.method === 'item/completed' && p.item?.type === 'imageGeneration') images.push(p.item);
         if (msg.method === 'thread/tokenUsage/updated') usage = p.tokenUsage?.total ?? null;
         if (msg.method === 'turn/completed') resolve(p.turn);
       };
@@ -193,8 +195,7 @@ export class Codex {
     let timer;
     try {
       const turn = await this.request('turn/start', {
-        threadId, input: [{ type: 'text', text: input, text_elements: [] }],
-        ...(effort ? { effort } : {}), ...(outputSchema ? { outputSchema } : {}),
+        threadId, input, ...(effort ? { effort } : {}), ...(outputSchema ? { outputSchema } : {}),
       });
       turnId = turn?.turn?.id ?? null;
       if (signal?.aborted) interrupt();
@@ -207,7 +208,7 @@ export class Codex {
         throw new CodexError(/usage limit|rate limit|quota|额度/i.test(message) ? 'quota' : 'codex', message);
       }
       return {
-        text: texts.join('\n'), model: started?.model ?? model ?? '', effort: effort ?? started?.reasoningEffort ?? null, ms: Date.now() - t0,
+        text: texts.join('\n'), images, model: started?.model ?? model ?? '', effort: effort ?? started?.reasoningEffort ?? null, ms: Date.now() - t0,
         usage: usage && { inputTokens: usage.inputTokens ?? 0, cachedInputTokens: usage.cachedInputTokens ?? 0, outputTokens: usage.outputTokens ?? 0, reasoningTokens: usage.reasoningOutputTokens ?? 0 },
       };
     } finally {
@@ -216,4 +217,61 @@ export class Codex {
       this.listeners.delete(listener);
     }
   }
+
+  /** 写文字:按 outputSchema 约束输出 */
+  async runText({ instructions, input, outputSchema, model, effort, timeoutMs, signal }) {
+    const r = await this.turn({ instructions, input: [{ type: 'text', text: input, text_elements: [] }], outputSchema, model, effort, timeoutMs, signal });
+    return { text: r.text, model: r.model, effort: r.effort, ms: r.ms, usage: r.usage };
+  }
+
+  /**
+   * 出图(第三期):让 Codex 调它自带的图片生成出一张;参考图按本机文件路径附上。
+   * 图片字节从 imageGeneration 的 result(base64)取,没有时读 savedPath。返回字节和格式。
+   */
+  async runImage({ prompt, width, height, refPaths = [], model, effort, timeoutMs, signal }) {
+    const shape = imageShape(width, height);
+    const text = [
+      prompt.trim(),
+      '',
+      `只出一张图。${shape}`,
+      ...(refPaths.length ? ['附上的参考图是画面里人物的样子（脸、发型、服装），请保持人物一致；构图、场景和光线按上面的描述来，不要照搬参考图的背景。'] : []),
+    ].join('\n');
+    const r = await this.turn({
+      instructions: IMAGE_INSTRUCTIONS, model, effort, timeoutMs, signal, outputSchema: null,
+      input: [{ type: 'text', text, text_elements: [] }, ...refPaths.map((path) => ({ type: 'localImage', path }))],
+    });
+    for (const item of r.images) {
+      const bytes = imageBytes(item);
+      if (bytes?.length) return { bytes, mime: sniffMime(bytes), model: r.model, effort: r.effort, ms: r.ms };
+    }
+    const failed = r.images.find((i) => i.status === 'failed' || i.failure);
+    const said = String(failed?.failure?.message ?? failed?.failure ?? r.text ?? '').trim().slice(0, 300);
+    throw new CodexError('codex', said ? `Codex 没有出图:${said}` : 'Codex 没有出图');
+  }
+}
+
+const IMAGE_INSTRUCTIONS = '你是凌波创作平台的出图器。收到要求后直接调用图片生成工具出一张图，不解释，不提问，不运行命令，不读写文件。';
+
+/** 尺寸 → 给 Codex 的比例说明(它只认比例) */
+export function imageShape(width, height) {
+  if (!width || !height) return '';
+  const r = width / height;
+  const known = [[16 / 9, '16:9'], [3 / 2, '3:2'], [4 / 3, '4:3'], [1, '1:1'], [3 / 4, '3:4'], [2 / 3, '2:3'], [9 / 16, '9:16']];
+  const [, ratio] = known.reduce((best, k) => (Math.abs(k[0] - r) < Math.abs(best[0] - r) ? k : best));
+  return `画面比例 ${ratio}（${r > 1.05 ? '横幅' : r < 0.95 ? '竖幅' : '方形'}）。`;
+}
+
+/** imageGeneration 里的图片字节:result 是 base64(可能带 data: 前缀);没有时读 savedPath */
+function imageBytes(item) {
+  if (typeof item.result === 'string' && item.result) return Buffer.from(item.result.replace(/^data:[^,]+,/, ''), 'base64');
+  if (typeof item.savedPath === 'string' && existsSync(item.savedPath)) return readFileSync(item.savedPath);
+  return null;
+}
+
+export function sniffMime(bytes) {
+  const head = bytes.subarray(0, 12);
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8) return 'image/jpeg';
+  if (head.subarray(0, 4).toString('ascii') === 'RIFF' && head.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return 'application/octet-stream';
 }

@@ -96,6 +96,31 @@ export class CodexLinkConnectorController {
     return this.link.submit(device, id, body);
   }
 
+  /** 出图任务的参考图(第三期):第 n 张,从 0 起 */
+  @Get("jobs/:id/refs/:n")
+  async ref(@Headers("authorization") auth: string | undefined, @Param("id", IdPipe) id: string,
+    @Param("n", new ZodValidationPipe(z.coerce.number().int().min(0).max(8))) n: number, @Res() res: FastifyReply): Promise<void> {
+    const device = await this.link.authenticate(auth);
+    const { body, mime } = await this.link.refImage(device, id, n);
+    void res.header("content-type", mime).header("cache-control", "no-store").send(Buffer.from(body));
+  }
+
+  /** 交回出图结果(第三期):请求体就是图片本身(PNG、JPEG、WebP),模型、思考强度和用时放在请求头里 */
+  @Post("jobs/:id/image")
+  @HttpCode(200)
+  async image(@Headers("authorization") auth: string | undefined, @Param("id", IdPipe) id: string, @Req() req: FastifyRequest): Promise<{ ok: true }> {
+    const device = await this.link.authenticate(auth);
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const header = (name: string) => {
+      const v = req.headers[name];
+      return typeof v === "string" && v ? decodeURIComponent(v).slice(0, 120) : undefined;
+    };
+    const ms = Number(header("x-codex-ms"));
+    return this.link.submitImage(device, id, body, req.headers["content-type"], {
+      model: header("x-codex-model"), effort: header("x-codex-effort"), ...(Number.isFinite(ms) && ms >= 0 ? { ms: Math.round(ms) } : {}),
+    });
+  }
+
   @Delete("device")
   @HttpCode(200)
   async unregister(@Headers("authorization") auth: string | undefined): Promise<{ ok: true }> {
